@@ -128,3 +128,81 @@ describe("編集者として参加：編集者モードで、もう作品に参�
     expect(infos.join("\n")).not.toContain("もう編集者として参加しています");
   });
 });
+
+describe("編集者として参加：届いている招待を一覧から選ぶ（設計書5.5.11.2。作者の答え 2026-11-29）", () => {
+  const infos: string[] = [];
+  const originalConfiguration = workspace.getConfiguration;
+  const joined: WorkEntry[] = [
+    { id: "t", title: "たゆたう鉛", folderPath: "C:\Novels\編集部\tayutau", registeredAt: "2026-11-01T00:00:00.000Z" },
+  ];
+  type Row = { label: string; fullName?: string; paste?: true };
+  const picks: Row[][] = [];
+
+  beforeEach(() => {
+    infos.length = 0;
+    picks.length = 0;
+    gitState.origin = "https://github.com/author/tayutau.git";
+    workspace.getConfiguration = ((section?: string) =>
+      section === "novelai"
+        ? { get: (key: string, fallback: unknown) => (key === "mode" ? "editor" : fallback) }
+        : originalConfiguration()) as typeof workspace.getConfiguration;
+    Object.assign(window, {
+      showWarningMessage: vi.fn(async () => undefined),
+      showInformationMessage: vi.fn(async (text: string) => {
+        infos.push(text);
+        return undefined;
+      }),
+    });
+  });
+  afterEach(() => {
+    workspace.getConfiguration = originalConfiguration;
+    Object.assign(window, { showInputBox: undefined, showQuickPick: async () => undefined });
+  });
+
+  const invited = {
+    peekToken: async () => "t",
+    listInvitations: async () => ({
+      ok: true as const,
+      invitations: [{ id: 7, fullName: "author/tayutau" }],
+    }),
+  };
+
+  test("招待を選べば、リンクを訊かずにその作品へ進む（受ける前の確かめは後ろに残る）", async () => {
+    const input = vi.fn();
+    Object.assign(window, {
+      showInputBox: input,
+      showQuickPick: vi.fn(async (rows: Row[]) => {
+        picks.push(rows);
+        return rows.find((row) => row.fullName === "author/tayutau");
+      }),
+    });
+    const result = await joinAsEditor({ list: () => joined } as never, invited);
+    expect(input).not.toHaveBeenCalled();
+    expect(picks[0].some((row) => row.paste)).toBe(true);
+    // 同じ作品なので、参加し直さずに受け取りへ案内される＝選んだ招待の作品へ進んだ
+    expect(result?.kind).toBe("already");
+  });
+
+  test("［リンクを貼り付ける］なら、これまでの入力欄", async () => {
+    const input = vi.fn(async () => undefined);
+    Object.assign(window, {
+      showInputBox: input,
+      showQuickPick: vi.fn(async (rows: Row[]) => rows.find((row) => row.paste)),
+    });
+    await joinAsEditor({ list: () => joined } as never, invited);
+    expect(input).toHaveBeenCalled();
+  });
+
+  test("鍵が無い・招待が無いときは、一覧を出さずに入力欄", async () => {
+    const quick = vi.fn();
+    const input = vi.fn(async () => undefined);
+    Object.assign(window, { showInputBox: input, showQuickPick: quick });
+    await joinAsEditor({ list: () => joined } as never, { peekToken: async () => undefined });
+    await joinAsEditor({ list: () => joined } as never, {
+      peekToken: async () => "t",
+      listInvitations: async () => ({ ok: true as const, invitations: [] }),
+    });
+    expect(quick).not.toHaveBeenCalled();
+    expect(input).toHaveBeenCalledTimes(2);
+  });
+});

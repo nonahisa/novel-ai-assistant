@@ -171,8 +171,11 @@ describe("編集用リポジトリの作り方と、送る前の非公開の確�
     expect(result.outcome).toBe("noRoute");
     expect(git.pushed()).toBe(false);
     const notice = shareNoticeFor("noRoute", work.title);
-    expect(notice.message).toContain("用意しました");
+    // 届いていないことを先に言い、その場でサインインして渡し直す道を出す（設計書5.5.11.2）
+    expect(notice.message.startsWith("「氷の街」は、まだ編集者へ送っていません。")).toBe(true);
+    expect(notice.message).toContain("用意してあります");
     expect(notice.message).toContain("gh");
+    expect(notice.actions).toEqual(["サインインする", "閉じる"]);
     expect(notice.actions).not.toContain("GitHubで開く");
   });
 

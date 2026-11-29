@@ -7,6 +7,7 @@ import { joinEditorDestination } from "../core/editingRepo";
 import {
   acceptEditorInvitation,
   cloneUrlOf,
+  listRepositoryInvitations,
 } from "../core/githubCollaboration";
 import { describeRepoRefProblem, parseGithubRepoRef } from "../core/githubRepoRef";
 import { cloneWithCredential } from "./shareWithEditor";
@@ -19,7 +20,9 @@ import { pathExists } from "../core/fileSystem";
 // 参加は取り寄せる前の操作で、まだ作品のフォルダーが無い（あっても登録前）。
 // 書き先にできる `.aiwriter` が無いので、記録は出力チャンネルだけに出す。
 import { logFailure, logStep } from "../core/logger";
-import { askText } from "../views/dialogs";
+import { askText, cancelItem, isCancelItem } from "../views/dialogs";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { peekGithubToken } from "./githubRepoPicker";
 import { withProgress } from "../views/progress";
 import { notifyDone, whenNoticePicked } from "../views/notify";
 import { defaultParentForNewFolder, pickNewFolderParent } from "./pickFolder";
@@ -75,7 +78,16 @@ export type JoinAsEditorResult =
 /** 編集者メニューの受け取りの手順の名前（案内の文で指す） */
 export const RECEIVE_STEP_LABEL = "1. 作者の最新の原稿を受け取る";
 
-export async function joinAsEditor(registry: WorkRegistry): Promise<JoinAsEditorResult> {
+export interface JoinAsEditorDeps {
+  /** 窓を出さずに取れる鍵（招待の一覧を引く） */
+  peekToken?: () => Promise<string | undefined>;
+  listInvitations?: typeof listRepositoryInvitations;
+}
+
+export async function joinAsEditor(
+  registry: WorkRegistry,
+  deps: JoinAsEditorDeps = {}
+): Promise<JoinAsEditorResult> {
   const mode = currentMode();
   const registered = registry.list();
   /*
@@ -115,13 +127,7 @@ export async function joinAsEditor(registry: WorkRegistry): Promise<JoinAsEditor
     return;
   }
 
-  const link = await askText({
-    title: "編集者として参加",
-    prompt: "作者から届いたリンクを貼り付けてください",
-    placeHolder: "https://github.com/ユーザー名/リポジトリ名",
-    ignoreFocusOut: true,
-    validateInput: (value) => describeRepoRefProblem(value) ?? null,
-  });
+  const link = await chooseInvitation(deps);
   if (!link) return;
   const ref = parseGithubRepoRef(link);
   if (!ref) return;
@@ -264,6 +270,50 @@ export async function joinAsEditor(registry: WorkRegistry): Promise<JoinAsEditor
       "開いたときに、作者からの更新が自動で取り込まれます。"
   );
   return { kind: "joined", work: entry };
+}
+
+/**
+ * 参加する作品を決める（設計書5.5.11.2）。返すのは `所有者/名前` かリンク。
+ *
+ * **GitHub につないでいれば、まだ受けていない招待を一覧で出す**（作者の答え 2026-11-29
+ * 「一覧で出し、選ぶとその場で招待も受けて参加まで進む」）。招待を受けるのは、このあとの
+ * 参加の確認の窓（［参加する］）を押したあと——受ける前の確かめは今のまま残す。
+ * つないでいない・招待が無い・一覧が取れないときと［リンクを貼り付ける］は、これまでの入力欄
+ */
+async function chooseInvitation(deps: JoinAsEditorDeps): Promise<string | undefined> {
+  const invitations = await withProgress("GitHub の招待を確かめています…", async () => {
+    const token = await (deps.peekToken ?? peekGithubToken)().catch(() => undefined);
+    if (!token) return [];
+    const listed = await (deps.listInvitations ?? listRepositoryInvitations)(token);
+    if (!listed.ok) {
+      logFailure("編集者として参加（招待の一覧）", { 詳細: listed.detail });
+      return [];
+    }
+    return listed.invitations.filter((one) => parseGithubRepoRef(one.fullName) !== undefined);
+  });
+  if (invitations.length > 0) {
+    type Row = vscode.QuickPickItem & { fullName?: string; paste?: true };
+    const rows: Row[] = [
+      ...invitations.map((one): Row => ({ label: `$(mail) ${one.fullName}`, fullName: one.fullName })),
+      { label: "", kind: vscode.QuickPickItemKind.Separator },
+      { label: "$(link) リンクを貼り付ける", paste: true },
+    ];
+    const picked = await showQuickPickKeepingFocus([...rows, cancelItem()], {
+      title: "編集者として参加",
+      placeHolder: "届いている招待を選んでください",
+      ignoreFocusOut: true,
+    });
+    if (!picked || isCancelItem(picked)) return undefined;
+    if ("fullName" in picked && picked.fullName) return picked.fullName;
+    if (!("paste" in picked) || !picked.paste) return undefined;
+  }
+  return askText({
+    title: "編集者として参加",
+    prompt: "作者から届いたリンクを貼り付けてください",
+    placeHolder: "https://github.com/ユーザー名/リポジトリ名",
+    ignoreFocusOut: true,
+    validateInput: (value) => describeRepoRefProblem(value) ?? null,
+  });
 }
 
 /** 鍵を覚えさせてから取り寄せる。通らなければ `gh` で取り寄せる */
