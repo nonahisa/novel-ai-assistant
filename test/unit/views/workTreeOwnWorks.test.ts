@@ -156,7 +156,7 @@ describe("未登録の自分の作品の枠", () => {
     expect((await root([work], undefined)).nodes.map((node) => node.type)).toEqual(["work"]);
   });
 
-  test("出さないにした作品があれば、見出しの印で［出さないにした作品を戻す］を出す。無ければ出さない", async () => {
+  test("出さないにした作品があれば、見出しの印で［非表示の作品の再表示］を出す。無ければ出さない", async () => {
     const withHidden = await root([work], source(frames));
     expect(withHidden.provider.getTreeItem(withHidden.nodes[1]).contextValue).toBe(
       "ownWorksHeader-hasHidden"

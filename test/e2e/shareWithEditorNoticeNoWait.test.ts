@@ -111,7 +111,7 @@ async function shareOnce(session: E2ESession, round: string): Promise<number> {
   let shown: string | undefined;
   await waitUntil(
     async () => ((shown = await dialogText(page)) ?? "") !== "" || (await busyShown(session, since)),
-    `${round}：「編集者へ渡す」の確認の窓が出る`,
+    `${round}：「編集者へ受け渡し」の確認の窓が出る`,
     30_000
   ).catch(async (error: unknown) => {
     throw new Error(`${String(error)}（${await describeNotices(session, since - 1_000)}）`);
@@ -159,7 +159,7 @@ async function hideUnanswered(session: E2ESession, seq: number, round: string): 
   expect(entry?.answer ?? null, `${round}：畳んだ知らせには、まだ答えが来ていない（押されても閉じられてもいない）`).toBeNull();
 }
 
-test("「編集者へ渡す」の失敗の知らせを押さずに畳んでも、もう一度押すと「いま動いています」と断られず、同じ知らせまで進む", async () => {
+test("「編集者へ受け渡し」の失敗の知らせを押さずに畳んでも、もう一度押すと「いま動いています」と断られず、同じ知らせまで進む", async () => {
   await withVsCode(
     "編集者へ渡すの知らせを待たない",
     [{ name: EPISODE, text: "　一話の本文。\n" }],

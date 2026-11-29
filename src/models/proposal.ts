@@ -222,11 +222,11 @@ function compareTimeDesc(a: string, b: string): number {
 
 /** 編集部が手で書いた直しの分類（作者の画面で、検知から来たものと見分ける） */
 export const HAND_EDIT_CATEGORY = "編集部の直し";
-/** 編集部が「ここにメモを足す」で置いた意見の分類 */
+/** 編集部が「ここにメモを追加」で置いた意見の分類 */
 export const HAND_MEMO_CATEGORY = "編集部のメモ";
 
 /**
- * 分類を画面に出す名前（作者の判断 2026-11-01「画面はすべて『編集者』にそろえる」「修正を提案する」）。
+ * 分類を画面に出す名前（作者の判断 2026-11-01「画面はすべて『編集者』にそろえる」「修正提案」）。
  *
  * **台帳に書く値は変えない**（`HAND_EDIT_CATEGORY`・`HAND_MEMO_CATEGORY`）。古い版の相手も
  * 読めるように、書くのも読むのも同じ値のまま、出すときだけ新しい名前にする。
@@ -297,7 +297,7 @@ const ORIGINAL_WIDEN_LIMIT = 200;
  * そこで、選んだ所だけを指すまで前後の字を `original` に含めて広げる
  * （いちばん短いもの）。決まらなければ断る。
  *
- * 選んでいない（`start === end`）ときは、その行ぜんたいを指す（「ここにメモを足す」）。
+ * 選んでいない（`start === end`）ときは、その行ぜんたいを指す（「ここにメモを追加」）。
  */
 export function handProposalTarget(
   rawLineText: string,

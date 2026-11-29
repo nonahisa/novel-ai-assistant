@@ -3,12 +3,12 @@
  * 実機確認リスト 0.121.0 の 330 行と、0.122.0 の 373 行の後半を機械へ移した）。
  *
  * 1. 330（作者の判断 2026-11-01、洗い出しの3「戻し方まで言う」）：編集者モードで本文に書き換えがあるまま
- *    「校閲を終えて返す」を押すと、送らずに止まり、知らせに［ソース管理を開く］と「戻す話を右クリックして
+ *    「校閲終了・返却」を押すと、送らずに止まり、知らせに［ソース管理を開く］と「戻す話を右クリックして
  *    「変更を破棄」」の1文が出る。押すと VS Code のソース管理が開く。送り先（GitHub の代わりの裸の置き場）には
  *    何も届かず、本文の書き換えは残る（ここでは戻さない）
  * 2. 373 の後半（作者の判断 2026-11-02）：編集者モードの詳細メニュー「作品管理」→「GitHub作品管理」に
  *    「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「編集者モードでは、2台の原稿を合わせる操作は
- *    使えません。…「校閲を終えて返す」で提案を作者へ返してください。」と出る
+ *    使えません。…「校閲終了・返却」で提案を作者へ返してください。」と出る
  *
  * 項目は「2環境」（作者と編集者の機械）を前提に書かれているが、ここで見ているのは**編集者の機械の中だけで
  * 起きること**（本文の書き換えの検査・断りの文）なので、1台の中で見られる（単体テスト
@@ -94,7 +94,7 @@ async function sidebarTitle(page: Page): Promise<string> {
   return page.evaluate(() => (document.querySelector(".part.sidebar .composite.title")?.textContent ?? "").trim());
 }
 
-test("編集者モードで本文に書き換えがあるまま「校閲を終えて返す」を押すと、送らずに止まり、知らせに［ソース管理を開く］と戻し方の1文が出て、押すとソース管理が開き、送り先には何も届かない", async () => {
+test("編集者モードで本文に書き換えがあるまま「校閲終了・返却」を押すと、送らずに止まり、知らせに［ソース管理を開く］と戻し方の1文が出て、押すとソース管理が開き、送り先には何も届かない", async () => {
   await withVsCode(
     "編集者モードの本文の書き換えで止まる",
     [{ name: EPISODE, text: TEXT }],
@@ -107,7 +107,7 @@ test("編集者モードで本文に書き換えがあるまま「校閲を終�
       const file = path.join(session.manuscriptFolder, EPISODE);
       await writeFile(file, EDITED, "utf8");
 
-      await runCommand(page, "校閲を終えて返す");
+      await runCommand(page, "校閲終了・返却");
       let notice = "";
       await waitUntil(
         async () => {
@@ -189,7 +189,7 @@ async function detailChildren(page: Page, head: string): Promise<string[]> {
   });
 }
 
-test("編集者モードの詳細メニュー「GitHub作品管理」に「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「校閲を終えて返す」へ案内して止まる", async () => {
+test("編集者モードの詳細メニュー「GitHub作品管理」に「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「校閲終了・返却」へ案内して止まる", async () => {
   await withVsCode(
     "編集者モードの分岐合流",
     [{ name: EPISODE, text: TEXT }],
@@ -216,7 +216,7 @@ test("編集者モードの詳細メニュー「GitHub作品管理」に「分�
           throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
         }
       );
-      expect(blocked).toContain("「校閲を終えて返す」で提案を作者へ返してください。");
+      expect(blocked).toContain("「校閲終了・返却」で提案を作者へ返してください。");
       // 断っただけで、そろえる窓も作品を選ぶ画面も出ない
       await holdsFor(async () => (await dialogText(page)) === undefined, "断ったあとに確認の窓が出ない", 2_000);
     },

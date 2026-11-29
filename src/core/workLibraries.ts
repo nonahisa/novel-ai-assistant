@@ -27,8 +27,8 @@ export interface LibraryGroup {
 
 export interface WorkLibraryLayout {
   /**
-   * 書庫ごとの並び（名前順）。**書庫が2つに満たなければ空**——初めての人に
-   * 「書庫」を見せない（6.97.2）。そのとき全作品は `standalone` に登録簿の順で入る。
+   * 書庫ごとの並び（名前順）。**書庫が無ければ空**。空のとき全作品は `standalone` に
+   * 登録簿の順で入る。1つのときに出すかは `libraryLayoutToShow` が決める。
    */
   libraries: LibraryGroup[];
   /** どの書庫にも入れない作品。書庫の段の後ろに、いまと同じ形で並べる */
@@ -104,8 +104,9 @@ export function groupWorksByLibrary(
     if (hasGit(key) || entry.works.length >= 2) libraryKeys.add(key);
   }
 
-  // 書庫が2つに満たなければ見出しを出さない（6.97.2）
-  if (libraryKeys.size < 2) return { libraries: [], standalone: [...works] };
+  // 書庫が1つのときに見出しを出すかは、git の置き場かどうかで決まる（`libraryLayoutToShow`）。
+  // ここでは書庫を全部挙げ、決めるのは呼び手に任せる
+  if (libraryKeys.size === 0) return { libraries: [], standalone: [...works] };
 
   const libraries: LibraryGroup[] = [...libraryKeys].map((key) => {
     const entry = parents.get(key)!;
@@ -127,4 +128,29 @@ export function groupWorksByLibrary(
     return key === undefined || !libraryKeys.has(key);
   });
   return { libraries, standalone };
+}
+
+/**
+ * 見出しの段を実際に出す並びにする（設計書6.97.7）。
+ *
+ * - **書庫が2つ以上**なら、いままでどおり全部出す
+ * - **書庫が1つ**なら、**その置き場が git のリポジトリのときだけ**出す（作者の答え
+ *   2026-11-30「1つでも出す」。見出しは同期の札と最後に記録した日を見せるためのもので、
+ *   モバイル版の書庫はどれもリポジトリ）。git の無いフォルダーの集まりは出さない——
+ *   初めての人に書庫を見せない（6.97.2）を崩さない
+ *
+ * 出さないときは、全作品を登録簿の順のまま `standalone` に並べる。
+ *
+ * @param isRepository その書庫が git の置き場か。呼び手は `.git` の有無（`stat`）と
+ *   見張りの控え（状態の読み）で答え、git を新しく走らせない
+ */
+export function libraryLayoutToShow(
+  works: readonly WorkEntry[],
+  layout: WorkLibraryLayout,
+  isRepository: (library: LibraryGroup) => boolean
+): WorkLibraryLayout {
+  if (layout.libraries.length >= 2) return layout;
+  const [only] = layout.libraries;
+  if (only && isRepository(only)) return layout;
+  return { libraries: [], standalone: [...works] };
 }

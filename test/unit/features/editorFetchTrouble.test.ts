@@ -117,8 +117,8 @@ describe("見分け", () => {
 });
 
 describe("開いたときの自動の取りに行きの知らせ", () => {
-  test("置き場に届かないときは、同じ作品で1回だけ知らせる。ボタンで「この作品の編集を終える」へ", async () => {
-    pick = "この作品の編集を終える";
+  test("置き場に届かないときは、同じ作品で1回だけ知らせる。ボタンで「この作品の編集終了」へ", async () => {
+    pick = "この作品の編集終了";
     let now = 0;
     const fetchImpl = vi.fn(async () => json(404));
     const deps = { run: originHttps, token: async () => "t", fetchImpl, now: () => now };
@@ -127,7 +127,7 @@ describe("開いたときの自動の取りに行きの知らせ", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(shown).toHaveLength(1);
     expect(shown[0]?.message).toContain("「預かった作品」の置き場に届きませんでした");
-    expect(shown[0]?.buttons).toEqual(["この作品の編集を終える"]);
+    expect(shown[0]?.buttons).toEqual(["この作品の編集終了"]);
     expect(executed).toEqual([{ command: "novelai.removeWork", arg: { type: "work", work } }]);
 
     // 間引きの間隔を過ぎても、もう知らせた作品では出さない（API も引かない）

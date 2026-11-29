@@ -107,7 +107,7 @@ export interface SyncTargetPlan {
   /**
    * 受け取るだけの手順か（編集者モード。作者の判断 2026-11-01）。
    *
-   * 確認の窓で「GitHubへ送信します」と言わず、送るのは「校閲を終えて返す」だと
+   * 確認の窓で「GitHubへ送信します」と言わず、送るのは「校閲終了・返却」だと
    * 言うために持つ。**`commit`・`push` は必ず偽**（`planSyncTarget`）
    */
   receiveOnly?: boolean;
@@ -140,7 +140,7 @@ export type SkipReason =
   | "failed"
   /**
    * 編集者モードで、作者の側と分かれている（手元に送っていない提案の記録がある）。
-   * 合わせて送るのは「校閲を終えて返す」の役目（`finishReview.ts` の台帳だけの合わせ直し）
+   * 合わせて送るのは「校閲終了・返却」の役目（`finishReview.ts` の台帳だけの合わせ直し）
    */
   | "editor_diverged"
   /**
@@ -211,7 +211,7 @@ export function describeMissingWorks(
   when: "before" | "after" | "share"
 ): string {
   const names = missing.map((work) => work.title).join("、");
-  // 「編集者へ渡す」は同期ではないので、同期の言葉を使わない（2026-11-14）
+  // 「編集者へ受け渡し」は同期ではないので、同期の言葉を使わない（2026-11-14）
   if (when === "share") {
     return (
       `作品のフォルダーが見つからないので、編集者へ渡していません：${names}。` +
@@ -301,13 +301,13 @@ export function planSyncTarget(
 /**
  * 編集者モードの手順：**受け取るだけ**（作者の判断 2026-11-01）。
  *
- * 編集者が作者へ送るのは「校閲を終えて返す」だけにする。ここで記録すると
+ * 編集者が作者へ送るのは「校閲終了・返却」だけにする。ここで記録すると
  * `git add -A` が本文の書きかけまで履歴に入れ、送れば作者の原稿の履歴へ流れる。
  *
  * - 作者が先へ進んでいれば受け取る（書きかけの提案は git が退避して戻す。
  *   `syncAllWorks.ts` の記録の前の早送り）
  * - 手元に送っていない提案の記録があって分かれているなら、合わせにいかない。
- *   合わせて送るのは「校閲を終えて返す」（台帳だけを混ぜ、本文は作者の側を使う）
+ *   合わせて送るのは「校閲終了・返却」（台帳だけを混ぜ、本文は作者の側を使う）
  * - 送り先が無い・競合が残るなどは、作者モードと同じ理由で飛ばす
  */
 function planReceiveOnly(target: SyncTargetState): SyncTargetPlan {
@@ -578,7 +578,7 @@ export function describeSyncConfirm(
 
   /*
     **編集者モードは受け取るだけ**（作者の判断 2026-11-01）。「GitHubへ送信します」
-    「送り先が未設定です」とは言わず、送る道（校閲を終えて返す）を名指す。
+    「送り先が未設定です」とは言わず、送る道（校閲終了・返却）を名指す。
     分かれた置き場は合わせにいかない（`planReceiveOnly`）ので、選ぶものの説明も要らない
   */
   if (doing.length > 0 && doing.every((plan) => plan.receiveOnly)) {

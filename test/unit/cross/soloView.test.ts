@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 
 /**
- * 「他のメニューを閉じる」（作者の依頼、2026-08-29）。
+ * 「他のメニュー非表示」（作者の依頼、2026-08-29）。
  *
  * 左側には4つのビューが縦に並ぶ（作品一覧・簡単ステップメニュー・
  * 詳細メニュー・AIに相談）。畳んでも見出しの行は残るので、1つを大きく
@@ -178,10 +178,10 @@ describe("コマンドの登録", () => {
   test("入口はすべて同じ名前で出る", () => {
     // 押した先で残るビューが違うだけで、作者にとっては同じ操作である
     for (const view of SIDEBAR_VIEWS) {
-      expect(declared(view.command).title).toBe("他のメニューを閉じる");
+      expect(declared(view.command).title).toBe("他のメニュー非表示");
     }
     expect(declared("novelai.showAllViews").title).toBe(
-      "すべてのメニューを出す"
+      "全メニュー表示"
     );
   });
 

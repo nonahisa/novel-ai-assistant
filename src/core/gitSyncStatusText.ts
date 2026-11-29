@@ -317,7 +317,7 @@ export function listSyncTargets<W extends { title: string }>(
  * 取り込み待ちだけの置き場も外す（記録も送信も無い。取り込みは作品ごとの一覧から）。
  *
  * **編集者モードでは出さない**（作者の判断 2026-11-01）。ここで言う「保存・同期」は
- * 記録して送る段のことで、編集者が送るのは「校閲を終えて返す」だけである。
+ * 記録して送る段のことで、編集者が送るのは「校閲終了・返却」だけである。
  * 編集者の「保存・同期」は受け取るだけになる（`syncAllPlan.ts` の `planSyncTarget`）。
  */
 export function canSaveAndSync(
@@ -512,6 +512,71 @@ function divergenceBadge(status: {
 /** その作品に、まだ済んでいないことがあるか。並べ替えや印の色に使う */
 export function hasPendingSync(status: GitSyncStatus | undefined): boolean {
   return describeSyncBadge(status) !== undefined;
+}
+
+/**
+ * 書庫の見出しの説明（description）を組む（設計書6.97.7。モバイル版とそろえた）。
+ *
+ * 形は `［⚠競合1件・記録待ち2・送信待ち6］11/29`。**印は作品の行と同じ言い方・
+ * 同じ［］**で、競合を先に置く。違うのは数の単位だけ——作品の行はその作品に触れた
+ * ぶん（`…Here`）、見出しは**置き場ぜんぶ**（`dirty`・`ahead`・`behind`）。
+ * 送るのも取り込むのも置き場が単位なので（設計書5.7.9）、置き場の数は見出しに置く。
+ *
+ * - `conflictedCount`：書庫の作品の行の「⚠競合N件」の合計（本文を読んで数えた値。
+ *   作品の行と同じ出どころにして、行と見出しで違う数を出さない）
+ * - 日付は置き場の最後の記録の日。何も待っていなければ日付だけ
+ *
+ * 出すものが何も無ければ `undefined`。
+ */
+export function describeLibraryHeading(input: {
+  status: GitSyncStatus | undefined;
+  conflictedCount: number;
+  now?: Date;
+}): string | undefined {
+  const marks = [
+    input.conflictedCount > 0 ? `⚠競合${input.conflictedCount}件` : undefined,
+    repositoryBadge(input.status),
+  ];
+  const badge = join(marks);
+  const lastCommitAt =
+    input.status && "lastCommitAt" in input.status ? input.status.lastCommitAt : undefined;
+  const date = lastCommitAt ? shortDate(lastCommitAt, input.now) : undefined;
+  const head = badge ? `［${badge}］` : "";
+  const text = `${head}${date ?? ""}`;
+  return text.length > 0 ? text : undefined;
+}
+
+/** 置き場ぜんぶの数の印。言い方は `describeSyncBadge` と同じにする */
+function repositoryBadge(status: GitSyncStatus | undefined): string | undefined {
+  if (!status) return undefined;
+  switch (status.kind) {
+    case "no_remote":
+      return join([pending("記録待ち", status.dirty)]);
+    case "no_upstream":
+      return join([pending("記録待ち", status.dirty), "未送信"]);
+    case "tracked":
+      return join([
+        pending("記録待ち", status.dirty),
+        pending("送信待ち", status.ahead),
+        pending("受け取り", status.behind),
+        divergenceBadge(status),
+      ]);
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * 「11/29」。**年が違えば「2025/11/29」**——去年の記録を今年の日付と取り違えない。
+ * 時刻は出さない（見出しは短く。何時に書いたかは作品の中で分かる）。読めなければ undefined
+ */
+export function shortDate(iso: string, now: Date = new Date()): string | undefined {
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return undefined;
+  const monthDay = `${at.getMonth() + 1}/${at.getDate()}`;
+  return at.getFullYear() === now.getFullYear()
+    ? monthDay
+    : `${at.getFullYear()}/${monthDay}`;
 }
 
 function isSynced(status: {

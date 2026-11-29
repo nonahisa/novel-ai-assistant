@@ -302,7 +302,7 @@ describe("ページの雛形——決めた状態・自分で直す・取り込�
   it("送る帯がいつも見え、送っていない分と送った分を数え分け、原稿へ入る道を書く（GitHub 経由）", async () => {
     expect(page).toMatch(/<div class="tray" id="tray"/);
     expect(page).toContain("押したもの・残したメモは、まずこの画面に保存されます。");
-    expect(page).toContain("［原稿箱を取り込む］を押すと、原稿に入ります。");
+    expect(page).toContain("［原稿箱取込］を押すと、原稿に入ります。");
     expect(page).toContain('"まだ送っていない " + unsent + "件"');
     expect(page).toContain('"送った " + sent + "件（パソコンの取り込み待ち）"');
     expect(page).toContain('"取り込み済み " + imported + "件"');

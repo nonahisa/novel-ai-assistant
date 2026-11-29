@@ -53,6 +53,8 @@ function fakeGit(world: World, calls: string[][]): GitCommandRunner {
     if (args[0] === "rev-list") {
       return { code: 0, stdout: `${world.behind}\t${world.ahead}`, stderr: "" };
     }
+    // 最後の記録の日時（書庫の見出し。設計書6.97.7）。fetch では変わらない
+    if (args[0] === "log") return { code: 0, stdout: "2026-11-29T21:40:00+09:00\n", stderr: "" };
     return { code: 0, stdout: "", stderr: "" };
   };
 }
@@ -68,15 +70,17 @@ async function compare(before: World, after: World) {
 }
 
 describe("refreshAfterFetch", () => {
-  test("fetch で behind が増える：丸ごと読み直しと同じ状態・git は6本から2本", async () => {
+  test("fetch で behind が増える：丸ごと読み直しと同じ状態・git は7本から2本", async () => {
     const r = await compare(
       { upstream: "origin/main", behind: 0, ahead: 1 },
       { upstream: "origin/main", behind: 3, ahead: 1 }
     );
     expect(r.refreshed).toEqual(r.full);
     expect(r.refreshed).toMatchObject({ kind: "tracked", behind: 3, ahead: 1 });
-    expect(r.fullCalls).toBe(6);
+    // 丸ごとの読みは、最後の記録の日時（log -1）を含めて7本
+    expect(r.fullCalls).toBe(7);
     expect(r.refreshCalls).toBe(2);
+    expect(r.refreshed).toMatchObject({ lastCommitAt: "2026-11-29T21:40:00+09:00" });
   });
 
   test("上流が初めて現れる：丸ごと読み直しと同じ状態（tracked になる）", async () => {
@@ -89,12 +93,12 @@ describe("refreshAfterFetch", () => {
     expect(r.refreshed.kind).toBe("tracked");
   });
 
-  test("上流が無いまま：丸ごと読み直しと同じ状態・git は5本から1本", async () => {
+  test("上流が無いまま：丸ごと読み直しと同じ状態・git は6本から1本", async () => {
     const r = await compare({ behind: 0, ahead: 0 }, { behind: 0, ahead: 0 });
     expect(r.refreshed).toEqual(r.full);
     expect(r.refreshed.kind).toBe("no_upstream");
-    // 上流なしは丸ごとでも rev-list まで行かないので5本
-    expect(r.fullCalls).toBe(5);
+    // 上流なしは丸ごとでも rev-list まで行かないので6本（log -1 を含む）
+    expect(r.fullCalls).toBe(6);
     expect(r.refreshCalls).toBe(1);
   });
 
@@ -130,7 +134,7 @@ describe("refreshAfterFetch", () => {
       ROOT,
       fakeGit({ upstream: "origin/main", behind: 0, ahead: 0 }, calls)
     );
-    expect(calls.length).toBe(6);
+    expect(calls.length).toBe(7);
     expect(out.kind).toBe("tracked");
   });
 });

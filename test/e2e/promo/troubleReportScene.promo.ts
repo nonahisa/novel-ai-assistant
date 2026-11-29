@@ -30,9 +30,9 @@ test("障害報告用の記録の広報素材を撮る", async () => {
       await openEpisode(page, EPISODE, "零時を指していた");
     },
     play: async ({ page }, caption) => {
-      await caption("「障害報告用の記録を書き出す」を選ぶ");
+      await caption("「障害報告用の記録書き出し」を選ぶ");
       await page.waitForTimeout(800);
-      await runCommand(page, "障害報告用の記録を書き出す");
+      await runCommand(page, "障害報告用の記録書き出し");
       const seen: string[] = [];
       await waitUntil(
         async () => {

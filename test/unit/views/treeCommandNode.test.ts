@@ -39,7 +39,7 @@ describe("requireTreeNode", () => {
   test("null（VS Code が対応表に無い行を変換した値）も同じに扱う", () => {
     const warn = vi.fn();
 
-    expect(requireTreeNode(null, "ここから章を始める", warn)).toBeUndefined();
+    expect(requireTreeNode(null, "ここから新しい章", warn)).toBeUndefined();
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

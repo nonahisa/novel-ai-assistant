@@ -10,7 +10,7 @@ import type { WorkEntry } from "../../../src/models/types";
  *
  * - 守り：決めていない提案・編集者の校閲中の印・解除前・送り先が分からない、のときは消さずに理由を出す
  * - 消したら `.aiwriter/editing.json` の送り先（remoteUrl）**だけ**を外し、この端末の場所の覚えも消す
- *   （次の「編集者へ渡す」が新しく作る道へ進む）。手元の編集用フォルダーは消さない
+ *   （次の「編集者へ受け渡し」が新しく作る道へ進む）。手元の編集用フォルダーは消さない
  * - 本物の GitHub へはつながない（消す口と鍵は差し替える）
  */
 
@@ -108,7 +108,7 @@ describe("編集用リポジトリを消す", () => {
     const site = JSON.parse(await fsp.readFile(sitePath(), "utf8")) as Record<string, unknown>;
     expect(site).toEqual({ note: "作者のメモ" });
     expect(await readPointer(work())).toBeUndefined();
-    // 次の「編集者へ渡す」は新しく作る道へ進む
+    // 次の「編集者へ受け渡し」は新しく作る道へ進む
     expect(
       planShareSource({ pointerFolderExists: false, rememberedRemoteUrl: (await readSite(work())).remoteUrl })
     ).toBe("create");

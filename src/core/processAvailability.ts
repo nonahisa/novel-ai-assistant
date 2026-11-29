@@ -43,6 +43,13 @@ const REQUIRES_PROCESSES = new Set<string>([
   "novelai.runFullSetup",
   "novelai.setupVectorSearch",
   "novelai.selectOllamaExecutable",
+  /*
+    別のパソコンの手元のAIの登録（設計書6.78の18）。外部プロセスは起こさないが、
+    **ブラウザ版では手元のAI（Ollama・LM Studio）を選べない**（5.8）ので、登録しても使う道が無い
+  */
+  "novelai.registerRemoteAi",
+  "novelai.checkRemoteAi",
+  "novelai.unregisterRemoteAi",
   "novelai.shareWithEditor",
   // 「編集部の提案を見る」（旧「編集部提案取込」）はここに入れない。受け取りは git を
   // 使うが、手元にある未決を並べるところはブラウザ版でも動く（作者の判断 2026-11-01）
@@ -142,6 +149,17 @@ export function describeProcessesBlocked(command: string): string {
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
     );
   }
+  if (
+    command === "novelai.registerRemoteAi" ||
+    command === "novelai.checkRemoteAi" ||
+    command === "novelai.unregisterRemoteAi"
+  ) {
+    return (
+      "ブラウザ版のVS Codeでは、Ollama・LM Studioのような手元で動くAIを使えないため、" +
+      "別のパソコンも登録できません。" +
+      "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
+    );
+  }
   if (command.startsWith("novelai.setup") || command === "novelai.runFullSetup") {
     return (
       "ブラウザ版のVS Codeでは、Ollamaの導入や外部プロセスの起動ができません。" +
@@ -173,7 +191,7 @@ export function describeProcessesBlocked(command: string): string {
     return (
       "ブラウザ版では、バックアップが届くのを待てません" +
       "（このパソコンのダウンロードのフォルダーを見られないためです）。" +
-      keysForHost("サイトから落としたバックアップを、枠の右クリックの［ファイルから取り込む］で選んでください。")
+      keysForHost("サイトから落としたバックアップを、枠の右クリックの［ファイル取込］で選んでください。")
     );
   }
   if (command === "novelai.connectClaudeCode") {
@@ -223,10 +241,10 @@ const WEB_BLOCKED_PALETTE_ONLY: readonly string[] = [
   "novelai.resolveDivergence",
   "novelai.resolveConflicts",
   /*
-    「未登録の自分の作品」の［バックアップを取る］（作者の指示 2026-11-01）。作品一覧の
+    「未登録の自分の作品」の［バックアップ作成］（作者の指示 2026-11-01）。作品一覧の
     右クリックにだけある。外部プロセスは起こさないが、**届くのを待つにはこの機械の
     ダウンロードのフォルダーを見る**（Node の fs）——ブラウザ版には見る先が無い。
-    ブラウザ版では［ファイルから取り込む］だけを出す
+    ブラウザ版では［ファイル取込］だけを出す
   */
   "novelai.fetchOwnWorkBackup",
   /*

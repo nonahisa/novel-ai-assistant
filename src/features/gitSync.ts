@@ -52,6 +52,7 @@ const MISSING_WORKS_RECEIVE_SKIP =
 import { rescueEditorGitignore } from "./editorGitignoreRescue";
 import { withProgress } from "../views/progress";
 import { isEditorMode } from "../core/actorContext";
+import { canRunProcesses } from "../core/runtime";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { globalPushRejections } from "./pushRejectionMemory";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
@@ -470,6 +471,15 @@ export class GitSyncMonitor implements vscode.Disposable {
         const work = this.findWork(editor.document.uri.fsPath);
         if (!work) return;
         void this.refresh(work, { fetch: true, notify: true });
+      })
+    );
+
+    // **窓に焦点が戻ったら、GitHub の新しい分を取りに行く**（作者の依頼 2026-11-30
+    // 「拡張機能版も同じ動作が可能にしてください」。モバイル版とそろえた。設計書5.5）。
+    // 取りに行くだけで取り込まない（`fetchOnFocus`）
+    this.disposables.push(
+      vscode.window.onDidChangeWindowState((state) => {
+        if (state.focused) void this.fetchOnFocus();
       })
     );
 
@@ -1053,6 +1063,86 @@ export class GitSyncMonitor implements vscode.Disposable {
         { label: "原稿箱が届いた知らせ", workFolder: work.folderPath }
       );
     });
+  }
+
+  /** 走っている「窓に戻ったときの取りに行き」。重ねて走らせない */
+  private focusFetch: Promise<number> | undefined;
+
+  /**
+   * 窓に焦点が戻ったとき、登録済みの作品の置き場から GitHub の新しい分を取ってくる
+   * （設計書5.5。作者の依頼 2026-11-30。モバイル版の autoFetch とそろえた）。
+   *
+   * **取りに行く（fetch）だけで、取り込み（merge・pull）はしない。** 本文を開いたときの
+   * 自動取得と同じで、原稿には触れない（実装ルール1）。取ったあとは印が描き直される
+   * （`runRefresh` が `onDidChange` を鳴らす）。
+   *
+   * - **間引きはいまの自動取得と同じもの**（`novelai.git.autoFetch`・
+   *   `autoFetchIntervalMinutes`・`lastFetchAt`）。行き来のたびに回線へ出ない。
+   *   間引くときは git も起こさない（控えを読んで決める）
+   * - **置き場ごとに1回。** 書庫では1つの置き場に何作品も入るので、作品ごとに取りに
+   *   行かない。置き場のどれかの作品が最近取りに行っていれば、その置き場は見送る
+   * - **対象は控えが「取りに行ける」作品だけ**（`canFetch`）。git を使っていない作品・
+   *   まだ状態の無い作品・Google ドライブの作品（5.10.9）は触らない
+   * - **編集者モードでは走らせない**（依頼の範囲は作者の環境。編集者モードの取りに行きの
+   *   失敗は GitHub の API で見分けており、焦点のたびにその問い合わせを増やさない）。
+   *   ブラウザ版も走らせない（git の子プロセスが無い。5.8）
+   * - **取り込み・送信の最中は見送る**（同じ置き場へ git を2本走らせない）
+   * - 失敗しても知らせない。ログにだけ残す（オフラインの執筆は普通にある）
+   *
+   * 返り値は取りに行った置き場の数（テスト用）。
+   */
+  async fetchOnFocus(): Promise<number> {
+    if (this.focusFetch) return 0;
+    if (!canRunProcesses() || isEditorMode()) return 0;
+    const config = vscode.workspace.getConfiguration("novelai");
+    if (!config.get<boolean>("git.autoFetch", true)) return 0;
+    if (this.operating > 0) return 0;
+    const running = this.runFocusFetch();
+    this.focusFetch = running;
+    try {
+      return await running;
+    } catch (error) {
+      // 焦点の見張りは `void` で呼ぶので、投げても誰も受け止めない。ログにだけ残す
+      logFailure("窓に戻ったときの取りに行き", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+      return 0;
+    } finally {
+      this.focusFetch = undefined;
+    }
+  }
+
+  private async runFocusFetch(): Promise<number> {
+    const groups = new Map<string, WorkEntry[]>();
+    for (const work of this.registry.list()) {
+      if (this.options.isGitDisabled?.(work)) continue;
+      const status = this.statuses.get(work.id);
+      if (!status || !canFetch(status)) continue;
+      const key = this.refreshGroupKey(work);
+      const group = groups.get(key);
+      if (group) group.push(work);
+      else groups.set(key, [work]);
+    }
+    let fetched = 0;
+    // **置き場ごとに順に回す。** まとめて起こすと、戻った直後に git が何本も並ぶ
+    for (const works of groups.values()) {
+      if (works.some((work) => this.fetchedRecently(work))) continue;
+      // 途中で作者が取り込み・送信を始めたら、残りは次に戻ったときに回す
+      if (this.operating > 0) break;
+      const first = works[0];
+      if (!first) continue;
+      try {
+        await this.refreshRoot(first, { fetch: true, notify: false });
+        fetched += 1;
+      } catch (error) {
+        useLogFile(first.folderPath);
+        logFailure("窓に戻ったときの取りに行き", {
+          作品: first.title,
+          詳細: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return fetched;
   }
 
   /** 自動fetchしてよいか。設定と最小間隔で決める */

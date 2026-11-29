@@ -42,7 +42,7 @@ export async function findMissingWorksAt(
 export function noticeMissingWorks(
   pressed: string | undefined,
   gone: readonly WorkEntry[],
-  /** 止めた操作。「編集者へ渡す」は同期ではないので言い方を変える */
+  /** 止めた操作。「編集者へ受け渡し」は同期ではないので言い方を変える */
   action: "sync" | "share" = "sync"
 ): void {
   if (gone.length === 0) return;
@@ -56,11 +56,11 @@ export function noticeMissingWorks(
 }
 
 /**
- * 編集者モードで、編集者の写し（作品のフォルダー）が見つからず「校閲を終えて返す」を止めたときの文
+ * 編集者モードで、編集者の写し（作品のフォルダー）が見つからず「校閲終了・返却」を止めたときの文
  * （2026-11-14。設計書5.5.14）。
  *
  * 作者モードの文（「この置き場は同期を止めました」「作品の一覧から外してから同期」）は使わない。
- * 編集者モードの同期は受け取るだけで、作品を一覧から外す操作は「この作品の編集を終える」と呼ぶ
+ * 編集者モードの同期は受け取るだけで、作品を一覧から外す操作は「この作品の編集終了」と呼ぶ
  * （設計書5.6.6）。返していない提案は写しの中にあるので、まず元の場所へ戻すよう先に言う。
  */
 export function describeMissingWorksForEditor(missing: readonly WorkEntry[]): string {
@@ -68,7 +68,7 @@ export function describeMissingWorksForEditor(missing: readonly WorkEntry[]): st
   return (
     `作品のフォルダーが見つからないので、作者へ返していません：${names}。` +
     "フォルダーを移したなら、元の場所へ戻してからもう一度押してください。" +
-    "使わなくなった写しなら、「この作品の編集を終える」で一覧から外せます。"
+    "使わなくなった写しなら、「この作品の編集終了」で一覧から外せます。"
   );
 }
 
@@ -78,7 +78,7 @@ export function endEditingMissingWorkLabel(work: WorkEntry): string {
 }
 
 /**
- * 編集者モードの「校閲を終えて返す」で、写しが見つからず止めたときの知らせ。
+ * 編集者モードの「校閲終了・返却」で、写しが見つからず止めたときの知らせ。
  *
  * ボタンは作者モードと同じ `novelai.removeWork` へ渡す（編集者モードでも押せる。確認は
  * 「〈作品〉の編集を終えますか？」になる）。**答えは待たない**（`whenNoticePicked`）

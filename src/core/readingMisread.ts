@@ -562,7 +562,7 @@ export function misreadDictionaryEntry(
   }
   if (quote.length > READING_QUOTE_MAX || /[\r\n]/.test(quote)) return "句が長すぎて、読みの辞書に入れられません。";
   if (!text.includes(quote)) {
-    return "本文が変わっていて、この場所が見つかりません。もう一度「読み間違いを調べる」を押してください。";
+    return "本文が変わっていて、この場所が見つかりません。もう一度「読み間違い確認」を押してください。";
   }
   return { word, quote, reading };
 }

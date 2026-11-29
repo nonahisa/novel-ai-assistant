@@ -191,7 +191,7 @@ export function hideUnregisteredOwnWork(
   return updateOne(list, site, workId, (entry) => ({ ...entry, hidden: true }));
 }
 
-/** ［出さないにした作品を戻す］（出さないの印だけを外す） */
+/** ［非表示の作品の再表示］（出さないの印だけを外す） */
 export function unhideUnregisteredOwnWork(
   list: readonly UnregisteredOwnWork[],
   site: PostingSiteId,
@@ -222,7 +222,7 @@ export function setNarouBackupId(
 }
 
 /**
- * 登録済みになった作品を忘れる（2026-11-01）。枠の［バックアップを取る］以外の道
+ * 登録済みになった作品を忘れる（2026-11-01）。枠の［バックアップ作成］以外の道
  * （「投稿サイト設定」で作品IDを入れた・別の道で同じ作品を登録した）で登録されたものも、
  * 覚えに残し続けない。
  * @returns 変わったら新しい並び、変わらなければ同じ配列（書かずに済ませるため）
@@ -272,7 +272,7 @@ function registeredTitleKey(title: string): string {
  *
  * `titles` を渡すと、登録した作品の題も同じ組に入れる（2026-11-01 リーダーの指示）。
  * 台帳に作品IDを入れていない作品でも、題が同じなら同じ作品と見て枠から外す
- * ——枠に出したままだと、［バックアップを取る］で同じ作品を2つ目として登録してしまう
+ * ——枠に出したままだと、［バックアップ作成］で同じ作品を2つ目として登録してしまう
  */
 export function registeredSiteWorkKeys(
   ledgers: readonly PostingLedger[],

@@ -39,6 +39,7 @@ import { confirmRun } from "../views/notify";
 import { confirmProviderReachable } from "./aiConnectivity";
 import { paidCostLines } from "../core/paidUsageNotice";
 import { withCancellableProgress } from "../views/progress";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 執筆統計の「AIに助言をもらう」（設計書6.79.7.3。P-40）。
@@ -178,7 +179,7 @@ export async function requestReaderAdvice(
     `${siteLabels}の読者の反応を、AIに読んでもらいます（1回呼び出します。送る量 約${(
       READER_ADVICE_SYSTEM_PROMPT.length + userPrompt.length
     ).toLocaleString("ja-JP")}字）。\n` +
-      `モデル: ${resolved.model} / ` +
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
       (timeEstimate ? describeCallTimeEstimate(timeEstimate) : "目安は出せません") +
       costNotice,
     "実行",

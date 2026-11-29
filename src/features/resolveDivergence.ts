@@ -68,7 +68,7 @@ import {
  * 送るときに押す所の1文（作者の判断 2026-11-01）。
  *
  * **編集者モードでは「保存・同期」は受け取るだけ**なので、「送るときは『保存・同期』を」
- * と言うと押しても送れない。編集者が作者へ送るのは「校閲を終えて返す」だけ。
+ * と言うと押しても送れない。編集者が作者へ送るのは「校閲終了・返却」だけ。
  */
 export function describeHowToSend(editor: boolean): string {
   return editor
@@ -423,7 +423,7 @@ export function describeDivergenceConfirm(input: {
    * 「どうやって統合するかわからない」）
    */
   sideExample?: string;
-  /** 編集者モードか。送る所の案内を「校閲を終えて返す」へ分ける（`describeHowToSend`） */
+  /** 編集者モードか。送る所の案内を「校閲終了・返却」へ分ける（`describeHowToSend`） */
   editor?: boolean;
 }): { message: string; detail: string; buttons: string[] } {
   const label = `「${input.label}」`;
@@ -1167,7 +1167,7 @@ export function describeFoldSuccess(
      * （2026-10-11、「送りません」と書いた1分後に送られていた）
      */
     autoResend?: boolean;
-    /** 編集者モードか。送る所の案内を「校閲を終えて返す」へ分ける */
+    /** 編集者モードか。送る所の案内を「校閲終了・返却」へ分ける */
     editor?: boolean;
   } = { sending: false }
 ): string {

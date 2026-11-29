@@ -15,7 +15,7 @@ export type ProposeInWork = (
 ) => Promise<void>;
 
 /**
- * 「ここにメモを足す」（`novelai.addSceneMemo`）の本体。
+ * 「ここにメモを追加」（`novelai.addSceneMemo`）の本体。
  *
  * **原稿エディタを先に見る。** あちらは `TextEditor` を持たないので
  * `activeTextEditor` からは辿れない（見ているのが原稿エディタでも、

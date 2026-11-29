@@ -38,16 +38,16 @@ describe("guide.spotlight の返事", () => {
   });
 
   test("名前で頼んでも、図のためにだけ解いて添える（依頼の行は名前のまま）", () => {
-    const result = guideSpotlight({ folder, label: "編集者へ渡す" });
+    const result = guideSpotlight({ folder, label: "編集者へ受け渡し" });
     expect(result.command).toBe("");
-    expect(result.menuPath).toContain("編集者へ渡す（ここ）");
+    expect(result.menuPath).toContain("編集者へ受け渡し（ここ）");
   });
 
   test("編集者へ渡した写しでは、編集者メニューの図になる", () => {
     markAsEditorCopy();
     const result = guideSpotlight({ folder, label: "置いた提案の一覧" });
     // 図は木だけ（作者の裁定 2026-11-07）。編集者メニューの5の中に印が付く
-    expect(result.menuPath).toContain("└ 編集者メニュー\n　└ 5. 置いた提案を見直す\n");
+    expect(result.menuPath).toContain("└ 編集者メニュー\n　└ 5. 置いた提案の見直し\n");
     expect(result.menuPath).toContain("置いた提案の一覧（ここ）");
   });
 
@@ -61,7 +61,7 @@ describe("guide.spotlight の返事", () => {
 describe("novel.validate（相談の答えの検算）の返事", () => {
   test("答えで名指しされた項目に、図を添える", () => {
     const response = JSON.stringify({
-      reply: "「編集者の提案を見る」を押してください。",
+      reply: "「編集者の提案一覧」を押してください。",
       options: [],
     });
     const result = chatValidate({ response });

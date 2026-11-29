@@ -43,7 +43,7 @@ export async function restoreDismissedTravelDistances(
   });
 
   const picked = await showQuickPickKeepingFocus(items, {
-    title: "見送った距離の提案を戻す",
+    title: "見送った距離の提案の復帰",
     placeHolder: "戻す距離を選んでください（次の矛盾検知〈事実の照合〉で、本文にあればまた提案されます）",
     canPickMany: true,
     ignoreFocusOut: true,

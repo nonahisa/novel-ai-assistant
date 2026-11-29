@@ -117,7 +117,7 @@ function launchOptions(): LaunchOptions {
       await mkdir(path.join(editorSide, ".aiwriter", "proposals"), { recursive: true });
       await writeFile(path.join(editorSide, LEDGER_RELATIVE), `${RETURNED.map(proposalLine).join("\n")}\n`, "utf8");
       await git(editorSide, ["add", "-A"]);
-      await git(editorSide, ["commit", "--quiet", "-m", "校閲を終えて返す"]);
+      await git(editorSide, ["commit", "--quiet", "-m", "校閲終了・返却"]);
       await git(editorSide, ["push", "--quiet"]);
 
       // 作品B：校正の指摘が1件ある作品
@@ -204,7 +204,7 @@ test("同期で編集者の提案が届くと［提案を見る］付きの知�
       const other = path.join(path.dirname(workFolder), OTHER_TITLE);
       await page.keyboard.press(REGISTER_OTHER_PRESS);
       await waitUntil(() => existsSync(path.join(other, ".aiwriter", "config.json")), "作品Bの登録の印（config.json）ができる", 30_000);
-      // 登録のあとに、編集用フォルダーの在りかを置く（製品が「編集者へ渡す」で書く形。features/shareWithEditor.ts の EditingPointer）
+      // 登録のあとに、編集用フォルダーの在りかを置く（製品が「編集者へ受け渡し」で書く形。features/shareWithEditor.ts の EditingPointer）
       await mkdir(path.join(workFolder, ".aiwriter", "cache"), { recursive: true });
       await writeFile(
         path.join(workFolder, ".aiwriter", "cache", "editing.json"),

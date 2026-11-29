@@ -1,9 +1,9 @@
 /**
- * ［原稿箱を取り込む］は、先に GitHub から受け取ってから箱を入れる（画面の自動テスト、設計書6.115・6.116・6.113。
+ * ［原稿箱取込］は、先に GitHub から受け取ってから箱を入れる（画面の自動テスト、設計書6.115・6.116・6.113。
  * 実機確認リスト 0.121.0 の 342 行を機械へ移した。作者の判断 2026-11-01「同期を探しに行かせない」）。
  *
  * 1. 出先の原稿箱から［パソコンへ送る］を押したあと（＝箱が GitHub に載ったあと）、パソコンで同期せずに
- *    「原稿箱を取り込む」を押すと、先に GitHub から受け取って、そのまま箱の本文が話に入る
+ *    「原稿箱取込」を押すと、先に GitHub から受け取って、そのまま箱の本文が話に入る
  *    （受け取る前の手元には箱が無い。押した1回で、手元の記録が送り先と同じところまで進み、話に1行足される）
  * 2. 1 と同じことを、**押す少し前に原稿エディターで話を開いていた**とき（作者のふだんの形）にも見る。
  *    素のテキストエディターで開いたときの裏の取りに行き（`gitSync` の `onDidChangeActiveTextEditor`）と、
@@ -121,11 +121,11 @@ async function sendBoxFromPhone(session: E2ESession): Promise<string> {
   return (await git(remote, ["rev-parse", "main"])).trim();
 }
 
-/** ［原稿箱を取り込む］を押し、「N件を入れました」か「取り込み待ちのものはありません」の知らせを返す */
+/** ［原稿箱取込］を押し、「N件を入れました」か「取り込み待ちのものはありません」の知らせを返す */
 async function pressImport(session: E2ESession): Promise<string> {
   const { page } = session;
   await clearNotifications(page);
-  await runCommand(page, "原稿箱を取り込む");
+  await runCommand(page, "原稿箱取込");
   let shown = "";
   await waitUntil(
     async () => {
@@ -152,7 +152,7 @@ async function expectReceivedAndImported(session: E2ESession, shown: string, rem
   expect(shown, `受け取れたのに断りが付いています：${shown}`).not.toContain("受け取れなかった");
 }
 
-test("出先から箱を GitHub へ送ったあと、同期せずに［原稿箱を取り込む］を押すと、先に受け取ってそのまま箱が入る", async () => {
+test("出先から箱を GitHub へ送ったあと、同期せずに［原稿箱取込］を押すと、先に受け取ってそのまま箱が入る", async () => {
   await withVsCode(
     "原稿箱は先に受け取ってから入れる",
     [{ name: EPISODE, text: BASE }],
@@ -165,7 +165,7 @@ test("出先から箱を GitHub へ送ったあと、同期せずに［原稿箱
   );
 }, 300_000);
 
-test("原稿エディターで話を開いていたあとに出先から箱が届いても、［原稿箱を取り込む］で受け取ってそのまま箱が入る", async () => {
+test("原稿エディターで話を開いていたあとに出先から箱が届いても、［原稿箱取込］で受け取ってそのまま箱が入る", async () => {
   await withVsCode(
     "原稿を開いたあとの原稿箱の受け取り",
     [{ name: EPISODE, text: BASE }],
@@ -181,7 +181,7 @@ test("原稿エディターで話を開いていたあとに出先から箱が�
   );
 }, 300_000);
 
-test("つながらないときに［原稿箱を取り込む］を押すと、手元に届いている箱だけが入り、知らせの末尾に「GitHub からは受け取れなかったため…」が出る", async () => {
+test("つながらないときに［原稿箱取込］を押すと、手元に届いている箱だけが入り、知らせの末尾に「GitHub からは受け取れなかったため…」が出る", async () => {
   await withVsCode(
     "つながらないときの原稿箱",
     [{ name: EPISODE, text: BASE }],

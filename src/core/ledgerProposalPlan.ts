@@ -48,7 +48,7 @@ function changedSince(what: string, detail: string): string {
 /* ── 章 ─────────────────────────────────────── */
 
 /**
- * 章の案を当てた章立て。**その話から始まる章があれば改名**（手動の「ここから章を始める」と
+ * 章の案を当てた章立て。**その話から始まる章があれば改名**（手動の「ここから新しい章」と
  * 同じ約束。設計書6.66.2）。
  */
 export function planChapterProposal(

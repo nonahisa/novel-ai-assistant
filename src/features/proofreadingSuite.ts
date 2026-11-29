@@ -40,6 +40,7 @@ import { readChunkSettings } from "./chunkSettings";
 import type { AIRegistry, AssignableFeature } from "../ai/registry";
 import { estimateCallsTimeFor } from "../ai/runTimeEstimate";
 import { mergeCallTimeEstimates, type CallTimeEstimate } from "../core/etaEstimate";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 校正をまとめて実行する（設計書6.80）。
@@ -483,9 +484,9 @@ export async function collectEstimateForFeatures(
   for (const feature of features) {
     const resolved = registry.resolve(feature);
     if (!resolved) continue;
-    if (!providerNames.includes(resolved.provider.displayName)) {
-      providerNames.push(resolved.provider.displayName);
-    }
+    // 手元のAIがこの PC の外を指すときは、送り先を名前に添える（設計書6.78の18）
+    const name = resolved.provider.displayName + localAiDestinationNotice(resolved.provider.id);
+    if (!providerNames.includes(name)) providerNames.push(name);
     if (resolved.provider.isPaid) isPaid = true;
   }
 

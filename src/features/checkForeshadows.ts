@@ -111,6 +111,7 @@ import {
   openCheckVectors,
   type CheckVectors,
 } from "./vectorSearch";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * 伏線の配置・回収の自動検知（P-25 / P-26、設計書6.35.2・6.35.3）。
@@ -284,6 +285,7 @@ export async function checkForeshadows(
       "",
       "伏線の記録へは何も自動で入りません。 候補を「提案」パネルへ並べますので、",
       "登録するものを1件ずつ選んでください。",
+      localAiDestinationLine(resolved.provider.id),
       resolved.provider.isPaid
         ? `\n${paidCostLines(resolved.provider.displayName).join("\n")}`
         : "",
@@ -813,6 +815,7 @@ export async function checkForeshadowResolution(
           "",
           "伏線の記録へは何も自動で入りません。 回収されたと読める箇所を「提案」パネルへ",
           "並べますので、回収済みにするものを1件ずつ選んでください。",
+          localAiDestinationLine(resolved.provider.id),
           resolved.provider.isPaid
             ? `\n${paidCostLines(resolved.provider.displayName).join("\n")}`
             : "",

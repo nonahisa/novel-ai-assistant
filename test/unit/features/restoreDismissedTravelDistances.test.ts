@@ -65,7 +65,7 @@ beforeEach(async () => {
 
 const run = () => restoreDismissedTravelDistances(work, { loadLocations: async () => locations });
 
-describe("見送った距離を戻す", () => {
+describe("見送った距離の復帰", () => {
   test("一覧に場所の名前と値で並び、選んだものだけを記録から外す", async () => {
     picked = [{ label: "王都 ↔ 港町" }];
     await run();

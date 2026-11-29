@@ -148,7 +148,7 @@ const LAUNCH: LaunchOptions = {
     await mkdir(path.join(workFolder, ".aiwriter", "proposals"), { recursive: true });
     await writeFile(path.join(workFolder, ".aiwriter", "editor-share-manifest.json"), "{}\n", "utf8");
     await writeFile(path.join(workFolder, ".gitignore"), `${AUTHOR_GITIGNORE.join("\n")}\n`, "utf8");
-    // 編集者が「校閲を終えて返す」で返した3件（記録して送り先へ送ってある）
+    // 編集者が「校閲終了・返却」で返した3件（記録して送り先へ送ってある）
     await writeFile(path.join(workFolder, LEDGER_RELATIVE), `${RETURNED.map(proposalLine).join("\n")}\n`, "utf8");
     await initRepoWithFirstCommit(workFolder);
     await addLocalRemote(workFolder, remote);

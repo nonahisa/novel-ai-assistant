@@ -1200,7 +1200,7 @@ export async function addMemoFromManuscript(
 /**
  * 原稿エディタが最後に居た場所（文書と1始まりの行）。開いていなければ undefined。
  *
- * 編集者モードの「ここにメモを足す」が使う。本文に行を挿さず、その行への
+ * 編集者モードの「ここにメモを追加」が使う。本文に行を挿さず、その行への
  * 意見を提案として置く（`features/handProposal.ts`）ので、挿す処理は通さない。
  */
 export function openManuscriptCaret():
@@ -2243,7 +2243,7 @@ export interface ManuscriptEditorDeps {
    */
   runProofCheck?: (filePath: string, check: unknown) => Promise<void>;
   /**
-   * ［出力］→［投稿］の品書き（作者の決定 2026-11-08）。投稿ヘルパーへ渡す（この話を投稿する）・
+   * ［出力］→［投稿］の品書き（作者の決定 2026-11-08）。投稿ヘルパーへ渡す（この話の投稿）・
    * 投稿サイト設定・投稿と読者の反応を、**作品一覧の右クリックと同じ命令**で呼ぶ。
    *
    * **渡すのは原稿のパス。** 作品と話は繋ぎの側がこの原稿から引く（訊き直さない）。

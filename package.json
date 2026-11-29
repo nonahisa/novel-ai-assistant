@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.4.3",
+  "version": "1.5.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -406,13 +406,13 @@
       },
       {
         "command": "novelai.fetchOwnWorkBackup",
-        "title": "バックアップを取る",
+        "title": "バックアップ作成",
         "icon": "$(cloud-download)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.importOwnWorkBackupFile",
-        "title": "ファイルから取り込む",
+        "title": "ファイル取込",
         "icon": "$(file-zip)",
         "category": "統合小説執筆環境"
       },
@@ -423,19 +423,19 @@
       },
       {
         "command": "novelai.cloneSyncedWork",
-        "title": "取り寄せる",
+        "title": "取り寄せ",
         "icon": "$(cloud-download)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.forgetSyncedWork",
-        "title": "一覧から外す",
+        "title": "一覧から除外",
         "icon": "$(close)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.restoreHiddenOwnWorks",
-        "title": "出さないにした作品を戻す",
+        "title": "非表示の作品の再表示",
         "category": "統合小説執筆環境"
       },
       {
@@ -583,19 +583,19 @@
       },
       {
         "command": "novelai.importHolidays",
-        "title": "祝日を取り込む",
+        "title": "祝日取込",
         "category": "統合小説執筆環境",
         "icon": "$(cloud-download)"
       },
       {
         "command": "novelai.exportScheduleIcs",
-        "title": "スケジュールをカレンダーへ書き出す（.ics）",
+        "title": "カレンダー書き出し（.ics）",
         "category": "統合小説執筆環境",
         "icon": "$(export)"
       },
       {
         "command": "novelai.suggestContests",
-        "title": "応募先をAIに提案してもらう",
+        "title": "応募先のAI提案",
         "category": "統合小説執筆環境",
         "icon": "$(sparkle)"
       },
@@ -613,43 +613,58 @@
       },
       {
         "command": "novelai.exitChatFocus",
-        "title": "作品一覧とメニューを出す",
+        "title": "作品一覧とメニューの表示",
         "category": "統合小説執筆環境",
         "icon": "$(layout-sidebar-left)"
       },
       {
         "command": "novelai.soloWorks",
-        "title": "他のメニューを閉じる",
+        "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
       },
       {
         "command": "novelai.soloSteps",
-        "title": "他のメニューを閉じる",
+        "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
       },
       {
         "command": "novelai.soloActions",
-        "title": "他のメニューを閉じる",
+        "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
       },
       {
         "command": "novelai.soloChat",
-        "title": "他のメニューを閉じる",
+        "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
       },
       {
         "command": "novelai.showAllViews",
-        "title": "すべてのメニューを出す",
+        "title": "全メニュー表示",
         "category": "統合小説執筆環境",
         "icon": "$(layout-sidebar-left)"
       },
       {
         "command": "novelai.testAI",
         "title": "AI接続確認",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.registerRemoteAi",
+        "title": "別のパソコンのAIの登録",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.checkRemoteAi",
+        "title": "別のパソコンのAIの接続の確認",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.unregisterRemoteAi",
+        "title": "別のパソコンのAIの登録の解除",
         "category": "統合小説執筆環境"
       },
       {
@@ -693,7 +708,7 @@
       },
       {
         "command": "novelai.chooseImeFrequentWords",
-        "title": "Rittoku IME へ渡すよく使う語を選ぶ",
+        "title": "Rittoku IME 用の常用語選択",
         "category": "統合小説執筆環境",
         "icon": "$(symbol-keyword)"
       },
@@ -729,7 +744,7 @@
       },
       {
         "command": "novelai.exportIssueReport",
-        "title": "障害報告用の記録を書き出す",
+        "title": "障害報告用の記録書き出し",
         "category": "統合小説執筆環境",
         "icon": "$(report)"
       },
@@ -867,7 +882,7 @@
       },
       {
         "command": "novelai.restoreDismissedTravelDistances",
-        "title": "見送った距離の提案を戻す",
+        "title": "見送った距離の提案の復帰",
         "category": "統合小説執筆環境"
       },
       {
@@ -1064,13 +1079,13 @@
       },
       {
         "command": "novelai.gitPull",
-        "title": "別の環境の変更を取り込む",
+        "title": "別環境の変更取込",
         "category": "統合小説執筆環境",
         "icon": "$(cloud-download)"
       },
       {
         "command": "novelai.gitPush",
-        "title": "この環境の変更を送信する",
+        "title": "この環境の変更送信",
         "category": "統合小説執筆環境",
         "icon": "$(cloud-upload)"
       },
@@ -1118,7 +1133,7 @@
       },
       {
         "command": "novelai.gitRestore",
-        "title": "過去の版に戻す（復元）",
+        "title": "復元（過去の版）",
         "category": "統合小説執筆環境",
         "icon": "$(history)"
       },
@@ -1226,18 +1241,18 @@
       },
       {
         "command": "novelai.chooseStepWork",
-        "title": "ステップメニューの作品を選ぶ",
+        "title": "ステップメニューの作品選択",
         "category": "統合小説執筆環境",
         "icon": "$(book)"
       },
       {
         "command": "novelai.exportVoiceAudio",
-        "title": "人物の声で音声に書き出す",
+        "title": "人物の声で音声書き出し",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.checkVoiceMisreadings",
-        "title": "読み間違いを調べる",
+        "title": "読み間違い確認",
         "category": "統合小説執筆環境"
       },
       {
@@ -1325,7 +1340,7 @@
       },
       {
         "command": "novelai.postThisEpisode",
-        "title": "この話を投稿する",
+        "title": "この話の投稿",
         "icon": "$(rocket)",
         "category": "統合小説執筆環境"
       },
@@ -1421,7 +1436,7 @@
       },
       {
         "command": "novelai.importOutboxInbox",
-        "title": "原稿箱を取り込む",
+        "title": "原稿箱取込",
         "category": "統合小説執筆環境",
         "icon": "$(inbox)"
       },
@@ -1439,13 +1454,13 @@
       },
       {
         "command": "novelai.addSceneMemo",
-        "title": "ここにメモを足す",
+        "title": "ここにメモを追加",
         "category": "統合小説執筆環境",
         "icon": "$(add)"
       },
       {
         "command": "novelai.proposeEditByHand",
-        "title": "修正を提案する",
+        "title": "修正提案",
         "category": "統合小説執筆環境",
         "icon": "$(edit)"
       },
@@ -1469,7 +1484,7 @@
       },
       {
         "command": "novelai.splitCollectedFile",
-        "title": "話ごとのファイルに分ける",
+        "title": "話ごとのファイル分割",
         "category": "統合小説執筆環境",
         "icon": "$(split-horizontal)"
       },
@@ -1487,13 +1502,13 @@
       },
       {
         "command": "novelai.renameWithSubtitle",
-        "title": "ファイル名にサブタイトルを付ける",
+        "title": "ファイル名にサブタイトル付与",
         "icon": "$(edit)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.renameSelectedEpisode",
-        "title": "選んでいる話のファイル名にサブタイトルを付ける",
+        "title": "選択中の話にサブタイトル付与",
         "category": "統合小説執筆環境"
       },
       {
@@ -1516,19 +1531,19 @@
       },
       {
         "command": "novelai.startChapter",
-        "title": "ここから章を始める",
+        "title": "ここから新しい章",
         "icon": "$(folder)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.renameChapter",
-        "title": "章の名前を変える",
+        "title": "章名変更",
         "icon": "$(edit)",
         "category": "統合小説執筆環境"
       },
       {
         "command": "novelai.removeChapter",
-        "title": "章を外す",
+        "title": "章の解除",
         "icon": "$(close)",
         "category": "統合小説執筆環境"
       },
@@ -1552,7 +1567,7 @@
       },
       {
         "command": "novelai.suggestChapterName",
-        "title": "この章の名前の案を出す",
+        "title": "章名の提案",
         "icon": "$(sparkle)",
         "category": "統合小説執筆環境"
       },
@@ -1576,7 +1591,7 @@
       },
       {
         "command": "novelai.shareWithEditor",
-        "title": "編集者へ渡す",
+        "title": "編集者へ受け渡し",
         "category": "統合小説執筆環境",
         "icon": "$(repo-push)"
       },
@@ -1594,13 +1609,13 @@
       },
       {
         "command": "novelai.deleteEditingRepository",
-        "title": "リポジトリを消す（編集用）",
+        "title": "リポジトリ削除（編集用）",
         "category": "統合小説執筆環境",
         "icon": "$(trash)"
       },
       {
         "command": "novelai.finishReviewAndReturn",
-        "title": "校閲を終えて返す",
+        "title": "校閲終了・返却",
         "category": "統合小説執筆環境",
         "icon": "$(check-all)"
       },
@@ -1612,7 +1627,7 @@
       },
       {
         "command": "novelai.viewEditorProposals",
-        "title": "編集者の提案を見る",
+        "title": "編集者の提案一覧",
         "category": "統合小説執筆環境",
         "icon": "$(inbox)"
       },
@@ -1624,7 +1639,7 @@
       },
       {
         "command": "novelai.chooseEditorWork",
-        "title": "校閲する作品を選ぶ",
+        "title": "校閲作品の選択",
         "category": "統合小説執筆環境",
         "icon": "$(book)"
       },
@@ -1636,13 +1651,13 @@
       },
       {
         "command": "novelai.viewAuthorDecisions",
-        "title": "作者の採否を見る",
+        "title": "作者の採否一覧",
         "category": "統合小説執筆環境",
         "icon": "$(feedback)"
       },
       {
         "command": "novelai.soloEditorMenu",
-        "title": "他のメニューを閉じる",
+        "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
       }
@@ -2309,6 +2324,18 @@
           "when": "!novelai.processesBlocked"
         },
         {
+          "command": "novelai.registerRemoteAi",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.checkRemoteAi",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.unregisterRemoteAi",
+          "when": "!novelai.processesBlocked"
+        },
+        {
           "command": "novelai.shareWithEditor",
           "when": "!novelai.processesBlocked"
         },
@@ -2544,7 +2571,7 @@
           "default": 1,
           "minimum": 0,
           "maximum": 10,
-          "markdownDescription": "スケジュールの逆算で、**祝日**（振替休日を含む）にどれだけ進むか（割合。`0` は休み）。\n\n・土日と重なる祝日も、この割合を使う\n・副業で書いている人は、祝日のほうが書ける日かもしれない\n・祝日の一覧は拡張機能に入っている。新しくするには「祝日を取り込む」"
+          "markdownDescription": "スケジュールの逆算で、**祝日**（振替休日を含む）にどれだけ進むか（割合。`0` は休み）。\n\n・土日と重なる祝日も、この割合を使う\n・副業で書いている人は、祝日のほうが書ける日かもしれない\n・祝日の一覧は拡張機能に入っている。新しくするには「祝日取込」"
         },
         "novelai.schedule.weekdayOverrides": {
           "type": "object",
@@ -2637,7 +2664,7 @@
           "type": "string",
           "default": "",
           "scope": "machine",
-          "markdownDescription": "［バックアップを取る］のあと、届いたバックアップを探すフォルダー。\n\n・空ならホームの「ダウンロード」（Downloads）\n・作品一覧の「未登録の自分の作品」の枠で使う\n・見るのは押したあとに来たファイルの名前だけ（ほかのファイルは開かない）\n・30分たつか、取り込むと見るのをやめる\n・ブラウザ版では働かない"
+          "markdownDescription": "［バックアップ作成］のあと、届いたバックアップを探すフォルダー。\n\n・空ならホームの「ダウンロード」（Downloads）\n・作品一覧の「未登録の自分の作品」の枠で使う\n・見るのは押したあとに来たファイルの名前だけ（ほかのファイルは開かない）\n・30分たつか、取り込むと見るのをやめる\n・ブラウザ版では働かない"
         },
         "novelai.episodeFileExtension": {
           "type": "string",
@@ -2809,7 +2836,7 @@
         "novelai.git.autoFetch": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "本文を開いたときに `git fetch` し、別の環境の変更が未取得かを確かめる。\n\n・作品フォルダーがGitリポジトリのときだけ\n・fetchは取得のみ。原稿にもブランチにも触れない\n・切っても、VS Code を開いたときの点検は走る\n・開いたときの点検：別の環境だけが進んでいれば取り込む。未送信の記録があれば送る。両方に記録があって同じファイルが重ならなければ、合わせて送る。重なっていれば止めて知らせる（知らせの［どちらを残すか選ぶ］で1件ずつ選べる）\n・保存していない原稿や、記録していない変更があるときは、取り込みも合流もしない"
+          "markdownDescription": "本文を開いたとき・VS Code の窓に戻ったときに `git fetch` し、別の環境の変更が未取得かを確かめる。\n\n・作品フォルダーがGitリポジトリのときだけ\n・fetchは取得のみ。原稿にもブランチにも触れない\n・切っても、VS Code を開いたときの点検は走る\n・開いたときの点検：別の環境だけが進んでいれば取り込む。未送信の記録があれば送る。両方に記録があって同じファイルが重ならなければ、合わせて送る。重なっていれば止めて知らせる（知らせの［どちらを残すか選ぶ］で1件ずつ選べる）\n・保存していない原稿や、記録していない変更があるときは、取り込みも合流もしない"
         },
         "novelai.git.syncCache": {
           "type": "boolean",

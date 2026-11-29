@@ -13,6 +13,7 @@ import {
   type ProviderId,
 } from "../ai/types";
 import { confirmProviderReachable } from "./aiConnectivity";
+import { localAiDestinationNotice } from "./localAiDestination";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
 import { blankMemoLines } from "../core/sceneMemo";
@@ -526,7 +527,7 @@ export async function checkTypos(
     const notice =
       `${chunks.length} チャンク中 ${pending.length} 件を処理します` +
       `（処理済み ${chunks.length - pending.length} 件はスキップ）。\n` +
-      `モデル: ${resolved.model}\n${timeNotice}\n` +
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}\n${timeNotice}\n` +
       costNotice +
       allPending;
     if (options.suiteConfirmed) {

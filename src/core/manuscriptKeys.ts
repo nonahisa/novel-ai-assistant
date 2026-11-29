@@ -91,7 +91,7 @@ export const MANUSCRIPT_KEY_BINDINGS: readonly ManuscriptKeyBinding[] = [
   {
     key: "ctrl+/",
     command: "novelai.addSceneMemo",
-    label: "ここにメモを足す",
+    label: "ここにメモを追加",
   },
   { key: "ctrl+alt+c", command: "novelai.openChat", label: "AIに相談" },
   /*
@@ -122,7 +122,7 @@ export const MANUSCRIPT_KEY_BINDINGS: readonly ManuscriptKeyBinding[] = [
   {
     key: "f2",
     command: "novelai.renameWithSubtitle",
-    label: "ファイル名にサブタイトルを付ける",
+    label: "ファイル名にサブタイトル付与",
   },
 ];
 

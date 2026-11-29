@@ -97,7 +97,7 @@ export function parseChapterSet(raw: unknown): ChapterSet {
  * 理由も告げずに消える**——壊れたJSONを修復しない約束と同じ理由で、
  * ここは止めるほうを採った。
  *
- * 画面からの操作（「ここから章を始める」）は、既にその話から始まる章が
+ * 画面からの操作（「ここから新しい章」）は、既にその話から始まる章が
  * あれば改名として扱うので、そもそも重複を作らない。
  */
 export function assertUniqueStarts(chapters: readonly Chapter[]): void {

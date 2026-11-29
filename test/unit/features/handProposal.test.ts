@@ -227,7 +227,7 @@ describe("編集者の手書きの直しは、本文を書き換えず提案と�
  * （作者の決定 2026-11-01）。メニューを押した時点では選んでいる所が本文の側にしか無いので、
  * 前面の原稿エディターへ頼み返すか、素のエディターの選択を使う。
  */
-describe("コマンド（詳細メニュー・コマンドパレット）からの「修正を提案する」", () => {
+describe("コマンド（詳細メニュー・コマンドパレット）からの「修正提案」", () => {
   function commandDeps(over: Partial<Parameters<typeof proposeEditFromCommand>[0]> = {}) {
     const proposed: unknown[] = [];
     return {

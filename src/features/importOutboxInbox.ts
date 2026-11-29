@@ -33,7 +33,7 @@ import { logFailure, logLine, logStep, showLog, useLogFile } from "../core/logge
 import { findingsRetentionDays } from "./findingStore";
 
 /**
- * ［原稿箱を取り込む］（設計書6.115「GitHub 経由」。作者の裁定 2026-10-04
+ * ［原稿箱取込］（設計書6.115「GitHub 経由」。作者の裁定 2026-10-04
  * 「取り込みボタンが欲しいです」）。
  *
  * 出先のページが GitHub の作品のリポジトリへ置いた受け取り箱
@@ -334,7 +334,7 @@ function describeReceiveNote(outcome: InboxReceiveOutcome | undefined, imported:
     : "GitHub からは受け取れなかったため、手元に届いている分だけを見ました。";
 }
 
-/** ［原稿箱を取り込む］の本体（詳細メニュー・コマンドパレット・同期のあとの知らせから） */
+/** ［原稿箱取込］の本体（詳細メニュー・コマンドパレット・同期のあとの知らせから） */
 export async function importOutboxInbox(
   work: WorkEntry,
   deps: ImportOutboxInboxDeps = {}

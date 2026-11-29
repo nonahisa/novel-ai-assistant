@@ -43,8 +43,8 @@ describe("編集者メニューに出す作品", () => {
     const provider = menu([own, joined, legacy]);
     await provider.getChildren();
     expect((await provider.editorWorks()).map((work) => work.id)).toEqual(["new", "old"]);
-    // 2つあるので選ぶまでは「作品を選ぶ」。自分の作品が選ばれていても対象にしない
-    expect(labelOf(provider.getTreeItem({ type: "work" }))).toBe("作品を選ぶ");
+    // 2つあるので選ぶまでは「作品選択」。自分の作品が選ばれていても対象にしない
+    expect(labelOf(provider.getTreeItem({ type: "work" }))).toBe("作品選択");
   });
 
   test("参加した作品が1つだけなら、それが対象になる（自分の作品を選んでいても）", async () => {

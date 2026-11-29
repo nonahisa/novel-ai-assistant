@@ -166,7 +166,7 @@ import { keysForHost } from "../core/keyLabels";
 /**
  * この端末の、編集用フォルダーの場所の覚え（cache）を消す（設計書5.7.5.4）。
  *
- * 編集用リポジトリを消したあと、覚えが残っていると次の「編集者へ渡す」が古いフォルダーを
+ * 編集用リポジトリを消したあと、覚えが残っていると次の「編集者へ受け渡し」が古いフォルダーを
  * 使い回し（`planShareSource` の `reuse`）、消えた送り先へ送ろうとして止まる。覚えを消せば
  * 新しく作る道（`create`。置き場は `-2` などの新しいフォルダー）へ進む。**フォルダーそのものは
  * 消さない**（作者のファイルが入っている）。覚えは決め直せる控えなので、消してよい
@@ -466,7 +466,7 @@ export async function shareWithEditor(
   if (!result.ok) {
     // **記録の直前に書き先を向ける**（0.43.3 と同じ）
     useLogFile(work.folderPath);
-    logFailure("編集者へ渡す", { 作品: work.title, 詳細: result.detail });
+    logFailure("編集者へ受け渡し", { 作品: work.title, 詳細: result.detail });
     whenNoticePicked(
       vscode.window.showErrorMessage(
         `編集者へ渡せませんでした: ${result.detail}`,
@@ -478,7 +478,7 @@ export async function shareWithEditor(
           await vscode.commands.executeCommand("novelai.showLog");
         }
       },
-      { label: "編集者へ渡す", workFolder: work.folderPath }
+      { label: "編集者へ受け渡し", workFolder: work.folderPath }
     );
     return;
   }
@@ -536,7 +536,7 @@ export async function shareWithEditor(
         await vscode.env.openExternal(vscode.Uri.parse(repositoryUrl));
       }
     },
-    { label: "編集者へ渡す", workFolder: work.folderPath }
+    { label: "編集者へ受け渡し", workFolder: work.folderPath }
   );
 }
 
@@ -1678,7 +1678,7 @@ export async function setUpAndPush(
       return {
         ok: false,
         detail:
-          "送り先のリポジトリがまだありません（先に「編集者へ渡す」を実行してください）",
+          "送り先のリポジトリがまだありません（先に「編集者へ受け渡し」を実行してください）",
       };
     }
     const baseName = editingRepositoryBaseName(work.title);

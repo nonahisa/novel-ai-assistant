@@ -44,11 +44,12 @@ import {
   type ForecastPlan,
 } from "./contestForecast";
 import { scoreContestsByWork, similarityGuide } from "./contestSimilarity";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * AIが応募先を提案する（設計書6.3.6.5、P-42）。**隠し機能**。
  *
- * 詳細メニューには出さない。入口はコマンドパレット（「応募先をAIに提案してもらう」）と、
+ * 詳細メニューには出さない。入口はコマンドパレット（「応募先のAI提案」）と、
  * 相談（「応募先を提案して」）だけ（作者の裁定、2026-09-23）。
  *
  * 1. 完成予定から候補を選び出す（`prepareForecast`。締切と字数はコードが先に選り分ける）
@@ -134,7 +135,7 @@ export async function suggestContestsByAI(
     // 無料のAIでも、押す前に何をどれだけ送るかを示す（CLAUDE.md 実装スタイル）
     const go = "提案してもらう";
     const answer = await vscode.window.showInformationMessage(
-      `「${work.title}」の応募先を、AI（${resolved.provider.displayName}・${resolved.model}）に提案してもらいますか？`,
+      `「${work.title}」の応募先を、AI（${resolved.provider.displayName}・${resolved.model}${localAiDestinationNotice(resolved.provider.id)}）に提案してもらいますか？`,
       { modal: true, detail: `AIの呼び出しは1回です。\n${volume}` },
       go
     );

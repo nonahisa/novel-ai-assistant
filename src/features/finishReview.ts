@@ -96,7 +96,7 @@ export async function finishReviewAndReturn(
 
   if (!isEditorMode()) {
     void vscode.window.showInformationMessage(
-      "「校閲を終えて返す」は、編集者モードで使う操作です。"
+      "「校閲終了・返却」は、編集者モードで使う操作です。"
     );
     return { kind: "notEditor" };
   }
@@ -142,7 +142,7 @@ export async function finishReviewAndReturn(
           work,
         });
       },
-      { label: "校閲を終えて返す", workFolder: work.folderPath }
+      { label: "校閲終了・返却", workFolder: work.folderPath }
     );
     return { kind: "unmerged" };
   }
@@ -181,7 +181,7 @@ export async function finishReviewAndReturn(
           await vscode.commands.executeCommand("workbench.view.scm");
         }
       },
-      { label: "校閲を終えて返す", workFolder: work.folderPath }
+      { label: "校閲終了・返却", workFolder: work.folderPath }
     );
     return { kind: "bodyChanged", files: outside };
   }
@@ -219,13 +219,13 @@ export async function finishReviewAndReturn(
             work.folderPath,
             paths.join(work.folderPath, ...lock.file.split("/").filter(Boolean))
           ),
-          detail: "校閲を終えて返す",
+          detail: "校閲終了・返却",
         });
       }
     }
 
     return runSerialized(editingQueueKey(work.folderPath), () =>
-      publishLedgerResult(work, "校閲を終えて返す", run)
+      publishLedgerResult(work, "校閲終了・返却", run)
     );
   });
   if (done) {
@@ -241,12 +241,12 @@ export async function finishReviewAndReturn(
         const { shown, trouble } = await notice(work);
         if (shown) {
           useLogFile(work.folderPath);
-          logFailure("校閲を終えて返す", { 作品: work.title, 詳細: done.detail });
+          logFailure("校閲終了・返却", { 作品: work.title, 詳細: done.detail });
           return { kind: "failed", detail: done.detail, trouble };
         }
       } catch (error) {
         useLogFile(work.folderPath);
-        logFailure("校閲を終えて返す：受け取れなかった理由の見分け", {
+        logFailure("校閲終了・返却：受け取れなかった理由の見分け", {
           作品: work.title,
           詳細: error instanceof Error ? error.message : String(error),
         });
@@ -396,7 +396,7 @@ async function confirmWithModal(
 
 function fail(work: WorkEntry, detail: string): FinishReviewResult {
   useLogFile(work.folderPath);
-  logFailure("校閲を終えて返す", { 作品: work.title, 詳細: detail });
+  logFailure("校閲終了・返却", { 作品: work.title, 詳細: detail });
   void vscode.window.showErrorMessage(`校閲を終えて返せませんでした: ${detail}`);
   return { kind: "failed", detail };
 }

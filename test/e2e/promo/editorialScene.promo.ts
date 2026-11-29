@@ -61,8 +61,8 @@ test("編集者の方と一緒に使うの広報素材を撮る", async () => {
       await caption("編集者は本文を書き換えず、提案として置く");
       await page.waitForTimeout(2_000);
       // 取込と確認を1つにした（作者の判断 2026-11-01）。渡していない作品でも、手元の未決を並べる
-      await caption("作者は「編集者の提案を見る」で、届いた提案を見る");
-      await runCommand(page, "編集者の提案を見る");
+      await caption("作者は「編集者の提案一覧」で、届いた提案を見る");
+      await runCommand(page, "編集者の提案一覧");
       await waitUntil(
         async () => {
           const title = (await quickPickTitle(page)) ?? "";

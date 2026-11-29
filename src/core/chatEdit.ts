@@ -291,7 +291,7 @@ const RUNNABLE: ReadonlyMap<string, { kind: ChatRunKind } & Omit<ChatRun, "kind"
         ["generatePlot", "本文からプロットを逆算する", true],
         // 応募先（設計書6.3.6.5）。**詳細メニューに無い隠し機能**で、入口は相談と
         // コマンドパレットだけ（作者の裁定、2026-09-23）
-        ["suggestContests", "応募先をAIに提案してもらう", true],
+        ["suggestContests", "応募先のAI提案", true],
       ] as Array<[ChatRunKind, string, boolean]>
     ).map(([kind, label, usesAI]) => [
       kind.toLowerCase(),

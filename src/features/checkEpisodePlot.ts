@@ -84,6 +84,7 @@ import {
   type WorkLog,
 } from "../core/logger";
 import { messageOf } from "../core/errorMessage";
+import { withLocalAiDestinationLine } from "./localAiDestination";
 
 /**
  * 単話プロットのAI判定2種（P-27・P-28、設計書6.36.3）。
@@ -338,13 +339,13 @@ export async function checkEpisodePlotDesign(
       `${chapterLabel}の単話プロットを検査します。`,
       "実行",
       {
-        detail: describeEpisodePlotDesignConfirm({
+        detail: withLocalAiDestinationLine(resolved.provider.id, describeEpisodePlotDesignConfirm({
           items: doc.items.length,
           blanks: doc.blanks,
           paidProvider: resolved.provider.isPaid
             ? resolved.provider.displayName
             : undefined,
-        }),
+        })),
         remember: { id: "ai.run.checkEpisodePlotDesign", ai: confirmAiOf(resolved.provider, resolved.model) },
         // どの作品かを確認画面に出す（ノートPCの実機、2026-09-23）
         work,
@@ -568,14 +569,14 @@ export async function contrastEpisodePlot(
       `${chapterLabel}の本文と、単話プロットを照らし合わせます。`,
       "実行",
       {
-        detail: describeEpisodePlotContrastConfirm({
+        detail: withLocalAiDestinationLine(resolved.provider.id, describeEpisodePlotContrastConfirm({
           bodyLength: body.length,
           items: items.length,
           droppedChars,
           paidProvider: resolved.provider.isPaid
             ? resolved.provider.displayName
             : undefined,
-        }),
+        })),
         remember: { id: "ai.run.checkEpisodePlotContrast", ai: confirmAiOf(resolved.provider, resolved.model) },
         work,
       }

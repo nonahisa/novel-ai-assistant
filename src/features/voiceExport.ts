@@ -651,7 +651,7 @@ export async function exportVoiceAudio(
         "フォルダーを開く"
       ),
       (picked) => (picked === "フォルダーを開く" ? revealFolder(folder) : undefined),
-      { label: "人物の声で音声に書き出す", workFolder: work.folderPath }
+      { label: "人物の声で音声書き出し", workFolder: work.folderPath }
     );
     return {
       kind: "written",

@@ -214,7 +214,7 @@ export const STEP_DEFS: readonly StepDef[] = [
       "novelai.generateCatchphrases",
       "novelai.openSynopsisDocs",
       "novelai.copyForPosting",
-      // 「編集者へ渡す」は6段へ移した（作者の判断 2026-11-01）。編集者と組む操作を1段に集める
+      // 「編集者へ受け渡し」は6段へ移した（作者の判断 2026-11-01）。編集者と組む操作を1段に集める
       /*
         **「WEB投稿支援（準備中）」の枠を、実物に置き換えた**（作者の裁定、
         2026-09-23 問14 A）。予定していた「ブラウザで投稿を助ける」は、
@@ -235,7 +235,7 @@ export const STEP_DEFS: readonly StepDef[] = [
       "編集者は本文を書き換えず、提案として置く。",
     /*
       **作者が押す操作だけを並べる**（作者の判断 2026-11-01）。以前は「校閲開始／終了」
-      「校閲を終えて返す」も並び、作者が押しても編集者モードの操作だと断られた。
+      「校閲終了・返却」も並び、作者が押しても編集者モードの操作だと断られた。
       編集者の流れは編集者モードの並び（下の `EDITOR_STEP_DEFS`）にある。
 
       並びは作者の作業の順（渡す → 提案を見る → 解除 → 履歴）。切替と参加は、
@@ -306,7 +306,7 @@ export type EditorStepKey =
  * 編集者メニューに並べる操作1つ。
  *
  * 文字列（コマンドID）なら、名前と説明は詳細メニュー（`ACTION_TREE`）から引く。
- * 詳細メニューに無い操作（「ここにメモを足す」・提案パネル・編集者メニューだけの操作）は、
+ * 詳細メニューに無い操作（「ここにメモを追加」・提案パネル・編集者メニューだけの操作）は、
  * ここで名前と説明を持つ（`stepMenuEditorMode.test.ts` が、どちらかで引けるかを見張る）
  */
 export interface EditorMenuEntryDef {
@@ -343,19 +343,19 @@ export interface EditorStepDef {
 export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
   {
     key: "receive",
-    label: "1. 作者の最新の原稿を受け取る",
+    label: "1. 最新原稿の受け取り",
     icon: "cloud-download",
     detail:
       "作者が直した原稿を、GitHubから受け取る手順\n\n" +
       "・校閲を始める前に押す\n\n" +
       "・受け取るだけで、こちらから作者へは何も送らない\n\n" +
-      "・作者へ送るのは「6. 校閲を終えて作者へ返す」",
+      "・作者へ送るのは「6. 校閲終了・作者へ返却」",
     // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
     entries: ["novelai.saveAndSync"],
   },
   {
     key: "range",
-    label: "2. 校閲する話を選ぶ",
+    label: "2. 校閲範囲の選択",
     icon: "lock",
     detail:
       "これから見る話を選び、「校閲中」として作者に知らせる手順\n\n" +
@@ -365,7 +365,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
   },
   {
     key: "detect",
-    label: "3. 機械に探させる",
+    label: "3. 機械による検出",
     icon: "search-fuzzy",
     detail:
       "直したほうがよさそうな所を、機械に探させる手順\n\n" +
@@ -381,7 +381,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
   },
   {
     key: "propose",
-    label: "4. 直しを提案する・メモ（意見）を書く",
+    label: "4. 修正提案・メモ（意見）",
     icon: "edit",
     detail:
       "読んで気づいたことを、自分の言葉で作者へ伝える手順\n\n" +
@@ -392,20 +392,20 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
       "novelai.proposeEditByHand",
       {
         command: "novelai.addSceneMemo",
-        label: "ここにメモ（意見）を足す",
+        label: "ここにメモ（意見）を追加",
         icon: "note",
         requiresWork: false,
         detail:
           "本文のいまの行への意見を、提案として置く\n\n" +
           "・直す案は書かず、思ったことだけを作者へ伝える\n\n" +
-          keysForHost("・本文で行を選んでから押す。右クリックの「ここにメモを足す」と同じ\n\n") +
+          keysForHost("・本文で行を選んでから押す。右クリックの「ここにメモを追加」と同じ\n\n") +
           "本文に行は足さない。",
       },
     ],
   },
   {
     key: "review",
-    label: "5. 置いた提案を見直す",
+    label: "5. 置いた提案の見直し",
     icon: "inbox",
     detail:
       "置いた提案を、作者へ返す前に見直す手順\n\n" +
@@ -437,7 +437,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
   },
   {
     key: "return",
-    label: "6. 校閲を終えて作者へ返す",
+    label: "6. 校閲終了・作者へ返却",
     icon: "check-all",
     detail:
       "選んだ話の「校閲中」を外し、置いた提案を作者へ届ける手順\n\n" +
@@ -447,7 +447,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
   },
   {
     key: "decisions",
-    label: "7. 作者の採否を見る",
+    label: "7. 作者の採否",
     icon: "feedback",
     detail:
       "作者が提案を採ったか見送ったかを見る手順\n\n" +
@@ -456,7 +456,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
     entries: [
       {
         command: "novelai.viewAuthorDecisions",
-        label: "7. 作者の採否を見る",
+        label: "7. 作者の採否",
         icon: "feedback",
         requiresWork: true,
         detail: "作者が決めた採否（採用・見送り・読まれた）を、新しい順に並べる",
@@ -467,7 +467,7 @@ export const EDITOR_STEP_DEFS: readonly EditorStepDef[] = [
 
 /**
  * 編集者メニューの下に小さく置くもの（作者の指示 2026-11-05 夜「下に小さく『ヘルプ』
- * 『作者モードへ戻る』」）。手順ではないので番号も進み具合の印も付けない
+ * 『作者モードへ切替』」）。手順ではないので番号も進み具合の印も付けない
  */
 export const EDITOR_MENU_HELP: readonly EditorMenuEntry[] = [
   "novelai.showLog",
@@ -488,7 +488,7 @@ export const EDITOR_MENU_BACK_COMMAND = "novelai.switchMode";
 /** 作品の行を押したときに走るコマンド（作品の切り替え） */
 export const EDITOR_WORK_COMMAND = "novelai.chooseEditorWork";
 
-/** 作品の登録を外す（「この作品の編集を終える」）。中身は詳細メニューと同じ命令 */
+/** 作品の登録を外す（「この作品の編集終了」）。中身は詳細メニューと同じ命令 */
 export const EDITOR_END_WORK_COMMAND = "novelai.removeWork";
 
 /** 「招待から作品を追加」（編集者として参加） */
@@ -497,18 +497,18 @@ export const EDITOR_JOIN_COMMAND = "novelai.joinAsEditor";
 /** 編集者メニューの手順の外の行の名前（画面の字そのもの） */
 export const EDITOR_MENU_LABELS = {
   /** 作品をまだ選んでいないときの作品の行（選ぶと「作品：題名」になる） */
-  work: "作品を選ぶ",
-  endWork: "この作品の編集を終える",
+  work: "作品選択",
+  endWork: "この作品の編集終了",
   /** 参加している作品があるときの足す行 */
   addWork: "招待から作品を追加",
   /** 参加している作品がまだ無いときに一番上に出る行 */
   join: "招待から作品を追加",
   help: "ヘルプ",
-  back: "作者モードへ戻る",
+  back: "作者モードへ切替",
 } as const;
 
 /**
- * 編集者メニューの手順の行の名前（「6. 校閲を終えて作者へ返す」など）。
+ * 編集者メニューの手順の行の名前（「6. 校閲終了・作者へ返却」など）。
  *
  * 知らせの文で手順を名指すときはここから引く。文に書き写すと、手順の名前や番号を
  * 変えた日に文だけが古くなる（`syncEntryNames.ts` と同じ考え）

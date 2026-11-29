@@ -305,7 +305,7 @@ export function buildCreditNotice(input: CreditNoticeInput): string {
     `作品：${input.workTitle}`,
     `話：${input.episodeName}`,
     `作った日時：${formatDayTime(input.at)}`,
-    `音声合成：${input.engineName}（統合小説執筆環境の「人物の声で音声に書き出す」で作りました）`,
+    `音声合成：${input.engineName}（統合小説執筆環境の「人物の声で音声書き出し」で作りました）`,
     "",
     UNOFFICIAL_NOTE,
     "",

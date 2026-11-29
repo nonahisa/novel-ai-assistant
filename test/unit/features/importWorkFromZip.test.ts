@@ -559,12 +559,12 @@ describe("ZIPから作品を取り込む", () => {
 
   /*
     実機確認リスト（0.83.8）の「なろうのバックアップを新しく取り込むと、取り込みの記録に
-    「話ごとのファイルに分ける」の案内が出るか」。なろうの合本は【第N章】の見出しを
+    「話ごとのファイル分割」の案内が出るか」。なろうの合本は【第N章】の見出しを
     章の最初の話にだけ持つ（作者の N5078JI.txt の形）。合本のままでは2つ目以降の章を
     置けないので、取り込みは章を立てずに、分ける操作へ案内する。
     分けると章が立つことは `splitCollectedSections.test.ts` が見ている。
   */
-  it("章の見出しのある、なろうの合本を取り込むと、記録に「話ごとのファイルに分ける」の案内が残る", async () => {
+  it("章の見出しのある、なろうの合本を取り込むと、記録に「話ごとのファイル分割」の案内が残る", async () => {
     const withChapters = NAROU_TEXT.replace(
       "【エピソードタイトル】\n１　自殺の後始末",
       "【第1章】\n第一章『夏』\n\n【エピソードタイトル】\n１　自殺の後始末"
@@ -613,7 +613,7 @@ describe("ZIPから作品を取り込む", () => {
 
     const text = importRecord(fs, NAROU_WORK_FOLDER);
     expect(text).toContain("章の見出しが2個あります");
-    expect(text).toContain("話ごとのファイルに分ける");
+    expect(text).toContain("話ごとのファイル分割");
     // 取り込みは章立ての台帳を作らない（原稿も1文字も変えずに置く約束）
     expect(
       fs.placed().some((name) => name.includes(paths.join(".aiwriter", "chapters")))

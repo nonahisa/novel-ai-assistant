@@ -522,7 +522,7 @@ export async function toggleReviewLock(work: WorkEntry): Promise<void> {
   });
   void vscode.window.showInformationMessage(
     reviewLockTakenMessage(path.basename(relative)) +
-      // **編集者が送るのは「校閲を終えて返す」だけ**（作者の判断 2026-11-01）。
+      // **編集者が送るのは「校閲終了・返却」だけ**（作者の判断 2026-11-01）。
       // 編集者モードの「保存・同期」は受け取るだけなので、「同期すると」とは言わない
       (holderKind === "editor"
         ? `「${finishReviewLabel()}」で作者へ届きます。`

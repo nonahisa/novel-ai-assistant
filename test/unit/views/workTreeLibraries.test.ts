@@ -2,11 +2,14 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * 作品一覧を書庫ごとに分けて出す（設計書6.97.7）。
- * 書庫の段は書庫が2つ以上あるときだけ。控えから先に出す回も同じ分け方になる。
+ * 書庫の段は書庫が2つ以上か、1つでも git の置き場なら出す（作者の答え 2026-11-30）。
+ * 控えから先に出す回も同じ分け方になる。
  */
 
 /** `.git` が在るフォルダー（スラッシュ区切りの末尾）。stat が成功する道 */
 let gitPaths: string[] = [];
+/** 撃たれた描き直し（引数ごと） */
+const fired: unknown[] = [];
 
 vi.mock("vscode", () => ({
   TreeItem: class {
@@ -29,7 +32,9 @@ vi.mock("vscode", () => ({
   },
   EventEmitter: class {
     event = () => ({ dispose() {} });
-    fire() {}
+    fire(arg?: unknown) {
+      fired.push(arg);
+    }
   },
   Uri: { file: (p: string) => ({ fsPath: p, path: p, toString: () => p }) },
   workspace: {
@@ -65,6 +70,7 @@ import {
 } from "../../../src/core/workListSnapshot";
 import type { WorkEntry } from "../../../src/models/types";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
+import type { GitSyncStatus } from "../../../src/core/git";
 
 function work(id: string, folderPath: string): WorkEntry {
   return { id, title: id, folderPath, registeredAt: "2026-10-19T00:00:00.000Z" };
@@ -78,7 +84,11 @@ const WORKS = [
   work("b2", "C:/lib/B/b2"),
 ];
 
-function makeProvider(works: WorkEntry[], withSnapshot = false) {
+function makeProvider(
+  works: WorkEntry[],
+  withSnapshot = false,
+  syncStatus?: (workId: string) => GitSyncStatus | undefined
+) {
   const registry = {
     list: () => works,
     onDidChange: () => ({ dispose() {} }),
@@ -103,9 +113,15 @@ function makeProvider(works: WorkEntry[], withSnapshot = false) {
     get: (key: string) => data.get(key),
     update: async (key: string, value: unknown) => void data.set(key, value),
   };
-  return new WorkTreeProvider(registry, undefined, undefined, undefined, undefined, {
-    snapshot: withSnapshot ? store : undefined,
-  });
+  return new WorkTreeProvider(
+    registry,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    { snapshot: withSnapshot ? store : undefined },
+    syncStatus
+  );
 }
 
 function describeTop(nodes: TreeNode[]): string[] {
@@ -118,6 +134,7 @@ function describeTop(nodes: TreeNode[]): string[] {
 
 beforeEach(() => {
   gitPaths = [];
+  fired.length = 0;
   scanWork.mockReset();
   scanWork.mockImplementation(async () => ({
     episodes: [],
@@ -149,10 +166,44 @@ describe("書庫の段", () => {
     expect(children.every((c) => c.type === "work")).toBe(true);
   });
 
-  test("書庫が1つなら段を出さず、いまと同じ並び", async () => {
+  test("git の無い書庫が1つなら段を出さず、いまと同じ並び", async () => {
     const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]]);
     const top = await provider.getChildren();
     expect(describeTop(top)).toEqual(["solo", "a1", "a2"]);
+  });
+
+  test("書庫が1つでも、1つ上に .git があれば段を出す", async () => {
+    gitPaths = ["C:/lib/A/.git"];
+    const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]]);
+    const top = await provider.getChildren();
+    expect(describeTop(top)).toEqual(["[A] a1,a2", "solo"]);
+  });
+
+  test("書庫が1つでも、見張りの控えで git の置き場と分かれば段を出す", async () => {
+    const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]], false, (id) =>
+      id === "a1" || id === "a2" ? { kind: "no_remote", root: "C:/lib", dirty: 0, dirtyHere: 0 } : undefined
+    );
+    const top = await provider.getChildren();
+    expect(describeTop(top)).toEqual(["[A] a1,a2", "solo"]);
+  });
+
+  test("控えが後から付いて git の置き場と分かったら、丸ごと並べ直す", async () => {
+    let known = false;
+    const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]], false, (id) =>
+      known && id === "a1" ? { kind: "no_remote", root: "C:/lib", dirty: 0, dirtyHere: 0 } : undefined
+    );
+    expect(describeTop(await provider.getChildren())).toEqual(["solo", "a1", "a2"]);
+    known = true;
+    fired.length = 0;
+    provider.redrawIfChanged();
+    expect(fired).toEqual([undefined]);
+    expect(describeTop(await provider.getChildren())).toEqual(["[A] a1,a2", "solo"]);
+  });
+
+  test("書庫が無ければ段を出さず、いまと同じ並び", async () => {
+    const provider = makeProvider([WORKS[0], work("p", "C:/p/P")]);
+    const top = await provider.getChildren();
+    expect(describeTop(top)).toEqual(["solo", "p"]);
   });
 
   test("控えから先に出す回も、同じ分け方になる", async () => {
@@ -167,8 +218,8 @@ describe("書庫の段", () => {
     gitPaths = ["C:/lib/A/a1/.git", "C:/lib/B/.git"];
     const provider = makeProvider(WORKS);
     const top = await provider.getChildren();
-    // A は a2 だけが残り、.git も無いので書庫でない。B だけが書庫＝書庫は1つなので段は出ない
-    expect(describeTop(top)).toEqual(["solo", "b1", "a1", "a2", "b2"]);
+    // A は a2 だけが残り、.git も無いので書庫でない。B だけが書庫（1つでも段は出る）
+    expect(describeTop(top)).toEqual(["[B] b1,b2", "solo", "a1", "a2"]);
   });
 
   test("書庫の中の作品の行も、1作品だけ読み直す相手として覚えている", async () => {
@@ -179,5 +230,58 @@ describe("書庫の段", () => {
     // 段の外へ追い出されず、同じ段の中に残る
     const top = await provider.getChildren();
     expect(describeTop(top)[0]).toBe("[A] a1,a2");
+  });
+});
+
+describe("書庫の見出しの説明（設計書6.97.7）", () => {
+  const lastCommitAt = new Date(new Date().getFullYear(), 10, 29, 21, 40).toISOString();
+  function trackedA(dirty: number): GitSyncStatus {
+    return {
+      kind: "tracked",
+      root: "C:/lib/A",
+      branch: "main",
+      upstream: "origin/main",
+      behind: 0,
+      ahead: 2,
+      behindHere: 0,
+      aheadHere: 1,
+      dirty,
+      dirtyHere: 0,
+      unmerged: 0,
+      lastCommitAt,
+    };
+  }
+
+  test("置き場ぜんぶの札と最後に記録した日を出す（状態は見張りの控えを読むだけ）", async () => {
+    let status = trackedA(3);
+    const asked: string[] = [];
+    const provider = makeProvider([WORKS[2], WORKS[3]], false, (id) => {
+      asked.push(id);
+      return status;
+    });
+    const top = await provider.getChildren();
+    const item = provider.getTreeItem(top[0]);
+    expect(item.description).toBe("［記録待ち3・送信待ち2］11/29");
+
+    // 記録して置き場の数が変わったら、見出しの段だけを撃ち直す
+    provider.redrawIfChanged(); // 作品の印の初回（丸ごと描き直し）
+    fired.length = 0;
+    status = trackedA(0);
+    provider.redrawIfChanged();
+    expect(fired).toHaveLength(1);
+    expect(fired[0]).toEqual([top[0]]);
+    expect(provider.getTreeItem(top[0]).description).toBe("［送信待ち2］11/29");
+
+    // 変わらなければ撃たない
+    fired.length = 0;
+    provider.redrawIfChanged();
+    expect(fired).toHaveLength(0);
+  });
+
+  test("状態がまだ無ければ説明を付けない", async () => {
+    gitPaths = ["C:/lib/A/.git"];
+    const provider = makeProvider([WORKS[2], WORKS[3]], false, () => undefined);
+    const top = await provider.getChildren();
+    expect(provider.getTreeItem(top[0]).description).toBeUndefined();
   });
 });

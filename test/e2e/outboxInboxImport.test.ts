@@ -1,6 +1,6 @@
 /**
  * 出先の原稿エディター（claude.ai のページ）から GitHub へ送られた本文が、パソコンの
- * ［原稿箱を取り込む］で本文に入る（画面の自動テスト、設計書6.115「GitHub 経由」・6.116。
+ * ［原稿箱取込］で本文に入る（画面の自動テスト、設計書6.115「GitHub 経由」・6.116。
  * 2026-10-10 に、本物のテスト用リポジトリから clone した写しで一度確かめた往復を、
  * GitHub に繋がずに何度でも回せる形にしたもの）。
  *
@@ -72,7 +72,7 @@ async function readBytes(file: string): Promise<Buffer> {
   return readFile(file);
 }
 
-test("出先の原稿エディターから送った本文が、［原稿箱を取り込む］で改行と文字コードを保ったまま末尾に入り、2度目は入れない", async () => {
+test("出先の原稿エディターから送った本文が、［原稿箱取込］で改行と文字コードを保ったまま末尾に入り、2度目は入れない", async () => {
   const crlfOriginal = Buffer.from(CRLF_BODY_LF.replace(/\n/g, "\r\n"), "utf8");
   const lfOriginal = Buffer.from(LF_BODY, "utf8");
   const inboxFolder = (session: Pick<E2ESession, "workFolder">) => path.join(session.workFolder, ".aiwriter", "inbox");
@@ -91,7 +91,7 @@ test("出先の原稿エディターから送った本文が、［原稿箱を�
       expect((await readBytes(lfFile)).equals(lfOriginal)).toBe(true);
 
       await clearNotifications(page);
-      await runCommand(page, "原稿箱を取り込む");
+      await runCommand(page, "原稿箱取込");
       await waitForNotification(page, "2件を入れました");
 
       // --- 本文：足した行だけが増え、ほかの1バイトも変わらない ---
@@ -117,7 +117,7 @@ test("出先の原稿エディターから送った本文が、［原稿箱を�
       // --- 2度目：箱を受け取り箱へ戻して押しても、本文は変わらず「入れ済み」 ---
       await copyFile(path.join(inbox, "done", BOX), path.join(inbox, BOX));
       await clearNotifications(page);
-      await runCommand(page, "原稿箱を取り込む");
+      await runCommand(page, "原稿箱取込");
       await waitForNotification(page, "2件は前に入れ済みでした");
       expect((await readBytes(crlfFile)).equals(crlfExpected)).toBe(true);
       expect((await readBytes(lfFile)).equals(lfExpected)).toBe(true);

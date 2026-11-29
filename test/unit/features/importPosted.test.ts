@@ -328,7 +328,7 @@ describe("投稿キットの案内の途中で届く（『投稿しました』�
     await postNewEpisode(work, {} as unknown as AIRegistry, scanned[1]);
     expect(readLedger().posts[0].siteEpisodeId).toBe("16816927859000000123");
 
-    // 同じ話をもう一度「この話を投稿する」：カクヨムへは出し終えたので、すぐ出し直しのサイト選びになる
+    // 同じ話をもう一度「この話の投稿」：カクヨムへは出し終えたので、すぐ出し直しのサイト選びになる
     env.opened.length = 0;
     stubQuickPick([(items) => items, (items) => items.find((item) => item.answer === "skip")]);
     await postNewEpisode(work, {} as unknown as AIRegistry, scanned[1]);

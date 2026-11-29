@@ -50,7 +50,7 @@ test("GitHubで持ち運ぶの広報素材を撮る", async () => {
     play: async ({ page }, caption) => {
       await caption("「過去の版に戻す」を選ぶ");
       await page.waitForTimeout(800);
-      await runCommand(page, "過去の版に戻す（復元）");
+      await runCommand(page, "復元（過去の版）");
       await waitUntil(
         async () => {
           const title = (await quickPickTitle(page)) ?? "";

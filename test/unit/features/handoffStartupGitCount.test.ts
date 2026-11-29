@@ -148,8 +148,9 @@ describe("開いたときの点検：結果は変えずに git の本数を数�
     expect([...refreshed].sort()).toEqual(["w0", "w1"]);
     expect(calls.filter((c) => c === "push")).toHaveLength(1);
     // 直す前は 18 本（根の確かめの重ね＋fetch のあとの丸ごと読み直し）。送る前の
-    // 大きさの検査（HEAD と送る記録の道。設計書5.5.21）の2本が、送る置き場にだけ足される
-    expect(calls).toHaveLength(15);
+    // 大きさの検査（HEAD と送る記録の道。設計書5.5.21）の2本が、送る置き場にだけ足される。
+    // 最後の記録の日時（`log -1`。書庫の見出し、設計書6.97.7）が丸ごとの読み1回につき1本足される（2026-11-30）
+    expect(calls).toHaveLength(16);
   });
 
   test("取り込むものがある：取り込んで、全作品を作り直す", async () => {
@@ -159,8 +160,9 @@ describe("開いたときの点検：結果は変えずに git の本数を数�
     expect(shown.join("\n")).toContain("取り込み 1か所");
     expect([...refreshed].sort()).toEqual(["w0", "w1"]);
     expect(calls.filter((c) => c === "pull --ff-only")).toHaveLength(1);
-    // 直す前は 24 本。取り込み前の未記録の確認（`pullFastForward` の丸ごと読み）6 本は安全のために残す
-    expect(calls).toHaveLength(19);
+    // 直す前は 24 本。取り込み前の未記録の確認（`pullFastForward` の丸ごと読み）6 本は安全のために残す。
+    // 最後の記録の日時（`log -1`。書庫の見出し、設計書6.97.7）が丸ごとの読み1回につき1本足される（最初の読みと取り込み前の読みで2本。2026-11-30）
+    expect(calls).toHaveLength(21);
   });
 
   test("何もない：知らせなし。見張りが同じ状態を持っていなければ作り直す", async () => {
@@ -169,8 +171,9 @@ describe("開いたときの点検：結果は変えずに git の本数を数�
     await runStartupHandoff(deps(works, runner, monitor));
     expect(shown).toEqual([]);
     expect([...refreshed].sort()).toEqual(["w0", "w1"]);
-    // 直す前は 17 本。根の確かめ2（作品ごと）＋最初の読み7＋fetch1＋読み直し2
-    expect(calls).toHaveLength(12);
+    // 直す前は 17 本。根の確かめ2（作品ごと）＋最初の読み7＋fetch1＋読み直し2。
+    // 最後の記録の日時（`log -1`。書庫の見出し、設計書6.97.7）が丸ごとの読み1回につき1本足される（2026-11-30）
+    expect(calls).toHaveLength(13);
     expect(calls.filter((c) => c.startsWith("remote"))).toHaveLength(1);
     expect(calls.filter((c) => c.startsWith("symbolic-ref"))).toHaveLength(1);
   });

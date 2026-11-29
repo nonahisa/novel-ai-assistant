@@ -280,7 +280,7 @@ describe("新しく取り込んだ作品の章立て（placeImportedChapters）"
     expect(ledger()?.chapters).toHaveLength(2);
   });
 
-  test("合本のままなら立てず、「話ごとのファイルに分ける」を案内する", async () => {
+  test("合本のままなら立てず、「話ごとのファイル分割」を案内する", async () => {
     scanned.push(
       episodeFile(
         "N0000ZZ.txt",
@@ -297,7 +297,7 @@ describe("新しく取り込んだ作品の章立て（placeImportedChapters）"
     const result = await placeImportedChapters(work, outline());
 
     expect(result?.created).toBe(0);
-    expect(result?.note).toContain("話ごとのファイルに分ける");
+    expect(result?.note).toContain("話ごとのファイル分割");
     expect(ledger()).toBeNull();
   });
 

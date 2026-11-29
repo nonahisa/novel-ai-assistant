@@ -293,7 +293,7 @@ export const LEDGER_DIRECTORY = ".aiwriter";
 /**
  * 変わったファイルのうち、台帳（`.aiwriter`）の外にあるもの。
  *
- * 「校閲を終えて返す」は台帳だけを送る。**本文に未記録の変更があれば送らずに止める**
+ * 「校閲終了・返却」は台帳だけを送る。**本文に未記録の変更があれば送らずに止める**
  * ために、その有無をここで見る。道は `/` と `\` のどちらで来ても同じに扱う。
  */
 export function changesOutsideLedger(changed: readonly string[]): string[] {

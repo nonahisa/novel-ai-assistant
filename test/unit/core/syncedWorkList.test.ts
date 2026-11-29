@@ -127,7 +127,7 @@ describe("合わせ方（和集合）", () => {
     expect(twice).toEqual(once);
   });
 
-  test("［一覧から外す］は鍵で外す", () => {
+  test("［一覧から除外］は鍵で外す", () => {
     expect(removeSyncedWork([A, B], "https://github.com/NONAHISA/hoshi")).toEqual([B]);
   });
 });

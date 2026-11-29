@@ -79,7 +79,7 @@ describe("判定：API の返事から理由へ", () => {
     expect(fetchTroubleMessage("offline", "氷の街")).toBe(OFFLINE_RECEIVE_MESSAGE);
     expect(OFFLINE_RECEIVE_MESSAGE).toContain("もう一度押してください");
     expect(fetchTroubleMessage("unknown", "氷の街")).toBeUndefined();
-    expect(END_WORK_BUTTON).toBe("この作品の編集を終える");
+    expect(END_WORK_BUTTON).toBe("この作品の編集終了");
   });
 });
 

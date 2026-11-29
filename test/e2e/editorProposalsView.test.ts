@@ -1,13 +1,13 @@
 /**
- * 作者モードの「編集者の提案を見る」と、前の版で置かれた手書きの提案の出方・編集者モードの原稿エディターの
- * 右クリック（画面の自動テスト、設計書5.6・6.113。実機確認リスト 0.120.2 の「編集者の提案を見る」が1つだけ…
+ * 作者モードの「編集者の提案一覧」と、前の版で置かれた手書きの提案の出方・編集者モードの原稿エディターの
+ * 右クリック（画面の自動テスト、設計書5.6・6.113。実機確認リスト 0.120.2 の「編集者の提案一覧」が1つだけ…
  * 「編集部」が残っていない…の2項目のうち、editorModeMenus が見ていない残りを機械へ移した。
  * 作者の判断 2026-11-01「1つにまとめる」「画面はすべて『編集者』にそろえる」）。
  *
  * 見張ること：
  * 1. 編集者が返した提案のうち2件が**自動の同期で先に作品の台帳へ届いている**（作品の
  *    `.aiwriter/proposals/proposals.jsonl` に置いてある）状態で、詳細メニュー「作品管理」→「編集者連携」→
- *    「編集者の提案を見る」を押すと、GitHub の代わりの置き場からまだ届いていなかった1件も受け取り、未決の3件が
+ *    「編集者の提案一覧」を押すと、GitHub の代わりの置き場からまだ届いていなかった1件も受け取り、未決の3件が
  *    校正・メモパネルに並び（2026-11-08 までは提案パネル）、知らせが「編集者からの提案が 3 件あります。…」になる（「すべて取り込み済み」
  *    「未決の提案はありません」で止まらない）
  * 2. 前の版の編集者が置いた手書きの提案（台帳の分類は今も `編集部の直し`・`編集部のメモ` のまま）が、校正・メモパネルで
@@ -15,17 +15,17 @@
  * 3. つながらないとき（送り先の置き場の名前を変えて取りに行けなくする。outboxInboxReceiveFirst と同じ手）に押すと、
  *    手元の未決3件が並び（その間に送られた4件目は並ばない）、知らせに「GitHubから受け取れませんでした。」と
  *    「手元にある分を並べています。」が添えられる
- * 4. 編集者モードで原稿エディターの本文を選んで右クリックすると、品書きに「修正を提案する」が出て、
+ * 4. 編集者モードで原稿エディターの本文を選んで右クリックすると、品書きに「修正提案」が出て、
  *    「編集部」の字はどこにも無い（素のエディターの右クリックと詳細メニューは editorModeMenus が見ている）
  *
  * **GitHub は呼ばない。** 編集用フォルダー（作者の側の写し）は一時フォルダーの中の本物の git の置き場で、
  * 送り先は同じ一時フォルダーの中の裸の置き場（`support/gitFixture.ts`）。編集者の側は、その送り先を clone した
- * フォルダーから提案の台帳を送る（編集者が「校閲を終えて返す」で送るのと同じ形）。作品フォルダーそのものは
- * git にしない（同期の見張りが動かず、受け取りの道が「編集者の提案を見る」の1本になる）。
- * どこに編集用フォルダーがあるかは、製品が「編集者へ渡す」のときに書くのと同じ形の
+ * フォルダーから提案の台帳を送る（編集者が「校閲終了・返却」で送るのと同じ形）。作品フォルダーそのものは
+ * git にしない（同期の見張りが動かず、受け取りの道が「編集者の提案一覧」の1本になる）。
+ * どこに編集用フォルダーがあるかは、製品が「編集者へ受け渡し」のときに書くのと同じ形の
  * `.aiwriter/cache/editing.json` を起こす前に置く。**AI は呼ばない。**
  *
- * **見ていないもの**：既定の置き場の `編集部/` フォルダーを製品が作る所（「編集者へ渡す」は GitHub に
+ * **見ていないもの**：既定の置き場の `編集部/` フォルダーを製品が作る所（「編集者へ受け渡し」は GitHub に
  * リポジトリを作る道なので届かない。置き場の名前の決め方は単体テスト unit/core/editingRepoAuto が見ている）。
  */
 import { readFile, rename, writeFile, mkdir } from "node:fs/promises";
@@ -139,7 +139,7 @@ const AUTHOR_LAUNCH: LaunchOptions = {
     // 作品の台帳：自動の同期で先に届いた2件（受け取りの口が足すのと同じ行）
     await mkdir(path.join(workFolder, ".aiwriter", "proposals"), { recursive: true });
     await writeFile(path.join(workFolder, LEDGER_RELATIVE), delivered, "utf8");
-    // どこに編集用フォルダーがあるか（製品が「編集者へ渡す」で書く形。features/shareWithEditor.ts の EditingPointer）
+    // どこに編集用フォルダーがあるか（製品が「編集者へ受け渡し」で書く形。features/shareWithEditor.ts の EditingPointer）
     await mkdir(path.join(workFolder, ".aiwriter", "cache"), { recursive: true });
     await writeFile(
       path.join(workFolder, ".aiwriter", "cache", "editing.json"),
@@ -162,7 +162,7 @@ async function setSidebarPane(page: Page, title: string, expanded: boolean): Pro
   await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
 }
 
-/** 詳細メニュー「作品管理」→「編集者連携」→「編集者の提案を見る」を押す */
+/** 詳細メニュー「作品管理」→「編集者連携」→「編集者の提案一覧」を押す */
 async function pressViewProposals(page: Page): Promise<void> {
   // 木は見えている行しか描かないので、詳細メニューだけを開いて背を高くする
   for (const pane of ["作品一覧", "簡単ステップメニュー", "AIに相談"]) await setSidebarPane(page, pane, false);
@@ -171,7 +171,7 @@ async function pressViewProposals(page: Page): Promise<void> {
   await expandTreeRow(page, "作品管理");
   await scrollTreeUntilRow(page, "執筆データ", "編集者連携");
   await expandTreeRow(page, "編集者連携");
-  const row = await scrollTreeUntilRow(page, "執筆データ", "編集者の提案を見る");
+  const row = await scrollTreeUntilRow(page, "執筆データ", "編集者の提案一覧");
   await row.scrollIntoViewIfNeeded();
   await row.click();
 }
@@ -233,9 +233,9 @@ async function waitNotice(page: Page, includes: string, label: string): Promise<
   return found;
 }
 
-test("自動の同期で先に届いた提案があっても「編集者の提案を見る」で未決がすべて校正・メモパネルに並び、前の版の手書きの提案は「編集者の修正：」「編集者のメモ：」と出て、つながらないときは手元の分を並べて「GitHubから受け取れませんでした。」を添える", async () => {
+test("自動の同期で先に届いた提案があっても「編集者の提案一覧」で未決がすべて校正・メモパネルに並び、前の版の手書きの提案は「編集者の修正：」「編集者のメモ：」と出て、つながらないときは手元の分を並べて「GitHubから受け取れませんでした。」を添える", async () => {
   await withVsCode(
-    "編集者の提案を見る",
+    "編集者の提案一覧",
     [{ name: EPISODE, text: TEXT }],
     async (session: E2ESession) => {
       const { page, root } = session;
@@ -294,7 +294,7 @@ test("自動の同期で先に届いた提案があっても「編集者の提�
   );
 }, 240_000);
 
-test("編集者モードで原稿エディターの本文を選んで右クリックすると、品書きに「修正を提案する」が出て「編集部」の字は無い", async () => {
+test("編集者モードで原稿エディターの本文を選んで右クリックすると、品書きに「修正提案」が出て「編集部」の字は無い", async () => {
   await withVsCode(
     "編集者モードの原稿エディターの右クリック",
     [{ name: EPISODE, text: TEXT }],
@@ -306,7 +306,7 @@ test("編集者モードで原稿エディターの本文を選んで右クリ�
       let items: string[] = [];
       /*
         編集者モードかどうかは、開いたあとに拡張機能から届く（`message.editorMode`）。届く前に
-        右クリックすると「修正を提案する」の無い品書きになるので、出るまで開き直す
+        右クリックすると「修正提案」の無い品書きになるので、出るまで開き直す
       */
       // 選んだ字の上で右クリックする（選択の外を押すと、カーソルが動いて選択が外れることがある）
       const rightClickOnSelection = async (): Promise<void> => {
@@ -324,20 +324,20 @@ test("編集者モードで原稿エディターの本文を選んで右クリ�
           await rightClickOnSelection();
           await waitUntil(async () => ((await menu.innerText().catch(() => "")) ?? "").length > 0, "右クリックの品書きが出る", 5_000);
           items = (await menu.innerText()).split("\n").map((line) => line.trim()).filter(Boolean);
-          if (items.some((item) => item.startsWith("修正を提案する"))) return true;
+          if (items.some((item) => item.startsWith("修正提案"))) return true;
           await page.keyboard.press("Escape");
           await selectText(frame, "雨の音");
           return false;
         },
-        "編集者モードの右クリックに「修正を提案する」が出る",
+        "編集者モードの右クリックに「修正提案」が出る",
         20_000
       ).catch((error: unknown) => {
         throw new Error(`${String(error)}（品書き：${items.join(" / ")}）`);
       });
       expect(items.some((item) => item.includes("編集部")), `品書きに「編集部」があります：${items.join(" / ")}`).toBe(false);
       // 押せる（選んでいるので灰色でない）
-      const proposeItem = menu.locator(".item", { hasText: "修正を提案する" }).first();
-      expect(await proposeItem.getAttribute("class"), "「修正を提案する」が押せない形です").not.toContain("disabled");
+      const proposeItem = menu.locator(".item", { hasText: "修正提案" }).first();
+      expect(await proposeItem.getAttribute("class"), "「修正提案」が押せない形です").not.toContain("disabled");
       await page.keyboard.press("Escape");
       // 本文は変わらない
       expect((await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n")).toBe(TEXT);

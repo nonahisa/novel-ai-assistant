@@ -66,7 +66,7 @@ export async function readEditorMenuFacts(
     new ProposalStore(work).load().catch(() => []),
   ]);
   /*
-    **自分のものだけを数える**（「校閲を終えて返す」が外す鍵と同じ見方。`finishReview.ts`）。
+    **自分のものだけを数える**（「校閲終了・返却」が外す鍵と同じ見方。`finishReview.ts`）。
     名前が読めないとき（ブラウザ版・git の名前が未設定）は、編集者の鍵と台帳の提案を
     すべて自分のものとして数える——編集者の写しの台帳に提案を置くのは編集者だけで、
     たいていは1人である

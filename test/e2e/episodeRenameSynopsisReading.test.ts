@@ -6,7 +6,7 @@
  *
  * 見張るのは次の4つ：
  *
- * 1. **右クリック「ファイル名にサブタイトルを付ける」**：
+ * 1. **右クリック「ファイル名にサブタイトル付与」**：
  *    - 話数のある話（`001.txt`）：知らせに「読みの辞書1件」、辞書は新しい名前へ移る。
  *      あらすじは**話数で引く**ので行は動かさない（知らせに「各話あらすじ」は出ない。
  *      `renameUnnumberedSynopses` が話数のある行を名前で動かさない作り）
@@ -227,7 +227,7 @@ async function waitDialog(page: Page, needle: string, label: string): Promise<st
 }
 
 /**
- * 右クリック「ファイル名にサブタイトルを付ける」を押し、名前を変える確認の窓が出るまで待つ。
+ * 右クリック「ファイル名にサブタイトル付与」を押し、名前を変える確認の窓が出るまで待つ。
  * **窓が出なければ、右クリックからやり直す（3回まで）。** ノートPCの全件で、品書きは開いたのに窓が
  * 20秒出ないまま落ちた（2026-11-29 で3回目。焦点は品書き→木へ戻っていた。単独では通る）。直前の改名で
  * 木が描き直され、開いていた品書きが押しを受けずに閉じた見込み。製品は確認の窓で［変える］を押すまで
@@ -240,7 +240,7 @@ async function renameUntilDialog(
   label: string
 ): Promise<void> {
   for (let attempt = 1; ; attempt++) {
-    await treeContextMenu(page, row, "ファイル名にサブタイトルを付ける");
+    await treeContextMenu(page, row, "ファイル名にサブタイトル付与");
     const shown = await waitUntil(async () => ((await dialogText(page)) ?? "").includes(needle), label, attempt < 3 ? 7_000 : 20_000).then(
       () => undefined,
       (error: unknown) => error
@@ -344,9 +344,9 @@ async function readAloudFrom(page: Page, fileName: string, marker: string, caret
   return { note: await aloudDictNote(frame), firstSpoken: (await spoken(frame))[0] ?? "", frame };
 }
 
-/* ── 1. 右クリック「ファイル名にサブタイトルを付ける」 ── */
+/* ── 1. 右クリック「ファイル名にサブタイトル付与」 ── */
 
-test("右クリック「ファイル名にサブタイトルを付ける」で、話数のある話は読みの辞書が、幕間はあらすじと読みの辞書が新しい名前へついてきて、題の読めない話は打つ欄を Esc で閉じれば何も変えない", async () => {
+test("右クリック「ファイル名にサブタイトル付与」で、話数のある話は読みの辞書が、幕間はあらすじと読みの辞書が新しい名前へついてきて、題の読めない話は打つ欄を Esc で閉じれば何も変えない", async () => {
   const header = (title: string) => `【タイトル】\n${title}\n\n【本文】\n　十分に待った。\n`;
   await withVsCode(
     "改名の記録追従（サブタイトル）",
@@ -416,7 +416,7 @@ test("右クリック「ファイル名にサブタイトルを付ける」で�
         直前の改名で木が描き直され、開いていた品書きが押しを受けずに閉じた見込み
       */
       for (let attempt = 1; ; attempt++) {
-        await treeContextMenu(page, { head: "幕間", lacks: "星の夜" }, "ファイル名にサブタイトルを付ける");
+        await treeContextMenu(page, { head: "幕間", lacks: "星の夜" }, "ファイル名にサブタイトル付与");
         const shown = await waitForQuickInput(page, "閑話.txt のサブタイトル", attempt < 3 ? 7_000 : 15_000).then(
           () => undefined,
           (error: unknown) => error

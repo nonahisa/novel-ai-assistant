@@ -14,7 +14,7 @@ const read = (file: string): string =>
   readFileSync(resolve(__dirname, "../../..", file), "utf8");
 
 describe("編集者モードでは分岐合流へ渡さない", () => {
-  test("開いたときの点検：分かれたら「校閲を終えて返す」のボタンを出す", () => {
+  test("開いたときの点検：分かれたら「校閲終了・返却」のボタンを出す", () => {
     const source = read("src/features/handoffSync.ts");
     expect(source).toContain(
       "[editor ? finishReviewLabel() : CHOOSE_WHICH_TO_KEEP, \"あとで\"]"
@@ -24,7 +24,7 @@ describe("編集者モードでは分岐合流へ渡さない", () => {
     );
   });
 
-  test("すべて同期：受け取るだけの置き場が分かれたら「校閲を終えて返す」へ", () => {
+  test("すべて同期：受け取るだけの置き場が分かれたら「校閲終了・返却」へ", () => {
     const source = read("src/features/syncAllWorks.ts");
     expect(source).toMatch(
       /divergedPlan\.receiveOnly\s*\?\s*\{\s*label: finishReviewLabel\(\),\s*command: FINISH_REVIEW_COMMAND,/

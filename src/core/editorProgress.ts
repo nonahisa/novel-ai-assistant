@@ -14,7 +14,7 @@
  * - **分からないものは「済み」にしない**（作者の指示）。ブラウザ版や GitHub の状態が
  *   読めないときは、受け取り・返したかは「まだ」のまま
  * - **周回を区切る。** 提案の台帳は回をまたいで溜まるので、そのまま数えると2回目の校閲が
- *   始まった時点で「3. 機械に探させる」も「4. 直しを提案する」も済みに見える。
+ *   始まった時点で「3. 機械による検出」も「4. 修正提案・メモ（意見）」も済みに見える。
  *   いま押さえている校閲の鍵のうち、いちばん古い時刻からを「この回」とする
  */
 import type { FileLock } from "../models/fileLock";
@@ -203,7 +203,7 @@ function pickNext(
   if (facts.sync && facts.sync.behind > 0) return "receive";
   if (returned) return !done.decisions && unseen > 0 ? "decisions" : undefined;
   let furthest = -1;
-  // 「7. 作者の採否を見る」は返したあとの手順なので、途中の進み具合には数えない
+  // 「7. 作者の採否」は返したあとの手順なので、途中の進み具合には数えない
   const flow = EDITOR_STEP_ORDER.filter((key) => key !== "decisions");
   flow.forEach((key, index) => {
     if (key !== "receive" && done[key]) furthest = index;

@@ -9,10 +9,10 @@
  * 03 「編集者として参加」のリンクを貼る入力欄（参加はしない。Esc で閉じる）
  * 04 「校閲開始／終了」の始めの話・終わりの話・何をしているかを選ぶ画面
  * 05 「表記ゆれ検知」の組を選ぶ・揃え先を選ぶ・提案パネルの［適用］
- * 06 本文を選んで右クリックした品書き（「修正を提案する」）
- * 07 「修正を提案する」の修正案と、理由・意見の入力欄（実際に置く。08・09 に中身ができる）
+ * 06 本文を選んで右クリックした品書き（「修正提案」）
+ * 07 「修正提案」の修正案と、理由・意見の入力欄（実際に置く。08・09 に中身ができる）
  * 08 「編集者提案確認」の知らせ
- * 09 「校閲を終えて返す」の確認の窓（返さない。取り消す）
+ * 09 「校閲終了・返却」の確認の窓（返さない。取り消す）
  * 10 「作者／編集者切替」で作者モードへ戻る確認の窓と、戻ったあと
  *
  * **03 は作品の登録より前に撮る**（`beforeRegister`）。「編集部として参加」は登録済みの作品が
@@ -21,7 +21,7 @@
  * 編集者モードの作り方：編集部へ渡した写しと同じく、作品フォルダーに
  * `.aiwriter/editor-share-manifest.json` を置き（`.aiwriter/editing.json` は置かない。
  * `core/editorMode.ts` の `workModeFromMarks`）、設定 `novelai.mode` を `"editor"` にして起こす。
- * 「校閲を終えて返す」の確認の窓は GitHub とつながった作品でしか出ないので、作品フォルダーを
+ * 「校閲終了・返却」の確認の窓は GitHub とつながった作品でしか出ないので、作品フォルダーを
  * git の置き場にし、送り先を**一時フォルダーの中の裸の置き場**にする（外へは何も出ない）。
  * 写しの印は最初の記録より前に置く（後から置くと未記録の変更になり、窓の前で止まる）。
  *
@@ -176,12 +176,12 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         await setPaneExpanded(page, STEP_PANE, false);
         await setPaneExpanded(page, ACTION_PANE, true);
         await expandPath(page, ACTION_PANE, ["作品管理", "編集者連携"]);
-        for (const head of ["編集者として参加", "校閲開始／終了", "修正を提案する", "校閲を終えて返す"]) {
+        for (const head of ["編集者として参加", "校閲開始／終了", "修正提案", "校閲終了・返却"]) {
           await revealRow(page, ACTION_PANE, head);
         }
         // 4つが同時に見えていること（手順書の文がこの1枚を指す）
         const visible: string[] = [];
-        for (const head of ["編集者として参加", "校閲開始／終了", "修正を提案する", "校閲を終えて返す"]) {
+        for (const head of ["編集者として参加", "校閲開始／終了", "修正提案", "校閲終了・返却"]) {
           if (await rowFits(page, ACTION_PANE, head)) visible.push(head);
         }
         if (visible.length !== 4) {
@@ -294,43 +294,43 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         const frame = await openEpisode(page, EP3, "春は、");
         await selectText(frame, PROPOSE_TARGET);
         await frame.locator("#compose").click({ button: "right", position: await selectionPoint(frame) });
-        const proposeItem = frame.locator("#menu .item", { hasText: "修正を提案する" }).first();
+        const proposeItem = frame.locator("#menu .item", { hasText: "修正提案" }).first();
         await waitUntil(
           async () => (await frame.locator("#menu").evaluate((menu) => menu.classList.contains("open"))) && (await proposeItem.count()) > 0,
-          "右クリックの品書きに「修正を提案する」が出る",
+          "右クリックの品書きに「修正提案」が出る",
           10_000
         ).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（品書き：${JSON.stringify(await frame.locator("#menu").innerText().catch(() => ""))}）`);
         });
-        if (((await proposeItem.getAttribute("class")) ?? "").includes("disabled")) throw new Error("品書きの「修正を提案する」が押せない形です（選択が届いていない）");
+        if (((await proposeItem.getAttribute("class")) ?? "").includes("disabled")) throw new Error("品書きの「修正提案」が押せない形です（選択が届いていない）");
         const menuText = await frame.locator("#menu").innerText();
-        if (!menuText.includes("ここにメモを足す")) throw new Error(`品書きに「ここにメモを足す」がありません：${menuText}`);
+        if (!menuText.includes("ここにメモを追加")) throw new Error(`品書きに「ここにメモを追加」がありません：${menuText}`);
         // 品書きの上に本物のマウスを載せると行が光るので、画面の端へ逃がしてから撮る（品書きは閉じない）
         await page.mouse.move(SIZE.width - 10, SIZE.height - 40);
         await page.waitForTimeout(300);
         const menuBox = frame.locator("#menu");
-        await shoot(page, "06_右クリックの品書き", [{ locator: proposeItem, label: "品書きの「修正を提案する」" }], [menuBox], 60);
+        await shoot(page, "06_右クリックの品書き", [{ locator: proposeItem, label: "品書きの「修正提案」" }], [menuBox], 60);
         await proposeItem.click();
 
         /* ── 07 直した案と、ひと言 ── */
-        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("修正を提案する（1/2）"), "「修正案」の入力欄が出る", 15_000).catch(async (error: unknown) => {
+        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("修正提案（1/2）"), "「修正案」の入力欄が出る", 15_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}）`);
         });
         await fillInput(page, PROPOSE_FIX);
         await calm(page);
         await shoot(page, "07a_直した案", [{ locator: quickInput(page), label: "修正案の入力欄" }], [quickWidget(page)]);
         await page.keyboard.press("Enter");
-        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("修正を提案する（2/2）"), "「理由・意見」の入力欄が出る", 15_000);
+        await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("修正提案（2/2）"), "「理由・意見」の入力欄が出る", 15_000);
         await page.keyboard.insertText(PROPOSE_REASON);
         await calm(page);
         await shoot(page, "07b_ひと言", [{ locator: quickInput(page), label: "理由・意見の入力欄" }], [quickWidget(page)]);
         const beforeHand = await proposalCount();
         const bodyBeforeHand = await readEpisodes(manuscriptFolder);
         await page.keyboard.press("Enter");
-        await waitUntil(async () => (await proposalCount()) > beforeHand, "「修正を提案する」で提案の台帳に1件増える", 15_000).catch(async (error: unknown) => {
+        await waitUntil(async () => (await proposalCount()) > beforeHand, "「修正提案」で提案の台帳に1件増える", 15_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}）`);
         });
-        await holdsFor(async () => (await readEpisodes(manuscriptFolder)) === bodyBeforeHand, "「修正を提案する」のあとも本文が変わらない", 2_000);
+        await holdsFor(async () => (await readEpisodes(manuscriptFolder)) === bodyBeforeHand, "「修正提案」のあとも本文が変わらない", 2_000);
         await clearNotifications(page);
 
         /* ── 08 置いた提案を見る（編集部提案確認） ── */
@@ -352,7 +352,7 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         await collapseStep(page, steps[4] as string);
 
         /* ── 09 校閲を終えて返す（確認の窓まで。返さない） ── */
-        await clickStepEntry(page, steps[5] as string, "校閲を終えて返す");
+        await clickStepEntry(page, steps[5] as string, "校閲終了・返却");
         await waitUntil(async () => ((await dialogText(page)) ?? "").includes("の校閲を終えて、作者へ返します。"), "返すかの確認の窓が出る", 20_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}／git status：${await git(workFolder, ["status", "--porcelain", "--untracked-files=all"]).catch((e: unknown) => String(e))}）`);
         });
@@ -368,7 +368,7 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
           2_500
         );
         const sent = await git(remoteFolder, ["log", "--format=%s", "-n", "5", "main"]);
-        if (sent.includes("校閲を終えて返す")) throw new Error(`取り消したのに送り先へ記録が届いています：${sent}`);
+        if (sent.includes("校閲終了・返却")) throw new Error(`取り消したのに送り先へ記録が届いています：${sent}`);
         await collapseStep(page, steps[5] as string);
 
         /* ── 10 作者モードへ戻る ── */
