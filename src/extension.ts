@@ -5557,7 +5557,9 @@ export async function activate(
         const { resolveGithubRepoFolder } = await import(
           "./features/addWorkFromGithubWeb.js"
         );
-        const folderPath = await resolveGithubRepoFolder();
+        const folderPath = await resolveGithubRepoFolder(
+          registry.list().map((work) => work.folderPath)
+        );
         if (!folderPath) return;
         await registerFolderAsWork(folderPath);
         return;

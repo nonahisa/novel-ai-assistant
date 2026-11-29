@@ -1,8 +1,13 @@
 import * as path from "../core/paths";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
-import { isGitAvailable } from "../core/git";
-import { cloneRepository, cloneWithGh, folderNameFromUrl } from "../core/gitClone";
+import { isGitAvailable, runGit } from "../core/git";
+import {
+  cloneRepository,
+  cloneWithGh,
+  folderNameFromUrl,
+  type CloneResult,
+} from "../core/gitClone";
 import { ghAvailable, validateRepositoryUrl } from "../core/gitSetup";
 import { pathExists } from "../core/fileSystem";
 // ログの書き先：作品が定まらない
@@ -16,6 +21,8 @@ import { askText } from "../views/dialogs";
 import { tryRegisterAsCollection } from "./addCollection";
 import { pickNewFolderParent } from "./pickFolder";
 import { notifyDone } from "../views/notify";
+import { pickGithubRepository } from "./githubRepoPicker";
+import { localRepositoryKeys, repositoryCloneUrl } from "../core/githubRepoList";
 
 export interface AddWorkFromGithubOptions {
   /**
@@ -59,16 +66,9 @@ export async function addWorkFromGithub(
     );
     return [];
   }
-  const url =
-    given ??
-    (await askText({
-      title: "GitHubから作品を取り寄せる",
-      prompt: "リポジトリのURLを貼り付けてください",
-      placeHolder: "https://github.com/ユーザー名/リポジトリ名.git",
-      ignoreFocusOut: true,
-      validateInput: (value) => validateRepositoryUrl(value) ?? null,
-    }));
-  if (!url) return [];
+  const chosen = given !== undefined ? { url: given } : await chooseRepositoryUrl(registry);
+  if (!chosen?.url) return [];
+  const url = chosen.url;
 
   // **既定の場所を明示する**（設計書6.97.6）。渡さないとVS Codeは
   // 「最後に使った場所」を開き、直前に原稿を触っていれば**作品フォルダーの中**
@@ -106,8 +106,11 @@ export async function addWorkFromGithub(
     return [];
   }
 
+  const listToken = chosen.privateToken;
   let result = await withProgress("GitHubから取り寄せています…", () =>
-    cloneRepository(url.trim(), destination)
+    listToken
+      ? cloneWithListToken(listToken, url.trim(), destination)
+      : cloneRepository(url.trim(), destination)
   );
 
   // 非公開のリポジトリは、認証を聞かれた時点で失敗する。
@@ -170,3 +173,70 @@ export async function addWorkFromGithub(
   );
   return [entry];
 }
+
+/**
+ * 取り寄せるリポジトリの URL を決める（設計書5.5.11.2）。
+ *
+ * GitHub につないでいれば一覧から選ぶ。つないでいない・一覧が取れないときと、
+ * 作者が［URL を貼り付ける］を選んだときは、これまでの URL の入力になる。
+ */
+async function chooseRepositoryUrl(
+  registry: WorkRegistry
+): Promise<{ url: string | undefined; privateToken?: string } | undefined> {
+  const picked = await pickGithubRepository({
+    presentLabel: "取り寄せ済み",
+    localKeys: async () =>
+      localRepositoryKeys(
+        await Promise.all(
+          registry
+            .list()
+            // 編集者として参加した作品も手元にある（同じリポジトリをもう一度取り寄せさせない）
+            .map((work) => readOrigin(work.folderPath).catch(() => undefined))
+        )
+      ),
+  });
+  if (picked.kind === "cancel") return undefined;
+  if (picked.kind === "repo") {
+    return {
+      url: repositoryCloneUrl(picked.repo),
+      // 非公開は、一覧を引いた鍵で取り寄せる（gh が無く VS Code のサインインだけの機械でも通す）
+      ...(picked.repo.private ? { privateToken: picked.token } : {}),
+    };
+  }
+  const pasted = await askText({
+    title: "GitHubから作品を取り寄せる",
+    prompt: "リポジトリのURLを貼り付けてください",
+    placeHolder: "https://github.com/ユーザー名/リポジトリ名.git",
+    ignoreFocusOut: true,
+    validateInput: (value) => validateRepositoryUrl(value) ?? null,
+  });
+  return { url: pasted };
+}
+
+/**
+ * 一覧から選んだ非公開のリポジトリを、一覧を引いた鍵で取り寄せる（設計書5.5.11.2）。
+ *
+ * 編集用リポジトリの取り寄せと同じ道（`cloneWithCredential`）を通す：鍵は URL へ埋め込まず
+ * git の資格情報の保管へ github.com の分だけ渡し、通らなければ gh で取り寄せ、失敗したら
+ * 途中のフォルダーを消す。git を使う束なので動的 import（`extension.ts` からも動的に読まれる）
+ */
+async function cloneWithListToken(
+  token: string,
+  url: string,
+  destination: string
+): Promise<CloneResult> {
+  const { cloneWithCredential } = await import("./shareWithEditor.js");
+  const result = await cloneWithCredential(token, url, destination);
+  return result.ok ? { ok: true } : { ok: false, detail: result.detail };
+}
+
+/** 作品フォルダーの origin の URL（無ければ undefined） */
+async function readOrigin(folderPath: string): Promise<string | undefined> {
+  const result = await runGit(["remote", "get-url", "origin"], folderPath, ORIGIN_TIMEOUT_MS);
+  if (result.code !== 0) return undefined;
+  const url = result.stdout.trim();
+  return url.length > 0 ? url : undefined;
+}
+
+/** origin を読む上限。ローカルだけで終わる問い合わせ */
+const ORIGIN_TIMEOUT_MS = 5_000;
