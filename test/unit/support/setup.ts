@@ -67,4 +67,11 @@ beforeEach(async () => {
   */
   const { setAuthorTokenSourceForTests } = await import("../../../src/features/authorGithubLogin");
   setAuthorTokenSourceForTests(async () => undefined);
+
+  /*
+    **「GitHubから作品を追加」の一覧も「鍵なし」にする**（`features/githubRepoPicker.ts`）。
+    取り寄せの試験が、本物の gh の鍵で GitHub の一覧を引きに出ていかないように
+  */
+  const { setRepoPickerTokenSourceForTests } = await import("../../../src/features/githubRepoPicker");
+  setRepoPickerTokenSourceForTests(async () => undefined);
 });

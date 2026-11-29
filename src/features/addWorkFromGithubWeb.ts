@@ -11,6 +11,7 @@ import {
 } from "../core/githubRepoRef";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 import { withProgress } from "../views/progress";
+import { pickGithubRepository } from "./githubRepoPicker";
 
 /**
  * ブラウザ版で、GitHubのリポジトリを作品の置き場として指す（設計書5.8.12）。
@@ -29,14 +30,20 @@ import { withProgress } from "../views/progress";
  * 返すだけにして、そのあとは「フォルダから作品を追加」とまったく同じ道を
  * 通す（書庫なら中の作品を選ぶ、など）。入口ごとに違う振る舞いをさせない。
  */
-export async function resolveGithubRepoFolder(): Promise<string | undefined> {
-  const input = await askText({
-    title: "GitHubのリポジトリを開く",
-    prompt: "リポジトリを入力してください（URLを貼っても構いません）",
-    placeHolder: EXAMPLE_REPO,
-    ignoreFocusOut: true,
-    validateInput: (value) => describeRepoRefProblem(value) ?? null,
+export async function resolveGithubRepoFolder(
+  registeredFolders: readonly string[] = []
+): Promise<string | undefined> {
+  // GitHub にサインインしていれば一覧から選ぶ（設計書5.5.11.2）。
+  // 取れなければ黙ってこれまでの入力へ戻る
+  const picked = await pickGithubRepository({
+    presentLabel: "登録済み",
+    localKeys: async () => vfsRepositoryKeys(registeredFolders),
   });
+  if (picked.kind === "cancel") return undefined;
+  const input =
+    picked.kind === "repo"
+      ? `${picked.repo.owner}/${picked.repo.name}`
+      : await askRepoText();
   if (!input) return undefined;
 
   const ref = parseGithubRepoRef(input);
@@ -51,6 +58,29 @@ export async function resolveGithubRepoFolder(): Promise<string | undefined> {
 
   await offerAlternatives(ref);
   return undefined;
+}
+
+/**
+ * 登録済みの作品の場所（`vscode-vfs://github/所有者/名前/…`）から、
+ * 一覧と比べる鍵（`github.com/所有者/名前`）を作る
+ */
+export function vfsRepositoryKeys(folders: readonly string[]): Set<string> {
+  const keys = new Set<string>();
+  for (const folder of folders) {
+    const match = /^vscode-vfs:\/\/github\/([^/]+)\/([^/]+)/i.exec(folder);
+    if (match) keys.add(`github.com/${match[1]}/${match[2]}`.toLowerCase());
+  }
+  return keys;
+}
+
+function askRepoText(): Promise<string | undefined> {
+  return askText({
+    title: "GitHubのリポジトリを開く",
+    prompt: "リポジトリを入力してください（URLを貼っても構いません）",
+    placeHolder: EXAMPLE_REPO,
+    ignoreFocusOut: true,
+    validateInput: (value) => describeRepoRefProblem(value) ?? null,
+  });
 }
 
 /**
