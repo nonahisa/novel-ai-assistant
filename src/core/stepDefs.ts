@@ -479,7 +479,7 @@ export const EDITOR_MENU_HELP: readonly EditorMenuEntry[] = [
 export const EDITOR_MENU_BACK_COMMAND = "novelai.switchMode";
 
 /*
-  **編集者メニューの手順の外の行**（作品・作品を足す・編集を終える・ヘルプ・戻る）の
+  **編集者メニューの手順の外の行**（作品・招待から作品を追加・編集を終える・ヘルプ・戻る）の
   コマンドと名前。画面（`views/editorMenu.ts`）と、使い方の答えに添える場所の図
   （`core/menuPath.ts`。設計書6.118）が同じものを引く。画面のファイルは `vscode` を引くので、
   図を組む側（MCP の束からも読む）が読めるよう、ここへ置く。
@@ -491,7 +491,7 @@ export const EDITOR_WORK_COMMAND = "novelai.chooseEditorWork";
 /** 作品の登録を外す（「この作品の編集を終える」）。中身は詳細メニューと同じ命令 */
 export const EDITOR_END_WORK_COMMAND = "novelai.removeWork";
 
-/** 参加のリンクを貼る（作品を足す） */
+/** 「招待から作品を追加」（編集者として参加） */
 export const EDITOR_JOIN_COMMAND = "novelai.joinAsEditor";
 
 /** 編集者メニューの手順の外の行の名前（画面の字そのもの） */
@@ -500,9 +500,9 @@ export const EDITOR_MENU_LABELS = {
   work: "作品を選ぶ",
   endWork: "この作品の編集を終える",
   /** 参加している作品があるときの足す行 */
-  addWork: "作品を足す（参加のリンクを貼る）",
+  addWork: "招待から作品を追加",
   /** 参加している作品がまだ無いときに一番上に出る行 */
-  join: "参加のリンクを貼る",
+  join: "招待から作品を追加",
   help: "ヘルプ",
   back: "作者モードへ戻る",
 } as const;

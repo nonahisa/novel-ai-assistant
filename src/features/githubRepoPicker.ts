@@ -104,7 +104,7 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
 async function loadChoices(
   deps: RepoPickerDeps
 ): Promise<{ repos: GithubRepoSummary[]; localKeys: Set<string>; token: string } | undefined> {
-  const token = await (deps.token ?? tokenSourceForTests ?? silentToken)();
+  const token = await (deps.token ?? peekGithubToken)();
   if (!token) return undefined;
   const [list, localKeys] = await Promise.all([
     listGithubRepositories(token, deps.fetchImpl),
@@ -115,6 +115,14 @@ async function loadChoices(
     return undefined;
   }
   return { repos: list.repos, localKeys, token };
+}
+
+/**
+ * 窓を出さずに取れる GitHub の鍵（無ければ undefined）。編集者として参加の招待の一覧も使う。
+ * 試験では `setRepoPickerTokenSourceForTests` の差し替えが効く
+ */
+export function peekGithubToken(): Promise<string | undefined> {
+  return (tokenSourceForTests ?? silentToken)();
 }
 
 async function silentToken(): Promise<string | undefined> {

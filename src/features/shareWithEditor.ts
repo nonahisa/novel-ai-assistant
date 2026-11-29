@@ -72,7 +72,8 @@ import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
-import { askText } from "../views/dialogs";
+import { askText, cancelItem, isCancelItem } from "../views/dialogs";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { isEditorMode } from "../core/actorContext";
 // 型だけ。`reviewProposals.ts` は静的に読まない（あちらがこのファイルを動的に読む）
 import type { EditorReceiveOutcome } from "./reviewProposals";
@@ -215,19 +216,84 @@ function cleanLogin(raw: string): string {
   return raw.trim().replace(/^@/, "");
 }
 
+/** 前に招いた編集者の候補（名前と、その人に渡した作品の名前） */
+export interface EditorCandidate {
+  login: string;
+  workTitles: string[];
+}
+
 /**
- * 編集者の GitHub ユーザー名を訊く。取りやめたら `undefined`、空のまま Enter なら `""`。
+ * 前に招いた編集者を、登録済みの作品の記録（`.aiwriter/editing.json`）から集める（設計書5.5.11.2）。
  *
- * **解除のあとは、前の編集者の名前を初めの値に入れる**（`formerEditorLogin`。作者の答え 2026-11-07）。
- * 同じ人にもう一度渡すときは Enter だけで済む。名前は覚えていない扱いなので、招待は送り直す。
+ * いまの編集者（`editorLogin`）と、解除する前の編集者（`formerEditorLogin`）の両方を拾う。
+ * 名前は大文字小文字を区別せずにまとめる（GitHub の名前は区別しない）。
+ * **この作品の前の編集者を先頭に**置く（同じ人へ渡し直すのがいちばん多い）
  */
-export async function askEditorLogin(site: EditingSite): Promise<string | undefined> {
+export async function collectEditorCandidates(
+  work: WorkEntry,
+  works: readonly WorkEntry[],
+  read: (one: WorkEntry) => Promise<EditingSite> = readSite
+): Promise<EditorCandidate[]> {
+  const byKey = new Map<string, EditorCandidate>();
+  const ordered = [work, ...works.filter((one) => one.id !== work.id)];
+  for (const one of ordered) {
+    const site = await read(one).catch((): EditingSite => ({}));
+    for (const raw of [site.formerEditorLogin, site.editorLogin]) {
+      const login = raw ? cleanLogin(raw) : "";
+      if (!/^[A-Za-z0-9-]+$/.test(login)) continue;
+      const key = login.toLowerCase();
+      const found = byKey.get(key) ?? { login, workTitles: [] };
+      if (!found.workTitles.includes(one.title)) found.workTitles.push(one.title);
+      byKey.set(key, found);
+    }
+  }
+  return [...byKey.values()];
+}
+
+/**
+ * 編集者の GitHub ユーザー名を訊く。取りやめたら `undefined`、あとで招くなら `""`。
+ *
+ * **前に招いた編集者がいれば、候補から選べる**（作者の答え 2026-11-29「前に招いた編集者を候補に出す」）。
+ * 選んでも招く前の確かめの窓（渡す確認の中の「〇〇さんを共同編集者として招待します」）は残る。
+ * 候補が無ければ、これまでの入力欄（解除のあとは前の編集者の名前を初めの値に入れる。2026-11-07）。
+ */
+export async function askEditorLogin(
+  site: EditingSite,
+  candidates: readonly EditorCandidate[] = []
+): Promise<string | undefined> {
+  if (candidates.length > 0) {
+    type Row = vscode.QuickPickItem & { login?: string; choice?: "type" | "later" };
+    const rows: Row[] = [
+      ...candidates.map((candidate): Row => ({
+        label: `$(person) ${candidate.login}`,
+        description: candidate.workTitles.join("・"),
+        login: candidate.login,
+      })),
+      { label: "", kind: vscode.QuickPickItemKind.Separator },
+      { label: "$(edit) ほかの人の名前を入力する", choice: "type" },
+      { label: "$(clock) あとで招く", choice: "later" },
+    ];
+    const picked = await showQuickPickKeepingFocus([...rows, cancelItem()], {
+      title: "招く編集者",
+      placeHolder: "編集者の GitHub ユーザー名を選んでください",
+      ignoreFocusOut: true,
+    });
+    if (!picked || isCancelItem(picked)) return undefined;
+    if ("login" in picked && picked.login) return picked.login;
+    if ("choice" in picked && picked.choice === "later") return "";
+    if (!("choice" in picked) || picked.choice !== "type") return undefined;
+    return typeEditorLogin(undefined);
+  }
+  return typeEditorLogin(site.formerEditorLogin);
+}
+
+async function typeEditorLogin(initial: string | undefined): Promise<string | undefined> {
   const asked = await askText({
     title: "編集者の GitHub ユーザー名",
     prompt:
       "編集者の方の GitHub ユーザー名（招待を送ります。あとで招くなら空のまま Enter）",
     placeHolder: "例: octocat",
-    ...(site.formerEditorLogin ? { value: site.formerEditorLogin } : {}),
+    ...(initial ? { value: initial } : {}),
     ignoreFocusOut: true,
     validateInput: (value) => {
       const login = cleanLogin(value);
@@ -338,7 +404,7 @@ export async function shareWithEditor(
   // 止まっても、次の回で招待が抜けない）
   let editorLogin = site.editorLogin ?? pointer?.editorLogin;
   if (!editorLogin) {
-    const asked = await askEditorLogin(site);
+    const asked = await askEditorLogin(site, await collectEditorCandidates(work, works));
     // 取りやめたら、何も始めない
     if (asked === undefined) return;
     editorLogin = asked || undefined;
@@ -460,7 +526,11 @@ export async function shareWithEditor(
   whenNoticePicked(
     vscode.window.showInformationMessage(notice.message, ...notice.actions),
     async (next) => {
-      if (next === "リンクを写す" && notice.link) {
+      if (next === SIGN_IN_ACTION) {
+        // **渡し直すだけ**（渡す確認の窓はもう一度出る）。サインインは送る段で VS Code が求める
+        // （`ensureGithubAuthToken`。いまある VS Code のサインインの道。鍵の種類は増やさない）
+        await shareWithEditor(work, works, deps);
+      } else if (next === "リンクを写す" && notice.link) {
         await vscode.env.clipboard.writeText(notice.link);
       } else if (next === "GitHubで開く" && repositoryUrl) {
         await vscode.env.openExternal(vscode.Uri.parse(repositoryUrl));
@@ -469,6 +539,9 @@ export async function shareWithEditor(
     { label: "編集者へ渡す", workFolder: work.folderPath }
   );
 }
+
+/** 送れなかったときの知らせのボタン（設計書5.5.11.2。作者の答え 2026-11-29） */
+export const SIGN_IN_ACTION = "サインインする";
 
 /** 招待の結末（知らせの文を組むために持ち回る） */
 export type InviteNotice =
@@ -1705,10 +1778,10 @@ export function shareNoticeFor(
   if (outcome === "noRoute") {
     return {
       message:
-        `「${workTitle}」の編集用フォルダーは用意しました。` +
-        "GitHubへ送るには、VS Code の GitHub アカウントへのサインインか " +
-        "`gh`（GitHub CLI）が要ります。整えてから「編集者へ渡す」をもう一度押してください。",
-      actions: ["閉じる"],
+        `「${workTitle}」は、まだ編集者へ送っていません。GitHub へのサインインが済んでいないためです` +
+        "（VS Code の GitHub アカウントか `gh`（GitHub CLI）が要ります）。" +
+        `［${SIGN_IN_ACTION}］を押すと、サインインしてから渡し直します。編集用フォルダーは用意してあります。`,
+      actions: [SIGN_IN_ACTION, "閉じる"],
     };
   }
   switch (invite.kind) {

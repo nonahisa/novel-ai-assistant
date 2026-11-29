@@ -295,7 +295,7 @@ function editorMenuPaths(command: string): MenuPath[] {
 
   if (command === EDITOR_WORK_COMMAND) atTop(EDITOR_MENU_LABELS.work);
   if (command === EDITOR_END_WORK_COMMAND) atTop(EDITOR_MENU_LABELS.endWork);
-  // 参加している作品がまだ無いときは「参加のリンクを貼る」が一番上に出るが、図は
+  // 参加している作品がまだ無いときは「招待から作品を追加」が一番上に出るが、図は
   // 作品がある状態で描く（作品が無いときの行は、その1つしか無いので迷わない）
   if (command === EDITOR_JOIN_COMMAND) atTop(EDITOR_MENU_LABELS.addWork);
 
