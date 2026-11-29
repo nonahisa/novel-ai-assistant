@@ -64,6 +64,7 @@ function noRemoteRepoResponses(): Array<Partial<GitCommandResult>> {
     { code: 0, stdout: `true\n${work.folderPath}` },
     { code: 0, stdout: "" }, // status --porcelain
     { code: 0, stdout: "" }, // remote（空＝リモート無し）
+    { code: 0, stdout: "" }, // log -1（最後の記録の日時。書庫の見出し、設計書6.97.7）
   ];
 }
 

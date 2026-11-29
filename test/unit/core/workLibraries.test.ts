@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   foldersToProbeForGit,
   groupWorksByLibrary,
+  libraryLayoutToShow,
 } from "../../../src/core/workLibraries";
 import { folderKeyForComparison } from "../../../src/core/paths";
 import type { WorkEntry } from "../../../src/models/types";
@@ -35,15 +36,16 @@ describe("groupWorksByLibrary", () => {
     expect(layout.standalone.map((w) => w.id)).toEqual(["solo"]);
   });
 
-  test("書庫が1つなら見出しを出さず、登録簿の順のまま", () => {
+  test("書庫が1つでも書庫として挙げる（出すかは libraryLayoutToShow が決める）", () => {
     const works = [
       work("x", "C:/solo/X"),
       work("a1", "C:/novels/A/a1"),
       work("a2", "C:/novels/A/a2"),
     ];
     const layout = groupWorksByLibrary(works, gitSet());
-    expect(layout.libraries).toEqual([]);
-    expect(layout.standalone.map((w) => w.id)).toEqual(["x", "a1", "a2"]);
+    expect(layout.libraries.map((l) => l.name)).toEqual(["A"]);
+    expect(layout.libraries[0].works.map((w) => w.id)).toEqual(["a1", "a2"]);
+    expect(layout.standalone.map((w) => w.id)).toEqual(["x"]);
   });
 
   test("書庫が0なら全部が単独", () => {
@@ -71,10 +73,10 @@ describe("groupWorksByLibrary", () => {
       work("b1", "C:/novels/B/b1"),
       work("b2", "C:/novels/B/b2"),
     ];
-    // a2 は作品ごとのリポジトリ → A には a1 だけが残り、A は書庫でなくなる
+    // a2 は作品ごとのリポジトリ → A には a1 だけが残り、A は書庫でなくなる。B は書庫のまま
     const layout = groupWorksByLibrary(works, gitSet("C:/novels/A/a2"));
-    expect(layout.libraries).toEqual([]);
-    expect(layout.standalone.map((w) => w.id)).toEqual(["a1", "a2", "b1", "b2"]);
+    expect(layout.libraries.map((l) => l.name)).toEqual(["B"]);
+    expect(layout.standalone.map((w) => w.id)).toEqual(["a1", "a2"]);
   });
 
   test("大文字小文字・末尾の区切りの違いは同じ書庫として数える", () => {
@@ -87,6 +89,32 @@ describe("groupWorksByLibrary", () => {
     const layout = groupWorksByLibrary(works, gitSet());
     expect(layout.libraries).toHaveLength(2);
     expect(layout.libraries[0].works).toHaveLength(2);
+  });
+});
+
+describe("libraryLayoutToShow（作者の答え 2026-11-30。設計書6.97.7）", () => {
+  const oneLibrary = [
+    work("x", "C:/solo/X"),
+    work("a1", "C:/novels/A/a1"),
+    work("a2", "C:/novels/A/a2"),
+  ];
+  test("git の置き場の書庫が1つ → 段を出す", () => {
+    const layout = libraryLayoutToShow(oneLibrary, groupWorksByLibrary(oneLibrary, gitSet()), () => true);
+    expect(layout.libraries.map((l) => l.name)).toEqual(["A"]);
+    expect(layout.standalone.map((w) => w.id)).toEqual(["x"]);
+  });
+
+  test("git の無い書庫が1つ → 段を出さず、登録簿の順のまま（初めての人に書庫を見せない。6.97.2）", () => {
+    const layout = libraryLayoutToShow(oneLibrary, groupWorksByLibrary(oneLibrary, gitSet()), () => false);
+    expect(layout.libraries).toEqual([]);
+    expect(layout.standalone.map((w) => w.id)).toEqual(["x", "a1", "a2"]);
+  });
+
+  test("git の無い書庫が2つ → いままでどおり段を出す", () => {
+    const works = [...oneLibrary, work("b1", "C:/novels/B/b1"), work("b2", "C:/novels/B/b2")];
+    const layout = libraryLayoutToShow(works, groupWorksByLibrary(works, gitSet()), () => false);
+    expect(layout.libraries.map((l) => l.name)).toEqual(["A", "B"]);
+    expect(layout.standalone.map((w) => w.id)).toEqual(["x"]);
   });
 });
 

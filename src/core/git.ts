@@ -355,7 +355,14 @@ export type GitSyncStatus =
   /** Gitリポジトリではない（Gitを使わずに執筆している作品） */
   | { kind: "not_a_repo" }
   /** リポジトリだがリモートが未設定（ローカルだけで履歴を取っている） */
-  | { kind: "no_remote"; root: string; dirty: number; dirtyHere: number }
+  | {
+      kind: "no_remote";
+      root: string;
+      dirty: number;
+      dirtyHere: number;
+      /** 置き場の最後の記録（HEAD のコミット）の日時。ISO 形式。`lastCommitAtOf` の説明 */
+      lastCommitAt?: string;
+    }
   /** ブランチではなく特定のコミットを直接見ている */
   | { kind: "detached"; root: string }
   /** 現在のブランチに上流が無い（push -u がまだ） */
@@ -365,6 +372,7 @@ export type GitSyncStatus =
       branch: string;
       dirty: number;
       dirtyHere: number;
+      lastCommitAt?: string;
     }
   /** 判定できた */
   | {
@@ -410,6 +418,12 @@ export type GitSyncStatus =
        * ついてだけ、見張り側が数えて添える。
        */
       conflicts?: DivergenceConflicts;
+      /**
+       * 置き場の最後の記録（HEAD のコミット）の日時。ISO 形式。**置き場ぜんぶ**。
+       * 作品一覧の書庫の見出しに日付を出すのに使う（設計書6.97.7）。
+       * 記録が1つも無い・読めないときは無い
+       */
+      lastCommitAt?: string;
     }
   /** 実行はできたが失敗した。理由はログへ回す */
   | { kind: "failed"; detail: string };
@@ -596,8 +610,21 @@ export async function readSyncStatus(
   if (remotes.code !== 0) {
     return { kind: "failed", detail: describeFailure(remotes) };
   }
+  // 最後の記録の日時（書庫の見出し。設計書6.97.7）。**置き場ぜんぶの命令**なので、
+  // 一巡の中では置き場ごとに1回で済む。見出しを描くときに git を呼ばないよう、
+  // 状態の読みに相乗りさせる
+  const lastCommitAt = lastCommitAtOf(
+    await runWholeRepo(["log", "-1", "--format=%cI"], cwd, root, run, batch)
+  );
+  const dated = lastCommitAt ? { lastCommitAt } : {};
   if (remotes.stdout.trim() === "") {
-    return { kind: "no_remote", root, dirty: working.dirty, dirtyHere: working.dirtyHere };
+    return {
+      kind: "no_remote",
+      root,
+      dirty: working.dirty,
+      dirtyHere: working.dirtyHere,
+      ...dated,
+    };
   }
 
   // --quiet を付けるのは、切り離されたHEADでエラー文を出さないため
@@ -626,6 +653,7 @@ export async function readSyncStatus(
       branch,
       dirty: working.dirty,
       dirtyHere: working.dirtyHere,
+      ...dated,
     };
   }
   const upstream = upstreamResult.stdout.trim();
@@ -681,7 +709,21 @@ export async function readSyncStatus(
     dirty: working.dirty,
     dirtyHere: working.dirtyHere,
     unmerged: working.unmerged,
+    ...dated,
   };
+}
+
+/**
+ * `git log -1 --format=%cI` の答えから、最後の記録の日時を取る。
+ *
+ * 記録が1つも無い置き場では git が失敗で終わるので、無いことにする（見出しに日付が
+ * 出ないだけで、同期の判断には使わない）。日時として読めない答えも捨てる
+ */
+export function lastCommitAtOf(result: GitCommandResult): string | undefined {
+  if (result.code !== 0) return undefined;
+  const text = result.stdout.trim();
+  if (!text || Number.isNaN(new Date(text).getTime())) return undefined;
+  return text;
 }
 
 /**
@@ -718,6 +760,8 @@ export async function refreshAfterFetch(
       branch: previous.branch,
       dirty: previous.dirty,
       dirtyHere: previous.dirty,
+      // fetch は HEAD を動かさないので、最後の記録の日時も前の読みのまま
+      ...(previous.lastCommitAt ? { lastCommitAt: previous.lastCommitAt } : {}),
     };
   }
   if (previous.kind !== "tracked") return readSyncStatus(root, run);
@@ -749,6 +793,7 @@ export async function refreshAfterFetch(
     dirty: previous.dirty,
     dirtyHere: previous.dirty,
     unmerged: previous.unmerged,
+    ...(previous.lastCommitAt ? { lastCommitAt: previous.lastCommitAt } : {}),
   };
 }
 
