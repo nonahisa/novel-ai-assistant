@@ -184,7 +184,26 @@ async function waitCaretInView(page: Page, frame: Frame, label: string): Promise
   try {
     await waitUntil(async () => caretInView(frame, await visibleWidth(page)), label, 5_000);
   } catch (error) {
-    throw new Error(`${(error as Error).message}（${await caretDetail(frame, await visibleWidth(page))}）`);
+    const detail = await caretDetail(frame, await visibleWidth(page));
+    throw new Error(`${(error as Error).message}（${detail}）${await resizeRecovers(page, frame)}`);
+  }
+}
+
+/**
+ * 落ちたときの見分け（2026-11-29、Mac の全件で縦書きが1回だけ落ちた。単独では通る）。
+ *
+ * 面へ resize の知らせをもう一度送り、カーソルが見えるようになるかを添える。
+ * - 見えるようになる：控えた場所はカーソルのまま。送り直しが抜けたか、あとの組み直しで外れた
+ * - 見えないまま：控えた場所そのものがカーソルでなくなっている（狭める途中の組みを控え直した等）
+ * 製品は直さず、どちらかを見てから直す（見込みの直しは入れない）
+ */
+async function resizeRecovers(page: Page, frame: Frame): Promise<string> {
+  try {
+    await frame.evaluate(() => window.dispatchEvent(new Event("resize")));
+    await waitUntil(async () => caretInView(frame, await visibleWidth(page)), "resize の送り直しで見える", 2_000);
+    return "［見分け］resize を送り直すとカーソルが見えた（控えはカーソルのまま）";
+  } catch {
+    return `［見分け］resize を送り直してもカーソルが見えない（控えがカーソルでない。${await caretDetail(frame, await visibleWidth(page))}）`;
   }
 }
 
