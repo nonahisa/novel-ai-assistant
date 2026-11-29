@@ -40,7 +40,9 @@ export interface RepoPickerDeps {
   /** 手元の作品のリポジトリの鍵（`repositoryKey` の形） */
   localKeys?: () => Promise<Set<string>>;
   /** 手元にある行に付ける印（手元の VS Code は「取り寄せ済み」、ブラウザ版は「登録済み」） */
-  presentLabel: string;
+  presentLabel?: string;
+  /** 窓の題（省けば取り寄せの題） */
+  title?: string;
 }
 
 /** 一覧を待つ上限。過ぎたら URL を貼る形へ戻る */
@@ -79,13 +81,15 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
     { label: "", kind: vscode.QuickPickItemKind.Separator },
     ...repos.map((repo): RepoItem => ({
       label: `${repo.owner}/${repo.name}`,
-      ...(localKeys.has(repositoryKey(repo)) ? { description: deps.presentLabel } : {}),
+      ...(deps.presentLabel && localKeys.has(repositoryKey(repo))
+        ? { description: deps.presentLabel }
+        : {}),
       repo,
     })),
     { label: "", kind: vscode.QuickPickItemKind.Separator },
   ];
   const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-    title: "GitHubから作品を取り寄せる",
+    title: deps.title ?? "GitHubから作品を取り寄せる",
     placeHolder: "リポジトリを選んでください",
     matchOnDescription: true,
     ignoreFocusOut: true,

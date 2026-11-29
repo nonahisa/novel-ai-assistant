@@ -10,7 +10,7 @@ import {
 import { AIRegistry, runSetupWizard } from "../ai/registry";
 import { openGeneratedMarkdown } from "../views/openDocument";
 import { isGitAvailable } from "../core/git";
-import { ghState } from "../core/gitSetup";
+import { ghState, hasGithubSession } from "../core/gitSetup";
 import {
   buildSetupPlan,
   GH_LOGIN_COMMAND,
@@ -130,9 +130,26 @@ export async function inspect(): Promise<SetupPlan> {
 
   states.push({ id: "git", present: await isGitAvailable() });
   const gh = await ghState();
-  states.push({ id: "gh", present: gh === "ready", needsLogin: gh === "needsLogin" });
+  states.push(ghRequirementState(gh, gh === "needsLogin" && (await hasGithubSession())));
 
   return buildSetupPlan(states);
+}
+
+/**
+ * gh の状態（設計書5.5.11.2）。
+ *
+ * **VS Code の GitHub のサインインがあれば、gh のログインを促さない。** リポジトリの作成は
+ * VS Code のアカウントの道（5.5.9）、非公開の取り寄せは一覧の鍵（5.5.11.2）で済むので、
+ * `gh auth login` をターミナルで打たせる理由が無い。入ってはいるので「済」とし、理由を添える
+ */
+export function ghRequirementState(
+  gh: "missing" | "needsLogin" | "ready",
+  coveredBySession: boolean
+): RequirementState {
+  if (gh === "needsLogin" && coveredBySession) {
+    return { id: "gh", present: true, note: "GitHub へは VS Code のアカウントでつないでいるので、ログインしなくても使えます。" };
+  }
+  return { id: "gh", present: gh === "ready", needsLogin: gh === "needsLogin" };
 }
 
 /** `bge-m3` と `bge-m3:latest` を同じものとして扱う */
