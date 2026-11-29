@@ -3,8 +3,10 @@ import { toUri, join as joinPath } from "../core/paths";
 import {
   foldersToProbeForGit,
   groupWorksByLibrary,
+  libraryLayoutToShow,
   type LibraryGroup,
 } from "../core/workLibraries";
+import { folderKeyForComparison } from "../core/pathText";
 import { EpisodeFile, WorkEntry, WorkStats } from "../models/types";
 import { emptyCounts, formatCount, toManuscriptPages } from "../core/charCount";
 import {
@@ -21,6 +23,8 @@ import {
 } from "../core/episodeNumberCheck";
 import { workTypeContextValue } from "../core/workTypeVisibility";
 import { workRowLabel } from "../core/workRowLabel";
+import { describeLibraryHeading } from "../core/gitSyncStatusText";
+import type { GitSyncStatus } from "../core/git";
 import { readWorkFormat } from "../core/workFormatStore";
 import type { WorkFormatKey } from "../core/workFormat";
 import { resolveWorkKind, type WorkKindKey } from "../core/workKind";
@@ -227,7 +231,7 @@ export class OwnWorkFrameNode {
 }
 
 /**
- * 書庫の段（設計書6.97.7）。書庫が2つ以上あるときだけ、作品の行の上に入る。
+ * 書庫の段（設計書6.97.7）。書庫があれば（1つでも）、作品の行の上に入る。
  *
  * 作品の行・話の行・右クリックには関わらない（作品の行はそのまま子になるだけ）。
  * `type` は新しい値にして、作品の行を探す処理（`type === "work"`）に当たらないようにする。
@@ -450,6 +454,9 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
    *   第2引数は走査する作品の数（案内に添える）
    * @param snapshotOptions 前回の一覧の控え（設計書6.107）。`snapshot` が
    *   無ければ控えを使わず、これまでどおり走査を待って出す
+   * @param syncStatus 作品の同期の状態（見張りの控え。git は呼ばない）。書庫の見出しに
+   *   置き場ぜんぶの印と最後に記録した日を出すのに使う（設計書6.97.7）。`syncBadge` と
+   *   同じく、ツリーが Git 連携そのものに依存しないよう関数で受け取る
    */
   constructor(
     private readonly registry: WorkRegistry,
@@ -460,7 +467,8 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       loading: boolean,
       count: number
     ) => void,
-    private readonly snapshotOptions: WorkTreeSnapshotOptions = {}
+    private readonly snapshotOptions: WorkTreeSnapshotOptions = {},
+    private readonly syncStatus?: (workId: string) => GitSyncStatus | undefined
   ) {
     // 登録・解除では残っている作品を読み直さない（`refreshRoot` の説明）
     registry.onDidChange(() => this.refreshRoot());
@@ -822,17 +830,38 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   }
 
   /**
-   * 書庫の段を挟んで並べる（設計書6.97.7）。**書庫が2つに満たなければ、
-   * 作品の行をそのまま返す**（いまと同じ並び）。
+   * 書庫の段を挟んで並べる（設計書6.97.7）。**段を出さないときは、作品の行をそのまま
+   * 返す**。書庫が1つのときは、その置き場が git のリポジトリのときだけ段を出す
+   * （`libraryLayoutToShow`。作者の答え 2026-11-30。見出しに同期の札と日付を載せる）。
+   * git の置き場かは `.git` の有無（`stat`）と見張りの控えで決め、git は呼ばない。
    *
    * `.git` の有無は `stat` 1回ずつ（git は呼ばない）。控えの行（6.107）も走査の行も
    * 同じ登録簿から決めるので、控えから出した回と同じ分け方になる。
    */
   private async arrange(rows: WorkNode[]): Promise<TreeNode[]> {
-    if (rows.length < 2) return rows;
+    if (rows.length === 0) return rows;
     const works = rows.map((row) => row.work);
     const gitFolders = await this.foldersWithGit(works);
-    const layout = groupWorksByLibrary(works, gitFolders);
+    const grouped = groupWorksByLibrary(works, gitFolders);
+    const statusKnownRepo = (library: LibraryGroup): boolean =>
+      library.works.some((work) => {
+        const status = this.syncStatus?.(work.id);
+        return status !== undefined && "root" in status;
+      });
+    const layout = libraryLayoutToShow(
+      works,
+      grouped,
+      (library) =>
+        gitFolders.has(folderKeyForComparison(library.folderPath)) ||
+        statusKnownRepo(library)
+    );
+    // 1つだけの書庫を「git の置き場と分からない」で出さなかったときは控える。
+    // 起動の直後は見張りの控えがまだ無いので、控えが付いたら並べ直す（`redrawIfChanged`）
+    const [only] = grouped.libraries;
+    this.libraryAwaitingStatus =
+      grouped.libraries.length === 1 && only && layout.libraries.length === 0
+        ? only.works.map((work) => work.id)
+        : [];
     if (layout.libraries.length === 0) return rows;
     const byId = new Map(rows.map((row) => [row.work.id, row]));
     const pick = (list: readonly WorkEntry[]): WorkNode[] =>
@@ -960,6 +989,19 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
    * 説明）。一覧をまだ描いていない・撃つ相手の行が無いときは丸ごと描き直す。
    */
   redrawIfChanged(): void {
+    // 1つだけの書庫が、git の置き場だと控えで分かった——段を出すので丸ごと並べ直す（1回だけ）
+    if (
+      this.libraryAwaitingStatus.some((id) => {
+        const status = this.syncStatus?.(id);
+        return status !== undefined && "root" in status;
+      })
+    ) {
+      this.libraryAwaitingStatus = [];
+      this.lastSyncMarks = undefined;
+      this._onDidChangeTreeData.fire();
+      return;
+    }
+    const headings = this.redrawChangedLibraryHeadings();
     const marks = new Map(
       this.registry
         .list()
@@ -980,13 +1022,61 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     const changed = new Set<string>();
     for (const [id, mark] of marks) if (previous.get(id) !== mark) changed.add(id);
     for (const id of previous.keys()) if (!marks.has(id)) changed.add(id);
-    if (changed.size === 0) return;
+    if (changed.size === 0 && headings.length === 0) return;
     const rows = [...changed].map((id) => this.rootRows.get(id));
     if (rows.some((row) => row === undefined)) {
       this._onDidChangeTreeData.fire();
       return;
     }
-    this._onDidChangeTreeData.fire(rows as WorkNode[]);
+    // 書庫の見出しも、変わったものだけを同じ一撃で撃つ（画面に出ている同じオブジェクト）
+    this._onDidChangeTreeData.fire([...headings, ...(rows as WorkNode[])]);
+  }
+
+  /**
+   * 1つだけの書庫を、git の置き場と分からずに段を出さなかったときの、その作品たち
+   * （`arrange` が控える。見張りの控えが付いたら並べ直す）
+   */
+  private libraryAwaitingStatus: string[] = [];
+
+  /** 前回の `redrawIfChanged` で描いた書庫の見出し（書庫のフォルダー -> 説明） */
+  private lastLibraryHeadings = new Map<string, string>();
+
+  /**
+   * 書庫の見出しの説明が前回から変わった書庫の段を返す（設計書6.97.7）。
+   *
+   * **作品の印だけを比べると、見出しが古いまま残る。** 記録・送信のあとは置き場ぜんぶの
+   * 数が変わるが、その作品の行の印（その作品のぶん）は変わらないことがある。
+   */
+  private redrawChangedLibraryHeadings(): LibraryNode[] {
+    const changed: LibraryNode[] = [];
+    for (const node of this.rootOrder) {
+      if (node.type !== "library") continue;
+      // 比べる相手は**画面に描いた説明**（`getTreeItem` が控える）。まだ描いていない
+      // 段は、描くときに新しい値で出るので撃たない
+      const before = this.lastLibraryHeadings.get(node.library.folderPath);
+      if (before === undefined) continue;
+      const heading = this.libraryHeading(node) ?? "";
+      if (before !== heading) {
+        this.lastLibraryHeadings.set(node.library.folderPath, heading);
+        changed.push(node);
+      }
+    }
+    return changed;
+  }
+
+  /**
+   * 書庫の見出しの説明。状態は見張りの控えを読むだけ（git は呼ばない）。書庫の作品は
+   * 同じ置き場なので、置き場ぜんぶの数はどの作品の控えでも同じ——控えのある最初の作品を使う
+   */
+  private libraryHeading(node: LibraryNode): string | undefined {
+    const status = node.works
+      .map((row) => this.syncStatus?.(row.work.id))
+      .find((found) => found !== undefined && "root" in found);
+    const conflictedCount = node.works.reduce(
+      (sum, row) => sum + row.stats.conflictedCount,
+      0
+    );
+    return describeLibraryHeading({ status, conflictedCount });
   }
 
   getTreeItem(node: TreeNode): vscode.TreeItem {
@@ -1099,6 +1189,10 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       item.id = `library:${node.library.folderPath}`;
       item.contextValue = "library";
       item.iconPath = new vscode.ThemeIcon("library");
+      // 置き場ぜんぶの印と最後に記録した日（モバイル版とそろえた。設計書6.97.7）
+      const heading = this.libraryHeading(node);
+      if (heading) item.description = heading;
+      this.lastLibraryHeadings.set(node.library.folderPath, heading ?? "");
       item.tooltip = new vscode.MarkdownString(
         [
           `**${node.library.name}**`,

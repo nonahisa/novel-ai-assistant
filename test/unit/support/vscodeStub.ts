@@ -373,6 +373,10 @@ export const window = {
   onDidChangeActiveTextEditor: (_listener: unknown) => ({
     dispose() {},
   }),
+  // 窓の焦点の出入り。テストでは発火させない（焦点の処理は公開の口を直に呼んで見る）
+  onDidChangeWindowState: (_listener: unknown) => ({
+    dispose() {},
+  }),
   /**
    * 該当箇所に掛ける色。**作られるだけでよい**——本文の見た目は実機でしか
    * 確かめられないので、ここでは相談パネルなどが組み立てられれば足りる。

@@ -97,8 +97,10 @@ describe("確認の窓までの git の回数", () => {
     expect(names.filter((n) => n === "rev-parse --is-inside-work-tree --show-toplevel")).toHaveLength(0);
     // 上流の解決は fetch の前後で 2 回、rev-list は 2 回（前と後）
     expect(names.filter((n) => n.startsWith("rev-parse --abbrev-ref"))).toHaveLength(2);
-    // 内訳：根の確かめ1・最初の読み7（根の確かめは使い回して省く）・fetch 1・読み直し2・記録の数え1
-    expect(calls).toHaveLength(12);
+    // 内訳：根の確かめ1・最初の読み8（根の確かめは使い回して省く。最後の記録の日時（`log -1`。書庫の見出し、設計書6.97.7）が丸ごとの読み1回につき1本足される）・
+    // fetch 1・読み直し2・記録の数え1
+    expect(calls).toHaveLength(13);
+    expect(names.filter((n) => n.startsWith("log -1"))).toHaveLength(1);
     // 作業木・remote・枝は fetch の前の 1 回だけ
     expect(names.filter((n) => n === "remote")).toHaveLength(1);
     expect(names.filter((n) => n.startsWith("symbolic-ref"))).toHaveLength(1);
