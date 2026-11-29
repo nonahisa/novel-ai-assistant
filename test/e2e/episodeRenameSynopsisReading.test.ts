@@ -226,6 +226,32 @@ async function waitDialog(page: Page, needle: string, label: string): Promise<st
   return text;
 }
 
+/**
+ * 右クリック「ファイル名にサブタイトル付与」を押し、名前を変える確認の窓が出るまで待つ。
+ * **窓が出なければ、右クリックからやり直す（3回まで）。** ノートPCの全件で、品書きは開いたのに窓が
+ * 20秒出ないまま落ちた（2026-11-29 で3回目。焦点は品書き→木へ戻っていた。単独では通る）。直前の改名で
+ * 木が描き直され、開いていた品書きが押しを受けずに閉じた見込み。製品は確認の窓で［変える］を押すまで
+ * 何も書き換えないので、押し直しても記録は変わらない（下の閑話.txt の打つ欄と同じ扱い）
+ */
+async function renameUntilDialog(
+  page: Page,
+  row: Parameters<typeof treeContextMenu>[1],
+  needle: string,
+  label: string
+): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    await treeContextMenu(page, row, "ファイル名にサブタイトル付与");
+    const shown = await waitUntil(async () => ((await dialogText(page)) ?? "").includes(needle), label, attempt < 3 ? 7_000 : 20_000).then(
+      () => undefined,
+      (error: unknown) => error
+    );
+    if (shown === undefined) return;
+    if (attempt >= 3) await waitDialog(page, needle, label);
+    console.warn(`[episodeRenameSynopsisReading] ${label}：窓が出ず、右クリックし直します（${attempt}回目／${String(shown)}）`);
+    await waitTreeSettled(page);
+  }
+}
+
 /** 話の行（名前が `head` で始まる行）の右クリック「この話の前に挿入」で、サブタイトル `subtitle` の話を差し込む */
 async function insertBefore(page: Page, head: string, subtitle: string): Promise<void> {
   await waitTreeSettled(page);
@@ -335,8 +361,8 @@ test("右クリック「ファイル名にサブタイトル付与」で、話�
       await showWork(page, "第1話");
 
       /* ── 話数のある話 ── */
-      await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
-      await waitDialog(page, "ファイル名を変えます", "名前を変える確認の窓が出る（001.txt）");
+      await waitTreeSettled(page);
+      await renameUntilDialog(page, "第1話", "ファイル名を変えます", "名前を変える確認の窓が出る（001.txt）");
       await pressDialogButton(page, "変える");
       await waitEpisodeFiles(session, ["001_湖畔の誓い.txt", "幕間.txt", "閑話.txt"], "001.txt が 001_湖畔の誓い.txt になる");
       const numbered = await waitNotice(page, "001_湖畔の誓い.txt に変えました", "知らせに「001_湖畔の誓い.txt に変えました」が出る");
@@ -360,8 +386,7 @@ test("右クリック「ファイル名にサブタイトル付与」で、話�
       /* ── 話数の無い話（【タイトル】から題を読む） ── */
       await waitTreeSettled(page);
       // 幕間.txt と閑話.txt は、どちらも木の行の名前が「幕間」で始まる（種別が同じ）。題で見分ける
-      await treeContextMenu(page, { head: "幕間", contains: "星の夜" }, "ファイル名にサブタイトル付与");
-      await waitDialog(page, "ファイル名を変えます", "名前を変える確認の窓が出る（幕間.txt）");
+      await renameUntilDialog(page, { head: "幕間", contains: "星の夜" }, "ファイル名を変えます", "名前を変える確認の窓が出る（幕間.txt）");
       await pressDialogButton(page, "変える");
       await waitEpisodeFiles(session, ["001_湖畔の誓い.txt", "幕間_星の夜.txt", "閑話.txt"], "幕間.txt が 幕間_星の夜.txt になる");
       const interlude = await waitNotice(page, "幕間_星の夜.txt に変えました", "知らせに「幕間_星の夜.txt に変えました」が出る");
