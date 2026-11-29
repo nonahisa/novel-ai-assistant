@@ -1,6 +1,6 @@
 import type { ImageInput } from "../ai/types";
-import { openAiUserContent } from "../ai/imageInput";
-import { toOpenAIJsonSchema } from "../ai/jsonSchema";
+import { openAiUserContent } from "./imageInput";
+import { toOpenAIJsonSchema } from "./jsonSchema";
 import { isRecord } from "./isRecord";
 import { positiveNumber } from "./positiveNumber";
 

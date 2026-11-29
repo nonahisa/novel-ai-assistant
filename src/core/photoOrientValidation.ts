@@ -1,4 +1,4 @@
-import type { ImageSupport } from "../ai/imageInput";
+import type { ImageSupport } from "./imageInput";
 import { ORIENT_LAYOUTS, ORIENT_TOPS, type OrientLayout, type OrientTop } from "../prompts/photoOrient";
 import { isLocalProviderId } from "./localProviders";
 

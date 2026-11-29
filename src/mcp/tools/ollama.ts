@@ -1,13 +1,16 @@
 import { z } from "zod";
 import { bundledTuningByKey, type BundledTuning } from "../../core/bundledTuning";
-import { decodeByteFallback } from "../../core/byteFallback";
-import { findRepetition, salvageRepetition } from "../../core/repeatedElements";
+import {
+  buildOllamaChatBody,
+  finishOllamaChat,
+  streamedChatToResponse,
+} from "../../core/ollamaChat";
 import {
   applyStreamLine,
   emptyStreamedChat,
   takeCompleteLines,
   type StreamedChat,
-} from "../../ai/ollamaStream";
+} from "../../core/ollamaStream";
 import { normalizeToolCalls, toolFollowUpMessages } from "../../ai/toolCalls";
 import type { AIToolCall } from "../../ai/types";
 import { localFetch } from "../../ai/fetchTimeouts";
@@ -200,68 +203,88 @@ export async function ollamaGenerate(
   */
   const leave = await enterLocalAi(endpoint);
   const startedAt = Date.now();
-  const messages: unknown[] = [
-    { role: "system", content: input.systemPrompt },
-    { role: "user", content: input.userPrompt },
-  ];
+  const body = mcpChatBody(input);
 
   let streamed: StreamedChat;
   try {
-    const first = await postChat(endpoint, input, messages);
+    const first = await postChat(endpoint, input, body);
     /*
       **道具だけが返った手番を、失敗にしない**（製品の `ai/ollamaProvider.ts` と
       同じ受け）。道具を呼んだ手番は本文が空なので、そのままだと
       「応答に本文がありません」で測定が丸ごと落ちる。**往復は1回まで。**
     */
-    streamed = (await answerToolCalls(endpoint, input, messages, first)) ?? first;
+    streamed = (await answerToolCalls(endpoint, input, body, first)) ?? first;
   } finally {
     leave();
   }
 
+  /*
+    **空かどうかは素の本文で見る**（`trim` しない）。core の
+    `parseOllamaChatResponse` は空白だけの本文も空とみなすが、MCP は
+    これまで空白だけの答えも検算へ渡してきたので、その扱いを変えない
+  */
   if (!streamed.content) {
     throw new McpToolError("Ollama の応答に本文がありません。");
   }
 
   /*
-    **同じ要素の繰り返しで止めた（または上限で切れた）答えを、切り戻して
-    閉じる**（製品の `ai/ollamaProvider.ts` と同じ部品。2026-10-10）。
-    救えたら「切れた」とは言わずに検算へ渡す——言うと、救った答えを
-    検算の失敗の理由で上書きしてしまう
-  */
-  const stop =
-    streamed.repetitionStop ??
-    (streamed.truncated ? findRepetition(streamed.content) : undefined);
-  const salvaged = stop ? salvageRepetition(streamed.content, stop) : undefined;
-  if (stop && salvaged !== undefined) {
-    return {
-      text: decodeByteFallback(salvaged),
-      model: input.model,
-      endpoint,
-      elapsedMs: Date.now() - startedAt,
-      truncated: false,
-      stoppedEarly: {
-        reason: "repetition",
-        stoppedAt: stop.stoppedAt,
-        kept: stop.kept,
-      },
-    };
-  }
+    **後始末は製品と同じ部品で行う**（`core/ollamaChat.ts` の `finishOllamaChat`）。
+    同じ要素の繰り返しで止めた（または上限で切れた）答えを切り戻して閉じ、
+    バイトの札（`<0xE3><0x80><0x80>` など。gemma4:e4b が全角空白をこう返した、
+    2026-10-01 実機確認）を字へ戻す。救えたら「切れた」とは言わずに検算へ
+    渡す——言うと、救った答えを検算の失敗の理由で上書きしてしまう。
+    繰り返しで止めたのに閉じられなかった回は、途中で切れた答えとして言う。
 
+    流す道の後始末なので `parseOllamaChatResponse`（全部そろった文字列を読む
+    入口）は通さない。あちらは末尾が空白で埋まった答えを「切れた」とするが、
+    MCP の読み取りはそうしてこなかった（扱いを変えない）
+  */
+  const outcome = finishOllamaChat(streamedChatToResponse(streamed));
   return {
-    /*
-      **バイトの札を字へ戻してから返す**（製品の `ai/ollamaProvider.ts` と
-      同じ関数。2026-10-01 実機確認）。gemma4:e4b は全角空白を
-      `<0xE3><0x80><0x80>` のまま返すことがあり、戻さずに渡すと検算を
-      そのまま通って結果（冒頭診断の引用・設定資料の欄）へ出た。
-      MCP の Ollama の道はすべてここを通るので、戻すのもここ1か所にする
-    */
-    text: decodeByteFallback(streamed.content),
+    text: outcome.text,
     model: input.model,
     endpoint,
     elapsedMs: Date.now() - startedAt,
-    // 繰り返しで止めたのに閉じられなかった回も、途中で切れた答えとして言う
-    truncated: streamed.truncated || stop !== undefined,
+    truncated: outcome.truncated,
+    ...(outcome.stoppedEarly ? { stoppedEarly: outcome.stoppedEarly } : {}),
   };
+}
+
+/**
+ * `/api/chat` に送る体（1回目）。**組み立ては製品と同じ部品**
+ * （`core/ollamaChat.ts` の `buildOllamaChatBody`）を通す。
+ *
+ * - **流しながら受け取る**（`stream: true`。設計書6.63.1。0.67.2 で揃えた）。
+ *   `stream: false` だと応答ヘッダーは生成が全部終わってから届き、Node の
+ *   通信部品の「ヘッダーを待つ上限」（既定300秒）で**こちらが待つ前に切られる**
+ *   ——しかも `fetch failed` としか分からず「Ollama へ繋がりませんでした」と
+ *   出る（2026-09-18、事実の照合の測定5件がすべてこれで落ちた）
+ * - **`think: false`**：抽出の仕事に思考モードは要らない（遅くなるだけ）
+ * - **`num_ctx` を外さない**：既定の短いコンテキストで動くと入力が黙って切れる
+ * - **`temperature` に既定を持たない**（`OllamaGenerateInput.temperature` の注記）
+ * - `num_predict` は渡されたときだけ、道具の定義は空でないときだけ
+ *
+ * **`schema` は `undefined` 以外なら `format` に入れる。** core は真偽で見る
+ * （`null` を送らない）が、MCP はこれまで入力の `schema: null` もそのまま
+ * 送ってきた。送る中身を変えないため、ここで足し戻す。
+ */
+function mcpChatBody(input: OllamaGenerateInput): Record<string, unknown> {
+  const body = buildOllamaChatBody({
+    model: input.model,
+    system: input.systemPrompt,
+    user: input.userPrompt,
+    schema: input.schema,
+    temperature: input.temperature,
+    numCtx: input.numCtx,
+    numPredict: input.numPredict,
+    think: false,
+    tools: input.tools,
+    stream: true,
+  });
+  if (input.schema !== undefined && !("format" in body)) {
+    body.format = input.schema;
+  }
+  return body;
 }
 
 /**
@@ -359,7 +382,7 @@ export async function ollamaContextLength(input: {
 async function postChat(
   endpoint: string,
   input: OllamaGenerateInput,
-  messages: readonly unknown[]
+  body: Record<string, unknown>
 ): Promise<StreamedChat> {
   /*
     **呼び出し1回ぶんの締め切り**（2026-10-08）。下の `localFetch` へ渡す
@@ -371,7 +394,7 @@ async function postChat(
   const controller = new AbortController();
   const deadline = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    return await postChatWithin(endpoint, input, messages, controller.signal, timeoutMs);
+    return await postChatWithin(endpoint, body, controller.signal, timeoutMs);
   } finally {
     clearTimeout(deadline);
   }
@@ -384,8 +407,7 @@ function deadlineMessage(timeoutMs: number): string {
 
 async function postChatWithin(
   endpoint: string,
-  input: OllamaGenerateInput,
-  messages: readonly unknown[],
+  body: Record<string, unknown>,
   signal: AbortSignal,
   timeoutMs: number
 ): Promise<StreamedChat> {
@@ -405,45 +427,8 @@ async function postChatWithin(
     response = await localFetch(`${endpoint}/api/chat`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        model: input.model,
-        /*
-          **流しながら受け取る**（設計書6.63.1。0.67.2 でここも揃えた）。
-
-          `stream: false` だと、**応答ヘッダーは生成が全部終わってから届く**。
-          Node の通信部品は「ヘッダーを待つ上限」を既定300秒で持っているので、
-          生成が300秒を超えると**こちらが待つ前に切られる**——しかも
-          `fetch failed` としか分からないので、**「Ollama へ繋がりませんでした」
-          と出る**（2026-09-18、事実の照合を測ろうとして5件すべてがこれで落ちた。
-          25分待って0件という記録が残った）。
-
-          流す形ならヘッダーは即座に届くので、この上限に当たらない。
-          組み立ては製品と同じ部品（`ai/ollamaStream.ts`）を通すので、
-          呼ぶ側から見た形は `stream: false` のときと変わらない。
-        */
-        stream: true,
-        // 抽出の仕事に思考モードは要らない（遅くなるだけ）
-        think: false,
-        ...(input.schema === undefined ? {} : { format: input.schema }),
-        // **道具の定義**（`ai/types.ts` の `tools`）。製品と同じものを渡せる
-        // ようにしておかないと、ここでの測定が製品の結果にならない。
-        // 空の配列は送らない（「道具は無い」と明示する意味が無い）
-        ...(input.tools && input.tools.length > 0 ? { tools: input.tools } : {}),
-        options: {
-          // **これを外さない。** 既定の短いコンテキストで動くと、
-          // 入力が黙って切り捨てられる
-          num_ctx: input.numCtx,
-          // **既定を持たない**（上の `temperature` の注記）。製品の値は
-          // `prompts/*.ts` にあり、呼ぶ側がそこから渡す
-          temperature: input.temperature,
-          // **渡されたときだけ**（`numPredict` の注記）。渡さない道具は
-          // これまでどおり上限なし
-          ...(input.numPredict === undefined
-            ? {}
-            : { num_predict: input.numPredict }),
-        },
-        messages,
-      }),
+      // 中身は `mcpChatBody` が製品と同じ部品で組む（流す・思考を切る・num_ctx）
+      body: JSON.stringify(body),
       signal,
     }, MCP_OLLAMA_WAIT_MS);
   } catch (error) {
@@ -484,7 +469,7 @@ async function postChatWithin(
 async function answerToolCalls(
   endpoint: string,
   input: OllamaGenerateInput,
-  messages: unknown[],
+  body: Record<string, unknown>,
   first: StreamedChat
 ): Promise<StreamedChat | undefined> {
   if (!input.toolReply) return undefined;
@@ -500,10 +485,16 @@ async function answerToolCalls(
     全5チャンク失敗した。`tool_choice: "none"` は素の Ollama で無視される。
     **モデル名では分けない**——見るのは「道具だけが返った」振る舞いだけ。
   */
-  const second = await postChat(endpoint, { ...input, tools: undefined }, [
-    ...messages,
-    ...toolFollowUpMessages({ rawToolCalls, calls, reply: input.toolReply }),
-  ]);
+  const messages = Array.isArray(body.messages) ? body.messages : [];
+  const followUp: Record<string, unknown> = {
+    ...body,
+    messages: [
+      ...messages,
+      ...toolFollowUpMessages({ rawToolCalls, calls, reply: input.toolReply }),
+    ],
+  };
+  delete followUp.tools;
+  const second = await postChat(endpoint, input, followUp);
 
   if (!second.content) {
     // 道具を外してなお本文が無いのは道具とは別の不調。そうと分かる言い方で残す
@@ -518,7 +509,7 @@ async function answerToolCalls(
  * NDJSON を1行ずつ取り込む。
  *
  * **行の途中で切れて届く**ので、改行までを溜めてから解く。ここを手を抜くと、
- * 日本語が半分に割れた行で JSON の解析に失敗する（`ai/ollamaStream.ts`）。
+ * 日本語が半分に割れた行で JSON の解析に失敗する（`core/ollamaStream.ts`）。
  */
 async function readStream(
   response: Response,
@@ -668,11 +659,9 @@ function contextLengthOf(info: Record<string, unknown>): number | null {
 /**
  * `/api/show` から読める長さと対応機能を取る。
  *
- * **`ollamaProvider.ts` の同じ読み取りは借りられない**——あちらは `vscode` を
- * 静的に import しているので、この束へ持ち込むと**読み込んだ瞬間に落ちる**
- * （`test/unit/cross/mcpReach.test.ts` が見張っている）。純粋な部分だけを切り出す
- * にはあのファイルを割る必要があり、それは今回の範囲を越えるので、
- * ここでは小さく書いた。
+ * **`core/ollamaChat.ts` の `parseOllamaShow` は使わない**——読み取れないときの返し方が
+ * MCP の口と違う（あちらは undefined、ここは長さ 4096 の既定と family・modified_at を返す）。
+ * MCP の答えの形を変えないため、ここで小さく読む（設計書6.87）。
  */
 async function showModel(endpoint: string, model: string): Promise<ShowDetail> {
   let response: Response;
