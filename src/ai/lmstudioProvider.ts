@@ -9,9 +9,7 @@ import {
   inferTier,
 } from "./types";
 import { fetchJson } from "./httpClient";
-import { toOpenAIJsonSchema } from "./jsonSchema";
 import { resolveMaxOutputTokens } from "./outputLimit";
-import { openAiUserContent } from "./imageInput";
 import { withAiWork } from "../core/aiActivity";
 import { aiCallLog, logLine } from "../core/logger";
 import {
@@ -21,11 +19,26 @@ import {
   type ContextWindowSource,
 } from "../core/modelTuning";
 import { customEndpointNotice } from "../core/endpointNotice";
-import { parseParameterSize } from "./sakuraProvider";
+import {
+  buildLmStudioChatBody,
+  isLmStudioEmbeddingModel,
+  llamaServerModels,
+  loadedContextLength,
+  parseLmStudioChatResponse,
+  parseLmStudioNativeModels,
+  parseOpenAiModelEntries,
+  summarizeLmStudioModel,
+  type LmStudioNativeModel,
+} from "../core/lmstudioChat";
 import {
   asContextOverflowError,
   isUnsupportedParameter,
 } from "./openaiProvider";
+/*
+  **vscode に頼らない部品は `core/lmstudioChat.ts` へ移した**（モバイル版と分け合う）。
+  これまでここから読んでいた呼び出し側のために、同じ名前で出し直す
+*/
+export { formatParameterCount } from "../core/lmstudioChat";
 
 /**
  * LM Studio アダプタ（設計書6.24）。
@@ -118,114 +131,8 @@ export function lmstudioEndpoint(): string {
   return (configured || DEFAULT_ENDPOINT).replace(/\/+$/, "");
 }
 
-interface ModelListResponse {
-  data?: Array<{ id?: string; object?: string; meta?: LlamaServerModelMeta }>;
-}
-
-/**
- * llama.cpp の server（llama-server）が `/v1/models` の各モデルに添える `meta`。
- *
- * 項目名は llama-server b12647 の実測に合わせてある（2026-11-23）。
- * **すべて任意**——LM Studio の `/v1/models` には `meta` 自体が無い。
- */
-interface LlamaServerModelMeta {
-  /** 起動時に割り当てた文脈の長さ（`-c`）。全スロットの合計 */
-  n_ctx?: number;
-  /** 学習時の最大。**contextWindow には使わない**（`max_context_length` と同じ理由） */
-  n_ctx_train?: number;
-  /** パラメータ数（例 25233142046） */
-  n_params?: number;
-}
-
-/** llama-server の `/props`。使うのはスロットあたりの長さと別名だけ */
-interface LlamaServerProps {
-  default_generation_settings?: { n_ctx?: number };
-  /** `--alias` で付けた名前。付けなければ無い */
-  model_alias?: string;
-}
-
-/**
- * native API（`/api/v0/models`）が返すモデル1件。
- *
- * 項目名はこの機械のLM Studio 0.4.21の実測に合わせてある。
- * **すべて任意にしてある**——版によって欠ける項目があっても、
- * 欠けたぶんだけ設定値へ落ちればよく、例外にはしない。
- */
-interface NativeModelEntry {
-  id?: string;
-  /** `llm` / `vlm` / `embeddings` など */
-  type?: string;
-  /** `loaded` / `not-loaded` */
-  state?: string;
-  /** モデルが対応できる最大。**contextWindowには使わない**（冒頭の説明を参照） */
-  max_context_length?: number;
-  /** **いま読み込まれている長さ。** 読込済みのモデルにしか入らない */
-  loaded_context_length?: number;
-  /**
-   * パラメータ数。**LM Studio は返さない。** llama-server の `meta.n_params` を
-   * 写したときにだけ入る（`readLlamaServerModels`）
-   */
-  n_params?: number;
-}
-
-function positiveNumber(value: unknown): number | undefined {
-  return typeof value === "number" && Number.isFinite(value) && value > 0
-    ? value
-    : undefined;
-}
-
-/**
- * パラメータ数を Ollama と同じ表記（"25.2B"・"270M"）にする。
- *
- * **Ollama の `parameter_size` と同じ形に揃える**のは、能力の見積もり
- * （`inferTier`）が同じ物差しで読めるようにするため。
- */
-export function formatParameterCount(count: number | undefined): string | null {
-  const n = positiveNumber(count);
-  if (n === undefined) return null;
-  if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
-  return `${Math.round(n / 1e6)}M`;
-}
-
-interface NativeModelListResponse {
-  data?: NativeModelEntry[];
-}
-
-/**
- * そのモデルが「いま実際に読み込まれている長さ」。分からなければ undefined。
- *
- * **`max_context_length` へ落とさない。** 未読込のモデルに 262144 と書いて
- * あっても、読み込むときに何を指定されるかはこちらからは分からない。
- * 大きく見積もると入力が黙って切り捨てられるので、分からないときは
- * 呼び出し側で設定値（作者が申告した値）へ落とす。
- */
-function loadedContextLength(
-  entry: NativeModelEntry | undefined
-): number | undefined {
-  if (!entry || entry.state !== "loaded") return undefined;
-  const length = entry.loaded_context_length;
-  return typeof length === "number" && Number.isFinite(length) && length > 0
-    ? length
-    : undefined;
-}
-
-interface ChatResponse {
-  choices?: Array<{
-    message?: { content?: string | null };
-    finish_reason?: string;
-  }>;
-  usage?: {
-    prompt_tokens?: number;
-    completion_tokens?: number;
-    /**
-     * プロンプトキャッシュの内訳（OpenAI互換の形）。
-     *
-     * **手元で動くので料金の意味は無い**が、返ってくるなら記録しておく
-     * （効いていれば速さに出る）。返さなければ undefined のままになる。
-     */
-    prompt_tokens_details?: { cached_tokens?: number };
-  };
-}
+/** native API のモデル1件（形と読み方は `core/lmstudioChat.ts`） */
+type NativeModelEntry = LmStudioNativeModel;
 
 export class LmStudioProvider implements AIProvider {
   readonly id = "lmstudio" as const;
@@ -321,7 +228,7 @@ export class LmStudioProvider implements AIProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    const response = await fetchJson<ModelListResponse>({
+    const response = await fetchJson<unknown>({
       url: `${this.endpoint}/models`,
       timeoutMs: 15000,
       label: LABEL,
@@ -332,14 +239,13 @@ export class LmStudioProvider implements AIProvider {
     const native = await this.readNativeModels();
 
     const infos: ModelInfo[] = [];
-    for (const entry of response.data ?? []) {
+    // 名前の無い行は読み取りの段（`parseOpenAiModelEntries`）で捨ててある
+    for (const entry of parseOpenAiModelEntries(response)) {
       const id = entry.id;
-      if (!id) continue;
-      // **埋め込み用のモデルは選ばせない。** 文章を書かせても返らない。
-      // 名前と種別の二重の網にしてある——名前に embed が入らない
-      // 埋め込みモデルもあり、逆に種別は古い版では取れない
+      // **埋め込み用のモデルは選ばせない。** 文章を書かせても返らない
+      // （名前と種別の二重の網。`isLmStudioEmbeddingModel`）
       const nativeEntry = native?.get(id);
-      if (/embed/i.test(id) || nativeEntry?.type === "embeddings") continue;
+      if (isLmStudioEmbeddingModel(id, nativeEntry)) continue;
       infos.push(this.describe(id, nativeEntry));
     }
     infos.sort((a, b) => a.id.localeCompare(b.id));
@@ -416,13 +322,9 @@ export class LmStudioProvider implements AIProvider {
     // 大きさだけ読めたときは state が無い。未読込と返すと、LM Studio の口で
     // 読み込ませに行ってしまう
     if (!entry || entry.state === undefined) return undefined;
-    const max = entry.max_context_length;
     return {
       loaded: entry.state === "loaded",
-      maxContextLength:
-        typeof max === "number" && Number.isFinite(max) && max > 0
-          ? max
-          : undefined,
+      maxContextLength: summarizeLmStudioModel(id, entry).maxContextWindow,
       loadedContextLength: loadedContextLength(entry),
     };
   }
@@ -437,18 +339,14 @@ export class LmStudioProvider implements AIProvider {
     Map<string, NativeModelEntry> | undefined
   > {
     try {
-      const response = await fetchJson<NativeModelListResponse>({
+      const response = await fetchJson<unknown>({
         url: this.nativeModelsUrl,
         // `/v1/models` と同じ。手元のサーバなので、待つとしても一瞬
         timeoutMs: 15000,
         label: LABEL,
         local: true,
       });
-      const byId = new Map<string, NativeModelEntry>();
-      for (const entry of response.data ?? []) {
-        if (entry.id) byId.set(entry.id, entry);
-      }
-      return byId;
+      return parseLmStudioNativeModels(response);
     } catch (error) {
       // **LM Studio の口が無いときだけ** llama-server の口で補う（設計書6.24）。
       // LM Studio の口が読めるときに混ぜると、同じモデルの長さが2か所から来る
@@ -482,9 +380,9 @@ export class LmStudioProvider implements AIProvider {
     Map<string, NativeModelEntry> | undefined
   > {
     const base = this.endpoint.replace(/\/v1$/, "");
-    let models: ModelListResponse;
+    let models: unknown;
     try {
-      models = await fetchJson<ModelListResponse>({
+      models = await fetchJson<unknown>({
         url: `${this.endpoint}/models`,
         timeoutMs: 15000,
         label: LABEL,
@@ -493,9 +391,9 @@ export class LmStudioProvider implements AIProvider {
     } catch {
       return undefined;
     }
-    let props: LlamaServerProps | undefined;
+    let props: unknown;
     try {
-      props = await fetchJson<LlamaServerProps>({
+      props = await fetchJson<unknown>({
         url: `${base}/props`,
         timeoutMs: 15000,
         label: LABEL,
@@ -505,65 +403,34 @@ export class LmStudioProvider implements AIProvider {
       // 無くても meta だけで補える
       props = undefined;
     }
-
-    const entries = (models.data ?? []).filter(
-      (entry): entry is { id: string; meta?: LlamaServerModelMeta } =>
-        typeof entry.id === "string" && entry.id !== ""
-    );
-    const slotContext = positiveNumber(props?.default_generation_settings?.n_ctx);
-    const byId = new Map<string, NativeModelEntry>();
-    for (const entry of entries) {
-      // **`/props` はサーバー全体で1つ。** 別名の合うモデルか、1つしか
-      // 並んでいないときだけ当てる。複数のモデルを並べる起こし方で
-      // 全部へ当てると、別のモデルの長さを使ってしまう
-      const propsApplies =
-        entries.length === 1 || props?.model_alias === entry.id;
-      const length =
-        (propsApplies ? slotContext : undefined) ??
-        positiveNumber(entry.meta?.n_ctx);
-      const nParams = positiveNumber(entry.meta?.n_params);
-      if (length === undefined && nParams === undefined) continue;
-      byId.set(entry.id, {
-        id: entry.id,
-        // 長さが分かるのは、llama-server が読み込んで動かしているモデルだけ。
-        // 分からないものは状況も「分からない」のまま
-        ...(length !== undefined
-          ? { state: "loaded", loaded_context_length: length }
-          : {}),
-        ...(nParams !== undefined ? { n_params: nParams } : {}),
-      });
-    }
+    // 当て方（スロットあたりの長さ・別名の照合）は `core/lmstudioChat.ts`。
     // 何も補えなければ、口が無いのと同じ扱い（これまでどおり）
-    return byId.size > 0 ? byId : undefined;
+    return llamaServerModels(models, props);
   }
 
   private describe(id: string, native?: NativeModelEntry): ModelInfo {
-    // llama-server が数えた値があればそちらを使う。`--alias` を付けないと
-    // 名前は gguf の場所になり、名前からは読めないことがある
-    const parameterSize =
-      formatParameterCount(native?.n_params) ?? parseParameterSize(id);
-    const max = native?.max_context_length;
+    // 読み方（大きさ・読み込んだ長さ・種別）は `core/lmstudioChat.ts` の
+    // `summarizeLmStudioModel`。モバイル版も同じ読み方をする
+    const summary = summarizeLmStudioModel(id, native);
+    const parameterSize = summary.parameterSize;
     const info: ModelInfo = {
       id,
       displayName: id,
       // 読み込んだ長さが分かればそれが実際の値。
       // 分からなければ、測った値（AIチューニング）か作者の申告へ落とす
-      contextWindow: loadedContextLength(native) ?? this.contextWindowFor(id),
+      contextWindow: summary.loadedContextLength ?? this.contextWindowFor(id),
       parameterSize,
       capabilities: ["JSON強制"],
       // 写真を読めるか（設計書6.117.4）。種別が取れなければ「分からない」のまま
-      ...(native?.type !== undefined ? { imageInput: native.type === "vlm" } : {}),
+      ...(summary.imageInput !== undefined ? { imageInput: summary.imageInput } : {}),
       // 公開重みのモデルなので、Ollamaと同じ物差しで測る
       tier: inferTier(parameterSize, "ollama"),
       // **表示のためだけに持つ。** 未読込のモデルに「文脈 8k」と出ると
       // 実際より小さく見えるが、`contextWindow` へ入れると今度は
       // 実際より大きい想定で送ってしまう（設定値のままにする）
-      maxContextWindow:
-        typeof max === "number" && Number.isFinite(max) && max > 0
-          ? max
-          : undefined,
+      maxContextWindow: summary.maxContextWindow,
       // 状況が取れない古い版では undefined のまま（「未読込」と断じない）
-      loaded: native?.state === undefined ? undefined : native.state === "loaded",
+      loaded: summary.loaded,
     };
     this.modelCache.set(id, info);
     return info;
@@ -596,51 +463,29 @@ export class LmStudioProvider implements AIProvider {
     */
     const started = Date.now();
 
-    const body: Record<string, unknown> = {
+    /*
+      組み立ては `core/lmstudioChat.ts` の `buildLmStudioChatBody`（モバイル版と
+      同じ部品）。json_schema・思考を切る指定2つ（llama.cpp の server へ届く
+      `chat_template_kwargs` と、LM Studio が読む `reasoning_effort`）もそこで決める
+    */
+    const body = buildLmStudioChatBody({
       model: params.model,
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        // 写真があれば `image_url` の部品を並べる（設計書6.117。無ければ文字列のまま）
-        { role: "user", content: openAiUserContent(params.userPrompt, params.images) },
-      ],
+      system: params.systemPrompt,
+      user: params.userPrompt,
+      images: params.images,
+      schema: params.jsonSchema,
       temperature: params.temperature,
       // **呼び出し側の見込みを尊重する**（設計書6.77の第2段）。
       // 渡されない呼び出しはこれまでどおり設定値で送る
-      max_tokens: params.maxOutputTokens ?? resolveMaxOutputTokens(),
-      stream: false,
-    };
-
-    if (params.jsonSchema) {
-      body.response_format = {
-        type: "json_schema",
-        json_schema: {
-          name: "novelai_result",
-          strict: true,
-          schema: toOpenAIJsonSchema(params.jsonSchema),
-        },
-      };
-    }
-
-    /*
-      **思考を切る指定は、llama.cpp の server へ届く形で送る**（設計書6.24）。
-      llama-server を思考ありで起こすと、gemma4 が思考で出力の枠を使い切り、
-      本文が空のまま `finish_reason=length` で返った（b12647・gemma4:26b で実測、
-      2026-11-23）。`enable_thinking` はチャットのひな形へ渡す値で、
-      頼まれたとき（検知・抽出）だけ送る。
-      **LM Studio はこの指定を黙って無視する**ので、`reasoning_effort: "none"` も
-      添える。スキーマ付きの頼みで gemma4 が思考532字・12.1秒だったのが、
-      思考0字・2.6秒になった（google/gemma-4-e4b・LM Studio で実測、2026-11-26）
-    */
-    if (params.disableThinking) {
-      body.chat_template_kwargs = { enable_thinking: false };
-      body.reasoning_effort = "none";
-    }
+      maxTokens: params.maxOutputTokens ?? resolveMaxOutputTokens(),
+      disableThinking: params.disableThinking,
+    });
 
     // **断られた指定だけを外して出し直す。**
     // どれが駄目かをエラー文から当てにいかず、1つずつ外して試す。
     // LM Studioは読み込んだモデルと版によって受ける指定が変わる。
     // 回数は「外せる指定の数＋1」（形式の強制・温度・思考の指定2つ）
-    let response: ChatResponse | undefined;
+    let response: unknown;
     for (let attempt = 0; attempt < 5; attempt++) {
       try {
         response = await this.post(body, params.model, params.signal);
@@ -708,32 +553,27 @@ export class LmStudioProvider implements AIProvider {
       );
     }
 
-    const choice = response.choices?.[0];
-    if (!choice) {
-      throw new AIError(
-        "LM Studioから形式が不正な応答が返りました。",
-        "bad_response"
-      );
-    }
-
-    const text = choice.message?.content ?? "";
-    if (!text.trim()) {
-      throw new AIError(
-        "AIから空の応答が返りました。",
-        "bad_response",
-        `finish_reason=${choice.finish_reason ?? "unknown"}`
-      );
+    // 読み方は `core/lmstudioChat.ts` の `parseLmStudioChatResponse`
+    const parsed = parseLmStudioChatResponse(response);
+    if (!parsed.ok) {
+      if (parsed.kind === "malformed") {
+        throw new AIError(
+          "LM Studioから形式が不正な応答が返りました。",
+          "bad_response"
+        );
+      }
+      throw new AIError("AIから空の応答が返りました。", "bad_response", parsed.detail);
     }
 
     return {
-      text,
+      text: parsed.text,
       usage: {
-        inputTokens: response.usage?.prompt_tokens ?? 0,
-        outputTokens: response.usage?.completion_tokens ?? 0,
+        inputTokens: parsed.inputTokens,
+        outputTokens: parsed.outputTokens,
         // 返ってこなければ undefined のまま（`?? 0` にしない）
-        cachedInputTokens: response.usage?.prompt_tokens_details?.cached_tokens,
+        cachedInputTokens: parsed.cachedInputTokens,
       },
-      truncated: choice.finish_reason === "length",
+      truncated: parsed.truncated,
       elapsedMs: Date.now() - started,
     };
   }
@@ -744,8 +584,8 @@ export class LmStudioProvider implements AIProvider {
     // （`body.model` から読み取ると、型の無い場所に依存が生まれる）
     model: string,
     signal: AbortSignal | undefined
-  ): Promise<ChatResponse> {
-    return fetchJson<ChatResponse>({
+  ): Promise<unknown> {
+    return fetchJson<unknown>({
       url: `${this.endpoint}/chat/completions`,
       method: "POST",
       body,

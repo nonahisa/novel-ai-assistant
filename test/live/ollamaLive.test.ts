@@ -13,7 +13,10 @@ test("ローカルOllamaへ接続し、実モデル情報を取得する", async
   expect(connection.modelCount).toBeGreaterThan(0);
 
   const models = await provider.listModels();
-  expect(models.length).toBe(connection.modelCount);
+  // 一覧は文章を書けるモデルだけ（埋め込み用などは外す。isGenerationModel）。
+  // 接続の確かめは入っている数をそのまま数えるので、一覧はそれ以下で、1件以上ある
+  expect(models.length).toBeGreaterThan(0);
+  expect(models.length).toBeLessThanOrEqual(connection.modelCount ?? 0);
   expect(models.every((model) => model.id && model.contextWindow > 0)).toBe(true);
 });
 
