@@ -180,6 +180,7 @@ import { hashText } from "../core/textFile";
 import { confirmRun } from "../views/notify";
 import { findAction } from "../core/actionTree";
 import { cancelItem } from "../views/dialogs";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * 矛盾検知（P-12、設計書6.10.1）。
@@ -844,6 +845,7 @@ export async function checkContradictions(
       pending.length === chunks.length && chunks.length > 1
         ? "\n（見る観点が前回から変わっているため、今回はすべて送り直します）"
         : "",
+      localAiDestinationLine(resolved.provider.id),
       resolved.provider.isPaid
         ? `\n${paidCostLines(resolved.provider.displayName, sendChars.length).join("\n")}`
         : "",

@@ -52,6 +52,7 @@ import { describeAIError } from "./reportAIError";
 import { confirmProviderReachable } from "./aiConnectivity";
 import { isInsideWork, lastManuscriptCaret, openManuscriptTabUris } from "./manuscriptEditor";
 import { createNonce } from "../core/webviewNonce";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 写真から原稿を起こす（設計書6.117）。作品ごとに1枚の画面。
@@ -313,7 +314,7 @@ async function describeAssignedAi(
   const support = imageSupportFor(resolved.provider.id, info);
   const assigned = registry.assignments().transcribe !== undefined;
   const label =
-    `${featureLabel}に使うAI：${resolved.provider.displayName}（${resolved.model}）` +
+    `${featureLabel}に使うAI：${resolved.provider.displayName}（${resolved.model}）${localAiDestinationNotice(resolved.provider.id)}` +
     (assigned ? "" : "　※割当が無いので、既定のAIです");
   return { label, canSend: canSendImages(support), note: supportNote(support) };
 }

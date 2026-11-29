@@ -653,6 +653,21 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.registerRemoteAi",
+        "title": "別のパソコンのAIの登録",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.checkRemoteAi",
+        "title": "別のパソコンのAIの接続の確認",
+        "category": "統合小説執筆環境"
+      },
+      {
+        "command": "novelai.unregisterRemoteAi",
+        "title": "別のパソコンのAIの登録の解除",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.measureContext",
         "title": "AIチューニング（測って設定を合わせる）",
         "category": "統合小説執筆環境"
@@ -2306,6 +2321,18 @@
         },
         {
           "command": "novelai.selectOllamaExecutable",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.registerRemoteAi",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.checkRemoteAi",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.unregisterRemoteAi",
           "when": "!novelai.processesBlocked"
         },
         {

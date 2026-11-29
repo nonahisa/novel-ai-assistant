@@ -44,6 +44,7 @@ import {
   useLogFile,
 } from "../core/logger";
 import { confirmRun, notifyDone, warnWithLog } from "../views/notify";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 口述筆記の整文（P-35、設計書6.83）。
@@ -136,7 +137,7 @@ export async function runDictationClean(
   // 話し終えるたびに2回押すことになる（口述はまとめて何度も行う操作である）
   const confirmed = await confirmRun(
     `口述で入れた${original.length}字を整えます（AIの呼び出しは1回）。\n` +
-      `モデル: ${resolved.model}${costNotice}\n` +
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}${costNotice}\n` +
       keysForHost("整えたあとは Ctrl+Z で元に戻せます。"),
     "実行",
     // どの作品かを確認画面に出す（ノートPCの実機、2026-09-23）。作品に

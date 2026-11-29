@@ -77,6 +77,7 @@ import {
   type PublicityReader,
 } from "../core/publicityReader";
 import { loadPublicityReader } from "./publicityReader";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 更新告知文（P-30、設計書6.41）。
@@ -127,7 +128,7 @@ export async function generateAnnouncement(
     ? `\n${paidCostLines(resolved.provider.displayName, 1).join("\n")}`
     : "";
   const confirmed = await confirmRun(
-    `更新告知文を作ります（AIの呼び出しは1回）。\nモデル: ${resolved.model}${costNotice}`,
+    `更新告知文を作ります（AIの呼び出しは1回）。\nモデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}${costNotice}`,
     "実行",
     // どの作品かを確認画面に出す（ノートPCの実機、2026-09-23）
     { remember: { id: "ai.run.generateAnnouncement", ai: confirmAiOf(resolved.provider, resolved.model) }, work }

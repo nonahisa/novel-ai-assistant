@@ -102,13 +102,15 @@ export function blurbConfirmMessage(input: {
   model: string;
   costNotice: string;
   synopsisCount: number;
+  /** 手元のAIがこの PC の外を指すときの「（宛先: 〜）」。無ければ空 */
+  destination?: string;
 }): string {
   const hint =
     input.synopsisCount === 0
       ? "\n各話あらすじがまだありません。無くても作れますが、本筋を外した紹介文になることがあります。" +
         "先に「各話あらすじ」を済ませてから作るのがおすすめです。"
       : "";
-  return `作品紹介文を作ります（AIの呼び出しは1回）。\nモデル: ${input.model}${input.costNotice}${hint}`;
+  return `作品紹介文を作ります（AIの呼び出しは1回）。\nモデル: ${input.model}${input.destination ?? ""}${input.costNotice}${hint}`;
 }
 
 export async function generateWorkBlurb(
@@ -147,6 +149,7 @@ export async function generateWorkBlurb(
       model: resolved.model,
       costNotice,
       synopsisCount: material.chapterSynopses.length,
+      destination: localAiDestinationNotice(resolved.provider.id),
     }),
     "実行",
     // どの作品かを確認画面に出す（ノートPCの実機、2026-09-23）
@@ -327,7 +330,7 @@ export async function generateCatchphrases(
     ? `\n${paidCostLines(resolved.provider.displayName, 1).join("\n")}`
     : "";
   const confirmed = await confirmRun(
-    `キャッチコピーを3案作ります（AIの呼び出しは1回）。\nモデル: ${resolved.model}${costNotice}`,
+    `キャッチコピーを3案作ります（AIの呼び出しは1回）。\nモデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}${costNotice}`,
     "実行",
     { remember: { id: "ai.run.generateCatchphrase", ai: confirmAiOf(resolved.provider, resolved.model) }, work }
   );
@@ -717,6 +720,7 @@ import {
   parseBlurbResponse,
   parseCatchphraseResponse,
 } from "../core/blurbValidation";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 // **解析は core へ移した**（0.66.0。MCP の束から使うため。設計書6.87.3）。
 // 使う側の書き方は今までどおりでよい

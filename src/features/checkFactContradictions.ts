@@ -147,6 +147,7 @@ import {
   useLogFile,
   workLog,
 } from "../core/logger";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * 矛盾検知（事実の照合）——機械照合層の第4段（設計書6.88）。
@@ -459,6 +460,7 @@ export async function checkFactContradictions(
       identityDetail,
       // 判定だけ別のAIになりうることを黙らない（有料のAIなら料金にも効く）
       "見つかった候補は、矛盾検知に割り当てたAIが1件ずつ確かめます。",
+      localAiDestinationLine(provider.id),
       provider.isPaid
         ? `\n${paidCostLines(provider.displayName).join("\n")}`
         : "",
@@ -936,6 +938,7 @@ export async function checkFactContradictions(
             `見つかった候補 ${unverified}件を、矛盾検知に割り当てたAI` +
               `（${verifier.provider.displayName} / ${verifier.model}）が1件ずつ確かめます。`,
             "送るのは候補の前後の数行だけです。本文は書き換えません。",
+            localAiDestinationLine(verifier.provider.id),
             verifier.provider.isPaid
               ? `\n${paidCostLines(verifier.provider.displayName, unverified).join("\n")}`
               : "",
@@ -1143,6 +1146,7 @@ export async function checkFactContradictions(
             sceneMind
               ? "本文も人物の記録も書き換えません。"
               : "送るのは場面の切り替わりの前後の数段落だけです。本文は書き換えません。",
+            localAiDestinationLine(provider.id),
             provider.isPaid ? `\n${paidCostLines(provider.displayName).join("\n")}` : "",
           ]
             .filter(Boolean)

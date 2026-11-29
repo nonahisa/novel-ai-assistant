@@ -7196,6 +7196,44 @@ export async function activate(
     );
   }
 
+  /*
+    別のパソコンの Ollama・LM Studio を Tailscale の住所で登録する（設計書6.78の18）。
+    **ブラウザ版では手元のAIを選べない**（5.8）ので、メニューからは隠し、ほかの道から
+    呼ばれたら理由を出す（`processAvailability.ts`）
+  */
+  const remoteLocalAiHandler =
+    (
+      command: string,
+      run: (remote: typeof import("./features/remoteLocalAi.js")) => Promise<unknown>
+    ) =>
+    async () => {
+      if (!canRunProcesses()) {
+        void vscode.window.showWarningMessage(describeProcessesBlocked(command));
+        return;
+      }
+      await run(await import("./features/remoteLocalAi.js"));
+    };
+  context.subscriptions.push(
+    registerCommand(
+      "novelai.registerRemoteAi",
+      remoteLocalAiHandler("novelai.registerRemoteAi", (remote) =>
+        remote.registerRemoteLocalAi(remote.vscodeRemoteLocalAiDeps())
+      )
+    ),
+    registerCommand(
+      "novelai.checkRemoteAi",
+      remoteLocalAiHandler("novelai.checkRemoteAi", (remote) =>
+        remote.checkRegisteredRemoteLocalAi(remote.vscodeRemoteLocalAiDeps())
+      )
+    ),
+    registerCommand(
+      "novelai.unregisterRemoteAi",
+      remoteLocalAiHandler("novelai.unregisterRemoteAi", (remote) =>
+        remote.unregisterRemoteLocalAi(remote.vscodeRemoteLocalAiDeps())
+      )
+    )
+  );
+
   context.subscriptions.push(
     registerCommand("novelai.testAI", async () => {
       // 接続の確認は「AI設定で選んだAI」に対して行う。

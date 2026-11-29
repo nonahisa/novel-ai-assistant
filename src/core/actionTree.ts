@@ -2637,6 +2637,45 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         ],
       },
       /*
+        **別のパソコンの手元のAI**（設計書6.78の18。名前はモバイル版と同じ）。「AI」の段に混ぜると
+        ［接続の確認］が［AI接続確認］の真下に並び、どちらを押すのか見分けられない。
+        見出しで「別のパソコン」の話だと分かるよう、段を分けた
+      */
+      {
+        kind: "section",
+        label: "別のパソコンのAI",
+        icon: "remote",
+        items: [
+          {
+            kind: "action",
+            command: "novelai.registerRemoteAi",
+            label: "パソコンの登録",
+            icon: "add",
+            requiresWork: false,
+            detail:
+              "別のパソコンの Ollama・LM Studio を、このパソコンの代わりに使う\n\n" +
+              "・Tailscale の住所（https://〜.ts.net）だけ\n\n" +
+              "・種類ごとに1台",
+          },
+          {
+            kind: "action",
+            command: "novelai.checkRemoteAi",
+            label: "接続の確認",
+            icon: "plug",
+            requiresWork: false,
+            detail: "登録したパソコンにつながるかの確認\n\n・モデルの一覧を訊くだけで、本文は送らない",
+          },
+          {
+            kind: "action",
+            command: "novelai.unregisterRemoteAi",
+            label: "登録の解除",
+            icon: "close",
+            requiresWork: false,
+            detail: "登録をやめて、このパソコンの Ollama・LM Studio に戻す",
+          },
+        ],
+      },
+      /*
         **最初に一度だけ使う設定を、ここへ畳む**（作者の裁定、2026-09-24
         B10③）。導入（画面からは外したまま）・チューニング・書庫へのまとめ。
         毎日押すものではないのに、日々の操作と同じ高さに並んでいた。
