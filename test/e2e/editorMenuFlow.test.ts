@@ -136,10 +136,16 @@ async function collapsePane(page: Page, title: string): Promise<void> {
   await waitUntil(async () => !(await expanded()), `左の列の「${title}」が畳まれる`, 5_000);
 }
 
+/**
+ * 名前がちょうど `label` の行を押す。**含むだけの行は押さない**：手順4の名前
+ * 「4. 修正提案・メモ（意見）」が中の「修正提案」を含むので、含むだけで探すと
+ * 手順4の行を押して段が畳まれ、入力欄が出なかった（2026-11-30、名詞化のあと）
+ */
 async function clickRow(page: Page, label: string): Promise<void> {
+  const exact = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
   const row = page
     .locator(".pane", { has: page.locator(".pane-header", { hasText: PANE }) })
-    .locator(".monaco-list-row", { has: page.locator(".label-name", { hasText: label }) })
+    .locator(".monaco-list-row", { has: page.locator(".label-name", { hasText: exact }) })
     .first();
   await row.scrollIntoViewIfNeeded();
   await row.click();
