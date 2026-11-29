@@ -43,6 +43,8 @@ import { saveAndSyncLabel } from "../core/syncEntryNames";
 import { installGuideFor } from "../core/requirements";
 import { hostPlatform } from "../core/runtime";
 import { stopIfTooLargeToRecord } from "./largeFilesIgnore";
+import { pickGithubRepository } from "./githubRepoPicker";
+import { repositoryCloneUrl } from "../core/githubRepoList";
 
 /**
  * GitHub同期を始めるまでの案内。
@@ -522,7 +524,7 @@ async function connectRemote(
     });
   }
   items.push({
-    label: "$(link) 既にあるリポジトリのURLを指定する",
+    label: "$(link) 既にあるリポジトリを指定する",
     action: "url",
   });
   items.push({
@@ -554,12 +556,7 @@ async function connectRemote(
     return createAndSend(target, picked.action, run);
   }
 
-  const url = await askText({
-    title: "リポジトリのURL",
-    prompt: "https://github.com/ユーザー名/リポジトリ名.git",
-    ignoreFocusOut: true,
-    validateInput: validateRepositoryUrl,
-  });
+  const url = await chooseExistingRepository(target);
   if (!url) return false;
 
   const added = await addRemote(target.folderPath, url.trim(), run);
@@ -570,6 +567,28 @@ async function connectRemote(
   logStep(`送り先を登録: ${url.trim()}`);
   notifyDone("送り先を登録しました。");
   return true;
+}
+
+/**
+ * 既にあるリポジトリを送り先に選ぶ（設計書5.5.11.2）。
+ *
+ * GitHub につないでいれば、作者のリポジトリの一覧から選ぶ（URL を打たせない）。
+ * つないでいない・一覧が取れない・［URL を貼り付ける］を選んだときは、これまでの URL の入力。
+ * **登録するだけで送らない**（送るのは「保存・同期」。いまと同じ）
+ */
+export async function chooseExistingRepository(target: SyncTarget): Promise<string | undefined> {
+  const picked = await pickGithubRepository({
+    title: `${target.label} の送り先`,
+    // 手元の作品と比べる印は付けない（書庫のように、同じリポジトリへ送る作り方がある）
+  });
+  if (picked.kind === "cancel") return undefined;
+  if (picked.kind === "repo") return repositoryCloneUrl(picked.repo);
+  return askText({
+    title: "リポジトリのURL",
+    prompt: "https://github.com/ユーザー名/リポジトリ名.git",
+    ignoreFocusOut: true,
+    validateInput: validateRepositoryUrl,
+  });
 }
 
 /**
