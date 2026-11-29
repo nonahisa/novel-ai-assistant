@@ -76,6 +76,7 @@ import {
   warnWithLog,
   whenNoticePicked,
 } from "../views/notify";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 各話あらすじの生成（P-07）と、サブタイトルの提案・リネーム。
@@ -238,7 +239,7 @@ export async function generateSynopses(
   const confirmed = await confirmRun(
     `${loaded.bodies.length} 話中 ${pending.length} 話のあらすじを作ります` +
       `（変わっていない ${loaded.bodies.length - pending.length} 話はスキップ）。\n` +
-      `モデル: ${resolved.model} / ` +
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
       (timeEstimate
         ? describeCallTimeEstimate(timeEstimate)
         : "目安は出せません") +

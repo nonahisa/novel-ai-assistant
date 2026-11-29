@@ -80,6 +80,7 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
 // 受け取るので、ここで束に取り込む必要がない（`checkForeshadows` と同じ）
 import type { ProposalPanel, RecordUpdateViewItem } from "./proposalPanel";
 import { confirmRun, notifyDone, warnWithLog } from "../views/notify";
+import { localAiDestinationNotice } from "./localAiDestination";
 
 /**
  * 章立てのAIの提案（P-31、設計書6.66.4）。
@@ -380,7 +381,7 @@ export async function proposeChapters(
   );
   const confirmed = await confirmRun(
     `${work.title} の章立てを提案します（AIの呼び出しは1回）。\n` +
-      `モデル: ${resolved.model}${costNotice}${materialNotice}`,
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}${costNotice}${materialNotice}`,
     "実行",
     { remember: { id: "ai.run.proposeChapters", ai: confirmAiOf(resolved.provider, resolved.model) }, work }
   );
@@ -510,7 +511,7 @@ export async function suggestChapterName(
     : "";
   const confirmed = await confirmRun(
     `章「${chapter.name}」の名前の案を出します（AIの呼び出しは1回）。\n` +
-      `対象は ${range.length}話。モデル: ${resolved.model}${costNotice}`,
+      `対象は ${range.length}話。モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)}${costNotice}`,
     "実行",
     // どの作品かを確認画面に出す（ノートPCの実機、2026-09-23）
     { remember: { id: "ai.run.proposeChapterName", ai: confirmAiOf(resolved.provider, resolved.model) }, work }

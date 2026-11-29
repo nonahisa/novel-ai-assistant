@@ -68,11 +68,32 @@ export async function confirmLocalAiHost(target: LocalAiTarget): Promise<boolean
   );
   if (picked !== SEND) return false;
 
-  if (memento) {
-    const next = [...approved.filter((entry) => entry !== key), key].slice(-LIMIT);
-    await memento.update(STORAGE_KEY, next);
-  }
+  await writeApproved([...approved.filter((entry) => entry !== key), key].slice(-LIMIT));
   return true;
+}
+
+/**
+ * ［パソコンの登録］（`features/remoteLocalAi.ts`）で、作者が登録の確認に［登録］と答えた宛先を覚える。
+ * **登録の窓で送り先を見て答えている**ので、最初の送信でもう一度訊かない（同じ鍵で覚える）
+ */
+export async function rememberLocalAiHost(endpoint: string): Promise<void> {
+  if (!memento || isLoopbackEndpoint(endpoint)) return;
+  const key = endpointHostKey(endpoint) ?? endpoint.trim();
+  await writeApproved([...readApproved().filter((entry) => entry !== key), key].slice(-LIMIT));
+}
+
+/** 登録の解除・入れ替えで、その宛先の覚えを外す（次に同じホストへ送るときは、また訊く） */
+export async function forgetLocalAiHost(endpoint: string): Promise<void> {
+  if (!memento) return;
+  const key = endpointHostKey(endpoint) ?? endpoint.trim();
+  const approved = readApproved();
+  if (!approved.includes(key)) return;
+  await writeApproved(approved.filter((entry) => entry !== key));
+}
+
+/** 書く口はここ1か所（`mementoWrites.test.ts` が見張る） */
+async function writeApproved(next: string[]): Promise<void> {
+  if (memento) await memento.update(STORAGE_KEY, next);
 }
 
 function readApproved(): string[] {

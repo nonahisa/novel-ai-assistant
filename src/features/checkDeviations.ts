@@ -74,6 +74,7 @@ import {
   useLogFile,
   workLog,
 } from "../core/logger";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * プロット逸脱・間延び検知（P-11、設計書6.10.2）。
@@ -286,6 +287,7 @@ export async function checkDeviations(
       pending.length === episodes.length && episodes.length > 1
         ? "\n（見る種別が前回から変わっているため、今回はすべて送り直します）"
         : "",
+      localAiDestinationLine(resolved.provider.id),
       resolved.provider.isPaid
         ? `\n${paidCostLines(resolved.provider.displayName, pending.length).join("\n")}`
         : "",

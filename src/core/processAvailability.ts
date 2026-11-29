@@ -43,6 +43,13 @@ const REQUIRES_PROCESSES = new Set<string>([
   "novelai.runFullSetup",
   "novelai.setupVectorSearch",
   "novelai.selectOllamaExecutable",
+  /*
+    別のパソコンの手元のAIの登録（設計書6.78の18）。外部プロセスは起こさないが、
+    **ブラウザ版では手元のAI（Ollama・LM Studio）を選べない**（5.8）ので、登録しても使う道が無い
+  */
+  "novelai.registerRemoteAi",
+  "novelai.checkRemoteAi",
+  "novelai.unregisterRemoteAi",
   "novelai.shareWithEditor",
   // 「編集部の提案を見る」（旧「編集部提案取込」）はここに入れない。受け取りは git を
   // 使うが、手元にある未決を並べるところはブラウザ版でも動く（作者の判断 2026-11-01）
@@ -139,6 +146,17 @@ export function describeProcessesBlocked(command: string): string {
     return (
       "ブラウザ版のVS Codeでは、LM Studioのような手元で動くAIは使えません" +
       "（外部プロセスを起動できないためです）。" +
+      "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
+    );
+  }
+  if (
+    command === "novelai.registerRemoteAi" ||
+    command === "novelai.checkRemoteAi" ||
+    command === "novelai.unregisterRemoteAi"
+  ) {
+    return (
+      "ブラウザ版のVS Codeでは、Ollama・LM Studioのような手元で動くAIを使えないため、" +
+      "別のパソコンも登録できません。" +
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
     );
   }

@@ -14,6 +14,7 @@ import {
   type ProviderId,
 } from "../ai/types";
 import { confirmProviderReachable } from "./aiConnectivity";
+import { localAiDestinationNotice } from "./localAiDestination";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
 import {
@@ -644,7 +645,7 @@ export async function extractCharacters(
     const message =
       `${chunks.length} チャンク中 ${pending.length} 件を処理します` +
       `（処理済み ${chunks.length - pending.length} 件はスキップ）。\n` +
-      `モデル: ${resolved.model} / ` +
+      `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
       (timeEstimate
         ? describeCallTimeEstimate(timeEstimate)
         : "目安は出せません") +

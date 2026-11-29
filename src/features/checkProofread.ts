@@ -96,6 +96,7 @@ import {
   resolveWorkNarrator,
   viewpointNarratorOf,
 } from "../core/narratorNameSlip";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * 推敲支援（P-10、設計書6.9.1）。
@@ -273,6 +274,7 @@ export async function checkProofread(
       `指摘は多くても ${maxIssues}件までに絞ります（1000字あたり${MAX_ISSUES_PER_1000_CHARS}件）。`,
       "",
       "本文は書き換えません。 指摘を1件ずつ確認して適用します。",
+      localAiDestinationLine(resolved.provider.id),
       resolved.provider.isPaid
         ? `\n${paidCostLines(resolved.provider.displayName).join("\n")}`
         : "",

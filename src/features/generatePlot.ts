@@ -47,6 +47,7 @@ import {
 } from "../core/logger";
 import { openInDefaultEditor } from "../views/openDocument";
 import { confirmRun, notifyDone, warnWithLog } from "../views/notify";
+import { localAiDestinationLine } from "./localAiDestination";
 
 /**
  * プロット逆算生成（P-02）。既に書いた本文からプロットを組み立て直す。
@@ -105,6 +106,7 @@ export async function generatePlot(
         "",
         "AIの呼び出しは1回です（本文全体は読み直しません）。",
         "作者が既に書いた項目は、確認せずに書き換えることはありません。",
+        localAiDestinationLine(resolved.provider.id),
         resolved.provider.isPaid
           ? `\n${paidCostLines(resolved.provider.displayName, 1).join("\n")}`
           : "",

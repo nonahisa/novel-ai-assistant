@@ -123,6 +123,10 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.setupAI": { class: "B", label: "AI設定" },
   "novelai.assignFeatureAI": { class: "C4", label: "機能別AI割当", reason: "設定" },
   "novelai.testAI": { class: "B", label: "AI接続確認", via: "run.request feature: testAI" },
+  // 別のパソコンの手元のAI（設計書6.78の18）。登録と解除は送り先の設定を書き換える。確認は画面の中だけ
+  "novelai.registerRemoteAi": { class: "C4", label: "パソコンの登録", reason: "設定" },
+  "novelai.checkRemoteAi": { class: "C3", label: "接続の確認" },
+  "novelai.unregisterRemoteAi": { class: "C4", label: "登録の解除", reason: "設定" },
   "novelai.measureContext": { class: "C1", label: "AIチューニング" },
   "novelai.showTuningStats": { class: "A", label: "AIチューニング一覧" },
   "novelai.forgetTuning": { class: "C4", label: "AIチューニング削除", reason: "消す" },
