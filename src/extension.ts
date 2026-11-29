@@ -5764,7 +5764,8 @@ export async function activate(
       // 参加した作品だけを並べる（自分の作品は出さない。設計書5.6.6）
       const works = await editorMenuProvider.editorWorks();
       const current = editorMenuProvider.selectedWork();
-      const addLabel = "作品を足す（参加のリンクを貼る）";
+      // 名前は編集者メニューの行と同じ（作者の答え 2026-11-29「メニューに使うなら「招待から作品を追加」」）
+      const addLabel = "招待から作品を追加";
       const picked = await showQuickPickKeepingFocus(
         [
           ...works.map((work) => ({

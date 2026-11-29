@@ -10,7 +10,7 @@ import type { EditorProgressFacts } from "../../../src/core/editorProgress";
  *
  * - 編集者モードでは簡単ステップメニューに何も並べず、横の枠の一番上の編集者メニューが手順を持つ
  *   （作者モードの並びは何も変えない）
- * - 編集者メニューは、作品（切り替え）・この作品の編集を終える・作品を足す・状態の行・手順1〜7・
+ * - 編集者メニューは、作品（切り替え）・この作品の編集を終える・招待から作品を追加・状態の行・手順1〜7・
  *   ヘルプ・作者モードへ戻る の順
  * - 手順に並べる操作は、編集者モードで押せる操作だけ
  */
@@ -183,14 +183,14 @@ describe("編集者メニューの手順の定義", () => {
 });
 
 describe("編集者メニューの並び", () => {
-  test("作品・編集を終える・作品を足す・状態の行・手順1〜7・ヘルプ・作者モードへ戻る", async () => {
+  test("作品・編集を終える・招待から作品を追加・状態の行・手順1〜7・ヘルプ・作者モードへ戻る", async () => {
     mode = "editor";
     const menu = editorMenu([work("a", "氷の街")]);
     const nodes = await menu.getChildren();
     const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
     expect(labels[0]).toBe("作品：氷の街");
     expect(labels[1]).toBe("この作品の編集を終える");
-    expect(labels[2]).toBe("作品を足す（参加のリンクを貼る）");
+    expect(labels[2]).toBe("招待から作品を追加");
     expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual([
       "校閲中の話",
       "置いた提案",
@@ -201,12 +201,12 @@ describe("編集者メニューの並び", () => {
     expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ戻る"]);
   });
 
-  test("作品がまだ無いときは「参加のリンクを貼る」だけを一番上に出し、手順は押せない", async () => {
+  test("作品がまだ無いときは「招待から作品を追加」だけを一番上に出し、手順は押せない", async () => {
     mode = "editor";
     const menu = editorMenu([]);
     const nodes = await menu.getChildren();
     const first = menu.getTreeItem(nodes[0]);
-    expect(labelOf(first)).toBe("参加のリンクを貼る");
+    expect(labelOf(first)).toBe("招待から作品を追加");
     expect(first.command?.command).toBe(EDITOR_JOIN_COMMAND);
     const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
     expect(labels).not.toContain("この作品の編集を終える");

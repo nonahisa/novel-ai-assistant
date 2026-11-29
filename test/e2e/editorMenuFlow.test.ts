@@ -5,7 +5,7 @@
  *
  * 見張ること：
  * 1. 編集者モードで起こすと、横の枠の一番上に「編集者メニュー」が出て、簡単ステップメニューは出ない。
- *    並びは 作品：〈作品名〉・この作品の編集を終える・作品を足す・状態の行（校閲中の話・置いた提案・
+ *    並びは 作品：〈作品名〉・この作品の編集を終える・招待から作品を追加・状態の行（校閲中の話・置いた提案・
  *    作者の採否・受け取り）・手順1〜7・ヘルプ・作者モードへ戻る
  * 2. 受け取り待ちが無ければ「1」が済み、「2」が次はここ
  * 3. 「2. 校閲する話を選ぶ」を押して範囲を選ぶと、鍵の台帳が書かれ、「2」が済み・「3」が次はここ
@@ -168,7 +168,7 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await waitUntil(async () => (await menuRows(page)).some((row) => row.label === STEPS[6]), "編集者メニューに手順が並ぶ", 20_000);
       const labels = (await menuRows(page)).map((row) => row.label);
       expect(labels[0]).toBe(`作品：${E2E_WORK_TITLE}`);
-      expect(labels.slice(1, 3)).toEqual(["この作品の編集を終える", "作品を足す（参加のリンクを貼る）"]);
+      expect(labels.slice(1, 3)).toEqual(["この作品の編集を終える", "招待から作品を追加"]);
       expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual(["校閲中の話", "置いた提案", "作者の採否", "受け取り"]);
       expect(labels.slice(7, 14)).toEqual(STEPS);
       expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ戻る"]);

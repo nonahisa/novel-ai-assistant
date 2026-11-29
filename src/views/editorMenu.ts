@@ -37,7 +37,7 @@ import { resolveSelectedWork } from "./stepMenu";
  * 編集者モードでだけ、横の枠の一番上に出す（`package.json` の `novelai.editorMenu`。
  * `when` は `config.novelai.mode == 'editor'`）。簡単ステップメニューは編集者モードでは出さない。
  *
- * 上から：作品（押すと切り替え）・この作品の編集を終える・作品を足す・状態の行・
+ * 上から：作品（押すと切り替え）・この作品の編集を終える・招待から作品を追加・状態の行・
  * 手順1〜7（左に「済み／次はここ／まだ」の印）・ヘルプ・作者モードへ戻る。
  *
  * **簡単ステップメニューを作り替えずに、別のビューにした。** ビューの並びは `package.json` の
@@ -55,7 +55,7 @@ export { EDITOR_END_WORK_COMMAND, EDITOR_JOIN_COMMAND, EDITOR_WORK_COMMAND, reso
 export const EDITOR_SELECT_HINT = "一番上で作品を選ぶと使えます";
 
 /** 作品がまだ無いときに押せない理由 */
-export const EDITOR_JOIN_HINT = "参加のリンクを貼ると使えます";
+export const EDITOR_JOIN_HINT = "「招待から作品を追加」で作品を受け取ると使えます";
 
 export type EditorMenuNode =
   | { type: "join" }
@@ -229,7 +229,7 @@ export class EditorMenuProvider implements vscode.TreeDataProvider<EditorMenuNod
       if (work) await this.load(work);
       const steps = EDITOR_STEP_DEFS.map((def) => ({ type: "step" as const, def }));
       const tail: EditorMenuNode[] = [{ type: "help" }, { type: "back" }];
-      // 作品がまだ無いときは「参加のリンクを貼る」だけを一番上に出す（作者の指示）
+      // 作品がまだ無いときは「招待から作品を追加」だけを一番上に出す（作者の指示）
       if (works.length === 0) return [{ type: "join" }, ...steps, ...tail];
       const status = work
         ? (this.loaded.get(work.id)?.lines ?? []).map((line) => ({ type: "status" as const, line }))
@@ -458,6 +458,6 @@ function statusItem(line: EditorStatusLine): vscode.TreeItem {
 
 function nextStepFor(action: ActionItem, hint: string): string {
   if (hint === EDITOR_SELECT_HINT) return "一番上の作品の行を押して、校閲する作品を選ぶ。";
-  if (hint === EDITOR_JOIN_HINT) return "一番上の「参加のリンクを貼る」から作品を受け取る。";
+  if (hint === EDITOR_JOIN_HINT) return "一番上の「招待から作品を追加」から作品を受け取る。";
   return explainDisabled(action, hint);
 }

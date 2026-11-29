@@ -54,9 +54,9 @@ describe("編集者メニューに出す作品", () => {
     expect(labelOf(provider.getTreeItem({ type: "work" }))).toBe("作品：たゆたう鉛");
   });
 
-  test("参加した作品が1つも無いと見なされたら、「参加のリンクを貼る」を出す", async () => {
+  test("参加した作品が1つも無いと見なされたら、「招待から作品を追加」を出す", async () => {
     const provider = menu([own]);
     const nodes = await provider.getChildren();
-    expect(labelOf(provider.getTreeItem(nodes[0]))).toBe("参加のリンクを貼る");
+    expect(labelOf(provider.getTreeItem(nodes[0]))).toBe("招待から作品を追加");
   });
 });
