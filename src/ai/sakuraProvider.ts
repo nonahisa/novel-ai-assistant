@@ -28,6 +28,7 @@ import {
   isUnsupportedParameter,
 } from "./openaiProvider";
 import { hiddenModel } from "./hiddenModels";
+import { parseParameterSize } from "../core/lmstudioChat";
 
 /**
  * さくらのAI Engine アダプタ。
@@ -542,9 +543,8 @@ export class SakuraProvider implements ApiKeyProvider {
  *
  * ここを最上位にしてしまうと、31Bのモデルへ 70B級を想定した長さの
  * プロンプトとチャンクが渡る。**手元の12Bで駄目だった仕事を投げることになる。**
+ *
+ * 読み方は LM Studio と同じなので `core/lmstudioChat.ts` に置き（モバイル版と
+ * 分け合う）、これまでここから読んでいた呼び出し側のために出し直す。
  */
-export function parseParameterSize(modelId: string): string | null {
-  const match = modelId.match(/(\d+(?:\.\d+)?)\s*([BM])\b/i);
-  if (!match) return null;
-  return `${match[1]}${match[2].toUpperCase()}`;
-}
+export { parseParameterSize };

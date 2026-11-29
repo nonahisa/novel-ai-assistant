@@ -9,9 +9,26 @@ import {
   inferTier,
 } from "./types";
 import { normalizeToolCalls, toolFollowUpMessages } from "./toolCalls";
-import { countByteFallback, decodeByteFallback } from "../core/byteFallback";
-import { readExpertCounts, type ModelExperts } from "../core/modelExperts";
-import { contextSizeForPrompt } from "../core/chunker";
+import { type ModelExperts } from "../core/modelExperts";
+import {
+  buildOllamaChatBody,
+  decideNumCtx,
+  effectiveContextWindow,
+  finishOllamaChat,
+  isGenerationModel,
+  isModelLoadFailure,
+  isModelNotFoundError,
+  isOllamaChatResponse,
+  numCtxFromSetting,
+  parseOllamaShow,
+  parseOllamaTags,
+  repetitionNote,
+  byteRepairNote,
+  streamedChatToResponse,
+  thinkOptionFor,
+  willStreamChatWith,
+  type OllamaChatResponse,
+} from "../core/ollamaChat";
 import { decideOllamaNumBatch, needsResidencyCheck } from "../core/ollamaBatch";
 import { isSplitAcrossCpu, parseOllamaPs } from "../core/gpuLoad";
 import { describeFetchFailure, isFetchTimeout } from "./httpClient";
@@ -22,14 +39,22 @@ import {
   streamingEnabled,
   takeCompleteLines,
 } from "./ollamaStream";
+/*
+  **vscode に頼らない部品は `core/ollamaChat.ts` へ移した**（モバイル版と分け合う）。
+  これまでここから読んでいた呼び出し側のために、同じ名前で出し直す
+*/
+export {
+  effectiveContextWindow,
+  isGenerationModel,
+  isModelLoadFailure,
+  thinkOptionFor,
+} from "../core/ollamaChat";
 // 出力の見込みは**関所と同じ値**を使う（設計書6.27.10）。ここだけ別の値を
 // 持つと「関所は通ったのに num_ctx が足りない」という食い違いになる
 import { OUTPUT_RESERVE_TOKENS } from "./contextGuard";
 import { resolveFeatureOutputCap } from "./outputLimit";
 import { featureOutputTuningRaw } from "../core/featureOutputTokens";
 import { withOutputMargin } from "../core/outputCeiling";
-import { ollamaUserMessage } from "./imageInput";
-import { isRecord } from "../core/isRecord";
 
 /**
  * 流す道の締め切り（`OllamaProvider.outputDeadline`）。
@@ -41,12 +66,6 @@ interface OutputDeadline {
   readonly allowanceTokens: number;
 }
 import { aiCallLog, logLine, type WorkLog } from "../core/logger";
-import {
-  findRepetition,
-  repetitionStopMessage,
-  salvageRepetition,
-  type RepetitionStop,
-} from "../core/repeatedElements";
 import { withAiWork } from "../core/aiActivity";
 import {
   modelTuning,
@@ -58,15 +77,6 @@ import {
 import { customEndpointNotice } from "../core/endpointNotice";
 
 const DEFAULT_ENDPOINT = "http://localhost:11434";
-
-/**
- * モデル情報が取れなかったときのコンテキスト長。
- *
- * `/api/show` が失敗すると必要量を計算しても頭打ちの根拠が無い。
- * ここを従来の既定値と同じにしておけば、**取れないときは従来と同じ
- * 8192 に落ちるだけで、いまより悪くはならない。**
- */
-const UNKNOWN_CONTEXT_WINDOW = 8192;
 
 /**
  * 実測を使ったことは、モデルごとに1度だけログへ書く。`getModel` は
@@ -89,71 +99,12 @@ function noteMeasuredOnce(message: string): void {
  * 効かない機能がある」という状態で、理由を説明できない
  * （`chunkChars` で同じことが起きている。6.23）。
  *
- * **0は「指定なし」。** 設定の説明にそう書いてあり、既定値でもある。
+ * **0は「指定なし」**（`numCtxFromSetting`。値の読み方はモバイル版と共有する）。
  */
 export function configuredNumCtx(): number | undefined {
-  const configured = vscode.workspace
-    .getConfiguration("novelai")
-    .get<number>("ollama.numCtx", 0);
-  return configured > 0 ? configured : undefined;
-}
-
-/**
- * このモデルの実効の上限（設計書6.58.4）。
- *
- * **作者が `num_ctx` を決めているなら、それがこのモデルの上限である。**
- * 申告値をそのまま配ると、**送る直前の関所が見ている上限と、実際に送る
- * `num_ctx` が食い違う**——関所は申告の262,144と比べて「入る」と言うのに、
- * Ollamaへは指定の8,192で送るので、**入力が黙って切り捨てられる**
- * （0.22.14で塞いだのと同じ穴）。
- *
- * ここで1つにしておけば、**関所・チャンクの分割・送信の3つが揃う**。
- *
- * **指定のほうが大きいときは、申告値を超えない。** モデルが読めない量を
- * 「読める」と扱っても、切り捨てられるだけである。
- */
-export function effectiveContextWindow(
-  declared: number,
-  configured: number | undefined
-): number {
-  if (configured === undefined || !Number.isFinite(configured)) return declared;
-  if (configured <= 0) return declared;
-  return Math.min(declared, configured);
-}
-
-interface TagsResponse {
-  models?: Array<{
-    name: string;
-    size?: number;
-    details?: { parameter_size?: string; quantization_level?: string };
-    /** 新しい版の Ollama は一覧にも入れてくる。無い版もある */
-    capabilities?: string[];
-  }>;
-}
-
-/**
- * その応答が「モデルを載せられなかった」ものか。
- *
- * 作者の報告（2026-08-30）：19GBの `gemma4:26b` で読める長さを測ろうとして
- * HTTP 500 と
- * `llama-server process has terminated: … failed to initialize the context: …
- * error loading model: vector` が返り、`bad_response` に丸められた結果、
- * 「出力上限とモデル設定を確認してください」という的外れな案内が出た。
- * 実際に要るのは「小さいモデルにする・文脈を短くする・メモリを空ける」である。
- *
- * **見るのは「読み込みに失敗した」と名指ししている定型文だけ**にする。
- * 原因（メモリ・壊れた重み・非対応）まで当てにいかない（CLAUDE.md 規則5）。
- * 詳しい理由はOllamaが本文に書いてくるので、`detail` に載せてログへ流す。
- */
-export function isModelLoadFailure(detail: string): boolean {
-  return [
-    /error loading model/i,
-    /failed to initialize the context/i,
-    /llama_init_from_model/i,
-    /llama-server process has terminated/i,
-    /unable to load model/i,
-    /requires more system memory/i,
-  ].some((pattern) => pattern.test(detail));
+  return numCtxFromSetting(
+    vscode.workspace.getConfiguration("novelai").get<number>("ollama.numCtx", 0)
+  );
 }
 
 /**
@@ -161,154 +112,13 @@ export function isModelLoadFailure(detail: string): boolean {
  *
  * **1か所で決める。** 以前は `generateInner` の中に式が直に書いてあり、
  * 「流している最中かどうか」を思考の判定から見られなかった。
+ * 決まりは `core/ollamaChat.ts` の `willStreamChatWith`。ここは設定を読むだけ。
  */
 export function willStreamChat(
   params: Pick<GenerateParams, "disableStreaming">
 ): boolean {
   // 0.42.0 から配布版でも通る（設定 `novelai.ollama.streaming`、既定は入）
-  return streamingEnabled() && !params.disableStreaming;
-}
-
-/**
- * `think` に何を送るか。`undefined` なら**送らない**（モデルの既定に任せる）。
- *
- * **思考を流して見せられるときは、切らない**（作者の指摘、2026-09-07）。
- * 相談パネルは思考を受け取る口（`onThinking`）を渡しながら
- * `disableThinking: true` も送っており、Ollamaが `think: false` を受けて
- * 思考を1文字も返さないため、**「考えています…」のまま67秒間なにも
- * 流れなかった**。呼び出し側を直すのではなくここで決めるのは、
- * **流せるかどうかを知っているのがここだけ**だからである
- * （呼び出し側で `disableThinking: !canStream` と書くと、17か所ある
- * 呼び出しのどれかで必ず食い違う）。
- *
- * **流せないときは従来どおり切る。** 配布版には流す道が無いので、
- * ここを緩めると「見えない思考を待つぶんだけ遅くなる」だけになる。
- */
-export function thinkOptionFor(
-  params: Pick<GenerateParams, "disableThinking" | "onThinking">,
-  streaming: boolean
-): false | undefined {
-  if (params.onThinking && streaming) return undefined;
-  return params.disableThinking ? false : undefined;
-}
-
-/**
- * 生成に使えるモデルか。**埋め込み用のモデルを一覧に出さない**
- * （作者の報告「bge-m3 が出るが選んでも使えない」2026-08-30）。
- *
- * `bge-m3` は意味検索の索引づくりに使うモデル（`ai/ollamaEmbedding.ts`）で、
- * 文章を書かせても返らない。選べてしまうと、選んだあとで初めて失敗する。
- *
- * **判定は `capabilities` を主にする。** 生成できるモデルには必ず
- * `completion` が入る（実測、2026-08-30：qwen3・gemma3・gemma4 はすべて
- * `completion` を含み、`bge-m3` は `["embedding"]` だけ）。**モデル名を
- * 並べた一覧にはしない**——新しいモデルが次々出るため（CLAUDE.md 規則6）。
- *
- * `capabilities` が取れないとき（古い版・`/api/show` が失敗したとき）だけ、
- * **用途を表す語**で落とす。判断が付かないものは残す——一覧に余分が出る害より、
- * 使えるモデルが消える害のほうが大きい。
- */
-export function isGenerationModel(
-  name: string,
-  capabilities: readonly string[] | undefined
-): boolean {
-  if (capabilities && capabilities.length > 0) {
-    return capabilities.includes("completion");
-  }
-  return !/embed|rerank/i.test(name);
-}
-
-interface ShowResponse {
-  capabilities?: string[];
-  details?: { parameter_size?: string };
-  model_info?: Record<string, unknown>;
-}
-
-interface ChatResponse {
-  /**
-   * `tool_calls` は**形を検めずに `unknown` のまま持つ**（`durations` と同じ考え）。
-   * 中身を揃えるのは `ai/toolCalls.ts` の `normalizeToolCalls` の仕事で、
-   * ここで厳しく見ると、読めない1件のために応答ごと捨てることになる。
-   */
-  message?: { content?: string; thinking?: string; tool_calls?: unknown };
-  done_reason?: string;
-  prompt_eval_count?: number;
-  eval_count?: number;
-  /*
-    読み込み・書き出しにかかった時間（ナノ秒）。**型を検めずに `unknown` の
-    まま持つ**——見積もりに使う参考値なので、変な値が来ても応答そのものを
-    「形式が不正」として捨てない。読む側（`durationUsage`）が数だけ拾う
-  */
-  prompt_eval_duration?: unknown;
-  eval_duration?: unknown;
-  error?: string;
-  /**
-   * 同じ要素が続いたので、こちらから受け取りをやめた位置（流す道だけが
-   * 入れる。Ollama の応答には無い欄。`core/repeatedElements.ts`）
-   */
-  repetitionStop?: RepetitionStop;
-}
-
-/**
- * 同じ要素の繰り返しで止めた（または上限で切れた）答えを、切り戻して閉じる。
- *
- * - 流す道が止めた位置を持っていれば、それを使う
- * - 持っていなくても上限で切れていれば、全体から探す（流さない道の後始末）
- * - どちらでもなければ何もしない（書き切った答えには触らない）
- *
- * @returns 止めた位置と、閉じた答え（閉じられなければ `salvaged` は無い）
- */
-function salvageRepeatedElements(
-  res: ChatResponse,
-  content: string
-): { stop?: RepetitionStop; salvaged?: string } {
-  const stop =
-    res.repetitionStop ??
-    (res.done_reason === "length" ? findRepetition(content) : undefined);
-  if (!stop) return {};
-  return { stop, salvaged: salvageRepetition(content, stop) };
-}
-
-/**
- * Ollama が申告した読み込み・書き出しの時間を、ミリ秒で `usage` へ足す形にする
- * （設計書6.8.19）。**正の数のときだけ入れる**——欄が無い・0・壊れた値は
- * 「測れていない」なので、欄ごと置かない（`usage` の形を変えない）。
- */
-function durationUsage(res: {
-  prompt_eval_duration?: unknown;
-  eval_duration?: unknown;
-}): { inputDurationMs?: number; outputDurationMs?: number } {
-  const toMs = (value: unknown): number | undefined =>
-    typeof value === "number" && Number.isFinite(value) && value > 0
-      ? value / 1_000_000
-      : undefined;
-  const inputDurationMs = toMs(res.prompt_eval_duration);
-  const outputDurationMs = toMs(res.eval_duration);
-  return {
-    ...(inputDurationMs !== undefined ? { inputDurationMs } : {}),
-    ...(outputDurationMs !== undefined ? { outputDurationMs } : {}),
-  };
-}
-
-function isChatResponse(value: unknown): value is ChatResponse {
-  if (!isRecord(value)) return false;
-  if (value.error !== undefined && typeof value.error !== "string") return false;
-  if (value.done_reason !== undefined && typeof value.done_reason !== "string") return false;
-  if (
-    value.prompt_eval_count !== undefined &&
-    typeof value.prompt_eval_count !== "number"
-  ) {
-    return false;
-  }
-  if (value.eval_count !== undefined && typeof value.eval_count !== "number") {
-    return false;
-  }
-  if (value.message === undefined) return true;
-  if (!isRecord(value.message)) return false;
-  return (
-    (value.message.content === undefined || typeof value.message.content === "string") &&
-    (value.message.thinking === undefined || typeof value.message.thinking === "string")
-  );
+  return willStreamChatWith(streamingEnabled(), params);
 }
 
 export class OllamaProvider implements AIProvider {
@@ -387,8 +197,8 @@ export class OllamaProvider implements AIProvider {
 
   async testConnection(): Promise<ConnectionTestResult> {
     try {
-      const res = await this.fetchJson<TagsResponse>("/api/tags", undefined, 8000);
-      const count = res.models?.length ?? 0;
+      const res = await this.fetchJson<unknown>("/api/tags", undefined, 8000);
+      const count = parseOllamaTags(res).length;
       if (count === 0) {
         return {
           ok: true,
@@ -414,10 +224,12 @@ export class OllamaProvider implements AIProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    const tags = await this.fetchJson<TagsResponse>("/api/tags", undefined, 8000);
+    const tags = parseOllamaTags(
+      await this.fetchJson<unknown>("/api/tags", undefined, 8000)
+    );
 
     const infos: ModelInfo[] = [];
-    for (const entry of tags.models ?? []) {
+    for (const entry of tags) {
       const name = entry.name;
       // **一覧に出さないと分かったら `/api/show` を呼ばない。**
       // 新しい版の Ollama は `/api/tags` にも `capabilities` を入れるので、
@@ -462,33 +274,20 @@ export class OllamaProvider implements AIProvider {
 
   /** /api/show からコンテキスト長と対応機能を取得する */
   private async showModel(name: string): Promise<ModelInfo> {
-    const res = await this.fetchJson<ShowResponse>(
+    const res = await this.fetchJson<unknown>(
       "/api/show",
       { model: name },
       15000
     );
-
-    // model_info のキーは "gemma4.context_length" のようにアーキ名が前置される。
-    // モデルごとに変わるため、末尾一致で拾う。
-    let contextWindow = 4096;
-    const modelInfo = res.model_info ?? {};
-    for (const [key, value] of Object.entries(modelInfo)) {
-      if (key.endsWith(".context_length") && typeof value === "number") {
-        contextWindow = value;
-        break;
-      }
+    // 読み方（長さ・大きさ・対応機能・部品の内訳）は `core/ollamaChat.ts` の
+    // `parseOllamaShow`。モバイル版も同じ読み方をする
+    const shown = parseOllamaShow(res);
+    if (!shown) {
+      throw new AIError("Ollamaから形式が不正な応答が返りました。", "bad_response");
     }
-
-    const parameterSize = res.details?.parameter_size ?? null;
-
-    /*
-      **「大きいけれど速い型」かどうかも、ここで拾う**（`core/modelExperts.ts`）。
-
-      同じ `model_info` に入っている（`gemma4.expert_count` など）ので、
-      往復は増えない。取れないモデルでは undefined のままにする——
-      **「部品を分けていない」と言い切らない**（分からないのとは違う）。
-    */
-    const experts = readExpertCounts(modelInfo);
+    const contextWindow = shown.contextLength;
+    const parameterSize = shown.parameterSize;
+    const experts = shown.experts;
 
     return {
       id: name,
@@ -513,11 +312,9 @@ export class OllamaProvider implements AIProvider {
         configuredNumCtx()
       ),
       parameterSize,
-      capabilities: res.capabilities ?? [],
+      capabilities: shown.capabilities,
       // 写真を読めるか（設計書6.117.4）。申告が無ければ「分からない」のまま
-      ...(res.capabilities && res.capabilities.length > 0
-        ? { imageInput: res.capabilities.includes("vision") }
-        : {}),
+      ...(shown.imageInput !== undefined ? { imageInput: shown.imageInput } : {}),
       tier: inferTier(parameterSize, "ollama"),
       // 取れた行にだけ置く。`undefined` を常に置くと、写しを作る側
       // （LM Studioの `describe`）が「持っている」と読み違える
@@ -605,41 +402,38 @@ export class OllamaProvider implements AIProvider {
     //
     // **出力の見込みは呼び出し側にしか分からない**（あらすじは短く、抽出は
     // 長い）。渡されていればそれを使い、無ければ多めの既定で確保する
-    const numCtx =
-      params.numCtx ??
-      // **作者の指定は、ここ1か所で受ける**（設計書6.58）。
-      // 以前は誤字脱字・抽出・設定パネルの3か所が自前で
-      // `novelai.ollama.numCtx` を読んでおり、**残る14の機能では
-      // 指定が効いていなかった**。同じ設定が機能によって効いたり
-      // 効かなかったりするのは、作者から見て理由が無い（6.23と同じ形）
-      configuredNumCtx() ??
-      contextSizeForPrompt({
-        promptChars: params.systemPrompt.length + params.userPrompt.length,
-        /*
-          **見込み → 実上限 → 既定**の順で読む（設計書6.77の第2段）。
+    // **作者の指定は、ここ1か所で受ける**（設計書6.58）。
+    // 以前は誤字脱字・抽出・設定パネルの3か所が自前で
+    // `novelai.ollama.numCtx` を読んでおり、**残る14の機能では
+    // 指定が効いていなかった**。同じ設定が機能によって効いたり
+    // 効かなかったりするのは、作者から見て理由が無い（6.23と同じ形）
+    const configured = configuredNumCtx();
+    // 呼び出し側か作者が決めていれば、モデル情報（`/api/show`）も台帳も
+    // 引かない（往復を増やさない。従来の `??` の短絡と同じ）
+    const fixed = params.numCtx ?? configured;
+    /*
+      決め方（呼び出し側 → 作者の設定 → 送る文字列からの見積もり。出力の
+      見込みは 見込み → 実上限 → 既定）は `core/ollamaChat.ts` の
+      `decideNumCtx`。モバイル版も同じ決め方をする。
 
-          確保に使うのは `plannedOutputTokens`（`min(設定, 実測 ?? 8,192)`）
-          である。実上限（`maxOutputTokens`）のほうは、測っていないモデルでは
-          設定値そのもの（既定16,384）なので、こちらで確保すると `num_ctx` が
-          倍近くに育ち、非力な機械のメモリを食う——6.58.2で避けた副作用が
-          そのまま戻る。
-
-          実上限へ落ちるのは、見込みを渡してこない呼び出し（独り言の200など）
-          のためである。どちらも無ければ従来どおり `OUTPUT_RESERVE_TOKENS`。
-        */
-        outputTokens:
-          params.plannedOutputTokens ??
-          params.maxOutputTokens ??
-          OUTPUT_RESERVE_TOKENS,
-        contextWindow:
-          (await this.getModel(params.model))?.contextWindow ??
-          UNKNOWN_CONTEXT_WINDOW,
-        // **チャンクを決めたのと同じ台帳を見る**（設計書6.77）。確保する
-        // 長さだけ当て推量のままだと、実測で組んだプロンプトに対して
-        // num_ctx が倍近く育ち、非力な機械のメモリを食う。
-        // 実測が無ければ `resolveTokensPerChar` が従来の 0.7 を返す
-        measured: modelTuning(this.id, params.model),
-      });
+      **チャンクを決めたのと同じ台帳を見る**（設計書6.77）。確保する
+      長さだけ当て推量のままだと、実測で組んだプロンプトに対して
+      num_ctx が倍近く育ち、非力な機械のメモリを食う。
+      実測が無ければ `resolveTokensPerChar` が従来の 0.7 を返す
+    */
+    const numCtx = decideNumCtx({
+      promptChars: params.systemPrompt.length + params.userPrompt.length,
+      callerNumCtx: params.numCtx,
+      configuredNumCtx: configured,
+      contextWindow:
+        fixed === undefined
+          ? (await this.getModel(params.model))?.contextWindow
+          : undefined,
+      plannedOutputTokens: params.plannedOutputTokens,
+      maxOutputTokens: params.maxOutputTokens,
+      outputReserve: OUTPUT_RESERVE_TOKENS,
+      measured: fixed === undefined ? modelTuning(this.id, params.model) : undefined,
+    });
 
     // **どの長さで確保したかを残す。** これが記録に無かったせいで、
     // 「抽出中にコンソールが一瞬ずつ何度も出る」という報告（2026-08-30）の
@@ -661,85 +455,63 @@ export class OllamaProvider implements AIProvider {
       }字）`
     );
 
-    const options: Record<string, unknown> = {
-      temperature: params.temperature,
-      /*
-        **`num_predict` は送らない。出力に上限を掛けない**
-        （作者の判断、2026-09-01。設計書6.58.2）。
-
-        ほかの5つのプロバイダは `novelai.maxOutputTokens` を送信時の
-        上限として渡すが、**Ollamaにだけは渡さない**。これは書き忘れでは
-        なく、設定の説明にも「Ollamaへは送りません」と書いてある。
-
-        **上限を掛けると、長い応答が途中で切れる。** 抽出の応答はJSONで、
-        途中で切れると解析できず**そのチャンクは丸ごと捨てられる**
-        （呼び出し1回ぶんが無駄になる）。手元のOllamaは呼ぶだけなら
-        無料なので、クラウドのように「切ってでも節約する」理由が無い。
-
-        `maxOutputTokens` は**確保するコンテキスト長の計算にだけ**使う
-        （上の `numCtx`）。応答用に空けておく分であって、上限ではない。
-
-        **測定だけは例外**（設計書6.65.14の4）。「書ける量」の測定
-        （`features/measureContext.ts` の `measureOutputLimit`）は、
-        設定値を超えて書けても測定の役には立たないうえ、繰り返しに崩れた
-        モデルを待ち続ける害のほうが大きい。呼び出し側が
-        `capOutputTokens: true` を立てたときだけ、下で `num_predict` を足す。
-
-        **もう1つの例外：暴走の歯止め**（2026-10-08）。測って要る量が
-        分かっている機能だけ、その見込みを送る（`resolveFeatureOutputCap`
-        に理由。設定値の16,384は送らない）。見込みの無い機能・一度切れた
-        機能は、これまでどおり上限なしで動く。
-      */
-      // これを指定しないとOllamaは既定の短いコンテキストで動き、
-      // 入力が黙って切り捨てられる。長文処理では必須。
-      num_ctx: numCtx,
-      ...(numBatch !== undefined ? { num_batch: numBatch } : {}),
-    };
-    if (params.capOutputTokens && params.maxOutputTokens !== undefined) {
-      options.num_predict = params.maxOutputTokens;
-    } else {
-      const cap = resolveFeatureOutputCap(
-        this.id,
-        params.model,
-        params.meta?.feature
-      );
-      if (cap !== undefined) options.num_predict = cap;
-    }
-    const numPredict =
-      typeof options.num_predict === "number" ? options.num_predict : undefined;
-
-    const body: Record<string, unknown> = {
-      model: params.model,
-      stream: false,
-      messages: [
-        { role: "system", content: params.systemPrompt },
-        // 写真があれば `images` に載せる（設計書6.117。無ければ従来どおり）
-        ollamaUserMessage(params.userPrompt, params.images),
-      ],
-      options,
-    };
-
-    if (params.jsonSchema) {
-      // Ollamaの構造化出力。スキーマを渡すとJSON形式を強制できる
-      body.format = params.jsonSchema;
-    }
     /*
-      **道具（tool）の定義**（`ai/types.ts` の `tools`）。
+      **`num_predict` は送らない。出力に上限を掛けない**
+      （作者の判断、2026-09-01。設計書6.58.2）。
 
-      `format`（JSONスキーマの強制）と**同時に渡せる**ことは素の Ollama で
-      確かめてある。**空の配列は送らない**——「道具は無い」と明示する意味は
-      無く、渡し忘れと区別が付かない送り方をモデルに見せる理由も無い。
+      ほかの5つのプロバイダは `novelai.maxOutputTokens` を送信時の
+      上限として渡すが、**Ollamaにだけは渡さない**。これは書き忘れでは
+      なく、設定の説明にも「Ollamaへは送りません」と書いてある。
+
+      **上限を掛けると、長い応答が途中で切れる。** 抽出の応答はJSONで、
+      途中で切れると解析できず**そのチャンクは丸ごと捨てられる**
+      （呼び出し1回ぶんが無駄になる）。手元のOllamaは呼ぶだけなら
+      無料なので、クラウドのように「切ってでも節約する」理由が無い。
+
+      `maxOutputTokens` は**確保するコンテキスト長の計算にだけ**使う
+      （上の `numCtx`）。応答用に空けておく分であって、上限ではない。
+
+      **測定だけは例外**（設計書6.65.14の4）。「書ける量」の測定
+      （`features/measureContext.ts` の `measureOutputLimit`）は、
+      設定値を超えて書けても測定の役には立たないうえ、繰り返しに崩れた
+      モデルを待ち続ける害のほうが大きい。呼び出し側が
+      `capOutputTokens: true` を立てたときだけ `num_predict` を足す。
+
+      **もう1つの例外：暴走の歯止め**（2026-10-08）。測って要る量が
+      分かっている機能だけ、その見込みを送る（`resolveFeatureOutputCap`
+      に理由。設定値の16,384は送らない）。見込みの無い機能・一度切れた
+      機能は、これまでどおり上限なしで動く。
     */
-    if (params.tools && params.tools.length > 0) {
-      body.tools = params.tools;
-    }
+    const numPredict =
+      params.capOutputTokens && params.maxOutputTokens !== undefined
+        ? params.maxOutputTokens
+        : resolveFeatureOutputCap(this.id, params.model, params.meta?.feature);
+
     // **流すか切るかを、思考の判定より先に決める。** 同じ式を2回書くと、
     // 片方だけ直したときに「流しているのに思考は切ったまま」へ戻る
     const streaming = willStreamChat(params);
-    const think = thinkOptionFor(params, streaming);
-    if (think !== undefined) {
-      body.think = think;
-    }
+
+    /*
+      送る中身の組み立ては `core/ollamaChat.ts` の `buildOllamaChatBody`
+      （モバイル版と同じ部品。`num_ctx` の明示・`format` にスキーマ・`think`）。
+
+      **道具（tool）の定義**（`ai/types.ts` の `tools`）は、`format`（JSON
+      スキーマの強制）と**同時に渡せる**ことを素の Ollama で確かめてある。
+    */
+    const body = buildOllamaChatBody({
+      model: params.model,
+      system: params.systemPrompt,
+      user: params.userPrompt,
+      images: params.images,
+      schema: params.jsonSchema,
+      temperature: params.temperature,
+      numCtx,
+      numBatch,
+      numPredict,
+      think: thinkOptionFor(params, streaming),
+      tools: params.tools,
+      stream: false,
+    });
 
     const first = await this.sendChat(body, params, streaming);
     // 道具だけが返ったときの受け（1往復まで）。受け口が無ければ undefined
@@ -747,20 +519,19 @@ export class OllamaProvider implements AIProvider {
     const res = second ?? first;
 
     /*
-      **同じ要素の繰り返しを、切り戻して閉じる**（2026-10-10）。流す道は
-      途中で止めた位置を持ってくる。流さない道（設定で切った作者）は上限まで
-      待つしかないが、上限で切れた答えから同じ形で救う
+      **後始末（繰り返しの救い・バイト表記の復元・切れた見分け）は
+      `core/ollamaChat.ts` の `finishOllamaChat`**（モバイル版と同じ判定）。
+      ログの文と並びはここで決める（繰り返し → 上限での打ち切り → バイト表記）
     */
-    const received = res.message?.content ?? "";
-    const repetition = salvageRepeatedElements(res, received);
-    if (repetition.stop) {
-      const message = repetition.salvaged
-        ? repetitionStopMessage(repetition.stop)
-        : `AIが同じ指摘を繰り返したため、${repetition.stop.stoppedAt}件目で受け取りを止めましたが、` +
-          "それまでの答えを閉じられませんでした。";
+    const outcome = finishOllamaChat(res);
+    const repetitionLine = repetitionNote(
+      outcome.repetitionStop,
+      outcome.repetitionSalvaged
+    );
+    if (repetitionLine !== undefined) {
       // **作品のログへ書く**（0.101.15 と同じ理由。待っているあいだに作者が
       // 別の作品を開いても、始めた作品の記録に残す）
-      aiCallLog(params.meta).line(message);
+      aiCallLog(params.meta).line(repetitionLine);
     }
 
     /*
@@ -777,7 +548,7 @@ export class OllamaProvider implements AIProvider {
       res.done_reason === "length" &&
       numPredict !== undefined &&
       res.eval_count !== undefined &&
-      !repetition.salvaged
+      !outcome.repetitionSalvaged
     ) {
       aiCallLog(params.meta).line(
         `Ollama：出力が上限（${numPredict} トークン）に達したので打ち切りました` +
@@ -787,17 +558,9 @@ export class OllamaProvider implements AIProvider {
       );
     }
 
-    // 珍しい漢字が `<0xE5><0x9B><0xAE>` のようなバイト表記のまま
-    // 返ることがある（実データで「囮」がそうなっていた）。
-    // ここで戻さないと、そのまま資料ファイルへ保存されてしまう
-    const raw = repetition.salvaged ?? received;
-    const text = decodeByteFallback(raw);
-    const repaired = countByteFallback(raw);
-    if (repaired > 0) {
-      aiCallLog(params.meta).line(
-        `バイト表記のまま返った文字を ${repaired} 箇所戻しました。`
-      );
-    }
+    const repairLine = byteRepairNote(outcome.repairedBytes);
+    if (repairLine !== undefined) aiCallLog(params.meta).line(repairLine);
+    const text = outcome.text;
     if (!text.trim()) {
       throw new AIError(
         "AIから空の応答が返りました。",
@@ -808,7 +571,7 @@ export class OllamaProvider implements AIProvider {
 
     return {
       text,
-      thinking: res.message?.thinking,
+      thinking: outcome.thinking,
       usage: {
         // **往復したぶんは足す**（送った量の記録は、実際に呼んだ回数ぶん
         // 出す）。内訳の時間は最後の回のものを使う——2回ぶんの合計にすると、
@@ -819,25 +582,20 @@ export class OllamaProvider implements AIProvider {
         outputTokens:
           (first.eval_count ?? 0) + (second ? (second.eval_count ?? 0) : 0),
         // 読み込みと書き出しの内訳。押す前の目安に使う（設計書6.8.19）
-        ...durationUsage(res),
+        ...(outcome.inputDurationMs !== undefined
+          ? { inputDurationMs: outcome.inputDurationMs }
+          : {}),
+        ...(outcome.outputDurationMs !== undefined
+          ? { outputDurationMs: outcome.outputDurationMs }
+          : {}),
       },
       /*
         **救えた回は「切り詰め」にしない。** 機能の側は切り詰めの印を見ると
         解析せずに失敗へ数える（`checkTypos.ts` など10を超える機能）。
         救えなかった回は、これまでどおり途中で切れた応答として渡す
       */
-      truncated: repetition.salvaged
-        ? false
-        : res.done_reason === "length" || repetition.stop !== undefined,
-      ...(repetition.stop && repetition.salvaged
-        ? {
-            stoppedEarly: {
-              reason: "repetition" as const,
-              stoppedAt: repetition.stop.stoppedAt,
-              kept: repetition.stop.kept,
-            },
-          }
-        : {}),
+      truncated: outcome.truncated,
+      ...(outcome.stoppedEarly ? { stoppedEarly: outcome.stoppedEarly } : {}),
       elapsedMs: Date.now() - started,
     };
   }
@@ -853,8 +611,8 @@ export class OllamaProvider implements AIProvider {
     body: Record<string, unknown>,
     params: GenerateParams,
     streaming: boolean
-  ): Promise<ChatResponse> {
-    let res: ChatResponse;
+  ): Promise<OllamaChatResponse> {
+    let res: OllamaChatResponse;
     try {
       /*
         **流して受け取る道**（設計書6.63.1）。0.42.0 から配布版でも通る
@@ -876,7 +634,7 @@ export class OllamaProvider implements AIProvider {
             aiCallLog(params.meta),
             params.stopWhen
           )
-        : await this.fetchJson<ChatResponse>(
+        : await this.fetchJson<OllamaChatResponse>(
             "/api/chat",
             body,
             this.requestTimeoutMs(params.model),
@@ -887,12 +645,12 @@ export class OllamaProvider implements AIProvider {
       throw new AIError(String(e), "unknown");
     }
 
-    if (!isChatResponse(res)) {
+    if (!isOllamaChatResponse(res)) {
       throw new AIError("Ollamaから形式が不正な応答が返りました。", "bad_response");
     }
 
     if (res.error) {
-      if (/not found|no such model/i.test(res.error)) {
+      if (isModelNotFoundError(res.error)) {
         throw new AIError(
           `モデル「${params.model}」が見つかりません。`,
           "model_not_found",
@@ -917,11 +675,11 @@ export class OllamaProvider implements AIProvider {
    * @returns 2回目の応答。往復しなかったときは `undefined`
    */
   private async answerToolCalls(
-    first: ChatResponse,
+    first: OllamaChatResponse,
     body: Record<string, unknown>,
     params: GenerateParams,
     streaming: boolean
-  ): Promise<ChatResponse | undefined> {
+  ): Promise<OllamaChatResponse | undefined> {
     // **受け口を渡されたときだけ往復する**（渡さなければ従来どおり）。
     // 本文が返っているなら、道具を呼んでいても受ける必要は無い
     if (!params.onToolCall) return undefined;
@@ -986,7 +744,7 @@ export class OllamaProvider implements AIProvider {
    * `/api/chat` を**流しながら**受け取る（設計書6.63.1。0.42.0 から配布版でも通る。設定 `novelai.ollama.streaming` で切れる）。
    *
    * 受け取った断片を `ollamaStream.ts` が組み立て、`stream:false` の
-   * 応答と同じ形（`ChatResponse`）にして返す。**呼ぶ側は違いを知らない。**
+   * 応答と同じ形（`OllamaChatResponse`）にして返す。**呼ぶ側は違いを知らない。**
    *
    * **待ち時間の扱いが変わる。** ヘッダーは即座に届くので「ヘッダー待ち」の
    * 上限には当たらない。代わりに、**最後の断片が届いてからの間**を
@@ -1008,7 +766,7 @@ export class OllamaProvider implements AIProvider {
     log: WorkLog = aiCallLog(undefined),
     /** 機能が決める、受け取りをやめる条件（`GenerateParams.stopWhen`） */
     stopWhen?: (content: string) => boolean
-  ): Promise<ChatResponse> {
+  ): Promise<OllamaChatResponse> {
     const deadlineMs = deadlineSpec?.ms;
     const controller = new AbortController();
     let abortSource: "caller" | "timeout" | "deadline" | undefined;
@@ -1206,21 +964,8 @@ export class OllamaProvider implements AIProvider {
             : "")
       );
 
-      return {
-        message: {
-          content: state.content,
-          // **道具だけを呼んだ手番は本文が空になる。** ここで落とすと、
-          // 呼ばれたこと自体が受け取る側へ伝わらない
-          ...(state.toolCalls ? { tool_calls: state.toolCalls } : {}),
-        },
-        done_reason: state.truncated ? "length" : "stop",
-        error: state.error,
-        eval_count: state.evalCount,
-        prompt_eval_count: state.promptEvalCount,
-        eval_duration: state.evalDuration,
-        prompt_eval_duration: state.promptEvalDuration,
-        ...(state.repetitionStop ? { repetitionStop: state.repetitionStop } : {}),
-      } as ChatResponse;
+      // 形を揃えるのは `core/ollamaChat.ts`（モバイル版が NDJSON を後から読むときも同じ形）
+      return streamedChatToResponse(state);
     } catch (error) {
       if (error instanceof AIError) throw error;
       const err = error as Error;
