@@ -378,6 +378,13 @@ async function launch(episodes: readonly FixtureEpisode[], options: LaunchOption
       "--skip-release-notes",
       "--disable-updates",
       "--new-window",
+      /*
+        **音を出さない**（作者の問い 2026-11-29「テスト中に音がなりますが」）。読み上げの E2E は作り物の
+        音声エンジンの音（440Hz・0.2秒）を WebView の AudioContext で鳴らす。Chromium の旗で出力だけを
+        消すので、再生そのもの（始まり・終わりの知らせ・時刻）は今のまま動き、見張る中身は変わらない。
+        VS Code は知らない旗を Chromium へそのまま渡す（次の語が旗なので、値として食われない）
+      */
+      "--mute-audio",
       // 窓が画面の外や裏にあっても、描くのと時計を止めさせない（下の keepOutOfTheWay）。
       // Windows は「隠れた窓」を見分けて描くのをやめるので、WebView の中が更新されなくなる
       "--disable-features=CalculateNativeWinOcclusion",
