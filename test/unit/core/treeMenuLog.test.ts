@@ -23,7 +23,7 @@ describe("treeMenuCommandsFrom", () => {
     const commands = treeMenuCommandsFrom(packageJson, "novelai.works");
 
     expect(commands.has("novelai.openPlotMode")).toBe(true);
-    // 話の行の「ここから章を始める」「この話の前に挿入」
+    // 話の行の「ここから新しい章」「この話の前に挿入」
     const menus = (packageJson as {
       contributes: { menus: Record<string, { command: string; when?: string }[]> };
     }).contributes.menus["view/item/context"];

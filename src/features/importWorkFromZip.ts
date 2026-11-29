@@ -139,7 +139,7 @@ export interface KnownSiteWork {
 
 /**
  * 訊かずに取り込むとき（作者の判断 2026-11-01「届いたバックアップは訊かずに取り込む」）。
- * 「未登録の自分の作品」の枠で［バックアップを取る］を押し、ダウンロードのフォルダーに
+ * 「未登録の自分の作品」の枠で［バックアップ作成］を押し、ダウンロードのフォルダーに
  * 届いたファイルだけに付ける（枠へ落とす・選ぶは作者の手なので、今までどおり確かめる）。
  */
 export interface UnattendedImport {
@@ -256,7 +256,7 @@ export async function importWorkFromZip(
   /*
     **バックアップの章立てを置く**（残課題 B7）。なろうの合本は章の題を持っているのに、
     受け渡しで落としていた。合本のままでは2つ目以降の章を置けないので、そのときは
-    「話ごとのファイルに分ける」で章が立つことを記録で伝える（`placeImportedChapters`）
+    「話ごとのファイル分割」で章が立つことを記録で伝える（`placeImportedChapters`）
   */
   const chapters = await placeImportedChapters(entry, inspection.outline);
 

@@ -15,7 +15,7 @@ import { logStep, useLogFile } from "../core/logger";
  *
  * **起きたこと**：0.120.0 までは「編集者として参加」の登録の時点（まだ作者モード）で、
  * 写しの `.gitignore` に `.aiwriter/cache/` を足していた（作者の `novelai.git.syncCache: true`
- * が送った `!.aiwriter/cache/` を、編集者の既定が打ち消そうとした）。「校閲を終えて返す」は
+ * が送った `!.aiwriter/cache/` を、編集者の既定が打ち消そうとした）。「校閲終了・返却」は
  * `.aiwriter/` しか記録しないので、この変更は**永久に未記録のまま**残り、開いたときの点検が
  * 「未記録があるので取り込まない」（`planHandoff` の `dirty`）で止まり続け、作者の採否が
  * 編集者の手元へ入らなかった。0.120.2 からは写しの `.gitignore` を書かない（`isEditorCopyFolder`）。

@@ -320,7 +320,7 @@ export class EditorMenuProvider implements vscode.TreeDataProvider<EditorMenuNod
         "下の手順と状態は、ここで選んだ作品に効く\n\n" +
         "・押すと、参加している作品から選び直せる"
     );
-    item.command = { command: EDITOR_WORK_COMMAND, title: "校閲する作品を選ぶ" };
+    item.command = { command: EDITOR_WORK_COMMAND, title: "校閲作品の選択" };
     return item;
   }
 
@@ -331,7 +331,7 @@ export class EditorMenuProvider implements vscode.TreeDataProvider<EditorMenuNod
     item.iconPath = new vscode.ThemeIcon("close");
     item.tooltip = new vscode.MarkdownString(
       "この作品の登録を解除する\n\n・取り寄せたフォルダーはそのまま残る\n\n" +
-        "・提案を返していなければ、先に「6. 校閲を終えて作者へ返す」"
+        "・提案を返していなければ、先に「6. 校閲終了・作者へ返却」"
     );
     if (work) {
       item.command = {

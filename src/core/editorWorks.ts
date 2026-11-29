@@ -27,7 +27,7 @@ export function isUnderEditingHome(folderPath: string): boolean {
  *
  * 1. 参加で登録した印（`joinedAsEditor`。0.127.7 から付く）
  * 2. 参加の置き場（`編集部/`）の下にある
- * 3. 編集用の写しの印がある（作者が「編集者へ渡す」で置く印。取り寄せた写しにそのまま入っている）
+ * 3. 編集用の写しの印がある（作者が「編集者へ受け渡し」で置く印。取り寄せた写しにそのまま入っている）
  * 4. 写しの印が読めない——決めきれないので出す
  */
 export function isJoinedWork(work: WorkEntry, copyMark: EditorCopyMark): boolean {

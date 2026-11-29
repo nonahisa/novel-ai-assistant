@@ -34,7 +34,7 @@ export interface MemoMarkerDef {
   detail?: string;
   /** 行の頭（空白のあと）がこれで始まればメモ。囲みは空（判定は別） */
   prefixes: readonly string[];
-  /** 「ここにメモを足す」で挿す字（前と後ろ）。中身は作者が打つ */
+  /** 「ここにメモを追加」で挿す字（前と後ろ）。中身は作者が打つ */
   insert: { prefix: string; suffix: string };
 }
 

@@ -37,7 +37,7 @@ import { keysForHost } from "../core/keyLabels";
  *   同じ照らし方）。保存していない変更があると、作者へ届く原稿と合わない
  */
 
-/** 何を置くか。`edit` は「直しを提案する」、`memo` は編集者モードの「ここにメモを足す」 */
+/** 何を置くか。`edit` は「直しを提案する」、`memo` は編集者モードの「ここにメモを追加」 */
 export type HandProposalKind = "edit" | "memo";
 
 /**
@@ -81,7 +81,7 @@ export async function proposeEditFromCommand(
 ): Promise<ProposeEditCommandOutcome> {
   if (!isEditorMode()) {
     void vscode.window.showInformationMessage(
-      "「修正を提案する」は、編集者モードで使う操作です。作者の環境では本文をそのまま直せます。"
+      "「修正提案」は、編集者モードで使う操作です。作者の環境では本文をそのまま直せます。"
     );
     return "notEditor";
   }
@@ -229,7 +229,7 @@ export async function proposeByHand(
   // 済んだ記録は、この作品のログへ（直前に触った作品へ流さない。0.81.4）
   useLogFile(work.folderPath);
   notifyDone(
-    `${path.basename(filePath)} ${line}行目に提案を置きました。「校閲を終えて返す」で作者へ届きます。`
+    `${path.basename(filePath)} ${line}行目に提案を置きました。「校閲終了・返却」で作者へ届きます。`
   );
   return true;
 }
@@ -247,7 +247,7 @@ async function askHandProposal(
 ): Promise<{ suggestion: string; reason: string } | undefined> {
   if (kind === "memo") {
     const memo = await askText({
-      title: "ここにメモを足す（編集者モード：本文には書かず、作者への提案として置きます）",
+      title: "ここにメモを追加（編集者モード：本文には書かず、作者への提案として置きます）",
       prompt: `「${quote(target)}」の行への意見・気づいたこと`,
       validateInput: (value) =>
         value.trim() === "" ? "作者へ伝えることを書いてください。" : undefined,
@@ -257,14 +257,14 @@ async function askHandProposal(
   }
 
   const suggestion = await askText({
-    title: "修正を提案する（1/2）：修正案",
+    title: "修正提案（1/2）：修正案",
     prompt: `「${quote(target)}」をどう直すか。空にすると、意見だけを送ります`,
     value: target,
   });
   if (suggestion === undefined) return undefined;
   const opinionOnly = suggestion === "" || suggestion === target;
   const reason = await askText({
-    title: "修正を提案する（2/2）：理由・意見",
+    title: "修正提案（2/2）：理由・意見",
     prompt: opinionOnly
       ? "作者へ伝える意見をひと言（修正案が無いので、こちらは必ず書いてください）"
       : "直す理由をひと言（空でも送れます）",

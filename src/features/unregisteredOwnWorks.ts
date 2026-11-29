@@ -55,10 +55,10 @@ import type { ImportOwnWorkAsNew } from "./ownWorkBackupImport";
  * 「未登録の自分の作品」の枠と、バックアップの受け渡し（作者の指示 2026-11-01。設計書6.99.8）。
  *
  * - 覚え（どの作品を枠に出すか）は `core/unregisteredOwnWorks.ts`。ここは保管庫へ書く口と、
- *   枠の3つの操作（［バックアップを取る］［ファイルから取り込む］［この作品を一覧に出さない］）
+ *   枠の3つの操作（［バックアップ作成］［ファイル取込］［この作品を一覧に出さない］）
  * - **待ちは、この窓が開いているあいだだけ**動く。保管庫には書かない（閉じたら止まる）
  * - ダウンロードのフォルダーを見る部品（Node の `fs`）は**動的 import**。ブラウザ版では
- *   ［バックアップを取る］そのものを隠す（設計書5.8.16）
+ *   ［バックアップ作成］そのものを隠す（設計書5.8.16）
  * - ZIP を読む部品も、取り込みが押されてから動的 import する（起動を重くしない）
  * - **届いたバックアップは訊かずに取り込む**（作者の判断 2026-11-01「全部自動で取り込めない
  *   ものでしょうか？」）。どの作品のものか1つに決まらない・同じ作品が登録済み・読めない・
@@ -443,7 +443,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
   }
 
   /**
-   * ［出さないにした作品を戻す］（見出しの右クリック）。出さないにした作品を並べ、
+   * ［非表示の作品の再表示］（見出しの右クリック）。出さないにした作品を並べ、
    * 選んだものの印を外す。何も選ばなければ変えない。
    * @param registered 登録済みの組（戻しても枠に出ないので並べない）
    */
@@ -479,7 +479,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
   }
 
   /**
-   * ［バックアップを取る］。サイトのバックアップの画面を開き、届くのを待つ（30分まで）。
+   * ［バックアップ作成］。サイトのバックアップの画面を開き、届くのを待つ（30分まで）。
    */
   async fetchBackup(entry: UnregisteredOwnWork): Promise<void> {
     useLogFile(undefined);
@@ -519,11 +519,11 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
       `「${label}」：${how}` +
         (waiting
           ? "ダウンロードのフォルダーに届いたら、そのまま取り込んで登録します（30分まで待ちます）。"
-          : "落とし終えたら、枠の［ファイルから取り込む］で選んでください。")
+          : "落とし終えたら、枠の［ファイル取込］で選んでください。")
     );
   }
 
-  /** ［ファイルから取り込む］（選ぶ画面） */
+  /** ［ファイル取込］（選ぶ画面） */
   async importFromPicker(entry: UnregisteredOwnWork): Promise<void> {
     const picked = await showBackupOpenDialog({
       canSelectFiles: true,
@@ -664,7 +664,7 @@ export class UnregisteredOwnWorks implements vscode.Disposable {
         this.stopWait(wait.entry, "expired");
         void vscode.window.showInformationMessage(
           `「${ownWorkLabel(wait.entry)}」のバックアップを30分待ちましたが、届きませんでした。` +
-            "落とし終えていれば、枠の［ファイルから取り込む］で選べます。"
+            "落とし終えていれば、枠の［ファイル取込］で選べます。"
         );
         return;
       }
@@ -889,7 +889,7 @@ export function ownWorkDropController(
   };
 }
 
-/** ［バックアップを取る］のコマンド（ブラウザ版の断りの文言を引くため） */
+/** ［バックアップ作成］のコマンド（ブラウザ版の断りの文言を引くため） */
 export const FETCH_OWN_WORK_BACKUP_COMMAND = "novelai.fetchOwnWorkBackup";
 
 /**

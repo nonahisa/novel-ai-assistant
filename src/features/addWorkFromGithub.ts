@@ -26,7 +26,7 @@ import { localRepositoryKeys, repositoryCloneUrl } from "../core/githubRepoList"
 
 export interface AddWorkFromGithubOptions {
   /**
-   * 取り寄せる URL。渡されたら URL の入力を省く（ほかの機械の作品の［取り寄せる］。
+   * 取り寄せる URL。渡されたら URL の入力を省く（ほかの機械の作品の［取り寄せ］。
    * 設計書5.5.11.1）。置き場所・フォルダー名・既にあるフォルダーでの中止はそのまま通る
    */
   url?: string;

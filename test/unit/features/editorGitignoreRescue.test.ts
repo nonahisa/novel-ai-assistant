@@ -17,7 +17,7 @@ import { ensureOnUseIgnoreRule, IME_READINGS_IGNORE_RULE } from "../../../src/co
  * まま、作者が送った採否が入らなかった。写しの `.gitignore` の末尾は、作者の
  * `novelai.git.syncCache: true` で `!.aiwriter/cache/`。編集者の既定（同期しない）は
  * 登録の時点（「編集者として参加」はまだ作者モード）で `.aiwriter/cache/` を足す。
- * 「校閲を終えて返す」は `.aiwriter/` しか記録しないので、この変更が永久に未記録で残り、
+ * 「校閲終了・返却」は `.aiwriter/` しか記録しないので、この変更が永久に未記録で残り、
  * 開いたときの点検が「未記録があるので取り込まない」で止まり続けた。
  *
  * 本物のファイルシステムで、作者の写しと同じ形の `.gitignore` を置いて確かめる。

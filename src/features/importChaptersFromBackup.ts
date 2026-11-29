@@ -173,7 +173,7 @@ export async function importChaptersFromHelper(deps: ChapterImportDeps): Promise
  *
  * **合本のままでは章の2つ目以降を置けない**（章立てはファイルしか指せない。6.66.4）。
  * なろう・アルファポリスの取り込みは合本1つを置くので、章が2つ以上あれば
- * 立てずに、「話ごとのファイルに分ける」で章が立つことを伝える（分ける操作が
+ * 立てずに、「話ごとのファイル分割」で章が立つことを伝える（分ける操作が
  * 同じ見出しから章を立てる。`collectedSections.ts` の `planSplitSections`）。
  * 取り込みで勝手に分けないのは、取り込みが原稿を1文字も変えずに置く約束だから（6.66.5）。
  *
@@ -210,7 +210,7 @@ export async function placeImportedChapters(
         created: 0,
         note:
           `章の見出しが${plan.count}個あります。全話が1つのファイルに入っているため、章立てはまだ立てていません。` +
-          keysForHost("作品一覧でそのファイルを右クリックして「話ごとのファイルに分ける」を選ぶと、分けるときに章も立ちます。"),
+          keysForHost("作品一覧でそのファイルを右クリックして「話ごとのファイル分割」を選ぶと、分けるときに章も立ちます。"),
       };
     }
     // 題だけが違う話（titleByNumber）も、ここでは訊けないので立てない。
@@ -571,7 +571,7 @@ async function chooseChapters(
   switch (plan.kind) {
     case "none":
       void vscode.window.showInformationMessage(
-        keysForHost("章の見出しが見つかりませんでした。章は作品一覧の右クリック「ここから章を始める」で付けられます。")
+        keysForHost("章の見出しが見つかりませんでした。章は作品一覧の右クリック「ここから新しい章」で付けられます。")
       );
       return undefined;
     case "same":

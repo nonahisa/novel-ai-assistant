@@ -164,7 +164,7 @@ async function handleMessage(message: ScheduleMessage, deps: SchedulePanelDeps):
       if (
         !(await confirmRun(
           "このスケジュールを消しますか？ 段の済み・メモも消えます" +
-            "（設定/スケジュール.json から外します。同期していれば「過去の版に戻す」で戻せます）。",
+            "（設定/スケジュール.json から外します。同期していれば「復元」で戻せます）。",
           "消す",
           { kind: "warning", work }
         ))

@@ -265,7 +265,7 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   deps.monitor.notifyRepositoryChanged?.();
 
   await report(outcomes, plans, deps.autoResend ?? readAutoResendSettings().enabled !== false, skippedNote);
-  // ほかの置き場を同期した回でも、届かなかった置き場には［この作品の編集を終える］を出す
+  // ほかの置き場を同期した回でも、届かなかった置き場には［この作品の編集終了］を出す
   showFetchTroubles(deps, plans);
 }
 
@@ -1085,14 +1085,14 @@ function nextSteps(
   // 編集者モードで分かれた置き場は、計画の段で外す（`planReceiveOnly` の
   // `editor_diverged`）ので結果を持たない。結果だけを見ていると、知らせにボタンが
   // 1つも付かなかった（0.122.0 の実機確認の項目）。結果を先に見て、無ければ計画から拾う
-  // ——両方から足すと、同じ［校閲を終えて返す］が2つ並ぶ
+  // ——両方から足すと、同じ［校閲終了・返却］が2つ並ぶ
   const divergedPlan =
     outcomes.find((one) => one.diverged)?.plan ??
     plans.find((plan) => plan.skip === "editor_diverged");
   const diverged = divergedPlan?.target;
   if (divergedPlan && diverged) {
     // **編集者モード（受け取るだけ）では合わせる画面へ渡さない**（作者の判断
-    // 2026-11-02）。合わせるのは作者で、編集者は「校閲を終えて返す」で返す
+    // 2026-11-02）。合わせるのは作者で、編集者は「校閲終了・返却」で返す
     steps.push(
       divergedPlan.receiveOnly
         ? {

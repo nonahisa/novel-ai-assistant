@@ -14,7 +14,7 @@ import { editorStepLabel } from "./stepDefs";
  * VS Code に依らない（単体テストで文をそのまま確かめる）。
  */
 
-/** 「編集者メニューの「6. 校閲を終えて作者へ返す」」 */
+/** 「編集者メニューの「6. 校閲終了・作者へ返却」」 */
 function returnStepPlace(): string {
   return `${MENU_SECTION_NAMES.editorMenu}の「${editorStepLabel("return")}」`;
 }

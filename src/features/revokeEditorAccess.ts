@@ -140,7 +140,7 @@ export async function revokeEditorAccessFlow(
         useLogFile(work.folderPath);
         logFailure("連携の解除を編集用リポジトリへ送る", { 作品: work.title, 詳細: sent.detail });
         void vscode.window.showWarningMessage(
-          "解除の記録を編集用リポジトリへ送れませんでした。あとで「編集者へ渡す」を押すと送れます。" +
+          "解除の記録を編集用リポジトリへ送れませんでした。あとで「編集者へ受け渡し」を押すと送れます。" +
             `（${sent.detail}）`
         );
       }

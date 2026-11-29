@@ -265,7 +265,7 @@ describe("既にある作品へ、章立てだけを取り込む計画", () => {
     }));
     const plan = planChapterImport({ outline: outline(), locals, existing: [] });
     expect(plan.kind).toBe("insideCollected");
-    expect(describeChapterImportPlan(plan).join("\n")).toContain("話ごとのファイルに分ける");
+    expect(describeChapterImportPlan(plan).join("\n")).toContain("話ごとのファイル分割");
   });
 
   it("章の見出しが1つも無ければ none、章立てを読めなければ unreadable", () => {

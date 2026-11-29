@@ -11,7 +11,7 @@ import type { EditorProgressFacts } from "../../../src/core/editorProgress";
  * - 編集者モードでは簡単ステップメニューに何も並べず、横の枠の一番上の編集者メニューが手順を持つ
  *   （作者モードの並びは何も変えない）
  * - 編集者メニューは、作品（切り替え）・この作品の編集を終える・招待から作品を追加・状態の行・手順1〜7・
- *   ヘルプ・作者モードへ戻る の順
+ *   ヘルプ・作者モードへ切替 の順
  * - 手順に並べる操作は、編集者モードで押せる操作だけ
  */
 
@@ -115,7 +115,7 @@ describe("簡単ステップメニューは、作者モードの並びを変え�
   });
 
   test("開閉の覚えは、作者の段の名前だけを残す", () => {
-    const restored = restoreExpandedSteps(["3. 機械に探させる", "1. 作品登録", "消えた段"]);
+    const restored = restoreExpandedSteps(["3. 機械による検出", "1. 作品登録", "消えた段"]);
     expect([...restored]).toEqual(["1. 作品登録"]);
   });
 });
@@ -123,13 +123,13 @@ describe("簡単ステップメニューは、作者モードの並びを変え�
 describe("編集者メニューの手順の定義", () => {
   test("手順は上から順に7つ", () => {
     expect(EDITOR_STEP_DEFS.map((def) => def.label)).toEqual([
-      "1. 作者の最新の原稿を受け取る",
-      "2. 校閲する話を選ぶ",
-      "3. 機械に探させる",
-      "4. 直しを提案する・メモ（意見）を書く",
-      "5. 置いた提案を見直す",
-      "6. 校閲を終えて作者へ返す",
-      "7. 作者の採否を見る",
+      "1. 最新原稿の受け取り",
+      "2. 校閲範囲の選択",
+      "3. 機械による検出",
+      "4. 修正提案・メモ（意見）",
+      "5. 置いた提案の見直し",
+      "6. 校閲終了・作者へ返却",
+      "7. 作者の採否",
     ]);
   });
 
@@ -183,13 +183,13 @@ describe("編集者メニューの手順の定義", () => {
 });
 
 describe("編集者メニューの並び", () => {
-  test("作品・編集を終える・招待から作品を追加・状態の行・手順1〜7・ヘルプ・作者モードへ戻る", async () => {
+  test("作品・編集を終える・招待から作品を追加・状態の行・手順1〜7・ヘルプ・作者モードへ切替", async () => {
     mode = "editor";
     const menu = editorMenu([work("a", "氷の街")]);
     const nodes = await menu.getChildren();
     const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
     expect(labels[0]).toBe("作品：氷の街");
-    expect(labels[1]).toBe("この作品の編集を終える");
+    expect(labels[1]).toBe("この作品の編集終了");
     expect(labels[2]).toBe("招待から作品を追加");
     expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual([
       "校閲中の話",
@@ -198,7 +198,7 @@ describe("編集者メニューの並び", () => {
       "受け取り",
     ]);
     expect(labels.slice(7, 14)).toEqual(EDITOR_STEP_DEFS.map((def) => def.label));
-    expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ戻る"]);
+    expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ切替"]);
   });
 
   test("作品がまだ無いときは「招待から作品を追加」だけを一番上に出し、手順は押せない", async () => {
@@ -209,7 +209,7 @@ describe("編集者メニューの並び", () => {
     expect(labelOf(first)).toBe("招待から作品を追加");
     expect(first.command?.command).toBe(EDITOR_JOIN_COMMAND);
     const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
-    expect(labels).not.toContain("この作品の編集を終える");
+    expect(labels).not.toContain("この作品の編集終了");
     expect(labels.some((label) => label.startsWith("作品："))).toBe(false);
     const range = nodes.find((node) => node.type === "step" && node.def.key === "range");
     expect(range && menu.getTreeItem(range).command).toBeUndefined();
@@ -226,7 +226,7 @@ describe("編集者メニューの並び", () => {
     mode = "editor";
     const menu = editorMenu([work("a", "氷の街"), work("b", "砂の塔")]);
     const nodes = await menu.getChildren();
-    expect(labelOf(menu.getTreeItem(nodes[0]))).toBe("作品を選ぶ");
+    expect(labelOf(menu.getTreeItem(nodes[0]))).toBe("作品選択");
     const range = nodes.find((node) => node.type === "step" && node.def.key === "range");
     if (!range) throw new Error("手順2が無い");
     const item = menu.getTreeItem(range);
@@ -234,7 +234,7 @@ describe("編集者メニューの並び", () => {
     expect(String(item.description)).toContain(EDITOR_SELECT_HINT);
   });
 
-  test("選んだ作品を「この作品の編集を終える」へ渡す（登録の解除）", async () => {
+  test("選んだ作品を「この作品の編集終了」へ渡す（登録の解除）", async () => {
     mode = "editor";
     const menu = editorMenu([work("a", "氷の街"), work("b", "砂の塔")], "b");
     const item = menu.getTreeItem({ type: "endWork" });
@@ -274,8 +274,8 @@ describe("編集者メニューの並び", () => {
     if (!propose) throw new Error("手順4が無い");
     const children = await menu.getChildren(propose);
     expect(children.map((node) => labelOf(menu.getTreeItem(node)))).toEqual([
-      "修正を提案する",
-      "ここにメモ（意見）を足す",
+      "修正提案",
+      "ここにメモ（意見）を追加",
     ]);
   });
 });

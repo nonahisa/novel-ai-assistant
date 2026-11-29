@@ -872,7 +872,7 @@ describe("シーンメモの見え方", () => {
   });
 
   it("右クリックの品書きに、メモを足す・横に開くがある", () => {
-    expect(code).toContain('add("ここにメモを足す"');
+    expect(code).toContain('add("ここにメモを追加"');
     expect(code).toContain('add("校正・メモパネルを開く"');
     expect(code).toContain('type: "addMemo", line: menuCaretLine()');
     expect(code).toContain('type: "openMemos"');
@@ -960,7 +960,7 @@ describe("読み上げ", () => {
    * うっかり空白を打つと、**一文がまるごと空白1字に置き換わる**——原稿が
    * 壊れる。焦点を動かすのも駄目で、selectionchange が飛んで
    * カーソルの記憶（lastCaret）が読み上げ位置へずれ、あとの
-   * 「ここにメモを足す」が作者の居た場所に刺さらない。
+   * 「ここにメモを追加」が作者の居た場所に刺さらない。
    */
   it("打つ面の追従で、選択とカーソルに触らない", () => {
     const block = code.slice(code.indexOf("const aloudToggle"));

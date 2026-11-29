@@ -217,7 +217,7 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     await put(editor, PROPOSALS, '{"kind":"proposal","id":"e1"}\n');
     await put(editor, LOCKS, '{"kind":"release","file":"本文/001.txt","holderKind":"editor","time":"2026-10-28T12:00:00.000Z"}\n');
 
-    const failure = await publishLedger(editorWork, "校閲を終えて返す", runGit);
+    const failure = await publishLedger(editorWork, "校閲終了・返却", runGit);
 
     expect(failure).toBeUndefined();
     const shared = await git(base, "--git-dir", remote, "show", "main:.aiwriter/proposals/proposals.jsonl");

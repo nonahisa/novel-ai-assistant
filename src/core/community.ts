@@ -53,7 +53,7 @@ function pastePathKeys(platform: string | undefined): string {
  */
 export function bugReportSteps(platform: string | undefined): string[] {
   return [
-    "1. #不具合報告 で /不具合を報告 と打つ",
+    "1. #不具合報告 で /不具合報告 と打つ",
     "2. 「添付」の欄を押す",
     `3. ファイルを選ぶ画面で、${pastePathKeys(platform)}`,
     "4. Enter で送り、［入力窓を開く］を押す",

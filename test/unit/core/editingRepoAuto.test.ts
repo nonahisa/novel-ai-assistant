@@ -49,7 +49,7 @@ describe("採否を決め終えたら自動で送り返すか", () => {
   });
 });
 
-describe("校閲を終えて返すときの、本文の未記録の検査", () => {
+describe("校閲終了・返却ときの、本文の未記録の検査", () => {
   test("台帳（.aiwriter）の変更だけなら、外には何も無い", () => {
     expect(
       changesOutsideLedger([

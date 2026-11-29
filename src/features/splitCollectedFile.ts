@@ -307,7 +307,7 @@ async function planSectionsForSplit(
  * 決めておいた章を台帳へ書く。戻りは作者への一言（書くものが無ければ null）。
  *
  * **書けなくても分割は成り立っている**ので、止めずに伝える。章は
- * あとから作品一覧の右クリック（「ここから章を始める」）で付けられる。
+ * あとから作品一覧の右クリック（「ここから新しい章」）で付けられる。
  */
 async function saveSections(
   store: ChapterStore,

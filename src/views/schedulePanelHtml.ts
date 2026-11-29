@@ -167,7 +167,7 @@ header h1 { font-size: 14px; margin: 0 8px 0 0; }
   <button id="toToday">今日へ</button>
   <label><input type="checkbox" id="showFinished"> 済んだ作品も見る</label>
   <button id="exportIcs" title="締切・発売日・連載開始日と、手で入れた期日だけを .ics に書き出します（Google カレンダーへ取り込めます）">カレンダーへ書き出す</button>
-  <button id="importHolidays" title="押したときだけ祝日の一覧を取りに行きます。ふだんは拡張機能に入っている一覧を使います">祝日を取り込む</button>
+  <button id="importHolidays" title="押したときだけ祝日の一覧を取りに行きます。ふだんは拡張機能に入っている一覧を使います">祝日取込</button>
   <button id="workloadSettings" title="平日・土日・祝日にどれだけ進むか、作業が重なったときの損">作業量の設定</button>
   <span class="workload" id="workload"></span>
   <span class="legend">

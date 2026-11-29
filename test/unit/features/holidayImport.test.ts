@@ -5,7 +5,7 @@ import { answerConfirms, type ConfirmPicker } from "../support/confirmPicker";
 import { FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 
 /**
- * 「祝日を取り込む」（設計書6.111.12。実機確認リスト 0.83.6）。
+ * 「祝日取込」（設計書6.111.12。実機確認リスト 0.83.6）。
  *
  * 作者の裁定（2026-09-23）は「押すこともできるけど、基本は VSIX に同梱」。
  * 押したときだけ取りに行き、**押す前に、どこへつなぐかを見せる**（公募の RSS と同じ）。
@@ -80,7 +80,7 @@ function response(status: number, body: string): Response {
   } as unknown as Response;
 }
 
-describe("祝日を取り込む", () => {
+describe("祝日取込", () => {
   test("取りに行く前に確認の窓を出し、つなぐ先の URL を見せる。断ったら通信しない", async () => {
     picker = answerConfirms(undefined); // 何も選ばずに閉じる
     const fetcher = vi.fn();

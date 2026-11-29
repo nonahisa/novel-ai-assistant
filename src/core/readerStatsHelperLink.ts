@@ -589,7 +589,7 @@ export function readerStatsBundleNotice(outcome: ReaderStatsBundleOutcome): {
 
 /**
  * 「未登録の自分の作品」の枠に載せたことを言う1文（2026-11-01）。
- * 作者が次にすること（［バックアップを取る］）と、そのあと起きること（自動で登録し、
+ * 作者が次にすること（［バックアップ作成］）と、そのあと起きること（自動で登録し、
  * 控えた読者の反応も取り込む）を言う。束の知らせとヘルパーからの1件の知らせで同じ言い方にする
  */
 export function ownWorkFramedNotice(labels: readonly string[]): string {
@@ -597,10 +597,10 @@ export function ownWorkFramedNotice(labels: readonly string[]): string {
   const rest = labels.length - Math.min(labels.length, BUNDLE_FAILURES_SHOWN);
   return (
     `${shown}${rest > 0 ? `ほか${rest}作品` : ""}を作品一覧の「未登録の自分の作品」に載せました。` +
-    // ブラウザ版では［バックアップを取る］を隠している（ダウンロードのフォルダーを見られない）
+    // ブラウザ版では［バックアップ作成］を隠している（ダウンロードのフォルダーを見られない）
     (canRunProcesses()
-      ? keysForHost("右クリックの［バックアップを取る］でバックアップを落とすと、自動で登録します")
-      : keysForHost("サイトから落としたバックアップを、右クリックの［ファイルから取り込む］で選ぶと登録します")) +
+      ? keysForHost("右クリックの［バックアップ作成］でバックアップを落とすと、自動で登録します")
+      : keysForHost("サイトから落としたバックアップを、右クリックの［ファイル取込］で選ぶと登録します")) +
     "（読者の反応も控えてあり、登録したら取り込みます）。"
   );
 }

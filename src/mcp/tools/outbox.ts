@@ -262,7 +262,7 @@ function findPageTemplate(
 
 /*
   **取り込みの判断は `core/outboxImport.ts` に在る**（2026-10-04、GitHub 経由の裁定）。
-  拡張機能の［原稿箱を取り込む］も同じ関数を通す。ここが持つのは、MCP の入力の形と、
+  拡張機能の［原稿箱取込］も同じ関数を通す。ここが持つのは、MCP の入力の形と、
   Node の `fs` での読み書き（本文は `bodyWrite.ts`）だけ。
 */
 export {

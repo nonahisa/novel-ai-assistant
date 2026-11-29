@@ -87,7 +87,7 @@ afterEach(async () => {
 
 const target = { work, episodePath: EP2, text: TEXT2, readings: [], engine: "aivisspeech" as const };
 
-describe("読み間違いを調べる", () => {
+describe("読み間違い確認", () => {
   it("第1話のルビで分かる語を、第2話でエンジンが別の読みで読むと、行が置かれる（音声は作らない）", async () => {
     const service = await serviceWith({ 灯里: "ヒ", 走: "ハシ", 港: "ミナト", 行: "イ" });
     const outcome = await checkReadingMisreads(target, service, { episodes, askRemote: true });

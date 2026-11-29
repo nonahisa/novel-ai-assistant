@@ -1,12 +1,12 @@
 /**
- * 編集者モードで、原稿エディターの本文を選んでから詳細メニューの「修正を提案する」を押す（画面の自動テスト、
+ * 編集者モードで、原稿エディターの本文を選んでから詳細メニューの「修正提案」を押す（画面の自動テスト、
  * 設計書5.6・6.113。実機確認リスト 0.119.0 の「編集者モードで、本文を選んでから詳細メニュー →「作品管理」→
- * 「編集者連携」→「修正を提案する」を押すと…」のうち、e2e/editorModeMenus が素のエディターで見た残りの
+ * 「編集者連携」→「修正提案」を押すと…」のうち、e2e/editorModeMenus が素のエディターで見た残りの
  * 「原稿エディターで選んでから押したとき」を機械へ移した）。
  *
  * 見張ること：
  * - 原稿エディター（WebView）で本文の一部を選び、**左の列の木（詳細メニュー）を押す**——焦点が WebView から
- *   外れても、選んだ所が拡張機能に届いていて、入力欄「修正を提案する（1/2）：修正案」へ進む。欄の初めの字は
+ *   外れても、選んだ所が拡張機能に届いていて、入力欄「修正提案（1/2）：修正案」へ進む。欄の初めの字は
  *   選んだ所そのもの（`handProposal.ts` の `askHandProposal` が選んだ字を入れておく）
  * - 修正案と理由を入れて進めると、提案の台帳（`.aiwriter/proposals/proposals.jsonl`）に、選んだ所を的にした
  *   提案が1件置かれ、本文は変わらない（編集者は本文を書き換えない。設計書5.6）
@@ -45,7 +45,7 @@ async function setSidebarPane(page: Page, title: string, expanded: boolean): Pro
   await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
 }
 
-test("編集者モードで原稿エディターの本文を選んでから詳細メニューの「修正を提案する」を押すと、選んだ字の入った修正案の入力へ進み、進めると選んだ所を的にした提案が台帳に置かれて本文は変わらない", async () => {
+test("編集者モードで原稿エディターの本文を選んでから詳細メニューの「修正提案」を押すと、選んだ字の入った修正案の入力へ進み、進めると選んだ所を的にした提案が台帳に置かれて本文は変わらない", async () => {
   await withVsCode(
     "編集者モードの原稿エディターから修正を提案する",
     [{ name: EPISODE, text: TEXT }],
@@ -67,11 +67,11 @@ test("編集者モードで原稿エディターの本文を選んでから詳�
       // 選んだ所が拡張機能へ届く間（選択の便は WebView から送られる）
       await page.waitForTimeout(1_000);
 
-      // 詳細メニューの「修正を提案する」を押す（焦点は WebView から木へ移る）
-      const row = await scrollTreeUntilRow(page, "執筆データ", "修正を提案する");
+      // 詳細メニューの「修正提案」を押す（焦点は WebView から木へ移る）
+      const row = await scrollTreeUntilRow(page, "執筆データ", "修正提案");
       await row.scrollIntoViewIfNeeded();
       await row.click();
-      await waitForQuickInput(page, "修正を提案する（1/2）：修正案", 15_000).catch(async (error: unknown) => {
+      await waitForQuickInput(page, "修正提案（1/2）：修正案", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}／入力欄の文：${JSON.stringify(await quickInputMessage(page))}）`);
       });
       // 欄の初めの字は、原稿エディターで選んだ所
@@ -81,7 +81,7 @@ test("編集者モードで原稿エディターの本文を選んでから詳�
 
       // 進めて、提案を置く
       await answerInput(page, SUGGESTION);
-      await waitForQuickInput(page, "修正を提案する（2/2）：理由・意見", 15_000);
+      await waitForQuickInput(page, "修正提案（2/2）：理由・意見", 15_000);
       await answerInput(page, REASON);
       await waitQuickInputClosed(page, "修正を提案するの入力欄が閉じる");
 

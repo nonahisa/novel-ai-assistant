@@ -8,7 +8,7 @@
  *    裏で、作品の登録（製品の「フォルダから追加」と同じ命令）と「作者／編集者切替」で編集者モードにする
  * 2. 「校閲開始／終了」で第2話〜第3話を選ぶ →「第2話〜第3話を校閲中にしました。」（下の帯）
  * 3. 「自己校正」→「校正・校閲」→「表記ゆれ検知」（AI を使わない）→ 提案パネルの［適用］→ 本文は変わらず提案として置かれる
- * 4. 「校閲を終えて返す」→ 確認の窓 →「校閲を終えて、提案 N 件を作者へ返しました。」
+ * 4. 「校閲終了・返却」→ 確認の窓 →「校閲を終えて、提案 N 件を作者へ返しました。」
  *    送り先は**一時フォルダーの中の裸の置き場**（`addLocalRemote`）。外へは何も出ない
  * 5. 「編集部提案確認」と「編集履歴」を開く
  * 6. 「作者／編集者切替」で作者に戻す
@@ -244,8 +244,8 @@ test("編集者の操作動画を撮る", async () => {
         await clearNotifications(page);
 
         /* ── 4. 校閲を終えて返す ── */
-        await caption(page, "校閲が済んだら「校閲を終えて返す」");
-        await clickMenu(page, ["作品管理", "編集者連携", "校閲を終えて返す"]);
+        await caption(page, "校閲が済んだら「校閲終了・返却」");
+        await clickMenu(page, ["作品管理", "編集者連携", "校閲終了・返却"]);
         let ask = "";
         await waitUntil(async () => (ask = (await dialogText(page)) ?? "").includes("の校閲を終えて、作者へ返します。"), "返すかの確認の窓が出る", 20_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}）`);
@@ -267,9 +267,9 @@ test("編集者の操作動画を撮る", async () => {
         });
         await caption(page, `「${returned}」と出る`);
         await parkCursor(page, PARK.x, PARK.y);
-        // 送り先（手元の裸の置き場）に「校閲を終えて返す」の記録が届いている
+        // 送り先（手元の裸の置き場）に「校閲終了・返却」の記録が届いている
         const sent = await git(remoteFolder, ["log", "--format=%s", "-n", "5", "main"]);
-        if (!sent.includes("校閲を終えて返す")) throw new Error(`送り先に「校閲を終えて返す」の記録がありません：${sent}`);
+        if (!sent.includes("校閲終了・返却")) throw new Error(`送り先に「校閲終了・返却」の記録がありません：${sent}`);
         await page.waitForTimeout(3_000);
         await clearNotifications(page);
 

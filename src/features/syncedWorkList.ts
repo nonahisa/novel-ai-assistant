@@ -140,7 +140,7 @@ export class SyncedWorkList implements vscode.Disposable {
     this.changed.fire();
   }
 
-  /** ［一覧から外す］ */
+  /** ［一覧から除外］ */
   async forget(work: SyncedWork): Promise<void> {
     if (!this.options.enabled()) return;
     await this.write((current) => removeSyncedWork(current, work.remoteUrl));

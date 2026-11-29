@@ -5,7 +5,7 @@
  * 台帳（`設定/投稿状態.json`）はパスで話を指すので、名前を変えた話が「未投稿」に見えると、
  * 同じ話をもう一度新しい話として出してしまう。見張る道は3つ：
  *
- * 1. **製品の命令**「ファイル名にサブタイトルを付ける」（右クリック）：知らせに「投稿状態1件」が出て、
+ * 1. **製品の命令**「ファイル名にサブタイトル付与」（右クリック）：知らせに「投稿状態1件」が出て、
  *    台帳の posts のパスが新しい名前になる
  * 1b. **作品一覧で F2**（2026-11-22 作者の答え）：題の付いた話を選んで F2 を押すと、いまの題の入った打つ欄が出て、
  *    打ち直した題で名前が変わり、台帳の posts のパスも新しい名前になる
@@ -254,7 +254,7 @@ async function expandWork(page: Page, firstEpisodeHead: string): Promise<void> {
   await waitTreeSettled(page);
 }
 
-test("製品の命令「ファイル名にサブタイトルを付ける」で投稿済みの話の名前を変えると、知らせに投稿状態の件数が出て、台帳のパスが新しい名前になる", async () => {
+test("製品の命令「ファイル名にサブタイトル付与」で投稿済みの話の名前を変えると、知らせに投稿状態の件数が出て、台帳のパスが新しい名前になる", async () => {
   await withVsCode(
     "改名の台帳追従（命令）",
     // 名前の題は「旧題」、中の【タイトル】は「はじまり」の話 → 「第1話_はじまり.txt」になる。
@@ -264,7 +264,7 @@ test("製品の命令「ファイル名にサブタイトルを付ける」で�
       const { page } = session;
       await expandWork(page, "第1話");
       expect(await treeRow(page, "第1話").count(), "話の行が無い").toBeGreaterThan(0);
-      await treeContextMenu(page, "第1話", "ファイル名にサブタイトルを付ける");
+      await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
       await waitUntil(async () => ((await dialogText(page)) ?? "").includes("ファイル名を変えます"), "名前を変える確認の窓が出る", 20_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（窓：${(await dialogText(page)) ?? "なし"}／知らせ：${JSON.stringify(await noticeLines(page))}）`);

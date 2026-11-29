@@ -36,7 +36,7 @@ describe("［Discord で報告する］の行き先と手順（1.1.0）", () => 
       const steps = bugReportSteps(platform);
       steps.forEach((line, index) => expect(line.startsWith(`${index + 1}. `), line).toBe(true));
       const text = steps.join("\n");
-      expect(text).toContain("/不具合を報告");
+      expect(text).toContain("/不具合報告");
       expect(text).toContain("「添付」");
       expect(text, platform).toContain(keys);
     }

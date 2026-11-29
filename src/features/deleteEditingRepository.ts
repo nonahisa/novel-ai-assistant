@@ -30,7 +30,7 @@ import { remoteRef } from "./revokeEditorAccess";
  * **消すのは GitHub の編集用リポジトリだけ。** 作者の原稿・設定資料・作品の台帳には触らない。
  * 手元の編集用フォルダーも消さず、場所を知らせるだけにする（作者のファイルが入っている）。
  * 消したあとは `.aiwriter/editing.json` の送り先（`remoteUrl`）とこの端末の場所の覚えを外し、
- * 次の「編集者へ渡す」が新しく作る道へ進むようにする。
+ * 次の「編集者へ受け渡し」が新しく作る道へ進むようにする。
  */
 
 export const DELETE_EDITING_REPOSITORY_COMMAND = "novelai.deleteEditingRepository";
@@ -122,7 +122,7 @@ export async function deleteEditingRepositoryFlow(
     (entry) => entry.status === "pending"
   ).length;
   if (pending > 0) {
-    const viewLabel = findAction("novelai.viewEditorProposals")?.label ?? "編集者の提案を見る";
+    const viewLabel = findAction("novelai.viewEditorProposals")?.label ?? "編集者の提案一覧";
     void vscode.window.showWarningMessage(
       `まだ決めていない編集者の提案が ${pending} 件あるため、編集用リポジトリは消していません。` +
         `「${viewLabel}」で採るか見送るかを決めてから、もう一度押してください。`
@@ -191,7 +191,7 @@ export async function deleteEditingRepositoryFlow(
     });
     void vscode.window.showWarningMessage(
       `編集用のリポジトリ（${fullName}）は GitHub から消しましたが、${forgetProblem}` +
-        "次に「編集者へ渡す」を押す前に、`.aiwriter/editing.json` の remoteUrl の行を手で消してください。"
+        "次に「編集者へ受け渡し」を押す前に、`.aiwriter/editing.json` の remoteUrl の行を手で消してください。"
     );
     return { kind: "deleted", fullName };
   }

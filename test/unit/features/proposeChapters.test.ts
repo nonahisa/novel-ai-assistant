@@ -487,7 +487,7 @@ describe("合本の途中を境目にした提案", () => {
       insideCollected: true,
     });
     expect(lines.join("\n")).toContain("合本の途中には章の区切りを置けません");
-    expect(lines.join("\n")).toContain("話ごとのファイルに分ける");
+    expect(lines.join("\n")).toContain("話ごとのファイル分割");
   });
 
   test("断りの文言は1か所だけが持つ（説明と適用で食い違わせない）", () => {

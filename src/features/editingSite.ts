@@ -97,7 +97,7 @@ export async function writeSite(work: WorkEntry, site: EditingSite): Promise<voi
  * 解除で相手の名前を忘れる（設計書5.7.5.4）。**`editorLogin` を `formerEditorLogin` へ写してから消す。**
  * ほかの項目は、知らないものも含めて残す。読めない JSON は直さずに止める（実装ルール2）。
  *
- * 名前は前の編集者として残る（作者の答え 2026-11-07）。次に「編集者へ渡す」で名前を訊くとき、
+ * 名前は前の編集者として残る（作者の答え 2026-11-07）。次に「編集者へ受け渡し」で名前を訊くとき、
  * 初めの値になる。
  */
 export async function forgetEditorLogin(work: WorkEntry, login?: string): Promise<void> {

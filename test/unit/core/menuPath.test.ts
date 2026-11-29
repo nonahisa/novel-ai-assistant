@@ -104,7 +104,7 @@ describe("図の形", () => {
     }
   });
 
-  test("作者モードの「編集者の提案を見る」は、簡単ステップメニューが先で、詳細メニューも添える", () => {
+  test("作者モードの「編集者の提案一覧」は、簡単ステップメニューが先で、詳細メニューも添える", () => {
     const text = renderMenuPathText("novelai.viewEditorProposals", "author", true);
     const lines = text.split("\n");
     // 1本目は木（1行の道は出さない。作者の裁定 2026-11-07）
@@ -113,11 +113,11 @@ describe("図の形", () => {
       "└ 簡単ステップメニュー",
       "　└ 6. 編集者校正・校閲",
     ]);
-    expect(text).toContain(`${MENU_PATH_TARGET_MARK} 編集者の提案を見る（ここ）`);
+    expect(text).toContain(`${MENU_PATH_TARGET_MARK} 編集者の提案一覧（ここ）`);
     // 兄弟も並ぶ（どこにあるかを周りの行で確かめられる）
-    expect(text).toContain("・ 編集者へ渡す");
+    expect(text).toContain("・ 編集者へ受け渡し");
     expect(text).toContain(
-      `ほかの道：${MENU_PATH_START} → 詳細メニュー → 作品管理 → 編集者連携 → 編集者の提案を見る`
+      `ほかの道：${MENU_PATH_START} → 詳細メニュー → 作品管理 → 編集者連携 → 編集者の提案一覧`
     );
   });
 
@@ -126,7 +126,7 @@ describe("図の形", () => {
     expect(text.split("\n").slice(0, 3)).toEqual([
       MENU_PATH_START,
       "└ 編集者メニュー",
-      "　└ 5. 置いた提案を見直す",
+      "　└ 5. 置いた提案の見直し",
     ]);
     expect(text).toContain(`${MENU_PATH_TARGET_MARK} 置いた提案の一覧（ここ）`);
   });
@@ -134,7 +134,7 @@ describe("図の形", () => {
   test("押すとそのまま走る手順は、手順の行そのものを指す", () => {
     const text = renderMenuPathText("novelai.finishReviewAndReturn", "editor", true);
     expect(text.split("\n").slice(0, 2)).toEqual([MENU_PATH_START, "└ 編集者メニュー"]);
-    expect(text).toContain(`${MENU_PATH_TARGET_MARK} 6. 校閲を終えて作者へ返す（ここ）`);
+    expect(text).toContain(`${MENU_PATH_TARGET_MARK} 6. 校閲終了・作者へ返却（ここ）`);
     // 一番上の階層の兄弟（7つの手順）が並ぶ
     for (const def of EDITOR_STEP_DEFS) expect(text).toContain(def.label);
   });
@@ -199,7 +199,7 @@ describe("図の形", () => {
       "簡単ステップメニュー → 6. 編集者校正・校閲"
     );
     expect(shortMenuPath("novelai.listPlacedProposals", "editor", true)).toBe(
-      "編集者メニュー → 5. 置いた提案を見直す"
+      "編集者メニュー → 5. 置いた提案の見直し"
     );
   });
 });
@@ -211,8 +211,8 @@ describe("名指しの照合先", () => {
     const has = (entries: typeof editor, label: string) =>
       entries.some((entry) => entry.label === label);
     expect(has(editor, "置いた提案の一覧")).toBe(true);
-    expect(has(editor, "6. 校閲を終えて作者へ返す")).toBe(true);
+    expect(has(editor, "6. 校閲終了・作者へ返却")).toBe(true);
     expect(has(author, "置いた提案の一覧")).toBe(false);
-    expect(has(author, "6. 校閲を終えて作者へ返す")).toBe(false);
+    expect(has(author, "6. 校閲終了・作者へ返却")).toBe(false);
   });
 });

@@ -39,12 +39,12 @@ const EDITOR_ALLOWED = new Set<string>([
   "novelai.checkProofread",
   "novelai.manageKeepWords",
   // 編集部が自分の言葉で書く直し・意見（作者の指示 2026-11-01）。**本文には書かず
-  // 提案として置く**。「ここにメモを足す」も編集者モードでは行を挿さず、意見の提案になる
+  // 提案として置く**。「ここにメモを追加」も編集者モードでは行を挿さず、意見の提案になる
   "novelai.proposeEditByHand",
   "novelai.addSceneMemo",
 
   // 原稿を受け取るために要る。**編集者モードの「保存・同期」は受け取るだけ**
-  // （作者の判断 2026-11-01。記録も送信もしない。送るのは「校閲を終えて返す」だけ）。
+  // （作者の判断 2026-11-01。記録も送信もしない。送るのは「校閲終了・返却」だけ）。
   // `gitSync` は作品一覧の右クリックから呼ばれるので残すが、編集者モードでは
   // 「保存・同期」と同じ受け取りへ回す（`extension.ts`）。`syncAllWorks` は開かない
   "novelai.saveAndSync",
@@ -52,7 +52,7 @@ const EDITOR_ALLOWED = new Set<string>([
   "novelai.resolveConflicts",
   // **「分岐合流」（`novelai.resolveDivergence`）は開かない**（作者の判断 2026-11-02）。
   // 編集者の「保存・同期」は受け取るだけで、2台の原稿を合わせるのは作者の仕事。
-  // 分かれたときは「校閲を終えて返す」へ案内する（`describeBlocked`）
+  // 分かれたときは「校閲終了・返却」へ案内する（`describeBlocked`）
   "novelai.addWorkFromGithub",
 
   // 読むために要る
@@ -71,7 +71,7 @@ const EDITOR_ALLOWED = new Set<string>([
   "novelai.finishReviewAndReturn",
 
   // 編集者メニュー（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者は複数の作品に参加でき、
-  // 一番上で切り替える。「この作品の編集を終える」は作品の登録を外す（フォルダーは消さない）。
+  // 一番上で切り替える。「この作品の編集終了」は作品の登録を外す（フォルダーは消さない）。
   // 置いた提案と作者の採否は、本文の場所へ飛べる一覧で見る（読むだけ）
   "novelai.chooseEditorWork",
   "novelai.removeWork",
@@ -119,13 +119,13 @@ export const EDITOR_BLOCKED_HINT =
   "編集者モードでは使えません（本文の校正・校閲のみ）";
 
 /**
- * 編集者が作者へ返す入口の名前（詳細メニューの「校閲を終えて返す」）。
+ * 編集者が作者へ返す入口の名前（詳細メニューの「校閲終了・返却」）。
  *
  * **`syncEntryNames.ts` の `finishReviewLabel()` を読まない**——あちらは
  * `actionTree.ts` を読み、`actionTree.ts` はこのファイルを読むので、輪になる。
  * 名前がずれたら `editorMode.test.ts` が木の名前と突き合わせて止める。
  */
-const FINISH_REVIEW_LABEL = "校閲を終えて返す";
+const FINISH_REVIEW_LABEL = "校閲終了・返却";
 
 export function describeBlocked(command: string): string {
   // 分かれたときに押せる所を言う（作者の判断 2026-11-02）。「作者の環境で」だけでは、

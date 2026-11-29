@@ -9,12 +9,12 @@ import {
 import { workspace } from "../support/vscodeStub";
 
 /**
- * 編集者モードの「校閲を終えて返す」も、編集者の写し（作品のフォルダー）が見つからなければ、
+ * 編集者モードの「校閲終了・返却」も、編集者の写し（作品のフォルダー）が見つからなければ、
  * git を呼ぶ前に止める（2026-11-14。設計書5.5.14）。
  *
  * 無いフォルダーでは git が起動せず、「まだ GitHub とつながっていません」と事実と違う案内が
  * 出ていた。記録の書き先を無い写しへ向けると、写しのフォルダーを作り直すおそれもある。
- * ボタンは編集者モードの言葉（「この作品の編集を終える」＝登録の解除）にそろえる。
+ * ボタンは編集者モードの言葉（「この作品の編集終了」＝登録の解除）にそろえる。
  */
 
 let harness: MissingWorkHarness;
@@ -32,7 +32,7 @@ afterEach(() => {
   workspace.getConfiguration = originalConfig;
 });
 
-describe("校閲を終えて返す：編集者の写しのフォルダーが見つからないとき", () => {
+describe("校閲終了・返却：編集者の写しのフォルダーが見つからないとき", () => {
   test("git を呼ばずに止め、写しが見つからないと知らせる（GitHub とつながっていないとは言わない）", async () => {
     let confirmed = 0;
     const result = await finishReviewAndReturn(moved, {

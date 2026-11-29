@@ -317,7 +317,7 @@ export function listSyncTargets<W extends { title: string }>(
  * 取り込み待ちだけの置き場も外す（記録も送信も無い。取り込みは作品ごとの一覧から）。
  *
  * **編集者モードでは出さない**（作者の判断 2026-11-01）。ここで言う「保存・同期」は
- * 記録して送る段のことで、編集者が送るのは「校閲を終えて返す」だけである。
+ * 記録して送る段のことで、編集者が送るのは「校閲終了・返却」だけである。
  * 編集者の「保存・同期」は受け取るだけになる（`syncAllPlan.ts` の `planSyncTarget`）。
  */
 export function canSaveAndSync(

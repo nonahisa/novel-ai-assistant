@@ -9,10 +9,10 @@
  * 2. 「ベクトル検索準備」で設定を入にすると、知らせに［検索索引作成／更新］が付き、押すと索引づくりが始まる
  *    （作品が1つなので選ぶ画面は出ずに索引ができる）。知らせに「検索用の索引を作る」の名前は出ない。
  *    ボタンの名前は 0.122.0 で動作の言葉「索引を作る」から命令の題へそろえた（作者の判断 2026-11-02）
- * 3. 詳細メニューの見出しの「他のメニューを閉じる」で「AIに相談」などを隠したあと、詳細メニュー
+ * 3. 詳細メニューの見出しの「他のメニュー非表示」で「AIに相談」などを隠したあと、詳細メニュー
  *    →「作品執筆」→「相談・助言」→「AIに相談」（説明欄「横に開く」。0.122.0 で「相談パネルを開く」から
  *    名前をそろえた。作者の判断 2026-11-02）を押すと、隠れていたメニューが全部戻って
- *    相談パネルが開き、「相談パネルを開けませんでした」は出ない（「他のメニューを閉じる」は右クリックでなく
+ *    相談パネルが開き、「相談パネルを開けませんでした」は出ない（「他のメニュー非表示」は右クリックでなく
  *    見出しの「…」にある。件の中の断り書き）
  *
  * **本物の AI は呼ばない。** 手元の AI は偽の Ollama（答えは空。1・2では AI の答えまで進まない）。
@@ -175,7 +175,7 @@ async function chatFrame(page: Page): Promise<Frame | undefined> {
   return undefined;
 }
 
-test("詳細メニューの見出しの「…」の「他のメニューを閉じる」で相談を隠したあと、詳細メニューの「AIに相談」（横に開く）を押すと、隠れたメニューが全部戻って相談パネルが開く", async () => {
+test("詳細メニューの見出しの「…」の「他のメニュー非表示」で相談を隠したあと、詳細メニューの「AIに相談」（横に開く）を押すと、隠れたメニューが全部戻って相談パネルが開く", async () => {
   await withVsCode(
     "他のメニューを閉じたあとの相談",
     [EPISODE],
@@ -185,9 +185,9 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
       await clearNotifications(page);
 
       /*
-        ── 詳細メニューの見出しの「…」（その他の操作）から「他のメニューを閉じる」 ──
+        ── 詳細メニューの見出しの「…」（その他の操作）から「他のメニュー非表示」 ──
         **項目の前提と画面が違う所**：見出しを右クリックすると、VS Code 本体の品書き（「Hide '詳細メニュー'」と
-        区画の一覧）だけが出て、「他のメニューを閉じる」は無い（2026-11-02 この件を書いたときに確かめた）。
+        区画の一覧）だけが出て、「他のメニュー非表示」は無い（2026-11-02 この件を書いたときに確かめた）。
         製品は見出しの「…」の中（package.json の view/title、group 1_solo）に置いているので、そこから押す
       */
       const header = page.locator(".pane-header", { hasText: "詳細メニュー" }).first();
@@ -215,7 +215,7 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
         ここは製品が関わる前の段なので、「起きたこと」＝品書きが開いて項目が並ぶ、を確かめ、
         開かない・目当ての項目が無いなら Escape で閉じて押し直す（3回まで）。回ごとの様子は失敗の文に出す
       */
-      const soloItem = page.locator(".monaco-menu .action-label", { hasText: "他のメニューを閉じる" }).first();
+      const soloItem = page.locator(".monaco-menu .action-label", { hasText: "他のメニュー非表示" }).first();
       const menuItems = async (): Promise<string[]> =>
         page
           .locator(".monaco-menu .action-label")
@@ -224,7 +224,7 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
       const moreTries: string[] = [];
       const menuClosed = async () => (await page.locator(".monaco-menu").count()) === 0;
       /*
-        **押し直すたびに、品書きを開き直して行を探し直す。** 遅い機械では、「他のメニューを閉じる」の行が
+        **押し直すたびに、品書きを開き直して行を探し直す。** 遅い機械では、「他のメニュー非表示」の行が
         見えたあと、押す前に品書きが閉じて行が DOM から外れる（2026-11-27 ノートPCの全件。Call log は
         「element was detached from the DOM, retrying」を30秒くり返した）。外れた行をいくら待っても戻らないので、
         押せなければ Escape で閉じて「…」から開き直す（3回まで）。回ごとの様子は失敗の文に出す
@@ -243,7 +243,7 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
           moreTries.push(`${attempt}回目：「…」が押せない`);
           continue;
         }
-        const soloShown = await waitUntil(async () => (await soloItem.count()) > 0 && (await soloItem.isVisible()), "見出しの「…」に「他のメニューを閉じる」が出る", 4_000)
+        const soloShown = await waitUntil(async () => (await soloItem.count()) > 0 && (await soloItem.isVisible()), "見出しの「…」に「他のメニュー非表示」が出る", 4_000)
           .then(() => true)
           .catch(() => false);
         if (!soloShown) {
@@ -251,7 +251,7 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
           continue;
         }
         if (!(await soloItem.click({ timeout: 5_000 }).then(() => true).catch(() => false))) {
-          moreTries.push(`${attempt}回目：「他のメニューを閉じる」を押す前に品書きが閉じた（品書き ${(await menuClosed()) ? "無し" : "あり"}）`);
+          moreTries.push(`${attempt}回目：「他のメニュー非表示」を押す前に品書きが閉じた（品書き ${(await menuClosed()) ? "無し" : "あり"}）`);
           continue;
         }
         /*
@@ -263,14 +263,14 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
           だった（走らせて確かめた）。人の手でそこまで速く押すことはないので、製品の不具合ではない。
           品書きが開いたままなら、押したことになっていないので、もう一度押す（効いたら品書きは閉じる）
         */
-        if (!(await waitUntil(menuClosed, "「他のメニューを閉じる」を押すと品書きが閉じる", 2_000).then(() => true).catch(() => false))) {
+        if (!(await waitUntil(menuClosed, "「他のメニュー非表示」を押すと品書きが閉じる", 2_000).then(() => true).catch(() => false))) {
           if (await soloItem.isVisible().catch(() => false)) await soloItem.click({ timeout: 5_000 }).catch(() => undefined);
-          await waitUntil(menuClosed, "「他のメニューを閉じる」を押し直すと品書きが閉じる", 5_000).catch(() => undefined);
+          await waitUntil(menuClosed, "「他のメニュー非表示」を押し直すと品書きが閉じる", 5_000).catch(() => undefined);
         }
         // 押したことになったかは、見出しが減ったかで見る（品書きが閉じただけでは、押す前に閉じたのと見分けられない）
         pressed = await waitUntil(
           async () => !(await paneHeaders(page)).some((title) => title.includes("AIに相談")),
-          "「他のメニューを閉じる」が効いて AIに相談の見出しが消える",
+          "「他のメニュー非表示」が効いて AIに相談の見出しが消える",
           5_000
         )
           .then(() => true)
@@ -280,7 +280,7 @@ test("詳細メニューの見出しの「…」の「他のメニューを閉�
       if (!pressed) {
         const viewport = page.viewportSize() ?? (await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight })));
         throw new Error(
-          `見出しの「…」の「他のメニューを閉じる」が押せません（3回試しました。${moreTries.join("／")}／窓の大きさ：${JSON.stringify(viewport)}／右クリックの品書き：${JSON.stringify(rightClick)}）`
+          `見出しの「…」の「他のメニュー非表示」が押せません（3回試しました。${moreTries.join("／")}／窓の大きさ：${JSON.stringify(viewport)}／右クリックの品書き：${JSON.stringify(rightClick)}）`
         );
       }
       await waitUntil(

@@ -22,7 +22,7 @@ import type { WorkEntry } from "../../../src/models/types";
 /**
  * 「未登録の自分の作品」の枠の操作（作者の指示 2026-11-01。設計書6.99.8）。
  *
- * - ［バックアップを取る］はサイトごとの画面を開き、**開く前に**待ちを始める
+ * - ［バックアップ作成］はサイトごとの画面を開き、**開く前に**待ちを始める
  * - なろうの数字ID が無ければ訊いて覚える。訊くのをやめたら何も開かない
  * - 届いたら訊かずに取り込む（作者の判断 2026-11-01）。どの作品のものか決まらない・
  *   登録済みのときだけ訊くか理由を言う。30分で止まる
@@ -145,7 +145,7 @@ afterEach(() => {
   delete fsStub.readFile;
 });
 
-describe("［バックアップを取る］", () => {
+describe("［バックアップ作成］", () => {
   test("カクヨムは作品管理の画面を開き、メニューから落とすよう案内する。開く前に待ちを始める", async () => {
     remember(KAKUYOMU);
     const own = service();
@@ -393,7 +393,7 @@ describe("覚えと出さない", () => {
     expect(fired).toBe(2);
   });
 
-  test("［出さないにした作品を戻す］は出さないにした作品だけを並べ、選んだものを戻す", async () => {
+  test("［非表示の作品の再表示］は出さないにした作品だけを並べ、選んだものを戻す", async () => {
     remember(
       { ...KAKUYOMU, hidden: true },
       { ...ALPHAPOLIS, title: "別の作品", hidden: true },
@@ -412,7 +412,7 @@ describe("覚えと出さない", () => {
     expect(byTitle.get("別の作品")).toBe(true);
   });
 
-  test("［出さないにした作品を戻す］で何も選ばなければ変えない", async () => {
+  test("［非表示の作品の再表示］で何も選ばなければ変えない", async () => {
     remember({ ...KAKUYOMU, hidden: true });
     win.showQuickPick = (async () => undefined) as Stub["showQuickPick"];
     const own = service();

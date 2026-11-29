@@ -121,7 +121,7 @@ const CHAPTER_APPLY_LABEL = "章にする";
  */
 export const INSIDE_COLLECTED_REASON =
   "合本の途中には章の区切りを置けません。" +
-  "「話ごとのファイルに分ける」で分割してから、もう一度お試しください。";
+  "「話ごとのファイル分割」で分割してから、もう一度お試しください。";
 
 export interface ProposeChaptersOptions {
   /**
@@ -156,7 +156,7 @@ export class ChapterProposalApplier {
 
   /**
    * 1件を台帳へ入れる。**既にその話から始まる章があれば改名になる**
-   * （手動の「ここから章を始める」と同じ約束、設計書6.66.2）。
+   * （手動の「ここから新しい章」と同じ約束、設計書6.66.2）。
    */
   async apply(entry: {
     name: string;

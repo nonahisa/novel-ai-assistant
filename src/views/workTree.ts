@@ -188,7 +188,7 @@ export class OwnWorksHeaderNode {
   /** 枠が増減しても見出しは同じ行のまま差し替える（`WorkNode` と同じ理由） */
   constructor(
     public frames: OwnWorkFrameNode[],
-    /** 出さないにした作品の数。1つ以上なら右クリックに［出さないにした作品を戻す］ */
+    /** 出さないにした作品の数。1つ以上なら右クリックに［非表示の作品の再表示］ */
     public hiddenCount = 0
   ) {}
 }
@@ -743,7 +743,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
    * 根の行の後ろに「未登録の自分の作品」を足す（枠も出さないにした作品も無ければそのまま）。
    *
    * **出さないにした作品だけが残っていても見出しは出す**——見出しの右クリックの
-   * ［出さないにした作品を戻す］が、戻す唯一の道だから。
+   * ［非表示の作品の再表示］が、戻す唯一の道だから。
    *
    * **登録した作品が0件のときは、枠の上に登録の案内と入口を置く**（リーダーの指示 2026-11-01）。
    * VS Code の「まだ作品が登録されていません」の案内（viewsWelcome）は一覧が空のときだけ
@@ -773,7 +773,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     return [...guide, ...nodes, ...tail];
   }
 
-  /** 登録済みのサイトと作品IDの組（［出さないにした作品を戻す］で登録済みを並べないため） */
+  /** 登録済みのサイトと作品IDの組（［非表示の作品の再表示］で登録済みを並べないため） */
   async registeredOwnWorkKeys(): Promise<Set<string>> {
     const works = this.registry.list();
     await Promise.all(works.map((work) => this.loadPosting(work)));
@@ -1042,7 +1042,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           : vscode.TreeItemCollapsibleState.None
       );
       item.id = "ownWorks:header";
-      // 出さないにした作品があるときだけ、右クリックに［出さないにした作品を戻す］を出す
+      // 出さないにした作品があるときだけ、右クリックに［非表示の作品の再表示］を出す
       item.contextValue = node.hiddenCount > 0 ? "ownWorksHeader-hasHidden" : "ownWorksHeader";
       item.iconPath = new vscode.ThemeIcon("inbox");
       item.description =
@@ -1054,10 +1054,10 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           "",
           "統合小説執筆環境ヘルパーが作品の管理画面で読んだ作品のうち、まだ登録していないものです。",
           "",
-          // ブラウザ版では［バックアップを取る］を隠している（ダウンロードのフォルダーを見られない）
+          // ブラウザ版では［バックアップ作成］を隠している（ダウンロードのフォルダーを見られない）
           processCommandsUsableHere()
-            ? keysForHost("右クリックの［バックアップを取る］でサイトのバックアップの画面を開き、落としたファイルが届くと、そのまま取り込んで作品として登録します。")
-            : keysForHost("サイトから落としたバックアップを、右クリックの［ファイルから取り込む］で選ぶと作品として登録します。"),
+            ? keysForHost("右クリックの［バックアップ作成］でサイトのバックアップの画面を開き、落としたファイルが届くと、そのまま取り込んで作品として登録します。")
+            : keysForHost("サイトから落としたバックアップを、右クリックの［ファイル取込］で選ぶと作品として登録します。"),
           "ファイルを枠へドラッグして落としても取り込めます。",
         ].join("\n")
       );

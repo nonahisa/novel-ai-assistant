@@ -24,7 +24,7 @@ const source = readFileSync(
   "utf8"
 );
 
-describe("章を外す", () => {
+describe("章の解除", () => {
   test("台帳から、その章だけが落ちる", () => {
     const chapters = [
       { name: "第一部", startEpisodePath: "本文/001.txt" },
@@ -69,6 +69,6 @@ describe("章を外す", () => {
     // **話は消えない**と、確認の文が自分で言っている
     expect(body).toContain("話は削除されません");
     // 承諾しなければ、そこで戻る（台帳を読みにも行かない）
-    expect(body).toContain('if (answer !== "章を外す") return false;');
+    expect(body).toContain('if (answer !== "章の解除") return false;');
   });
 });

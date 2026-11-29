@@ -36,7 +36,7 @@ import type { ProposalPanel, RecordUpdateViewItem } from "./proposalPanel";
  *   （`mcp/tools/proposeLedger.ts`。`.aiwriter/pending-ledger/` に1件1ファイル）
  * - 並べる：提案パネルを開いたとき（`primeLedgerProposals`）。分類は「章・伏線・予定の案」
  * - 採る：**今のコマンドと同じ書き方で**台帳へ書く——章＝`withChapterStartingAt`＋
- *   `ChapterStore.save`（「ここから章を始める」と同じ）、伏線＝`addForeshadow`・
+ *   `ChapterStore.save`（「ここから新しい章」と同じ）、伏線＝`addForeshadow`・
  *   `saveOrUpdateForeshadow`（伏線手動追加・伏線状態変更と同じ）、予定＝`updateStep`・
  *   `addStep`＋`ScheduleStore.save`（スケジュールの画面と同じ）。書けたら案のファイルを消す
  * - 見送る：案のファイルを消す（台帳には何も書かない）。どちらもログに残す

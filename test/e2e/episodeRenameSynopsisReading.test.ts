@@ -6,7 +6,7 @@
  *
  * 見張るのは次の4つ：
  *
- * 1. **右クリック「ファイル名にサブタイトルを付ける」**：
+ * 1. **右クリック「ファイル名にサブタイトル付与」**：
  *    - 話数のある話（`001.txt`）：知らせに「読みの辞書1件」、辞書は新しい名前へ移る。
  *      あらすじは**話数で引く**ので行は動かさない（知らせに「各話あらすじ」は出ない。
  *      `renameUnnumberedSynopses` が話数のある行を名前で動かさない作り）
@@ -318,9 +318,9 @@ async function readAloudFrom(page: Page, fileName: string, marker: string, caret
   return { note: await aloudDictNote(frame), firstSpoken: (await spoken(frame))[0] ?? "", frame };
 }
 
-/* ── 1. 右クリック「ファイル名にサブタイトルを付ける」 ── */
+/* ── 1. 右クリック「ファイル名にサブタイトル付与」 ── */
 
-test("右クリック「ファイル名にサブタイトルを付ける」で、話数のある話は読みの辞書が、幕間はあらすじと読みの辞書が新しい名前へついてきて、題の読めない話は打つ欄を Esc で閉じれば何も変えない", async () => {
+test("右クリック「ファイル名にサブタイトル付与」で、話数のある話は読みの辞書が、幕間はあらすじと読みの辞書が新しい名前へついてきて、題の読めない話は打つ欄を Esc で閉じれば何も変えない", async () => {
   const header = (title: string) => `【タイトル】\n${title}\n\n【本文】\n　十分に待った。\n`;
   await withVsCode(
     "改名の記録追従（サブタイトル）",
@@ -335,7 +335,7 @@ test("右クリック「ファイル名にサブタイトルを付ける」で�
       await showWork(page, "第1話");
 
       /* ── 話数のある話 ── */
-      await treeContextMenu(page, "第1話", "ファイル名にサブタイトルを付ける");
+      await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
       await waitDialog(page, "ファイル名を変えます", "名前を変える確認の窓が出る（001.txt）");
       await pressDialogButton(page, "変える");
       await waitEpisodeFiles(session, ["001_湖畔の誓い.txt", "幕間.txt", "閑話.txt"], "001.txt が 001_湖畔の誓い.txt になる");
@@ -360,7 +360,7 @@ test("右クリック「ファイル名にサブタイトルを付ける」で�
       /* ── 話数の無い話（【タイトル】から題を読む） ── */
       await waitTreeSettled(page);
       // 幕間.txt と閑話.txt は、どちらも木の行の名前が「幕間」で始まる（種別が同じ）。題で見分ける
-      await treeContextMenu(page, { head: "幕間", contains: "星の夜" }, "ファイル名にサブタイトルを付ける");
+      await treeContextMenu(page, { head: "幕間", contains: "星の夜" }, "ファイル名にサブタイトル付与");
       await waitDialog(page, "ファイル名を変えます", "名前を変える確認の窓が出る（幕間.txt）");
       await pressDialogButton(page, "変える");
       await waitEpisodeFiles(session, ["001_湖畔の誓い.txt", "幕間_星の夜.txt", "閑話.txt"], "幕間.txt が 幕間_星の夜.txt になる");
@@ -391,7 +391,7 @@ test("右クリック「ファイル名にサブタイトルを付ける」で�
         直前の改名で木が描き直され、開いていた品書きが押しを受けずに閉じた見込み
       */
       for (let attempt = 1; ; attempt++) {
-        await treeContextMenu(page, { head: "幕間", lacks: "星の夜" }, "ファイル名にサブタイトルを付ける");
+        await treeContextMenu(page, { head: "幕間", lacks: "星の夜" }, "ファイル名にサブタイトル付与");
         const shown = await waitForQuickInput(page, "閑話.txt のサブタイトル", attempt < 3 ? 7_000 : 15_000).then(
           () => undefined,
           (error: unknown) => error

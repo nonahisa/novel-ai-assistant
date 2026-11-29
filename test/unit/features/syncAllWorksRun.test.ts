@@ -455,7 +455,7 @@ describe("早送りで書きかけと食い違ったとき", () => {
 /**
  * 編集者モードの「保存・同期」（作者の判断 2026-11-01）。
  *
- * **編集者が送るのは「校閲を終えて返す」だけ。** 保存・同期は作者の最新の原稿と
+ * **編集者が送るのは「校閲終了・返却」だけ。** 保存・同期は作者の最新の原稿と
  * 採否を受け取るだけにし、記録も送信もしない（編集部の書きかけを作者の原稿の
  * 履歴へ流さない）。
  */
@@ -496,13 +496,13 @@ describe("編集者モードの保存・同期", () => {
     expect(names).not.toContain("add");
   });
 
-  test("確認の窓は、送るのは「校閲を終えて返す」だと言う", async () => {
+  test("確認の窓は、送るのは「校閲終了・返却」だと言う", async () => {
     await syncAllWorks({ registry: copyRegistry, monitor, run: editorCopy, editor: true });
 
     const confirm = shown.find((text) => text.includes("受け取ります")) ?? "";
     expect(confirm).not.toBe("");
     expect(confirm).not.toContain("送信します");
-    expect(confirm).toContain("「校閲を終えて返す」");
+    expect(confirm).toContain("「校閲終了・返却」");
   });
 
   /**
@@ -542,7 +542,7 @@ describe("編集者モードの保存・同期", () => {
 
   /**
    * 理由を GitHub の API で見分けたとき（設計書5.7.5.4。作者の決定 2026-11-07「分けて知らせる」）。
-   * 「同期するものはありませんでした。」で始めず、専用の知らせ（［この作品の編集を終える］付き）を出す
+   * 「同期するものはありませんでした。」で始めず、専用の知らせ（［この作品の編集終了］付き）を出す
    */
   test("置き場に届かないと分かったら、専用の知らせだけを出す。見分けは取りに行けなかった作品だけ", async () => {
     const unreachable: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
@@ -599,7 +599,7 @@ describe("編集者モードの保存・同期", () => {
    * 見つけた不具合）。計画の段で外した置き場は結果（`outcome.diverged`）を持たないので、
    * 次の手を結果からしか拾わないと、知らせにボタンが1つも付かなかった
    */
-  test("作者の側と分かれていれば、受け取らずに済んだ知らせへ［校閲を終えて返す］を付け、押すとその作品で開く", async () => {
+  test("作者の側と分かれていれば、受け取らずに済んだ知らせへ［校閲終了・返却］を付け、押すとその作品で開く", async () => {
     const divergedCopy: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
       if (args[0] === "rev-list") {
         calls.push(args);
@@ -620,7 +620,7 @@ describe("編集者モードの保存・同期", () => {
         shown.push(message);
         const labels = rest.filter((item): item is string => typeof item === "string");
         buttons.push(...labels);
-        return labels.find((label) => label === "校閲を終えて返す");
+        return labels.find((label) => label === "校閲終了・返却");
       },
     });
     try {
@@ -636,7 +636,7 @@ describe("編集者モードの保存・同期", () => {
     expect(names).not.toContain("commit");
     expect(names).not.toContain("push");
     expect(shown.join("\n")).toContain("同期するものはありませんでした。");
-    expect(buttons).toContain("校閲を終えて返す");
+    expect(buttons).toContain("校閲終了・返却");
     expect(buttons).not.toContain("どちらを残すか選ぶ");
     const opened = executed.find((one) => one.command === "novelai.finishReviewAndReturn");
     expect(opened?.args[0]).toEqual({ type: "work", work: copies[0] });

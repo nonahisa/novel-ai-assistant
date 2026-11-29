@@ -318,7 +318,7 @@ ins.added { color: var(--fix); background: var(--mark); text-decoration: none; f
     </div>
     <div class="tray-sent" id="traySent" hidden></div>
     <div class="tray-flash" id="trayFlash" hidden></div>
-    <div class="tray-how">押したもの・残したメモは、まずこの画面に保存されます。［パソコンへ送る］で GitHub の作品へ送り、パソコンで同期してから［原稿箱を取り込む］を押すと、原稿に入ります。</div>
+    <div class="tray-how">押したもの・残したメモは、まずこの画面に保存されます。［パソコンへ送る］で GitHub の作品へ送り、パソコンで同期してから［原稿箱取込］を押すと、原稿に入ります。</div>
   </div>
   <div class="notice" id="status">読み込んでいます…</div>
   <main id="list" class="stack"></main>
@@ -982,7 +982,7 @@ var OutboxLogic = (function () {
     このページは原稿にも資料にも書かない。GitHub の作品から指摘と本文を読んで並べ、
     押したもの（採否・メモ・自分で直した文）はまずこの画面の保存先（records/<自分のid>/items）に置く。
     ［パソコンへ送る］で、作品の受け取り箱 .aiwriter/inbox/ に新しいファイルとして送る
-    （既存のファイルは書き換えない）。原稿へ入れるのはパソコンの拡張機能の［原稿箱を取り込む］。
+    （既存のファイルは書き換えない）。原稿へ入れるのはパソコンの拡張機能の［原稿箱取込］。
     外から来た文字はすべて textContent で出す。
   */
   var GITHUB = "GitHub";
@@ -1338,7 +1338,7 @@ var OutboxLogic = (function () {
       await markSent(records.map(function (r) { return str(r.id); }), name);
       state.inboxNames.push(name);
       setStatus("");
-      flash("送りました（" + records.length + "件）。パソコンで同期して［原稿箱を取り込む］を押すと、原稿に入ります。");
+      flash("送りました（" + records.length + "件）。パソコンで同期して［原稿箱取込］を押すと、原稿に入ります。");
     } catch (error) {
       var code = error && error.code;
       if (code === "server_unavailable" || code === "upstream_error" || code === "cancelled") {

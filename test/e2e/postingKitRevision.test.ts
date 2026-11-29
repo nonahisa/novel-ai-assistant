@@ -2,9 +2,9 @@
  * 修正版の出し直し（画面の自動テスト、設計書6.68.7・6.113。作者の依頼 2026-11-03「修正後再投稿に対応してください」）。
  *
  * 単体テスト（`test/unit/features/postingKitRevision.test.ts`）は選ぶ画面を作り物で答えている。ここでは本物の
- * VS Code で、**作品一覧の話の右クリック「この話を投稿する」から出し直しへ届くか**を見る：
+ * VS Code で、**作品一覧の話の右クリック「この話の投稿」から出し直しへ届くか**を見る：
  *
- * - カクヨムへは出した・なろうはまだの話を右クリック →「この話を投稿する」→ 出し方の問いが出る
+ * - カクヨムへは出した・なろうはまだの話を右クリック →「この話の投稿」→ 出し方の問いが出る
  *   （先頭は今までどおり「未投稿のサイトへ出す」、次に「修正版を出し直す」）
  * - 「修正版を出し直す」→ サイトを選ぶ画面には投稿済みのカクヨムだけが並ぶ → Enter
  * - 題「… の修正版を カクヨム へ」の案内が出る。本文がクリップボードに入り、開こうとしたのは
@@ -119,7 +119,7 @@ async function waitTitle(page: Page, needle: string, what: string): Promise<stri
   return title ?? "";
 }
 
-test("話の右クリック「この話を投稿する」から修正版を出し直せる：管理画面を開き、出し直しの記録は投稿の記録と別に残る", async () => {
+test("話の右クリック「この話の投稿」から修正版を出し直せる：管理画面を開き、出し直しの記録は投稿の記録と別に残る", async () => {
   await withVsCode(
     "修正版の出し直し",
     EPISODES,
@@ -133,7 +133,7 @@ test("話の右クリック「この話を投稿する」から修正版を出�
         await expandTreeRow(page, E2E_WORK_TITLE);
         await waitTreeSettled(page);
 
-        await treeContextMenu(page, "第1話", "この話を投稿する");
+        await treeContextMenu(page, "第1話", "この話の投稿");
         await waitTitle(page, "の出し方", "出し方の問いが出る");
         const modes = (await quickPickRows(page)).map((row) => row.label);
         expect(modes[0] ?? "", `先頭が「未投稿のサイトへ出す」ではない（${JSON.stringify(modes)}）`).toContain("未投稿のサイトへ出す");

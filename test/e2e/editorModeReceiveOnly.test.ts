@@ -7,18 +7,18 @@
  * 作者の判断 2026-11-01「編集者モードの保存・同期は受け取るだけ」）。
  *
  * **項目の「簡単ステップメニュー「1. 編集者として参加」」は、2026-11-05 夜から編集者メニューの
- * 「1. 作者の最新の原稿を受け取る」になった**（設計書5.6.6。編集者モードでは簡単ステップメニューを出さない。
+ * 「1. 最新原稿の受け取り」になった**（設計書5.6.6。編集者モードでは簡単ステップメニューを出さない。
  * 行を押すと「保存・同期」が走る——`core/stepDefs.ts` の `EDITOR_STEP_DEFS`）。ここではいまの形で押す。
  *
  * 見張ること：
- * 1. 作者の側が原稿を直して送ったあと、編集者メニューの「1. 作者の最新の原稿を受け取る」を押すと、
+ * 1. 作者の側が原稿を直して送ったあと、編集者メニューの「1. 最新原稿の受け取り」を押すと、
  *    確認の窓が「1か所で、作者の最新の原稿を受け取ります。」で、詳しくに「受け取るだけで、GitHubへは
- *    何も送りません。」と「提案は「校閲を終えて返す」で作者へ届きます。」が並び、製品のボタンは［受け取る］だけ
+ *    何も送りません。」と「提案は「校閲終了・返却」で作者へ届きます。」が並び、製品のボタンは［受け取る］だけ
  * 2. ［受け取る］で、作者の直した原稿が手元に入り、手元の記録は作者の側と同じになる（送り先の記録は
  *    作者が送ったときのまま＝こちらからは何も送っていない）。置いてまだ返していない提案（書きかけ）は台帳に残る
  *    送り先の記録の数（`rev-list --count`）も［受け取る］の前後で同じ
- * 3. 続けて「2. 校閲する話を選ぶ」で範囲を選ぶと、下の帯に「〈範囲〉を校閲中にしました。」、右下に
- *    「直し終えたら、編集者メニューの「6. 校閲を終えて作者へ返す」を押すと、提案が作者へ届きます。」が出て
+ * 3. 続けて「2. 校閲範囲の選択」で範囲を選ぶと、下の帯に「〈範囲〉を校閲中にしました。」、右下に
+ *    「直し終えたら、編集者メニューの「6. 校閲終了・作者へ返却」を押すと、提案が作者へ届きます。」が出て
  *    （0.132.1。`core/reviewLockMessages.ts` の `reviewRangeStartedMessage`。作者の裁定 2026-11-07 未明）、
  *    「同期すると届きます」のような作者モードの言い方は出ない。鍵は送り先へ届く
  *
@@ -61,8 +61,8 @@ const LINE = "　終電を逃した駅のホームに、雨の音だけが残っ
 const AUTHOR_LINE = "　終電を逃した駅のホームに、雨の音だけが響いていた。";
 const FILE = `本文/${EPISODE}`;
 const PANE = "編集者メニュー";
-const RECEIVE_STEP = "1. 作者の最新の原稿を受け取る";
-const RANGE_STEP = "2. 校閲する話を選ぶ";
+const RECEIVE_STEP = "1. 最新原稿の受け取り";
+const RANGE_STEP = "2. 校閲範囲の選択";
 const LEDGER_RELATIVE = path.join(".aiwriter", "proposals", "proposals.jsonl");
 
 /** 作者の環境で整えられた `.gitignore` の行（`editorMenuFlow.test.ts` と同じ見本。`workRegistry.ts` の `IGNORED_PATHS` の写し） */
@@ -190,7 +190,7 @@ async function dialogButtons(page: Page): Promise<string[]> {
     .filter((text) => text !== "" && text !== "Cancel" && text !== "キャンセル");
 }
 
-test("編集者メニューの「1. 作者の最新の原稿を受け取る」は、確認の窓［受け取る］で作者の原稿を受け取るだけで何も送らず、書きかけの提案は残り、続けて範囲を選ぶと下の帯に「校閲中にしました」、右下に「6. 校閲を終えて作者へ返す」の手順が出る", async () => {
+test("編集者メニューの「1. 最新原稿の受け取り」は、確認の窓［受け取る］で作者の原稿を受け取るだけで何も送らず、書きかけの提案は残り、続けて範囲を選ぶと下の帯に「校閲中にしました」、右下に「6. 校閲終了・作者へ返却」の手順が出る", async () => {
   await withVsCode(
     "編集者モードの受け取るだけの同期",
     [{ name: EPISODE, text: `${LINE}\n` }],
@@ -225,7 +225,7 @@ test("編集者メニューの「1. 作者の最新の原稿を受け取る」�
       expect(editorBefore, "準備の段で、手元がもう作者の側と同じになっています").not.toBe(authorHead);
       await clearNotifications(page);
 
-      /* ── 1. 「1. 作者の最新の原稿を受け取る」→ 確認の窓 ── */
+      /* ── 1. 「1. 最新原稿の受け取り」→ 確認の窓 ── */
       await waitUntil(async () => (await menuRows(page)).some((row) => row.label === RECEIVE_STEP), `編集者メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
       await clickMenuRow(page, RECEIVE_STEP);
       let dialog = "";
@@ -237,7 +237,7 @@ test("編集者メニューの「1. 作者の最新の原稿を受け取る」�
       const oneLine = dialog.replace(/\s+/g, " ");
       expect(oneLine, `窓の文：${oneLine}`).toContain("1か所で、作者の最新の原稿を受け取ります。");
       expect(oneLine, `窓の文：${oneLine}`).toContain("受け取るだけで、GitHubへは何も送りません。");
-      expect(oneLine, `窓の文：${oneLine}`).toContain("提案は「校閲を終えて返す」で作者へ届きます。");
+      expect(oneLine, `窓の文：${oneLine}`).toContain("提案は「校閲終了・返却」で作者へ届きます。");
       expect(await dialogButtons(page), `窓の文：${oneLine}`).toEqual(["受け取る"]);
 
       /* ── 2. ［受け取る］→ 受け取るだけ ── */
@@ -265,7 +265,7 @@ test("編集者メニューの「1. 作者の最新の原稿を受け取る」�
       const committedLedger = await gitWhileRunning(workFolder, ["show", "HEAD:.aiwriter/proposals/proposals.jsonl"]);
       expect(committedLedger, "書きかけの提案が記録（コミット）に入りました").not.toContain(DRAFT.reason);
 
-      /* ── 3. 「2. 校閲する話を選ぶ」→ 範囲を選んだ知らせ ── */
+      /* ── 3. 「2. 校閲範囲の選択」→ 範囲を選んだ知らせ ── */
       await clearNotifications(page);
       const rangeSince = Date.now();
       await clickMenuRow(page, RANGE_STEP);
@@ -293,9 +293,9 @@ test("編集者メニューの「1. 作者の最新の原稿を受け取る」�
       // 続き（作者へ届ける手順）は右下の知らせ。範囲に依らない文なので、製品の関数で引く
       const expectedNote = reviewRangeStartedMessage("第1話").note;
       expect(expectedNote, "製品の文が、実機確認リストの文から変わっています").toBe(
-        "直し終えたら、編集者メニューの「6. 校閲を終えて作者へ返す」を押すと、提案が作者へ届きます。"
+        "直し終えたら、編集者メニューの「6. 校閲終了・作者へ返却」を押すと、提案が作者へ届きます。"
       );
-      const note = await waitForNotice(session, (message) => message.includes("校閲を終えて作者へ返す"), "範囲を選んだあと、右下に作者へ届ける手順の知らせが出る", {
+      const note = await waitForNotice(session, (message) => message.includes("校閲終了・作者へ返却"), "範囲を選んだあと、右下に作者へ届ける手順の知らせが出る", {
         since: rangeSince,
         timeoutMs: 15_000,
       });

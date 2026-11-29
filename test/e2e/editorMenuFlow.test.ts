@@ -8,12 +8,12 @@
  *    並びは 作品：〈作品名〉・この作品の編集を終える・招待から作品を追加・状態の行（校閲中の話・置いた提案・
  *    作者の採否・受け取り）・手順1〜7・ヘルプ・作者モードへ戻る
  * 2. 受け取り待ちが無ければ「1」が済み、「2」が次はここ
- * 3. 「2. 校閲する話を選ぶ」を押して範囲を選ぶと、鍵の台帳が書かれ、「2」が済み・「3」が次はここ
- * 4. 「4」の「修正を提案する」で提案を置くと、「4」が済み・「5」が次はここ。状態の行に
+ * 3. 「2. 校閲範囲の選択」を押して範囲を選ぶと、鍵の台帳が書かれ、「2」が済み・「3」が次はここ
+ * 4. 「4」の「修正提案」で提案を置くと、「4」が済み・「5」が次はここ。状態の行に
  *    「この回 1件（まだ返していません）」
- * 5. 「6. 校閲を終えて作者へ返す」を押して［返す］と、送り先（手元の裸の置き場）へ台帳が届き、
+ * 5. 「6. 校閲終了・作者へ返却」を押して［返す］と、送り先（手元の裸の置き場）へ台帳が届き、
  *    「2」〜「6」が済み、「7」は作者の返事待ち
- * 6. 「7. 作者の採否を見る」を押すと「まだ届いていません」と出る
+ * 6. 「7. 作者の採否」を押すと「まだ届いていません」と出る
  *
  * **GitHub は呼ばない。** 作品フォルダーを本物の git の置き場にし、送り先は同じ一時フォルダーの中の
  * 裸の置き場（`addLocalRemote`）。編集用の写しの印（`.aiwriter/editor-share-manifest.json`）を置いて、
@@ -50,13 +50,13 @@ const TEXT = ["　終電を逃した駅のホームに、雨の音だけが残�
 const PANE = "編集者メニュー";
 
 const STEPS = [
-  "1. 作者の最新の原稿を受け取る",
-  "2. 校閲する話を選ぶ",
-  "3. 機械に探させる",
-  "4. 直しを提案する・メモ（意見）を書く",
-  "5. 置いた提案を見直す",
-  "6. 校閲を終えて作者へ返す",
-  "7. 作者の採否を見る",
+  "1. 最新原稿の受け取り",
+  "2. 校閲範囲の選択",
+  "3. 機械による検出",
+  "4. 修正提案・メモ（意見）",
+  "5. 置いた提案の見直し",
+  "6. 校閲終了・作者へ返却",
+  "7. 作者の採否",
 ];
 
 /** 作者の環境で整えられた `.gitignore` の行（`src/core/workRegistry.ts` の `IGNORED_PATHS` の写し。見本なので写してよい） */
@@ -168,10 +168,10 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await waitUntil(async () => (await menuRows(page)).some((row) => row.label === STEPS[6]), "編集者メニューに手順が並ぶ", 20_000);
       const labels = (await menuRows(page)).map((row) => row.label);
       expect(labels[0]).toBe(`作品：${E2E_WORK_TITLE}`);
-      expect(labels.slice(1, 3)).toEqual(["この作品の編集を終える", "招待から作品を追加"]);
+      expect(labels.slice(1, 3)).toEqual(["この作品の編集終了", "招待から作品を追加"]);
       expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual(["校閲中の話", "置いた提案", "作者の採否", "受け取り"]);
       expect(labels.slice(7, 14)).toEqual(STEPS);
-      expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ戻る"]);
+      expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ切替"]);
 
       /* ── 2. 受け取り待ちが無ければ1が済み（上で待った）、2が次はここ ── */
       await waitMark(page, STEPS[1], "次はここ");
@@ -201,16 +201,16 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
       await clickRow(page, STEPS[3]);
-      await waitUntil(async () => (await treeRow(page, "修正を提案する").count()) > 0, "「4」を開くと「修正を提案する」が並ぶ", 10_000);
+      await waitUntil(async () => (await treeRow(page, "修正提案").count()) > 0, "「4」を開くと「修正提案」が並ぶ", 10_000);
       await focusTextEditor(page);
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
-      await clickRow(page, "修正を提案する");
-      await waitForQuickInput(page, "修正を提案する（1/2）：修正案", 15_000).catch(async (error: unknown) => {
+      await clickRow(page, "修正提案");
+      await waitForQuickInput(page, "修正提案（1/2）：修正案", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）`);
       });
       await answerInput(page, "　終電を逃した駅のホームに、雨音だけが残っていた。");
-      await waitForQuickInput(page, "修正を提案する（2/2）：理由・意見");
+      await waitForQuickInput(page, "修正提案（2/2）：理由・意見");
       await answerInput(page, "言い方を短く");
       const ledger = path.join(workFolder, ".aiwriter", "proposals", "proposals.jsonl");
       await waitUntil(async () => (await readFile(ledger, "utf8").catch(() => "")).includes("言い方を短く"), "提案の台帳に置いた提案が入る", 15_000);

@@ -76,7 +76,7 @@ export type JoinAsEditorResult =
   | undefined;
 
 /** 編集者メニューの受け取りの手順の名前（案内の文で指す） */
-export const RECEIVE_STEP_LABEL = "1. 作者の最新の原稿を受け取る";
+export const RECEIVE_STEP_LABEL = "1. 最新原稿の受け取り";
 
 export interface JoinAsEditorDeps {
   /** 窓を出さずに取れる鍵（招待の一覧を引く） */

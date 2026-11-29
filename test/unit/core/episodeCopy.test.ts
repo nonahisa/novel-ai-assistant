@@ -129,7 +129,7 @@ describe("投稿サイト用の本文", () => {
   });
 });
 
-describe("ファイル名にサブタイトルを付ける", () => {
+describe("ファイル名にサブタイトル付与", () => {
   test("話数の後ろに足す", () => {
     // **話数の部分は変えない。** そこは並び順を決めている
     expect(nameWithSubtitle("episode_0001.txt", null, "転生")).toBe(

@@ -351,7 +351,7 @@ textarea[readonly] { background: var(--done-ground); }
     <div class="band-note" id="bandNote" hidden></div>
     <div class="band-flash" id="bandFlash" hidden></div>
   </div>
-  <div class="sub">書いたものは、［パソコンへ送る］を押すまで送られません（書きかけは控えておき、次に開くと戻ります）。送ったあと、パソコンで同期して［原稿箱を取り込む］を押すと、原稿に入ります。</div>
+  <div class="sub">書いたものは、［パソコンへ送る］を押すまで送られません（書きかけは控えておき、次に開くと戻ります）。送ったあと、パソコンで同期して［原稿箱取込］を押すと、原稿に入ります。</div>
   <div class="notice" id="status">読み込んでいます…</div>
   <div class="draft-panel" id="draftPanel" hidden>
     <h2>前に書きかけた分があります</h2>
@@ -1039,7 +1039,7 @@ var EditorLogic = (function () {
     出先の原稿エディター（統合小説執筆環境の設計書6.116）。
     このページは原稿に直接書かない。GitHub の作品から話を読み、書き直した本文の全体を
     ［パソコンへ送る］で作品の受け取り箱へ新しいファイルとして置く（既存のファイルは書き換えない）。
-    原稿へ入れるのはパソコンの拡張機能の［原稿箱を取り込む］で、パソコンの本文が読んだときと
+    原稿へ入れるのはパソコンの拡張機能の［原稿箱取込］で、パソコンの本文が読んだときと
     同じときだけ入る。AI は使わない。外から来た文字はすべて textContent で出す。
   */
   var GITHUB = "GitHub";
@@ -1735,7 +1735,7 @@ var EditorLogic = (function () {
       });
       sentOk(name, box, record);
       setStatus("");
-      flash("送りました。パソコンで同期して［原稿箱を取り込む］を押すと、原稿に入ります。");
+      flash("送りました。パソコンで同期して［原稿箱取込］を押すと、原稿に入ります。");
       return true;
     } catch (error) {
       var code = error && error.code;

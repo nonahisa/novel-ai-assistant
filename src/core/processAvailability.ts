@@ -173,7 +173,7 @@ export function describeProcessesBlocked(command: string): string {
     return (
       "ブラウザ版では、バックアップが届くのを待てません" +
       "（このパソコンのダウンロードのフォルダーを見られないためです）。" +
-      keysForHost("サイトから落としたバックアップを、枠の右クリックの［ファイルから取り込む］で選んでください。")
+      keysForHost("サイトから落としたバックアップを、枠の右クリックの［ファイル取込］で選んでください。")
     );
   }
   if (command === "novelai.connectClaudeCode") {
@@ -223,10 +223,10 @@ const WEB_BLOCKED_PALETTE_ONLY: readonly string[] = [
   "novelai.resolveDivergence",
   "novelai.resolveConflicts",
   /*
-    「未登録の自分の作品」の［バックアップを取る］（作者の指示 2026-11-01）。作品一覧の
+    「未登録の自分の作品」の［バックアップ作成］（作者の指示 2026-11-01）。作品一覧の
     右クリックにだけある。外部プロセスは起こさないが、**届くのを待つにはこの機械の
     ダウンロードのフォルダーを見る**（Node の fs）——ブラウザ版には見る先が無い。
-    ブラウザ版では［ファイルから取り込む］だけを出す
+    ブラウザ版では［ファイル取込］だけを出す
   */
   "novelai.fetchOwnWorkBackup",
   /*

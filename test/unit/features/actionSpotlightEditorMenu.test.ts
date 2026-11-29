@@ -10,7 +10,7 @@ import type { EditorProgressFacts } from "../../../src/core/editorProgress";
  * 0.128.0 で編集者メニュー（横の枠の一番上）を足したが、光らせる仕組みは簡単ステップメニューと
  * 詳細メニューしか探していなかった。編集者モードでは簡単ステップメニューが空なので、
  * - 編集者メニューにしか無い操作（置いた提案の一覧など）は「見当たりません」になり、
- * - 両方にある操作（校閲を終えて返す）は、編集者が見ていない詳細メニューのほうが光った。
+ * - 両方にある操作（校閲終了・返却）は、編集者が見ていない詳細メニューのほうが光った。
  */
 
 let mode: "author" | "editor" = "editor";
@@ -83,7 +83,7 @@ describe("編集者モードでは、編集者メニューの行を光らせる"
       (node) => node.type === "action" && node.item.command === "novelai.listPlacedProposals"
     );
     expect(hits, "2回光らせる").toHaveLength(2);
-    // 間に親（5. 置いた提案を見直す）を選び直して、瞬かせる
+    // 間に親（5. 置いた提案の見直し）を選び直して、瞬かせる
     expect(editorSeen[1]).toMatchObject({ type: "step", def: { key: "review" } });
   });
 
@@ -97,7 +97,7 @@ describe("編集者モードでは、編集者メニューの行を光らせる"
     expect(describeSpotlight(result)).toContain("編集者メニュー");
   });
 
-  test("ヘルプの中と、作者モードへ戻る行も引ける", () => {
+  test("ヘルプの中と、作者モードへ切替行も引ける", () => {
     mode = "editor";
     const { editorProvider } = setup(true);
     const log = editorProvider.findActionNode("novelai.showLog");

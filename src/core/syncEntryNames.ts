@@ -28,9 +28,9 @@ export function setupGithubLabel(): string {
   return findAction(SETUP_GITHUB_COMMAND)?.label ?? "GitHub初期設定";
 }
 
-/** 編集者が作者へ送る唯一の入口（「校閲を終えて返す」） */
+/** 編集者が作者へ送る唯一の入口（「校閲終了・返却」） */
 export function finishReviewLabel(): string {
-  return findAction(FINISH_REVIEW_COMMAND)?.label ?? "校閲を終えて返す";
+  return findAction(FINISH_REVIEW_COMMAND)?.label ?? "校閲終了・返却";
 }
 
 /**

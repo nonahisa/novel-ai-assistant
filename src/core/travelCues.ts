@@ -471,7 +471,7 @@ export function travelDistanceDismissKeysOf(record: Pick<Location, "id" | "relat
 }
 
 /**
- * 鍵を、画面に並べる形へ戻す（「見送った距離を戻す」）。2か所は id のままなので、
+ * 鍵を、画面に並べる形へ戻す（「見送った距離の復帰」）。2か所は id のままなので、
  * 名前は呼ぶ側が場所の記録から引く。値は比べるためにそろえた形（空白を詰めたもの）。
  * 形の崩れた鍵は undefined
  */

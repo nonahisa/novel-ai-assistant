@@ -10,7 +10,7 @@ import {
 import { window } from "../support/vscodeStub";
 
 /**
- * 「編集者へ渡す」も、作品（または同じ置き場の登録済みの作品）のフォルダーが見つからなければ、
+ * 「編集者へ受け渡し」も、作品（または同じ置き場の登録済みの作品）のフォルダーが見つからなければ、
  * 写す前に止める（2026-11-14。設計書5.5.14）。
  *
  * 渡す道は、作品のフォルダーから編集用の別リポジトリへ本文と設定を**まるごと置き換えて**写し、
@@ -65,7 +65,7 @@ function expectStopped(): void {
   expect(notices[0].buttons).toEqual([UNREGISTER_BUTTON]);
 }
 
-describe("編集者へ渡す：フォルダーが見つからない作品があるとき", () => {
+describe("編集者へ受け渡し：フォルダーが見つからない作品があるとき", () => {
   test("渡す作品そのものが無い：訊かず・写さず・送らずに知らせる", async () => {
     await shareWithEditor(moved, harness.registry.list(), { run: harness.run });
     expectStopped();

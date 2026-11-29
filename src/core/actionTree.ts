@@ -525,7 +525,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・いまの状態を見て、記録・受け取り・送信のうち要るものだけを進める\n\n" +
               "・同じ置き場に入っている作品も、まとめて1回の確認でそろえる\n\n" +
               "・2台で同じ所を書き換えていたら、残す文を選ぶ画面へその場で進む\n\n" +
-              "編集者モードでは受け取るだけ（送るのは「校閲を終えて返す」）。",
+              "編集者モードでは受け取るだけ（送るのは「校閲終了・返却」）。",
           },
           {
             kind: "action",
@@ -608,7 +608,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.shareWithEditor",
-            label: "編集者へ渡す",
+            label: "編集者へ受け渡し",
             icon: "repo-push",
             requiresWork: true,
             detail:
@@ -652,7 +652,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・作者が直そうとすると、誰がいつから見ているかが出る\n\n" +
               "・ファイル単位。他の話は今までどおり書ける\n\n" +
               "・終わったらもう一度押して外す\n\n" +
-              keysForHost("修正は、検知の［適用］か、本文を選んで右クリックの「修正を提案する」で提案として置く。"),
+              keysForHost("修正は、検知の［適用］か、本文を選んで右クリックの「修正提案」で提案として置く。"),
           },
           // 校閲中に、編集部が自分の言葉で直しと意見を置く（作者の決定 2026-11-01）。
           // 右クリックにしか無いと見つからないので、札を掛ける操作の隣にも出す。
@@ -660,7 +660,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.proposeEditByHand",
-            label: "修正を提案する",
+            label: "修正提案",
             icon: "edit",
             requiresWork: true,
             shownInModes: ["editor"],
@@ -674,7 +674,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.finishReviewAndReturn",
-            label: "校閲を終えて返す",
+            label: "校閲終了・返却",
             icon: "check-all",
             requiresWork: true,
             shownInModes: ["editor"],
@@ -693,7 +693,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.viewEditorProposals",
-            label: "編集者の提案を見る",
+            label: "編集者の提案一覧",
             icon: "inbox",
             requiresWork: true,
             shownInModes: ["author"],
@@ -728,7 +728,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             // メニューの幅（全角9字）に収めるため「編集用」を外した。小分類「編集者連携」の中に
             // あるので、作品の書庫のリポジトリとは取り違えない見込み（作者の確認待ち）。
             // 確認の窓では「編集用のリポジトリ（owner/repo）」と名前まで書く
-            label: "リポジトリを消す",
+            label: "リポジトリ削除",
             note: "編集用",
             icon: "trash",
             requiresWork: true,
@@ -1739,7 +1739,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.restoreDismissedTravelDistances",
-            label: "見送った距離を戻す",
+            label: "見送った距離の復帰",
             icon: "history",
             requiresWork: true,
             detail:
@@ -1830,7 +1830,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.importOutboxInbox",
-            label: "原稿箱を取り込む",
+            label: "原稿箱取込",
             icon: "inbox",
             requiresWork: true,
             detail:
@@ -2883,13 +2883,13 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         requiresWork: false,
         detail:
           "不具合を伝えるための記録を、テキスト1枚に書き出す\n\n" +
-          "・前半の要約は Discord の /不具合を報告 の欄にそのまま貼れる\n\n" +
+          "・前半の要約は Discord の /不具合報告 の欄にそのまま貼れる\n\n" +
           "・後半はログの該当行。ファイルごと添付する\n\n" +
           "・原稿の本文・AIの応答・人物名・作品名・鍵は伏せる\n\n" +
           "・書き出す前に、入れるものと伏せるものを確かめられる\n\n" +
           "外へは送らない。貼るのは作者。",
       },
-      // 障害報告の隣に置く（1.0.0）。記録を貼る先の /不具合を報告 もこのサーバーにある
+      // 障害報告の隣に置く（1.0.0）。記録を貼る先の /不具合報告 もこのサーバーにある
       {
         kind: "action",
         command: "novelai.openCommunity",
@@ -2899,7 +2899,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         requiresWork: false,
         detail:
           "使う人どうしの Discord のサーバーを、ブラウザで開く\n\n" +
-          "・使い方の質問・不具合の報告（/不具合を報告）・機能の提案ができる\n\n" +
+          "・使い方の質問・不具合の報告（/不具合報告）・機能の提案ができる\n\n" +
           "開くだけで、作品や原稿は送らない。",
       },
       {

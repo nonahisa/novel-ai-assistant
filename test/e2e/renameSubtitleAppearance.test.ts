@@ -1,5 +1,5 @@
 /**
- * 右クリック「ファイル名にサブタイトルを付ける」で名前を変えても、原稿エディターの見た目がついてくる
+ * 右クリック「ファイル名にサブタイトル付与」で名前を変えても、原稿エディターの見た目がついてくる
  * （画面の自動テスト、設計書6.25.5・6.12.1・6.113。0.127.0）。実機確認リストの 0.127.0 の項目
  * 「縦書き・組んで書く・文字の大きさを変えたまま…名前を変えると、古い名前の面が閉じ、新しい名前で開いた面が
  * 同じ見た目で出る（未保存なら閉じない）」を機械へ移したもの。単体テスト renameSubtitleCarriesAppearance は
@@ -80,10 +80,10 @@ async function expandWork(page: Page): Promise<void> {
   await waitTreeSettled(page);
 }
 
-/** 右クリック「ファイル名にサブタイトルを付ける」→ 確認の窓で［変える］ */
+/** 右クリック「ファイル名にサブタイトル付与」→ 確認の窓で［変える］ */
 async function renameFromTree(page: Page): Promise<void> {
   await expandWork(page);
-  await treeContextMenu(page, "第1話", "ファイル名にサブタイトルを付ける");
+  await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
   await waitUntil(async () => ((await dialogText(page)) ?? "").includes("ファイル名を変えます"), "名前を変える確認の窓が出る", 20_000).catch(
     async (error: unknown) => {
       throw new Error(`${String(error)}（窓：${(await dialogText(page)) ?? "なし"}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
@@ -110,7 +110,7 @@ async function waitRenamedOnDisk(session: E2ESession): Promise<void> {
   });
 }
 
-test("縦書き・字の大きさを変えた話を右クリック「ファイル名にサブタイトルを付ける」で改名すると、古い名前の面が閉じ、新しい名前で開いた面が同じ見た目（縦書き・同じ大きさ・組んで書く）で出る", async () => {
+test("縦書き・字の大きさを変えた話を右クリック「ファイル名にサブタイトル付与」で改名すると、古い名前の面が閉じ、新しい名前で開いた面が同じ見た目（縦書き・同じ大きさ・組んで書く）で出る", async () => {
   await withVsCode(
     "改名で見た目がついてくる",
     [{ name: OLD_NAME, text: TEXT }],
@@ -191,7 +191,7 @@ test("1字打って保存しないまま右クリックで改名すると、先�
       /* ── 中止：名前も打ちかけもそのまま ── */
       await clearNotifications(page);
       await expandWork(page);
-      await treeContextMenu(page, "第1話", "ファイル名にサブタイトルを付ける");
+      await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
       await waitForSaveQuestion(page);
       await pressNoticeButton(page, "中止");
       await holdsFor(
@@ -206,7 +206,7 @@ test("1字打って保存しないまま右クリックで改名すると、先�
 
       /* ── 保存して実行：打った字を残して名前が変わり、古い名前は戻らない ── */
       await clearNotifications(page);
-      await treeContextMenu(page, "第1話", "ファイル名にサブタイトルを付ける");
+      await treeContextMenu(page, "第1話", "ファイル名にサブタイトル付与");
       await waitForSaveQuestion(page);
       await pressNoticeButton(page, "保存して実行");
       await waitUntil(async () => ((await dialogText(page)) ?? "").includes("ファイル名を変えます"), "名前を変える確認の窓が出る", 20_000);

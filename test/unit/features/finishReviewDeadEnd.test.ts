@@ -11,7 +11,7 @@ import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 
 /*
-  「校閲を終えて返す」の行き止まり（作者の判断 2026-11-01、洗い出しの3）。
+  「校閲終了・返却」の行き止まり（作者の判断 2026-11-01、洗い出しの3）。
 
   - 本文に書き換えがあると「変更を元に戻してからもう一度」と言うだけで、戻す道が無かった
     → VS Code のソース管理をボタンで開き、戻し方を1文で言う（ここでは戻さない。
@@ -95,7 +95,7 @@ afterEach(() => {
   Object.assign(window, { showWarningMessage: original.showWarningMessage });
 });
 
-describe("校閲を終えて返す：本文の書き換えがあるとき", () => {
+describe("校閲終了・返却：本文の書き換えがあるとき", () => {
   test("送らずに止め、戻し方を1文で言い、ソース管理を開くボタンを出す", async () => {
     status = tracked({ dirty: 1 });
     pick = "ソース管理を開く";
@@ -109,7 +109,7 @@ describe("校閲を終えて返す：本文の書き換えがあるとき", () =
   });
 });
 
-describe("校閲を終えて返す：残す文が決まっていないとき", () => {
+describe("校閲終了・返却：残す文が決まっていないとき", () => {
   test("メニューに無い「競合解決」を指さず、残す文を選ぶ画面をボタンで開く", async () => {
     status = tracked({ unmerged: 1 });
     pick = "残す文を選ぶ";
@@ -128,7 +128,7 @@ describe("校閲を終えて返す：残す文が決まっていないとき", (
   以前は git の文をそのまま「校閲を終えて返せませんでした: 送信に失敗しました: …」と出していた。
   GitHub とのやり取りで止まったら API の返事で理由を見分け、分かったときはその知らせだけを出す
 */
-describe("校閲を終えて返す：GitHub へ送れなかったとき", () => {
+describe("校閲終了・返却：GitHub へ送れなかったとき", () => {
   /** 本文は手つかず。台帳は記録済みで、送信と取り寄せが届かない写し */
   const unreachable: GitCommandRunner = async (args) => {
     if (args[0] === "status") return { code: 0, stdout: "", stderr: "" };

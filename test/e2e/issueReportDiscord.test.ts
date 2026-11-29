@@ -10,7 +10,7 @@
  * 見張るのは次のとおり：
  * - 書き出したあとの案内のボタンが［Discord で報告する］［要約をコピー］［ファイルの場所を開く］の順に並ぶ
  * - ［Discord で報告する］を押すと、クリップボードに記録ファイルの完全な場所が入り（そのファイルが実在し、
- *   中に「# 要約」がある）、#不具合報告 のリンクを開こうとし、手順の窓（/不具合を報告・「添付」・貼るキー）が出る
+ *   中に「# 要約」がある）、#不具合報告 のリンクを開こうとし、手順の窓（/不具合報告・「添付」・貼るキー）が出る
  * - 手順の窓の［サーバーに参加する］で招待のリンクを開こうとし、窓は出直す
  * - ［場所をもう一度写す］で、ほかの物に替わったクリップボードが記録ファイルの場所に戻る
  * - 窓を閉じると、書き出したあとの案内がもう一度出る
@@ -109,7 +109,7 @@ test("障害報告用の記録：［Discord で報告する］で記録ファイ
       const before = await clipboardText(session).catch(() => "");
       try {
         await blockBrowser(session);
-        await runCommand(page, "障害報告用の記録を書き出す");
+        await runCommand(page, "障害報告用の記録書き出し");
         // 作品が決まっていなければ選ぶ画面が出る。範囲は既定（直近24時間）のまま進む
         await waitUntil(
           async () => {
@@ -134,7 +134,7 @@ test("障害報告用の記録：［Discord で報告する］で記録ファイ
 
         await page.locator(".notification-toast .monaco-button", { hasText: REPORT_ON_DISCORD_LABEL }).first().click();
         const steps = await waitStepsDialog(page, "［Discord で報告する］のあと、手順の窓が出る");
-        expect(steps).toContain("/不具合を報告");
+        expect(steps).toContain("/不具合報告");
         expect(steps).toContain("「添付」");
         expect(steps).toContain(process.platform === "darwin" ? "⇧⌘G" : process.platform === "win32" ? "Ctrl+V" : "Ctrl+L");
         expect(await openedUrls(session), "#不具合報告 のリンクを開こうとしていない").toEqual([BUG_REPORT_CHANNEL_URL]);

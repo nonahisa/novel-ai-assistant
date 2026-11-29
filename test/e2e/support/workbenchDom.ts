@@ -654,7 +654,7 @@ export async function contextMenuOpen(page: Page): Promise<boolean> {
  *
  * 待っていた画面が出なかったとき、製品が断りの知らせ（「〜を始められませんでした」など）を
  * 出して止まったのか、品書きの押下が届かなかったのかを、写真を見る前に文だけで分けたい
- * （2026-10-11 ノートPC・1.141.0 で「ここから章を始める」が3回に1回出ず、いまの題が空としか
+ * （2026-10-11 ノートPC・1.141.0 で「ここから新しい章」が3回に1回出ず、いまの題が空としか
  * 分からなかった）。形は episodeInsertRenameCommit の失敗の文に揃える
  */
 export async function quickInputWaitContext(page: Page): Promise<string> {

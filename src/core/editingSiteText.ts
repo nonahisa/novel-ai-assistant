@@ -13,7 +13,7 @@ export interface EditingSite {
   editorLogin?: string;
   /**
    * 前の編集者の GitHub 名（0.138.0。作者の答え 2026-11-07）。解除で `editorLogin` を
-   * 消すときに写す。次に「編集者へ渡す」で名前を訊くとき、初めの値に入れる（招待は送り直す）
+   * 消すときに写す。次に「編集者へ受け渡し」で名前を訊くとき、初めの値に入れる（招待は送り直す）
    */
   formerEditorLogin?: string;
 }

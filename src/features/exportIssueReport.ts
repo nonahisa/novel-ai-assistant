@@ -40,7 +40,7 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
  * 記録の組み立てと伏せ方は `core/issueReport.ts`。ここは画面と読み書きだけを持つ。
  *
  * **送る口は作らない。** Webhook も外への送信も無い。作者が要約を写して
- * Discord の `/不具合を報告` に貼り、ファイルを添付する——何が外へ出るかを
+ * Discord の `/不具合報告` に貼り、ファイルを添付する——何が外へ出るかを
  * 作者が最後に目で確かめられる形にするため。
  */
 
@@ -340,7 +340,7 @@ function showDone(filePath: string, report: IssueReport): void {
   const localPath = localFilePath(filePath);
   const message =
     `障害報告用の記録を書き出しました（${report.reportId}）。` +
-    "Discord の /不具合を報告 にファイルを添付してください。";
+    "Discord の /不具合報告 にファイルを添付してください。";
   const buttons = localPath
     ? [REPORT_ON_DISCORD_LABEL, copy, reveal]
     : [copy, reveal, OPEN_COMMUNITY_LABEL];

@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
- * 「ここにメモを足す」の分かれ道（設計書5.6.1.1。作者の指示 2026-11-01）。
+ * 「ここにメモを追加」の分かれ道（設計書5.6.1.1。作者の指示 2026-11-01）。
  *
  * - **作者モード**：これまでどおり、カーソル行の上に `// ` の行を挿す
  * - **編集者モード**：本文に行を挿さず、その行への意見を提案として置く口へ渡す
@@ -68,7 +68,7 @@ beforeEach(() => {
   activeEditor = undefined;
 });
 
-describe("コマンドの「ここにメモを足す」", () => {
+describe("コマンドの「ここにメモを追加」", () => {
   test("作者モードでは、今までどおり本文に行を足す", async () => {
     activeEditor = fakeEditor(3);
     const propose = vi.fn(async () => undefined);

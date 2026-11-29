@@ -154,7 +154,7 @@ test("EPUBエディターで、打ちかけの題名が面を移っても残り�
     await chapterEntry.click();
     await waitForQuickInput(page, "章区切りを入れる");
     await pickQuickPickRow(page, "第3話");
-    await waitForQuickInput(page, "ここから章を始める");
+    await waitForQuickInput(page, "ここから新しい章");
     await answerInput(page, "第三章　山場");
     await railRow(epub, "目次").click();
     await waitUntil(async () => (await pagesText(epub)).includes("第三章　山場"), "開き直さずに目次へ新しい章が出る").catch(

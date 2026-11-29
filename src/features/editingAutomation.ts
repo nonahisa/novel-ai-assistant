@@ -69,7 +69,7 @@ const defaultReturnDeps: ReturnDeps = {
     logFailure("採否の送り返し", { 作品: work.title, 詳細: detail });
     void vscode.window.showWarningMessage(
       "採否を編集者へ送り返せませんでした。採否そのものは記録してあります。" +
-        `（${detail}）あとで「編集者へ渡す」を押すと送り直せます。`
+        `（${detail}）あとで「編集者へ受け渡し」を押すと送り直せます。`
     );
   },
 };
@@ -195,7 +195,7 @@ export interface InboxDeps {
    * **答えを待たない**（同期の後始末を編集者の返事まで止めない）
    */
   offerDecisions: (work: WorkEntry, text: string, onView: () => Promise<void>) => void;
-  /** 編集者モード：その作品の作者の採否の一覧（編集者メニューの「7. 作者の採否を見る」と同じ）を開く */
+  /** 編集者モード：その作品の作者の採否の一覧（編集者メニューの「7. 作者の採否」と同じ）を開く */
   viewDecisions: (work: WorkEntry) => Promise<void>;
   /**
    * 編集者モード：新しい採否が届いたとき、その作品の採否のパネルが開いていれば描き直す
@@ -217,7 +217,7 @@ const defaultInboxDeps: InboxDeps = {
       async (picked) => {
         if (picked === DECISIONS_BUTTON) await onView();
       },
-      { label: "作者の採否を見る", workFolder: work.folderPath }
+      { label: "作者の採否一覧", workFolder: work.folderPath }
     );
   },
   viewDecisions: async (work) => {
@@ -234,7 +234,7 @@ const defaultInboxDeps: InboxDeps = {
       async (picked) => {
         if (picked === VIEW_PROPOSALS_BUTTON) await onView();
       },
-      { label: "編集者の提案を見る", workFolder: work.folderPath }
+      { label: "編集者の提案一覧", workFolder: work.folderPath }
     );
   },
   primePanel: async (work) => {

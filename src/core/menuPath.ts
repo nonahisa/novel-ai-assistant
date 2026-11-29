@@ -223,7 +223,7 @@ export function shortMenuPath(
  *
  * 詳細メニューの全項目に加えて、**編集者モードでは編集者メニューにしか無い項目**
  * （置いた提案の一覧・提案パネルを開く など）と、押すとそのまま走る手順の行の名前
- * （「6. 校閲を終えて作者へ返す」）も入れる。入れないと、編集者に案内した項目が光らない。
+ * （「6. 校閲終了・作者へ返却」）も入れる。入れないと、編集者に案内した項目が光らない。
  */
 export function guideMenuEntries(mode: WorkMode = activeModeForGuide()): MenuEntry[] {
   const entries: MenuEntry[] = menuEntries();

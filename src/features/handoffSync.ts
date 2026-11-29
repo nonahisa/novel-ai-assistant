@@ -702,7 +702,7 @@ async function reportStartup(
   // ［分岐合流］は、文の「どちらを残すかお選びください」と結びつかなかった。
   // ログはここで開いても作者の判断の助けにならないので、［あとで］に替えた
   // **編集者モードでは、合わせる画面へ渡さない**（作者の判断 2026-11-02）。
-  // 合わせるのは作者の仕事で、編集者は「校閲を終えて返す」で提案を返す
+  // 合わせるのは作者の仕事で、編集者は「校閲終了・返却」で提案を返す
   const editor = isEditorMode();
   const buttons = needsFold
     ? [editor ? finishReviewLabel() : CHOOSE_WHICH_TO_KEEP, "あとで"]
@@ -877,7 +877,7 @@ export async function saveAndSyncAll(
     batchFileNotices: deps.batchFileNotices,
     /*
       **編集者モードは受け取るだけ**（作者の判断 2026-11-01）。編集者が作者へ送るのは
-      「校閲を終えて返す」だけにする（記録も送信もしない。`planSyncTarget`）
+      「校閲終了・返却」だけにする（記録も送信もしない。`planSyncTarget`）
     */
     editor: isEditorMode(),
     /*

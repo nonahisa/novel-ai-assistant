@@ -126,11 +126,11 @@ export async function removeChapter(
       modal: true,
       detail:
         "話は削除されません。この章に入っていた話は、章なしに戻ります。" +
-        keysForHost("章を付け直すときは、開始にしたい話の右クリックから「ここから章を始める」を選んでください。"),
+        keysForHost("章を付け直すときは、開始にしたい話の右クリックから「ここから新しい章」を選んでください。"),
     },
-    "章を外す"
+    "章の解除"
   );
-  if (answer !== "章を外す") return false;
+  if (answer !== "章の解除") return false;
 
   const store = new ChapterStore(work);
   const set = await load(store, work);
@@ -169,7 +169,7 @@ async function askChapterName(
   current?: string
 ): Promise<string | undefined> {
   const name = await askText({
-    title: current ? "章の名前を変える" : "ここから章を始める",
+    title: current ? "章名変更" : "ここから新しい章",
     prompt,
     value: current,
     placeHolder: "第一章　出立",

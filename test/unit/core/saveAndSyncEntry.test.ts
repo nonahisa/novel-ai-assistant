@@ -28,7 +28,7 @@ import type { WorkEntry } from "../../../src/models/types";
   **押すと今の状態を見て、要る段だけを進める入口を1つにする。** 分岐・競合は、
   その場でボタンから開く（メニューには出さない）。
 
-  編集者モードでは「保存・同期」は受け取るだけ。送るのは「校閲を終えて返す」だけ。
+  編集者モードでは「保存・同期」は受け取るだけ。送るのは「校閲終了・返却」だけ。
 */
 
 const SYNC_COMMANDS = [
@@ -153,7 +153,7 @@ describe("編集者モードの「保存・同期」は受け取るだけ", () =
     expect(plan.commit || plan.pull || plan.push).toBe(false);
   });
 
-  test("分かれていれば合わせにいかず、「校閲を終えて返す」へ案内する", () => {
+  test("分かれていれば合わせにいかず、「校閲終了・返却」へ案内する", () => {
     const plan = planSyncTarget(state(tracked({ ahead: 1, behind: 2 })), { editor: true });
     expect(plan.pull).toBe(false);
     expect(plan.push).toBe(false);
@@ -162,7 +162,7 @@ describe("編集者モードの「保存・同期」は受け取るだけ", () =
     );
   });
 
-  test("確認の窓は「送信します」と言わず、送るのは「校閲を終えて返す」だと言う", () => {
+  test("確認の窓は「送信します」と言わず、送るのは「校閲終了・返却」だと言う", () => {
     const plan = planSyncTarget(state(tracked({ behind: 2 })), { editor: true });
     const text = describeSyncConfirm([plan], [plan]);
     expect(text.detail).not.toContain("送信します");
@@ -183,10 +183,10 @@ describe("編集者モードの「保存・同期」は受け取るだけ", () =
 });
 
 describe("相談の目次の入口は、モードで画面に出るかを見る（2026-11-01）", () => {
-  test("作者モードでは、編集者モードだけに出る「校閲を終えて返す」を詳細メニューにあると言わない", async () => {
+  test("作者モードでは、編集者モードだけに出る「校閲終了・返却」を詳細メニューにあると言わない", async () => {
     const { entranceOf } = await import("../../../src/core/actionEntrance");
     const action = findAction("novelai.finishReviewAndReturn");
-    if (!action) throw new Error("「校閲を終えて返す」が木に無い");
+    if (!action) throw new Error("「校閲終了・返却」が木に無い");
     expect(action.shownInModes).toEqual(["editor"]);
     const inAuthor = entranceOf(action, "author");
     expect(inAuthor?.text).toContain("編集者モードの詳細メニュー");
@@ -197,7 +197,7 @@ describe("相談の目次の入口は、モードで画面に出るかを見る�
     const { entranceOf } = await import("../../../src/core/actionEntrance");
     const { setActiveModeForGuide } = await import("../../../src/core/editorMode");
     const action = findAction("novelai.finishReviewAndReturn");
-    if (!action) throw new Error("「校閲を終えて返す」が木に無い");
+    if (!action) throw new Error("「校閲終了・返却」が木に無い");
     try {
       expect(entranceOf(action)).toBeDefined();
       setActiveModeForGuide("editor");

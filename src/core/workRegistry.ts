@@ -245,7 +245,7 @@ export class WorkRegistry {
         missingWorks.push(work);
       } else if (currentMode() === "editor") {
         // **編集者モードでは `.gitignore` を整えない。** 整えると作者の側の `.gitignore` と
-        // 食い違う未記録の変更ができ、「校閲を終えて返す」が止まり続ける
+        // 食い違う未記録の変更ができ、「校閲終了・返却」が止まり続ける
         // （編集部は本文も設定も書かない。整えるのは作者の側の仕事）
       } else {
         const ignoreStartedAt = performance.now();
@@ -1022,7 +1022,7 @@ export async function appendIgnoreRules(
 /**
  * 編集者へ渡した写し（編集用リポジトリ）の作品フォルダーか。**`.gitignore` を書かない**ために見る。
  *
- * 写しの `.gitignore` は作者が送ったもので、編集者の側の「校閲を終えて返す」は `.aiwriter/` しか
+ * 写しの `.gitignore` は作者が送ったもので、編集者の側の「校閲終了・返却」は `.aiwriter/` しか
  * 記録しない。ここで行を足すと、**記録されない未記録の変更が永久に残り**、開いたときの点検が
  * 取り込みを止め続ける（編集者役の実機 2026-11-01「未取得 1 / 未記録 1」のまま、作者の採否が
  * 入らなかった）。作者の `novelai.git.syncCache: true` で送られた `!.aiwriter/cache/` を、

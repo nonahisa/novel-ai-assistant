@@ -23,7 +23,7 @@ import { absPath } from "../support/osPath";
  * 話数の付け替え（挿入・削除）は `followEpisodeLedgers` で台帳を付け替えるのに、
  * **名前だけを変える道は台帳に触れていなかった**：
  *
- * - 右クリック「ファイル名にサブタイトルを付ける」（`renameWithSubtitle`）
+ * - 右クリック「ファイル名にサブタイトル付与」（`renameWithSubtitle`）
  * - 各話あらすじのあとのサブタイトル案の採用（`renameEpisodeFile`）
  * - 本文の .md 化（`renamePreservingContent`。拡張子が変わるので相対パスも変わる）
  *

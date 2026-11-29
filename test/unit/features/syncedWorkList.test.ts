@@ -180,7 +180,7 @@ describe("読み直し", () => {
   });
 });
 
-describe("［一覧から外す］", () => {
+describe("［一覧から除外］", () => {
   test("押した行だけが一覧から消え、描き直しを知らせる", async () => {
     const state = memoryState(structuredClone(otherMachine));
     const list = listWith(state, []);

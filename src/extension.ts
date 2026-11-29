@@ -805,7 +805,7 @@ const VOICE_EXPORT_BROWSER_REASON =
 
 /** 編集者モードで呼ばれたときの理由（作者の機能。画面と右クリックでは出していない） */
 const VOICE_EXPORT_EDITOR_REASON =
-  "人物の声で音声に書き出すのは作者の機能です。編集者モードでは使えません。";
+  "人物の声で音声書き出しは作者の機能です。編集者モードでは使えません。";
 
 /** ブラウザ版で読み間違いを調べられない理由（人物の声のエンジンに届かない。設計書6.42.5） */
 const MISREAD_CHECK_BROWSER_REASON =
@@ -813,7 +813,7 @@ const MISREAD_CHECK_BROWSER_REASON =
 
 /** 編集者モードで呼ばれたときの理由（人物の声は作者の機能） */
 const MISREAD_CHECK_EDITOR_REASON =
-  "読み間違いを調べるのは、人物の声で読む作者の機能です。編集者モードでは使えません。";
+  "読み間違い確認は、人物の声で読む作者の機能です。編集者モードでは使えません。";
 
 /**
  * MP3 の変換の部品を読む（設計書6.42.4）。**拡張機能の束に入れず、`dist/lame.js` を
@@ -2351,7 +2351,7 @@ export async function activate(
   };
 
   /**
-   * 命令「読み間違いを調べる」（設計書6.42.5）。開いている話、または作品一覧の話の右クリックから。
+   * 命令「読み間違い確認」（設計書6.42.5）。開いている話、または作品一覧の話の右クリックから。
    * **ほかの道から呼ばれても理由を出す**（ブラウザ版・編集者モードでは画面にも右クリックにも出していない。実装ルール7）
    */
   const runMisreadCheck = async (filePath: string | undefined): Promise<void> => {
@@ -2365,13 +2365,13 @@ export async function activate(
     }
     if (!filePath) {
       void vscode.window.showInformationMessage(
-        keysForHost("読み間違いを調べる話を原稿エディターで開くか、作品一覧の話を右クリックして「読み間違いを調べる」を選んでください。")
+        keysForHost("読み間違いを調べる話を原稿エディターで開くか、作品一覧の話を右クリックして「読み間違い確認」を選んでください。")
       );
       return;
     }
     const work = workOfPath(registry, filePath);
     if (!work) {
-      void vscode.window.showInformationMessage("読み間違いを調べるのは、作品に登録した原稿で使えます。");
+      void vscode.window.showInformationMessage("読み間違い確認は、作品に登録した原稿で使えます。");
       return;
     }
     let text: string;
@@ -3187,7 +3187,7 @@ export async function activate(
         /*
           **編集者モードでは使わせない**（作者の判断 2026-11-02）。詳細メニューは
           押せなくしてあるが、知らせのボタンや相談からも呼ばれうるので、入口でも
-          止めて「校閲を終えて返す」へ案内する（`describeBlocked`）
+          止めて「校閲終了・返却」へ案内する（`describeBlocked`）
         */
         if (isEditorMode()) {
           void vscode.window.showInformationMessage(
@@ -3544,7 +3544,7 @@ export async function activate(
           /*
             **まだ一度も読んでいない作品は、ここで1回だけ読ませる**（取得はしない）。起動のときの点検が
             終わるまで同期の見張りの控えが空のことがあり（画面テストで90秒空のままの回があった）、
-            そのあいだ「1. 作者の最新の原稿を受け取る」が「GitHub の状態を読めていません」のままになる。
+            そのあいだ「1. 最新原稿の受け取り」が「GitHub の状態を読めていません」のままになる。
             読み終えると見張りの知らせ（`onDidChange`）で描き直る
           */
           if (!status && canRunProcesses() && !editorMenuStatusAsked.has(target.id)) {
@@ -4459,7 +4459,7 @@ export async function activate(
         workChatPanel.trackEditor(vscode.window.activeTextEditor);
       }
       /*
-        **「他のメニューを閉じる」で相談のビューが隠れていれば、先に出し直す**
+        **「他のメニュー非表示」で相談のビューが隠れていれば、先に出し直す**
         （作者の判断 2026-11-01）。隠れたままでは focus が効かず、相談パネルを
         開けない。案内は「左の『AIに相談』を開いて」と言うだけで、隠れたビューは
         作者には開きようがなかった。印を外して全部のメニューを戻す（相談だけを
@@ -4511,7 +4511,7 @@ export async function activate(
    *
    * **戻す口を必ず用意する。** 消えたまま戻し方が分からないと、
    * 拡張機能が壊れたようにしか見えない。相談パネルの見出しに
-   * 「作品一覧とメニューを出す」ボタンが出る。
+   * 「作品一覧とメニューの表示」ボタンが出る。
    */
   async function setChatFocus(on: boolean): Promise<void> {
     // 印の名前は `viewVisibility.ts` が持つ。写しを作ると、
@@ -5991,7 +5991,7 @@ export async function activate(
         if (!work) return;
 
         /*
-          **編集者モードでは「この作品の編集を終える」として訊く**（作者の指示 2026-11-05 夜。
+          **編集者モードでは「この作品の編集終了」として訊く**（作者の指示 2026-11-05 夜。
           設計書5.6.6）。中身は同じ登録の解除で、取り寄せたフォルダーは残す。返していない提案は
           解除すると編集者メニューから返せなくなるので、先に返すよう添える
         */
@@ -6006,7 +6006,7 @@ export async function activate(
                 modal: true,
                 detail:
                   "この作品の登録を解除します。取り寄せたフォルダーはそのまま残ります。\n" +
-                  "置いた提案をまだ作者へ返していなければ、先に「6. 校閲を終えて作者へ返す」を押してください。",
+                  "置いた提案をまだ作者へ返していなければ、先に「6. 校閲終了・作者へ返却」を押してください。",
               }
             : { modal: true },
           confirmLabel
@@ -6034,7 +6034,7 @@ export async function activate(
           （作者の判断 2026-11-01）。同期の入口は1つにまとめた。ステータスバーはもう
           `novelai.saveAndSync` を直に呼ぶが、古い引数で呼ばれたときのために残す。
           編集者モードの作品ごとの一覧は記録・送信の項目を持つので、編集者には出さない
-          （編集者が送るのは「校閲を終えて返す」だけ。受け取りは「保存・同期」）
+          （編集者が送るのは「校閲終了・返却」だけ。受け取りは「保存・同期」）
         */
         const fromStatusBar =
           arg !== undefined && "fromStatusBar" in arg && arg.fromStatusBar;
@@ -6691,7 +6691,7 @@ export async function activate(
           return;
         }
         const work = await resolveWork(node, registry, {
-          title: "よく使う語を選ぶ作品を選択",
+          title: "常用語選択の作品を選択",
         });
         if (!work) return;
         const { chooseImeFrequentWords } = await import("./features/chooseImeFrequentWords.js");
@@ -7056,7 +7056,7 @@ export async function activate(
       await jumpSceneMemo(work, "prev", sceneMemoDeps);
     }),
     /*
-      「ここにメモを足す」。
+      「ここにメモを追加」。
 
       **原稿エディタを先に見る。** あちらは `TextEditor` を持たないので
       `activeTextEditor` からは辿れない（見ているのが原稿エディタでも、
@@ -9103,7 +9103,7 @@ export async function activate(
     registerCommand("novelai.exportVoiceAudio", async (node?: EpisodeNode) => {
       if (!node || !("episode" in node)) {
         void vscode.window.showInformationMessage(
-          keysForHost("作品一覧の話を右クリックして「人物の声で音声に書き出す」を選んでください。原稿エディターでは読み上げの列の［音声に書き出す］からも書き出せます。")
+          keysForHost("作品一覧の話を右クリックして「人物の声で音声書き出し」を選んでください。原稿エディターでは読み上げの列の［音声に書き出す］からも書き出せます。")
         );
         return;
       }
@@ -9363,7 +9363,7 @@ export async function activate(
         await deleteEditingRepositoryFlow(work);
       }
     ),
-    // 校閲を終えて返す（編集者モード専用）
+    // 校閲終了・返却（編集者モード専用）
     registerCommand(
       "novelai.finishReviewAndReturn",
       async (node?: WorkNode) => {
@@ -9402,7 +9402,7 @@ export async function activate(
     registerCommand(
       "novelai.splitCollectedFile",
       async (picked?: EpisodeNode) => {
-        const node = requireTreeNode(picked, "話ごとのファイルに分ける");
+        const node = requireTreeNode(picked, "話ごとのファイル分割");
         if (!node) return;
         // 未保存のまま読むと、画面と違う本文を分けてしまう
         if (
@@ -9441,7 +9441,7 @@ export async function activate(
     registerCommand(
       "novelai.renameWithSubtitle",
       async (picked?: EpisodeNode) => {
-        const node = requireTreeNode(picked, "ファイル名にサブタイトルを付ける");
+        const node = requireTreeNode(picked, "ファイル名にサブタイトル付与");
         if (!node) return;
         /*
           打ちかけのまま名前を変えない。未保存の面は古い名前に残り、あとで保存すると古い名前の
@@ -9503,7 +9503,7 @@ export async function activate(
       return result.postedNew ? CHECK_COMPLETED : CHECK_CANCELLED;
     }),
     registerCommand("novelai.postThisEpisode", async (picked?: EpisodeNode) => {
-      const node = requireTreeNode(picked, "この話を投稿する");
+      const node = requireTreeNode(picked, "この話の投稿");
       if (!node) return;
       if (!(await saveDirtyDocumentsBeforeExtraction(node.work, "投稿の準備"))) {
         return;
@@ -9808,21 +9808,21 @@ export async function activate(
   */
   context.subscriptions.push(
     registerCommand("novelai.startChapter", async (picked?: EpisodeNode) => {
-      const node = requireTreeNode(picked, "ここから章を始める");
+      const node = requireTreeNode(picked, "ここから新しい章");
       if (!node) return;
       if (await startChapterAt(node.work, node.episode)) {
         treeProvider.refresh(node.work.id);
       }
     }),
     registerCommand("novelai.renameChapter", async (picked?: ChapterNode) => {
-      const node = requireTreeNode(picked, "章の名前を変える");
+      const node = requireTreeNode(picked, "章名変更");
       if (!node) return;
       if (await renameChapter(node.work, node.chapter)) {
         treeProvider.refresh(node.work.id);
       }
     }),
     registerCommand("novelai.removeChapter", async (picked?: ChapterNode) => {
-      const node = requireTreeNode(picked, "章を外す");
+      const node = requireTreeNode(picked, "章の解除");
       if (!node) return;
       if (await removeChapter(node.work, node.chapter)) {
         treeProvider.refresh(node.work.id);
@@ -9870,7 +9870,7 @@ export async function activate(
     registerCommand(
       "novelai.suggestChapterName",
       async (picked?: ChapterNode) => {
-        const node = requireTreeNode(picked, "この章の名前の案を出す");
+        const node = requireTreeNode(picked, "章名の提案");
         if (!node) return;
         if (await suggestChapterName(node.work, node.chapter, aiRegistry)) {
           treeProvider.refresh(node.work.id);
