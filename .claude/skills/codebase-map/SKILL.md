@@ -70,6 +70,9 @@ src/
 │  【手元のAIの部品（vscode に頼らない。モバイル版と分け合う。通信・設定・ログは呼ぶ側）】
 │  ├─ ollamaChat.ts      Ollama の /api/chat の体・答え（JSON・NDJSON）・/api/show・/api/tags・num_ctx の決め方
 │  ├─ lmstudioChat.ts    LM Studio の体・答え・/v1/models と /api/v0/models・大きさの表記
+│  ├─ ollamaStream.ts    Ollama の流す答え（NDJSON）の取り込み（旧 ai/ollamaStream.ts。旧い道は export * で残す）
+│  ├─ imageInput.ts      写真を読めるかの判定と、プロバイダごとの写真の載せ方（旧 ai/imageInput.ts。同上）
+│  ├─ jsonSchema.ts      プロバイダ方言へのスキーマ変換（旧 ai/jsonSchema.ts。同上）
 │  ├─ manuscriptSources.ts / mentionExcerpts.ts  本文からの場面抜粋
 │  【設定資料を持つ】
 │  ├─ workRegistry.ts    作品の登録管理
@@ -120,7 +123,7 @@ src/
 │  ├─ sakuraProvider.ts  さくらのAI（クラウド・OpenAI互換。無料枠あり）
 │  ├─ lmstudioProvider.ts LM Studio（手元・OpenAI互換。鍵が要らない）
 │  ├─ httpClient.ts      共通のHTTP・再試行
-│  ├─ jsonSchema.ts      プロバイダ方言へのスキーマ変換
+│  ├─ jsonSchema.ts / imageInput.ts / ollamaStream.ts  旧い道（中身は core/。v1.4.1 の道で読む側のため export * だけ）
 │  └─ outputLimit.ts     出力トークン上限
 │
 ├─ prompts/              プロンプト定義（バージョン管理あり）

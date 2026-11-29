@@ -6,7 +6,7 @@ import { closeTruncatedJson } from "./truncatedResponse";
  *
  * VS Code に依存しない。製品の Ollama の道（`ai/ollamaProvider.ts`）と
  * MCP の Ollama の道（`mcp/tools/ollama.ts`）が、どちらも流れてきた断片を
- * `ai/ollamaStream.ts` で組み立てるので、そこから呼ぶ。
+ * `core/ollamaStream.ts` で組み立てるので、そこから呼ぶ。
  *
  * ## 何が起きたか
  *

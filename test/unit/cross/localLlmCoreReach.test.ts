@@ -5,6 +5,7 @@ import {
   SRC,
   chainTo,
   relativeName,
+  resolveImport,
   walkStaticImports,
   type StaticReach,
 } from "../support/importGraph";
@@ -29,6 +30,9 @@ const ENTRIES = ["core/ollamaChat.ts", "core/lmstudioChat.ts"].map((name) =>
 
 /** 届いてはいけないファイル（`src` からの相対名） */
 const FORBIDDEN_FILES = ["core/logger.ts"];
+
+/** 相対の `from "…"`（`import type` も `export … from` も拾う） */
+const RELATIVE_FROM = /\bfrom\s+["'](\.[^"']*)["']/g;
 
 /** `process.env` を素で読んでよいただ1つの場所 */
 const PROCESS_ENV_OWNER = "core/runtime.ts";
@@ -77,8 +81,44 @@ describe("ローカルAIの部品（core/ollamaChat・core/lmstudioChat）がモ
     const names = [...reach.files].map(relativeName);
     expect(names).toContain("core/byteFallback.ts");
     expect(names).toContain("core/contextSize.ts");
-    expect(names).toContain("ai/ollamaStream.ts");
-    expect(names).toContain("ai/jsonSchema.ts");
+    expect(names).toContain("core/ollamaStream.ts");
+    expect(names).toContain("core/jsonSchema.ts");
+    expect(names).toContain("core/imageInput.ts");
+  });
+
+  test("src/ai/ へ届くのは ai/types.ts だけ（型だけの import も数える）", () => {
+    /*
+      1.4.1 の次で、`ai/imageInput.ts`・`ai/ollamaStream.ts`・`ai/jsonSchema.ts` を
+      `core/` へ移した（旧い道は `export *` だけで残る）。部品が `ai/` へ戻ると、
+      `ai/` の provider と同じ並びに置かれた部品へ寄りかかることになり、
+      いつか `vscode` を引くファイルへ届く。
+
+      **`ai/types.ts` だけは残す。** `AIError`（値）と `GenerateParams`・
+      `ImageInput` などの型の置き場で、`vscode` に頼らない（上の検査で
+      見ている）。core へ移すのは型の置き場の作り替えになるので、別に決める。
+
+      型だけの import（`import type`）は実行時に消えるので、たどる部品
+      （`walkStaticImports`）は数えない。ここでは**たどった先のソースを
+      じかに読んで**、型だけの import も含めて `ai/` への指定を拾う
+    */
+    const reach = walkStaticImports(ENTRIES);
+    const intoAi = new Set<string>();
+    for (const file of reach.files) {
+      const source = fs.readFileSync(file, "utf8");
+      for (const match of source.matchAll(RELATIVE_FROM)) {
+        const target = resolveImport(file, match[1]);
+        if (!target) continue;
+        const name = relativeName(target);
+        if (name.startsWith("ai/")) intoAi.add(`${relativeName(file)} -> ${name}`);
+      }
+    }
+    const notTypes = [...intoAi].filter((line) => !line.endsWith("-> ai/types.ts"));
+    expect(notTypes).toEqual([]);
+    // `import "../ai/x"` の形（from の無い読み込み）は上で拾えないので、たどった先でも見る
+    const reachedAi = [...reach.files].map(relativeName).filter((name) => name.startsWith("ai/"));
+    expect(reachedAi).toEqual(["ai/types.ts"]);
+    // 空振りしていない（いま実際に ai/types.ts を読んでいる）
+    expect([...intoAi]).toContain("core/ollamaChat.ts -> ai/types.ts");
   });
 
   test("禁止先を1つ足すと落ちる（実際に届くファイルを禁止にすると違反が出る）", () => {

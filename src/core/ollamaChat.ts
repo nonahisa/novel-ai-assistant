@@ -1,6 +1,6 @@
 import type { GenerateParams, ImageInput } from "../ai/types";
-import { ollamaUserMessage } from "../ai/imageInput";
-import { applyStreamLine, emptyStreamedChat, type StreamedChat } from "../ai/ollamaStream";
+import { ollamaUserMessage } from "./imageInput";
+import { applyStreamLine, emptyStreamedChat, type StreamedChat } from "./ollamaStream";
 import { countByteFallback, decodeByteFallback } from "./byteFallback";
 import { contextSizeForPrompt } from "./contextSize";
 import { isRecord } from "./isRecord";
@@ -638,7 +638,7 @@ export type OllamaChatParse =
  * 1行1件の NDJSON（流す道の全部）でも受ける。
  *
  * **全部そろった答えを受け取る呼ぶ側（モバイル版）のための入口。** 流す道の
- * 断片の取り込みは `ai/ollamaStream.ts` の `applyStreamLine` をそのまま使い、
+ * 断片の取り込みは `core/ollamaStream.ts` の `applyStreamLine` をそのまま使い、
  * 後始末は `finishOllamaChat`——パソコン版と同じ判定である。
  *
  * NDJSON を後からまとめて読むときは、**末尾が空白だけの行で埋まっていたら
