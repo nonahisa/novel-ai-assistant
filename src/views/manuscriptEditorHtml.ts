@@ -1615,9 +1615,11 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     // 場所の測り直しが要るうえ、切り替えの最中に声だけが続くと落ち着かない
     aloudFinish();
     paint();
-    viewRestore(anchor);
-    // 右傍線の入力欄は縦書きのときだけ（横書きにしたら今までの面へ戻す。設計書6.25.2）
+    // 右傍線の入力欄は縦書きのときだけ（横書きにしたら今までの面へ戻す。設計書6.25.2）。
+    // **面を選び直してから戻す。** 欄へ出入りすると、出入りの道（rlEnter／rlLeave）が
+    // カーソルの所へ送るので、そのあとで控えた字へ送り直す（右傍線でも同じ規則にする）
     rlRefresh();
+    viewRestore(anchor, true);
     remember();
   });
 
@@ -3928,14 +3930,120 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    */
   const VIEW_LEAD = 8;
 
+  /*
+    **右傍線の入力欄（#rline）も面の1つとして控える**（2026-11-30。モバイル版と同じ直し）。
+    欄を出している間は打つ面が隠れて測れず、控えが取れなかった。そのため縦→横は
+    カーソルの所へ、横→縦は欄がいつもカーソルへ送り、カーソルの見えない所を読んで
+    いたときに読んでいた所から跳んだ。欄は打つ面と同じ本文（write.value）を1字ずつ
+    並べるので、位置の意味は打つ面と同じ
+  */
   function viewFace() {
+    if (rlOn) return rline;
     return composeOn ? compose : write;
+  }
+
+  function viewFaceName() {
+    if (rlOn) return "rline";
+    return composeOn ? "compose" : "write";
+  }
+
+  /**
+   * 控えた面と、いまの面とで位置を読み替えてよいか。同じ面ならよい。
+   * 向きの切り替え（across）で右傍線の欄に出入りしたときもよい——欄は打つ面と同じ
+   * 本文を並べる。打つ面⇔組んで書く面は今までどおり読み替えない
+   */
+  function viewFaceFits(anchor, across) {
+    const now = viewFaceName();
+    if (anchor.face === now) return true;
+    return !!across && (anchor.face === "rline" || now === "rline");
   }
 
   /** いまの選択（記法の位置）。組んで書く面で本文の外にあれば null */
   function viewSelection() {
+    if (rlOn) {
+      // 欄の選択はカーソル1つだけ（範囲を持たない）
+      if (!rlSession) return null;
+      const at = rlSession.state().selection;
+      return { start: at, end: at };
+    }
     if (composeOn) return composeSelectionNow();
     return { start: write.selectionStart, end: write.selectionEnd };
+  }
+
+  /**
+   * いまの面の本文の長さ。組んで書く面は null（数えるには本文全体の位置の表を
+   * 作り直すので、変換の始まりには数えない。下の viewNoteCompositionStart）
+   */
+  function viewTextLength() {
+    if (rlOn) return rlSession ? rlSession.state().text.length : null;
+    if (composeOn) return null;
+    return write.value.length;
+  }
+
+  /** 変換中か（どの面でも） */
+  function viewComposing() {
+    if (rlOn) return !!rlSession && rlSession.isComposing();
+    return composing;
+  }
+
+  /*
+    **変換中に向きなどを切り替えたとき**（作者の決め、モバイル版 2026-11-30）：その場で
+    確定して切り替え、確定した字はカーソルの所へ1度だけ入り、カーソルはそのうしろに置く。
+    控えは押した瞬間（mousedown）に取るので、そのときの選択は変換中の字の中
+    （注目の文節が範囲で選ばれていることもある）を指す。確定したあとにそれを戻すと、
+    カーソルが確定語の途中に行くか、範囲が選ばれたまま残り、次に打った字で確定語が
+    置き換わる。そこで変換を始めたときに「カーソルのうしろに何字あったか」を控え、
+    確定したあとは本文の末からその字数だけ手前へカーソルを置く（うしろの字は変換で
+    変わらないので、確定語の長さによらずに確定語のすぐうしろを指す）。
+    **組んで書く面では控えない**——変換の始まりに位置を読む処理を足さない（設計書6.34.5。
+    作者が入力の反応の悪さを感じて外した）。組んで書く面は、確定したあとも選択が確定語の
+    範囲に残るので、押したとき（click）の選択の終わりを使う
+  */
+  /** 変換を始めたとき、カーソル（選択の終わり）のうしろにあった字数と、その面 */
+  let viewCompositionTail = null;
+
+  /** 打つ面と右傍線の欄の変換の始まりに呼ぶ（どちらも本文の長さを数えずに読める） */
+  function viewNoteCompositionStart() {
+    viewCompositionTail = null;
+    try {
+      const selection = viewSelection();
+      const length = viewTextLength();
+      if (selection && length !== null) {
+        viewCompositionTail = { face: viewFaceName(), tail: length - selection.end };
+      }
+    } catch (error) {
+      viewCompositionTail = null;
+    }
+  }
+
+  /** 変換中に取った控えの選択を、確定したあとの「確定語のすぐうしろ」へ置き直す */
+  function viewAfterComposition(anchor) {
+    if (!anchor || !anchor.composing || !anchor.selection) return anchor;
+    // 押した面から切り替わる前に呼ぶ（押した面の本文の長さで数える）
+    if (viewFaceName() !== anchor.face) return anchor;
+    try {
+      const noted = viewCompositionTail;
+      let at = null;
+      if (noted && noted.face === anchor.face) {
+        const length = viewTextLength();
+        if (length !== null) at = Math.max(0, Math.min(length, length - noted.tail));
+      }
+      if (at === null) {
+        const now = viewSelection();
+        if (now) at = now.end;
+      }
+      if (at === null) return anchor;
+      return {
+        face: anchor.face,
+        offset: anchor.kind === "caret" ? at : anchor.offset,
+        kind: anchor.kind,
+        selection: { start: at, end: at },
+        focus: anchor.focus,
+        composing: false,
+      };
+    } catch (error) {
+      return anchor;
+    }
   }
 
   /** test を満たす最初の位置（test は位置について単調）。無ければ length */
@@ -3987,13 +4095,15 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       }
       if (offset === null) offset = viewFirstVisible(measure);
       return {
-        face: composeOn ? "compose" : "write",
+        face: viewFaceName(),
         offset: offset,
         kind: kind,
         selection: selection
           ? { start: selection.start, end: selection.end }
           : null,
         focus: document.activeElement === face,
+        // 変換中に取った選択は、確定したあとに置き直す（viewAfterComposition）
+        composing: viewComposing(),
       };
     } catch (error) {
       // 測れなければ控えない（切り替えそのものは続ける）
@@ -4004,8 +4114,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   }
 
   /** 控えた字が見える所へ動かす */
-  function viewScrollTo(anchor) {
-    if (anchor.face !== (composeOn ? "compose" : "write")) return;
+  function viewScrollTo(anchor, across) {
+    if (!viewFaceFits(anchor, across)) return;
     const measure = viewMeasure(viewFace());
     if (!measure) return;
     try {
@@ -4031,11 +4141,14 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     }
   }
 
-  /** 組み直したあとに、控えた場所・焦点・選択を戻す */
-  function viewRestore(anchor) {
+  /**
+   * 組み直したあとに、控えた場所・焦点・選択を戻す。
+   * across：向きの切り替えで右傍線の欄に出入りした（面が替わっても位置を読み替えてよい）
+   */
+  function viewRestore(anchor, across) {
     if (!anchor) return;
     // 面が入れ替わっていたら（打つ面⇔組んで書く面）、位置の意味が違う
-    if (anchor.face !== (composeOn ? "compose" : "write")) return;
+    if (!viewFaceFits(anchor, across)) return;
     const face = viewFace();
     if (anchor.focus) {
       try {
@@ -4045,7 +4158,12 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       }
     }
     if (anchor.selection) {
-      if (composeOn) composeRestoreCaret(anchor.selection);
+      if (rlOn) {
+        // 欄はカーソル1つだけ。同じ所なら置き直さない（描き直しを省く）
+        if (rlSession && rlSession.state().selection !== anchor.selection.start) {
+          rlSession.moveCaret(anchor.selection.start);
+        }
+      } else if (composeOn) composeRestoreCaret(anchor.selection);
       else {
         try {
           write.setSelectionRange(anchor.selection.start, anchor.selection.end);
@@ -4054,14 +4172,14 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
         }
       }
     }
-    viewScrollTo(anchor);
+    viewScrollTo(anchor, across);
     /*
       **1拍あとにもう一度合わせる。** 書体の読み込みや採寸の予約
       （scheduleAlignMarks）で、組みがもう一度動くことがある。すでに
       見えていれば動かない（はみ出しぶんだけ足すので）。
     */
     requestAnimationFrame(function () {
-      viewScrollTo(anchor);
+      viewScrollTo(anchor, across);
     });
   }
 
@@ -4069,7 +4187,9 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   function viewTakePress() {
     const pressed = viewAtPress;
     viewAtPress = null;
-    if (pressed && Date.now() - pressed.at <= VIEW_PRESS_FRESH_MS) return pressed.anchor;
+    if (pressed && Date.now() - pressed.at <= VIEW_PRESS_FRESH_MS) {
+      return viewAfterComposition(pressed.anchor);
+    }
     return viewHold();
   }
 
@@ -4098,6 +4218,10 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     return viewHold();
   }
   /* view-anchor:end */
+  // 変換を始めたときのカーソルのうしろの字数を控える（viewNoteCompositionStart）。
+  // 組んで書く面では控えない（設計書6.34.5）。右傍線の欄の合図は EditContext に届くので、
+  // rline:end のあとで別に受ける
+  write.addEventListener("compositionstart", viewNoteCompositionStart);
 
   /*
     ── 本文の面を、窓の中で見えている幅へ詰める（作者の裁定、2026-10-09。設計書6.11.7） ──
@@ -4207,6 +4331,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    * 直接は測れないので、viewHold のまま
    */
   function viewHoldForResize() {
+    // 右傍線の欄は、大きさの変化では控えない（今までどおり。欄が描き直しでカーソルへ送る）
+    if (rlOn) return null;
     const anchor = viewHold();
     if (!anchor || anchor.kind === "caret" || !anchor.selection || !composeOn) return anchor;
     try {
@@ -4296,14 +4422,55 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     - 打つ面（textarea）：中の字の位置は測れない。**同じ組み方の写しの面**を
       一時的に作り、同じだけ転がして字の箱を測る。写しは見えない
       （visibility:hidden）ので、画面はちらつかない。測り終えたら外す
+    - 右傍線の入力欄（#rline）：欄が1字ずつ span（data-i が本文の位置）で描くので、
+      その span の箱を測る（rlReadBoxes と同じ字の箱）
   */
   function viewMeasure(face) {
     if (!face || face.getClientRects().length === 0) return null;
     const vertical =
       String(getComputedStyle(face).writingMode).indexOf("vertical") === 0;
+    if (face === rline) return viewMeasureRline(vertical);
     return face === compose
       ? viewMeasureCompose(vertical)
       : viewMeasureWrite(vertical);
+  }
+
+  function viewMeasureRline(vertical) {
+    if (!rlSession) return null;
+    const length = rlSession.state().text.length;
+    /** その位置の字の span。サロゲートペアの後ろ半分は頭の span が持つ */
+    function spanAt(at) {
+      return (
+        rline.querySelector('[data-i="' + at + '"]') ||
+        (at > 0 ? rline.querySelector('[data-i="' + (at - 1) + '"]') : null)
+      );
+    }
+    return {
+      vertical: vertical,
+      length: length,
+      container: rline,
+      rectAt: function (at) {
+        if (length === 0) return null;
+        const clamped = Math.max(0, Math.min(at, length - 1));
+        /*
+          改行の字は箱の大きさが0で返る環境がある（rlCaretFromPoint と同じ事情）。
+          そのときは手前の字の箱で代える——同じ行（縦書きは列）の終わりなので、
+          見えているかの判定も、送る先も変わらない
+        */
+        for (let i = clamped; i >= 0 && i >= clamped - 2; i--) {
+          const span = spanAt(i);
+          if (!span) continue;
+          const rect = span.getBoundingClientRect();
+          if (rect.width > 0 || rect.height > 0) return rect;
+        }
+        return null;
+      },
+      scrollBy: function (left, top) {
+        rline.scrollLeft += left;
+        rline.scrollTop += top;
+      },
+      done: function () {},
+    };
   }
 
   function viewMeasureCompose(vertical) {
@@ -8094,6 +8261,13 @@ ${RESUME_WRITING_LABEL ? `
     composing = false;
     // 確定ぶんが入るのは、この直後のことがある（打つ面と同じ理由）
     setTimeout(function () {
+      /*
+        **この面から出たあとなら何もしない**（2026-11-30）。変換中にボタンを押して面を
+        替えると、終わりの合図は出る前に来るが、この1周あとは出たあとに走る。出るときに
+        面の中身は空にしてある（composeLeave）ので、ここで送ると**空の本文が文書へ入る**
+        （右傍線で変換中に縦書きにして、画面の自動テストで踏んだ）。出る道が先に送る（rlEnter）
+      */
+      if (!composeOn) return;
       // **確定した字が印の中へ入っていたら、ここで外す**（変換中は触れない）
       composeUnwrapStaleMarks();
       composeSend();
@@ -9939,6 +10113,9 @@ ${RIGHT_IME_LINE_SOURCE}
     rlSession = rlCreateSession(text, {
       // 打つ面の send と同じ道で送る（同じ本文なら送らない・送ったら返事の履歴に覚える）
       commit: function (next) {
+        // 欄から出たあとに遅れて届いた送り（確定の1周あと）は捨てる。出るときに送り済み
+        // （rlLeave）で、そのあとの打つ面・組んで書く面の値を古い欄の字で上書きしない
+        if (rlContext !== context) return;
         if (write.value !== next) write.value = next;
         rlSyncWriteCaret();
         send();
@@ -9998,6 +10175,16 @@ ${RIGHT_IME_LINE_SOURCE}
   function rlEnter() {
     // 本文がまだ届いていなければ待つ（届いた便で選び直す）
     if (!updateTaken) return;
+    /*
+      **組んで書く面にまだ送っていない字があれば、出る前に送る**（作者の決め、モバイル版
+      2026-11-30：変換中に切り替えたら、その場で確定して切り替える）。ボタンを押すと焦点が
+      外れて変換は確定するが、面が送るのは1周あと（compositionend の setTimeout）で、押した
+      処理のほうが先に走る。送らずに出ると、欄は確定前の本文で組まれ、確定した字が消える
+    */
+    if (composeOn) {
+      composeUnwrapStaleMarks();
+      composeSend();
+    }
     const composeAt = composeOn ? composeSelectionNow() : null;
     const at = composeAt ? composeAt.start : write.selectionStart || 0;
     /*
@@ -10024,7 +10211,26 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 右の入力欄から出る。入る前に組んで書く面にいたら、そこへ戻す */
   function rlLeave() {
     if (!rlOn) return;
-    // 打つ面の値は、確定して送った本文のまま（変換中の字は送らない——確定前の字を残さない）
+    /*
+      **欄にまだ送っていない字があれば、ここで確定して送る**（作者の決め、モバイル版 2026-11-30：
+      変換中に切り替えたら、その場で確定して切り替える）。ボタンを押すと欄から焦点が外れて
+      変換の終わりの合図は来るが、欄が送るのは1周あと（setTimeout）で、押した処理（click）の
+      ほうが先に走る。そのまま出ると、打つ面の値は変換前の本文のまま組み直され、確定した字が
+      画面から消えたうえに、1周あとで文書へだけ送られて、画面と文書が食い違った（画面の自動
+      テストで踏んだ）。欄の字は打つ面と同じ本文に打った字なので、打った内容を優先して送る
+      （flushPending と同じ考え）
+    */
+    if (rlSession) {
+      // **先に打つ面の値へ揃える。** 欄の外の操作（品書きなど）が打つ面の値を変えて送った
+      // あとなら、そちらが新しい。揃えは変換中・未送信の字があるときは触らないので、
+      // このあと食い違いが残るのは、欄に送っていない字があるときだけ
+      rlAdoptWrite();
+      const shown = rlSession.state().text;
+      if (shown !== write.value) {
+        write.value = shown;
+        send();
+      }
+    }
     const at = rlSession ? Math.min(rlSession.state().selection, write.value.length) : write.selectionStart;
     rline.editContext = null;
     rlContext = null;
@@ -10094,6 +10300,8 @@ ${RIGHT_IME_LINE_SOURCE}
   rline.addEventListener("scroll", rlReportBounds);
   window.addEventListener("resize", rlReportBounds);
   /* rline:end */
+  // 変換を始めたときのカーソルのうしろの字数を控える（view-anchor の viewNoteCompositionStart）
+  rlCompositionWatchers.compositionstart.push(viewNoteCompositionStart);
 
   /* ══ 読み上げ（音読推敲。設計書6.42） ═══════════════════ */
 

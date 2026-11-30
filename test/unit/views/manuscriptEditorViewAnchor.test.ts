@@ -102,6 +102,11 @@ interface Harness {
   runFrames(): void;
   restoredSelections(): Array<{ start: number; end: number }>;
   searchFirst(length: number, test: (at: number) => boolean): number;
+  setComposing(value: boolean): void;
+  setLength(length: number): void;
+  noteCompositionStart(): void;
+  afterComposition(anchor: Anchor | null): Anchor | null;
+  faceFits(anchor: Anchor, across: boolean): boolean;
 }
 
 interface Anchor {
@@ -110,6 +115,7 @@ interface Anchor {
   kind: string;
   selection: { start: number; end: number } | null;
   focus: boolean;
+  composing?: boolean;
 }
 
 function harness(options: { length?: number } = {}): Harness {
@@ -145,6 +151,9 @@ function harness(options: { length?: number } = {}): Harness {
         return env.selection ? env.selection.end : 0;
       },
       setSelectionRange: (start: number, end: number) => env.restored.push({ start, end }),
+      get value() {
+        return "字".repeat(env.length);
+      },
     },
     compose: {
       focus: () => (env.compose.focusCalls += 1),
@@ -157,6 +166,11 @@ function harness(options: { length?: number } = {}): Harness {
     `
     // 画面のスクリプトでは let。組んで書く面にいるか
     let composeOn = false;
+    // 右傍線の入力欄（ここでは出さない）と変換中の印
+    let rlOn = false;
+    const rline = {};
+    let rlSession = null;
+    let composing = false;
     const write = elements.write;
     const compose = elements.compose;
     const button = { addEventListener() {} };
@@ -187,18 +201,31 @@ function harness(options: { length?: number } = {}): Harness {
     ${block}
     return {
       setComposeOn: (value) => { composeOn = value; },
+      setComposing: (value) => { composing = value; },
       hold: () => viewHold(),
       restore: (anchor) => viewRestore(anchor),
       searchFirst: (length, test) => viewSearchFirst(length, test),
+      noteCompositionStart: () => viewNoteCompositionStart(),
+      afterComposition: (anchor) => viewAfterComposition(anchor),
+      faceFits: (anchor, across) => viewFaceFits(anchor, across),
     };
     `
   )(env, elements) as {
     setComposeOn(value: boolean): void;
+    setComposing(value: boolean): void;
     hold(): Anchor | null;
     restore(anchor: Anchor | null): void;
     searchFirst(length: number, test: (at: number) => boolean): number;
+    noteCompositionStart(): void;
+    afterComposition(anchor: Anchor | null): Anchor | null;
+    faceFits(anchor: Anchor, across: boolean): boolean;
   };
   return {
+    setComposing: (value) => run.setComposing(value),
+    setLength: (length) => (env.length = length),
+    noteCompositionStart: () => run.noteCompositionStart(),
+    afterComposition: (anchor) => run.afterComposition(anchor),
+    faceFits: (anchor, across) => run.faceFits(anchor, across),
     write: env.write,
     compose: env.compose,
     setComposeOn: (value) => {
@@ -396,6 +423,48 @@ describe("切り替えのボタンが、控えと戻しを通る", () => {
       expect(block, `${name} の mousedown で控えていない`).toContain(name);
     }
     expect(block).toContain('"mousedown"');
+  });
+
+  it("変換中に押したら、確定したあとのカーソルを確定語のすぐうしろへ置き直す（作者の決め 2026-11-30）", () => {
+    const h = harness();
+    // カーソルは10字目。変換を始めた時点でうしろに990字ある
+    h.setSelection({ start: 10, end: 10 });
+    h.noteCompositionStart();
+    // 変換中：注目の文節（2字）が範囲で選ばれている。押した瞬間に控える
+    h.setLength(1002);
+    h.setSelection({ start: 10, end: 12 });
+    h.setComposing(true);
+    const anchor = h.hold();
+    expect(anchor?.composing).toBe(true);
+    // 確定（焦点が外れて終わりの合図）。選択は範囲のまま残ることがある
+    h.setComposing(false);
+    const after = h.afterComposition(anchor);
+    expect(after?.selection).toEqual({ start: 12, end: 12 });
+    expect(after?.composing).toBe(false);
+  });
+
+  it("変換中でなければ、控えはそのまま使う", () => {
+    const h = harness();
+    h.setSelection({ start: 30, end: 40 });
+    const anchor = h.hold();
+    expect(h.afterComposition(anchor)).toBe(anchor);
+  });
+
+  it("面の読み替え：右傍線の欄との出入りは向きの切り替えのときだけ。打つ面⇔組んで書く面は読み替えない", () => {
+    const h = harness();
+    const base = { offset: 0, kind: "top", selection: null, focus: false };
+    expect(h.faceFits({ ...base, face: "rline" }, true)).toBe(true);
+    expect(h.faceFits({ ...base, face: "rline" }, false)).toBe(false);
+    expect(h.faceFits({ ...base, face: "compose" }, true)).toBe(false);
+    expect(h.faceFits({ ...base, face: "write" }, false)).toBe(true);
+  });
+
+  it("向きの切り替えは、右傍線の欄を選び直してから戻す（欄の出入りがカーソルへ送ったあとで送り直す）", () => {
+    const listener = listenerSource("dirButton", "click");
+    const refresh = listener.indexOf("rlRefresh()");
+    const restore = listener.indexOf("viewRestore(anchor, true)");
+    expect(refresh, "dirButton が欄を選び直していない").toBeGreaterThan(0);
+    expect(restore, "dirButton が面をまたいで戻していない").toBeGreaterThan(refresh);
   });
 
   it("書体が変わったときも、変える前の場所へ戻す", () => {
