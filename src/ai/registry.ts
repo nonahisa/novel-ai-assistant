@@ -977,7 +977,12 @@ export async function ensureConfigured(
   if (resolved) {
     // **灰色の機能は、その場で確かめ直してから**（設計書6.120）。届かなければ
     // 理由とボタンの知らせを出して止める。灰色でなければ素通り（往復を足さない）
-    if (!(await registry.passReachabilityGate(feature))) return undefined;
+    //
+    // **口の無い登録簿は素通り**——統合テストや受け口（MCP の頼み）は登録簿の作り物を
+    // 渡してくる。関所が置かれるのは拡張機能の起動で作る本物の1つだけ
+    const gate = (registry as Partial<Pick<AIRegistry, "passReachabilityGate">>)
+      .passReachabilityGate;
+    if (gate && !(await gate.call(registry, feature))) return undefined;
     // **ここがAI機能の入口である。** すべての機能がこれを最初に呼び、
     // このあと `resolveModelInfo()` で本文の分割の大きさを決める。
     // 読み込みをそれより前に置かないと、LM Studioが自分で読み込んだ

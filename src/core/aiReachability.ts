@@ -146,6 +146,16 @@ export const AI_COMMAND_FEATURES: Readonly<
   "novelai.measureContext": ["default"],
 };
 
+/**
+ * 灰色でも押したら開く項目（画面を開くだけで、AI が無くても使える所がある）。
+ * 押したときの関所で止めず、確かめ直しだけ裏で行う（`features/aiReachabilityWatch.ts`）
+ */
+export const AI_OPENS_PANEL_COMMANDS: ReadonlySet<string> = new Set([
+  "novelai.openChat",
+  "novelai.openChatPanel",
+  "novelai.openTargetReader",
+]);
+
 /** コマンドの灰色の理由（表に無いコマンドは undefined） */
 export function aiGrayReasonForCommand(
   command: string,

@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, test, vi } from "vitest";
-import { window } from "vscode";
+import { window, workspace } from "vscode";
 import {
   checkProvidersInUse,
   passAiCommandGate,
   passAiGate,
   probeProvider,
+  startAiReachabilityWatch,
 } from "../../../src/features/aiReachabilityWatch";
 import { AiReachabilityStore, aiGrayReasonFor } from "../../../src/core/aiReachability";
 import type { AIRegistry } from "../../../src/ai/registry";
@@ -223,5 +224,147 @@ describe("裏の確かめ", () => {
     expect(fake.testConnection).toHaveBeenCalledTimes(1);
     await checkProvidersInUse(registry, true);
     expect(fake.testConnection).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("画面を開く項目は止めない", () => {
+  test("AI が無くても「AIに相談」は開く（知らせで止めない）", async () => {
+    const registry = fakeRegistry(undefined);
+    const warn = vi.fn(async () => undefined);
+    window.showWarningMessage = warn as typeof window.showWarningMessage;
+    expect(await passAiCommandGate(registry, "novelai.openChat", "AIに相談")).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+});
+
+describe("見張りの配線（窓に戻る・設定の変更・描き直し）", () => {
+  type Listener = (value: unknown) => void;
+
+  /** 合図を手で鳴らせる見張りの前準備 */
+  function wire(fake: FakeProvider) {
+    const listeners = {
+      focus: [] as Listener[],
+      selection: [] as Listener[],
+      config: [] as Listener[],
+      secrets: [] as Listener[],
+    };
+    const subscribe = (list: Listener[]) => (listener: Listener) => {
+      list.push(listener);
+      return { dispose: () => undefined };
+    };
+    const base = fakeRegistry(fake.provider) as unknown as Record<string, unknown>;
+    const registry = {
+      ...base,
+      getProvider: () => undefined,
+      onDidChangeSelection: subscribe(listeners.selection),
+    } as unknown as AIRegistry;
+    const ws = workspace as unknown as Record<string, unknown>;
+    const win = window as unknown as Record<string, unknown>;
+    const originalFocus = win.onDidChangeWindowState;
+    const originalConfig = ws.onDidChangeConfiguration;
+    win.onDidChangeWindowState = subscribe(listeners.focus);
+    ws.onDidChangeConfiguration = subscribe(listeners.config);
+    const redraw = vi.fn();
+    const watch = startAiReachabilityWatch(
+      { secrets: { onDidChange: subscribe(listeners.secrets) } } as never,
+      registry,
+      redraw
+    );
+    const settle = () => new Promise((resolve) => setTimeout(resolve, 0));
+    const ring = (list: Listener[], value: unknown) => list.forEach((listener) => listener(value));
+    return {
+      listeners,
+      redraw,
+      settle,
+      ring,
+      dispose: () => {
+        watch.dispose();
+        win.onDidChangeWindowState = originalFocus;
+        ws.onDidChangeConfiguration = originalConfig;
+      },
+    };
+  }
+
+  test("口を置いた直後に1回描き直す（先に描かれた画面の灰色を出し直す）", () => {
+    const fake = fakeProvider("claude", "Claude", [{ ok: true, message: "" }]);
+    const w = wire(fake);
+    try {
+      expect(w.redraw).toHaveBeenCalledTimes(1);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  test("窓に戻るたびに確かめるが、同じプロバイダは5分あける。離れたときは確かめない", async () => {
+    const fake = fakeProvider("claude", "Claude", [{ ok: true, message: "" }]);
+    const w = wire(fake);
+    try {
+      w.ring(w.listeners.focus, { focused: true });
+      await w.settle();
+      w.ring(w.listeners.focus, { focused: true });
+      await w.settle();
+      expect(fake.testConnection).toHaveBeenCalledTimes(1);
+      w.ring(w.listeners.focus, { focused: false });
+      await w.settle();
+      expect(fake.testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  test("AI の選び直し・鍵の登録し直しでは5分を待たずに確かめ直す", async () => {
+    const fake = fakeProvider("claude", "Claude", [{ ok: true, message: "" }]);
+    const w = wire(fake);
+    try {
+      w.ring(w.listeners.focus, { focused: true });
+      await w.settle();
+      w.ring(w.listeners.selection, undefined);
+      await w.settle();
+      expect(fake.testConnection).toHaveBeenCalledTimes(2);
+      w.ring(w.listeners.secrets, undefined);
+      await w.settle();
+      expect(fake.testConnection).toHaveBeenCalledTimes(3);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  test("そのプロバイダの設定を変えたときだけ確かめ直す", async () => {
+    const fake = fakeProvider("claude", "Claude", [{ ok: true, message: "" }]);
+    const w = wire(fake);
+    try {
+      w.ring(w.listeners.config, { affectsConfiguration: (key: string) => key === "novelai.ollama" });
+      await w.settle();
+      expect(fake.testConnection).not.toHaveBeenCalled();
+      w.ring(w.listeners.config, { affectsConfiguration: (key: string) => key === "novelai.claude" });
+      await w.settle();
+      expect(fake.testConnection).toHaveBeenCalledTimes(1);
+    } finally {
+      w.dispose();
+    }
+  });
+
+  test("灰色の顔ぶれが変わったときだけ描き直す", async () => {
+    const fake = fakeProvider("claude", "Claude", [
+      { ok: true, message: "" },
+      { ok: true, message: "" },
+      { ok: false, message: "x", kind: "not_running" },
+    ]);
+    const w = wire(fake);
+    try {
+      w.redraw.mockClear();
+      // 未確かめ（黒）→ 届く（黒）：顔ぶれは同じ
+      w.ring(w.listeners.selection, undefined);
+      await w.settle();
+      w.ring(w.listeners.selection, undefined);
+      await w.settle();
+      expect(w.redraw).not.toHaveBeenCalled();
+      // 届かない（灰色）へ変わった
+      w.ring(w.listeners.selection, undefined);
+      await w.settle();
+      expect(w.redraw).toHaveBeenCalledTimes(1);
+    } finally {
+      w.dispose();
+    }
   });
 });

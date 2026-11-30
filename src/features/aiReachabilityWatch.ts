@@ -11,6 +11,7 @@ import {
 import type { AIProvider } from "../ai/types";
 import {
   AI_COMMAND_FEATURES,
+  AI_OPENS_PANEL_COMMANDS,
   AI_RETRY_BUTTON,
   AI_SETTINGS_BUTTON,
   aiGrayReasonForCommand,
@@ -248,6 +249,16 @@ export async function passAiCommandGate(
 ): Promise<boolean> {
   const features = AI_COMMAND_FEATURES[command];
   if (!features) return true;
+  if (AI_OPENS_PANEL_COMMANDS.has(command)) {
+    /*
+      **画面を開く項目は止めない**。相談の画面は過去の相談を読む・画面で指す案内を
+      見る、ターゲット読者はシートを書く、と AI が無くても使える。止めると AI の無い
+      作者がその画面を開けなくなる。確かめ直しだけ裏で済ませて灰色を新しくし、
+      AI に届かないことは送るときに画面が知らせる（今の道）
+    */
+    void checkProvidersInUse(registry, true).catch(() => undefined);
+    return true;
+  }
   return passAiGate(registry, features, label);
 }
 
@@ -279,6 +290,13 @@ export function startAiReachabilityWatch(
   setAiGrayResolver((feature) => registry.grayReasonOf(feature));
 
   let signature = graySignature(registry);
+  /*
+    **口を置いたら1回描き直す。** 先に描かれたメニュー・先に動き出した原稿エディター
+    （起動時に戻った面）は、口の無いあいだの「何も灰色にしない」を見ている。AI が
+    割り当てられていなければ確かめるものが無く覚えも変わらないので、ここで描かないと
+    「AI未設定」の灰色が出ないまま残る
+  */
+  redraw();
   const redrawIfChanged = (): void => {
     const next = graySignature(registry);
     if (next === signature) return;
