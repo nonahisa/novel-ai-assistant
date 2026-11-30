@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.5.5**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.5.5**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.5.6**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.5.5**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -330,6 +330,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 - VS Code 経由：VS Codeに繋いであるAIを借ります（APIキー不要）。GitHub Copilotにサインインするか、VS Codeの設定に各社の鍵を入れてあれば選べます。モデルの名前に提供元が付きます。初回は許可を確認します。本文を分けて何度も送る機能（抽出・誤字脱字・推敲の通し）には向きません。Copilotの無料枠（チャット50回/月）では足りません
 - コンテキスト長：ChatGPT・さくらのAI Engine・LM StudioはAPIから取得できないため、下記の `contextWindow` に実際の値を入れてください。**実際より大きいと、入力が知らないうちに切り捨てられます**
 - 機能別AI割当（環境設定 → 設定管理）：8つの単位（抽出／誤字脱字／推敲／矛盾／逸脱／伏線／生成／相談）で使い分けられます
+- AIが使えないとき：機能に使うAIを選んでいない・鍵が無い・AIに届かないときは、AIを使うメニューの項目が灰色になり、名前の右に理由が出ます。押すともう一度確かめ、届けばそのまま始まり、届かなければ［AIの設定］［再試行］などが出ます。校正一括実行と「この話を校正」はAIを使わない校正も選べるので灰色になりません
 - AIチューニング（環境設定 → 初回設定・AIを使います）：合言葉を入れた詰め物を送り、実際に読める上限を測ります。結果は「設定に書く」を押したときだけ設定へ入ります
 
 ### 設定資料をためる
