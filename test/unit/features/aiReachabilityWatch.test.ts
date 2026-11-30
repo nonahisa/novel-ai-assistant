@@ -206,6 +206,14 @@ describe("押したときの関所", () => {
     );
   });
 
+  test("校正のまとめ実行は、AI が無くても関所で止めない（AI を使わない校正も選べる）", async () => {
+    const registry = fakeRegistry(undefined);
+    const warn = vi.fn(async () => undefined);
+    window.showWarningMessage = warn as typeof window.showWarningMessage;
+    expect(await passAiCommandGate(registry, "novelai.runProofreadingSuite", "この話を校正")).toBe(true);
+    expect(warn).not.toHaveBeenCalled();
+  });
+
   test("AI を使わないコマンドは関所を素通りする", async () => {
     const registry = fakeRegistry(undefined);
     const warn = vi.fn(async () => undefined);

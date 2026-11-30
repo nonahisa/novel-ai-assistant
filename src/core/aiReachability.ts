@@ -156,11 +156,25 @@ export const AI_OPENS_PANEL_COMMANDS: ReadonlySet<string> = new Set([
   "novelai.openTargetReader",
 ]);
 
+/**
+ * AI を使わない段も選べる項目（灰色にせず、押しても関所で止めない）。
+ *
+ * 校正のまとめ実行（「校正一括実行」・原稿エディターの「この話を校正」）は、表記ゆれ・
+ * 字下げのような AI を使わない校正も選べる。AI が無いだけで灰色にして止めると、
+ * AI の無い作者がそれらを走らせられなくなる（1.5.4 の E2E で、「この話を校正」の
+ * 選ぶ画面が出なくなった。2026-12-01）。AI の段を選んだときの AI の有無は、
+ * まとめ実行の中の今の確かめが知らせる
+ */
+export const AI_OPTIONAL_COMMANDS: ReadonlySet<string> = new Set([
+  "novelai.runProofreadingSuite",
+]);
+
 /** コマンドの灰色の理由（表に無いコマンドは undefined） */
 export function aiGrayReasonForCommand(
   command: string,
   featureReason: (feature: AssignableFeature | "default") => AiGrayReason | undefined
 ): AiGrayReason | undefined {
+  if (AI_OPTIONAL_COMMANDS.has(command)) return undefined;
   const features = AI_COMMAND_FEATURES[command];
   if (!features || features.length === 0) return undefined;
   const reasons = features.map(featureReason);
