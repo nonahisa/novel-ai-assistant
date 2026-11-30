@@ -4,7 +4,7 @@
  *
  * 何を見張るか：
  * - AI を何も選んでいない状態で起こすと、詳細メニュー「自己校正」→「校正・校閲」の「誤字脱字検知」の
- *   名前の右に「AI未設定」が出る（灰色の印）。AI を使わない「執筆データ」→「執筆統計」には出ない（対照）
+ *   名前の右に「AI未設定」が出る（灰色の印）。AI を使わない「表記ゆれ検知」には出ない（対照）
  * - 灰色でも押せて、押すと「誤字脱字検知に使う AI がありません。」の知らせに［AIの設定］が付いて出る。
  *   作品を選ぶ画面・確認の窓へは進まない
  *
@@ -81,8 +81,8 @@ test("AI を選んでいないと、詳細メニューの AI の項目に「AI�
         throw new Error(`${String(error)}（行の字：${JSON.stringify(typoText)}）`);
       });
 
-      await expandDetailGroup(page, "執筆データ");
-      const statsText = await rowText(await detailRow(page, "執筆統計"));
+      // 対照は同じ「校正・校閲」の中の AI を使わない項目（執筆データの大分類は詳細メニューに出ないため）
+      const statsText = await rowText(await detailRow(page, "表記ゆれ検知"));
       expect(statsText, "AI を使わない項目に AI の理由が出た").not.toContain(AI_UNSET);
 
       /* ── 押せる：押すと理由の知らせと［AIの設定］。先へは進まない ── */
