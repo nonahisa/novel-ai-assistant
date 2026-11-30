@@ -219,7 +219,11 @@ export class OllamaProvider implements AIProvider {
         e instanceof AIError && e.kind === "not_running"
           ? `Ollamaに接続できません（${this.endpoint}）。Ollamaが起動しているか確認してください。`
           : `接続に失敗しました: ${String(e instanceof Error ? e.message : e)}`;
-      return { ok: false, message: msg };
+      return {
+        ok: false,
+        message: msg,
+        kind: e instanceof AIError ? e.kind : undefined,
+      };
     }
   }
 

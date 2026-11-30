@@ -5394,6 +5394,12 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   }
 
   /**
+   * 右クリックの「AIに相談」を灰色にする理由（設計書6.120）。null なら押せる。
+   * **決めるのは拡張機能側**（AI に届くかの見張り）で、変わったときに aiReach の便で届く
+   */
+  let aiChatGray = null;
+
+  /**
    * @param emphasisOn 右クリックした所（か選択）に掛かる傍点の範囲。あれば
    *   「傍点付与」の代わりに「傍点消去」を出す
    */
@@ -5491,7 +5497,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       vscode.postMessage({ type: "copyNotation", text: text });
     }, hasSelection);
     // 名前は命令の名前（「AIに相談」）にそろえる（作者の判断 2026-11-02）
-    add("AIに相談（選んだ所）", function () {
+    // **AI に届かないときは灰色で押せない**（設計書6.120）。理由はホバーで出す
+    const chatItem = add("AIに相談（選んだ所）", function () {
       // 組んで書く面では、品書きを開いた時点の選択を使う。
       // **押した瞬間には選択が消えている**（画面の他所を押すと外れる）ので、
       // textarea のように押されてから読むことができない
@@ -5501,7 +5508,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
         start: composeOn ? (at ? at.start : -1) : write.selectionStart,
         end: composeOn ? (at ? at.end : -1) : write.selectionEnd,
       });
-    }, hasSelection);
+    }, hasSelection && !aiChatGray);
+    if (aiChatGray) chatItem.title = aiChatGray;
 
     /* ── シーンメモ（設計書6.40.3・6.40.4） ── */
     rule();
@@ -5998,6 +6006,11 @@ ${RESUME_WRITING_LABEL ? `
     const message = event.data;
     // 何か届けば、拡張機能はつながっている（2段目の案内の出し分け。hostSilent）
     hearFromHost();
+    // 右クリックの AI の項目の状態（設計書6.120）。次に品書きを開いたときに効く
+    if (message.type === "aiReach") {
+      aiChatGray = typeof message.chat === "string" ? message.chat : null;
+      return;
+    }
     if (
       message.type === "update" &&
       updateBehindTyping(message.handledSeq, editSeq, unconfirmed !== null, updateTaken)

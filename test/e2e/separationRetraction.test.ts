@@ -20,9 +20,9 @@
  * そこで次の3つを、製品と同じ形で先に置く。
  *
  * 1. **AI の選択**：globalState の `novelai.ai.provider`・`novelai.ai.model`（`LaunchOptions.globalState`）。
- *    選ぶのは ChatGPT の口で、モデル名は作り物。この口はモデルの詳細を通信せずに組む
- *    （`ai/openaiProvider.ts` の `getModel`）。鍵は置かず、口の行き先は捨て settings で
- *    `127.0.0.1:9`（すぐ断られる場所）へ向ける——万一どこかで送ろうとしても、外へは出ない
+ *    選ぶのは偽の Ollama（`support/fakeOllama.ts`）。一覧に答えるので AI に「届く」扱いになり、
+ *    AI の項目の関所（設計書6.120）を通る。答えの口（`/api/chat`）は覚えが当たるので呼ばれない。
+ *    2026-11-30 までは鍵の無い ChatGPT の口を選んでいたが、それは「AI未設定」の灰色になって止まる
  * 2. **人物**：元の人物から呼び名「お嬢様」を製品と同じ関数（`core/characterSeparate.ts` の
  *    `planCharacterSeparation`）で分けた2つの記録
  * 3. **チャンクの覚え**：製品と同じ切り方（`core/episodeChunks.ts`）と同じ鍵
@@ -33,7 +33,8 @@ import { existsSync } from "node:fs";
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
-import { expect, test } from "vitest";
+import { afterAll, beforeAll, expect, test } from "vitest";
+import { FAKE_OLLAMA_MODEL, fakeOllamaLaunch, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
 import { ChunkCacheStore } from "../../src/core/chunkCacheStore";
 import { planCharacterSeparation } from "../../src/core/characterSeparate";
 import { mergeAdjacentChunks } from "../../src/core/chunker";
@@ -56,9 +57,23 @@ const OPEN_SETTINGS_PRESS = "Control+Alt+Shift+F1";
 const EXTRACT_KEY = "ctrl+alt+shift+f2";
 const EXTRACT_PRESS = "Control+Alt+Shift+F2";
 
-/** 作り物のモデル名（AI を呼ばないので、どこにも無い名前でよい） */
-const MODEL = "e2e-fixture-model";
-const PROVIDER = "openai";
+/*
+  **AI は偽の Ollama**（2026-11-30。設計書6.120）。AI に届かない項目は灰色になり、押すと
+  その場で確かめ直して止まる。前は鍵の無い ChatGPT の口を選んでいたので、起動のあとの確かめ
+  （3秒後）で「AI未設定」になり、抽出のキーが関所で止まる（3秒より前に押せば通る＝揺れる）。
+  偽の Ollama は一覧（`/api/tags`・`/api/show`）に答えるので「届く」になり、関所を通る。
+  抽出は全部のチャンクが覚えにあるので、`/api/chat` は呼ばれない（下の `runExtraction` が見る）
+*/
+const MODEL = FAKE_OLLAMA_MODEL;
+const PROVIDER = "ollama";
+
+let fake: FakeOllama;
+beforeAll(async () => {
+  fake = await startFakeOllama(() => "{}");
+});
+afterAll(async () => {
+  await fake.close();
+});
 
 const EPISODE = {
   name: "001_はじまり.txt",
@@ -68,9 +83,7 @@ const EPISODE = {
 
 const RETRACT_QUESTION = "本文から「お嬢様」の中身が見つかりませんでした。この記録を取り下げますか？";
 
-const launchOptions: LaunchOptions = {
-  globalState: { "novelai.ai.provider": PROVIDER, "novelai.ai.model": MODEL },
-  settings: { "novelai.openai.endpoint": "http://127.0.0.1:9/v1" },
+const launchOptions = (): LaunchOptions => fakeOllamaLaunch(fake, {
   keybindings: [
     { key: OPEN_SETTINGS_KEY, command: "novelai.openSettingsPanel" },
     { key: EXTRACT_KEY, command: "novelai.extractSettings" },
@@ -82,7 +95,7 @@ const launchOptions: LaunchOptions = {
     await writeCharactersTo(defaultCharactersFolder(workFolder), [original, created]);
     await seedExtractionCache(workFolder, manuscriptFolder, [original, created]);
   },
-};
+});
 
 /** 元の人物（中身あり）と、そこから「お嬢様」を分けた空の記録 */
 function separatedCast(): { original: Character; created: Character } {
@@ -294,7 +307,7 @@ test("分けた記録に抽出のあとも中身が入らないと、取り下�
       );
       expect((await settingsListRows(panel)).some((row) => row.includes("白瀬灯"))).toBe(true);
     },
-    launchOptions
+    launchOptions()
   );
 });
 
@@ -320,6 +333,6 @@ test("取り下げを訊く画面を押さずに閉じると記録は残り、�
       await holdsFor(async () => (await dialogText(session.page)) === undefined, "取り下げを訊く画面が出ない", 5_000);
       expect(existsSync(path.join(folder, fileName))).toBe(true);
     },
-    launchOptions
+    launchOptions()
   );
 });

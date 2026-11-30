@@ -586,14 +586,15 @@ describe("人物抽出フロー", () => {
     expect(showInformationMessage).not.toHaveBeenCalled();
 
     const warning = showWarningMessage.mock.calls.at(-1);
-    expect(warning?.[0]).toContain("AIに接続できないため");
+    // 文とボタンは灰色の項目を押したときと同じ（設計書6.120）
+    expect(warning?.[0]).toContain("設定資料の抽出に使う AI");
+    expect(warning?.[0]).toContain("に届きません。");
     expect(warning?.[0]).toContain("Ollamaが起動しているか確認してください");
     // 既定の接続先はローカルなので、起動ボタンも提示される
     expect(warning?.slice(1)).toEqual([
       "Ollamaを起動",
       "再試行",
-      "設定を開く",
-      "中止",
+      "AIの設定",
     ]);
   });
 
@@ -626,8 +627,7 @@ describe("人物抽出フロー", () => {
     expect(showWarningMessage.mock.calls.at(-1)?.slice(1)).toEqual([
       "Ollamaを起動",
       "再試行",
-      "設定を開く",
-      "中止",
+      "AIの設定",
     ]);
   });
 
@@ -664,8 +664,7 @@ describe("人物抽出フロー", () => {
     // 別マシンのプロセスは起動できないので提案しない
     expect(showWarningMessage.mock.calls.at(-1)?.slice(1)).toEqual([
       "再試行",
-      "設定を開く",
-      "中止",
+      "AIの設定",
     ]);
   });
 
@@ -692,17 +691,16 @@ describe("人物抽出フロー", () => {
 
     expect(showWarningMessage.mock.calls.at(-1)?.slice(1)).toEqual([
       "再試行",
-      "設定を開く",
-      "中止",
+      "AIの設定",
     ]);
   });
 
-  test("接続失敗の警告で設定を開くとプロバイダの設定画面へ誘導する", async () => {
+  test("接続失敗の警告で［AIの設定］を押すと AI の選び方の窓へ誘導する", async () => {
     const executeCommand = vi.fn(async () => undefined);
     Object.assign(commands, { executeCommand });
     Object.assign(window, {
       showInformationMessage: vi.fn(async () => "実行"),
-      showWarningMessage: vi.fn(async () => "設定を開く"),
+      showWarningMessage: vi.fn(async () => "AIの設定"),
       showErrorMessage: vi.fn(async () => undefined),
       withProgress: vi.fn(async (_options, task) =>
         task(
@@ -719,10 +717,8 @@ describe("人物抽出フロー", () => {
 
     await extractCharacters(work, testRegistry());
 
-    expect(executeCommand).toHaveBeenCalledWith(
-      "workbench.action.openSettings",
-      "novelai.claude"
-    );
+    // AI がまだ無いときの［AIの設定］と同じ行き先（設計書6.120）
+    expect(executeCommand).toHaveBeenCalledWith("novelai.setupAI");
     expect(state.generate).not.toHaveBeenCalled();
   });
 

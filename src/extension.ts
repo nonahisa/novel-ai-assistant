@@ -143,6 +143,11 @@ import { openEpubEditorPanel } from "./features/epubEditorPanel";
 import { manageCustomFields } from "./features/manageCustomFields";
 import { TermHighlighter } from "./views/termHighlight";
 import { ActionListProvider, findAction, nodeKey } from "./views/actionList";
+import {
+  passAiCommandGate,
+  passAiGate,
+  startAiReachabilityWatch,
+} from "./features/aiReachabilityWatch";
 import { checkPrerequisites } from "./features/prerequisiteGate";
 import {
   StepMenuProvider,
@@ -548,6 +553,7 @@ import {
   lastManuscriptCaret,
   openManuscriptForReading,
   openManuscriptVertical,
+  refreshAllManuscriptAiReach,
   refreshAllManuscriptCounts,
   refreshAllManuscriptTerms,
   refreshManuscriptCounts,
@@ -1358,6 +1364,14 @@ export async function activate(
   /** 本体が走っている命令の数（記録の書き先を外してよいかの判断に使う） */
   let commandsInFlight = 0;
 
+  /**
+   * AI に届かない灰色の命令の関所（設計書6.120）。AI の登録簿を作ったあとで置く
+   * （登録簿はこの包みより後ろで作られる）
+   */
+  let aiCommandGate:
+    | ((command: string, label: string | undefined) => Promise<boolean>)
+    | undefined;
+
   const registerCommand: typeof vscode.commands.registerCommand = (
     command,
     callback,
@@ -1417,6 +1431,19 @@ export async function activate(
       };
       const kindGate = await guardWorkKind(command, args);
       if (kindGate === "stop") return dropAsk();
+      /*
+        **AI に届かない灰色の項目は、ここで確かめ直す**（設計書6.120。作者の決め
+        2026-11-30）。灰色の項目・コマンドパレットのどちらから来ても同じ。灰色でなければ
+        素通り。前提の関門（「先に人物を抽出しますか」）より先に置く——AI に届かないのに
+        AI を使う前段を勧めても進めない。札（beginCommand）より前なので、知らせの答えを
+        処理中の印を立てたまま待つことはない
+      */
+      if (
+        aiCommandGate &&
+        !(await aiCommandGate(command, findAction(command)?.label))
+      ) {
+        return dropAsk();
+      }
       const gate = await guardPrerequisites(command, args);
       if (!gate.run) return dropAsk();
       args = gate.args;
@@ -3525,6 +3552,24 @@ export async function activate(
     stepProvider.onDidChangeTreeData(() => updateStepViewDescription())
   );
   context.subscriptions.push(stepView);
+
+  /*
+    **AI に届くかの見張り**（設計書6.120。作者の決め 2026-11-30）。起動のあと1回・
+    窓に戻ったとき・AI の設定を変えたときに確かめ、灰色の顔ぶれが変わったら
+    両方のメニューと原稿エディターの右クリックを描き直す
+  */
+  {
+    aiRegistry.setReachabilityGate((feature) => passAiGate(aiRegistry, [feature]));
+    aiCommandGate = (command, label) =>
+      passAiCommandGate(aiRegistry, command, label);
+    context.subscriptions.push(
+      startAiReachabilityWatch(context, aiRegistry, () => {
+        actionProvider.refresh();
+        stepProvider.refresh();
+        refreshAllManuscriptAiReach();
+      })
+    );
+  }
 
   /*
     **編集者メニュー**（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者モードでだけ、横の枠の

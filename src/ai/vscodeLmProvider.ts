@@ -278,6 +278,16 @@ export class VsCodeLmProvider implements AIProvider {
   /** 一覧を引き直す手間を省く。`onDidChangeChatModels` で捨てる */
   private cache: vscode.LanguageModelChat[] | undefined;
 
+  /** 最後にログへ書いたモデルの顔ぶれ（同じなら書き直さない） */
+  private lastLoggedListing: string | undefined;
+
+  private readonly modelsChanged = new vscode.EventEmitter<void>();
+  /**
+   * VS Code が見せるモデルの顔ぶれが変わった（サインイン・鍵の追加）。`vscode.lm` に
+   * 触るのはこのファイルだけの決まりなので、ほかはこれを聞く
+   */
+  readonly onDidChangeModels: vscode.Event<void> = this.modelsChanged.event;
+
   constructor() {
     /*
       **モデルの顔ぶれは変わる**（サインイン・鍵の追加・契約の変更）。
@@ -293,6 +303,8 @@ export class VsCodeLmProvider implements AIProvider {
     try {
       vscode.lm?.onDidChangeChatModels?.(() => {
         this.cache = undefined;
+        // AI に届くかの見張り（設計書6.120）が、顔ぶれの変化で確かめ直す
+        this.modelsChanged.fire();
       });
     } catch {
       /* 知らせを受け取れないだけ。使えなくはならない */
@@ -311,21 +323,30 @@ export class VsCodeLmProvider implements AIProvider {
       「選択肢が多すぎる」）。どう絞るかを決めるには、**いま何が返って
       いるのかを知る必要がある**——推測で絞ると、使えるものまで落とす。
 
-      押したときの1回だけなので溜まらない。型（1.90）に無い欄も
-      拾えるよう、そのまま並べる。
+      型（1.90）に無い欄も拾えるよう、そのまま並べる。
+
+      **前に書いた顔ぶれと同じなら書かない**（設計書6.120）。AI を使う項目の
+      灰色を決めるため、窓に戻ったときにも（最短5分あけて）ここを通る。
+      以前は押したときの1回だけだったので毎回書いていたが、同じ一覧が
+      ログを埋めると、ほかの記録が読めなくなる。
     */
-    logLine(
+    const listing =
       `VS Code 経由：${models.length}件のモデルが見えています\n` +
-        models
-          .map((model) => `  ${JSON.stringify(plainModel(model))}`)
-          .join("\n")
-    );
+      models
+        .map((model) => `  ${JSON.stringify(plainModel(model))}`)
+        .join("\n");
+    if (listing !== this.lastLoggedListing) {
+      this.lastLoggedListing = listing;
+      logLine(listing);
+    }
     if (models.length === 0) {
       return {
         ok: false,
         message:
           "VS Code のAIが1つも見つかりません。" +
           "GitHub Copilot にサインインするか、VS Code の設定でAIの鍵を入れてから、もう一度お試しください。",
+        // 届かないのではなく、まだ何も繋がっていない（AI未設定。設計書6.120）
+        notConfigured: true,
       };
     }
     return {

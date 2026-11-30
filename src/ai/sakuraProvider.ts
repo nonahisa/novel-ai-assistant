@@ -239,6 +239,7 @@ export class SakuraProvider implements ApiKeyProvider {
         message:
           "さくらのAI EngineのAPIキーが未設定です。" +
           "さくらのクラウドのコントロールパネルで発行したキーを登録してください。",
+        notConfigured: true,
       };
     }
     try {
@@ -262,6 +263,7 @@ export class SakuraProvider implements ApiKeyProvider {
       return {
         ok: false,
         message: error instanceof Error ? error.message : String(error),
+        kind: error instanceof AIError ? error.kind : undefined,
       };
     }
   }

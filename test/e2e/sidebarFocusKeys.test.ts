@@ -11,7 +11,7 @@
  * 状態そのものなので、焦点を本体へ戻してから押すと確かめたことにならない。
  *
  * **AI は呼ばない。** AI を設定していない状態で起こすので、Ctrl+Alt+T が走れば
- * 「AIがまだ設定されていません」の知らせで止まる。その知らせ（と、確認の窓・選ぶ画面）が
+ * 「誤字脱字に使う AI がありません。」の知らせで止まる（設計書6.120）。その知らせ（と、確認の窓・選ぶ画面）が
  * 「走った」の印になる。
  *
  * 調べで分かったこと（2026-10-04、1.138.0）：
@@ -61,12 +61,12 @@ async function focusWhere(page: Page): Promise<{ element: string; part: string }
 }
 
 /**
- * 誤字脱字が走った印。AI が未設定なので「AIがまだ設定されていません」の知らせで止まる。
+ * 誤字脱字が走った印。AI が未設定なので「〜に使う AI がありません。」の知らせで止まる。
  * AI が選ばれていれば確認の窓、作品が引けなければ選ぶ画面になるので、それも数える
  */
 async function typoCheckStarted(page: Page): Promise<string | undefined> {
   const toasts = await page.locator(".notification-toast").allInnerTexts();
-  const aiToast = toasts.find((text) => text.includes("AIがまだ設定されていません"));
+  const aiToast = toasts.find((text) => text.includes("に使う AI がありません"));
   if (aiToast) return `知らせ：${aiToast}`;
   const dialog = await dialogText(page);
   if (dialog) return `確認の窓：${dialog}`;

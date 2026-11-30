@@ -8,6 +8,7 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
 import * as paths from "../core/paths";
 import { fromUri } from "../core/paths";
 import { isEditorMode } from "../core/actorContext";
+import { manuscriptAiReachMessage } from "../core/aiReachability";
 import { editorLockOf } from "../core/fileLockStore";
 import { reviewLockDetailFor, watchReviewLock } from "./manuscriptReviewLock";
 import { refreshEditorLocksOnOpen } from "./editorLockRefresh";
@@ -897,6 +898,20 @@ export function refreshAllManuscriptCounts(): void {
  */
 export function refreshAllManuscriptTerms(): void {
   for (const open of openManuscripts.values()) open.resendTerms();
+}
+
+/**
+ * 開いている原稿**すべて**へ、右クリックの AI の項目の状態を送り直す（設計書6.120）。
+ * AI に届くかの見張りが、灰色の顔ぶれが変わったときに呼ぶ。動き出す前の画面には
+ * 届かないが、そちらは `ready` のあとに1回送る
+ */
+export function refreshAllManuscriptAiReach(): void {
+  const message = manuscriptAiReachMessage();
+  for (const open of openManuscripts.values()) {
+    void Promise.resolve(open.panel.webview.postMessage(message)).catch(
+      () => undefined
+    );
+  }
 }
 
 /**
@@ -3475,6 +3490,10 @@ export class ManuscriptEditorProvider
           }
           await send();
           webviewReady = true;
+          // 右クリックの AI の項目の状態（設計書6.120）。変わったときは見張りが送り直す
+          void Promise.resolve(
+            panel.webview.postMessage(manuscriptAiReachMessage())
+          ).catch(() => undefined);
           /*
             **再読み込みの前に頼まれた行を、ここで示す**（設計書6.25.11。作者の
             裁定 2026-10-15）。つながりの切れた画面へ飛ぼうとして作者が

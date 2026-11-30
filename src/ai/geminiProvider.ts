@@ -150,6 +150,7 @@ export class GeminiProvider implements ApiKeyProvider {
         ok: false,
         message:
           "GeminiのAPIキーが未設定です。aistudio.google.com で発行したキーを登録してください。",
+        notConfigured: true,
       };
     }
     try {
@@ -173,6 +174,7 @@ export class GeminiProvider implements ApiKeyProvider {
       return {
         ok: false,
         message: error instanceof Error ? error.message : String(error),
+        kind: error instanceof AIError ? error.kind : undefined,
       };
     }
   }
