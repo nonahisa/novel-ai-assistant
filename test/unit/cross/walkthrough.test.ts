@@ -285,17 +285,17 @@ describe("順番", () => {
       "write",
       "help",
     ]);
-    // 1段目のボタンは作家タイプ診断（段の名前は「自分の書き方を知る」）
+    // 1段目のボタンは作家タイプ診断（段の名前は「自分の書き方の分析」）
     expect(commandsOf(w.steps[0])).toContain("novelai.runWriterDiagnosis");
     expect(commandsOf(w.steps[3])).toContain("novelai.connectClaudeCode");
     expect(w.steps.map((s) => s.title)).toEqual([
-      "自分の書き方を知る",
-      "使うAIを決める",
+      "自分の書き方の分析",
+      "AIの選択",
       "手元の無料AIを入れる（任意）",
       // 名前は詳細メニューの項目に揃えた（作者の判断 2026-11-01）
       "Claude Code接続（任意）",
-      "作品を用意する",
-      "原稿エディターで書く",
+      "作品の用意",
+      "原稿エディターで執筆",
       "困ったら",
     ]);
   });
