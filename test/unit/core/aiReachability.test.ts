@@ -230,12 +230,18 @@ describe("コマンドと機能の対応", () => {
   });
 
   test("まとめ実行は、全部の段が灰色のときだけ灰色", () => {
-    const allGray = aiGrayReasonForCommand("novelai.runProofreadingSuite", () => "unreachable");
+    const allGray = aiGrayReasonForCommand("novelai.finishNewWork", () => "unreachable");
     expect(allGray).toBe("unreachable");
-    const oneReachable = aiGrayReasonForCommand("novelai.runProofreadingSuite", (feature) =>
+    const oneReachable = aiGrayReasonForCommand("novelai.finishNewWork", (feature) =>
       feature === "proofread" ? undefined : "unreachable"
     );
     expect(oneReachable).toBeUndefined();
+  });
+
+  test("校正のまとめ実行は、AI が全部無くても灰色にしない（AI を使わない校正も選べる）", () => {
+    // 灰色にすると、原稿エディターの「この話を校正」で選ぶ画面が出なくなった（2026-12-01）
+    expect(aiGrayReasonForCommand("novelai.runProofreadingSuite", () => "unset")).toBeUndefined();
+    expect(aiGrayReasonForCommand("novelai.runProofreadingSuite", () => "unreachable")).toBeUndefined();
   });
 
   test("表に無いコマンドは灰色にしない", () => {

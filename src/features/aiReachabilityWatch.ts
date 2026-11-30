@@ -12,6 +12,7 @@ import type { AIProvider } from "../ai/types";
 import {
   AI_COMMAND_FEATURES,
   AI_OPENS_PANEL_COMMANDS,
+  AI_OPTIONAL_COMMANDS,
   AI_RETRY_BUTTON,
   AI_SETTINGS_BUTTON,
   aiGrayReasonForCommand,
@@ -249,6 +250,8 @@ export async function passAiCommandGate(
 ): Promise<boolean> {
   const features = AI_COMMAND_FEATURES[command];
   if (!features) return true;
+  // AI を使わない段も選べる項目は止めない（`core/aiReachability.ts` の AI_OPTIONAL_COMMANDS）
+  if (AI_OPTIONAL_COMMANDS.has(command)) return true;
   if (AI_OPENS_PANEL_COMMANDS.has(command)) {
     /*
       **画面を開く項目は止めない**。相談の画面は過去の相談を読む・画面で指す案内を
