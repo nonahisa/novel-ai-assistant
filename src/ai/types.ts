@@ -422,6 +422,15 @@ export interface ConnectionTestResult {
   message: string;
   /** 疎通できた場合、取得できたモデル数 */
   modelCount?: number;
+  /**
+   * 失敗したときの種別（`AIError.kind`）。**分かるときだけ入る。**
+   *
+   * AI を使う項目の灰色（設計書6.120）が「届かない／鍵が使えない」を分けるのに使う。
+   * `message` は作者に見せる文なので、そこから原因を当てない（実装ルール5）
+   */
+  kind?: AIError["kind"];
+  /** 鍵が無い・AI が1つも見えないなど、まだ設定が済んでいないと分かった失敗 */
+  notConfigured?: boolean;
 }
 
 export interface AIProvider {

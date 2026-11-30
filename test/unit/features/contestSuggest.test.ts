@@ -66,7 +66,11 @@ function registry(): AIRegistry {
     isPaid: false,
     generate,
   };
-  return { resolve: () => ({ provider, model: "gemma4:e4b" }) } as unknown as AIRegistry;
+  return {
+    resolve: () => ({ provider, model: "gemma4:e4b" }),
+    // AI に届くかの関所（設計書6.120）。ここでは届く扱い
+    passReachabilityGate: async () => true,
+  } as unknown as AIRegistry;
 }
 
 function deps() {

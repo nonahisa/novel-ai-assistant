@@ -20,6 +20,7 @@ import {
   disabledHint,
   explainDisabled,
   isActionEnabled,
+  isAiGrayHint,
   isItemVisibleInRuntime,
   stepActionResourceUri,
   REQUIRES_WORK_HINT,
@@ -839,23 +840,30 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
       runtimeAllowsProcesses
     );
 
+    // **AI に届かない灰色は押せる**（設計書6.120。詳細メニューと同じ）
+    const aiGray = enabled && isAiGrayHint(hint);
+
     const item = new vscode.TreeItem(
       action.label,
       vscode.TreeItemCollapsibleState.None
     );
-    item.description = enabled ? (action.description ?? "") : (hint ?? "");
-    item.iconPath = enabled
-      ? new vscode.ThemeIcon(action.icon)
-      : // 色を落として、押せるものと見分けられるようにする
-        new vscode.ThemeIcon(
-          action.icon,
-          new vscode.ThemeColor("disabledForeground")
-        );
+    item.description =
+      enabled && !aiGray ? (action.description ?? "") : (hint ?? "");
+    item.iconPath =
+      enabled && !aiGray
+        ? new vscode.ThemeIcon(action.icon)
+        : // 色を落として、押せるものと見分けられるようにする
+          new vscode.ThemeIcon(
+            action.icon,
+            new vscode.ThemeColor("disabledForeground")
+          );
 
     const count = this.countOf(action.counter);
     item.tooltip = new vscode.MarkdownString(
       [
-        enabled ? "" : `**${hint}。** ${nextStepFor(action, hint)}\n\n`,
+        enabled && !aiGray
+          ? ""
+          : `**${hint}。** ${nextStepFor(action, hint)}\n\n`,
         // **段落で切る**（詳細メニューと同じ理由。説明文が二段組みになった）
         action.usesAI
           ? "**AIを使う**（クラウドのAIは実行のたびに課金）\n\n"

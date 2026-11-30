@@ -1,3 +1,4 @@
+// ログの書き先：呼ぶ側が向ける——実行前の確認は、AI機能が作品のログへ向けたあとに呼ばれる
 import * as vscode from "vscode";
 import type {
   AIProvider,
@@ -8,6 +9,14 @@ import { prepareLmStudioModel } from "../ai/registry";
 import { canRunProcesses } from "../core/runtime";
 import { paidUsageNotice } from "../core/paidUsageNotice";
 import { confirmAiOf } from "../core/confirmMemory";
+import {
+  AI_RETRY_BUTTON,
+  AI_SETTINGS_BUTTON,
+  aiUnavailableButtons,
+  aiUnavailableMessage,
+  grayReasonOfFailure,
+} from "../core/aiReachability";
+import { logStep } from "../core/logger";
 import { withProgress } from "../views/progress";
 import { confirmRun, notifyDone, type ConfirmWork } from "../views/notify";
 import {
@@ -38,7 +47,8 @@ import {
  * 開始前に止めて作者に理由と対処を伝える。
  */
 export async function confirmProviderReachable(
-  provider: Pick<AIProvider, "id" | "testConnection">,
+  provider: Pick<AIProvider, "id" | "testConnection"> &
+    Partial<Pick<AIProvider, "displayName">>,
   /** 確認できないときに出す文言に埋め込む、実行しようとしている処理名 */
   actionLabel: string,
   /**
@@ -78,16 +88,25 @@ export async function confirmProviderReachable(
     // で、その場合は下の「LM Studioを起動」の枝で行う
     if (result.ok) return true;
 
+    /*
+      **文とボタンは、灰色の項目を押したときと同じ**（設計書6.120。作者の決め
+      2026-11-30）。理由は種別（`kind`）と「未設定」の印だけから決め、分からない
+      失敗は「届かない」として扱う（今までどおり再試行できる）。
+      2行目にはプロバイダの言い分を残す（何が起きたかの手がかり。ログにも残す）
+    */
+    const reason = grayReasonOfFailure(result) ?? "unreachable";
+    logStep(
+      `AIの届き具合：${actionLabel}の前の確認で届きませんでした` +
+        `（種別：${result.kind ?? (result.notConfigured ? "未設定" : "不明")}）\n${result.message}`
+    );
     // 手元で動くAIなら、この場から起動できる。別マシンを指しているときと
     // ブラウザ版では、押しても必ず失敗するので選択肢自体を出さない
-    const startLabel = await localStartLabel(provider.id);
+    const startLabel =
+      reason === "unreachable" ? await localStartLabel(provider.id) : undefined;
 
     const action = await vscode.window.showWarningMessage(
-      `AIに接続できないため、${actionLabel}を開始できません。\n${result.message}`,
-      ...(startLabel ? [startLabel] : []),
-      "再試行",
-      "設定を開く",
-      "中止"
+      `${aiUnavailableMessage(actionLabel, provider.displayName, reason)}\n${result.message}`,
+      ...aiUnavailableButtons(reason, startLabel)
     );
 
     if (action === "Ollamaを起動") {
@@ -116,12 +135,10 @@ export async function confirmProviderReachable(
       if (model) await prepareLmStudioModel(model, undefined, actionLabel);
       continue; // 起動できたので疎通を確認し直す
     }
-    if (action === "再試行") continue;
-    if (action === "設定を開く") {
-      await vscode.commands.executeCommand(
-        "workbench.action.openSettings",
-        `novelai.${provider.id}`
-      );
+    if (action === AI_RETRY_BUTTON) continue;
+    if (action === AI_SETTINGS_BUTTON) {
+      // AI がまだ無いときの［AIの設定］と同じ行き先（AI の選び方の窓。`novelai.setupAI`）
+      await vscode.commands.executeCommand("novelai.setupAI");
     }
     return false;
   }
@@ -134,7 +151,7 @@ export async function confirmProviderReachable(
  * 「Ollamaを起動」と出ては、押しても何も起きない
  * （Geminiを使っているのに「Claudeの…」と出た不具合と同じ形）。
  */
-async function localStartLabel(
+export async function localStartLabel(
   providerId: string
 ): Promise<string | undefined> {
   if (providerId === "ollama") {

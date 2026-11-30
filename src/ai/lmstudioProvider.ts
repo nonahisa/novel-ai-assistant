@@ -223,6 +223,7 @@ export class LmStudioProvider implements AIProvider {
           `LM Studioに接続できませんでした（${this.endpoint}）。` +
           "LM Studioを起動し、左の「Developer」からローカルサーバーを開始してください。" +
           `\n${error instanceof Error ? error.message : String(error)}`,
+        kind: error instanceof AIError ? error.kind : undefined,
       };
     }
   }

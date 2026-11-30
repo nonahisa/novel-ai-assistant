@@ -191,6 +191,7 @@ export class ClaudeProvider implements ApiKeyProvider {
         ok: false,
         message:
           "ClaudeのAPIキーが未設定です。console.anthropic.com で発行したキーを登録してください。",
+        notConfigured: true,
       };
     }
     try {
@@ -201,7 +202,7 @@ export class ClaudeProvider implements ApiKeyProvider {
         modelCount: models.length,
       };
     } catch (e) {
-      return { ok: false, message: describeError(e) };
+      return { ok: false, message: describeError(e), kind: toClaudeAIError(e).kind };
     }
   }
 

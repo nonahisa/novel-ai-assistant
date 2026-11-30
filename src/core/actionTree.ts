@@ -1,4 +1,10 @@
 import { keysForHost } from "./keyLabels";
+import {
+  AI_GRAY_HINTS,
+  AI_GRAY_NEXT_STEPS,
+  aiGrayReasonOfCommand,
+  type AiGrayReason,
+} from "./aiReachability";
 import { isWindowsHost } from "./runtime";
 import {
   describeBlocked,
@@ -3156,19 +3162,42 @@ export function isActionEnabled(
   return hasWork || !item.requiresWork;
 }
 
-/** 押せない理由。**「使えない」だけでは、どうすればよいか分からない** */
+/**
+ * 押せない（か、灰色にする）理由。**「使えない」だけでは、どうすればよいか分からない**
+ *
+ * **4つ目の理由（AI に届かない。設計書6.120）だけは押せる。** `isActionEnabled` は
+ * true のままで、画面は灰色に描くが押す口（command）を残す。押すとその場で確かめ直し、
+ * だめなら理由と次の操作を出す（作者の決め 2026-11-30「灰色で残し、押すと理由と次の操作」）。
+ * 先の3つ（編集者モード・ブラウザ版・作品未登録）が当たれば、そちらを出す。
+ *
+ * @param aiGray AI を使う項目の灰色の理由を引く口。既定は見張りが置いた判定
+ *   （`core/aiReachability.ts`。見張りが動いていなければ何も灰色にしない）
+ */
 export function disabledHint(
   item: ActionItem,
   hasWork: boolean,
   mode: WorkMode = "author",
-  runtimeAllowsProcesses = true
+  runtimeAllowsProcesses = true,
+  aiGray: (command: string) => AiGrayReason | undefined = aiGrayReasonOfCommand
 ): string | undefined {
   if (!isCommandAllowed(item.command, mode)) return EDITOR_BLOCKED_HINT;
   if (!isCommandAvailableInRuntime(item.command, runtimeAllowsProcesses)) {
     return PROCESSES_BLOCKED_HINT;
   }
   if (!hasWork && item.requiresWork) return REQUIRES_WORK_HINT;
+  if (item.usesAI) {
+    const reason = aiGray(item.command);
+    if (reason) return AI_GRAY_HINTS[reason];
+  }
   return undefined;
+}
+
+/** その理由が「AI に届かない」の灰色（押せる灰色）か */
+export function isAiGrayHint(hint: string | undefined): boolean {
+  return (
+    hint !== undefined &&
+    (Object.values(AI_GRAY_HINTS) as string[]).includes(hint)
+  );
 }
 
 /**
@@ -3184,6 +3213,9 @@ export function explainDisabled(
   if (hint === EDITOR_BLOCKED_HINT) return describeBlocked(item.command);
   if (hint === PROCESSES_BLOCKED_HINT) {
     return describeProcessesBlocked(item.command);
+  }
+  for (const [reason, text] of Object.entries(AI_GRAY_HINTS)) {
+    if (hint === text) return AI_GRAY_NEXT_STEPS[reason as AiGrayReason];
   }
   return "「作品一覧」の「フォルダー登録」または「新規作品を作成」から登録。";
 }

@@ -38,7 +38,13 @@ interface MenuItem {
   click?: () => void;
 }
 
-function runOpenMenu(options: { term: boolean; hasSelection: boolean; reviewMode?: boolean }): {
+function runOpenMenu(options: {
+  term: boolean;
+  hasSelection: boolean;
+  reviewMode?: boolean;
+  /** 右クリックの AI の項目を灰色にする理由（設計書6.120）。既定は押せる */
+  aiChatGray?: string | null;
+}): {
   items: MenuItem[];
   called: string[];
 } {
@@ -47,6 +53,7 @@ function runOpenMenu(options: { term: boolean; hasSelection: boolean; reviewMode
     items: [] as MenuItem[],
     called: [] as string[],
     reviewMode: options.reviewMode === true,
+    aiChatGray: options.aiChatGray ?? null,
   };
   const openMenu = new Function(
     "env",
@@ -69,6 +76,7 @@ function runOpenMenu(options: { term: boolean; hasSelection: boolean; reviewMode
     // 編集者モードの「修正提案」（設計書5.6.1.1）。既定は作者モード
     const reviewMode = env.reviewMode;
     function sendProposeEdit() { env.called.push("proposeEdit"); }
+    let aiChatGray = env.aiChatGray;
     const menu = {
       set innerHTML(value) { env.items.length = 0; },
       classList: { add() {} },
@@ -175,6 +183,22 @@ describe("右クリックの品書きの並び", () => {
     expect(shown.slice(0, 6)).toEqual(["切り取り", "コピー", "貼り付け", "―", "修正提案", "―"]);
     items[4].click?.();
     expect(called).toEqual(["proposeEdit"]);
+  });
+
+  /*
+    **AI に届かないときは「AIに相談（選んだ所）」を灰色で押せなくする**（設計書6.120。
+    作者の決め 2026-11-30）。灰色にならない実装が通らないよう、両方を見る
+  */
+  it("AI に届かないと「AIに相談（選んだ所）」は選んでいても押せず、理由がホバーに出る", () => {
+    const gray = runOpenMenu({ term: false, hasSelection: true, aiChatGray: "AIに届かない" });
+    const grayItem = gray.items.find((item) => item.label === "AIに相談（選んだ所）");
+    expect(grayItem).toMatchObject({ disabled: true });
+    expect(grayItem?.click).toBeUndefined();
+
+    const reachable = runOpenMenu({ term: false, hasSelection: true });
+    const item = reachable.items.find((entry) => entry.label === "AIに相談（選んだ所）");
+    expect(item).toMatchObject({ disabled: false });
+    expect(item?.click).toBeTypeOf("function");
   });
 
   it("「修正提案」は、選んでいなければ押せない。作者モードでは出ない", () => {

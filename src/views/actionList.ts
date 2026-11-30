@@ -10,7 +10,9 @@ import {
   ACTION_TREE,
   commandsHiddenForMode,
   disabledHint,
+  explainDisabled,
   isActionEnabled,
+  isAiGrayHint,
   REQUIRES_WORK_HINT,
   shownEntries,
   visibleGroups,
@@ -217,23 +219,30 @@ export class ActionListProvider implements vscode.TreeDataProvider<ActionNode> {
     const enabled = isActionEnabled(action, hasWork, mode, runtimeAllowsProcesses);
     const hint = disabledHint(action, hasWork, mode, runtimeAllowsProcesses);
 
+    // **AI に届かない灰色は押せる**（設計書6.120）。絵と理由は灰色、押す口は残す
+    const aiGray = enabled && isAiGrayHint(hint);
+
     const item = new vscode.TreeItem(
       action.label,
       vscode.TreeItemCollapsibleState.None
     );
     // **押せない理由を、その場に出す。** 「使えない」だけでは、
     // どうすれば使えるのかが分からない
-    item.description = enabled ? (action.description ?? "") : (hint ?? "");
-    item.iconPath = enabled
-      ? new vscode.ThemeIcon(action.icon)
-      : // 色を落として、押せるものと見分けられるようにする
-        new vscode.ThemeIcon(
-          action.icon,
-          new vscode.ThemeColor("disabledForeground")
-        );
+    item.description =
+      enabled && !aiGray ? (action.description ?? "") : (hint ?? "");
+    item.iconPath =
+      enabled && !aiGray
+        ? new vscode.ThemeIcon(action.icon)
+        : // 色を落として、押せるものと見分けられるようにする
+          new vscode.ThemeIcon(
+            action.icon,
+            new vscode.ThemeColor("disabledForeground")
+          );
     item.tooltip = new vscode.MarkdownString(
       [
-        enabled
+        aiGray
+          ? `**${hint}。** ${explainDisabled(action, hint)}\n\n`
+          : enabled
           ? ""
           : `**${REQUIRES_WORK_HINT}。** ` +
             "「作品一覧」の「フォルダー登録」または「新規作品を作成」から登録。\n\n",

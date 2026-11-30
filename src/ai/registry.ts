@@ -29,6 +29,13 @@ import { manualModelEntryPrompt } from "./hiddenModels";
 import { verifiedState } from "../core/verifiedMemento";
 import { imageSupportFor, type ImageSupport } from "./imageInput";
 import {
+  AI_SETTINGS_BUTTON,
+  AiReachabilityStore,
+  aiGrayReasonFor,
+  aiUnavailableMessage,
+  type AiGrayReason,
+} from "../core/aiReachability";
+import {
   ASSIGNABLE_FEATURE_LABELS,
   decideFeatureAI,
   withAssignment,
@@ -123,6 +130,42 @@ export class AIRegistry {
   private readonly selectionEmitter = new vscode.EventEmitter<void>();
   readonly onDidChangeSelection: vscode.Event<void> =
     this.selectionEmitter.event;
+
+  /**
+   * プロバイダごとに「届くか」を確かめた覚え（設計書6.120）。確かめるのは見張り
+   * （`features/aiReachabilityWatch.ts`）で、ここは置き場所だけを持つ——画面の判定と
+   * AI機能の入口（`ensureConfigured`）が同じ覚えを見るため。
+   */
+  readonly reachability = new AiReachabilityStore();
+
+  /**
+   * 灰色の機能を通すかの関所（見張りが置く）。置かれていなければ素通り
+   * （試験・見張りの動く前）。`ai` から `features` を引かないための差し込み口
+   */
+  private reachGate?: (feature: AssignableFeature | "default") => Promise<boolean>;
+
+  setReachabilityGate(
+    gate: ((feature: AssignableFeature | "default") => Promise<boolean>) | undefined
+  ): void {
+    this.reachGate = gate;
+  }
+
+  /** AI機能の入口が通る関所。灰色でなければすぐ通る */
+  passReachabilityGate(feature: AssignableFeature | "default"): Promise<boolean> {
+    return this.reachGate ? this.reachGate(feature) : Promise.resolve(true);
+  }
+
+  /**
+   * その機能を灰色にする理由（設計書6.120）。**まだ確かめていなければ undefined（黒）。**
+   * 判定の表は `core/aiReachability.ts` の `aiGrayReasonFor`。
+   */
+  grayReasonOf(feature: AssignableFeature | "default"): AiGrayReason | undefined {
+    const resolved = this.resolve(feature);
+    return aiGrayReasonFor(
+      resolved,
+      resolved ? this.reachability.outcomeOf(resolved.provider.id) : undefined
+    );
+  }
 
   constructor(private readonly context: vscode.ExtensionContext) {
     // 並び順はそのまま選択画面に出る。無料で始められるものを先頭に置く
@@ -932,6 +975,9 @@ export async function ensureConfigured(
 ): Promise<{ provider: AIProvider; model: string } | undefined> {
   const resolved = registry.resolve(feature);
   if (resolved) {
+    // **灰色の機能は、その場で確かめ直してから**（設計書6.120）。届かなければ
+    // 理由とボタンの知らせを出して止める。灰色でなければ素通り（往復を足さない）
+    if (!(await registry.passReachabilityGate(feature))) return undefined;
     // **ここがAI機能の入口である。** すべての機能がこれを最初に呼び、
     // このあと `resolveModelInfo()` で本文の分割の大きさを決める。
     // 読み込みをそれより前に置かないと、LM Studioが自分で読み込んだ
@@ -948,12 +994,16 @@ export async function ensureConfigured(
     return resolved;
   }
 
+  // 文とボタンは灰色の項目を押したときと同じ（設計書6.120。`core/aiReachability.ts`）
   const answer = await vscode.window.showInformationMessage(
-    "AIがまだ設定されていません。設定しますか？",
-    "設定する",
-    "後で"
+    aiUnavailableMessage(
+      feature === "default" ? "この操作" : ASSIGNABLE_FEATURE_LABELS[feature],
+      undefined,
+      "unset"
+    ),
+    AI_SETTINGS_BUTTON
   );
-  if (answer !== "設定する") return undefined;
+  if (answer !== AI_SETTINGS_BUTTON) return undefined;
 
   // ウィザードの中で読み込みまで済ませてある（`pickProviderAndModel`）
   const ok = await runSetupWizard(registry);
