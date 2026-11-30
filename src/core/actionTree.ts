@@ -726,7 +726,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             kind: "action",
             command: "novelai.deleteEditingRepository",
             // メニューの幅（全角9字）に収めるため「編集用」を外した。小分類「編集者連携」の中に
-            // あるので、作品の書庫のリポジトリとは取り違えない見込み（作者の確認待ち）。
+            // あるので、作品の書庫のリポジトリとは取り違えない見込み（作者の○ 2026-11-30）。
             // 確認の窓では「編集用のリポジトリ（owner/repo）」と名前まで書く
             label: "リポジトリ削除",
             note: "編集用",
