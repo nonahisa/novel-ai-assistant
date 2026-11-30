@@ -23,6 +23,9 @@ interface Harness {
   isOn(): boolean;
   takeIncoming(text: string): void;
   typed(text: string): void;
+  compositionStart(): void;
+  compositionEnd(): void;
+  setWriteFromOutside(text: string): void;
   calls: string[];
   bodyClasses: Set<string>;
   composeWanted(): boolean;
@@ -86,6 +89,8 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     };
     function composeSelectionNow() { return { start: 1, end: 1 }; }
     function composeLeave() { calls.push("composeLeave"); composeOn = false; }
+    function composeUnwrapStaleMarks() {}
+    function composeSend() { calls.push("composeSend"); }
     function composeEnter() { calls.push("composeEnter"); composeOn = true; }
     function aloudFinish() {}
     function send() { if (write.value === current) return; current = write.value; calls.push("send:" + write.value); }
@@ -106,6 +111,9 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
           fn({ updateRangeStart: contextText.length, updateRangeEnd: contextText.length, text: t, selectionStart: contextText.length + t.length });
         }
       },
+      setWriteFromOutside(t) { write.value = t; send(); },
+      compositionStart() { for (const fn of listeners["ec:compositionstart"] || []) fn({}); },
+      compositionEnd() { for (const fn of listeners["ec:compositionend"] || []) fn({}); },
       composeWanted() { return composeWanted; },
       writeValue() { return write.value; },
     };
@@ -155,6 +163,9 @@ describe("右傍線の入力欄のつなぎ", () => {
     expect(h.isOn()).toBe(true);
     expect(h.bodyClasses.has("rline")).toBe(true);
     expect(h.calls).toContain("composeLeave");
+    // 出る前に、組んで書く面のまだ送っていない字（変換中に押して確定した字）を送る
+    expect(h.calls.indexOf("composeSend")).toBeGreaterThanOrEqual(0);
+    expect(h.calls.indexOf("composeSend")).toBeLessThan(h.calls.indexOf("composeLeave"));
     // 組んで書くの望みを残したまま（remember が compose: true を覚える）
     expect(h.composeWanted()).toBe(true);
 
@@ -184,6 +195,44 @@ describe("右傍線の入力欄のつなぎ", () => {
     h.takeIncoming("夜の駅");
     expect(h.writeValue()).toBe("夜の駅");
     expect(h.calls).toContain("forgetSent");
+  });
+
+  it("変換中に欄から出ると、変換中の字を確定して1度だけ送る。出たあとの合図では送り直さない（作者の決め 2026-11-30）", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.setSetting("right");
+    h.refresh();
+    h.compositionStart();
+    h.typed("雨音");
+    // 変換中は送らない
+    expect(h.calls.filter((c) => c.startsWith("send:"))).toEqual([]);
+    h.setVertical(false);
+    h.refresh();
+    expect(h.isOn()).toBe(false);
+    expect(h.writeValue()).toBe("朝の駅雨音");
+    expect(h.calls.filter((c) => c.startsWith("send:"))).toEqual(["send:朝の駅雨音"]);
+    // 遅れて届いた終わりの合図（欄はもう無い）では何も送らない
+    h.compositionEnd();
+    expect(h.calls.filter((c) => c.startsWith("send:"))).toEqual(["send:朝の駅雨音"]);
+  });
+
+  it("欄の外の操作で打つ面の値が新しくなっていれば、出るときに古い欄の字で送り直さない", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.setSetting("right");
+    h.refresh();
+    // 品書きなどが打つ面の値を変えて送った（欄はまだ揃えていない）
+    h.setWriteFromOutside("朝の駅に雨");
+    h.setVertical(false);
+    h.refresh();
+    expect(h.writeValue()).toBe("朝の駅に雨");
+    expect(h.calls).not.toContain("send:朝の駅");
+  });
+
+  it("組んで書く面の確定の1周あとの送りは、面から出たあとなら送らない（空の本文を文書へ入れない）", () => {
+    const start = code.indexOf('compose.addEventListener("compositionend"');
+    const handler = code.slice(start, code.indexOf("composeScheduleHighlight();", start));
+    const guard = handler.indexOf("if (!composeOn) return;");
+    expect(guard, "出たあとの送りを止めていない").toBeGreaterThan(0);
+    expect(guard).toBeLessThan(handler.indexOf("composeSend();"));
   });
 
   it("本文の便を受ける所：右の入力欄にいないときは今までどおり takeIncoming", () => {
