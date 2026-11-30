@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.5.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.5.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.5.2**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.5.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -94,7 +94,7 @@ code --install-extension "./novel-ai-assistant-${v#v}.vsix" --force
 
 ## 使い方
 
-VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境をはじめる」から、書き方の診断・AIの選択・作品の用意・原稿エディター・困ったときの入口を順にたどれます。
+VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境をはじめる」から、「自分の書き方の分析」「AIの選択」「作品の用意」「原稿エディターで執筆」「困ったら」の段を順にたどれます。
 
 ### はじめの案内（作家タイプ診断）
 
