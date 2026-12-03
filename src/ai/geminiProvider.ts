@@ -19,6 +19,7 @@ import { DEFAULT_TIMEOUT_SECONDS, resolveTimeoutMs } from "../core/modelTuning";
 import { customEndpointNotice, insecureCloudEndpointReason } from "../core/endpointNotice";
 import { clampToModelLimit, resolveMaxOutputTokens } from "./outputLimit";
 import { buildAttemptPlan, type OptionAttempt } from "./optionFallback";
+import { isChatModel } from "./openaiProvider";
 
 const SECRET_KEY = "novelai.gemini.apiKey";
 const DEFAULT_ENDPOINT = "https://generativelanguage.googleapis.com/v1beta";
@@ -207,6 +208,10 @@ export class GeminiProvider implements ApiKeyProvider {
           continue;
         }
         const id = entry.name.replace(/^models\//, "");
+        // 読み上げ（tts）や画像を作るモデルも generateContent を名乗るので、
+        // 名前の用途の語でも外す（OpenAI と同じ判定。2026-12-03）。並ぶと
+        // 機能別AI割当で選べてしまい、選んだあとで初めて失敗する
+        if (!isChatModel(id)) continue;
         const info: ModelInfo = {
           id,
           displayName: entry.displayName ?? id,
