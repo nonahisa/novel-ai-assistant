@@ -80,6 +80,7 @@ import {
 import { processCommandsUsableHere } from "../core/processAvailability";
 import { keysForHost } from "../core/keyLabels";
 import type { SyncedWork } from "../core/syncedWorkList";
+import { newestOf, orderByRecentEdit } from "../core/workRecency";
 
 /**
  * 作品一覧の走査を同時に走らせる数（設計書6.1.2）。
@@ -364,6 +365,23 @@ export class MessageNode {
 }
 
 /** 書庫の段の中も含めて、作品の行だけを取り出す */
+/**
+ * 根の並び（書庫の段と1作品だけの行）を新しい順にする（6.97.8）。書庫の時刻は中の
+ * いちばん新しい作品、名前は書庫のフォルダー名。時刻の出どころは呼び手が渡す
+ * （保存の読み直しで「並びが変わるか」を、新しい時刻で試すため）
+ */
+function orderTopLevel<T extends LibraryNode | WorkNode>(
+  nodes: readonly T[],
+  timeOf: (row: WorkNode) => number | undefined
+): T[] {
+  return orderByRecentEdit(
+    nodes,
+    (node) =>
+      node instanceof LibraryNode ? newestOf(node.works.map(timeOf)) : timeOf(node),
+    (node) => (node instanceof LibraryNode ? node.library.name : node.work.title)
+  );
+}
+
 function workRowsOf(nodes: readonly TreeNode[]): WorkNode[] {
   const rows: WorkNode[] = [];
   for (const node of nodes) {
@@ -838,8 +856,18 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
    * `.git` の有無は `stat` 1回ずつ（git は呼ばない）。控えの行（6.107）も走査の行も
    * 同じ登録簿から決めるので、控えから出した回と同じ分け方になる。
    */
-  private async arrange(rows: WorkNode[]): Promise<TreeNode[]> {
-    if (rows.length === 0) return rows;
+  private async arrange(unordered: WorkNode[]): Promise<TreeNode[]> {
+    if (unordered.length === 0) return unordered;
+    /*
+      **最近更新した作品を上に**（作者の頼み 2026-12-04。設計書6.97.8）。先に並べておけば、
+      書庫の段の中も段の外も、この順のまま分かれる（`groupWorksByLibrary` は順を保つ）。
+      書庫の段どうしは名前順のまま
+    */
+    const rows = orderByRecentEdit(
+      unordered,
+      (row) => row.stats.lastEditedAt,
+      (row) => row.work.title
+    );
     const works = rows.map((row) => row.work);
     const gitFolders = await this.foldersWithGit(works);
     const grouped = groupWorksByLibrary(works, gitFolders);
@@ -868,12 +896,16 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       list
         .map((work) => byId.get(work.id))
         .filter((row): row is WorkNode => row !== undefined);
-    return [
-      ...layout.libraries.map(
-        (library) => new LibraryNode(library, pick(library.works))
-      ),
-      ...pick(layout.standalone),
-    ];
+    // 書庫の段と1作品だけの行は、混ぜて新しい順に並べる（書庫の時刻は中のいちばん新しい作品。6.97.8）
+    return orderTopLevel(
+      [
+        ...layout.libraries.map(
+          (library) => new LibraryNode(library, pick(library.works))
+        ),
+        ...pick(layout.standalone),
+      ],
+      (row) => row.stats.lastEditedAt
+    );
   }
 
   /** `.git` が在ったフォルダー（比較用の鍵）。調べられなかった所は「無い」に倒す */
@@ -946,12 +978,43 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       届かない——取り直した行は、この読み直しの結果で描かれている
     */
     if (this.rowTokens.get(id) !== token || this.rootRows.get(id) !== row) return;
+    const movesUp = this.wouldReorder(row, stats.lastEditedAt);
     row.stats = stats;
     row.loadError = loadError;
     row.format = format;
     row.kind = kind;
     this.saveSnapshot(this.rootOrder);
+    /*
+      **並びが変わるときだけ丸ごと描き直す**（6.97.8）。行だけを撃っても並びは
+      変わらない。いちばん上の作品を書き続けている間は、これまでどおり行だけを撃つ
+      （丸ごとの描き直しは右クリックの空振りの隙間を作る。`refresh` の説明）
+    */
+    if (movesUp) {
+      this.redrawWholeList();
+      return;
+    }
     this._onDidChangeTreeData.fire(row);
+  }
+
+  /**
+   * 新しい時刻にしたら、画面の並び（その作品の書庫の段の中か、根の並び）が変わるか（6.97.8）
+   */
+  private wouldReorder(row: WorkNode, lastEditedAt: number | undefined): boolean {
+    const timeOf = (node: WorkNode): number | undefined =>
+      node === row ? lastEditedAt : node.stats.lastEditedAt;
+    const library = this.rootOrder.find(
+      (node): node is LibraryNode => node instanceof LibraryNode && node.works.includes(row)
+    );
+    if (library) {
+      const inside = orderByRecentEdit(library.works, timeOf, (node) => node.work.title);
+      if (inside.some((node, index) => node !== library.works[index])) return true;
+    }
+    const top = this.rootOrder.filter(
+      (node): node is LibraryNode | WorkNode =>
+        node instanceof LibraryNode || node instanceof WorkNode
+    );
+    const ordered = orderTopLevel(top, timeOf);
+    return ordered.some((node, index) => node !== top[index]);
   }
 
   /**
@@ -1831,6 +1894,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           fileCount: entry.fileCount,
           totals: { ...entry.totals },
           conflictedCount: entry.conflictedCount,
+          ...(entry.lastEditedAt !== undefined ? { lastEditedAt: entry.lastEditedAt } : {}),
         },
         undefined,
         entry.format,
@@ -1907,6 +1971,9 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         conflictedCount: node.stats.conflictedCount,
         ...(node.format ? { format: node.format } : {}),
         ...(node.kind ? { kind: node.kind } : {}),
+        ...(node.stats.lastEditedAt !== undefined
+          ? { lastEditedAt: node.stats.lastEditedAt }
+          : {}),
       });
     }
     const key = JSON.stringify(entries);

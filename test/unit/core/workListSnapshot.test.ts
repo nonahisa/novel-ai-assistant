@@ -47,6 +47,15 @@ describe("控えの組み立てと読み戻し", () => {
     expect(parseWorkListSnapshot(built).get("a")).toMatchObject({ format: "memo", kind: "essay" });
   });
 
+  test("本文が最後に変わった時刻も持ち越し、読めない時刻は捨てる（6.97.8）", () => {
+    const built = buildWorkListSnapshot([entry({ lastEditedAt: 1_700_000_000_000 })], "t");
+    expect(parseWorkListSnapshot(built).get("a")?.lastEditedAt).toBe(1_700_000_000_000);
+    const raw = { version: 1, savedAt: "t", works: [{ ...entry(), lastEditedAt: "昨日" }] };
+    const parsed = parseWorkListSnapshot(raw).get("a");
+    expect(parsed).toBeDefined();
+    expect(parsed?.lastEditedAt).toBeUndefined();
+  });
+
   test("知らない形式・種類は捨てる（行は残す）", () => {
     const raw = { version: 1, savedAt: "t", works: [{ ...entry(), format: "謎", kind: 3 }] };
     const parsed = parseWorkListSnapshot(raw).get("a");

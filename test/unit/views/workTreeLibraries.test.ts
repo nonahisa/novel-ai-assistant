@@ -166,10 +166,10 @@ describe("書庫の段", () => {
     expect(children.every((c) => c.type === "work")).toBe(true);
   });
 
-  test("git の無い書庫が1つなら段を出さず、いまと同じ並び", async () => {
+  test("git の無い書庫が1つなら段を出さず、作品だけが名前の順に並ぶ（時刻が分からないとき）", async () => {
     const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]]);
     const top = await provider.getChildren();
-    expect(describeTop(top)).toEqual(["solo", "a1", "a2"]);
+    expect(describeTop(top)).toEqual(["a1", "a2", "solo"]);
   });
 
   test("書庫が1つでも、1つ上に .git があれば段を出す", async () => {
@@ -192,7 +192,7 @@ describe("書庫の段", () => {
     const provider = makeProvider([WORKS[0], WORKS[2], WORKS[3]], false, (id) =>
       known && id === "a1" ? { kind: "no_remote", root: "C:/lib", dirty: 0, dirtyHere: 0 } : undefined
     );
-    expect(describeTop(await provider.getChildren())).toEqual(["solo", "a1", "a2"]);
+    expect(describeTop(await provider.getChildren())).toEqual(["a1", "a2", "solo"]);
     known = true;
     fired.length = 0;
     provider.redrawIfChanged();
@@ -200,10 +200,10 @@ describe("書庫の段", () => {
     expect(describeTop(await provider.getChildren())).toEqual(["[A] a1,a2", "solo"]);
   });
 
-  test("書庫が無ければ段を出さず、いまと同じ並び", async () => {
+  test("書庫が無ければ段を出さず、作品だけが名前の順に並ぶ（時刻が分からないとき）", async () => {
     const provider = makeProvider([WORKS[0], work("p", "C:/p/P")]);
     const top = await provider.getChildren();
-    expect(describeTop(top)).toEqual(["solo", "p"]);
+    expect(describeTop(top)).toEqual(["p", "solo"]);
   });
 
   test("控えから先に出す回も、同じ分け方になる", async () => {
@@ -219,7 +219,8 @@ describe("書庫の段", () => {
     const provider = makeProvider(WORKS);
     const top = await provider.getChildren();
     // A は a2 だけが残り、.git も無いので書庫でない。B だけが書庫（1つでも段は出る）
-    expect(describeTop(top)).toEqual(["[B] b1,b2", "solo", "a1", "a2"]);
+    // 時刻が分からないので、書庫と1作品だけのものが混ざって名前の順（6.97.8）
+    expect(describeTop(top)).toEqual(["a1", "a2", "[B] b1,b2", "solo"]);
   });
 
   test("書庫の中の作品の行も、1作品だけ読み直す相手として覚えている", async () => {

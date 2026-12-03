@@ -64,6 +64,12 @@ export interface TreeFile {
    * 別の振る舞いになる
    */
   readonly unreadable?: boolean;
+  /**
+   * 最終更新（エポックからのミリ秒）。作品一覧を新しい順に並べるのに使う。
+   * **手元の読み口だけが添える**——ブラウザ版の読み口で添えると、1ファイルごとに
+   * 往復が1回増える（作品の場所が GitHub なら、時刻も取り込んだ時刻でしかない）
+   */
+  readonly mtime?: number;
 }
 
 /**
@@ -235,7 +241,7 @@ async function createNodeReader(): Promise<FileReader> {
   const { readFile, stat, readdir } = await import("node:fs/promises");
   // **同期の口も一緒に取っておく**（`readTextTree` のため）。ここで取れば、
   // 一括読みの中では import の `await` すら発生しない
-  const { readdirSync, readFileSync } = await import("node:fs");
+  const { readdirSync, readFileSync, statSync } = await import("node:fs");
   return {
     async readFile(filePath) {
       // `Buffer` は `Uint8Array` を継承しているので、そのまま渡してよい
@@ -295,7 +301,16 @@ async function createNodeReader(): Promise<FileReader> {
             if (!accept(name, "file", full)) continue;
             try {
               // `Buffer` は `Uint8Array` を継承しているので、そのまま渡してよい
-              result.push({ path: full, bytes: readFileSync(full) });
+              const bytes = readFileSync(full);
+              // 時刻が取れなくても本文は使う（並びが題の順に倒れるだけ）。
+              // 103ファイルで約0.7ms（作者の作品の写しで測った。2026-12-04）
+              let mtime: number | undefined;
+              try {
+                mtime = statSync(full).mtimeMs;
+              } catch {
+                mtime = undefined;
+              }
+              result.push(mtime === undefined ? { path: full, bytes } : { path: full, bytes, mtime });
             } catch {
               result.push({ path: full, bytes: EMPTY_BYTES, unreadable: true });
             }
