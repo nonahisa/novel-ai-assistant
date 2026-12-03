@@ -262,6 +262,11 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
   const formatOnce = (): Promise<WorkFormatKey | undefined> =>
     (formatRead ??= readWorkFormat(work));
 
+  /**
+   * 話の本文がいちばん新しく変わった時刻（作品一覧を新しい順に並べるため。
+   * 作者の頼み 2026-12-04）。読み口が時刻を添えなければ分からないまま
+   */
+  let lastEditedAt: number | undefined;
   for (const file of files) {
     const fileStartedAt = performance.now();
     const filePath = file.path;
@@ -388,6 +393,10 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
     // 末尾へ回され（`compareEpisodes`）、「？」の印も消えない
     const inferred = chapterHint?.status === "inferred" ? chapterHint : null;
 
+    // 話になったファイルの更新時刻だけを見る（作品情報・README などは「更新」に数えない）
+    if (file.mtime !== undefined && (lastEditedAt === undefined || file.mtime > lastEditedAt)) {
+      lastEditedAt = file.mtime;
+    }
     episodes.push({
       filePath,
       fileName,
@@ -438,7 +447,12 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
   const totalMs = performance.now() - scanStartedAt;
   return {
     episodes,
-    stats: { fileCount: episodes.length, totals, conflictedCount },
+    stats: {
+      fileCount: episodes.length,
+      totals,
+      conflictedCount,
+      ...(lastEditedAt !== undefined ? { lastEditedAt } : {}),
+    },
     manuscriptDir: targetDir,
     workInfoFiles,
     nonEpisodeFiles,

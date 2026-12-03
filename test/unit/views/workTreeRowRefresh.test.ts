@@ -227,7 +227,8 @@ describe("作品の登録・解除", () => {
     expect(treeFired()).toEqual([undefined]);
     const root = (await provider.getChildren()) as WorkNode[];
 
-    expect(root.map((node) => node.work.id)).toEqual([a.id, b.id]);
+    // 時刻が分からないので題の順（港の朝・氷の街。6.97.8）
+    expect(root.map((node) => node.work.id)).toEqual([b.id, a.id]);
     expect(scanCount(a)).toBe(1);
     expect(scanCount(b)).toBe(1);
   });

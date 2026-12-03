@@ -7,6 +7,7 @@ import {
 } from "../../../src/core/fileRead";
 import type { WorkEntry } from "../../../src/models/types";
 import { absPath } from "../support/osPath";
+import { join as joinForTest } from "../../../src/core/paths";
 
 const work: WorkEntry = {
   id: "work_test",
@@ -1002,5 +1003,55 @@ describe("話数の補い（走査）", () => {
     expect(conflicted?.kind).toBe("不明");
     expect(conflicted?.chapterStart).toBeNull();
     expect(conflicted?.chapterHint?.status).toBe("conflict");
+  });
+});
+
+describe("本文がいちばん新しく変わった時刻（作品一覧の並び。6.97.8）", () => {
+  // 本文フォルダーの無い作品（根を歩く）。根の README は原稿でないと決まる
+  const dir = work.folderPath;
+  const file = (name: string, text: string, mtime?: number) => ({
+    path: joinForTest(dir, name),
+    bytes: new TextEncoder().encode(text),
+    ...(mtime !== undefined ? { mtime } : {}),
+  });
+  const readerWith = (files: ReturnType<typeof file>[]) => ({
+    async readFile(filePath: string): Promise<Uint8Array> {
+      throw new FileSystemError(`${filePath} は無い`, "FileNotFound");
+    },
+    async stat(): Promise<{ type: "directory"; size: number; mtime: number }> {
+      throw new FileSystemError("本文フォルダーなし", "FileNotFound");
+    },
+    async readDirectory(): Promise<Array<[string, "file" | "directory"]>> {
+      return [];
+    },
+    async readTextTree() {
+      return files;
+    },
+  });
+
+  test("話のファイルの更新時刻のうち、いちばん新しいもの。README は数えない", async () => {
+    setFileReaderForTests(
+      readerWith([
+        file("001.txt", "灯が歩いた。", 1_000),
+        file("002.txt", "灯が止まった。", 3_000),
+        file("README.md", "説明", 9_000),
+      ])
+    );
+    try {
+      const result = await scanWork(work);
+      expect(result.stats.lastEditedAt).toBe(3_000);
+    } finally {
+      setFileReaderForTests(vscodeFileReaderForTests());
+    }
+  });
+
+  test("読み口が時刻を添えなければ（ブラウザ版）、分からないまま", async () => {
+    setFileReaderForTests(readerWith([file("001.txt", "灯が歩いた。")]));
+    try {
+      const result = await scanWork(work);
+      expect(result.stats.lastEditedAt).toBeUndefined();
+    } finally {
+      setFileReaderForTests(vscodeFileReaderForTests());
+    }
   });
 });

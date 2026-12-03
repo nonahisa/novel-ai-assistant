@@ -39,6 +39,8 @@ export interface WorkListSnapshotEntry {
   format?: WorkFormatKey;
   /** 作品の種類。同じく右クリックと吹き出しの目安に要る（6.109） */
   kind?: WorkKindKey;
+  /** 話の本文がいちばん新しく変わった時刻（ミリ秒）。起動直後の並びに要る（6.97.8） */
+  lastEditedAt?: number;
 }
 
 export interface WorkListSnapshot {
@@ -104,6 +106,8 @@ function parseEntry(raw: unknown): WorkListSnapshotEntry | undefined {
   if (format) entry.format = format;
   const kind = WORK_KINDS.find((k) => k.key === raw.kind)?.key;
   if (kind) entry.kind = kind;
+  // 読めない時刻は捨てる（行そのものは使う。並びが題の順に倒れるだけ）
+  if (isCount(raw.lastEditedAt)) entry.lastEditedAt = raw.lastEditedAt;
   return entry;
 }
 

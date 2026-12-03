@@ -147,6 +147,11 @@ export interface WorkStats {
   totals: CharCounts;
   /** 未解決の競合を含むため、集計から除いたファイル数 */
   conflictedCount: number;
+  /**
+   * 話の本文がいちばん新しく変わった時刻（エポックからのミリ秒。ファイルの更新時刻）。
+   * 作品一覧を新しい順に並べるのに使う。分からなければ無い（ブラウザ版の読み口など）
+   */
+  lastEditedAt?: number;
 }
 
 /**
