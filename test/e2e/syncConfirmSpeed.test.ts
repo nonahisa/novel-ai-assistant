@@ -32,8 +32,8 @@ import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { describeNotices } from "./support/noticeRecord";
 import { addLocalRemote, gitWhileRunning, initRepoWithFirstCommit, porcelainLines } from "./support/gitFixture";
-import { SHOW_SIDEBAR_KEY } from "./support/sidebar";
-import { restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
+import { SHOW_SIDEBAR_KEY, treeRowLabels } from "./support/sidebar";
+import { E2E_WORK_TITLE, restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, closeDialog, dialogText, pressWorkbenchKey, statusBarTexts } from "./support/workbenchDom";
 
@@ -51,7 +51,7 @@ interface OtherWork {
 
 /**
  * ほかの作品。**題は英字で始める**（登録簿は題の順に並ぶ。名前で探すときに取り違えないよう短い英字の頭にする。
- * librarySyncRecord と同じ）
+ * librarySyncRecord と同じ）。作品一覧の木は題の順ではなく最近更新した順に並ぶ（設計書6.97.8）
  */
 const ALL_OTHERS: readonly OtherWork[] = [
   { title: "B 二の作品", episode: "001_二.txt", line: "　二の作品の本文。", key: "ctrl+alt+shift+b", press: "Control+Alt+Shift+KeyB" },
@@ -344,11 +344,15 @@ test(`書庫1つに作品${1 + LIBRARY.others.length}つのとき、開いたと
         （一覧が描かれないと書かれない）。作者の普段の起動と同じく、列が開いた状態で起こす（測定の記録と同じ手順）
       */
       await pressWorkbenchKey(session.page, SHOW_SIDEBAR_PRESS);
-      await waitUntil(
-        async () => (await session.page.locator(`.monaco-list-row[aria-expanded][aria-label*="${LIBRARY.others[0].title}"]`).count()) > 0,
-        "作品一覧に作品の行が出る（題の順で先頭に来る英字の作品で見る）",
-        30_000
-      );
+      /*
+        どれか1つの作品の行が出るのを待つ。**特定の作品を待たない**：一覧は最近更新した順に並び（1.6.0、
+        設計書6.97.8）、木は見えている行しか描かないので、古い作品の行は枠の下に隠れて見つからない
+        （2026-12-04、1.6.1 の配布前の全件で「B 二の作品」を待って時間切れになった）
+      */
+      const titles = [E2E_WORK_TITLE, ...LIBRARY.others.map((other) => other.title)];
+      const anyWorkRow = titles.map((title) => `.monaco-list-row[aria-expanded][aria-label*="${title}"]`).join(", ");
+      await waitUntil(async () => (await session.page.locator(anyWorkRow).count()) > 0, "作品一覧に作品の行が出る", 30_000);
+      console.log(`[開いたときの点検] 作品一覧の行：${(await treeRowLabels(session.page)).join(" / ")}`);
       await session.page.waitForTimeout(2_000);
       const ends: number[] = [];
       const spans: number[] = [];
