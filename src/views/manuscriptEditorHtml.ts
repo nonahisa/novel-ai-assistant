@@ -53,6 +53,12 @@ import { IME_ENTER_GUARD_SOURCE } from "./imeEnterGuardScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
+import {
+  EDITOR_COMPOSE_RULES_SOURCE,
+  EDITOR_EMPHASIS_RULES_SOURCE,
+  EDITOR_RESCUE_RULES_SOURCE,
+  RESCUE_MAX_AGE_MS,
+} from "../core/editorRules";
 
 /**
  * 測る書体の名前。
@@ -2030,38 +2036,13 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
 
   /**
    * 本文（記法のまま）の、その範囲に掛かる傍点の範囲。無ければ null。
-   * 範囲が空なら記法の内側と両端を当たりにする（findEmphasisSpans と同じ）。
-   * 記法の規則は組むときと同じもの（composeRules）を使う——画面で傍点に
-   * 見えているものだけが当たる
+   * 記法はいま組んでいるもの（composeNotation）。決まりは core/editorRules.ts の
+   * emphasisRangeFor（下に埋め込む。ルビ・傍点を重ねてよいかの notationOverlapAllowed も）
    */
   function emphasisRangeIn(text, start, end) {
-    const rules = composeRules(composeNotation);
-    const pattern = new RegExp(rules.pattern, "g");
-    let found = null;
-    let match = pattern.exec(text);
-    while (match !== null) {
-      if (match[0].length === 0) break;
-      let isEmphasis = false;
-      for (const at of rules.emphasis) {
-        if (match[at] !== undefined) isEmphasis = true;
-      }
-      if (isEmphasis) {
-        const from = match.index;
-        const stop = from + match[0].length;
-        const touches =
-          start === end
-            ? from <= start && start <= stop
-            : from < end && stop > start;
-        if (touches) {
-          found = found
-            ? { start: Math.min(found.start, from), end: Math.max(found.end, stop) }
-            : { start: from, end: stop };
-        }
-      }
-      match = pattern.exec(text);
-    }
-    return found;
+    return emphasisRangeFor(text, start, end, composeNotation);
   }
+${EDITOR_EMPHASIS_RULES_SOURCE}
 
   /** いまの選択（組んで書く面では品書きを開いた時点の選択も）に掛かる傍点 */
   function emphasisTarget() {
@@ -2499,7 +2480,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   /** ［開き直す］を頼んでから、拡張機能の返事を待つ長さ */
   const REOPEN_WAIT_MS = 3000;
   /** これより古い控えは出さない（何の字か作者が覚えていない） */
-  const RESCUE_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+  const RESCUE_MAX_AGE_MS = ${RESCUE_MAX_AGE_MS};
   /** 知らせの段。0＝出ていない／1＝送り直し中／2＝入らない（開き直す） */
   let unsentStage = 0;
   /**
@@ -3256,28 +3237,14 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     writeRescue(null);
   }
 
+  /**
+   * 控えを使えるか（いま開いている文書・いまの時刻で）。決まりは core/editorRules.ts の
+   * rescueUsableAt。控えの選び方（rescueOffers）と違いの長さ（diffLength）も下に埋め込む
+   */
   function rescueUsable(rescue) {
-    if (!rescue || typeof rescue !== "object") return false;
-    if (typeof rescue.text !== "string" || typeof rescue.at !== "number") return false;
-    // 別の文書の控えは使わない
-    if (rescue.docKey !== docKey) return false;
-    return Date.now() - rescue.at <= RESCUE_MAX_AGE_MS;
+    return rescueUsableAt(rescue, docKey, Date.now(), RESCUE_MAX_AGE_MS);
   }
-
-  /** 控えと文書で違うところの長さ（頭と尻の一致を除いた、長いほう） */
-  function diffLength(a, b) {
-    let head = 0;
-    const max = Math.min(a.length, b.length);
-    while (head < max && a[head] === b[head]) head++;
-    let tail = 0;
-    while (
-      tail < max - head &&
-      a[a.length - 1 - tail] === b[b.length - 1 - tail]
-    ) {
-      tail++;
-    }
-    return Math.max(a.length - head - tail, b.length - head - tail);
-  }
+${EDITOR_RESCUE_RULES_SOURCE}
 
   /**
    * 拡張機能から本文が届いた（update）。文書の鍵と本文を覚え、
@@ -3307,15 +3274,13 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       帯の控え（出していた順）→ 未送信の字の控え → 拡張機能が持って来たもの。
       同じ本文は1つにまとめ、文書と同じもの（もう入っている）・別の文書・古いものは除く
     */
-    const offers = [];
-    const seen = {};
-    for (const candidate of savedBands.concat([saved], carried)) {
-      if (!rescueUsable(candidate)) continue;
-      if (candidate.text === lastDocText) continue;
-      if (seen[candidate.text] === true) continue;
-      seen[candidate.text] = true;
-      offers.push(candidate);
-    }
+    const offers = rescueOffers(
+      savedBands.concat([saved], carried),
+      docKey,
+      lastDocText,
+      Date.now(),
+      RESCUE_MAX_AGE_MS
+    );
     if (offers.length === 0) {
       // 使えない控え（別の文書・古い・もう入っている）は片づける
       if (saved || savedBands.length > 0) {
@@ -6643,108 +6608,12 @@ ${RESUME_WRITING_LABEL ? `
     return extra ? "memo " + extra : "memo";
   }
 
-  /** 知らないモードが来ても、いままでの記法で組む（本文を壊さない側へ倒す） */
-  function composeRules(mode) {
-    const rules = COMPOSE_NOTATION_RULES[mode];
-    return rules ? rules : COMPOSE_NOTATION_RULES.curly;
-  }
-
-  /** 平文はつなげて1つにする（テキストノードを無駄に増やさない） */
-  function composePushText(parts, text) {
-    if (text === "") return;
-    const last = parts.length > 0 ? parts[parts.length - 1] : null;
-    if (last && last.kind === "text") {
-      last.src += text;
-      return;
-    }
-    parts.push({ kind: "text", src: text, base: text, reading: "" });
-  }
-
-  /**
-   * 記法つきの1行を、部品へ割る。
-   *
-   * **どの部品も src（元の記法そのもの）を持つ。** 読む面の tokenizeLine は
-   * 読み仮名が空のルビを平文（親文字だけ）へ落とすが、それをこの面でやると
-   * **記法が消えて本文が書き換わる**。ここでは元の文字列のまま平文として
-   * 残す（書きかけのルビは記法のまま見えて、そのまま直せる）。
-   *
-   * @param mode "curly"（.md）か "site"（.txt）。省略すると curly
-   */
-  function composeParts(line, mode) {
-    const rules = composeRules(mode);
-    const parts = [];
-    const pattern = new RegExp(rules.pattern, "g");
-    let last = 0;
-    let match = pattern.exec(line);
-    while (match !== null) {
-      // 長さ0の一致は位置が進まない（無限に回る）。念のため
-      if (match[0].length === 0) break;
-      if (match.index > last) {
-        composePushText(parts, line.slice(last, match.index));
-      }
-      composePushMatch(parts, match, rules);
-      last = match.index + match[0].length;
-      match = pattern.exec(line);
-    }
-    if (last < line.length) composePushText(parts, line.slice(last));
-    return parts;
-  }
-
-  /**
-   * 当たった一致を部品にする。**どの番号が何なのかは rules が持つ。**
-   *
-   * .txt のルビは縦線あり（｜漢字《かんじ》）と縦線なし（漢字《かんじ》）の
-   * 2通りあり、当たったほうの番号にだけ値が入る。
-   */
-  function composePushMatch(parts, match, rules) {
-    for (const at of rules.emphasis) {
-      if (match[at] === undefined) continue;
-      parts.push({
-        kind: "emphasis",
-        src: match[0],
-        base: match[at],
-        reading: "",
-      });
-      return;
-    }
-    for (const pair of rules.ruby) {
-      const base = match[pair[0]];
-      if (base === undefined) continue;
-      const reading = match[pair[1]] === undefined ? "" : match[pair[1]];
-      if (reading.trim() === "") break;
-      parts.push({ kind: "ruby", src: match[0], base: base, reading: reading });
-      return;
-    }
-    // 読みが空のルビ・当たらなかった一致。**記法のまま平文で残す**
-    composePushText(parts, match[0]);
-  }
-
-  /** 部品を記法へ戻す。並べ直すだけ（ここが崩れると本文が壊れる） */
-  function composePartsToNotation(parts) {
-    let text = "";
-    for (const part of parts) text += part.src;
-    return text;
-  }
-
-  /**
-   * 改行の種類を揃える。
-   *
-   * **textarea が値へ行うのと同じこと**をする（打つ面は CRLF の原稿でも
-   * LF として持つ）。ここで揃えておかないと、面ごとに送る本文が変わる。
-   */
-  function composeNormalizeNewlines(text) {
-    return text.replace(/\\r\\n/g, "\\n").replace(/\\r/g, "\\n");
-  }
-
-  /**
-   * contenteditable が入れる揺れを、原稿の文字へ戻す。
-   *
-   * **&nbsp;（U+00A0）を普通の空白に戻す。** 見た目が同じなので気づかず、
-   * 原稿へ混ざると検索・文字数・投稿サイトで事故る。
-   */
-  function composeNormalizeText(text) {
-    return composeNormalizeNewlines(text).replace(/\\u00A0/g, " ");
-  }
+  /*
+    記法と塊の行き来・揺れの戻し・字数の突き合わせ・矢印の向き（DOM に触らない決まり）。
+    **定義は core/editorRules.ts の1つだけ**で、ここへはその文字列がそのまま埋め込まれる
+    （モバイル版も同じ文字列を使う。設計書6.25.14）
+  */
+${EDITOR_COMPOSE_RULES_SOURCE}
 
   /**
    * 三点リーダ「…」の印（作者の依頼、2026-08-28）。
@@ -7736,22 +7605,6 @@ ${RESUME_WRITING_LABEL ? `
   }
 
   /**
-   * その矢印が、本文の流れの**先**へ進む向きか。
-   *
-   * **縦書きでは左右が入れ替わる**（行は右から左へ積むので、左が次の行）。
-   * 上下はどちらの向きでも変わらない（下が先）。
-   *
-   * これは**動いた向きが測れなかったときの当て**でしかない
-   * （composeEscapeAfterArrow は、まず動く前と後の位置を比べる）。
-   */
-  function composeArrowGoesForward(key, vertical) {
-    if (key === "ArrowDown") return true;
-    if (key === "ArrowUp") return false;
-    if (vertical) return key === "ArrowLeft";
-    return key === "ArrowRight";
-  }
-
-  /**
    * 矢印で動いたあと、カーソルが**字を揃えるための印**の中に入って
    * しまっていたら、印を丸ごと跨いでどちら側へ出すかを返す。
    * 出す必要がなければ null。
@@ -7828,37 +7681,14 @@ ${RESUME_WRITING_LABEL ? `
     }
   }
 
-  /** 記法の本文を素の字へ戻す（ルビは親文字＋読み仮名、傍点は親文字） */
-  function composeNotationPlain(text, mode) {
-    const lines = composeNormalizeNewlines(text).split("\\n");
-    let plain = "";
-    for (const line of lines) {
-      for (const part of composeParts(line, mode)) {
-        if (part.kind === "ruby") plain += part.base + part.reading;
-        else if (part.kind === "emphasis") plain += part.base;
-        else plain += part.src;
-      }
-      plain += "\\n";
-    }
-    return plain;
-  }
-
-  /** 空白と改行を除いた字数（入れ物の形で揺れるものは数えない） */
-  function composeSolidLength(value) {
-    return value.replace(/[\\s\\u00A0]/g, "").length;
-  }
-
   /**
-   * 組み立てた本文と画面の字を突き合わせる。
+   * 組み立てた本文と画面の字を突き合わせる。画面の字を DOM から読むのはここ、
+   * 突き合わせの決まりは core/editorRules.ts（composePlainCountMismatch）。
    *
    * @returns 食い違っていなければ null。食い違っていれば両方の字数と画面の字
    */
   function composePlainMismatch(root, notation, mode) {
-    const shown = composeShownPlainText(root);
-    const shownCount = composeSolidLength(shown);
-    const builtCount = composeSolidLength(composeNotationPlain(notation, mode));
-    if (shownCount === builtCount) return null;
-    return { shown: shown, shownCount: shownCount, builtCount: builtCount };
+    return composePlainCountMismatch(composeShownPlainText(root), notation, mode);
   }
   /* compose:end */
 
@@ -9456,13 +9286,12 @@ ${LAST_LINE_NEWLINE_SOURCE}
     const chunks = composeSelectionChunks(atoms, at.start, at.end);
     /*
       **ルビ1つだけに重なっているなら、断らずに頼む**（設計書6.34.2）。
-      拡張機能側が記法を探して「読みを直す」画面を出す。位置はいまと同じ
-      ——かたまりの範囲へ広げる必要はない（向こうが記法の端まで見つける）。
-      傍点と、2つ以上にまたがる範囲は、どう直したいのかが決められない。
+      位置はいまと同じ——かたまりの範囲へ広げる必要はない（向こうが記法の端まで
+      見つける）。重ねてよいかの決まりは core/editorRules.ts の notationOverlapAllowed
     */
-    const editable =
+    const onlyChunkIsRuby =
       kind === "ruby" && chunks.length === 1 && composeChunkIsRuby(chunks[0]);
-    if (chunks.length > 0 && !editable) {
+    if (!notationOverlapAllowed(kind, chunks.length, onlyChunkIsRuby)) {
       note.textContent =
         "傍点の上や、複数のルビにまたがる範囲には重ねられません。" +
         "ルビを1つだけ選ぶと読みを直せます";
