@@ -119,8 +119,10 @@ test("編集者を外したことのある作品をもう一度渡すと、前�
       const added = (await readdir(root)).filter((name) => !foldersBefore.includes(name));
       expect(added.filter((name) => name.includes("編集")), `編集用フォルダーはできていない（増えたもの：${added.join("・")}）`).toEqual([]);
       const after = (await recordedNotices(session)).filter((entry) => Date.parse(entry.at) >= since - 1_000);
+      // 確認の窓（モーダル）の文「…を編集者へ渡します。」も知らせの記録に残るので、
+      // 結果の知らせ（「渡しました」「渡せませんでした」）だけを拾う
       expect(
-        after.filter((entry) => entry.message.includes("編集者へ渡")).map((entry) => entry.message),
+        after.filter((entry) => /編集者へ渡(しました|せ)/.test(entry.message)).map((entry) => entry.message),
         "渡した・渡せなかったの知らせは出ない"
       ).toEqual([]);
     },
