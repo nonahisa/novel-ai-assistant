@@ -11,6 +11,7 @@ import {
   EDITOR_RESCUE_RULES_SOURCE,
   EDITOR_RULES_SOURCE,
   RESCUE_MAX_AGE_MS,
+  RULE_NAMES,
   composeArrowGoesForward,
   composeNormalizeNewlines,
   composeNormalizeText,
@@ -32,6 +33,18 @@ import { findEmphasisSpans } from "../../../src/core/ruby";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
 
 const NBSP = String.fromCharCode(0xa0);
+
+describe("返す名前の並び（RULE_NAMES）", () => {
+  // モバイル版はこの並びで、文字列を書き出したモジュールの返す名前を揃える
+  it("どの名前も文字列の中に関数として定義され、editorRules() が関数として返す", () => {
+    const rules = editorRules() as unknown as Record<string, unknown>;
+    for (const name of RULE_NAMES) {
+      expect(EDITOR_RULES_SOURCE, name).toContain(`function ${name}(`);
+      expect(typeof rules[name], name).toBe("function");
+    }
+    expect(new Set(RULE_NAMES).size).toBe(RULE_NAMES.length);
+  });
+});
 
 describe("埋める文字列", () => {
   const parts = {

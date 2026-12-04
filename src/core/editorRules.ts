@@ -400,7 +400,11 @@ export interface EditorRules {
   ): RescueEntry[];
 }
 
-const RULE_NAMES = [
+/**
+ * `editorRules()` が返す関数の名前の並び。モバイル版は CSP で `new Function` が使えないため、
+ * 組み立ての段で `EDITOR_RULES_SOURCE` を普通のモジュールへ書き出し、この並びで返す名前を揃える。
+ */
+export const RULE_NAMES = [
   "composeRules",
   "composeParts",
   "composePartsToNotation",
@@ -415,7 +419,7 @@ const RULE_NAMES = [
   "rescueUsableAt",
   "diffLength",
   "rescueOffers",
-] as const;
+] as const satisfies readonly (keyof EditorRules)[];
 
 let built: EditorRules | null = null;
 
