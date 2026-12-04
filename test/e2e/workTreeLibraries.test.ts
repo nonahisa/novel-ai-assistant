@@ -3,7 +3,8 @@
  *
  * 見張ること：
  * - 書庫が2つ（作品を2つずつ並べたフォルダーが2つ）と、1作品だけで置いた作品があるとき、書庫の段が
- *   2つ出て、単独の作品は書庫の段の後ろに、いまと同じ形（段の外）で並ぶ
+ *   2つ出て、単独の作品は段の外に並ぶ。並びは最近更新した順で、書庫と単独の作品が混ざる（6.97.8）。
+ *   書庫の時刻は中のいちばん新しい作品の時刻、時刻が同じものは名前の順
  * - 書庫が1つしかないときは、書庫の段が出ない（初めての人に「書庫」を見せない）
  *
  * 作品は登録のキー（`novelai.addWork`）で足す。登録簿の外の見分けは `.git` の有無と
@@ -12,10 +13,10 @@
  * **書くだけで走らせていない**（作者が母艦を使っているあいだは回さない決まり）。
  */
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, utimes, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
-import { SIDEBAR_LAUNCH, scrollTreeUntilRow, treeRowLabels, waitTreeSettled } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, collapseSidebarPane, treeRowLabels, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { pressWorkbenchKey } from "./support/workbenchDom";
@@ -29,15 +30,27 @@ interface ExtraWork {
   parent: string;
   key: string;
   press: string;
+  /**
+   * 本文を最後に変えた時刻（1.6.0 から、作品一覧は最近更新した順に並ぶ。設計書6.97.8）。
+   * 書いた順の時刻に任せると並びが偶然に頼るので、決め打ちする。省けば書いたときのまま
+   */
+  editedAt?: Date;
 }
 
 const EPISODE = "001_はじまり.txt";
 
+/*
+  時刻：起こした作品（いちばん新しい）＞ Solo作品 ＞ Zeta1＝Zeta2 ＞ Same隣。
+  並びは「書庫（起こした作品・Same隣）／Solo作品／Z書庫（Zeta1・Zeta2）」になるはず。
+  書庫の時刻は中のいちばん新しい作品で決まるので、Same隣が古くても書庫は先頭に来る。
+  単独の作品が2つの書庫のあいだに入るので、混ぜて並べることも確かめられる
+*/
+const MAIN_EDITED_AT = new Date("2026-12-04T09:00:00");
 const TWO_LIBRARIES: ExtraWork[] = [
-  { title: "Same隣", parent: "@main", key: "ctrl+alt+shift+b", press: "Control+Alt+Shift+KeyB" },
-  { title: "Zeta1", parent: "Z書庫", key: "ctrl+alt+shift+c", press: "Control+Alt+Shift+KeyC" },
-  { title: "Zeta2", parent: "Z書庫", key: "ctrl+alt+shift+d", press: "Control+Alt+Shift+KeyD" },
-  { title: "Solo作品", parent: "単独の置き場", key: "ctrl+alt+shift+e", press: "Control+Alt+Shift+KeyE" },
+  { title: "Same隣", parent: "@main", key: "ctrl+alt+shift+b", press: "Control+Alt+Shift+KeyB", editedAt: new Date("2026-12-01T09:00:00") },
+  { title: "Zeta1", parent: "Z書庫", key: "ctrl+alt+shift+c", press: "Control+Alt+Shift+KeyC", editedAt: new Date("2026-12-02T09:00:00") },
+  { title: "Zeta2", parent: "Z書庫", key: "ctrl+alt+shift+d", press: "Control+Alt+Shift+KeyD", editedAt: new Date("2026-12-02T09:00:00") },
+  { title: "Solo作品", parent: "単独の置き場", key: "ctrl+alt+shift+e", press: "Control+Alt+Shift+KeyE", editedAt: new Date("2026-12-03T09:00:00") },
 ];
 
 const ONE_LIBRARY: ExtraWork[] = [
@@ -51,7 +64,7 @@ function folderOf(workFolder: string, extra: ExtraWork): string {
   return path.join(parent, extra.title);
 }
 
-function launchFor(extras: readonly ExtraWork[]): LaunchOptions {
+function launchFor(extras: readonly ExtraWork[], mainEditedAt?: Date): LaunchOptions {
   const bindings: Record<string, unknown>[] = extras.map((extra) => ({
     key: extra.key,
     command: "novelai.addWork",
@@ -60,11 +73,15 @@ function launchFor(extras: readonly ExtraWork[]): LaunchOptions {
   return {
     settings: { ...SIDEBAR_LAUNCH.settings },
     keybindings: [...SIDEBAR_LAUNCH.keybindings, ...bindings],
-    prepareWork: async ({ workFolder }) => {
+    prepareWork: async ({ workFolder, manuscriptFolder }) => {
+      // 起こした作品の話は、この準備の前に書かれている
+      if (mainEditedAt) await utimes(path.join(manuscriptFolder, EPISODE), mainEditedAt, mainEditedAt);
       for (const [index, extra] of extras.entries()) {
         const folder = folderOf(workFolder, extra);
         await mkdir(path.join(folder, "本文"), { recursive: true });
-        await writeFile(path.join(folder, "本文", EPISODE), "　本文。\n", "utf8");
+        const episode = path.join(folder, "本文", EPISODE);
+        await writeFile(episode, "　本文。\n", "utf8");
+        if (extra.editedAt) await utimes(episode, extra.editedAt, extra.editedAt);
         // keybindings.json はこの準備のあとに書かれるので、場所はここで引数へ入れる
         bindings[index].args = { folderPath: folder, title: extra.title };
       }
@@ -107,34 +124,38 @@ function indexOfLibrary(labels: readonly string[], name: string): number {
   return labels.findIndex((label) => label.trim() === name);
 }
 
-test("書庫が2つと単独の作品があると、書庫の段が2つ出て、単独の作品は段の後ろに並ぶ", async () => {
+test("書庫が2つと単独の作品があると、書庫の段が2つ出て、最近更新した順に書庫と単独の作品が混ざって並ぶ", async () => {
   await withVsCode(
     "書庫の段が2つ",
     [{ name: EPISODE, text: "　本文。\n" }],
     async (session) => {
-      const labels = await openList(session, TWO_LIBRARIES);
-      const mainLibrary = path.basename(path.dirname(session.workFolder));
-      // 書庫の段（名前だけの行）
-      const mainIndex = indexOfLibrary(labels, mainLibrary);
-      const zIndex = indexOfLibrary(labels, "Z書庫");
-      expect(mainIndex, `書庫「${mainLibrary}」の段（行：${labels.join(" / ")}）`).toBeGreaterThanOrEqual(0);
-      expect(zIndex, `書庫「Z書庫」の段（行：${labels.join(" / ")}）`).toBeGreaterThanOrEqual(0);
-      // 書庫の中の作品は、その書庫の段の後ろ
-      expect(indexOfHead(labels, E2E_WORK_TITLE)).toBeGreaterThan(mainIndex);
-      expect(indexOfHead(labels, "Zeta1")).toBeGreaterThan(zIndex);
       /*
-        単独の作品は、最後の書庫の中の作品よりも後ろ。**木は見えている行しか描かない**ので、
-        枠の下にある単独の作品は、作品一覧を下へ送ってから読む（2026-10-19、母艦の既定の窓で
-        Solo作品の行が描かれず落ちた）
+        **木は見えている行しか描かない**ので、ほかの区画を畳み、作品一覧の7行が全部見えるようにする
+        （2026-12-04、1.6.0 の配布前の全件で、起こした作品の行が枠の下に隠れて -1 になった）
       */
-      const lastLibraryWork = mainIndex > zIndex ? E2E_WORK_TITLE : "Zeta2";
-      await scrollTreeUntilRow(session.page, lastLibraryWork, "Solo作品");
-      const below = await treeRowLabels(session.page);
-      const soloIndex = indexOfHead(below, "Solo作品");
-      expect(soloIndex, `単独の作品の行（行：${below.join(" / ")}）`).toBeGreaterThan(indexOfHead(below, lastLibraryWork));
-      expect(indexOfHead(below, lastLibraryWork), `最後の書庫の作品の行（行：${below.join(" / ")}）`).toBeGreaterThanOrEqual(0);
+      await pressWorkbenchKey(session.page, SHOW_SIDEBAR_PRESS);
+      for (const pane of ["簡単ステップメニュー", "詳細メニュー", "AIに相談"]) {
+        await collapseSidebarPane(session.page, pane);
+      }
+      const labels = await openList(session, TWO_LIBRARIES);
+      const rows = labels.join(" / ");
+      const mainLibrary = path.basename(path.dirname(session.workFolder));
+      const order = [
+        indexOfLibrary(labels, mainLibrary),
+        indexOfHead(labels, E2E_WORK_TITLE),
+        indexOfHead(labels, "Same隣"),
+        indexOfHead(labels, "Solo作品"),
+        indexOfLibrary(labels, "Z書庫"),
+        indexOfHead(labels, "Zeta1"),
+        indexOfHead(labels, "Zeta2"),
+      ];
+      expect(order.every((index) => index >= 0), `7行がすべて出ていること（行：${rows}）`).toBe(true);
+      expect(
+        order.every((index, i) => i === 0 || order[i - 1] < index),
+        `書庫「${mainLibrary}」（起こした作品・Same隣）／Solo作品／Z書庫（Zeta1・Zeta2）の順（行：${rows}）`
+      ).toBe(true);
     },
-    launchFor(TWO_LIBRARIES)
+    launchFor(TWO_LIBRARIES, MAIN_EDITED_AT)
   );
 });
 
