@@ -3676,7 +3676,13 @@ export async function activate(
         前へ出すまでにする。起動のたびには出さない（`viewVisibility.ts` の考え方）
       */
       if (isEditorMode()) {
-        void vscode.commands.executeCommand("novelai.editorMenu.focus").then(undefined, () => undefined);
+        // 前へ出せなくても切り替えは済んでいるので止めない。ただ黙らせず、ログに残す
+        // （ブラウザ版で「No view is registered with id: novelai.editorMenu」が出た。実機確認 84）
+        void vscode.commands.executeCommand("novelai.editorMenu.focus").then(undefined, (error: unknown) =>
+          logFailure("編集者メニューを前へ出せなかった", {
+            詳細: error instanceof Error ? error.message : String(error),
+          })
+        );
       }
     })
   );

@@ -1,4 +1,5 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import { window } from "vscode";
 
 /**
  * 「GitHubから作品を追加」の一覧（設計書5.5.11.2）。つないでいれば一覧から選び、
@@ -196,6 +197,108 @@ describe("pickGithubRepository", () => {
     const fetchImpl = vi.fn(twoRepos);
     expect(await pickGithubRepository({ fetchImpl, presentLabel: "x" })).toEqual({ kind: "paste" });
     expect(fetchImpl).not.toHaveBeenCalled();
+  });
+});
+
+/**
+ * ブラウザ版（vscode.dev）で、窓を出さない鍵が取れなかったとき（実機確認 84、2026-12-06）。
+ * 拡張機能が鍵を silent でしか求めないと、作者の［信頼された拡張機能の管理］に何も出ず、
+ * 許可を出す場所が無いまま毎回 URL の入力欄になった。ブラウザ版は gh の鍵を借りる道も無いので、
+ * 「許可を求めて一覧を使う」か「URL を貼る」かを選ぶ窓を出す。手元の VS Code は今までどおり
+ */
+describe("ブラウザ版で鍵が無いとき", () => {
+  const originalQuickPick = window.showQuickPick;
+  let shownLabels: string[] = [];
+  /** 選ぶ窓で、行の label にこの言葉を含む行を選ぶ（undefined なら閉じる） */
+  function answerWith(word: string | undefined): void {
+    shownLabels = [];
+    window.showQuickPick = (async (items: unknown) => {
+      const rows = items as { label: string }[];
+      shownLabels = rows.map((row) => row.label);
+      return word === undefined ? undefined : rows.find((row) => row.label.includes(word));
+    }) as typeof window.showQuickPick;
+  }
+  afterEach(() => {
+    window.showQuickPick = originalQuickPick;
+  });
+
+  test("許可を求める行と URL を貼る行の窓を出し、許可が取れたら一覧へ進む", async () => {
+    answerWith("許可");
+    const requestToken = vi.fn(async () => "t");
+    const result = pickGithubRepository({
+      token: async () => undefined,
+      askForSignIn: true,
+      requestToken,
+      fetchImpl: twoRepos,
+      presentLabel: "登録済み",
+    });
+    const picker = await loadedPicker();
+    expect(shownLabels).toEqual([
+      "$(github) GitHub の一覧を使う（GitHub の許可を求める）",
+      "$(link) URL を貼り付ける",
+      "$(close) 取りやめる",
+    ]);
+    expect(requestToken).toHaveBeenCalledTimes(1);
+    const rows = picker.items.filter((i) => i.repo);
+    picker.accept(rows[0]);
+    expect(await result).toMatchObject({ kind: "repo", token: "t" });
+  });
+
+  test("許可を断られたら、URL を貼る形へ進む（理由はログへ）", async () => {
+    answerWith("許可");
+    const result = await pickGithubRepository({
+      token: async () => undefined,
+      askForSignIn: true,
+      requestToken: async () => {
+        throw new Error("User did not consent to login.");
+      },
+      fetchImpl: twoRepos,
+    });
+    expect(result).toEqual({ kind: "paste" });
+    expect(lastQuickPick).toBeUndefined();
+    expect(logFailure).toHaveBeenCalledWith("GitHub の許可", {
+      詳細: "User did not consent to login.",
+    });
+  });
+
+  test("［URL を貼り付ける］なら paste、閉じる・取りやめるなら cancel（どちらも許可は求めない）", async () => {
+    const requestToken = vi.fn(async () => "t");
+    answerWith("URL");
+    expect(
+      await pickGithubRepository({ token: async () => undefined, askForSignIn: true, requestToken })
+    ).toEqual({ kind: "paste" });
+    answerWith(undefined);
+    expect(
+      await pickGithubRepository({ token: async () => undefined, askForSignIn: true, requestToken })
+    ).toEqual({ kind: "cancel" });
+    answerWith("取りやめる");
+    expect(
+      await pickGithubRepository({ token: async () => undefined, askForSignIn: true, requestToken })
+    ).toEqual({ kind: "cancel" });
+    expect(requestToken).not.toHaveBeenCalled();
+  });
+
+  test("手元の VS Code（既定）では選ぶ窓を出さずに paste する（今までどおり）", async () => {
+    answerWith("許可");
+    const requestToken = vi.fn(async () => "t");
+    expect(await pickGithubRepository({ token: async () => undefined, requestToken })).toEqual({
+      kind: "paste",
+    });
+    expect(shownLabels).toEqual([]);
+    expect(requestToken).not.toHaveBeenCalled();
+  });
+
+  test("鍵が窓を出さずに取れたら、選ぶ窓は出さずに一覧へ進む", async () => {
+    answerWith("URL");
+    const result = pickGithubRepository({
+      token: async () => "t",
+      askForSignIn: true,
+      fetchImpl: twoRepos,
+    });
+    const picker = await loadedPicker();
+    expect(shownLabels).toEqual([]);
+    picker.hide();
+    expect(await result).toEqual({ kind: "cancel" });
   });
 });
 
