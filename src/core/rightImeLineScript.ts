@@ -115,7 +115,58 @@ function rlKeyKind(event, vertical, isImeEnter) {
   if (key === 'Delete') return 'delete';
   if (key === (vertical ? 'ArrowUp' : 'ArrowLeft')) return 'back';
   if (key === (vertical ? 'ArrowDown' : 'ArrowRight')) return 'forward';
+  /* 隣の列（横書きは行）へ。縦書きは右から左へ読むので、← が次の列（打つ面・組んで書く面と同じ） */
+  if (key === (vertical ? 'ArrowLeft' : 'ArrowDown')) return 'nextLine';
+  if (key === (vertical ? 'ArrowRight' : 'ArrowUp')) return 'prevLine';
   return null;
+}
+
+/**
+ * 隣の列（横書きは行）の、同じ高さ（横書きは同じ左右の位置）へ移るときのカーソル。
+ * 字をこの欄が描くので、ブラウザは列を渡ってくれない。描いた字の四隅から列を組み立てて選ぶ。
+ * - caret：いまのカーソルの印の四隅。goal：続けて押したときに覚えておく高さ（初めは null）
+ * - step：1 なら次の列、-1 なら前の列。先に列が無ければ本文の末・頭（打つ面と同じ）
+ * - 改行だけの空の列にも止まる（改行の字は、列の幅があれば列に数える）
+ */
+function rlCaretAcross(chars, caret, textLength, vertical, step, goal) {
+  const across = function (c) { return vertical ? [c.left, c.right] : [c.top, c.bottom]; };
+  const along = function (c) { return vertical ? [c.top, c.bottom] : [c.left, c.right]; };
+  const target = typeof goal === 'number' ? goal : along(caret)[0];
+  const columns = [];
+  chars.forEach(function (c) {
+    const r = across(c);
+    if (!(r[1] > r[0])) return;
+    const middle = (r[0] + r[1]) / 2;
+    for (let k = 0; k < columns.length; k++) {
+      if (middle >= columns[k].lo - 0.5 && middle <= columns[k].hi + 0.5) { columns[k].chars.push(c); return; }
+    }
+    columns.push({ lo: r[0], hi: r[1], chars: [c] });
+  });
+  /* 読む順：縦書きは右の列が先、横書きは上の行が先 */
+  columns.sort(function (p, q) { return vertical ? q.lo - p.lo : p.lo - q.lo; });
+  const c0 = across(caret);
+  const middle = (c0[0] + c0[1]) / 2;
+  const gap = function (col) { return middle < col.lo ? col.lo - middle : middle > col.hi ? middle - col.hi : 0; };
+  let current = -1;
+  for (let k = 0; k < columns.length; k++) if (current < 0 || gap(columns[k]) < gap(columns[current])) current = k;
+  const next = current + step;
+  if (current < 0 || next < 0) return { to: 0, goal: target };
+  if (next >= columns.length) return { to: textLength, goal: target };
+  const column = columns[next].chars.slice().sort(function (p, q) { return along(p)[0] - along(q)[0] || p.i - q.i; });
+  for (let k = 0; k < column.length; k++) {
+    const c = column[k];
+    const r = along(c);
+    if (r[1] <= r[0] && c.newline) continue;
+    if (target < (r[0] + r[1]) / 2) return { to: c.i, goal: target };
+  }
+  const last = column[column.length - 1];
+  if (last.newline) return { to: last.i, goal: target };
+  const after = last.i + last.n;
+  if (after >= textLength) return { to: textLength, goal: target };
+  /* 列の末の次が改行なら改行の前。そうでなければ折り返しの列なので、末の字の前に置く
+     （末の字の後ろは次の列の頭に描かれ、次に押したとき2列進んでしまう） */
+  const following = chars.filter(function (c) { return c.i === after; })[0];
+  return { to: following && following.newline ? after : last.i, goal: target };
 }
 
 /**

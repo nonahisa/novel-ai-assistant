@@ -9853,6 +9853,8 @@ ${RIGHT_IME_LINE_SOURCE}
   /** 右の入力欄の受け持ち（rlCreateSession）と、いまの EditContext */
   let rlSession = null;
   let rlContext = null;
+  /** ←→ で列を渡るときに覚えておく高さ（at はそのときのカーソル。動かされたら使わない） */
+  let rlGoal = null;
   /** EditContext が無いことを、もう知らせたか（知らせは1回だけ） */
   let rlUnsupportedNoted = false;
   /** 確定の合図を、確定の Enter の見分け（watchImeEnter）へも渡す受け口 */
@@ -10119,7 +10121,31 @@ ${RIGHT_IME_LINE_SOURCE}
       打った字（EditContext の textupdate）は止められないが、拡張機能が文書へ入れずに本文を
       送り直すので、欄は元へ戻る（最後の守り）
     */
-    if (kind !== "back" && kind !== "forward" && refuseWhileReviewLocked()) {
+    const moving = kind === "back" || kind === "forward" || kind === "nextLine" || kind === "prevLine";
+    if (!moving && refuseWhileReviewLocked()) {
+      event.preventDefault();
+      return;
+    }
+    if (kind === "nextLine" || kind === "prevLine") {
+      /*
+        **隣の列へ**（縦書きの ←→。作者の答え 2026-12-05：ほかの面と同じ動き）。字をこの欄が
+        描くので、描いた字の場所から列を選ぶ。続けて押したときは最初の高さを覚えておく
+        （覚えはカーソルが動かされていないときだけ使う）
+      */
+      const caretMark = rline.querySelector(".rl-caret");
+      if (caretMark) {
+        const at = rlSession.state().selection;
+        const moved = rlCaretAcross(
+          rlReadBoxes(),
+          caretMark.getBoundingClientRect(),
+          rlSession.state().text.length,
+          vertical !== false,
+          kind === "nextLine" ? 1 : -1,
+          rlGoal && rlGoal.at === at ? rlGoal.along : null
+        );
+        rlSession.moveCaret(moved.to);
+        rlGoal = { at: rlSession.state().selection, along: moved.goal };
+      }
       event.preventDefault();
       return;
     }
