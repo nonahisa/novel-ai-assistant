@@ -222,6 +222,11 @@ describe("欄を出す作品", () => {
     expect(showsNarratorField([thirdPersonEpisode, thirdPersonEpisode], [])).toBe(false);
   });
 
+  test("三人称の場面の地の文に一人称が1回だけ混じっても出さない（場面の線は2回）", () => {
+    const slip = thirdPersonEpisode + "俺はもう帰りたい、と春人は思った。\n";
+    expect(showsNarratorField([slip, thirdPersonEpisode], [])).toBe(false);
+  });
+
   test("作品の地の文が一人称で語られていれば出す", () => {
     expect(showsNarratorField([firstPersonEpisode, firstPersonEpisode], [])).toBe(true);
   });

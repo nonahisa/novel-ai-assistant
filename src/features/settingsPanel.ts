@@ -933,9 +933,12 @@ export class SettingsPanel {
     this.synopsisTexts = this.workInfo.episodes.map((episode) => episode.synopsis);
     this.pendingUpdatesText = await this.countPendingUpdates();
     this.imePrimary = (await loadImePrimaryReadings(this.work)).primary;
-    // 語り手の欄を出すかは本文で決める。**一覧の表示を待たせない**——本文を読むのは
-    // 裏で1回だけ。読み終える前に開いた人物には、印のある作品でだけ欄が出る
+    // 語り手の欄を出すかは本文で決める。**画面へ送る前に待つ**——裏で読ませると、
+    // 用語から開いた直後の人物（`showRecord` は loadAll の直後に詳細を組む）に欄が
+    // 出ず、読み終えてから描き直すと作者の書きかけが消える。本文を読むのは
+    // パネルにつき1回だけ（読めなかったときは次の読み直しでもう一度試す）
     this.firstPersonWorkLoading ??= this.decideFirstPersonWork();
+    await this.firstPersonWorkLoading;
 
     this.post({
       type: "init",
@@ -968,6 +971,8 @@ export class SettingsPanel {
         error: error instanceof Error ? error.message : String(error),
       });
       this.firstPersonWork = false;
+      // 次の読み直しで試し直す（一度読めなかっただけで、このパネルでは出ないままにしない）
+      this.firstPersonWorkLoading = undefined;
     }
   }
 
