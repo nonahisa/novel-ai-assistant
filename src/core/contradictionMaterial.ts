@@ -5,6 +5,7 @@ import type { Organization } from "../models/organization";
 import type { WorldItem } from "../models/world";
 import { sha1Text } from "./hash";
 import { detectNarrator, type NarratorHint } from "./narrator";
+import { markedNarratorAt } from "./narratorMark";
 import {
   appearsIn,
   hasAppearedBy,
@@ -411,16 +412,38 @@ export function createContradictionMaterial(options: {
       // **ここで残った人物が、実際に材料へ載る人物である。** 語り手を
       // 名指しするとき（下）に、この並びだけを見る——載っていない人物を
       // 「地の文の『俺』はこの人です」と言うわけにはいかない
+      /*
+        **作者が付けた語り手の印を、推測より先に見る**（作者の答え 2026-12-06。
+        設計書6.5.9）。印の人物は**材料に載っていなくても足す**——作者が確定させた
+        語り手なので、名前が本文に出ない・登場話の記録が無いことで外さない。
+        印の無い作品では `markedNarratorAt` は null で、ここから下は今と1文字も変わらない
+      */
+      const narrationText = carryOverText ? `${text}\n\n${carryOverText}` : text;
+      // 話数の読めないチャンクは印を引けない（今のまま推測だけ）
+      const markedNarrator =
+        chapter === null ? null : markedNarratorAt(people, chapter, narrationText);
+      const markedIds = new Set(
+        markedNarrator
+          ? people
+              .filter((item) => item.name.trim() === markedNarrator.name)
+              .map((item) => item.id)
+          : []
+      );
+      for (const id of markedIds) seenCharacters.add(id);
       const pickedSources = [...seenCharacters]
         .map((id) => characterById.get(id))
         .filter((item) => item !== undefined)
-        .filter((item) => hasAppearedBy(item.appearedChapters, chapter))
+        .filter(
+          (item) => markedIds.has(item.id) || hasAppearedBy(item.appearedChapters, chapter)
+        )
         .map((item) => ({
           source: item,
           asOf: recordAsOf(item, CHARACTER_AS_OF_FIELDS, chapter),
         }))
         .filter(
-          (item) => !isEmptyAfterRollback(item.asOf, CHARACTER_AS_OF_FIELDS)
+          (item) =>
+            markedIds.has(item.source.id) ||
+            !isEmptyAfterRollback(item.asOf, CHARACTER_AS_OF_FIELDS)
         );
       const pickedCharacters = pickedSources.map((item) => item.asOf);
       // 載せた人物のうち、変化の履歴に先の話のぶんがあったか（鍵の印に使う）
@@ -445,10 +468,12 @@ export function createContradictionMaterial(options: {
 
         **`characters`・`hasAnything` は変えない。** ここは数えるだけである。
       */
-      const narrator = detectNarrator({
-        narrationText: carryOverText ? `${text}\n\n${carryOverText}` : text,
-        people: pickedCharacters,
-      });
+      const narrator =
+        markedNarrator ??
+        detectNarrator({
+          narrationText,
+          people: pickedCharacters,
+        });
 
       /*
         **落としたことを言う**（設計書6.10.6）。
@@ -842,8 +867,14 @@ export function promptVersionWithNarrator(
   if (!narrator) return promptVersion;
   // 鍵は `promptVersion|providerId|model|chunkHash` の形で区切られるので、
   // 名前や一人称をそのまま入れずにハッシュへ畳む（区切り文字が混ざらない）
+  // 作者の印で決まった語り手（2026-12-06）は頼み方の2文目が違うので、鍵も分ける。
+  // 推測の語り手では材料を足さない（今の鍵のまま）
   const fingerprint = sha1Text(
-    JSON.stringify([narrator.firstPerson, narrator.name])
+    JSON.stringify(
+      narrator.byAuthor
+        ? [narrator.firstPerson, narrator.name, "byAuthor"]
+        : [narrator.firstPerson, narrator.name]
+    )
   ).slice(0, 16);
   return `${promptVersion}:narrator${fingerprint}`;
 }

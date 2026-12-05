@@ -88,6 +88,6 @@ describe("必須にしない欄（理由はスキーマのコメントと設計�
   });
 });
 
-test("版を上げた", () => {
-  expect(CHARACTER_EXTRACT_VERSION).toBe("5.13");
+test("版を上げた（5.13 のあと、5.14 で作者の指定の語り手を足した）", () => {
+  expect(CHARACTER_EXTRACT_VERSION).toBe("5.14");
 });

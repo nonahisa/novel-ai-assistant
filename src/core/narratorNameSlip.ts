@@ -1,5 +1,6 @@
 import type { Character } from "../models/character";
 import { detectNarrator, type NarratorHint } from "./narrator";
+import { markedNarratorForAll } from "./narratorMark";
 import { narratorNameSubjectPattern } from "./narratorNamePattern";
 import {
   VIEWPOINT_INTENT_NOTE,
@@ -98,7 +99,9 @@ export function resolveWorkNarrator(
   workBodyText: string,
   people: readonly Character[]
 ): NarratorHint | null {
-  return detectNarrator({ narrationText: workBodyText, people });
+  // 作者が「すべての話」の語り手に印を付けていれば、推測より先にその人にする
+  // （2026-12-06。設計書6.5.9）。印の無い作品では今までと同じ
+  return markedNarratorForAll(people) ?? detectNarrator({ narrationText: workBodyText, people });
 }
 
 /**

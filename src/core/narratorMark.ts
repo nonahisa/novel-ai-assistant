@@ -1,9 +1,7 @@
 import type { Character, NarratorMark } from "../models/character";
 import { CHAPTER_RANGE_PATTERN } from "./characterDwelling";
 import type { NarratorHint } from "./narrator";
-import { sceneRanges } from "./sceneBreaks";
-import { FOREIGN_SCENE_MIN_FIRST_PERSON } from "./sceneNarrators";
-import { detectFirstPerson, narrationFirstPersonOf } from "./workStyleFacts";
+import { detectFirstPerson } from "./workStyleFacts";
 
 /**
  * 作者が付ける「地の文の語り手」の印（作者の答え 2026-12-06。設計書6.5.9）。
@@ -102,7 +100,7 @@ export function markedNarratorsIn(
     if (!firstPerson) continue;
     const name = person.name.trim();
     if (hints.some((hint) => hint.name === name)) continue;
-    hints.push({ firstPerson, name });
+    hints.push({ firstPerson, name, byAuthor: true });
   }
   return hints;
 }
@@ -133,7 +131,44 @@ export function markedNarratorFor(
     names.add(person.name.trim());
   }
   if (names.size !== 1) return null;
-  return { firstPerson: wanted, name: [...names][0] };
+  return { firstPerson: wanted, name: [...names][0], byAuthor: true };
+}
+
+/**
+ * 本文の一人称も見て、話 n の印の語り手を引く（矛盾検知の1チャンクぶん）。
+ *
+ * 地の文の一人称が決まれば（`detectFirstPerson`）その一人称の印の人物に絞り、
+ * 決まらなければ話の印だけで引く。**数えた一人称と違う人物は名指ししない**——
+ * 印の人物が「俺」なのに、そのチャンクの地の文が「余」なら、そこは別の語り手の場面である
+ */
+export function markedNarratorAt(
+  people: readonly Character[],
+  chapter: number,
+  narrationText: string
+): NarratorHint | null {
+  if (!hasNarratorMark(people)) return null;
+  const counted = detectFirstPerson(narrationText);
+  return counted
+    ? markedNarratorFor(people, chapter, counted)
+    : markedNarratorFor(people, chapter);
+}
+
+/**
+ * 作品のすべての話に掛かる印（範囲なし）の語り手。ちょうど1人のときだけ返す。
+ * 作品全体で1人の語り手を決める所（推敲の名前のよじれ・場面の歯止め）が、推測より先に見る
+ */
+export function markedNarratorForAll(people: readonly Character[]): NarratorHint | null {
+  const hints: NarratorHint[] = [];
+  for (const person of people) {
+    const mark = person.narrates;
+    if (!mark || mark.fromChapter !== undefined || mark.untilChapter !== undefined) continue;
+    const firstPerson = firstPersonsOf(person)[0];
+    if (!firstPerson) continue;
+    const name = person.name.trim();
+    if (hints.some((hint) => hint.name === name)) continue;
+    hints.push({ firstPerson, name, byAuthor: true });
+  }
+  return hints.length === 1 ? hints[0] : null;
 }
 
 /** 印を付けた人物がいるか */
@@ -141,35 +176,68 @@ export function hasNarratorMark(people: readonly Character[]): boolean {
   return people.some((person) => person.narrates !== undefined);
 }
 
+/** チャンクの話数（`chapterStart`〜`chapterEnd`）。読めなければ空 */
+export function chunkChapters(chunk: {
+  chapterStart: number | null;
+  chapterEnd: number | null;
+}): number[] {
+  const start = chunk.chapterStart;
+  if (start === null) return [];
+  const end = chunk.chapterEnd ?? start;
+  const chapters: number[] = [];
+  for (let chapter = start; chapter <= Math.max(start, end); chapter++) chapters.push(chapter);
+  return chapters;
+}
+
+/** 抽出（P-04a 5.14）へ渡す、作者の印の語り手1人ぶん */
+export interface MarkedNarratorNote {
+  firstPerson: string;
+  name: string;
+  /** 印の範囲（「第3話〜第10話」）。すべての話なら空 */
+  range: string;
+}
+
 /**
- * 設定資料の人物に語り手の欄を出すか（作者の言葉「語り手欄があるのは一人称が
- * ある作品だけ」）。
- *
- * - 作品の地の文が一人称で語られている（`detectFirstPerson`。語り手の推測と同じ線）
- * - 一人称で語られる場面が1つでもある（区切りと話の境で割った場面ごとに
- *   `narrationFirstPersonOf`。主人公でない語り手の場面〔6.5.12〕と同じ2回・6割の線。
- *   「自分」は再帰の「自分で」にも使うので数えない）——場面で語り手が替わる作品は
- *   作品全体では一人称が決まらないことがある
- * - **印を付けた人物がいれば、判定が外れても出す**（作者が書いた値を見えなくしない）
- *
- * 判定は**人物の持ち主を見ない**。`detectNarrator` は一人称の持ち主が0人か2人以上で
- * 黙るが、そこは印がいちばん要る作品（名乗らない語り手・同じ一人称の脇役）である。
- *
- * @param episodeTexts 話ごとの本文（シーンメモは空にしたもの）
+ * チャンクの話に印が掛かる語り手（資料の順。名前で畳む）。印の無い作品・
+ * 話数の読めないチャンクでは空——空なら頼み方は1文字も変わらない
  */
-export function showsNarratorField(
-  episodeTexts: readonly string[],
-  people: readonly Character[]
-): boolean {
-  if (hasNarratorMark(people)) return true;
-  if (detectFirstPerson(episodeTexts.join("\n"))) return true;
-  for (const text of episodeTexts) {
-    const lines = text.split("\n");
-    for (const range of sceneRanges(lines)) {
-      const body = lines.slice(range.start, range.end).join("\n");
-      const found = narrationFirstPersonOf(body, FOREIGN_SCENE_MIN_FIRST_PERSON);
-      if (found && found.word !== "自分") return true;
-    }
+export function markedNarratorNotesFor(
+  people: readonly Character[],
+  chapters: readonly number[]
+): MarkedNarratorNote[] {
+  if (chapters.length === 0 || !hasNarratorMark(people)) return [];
+  const notes: MarkedNarratorNote[] = [];
+  for (const person of people) {
+    const mark = person.narrates;
+    if (!mark || !chapters.some((chapter) => narratorMarkCovers(mark, chapter))) continue;
+    const firstPerson = firstPersonsOf(person)[0];
+    if (!firstPerson) continue;
+    const name = person.name.trim();
+    if (notes.some((note) => note.name === name)) continue;
+    notes.push({ firstPerson, name, range: formatNarratorChaptersForEdit(mark) });
   }
-  return false;
+  return notes;
+}
+
+/**
+ * キャッシュの鍵へ混ぜる、印の指紋の材料（印の無い作品では null）。
+ * 印を付け外ししたら、その作品の抽出は読み直す（頼み方が変わるため）
+ */
+export function narratorMarkFingerprintSource(
+  people: ReadonlyArray<
+    Pick<Character, "name"> & Partial<Pick<Character, "narrates" | "firstPerson">>
+  >
+): string | null {
+  const entries = people
+    .filter((person) => person.narrates !== undefined)
+    .map((person) =>
+      JSON.stringify([
+        person.name.trim(),
+        person.firstPerson ? firstPersonsOf(person as Character)[0] ?? "" : "",
+        person.narrates?.fromChapter ?? null,
+        person.narrates?.untilChapter ?? null,
+      ])
+    )
+    .sort();
+  return entries.length > 0 ? entries.join("\n") : null;
 }

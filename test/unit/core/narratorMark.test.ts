@@ -7,8 +7,8 @@ import {
   markedNarratorsIn,
   NarratorMarkEditError,
   parseNarratorChaptersEdit,
-  showsNarratorField,
 } from "../../../src/core/narratorMark";
+import { showsNarratorField } from "../../../src/core/narratorFieldShown";
 import { applyCharacterEdits, SettingsEditError } from "../../../src/core/settingsEdit";
 import {
   emptyCharacter,
@@ -168,15 +168,15 @@ describe("話 n の地の文の語り手を、印から引く", () => {
 
   test("「すべて」の印は、どの話でもその人物を返す", () => {
     const people = [{ ...haruto, narrates: {} }, prince];
-    expect(markedNarratorFor(people, 1)).toEqual({ firstPerson: "俺", name: "相沢春人" });
-    expect(markedNarratorFor(people, 40)).toEqual({ firstPerson: "俺", name: "相沢春人" });
+    expect(markedNarratorFor(people, 1)).toEqual({ firstPerson: "俺", name: "相沢春人", byAuthor: true });
+    expect(markedNarratorFor(people, 40)).toEqual({ firstPerson: "俺", name: "相沢春人", byAuthor: true });
   });
 
   test("範囲の外の話では返さない", () => {
     const people = [{ ...haruto, narrates: { fromChapter: 3, untilChapter: 10 } }];
     expect(markedNarratorFor(people, 2)).toBeNull();
-    expect(markedNarratorFor(people, 3)).toEqual({ firstPerson: "俺", name: "相沢春人" });
-    expect(markedNarratorFor(people, 10)).toEqual({ firstPerson: "俺", name: "相沢春人" });
+    expect(markedNarratorFor(people, 3)).toEqual({ firstPerson: "俺", name: "相沢春人", byAuthor: true });
+    expect(markedNarratorFor(people, 10)).toEqual({ firstPerson: "俺", name: "相沢春人", byAuthor: true });
     expect(markedNarratorFor(people, 11)).toBeNull();
   });
 
@@ -184,8 +184,8 @@ describe("話 n の地の文の語り手を、印から引く", () => {
     const people = [{ ...haruto, narrates: {} }, { ...prince, narrates: { fromChapter: 12, untilChapter: 12 } }];
     expect(markedNarratorsIn(people, 12).map((hint) => hint.name)).toEqual(["相沢春人", "殿下"]);
     expect(markedNarratorFor(people, 12)).toBeNull();
-    expect(markedNarratorFor(people, 12, "余")).toEqual({ firstPerson: "余", name: "殿下" });
-    expect(markedNarratorFor(people, 12, "俺")).toEqual({ firstPerson: "俺", name: "相沢春人" });
+    expect(markedNarratorFor(people, 12, "余")).toEqual({ firstPerson: "余", name: "殿下", byAuthor: true });
+    expect(markedNarratorFor(people, 12, "俺")).toEqual({ firstPerson: "俺", name: "相沢春人", byAuthor: true });
     expect(markedNarratorFor(people, 12, "僕")).toBeNull();
     // 1人しかいない話でも、違う一人称を指して訊かれたら答えない
     expect(markedNarratorFor(people, 5, "余")).toBeNull();
@@ -199,7 +199,7 @@ describe("話 n の地の文の語り手を、印から引く", () => {
         narrates: {},
       },
     ];
-    expect(markedNarratorFor(people, 4, "僕")).toEqual({ firstPerson: "僕", name: "相沢春人" });
+    expect(markedNarratorFor(people, 4, "僕")).toEqual({ firstPerson: "僕", name: "相沢春人", byAuthor: true });
   });
 
   test("一人称の無い人物の印は、一人称を名指しできないので引かない", () => {
@@ -231,8 +231,13 @@ describe("欄を出す作品", () => {
     expect(showsNarratorField([firstPersonEpisode, firstPersonEpisode], [])).toBe(true);
   });
 
-  test("一人称で語られる場面が1つでもあれば出す（場面で語り手が替わる作品）", () => {
-    expect(showsNarratorField([thirdPersonEpisode, scenes], [])).toBe(true);
+  test("一人称で語られる場面が1つだけなら出さない（三人称の地の文に心の声が混じった形）", () => {
+    // 実データ「長命ハイエルフの投資運用」は23場面のうち1場面（「僕」2回）だけで出ていた
+    expect(showsNarratorField([thirdPersonEpisode, scenes], [])).toBe(false);
+  });
+
+  test("一人称で語られる場面が2つ以上あれば出す（場面で語り手が替わる作品）", () => {
+    expect(showsNarratorField([thirdPersonEpisode, scenes, scenes], [])).toBe(true);
   });
 
   test("印を付けた人物がいれば、判定が外れても出し続ける（作者が書いた値を見えなくしない）", () => {

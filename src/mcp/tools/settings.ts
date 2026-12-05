@@ -13,7 +13,7 @@ import {
 import { buildKnownCharacterNamesForPrompt } from "../../core/knownCharacterNames";
 import { SettingsExtractionCollector } from "../../core/settingsExtractionCollect";
 import type { Chunk } from "../../core/chunker";
-import { parseCharacter } from "../../models/character";
+import { parseCharacter, type Character } from "../../models/character";
 import { parseAbility } from "../../models/ability";
 import { parseLocation } from "../../models/location";
 import { parseOrganization } from "../../models/organization";
@@ -45,9 +45,7 @@ import { readExtractStash, stashExtractAnswer } from "./extractStash";
 import { replayChunksOf } from "./extractCommit";
 import { ExtractionReplay } from "../../core/externalExtractMerge";
 import {
-  foreignNarrationScenesInChunk,
-  foreignNarratorNoteOf,
-  withSceneText,
+  extractNarratorNotesFor,
   type WorkNarratorContext,
 } from "../../core/sceneNarrators";
 import { workNarratorContextFor } from "./proofread";
@@ -107,6 +105,8 @@ interface StoredSettings {
    * 断り書きと検算に使う。製品の抽出と同じ決め方（全話を繋いだ本文）
    */
   workNarrator: WorkNarratorContext | null;
+  /** 人物の資料（作者の語り手の印を、話ごとに引くため。2026-12-06） */
+  people: readonly Character[];
 }
 
 function readStored(folder: string): StoredSettings {
@@ -167,6 +167,7 @@ function readStored(folder: string): StoredSettings {
     // 作者が確定させた総称があれば、それを使う（揺らさない）
     abilityTerm: null,
     workNarrator: workNarratorContextFor(folder, people),
+    people,
   };
 }
 
@@ -266,16 +267,8 @@ function promptForChunk(
       knownOrganizationNames: organizations,
       knownWorldNames: world,
       abilityTerm: stored.abilityTerm ?? undefined,
-      // 製品と同じ断り書き（主人公でない語り手の場面があるチャンクだけ）
-      foreignNarrator: stored.workNarrator
-        ? foreignNarratorNoteOf(
-            withSceneText(
-              chunk.text,
-              foreignNarrationScenesInChunk(chunk, stored.workNarrator.narrator.firstPerson)
-            ),
-            stored.workNarrator
-          )
-        : null,
+      // 製品と同じ書き添え（主人公でない語り手の場面の断り・作者の語り手の印。5.10・5.14）
+      ...extractNarratorNotesFor(chunk, stored.workNarrator, stored.people),
     }),
   };
 }

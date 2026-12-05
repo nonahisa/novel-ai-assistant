@@ -20,12 +20,7 @@ import { ExtractionReplay, initialAbilityTermOf } from "../core/externalExtractM
 import { SettingsExtractionCollector } from "../core/settingsExtractionCollect";
 import { buildKnownCharacterNamesForPrompt } from "../core/knownCharacterNames";
 import { parseResult } from "../core/characterExtractionValidation";
-import {
-  foreignNarrationScenesInChunk,
-  foreignNarratorNoteOf,
-  withSceneText,
-  workNarratorContextOf,
-} from "../core/sceneNarrators";
+import { extractNarratorNotesFor, workNarratorContextOf } from "../core/sceneNarrators";
 import { blankMemoLines } from "../core/sceneMemo";
 import {
   EXTRACT_STASH_SUBPATH,
@@ -295,15 +290,8 @@ export async function runSettingsExtraction(
               .slice(0, KNOWN_LIMIT),
             knownWorldNames: settings.knownWorldNames(existingWorld).slice(0, KNOWN_WORLD_LIMIT),
             abilityTerm: settings.currentAbilityTerm() ?? undefined,
-            foreignNarrator: workNarrator
-              ? foreignNarratorNoteOf(
-                  withSceneText(
-                    chunk.text,
-                    foreignNarrationScenesInChunk(chunk, workNarrator.narrator.firstPerson)
-                  ),
-                  workNarrator
-                )
-              : null,
+            // 製品の抽出と同じ書き添え（5.10・5.14）
+            ...extractNarratorNotesFor(chunk, workNarrator, loaded.characters),
           });
           try {
             const response = await callWithRateLimitWait(

@@ -141,11 +141,8 @@ import {
   truncatedOutputAdvice,
 } from "../ai/outputLimit";
 import { loadExcerptSources } from "../core/manuscriptSources";
-import {
-  formatNarratorChaptersForEdit,
-  hasNarratorMark,
-  showsNarratorField,
-} from "../core/narratorMark";
+import { formatNarratorChaptersForEdit, hasNarratorMark } from "../core/narratorMark";
+import { showsNarratorField } from "../core/narratorFieldShown";
 import {
   enrichForeignNarratorOf,
   workNarratorContextOf,
@@ -933,12 +930,12 @@ export class SettingsPanel {
     this.synopsisTexts = this.workInfo.episodes.map((episode) => episode.synopsis);
     this.pendingUpdatesText = await this.countPendingUpdates();
     this.imePrimary = (await loadImePrimaryReadings(this.work)).primary;
-    // 語り手の欄を出すかは本文で決める。**画面へ送る前に待つ**——裏で読ませると、
-    // 用語から開いた直後の人物（`showRecord` は loadAll の直後に詳細を組む）に欄が
-    // 出ず、読み終えてから描き直すと作者の書きかけが消える。本文を読むのは
-    // パネルにつき1回だけ（読めなかったときは次の読み直しでもう一度試す）
+    // 語り手の欄を出すかは本文で決める。**画面は待たせない**（作者の決まり 2026-12-05
+    // 「確かめ中も先に出して、ほかの操作をできるように」）。判定が済んだら、開いている
+    // 人物の欄へ後から足す（描き直さない——作者の書きかけを消さないため）。印のある
+    // 人物がいれば判定を待たずに出る。本文を読むのはパネルにつき1回だけ
+    // （読めなかったときは次の読み直しでもう一度試す）
     this.firstPersonWorkLoading ??= this.decideFirstPersonWork();
-    await this.firstPersonWorkLoading;
 
     this.post({
       type: "init",
@@ -965,6 +962,17 @@ export class SettingsPanel {
         loaded.sources.map((source) => blankMemoLines(source.text, memoMarkers)),
         []
       );
+      // 印のある作品では欄はもう出ている。一人称の作品と分かったときだけ、開いている
+      // 人物の欄へ後から足す（画面は自分の開いている人物の分だけを使う）
+      if (this.firstPersonWork && !hasNarratorMark(this.characters)) {
+        await this.whenReady();
+        this.post({
+          type: "narratorFields",
+          fields: Object.fromEntries(
+            this.characters.map((character) => [character.id, narratorMarkFields(character)])
+          ),
+        });
+      }
     } catch (error) {
       useLogFile(this.work.folderPath);
       logFailure("設定資料パネル：語り手の欄を出すかを決める本文を読めなかった（欄は印のある作品だけに出す）", {
@@ -4700,6 +4708,11 @@ type OutgoingMessage =
       notice: string;
     }
   | { type: "detail"; detail: DetailView }
+  /**
+   * 一人称の作品と分かったので、地の文の語り手の欄を後から足す（2026-12-06）。
+   * 人物の id ごとの欄。画面は開いている人物の分だけを、描き直さずに足す
+   */
+  | { type: "narratorFields"; fields: Record<string, DetailField[]> }
   /**
    * 原稿で打った読みで、空だった読みを裏で埋めた（設計書6.42.2）。画面は、
    * その項目を開いていて読みの欄が空のままなら、欄だけを書き換える

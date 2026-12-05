@@ -589,6 +589,8 @@ button.danger:hover {
   let activeKind = "character";
   let selected = null;
   let detail = null;
+  /** 開いている1件へ、後から届いた欄を足す口（renderDetail が作る。無ければ null） */
+  let addLateFields = null;
   let draft = null;
   let proposal = null;
   let chatLog = [];
@@ -1439,6 +1441,7 @@ button.danger:hover {
   }
 
   function renderDetail() {
+    addLateFields = null;
     if (activeKind === "work") {
       renderWorkDetail();
       return;
@@ -1817,6 +1820,32 @@ button.danger:hover {
       control.addEventListener("change", markChanged);
     }
     markChanged();
+
+    /*
+      判定が済んでから届く欄（地の文の語り手の印。2026-12-06）を、描き直さずに足す。
+      描き直すと、作者がほかの欄に書きかけていた値が消える。足した欄も保存と
+      変更の印は同じ inputs で扱う
+    */
+    addLateFields = function (fields) {
+      for (const field of fields) {
+        if (inputs[field.key]) continue;
+        const control = document.createElement("input");
+        if (field.check) {
+          control.type = "checkbox";
+          control.checked = field.value === "1";
+          fieldParent(field).appendChild(checkbox(field.label, control));
+        } else {
+          control.value = field.value;
+          fieldParent(field).appendChild(labelled(field.label, control));
+        }
+        inputs[field.key] = control;
+        control.dataset.initial = field.check ? (control.checked ? "1" : "") : control.value;
+        control.addEventListener("input", markChanged);
+        control.addEventListener("change", markChanged);
+        detail.fields.push(field);
+      }
+      markChanged();
+    };
 
     /*
       ── AIで再読込（設計書6.31.1。承認制）
@@ -2539,6 +2568,16 @@ button.danger:hover {
         renderList();
         renderDetail();
         break;
+      case "narratorFields": {
+        // 一人称の作品と分かった（2026-12-06）。開いている人物に語り手の欄がまだ無ければ足す
+        if (!detail || detail.kind !== "character" || !addLateFields) break;
+        const late = message.fields[detail.id];
+        const has = detail.fields.some(function (field) {
+          return field.key === "narrates";
+        });
+        if (late && !has) addLateFields(late);
+        break;
+      }
       case "focus":
         // 本文で用語をクリックしたとき。種別タブと一覧の選択も合わせる
         activeKind = message.kind;
