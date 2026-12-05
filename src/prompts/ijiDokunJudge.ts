@@ -61,11 +61,19 @@ export interface IjiDokunQuestion {
   target: string;
   kanji: string;
   group: IjiDokunGroup;
+  /**
+   * 文の中の語の位置。**同じ語が1文に2度あるとき、どちらを訊くかをこれで決める**
+   * （省くと1つ目に印を付ける）
+   */
+  sentenceOffset?: number;
 }
 
-/** 文の中の語に印を付ける（同じ語が2度あっても、1つ目に付ける。錨と同じ） */
-function markTarget(sentence: string, target: string): string {
-  const at = sentence.indexOf(target);
+/** 文の中の語に印を付ける。位置が合わなければ1つ目に付ける */
+function markTarget(sentence: string, target: string, offset?: number): string {
+  const at =
+    offset !== undefined && sentence.startsWith(target, offset)
+      ? offset
+      : sentence.indexOf(target);
   if (at < 0) return sentence;
   return `${sentence.slice(0, at)}【${target}】${sentence.slice(at + target.length)}`;
 }
@@ -77,7 +85,7 @@ function questionText(question: IjiDokunQuestion): string {
     .join("\n");
   return [
     `【問い${question.id}】`,
-    `文：${markTarget(question.sentence, question.target)}`,
+    `文：${markTarget(question.sentence, question.target, question.sentenceOffset)}`,
     `いまの字：${question.kanji}（${current?.label ?? question.target}）`,
     `使い分けの目安（${question.group.reading}）：`,
     choices,

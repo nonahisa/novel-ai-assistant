@@ -140,7 +140,7 @@ describe("誤検出の台（作者の作品の写しを指す答え）", () => {
   it("罠と見込みの件数", () => {
     const traps = authored.episodes.reduce((sum, e) => sum + e.mustNotFlag.length, 0);
     const likely = authored.episodes.reduce((sum, e) => sum + e.seeded.length, 0);
-    expect(traps).toBe(156);
+    expect(traps).toBe(155);
     expect(likely).toBe(7);
   });
 });

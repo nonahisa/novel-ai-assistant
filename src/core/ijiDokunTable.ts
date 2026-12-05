@@ -40,10 +40,6 @@ export const IJI_DOKUN_SOURCE_URL =
 /** 指摘の末尾に置く1行。読み手が元を読みに行けるように URL まで書く */
 export const IJI_DOKUN_SOURCE_LINE = `出典：${IJI_DOKUN_SOURCE_TITLE}${IJI_DOKUN_SOURCE_URL}`;
 
-/** 作り変えた旨（利用の条件）。設計書・CHANGELOG と同じ言い方にする */
-export const IJI_DOKUN_ADAPTATION_NOTE =
-  "上の報告をもとに統合小説執筆環境が作成（使い分けの要点は短く言い直したもの。国の見解ではありません）";
-
 export interface IjiDokunMember {
   /** 字（1字） */
   readonly kanji: string;
@@ -90,7 +86,7 @@ export interface IjiDokunGroup {
 }
 
 /**
- * 組の一覧（25組）。報告の133項目のうち、小説でよく出る組から選んだ。
+ * 組の一覧（26組。きくは2項目）。報告の133項目のうち、小説でよく出る組から選んだ。
  * 並びは報告の五十音順（項目番号の順）。
  */
 export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
@@ -101,9 +97,9 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "4",
     after: "[わいうえおっ]",
     members: [
-      { kanji: "会", label: "会う", point: "人と人が顔を合わせるとき" },
-      { kanji: "合", label: "合う", point: "一致する・調和する・互いにするとき" },
-      { kanji: "遭", label: "遭う", point: "思わぬ出来事や好ましくないことに出くわすとき" },
+      { kanji: "会", label: "会う", point: "人どうしが対面するとき" },
+      { kanji: "合", label: "合う", point: "ぴったり一致する・つり合う・互いに〜し合うとき" },
+      { kanji: "遭", label: "遭う", point: "事故や災難など、望まない出来事に行き当たるとき" },
     ],
   },
   {
@@ -114,9 +110,9 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     // 「明かり」「明かす（明かさ・明かし・明かせ）」は別の語なので拾わない
     after: "(?:か(?![りるすさしせそ])|き|く|け|こ|い)",
     members: [
-      { kanji: "明", label: "明ける", point: "見えるようになる・期間が終わる・遮るものがなくなるとき" },
-      { kanji: "空", label: "空ける", point: "中がからになるとき" },
-      { kanji: "開", label: "開ける", point: "閉じていたものをひらくとき" },
+      { kanji: "明", label: "明ける", point: "夜や年・喪などの区切りが終わる・目が見え始めるとき" },
+      { kanji: "空", label: "空ける", point: "席・家・時間などが使われずにからになるとき" },
+      { kanji: "開", label: "開ける", point: "閉じていた戸や窓・目などをひらくとき" },
     ],
   },
   {
@@ -126,8 +122,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "5",
     after: "[かまめ]",
     members: [
-      { kanji: "温", label: "温かい", point: "冷たくないもの・人の心の温もりを言うとき" },
-      { kanji: "暖", label: "暖かい", point: "寒くないとき（主に気候や気温）" },
+      { kanji: "温", label: "温かい", point: "料理・飲み物・体・人の心などのぬくもりを言うとき" },
+      { kanji: "暖", label: "暖かい", point: "天気・気温・部屋の空気などが寒くないことを言うとき" },
     ],
   },
   {
@@ -138,8 +134,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     // 「熱が出た」の「熱が」は名詞なので、「が」は入れない
     after: "[いかくけさ]",
     members: [
-      { kanji: "熱", label: "熱い", point: "物の温度が高いとき・気持ちが高ぶるとき" },
-      { kanji: "暑", label: "暑い", point: "気温が高くて不快なとき" },
+      { kanji: "熱", label: "熱い", point: "触れた物や飲み物がひどく高温のとき・気持ちが燃え上がるとき" },
+      { kanji: "暑", label: "暑い", point: "天気や室温が高く、過ごしにくいとき" },
     ],
   },
   {
@@ -149,9 +145,9 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "8",
     after: "[たちつてとっ]",
     members: [
-      { kanji: "打", label: "打つ", point: "強く当てる・たたく・何かを行うとき" },
-      { kanji: "討", label: "討つ", point: "相手を攻めて滅ぼすとき" },
-      { kanji: "撃", label: "撃つ", point: "銃などで射撃するとき" },
+      { kanji: "打", label: "打つ", point: "手や道具でたたく・ぶつける、また手段を講じるとき" },
+      { kanji: "討", label: "討つ", point: "敵を攻めて倒す・かたきを取るとき" },
+      { kanji: "撃", label: "撃つ", point: "銃や砲で弾を放って当てるとき" },
     ],
   },
   {
@@ -161,8 +157,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "8",
     after: "[さしすせそらりるれろっ]",
     members: [
-      { kanji: "写", label: "写す", point: "書き写す・写真や画像として残すとき" },
-      { kanji: "映", label: "映す", point: "鏡や画面に映し出す・投影する・反映するとき" },
+      { kanji: "写", label: "写す", point: "文字を書き写す・写真に撮って残すとき" },
+      { kanji: "映", label: "映す", point: "鏡や水面・画面に像を出す・世の中の様子を反映するとき" },
     ],
   },
   {
@@ -172,8 +168,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "9",
     after: "[らりるれろっ]",
     members: [
-      { kanji: "送", label: "送る", point: "届ける・見送る・時を過ごすとき" },
-      { kanji: "贈", label: "贈る", point: "金品などを人に与えるとき" },
+      { kanji: "送", label: "送る", point: "物を相手のもとへ届ける・人を見送る・月日を過ごすとき" },
+      { kanji: "贈", label: "贈る", point: "お祝いや感謝の気持ちを込めて品物などを差し上げるとき" },
     ],
   },
   {
@@ -183,10 +179,10 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "9",
     after: "[まめ]",
     members: [
-      { kanji: "収", label: "収める", point: "中に入れる・手に入れる・争いが落ち着くとき" },
-      { kanji: "納", label: "納める", point: "あるべき所に落ち着かせる・引き渡す・終えるとき" },
-      { kanji: "治", label: "治める", point: "国や領地を統治する・痛みなどが静まるとき" },
-      { kanji: "修", label: "修める", point: "学問や行いを身に付けるとき" },
+      { kanji: "収", label: "収める", point: "入れ物や記録に入れる・もめ事を落ち着かせる・成果を得るとき" },
+      { kanji: "納", label: "納める", point: "税や注文の品を先方へ渡す・ふさわしい地位に落ち着く・最後の機会とするとき" },
+      { kanji: "治", label: "治める", point: "国や領地を統べる・痛みや騒ぎがしずまるとき" },
+      { kanji: "修", label: "修める", point: "学問や技芸を身に付ける・行いを正すとき" },
     ],
   },
   {
@@ -196,8 +192,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "10",
     after: "[さしすせそっ]",
     members: [
-      { kanji: "押", label: "押す", point: "力を加えて動かすとき" },
-      { kanji: "推", label: "推す", point: "推薦する・推し量る・推し進めるとき" },
+      { kanji: "押", label: "押す", point: "手や体で力をかけて動かす・判を突くとき" },
+      { kanji: "推", label: "推す", point: "人や案をすすめる・物事を進める・見当をつけるとき" },
     ],
   },
   {
@@ -207,8 +203,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "10〜11",
     after: "[さしすせそらりるれろっ]",
     members: [
-      { kanji: "返", label: "返る", point: "元の持ち主や元の状態に戻る・向きを逆にするとき" },
-      { kanji: "帰", label: "帰る", point: "自分の家や元の場所に戻るとき" },
+      { kanji: "返", label: "返る", point: "持ち主や前の状態に戻す・裏表を逆にする・繰り返すとき" },
+      { kanji: "帰", label: "帰る", point: "人が家やもといた所へ戻るとき" },
     ],
   },
   {
@@ -218,10 +214,10 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "11",
     after: "[えわ]",
     members: [
-      { kanji: "変", label: "変える", point: "前と違う状態になるとき" },
-      { kanji: "換", label: "換える", point: "物と物を取りかえるとき" },
-      { kanji: "替", label: "替える", point: "新しく別のものにするとき" },
-      { kanji: "代", label: "代える", point: "ある役目を別のものにさせるとき" },
+      { kanji: "変", label: "変える", point: "様子や性質が以前と違ってくるとき" },
+      { kanji: "換", label: "換える", point: "ある物を差し出して別の物を得るとき" },
+      { kanji: "替", label: "替える", point: "古いものをやめて新しいものに入れかえるとき" },
+      { kanji: "代", label: "代える", point: "ある役目を他の人や物に受け持たせるとき" },
     ],
   },
   {
@@ -231,9 +227,9 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "12",
     after: "[いかくけさ]",
     members: [
-      { kanji: "堅", label: "堅い", point: "中身が詰まって強い・確かなとき" },
-      { kanji: "固", label: "固い", point: "結び付きが強い・揺るがないとき" },
-      { kanji: "硬", label: "硬い", point: "外からの力に強い・こわばっているとき" },
+      { kanji: "堅", label: "堅い", point: "材がしっかり詰まって強い・手堅くて確実なとき" },
+      { kanji: "固", label: "固い", point: "団結や決心がしっかりして揺るがないとき" },
+      { kanji: "硬", label: "硬い", point: "外からの力で形が変わりにくい・表情や態度がこわばっているとき" },
     ],
   },
   {
@@ -244,8 +240,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     // 「聞こえる」は「聴」と使い分ける語ではないので拾わない
     after: "(?:か|き|く|け|い|こ(?!え))",
     members: [
-      { kanji: "聞", label: "聞く", point: "音が耳に入る・受け入れる・尋ねるとき" },
-      { kanji: "聴", label: "聴く", point: "身を入れて耳を傾けるとき" },
+      { kanji: "聞", label: "聞く", point: "音や話が自然に耳に入る・頼みを受け入れる・尋ねるとき" },
+      { kanji: "聴", label: "聴く", point: "音楽や講義などに注意を向けてじっくり耳を傾けるとき" },
     ],
   },
   {
@@ -255,8 +251,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "13",
     after: "[かきくけい]",
     members: [
-      { kanji: "利", label: "利く", point: "十分に働く・できるとき" },
-      { kanji: "効", label: "効く", point: "効果や効き目が表れるとき" },
+      { kanji: "利", label: "利く", point: "機能や感覚がよく働く・無理などがとおるとき" },
+      { kanji: "効", label: "効く", point: "薬や手立ての効き目が出るとき" },
     ],
   },
   {
@@ -266,8 +262,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "13〜14",
     after: "[えしすせさそ]",
     members: [
-      { kanji: "越", label: "越える", point: "場所・地点・時を過ぎて先へ進むとき" },
-      { kanji: "超", label: "超える", point: "基準・範囲・程度を上回るとき" },
+      { kanji: "越", label: "越える", point: "山や境・時期などを通り過ぎて向こうへ行くとき" },
+      { kanji: "超", label: "超える", point: "数量や限度・水準より上になるとき" },
     ],
   },
   {
@@ -277,8 +273,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "14",
     after: "[さしすせそ]",
     members: [
-      { kanji: "探", label: "探す", point: "欲しいものを求めてさがすとき" },
-      { kanji: "捜", label: "捜す", point: "見えなくなった物や人の行方をさがすとき" },
+      { kanji: "探", label: "探す", point: "手に入れたいものを見つけようとするとき" },
+      { kanji: "捜", label: "捜す", point: "なくした物や行方の分からない人の居場所を突き止めようとするとき" },
     ],
   },
   {
@@ -289,11 +285,11 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     // 「捕らえる」は別の項目（とらえる）なので拾わない
     after: "(?:ら(?!え)|り|る|れ|ろ|っ)",
     members: [
-      { kanji: "取", label: "取る", point: "手に持つ・手に入れる・取り除くとき" },
-      { kanji: "採", label: "採る", point: "採取する・採用する・決を採るとき" },
-      { kanji: "執", label: "執る", point: "筆などを手に持って使う・役目として事に当たるとき" },
-      { kanji: "捕", label: "捕る", point: "生き物や球をつかまえるとき" },
-      { kanji: "撮", label: "撮る", point: "写真や映像を撮影するとき" },
+      { kanji: "取", label: "取る", point: "手に持つ・自分のものにする・記録する・取り除くとき" },
+      { kanji: "採", label: "採る", point: "植物などを集める・人や案を選んで用いるとき" },
+      { kanji: "執", label: "執る", point: "筆などを持って使う・職務として仕事に当たるとき" },
+      { kanji: "捕", label: "捕る", point: "動物や飛んできた球をつかまえるとき" },
+      { kanji: "撮", label: "撮る", point: "カメラで写真や映像におさめるとき" },
     ],
   },
   {
@@ -303,8 +299,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "21",
     after: "[らりるれろっせ]",
     members: [
-      { kanji: "乗", label: "乗る", point: "乗り物に乗る・運ばれる・勢いに乗る・応じるとき" },
-      { kanji: "載", label: "載せる", point: "物を積む・上に置く・紙面に掲げるとき" },
+      { kanji: "乗", label: "乗る", point: "乗り物に身を置く・流れや勢いに運ばれる・誘いや相談に応じるとき" },
+      { kanji: "載", label: "載せる", point: "車や棚に物を置く・記事や名前を紙面に出すとき" },
     ],
   },
   {
@@ -314,9 +310,9 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "22",
     after: "[らりるれろっ]",
     members: [
-      { kanji: "上", label: "上る", point: "上の方へ向かう・ある数に達する・話題になるとき" },
-      { kanji: "登", label: "登る", point: "自分の力で高い所へ移るとき（山・木など）" },
-      { kanji: "昇", label: "昇る", point: "一気に高く上がるとき（日・高い位など）" },
+      { kanji: "上", label: "上る", point: "下から上の方へ進む・ある数量に達する・話題として出るとき" },
+      { kanji: "登", label: "登る", point: "山や木などに自分の足で一歩ずつあがるとき" },
+      { kanji: "昇", label: "昇る", point: "日が出る・高い地位に就くなど、すっと高く上がるとき" },
     ],
   },
   {
@@ -326,12 +322,12 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "22",
     after: "[らりるれろっ]",
     members: [
-      { kanji: "図", label: "図る", point: "実現するように企てるとき" },
-      { kanji: "計", label: "計る", point: "時間や数を数える・頃合いを見るとき" },
-      { kanji: "測", label: "測る", point: "長さ・高さ・深さ・広さ・程度を調べるとき（身長と体重を一緒にはかるときも）" },
-      { kanji: "量", label: "量る", point: "重さ・容積を調べる・推し量るとき" },
-      { kanji: "謀", label: "謀る", point: "良くないことをたくらむとき" },
-      { kanji: "諮", label: "諮る", point: "ある問題について意見を求めるとき" },
+      { kanji: "図", label: "図る", point: "物事がうまく運ぶよう手立てを講じるとき" },
+      { kanji: "計", label: "計る", point: "時刻や回数を数える・ころあいを見定めるとき" },
+      { kanji: "測", label: "測る", point: "長さ・面積・温度・能力の度合いなどを器具などで確かめるとき（身長と体重を一緒にはかるときも）" },
+      { kanji: "量", label: "量る", point: "重さやかさ（体積）を確かめるとき・人の心のうちを察するとき" },
+      { kanji: "謀", label: "謀る", point: "人をおとしいれる悪だくみをするとき" },
+      { kanji: "諮", label: "諮る", point: "会議などに問題を出して意見を求めるとき" },
     ],
   },
   {
@@ -341,8 +337,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "23",
     after: "[さしすせそれ]",
     members: [
-      { kanji: "離", label: "離す", point: "間をあける・離脱するとき" },
-      { kanji: "放", label: "放す", point: "つないでいたものを解き放つ・手放すとき" },
+      { kanji: "離", label: "離す", point: "間をあける・そこから去るとき" },
+      { kanji: "放", label: "放す", point: "つないでいたものを自由にする・手から手放すとき" },
     ],
   },
   {
@@ -352,8 +348,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "23",
     after: "[いかくけさまめ]",
     members: [
-      { kanji: "早", label: "早い", point: "時期や時刻が前である・時間が短いとき" },
-      { kanji: "速", label: "速い", point: "スピードがあるとき" },
+      { kanji: "早", label: "早い", point: "時刻や時期が前である・かかる時間が短いとき" },
+      { kanji: "速", label: "速い", point: "動きや進み方の速度が大きいとき" },
     ],
   },
   {
@@ -366,8 +362,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     before: "(?:)",
     after: "[ざじぜ]",
     members: [
-      { kanji: "交", label: "交じる", point: "元のものが見分けられる形で一緒になるとき" },
-      { kanji: "混", label: "混じる", point: "元のものが見分けられない形で一緒になるとき" },
+      { kanji: "交", label: "交じる", point: "一緒になっても、それぞれが見分けられるとき" },
+      { kanji: "混", label: "混じる", point: "溶け合って、もとのものが見分けられなくなるとき" },
     ],
   },
   {
@@ -382,8 +378,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
       cue: "医者|医師|患者|診察|診療|脈|病院|医院|容体|容態|症状|患部|怪我|けが|傷口|熱を",
     },
     members: [
-      { kanji: "見", label: "見る", point: "眺める・調べる・世話をするとき" },
-      { kanji: "診", label: "診る", point: "医者が診察するとき" },
+      { kanji: "見", label: "見る", point: "目で見る・様子を確かめる・面倒を見るとき" },
+      { kanji: "診", label: "診る", point: "医者が病気やけがの具合を調べるとき" },
     ],
   },
   {
@@ -399,8 +395,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     before: "[をに]",
     after: "[にづ]",
     members: [
-      { kanji: "元", label: "元", point: "物事の始まり・以前・近くの場所を言うとき" },
-      { kanji: "基", label: "基", point: "基礎・土台・根拠を言うとき（資料を基にする・経験に基づく）" },
+      { kanji: "元", label: "元", point: "物事の起こり・以前の状態・手もとを言うとき" },
+      { kanji: "基", label: "基", point: "考えや判断のよりどころ・土台を言うとき（資料を基にする・経験に基づく）" },
     ],
   },
   {
@@ -410,8 +406,8 @@ export const IJI_DOKUN_GROUPS: readonly IjiDokunGroup[] = [
     page: "26",
     after: "らか",
     members: [
-      { kanji: "柔", label: "柔らかい", point: "ふんわりした・しなやかな・穏やかなとき" },
-      { kanji: "軟", label: "軟らかい", point: "手応えや歯応えがない・硬さがないとき" },
+      { kanji: "柔", label: "柔らかい", point: "ふっくらしている・しなやか・物腰がおだやかなとき" },
+      { kanji: "軟", label: "軟らかい", point: "肉や土などが固くない・表現がくだけているとき" },
     ],
   },
 ];

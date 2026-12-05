@@ -372,6 +372,8 @@ export const FINDING_TONES = {
   editorProposal: "var(--vscode-charts-yellow, #cca700)",
   // 読み間違いの見込み（設計書6.42.5）。グラフの色は使い切ったので、端末の色（テーマが必ず持つ）を借りる
   misread: "var(--vscode-terminal-ansiCyan, #11a8cd)",
+  // 異字同訓（設計書6.9.4）。推敲の観点の1つなので、推敲の青に近い明るい青（端末の色を借りる）
+  ijiDokun: "var(--vscode-terminal-ansiBrightBlue, #3b8eea)",
   // 知らない種類（外から置かれた指摘・これから足す検知）。勝手に強調しない
   other: "var(--vscode-charts-foreground, #cccccc)",
 } as const;
@@ -389,6 +391,8 @@ const FINDING_LABEL_TONES: Readonly<Record<string, FindingToneKey>> = {
   誤字: "typo",
   表記ゆれ: "notation",
   推敲: "proofread",
+  // 推敲の観点の1つ（設計書6.9.4）。分類ごとに色を分ける決まりなので、推敲とは別の色
+  異字同訓: "ijiDokun",
   矛盾: "contradiction",
   [FACT_CONTRADICTION_CATEGORY]: "factContradiction",
   プロット逸脱: "deviation",

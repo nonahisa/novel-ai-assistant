@@ -7,6 +7,7 @@ import {
   ijiDokunGroupOfKanji,
 } from "../../../src/core/ijiDokunTable";
 import { applyFindingToText } from "../../../src/core/findingApply";
+import { buildIjiDokunJudgePrompt } from "../../../src/prompts/ijiDokunJudge";
 
 /**
  * 異字同訓の1段目（機械）。本文から、組の字が送り仮名つきで出てくる所を拾う
@@ -31,6 +32,10 @@ describe("表", () => {
       expect(group.members.length).toBeGreaterThanOrEqual(2);
     }
     expect(ijiDokunGroupOfKanji("量")?.reading).toBe("はかる");
+  });
+
+  test("組は26（きくは聞く・聴くと利く・効くの2項目）", () => {
+    expect(IJI_DOKUN_GROUPS).toHaveLength(26);
   });
 
   test("組の印が重ならない", () => {
@@ -124,6 +129,17 @@ describe("1段目：送り仮名つきの形を拾う", () => {
       kind: "applied",
       text: "計るものは計る。体重を量る。",
     });
+  });
+
+  test("同じ語が1文に2度あると、2つ目の問いは2つ目の語に印を付ける", () => {
+    const candidates = findIjiDokunCandidates("　話を聞いて、また聞いて。");
+    expect(candidates.map((c) => c.sentenceOffset)).toEqual([2, 8]);
+    const group = ijiDokunGroupOfKanji("聞");
+    if (!group) throw new Error("組が無い");
+    const prompt = buildIjiDokunJudgePrompt({
+      questions: [{ id: 1, ...candidates[1], group }],
+    });
+    expect(prompt).toContain("文：話を聞いて、また【聞いて】。");
   });
 
   test("CRLF の行末を文に含めない", () => {

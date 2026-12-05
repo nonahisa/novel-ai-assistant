@@ -1,7 +1,6 @@
 import { memoMarkersOfFolder } from "./memoMarkersOfFolder";
-import { blankMemoLines } from "../../core/sceneMemo";
 import {
-  findIjiDokunCandidates,
+  findIjiDokunCandidatesInFile,
   type IjiDokunCandidate,
 } from "../../core/ijiDokunScan";
 import { ijiDokunGroupById } from "../../core/ijiDokunTable";
@@ -65,9 +64,11 @@ function readKeepWords(folder: string): KeepWord[] {
 
 /** 1話の候補（製品と同じ拾い方） */
 function candidatesOf(folder: string, filePath: string): IjiDokunCandidate[] {
-  const body = blankMemoLines(readBody(folder, filePath), memoMarkersOfFolder(folder));
   const keepWords = readKeepWords(folder);
-  return findIjiDokunCandidates(body).filter(
+  return findIjiDokunCandidatesInFile(
+    readBody(folder, filePath),
+    memoMarkersOfFolder(folder)
+  ).filter(
     (candidate) => !isKeptWord(candidate.original, keepWords)
   );
 }
@@ -84,7 +85,16 @@ function questionsOf(batch: readonly IjiDokunCandidate[]): IjiDokunQuestion[] {
   return batch.flatMap((candidate, index) => {
     const group = ijiDokunGroupById(candidate.groupId);
     return group
-      ? [{ id: index + 1, sentence: candidate.sentence, target: candidate.target, kanji: candidate.kanji, group }]
+      ? [
+          {
+            id: index + 1,
+            sentence: candidate.sentence,
+            sentenceOffset: candidate.sentenceOffset,
+            target: candidate.target,
+            kanji: candidate.kanji,
+            group,
+          },
+        ]
       : [];
   });
 }

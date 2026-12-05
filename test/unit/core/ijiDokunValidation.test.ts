@@ -177,7 +177,7 @@ describe("指摘の形", () => {
     const lines = describeIjiDokunFinding(accepted).split("\n");
     expect(lines[0]).toMatch(/^「.*体重を計る」→「量る」？$/);
     expect(lines[1]).toBe(
-      "使い分け例では、重さ・容積を調べる・推し量るときは「量る」。意図した書き分けなら無視してください。"
+      "使い分け例では、重さやかさ（体積）を確かめるとき・人の心のうちを察するときは「量る」。意図した書き分けなら無視してください。"
     );
     expect(lines[2]).toBe(IJI_DOKUN_SOURCE_LINE);
   });

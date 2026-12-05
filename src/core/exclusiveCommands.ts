@@ -51,6 +51,7 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
   { id: "novelai.checkTypos", label: "誤字脱字検知" },
   { id: "novelai.checkNotation", label: "表記ゆれ検知" },
   { id: "novelai.checkProofread", label: "推敲" },
+  { id: "novelai.checkIjiDokun", label: "異字同訓" },
   { id: "novelai.checkContradictions", label: "矛盾検知" },
   { id: "novelai.checkFactContradictions", label: "矛盾検知（事実の照合）" },
   { id: "novelai.checkDeviations", label: "プロット逸脱検知" },

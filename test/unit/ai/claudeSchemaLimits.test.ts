@@ -74,7 +74,7 @@ const BUILDER_ARGS: Record<string, unknown[][]> = {
             after: "[らりるれろっ]",
             members: [
               { kanji: "計", label: "計る", point: "時間や数を数えるとき" },
-              { kanji: "量", label: "量る", point: "重さ・容積を調べるとき" },
+              { kanji: "量", label: "量る", point: "重さやかさを確かめるとき" },
             ],
           },
         },

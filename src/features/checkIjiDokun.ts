@@ -11,7 +11,6 @@ import { estimateRunTimeText } from "../ai/runTimeEstimate";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
 import { readMemoMarkers } from "../core/memoMarkerStore";
-import { blankMemoLines } from "../core/sceneMemo";
 import { ChunkCache } from "../core/chunkCache";
 import { sha1Text } from "../core/hash";
 import { KeepWordStore } from "../core/keepWordStore";
@@ -22,7 +21,7 @@ import { responseExcerptForLog, useLogFile, workLog } from "../core/logger";
 import { summarizeReasons } from "../core/checkRunCounts";
 import type { SuiteAwareOptions } from "../core/proofreadingSuite";
 import {
-  findIjiDokunCandidates,
+  findIjiDokunCandidatesInFile,
   type IjiDokunCandidate,
 } from "../core/ijiDokunScan";
 import { ijiDokunGroupById } from "../core/ijiDokunTable";
@@ -106,7 +105,8 @@ interface CachedAnswer {
 
 function keyOf(candidate: IjiDokunCandidate): string {
   return sha1Text(
-    `${candidate.groupId}\u0000${candidate.kanji}\u0000${candidate.target}\u0000${candidate.sentence}`
+    // 文の中の位置も入れる（同じ語が1文に2度あると、別の箇所の答えが当たってしまう）
+    `${candidate.groupId}\u0000${candidate.kanji}\u0000${candidate.target}\u0000${candidate.sentenceOffset}\u0000${candidate.sentence}`
   );
 }
 
@@ -133,9 +133,8 @@ async function collectCandidates(
     } catch {
       continue;
     }
-    // シーンメモは本文ではない。行は残して空にする（行番号を変えない）
-    const body = blankMemoLines(text, memoMarkers);
-    for (const candidate of findIjiDokunCandidates(body)) {
+    // 頭書き・後書き・シーンメモは本文ではない（行番号はファイルの行のまま返る）
+    for (const candidate of findIjiDokunCandidatesInFile(text, memoMarkers)) {
       // 作者が「直さない」と決めた語を含むなら訊かない（推敲と同じ）
       if (isKeptWord(candidate.original, keepWords)) continue;
       located.push({ filePath: episode.filePath, candidate, key: keyOf(candidate) });
@@ -152,6 +151,7 @@ function questionsOf(batch: readonly LocatedCandidate[]): IjiDokunQuestion[] {
           {
             id: index + 1,
             sentence: item.candidate.sentence,
+            sentenceOffset: item.candidate.sentenceOffset,
             target: item.candidate.target,
             kanji: item.candidate.kanji,
             group,

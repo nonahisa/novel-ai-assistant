@@ -9,6 +9,9 @@ import {
   SITE_RUBY_BARE_SOURCE,
   SITE_RUBY_BAR_SOURCE,
 } from "./ruby";
+import { episodeBodySources } from "./episodeChunks";
+import { blankMemoLines } from "./sceneMemo";
+import type { MemoMarkers } from "./memoMarkers";
 
 /**
  * 異字同訓の1段目（機械。設計書6.9.4）。本文から、表の字が送り仮名つきで
@@ -38,6 +41,11 @@ export interface IjiDokunCandidate {
   target: string;
   /** 字を含む1文（AI へ渡す。行の中で句点・感嘆符・疑問符で切る） */
   sentence: string;
+  /**
+   * 文の中の字の位置（0始まり）。**同じ語が1文に2度あるとき**（「聞いて、聞いて」）に、
+   * AI へ渡す印と控えの鍵をどちらの語かで分けるために要る
+   */
+  sentenceOffset: number;
   /**
    * 行の中の錨（`target` で終わる短い文脈）。提案パネルの［適用］は、行の中で
    * 最初に当たる錨の、その中で最初に当たる `target` を置き換える
@@ -159,11 +167,18 @@ function sentenceRange(line: string, at: number): [number, number] {
   return [start, end];
 }
 
-function sentenceOf(line: string, at: number, targetLength: number): string {
+/** 字を含む1文と、その文の中の字の位置 */
+function sentenceOf(
+  line: string,
+  at: number,
+  targetLength: number
+): { sentence: string; offset: number } {
   const [start, end] = sentenceRange(line, at);
   const from = Math.max(start, at - SENTENCE_MAX / 2);
   const to = Math.min(end, Math.max(at + targetLength, from + SENTENCE_MAX));
-  return line.slice(from, to).trim();
+  const raw = line.slice(from, to);
+  const lead = raw.length - raw.trimStart().length;
+  return { sentence: raw.trim(), offset: at - from - lead };
 }
 
 /**
@@ -189,6 +204,27 @@ function anchorOf(line: string, at: number, target: string): string | undefined 
 }
 
 /**
+ * 1ファイルから候補を拾う（製品と MCP の両方がここを通る）。
+ *
+ * **頭書き・後書き・リアクションは見ない**（推敲と同じ。`episodeBodySources`）。
+ * 投稿サイトの頭書きの題名や作者の前書きは本文ではない。合本は話ごとに分ける。
+ * シーンメモの行は空にする（行番号は変えない）。行番号はファイルの行に戻して返す。
+ */
+export function findIjiDokunCandidatesInFile(
+  rawText: string,
+  memoMarkers?: MemoMarkers
+): IjiDokunCandidate[] {
+  const found: IjiDokunCandidate[] = [];
+  for (const part of episodeBodySources("", rawText, { chapterStart: null, chapterEnd: null })) {
+    const body = blankMemoLines(part.body, memoMarkers);
+    for (const candidate of findIjiDokunCandidates(body)) {
+      found.push({ ...candidate, line: candidate.line + part.lineOffset });
+    }
+  }
+  return found;
+}
+
+/**
  * 本文（LF 区切り。CR が残っていてもよい）から候補を拾う。並びは行・列の順。
  */
 export function findIjiDokunCandidates(
@@ -211,7 +247,7 @@ export function findIjiDokunCandidates(
         spans ??= notationSpans(line);
         const end = at + target.length;
         if (spans.some(([s, e]) => at < e && end > s)) continue;
-        const sentence = sentenceOf(line, at, target.length);
+        const { sentence, offset } = sentenceOf(line, at, target.length);
         if (
           matcher.quietCue &&
           matcher.quietCue.kanji === kanji &&
@@ -228,6 +264,7 @@ export function findIjiDokunCandidates(
           kanji,
           target,
           sentence,
+          sentenceOffset: offset,
           original,
         });
       }
