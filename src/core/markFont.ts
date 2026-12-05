@@ -187,3 +187,24 @@ export function markFontFor(
   if (effective === "") return "";
   return gappedReplacement(effective) ?? "";
 }
+
+/**
+ * 原稿エディターで、続くダッシュ「――」の字の間を詰めて線を重ねるか
+ * （作者の答え 2026-12-06「字の間を詰めて直す」。設計書6.34.5）。
+ *
+ * **Mac のときだけ詰める。** Mac の標準の書体（ヒラギノ角ゴ ProN など）は字の境目に
+ * 字送りの約6〜13%の切れ目が出るが、Windows のメイリオは元から繋がっている。
+ * メイリオの1倍の画面で詰めると、細い線のぼかしが重なった所だけ濃くなり、
+ * 線が粒の並びに見えた（2026-12-06 の写真）。そこで Windows と Linux は
+ * 直す前と1画素も変えない。
+ *
+ * **ブラウザ版は詰めない**（`platform` が無い。Mac のブラウザ版は今回は外す）。
+ *
+ * `override` は設定 `novelai.manuscriptEditor.tightenDashes`（package.json に載せない
+ * 試験用の値）。真偽のどちらかが入っていればそれに従う——画面の自動テストが
+ * Windows の上で Mac の組み方を見るため。
+ */
+export function tightenDashesFor(platform: string | undefined, override: unknown): boolean {
+  if (override === true || override === false) return override;
+  return platform === "darwin";
+}

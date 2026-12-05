@@ -103,7 +103,14 @@ export function buildManuscriptEditorHtml(
    * （印刷用のファイルをブラウザへ渡せない）。省けば手元の VS Code（隠さない）で、
    * そのときの HTML は以前と1バイトも変わらない
    */
-  options: { readonly canRunProcesses?: boolean } = {}
+  options: {
+    readonly canRunProcesses?: boolean;
+    /**
+     * 続くダッシュの字の間を詰めるか（Mac だけ。core/markFont.ts の
+     * tightenDashesFor。設計書6.34.5）。省けば詰めない——印の DOM は以前と同じ
+     */
+    readonly tightenDashes?: boolean;
+  } = {}
 ): string {
   const pdfHidden = options.canRunProcesses === false ? " hidden" : "";
   /**
@@ -6702,6 +6709,12 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
   const DASH_CHARS = String.fromCodePoint(0x2014) + String.fromCodePoint(0x2015);
 
   /**
+   * 続くダッシュの字の間を詰めるか（拡張機能の側が OS を見て決める。Mac だけ。
+   * composeDashFit の但し書き）。詰めないときは印に何も足さず、DOM は以前と同じ
+   */
+  const COMPOSE_TIGHTEN_DASHES = ${JSON.stringify(options.tightenDashes === true)};
+
+  /**
    * ダッシュの印（作者の実機報告、2026-08-29
    * 「主従の悪だくみが始まった――」の2本のあいだに隙間が見える）。
    *
@@ -6744,6 +6757,10 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
    *
    * **1本のときは何も付けない。** 境目が無いので埋める切れ目も無い。
    *
+   * **Mac でなければ何もしない**（COMPOSE_TIGHTEN_DASHES）。メイリオは元から
+   * 繋がっていて、詰めると細い線のぼかしが重なった所だけ濃くなり、粒の並びに
+   * 見えた（2026-12-06 の写真）。
+   *
    * 本数は CSSOM（style.setProperty）で入れる——この画面の CSP は
    * style 属性を許さない。class も data-src も触らないので、印の判定
    * （composeMarkIsStale）と直列化（中の文字を拾う経路）は変わらない。
@@ -6752,6 +6769,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
    * （3本の印に2本分の余白のままだと、後ろの字がずれる）。
    */
   function composeDashFit(span, count) {
+    if (!COMPOSE_TIGHTEN_DASHES) return;
     const style = span.style;
     if (!style || !style.setProperty) return;
     if (count >= 2) {

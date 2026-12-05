@@ -7,6 +7,11 @@
  * 原稿エディターは、2本以上続くダッシュの印（span.dash[data-joined]）を inline-block にして
  * 字送りを詰め、詰めた分を末尾の余白で返し、線を字の進む向きにだけ伸ばして元の長さへ戻す。
  *
+ * **詰めるのは Mac だけ**（Windows のメイリオは元から繋がり、詰めると細い線のぼかしが重なって
+ * 粒の並びに見えた。2026-12-06 の写真）。この試験は Windows でも Mac の組み方を見られるよう、
+ * 試験用の設定 `novelai.manuscriptEditor.tightenDashes` で詰めるのを強いる。
+ * 既定（Windows）では DOM も位置も直す前と同じことを、別の1件（9.）で見る。
+ *
  * 見張ること（横書きと縦書きの両方）：
  * 1. 印の中の隣り合うダッシュは、伸ばす前の字送りが1字ぶんより詰まっている（＝線が重なる）
  * 2. 線の長さは元どおり（最初の字の頭から最後の字の終わりまで 本数×1字）
@@ -16,6 +21,7 @@
  * 6. 印の中でダッシュを打ち足すと本数が付け直され、線の長さと後ろの字は保たれる
  * 7. 矢印で印を越えて打った字は印の外へ入り、選択は印をまたいで字どおりに取れる。ファイルの字はそのまま
  * 8. 長い続きは途中で折り返さない（inline-block。行末に来たら印ごと次の行へ送られる）
+ * 9. 既定（Mac でない）では印に何も付かず、字送りは1字ぶん・伸ばしも無い（直す前と同じ）
  *
  * 環境変数 `NOVELAI_DASH_LOOK_DIR` があれば、詰める前と後の「――」の拡大写真（3倍）と、
  * 折り返しの段落の写真をそこへ残す。「詰める前」は、印から目印と本数を外した組み方
@@ -38,6 +44,11 @@ const TWO = "主従の悪だくみが始まった" + BAR.repeat(2) + "と思っ�
 const FOUR = "そして" + BAR.repeat(4) + "静かになった。";
 const ONE = "ひとつ" + BAR + "だけ。";
 /** 折り返しを見る段落：字数を1つずつずらして続きを並べ、どれかが行末に掛かるようにする */
+/** Mac の組み方を強いる（試験用の設定。package.json には載せていない） */
+const TIGHT_LAUNCH = {
+  ...VERTICAL_LAUNCH,
+  settings: { "novelai.manuscriptEditor.tightenDashes": true },
+};
 const WRAP = Array.from({ length: 12 }, (_, i) => "あ".repeat(5 + i) + BAR.repeat(6)).join("") + "おわり。";
 
 interface DashRun {
@@ -203,7 +214,7 @@ async function saveWrapLook(frame: Frame, name: string): Promise<void> {
 for (const vertical of [false, true]) {
   const face = vertical ? "縦書き" : "横書き";
 
-  test(`${face}：続くダッシュは字の間を詰めて重なり、線の長さと後ろの字の位置は変わらない`, async () => {
+  test(`${face}（Mac の組み方）：続くダッシュは字の間を詰めて重なり、線の長さと後ろの字の位置は変わらない`, async () => {
     await withVsCode(
       `ダッシュの詰め（${face}）`,
       [{ name: EPISODE, text: `${TWO}\n${FOUR}\n${ONE}\n${WRAP}\n` }],
@@ -318,6 +329,38 @@ for (const vertical of [false, true]) {
         expect(lines[1].replace("ん", ""), saved).toBe(FOUR);
         expect(lines[1].indexOf("ん"), saved).toBeGreaterThan(("そして" + BAR.repeat(4)).length - 1);
         expect(lines.slice(2).join("\n")).toBe(`${ONE}\n${WRAP}\n`);
+      },
+      TIGHT_LAUNCH
+    );
+  });
+
+  test(`${face}（既定・Mac でない）：続くダッシュには何も付けず、直す前と同じに組む`, async () => {
+    await withVsCode(
+      `ダッシュの既定（${face}）`,
+      [{ name: EPISODE, text: `${TWO}\n${FOUR}\n${ONE}\n${WRAP}\n` }],
+      async (session) => {
+        let frame = await openEpisode(session.page, EPISODE, "おわり");
+        if (vertical) frame = await turnVertical(session, "おわり");
+        const tag = vertical ? "縦" : "横";
+        await saveLook(session.page, frame, `既定_${tag}`, 3);
+        await saveWrapLook(frame, `既定_${tag}_折り返し`);
+
+        const facts = await measureDashes(frame);
+        const detail = JSON.stringify(facts.runs.slice(0, 3));
+        expect(facts.runs.length, detail).toBe(15);
+        for (const run of facts.runs) {
+          expect(run.joined, detail).toBe(false);
+          expect(run.count, detail).toBe("");
+          expect(run.scale, detail).toBe(1);
+          for (const step of run.steps) {
+            expect(Math.abs(step - run.fontSize), `字送りが1字ぶんでありません ${detail}`).toBeLessThan(1);
+          }
+        }
+        // 印に style 属性そのものが付いていない（DOM が直す前と同じ）
+        const styled = await frame.evaluate(
+          () => document.querySelectorAll("#compose span.dash[style], #compose span.dash[data-joined]").length
+        );
+        expect(styled).toBe(0);
       },
       VERTICAL_LAUNCH
     );

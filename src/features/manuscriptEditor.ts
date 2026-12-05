@@ -3,7 +3,7 @@ import {
   describeCurrentFont,
   listChoices,
 } from "../core/manuscriptFonts";
-import { markFontFor } from "../core/markFont";
+import { markFontFor, tightenDashesFor } from "../core/markFont";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import * as paths from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -22,7 +22,7 @@ import {
   findLatestEpisode,
 } from "../core/latestEpisode";
 import { buildManuscriptEditorHtml } from "../views/manuscriptEditorHtml";
-import { canRunProcesses } from "../core/runtime";
+import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
   COMPOSITION_LINE_SETTING,
@@ -2566,7 +2566,15 @@ export class ManuscriptEditorProvider
       panel.webview.cspSource,
       kind,
       // ブラウザ版では「PDF（この話）」を隠す（作品の［PDF出力］と同じ。設計書5.8.16）
-      { canRunProcesses: canRunProcesses() }
+      {
+        canRunProcesses: canRunProcesses(),
+        // 続くダッシュを詰めるのは Mac だけ（core/markFont.ts の tightenDashesFor。設計書6.34.5）。
+        // 組み方は画面を組み立てた時点で決まり、開き直すまで変わらない
+        tightenDashes: tightenDashesFor(
+          hostPlatform(),
+          vscode.workspace.getConfiguration("novelai").get<unknown>("manuscriptEditor.tightenDashes")
+        ),
+      }
     );
     /*
       **下段の目安を測る種類は、あとから読み直せるように別に持つ**

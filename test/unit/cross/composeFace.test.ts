@@ -284,6 +284,26 @@ const api = new Function(
     " composeShownPlainText, composePlainMismatch };"
 )() as ComposeApi;
 
+/**
+ * Mac で組んだ画面（続くダッシュを詰める。設計書6.34.5）の組み立て。
+ * 既定の HTML（上の api）は詰めない側——Windows・Linux・ブラウザ版
+ */
+const tightSource = (() => {
+  const tightHtml = buildManuscriptEditorHtml("NONCE123", "vscode-resource:", undefined, {
+    tightenDashes: true,
+  });
+  const tightCode = tightHtml.slice(tightHtml.indexOf("<script"));
+  return tightCode.slice(tightCode.indexOf("/* compose:start */"), tightCode.indexOf("/* compose:end */"));
+})();
+const tightApi = new Function(
+  tightSource + "\nreturn { composeBuildFragment, composeDomToNotation };"
+)() as Pick<ComposeApi, "composeBuildFragment" | "composeDomToNotation">;
+
+/** 記法から組み立てたDOM（偽。Mac の組み方） */
+function buildTight(value: string): FakeNode {
+  return tightApi.composeBuildFragment(value, fakeDoc);
+}
+
 /** 記法から組み立てたDOM（偽） */
 function build(value: string, mode?: Mode): FakeNode {
   return api.composeBuildFragment(value, fakeDoc, mode);
@@ -883,7 +903,7 @@ describe("組み立てたDOMの形", () => {
   it("続くダッシュは、本数と目印を印へ渡す", () => {
     for (const count of [2, 4]) {
       const run = DASH_BAR.repeat(count);
-      const dash = build("あ" + run + "い").childNodes[0].childNodes[1];
+      const dash = buildTight("あ" + run + "い").childNodes[0].childNodes[1];
       // class は "dash" のまま（印の判定と逃がしは class を名前で見る）
       expect(dash.getAttribute?.("class")).toBe("dash");
       expect(dash.getAttribute?.("data-joined")).toBe("");
@@ -891,7 +911,7 @@ describe("組み立てたDOMの形", () => {
       expect(dash.style?.props).toEqual({ "--novelai-dash-count": String(count) });
       // **字は変わらない**（style は見た目だけ。直列化は中の文字を拾う）
       expect(dash.childNodes[0].nodeValue).toBe(run);
-      expect(round("あ" + run + "い")).toBe("あ" + run + "い");
+      expect(tightApi.composeDomToNotation(buildTight("あ" + run + "い"))).toBe("あ" + run + "い");
       // style を付けても、印は「古い」と判定されない
       expect(api.composeMarkIsStale("dash", run)).toBe(false);
     }
@@ -903,7 +923,7 @@ describe("組み立てたDOMの形", () => {
    */
   it("1本だけのダッシュは詰めない", () => {
     for (const char of [DASH_EM, DASH_BAR]) {
-      const dash = build("あ" + char + "い").childNodes[0].childNodes[1];
+      const dash = buildTight("あ" + char + "い").childNodes[0].childNodes[1];
       expect(dash.getAttribute?.("class")).toBe("dash");
       expect(dash.getAttribute?.("data-joined")).toBeNull();
       expect(dash.style?.props).toEqual({});
@@ -914,9 +934,32 @@ describe("組み立てたDOMの形", () => {
   /** 2つの文字が混ざった続きも、本数で数える（字は寄せない） */
   it("混ざった続きも本数どおりに詰める", () => {
     const run = DASH_EM + DASH_BAR + DASH_EM;
-    const dash = build(run).childNodes[0].childNodes[0];
+    const dash = buildTight(run).childNodes[0].childNodes[0];
     expect(dash.style?.props["--novelai-dash-count"]).toBe("3");
-    expect(round(run)).toBe(run);
+    expect(tightApi.composeDomToNotation(buildTight(run))).toBe(run);
+  });
+
+  /**
+   * **Mac でなければ詰めない**（Windows・Linux・ブラウザ版。設計書6.34.5）。
+   * メイリオは元から繋がり、詰めると線が粒の並びに見えた（2026-12-06 の写真）。
+   * 印の DOM は詰める前と同じ（目印も本数も付かない）
+   */
+  it("Mac でなければ、続くダッシュにも何も付けない", () => {
+    for (const count of [2, 4]) {
+      const run = DASH_BAR.repeat(count);
+      const dash = build("あ" + run + "い").childNodes[0].childNodes[1];
+      expect(dash.getAttribute?.("class")).toBe("dash");
+      expect(dash.getAttribute?.("data-joined")).toBeNull();
+      expect(dash.style?.props).toEqual({});
+      expect(dash.childNodes[0].nodeValue).toBe(run);
+    }
+  });
+
+  it("詰めるかどうかは画面を組み立てるときの値で決まる", () => {
+    expect(html).toContain("const COMPOSE_TIGHTEN_DASHES = false;");
+    expect(
+      buildManuscriptEditorHtml("NONCE123", "vscode-resource:", undefined, { tightenDashes: true })
+    ).toContain("const COMPOSE_TIGHTEN_DASHES = true;");
   });
 
   it("三点リーダはまとめない（1em角へ入れて回すので中心がずれる）", () => {
