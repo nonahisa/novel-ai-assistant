@@ -190,6 +190,28 @@ describe("核向けの辞書（novel-ime.tsv）", () => {
     expect(lines[2].split("\t")).toEqual(["アカリ", "あかり", "character", "月島灯"]);
   });
 
+  test("設定資料の説明があれば6列目に置く（5列目は空）。無い行は4列のまま（IME の後継と取り決め 2026-12-06）", () => {
+    const text = buildImeTsv([
+      { ...entry("エルナ", "えるな", "character"), note: "主人公の妹・14歳" },
+      { ...entry("エル", "える", "character", "エルナ"), note: "主人公の妹・14歳" },
+      entry("月島灯", "つきしまあかり", "character"),
+      // タブや改行が混ざっても行は壊さない（空白へ）
+      { ...entry("霧の港", "きりのみなと", "location"), note: "北の\t港町\n冬は霧" },
+    ]);
+    const rows = text.split("\n").slice(1).filter(Boolean).map((line) => line.split("\t"));
+    expect(rows[0]).toEqual(["エルナ", "えるな", "character", "", "", "主人公の妹・14歳"]);
+    expect(rows[1]).toEqual(["エル", "える", "character", "エルナ", "", "主人公の妹・14歳"]);
+    expect(rows[2]).toEqual(["月島灯", "つきしまあかり", "character", ""]);
+    expect(rows[3]).toEqual(["霧の港", "きりのみなと", "location", "", "", "北の 港町 冬は霧"]);
+  });
+
+  test("説明は40字で切る（IME の候補の注は1行）", () => {
+    const long = "あ".repeat(50);
+    const text = buildImeTsv([{ ...entry("長い", "ながい", "term"), note: long }]);
+    const row = text.split("\n")[1].split("\t");
+    expect([...row[5]].length).toBeLessThanOrEqual(40);
+  });
+
   test("表記の決めごとは notation の行で、設定資料の語のあと・よく使う語の前（設計書6.8.9）", () => {
     const text = buildImeTsv(
       [entry("月島灯", "つきしまあかり", "character")],
