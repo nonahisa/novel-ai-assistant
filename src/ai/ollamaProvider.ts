@@ -66,6 +66,12 @@ interface OutputDeadline {
   readonly allowanceTokens: number;
 }
 import { aiCallLog, logLine, type WorkLog } from "../core/logger";
+
+/**
+ * 読み込みの失敗のあと、送り直すまでに待つ時間。前のモデルがメモリを返し終えるのを少し待つ
+ * （再現では待たずに送り直しても通ったので、長くは待たない）
+ */
+const OLLAMA_LOAD_RETRY_DELAY_MS = 1_000;
 import { withAiWork } from "../core/aiActivity";
 import {
   modelTuning,
@@ -616,6 +622,31 @@ export class OllamaProvider implements AIProvider {
     params: GenerateParams,
     streaming: boolean
   ): Promise<OllamaChatResponse> {
+    try {
+      return await this.sendChatOnce(body, params, streaming);
+    } catch (e) {
+      /*
+        **モデルの読み込みの失敗だけ、1回だけ送り直す**（作者の答え 2026-12-06「要る」）。
+        Ollama 0.40.21 で、前のモデルを外した直後に次のモデルへ送ると、4回のうち2回
+        HTTP 500（llama-server が 0xc0000409 で落ちた・起動中のメモリ不足）で落ち、
+        同じ要求をもう一度送るとどちらも通った（2026-12-06 この PC で再現）。前のモデルが
+        メモリを返し終える前に載せにいったためとみているが、原因は当てにいかない。
+        **1回だけ**：2回続けば本当に載らない（モデルが大きすぎる など）ので、今までどおり
+        読み込みの失敗として返し、作者に次の手を示す。止められた（signal）ときは送らない
+      */
+      if (!(e instanceof AIError) || e.kind !== "model_load_failed" || params.signal?.aborted) throw e;
+      logLine(`Ollama：モデル「${params.model}」の読み込みに失敗したので、1回だけ送り直します（${(e.detail ?? "").slice(0, 200)}）`);
+      await new Promise((resolve) => setTimeout(resolve, OLLAMA_LOAD_RETRY_DELAY_MS));
+      if (params.signal?.aborted) throw e;
+      return this.sendChatOnce(body, params, streaming);
+    }
+  }
+
+  private async sendChatOnce(
+    body: Record<string, unknown>,
+    params: GenerateParams,
+    streaming: boolean
+  ): Promise<OllamaChatResponse> {
     let res: OllamaChatResponse;
     try {
       /*
@@ -841,9 +872,24 @@ export class OllamaProvider implements AIProvider {
         timeoutMs
       );
       if (!response.ok || !response.body) {
+        // **まとめて受け取る道（fetchJson）と同じく、本文を読んで読み込みの失敗を分ける**。
+        // 分けないと送り直し（sendChat）も案内も、応答の形の問題として扱ってしまう
+        const detail = response.ok ? "" : await response.text().catch(() => "");
+        if (isModelLoadFailure(detail)) {
+          throw new AIError(
+            "Ollamaがモデルを読み込めませんでした。",
+            "model_load_failed",
+            detail.slice(0, 500),
+            undefined,
+            response.status
+          );
+        }
         throw new AIError(
           `Ollamaがエラーを返しました (HTTP ${response.status})。`,
-          "bad_response"
+          "bad_response",
+          detail.slice(0, 500) || undefined,
+          undefined,
+          response.status
         );
       }
 
