@@ -339,9 +339,9 @@ export interface ForeignSceneOfNote {
  *
  * - `foreignNarrator`：主人公でない語り手の場面の断り（5.10）。作者の印のある話では、
  *   その話の語り手を主人公として見分ける（`workNarratorContextAt`）
- * - `markedNarrators`：作者の印の語り手（5.14。`markedNarratorNotesFor`）
+ * - `markedNarrators`：作者の印の語り手（2026-12-06。`markedNarratorNotesFor`）
  *
- * 印の無い作品では、5.13 までと同じ断りと空の印になる
+ * 印の無い作品では、これまでと同じ断りと空の印になる
  */
 export function extractNarratorNotesFor(
   chunk: Chunk,

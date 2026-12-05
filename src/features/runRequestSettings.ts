@@ -290,7 +290,7 @@ export async function runSettingsExtraction(
               .slice(0, KNOWN_LIMIT),
             knownWorldNames: settings.knownWorldNames(existingWorld).slice(0, KNOWN_WORLD_LIMIT),
             abilityTerm: settings.currentAbilityTerm() ?? undefined,
-            // 製品の抽出と同じ書き添え（5.10・5.14）
+            // 製品の抽出と同じ書き添え（5.10・作者の語り手の印）
             ...extractNarratorNotesFor(chunk, workNarrator, loaded.characters),
           });
           try {

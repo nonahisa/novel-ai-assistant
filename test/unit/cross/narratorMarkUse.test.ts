@@ -94,7 +94,7 @@ describe("作品の語り手の文脈（抽出・推敲・場面の歯止め）"
   });
 });
 
-describe("抽出の頼み方（P-04a 5.14）", () => {
+describe("抽出の頼み方（P-04a。版は 5.13 のまま）", () => {
   const base = {
     chunkText: narration("僕"),
     chapterLabel: "第4話",
@@ -124,8 +124,8 @@ describe("抽出の頼み方（P-04a 5.14）", () => {
     ]);
   });
 
-  test("版を上げた", () => {
-    expect(CHARACTER_EXTRACT_VERSION).toBe("5.14");
+  test("版は上げない（印の無い作品を読み直させない。印のある作品は鍵の指紋で分ける）", () => {
+    expect(CHARACTER_EXTRACT_VERSION).toBe("5.13");
   });
 
   test("指示の言い回しが値に返ってきたら落とす（失敗3）", () => {

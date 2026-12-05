@@ -267,7 +267,7 @@ function promptForChunk(
       knownOrganizationNames: organizations,
       knownWorldNames: world,
       abilityTerm: stored.abilityTerm ?? undefined,
-      // 製品と同じ書き添え（主人公でない語り手の場面の断り・作者の語り手の印。5.10・5.14）
+      // 製品と同じ書き添え（主人公でない語り手の場面の断り・作者の語り手の印）
       ...extractNarratorNotesFor(chunk, stored.workNarrator, stored.people),
     }),
   };

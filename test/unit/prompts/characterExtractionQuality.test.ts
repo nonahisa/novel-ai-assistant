@@ -153,8 +153,8 @@ describe("登場人物抽出の品質ゲート", () => {
     // 版が変わるとキャッシュが無効になり、次回の抽出でAIを呼び直す。
     // 5.12で呼称の区分と一人称の説明を足し、一人称を必須にした（作者の裁定 2026-10-26）。
     // 5.13で一人称を必須から外した（5.12 の測り比べで別名が押し出されたため）。
-    // 5.14で作者の指定の語り手（印のある話だけ）を書き添えた（2026-12-06）。
-    expect(CHARACTER_EXTRACT_VERSION).toBe("5.14");
+    // 作者の指定の語り手（2026-12-06）は版を上げず、鍵の印の指紋で分ける。
+    expect(CHARACTER_EXTRACT_VERSION).toBe("5.13");
     expect(CHARACTER_EXTRACT_SCHEMA.properties.characters.items.properties)
       .toHaveProperty("entityType");
     expect(CHARACTER_EXTRACT_SCHEMA.properties.characters.items.required)

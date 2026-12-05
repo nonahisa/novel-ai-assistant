@@ -82,13 +82,12 @@ import type { MarkedNarratorNote } from "../core/narratorMark";
 // 5.13: 一人称を必須から外した（説明と検算は残す）。5.12 の測り比べで、26b の別名が
 //      3回とも減ったため（必須が任意の欄を押し出したとみた）。頼みの本文は 5.12 と同じだが、
 //      スキーマの意味が変わるので上げる（5.12 の答えがキャッシュから返らないように）
-// 5.14: 作者が付けた地の文の語り手の印（`Character.narrates`。作者の答え 2026-12-06。
-//      設計書6.5.9）のある作品で、その話に印が掛かるチャンクに【地の文の語り手（作者の指定）】を
-//      書き添える（「地の文の一人称「僕」は○○（第3話〜第10話）。この人物として読み取って
-//      ください。」）。名乗らない語り手が「僕」「主人公」で返って網に掛かるのを、推測でなく
-//      確定で防ぐため。印の無い作品・印の掛からない話のチャンクでは 5.13 と1文字も同じ。
-//      写しは `isMeaningfulValue` が落とす（「この人物として読み取って」「地の文の一人称「」）
-export const CHARACTER_EXTRACT_VERSION = "5.14";
+//      （2026-12-06）作者が付けた地の文の語り手の印（`Character.narrates`。設計書6.5.9）の
+//      掛かる話のチャンクだけ【地の文の語り手（作者の指定）】を書き添える。**版は上げない**——
+//      印の無い作品の頼み方は1文字も変わらず、上げると全作品が読み直しになる（クラウドでは
+//      料金がかかる）。印のある作品は鍵の印の指紋（`promptVersionWithNarratorMarks`）で分ける
+//      （設計書6.10.6 の語り手の欄と同じ作法）。写しは `isMeaningfulValue` が落とす
+export const CHARACTER_EXTRACT_VERSION = "5.13";
 
 /**
  * 送るときの温度。本文から拾うだけだが、書きぶりの揺れを少しだけ許す。
@@ -137,7 +136,7 @@ export function foreignNarratorSentences(note: ForeignNarratorNote): string[] {
 }
 
 /**
- * 作者が付けた語り手の印を、頼み方に書き添える文（5.14。設計書6.5.9）。1人につき1文。
+ * 作者が付けた語り手の印を、頼み方に書き添える文（2026-12-06。設計書6.5.9。版は 5.13 のまま）。1人につき1文。
  * 範囲が「すべての話」なら括弧を付けない。指示の言葉が値として返ってくる前提で、
  * 写しは `isMeaningfulValue` が落とす
  */
@@ -160,8 +159,8 @@ export interface CharacterExtractInput {
    */
   foreignNarrator?: ForeignNarratorNote | null;
   /**
-   * 作者が付けた語り手の印（5.14。`markedNarratorNotesFor`）。空・省略なら頼み方は
-   * 5.13 と1文字も変わらない
+   * 作者が付けた語り手の印（2026-12-06。`markedNarratorNotesFor`）。空・省略なら頼み方は
+   * これまでと1文字も変わらない
    */
   markedNarrators?: readonly MarkedNarratorNote[] | null;
   /** 既知の能力名。同一能力の判定に使う */

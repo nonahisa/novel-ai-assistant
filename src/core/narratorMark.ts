@@ -189,7 +189,7 @@ export function chunkChapters(chunk: {
   return chapters;
 }
 
-/** 抽出（P-04a 5.14）へ渡す、作者の印の語り手1人ぶん */
+/** 抽出（P-04a）へ渡す、作者の印の語り手1人ぶん */
 export interface MarkedNarratorNote {
   firstPerson: string;
   name: string;
