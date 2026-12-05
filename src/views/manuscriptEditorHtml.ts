@@ -715,18 +715,50 @@ body.vertical #compose .ellipsis {
    2026-12-06「字の間を詰めて直す」）。Mac の標準の書体（ヒラギノ角ゴ ProN・
    Hiragino Sans・ヒラギノ明朝 ProN・Osaka・ヒラギノ丸ゴ ProN）は、横でも縦でも
    「――」の字の境目に字送りの約6〜13%の切れ目が出る（Mac の写真。30画素の
-   線に2〜4画素）。詰める量はこの変数1つで、組む側（composeDashFit）が
-   印の span へ「字送りを詰める」と「詰めた分を末尾の余白で返す」の両方を
-   この変数で書く——後ろの字の位置（行の長さ）は動かない。
-   0.14em は、いちばん広い切れ目（約13%）を埋めて少し重なる量。
-   **字送りの指定は span の style へ CSSOM で入れる**（この画面の CSP は
-   style 属性を許さないので、setAttribute("style") は効かない）。 */
+   線に2〜4画素）。
+
+   3つを組み合わせる（本数 n・詰める量 t。t は単位の無い数で、em に掛けて使う）：
+   - 字の間を詰める：letter-spacing を -t em（最後の字の後ろにも付く）
+   - 場所（後ろの字の位置）を戻す：末尾の余白を n×t em。印の幅は n em のまま
+   - 線の長さを戻す：印を inline-block にして、字の進む向きにだけ
+     n ÷ (n − (n−1)×t) 倍に伸ばす。詰めたあとの線は、最初の字の頭から最後の字の
+     終わりまで n − (n−1)×t 字ぶんなので、伸ばすとちょうど n 字ぶんになる。
+     伸ばすのは字の進む向きだけなので線の太さは変わらない。transform は場所を
+     動かさないので、後ろの字の位置は余白で保たれる
+   伸ばしをかけないと、線が (n−1)×t 字ぶん短くなり、線のあとに空きが出る
+   （4本・0.14 で 0.42 字。もとから繋がるメイリオでも見えた）。
+
+   t は 0.14：いちばん広い切れ目（約13%）を埋めて少し重なる量。伸ばすと
+   重なりも同じ倍率で伸びるので、埋まったまま残る。
+
+   本数は組む側（composeDashFit）が印へ --novelai-dash-count として入れ、
+   目印に data-joined を付ける。1本には付けない（境目が無い）。
+   **style 属性は使わない**（この画面の CSP は style 属性を許さない。
+   CSSOM の setProperty は通る）。
+
+   **inline-block の印は途中で折り返さない。** 行末に長い続きが来ると、
+   印ごと次の行へ送られる。 */
 #compose .dash {
   font-family: var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
     var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN"), "Yu Mincho", "YuMincho",
     "Hiragino Mincho ProN", "MS Mincho", serif;
   letter-spacing: 0;
-  --novelai-dash-tighten: 0.14em;
+  --novelai-dash-tighten: 0.14;
+}
+#compose .dash[data-joined] {
+  display: inline-block;
+  letter-spacing: calc(-1em * var(--novelai-dash-tighten));
+  padding-inline-end: calc(1em * var(--novelai-dash-count) * var(--novelai-dash-tighten));
+  transform: scaleX(calc(var(--novelai-dash-count) /
+    (var(--novelai-dash-count) - (var(--novelai-dash-count) - 1) * var(--novelai-dash-tighten))));
+  transform-origin: left center;
+}
+/* 縦書きは字が上から下へ進むので、伸ばすのは縦（scaleY）、起点は上。
+   回転は付けない（和文書体の縦用の字形がそのまま立つ。上の但し書き） */
+body.vertical #compose .dash[data-joined] {
+  transform: scaleY(calc(var(--novelai-dash-count) /
+    (var(--novelai-dash-count) - (var(--novelai-dash-count) - 1) * var(--novelai-dash-tighten))));
+  transform-origin: center top;
 }
 /* **半角数字の縦中横**（作者の依頼、2026-09-12
    「半角数字1、2文字は縦書き時縦中横にしてほしい。3文字以降は現行通り」）。
@@ -6706,21 +6738,15 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
   }
 
   /**
-   * 続くダッシュの字の間を詰めて線を重ね、詰めた分を印の末尾の余白で返す
-   * （作者の答え、2026-12-06「字の間を詰めて直す」。CSS の #compose .dash の
-   * 但し書き）。
+   * 続くダッシュの字の間を詰めて線を重ね、場所と線の長さは元へ戻す
+   * （作者の答え、2026-12-06「字の間を詰めて直す」。式は CSS の
+   * #compose .dash[data-joined] にあり、ここは本数を渡すだけ）。
    *
-   * 字送りを詰める指定（letter-spacing）は**最後の字の後ろにも付く**ので、
-   * 印の幅は本数×詰める量だけ縮む。その分を padding-inline-end で返すと、
-   * **後ろの字の位置は直す前と同じ**になる（縦書きでも、どちらも字の進む
-   * 向きに効く）。
+   * **1本のときは何も付けない。** 境目が無いので埋める切れ目も無い。
    *
-   * **1本のときは何も付けない。** 境目が無いので埋める切れ目も無く、
-   * 付ければカーソルの位置（印の中の末尾と印の後ろ）が余白の分だけ離れる。
-   *
-   * **style は CSSOM で入れる**（CSP が style 属性を許さない）。
-   * class も data-src も触らないので、印の判定（composeMarkIsStale）と
-   * 直列化（中の文字を拾う経路）は変わらない。
+   * 本数は CSSOM（style.setProperty）で入れる——この画面の CSP は
+   * style 属性を許さない。class も data-src も触らないので、印の判定
+   * （composeMarkIsStale）と直列化（中の文字を拾う経路）は変わらない。
    *
    * 打って本数が変わったら、composeUnwrapStaleMarks が数え直して付け直す
    * （3本の印に2本分の余白のままだと、後ろの字がずれる）。
@@ -6729,14 +6755,11 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
     const style = span.style;
     if (!style || !style.setProperty) return;
     if (count >= 2) {
-      style.setProperty("letter-spacing", "calc(-1 * var(--novelai-dash-tighten))");
-      style.setProperty(
-        "padding-inline-end",
-        "calc(" + count + " * var(--novelai-dash-tighten))"
-      );
+      span.setAttribute("data-joined", "");
+      style.setProperty("--novelai-dash-count", String(count));
     } else {
-      style.removeProperty("letter-spacing");
-      style.removeProperty("padding-inline-end");
+      if (span.removeAttribute) span.removeAttribute("data-joined");
+      style.removeProperty("--novelai-dash-count");
     }
   }
 

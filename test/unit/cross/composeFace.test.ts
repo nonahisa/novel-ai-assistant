@@ -65,6 +65,7 @@ interface FakeNode {
   attributes?: Record<string, string>;
   getAttribute?(name: string): string | null;
   setAttribute?(name: string, value: string): void;
+  removeAttribute?(name: string): void;
   appendChild?(child: FakeNode): FakeNode;
   /** CSSOM で入れた style（ダッシュの詰め。CSP が style 属性を許さないため） */
   style?: {
@@ -93,6 +94,9 @@ function element(
     },
     setAttribute(key: string, value: string) {
       (node.attributes as Record<string, string>)[key] = value;
+    },
+    removeAttribute(key: string) {
+      delete (node.attributes as Record<string, string>)[key];
     },
     appendChild(child: FakeNode) {
       node.childNodes.push(child);
@@ -872,19 +876,19 @@ describe("組み立てたDOMの形", () => {
    * 続くダッシュの字の間を詰める（作者の答え、2026-12-06「字の間を詰めて直す」）。
    *
    * Mac の標準の書体は「――」の字の境目に切れ目が出る。字送りを詰めて線を
-   * 重ね、**詰めた分（本数×詰める量）を印の末尾の余白で返す**——後ろの字の
-   * 位置は変わらない。量は CSS の変数1つ（--novelai-dash-tighten）で、
-   * 組む側はその変数を読む式だけを書く。
+   * 重ね、詰めた分を末尾の余白で返し、線は字の進む向きに伸ばして元の長さへ
+   * 戻す（式は CSS の #compose .dash[data-joined]）。組む側が渡すのは
+   * **本数と目印だけ**。
    */
-  it("続くダッシュは、本数に応じて詰めて末尾の余白で返す", () => {
+  it("続くダッシュは、本数と目印を印へ渡す", () => {
     for (const count of [2, 4]) {
       const run = DASH_BAR.repeat(count);
       const dash = build("あ" + run + "い").childNodes[0].childNodes[1];
+      // class は "dash" のまま（印の判定と逃がしは class を名前で見る）
       expect(dash.getAttribute?.("class")).toBe("dash");
-      expect(dash.style?.props).toEqual({
-        "letter-spacing": "calc(-1 * var(--novelai-dash-tighten))",
-        "padding-inline-end": "calc(" + count + " * var(--novelai-dash-tighten))",
-      });
+      expect(dash.getAttribute?.("data-joined")).toBe("");
+      expect(dash.getAttribute?.("data-src")).toBeNull();
+      expect(dash.style?.props).toEqual({ "--novelai-dash-count": String(count) });
       // **字は変わらない**（style は見た目だけ。直列化は中の文字を拾う）
       expect(dash.childNodes[0].nodeValue).toBe(run);
       expect(round("あ" + run + "い")).toBe("あ" + run + "い");
@@ -901,6 +905,7 @@ describe("組み立てたDOMの形", () => {
     for (const char of [DASH_EM, DASH_BAR]) {
       const dash = build("あ" + char + "い").childNodes[0].childNodes[1];
       expect(dash.getAttribute?.("class")).toBe("dash");
+      expect(dash.getAttribute?.("data-joined")).toBeNull();
       expect(dash.style?.props).toEqual({});
       expect(round("あ" + char + "い")).toBe("あ" + char + "い");
     }
@@ -910,9 +915,7 @@ describe("組み立てたDOMの形", () => {
   it("混ざった続きも本数どおりに詰める", () => {
     const run = DASH_EM + DASH_BAR + DASH_EM;
     const dash = build(run).childNodes[0].childNodes[0];
-    expect(dash.style?.props["padding-inline-end"]).toBe(
-      "calc(3 * var(--novelai-dash-tighten))"
-    );
+    expect(dash.style?.props["--novelai-dash-count"]).toBe("3");
     expect(round(run)).toBe(run);
   });
 
@@ -1505,17 +1508,27 @@ describe("画面の約束", () => {
     }
 
     expect(block("#compose .dash")).toContain('"Yu Mincho"');
-    // 縦書き向けの規則そのものを置かない
-    expect(html).not.toContain("body.vertical #compose .dash");
+    // 縦書きで回す規則は置かない（縦書き向けは、続きを縦に伸ばす規則だけ）
+    expect(html).not.toContain("body.vertical #compose .dash {");
     // **字送りを広げない**（続きは1つの span なので、letter-spacing が
     // 効くと印の中で隙間が開く。作者の実機報告、2026-09-22）
     expect(block("#compose .dash")).toContain("letter-spacing: 0");
-    // 詰める量は変数1つ。組む側の式（composeDashFit）がこの名前を読む
-    expect(block("#compose .dash")).toMatch(/--novelai-dash-tighten: [0-9.]+em;/);
-    expect(html).toContain("calc(-1 * var(--novelai-dash-tighten))");
-    // **縦書きの規則は分けない**（letter-spacing も padding-inline-end も
-    // 字の進む向きに効くので、縦でも同じ指定で詰まる）
-    expect(html).not.toContain("body.vertical #compose .dash");
+    // 詰める量は変数1つ（単位の無い数。em に掛けて使う）
+    expect(block("#compose .dash")).toMatch(/--novelai-dash-tighten: 0\.[0-9]+;/);
+    // 2本以上の印：詰める・余白で返す・字の進む向きにだけ伸ばす
+    const joined = block("#compose .dash[data-joined]");
+    expect(joined).toContain("display: inline-block");
+    expect(joined).toContain("letter-spacing: calc(-1em * var(--novelai-dash-tighten))");
+    expect(joined).toContain(
+      "padding-inline-end: calc(1em * var(--novelai-dash-count) * var(--novelai-dash-tighten))"
+    );
+    expect(joined).toContain("transform: scaleX(");
+    expect(joined).toContain("transform-origin: left center");
+    // 縦書きは縦に伸ばし、起点は上。回さない
+    const vertical = block("body.vertical #compose .dash[data-joined]");
+    expect(vertical).toContain("transform: scaleY(");
+    expect(vertical).toContain("transform-origin: center top");
+    expect(vertical).not.toContain("rotate");
   });
 
   /**

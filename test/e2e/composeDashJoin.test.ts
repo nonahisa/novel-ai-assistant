@@ -1,21 +1,25 @@
 /**
- * 続くダッシュ「――」の字の間を詰めて線を重ね、行の長さは変えない
+ * 続くダッシュ「――」の字の間を詰めて線を重ね、場所も線の長さも変えない
  * （作者の答え 2026-12-06「字の間を詰めて直す」。設計書6.34.5）。
  *
  * Mac の標準の書体（ヒラギノ角ゴ ProN など）は、「――」の字の境目ごとに
  * 字送りの約6〜13%の切れ目が出た（Windows のメイリオでは繋がっている）。
- * 原稿エディターは、2本以上続くダッシュの印（span.dash）の中の字送りを詰め、
- * 詰めた分を印の末尾の余白で返す。
+ * 原稿エディターは、2本以上続くダッシュの印（span.dash[data-joined]）を inline-block にして
+ * 字送りを詰め、詰めた分を末尾の余白で返し、線を字の進む向きにだけ伸ばして元の長さへ戻す。
  *
  * 見張ること（横書きと縦書きの両方）：
- * 1. 印の中の隣り合うダッシュは、字送りが1字ぶんより詰まっている（＝字の箱が重なる）
- * 2. 印のあとの字の位置は、詰めを外したとき（直す前の組み方）と同じ（行の長さが変わらない）
- * 3. 1本だけのダッシュには何も付けない
- * 4. 印の中でダッシュを打ち足すと、余白が本数どおりに付け直され、後ろの字は動かない。ファイルの字はそのまま
+ * 1. 印の中の隣り合うダッシュは、伸ばす前の字送りが1字ぶんより詰まっている（＝線が重なる）
+ * 2. 線の長さは元どおり（最初の字の頭から最後の字の終わりまで 本数×1字）
+ * 3. 印のあとの字の位置は、詰めを外したとき（直す前の組み方）と同じ
+ * 4. 印は前の字と同じ行（列）のまん中にある（縦書きで横へずれない）
+ * 5. 1本だけのダッシュには何も付けない
+ * 6. 印の中でダッシュを打ち足すと本数が付け直され、線の長さと後ろの字は保たれる
+ * 7. 矢印で印を越えて打った字は印の外へ入り、選択は印をまたいで字どおりに取れる。ファイルの字はそのまま
+ * 8. 長い続きは途中で折り返さない（inline-block。行末に来たら印ごと次の行へ送られる）
  *
- * 環境変数 `NOVELAI_DASH_LOOK_DIR` があれば、詰める前と後の「――」の拡大写真（3倍）をそこへ残す。
- * 「詰める前」は、印から詰めの指定（style）を外した組み方——直す前の版と同じ見た目になる
- * （直す前との違いは、この指定と、それが読む CSS の変数だけ）。
+ * 環境変数 `NOVELAI_DASH_LOOK_DIR` があれば、詰める前と後の「――」の拡大写真（3倍）と、
+ * 折り返しの段落の写真をそこへ残す。「詰める前」は、印から目印と本数を外した組み方
+ * ——直す前の版と同じ見た目になる（直す前との違いは、この2つと、それを読む CSS だけ）。
  */
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
@@ -33,17 +37,33 @@ const BAR = String.fromCodePoint(0x2015);
 const TWO = "主従の悪だくみが始まった" + BAR.repeat(2) + "と思った。";
 const FOUR = "そして" + BAR.repeat(4) + "静かになった。";
 const ONE = "ひとつ" + BAR + "だけ。";
+/** 折り返しを見る段落：字数を1つずつずらして続きを並べ、どれかが行末に掛かるようにする */
+const WRAP = Array.from({ length: 12 }, (_, i) => "あ".repeat(5 + i) + BAR.repeat(6)).join("") + "おわり。";
 
-interface DashFacts {
-  /** 印ごと：中の字の本数・字送り（隣の字の頭どうしの差）・字の大きさ・印のあとの字の頭 */
-  runs: { text: string; steps: number[]; fontSize: number; nextStart: number | null; padding: string; spacing: string }[];
+interface DashRun {
+  text: string;
+  joined: boolean;
+  count: string;
+  /** 伸ばす前の字送り（隣の字の頭どうしの差を、伸ばした倍率で割り戻したもの） */
+  steps: number[];
+  fontSize: number;
+  /** 字の進む向きに伸ばした倍率（伸ばしていなければ 1） */
+  scale: number;
+  /** 線の長さ：最初の字の頭から、最後の字の頭＋1字×倍率まで */
+  inkLength: number;
+  nextStart: number | null;
+  /** 印の最初の字の中ほどと、前の字の中ほどの、字の進む向きと直角のずれ */
+  crossOffset: number | null;
+  /** 最初の字と最後の字が同じ行（列）にあるか */
+  oneRow: boolean;
 }
 
 /** 印（span.dash）の中の字と、印のあとの字の位置を測る（縦書きは上から下へ） */
-async function measureDashes(frame: Frame): Promise<DashFacts> {
+async function measureDashes(frame: Frame): Promise<{ runs: DashRun[] }> {
   return frame.evaluate(() => {
     const vertical = document.body.classList.contains("vertical");
     const head = (rect: DOMRect): number => (vertical ? rect.top : rect.left);
+    const cross = (rect: DOMRect): number => (vertical ? rect.left + rect.width / 2 : rect.top + rect.height / 2);
     const charRect = (node: Node, i: number): DOMRect => {
       const range = document.createRange();
       range.setStart(node, i);
@@ -55,49 +75,65 @@ async function measureDashes(frame: Frame): Promise<DashFacts> {
       const node = span.firstChild;
       if (!node || node.nodeType !== Node.TEXT_NODE) continue;
       const text = node.nodeValue ?? "";
-      const heads: number[] = [];
-      for (let i = 0; i < text.length; i++) heads.push(head(charRect(node, i)));
+      const fontSize = parseFloat(getComputedStyle(span).fontSize);
+      const transform = getComputedStyle(span).transform;
+      let scale = 1;
+      if (transform && transform !== "none") {
+        const m = new DOMMatrixReadOnly(transform);
+        scale = vertical ? m.d : m.a;
+      }
+      const rects: DOMRect[] = [];
+      for (let i = 0; i < text.length; i++) rects.push(charRect(node, i));
       const steps: number[] = [];
-      for (let i = 1; i < heads.length; i++) steps.push(heads[i] - heads[i - 1]);
-      // 印のすぐあとの字（同じ段落の次のテキスト）
+      for (let i = 1; i < rects.length; i++) steps.push((head(rects[i]) - head(rects[i - 1])) / scale);
+      const inkLength =
+        rects.length > 0 ? head(rects[rects.length - 1]) + fontSize * scale - head(rects[0]) : 0;
       let nextStart: number | null = null;
       const after = span.nextSibling;
       if (after && after.nodeType === Node.TEXT_NODE && (after.nodeValue ?? "").length > 0) {
         nextStart = head(charRect(after, 0));
       }
+      let crossOffset: number | null = null;
+      const before = span.previousSibling;
+      if (before && before.nodeType === Node.TEXT_NODE && (before.nodeValue ?? "").length > 0 && rects.length > 0) {
+        crossOffset = cross(rects[0]) - cross(charRect(before, (before.nodeValue ?? "").length - 1));
+      }
+      const oneRow =
+        rects.length === 0 || Math.abs(cross(rects[0]) - cross(rects[rects.length - 1])) < fontSize / 2;
       runs.push({
         text,
+        joined: span.hasAttribute("data-joined"),
+        count: span.style.getPropertyValue("--novelai-dash-count"),
         steps,
-        fontSize: parseFloat(getComputedStyle(span).fontSize),
+        fontSize,
+        scale,
+        inkLength,
         nextStart,
-        padding: span.style.getPropertyValue("padding-inline-end"),
-        spacing: span.style.getPropertyValue("letter-spacing"),
+        crossOffset,
+        oneRow,
       });
     }
     return { runs };
   });
 }
 
-/** 印から詰めの指定を外す／戻す（直す前の組み方と比べるため。CSSOM なので CSP に掛からない） */
+/** 印から目印と本数を外す／戻す（直す前の組み方と比べるため。CSSOM なので CSP に掛からない） */
 async function setDashFit(frame: Frame, on: boolean): Promise<void> {
   await frame.evaluate((enable) => {
-    const w = window as unknown as { __dashSaved?: [string, string][] };
+    const w = window as unknown as { __dashSaved?: string[] };
     const spans = Array.from(document.querySelectorAll("#compose span.dash")) as HTMLElement[];
     if (!enable) {
-      w.__dashSaved = spans.map((span) => [
-        span.style.getPropertyValue("letter-spacing"),
-        span.style.getPropertyValue("padding-inline-end"),
-      ]);
+      w.__dashSaved = spans.map((span) => span.style.getPropertyValue("--novelai-dash-count"));
       for (const span of spans) {
-        span.style.removeProperty("letter-spacing");
-        span.style.removeProperty("padding-inline-end");
+        span.removeAttribute("data-joined");
+        span.style.removeProperty("--novelai-dash-count");
       }
     } else {
       const saved = w.__dashSaved ?? [];
       spans.forEach((span, i) => {
-        const [spacing, padding] = saved[i] ?? ["", ""];
-        if (spacing) span.style.setProperty("letter-spacing", spacing);
-        if (padding) span.style.setProperty("padding-inline-end", padding);
+        if (!saved[i]) return;
+        span.setAttribute("data-joined", "");
+        span.style.setProperty("--novelai-dash-count", saved[i]);
       });
     }
     // 組み直しを済ませてから測る
@@ -112,12 +148,12 @@ async function setDashFit(frame: Frame, on: boolean): Promise<void> {
  * 替えても中は1倍のまま描かれた。そこで**撮るあいだだけ、その段落を transform で3倍にする**
  * （transform は組み方を動かさず、字は拡大した大きさで描き直される）。撮ったら外す。
  */
-async function saveLook(page: Page, frame: Frame, name: string): Promise<void> {
+async function saveLook(page: Page, frame: Frame, name: string, limit: number): Promise<void> {
   const dir = process.env.NOVELAI_DASH_LOOK_DIR;
   if (!dir) return;
   await mkdir(dir, { recursive: true });
   const spans = frame.locator("#compose span.dash");
-  const count = await spans.count();
+  const count = Math.min(limit, await spans.count());
   for (let i = 0; i < count; i++) {
     const fontSize = await spans.nth(i).evaluate((span) => {
       const line = span.closest("#compose > *") as HTMLElement | null;
@@ -156,35 +192,48 @@ async function saveLook(page: Page, frame: Frame, name: string): Promise<void> {
   }
 }
 
+/** 折り返しの段落（4行目）の写真（1倍）。置き場が無ければ撮らない */
+async function saveWrapLook(frame: Frame, name: string): Promise<void> {
+  const dir = process.env.NOVELAI_DASH_LOOK_DIR;
+  if (!dir) return;
+  await mkdir(dir, { recursive: true });
+  await frame.locator("#compose > *").nth(3).screenshot({ path: path.join(dir, `${name}.png`) });
+}
+
 for (const vertical of [false, true]) {
   const face = vertical ? "縦書き" : "横書き";
 
-  test(`${face}：続くダッシュは字の間を詰めて重なり、後ろの字の位置は変わらない`, async () => {
+  test(`${face}：続くダッシュは字の間を詰めて重なり、線の長さと後ろの字の位置は変わらない`, async () => {
     await withVsCode(
       `ダッシュの詰め（${face}）`,
-      [{ name: EPISODE, text: `${TWO}\n${FOUR}\n${ONE}\n` }],
+      [{ name: EPISODE, text: `${TWO}\n${FOUR}\n${ONE}\n${WRAP}\n` }],
       async (session) => {
-        let frame = await openEpisode(session.page, EPISODE, "静かになった");
-        if (vertical) frame = await turnVertical(session, "静かになった");
+        let frame = await openEpisode(session.page, EPISODE, "おわり");
+        if (vertical) frame = await turnVertical(session, "おわり");
         const tag = vertical ? "縦" : "横";
 
         const fitted = await measureDashes(frame);
-        await saveLook(session.page, frame, `後_${tag}`);
+        await saveLook(session.page, frame, `後_${tag}`, 3);
+        await saveWrapLook(frame, `後_${tag}_折り返し`);
         await setDashFit(frame, false);
         const plain = await measureDashes(frame);
-        await saveLook(session.page, frame, `前_${tag}`);
+        await saveLook(session.page, frame, `前_${tag}`, 3);
+        await saveWrapLook(frame, `前_${tag}_折り返し`);
         await setDashFit(frame, true);
 
-        const detail = JSON.stringify({ fitted, plain });
-        expect(fitted.runs.map((run) => run.text.length), detail).toEqual([2, 4, 1]);
-        for (const [index, run] of fitted.runs.entries()) {
+        const detail = JSON.stringify({ fitted: fitted.runs.slice(0, 3), plain: plain.runs.slice(0, 3) });
+        expect(fitted.runs.slice(0, 3).map((run) => run.text.length), detail).toEqual([2, 4, 1]);
+        for (const [index, run] of fitted.runs.slice(0, 3).entries()) {
           const before = plain.runs[index];
           if (run.text.length === 1) {
-            // 1本は境目が無いので詰めない
-            expect(run.padding + run.spacing, detail).toBe("");
+            // 5. 1本は境目が無いので詰めない
+            expect(run.joined || run.count !== "", detail).toBe(false);
+            expect(run.scale, detail).toBe(1);
             continue;
           }
-          // 1. 字送りが1字ぶんより詰まっている（ダッシュの線は字の幅いっぱいなので、詰めた分だけ重なる）
+          expect(run.joined, detail).toBe(true);
+          expect(run.count, detail).toBe(String(run.text.length));
+          // 1. 伸ばす前の字送りが1字ぶんより詰まっている（線は字の幅いっぱいなので、詰めた分だけ重なる）
           for (const step of run.steps) {
             expect(step, `字送りが詰まっていません ${detail}`).toBeLessThanOrEqual(run.fontSize * 0.95);
           }
@@ -192,12 +241,48 @@ for (const vertical of [false, true]) {
           for (const step of before.steps) {
             expect(Math.abs(step - before.fontSize), `詰める前の字送りが1字ぶんでありません ${detail}`).toBeLessThan(1);
           }
-          // 2. 印のあとの字の位置は、詰める前と同じ
+          // 2. 線の長さは元どおり（本数×1字）
+          expect(
+            Math.abs(run.inkLength - run.text.length * run.fontSize),
+            `線の長さが本数×1字でありません ${detail}`
+          ).toBeLessThan(1);
+          // 3. 印のあとの字の位置は、詰める前と同じ
           expect(run.nextStart, detail).not.toBeNull();
           expect(Math.abs((run.nextStart ?? 0) - (before.nextStart ?? 0)), `後ろの字がずれました ${detail}`).toBeLessThan(0.6);
+          // 4. 印は前の字と同じ行（列）のまん中にある（縦書きで横へずれない）
+          expect(Math.abs(run.crossOffset ?? 99), `印が行（列）のまん中からずれました ${detail}`).toBeLessThan(1.5);
+        }
+        // 8. 長い続きは途中で折り返さない
+        const wrapRuns = fitted.runs.slice(3);
+        expect(wrapRuns.length).toBe(12);
+        for (const run of wrapRuns) {
+          expect(run.oneRow, `続きの途中で折り返しました ${JSON.stringify(run)}`).toBe(true);
         }
 
-        // 4. 印の中でダッシュを打ち足す（2本→3本）。余白が付け直され、後ろの字は動かない
+        // 7. 選択は印をまたいで字どおりに取れる
+        const selected = await frame.evaluate(() => {
+          const line = document.querySelector("#compose")?.children[1];
+          const first = line?.firstChild;
+          const dash = line?.querySelector("span.dash");
+          const after = dash?.nextSibling;
+          if (!first || !after) return "（段落が見つかりません）";
+          const range = document.createRange();
+          range.setStart(first, 1);
+          range.setEnd(after, 1);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+          return selection?.toString() ?? "";
+        });
+        expect(selected).toBe("して" + BAR.repeat(4) + "静");
+
+        // 7. 矢印で4本の印を越えてから打つ。字は印の外へ入る
+        await placeCaretAfter(frame, "そして");
+        const forward = vertical ? "ArrowDown" : "ArrowRight";
+        for (let i = 0; i < 5; i++) await session.page.keyboard.press(forward);
+        await session.page.keyboard.insertText("ん");
+
+        // 6. 2本の印の中でダッシュを打ち足す（2本→3本）。本数が付け直され、後ろの字は動かない
         // 印の中は1つのテキストなので、最初のダッシュ1本の直後（＝2本の印の真ん中）へ置く
         await placeCaretAfter(frame, BAR);
         await session.page.keyboard.insertText(BAR);
@@ -208,21 +293,31 @@ for (const vertical of [false, true]) {
         );
         const grown = await measureDashes(frame);
         const three = grown.runs.find((run) => run.text === BAR.repeat(3));
-        expect(three?.padding, JSON.stringify(grown)).toContain("3 *");
+        expect(three?.count, JSON.stringify(grown.runs.slice(0, 3))).toBe("3");
+        expect(Math.abs((three?.inkLength ?? 0) - 3 * (three?.fontSize ?? 0)), JSON.stringify(three)).toBeLessThan(1);
         await setDashFit(frame, false);
         const grownPlain = await measureDashes(frame);
         await setDashFit(frame, true);
         const threePlain = grownPlain.runs.find((run) => run.text === BAR.repeat(3));
         expect(
           Math.abs((three?.nextStart ?? 0) - (threePlain?.nextStart ?? 0)),
-          `打ち足したあと後ろの字がずれました ${JSON.stringify({ grown, grownPlain })}`
+          `打ち足したあと後ろの字がずれました ${JSON.stringify({ three, threePlain })}`
         ).toBeLessThan(0.6);
+        // 4本の印は崩れていない（矢印のあとに打った字が入り込んでいない）
+        const four = grown.runs.find((run) => run.text === BAR.repeat(4));
+        expect(four, `4本の印に字が入り込みました ${JSON.stringify(grown.runs.slice(0, 3))}`).toBeDefined();
 
         // 字はそのまま本文へ戻る（詰めは見た目だけ）
         const file = path.join(session.manuscriptFolder, EPISODE);
         await saveAndSettle(session.page, file, EPISODE);
         const saved = (await readFileWhenPresent(file)).replace(/\r\n/g, "\n");
-        expect(saved).toBe(`${TWO.replace(BAR.repeat(2), BAR.repeat(3))}\n${FOUR}\n${ONE}\n`);
+        const lines = saved.split("\n");
+        expect(lines[0]).toBe(TWO.replace(BAR.repeat(2), BAR.repeat(3)));
+        // 矢印で越えた先：印のあとに入り、4本の続きは割れない（何字先へ動くかは
+        // 印を越える逃がしの作りで変わるので、印より後ろであることだけを見る）
+        expect(lines[1].replace("ん", ""), saved).toBe(FOUR);
+        expect(lines[1].indexOf("ん"), saved).toBeGreaterThan(("そして" + BAR.repeat(4)).length - 1);
+        expect(lines.slice(2).join("\n")).toBe(`${ONE}\n${WRAP}\n`);
       },
       VERTICAL_LAUNCH
     );
