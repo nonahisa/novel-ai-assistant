@@ -49,7 +49,7 @@ export type ScopeFeature =
   | "proofread"
   | "foreshadow"
   | "deviation"
-  // 異字同訓（設計書6.9.5）。推敲の仲間だが、控えの時刻は推敲と分ける
+  // 異字同訓（設計書6.9.4）。推敲の仲間だが、控えの時刻は推敲と分ける
   | "ijiDokun";
 
 interface ScopeFeatureSpec {

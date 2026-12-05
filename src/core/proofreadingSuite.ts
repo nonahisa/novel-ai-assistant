@@ -125,7 +125,7 @@ export const CHECK_FEATURES: readonly ProofreadingCheck[] = [
   },
   {
     /*
-      異字同訓（設計書6.9.5）。推敲の隣に並べ、まとめ実行で選べる観点にする。
+      異字同訓（設計書6.9.4）。推敲の隣に並べ、まとめ実行で選べる観点にする。
       **はじめは選ばない**（`DEFAULT_PROOFREADING_CHECK_IDS` に入れない）——
       実モデルでの見逃し・誤検出をまだ測っていない
     */

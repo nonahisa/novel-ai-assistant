@@ -26,7 +26,7 @@ import { ollamaGenerate } from "./ollama";
 import { runByRunner, validateWith, type RunnerKind } from "./run";
 
 /**
- * 異字同訓（P-55。設計書6.9.5）を外から呼ぶ。**測定の台本（`scripts/measure.mjs`）が
+ * 異字同訓（P-55。設計書6.9.4）を外から呼ぶ。**測定の台本（`scripts/measure.mjs`）が
  * 製品と同じ道で回すための口**でもある（CLAUDE.md の失敗5）。
  *
  * 1話（`filePath`）ずつ見る。1段目（機械）で拾った文を `IJI_DOKUN_BATCH_SIZE` 件ずつ

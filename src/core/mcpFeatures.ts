@@ -24,7 +24,7 @@
 export const FEATURE_NAMES = [
   "typo",
   "proofread",
-  // 異字同訓（P-55。設計書6.9.5）。推敲の仲間なので推敲の隣
+  // 異字同訓（P-55。設計書6.9.4）。推敲の仲間なので推敲の隣
   "ijiDokun",
   "notation",
   "contradiction",

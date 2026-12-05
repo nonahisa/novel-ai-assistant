@@ -48,7 +48,7 @@ import { withAiTurnProgress } from "./aiTurn";
 import { localAiDestinationLine } from "./localAiDestination";
 
 /**
- * 異字同訓の使い分けの提案（設計書6.9.5、P-55）。
+ * 異字同訓の使い分けの提案（設計書6.9.4、P-55）。
  *
  * 1段目（機械）が本文から組の字を送り仮名つきで拾い、2段目（AI）がその文と
  * 組の要点だけを読んで「使い分け例が示す字」を答え、検算（コード）を通ったものを
@@ -175,9 +175,9 @@ export async function checkIjiDokun(
 
   const located = await collectCandidates(work, options.filePaths);
   if (located.length === 0) {
-    void vscode.window.showInformationMessage(
-      "使い分けを確かめる語（異字同訓）が本文にありませんでした。"
-    );
+    // 知らせは出さない。呼ぶ側の完了の知らせが「指摘 0件」と言う（まとめ実行の途中で
+    // 窓を出して止めない）
+    log.step("異字同訓：使い分けを確かめる語が本文にありませんでした（AI は呼んでいません）");
     return {
       issues: [],
       candidateCount: 0,

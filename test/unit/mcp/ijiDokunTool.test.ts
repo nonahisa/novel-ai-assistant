@@ -10,7 +10,7 @@ import { filePathOfChunkId } from "../../../scripts/measureScoring.mjs";
 import { IJI_DOKUN_SOURCE_URL } from "../../../src/core/ijiDokunTable";
 
 /**
- * 異字同訓の外からの口（設計書6.9.5、P-55）。測定の台本が製品と同じ道で回せることを
+ * 異字同訓の外からの口（設計書6.9.4、P-55）。測定の台本が製品と同じ道で回せることを
  * 見る。AI は呼ばない（runner: claude はプロンプトを返すだけ。答えは手で書く）。
  */
 

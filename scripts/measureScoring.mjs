@@ -61,7 +61,7 @@ export const GENERATE_TOOL = "ollama.generate";
 
 export const FEATURES = [
   "proofread",
-  // 異字同訓（P-55。設計書6.9.5）。台は test/fixtures/seeded/ijiDokun
+  // 異字同訓（P-55。設計書6.9.4）。台は test/fixtures/seeded/ijiDokun
   "ijiDokun",
   "typo",
   "notation",

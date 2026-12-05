@@ -409,7 +409,7 @@ describe("AIの印", () => {
         "novelai.openTargetReader",
         "novelai.checkTypos",
         "novelai.checkProofread",
-        // 異字同訓（設計書6.9.5）。拾った文を推敲の割当のAIへ送る
+        // 異字同訓（設計書6.9.4）。拾った文を推敲の割当のAIへ送る
         "novelai.checkIjiDokun",
         "novelai.checkContradictions",
         // 矛盾検知のもう1つの道（設計書6.88）。抽出はローカルの小さい

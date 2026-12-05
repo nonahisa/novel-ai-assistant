@@ -391,7 +391,7 @@ import type { SettingsKind } from "./core/settingsSummary";
 import { checkFactContradictions } from "./features/checkFactContradictions";
 import { restoreDismissedTravelDistances } from "./features/restoreDismissedTravelDistances";
 import { checkProofread } from "./features/checkProofread";
-// 異字同訓の使い分けの提案（設計書6.9.5、P-55）
+// 異字同訓の使い分けの提案（設計書6.9.4、P-55）
 import { checkIjiDokun } from "./features/checkIjiDokun";
 import { checkDeviations } from "./features/checkDeviations";
 // 単話プロットのAI判定2種（P-27・P-28。設計書6.36.3）
@@ -8378,7 +8378,7 @@ export async function activate(
   );
 
   /*
-    異字同訓の使い分けの提案（設計書6.9.5、P-55）。推敲の仲間なので、推敲の
+    異字同訓の使い分けの提案（設計書6.9.4、P-55）。推敲の仲間なので、推敲の
     すぐ後に置く。結果は提案パネルの分類「異字同訓」に並び、本文は［適用］を
     押したときだけ書き換わる（提案パネルの既存の道）
   */
