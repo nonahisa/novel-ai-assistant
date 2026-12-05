@@ -221,7 +221,25 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   title = "";
   placeholder: string | undefined;
   ignoreFocusOut = false;
-  items: readonly T[] = [];
+  /** 確かめ中の印（`views/loadingPicker.ts` が先に窓を開いて立てる） */
+  busy = false;
+  matchOnDescription = false;
+  /** `show` を呼んだか（窓が出たか） */
+  shown = false;
+  /**
+   * いま選ばれている行（矢印で動く印）。本物は行を差し替えると先頭へ戻るので、ここも
+   * 行を入れたら先頭にする（`items` の代入で）。テスト側は `moveActive` で矢印を写す
+   */
+  activeItems: readonly T[] = [];
+  private itemsValue: readonly T[] = [];
+  get items(): readonly T[] {
+    return this.itemsValue;
+  }
+  set items(value: readonly T[]) {
+    this.itemsValue = value;
+    const first = value.find((item) => item.kind !== -1);
+    this.activeItems = first ? [first] : [];
+  }
   buttons: readonly unknown[] = [];
   selectedItems: readonly T[] = [];
   disposed = false;
@@ -229,13 +247,17 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   private readonly acceptEmitter = new StubEmitter<void>();
   private readonly hideEmitter = new StubEmitter<void>();
   private readonly buttonEmitter = new StubEmitter<unknown>();
+  private readonly activeEmitter = new StubEmitter<readonly T[]>();
 
+  onDidChangeActive = this.activeEmitter.event;
   onDidAccept = this.acceptEmitter.event;
   onDidHide = this.hideEmitter.event;
   onDidTriggerButton = this.buttonEmitter.event;
 
   // 本物は画面を出すだけ。テストは accept / hide / triggerButton を呼んで進める
-  show(): void {}
+  show(): void {
+    this.shown = true;
+  }
 
   hide(): void {
     this.hideEmitter.fire();
@@ -243,6 +265,12 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
 
   dispose(): void {
     this.disposed = true;
+  }
+
+  /** テスト側から「矢印でこの行へ動かした」ことにする */
+  moveActive(item: T): void {
+    this.activeItems = [item];
+    this.activeEmitter.fire([item]);
   }
 
   /** テスト側から「この項目を選んで確定した」ことにする */

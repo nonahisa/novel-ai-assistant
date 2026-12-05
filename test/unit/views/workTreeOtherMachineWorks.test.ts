@@ -131,6 +131,42 @@ describe("ほかの機械の作品", () => {
     expect(nodes.at(-1)?.type).toBe("otherMachineWorksHeader");
   });
 
+  test("読み終える前でもありそうなら、見出しを先に出し、下に「確かめています…」の1行を置く。この機械の作品の行は先に出る", async () => {
+    let checking = true;
+    let rows: SyncedWork[] = [];
+    const others = { ...source(() => rows), isChecking: () => checking };
+    const { provider, nodes } = await root([work], others);
+    expect(nodes.map((node) => node.type)).toEqual(["work", "otherMachineWorksHeader"]);
+    const header = nodes[1];
+    expect(provider.getTreeItem(header).label).toBe("ほかの機械の作品");
+    // 見出しは開いた形のまま（中身が替わっても開き方が変わらないように）
+    expect(provider.getTreeItem(header).collapsibleState).toBe(2);
+    const waiting = await provider.getChildren(header);
+    expect(waiting.map((node) => provider.getTreeItem(node).label)).toEqual(["確かめています…"]);
+
+    // 読み終えたら、同じ見出しの下を実際の行に替える（一覧を丸ごと描き直さない）
+    const fired: unknown[] = [];
+    provider.onDidChangeTreeData((value) => fired.push(value));
+    checking = false;
+    rows = [betsu];
+    others.emitter.fire();
+    expect(fired).toEqual([header]);
+    const children = await provider.getChildren(header);
+    expect(children.map((node) => provider.getTreeItem(node).label)).toEqual(["別の機械の作品"]);
+  });
+
+  test("確かめ終えて無かったら、見出しごと消す", async () => {
+    let checking = true;
+    const others = { ...source(() => []), isChecking: () => checking };
+    const { provider } = await root([work], others);
+    const fired: unknown[] = [];
+    provider.onDidChangeTreeData((value) => fired.push(value));
+    checking = false;
+    others.emitter.fire();
+    expect(fired).toEqual([undefined]);
+    expect((await provider.getChildren()).map((node) => node.type)).toEqual(["work"]);
+  });
+
   test("取り寄せて行が無くなったら、一覧を描き直して見出しを消す", async () => {
     let rows = [betsu];
     const others = source(() => rows);

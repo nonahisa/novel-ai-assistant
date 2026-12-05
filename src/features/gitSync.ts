@@ -85,9 +85,12 @@ import {
   buildGitSyncMenuEntries,
   CHOOSE_TEXT_TO_KEEP,
   describePulledButConflicted,
+  describeSyncMenuChecking,
   describeSyncMenuStatus,
+  gitSyncLogEntry,
   gitSyncMenuTitle,
 } from "../core/gitSyncMenuText";
+import { showLoadingPicker } from "../views/loadingPicker";
 import {
   conflictFixHint,
   IDENTITY_MISSING_HINT,
@@ -265,6 +268,15 @@ const FILE_CHANGE_NOTICE_THRESHOLD = 5;
  * 1文字ごとに `git status` を走らせると、書いている最中に負荷がかかる。
  */
 const FOLDER_REFRESH_DEBOUNCE_MS = 2000;
+
+/** 確かめ中の札の文（`setChecking`） */
+export const SYNC_CHECKING_STATUS_TEXT = "$(sync~spin) 同期を確かめています…";
+
+/** 確かめている間、警告の札の後ろに添える文（警告は隠さない） */
+export const SYNC_CHECKING_SUFFIX = "（確かめています…）";
+
+/** 確かめ中の札を出すまで待つ時間。すぐ終わる点検で札をちらつかせない */
+export const SYNC_CHECKING_SHOW_DELAY_MS = 1000;
 
 /**
  * 兄弟の新しい読みに負けた作品を、その場で読み直す回数の上限（2026-10-15）。
@@ -502,9 +514,11 @@ export class GitSyncMonitor implements vscode.Disposable {
     if (this.ownsFolderWatchHub) this.folderWatchHub.dispose();
     for (const timer of this.folderRefreshTimers.values()) clearTimeout(timer);
     this.folderRefreshTimers.clear();
+    if (this.checkingTimer) clearTimeout(this.checkingTimer);
     this.changed.dispose();
     this.filesChanged.dispose();
     this.repositoryChanged.dispose();
+    this.checkingChanged.dispose();
   }
 
   /**
@@ -652,6 +666,52 @@ export class GitSyncMonitor implements vscode.Disposable {
 
   statusFor(workId: string): GitSyncStatus | undefined {
     return this.statuses.get(workId);
+  }
+
+  /** 確かめ中の札を出しているか（`setChecking`。書庫の見出しも同じ印を見る） */
+  private checkingShown = false;
+  private checkingTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly checkingChanged = new vscode.EventEmitter<void>();
+  /**
+   * 確かめ中の札を出した・下ろしたとき（書庫の見出しの描き直しに使う）。
+   *
+   * **`onDidChange` とは分ける。** `onDidChange` の受け手の1つ（未送信の印の付け直し
+   * `refreshUnsentMark`）は、状態がまだ無いと「送り残しなし」と読んで印を消す。
+   * 点検の最中に撃つと、前回の「送らずに閉じた」印を消してしまう
+   */
+  readonly onDidChangeChecking = this.checkingChanged.event;
+
+  /**
+   * 開いたときの点検が走っているあいだ、札に「確かめています」を出す（`extension.ts`）。
+   *
+   * **少し待ってから出す。** 同期を使わない作者では点検がすぐ終わるので、出すと
+   * 起動のたびに札が一瞬ちらつく。待つ間に終われば何も出さない。
+   * 点検の順序・排他（`isSyncBusy`・`whileOperating`）には関わらない。表示だけ
+   */
+  setChecking(checking: boolean): void {
+    if (this.checkingTimer) {
+      clearTimeout(this.checkingTimer);
+      this.checkingTimer = undefined;
+    }
+    if (checking) {
+      if (this.checkingShown) return;
+      this.checkingTimer = setTimeout(() => {
+        this.checkingTimer = undefined;
+        this.checkingShown = true;
+        this.updateStatusBar();
+        this.checkingChanged.fire();
+      }, SYNC_CHECKING_SHOW_DELAY_MS);
+      return;
+    }
+    if (!this.checkingShown) return;
+    this.checkingShown = false;
+    this.updateStatusBar();
+    this.checkingChanged.fire();
+  }
+
+  /** 確かめ中の札を出しているか */
+  isChecking(): boolean {
+    return this.checkingShown;
   }
 
   /**
@@ -2026,12 +2086,27 @@ ${reason}`
     // 置き場ごとに1回だけ数える所を、テストで見張れるようにするため。
     // ここに残すのは、画面へ当てる（色・ホバー・出す／隠す）ところだけ
     const text = describeSyncStatusBar(warnings);
+    /*
+      **確かめている間は、そう出す**（作者の要望 2026-12-05。設計書6.15.1）。
+      これまでは開いたときの点検が終わるまで札が隠れたままで、「確かめ中」と
+      「異常なし」が同じ見た目だった。押したときの行き先は変えない（保存・同期）。
+      **警告は隠さない**（原稿が外へ届いていないことの知らせは、確かめの最中でも消さない）。
+      控えに警告があれば警告のまま文の後ろに「（確かめています…）」を添え、
+      「同期を確かめています…」だけを出すのは警告が無いときに限る
+    */
     if (!text) {
+      if (this.checkingShown) {
+        this.statusBar.text = SYNC_CHECKING_STATUS_TEXT;
+        this.statusBar.backgroundColor = undefined;
+        this.statusBar.tooltip = "GitHub との同期の状態を確かめています";
+        this.statusBar.show();
+        return;
+      }
       this.statusBar.hide();
       return;
     }
 
-    this.statusBar.text = text;
+    this.statusBar.text = this.checkingShown ? `${text}${SYNC_CHECKING_SUFFIX}` : text;
     this.statusBar.backgroundColor = new vscode.ThemeColor(
       "statusBarItem.warningBackground"
     );
@@ -2041,6 +2116,7 @@ ${reason}`
         "",
         ...warnings.map(({ work, status }) => describeForTooltip(work, status)),
         "",
+        ...(this.checkingShown ? ["いまの状態を確かめています。", ""] : []),
         "押すと操作を選べます。",
       ].join("\n")
     );
@@ -2203,39 +2279,84 @@ export async function showGitSyncActions(
   monitor: GitSyncMonitor,
   work: WorkEntry
 ): Promise<void> {
-  const status = await monitor.refresh(work, { fetch: true, notify: false });
-  const items: Array<vscode.QuickPickItem & { action: string }> = [];
-
-  // まだ同期を始めていない作品には、次の一手を先頭に出す。
-  // 状態を伝えるだけでは、作者はそこから抜け出せない
-  const setup = nextSetupStep(status);
-  if (setup) {
-    items.push({ ...setup, action: "setup" });
-  }
-
-  // **文は作者の裁定「案A」（2026-10-13 夜）。** 開発の言葉（main・分かれています・
-  // 衝突・退避の枝・未コミット・リモート／ローカル）を出さない。文と並びは
-  // `core/gitSyncMenuText.ts`（単体テストで文を見張る）。
-  //
-  // **送れるなら「保存してそろえる」を先頭に置く**（作者の報告、2026-10-10。設計書6.15.1）。
-  // 置き場1つだけを記録して送る道は持たない——記録→取り込み→送信の手順を
-  // 2つ持つと片方だけ直して食い違うので、既存の「保存・同期」へ渡す。
-  // 記録する手段（履歴に残す）は、GitHubを使わない作者には唯一の使い道になる
-  items.push(
-    ...buildGitSyncMenuEntries(status, {
-      canSaveAndSync: canSaveAndSync(status),
-      canRecord: canRecordChanges(status),
-    })
+  type MenuItem = vscode.QuickPickItem & { action: string };
+  /*
+    **一覧は GitHub の様子を取りに行くのを待たずに開く**（作者の要望 2026-12-05。設計書6.15.1）。
+    取りに行くのは最大30秒（`core/git.ts`）で、その間は押しても何も起きないように見えていた。
+    取りに行くのは窓と並べて走らせ、窓を閉じても止めない——読んだ結果は見張りの控えに入り、
+    ステータスバーの札と一覧の印の更新に使われる
+  */
+  const previous = monitor.statusFor(work.id);
+  const reading = monitor.refresh(work, { fetch: true, notify: false }).catch(
+    (error: unknown): GitSyncStatus => {
+      logFailure("同期の一覧を開くときの状態の確かめ", {
+        作品: work.title,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+      return { kind: "failed", detail: "状態を読めませんでした" };
+    }
   );
+  /** 取りに行ったあとの状態。**届くまでは undefined**（その間に出す行は状態に依らない） */
+  let status: GitSyncStatus | undefined;
 
-  const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-    title: gitSyncMenuTitle(work.title),
-    placeHolder: describeSyncMenuStatus(status),
-    // **ほかの窓へ移っても閉じない**（実機確認リスト「0.102.7 の画面の見直し」の
-    // 【不具合】、2026-10-13 夜）。そろえる流れの入口なので、選ぶ画面と同じにそろえる
-    ignoreFocusOut: true,
-  });
-  if (!picked || !("action" in picked)) return;
+  const picked = await showLoadingPicker<MenuItem>(
+    {
+      title: gitSyncMenuTitle(work.title),
+      placeholder: describeSyncMenuChecking(previous),
+      /*
+        **確かめている間に出すのは［記録を見る］と「取りやめる」だけ。**［取り込む］［送る］・
+        保存・同期・履歴に残す・準備の一手は、どれも取りに行ったあとの状態で決まる。
+        前回の控えで出すと、分かれたことに気づかないまま押させてしまう（原稿を守る決まり）
+      */
+      items: [gitSyncLogEntry()],
+      busy: true,
+      // **ほかの窓へ移っても閉じない**（実機確認リスト「0.102.7 の画面の見直し」の
+      // 【不具合】、2026-10-13 夜）。そろえる流れの入口なので、選ぶ画面と同じにそろえる
+      ignoreFocusOut: true,
+    },
+    async (picker) => {
+      const read = await reading;
+      status = read;
+      picker.update({
+        items: buildMenuItems(read),
+        busy: false,
+        placeholder: describeSyncMenuStatus(read),
+      });
+    }
+  );
+  if (!picked) return;
+  if (picked.action === "log") {
+    showLog();
+    return;
+  }
+  // ここへ来る行は、状態が届いて並べ直したあとにしか出ていない
+  if (!status) return;
+
+  function buildMenuItems(read: GitSyncStatus): MenuItem[] {
+    const items: MenuItem[] = [];
+    // まだ同期を始めていない作品には、次の一手を先頭に出す。
+    // 状態を伝えるだけでは、作者はそこから抜け出せない
+    const setup = nextSetupStep(read);
+    if (setup) {
+      items.push({ ...setup, action: "setup" });
+    }
+
+    // **文は作者の裁定「案A」（2026-10-13 夜）。** 開発の言葉（main・分かれています・
+    // 衝突・退避の枝・未コミット・リモート／ローカル）を出さない。文と並びは
+    // `core/gitSyncMenuText.ts`（単体テストで文を見張る）。
+    //
+    // **送れるなら「保存してそろえる」を先頭に置く**（作者の報告、2026-10-10。設計書6.15.1）。
+    // 置き場1つだけを記録して送る道は持たない——記録→取り込み→送信の手順を
+    // 2つ持つと片方だけ直して食い違うので、既存の「保存・同期」へ渡す。
+    // 記録する手段（履歴に残す）は、GitHubを使わない作者には唯一の使い道になる
+    items.push(
+      ...buildGitSyncMenuEntries(read, {
+        canSaveAndSync: canSaveAndSync(read),
+        canRecord: canRecordChanges(read),
+      })
+    );
+    return items;
+  }
 
   if (picked.action === "saveAndSync") {
     await vscode.commands.executeCommand("novelai.saveAndSync");

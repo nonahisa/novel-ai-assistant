@@ -117,6 +117,33 @@ export function describeSyncMenuStatus(status: GitSyncStatus): string {
 }
 
 /**
+ * GitHub の様子を取りに行っている間の、一覧の薄い字（作者の要望 2026-12-05）。
+ *
+ * 一覧は取りに行くのを待たずに開くので、その間は「確かめています」と、見張りが
+ * 持っている直近の状態を短く添える。**添えるのは前回の読みで、いまの状態ではない**
+ * ——だから［取り込む］［送る］などの行はこの間は出さない（呼び手の `showGitSyncActions`）。
+ */
+export function describeSyncMenuChecking(previous: GitSyncStatus | undefined): string {
+  const head = "GitHub の様子を確かめています…";
+  const last = previous ? shortSyncState(previous) : undefined;
+  return last ? `${head}（前回の状態：${last}）` : head;
+}
+
+/** 前回の状態を短く（開発の言葉を使わない。数は一覧の文と同じ呼び方） */
+function shortSyncState(status: GitSyncStatus): string | undefined {
+  if (status.kind !== "tracked") {
+    // 準備がまだ・確かめられなかった等は、一覧の文がもともと短い
+    return status.kind === "failed" ? undefined : describeSyncMenuStatus(status);
+  }
+  const parts: string[] = [];
+  if (status.behind > 0) parts.push(`GitHub から来る分 ${status.behind}件`);
+  if (status.ahead > 0) parts.push(`送る分 ${status.ahead}件`);
+  if (status.unmerged > 0) parts.push(`どちらを残すか決まっていない原稿 ${status.unmerged}件`);
+  if (status.dirty > 0) parts.push(`履歴に残していない分 ${status.dirty}件`);
+  return parts.length > 0 ? parts.join("・") : "そろっていました";
+}
+
+/**
  * 同じ所を両方で直したものの数。**調べられなかったことは、そう書く**
  * （古い git では数えられない。0件と嘘をつかない）。
  */
@@ -213,11 +240,19 @@ export function buildGitSyncMenuEntries(
     detail: "GitHub の様子を取りに行き、いまの状態を知らせます。",
     action: "refresh",
   });
-  entries.push({
+  entries.push(gitSyncLogEntry());
+  return entries;
+}
+
+/**
+ * ［記録を見る］。状態に依らないので、GitHub の様子を確かめている間も出しておける
+ * （`describeSyncMenuChecking` の間に出すのはこれと「取りやめる」だけ）
+ */
+export function gitSyncLogEntry(): GitSyncMenuEntry {
+  return {
     label: "$(output) 記録を見る",
     description: "",
     detail: "そろえるのに失敗した理由は、ここに残しています。",
     action: "log",
-  });
-  return entries;
+  };
 }

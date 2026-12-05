@@ -11,8 +11,7 @@ import {
 // 記録は出力チャンネルだけに出す（`addWorkFromGithub.ts` と同じ）
 import { logFailure } from "../core/logger";
 import { withProgress } from "../views/progress";
-import { cancelItem, isCancelItem } from "../views/dialogs";
-import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { showLoadingPicker } from "../views/loadingPicker";
 
 /**
  * 「GitHubから作品を追加」で、作者のリポジトリを一覧から選ぶ（設計書5.5.11.2）。
@@ -63,49 +62,84 @@ export function setRepoPickerTokenSourceForTests(
 }
 
 export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPickResult> {
-  const loaded = await Promise.resolve(
-    withProgress("GitHub のリポジトリを読んでいます…", () => withTimeout(loadChoices(deps)))
+  const startedAt = Date.now();
+  /*
+    **鍵は窓を出す前に確かめる。** 鍵が無い機械（つないでいない）では一覧の窓を出さずに
+    URL を貼る形へ進む——開いてすぐ閉じる窓を見せない（E2E `addWorkFromGithubOffline`）。
+    gh の鍵を借りる道は外のプロセスを待つので、これまでと同じく上限と進捗の表示を付ける
+  */
+  const token = await Promise.resolve(
+    withProgress("GitHub のリポジトリを読んでいます…", () =>
+      withTimeout((deps.token ?? peekGithubToken)(), LIST_TIMEOUT_MS)
+    )
   ).catch((error: unknown) => {
     logFailure("GitHub のリポジトリの一覧", {
       詳細: error instanceof Error ? error.message : String(error),
     });
     return undefined;
   });
-  if (!loaded) return { kind: "paste" };
-  const { repos, localKeys, token } = loaded;
-  if (repos.length === 0) return { kind: "paste" };
+  if (!token) return { kind: "paste" };
 
   type RepoItem = vscode.QuickPickItem & { repo?: GithubRepoSummary; paste?: true };
-  const items: RepoItem[] = [
-    { label: PASTE_LABEL, paste: true },
-    { label: "", kind: vscode.QuickPickItemKind.Separator },
-    ...repos.map((repo): RepoItem => ({
-      label: `${repo.owner}/${repo.name}`,
-      ...(deps.presentLabel && localKeys.has(repositoryKey(repo))
-        ? { description: deps.presentLabel }
-        : {}),
-      repo,
-    })),
-    { label: "", kind: vscode.QuickPickItemKind.Separator },
-  ];
-  const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-    title: deps.title ?? "GitHubから作品を取り寄せる",
-    placeHolder: "リポジトリを選んでください",
-    matchOnDescription: true,
-    ignoreFocusOut: true,
-  });
-  if (!picked || isCancelItem(picked)) return { kind: "cancel" };
-  if ("paste" in picked && picked.paste) return { kind: "paste" };
-  return "repo" in picked && picked.repo
-    ? { kind: "repo", repo: picked.repo, token }
-    : { kind: "cancel" };
+  const pasteItem: RepoItem = { label: PASTE_LABEL, paste: true };
+
+  /*
+    **窓を先に開き、一覧が届いたら行を足す**（作者の要望 2026-12-05）。
+    ［URL を貼り付ける］は待たずに選べる（待ちの目的そのもの）。
+    取れなかったとき（時間切れ・失敗・1件も無い）は、これまでと同じく貼る形へ進む
+  */
+  const picked = await showLoadingPicker<RepoItem>(
+    {
+      title: deps.title ?? "GitHubから作品を取り寄せる",
+      placeholder: "GitHub のリポジトリを読んでいます…",
+      items: [pasteItem],
+      busy: true,
+      matchOnDescription: true,
+      ignoreFocusOut: true,
+    },
+    async (picker) => {
+      // 鍵の確かめに使った分も含めて、待つのは合わせて上限まで
+      const remaining = Math.max(0, LIST_TIMEOUT_MS - (Date.now() - startedAt));
+      const loaded = await withTimeout(loadChoices(deps, token), remaining).catch(
+        (error: unknown) => {
+          logFailure("GitHub のリポジトリの一覧", {
+            詳細: error instanceof Error ? error.message : String(error),
+          });
+          return undefined;
+        }
+      );
+      if (!loaded || loaded.repos.length === 0) {
+        picker.finish(pasteItem);
+        return;
+      }
+      const { repos, localKeys } = loaded;
+      picker.update({
+        busy: false,
+        placeholder: "リポジトリを選んでください",
+        items: [
+          pasteItem,
+          { label: "", kind: vscode.QuickPickItemKind.Separator },
+          ...repos.map((repo): RepoItem => ({
+            label: `${repo.owner}/${repo.name}`,
+            ...(deps.presentLabel && localKeys.has(repositoryKey(repo))
+              ? { description: deps.presentLabel }
+              : {}),
+            repo,
+          })),
+          { label: "", kind: vscode.QuickPickItemKind.Separator },
+        ],
+      });
+    }
+  );
+  if (!picked) return { kind: "cancel" };
+  if (picked.paste) return { kind: "paste" };
+  return picked.repo ? { kind: "repo", repo: picked.repo, token } : { kind: "cancel" };
 }
 
 async function loadChoices(
-  deps: RepoPickerDeps
-): Promise<{ repos: GithubRepoSummary[]; localKeys: Set<string>; token: string } | undefined> {
-  const token = await (deps.token ?? peekGithubToken)();
-  if (!token) return undefined;
+  deps: RepoPickerDeps,
+  token: string
+): Promise<{ repos: GithubRepoSummary[]; localKeys: Set<string> } | undefined> {
   const [list, localKeys] = await Promise.all([
     listGithubRepositories(token, deps.fetchImpl),
     (deps.localKeys ?? (async () => new Set<string>()))().catch(() => new Set<string>()),
@@ -114,7 +148,7 @@ async function loadChoices(
     logFailure("GitHub のリポジトリの一覧", { 詳細: list.detail });
     return undefined;
   }
-  return { repos: list.repos, localKeys, token };
+  return { repos: list.repos, localKeys };
 }
 
 /**
@@ -138,12 +172,12 @@ async function silentToken(): Promise<string | undefined> {
   return acquireGithubToken(false, { hasSession: async () => false });
 }
 
-function withTimeout<T>(promise: Promise<T>): Promise<T | undefined> {
+function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T | undefined> {
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       logFailure("GitHub のリポジトリの一覧", { 詳細: "時間内に返事がありませんでした" });
       resolve(undefined);
-    }, LIST_TIMEOUT_MS);
+    }, timeoutMs);
     promise.then(
       (value) => {
         clearTimeout(timer);

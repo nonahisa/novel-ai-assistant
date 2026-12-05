@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   cleanRemoteUrl,
   comparisonKey,
+  hasUnexplainedWorks,
   mergeLocalWorks,
   readSyncedWorkList,
   removeSyncedWork,
@@ -163,5 +164,40 @@ describe("読み込みと壊れた中身", () => {
   ])("%s は読めないと返す（空と扱い、書き戻さない）", (_label, value) => {
     const result = readSyncedWorkList(value);
     expect(result.ok).toBe(false);
+  });
+});
+
+describe("origin を読む前の見込み（hasUnexplainedWorks。作者の要望 2026-12-05）", () => {
+  const row = (title: string, name: string): SyncedWork => ({
+    title,
+    remoteUrl: `https://github.com/nonahisa/${name}`,
+    addedAt: "2026-11-01T00:00:00.000Z",
+  });
+
+  test("1台だけの作者（台帳の行がどれもこの機械の作品名）は false", () => {
+    // 台帳にはこの機械の作品も載る（mergeLocalWorks）。書庫は「◯◯ほかN作品」の1行
+    const ledger = mergeLocalWorks(
+      [],
+      [
+        { title: "星の海", remoteUrl: "https://github.com/nonahisa/hoshi" },
+        { title: "短編A", remoteUrl: "https://github.com/nonahisa/shoko" },
+        { title: "短編B", remoteUrl: "https://github.com/nonahisa/shoko" },
+      ],
+      "2026-11-01T00:00:00.000Z"
+    );
+    expect(ledger.map((work) => work.title)).toEqual(["星の海", "短編Aほか1作品"]);
+    expect(hasUnexplainedWorks(ledger, ["星の海", "短編A", "短編B"])).toBe(false);
+  });
+
+  test("この機械の作品名で説明のつかない行があれば true", () => {
+    expect(hasUnexplainedWorks([row("星の海", "hoshi"), row("別の機械の作品", "betsu")], ["星の海"])).toBe(true);
+    // 作品が0件の新しい機械
+    expect(hasUnexplainedWorks([row("星の海", "hoshi")], [])).toBe(true);
+    // 書庫の行でも、先頭の作品がこの機械に無ければ true
+    expect(hasUnexplainedWorks([row("長編ほか3作品", "shoko")], ["星の海"])).toBe(true);
+  });
+
+  test("台帳が空なら false", () => {
+    expect(hasUnexplainedWorks([], ["星の海"])).toBe(false);
   });
 });

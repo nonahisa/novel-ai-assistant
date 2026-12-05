@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import {
+  hasUnexplainedWorks,
   mergeLocalWorks,
   readSyncedWorkList,
   removeSyncedWork,
@@ -78,6 +79,11 @@ export class SyncedWorkList implements vscode.Disposable {
    * 「無い作品」を並べると、この機械にある作品まで一度「ほかの機械の作品」に出てしまう
    */
   private localRemotes: string[] | undefined;
+  /**
+   * 一度でも読みを終えたか（失敗も含む）。読めずに終わったときに「確かめています」を
+   * 出したままにしない
+   */
+  private readAttempted = false;
   private timer: ReturnType<typeof setTimeout> | undefined;
   private running: Promise<void> | undefined;
   private again = false;
@@ -92,6 +98,25 @@ export class SyncedWorkList implements vscode.Disposable {
     // 壊れていれば並べない（理由は読み直しのときにログへ出している）
     if (!read.ok) return [];
     return worksMissingHere(read.works, this.localRemotes);
+  }
+
+  /**
+   * この機械の作品を読み終える前で、ほかの機械の作品がありそうか（作者の要望 2026-12-05）。
+   *
+   * 起動から読み終えるまで（最大で約35秒）見出しも行も出ず、「無い」のか「まだ」なのかを
+   * 見分けられなかった。ありそうなら見出しを先に出し、下に「確かめています」を置く。
+   * **出すのは最初の読みが終わるまでだけ**（登録の変更で読み直すたびには出さない）。
+   * 1台だけの作者には出さない（`hasUnexplainedWorks`）。読めない台帳でも出さない
+   */
+  isChecking(): boolean {
+    if (!this.options.enabled() || this.localRemotes || this.readAttempted) return false;
+    const read = readSyncedWorkList(this.options.state.get<unknown>(SYNCED_WORKS_KEY));
+    if (!read.ok) return false;
+    const titles = this.options
+      .works()
+      .filter((work) => !work.joinedAsEditor)
+      .map((work) => work.title);
+    return hasUnexplainedWorks(read.works, titles);
   }
 
   /** 少し待ってから読み直す。続けて呼ばれたら最後の1回にまとめる */
@@ -134,10 +159,15 @@ export class SyncedWorkList implements vscode.Disposable {
 
   private async refreshOnce(): Promise<void> {
     if (!this.options.enabled()) return;
-    const local = await this.readLocalRemotes();
-    this.localRemotes = local.map((work) => work.remoteUrl);
-    await this.write((current) => mergeLocalWorks(current, local, this.now()));
-    this.changed.fire();
+    try {
+      const local = await this.readLocalRemotes();
+      this.localRemotes = local.map((work) => work.remoteUrl);
+      await this.write((current) => mergeLocalWorks(current, local, this.now()));
+    } finally {
+      // 書き戻しで落ちても、読み終えたことは一覧へ知らせる（「確かめています」を残さない）
+      this.readAttempted = true;
+      this.changed.fire();
+    }
   }
 
   /** ［一覧から除外］ */
