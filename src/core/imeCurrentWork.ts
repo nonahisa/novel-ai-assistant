@@ -429,7 +429,7 @@ export interface ImeNotationWord {
 /**
  * 核向けの辞書（計画書 3.5）。UTF-8・BOM 無し・LF・タブ区切り。
  *
- * 列は `表記 TAB 読み TAB 種類 TAB 本体の名前`（本体の名前は別名の行にだけ）。
+ * 列は `表記 TAB 読み TAB 種類 TAB 本体の名前`（本体の名前は別名の行にだけ）。設定資料の説明があれば5列目を空にして6列目に置く。
  * 語の選び方は IME 辞書出力と同じ `buildDictionary` の結果をそのまま受け取る
  * （写しを作らない）。ここで落とすのは、**タブ・改行を含む語**（その行が壊れる）と
  * **IME が捨てる長さ**の語だけ。
@@ -456,7 +456,16 @@ export function buildImeTsv(
     ) {
       continue;
     }
-    lines.push([entry.surface, entry.reading, entry.kind, base].join("\t"));
+    /*
+      **設定資料の説明は6列目**（IME の後継と取り決め 2026-12-06。作者の頼み「IMEの表示だと、
+      設定ファイルからも引っ張れるように」→「作品の設定資料から」）。IME は候補に迷っているときだけ
+      遅れて注に出す。5列目（回数）は空で置き、位置をずらさない。説明が無い行は今までの4列のまま。
+      入れるのは設定資料の要約・役割・説明から作った短い文（`note`）で、作者のメモ（authorNotes）は入れない
+    */
+    const note = imeNoteOf(entry.note);
+    lines.push(
+      (note ? [entry.surface, entry.reading, entry.kind, base, "", note] : [entry.surface, entry.reading, entry.kind, base]).join("\t")
+    );
     written.add(entry.surface);
   }
   // 作者が表記ゆれで選んだ揃える先（設計書6.8.9）。種類は notation、4列目は空。
@@ -487,6 +496,17 @@ export function buildImeTsv(
     lines.push([word.surface, word.reading, "frequent", "", String(word.count)].join("\t"));
   }
   return `${lines.join("\n")}\n`;
+}
+
+/** IME の候補の注に出す説明の上限（注は1行。IME の後継と取り決め 2026-12-06） */
+export const IME_TSV_NOTE_MAX_CHARS = 40;
+
+/** 6列目の説明：タブ・改行を空白に畳み、40字で切る。空なら空文字 */
+function imeNoteOf(note: string | undefined): string {
+  if (!note) return "";
+  const flat = note.replace(/\s+/g, " ").trim();
+  const chars = [...flat];
+  return chars.length <= IME_TSV_NOTE_MAX_CHARS ? flat : chars.slice(0, IME_TSV_NOTE_MAX_CHARS).join("");
 }
 
 /** 作者が外した語を除く（IME 辞書出力で外した語。作品ごとに globalState に覚えている） */

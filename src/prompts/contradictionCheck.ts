@@ -78,7 +78,12 @@ import type { NarratorHint } from "../core/narrator";
 //      【組織設定】【能力設定】の欄を、本文に名前が出たものがあるときだけ出す。
 //      出ない回の文面は 1.9 と1文字も変わらないが、出る回は答えが変わるので
 //      版を上げる（設定の指紋にも組織・能力を混ぜたので、どのみち作り直しになる）
-export const CONTRADICTION_CHECK_VERSION = "1.10";
+// 1.11: **場所の位置関係を材料に載せ、「場所」の観点で照らすよう書いた**
+//      （作者の指示 2026-09-17。設計書6.93.5、順3）。材料の【場所設定】に
+//      「位置関係: 港町の中／港の北／…」の行が出る（`describeLocation`）。
+//      観点「場所」を送る回は文面が変わるので版を上げる。関係どうしの食い違いは
+//      機械照合（6.93.4）が持つので、ここで訊くのは本文の移動・描写との食い違い
+export const CONTRADICTION_CHECK_VERSION = "1.11";
 
 /**
  * 口調の照らし方の指示（1.8）。**そのまま答えに返ってくる前提で置く**
@@ -97,6 +102,21 @@ export const SPEECH_INSTRUCTION_TEXTS: readonly string[] = [
   SPEECH_CHECK_ITEM,
   SPEECH_PRINCIPLE_NOTE,
   SPEECH_JUDGE_NOTE,
+];
+
+/**
+ * 観点「場所」に足した、位置関係の照らし方（1.11。設計書6.93.5）。
+ * 材料の【場所設定】の「位置関係」の行と、本文の移動・描写を照らさせる。
+ * **そのまま答えに返ってくる前提で置く**（口調の指示と同じ）。写しは
+ * `INSTRUCTION_ECHO_TEXTS` に入れて検算で落とす。
+ */
+export const LOCATION_RELATION_CHECK_ITEM =
+  "場所設定の「位置関係」と食い違う移動・描写がないか";
+
+/** 答えの欄が写しかどうかを見る、プロンプトに書いた指示の全部（口調・位置関係） */
+export const INSTRUCTION_ECHO_TEXTS: readonly string[] = [
+  ...SPEECH_INSTRUCTION_TEXTS,
+  LOCATION_RELATION_CHECK_ITEM,
 ];
 
 /**
@@ -203,7 +223,7 @@ const CHECK_ITEMS: Record<ContradictionCategory, string> = {
     "意図的に呼び方を変える演出は矛盾ではない",
   状態:
     "既に死亡・離脱した人物が登場していないか、負傷や状態変化が引き継がれているか",
-  場所: "地理関係、移動距離と所要時間、場所の描写が設定と一致するか",
+  場所: `地理関係、移動距離と所要時間、場所の描写が設定と一致するか。${LOCATION_RELATION_CHECK_ITEM}`,
   世界法則: "魔法や技術の制約・代償が、確立されたルールを破っていないか",
   時系列: "季節、時刻、経過日数、人物の年齢が矛盾していないか",
   既出情報: "以前の話で描かれた事実と食い違う記述がないか",

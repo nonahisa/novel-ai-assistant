@@ -38,6 +38,33 @@ describe("設定の指紋（矛盾検知のキャッシュ鍵）", () => {
     expect(after).toBe(before);
   });
 
+  test("場所の位置関係が変われば、指紋は変わる", () => {
+    // 位置関係は矛盾検知の材料に載る（設計書6.93.5）。指紋に効かないと、
+    // 関係を直しても古い答えがキャッシュから返る（実装ルール4）
+    const place = emptyLocation("loc_001", "月見坂");
+    const withRelation = {
+      ...place,
+      relations: [
+        {
+          kind: "direction" as const,
+          target: "港",
+          targetId: null,
+          value: "北",
+          chapters: [1],
+          evidence: null,
+          authorLocked: true,
+        },
+      ],
+    };
+    const print = (places: (typeof place)[]) =>
+      settingsFingerprint({ people: [], places, worldItems: [] });
+
+    expect(print([withRelation])).not.toBe(print([place]));
+    expect(
+      print([{ ...withRelation, relations: [{ ...withRelation.relations[0], value: "南" }] }])
+    ).not.toBe(print([withRelation]));
+  });
+
   test("人物の中身が変われば、指紋は変わる", () => {
     const village = fingerprintWith(character({ role: "村人" }));
     const hero = fingerprintWith(character({ role: "主人公" }));

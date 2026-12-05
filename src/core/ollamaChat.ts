@@ -152,6 +152,8 @@ export function isModelLoadFailure(detail: string): boolean {
     /llama-server process has terminated/i,
     /unable to load model/i,
     /requires more system memory/i,
+    // 起動の途中でメモリを取れなかった（2026-12-06、0.40.21 でモデルを替えた直後に再現）
+    /reported out-of-memory during startup/i,
   ].some((pattern) => pattern.test(detail));
 }
 

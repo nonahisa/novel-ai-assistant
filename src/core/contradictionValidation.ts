@@ -5,7 +5,7 @@ import { lineHoldingQuote } from "./relocateQuote";
 import { CHARACTER_AS_OF_FIELDS } from "./contradictionMaterial";
 import {
   CONTRADICTION_CATEGORIES,
-  SPEECH_INSTRUCTION_TEXTS,
+  INSTRUCTION_ECHO_TEXTS,
   type ContradictionCategory,
 } from "../prompts/contradictionCheck";
 
@@ -60,7 +60,7 @@ export interface RejectedContradiction {
 }
 
 /**
- * 答えの欄が、プロンプトに書いた口調の指示（1.8）の写しか。
+ * 答えの欄が、プロンプトに書いた口調の指示（1.8）・位置関係の指示（1.11）の写しか。
  *
  * **指示の言葉は、答えの中身として返ってくる**（CLAUDE.md「繰り返し起きた
  * 失敗」3番）。「台詞は、話している人物の設定の…と照らし合わせる」を
@@ -73,7 +73,7 @@ export interface RejectedContradiction {
 export function echoesInstruction(text: string): boolean {
   const field = normalizeForComparison(text);
   if (!field) return false;
-  return SPEECH_INSTRUCTION_TEXTS.some((instruction) => {
+  return INSTRUCTION_ECHO_TEXTS.some((instruction) => {
     const guide = normalizeForComparison(instruction);
     return field.includes(guide) || ([...field].length >= 8 && guide.includes(field));
   });

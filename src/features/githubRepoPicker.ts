@@ -12,6 +12,7 @@ import {
 import { logFailure } from "../core/logger";
 import { withProgress } from "../views/progress";
 import { showLoadingPicker } from "../views/loadingPicker";
+import { cancelItem, isCancelItem } from "../views/dialogs";
 
 /**
  * 「GitHubから作品を追加」で、作者のリポジトリを一覧から選ぶ（設計書5.5.11.2）。
@@ -19,6 +20,8 @@ import { showLoadingPicker } from "../views/loadingPicker";
  * - **鍵を新しく作らない・窓を新しく出さない。** VS Code の GitHub のサインインがあればその鍵
  *   （`silent`）、無ければ手元の VS Code だけ `gh` の鍵を借りる（`authorGithubLogin.ts` と同じ道。
  *   git を使う束なので動的 import。実装ルール7）
+ * - **ブラウザ版だけは、鍵が無ければ許可を求めるか URL を貼るかを訊く**（実機確認 84）。
+ *   silent だけでは許可を出す場所が作者に出ないため。手元の VS Code は黙って貼る形へ
  * - **つないでいない・一覧が取れない・1件も無いときは、黙って URL を貼る形へ戻る。**
  *   取れなかった理由はログにだけ残す（実装ルール5）
  * - 手元にもうある作品のリポジトリは、行の説明に印を付ける。選べなくはしない
@@ -42,7 +45,21 @@ export interface RepoPickerDeps {
   presentLabel?: string;
   /** 窓の題（省けば取り寄せの題） */
   title?: string;
+  /**
+   * 窓を出さない鍵が無いとき、許可を求めるか URL を貼るかを作者に選ばせるか。
+   * 省けばブラウザ版（`canRunProcesses()` が false）だけ選ばせる
+   */
+  askForSignIn?: boolean;
+  /** 許可を求めて取る鍵（VS Code の GitHub のサインインの窓を出す） */
+  requestToken?: () => Promise<string | undefined>;
 }
+
+/**
+ * GitHub の鍵の権限。silent で探すときと許可を求めるときで**必ず同じにする**——違うと、
+ * 許可を出してもらったあとも silent では見つからず、毎回選ぶ窓が出る。
+ * `core/gitSetup.ts` の `GITHUB_OAUTH_SCOPES` と同じ（あちらは Node の束なので写す）
+ */
+const REPO_SCOPES = ["repo"];
 
 /** 一覧を待つ上限。過ぎたら URL を貼る形へ戻る */
 const LIST_TIMEOUT_MS = 10_000;
@@ -62,13 +79,13 @@ export function setRepoPickerTokenSourceForTests(
 }
 
 export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPickResult> {
-  const startedAt = Date.now();
+  let startedAt = Date.now();
   /*
     **鍵は窓を出す前に確かめる。** 鍵が無い機械（つないでいない）では一覧の窓を出さずに
     URL を貼る形へ進む——開いてすぐ閉じる窓を見せない（E2E `addWorkFromGithubOffline`）。
     gh の鍵を借りる道は外のプロセスを待つので、これまでと同じく上限と進捗の表示を付ける
   */
-  const token = await Promise.resolve(
+  let token = await Promise.resolve(
     withProgress("GitHub のリポジトリを読んでいます…", () =>
       withTimeout((deps.token ?? peekGithubToken)(), LIST_TIMEOUT_MS)
     )
@@ -78,7 +95,30 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
     });
     return undefined;
   });
-  if (!token) return { kind: "paste" };
+  if (!token) {
+    /*
+      **ブラウザ版では、許可を求める道を作者に見せる**（実機確認 84、2026-12-06）。
+      silent で求めるだけでは VS Code は許可の窓も［信頼された拡張機能の管理］の行も出さず、
+      作者が許可を出す場所が無いまま毎回 URL の入力欄になった。ブラウザ版には gh の鍵を借りる道も無い。
+      手元の VS Code は今までどおり黙って貼る形へ（gh も VS Code のサインインも無い機械で
+      窓を挟まない。E2E `addWorkFromGithubOffline`）
+    */
+    if (!(deps.askForSignIn ?? !canRunProcesses())) return { kind: "paste" };
+    const choice = await askSignInOrPaste(deps.title);
+    if (choice === undefined) return { kind: "cancel" };
+    if (choice === "paste") return { kind: "paste" };
+    token = await (deps.requestToken ?? requestGithubToken)().catch((error: unknown) => {
+      // 断られた・窓を閉じた。どちらも URL を貼る形で続けられる
+      logFailure("GitHub の許可", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+      return undefined;
+    });
+    if (!token) return { kind: "paste" };
+    // 作者が選んだり許可したりしていた時間は、一覧を待つ上限に数えない
+    startedAt = Date.now();
+  }
+  const listToken = token;
 
   type RepoItem = vscode.QuickPickItem & { repo?: GithubRepoSummary; paste?: true };
   const pasteItem: RepoItem = { label: PASTE_LABEL, paste: true };
@@ -100,7 +140,7 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
     async (picker) => {
       // 鍵の確かめに使った分も含めて、待つのは合わせて上限まで
       const remaining = Math.max(0, LIST_TIMEOUT_MS - (Date.now() - startedAt));
-      const loaded = await withTimeout(loadChoices(deps, token), remaining).catch(
+      const loaded = await withTimeout(loadChoices(deps, listToken), remaining).catch(
         (error: unknown) => {
           logFailure("GitHub のリポジトリの一覧", {
             詳細: error instanceof Error ? error.message : String(error),
@@ -133,7 +173,7 @@ export async function pickGithubRepository(deps: RepoPickerDeps): Promise<RepoPi
   );
   if (!picked) return { kind: "cancel" };
   if (picked.paste) return { kind: "paste" };
-  return picked.repo ? { kind: "repo", repo: picked.repo, token } : { kind: "cancel" };
+  return picked.repo ? { kind: "repo", repo: picked.repo, token: listToken } : { kind: "cancel" };
 }
 
 async function loadChoices(
@@ -159,9 +199,36 @@ export function peekGithubToken(): Promise<string | undefined> {
   return (tokenSourceForTests ?? silentToken)();
 }
 
+const SIGN_IN_LABEL = "$(github) GitHub の一覧を使う（GitHub の許可を求める）";
+
+/** 許可を求めて一覧を使うか、URL を貼るか（閉じたら undefined） */
+async function askSignInOrPaste(title: string | undefined): Promise<"signIn" | "paste" | undefined> {
+  const picked = await vscode.window.showQuickPick(
+    [
+      { label: SIGN_IN_LABEL, choice: "signIn" as const },
+      { label: PASTE_LABEL, choice: "paste" as const },
+      cancelItem(),
+    ],
+    { title: title ?? "GitHubから作品を取り寄せる", ignoreFocusOut: true }
+  );
+  if (!picked || isCancelItem(picked) || !("choice" in picked)) return undefined;
+  return picked.choice;
+}
+
+/**
+ * 許可を求めて鍵を取る。VS Code の GitHub のサインインの窓が出る（断られたら投げる）。
+ * 一度許可すれば、次からは `silentToken` が窓を出さずに取れる
+ */
+async function requestGithubToken(): Promise<string | undefined> {
+  const session = await vscode.authentication.getSession("github", REPO_SCOPES, {
+    createIfNone: true,
+  });
+  return session?.accessToken;
+}
+
 async function silentToken(): Promise<string | undefined> {
   try {
-    const session = await vscode.authentication.getSession("github", ["repo"], { silent: true });
+    const session = await vscode.authentication.getSession("github", REPO_SCOPES, { silent: true });
     if (session?.accessToken) return session.accessToken;
   } catch {
     // サインインが確かめられないだけ。gh の道へ
