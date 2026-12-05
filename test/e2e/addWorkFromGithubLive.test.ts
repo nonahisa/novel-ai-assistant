@@ -26,7 +26,7 @@ import os from "node:os";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { pickFileInDialog } from "./support/importFlow";
-import { describeNotices, waitForNotice } from "./support/noticeRecord";
+import { describeNotices } from "./support/noticeRecord";
 import { answerInput, fillInput, waitForQuickInput } from "./support/quickInput";
 import { withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -38,6 +38,7 @@ import {
   quickPickRows,
   quickPickTitle,
   quickPickWidgetText,
+  statusBarTexts,
 } from "./support/workbenchDom";
 
 const LIVE = process.env.NOVELAI_E2E_LIVE_GITHUB === "1";
@@ -127,10 +128,13 @@ test.skipIf(!LIVE)(
           await answerInput(page, FOLDER);
           await waitForQuickInput(page, "作品名", 120_000);
           await answerInput(page, WORK_TITLE);
-          await waitForNotice(session, (text) => text.includes(`「${WORK_TITLE}」を取り寄せて登録しました`), "取り寄せて登録の知らせが出る", {
-            since,
-            timeoutMs: 30_000,
-          });
+          // 済みの知らせはステータスバーに出る（`notifyDone`）
+          const done = `「${WORK_TITLE}」を取り寄せて登録しました`;
+          await waitUntil(async () => (await statusBarTexts(page)).some((text) => text.includes(done)), "取り寄せて登録の知らせが出る", 60_000).catch(
+            async (error: unknown) => {
+              throw new Error(`${String(error)}（ステータスバー：${JSON.stringify(await statusBarTexts(page))}／${await describeNotices(session, since - 1_000)}）`);
+            }
+          );
 
           const destination = path.join(parent, FOLDER);
           expect(existsSync(path.join(destination, ".git")), "取り寄せたフォルダーが git の作品").toBe(true);
