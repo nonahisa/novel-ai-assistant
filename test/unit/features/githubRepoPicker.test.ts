@@ -3,25 +3,34 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 /**
  * 「GitHubから作品を追加」の一覧（設計書5.5.11.2）。つないでいれば一覧から選び、
  * つないでいない・取れないときは黙って URL を貼る形へ戻る。
+ *
+ * **窓は一覧を待たずに先に開く**（作者の要望 2026-12-05）。確かめ中の印（busy）と
+ * 「読んでいます」の薄い字を出し、［URL を貼り付ける］はすぐ選べる。一覧が届いたら行を足す。
+ * 鍵が無いと先に分かるときだけは、窓を出さない。
  */
 
-const showQuickPick = vi.fn();
-vi.mock("../../../src/views/pickerFocus", () => ({
-  showQuickPickKeepingFocus: (...args: unknown[]) => showQuickPick(...args),
-}));
 vi.mock("../../../src/views/progress", () => ({
   withProgress: (_title: string, task: () => unknown) => task(),
 }));
 const logFailure = vi.fn();
 vi.mock("../../../src/core/logger", () => ({
   logFailure: (...args: unknown[]) => logFailure(...args),
+  logStep: vi.fn(),
 }));
 
 import { pickGithubRepository } from "../../../src/features/githubRepoPicker";
 import { vfsRepositoryKeys } from "../../../src/features/addWorkFromGithubWeb";
 import type { RepoListFetch } from "../../../src/core/githubRepoList";
+import { lastQuickPick, resetLastQuickPick, type StubQuickPick } from "../support/vscodeStub";
 
-type Item = { label: string; description?: string; repo?: { name: string }; paste?: true };
+type Item = {
+  label: string;
+  description?: string;
+  repo?: { name: string };
+  paste?: true;
+  __cancel?: true;
+  kind?: number;
+};
 
 const twoRepos: RepoListFetch = async () => ({
   status: 200,
@@ -31,43 +40,88 @@ const twoRepos: RepoListFetch = async () => ({
   ],
 });
 
+/** 窓が開くまで待って、その窓を返す（窓は非同期の鍵の確かめのあとに開く） */
+async function openedPicker(): Promise<StubQuickPick<Item>> {
+  await vi.waitFor(() => expect(lastQuickPick?.shown).toBe(true));
+  return lastQuickPick as unknown as StubQuickPick<Item>;
+}
+
+/** 一覧が届いて行が足されるまで待つ */
+async function loadedPicker(): Promise<StubQuickPick<Item>> {
+  const picker = await openedPicker();
+  await vi.waitFor(() => expect(picker.busy).toBe(false));
+  return picker;
+}
+
 beforeEach(() => {
-  showQuickPick.mockReset();
   logFailure.mockReset();
+  resetLastQuickPick();
 });
 
 describe("pickGithubRepository", () => {
-  test("先頭に［URL を貼り付ける］、手元にあるリポジトリには印を付けて並べる", async () => {
-    showQuickPick.mockImplementation(async (items: Item[]) =>
-      items.find((i) => i.repo?.name === "kumo")
-    );
-    const result = await pickGithubRepository({
+  test("一覧を待たずに窓を開き、確かめ中の印と［URL を貼り付ける］・取りやめるだけを出す", async () => {
+    let answer: (value: Awaited<ReturnType<RepoListFetch>>) => void = () => undefined;
+    const slow: RepoListFetch = () => new Promise((resolve) => (answer = resolve));
+    const result = pickGithubRepository({ token: async () => "t", fetchImpl: slow, presentLabel: "x" });
+    const picker = await openedPicker();
+    expect(picker.busy).toBe(true);
+    expect(picker.placeholder).toBe("GitHub のリポジトリを読んでいます…");
+    expect(picker.ignoreFocusOut).toBe(true);
+    expect(picker.items.map((i) => [Boolean(i.paste), Boolean(i.__cancel)])).toEqual([
+      [true, false],
+      [false, true],
+    ]);
+    // 一覧を待たずに貼る形を選べる
+    picker.accept(picker.items[0]);
+    expect(await result).toEqual({ kind: "paste" });
+    // あとから一覧が届いても、閉じた窓へは足さない
+    answer(await twoRepos("", { headers: {} }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(picker.items).toHaveLength(2);
+  });
+
+  test("一覧が届いたら、先頭に［URL を貼り付ける］、手元にあるリポジトリには印を付けて並べる", async () => {
+    const result = pickGithubRepository({
       token: async () => "t",
       fetchImpl: twoRepos,
       localKeys: async () => new Set(["github.com/nonahisa/hoshi"]),
       presentLabel: "取り寄せ済み",
     });
-    const items = showQuickPick.mock.calls[0][0] as Item[];
-    expect(items[0].paste).toBe(true);
-    const rows = items.filter((i) => i.repo);
+    const picker = await loadedPicker();
+    expect(picker.placeholder).toBe("リポジトリを選んでください");
+    expect(picker.items[0].paste).toBe(true);
+    expect(picker.items.at(-1)?.__cancel).toBe(true);
+    const rows = picker.items.filter((i) => i.repo);
     expect(rows.map((i) => [i.label, i.description])).toEqual([
       ["nonahisa/hoshi", "取り寄せ済み"],
       ["nonahisa/kumo", undefined],
     ]);
-    expect(result).toEqual({
+    picker.accept(rows[1]);
+    expect(await result).toEqual({
       kind: "repo",
       repo: { owner: "nonahisa", name: "kumo", private: false },
       token: "t",
     });
   });
 
-  test("［URL を貼り付ける］を選べば paste、閉じれば cancel", async () => {
+  test("［URL を貼り付ける］を選べば paste、取りやめる・閉じれば cancel", async () => {
     const deps = { token: async () => "t", fetchImpl: twoRepos, presentLabel: "取り寄せ済み" };
-    showQuickPick.mockImplementation(async (items: Item[]) => items[0]);
-    expect(await pickGithubRepository(deps)).toEqual({ kind: "paste" });
-    showQuickPick.mockReset();
-    showQuickPick.mockResolvedValue(undefined);
-    expect(await pickGithubRepository(deps)).toEqual({ kind: "cancel" });
+    let result = pickGithubRepository(deps);
+    let picker = await loadedPicker();
+    picker.accept(picker.items[0]);
+    expect(await result).toEqual({ kind: "paste" });
+
+    resetLastQuickPick();
+    result = pickGithubRepository(deps);
+    picker = await loadedPicker();
+    picker.accept(picker.items.at(-1)!);
+    expect(await result).toEqual({ kind: "cancel" });
+
+    resetLastQuickPick();
+    result = pickGithubRepository(deps);
+    picker = await loadedPicker();
+    picker.hide();
+    expect(await result).toEqual({ kind: "cancel" });
   });
 
   test("鍵が無ければ、窓を出さずに paste（ログにも残さない）", async () => {
@@ -79,21 +133,40 @@ describe("pickGithubRepository", () => {
     });
     expect(result).toEqual({ kind: "paste" });
     expect(fetchImpl).not.toHaveBeenCalled();
-    expect(showQuickPick).not.toHaveBeenCalled();
+    expect(lastQuickPick).toBeUndefined();
     expect(logFailure).not.toHaveBeenCalled();
   });
 
-  test("一覧が取れないときは、窓を出さずに paste し、理由をログに残す", async () => {
+  test("一覧が取れないときは、窓を閉じて paste し、理由をログに残す", async () => {
     const result = await pickGithubRepository({
       token: async () => "t",
       fetchImpl: async () => ({ status: 403, json: async () => ({}) }),
       presentLabel: "取り寄せ済み",
     });
     expect(result).toEqual({ kind: "paste" });
-    expect(showQuickPick).not.toHaveBeenCalled();
+    expect(lastQuickPick?.disposed).toBe(true);
     expect(logFailure).toHaveBeenCalledWith("GitHub のリポジトリの一覧", {
       詳細: "GitHub の返事 403",
     });
+  });
+
+  test("時間内に一覧が来なければ、窓を閉じて paste する", async () => {
+    vi.useFakeTimers();
+    try {
+      const result = pickGithubRepository({
+        token: async () => "t",
+        fetchImpl: () => new Promise(() => undefined),
+        presentLabel: "x",
+      });
+      await vi.advanceTimersByTimeAsync(10_000);
+      expect(await result).toEqual({ kind: "paste" });
+      expect(lastQuickPick?.disposed).toBe(true);
+      expect(logFailure).toHaveBeenCalledWith("GitHub のリポジトリの一覧", {
+        詳細: "時間内に返事がありませんでした",
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("1件も無ければ paste。手元の鍵が読めなくても一覧は出す", async () => {
@@ -104,8 +177,8 @@ describe("pickGithubRepository", () => {
         presentLabel: "取り寄せ済み",
       })
     ).toEqual({ kind: "paste" });
-    showQuickPick.mockResolvedValue(undefined);
-    await pickGithubRepository({
+    resetLastQuickPick();
+    const result = pickGithubRepository({
       token: async () => "t",
       fetchImpl: twoRepos,
       localKeys: async () => {
@@ -113,7 +186,10 @@ describe("pickGithubRepository", () => {
       },
       presentLabel: "取り寄せ済み",
     });
-    expect(showQuickPick).toHaveBeenCalledTimes(1);
+    const picker = await loadedPicker();
+    expect(picker.items.filter((i) => i.repo)).toHaveLength(2);
+    picker.hide();
+    expect(await result).toEqual({ kind: "cancel" });
   });
 
   test("試験の既定では鍵なし（本物の GitHub へ出ていかない）", async () => {
