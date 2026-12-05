@@ -68,7 +68,13 @@ async function titleOf(client: DriveClient, deviceFolder: DriveFileEntry): Promi
   try {
     const value: unknown = JSON.parse(new TextDecoder().decode(await client.readFile(config.id)).replace(/^﻿/, ""));
     if (typeof value !== "object" || value === null) return undefined;
-    const title = (value as Record<string, unknown>).title;
+    /*
+      **製品が書く項目は `workTitle`**（core/workRegistry.ts）。`title` だけを読んでいたため、
+      「ドライブから追加」の一覧が作品名でなく番号で並んだ（2026-12-06、作り物の Google の E2E）。
+      `title` は古い形・手で書いた形のために残す
+    */
+    const record = value as Record<string, unknown>;
+    const title = typeof record.workTitle === "string" && record.workTitle.trim() !== "" ? record.workTitle : record.title;
     if (typeof title !== "string") return undefined;
     const trimmed = title.replace(/[\u0000-\u001f]/g, "").trim();
     return trimmed === "" ? undefined : trimmed.slice(0, TITLE_LIMIT);

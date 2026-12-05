@@ -338,6 +338,74 @@ describe("本文に出てくるものだけを渡す", () => {
     expect(relevant.locations).not.toContain("南港");
   });
 
+  /*
+    **場所どうしの位置関係も材料に載せる**（設計書6.93.5、順3）。
+    載っていないと、P-12 は「港の北」と書いた設定を知らないまま本文だけで
+    移動や位置を読み、食い違いに気づけない。書き方はパネルの欄・設定資料集と
+    同じ `describeLocationRelation`（1つの関係を1つの書き方で）。
+  */
+  test("場所の位置関係が、関係ごとに材料へ載る", () => {
+    const school: Location = {
+      ...place({ id: "loc_001", name: "灯台下の学校", description: "坂の上" }),
+      relations: [
+        {
+          kind: "within",
+          target: "港町",
+          targetId: "loc_002",
+          value: null,
+          chapters: [1],
+          evidence: null,
+          authorLocked: true,
+        },
+        {
+          kind: "direction",
+          target: "港",
+          targetId: null,
+          value: "北",
+          chapters: [1],
+          evidence: null,
+          authorLocked: true,
+        },
+        {
+          kind: "distance",
+          target: "港",
+          targetId: null,
+          value: "徒歩10分",
+          chapters: [2],
+          evidence: null,
+          authorLocked: true,
+        },
+        {
+          kind: "adjacent",
+          target: "防波堤",
+          targetId: null,
+          value: null,
+          chapters: [],
+          evidence: null,
+          authorLocked: true,
+        },
+      ],
+    };
+
+    const relevant = material({ places: [school] }).relevantFor(
+      "灯台下の学校の門をくぐった。",
+      null
+    );
+
+    expect(relevant.locations).toContain(
+      "位置関係: 港町の中／港の北／港から徒歩10分／防波堤に隣接"
+    );
+  });
+
+  test("位置関係の無い場所は、材料の文面が変わらない", () => {
+    const tower = place({ id: "loc_001", name: "図書塔", description: "町のはずれ" });
+    const relevant = material({ places: [tower] }).relevantFor(
+      "図書塔の階段を上った。",
+      null
+    );
+    expect(relevant.locations).toBe("名前: 図書塔\n説明: 町のはずれ");
+  });
+
   test("何も出てこなければ、材料は無いと答える", () => {
     const akari = person({ id: "char_001", name: "月島 灯" });
 

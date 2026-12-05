@@ -25,8 +25,15 @@ import {
   type GoogleCredentialVault,
   type StoredGoogleCredential,
 } from "../core/googleOAuth";
+import {
+  GOOGLE_TEST_BASE_ENV,
+  isLoopbackRedirect,
+  readGoogleTestBase,
+  redirectGoogleUrl,
+} from "../core/googleTestEndpoint";
 import { sha256Bytes } from "../core/hash";
 import { logLine } from "../core/logger";
+import { environmentVariable } from "../core/runtime";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { askText, cancelItem } from "../views/dialogs";
 
@@ -58,6 +65,7 @@ export interface GoogleDriveAuth {
 }
 
 export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriveAuth {
+  const testBase = googleTestBaseOrigin();
   const vault: GoogleCredentialVault = {
     get: async () => {
       const text = await secrets.get(GOOGLE_DRIVE_SECRET_KEY);
@@ -89,7 +97,7 @@ export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriv
   const tokens: GoogleAccessTokens = createGoogleAccessTokens({
     client: readClient,
     vault,
-    fetch: tokenFetch,
+    fetch: tokenFetchVia(testBase),
     nowMs: () => Date.now(),
     log: logLine,
   });
@@ -102,7 +110,7 @@ export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriv
       return (await readClient()) !== undefined && (await vault.get()) !== undefined;
     },
     driveClient() {
-      return createDriveClient({ fetch: driveFetch, accessToken: tokens.source, log: logLine });
+      return createDriveClient({ fetch: driveFetchVia(testBase), accessToken: tokens.source, log: logLine });
     },
     async login() {
       const client = await readClient();
@@ -128,8 +136,10 @@ export function createGoogleDriveAuth(secrets: vscode.SecretStorage): GoogleDriv
             return await runGoogleLogin({
               client,
               listen: listenLoopback,
-              openBrowser: async (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
-              fetch: tokenFetch,
+              openBrowser: testBase
+                ? (url) => consentWithoutBrowser(url, testBase)
+                : async (url) => vscode.env.openExternal(vscode.Uri.parse(url, true)),
+              fetch: tokenFetchVia(testBase),
               randomBytes: (n) => globalThis.crypto.getRandomValues(new Uint8Array(n)),
               sha256: (bytes) => hexToBytes(sha256Bytes(bytes)),
               nowMs: () => Date.now(),
@@ -214,25 +224,78 @@ async function clientFromInput() {
   return readGoogleClientInput({ clientId, clientSecret });
 }
 
+/**
+ * 試験の宛先（`core/googleTestEndpoint.ts`）。環境変数が無ければ undefined で、利用者の動きは
+ * 変わらない。ブラウザ版では環境変数を読めないので、いつも undefined（ブラウザ版はそもそも
+ * この提供者を作らない）。受けた・断ったはログに1行（断った値はほかの機械を指すかもしれないので書かない）
+ */
+function googleTestBaseOrigin(): string | undefined {
+  const read = readGoogleTestBase(environmentVariable(GOOGLE_TEST_BASE_ENV));
+  if (read.kind === "rejected") {
+    logLine(`[google] ${GOOGLE_TEST_BASE_ENV} は使いません（${read.reason}）。本物の Google へ送ります`);
+    return undefined;
+  }
+  if (read.kind === "none") return undefined;
+  logLine(`[google] 試験の宛先 ${read.origin} へ送ります（${GOOGLE_TEST_BASE_ENV}）。本物の Google へは送りません`);
+  return read.origin;
+}
+
+/** 試験の宛先があれば向け替える（Google の外への送信は投げて止める） */
+function destinationOf(url: string, testBase: string | undefined): string {
+  return testBase ? redirectGoogleUrl(url, testBase) : url;
+}
+
 /** トークンの口への送信（手元の `fetch`） */
-const tokenFetch: GoogleTokenFetch = async (url, init) => {
-  const response = await fetch(url, init);
-  return { status: response.status, text: () => response.text() };
-};
+function tokenFetchVia(testBase: string | undefined): GoogleTokenFetch {
+  return async (url, init) => {
+    const response = await fetch(destinationOf(url, testBase), init);
+    return { status: response.status, text: () => response.text() };
+  };
+}
 
 /** Drive の口への送信（手元の `fetch`） */
-const driveFetch: DriveFetch = async (url, init) => {
-  const response = await fetch(url, {
-    method: init.method,
-    headers: init.headers,
-    body: init.body as string | Uint8Array<ArrayBuffer> | undefined,
-  });
-  return {
-    status: response.status,
-    text: () => response.text(),
-    arrayBuffer: () => response.arrayBuffer(),
+function driveFetchVia(testBase: string | undefined): DriveFetch {
+  return async (url, init) => {
+    const response = await fetch(destinationOf(url, testBase), {
+      method: init.method,
+      headers: init.headers,
+      body: init.body as string | Uint8Array<ArrayBuffer> | undefined,
+    });
+    return {
+      status: response.status,
+      text: () => response.text(),
+      arrayBuffer: () => response.arrayBuffer(),
+    };
   };
-};
+}
+
+/**
+ * 試験の宛先のときだけ：ブラウザを開かずに、作り物の承認の頁を叩く。作り物は［続行］を押した
+ * まねで戻り先（この機械の待ち受け）への 302 を返すので、その Location を叩いて戻りを届ける。
+ *
+ * **戻りは待たない**——待ち受けが返事をするのはトークンを受け取ったあと（`runGoogleLogin` は
+ * これが返ってから待ち受けを読む）なので、ここで待つと固まる。戻り先は `127.0.0.1` の番号つき
+ * だけを叩く（作り物がほかを指しても、ほかの機械へは行かない）
+ */
+async function consentWithoutBrowser(url: string, testBase: string): Promise<boolean> {
+  let response: Response;
+  try {
+    response = await fetch(redirectGoogleUrl(url, testBase), { redirect: "manual" });
+  } catch (error) {
+    // ブラウザを開けなかったのと同じ扱い（作り物が止まっている）
+    logLine(`[google] 試験の承認の頁へ届きませんでした（${error instanceof Error ? error.name : typeof error}）`);
+    return false;
+  }
+  const location = response.headers.get("location");
+  if (!isLoopbackRedirect(location)) {
+    logLine(`[google] 試験の承認の頁が戻り先を返しませんでした（HTTP ${response.status}）`);
+    return false;
+  }
+  void fetch(location as string)
+    .then((back) => back.text())
+    .catch((error: unknown) => logLine(`[google] 試験の戻りを届けられませんでした（${error instanceof Error ? error.name : typeof error}）`));
+  return true;
+}
 
 /**
  * `127.0.0.1` の空いている番号で待ち受ける（設計書5.10.5）。`node:http` は動的 import。

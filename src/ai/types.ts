@@ -85,6 +85,14 @@ export interface ModelInfo {
    * （`capabilities.image_input.supported`）。判定は `ai/imageInput.ts` が1か所で持つ。
    */
   imageInput?: boolean;
+  /**
+   * モデルの大きさ（バイト。Ollama の `/api/tags` の `size`）。**分からなければ undefined。**
+   *
+   * 選ぶ窓で「この機械のメモリより大きい」を前もって知らせるのに使う（設計書6.76.4）。
+   * 入れるのは一覧（`listModels`）だけ——`/api/show` には大きさが無いので、
+   * `getModel` の答えには入らない。LM Studio の `/api/v0/models` にも大きさの欄は無い。
+   */
+  sizeBytes?: number;
 }
 
 /**

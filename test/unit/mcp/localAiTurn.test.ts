@@ -251,7 +251,14 @@ describe("一括処理か単発か（6.76.1 の追記）", () => {
       },
       "single"
     );
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    /*
+      **印が書かれるまで待つ**（決まった時間では待たない）。300ms で読んでいたら、PC が混んでいる
+      配布の検査で、印がまだ書かれておらず ENOENT で落ちた（2026-12-06、1.8.0 の package:vsix）
+    */
+    const deadline = Date.now() + 10_000;
+    while (!fs.existsSync(interruptFile()) && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     expect(sent).toBe(false);
     expect(parseLease(fs.readFileSync(interruptFile(), "utf8"))).toMatchObject({
       host: "mcp",

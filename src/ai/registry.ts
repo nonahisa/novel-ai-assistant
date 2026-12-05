@@ -23,6 +23,11 @@ import { canRunProcesses } from "../core/runtime";
 import { isLocalProviderId } from "../core/localProviders";
 import { allModelTuning, modelTuningKey } from "../core/modelTuning";
 import { modelPickDetail } from "../core/tuningStats";
+import {
+  machineMemoryNoteFor,
+  withMemoryNote,
+  type MachineMemory,
+} from "../core/modelMemoryFit";
 import { EXPERTS_BADGE } from "../core/modelExperts";
 import { notifyDone } from "../views/notify";
 import { manualModelEntryPrompt } from "./hiddenModels";
@@ -439,6 +444,35 @@ export class AIRegistry {
   }
 }
 
+/**
+ * 選ぶ窓で比べる、この機械のメモリ（設計書6.76.4）。**読めなければ undefined**
+ * （注意を出さないだけで、選ぶ窓は止めない）。
+ *
+ * - **Ollama がこの機械で動くときだけ読む。** 別のパソコンの Ollama なら、
+ *   この機械のメモリは関係が無い
+ * - **LM Studio は見ない。** `/api/v0/models` に大きさの欄が無い（0.4.21 の実測）
+ * - ブラウザ版では読まない（`node:os` と `nvidia-smi` が要る。動的 import は確かめてから）
+ */
+async function machineMemoryForPick(
+  providerId: ProviderId
+): Promise<MachineMemory | undefined> {
+  if (providerId !== "ollama" || !canRunProcesses()) return undefined;
+  try {
+    const { isLocalEndpoint } = await import("./ollamaLauncher.js");
+    const endpoint = vscode.workspace
+      .getConfiguration("novelai")
+      .get<string>("ollama.endpoint", "http://localhost:11434");
+    if (!isLocalEndpoint(endpoint)) return undefined;
+    const { readMachineMemory } = await import("../core/machineMemoryNode.js");
+    return await readMachineMemory();
+  } catch (error) {
+    logFailure("機械のメモリの読み取り（モデルを選ぶ窓）", {
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
+}
+
 /** プロバイダとモデルが決まったときの結果 */
 export interface ProviderAndModelPick {
   providerId: ProviderId;
@@ -616,10 +650,12 @@ export async function pickProviderAndModel(
     return undefined;
   }
 
-  // モデル一覧を取得
+  // モデル一覧を取得。**機械のメモリは一覧と並べて読む**（選ぶ窓を待たせない。6.76.4）
+  const machineMemoryLoading = machineMemoryForPick(providerPick.providerId);
   const models = await withProgress("モデル情報を取得しています…", () =>
     provider.listModels()
   );
+  const machineMemory = await machineMemoryLoading;
 
   if (models.length === 0) {
     vscode.window.showWarningMessage("利用可能なモデルが見つかりませんでした。");
@@ -667,10 +703,18 @@ export async function pickProviderAndModel(
         // 検知に向くモデルは、相談パネルで訊かれたときだけ答える（`core/chatModelNotes.ts`）
         detail: imageNoteFor(
           needsImage ? imageSupportFor(providerPick.providerId, m) : undefined,
-          modelPickDetail(
-            m.capabilities,
-            tuningTable.get(modelTuningKey(providerPick.providerId, m.id)),
-            m.experts
+          /*
+            **機械のメモリより大きいモデルには、説明の頭に1行添える**（作者の答え
+            2026-12-06「要る」。設計書6.76.4）。見込みなので止めない——選べばそのまま使う。
+            モデルを勧める文にはしない（大きさの事実と、起きうることだけ）
+          */
+          withMemoryNote(
+            machineMemoryNoteFor(m.sizeBytes, machineMemory),
+            modelPickDetail(
+              m.capabilities,
+              tuningTable.get(modelTuningKey(providerPick.providerId, m.id)),
+              m.experts
+            )
           )
         ),
         model: m,

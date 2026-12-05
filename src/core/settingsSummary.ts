@@ -1,6 +1,6 @@
 import type { Character } from "../models/character";
 import type { Ability, AbilitySystem } from "../models/ability";
-import type { Location } from "../models/location";
+import { describeLocationRelation, type Location } from "../models/location";
 import type { Organization } from "../models/organization";
 import type { CustomFieldDefinition } from "../models/customField";
 import { WORLD_CATEGORY_LABELS, type WorldItem } from "../models/world";
@@ -230,6 +230,16 @@ export function describeLocation(location: Location): string {
   push(lines, "別名", location.aliases.join("、"));
   push(lines, "読み", location.reading);
   push(lines, "地域", location.region);
+  // **位置関係も渡す**（設計書6.93.5、順3）。渡さないと、矛盾検知（P-12）は
+  // 「港の北」と決めた設定を知らないまま、本文だけで移動や位置を読む。
+  // 書き方はパネルの欄・設定資料集と同じ `describeLocationRelation` に揃え、
+  // 1行に「／」でつなぐ（設定資料集の「位置関係」の行と同じ形）。
+  // 関係の無い場所は行を出さず、これまでの文面と1文字も変えない
+  push(
+    lines,
+    "位置関係",
+    (location.relations ?? []).map(describeLocationRelation).join("／")
+  );
   push(lines, "説明", location.description);
   push(lines, "登場話", formatChapters(location.appearedChapters));
   push(lines, "作者メモ", location.authorNotes);
