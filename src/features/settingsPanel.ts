@@ -142,6 +142,11 @@ import {
 } from "../ai/outputLimit";
 import { loadExcerptSources } from "../core/manuscriptSources";
 import {
+  formatNarratorChaptersForEdit,
+  hasNarratorMark,
+  showsNarratorField,
+} from "../core/narratorMark";
+import {
   enrichForeignNarratorOf,
   workNarratorContextOf,
   type WorkNarratorContext,
@@ -344,6 +349,11 @@ interface DetailField {
   check?: boolean;
   /** 決まった値から選ぶ項目。画面では選択肢として出す */
   choices?: Array<{ value: string; label: string }>;
+  /**
+   * 編集欄の並びの外へ寄せて置く場所。`firstPerson` は読み取り専用の「一人称」の
+   * すぐ下（地の文の語り手の印。2026-12-06 の作者の見本）。保存は他の欄と同じ
+   */
+  slot?: "firstPerson";
   /**
    * 入力の候補（設計書6.5.6）。**選択肢ではない。**
    *
@@ -586,6 +596,12 @@ export class SettingsPanel {
 
   /** 本文は重いので一度読んだら使い回す。パネルを閉じるまで有効 */
   private excerptSources: ExcerptSource[] | undefined;
+  /**
+   * 一人称の語りがある作品か（地の文の語り手の欄を出すか。2026-12-06）。
+   * 本文を読むまでは undefined。開くたびに全話を読み直さないよう、1度決めたら持ち回す
+   */
+  private firstPersonWork: boolean | undefined;
+  private firstPersonWorkLoading: Promise<void> | undefined;
   /** 検索の材料。パネルを開いている間は使い回す（毎回読み直すと重い） */
   private retrieval: RetrievalContext | undefined;
   /** 直近の相談で使った検索語。ログに残して、外した場面の原因を追えるようにする */
@@ -917,6 +933,9 @@ export class SettingsPanel {
     this.synopsisTexts = this.workInfo.episodes.map((episode) => episode.synopsis);
     this.pendingUpdatesText = await this.countPendingUpdates();
     this.imePrimary = (await loadImePrimaryReadings(this.work)).primary;
+    // 語り手の欄を出すかは本文で決める。**一覧の表示を待たせない**——本文を読むのは
+    // 裏で1回だけ。読み終える前に開いた人物には、印のある作品でだけ欄が出る
+    this.firstPersonWorkLoading ??= this.decideFirstPersonWork();
 
     this.post({
       type: "init",
@@ -928,6 +947,33 @@ export class SettingsPanel {
 
   private notice(): string {
     return describeSettingsLoadErrors(this.loadErrors);
+  }
+
+  /**
+   * 一人称の語りがある作品かを本文から決める（`showsNarratorField`。設計書6.5.9）。
+   * 読めなければ「無い」として扱う——欄が出ないだけで、付いている印は
+   * `narratorFieldShown` が別に見るので、作者の書いた値は見えなくならない
+   */
+  private async decideFirstPersonWork(): Promise<void> {
+    try {
+      const loaded = await loadExcerptSources(this.work);
+      const memoMarkers = await readMemoMarkers(this.work);
+      this.firstPersonWork = showsNarratorField(
+        loaded.sources.map((source) => blankMemoLines(source.text, memoMarkers)),
+        []
+      );
+    } catch (error) {
+      useLogFile(this.work.folderPath);
+      logFailure("設定資料パネル：語り手の欄を出すかを決める本文を読めなかった（欄は印のある作品だけに出す）", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      this.firstPersonWork = false;
+    }
+  }
+
+  /** 人物の画面に地の文の語り手の欄を出すか。印を付けた人物がいれば、本文の判定によらず出す */
+  private narratorFieldShown(): boolean {
+    return this.firstPersonWork === true || hasNarratorMark(this.characters);
   }
 
   /**
@@ -1181,6 +1227,9 @@ export class SettingsPanel {
             "モブ・集団として扱う（一覧の下へまとめ、ハイライトと辞書から外す）",
             character.isMob
           ),
+          // 地の文の語り手の印（作者の答え 2026-12-06。設計書6.5.9）。一人称の語りが
+          // ある作品だけに出し、読み取り専用の「一人称」のすぐ下へ寄せる
+          ...(this.narratorFieldShown() ? narratorMarkFields(character) : []),
           // 主人公の印（作者の裁定、2026-10-17）。物語の中心が誰かは機械には
           // 決められないので、作者がここで付ける。AIは付け外ししない
           checkField(
@@ -3860,6 +3909,29 @@ function nameField(
         ? "直接書き換えられます。別名を選ぶと、いまの名前は別名へ移ります（消えません）。変更したら下の「保存」を押してください。"
         : "直接書き換えられます。変更したら下の「保存」を押してください。別名を登録すると、ここから選べるようになります。",
   };
+}
+
+/**
+ * 地の文の語り手の印の欄（2026-12-06）。作者の見本は
+ * 「□ 地の文の語り手（この人物の「僕」で語る話：すべて ／ 第＿話〜第＿話）」。
+ * 範囲は空欄で「すべて」（`parseNarratorChaptersEdit`）
+ */
+function narratorMarkFields(character: Character): DetailField[] {
+  const firstPerson = character.firstPerson.default?.trim();
+  return [
+    {
+      ...checkField("narrates", "地の文の語り手", character.narrates !== undefined),
+      slot: "firstPerson",
+    },
+    {
+      ...field(
+        "narratesChapters",
+        `この人物の${firstPerson ? `「${firstPerson}」` : "一人称"}で語る話（空欄はすべて。例：第3話〜第10話）`,
+        formatNarratorChaptersForEdit(character.narrates)
+      ),
+      slot: "firstPerson",
+    },
+  ];
 }
 
 /**

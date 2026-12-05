@@ -63,6 +63,8 @@ const CHARACTER_AUTHOR_KEYS = [
   "isProtagonist",
   // 宿り（2026-10-18）。作者だけが付け外しする
   "dwellings",
+  // 地の文の語り手の印（2026-12-06）。作者だけが付け外しする
+  "narrates",
 ] as const;
 
 /** 片側をそのまま残す決め方 */

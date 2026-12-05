@@ -30,6 +30,7 @@ import { clampSummary } from "./summaryLimit";
 import { KANJI } from "./readingDictionary";
 import { recordRemovedRelations } from "./rejectedRelations";
 import { DwellingEditError, parseDwellingsEdit } from "./characterDwelling";
+import { NarratorMarkEditError, parseNarratorChaptersEdit } from "./narratorMark";
 
 /**
  * 作者がパネル上で書き換えた内容をレコードへ反映する。
@@ -99,6 +100,14 @@ export interface RecordEdits {
    * （`parseDwellingsEdit` の形）。主人公の印と同じく、**作者が画面で直したときだけ効く**
    */
   dwellings?: string;
+  /**
+   * 地の文の語り手の印（2026-12-06。設計書6.5.9）。"1"（入）か ""（切）。
+   * 主人公の印と同じく、**作者が画面で付け外ししたときだけ効く**。
+   * 三人称だけの作品では欄を出さないので届かない（届かなければ印は動かない）
+   */
+  narrates?: string;
+  /** 語り手の印の範囲（「第3話〜第10話」。空欄はすべての話。`parseNarratorChaptersEdit`） */
+  narratesChapters?: string;
   /** 作者が足した項目。キーは項目定義の key */
   customFields?: Record<string, string>;
   /**
@@ -228,6 +237,28 @@ export function applyCharacterEdits(
     }
     if (dwellings.length > 0) edited.dwellings = dwellings;
     else delete edited.dwellings;
+  }
+  // 地の文の語り手の印（2026-12-06）も作者の操作でしか付け外ししない。
+  // 範囲が読めなければ保存を止める（黙って「すべて」にすると、範囲を書いたつもりの
+  // 印が全話へ広がる）。範囲の欄だけが届いたら、付いている印の範囲だけを直す
+  if (options?.authorConfirmed !== false) {
+    const on =
+      edits.narrates !== undefined ? edits.narrates === "1" : edited.narrates !== undefined;
+    if (edits.narrates !== undefined || edits.narratesChapters !== undefined) {
+      if (on) {
+        try {
+          edited.narrates =
+            edits.narratesChapters !== undefined
+              ? parseNarratorChaptersEdit(edits.narratesChapters)
+              : { ...(edited.narrates ?? {}) };
+        } catch (error) {
+          if (error instanceof NarratorMarkEditError) throw new SettingsEditError(error.message);
+          throw error;
+        }
+      } else {
+        delete edited.narrates;
+      }
+    }
   }
   // 別名の読み（設計書6.42.2）。別名を消したら読みも消え、入れ替えでは表記について回る
   return withEditedAliasReadings(character, edited, edits, options);

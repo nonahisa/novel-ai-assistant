@@ -95,6 +95,23 @@ export interface CharacterDwelling {
   note?: string;
 }
 
+/**
+ * 作者が付けた「地の文の語り手」の印（作者の答え 2026-12-06。設計書6.5.9）。
+ *
+ * 語り手はこれまで地の文の一人称と人物資料から**推測で**決めていた（`detectNarrator`）。
+ * 推測は「主人公と同じ一人称の脇役」や名乗らない語り手で外れるので、作者が
+ * 「この人物の一人称で語る話」を確定させる口を設けた。
+ *
+ * 範囲は話数で持つ。**両方無ければすべての話**。場面で語り手が替わる作品は、
+ * 人物ごとに話の範囲を付けて表す（同じ話に2人いれば、一人称で見分ける）。
+ */
+export interface NarratorMark {
+  /** 何話から（無ければ最初から） */
+  fromChapter?: number;
+  /** 何話まで（無ければ最後まで） */
+  untilChapter?: number;
+}
+
 /** ある人物が特定の相手を呼ぶ呼称 */
 export interface AddressTerm {
   targetName: string;
@@ -411,6 +428,12 @@ export interface Character {
    */
   dwellings?: CharacterDwelling[];
   /**
+   * 地の文の語り手の印（2026-12-06。`NarratorMark`）。**作者だけが付け外しする**
+   * （主人公の印・宿りと同じ扱い。抽出・マージ・AIの提案の採用では動かさない）。
+   * 印の無い人物には欄ごと置かない
+   */
+  narrates?: NarratorMark;
+  /**
    * 作中での変化。作者が食い違いを「これは変化だ」と確定させたものが入る。
    * 話数と、分かれば作中の時期（`設定/timeline.json`）を持つ（設計書6.18）。
    */
@@ -504,13 +527,17 @@ export function keepProtagonistMark(
  */
 export function keepAuthorOnlyMarks(
   next: Character,
-  current: Pick<Character, "isProtagonist" | "dwellings" | "aliasReadings">
+  current: Pick<Character, "isProtagonist" | "dwellings" | "aliasReadings" | "narrates">
 ): Character {
-  const { dwellings: _ignored, ...rest } = keepProtagonistMark(next, current);
-  const marked: Character =
+  const { dwellings: _ignored, narrates: _ignoredNarrates, ...rest } = keepProtagonistMark(next, current);
+  const withDwellings: Character =
     current.dwellings && current.dwellings.length > 0
       ? { ...rest, dwellings: current.dwellings.map((entry) => ({ ...entry })) }
       : rest;
+  // 地の文の語り手の印（2026-12-06）も、いまの記録のものを使う（理由は主人公の印と同じ）
+  const marked: Character = current.narrates
+    ? { ...withDwellings, narrates: { ...current.narrates } }
+    : withDwellings;
   return withOptionalAliasReadings(marked, current.aliasReadings);
 }
 
@@ -735,6 +762,24 @@ export function parseCharacter(raw: unknown): Character {
     if (typeof entry.note === "string" && entry.note.trim()) dwelling.note = entry.note;
     return dwelling;
   });
+  // 地の文の語り手の印（2026-12-06）。宿りと同じく作者だけが書く記録なので、
+  // 壊れた形は読み込みエラーにする（黙って捨てると作者の判断が消える）
+  let narrates: NarratorMark | undefined;
+  if (value.narrates !== undefined) {
+    const item = objectValue(value.narrates, "narrates");
+    optionalChapter(item.fromChapter, "narrates.fromChapter");
+    optionalChapter(item.untilChapter, "narrates.untilChapter");
+    if (
+      typeof item.fromChapter === "number" &&
+      typeof item.untilChapter === "number" &&
+      item.untilChapter < item.fromChapter
+    ) {
+      invalid("narrates.untilChapter");
+    }
+    narrates = {};
+    if (item.fromChapter !== undefined) narrates.fromChapter = item.fromChapter as number;
+    if (item.untilChapter !== undefined) narrates.untilChapter = item.untilChapter as number;
+  }
   // 性格の面（2026-09-24 夜）。**壊れた形は読み込みエラーにする。**
   // 黙って空にすると、作者が「変化」と決めた印（supersededBy）が消え、
   // 過去の面が次の抽出で本体へ戻る
@@ -806,6 +851,9 @@ export function parseCharacter(raw: unknown): Character {
   // 宿り（2026-10-18）も、あるときだけ欄を持つ（空の配列を保存のたびに増やさない）
   if (dwellings && dwellings.length > 0) character.dwellings = dwellings;
   else delete character.dwellings;
+  // 語り手の印（2026-12-06）は、あるときだけ欄を持つ。`{}`（すべての話）も印である
+  if (narrates) character.narrates = narrates;
+  else delete character.narrates;
   // 別名の読み（設計書6.42.2）。**壊れた形は止める**。いまの別名に無い鍵は持たない
   // ——保存もこの関数を通るので、別名を消した道（パネル・まとめ・分け・差分の取り下げ）
   // のどれでも、対応する読みが一緒に消える

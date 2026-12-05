@@ -1,4 +1,4 @@
-import type { Character } from "../models/character";
+import type { Character, NarratorMark } from "../models/character";
 import { pruneAliasReadings } from "../models/aliasReading";
 import { mergeChangeLists, mergeConflicts } from "../models/jsonValidation";
 import { dwellingBlockedNames, unifyDwellings } from "./characterDwelling";
@@ -155,6 +155,9 @@ export function unifyCharacters(
       // 宿り（2026-10-18）も、両方から引き継ぐ。作者が書いた記録なので黙って落とさない。
       // まとめる相手そのものを体とする宿りだけは意味を失うので落とす（`unifyDwellings`）
       ...withDwellings(unifyDwellings(keep, absorb)),
+      // 地の文の語り手の印（2026-12-06）も、どちらかにあれば引き継ぐ。両方にあれば
+      // 2つの範囲を覆う範囲にする（同じ人物が語る話を、まとめる操作で狭めない）
+      ...unifyNarratorMarks(keep, absorb),
       abilities: dedupeBy(
         [...keep.abilities, ...absorb.abilities],
         (ability) => ability.name
@@ -220,6 +223,29 @@ function unifyFacets(
     }
   }
   return merged;
+}
+
+/** 語り手の印を合わせる。どちらにも無ければ欄ごと置かない */
+function unifyNarratorMarks(
+  keep: Character,
+  absorb: Character
+): { narrates?: NarratorMark } {
+  const marks = [keep.narrates, absorb.narrates].filter(
+    (mark): mark is NarratorMark => mark !== undefined
+  );
+  if (marks.length === 0) return {};
+  if (marks.length === 1) return { narrates: { ...marks[0] } };
+  // 片方でも端が開いていれば（「最初から」「最後まで」）、合わせた範囲も開く
+  const froms = marks.map((mark) => mark.fromChapter);
+  const untils = marks.map((mark) => mark.untilChapter);
+  const narrates: NarratorMark = {};
+  if (froms.every((from) => from !== undefined)) {
+    narrates.fromChapter = Math.min(...(froms as number[]));
+  }
+  if (untils.every((until) => until !== undefined)) {
+    narrates.untilChapter = Math.max(...(untils as number[]));
+  }
+  return { narrates };
 }
 
 const SPOILER_ORDER = ["public", "staff_only", "author_only"] as const;

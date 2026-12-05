@@ -272,8 +272,14 @@ export class DwellingEditError extends Error {
   }
 }
 
-const RANGE_PATTERN =
+/**
+ * 話数の範囲の書き方（「第4話〜第16話」「4〜16」「第4話から」「〜第16話」）。
+ * 語り手の印の範囲（`narratorMark.ts`）も同じ書き方で読む——欄ごとに書き方が
+ * 違うと、作者が片方の書き方で書いて止められる
+ */
+export const CHAPTER_RANGE_PATTERN =
   /^(?:第?\s*(\d+)\s*話?)?\s*(?:から|[〜~～\-－ー])?\s*(?:第?\s*(\d+)\s*話?\s*(?:まで)?)?$/u;
+const RANGE_PATTERN = CHAPTER_RANGE_PATTERN;
 
 /**
  * 宿りの欄を読む。書き方は「体の持ち主=範囲：補足」で、範囲と補足は省いてよい。

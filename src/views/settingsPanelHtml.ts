@@ -1464,6 +1464,14 @@ button.danger:hover {
     el.detail.appendChild(title);
 
     // ── 読み取り専用の情報（本文から機械的に求まる値）
+    /*
+      一人称のすぐ下に置く編集欄の受け皿（地の文の語り手の印。2026-12-06、作者の見本
+      「一人称：僕／□ 地の文の語り手（…）」）。欄は下の編集欄の並びに入れたまま
+      （保存と変更の印は同じ inputs で扱う）、置き場所だけをここへ寄せる。
+      一人称が空の人物は一人称の行が無いので、読み取り専用の並びの末尾に置く
+    */
+    const firstPersonSlot = document.createElement("div");
+    let firstPersonSlotPlaced = false;
     if (detail.readOnly.length > 0) {
       for (const entry of detail.readOnly) {
         const line = document.createElement("div");
@@ -1474,7 +1482,16 @@ button.danger:hover {
         line.appendChild(key);
         line.appendChild(document.createTextNode(entry.value));
         el.detail.appendChild(line);
+        if (entry.label === "一人称") {
+          el.detail.appendChild(firstPersonSlot);
+          firstPersonSlotPlaced = true;
+        }
       }
+    }
+    if (!firstPersonSlotPlaced) el.detail.appendChild(firstPersonSlot);
+    /** 欄を置く場所。一人称の下に寄せる欄（slot）はそこへ */
+    function fieldParent(field) {
+      return field.slot === "firstPerson" ? firstPersonSlot : el.detail;
     }
 
     /*
@@ -1601,7 +1618,7 @@ button.danger:hover {
         box.type = "checkbox";
         box.checked = field.value === "1";
         inputs[field.key] = box;
-        el.detail.appendChild(checkbox(field.label, box));
+        fieldParent(field).appendChild(checkbox(field.label, box));
         continue;
       }
       // 決まった値から選ぶ項目は選択肢で出す。手入力にすると
@@ -1763,7 +1780,7 @@ button.danger:hover {
         }
         wrap.appendChild(box);
       }
-      el.detail.appendChild(wrap);
+      fieldParent(field).appendChild(wrap);
     }
 
     saveRow = document.createElement("div");
