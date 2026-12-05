@@ -33,6 +33,7 @@ import { expect, test } from "vitest";
 import { describeNotices } from "./support/noticeRecord";
 import { addLocalRemote, gitWhileRunning, initRepoWithFirstCommit, porcelainLines } from "./support/gitFixture";
 import { SHOW_SIDEBAR_KEY, treeRowLabels } from "./support/sidebar";
+import { describeSpeedScale, scaledLimit } from "./support/speedScale";
 import { E2E_WORK_TITLE, restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, closeDialog, dialogText, pressWorkbenchKey, statusBarTexts } from "./support/workbenchDom";
@@ -71,8 +72,12 @@ const SHOW_SIDEBAR_PRESS = "Control+Alt+Shift+KeyJ";
 
 /** 1つの命令を測る回数・開き直す回数 */
 const ROUNDS = 3;
-/** 合否の線（3回の中央値）。記録は 0.4秒 */
-const LIMIT_MS = 3_000;
+/**
+ * 合否の線（3回の中央値）。記録は 0.4秒。
+ * 遅い機械では倍率を掛ける（support/speedScale.ts。ノートPCは同じ日に 0.128.0 でも 1.10.0 でも
+ * 約3.1〜3.4秒で、版でなく機械の遅さだった。2026-12-06）
+ */
+const LIMIT_MS = scaledLimit(3_000);
 
 /**
  * 置き場の形。
@@ -271,7 +276,7 @@ async function measureBoth(session: E2ESession, scenario: Scenario, repos: reado
   }
 
   for (const [label, values] of Object.entries(results)) {
-    expect(median(values), `${label}の確認の窓まで（${values.join("ms / ")}ms）`).toBeLessThanOrEqual(LIMIT_MS);
+    expect(median(values), `${label}の確認の窓まで（${values.join("ms / ")}ms。上限 ${LIMIT_MS}ms・${describeSpeedScale()}）`).toBeLessThanOrEqual(LIMIT_MS);
   }
 }
 
