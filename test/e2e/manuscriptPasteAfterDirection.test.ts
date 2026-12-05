@@ -9,9 +9,11 @@
  * - 縦書きで開いたときも同じ（右なら最初が右傍線の入力欄）
  *
  * **Ctrl+V は VS Code を通る。** WebView の中の Ctrl+V は WebView が止めて VS Code へ送り、
- * VS Code の貼り付けが WebView へ戻す（Electron のとき。pre/index.html の handleInnerKeydown）。
- * 窓の無いブラウザに画面だけを載せた試しでは、どの順でも貼れた（2026-12-05）ので、
- * 本物の VS Code で確かめる。
+ * VS Code の貼り付けが WebView の中で document.execCommand("paste") を呼ぶ（Electron のとき。
+ * pre/index.html の handleInnerKeydown と execCommand の受け）。窓の無いブラウザに画面だけを
+ * 載せた試しでは Ctrl+V はどの順でも貼れ、ページからの execCommand("paste") はブラウザが断る
+ * （2026-12-05）ので、本物の VS Code で確かめる。作者の手では、切り替えずに貼ると入り、
+ * 切り替えたあとは入らなかった（2026-12-05）。
  *
  * **作者の原稿は使わない。AI は呼ばない。** OS のクリップボードを使うので、走らせたあと前の中身へ戻す。
  */
@@ -37,12 +39,32 @@ async function activeFace(frame: Frame): Promise<{ face: string; text: string; s
         ? (el as HTMLTextAreaElement | null)?.value ?? ""
         : (el?.textContent ?? "").replace(/​/g, "");
     const active = document.activeElement;
+    /*
+      **VS Code の貼り付けは、WebView の中で document.execCommand("paste") を呼ぶ**
+      （pre/index.html の execCommand の受け）。Chromium はこの命令を、DOM の選択が
+      書ける所（contenteditable・EditContext の欄）にあるときだけ通す。焦点とは別に、
+      選択がどこにあるか・命令が通る状態かを残す（原因の切り分けのため）
+    */
+    const selection = document.getSelection();
+    const anchor = selection?.anchorNode ?? null;
+    const anchorElement = anchor ? (anchor.nodeType === 1 ? (anchor as Element) : anchor.parentElement) : null;
+    const owner = anchorElement?.closest("[id]");
+    let pasteEnabled = "読めない";
+    try {
+      pasteEnabled = String(document.queryCommandEnabled("paste"));
+    } catch (error) {
+      pasteEnabled = `例外：${String(error)}`;
+    }
     return {
       face,
       text,
       state: JSON.stringify({
         body: document.body.className,
         active: active ? active.id || active.tagName : "なし",
+        selection: anchor
+          ? { in: owner ? owner.id : anchorElement?.tagName ?? "?", connected: anchor.isConnected, collapsed: selection?.isCollapsed }
+          : "無し",
+        pasteEnabled,
         note: document.getElementById("note")?.textContent ?? "",
       }),
     };
@@ -57,6 +79,8 @@ function countPaste(text: string): number {
 async function pasteOnce(session: E2ESession, frame: Frame, label: string, log: string[]): Promise<boolean> {
   const before = await activeFace(frame);
   await frame.locator(`#${before.face}`).click();
+  // 押した直後（貼る直前）の焦点と選択も残す
+  const clicked = await activeFace(frame);
   await session.page.keyboard.press("ControlOrMeta+KeyV");
   const ok = await waitUntil(
     async () => countPaste((await activeFace(frame)).text) > countPaste(before.text),
@@ -66,7 +90,7 @@ async function pasteOnce(session: E2ESession, frame: Frame, label: string, log: 
     .then(() => true)
     .catch(() => false);
   const after = await activeFace(frame);
-  log.push(`${label}：面=${before.face} 貼れた=${ok ? "はい" : "いいえ"} ${after.state}`);
+  log.push(`${label}：面=${before.face} 貼れた=${ok ? "はい" : "いいえ"} 貼る直前=${clicked.state} 貼ったあと=${after.state}`);
   return ok;
 }
 
