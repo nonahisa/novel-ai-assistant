@@ -14,7 +14,8 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { describeSkippedDriveWorks } from "../core/driveDestination";
-import { commitAll, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
+import { commitAll, countBaselineOnlyStats, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
+import * as paths from "../core/paths";
 import { buildSyncTarget } from "../core/syncTarget";
 import {
   readDivergenceConflicts,
@@ -557,12 +558,24 @@ async function collectStates(
           ? deps.presave.countUnsaved(target.works.map((work) => work.folderPath))
           : 0;
 
+      /*
+        **字数の記録の基準だけの変更は、記録する理由にしない**（作者の決定 2026-12-05。
+        モバイル版と同じ数え方）。`status.dirty` は字数の記録を数えないので、件数との差が
+        字数の記録の行。差が無ければ git を余計に呼ばない
+      */
+      const statsLines = "dirty" in status ? trackable - status.dirty : 0;
+      const baselineOnly =
+        statsLines > 0
+          ? await countBaselineOnlyStats(root, deps.run ?? runGit, (relativePath) => readWorkingText(root, relativePath))
+          : 0;
+
       return {
         folderPath: root,
         label: target.label,
         works: target.works,
         status,
         trackable,
+        ...(baselineOnly > 0 ? { baselineOnly } : {}),
         ...(unsaved > 0 ? { unsaved } : {}),
         ...(fetchFailed ? { fetchFailed: true } : {}),
         ...(await involvedWorks(deps, root, target.works, status)),
@@ -572,6 +585,16 @@ async function collectStates(
   for (const state of built) if (state) states.push(state);
   attachMissingWorks(states, missing);
   return states;
+}
+
+/** 置き場の根からの道で、作業の木のファイルを文字として読む。読めなければ undefined */
+async function readWorkingText(root: string, relativePath: string): Promise<string | undefined> {
+  try {
+    const bytes = await vscode.workspace.fs.readFile(paths.toUri(`${root.replace(/[\\/]+$/, "")}/${relativePath}`));
+    return new TextDecoder("utf-8").decode(bytes);
+  } catch {
+    return undefined;
+  }
 }
 
 /**

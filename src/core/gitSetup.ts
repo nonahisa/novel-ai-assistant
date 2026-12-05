@@ -1,6 +1,7 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import type { GitCommandResult, GitCommandRunner } from "./git";
+import { parseStatusPorcelainPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
 
@@ -117,6 +118,36 @@ export async function hasCommits(
     LOCAL_TIMEOUT_MS
   );
   return result.code === 0;
+}
+
+/**
+ * 記録の対象のうち、**字数の記録の基準を置き直しただけ**のファイルの数（作者の決定
+ * 2026-12-05。`writingStatsFiles.ts` の `isBaselineOnlyStatsChange`）。
+ *
+ * 「すべて同期」は、これを引いて0なら記録も送信もしない。ほかの変更と一緒なら
+ * 記録には入れる（数えないだけで、外さない。設計書5.5.13 と同じ考え）。
+ *
+ * **読めなければ0**（数えない側＝記録する側に倒す）。作業の木のファイルを読むのは
+ * 呼ぶ側（`readWorking`。置き場の根からの道を渡す）。
+ */
+export async function countBaselineOnlyStats(
+  cwd: string,
+  run: GitCommandRunner,
+  readWorking: (relativePath: string) => Promise<string | undefined>
+): Promise<number> {
+  const status = await run(["status", "--porcelain", "-z", "--untracked-files=all"], cwd, LOCAL_TIMEOUT_MS);
+  if (status.code !== 0) return 0;
+  const statsPaths = parseStatusPorcelainPaths(status.stdout).filter((one) =>
+    /(^|\/)\.aiwriter\/stats\/[^/]+\.json$/.test(one.replace(/\\/g, "/"))
+  );
+  let count = 0;
+  for (const relativePath of statsPaths) {
+    const head = await run(["show", `HEAD:${relativePath}`], cwd, LOCAL_TIMEOUT_MS);
+    const before = head.code === 0 ? head.stdout : undefined;
+    const after = await readWorking(relativePath).catch(() => undefined);
+    if (isBaselineOnlyStatsChange(before, after)) count++;
+  }
+  return count;
 }
 
 /** 記録の対象になるファイル数。実行前に作者へ見せる */

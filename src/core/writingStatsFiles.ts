@@ -48,3 +48,42 @@ export function collectWritingStats(
   }
   return sets.sort((left, right) => left.deviceId.localeCompare(right.deviceId));
 }
+
+/**
+ * 記録のファイルの変更が、**基準を置き直しただけ**か（日ごとの字数が変わっていない）。
+ *
+ * 字数が変わらない保存でも、基準（測った時刻）は書き直される（`writingStats.ts` の
+ * `no_change`）。それを送っていない変更に数えると、保存しただけで「すべて同期」が
+ * 記録と送信をする。**作者の決定（2026-12-05）でモバイル版の `isBaselineOnlyStatsChange`
+ * （novel-ai-mobile の `writingStatsRecord.ts`）と同じ数え方にする。**
+ *
+ * - `before`：最後にそろえた版（HEAD）の中身。無ければ（初めての記録）日の記録が空なら基準だけ
+ * - どちらかが読めない（壊れている）・端末が違うときは「基準だけ」と言わない（数える側に倒す）
+ */
+export function isBaselineOnlyStatsChange(before: string | undefined, after: string | undefined): boolean {
+  if (after === undefined) return false;
+  const next = parseWritingStatsFile(after);
+  if (!next) return false;
+  if (before === undefined) return next.days.length === 0;
+  const prev = parseWritingStatsFile(before);
+  if (!prev) return false;
+  return prev.deviceId === next.deviceId && JSON.stringify(countedDays(prev.days)) === JSON.stringify(countedDays(next.days));
+}
+
+/**
+ * 日の記録のうち、送る値打ちのある所だけ（比べるため）。保存の回数（`saves`）を外し、
+ * ファイル別の内訳の増減も打った字も0の行を外し、そのうえで増減も打った字も0で
+ * ほかに何も無い日を外す。**知らない項目は残す**（先の版が足した値の変わりは見落とさない）
+ */
+function countedDays(days: readonly DeviceWritingStats["days"][number][]): unknown[] {
+  return days.flatMap((day) => {
+    const { saves: _saves, files, ...rest } = day;
+    const kept = files
+      ? Object.fromEntries(Object.entries(files).filter(([, count]) => !(count.net === 0 && count.gross === 0)))
+      : undefined;
+    const out: Record<string, unknown> = { ...rest, ...(kept && Object.keys(kept).length > 0 ? { files: kept } : {}) };
+    const onlyZero =
+      Object.keys(out).every((key) => key === "date" || key === "net" || key === "gross") && out.net === 0 && out.gross === 0;
+    return onlyZero ? [] : [out];
+  });
+}

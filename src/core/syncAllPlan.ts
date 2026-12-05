@@ -47,6 +47,12 @@ export interface SyncTargetState {
    */
   trackable: number;
   /**
+   * `trackable` のうち、字数の記録の基準を置き直しただけのファイルの数（作者の決定
+   * 2026-12-05。`gitSetup.ts` の `countBaselineOnlyStats`）。**これだけなら記録も送信もしない。**
+   * ほかの変更と一緒なら記録に入る（件数の `trackable` はそのまま）。調べなければ0とみなす
+   */
+  baselineOnly?: number;
+  /**
    * 作品の中で、まだ保存していない文書の数（設計書5.5.19。作者の裁定 2026-10-04）。
    *
    * **ディスクの件数（`trackable`）とは別に持つ。** 変更が未保存の文書にしか
@@ -262,7 +268,8 @@ export function planSyncTarget(
   const base = { target, commit: false, pull: false, push: false };
   const status = target.status;
   // 未保存の文書は、記録の前に保存してから入れる（設計書5.5.19）
-  const recordable = target.trackable > 0 || (target.unsaved ?? 0) > 0;
+  // 字数の記録の基準だけの変更は、記録する理由にしない（作者の決定 2026-12-05）
+  const recordable = target.trackable - (target.baselineOnly ?? 0) > 0 || (target.unsaved ?? 0) > 0;
 
   switch (status.kind) {
     case "git_missing":
