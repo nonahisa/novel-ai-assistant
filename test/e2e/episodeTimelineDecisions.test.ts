@@ -38,6 +38,7 @@ import {
   type SampleFinding,
 } from "./support/sampleFinding";
 import { E2E_VSCODE_VERSION, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
+import { scaledLimit } from "./support/speedScale";
 import { holdsFor, waitUntil } from "./support/wait";
 import { activateTab, clearNotifications, dismissWorkbenchHover, pressWorkbenchKey, tabIsDirty } from "./support/workbenchDom";
 
@@ -81,8 +82,11 @@ const APPLIED_ROW = "AIの指摘（誤字脱字）を採った";
 const REVERTED_ROW = "AIの指摘（誤字脱字）を戻した";
 const DISMISSED_ROW = "AIの指摘（誤字脱字）を退けた";
 
-/** 保存なしで欄が新しくなるのを待つ上限。製品の待ちは0.4秒で、読み直しを足しても数秒の内 */
-const REFRESH_LIMIT_MS = 5_000;
+/**
+ * 保存なしで欄が新しくなるのを待つ上限。製品の待ちは0.4秒で、読み直しを足しても数秒の内。
+ * 遅い機械では倍率を掛ける（support/speedScale.ts）
+ */
+const REFRESH_LIMIT_MS = scaledLimit(5_000);
 
 const launchOptions: LaunchOptions = {
   settings: { "novelai.timeline.show": true, "workbench.hover.delay": 200 },

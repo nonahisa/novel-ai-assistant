@@ -22,6 +22,10 @@ import path from "node:path";
 import { chromium, type Browser, type Page } from "playwright-core";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { buildPrintHtml, PRINT_PRESETS, type PrintEpisode, type PrintPreset } from "../../src/core/printHtml";
+import { describeSpeedScale, scaledLimit } from "./support/speedScale";
+
+/** 面が並ぶまでの上限（30秒を超えると固まったように見える）。遅い機械では倍率を掛ける（support/speedScale.ts） */
+const ARRANGE_LIMIT_MS = scaledLimit(30_000);
 
 const EDGE_PATHS = [
   "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe",
@@ -150,7 +154,7 @@ describe("印刷用 PDF の紙：帯のページ数・面の大きさ・面が�
 `,
           "utf8"
         );
-        expect(arrangeMs, `面が並ぶまで ${(arrangeMs / 1000).toFixed(1)} 秒かかりました（30秒を超えると固まったように見える）`).toBeLessThan(30_000);
+        expect(arrangeMs, `面が並ぶまで ${(arrangeMs / 1000).toFixed(1)} 秒かかりました（30秒を超えると固まったように見える。上限 ${ARRANGE_LIMIT_MS}ms・${describeSpeedScale()}）`).toBeLessThan(ARRANGE_LIMIT_MS);
       } finally {
         await page.close();
       }
