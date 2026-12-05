@@ -241,6 +241,10 @@ export class OllamaProvider implements AIProvider {
     const infos: ModelInfo[] = [];
     for (const entry of tags) {
       const name = entry.name;
+      // **大きさは一覧（`/api/tags`）にしか無い**（`/api/show` には無い）ので、
+      // キャッシュへは入れず、一覧へ出すときにだけ添える（設計書6.76.4）
+      const sized = (info: ModelInfo): ModelInfo =>
+        entry.size !== undefined ? { ...info, sizeBytes: entry.size } : info;
       // **一覧に出さないと分かったら `/api/show` を呼ばない。**
       // 新しい版の Ollama は `/api/tags` にも `capabilities` を入れるので、
       // 埋め込みモデルのぶん往復が1回減る
@@ -253,7 +257,7 @@ export class OllamaProvider implements AIProvider {
         // キャッシュには `getModel()` 経由でも入る。あちらは絞らないので、
         // 一覧へ出す前にここでも確かめる
         if (isGenerationModel(name, cached.capabilities)) {
-          infos.push(this.withMeasured(cached));
+          infos.push(sized(this.withMeasured(cached)));
         }
         continue;
       }
@@ -262,7 +266,7 @@ export class OllamaProvider implements AIProvider {
         // 詳細は覚えておく（`getModel()` が使う）が、一覧へは出さない
         this.modelCache.set(name, info);
         if (isGenerationModel(name, info.capabilities)) {
-          infos.push(this.withMeasured(info));
+          infos.push(sized(this.withMeasured(info)));
         }
       } catch {
         // 詳細が取れなくても一覧からは落とさない。
@@ -276,7 +280,7 @@ export class OllamaProvider implements AIProvider {
           capabilities: [],
           tier: "light",
         };
-        infos.push(fallback);
+        infos.push(sized(fallback));
       }
     }
     return infos;
