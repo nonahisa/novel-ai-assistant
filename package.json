@@ -857,6 +857,12 @@
         "icon": "$(edit)"
       },
       {
+        "command": "novelai.checkIjiDokun",
+        "title": "異字同訓",
+        "category": "統合小説執筆環境",
+        "icon": "$(symbol-text)"
+      },
+      {
         "command": "novelai.checkOpening",
         "title": "冒頭診断",
         "category": "統合小説執筆環境",

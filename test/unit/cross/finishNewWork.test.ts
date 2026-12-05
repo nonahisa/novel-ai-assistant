@@ -143,6 +143,7 @@ describe("段の並び", () => {
       "notation",
       "typos",
       "proofread",
+      "ijiDokun",
       "opening",
       "deviations",
       "contradictions",
@@ -294,7 +295,7 @@ describe("先に出す確認", () => {
     });
 
     expect(confirm?.message).toBe(
-      "試しの作品 を、ひと通り仕上げます（13段）。"
+      "試しの作品 を、ひと通り仕上げます（14段）。"
     );
     // かけ算を見せる（1段ぶんだと読まれないように）
     expect(confirm?.detail).toContain("本文 41,000字 / 12チャンク");
@@ -306,7 +307,7 @@ describe("先に出す確認", () => {
     expect(confirm?.detail).toContain("目安 24 分程度");
     // 速さを測っていない（見積もりに `chunkTime` が無い）ので、決め打ちだと名乗る
     expect(confirm?.detail).toContain("決め打ち");
-    expect(confirm?.detail).toContain("残りの4段は、1回ずつの短い呼び出しです。");
+    expect(confirm?.detail).toContain("残りの5段は、1回ずつの短い呼び出しです。");
     expect(confirm?.detail).toContain("使うAI：Ollama");
   });
 
@@ -350,7 +351,7 @@ describe("先に出す確認", () => {
       "飛ばす段：一括抽出（設定資料が既にあるため）"
     );
     expect(confirm?.message).toBe(
-      "試しの作品 を、ひと通り仕上げます（12段）。"
+      "試しの作品 を、ひと通り仕上げます（13段）。"
     );
   });
 

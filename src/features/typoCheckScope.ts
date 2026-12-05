@@ -48,7 +48,9 @@ export type ScopeFeature =
   | "contradiction"
   | "proofread"
   | "foreshadow"
-  | "deviation";
+  | "deviation"
+  // 異字同訓（設計書6.9.5）。推敲の仲間だが、控えの時刻は推敲と分ける
+  | "ijiDokun";
 
 interface ScopeFeatureSpec {
   /** 時刻を控えるファイル名。**機能ごとに違う名前にする**（上の理由） */
@@ -91,6 +93,11 @@ const FEATURES: Record<ScopeFeature, ScopeFeatureSpec> = {
     fileName: "deviation_last_check.json",
     rememberId: "scope.deviationCheck",
     label: "プロット逸脱の検知",
+  },
+  ijiDokun: {
+    fileName: "iji_dokun_last_check.json",
+    rememberId: "scope.ijiDokun",
+    label: "異字同訓",
   },
 };
 

@@ -66,13 +66,14 @@ describe("まとめ実行の中の機能は、札を取り直さない", () => {
     "novelai.checkNotation": null, // AIを使わない
     "novelai.checkTypos": "features/checkTypos.ts",
     "novelai.checkProofread": "features/checkProofread.ts",
+    "novelai.checkIjiDokun": "features/checkIjiDokun.ts",
     "novelai.checkOpening": null, // 1回きりの呼び出しで、札を取らない
     "novelai.checkDeviations": "features/checkDeviations.ts",
     "novelai.checkContradictions": "features/checkContradictions.ts",
     "novelai.checkForeshadows": "features/checkForeshadows.ts",
   };
 
-  test("検知の全件の表（7工程）が、この表と噛み合っている", () => {
+  test("検知の全件の表（8工程）が、この表と噛み合っている", () => {
     // 工程が増えたらここが落ちる。落ちたら、その機能が札を取るかを
     // 確かめてから表へ足すこと。**まとめ実行の一覧（5工程）ではなく全件で見る**——
     // 冒頭診断と伏線の検知はまとめ実行から外したが（2026-11-08）、表に戻したときに

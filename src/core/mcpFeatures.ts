@@ -24,6 +24,8 @@
 export const FEATURE_NAMES = [
   "typo",
   "proofread",
+  // 異字同訓（P-55。設計書6.9.5）。推敲の仲間なので推敲の隣
+  "ijiDokun",
   "notation",
   "contradiction",
   "factContradiction",
@@ -58,6 +60,7 @@ export type FeatureName = (typeof FEATURE_NAMES)[number];
 export const FEATURE_LABELS: Record<FeatureName, string> = {
   typo: "誤字脱字の検知",
   proofread: "推敲",
+  ijiDokun: "異字同訓",
   notation: "表記ゆれ",
   contradiction: "矛盾検知",
   // **P-12 とは別の道である**（設計書6.88）。作者の裁定でしばらく並行させる
@@ -90,6 +93,7 @@ export const FEATURE_LABELS: Record<FeatureName, string> = {
 export const FILE_TARGET_FEATURES: readonly FeatureName[] = [
   "typo",
   "proofread",
+  "ijiDokun",
   "contradiction",
   "foreshadow",
   "settings",
@@ -135,6 +139,7 @@ export const MATERIAL_FEATURES = ["contradiction"] as const;
 export const FEATURE_HINTS: Record<FeatureName, string> = {
   typo: "誤変換・脱字",
   proofread: "文の直し案",
+  ijiDokun: "計る・測る・量るなどの字の使い分け",
   notation: "同じ語の書き分け",
   contradiction: "設定資料と本文の食い違い",
   factContradiction: "話をまたぐ事実の食い違い",

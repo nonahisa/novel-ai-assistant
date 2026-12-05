@@ -124,6 +124,8 @@ export const AI_COMMAND_FEATURES: Readonly<
   ],
   "novelai.checkTypos": ["typo"],
   "novelai.checkProofread": ["proofread"],
+  // 異字同訓は推敲の割当を借りる（`features/checkIjiDokun.ts`）
+  "novelai.checkIjiDokun": ["proofread"],
   "novelai.checkDeviations": ["deviation"],
   "novelai.checkEpisodePlot": ["deviation"],
   "novelai.checkContradictions": ["contradiction"],

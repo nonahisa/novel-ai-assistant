@@ -61,6 +61,8 @@ export const GENERATE_TOOL = "ollama.generate";
 
 export const FEATURES = [
   "proofread",
+  // 異字同訓（P-55。設計書6.9.5）。台は test/fixtures/seeded/ijiDokun
+  "ijiDokun",
   "typo",
   "notation",
   "contradiction",
@@ -97,6 +99,7 @@ export const FEATURES = [
 export const FILE_TARGET_FEATURES = [
   "typo",
   "proofread",
+  "ijiDokun",
   "contradiction",
   "foreshadow",
   "settings",
@@ -1488,6 +1491,26 @@ export function metricsOfRun(feature, answers, run) {
     detail.typoFalsePositivesByKind = scored.falsePositives.byKind;
   }
 
+  /*
+    **異字同訓（P-55）。** 数え方は誤字脱字と同じ（当てた結果で見る。`scoreTypo`）。
+    提案も「原文の中の語を修正案へ置き換える」形なので、同じ物差しが使える。
+    **指標の名前は分ける**——見出しは名前から引くので、使い回すと
+    「仕込んだ誤字」と出る。罠（mustNotFlag）は、作者が書き分けている所と、
+    使い分け例どおりに書いてある所
+  */
+  if (feature === "ijiDokun" && answers) {
+    const scored = scoreTypo(answers, results);
+    metrics.ijiFound = scored.seeds.found;
+    metrics.ijiFoundTotal = scored.seeds.total;
+    metrics.ijiMissed = scored.seeds.total - scored.seeds.found;
+    metrics.ijiWrongFix = scored.wrongFix.count;
+    metrics.ijiFalsePositives = scored.falsePositives.count;
+    metrics.ijiOtherFlags = scored.otherFlags;
+    detail.ijiMissed = scored.missed;
+    detail.ijiWrongFix = scored.wrongFix.items;
+    detail.ijiFalsePositives = scored.falsePositives.items;
+  }
+
   if (feature === "deviation" && answers) {
     const scored = scoreDeviation(answers, results);
     metrics.seeded = scored.seeds.found;
@@ -1630,6 +1653,11 @@ const LABELS = {
   typoWrongFix: "直し方が違う（場所は当てたが、当てても直らない）",
   typoFalsePositives: "誤検出（罠に付いた指摘。造語・方言・ルビ・正しい同音異義語）",
   typoOtherFlags: "仕込み以外の箇所への指摘",
+  ijiFound: "仕込んだ字の取り違えを拾えた（当てると使い分け例の字になるもの）",
+  ijiMissed: "見逃し（拾えなかった仕込み）",
+  ijiWrongFix: "直し方が違う（場所は当てたが、別の字を示した）",
+  ijiFalsePositives: "誤検出（書き分けている所・使い分け例どおりの所に付いた提案）",
+  ijiOtherFlags: "仕込み以外の箇所への提案",
   seeded: "仕込んだ逸脱を拾えた",
   missed: "見逃し（拾えなかった仕込み）",
   falseFlags: "誤検出（プロットどおりの話に付いた指摘）",
@@ -1661,6 +1689,7 @@ const DENOMINATORS = {
   ateji: "atejiTotal",
   mustOpen: "mustOpenTotal",
   typoFound: "typoFoundTotal",
+  ijiFound: "ijiFoundTotal",
   seeded: "seededTotal",
   seededContradictions: "seededContradictionsTotal",
   settingsFound: "settingsFoundTotal",
@@ -1686,6 +1715,12 @@ const ORDER = [
   "typoWrongFix",
   "typoFalsePositives",
   "typoOtherFlags",
+  // 異字同訓。誤字脱字と同じ順
+  "ijiFound",
+  "ijiMissed",
+  "ijiWrongFix",
+  "ijiFalsePositives",
+  "ijiOtherFlags",
   "seeded",
   "missed",
   "falseFlags",

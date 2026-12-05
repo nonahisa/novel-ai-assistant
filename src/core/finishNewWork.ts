@@ -170,9 +170,11 @@ export const FINISH_STEPS: readonly FinishStep[] = [
       command: check.command,
       usesAI: check.usesAI,
       ...(check.category ? { category: check.category } : {}),
-      // 冒頭診断は第1話の冒頭だけ、表記ゆれはAIを使わない。
+      // 冒頭診断は第1話の冒頭だけ、表記ゆれはAIを使わない。異字同訓は
+      // 該当する文だけを送る（本文をチャンクに切らない。設計書6.9.5）。
       // 残りは本文を丸ごと読む
-      scansWholeText: check.usesAI && check.id !== "opening",
+      scansWholeText:
+        check.usesAI && check.id !== "opening" && check.id !== "ijiDokun",
     })
   ),
   {

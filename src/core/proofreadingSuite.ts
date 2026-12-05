@@ -24,6 +24,7 @@ export type ProofreadingCheckId =
   | "notation"
   | "typos"
   | "proofread"
+  | "ijiDokun"
   | "opening"
   | "deviations"
   | "contradictions"
@@ -121,6 +122,20 @@ export const CHECK_FEATURES: readonly ProofreadingCheck[] = [
     episodeScoped: true,
     usesAI: true,
     category: "推敲",
+  },
+  {
+    /*
+      異字同訓（設計書6.9.5）。推敲の隣に並べ、まとめ実行で選べる観点にする。
+      **はじめは選ばない**（`DEFAULT_PROOFREADING_CHECK_IDS` に入れない）——
+      実モデルでの見逃し・誤検出をまだ測っていない
+    */
+    id: "ijiDokun",
+    label: "異字同訓",
+    command: "novelai.checkIjiDokun",
+    inSuite: true,
+    episodeScoped: true,
+    usesAI: true,
+    category: "異字同訓",
   },
   {
     // 結果は文書として開く。提案パネルへは出ないので分類を持たない
