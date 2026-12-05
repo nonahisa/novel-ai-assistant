@@ -515,6 +515,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     this.changed.dispose();
     this.filesChanged.dispose();
     this.repositoryChanged.dispose();
+    this.checkingChanged.dispose();
   }
 
   /**
@@ -667,6 +668,15 @@ export class GitSyncMonitor implements vscode.Disposable {
   /** 確かめ中の札を出しているか（`setChecking`。書庫の見出しも同じ印を見る） */
   private checkingShown = false;
   private checkingTimer: ReturnType<typeof setTimeout> | undefined;
+  private readonly checkingChanged = new vscode.EventEmitter<void>();
+  /**
+   * 確かめ中の札を出した・下ろしたとき（書庫の見出しの描き直しに使う）。
+   *
+   * **`onDidChange` とは分ける。** `onDidChange` の受け手の1つ（未送信の印の付け直し
+   * `refreshUnsentMark`）は、状態がまだ無いと「送り残しなし」と読んで印を消す。
+   * 点検の最中に撃つと、前回の「送らずに閉じた」印を消してしまう
+   */
+  readonly onDidChangeChecking = this.checkingChanged.event;
 
   /**
    * 開いたときの点検が走っているあいだ、札に「確かめています」を出す（`extension.ts`）。
@@ -686,14 +696,14 @@ export class GitSyncMonitor implements vscode.Disposable {
         this.checkingTimer = undefined;
         this.checkingShown = true;
         this.updateStatusBar();
-        this.changed.fire();
+        this.checkingChanged.fire();
       }, SYNC_CHECKING_SHOW_DELAY_MS);
       return;
     }
     if (!this.checkingShown) return;
     this.checkingShown = false;
     this.updateStatusBar();
-    this.changed.fire();
+    this.checkingChanged.fire();
   }
 
   /** 確かめ中の札を出しているか */

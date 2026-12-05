@@ -84,6 +84,10 @@ afterEach(() => {
 describe("確かめ中の札", () => {
   test("点検のあいだ「同期を確かめています…」を出し、終わって警告が無ければ隠す", async () => {
     const { monitor, bar } = newMonitor();
+    const checkingChanged = vi.fn();
+    monitor.onDidChangeChecking(checkingChanged);
+    // 状態の知らせ（未送信の印の付け直しの受け手がいる）は撃たない。状態の無い間に
+    // 撃つと、前回の「送らずに閉じた」印が消える
     const changed = vi.fn();
     monitor.onDidChange(changed);
     monitor.setChecking(true);
@@ -94,13 +98,14 @@ describe("確かめ中の札", () => {
     // 押したときの行き先は今と同じ（保存・同期）
     expect(bar.command.command).toBe(SAVE_AND_SYNC_COMMAND);
     expect(monitor.isChecking()).toBe(true);
-    // 書庫の見出しも描き直させる
-    expect(changed).toHaveBeenCalledTimes(1);
+    // 書庫の見出しは別の知らせで描き直させる
+    expect(checkingChanged).toHaveBeenCalledTimes(1);
 
     monitor.setChecking(false);
     expect(visible.has(bar)).toBe(false);
     expect(monitor.isChecking()).toBe(false);
-    expect(changed).toHaveBeenCalledTimes(2);
+    expect(checkingChanged).toHaveBeenCalledTimes(2);
+    expect(changed).not.toHaveBeenCalled();
     monitor.dispose();
   });
 
@@ -133,7 +138,7 @@ describe("確かめ中の札", () => {
   test("すぐ終わる点検では札を出さない（ちらつかせない）", () => {
     const { monitor, bar } = newMonitor();
     const changed = vi.fn();
-    monitor.onDidChange(changed);
+    monitor.onDidChangeChecking(changed);
     monitor.setChecking(true);
     vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS - 1);
     monitor.setChecking(false);

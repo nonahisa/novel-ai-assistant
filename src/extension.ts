@@ -2014,6 +2014,9 @@ export async function activate(
   // **印が変わったときだけ**描き直す（0.102.8）。見た目の同じ描き直しでも、
   // そのあいだ右クリックの命令に行が渡らなくなる（`redrawIfChanged` の説明）
   gitSync.onDidChange(() => treeProvider.redrawIfChanged());
+  // 確かめ中の札の上げ下げでは、書庫の見出しだけを引き直す（`onDidChange` とは分けた理由は
+  // `GitSyncMonitor.onDidChangeChecking`）
+  gitSync.onDidChangeChecking?.(() => treeProvider.redrawIfChanged());
   const aiRegistry = new AIRegistry(context);
   // 口が働かないと分かったら、AIの選択肢から外す（設計書5.9。戻すのは門番が決める）
   aiRegistry.setProviderHidden("vscode-lm", !lmGate.visible);

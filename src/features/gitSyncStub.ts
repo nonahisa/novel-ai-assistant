@@ -81,6 +81,11 @@ export interface GitSyncMonitorLike extends vscode.Disposable {
   /** `setChecking` の札を出しているか */
   isChecking?(): boolean;
   /**
+   * 確かめ中の札を出した・下ろしたとき。`onDidChange` とは分ける（未送信の印の付け直しが
+   * 状態の無い間に走ると、前回の印を消すため）
+   */
+  readonly onDidChangeChecking?: vscode.Event<void>;
+  /**
    * 置き場の中身が git で入れ替わったかもしれないことを知らせる（2026-10-30）。
    * 取り込み・全作品同期・開いたときの点検・同期のあとの編集部の取り込みが済んだ所で呼ぶ。
    * 届いた承認待ちや設定資料はファイルの見張りに乗らないことがあるので、
