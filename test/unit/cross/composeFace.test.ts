@@ -66,6 +66,12 @@ interface FakeNode {
   getAttribute?(name: string): string | null;
   setAttribute?(name: string, value: string): void;
   appendChild?(child: FakeNode): FakeNode;
+  /** CSSOM で入れた style（ダッシュの詰め。CSP が style 属性を許さないため） */
+  style?: {
+    props: Record<string, string>;
+    setProperty(name: string, value: string): void;
+    removeProperty(name: string): void;
+  };
 }
 
 function element(
@@ -91,6 +97,15 @@ function element(
     appendChild(child: FakeNode) {
       node.childNodes.push(child);
       return child;
+    },
+    style: {
+      props: {},
+      setProperty(key: string, value: string) {
+        (node.style as { props: Record<string, string> }).props[key] = value;
+      },
+      removeProperty(key: string) {
+        delete (node.style as { props: Record<string, string> }).props[key];
+      },
     },
   };
   return node;
@@ -853,6 +868,54 @@ describe("組み立てたDOMの形", () => {
     expect(round(run)).toBe(run);
   });
 
+  /**
+   * 続くダッシュの字の間を詰める（作者の答え、2026-12-06「字の間を詰めて直す」）。
+   *
+   * Mac の標準の書体は「――」の字の境目に切れ目が出る。字送りを詰めて線を
+   * 重ね、**詰めた分（本数×詰める量）を印の末尾の余白で返す**——後ろの字の
+   * 位置は変わらない。量は CSS の変数1つ（--novelai-dash-tighten）で、
+   * 組む側はその変数を読む式だけを書く。
+   */
+  it("続くダッシュは、本数に応じて詰めて末尾の余白で返す", () => {
+    for (const count of [2, 4]) {
+      const run = DASH_BAR.repeat(count);
+      const dash = build("あ" + run + "い").childNodes[0].childNodes[1];
+      expect(dash.getAttribute?.("class")).toBe("dash");
+      expect(dash.style?.props).toEqual({
+        "letter-spacing": "calc(-1 * var(--novelai-dash-tighten))",
+        "padding-inline-end": "calc(" + count + " * var(--novelai-dash-tighten))",
+      });
+      // **字は変わらない**（style は見た目だけ。直列化は中の文字を拾う）
+      expect(dash.childNodes[0].nodeValue).toBe(run);
+      expect(round("あ" + run + "い")).toBe("あ" + run + "い");
+      // style を付けても、印は「古い」と判定されない
+      expect(api.composeMarkIsStale("dash", run)).toBe(false);
+    }
+  });
+
+  /**
+   * 1本は詰めない。境目が無いので埋める切れ目が無く、付ければ
+   * カーソルの位置（印の中の末尾／印の後ろ）が余白の分だけ離れる。
+   */
+  it("1本だけのダッシュは詰めない", () => {
+    for (const char of [DASH_EM, DASH_BAR]) {
+      const dash = build("あ" + char + "い").childNodes[0].childNodes[1];
+      expect(dash.getAttribute?.("class")).toBe("dash");
+      expect(dash.style?.props).toEqual({});
+      expect(round("あ" + char + "い")).toBe("あ" + char + "い");
+    }
+  });
+
+  /** 2つの文字が混ざった続きも、本数で数える（字は寄せない） */
+  it("混ざった続きも本数どおりに詰める", () => {
+    const run = DASH_EM + DASH_BAR + DASH_EM;
+    const dash = build(run).childNodes[0].childNodes[0];
+    expect(dash.style?.props["padding-inline-end"]).toBe(
+      "calc(3 * var(--novelai-dash-tighten))"
+    );
+    expect(round(run)).toBe(run);
+  });
+
   it("三点リーダはまとめない（1em角へ入れて回すので中心がずれる）", () => {
     const line = build("……").childNodes[0];
     expect(line.childNodes).toHaveLength(2);
@@ -1447,6 +1510,12 @@ describe("画面の約束", () => {
     // **字送りを広げない**（続きは1つの span なので、letter-spacing が
     // 効くと印の中で隙間が開く。作者の実機報告、2026-09-22）
     expect(block("#compose .dash")).toContain("letter-spacing: 0");
+    // 詰める量は変数1つ。組む側の式（composeDashFit）がこの名前を読む
+    expect(block("#compose .dash")).toMatch(/--novelai-dash-tighten: [0-9.]+em;/);
+    expect(html).toContain("calc(-1 * var(--novelai-dash-tighten))");
+    // **縦書きの規則は分けない**（letter-spacing も padding-inline-end も
+    // 字の進む向きに効くので、縦でも同じ指定で詰まる）
+    expect(html).not.toContain("body.vertical #compose .dash");
   });
 
   /**
