@@ -69,11 +69,19 @@ interface Api {
     margin: number
   ): { x: number; y: number };
   rlChoosePane(setting: unknown, vertical: boolean, hasEditContext: boolean): string;
+  rlCaretAcross(
+    chars: Array<{ i: number; n: number; newline: boolean; left: number; top: number; right: number; bottom: number }>,
+    caret: { left: number; top: number; right: number; bottom: number },
+    textLength: number,
+    vertical: boolean,
+    step: 1 | -1,
+    goal: number | null
+  ): { to: number; goal: number };
 }
 
 const api = new Function(
   RIGHT_IME_LINE_SOURCE +
-    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane };"
+    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross };"
 )() as Api;
 
 /** 原稿エディターの台本から、本物の返事の照合（sentHistory〜forgetSent）を切り出す */
@@ -435,6 +443,52 @@ describe("押した点からカーソル・見える所へ送る（モバイル�
     expect(api.rlRevealDelta({ left: -50, right: -30, top: 30, bottom: 32 }, pane, 24)).toEqual({ x: -74, y: 0 });
     // 下の端の外
     expect(api.rlRevealDelta({ left: 100, right: 120, top: 390, bottom: 410 }, pane, 24)).toEqual({ x: 0, y: 34 });
+  });
+});
+
+describe("←→ で隣の列へ（縦書き。ほかの面と同じ動き。作者の答え 2026-12-05）", () => {
+  const never = () => false;
+  it("縦書きでは ← が次の列（左）、→ が前の列（右）。↑↓ は今までどおり1字ずつ", () => {
+    expect(api.rlKeyKind({ key: "ArrowLeft" }, true, never)).toBe("nextLine");
+    expect(api.rlKeyKind({ key: "ArrowRight" }, true, never)).toBe("prevLine");
+    expect(api.rlKeyKind({ key: "ArrowUp" }, true, never)).toBe("back");
+    expect(api.rlKeyKind({ key: "ArrowDown" }, true, never)).toBe("forward");
+    // 横書きでは ↓ が次の行、↑ が前の行
+    expect(api.rlKeyKind({ key: "ArrowDown" }, false, never)).toBe("nextLine");
+    expect(api.rlKeyKind({ key: "ArrowUp" }, false, never)).toBe("prevLine");
+    // Ctrl などと一緒の矢印は本体のキー割り当てへ通す
+    expect(api.rlKeyKind({ key: "ArrowLeft", ctrlKey: true }, true, never)).toBeNull();
+  });
+
+  // 縦書き：右の列（x 100〜120）に「あいう＋改行」、まん中（x 70〜90）は空の列（改行だけ）、
+  // 左の列（x 40〜60）に「えお」
+  const chars = [
+    { i: 0, n: 1, newline: false, left: 100, right: 120, top: 0, bottom: 20 },
+    { i: 1, n: 1, newline: false, left: 100, right: 120, top: 20, bottom: 40 },
+    { i: 2, n: 1, newline: false, left: 100, right: 120, top: 40, bottom: 60 },
+    { i: 3, n: 1, newline: true, left: 100, right: 120, top: 60, bottom: 60 },
+    { i: 4, n: 1, newline: true, left: 70, right: 90, top: 0, bottom: 0 },
+    { i: 5, n: 1, newline: false, left: 40, right: 60, top: 0, bottom: 20 },
+    { i: 6, n: 1, newline: false, left: 40, right: 60, top: 20, bottom: 40 },
+  ];
+  const caretAt = (x: number, top: number) => ({ left: x, right: x + 20, top, bottom: top + 18 });
+
+  it("← で次の列の同じ高さへ。空の列にも止まる", () => {
+    // 「い」の前（高さ20）から ← → 空の列
+    const first = api.rlCaretAcross(chars, caretAt(100, 20), 7, true, 1, null);
+    expect(first.to).toBe(4);
+    // 空の列から、最初の高さ（20）を覚えたまま次の列へ →「お」の前
+    expect(api.rlCaretAcross(chars, caretAt(70, 0), 7, true, 1, first.goal).to).toBe(6);
+  });
+
+  it("→ で前の列へ。列の末より下なら列の末（改行の前）", () => {
+    expect(api.rlCaretAcross(chars, caretAt(40, 20), 7, true, -1, 20).to).toBe(4);
+    expect(api.rlCaretAcross(chars, caretAt(70, 0), 7, true, -1, 200).to).toBe(3);
+  });
+
+  it("最初の列で → なら本文の頭、最後の列で ← なら本文の末（打つ面と同じ）", () => {
+    expect(api.rlCaretAcross(chars, caretAt(100, 20), 7, true, -1, null).to).toBe(0);
+    expect(api.rlCaretAcross(chars, caretAt(40, 20), 7, true, 1, null).to).toBe(7);
   });
 });
 
