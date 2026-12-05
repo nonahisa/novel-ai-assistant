@@ -13,6 +13,12 @@ import { window } from "vscode";
 vi.mock("../../../src/views/progress", () => ({
   withProgress: (_title: string, task: () => unknown) => task(),
 }));
+/** ブラウザ版に見せかけるときだけ false にする（既定は手元の VS Code） */
+const runtime = vi.hoisted(() => ({ processes: true }));
+vi.mock("../../../src/core/runtime", async (importOriginal) => {
+  const real = await importOriginal<typeof import("../../../src/core/runtime")>();
+  return { ...real, canRunProcesses: () => runtime.processes };
+});
 const logFailure = vi.fn();
 vi.mock("../../../src/core/logger", () => ({
   logFailure: (...args: unknown[]) => logFailure(...args),
@@ -220,6 +226,18 @@ describe("ブラウザ版で鍵が無いとき", () => {
   }
   afterEach(() => {
     window.showQuickPick = originalQuickPick;
+    runtime.processes = true;
+  });
+
+  test("ブラウザ版（canRunProcesses が false）では、指定が無くても選ぶ窓を出す", async () => {
+    runtime.processes = false;
+    answerWith("URL");
+    const requestToken = vi.fn(async () => "t");
+    expect(await pickGithubRepository({ token: async () => undefined, requestToken })).toEqual({
+      kind: "paste",
+    });
+    expect(shownLabels).toHaveLength(3);
+    expect(requestToken).not.toHaveBeenCalled();
   });
 
   test("許可を求める行と URL を貼る行の窓を出し、許可が取れたら一覧へ進む", async () => {
