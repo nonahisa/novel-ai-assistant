@@ -183,8 +183,11 @@ describe("選択画面には閉じる道を出す", () => {
     // もう1つ、はじめの案内の一覧（`writerDiagnosis.ts`）がある。行に
     // 「飛ばす」ボタンを付けるために要る（設計書6.90.7）。閉じる道は
     // 「案内を終える」の行（`core/tutorialStepList.ts`）が出している
+    // もう1つ、確かめの間も先に開く窓（`views/loadingPicker.ts`。作者の要望 2026-12-05）。
+    // 行をあとから差し替えるために要る。「取りやめる」はこの部品が必ず末尾に足す
     expect(created.map((site) => site.file)).toEqual([
       "src/features/writerDiagnosis.ts",
+      "src/views/loadingPicker.ts",
       "src/views/notify.ts",
     ]);
     expect(memoryPicks.length).toBeGreaterThan(0);

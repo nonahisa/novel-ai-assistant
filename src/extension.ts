@@ -2006,7 +2006,9 @@ export async function activate(
       },
     },
     // 書庫の見出しの置き場ぜんぶの札と最後に記録した日（設計書6.97.7）。控えを読むだけ
-    (workId) => gitSync.statusFor(workId)
+    (workId) => gitSync.statusFor(workId),
+    // 開いたときの点検のあいだ、まだ状態の無い書庫の見出しに「確かめています」を出す
+    () => gitSync.isChecking?.() ?? false
   );
   // 同期状態が変わっても本文は変わらないので、再走査はせず描き直すだけにする
   // **印が変わったときだけ**描き直す（0.102.8）。見た目の同じ描き直しでも、
@@ -10113,10 +10115,14 @@ export async function activate(
       // 見張りは点検より先に始める。点検が落ちても送り直しは効くようにする
       // （点検が走っている間は `isSyncBusy` が控えさせる）
       resender.start();
+      // 点検のあいだ、札と書庫の見出しに「確かめています」を出す（作者の要望 2026-12-05）。
+      // 表示だけで、点検の順序と排他には関わらない。下ろすのは旗と同じ finally
+      gitSync.setChecking?.(true);
       try {
         await handoff.runStartupHandoff(deps);
       } finally {
         startupHandoffRunning = false;
+        gitSync.setChecking?.(false);
       }
       noteStartupHandoffDone("点検 終了");
 

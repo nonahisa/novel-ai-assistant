@@ -74,6 +74,13 @@ export interface GitSyncMonitorLike extends vscode.Disposable {
    */
   setBeforeOperation?(wait: (() => Promise<unknown>) | undefined): void;
   /**
+   * 開いたときの点検のあいだ、札と書庫の見出しに「確かめています」を出す（作者の要望
+   * 2026-12-05）。**代役は持たない**——ブラウザ版には点検が無い
+   */
+  setChecking?(checking: boolean): void;
+  /** `setChecking` の札を出しているか */
+  isChecking?(): boolean;
+  /**
    * 置き場の中身が git で入れ替わったかもしれないことを知らせる（2026-10-30）。
    * 取り込み・全作品同期・開いたときの点検・同期のあとの編集部の取り込みが済んだ所で呼ぶ。
    * 届いた承認待ちや設定資料はファイルの見張りに乗らないことがあるので、

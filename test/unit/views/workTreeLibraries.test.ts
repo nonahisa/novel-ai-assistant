@@ -87,7 +87,8 @@ const WORKS = [
 function makeProvider(
   works: WorkEntry[],
   withSnapshot = false,
-  syncStatus?: (workId: string) => GitSyncStatus | undefined
+  syncStatus?: (workId: string) => GitSyncStatus | undefined,
+  syncChecking?: () => boolean
 ) {
   const registry = {
     list: () => works,
@@ -120,7 +121,8 @@ function makeProvider(
     undefined,
     undefined,
     { snapshot: withSnapshot ? store : undefined },
-    syncStatus
+    syncStatus,
+    syncChecking
   );
 }
 
@@ -283,6 +285,20 @@ describe("書庫の見出しの説明（設計書6.97.7）", () => {
     gitPaths = ["C:/lib/A/.git"];
     const provider = makeProvider([WORKS[2], WORKS[3]], false, () => undefined);
     const top = await provider.getChildren();
+    expect(provider.getTreeItem(top[0]).description).toBeUndefined();
+  });
+
+  test("開いたときの点検の最中で状態がまだ無ければ「同期を確かめています…」。終われば外す（作者の要望 2026-12-05）", async () => {
+    gitPaths = ["C:/lib/A/.git"];
+    let checking = true;
+    const provider = makeProvider([WORKS[2], WORKS[3]], false, () => undefined, () => checking);
+    const top = await provider.getChildren();
+    expect(provider.getTreeItem(top[0]).description).toBe("同期を確かめています…");
+    provider.redrawIfChanged();
+    fired.length = 0;
+    checking = false;
+    provider.redrawIfChanged();
+    expect(fired).toContainEqual([top[0]]);
     expect(provider.getTreeItem(top[0]).description).toBeUndefined();
   });
 });

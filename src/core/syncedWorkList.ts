@@ -214,3 +214,28 @@ export function worksMissingHere(
     return key !== undefined && !here.has(key);
   });
 }
+
+/**
+ * origin を読む前の見込み：この機械の作品名では説明のつかない行があるか
+ * （作者の要望 2026-12-05。「ほかの機械の作品」の見出しを読み終える前から出すか決める）。
+ *
+ * **台帳にはこの機械の作品も載る**（`mergeLocalWorks`）。「1件以上あるか」で決めると、
+ * 1台だけで書いている作者にも起動のたびに「確かめています」が出て消える。
+ * 行の名前は書いた機械の作品名（書庫は「◯◯ほかN作品」）なので、この機械の作品名と
+ * 照らし、どれにも当たらない行があるときだけ「ありそう」とする。
+ *
+ * 見込みなので外れはある。外れても、読み終えれば今までどおりの並びに替わる
+ * （名前を変えた作品は「ありそう」に倒れ、少しの間だけ見出しが出る）。
+ */
+export function hasUnexplainedWorks(
+  synced: readonly SyncedWork[],
+  localTitles: readonly string[]
+): boolean {
+  const here = new Set(localTitles);
+  return synced.some((work) => {
+    if (here.has(work.title)) return false;
+    // 書庫の行（`mergeLocalWorks` の「◯◯ほかN作品」）は、先頭の作品名で照らす
+    const library = /^(.*)ほか\d+作品$/.exec(work.title);
+    return !(library && here.has(library[1]));
+  });
+}

@@ -137,6 +137,17 @@ async function openSyncMenu(page: Page): Promise<void> {
   });
   if (((await quickPickTitle(page)) ?? "").includes("同期する作品を選択")) await pickQuickPickRow(page, E2E_WORK_TITLE);
   await waitForQuickPick(page, MENU_TITLE, 30_000);
+  /*
+    一覧は GitHub の様子を取りに行くのを待たずに開き、その間は「確かめています」と
+    ［記録を見る］だけを出す（作者の要望 2026-12-05）。取りに行き終えて行が並ぶまで待つ
+  */
+  await waitUntil(
+    async () => !((await quickPickPlaceholder(page)) ?? "").startsWith("GitHub の様子を確かめています"),
+    "同期の一覧が GitHub の様子を確かめ終える",
+    45_000
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}${await quickInputWaitContext(page)}`);
+  });
 }
 
 /**

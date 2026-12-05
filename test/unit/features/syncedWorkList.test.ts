@@ -180,6 +180,47 @@ describe("読み直し", () => {
   });
 });
 
+describe("読み終える前の「確かめています」（isChecking。作者の要望 2026-12-05）", () => {
+  test("ほかの機械の作品がありそうなら、読み終えるまで true。読み終えたら false で、知らせる", async () => {
+    const list = listWith(memoryState(structuredClone(otherMachine)), [work("hoshi", "星の海")]);
+    expect(list.isChecking()).toBe(true);
+    const changed = vi.fn();
+    list.onDidChange(changed);
+    await list.refresh();
+    expect(list.isChecking()).toBe(false);
+    expect(changed).toHaveBeenCalled();
+    expect(list.list().map((row) => row.title)).toEqual(["別の機械の作品"]);
+  });
+
+  test("1台だけの作者（台帳の行がこの機械の作品だけ）・台帳が空なら出さない", () => {
+    const own = {
+      version: 1,
+      works: [{ title: "星の海", remoteUrl: "https://github.com/nonahisa/hoshi.git", addedAt: "2026-11-01T00:00:00.000Z" }],
+    };
+    expect(listWith(memoryState(own), [work("hoshi", "星の海")]).isChecking()).toBe(false);
+    expect(listWith(memoryState(), [work("hoshi", "星の海")]).isChecking()).toBe(false);
+  });
+
+  test("読めない台帳・ブラウザ版と編集者モードでは出さない", () => {
+    const broken = { version: 1, works: [{ title: "x", remoteUrl: "https://u:t@github.com/o/r", addedAt: "" }] };
+    expect(listWith(memoryState(broken), []).isChecking()).toBe(false);
+    expect(listWith(memoryState(structuredClone(otherMachine)), [], false).isChecking()).toBe(false);
+  });
+
+  test("書き戻しで落ちても、確かめ中のまま残さない", async () => {
+    const state = memoryState(structuredClone(otherMachine));
+    state.patch = async () => {
+      throw new Error("書けない");
+    };
+    const list = listWith(state, [work("hoshi", "星の海")]);
+    const changed = vi.fn();
+    list.onDidChange(changed);
+    await expect(list.refresh()).rejects.toThrow("書けない");
+    expect(list.isChecking()).toBe(false);
+    expect(changed).toHaveBeenCalled();
+  });
+});
+
 describe("［一覧から除外］", () => {
   test("押した行だけが一覧から消え、描き直しを知らせる", async () => {
     const state = memoryState(structuredClone(otherMachine));

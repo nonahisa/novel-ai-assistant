@@ -155,6 +155,15 @@ describe("確認の窓の焦点を取り返す", () => {
     expect(body).toContain("createQuickPick");
   });
 
+  test("確かめの間も先に開く窓（showLoadingPicker の createQuickPick）も、出している間を whilePickerOpen で包む", () => {
+    // 行をあとから差し替えるため createQuickPick で組んでおり、showQuickPickKeepingFocus を通らない
+    const source = fs.readFileSync(nodePath.join(__dirname, "../../../src/views/loadingPicker.ts"), "utf8");
+    const body = findBlockAfter(source, "export function showLoadingPicker<");
+    expect(body).toBeDefined();
+    expect(body).toContain("whilePickerOpen(");
+    expect(body).toContain("createQuickPick");
+  });
+
   test("コマンドが断られても投げない（窓はクリックで選べる）", async () => {
     commands.executeCommand = async () => {
       throw new Error("無いコマンド");

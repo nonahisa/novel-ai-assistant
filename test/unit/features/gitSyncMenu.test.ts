@@ -18,15 +18,18 @@ import type { WorkEntry } from "../../../src/models/types";
  * あわせて、一覧がほかの窓へ移っても閉じないこと（`ignoreFocusOut`。同じ見直しの【不具合】）。
  */
 
+const showLog = vi.fn();
 vi.mock("../../../src/core/logger", () => ({
   logFailure: vi.fn(),
   logStep: vi.fn(),
   logLine: vi.fn(),
   useLogFile: vi.fn(),
-  showLog: vi.fn(),
+  showLog: () => showLog(),
 }));
 
 const { showGitSyncActions } = await import("../../../src/features/gitSync");
+// 直近の窓は作られるたびに差し替わるので、分割代入せず名前空間から読む（値を写すと古いまま）
+const stub = await import("../support/vscodeStub");
 const { nextSetupStep } = await import("../../../src/features/gitOnboarding");
 
 const WORK: WorkEntry = {
@@ -62,23 +65,30 @@ interface ShownPick {
   options?: vscode.QuickPickOptions;
 }
 
-/** 一覧を開いて、出たもの（項目と設定）を返す。何も選ばずに閉じる */
+/**
+ * 一覧を開いて、状態が届いたあとに出ているもの（項目と設定）を返す。何も選ばずに閉じる。
+ *
+ * 一覧は GitHub の様子を待たずに開く（作者の要望 2026-12-05）ので、確かめ中の印
+ * （busy）が下りるまで待ってから読む
+ */
 async function openMenu(status: GitSyncStatus): Promise<ShownPick> {
-  const shown: ShownPick[] = [];
-  vi.spyOn(vscode.window, "showQuickPick").mockImplementation((async (
-    items: unknown,
-    options?: vscode.QuickPickOptions
-  ) => {
-    shown.push({ items: (await items) as ShownPick["items"], options });
-    return undefined;
-  }) as never);
+  stub.resetLastQuickPick();
   const monitor = {
     refresh: async () => status,
+    statusFor: () => undefined,
     knownWorks: () => [WORK],
   };
-  await showGitSyncActions(monitor as never, WORK);
-  expect(shown).toHaveLength(1);
-  return shown[0];
+  const done = showGitSyncActions(monitor as never, WORK);
+  await vi.waitFor(() => expect(stub.lastQuickPick?.shown).toBe(true));
+  const picker = stub.lastQuickPick!;
+  await vi.waitFor(() => expect(picker.busy).toBe(false));
+  const shown: ShownPick = {
+    items: picker.items as ShownPick["items"],
+    options: { title: picker.title, placeHolder: picker.placeholder, ignoreFocusOut: picker.ignoreFocusOut },
+  };
+  picker.hide();
+  await done;
+  return shown;
 }
 
 /** 画面に出る文をまとめて1つに（題・状態・項目の名前と説明） */
@@ -207,5 +217,100 @@ describe("「GitHubと同期」の一覧の文（案A）", () => {
   test("一覧はほかの窓へ移っても閉じない（ignoreFocusOut）", async () => {
     const pick = await openMenu(tracked({ behind: 3, ahead: 2, conflicts: NO_CONFLICTS }));
     expect(pick.options?.ignoreFocusOut).toBe(true);
+  });
+});
+
+describe("GitHub の様子を待たずに一覧を開く（作者の要望 2026-12-05）", () => {
+  /** 取りに行くのが終わらない見張り。`finish` で状態を返す */
+  function slowMonitor(previous: GitSyncStatus | undefined) {
+    let finish: (status: GitSyncStatus) => void = () => undefined;
+    const refresh = vi.fn(
+      () => new Promise<GitSyncStatus>((resolve) => (finish = resolve))
+    );
+    return {
+      monitor: { refresh, statusFor: () => previous, knownWorks: () => [WORK] },
+      refresh,
+      finish: (status: GitSyncStatus) => finish(status),
+    };
+  }
+
+  async function opened() {
+    await vi.waitFor(() => expect(stub.lastQuickPick?.shown).toBe(true));
+    return stub.lastQuickPick!;
+  }
+
+  test("取りに行く前から窓が出て、確かめ中の印と前回の状態を出す。行は［記録を見る］と取りやめるだけ", async () => {
+    stub.resetLastQuickPick();
+    const slow = slowMonitor(tracked({ behind: 3, ahead: 2, dirty: 1 }));
+    const done = showGitSyncActions(slow.monitor as never, WORK);
+    const picker = await opened();
+    expect(slow.refresh).toHaveBeenCalledWith(WORK, { fetch: true, notify: false });
+    expect(picker.busy).toBe(true);
+    expect(picker.title).toBe("短編 を GitHub とそろえる");
+    expect(picker.placeholder).toBe(
+      "GitHub の様子を確かめています…（前回の状態：GitHub から来る分 3件・送る分 2件・履歴に残していない分 1件）"
+    );
+    expect(picker.ignoreFocusOut).toBe(true);
+    const labels = picker.items.map((item) => item.label.replace(/^\$\([^)]+\)\s*/, ""));
+    expect(labels).toEqual(["記録を見る", "取りやめる"]);
+    for (const word of DEV_WORDS) expect(picker.placeholder).not.toContain(word);
+
+    // 届いたら、いまの状態の行と文に替わる
+    slow.finish(tracked({ behind: 1 }));
+    await vi.waitFor(() => expect(picker.busy).toBe(false));
+    expect(picker.placeholder).toBe("GitHub に、このPCへまだ来ていない書き換えが 1件あります");
+    expect(picker.items.some((item) => item.label.includes("GitHub の書き換えを受け取る"))).toBe(true);
+    picker.hide();
+    await done;
+  });
+
+  test("前回の状態が無ければ「確かめています」だけ。そろっていたなら、そう添える", async () => {
+    stub.resetLastQuickPick();
+    let slow = slowMonitor(undefined);
+    let done = showGitSyncActions(slow.monitor as never, WORK);
+    let picker = await opened();
+    expect(picker.placeholder).toBe("GitHub の様子を確かめています…");
+    picker.hide();
+    await done;
+
+    stub.resetLastQuickPick();
+    slow = slowMonitor(tracked());
+    done = showGitSyncActions(slow.monitor as never, WORK);
+    picker = await opened();
+    expect(picker.placeholder).toBe("GitHub の様子を確かめています…（前回の状態：そろっていました）");
+    picker.hide();
+    await done;
+  });
+
+  test("確かめている間に［記録を見る］を選べる。閉じても取りに行くのは止めない", async () => {
+    showLog.mockReset();
+    stub.resetLastQuickPick();
+    const slow = slowMonitor(undefined);
+    const done = showGitSyncActions(slow.monitor as never, WORK);
+    const picker = await opened();
+    picker.accept(picker.items[0]);
+    await done;
+    expect(showLog).toHaveBeenCalledTimes(1);
+    // 閉じたあとに届いても、窓へは足さない（例外も出ない）
+    slow.finish(tracked({ behind: 1 }));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(picker.items).toHaveLength(2);
+  });
+
+  test("取りに行くのが例外で終わっても、「確かめられませんでした」の文で一覧を出す", async () => {
+    stub.resetLastQuickPick();
+    const monitor = {
+      refresh: async () => {
+        throw new Error("こわれた");
+      },
+      statusFor: () => undefined,
+      knownWorks: () => [WORK],
+    };
+    const done = showGitSyncActions(monitor as never, WORK);
+    const picker = await opened();
+    await vi.waitFor(() => expect(picker.busy).toBe(false));
+    expect(picker.placeholder).toBe("GitHub とそろっているかを確かめられませんでした");
+    picker.hide();
+    await done;
   });
 });

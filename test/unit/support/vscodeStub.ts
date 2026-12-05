@@ -221,6 +221,11 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   title = "";
   placeholder: string | undefined;
   ignoreFocusOut = false;
+  /** 確かめ中の印（`views/loadingPicker.ts` が先に窓を開いて立てる） */
+  busy = false;
+  matchOnDescription = false;
+  /** `show` を呼んだか（窓が出たか） */
+  shown = false;
   items: readonly T[] = [];
   buttons: readonly unknown[] = [];
   selectedItems: readonly T[] = [];
@@ -235,7 +240,9 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   onDidTriggerButton = this.buttonEmitter.event;
 
   // 本物は画面を出すだけ。テストは accept / hide / triggerButton を呼んで進める
-  show(): void {}
+  show(): void {
+    this.shown = true;
+  }
 
   hide(): void {
     this.hideEmitter.fire();

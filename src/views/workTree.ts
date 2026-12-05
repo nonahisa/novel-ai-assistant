@@ -95,6 +95,12 @@ import { newestOf, orderByRecentEdit } from "../core/workRecency";
  */
 const SCAN_CONCURRENCY = 4;
 
+/** 開いたときの点検のあいだ、状態のまだ無い書庫の見出しに出す説明 */
+export const SYNC_CHECKING_HEADING = "同期を確かめています…";
+
+/** 「ほかの機械の作品」を確かめている間、見出しの下に出す1行 */
+export const OTHER_MACHINE_CHECKING_TEXT = "確かめています…";
+
 /** 1作品の走査結果（一覧が持つぶん） */
 interface LoadedWork {
   episodes: EpisodeFile[];
@@ -142,14 +148,25 @@ export type TreeNode =
 export interface OtherMachineWorksSource {
   /** この機械に無い作品 */
   list(): readonly SyncedWork[];
+  /**
+   * この機械の作品を読み終える前で、ほかの機械の作品がありそうなとき true
+   * （作者の要望 2026-12-05。見出しを先に出し、その下に「確かめています」）
+   */
+  isChecking?(): boolean;
   readonly onDidChange: vscode.Event<void>;
 }
 
 /** 「ほかの機械の作品」の見出し。作品の行（と未登録の自分の作品）の後ろに1つだけ置く */
 export class OtherMachineWorksHeaderNode {
   readonly type = "otherMachineWorksHeader" as const;
-  /** 中身が増減しても見出しは同じ行のまま差し替える（`OwnWorksHeaderNode` と同じ理由） */
-  constructor(public works: OtherMachineWorkNode[]) {}
+  /**
+   * 中身が増減しても見出しは同じ行のまま差し替える（`OwnWorksHeaderNode` と同じ理由）。
+   * `checking` の間は、作品の行の代わりに「確かめています」の1行を下に置く
+   */
+  constructor(
+    public works: OtherMachineWorkNode[],
+    public checking = false
+  ) {}
 }
 
 /** ほかの機械の作品1つ。名前だけで、中身（話）は無い */
@@ -486,7 +503,12 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       count: number
     ) => void,
     private readonly snapshotOptions: WorkTreeSnapshotOptions = {},
-    private readonly syncStatus?: (workId: string) => GitSyncStatus | undefined
+    private readonly syncStatus?: (workId: string) => GitSyncStatus | undefined,
+    /**
+     * 同期の状態を確かめている最中か（開いたときの点検。作者の要望 2026-12-05）。
+     * 状態がまだ無い書庫の見出しに「確かめています」を出し、「何も無い」と見分ける
+     */
+    private readonly syncChecking?: () => boolean
   ) {
     // 登録・解除では残っている作品を読み直さない（`refreshRoot` の説明）
     registry.onDidChange(() => this.refreshRoot());
@@ -714,20 +736,33 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   setOtherMachineWorksSource(source: OtherMachineWorksSource): vscode.Disposable {
     this.otherMachineWorks = source;
     return source.onDidChange(() => {
-      const rows = this.otherMachineRows();
+      const { rows, checking } = this.otherMachineView();
+      const shown = rows.length > 0 || checking;
       const header = this.otherHeader;
-      if (header && rows.length > 0) {
+      if (header && shown) {
+        // 確かめ中の1行から実際の行へ替わるときも、見出しの行だけ描き直す
         header.works = rows;
+        header.checking = checking;
         this._onDidChangeTreeData.fire(header);
         return;
       }
-      if (!header && rows.length === 0) return;
+      if (!header && !shown) return;
       this.redrawWholeList();
     });
   }
 
   private otherMachineRows(): OtherMachineWorkNode[] {
     return (this.otherMachineWorks?.list() ?? []).map((work) => new OtherMachineWorkNode(work));
+  }
+
+  /**
+   * 「ほかの機械の作品」の行と、確かめ中か。行が1つでもあれば確かめ中にはしない
+   * （読み終えた分は先に並べる）
+   */
+  private otherMachineView(): { rows: OtherMachineWorkNode[]; checking: boolean } {
+    const rows = this.otherMachineRows();
+    const checking = rows.length === 0 && (this.otherMachineWorks?.isChecking?.() ?? false);
+    return { rows, checking };
   }
 
   /** 「未登録の自分の作品」の覚え（`setOwnWorksSource` で渡される。無ければ出さない） */
@@ -788,8 +823,11 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       「ほかの機械の作品」（設計書5.5.11.1）。新しい機械で作品が0件のときがいちばんの
       使いどころなので、そのときも登録の案内を上に置く（行があると viewsWelcome が消える）
     */
-    const others = this.otherMachineRows();
-    this.otherHeader = others.length > 0 ? new OtherMachineWorksHeaderNode(others) : undefined;
+    const others = this.otherMachineView();
+    this.otherHeader =
+      others.rows.length > 0 || others.checking
+        ? new OtherMachineWorksHeaderNode(others.rows, others.checking)
+        : undefined;
     const tail: TreeNode[] = [
       ...(this.ownHeader ? [this.ownHeader] : []),
       ...(this.otherHeader ? [this.otherHeader] : []),
@@ -1139,6 +1177,11 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       (sum, row) => sum + row.stats.conflictedCount,
       0
     );
+    // まだ状態を読んでいない置き場は、点検の最中なら「確かめています」と出す
+    // （何も出さないと、確かめ中と「何も残っていない」が同じ見た目になる）
+    if (!status && conflictedCount === 0 && this.syncChecking?.()) {
+      return SYNC_CHECKING_HEADING;
+    }
     return describeLibraryHeading({ status, conflictedCount });
   }
 
@@ -1716,7 +1759,10 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
 
     if (node.type === "library") return node.works;
     if (node.type === "ownWorksHeader") return node.frames;
-    if (node.type === "otherMachineWorksHeader") return node.works;
+    if (node.type === "otherMachineWorksHeader") {
+      // 確かめている間は、行の代わりに1行だけ（この機械の作品の行は先に出ていて押せる）
+      return node.checking ? [new MessageNode(OTHER_MACHINE_CHECKING_TEXT)] : node.works;
+    }
     if (
       node.type === "ownWorkFrame" ||
       node.type === "guideAction" ||
