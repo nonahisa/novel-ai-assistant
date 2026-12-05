@@ -3066,8 +3066,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           : this.items.map(forView),
       // 設定資料の更新は、まとめて反映できる（1件ずつだと19話ぶんで手が止まる）
       // **バックアップとの違いには出さない**（設計書6.99.7）。1か所ずつ選ぶもの
+      // **異字同訓にも出さない**（設計書6.9.4）。報告は「一つの参考」で、作者の
+      // 書き分けを否定しない。1か所ずつ作者が見て決める提案なので、一斉には替えない
       canApplyAll:
-        !contradictionMode && !this.items.some((item) => item.lineBlock),
+        !contradictionMode &&
+        !this.items.some((item) => item.lineBlock) &&
+        this.category !== "異字同訓",
       canApproveExternal: updateMode && hasExternalPending(this.recordUpdates),
       // **1つしか無いときはタブを出さない。** 選ぶものが無いのに
       // 場所だけ取ると、下段の狭い画面がさらに狭くなる
@@ -3570,6 +3574,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // （2026-08-19、作者が実機で発見）
     if (this.recordUpdates.length > 0) {
       await this.applyAllRecordUpdates(drops);
+      return;
+    }
+    // 異字同訓は1件ずつ（画面にも口を出さない。`canApplyAll`）。古い画面から届いても当てない
+    if (this.category === "異字同訓") {
+      void vscode.window.showInformationMessage(
+        "異字同訓の提案は1件ずつ確かめて適用してください（意図した書き分けかもしれないため）。"
+      );
       return;
     }
 
@@ -4978,8 +4989,9 @@ export function arrivalNoticeText(
   if (findingCategoryOf(category) === undefined) {
     return `「${workTitle}」の${category}が届きました（${remaining}件）`;
   }
-  // 推敲は「検知」ではないので、機能の名前のまま言う
-  const feature = category === "推敲" ? category : `${category}の検知`;
+  // 推敲と異字同訓は「検知」ではない（提案）ので、機能の名前のまま言う
+  const feature =
+    category === "推敲" || category === "異字同訓" ? category : `${category}の検知`;
   return `「${workTitle}」の${feature}が終わりました（${remaining}件）`;
 }
 

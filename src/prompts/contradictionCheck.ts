@@ -368,9 +368,16 @@ function narratorSection(input: ContradictionCheckInput): string {
   const narrator = input.narrator;
   if (!narrator) return "";
 
+  // 作者の印で決まった語り手（2026-12-06。設計書6.5.9）は「だけです」と言えない
+  // （同じ一人称の脇役が台帳にいても印で決まる）ので、2文目だけを作者の指定に替える。
+  // 推測の語り手では1文字も変えない（版を上げず、鍵の印で分ける。`promptVersionWithNarrator`）
+  const who = narrator.byAuthor
+    ? `作者の指定で、この話の地の文の「${narrator.firstPerson}」は「${narrator.name}」です。`
+    : `上の設定で一人称が「${narrator.firstPerson}」の人物は「${narrator.name}」だけです。`;
+
   return `
 【この話の語り手】
-地の文は一人称「${narrator.firstPerson}」で書かれています。上の設定で一人称が「${narrator.firstPerson}」の人物は「${narrator.name}」だけです。
+地の文は一人称「${narrator.firstPerson}」で書かれています。${who}
 
 - **地の文の「${narrator.firstPerson}」は「${narrator.name}」だと考えて突き合わせてください。** 本文に名前が
   出てこなくても、地の文が語り手自身について述べたこと（外見・負傷・年齢・

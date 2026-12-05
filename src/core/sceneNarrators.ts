@@ -2,6 +2,14 @@ import type { Character, FirstPersonVariant } from "../models/character";
 import { segmentsOf, type Chunk } from "./chunker";
 import { evidenceSegments, normalizeForComparison } from "./groundedEvidence";
 import { detectNarrator, firstPersonOwners, type NarratorHint } from "./narrator";
+import {
+  chunkChapters,
+  hasNarratorMark,
+  markedNarratorFor,
+  markedNarratorForAll,
+  markedNarratorNotesFor,
+  type MarkedNarratorNote,
+} from "./narratorMark";
 import { sceneRanges } from "./sceneBreaks";
 import { countNarrationFirstPersons, narrationFirstPersonOf } from "./workStyleFacts";
 
@@ -58,8 +66,47 @@ export function workNarratorContextOf(
   workBodyText: string,
   people: readonly Character[]
 ): WorkNarratorContext | null {
-  const narrator = detectNarrator({ narrationText: workBodyText, people });
+  // 作者が「すべての話」の語り手に印を付けていれば、推測より先にその人にする
+  // （2026-12-06。設計書6.5.9）。印の無い作品では `markedNarratorForAll` は null で、
+  // 今までと1文字も変わらない
+  const narrator =
+    markedNarratorForAll(people) ?? detectNarrator({ narrationText: workBodyText, people });
   if (!narrator) return null;
+  return narratorContextFromHint(narrator, people);
+}
+
+/**
+ * 話ごとの語り手の文脈（2026-12-06。設計書6.5.9）。チャンクの話（`chunkChapters`）に
+ * 作者の印が掛かっていれば、その話の語り手は印の人物にする。
+ *
+ * - **印が1つも無い作品では `base` をそのまま返す**（同じもの。今の動きを変えない）
+ * - チャンクのすべての話で、印の語り手がちょうど1人に決まり、それが同じ人のときだけ
+ *   印の人物にする。印の無い話・場面で語り手が替わる話（印の人物が2人）を含むチャンクは
+ *   `base`（作品の語り手）のまま——どちらとも決めない
+ */
+export function workNarratorContextAt(
+  base: WorkNarratorContext | null,
+  people: readonly Character[],
+  chapters: readonly number[]
+): WorkNarratorContext | null {
+  if (!hasNarratorMark(people) || chapters.length === 0) return base;
+  let found: NarratorHint | null = null;
+  for (const chapter of chapters) {
+    const hint = markedNarratorFor(people, chapter);
+    if (!hint || (found && found.name !== hint.name)) return base;
+    found = hint;
+  }
+  if (!found) return base;
+  if (base && base.narrator.name === found.name && base.narrator.firstPerson === found.firstPerson) {
+    return base;
+  }
+  return narratorContextFromHint(found, people);
+}
+
+function narratorContextFromHint(
+  narrator: NarratorHint,
+  people: readonly Character[]
+): WorkNarratorContext {
   const narratorNames = people
     .filter((person) => person.name.trim() === narrator.name)
     .flatMap((person) => [person.name, ...person.aliases])
@@ -284,6 +331,38 @@ export function sceneCandidatesOf(
 export interface ForeignSceneOfNote {
   firstPerson: string;
   text?: string;
+}
+
+/**
+ * 抽出（P-04a）の1チャンクぶんの、語り手についての書き添え（製品・依頼の実行・MCP が
+ * 同じ関数を通る。写しを置くと片方だけ直して食い違う）。
+ *
+ * - `foreignNarrator`：主人公でない語り手の場面の断り（5.10）。作者の印のある話では、
+ *   その話の語り手を主人公として見分ける（`workNarratorContextAt`）
+ * - `markedNarrators`：作者の印の語り手（2026-12-06。`markedNarratorNotesFor`）
+ *
+ * 印の無い作品では、これまでと同じ断りと空の印になる
+ */
+export function extractNarratorNotesFor(
+  chunk: Chunk,
+  base: WorkNarratorContext | null,
+  people: readonly Character[]
+): { foreignNarrator: ForeignNarratorNote | null; markedNarrators: MarkedNarratorNote[] } {
+  const chapters = chunkChapters(chunk);
+  const context = workNarratorContextAt(base, people, chapters);
+  return {
+    foreignNarrator: context
+      ? foreignNarratorNoteOf(
+          // 場面の本文を添える（名指しは、その場面に出ている人物で決める）
+          withSceneText(
+            chunk.text,
+            foreignNarrationScenesInChunk(chunk, context.narrator.firstPerson)
+          ),
+          context
+        )
+      : null,
+    markedNarrators: markedNarratorNotesFor(people, chapters),
+  };
 }
 
 /** 場面の一覧に、場面の本文を添える（`foreignNarratorNoteOf` へ渡す形） */

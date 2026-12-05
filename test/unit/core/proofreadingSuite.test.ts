@@ -97,6 +97,8 @@ describe("走らせる順番", () => {
       "notation",
       "typos",
       "proofread",
+      // 異字同訓（設計書6.9.4）。推敲の仲間なので推敲の隣
+      "ijiDokun",
       "deviations",
       "contradictions",
     ]);
@@ -115,6 +117,7 @@ describe("走らせる順番", () => {
       "notation",
       "typos",
       "proofread",
+      "ijiDokun",
       "opening",
       "deviations",
       "contradictions",

@@ -39,6 +39,7 @@ export const EDITOR_FEATURE_RULES: Readonly<
 > = {
   typo: { run: true, validate: true, why: "校正。編集者の仕事そのもの" },
   proofread: { run: true, validate: true, why: "推敲の指摘。答えを返すだけ" },
+  ijiDokun: { run: true, validate: true, why: "異字同訓の提案。答えを返すだけ" },
   notation: { run: true, validate: true, why: "表記ゆれ。答えを返すだけ" },
   contradiction: { run: true, validate: true, why: "矛盾の指摘。答えを返すだけ" },
   factContradiction: {

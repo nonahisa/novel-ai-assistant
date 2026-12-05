@@ -409,6 +409,8 @@ describe("AIの印", () => {
         "novelai.openTargetReader",
         "novelai.checkTypos",
         "novelai.checkProofread",
+        // 異字同訓（設計書6.9.4）。拾った文を推敲の割当のAIへ送る
+        "novelai.checkIjiDokun",
         "novelai.checkContradictions",
         // 矛盾検知のもう1つの道（設計書6.88）。抽出はローカルの小さい
         // モデルで足りるが、**候補の判定は矛盾検知の割当**で呼ぶので

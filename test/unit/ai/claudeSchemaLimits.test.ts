@@ -57,6 +57,31 @@ const BUILDER_ARGS: Record<string, unknown[][]> = {
     [[{ id: "a", name: "灯", aliases: ["あかりちゃん"], speechStyle: null }]],
     [[]],
   ],
+  // P-55 異字同訓。字の列挙は送る問いの組から作る
+  buildIjiDokunJudgeSchema: [
+    [
+      [
+        {
+          id: 1,
+          sentence: "体重を計る。",
+          target: "計る",
+          kanji: "計",
+          group: {
+            id: "hakaru",
+            reading: "はかる",
+            item: 104,
+            page: "22",
+            after: "[らりるれろっ]",
+            members: [
+              { kanji: "計", label: "計る", point: "時間や数を数えるとき" },
+              { kanji: "量", label: "量る", point: "重さやかさを確かめるとき" },
+            ],
+          },
+        },
+      ],
+    ],
+    [[]],
+  ],
   // P-54 版1.3 の1段目（話者だけ）。列挙の組み方は上と同じ
   buildVoiceCastSpeakerSchema: [
     [[{ id: "a", name: "灯", aliases: ["あかりちゃん"], speechStyle: null }]],

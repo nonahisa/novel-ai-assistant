@@ -37,6 +37,8 @@ const EDITOR_ALLOWED = new Set<string>([
   "novelai.checkTyposForFile",
   "novelai.checkNotation",
   "novelai.checkProofread",
+  // 異字同訓（設計書6.9.4）。推敲の観点の1つ。編集者モードでは［適用］が提案として置かれる
+  "novelai.checkIjiDokun",
   "novelai.manageKeepWords",
   // 編集部が自分の言葉で書く直し・意見（作者の指示 2026-11-01）。**本文には書かず
   // 提案として置く**。「ここにメモを追加」も編集者モードでは行を挿さず、意見の提案になる

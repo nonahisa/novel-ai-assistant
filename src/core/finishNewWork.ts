@@ -109,6 +109,12 @@ const CHAPTER_CATEGORY = "章立て";
  * **名前とコマンドは、引けるものは引く。** 設定資料とあらすじは前提の台帳
  * （`PREREQUISITES`）が「作る操作」として既に持っているので、そこから取る。
  */
+/**
+ * 校正の表（`CHECK_FEATURES`）にあっても、ひと通り仕上げるでは走らせない段。
+ * 異字同訓は手元の AI で測るまで外す（下の段の表の説明。設計書6.9.4）
+ */
+export const FINISH_EXCLUDED_CHECKS: ReadonlySet<string> = new Set(["ijiDokun"]);
+
 export const FINISH_STEPS: readonly FinishStep[] = [
   {
     id: "settings",
@@ -163,7 +169,13 @@ export const FINISH_STEPS: readonly FinishStep[] = [
     写しを作るのと同じである。並び自体も「軽いものから重いものへ」と
     理由があって決まっている（設計書6.80）。
   */
-  ...CHECK_FEATURES.map(
+  /*
+    **異字同訓はまだ入れない**（1.10.0）。作者の作品全体で1段目が4,697件拾い、
+    AI の段でどれだけ絞れるか・何回の呼び出しになるかを手元の AI でまだ測って
+    いない。測る前に一気に仕上げる道へ入れると、新作1本で数百回の呼び出しに
+    なりうる。測ったらこの除外を外す（設計書6.9.4）
+  */
+  ...CHECK_FEATURES.filter((check) => !FINISH_EXCLUDED_CHECKS.has(check.id)).map(
     (check): FinishStep => ({
       id: check.id,
       label: check.label,

@@ -29,7 +29,8 @@ import {
 } from "./settingsMerge";
 import type { RejectedSettingCandidate } from "./settingsExtractionValidation";
 import { buildKnownCharacterNames } from "./knownCharacterNames";
-import type { WorkNarratorContext } from "./sceneNarrators";
+import { workNarratorContextAt, type WorkNarratorContext } from "./sceneNarrators";
+import { chunkChapters } from "./narratorMark";
 
 /**
  * 設定資料の抽出の「取り出したあと」を、**製品と同じ順で**行う（2026-10-02）。
@@ -138,7 +139,13 @@ export class ExtractionReplay<
         this.baseline.characters,
         this.extracted
       ),
-      workNarrator: this.workNarrator,
+      // 作者の印のある話は、その話の語り手で検算する（2026-12-06。印の無い作品では
+      // 作品の語り手そのもの）
+      workNarrator: workNarratorContextAt(
+        this.workNarrator,
+        this.baseline.characters,
+        chunkChapters(chunk)
+      ),
     });
     this.extracted.push(...validated.accepted);
     this.rejected.push(...validated.rejected);

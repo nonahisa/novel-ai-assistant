@@ -12,6 +12,7 @@ import {
   SPEECH_STYLE_MAX_CHARS,
 } from "../core/speechStyle";
 import type { ForeignNarratorNote } from "../core/sceneNarrators";
+import type { MarkedNarratorNote } from "../core/narratorMark";
 
 /**
  * P-04a 設定抽出（チャンク単位）
@@ -81,6 +82,11 @@ import type { ForeignNarratorNote } from "../core/sceneNarrators";
 // 5.13: 一人称を必須から外した（説明と検算は残す）。5.12 の測り比べで、26b の別名が
 //      3回とも減ったため（必須が任意の欄を押し出したとみた）。頼みの本文は 5.12 と同じだが、
 //      スキーマの意味が変わるので上げる（5.12 の答えがキャッシュから返らないように）
+//      （2026-12-06）作者が付けた地の文の語り手の印（`Character.narrates`。設計書6.5.9）の
+//      掛かる話のチャンクだけ【地の文の語り手（作者の指定）】を書き添える。**版は上げない**——
+//      印の無い作品の頼み方は1文字も変わらず、上げると全作品が読み直しになる（クラウドでは
+//      料金がかかる）。印のある作品は鍵の印の指紋（`promptVersionWithNarratorMarks`）で分ける
+//      （設計書6.10.6 の語り手の欄と同じ作法）。写しは `isMeaningfulValue` が落とす
 export const CHARACTER_EXTRACT_VERSION = "5.13";
 
 /**
@@ -129,6 +135,20 @@ export function foreignNarratorSentences(note: ForeignNarratorNote): string[] {
   );
 }
 
+/**
+ * 作者が付けた語り手の印を、頼み方に書き添える文（2026-12-06。設計書6.5.9。版は 5.13 のまま）。1人につき1文。
+ * 範囲が「すべての話」なら括弧を付けない。指示の言葉が値として返ってくる前提で、
+ * 写しは `isMeaningfulValue` が落とす
+ */
+export function markedNarratorSentences(notes: readonly MarkedNarratorNote[]): string[] {
+  return notes.map(
+    (note) =>
+      `地の文の一人称「${note.firstPerson}」は${note.name}` +
+      (note.range ? `（${note.range}）` : "") +
+      "。この人物として読み取ってください。"
+  );
+}
+
 export interface CharacterExtractInput {
   chunkText: string;
   chapterLabel: string;
@@ -138,6 +158,11 @@ export interface CharacterExtractInput {
    * ——省けば頼み方は 5.9 と1文字も変わらない
    */
   foreignNarrator?: ForeignNarratorNote | null;
+  /**
+   * 作者が付けた語り手の印（2026-12-06。`markedNarratorNotesFor`）。空・省略なら頼み方は
+   * これまでと1文字も変わらない
+   */
+  markedNarrators?: readonly MarkedNarratorNote[] | null;
   /** 既知の能力名。同一能力の判定に使う */
   knownAbilityNames?: string[];
   /** 既知の場所名。同一場所の判定に使う */
@@ -196,11 +221,18 @@ export function buildCharacterExtractPrompt(
         .join("\n")}\n`
     : "";
 
+  const markedNarratorBlock =
+    input.markedNarrators && input.markedNarrators.length > 0
+      ? `\n【地の文の語り手（作者の指定）】\n${markedNarratorSentences(input.markedNarrators)
+          .map((sentence) => `- ${sentence}`)
+          .join("\n")}\n`
+      : "";
+
   return `以下の小説本文から、登場人物・能力・組織・場所の情報を抽出してください。
 
 【本文】（${input.chapterLabel}）
 ${input.chunkText}
-${foreignNarratorBlock}
+${markedNarratorBlock}${foreignNarratorBlock}
 【既知の登場人物】（同一人物の判定に使用）
 ${known}
 

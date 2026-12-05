@@ -52,12 +52,7 @@ import {
   selectNewNarratorNames,
 } from "../core/rejectedNarratorNotice";
 import { describeUnnamedNarratorOutcome } from "../core/unnamedNarrator";
-import {
-  foreignNarrationScenesInChunk,
-  foreignNarratorNoteOf,
-  withSceneText,
-  workNarratorContextOf,
-} from "../core/sceneNarrators";
+import { extractNarratorNotesFor, workNarratorContextOf } from "../core/sceneNarrators";
 import { blankMemoLines } from "../core/sceneMemo";
 import {
   readNotifiedNarrators,
@@ -851,17 +846,9 @@ export async function extractCharacters(
           knownOrganizationNames: known.organizations,
           knownWorldNames: known.worlds,
           abilityTerm: settings.currentAbilityTerm() ?? undefined,
-          // 主人公でない語り手の場面があるチャンクだけ、断り書きを添える
-          foreignNarrator: workNarrator
-            ? foreignNarratorNoteOf(
-                // 場面の本文を添える（名指しは、その場面に出ている人物で決める）
-                withSceneText(
-                  chunk.text,
-                  foreignNarrationScenesInChunk(chunk, workNarrator.narrator.firstPerson)
-                ),
-                workNarrator
-              )
-            : null,
+          // 主人公でない語り手の場面があるチャンクだけ断り書きを、作者の語り手の印が
+          // 掛かる話だけ印の文を添える（5.10・2026-12-06。印の無い作品ではこれまでと同じ）
+          ...extractNarratorNotesFor(chunk, workNarrator, loaded.characters),
         });
 
         const callAI = () =>

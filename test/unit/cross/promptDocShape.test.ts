@@ -124,6 +124,7 @@ describe("プロンプト設計書の形", () => {
     ["P-52", "src/prompts/sceneTimeCue.ts", "SCENE_TIME_CUE_VERSION"],
     ["P-53", "src/prompts/sceneMindExtract.ts", "SCENE_MIND_EXTRACT_VERSION"],
     ["P-54", "src/prompts/voiceCast.ts", "VOICE_CAST_VERSION"],
+    ["P-55", "src/prompts/ijiDokunJudge.ts", "IJI_DOKUN_JUDGE_VERSION"],
   ];
 
   test.each(IMPLEMENTED)(

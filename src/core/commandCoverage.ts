@@ -184,6 +184,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.checkTypos": { class: "A", label: "誤字脱字検知" },
   "novelai.checkTyposForFile": { class: "A", label: "この話の誤字脱字を検知" },
   "novelai.checkProofread": { class: "A", label: "推敲" },
+  // 異字同訓（設計書6.9.4）。測定の台本が回せるよう、`novel.run` の feature にした
+  "novelai.checkIjiDokun": { class: "A", label: "異字同訓", via: "novel.run feature: ijiDokun" },
   "novelai.checkOpening": { class: "A", label: "冒頭診断", via: "run.request feature: opening" },
   "novelai.checkContradictions": { class: "A", label: "矛盾検知" },
   "novelai.checkFactContradictions": { class: "A", label: "矛盾検知（事実の照合）", via: "run.request feature: factContradiction" },

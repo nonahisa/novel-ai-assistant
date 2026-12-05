@@ -95,6 +95,7 @@ import {
   catchphraseValidate,
 } from "./blurb";
 import { openingPrompt, openingRun, openingValidate } from "./opening";
+import { ijiDokunPrompt, ijiDokunRun, ijiDokunValidate } from "./ijiDokun";
 import { announcePrompt, announceRun, announceValidate } from "./announce";
 import {
   NAME_ORIGIN_SCHEMA,
@@ -632,6 +633,29 @@ const FEATURES: Record<FeatureName, FeatureEntry> = {
         response: needResponse(input),
       }),
     run: (input) => proofreadRun({ ...chunkArgs(input), ...runnerArgs(input) }),
+  },
+  ijiDokun: {
+    // 1話ずつ。回（`chunkIndex`）を省けばその話の全部の回。本文をチャンクに切らないので
+    // `numCtx` は要らない（送る量は文20件ほど。Ollama は受け皿が num_ctx を決めて明示する）
+    prompt: (input) =>
+      ijiDokunPrompt({
+        folder: input.folder,
+        filePath: needFilePath(input),
+        chunkIndex: input.chunkIndex,
+      }),
+    validate: (input) =>
+      ijiDokunValidate({
+        folder: input.folder,
+        chunkId: needChunkId(input),
+        response: needResponse(input),
+      }),
+    run: (input) =>
+      ijiDokunRun({
+        folder: input.folder,
+        filePath: needFilePath(input),
+        chunkIndex: input.chunkIndex,
+        ...runnerArgs(input),
+      }),
   },
   notation: {
     detect: (input) => notationDetect({

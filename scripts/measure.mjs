@@ -6,6 +6,11 @@
 //                            [--temperature <値>] [--timeout 180]
 //                            [--compare <前回のJSON>] [--out docs/measurements]
 //                            [--option 名前=値 ...]
+//                            [--answers <答えのJSON>]
+//
+// `--answers` は、答えを作品の外に置く台のため（2026-12-06、異字同訓の誤検出の台）。
+// 作者の本文はリポジトリへ入れないので、作品は `--work` で写しを指し、答えは
+// リポジトリの台（行番号と数文字の引用だけ）を指す。省けば作品の answers.json。
 //
 // **製品と同じ経路を通す。** 行き先は2つある。
 //   - `--runner ollama`（既定）：`novel.run` が検算まで通す（1段）
@@ -207,6 +212,9 @@ function parseArgs(argv) {
         break;
       case "--out":
         options.out = path.resolve(needsValue());
+        break;
+      case "--answers":
+        options.answers = path.resolve(needsValue());
         break;
       /*
         **`--option 名前=値` を繰り返す形にしてある**（JSON をまるごと渡さない）。
@@ -763,7 +771,7 @@ async function main() {
       "seeded",
       fixtureDirOf(options.feature)
     );
-  const answers = readJsonIfExists(path.join(source, "answers.json"));
+  const answers = readJsonIfExists(options.answers ?? path.join(source, "answers.json"));
 
   const { temp, work } = copyWorkToTemp(source);
   /*

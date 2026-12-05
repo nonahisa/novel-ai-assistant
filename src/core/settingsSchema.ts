@@ -399,6 +399,19 @@ export function characterSchema(): Record<string, unknown> {
         additionalProperties: false,
       },
     },
+    // 地の文の語り手の印（2026-12-06。設計書6.5.9）。作者だけが付け外しする
+    narrates: {
+      type: "object",
+      description:
+        "作者が付けた「地の文の語り手」の印：この人物の一人称で地の文が語られる話の範囲。" +
+        "fromChapter〜untilChapter が範囲で、どちらも無ければすべての話。印の無い人物には欄が無い。" +
+        "**作者の判断なので、AIは付けることも消すことも直すこともしないこと**",
+      additionalProperties: false,
+      properties: {
+        fromChapter: { type: "integer", minimum: 1 },
+        untilChapter: { type: "integer", minimum: 1 },
+      },
+    },
     // 名前の出てこない語り手の印（2026-10-10）。外部のAIにも見せる——
     // 消されると、次の抽出で「語り手（僕）」がもう1件作られる
     unnamedNarrator: {
@@ -604,6 +617,7 @@ export function schemaReadme(workTitle: string): string {
 8. **人物の \`isProtagonist\`（主人公の印）を付けたり消したりしない。** 作者が決める印です。
 9. **人物の \`dwellings\`（宿り：心がどの体にいるか）を足したり消したり直したりしない。** 作者が決める記録です。
 10. **\`aliasReadings\`（別名ごとの読み）を足したり直したりしない。** 作者が付ける読みです。別名を消すときだけ、その別名の読みも一緒に消してください。
+11. **人物の \`narrates\`（地の文の語り手の印）を付けたり消したり直したりしない。** 作者が決める印です。
 
 ## 書き方
 

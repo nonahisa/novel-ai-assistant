@@ -85,7 +85,8 @@ const OPTIONAL_KEYS: Record<string, readonly string[]> = {
   // 主人公の印（2026-10-17）も、作者が付けた人物にしか無い
   // 宿り（2026-10-18）も、作者が書いた人物にしか無い
   // 別名の読み（設計書6.42.2）は、どの種類でも読みを付けた記録にしか無い
-  登場人物: ["rejectedValues", "unnamedNarrator", "isProtagonist", "dwellings", "aliasReadings"],
+  // 地の文の語り手の印（2026-12-06）も、作者が付けた人物にしか無い
+  登場人物: ["rejectedValues", "unnamedNarrator", "isProtagonist", "dwellings", "aliasReadings", "narrates"],
   能力: ["customFields", "aliasReadings"],
   組織: ["customFields", "aliasReadings"],
   // 位置関係（設計書6.93.2）も、関係が1つも無い場所には欄ごと無い

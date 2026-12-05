@@ -31,6 +31,8 @@ function read(file: string): string {
 const HOLDS_TURN: Array<[file: string, label: string]> = [
   ["checkTypos.ts", "誤字脱字の検知"],
   ["checkProofread.ts", "推敲"],
+  // 異字同訓（設計書6.9.4）。文20件ずつを何回も送るので、推敲と同じく札を取る
+  ["checkIjiDokun.ts", "異字同訓"],
   ["checkDeviations.ts", "プロットからの逸脱の検知"],
   ["checkContradictions.ts", "矛盾の検知"],
   ["checkForeshadows.ts", "伏線の検知"],

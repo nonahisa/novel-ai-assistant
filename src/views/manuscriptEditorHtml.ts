@@ -103,7 +103,14 @@ export function buildManuscriptEditorHtml(
    * （印刷用のファイルをブラウザへ渡せない）。省けば手元の VS Code（隠さない）で、
    * そのときの HTML は以前と1バイトも変わらない
    */
-  options: { readonly canRunProcesses?: boolean } = {}
+  options: {
+    readonly canRunProcesses?: boolean;
+    /**
+     * 続くダッシュの字の間を詰めるか（Mac だけ。core/markFont.ts の
+     * tightenDashesFor。設計書6.34.5）。省けば詰めない——印の DOM は以前と同じ
+     */
+    readonly tightenDashes?: boolean;
+  } = {}
 ): string {
   const pdfHidden = options.canRunProcesses === false ? " hidden" : "";
   /**
@@ -709,12 +716,56 @@ body.vertical #compose .ellipsis {
    **字送りを広げない**（作者の実機報告、2026-09-22「――――」が真ん中で
    切れる）。続くダッシュは**1つの span にまとめて**あるので、ここで
    letter-spacing が効くと span の中で隙間が開く。テーマや上位の指定が
-   値を持ち込んでも、印の中だけは 0 に留める。 */
+   値を持ち込んでも、印の中だけは 0 に留める。
+
+   **2本以上続くときだけ、字の間を少し詰めて線を重ねる**（作者の答え、
+   2026-12-06「字の間を詰めて直す」）。Mac の標準の書体（ヒラギノ角ゴ ProN・
+   Hiragino Sans・ヒラギノ明朝 ProN・Osaka・ヒラギノ丸ゴ ProN）は、横でも縦でも
+   「――」の字の境目に字送りの約6〜13%の切れ目が出る（Mac の写真。30画素の
+   線に2〜4画素）。
+
+   3つを組み合わせる（本数 n・詰める量 t。t は単位の無い数で、em に掛けて使う）：
+   - 字の間を詰める：letter-spacing を -t em（最後の字の後ろにも付く）
+   - 場所（後ろの字の位置）を戻す：末尾の余白を n×t em。印の幅は n em のまま
+   - 線の長さを戻す：印を inline-block にして、字の進む向きにだけ
+     n ÷ (n − (n−1)×t) 倍に伸ばす。詰めたあとの線は、最初の字の頭から最後の字の
+     終わりまで n − (n−1)×t 字ぶんなので、伸ばすとちょうど n 字ぶんになる。
+     伸ばすのは字の進む向きだけなので線の太さは変わらない。transform は場所を
+     動かさないので、後ろの字の位置は余白で保たれる
+   伸ばしをかけないと、線が (n−1)×t 字ぶん短くなり、線のあとに空きが出る
+   （4本・0.14 で 0.42 字。もとから繋がるメイリオでも見えた）。
+
+   t は 0.14：いちばん広い切れ目（約13%）を埋めて少し重なる量。伸ばすと
+   重なりも同じ倍率で伸びるので、埋まったまま残る。
+
+   本数は組む側（composeDashFit）が印へ --novelai-dash-count として入れ、
+   目印に data-joined を付ける。1本には付けない（境目が無い）。
+   **style 属性は使わない**（この画面の CSP は style 属性を許さない。
+   CSSOM の setProperty は通る）。
+
+   **inline-block の印は途中で折り返さない。** 行末に長い続きが来ると、
+   印ごと次の行へ送られる。 */
 #compose .dash {
   font-family: var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
     var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN"), "Yu Mincho", "YuMincho",
     "Hiragino Mincho ProN", "MS Mincho", serif;
   letter-spacing: 0;
+  --novelai-dash-tighten: 0.14;
+}
+#compose .dash[data-joined] {
+  display: inline-block;
+  letter-spacing: calc(-1em * var(--novelai-dash-tighten));
+  padding-inline-end: calc(1em * var(--novelai-dash-count) * var(--novelai-dash-tighten));
+  transform: scaleX(calc(var(--novelai-dash-count) /
+    (var(--novelai-dash-count) - (var(--novelai-dash-count) - 1) * var(--novelai-dash-tighten))));
+  transform-origin: left center;
+}
+/* 縦書きは字が上から下へ進むので、伸ばすのは縦（scaleY）、起点は上。
+   回転は付けない（和文書体の縦用の字形がそのまま立つ。上の但し書き） */
+body.vertical #compose .dash[data-joined] {
+  transform: scaleY(calc(var(--novelai-dash-count) /
+    (var(--novelai-dash-count) - (var(--novelai-dash-count) - 1) * var(--novelai-dash-tighten))));
+  transform-origin: center top;
 }
 /* **半角数字の縦中横**（作者の依頼、2026-09-12
    「半角数字1、2文字は縦書き時縦中横にしてほしい。3文字以降は現行通り」）。
@@ -6658,6 +6709,12 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
   const DASH_CHARS = String.fromCodePoint(0x2014) + String.fromCodePoint(0x2015);
 
   /**
+   * 続くダッシュの字の間を詰めるか（拡張機能の側が OS を見て決める。Mac だけ。
+   * composeDashFit の但し書き）。詰めないときは印に何も足さず、DOM は以前と同じ
+   */
+  const COMPOSE_TIGHTEN_DASHES = ${JSON.stringify(options.tightenDashes === true)};
+
+  /**
    * ダッシュの印（作者の実機報告、2026-08-29
    * 「主従の悪だくみが始まった――」の2本のあいだに隙間が見える）。
    *
@@ -6689,7 +6746,39 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
     span.setAttribute("class", "dash");
     // data-src は付けない（三点リーダと同じ。中の文字を拾う経路で元へ戻る）
     span.appendChild(doc.createTextNode(run));
+    composeDashFit(span, run.length);
     return span;
+  }
+
+  /**
+   * 続くダッシュの字の間を詰めて線を重ね、場所と線の長さは元へ戻す
+   * （作者の答え、2026-12-06「字の間を詰めて直す」。式は CSS の
+   * #compose .dash[data-joined] にあり、ここは本数を渡すだけ）。
+   *
+   * **1本のときは何も付けない。** 境目が無いので埋める切れ目も無い。
+   *
+   * **Mac でなければ何もしない**（COMPOSE_TIGHTEN_DASHES）。メイリオは元から
+   * 繋がっていて、詰めると細い線のぼかしが重なった所だけ濃くなり、粒の並びに
+   * 見えた（2026-12-06 の写真）。
+   *
+   * 本数は CSSOM（style.setProperty）で入れる——この画面の CSP は
+   * style 属性を許さない。class も data-src も触らないので、印の判定
+   * （composeMarkIsStale）と直列化（中の文字を拾う経路）は変わらない。
+   *
+   * 打って本数が変わったら、composeUnwrapStaleMarks が数え直して付け直す
+   * （3本の印に2本分の余白のままだと、後ろの字がずれる）。
+   */
+  function composeDashFit(span, count) {
+    if (!COMPOSE_TIGHTEN_DASHES) return;
+    const style = span.style;
+    if (!style || !style.setProperty) return;
+    if (count >= 2) {
+      span.setAttribute("data-joined", "");
+      style.setProperty("--novelai-dash-count", String(count));
+    } else {
+      if (span.removeAttribute) span.removeAttribute("data-joined");
+      style.removeProperty("--novelai-dash-count");
+    }
   }
 
   /**
@@ -8030,7 +8119,14 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
     const stale = [];
     for (const span of marks) {
       const name = span.getAttribute("class");
-      if (composeMarkIsStale(name, span.textContent || "")) stale.push(span);
+      const value = span.textContent || "";
+      if (composeMarkIsStale(name, value)) {
+        stale.push(span);
+      } else if (name === "dash") {
+        // 印の中でダッシュを打ち足した・消したときは本数が変わる。
+        // 詰めた分と返す余白を数え直さないと、後ろの字がずれる
+        composeDashFit(span, value.length);
+      }
     }
     if (stale.length === 0) return;
     /*

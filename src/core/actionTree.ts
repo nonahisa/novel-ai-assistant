@@ -1635,6 +1635,19 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.checkIjiDokun",
+            label: "異字同訓",
+            icon: "symbol-text",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "同じ訓で字の違う漢字の使い分けの提案\n\n" +
+              "・計る／測る／量る、熱い／暑い など\n\n" +
+              "・文化審議会国語分科会「『異字同訓』の漢字の使い分け例（報告）」をもとにした目安\n\n" +
+              "送るのは該当する文だけ。意図した書き分けなら無視してよい。",
+          },
+          {
+            kind: "action",
             command: "novelai.checkDeviations",
             label: "プロット逸脱検知",
             icon: "compass",

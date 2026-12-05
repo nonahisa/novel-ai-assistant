@@ -1,0 +1,920 @@
+{
+  "note": "異字同訓（P-55、feature: ijiDokun）の誤検出の台。作品は台の写し（novel-ai-bench の typo-gold-kyokasho10。作者の作品の先頭10話）で、本文はリポジトリに入れない。--work で写しを、--answers でこのファイルを指す。mustNotFlag は使い分け例どおりに書いてある所（提案が出たら誤検出）、seeded は使い分け例と違う見込みの所、unlabeled はどちらとも読める所（数えない）。引用は語の前2字まで。",
+  "episodes": [
+    {
+      "file": "本文/episode_0001_転生.txt",
+      "seeded": [
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 144,
+          "wrong": "妹を探しだ",
+          "right": "妹を捜しだ"
+        }
+      ],
+      "mustNotFlag": [
+        {
+          "kind": "toru",
+          "line": 12,
+          "word": "トを取る"
+        },
+        {
+          "kind": "toru",
+          "line": 17,
+          "word": "カビ取り"
+        },
+        {
+          "kind": "utsusu",
+          "line": 38,
+          "word": "書き写せて"
+        },
+        {
+          "kind": "osu",
+          "line": 46,
+          "word": "胸を押さえ"
+        },
+        {
+          "kind": "toru",
+          "line": 50,
+          "word": "きが取れ"
+        },
+        {
+          "kind": "aku",
+          "line": 68,
+          "word": "目を開ける"
+        },
+        {
+          "kind": "hanasu",
+          "line": 74,
+          "word": "ほど離れて"
+        },
+        {
+          "kind": "toru",
+          "line": 80,
+          "word": "離を取る"
+        },
+        {
+          "kind": "toru",
+          "line": 86,
+          "word": "見て取れる"
+        },
+        {
+          "kind": "kiku",
+          "line": 90,
+          "word": "ト、聞いて"
+        },
+        {
+          "kind": "hanasu",
+          "line": 96,
+          "word": "手が離せ"
+        },
+        {
+          "kind": "osu",
+          "line": 102,
+          "word": "々で押し"
+        },
+        {
+          "kind": "kaesu",
+          "line": 102,
+          "word": "押し返して"
+        },
+        {
+          "kind": "kaesu",
+          "line": 136,
+          "word": "には帰れ"
+        },
+        {
+          "kind": "hayai",
+          "line": 136,
+          "word": "ど、早く"
+        }
+      ],
+      "unlabeled": [
+        {
+          "line": 78,
+          "word": "　固い",
+          "note": "どちらとも読める"
+        }
+      ]
+    },
+    {
+      "file": "本文/episode_0002_てこの原理と救助.txt",
+      "seeded": [
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 112,
+          "wrong": "上に乗せる",
+          "right": "上に載せる"
+        }
+      ],
+      "mustNotFlag": [
+        {
+          "kind": "kiku",
+          "line": 14,
+          "word": "言い聞かせ"
+        },
+        {
+          "kind": "au",
+          "line": 26,
+          "word": "目が合う"
+        },
+        {
+          "kind": "kaesu",
+          "line": 36,
+          "word": "くり返った"
+        },
+        {
+          "kind": "moto",
+          "line": 51,
+          "word": "約に基づき"
+        },
+        {
+          "kind": "kaesu",
+          "line": 67,
+          "word": "くり返った"
+        },
+        {
+          "kind": "hayai",
+          "line": 67,
+          "word": "話は早い"
+        },
+        {
+          "kind": "hanasu",
+          "line": 73,
+          "word": "また離れた"
+        },
+        {
+          "kind": "hayai",
+          "line": 77,
+          "word": "　早く"
+        },
+        {
+          "kind": "hanasu",
+          "line": 77,
+          "word": "こを離れ"
+        },
+        {
+          "kind": "aku",
+          "line": 89,
+          "word": "目を開けた"
+        },
+        {
+          "kind": "noru",
+          "line": 101,
+          "word": "書に載って"
+        },
+        {
+          "kind": "osu",
+          "line": 116,
+          "word": "棒を押し"
+        },
+        {
+          "kind": "miru",
+          "line": 129,
+          "word": "い。見た"
+        },
+        {
+          "kind": "utsu",
+          "line": 129,
+          "word": "傷や打ち"
+        },
+        {
+          "kind": "kaesu",
+          "line": 131,
+          "word": "村に帰れる"
+        },
+        {
+          "kind": "osu",
+          "line": 131,
+          "word": "棍を押し"
+        },
+        {
+          "kind": "hanasu",
+          "line": 144,
+          "word": "から離れた"
+        },
+        {
+          "kind": "hanasu",
+          "line": 154,
+          "word": "くり離れて"
+        },
+        {
+          "kind": "toru",
+          "line": 156,
+          "word": "やり取り"
+        },
+        {
+          "kind": "hanasu",
+          "line": 159,
+          "word": "少し離れた"
+        }
+      ],
+      "unlabeled": [
+        {
+          "line": 22,
+          "word": "らに乗せら",
+          "note": "どちらとも読める"
+        },
+        {
+          "line": 116,
+          "word": "間が開く",
+          "note": "どちらとも読める"
+        }
+      ]
+    },
+    {
+      "file": "本文/episode_0003_心肺蘇生と出会い.txt",
+      "seeded": [
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 141,
+          "wrong": "所を開けた",
+          "right": "所を空けた"
+        },
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 145,
+          "wrong": "ポが早い",
+          "right": "ポが速い"
+        }
+      ],
+      "mustNotFlag": [
+        {
+          "kind": "hanasu",
+          "line": 9,
+          "word": "から離れ"
+        },
+        {
+          "kind": "au",
+          "line": 11,
+          "word": "進に合わせ"
+        },
+        {
+          "kind": "kaesu",
+          "line": 22,
+          "word": "踵を返す"
+        },
+        {
+          "kind": "kaesu",
+          "line": 40,
+          "word": "振り返った"
+        },
+        {
+          "kind": "toru",
+          "line": 56,
+          "word": "い。取り"
+        },
+        {
+          "kind": "toru",
+          "line": 68,
+          "word": "めて取り"
+        },
+        {
+          "kind": "toru",
+          "line": 76,
+          "word": "書を取り"
+        },
+        {
+          "kind": "aku",
+          "line": 97,
+          "word": "書が開いた"
+        },
+        {
+          "kind": "osu",
+          "line": 124,
+          "word": "うに押す"
+        },
+        {
+          "kind": "kaesu",
+          "line": 131,
+          "word": "振り返り"
+        },
+        {
+          "kind": "yawarakai",
+          "line": 145,
+          "word": "丘が柔らかく"
+        },
+        {
+          "kind": "kaeru",
+          "line": 151,
+          "word": "置を変えて"
+        },
+        {
+          "kind": "yawarakai",
+          "line": 152,
+          "word": "けに柔らかい"
+        },
+        {
+          "kind": "koeru",
+          "line": 156,
+          "word": "通り越して"
+        },
+        {
+          "kind": "atsui",
+          "line": 158,
+          "word": "頬が熱く"
+        },
+        {
+          "kind": "kaesu",
+          "line": 162,
+          "word": "繰り返した"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0004_筋肉と電気.txt",
+      "seeded": [
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 107,
+          "wrong": "ンが暖かそ",
+          "right": "ンが温かそ"
+        },
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 111,
+          "wrong": "けて柔らかく",
+          "right": "けて軟らかく"
+        }
+      ],
+      "mustNotFlag": [
+        {
+          "kind": "aku",
+          "line": 7,
+          "word": "目を開ける"
+        },
+        {
+          "kind": "toru",
+          "line": 11,
+          "word": "明り取り"
+        },
+        {
+          "kind": "kaeru",
+          "line": 19,
+          "word": "んど変わっ"
+        },
+        {
+          "kind": "aku",
+          "line": 25,
+          "word": "扉が開かれ"
+        },
+        {
+          "kind": "toru",
+          "line": 33,
+          "word": "事を取って"
+        },
+        {
+          "kind": "atatakai",
+          "line": 52,
+          "word": "よ。温め"
+        },
+        {
+          "kind": "toru",
+          "line": 72,
+          "word": "剣を取って"
+        },
+        {
+          "kind": "kaesu",
+          "line": 76,
+          "word": "って帰って"
+        },
+        {
+          "kind": "aku",
+          "line": 84,
+          "word": "扉を開ける"
+        },
+        {
+          "kind": "kiku",
+          "line": 96,
+          "word": "話を聞かせ"
+        },
+        {
+          "kind": "kiku",
+          "line": 101,
+          "word": "でも聞いて"
+        },
+        {
+          "kind": "kaesu",
+          "line": 103,
+          "word": "寧に返す"
+        },
+        {
+          "kind": "toru",
+          "line": 107,
+          "word": "手に取って"
+        },
+        {
+          "kind": "katai",
+          "line": 111,
+          "word": "ほど硬い"
+        },
+        {
+          "kind": "aku",
+          "line": 113,
+          "word": "腹が空いて"
+        },
+        {
+          "kind": "noru",
+          "line": 126,
+          "word": "書に載って"
+        },
+        {
+          "kind": "osu",
+          "line": 128,
+          "word": "から押して"
+        },
+        {
+          "kind": "osu",
+          "line": 130,
+          "word": "ごり押しす"
+        },
+        {
+          "kind": "au",
+          "line": 135,
+          "word": "噛み合わ"
+        },
+        {
+          "kind": "toru",
+          "line": 139,
+          "word": "手に取った"
+        },
+        {
+          "kind": "kiku",
+          "line": 155,
+          "word": "上が聞いて"
+        },
+        {
+          "kind": "kiku",
+          "line": 159,
+          "word": "けて聞いて"
+        },
+        {
+          "kind": "kiku",
+          "line": 161,
+          "word": "とを聞か"
+        },
+        {
+          "kind": "kaesu",
+          "line": 163,
+          "word": "事が返って"
+        },
+        {
+          "kind": "noru",
+          "line": 183,
+          "word": "身を乗り"
+        },
+        {
+          "kind": "kiku",
+          "line": 183,
+          "word": "して聞いて"
+        },
+        {
+          "kind": "kiku",
+          "line": 191,
+          "word": "葉を聞いて"
+        },
+        {
+          "kind": "kiku",
+          "line": 191,
+          "word": "噂に聞く"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0005_思春期の始まり.txt",
+      "seeded": [],
+      "mustNotFlag": [
+        {
+          "kind": "atsui",
+          "line": 13,
+          "word": "りゃ暑いだ"
+        },
+        {
+          "kind": "aku",
+          "line": 19,
+          "word": "間の空いた"
+        },
+        {
+          "kind": "atsui",
+          "line": 42,
+          "word": "う。暑い"
+        },
+        {
+          "kind": "atsui",
+          "line": 46,
+          "word": "んな暑い"
+        },
+        {
+          "kind": "aku",
+          "line": 71,
+          "word": "扉が開き"
+        },
+        {
+          "kind": "kiku",
+          "line": 85,
+          "word": "とお聞きし"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0006_コンストラクタ領の様子.txt",
+      "seeded": [],
+      "mustNotFlag": [
+        {
+          "kind": "kaesu",
+          "line": 7,
+          "word": "館に帰るこ"
+        },
+        {
+          "kind": "kiku",
+          "line": 29,
+          "word": "様に聞いて"
+        },
+        {
+          "kind": "noru",
+          "line": 39,
+          "word": "書に載って"
+        },
+        {
+          "kind": "kaesu",
+          "line": 46,
+          "word": "、お帰り"
+        },
+        {
+          "kind": "kiku",
+          "line": 61,
+          "word": "のを聞き"
+        },
+        {
+          "kind": "au",
+          "line": 69,
+          "word": "かい合う"
+        },
+        {
+          "kind": "kaesu",
+          "line": 85,
+          "word": "上は帰って"
+        },
+        {
+          "kind": "kaesu",
+          "line": 114,
+          "word": "振り返った"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0007_進学に向けて.txt",
+      "seeded": [],
+      "mustNotFlag": [
+        {
+          "kind": "kiku",
+          "line": 12,
+          "word": "「聞いて"
+        },
+        {
+          "kind": "noru",
+          "line": 18,
+          "word": "書に載って"
+        },
+        {
+          "kind": "kaesu",
+          "line": 28,
+          "word": "　お帰り"
+        },
+        {
+          "kind": "hanasu",
+          "line": 30,
+          "word": "から離れて"
+        },
+        {
+          "kind": "kaeru",
+          "line": 31,
+          "word": "　変わり"
+        },
+        {
+          "kind": "hayai",
+          "line": 31,
+          "word": "身が早くて"
+        },
+        {
+          "kind": "kiku",
+          "line": 41,
+          "word": "らお聞きし"
+        },
+        {
+          "kind": "kiku",
+          "line": 55,
+          "word": "　聞き"
+        },
+        {
+          "kind": "hayai",
+          "line": 59,
+          "word": "プも早い"
+        },
+        {
+          "kind": "au",
+          "line": 65,
+          "word": "持ち合わせ"
+        },
+        {
+          "kind": "hayai",
+          "line": 77,
+          "word": "刻も早く"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0008_計算と計算違い.txt",
+      "seeded": [],
+      "mustNotFlag": [
+        {
+          "kind": "au",
+          "line": 7,
+          "word": "組み合わせ"
+        },
+        {
+          "kind": "toru",
+          "line": 9,
+          "word": "書き取り"
+        },
+        {
+          "kind": "kiku",
+          "line": 14,
+          "word": "話を聞いて"
+        },
+        {
+          "kind": "aku",
+          "line": 38,
+          "word": "扉を開けて"
+        },
+        {
+          "kind": "kaesu",
+          "line": 38,
+          "word": "けて帰って"
+        },
+        {
+          "kind": "kaesu",
+          "line": 38,
+          "word": "た。返り"
+        },
+        {
+          "kind": "kaesu",
+          "line": 58,
+          "word": "　帰って"
+        },
+        {
+          "kind": "au",
+          "line": 62,
+          "word": "目が合う"
+        },
+        {
+          "kind": "toru",
+          "line": 66,
+          "word": "受け取って"
+        },
+        {
+          "kind": "toru",
+          "line": 96,
+          "word": "やり取り"
+        },
+        {
+          "kind": "kaesu",
+          "line": 112,
+          "word": "振り返る"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0009_体力と石鹸.txt",
+      "seeded": [],
+      "mustNotFlag": [
+        {
+          "kind": "noru",
+          "line": 9,
+          "word": "んが乗って"
+        },
+        {
+          "kind": "noru",
+          "line": 9,
+          "word": "どが載せら"
+        },
+        {
+          "kind": "noru",
+          "line": 13,
+          "word": "生が乗る"
+        },
+        {
+          "kind": "hanasu",
+          "line": 27,
+          "word": "少し離れた"
+        },
+        {
+          "kind": "utsu",
+          "line": 35,
+          "word": "物を撃ち"
+        },
+        {
+          "kind": "kiku2",
+          "line": 42,
+          "word": "何が効く"
+        },
+        {
+          "kind": "atatakai",
+          "line": 42,
+          "word": "い。温かい"
+        },
+        {
+          "kind": "hayai",
+          "line": 42,
+          "word": "りが早く"
+        },
+        {
+          "kind": "kiku",
+          "line": 52,
+          "word": "とを聞いて"
+        },
+        {
+          "kind": "toru",
+          "line": 57,
+          "word": "手っ取り"
+        },
+        {
+          "kind": "hayai",
+          "line": 57,
+          "word": "取り早かろ"
+        },
+        {
+          "kind": "kiku",
+          "line": 65,
+          "word": "？　聞いた"
+        },
+        {
+          "kind": "hanasu",
+          "line": 67,
+          "word": "に、離れた"
+        },
+        {
+          "kind": "atsui",
+          "line": 71,
+          "word": "　熱い"
+        },
+        {
+          "kind": "atsui",
+          "line": 71,
+          "word": "油と熱い"
+        },
+        {
+          "kind": "majiru",
+          "line": 71,
+          "word": "液を混ぜて"
+        },
+        {
+          "kind": "kiku",
+          "line": 79,
+          "word": "話で聞いた"
+        },
+        {
+          "kind": "toru",
+          "line": 111,
+          "word": "器を取った"
+        },
+        {
+          "kind": "kiku2",
+          "line": 121,
+          "word": "術が効き"
+        },
+        {
+          "kind": "kiku2",
+          "line": 121,
+          "word": "撃も効き"
+        }
+      ],
+      "unlabeled": []
+    },
+    {
+      "file": "本文/episode_0010_石鹸生成実験計画.txt",
+      "seeded": [
+        {
+          "kind": "使い分け例と違う見込み",
+          "line": 9,
+          "wrong": "毛が混じっ",
+          "right": "毛が交じっ"
+        }
+      ],
+      "mustNotFlag": [
+        {
+          "kind": "kiku",
+          "line": 11,
+          "word": "そう聞いて"
+        },
+        {
+          "kind": "hanasu",
+          "line": 52,
+          "word": "少し離れた"
+        },
+        {
+          "kind": "toru",
+          "line": 64,
+          "word": "布を取る"
+        },
+        {
+          "kind": "kiku",
+          "line": 68,
+          "word": "、お聞きし"
+        },
+        {
+          "kind": "noru",
+          "line": 78,
+          "word": "方が載って"
+        },
+        {
+          "kind": "kaeru",
+          "line": 86,
+          "word": "学に変わっ"
+        },
+        {
+          "kind": "aku",
+          "line": 90,
+          "word": "ジが開かれ"
+        },
+        {
+          "kind": "kaesu",
+          "line": 94,
+          "word": "事を返さ"
+        },
+        {
+          "kind": "kiku",
+          "line": 94,
+          "word": "うに聞いて"
+        },
+        {
+          "kind": "majiru",
+          "line": 104,
+          "word": "油を混ぜて"
+        },
+        {
+          "kind": "noru",
+          "line": 106,
+          "word": "身を乗り"
+        },
+        {
+          "kind": "kiku",
+          "line": 106,
+          "word": "して聞いて"
+        },
+        {
+          "kind": "noru",
+          "line": 126,
+          "word": "順は載って"
+        },
+        {
+          "kind": "majiru",
+          "line": 126,
+          "word": "ム、混ぜて"
+        },
+        {
+          "kind": "majiru",
+          "line": 126,
+          "word": "だけ混ぜて"
+        },
+        {
+          "kind": "majiru",
+          "line": 126,
+          "word": "かき混ぜれ"
+        },
+        {
+          "kind": "aku",
+          "line": 138,
+          "word": "手が空いた"
+        },
+        {
+          "kind": "majiru",
+          "line": 142,
+          "word": "灰と混ざっ"
+        },
+        {
+          "kind": "noru",
+          "line": 144,
+          "word": "書に載って"
+        },
+        {
+          "kind": "kiku",
+          "line": 154,
+          "word": "か、聞いた"
+        }
+      ],
+      "unlabeled": [
+        {
+          "line": 132,
+          "word": "油が取れま",
+          "note": "どちらとも読める"
+        }
+      ]
+    }
+  ]
+}

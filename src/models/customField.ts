@@ -110,6 +110,8 @@ const RESERVED_KEYS = new Set([
   "userIds", "userNames",
   // 宿り（2026-10-18。人物の `dwellings`）。作者だけが書く記録と同じ鍵を使わせない
   "dwellings",
+  // 地の文の語り手の印（2026-12-06。人物の `narrates`）。同じ理由で使わせない
+  "narrates",
 ]);
 
 export function emptyCustomFieldSet(): CustomFieldSet {

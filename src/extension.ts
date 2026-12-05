@@ -391,6 +391,8 @@ import type { SettingsKind } from "./core/settingsSummary";
 import { checkFactContradictions } from "./features/checkFactContradictions";
 import { restoreDismissedTravelDistances } from "./features/restoreDismissedTravelDistances";
 import { checkProofread } from "./features/checkProofread";
+// 異字同訓の使い分けの提案（設計書6.9.4、P-55）
+import { checkIjiDokun } from "./features/checkIjiDokun";
 import { checkDeviations } from "./features/checkDeviations";
 // 単話プロットのAI判定2種（P-27・P-28。設計書6.36.3）
 import {
@@ -8369,6 +8371,61 @@ export async function activate(
           tail: openedKanji
             ? "ひらいた語は、表記ゆれ検知で作品全体を揃えられます。"
             : "",
+        });
+        return CHECK_COMPLETED;
+      }
+    )
+  );
+
+  /*
+    異字同訓の使い分けの提案（設計書6.9.4、P-55）。推敲の仲間なので、推敲の
+    すぐ後に置く。結果は提案パネルの分類「異字同訓」に並び、本文は［適用］を
+    押したときだけ書き換わる（提案パネルの既存の道）
+  */
+  context.subscriptions.push(
+    registerCommand(
+      "novelai.checkIjiDokun",
+      async (node?: WorkNode, options?: CheckRunOptions) => {
+        const work = await resolveWork(node, registry, { preferLast: true });
+        if (!work) return CHECK_CANCELLED;
+        const prepared = await presaveForCheck(work, "異字同訓", node, options);
+        if (!prepared) return CHECK_CANCELLED;
+        const { presave } = prepared;
+        const suiteConfirmed = isSuiteConfirmed(options);
+        const suiteHoldsRun = isSuiteHoldingRun(options);
+        const scope = await resolveCheckScope(work, "ijiDokun", {
+          suiteConfirmed,
+          currentFile: manuscriptKeyFileOf(node),
+          suiteOnlyFile: suiteOnlyFileOf(options),
+        });
+        if (!scope) return CHECK_CANCELLED;
+        const result = await withPanelProgress(work, "異字同訓", (onProgress) =>
+          checkIjiDokun(work, aiRegistry, {
+            filePaths: scope.filePaths,
+            onProgress,
+            suiteConfirmed,
+            suiteHoldsRun,
+            presave,
+          })
+        );
+        if (!result || result.cancelled) return CHECK_CANCELLED;
+        await recordCheck(work, "ijiDokun");
+        // 分類名は文字のまま書く（まとめ実行の表と突き合わせる試験が、この呼び出しの
+        // 文字を読む。`IJI_DOKUN_CATEGORY` と同じ値であることも試験が見る）
+        const shown = proposalPanel.showResults(work, result.issues, "異字同訓");
+        const parts = describeCheckRunCounts({
+          shown: shown.remaining,
+          alreadyHandled: shown.handled,
+          rejected: result.rejectedCount,
+        });
+        if (result.failedBatches > 0) {
+          parts.push(`読み取れなかった ${result.failedBatches}回`);
+        }
+        notifyRunCompletion({
+          headline: `異字同訓${describeChosenScope(scope.kind)}`,
+          parts,
+          failedCount: result.failedBatches,
+          tail: "",
         });
         return CHECK_COMPLETED;
       }

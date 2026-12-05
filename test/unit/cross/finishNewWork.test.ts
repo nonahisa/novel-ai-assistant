@@ -4,6 +4,7 @@ import { commands, window } from "../support/vscodeStub";
 import {
   FINISH_NEW_WORK_COMMAND,
   FINISH_PREREQUISITES,
+  FINISH_EXCLUDED_CHECKS,
   FINISH_STEPS,
   buildFinishConfirm,
   describeFinishHalted,
@@ -131,6 +132,12 @@ beforeEach(() => {
 });
 
 describe("段の並び", () => {
+  test("異字同訓は、手元の AI で測るまで一気に仕上げる道へ入れない（設計書6.9.4）", () => {
+    // 校正のまとめ実行には入る。一気に仕上げる道だけが外す
+    expect(FINISH_STEPS.some((step) => step.id === "ijiDokun")).toBe(false);
+    expect([...FINISH_EXCLUDED_CHECKS]).toEqual(["ijiDokun"]);
+  });
+
   test("作るものが先、直すものが後という順に並んでいる", () => {
     // 前提（`prerequisites.ts`）がこの順を決めている。設定資料が無いと
     // 矛盾検知は走らず、あらすじが無いとプロット逆算は走らない
@@ -159,7 +166,10 @@ describe("段の並び", () => {
     */
     // まとめ実行の一覧ではなく、全件の表を引く（冒頭診断と伏線の検知は
     // 校正のまとめ実行から外したが、ひと通り仕上げるでは走らせる。2026-11-08）
-    const checks = CHECK_FEATURES.map((check) => check.command);
+    // 測るまで外す段（`FINISH_EXCLUDED_CHECKS`）だけは除く
+    const checks = CHECK_FEATURES.filter((check) => !FINISH_EXCLUDED_CHECKS.has(check.id)).map(
+      (check) => check.command
+    );
     const inFinish = FINISH_STEPS.map((step) => step.command);
     const from = inFinish.indexOf(checks[0]);
 
@@ -243,6 +253,7 @@ describe("表が実物と噛み合っている", () => {
 
   test("校正の段の分類名は、校正の表のものをそのまま持つ", () => {
     for (const check of PROOFREADING_CHECKS) {
+      if (FINISH_EXCLUDED_CHECKS.has(check.id)) continue;
       const step = FINISH_STEPS.find((entry) => entry.id === check.id);
       expect(step?.category).toBe(check.category);
     }

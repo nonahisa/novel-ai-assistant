@@ -111,12 +111,13 @@ afterEach(() => {
 });
 
 describe("並べる校正", () => {
-  test("話1つに絞れるもの（誤字脱字・推敲・プロット逸脱・矛盾）だけを並べ、表記ゆれは並べない", async () => {
+  test("話1つに絞れるもの（誤字脱字・推敲・異字同訓・プロット逸脱・矛盾）だけを並べ、表記ゆれは並べない", async () => {
     selection = [];
     await runEpisode();
     expect(offered.map((item) => item.id)).toEqual([
       "typos",
       "proofread",
+      "ijiDokun",
       "deviations",
       "contradictions",
     ]);

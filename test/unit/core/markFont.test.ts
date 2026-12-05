@@ -1,8 +1,9 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   MARK_FONT_GOTHIC,
   MARK_FONT_MINCHO,
   markFontFor,
+  tightenDashesFor,
 } from "../../../src/core/markFont";
 import { MANUSCRIPT_FONTS } from "../../../src/core/manuscriptFonts";
 
@@ -144,5 +145,24 @@ describe("綴りの揺れ", () => {
     expect(markFontFor('"BIZ UDMincho", "Yu Mincho", serif')).toBe(
       '"BIZ UDMincho", "Yu Mincho", serif'
     );
+  });
+});
+
+describe("tightenDashesFor（続くダッシュを詰めるのは Mac だけ。設計書6.34.5）", () => {
+  it("Mac だけ詰める", () => {
+    expect(tightenDashesFor("darwin", undefined)).toBe(true);
+    expect(tightenDashesFor("win32", undefined)).toBe(false);
+    expect(tightenDashesFor("linux", undefined)).toBe(false);
+  });
+
+  it("ブラウザ版（OS が分からない）は詰めない", () => {
+    expect(tightenDashesFor(undefined, undefined)).toBe(false);
+  });
+
+  it("試験用の設定が真偽で入っていればそれに従う（それ以外の値は見ない）", () => {
+    expect(tightenDashesFor("win32", true)).toBe(true);
+    expect(tightenDashesFor("darwin", false)).toBe(false);
+    expect(tightenDashesFor("win32", "true")).toBe(false);
+    expect(tightenDashesFor("darwin", null)).toBe(true);
   });
 });

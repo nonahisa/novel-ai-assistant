@@ -90,6 +90,7 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
   },
   { id: "ai.run.checkDeviations", label: "プロット逸脱の検知：処理量の確認" },
   { id: "ai.run.checkProofread", label: "推敲：処理量の確認" },
+  { id: "ai.run.checkIjiDokun", label: "異字同訓：処理量の確認" },
   {
     id: "ai.run.checkEpisodePlotDesign",
     label: "単話プロットの検査：処理量の確認",

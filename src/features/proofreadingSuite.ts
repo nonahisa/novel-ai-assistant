@@ -423,6 +423,8 @@ function countOf(
 export const ASSIGNED_FEATURE: Record<string, AssignableFeature> = {
   typos: "typo",
   proofread: "proofread",
+  // 異字同訓は推敲の割当を借りる（`checkIjiDokun.ts`）。有料のAIを名前に出すため
+  ijiDokun: "proofread",
   opening: "generate",
   deviations: "deviation",
   contradictions: "contradiction",

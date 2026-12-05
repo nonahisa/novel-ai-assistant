@@ -25,6 +25,11 @@ export interface NarratorHint {
   firstPerson: string;
   /** その一人称を持つ人物の正式名称 */
   name: string;
+  /**
+   * 作者の印（`Character.narrates`。2026-12-06）で決まった語り手。推測で決めた
+   * ときは欄ごと無い——推測の語り手の頼み方・鍵を1文字も変えないため
+   */
+  byAuthor?: true;
 }
 
 export function detectNarrator(options: {

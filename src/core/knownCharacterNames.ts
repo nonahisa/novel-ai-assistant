@@ -4,6 +4,8 @@ import {
 } from "../prompts/characterExtract";
 import type { CacheKeyBase } from "./chunkCacheStore";
 import { sha1Text } from "./hash";
+import { narratorMarkFingerprintSource } from "./narratorMark";
+import type { Character } from "../models/character";
 
 /**
  * 抽出のプロンプトへ渡す「既にいる人物の名前」を組み立てる。
@@ -159,6 +161,25 @@ export function promptVersionWithKnownCast(
 }
 
 /**
+ * 鍵の版の部分へ、作者が付けた語り手の印の指紋を混ぜる（P-04a。2026-12-06。版は上げずにこの指紋で分ける）。
+ *
+ * 印は頼み方に「地の文の一人称「僕」は○○」と書き添えるので、付け外し・範囲の直しで
+ * 頼み方が変わる。顔ぶれ（`promptVersionWithKnownCast`）には名前しか入らないので、
+ * 混ぜないと古い頼み方の答えが使い回される。**印の無い作品では混ぜない**（鍵は今のまま）。
+ * 作品全体の指紋なので、印を直すとその作品の抽出は全部読み直す（直すのはまれなため）
+ */
+export function promptVersionWithNarratorMarks(
+  promptVersion: string,
+  characters: ReadonlyArray<
+    { name: string } & Partial<Pick<Character, "narrates" | "firstPerson">>
+  >
+): string {
+  const source = narratorMarkFingerprintSource(characters);
+  if (!source) return promptVersion;
+  return `${promptVersion}:narrates${sha1Text(source).slice(0, 16)}`;
+}
+
+/**
  * 次のチャンクへ渡す既知名。直前までに得た別名も含める。
  *
  * **ここでは切らない。** この一覧は裏付け（切れた別名を弾く照合）にも
@@ -198,12 +219,14 @@ export function buildKnownCharacterNames(
 export function characterExtractCacheKey(
   providerId: string,
   model: string,
-  characters: Array<{ name: string; aliases: string[] }>
+  characters: Array<
+    { name: string; aliases: string[] } & Partial<Pick<Character, "narrates" | "firstPerson">>
+  >
 ): CacheKeyBase {
   return {
     feature: "character_extract",
-    promptVersion: promptVersionWithKnownCast(
-      CHARACTER_EXTRACT_VERSION,
+    promptVersion: promptVersionWithNarratorMarks(
+      promptVersionWithKnownCast(CHARACTER_EXTRACT_VERSION, characters),
       characters
     ),
     providerId,

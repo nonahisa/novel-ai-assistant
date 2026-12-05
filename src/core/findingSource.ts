@@ -66,6 +66,8 @@ const RECORDED: ReadonlyMap<
   ["誤字脱字", { category: "typo", shape: "item" }],
   ["表記ゆれ", { category: "notation", shape: "item" }],
   ["推敲", { category: "proofread", shape: "item" }],
+  // 異字同訓（設計書6.9.4）。推敲の観点の1つ。分類名を残すので、戻すときは「異字同訓」のタブへ
+  ["異字同訓", { category: "proofread", shape: "item" }],
   ["矛盾", { category: "contradiction", shape: "contradiction" }],
   [
     FACT_CONTRADICTION_CATEGORY,
