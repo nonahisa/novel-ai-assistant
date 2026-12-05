@@ -9,7 +9,7 @@ import type { GpuSample } from "./gpuLoad";
  *
  * ## 見込みの式
  *
- * 　モデルの大きさ（`/api/tags` の size、バイト） ＞ RAM の空き ＋ GPU のメモリの全体
+ * 　モデルの大きさ（`/api/tags` の size、バイト） ＞ RAM の全体 ＋ GPU のメモリの全体
  *
  * - **倍率も読む長さの分も足さない。** 上の Ollama の文の 6.9GiB は、7.5×10⁹ バイトを
  *   GiB に直した数（約7.0）とほぼ同じで、既定の長さでは Ollama 自身の見積もりも
@@ -18,14 +18,16 @@ import type { GpuSample } from "./gpuLoad";
  *   足す根拠のある数が無い。足りない分は「見込み」の言い方で吸う
  * - **GPU は全体を見る（使用量を引かない）。** 前にこちらが載せたモデルが残って
  *   いるだけで使用量が増え、空振りの注意になる（`gpuLoad.ts` の実測の記録）
- * - **RAM は空きで見る。** 全体で比べると、元の Mac の件（全体 8GB・空き 4.8GiB）を拾えない
+ * - **RAM も全体で見る（空きで見ない）。** 空きで比べると、いま載っているモデル自身の行に
+ *   注意が付き、macOS ではキャッシュを除いた小さい空きで知らせが多すぎる。作者が頼んだのは
+ *   「機械のメモリを超えるモデル」なので、全体を超える＝本当に載らないものだけを知らせる
+ *   （2026-12-06 の決定）。そのため元の Mac の件（全体 8GB・7.5GB のモデル）は拾わない
  *
  * **VS Code にも Node にも頼らない。** 機械の数は呼ぶ側（`machineMemoryNode.ts`）が読む。
  */
 
 /** 比べる機械の数（バイト）。**読めなかった GPU は undefined**（RAM だけで見る） */
 export interface MachineMemory {
-  readonly ramFreeBytes: number;
   readonly ramTotalBytes: number;
   readonly gpuTotalBytes?: number;
 }
@@ -46,9 +48,9 @@ export function modelExceedsMachineMemory(
   machine: MachineMemory
 ): boolean {
   if (!positive(modelBytes)) return false;
-  if (!Number.isFinite(machine.ramFreeBytes) || machine.ramFreeBytes < 0) return false;
+  if (!positive(machine.ramTotalBytes)) return false;
   const gpu = positive(machine.gpuTotalBytes) ? machine.gpuTotalBytes : 0;
-  return modelBytes > machine.ramFreeBytes + gpu;
+  return modelBytes > machine.ramTotalBytes + gpu;
 }
 
 /**
@@ -76,15 +78,14 @@ export function formatMemoryGb(bytes: number): string {
  * 選ぶ窓の行の説明へ添える1行。超えないとき・機械の数が無いとき
  * （ブラウザ版・別のパソコンの Ollama）は undefined。
  *
- * **比べた数を名乗る**（「RAM の空き」）。空きで比べたのに「RAM 16GB より大きい」と
- * 書くと嘘になる。**断定しない・モデルを勧めない**（作者が選べばそのまま使える）。
+ * **比べた数（全体）を名乗る。断定しない・モデルを勧めない**（作者が選べばそのまま使える）。
  */
 export function machineMemoryNoteFor(
   modelBytes: number | undefined,
   machine: MachineMemory | undefined
 ): string | undefined {
   if (!machine || !modelExceedsMachineMemory(modelBytes, machine)) return undefined;
-  const parts = [`RAM の空き ${formatMemoryGb(machine.ramFreeBytes)}`];
+  const parts = [`RAM ${formatMemoryGb(machine.ramTotalBytes)}`];
   if (positive(machine.gpuTotalBytes)) parts.push(`GPU ${formatMemoryGb(machine.gpuTotalBytes)}`);
   return (
     `$(warning) この機械のメモリ（${parts.join("・")}）より大きいモデルです。` +

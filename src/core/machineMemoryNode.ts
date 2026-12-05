@@ -17,7 +17,6 @@ export async function readMachineMemory(): Promise<MachineMemory> {
   const gpuTotalBytes =
     smi.kind === "ok" ? gpuTotalBytesOf(parseNvidiaSmi(smi.stdout)) : undefined;
   return {
-    ramFreeBytes: os.freemem(),
     ramTotalBytes: os.totalmem(),
     ...(gpuTotalBytes !== undefined ? { gpuTotalBytes } : {}),
   };
