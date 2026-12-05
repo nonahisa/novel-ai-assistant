@@ -49,6 +49,30 @@ describe("showLoadingPicker", () => {
     expect(handle!.open).toBe(false);
   });
 
+  test("行を替えても選ばれた行は動かさない。矢印で選び直したら、その行を保つ", async () => {
+    let handle: LoadingPickerHandle<Row> | undefined;
+    const result = showLoadingPicker<Row>(
+      { title: "題", placeholder: "", items: [{ label: "記録" }], busy: true },
+      (h) => {
+        handle = h;
+      }
+    );
+    const picker = lastQuickPick!;
+    await vi.waitFor(() => expect(handle).toBeDefined());
+    expect(picker.activeItems.map((i) => i.label)).toEqual(["記録"]);
+    handle!.update({ items: [{ label: "先頭" }, { label: "記録" }] });
+    expect(picker.activeItems.map((i) => i.label)).toEqual(["記録"]);
+    // 矢印で「先頭」へ動かしたら、次の差し替えでも「先頭」のまま
+    picker.moveActive(picker.items[0]);
+    handle!.update({ items: [{ label: "別" }, { label: "記録" }, { label: "先頭" }] });
+    expect(picker.activeItems.map((i) => i.label)).toEqual(["先頭"]);
+    // 同じ名前の行が無くなれば、本物と同じく先頭へ
+    handle!.update({ items: [{ label: "新しい行" }] });
+    expect(picker.activeItems.map((i) => i.label)).toEqual(["新しい行"]);
+    picker.hide();
+    await result;
+  });
+
   test("出ている間は焦点を窓へ戻す。閉じたら戻さない", async () => {
     const called: string[] = [];
     const original = commands.executeCommand;

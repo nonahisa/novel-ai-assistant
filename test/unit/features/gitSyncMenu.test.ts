@@ -264,6 +264,24 @@ describe("GitHub の様子を待たずに一覧を開く（作者の要望 2026-
     await done;
   });
 
+  test("読み込みが終わって行が替わっても、選ばれているのは［記録を見る］のまま", async () => {
+    stub.resetLastQuickPick();
+    const slow = slowMonitor(undefined);
+    const done = showGitSyncActions(slow.monitor as never, WORK);
+    const picker = await opened();
+    const label = (item: { label: string } | undefined) => item?.label.replace(/^\$\([^)]+\)\s*/, "");
+    expect(label(picker.activeItems[0])).toBe("記録を見る");
+    // 先頭に「保存・同期」が来る状態が届いても、選ばれた行を先頭へ動かさない
+    slow.finish(tracked({ behind: 3, ahead: 2, dirty: 1 }));
+    await vi.waitFor(() => expect(picker.busy).toBe(false));
+    expect(label(picker.items[0])).toContain("保存・同期");
+    expect(picker.activeItems).toHaveLength(1);
+    expect(label(picker.activeItems[0])).toBe("記録を見る");
+    expect(picker.items).toContain(picker.activeItems[0]);
+    picker.hide();
+    await done;
+  });
+
   test("前回の状態が無ければ「確かめています」だけ。そろっていたなら、そう添える", async () => {
     stub.resetLastQuickPick();
     let slow = slowMonitor(undefined);

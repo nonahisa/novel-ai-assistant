@@ -272,6 +272,9 @@ const FOLDER_REFRESH_DEBOUNCE_MS = 2000;
 /** 確かめ中の札の文（`setChecking`） */
 export const SYNC_CHECKING_STATUS_TEXT = "$(sync~spin) 同期を確かめています…";
 
+/** 確かめている間、警告の札の後ろに添える文（警告は隠さない） */
+export const SYNC_CHECKING_SUFFIX = "（確かめています…）";
+
 /** 確かめ中の札を出すまで待つ時間。すぐ終わる点検で札をちらつかせない */
 export const SYNC_CHECKING_SHOW_DELAY_MS = 1000;
 
@@ -2070,19 +2073,6 @@ ${reason}`
    * 出ていること自体が普通になり、警告として働かなくなる。
    */
   private updateStatusBar(): void {
-    /*
-      **確かめている間は、そう出す**（作者の要望 2026-12-05。設計書6.15.1）。
-      これまでは開いたときの点検が終わるまで札が隠れたままで、「確かめ中」と
-      「異常なし」が同じ見た目だった。押したときの行き先は変えない（保存・同期）。
-      終われば下の決まり（警告があれば出す・無ければ隠す）へ戻る
-    */
-    if (this.checkingShown) {
-      this.statusBar.text = SYNC_CHECKING_STATUS_TEXT;
-      this.statusBar.backgroundColor = undefined;
-      this.statusBar.tooltip = "GitHub との同期の状態を確かめています";
-      this.statusBar.show();
-      return;
-    }
     const warnings = this.registry
       .list()
       .map((work) => ({ work, status: this.statuses.get(work.id) }))
@@ -2096,12 +2086,27 @@ ${reason}`
     // 置き場ごとに1回だけ数える所を、テストで見張れるようにするため。
     // ここに残すのは、画面へ当てる（色・ホバー・出す／隠す）ところだけ
     const text = describeSyncStatusBar(warnings);
+    /*
+      **確かめている間は、そう出す**（作者の要望 2026-12-05。設計書6.15.1）。
+      これまでは開いたときの点検が終わるまで札が隠れたままで、「確かめ中」と
+      「異常なし」が同じ見た目だった。押したときの行き先は変えない（保存・同期）。
+      **警告は隠さない**（原稿が外へ届いていないことの知らせは、確かめの最中でも消さない）。
+      控えに警告があれば警告のまま文の後ろに「（確かめています…）」を添え、
+      「同期を確かめています…」だけを出すのは警告が無いときに限る
+    */
     if (!text) {
+      if (this.checkingShown) {
+        this.statusBar.text = SYNC_CHECKING_STATUS_TEXT;
+        this.statusBar.backgroundColor = undefined;
+        this.statusBar.tooltip = "GitHub との同期の状態を確かめています";
+        this.statusBar.show();
+        return;
+      }
       this.statusBar.hide();
       return;
     }
 
-    this.statusBar.text = text;
+    this.statusBar.text = this.checkingShown ? `${text}${SYNC_CHECKING_SUFFIX}` : text;
     this.statusBar.backgroundColor = new vscode.ThemeColor(
       "statusBarItem.warningBackground"
     );
@@ -2111,6 +2116,7 @@ ${reason}`
         "",
         ...warnings.map(({ work, status }) => describeForTooltip(work, status)),
         "",
+        ...(this.checkingShown ? ["いまの状態を確かめています。", ""] : []),
         "押すと操作を選べます。",
       ].join("\n")
     );

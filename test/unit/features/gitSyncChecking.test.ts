@@ -35,7 +35,7 @@ vi.mock("../../../src/core/logger", () => ({
   showLog: vi.fn(),
 }));
 
-const { GitSyncMonitor, SYNC_CHECKING_SHOW_DELAY_MS, SYNC_CHECKING_STATUS_TEXT } = await import(
+const { GitSyncMonitor, SYNC_CHECKING_SHOW_DELAY_MS, SYNC_CHECKING_STATUS_TEXT, SYNC_CHECKING_SUFFIX } = await import(
   "../../../src/features/gitSync"
 );
 const { SAVE_AND_SYNC_COMMAND } = await import("../../../src/core/syncEntryNames");
@@ -109,28 +109,56 @@ describe("確かめ中の札", () => {
     monitor.dispose();
   });
 
-  test("終わって警告があれば、警告の札に戻す", async () => {
-    const { monitor, bar } = newMonitor();
-    monitor.setChecking(true);
-    vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
-    readSyncStatus.mockResolvedValue({
+  function dirtyStatus(dirty: number, ahead = 0): GitSyncStatus {
+    return {
       kind: "tracked",
       root: A.folderPath,
       branch: "main",
       upstream: "origin/main",
       behind: 0,
-      ahead: 0,
+      ahead,
       behindHere: 0,
-      aheadHere: 0,
-      dirty: 3,
-      dirtyHere: 3,
+      aheadHere: ahead,
+      dirty,
+      dirtyHere: dirty,
       unmerged: 0,
-    });
+    };
+  }
+
+  test("前回の未送信・未記録の警告は、確かめている間も隠さず「（確かめています…）」を添える", async () => {
+    const { monitor, bar } = newMonitor();
+    // 前回の状態：未記録3・未送信2
+    readSyncStatus.mockResolvedValue(dirtyStatus(3, 2));
     await monitor.refresh(A, { fetch: false, notify: false });
-    // 確かめている間は、読みが届いても確かめ中のまま
+    const warning = bar.text;
+    expect(warning).toContain("未記録 3");
+    expect(warning).toContain("未送信 2");
+
+    monitor.setChecking(true);
+    vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
+    // 警告の文と色はそのまま。後ろに確かめ中を添える
+    expect(bar.text).toBe(`${warning}${SYNC_CHECKING_SUFFIX}`);
+    expect(SYNC_CHECKING_SUFFIX).toBe("（確かめています…）");
+    expect(bar.backgroundColor).toBeDefined();
+    expect(visible.has(bar)).toBe(true);
+
+    monitor.setChecking(false);
+    expect(bar.text).toBe(warning);
+    monitor.dispose();
+  });
+
+  test("確かめている間に警告が届けば警告に替え、終われば添え書きを外す", async () => {
+    const { monitor, bar } = newMonitor();
+    monitor.setChecking(true);
+    vi.advanceTimersByTime(SYNC_CHECKING_SHOW_DELAY_MS);
     expect(bar.text).toBe(SYNC_CHECKING_STATUS_TEXT);
+    readSyncStatus.mockResolvedValue(dirtyStatus(3));
+    await monitor.refresh(A, { fetch: false, notify: false });
+    expect(bar.text).toContain("未記録 3");
+    expect(bar.text.endsWith(SYNC_CHECKING_SUFFIX)).toBe(true);
     monitor.setChecking(false);
     expect(bar.text).toContain("未記録 3");
+    expect(bar.text).not.toContain(SYNC_CHECKING_SUFFIX);
     expect(visible.has(bar)).toBe(true);
     monitor.dispose();
   });

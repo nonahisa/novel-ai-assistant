@@ -61,9 +61,28 @@ export function showLoadingPicker<T extends vscode.QuickPickItem>(
           resolve(item);
           picker.dispose();
         };
+        /*
+          **行を替えても、選ばれている行（矢印の印）を動かさない**（2026-12-05 の見直し）。
+          VS Code は items を代入すると先頭の行を選び直す。確かめが済んで行が替わった瞬間に
+          Enter を押すと、作者が見ていなかった先頭の行（保存・同期や準備の一手）が走る。
+          選ばれていた行と同じ名前の行があれば、そこへ選び直す。動くのは作者が矢印で動かしたときだけ
+        */
+        let activeLabel: string | undefined;
         const setRows = (items: readonly T[]): void => {
-          picker.items = [...items, cancelItem()];
+          const keep = activeLabel;
+          const rows: Row[] = [...items, cancelItem()];
+          picker.items = rows;
+          const selectable = rows.filter((row) => row.kind !== vscode.QuickPickItemKind.Separator);
+          const same = keep === undefined ? undefined : selectable.find((row) => row.label === keep);
+          const target = same ?? selectable[0];
+          if (target) {
+            picker.activeItems = [target];
+            activeLabel = target.label;
+          }
         };
+        picker.onDidChangeActive((rows) => {
+          if (rows[0]) activeLabel = rows[0].label;
+        });
 
         picker.title = options.title;
         picker.placeholder = options.placeholder;
