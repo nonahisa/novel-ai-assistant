@@ -5207,6 +5207,9 @@ ${EDITOR_RESCUE_RULES_SOURCE}
 
   /** 拡張機能が読んだクリップボードの字（clipboardText）を、面へ入れる */
   function takeClipboardText(message) {
+    // 右の入力欄の Ctrl+V の受けが頼んだ分（rlTakeClipboardPaste。rline の塊。
+    // 塊を切り出して動かす試験では無いので、あるときだけ呼ぶ）
+    if (typeof rlTakeClipboardPaste === "function" && rlTakeClipboardPaste(message)) return;
     const wanted = menuPasteWanted;
     menuPasteWanted = null;
     if (!wanted) return;
@@ -10131,6 +10134,8 @@ ${RIGHT_IME_LINE_SOURCE}
     if (to !== undefined) rlSession.moveCaret(to);
   });
   rline.addEventListener("paste", function (event) {
+    // 貼り付けの知らせが欄に届いた印（下の execCommand の受けが、拡張機能へ頼むかを決める）
+    rlPasteSeen = true;
     if (!rlOn || !rlSession || rlSession.isComposing()) return;
     event.preventDefault();
     // 校閲中は貼らない（6.25.12）
@@ -10138,6 +10143,54 @@ ${RIGHT_IME_LINE_SOURCE}
     const text = event.clipboardData ? event.clipboardData.getData("text/plain") : "";
     if (text) rlSession.insert(text.replace(/\\r\\n?/g, "\\n"));
   });
+  /*
+    **VS Code の Ctrl+V が右の入力欄へ字を運ばないときの受け**（2026-12-05。作者の手の確かめで
+    「縦書きと横書きを切り替えると入らなくなりました」、画面の自動テスト
+    e2e/manuscriptPasteAfterDirection で確かめた）。
+
+    VS Code の WebView の中の Ctrl+V は、WebView が止めて VS Code へ送り、VS Code が WebView の
+    中で document.execCommand("paste") を呼ぶ。組んで書く面（contenteditable）ではこれで
+    貼り付けの知らせが立つが、**EditContext の欄では、戻り値は成功なのに知らせが立たない**
+    （横書きから縦書きへ切り替えて欄に入ったとき。窓の焦点を外して戻すと、VS Code は別の道で
+    貼るので入る。欄の焦点を付け直しても直らなかった）。
+
+    そこで execCommand("paste") の呼び出しを受け、**欄に焦点があって知らせが立たなかったときだけ**、
+    右クリックの「貼り付け」と同じく拡張機能にクリップボードを読んでもらって欄へ入れる。
+    知らせが立ったとき（ふだんの道で入ったとき）は頼まないので、二重には入らない。
+    知らせは execCommand の中で同期して立つので、呼び終えた時点で見分けられる
+  */
+  let rlPasteSeen = false;
+  let rlPasteWanted = false;
+  if (rline && typeof document.execCommand === "function") {
+    const nativeExecCommand = document.execCommand.bind(document);
+    document.execCommand = function (command, showUi, value) {
+      if (command !== "paste" || !rlOn || !rlSession || document.activeElement !== rline) {
+        return nativeExecCommand(command, showUi, value);
+      }
+      rlPasteSeen = false;
+      const result = nativeExecCommand(command, showUi, value);
+      if (!rlPasteSeen && !rlSession.isComposing() && !refuseWhileReviewLocked()) {
+        rlPasteWanted = true;
+        vscode.postMessage({ type: "clipboardRead" });
+      }
+      return result;
+    };
+  }
+
+  /** 上で頼んだクリップボードの字を欄へ入れる。頼んでいなければ false（右クリックの貼り付けの分） */
+  function rlTakeClipboardPaste(message) {
+    if (!rlPasteWanted) return false;
+    rlPasteWanted = false;
+    if (!rlOn || !rlSession || rlSession.isComposing() || refuseWhileReviewLocked()) return true;
+    const text = message && typeof message.text === "string" ? message.text : "";
+    if (!text) {
+      note.textContent = "クリップボードに貼れる字がありません";
+      return true;
+    }
+    rlSession.insert(text.replace(/\\r\\n?/g, "\\n"));
+    return true;
+  }
+
   rline.addEventListener("focus", rlAdoptWrite);
   rline.addEventListener("scroll", rlReportBounds);
   window.addEventListener("resize", rlReportBounds);
