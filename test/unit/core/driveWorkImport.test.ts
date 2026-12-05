@@ -18,9 +18,16 @@ import { SRC, chainTo, relativeName, walkStaticImports } from "../support/import
 const client = (drive: ReturnType<typeof createFakeDrive>) =>
   createDriveClient({ fetch: drive.fetch, accessToken: drive.accessToken, sleep: async () => undefined });
 
-async function send(drive: ReturnType<typeof createFakeDrive>, uid: string, deviceId: string, title: string, at: string) {
+async function send(
+  drive: ReturnType<typeof createFakeDrive>,
+  uid: string,
+  deviceId: string,
+  title: string,
+  at: string,
+  titleKey: "title" | "workTitle" = "title"
+) {
   const work = createFakeWork({
-    ".aiwriter/config.json": JSON.stringify({ title, workUid: uid }),
+    ".aiwriter/config.json": JSON.stringify({ [titleKey]: title, workUid: uid }),
     "本文/第1話.txt": `${title}の本文`,
   });
   const sent = await sendToDrive({
@@ -36,6 +43,13 @@ async function send(drive: ReturnType<typeof createFakeDrive>, uid: string, devi
 }
 
 describe("ドライブの作品の一覧", () => {
+  test("製品が書く形（workTitle）の config.json から作品名を取る（2026-12-06、作り物の Google の E2E で番号が並んだ）", async () => {
+    const drive = createFakeDrive();
+    await send(drive, "w-2026-dddd", "desk-a1b2", "霧の港", "2026-11-18T00:00:00Z", "workTitle");
+    const works = await listDriveWorks({ client: client(drive), exclude: new Set() });
+    expect(works.map((work) => [work.workUid, work.title])).toEqual([["w-2026-dddd", "霧の港"]]);
+  });
+
   test("作品の番号ごとに1行。名前はいちばん新しく送った端末の題。IME の置き場・番号の形でないフォルダーは出さない", async () => {
     const drive = createFakeDrive();
     await send(drive, "w-2026-aaaa", "desk-a1b2", "古い題", "2026-11-17T00:00:00Z");
