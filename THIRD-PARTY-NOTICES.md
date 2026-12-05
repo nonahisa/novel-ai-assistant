@@ -1268,6 +1268,16 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 
 ---
 
+## ライブラリ以外の出典
+
+### 異字同訓の使い分けの表（`src/core/ijiDokunTable.ts`）
+
+- 出典：文化審議会国語分科会「『異字同訓』の漢字の使い分け例（報告）」（文化庁、平成26年2月21日）https://www.bunka.go.jp/seisaku/bunkashingikai/kokugo/hokoku/pdf/ijidokun_140221.pdf
+- 利用の条件：文部科学省ウェブサイト利用規約（公共データ利用規約 第1.0版に準拠）
+- 作り変えた旨：上の報告をもとに、統合小説執筆環境が作成しました。組と字の範囲・項目番号・頁は報告に合わせ、使い分けの要点は報告の文を写さずに短く言い直しています。送り仮名の形はこちらで足したもので、報告にはありません。国の見解ではありません。
+
+---
+
 ## LGPL-3.0 と GPL-3.0 の全文
 
 対象：@breezystack/lamejs 1.2.7

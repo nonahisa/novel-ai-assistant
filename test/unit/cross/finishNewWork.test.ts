@@ -4,6 +4,7 @@ import { commands, window } from "../support/vscodeStub";
 import {
   FINISH_NEW_WORK_COMMAND,
   FINISH_PREREQUISITES,
+  FINISH_EXCLUDED_CHECKS,
   FINISH_STEPS,
   buildFinishConfirm,
   describeFinishHalted,
@@ -131,6 +132,12 @@ beforeEach(() => {
 });
 
 describe("段の並び", () => {
+  test("異字同訓は、手元の AI で測るまで一気に仕上げる道へ入れない（設計書6.9.4）", () => {
+    // 校正のまとめ実行には入る。一気に仕上げる道だけが外す
+    expect(FINISH_STEPS.some((step) => step.id === "ijiDokun")).toBe(false);
+    expect([...FINISH_EXCLUDED_CHECKS]).toEqual(["ijiDokun"]);
+  });
+
   test("作るものが先、直すものが後という順に並んでいる", () => {
     // 前提（`prerequisites.ts`）がこの順を決めている。設定資料が無いと
     // 矛盾検知は走らず、あらすじが無いとプロット逆算は走らない
@@ -143,7 +150,6 @@ describe("段の並び", () => {
       "notation",
       "typos",
       "proofread",
-      "ijiDokun",
       "opening",
       "deviations",
       "contradictions",
@@ -160,7 +166,10 @@ describe("段の並び", () => {
     */
     // まとめ実行の一覧ではなく、全件の表を引く（冒頭診断と伏線の検知は
     // 校正のまとめ実行から外したが、ひと通り仕上げるでは走らせる。2026-11-08）
-    const checks = CHECK_FEATURES.map((check) => check.command);
+    // 測るまで外す段（`FINISH_EXCLUDED_CHECKS`）だけは除く
+    const checks = CHECK_FEATURES.filter((check) => !FINISH_EXCLUDED_CHECKS.has(check.id)).map(
+      (check) => check.command
+    );
     const inFinish = FINISH_STEPS.map((step) => step.command);
     const from = inFinish.indexOf(checks[0]);
 
@@ -244,6 +253,7 @@ describe("表が実物と噛み合っている", () => {
 
   test("校正の段の分類名は、校正の表のものをそのまま持つ", () => {
     for (const check of PROOFREADING_CHECKS) {
+      if (FINISH_EXCLUDED_CHECKS.has(check.id)) continue;
       const step = FINISH_STEPS.find((entry) => entry.id === check.id);
       expect(step?.category).toBe(check.category);
     }
@@ -295,7 +305,7 @@ describe("先に出す確認", () => {
     });
 
     expect(confirm?.message).toBe(
-      "試しの作品 を、ひと通り仕上げます（14段）。"
+      "試しの作品 を、ひと通り仕上げます（13段）。"
     );
     // かけ算を見せる（1段ぶんだと読まれないように）
     expect(confirm?.detail).toContain("本文 41,000字 / 12チャンク");
@@ -307,7 +317,7 @@ describe("先に出す確認", () => {
     expect(confirm?.detail).toContain("目安 24 分程度");
     // 速さを測っていない（見積もりに `chunkTime` が無い）ので、決め打ちだと名乗る
     expect(confirm?.detail).toContain("決め打ち");
-    expect(confirm?.detail).toContain("残りの5段は、1回ずつの短い呼び出しです。");
+    expect(confirm?.detail).toContain("残りの4段は、1回ずつの短い呼び出しです。");
     expect(confirm?.detail).toContain("使うAI：Ollama");
   });
 
@@ -351,7 +361,7 @@ describe("先に出す確認", () => {
       "飛ばす段：一括抽出（設定資料が既にあるため）"
     );
     expect(confirm?.message).toBe(
-      "試しの作品 を、ひと通り仕上げます（13段）。"
+      "試しの作品 を、ひと通り仕上げます（12段）。"
     );
   });
 

@@ -45,6 +45,13 @@ import { confirmRun, type ConfirmPresave } from "../views/notify";
 import { confirmProviderReachable } from "./aiConnectivity";
 import { withAiTurnProgress } from "./aiTurn";
 import { localAiDestinationLine } from "./localAiDestination";
+import {
+  callWithRateLimitWait,
+  newRateLimitRetryState,
+  rateLimitGiveUpNote,
+  rateLimitWaitHooks,
+  sleepUnlessAborted,
+} from "./rateLimitRetry";
 
 /**
  * 異字同訓の使い分けの提案（設計書6.9.4、P-55）。
@@ -271,6 +278,9 @@ export async function checkIjiDokun(
     async (progress, token) => {
       const controller = new AbortController();
       token.onCancellationRequested(() => controller.abort());
+      // **レート上限は、示された時間だけ待って同じ回をやり直す**（`rateLimitRetry.ts`。
+      // さくらは毎分の上限が低く、1回ずつ送っても2回目から当たる。推敲と同じ形）
+      const rateLimit = newRateLimitRetryState();
       for (let index = 0; index < batches.length; index++) {
         if (token.isCancellationRequested) {
           cancelled = true;
@@ -282,7 +292,9 @@ export async function checkIjiDokun(
         const questions = questionsOf(batch);
         let text: string;
         try {
-          const response = await provider.generate({
+          const response = await callWithRateLimitWait(
+            () =>
+              provider.generate({
             systemPrompt: IJI_DOKUN_JUDGE_SYSTEM_PROMPT,
             userPrompt: buildIjiDokunJudgePrompt({ questions }),
             model,
@@ -297,7 +309,15 @@ export async function checkIjiDokun(
             // `decideNumCtx`）が送る量から num_ctx を決めて必ず明示する（実装ルール6。
             // 表記ゆれの助言 `notationAdvice.ts` と同じ）
             meta: { feature: IJI_DOKUN_FEATURE, workFolder: work.folderPath },
-          });
+              }),
+            rateLimit,
+            rateLimitWaitHooks({
+              sleep: (ms) => sleepUnlessAborted(ms, controller.signal),
+              report: (message) => progress.report({ message }),
+              log: log.step,
+              position: () => `${index + 1}/${batches.length}回目`,
+            })
+          );
           if (response.truncated) {
             failedBatches++;
             log.failure(ACTION_LABEL, { 回: index + 1, 理由: "答えが途中で切れました" });
@@ -317,7 +337,7 @@ export async function checkIjiDokun(
           });
           if (error instanceof AIError && isFatalProviderFailure(error.kind)) {
             void vscode.window.showErrorMessage(
-              `異字同訓の確認を止めました。${recoveryForAIError(error)}`
+              `異字同訓の確認を止めました。${rateLimitGiveUpNote(rateLimit)}${recoveryForAIError(error)}`
             );
             break;
           }

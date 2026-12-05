@@ -14,7 +14,7 @@ import type { WorkEntry } from "../../../src/models/types";
 const state = vi.hoisted(() => ({
   sent: [] as Array<{ userPrompt: string; schema: unknown }>,
   /** 呼ばれるたびに返す答え（無ければ空の answers） */
-  replies: [] as string[],
+  replies: [] as Array<string | Error>,
   sources: {} as Record<string, string>,
   conflicts: new Set<string>(),
   keepWords: [] as string[],
@@ -32,8 +32,10 @@ vi.mock("../../../src/ai/registry", () => ({
       isPaid: false,
       async generate(request: { userPrompt: string; jsonSchema: unknown }) {
         state.sent.push({ userPrompt: request.userPrompt, schema: request.jsonSchema });
+        const reply = state.replies.shift() ?? '{"answers":[]}';
+        if (reply instanceof Error) throw reply;
         return {
-          text: state.replies.shift() ?? '{"answers":[]}',
+          text: reply,
           truncated: false,
           elapsedMs: 1,
         };
@@ -125,6 +127,7 @@ vi.mock("../../../src/core/logger", () => ({
 }));
 
 const { checkIjiDokun } = await import("../../../src/features/checkIjiDokun");
+const { AIError } = await import("../../../src/ai/types");
 const { IJI_DOKUN_SOURCE_URL } = await import("../../../src/core/ijiDokunTable");
 const { IJI_DOKUN_JUDGE_EXAMPLE } = await import("../../../src/prompts/ijiDokunJudge");
 
@@ -229,6 +232,19 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
     const blocked = await checkIjiDokun(work, registry);
     expect(blocked?.candidateCount).toBe(0);
     expect(state.sent).toHaveLength(0);
+  });
+
+  test("レート上限は、示された時間だけ待って同じ回をやり直す（さくらで2回目から当たる）", async () => {
+    state.replies = [
+      // 待ち時間0秒を示す 429（待つのは余裕の1秒だけ）
+      new AIError("レート上限", "rate_limited", undefined, 0),
+      JSON.stringify({ answers: [{ id: 1, kanji: "量", quote: "重さを計って" }] }),
+    ];
+    const result = await checkIjiDokun(work, registry);
+    expect(state.sent).toHaveLength(2);
+    expect(state.sent[1].userPrompt).toBe(state.sent[0].userPrompt);
+    expect(result?.failedBatches).toBe(0);
+    expect(result?.issues.map((i) => i.suggestion)).toEqual(["量って"]);
   });
 
   test("読めない答えは失敗として数え、控えに置かない", async () => {
