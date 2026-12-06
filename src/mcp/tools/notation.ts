@@ -10,6 +10,7 @@ import {
   type NotationAdviceGroup,
 } from "../../prompts/notationAdvice";
 import { parseNotationAdvice } from "../../core/notationAdviceValidation";
+import { describeKoyobunReference } from "../../core/koyobunNotationTable";
 import {
   detectNotationVariants,
   dialogueOnlySurfaces,
@@ -160,8 +161,14 @@ export function notationDetect(input: { folder: string; limit?: number }) {
         kind: group.kind,
         key: group.key,
         label: group.label,
+        // 公用文の書き方の参考（設計書6.8.9）。製品の指摘に添える文と同じ
+        ...(group.reference
+          ? { reference: describeKoyobunReference(group.reference) }
+          : {}),
         forms: group.forms.map((form) => ({
           surface: form.surface,
+          // 置き換える表記と見せる形が違う組（て行 → て行く）だけ
+          ...(form.display ? { display: form.display } : {}),
           count: form.occurrences.length,
           ...(dialogueOnly.has(form.surface) ? { dialogueOnly: true } : {}),
           // **出現例は少しだけ。** 全部渡すと、組が多い作品で

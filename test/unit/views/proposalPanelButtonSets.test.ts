@@ -192,6 +192,20 @@ describe("誤字脱字・推敲に出るボタン", () => {
     expect(buttonsOf(typoIssue({ target: long }))).not.toContain("今後直さない");
   });
 
+  /**
+   * 異字同訓の［この字で通す］（設計書6.9.4。作者の答え 2026-12-06 の B）。
+   * **材料（組と字）を持つ指摘にだけ出し、そのときは「今後直さない」を出さない**——
+   * 「今後直さない」は語の部分一致で誤字脱字・推敲・表記ゆれにも効く
+   */
+  test("異字同訓の指摘には［この字で通す］が出て、「今後直さない」は出ない", () => {
+    const buttons = buttonsOf(
+      typoIssue({ target: "計って", suggestion: "量って", ijiDokun: { groupId: "hakaru", kanji: "計" } })
+    );
+    expect(buttons).toContain("この字で通す");
+    expect(buttons).not.toContain("今後直さない");
+    expect(buttonsOf(typoIssue())).not.toContain("この字で通す");
+  });
+
   test("表記ゆれの指摘にだけ「AIに訊く」が出る", () => {
     const withNotation = buttonsOf(
       typoIssue({ notation: { label: "良い／よい", forms: [] } })

@@ -11,6 +11,8 @@ $env:ELECTRON_RUN_AS_NODE = $null
 node scripts/measure.mjs ijiDokun --model gemma4:26b
 ```
 
+**1.13.0 から、作品の中で字が混ざっていない組は訊かない**（設計書6.9.4 の A）。この台の3話では仕込み11件のうち5件（あつい・さがす・まじる・みる・きく）が2段目へ届かない。内訳は `test/unit/cross/ijiDokunNarrowing.test.ts`。
+
 **製品と同じ束（MCP）を通る**（`novel.run`、feature: `ijiDokun`）。1段目の拾い方・直さない語・検算まで `features/checkIjiDokun.ts` と同じ。
 
 数え方は誤字脱字と同じ `scoreTypo()`（当てた結果で見る）で、指標の名前だけを分けてある（`ijiFound` など）。`test/unit/cross/measureIjiDokunScoring.test.ts` が、正解どおりの入力・全部に提案する入力・何も返さない入力の3通りで確かめている。**仕込みも罠も、1段目が拾う所（錨の中）にある**ことも同じテストが見る。

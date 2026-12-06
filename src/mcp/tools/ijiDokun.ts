@@ -1,8 +1,11 @@
 import { memoMarkersOfFolder } from "./memoMarkersOfFolder";
 import {
   findIjiDokunCandidatesInFile,
+  mixedIjiDokunGroups,
+  narrowIjiDokunCandidates,
   type IjiDokunCandidate,
 } from "../../core/ijiDokunScan";
+import { parseIjiDokunChoiceSet, type IjiDokunChoice } from "../../models/ijiDokunChoice";
 import { ijiDokunGroupById } from "../../core/ijiDokunTable";
 import {
   describeIjiDokunFinding,
@@ -20,7 +23,19 @@ import {
   type IjiDokunQuestion,
 } from "../../prompts/ijiDokunJudge";
 import { isKeptWord, parseKeepWordSet, type KeepWord } from "../../models/keepWord";
-import { KEEP_WORDS_FILE, McpToolError, readBody, readSettingsFile } from "./shared";
+import {
+  KEEP_WORDS_FILE,
+  listBodyFiles,
+  McpToolError,
+  readBody,
+  readSettingsFile,
+} from "./shared";
+
+/**
+ * 「この字で通す」の置き場（`core/ijiDokunChoiceStore.ts` と同じ名前）。
+ * あちらは vscode を読むので、MCP からは名前だけを持つ
+ */
+const IJI_DOKUN_CHOICES_FILE = "iji_dokun_choices.json";
 import { ollamaGenerate } from "./ollama";
 import { runByRunner, validateWith, type RunnerKind } from "./run";
 
@@ -62,15 +77,59 @@ function readKeepWords(folder: string): KeepWord[] {
   }
 }
 
-/** 1話の候補（製品と同じ拾い方） */
+/**
+ * 作者が［この字で通す］と決めた字（設計書6.9.4）。**壊れていたら止める**——製品と同じく、
+ * 空として扱って訊くと、作者が外した字への提案が黙って戻る
+ */
+function readFixedChoices(folder: string): IjiDokunChoice[] {
+  try {
+    const raw = readSettingsFile(folder, IJI_DOKUN_CHOICES_FILE);
+    if (raw === undefined) return [];
+    return parseIjiDokunChoiceSet(raw).choices;
+  } catch (error) {
+    throw new McpToolError(
+      `設定/${IJI_DOKUN_CHOICES_FILE} を読めませんでした: ${
+        error instanceof Error ? error.message : String(error)
+      }`
+    );
+  }
+}
+
+/**
+ * 作品の中で字が混ざっている組（製品と同じく作品全体で、手がかりの語で絞る前に数える）。
+ * 1話ずつ見ても、prompt と validate で同じ回が組み直せるよう、毎回同じ材料から作る
+ */
+function mixedGroupsOf(folder: string): Set<string> {
+  const memoMarkers = memoMarkersOfFolder(folder);
+  const usages: IjiDokunCandidate[] = [];
+  for (const relative of listBodyFiles(folder)) {
+    let text: string;
+    try {
+      text = readBody(folder, relative);
+    } catch {
+      // 競合マーカーのあるファイル・読めないファイルは製品と同じく数えない
+      continue;
+    }
+    usages.push(...findIjiDokunCandidatesInFile(text, memoMarkers, { ignoreQuiet: true }));
+  }
+  return mixedIjiDokunGroups(usages);
+}
+
+/** 1話の候補（製品と同じ拾い方・同じ絞り方） */
 function candidatesOf(folder: string, filePath: string): IjiDokunCandidate[] {
   const keepWords = readKeepWords(folder);
-  return findIjiDokunCandidatesInFile(
+  const found = findIjiDokunCandidatesInFile(
     readBody(folder, filePath),
     memoMarkersOfFolder(folder)
   ).filter(
     (candidate) => !isKeptWord(candidate.original, keepWords)
   );
+  return narrowIjiDokunCandidates(
+    found,
+    (candidate) => candidate,
+    mixedGroupsOf(folder),
+    readFixedChoices(folder)
+  ).kept;
 }
 
 function batchesOf(candidates: readonly IjiDokunCandidate[]): IjiDokunCandidate[][] {
