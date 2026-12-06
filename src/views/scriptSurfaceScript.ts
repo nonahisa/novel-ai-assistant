@@ -330,6 +330,8 @@ const SURFACE_BODY = String.raw`
     if (scriptReadTimer !== null) clearTimeout(scriptReadTimer);
     scriptReadTimer = setTimeout(function () {
       scriptReadTimer = null;
+      // 変換中は全文を読まない（変換の1字ごとに走らせない。確定のあと compositionend が頼み直す）
+      if (composing) return;
       scriptReadSeq += 1;
       vscode.postMessage({ type: "scriptRead", seq: scriptReadSeq, text: screenText() });
     }, 150);
@@ -337,6 +339,8 @@ const SURFACE_BODY = String.raw`
 
   function scriptTakeReading(message) {
     if (message.seq !== scriptReadSeq) return;
+    // 変換中に届いた読みは使わない（揃えの列が替わると全行が組み直る）。確定のあと読み直す
+    if (composing) return;
     scriptInfo = new Map(Array.isArray(message.lines) ? message.lines : []);
     scriptScenes = Array.isArray(message.scenes) ? message.scenes : [];
     scriptHeadEnd = typeof message.headEnd === "number" ? message.headEnd : 0;
@@ -346,8 +350,7 @@ const SURFACE_BODY = String.raw`
       document.body.removeAttribute("data-script-align");
     }
     scriptUnsure.textContent = message.unsure > 0 ? "迷い " + message.unsure + "行" : "";
-    // 変換中は行の class を触らない（確定のあとの当て直しが拾う。compositionend）
-    if (composeOn && !composing) composeRepaintMemos();
+    if (composeOn) composeRepaintMemos();
     composeScheduleHighlight();
     scriptRenderCards();
     scriptPaintCurrent();
@@ -718,6 +721,8 @@ const SURFACE_BODY = String.raw`
     if (scriptPaintTimer !== null) return;
     scriptPaintTimer = setTimeout(function () {
       scriptPaintTimer = null;
+      // 変換中は全文を読み直さない（設計書6.34.5「変換中に処理を足さない」と同じ理由）
+      if (composing) return;
       const now = scriptCaretNow();
       if (now.start < 0) return;
       const at = scriptLineAt(now.text, now.start);

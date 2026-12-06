@@ -13,6 +13,8 @@ import { parsePlotMarkdown } from "../../../src/core/plotDoc";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_VIEW_TYPE,
+  revealViewTypeFor,
   manuscriptViewTypeFor,
 } from "../../../src/core/manuscriptViewTypes";
 import { kindLineClass } from "../../../src/core/kindLines";
@@ -219,6 +221,25 @@ describe("開く向き", () => {
         MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
       );
     }
+  });
+});
+
+describe("開いていない話へ飛ぶときの入口（設計書6.70.3）", () => {
+  test("台本の話は、書いている向きに関わらず脚本の面", () => {
+    for (const writing of [undefined, MANUSCRIPT_EDITOR_VIEW_TYPE, MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE]) {
+      expect(revealViewTypeFor("script", true, writing)).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
+    }
+  });
+
+  test("ほかの種類は書いている向き（脚本の面からは縦書き）。向きが無ければ種類の既定", () => {
+    expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE)).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+    expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_VIEW_TYPE)).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+    expect(revealViewTypeFor("novel", true, undefined)).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
+  });
+
+  test("作品の話でなければ脚本の面にしない。向きも無ければ決めない", () => {
+    expect(revealViewTypeFor("script", false, MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE)).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+    expect(revealViewTypeFor(undefined, false, undefined)).toBeUndefined();
   });
 });
 

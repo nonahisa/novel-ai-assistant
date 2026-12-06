@@ -40,6 +40,7 @@ import {
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   manuscriptViewTypeFor,
+  revealViewTypeFor,
 } from "../core/manuscriptViewTypes";
 import {
   existingManuscriptTab,
@@ -796,14 +797,6 @@ function writingManuscriptViewType(): string | undefined {
     (lastFrontPanel
       ? all.find((open) => open.panel === lastFrontPanel)
       : undefined);
-  /*
-    **脚本の面で書いている人の次の話は、脚本の面で開く**（設計書6.70.3）。脚本の面は
-    縦横を画面の中で切り替えるので、向きは見た目のまま持って行く（前の話の見た目を
-    持ち越す道。takeCarriedAppearance）。入口を縦・横へ替えると、上の列の台本の操作が消える
-  */
-  if (reference?.panel.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE) {
-    return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
-  }
   const vertical = reference?.appearance()?.vertical;
   if (typeof vertical === "boolean") {
     return vertical
@@ -4288,13 +4281,14 @@ export class ManuscriptEditorProvider
     // **いま開いている向きが最優先**（縦書きで書いている人の画面を横にしない）。
     // 前に出ているのがパネル（右の列）なら、最後に前へ出ていた原稿の向きを使う
     // （向きは入口でなく画面の見た目で見る。`writingManuscriptViewType`）。
-    // どちらも無ければ、その作品のタイプに合わせた入口で開く（設計書6.70）
+    // どちらも無ければ、その作品のタイプに合わせた入口で開く（設計書6.70）。
+    // 台本の話は、向きに関わらず脚本の面で開く（設計書6.70.3。revealViewTypeFor）
     const episodeWork = await this.registeredEpisodeWork(filePath);
-    const viewType =
-      writingManuscriptViewType() ??
-      (episodeWork
-        ? manuscriptViewTypeFor(await kindOf(episodeWork))
-        : undefined);
+    const viewType = revealViewTypeFor(
+      episodeWork ? await kindOf(episodeWork) : undefined,
+      episodeWork !== undefined,
+      writingManuscriptViewType()
+    );
     if (!viewType) {
       logForFile(
         filePath,

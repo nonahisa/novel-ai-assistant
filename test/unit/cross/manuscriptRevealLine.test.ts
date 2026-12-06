@@ -310,6 +310,39 @@ describe("開いていないときの受け皿", () => {
     expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
   });
 
+  /**
+   * 脚本の面かどうかは、**行き先の作品の種類で決める**（設計書6.70.3）。いま前に出ている
+   * 画面の入口（書いている向き）は、縦・横のあいだでだけ使う。前の画面の入口をそのまま
+   * 使うと、脚本の面から小説の話へ飛んだときに小説が脚本の組みで開き、横書きの小説から
+   * 台本の話へ飛んだときに脚本の面が出ない
+   */
+  test("脚本の面が前にあっても、小説の話は脚本の面で開かない", async () => {
+    const front = {
+      input: new layout.TabInputCustom("C:/小説/いじめられっ子/本文/9.md", MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE),
+      isActive: true,
+    };
+    layout.groups = [{ viewColumn: 1, isActive: true, activeTab: front, tabs: [front] }];
+
+    await makeProvider().revealLine(episodePath, 40);
+
+    expect(executed).toHaveLength(1);
+    expect(executed[0].args[1]).not.toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
+  });
+
+  test("横書きの画面が前にあっても、台本の話は脚本の面で開く", async () => {
+    workFormat = "script";
+    const front = {
+      input: new layout.TabInputCustom("C:/小説/いじめられっ子/本文/9.md", MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE),
+      isActive: true,
+    };
+    layout.groups = [{ viewColumn: 1, isActive: true, activeTab: front, tabs: [front] }];
+
+    await makeProvider().revealLine(episodePath, 40);
+
+    expect(executed).toHaveLength(1);
+    expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
+  });
+
   /** プロット・設定資料は、これまでどおり素のエディタで開く */
   test("作品の話でなければ、引き受けない", async () => {
     episodes = [{ filePath: "C:/小説/いじめられっ子/本文/1.md" }];

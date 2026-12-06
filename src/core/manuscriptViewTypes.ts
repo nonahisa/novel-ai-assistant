@@ -72,3 +72,26 @@ export function manuscriptViewTypeFor(kind?: WorkKindKey): string {
     ? MANUSCRIPT_EDITOR_VIEW_TYPE
     : MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE;
 }
+
+/**
+ * 開いていない話へ飛ぶとき（提案パネル・校正・メモパネルの行など）の入口。
+ *
+ * **脚本の面かどうかは、行き先の作品の種類で決める**（設計書6.70.3）。いま書いている
+ * 向き（`writing`。前に出ている原稿エディターの入口）は、縦・横のあいだでだけ使う——
+ * 前の画面の入口をそのまま使うと、脚本の面から小説の話へ飛んだときに小説が脚本の組みで
+ * 開き、横書きの小説から台本の話へ飛んだときに脚本の面が出ない。脚本の面は縦書きの
+ * 入口と同じく設定で向きを決めるので、縦・横の話へ持って行くときは縦書きの入口に読む。
+ * 作品の話でないファイル（`inWork` が偽）は、脚本の面にしない。
+ *
+ * @returns 決められなければ undefined（作品の話でなく、書いている向きも無い）
+ */
+export function revealViewTypeFor(
+  kind: WorkKindKey | undefined,
+  inWork: boolean,
+  writing: string | undefined
+): string | undefined {
+  if (inWork && kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
+  const orientation =
+    writing === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE ? MANUSCRIPT_EDITOR_VIEW_TYPE : writing;
+  return orientation ?? (inWork ? manuscriptViewTypeFor(kind) : undefined);
+}
