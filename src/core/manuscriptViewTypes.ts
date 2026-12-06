@@ -36,6 +36,16 @@ export const MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE =
 export const MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE = "novelai.manuscriptEditorScript";
 
 /**
+ * note の紙面に寄せて書く入口「原稿（note）」（作者の決定 2026-12-06。設計書6.69）。
+ *
+ * 中身は横書きの入口と同じ画面で、**note の面の印を渡すだけ**（note風の組み方・
+ * 上の列の記法のボタン・［貼り付け後］の画像・目次・埋め込みカード）。どの作品の
+ * `.md` でも開ける。横書きだけ（note は横書きの読み物）。`.txt` は受けない
+ * （投稿サイトの形をそのまま保つ決まり。設計書6.12）。
+ */
+export const MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE = "novelai.manuscriptEditorNote";
+
+/**
  * 原稿エディターの入口の全部。**「原稿エディターのタブか」はここで決める**——
  * 入口を足したときに、タブを数える所・前に出ている面を探す所の片方だけが
  * 古い2つのままになると、脚本の面だけ「開いていない」と扱われる。
@@ -44,11 +54,25 @@ export const MANUSCRIPT_EDITOR_VIEW_TYPES: readonly string[] = [
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
 ];
 
-/** その入口が原稿エディター（縦書・横書・脚本）のものか */
+/** その入口が原稿エディター（縦書・横書・脚本・note）のものか */
 export function isManuscriptEditorViewType(viewType: string | undefined): boolean {
   return viewType !== undefined && MANUSCRIPT_EDITOR_VIEW_TYPES.includes(viewType);
+}
+
+/**
+ * この入口で、そのファイルを開いてよいか。**note の入口は `.md` だけ**（設計書6.69）——
+ * ［次の話 →］などは同じ入口で開くので、`.txt` の話へ移ると note の組みで出て、
+ * 記法のボタンが投稿サイトの形の原稿へ `## ` を入れられてしまう。`.md` でなければ
+ * 横書きの入口へ読み替える（note の入口と同じ向き）。ほかの入口はそのまま
+ */
+export function viewTypeForFile(viewType: string, filePath: string): string {
+  if (viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE && !filePath.toLowerCase().endsWith(".md")) {
+    return MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE;
+  }
+  return viewType;
 }
 
 /**
@@ -91,7 +115,15 @@ export function revealViewTypeFor(
   writing: string | undefined
 ): string | undefined {
   if (inWork && kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
+  /*
+    note の面は横書きの入口と同じ向き。開いていない話（.txt のこともある）を note の面で
+    開くと、小説の話が note の組みで出るうえ、.txt は note の入口が受けない
+  */
   const orientation =
-    writing === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE ? MANUSCRIPT_EDITOR_VIEW_TYPE : writing;
+    writing === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
+      ? MANUSCRIPT_EDITOR_VIEW_TYPE
+      : writing === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE
+        ? MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+        : writing;
   return orientation ?? (inWork ? manuscriptViewTypeFor(kind) : undefined);
 }

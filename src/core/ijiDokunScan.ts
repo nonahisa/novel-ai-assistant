@@ -12,6 +12,7 @@ import {
 import { episodeBodySources } from "./episodeChunks";
 import { blankMemoLines } from "./sceneMemo";
 import type { MemoMarkers } from "./memoMarkers";
+import { isFixedIjiDokun, type IjiDokunChoice } from "../models/ijiDokunChoice";
 
 /**
  * 異字同訓の1段目（機械。設計書6.9.4）。本文から、表の字が送り仮名つきで
@@ -203,6 +204,70 @@ function anchorOf(line: string, at: number, target: string): string | undefined 
   return undefined;
 }
 
+export interface FindIjiDokunOptions {
+  /**
+   * 手がかりの語による絞り（`quiet`。「見る」）をかけない。**字が混ざっているかを
+   * 数えるときだけ使う**——絞ったあとで数えると、「見」と「診」が両方あっても、
+   * 手がかりの語の無い作品では「診」だけに見えてしまう
+   */
+  ignoreQuiet?: boolean;
+}
+
+/**
+ * 作品の中で**字が混ざっている組**の印（作者の答え 2026-12-06 の A。設計書6.9.4）。
+ *
+ * 「聞く」をいつも同じ字で書いている作品に「聴く」を勧めない。どの組も、作品全体で
+ * 2つ以上の字が出ているときだけ2段目（AI）へ回す。**作品全体で数える**——範囲を
+ * 1話に絞ったときも、1話ずつ見る MCP でも同じ答えになるように。
+ *
+ * 渡すのは `ignoreQuiet` で拾った候補（手がかりの語で絞る前）。
+ */
+export function mixedIjiDokunGroups(
+  usages: Iterable<Pick<IjiDokunCandidate, "groupId" | "kanji">>
+): Set<string> {
+  const kanjiByGroup = new Map<string, Set<string>>();
+  for (const usage of usages) {
+    const set = kanjiByGroup.get(usage.groupId) ?? new Set<string>();
+    set.add(usage.kanji);
+    kanjiByGroup.set(usage.groupId, set);
+  }
+  return new Set(
+    [...kanjiByGroup].filter(([, kanji]) => kanji.size >= 2).map(([groupId]) => groupId)
+  );
+}
+
+/**
+ * 2段目へ回す候補を絞る（設計書6.9.4。製品と MCP の両方がここを通る）。
+ *
+ * - **A**：作品の中で字が混ざっていない組（`mixed` に無い組）は訊かない
+ * - **B**：作者が［この字で通す］と決めた組と字は訊かない
+ *
+ * 外した数も返す（ログと測りに使う）。
+ */
+export function narrowIjiDokunCandidates<T>(
+  items: readonly T[],
+  candidateOf: (item: T) => Pick<IjiDokunCandidate, "groupId" | "kanji">,
+  mixed: ReadonlySet<string>,
+  fixedChoices: readonly Pick<IjiDokunChoice, "group" | "kanji">[]
+): { kept: T[]; unmixed: number; fixed: number } {
+  const kept: T[] = [];
+  let unmixed = 0;
+  let fixed = 0;
+  for (const item of items) {
+    const candidate = candidateOf(item);
+    if (!mixed.has(candidate.groupId)) {
+      unmixed++;
+      continue;
+    }
+    if (isFixedIjiDokun(candidate, fixedChoices)) {
+      fixed++;
+      continue;
+    }
+    kept.push(item);
+  }
+  return { kept, unmixed, fixed };
+}
+
 /**
  * 1ファイルから候補を拾う（製品と MCP の両方がここを通る）。
  *
@@ -212,12 +277,13 @@ function anchorOf(line: string, at: number, target: string): string | undefined 
  */
 export function findIjiDokunCandidatesInFile(
   rawText: string,
-  memoMarkers?: MemoMarkers
+  memoMarkers?: MemoMarkers,
+  options: FindIjiDokunOptions = {}
 ): IjiDokunCandidate[] {
   const found: IjiDokunCandidate[] = [];
   for (const part of episodeBodySources("", rawText, { chapterStart: null, chapterEnd: null })) {
     const body = blankMemoLines(part.body, memoMarkers);
-    for (const candidate of findIjiDokunCandidates(body)) {
+    for (const candidate of findIjiDokunCandidates(body, IJI_DOKUN_GROUPS, options)) {
       found.push({ ...candidate, line: candidate.line + part.lineOffset });
     }
   }
@@ -229,7 +295,8 @@ export function findIjiDokunCandidatesInFile(
  */
 export function findIjiDokunCandidates(
   text: string,
-  groups: readonly IjiDokunGroup[] = IJI_DOKUN_GROUPS
+  groups: readonly IjiDokunGroup[] = IJI_DOKUN_GROUPS,
+  options: FindIjiDokunOptions = {}
 ): IjiDokunCandidate[] {
   const found: IjiDokunCandidate[] = [];
   const all = matchersFor(groups);
@@ -249,6 +316,7 @@ export function findIjiDokunCandidates(
         if (spans.some(([s, e]) => at < e && end > s)) continue;
         const { sentence, offset } = sentenceOf(line, at, target.length);
         if (
+          !options.ignoreQuiet &&
           matcher.quietCue &&
           matcher.quietCue.kanji === kanji &&
           !matcher.quietCue.cue.test(sentence)

@@ -49,6 +49,9 @@ describe("話の移動は、原稿エディタのいる列に開く", () => {
     // 0.96.10 から、開くのは共通の口（同じ話のタブがあれば前に出すだけ。
     // 設計書6.25.11）。入口と列は「タブが無いとき」の既定として渡す
     const call = body.slice(body.indexOf("openManuscriptFile("));
-    expect(call).toMatch(/openManuscriptFile\(\s*[^,]+,\s*this\.viewType,\s*column\s*\)/);
+    // 入口は同じ向きのもの（note の入口だけ、.md でない話へは横書きへ読み替える。viewTypeForFile）
+    expect(call).toMatch(
+      /openManuscriptFile\(\s*[^,]+,\s*viewTypeForFile\(this\.viewType, filePath\),\s*column\s*\)/
+    );
   });
 });

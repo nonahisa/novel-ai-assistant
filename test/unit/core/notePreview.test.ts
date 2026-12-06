@@ -189,11 +189,12 @@ describe("貼ったときの形と、見た目を揃える", () => {
   });
 
   /** **これは「できない」の印ではない。** 埋め込みになると分かる形で出す */
-  it("URLだけの行は、埋め込みカードになると出す", () => {
+  it("URLだけの行は、note で打って Enter を押すとカードになると出す", () => {
     const source = "https://example.com/a";
     const html = renderNotePreview(source);
     expect(html).toContain("note-embed");
-    expect(html).toContain("埋め込みカードになります");
+    // 貼り込みではカードにならない（2026-12-06、作者の Chrome で確かめた）
+    expect(html).toContain("note で URL を打って Enter を押すとカードになります");
     expect(html).toContain("https://example.com/a");
     // 印（※）は付けない。困りごとではない
     expect(html).not.toContain("note-warn");

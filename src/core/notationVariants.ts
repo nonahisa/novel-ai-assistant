@@ -2,12 +2,21 @@ import { OKURIGANA_GROUPS } from "./okuriganaVariants";
 import { tcyRuns } from "./tateChuYoko";
 import { FULLWIDTH_DIGITS } from "./digitWidth";
 import { quotedSpans } from "./quotedSpans";
+import {
+  KOYOBUN_PAIRS,
+  KOYOBUN_REFERENCES_FOR_EXISTING_PAIRS,
+  type KoyobunPair,
+  type KoyobunReference,
+} from "./koyobunNotationTable";
 /**
  * 表記ゆれ検知（P-13）の判定部分。
  *
  * **AIを使わない。** プロンプト設計書P-13は「ルールベースを主とし、AIは補助」
  * としている。v1はルールベースだけで完結させ、機械では決められない組
  * （「振り返る／振りかえる」のような送り仮名ゆれ）は扱わない。
+ *
+ * 公用文の書き分け（`koyobunNotationTable.ts`。設計書6.8.9）も同じ「両方の書き方が
+ * 出ている語だけ」の決まりで組にし、公用文の書き方は参考として添える。
  *
  * 誤字脱字検知（P-09）との違いは**作品全体を一度に見る**ことである。
  * 「良い」が12回・「よい」が3回、と数えて初めて「揃っていない」と言えるので、
@@ -40,19 +49,31 @@ export interface NotationOccurrence {
 }
 
 export interface NotationVariantForm {
+  /** 置き換えに使う表記（活用する語は字の部分だけ。例：「て行」） */
   surface: string;
+  /**
+   * 画面に出す形（例：「て行く」）。**置き換える表記と違うときだけ持つ。**
+   * 公用文の書き分けの補助的な用法は、活用しても字の部分だけを置き換えるので、
+   * 表記（「て行」）のままでは読みにくい
+   */
+  display?: string;
   occurrences: NotationOccurrence[];
 }
 
 export interface NotationVariantGroup {
   /** 何を手掛かりに見つけた組か */
-  kind: "proper_noun" | "kana_kanji" | "okurigana" | "digit_width";
+  kind: "proper_noun" | "kana_kanji" | "okurigana" | "digit_width" | "koyobun";
   /** 組を一意に識別するキー。無視の記録に使う */
   key: string;
   /** 画面に出す見出し（例:「良い ↔ よい」） */
   label: string;
   /** 出現の多い順。先頭が「揃える先」の既定になる */
   forms: NotationVariantForm[];
+  /**
+   * 公用文の書き方の参考（設計書6.8.9）。**揃える先の既定は変えない**——
+   * 公用文の決まりは小説の決まりではなく、どちらへ揃えるかは作者が選ぶ
+   */
+  reference?: KoyobunReference;
 }
 
 /**
@@ -60,7 +81,11 @@ export interface NotationVariantGroup {
  *
  * **網羅より精度を採る。** 「事／こと」「時／とき」「為／ため」のような
  * 頻出語は、漢字側が熟語の一部（事件・時間・行為）に紛れるため、
- * 形態素解析なしでは正しく拾えない。誤検出は作者の時間を奪うので入れない。
+ * 部分一致のこの一覧には入れない。これらは公用文の書き分けの表
+ * （`koyobunNotationTable.ts`）が、前後の字で形式名詞の形だけに絞って拾う。
+ * **ここへは足さない**——この一覧は推敲の関門（`suggestsOpeningKanji`）と
+ * IME への決めごと（`notationChoiceOf`）にも使われており、「事」「時」を足すと
+ * ほぼすべての文が「ひらくよう勧める語を含む」ことになる。
  *
  * `exclude` は、かな側がより長い語の一部になる場合に外すためのもの。
  * 「よい」は「つよい（強い）」「こころよい（快い）」の一部になる。
@@ -121,6 +146,11 @@ export function suggestsOpeningKanji(text: string): boolean {
 export interface DetectNotationOptions {
   /** 登録済みの固有名詞（人物・場所・能力・組織の name + aliases） */
   properNouns: string[];
+  /**
+   * 公用文の書き分け（`koyobunNotationTable.ts`）の組も探すか。**既定は探す**
+   * （作者の答え 2026-12-06「既定で入」）。製品も MCP も同じ既定にする
+   */
+  koyobun?: boolean;
 }
 
 /**
@@ -141,6 +171,7 @@ export function detectNotationVariants(
   const groups: NotationVariantGroup[] = [
     ...detectProperNounVariants(sources, options.properNouns),
     ...detectKanaKanjiVariants(sources),
+    ...(options.koyobun === false ? [] : detectKoyobunVariants(sources)),
     ...detectOkuriganaVariants(sources),
     ...detectDigitWidthVariants(sources),
   ];
@@ -329,11 +360,13 @@ function detectKanaKanjiVariants(
     ]);
     if (forms.length < 2) continue;
 
+    const reference = existingPairReference(pair);
     groups.push({
       kind: "kana_kanji",
       key: kanaKanjiKey(pair),
       label: forms.map((form) => form.surface).join(" ↔ "),
       forms,
+      ...(reference ? { reference } : {}),
     });
   }
 
@@ -342,6 +375,127 @@ function detectKanaKanjiVariants(
 
 function kanaKanjiKey(pair: KanaKanjiPair): string {
   return `kana_kanji:${pair.kanji}|${pair.kana}`;
+}
+
+/** 既にある組に添える公用文の参考（同じ語を公用文の組で二重に拾わないため、こちらへ添える） */
+function existingPairReference(pair: KanaKanjiPair): KoyobunReference | undefined {
+  const found = KOYOBUN_REFERENCES_FOR_EXISTING_PAIRS[`${pair.kanji}|${pair.kana}`];
+  if (!found) return undefined;
+  const surface = found.official === "kanji" ? pair.kanji : pair.kana;
+  return {
+    officialLabel: surface,
+    officialSurface: surface,
+    items: found.items,
+    ...(found.proviso ? { proviso: found.proviso } : {}),
+  };
+}
+
+/**
+ * 公用文の書き分け（設計書6.8.9。表は `koyobunNotationTable.ts`）。
+ *
+ * **作品の中で両方の書き方が出ている語だけを返す**（ほかの組と同じ）。公用文の書き方は
+ * 参考として組に添えるだけで、並べ方も揃える先の既定も変えない。
+ *
+ * 拾う位置は表の前後の字の決まりで絞る（「する事」は拾い、「事件」「願い事」は拾わない）。
+ */
+export function detectKoyobunVariants(
+  sources: NotationSource[]
+): NotationVariantGroup[] {
+  const groups: NotationVariantGroup[] = [];
+  for (const pair of KOYOBUN_PAIRS) {
+    const forms: NotationVariantForm[] = [
+      {
+        surface: pair.kanji,
+        ...(pair.kanjiLabel !== pair.kanji ? { display: pair.kanjiLabel } : {}),
+        occurrences: findKoyobunOccurrences(sources, pair, "kanji"),
+      },
+      {
+        surface: pair.kana,
+        ...(pair.kanaLabel !== pair.kana ? { display: pair.kanaLabel } : {}),
+        occurrences: findKoyobunOccurrences(sources, pair, "kana"),
+      },
+    ]
+      .filter((form) => form.occurrences.length > 0)
+      .sort((left, right) => right.occurrences.length - left.occurrences.length);
+    if (forms.length < 2) continue;
+    groups.push({
+      kind: "koyobun",
+      key: `koyobun:${pair.id}`,
+      label: forms.map((form) => form.display ?? form.surface).join(" ↔ "),
+      forms,
+      reference: {
+        officialLabel: pair.official === "kanji" ? pair.kanjiLabel : pair.kanaLabel,
+        officialSurface: pair.official === "kanji" ? pair.kanji : pair.kana,
+        items: pair.items,
+        ...(pair.proviso ? { proviso: pair.proviso } : {}),
+      },
+    });
+  }
+  return groups;
+}
+
+/**
+ * 表の1組の、漢字側かかな側の拾い方。
+ *
+ * 表の `before`・`after` が `(?` で始まれば、そのまま読み（後読み・否定の先読み）として使い、
+ * それ以外は字の決まりとして後読み・先読みで包む
+ */
+export function koyobunPattern(pair: KoyobunPair, side: "kanji" | "kana"): RegExp {
+  const surface = side === "kanji" ? pair.kanji : pair.kana;
+  const sideAfter = side === "kanji" ? pair.kanjiAfter : pair.kanaAfter;
+  const before = pair.before
+    ? pair.before.startsWith("(?")
+      ? pair.before
+      : `(?<=${pair.before})`
+    : "";
+  const after = [sideAfter, pair.after]
+    .filter((part): part is string => Boolean(part))
+    .map((part) => (part.startsWith("(?") && !part.startsWith("(?:") ? part : `(?=${part})`))
+    .join("");
+  return new RegExp(`${before}${escapeRegExp(surface)}${after}`, "gu");
+}
+
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** 表の1組の、片側が本文に出てくる場所 */
+export function findKoyobunOccurrences(
+  sources: NotationSource[],
+  pair: KoyobunPair,
+  side: "kanji" | "kana"
+): NotationOccurrence[] {
+  return findPatternOccurrences(
+    sources,
+    koyobunPattern(pair, side),
+    side === "kana" ? pair.kanaExclude : undefined
+  );
+}
+
+/** 正規表現で拾う（行ごと）。`exclude` の語に重なる位置は数えない */
+function findPatternOccurrences(
+  sources: NotationSource[],
+  pattern: RegExp,
+  exclude?: readonly string[]
+): NotationOccurrence[] {
+  const found: NotationOccurrence[] = [];
+  for (const source of sources) {
+    const lines = source.body.split("\n");
+    lines.forEach((lineText, index) => {
+      const blocked = exclude?.length ? blockedRanges(lineText, [...exclude]) : undefined;
+      for (const match of lineText.matchAll(pattern)) {
+        const column = match.index ?? 0;
+        if (blocked && overlaps(blocked, column, match[0].length)) continue;
+        found.push({
+          filePath: source.filePath,
+          line: source.startLine + index,
+          lineText,
+          column,
+        });
+      }
+    });
+  }
+  return found;
 }
 
 /**

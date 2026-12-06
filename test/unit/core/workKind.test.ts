@@ -12,10 +12,12 @@ import { buildPlotTemplate } from "../../../src/core/plotTemplate";
 import { parsePlotMarkdown } from "../../../src/core/plotDoc";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   revealViewTypeFor,
   manuscriptViewTypeFor,
+  viewTypeForFile,
 } from "../../../src/core/manuscriptViewTypes";
 import { kindLineClass } from "../../../src/core/kindLines";
 import { selectableWorkFormats, WORK_FORMATS } from "../../../src/core/workFormat";
@@ -235,6 +237,32 @@ describe("開いていない話へ飛ぶときの入口（設計書6.70.3）", (
     expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE)).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
     expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_VIEW_TYPE)).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
     expect(revealViewTypeFor("novel", true, undefined)).toBe(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
+  });
+
+  test("note の面から開いていない話へ飛ぶときは横書き（.txt は note の入口が受けない）", () => {
+    expect(revealViewTypeFor("novel", true, MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE)).toBe(
+      MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+    );
+    expect(revealViewTypeFor(undefined, false, MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE)).toBe(
+      MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+    );
+    // 台本の話は note の面からでも脚本の面
+    expect(revealViewTypeFor("script", true, MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE)).toBe(
+      MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
+    );
+  });
+
+  test("note の面から .md でない話へ移るときは横書きの入口（note の入口は .md だけ）", () => {
+    expect(viewTypeForFile(MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE, "C:/作品/本文/002.txt")).toBe(
+      MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+    );
+    expect(viewTypeForFile(MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE, "C:/作品/本文/002.MD")).toBe(
+      MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE
+    );
+    // ほかの入口はそのまま
+    expect(viewTypeForFile(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE, "C:/作品/本文/002.txt")).toBe(
+      MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
+    );
   });
 
   test("作品の話でなければ脚本の面にしない。向きも無ければ決めない", () => {

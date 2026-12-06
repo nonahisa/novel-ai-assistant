@@ -165,10 +165,17 @@ export interface IjiDokunFinding {
    * 隠すと出典つきの提案そのものが見えなくなる
    */
   confidence: "medium";
+  /**
+   * どの組の、どの字への指摘か。提案パネルの［この字で通す］（設計書6.9.4）が、
+   * 押されたときに控える組と字をここから取る。**ボタンはこれの有無で出す**
+   * （分類名で分けると、材料の無い指摘にボタンだけが出る）
+   */
+  ijiDokun: { groupId: string; kanji: string };
 }
 
 export function ijiDokunFindingOf(accepted: AcceptedIjiDokun): IjiDokunFinding {
   return {
+    ijiDokun: { groupId: accepted.candidate.groupId, kanji: accepted.candidate.kanji },
     line: accepted.candidate.line,
     original: accepted.candidate.original,
     target: accepted.candidate.target,

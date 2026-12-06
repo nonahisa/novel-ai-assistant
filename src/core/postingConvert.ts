@@ -86,6 +86,23 @@ export function convertForPosting(
 }
 
 /**
+ * noteへ貼ったあと、目次をどこで入れるかの一言（コピーの知らせと MCP の読む口で共有）。
+ */
+export function noteTocNotice(note: NoteMarkdownResult): string {
+  /*
+    **目印の行（`[目次]`・`[TOC]`）があれば、その位置を言う**（作者の決定 2026-12-06。
+    設計書6.69）。目印の行はコピーから落としてあるので、貼ったあとに位置を探せるよう、
+    すぐ後ろの行の字で示す
+  */
+  if (note.toc) {
+    return note.toc.before === undefined
+      ? "目次は、本文の末尾で note の［＋］→［目次］を押して入れてください。"
+      : `目次は、「${note.toc.before}」の行の前で note の［＋］→［目次］を押して入れてください。`;
+  }
+  return "目次は編集画面のスイッチで入れられます。";
+}
+
+/**
  * noteへコピーしたあとの知らせ（設計書6.81の規則3）。
  *
  * **貼り付けでは入らないものを、その場で言う。** noteは本文だけを
@@ -114,7 +131,7 @@ export function noteCopyMessage(
     );
   }
   // **目次は毎回言う。** noteの目次は編集画面のスイッチで、本文には無い
-  parts.push("目次は編集画面のスイッチで入れられます。");
+  parts.push(noteTocNotice(note));
   parts.push(...note.warnings);
 
   // **文どうしを繋げない。** 注意（`NOTE_UNSUPPORTED`）は句点で終わって
