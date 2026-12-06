@@ -165,6 +165,7 @@ import {
 import { MANUSCRIPT_RELOAD_JUMP_STATE_KEY } from "../../../src/core/manuscriptReloadJump";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 } from "../../../src/core/manuscriptViewTypes";
 import type { WorkEntry } from "../../../src/models/types";
@@ -294,19 +295,19 @@ describe("開いていないときの受け皿", () => {
   });
 
   /**
-   * 脚本は縦書きが既定（設計書6.70）。
+   * 脚本は脚本の面（縦書きが既定）で開く（設計書6.70・6.70.3）。
    *
    * **向きの決め方をここで増やさない。** 作品一覧のクリックと同じ
    * `manuscriptViewTypeFor` に決めさせる。形式が読めない作品は
    * これまでどおり横書きのままである（上のテスト）。
    */
-  test("脚本の話は、縦書きの原稿エディタで開く", async () => {
+  test("脚本の話は、脚本の面の原稿エディタで開く", async () => {
     workFormat = "script";
 
     await makeProvider().revealLine(episodePath, 40);
 
     expect(executed).toHaveLength(1);
-    expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+    expect(executed[0].args[1]).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
   });
 
   /** プロット・設定資料は、これまでどおり素のエディタで開く */

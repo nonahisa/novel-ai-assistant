@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 } from "../../../src/core/manuscriptViewTypes";
 import {
@@ -93,10 +94,11 @@ describe("原稿エディターのキー割り当て（package.json）", () => {
     原稿エディター（webview）に焦点があるときは立たない（VS Code の束で確かめた）。
     「||」より「&&」が先に結び付くので、前面の2つは括弧でくくる
   */
-  test("when は原稿エディター（縦・横）が前面で、焦点がほかの場所に無いときだけ", () => {
+  test("when は原稿エディター（縦・横・脚本）が前面で、焦点がほかの場所に無いときだけ", () => {
     const expectedWhen =
       `(activeCustomEditorId == '${MANUSCRIPT_EDITOR_VIEW_TYPE}' || ` +
-      `activeCustomEditorId == '${MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE}')` +
+      `activeCustomEditorId == '${MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE}' || ` +
+      `activeCustomEditorId == '${MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE}')` +
       " && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus";
     for (const binding of ours) {
       expect(binding.when, binding.command).toBe(expectedWhen);
@@ -107,6 +109,7 @@ describe("原稿エディターのキー割り当て（package.json）", () => {
     );
     expect(viewTypes).toContain(MANUSCRIPT_EDITOR_VIEW_TYPE);
     expect(viewTypes).toContain(MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE);
+    expect(viewTypes).toContain(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
   });
 
   test("原稿エディターから呼んだ印（args）を付ける", () => {

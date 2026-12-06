@@ -30,7 +30,9 @@ import {
   type CompositionLine,
 } from "../core/compositionLine";
 import {
+  isManuscriptEditorViewType,
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   manuscriptViewTypeFor,
 } from "../core/manuscriptViewTypes";
@@ -239,6 +241,7 @@ import { createNonce } from "../core/webviewNonce";
 */
 export {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 };
 
@@ -585,8 +588,7 @@ function manuscriptEditorTabs(): Array<{ uri: vscode.Uri; visible: boolean }> {
         const input: unknown = tab.input;
         if (
           input instanceof vscode.TabInputCustom &&
-          (input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-            input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE)
+          isManuscriptEditorViewType(input.viewType)
         ) {
           found.push({ uri: input.uri, visible: tab.isActive });
         }
@@ -789,6 +791,14 @@ function writingManuscriptViewType(): string | undefined {
     (lastFrontPanel
       ? all.find((open) => open.panel === lastFrontPanel)
       : undefined);
+  /*
+    **脚本の面で書いている人の次の話は、脚本の面で開く**（設計書6.70.3）。脚本の面は
+    縦横を画面の中で切り替えるので、向きは見た目のまま持って行く（前の話の見た目を
+    持ち越す道。takeCarriedAppearance）。入口を縦・横へ替えると、上の列の台本の操作が消える
+  */
+  if (reference?.panel.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE) {
+    return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
+  }
   const vertical = reference?.appearance()?.vertical;
   if (typeof vertical === "boolean") {
     return vertical
@@ -852,7 +862,8 @@ export function frontManuscript():
     vertical:
       typeof vertical === "boolean"
         ? vertical
-        : reference.panel.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE,
+        : // 脚本の入口も縦書きの入口と同じく設定に従う（既定は縦）
+          reference.panel.viewType !== MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
     active: activeOne !== undefined,
   };
 }
@@ -1732,8 +1743,7 @@ function manuscriptTabUri(input: unknown): vscode.Uri | undefined {
   if (input instanceof vscode.TabInputText) return input.uri;
   if (
     input instanceof vscode.TabInputCustom &&
-    (input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-      input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE)
+    isManuscriptEditorViewType(input.viewType)
   ) {
     return input.uri;
   }
@@ -1751,12 +1761,7 @@ function activeManuscriptViewType(): string | undefined {
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     const input: unknown = tab?.input;
     if (!(input instanceof vscode.TabInputCustom)) return undefined;
-    if (
-      input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-      input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
-    ) {
-      return input.viewType;
-    }
+    if (isManuscriptEditorViewType(input.viewType)) return input.viewType;
     return undefined;
   } catch {
     // タブの種類を読めない環境（古いVS Code・試験の代役）では、

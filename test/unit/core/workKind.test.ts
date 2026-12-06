@@ -12,7 +12,7 @@ import { buildPlotTemplate } from "../../../src/core/plotTemplate";
 import { parsePlotMarkdown } from "../../../src/core/plotDoc";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
-  MANUSCRIPT_EDITOR_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   manuscriptViewTypeFor,
 } from "../../../src/core/manuscriptViewTypes";
 import { kindLineClass } from "../../../src/core/kindLines";
@@ -209,8 +209,9 @@ describe("プロットの書き出し（①）", () => {
 });
 
 describe("開く向き", () => {
-  test("台本だけ縦書き", () => {
-    expect(manuscriptViewTypeFor("script")).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+  // 台本は脚本の面（縦書きが既定。設計書6.70.3）で開く
+  test("台本だけ脚本の面、ほかは横書き", () => {
+    expect(manuscriptViewTypeFor("script")).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
     for (const kind of ["novel", "manga", "essay", "lyrics", undefined] as Array<
       WorkKindKey | undefined
     >) {
