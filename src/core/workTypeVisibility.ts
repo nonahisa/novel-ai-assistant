@@ -413,6 +413,8 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.importRuby": "posting",
   "novelai.postNewEpisode": "allTypes",
   "novelai.postThisEpisode": "allTypes",
+  // 全話を1つの txt にまとめて投稿サイトへ渡す。投稿キットと同じく全タイプ
+  "novelai.exportNeopageImport": "allTypes",
   "novelai.configurePostingSites": "allTypes",
   // 順位はどのタイプの作品にも付く（SNS記事もメモ集も投稿できる）
   "novelai.recordRanking": "allTypes",
