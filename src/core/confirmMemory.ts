@@ -114,6 +114,12 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
   { id: "ai.paid.findingAdvice", label: "推敲の指摘の相談：料金の確認" },
   { id: "ai.paid.chatSettingsSync", label: "相談を資料へ反映：料金の確認" },
   { id: "ai.paid.proposalPanel", label: "指摘の再チェック：料金の確認" },
+  // ［直した］の行の再チェックは、本文が変わっていなくても必ず AI を呼ぶ。上の確認は
+  // 「書き直されていなければ AI は呼ばない」と断っているので、別に1度訊く（2026-12-06）
+  {
+    id: "ai.paid.proposalPanelForce",
+    label: "直した指摘の再チェック：料金の確認",
+  },
   { id: "ai.paid.settingsPanel", label: "設定資料パネルのAI：料金の確認" },
   { id: "ai.paid.workChat", label: "AIへの相談：料金の確認" },
   { id: "ai.paid.plotAdvice", label: "プロットの相談：料金の確認" },

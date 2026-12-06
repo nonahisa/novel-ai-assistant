@@ -1151,6 +1151,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    */
   private paidConfirmedFor: string | undefined;
   /**
+   * ［直した］の行の再チェック（本文が変わっていなくても AI を呼ぶ）で確認を取ったモデル。
+   * 普通の再チェックの確認とは別に持つ（2026-12-06。設計書6.96.5）。交互に押しても
+   * 取り直さないよう、普通の側の控えとは分ける
+   */
+  private paidConfirmedForForce: string | undefined;
+  /**
    * 答えを待っている「別の作品の結果」の知らせ（作品の鍵ごと。作者の裁定
    * 2026-10-17）。`category` は［表示する］で出す分類で、同じ作品の結果が
    * 続けて届いたら最後の分類へ差し替える（知らせは重ねない）。
@@ -1704,7 +1710,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * ここへ届く。
    *
    * - 原文が本文のどこにも無くなった指摘は、`"resolved"`＋`fixedInText` にする
-   *   （一覧から外れ、残りの件数も減る）。**見送り（作者の判断）とは混ぜない**
+   *   （灰色の「直した」で一覧の下に残り、残りの件数は減る。2026-12-06 から矛盾・逸脱の
+   *   引いた文も照らす）。**見送り（作者の判断）とは混ぜない**
    * - 外したあとに原文が戻っていれば、未処理へ戻す（いまの本文で決まる状態にする。
    *   保存の途中を読み違えても、次の知らせで直る）
    * - **本文には書かない**（実装ルール1）。置き場へも判断の行を足さない——
@@ -4714,12 +4721,15 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const force = target.fixedByAuthor === true;
 
     // **プロバイダとモデルの組で覚える。** 同じモデル名を持つ別のAIへ
-    // 割当が変わったとき、モデル名だけでは切り替わりを見落とす
+    // 割当が変わったとき、モデル名だけでは切り替わりを見落とす。
+    // ［直した］の行（`force`）は鍵を分ける——普通の再チェックで承知したのは
+    // 「書き直されていなければ AI は呼ばない」確認なので、それで素通りさせない
     const paidKey = `${resolved.provider.id}:${resolved.model}`;
-    if (resolved.provider.isPaid && this.paidConfirmedFor !== paidKey) {
+    const confirmedFor = force ? this.paidConfirmedForForce : this.paidConfirmedFor;
+    if (resolved.provider.isPaid && confirmedFor !== paidKey) {
       const ok = await confirmPaidUsage(resolved.provider, {
         actionLabel: "指摘の再チェック",
-        remember: { id: "ai.paid.proposalPanel" },
+        remember: { id: force ? "ai.paid.proposalPanelForce" : "ai.paid.proposalPanel" },
         model: resolved.model,
         calls: 1,
         sends: "指摘1件の箇所の前後と、元の指摘",
@@ -4735,7 +4745,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             ],
       });
       if (!ok) return;
-      this.paidConfirmedFor = paidKey;
+      if (force) this.paidConfirmedForForce = paidKey;
+      else this.paidConfirmedFor = paidKey;
     }
 
     this.setBusy(target, true);

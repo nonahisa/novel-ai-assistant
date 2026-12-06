@@ -101,6 +101,18 @@ vi.mock("../../../src/features/recheckProposal", () => ({
   }),
 }));
 
+/** 有料の確認に渡った remember の id（承知したことにして返す） */
+const paidAsked: string[] = [];
+let paid = false;
+vi.mock("../../../src/features/aiConnectivity", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/features/aiConnectivity")>()),
+  confirmLocalAiDestination: vi.fn(async () => true),
+  confirmPaidUsage: vi.fn(async (_provider: unknown, options: { remember?: { id: string } }) => {
+    paidAsked.push(options.remember?.id ?? "");
+    return true;
+  }),
+}));
+
 import { ProposalPanel } from "../../../src/features/proposalPanel";
 import type { ContradictionViewItem } from "../../../src/features/proposalPanel";
 import { FindingStore } from "../../../src/features/findingStore";
@@ -148,7 +160,7 @@ function fakeView() {
 
 function fakeRegistry() {
   return {
-    resolve: () => ({ provider: { id: "ollama", isPaid: false, generate: vi.fn() }, model: "gemma4:e4b" }),
+    resolve: () => ({ provider: { id: "ollama", isPaid: paid, generate: vi.fn() }, model: "gemma4:e4b" }),
   };
 }
 
@@ -188,6 +200,8 @@ beforeEach(() => {
   files.clear();
   posted.length = 0;
   recheckCalls.length = 0;
+  paidAsked.length = 0;
+  paid = false;
   nextOutcome = { kind: "resolved", reason: "直っています" };
   writeSpy.mockClear();
 });
@@ -224,6 +238,25 @@ describe("照らし直しの灰色", () => {
 
     expect(contradictionsOf(panel)[0].status).toBe("pending");
     expect(panel.remainingIn(work, "矛盾")).toBe(1);
+  });
+
+  /**
+   * 検知の検証は全文を空白・改行抜きで照らすので、2行を改行なしでつないだ引用も通る。
+   * 照らし直しが行ごとにしか探さないと、触っていないのに最初の保存で灰色になる
+   */
+  test("2行を改行なしでつないだ引用は、触っていなければ灰色にしない", async () => {
+    const panel = newPanel();
+    panel.showContradictions(work, [
+      { ...contradiction, line: 1, excerpt: `　夜の港は静かだった。${EXCERPT.trim()}` },
+    ]);
+    text = text + "　追記。\n";
+    await panel.noteManuscriptEdited(work);
+
+    expect(contradictionsOf(panel)[0].status).toBe("pending");
+
+    text = ORIGINAL_TEXT.replace(EXCERPT, "　ミナは右手で灯りを掲げた。");
+    await panel.noteManuscriptEdited(work);
+    expect(contradictionsOf(panel)[0].status).toBe("resolved");
   });
 
   test("上に1行足しただけでは灰色にしない（引いた文は別の行に在る）", async () => {
@@ -411,6 +444,27 @@ describe("灰色の行の［再チェック］", () => {
 
     expect(recheckCalls).toHaveLength(1);
     expect(recheckCalls[0].force).toBe(true);
+  });
+
+  /** 普通の再チェックの確認は「書き直されていなければ AI は呼ばない」と断っている。それで素通りさせない */
+  test("有料の AI では、普通の再チェックを承知したあとでも［直した］の行の再チェックで改めて訊く", async () => {
+    paid = true;
+    const panel = newPanel();
+    panel.showContradictions(work, [
+      contradiction,
+      { ...contradiction, line: 3, excerpt: "　波の音だけが聞こえた。", textSays: "波の音" },
+    ]);
+    nextOutcome = { kind: "unchanged" };
+    await press(panel, "recheck", contradictionsOf(panel)[1].id);
+    await press(panel, "markFixed", contradictionsOf(panel)[0].id);
+    nextOutcome = { kind: "resolved", reason: "直っています" };
+    await press(panel, "recheck", contradictionsOf(panel)[0].id);
+
+    expect(paidAsked).toEqual(["ai.paid.proposalPanel", "ai.paid.proposalPanelForce"]);
+    // 同じパネルでもう一度押しても、続けては訊かない（今までの1度だけと同じ）
+    await press(panel, "markFixed", contradictionsOf(panel)[1].id);
+    await press(panel, "recheck", contradictionsOf(panel)[1].id);
+    expect(paidAsked).toHaveLength(2);
   });
 
   test("照らし直しの灰色は、今までどおりの道（force なし）", async () => {
