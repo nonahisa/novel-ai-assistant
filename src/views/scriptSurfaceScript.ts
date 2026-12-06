@@ -487,10 +487,26 @@ const SURFACE_BODY = String.raw`
 
   /**
    * いまの行の種類を替える。台詞は役名の候補を出してから（選んだ役名でもう一度頼む）。
-   * viaTab は空の行の頭の Tab（次の種類は拡張機能が決める）
+   * viaTab は空の行の頭の Tab（次の種類は拡張機能が決める）。
+   *
+   * **返事待ちの打った字の便が残っている間は頼まない**（場面の移しと同じ。tries は待った回数）。
+   * 遅い機械では、Enter の便の返事より先に切り替えの答えが届き、当てた全角空白が入らないまま
+   * 「ト書きにしました」だけが出た（ノートPCの E2E）。流してから片づくのを待ち、本文が原稿に
+   * 入った後の行で頼む。行はそのとき読み直す（待つ間に打った字も含めるため）
    */
-  function scriptSwitchAsk(to, viaTab, role) {
+  function scriptSwitchAsk(to, viaTab, role, tries) {
     if (!scriptCanEdit()) return;
+    if (composeOn) composeSend();
+    else send();
+    if (unconfirmed !== null) {
+      const waited = typeof tries === "number" ? tries : 0;
+      if (waited >= 20) {
+        note.textContent = "打った字がまだ原稿に入っていないので、行の種類はそのままにしました";
+        return;
+      }
+      setTimeout(function () { scriptSwitchAsk(to, viaTab, role, waited + 1); }, 100);
+      return;
+    }
     const now = scriptCaretNow();
     if (now.start < 0) {
       note.textContent = "替える行にカーソルを置いてください";
@@ -518,8 +534,9 @@ const SURFACE_BODY = String.raw`
       return;
     }
     if (typeof message.after !== "string") return;
-    // **訊いたときと本文が同じで、変換中でないときだけ当てる**
-    if (composing || scriptCaretNow().text !== ask.text) {
+    // **訊いたときと本文が同じで、変換中でなく、返事待ちの便も無いときだけ当てる**
+    // （場面の移しと同じ。返事待ちの便があれば、その返事が当てた行を戻しうる）
+    if (composing || unconfirmed !== null || scriptCaretNow().text !== ask.text) {
       note.textContent = "替える間に本文が変わったので、行の種類はそのままにしました";
       return;
     }
@@ -528,6 +545,11 @@ const SURFACE_BODY = String.raw`
       text.slice(0, ask.at.head) + message.after + text.slice(ask.at.head + ask.at.line.length);
     const caret = ask.at.head + (typeof message.caret === "number" ? message.caret : message.after.length);
     scriptApplyText(next, caret);
+    // 面に入ったのを確かめてから知らせる（入らなかったのに「〜にしました」を出さない）
+    if (scriptCaretNow().text !== next) {
+      note.textContent = "行の種類を替えられませんでした。もう一度押してください";
+      return;
+    }
     if (message.to && SCRIPT_KIND_LABELS[message.to]) {
       note.textContent = "この行を" + SCRIPT_KIND_LABELS[message.to] + "にしました";
     }
