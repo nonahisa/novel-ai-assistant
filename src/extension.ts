@@ -59,6 +59,7 @@ import {
   ASSIGNABLE_FEATURES,
   ASSIGNABLE_FEATURE_LABELS,
   runSetupWizard,
+  whenAiSetupClosed,
   type AssignableFeature,
 } from "./ai/registry";
 import { registerTuningNudge } from "./features/tuningNudge";
@@ -507,8 +508,11 @@ import {
 // AIの失敗を自分で掴んでいる機能の側（`checkOpening.ts`）である
 import {
   collectSuiteEstimate,
+  offerSkippedSuiteRerun,
   runProofreadingSuite,
+  type ProofreadingSuiteDeps,
 } from "./features/proofreadingSuite";
+import { suiteAiDeps } from "./features/suiteAiReadiness";
 // 転送だけをする旧コマンドの表（旧「ターゲットシート」「3つの輪」。2026-09-23）
 import { COMMAND_FORWARDS } from "./core/commandForwards";
 import {
@@ -7727,6 +7731,51 @@ export async function activate(
     見積もり・札・通知は各機能のものをそのまま通す。まとめ側が持つのは
     「どれを・どの順で」と「終わったあとの内訳」だけである。
   */
+  /**
+   * 校正のまとめ実行へ渡すもの（作品全体・この話・走らなかった分の走らせ直しで共用）。
+   * **AI の確かめ（設計書6.120.7）も、走らせ直しの口も、ここで1か所に組む**
+   */
+  const suiteAi = suiteAiDeps(aiRegistry);
+  const suiteDepsFor = (
+    work: WorkEntry,
+    episodeFile: string | undefined,
+    retryIds?: ProofreadingSuiteDeps["retryIds"]
+  ): ProofreadingSuiteDeps => ({
+    presave: preparePresave(work, episodeFile ? "この話の校正" : "校正の一括実行"),
+    memento: verifiedState(context.globalState),
+    // 内訳は提案パネルの残り件数から数える（設計書6.37.3）。
+    // 各機能の戻り値を覗くと、機能ごとに違う数え方を写すことになる
+    remainingIn: (category) => proposalPanel.remainingIn(work, category),
+    // 確認に出す量の見積もり。**取れなくても確認は出す**ので、
+    // ここで失敗しても呼び出し側は止まらない
+    estimate: (checks) => collectSuiteEstimate(work, aiRegistry, checks, episodeFile),
+    episodeFile,
+    ai: suiteAi,
+    retryIds,
+    // 終わりのまとめの［鍵を直して、走らなかった分だけ走らせる］。走らせ直しも
+    // 同じ確認（処理量と料金の目安）を通す
+    rerun: (ids) => runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids)),
+  });
+  /*
+    **鍵を登録し直したら、直前のまとめ実行で走らなかった機能を一度だけ訊く**
+    （作者の頼み 2026-12-06 の4。設計書6.120.7）。鍵の知らせはどの鍵でも鳴るので、
+    確かめ直して灰色が消えたときだけ訊く（`offerSkippedSuiteRerun`）
+  */
+  context.subscriptions.push(
+    context.secrets.onDidChange(() => {
+      // 鍵は AI の選び方の窓の途中で保存される。窓が閉じてから訊く（途中で窓を閉じさせない）
+      whenAiSetupClosed(() => {
+        void offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
+          runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
+        ).catch((error: unknown) => {
+          logFailure("校正のまとめ実行：走らなかった分の走らせ直し", {
+            理由: error instanceof Error ? error.message : String(error),
+          });
+        });
+      });
+    })
+  );
+
   context.subscriptions.push(
     registerCommand(
       PROOFREADING_SUITE_COMMAND,
@@ -7751,17 +7800,7 @@ export async function activate(
           手順の案内などほかの入口は印を持たないので、今までどおり作品全体
         */
         const episodeFile = manuscriptKeyFileOf(node);
-        await runProofreadingSuite(work, {
-          presave: preparePresave(work, episodeFile ? "この話の校正" : "校正の一括実行"),
-          memento: verifiedState(context.globalState),
-          // 内訳は提案パネルの残り件数から数える（設計書6.37.3）。
-          // 各機能の戻り値を覗くと、機能ごとに違う数え方を写すことになる
-          remainingIn: (category) => proposalPanel.remainingIn(work, category),
-          // 確認に出す量の見積もり。**取れなくても確認は出す**ので、
-          // ここで失敗しても呼び出し側は止まらない
-          estimate: (checks) => collectSuiteEstimate(work, aiRegistry, checks, episodeFile),
-          episodeFile,
-        });
+        await runProofreadingSuite(work, suiteDepsFor(work, episodeFile));
         /*
           **まとめ実行そのものは、走り切ったことしか名乗れない。**
           中の1つ1つが取りやめられたかは `runProofreadingSuite` が

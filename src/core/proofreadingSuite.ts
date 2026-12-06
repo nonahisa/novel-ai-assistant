@@ -19,6 +19,7 @@ import {
   type CallTimeEstimate,
 } from "./etaEstimate";
 import { withCommas } from "./withCommas";
+import type { AiGrayReason } from "./aiReachability";
 
 export type ProofreadingCheckId =
   | "notation"
@@ -743,6 +744,126 @@ export interface SuiteRunSummary {
   readonly done: readonly SuiteStepResult[];
   /** 中止で走らせなかったものの表示名。完走したら空 */
   readonly remaining: readonly string[];
+  /**
+   * AI が使えずに走らなかった・途中で止まったもの（設計書6.120.7）。
+   *
+   * **`done` に混ぜない。** 混ぜると提案パネルの残り（前の実行の指摘）を
+   * その機能の今回の結果として数えてしまう（1.10.0 で「誤字脱字◯件」と出た）。
+   */
+  readonly notRun?: readonly SuiteNotRun[];
+}
+
+/** AI が使えずに走らなかった1件（設計書6.120.7） */
+export interface SuiteNotRun {
+  readonly id: ProofreadingCheckId;
+  readonly label: string;
+  readonly reason: AiGrayReason;
+  /** プロバイダの表示名。**サービス名を決め打ちしない**（実装ルール5） */
+  readonly aiName?: string;
+  /** 送り始めてから止まった（真）か、始める前に止めた（偽）か */
+  readonly during?: boolean;
+}
+
+/**
+ * 同じ理由（と同じ AI）の機能をまとめる。並びは最初に出てきた順。
+ * 「誤字脱字・推敲は Claude の鍵が使えないので」と1文で言うため
+ */
+function groupNotRun<T extends { label: string; reason: AiGrayReason; aiName?: string }>(
+  items: readonly T[],
+  keyOf: (item: T) => string
+): { labels: string[]; first: T }[] {
+  const groups = new Map<string, { labels: string[]; first: T }>();
+  for (const item of items) {
+    const key = keyOf(item);
+    const group = groups.get(key);
+    if (group) group.labels.push(item.label);
+    else groups.set(key, { labels: [item.label], first: item });
+  }
+  return [...groups.values()];
+}
+
+/** 理由の言い方（「〇〇の鍵が使えない」）。文末と助詞は呼ぶ側が付ける */
+function aiBlockPhrase(reason: AiGrayReason, aiName: string | undefined): string {
+  switch (reason) {
+    case "keyRejected":
+      return `${aiName ? `${aiName} ` : "AI "}の鍵が使えない`;
+    case "unreachable":
+      return `${aiName ? `${aiName} ` : "AI "}に届かない`;
+    case "unset":
+      return "使う AI が設定されていない";
+  }
+}
+
+/**
+ * 始める前の確認の窓に足す行（設計書6.120.7）。
+ * 例：「誤字脱字・推敲は Claude の鍵が使えないので走りません。」
+ */
+export function describeAiBlockedBeforeRun(
+  blocks: readonly { label: string; reason: AiGrayReason; aiName?: string }[]
+): string {
+  return groupNotRun(blocks, (block) => `${block.reason}|${block.aiName ?? ""}`)
+    .map(
+      ({ labels, first }) =>
+        `${labels.join("・")}は${first.reason === "unset" ? "" : " "}` +
+        `${aiBlockPhrase(first.reason, first.aiName)}ので走りません。`
+    )
+    .join("\n");
+}
+
+/**
+ * 理由の中でいちばん先に直すもの。鍵が使えない → 未設定 → 届かない の順。
+ * ボタンは1つにする（種別ごとに次の操作を1つ。実装ルール5）
+ */
+export function primaryAiBlockReason(
+  reasons: readonly AiGrayReason[]
+): AiGrayReason | undefined {
+  for (const reason of ["keyRejected", "unset", "unreachable"] as const) {
+    if (reasons.includes(reason)) return reason;
+  }
+  return undefined;
+}
+
+/** 始める前の確認の窓の、直すボタン（理由ごとに1つ） */
+export const AI_BLOCK_FIX_BUTTONS: Readonly<Record<AiGrayReason, string>> = {
+  keyRejected: "鍵を直す",
+  unset: "AIの設定",
+  unreachable: "再試行",
+};
+
+/** 始める前の確認の窓の、走らせられる分だけ走らせるボタン */
+export const AI_BLOCK_RUN_REST_BUTTON = "使える分だけ走らせる";
+/** 始める前の確認の窓の、やめるボタン */
+export const AI_BLOCK_CANCEL_BUTTON = "やめる";
+
+/** 終わりのまとめの、走らなかった分を走らせ直すボタン（理由ごとに1つ） */
+export const AI_NOT_RUN_RETRY_BUTTONS: Readonly<Record<AiGrayReason, string>> = {
+  keyRejected: "鍵を直して、走らなかった分だけ走らせる",
+  unset: "AIを設定して、走らなかった分だけ走らせる",
+  unreachable: "走らなかった分だけ走らせる",
+};
+
+/**
+ * 走らせ直しの確認の見出し（作者の頼み 2026-12-06 の4）。
+ * 例：「さっき走らなかった誤字脱字を走らせますか。」
+ */
+export function describeSuiteRetryQuestion(
+  labels: readonly string[],
+  episodeName?: string
+): string {
+  const where = episodeName ? `「${episodeName}」の` : "";
+  return `さっき走らなかった${where}${labels.join("・")}を走らせますか。`;
+}
+
+/** 終わりのまとめの、走らなかった機能の文（「誤字脱字は走りませんでした（…ため）」） */
+function describeNotRun(notRun: readonly SuiteNotRun[]): string[] {
+  return groupNotRun(
+    notRun,
+    (item) => `${item.reason}|${item.aiName ?? ""}|${item.during ? 1 : 0}`
+  ).map(
+    ({ labels, first }) =>
+      `${labels.join("・")}は${first.during ? "途中で止まりました" : "走りませんでした"}` +
+      `（${aiBlockPhrase(first.reason, first.aiName)}ため）`
+  );
 }
 
 /**
@@ -763,6 +884,24 @@ export function describeSuiteResult(
     scope === "episode"
       ? { prefix: "この話を校正", complete: "この話の校正が済みました。" }
       : { prefix: "校正をまとめて実行", complete: "校正をまとめて実行しました。" };
+  /*
+    **AI が使えずに走らなかったものを、いちばん先に書く**（設計書6.120.7。
+    届いていないことを先に、済んだことはあとに）。1.10.0 では鍵の失敗が右下の
+    知らせだけに出て、まとめは「校正をまとめて実行しました。誤字脱字◯件」で
+    始まり、作者は誤字脱字が動いたと読んだ
+  */
+  const notRun = summary.notRun ?? [];
+  if (notRun.length > 0) {
+    const notRunText = `${wording.prefix}：${describeNotRun(notRun).join("。")}。`;
+    const rest = describeSuiteResult({ done: summary.done, remaining: summary.remaining }, scope);
+    // 残りの文の頭（「校正をまとめて実行しました。」）は、走らなかったものがあるので言わない
+    const withoutHead = rest.startsWith(wording.complete)
+      ? rest.slice(wording.complete.length)
+      : rest.startsWith(`${wording.prefix}：`)
+        ? rest.slice(wording.prefix.length + 1)
+        : rest;
+    return `${notRunText}${withoutHead}`;
+  }
   if (summary.done.length === 0) {
     // 走らせるものを選んだのに1件も走らなかったのなら、**黙らない**
     // （1件目で止まると通知がゼロだった。0.33.7のレビュー）

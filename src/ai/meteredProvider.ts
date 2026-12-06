@@ -24,6 +24,7 @@ import { recordFeatureOutputTokens } from "../core/featureOutputTokens";
 import { TUNING_WORK_FEATURE } from "../core/tuningStages";
 import { endsInWhitespaceRunaway } from "../core/truncatedResponse";
 import { aiCallLog, logStep } from "../core/logger";
+import { reportAiCallFailure } from "../core/suiteAiSignals";
 import { AiQueueAbortError, acquireCall } from "../core/aiSequence";
 import { localAiGate } from "../core/localAiGate";
 import { isLocalProviderId } from "../core/localProviders";
@@ -330,6 +331,11 @@ export class MeteredProvider implements AIProvider {
         elapsedMs: Date.now() - started,
         error: describeError(error),
       });
+      // 校正のまとめ実行の段なら、鍵の失敗をまとめ実行へ伝える（設計書6.120.7）。
+      // **種別だけを渡す**（文から当てない）。段の外では何もしない
+      if (error instanceof AIError) {
+        reportAiCallFailure(this.inner.id, error.kind, this.inner.displayName);
+      }
       throw error;
     }
   }
