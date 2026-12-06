@@ -59,6 +59,7 @@ import {
   ASSIGNABLE_FEATURES,
   ASSIGNABLE_FEATURE_LABELS,
   runSetupWizard,
+  whenAiSetupClosed,
   type AssignableFeature,
 } from "./ai/registry";
 import { registerTuningNudge } from "./features/tuningNudge";
@@ -7735,11 +7736,14 @@ export async function activate(
   */
   context.subscriptions.push(
     context.secrets.onDidChange(() => {
-      void offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
-        runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
-      ).catch((error: unknown) => {
-        logFailure("校正のまとめ実行：走らなかった分の走らせ直し", {
-          理由: error instanceof Error ? error.message : String(error),
+      // 鍵は AI の選び方の窓の途中で保存される。窓が閉じてから訊く（途中で窓を閉じさせない）
+      whenAiSetupClosed(() => {
+        void offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
+          runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
+        ).catch((error: unknown) => {
+          logFailure("校正のまとめ実行：走らなかった分の走らせ直し", {
+            理由: error instanceof Error ? error.message : String(error),
+          });
         });
       });
     })

@@ -486,6 +486,22 @@ export interface ProviderAndModelPick {
 }
 
 /**
+ * AI の選び方の窓（プロバイダ・鍵・モデルを選ぶ窓）が開いているあいだの数。
+ *
+ * **鍵は窓の途中で保存される**（鍵を入れたあとにモデルを選ぶ窓が続く）。鍵の変化を
+ * 合図に別の窓を出すと、選んでいる最中の窓が閉じる。鍵の変化に応じて訊くもの
+ * （校正のまとめ実行の走らせ直し。設計書6.120.7）は、窓が閉じてから出す
+ */
+let aiSetupDepth = 0;
+const afterAiSetup: (() => void)[] = [];
+
+/** AI の選び方の窓が閉じていればすぐ、開いていれば閉じたあとに呼ぶ */
+export function whenAiSetupClosed(run: () => void): void {
+  if (aiSetupDepth === 0) run();
+  else afterAiSetup.push(run);
+}
+
+/**
  * プロバイダを選び、鍵を入れ、接続を確かめ、モデルを選び、
  * 実際に1回生成できるところまでを確かめる。
  *
@@ -497,6 +513,21 @@ export interface ProviderAndModelPick {
  * 割り当てるのか）は呼び出し側が決める。
  */
 export async function pickProviderAndModel(
+  registry: AIRegistry,
+  options: Parameters<typeof pickProviderAndModelInWindow>[1] = {}
+): Promise<ProviderAndModelPick | undefined> {
+  aiSetupDepth++;
+  try {
+    return await pickProviderAndModelInWindow(registry, options);
+  } finally {
+    aiSetupDepth--;
+    if (aiSetupDepth === 0) {
+      for (const run of afterAiSetup.splice(0)) run();
+    }
+  }
+}
+
+async function pickProviderAndModelInWindow(
   registry: AIRegistry,
   options: {
     /**
