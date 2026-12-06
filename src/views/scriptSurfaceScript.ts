@@ -186,6 +186,8 @@ export const SCRIPT_SURFACE_CSS = [
   "  text-decoration-style: wavy;",
   "  text-decoration-color: var(--vscode-editorWarning-foreground, #cca700);",
   "  text-underline-offset: 3px;",
+  // 縦書きでは行の右（日本語の傍線の側）。横書きでは効かない（下のまま）
+  "  text-underline-position: right;",
   "}",
   alignCss(),
 ].join("\n");
