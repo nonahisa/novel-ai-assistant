@@ -388,6 +388,36 @@ describe("作者が押す［直した］", () => {
     expect(saved.decision?.note).toBe("提案パネルで直したと印を付けた");
   });
 
+  /**
+   * ［直した］は「作者が自分で直した」で、「提案を本文へ当てた（採用）」ではない（リーダーの指示
+   * 2026-12-06）。採った率（history/ai-verdicts.jsonl）に数えない
+   */
+  test("［直した］・［元に戻す］・再チェックの「まだ当てはまる」は、採った率に数えない", async () => {
+    const verdictLines = () =>
+      [...files.entries()]
+        .filter(([file]) => file.includes("ai-verdicts"))
+        .flatMap(([, bytes]) => new TextDecoder().decode(bytes).split("\n").filter(Boolean));
+    const panel = newPanel();
+    panel.showContradictions(work, [
+      contradiction,
+      { ...contradiction, line: 3, excerpt: "　波の音だけが聞こえた。", textSays: "波の音" },
+    ]);
+    await settleWrites();
+
+    await press(panel, "markFixed", contradictionsOf(panel)[0].id);
+    await press(panel, "unmarkFixed", contradictionsOf(panel)[0].id);
+    await press(panel, "markFixed", contradictionsOf(panel)[0].id);
+    nextOutcome = { kind: "unresolved", reason: "まだです" };
+    await press(panel, "recheck", contradictionsOf(panel)[0].id);
+    await settleWrites();
+    expect(verdictLines()).toEqual([]);
+
+    // 対照：［見送る］は今までどおり数える（出したAIが控えてあることの確かめ）
+    await press(panel, "dismiss", contradictionsOf(panel)[1].id);
+    await settleWrites();
+    expect(verdictLines()).toHaveLength(1);
+  });
+
   test("保存のたびの照らし直しは、作者の［直した］を戻さない（引いた文が残っていても）", async () => {
     const panel = newPanel();
     panel.showContradictions(work, [contradiction]);

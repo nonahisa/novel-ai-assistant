@@ -3,6 +3,7 @@ import * as nodePath from "node:path";
 import { AIWRITER_DIR } from "../../models/types";
 import {
   FINDINGS_FILE_NAME,
+  isFixedByAuthorDecision,
   parseFindingLines,
   resolveFindings,
   type FindingCategory,
@@ -39,6 +40,9 @@ import { SJIS_MARK_FINDING_LABEL } from "../../core/sjisMarkFinding";
 const QUOTE_CHARS = 60;
 const SUGGESTION_CHARS = 80;
 const MESSAGE_CHARS = 120;
+/** 作者の［直した］の行の呼び名（`stateLabels` の表には足さない。状態の値は `accepted` のまま） */
+const FIXED_BY_AUTHOR_STATE_LABEL =
+  "直した（作者が自分で直したと提案パネルで印を付けた。提案は本文へ当てていない）";
 
 export interface FindingListInput {
   folder: string;
@@ -69,6 +73,12 @@ export interface FindingListItem {
   message: string;
   state: FindingPanelState;
   stateLabel: string;
+  /**
+   * 提案パネルの［直した］（作者が自分で直したと印を付けた。2026-12-06）か。状態は
+   * `accepted` のままだが、**提案を本文へ当てた「採用」ではない**ので、当たり率を測るときは
+   * ここで外す。`stateLabel` もこの行だけ「直した」の呼び名にする
+   */
+  fixedByAuthor: boolean;
   /** 検知した（置いた）日時 */
   detectedAt: string;
   /** 作者が判断した日時。判断が無ければ null（戻した判断もここに入る） */
@@ -89,6 +99,8 @@ export interface FindingListGroup {
   model: string;
   total: number;
   counts: Record<FindingPanelState, number>;
+  /** `counts.accepted` のうち、作者の［直した］の数（採用の数は `counts.accepted` からこれを引く） */
+  fixedByAuthor: number;
 }
 
 export interface FindingListResult {
@@ -211,6 +223,7 @@ function readTexts(folder: string, views: readonly FindingView[]): Map<string, s
 
 function toItem(view: FindingView, state: FindingPanelState, line: number): FindingListItem {
   const external = view.origin?.kind === "external";
+  const fixedByAuthor = state === "accepted" && isFixedByAuthorDecision(view.decision);
   return {
     id: view.id,
     feature: view.category,
@@ -221,7 +234,8 @@ function toItem(view: FindingView, state: FindingPanelState, line: number): Find
     suggestion: clip(view.suggestion, SUGGESTION_CHARS),
     message: clip(view.message, MESSAGE_CHARS),
     state,
-    stateLabel: FINDING_PANEL_STATE_LABELS[state],
+    stateLabel: fixedByAuthor ? FIXED_BY_AUTHOR_STATE_LABEL : FINDING_PANEL_STATE_LABELS[state],
+    fixedByAuthor,
     detectedAt: view.time,
     decidedAt: view.decision?.time ?? null,
     source: external ? "external" : "internal",
@@ -251,11 +265,13 @@ function groupByProducer(items: readonly FindingListItem[]): FindingListGroup[] 
         model: item.model,
         total: 0,
         counts: emptyCounts(),
+        fixedByAuthor: 0,
       };
       groups.set(key, group);
     }
     group.total += 1;
     group.counts[item.state] += 1;
+    if (item.fixedByAuthor) group.fixedByAuthor += 1;
   }
   return [...groups.values()].sort(
     (a, b) => b.total - a.total || a.model.localeCompare(b.model)

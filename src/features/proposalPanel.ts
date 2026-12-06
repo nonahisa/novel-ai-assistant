@@ -3284,7 +3284,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     row.fixedInText = undefined;
     row.fixUndone = undefined;
     this.postItems();
-    await this.rememberDecision(work, row, "accepted", FINDING_FIXED_BY_AUTHOR_NOTE);
+    /*
+      **採った率（6.49.7）には数えない**（2026-12-06）。［直した］は「作者が自分で直した」で、
+      「提案を本文へ当てた（採用）」ではない。数えると、作者の当たり率が実際とずれる
+    */
+    await this.rememberDecision(work, row, "accepted", FINDING_FIXED_BY_AUTHOR_NOTE, false);
   }
 
   /**
@@ -3306,7 +3310,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (contradiction) contradiction.fixedByAuthor = undefined;
     if (!byAuthor) row.fixUndone = true;
     this.postItems();
-    if (byAuthor) await this.rememberDecision(work, row, "pending");
+    // ［直した］を数えていないので、打ち消しの「取り消し」も数えない
+    if (byAuthor) await this.rememberDecision(work, row, "pending", "", false);
   }
 
   /**
@@ -4832,12 +4837,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       this.noteRecheck(target, note);
       const row = this.contradictions.find((entry) => entry === target);
-      if (byAuthor && row) await this.rememberDecision(work, row, "pending");
+      if (byAuthor && row) await this.rememberDecision(work, row, "pending", "", false);
       return;
     }
 
     // 解消。**一覧から外すのはこの1件だけ**で、本文には何も書かない
-    // ［直した］で既に「採った」に数えてあるなら、二重に数えない
+    // ［直した］の行は採った率に入れない（置き場には［直した］の覚え書きが残ったままで、
+    // 「作者が自分で直した」を「採用」と混ぜない。2026-12-06）
     const countedAlready = target.fixedByAuthor === true;
     target.status = "resolved";
     target.recheckNote = note;

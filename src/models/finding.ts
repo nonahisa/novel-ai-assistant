@@ -233,6 +233,16 @@ export const OUTBOX_DECISION_NOTES = {
  */
 export const FINDING_FIXED_BY_AUTHOR_NOTE = "提案パネルで直したと印を付けた";
 
+/**
+ * その判断が提案パネルの［直した］か。**「採った（本文へ当てた）」と混ぜない**ために、
+ * 読む側（タイムライン・MCP の `pending.list`・開いたときの戻し）はここで見分ける
+ */
+export function isFixedByAuthorDecision(
+  decision: Pick<FindingDecision, "status" | "note"> | undefined
+): boolean {
+  return decision?.status === "accepted" && decision.note === FINDING_FIXED_BY_AUTHOR_NOTE;
+}
+
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
   | ({ kind: "decision" } & FindingDecision);

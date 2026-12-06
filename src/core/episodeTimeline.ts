@@ -7,7 +7,7 @@ import {
   type ExternalAccessEntry,
 } from "./externalAccessLog";
 import { findingCategoryLabel } from "./sceneMemoRows";
-import type { FindingView } from "../models/finding";
+import { isFixedByAuthorDecision, type FindingView } from "../models/finding";
 import type { ProposalView } from "../models/proposal";
 import { postingSiteInfo, type PostingLedger } from "../models/posting";
 
@@ -357,7 +357,11 @@ export function buildEpisodeTimeline(sources: EpisodeTimelineSources): TimelineE
     decisions.forEach((decision, order) => {
       const decidedAt = isoTime(decision.time);
       if (decidedAt === undefined) return;
-      const status = FINDING_STATUS_LABELS[decision.status] ?? decision.status;
+      // 提案パネルの［直した］は「作者が自分で直した」で、採った（本文へ当てた）ではない（2026-12-06）
+      const fixedByAuthor = isFixedByAuthorDecision(decision);
+      const status = fixedByAuthor
+        ? "直した"
+        : (FINDING_STATUS_LABELS[decision.status] ?? decision.status);
       const entry: TimelineEntry = {
         // 並びの番号も入れる：採ってすぐ戻すと、2つの判断が同じミリ秒になる（models/finding.ts）
         id: `findingDecision:${finding.id}:${decision.time}:${order}`,
@@ -370,9 +374,11 @@ export function buildEpisodeTimeline(sources: EpisodeTimelineSources): TimelineE
       };
       entries.push(entry);
       const target = finding.target || finding.original;
-      // 採った＝target→suggestion、戻した（pending）＝その逆向き、退けた＝向きなし
-      const key =
-        decision.status === "accepted"
+      // 採った＝target→suggestion、戻した（pending）＝その逆向き、退けた＝向きなし。
+      // ［直した］は本文へ何も当てていないので、編集履歴の行と束ねない
+      const key = fixedByAuthor
+        ? undefined
+        : decision.status === "accepted"
           ? changeKey(target, finding.suggestion)
           : decision.status === "pending"
             ? changeKey(finding.suggestion, target)

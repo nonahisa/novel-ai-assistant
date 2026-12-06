@@ -2,8 +2,8 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import {
   describeFindingOrigin,
-  FINDING_FIXED_BY_AUTHOR_NOTE,
   isFindingExpired,
+  isFixedByAuthorDecision,
   type Finding,
   type FindingView,
 } from "../models/finding";
@@ -136,10 +136,7 @@ function findingsMarkedFixed(
 }
 
 function isMarkedFixed(finding: FindingView): boolean {
-  return (
-    finding.status === "accepted" &&
-    finding.decision?.note === FINDING_FIXED_BY_AUTHOR_NOTE
-  );
+  return finding.status === "accepted" && isFixedByAuthorDecision(finding.decision);
 }
 
 /**

@@ -8,7 +8,12 @@ import {
   TIMELINE_RECOVERY_LIMIT,
 } from "../../../src/core/episodeTimeline";
 import type { ProposalView } from "../../../src/models/proposal";
-import { parseFindingLines, resolveFindings, type FindingView } from "../../../src/models/finding";
+import {
+  FINDING_FIXED_BY_AUTHOR_NOTE,
+  parseFindingLines,
+  resolveFindings,
+  type FindingView,
+} from "../../../src/models/finding";
 import { emptyPostingLedger, type PostingLedger } from "../../../src/models/posting";
 
 /**
@@ -99,6 +104,36 @@ function finding(overrides: Partial<FindingView>): FindingView {
     ...overrides,
   } as FindingView;
 }
+
+/** 提案パネルの［直した］（2026-12-06。設計書6.96.5）は「採った」と書かない */
+describe("作者の［直した］", () => {
+  test("判断の行は「を直した」と出し、「を採った」とは出さない", () => {
+    const decision = {
+      findingId: "f1",
+      time: "2026-11-06T01:00:00.000Z",
+      status: "accepted" as const,
+      note: FINDING_FIXED_BY_AUTHOR_NOTE,
+    };
+    const entries = buildEpisodeTimeline({
+      workFolder: work,
+      episodePath: episode,
+      findings: [
+        finding({
+          category: "contradiction",
+          label: "矛盾",
+          target: "",
+          suggestion: "",
+          status: "accepted",
+          decision,
+          decisions: [decision],
+        }),
+      ],
+    });
+    const labels = entries.map((entry) => entry.label);
+    expect(labels).toContain("AIの指摘（矛盾）を直した");
+    expect(labels.some((label) => label.endsWith("を採った"))).toBe(false);
+  });
+});
 
 describe("項目に並べる", () => {
   test("その話の記録だけを、新しいものから並べる", () => {
