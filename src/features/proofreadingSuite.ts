@@ -3,7 +3,14 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { withAiTurn } from "./aiTurn";
 import type { WorkEntry } from "../models/types";
 import { withProgress } from "../views/progress";
-import { confirmRun, presaveLine, type ConfirmPresave } from "../views/notify";
+import {
+  confirmRun,
+  presaveLine,
+  whenNoticePicked,
+  type ConfirmPresave,
+} from "../views/notify";
+import type { AiGrayReason } from "../core/aiReachability";
+import { beginQuietAiStep, type AiBlockSignal } from "../core/suiteAiSignals";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import {
   describeRunCancelledStep,
@@ -20,9 +27,17 @@ import {
   PROOFREADING_EPISODE_SELECTION_KEY,
   SECONDS_PER_CHUNK,
   PROOFREADING_SUITE_SELECTION_KEY,
+  AI_BLOCK_CANCEL_BUTTON,
+  AI_BLOCK_FIX_BUTTONS,
+  AI_BLOCK_RUN_REST_BUTTON,
+  AI_NOT_RUN_RETRY_BUTTONS,
   buildSuiteConfirm,
+  describeAiBlockedBeforeRun,
   describeStep,
   describeSuiteResult,
+  describeSuiteRetryQuestion,
+  primaryAiBlockReason,
+  type SuiteNotRun,
   outcomeKindOf,
   outcomeNotesOf,
   outcomeReasonOf,
@@ -112,6 +127,98 @@ export interface ProofreadingSuiteDeps {
    * 伝える。前回の選択の控えも作品全体の道と分ける。無ければ今までどおり作品全体
    */
   readonly episodeFile?: string;
+  /**
+   * AI が使えるかの確かめと、使えなかったときの受け口（設計書6.120.7）。
+   * 無ければ確かめない（試験・今までの呼び方）
+   */
+  readonly ai?: SuiteAiDeps;
+  /**
+   * 走らなかった分だけを走らせ直すときの機能（作者の頼み 2026-12-06）。
+   * あれば選ぶ画面を出さず、前回の選択の控えも書き換えない
+   */
+  readonly retryIds?: readonly ProofreadingCheckId[];
+  /**
+   * 終わりのまとめの［鍵を直して、走らなかった分だけ走らせる］で呼ぶ。
+   * 無ければそのボタンを出さない
+   */
+  readonly rerun?: (ids: readonly ProofreadingCheckId[]) => Promise<void>;
+}
+
+/** 始める前の確かめで、AI が使えないと分かった1件 */
+export interface SuiteAiBlock {
+  readonly id: ProofreadingCheckId;
+  readonly reason: AiGrayReason;
+  /** プロバイダの表示名（決め打ちしない） */
+  readonly aiName?: string;
+}
+
+/**
+ * まとめ実行が AI の登録簿に頼む所（設計書6.120.7）。**登録簿を直に引かない**——
+ * 試験で差し替えるためと、`features/suiteAiReadiness.ts` に実物を寄せるため。
+ */
+export interface SuiteAiDeps {
+  /**
+   * 走らせる前に、機能ごとの AI に届くか・鍵が通るかを確かめ直す。
+   * **文章は送らない**（モデルの一覧を読むだけ。設計書6.120.2）
+   */
+  check(checks: readonly ProofreadingCheck[]): Promise<readonly SuiteAiBlock[]>;
+  /** 理由に合う直し方（AI の設定の窓）を開く。届かないときは何もしない */
+  fix(reason: AiGrayReason): Promise<void>;
+  /** その段の機能の割り当てと、使うプロバイダ（段のあいだだけ知らせを受け取る範囲） */
+  stepScope(check: ProofreadingCheck): {
+    readonly features: readonly string[];
+    readonly providerIds: readonly string[];
+    readonly aiName?: string;
+  };
+}
+
+/**
+ * 直前のまとめ実行で、鍵の失敗（か AI の未設定）で走らなかった機能（作者の頼み
+ * 2026-12-06 の4）。**覚えるのは「どの作品のどの機能か」だけ**で、`globalState`
+ * には書かない（VS Code を閉じれば消える）。訊いたら消す（一度だけ訊く）。
+ * 次のまとめ実行を始めたときも消す（「直前の」まとめ実行だけを見る）
+ */
+interface SkippedSuiteRun {
+  readonly work: WorkEntry;
+  readonly ids: readonly ProofreadingCheckId[];
+  readonly episodeFile?: string;
+}
+let lastSkipped: SkippedSuiteRun | undefined;
+/** まとめ実行の最中か（最中は走らせ直しを訊かない。窓が重なる） */
+let activeRuns = 0;
+/** 走らせ直しを訊いている最中か（鍵の知らせが続けて鳴っても1回にする） */
+let offering = false;
+
+/**
+ * 鍵を登録し直したあと、直前のまとめ実行で走らなかった機能があれば、一度だけ
+ * 走らせ直しを訊く（作者の頼み 2026-12-06 の4。`extension.ts` が鍵の変化で呼ぶ）。
+ *
+ * - **確かめ直して、灰色が1つでも消えたときだけ訊く**（鍵の知らせはどの鍵でも
+ *   鳴る。別の AI の鍵を直しただけなら訊かない。覚えも残す）
+ * - 訊く窓は走らせ直しの確認そのもの（処理量と料金の目安つき。`retryIds`）
+ */
+export async function offerSkippedSuiteRerun(
+  ai: Pick<SuiteAiDeps, "check">,
+  rerun: (
+    work: WorkEntry,
+    ids: readonly ProofreadingCheckId[],
+    episodeFile?: string
+  ) => Promise<void>
+): Promise<void> {
+  const entry = lastSkipped;
+  if (!entry || activeRuns > 0 || offering) return;
+  offering = true;
+  try {
+    const pool = entry.episodeFile ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS;
+    const checks = sortToRunOrder(entry.ids, pool);
+    const blocks = await ai.check(checks);
+    if (lastSkipped !== entry) return;
+    if (checks.every((check) => blocks.some((block) => block.id === check.id))) return;
+    lastSkipped = undefined;
+    await rerun(entry.work, entry.ids, entry.episodeFile);
+  } finally {
+    offering = false;
+  }
 }
 
 interface CheckPick extends vscode.QuickPickItem {
@@ -144,92 +251,186 @@ export async function runProofreadingSuite(
   work: WorkEntry,
   deps: ProofreadingSuiteDeps
 ): Promise<void> {
+  // 最中は走らせ直しを訊かない（`offerSkippedSuiteRerun`）。窓が重なるため
+  activeRuns++;
+  try {
+    await runSuite(work, deps);
+  } finally {
+    activeRuns--;
+  }
+}
+
+async function runSuite(
+  work: WorkEntry,
+  deps: ProofreadingSuiteDeps
+): Promise<void> {
   // 「この話を校正」なら、並べるもの・既定・控えの鍵を話の道のものに替える。
   // 走らせ方（確認・札・内訳）は作品全体と同じものを通す（写しを作らない）
   const episodeFile = deps.episodeFile;
   const episodeName = episodeFile ? path.basename(episodeFile) : undefined;
   const suiteLabel = episodeFile ? EPISODE_SUITE_LABEL : SUITE_LOG_LABEL;
   const pool = episodeFile ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS;
-  const selectionKey = episodeFile
-    ? PROOFREADING_EPISODE_SELECTION_KEY
-    : PROOFREADING_SUITE_SELECTION_KEY;
-  const previous = parseStoredSelection(
-    deps.memento.get<unknown>(selectionKey, undefined),
-    pool,
-    episodeFile ? DEFAULT_EPISODE_CHECK_IDS : DEFAULT_PROOFREADING_CHECK_IDS
-  );
+  const retry = deps.retryIds !== undefined;
 
-  const items: CheckPick[] = pool.map((check) => ({
-    id: check.id,
-    label: check.label,
-    // 説明の行は置かない（設計書6.82.1）。AIを使う（クラウドなら課金）ものだけ印を付ける
-    description: check.usesAI ? "AI" : undefined,
-    picked: previous.includes(check.id),
-  }));
-
-  // 複数選択なので「取りやめる」は足さない。VS Code が自分でボタンを出す
-  const picked = await showQuickPickKeepingFocus(items, {
-    canPickMany: true,
-    title: episodeName
-      ? `この話を校正：${episodeName}`
-      : `校正をまとめて実行：${work.title}`,
-    placeHolder: "走らせるものを選んでください（上から順に実行します）",
-  });
-  // Esc（取りやめ）。**控えも書き換えない**——選び直しの途中で閉じただけ
-  if (!picked) return;
-
-  const checks = sortToRunOrder(
-    picked.map((item) => item.id),
-    pool
-  );
-  if (checks.length === 0) {
-    // 黙って終わると、押したのに何も起きなかったように見える
-    void vscode.window.showInformationMessage(
-      "走らせるものが1つも選ばれていないので、何もしませんでした。"
-    );
-    return;
-  }
-
-  // 鍵ごとに書く口を1か所にする（`mementoWrites.test.ts`）ので、2つの道を分けて書く
-  const selection = serializeSelection(checks, pool);
-  if (episodeFile) {
-    await deps.memento.update(PROOFREADING_EPISODE_SELECTION_KEY, selection);
+  let checks: readonly ProofreadingCheck[];
+  if (deps.retryIds) {
+    // 走らなかった分の走らせ直し。**選ぶ画面は出さない**（何を走らせるかは
+    // もう決まっている）。控えも書き換えない（作者が選んだ組み合わせではない）
+    checks = sortToRunOrder(deps.retryIds, pool);
   } else {
-    await deps.memento.update(PROOFREADING_SUITE_SELECTION_KEY, selection);
-  }
+    const selectionKey = episodeFile
+      ? PROOFREADING_EPISODE_SELECTION_KEY
+      : PROOFREADING_SUITE_SELECTION_KEY;
+    const previous = parseStoredSelection(
+      deps.memento.get<unknown>(selectionKey, undefined),
+      pool,
+      episodeFile ? DEFAULT_EPISODE_CHECK_IDS : DEFAULT_PROOFREADING_CHECK_IDS
+    );
 
-  // **量と料金の確認は、ここで1回だけ**（設計書6.80）。各機能の確認は
-  // このあと飛ばすので、飛ばすぶんの情報をここへ集めて1枚で見せる
-  const aiChecks = checks.filter((check) => check.usesAI);
-  const confirm = buildSuiteConfirm({
-    workTitle: work.title,
-    // **名前もAIの数も、この1つの配列から数えさせる。** 別々に渡していた
-    // ころは、並べた名前（5つ）と「選んだ4機能」が食い違って見えていた
-    checks,
-    estimate: aiChecks.length > 0 ? await deps.estimate?.(aiChecks) : undefined,
-    episodeName,
-  });
+    const items: CheckPick[] = pool.map((check) => ({
+      id: check.id,
+      label: check.label,
+      // 説明の行は置かない（設計書6.82.1）。AIを使う（クラウドなら課金）ものだけ印を付ける
+      description: check.usesAI ? "AI" : undefined,
+      picked: previous.includes(check.id),
+    }));
+
+    // 複数選択なので「取りやめる」は足さない。VS Code が自分でボタンを出す
+    const picked = await showQuickPickKeepingFocus(items, {
+      canPickMany: true,
+      title: episodeName
+        ? `この話を校正：${episodeName}`
+        : `校正をまとめて実行：${work.title}`,
+      placeHolder: "走らせるものを選んでください（上から順に実行します）",
+    });
+    // Esc（取りやめ）。**控えも書き換えない**——選び直しの途中で閉じただけ
+    if (!picked) return;
+
+    checks = sortToRunOrder(
+      picked.map((item) => item.id),
+      pool
+    );
+    if (checks.length === 0) {
+      // 黙って終わると、押したのに何も起きなかったように見える
+      void vscode.window.showInformationMessage(
+        "走らせるものが1つも選ばれていないので、何もしませんでした。"
+      );
+      return;
+    }
+
+    // 鍵ごとに書く口を1か所にする（`mementoWrites.test.ts`）ので、2つの道を分けて書く
+    const selection = serializeSelection(checks, pool);
+    if (episodeFile) {
+      await deps.memento.update(PROOFREADING_EPISODE_SELECTION_KEY, selection);
+    } else {
+      await deps.memento.update(PROOFREADING_SUITE_SELECTION_KEY, selection);
+    }
+  }
+  if (checks.length === 0) return;
+
+  // 新しいまとめ実行を始めたので、前の「走らなかった分」の覚えは捨てる
+  // （訊くのは直前のまとめ実行の分だけ。終わったときに改めて覚える）
+  lastSkipped = undefined;
+
   const presaveCount = deps.presave?.count ?? 0;
-  if (confirm) {
+  /** 始める前の確かめで AI が使えず、［使える分だけ走らせる］で外したもの */
+  let preBlocked: SuiteNotRun[] = [];
+
+  /*
+    **量と料金の確認は、ここで1回だけ**（設計書6.80）。各機能の確認は
+    このあと飛ばすので、飛ばすぶんの情報をここへ集めて1枚で見せる。
+
+    **その前に、機能ごとの AI に届くか・鍵が通るかを確かめ直す**（設計書6.120.7。
+    作者の頼み 2026-12-06）。1.10.0 では鍵の失敗が段の途中の右下の知らせで出て、
+    誤字脱字は走らないまま作者は動いたと思っていた。使えないものがあれば、この
+    同じ窓に「走りません」と書き、［鍵を直す］［使える分だけ走らせる］［やめる］
+    から選ばせる。確かめはモデルの一覧を読むだけで、文章は送らない（料金は出ない）
+  */
+  for (;;) {
+    const aiChecks = checks.filter((check) => check.usesAI);
+    const blocks =
+      deps.ai && aiChecks.length > 0 ? await deps.ai.check(aiChecks) : [];
+    const blockedIds = new Set(blocks.map((block) => block.id));
+    const runnable = checks.filter((check) => !blockedIds.has(check.id));
+    const runnableAi = runnable.filter((check) => check.usesAI);
+    const confirm = buildSuiteConfirm({
+      workTitle: work.title,
+      // **名前もAIの数も、この1つの配列から数えさせる。** 別々に渡していた
+      // ころは、並べた名前（5つ）と「選んだ4機能」が食い違って見えていた
+      checks: runnable,
+      estimate:
+        runnableAi.length > 0 ? await deps.estimate?.(runnableAi) : undefined,
+      episodeName,
+    });
+    const defaultTitle = episodeName
+      ? `${work.title} の「${episodeName}」を校正します。`
+      : `${work.title} の校正をまとめて実行します。`;
+    const title = retry
+      ? describeSuiteRetryQuestion(
+          checks.map((check) => check.label),
+          episodeName
+        )
+      : (confirm?.message ?? defaultTitle);
+    // 保存の断りは本文のすぐ下に置く（［実行］で何が起きるかを、押す前に読ませる）
+    const withPresave = (message: string): string =>
+      presaveCount > 0 ? `${message}\n${presaveLine(presaveCount)}` : message;
+
+    if (blocks.length === 0) {
+      if (confirm) {
+        const answer = await vscode.window.showInformationMessage(
+          withPresave(title),
+          { modal: true, detail: confirm.detail },
+          "実行"
+        );
+        // **控えは残したまま戻る。** 選び直したこと自体は作者の意思なので、
+        // 次に開いたときも同じ組み合わせが選ばれている
+        if (answer !== "実行") return;
+      } else if (presaveCount > 0) {
+        // 量の確認が要らない組み合わせでも、黙って保存しない
+        const run = await confirmRun(title, "実行", { work });
+        if (!run) return;
+      }
+      break;
+    }
+
+    const blockedNotes: SuiteNotRun[] = blocks.flatMap((block) => {
+      const check = checks.find((candidate) => candidate.id === block.id);
+      return check
+        ? [{ id: check.id, label: check.label, reason: block.reason, aiName: block.aiName }]
+        : [];
+    });
+    const reason =
+      primaryAiBlockReason(blocks.map((block) => block.reason)) ?? "unreachable";
+    const fixItem: vscode.MessageItem = { title: AI_BLOCK_FIX_BUTTONS[reason] };
+    const restItem: vscode.MessageItem = { title: AI_BLOCK_RUN_REST_BUTTON };
+    const cancelItem: vscode.MessageItem = {
+      title: AI_BLOCK_CANCEL_BUTTON,
+      isCloseAffordance: true,
+    };
     const answer = await vscode.window.showInformationMessage(
-      // 保存の断りは本文のすぐ下に置く（［実行］で何が起きるかを、押す前に読ませる）
-      presaveCount > 0 ? `${confirm.message}\n${presaveLine(presaveCount)}` : confirm.message,
-      { modal: true, detail: confirm.detail },
-      "実行"
+      withPresave(`${title}\n${describeAiBlockedBeforeRun(blockedNotes)}`),
+      {
+        modal: true,
+        detail:
+          confirm?.detail ??
+          (runnable.length > 0
+            ? `走らせるもの（この順）：${runnable.map((check) => check.label).join("・")}`
+            : ""),
+      },
+      fixItem,
+      // 走らせられるものが無ければ出さない（押しても何も走らない）
+      ...(runnable.length > 0 ? [restItem] : []),
+      cancelItem
     );
-    // **控えは残したまま戻る。** 選び直したこと自体は作者の意思なので、
-    // 次に開いたときも同じ組み合わせが選ばれている
-    if (answer !== "実行") return;
-  } else if (presaveCount > 0) {
-    // 量の確認が要らない組み合わせでも、黙って保存しない
-    const run = await confirmRun(
-      episodeName
-        ? `${work.title} の「${episodeName}」を校正します。`
-        : `${work.title} の校正をまとめて実行します。`,
-      "実行",
-      { work }
-    );
-    if (!run) return;
+    if (answer === fixItem) {
+      // 直したら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
+      await deps.ai?.fix(reason);
+      continue;
+    }
+    if (answer !== restItem) return;
+    preBlocked = blockedNotes;
+    checks = runnable;
+    break;
   }
   // 保存できなければ走らせない（理由は保存の口が出す）
   if (presaveCount > 0 && deps.presave && !(await deps.presave.save())) return;
@@ -246,6 +447,8 @@ export async function runProofreadingSuite(
       : { confirmed: true, holdsRun: true },
   };
   const done: SuiteStepResult[] = [];
+  /** 段の途中で AI が使えず、走らなかった・止まったもの */
+  const notRun: SuiteNotRun[] = [...preBlocked];
   /** 中止で走らせなかったものの、先頭の位置。走り切ったら -1 */
   let stoppedAt = -1;
 
@@ -292,6 +495,12 @@ export async function runProofreadingSuite(
       total: checks.length,
     })
   );
+  for (const item of preBlocked) {
+    logStep(
+      `${suiteLabel} ${item.label} → 始める前の確かめで AI が使えないため走らせませんでした` +
+        `（種別：${item.reason}${item.aiName ? `、${item.aiName}` : ""}）`
+    );
+  }
 
   try {
     /*
@@ -317,7 +526,27 @@ export async function runProofreadingSuite(
           message: describeStep(index + 1, checks.length, check.label),
         });
 
+        /*
+          **段のあいだだけ、AI が使えない知らせを出さずに受け取る**（設計書6.120.7）。
+          命令の包みの関所・実行前の確認・実際の送信のどれで分かっても、右下の
+          知らせで待たずにここへ理由が来る。1.10.0 では関所の知らせを作者が閉じる
+          まで札を持ったまま止まり、閉じれば「走り切った」扱いになっていた
+        */
+        let blocked: AiBlockSignal | undefined;
+        const scope = check.usesAI ? deps.ai?.stepScope(check) : undefined;
+        const leaveQuiet = scope
+          ? beginQuietAiStep({
+              features: new Set(scope.features),
+              providerIds: new Set(scope.providerIds),
+              onBlocked: (signal) => {
+                blocked ??= signal;
+              },
+            })
+          : undefined;
+
         let outcome: unknown;
+        let thrown: unknown;
+        let threw = false;
         try {
           outcome = await vscode.commands.executeCommand(
             check.command,
@@ -325,21 +554,46 @@ export async function runProofreadingSuite(
             runOptions
           );
         } catch (error) {
+          threw = true;
+          thrown = error;
+        } finally {
+          leaveQuiet?.();
+        }
+
+        // **AI が使えなかったなら、戻り値より先にそれを見る。** 関所で止まった段は
+        // 何も返さず（＝走り切った扱い）、送ってから鍵を断られた段も件数つきで返る。
+        // どちらも走っていないので、件数を並べない。中止とも扱わず、残りは走らせる
+        if (blocked) {
+          const block: AiBlockSignal = blocked;
+          notRun.push({
+            id: check.id,
+            label: check.label,
+            reason: block.reason,
+            aiName: block.aiName ?? scope?.aiName,
+            during: block.during,
+          });
+          useLogFile(work.folderPath);
+          logStep(
+            `${suiteLabel} ${index + 1}/${checks.length} ${check.label} → ` +
+              `AI が使えないため${block.during ? "途中で止まりました" : "走りませんでした"}` +
+              `（種別：${block.reason}${block.aiName ?? scope?.aiName ? `、${block.aiName ?? scope?.aiName}` : ""}）`
+          );
+          continue;
+        }
+
+        if (threw) {
           // **例外で内訳ごと失わない。** ここで抜けると、それまでに走った
           // 機能の結果も作者へ伝わらないまま終わる
           // **記録の直前に書き先を向ける**（0.43.3 と同じ）
+          const detail = thrown instanceof Error ? thrown.message : String(thrown);
           useLogFile(work.folderPath);
           logFailure("校正のまとめ実行", {
             機能: check.label,
-            詳細: error instanceof Error ? error.message : String(error),
+            詳細: detail,
           });
           // **理由を落とさない。** 「失敗しました」だけの行では、
           // 今回の困りごと（なぜそうなったかが残らない）が解けない
-          noteStep(
-            index,
-            { label: check.label, failed: true },
-            error instanceof Error ? error.message : String(error)
-          );
+          noteStep(index, { label: check.label, failed: true }, detail);
           continue;
         }
 
@@ -390,13 +644,67 @@ export async function runProofreadingSuite(
     // 作者へ伝える値がある
     const remaining =
       stoppedAt < 0 ? [] : checks.slice(stoppedAt).map((check) => check.label);
-    const message = describeSuiteResult({ done, remaining }, episodeFile ? "episode" : "work");
-    if (message) void vscode.window.showInformationMessage(message);
+    const message = describeSuiteResult(
+      { done, remaining, notRun },
+      episodeFile ? "episode" : "work"
+    );
+    announceSuiteResult(work, deps, message, notRun, suiteLabel);
     // **終わったことを、知らせ以外にも残す。** 知らせは消えるので、
     // 「終わったのに気づかない」を繰り返さないための1行である
     useLogFile(work.folderPath);
     logStep(describeRunEnd({ runLabel: suiteLabel, done, remaining }));
   }
+}
+
+/**
+ * 終わりのまとめを出し、走らなかった分を覚える（設計書6.120.7）。
+ *
+ * - 走らなかった機能があれば**警告の知らせ**にし、理由ごとに1つのボタン
+ *   （［鍵を直して、走らなかった分だけ走らせる］など）を添える。押すのを
+ *   待たない（`whenNoticePicked`。札や処理中の印を持ったまま待たない）
+ * - 鍵の失敗・未設定で走らなかった機能は、鍵を登録し直したときに一度だけ
+ *   訊くために覚える（届かないは鍵では直らないので覚えない）
+ */
+function announceSuiteResult(
+  work: WorkEntry,
+  deps: ProofreadingSuiteDeps,
+  message: string,
+  notRun: readonly SuiteNotRun[],
+  suiteLabel: string
+): void {
+  const keyIds = notRun
+    .filter((item) => item.reason !== "unreachable")
+    .map((item) => item.id);
+  const entry: SkippedSuiteRun | undefined =
+    keyIds.length > 0
+      ? { work, ids: keyIds, episodeFile: deps.episodeFile }
+      : undefined;
+  lastSkipped = entry;
+
+  if (!message) return;
+  if (notRun.length === 0) {
+    void vscode.window.showInformationMessage(message);
+    return;
+  }
+  const reason =
+    primaryAiBlockReason(notRun.map((item) => item.reason)) ?? "unreachable";
+  const rerun = deps.rerun;
+  if (!rerun) {
+    void vscode.window.showWarningMessage(message);
+    return;
+  }
+  const button = AI_NOT_RUN_RETRY_BUTTONS[reason];
+  whenNoticePicked(
+    vscode.window.showWarningMessage(message, button),
+    async (picked) => {
+      if (picked !== button) return;
+      // ここで走らせ直すので、鍵の知らせで同じことを訊き直さない
+      if (lastSkipped === entry) lastSkipped = undefined;
+      if (reason !== "unreachable") await deps.ai?.fix(reason);
+      await rerun(notRun.map((item) => item.id));
+    },
+    { label: suiteLabel, workFolder: work.folderPath }
+  );
 }
 
 /**

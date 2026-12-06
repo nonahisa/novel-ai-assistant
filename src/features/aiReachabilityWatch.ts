@@ -24,6 +24,7 @@ import {
   type AiProbeOutcome,
 } from "../core/aiReachability";
 import { logStep } from "../core/logger";
+import { quietAiSinkFor } from "../core/suiteAiSignals";
 import { withProgress } from "../views/progress";
 import {
   localAiDestinationKnownSafe,
@@ -215,6 +216,21 @@ export async function passAiGate(
     const feature = features[0];
     const reason = registry.grayReasonOf(feature) ?? "unreachable";
     const resolved = registry.resolve(feature);
+    /*
+      **校正のまとめ実行の段なら、知らせを出さずにまとめ実行へ理由を渡す**
+      （設計書6.120.7。作者の頼み 2026-12-06）。1.10.0 ではここの知らせを
+      まとめ実行が札を持ったまま待ち、閉じれば「走り切った」扱いになって、
+      誤字脱字が動いたように読めた。理由は終わりのまとめに並ぶ
+    */
+    const quiet = quietAiSinkFor({ feature });
+    if (quiet) {
+      logStep(
+        `AIの届き具合：校正のまとめ実行の段で ${subject ?? featureSubject(feature)} を止めました` +
+          `（種別：${reason}${resolved ? `、${resolved.provider.displayName}` : ""}）`
+      );
+      quiet({ reason, aiName: resolved?.provider.displayName, during: false });
+      return false;
+    }
     const startLabel =
       reason === "unreachable" && resolved
         ? await localStartLabel(resolved.provider.id)
