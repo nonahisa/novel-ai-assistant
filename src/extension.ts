@@ -108,6 +108,7 @@ import {
   refreshSceneMemoMergeNotice,
   refreshSceneMemos,
   registerSceneMemoPanelRestore,
+  watchSceneMemoFollow,
   type SceneMemoDeps,
 } from "./features/sceneMemoPanel";
 import { editTimeline } from "./features/chronicleEdit";
@@ -4031,6 +4032,21 @@ export async function activate(
     findWorkById: (id) => registry.get(id),
     listWorks: () => registry.list(),
   });
+
+  /*
+    校正・メモパネルを、開いている話に連動させる（作者の頼み 2026-12-06「校正メモパネルですが、
+    開いたエディターに連動しないですね」。設計書6.40.4）。原稿の画面は activeTextEditor を
+    持たないので、原稿エディターの「前に出ている原稿」の知らせから辿る。どの話を出すかは
+    core/sceneMemoFollow.ts の1か所が決め、焦点は動かさない
+  */
+  context.subscriptions.push(
+    watchSceneMemoFollow({
+      onDidChangeFrontManuscript,
+      frontManuscript,
+      onDidChangeActiveTextEditor: (listener) => vscode.window.onDidChangeActiveTextEditor(listener),
+      findWork: (filePath) => findWorkForPath(registry, filePath),
+    })
+  );
 
   const showSceneMemos = async (
     work: WorkEntry,

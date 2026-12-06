@@ -291,11 +291,23 @@ describe("ウィンドウの再読み込み（serializer の口）", () => {
     const data = memos[memos.length - 1]!.data!;
     expect(data.title).toBe("校正・メモパネル：いじめられっ子");
     // 次の再読み込みでも戻せるよう、控えに作品を書く
-    expect(data.restore).toEqual({ workId: "w1", currentFile: FILE_PATH });
+    // ［この話に固定］も控える（設計書6.40.4。2026-12-06）
+    expect(data.restore).toEqual({ workId: "w1", currentFile: FILE_PATH, pinned: false });
 
     panel.received!({ type: "reveal", filePath: FILE_PATH, line: 2 });
     await settle();
     expect(revealTextLocation).toHaveBeenCalledWith(FILE_PATH, 2, deps.revealInManuscript, expect.anything(), WORK);
+  });
+
+  test("［この話に固定］が入っていたパネルは、固定したまま戻す", async () => {
+    registerWithoutSweep();
+    const panel = fakePanel("校正・メモパネル: いじめられっ子", 2);
+    live.push(panel);
+    await serializer!.deserializeWebviewPanel(panel, { workId: "w1", currentFile: FILE_PATH, pinned: true });
+    panel.received!({ type: "ready" });
+    await settle();
+    const memos = panel.posted.filter((message) => message.type === "memos");
+    expect(memos[memos.length - 1]!.data!.pinned).toBe(true);
   });
 
   test("作品が分からなければ、空の案内に替える（受け口は持たない）", async () => {
