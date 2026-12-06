@@ -343,7 +343,7 @@ function standaloneLine(text: string, at: number, line: string): NoteFormatResul
   }
   const rest = text.slice(tail);
   // 後ろに行が続くなら空行を挟む。末尾なら次に書く行を空けておく
-  const insert = "\n\n" + line + (rest.startsWith("\n") ? "\n" : "\n");
+  const insert = "\n\n" + line + "\n";
   const next = text.slice(0, tail) + insert + rest;
   const caret = tail + insert.length;
   return { text: next, start: caret, end: caret };

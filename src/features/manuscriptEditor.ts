@@ -36,6 +36,7 @@ import { createNoteCardInfoSource } from "./noteCardFetch";
 import { parseNoteBlocks } from "../core/noteMarkdown";
 import { resolveNoteImagePath } from "../core/noteSurface";
 import type { NotePreviewSurface } from "../core/notePreview";
+import type { NoteCardInfoSource } from "../core/noteCardInfo";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
@@ -51,6 +52,7 @@ import {
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   manuscriptViewTypeFor,
   revealViewTypeFor,
+  viewTypeForFile,
 } from "../core/manuscriptViewTypes";
 import {
   existingManuscriptTab,
@@ -2732,49 +2734,12 @@ export class ManuscriptEditorProvider
       if (typeof item.seq === "number" && item.seq > handledSeq) handledSeq = item.seq;
     };
 
-    /**
-     * note の面の［貼り付け後］に渡す足し（設計書6.69）。
-     *
-     * - 画像：本文の `![説明](道)` のうち、作品フォルダーの中に**在る**画像だけを画面の場所へ
-     *   （`resolveNoteImagePath`。外・http・見つからないものは今までどおりの枠）
-     * - カード：見えている URL を渡し、設定で入れたときだけ題名と絵を取りに行く。
-     *   取れたら組み直す（開いているあいだだけ。閉じていれば組み直さない）
-     */
-    const noteSurfaceExtras = async (): Promise<{
-      surface(text: string): NotePreviewSurface;
-    }> => {
-      const documentPath = fromUri(document.uri);
-      const shown = new Map<string, string>();
-      const sources = new Set<string>();
-      for (const block of parseNoteBlocks(toLf(document.getText()), memoMarkersOf(document))) {
-        if (block.kind === "image") sources.add(block.src);
-      }
-      for (const src of sources) {
-        const resolved = resolveNoteImagePath(documentPath, src, noteWorkFolder);
-        if (!resolved) continue;
-        const uri = paths.toUri(resolved);
-        try {
-          await vscode.workspace.fs.stat(uri);
-          shown.set(src, panel.webview.asWebviewUri(uri).toString());
-        } catch {
-          // 無いファイルは枠のまま（書きかけの道で、画面に壊れた絵を出さない）
-        }
-      }
-      return {
-        surface: (text) => {
-          const urls = parseNoteBlocks(text, memoMarkersOf(document)).flatMap((block) =>
-            block.kind === "embed" ? [block.url] : []
-          );
-          noteCards?.want(urls, () => {
-            if (notePreviewWanted) void send();
-          });
-          return {
-            imageUri: (src) => shown.get(src),
-            cardInfo: (url) => noteCards?.known(url),
-          };
-        },
-      };
-    };
+    // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
+    const noteSurfaceExtras = () =>
+      noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards, () => {
+        // 取りに行く間に画面を閉じていれば送れない。そのときは何もしない
+        if (notePreviewWanted) void send().catch(() => undefined);
+      });
 
     const send = async (): Promise<void> => {
       const found = await this.deps.highlighter.indexFor(
@@ -5755,9 +5720,10 @@ export class ManuscriptEditorProvider
       同じ話の2枚目ができる。見た目は上の `carryAppearance` が生きている画面へ
       直に当てるので、入口が違っても縦横は引き継がれる。
     */
+    // note の入口は .md だけ。.txt の話へ移るときは横書きの入口で開く（viewTypeForFile）
     const opened = await openManuscriptFile(
       paths.toUri(filePath),
-      this.viewType,
+      viewTypeForFile(this.viewType, filePath),
       column
     );
     if (opened.reused) await this.settleCarried(filePath);
@@ -6038,6 +6004,52 @@ function readAppearance(): {
       config.get<number>("manuscriptEditor.readAloudRate", 1)
     ),
     compositionLine: readCompositionLine(config.get<unknown>(COMPOSITION_LINE_KEY)),
+  };
+}
+
+/**
+ * note の面の［貼り付け後］に渡す足し（設計書6.69）。
+ *
+ * - 画像：本文の `![説明](道)` のうち、作品フォルダーの中に**在る**画像だけを画面の場所へ
+ *   （`resolveNoteImagePath`。外・http・見つからないものは今までどおりの枠）
+ * - カード：見えている URL を渡し、設定で入れたときだけ題名と絵を取りに行く。
+ *   取れたら `onCardInfo` で組み直す
+ */
+async function noteSurfaceExtrasFor(
+  document: vscode.TextDocument,
+  panel: vscode.WebviewPanel,
+  workFolder: string | undefined,
+  cards: NoteCardInfoSource | undefined,
+  onCardInfo: () => void
+): Promise<{ surface(text: string): NotePreviewSurface }> {
+  const documentPath = fromUri(document.uri);
+  const shown = new Map<string, string>();
+  const sources = new Set<string>();
+  for (const block of parseNoteBlocks(toLf(document.getText()), memoMarkersOf(document))) {
+    if (block.kind === "image") sources.add(block.src);
+  }
+  for (const src of sources) {
+    const resolved = resolveNoteImagePath(documentPath, src, workFolder);
+    if (!resolved) continue;
+    const uri = paths.toUri(resolved);
+    try {
+      await vscode.workspace.fs.stat(uri);
+      shown.set(src, panel.webview.asWebviewUri(uri).toString());
+    } catch {
+      // 無いファイルは枠のまま（書きかけの道で、画面に壊れた絵を出さない）
+    }
+  }
+  return {
+    surface: (text) => {
+      const urls = parseNoteBlocks(text, memoMarkersOf(document)).flatMap((block) =>
+        block.kind === "embed" ? [block.url] : []
+      );
+      cards?.want(urls, onCardInfo);
+      return {
+        imageUri: (src) => shown.get(src),
+        cardInfo: (url) => cards?.known(url),
+      };
+    },
   };
 }
 

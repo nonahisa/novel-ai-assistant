@@ -63,6 +63,19 @@ export function isManuscriptEditorViewType(viewType: string | undefined): boolea
 }
 
 /**
+ * この入口で、そのファイルを開いてよいか。**note の入口は `.md` だけ**（設計書6.69）——
+ * ［次の話 →］などは同じ入口で開くので、`.txt` の話へ移ると note の組みで出て、
+ * 記法のボタンが投稿サイトの形の原稿へ `## ` を入れられてしまう。`.md` でなければ
+ * 横書きの入口へ読み替える（note の入口と同じ向き）。ほかの入口はそのまま
+ */
+export function viewTypeForFile(viewType: string, filePath: string): string {
+  if (viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE && !filePath.toLowerCase().endsWith(".md")) {
+    return MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE;
+  }
+  return viewType;
+}
+
+/**
  * その種類の本文を開くときの、既定の入口（設計書6.70・6.109）。
  *
  * **台本だけ脚本の面（縦書きが既定）で開く**（作者の指定、2026-09-04 に縦書き、
