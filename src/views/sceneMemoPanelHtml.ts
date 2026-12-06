@@ -690,8 +690,8 @@ function render() {
   el.showing.textContent = data.showing || "";
   el.pin.classList.toggle("on", data.pinned === true);
   el.pin.setAttribute("aria-pressed", data.pinned === true ? "true" : "false");
-  // 出している話がまだ無ければ、固定するものが無い
-  el.pin.disabled = !data.hasCurrent;
+  // 出している話がまだ無ければ、固定するものが無い（固定中は外せるように押せるまま）
+  el.pin.disabled = !data.canPin && data.pinned !== true;
   el.counts.textContent = data.countsLabel;
   el.notice.textContent = data.notice;
   // 人物の重複の候補の知らせ。0組なら拡張機能が null を送るので隠す

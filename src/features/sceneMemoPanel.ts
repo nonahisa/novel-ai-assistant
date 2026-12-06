@@ -1058,6 +1058,10 @@ class SceneMemoPanel {
    * 替えると、遅れて終わった B の読み込みがあとから一覧を上書きする
    */
   private followTicket = 0;
+  /** 読んでいる途中の作品の替え先（同じ行き先の撃ち直しを止める。`followWork`） */
+  private pendingFollow:
+    | { workId: string; fileKey: string; line: number | undefined }
+    | undefined;
   private disposed = false;
 
   /**
@@ -1220,6 +1224,7 @@ class SceneMemoPanel {
   showEpisode(filePath: string, line: number | undefined): void {
     // 作品を替える読み込みの途中なら、それより新しいこちらを採る
     this.followTicket += 1;
+    this.pendingFollow = undefined;
     // **話が変わったら、件数と並びも変わる**（「この話 N件」「この話だけ」と見出し）。
     // 光る行が同じでも描き直す必要がある
     const movedFile = this.currentKey !== paths.pathKeyForComparison(filePath);
@@ -1240,8 +1245,34 @@ class SceneMemoPanel {
    * なかった（走査の一覧に無い）ときは替えない。
    */
   async followWork(work: WorkEntry, filePath: string, line: number | undefined): Promise<void> {
+    /*
+      **同じ行き先を読んでいる途中なら、撃ち直さない**（行だけ控える）。別の作品の原稿が
+      前に出た直後は、パネルはまだ前の作品なので、カーソルの知らせが届くたびに同じ
+      「作品ごと替える」が来る。撃ち直すと走査が重なり、動かし続ける間は替わらない
+    */
+    const fileKey = paths.pathKeyForComparison(filePath);
+    const pending = this.pendingFollow;
+    if (pending && pending.workId === work.id && pending.fileKey === fileKey) {
+      pending.line = line;
+      return;
+    }
     this.followTicket += 1;
     const ticket = this.followTicket;
+    const mine = { workId: work.id, fileKey, line };
+    this.pendingFollow = mine;
+    try {
+      await this.followWorkNow(work, filePath, ticket, mine);
+    } finally {
+      if (this.pendingFollow === mine) this.pendingFollow = undefined;
+    }
+  }
+
+  private async followWorkNow(
+    work: WorkEntry,
+    filePath: string,
+    ticket: number,
+    request: { line: number | undefined }
+  ): Promise<void> {
     let collected: CollectedMemos;
     try {
       collected = await collectMemos(work, this.deps);
@@ -1280,6 +1311,8 @@ class SceneMemoPanel {
       });
       return;
     }
+    // 読む間に届いたカーソルの行（撃ち直さずに控えたもの）も、ここで当てる
+    const line = request.line;
     if (line !== undefined) {
       const near = nearestMemo(this.memos, filePath, line);
       const key = near ? memoKey(near) : "";
@@ -1295,7 +1328,7 @@ class SceneMemoPanel {
    * （固定していた間に作者が移った先）。
    */
   private setPinned(pinned: boolean): void {
-    this.pinned = pinned && this.currentFile !== null;
+    this.pinned = pinned && this.hasEpisode();
     this.post();
     if (!this.pinned && lastSeenEpisode) {
       void followSceneMemoEpisode(lastSeenEpisode.filePath, lastSeenEpisode.line, followWorkLookup);
@@ -1554,12 +1587,14 @@ class SceneMemoPanel {
     // 帯の見出しは**消す前に**引いておく。読み直したあとは、合本の
     // メモ1件ずつの見出し（`memoLabels`）からこのメモが消えて引けない
     const label = this.doneLabelOf(filePath, line);
+    // 待つ間にパネルが別の作品へ替わったら、前の作品の［戻す］の帯を出さない（6.40.4）
+    const work = this.work;
 
     // 1. 原稿エディタで開いていれば、その文書を書き換える
     const inEditor = await removeMemoLineInOpenManuscript(filePath, line, raw);
     // 開いている原稿の印の覚えはその原稿を開いたときのもの。ディスクを書く道はパネルの印で照らす
     if (inEditor.kind === "removed") {
-      this.lastUndoable = {
+      if (this.work === work) this.lastUndoable = {
         kind: "done",
         filePath,
         removed: inEditor.removed,
@@ -1598,7 +1633,7 @@ class SceneMemoPanel {
       content.hash
     );
     if (result.ok) {
-      this.lastUndoable = { kind: "done", filePath, removed, label };
+      if (this.work === work) this.lastUndoable = { kind: "done", filePath, removed, label };
     } else {
       // 作品のログファイルへ残す（49 の指摘、2026-09-08）
       useLogFile(this.work.folderPath);
@@ -1634,9 +1669,11 @@ class SceneMemoPanel {
       return;
     }
 
-    const outcome = await applyFinding(this.work, finding);
+    const work = this.work;
+    const outcome = await applyFinding(work, finding);
     if (outcome.ok) {
-      this.lastUndoable = { kind: "fix", finding };
+      // 待つ間にパネルが別の作品へ替わったら、前の作品の［戻す］の帯を出さない（6.40.4）
+      if (this.work === work) this.lastUndoable = { kind: "fix", finding };
       if (outcome.detail) void vscode.window.showInformationMessage(outcome.detail);
     } else if (outcome.reason) {
       void vscode.window.showWarningMessage(
@@ -2069,6 +2106,7 @@ class SceneMemoPanel {
         // いま出している作品と話（作者の頼み 2026-12-06。開いている話に連動する。6.40.4）
         showing: this.showingLabel(),
         pinned: this.pinned,
+        canPin: this.hasEpisode(),
         // 書き出すのは付箋だけなので、指摘しか出ていないときは押せない
         hasMemosToExport: rows.some((row) => row.kind === "memo"),
         // 上の帯の［提案パネル］。開く口が渡されていなければ出さない
@@ -2109,10 +2147,19 @@ class SceneMemoPanel {
   }
 
   /**
+   * 出している話が、この作品の話か。作品一覧から開いたときの話は、最後の原稿の
+   * カーソル（別の作品のことがある）なので、話の一覧に無ければ「まだ無い」とする
+   */
+  private hasEpisode(): boolean {
+    return this.currentFile !== null && this.covers(this.currentFile);
+  }
+
+  /**
    * 見出しの下に出す「いま出している作品と話」（設計書6.40.4）。話の呼び名は一覧の
    * 行と同じ引き方（作品の形式に従う）。話がまだ決まっていなければ作品名だけ
    */
   private showingLabel(): string {
+    if (!this.hasEpisode()) return this.work.title;
     if (!this.currentFile) return this.work.title;
     const { label, title } = this.labelAt(this.currentFile);
     return [this.work.title, label, title].filter((part) => part !== "").join("　");

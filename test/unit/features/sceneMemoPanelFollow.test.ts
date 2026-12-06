@@ -189,6 +189,7 @@ import {
   type SceneMemoFollowSources,
 } from "../../../src/features/sceneMemoPanel";
 import type { WorkEntry } from "../../../src/models/types";
+import { scanWork } from "../../../src/core/scanner";
 
 const WORK_A = { id: "a", title: "駅の話", folderPath: absPath("小説", "駅の話") } as unknown as WorkEntry;
 const WORK_B = { id: "b", title: "海の話", folderPath: absPath("小説", "海の話") } as unknown as WorkEntry;
@@ -284,6 +285,42 @@ describe("話が替わると、パネルの出す話が替わる", () => {
     await settle();
     const shown = [shownFile(panelA), shownFile(panelC)];
     expect(shown.filter((file) => file === B1)).toHaveLength(1);
+  });
+
+  test("作品を替える読み込みの途中にカーソルの知らせが重なっても、走査は1回で、最後にその話を出す", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const scan = vi.mocked(scanWork);
+    scan.mockClear();
+    scan.mockImplementationOnce(async (work) => {
+      await gate;
+      return { episodes: EPISODES[(work as { id: string }).id] ?? [] } as unknown as Awaited<ReturnType<typeof scanWork>>;
+    });
+
+    const first = followSceneMemoEpisode(B1, 1, findWork);
+    noteSceneMemoCaret(B1, 2);
+    noteSceneMemoCaret(B1, 3);
+    await settle();
+    release();
+    await first;
+    await settle();
+
+    const scansOfB = scan.mock.calls.filter(([work]) => (work as { id: string }).id === "b");
+    expect(scansOfB).toHaveLength(1);
+    expect(shownFile(panel)).toBe(B1);
+  });
+
+  test("出している話がその作品の話でなければ、見出しは作品名だけで、固定は押せない", async () => {
+    // 作品一覧から開いたときは、最後の原稿のカーソル（別の作品のことがある）が話になる
+    const panel = await openPanel(WORK_A, B1);
+    expect(lastData(panel).showing).toBe("駅の話");
+    expect(lastData(panel).canPin).toBe(false);
+    panel.received!({ type: "pin", pinned: true });
+    await settle();
+    expect(lastData(panel).pinned).toBe(false);
   });
 
   test("原稿のカーソルの知らせでも、同じ決め方で替わる", async () => {

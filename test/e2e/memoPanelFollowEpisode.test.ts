@@ -14,6 +14,8 @@
  *
  * 画面の字は `textContent` で待つ（原稿の行は `<p class="line">` で、innerText は行の間を
  * 「\n\n」で返す。2026-12-06 にそれで落ちた）。見出しの字は1行なので、どちらでも同じだが揃える。
+ * 話の呼び名（「第1話」など）は作品の形式とファイル名で決まるので決め打ちせず、
+ * 「最初の見出しと違う／同じ」で比べる。
  */
 import type { Frame, Page } from "playwright-core";
 import { test } from "vitest";
@@ -51,17 +53,26 @@ async function memoFrame(page: Page): Promise<Frame> {
   return found!;
 }
 
-async function waitShowing(page: Page, needle: string, label: string): Promise<void> {
+/**
+ * パネルの見出しが `accept` を満たすまで待ち、そのときの見出しを返す。
+ * 落ちたときは、最後に読んだ見出しを文に添える（離れた機械で落ちても原因が読めるように）
+ */
+async function waitShowing(page: Page, accept: (text: string) => boolean, label: string): Promise<string> {
   let last = "";
-  await waitUntil(
-    async () => {
-      const memo = await memoPanelFrame(page);
-      last = memo ? await showing(memo) : "（パネルの面が無い）";
-      return last.includes(needle);
-    },
-    `${label}（いまの見出し：「${last}」、待っている字：「${needle}」）`,
-    20_000
-  );
+  try {
+    await waitUntil(
+      async () => {
+        const memo = await memoPanelFrame(page);
+        last = memo ? await showing(memo) : "（パネルの面が無い）";
+        return accept(last);
+      },
+      label,
+      20_000
+    );
+  } catch (error) {
+    throw new Error(`${error instanceof Error ? error.message : String(error)}（最後に読んだ見出し：「${last}」）`);
+  }
+  return last;
 }
 
 test("話のタブを替えると校正・メモパネルの話が替わり、［この話に固定］の間は替わらない", async () => {
@@ -79,26 +90,38 @@ test("話のタブを替えると校正・メモパネルの話が替わり、�
       await placeCaretAfter(first, "終電を逃した");
       await page.keyboard.press(OPEN_SCENE_MEMOS_PRESS);
       await memoFrame(page);
-      await waitShowing(page, "第1話", "パネルを開くと、1話目を出す");
+      // 見出しは「作品名　話の呼び名　題」。話が決まると全角の空きで区切られる（作品名だけではない）
+      const firstShowing = await waitShowing(
+        page,
+        (text) => text.includes("　"),
+        "パネルを開くと、見出しに作品名と1話目を出す"
+      );
 
       // ── 1. 話のタブを替えると、パネルも替わる ──
       await activateTab(page, SECOND);
-      await waitShowing(page, "第2話", "2話目のタブを前に出すと、パネルも2話目を出す");
+      const secondShowing = await waitShowing(
+        page,
+        (text) => text.includes("　") && text !== firstShowing,
+        `2話目のタブを前に出すと、パネルの見出しが「${firstShowing}」から替わる`
+      );
 
       // ── 2. ［この話に固定］の間は替わらない ──
-      const memo = await memoFrame(page);
-      await memo.locator("#pin").click();
+      await (await memoFrame(page)).locator("#pin").click();
       await waitUntil(async () => pinPressed(await memoFrame(page)), "［この話に固定］が入る", 10_000);
       await activateTab(page, FIRST);
       await holdsFor(
-        async () => (await showing(await memoFrame(page))).includes("第2話"),
-        "固定している間は、1話目のタブを前に出しても2話目のまま",
+        async () => (await showing(await memoFrame(page))) === secondShowing,
+        `固定している間は、1話目のタブを前に出しても「${secondShowing}」のまま`,
         3_000
       );
 
       // ── 3. 外すと、いま前の話（1話目）へ追いつく ──
       await (await memoFrame(page)).locator("#pin").click();
-      await waitShowing(page, "第1話", "固定を外すと、いま前に出ている1話目へ追いつく");
+      await waitShowing(
+        page,
+        (text) => text === firstShowing,
+        `固定を外すと、いま前に出ている1話目（「${firstShowing}」）へ追いつく`
+      );
     }
   );
 });
