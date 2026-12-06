@@ -181,7 +181,10 @@ describe("拡張機能側の繋ぎ", () => {
   /** 閉じている面のために、本文ぜんたいを組まない（0.25.2で一度やめた道） */
   it("プレビューは、開いているあいだだけ組む", () => {
     expect(feature).toContain("noteLike && notePreviewWanted");
-    expect(feature).toContain("renderNotePreview(text, memoMarkersOf(document))");
+    // note の入口では画像・カードの足しを3つ目に渡す（設計書6.69）。ほかの入口は undefined
+    expect(feature).toMatch(
+      /renderNotePreview\(\s*text,\s*memoMarkersOf\(document\),\s*noteExtras\?\.surface\(text\)\s*\)/
+    );
     expect(feature).toContain("notePreviewWanted = message.on");
   });
 });

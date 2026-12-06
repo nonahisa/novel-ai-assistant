@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 } from "../../../src/features/manuscriptEditor";
@@ -25,13 +26,13 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8")) as Manifest;
 const source = readFileSync("src/extension.ts", "utf8");
 
 describe("原稿エディタの入口", () => {
-  test("縦書・横書・脚本の3つを出す", () => {
+  test("縦書・横書・脚本・note の4つを出す", () => {
     const names = manifest.contributes.customEditors.map(
       (entry) => entry.displayName
     );
 
-    // 送り仮名を落とした形にそろえる（作者の指定、2026-08-27）
-    expect(names).toEqual(["原稿（縦書）", "原稿（横書）", "原稿（脚本）"]);
+    // 送り仮名を落とした形にそろえる（作者の指定、2026-08-27）。note は 2026-12-06 の作者の決定
+    expect(names).toEqual(["原稿（縦書）", "原稿（横書）", "原稿（脚本）", "原稿（note）"]);
   });
 
   test("IDが、コードの持つものと一致する", () => {
@@ -41,6 +42,7 @@ describe("原稿エディタの入口", () => {
       MANUSCRIPT_EDITOR_VIEW_TYPE,
       MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
       MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+      MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
     ]);
   });
 
@@ -49,6 +51,21 @@ describe("原稿エディタの入口", () => {
     expect(source).toContain("MANUSCRIPT_EDITOR_VIEW_TYPE");
     expect(source).toContain("MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE");
     expect(source).toContain("MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE");
+    expect(source).toContain("MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE");
+  });
+
+  test("note の入口は .md だけを受け、向きは横に決め打つ", () => {
+    // .txt は投稿サイトの形をそのまま保つ決まり（設計書6.12）で、note へ貼る形でもない
+    const note = (
+      manifest.contributes.customEditors as Array<{
+        viewType: string;
+        selector: Array<{ filenamePattern: string }>;
+      }>
+    ).find((entry) => entry.viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE);
+    expect(note?.selector).toEqual([{ filenamePattern: "*.md" }]);
+    expect(source).toMatch(
+      /MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,\s*new ManuscriptEditorProvider\(\s*manuscriptDeps,\s*"horizontal",\s*MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE/
+    );
   });
 
   test("横書の入口は、向きを決め打つ", () => {

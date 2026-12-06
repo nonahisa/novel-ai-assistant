@@ -56,6 +56,11 @@ import {
   SCRIPT_SURFACE_CSS,
   SCRIPT_SURFACE_SOURCE,
 } from "./scriptSurfaceScript";
+import {
+  NOTE_SURFACE_BAR_HTML,
+  NOTE_SURFACE_CSS,
+  NOTE_SURFACE_SOURCE,
+} from "./noteSurfaceScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
@@ -122,9 +127,27 @@ export function buildManuscriptEditorHtml(
      * 省けば何も足さない——**ほかの入口の HTML は以前と1バイトも変わらない**
      */
     readonly scriptSurface?: boolean;
+    /**
+     * note の面の印（入口「原稿（note）」。設計書6.69）。上の列の記法のボタンと、
+     * ［貼り付け後］の画像・目次・カードの見た目を足し、画像を読めるように CSP へ
+     * img-src を足す（部品は views/noteSurfaceScript.ts）。
+     * 省けば何も足さない——**ほかの入口の HTML は以前と1バイトも変わらない**
+     */
+    readonly noteSurface?: boolean;
   } = {}
 ): string {
   const pdfHidden = options.canRunProcesses === false ? " hidden" : "";
+  /*
+    note の面の部品。印が無ければ全部空文字（脚本の面と同じ作り）。
+    画像は作品フォルダーの中のもの（webview の場所）と、拡張機能が取って data: にした
+    カードの絵だけ。画面から外の http へは出ない
+  */
+  const noteSurface = options.noteSurface === true;
+  const noteImgCsp = noteSurface ? ` img-src ${cspSource} data:;` : "";
+  const noteCss = noteSurface ? NOTE_SURFACE_CSS : "";
+  const noteBodyClass = noteSurface ? " note-surface" : "";
+  const noteBarHtml = noteSurface ? NOTE_SURFACE_BAR_HTML : "";
+  const noteSource = noteSurface ? NOTE_SURFACE_SOURCE : "";
   /*
     脚本の面の部品。印が無ければ全部空文字で、埋め込む所の前後の字も変えない
     （改行ごと部品の側に持たせてある）
@@ -158,7 +181,7 @@ export function buildManuscriptEditorHtml(
 <head>
 <meta charset="UTF-8">
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';">
+      content="default-src 'none'; style-src ${cspSource} 'nonce-${nonce}'; script-src 'nonce-${nonce}';${noteImgCsp}">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>原稿</title>
 <style nonce="${nonce}">
@@ -658,7 +681,7 @@ body.vertical #compose .memo::before {
 #compose .memo-foreshadow::before {
   background: var(--novelai-memo-foreshadow, #1a5fb4);
 }
-#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}${surfaceCss}
+#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}${surfaceCss}${noteCss}
 /* **かたまり（ルビ・傍点）は編集不可**（設計書6.34.2）。中の文字を直接
    直せないので、消すときは1単位で消える。選んだときに1文字のように
    振る舞わせるため、余計な余白は付けない */
@@ -1173,13 +1196,13 @@ body.clipped #cheer { white-space: normal; }
 }
 </style>
 </head>
-<body class="vertical${surfaceBodyClass}">
+<body class="vertical${surfaceBodyClass}${noteBodyClass}">
 <div id="bar">
   <button id="trayInput" class="tray-toggle" data-tray="input" aria-expanded="false" aria-controls="rowInput">入力</button>
   <button id="trayOutput" class="tray-toggle" data-tray="output" aria-expanded="false" aria-controls="rowOutput">出力</button>
   <button id="trayAssist" class="tray-toggle" data-tray="assist" aria-expanded="false" aria-controls="rowAssist">補助</button>
   <button id="trayView" class="tray-toggle" data-tray="view" aria-expanded="false" aria-controls="rowView">表示</button>
-</div>${surfaceBarHtml}
+</div>${surfaceBarHtml}${noteBarHtml}
 
 <div id="rowInput" class="tray" data-tray="input">
   <button id="importText">テキストファイルから</button>
@@ -1603,7 +1626,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    * 表示へ戻り、その原稿ではそれを覚える。小説の原稿では noteLike が false
    * なので、この値が何であっても効かない。
    */
-  let noteStyle = saved.noteStyle !== false;
+  let noteStyle = ${noteSurface ? "true" : "saved.noteStyle !== false"};
   /**
    * 「貼ったときの見た目」の面を開いているか。
    *
@@ -11503,7 +11526,7 @@ ${RIGHT_IME_LINE_SOURCE}
   window.addEventListener("pagehide", function () {
     aloudFinish();
   });
-${surfaceSource}
+${surfaceSource}${noteSource}
   paint();
   /*
     **覚えていた見た目を添えて名乗る**（設計書6.25.5）。開くときの向き・
