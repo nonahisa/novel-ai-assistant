@@ -550,6 +550,7 @@ import {
 } from "./features/ruby";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   ManuscriptEditorProvider,
   activeManuscriptTabUri,
@@ -3050,6 +3051,17 @@ export async function activate(
         manuscriptDeps,
         "horizontal",
         MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+      ),
+      manuscriptOptions
+    ),
+    // **同じ画面に、脚本の面の印を渡す入口**「原稿（脚本）」（作者の決定 2026-12-06。
+    // 設計書6.70.3）。向きは縦書きの入口と同じく設定に従う
+    vscode.window.registerCustomEditorProvider(
+      MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+      new ManuscriptEditorProvider(
+        manuscriptDeps,
+        "setting",
+        MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
       ),
       manuscriptOptions
     )
@@ -6794,6 +6806,21 @@ export async function activate(
       });
       if (!work) return;
       await exportEpub(work);
+    })
+  );
+
+  context.subscriptions.push(
+    registerCommand("novelai.exportNeopageImport", async (node?: WorkRef) => {
+      // EPUB と同じく外のプロセスを使わない（保存は workspace.fs）ので、ブラウザ版でも止めない
+      const work = await resolveWork(node, registry, {
+        title: "ネオページ用txtにする作品を選択",
+      });
+      if (!work) return;
+      const { exportNeopageImport } = await import("./features/exportNeopageImport.js");
+      await exportNeopageImport(
+        work,
+        registry.list().map((entry) => entry.folderPath)
+      );
     })
   );
 

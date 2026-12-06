@@ -2,13 +2,15 @@ import { describe, expect, test } from "vitest";
 import { readFileSync } from "node:fs";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 } from "../../../src/features/manuscriptEditor";
 
 /**
  * 原稿エディタの入口（作者の依頼、2026-08-27。設計書6.25.4）。
  *
- * VS Code の「エディターを再度開く」に「原稿（縦書）」と「原稿（横書）」が並ぶ。
+ * VS Code の「エディターを再度開く」に「原稿（縦書）」「原稿（横書）」「原稿（脚本）」が並ぶ
+ * （脚本は 2026-12-06 の作者の決定。設計書6.70.3）。
  * **名前もIDも `package.json` に文字列で書く**ので、片方を直し忘れると
  * 「選べるのに開かない入口」ができる。ここで固める。
  */
@@ -23,13 +25,13 @@ const manifest = JSON.parse(readFileSync("package.json", "utf8")) as Manifest;
 const source = readFileSync("src/extension.ts", "utf8");
 
 describe("原稿エディタの入口", () => {
-  test("縦書と横書の2つを出す", () => {
+  test("縦書・横書・脚本の3つを出す", () => {
     const names = manifest.contributes.customEditors.map(
       (entry) => entry.displayName
     );
 
     // 送り仮名を落とした形にそろえる（作者の指定、2026-08-27）
-    expect(names).toEqual(["原稿（縦書）", "原稿（横書）"]);
+    expect(names).toEqual(["原稿（縦書）", "原稿（横書）", "原稿（脚本）"]);
   });
 
   test("IDが、コードの持つものと一致する", () => {
@@ -38,6 +40,7 @@ describe("原稿エディタの入口", () => {
     expect(ids).toEqual([
       MANUSCRIPT_EDITOR_VIEW_TYPE,
       MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+      MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
     ]);
   });
 
@@ -45,6 +48,7 @@ describe("原稿エディタの入口", () => {
     // 片方しか登録していないと、選んでも開かない入口ができる
     expect(source).toContain("MANUSCRIPT_EDITOR_VIEW_TYPE");
     expect(source).toContain("MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE");
+    expect(source).toContain("MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE");
   });
 
   test("横書の入口は、向きを決め打つ", () => {

@@ -22,6 +22,11 @@ import {
   findLatestEpisode,
 } from "../core/latestEpisode";
 import { buildManuscriptEditorHtml } from "../views/manuscriptEditorHtml";
+import {
+  answerScriptSurface,
+  isScriptSurfaceMessage,
+  type ScriptSurfaceIncoming,
+} from "./scriptSurfaceHost";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
@@ -30,9 +35,12 @@ import {
   type CompositionLine,
 } from "../core/compositionLine";
 import {
+  isManuscriptEditorViewType,
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   manuscriptViewTypeFor,
+  revealViewTypeFor,
 } from "../core/manuscriptViewTypes";
 import {
   existingManuscriptTab,
@@ -239,6 +247,7 @@ import { createNonce } from "../core/webviewNonce";
 */
 export {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 };
 
@@ -585,8 +594,7 @@ function manuscriptEditorTabs(): Array<{ uri: vscode.Uri; visible: boolean }> {
         const input: unknown = tab.input;
         if (
           input instanceof vscode.TabInputCustom &&
-          (input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-            input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE)
+          isManuscriptEditorViewType(input.viewType)
         ) {
           found.push({ uri: input.uri, visible: tab.isActive });
         }
@@ -852,7 +860,8 @@ export function frontManuscript():
     vertical:
       typeof vertical === "boolean"
         ? vertical
-        : reference.panel.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE,
+        : // 脚本の入口も縦書きの入口と同じく設定に従う（既定は縦）
+          reference.panel.viewType !== MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
     active: activeOne !== undefined,
   };
 }
@@ -1732,8 +1741,7 @@ function manuscriptTabUri(input: unknown): vscode.Uri | undefined {
   if (input instanceof vscode.TabInputText) return input.uri;
   if (
     input instanceof vscode.TabInputCustom &&
-    (input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-      input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE)
+    isManuscriptEditorViewType(input.viewType)
   ) {
     return input.uri;
   }
@@ -1751,12 +1759,7 @@ function activeManuscriptViewType(): string | undefined {
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     const input: unknown = tab?.input;
     if (!(input instanceof vscode.TabInputCustom)) return undefined;
-    if (
-      input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-      input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
-    ) {
-      return input.viewType;
-    }
+    if (isManuscriptEditorViewType(input.viewType)) return input.viewType;
     return undefined;
   } catch {
     // タブの種類を読めない環境（古いVS Code・試験の代役）では、
@@ -2062,7 +2065,9 @@ type Incoming =
    * 作者が押さずに、画面が焦点を受けた（VS Code 本体が戻した）。確認の窓が出ていれば
    * 窓へ焦点を戻す（`views/pickerFocus.ts`。2026-11-13）
    */
-  | { type: "focusWithoutPointer" };
+  | { type: "focusWithoutPointer" }
+  /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
+  | ScriptSurfaceIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -2521,6 +2526,29 @@ export class ManuscriptEditorProvider
   }
 
   /**
+   * 開いた本文の作品の、設定資料の人物の呼び名（脚本の面の役名の候補。設計書6.70.3）。
+   *
+   * 用語の色と同じ索引（`indexFor`）から引く——人物の読み方を2つに増やさない。
+   * **モブは入らない**（索引がモブを載せないため。役名の候補が数十人の通行人で埋まらない）。
+   * 引けなければ空（本文の確かな台詞の役名だけが候補になる）
+   */
+  private async characterNamesOf(document: vscode.TextDocument): Promise<string[]> {
+    try {
+      const found = await this.deps.highlighter.indexFor(fromUri(document.uri));
+      if (!found) return [];
+      const names: string[] = [];
+      for (const entry of found.index.allEntries()) {
+        if (entry.kind === "character" && !names.includes(entry.canonicalName)) {
+          names.push(entry.canonicalName);
+        }
+      }
+      return names;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * 開いた本文の作品のメモの印を読み、覚えに入れる（設計書6.40.8）。
    *
    * **設定が壊れていても原稿は開ける**（画面の色分けと字数の表示だけの話）。そのときは
@@ -2559,12 +2587,18 @@ export class ManuscriptEditorProvider
       ——開いている間に種類を変えても、組み方と目安が別々の種類を指さない。
     */
     const kind = await this.kindOfDocument(document);
+    /*
+      **脚本の面は、入口で決まる**（入口「原稿（脚本）」。設計書6.70.3）。組み方は台本のもの
+      にする——台本以外の作品をこの入口で開いたときも、作者が脚本として書くと選んだので
+      柱・ト書き・台詞で組む（下段の目安の種類は作品の種類のまま。measureKind）
+    */
+    const scriptSurface = this.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
     // 作品のメモの印を読んでおく（以後は `memoMarkersOf` が覚えを引く。設計書6.40.8）
     await this.loadMemoMarkers(document);
     panel.webview.html = buildManuscriptEditorHtml(
       createNonce(),
       panel.webview.cspSource,
-      kind,
+      scriptSurface ? "script" : kind,
       // ブラウザ版では「PDF（この話）」を隠す（作品の［PDF出力］と同じ。設計書5.8.16）
       {
         canRunProcesses: canRunProcesses(),
@@ -2574,6 +2608,8 @@ export class ManuscriptEditorProvider
           hostPlatform(),
           vscode.workspace.getConfiguration("novelai").get<unknown>("manuscriptEditor.tightenDashes")
         ),
+        // 脚本の面の印（上の列の台本の操作・役名の揃えと色・場面の札）。ほかの入口では付けない
+        ...(scriptSurface ? { scriptSurface: true } : {}),
       }
     );
     /*
@@ -4119,6 +4155,20 @@ export class ManuscriptEditorProvider
           reclaimPickerFocus("原稿エディター");
           break;
 
+        case "scriptRead":
+        case "scriptRoles":
+        case "scriptSwitch":
+        case "scriptMove":
+          // 脚本の面の入口で開いた画面にだけ答える（ほかの入口の画面はこの用件を送らない）
+          if (scriptSurface && isScriptSurfaceMessage(message)) {
+            await answerScriptSurface(message, {
+              characterNames: () => this.characterNamesOf(document),
+              post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              log: (text) => void this.logForDocument(document, text),
+            });
+          }
+          break;
+
         case "notePreview":
           // **開いたその場で組んで返す**（次に打つまで空のままにしない）
           notePreviewWanted = message.on;
@@ -4231,13 +4281,14 @@ export class ManuscriptEditorProvider
     // **いま開いている向きが最優先**（縦書きで書いている人の画面を横にしない）。
     // 前に出ているのがパネル（右の列）なら、最後に前へ出ていた原稿の向きを使う
     // （向きは入口でなく画面の見た目で見る。`writingManuscriptViewType`）。
-    // どちらも無ければ、その作品のタイプに合わせた入口で開く（設計書6.70）
+    // どちらも無ければ、その作品のタイプに合わせた入口で開く（設計書6.70）。
+    // 台本の話は、向きに関わらず脚本の面で開く（設計書6.70.3。revealViewTypeFor）
     const episodeWork = await this.registeredEpisodeWork(filePath);
-    const viewType =
-      writingManuscriptViewType() ??
-      (episodeWork
-        ? manuscriptViewTypeFor(await kindOf(episodeWork))
-        : undefined);
+    const viewType = revealViewTypeFor(
+      episodeWork ? await kindOf(episodeWork) : undefined,
+      episodeWork !== undefined,
+      writingManuscriptViewType()
+    );
     if (!viewType) {
       logForFile(
         filePath,
