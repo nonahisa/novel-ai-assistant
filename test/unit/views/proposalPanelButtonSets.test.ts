@@ -52,6 +52,9 @@ const { renderItem } = ((): { renderItem: Render } => {
   const body = [
     extractConst(html, "CONFIDENCE_LABEL"),
     extractConst(html, "STATUS_LABEL"),
+    // 直した印の行（設計書6.96.5。2026-12-06）
+    extractConst(html, "FIXED_LABEL"),
+    extractFunction(html, "renderFixedActions"),
     extractFunction(html, "escapeHtml"),
     extractFunction(html, "diffSide"),
     extractFunction(html, "renderDiff"),
@@ -126,6 +129,16 @@ function recordUpdate(extra: Record<string, unknown> = {}) {
     ...extra,
   };
 }
+
+describe("誤字脱字の、本文で直された行（灰色。2026-12-06）", () => {
+  test("［元に戻す］と［再チェック］だけで、［適用］は出ない。札は「直した」", () => {
+    const item = typoIssue({ status: "resolved", fixedMark: "text", canRecheck: true });
+    expect(buttonsOf(item)).toEqual(["元に戻す", "再チェック"]);
+    const rendered = renderItem(item);
+    expect(rendered).toContain('class="issue fixed"');
+    expect(rendered).toContain('<span class="reason">直した</span>');
+  });
+});
 
 describe("誤字脱字・推敲に出るボタン", () => {
   test("修正案があるときは、適用／見送る／今後直さない／再チェック", () => {
@@ -279,6 +292,8 @@ describe("矛盾に出るボタン", () => {
       "見送る",
       "伏線として登録",
       "再チェック",
+      // 引いた文の外や設定資料を直したら、作者が押して灰色にする（2026-12-06）
+      "直した",
     ]);
   });
 
@@ -306,7 +321,32 @@ describe("矛盾に出るボタン", () => {
       })
     );
 
-    expect(buttons).toEqual(["単話プロットを見る", "見送る"]);
+    expect(buttons).toEqual(["単話プロットを見る", "見送る", "直した"]);
+  });
+
+  test("直した印の行（灰色）は、［元に戻す］と［再チェック］だけ。札は「直した」", () => {
+    for (const mark of ["text", "author"]) {
+      const rendered = renderItem(
+        contradictionIssue({ status: "resolved", fixedMark: mark, canRecheck: true })
+      );
+      expect(buttonsOf(
+        contradictionIssue({ status: "resolved", fixedMark: mark, canRecheck: true })
+      )).toEqual(["元に戻す", "再チェック"]);
+      // 一覧から外す印（resolved）ではなく、灰色の印で描く
+      expect(rendered).toContain('class="issue contradiction fixed"');
+      expect(rendered).toContain('<span class="reason">直した</span>');
+    }
+  });
+
+  test("再チェックを出さない行の灰色は［元に戻す］だけ", () => {
+    expect(
+      buttonsOf(contradictionIssue({ status: "resolved", fixedMark: "text", canRecheck: false }))
+    ).toEqual(["元に戻す"]);
+  });
+
+  test("再チェックで解消した行（印なし）は、今までどおり一覧から外す", () => {
+    const rendered = renderItem(contradictionIssue({ status: "resolved" }));
+    expect(rendered).toContain('class="issue contradiction resolved"');
   });
 
   test("再チェック中は、この行の操作を全部止める", () => {

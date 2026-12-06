@@ -54,7 +54,11 @@ import {
   carryFindingOverEdit,
   type LineEdit,
 } from "../core/findingApply";
-import { canCheckFixedInText, isFixedInText } from "../core/findingFixedInText";
+import {
+  canCheckFixedInText,
+  isFixedInText,
+  isQuoteGoneFromText,
+} from "../core/findingFixedInText";
 import {
   recordFindingDecision,
   recordFindings,
@@ -65,6 +69,7 @@ import { refreshSceneMemoFindings, SCENE_MEMO_VIEW_TYPE } from "./sceneMemoPanel
 import { OPEN_SCENE_MEMOS_COMMAND } from "../core/sceneMemo";
 import { isCommandAllowed } from "../core/editorMode";
 import type { Finding, FindingProducer, FindingStatus } from "../models/finding";
+import { FINDING_FIXED_BY_AUTHOR_NOTE } from "../models/finding";
 // 「当てたもの」の行を、押した時点の本文で探し直す（作者の裁定 2026-10-04）
 import { locateAppliedFinding } from "../core/appliedFindings";
 // 作者が採った・退けたを、指摘を出したモデルごとに数える（設計書6.49.7）
@@ -193,6 +198,7 @@ function forView(item: ProposalViewItem): ProposalViewItem {
     // **バックアップとの違いは再チェックしない**（設計書6.99.7）。AIの指摘
     // ではなく、2つの原稿の突き合わせなので、AIに訊き直すものが無い
     canRecheck: !item.proposalId && !item.lineBlock,
+    fixedMark: fixedMarkOf(item),
   };
   if (item.lineBlock) {
     // 1行を1行へ置き換えるときだけ、違うところを塗る（字下げの違いなど）。
@@ -222,7 +228,45 @@ function contradictionForView(
   item: ContradictionViewItem
 ): ContradictionViewItem {
   // **出さないと決めた指摘だけを外す**（単話プロットの判定。設計書6.36.3）
-  return { ...item, canRecheck: item.allowRecheck !== false };
+  return {
+    ...item,
+    canRecheck: item.allowRecheck !== false,
+    fixedMark: fixedMarkOf(item),
+  };
+}
+
+/**
+ * 灰色の行の出どころ（作者の知らせ 2026-12-06。設計書6.96.5）。
+ *
+ * - `text`：引いた文が本文から無くなった（保存のたびの照らし直しが決める。置き場に書かない）
+ * - `author`：作者が［直した］を押した（作者の判断。置き場に判断の行を足す）
+ *
+ * どちらも消さずに灰色で一覧の下へ寄せ、［元に戻す］と［再チェック］を添える。
+ * 再チェックの解消（P-23）の `resolved` は印を持たないので、今までどおり一覧から外れる
+ */
+export type FixedMark = "text" | "author";
+
+export function fixedMarkOf(row: {
+  status: string;
+  fixedInText?: boolean;
+  fixedByAuthor?: boolean;
+}): FixedMark | undefined {
+  if (row.status !== "resolved") return undefined;
+  if (row.fixedByAuthor) return "author";
+  if (row.fixedInText) return "text";
+  return undefined;
+}
+
+/**
+ * 灰色の行を一覧の下へ寄せる（作者の選んだ形 2026-12-06）。**並びは安定**で、
+ * 灰色どうし・それ以外どうしの順は変えない。画面へ送る写しだけを並べ替え、
+ * 持っている配列（行の位置で引く処理がある）は動かさない
+ */
+function greyLast<T extends { fixedMark?: FixedMark }>(rows: T[]): T[] {
+  return [
+    ...rows.filter((row) => row.fixedMark === undefined),
+    ...rows.filter((row) => row.fixedMark !== undefined),
+  ];
 }
 
 /**
@@ -354,6 +398,13 @@ export interface ProposalViewItem {
    * 置き場（`findings.jsonl`）には書かない（画面の印だけ）。
    */
   fixedInText?: boolean;
+  /**
+   * 灰色の行で作者が［元に戻す］を押した印（作者の知らせ 2026-12-06。設計書6.96.5）。
+   * 原文はまだ本文に無いので、立てないと次の保存でまた灰色へ戻る。画面の印だけ
+   */
+  fixUndone?: boolean;
+  /** 画面へ送る直前に決める灰色の印（`fixedMarkOf`）。保存はしない */
+  fixedMark?: FixedMark;
   /**
    * 同じ行の別の指摘をこのパネルの［適用］／［戻す］で書き換えたとき、この指摘の
    * 原文を写し直せなかった印（設計書6.96.5。`carrySameLineFindings`）。
@@ -505,6 +556,23 @@ export interface ContradictionViewItem {
    * 判断で、こちらは「食い違いは本物だったが、もう直した」である。
    */
   status: "pending" | "dismissed" | "resolved";
+  /**
+   * 引いた文（`excerpt`）が本文から無くなったのを、保存のたびの照らし直しが見つけて
+   * 灰色にした印（作者の知らせ 2026-12-06「矛盾部分を書き換えましたが、パネルから
+   * 消えません」。設計書6.96.5）。`ProposalViewItem.fixedInText` と同じ扱いで、
+   * いまの本文で決まる状態（引用が戻れば未処理へ戻す）。置き場には書かない
+   */
+  fixedInText?: boolean;
+  /**
+   * 作者が［直した］を押した印（設計書6.96.5）。**作者の判断**なので置き場へ判断の行
+   * （`accepted`＋`FINDING_FIXED_BY_AUTHOR_NOTE`）を足し、照らし直しでも検知の
+   * やり直しでも戻さない（実装ルール2）。戻すのは［元に戻す］と再チェックの「まだ当てはまる」だけ
+   */
+  fixedByAuthor?: boolean;
+  /** `ProposalViewItem.fixUndone` と同じ */
+  fixUndone?: boolean;
+  /** 画面へ送る直前に決める灰色の印（`fixedMarkOf`）。保存はしない */
+  fixedMark?: FixedMark;
   /**
    * 再チェックした結果（P-23）。誤字脱字側の `recheckNote` と同じもので、
    * 画面でも同じ `.recheck-note` に出す
@@ -676,13 +744,17 @@ interface RecheckTarget {
   fileName: string;
   line: number;
   /**
-   * **ここへ書き込むのは `"resolved"` だけ。** 誤字脱字側の広い型で
-   * 受けているので「適用済み」なども入れられてしまうが、立てない
-   * （矛盾には適用という道が無い）。
+   * **ここへ書き込むのは `"resolved"` と、灰色の行を戻す `"pending"` だけ。**
+   * 誤字脱字側の広い型で受けているので「適用済み」なども入れられてしまうが、
+   * 立てない（矛盾には適用という道が無い）。
    */
   status: ProposalViewItem["status"];
   recheckNote?: string;
   busy?: boolean;
+  /** 灰色の印（設計書6.96.5。2026-12-06）。再チェックの結末で外す */
+  fixedInText?: boolean;
+  fixedByAuthor?: boolean;
+  fixUndone?: boolean;
 }
 
 /**
@@ -909,6 +981,10 @@ type IncomingMessage =
   | { type: "askNotation"; id: string }
   /** 作者が本文を手で書き直したあと、その指摘が解消したかを確かめる */
   | { type: "recheck"; id: string }
+  /** ［直した］——作者が自分で直したと印を付ける（矛盾・逸脱。2026-12-06） */
+  | { type: "markFixed"; id: string }
+  /** 灰色の行の［元に戻す］（2026-12-06） */
+  | { type: "unmarkFixed"; id: string }
   /**
    * まとめて適用する。
    *
@@ -1102,7 +1178,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * **照らせたときだけ付ける**（読めなかった・空に見えた・まだ照らしていない
    * 行は、次の知らせで照らす）
    */
-  private fixCheckStamps = new WeakMap<ProposalViewItem, FixCheckStamp>();
+  private fixCheckStamps = new WeakMap<
+    ProposalViewItem | ContradictionViewItem,
+    FixCheckStamp
+  >();
+  /**
+   * 照らし直しで、引いた文が本文に在ると一度でも確かめた矛盾の行（設計書6.96.5）。
+   * 検知の段で引用を本文と照らしていない行（事実の照合は資料の書き方を引くことがある）は、
+   * ここに入るまで灰色にしない——作者が触っていないのに、最初の保存で灰色になるのを防ぐ
+   */
+  private quoteSeenInText = new WeakSet<ContradictionViewItem>();
 
   /**
    * @param ai 再チェック（P-23）で使う。**渡されなければ
@@ -1695,31 +1780,53 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       path.normalizeForComparison(work.folderPath)
     ) ?? { all: 0, files: new Map<string, number>() };
 
-    const byFile = new Map<string, ProposalViewItem[]>();
-    for (const bucket of entry.categories.values()) {
-      for (const row of bucket.items) {
-        if (!isFixCheckTarget(row)) continue;
-        const fileKey = path.normalizeForComparison(row.filePath);
-        // 照らし終えたあと、そのファイルの知らせが来ていない行は飛ばす
-        const stamp = this.fixCheckStamps.get(row);
-        if (
-          stamp &&
+    /*
+      **矛盾・逸脱の行も照らす**（作者の知らせ 2026-12-06「矛盾部分を書き換えましたが、
+      パネルから消えません」）。置き換えの行は原文、矛盾の行は引いた文（`excerpt`）で照らす
+    */
+    const byFile = new Map<
+      string,
+      { items: ProposalViewItem[]; contradictions: ContradictionViewItem[] }
+    >();
+    const isFresh = (
+      row: ProposalViewItem | ContradictionViewItem,
+      quote: string
+    ): boolean => {
+      const fileKey = path.normalizeForComparison(row.filePath);
+      // 照らし終えたあと、そのファイルの知らせが来ていない行は飛ばす
+      const stamp = this.fixCheckStamps.get(row);
+      return Boolean(
+        stamp &&
           stamp.all === generations.all &&
           stamp.file === (generations.files.get(fileKey) ?? 0) &&
           stamp.line === row.line &&
-          stamp.original === row.original
-        ) {
-          continue;
-        }
-        const rows = byFile.get(fileKey);
-        if (rows) rows.push(row);
-        else byFile.set(fileKey, [row]);
+          stamp.original === quote
+      );
+    };
+    const groupOf = (filePath: string) => {
+      const fileKey = path.normalizeForComparison(filePath);
+      let group = byFile.get(fileKey);
+      if (!group) {
+        group = { items: [], contradictions: [] };
+        byFile.set(fileKey, group);
+      }
+      return group;
+    };
+    for (const bucket of entry.categories.values()) {
+      for (const row of bucket.items) {
+        if (!isFixCheckTarget(row) || isFresh(row, row.original)) continue;
+        groupOf(row.filePath).items.push(row);
+      }
+      for (const row of bucket.contradictions) {
+        if (!isContradictionFixCheckTarget(row) || isFresh(row, row.excerpt)) continue;
+        groupOf(row.filePath).contradictions.push(row);
       }
     }
 
     let changed = false;
-    for (const [fileKey, rows] of byFile) {
-      const filePath = rows[0].filePath;
+    for (const [fileKey, group] of byFile) {
+      const rows = group.items;
+      const filePath = (rows[0] ?? group.contradictions[0]).filePath;
       // **読む前に番号を控える。** 読んでいる間に届いた知らせは、次の回で照らす
       const all = generations.all;
       const file = generations.files.get(fileKey) ?? 0;
@@ -1754,6 +1861,26 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           row.statusDetail = undefined;
           changed = true;
         }
+      }
+      for (const row of group.contradictions) {
+        if (!isContradictionFixCheckTarget(row)) continue;
+        const gone = isQuoteGoneFromText(text, row.excerpt, row.line);
+        this.fixCheckStamps.set(row, { all, file, line: row.line, original: row.excerpt });
+        if (!gone) {
+          this.quoteSeenInText.add(row);
+          if (row.status === "resolved") {
+            row.status = "pending";
+            row.fixedInText = undefined;
+            changed = true;
+          }
+          continue;
+        }
+        if (row.status === "resolved") continue;
+        // 引用を本文と照らしてから並べた行か、照らし直しで一度は本文に在った行だけ
+        if (!quoteCheckedAtDetection(row) && !this.quoteSeenInText.has(row)) continue;
+        row.status = "resolved";
+        row.fixedInText = true;
+        changed = true;
       }
     }
     if (changed) this.postItems();
@@ -3062,8 +3189,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       items: updateMode
         ? this.recordUpdates
         : contradictionMode
-          ? this.contradictions.map(contradictionForView)
-          : this.items.map(forView),
+          ? greyLast(this.contradictions.map(contradictionForView))
+          : greyLast(this.items.map(forView)),
       // 設定資料の更新は、まとめて反映できる（1件ずつだと19話ぶんで手が止まる）
       // **バックアップとの違いには出さない**（設計書6.99.7）。1か所ずつ選ぶもの
       // **異字同訓にも出さない**（設計書6.9.4）。報告は「一つの参考」で、作者の
@@ -3130,6 +3257,49 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       suggestion: describeContradiction(item),
     });
     await this.rememberDecision(work, item, "dismissed");
+  }
+
+  /**
+   * ［直した］——作者が自分で直したと印を付ける（作者の選んだ形 2026-12-06。設計書6.96.5）。
+   *
+   * 矛盾・逸脱は、設定資料の側や引いた文の外を直すと、引いた文が本文に残って
+   * 照らし直しでは灰色にならない。直したかどうかは作者にしか分からないので、作者が
+   * 押して灰色にする。**作者の判断なので置き場へ判断の行を足す**（`accepted`＋
+   * `FINDING_FIXED_BY_AUTHOR_NOTE`）。照らし直しと検知のやり直しはこの印を戻さない
+   */
+  private async markFixed(id: string): Promise<void> {
+    const row = this.contradictions.find((entry) => entry.id === id);
+    if (!row || !this.work || row.busy) return;
+    if (row.status !== "pending") return;
+    const work = this.work;
+    row.status = "resolved";
+    row.fixedByAuthor = true;
+    row.fixedInText = undefined;
+    row.fixUndone = undefined;
+    this.postItems();
+    await this.rememberDecision(work, row, "accepted", FINDING_FIXED_BY_AUTHOR_NOTE);
+  }
+
+  /**
+   * 灰色の行の［元に戻す］（作者の選んだ形 2026-12-06。設計書6.96.5）。
+   *
+   * - 作者の［直した］：置き場へ「戻した」（`pending`）の行を足す（適用の［戻す］と同じ打ち消し方）
+   * - 照らし直しの灰色：引いた文はまだ本文に無いので、`fixUndone` を立てて次の保存で
+   *   また灰色へ戻らないようにする。置き場には書かない（灰色にしたときも書いていない）
+   */
+  private async unmarkFixed(id: string): Promise<void> {
+    if (!this.work) return;
+    const work = this.work;
+    const contradiction = this.contradictions.find((entry) => entry.id === id);
+    const row = contradiction ?? this.items.find((entry) => entry.id === id);
+    if (!row || row.busy || fixedMarkOf(row) === undefined) return;
+    const byAuthor = contradiction?.fixedByAuthor === true;
+    row.status = "pending";
+    row.fixedInText = undefined;
+    if (contradiction) contradiction.fixedByAuthor = undefined;
+    if (!byAuthor) row.fixUndone = true;
+    this.postItems();
+    if (byAuthor) await this.rememberDecision(work, row, "pending");
   }
 
   /**
@@ -3324,7 +3494,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    */
   private async receive(message: IncomingMessage): Promise<void> {
     const decides =
-      message.type === "apply" || message.type === "dismiss" || message.type === "applyAll";
+      message.type === "apply" ||
+      message.type === "dismiss" ||
+      message.type === "applyAll" ||
+      message.type === "markFixed";
     const work = this.work;
     const category = this.category;
     const before = decides && work ? this.remainingIn(work, category) : 0;
@@ -3373,6 +3546,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         return;
       case "recheck":
         await this.recheckIssue(message.id);
+        return;
+      case "markFixed":
+        await this.markFixed(message.id);
+        return;
+      case "unmarkFixed":
+        await this.unmarkFixed(message.id);
         return;
       case "applyAll":
         await this.applyVisible(message.drops);
@@ -4526,6 +4705,14 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 有料のAIのときだけなので、そちらに任せると無料の手元のAIは素通りする
     if (!(await confirmLocalAiDestination(resolved.provider.id))) return;
 
+    /*
+      **作者が［直した］を押した行は、引いた文が残っていても AI に見直させる**
+      （作者の選んだ形 2026-12-06「押したときだけ AI に、まだ矛盾しているかを見直させる」）。
+      引いた文の外や設定資料の側を直した作者に「本文がまだ変わっていません」と返しても、
+      押した意味にならない。照らし直しの灰色は引いた文がもう無いので、今までの道のまま
+    */
+    const force = target.fixedByAuthor === true;
+
     // **プロバイダとモデルの組で覚える。** 同じモデル名を持つ別のAIへ
     // 割当が変わったとき、モデル名だけでは切り替わりを見落とす
     const paidKey = `${resolved.provider.id}:${resolved.model}`;
@@ -4536,11 +4723,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         model: resolved.model,
         calls: 1,
         sends: "指摘1件の箇所の前後と、元の指摘",
-        more: [
-          "本文が書き直されていれば、その1件についてAIへ1回だけ問い合わせます。",
-          "書き直されていなければ、AIは呼びません。",
-          "（この確認は、このパネルで一度だけです）",
-        ],
+        more: force
+          ? [
+              "その1件についてAIへ1回だけ問い合わせます。",
+              "（この確認は、このパネルで一度だけです）",
+            ]
+          : [
+              "本文が書き直されていれば、その1件についてAIへ1回だけ問い合わせます。",
+              "書き直されていなければ、AIは呼びません。",
+              "（この確認は、このパネルで一度だけです）",
+            ],
       });
       if (!ok) return;
       this.paidConfirmedFor = paidKey;
@@ -4564,6 +4756,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         fileName: target.fileName,
         content: file.text,
         item,
+        force,
       });
       await this.applyRecheckOutcome(target, outcome, work, log);
     } finally {
@@ -4613,13 +4806,33 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
 
     if (outcome.kind === "unresolved") {
+      /*
+        **灰色の行で「まだ当てはまる」なら、未処理へ戻す**（作者の選んだ形 2026-12-06）。
+        作者が押して訊いた答えなので、［直した］の判断も打ち消す（置き場へ「戻した」の行）。
+        照らし直しの灰色は引いた文がまだ無いので、次の保存で灰色へ戻らない印を立てる
+      */
+      const wasGrey = fixedMarkOf(target) !== undefined;
+      const byAuthor = target.fixedByAuthor === true;
+      if (wasGrey) {
+        target.status = "pending";
+        target.fixedInText = undefined;
+        target.fixedByAuthor = undefined;
+        if (!byAuthor) target.fixUndone = true;
+      }
       this.noteRecheck(target, note);
+      const row = this.contradictions.find((entry) => entry === target);
+      if (byAuthor && row) await this.rememberDecision(work, row, "pending");
       return;
     }
 
     // 解消。**一覧から外すのはこの1件だけ**で、本文には何も書かない
+    // ［直した］で既に「採った」に数えてあるなら、二重に数えない
+    const countedAlready = target.fixedByAuthor === true;
     target.status = "resolved";
     target.recheckNote = note;
+    // 灰色の印を外す（印の無い `resolved` は、再チェックの解消として一覧から外れる）
+    target.fixedInText = undefined;
+    target.fixedByAuthor = undefined;
     this.postItems();
     notifyDone(
       `解消を確認しました（${target.fileName} ${target.line}行目）。` +
@@ -4643,7 +4856,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const row = [...this.items, ...this.contradictions].find(
       (entry) => entry === target
     );
-    if (row) await this.countVerdict(work, row, "accepted");
+    if (row && !countedAlready) await this.countVerdict(work, row, "accepted");
   }
 
   /** 再チェックの結果を書き添える（状態は変えない） */
@@ -4894,11 +5107,45 @@ function isFixCheckTarget(row: ProposalViewItem): boolean {
   if (row.busy || row.proposalId || row.lineBlock) return false;
   // パネルの書き換えで原文が消えた行は、作者が直したのではない（6.96.5）
   if (row.originalBrokenByApply) return false;
+  // 作者が灰色を［元に戻す］した行は、作者の判断を照らし直しで覆さない（2026-12-06）
+  if (row.fixUndone) return false;
   // **印でなく状態で分ける。** 外した行へ校正・メモパネルの［直す］が届くと、
   // ［適用］の道が「当て損ね」に戻す（印は立ったまま）。印で分けると、その行は
   // 二度と照らされず、赤い行のまま残りの件数に数えられ続ける
   if (row.status === "resolved") return row.fixedInText === true;
   return row.status === "pending" || row.status === "failed";
+}
+
+/**
+ * 本文で直されたかを照らす矛盾・逸脱の行か（作者の知らせ 2026-12-06。設計書6.96.5）。
+ *
+ * - 未処理の行と、照らし直しが灰色にした行だけ。見送り・再チェックの解消・作者の［直した］は
+ *   作者の操作の結末なので触らない（実装ルール2）
+ * - 本文の行を持たない行（場所の資料を開く行）と、場所の位置関係の機械照合の行は外す。
+ *   引いているのは資料の関係で、本文の引用ではない
+ * - 単話プロットの判定（`ep:`）は本文でなく単話プロットを引くので外す
+ * - 再チェックの最中の行は、その結末を待つ
+ */
+function isContradictionFixCheckTarget(row: ContradictionViewItem): boolean {
+  if (row.busy || row.recordLink || isLocationCheckRow(row)) return false;
+  if (row.id.startsWith("ep:")) return false;
+  if (row.fixUndone || row.fixedByAuthor) return false;
+  if (row.status === "resolved") return row.fixedInText === true;
+  return row.status === "pending";
+}
+
+/**
+ * 並べる前に、引いた文が本文に在ると確かめてある行か。
+ *
+ * 矛盾（`c:`）と逸脱（`d:`）は検知の段で引用を本文と照らして落としている
+ * （`contradictionValidation`・`deviationValidation` の `excerpt_not_found`）。置き場から
+ * 戻した行（`findingId`）は開くときの探し直し（`locateFindings`）を通っている。
+ * それ以外（事実の照合など）は、照らし直しで一度は在ったと分かるまで灰色にしない
+ */
+function quoteCheckedAtDetection(row: ContradictionViewItem): boolean {
+  return (
+    row.findingId !== undefined || row.id.startsWith("c:") || row.id.startsWith("d:")
+  );
 }
 
 /**

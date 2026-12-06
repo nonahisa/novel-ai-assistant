@@ -84,6 +84,7 @@ import type {
   ProposalViewItem,
 } from "../../../src/features/proposalPanel";
 import type { Finding, FindingDecision } from "../../../src/models/finding";
+import { FINDING_FIXED_BY_AUTHOR_NOTE } from "../../../src/models/finding";
 import type { WorkEntry } from "../../../src/models/types";
 
 const work: WorkEntry = {
@@ -387,6 +388,73 @@ describe("戻す先は、記録したときの分類名で決まる", () => {
       textSays: "黙って帰る",
       note: "12〜18行",
     });
+  });
+
+  /** 灰色の行の［再チェック］を開き直したあとも押せるように（2026-12-06。設計書6.96.5） */
+  test("左右の中身が残っている矛盾は、再チェックを出せる形で戻る（事実の照合は出さない）", async () => {
+    const compared = {
+      leftLabel: "設定では",
+      left: "必ず振り返る",
+      rightLabel: "本文では",
+      right: "振り返らなかった",
+      note: "",
+    };
+    await seed([
+      finding({ id: "f20", category: "contradiction", label: "矛盾", target: "", suggestion: "", compared }),
+      finding({
+        id: "f21",
+        category: "contradiction",
+        label: "矛盾（事実の照合）",
+        target: "",
+        suggestion: "",
+        compared,
+      }),
+    ]);
+    const restored: Restored[] = [];
+
+    await primeSavedFindings(work, fakePanel(restored));
+
+    const byCategory = new Map(restored.map((entry) => [entry.category, entry]));
+    expect(byCategory.get("矛盾")?.contradictions[0].allowRecheck).toBeUndefined();
+    expect(byCategory.get("矛盾（事実の照合）")?.contradictions[0].allowRecheck).toBe(false);
+  });
+
+  /** 作者の［直した］は判断の行（採った＋覚え書き）で残る。灰色のまま戻して［元に戻す］を押せるようにする */
+  test("［直した］を押した矛盾は、引いた文が本文から消えていても灰色で戻る", async () => {
+    await seed([
+      finding({ id: "f22", category: "contradiction", label: "矛盾", target: "", suggestion: "" }),
+      { findingId: "f22", time: daysAgo(0), status: "accepted", note: FINDING_FIXED_BY_AUTHOR_NOTE },
+    ]);
+    text = "　まるごと書き直した話。";
+    const restored: Restored[] = [];
+
+    expect(await primeSavedFindings(work, fakePanel(restored))).toBe(1);
+    expect(restored[0].contradictions[0]).toMatchObject({
+      id: "f22",
+      status: "resolved",
+      fixedByAuthor: true,
+      line: 3,
+    });
+  });
+
+  test("［直した］でない「採った」（パネルの［適用］など）は戻らない", async () => {
+    await seed([
+      finding({ id: "f23", category: "contradiction", label: "矛盾", target: "", suggestion: "" }),
+      { findingId: "f23", time: daysAgo(0), status: "accepted", note: "" },
+    ]);
+    const restored: Restored[] = [];
+
+    expect(await primeSavedFindings(work, fakePanel(restored))).toBe(0);
+  });
+
+  test("［直した］を押したのが期限より前なら戻らない", async () => {
+    await seed([
+      finding({ id: "f24", category: "contradiction", label: "矛盾", target: "", suggestion: "", time: daysAgo(6) }),
+      { findingId: "f24", time: daysAgo(5), status: "accepted", note: FINDING_FIXED_BY_AUTHOR_NOTE },
+    ]);
+    const restored: Restored[] = [];
+
+    expect(await primeSavedFindings(work, fakePanel(restored))).toBe(0);
   });
 
   test("分類名の無い古い記録も、種類から決めて戻す", async () => {

@@ -29,6 +29,11 @@
 export interface ProposalLike {
   id: string;
   status: string;
+  /**
+   * 作者が提案パネルで［直した］を押した印（2026-12-06。設計書6.96.5）。`resolved` でも
+   * 作者の判断なので、同じ指摘がまた届いても未処理へ戻さない（`mergeProposals`）
+   */
+  fixedByAuthor?: boolean;
 }
 
 /**
@@ -91,7 +96,8 @@ export function contentKeyOf(
  * 「本文が元へ戻った証拠」と読んで未処理へ戻す。
  *
  * **`applied`・`dismissed` は戻さない。** 適用も「今後直さない」も
- * 作者が決めたことで、本文がどう動いても覆す筋合いがない。
+ * 作者が決めたことで、本文がどう動いても覆す筋合いがない。作者が［直した］を
+ * 押した `resolved`（`fixedByAuthor`）も同じ理由で戻さない。
  *
  * @param existing いま持っているもの（作者の判断が入っている）
  * @param incoming 今回の検知結果
@@ -106,7 +112,7 @@ export function mergeProposals<T extends ProposalLike & ProposalContent>(
   // 見送り済み）は戻さないので、はじめから入れない
   const resolvedByKey = new Map<string, number>();
   merged.forEach((item, index) => {
-    if (item.status !== "resolved") return;
+    if (item.status !== "resolved" || item.fixedByAuthor) return;
     const key = contentKeyOf(item);
     if (key === undefined || resolvedByKey.has(key)) return;
     resolvedByKey.set(key, index);
@@ -126,7 +132,11 @@ export function mergeProposals<T extends ProposalLike & ProposalContent>(
       // 同じ直しをもう一度当てにいくことになる
       if (merged[at].status === "pending") {
         merged[at] = item;
-      } else if (merged[at].status === "resolved" && key !== undefined) {
+      } else if (
+        merged[at].status === "resolved" &&
+        !merged[at].fixedByAuthor &&
+        key !== undefined
+      ) {
         // **鍵を作れるものだけ戻す。** 矛盾のように置き換える文字列を
         // 持たないものは、届いたことが「本文が元へ戻った」証拠にならない
         revive(at, item);
@@ -188,13 +198,24 @@ export function foldSameFindings<T extends ProposalLike>(
 ): { existing: T[]; incoming: T[] } {
   // 既にある「まだ手を付けていない」行だけを引けるようにする
   const pendingByIdentity = new Map<string, string>();
+  /*
+    作者が［直した］を押した行（2026-12-06。設計書6.96.5）。同じ指摘が番号を変えて
+    また届いても、届いたほうを捨てる——並べると、灰色の隣に同じ指摘が未処理で出る
+  */
+  const authorFixedByIdentity = new Map<string, string>();
   for (const item of existing) {
+    if (item.status === "resolved" && item.fixedByAuthor) {
+      for (const identity of identitiesOf(item)) {
+        if (!authorFixedByIdentity.has(identity)) authorFixedByIdentity.set(identity, item.id);
+      }
+      continue;
+    }
     if (item.status !== "pending") continue;
     for (const identity of identitiesOf(item)) {
       if (!pendingByIdentity.has(identity)) pendingByIdentity.set(identity, item.id);
     }
   }
-  if (pendingByIdentity.size === 0) {
+  if (pendingByIdentity.size === 0 && authorFixedByIdentity.size === 0) {
     return { existing: [...existing], incoming: [...incoming] };
   }
 
@@ -202,6 +223,11 @@ export function foldSameFindings<T extends ProposalLike>(
   const dropExisting = new Set<string>();
   const keptIncoming: T[] = [];
   for (const item of incoming) {
+    const fixedTwin = identitiesOf(item)
+      .map((identity) => authorFixedByIdentity.get(identity))
+      .find((id) => id !== undefined);
+    // 番号まで同じなら `mergeProposals` が作者の印を残す
+    if (fixedTwin !== undefined && fixedTwin !== item.id) continue;
     let twin: string | undefined;
     for (const identity of identitiesOf(item)) {
       twin = pendingByIdentity.get(identity);
