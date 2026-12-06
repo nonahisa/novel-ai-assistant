@@ -4,10 +4,14 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
+  noteTocEntries,
   parseNoteBlocks,
   type NoteBlock,
+  type NoteTocEntry,
 } from "./noteMarkdown";
 import type { MemoMarkers } from "./memoMarkers";
+import type { NoteCardInfo } from "./noteCardInfo";
+import { noteCardShape, type NoteCardKind } from "./noteSurface";
 
 /**
  * 「noteに貼ったときの見た目」を組む（設計書6.69）。
@@ -38,14 +42,51 @@ import type { MemoMarkers } from "./memoMarkers";
 /** 文言の定義は `noteMarkdown.ts` に置く（貼るときの知らせと同じ言葉を使う） */
 export { NOTE_UNSUPPORTED } from "./noteMarkdown";
 
-export function renderNotePreview(text: string, markers?: MemoMarkers): string {
-  return parseNoteBlocks(text, markers).map(renderBlock).join("");
+/**
+ * 入口「原稿（note）」で開いたときだけ渡す、見せ方の足し（作者の決定 2026-12-06。設計書6.69）。
+ *
+ * **渡さなければ、今までどおりの組み方**（SNS記事の［貼り付け後］）。目次の箱・カード・
+ * 本物の画像の見た目（CSS）は note の入口の画面にしか無いので、ほかの入口では作らない。
+ */
+export interface NotePreviewSurface {
+  /** 本文の画像の道 → 画面で読める場所。作品フォルダーの外・見つからないものは undefined */
+  imageUri(src: string): string | undefined;
+  /** 取ってある題名と絵（設定で入れたときだけ。無ければ URL の形だけで描く） */
+  cardInfo(url: string): NoteCardInfo | undefined;
 }
 
-function renderBlock(block: NoteBlock): string {
+/** カード・画像・目次に添える一言（note でどうするか）。言葉の定義はここだけ */
+export const NOTE_SURFACE_TIPS = {
+  image: "画像は貼り付けでは入りません。note ではこの位置へアップロードします",
+  toc: "note へ貼るときは、この位置で note の［＋］→［目次］を押してください",
+  card: "note で URL を打って Enter を押すとカードになります",
+} as const;
+
+export function renderNotePreview(
+  text: string,
+  markers?: MemoMarkers,
+  surface?: NotePreviewSurface
+): string {
+  const blocks = parseNoteBlocks(text, markers);
+  // 目次は見出しから組む。目印の行が無ければ使わないので、あるときだけ組む
+  const toc = surface && blocks.some((block) => block.kind === "toc") ? noteTocEntries(blocks) : [];
+  return blocks.map((block) => renderBlock(block, surface, toc)).join("");
+}
+
+function renderBlock(
+  block: NoteBlock,
+  surface: NotePreviewSurface | undefined,
+  toc: readonly NoteTocEntry[]
+): string {
   const warn = new Set<string>();
 
   switch (block.kind) {
+    case "toc":
+      if (!surface) {
+        // note の入口でないときは、今までどおり書いたままの字で見せる
+        return wrap("p", "note-p", renderInline(block.raw.join(""), warn), warn);
+      }
+      return renderToc(toc);
     case "empty":
       // noteでは空行がそのまま間隔になる。詰めると読み味が変わる
       return '<p class="note-empty"></p>';
@@ -99,7 +140,22 @@ function renderBlock(block: NoteBlock): string {
         block.lines.join("\n")
       )}</code></pre>`;
 
-    case "image":
+    case "image": {
+      /*
+        **note の入口では、作品フォルダーの中の画像をそのまま見せる**（作者の決定
+        2026-12-06）。見せられない画像（外・http・見つからない）は、今までどおりの枠
+      */
+      const uri = surface?.imageUri(block.src);
+      if (uri !== undefined) {
+        const caption = block.alt ? `<figcaption>${escapeHtml(block.alt)}</figcaption>` : "";
+        return (
+          '<figure class="note-figure">' +
+          `<img class="note-img" src="${escapeHtml(uri)}" alt="${escapeHtml(block.alt)}">` +
+          caption +
+          `<span class="note-tip">${escapeHtml(NOTE_SURFACE_TIPS.image)}</span>` +
+          "</figure>"
+        );
+      }
       // **貼り付けでは入らない。** 入る場所だけを、ここに見せておく
       warn.add(NOTE_UNSUPPORTED.image);
       return wrap(
@@ -108,17 +164,21 @@ function renderBlock(block: NoteBlock): string {
         escapeHtml(imageLabel(block.alt, block.src)),
         warn
       );
+    }
 
     case "embed":
       /*
         **これは「できない」の印ではない。** URLだけの行はnoteが
         埋め込みカードにしてくれる——そうなると分かっていないと、
-        作者は自分で説明文を書き足してしまい、埋め込みが消える
+        作者は自分で説明文を書き足してしまい、埋め込みが消える。
+        **カードになるのは note で URL を打って Enter を押したとき**で、貼り込みでは
+        ならない（2026-12-06、投稿ヘルパーが作者の Chrome で確かめた）
       */
+      if (surface) return renderCard(block.url, surface.cardInfo(block.url));
       return (
         '<p class="note-p note-embed">' +
         `<span class="note-link">${escapeHtml(block.url)}</span>` +
-        '<span class="note-embed-label">埋め込みカードになります</span>' +
+        `<span class="note-embed-label">${escapeHtml(NOTE_SURFACE_TIPS.card)}</span>` +
         "</p>"
       );
 
@@ -127,6 +187,68 @@ function renderBlock(block: NoteBlock): string {
       return wrap("p", "note-p", inner, warn);
     }
   }
+}
+
+/**
+ * 目次の箱（目印の行の位置）。見出しが1つも無くても箱と案内は出す
+ * ——目印を置いたのに何も出ないと、読み落としたのか壊れたのか分からない
+ */
+function renderToc(entries: readonly NoteTocEntry[]): string {
+  const items = entries
+    .map((entry) => `<li class="note-toc-h${entry.level}">${escapeHtml(entry.text)}</li>`)
+    .join("");
+  const list = items
+    ? `<ul class="note-toc-list">${items}</ul>`
+    : '<p class="note-toc-empty">見出しがまだありません</p>';
+  return (
+    '<div class="note-toc">' +
+    '<div class="note-toc-title">目次</div>' +
+    list +
+    `<span class="note-tip">${escapeHtml(NOTE_SURFACE_TIPS.toc)}</span>` +
+    "</div>"
+  );
+}
+
+/** カードの絵の所に置く印（絵を取っていないとき） */
+const CARD_MARKS: Record<NoteCardKind, string> = {
+  x: "𝕏",
+  youtube: "▶",
+  note: "n",
+  other: "↗",
+};
+
+/** 取っていないときのカードの題（URL の形から言えることだけ） */
+const CARD_TITLES: Record<NoteCardKind, string> = {
+  x: "X の投稿",
+  youtube: "動画の埋め込み",
+  note: "note の記事",
+  other: "リンクのカード",
+};
+
+/**
+ * 埋め込みカード（URL の形で X・YouTube・note の記事・そのほかを分ける）。
+ *
+ * **字はすべて escapeHtml を通す。** 取ってきた題名は外のサイトの字で、
+ * HTML として読ませると画面に何でも差し込めてしまう。
+ */
+function renderCard(url: string, info: NoteCardInfo | undefined): string {
+  const shape = noteCardShape(url);
+  const title = info?.title ?? CARD_TITLES[shape.kind];
+  const thumb = info?.image
+    ? `<img class="note-card-img" src="${escapeHtml(info.image)}" alt="">`
+    : `<span class="note-card-mark">${escapeHtml(CARD_MARKS[shape.kind])}</span>`;
+  const site =
+    shape.kind === "x" && shape.handle ? `@${shape.handle} ・ ${shape.site}` : shape.site;
+  return (
+    `<div class="note-card note-card-${shape.kind}">` +
+    `<div class="note-card-thumb">${thumb}</div>` +
+    '<div class="note-card-meta">' +
+    `<div class="note-card-site">${escapeHtml(site)}</div>` +
+    `<div class="note-card-title">${escapeHtml(title)}</div>` +
+    `<div class="note-card-url">${escapeHtml(url)}</div>` +
+    "</div></div>" +
+    `<span class="note-tip">${escapeHtml(NOTE_SURFACE_TIPS.card)}</span>`
+  );
 }
 
 /**

@@ -1,0 +1,350 @@
+// `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
+import * as path from "./pathText";
+
+/**
+ * 入口「原稿（note）」（作者の決定 2026-12-06。設計書6.69）の決まりのうち、
+ * 画面にも拡張機能の側にも写さずに、ここ1か所で持つもの。
+ *
+ * - 埋め込みカードの形（URL の形だけで見分ける。外へ問い合わせない）
+ * - 本文の画像の道（作品フォルダーの中だけを表示する）
+ * - 上の列のボタンが入れる Markdown の記法
+ *
+ * VS Code API には依存しない（純粋関数）。
+ */
+
+/* ── 埋め込みカードの形 ───────────────────────── */
+
+export type NoteCardKind = "x" | "youtube" | "note" | "other";
+
+export interface NoteCardShape {
+  kind: NoteCardKind;
+  /** カードに出すサイトの名前（X・YouTube・note、そのほかはホスト名） */
+  site: string;
+  /** X の投稿の主（URL の最初の段）。分からなければ無い */
+  handle?: string;
+  url: string;
+}
+
+const X_HOSTS = new Set(["x.com", "twitter.com", "mobile.twitter.com", "mobile.x.com"]);
+const YOUTUBE_HOSTS = new Set(["youtube.com", "m.youtube.com", "music.youtube.com", "youtu.be"]);
+const NOTE_HOSTS = new Set(["note.com"]);
+/** X の URL の最初の段のうち、人の名前ではないもの */
+const X_RESERVED = new Set(["i", "home", "search", "intent", "share", "hashtag", "explore"]);
+
+/**
+ * URL の形から、どのカードで見せるかを決める。
+ *
+ * **ホスト名は完全一致で見る**（`www.` だけ外す）。前方・後方の一致で見ると、
+ * `note.com.evil.example` や `fakeyoutube.com` を取り違える。
+ * 読めない URL は「そのほか」で、サイトの名前は URL のまま。
+ */
+export function noteCardShape(url: string): NoteCardShape {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return { kind: "other", site: url, url };
+  }
+  const host = parsed.hostname.toLowerCase().replace(/^www\./, "");
+  const segments = parsed.pathname.split("/").filter((part) => part !== "");
+  if (X_HOSTS.has(host)) {
+    const first = segments[0];
+    const handle = first && !X_RESERVED.has(first.toLowerCase()) ? first : undefined;
+    return { kind: "x", site: "x.com", url, ...(handle ? { handle } : {}) };
+  }
+  if (YOUTUBE_HOSTS.has(host)) return { kind: "youtube", site: "YouTube", url };
+  // note の記事は /<人>/n/<記事> の形。それ以外の note のページ（人の頁など）はそのほか
+  if (NOTE_HOSTS.has(host) && segments.length >= 3 && segments[1] === "n") {
+    return { kind: "note", site: "note", url };
+  }
+  return { kind: "other", site: host || url, url };
+}
+
+/* ── 本文の画像の道 ───────────────────────────── */
+
+/** 表示してよい画像の拡張子（note へアップロードできる形に寄せる） */
+const IMAGE_EXTENSIONS = new Set([".png", ".jpg", ".jpeg", ".gif", ".webp", ".avif", ".bmp", ".svg"]);
+/** 仕組みの名前（2文字以上。`C:` のドライブ文字と見分ける） */
+const SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]+:/;
+
+/**
+ * `![説明](道)` の道を、表示する画像のファイルの場所へ解く。表示しないなら undefined。
+ *
+ * **作品フォルダーの中の画像だけ**（作者の決定 2026-12-06）。外のファイルを画面へ
+ * 出せるようにすると、原稿に書いた道ひとつで手元のどのファイルでも開けてしまう。
+ * http・data・file などの仕組みが付いたものは、今までどおり枠だけにする
+ * （画面から外へ問い合わせない）。
+ *
+ * - 道は原稿のある場所から相対で解く（Markdown のふつうの読み方）
+ * - `%E7%8C%AB` のような符号は解く。`"題"` が付いていれば外す
+ *
+ * @param documentPath 原稿のファイルの場所
+ * @param workFolder 作品フォルダー。分からなければ undefined（何も表示しない）
+ */
+export function resolveNoteImagePath(
+  documentPath: string,
+  src: string,
+  workFolder: string | undefined
+): string | undefined {
+  if (!workFolder) return undefined;
+  let target = src.trim();
+  // ![説明](道 "題") の題を外す
+  const titled = /^(.*?)\s+(?:"[^"]*"|'[^']*')$/.exec(target);
+  if (titled) target = titled[1];
+  // <道> の形（空白を含む道の書き方）
+  if (target.startsWith("<") && target.endsWith(">")) target = target.slice(1, -1);
+  if (!target || SCHEME.test(target) || target.startsWith("//")) return undefined;
+  try {
+    target = decodeURIComponent(target);
+  } catch {
+    // 解けない % はそのまま（ファイル名に % があることもある）
+  }
+  if (!IMAGE_EXTENSIONS.has(path.extname(target).toLowerCase())) return undefined;
+  const resolved = path.isAbsolute(target)
+    ? path.normalize(target)
+    : path.join(path.dirname(documentPath), target);
+  return path.isPathInside(workFolder, resolved) ? resolved : undefined;
+}
+
+/* ── 上の列のボタン（記法を入れる） ─────────────────── */
+
+/**
+ * 上の列のボタン。note の編集画面の書き方（大見出し・小見出し・太字・引用・
+ * 区切り線・箇条書き・番号つき・リンク・取り消し線・コード・目次）に合わせる
+ */
+export type NoteFormatAction =
+  | "heading2"
+  | "heading3"
+  | "bold"
+  | "strike"
+  | "quote"
+  | "bullet"
+  | "numbered"
+  | "rule"
+  | "link"
+  | "code"
+  | "toc";
+
+export const NOTE_FORMAT_ACTIONS: readonly NoteFormatAction[] = [
+  "heading2",
+  "heading3",
+  "bold",
+  "strike",
+  "quote",
+  "bullet",
+  "numbered",
+  "rule",
+  "link",
+  "code",
+  "toc",
+];
+
+export interface NoteFormatResult {
+  text: string;
+  /** 押したあとの選択（本文の中の位置）。start === end ならカーソルだけ */
+  start: number;
+  end: number;
+}
+
+/** 目次の目印として入れる行（`[TOC]` も受けるが、入れるのは日本語の形） */
+export const NOTE_TOC_MARKER = "[目次]";
+
+const HEADING_PREFIX = /^#{1,6}\s+/;
+const QUOTE_PREFIX = /^>\s?/;
+const BULLET_PREFIX = /^[-*+]\s+/;
+const NUMBER_PREFIX = /^\d+[.)]\s+/;
+
+/**
+ * ボタンを押したときの本文。**字を書き換えるのは押した行・選んだ所だけ**で、
+ * ほかの字は1字も変えない（ルビ・傍点・メモの行もそのまま）。
+ *
+ * 同じボタンをもう一度押すと外れる（note の編集画面の切り替えと同じ）。
+ *
+ * @param start 選択の頭（本文の中の位置。LF 区切り）
+ * @param end 選択の終わり。start と同じならカーソルだけ
+ */
+export function applyNoteFormat(
+  text: string,
+  start: number,
+  end: number,
+  action: NoteFormatAction
+): NoteFormatResult {
+  const from = clampIndex(Math.min(start, end), text);
+  const to = clampIndex(Math.max(start, end), text);
+  switch (action) {
+    case "heading2":
+      return headingLines(text, from, to, "## ");
+    case "heading3":
+      return headingLines(text, from, to, "### ");
+    case "quote":
+      return prefixLines(text, from, to, QUOTE_PREFIX, () => "> ");
+    case "bullet":
+      return prefixLines(text, from, to, BULLET_PREFIX, () => "- ");
+    case "numbered":
+      return prefixLines(text, from, to, NUMBER_PREFIX, (index) => `${index + 1}. `);
+    case "bold":
+      return wrapSelection(text, from, to, "**");
+    case "strike":
+      return wrapSelection(text, from, to, "~~");
+    case "link": {
+      const label = text.slice(from, to);
+      const head = `[${label}](`;
+      const target = "https://";
+      const next = text.slice(0, from) + head + target + ")" + text.slice(to);
+      // 字を選んでいれば飛び先の所を選び、選んでいなければ字を入れる所へ
+      if (label === "") return { text: next, start: from + 1, end: from + 1 };
+      const at = from + head.length;
+      return { text: next, start: at, end: at + target.length };
+    }
+    case "code":
+      return codeFence(text, from, to);
+    case "rule":
+      return standaloneLine(text, from, "---");
+    case "toc":
+      return standaloneLine(text, from, NOTE_TOC_MARKER);
+  }
+}
+
+function clampIndex(value: number, text: string): number {
+  if (!Number.isFinite(value)) return 0;
+  return Math.max(0, Math.min(text.length, Math.trunc(value)));
+}
+
+/** 選んだ範囲にかかる行（頭の位置と終わりの位置） */
+function lineSpan(text: string, from: number, to: number): { head: number; tail: number } {
+  const head = text.lastIndexOf("\n", from - 1) + 1;
+  // 選択が次の行の頭で終わっているときは、その行を含めない（行を選んだときのふつうの形）
+  const last = to > from && text[to - 1] === "\n" ? to - 1 : to;
+  let tail = text.indexOf("\n", last);
+  if (tail < 0) tail = text.length;
+  return { head, tail };
+}
+
+/** 行の書き換えのあと、元の選択を同じ字の所へ寄せる */
+function shiftSelection(
+  oldLines: readonly string[],
+  newLines: readonly string[],
+  head: number,
+  from: number,
+  to: number
+): { start: number; end: number } {
+  const map = (offset: number): number => {
+    let oldAt = head;
+    let newAt = head;
+    for (let i = 0; i < oldLines.length; i++) {
+      const oldLine = oldLines[i];
+      const newLine = newLines[i];
+      if (offset <= oldAt + oldLine.length) {
+        const inLine = offset - oldAt;
+        const delta = newLine.length - oldLine.length;
+        return newAt + Math.max(0, inLine + delta);
+      }
+      oldAt += oldLine.length + 1;
+      newAt += newLine.length + 1;
+    }
+    return newAt;
+  };
+  return { start: map(from), end: map(to) };
+}
+
+function replaceLines(
+  text: string,
+  from: number,
+  to: number,
+  transform: (lines: string[]) => string[]
+): NoteFormatResult {
+  const { head, tail } = lineSpan(text, from, to);
+  const oldLines = text.slice(head, tail).split("\n");
+  const newLines = transform(oldLines);
+  const next = text.slice(0, head) + newLines.join("\n") + text.slice(tail);
+  return { text: next, ...shiftSelection(oldLines, newLines, head, from, to) };
+}
+
+function headingLines(text: string, from: number, to: number, prefix: string): NoteFormatResult {
+  return replaceLines(text, from, to, (lines) => {
+    // 全部の行が同じ段なら外す。そうでなければ、その段へそろえる
+    const same = lines.every((line) => line.startsWith(prefix) && !line.startsWith(prefix + "#"));
+    return lines.map((line) => {
+      const bare = line.replace(HEADING_PREFIX, "");
+      if (same) return bare;
+      return line.trim() === "" ? line : prefix + bare;
+    });
+  });
+}
+
+function prefixLines(
+  text: string,
+  from: number,
+  to: number,
+  pattern: RegExp,
+  prefix: (index: number) => string
+): NoteFormatResult {
+  return replaceLines(text, from, to, (lines) => {
+    const filled = lines.filter((line) => line.trim() !== "");
+    const all = filled.length > 0 && filled.every((line) => pattern.test(line));
+    let count = 0;
+    return lines.map((line) => {
+      if (all) return line.replace(pattern, "");
+      // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
+      if (line.trim() === "" && lines.length > 1) return line;
+      const bare = line.replace(pattern, "");
+      return prefix(count++) + bare;
+    });
+  });
+}
+
+function wrapSelection(text: string, from: number, to: number, mark: string): NoteFormatResult {
+  const before = text.slice(Math.max(0, from - mark.length), from);
+  const after = text.slice(to, to + mark.length);
+  // 囲んである所を押したら外す
+  if (from < to && before === mark && after === mark) {
+    return {
+      text: text.slice(0, from - mark.length) + text.slice(from, to) + text.slice(to + mark.length),
+      start: from - mark.length,
+      end: to - mark.length,
+    };
+  }
+  const inner = text.slice(from, to);
+  if (inner.startsWith(mark) && inner.endsWith(mark) && inner.length >= mark.length * 2) {
+    const bare = inner.slice(mark.length, inner.length - mark.length);
+    return { text: text.slice(0, from) + bare + text.slice(to), start: from, end: from + bare.length };
+  }
+  return {
+    text: text.slice(0, from) + mark + inner + mark + text.slice(to),
+    start: from + mark.length,
+    end: to + mark.length,
+  };
+}
+
+function codeFence(text: string, from: number, to: number): NoteFormatResult {
+  const { head, tail } = lineSpan(text, from, to);
+  const body = text.slice(head, tail);
+  const next = text.slice(0, head) + "```\n" + body + "\n```" + text.slice(tail);
+  // 空の行で押したときは、囲みの中へカーソルを置く
+  const caret = head + 4 + (body === "" ? 0 : to - head);
+  return { text: next, start: body === "" ? caret : from + 4, end: body === "" ? caret : to + 4 };
+}
+
+/**
+ * 1行だけで意味を持つ記法（区切り線・目次の目印）を入れる。
+ *
+ * 空の行ならその行へ、字のある行なら下へ空行を挟んで入れる——字の行のすぐ下の
+ * `---` は、Markdown では見出しの印（字の行を見出しにする）と読まれる
+ */
+function standaloneLine(text: string, at: number, line: string): NoteFormatResult {
+  const head = text.lastIndexOf("\n", at - 1) + 1;
+  let tail = text.indexOf("\n", at);
+  if (tail < 0) tail = text.length;
+  const current = text.slice(head, tail);
+  if (current.trim() === "") {
+    const next = text.slice(0, head) + line + text.slice(tail);
+    const caret = head + line.length;
+    return { text: next, start: caret, end: caret };
+  }
+  const rest = text.slice(tail);
+  // 後ろに行が続くなら空行を挟む。末尾なら次に書く行を空けておく
+  const insert = "\n\n" + line + (rest.startsWith("\n") ? "\n" : "\n");
+  const next = text.slice(0, tail) + insert + rest;
+  const caret = tail + insert.length;
+  return { text: next, start: caret, end: caret };
+}

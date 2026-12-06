@@ -76,7 +76,7 @@ import { parseCollectedFile, type CollectedEpisode } from "../../core/collectedF
 import { isCollectedFile } from "../../core/episodeLabel";
 import { extractEpisodeParts } from "../../core/episodeCopy";
 import { parseEpisodeFileName } from "../../core/episodeParser";
-import { convertForPosting } from "../../core/postingConvert";
+import { convertForPosting, noteTocNotice } from "../../core/postingConvert";
 import { postingCopyTargetFor } from "../../core/postingCopyTargets";
 import type { NoteMarkdownResult } from "../../core/noteMarkdown";
 import { readEpisodeFiles } from "./episodeFiles";
@@ -1341,7 +1341,8 @@ function readPosting(folder: string, input: NovelReadInput): PostingReadResult {
         `埋め込み${converted.note.embeds.length}件は、URLの行末でEnterを押すと展開されます。`
       );
     }
-    noteNotices.push("目次は note の編集画面のスイッチで入れられます。", ...converted.note.warnings);
+    // 目次の目印の行（[目次]・[TOC]）があれば、その位置を言う（製品のコピーの知らせと同じ文）
+    noteNotices.push(noteTocNotice(converted.note), ...converted.note.warnings);
   }
 
   const compose = (count: number): PostingReadResult => {
