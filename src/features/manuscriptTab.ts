@@ -1,10 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
-import {
-  MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
-  MANUSCRIPT_EDITOR_VIEW_TYPE,
-} from "../core/manuscriptViewTypes";
+import { isManuscriptEditorViewType } from "../core/manuscriptViewTypes";
 import { SUPPORTED_EXTENSIONS } from "../models/types";
 import { logLine, workLog } from "../core/logger";
 import type { WorkEntry } from "../models/types";
@@ -84,10 +81,7 @@ function activeCustomManuscriptTab(): ActiveCustomManuscript | undefined {
     const tab = vscode.window.tabGroups.activeTabGroup.activeTab;
     const input: unknown = tab?.input;
     if (!(input instanceof vscode.TabInputCustom)) return undefined;
-    if (
-      input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-      input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
-    ) {
+    if (isManuscriptEditorViewType(input.viewType)) {
       return { uri: input.uri, ours: true };
     }
     return isManuscriptFile(input.uri)
@@ -203,8 +197,7 @@ export function existingManuscriptTab(
         const input: unknown = tab.input;
         if (
           !(input instanceof vscode.TabInputCustom) ||
-          (input.viewType !== MANUSCRIPT_EDITOR_VIEW_TYPE &&
-            input.viewType !== MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE) ||
+          !isManuscriptEditorViewType(input.viewType) ||
           manuscriptLedgerKey(input.uri) !== key
         ) {
           continue;
@@ -235,8 +228,7 @@ export function manuscriptTabColumns(key: string): number[] {
         const input: unknown = tab.input;
         if (
           input instanceof vscode.TabInputCustom &&
-          (input.viewType === MANUSCRIPT_EDITOR_VIEW_TYPE ||
-            input.viewType === MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE) &&
+          isManuscriptEditorViewType(input.viewType) &&
           manuscriptLedgerKey(input.uri) === key
         ) {
           columns.push(group.viewColumn);

@@ -546,6 +546,7 @@ import {
 } from "./features/ruby";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   ManuscriptEditorProvider,
   activeManuscriptTabUri,
@@ -3046,6 +3047,17 @@ export async function activate(
         manuscriptDeps,
         "horizontal",
         MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE
+      ),
+      manuscriptOptions
+    ),
+    // **同じ画面に、脚本の面の印を渡す入口**「原稿（脚本）」（作者の決定 2026-12-06。
+    // 設計書6.70.3）。向きは縦書きの入口と同じく設定に従う
+    vscode.window.registerCustomEditorProvider(
+      MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+      new ManuscriptEditorProvider(
+        manuscriptDeps,
+        "setting",
+        MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
       ),
       manuscriptOptions
     )

@@ -88,6 +88,19 @@
           }
         ],
         "priority": "option"
+      },
+      {
+        "viewType": "novelai.manuscriptEditorScript",
+        "displayName": "原稿（脚本）",
+        "selector": [
+          {
+            "filenamePattern": "*.md"
+          },
+          {
+            "filenamePattern": "*.txt"
+          }
+        ],
+        "priority": "option"
       }
     ],
     "keybindings": [
@@ -100,7 +113,7 @@
         "key": "f2",
         "mac": "f2",
         "command": "novelai.renameWithSubtitle",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -109,7 +122,7 @@
         "key": "ctrl+alt+t",
         "mac": "cmd+alt+t",
         "command": "novelai.checkTyposForFile",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -118,7 +131,7 @@
         "key": "ctrl+alt+p",
         "mac": "cmd+alt+p",
         "command": "novelai.checkProofread",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -127,7 +140,7 @@
         "key": "ctrl+alt+h",
         "mac": "cmd+alt+h",
         "command": "novelai.checkNotation",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -136,7 +149,7 @@
         "key": "ctrl+alt+a",
         "mac": "cmd+alt+a",
         "command": "novelai.runProofreadingSuite",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -145,7 +158,7 @@
         "key": "ctrl+alt+m",
         "mac": "cmd+alt+m",
         "command": "novelai.openSceneMemos",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -154,7 +167,7 @@
         "key": "f8",
         "mac": "f8",
         "command": "novelai.nextSceneMemo",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -163,7 +176,7 @@
         "key": "shift+f8",
         "mac": "shift+f8",
         "command": "novelai.prevSceneMemo",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -172,7 +185,7 @@
         "key": "ctrl+/",
         "mac": "cmd+/",
         "command": "novelai.addSceneMemo",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -181,7 +194,7 @@
         "key": "ctrl+alt+c",
         "mac": "cmd+alt+c",
         "command": "novelai.openChat",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -190,7 +203,7 @@
         "key": "ctrl+alt+k",
         "mac": "cmd+alt+k",
         "command": "novelai.addEmphasis",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -199,7 +212,7 @@
         "key": "ctrl+alt+r",
         "mac": "cmd+alt+r",
         "command": "novelai.addRuby",
-        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
+        "when": "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditorScript') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus",
         "args": {
           "source": "manuscriptEditor"
         }
@@ -345,7 +358,7 @@
               "markdown": "media/walkthrough/write.md"
             },
             "completionEvents": [
-              "onContext:activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditor'"
+              "onContext:activeCustomEditorId == 'novelai.manuscriptEditorHorizontal' || activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorScript'"
             ]
           },
           {
