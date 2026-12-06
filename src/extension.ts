@@ -6794,6 +6794,21 @@ export async function activate(
   );
 
   context.subscriptions.push(
+    registerCommand("novelai.exportNeopageImport", async (node?: WorkRef) => {
+      // EPUB と同じく外のプロセスを使わない（保存は workspace.fs）ので、ブラウザ版でも止めない
+      const work = await resolveWork(node, registry, {
+        title: "ネオページ用txtにする作品を選択",
+      });
+      if (!work) return;
+      const { exportNeopageImport } = await import("./features/exportNeopageImport.js");
+      await exportNeopageImport(
+        work,
+        registry.list().map((entry) => entry.folderPath)
+      );
+    })
+  );
+
+  context.subscriptions.push(
     registerCommand("novelai.openEpubEditor", async (node?: WorkRef) => {
       // 書き出しと同じく、外のアプリを起こさないのでブラウザ版でも開ける
       const work = await resolveWork(node, registry, {

@@ -2200,6 +2200,23 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・すでに投稿した原稿を持ち込んだときに使う\n\n" +
               "・何件変わるかを先に見せる",
           },
+          // **書き出しの並びの頭に置く**（設計書6.68.9）。投稿サイトへ渡すファイルで、
+          // 下の設定資料・IME辞書の書き出しと同じく「ファイルを作る」操作。
+          // 名前は狭いサイドバーに収まる長さ（全角9字）。txt を作ることは note で添える
+          {
+            kind: "action",
+            command: "novelai.exportNeopageImport",
+            label: "ネオページ一括出力",
+            note: "txt",
+            icon: "export",
+            requiresWork: true,
+            detail:
+              "全話を、ネオページの一括インポートで読める1つのtxtにする\n\n" +
+              "・話ごとに【エピソードタイトル】と題\n\n" +
+              "・ルビと傍点はネオページの書き方。地の文の丸括弧がルビにならないよう | を置く\n\n" +
+              "・10万字を超える話があれば止める\n\n" +
+              "原稿は書き換えない。上げるのは作者。",
+          },
           {
             kind: "action",
             command: "novelai.generateSettingsDocs",
