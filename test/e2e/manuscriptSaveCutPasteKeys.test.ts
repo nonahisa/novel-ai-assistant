@@ -35,7 +35,7 @@ import {
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { clearNotifications, editorGroupTabs, quickPickTitle } from "./support/workbenchDom";
-import { OPEN_SCENE_MEMOS_PRESS, productKeybinding } from "./support/keys";
+import { OPEN_SCENE_MEMOS_PRESS, productKeybinding, productKeybindingWhen } from "./support/keys";
 
 const EPISODE = "001_はじまり.txt";
 
@@ -103,9 +103,13 @@ test("原稿エディターで打って Ctrl+S を押すと、下の欄に「保
 
 /* ── 2. メモのキーを別のキーへ替える ── */
 
-/** 製品の package.json の割り当てと同じ条件（キーボード ショートカットの画面で替えると、この `when` が写る） */
-const MANUSCRIPT_WHEN =
-  "(activeCustomEditorId == 'novelai.manuscriptEditor' || activeCustomEditorId == 'novelai.manuscriptEditorHorizontal') && !terminalFocus && !inputFocus && !sideBarFocus && !auxiliaryBarFocus && !panelFocus";
+/**
+ * 製品の package.json の割り当てと同じ条件（キーボード ショートカットの画面で替えると、この `when` が写る）。
+ * **実物を読む。** 外す `-` の行は製品と同じ `when` でないと効かない。以前はここへ条件を写しており、
+ * 製品が脚本の面（manuscriptEditorScript）を条件に足したあと、外したはずの Ctrl+Alt+M が効いたままになった
+ * （1.12.3 の配布の検査で落ちた。2026-12-07）
+ */
+const MANUSCRIPT_WHEN = productKeybindingWhen("novelai.openSceneMemos");
 /** 替えた先のキー（使い捨ての keybindings.json だけ。製品の割り当てにも、ほかの画面テストにも無い組） */
 const NEW_MEMO_KEY = "ctrl+alt+shift+l";
 const NEW_MEMO_PRESS = "Control+Alt+Shift+KeyL";
