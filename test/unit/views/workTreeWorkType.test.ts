@@ -41,7 +41,7 @@ vi.mock("../../../src/core/chapterStore", () => ({
 import { WorkTreeProvider, type TreeNode } from "../../../src/views/workTree";
 import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
-import { MANUSCRIPT_EDITOR_VIEW_TYPE } from "../../../src/core/manuscriptViewTypes";
+import { MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE } from "../../../src/core/manuscriptViewTypes";
 import { absPath } from "../support/osPath";
 
 /** ホバーの本文。スタブの `MarkdownString` は `value` に持つ */
@@ -198,8 +198,8 @@ describe("創作メモ集の見え方", () => {
   });
 });
 
-describe("脚本は縦書きで開く", () => {
-  test("一覧から押したとき、縦書きの入口へ渡す", async () => {
+describe("脚本は脚本の面で開く", () => {
+  test("一覧から押したとき、脚本の入口へ渡す", async () => {
     readWorkFormat.mockResolvedValue("script");
     const provider = makeProvider();
     const roots = await provider.getChildren();
@@ -207,7 +207,7 @@ describe("脚本は縦書きで開く", () => {
     const command = provider.getTreeItem(episodes[1]).command;
 
     expect(command?.command).toBe("novelai.openEpisode");
-    expect(command?.arguments?.[1]).toBe(MANUSCRIPT_EDITOR_VIEW_TYPE);
+    expect(command?.arguments?.[1]).toBe(MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE);
   });
 
   test("他のタイプは、これまでどおり横書きで開く", async () => {

@@ -106,6 +106,16 @@ header {
 }
 h1 { font-size: 1.05em; margin: 0 0 4px; }
 #counts { color: var(--vscode-descriptionForeground); font-size: 12px; }
+/* いま出している作品と話、その横に［この話に固定］（設計書6.40.4。2026-12-06） */
+.showing-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0 0 4px;
+}
+#showing { font-weight: 600; }
+#pin { padding: 1px 8px; font-size: 12px; }
 .row-controls {
   display: flex;
   align-items: center;
@@ -314,6 +324,10 @@ select#tag option { color: var(--note-color, var(--vscode-dropdown-foreground));
 <body>
 <header>
   <h1 id="title">校正・メモパネル</h1>
+  <div class="showing-row">
+    <span id="showing"></span>
+    <button id="pin" aria-pressed="false">この話に固定</button>
+  </div>
   <div id="counts"></div>
   <div class="row-controls">
     <button id="prev">← 戻る</button>
@@ -347,6 +361,8 @@ let data = null;
 
 const el = {
   title: document.getElementById("title"),
+  showing: document.getElementById("showing"),
+  pin: document.getElementById("pin"),
   counts: document.getElementById("counts"),
   prev: document.getElementById("prev"),
   next: document.getElementById("next"),
@@ -388,6 +404,10 @@ el.onlyCurrent.addEventListener("click", function () {
   });
 });
 el.tag.addEventListener("change", sendFilter);
+// ［この話に固定］。入れている間は、話を切り替えてもこの話のまま（設計書6.40.4）
+el.pin.addEventListener("click", function () {
+  post("pin", { pinned: !(data && data.pinned) });
+});
 el.exportMd.addEventListener("click", function () { post("export"); });
 el.openProposals.addEventListener("click", function () { post("openProposals"); });
 el.undoFix.addEventListener("click", function () { post("undoFix"); });
@@ -667,6 +687,11 @@ function renderRow(row) {
 function render() {
   if (!data) return;
   el.title.textContent = data.title;
+  el.showing.textContent = data.showing || "";
+  el.pin.classList.toggle("on", data.pinned === true);
+  el.pin.setAttribute("aria-pressed", data.pinned === true ? "true" : "false");
+  // 出している話がまだ無ければ、固定するものが無い（固定中は外せるように押せるまま）
+  el.pin.disabled = !data.canPin && data.pinned !== true;
   el.counts.textContent = data.countsLabel;
   el.notice.textContent = data.notice;
   // 人物の重複の候補の知らせ。0組なら拡張機能が null を送るので隠す

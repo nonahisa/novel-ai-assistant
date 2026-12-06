@@ -17,6 +17,7 @@ import {
   grayReasonOfFailure,
 } from "../core/aiReachability";
 import { logStep } from "../core/logger";
+import { quietAiSinkFor } from "../core/suiteAiSignals";
 import { withProgress } from "../views/progress";
 import { confirmRun, notifyDone, type ConfirmWork } from "../views/notify";
 import {
@@ -99,6 +100,16 @@ export async function confirmProviderReachable(
       `AIの届き具合：${actionLabel}の前の確認で届きませんでした` +
         `（種別：${result.kind ?? (result.notConfigured ? "未設定" : "不明")}）\n${result.message}`
     );
+    /*
+      **校正のまとめ実行の段なら、知らせを出して待たずに、まとめ実行へ理由を渡す**
+      （設計書6.120.7）。理由は上の種別から決めたもの（文から当てない）。言い分は
+      上でログへ残してある
+    */
+    const quiet = quietAiSinkFor({ providerId: provider.id });
+    if (quiet) {
+      quiet({ reason, aiName: provider.displayName, during: false });
+      return false;
+    }
     // 手元で動くAIなら、この場から起動できる。別マシンを指しているときと
     // ブラウザ版では、押しても必ず失敗するので選択肢自体を出さない
     const startLabel =
