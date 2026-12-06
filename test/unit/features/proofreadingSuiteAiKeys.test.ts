@@ -391,3 +391,104 @@ describe("走らなかった分の走らせ直し", () => {
     expect(reran).toEqual([{ work, ids: ["typos"] }]);
   });
 });
+
+describe("Ollama に届かないときの［Ollamaを起動］", () => {
+  /** 届かない Ollama。`startLabel` が無いのはブラウザ版（起こせない）の形 */
+  function ollamaAi(
+    blocks: SuiteAiBlock[],
+    options: { canStart: boolean; afterStart?: SuiteAiBlock[] }
+  ): SuiteAiDeps & { started: number } {
+    const base = fakeAi(blocks);
+    let current = blocks;
+    const ai: SuiteAiDeps & { started: number } = {
+      ...base,
+      started: 0,
+      check: async (checks) =>
+        current.filter((block) => checks.some((check) => check.id === block.id)),
+    };
+    if (options.canStart) {
+      ai.startLabel = async (list) =>
+        list.some((block) => block.reason === "unreachable") ? "Ollamaを起動" : undefined;
+      ai.start = async () => {
+        ai.started += 1;
+        current = options.afterStart ?? current;
+        return true;
+      };
+    }
+    return ai;
+  }
+
+  test("始める前の窓に［Ollamaを起動］を出し、押すと起こして確かめ直す（届けばふだんの確認）", async () => {
+    selection = ["notation", "typos"];
+    const ai = ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], {
+      canStart: true,
+      afterStart: [],
+    });
+    confirmAnswers = ["Ollamaを起動", "実行"];
+
+    await run(ai);
+
+    expect(confirmButtons[0]).toEqual([
+      "Ollamaを起動",
+      "再試行",
+      "使える分だけ走らせる",
+      "やめる",
+    ]);
+    expect(ai.started).toBe(1);
+    expect(confirmed).toHaveLength(2);
+    expect(confirmed[1]).not.toContain("届かないので");
+    expect(calls).toEqual(["novelai.checkNotation", "novelai.checkTypos"]);
+  });
+
+  test("起こせない（ブラウザ版）なら［Ollamaを起動］を出さない", async () => {
+    selection = ["notation", "typos"];
+    confirmAnswers = ["やめる"];
+
+    await run(
+      ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], { canStart: false })
+    );
+
+    expect(confirmButtons[0]).toEqual(["再試行", "使える分だけ走らせる", "やめる"]);
+  });
+
+  test("終わりのまとめにも［Ollamaを起動］を添え、押すと起こしてから走らなかった分だけ走らせる", async () => {
+    selection = ["notation", "typos"];
+    const ai = ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], {
+      canStart: true,
+    });
+    confirmAnswers = ["使える分だけ走らせる"];
+    const reran: (readonly string[])[] = [];
+    let pick: ((value: unknown) => void) | undefined;
+    const buttons: string[][] = [];
+    stub.showWarningMessage = (message: string, ...rest: unknown[]) => {
+      warned.push(message);
+      buttons.push(rest.map(titleOf));
+      return new Promise((resolve) => (pick = resolve));
+    };
+
+    await run(ai, { rerun: async (ids) => void reran.push(ids) });
+
+    expect(buttons[0]).toEqual(["Ollamaを起動", "走らなかった分だけ走らせる"]);
+    pick?.("Ollamaを起動");
+    await vi.waitFor(() => expect(reran).toEqual([["typos"]]));
+    expect(ai.started).toBe(1);
+  });
+
+  test("起こせない（ブラウザ版）なら、まとめのボタンは今までどおり1つ", async () => {
+    selection = ["notation", "typos"];
+    confirmAnswers = ["使える分だけ走らせる"];
+    const buttons: string[][] = [];
+    stub.showWarningMessage = async (message: string, ...rest: unknown[]) => {
+      warned.push(message);
+      buttons.push(rest.map(titleOf));
+      return undefined;
+    };
+
+    await run(
+      ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], { canStart: false }),
+      { rerun: async () => undefined }
+    );
+
+    expect(buttons[0]).toEqual(["走らなかった分だけ走らせる"]);
+  });
+});

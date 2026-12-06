@@ -164,6 +164,14 @@ export interface SuiteAiDeps {
   check(checks: readonly ProofreadingCheck[]): Promise<readonly SuiteAiBlock[]>;
   /** 理由に合う直し方（AI の設定の窓）を開く。届かないときは何もしない */
   fix(reason: AiGrayReason): Promise<void>;
+  /**
+   * 届かない段の AI を、この場から起こせるならそのボタンの文言（［Ollamaを起動］。
+   * 作者の答え 2026-12-06）。起こせない（ブラウザ版・宛先が PC の外・Ollama で
+   * ない）なら undefined。無ければ出さない
+   */
+  startLabel?(blocks: readonly Pick<SuiteAiBlock, "id" | "reason">[]): Promise<string | undefined>;
+  /** 起こす。起きたか（起きなかった理由は起こす側が知らせる） */
+  start?(): Promise<boolean>;
   /** その段の機能の割り当てと、使うプロバイダ（段のあいだだけ知らせを受け取る範囲） */
   stepScope(check: ProofreadingCheck): {
     readonly features: readonly string[];
@@ -407,6 +415,15 @@ async function runSuite(
       title: AI_BLOCK_CANCEL_BUTTON,
       isCloseAffordance: true,
     };
+    /*
+      **届かない Ollama は、この窓から起こせる**（作者の答え 2026-12-06）。
+      まとめ実行の外で届かないときに出ていた［Ollamaを起動］と同じ働き。
+      ブラウザ版・宛先が PC の外なら文言が来ないので出さない（押しても必ず失敗する）
+    */
+    const startTitle = await deps.ai?.startLabel?.(blocks);
+    const startItem: vscode.MessageItem | undefined = startTitle
+      ? { title: startTitle }
+      : undefined;
     const answer = await vscode.window.showInformationMessage(
       withPresave(`${title}\n${describeAiBlockedBeforeRun(blockedNotes)}`),
       {
@@ -417,11 +434,18 @@ async function runSuite(
             ? `走らせるもの（この順）：${runnable.map((check) => check.label).join("・")}`
             : ""),
       },
+      ...(startItem ? [startItem] : []),
       fixItem,
       // 走らせられるものが無ければ出さない（押しても何も走らない）
       ...(runnable.length > 0 ? [restItem] : []),
       cancelItem
     );
+    if (startItem && answer === startItem) {
+      // 起きても起きなくても確かめ直して窓を出し直す（［再試行］と同じ流れ。
+      // 起きなかった理由は起こす側が知らせている）
+      await deps.ai?.start?.();
+      continue;
+    }
     if (answer === fixItem) {
       // 直したら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
       await deps.ai?.fix(reason);
@@ -648,7 +672,7 @@ async function runSuite(
       { done, remaining, notRun },
       episodeFile ? "episode" : "work"
     );
-    announceSuiteResult(work, deps, message, notRun, suiteLabel);
+    await announceSuiteResult(work, deps, message, notRun, suiteLabel);
     // **終わったことを、知らせ以外にも残す。** 知らせは消えるので、
     // 「終わったのに気づかない」を繰り返さないための1行である
     useLogFile(work.folderPath);
@@ -665,13 +689,13 @@ async function runSuite(
  * - 鍵の失敗・未設定で走らなかった機能は、鍵を登録し直したときに一度だけ
  *   訊くために覚える（届かないは鍵では直らないので覚えない）
  */
-function announceSuiteResult(
+async function announceSuiteResult(
   work: WorkEntry,
   deps: ProofreadingSuiteDeps,
   message: string,
   notRun: readonly SuiteNotRun[],
   suiteLabel: string
-): void {
+): Promise<void> {
   const keyIds = notRun
     .filter((item) => item.reason !== "unreachable")
     .map((item) => item.id);
@@ -694,13 +718,31 @@ function announceSuiteResult(
     return;
   }
   const button = AI_NOT_RUN_RETRY_BUTTONS[reason];
+  /*
+    Ollama に届かずに走らなかった段があれば［Ollamaを起動］も添える（作者の答え
+    2026-12-06。始める前の窓と同じ）。文言を引けなくても、まとめは必ず出す
+  */
+  let startTitle: string | undefined;
+  try {
+    startTitle = await deps.ai?.startLabel?.(notRun);
+  } catch (error) {
+    logFailure("校正のまとめ実行：起こせるかの確かめ", {
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+  }
+  const buttons = startTitle ? [startTitle, button] : [button];
   whenNoticePicked(
-    vscode.window.showWarningMessage(message, button),
+    vscode.window.showWarningMessage(message, ...buttons),
     async (picked) => {
-      if (picked !== button) return;
+      if (picked === undefined || !buttons.includes(picked)) return;
       // ここで走らせ直すので、鍵の知らせで同じことを訊き直さない
       if (lastSkipped === entry) lastSkipped = undefined;
-      if (reason !== "unreachable") await deps.ai?.fix(reason);
+      if (picked === startTitle) {
+        // 起きなかったら走らせ直さない（理由は起こす側が知らせている）
+        if (!(await deps.ai?.start?.())) return;
+      } else if (reason !== "unreachable") {
+        await deps.ai?.fix(reason);
+      }
       await rerun(notRun.map((item) => item.id));
     },
     { label: suiteLabel, workFolder: work.folderPath }
