@@ -46,6 +46,33 @@ export function isFixedInText(
 }
 
 /**
+ * 矛盾・逸脱の引いた文（`excerpt`）が、本文のどこにも無くなったか（作者の知らせ
+ * 2026-12-06「矛盾部分を書き換えましたが、パネルから消えません」。設計書6.96.5）。
+ *
+ * 矛盾には［当てる］の道が無いので、物差しは校正・メモパネルと同じ探し直し
+ * （`locateFinding` の `lost`）1つだけにする。上に1行足しただけでは「在る」と答える。
+ * 引用が空（空白だけ）なら照らしようがないので「無くなった」とはしない。
+ *
+ * **全文（空白・改行を抜いた形）にも無いときだけ「無くなった」とする。** 検知の検証
+ * （`contradictionValidation`・`deviationValidation`）はこの物差しで引用を通すので、
+ * 2行を改行なしでつないだ引用も並ぶ。行ごとの探し直しだけで決めると、作者が触って
+ * いないのに最初の保存で灰色になる。
+ */
+export function isQuoteGoneFromText(
+  text: string,
+  quote: string,
+  hintLine: number
+): boolean {
+  const needle = normalizeForComparison(quote);
+  if (needle === "") return false;
+  if (normalizeForComparison(text).includes(needle)) return false;
+  return (
+    locateFinding({ hintLine, original: quote, before: "", after: "" }, text)
+      .status === "lost"
+  );
+}
+
+/**
  * その本文で照らしてよいか。
  *
  * **空に見える本文では照らさない。** VS Code の保存はいったんファイルを空にして

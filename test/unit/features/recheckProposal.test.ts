@@ -295,6 +295,15 @@ describe("1件を確かめる", () => {
     expect(calls).toHaveLength(0);
   });
 
+  /** 提案パネルで作者が［直した］を押した行（2026-12-06。設計書6.96.5） */
+  test("force なら、本文が変わっていなくても AI に1回だけ聞く", async () => {
+    const provider = replying('{"resolved": false, "reason": "まだ食い違っています"}');
+    const outcome = await recheckProposal({ ...request(BEFORE, provider), force: true });
+
+    expect(calls).toHaveLength(1);
+    expect(outcome).toEqual({ kind: "unresolved", reason: "まだ食い違っています" });
+  });
+
   test("書き直されていれば、AIに1回だけ聞く", async () => {
     const provider = replying('{"resolved": true, "reason": "駆けたに直っています"}');
     const outcome = await recheckProposal(request(AFTER, provider));

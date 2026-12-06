@@ -223,6 +223,26 @@ export const OUTBOX_DECISION_NOTES = {
   authorEdit: "出先で作者が自分の文に置き換えた",
 } as const;
 
+/**
+ * 提案パネルの［直した］（作者の知らせ 2026-12-06。設計書6.96.5）が判断の行に残す覚え書き。
+ *
+ * 判断は `accepted`（採った）で残す。**新しい印の値は足さない**——知らない値の行は
+ * `parseFindingLines` が捨てるので、古い版の機械の片づけ（`prune`）で行ごと消える。
+ * 覚え書きで見分けるので、「当てたもの」（`appliedByOf` は知らない覚え書きを並べない）にも
+ * 出ない。原稿箱の［済み］（`OUTBOX_DECISION_NOTES.done`）と同じ作り
+ */
+export const FINDING_FIXED_BY_AUTHOR_NOTE = "提案パネルで直したと印を付けた";
+
+/**
+ * その判断が提案パネルの［直した］か。**「採った（本文へ当てた）」と混ぜない**ために、
+ * 読む側（タイムライン・MCP の `pending.list`・開いたときの戻し）はここで見分ける
+ */
+export function isFixedByAuthorDecision(
+  decision: Pick<FindingDecision, "status" | "note"> | undefined
+): boolean {
+  return decision?.status === "accepted" && decision.note === FINDING_FIXED_BY_AUTHOR_NOTE;
+}
+
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
   | ({ kind: "decision" } & FindingDecision);

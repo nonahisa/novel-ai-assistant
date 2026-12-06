@@ -162,6 +162,13 @@ body.show-low .issue.low { display: flex; }
 /* 再チェックで解消が確かめられたものは、見送ったものと同じく一覧から外す。
    本文は既に作者が直しており、この行にもう作業は残っていない */
 .issue.resolved { display: none; }
+/* 直した印の行（設計書6.96.5。作者の選んだ形 2026-12-06）。消さずに灰色で一覧の下へ寄せる。
+   薄くするのは中身だけで、［元に戻す］［再チェック］は押せる色のまま（適用済みと同じ考え方） */
+.issue.fixed .issue-head,
+.issue.fixed .details,
+.issue.fixed .diff,
+.issue.fixed .quote,
+.issue.fixed > .reason { opacity: 0.5; }
 /* 再チェックの結果。**status-detail（赤）とは分ける。**
    あちらは適用に失敗した理由で、こちらは確かめた結果である */
 .recheck-note {
@@ -678,6 +685,22 @@ const STATUS_LABEL = {
   failed: '失敗',
   resolved: '解消を確認しました',
 };
+/* 直した印の行の札。本文から引いた文が無くなった行も、作者が押した行も同じ名前にする
+   （押すボタンの名前にそろえる。作者の選んだ形 2026-12-06） */
+const FIXED_LABEL = '直した';
+
+/**
+ * 直した印の行の押し口（設計書6.96.5）。［元に戻す］と、出せる行なら［再チェック］
+ */
+function renderFixedActions(item, disabled) {
+  return '<div class="actions">' +
+    '<button class="secondary" data-action="unmarkFixed" data-id="' + item.id + '"' + disabled + '>元に戻す</button>' +
+    (item.canRecheck
+      ? '<button class="secondary" data-action="recheck" data-id="' + item.id + '"' + disabled + '>' +
+        (item.busy ? '再チェック中…' : '再チェック') + '</button>'
+      : '') +
+    '</div>';
+}
 
 function escapeHtml(text) {
   return String(text)
@@ -981,8 +1004,10 @@ function renderContradiction(item) {
   if (item.confidence === 'low') classes.push('low');
   if (item.status === 'dismissed') classes.push('dismissed');
   // 再チェックで解消が確かめられたものは、見送ったものと同じく一覧から外す。
-  // 本文は既に作者が直しており、この行にもう作業は残っていない
-  if (item.status === 'resolved') classes.push('resolved');
+  // 本文は既に作者が直しており、この行にもう作業は残っていない。
+  // **直した印の行は外さず灰色で残す**（設計書6.96.5。2026-12-06）
+  if (item.fixedMark) classes.push('fixed');
+  else if (item.status === 'resolved') classes.push('resolved');
 
   const canAct = item.status === 'pending';
   const note = item.note
@@ -1010,6 +1035,7 @@ function renderContradiction(item) {
     (item.status === 'dismissed'
       ? '<span class="reason">' + escapeHtml(item.dismissReason || STATUS_LABEL.dismissed) + '</span>'
       : '') +
+    (item.fixedMark ? '<span class="reason">' + FIXED_LABEL + '</span>' : '') +
     '</div>' +
     // **説明はひと塊にして、そこだけスクロールさせる。** 4行の説明で
     // ボタン列が枠の下へ押し出され、「ボタンが無い」に見えていた
@@ -1059,8 +1085,12 @@ function renderContradiction(item) {
           ? '<button class="secondary" data-action="recheck" data-id="' + item.id + '"' + disabled + '>' +
             (item.busy ? '再チェック中…' : '再チェック') + '</button>'
           : '') +
+        // **引いた文の外や設定資料の側を直したら、作者が押して灰色にする**
+        // （作者の選んだ形 2026-12-06。照らし直しは引いた文しか見られない）
+        '<button class="secondary" data-action="markFixed" data-id="' + item.id + '"' + disabled + '>直した</button>' +
         '</div>'
       : '') +
+    (item.fixedMark ? renderFixedActions(item, disabled) : '') +
     '</div>'
   );
 }
@@ -1109,7 +1139,9 @@ function renderItem(item) {
   if (item.confidence === 'low') classes.push('low');
   if (item.status === 'applied') classes.push('applied');
   if (item.status === 'dismissed') classes.push('dismissed');
-  if (item.status === 'resolved') classes.push('resolved');
+  // 本文で直された行は外さず灰色で残す（設計書6.96.5。2026-12-06）
+  if (item.fixedMark) classes.push('fixed');
+  else if (item.status === 'resolved') classes.push('resolved');
 
   // **修正案の無い指摘がある**（推敲）。長すぎる文をどう割るかは
   // 文体の書き換えになるので、直し方は作者が決める。
@@ -1120,7 +1152,9 @@ function renderItem(item) {
   const opinion = Boolean(item.proposalId) && !hasFix;
   const canAct = item.status === 'pending' || item.status === 'failed';
   // 意見を読んだものは「適用済み」と書かない（本文には何も当てていない）
-  const statusLabel = opinion && item.status === 'applied' ? '読みました' : STATUS_LABEL[item.status];
+  const statusLabel = item.fixedMark
+    ? FIXED_LABEL
+    : opinion && item.status === 'applied' ? '読みました' : STATUS_LABEL[item.status];
   const statusText = statusLabel
     ? '<span class="reason">' + statusLabel + '</span>'
     : '';
@@ -1213,6 +1247,7 @@ function renderItem(item) {
         '<button class="secondary" data-action="undo" data-id="' + item.id + '">戻す</button>' +
         '</div>'
       : '') +
+    (item.fixedMark ? renderFixedActions(item, disabled) : '') +
     '</div>'
   );
 }

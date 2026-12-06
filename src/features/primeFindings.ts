@@ -2,11 +2,14 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import {
   describeFindingOrigin,
+  isFindingExpired,
+  isFixedByAuthorDecision,
   type Finding,
   type FindingView,
 } from "../models/finding";
 import { readTextFile } from "../core/textFile";
-import { locateFindings } from "../core/findingLocation";
+import { locateFinding, locateFindings } from "../core/findingLocation";
+import { FACT_CONTRADICTION_CATEGORY } from "../core/factContradiction";
 import {
   findingAppliesDirectly,
   findingFilePath,
@@ -53,14 +56,17 @@ export async function primeSavedFindings(
   work: WorkEntry,
   panel: ProposalPanel
 ): Promise<number> {
-  const saved = visibleFindings(
-    await new FindingStore(work).load(),
-    findingsRetentionDays()
-  );
-  if (saved.length === 0) return 0;
+  const all = await new FindingStore(work).load();
+  const days = findingsRetentionDays();
+  const saved = visibleFindings(all, days);
+  const markedFixed = findingsMarkedFixed(all, days);
+  if (saved.length === 0 && markedFixed.length === 0) return 0;
 
-  const { texts, hashes } = await readTexts(work, saved);
-  const located = locateFindings(saved, texts);
+  const { texts, hashes } = await readTexts(work, [...saved, ...markedFixed]);
+  const located = [
+    ...locateFindings(saved, texts),
+    ...placeMarkedFixed(markedFixed, texts),
+  ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   if (located.length === 0) return 0;
 
   /*
@@ -88,6 +94,10 @@ export async function primeSavedFindings(
       push(contradictions, restore.panelCategory, {
         ...toContradiction(finding, filePath, restore.panelCategory),
         ...origin,
+        // 作者が［直した］を押した行は、灰色のまま戻す（［元に戻す］を押せるように）
+        ...(isMarkedFixed(finding)
+          ? { status: "resolved" as const, fixedByAuthor: true }
+          : {}),
       });
     }
   }
@@ -102,6 +112,54 @@ export async function primeSavedFindings(
     restored += list.length;
   }
   return restored;
+}
+
+/**
+ * 提案パネルで作者が［直した］を押した指摘（作者の選んだ形 2026-12-06。設計書6.96.5）。
+ *
+ * 判断は `accepted`＋`FINDING_FIXED_BY_AUTHOR_NOTE` で残してある。開き直したあとも
+ * ［元に戻す］で戻せるよう、灰色のまま戻す。期限は判断した時刻から数える（「当てたもの」と
+ * 同じ。押したのが最近なら、検知が古くても戻す）。戻すのは矛盾・逸脱の形だけ（［直した］の
+ * ボタンはそこにしか無い）
+ */
+function findingsMarkedFixed(
+  findings: readonly FindingView[],
+  retentionDays: number
+): FindingView[] {
+  const now = new Date();
+  return findings.filter(
+    (finding) =>
+      isMarkedFixed(finding) &&
+      findingRestoreOf(finding)?.shape === "contradiction" &&
+      !isFindingExpired(finding.decision?.time ?? finding.time, retentionDays, now)
+  );
+}
+
+function isMarkedFixed(finding: FindingView): boolean {
+  return finding.status === "accepted" && isFixedByAuthorDecision(finding.decision);
+}
+
+/**
+ * ［直した］の指摘の行を決める。**引いた文が本文から無くなっていても落とさない**——
+ * 作者が直したと言った指摘で、引いた文を書き換えたなら無くなっているのが当たり前である。
+ * 見つからなければ記録した行に置く。本文を読めなかったファイルの分は返さない
+ * （`locateFindings` と同じ「まだ見ていない」）
+ */
+function placeMarkedFixed(
+  findings: readonly FindingView[],
+  texts: ReadonlyMap<string, string>
+): Array<FindingView & { line: number }> {
+  const placed: Array<FindingView & { line: number }> = [];
+  for (const finding of findings) {
+    const text = texts.get(finding.file);
+    if (text === undefined) continue;
+    const where = locateFinding(finding, text);
+    placed.push({
+      ...finding,
+      line: where.status === "lost" ? Math.max(finding.hintLine, 1) : where.line,
+    });
+  }
+  return placed;
 }
 
 /**
@@ -345,9 +403,9 @@ function toItem(
  * 食い違いの形へ戻す。
  *
  * **押せる口を絞る。** 残してあるのは「どこに・何が・なぜ」だけで、
- * 照らす相手（設定資料のどのレコードか、プロットのどの行か）も、
- * 再チェックへ渡す材料も残していない。出すと**押しても何も起きない口**に
- * なるので、「本文を見る」と「無視」だけにする。
+ * 照らす相手（設定資料のどのレコードか、プロットのどの行か）は残していない。
+ * 出すと**押しても何も起きない口**になるので、相手を開くボタンは出さない。
+ * 再チェックは左右の中身が残っていれば出す（下の `allowRecheck`）。
  *
  * **左右の見出しは残してあるものを使う**（`compared`）。矛盾は
  * 「設定では／本文では」、逸脱は「プロットでは／この話では」で言葉が
@@ -377,7 +435,14 @@ function toContradiction(
     confidence: "medium",
     status: "pending",
     openTarget: "none",
-    allowRecheck: false,
+    /*
+      **左右の中身が残っている矛盾・逸脱は再チェックを出す**（2026-12-06。設計書6.96.5）。
+      再チェックへ渡すのは引いた文と左右の中身（`describeContradiction`）で、検知した
+      ときの行と同じものが揃う。灰色の行の［再チェック］を、開き直したあとも押せるようにする。
+      古い記録（左右の無いもの）と事実の照合（物差しが渡らない。6.88）には出さない
+    */
+    allowRecheck:
+      compared !== undefined && label !== FACT_CONTRADICTION_CATEGORY ? undefined : false,
     producedBy: finding.producer,
   };
 }

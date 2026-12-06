@@ -273,6 +273,18 @@ describe("解消済みへ、同じ指摘がまた届いたとき", () => {
     );
   });
 
+  /** 作者が提案パネルで［直した］を押した印（2026-12-06。設計書6.96.5）も作者の判断 */
+  test("作者の［直した］（fixedByAuthor）は、同じ指摘が届いても戻さない", () => {
+    type Row = ReturnType<typeof typo> & { fixedByAuthor?: boolean };
+    const fixed: Row = { ...typo("old:12:0", "resolved"), fixedByAuthor: true };
+    const sameId = mergeProposals<Row>([fixed], [typo("old:12:0", "pending")]);
+    expect(sameId).toHaveLength(1);
+    expect(sameId[0].status).toBe("resolved");
+
+    const otherId = mergeProposals<Row>([fixed], [typo("new:12:0", "pending")]);
+    expect(otherId.find((i) => i.id === "old:12:0")?.status).toBe("resolved");
+  });
+
   test("戻したものは、今回届いた「指摘」として数える", () => {
     const incoming = [typo("new:12:0", "pending")];
     const merged = mergeProposals([typo("old:12:0", "resolved")], incoming);

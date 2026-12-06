@@ -245,6 +245,12 @@ export interface RecheckRequest {
   content: string;
   item: RecheckItem;
   signal?: AbortSignal;
+  /**
+   * 引用が本文に残っていても AI に訊く（作者が提案パネルで［直した］を押した行。
+   * 2026-12-06、設計書6.96.5）。引用の外や設定資料の側を直したとき、「本文が
+   * 変わっていない」で済ませると作者の問いに答えないため。既定は今までどおり訊かない
+   */
+  force?: boolean;
 }
 
 /**
@@ -261,7 +267,7 @@ export async function recheckProposal(
   // 「変わっていない」と言ってしまう
   const quote = item.original.trim() ? item.original : item.target;
 
-  if (isQuoteStillPresent(request.content, quote)) {
+  if (!request.force && isQuoteStillPresent(request.content, quote)) {
     return { kind: "unchanged" };
   }
 

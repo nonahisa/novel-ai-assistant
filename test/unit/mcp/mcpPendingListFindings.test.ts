@@ -19,6 +19,7 @@ import { buildFinding, findingRestoreOf } from "../../../src/core/findingSource"
 import { locateFindings } from "../../../src/core/findingLocation";
 import { visibleFindings } from "../../../src/features/findingStore";
 import {
+  FINDING_FIXED_BY_AUTHOR_NOTE,
   parseFindingLines,
   resolveFindings,
   type Finding,
@@ -408,6 +409,57 @@ describe("状態つきで読む", () => {
     const folder = workCopy();
     seed(folder);
     expect(() => pendingListTool({ folder, kind: "finding", source: "plot" })).toThrow(McpToolError);
+  });
+});
+
+/**
+ * 提案パネルの［直した］（2026-12-06。設計書6.96.5）は `accepted`＋覚え書きで残る。
+ * 「作者が自分で直した」であって「提案を本文へ当てた（採用）」ではないので、外から当たり率を
+ * 測る読み手が見分けられるようにする（状態の値と件数の欄の形は変えない）
+ */
+describe("作者の［直した］は採用と見分けられる", () => {
+  it("1件ごとに fixedByAuthor と専用の呼び名が付き、組ごとに数も出る", () => {
+    const folder = workCopy();
+    const fixed = made(folder, {
+      original: "まず最初に、少年は窓を開けた。",
+      target: "",
+      suggestion: "",
+      category: "contradiction",
+      label: "矛盾",
+      time: daysAgo(0.1),
+      producer: GEMMA,
+    });
+    const applied = made(folder, {
+      original: "それから湯を沸かし、便りをもう一度読み返した。",
+      target: "もう一度",
+      suggestion: "再び",
+      category: "proofread",
+      label: "推敲",
+      time: daysAgo(0.1),
+      producer: GEMMA,
+    });
+    const lines = [
+      JSON.stringify({ kind: "finding", ...fixed }),
+      JSON.stringify({ kind: "finding", ...applied }),
+      JSON.stringify({ kind: "decision", findingId: fixed.id, time: daysAgo(0.05), status: "accepted", note: FINDING_FIXED_BY_AUTHOR_NOTE }),
+      JSON.stringify({ kind: "decision", findingId: applied.id, time: daysAgo(0.05), status: "accepted", note: "" }),
+    ];
+    fs.mkdirSync(nodePath.join(folder, ".aiwriter"), { recursive: true });
+    fs.writeFileSync(findingsFile(folder), `${lines.join("\n")}\n`, "utf8");
+
+    const result = pendingListTool({ folder, kind: "finding" });
+    const itemOf = (id: string) => result.items.find((item) => item.id === id);
+
+    // 状態の値は今までどおり（新しい値を作らない）
+    expect(itemOf(fixed.id)?.state).toBe("accepted");
+    expect(itemOf(fixed.id)?.fixedByAuthor).toBe(true);
+    expect(itemOf(fixed.id)?.stateLabel).not.toMatch(/採用/);
+    expect(itemOf(fixed.id)?.stateLabel).toMatch(/直した/);
+    expect(itemOf(applied.id)?.fixedByAuthor).toBe(false);
+    expect(itemOf(applied.id)?.stateLabel).toMatch(/採用/);
+    const gemma = result.byProducer.find((group) => group.providerId === "ollama");
+    expect(gemma?.counts.accepted).toBe(2);
+    expect(gemma?.fixedByAuthor).toBe(1);
   });
 });
 
