@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
 import { bookChaptersOf } from "../core/bookChapters";
+import { extractEpisodeParts } from "../core/episodeCopy";
 import { readWorkFormat } from "../core/workFormatStore";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
@@ -64,6 +65,8 @@ export async function exportNeopageImport(
 
   const episodes: NeopageEpisode[] = [];
   const conflicted: string[] = [];
+  /** 本文が無くて入れなかった話（知らせに出す） */
+  const empty: string[] = [];
   for (const episode of scan.episodes) {
     let text: string;
     try {
@@ -83,10 +86,28 @@ export async function exportNeopageImport(
       return;
     }
     // 合本は話ごとに割る（PDF・EPUB と同じ切り分け。頭書き・後書きもここで外れる）
-    for (const part of bookChaptersOf(episode, text, format)) {
-      const converted = toNeopageEpisode({ ...part, fileName: episode.fileName }, memoMarkers);
+    const parts = bookChaptersOf(episode, text, format);
+    for (const part of parts) {
+      const converted = toNeopageEpisode(
+        {
+          ...part,
+          // **題は投稿キットが題名の欄へ渡すものと同じにする**（設計書6.68.9）。単話は
+          // ファイルの中の【タイトル】をそのまま（話数ごと）、無ければファイル名の題。
+          // 合本の話は区切りごとの題（キットと同じ `CollectedEpisode.title`）
+          title:
+            part.insideOrder === null
+              ? extractEpisodeParts(text, episode.subtitle).subtitle ?? part.title
+              : part.title,
+          fileName: episode.fileName,
+        },
+        memoMarkers
+      );
+      // 本文の無い話（メモだけ）は入れられない。**黙って減らさない**（PDF の `emptyNote` と同じ）
       if (converted) episodes.push(converted);
+      else empty.push(part.insideOrder === null ? episode.fileName : `${episode.fileName}の${part.heading}`);
     }
+    // 区切りしか無い合本は、割った結果が0話になる
+    if (parts.length === 0) empty.push(episode.fileName);
   }
 
   if (conflicted.length > 0) {
@@ -148,7 +169,11 @@ export async function exportNeopageImport(
   }
 
   const reveal = "フォルダーを開く";
+  // 入れなかった話があれば先に言う（作者は最初の1文で成否を読む）
+  const emptyNote =
+    empty.length > 0 ? `本文が無いため入れなかった話が${empty.length}件あります（${empty.join("、")}）。` : "";
   const answer = await vscode.window.showInformationMessage(
+    emptyNote +
     `${episodes.length}話を1つのファイルにしました：${path.basename(target)}（UTF-8・改行CRLF）。原稿はそのままです。` +
       "ネオページの［作品をインポートする］→［一括インポート］で選んでください。",
     ...(isWebRuntime() ? [] : [reveal])

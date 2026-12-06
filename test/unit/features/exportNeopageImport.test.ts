@@ -111,6 +111,55 @@ describe("書き出し", () => {
   });
 });
 
+describe("題と話の数", () => {
+  test("単話は【タイトル】をそのまま（投稿キットと同じ。話数ごと）", async () => {
+    disk.clear();
+    put("本文/第1話.txt", "【タイトル】\n第1話　転生\n\n【本文】\n朝が来た。\n");
+    await exportNeopageImport(work, [work.folderPath]);
+    expect(exported().split("\r\n").slice(0, 3)).toEqual(["【エピソードタイトル】", "第1話　転生", "朝が来た。"]);
+  });
+
+  test("合本は話ごとに割り、頭書き・後書きは入れない", async () => {
+    disk.clear();
+    put(
+      "本文/全話.txt",
+      [
+        "------- エピソード1開始 -------",
+        "【エピソードタイトル】",
+        "１話　転生",
+        "",
+        "【本文】",
+        "　朝が来た。",
+        "",
+        "【後書き】",
+        "　お読みいただきありがとうございます。",
+        "",
+        "------- エピソード2開始 -------",
+        "【エピソードタイトル】",
+        "２話　再会",
+        "",
+        "【本文】",
+        "　昼が来た。",
+      ].join("\n")
+    );
+    await exportNeopageImport(work, [work.folderPath]);
+    const text = exported();
+    expect(text).toBe(
+      ["【エピソードタイトル】", "転生", "　朝が来た。", "", "【エピソードタイトル】", "再会", "　昼が来た。", ""].join(
+        "\r\n"
+      )
+    );
+  });
+
+  test("本文の無い話は入れず、知らせの頭で名指しする", async () => {
+    put("本文/第3話_メモだけ.md", "// メモ　まだ書いていない\n");
+    await exportNeopageImport(work, [work.folderPath]);
+    expect(exported().match(/【エピソードタイトル】/g)?.length).toBe(2);
+    const done = shown.find((message) => message.includes("1つのファイルにしました")) ?? "";
+    expect(done.startsWith("本文が無いため入れなかった話が1件あります（第3話_メモだけ.md）")).toBe(true);
+  });
+});
+
 describe("止める", () => {
   test("原稿と同じ場所を選んだら、書かずに断る", async () => {
     const before = manuscriptSnapshot();
