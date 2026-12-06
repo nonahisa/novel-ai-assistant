@@ -57,7 +57,7 @@ describe("原稿エディタの入口", () => {
   test("note の入口は .md だけを受け、向きは横に決め打つ", () => {
     // .txt は投稿サイトの形をそのまま保つ決まり（設計書6.12）で、note へ貼る形でもない
     const note = (
-      manifest.contributes.customEditors as Array<{
+      manifest.contributes.customEditors as unknown as Array<{
         viewType: string;
         selector: Array<{ filenamePattern: string }>;
       }>
