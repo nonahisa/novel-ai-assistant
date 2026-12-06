@@ -50,6 +50,12 @@ import type { WorkKindKey } from "../core/workKind";
 import { findAction } from "./actionList";
 import { OBSERVE_VISIBLE_WIDTH_SOURCE } from "./visibleWidthScript";
 import { IME_ENTER_GUARD_SOURCE } from "./imeEnterGuardScript";
+import {
+  SCRIPT_SURFACE_BAR_HTML,
+  SCRIPT_SURFACE_CARDS_HTML,
+  SCRIPT_SURFACE_CSS,
+  SCRIPT_SURFACE_SOURCE,
+} from "./scriptSurfaceScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
@@ -110,9 +116,25 @@ export function buildManuscriptEditorHtml(
      * tightenDashesFor。設計書6.34.5）。省けば詰めない——印の DOM は以前と同じ
      */
     readonly tightenDashes?: boolean;
+    /**
+     * 脚本の面の印（入口「原稿（脚本）」。設計書6.70.3）。上の列の［柱］［ト書き］［台詞］
+     * ［音・転換］・役名の揃えと色・場面の札を足す（部品は views/scriptSurfaceScript.ts）。
+     * 省けば何も足さない——**ほかの入口の HTML は以前と1バイトも変わらない**
+     */
+    readonly scriptSurface?: boolean;
   } = {}
 ): string {
   const pdfHidden = options.canRunProcesses === false ? " hidden" : "";
+  /*
+    脚本の面の部品。印が無ければ全部空文字で、埋め込む所の前後の字も変えない
+    （改行ごと部品の側に持たせてある）
+  */
+  const surface = options.scriptSurface === true;
+  const surfaceCss = surface ? SCRIPT_SURFACE_CSS : "";
+  const surfaceBodyClass = surface ? " script-surface" : "";
+  const surfaceBarHtml = surface ? SCRIPT_SURFACE_BAR_HTML : "";
+  const surfaceCardsHtml = surface ? SCRIPT_SURFACE_CARDS_HTML : "";
+  const surfaceSource = surface ? SCRIPT_SURFACE_SOURCE : "";
   /**
    * 種類ごとの組み方。**値は `core/kindLines.ts` の1か所**から借りる
    * （PDF・EPUBも同じ文字列を埋め込む。写しを置かない）。
@@ -636,7 +658,7 @@ body.vertical #compose .memo::before {
 #compose .memo-foreshadow::before {
   background: var(--novelai-memo-foreshadow, #1a5fb4);
 }
-#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}
+#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}${surfaceCss}
 /* **かたまり（ルビ・傍点）は編集不可**（設計書6.34.2）。中の文字を直接
    直せないので、消すときは1単位で消える。選んだときに1文字のように
    振る舞わせるため、余計な余白は付けない */
@@ -1151,13 +1173,13 @@ body.clipped #cheer { white-space: normal; }
 }
 </style>
 </head>
-<body class="vertical">
+<body class="vertical${surfaceBodyClass}">
 <div id="bar">
   <button id="trayInput" class="tray-toggle" data-tray="input" aria-expanded="false" aria-controls="rowInput">入力</button>
   <button id="trayOutput" class="tray-toggle" data-tray="output" aria-expanded="false" aria-controls="rowOutput">出力</button>
   <button id="trayAssist" class="tray-toggle" data-tray="assist" aria-expanded="false" aria-controls="rowAssist">補助</button>
   <button id="trayView" class="tray-toggle" data-tray="view" aria-expanded="false" aria-controls="rowView">表示</button>
-</div>
+</div>${surfaceBarHtml}
 
 <div id="rowInput" class="tray" data-tray="input">
   <button id="importText">テキストファイルから</button>
@@ -1250,7 +1272,7 @@ body.clipped #cheer { white-space: normal; }
 <div id="reviewLock" role="alert">
   <span id="reviewLockText"></span>
   <button id="reviewLockRevoke" title="編集者との連携を解除します。解除すると、校閲中の話も書けるようになります（確かめてから解除します）">連携を解除…</button>
-</div>
+</div>${surfaceCardsHtml}
 
 <div id="surface">
   <div id="aloudmarks" aria-hidden="true"></div>
@@ -6498,7 +6520,7 @@ ${RESUME_WRITING_LABEL ? `
       const role = composeRoleClass(element);
       if (role) names += " " + role;
     }
-    return names;
+    return ${surface ? "scriptSurfaceLineClass(line, element, names)" : "names"};
   }
 
   /**
@@ -9224,7 +9246,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     if (composeHighlightTimer !== null) return;
     composeHighlightTimer = requestAnimationFrame(function () {
       composeHighlightTimer = null;
-      composeApplyHighlights();
+      composeApplyHighlights();${surface ? "\n      scriptApplyHighlights();" : ""}
     });
   }
 
@@ -11481,7 +11503,7 @@ ${RIGHT_IME_LINE_SOURCE}
   window.addEventListener("pagehide", function () {
     aloudFinish();
   });
-
+${surfaceSource}
   paint();
   /*
     **覚えていた見た目を添えて名乗る**（設計書6.25.5）。開くときの向き・

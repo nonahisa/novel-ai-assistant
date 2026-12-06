@@ -152,6 +152,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.checkVoiceMisreadings": { class: "C4", label: "読み間違い確認", reason: "作者の判断" },
   "novelai.openEpubEditor": { class: "C3", label: "EPUBエディター（試作）" },
   "novelai.exportImeDictionary": { class: "C2", label: "IME辞書出力" },
+  // 保存先を作者が選ぶ画面の操作。外部AIに頼む口はまだ無い
+  "novelai.exportNeopageImport": { class: "C1", label: "ネオページ一括出力" },
   "novelai.chooseImeFrequentWords": { class: "C4", label: "Rittoku IME 用の常用語選択", reason: "作者の判断" },
   "novelai.generateSettingsDocs": { class: "C2", label: "設定資料集出力" },
   "novelai.exportSettingsForAudience": { class: "C2", label: "提供先別出力" },

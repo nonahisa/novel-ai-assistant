@@ -26,12 +26,38 @@ export const MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE =
   "novelai.manuscriptEditorHorizontal";
 
 /**
+ * 台本を書く入口「原稿（脚本）」（作者の決定 2026-11-18・2026-12-06。設計書6.70.3）。
+ *
+ * 中身は縦書き・横書きの入口と同じ画面で、**脚本の面の印を渡すだけ**（上の列の
+ * ［柱］［ト書き］［台詞］［音・転換］、役名の揃えと色、場面の札）。別の画面を
+ * 一から作らないので、打つ・保存・取り消しの道は原稿エディターと同じになる。
+ * 向きは縦書きの入口と同じく設定に従う（既定は縦）。
+ */
+export const MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE = "novelai.manuscriptEditorScript";
+
+/**
+ * 原稿エディターの入口の全部。**「原稿エディターのタブか」はここで決める**——
+ * 入口を足したときに、タブを数える所・前に出ている面を探す所の片方だけが
+ * 古い2つのままになると、脚本の面だけ「開いていない」と扱われる。
+ */
+export const MANUSCRIPT_EDITOR_VIEW_TYPES: readonly string[] = [
+  MANUSCRIPT_EDITOR_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
+];
+
+/** その入口が原稿エディター（縦書・横書・脚本）のものか */
+export function isManuscriptEditorViewType(viewType: string | undefined): boolean {
+  return viewType !== undefined && MANUSCRIPT_EDITOR_VIEW_TYPES.includes(viewType);
+}
+
+/**
  * その種類の本文を開くときの、既定の入口（設計書6.70・6.109）。
  *
- * **台本だけ縦書きにする**（作者の指定、2026-09-04）。台本は縦書きで
- * 組むのが普通で、横書きで開くと書き出しの一行目から向きを直すことに
- * なる。ほかの種類はこれまでどおり横書き（向きは `core/workKind.ts` の
- * `vertical` が持つ）。
+ * **台本だけ脚本の面（縦書きが既定）で開く**（作者の指定、2026-09-04 に縦書き、
+ * 2026-12-06 に脚本の面）。台本は縦書きで組むのが普通で、横書きで開くと書き出しの
+ * 一行目から向きを直すことになる。ほかの種類はこれまでどおり横書き（向きは
+ * `core/workKind.ts` の `vertical` が持つ。縦の種類は今は台本だけ）。
  *
  * **形式ではなく種類で決める**（0.81.0〜）。形式が「脚本」の作品は、
  * 種類を読む側（`resolveWorkKind`）が台本へ読み替えるので、ここへは
@@ -41,7 +67,31 @@ export const MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE =
  * 同じ答えを引ける（開く場所ごとに違う既定を持たせない）。
  */
 export function manuscriptViewTypeFor(kind?: WorkKindKey): string {
+  if (kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
   return kind && workKindDef(kind).vertical
     ? MANUSCRIPT_EDITOR_VIEW_TYPE
     : MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE;
+}
+
+/**
+ * 開いていない話へ飛ぶとき（提案パネル・校正・メモパネルの行など）の入口。
+ *
+ * **脚本の面かどうかは、行き先の作品の種類で決める**（設計書6.70.3）。いま書いている
+ * 向き（`writing`。前に出ている原稿エディターの入口）は、縦・横のあいだでだけ使う——
+ * 前の画面の入口をそのまま使うと、脚本の面から小説の話へ飛んだときに小説が脚本の組みで
+ * 開き、横書きの小説から台本の話へ飛んだときに脚本の面が出ない。脚本の面は縦書きの
+ * 入口と同じく設定で向きを決めるので、縦・横の話へ持って行くときは縦書きの入口に読む。
+ * 作品の話でないファイル（`inWork` が偽）は、脚本の面にしない。
+ *
+ * @returns 決められなければ undefined（作品の話でなく、書いている向きも無い）
+ */
+export function revealViewTypeFor(
+  kind: WorkKindKey | undefined,
+  inWork: boolean,
+  writing: string | undefined
+): string | undefined {
+  if (inWork && kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
+  const orientation =
+    writing === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE ? MANUSCRIPT_EDITOR_VIEW_TYPE : writing;
+  return orientation ?? (inWork ? manuscriptViewTypeFor(kind) : undefined);
 }
