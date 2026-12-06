@@ -112,6 +112,7 @@ npm run typecheck:tests                            # 型（test/e2e/tsconfig.jso
 4. VS Code の版を上げたあとにだけ落ちるなら、まず `workbenchDom.ts`（本体の DOM の名前が変わる。1.141.0 ではタブの名前から拡張子が `.label-suffix` へ分かれた）
 5. ノートPCで `backupDropFromExplorer` の Shift ありが「外へ出る動きを終えた」のあと40秒の上限で落ちるのは既知（Shift を押したあと合成のマウスの動きが引きずりに届かない、テストの道具の限界）。ノートPCで全件を回すときは `$env:NOVELAI_E2E_SLOW_DRAG = "1"` を付けて飛ばす。母艦では付けない（2026-11-04）
 6. 落ちがクリップボードを使うもの（告知のコピー・投稿キット・ヘルパーの束など）だけなら、先に Windows がロック画面（LogonUI）になっていないかを確かめる。ロック画面ではクリップボードの読み書きが失敗し、単独で流しても毎回落ちる（2026-11-28、ノートPCで8ファイル。同じコミットで母艦と Mac は通った）
+7. ノートPCなど遅い機械で全件を流すときは `$env:NOVELAI_E2E_SPEED_SCALE = "1.5"` を付ける。速さの上限（`syncConfirmSpeed`・`episodeTimelineDecisions`・`printPageCount`）に倍率が掛かる（`support/speedScale.ts`。既定は1）。母艦では付けない（2026-12-06、ノートPCでは 0.128.0 でも 1.10.0 でも同期の確認の窓まで3.1〜3.4秒かかり、上限3秒を毎回越えた）
 
 ## 本物の AivisSpeech で流す（`test/e2e/real/*.real.ts`。2026-11-12）
 
