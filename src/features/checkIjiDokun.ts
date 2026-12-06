@@ -22,8 +22,11 @@ import { summarizeReasons } from "../core/checkRunCounts";
 import type { SuiteAwareOptions } from "../core/proofreadingSuite";
 import {
   findIjiDokunCandidatesInFile,
+  mixedIjiDokunGroups,
+  narrowIjiDokunCandidates,
   type IjiDokunCandidate,
 } from "../core/ijiDokunScan";
+import { IjiDokunChoiceStore } from "../core/ijiDokunChoiceStore";
 import { ijiDokunGroupById } from "../core/ijiDokunTable";
 import {
   ijiDokunFindingOf,
@@ -117,37 +120,58 @@ function keyOf(candidate: IjiDokunCandidate): string {
   );
 }
 
+interface CollectedCandidates {
+  located: LocatedCandidate[];
+  /** 作品の中で字が混ざっていない組だったので訊かなかった数（A） */
+  unmixed: number;
+  /** 作者が［この字で通す］と決めた字だったので訊かなかった数（B） */
+  fixed: number;
+}
+
 async function collectCandidates(
   work: WorkEntry,
   filePaths: string[] | undefined
-): Promise<LocatedCandidate[]> {
+): Promise<CollectedCandidates> {
   const scan = await scanWork(work);
   const memoMarkers = await readMemoMarkers(work);
   const keepWords = await new KeepWordStore(work).loadWords();
+  // 壊れていれば例外のまま上へ返す（直さず止める。実装ルール2）
+  const fixedChoices = (await new IjiDokunChoiceStore(work).load()).choices;
   const isTarget = (filePath: string): boolean =>
     !filePaths ||
     filePaths.some(
       (wanted) =>
         path.resolve(wanted).toLowerCase() === path.resolve(filePath).toLowerCase()
     );
-  const located: LocatedCandidate[] = [];
+  const all: LocatedCandidate[] = [];
+  // **字が混ざっているかは作品全体で数える**（範囲を1話に絞っても同じ答えにする）。
+  // 手がかりの語の絞り（見る）の前で数える（`mixedIjiDokunGroups`）
+  const usages: IjiDokunCandidate[] = [];
   for (const episode of scan.episodes) {
     // 競合マーカーのあるファイルは AI 処理を止める（実装ルール1）
-    if (episode.hasConflictMarkers || !isTarget(episode.filePath)) continue;
+    if (episode.hasConflictMarkers) continue;
     let text: string;
     try {
       text = (await readTextFile(episode.filePath)).text;
     } catch {
       continue;
     }
+    usages.push(...findIjiDokunCandidatesInFile(text, memoMarkers, { ignoreQuiet: true }));
+    if (!isTarget(episode.filePath)) continue;
     // 頭書き・後書き・シーンメモは本文ではない（行番号はファイルの行のまま返る）
     for (const candidate of findIjiDokunCandidatesInFile(text, memoMarkers)) {
       // 作者が「直さない」と決めた語を含むなら訊かない（推敲と同じ）
       if (isKeptWord(candidate.original, keepWords)) continue;
-      located.push({ filePath: episode.filePath, candidate, key: keyOf(candidate) });
+      all.push({ filePath: episode.filePath, candidate, key: keyOf(candidate) });
     }
   }
-  return located;
+  const narrowed = narrowIjiDokunCandidates(
+    all,
+    (item) => item.candidate,
+    mixedIjiDokunGroups(usages),
+    fixedChoices
+  );
+  return { located: narrowed.kept, unmixed: narrowed.unmixed, fixed: narrowed.fixed };
 }
 
 function questionsOf(batch: readonly LocatedCandidate[]): IjiDokunQuestion[] {
@@ -180,7 +204,23 @@ export async function checkIjiDokun(
   if (!resolved) return undefined;
   const { provider, model } = resolved;
 
-  const located = await collectCandidates(work, options.filePaths);
+  let collected: CollectedCandidates;
+  try {
+    collected = await collectCandidates(work, options.filePaths);
+  } catch (error) {
+    // 「この字で通す」の控えが壊れているなど。直さずに止め、場所を見せる（実装ルール2）
+    const detail = error instanceof Error ? error.message : String(error);
+    log.failure(ACTION_LABEL, { 理由: "材料を読めません", 詳細: detail });
+    void vscode.window.showErrorMessage(`異字同訓の確認を始められませんでした。${detail}`);
+    return undefined;
+  }
+  const { located } = collected;
+  if (collected.unmixed > 0 || collected.fixed > 0) {
+    log.step(
+      `異字同訓：訊かなかった語 字が混ざっていない組 ${collected.unmixed}件・` +
+        `「この字で通す」 ${collected.fixed}件`
+    );
+  }
   if (located.length === 0) {
     // 知らせは出さない。呼ぶ側の完了の知らせが「指摘 0件」と言う（まとめ実行の途中で
     // 窓を出して止めない）

@@ -1218,11 +1218,16 @@ function renderItem(item) {
               : '') +
             '<button' + (opinion ? ' class="secondary"' : '') + ' data-action="jump" data-id="' + item.id + '"' + disabled + '>本文を見る</button>') +
         '<button class="secondary" data-action="dismiss" data-id="' + item.id + '"' + disabled + '>見送る</button>' +
-        (canKeep(item)
-          // **隣から離して置く**（.keep-word）。取り消しにくい判断なので、
-          // 「見送る」と同じ間隔で並べない
-          ? '<button class="secondary keep-word" data-action="keepWord" data-id="' + item.id + '" title="この語を今後どの話でも指摘しません"' + disabled + '>今後直さない</button>'
-          : '') +
+        // 異字同訓（設計書6.9.4）は「今後直さない」の代わりに［この字で通す］を出す。
+        // 「今後直さない」は語の部分一致で誤字脱字・推敲・表記ゆれにも効くので、
+        // 字を1つ通すだけの判断には広すぎる。どちらも取り消しにくいので隣から離す
+        (item.ijiDokun
+          ? '<button class="secondary keep-word" data-action="keepIjiDokunKanji" data-id="' + item.id + '" title="この作品では、この字への提案を今後出しません"' + disabled + '>この字で通す</button>'
+          : canKeep(item)
+            // **隣から離して置く**（.keep-word）。取り消しにくい判断なので、
+            // 「見送る」と同じ間隔で並べない
+            ? '<button class="secondary keep-word" data-action="keepWord" data-id="' + item.id + '" title="この語を今後どの話でも指摘しません"' + disabled + '>今後直さない</button>'
+            : '') +
         // **どちらに揃えるかは、機械には決められない**（設計書6.73）。
         // 揺れの組の材料を持っている指摘（表記ゆれ）にだけ出す。
         // 答えは下に出るだけで、本文は書き換わらない

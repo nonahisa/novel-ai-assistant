@@ -20,7 +20,9 @@ const FILE = "本文/001_峠の朝.txt";
 describe("novel.prompt（feature: ijiDokun）", () => {
   test("1話の拾った文を回に分け、回ごとのプロンプトを返す", () => {
     const prompt = ijiDokunPrompt({ folder: FOLDER, filePath: FILE });
-    expect(prompt.candidateCount).toBe(10);
+    // 1段目で拾う10文のうち、作品（3話）の中で字が混ざっていない組の4文は訊かない
+    // （製品と同じ絞り。設計書6.9.4。内訳は `cross/ijiDokunNarrowing.test.ts`）
+    expect(prompt.candidateCount).toBe(6);
     expect(prompt.batchCount).toBe(1);
     expect(prompt.chunks).toHaveLength(1);
     expect(prompt.chunks[0].chunkId).toBe(ijiDokunChunkIdOf(FILE, 0));
@@ -36,15 +38,16 @@ describe("novel.prompt（feature: ijiDokun）", () => {
 describe("novel.validate（feature: ijiDokun）", () => {
   test("製品と同じ検算を通し、出典つきの提案を返す", () => {
     const chunkId = ijiDokunChunkIdOf(FILE, 0);
-    // 問い2 は「砂糖の重さを計って」（1段目の並び順）
+    // 問い1 は「砂糖の重さを計って」、問い2 は「味噌汁を暖め」（絞ったあとの並び順。
+    // あつい は作品の中で「熱」しか使っていないので訊かない）
     const result = ijiDokunValidate({
       folder: FOLDER,
       chunkId,
       response: JSON.stringify({
         answers: [
-          { id: 2, kanji: "量", quote: "重さを計って" },
-          { id: 1, kanji: "そのまま", quote: "熱い" },
-          { id: 3, kanji: "量", quote: "湯は熱い" },
+          { id: 1, kanji: "量", quote: "重さを計って" },
+          { id: 3, kanji: "そのまま", quote: "秒数を計って" },
+          { id: 2, kanji: "量", quote: "味噌汁を暖め" },
         ],
       }),
     });
@@ -66,6 +69,6 @@ describe("novel.run（runner: claude）", () => {
   test("プロンプトだけを返し、AI は呼ばない", async () => {
     const outcome = await ijiDokunRun({ folder: FOLDER, filePath: FILE, runner: "claude" });
     expect(outcome.runner).toBe("claude");
-    expect(outcome.candidateCount).toBe(10);
+    expect(outcome.candidateCount).toBe(6);
   });
 });
