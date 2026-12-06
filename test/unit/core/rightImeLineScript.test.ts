@@ -395,6 +395,13 @@ describe("変換中の線（右に引くのは CSS。ここは線を付ける字
     expect(api.rlLineClassAt(state, 0)).toBe("rl-comp rl-thick rl-dotted");
   });
 
+  it("線と字の間は 2px（作者の選択 2026-12-06。4px では字から離れすぎて見えた）", () => {
+    const html = buildManuscriptEditorHtml("nonce", "csp");
+    const rule = /#rline \.rl-comp \{[^}]*\}/.exec(html)?.[0] ?? "";
+    expect(rule, "#rline .rl-comp の規則が見つかりません").not.toBe("");
+    expect(rule).toContain("text-underline-offset: 2px;");
+  });
+
   it("確定したら線は付かない", () => {
     const t = setup("");
     t.session.compositionStart();

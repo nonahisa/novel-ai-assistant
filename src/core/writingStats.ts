@@ -1,11 +1,11 @@
 import {
-  DailyStat,
-  DeviceWritingStats,
-  FileCountMap,
-  FileCounts,
+  type DailyStat,
+  type DeviceWritingStats,
+  type FileCountMap,
+  type FileCounts,
   WRITING_STATS_SCHEMA_VERSION,
-  WritingBaseline,
-  WritingMeasurement,
+  type WritingBaseline,
+  type WritingMeasurement,
 } from "../models/writingStats";
 import { isValidDeviceId } from "./device";
 import { pad2 } from "./pad2";
