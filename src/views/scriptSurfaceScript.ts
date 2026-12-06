@@ -492,37 +492,77 @@ const SURFACE_BODY = String.raw`
    * **返事待ちの打った字の便が残っている間は頼まない**（場面の移しと同じ。tries は待った回数）。
    * 遅い機械では、Enter の便の返事より先に切り替えの答えが届き、当てた全角空白が入らないまま
    * 「ト書きにしました」だけが出た（ノートPCの E2E）。流してから片づくのを待ち、本文が原稿に
-   * 入った後の行で頼む。行はそのとき読み直す（待つ間に打った字も含めるため）
+   * 入った後の本文で頼む。
+   *
+   * **当てる行は押した時点の行に固定する**（pinned。番号・頭の位置・行の字）。待つ間に
+   * カーソルが動いても（矢印キー・本体から届いた本文での組み直し）、そのとき
+   * カーソルのある行ではなく、押した行に当てる。待つ間にその行が変わった・無くなったときは
+   * 当てずに理由を出す（別の行へ黙って当てない）
    */
-  function scriptSwitchAsk(to, viaTab, role, tries) {
+  function scriptSwitchAsk(to, viaTab, role, tries, pinned) {
     if (!scriptCanEdit()) return;
-    if (composeOn) composeSend();
-    else send();
-    if (unconfirmed !== null) {
-      const waited = typeof tries === "number" ? tries : 0;
-      if (waited >= 20) {
-        note.textContent = "打った字がまだ原稿に入っていないので、行の種類はそのままにしました";
+    let at = pinned;
+    if (!at) {
+      const pressed = scriptCaretNow();
+      if (pressed.start < 0) {
+        note.textContent = "替える行にカーソルを置いてください";
         return;
       }
-      setTimeout(function () { scriptSwitchAsk(to, viaTab, role, waited + 1); }, 100);
+      at = scriptLineAt(pressed.text, pressed.start);
+    }
+    if (composeOn) composeSend();
+    else send();
+    const waited = typeof tries === "number" ? tries : 0;
+    if (unconfirmed !== null) {
+      if (waited >= 20) {
+        note.textContent = "打った字がまだ原稿に入っていないので、行の種類はそのままにしました";
+        scriptSwitchLog("待っても返事が来ないので頼みませんでした", at, null, waited);
+        return;
+      }
+      setTimeout(function () { scriptSwitchAsk(to, viaTab, role, waited + 1, at); }, 100);
       return;
     }
     const now = scriptCaretNow();
-    if (now.start < 0) {
-      note.textContent = "替える行にカーソルを置いてください";
+    if (!scriptLineStillThere(now.text, at)) {
+      note.textContent = "押した行が待つ間に変わったので、行の種類はそのままにしました";
+      scriptSwitchLog("押した行が変わったので頼みませんでした", at, now, waited);
       return;
     }
-    const at = scriptLineAt(now.text, now.start);
     if (to === "serifu" && role === undefined && !viaTab) {
       scriptRolesAsk(now.text, at, "serifu", false);
       return;
     }
     scriptAskSeq += 1;
     scriptAsks[scriptAskSeq] = { text: now.text, at: at, to: to, viaTab: viaTab };
+    scriptSwitchLog("頼みました（便" + scriptAskSeq + "）", at, now, waited);
     const message = { type: "scriptSwitch", seq: scriptAskSeq, line: at.line, to: to, caret: at.caret };
     if (viaTab) message.tab = true;
     if (role !== undefined) message.role = role;
     vscode.postMessage(message);
+  }
+
+  /** 押した時点の行が、いまの本文の同じ番号・同じ頭の位置に、同じ字のまま残っているか */
+  function scriptLineStillThere(text, at) {
+    if (at.head > text.length) return false;
+    if (at.head > 0 && text.charAt(at.head - 1) !== "\n") return false;
+    const line = scriptLineAt(text, at.head);
+    return line.head === at.head && line.index === at.index && line.line === at.line;
+  }
+
+  /**
+   * 切り替えの記録（ノートPCの E2E で、どの行に当たったかが読めなかったため）。
+   * **行の番号と待った回数だけを残し、本文の字は残さない**
+   */
+  function scriptSwitchLog(what, at, now, waited) {
+    let caretLine = "不明";
+    if (now && now.start >= 0) caretLine = String(scriptLineAt(now.text, now.start).index + 1);
+    vscode.postMessage({
+      type: "log",
+      text:
+        "脚本の面：行の種類の切り替え：" + what + "（押した行=" + (at.index + 1) +
+        "・頼んだ行=" + (at.index + 1) + "・いまのカーソルの行=" + caretLine +
+        "・待った回数=" + waited + "）",
+    });
   }
 
   function scriptTakeSwitched(message) {
@@ -546,10 +586,13 @@ const SURFACE_BODY = String.raw`
     const caret = ask.at.head + (typeof message.caret === "number" ? message.caret : message.after.length);
     scriptApplyText(next, caret);
     // 面に入ったのを確かめてから知らせる（入らなかったのに「〜にしました」を出さない）
-    if (scriptCaretNow().text !== next) {
+    const applied = scriptCaretNow();
+    if (applied.text !== next) {
       note.textContent = "行の種類を替えられませんでした。もう一度押してください";
+      scriptSwitchLog("答えが面に入りませんでした（便" + message.seq + "）", ask.at, applied, 0);
       return;
     }
+    scriptSwitchLog("当てました（便" + message.seq + "・当てた行=" + (ask.at.index + 1) + "）", ask.at, applied, 0);
     if (message.to && SCRIPT_KIND_LABELS[message.to]) {
       note.textContent = "この行を" + SCRIPT_KIND_LABELS[message.to] + "にしました";
     }
@@ -651,7 +694,8 @@ const SURFACE_BODY = String.raw`
     } else {
       try { write.setSelectionRange(picking.ask.at.head + picking.ask.at.caret, picking.ask.at.head + picking.ask.at.caret); } catch (error) { /* 範囲外 */ }
     }
-    scriptSwitchAsk("serifu", picking.ask.viaTab, name);
+    // 窓を出したときの行に当てる（待つ間にカーソルが動いても行を取り違えない）
+    scriptSwitchAsk("serifu", picking.ask.viaTab, name, 0, picking.ask.at);
   }
 
   const scriptPickIsImeEnter = watchImeEnter(scriptPickInput);
@@ -717,7 +761,8 @@ const SURFACE_BODY = String.raw`
         // 中身のある行では Tab を奪わない（今までどおりの動き）
         if (!SCRIPT_BLANK_LINE.test(at.line)) return;
         keyStop(event);
-        scriptSwitchAsk("togaki", true);
+        // 押した時点の行（いま確かめた空の行）に当てる
+        scriptSwitchAsk("togaki", true, undefined, 0, at);
       }
     },
     true

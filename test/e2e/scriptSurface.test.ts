@@ -14,7 +14,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
-import { composeText, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { composeText, footText, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { tabIsDirty } from "./support/workbenchDom";
@@ -61,6 +61,41 @@ async function saveUntil(session: E2ESession, want: string, label: string): Prom
     }
   }
   throw new Error(`${label}：ファイルが期待の形になりません（ファイル：${JSON.stringify(last)}／期待：${JSON.stringify(want)}）`);
+}
+
+/**
+ * 組んで書く面の字を、**行ごとに `\n` 1つでつないで**読む（ファイルと同じ数え方）。
+ *
+ * 面の行は `<p class="line">` なので、innerText（`composeText`）は行の間を `\n\n` で返す。
+ * 前は innerText に「」\n　\n」を待っていたので、製品が正しい行にト書きを当てても一致せず、
+ * ノートPCで「ト書きにしました」が出たまま時間切れになった（2026-12-06、画面の外の Chromium と
+ * 代役のホストで、innerText では一致せず、行で読むと一致することを確かめた）
+ */
+async function screenLines(frame: Frame): Promise<string> {
+  return frame.evaluate(() =>
+    Array.from(document.querySelectorAll("#compose p.line"))
+      .map((line) => line.textContent ?? "")
+      .join("\n")
+  );
+}
+
+/**
+ * 画面（行で読んだ字）が条件を満たすまで待つ。時間切れのときは、画面の字・ファイルの字・
+ * 下の欄の文を JSON で添える（離れた機械で落ちても、どの行に何が入ったかが読めるように）
+ */
+async function waitScreen(
+  session: E2ESession,
+  frame: Frame,
+  ok: (lines: string) => boolean,
+  label: string
+): Promise<void> {
+  await waitUntil(async () => ok(await screenLines(frame)), label, 10_000).catch(async (error: unknown) => {
+    const file = await fileText(session).catch((readError: unknown) => `（読めません：${String(readError)}）`);
+    throw new Error(
+      `${String(error)}（画面：${JSON.stringify(await screenLines(frame))}／ファイル：${JSON.stringify(file)}／` +
+        `下の欄：${JSON.stringify(await footText(frame, "note"))}）`
+    );
+  });
 }
 
 /** 拡張機能の読み分けが届き、札が並ぶまで待つ */
@@ -112,12 +147,14 @@ test("空の行の頭の Tab は ト書き→柱→台詞 と巡り、台詞は�
 
       await placeCaretAfter(frame, "開いてるよ」");
       await page.keyboard.press("Enter");
-      await waitUntil(async () => (await composeText(frame)).includes("開いてるよ」\n\n\n"), "Enter で空の行ができる", 10_000);
+      // 空の行が2つ並ぶ（Enter で作った行と、場面の切れ目の行）
+      await waitScreen(session, frame, (lines) => lines.includes("開いてるよ」\n\n\n○同"), "Enter で空の行ができる");
 
+      // Tab は Enter で作った上の空の行に当たる（下の空の行＝場面の切れ目へ入らない）
       await page.keyboard.press("Tab");
-      await waitUntil(async () => (await composeText(frame)).includes("開いてるよ」\n　\n"), "Tab 1回でト書き（全角空白）", 10_000);
+      await waitScreen(session, frame, (lines) => lines.includes("開いてるよ」\n　\n\n○同"), "Tab 1回でト書き（全角空白）");
       await page.keyboard.press("Tab");
-      await waitUntil(async () => (await composeText(frame)).includes("開いてるよ」\n○\n"), "Tab 2回で柱（○）", 10_000);
+      await waitScreen(session, frame, (lines) => lines.includes("開いてるよ」\n○\n\n○同"), "Tab 2回で柱（○）");
       await page.keyboard.press("Tab");
       await waitUntil(async () => frame.evaluate(() => document.getElementById("scriptPick")?.classList.contains("open") === true), "Tab 3回で役名の候補が出る", 10_000);
       const names = await frame.locator("#scriptPickList div").allTextContents();
@@ -125,7 +162,7 @@ test("空の行の頭の Tab は ト書き→柱→台詞 と巡り、台詞は�
       // 掛け合い（千尋→店主）のあとなので、最初に選んでいるのは千尋
       expect(await frame.locator("#scriptPickList div.on").textContent()).toBe("千尋");
       await page.keyboard.press("Enter");
-      await waitUntil(async () => (await composeText(frame)).includes("開いてるよ」\n千尋「」\n"), "Enter で 千尋「」 が入る", 10_000);
+      await waitScreen(session, frame, (lines) => lines.includes("開いてるよ」\n千尋「」\n\n○同"), "Enter で 千尋「」 が入る");
       await page.keyboard.insertText("やあ");
       const want = ORIGINAL.replace("店主「開いてるよ」\n", "店主「開いてるよ」\n千尋「やあ」\n");
       await saveUntil(session, want, "台詞の行がファイルに入る");

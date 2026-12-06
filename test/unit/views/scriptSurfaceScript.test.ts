@@ -112,6 +112,11 @@ function extract(name: string): string {
   return SCRIPT_SURFACE_SOURCE.slice(head, open) + block;
 }
 
+/** 台本に無ければ代わりの関数を置く（補助の関数を足す前の台本でも、確かめたいことで落ちるように） */
+function extractOr(name: string, fallback: string): string {
+  return SCRIPT_SURFACE_SOURCE.includes(`function ${name}(`) ? extract(name) : fallback;
+}
+
 describe("行の class（案A・F）", () => {
   type LineClass = (line: string, element: undefined, names: string) => string;
   function lineClassWith(entries: Array<[string, Record<string, unknown>]>): LineClass {
@@ -218,6 +223,8 @@ describe("返事待ちの便が残っている間の、行の種類の切り替�
         extract("scriptLineAt"),
         extract("scriptRolesAsk"),
         extract("scriptSwitchAsk"),
+        extractOr("scriptLineStillThere", "function scriptLineStillThere() { return true; }"),
+        extractOr("scriptSwitchLog", "function scriptSwitchLog() {}"),
         "return scriptSwitchAsk;",
       ]
         .join("\n")
@@ -228,9 +235,15 @@ describe("返事待ちの便が残っている間の、行の種類の切り替�
       note: { textContent: string },
       setTimeout: (go: () => void, ms: number) => void
     ) => (to: string, viaTab: boolean, role?: string) => void;
-    const ask = make(state, { postMessage: (message) => posted.push(message) }, note, (go) => {
-      timers.push(go);
-    });
+    // 記録（type: "log"）は頼みと分けて数える
+    const ask = make(
+      state,
+      { postMessage: (message) => { if (message.type !== "log") posted.push(message); } },
+      note,
+      (go) => {
+        timers.push(go);
+      }
+    );
     return {
       posted,
       sent: () => state.sent,
@@ -308,6 +321,9 @@ describe("種類の切り替えの答えを当てたときの知らせ", () => {
         "function scriptCaretNow() { return { text: screen.text, start: 2, end: 2 }; }",
         "function scriptRolesAsk() {}",
         `function scriptApplyText(text) { if (${applied ? "true" : "false"}) screen.text = text; }`,
+        "const vscode = { postMessage() {} };",
+        extract("scriptLineAt"),
+        extractOr("scriptSwitchLog", "function scriptSwitchLog() {}"),
         extract("scriptTakeSwitched"),
         "return scriptTakeSwitched;",
       ].join("\n")
@@ -327,5 +343,188 @@ describe("種類の切り替えの答えを当てたときの知らせ", () => {
 
   test("答えが届いたときに返事待ちの便が残っていれば当てない", () => {
     expect(take(true, { seq: 4 })).toBe("替える間に本文が変わったので、行の種類はそのままにしました");
+  });
+});
+
+/*
+  押した時点の行に当てる（2026-12-06、PR #101 のノートPCの E2E の調べ）。
+  返事待ちの便を待つ間に、カーソルが動く（矢印キー・本体から届いた本文での組み直し）ことがある。
+  前は待ったあとのカーソルの行に当てていたので、Enter で空の行が2つ並ぶ所では、
+  下の空の行（場面の切れ目の側）へ全角空白が入りえた。押した行を覚えて、その行に当てる
+*/
+describe("待つ間にカーソルが動いても、押した時点の行に当てる", () => {
+  /** Enter で「開いてるよ」の後ろに空の行ができ、空の行が2つ並んだ本文 */
+  const TWO_BLANKS = "店主「開いてるよ」\n\n\n○同・店の外（夜）";
+  /** 上の空の行の頭（Enter で作った行。カーソルはここ） */
+  const UPPER = TWO_BLANKS.indexOf("\n") + 1;
+  /** 下の空の行の頭（場面の切れ目の側） */
+  const LOWER = UPPER + 1;
+
+  interface Flow {
+    screen: { text: string; start: number };
+    posted: Array<Record<string, unknown>>;
+    logs: string[];
+    note: { textContent: string };
+    timers: Array<() => void>;
+    setUnconfirmed(value: unknown): void;
+    ask(to: string, viaTab: boolean, role?: string, tries?: number, pinned?: unknown): void;
+    lineAt(text: string, offset: number): unknown;
+    take(message: Record<string, unknown>): void;
+  }
+
+  function flow(): Flow {
+    const screen = { text: TWO_BLANKS, start: UPPER };
+    const posted: Array<Record<string, unknown>> = [];
+    const logs: string[] = [];
+    const note = { textContent: "" };
+    const timers: Array<() => void> = [];
+    const state = { unconfirmed: null as unknown };
+    const make = new Function(
+      "state",
+      "screen",
+      "vscode",
+      "note",
+      "setTimeout",
+      [
+        "let scriptAskSeq = 0;",
+        "const scriptAsks = {};",
+        "const composeOn = false;",
+        "const composing = false;",
+        'const SCRIPT_KIND_LABELS = { togaki: "ト書き", hashira: "柱" };',
+        "function scriptCanEdit() { return true; }",
+        "function send() {}",
+        "function composeSend() {}",
+        "function scriptCaretNow() { return { text: screen.text, start: screen.start, end: screen.start }; }",
+        "function scriptApplyText(text, caret) { screen.text = text; screen.start = caret; }",
+        extract("scriptLineAt"),
+        extract("scriptRolesAsk"),
+        extract("scriptSwitchAsk"),
+        extract("scriptTakeSwitched"),
+        extractOr("scriptLineStillThere", "function scriptLineStillThere() { return true; }"),
+        extractOr("scriptSwitchLog", "function scriptSwitchLog() {}"),
+        "return { ask: scriptSwitchAsk, take: scriptTakeSwitched, lineAt: scriptLineAt };",
+      ]
+        .join("\n")
+        .replace(/\bunconfirmed\b/g, "state.unconfirmed")
+    ) as (
+      state: { unconfirmed: unknown },
+      screen: { text: string; start: number },
+      vscode: { postMessage(message: Record<string, unknown>): void },
+      note: { textContent: string },
+      setTimeout: (go: () => void, ms: number) => void
+    ) => Pick<Flow, "ask" | "take" | "lineAt">;
+    const made = make(
+      state,
+      screen,
+      {
+        postMessage: (message) => {
+          if (message.type === "log") logs.push(String(message.text));
+          else posted.push(message);
+        },
+      },
+      note,
+      (go) => {
+        timers.push(go);
+      }
+    );
+    return {
+      screen,
+      posted,
+      logs,
+      note,
+      timers,
+      setUnconfirmed(value) {
+        state.unconfirmed = value;
+      },
+      ...made,
+    };
+  }
+
+  /** 返事待ちが片づくまでの見回りを1つ進める */
+  function tick(f: Flow): void {
+    const next = f.timers.shift();
+    if (next) next();
+  }
+
+  /** 代役の拡張機能の答え（空の行のト書き＝全角空白、柱＝○） */
+  function answer(f: Flow, to: string): void {
+    const asked = f.posted[f.posted.length - 1];
+    if (!asked) throw new Error("頼みが送られていません");
+    f.take({ type: "scriptSwitched", seq: asked.seq, to, after: to === "hashira" ? "○" : "　", caret: 1 });
+  }
+
+  test("Alt+数字・ボタン：返事を待つ間にカーソルが下の空の行へ動いても、押した上の空の行がト書きになる", () => {
+    const f = flow();
+    f.setUnconfirmed({ seq: 7 });
+    f.ask("togaki", false);
+    // 待つ間に、本体から届いた本文での組み直し（または矢印キー）でカーソルが1行下へ
+    f.screen.start = LOWER;
+    tick(f);
+    f.setUnconfirmed(null);
+    tick(f);
+    answer(f, "togaki");
+    expect(f.screen.text, "押した行ではなく、待ったあとのカーソルの行に当てました").toBe(
+      "店主「開いてるよ」\n　\n\n○同・店の外（夜）"
+    );
+    expect(f.note.textContent).toBe("この行をト書きにしました");
+  });
+
+  test("Tab：押した時点の空の行を渡すと、待つ間にカーソルが動いてもその行に当てる", () => {
+    const f = flow();
+    const pressed = f.lineAt(f.screen.text, UPPER);
+    f.setUnconfirmed({ seq: 7 });
+    f.ask("togaki", true, undefined, 0, pressed);
+    f.screen.start = LOWER;
+    f.setUnconfirmed(null);
+    tick(f);
+    expect(f.posted).toEqual([{ type: "scriptSwitch", seq: 1, line: "", to: "togaki", caret: 0, tab: true }]);
+    answer(f, "togaki");
+    expect(f.screen.text).toBe("店主「開いてるよ」\n　\n\n○同・店の外（夜）");
+    // 当てたあとのカーソルは、当てた行（全角空白の後ろ）
+    expect(f.screen.start).toBe(UPPER + 1);
+  });
+
+  test("待つ間に押した行へ字が入ったら、当てずに理由を出す（別の行へ黙って当てない）", () => {
+    const f = flow();
+    f.setUnconfirmed({ seq: 7 });
+    f.ask("togaki", false);
+    f.screen.text = "店主「開いてるよ」\nあ\n\n○同・店の外（夜）";
+    f.screen.start = UPPER + 1;
+    f.setUnconfirmed(null);
+    tick(f);
+    expect(f.posted).toEqual([]);
+    expect(f.note.textContent).toBe("押した行が待つ間に変わったので、行の種類はそのままにしました");
+  });
+
+  test("待つ間に押した行が無くなったら、当てずに理由を出す", () => {
+    const f = flow();
+    f.screen.text = "店主「開いてるよ」\n\n";
+    f.screen.start = f.screen.text.length;
+    f.setUnconfirmed({ seq: 7 });
+    f.ask("hashira", false);
+    f.screen.text = "店主「開いてるよ」";
+    f.screen.start = f.screen.text.length;
+    f.setUnconfirmed(null);
+    tick(f);
+    expect(f.posted).toEqual([]);
+    expect(f.note.textContent).toBe("押した行が待つ間に変わったので、行の種類はそのままにしました");
+  });
+
+  test("記録には行の番号と待った回数だけを残し、本文の字は残さない", () => {
+    const f = flow();
+    f.setUnconfirmed({ seq: 7 });
+    f.ask("togaki", false);
+    f.screen.start = LOWER;
+    f.setUnconfirmed(null);
+    tick(f);
+    answer(f, "togaki");
+    expect(f.logs).toEqual([
+      "脚本の面：行の種類の切り替え：頼みました（便1）（押した行=2・頼んだ行=2・いまのカーソルの行=3・待った回数=1）",
+      "脚本の面：行の種類の切り替え：当てました（便1・当てた行=2）（押した行=2・頼んだ行=2・いまのカーソルの行=2・待った回数=0）",
+    ]);
+    for (const line of f.logs) {
+      expect(line).not.toContain("開いてるよ");
+      expect(line).not.toContain("　");
+    }
   });
 });
