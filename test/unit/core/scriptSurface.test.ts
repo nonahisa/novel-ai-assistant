@@ -5,6 +5,7 @@ import {
   moveScriptScene,
   readScriptSurface,
   SCRIPT_ALIGN_MAX,
+  SCRIPT_BLANK_LINE_PATTERN,
   SCRIPT_ROLE_COLOR_SLOTS,
   scriptBlankKind,
   scriptRoleCandidates,
@@ -82,6 +83,12 @@ describe("場面のまとまり（案E）", () => {
     // 末尾の改行はそのまま最後に残る
     expect(text.endsWith("\n")).toBe(true);
     expect(moved!.movedLines).toBe(2);
+    // 移した場面の柱の行（頭の2行のすぐ後ろ）
+    expect(moved!.start).toBe(2);
+    expect(text.split("\n")[moved!.start]).toBe("○商店街・アーケード（夜）");
+    // 後ろへ移したときも、移した柱の行を返す
+    const back = moveScriptScene(SAMPLE, 0, 3)!;
+    expect(back.text.split("\n")[back.start]).toBe("○古書店「ふくろう堂」・店内（夜）");
   });
 
   test("逆の移しで元に戻る", () => {
@@ -180,6 +187,16 @@ describe("行の種類の切り替え（案A）", () => {
     expect(scriptBlankKind("遠野「")).toBe("serifu");
     expect(scriptBlankKind("　Ｍ　")).toBe("cue");
     expect(scriptBlankKind("　雨")).toBeUndefined();
+  });
+
+  test("画面へ埋める形（文字列の正規表現）と、見分けの関数が食い違わない", () => {
+    const pattern = new RegExp(SCRIPT_BLANK_LINE_PATTERN);
+    for (const line of [
+      "", "　", "○", "〇", "遠野「", "遠野「」", "　ＳＥ　", "　ＳＥ", "　Ｍ　", "　BGM ",
+      "　雨", "○駅前", "遠野「やあ」", "ＳＥ　", "　ＳＥ　雷", "　×　×　×", "a b「」",
+    ]) {
+      expect(pattern.test(line), line).toBe(scriptBlankKind(line) !== undefined);
+    }
   });
 
   test("中身のある行は頭の字だけを替え、本文の字は変えない", () => {

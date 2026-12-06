@@ -22,6 +22,11 @@ import {
   findLatestEpisode,
 } from "../core/latestEpisode";
 import { buildManuscriptEditorHtml } from "../views/manuscriptEditorHtml";
+import {
+  answerScriptSurface,
+  isScriptSurfaceMessage,
+  type ScriptSurfaceIncoming,
+} from "./scriptSurfaceHost";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
@@ -2067,7 +2072,9 @@ type Incoming =
    * 作者が押さずに、画面が焦点を受けた（VS Code 本体が戻した）。確認の窓が出ていれば
    * 窓へ焦点を戻す（`views/pickerFocus.ts`。2026-11-13）
    */
-  | { type: "focusWithoutPointer" };
+  | { type: "focusWithoutPointer" }
+  /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
+  | ScriptSurfaceIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -2526,6 +2533,29 @@ export class ManuscriptEditorProvider
   }
 
   /**
+   * 開いた本文の作品の、設定資料の人物の呼び名（脚本の面の役名の候補。設計書6.70.3）。
+   *
+   * 用語の色と同じ索引（`indexFor`）から引く——人物の読み方を2つに増やさない。
+   * **モブは入らない**（索引がモブを載せないため。役名の候補が数十人の通行人で埋まらない）。
+   * 引けなければ空（本文の確かな台詞の役名だけが候補になる）
+   */
+  private async characterNamesOf(document: vscode.TextDocument): Promise<string[]> {
+    try {
+      const found = await this.deps.highlighter.indexFor(fromUri(document.uri));
+      if (!found) return [];
+      const names: string[] = [];
+      for (const entry of found.index.allEntries()) {
+        if (entry.kind === "character" && !names.includes(entry.canonicalName)) {
+          names.push(entry.canonicalName);
+        }
+      }
+      return names;
+    } catch {
+      return [];
+    }
+  }
+
+  /**
    * 開いた本文の作品のメモの印を読み、覚えに入れる（設計書6.40.8）。
    *
    * **設定が壊れていても原稿は開ける**（画面の色分けと字数の表示だけの話）。そのときは
@@ -2564,12 +2594,18 @@ export class ManuscriptEditorProvider
       ——開いている間に種類を変えても、組み方と目安が別々の種類を指さない。
     */
     const kind = await this.kindOfDocument(document);
+    /*
+      **脚本の面は、入口で決まる**（入口「原稿（脚本）」。設計書6.70.3）。組み方は台本のもの
+      にする——台本以外の作品をこの入口で開いたときも、作者が脚本として書くと選んだので
+      柱・ト書き・台詞で組む（下段の目安の種類は作品の種類のまま。measureKind）
+    */
+    const scriptSurface = this.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
     // 作品のメモの印を読んでおく（以後は `memoMarkersOf` が覚えを引く。設計書6.40.8）
     await this.loadMemoMarkers(document);
     panel.webview.html = buildManuscriptEditorHtml(
       createNonce(),
       panel.webview.cspSource,
-      kind,
+      scriptSurface ? "script" : kind,
       // ブラウザ版では「PDF（この話）」を隠す（作品の［PDF出力］と同じ。設計書5.8.16）
       {
         canRunProcesses: canRunProcesses(),
@@ -2579,6 +2615,8 @@ export class ManuscriptEditorProvider
           hostPlatform(),
           vscode.workspace.getConfiguration("novelai").get<unknown>("manuscriptEditor.tightenDashes")
         ),
+        // 脚本の面の印（上の列の台本の操作・役名の揃えと色・場面の札）。ほかの入口では付けない
+        ...(scriptSurface ? { scriptSurface: true } : {}),
       }
     );
     /*
@@ -4122,6 +4160,20 @@ export class ManuscriptEditorProvider
 
         case "focusWithoutPointer":
           reclaimPickerFocus("原稿エディター");
+          break;
+
+        case "scriptRead":
+        case "scriptRoles":
+        case "scriptSwitch":
+        case "scriptMove":
+          // 脚本の面の入口で開いた画面にだけ答える（ほかの入口の画面はこの用件を送らない）
+          if (scriptSurface && isScriptSurfaceMessage(message)) {
+            await answerScriptSurface(message, {
+              characterNames: () => this.characterNamesOf(document),
+              post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              log: (text) => void this.logForDocument(document, text),
+            });
+          }
           break;
 
         case "notePreview":

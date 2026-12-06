@@ -20,7 +20,6 @@
 import { countChars } from "./charCount";
 import { classifyScriptLine, SCRIPT_ROLE_MAX } from "./scriptLines";
 import {
-  isScriptCueText,
   readScriptText,
   switchScriptLineKind,
   type ScriptSwitchKind,
@@ -125,7 +124,7 @@ export function moveScriptScene(
   text: string,
   from: number,
   to: number
-): { text: string; movedLines: number } | undefined {
+): { text: string; movedLines: number; start: number } | undefined {
   const layout = splitScriptScenes(text);
   const count = layout.scenes.length;
   if (!Number.isInteger(from) || !Number.isInteger(to)) return undefined;
@@ -135,10 +134,14 @@ export function moveScriptScene(
   const moving = blocks[from];
   const order = blocks.filter((_, index) => index !== from);
   // 抜いたあとの並びで数え直す（後ろへ移すときは1つ詰まる）
-  order.splice(to > from ? to - 1 : to, 0, moving);
+  const at = to > from ? to - 1 : to;
+  order.splice(at, 0, moving);
   const lines = [...layout.lines.slice(0, layout.headEnd), ...order.flat()];
   const joined = lines.join("\n") + (layout.endsWithNewline ? "\n" : "");
-  return { text: joined, movedLines: moving.length };
+  // 移した場面の柱の行（画面がカーソルを置く）
+  const start =
+    layout.headEnd + order.slice(0, at).reduce((sum, block) => sum + block.length, 0);
+  return { text: joined, movedLines: moving.length, start };
 }
 
 // ── 役名（案A・案F） ─────────────────────────────────
@@ -249,6 +252,18 @@ export function scriptRoleCells(role: string): number {
 export type ScriptBlankKind = "empty" | ScriptSwitchKind;
 
 const BLANK_SERIFU = new RegExp(`^[^\\s「」]{1,${SCRIPT_ROLE_MAX}}「」?$`);
+const BLANK_CUE = /^　(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM)[　 \t]*$/;
+
+/**
+ * 印だけの行の形（正規表現の本体。**文字列で持つ**）。画面の台本は Tab を押した瞬間に
+ * 「奪うか、今までどおり通すか」を決める（拡張機能へ訊いてからでは遅い）ので、この
+ * 文字列をそのまま埋め込む。`scriptBlankKind` も同じ文字列で見る（写しを置かない）
+ */
+export const SCRIPT_BLANK_LINE_PATTERN =
+  "^(?:|\\u3000|[\\u25CB\\u3007]|[^\\s「」]{1," +
+  SCRIPT_ROLE_MAX +
+  "}「」?|\\u3000(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM)[\\u3000 \\t]*)$";
+const BLANK_LINE = new RegExp(SCRIPT_BLANK_LINE_PATTERN);
 
 /**
  * 印だけの行か。印だけなら、その種類。中身のある行は undefined。
@@ -258,15 +273,12 @@ const BLANK_SERIFU = new RegExp(`^[^\\s「」]{1,${SCRIPT_ROLE_MAX}}「」?$`);
  * 巡らなくなる。
  */
 export function scriptBlankKind(line: string): ScriptBlankKind | undefined {
+  if (!BLANK_LINE.test(line)) return undefined;
   if (line === "") return "empty";
   if (line === "　") return "togaki";
   if (line === "○" || line === "〇") return "hashira";
+  if (BLANK_CUE.test(line)) return "cue";
   if (BLANK_SERIFU.test(line)) return "serifu";
-  if (line.startsWith("　") && isScriptCueText(line.slice(1))) {
-    // 頭の語だけ（`　ＳＥ　`）。語のあとに中身があれば、音・転換の行として中身がある
-    const rest = line.slice(1).replace(/^(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM)[　 \t]*/, "");
-    if (rest === "") return "cue";
-  }
   return undefined;
 }
 
