@@ -156,7 +156,14 @@ test("空の行の頭の Tab は ト書き→柱→台詞 と巡り、台詞は�
       await page.keyboard.press("Tab");
       await waitScreen(session, frame, (lines) => lines.includes("開いてるよ」\n○\n\n○同"), "Tab 2回で柱（○）");
       await page.keyboard.press("Tab");
-      await waitUntil(async () => frame.evaluate(() => document.getElementById("scriptPick")?.classList.contains("open") === true), "Tab 3回で役名の候補が出る", 10_000);
+      await waitUntil(async () => frame.evaluate(() => document.getElementById("scriptPick")?.classList.contains("open") === true), "Tab 3回で役名の候補が出る", 10_000).catch(
+        async (error: unknown) => {
+          throw new Error(
+            `${String(error)}（画面：${JSON.stringify(await screenLines(frame))}／ファイル：${JSON.stringify(await fileText(session).catch(() => "（読めません）"))}／` +
+              `下の欄：${JSON.stringify(await footText(frame, "note"))}）`
+          );
+        }
+      );
       const names = await frame.locator("#scriptPickList div").allTextContents();
       expect(names, "役名の候補に本文の台詞の役名が並びません").toEqual(expect.arrayContaining(["千尋", "店主", "遠野"]));
       // 掛け合い（千尋→店主）のあとなので、最初に選んでいるのは千尋
