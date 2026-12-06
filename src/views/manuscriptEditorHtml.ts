@@ -568,7 +568,8 @@ body.vertical #rline {
   text-decoration-line: underline;
   text-decoration-color: currentColor;
   text-decoration-thickness: 1px;
-  text-underline-offset: 4px;
+  /* 線と字の間。4px では字から離れすぎて見えた（作者の選択 2026-12-06。メイリオ16pxで約3px空く） */
+  text-underline-offset: 2px;
   text-underline-position: right;
 }
 #rline .rl-comp.rl-thick { text-decoration-thickness: 3px; }
