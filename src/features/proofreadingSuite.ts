@@ -3,14 +3,16 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { withAiTurn } from "./aiTurn";
 import type { WorkEntry } from "../models/types";
 import { withProgress } from "../views/progress";
+import { confirmRun, presaveLine, type ConfirmPresave } from "../views/notify";
 import {
-  confirmRun,
-  presaveLine,
-  whenNoticePicked,
-  type ConfirmPresave,
-} from "../views/notify";
-import type { AiGrayReason } from "../core/aiReachability";
-import { beginQuietAiStep, type AiBlockSignal } from "../core/suiteAiSignals";
+  announceAiNotRun,
+  askAboutAiBlocks,
+  forgetSkippedAiRun,
+  offerSkippedAiRerun,
+  runInQuietAiStep,
+  trackSuiteRun,
+  type SuiteAiDeps,
+} from "./suiteAiRun";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import {
   describeRunCancelledStep,
@@ -27,16 +29,13 @@ import {
   PROOFREADING_EPISODE_SELECTION_KEY,
   SECONDS_PER_CHUNK,
   PROOFREADING_SUITE_SELECTION_KEY,
-  AI_BLOCK_CANCEL_BUTTON,
-  AI_BLOCK_FIX_BUTTONS,
-  AI_BLOCK_RUN_REST_BUTTON,
-  AI_NOT_RUN_RETRY_BUTTONS,
   buildSuiteConfirm,
   describeAiBlockedBeforeRun,
+  describeAiBlockedLog,
+  describeAiNotRunLog,
   describeStep,
   describeSuiteResult,
   describeSuiteRetryQuestion,
-  primaryAiBlockReason,
   type SuiteNotRun,
   outcomeKindOf,
   outcomeNotesOf,
@@ -144,66 +143,20 @@ export interface ProofreadingSuiteDeps {
   readonly rerun?: (ids: readonly ProofreadingCheckId[]) => Promise<void>;
 }
 
-/** 始める前の確かめで、AI が使えないと分かった1件 */
-export interface SuiteAiBlock {
-  readonly id: ProofreadingCheckId;
-  readonly reason: AiGrayReason;
-  /** プロバイダの表示名（決め打ちしない） */
-  readonly aiName?: string;
-}
+/*
+  AI が使えないときの部品（始める前の窓・段の静かな範囲・終わりのボタンと覚え）は
+  `suiteAiRun.ts` にあり、支援機能全工程実行と共用する（設計書6.120.7）。
+  型はここからも引けるようにしておく（今までの import 先を変えない）
+*/
+export type { SuiteAiBlock, SuiteAiDeps } from "./suiteAiRun";
 
-/**
- * まとめ実行が AI の登録簿に頼む所（設計書6.120.7）。**登録簿を直に引かない**——
- * 試験で差し替えるためと、`features/suiteAiReadiness.ts` に実物を寄せるため。
- */
-export interface SuiteAiDeps {
-  /**
-   * 走らせる前に、機能ごとの AI に届くか・鍵が通るかを確かめ直す。
-   * **文章は送らない**（モデルの一覧を読むだけ。設計書6.120.2）
-   */
-  check(checks: readonly ProofreadingCheck[]): Promise<readonly SuiteAiBlock[]>;
-  /** 理由に合う直し方（AI の設定の窓）を開く。届かないときは何もしない */
-  fix(reason: AiGrayReason): Promise<void>;
-  /**
-   * 届かない段の AI を、この場から起こせるならそのボタンの文言（［Ollamaを起動］。
-   * 作者の答え 2026-12-06）。起こせない（ブラウザ版・宛先が PC の外・Ollama で
-   * ない）なら undefined。無ければ出さない
-   */
-  startLabel?(blocks: readonly Pick<SuiteAiBlock, "id" | "reason">[]): Promise<string | undefined>;
-  /** 起こす。起きたか（起きなかった理由は起こす側が知らせる） */
-  start?(): Promise<boolean>;
-  /** その段の機能の割り当てと、使うプロバイダ（段のあいだだけ知らせを受け取る範囲） */
-  stepScope(check: ProofreadingCheck): {
-    readonly features: readonly string[];
-    readonly providerIds: readonly string[];
-    readonly aiName?: string;
-  };
-}
-
-/**
- * 直前のまとめ実行で、鍵の失敗（か AI の未設定）で走らなかった機能（作者の頼み
- * 2026-12-06 の4）。**覚えるのは「どの作品のどの機能か」だけ**で、`globalState`
- * には書かない（VS Code を閉じれば消える）。訊いたら消す（一度だけ訊く）。
- * 次のまとめ実行を始めたときも消す（「直前の」まとめ実行だけを見る）
- */
-interface SkippedSuiteRun {
-  readonly work: WorkEntry;
-  readonly ids: readonly ProofreadingCheckId[];
-  readonly episodeFile?: string;
-}
-let lastSkipped: SkippedSuiteRun | undefined;
-/** まとめ実行の最中か（最中は走らせ直しを訊かない。窓が重なる） */
-let activeRuns = 0;
-/** 走らせ直しを訊いている最中か（鍵の知らせが続けて鳴っても1回にする） */
-let offering = false;
+/** 走らなかった分の覚えの、この操作の印（`suiteAiRun.ts`） */
+const SKIPPED_KIND = "suite";
 
 /**
  * 鍵を登録し直したあと、直前のまとめ実行で走らなかった機能があれば、一度だけ
  * 走らせ直しを訊く（作者の頼み 2026-12-06 の4。`extension.ts` が鍵の変化で呼ぶ）。
- *
- * - **確かめ直して、灰色が1つでも消えたときだけ訊く**（鍵の知らせはどの鍵でも
- *   鳴る。別の AI の鍵を直しただけなら訊かない。覚えも残す）
- * - 訊く窓は走らせ直しの確認そのもの（処理量と料金の目安つき。`retryIds`）
+ * 確かめ方と覚え方は全工程実行と同じ部品（`offerSkippedAiRerun`）
  */
 export async function offerSkippedSuiteRerun(
   ai: Pick<SuiteAiDeps, "check">,
@@ -213,20 +166,16 @@ export async function offerSkippedSuiteRerun(
     episodeFile?: string
   ) => Promise<void>
 ): Promise<void> {
-  const entry = lastSkipped;
-  if (!entry || activeRuns > 0 || offering) return;
-  offering = true;
-  try {
-    const pool = entry.episodeFile ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS;
-    const checks = sortToRunOrder(entry.ids, pool);
-    const blocks = await ai.check(checks);
-    if (lastSkipped !== entry) return;
-    if (checks.every((check) => blocks.some((block) => block.id === check.id))) return;
-    lastSkipped = undefined;
-    await rerun(entry.work, entry.ids, entry.episodeFile);
-  } finally {
-    offering = false;
-  }
+  await offerSkippedAiRerun(
+    SKIPPED_KIND,
+    ai,
+    (ids, episodeFile) =>
+      sortToRunOrder(
+        ids as readonly ProofreadingCheckId[],
+        episodeFile ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS
+      ),
+    rerun
+  );
 }
 
 interface CheckPick extends vscode.QuickPickItem {
@@ -260,12 +209,7 @@ export async function runProofreadingSuite(
   deps: ProofreadingSuiteDeps
 ): Promise<void> {
   // 最中は走らせ直しを訊かない（`offerSkippedSuiteRerun`）。窓が重なるため
-  activeRuns++;
-  try {
-    await runSuite(work, deps);
-  } finally {
-    activeRuns--;
-  }
+  await trackSuiteRun(() => runSuite(work, deps));
 }
 
 async function runSuite(
@@ -338,7 +282,7 @@ async function runSuite(
 
   // 新しいまとめ実行を始めたので、前の「走らなかった分」の覚えは捨てる
   // （訊くのは直前のまとめ実行の分だけ。終わったときに改めて覚える）
-  lastSkipped = undefined;
+  forgetSkippedAiRun();
 
   const presaveCount = deps.presave?.count ?? 0;
   /** 始める前の確かめで AI が使えず、［使える分だけ走らせる］で外したもの */
@@ -407,51 +351,20 @@ async function runSuite(
         ? [{ id: check.id, label: check.label, reason: block.reason, aiName: block.aiName }]
         : [];
     });
-    const reason =
-      primaryAiBlockReason(blocks.map((block) => block.reason)) ?? "unreachable";
-    const fixItem: vscode.MessageItem = { title: AI_BLOCK_FIX_BUTTONS[reason] };
-    const restItem: vscode.MessageItem = { title: AI_BLOCK_RUN_REST_BUTTON };
-    const cancelItem: vscode.MessageItem = {
-      title: AI_BLOCK_CANCEL_BUTTON,
-      isCloseAffordance: true,
-    };
-    /*
-      **届かない Ollama は、この窓から起こせる**（作者の答え 2026-12-06）。
-      まとめ実行の外で届かないときに出ていた［Ollamaを起動］と同じ働き。
-      ブラウザ版・宛先が PC の外なら文言が来ないので出さない（押しても必ず失敗する）
-    */
-    const startTitle = await deps.ai?.startLabel?.(blocks);
-    const startItem: vscode.MessageItem | undefined = startTitle
-      ? { title: startTitle }
-      : undefined;
-    const answer = await vscode.window.showInformationMessage(
-      withPresave(`${title}\n${describeAiBlockedBeforeRun(blockedNotes)}`),
-      {
-        modal: true,
-        detail:
-          confirm?.detail ??
-          (runnable.length > 0
-            ? `走らせるもの（この順）：${runnable.map((check) => check.label).join("・")}`
-            : ""),
-      },
-      ...(startItem ? [startItem] : []),
-      fixItem,
-      // 走らせられるものが無ければ出さない（押しても何も走らない）
-      ...(runnable.length > 0 ? [restItem] : []),
-      cancelItem
-    );
-    if (startItem && answer === startItem) {
-      // 起きても起きなくても確かめ直して窓を出し直す（［再試行］と同じ流れ。
-      // 起きなかった理由は起こす側が知らせている）
-      await deps.ai?.start?.();
-      continue;
-    }
-    if (answer === fixItem) {
-      // 直したら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
-      await deps.ai?.fix(reason);
-      continue;
-    }
-    if (answer !== restItem) return;
+    const choice = await askAboutAiBlocks({
+      ai: deps.ai,
+      blocks,
+      message: withPresave(`${title}\n${describeAiBlockedBeforeRun(blockedNotes)}`),
+      detail:
+        confirm?.detail ??
+        (runnable.length > 0
+          ? `走らせるもの（この順）：${runnable.map((check) => check.label).join("・")}`
+          : ""),
+      canRunRest: runnable.length > 0,
+    });
+    // 直した・起こしたら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
+    if (choice === "again") continue;
+    if (choice === "cancel") return;
     preBlocked = blockedNotes;
     checks = runnable;
     break;
@@ -519,12 +432,7 @@ async function runSuite(
       total: checks.length,
     })
   );
-  for (const item of preBlocked) {
-    logStep(
-      `${suiteLabel} ${item.label} → 始める前の確かめで AI が使えないため走らせませんでした` +
-        `（種別：${item.reason}${item.aiName ? `、${item.aiName}` : ""}）`
-    );
-  }
+  for (const item of preBlocked) logStep(describeAiBlockedLog(suiteLabel, item));
 
   try {
     /*
@@ -556,51 +464,30 @@ async function runSuite(
           知らせで待たずにここへ理由が来る。1.10.0 では関所の知らせを作者が閉じる
           まで札を持ったまま止まり、閉じれば「走り切った」扱いになっていた
         */
-        let blocked: AiBlockSignal | undefined;
-        const scope = check.usesAI ? deps.ai?.stepScope(check) : undefined;
-        const leaveQuiet = scope
-          ? beginQuietAiStep({
-              features: new Set(scope.features),
-              providerIds: new Set(scope.providerIds),
-              onBlocked: (signal) => {
-                blocked ??= signal;
-              },
-            })
-          : undefined;
-
-        let outcome: unknown;
-        let thrown: unknown;
-        let threw = false;
-        try {
-          outcome = await vscode.commands.executeCommand(
-            check.command,
-            ref,
-            runOptions
-          );
-        } catch (error) {
-          threw = true;
-          thrown = error;
-        } finally {
-          leaveQuiet?.();
-        }
+        const { outcome, threw, thrown, blocked, aiName } = await runInQuietAiStep(
+          deps.ai,
+          check,
+          () => vscode.commands.executeCommand(check.command, ref, runOptions)
+        );
 
         // **AI が使えなかったなら、戻り値より先にそれを見る。** 関所で止まった段は
         // 何も返さず（＝走り切った扱い）、送ってから鍵を断られた段も件数つきで返る。
         // どちらも走っていないので、件数を並べない。中止とも扱わず、残りは走らせる
         if (blocked) {
-          const block: AiBlockSignal = blocked;
+          const name = blocked.aiName ?? aiName;
           notRun.push({
             id: check.id,
             label: check.label,
-            reason: block.reason,
-            aiName: block.aiName ?? scope?.aiName,
-            during: block.during,
+            reason: blocked.reason,
+            aiName: name,
+            during: blocked.during,
           });
           useLogFile(work.folderPath);
           logStep(
-            `${suiteLabel} ${index + 1}/${checks.length} ${check.label} → ` +
-              `AI が使えないため${block.during ? "途中で止まりました" : "走りませんでした"}` +
-              `（種別：${block.reason}${block.aiName ?? scope?.aiName ? `、${block.aiName ?? scope?.aiName}` : ""}）`
+            describeAiNotRunLog(suiteLabel, index + 1, checks.length, check.label, {
+              ...blocked,
+              aiName: name,
+            })
           );
           continue;
         }
@@ -696,57 +583,20 @@ async function announceSuiteResult(
   notRun: readonly SuiteNotRun[],
   suiteLabel: string
 ): Promise<void> {
-  const keyIds = notRun
-    .filter((item) => item.reason !== "unreachable")
-    .map((item) => item.id);
-  const entry: SkippedSuiteRun | undefined =
-    keyIds.length > 0
-      ? { work, ids: keyIds, episodeFile: deps.episodeFile }
-      : undefined;
-  lastSkipped = entry;
-
-  if (!message) return;
-  if (notRun.length === 0) {
+  // 走らなかった機能があれば、警告とボタン（全工程実行と同じ部品）
+  await announceAiNotRun({
+    kind: SKIPPED_KIND,
+    work,
+    episodeFile: deps.episodeFile,
+    message,
+    notRun,
+    ai: deps.ai,
+    rerun: deps.rerun,
+    label: suiteLabel,
+  });
+  if (message && notRun.length === 0) {
     void vscode.window.showInformationMessage(message);
-    return;
   }
-  const reason =
-    primaryAiBlockReason(notRun.map((item) => item.reason)) ?? "unreachable";
-  const rerun = deps.rerun;
-  if (!rerun) {
-    void vscode.window.showWarningMessage(message);
-    return;
-  }
-  const button = AI_NOT_RUN_RETRY_BUTTONS[reason];
-  /*
-    Ollama に届かずに走らなかった段があれば［Ollamaを起動］も添える（作者の答え
-    2026-12-06。始める前の窓と同じ）。文言を引けなくても、まとめは必ず出す
-  */
-  let startTitle: string | undefined;
-  try {
-    startTitle = await deps.ai?.startLabel?.(notRun);
-  } catch (error) {
-    logFailure("校正のまとめ実行：起こせるかの確かめ", {
-      詳細: error instanceof Error ? error.message : String(error),
-    });
-  }
-  const buttons = startTitle ? [startTitle, button] : [button];
-  whenNoticePicked(
-    vscode.window.showWarningMessage(message, ...buttons),
-    async (picked) => {
-      if (picked === undefined || !buttons.includes(picked)) return;
-      // ここで走らせ直すので、鍵の知らせで同じことを訊き直さない
-      if (lastSkipped === entry) lastSkipped = undefined;
-      if (picked === startTitle) {
-        // 起きなかったら走らせ直さない（理由は起こす側が知らせている）
-        if (!(await deps.ai?.start?.())) return;
-      } else if (reason !== "unreachable") {
-        await deps.ai?.fix(reason);
-      }
-      await rerun(notRun.map((item) => item.id));
-    },
-    { label: suiteLabel, workFolder: work.folderPath }
-  );
 }
 
 /**

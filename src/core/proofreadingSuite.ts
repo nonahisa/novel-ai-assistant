@@ -753,9 +753,14 @@ export interface SuiteRunSummary {
   readonly notRun?: readonly SuiteNotRun[];
 }
 
-/** AI が使えずに走らなかった1件（設計書6.120.7） */
-export interface SuiteNotRun {
-  readonly id: ProofreadingCheckId;
+/**
+ * AI が使えずに走らなかった1件（設計書6.120.7）。
+ *
+ * **id の型だけを開いてある**——支援機能全工程実行（`core/finishNewWork.ts`）も
+ * 資料・あらすじの段を同じ形で持ち、同じ文の部品で書くため
+ */
+export interface SuiteNotRun<Id extends string = ProofreadingCheckId> {
+  readonly id: Id;
   readonly label: string;
   readonly reason: AiGrayReason;
   /** プロバイダの表示名。**サービス名を決め打ちしない**（実装ルール5） */
@@ -854,15 +859,63 @@ export function describeSuiteRetryQuestion(
   return `さっき走らなかった${where}${labels.join("・")}を走らせますか。`;
 }
 
-/** 終わりのまとめの、走らなかった機能の文（「誤字脱字は走りませんでした（…ため）」） */
-function describeNotRun(notRun: readonly SuiteNotRun[]): string[] {
+/**
+ * 走らなかった1件の結果（「走りませんでした（Claude の鍵が使えないため）」）。
+ * 全工程実行の紙の表の1マスにも使う（言い方を2通りにしない）
+ */
+export function describeAiNotRunResult(
+  item: Pick<SuiteNotRun<string>, "reason" | "aiName" | "during">
+): string {
+  return (
+    `${item.during ? "途中で止まりました" : "走りませんでした"}` +
+    `（${aiBlockPhrase(item.reason, item.aiName)}ため）`
+  );
+}
+
+/**
+ * 終わりのまとめの、走らなかった機能の文（「誤字脱字は走りませんでした（…ため）」）。
+ * 全工程実行の終わりの知らせも同じ文で書く
+ */
+export function describeAiNotRun(
+  notRun: readonly Pick<SuiteNotRun<string>, "label" | "reason" | "aiName" | "during">[]
+): string[] {
   return groupNotRun(
     notRun,
     (item) => `${item.reason}|${item.aiName ?? ""}|${item.during ? 1 : 0}`
-  ).map(
-    ({ labels, first }) =>
-      `${labels.join("・")}は${first.during ? "途中で止まりました" : "走りませんでした"}` +
-      `（${aiBlockPhrase(first.reason, first.aiName)}ため）`
+  ).map(({ labels, first }) => `${labels.join("・")}は${describeAiNotRunResult(first)}`);
+}
+
+/** 記録の種別の括弧（「種別：keyRejected、Claude」）。エラー文は入れない（実装ルール5） */
+function aiBlockLogTail(item: { reason: AiGrayReason; aiName?: string }): string {
+  return `（種別：${item.reason}${item.aiName ? `、${item.aiName}` : ""}）`;
+}
+
+/**
+ * 記録の1行：段の途中で AI が使えず、走らなかった・止まった
+ * （校正のまとめ実行と全工程実行で同じ形。どちらの記録も同じ言い方で追えるように）
+ */
+export function describeAiNotRunLog(
+  runLabel: string,
+  done: number,
+  total: number,
+  label: string,
+  item: { reason: AiGrayReason; aiName?: string; during?: boolean }
+): string {
+  return (
+    `${runLabel} ${done}/${total} ${label} → ` +
+    `AI が使えないため${item.during ? "途中で止まりました" : "走りませんでした"}` +
+    aiBlockLogTail(item)
+  );
+}
+
+/** 記録の1行：始める前の確かめで AI が使えず、走らせなかった */
+export function describeAiBlockedLog(
+  runLabel: string,
+  item: { label: string; reason: AiGrayReason; aiName?: string }
+): string {
+  return (
+    `${runLabel} ${item.label} → 始める前の確かめで AI が使えないため走らせませんでした` +
+    aiBlockLogTail(item)
   );
 }
 
@@ -892,7 +945,7 @@ export function describeSuiteResult(
   */
   const notRun = summary.notRun ?? [];
   if (notRun.length > 0) {
-    const notRunText = `${wording.prefix}：${describeNotRun(notRun).join("。")}。`;
+    const notRunText = `${wording.prefix}：${describeAiNotRun(notRun).join("。")}。`;
     const rest = describeSuiteResult({ done: summary.done, remaining: summary.remaining }, scope);
     // 残りの文の頭（「校正をまとめて実行しました。」）は、走らなかったものがあるので言わない
     const withoutHead = rest.startsWith(wording.complete)

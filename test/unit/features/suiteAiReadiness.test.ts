@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { window } from "../support/vscodeStub";
 import { suiteAiDeps } from "../../../src/features/suiteAiReadiness";
 import { PROOFREADING_CHECKS } from "../../../src/core/proofreadingSuite";
+import { FINISH_STEPS, type FinishStepId } from "../../../src/core/finishNewWork";
+import { FINISH_ASSIGNED_FEATURE } from "../../../src/features/finishNewWork";
 import { AiReachabilityStore, aiGrayReasonFor } from "../../../src/core/aiReachability";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { AIProvider, ConnectionTestResult } from "../../../src/ai/types";
@@ -110,6 +112,25 @@ describe("始める前の確かめ", () => {
     });
     // 異字同訓は推敲の割り当てを借りる（`checkIjiDokun.ts`）
     expect(suiteAiDeps(registry).stepScope(ijiDokun).features).toEqual(["proofread"]);
+  });
+
+  test("全工程実行の表を渡せば、資料・あらすじの段も確かめて範囲を持つ（1.14.1）", async () => {
+    const { registry } = registryWith({
+      ok: false,
+      kind: "authentication_failed",
+      message: "鍵が正しくありません",
+    });
+    const settings = FINISH_STEPS.find((step) => step.id === "settings")!;
+    const synopsis = FINISH_STEPS.find((step) => step.id === "synopsis")!;
+    const deps = suiteAiDeps<FinishStepId>(registry, FINISH_ASSIGNED_FEATURE);
+
+    expect(await deps.check([settings, synopsis])).toEqual([
+      { id: "settings", reason: "keyRejected", aiName: "Claude" },
+      { id: "synopsis", reason: "keyRejected", aiName: "Claude" },
+    ]);
+    expect(deps.stepScope(settings).features).toEqual(["extract"]);
+    // 校正の表のままでは資料の段は表に無く、確かめも範囲も空になる
+    expect(suiteAiDeps(registry).stepScope(settings as never).features).toEqual([]);
   });
 });
 

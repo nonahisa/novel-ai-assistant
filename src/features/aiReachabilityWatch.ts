@@ -225,7 +225,7 @@ export async function passAiGate(
     const quiet = quietAiSinkFor({ feature });
     if (quiet) {
       logStep(
-        `AIの届き具合：校正のまとめ実行の段で ${subject ?? featureSubject(feature)} を止めました` +
+        `AIの届き具合：校正のまとめ実行・支援機能全工程実行の段で ${subject ?? featureSubject(feature)} を止めました` +
           `（種別：${reason}${resolved ? `、${resolved.provider.displayName}` : ""}）`
       );
       quiet({ reason, aiName: resolved?.provider.displayName, during: false });

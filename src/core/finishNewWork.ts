@@ -36,9 +36,11 @@
 
 import {
   CHECK_FEATURES,
+  describeAiNotRun,
   describeSuiteRunTime,
   type ProofreadingCheckId,
   type SuiteEstimate,
+  type SuiteNotRun,
 } from "./proofreadingSuite";
 import { prerequisiteInfo, type Prerequisite } from "./prerequisites";
 import { paidPriceLine } from "./paidUsageNotice";
@@ -377,9 +379,21 @@ export function buildFinishConfirm(
   };
 }
 
+/**
+ * AI が使えずに走らなかった1段（設計書6.120.7）。校正のまとめ実行と同じ形で、
+ * 同じ文の部品（`describeAiNotRun`）で書く
+ */
+export type FinishNotRun = SuiteNotRun<FinishStepId>;
+
 /** 走らせ終わった1段 */
 export interface FinishStepResult {
   readonly label: string;
+  /**
+   * AI が使えずに走らなかった・途中で止まった（設計書6.120.7）。**件数は持たない**——
+   * 提案パネルの残りは前の実行の指摘なので、今回の結果として並べると、作者には
+   * その段が動いたように見える（1.14.0 まで実際にそうだった）
+   */
+  readonly notRun?: Pick<FinishNotRun, "reason" | "aiName" | "during">;
   /** 分類を持つ段だけ。そのあと提案パネルに残っていた件数 */
   readonly count?: number;
   /** 走ろうとして失敗した（件数は持たない。結果が出ていないため） */
@@ -412,6 +426,26 @@ export function describeFinishHalted(summary: FinishRunSummary): string {
   return (
     "ひと通り仕上げる：1段も実行せずに止まりました" +
     `（残り：${summary.remaining.join("・")}）。`
+  );
+}
+
+/** 終わりの知らせの頭（命令の名前と同じ。記録の名前とも揃える） */
+export const FINISH_RUN_LABEL = "支援機能全工程実行";
+
+/**
+ * AI が使えずに走らなかった段があったときの、終わりの知らせ（設計書6.120.7）。
+ *
+ * **走らなかったことを先に書く**（届いていないことを先に、済んだことはあとに）。
+ * 結果の紙だけだと、作者は表の上の行から「できました」を読んで閉じてしまう。
+ * ダイアログの文言なので Markdown の記号を混ぜない。
+ *
+ * @returns 走らなかった段が無ければ空文字
+ */
+export function describeFinishNotRunNotice(notRun: readonly FinishNotRun[]): string {
+  if (notRun.length === 0) return "";
+  return (
+    `${FINISH_RUN_LABEL}：${describeAiNotRun(notRun).join("。")}。` +
+    "ほかの段の結果は「ひと通り仕上げました」の紙にあります。"
   );
 }
 

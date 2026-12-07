@@ -1,20 +1,31 @@
-import { runSetupWizard, type AIRegistry } from "../ai/registry";
-import type { ProofreadingCheck } from "../core/proofreadingSuite";
+import { runSetupWizard, type AIRegistry, type AssignableFeature } from "../ai/registry";
+import type { ProofreadingCheckId } from "../core/proofreadingSuite";
 import { canRunProcesses } from "../core/runtime";
 import { withProgress } from "../views/progress";
 import { localStartLabel, startOllamaWithProgress } from "./aiConnectivity";
 import { checkProvidersInUse } from "./aiReachabilityWatch";
-import { ASSIGNED_FEATURE, type SuiteAiBlock, type SuiteAiDeps } from "./proofreadingSuite";
+import { ASSIGNED_FEATURE } from "./proofreadingSuite";
+import type { SuiteAiBlock, SuiteAiDeps, SuiteAiItem } from "./suiteAiRun";
 
 /**
- * 校正のまとめ実行が AI の登録簿に頼む所の実物（設計書6.120.7）。
+ * まとめて走らせる操作が AI の登録簿に頼む所の実物（設計書6.120.7）。
  *
- * まとめ実行（`features/proofreadingSuite.ts`）は登録簿を直に引かず、ここを
- * 差し込まれて使う——試験で差し替えるため。
+ * 校正のまとめ実行（`features/proofreadingSuite.ts`）と支援機能全工程実行
+ * （`features/finishNewWork.ts`）は登録簿を直に引かず、ここを差し込まれて使う——
+ * 試験で差し替えるため。
+ *
+ * @param assigned 段の id から機能の割り当てを引く表。省けば校正のまとめ実行の表。
+ *   全工程実行は資料・あらすじの段も持つので、自分の表（`FINISH_ASSIGNED_FEATURE`）
+ *   を渡す。**表に無い段は確かめず、範囲も空になる**（知らせが出たままになる）ので、
+ *   表と命令の関所が同じ機能を見ることは `suiteGateFeatures.test.ts` が見張る
  */
-export function suiteAiDeps(registry: AIRegistry): SuiteAiDeps {
+export function suiteAiDeps<Id extends string = ProofreadingCheckId>(
+  registry: AIRegistry,
+  assigned: Readonly<Record<string, AssignableFeature>> = ASSIGNED_FEATURE
+): SuiteAiDeps<Id> {
+  const featureOf = (id: string): AssignableFeature | undefined => assigned[id];
   return {
-    async check(checks: readonly ProofreadingCheck[]): Promise<readonly SuiteAiBlock[]> {
+    async check(items: readonly SuiteAiItem<Id>[]): Promise<readonly SuiteAiBlock<Id>[]> {
       /*
         **5分の間あけを待たずに確かめ直す**（灰色の覚えが古いまま「使えない」と
         言わない。鍵を直した直後も同じ）。確かめはモデルの一覧を読むだけで、
@@ -23,8 +34,8 @@ export function suiteAiDeps(registry: AIRegistry): SuiteAiDeps {
         機能の側が今までどおり訊く）
       */
       const ids = new Set<string>();
-      for (const check of checks) {
-        const feature = ASSIGNED_FEATURE[check.id];
+      for (const item of items) {
+        const feature = featureOf(item.id);
         const resolved = feature ? registry.resolve(feature) : undefined;
         if (resolved) ids.add(resolved.provider.id);
       }
@@ -33,14 +44,14 @@ export function suiteAiDeps(registry: AIRegistry): SuiteAiDeps {
           checkProvidersInUse(registry, true, ids)
         );
       }
-      return checks.flatMap((check): SuiteAiBlock[] => {
-        const feature = ASSIGNED_FEATURE[check.id];
+      return items.flatMap((item): SuiteAiBlock<Id>[] => {
+        const feature = featureOf(item.id);
         if (!feature) return [];
         const reason = registry.grayReasonOf(feature);
         if (!reason) return [];
         return [
           {
-            id: check.id,
+            id: item.id,
             reason,
             aiName: registry.resolve(feature)?.provider.displayName,
           },
@@ -61,7 +72,7 @@ export function suiteAiDeps(registry: AIRegistry): SuiteAiDeps {
       if (!canRunProcesses()) return undefined;
       const reachesOllama = blocks.some((block) => {
         if (block.reason !== "unreachable") return false;
-        const feature = ASSIGNED_FEATURE[block.id];
+        const feature = featureOf(block.id);
         return feature ? registry.resolve(feature)?.provider.id === "ollama" : false;
       });
       if (!reachesOllama) return undefined;
@@ -69,8 +80,8 @@ export function suiteAiDeps(registry: AIRegistry): SuiteAiDeps {
       return localStartLabel("ollama");
     },
     start: () => startOllamaWithProgress(),
-    stepScope(check) {
-      const feature = ASSIGNED_FEATURE[check.id];
+    stepScope(item) {
+      const feature = featureOf(item.id);
       const resolved = feature ? registry.resolve(feature) : undefined;
       return {
         features: feature ? [feature] : [],

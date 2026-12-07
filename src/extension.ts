@@ -535,10 +535,13 @@ import { announceCommandFinished } from "./core/guidedTour";
 // 新しい作品を、ひと通り仕上げる。**まとめ実行と同じ決まり**で作ってあり、
 // ここでも処理は持たない（走らせるのは既にあるコマンド）
 import {
+  FINISH_ASSIGNED_FEATURE,
   collectFinishEstimate,
+  offerSkippedFinishRerun,
   runFinishNewWork,
+  type FinishNewWorkDeps,
 } from "./features/finishNewWork";
-import { FINISH_NEW_WORK_COMMAND } from "./core/finishNewWork";
+import { FINISH_NEW_WORK_COMMAND, type FinishStepId } from "./core/finishNewWork";
 import {
   extendMarkdownItWithRuby,
   type MarkdownItLike,
@@ -7789,14 +7792,44 @@ export async function activate(
     （作者の頼み 2026-12-06 の4。設計書6.120.7）。鍵の知らせはどの鍵でも鳴るので、
     確かめ直して灰色が消えたときだけ訊く（`offerSkippedSuiteRerun`）
   */
+  /**
+   * 支援機能全工程実行へ渡すもの（ふだん・走らなかった段の走らせ直しで共用）。
+   * AI の確かめ（設計書6.120.7）は校正のまとめ実行と同じ部品を、全工程実行の段の
+   * 割り当て（資料・あらすじの段を含む表）で組む
+   */
+  const finishAi = suiteAiDeps<FinishStepId>(aiRegistry, FINISH_ASSIGNED_FEATURE);
+  const finishDepsFor = (
+    work: WorkEntry,
+    retryIds?: FinishNewWorkDeps["retryIds"]
+  ): FinishNewWorkDeps => ({
+    // 内訳は提案パネルの残り件数から数える（設計書6.37.3）
+    remainingIn: (category) => proposalPanel.remainingIn(work, category),
+    // 確認に出す量の見積もり。**取れなくても確認は出す**
+    estimate: (steps) => collectFinishEstimate(work, aiRegistry, steps),
+    ai: finishAi,
+    retryIds,
+    // 終わりの知らせの［鍵を直して、走らなかった分だけ走らせる］。走らせ直しも
+    // 同じ確認（処理量と料金の目安）を通す
+    rerun: (ids) => runFinishNewWork(work, finishDepsFor(work, ids)),
+  });
+  /*
+    **鍵を登録し直したら、直前のまとめ実行・全工程実行で走らなかった分を一度だけ
+    訊く**（作者の頼み 2026-12-06 の4。設計書6.120.7）。覚えは両方で1つなので、
+    訊くのはどちらか一方だけ（直前に走らせたほう）
+  */
   context.subscriptions.push(
     context.secrets.onDidChange(() => {
       // 鍵は AI の選び方の窓の途中で保存される。窓が閉じてから訊く（途中で窓を閉じさせない）
       whenAiSetupClosed(() => {
-        void offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
-          runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
-        ).catch((error: unknown) => {
-          logFailure("校正のまとめ実行：走らなかった分の走らせ直し", {
+        void (async () => {
+          await offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
+            runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
+          );
+          await offerSkippedFinishRerun(finishAi, (work, ids) =>
+            runFinishNewWork(work, finishDepsFor(work, ids))
+          );
+        })().catch((error: unknown) => {
+          logFailure("走らなかった分の走らせ直し", {
             理由: error instanceof Error ? error.message : String(error),
           });
         });
@@ -7852,12 +7885,7 @@ export async function activate(
     registerCommand(FINISH_NEW_WORK_COMMAND, async (node?: WorkRef) => {
       const work = await resolveWork(node, registry);
       if (!work) return;
-      await runFinishNewWork(work, {
-        // 内訳は提案パネルの残り件数から数える（設計書6.37.3）
-        remainingIn: (category) => proposalPanel.remainingIn(work, category),
-        // 確認に出す量の見積もり。**取れなくても確認は出す**
-        estimate: (steps) => collectFinishEstimate(work, aiRegistry, steps),
-      });
+      await runFinishNewWork(work, finishDepsFor(work));
     })
   );
 
