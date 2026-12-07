@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { window } from "../support/vscodeStub";
+import { window, workspace } from "../support/vscodeStub";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -277,6 +277,26 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
     state.sources = { [OTHER]: OTHER_BODY, [FILE]: BODY };
     const mixed = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(mixed?.candidateCount).toBe(2);
+  });
+
+  test("A を設定で切ると（novelai.ijiDokun.onlyMixed）、いつも同じ字の組も訊く", async () => {
+    state.sources = { [FILE]: BODY };
+    const original = workspace.getConfiguration;
+    const asked: string[] = [];
+    workspace.getConfiguration = (() => ({
+      get: <T>(key: string, defaultValue: T): T => {
+        asked.push(key);
+        return (key === "ijiDokun.onlyMixed" ? false : defaultValue) as T;
+      },
+    })) as typeof workspace.getConfiguration;
+    try {
+      const result = await checkIjiDokun(work, registry, ONLY_FILE);
+      expect(asked).toContain("ijiDokun.onlyMixed");
+      expect(result?.candidateCount).toBe(2);
+      expect(state.sent[0].userPrompt).toContain("【計って】");
+    } finally {
+      workspace.getConfiguration = original;
+    }
   });
 
   test("A：「見る」は手がかりの語で絞る前に数える（診と混ざっていれば訊く）", async () => {

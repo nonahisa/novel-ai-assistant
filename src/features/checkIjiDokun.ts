@@ -120,6 +120,15 @@ function keyOf(candidate: IjiDokunCandidate): string {
   );
 }
 
+/**
+ * A（作品の中で字が混ざっていない組は訊かない）をかけるか。設定
+ * `novelai.ijiDokun.onlyMixed`（作者の答え 2026-12-07：切り替えられるように、既定は入）。
+ * 既定の true は package.json と揃える（`ijiDokunNarrowing.test.ts` が見張る）
+ */
+function onlyMixedIjiDokun(): boolean {
+  return vscode.workspace.getConfiguration("novelai").get<boolean>("ijiDokun.onlyMixed", true);
+}
+
 interface CollectedCandidates {
   located: LocatedCandidate[];
   /** 作品の中で字が混ざっていない組だったので訊かなかった数（A） */
@@ -168,7 +177,7 @@ async function collectCandidates(
   const narrowed = narrowIjiDokunCandidates(
     all,
     (item) => item.candidate,
-    mixedIjiDokunGroups(usages),
+    onlyMixedIjiDokun() ? mixedIjiDokunGroups(usages) : null,
     fixedChoices
   );
   return { located: narrowed.kept, unmixed: narrowed.unmixed, fixed: narrowed.fixed };

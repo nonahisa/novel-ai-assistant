@@ -557,6 +557,7 @@ VS Code 版の Claude Code から、この拡張機能の道具（MCPサーバ�
 | `novelai.usageLog.enabled` | `true` | 送った量を `.aiwriter/logs/usage.md` に1行残す（字数だけ） |
 | `novelai.logs.retentionDays` | `7` | ログに残す日数（`0`で消さない） |
 | `novelai.findings.retentionDays` | `3` | AIの指摘を並べ続ける日数（`0`でずっと並べる） |
+| `novelai.ijiDokun.onlyMixed` | `true` | 異字同訓は、作品の中で字が混ざっている語だけをAIに訊く。切ると、いつも同じ字で書いている語も訊きます |
 | `novelai.proposals.showInBottomPanel` | `false` | 提案パネルを画面下のパネル領域にも出す（既定はエディターの右の列だけ） |
 | `novelai.timeline.show` | `false` | 左のエクスプローラーの下の「タイムライン」欄に、話ごとの記録（編集履歴・提案・指摘・投稿・控えなど）を出す |
 
