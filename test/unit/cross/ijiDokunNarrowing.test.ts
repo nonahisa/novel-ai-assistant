@@ -75,6 +75,25 @@ describe("A で減る数：見逃しの台（3話・仕込み11件・罠18件）
     ).toEqual(EXPECTED_ROWS);
   });
 
+  it("A を切ると（設定 novelai.ijiDokun.onlyMixed）、送る文は 29 に戻り、仕込み11件が全部届く", () => {
+    let before = 0;
+    let after = 0;
+    let seededKept = 0;
+    let seededAll = 0;
+    for (const { episode, text } of texts) {
+      const all = candidatesOf(text);
+      // mixed に null を渡すと A をかけない（B は残る。下の作り物の作品で見る）
+      const kept = narrowIjiDokunCandidates(all, (c) => c, null, []).kept;
+      before += all.length;
+      after += kept.length;
+      seededAll += episode.seeded.length;
+      seededKept += episode.seeded.filter((seed) =>
+        kept.some((candidate) => candidate.original.includes(seed.wrong))
+      ).length;
+    }
+    expect([before, after, seededKept, seededAll]).toEqual([29, 29, 11, 11]);
+  });
+
   it("全体で、送る文は減り、罠の減りが仕込みの落ちより多い", () => {
     const before = rows.reduce((sum, row) => sum + row.before, 0);
     const after = rows.reduce((sum, row) => sum + row.after, 0);
@@ -133,6 +152,28 @@ describe("A で減る数：作り物の作品（4話）", () => {
     expect(narrowed.fixed).toBe(3);
     expect(narrowed.kept.some((candidate) => candidate.kanji === "撮")).toBe(true);
     expect(narrowed.kept.some((candidate) => candidate.kanji === "取")).toBe(false);
+  });
+
+  it("A を切っても B は効く（混ざっていない組も訊くが、通す字は訊かない）", () => {
+    const narrowed = narrowIjiDokunCandidates(all, (c) => c, null, [
+      { group: "toru", kanji: "取" },
+    ]);
+    expect([narrowed.unmixed, narrowed.fixed, narrowed.kept.length]).toEqual([0, 3, 15]);
+    expect(narrowed.kept.some((candidate) => candidate.groupId === "kiku")).toBe(true);
+    expect(narrowed.kept.some((candidate) => candidate.kanji === "取")).toBe(false);
+  });
+});
+
+describe("A の切り替えの設定（作者の答え 2026-12-07：既定は入）", () => {
+  it("package.json の既定は true", () => {
+    const manifest = JSON.parse(
+      fs.readFileSync(path.join(__dirname, "..", "..", "..", "package.json"), "utf8")
+    ) as {
+      contributes: { configuration: { properties: Record<string, { default?: unknown }> } };
+    };
+    expect(
+      manifest.contributes.configuration.properties["novelai.ijiDokun.onlyMixed"]?.default
+    ).toBe(true);
   });
 });
 

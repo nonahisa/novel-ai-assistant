@@ -239,15 +239,17 @@ export function mixedIjiDokunGroups(
 /**
  * 2段目へ回す候補を絞る（設計書6.9.4。製品と MCP の両方がここを通る）。
  *
- * - **A**：作品の中で字が混ざっていない組（`mixed` に無い組）は訊かない
- * - **B**：作者が［この字で通す］と決めた組と字は訊かない
+ * - **A**：作品の中で字が混ざっていない組（`mixed` に無い組）は訊かない。
+ *   `mixed` に `null` を渡すと A をかけない（設定 `novelai.ijiDokun.onlyMixed` を
+ *   作者が切ったとき。作者の答え 2026-12-07：既定は入）
+ * - **B**：作者が［この字で通す］と決めた組と字は訊かない（A を切っても効く）
  *
  * 外した数も返す（ログと測りに使う）。
  */
 export function narrowIjiDokunCandidates<T>(
   items: readonly T[],
   candidateOf: (item: T) => Pick<IjiDokunCandidate, "groupId" | "kanji">,
-  mixed: ReadonlySet<string>,
+  mixed: ReadonlySet<string> | null,
   fixedChoices: readonly Pick<IjiDokunChoice, "group" | "kanji">[]
 ): { kept: T[]; unmixed: number; fixed: number } {
   const kept: T[] = [];
@@ -255,7 +257,7 @@ export function narrowIjiDokunCandidates<T>(
   let fixed = 0;
   for (const item of items) {
     const candidate = candidateOf(item);
-    if (!mixed.has(candidate.groupId)) {
+    if (mixed && !mixed.has(candidate.groupId)) {
       unmixed++;
       continue;
     }

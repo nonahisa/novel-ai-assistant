@@ -29,6 +29,7 @@ export interface ProductKeybinding {
   command: string;
   key: string;
   mac?: string;
+  when?: string;
 }
 
 const isMac = (platform: NodeJS.Platform): boolean => platform === "darwin";
@@ -145,6 +146,17 @@ export function productKey(command: string, platform: NodeJS.Platform = process.
  */
 export function productKeybinding(command: string, platform: NodeJS.Platform = process.platform): string {
   return keybindingFor(findBinding(command), platform);
+}
+
+/**
+ * 製品のコマンドのキーの `when`（package.json の実物）。
+ *
+ * **外す `-` の行は、製品と一字一句同じ `when` でないと効かない**——VS Code は `when` を書いた外す行を、
+ * 条件が同じ割り当てにだけ当てる。テストの中に条件を写すと、製品が条件を広げたとき（脚本の面を足した
+ * 2026-12 など）に外れなくなり、外したはずのキーが効いたままになる
+ */
+export function productKeybindingWhen(command: string): string | undefined {
+  return findBinding(command).when;
 }
 
 /* ── 画面に出るキーの書き方（キーボード ショートカットの画面などと比べるため。2026-11-07） ── */

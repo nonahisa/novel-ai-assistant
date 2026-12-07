@@ -1,10 +1,12 @@
 import { describe, expect, test } from "vitest";
 import {
   compareVersions,
+  isVersionTableRow,
   mergeChangelogHunk,
   mergeVersionLine,
   mergeVersionTableRow,
   readSixVersions,
+  readVersionTable,
   resolveFile,
   splitConflicts,
   tableRegressions,
@@ -181,6 +183,42 @@ describe("版の表の行", () => {
       "GitHub Release が 0.103.3 から 0.103.0 へ下がった",
       "Marketplace が 0.103.3 から 0.103.0 へ下がった",
     ]);
+  });
+
+  // 2026-12 から引継ぎ書の版の行は「（手元の main）」の形。台本が「（手元）」だけを
+  // 探していたので、版の点検が毎回「版の表の行が見つかりません」で止まっていた
+  const mainRow = (local: string, release: string, marketplace: string): string =>
+    `| 版 | **${local}**（手元の main）／（VSIX＝GitHub Release は **v${release}**、2026-12-06、c8805c1a）／ ` +
+    `Marketplace・Open VSX は **${marketplace}**（2026-12-06 5時16分。前は 1.7.0）。前の配布の記録は8章 |`;
+
+  test("「（手元の main）」の形の行も版の表の行と読み、どの欄も下がらない", () => {
+    const ours = mainRow("1.12.0", "1.12.0", "1.12.0");
+    const theirs = mainRow("1.12.3", "1.10.0", "1.10.0");
+    const source = `| | |\n|---|---|\n${conflict(ours + "\n", theirs + "\n")}| 単体テスト | 1件 |\n`;
+
+    const result = resolveFile(HANDOVER, source);
+
+    expect(result.unresolved).toEqual([]);
+    const row = result.text.split("\n").find((line) => line.startsWith("| 版 |"))!;
+    expect(row).toContain("**1.12.3**（手元の main）");
+    expect(row).toContain("GitHub Release は **v1.12.0**");
+    expect(row).toContain("Marketplace・Open VSX は **1.12.0**");
+    expect(tableRegressions(row, [ours, theirs])).toEqual([]);
+  });
+
+  test("今の引継ぎ書の版の行から、3つの欄の版を読める", () => {
+    const row = mainRow("1.12.3", "1.10.0", "1.10.0");
+    expect(readVersionTable(row)).toEqual({ local: "1.12.3", release: "1.10.0", marketplace: "1.10.0" });
+    const versions = readSixVersions((file: string) =>
+      file === HANDOVER ? `# 引継ぎ\n\n| 項目 | 状態 |\n|---|---|\n${row}\n` : undefined
+    );
+    expect(versions["引継ぎ書の版の表"]).toBe("1.12.3");
+  });
+
+  test("「（手元」で始まるほかの書き方は版の表の行と読まない（受けるのは2つの形だけ）", () => {
+    expect(isVersionTableRow("| 版 | **1.0.0**（手元の枝）／ GitHub Release は **v1.0.0** |")).toBe(false);
+    expect(isVersionTableRow("| 版 | **0.6.37**（VSIX化はまだ。0.0.2 が最後の配布） |")).toBe(false);
+    expect(isVersionTableRow("| 版 | **1.0.0**（手元）／ GitHub Release は **v1.0.0** |")).toBe(true);
   });
 
   test("数字と日付以外も違う行は解かない", () => {
