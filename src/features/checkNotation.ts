@@ -10,8 +10,10 @@ import {
   dialogueOnlySurfaces,
   notationChoiceOf,
   type NotationSource,
+  type NotationVariantForm,
   type NotationVariantGroup,
 } from "../core/notationVariants";
+import { describeKoyobunReference } from "../core/koyobunNotationTable";
 import { CharacterStore } from "../core/characterStore";
 import {
   createAbilityStore,
@@ -127,7 +129,9 @@ export interface NotationCheckRunResult {
  * 「同じ語の」「全般」のような詰め物を落とした。
  */
 export const NOTATION_SCOPE_NOTE =
-  "拾えるのは、ひらがな・カタカナの違い、決まった語の漢字／かな・送り仮名、" +
+  // 公用文の書き分け（設計書6.8.9）も「決まった語」の一つだが、名前を出す。
+  // 「事／こと」が並んだとき、どこから来た組かが分かるように
+  "拾えるのは、ひらがな・カタカナの違い、決まった語と公用文の漢字／かな・送り仮名、" +
   "数字の全角半角です" +
   "（「おばあさん／お婆さん」など漢字の開き閉じは対象外）。";
 
@@ -505,10 +509,24 @@ export function describeNotationForms(group: NotationVariantGroup): string {
   return group.forms
     .map(
       (form) =>
-        `${form.surface} ${form.occurrences.length}回` +
+        `${formLabel(form)} ${form.occurrences.length}回` +
         (dialogueOnly.has(form.surface) ? DIALOGUE_ONLY_NOTE : "")
     )
     .join(" / ");
+}
+
+/**
+ * 画面に出す形。公用文の書き分けの補助的な用法は、置き換える表記（「て行」）と
+ * 見せる形（「て行く」）が違う（設計書6.8.9）
+ */
+function formLabel(form: Pick<NotationVariantForm, "surface" | "display">): string {
+  return form.display ?? form.surface;
+}
+
+/** 揃える先の表記の、画面に出す形 */
+function surfaceLabel(group: NotationVariantGroup, surface: string): string {
+  const form = group.forms.find((candidate) => candidate.surface === surface);
+  return form ? formLabel(form) : surface;
 }
 
 /** 台詞の中だけに出る書き方へ添える言葉（J11） */
@@ -611,11 +629,12 @@ async function pickTargetForm(
     group.kind === "digit_width"
       ? digitWidthItems(group)
       : group.forms.map((form) => ({
-          label: `「${form.surface}」に揃える`,
-          // 数だけ置く。「書き換える候補として出します」は全行同じなので言わない
-          description: `${form.occurrences.length}回（他に${
-            total - form.occurrences.length
-          }箇所）`,
+          label: `「${formLabel(form)}」に揃える`,
+          // 数だけ置く。「書き換える候補として出します」は全行同じなので言わない。
+          // 公用文の書き方には印だけ添える（参考。既定は変えない。設計書6.8.9）
+          description:
+            `${form.occurrences.length}回（他に${total - form.occurrences.length}箇所）` +
+            (group.reference?.officialSurface === form.surface ? "・公用文の書き方" : ""),
           keep: form.surface,
         }));
   items.push({
@@ -712,8 +731,10 @@ function buildIssue(
     target: from,
     suggestion: to,
     reason:
-      `表記ゆれ（「${to}」に揃える）。` +
-      "意図して使い分けている場合は無視してください。",
+      `表記ゆれ（「${surfaceLabel(group, to)}」に揃える）。` +
+      "意図して使い分けている場合は無視してください。" +
+      // 公用文の書き方は出典つきの参考として添える（作者の答え 2026-12-06。設計書6.8.9）
+      (group.reference ? describeKoyobunReference(group.reference) : ""),
     // 揃える方針は作者が選んでいるが、語の切れ目の判定は機械なので
     // 断定はしない。既定で隠れる low にはせず medium にする
     confidence: "medium",

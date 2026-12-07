@@ -136,6 +136,9 @@ import {
   type LineBlock,
 } from "../core/backupHunks";
 import { createNonce } from "../core/webviewNonce";
+import { IJI_DOKUN_CHOICES_FILE, IjiDokunChoiceStore } from "../core/ijiDokunChoiceStore";
+import { ijiDokunGroupById } from "../core/ijiDokunTable";
+import { localDateKey } from "../core/localDate";
 
 /**
  * 提案パネル（誤字脱字）。
@@ -458,6 +461,14 @@ export interface ProposalViewItem {
    * ボタンだけ出る形（押しても何も起きない口）が作れてしまう。
    */
   notation?: NotationAdviceGroup;
+  /**
+   * どの異字同訓の組の、どの字への指摘か（設計書6.9.4）。
+   *
+   * **異字同訓の指摘だけが持つ。** ［この字で通す］を出すかどうかは、これの有無で
+   * 決める（`notation` と同じ考え）。置き場から戻した古い指摘は持たないので、
+   * ボタンも出ない
+   */
+  ijiDokun?: { groupId: string; kanji: string };
   /**
    * AIの答え（P-33）。**指摘の下に出すだけで、本文には何もしない。**
    * 訊けなかったときは、その理由がここへ入る（指摘は残す）。
@@ -974,6 +985,8 @@ type IncomingMessage =
   | { type: "undoApplied"; findingId: string }
   | { type: "dismiss"; id: string }
   | { type: "keepWord"; id: string }
+  /** 異字同訓の［この字で通す］（設計書6.9.4） */
+  | { type: "keepIjiDokunKanji"; id: string }
   | { type: "openSettings"; id: string }
   /** その食い違いは矛盾ではなく伏線だった（設計書6.35.4） */
   | { type: "registerForeshadow"; id: string }
@@ -2515,6 +2528,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       TypoCheckIssue & {
         explanation?: string;
         notation?: NotationAdviceGroup;
+        ijiDokun?: { groupId: string; kanji: string };
       }
     >,
     category = "誤字脱字"
@@ -2534,6 +2548,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       status: "pending",
       // 表記ゆれだけが持つ（設計書6.73）。あれば「AIに訊く」を出す
       notation: issue.notation,
+      // 異字同訓だけが持つ（設計書6.9.4）。あれば［この字で通す］を出す
+      ...(issue.ijiDokun ? { ijiDokun: issue.ijiDokun } : {}),
     }));
     return this.replaceContents(work, category, { items });
   }
@@ -3544,6 +3560,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       case "keepWord":
         await this.keepWord(message.id);
         break;
+      case "keepIjiDokunKanji":
+        await this.keepIjiDokunKanji(message.id);
+        return;
       case "dismiss":
         await this.dismissIssue(message.id);
         return;
@@ -4934,6 +4953,59 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       detail: item.target,
     });
     await this.dismissIssue(id);
+  }
+
+  /**
+   * 異字同訓の［この字で通す］（作者の答え 2026-12-06 の B。設計書6.9.4）。
+   *
+   * その作品では、その組（訓）のその字への提案を今後出さない。控えは
+   * `設定/iji_dokun_choices.json`（作者が書いたデータとして扱い、自動で消さない）。
+   * **「直さない語」（keep_words.json）には入れない**——あちらは部分一致で誤字脱字・推敲・
+   * 表記ゆれにも効いてしまう。
+   *
+   * 押した指摘と、一覧に残っている同じ組・同じ字の指摘をまとめて畳む（見送りと同じ扱い）。
+   */
+  private async keepIjiDokunKanji(id: string): Promise<void> {
+    const item = this.items.find((entry) => entry.id === id);
+    if (!item?.ijiDokun || !this.work) return;
+    const work = this.work;
+    const { groupId, kanji } = item.ijiDokun;
+    const group = ijiDokunGroupById(groupId);
+    if (!group) return;
+
+    try {
+      const added = await new IjiDokunChoiceStore(work).record({
+        group: groupId,
+        kanji,
+        reading: group.reading,
+        decidedAt: localDateKey(),
+      });
+      void vscode.window.showInformationMessage(
+        (added
+          ? `この作品では、「${group.reading}」を「${kanji}」で通します。`
+          : `「${group.reading}」の「${kanji}」は既に通す字に入っています。`) +
+          `設定/${IJI_DOKUN_CHOICES_FILE} に控えました。`
+      );
+    } catch (error) {
+      void vscode.window.showErrorMessage(
+        error instanceof Error ? error.message : String(error)
+      );
+      return;
+    }
+
+    await recordEdit(work, {
+      actor: manualActor(),
+      action: "異字同訓で「この字で通す」にした",
+      file: editHistoryFile(work.folderPath, item.filePath),
+      detail: `${group.reading}：${kanji}`,
+    });
+    const same = this.items.filter(
+      (entry) =>
+        entry.ijiDokun?.groupId === groupId &&
+        entry.ijiDokun.kanji === kanji &&
+        (entry.status === "pending" || entry.status === "failed")
+    );
+    for (const entry of same) await this.dismissIssue(entry.id);
   }
 
   /**

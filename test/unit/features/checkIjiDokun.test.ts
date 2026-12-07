@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { window } from "../support/vscodeStub";
+import { window, workspace } from "../support/vscodeStub";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -18,6 +18,8 @@ const state = vi.hoisted(() => ({
   sources: {} as Record<string, string>,
   conflicts: new Set<string>(),
   keepWords: [] as string[],
+  /** 作者が［この字で通す］と決めた字（設計書6.9.4） */
+  choices: [] as Array<{ group: string; kanji: string }>,
   cache: new Map<string, unknown>(),
   confirms: 0,
 }));
@@ -87,6 +89,14 @@ vi.mock("../../../src/core/keepWordStore", () => ({
   },
 }));
 
+vi.mock("../../../src/core/ijiDokunChoiceStore", () => ({
+  IjiDokunChoiceStore: class {
+    async load() {
+      return { schemaVersion: 1, choices: state.choices };
+    }
+  },
+}));
+
 vi.mock("../../../src/core/chunkCache", () => ({
   ChunkCache: class {
     async load() {}
@@ -144,11 +154,20 @@ const BODY = [
   "　朝、砂糖の重さを計ってから鍋に入れた。",
   "　八月の午後はひどく熱い。",
 ].join("\n");
+/**
+ * 同じ作品の別の話。「量る」「暑い」を書いているので、はかる・あつい の組は
+ * 作品の中で字が混ざっている（A の絞りを通る。設計書6.9.4）
+ */
+const OTHER = "C:/works/w/000.txt";
+const OTHER_BODY = "　体重を量った。\n　今日も暑い。";
+/** 001.txt だけを見る（000.txt は字が混ざっているかを数える材料にだけなる） */
+const ONLY_FILE = { filePaths: [FILE] };
 
 beforeEach(() => {
   state.sent = [];
   state.replies = [];
-  state.sources = { [FILE]: BODY };
+  state.sources = { [OTHER]: OTHER_BODY, [FILE]: BODY };
+  state.choices = [];
   state.conflicts = new Set();
   state.keepWords = [];
   state.cache = new Map();
@@ -170,7 +189,7 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
         ],
       }),
     ];
-    const result = await checkIjiDokun(work, registry);
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
 
     expect(state.sent).toHaveLength(1);
     expect(state.sent[0].userPrompt).toContain("【計って】");
@@ -192,7 +211,7 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
     state.replies = [
       IJI_DOKUN_JUDGE_EXAMPLE,
     ];
-    const echoed = await checkIjiDokun(work, registry);
+    const echoed = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(echoed?.issues).toEqual([]);
 
     state.cache = new Map();
@@ -204,7 +223,7 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
         ],
       }),
     ];
-    const words = await checkIjiDokun(work, registry);
+    const words = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(words?.issues).toEqual([]);
     expect(words?.rejectedCount).toBe(1);
   });
@@ -213,10 +232,10 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
     state.replies = [
       JSON.stringify({ answers: [{ id: 1, kanji: "量", quote: "重さを計って" }] }),
     ];
-    await checkIjiDokun(work, registry);
+    await checkIjiDokun(work, registry, ONLY_FILE);
     expect(state.sent).toHaveLength(1);
 
-    const again = await checkIjiDokun(work, registry);
+    const again = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(state.sent).toHaveLength(1);
     expect(state.confirms).toBe(1);
     expect(again?.issues.map((i) => i.suggestion)).toEqual(["量って"]);
@@ -224,12 +243,12 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
 
   test("競合マーカーのある話と、直さない語を含む文は訊かない", async () => {
     state.keepWords = ["重さを計"];
-    const kept = await checkIjiDokun(work, registry);
+    const kept = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(kept?.candidateCount).toBe(1);
 
     state.conflicts = new Set([FILE]);
     state.sent = [];
-    const blocked = await checkIjiDokun(work, registry);
+    const blocked = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(blocked?.candidateCount).toBe(0);
     expect(state.sent).toHaveLength(0);
   });
@@ -240,16 +259,83 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
       new AIError("レート上限", "rate_limited", undefined, 0),
       JSON.stringify({ answers: [{ id: 1, kanji: "量", quote: "重さを計って" }] }),
     ];
-    const result = await checkIjiDokun(work, registry);
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(state.sent).toHaveLength(2);
     expect(state.sent[1].userPrompt).toBe(state.sent[0].userPrompt);
     expect(result?.failedBatches).toBe(0);
     expect(result?.issues.map((i) => i.suggestion)).toEqual(["量って"]);
   });
 
+  test("A：作品の中でいつも同じ字で書いている組は訊かない（範囲が1話でも作品全体で数える）", async () => {
+    // 000.txt を外すと、はかる（計だけ）・あつい（熱だけ）はどちらも混ざっていない
+    state.sources = { [FILE]: BODY };
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(result?.candidateCount).toBe(0);
+    expect(state.sent).toHaveLength(0);
+
+    // 混ざっている話が範囲の外にあっても、作品全体で数えるので訊く
+    state.sources = { [OTHER]: OTHER_BODY, [FILE]: BODY };
+    const mixed = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(mixed?.candidateCount).toBe(2);
+  });
+
+  test("A を設定で切ると（novelai.ijiDokun.onlyMixed）、いつも同じ字の組も訊く", async () => {
+    state.sources = { [FILE]: BODY };
+    const original = workspace.getConfiguration;
+    const asked: string[] = [];
+    workspace.getConfiguration = (() => ({
+      get: <T>(key: string, defaultValue: T): T => {
+        asked.push(key);
+        return (key === "ijiDokun.onlyMixed" ? false : defaultValue) as T;
+      },
+    })) as typeof workspace.getConfiguration;
+    try {
+      const result = await checkIjiDokun(work, registry, ONLY_FILE);
+      expect(asked).toContain("ijiDokun.onlyMixed");
+      expect(result?.candidateCount).toBe(2);
+      expect(state.sent[0].userPrompt).toContain("【計って】");
+    } finally {
+      workspace.getConfiguration = original;
+    }
+  });
+
+  test("A：「見る」は手がかりの語で絞る前に数える（診と混ざっていれば訊く）", async () => {
+    // 手がかりの語（医者など）の無い文の「見」は2段目へ送らないが、混ざりの数えには入る
+    state.sources = {
+      [OTHER]: "　庭の花を見た。",
+      [FILE]: "　医者が患者の喉を見て、薬を出した。\n　母の具合を医師が診た。",
+    };
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(result?.candidateCount).toBe(2);
+
+    // 「診」が無ければ、見だけ＝混ざっていない
+    state.sources = {
+      [OTHER]: "　庭の花を見た。",
+      [FILE]: "　医者が患者の喉を見て、薬を出した。",
+    };
+    const unmixed = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(unmixed?.candidateCount).toBe(0);
+  });
+
+  test("B：［この字で通す］と決めた組と字は訊かない（同じ組の別の字は訊く）", async () => {
+    state.choices = [{ group: "hakaru", kanji: "計" }];
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(result?.candidateCount).toBe(1);
+    expect(state.sent[0].userPrompt).not.toContain("【計って】");
+    expect(state.sent[0].userPrompt).toContain("【熱い】");
+  });
+
+  test("指摘は組と字を持つ（提案パネルの［この字で通す］が使う）", async () => {
+    state.replies = [
+      JSON.stringify({ answers: [{ id: 1, kanji: "量", quote: "重さを計って" }] }),
+    ];
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(result?.issues[0]?.ijiDokun).toEqual({ groupId: "hakaru", kanji: "計" });
+  });
+
   test("読めない答えは失敗として数え、控えに置かない", async () => {
     state.replies = ["わかりません"];
-    const result = await checkIjiDokun(work, registry);
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(result?.failedBatches).toBe(1);
     expect(state.cache.size).toBe(0);
   });

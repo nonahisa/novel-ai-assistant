@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.12.4",
+  "version": "1.13.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -2534,6 +2534,11 @@
           "default": 3,
           "minimum": 0,
           "markdownDescription": "AIの指摘（`.aiwriter/findings.jsonl`）を並べる日数。\n\n・古い指摘は表示から外れるだけ（ファイルからは消えない）\n・消えるのは「期限切れ指摘消去」を押したときだけ\n・`0` でいつまでも並べる"
+        },
+        "novelai.ijiDokun.onlyMixed": {
+          "type": "boolean",
+          "default": true,
+          "markdownDescription": "異字同訓は、作品の中で字が混ざっている語だけをAIに訊く。\n\n・「聞く」しか書いていない作品では「聴く」を勧めない\n・切ると、いつも同じ字で書いている語も訊く（送る量が増える）\n・［この字で通す］にした字は、切っても訊かない\n・MCP の `novel.run` では切れない（いつも入）"
         },
         "novelai.proposals.showInBottomPanel": {
           "type": "boolean",
