@@ -27,6 +27,16 @@ import {
   isScriptSurfaceMessage,
   type ScriptSurfaceIncoming,
 } from "./scriptSurfaceHost";
+import {
+  answerNoteFormat,
+  isNoteSurfaceMessage,
+  type NoteFormatIncoming,
+} from "./noteSurfaceHost";
+import { createNoteCardInfoSource } from "./noteCardFetch";
+import { parseNoteBlocks } from "../core/noteMarkdown";
+import { resolveNoteImagePath } from "../core/noteSurface";
+import type { NotePreviewSurface } from "../core/notePreview";
+import type { NoteCardInfoSource } from "../core/noteCardInfo";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
@@ -37,10 +47,12 @@ import {
 import {
   isManuscriptEditorViewType,
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   manuscriptViewTypeFor,
   revealViewTypeFor,
+  viewTypeForFile,
 } from "../core/manuscriptViewTypes";
 import {
   existingManuscriptTab,
@@ -247,6 +259,7 @@ import { createNonce } from "../core/webviewNonce";
 */
 export {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
 };
@@ -860,8 +873,9 @@ export function frontManuscript():
     vertical:
       typeof vertical === "boolean"
         ? vertical
-        : // 脚本の入口も縦書きの入口と同じく設定に従う（既定は縦）
-          reference.panel.viewType !== MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+        : // 脚本の入口も縦書きの入口と同じく設定に従う（既定は縦）。note の入口は横だけ
+          reference.panel.viewType !== MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE &&
+          reference.panel.viewType !== MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
     active: activeOne !== undefined,
   };
 }
@@ -2067,7 +2081,9 @@ type Incoming =
    */
   | { type: "focusWithoutPointer" }
   /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
-  | ScriptSurfaceIncoming;
+  | ScriptSurfaceIncoming
+  /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
+  | NoteFormatIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -2576,7 +2592,22 @@ export class ManuscriptEditorProvider
   ): Promise<void> {
     // つながりに来たことを、最初の await より前に記録する（`watchDisconnectedManuscripts`）
     resolvedManuscriptKeys.add(manuscriptLedgerKey(document.uri));
-    panel.webview.options = { enableScripts: true };
+    /*
+      **note の面は、作品フォルダーの中の画像を読めるようにする**（入口「原稿（note）」。
+      設計書6.69）。読める場所は作品フォルダーだけに絞る（原稿に書いた道ひとつで、手元の
+      どのファイルでも画面に出せる形にしない）。作品の外の原稿では何も読ませない。
+      ほかの入口はこれまでどおり
+    */
+    const noteSurface = this.viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE;
+    const noteWorkFolder = noteSurface
+      ? this.deps.workOf(fromUri(document.uri))?.folderPath
+      : undefined;
+    panel.webview.options = noteSurface
+      ? {
+          enableScripts: true,
+          localResourceRoots: noteWorkFolder ? [paths.toUri(noteWorkFolder)] : [],
+        }
+      : { enableScripts: true };
     /*
       **作品の種類は、画面を組み立てる前に決める**（設計書6.70・6.109）。台本は
       柱・ト書き・台詞を組み分けるので、あとから知らせる形にすると
@@ -2610,8 +2641,17 @@ export class ManuscriptEditorProvider
         ),
         // 脚本の面の印（上の列の台本の操作・役名の揃えと色・場面の札）。ほかの入口では付けない
         ...(scriptSurface ? { scriptSurface: true } : {}),
+        // note の面の印（上の列の記法のボタン・貼り付け後の画像・目次・カード。設計書6.69）
+        ...(noteSurface ? { noteSurface: true } : {}),
       }
     );
+    /*
+      **カードの題名と絵の覚え**（note の面だけ。設定で入れたときだけ問い合わせる。
+      core/noteCardInfo.ts）。画面を閉じれば一緒に消える
+    */
+    const noteCards = noteSurface
+      ? createNoteCardInfoSource((text) => void this.logForDocument(document, text))
+      : undefined;
     /*
       **下段の目安を測る種類は、あとから読み直せるように別に持つ**
       （2026-09-25）。組み方（上の `kind`）は画面を組み立てた時点で決まり、
@@ -2694,6 +2734,13 @@ export class ManuscriptEditorProvider
       if (typeof item.seq === "number" && item.seq > handledSeq) handledSeq = item.seq;
     };
 
+    // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
+    const noteSurfaceExtras = () =>
+      noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards, () => {
+        // 取りに行く間に画面を閉じていれば送れない。そのときは何もしない
+        if (notePreviewWanted) void send().catch(() => undefined);
+      });
+
     const send = async (): Promise<void> => {
       const found = await this.deps.highlighter.indexFor(
         fromUri(document.uri)
@@ -2706,8 +2753,16 @@ export class ManuscriptEditorProvider
         作品を引けなければ `undefined` を渡し、判定はファイル名へ落ちる。
       */
       const format = found ? await readWorkFormat(found.work) : undefined;
-      const noteLike = isNoteStyleTarget(fromUri(document.uri), format);
+      // note の入口で開いた原稿は、作品の形式に関わらず note の組み方（設計書6.69）
+      const noteLike = noteSurface || isNoteStyleTarget(fromUri(document.uri), format);
       const emphasis = await copyEmphasis;
+      /*
+        note の面の［貼り付け後］の足し（画像・カード）。**開いているあいだだけ**用意する。
+        画像は在るかを確かめてから画面の場所へ（無いファイルを画面に頼ませない）。
+        ここも本文を読む前に済ませる（下の「本文は、待ちが全部済んでから読む」）
+      */
+      const noteExtras =
+        noteSurface && notePreviewWanted ? await noteSurfaceExtras() : undefined;
       /*
         **本文は、待ちが全部済んでから読む**（ノートPCの観測、2026-09-30）。
         先頭で読んでいたときは、先の便が上の待ちで遅れて後の便に追い越され、
@@ -2740,7 +2795,13 @@ export class ManuscriptEditorProvider
           （閉じている面のために本文ぜんたいを組む理由が無い）。
         */
         ...(noteLike && notePreviewWanted
-          ? { notePreview: renderNotePreview(text, memoMarkersOf(document)) }
+          ? {
+              notePreview: renderNotePreview(
+                text,
+                memoMarkersOf(document),
+                noteExtras?.surface(text)
+              ),
+            }
           : {}),
         // **組んで書く面も、この記法で組む**（画面側に写しを持たせない）
         notation,
@@ -4166,6 +4227,17 @@ export class ManuscriptEditorProvider
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),
             });
+          }
+          break;
+
+        case "noteFormat":
+          // note の面の入口で開いた画面にだけ答える（ほかの入口の画面はこの用件を送らない）
+          if (noteSurface && isNoteSurfaceMessage(message)) {
+            answerNoteFormat(
+              message,
+              (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              (text) => void this.logForDocument(document, text)
+            );
           }
           break;
 
@@ -5648,9 +5720,10 @@ export class ManuscriptEditorProvider
       同じ話の2枚目ができる。見た目は上の `carryAppearance` が生きている画面へ
       直に当てるので、入口が違っても縦横は引き継がれる。
     */
+    // note の入口は .md だけ。.txt の話へ移るときは横書きの入口で開く（viewTypeForFile）
     const opened = await openManuscriptFile(
       paths.toUri(filePath),
-      this.viewType,
+      viewTypeForFile(this.viewType, filePath),
       column
     );
     if (opened.reused) await this.settleCarried(filePath);
@@ -5931,6 +6004,52 @@ function readAppearance(): {
       config.get<number>("manuscriptEditor.readAloudRate", 1)
     ),
     compositionLine: readCompositionLine(config.get<unknown>(COMPOSITION_LINE_KEY)),
+  };
+}
+
+/**
+ * note の面の［貼り付け後］に渡す足し（設計書6.69）。
+ *
+ * - 画像：本文の `![説明](道)` のうち、作品フォルダーの中に**在る**画像だけを画面の場所へ
+ *   （`resolveNoteImagePath`。外・http・見つからないものは今までどおりの枠）
+ * - カード：見えている URL を渡し、設定で入れたときだけ題名と絵を取りに行く。
+ *   取れたら `onCardInfo` で組み直す
+ */
+async function noteSurfaceExtrasFor(
+  document: vscode.TextDocument,
+  panel: vscode.WebviewPanel,
+  workFolder: string | undefined,
+  cards: NoteCardInfoSource | undefined,
+  onCardInfo: () => void
+): Promise<{ surface(text: string): NotePreviewSurface }> {
+  const documentPath = fromUri(document.uri);
+  const shown = new Map<string, string>();
+  const sources = new Set<string>();
+  for (const block of parseNoteBlocks(toLf(document.getText()), memoMarkersOf(document))) {
+    if (block.kind === "image") sources.add(block.src);
+  }
+  for (const src of sources) {
+    const resolved = resolveNoteImagePath(documentPath, src, workFolder);
+    if (!resolved) continue;
+    const uri = paths.toUri(resolved);
+    try {
+      await vscode.workspace.fs.stat(uri);
+      shown.set(src, panel.webview.asWebviewUri(uri).toString());
+    } catch {
+      // 無いファイルは枠のまま（書きかけの道で、画面に壊れた絵を出さない）
+    }
+  }
+  return {
+    surface: (text) => {
+      const urls = parseNoteBlocks(text, memoMarkersOf(document)).flatMap((block) =>
+        block.kind === "embed" ? [block.url] : []
+      );
+      cards?.want(urls, onCardInfo);
+      return {
+        imageUri: (src) => shown.get(src),
+        cardInfo: (url) => cards?.known(url),
+      };
+    },
   };
 }
 

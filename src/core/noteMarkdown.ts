@@ -51,7 +51,7 @@ export const NOTE_UNSUPPORTED = {
     "表はコピペでは入りません（スプレッドシートからコピーして貼ってください）",
   emphasis: "傍点はnoteでは出ません（印は外れます）",
   inlineUrl:
-    "文の中のURLは埋め込みになりません（URLだけの行にすると埋め込みカードになります）",
+    "文の中のURLは埋め込みになりません（URLだけの行にして、noteでURLを打ってEnterを押すとカードになります）",
   /**
    * **これはプレビューの印のための文言である。**
    *
@@ -81,6 +81,12 @@ const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$/;
  * つもりだったかが控え（`images`）にも残らなかった**。
  */
 const IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\(([^)\n]*)\)\s*$/;
+/**
+ * 目次の目印の行（`[目次]` か `[TOC]` だけの行。作者の決定 2026-12-06。設計書6.69）。
+ * noteの目次は編集画面の［＋］→［目次］で入れるもので、貼り付けでは入らない。
+ * 原稿の中では「ここに目次を置く」という印として使う
+ */
+const TOC_LINE = /^\s*\[(?:目次|toc)\]\s*$/i;
 /** URLだけの行。**これが埋め込みになる唯一の形** */
 const URL_LINE = /^\s*(https?:\/\/\S+)\s*$/;
 const INLINE_IMAGE = /!\[([^\]\n]*)\]\(([^)\n]*)\)/g;
@@ -100,6 +106,7 @@ export type NoteBlock =
   | { kind: "code"; lang: string; lines: string[]; raw: string[] }
   | { kind: "image"; alt: string; src: string; raw: string[] }
   | { kind: "embed"; url: string; raw: string[] }
+  | { kind: "toc"; raw: string[] }
   | { kind: "table"; raw: string[] }
   | { kind: "text"; text: string; raw: string[] };
 
@@ -124,6 +131,18 @@ export interface NoteMarkdownResult {
   embeds: string[];
   /** noteでは思ったとおりにならないもの。`NOTE_UNSUPPORTED` の文言 */
   warnings: string[];
+  /**
+   * 目次の目印の行（`[目次]`・`[TOC]`）があった所。目印の行は本文から落とす
+   * （貼るとそのまま字で出る）。`before` はその位置のすぐ後ろの行（無ければ本文の末尾）。
+   * 目印が2つ以上あっても、noteの目次は1つなので最初の1つだけを返す
+   */
+  toc?: { before?: string };
+}
+
+/** 目次の1行（見出しの段は note の2段に丸めてある） */
+export interface NoteTocEntry {
+  level: 2 | 3;
+  text: string;
 }
 
 export interface NoteMarkdownOptions {
@@ -179,7 +198,18 @@ export function toNoteMarkdown(
   const inline = (raw: string): { text: string; images: Array<{ alt: string; src: string }> } =>
     convertInline(raw, warn);
 
+  /** 目次の目印があった所（落としたときの out の長さ）。最初の1つだけ */
+  let tocAt: number | undefined;
+
   for (const block of blocks) {
+    /*
+      **目次の目印の行は落とし、位置だけを覚える。** 題名の見分け（先頭の `# `）にも
+      埋め込みの前後の空行にも数えない——貼る本文には無い行なので
+    */
+    if (block.kind === "toc") {
+      if (tocAt === undefined) tocAt = out.length;
+      continue;
+    }
     // 埋め込みは前後を空行で挟まないと、noteがカードにしてくれない
     if (afterEmbed && block.kind !== "empty" && out.length > 0) out.push("");
     afterEmbed = false;
@@ -282,6 +312,8 @@ export function toNoteMarkdown(
     }
   }
 
+  const before =
+    tocAt === undefined ? undefined : out.slice(tocAt).find((line) => line.trim() !== "");
   return {
     // 題名を外したぶんの空行が先頭に残る。貼る先は本文欄なので落とす
     body: out.join("\n").replace(/^\n+/, "").replace(/\n+$/, ""),
@@ -289,7 +321,43 @@ export function toNoteMarkdown(
     images,
     embeds,
     warnings: [...warn],
+    ...(tocAt === undefined ? {} : { toc: before === undefined ? {} : { before } }),
   };
+}
+
+/**
+ * 題名として本文から外す見出しの位置（無ければ -1）。
+ *
+ * **貼るときの決まり（`toNoteMarkdown`）と同じ**：空行と目次の目印を飛ばした最初の
+ * かたまりが `# ` の見出しなら、それが題名。目次（`noteTocEntries`）もここで外す
+ * ——貼った本文に無い題名を目次に並べると、noteの目次と食い違う
+ */
+function titleBlockIndex(blocks: readonly NoteBlock[]): number {
+  const first = blocks.findIndex((block) => block.kind !== "empty" && block.kind !== "toc");
+  if (first < 0) return -1;
+  const block = blocks[first];
+  return block.kind === "heading" && block.level === 1 ? first : -1;
+}
+
+/**
+ * 見出しから組んだ目次（作者の決定 2026-12-06。設計書6.69）。
+ *
+ * noteの目次は大見出し・小見出しを並べるので、段は `noteHeadingLevel` で丸め、
+ * 字は題名欄と同じく記法の記号を落とす。先頭の `# ` の題名は入れない
+ */
+export function noteTocEntries(blocks: readonly NoteBlock[]): NoteTocEntry[] {
+  const title = titleBlockIndex(blocks);
+  const entries: NoteTocEntry[] = [];
+  blocks.forEach((block, index) => {
+    if (block.kind !== "heading" || index === title) return;
+    entries.push({ level: noteHeadingLevel(block.level), text: plainInline(block.text) });
+  });
+  return entries;
+}
+
+/** 本文から目次を組む（`noteTocEntries` の読み分けまで含めた形） */
+export function noteTocEntriesOf(text: string, markers?: MemoMarkers): NoteTocEntry[] {
+  return noteTocEntries(parseNoteBlocks(text, markers));
 }
 
 /**
@@ -404,6 +472,12 @@ export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[
     const image = IMAGE_LINE.exec(line);
     if (image) {
       blocks.push({ kind: "image", alt: image[1], src: image[2], raw: [line] });
+      at += 1;
+      continue;
+    }
+
+    if (TOC_LINE.test(line)) {
+      blocks.push({ kind: "toc", raw: [line] });
       at += 1;
       continue;
     }

@@ -551,6 +551,7 @@ import {
 } from "./features/ruby";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
+  MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
   MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE,
   MANUSCRIPT_EDITOR_VIEW_TYPE,
   ManuscriptEditorProvider,
@@ -3063,6 +3064,17 @@ export async function activate(
         manuscriptDeps,
         "setting",
         MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE
+      ),
+      manuscriptOptions
+    ),
+    // **同じ画面に、note の面の印を渡す入口**「原稿（note）」（作者の決定 2026-12-06。
+    // 設計書6.69）。note は横書きの読み物なので、向きは横に決め打つ
+    vscode.window.registerCustomEditorProvider(
+      MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
+      new ManuscriptEditorProvider(
+        manuscriptDeps,
+        "horizontal",
+        MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE
       ),
       manuscriptOptions
     )

@@ -159,6 +159,11 @@ const MARKDOWN_ALLOWED = new Set([
     項目名として拾ってよい、と決めているからで、**画面に出す文言は1つも無い。**
   */
   "src/core/menuMentions.ts",
+  /*
+    原稿（note）の上の列のボタンが本文へ入れる Markdown の記法（`## `・`**` など。
+    設計書6.69）。**入れる先は作者の .md の原稿**で、画面に出す文言は1つも無い
+  */
+  "src/core/noteSurface.ts",
 ]);
 
 function collectSources(dir: string, out: string[] = []): string[] {
