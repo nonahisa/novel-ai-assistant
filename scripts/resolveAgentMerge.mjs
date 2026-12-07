@@ -155,9 +155,18 @@ function normalizeName(file) {
   return file.replace(/\\/g, "/").replace(/^\.\//, "");
 }
 
-/** 引継ぎ書の「いまの状態」の版の行（古い記録の表の「| 版 |」は（手元）を持たない） */
+/**
+ * 手元の欄の印。2026-12 から引継ぎ書は「（手元の main）」と書くので、2つの形を受ける。
+ * 「（手元」で始まるほかの書き方まで広げないのは、古い記録の表の行を版の表と
+ * 取り違えないため
+ */
+function hasLocalMark(text) {
+  return text.includes("（手元）") || text.includes("（手元の main）");
+}
+
+/** 引継ぎ書の「いまの状態」の版の行（古い記録の表の「| 版 |」は手元の印を持たない） */
 export function isVersionTableRow(body) {
-  return /^\| 版 \| /.test(body) && body.includes("（手元）");
+  return /^\| 版 \| /.test(body) && hasLocalMark(body);
 }
 
 /**
@@ -195,7 +204,7 @@ export function mergeVersionLine(ours, theirs) {
 function cellKind(segment, index) {
   if (segment.includes("GitHub Release")) return "release";
   if (segment.includes("Marketplace")) return "marketplace";
-  if (index === 0 && segment.includes("（手元）")) return "local";
+  if (index === 0 && hasLocalMark(segment)) return "local";
   return undefined;
 }
 
