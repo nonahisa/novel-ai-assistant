@@ -12,7 +12,23 @@ import { SRC, chainTo, relativeName, walkStaticImports } from "../support/import
  * 置き場の決まり（`readingDictionaryPlace.ts`）を、モバイル版が同じ決まりで使う（2026-11-21）
  */
 // narratorMoveChoices：語り手の取り違えを移す案の選びと知らせ・片づける更新案の選び（2026-11-22）
-const MOBILE_ENTRY_NAMES = ["episodeRenumber", "readingDictionaryPlace", "narratorMoveChoices"];
+// 編集部の段（モバイル版の 4-3〜4-6）：提案・鍵・編集履歴の台帳の行と、編集の記録を書く決まり（1.14.6）。
+// 修正提案・校閲終了・写しの決め方（1.14.7）
+const MOBILE_ENTRY_NAMES = [
+  "episodeRenumber",
+  "readingDictionaryPlace",
+  "narratorMoveChoices",
+  "jsonlAppend",
+  "proposalLines",
+  "editHistoryFormat",
+  "editorMode",
+  "editingSiteText",
+  // 修正提案の決まり・校閲終了の見分け（changesOutsideLedger）・写しに入れるファイルの決め方（1.14.7）
+  "handProposalRules",
+  "editingRepo",
+  "editorShareRules",
+  "recoveryDirectoryName",
+];
 
 describe("モバイル版が借りる core の部品に `vscode` が混ざっていないか", () => {
   const entries = MOBILE_ENTRY_NAMES.map((name) => path.join(SRC, "core", `${name}.ts`));

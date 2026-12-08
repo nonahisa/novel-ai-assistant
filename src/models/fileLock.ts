@@ -101,6 +101,66 @@ function formatSince(time: string): string {
   return `${days}日ほど前からです。外し忘れかもしれません。`;
 }
 
+/** 台帳の置き場（`.aiwriter/` の下。同期される） */
+export const LOCK_DIRECTORY = "locks";
+export const LOCK_FILE = "locks.jsonl";
+
+/*
+  台帳へ足す「取る・外す」の行の作り方（1.14.6）。書く口（`core/fileLockStore.ts`）は
+  `vscode.workspace.fs` を使うので、モバイル版が同じ形の行を書けるよう、決まりだけをここへ置く。
+  時刻は呼ぶ側が渡す（今の時刻の取り方は書く口に残す）。行の項目の順は台帳に出る順なので変えない
+*/
+
+/** 「取る」の行。どのファイルも同じ時刻 */
+export function acquireLockEvents(
+  files: readonly string[],
+  holder: string,
+  holderKind: LockHolderKind,
+  note: string,
+  now: Date
+): LockEvent[] {
+  return files.map((file) => ({
+    kind: "acquire" as const,
+    file,
+    holder,
+    holderKind,
+    time: now.toISOString(),
+    note,
+  }));
+}
+
+/**
+ * 「外す」の行。
+ *
+ * **解除の時刻は `max(今, その鍵の since + 1ms)`。** いちばん新しい記録が勝つ作りなので、
+ * 端末の時計が遅れていると、解除の行のほうが古いと読まれ、解除したのに鍵が残る
+ * （作者が書けないままになる）。鍵より必ず新しい時刻を付ける。
+ *
+ * @param held いまかかっている鍵（`resolveLocks` の結果）
+ * @param nowMs 今の時刻（ミリ秒）
+ */
+export function releaseLockEvents(
+  files: readonly string[],
+  holder: string,
+  holderKind: LockHolderKind,
+  note: string,
+  held: ReadonlyMap<string, FileLock>,
+  nowMs: number
+): LockEvent[] {
+  return files.map((file) => {
+    const since = Date.parse(held.get(normalizeFile(file))?.since ?? "");
+    const time = Number.isNaN(since) ? nowMs : Math.max(nowMs, since + 1);
+    return {
+      kind: "release" as const,
+      file,
+      holder,
+      holderKind,
+      time: new Date(time).toISOString(),
+      note,
+    };
+  });
+}
+
 /** パスの表記ゆれを吸収する（Windowsの区切りと大文字小文字） */
 export function normalizeFile(file: string): string {
   return file.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
