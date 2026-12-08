@@ -19,32 +19,33 @@ import { DETAIL_MENU_ARGS, isDetailMenuArgs } from "../../../src/core/workTarget
 
 const suiteAllowed = (episodeFile: string | undefined): readonly string[] =>
   (episodeFile ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS).map((check) => check.id);
+const WORK = "C:/作品";
 const typos = PROOFREADING_CHECKS.find((check) => check.id === "typos");
 
 describe("走らせ直しの印を作って読む", () => {
   test("作った印は、そのまま読める（話の場所も）", () => {
     expect(typos).toBeDefined();
-    expect(skippedRerunOf(skippedRerunArgs(["typos", "proofread"]), suiteAllowed)).toEqual({
+    expect(skippedRerunOf(skippedRerunArgs(["typos", "proofread"]), suiteAllowed, WORK)).toEqual({
       kind: "rerun",
       ids: ["typos", "proofread"],
     });
     const episode = EPISODE_PROOFREADING_CHECKS[0].id;
     expect(
-      skippedRerunOf(skippedRerunArgs([episode], "C:/作品/第1話.txt"), suiteAllowed)
+      skippedRerunOf(skippedRerunArgs([episode], "C:/作品/第1話.txt"), suiteAllowed, WORK)
     ).toEqual({ kind: "rerun", ids: [episode], episodeFile: "C:/作品/第1話.txt" });
   });
 
   test("印でない値は、ふだんの実行として読む", () => {
     for (const value of [undefined, null, "typos", 3, [], {}, { kind: "other", ids: ["typos"] }]) {
-      expect(skippedRerunOf(value, suiteAllowed), JSON.stringify(value)).toEqual({ kind: "none" });
+      expect(skippedRerunOf(value, suiteAllowed, WORK), JSON.stringify(value)).toEqual({ kind: "none" });
     }
   });
 
   test("ほかの印（まとめ実行の段への印・原稿のキー・詳細メニュー）を走らせ直しと読まない", () => {
     const suiteMark = { suite: { confirmed: true, holdsRun: true } };
-    expect(skippedRerunOf(suiteMark, suiteAllowed)).toEqual({ kind: "none" });
-    expect(skippedRerunOf({ source: "manuscriptEditor" }, suiteAllowed)).toEqual({ kind: "none" });
-    expect(skippedRerunOf(DETAIL_MENU_ARGS, suiteAllowed)).toEqual({ kind: "none" });
+    expect(skippedRerunOf(suiteMark, suiteAllowed, WORK)).toEqual({ kind: "none" });
+    expect(skippedRerunOf({ source: "manuscriptEditor" }, suiteAllowed, WORK)).toEqual({ kind: "none" });
+    expect(skippedRerunOf(DETAIL_MENU_ARGS, suiteAllowed, WORK)).toEqual({ kind: "none" });
   });
 
   test("走らせ直しの印は、ほかの印の見分け関数にも当たらない", () => {
@@ -59,7 +60,8 @@ describe("走らせ直しの印を作って読む", () => {
     expect(
       skippedRerunOf(
         { kind: SKIPPED_RERUN_KIND, ids: ["typos", "deleteAll", 7, null, "typos"] },
-        suiteAllowed
+        suiteAllowed,
+        WORK
       )
     ).toEqual({ kind: "rerun", ids: ["typos"] });
   });
@@ -71,8 +73,17 @@ describe("走らせ直しの印を作って読む", () => {
     // 全部が話に絞れる並びなら、この試験は意味を持たない
     expect(notEpisode).toBeDefined();
     expect(
-      skippedRerunOf(skippedRerunArgs([notEpisode?.id ?? ""], "C:/作品/第1話.txt"), suiteAllowed)
+      skippedRerunOf(skippedRerunArgs([notEpisode?.id ?? ""], "C:/作品/第1話.txt"), suiteAllowed, WORK)
     ).toEqual({ kind: "invalid" });
+  });
+
+  test("作品のフォルダーの外の話の場所は通さない", () => {
+    const episode = EPISODE_PROOFREADING_CHECKS[0].id;
+    for (const file of ["C:/別の作品/第1話.txt", "C:/作品2/第1話.txt", "C:/作品/../外/第1話.txt"]) {
+      expect(skippedRerunOf(skippedRerunArgs([episode], file), suiteAllowed, WORK), file).toEqual({
+        kind: "invalid",
+      });
+    }
   });
 
   test("印の形で走らせる段が読めなければ、ふだんの実行（全部の段）へ落とさない", () => {
@@ -84,7 +95,7 @@ describe("走らせ直しの印を作って読む", () => {
       { kind: SKIPPED_RERUN_KIND, ids: ["typos"], episodeFile: 3 },
       { kind: SKIPPED_RERUN_KIND, ids: ["typos"], episodeFile: "" },
     ]) {
-      expect(skippedRerunOf(value, suiteAllowed), JSON.stringify(value)).toEqual({
+      expect(skippedRerunOf(value, suiteAllowed, WORK), JSON.stringify(value)).toEqual({
         kind: "invalid",
       });
     }

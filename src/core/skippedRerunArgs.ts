@@ -19,6 +19,8 @@
  * VS Code API に依存しない（試験で直に確かめるため）。
  */
 
+import { isPathInside } from "./paths";
+
 /** 印の判別子。ほかの印（`source`・`suite`）とは鍵の名前から違えてある */
 export const SKIPPED_RERUN_KIND = "skippedAiRerun";
 
@@ -57,10 +59,13 @@ export type SkippedRerunRead<Id extends string> =
  * 命令の第2引数から、走らせ直しの印を読む。
  *
  * @param allowedFor 走らせてよい段の id（まとめ実行は「この話」かどうかで一覧が違う）
+ * @param workFolder 走らせる作品のフォルダー。印の話の場所がこの中に無ければ `invalid`
+ *   （印は外からも作れる。作品の外の道を「この話」として校正の範囲へ渡さない）
  */
 export function skippedRerunOf<Id extends string>(
   value: unknown,
-  allowedFor: (episodeFile: string | undefined) => readonly Id[]
+  allowedFor: (episodeFile: string | undefined) => readonly Id[],
+  workFolder: string
 ): SkippedRerunRead<Id> {
   if (typeof value !== "object" || value === null) return { kind: "none" };
   const candidate = value as { kind?: unknown; ids?: unknown; episodeFile?: unknown };
@@ -68,6 +73,9 @@ export function skippedRerunOf<Id extends string>(
 
   const episodeFile = candidate.episodeFile;
   if (episodeFile !== undefined && (typeof episodeFile !== "string" || episodeFile === "")) {
+    return { kind: "invalid" };
+  }
+  if (episodeFile !== undefined && !isPathInside(workFolder, episodeFile)) {
     return { kind: "invalid" };
   }
   if (!Array.isArray(candidate.ids)) return { kind: "invalid" };

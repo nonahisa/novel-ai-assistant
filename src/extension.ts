@@ -7883,13 +7883,14 @@ export async function activate(
         const rerun = skippedRerunOf<ProofreadingCheckId>(rerunArgs, (file) =>
           (file ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS).map(
             (check) => check.id
-          )
+          ),
+          work.folderPath
         );
         if (rerun.kind === "invalid") {
-          // 印なのに段が読めない。ふだんの実行（全部の段を選ぶ画面）へは落とさない
+          // 印なのに段が読めない・話の場所が作品の外。ふだんの実行（全部の段を選ぶ画面）へは落とさない
           useLogFile(work.folderPath);
           logFailure("校正のまとめ実行の走らせ直し", {
-            理由: "走らせ直す機能を読めなかったので、走らせませんでした",
+            理由: "走らせ直す機能か話の場所を読めなかったので、走らせませんでした",
           });
           return CHECK_CANCELLED;
         }
@@ -7940,8 +7941,10 @@ export async function activate(
       const work = await resolveWork(node, registry);
       if (!work) return;
       // 走らなかった段の走らせ直し（設計書6.120.7）。段の一覧にあるものだけ通す
-      const rerun = skippedRerunOf<FinishStepId>(rerunArgs, () =>
-        FINISH_STEPS.map((step) => step.id)
+      const rerun = skippedRerunOf<FinishStepId>(
+        rerunArgs,
+        () => FINISH_STEPS.map((step) => step.id),
+        work.folderPath
       );
       if (rerun.kind === "invalid") {
         // 印なのに段が読めない。ふだんの実行（全部の段）へは落とさない
