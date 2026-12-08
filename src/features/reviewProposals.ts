@@ -39,6 +39,7 @@ import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { notifyDone } from "../views/notify";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
+import { SAME_LINE_OVERLAP_REASON, sessionLineEdits } from "../core/lineEditJournal";
 import { scanWork } from "../core/scanner";
 import { describeLockRange } from "../core/editingRepo";
 import { activeTabFileUri } from "./manuscriptTab";
@@ -722,7 +723,28 @@ export async function acceptProposal(
 
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
-  const located = locateProposal(file.text, proposal);
+  let located = locateProposal(file.text, proposal);
+  let line = proposal.line;
+  if (located.kind === "originalMissing") {
+    /*
+      **同じ行の別の直し（AIの指摘の［直す］・ほかの提案の［採る］）で原文が消えたなら、
+      書き換えた位置から写し直して当てる**（設計書6.96.5。モバイル版の実機 2026-12-08）。
+      台帳の原文と番号は書き換えない——写すのは当てる計算だけ。番号は原文を含まずに
+      作るので（`proposalId`）、採否の行も送り返しも届いた提案と噛み合う
+    */
+    const carried = sessionLineEdits.carry(absolute, proposal, file.text);
+    if (carried.kind === "broken") {
+      return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
+    }
+    if (carried.kind === "carried") {
+      located = locateProposal(file.text, {
+        line: carried.line,
+        original: carried.original,
+        target: proposal.target,
+      });
+      line = carried.line;
+    }
+  }
   if (located.kind === "originalMissing") {
     return {
       ok: false,
@@ -734,9 +756,9 @@ export async function acceptProposal(
     return { ok: false, reason: "提案の位置を特定できませんでした。" };
   }
   const lines = file.text.split("\n");
-  const lineText = lines[proposal.line - 1];
+  const lineText = lines[line - 1];
   const at = located.at;
-  lines[proposal.line - 1] =
+  lines[line - 1] =
     lineText.slice(0, at) +
     proposal.suggestion +
     lineText.slice(at + proposal.target.length);
@@ -750,6 +772,12 @@ export async function acceptProposal(
   if (!result.ok) {
     return { ok: false, reason: "本文を書き戻せませんでした。" };
   }
+  // 同じ行の残りの指摘・提案が、置き場・台帳の原文のままでも当たるように控える（ほかの await より先に）
+  sessionLineEdits.record(absolute, line, lineText, {
+    at,
+    removed: proposal.target,
+    inserted: proposal.suggestion,
+  });
 
   const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
   await new ProposalStore(work).decide([
@@ -770,7 +798,7 @@ export async function acceptProposal(
     // `proposal.file` は相対だが、提案パネルからは `path.relative` の `\` 区切りで
     // 来るので、組み立て直した場所から履歴の形へ揃える
     file: editHistoryFile(work.folderPath, absolute),
-    detail: `${proposal.line}行 「${proposal.target}」→「${proposal.suggestion}」`,
+    detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
   });
   startReturnIfFinished(work);
   return { ok: true };

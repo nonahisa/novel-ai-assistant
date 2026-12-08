@@ -54,6 +54,7 @@ import {
   carryFindingOverEdit,
   type LineEdit,
 } from "../core/findingApply";
+import { SAME_LINE_OVERLAP_REASON, sessionLineEdits } from "../core/lineEditJournal";
 import {
   canCheckFixedInText,
   isFixedInText,
@@ -4183,7 +4184,35 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 検知からここまでの間に本文が変わっている可能性がある。
     // 該当行に original がまだ実在するかを再確認してから書き換える。
     // **当て方の計算は `core/findingApply.ts`**（MCP の取り込み 6.115 も同じものを通る）
-    const applied = applyFindingToText(file.text, item);
+    let applied = applyFindingToText(file.text, item);
+    if (applied.kind === "originalMissing") {
+      /*
+        **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）で原文が
+        消えたなら、書き換えた位置から写し直して当てる**（設計書6.96.5。探し直さない）。
+        置き場から戻した行は、ディスクの元の原文のままここへ来る
+      */
+      const carried = sessionLineEdits.carry(item.filePath, item, file.text);
+      if (carried.kind === "carried") {
+        const retried = applyFindingToText(file.text, {
+          ...item,
+          line: carried.line,
+          original: carried.original,
+        });
+        if (retried.kind === "applied") {
+          // 置き場での番号は写す前の原文で控える（番号は原文から作るため）
+          if (!item.findingId) {
+            item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
+          }
+          item.original = carried.original;
+          item.line = carried.line;
+          item.originalBrokenByApply = undefined;
+          applied = retried;
+        }
+      } else if (carried.kind === "broken" || item.originalBrokenByApply) {
+        this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+        return;
+      }
+    }
     if (applied.kind === "originalMissing") {
       this.markStatus(
         id,
@@ -4216,11 +4245,17 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     // **読み直しを待つ前に写す。** 見張りの照らし直しに先を越されると、同じ文の
     // 指摘が「本文で直された」として外れる（設計書6.96.5）
-    this.carrySameLineFindings(work, item, file.text.split("\n")[item.line - 1], {
+    const appliedEdit = {
       at: absoluteTargetIndex,
       removed: item.target,
       inserted: item.suggestion,
-    });
+    };
+    const appliedLineBefore = file.text.split("\n")[item.line - 1];
+    // 置き場・台帳から読み直す画面（校正・メモパネル・編集者の提案）のために控える
+    if (appliedLineBefore !== undefined) {
+      sessionLineEdits.record(item.filePath, item.line, appliedLineBefore, appliedEdit);
+    }
+    this.carrySameLineFindings(work, item, appliedLineBefore, appliedEdit);
 
     await this.reloadAfterApply(item.filePath);
 
@@ -4574,11 +4609,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
 
     // 当てたときと逆向きに写す（当てたときに写した同じ文の指摘が、戻した本文で外れないように）
-    this.carrySameLineFindings(work, item, lineText, {
-      at,
-      removed: item.suggestion,
-      inserted: item.target,
-    });
+    const undoneEdit = { at, removed: item.suggestion, inserted: item.target };
+    sessionLineEdits.record(item.filePath, item.line, lineText, undoneEdit);
+    this.carrySameLineFindings(work, item, lineText, undoneEdit);
 
     await this.reloadAfterApply(item.filePath);
 

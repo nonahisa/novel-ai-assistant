@@ -31,6 +31,7 @@ import {
 } from "../core/outboxInbox";
 import { logFailure, logLine, logStep, showLog, useLogFile } from "../core/logger";
 import { findingsRetentionDays } from "./findingStore";
+import { sessionLineEdits } from "../core/lineEditJournal";
 
 /**
  * ［原稿箱取込］（設計書6.115「GitHub 経由」。作者の裁定 2026-10-04
@@ -214,6 +215,11 @@ export async function runInboxImport(
           editorLogin: await reviewLockEditorLogin(work),
           retentionDays: options.retentionDays,
           now: options.now,
+          // 取り込みで当てた分も、このあと校正・メモパネルが同じ行の残りを写し直せるように（6.96.5）
+          lineEdits: {
+            journal: sessionLineEdits,
+            fileOf: (relative) => path.join(work.folderPath, relative),
+          },
         });
 
   const unmoved = await moveToDone(
