@@ -400,6 +400,8 @@ function toItem(
     // **出したときのAIを持ち越す**（設計書6.49.7）。いまの割当で引き直すと、
     // あいだに割当を替えていれば別のモデルの手柄になる
     producedBy: finding.producer,
+    // 同じ行の控えのうち、検知より後のものだけをたどるため（設計書6.96.5）
+    detectedAt: finding.time,
   };
 }
 

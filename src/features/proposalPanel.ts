@@ -415,9 +415,16 @@ export interface ProposalViewItem {
    *
    * 原文が本文から消えたのは**作者の手ではなくパネルの書き換え**なので、見張りの
    * 照らし直しで「本文で直された」として外さない（Bの誤字は本文に残っている）。
-   * 押せば［適用］の照らしが「位置を特定できません」で止める。画面の印だけ
+   * 押せば［適用］が、原文が本文に在っても止める（前に同じ句ができて、当たる所が前へ
+   * ずれていることがある）。画面の印だけ
    */
   originalBrokenByApply?: boolean;
+  /**
+   * 置き場から戻した行の、検知した時刻（置き場の `time`。`primeFindings.toItem` が入れる）。
+   * 同じ行の控えのうち、これより後のものだけをたどる（設計書6.96.5）。検知したばかりの
+   * 行には無く、そのときは原文が在る限り控えを引かない
+   */
+  detectedAt?: string;
   /**
    * 再チェックの最中か。**押した手応えを返すために要る。**
    * AIの応答は数秒〜数十秒かかるので、無反応だと壊れたようにしか見えない。
@@ -1878,14 +1885,23 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             （設計書6.96.5）。編集者の提案の［採る］・取り込みの［直す］は、この一覧の
             写し直し（`carrySameLineFindings`）を通らないので、控えから写す
           */
-          const carried = sessionLineEdits.carry(row.filePath, row, text);
-          if (carried.kind === "carried" && carried.line === row.line) {
+          const carried = sessionLineEdits.carry(
+            row.filePath,
+            {
+              original: row.original,
+              target: row.target,
+              line: row.line,
+              since: row.detectedAt ? Date.parse(row.detectedAt) : undefined,
+            },
+            text
+          );
+          if (carried.kind === "carried") {
             if (!row.findingId) {
               row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
             }
             row.original = carried.original;
             fixed = false;
-          } else if (carried.kind === "broken" && carried.line === row.line) {
+          } else if (carried.kind === "broken") {
             row.originalBrokenByApply = true;
             continue;
           }
@@ -4205,28 +4221,49 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 検知からここまでの間に本文が変わっている可能性がある。
     // 該当行に original がまだ実在するかを再確認してから書き換える。
     // **当て方の計算は `core/findingApply.ts`**（MCP の取り込み 6.115 も同じものを通る）
+    /*
+      **同じ行の別の直しで写せなかった行は、原文が本文に在っても当てない**（設計書6.96.5）。
+      前に同じ句ができて、最初に見つかる所が検知した所より前へずれていることがある
+    */
+    if (item.originalBrokenByApply) {
+      this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+      return;
+    }
     let applied = applyFindingToText(file.text, item);
+    /** 控えから写した原文（書き込みが通ってから行へ移す） */
+    let carriedOriginal: string | undefined;
+    /*
+      **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
+      たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
+    */
+    const detectedAt = item.detectedAt ? Date.parse(item.detectedAt) : undefined;
+    const journalQuery = {
+      original: item.original,
+      target: item.target,
+      line: item.line,
+      since: detectedAt,
+    };
     if (applied.kind === "originalMissing") {
-      /*
-        **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）で原文が
-        消えたなら、書き換えた位置から写し直して当てる**（設計書6.96.5。探し直さない）。
-        置き場から戻した行は、ディスクの元の原文のままここへ来る
-      */
-      // 同じ文が別の行にもあるとき、その行の控えで写さない（この行の控えだけ）
-      const carried = sessionLineEdits.carry(item.filePath, item, file.text);
-      const sameLine = carried.kind !== "none" && carried.line === item.line;
-      if (carried.kind === "carried" && sameLine) {
+      // 原文が消えた：写せたら写した原文で当てる。置き場から戻した行は、ディスクの元の原文のまま来る
+      const carried = sessionLineEdits.carry(item.filePath, journalQuery, file.text);
+      if (carried.kind === "carried") {
         const retried = applyFindingToText(file.text, { ...item, original: carried.original });
         if (retried.kind === "applied") {
-          // 置き場での番号は写す前の原文で控える（番号は原文から作るため）
-          if (!item.findingId) {
-            item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
-          }
-          item.original = carried.original;
-          item.originalBrokenByApply = undefined;
+          carriedOriginal = carried.original;
           applied = retried;
         }
-      } else if ((carried.kind === "broken" && sameLine) || item.originalBrokenByApply) {
+      } else if (carried.kind === "broken") {
+        this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+        return;
+      }
+    } else if (applied.kind === "applied" && detectedAt !== undefined) {
+      /*
+        原文はまだ在る：検知より後に同じ行を書き換えていて、当たる所が前へずれたなら止める。
+        検知した時刻の分からない行（検知したばかりの行）は引かない——検知より前の控えを
+        たどると、偽の「重なり」で正しい指摘を止めてしまう
+      */
+      const checked = sessionLineEdits.carry(item.filePath, journalQuery, file.text);
+      if (checked.kind === "broken") {
         this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
         return;
       }
@@ -4259,6 +4296,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.markStatus(id, "failed", describeWriteFailure(result));
       offerUtf8ConversionOnEncodingError(result, item.filePath, this.work?.folderPath);
       return;
+    }
+    if (carriedOriginal !== undefined) {
+      // 書き込みが通ってから移す。置き場での番号は写す前の原文で控える（番号は原文から作るため）
+      if (!item.findingId) {
+        item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
+      }
+      item.original = carriedOriginal;
     }
 
     // **読み直しを待つ前に写す。** 見張りの照らし直しに先を越されると、同じ文の

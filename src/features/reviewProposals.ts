@@ -342,6 +342,7 @@ export async function loadEditorProposalsForMemo(
     suggestion: view.suggestion,
     reason: editorProposalReason(view, logins),
     opinionOnly: isOpinionOnly(view),
+    time: view.time,
   }));
 }
 
@@ -368,7 +369,10 @@ export interface EditorProposalDecisionOutcome {
  */
 export async function decideEditorProposal(
   work: WorkEntry,
-  proposal: Pick<PlacedProposal, "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly">,
+  proposal: Pick<
+    PlacedProposal,
+    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time"
+  >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
   // **編集者モードでは決めない**（採るのは作者の判断。画面からは来ない道だが、念のため）
@@ -702,7 +706,16 @@ async function pickNote(): Promise<string | undefined> {
  */
 export async function acceptProposal(
   work: WorkEntry,
-  proposal: { id: string; file: string; line: number; original: string; target: string; suggestion: string }
+  proposal: {
+    id: string;
+    file: string;
+    line: number;
+    original: string;
+    target: string;
+    suggestion: string;
+    /** 提案を出した時刻（台帳の `time`）。分かれば渡す（同じ行の控えをたどる起点。6.96.5） */
+    time?: string;
+  }
 ): Promise<{ ok: boolean; reason?: string }> {
   /*
     **意見だけの提案（直した案が空）は、本文を書き換えない**（作者の指示 2026-11-01）。
@@ -725,20 +738,31 @@ export async function acceptProposal(
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
   let located = locateProposal(file.text, proposal);
   const line = proposal.line;
+  /*
+    **同じ行の別の直し（AIの指摘の［直す］・ほかの提案の［採る］）を控えからたどる**
+    （設計書6.96.5。モバイル版の実機 2026-12-08）。提案の行の控えだけ、届いた時刻
+    （台帳の `time`）より後のものだけ。台帳の原文と番号は書き換えない——写すのは当てる
+    計算だけ。番号は原文を含まずに作るので（`proposalId`）、採否の行も送り返しも届いた
+    提案と噛み合う
+  */
+  const since = proposal.time ? Date.parse(proposal.time) : undefined;
+  const journalQuery = { original: proposal.original, target: proposal.target, line, since };
   if (located.kind === "originalMissing") {
-    /*
-      **同じ行の別の直し（AIの指摘の［直す］・ほかの提案の［採る］）で原文が消えたなら、
-      書き換えた位置から写し直して当てる**（設計書6.96.5。モバイル版の実機 2026-12-08）。
-      台帳の原文と番号は書き換えない——写すのは当てる計算だけ。番号は原文を含まずに
-      作るので（`proposalId`）、採否の行も送り返しも届いた提案と噛み合う
-    */
-    const carried = sessionLineEdits.carry(absolute, proposal, file.text);
-    // 提案の行の控えだけを使う（同じ文が別の行にもあるとき、その行へ当てない）
-    if (carried.kind === "broken" && carried.line === proposal.line) {
+    // 原文が消えた：写せたら写した原文で当てる
+    const carried = sessionLineEdits.carry(absolute, journalQuery, file.text);
+    if (carried.kind === "broken") {
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
-    if (carried.kind === "carried" && carried.line === proposal.line) {
+    if (carried.kind === "carried") {
       located = locateProposal(file.text, { ...proposal, original: carried.original });
+    }
+  } else if (located.kind === "found" && since !== undefined && !Number.isNaN(since)) {
+    /*
+      原文はまだ在る：同じ行の前に同じ句ができて、当たる所が前へずれたなら当てない。
+      届いた時刻の分からない提案は引かない（届く前の控えで偽の「重なり」を出さない）
+    */
+    if (sessionLineEdits.carry(absolute, journalQuery, file.text).kind === "broken") {
+      return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
   }
   if (located.kind === "originalMissing") {

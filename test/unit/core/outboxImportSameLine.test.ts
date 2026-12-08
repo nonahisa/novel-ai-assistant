@@ -114,4 +114,63 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
     expect(result.results[1].reason).toContain("重なる");
     expect(body(io)).toBe("一行目\n兄ががそう言った。\n");
   });
+
+  it("重なる指摘への「採らない」は、並んでいるものとして入れる（校正・メモパネルにも並んでいるので）", async () => {
+    const io = work([finding("f_ane", "姉", "兄"), finding("f_over", "姉が", "兄は")]);
+
+    const result = await importOutboxRecords(io, {
+      isOwner: () => true,
+      records: [fix("v1", "f_ane"), { ...fix("v2", "f_over"), verdict: "reject" }],
+      now: NOW,
+    });
+
+    expect(result.results.map((item) => item.status)).toEqual(["imported", "imported"]);
+    expect(body(io)).toBe("一行目\n兄ががそう言った。\n");
+  });
+
+  it("写せたら、写した行へそのまま当てる（同じ文が別の行にできても探し直さない）", async () => {
+    // 3行目は、1件目を当てたあとの2行目と同じ文。2件目の前後の文脈は3行目のほうに合う
+    const third = "兄ががそう言った。";
+    const io = memoryIo({
+      [FILE]: `一行目\n${LINE}\n${third}\n`,
+      ".aiwriter/findings.jsonl": [
+        { ...finding("f_ane", "姉", "兄"), before: "", after: "" },
+        { ...finding("f_gaga", "がが", "が"), before: third, after: "" },
+      ]
+        .map((item) => `${JSON.stringify(item)}\n`)
+        .join(""),
+    });
+
+    const result = await importOutboxRecords(io, {
+      isOwner: () => true,
+      records: [fix("v1", "f_ane"), fix("v2", "f_gaga")],
+      now: NOW,
+    });
+
+    expect(result.results.map((item) => item.status)).toEqual(["imported", "imported"]);
+    expect(body(io)).toBe(`一行目\n兄がそう言った。\n${third}\n`);
+  });
+
+  it("同じ行の前に同じ字ができたら（原文はまだ在る）、2件目は当てずに理由を返す", async () => {
+    const sentence = "兄が来て、姉が笑った。";
+    const io = memoryIo({
+      [FILE]: `一行目\n${sentence}\n`,
+      ".aiwriter/findings.jsonl": [
+        { ...finding("f_ani", "兄", "姉"), original: sentence },
+        { ...finding("f_ane", "姉", "姉さん"), original: "姉" },
+      ]
+        .map((item) => `${JSON.stringify(item)}\n`)
+        .join(""),
+    });
+
+    const result = await importOutboxRecords(io, {
+      isOwner: () => true,
+      records: [fix("v1", "f_ani"), fix("v2", "f_ane")],
+      now: NOW,
+    });
+
+    expect(result.results[1].status).toBe("refused");
+    expect(result.results[1].reason).toContain("重なる");
+    expect(body(io)).toBe("一行目\n姉が来て、姉が笑った。\n");
+  });
 });

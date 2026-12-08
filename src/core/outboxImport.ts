@@ -26,8 +26,7 @@ import {
 } from "./findingPanelState";
 import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
 import { applyFindingToText } from "./findingApply";
-import { locateFinding } from "./findingLocation";
-import { LineEditJournal, SAME_LINE_OVERLAP_REASON } from "./lineEditJournal";
+import { LineEditJournal, SAME_LINE_OVERLAP_REASON, carryStoredFinding } from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
   VERDICT_FILE_NAME,
@@ -760,24 +759,43 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   const state = await context.stateOf(view.file);
   const text = state instanceof Error ? undefined : state.content.text;
   /*
-    **同じ行の1件目を当てて原文が消えた2件目は、書き換えた位置から写し直す**（設計書6.96.5）。
-    置き場の原文は書き換えない（手元の写し `target` だけ）。重なって写せないなら、
-    ［直す］は当てずに理由を返す
+    **同じ行の控えをたどる**（設計書6.96.5）。置き場の原文は書き換えない（手元の写し
+    `original` だけ）。
+    - 原文が消えた（`stale`）：写せたら、写した行へそのまま当てる（その行に写した原文が
+      在ることだけを確かめ、探し直さない）。重なりなら校正・メモパネルと同じく「並んでいる」
+      ものとして扱い、［直す］だけを理由つきで断る（［採らない］［済み］は入れる）
+    - 原文はまだ在る：検知より後に同じ行の前に同じ句ができていたら、［直す］を断る
   */
-  let target: FindingView = view;
-  if (text !== undefined && locateFinding(view, text).status === "lost") {
-    const carried = context.lineEdits.journal.carry(context.lineEdits.fileOf(view.file), view, text);
-    if (carried.kind === "carried") {
-      target = { ...view, original: carried.original, hintLine: carried.line };
-    } else if (
-      carried.kind === "broken" &&
-      record.verdict === "fix" &&
-      findingPanelStateOf(view, undefined, context.retentionDays, context.now).state === "unchecked"
-    ) {
-      return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
+  const journal = context.lineEdits.journal;
+  const journalFile = context.lineEdits.fileOf(view.file);
+  const located = findingPanelStateOf(view, text, context.retentionDays, context.now);
+  let panelState = located.state;
+  let line = located.line;
+  let original = view.original;
+  let overlapped = false;
+  if (located.state === "stale" && text !== undefined) {
+    const carried = carryStoredFinding(journal, journalFile, view, text);
+    if (carried.kind === "carried" && (text.split("\n")[carried.line - 1] ?? "").includes(carried.original)) {
+      panelState = "pending";
+      line = carried.line;
+      original = carried.original;
+    } else if (carried.kind === "broken") {
+      panelState = "pending";
+      line = carried.line;
+      overlapped = true;
+    }
+  } else if (located.state === "pending" && text !== undefined) {
+    const since = Date.parse(view.time);
+    // 検知の時刻が読めない指摘は引かない（検知より前の控えで偽の「重なり」を出さない）
+    if (Number.isFinite(since)) {
+      const checked = journal.carry(
+        journalFile,
+        { original: view.original, target: view.target, line: located.line, since },
+        text
+      );
+      if (checked.kind === "broken") overlapped = true;
     }
   }
-  const { state: panelState, line } = findingPanelStateOf(target, text, context.retentionDays, context.now);
   if (panelState !== "pending") {
     return {
       ok: false,
@@ -815,9 +833,11 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     // パネルは確認の窓を出すが、外からは確かめられないので断る
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
   }
+  // 同じ行の別の直しと重なる。当てると前にできた同じ句を書き換えることがある
+  if (overlapped) return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
   const applied = applyFindingToText(state.content.text, {
     line,
-    original: target.original,
+    original,
     target: view.target,
     suggestion: view.suggestion,
   });
@@ -827,7 +847,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   const lineBefore = state.content.text.split("\n")[line - 1];
   const written = await context.io.writeBody(state.relative, applied.text, state.content);
   if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
-  context.lineEdits.journal.record(context.lineEdits.fileOf(view.file), line, lineBefore, {
+  journal.record(journalFile, line, lineBefore, {
     at: applied.at,
     removed: view.target,
     inserted: view.suggestion,

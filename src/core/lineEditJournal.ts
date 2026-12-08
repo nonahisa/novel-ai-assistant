@@ -1,6 +1,7 @@
 import { carryFindingOverEdit, type LineEdit } from "./findingApply";
 import { locateFindings, type FindingLocationStatus } from "./findingLocation";
-import { normalizeForComparison } from "./pathText";
+// 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
+import { pathKeyForComparison } from "./pathText";
 import type { Finding } from "../models/finding";
 
 /**
@@ -52,6 +53,8 @@ interface Entry {
   lineBefore: string;
   edit: LineEdit;
   lineAfter: string;
+  /** 控えた時刻（ミリ秒）。検知・到着より前の控えをたどらないため */
+  at: number;
 }
 
 /** 1行の書き換えを当てた後の行 */
@@ -80,30 +83,49 @@ export class LineEditJournal {
    * @param line 1始まりの行
    * @param lineBefore 書き換える前のその行
    */
-  record(file: string, line: number, lineBefore: string, edit: LineEdit): void {
+  record(
+    file: string,
+    line: number,
+    lineBefore: string,
+    edit: LineEdit,
+    /** 控えた時刻（ミリ秒）。試験のほかは渡さない */
+    at: number = Date.now()
+  ): void {
     if (edit.inserted.includes("\n") || edit.removed.includes("\n")) return;
     if (lineBefore.slice(edit.at, edit.at + edit.removed.length) !== edit.removed) return;
     this.entries.push({
-      key: normalizeForComparison(file),
+      key: pathKeyForComparison(file),
       line,
       lineBefore,
       edit,
       lineAfter: lineAfterEdit(lineBefore, edit),
+      at,
     });
     if (this.entries.length > this.limit) this.entries.splice(0, this.entries.length - this.limit);
   }
 
   /**
-   * 原文がいまの本文に見つからない指摘・提案を、控えた書き換えに沿って写し直す。
+   * 指摘・提案を、控えた書き換えに沿って写し直す。
    *
-   * **呼ぶのは、いつもの照らし（`applyFindingToText`・`locateProposal`・`locateFinding`）が
-   * 「無い」と言ったときだけ。** 在るものに掛けると、別の所へ当て直すことになる。
+   * - 原文がいつもの照らし（`applyFindingToText`・`locateProposal`・`locateFinding`）で
+   *   見つからないとき：写せたら `carried`、重なりなら `broken`
+   * - 原文がまだ見つかるときも呼んでよい：同じ行の前に同じ句ができて、当たる所が前へ
+   *   ずれたなら `broken`（当てない）。ずれていなければ `none`（いつもどおり当てる）
    *
+   * **写すのは、控えが一続きのときだけ。** 同じ行の控えをたどる途中で、ある控えの書き換え前の
+   * 行が、1つ前の控えの書き換え後の行と違えば、その間に控えていない書き換え（作者の手直し・
+   * 範囲の直し・メモの行・改行を含む書き換え）が入っている——その鎖は捨てる（写さない）。
+   * 最後の控えの書き換え後の行と、いまの本文のその行が一字違わず同じことも確かめる。
+   *
+   * @param finding.line 指摘・提案の行（分かれば必ず渡す）。渡せばその行の鎖だけをたどる。
+   *   渡さないとき、同じ原文の鎖が2つ以上の行で成り立つなら決めない（`none`）
+   * @param finding.since 指摘を検知した・提案が届いた時刻（ミリ秒）。それより前の控えは
+   *   たどらない（検知したときの原文は、その控えのあとの本文から取ったもの）
    * @param text いまの本文（LF で区切った全文）
    */
   carry(
     file: string,
-    finding: { original: string; target: string },
+    finding: { original: string; target: string; line?: number; since?: number },
     text: string
   ): SameLineCarry {
     if (finding.original === "" || finding.original.includes("\n")) return { kind: "none" };
@@ -112,57 +134,77 @@ export class LineEditJournal {
       写す意味が無く、計算の上では必ず「重なり」になって並び続ける。今までどおり外れる
     */
     if (finding.target === "") return { kind: "none" };
-    const key = normalizeForComparison(file);
-    const mine = this.entries.filter((entry) => entry.key === key);
+    const key = pathKeyForComparison(file);
+    const since = finding.since;
+    const mine = this.entries.filter(
+      (entry) =>
+        entry.key === key &&
+        (finding.line === undefined || entry.line === finding.line) &&
+        (since === undefined || Number.isNaN(since) || entry.at >= since)
+    );
     if (mine.length === 0) return { kind: "none" };
     const lines = text.split("\n");
-    let result: SameLineCarry = { kind: "none" };
+    /** 成り立った鎖の結末（行ごと）。行を渡さない呼び手で、2行以上なら決めない */
+    const outcomes = new Map<number, SameLineCarry>();
 
     // 原文がまだ在った書き換えから始め、同じ行の書き換えを順にたどる
     for (let start = 0; start < mine.length; start += 1) {
-      if (!mine[start].lineBefore.includes(finding.original)) continue;
       const line = mine[start].line;
-      let original = finding.original;
-      /** 写せなくなった書き換えの直前の行と、そのときの写し（戻されたら、そこから追い直す） */
-      let brokenAt: { lineBefore: string; original: string } | undefined;
-      let last = mine[start];
-      for (let index = start; index < mine.length; index += 1) {
-        const entry = mine[index];
-        if (entry.line !== line) continue;
-        last = entry;
-        if (brokenAt) {
-          /*
-            重なった直しが戻されたら、また追える。この指摘そのものを当てて［戻す］を押した
-            ときも同じ形になる（当てた書き換えは直す語に重なるので、控えの上では「重なり」）
-          */
-          if (entry.lineAfter === brokenAt.lineBefore) {
-            original = brokenAt.original;
-            brokenAt = undefined;
-          } else if (entry.lineAfter.includes(finding.original)) {
-            original = finding.original;
-            brokenAt = undefined;
-          }
-          continue;
+      if (outcomes.has(line)) continue;
+      if (!mine[start].lineBefore.includes(finding.original)) continue;
+      const outcome = this.followChain(mine, start, finding, lines);
+      if (outcome) outcomes.set(line, outcome);
+    }
+    if (outcomes.size !== 1) return { kind: "none" };
+    return [...outcomes.values()][0];
+  }
+
+  /**
+   * 1本の鎖（`start` の控えから同じ行の控えを順に）をたどる。成り立たなければ `undefined`。
+   */
+  private followChain(
+    mine: readonly Entry[],
+    start: number,
+    finding: { original: string; target: string },
+    lines: readonly string[]
+  ): SameLineCarry | undefined {
+    const line = mine[start].line;
+    let original = finding.original;
+    /**
+     * 写せなくなった書き換えの直前の行と、そのときの写し。後の書き換えで行が**そっくり**
+     * その形へ戻ったときだけ、そこから追い直す（この指摘そのものを当てて［戻す］を押した
+     * ときもこの形になる——当てた書き換えは直す語に重なるので、控えの上では「重なり」）。
+     * 「元の句と同じ字が行のどこかに在る」では戻らない（前にできた別の句を追ってしまう）
+     */
+    let brokenAt: { lineBefore: string; original: string } | undefined;
+    let previousAfter: string | undefined;
+    for (let index = start; index < mine.length; index += 1) {
+      const entry = mine[index];
+      if (entry.line !== line) continue;
+      // 鎖が途切れた（間に控えていない書き換えが入った）。写さない
+      if (previousAfter !== undefined && entry.lineBefore !== previousAfter) return undefined;
+      previousAfter = entry.lineAfter;
+      if (brokenAt) {
+        if (entry.lineAfter === brokenAt.lineBefore) {
+          original = brokenAt.original;
+          brokenAt = undefined;
         }
-        const step = carryFindingOverEdit(entry.lineBefore, entry.edit, {
-          original,
-          target: finding.target,
-        });
-        if (step.kind === "carried") original = step.original;
-        else if (step.kind === "broken") brokenAt = { lineBefore: entry.lineBefore, original };
-      }
-      const broken = brokenAt !== undefined;
-      // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
-      if (lines[line - 1] !== last.lineAfter) continue;
-      if (broken) {
-        result = { kind: "broken", line };
         continue;
       }
-      if (original !== finding.original && last.lineAfter.includes(original)) {
-        return { kind: "carried", original, line };
-      }
+      const step = carryFindingOverEdit(entry.lineBefore, entry.edit, {
+        original,
+        target: finding.target,
+      });
+      if (step.kind === "carried") original = step.original;
+      else if (step.kind === "broken") brokenAt = { lineBefore: entry.lineBefore, original };
     }
-    return result;
+    // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
+    if (previousAfter === undefined || lines[line - 1] !== previousAfter) return undefined;
+    if (brokenAt) return { kind: "broken", line };
+    if (original !== finding.original && previousAfter.includes(original)) {
+      return { kind: "carried", original, line };
+    }
+    return { kind: "none" };
   }
 }
 
@@ -197,7 +239,7 @@ export function locateFindingsCarrying<T extends Finding>(
     const text = texts.get(finding.file);
     const journalFile = journalFileOf(finding.file);
     if (text === undefined || journalFile === undefined) continue;
-    const carried = journal.carry(journalFile, finding, text);
+    const carried = carryStoredFinding(journal, journalFile, finding, text);
     if (carried.kind === "carried") {
       located.push({ ...finding, original: carried.original, line: carried.line, located: "moved" });
     } else if (carried.kind === "broken") {
@@ -205,4 +247,24 @@ export function locateFindingsCarrying<T extends Finding>(
     }
   }
   return located.sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
+}
+
+/**
+ * 置き場の指摘1件を写し直す（校正・メモパネル・提案パネルを開いたとき・取り込みが通る）。
+ *
+ * 置き場の行番号（`hintLine`）は検知した日の手がかりで、鍵ではない。まずその行の鎖だけで
+ * 写し、決まらなければ行を渡さずに引く（同じ原文の鎖が2行以上で成り立つなら決めない）。
+ * 検知した時刻（`time`）より前の控えはたどらない。
+ */
+export function carryStoredFinding(
+  journal: LineEditJournal,
+  file: string,
+  finding: Pick<Finding, "original" | "target" | "hintLine" | "time">,
+  text: string
+): SameLineCarry {
+  const since = Date.parse(finding.time);
+  const base = { original: finding.original, target: finding.target, since };
+  const atHint = journal.carry(file, { ...base, line: finding.hintLine }, text);
+  if (atHint.kind !== "none") return atHint;
+  return journal.carry(file, base, text);
 }

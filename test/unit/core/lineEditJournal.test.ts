@@ -90,6 +90,77 @@ describe("LineEditJournal.carry", () => {
   });
 });
 
+describe("写さない側に倒す（作者の原稿を壊さない。2026-12-09 のレビュー）", () => {
+  it("鎖の途中で、控えていない書き換え（作者の手直し）が挟まったら写さない", () => {
+    const journal = afterAne();
+    // 作者が手で「　兄ががなり立てた。」に直した（控えない）→ 同じ行の別の指摘「立→た」を当てた
+    const handEdited = "　兄ががなり立てた。";
+    journal.record(FILE, 1, handEdited, { at: handEdited.indexOf("立"), removed: "立", inserted: "た" });
+    const carried = journal.carry(FILE, { original: "姉がが", target: "がが" }, "　兄ががなりたてた。\n");
+    expect(carried).toEqual({ kind: "none" });
+  });
+
+  it("指摘の行を渡せば、その行の鎖だけをたどる", () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, LINE, { at: 1, removed: "姉", inserted: "兄" });
+    journal.record(FILE, 2, LINE, { at: 1, removed: "姉", inserted: "兄" });
+    const text = "　兄ががそう言った。\n　兄ががそう言った。\n";
+    expect(journal.carry(FILE, { ...gaga, line: 2 }, text)).toEqual({
+      kind: "carried",
+      original: "　兄ががそう言った。",
+      line: 2,
+    });
+  });
+
+  it("行を渡さず、同じ原文の鎖が2つの行で写せるなら決めない", () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, LINE, { at: 1, removed: "姉", inserted: "兄" });
+    journal.record(FILE, 2, LINE, { at: 1, removed: "姉", inserted: "兄" });
+    const text = "　兄ががそう言った。\n　兄ががそう言った。\n";
+    expect(journal.carry(FILE, gaga, text)).toEqual({ kind: "none" });
+  });
+
+  it("重なったあと、元の句と同じ字が別の所にできても、そこへは復帰しない", () => {
+    const journal = new LineEditJournal();
+    const steps: Array<[string, number, string, string]> = [
+      ["兄は来た。姉は言う。", 0, "兄", "姉"],
+      ["姉は来た。姉は言う。", 2, "来た", "着いた"],
+      ["姉は着いた。姉は言う。", 1, "は", "が"],
+      ["姉が着いた。姉は言う。", 7, "は", "も"],
+    ];
+    for (const [before, at, removed, inserted] of steps) {
+      journal.record(FILE, 1, before, { at, removed, inserted });
+    }
+    const carried = journal.carry(FILE, { original: "姉は", target: "姉", line: 1 }, "姉が着いた。姉も言う。\n");
+    expect(carried).toEqual({ kind: "broken", line: 1 });
+  });
+
+  it("同じ行の前に同じ句ができたら（原文はまだ在る）、重なりと答える", () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, "　兄が来て、姉が笑った。", { at: 1, removed: "兄", inserted: "姉" });
+    expect(
+      journal.carry(FILE, { original: "姉", target: "姉", line: 1 }, "　姉が来て、姉が笑った。\n")
+    ).toEqual({ kind: "broken", line: 1 });
+  });
+
+  it("指摘を検知したより前の控えはたどらない", () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, LINE, { at: 1, removed: "姉", inserted: "兄" }, 1_000);
+    expect(journal.carry(FILE, { ...gaga, since: 2_000 }, "　兄ががそう言った。\n")).toEqual({ kind: "none" });
+    expect(journal.carry(FILE, { ...gaga, since: 500 }, "　兄ががそう言った。\n").kind).toBe("carried");
+  });
+
+  it("控えの鍵は百分率符号を解いて比べる（ブラウザ版の日本語の名前）。別のファイルは引かない", () => {
+    const journal = new LineEditJournal();
+    journal.record("vscode-vfs://github/a/b/本文/姉.txt", 1, LINE, { at: 1, removed: "姉", inserted: "兄" });
+    const text = "　兄ががそう言った。\n";
+    expect(
+      journal.carry(`vscode-vfs://github/a/b/本文/${encodeURIComponent("姉")}.txt`, gaga, text).kind
+    ).toBe("carried");
+    expect(journal.carry("vscode-vfs://github/a/b/本文/兄.txt", gaga, text)).toEqual({ kind: "none" });
+  });
+});
+
 describe("locateFindingsCarrying", () => {
   const finding = (id: string, target: string): Finding => ({
     id,

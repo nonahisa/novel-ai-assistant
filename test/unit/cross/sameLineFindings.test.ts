@@ -109,7 +109,8 @@ vi.mock("../../../src/core/scanner", async () => {
   };
 });
 
-const writes = vi.hoisted(() => ({ count: 0 }));
+/** `failNext` を立てると、次の書き込みを1回だけ断る（外で書き換えられた、と同じ返り） */
+const writes = vi.hoisted(() => ({ count: 0, failNext: false }));
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
     text,
@@ -120,6 +121,10 @@ vi.mock("../../../src/core/textFile", () => ({
   })),
   sameFilePath: () => false,
   writeTextFilePreservingFormat: vi.fn(async (_path: string, next: string) => {
+    if (writes.failNext) {
+      writes.failNext = false;
+      return { ok: false, reason: "changed" };
+    }
     writes.count += 1;
     text = next;
     return { ok: true };
@@ -329,6 +334,7 @@ beforeEach(() => {
   posted.length = 0;
   receive = undefined;
   writes.count = 0;
+  writes.failNext = false;
   vi.mocked(vscode.window.showWarningMessage).mockClear();
 });
 
@@ -490,24 +496,28 @@ describe("当てない側に倒す（原稿を壊さない）", () => {
 
 describe("付箋（メモの行を足す）のあと", () => {
   /*
-    **ここは再現だけ**（リーダーの指示 C：行番号のずれは同じ行の写し直しとは別の仕組み）。
-    台帳の提案は届いたときの行番号でしか照らさない（`locateProposal`）ので、上に付箋の行が
-    入ると、同じ行に限らず下の提案が採れなくなる。直すかどうかはリーダーが決める。
-    直したら `test.fails` を `test` に戻す
+    **今の動き（断る）を見張る。** もとからの作り：台帳の提案は届いたときの行番号でしか
+    照らさない（`locateProposal`）ので、上に付箋の行が入ると、同じ行に限らず下の提案が
+    採れなくなる。同じ行の写し直しとは別の仕組み（行番号のずれ）で、直すかは作者に訊いている。
+    直すと決まったら、この試験を「採れる」へ書き換える
   */
-  test.fails("組6：同じ行の上にメモの行が入ったあと、編集者の提案を採る（行番号のずれ。未対応）", async () => {
+  test("組6：同じ行の上にメモの行が入ったあと、編集者の提案は採らずに理由を出す（行番号のずれ。もとからの作り）", async () => {
     const work = newWork();
     await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
     await openMemo(work);
 
     // 「ここにメモを追加」で、その行の上に付箋の行が入った
-    text = `// TODO 呼び方を確かめる\n${BODY}`;
+    const withMemo = `// TODO 呼び方を確かめる\n${BODY}`;
+    text = withMemo;
     const { refreshSceneMemoFindings } = await import("../../../src/features/sceneMemoPanel");
     await refreshSceneMemoFindings(work.id);
     await settle();
 
     await pressAccept("p1");
-    expect(text).toBe("// TODO 呼び方を確かめる\n　兄ががそう言った。\n　夜が明けた。\n");
+    expect(text).toBe(withMemo);
+    expect(warnings().join("\n")).toContain(
+      "提案が届いてから本文が変わっているため、この提案の位置を特定できませんでした。"
+    );
   });
 
   test("組6：同じ行の上にメモの行が入ったあと、AI の指摘を直す", async () => {
@@ -522,5 +532,152 @@ describe("付箋（メモの行を足す）のあと", () => {
 
     await pressFix(typoGaga.id);
     expect(text).toBe("// TODO 呼び方を確かめる\n　姉がそう言った。\n　夜が明けた。\n");
+  });
+});
+
+/* ── 2026-12-09 のレビューで見つかった穴（どれも原稿を壊さない側に倒す） ── */
+
+function findingAt(original: string, line: number, target: string, suggestion: string): Finding {
+  return {
+    id: findingId(FILE, `${line}:${original}`, target, suggestion, "typo", "誤字脱字"),
+    time: new Date(Date.now() - 60_000).toISOString(),
+    file: FILE,
+    hintLine: line,
+    original,
+    target,
+    suggestion,
+    before: "",
+    after: "",
+    message: "誤字",
+    category: "typo",
+    label: "誤字脱字",
+  };
+}
+
+function proposalAt(id: string, line: number, original: string, target: string, suggestion: string) {
+  return { ...editorProposal(id, target, suggestion), line, original };
+}
+
+describe("同じ文が2つの行にあるとき", () => {
+  test("1行目・2行目の提案を順に採っても、2行目の AI の指摘は1行目へ当たらず、「直した」にもならない", async () => {
+    text = `${LINE}\n${LINE}\n`;
+    const work = newWork();
+    const second = findingAt(LINE, 2, "がが", "が");
+    await seed(work, [second], [proposalAt("p1", 1, LINE, "姉", "兄"), proposalAt("p2", 2, LINE, "姉", "兄")]);
+    const panel = await openMemo(work);
+    const { primeSavedFindings } = await import("../../../src/features/primeFindings");
+    await primeSavedFindings(work, panel);
+
+    await pressAccept("p1");
+    await panel.noteManuscriptEdited(work);
+    await pressAccept("p2");
+    await panel.noteManuscriptEdited(work);
+    expect(text).toBe("　兄ががそう言った。\n　兄ががそう言った。\n");
+    expect(panel.remainingIn(work, "誤字脱字")).toBe(1);
+
+    await pressFix(second.id);
+    expect(text).toBe("　兄ががそう言った。\n　兄がそう言った。\n");
+  });
+});
+
+describe("同じ行の前に同じ句ができたとき（原文はまだ在る）", () => {
+  const SENTENCE = "　兄が来て、姉が笑った。";
+
+  test("編集者の提案「2つ目の姉→姉さん」は、前にできた「姉」へ当てずに理由を出す", async () => {
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    const brother = findingAt(SENTENCE, 1, "兄", "姉");
+    await seed(work, [brother], [proposalAt("q", 1, "姉", "姉", "姉さん")]);
+    await openMemo(work);
+
+    await pressFix(brother.id);
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    await pressAccept("q");
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    expect(warnings().join("\n")).toContain("重なる");
+  });
+
+  test("AI の指摘でも同じ（校正・メモパネルの［直す］）", async () => {
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    const brother = findingAt(SENTENCE, 1, "兄", "姉");
+    // 検知したときは、行に「姉」は1つだけ（原文を広げずに一意だった）
+    const sister = findingAt("姉", 1, "姉", "姉さん");
+    await seed(work, [brother, sister], []);
+    await openMemo(work);
+
+    await pressFix(brother.id);
+    await pressFix(sister.id);
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    expect(warnings().join("\n")).toContain("重なる");
+  });
+
+  test("提案パネルの［適用］は、写せなかった印が立っていれば、原文が在っても止める", async () => {
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    const panel = await openMemo(work);
+    const filePath = (await import("node:path")).join(work.folderPath, "本文", "003.txt");
+    const row = (target: string, suggestion: string, original = SENTENCE) => ({
+      filePath,
+      chunkHash: "h1",
+      line: 1,
+      original,
+      target,
+      suggestion,
+      reason: "誤字",
+      confidence: "high" as const,
+    });
+    // B の原文は「姉」1字（検知したときは一意）。A「兄→姉」で前に同じ字ができる
+    panel.showResults(work, [row("兄", "姉"), row("姉", "姉さん", "姉")]);
+    await settle();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const items = (panel as any).items as Array<{ id: string; status: string; originalBrokenByApply?: boolean }>;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (panel as any).handleMessage({ type: "apply", id: items[0].id });
+    expect(items[1].originalBrokenByApply).toBe(true);
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await (panel as any).handleMessage({ type: "apply", id: items[1].id });
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    expect(items[1].status).toBe("failed");
+  });
+});
+
+describe("書き込みが通らなかったとき", () => {
+  test("［採る］の書き込みが断られたら控えない（あとで作者が手で同じ字にしても、写さない）", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
+    await openMemo(work);
+
+    writes.failNext = true;
+    await pressAccept("p1");
+    expect(text).toBe(BODY);
+
+    // 作者が手で同じ直しをした（控えにはならない）→ 作者が直したと読み、今までどおり外れる
+    text = "　兄ががそう言った。\n　夜が明けた。\n";
+    const { refreshSceneMemoFindings } = await import("../../../src/features/sceneMemoPanel");
+    await refreshSceneMemoFindings(work.id);
+    await settle();
+    expect(findingRow(typoGaga.id)).toBeUndefined();
+  });
+
+  test("提案パネルの［適用］が写した原文で当てようとして書き込みに失敗したら、行の原文と番号は元のまま", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
+    const panel = await openMemo(work);
+    const { primeSavedFindings } = await import("../../../src/features/primeFindings");
+    await primeSavedFindings(work, panel);
+    await pressAccept("p1");
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const internal = panel as any;
+    internal.activate("誤字脱字");
+    const item = (internal.items as Array<{ id: string; original: string; findingId?: string; status: string }>)[0];
+    const before = { original: item.original, findingId: item.findingId };
+    writes.failNext = true;
+    await internal.handleMessage({ type: "apply", id: item.id });
+
+    expect(item.status).toBe("failed");
+    expect({ original: item.original, findingId: item.findingId }).toEqual(before);
   });
 });
