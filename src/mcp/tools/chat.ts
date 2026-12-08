@@ -47,6 +47,7 @@ import {
   workChatReaderBlocks,
 } from "../../core/workChatMaterials";
 import type { HelpData } from "../../core/helpMaterials";
+import { appendCommunityGuide } from "../../core/helpCommunityGuide";
 import { decideNumCtx } from "../../core/ollamaChat";
 import { OUTPUT_RESERVE_TOKENS } from "../../ai/contextGuard";
 import { HELP_FAQ } from "../../core/data/helpFaq";
@@ -314,6 +315,8 @@ export interface ChatPromptResult {
   overview: boolean;
   /** 渡した使い方の束。`featureIndex: false` で外した回は null */
   featureGuide: ChatFeatureGuideReport | null;
+  /** 使い方の補足・最近足した機能を渡したか（答えの後処理 `appendCommunityGuide` の条件） */
+  helpMaterialsGiven: boolean;
   diagnoses: ChatDiagnosisReport;
 }
 
@@ -782,6 +785,7 @@ export function chatPrompt(
     }),
     reference,
     overview: overview !== undefined,
+    helpMaterialsGiven: (guide?.help.text.length ?? 0) > 0,
     featureGuide: guide
       ? {
           topic: guide.topic,
@@ -860,8 +864,14 @@ export function chatValidate(input: {
   response: string;
   /** 控えの書き戻し先。**省くと書き戻さない**（読み解くだけ） */
   folder?: string;
+  /**
+   * 使い方の補足・最近足した機能を渡した回か。真で、答えが作者に見えない資料を指していれば、
+   * 末尾に Discord の案内を足す（製品の相談パネルと同じ後処理。設計書6.27.9）
+   */
+  helpMaterials?: boolean;
 }): ChatValidateResult {
   const answer = parseWorkChatAnswer(input.response);
+  answer.reply = appendCommunityGuide(answer.reply, input.helpMaterials === true);
   const result: ChatValidateResult = {
     answer,
     proposals: {
@@ -1041,7 +1051,11 @@ async function askWithFollowUp(
   if (wanted.length === 0) {
     return {
       model: first.model,
-      result: chatValidate({ folder: input.folder, response: first.text }),
+      result: chatValidate({
+        folder: input.folder,
+        response: first.text,
+        helpMaterials: prompt.helpMaterialsGiven,
+      }),
       followUp: null,
     };
   }
@@ -1056,7 +1070,11 @@ async function askWithFollowUp(
     missingFiles: hints ? { paths: missing, ...hints } : undefined,
   });
   const second = await ask(again.userPrompt);
-  const result = chatValidate({ folder: input.folder, response: second.text });
+  const result = chatValidate({
+    folder: input.folder,
+    response: second.text,
+    helpMaterials: prompt.helpMaterialsGiven,
+  });
 
   return {
     model: second.model,

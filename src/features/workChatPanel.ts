@@ -162,6 +162,7 @@ import {
   readerAimChatLogLine,
 } from "../core/workChatMaterials";
 import { loadHelpData, type HelpData } from "../core/helpMaterials";
+import { appendCommunityGuide } from "../core/helpCommunityGuide";
 import { readAim, type ReaderAim } from "../core/targetSheetDoc";
 import { readTargetSheetState } from "./targetSheet";
 import {
@@ -2411,6 +2412,10 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         );
         return;
       }
+
+      // 材料を渡した回で、答えが作者に見えない資料を指していたら、Discord の案内を足す
+      // （作者の答え 2026-12-09。履歴にも同じ文を積む。MCP の道と同じ関数 `appendCommunityGuide`）
+      answer.reply = appendCommunityGuide(answer.reply, guide.help.text.length > 0);
 
       this.history.push(
         { role: "author", text: question },
