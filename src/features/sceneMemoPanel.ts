@@ -59,6 +59,7 @@ import {
   type PlacedProposal,
 } from "../core/sceneMemoRows";
 import { planSceneMemoFollow, type SceneMemoFollowPanel } from "../core/sceneMemoFollow";
+import { isFromFrontText } from "../core/frontText";
 import { locateFindings } from "../core/findingLocation";
 import { isSjisMarkFinding, placeSjisMarkFindings } from "../core/sjisMarkFinding";
 import { isMisreadFinding } from "../core/readingMisreadLabel";
@@ -505,7 +506,7 @@ export function noteSceneMemoCaret(filePath: string, line: number): void {
   // 別の話へ替えた直後に、裏へ回った面の知らせが遅れて届き、パネルを前の話へ戻した
   // （2026-12-07、E2E memoPanelFollowEpisode）。`followSceneMemoEpisode` より前で捨てる——
   // 中で捨てると、ピンを外したときの追いつき先（lastSeenEpisode）が古い話に書き換わる
-  if (!isFromFrontText(filePath)) return;
+  if (!isCaretFromFrontText(filePath)) return;
   // 話の替わり目（合本の中で別の話へ入ったときなど）も、ピンも、追う決め方と同じ1か所で決める
   void followSceneMemoEpisode(filePath, line, followWorkLookup);
 }
@@ -523,23 +524,15 @@ let followFront:
   | undefined;
 
 /**
- * カーソルの知らせの本文が、いま前にある本文か。
+ * カーソルの知らせの本文が、いま前にある本文か（決まりは `core/frontText.ts` の1か所）。
  *
- * - 原稿の画面が前（`active`）なら、その原稿と比べる
- * - 前に無い（焦点がパネルへ移った・文字の画面が前）なら、最後に前へ出た本文と比べる。
- *   `frontManuscript` は前に無いとき**最後の原稿の面**を返すので、文字の画面で別の話を
- *   前に出したあとも裏の原稿を指してしまう。見張りの2つの道が控えた本文を先に見る
- * - 合本の中で話をまたぐカーソルは、前の原稿そのものから来るので、ここを通る
+ * 見張りの2つの道が控えた本文で包んで渡す。右の単話プロットの追従と、原稿エディターの
+ * 「最後のカーソル」も `extension.ts` からこれを使う（同じ遅れた知らせを受けるため。1.14.10）。
+ * 見張りが立っていない間は、今までどおり追う。
  */
-function isFromFrontText(filePath: string): boolean {
+export function isCaretFromFrontText(filePath: string): boolean {
   if (!followFront) return true;
-  const front = followFront.frontManuscript();
-  const reference = front?.active
-    ? paths.pathKeyForComparison(front.filePath)
-    : (followFront.lastFrontKey ??
-      (front ? paths.pathKeyForComparison(front.filePath) : undefined));
-  if (reference === undefined) return true;
-  return reference === paths.pathKeyForComparison(filePath);
+  return isFromFrontText(filePath, followFront.frontManuscript(), followFront.lastFrontKey);
 }
 
 /* ── 開いている話に連動する（作者の頼み 2026-12-06。設計書6.40.4） ── */
