@@ -12,7 +12,14 @@ import {
   type ProposalLine,
   type ProposalView,
 } from "../models/proposal";
-import { stringOrEmpty } from "./stringOrEmpty";
+import { appendJsonlBytes } from "./jsonlAppend";
+import {
+  PROPOSAL_DIRECTORY,
+  PROPOSAL_FILE,
+  decisionLinesOf,
+  parseProposalLines,
+  proposalLinesOf,
+} from "./proposalLines";
 
 /**
  * 編集部からの提案の置き場（設計書5.6）。
@@ -30,9 +37,6 @@ import { stringOrEmpty } from "./stringOrEmpty";
  * **どちらかの記録が消える。**
  */
 
-const PROPOSAL_DIRECTORY = "proposals";
-const PROPOSAL_FILE = "proposals.jsonl";
-
 export class ProposalStore {
   constructor(private readonly work: WorkEntry) {}
 
@@ -46,16 +50,12 @@ export class ProposalStore {
 
   /** 提案を足す。既に同じ番号があっても足す（読むときに1つへ畳む） */
   async propose(proposals: Proposal[]): Promise<void> {
-    await this.appendLines(
-      proposals.map((proposal) => ({ kind: "proposal" as const, ...proposal }))
-    );
+    await this.appendLines(proposalLinesOf(proposals));
   }
 
   /** 承認・却下を足す。**提案そのものは書き換えない** */
   async decide(decisions: ProposalDecision[]): Promise<void> {
-    await this.appendLines(
-      decisions.map((decision) => ({ kind: "decision" as const, ...decision }))
-    );
+    await this.appendLines(decisionLinesOf(decisions));
   }
 
   /** いまの状態。未決が先に並ぶ */
@@ -109,7 +109,6 @@ export class ProposalStore {
   private async appendLinesNow(lines: ProposalLine[]): Promise<void> {
     if (lines.length === 0) return;
     const target = this.filePath;
-    const text = lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
     await vscode.workspace.fs.createDirectory(
       path.toUri(path.dirname(target))
     );
@@ -120,84 +119,15 @@ export class ProposalStore {
     } catch {
       existing = new Uint8Array();
     }
-    const added = new TextEncoder().encode(text);
-    const merged = new Uint8Array(existing.byteLength + added.byteLength);
-    merged.set(existing, 0);
-    merged.set(added, existing.byteLength);
-    await vscode.workspace.fs.writeFile(uri, merged);
+    await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, lines));
     // 提案や採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }
 }
 
-/**
- * 1行1件を読む。
- *
- * **読めない行は捨てて、読める行は残す。** 競合で1行が壊れたときに、
- * 無事な提案まで見えなくしない。競合マーカーの行も落とす。
- */
-export function parseProposalLines(text: string): ProposalLine[] {
-  const lines: ProposalLine[] = [];
-  for (const rawLine of text.split(/\r?\n/)) {
-    const line = rawLine.trim();
-    if (!line) continue;
-    if (/^(<<<<<<<|=======|>>>>>>>)/.test(line)) continue;
-    try {
-      const parsed = toLine(JSON.parse(line));
-      if (parsed) lines.push(parsed);
-    } catch {
-      // 壊れた行は捨てる
-    }
-  }
-  return lines;
-}
-
-function toLine(value: unknown): ProposalLine | undefined {
-  if (typeof value !== "object" || value === null) return undefined;
-  const record = value as Record<string, unknown>;
-
-  if (record.kind === "proposal") {
-    const id = stringOrEmpty(record.id);
-    const file = stringOrEmpty(record.file);
-    const target = stringOrEmpty(record.target);
-    // **どこを直すのか分からない提案は、作者が判断できない**
-    if (!id || !file || !target) return undefined;
-    return {
-      kind: "proposal",
-      id,
-      time: stringOrEmpty(record.time),
-      proposer: stringOrEmpty(record.proposer),
-      file,
-      line: typeof record.line === "number" ? record.line : 0,
-      original: stringOrEmpty(record.original),
-      target,
-      suggestion: stringOrEmpty(record.suggestion),
-      reason: stringOrEmpty(record.reason),
-      category: stringOrEmpty(record.category),
-    };
-  }
-
-  if (record.kind === "decision") {
-    const proposalId = stringOrEmpty(record.proposalId);
-    const status = record.status;
-    // `read` は意見を読んだ印（作者の決定 2026-11-01）。知らない状態の行は今までどおり捨てる
-    if (
-      !proposalId ||
-      (status !== "accepted" && status !== "rejected" && status !== "read")
-    ) {
-      return undefined;
-    }
-    return {
-      kind: "decision",
-      proposalId,
-      time: stringOrEmpty(record.time),
-      decidedBy: stringOrEmpty(record.decidedBy),
-      ...(stringOrEmpty(record.decidedByLogin)
-        ? { decidedByLogin: stringOrEmpty(record.decidedByLogin) }
-        : {}),
-      status,
-      note: stringOrEmpty(record.note),
-    };
-  }
-  return undefined;
-}
+/*
+  行の読み方（`parseProposalLines`）と足す行の作り方は `core/proposalLines.ts` に在る（1.14.6）。
+  モバイル版が同じ決まりで台帳を読み書きするため、`vscode` に触らない側へ移した。
+  これまでどおりここからも使える
+*/
+export { parseProposalLines };

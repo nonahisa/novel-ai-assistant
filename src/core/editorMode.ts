@@ -16,9 +16,29 @@
  * VS Code APIに依存しない。
  */
 
+import type { ActorKind } from "../models/actor";
+
 export type WorkMode = "author" | "editor";
 
 export const DEFAULT_MODE: WorkMode = "author";
+
+/**
+ * 設定（`novelai.mode`）の値から、その環境のモード。`"editor"` のときだけ編集者で、
+ * ほかの値（無い・綴り違い）は作者（1.14.6 に `actorContext.ts` から移した。設定を読むのは呼ぶ側）
+ */
+export function workModeOf(configured: unknown): WorkMode {
+  return configured === "editor" ? "editor" : "author";
+}
+
+/**
+ * 手で行った操作の記録者の印（編集履歴の `actor`）。編集者モードなら編集者、ほかは作者。
+ *
+ * **AIの操作はここを通さない。** AIが提案し作者が承諾したものは
+ * `"ai"` として記録する（`recordEdit` の呼び出し側で指定する）。
+ */
+export function manualActorOf(mode: WorkMode): ActorKind {
+  return mode === "editor" ? "editor" : "author";
+}
 
 /**
  * 編集者モードでも使えるコマンド。
