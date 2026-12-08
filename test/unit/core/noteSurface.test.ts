@@ -402,6 +402,49 @@ describe("カードの題名と絵の問い合わせ", () => {
     expect(source.known("https://example.com/b")).toEqual({ title: "記事の題" });
   });
 
+  it("http と家の中の番地・名前のカードは問い合わせず、URL の形のまま。理由はログへ", async () => {
+    const d = deps();
+    const source = new NoteCardInfoSource(d);
+    let changed = 0;
+    const urls = [
+      "http://example.com/a",
+      "https://localhost:3000/",
+      "https://192.168.0.1/admin",
+      "https://2130706433/",
+      "https://[::1]/",
+      "https://nas.local/",
+    ];
+    source.want(urls, () => changed++);
+    await source.settled();
+    expect(d.pages).toEqual([]);
+    expect(changed).toBe(0);
+    for (const url of urls) expect(source.known(url)).toBeUndefined();
+    expect(d.logs.join("\n")).toContain("https://192.168.0.1/admin");
+  });
+
+  it("ページが指す絵が http・家の中なら、絵は取りに行かず題名だけ出す", async () => {
+    for (const image of [
+      "http://cdn.example.com/x.png",
+      "https://127.0.0.1/x.png",
+      "https://[fd00::1]/x.png",
+      "https://router.local/x.png",
+    ]) {
+      const d = deps({
+        fetchPage: async (url) => {
+          d.pages.push(url);
+          return `<meta property="og:title" content="記事の題"><meta property="og:image" content="${image}">`;
+        },
+      });
+      const source = new NoteCardInfoSource(d);
+      source.want(["https://example.com/a"], () => undefined);
+      await source.settled();
+      expect(d.pages, image).toEqual(["https://example.com/a"]);
+      expect(d.images, image).toEqual([]);
+      expect(source.known("https://example.com/a"), image).toEqual({ title: "記事の題" });
+      expect(d.logs.join("\n"), image).toContain(image);
+    }
+  });
+
   it("ページの題名と絵を読む（og と title）", () => {
     expect(
       parseCardInfo(
