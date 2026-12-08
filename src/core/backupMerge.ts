@@ -260,6 +260,21 @@ interface LocalReading {
   readonly unreadable: string[];
 }
 
+/**
+ * 手元の原稿から、話の本文だけを並べる（区切り行・見出し・前書き・
+ * リアクションを外したもの）。競合マーカーのあるファイルと読めなかった
+ * ファイルは入れない。
+ *
+ * 本文の一致率（`backupBodyMatch.ts`）が使う。バックアップの側は
+ * `backupEpisodesOf` の `body` なので、**手元も同じ読み方を通す**——読み方が
+ * 違うと、見出しの有無だけで率が下がる。
+ */
+export function localEpisodeBodies(
+  sources: readonly LocalManuscriptSource[]
+): string[] {
+  return readLocalEpisodes(sources).episodes.map((episode) => episode.body);
+}
+
 function readLocalEpisodes(
   sources: readonly LocalManuscriptSource[]
 ): LocalReading {

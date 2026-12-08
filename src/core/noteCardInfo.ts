@@ -1,3 +1,4 @@
+import { publicHttpsRefusal } from "./publicUrl";
 import { bytesToBase64 } from "./voiceEngine";
 
 /**
@@ -14,6 +15,12 @@ import { bytesToBase64 } from "./voiceEngine";
  *
  * 画面（webview）からは外へ出ない。絵もこちらで取り、`data:` にして渡す。
  * ブラウザ版では取りに行かない（設計書5.8。`web()`）。
+ *
+ * ## https の、家の外のサイトだけ（作者の答え 2026-12-08）
+ *
+ * カードの URL も、ページが指す絵の置き場も、`publicUrl.ts` の決まりで確かめてから
+ * 取りに行く（http と家の中の番地・名前は断り、URL の形のままにする）。
+ * 転送先の確かめは、通信を持つ呼ぶ側（`features/noteCardFetch.ts`）が1回ずつ行う。
  *
  * ## 失敗は黙って URL の形のまま
  *
@@ -157,7 +164,10 @@ export class NoteCardInfoSource {
     if (!this.deps.enabled() || this.deps.web()) return;
     for (const url of new Set(urls)) {
       if (this.found.has(url) || this.done.has(url) || this.pending.has(url)) continue;
-      if (!isHttpUrl(url)) {
+      const refusal = publicHttpsRefusal(url);
+      if (refusal) {
+        // 断ったものはもう問い合わせない。URL の形のまま描く（設定が切のときと同じ）
+        this.deps.log(`原稿（note）：カードの題名を問い合わせませんでした（${url}）：${refusal}`);
         this.done.add(url);
         continue;
       }
@@ -191,7 +201,11 @@ export class NoteCardInfoSource {
       return undefined;
     }
     const info: NoteCardInfo = parsed.title ? { title: parsed.title } : {};
-    if (parsed.imageUrl) {
+    const imageRefusal = parsed.imageUrl ? publicHttpsRefusal(parsed.imageUrl) : undefined;
+    if (parsed.imageUrl && imageRefusal) {
+      // ページが指す絵の置き場にも同じ決まりを当てる。題名だけは出す
+      this.deps.log(`原稿（note）：カードの絵を問い合わせませんでした（${parsed.imageUrl}）：${imageRefusal}`);
+    } else if (parsed.imageUrl) {
       const image = parsed.imageUrl;
       try {
         const got = await this.withTimeout((signal) => this.deps.fetchImage(image, signal));
