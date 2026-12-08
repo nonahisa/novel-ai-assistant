@@ -22,7 +22,7 @@ import { test } from "vitest";
 import { memoPanelFrame, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
-import { activateTab } from "./support/workbenchDom";
+import { activateTab, readTabState } from "./support/workbenchDom";
 import { OPEN_SCENE_MEMOS_PRESS } from "./support/keys";
 
 const FIRST = "001_駅.txt";
@@ -54,8 +54,56 @@ async function memoFrame(page: Page): Promise<Frame> {
 }
 
 /**
+ * パネルの見出し（`#showing`）の移り変わりを、パネルの面の中で全部書き留め始める。
+ *
+ * 続けて流した回に1度だけ「2話目が前なのに見出しが第1話のまま」で落ちた（2026-12-07）。
+ * 外から刻んで読むだけでは「一瞬替わって戻った」か「一度も替わらなかった」かが分からない。
+ * 書き換わるたびに呼ばれる見張り（MutationObserver）なら、一瞬の替わりも拾える
+ * （`manuscriptSaveCutPasteKeys.test.ts` の下の欄と同じ形）。**タブを替える前に**仕込む
+ */
+async function recordShowing(memo: Frame): Promise<void> {
+  await memo.evaluate(() => {
+    const target = document.getElementById("showing");
+    const start = Date.now();
+    const seen: string[] = [`+0ms ${target?.textContent ?? "（#showing が無い）"}`];
+    (window as unknown as { __e2eShowingSeen: string[] }).__e2eShowingSeen = seen;
+    if (!target) return;
+    new MutationObserver(() => seen.push(`+${Date.now() - start}ms ${target.textContent ?? ""}`)).observe(target, {
+      childList: true,
+      characterData: true,
+      subtree: true,
+    });
+  });
+}
+
+/** 書き留めた見出しの移り変わり。面が作り直されていれば、その旨を返す */
+async function showingHistory(page: Page): Promise<string[]> {
+  const memo = await memoPanelFrame(page);
+  if (!memo) return ["（パネルの面が無い）"];
+  return memo.evaluate(
+    () =>
+      (window as unknown as { __e2eShowingSeen?: string[] }).__e2eShowingSeen ?? [
+        "（書き留めが無い：面が作り直されたか、まだ仕込んでいない）",
+      ]
+  );
+}
+
+/** 列ごとのタブの様子を1行にする（どのタブが前か。`*` が前、`!` が焦点のある列） */
+async function tabSummary(page: Page): Promise<string> {
+  const groups = await readTabState(page).catch(() => []);
+  if (groups.length === 0) return "（タブを読めない）";
+  return groups
+    .map(
+      (group, index) =>
+        `列${index + 1}${group.active ? "!" : ""}[${group.tabs.map((tab) => `${tab.active ? "*" : ""}${tab.name}`).join(", ")}]`
+    )
+    .join(" ");
+}
+
+/**
  * パネルの見出しが `accept` を満たすまで待ち、そのときの見出しを返す。
- * 落ちたときは、最後に読んだ見出しを文に添える（離れた機械で落ちても原因が読めるように）
+ * 落ちたときは、最後に読んだ見出し・見出しの移り変わり・前のタブを文に添える
+ * （離れた機械で落ちても原因が読めるように）
  */
 async function waitShowing(page: Page, accept: (text: string) => boolean, label: string): Promise<string> {
   let last = "";
@@ -70,7 +118,11 @@ async function waitShowing(page: Page, accept: (text: string) => boolean, label:
       20_000
     );
   } catch (error) {
-    throw new Error(`${error instanceof Error ? error.message : String(error)}（最後に読んだ見出し：「${last}」）`);
+    const history = await showingHistory(page).catch((readError: unknown) => [`（読めない：${String(readError)}）`]);
+    throw new Error(
+      `${error instanceof Error ? error.message : String(error)}（最後に読んだ見出し：「${last}」／` +
+        `見出しの移り変わり：${JSON.stringify(history)}／タブ：${await tabSummary(page)}）`
+    );
   }
   return last;
 }
@@ -98,6 +150,8 @@ test("話のタブを替えると校正・メモパネルの話が替わり、�
       );
 
       // ── 1. 話のタブを替えると、パネルも替わる ──
+      // 替える前に見出しの移り変わりを書き留め始める（落ちたとき「戻った」か「替わらなかった」かを分ける）
+      await recordShowing(await memoFrame(page));
       await activateTab(page, SECOND);
       const secondShowing = await waitShowing(
         page,
