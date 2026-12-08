@@ -183,9 +183,15 @@ export function isProductQuestion(sources: readonly string[]): boolean {
  * 決まらない。**それ以外は今回の問いだけで見る**——直前が使い方の問いだと、次の創作の相談にまで
  * よくある質問が付く。
  */
+/**
+ * 追い質問とみなす長さの上限（字）。「それはどこにありますか」（11字）は入り、
+ * 「この場面はどこで切ればいいですか」（16字）のように話題を自分で言っている問いは入らない
+ */
+const FOLLOW_UP_MAX_CHARS = 15;
+
 export function isFollowUpQuestion(question: string): boolean {
   const q = question.trim();
-  if ([...q].length > 30) return false;
+  if ([...q].length > FOLLOW_UP_MAX_CHARS) return false;
   return /^(それ|これ|そこ|あれ|その|この|じゃあ|では)|どこ|どうやって|どうやる|どうすれば|どうしたら|場所/.test(q);
 }
 

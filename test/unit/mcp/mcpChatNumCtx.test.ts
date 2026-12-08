@@ -88,8 +88,12 @@ describe("mcpChatNumCtx", () => {
     expect(mcpChatNumCtx(16779, 8192)).toBe(8192);
   });
 
-  test("上限が取れなければ、製品と同じ UNKNOWN_CONTEXT_WINDOW で押さえる", () => {
-    expect(mcpChatNumCtx(16779, null)).toBe(UNKNOWN_CONTEXT_WINDOW);
+  // 使い方の問いは約12,000トークンある。8192 へ落とすと入力が黙って切られる（実装ルール6）。
+  // 以前の固定の 16384 では入力は収まっていたので、上限が分からないときはそれを下回らせない
+  test("上限が取れなければ、以前の 16384 を下回らない（UNKNOWN_CONTEXT_WINDOW へ落とさない）", () => {
+    expect(mcpChatNumCtx(16779, null)).toBe(16384);
+    expect(mcpChatNumCtx(16779, null)).toBeGreaterThan(UNKNOWN_CONTEXT_WINDOW);
+    expect(mcpChatNumCtx(100, null, 36864)).toBe(36864);
   });
 
   test("2回目は1回目の値を下回らない（上限は超えない）", () => {

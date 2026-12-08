@@ -175,6 +175,18 @@ describe("直前の作者の発言（追い質問のときだけ足す）", () =
     expect(guide.help.hit).toBe(true);
     expect(guide.help.faq.some((title) => title.startsWith(TARGET.B4))).toBe(true);
   });
+
+  // 「どこ」「どうやって」や「この」で始まる創作の問いは、追い質問ではない（2026-12-09）。
+  // 直前が使い方の問いでも、直前の発言を足さない
+  test.each([
+    "主人公の動機はどうやって見せればいいですか",
+    "この場面はどこで切ればいいですか",
+  ])("1回目が使い方の問いでも、創作の問い（%s）には付けない", (question) => {
+    const a4 = TABLE.A.find((row) => row.id === "A4")?.q ?? "";
+    const guide = workChatFeatureGuide(question, turns(a4), "author", DATA);
+    expect(guide.help.hit).toBe(false);
+    expect(guide.help.text).toBe("");
+  });
 });
 
 describe("当たりの無い問い・写しの無い回", () => {

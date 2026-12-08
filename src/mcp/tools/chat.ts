@@ -271,12 +271,15 @@ export interface ChatFeatureGuideReport {
  * **製品の相談と同じ関数（`decideNumCtx`）で、送る字数から決める**（2026-12-08。設計書6.27.9）。
  * 以前の固定の 16384 では、相談（作り物の台で 8,431〜16,779字）が出力の見込み
  * （`OUTPUT_RESERVE_TOKENS` 8,192）と合わせて収まらなかった。
- * - モデルの上限（`/api/show` の申告）で押さえる。取れなければ製品と同じ `UNKNOWN_CONTEXT_WINDOW`
+ * - モデルの上限（`/api/show` の申告）で押さえる。取れなければ以前の固定の 16384 を下回らせない
  * - 字/トークンは当て推量（作者の機械の実測の台帳は MCP からは読まない。台帳の空いた製品と同じ値）
  * - `floor`：材料を求められた2回目は、1回目に決めた値を下回らせない（段が変わると Ollama が
  *   モデルを読み込み直す）
  * 以前の条件（16384）で撃ちたいときは、呼び手が numCtx を渡す（呼び手の値が勝つ）
  */
+/** モデルの上限が取れないときの下限（以前の固定の値） */
+const MCP_CHAT_NUM_CTX_WHEN_UNKNOWN = 16384;
+
 export function mcpChatNumCtx(
   promptChars: number,
   contextWindow: number | null,
@@ -287,7 +290,11 @@ export function mcpChatNumCtx(
     ...(contextWindow ? { contextWindow } : {}),
     outputReserve: OUTPUT_RESERVE_TOKENS,
   });
-  return Math.min(Math.max(decided, floor), contextWindow ?? Math.max(decided, floor));
+  // 上限が分からないとき、`decideNumCtx` は 8192 で頭打ちにする。相談の使い方の問いは
+  // 約12,000トークンあるので、そのままでは入力が黙って切られる（実装ルール6）。
+  // 以前の固定の値（入力は収まっていた）を下回らせない
+  if (!contextWindow) return Math.max(decided, floor, MCP_CHAT_NUM_CTX_WHEN_UNKNOWN);
+  return Math.min(Math.max(decided, floor), contextWindow);
 }
 
 /** よくある質問と新しくできることの写し（MCP の束は相談のためにあるので、静的に読む） */
