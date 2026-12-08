@@ -78,3 +78,45 @@ describe("MCP の道と頼み方の文", () => {
     expect(craft).not.toContain("Discord");
   });
 });
+
+describe("網から漏れた言い回し（採点の4件）", () => {
+  it.each([
+    "最新の機能アップデート情報によると、同期の表示が直りました。",
+    "資料の補足情報にある通り、確かめ中で終われば消えます。",
+    "（注：照合できると説明書に記載されています。）",
+    "この情報は『使い方（マニュアル）』のセクションに記載されているため、問題ありません。",
+  ])("拾って案内が付く：%s", (text) => {
+    expect(pointsAtHiddenMaterial(text)).toBe(true);
+    expect(appendCommunityGuide(text, true)).toContain(COMMUNITY_GUIDE_SENTENCE);
+  });
+});
+
+describe("問い返しで終わる答えでは、案内を問いの前に入れる", () => {
+  const G = COMMUNITY_GUIDE_SENTENCE;
+
+  it("最後の段落が問いなら、その段落の前に独立した段落として入れる", () => {
+    const body = "使い方の補足に記載されています。印を付けてください。";
+    const q = "この理解で合っていますでしょうか？";
+    expect(appendCommunityGuide(`${body}\n\n${q}`, true)).toBe(`${body}\n\n${G}\n\n${q}`);
+  });
+
+  it("最後の段落が問いでなければ末尾", () => {
+    const text = "使い方の補足に記載されています。\n\n印を付けてください。";
+    expect(appendCommunityGuide(text, true)).toBe(`${text}\n\n${G}`);
+  });
+
+  it("段落が1つで問いで終わるなら、問いの文の直前で区切る", () => {
+    const out = appendCommunityGuide("使い方の補足にあります。合っていますでしょうか？", true);
+    expect(out).toBe(`使い方の補足にあります。\n\n${G}\n\n合っていますでしょうか？`);
+  });
+
+  it("1文だけが問いで区切れないときは末尾のまま", () => {
+    const text = "使い方の補足を見ましたか?";
+    expect(appendCommunityGuide(text, true)).toBe(`${text}\n\n${G}`);
+  });
+
+  it("入れた後に重ねない", () => {
+    const once = appendCommunityGuide("よくある質問です。\n\n合っていますか？", true);
+    expect(appendCommunityGuide(once, true)).toBe(once);
+  });
+});

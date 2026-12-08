@@ -28,6 +28,8 @@ export const HIDDEN_MATERIAL_PATTERNS: readonly RegExp[] = [
   /(?<!設定)(?:参考|説明)資料/,
   /(?<!設定)資料(?:に|には|では)(?:記載|書か|あり)|(?<!設定)資料によると/,
   /機能説明/,
+  // 測り2回目で漏れた言い回し（見出しの名前を言い換えて指す形）
+  /アップデート情報|補足情報|説明書(?:に|には|では)|マニュアル/,
 ];
 
 export function pointsAtHiddenMaterial(reply: string): boolean {
@@ -42,5 +44,31 @@ export function appendCommunityGuide(reply: string, helpMaterialsGiven: boolean)
   if (!helpMaterialsGiven) return reply;
   if (reply.includes(COMMUNITY_GUIDE_SENTENCE)) return reply;
   if (!pointsAtHiddenMaterial(reply)) return reply;
-  return `${reply}\n\n${COMMUNITY_GUIDE_SENTENCE}`;
+  return placeGuide(reply);
+}
+
+/** 問い（「？」「?」で終わる。閉じ括弧・かぎは読み飛ばす）か */
+function endsWithQuestion(text: string): boolean {
+  return /[？?][)）」』\s]*$/.test(text);
+}
+
+/**
+ * 案内を入れる位置を決める。答えの文そのものは変えない（入れる位置だけ）。
+ * 答えが問い返しで終わるとき、直後に案内を置くと「誰が誰に訊いているのか」が崩れるので、
+ * その問いの前へ独立した段落として入れる。問いで終わらなければ末尾。
+ */
+function placeGuide(reply: string): string {
+  const guide = COMMUNITY_GUIDE_SENTENCE;
+  const trimmed = reply.replace(/\s+$/, "");
+  if (!endsWithQuestion(trimmed)) return `${reply}\n\n${guide}`;
+  const paragraphBreak = trimmed.lastIndexOf("\n\n");
+  if (paragraphBreak >= 0) {
+    return `${trimmed.slice(0, paragraphBreak)}\n\n${guide}\n\n${trimmed.slice(paragraphBreak + 2)}`;
+  }
+  // 段落が1つだけ。最後の問いの文の直前で区切れるときだけ区切る（末尾の問い符は文の終わりなので除く）
+  const body = trimmed.replace(/[？?][)）」』\s]*$/, "");
+  let cut = -1;
+  for (const mark of ["。", "！", "!", "？", "?", "\n"]) cut = Math.max(cut, body.lastIndexOf(mark));
+  if (cut < 0) return `${reply}\n\n${guide}`;
+  return `${trimmed.slice(0, cut + 1)}\n\n${guide}\n\n${trimmed.slice(cut + 1).replace(/^\s+/, "")}`;
 }
