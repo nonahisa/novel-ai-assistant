@@ -1,4 +1,5 @@
 import { confirmAiOf, type ConfirmAi } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import type { StoryFact } from "../models/storyFact";
@@ -731,6 +732,8 @@ export async function checkFactContradictions(
               if (isContextOverflow(error)) return error;
               // **同じ失敗を積まない。** 環境側の失敗はどのチャンクでも同じ
               if (error instanceof AIError && isFatalProviderFailure(error.kind)) {
+                // まとめ実行の段なら「途中で止まった」と渡す（設計書6.120.7）
+                reportStepStopped("factExtract", error, provider.displayName);
                 fatalFailure = `${rateLimitGiveUpNote(rateLimit)}${error.message} ${recoveryForAIError(error)}`.trim();
                 log.step(`残りのチャンクは試しません: ${fatalFailure}`);
               }
@@ -1227,6 +1230,8 @@ export async function checkFactContradictions(
     } catch (error) {
       if (error instanceof AIError && error.kind === "aborted") return undefined;
       if (error instanceof AIError && isFatalProviderFailure(error.kind)) {
+        // まとめ実行の段なら「途中で止まった」と渡す（設計書6.120.7）
+        reportStepStopped("factExtract", error, provider.displayName);
         fatalFailure = `${rateLimitGiveUpNote(rateLimit)}${error.message} ${recoveryForAIError(error)}`.trim();
         log.step(`残りの手がかりは読みません: ${fatalFailure}`);
       }

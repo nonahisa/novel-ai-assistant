@@ -14,6 +14,7 @@ import {
   type SuiteAiDeps,
 } from "./suiteAiRun";
 import { logFailure, logStep, useLogFile } from "../core/logger";
+import { isAiGrayReason } from "../core/suiteAiSignals";
 import {
   describeRunCancelledStep,
   describeRunEnd,
@@ -475,19 +476,27 @@ async function runSuite(
         // どちらも走っていないので、件数を並べない。中止とも扱わず、残りは走らせる
         if (blocked) {
           const name = blocked.aiName ?? aiName;
-          notRun.push({
+          /*
+            **残高切れ・回数の上限・読み込めないで止まった段は、件数を残す**
+            （設計書6.120.7）。止まるまでの指摘は機能が提案パネルへ出しており、
+            本物である。鍵の段は件数を持たない（パネルの残りは前の実行のもの）
+          */
+          const count = isAiGrayReason(blocked.reason)
+            ? undefined
+            : countOf(check, deps).count;
+          const item: SuiteNotRun = {
             id: check.id,
             label: check.label,
             reason: blocked.reason,
             aiName: name,
             during: blocked.during,
-          });
+            ...(count !== undefined ? { count } : {}),
+            ...(blocked.next ? { next: blocked.next } : {}),
+          };
+          notRun.push(item);
           useLogFile(work.folderPath);
           logStep(
-            describeAiNotRunLog(suiteLabel, index + 1, checks.length, check.label, {
-              ...blocked,
-              aiName: name,
-            })
+            describeAiNotRunLog(suiteLabel, index + 1, checks.length, check.label, item)
           );
           continue;
         }

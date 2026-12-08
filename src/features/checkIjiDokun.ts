@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { AIRegistry, ensureConfigured } from "../ai/registry";
@@ -385,6 +386,9 @@ export async function checkIjiDokun(
             詳細: error instanceof Error ? error.message : String(error),
           });
           if (error instanceof AIError && isFatalProviderFailure(error.kind)) {
+            // まとめ実行の段なら「途中で止まった」と渡す（設計書6.120.7）。
+            // 異字同訓は推敲の割り当てを借りるので、段の範囲も "proofread"
+            reportStepStopped("proofread", error, resolved.provider.displayName);
             void vscode.window.showErrorMessage(
               `異字同訓の確認を止めました。${rateLimitGiveUpNote(rateLimit)}${recoveryForAIError(error)}`
             );

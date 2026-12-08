@@ -3,6 +3,7 @@ import type { WorkEntry } from "../models/types";
 import { withProgress } from "../views/progress";
 import { openGeneratedMarkdown } from "../views/openDocument";
 import { logFailure, logStep, useLogFile } from "../core/logger";
+import { isAiGrayReason } from "../core/suiteAiSignals";
 import {
   describeRunCancelledStep,
   describeRunEnd,
@@ -340,12 +341,22 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
         // 段は実行前の確認で止まると「取りやめ」を返すが、作者が止めたのでは
         // ないので全工程を止めない。件数も並べない。残りの段は走らせる
         if (blocked) {
+          /*
+            **残高切れ・回数の上限・読み込めないで止まった段は、件数を残す**
+            （設計書6.120.7。校正のまとめ実行と同じ）。止まるまでの指摘は機能が
+            提案パネルへ出しており、本物である。鍵の段は件数を持たない
+          */
+          const count = isAiGrayReason(blocked.reason)
+            ? undefined
+            : countOf(step, deps).count;
           const item: FinishNotRun = {
             id: step.id,
             label: step.label,
             reason: blocked.reason,
             aiName: blocked.aiName ?? aiName,
             during: blocked.during,
+            ...(count !== undefined ? { count } : {}),
+            ...(blocked.next ? { next: blocked.next } : {}),
           };
           notRun.push(item);
           done.push({ label: step.label, notRun: item });
