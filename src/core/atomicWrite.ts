@@ -3,13 +3,15 @@ import { fromUri } from "./paths";
 import { canRunProcesses, hostTag, randomUuid } from "./runtime";
 import * as path from "./paths";
 import * as vscode from "vscode";
+import { RECOVERY_DIRECTORY_NAME } from "./recoveryDirectoryName";
 
 export const RECOVERY_GENERATIONS_PER_FILE = 5;
 /**
  * 回復先の名前。**写しを作らない**ため、ここから配る
- * （`bookStore` の未保存の控えも同じ場所へ置く）。
+ * （`bookStore` の未保存の控えも同じ場所へ置く）。名前そのものは vscode に触らない
+ * `recoveryDirectoryName.ts` に置く（編集部へ渡す写しから外す決まりがモバイル版と共有するため）
  */
-export const RECOVERY_DIRECTORY_NAME = ".novelai-recovery";
+export { RECOVERY_DIRECTORY_NAME };
 let recoverySequence = 0;
 
 export type AtomicWriteFileOptions =
