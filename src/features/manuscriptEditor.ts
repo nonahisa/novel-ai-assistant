@@ -113,6 +113,7 @@ import {
   type AppliedTracker,
 } from "../core/manuscriptSave";
 import { createBurstGate } from "../core/burstGate";
+import { shouldRememberCaret } from "../core/frontText";
 import { KeyedLedger } from "../core/keyedLedger";
 import {
   currentCountMode,
@@ -2333,6 +2334,13 @@ export interface ManuscriptEditorDeps {
    */
   onCaretMoved?: (filePath: string, line: number) => void;
   /**
+   * その本文が、いま前にある本文か（設計書6.40.4。決まりは `core/frontText.ts`）。
+   *
+   * 「最後のカーソル」を、裏に回った面から遅れて届いた知らせで上書きしないために使う。
+   * 無ければ今までどおり、届いた知らせを全部覚える。
+   */
+  isFromFrontText?: (filePath: string) => boolean;
+  /**
    * 読み上げに使う声の名前（設計書6.42）。
    *
    * **端末に覚える**（`globalState`）。どの声が入っているかは端末ごとに
@@ -4250,8 +4258,19 @@ export class ManuscriptEditorProvider
         case "caret": {
           // **覚えるのはこちら。** 画面はファイルの場所を知らない
           if (message.line > 0) {
-            lastCaret = { filePath: fromUri(document.uri), line: message.line };
-            this.deps.onCaretMoved?.(lastCaret.filePath, lastCaret.line);
+            const filePath = fromUri(document.uri);
+            /*
+              画面はカーソルを 200ms まとめて送るので、別の話へ替えた直後に裏へ回った面の
+              知らせが遅れて届く。前に出た話がもう自分のカーソルを送ったあとなら、それを
+              上書きしない——［次へ］が前の話から数え、メモが前の話へ挿さる（1.14.10）。
+              捨てるのはこの場合だけ（決まりの理由は `shouldRememberCaret`）
+            */
+            const isFront = this.deps.isFromFrontText;
+            if (!isFront || shouldRememberCaret(filePath, lastCaret?.filePath, isFront)) {
+              lastCaret = { filePath, line: message.line };
+            }
+            // 横のパネル・単話プロットは、受け口が前の本文かを見る（同じ決まり）
+            this.deps.onCaretMoved?.(filePath, message.line);
           }
           break;
         }

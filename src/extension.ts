@@ -102,6 +102,7 @@ import {
 } from "./features/relationGraphPanel";
 import { openChronicle, refreshChronicle } from "./features/chroniclePanel";
 import {
+  isCaretFromFrontText,
   jumpSceneMemo,
   noteSceneMemoCaret,
   openSceneMemoPanel,
@@ -2932,10 +2933,15 @@ export async function activate(
     },
     // カーソルの追従は片方向。パネルが開いていなければ何も起きない。
     // **合本だけ**は、カーソルの行で話が変わるので単話プロットも追いつく
+    // **いま前にある本文からの知らせだけ**追う（校正・メモパネルと同じ決まり。1.14.10）。
+    // 話を替えた直後に裏の面から遅れて届いた知らせで、単話プロットを前の話へ戻さない
     onCaretMoved: (filePath, line) => {
       noteSceneMemoCaret(filePath, line);
+      if (!isCaretFromFrontText(filePath)) return;
       void followEpisodePlotOf(filePath, () => openDocumentText(filePath), line);
     },
+    // 「最後のカーソル」（［次へ］［戻る］の起点・メモを挿す所）も同じ決まりで守る
+    isFromFrontText: isCaretFromFrontText,
     // 読み上げの声（設計書6.42）。**端末ごと**に覚える
     readAloudVoice: () => context.globalState.get<string>(READ_ALOUD_VOICE_KEY),
     saveReadAloudVoice: async (name) => {
