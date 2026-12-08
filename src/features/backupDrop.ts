@@ -12,6 +12,18 @@ import {
   type DifferentIdWork,
 } from "../core/backupMatch";
 import {
+  addBodyMatches,
+  backupBodyHead,
+  bodyHeadIsFull,
+  describeAmbiguousReason,
+  describeCandidate,
+  isTooShortForBodyMatch,
+  localBodyHead,
+  needsBodyMatch,
+  type BodyMatch,
+} from "../core/backupBodyMatch";
+import { bodySimilarity } from "../core/bodyCompare";
+import {
   BACKUP_DIFF_RECORD_KIND,
   buildBackupDiffRecord,
   describeMergePlan,
@@ -62,7 +74,7 @@ import {
 import type { WorkEntry } from "../models/types";
 import { pickDropTarget } from "./dropTargetPick";
 import { saveGeneratedMarkdown } from "../views/openDocument";
-import { withProgress } from "../views/progress";
+import { withCancellableProgress, withProgress } from "../views/progress";
 import type { PickedBackup } from "./importWorkFromZip";
 import { messageOf } from "../core/errorMessage";
 
@@ -76,7 +88,8 @@ import { messageOf } from "../core/errorMessage";
  * ## 流れ
  *
  * 1. 読んで確かめる（`inspectWorkBackup`。**この時点では1文字も書かない**）
- * 2. どの作品のものかを決める（`core/backupMatch.ts`。作品ID→題→部分一致）
+ * 2. どの作品のものかを決める（`core/backupMatch.ts`。作品ID→題→部分一致。
+ *    IDで当たらなければ本文の一致率の近い作品も候補に足す。`core/backupBodyMatch.ts`）
  * 3. **当たったと決めつけない。** 当たった作品と、足すものの一覧を見せて確かめる
  * 4. 当たらなければ、作者に確かめてから「バックアップから取り込む」と同じ
  *    処理で新しい作品にする（`importWorkFromZip`。写しを作らない）
@@ -203,7 +216,11 @@ export async function receiveBackup(
 
   const identity = backupIdentityOf(inspection);
   const candidates = await matchCandidates(deps.works);
-  const match = matchBackupToWorks(identity, candidates);
+  const byTitle = matchBackupToWorks(identity, candidates);
+  // **IDで当たらなかったときだけ、本文の一致率を手がかりに足す**（設計書6.100）
+  const match = needsBodyMatch(byTitle)
+    ? addBodyMatches(byTitle, await bodyRatiosFor(inspection, deps.works, byTitle))
+    : byTitle;
   const matchNote = `「${path.basename(source.fileName)}」の照合：${describeMatchForLog(match)}`;
   logStep(`相談パネル：バックアップ${matchNote}`);
 
@@ -217,7 +234,7 @@ export async function receiveBackup(
     logStep("相談パネル：バックアップを新しい作品として取り込む道へ回しました");
     return importAsNewWork(picked, deps.importAsNew);
   }
-  return mergeIntoWork(target.work, target.by, identity, picked, matchNote, deps);
+  return mergeIntoWork(target, identity, picked, matchNote, deps);
 }
 
 /* ── どの作品に当たるか ───────────────────────────────── */
@@ -252,7 +269,91 @@ async function matchCandidates(
   return candidates;
 }
 
-type Target = { work: WorkEntry; by: BackupMatchBy | "chosen" } | "new";
+/**
+ * 登録済みの作品ごとに、バックアップとの本文の一致率を測る（設計書6.100）。
+ *
+ * **処理量を抑える。** 比べるのは両側の頭から `bodyHeadForMatch` の上限まで
+ * （手元は話のファイルを頭から読み、上限に届いたら止める）。IDが違うので
+ * 外した作品は読まない。中止できる進み具合の中で回し、中止されたら
+ * そこまでに測れた分だけで候補を出す（取り込みそのものは止めない）。
+ * 読めない作品は飛ばして記録に残す。
+ */
+async function bodyRatiosFor(
+  inspection: WorkZipInspection,
+  works: readonly WorkEntry[],
+  match: BackupMatch
+): Promise<BodyMatch[]> {
+  const backupHead = backupBodyHead(inspection);
+  if (isTooShortForBodyMatch(backupHead)) {
+    logStep("相談パネル：バックアップの本文が短いため、本文の一致率では照らしませんでした");
+    return [];
+  }
+  const skipped = new Set(match.differentId.map((entry) => entry.workId));
+  const targets = works.filter((work) => !skipped.has(work.id));
+  if (targets.length === 0) return [];
+
+  const ratios: BodyMatch[] = [];
+  await withCancellableProgress(
+    "本文を登録済みの作品と比べています…",
+    async (progress, token) => {
+      for (const [index, work] of targets.entries()) {
+        if (token.isCancellationRequested) {
+          logStep(
+            `相談パネル：本文の比べを中止しました（${index}/${targets.length}作品まで比べた分で候補を出します）`
+          );
+          break;
+        }
+        progress.report({ message: `${index + 1}/${targets.length}　${work.title}` });
+        const head = await localHeadOf(work);
+        if (head === null) continue;
+        const ratio = bodySimilarity(backupHead, head);
+        if (ratio !== null) ratios.push({ workId: work.id, ratio });
+      }
+    }
+  );
+  return ratios;
+}
+
+/**
+ * 手元の作品の頭の本文を読む。**話のファイルを頭から読み、上限に届いたら止める**
+ * （全話は読まない）。走査できなければ null（その作品は比べない）。
+ */
+async function localHeadOf(work: WorkEntry): Promise<string | null> {
+  let episodes: readonly { readonly filePath: string }[];
+  try {
+    episodes = (await scanWork(work)).episodes;
+  } catch (error) {
+    logStep(
+      `相談パネル：「${work.title}」を走査できなかったため、本文の一致率では比べませんでした（${messageOf(error)}）`
+    );
+    return null;
+  }
+  const files: { text: string | null }[] = [];
+  let head = "";
+  for (const episode of episodes) {
+    let text: string | null = null;
+    try {
+      text = (await readTextFile(episode.filePath)).text;
+    } catch (error) {
+      logStep(
+        `相談パネル：本文の一致率を測る原稿を読めませんでした（${episode.filePath}：${messageOf(error)}）`
+      );
+    }
+    files.push({ text });
+    head = localBodyHead(files);
+    if (bodyHeadIsFull(head, files.length)) break;
+  }
+  return head;
+}
+
+type Target =
+  | {
+      work: WorkEntry;
+      by: BackupMatchBy | "chosen";
+      /** 確かめの画面に添える「何で当たったか」（本文の一致率を含む）。無ければ `by` から作る */
+      reason?: string;
+    }
+  | "new";
 
 /**
  * 取り込み先を決める。**どの道でも作者に確かめる。**
@@ -270,16 +371,29 @@ async function chooseTarget(
   if (match.kind === "matched") {
     const work = byId.get(match.workId);
     // 当たった作品は、このあと足すものの一覧と一緒に確かめる（`mergeIntoWork`）
-    if (work) return { work, by: match.by };
+    if (work) {
+      return { work, by: match.by, reason: describeCandidate(match, work.id, identity) };
+    }
   }
 
   if (match.kind === "ambiguous") {
+    /*
+      **候補ごとに、題の理由と本文の一致率を並べる**（設計書6.100）。本文だけで
+      候補に入った作品（題の似た別の作品・書き出しだけ同じ別の作品を含む）は、
+      作者が題と一致率の両方を見て見分ける。
+    */
+    const notes = new Map<string, string>();
+    for (const id of match.workIds) {
+      const note = describeCandidate(match, id, identity);
+      if (note) notes.set(id, note);
+    }
     return pickWork(
       match.workIds
         .map((id) => byId.get(id))
         .filter((work): work is WorkEntry => work !== undefined),
       works,
-      `「${identity.title}」に当たりそうな作品が${match.workIds.length}つあります（${describeMatchBy(match.by, identity)}）。どれへ取り込みますか？`
+      `「${identity.title}」に当たりそうな作品が${match.workIds.length}つあります（${describeAmbiguousReason(match, identity)}）。どれへ取り込みますか？`,
+      notes
     );
   }
 
@@ -345,11 +459,13 @@ function describeDifferentId(
 async function pickWork(
   candidates: readonly WorkEntry[],
   works: readonly WorkEntry[],
-  title: string
+  title: string,
+  notes?: ReadonlyMap<string, string>
 ): Promise<Target | undefined> {
-  const picked = await pickDropTarget(candidates, works, title);
+  const picked = await pickDropTarget(candidates, works, title, undefined, notes);
   if (picked === undefined || picked === "new") return picked;
-  return { work: picked, by: "chosen" };
+  const reason = notes?.get(picked.id);
+  return reason ? { work: picked, by: "chosen", reason } : { work: picked, by: "chosen" };
 }
 
 /* ── 当たらなかった：新しい作品として ─────────────────── */
@@ -379,20 +495,22 @@ async function importAsNewWork(
 /* ── 当たった：足すものだけ足す ───────────────────────── */
 
 async function mergeIntoWork(
-  work: WorkEntry,
-  by: BackupMatchBy | "chosen",
+  target: Exclude<Target, "new">,
   identity: BackupIdentity,
   picked: PickedBackup,
   /** 照合の結果（保管庫の記録へ書いたものと同じ一文）。取り込み先の記録にも残す */
   matchNote: string,
   deps: BackupDropDeps
 ): Promise<BackupDropResult | undefined> {
+  const { work, by } = target;
+  const reason =
+    target.reason ?? (by === "chosen" ? undefined : describeMatchBy(by, identity));
   useLogFile(work.folderPath);
   // **取り込み先の記録だけで経緯が追えるようにする。** 照合の一文は作品が
   // 決まる前に保管庫へ書いたので、ここでもう一度書く
   logStep(
     `相談パネル：バックアップ${matchNote} → 取り込み先「${work.title}」（${
-      by === "chosen" ? "作者が選んだ" : describeMatchBy(by, identity)
+      by === "chosen" ? `作者が選んだ${reason ? `。${reason}` : ""}` : reason
     }）`
   );
 
@@ -432,10 +550,13 @@ async function mergeIntoWork(
   });
 
   const describeOptions = { proposals: deps.showProposals !== undefined };
+  // 作者が選んだ作品にも、本文の一致率が測れていれば添える（選び違いに気づけるように）
   const heading =
     by === "chosen"
-      ? `「${work.title}」へ取り込みますか？`
-      : `「${work.title}」に当たりました（${describeMatchBy(by, identity)}）。取り込みますか？`;
+      ? reason
+        ? `「${work.title}」へ取り込みますか？（${reason}）`
+        : `「${work.title}」へ取り込みますか？`
+      : `「${work.title}」に当たりました（${reason}）。取り込みますか？`;
 
   if (isEmptyMergePlan(plan)) {
     // 足すものが無くても、**当たった作品は見せる**（違う作品に当たっていないか
@@ -798,7 +919,11 @@ function describeMatchForLog(match: BackupMatch): string {
     case "matched":
       return `当たり（${match.by}）`;
     case "ambiguous":
-      return `候補${match.workIds.length}件（${match.by}）`;
+      return `候補${match.workIds.length}件（${match.by}${
+        (match.addedByBody ?? []).length > 0
+          ? `。本文で足した候補${(match.addedByBody ?? []).length}件`
+          : ""
+      }）`;
     case "none":
       return "当たりなし";
   }

@@ -6,6 +6,8 @@ vi.mock("../../../src/core/workFolderPresence", () => ({
   isWorkFolderPresent: async () => true,
   findMissingWorks: async () => [],
 }));
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { zipSync } from "fflate";
 import {
   commands,
@@ -41,9 +43,15 @@ const SETTINGS = paths.join(WORK_FOLDER, "設定");
 const CHAPTERS = paths.join(SETTINGS, "章立て.json");
 const POSTING = paths.join(SETTINGS, "投稿状態.json");
 
+/** 作品ごとの話（本文の一致率の試験用）。無い作品は `scanned` を返す */
+const scannedByFolder = new Map<string, EpisodeFile[]>();
+/** 走査された作品フォルダー（IDで当たったら本文を読まないことを見る） */
+const scannedFolders: string[] = [];
+
 vi.mock("../../../src/core/scanner", () => ({
-  scanWork: async () => ({
-    episodes: scanned,
+  scanWork: async (work: { folderPath: string }) => ({
+    ...(scannedFolders.push(work.folderPath) ? {} : {}),
+    episodes: scannedByFolder.get(work.folderPath) ?? scanned,
     stats: {},
     manuscriptDir: MANUSCRIPT,
     workInfoFiles: [],
@@ -188,6 +196,8 @@ const original = {
 beforeEach(() => {
   disk.clear();
   scanned.length = 0;
+  scannedByFolder.clear();
+  scannedFolders.length = 0;
   modals.length = 0;
   executed.length = 0;
   quickPickItems = [];
@@ -517,10 +527,14 @@ describe("既にある作品に当たったとき", () => {
       { works: [OTHER, variant] }
     );
 
-    expect(quickPickItems[0]).toMatchObject({ label: variant.title, description: "候補" });
+    // 候補には何で当たったかを添える（本文の一致率と並べるため。本文はここでは短すぎて測らない）
+    expect(quickPickItems[0]).toMatchObject({
+      label: variant.title,
+      description: "候補・題の一部が一致",
+    });
     expect(quickPickItems.map((item) => item.label)).toContain("$(add) 新しい作品として取り込む");
     // 選んだあとも、足すものの一覧で確かめる
-    expect(modals[0].message).toBe(`「${variant.title}」へ取り込みますか？`);
+    expect(modals[0].message).toBe(`「${variant.title}」へ取り込みますか？（題の一部が一致）`);
   });
 });
 
@@ -723,5 +737,161 @@ describe("見当たらないときの一言", () => {
     expect(modals[0].detail).toContain(
       "「教科書チート〜別視点バージョン〜」は題の一部が同じですが"
     );
+  });
+});
+
+/* ── 本文の一致率で候補を出す（設計書6.100） ───────────────────── */
+
+const SEEDED = join(__dirname, "../../fixtures/seeded");
+
+/** 作り物の作品の本文（話ごと）。作者の原稿は読まない */
+function seededEpisodes(name: string): string[] {
+  const dir = join(SEEDED, name, "本文");
+  return readdirSync(dir)
+    .sort()
+    .map((file) => readFileSync(join(dir, file), "utf8"));
+}
+
+/** 手元の作品を話ごとのファイルで置く（走査の作り物にも載せる） */
+function putWorkEpisodes(work: WorkEntry, bodies: readonly string[]): void {
+  const dir = paths.join(work.folderPath, "本文");
+  const files: EpisodeFile[] = bodies.map((body, index) => {
+    const fileName = `${String(index + 1).padStart(3, "0")}.txt`;
+    const filePath = paths.join(dir, fileName);
+    put(filePath, body);
+    return {
+      filePath,
+      fileName,
+      ext: ".txt",
+      chapterStart: index + 1,
+      chapterEnd: index + 1,
+      subtitle: null,
+      kind: "本編",
+      isInitialName: false,
+      counts: { net: 0, gross: 0, lines: 0, paragraphs: 0, manuscriptLines: 0 },
+      hasMetadata: false,
+      metaTitle: null,
+      declaredCharCount: null,
+      metaUpdatedAt: null,
+      hasConflictMarkers: false,
+      collectedCount: null,
+    } as EpisodeFile;
+  });
+  scannedByFolder.set(work.folderPath, files);
+}
+
+/** カクヨムのバックアップ（作品IDが入っていない） */
+function kakuyomuZip(title: string, bodies: readonly string[]): Uint8Array {
+  const entries: Record<string, Uint8Array> = {
+    "作品/about.txt": new TextEncoder().encode(`【タイトル】\n${title}\n`),
+  };
+  bodies.forEach((body, index) => {
+    entries[`作品/episode_${String(index + 1).padStart(4, "0")}.txt`] =
+      new TextEncoder().encode(`【タイトル】\n${index + 1}話\n\n${body}\n`);
+  });
+  return zipSync(entries);
+}
+
+/** 推敲程度に直した写し（言い回しの差し替え・行の削除） */
+function reviseLightly(bodies: readonly string[]): string[] {
+  return bodies.map((body) =>
+    body
+      .split("\n")
+      .filter((_, index) => index % 12 !== 5)
+      .map((line, index) => (index % 4 === 1 ? line.replace(/た。/g, "たのだった。") : line))
+      .join("\n")
+  );
+}
+
+function manuscriptSnapshotOf(folder: string): Map<string, string> {
+  return new Map(
+    [...disk.entries()]
+      .filter(([name]) => name.startsWith(folder))
+      .map(([name, bytes]) => [name, Buffer.from(bytes).toString("hex")])
+  );
+}
+
+describe("IDの無いバックアップを、本文の一致率でも照らす", () => {
+  const near: WorkEntry = {
+    id: "w-near",
+    title: "霧の町の手紙",
+    folderPath: paths.join(LIBRARY, "霧の町の手紙"),
+    registeredAt: "2026-12-08T00:00:00.000Z",
+  };
+  const far: WorkEntry = {
+    id: "w-far",
+    title: "灯台の冬",
+    folderPath: paths.join(LIBRARY, "灯台の冬"),
+    registeredAt: "2026-12-08T00:00:00.000Z",
+  };
+
+  it("題が違っても本文が近い作品を候補に出し、一致率を添える（題も本文も遠い作品は候補にしない）", async () => {
+    const typo = seededEpisodes("typo");
+    putWorkEpisodes(near, reviseLightly(typo));
+    putWorkEpisodes(far, seededEpisodes("deviation"));
+    let modalsBeforePick = -1;
+    quickPickAnswer = () => {
+      modalsBeforePick = modals.length;
+      return undefined;
+    };
+
+    const result = await receiveBackup(
+      { fileName: "kakuyomu.zip", bytes: kakuyomuZip("星待ちの夜まで", typo) },
+      { works: [far, near] }
+    );
+
+    // **自動では当てない**：確かめの画面より先に、選ぶ画面が出る
+    expect(modalsBeforePick).toBe(0);
+    expect(result).toBeUndefined();
+    const nearItem = quickPickItems.find((item) => item.work?.id === near.id);
+    const farItem = quickPickItems.find((item) => item.work?.id === far.id);
+    expect(quickPickItems[0]).toBe(nearItem);
+    expect(nearItem?.description).toMatch(/^候補・本文の一致 \d+%$/);
+    expect(farItem?.description).toBeUndefined();
+    // 「新しい作品として取り込む」が候補と同じ並びにある
+    expect(quickPickItems.map((item) => item.label)).toContain("$(add) 新しい作品として取り込む");
+  });
+
+  it("候補を選んだら、足すものの確かめに一致率を添える（そこでも押すまで書かない）", async () => {
+    const typo = seededEpisodes("typo");
+    putWorkEpisodes(near, reviseLightly(typo));
+    putWorkEpisodes(far, seededEpisodes("deviation"));
+    quickPickAnswer = (items) => items.find((item) => item.work?.id === near.id);
+    modalAnswer = () => undefined;
+    // 原稿だけを比べる（取り込み先の作品フォルダーには操作の記録が書かれる）
+    const nearManuscript = paths.join(near.folderPath, "本文");
+    const before = manuscriptSnapshotOf(nearManuscript);
+
+    await receiveBackup(
+      { fileName: "kakuyomu.zip", bytes: kakuyomuZip("星待ちの夜まで", typo) },
+      { works: [far, near] }
+    );
+
+    expect(modals[0].message).toMatch(/^「霧の町の手紙」へ取り込みますか？（本文の一致 \d+%）$/);
+    expect(manuscriptSnapshotOf(nearManuscript)).toEqual(before);
+    expect(before.size).toBe(3);
+  });
+
+  it("題も本文も遠ければ、今までどおり「見当たりませんでした」と確かめる", async () => {
+    putWorkEpisodes(far, seededEpisodes("deviation"));
+    modalAnswer = () => undefined;
+
+    await receiveBackup(
+      { fileName: "kakuyomu.zip", bytes: kakuyomuZip("星待ちの夜まで", seededEpisodes("typo")) },
+      { works: [far] }
+    );
+
+    expect(modals[0].message).toContain("登録済みの作品には見当たりませんでした");
+  });
+
+  it("IDで当たったときは、ほかの作品の本文を読まない", async () => {
+    putSplitManuscript();
+    putNcodeLedger();
+    putWorkEpisodes(far, seededEpisodes("deviation"));
+    modalAnswer = () => undefined;
+
+    await receiveBackup({ fileName: "N5078JI.zip", bytes: narouZip() }, { works: [far, WORK] });
+
+    expect(scannedFolders).not.toContain(far.folderPath);
   });
 });

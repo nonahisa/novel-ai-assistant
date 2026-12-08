@@ -23,10 +23,10 @@
  *
  * ## いまの使い道と、これからの使い道
  *
- * いまは**「同じ話かどうか」の判定**にだけ使う（取り込みで、話番号が
- * 重複したときに中身まで同じかを見る。`episodeNumberCheck.ts`）。
- * 設計書6.100（同じ作品を複数サイトの記録で束ねる）の照合も、
- * ここを通す——**写しを作ると、突き合わせの基準が2つになる。**
+ * **「同じ話かどうか」の判定**（取り込みで、話番号が重複したときに中身まで
+ * 同じかを見る。`episodeNumberCheck.ts`）と、設計書6.100 の**本文の一致率**
+ * （IDの無いバックアップで同じ作品の候補を出す。`backupBodyMatch.ts`）の
+ * 両方がここを通す——**写しを作ると、突き合わせの基準が2つになる。**
  *
  * VS Code API には依存しない。
  */
@@ -81,10 +81,69 @@ export function foldTextForComparison(text: string): string {
  * 2つの本文は同じものか。
  *
  * **「同じ」と言えるのは、文字を揃えたうえで一字一句合うときだけ**である。
- * 似ている度合い（一致率）は設計書6.100の照合が要るもので、ここでは扱わない
- * ——取り込みの重複判定は「**落としても何も失わないか**」を決めるための
- * 問いなので、**少しでも違えば違う**と答えなければならない。
+ * 似ている度合いは下の `bodySimilarity` が受け持つ——取り込みの重複判定は
+ * 「**落としても何も失わないか**」を決めるための問いなので、
+ * **少しでも違えば違う**と答えなければならない。
  */
 export function isSameBodyText(left: string, right: string): boolean {
   return foldTextForComparison(left) === foldTextForComparison(right);
+}
+
+/**
+ * 一致率で切り出す文字の並びの長さ（連続する4字）。
+ *
+ * 作り物の台（`backupBodyMatch.test.ts`）で 2〜5字を測って決めた。2字・3字は
+ * 「した」「ている」のような言い回しが別の作品どうしでも重なり、別の作品の
+ * 最大が 0.33（2字）・0.16（3字）まで上がる。4字では 0.08 に下がり、推敲した
+ * 同じ作品の最小（0.47）との間が最も広く開く。5字は別の作品が 0.04 まで
+ * 下がるかわりに、言い回しの差し替えに弱くなる。
+ */
+const SIMILARITY_GRAM = 4;
+
+/**
+ * 一致率を出すのに要る、短いほうの本文の字数（空白を除く）。
+ *
+ * 数行しかない本文どうしでは、決まり文句（「おはよう」）の重なりだけで率が
+ * 跳ねる。測れないものは「低い」とも言わずに null を返す。
+ */
+export const BODY_SIMILARITY_MIN_CHARS = 200;
+
+/**
+ * 2つの本文がどれだけ似ているか（0〜1）。測れなければ null（設計書6.100）。
+ *
+ * 同じ作品かを見分ける**手がかり**に使う。推敲ぶんのずれが常に乗るので、
+ * 一字一句の一致（`isSameBodyText`）ではなく、連続する4字の重なり
+ * （Dice 係数：両方にある並びの数×2 ÷ 両方の並びの数の和）で測る。
+ *
+ * - 比べる前に `foldTextForComparison` で揃え、空白と改行をすべて落とす
+ *   （サイトごとの段落の空け方・字下げの違いで下げないため。揃え方の基準は
+ *   この1か所に置き、写しを作らない）
+ * - **短いほうの長さで、両方を頭から切って比べる。** 話の数が違う（片方の
+ *   サイトにだけ新しい話がある）ときに、長いほうの余りで率が下がらないため
+ * - どこまで比べるか（処理量の柵）は呼ぶ側が渡す本文の長さで決める
+ *   （`backupBodyMatch.ts` の `bodyHeadForMatch`）
+ */
+export function bodySimilarity(left: string, right: string): number | null {
+  const a = similarityChars(left);
+  const b = similarityChars(right);
+  const length = Math.min(a.length, b.length);
+  if (length < BODY_SIMILARITY_MIN_CHARS) return null;
+  const gramsA = gramsOf(a, length);
+  const gramsB = gramsOf(b, length);
+  let shared = 0;
+  for (const gram of gramsA) if (gramsB.has(gram)) shared++;
+  return (2 * shared) / (gramsA.size + gramsB.size);
+}
+
+/** 揃えて空白を落とした本文を、1字ずつ（サロゲートを割らずに）並べる */
+function similarityChars(text: string): string[] {
+  return Array.from(foldTextForComparison(text).replace(/\s+/gu, ""));
+}
+
+function gramsOf(chars: readonly string[], length: number): Set<string> {
+  const grams = new Set<string>();
+  for (let i = 0; i + SIMILARITY_GRAM <= length; i++) {
+    grams.add(chars.slice(i, i + SIMILARITY_GRAM).join(""));
+  }
+  return grams;
 }

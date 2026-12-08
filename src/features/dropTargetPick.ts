@@ -12,20 +12,23 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
  * ここで拾えるようにしておく。バックアップと Word 原稿で**同じ選び方**にする
  * （2つに分けると、片方だけ並びや言葉が変わる）。
  *
+ * @param notes 候補に添える理由（作品ID → 「題の一部が一致・本文の一致 82%」）。
+ *   題の似た別の作品が候補に並んだとき、作者が題と一致率の両方で見分けるため
  * @returns 選んだ作品、「新しい作品として」なら "new"、閉じたら undefined
  */
 export async function pickDropTarget(
   candidates: readonly WorkEntry[],
   works: readonly WorkEntry[],
   title: string,
-  newLabel = "新しい作品として取り込む"
+  newLabel = "新しい作品として取り込む",
+  notes?: ReadonlyMap<string, string>
 ): Promise<WorkEntry | "new" | undefined> {
   type Item = vscode.QuickPickItem & { work?: WorkEntry; isNew?: boolean };
   const candidateIds = new Set(candidates.map((work) => work.id));
   const items: Item[] = [
     ...candidates.map((work) => ({
       label: work.title,
-      description: "候補",
+      description: notes?.has(work.id) ? `候補・${notes.get(work.id)}` : "候補",
       detail: work.folderPath,
       work,
     })),

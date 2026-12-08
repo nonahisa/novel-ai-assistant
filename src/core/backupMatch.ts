@@ -19,6 +19,9 @@ import type { WorkZipInspection } from "./workZip";
  *    落ちていることがあるので、両側から落として比べる）
  * 3. 題がぴったり合わなくても、**片方がもう片方を含む**ものは「曖昧」として
  *    作者に選ばせる（「〜別視点バージョン〜」のような派生作品がある）
+ * 4. IDで当たらなかったときは、**本文の一致率**の近い作品を候補に足す
+ *    （`backupBodyMatch.ts` の `addBodyMatches`。本文を読むのは呼ぶ側なので、
+ *    ここでは扱わない。本文だけで当たったものは必ず選ばせる）
  *
  * ## 当たったと決めつけない
  *
@@ -59,8 +62,13 @@ export interface BackupMatchCandidate {
   }[];
 }
 
-/** 何で当たったか。作者への説明に使う */
-export type BackupMatchBy = "id" | "title" | "partial";
+/**
+ * 何で当たったか。作者への説明に使う。
+ *
+ * `body` は本文の一致率だけで候補になったもの（`backupBodyMatch.ts`）。
+ * `matchBackupToWorks` は返さず、`addBodyMatches` が足す
+ */
+export type BackupMatchBy = "id" | "title" | "partial" | "body";
 
 /**
  * 題では当たったが、作品IDが違うので外した作品。
@@ -79,9 +87,11 @@ export type BackupMatch =
   /** 1つに決まった。**それでも取り込む前に作者へ見せる** */
   | {
       readonly kind: "matched";
-      readonly by: Exclude<BackupMatchBy, "partial">;
+      readonly by: Exclude<BackupMatchBy, "partial" | "body">;
       readonly workId: string;
       readonly differentId: readonly DifferentIdWork[];
+      /** 本文の一致率を測れた作品ごとの率（0〜1）。`addBodyMatches` が添える */
+      readonly bodyRatios?: Readonly<Record<string, number>>;
     }
   /** 候補が2つ以上ある、または部分一致しかない。作者に選ばせる */
   | {
@@ -89,6 +99,13 @@ export type BackupMatch =
       readonly by: BackupMatchBy;
       readonly workIds: readonly string[];
       readonly differentId: readonly DifferentIdWork[];
+      /**
+       * 本文の一致率だけで足した候補（`workIds` の部分集合）。`by` の理由では
+       * 当たっていないので、作者に見せる理由を言い分けるために持つ
+       */
+      readonly addedByBody?: readonly string[];
+      /** 本文の一致率を測れた作品ごとの率（0〜1） */
+      readonly bodyRatios?: Readonly<Record<string, number>>;
     }
   /** どれにも当たらない。新しい作品として取り込むかを作者に訊く */
   | { readonly kind: "none"; readonly differentId: readonly DifferentIdWork[] };
@@ -255,5 +272,7 @@ export function describeMatchBy(
       return "題が一致";
     case "partial":
       return "題の一部が一致";
+    case "body":
+      return "本文が近い";
   }
 }
