@@ -22,8 +22,9 @@ import type { WorkZipInspection } from "./workZip";
  *   書き出しだけ同じ別の作品も上位に紛れうるので、作者が題と一致率を見て決める
  * - **IDで当たったら本文は見ない**（`needsBodyMatch`）。IDは作品ごとに1つなので
  *   それより強い手がかりは無く、全作品の本文を読む手間だけが増える
- * - **IDが違うので外した作品は、本文が近くても戻さない**（同じ題・同じ書き出しで
- *   別の作品を出していることがある。IDのほうが確か）
+ * - **台帳にこのサイトの別の作品IDがある作品は、題が違っても本文が近くても候補に
+ *   入れない**（`hasDifferentSiteId`。同じ書き出しで別の作品を出していることがある。
+ *   IDのほうが確か）
  * - **閾値は低め**（推敲ぶんのずれが常に乗るため）。数と測り方は下の定数
  *
  * ## 比べる範囲（処理量）
@@ -31,7 +32,8 @@ import type { WorkZipInspection } from "./workZip";
  * 全作品の全文は比べない。**両側とも頭から `BODY_MATCH_MAX_CHARS` 字まで、
  * 多くても `BODY_MATCH_MAX_EPISODES` 話まで**。同じ作品かどうかは頭の数話で
  * 十分に分かり（作り物の台では、頭の2話だけでも推敲した同じ作品は 0.88 以上）、
- * 手元の作品は話のファイルを頭から読んで上限に届いたら止められる。
+ * 比べる計算は作品ごとに一定で済む（話の順を決める走査は呼ぶ側が持ち、
+ * 作品ごとに全ファイルを一括で読む。ここで解くのは頭の話だけ）。
  *
  * VS Code API には依存しない（原稿を読むのは呼ぶ側）。
  */
@@ -138,14 +140,20 @@ export function needsBodyMatch(match: BackupMatch): boolean {
  * - 候補が既にある → 後ろへ、一致率の高い順に足す
  *
  * @param ratios 測れた作品の一致率（測れなかった作品は入れない）
+ * @param excludedWorkIds 台帳にこのサイトの別の作品IDがある作品（`hasDifferentSiteId`）。
+ *   `differentId` は題で当たった作品しか持たないので、題の違う作品はここで外す
  */
 export function addBodyMatches(
   match: BackupMatch,
-  ratios: readonly BodyMatch[]
+  ratios: readonly BodyMatch[],
+  excludedWorkIds: readonly string[] = []
 ): BackupMatch {
   if (!needsBodyMatch(match)) return match;
 
-  const excluded = new Set(match.differentId.map((entry) => entry.workId));
+  const excluded = new Set([
+    ...match.differentId.map((entry) => entry.workId),
+    ...excludedWorkIds,
+  ]);
   const usable = ratios.filter((entry) => !excluded.has(entry.workId));
   const ratioOf = new Map(usable.map((entry) => [entry.workId, entry.ratio]));
   const hits = usable

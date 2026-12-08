@@ -160,14 +160,7 @@ export function matchBackupToWorks(
 ): BackupMatch {
   const site = identity.site;
   const backupId = identity.workId ? normalizeSiteWorkId(identity.workId) : null;
-
-  const idOf = (work: BackupMatchCandidate): string | null => {
-    if (!site) return null;
-    const found = work.siteIds.find((entry) => entry.site === site);
-    return found && found.workId.trim() !== ""
-      ? normalizeSiteWorkId(found.workId)
-      : null;
-  };
+  const idOf = (work: BackupMatchCandidate): string | null => recordedIdOf(site, work);
 
   // 1. サイトの作品IDで照らす
   if (site && backupId) {
@@ -210,8 +203,7 @@ export function matchBackupToWorks(
   */
   const differentId: DifferentIdWork[] = [];
   const eligible = works.filter((work) => {
-    const recorded = idOf(work);
-    if (backupId && recorded && recorded !== backupId) {
+    if (hasDifferentSiteId(identity, work)) {
       const names = namesOf(work);
       if (names.includes(key)) {
         differentId.push({ workId: work.id, by: "title" });
@@ -250,6 +242,32 @@ export function matchBackupToWorks(
   }
 
   return { kind: "none", differentId };
+}
+
+/** 台帳に書いてある、バックアップと同じサイトの作品ID（そろえたもの）。無ければ null */
+function recordedIdOf(
+  site: PostingSiteId | null,
+  work: BackupMatchCandidate
+): string | null {
+  if (!site) return null;
+  const found = work.siteIds.find((entry) => entry.site === site);
+  return found && found.workId.trim() !== "" ? normalizeSiteWorkId(found.workId) : null;
+}
+
+/**
+ * 台帳にバックアップと同じサイトの**別の**作品IDが書いてあるか。
+ *
+ * 書いてあれば、題が同じでも本文が近くても**別の作品**である（IDは作品ごとに
+ * 1つ）。題の照合（`matchBackupToWorks`）と本文の一致率（`backupBodyMatch.ts`）の
+ * 両方がこの1か所で外す——片方だけで外すと、題では外した作品が本文で戻る。
+ */
+export function hasDifferentSiteId(
+  identity: BackupIdentity,
+  work: BackupMatchCandidate
+): boolean {
+  const backupId = identity.workId ? normalizeSiteWorkId(identity.workId) : null;
+  const recorded = recordedIdOf(identity.site, work);
+  return backupId !== null && recorded !== null && recorded !== backupId;
 }
 
 /** 短いほうが下限以上の長さで、長いほうに含まれるか */

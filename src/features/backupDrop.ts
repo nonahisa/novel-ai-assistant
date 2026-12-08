@@ -4,6 +4,7 @@ import { isEditorMode } from "../core/actorContext";
 import {
   backupIdentityOf,
   describeMatchBy,
+  hasDifferentSiteId,
   matchBackupToWorks,
   type BackupIdentity,
   type BackupMatch,
@@ -40,6 +41,7 @@ import {
   type MissingEpisodeFile,
 } from "../core/backupMissingEpisodes";
 import { readTextFile } from "../core/textFile";
+import { decodeBytes } from "../core/textDecode";
 import type { Chapter } from "../models/chapter";
 import {
   nameNewEpisodes,
@@ -217,9 +219,22 @@ export async function receiveBackup(
   const identity = backupIdentityOf(inspection);
   const candidates = await matchCandidates(deps.works);
   const byTitle = matchBackupToWorks(identity, candidates);
-  // **IDで当たらなかったときだけ、本文の一致率を手がかりに足す**（設計書6.100）
+  /*
+    **IDで当たらなかったときだけ、本文の一致率を手がかりに足す**（設計書6.100）。
+    台帳にこのサイトの別の作品IDがある作品は、題の照合と同じく読みもしない。
+  */
+  const otherIdWorks = candidates
+    .filter((candidate) => hasDifferentSiteId(identity, candidate))
+    .map((candidate) => candidate.id);
   const match = needsBodyMatch(byTitle)
-    ? addBodyMatches(byTitle, await bodyRatiosFor(inspection, deps.works, byTitle))
+    ? addBodyMatches(
+        byTitle,
+        await bodyRatiosFor(
+          inspection,
+          deps.works.filter((work) => !otherIdWorks.includes(work.id))
+        ),
+        otherIdWorks
+      )
     : byTitle;
   const matchNote = `「${path.basename(source.fileName)}」の照合：${describeMatchForLog(match)}`;
   logStep(`相談パネル：バックアップ${matchNote}`);
@@ -272,25 +287,23 @@ async function matchCandidates(
 /**
  * 登録済みの作品ごとに、バックアップとの本文の一致率を測る（設計書6.100）。
  *
- * **処理量を抑える。** 比べるのは両側の頭から `bodyHeadForMatch` の上限まで
- * （手元は話のファイルを頭から読み、上限に届いたら止める）。IDが違うので
- * 外した作品は読まない。中止できる進み具合の中で回し、中止されたら
+ * **処理量を抑える。** 比べるのは両側の頭から `bodyHeadForMatch` の上限まで。
+ * 手元の作品は走査（作品一覧と同じ一括の読み）を1回ずつ通し、読んだバイトから
+ * 頭の話だけを解く。台帳にこのサイトの別の作品IDがある作品は読まない。中止できる進み具合の中で回し、中止されたら
  * そこまでに測れた分だけで候補を出す（取り込みそのものは止めない）。
  * 読めない作品は飛ばして記録に残す。
  */
 async function bodyRatiosFor(
   inspection: WorkZipInspection,
-  works: readonly WorkEntry[],
-  match: BackupMatch
+  /** 比べる作品（台帳に別の作品IDがある作品は、呼ぶ側が外してある） */
+  targets: readonly WorkEntry[]
 ): Promise<BodyMatch[]> {
+  if (targets.length === 0) return [];
   const backupHead = backupBodyHead(inspection);
   if (isTooShortForBodyMatch(backupHead)) {
     logStep("相談パネル：バックアップの本文が短いため、本文の一致率では照らしませんでした");
     return [];
   }
-  const skipped = new Set(match.differentId.map((entry) => entry.workId));
-  const targets = works.filter((work) => !skipped.has(work.id));
-  if (targets.length === 0) return [];
 
   const ratios: BodyMatch[] = [];
   await withCancellableProgress(
@@ -315,13 +328,16 @@ async function bodyRatiosFor(
 }
 
 /**
- * 手元の作品の頭の本文を読む。**話のファイルを頭から読み、上限に届いたら止める**
- * （全話は読まない）。走査できなければ null（その作品は比べない）。
+ * 手元の作品の頭の本文を取り出す。**話を頭から解き、上限に届いたら止める**
+ * （比べるのは頭だけ。ただし話の順を決める走査は全ファイルを一括で読む）。
+ * 走査できなければ null（その作品は比べない）。
  */
 async function localHeadOf(work: WorkEntry): Promise<string | null> {
-  let episodes: readonly { readonly filePath: string }[];
+  let scan: Awaited<ReturnType<typeof scanWork>>;
   try {
-    episodes = (await scanWork(work)).episodes;
+    // **走査が読んだバイトを使い回す**（読み直さない）。話の順を決めるのは走査
+    // だけなので、走査そのものは作品の全ファイルを一括で読む（作品一覧と同じ口）
+    scan = await scanWork(work, { keepBytes: true });
   } catch (error) {
     logStep(
       `相談パネル：「${work.title}」を走査できなかったため、本文の一致率では比べませんでした（${messageOf(error)}）`
@@ -330,10 +346,11 @@ async function localHeadOf(work: WorkEntry): Promise<string | null> {
   }
   const files: { text: string | null }[] = [];
   let head = "";
-  for (const episode of episodes) {
+  for (const episode of scan.episodes) {
     let text: string | null = null;
     try {
-      text = (await readTextFile(episode.filePath)).text;
+      const bytes = scan.bytes?.get(episode.filePath);
+      text = bytes ? decodeBytes(bytes).text : (await readTextFile(episode.filePath)).text;
     } catch (error) {
       logStep(
         `相談パネル：本文の一致率を測る原稿を読めませんでした（${episode.filePath}：${messageOf(error)}）`
@@ -561,7 +578,14 @@ async function mergeIntoWork(
   if (isEmptyMergePlan(plan)) {
     // 足すものが無くても、**当たった作品は見せる**（違う作品に当たっていないか
     // 作者が確かめられるように）。押すものは無いので、知らせるだけにする
-    void vscode.window.showInformationMessage(heading.replace("取り込みますか？", ""), {
+    // 問いの形を外した見出し（理由は「〜へ」のあとに置かない。語順が崩れるため）
+    const told =
+      by === "chosen"
+        ? reason
+          ? `「${work.title}」（${reason}）`
+          : `「${work.title}」へ`
+        : heading.replace("取り込みますか？", "");
+    void vscode.window.showInformationMessage(told, {
       modal: true,
       detail: [
         "足すものはありませんでした。",

@@ -18,6 +18,7 @@ import {
   needsBodyMatch,
 } from "../../../src/core/backupBodyMatch";
 import {
+  hasDifferentSiteId,
   matchBackupToWorks,
   type BackupIdentity,
   type BackupMatch,
@@ -218,12 +219,16 @@ describe("比べる長さを決める", () => {
     const body = episodes("settings")[0];
     const inspection = inspectWorkBackup(
       zipSync({
-        "作品/about.txt": new TextEncoder().encode("【タイトル】\n作品\n"),
-        "作品/episode_0001.txt": new TextEncoder().encode(`【タイトル】\n水路の朝\n\n${body}\n`),
+        // 作品情報と見分けられる about.txt（【タイトル】だけだと1話に数えられ、頭がずれる）
+        "作品/about.txt": new TextEncoder().encode("【タイトル】\n作品\n\n【紹介文】\n水路の町の話。\n"),
+        // 実物と同じく本文の前に【本文（N行）】の見出しを置く（無いと題まで本文に読まれる）
+        "作品/episode_0001.txt": new TextEncoder().encode(
+          `【タイトル】\n水路の朝\n\n【本文（${body.split("\n").length}行）】\n${body}\n`
+        ),
       }),
       "kakuyomu.zip"
     );
-    expect(bodySimilarity(backupBodyHead(inspection), body) ?? 0).toBeGreaterThan(0.95);
+    expect(bodySimilarity(backupBodyHead(inspection), body)).toBe(1);
   });
 
   it("アルファポリスの書き出し（.txt）から、本文を取り出せる", () => {
@@ -309,6 +314,30 @@ describe("本文の一致率を照合に足す", () => {
       [{ workId: "a", ratio: 0.9 }]
     );
     expect(merged.kind).toBe("none");
+  });
+
+  it("題が違っても、台帳に別のIDがある作品は本文が近くても候補に入れない（IDの記録が無い作品は入る）", () => {
+    const narou: BackupIdentity = { site: "narou", workId: "n1111aa", title: "新しい題" };
+    const works = [
+      work("other-id", "まったく別の題", [{ site: "narou", workId: "n2222bb" }]),
+      work("no-id", "これも別の題"),
+    ];
+    const match = matchBackupToWorks(narou, works);
+    expect(match).toEqual({ kind: "none", differentId: [] });
+    const excluded = works
+      .filter((candidate) => hasDifferentSiteId(narou, candidate))
+      .map((candidate) => candidate.id);
+    expect(excluded).toEqual(["other-id"]);
+
+    const merged = addBodyMatches(
+      match,
+      [
+        { workId: "other-id", ratio: 0.9 },
+        { workId: "no-id", ratio: 0.8 },
+      ],
+      excluded
+    );
+    expect(merged).toMatchObject({ kind: "ambiguous", by: "body", workIds: ["no-id"] });
   });
 
   it("題で1つに当たり、本文は別の作品も近いなら、両方を候補にして選ばせる", () => {

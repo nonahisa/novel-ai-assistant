@@ -787,7 +787,9 @@ function kakuyomuZip(title: string, bodies: readonly string[]): Uint8Array {
   };
   bodies.forEach((body, index) => {
     entries[`作品/episode_${String(index + 1).padStart(4, "0")}.txt`] =
-      new TextEncoder().encode(`【タイトル】\n${index + 1}話\n\n${body}\n`);
+      new TextEncoder().encode(
+        `【タイトル】\n${index + 1}話\n\n【本文（${body.split("\n").length}行）】\n${body}\n`
+      );
   });
   return zipSync(entries);
 }
@@ -872,6 +874,49 @@ describe("IDの無いバックアップを、本文の一致率でも照らす",
     expect(before.size).toBe(3);
   });
 
+  it("選んだ作品に足すものが無ければ、一致率を添えて知らせるだけにする（語順を崩さない）", async () => {
+    const bodies = seededEpisodes("typo");
+    // 作品情報（about.txt）を入れない形。【タイトル】だけの about.txt は作品情報と見分けられず、「手元に無い話」に数えられる
+    const zip = zipSync(
+      Object.fromEntries(
+        bodies.map((body, index) => [
+          `作品/episode_${String(index + 1).padStart(4, "0")}.txt`,
+          new TextEncoder().encode(`【タイトル】\n${index + 1}話\n\n${body}\n`),
+        ])
+      )
+    );
+    // 手元は同じ名前・同じ中身の話ごとのファイル（足すものが何も無い形）
+    scanned.length = 0;
+    bodies.forEach((body, index) => {
+      const fileName = `episode_${String(index + 1).padStart(4, "0")}.txt`;
+      const filePath = paths.join(MANUSCRIPT, fileName);
+      put(filePath, `【タイトル】\n${index + 1}話\n\n${body}\n`);
+      scanned.push({
+        filePath,
+        fileName,
+        ext: ".txt",
+        chapterStart: index + 1,
+        chapterEnd: index + 1,
+        subtitle: null,
+        kind: "本編",
+        isInitialName: false,
+        counts: { net: 0, gross: 0, lines: 0, paragraphs: 0, manuscriptLines: 0 },
+        hasMetadata: true,
+        metaTitle: null,
+        declaredCharCount: null,
+        metaUpdatedAt: null,
+        hasConflictMarkers: false,
+        collectedCount: null,
+      } as EpisodeFile);
+    });
+    quickPickAnswer = (items) => items.find((item) => item.work?.id === WORK.id);
+
+    const result = await receiveBackup({ fileName: "kakuyomu.zip", bytes: zip }, { works: [WORK] });
+
+    expect(result?.message).toBe("「コールドスリープ」に足すものはありませんでした。");
+    expect(modals[0].message).toBe("「コールドスリープ」（本文の一致 100%）");
+  });
+
   it("題も本文も遠ければ、今までどおり「見当たりませんでした」と確かめる", async () => {
     putWorkEpisodes(far, seededEpisodes("deviation"));
     modalAnswer = () => undefined;
@@ -882,6 +927,44 @@ describe("IDの無いバックアップを、本文の一致率でも照らす",
     );
 
     expect(modals[0].message).toContain("登録済みの作品には見当たりませんでした");
+  });
+
+  it("台帳に別のNコードがある作品は、題が違って本文が近くても読まず、候補にもしない", async () => {
+    const bodies = seededEpisodes("typo");
+    putWorkEpisodes(near, reviseLightly(bodies));
+    put(
+      paths.join(near.folderPath, "設定", "投稿状態.json"),
+      JSON.stringify({
+        schemaVersion: "1",
+        sites: [],
+        siteProfiles: [{ site: "narou", workId: "n7777zz" }],
+        posts: [],
+        rankings: [],
+        readerStats: [],
+      })
+    );
+    const unrecorded: WorkEntry = {
+      ...far,
+      id: "w-unrecorded",
+      title: "記録の無い写し",
+      folderPath: paths.join(LIBRARY, "記録の無い写し"),
+    };
+    putWorkEpisodes(unrecorded, reviseLightly(bodies));
+    const narouBodies = bodies.map((body, index) => ({
+      n: index + 1,
+      title: `第${index + 1}話`,
+      body,
+    }));
+
+    await receiveBackup(
+      { fileName: "N5078JI.zip", bytes: narouZip(narouBodies, "星待ちの夜まで") },
+      { works: [near, unrecorded] }
+    );
+
+    expect(scannedFolders).not.toContain(near.folderPath);
+    expect(quickPickItems.find((item) => item.work?.id === near.id)?.description).toBeUndefined();
+    expect(quickPickItems[0]?.work?.id).toBe(unrecorded.id);
+    expect(quickPickItems[0]?.description).toMatch(/^候補・本文の一致 \d+%$/);
   });
 
   it("IDで当たったときは、ほかの作品の本文を読まない", async () => {
