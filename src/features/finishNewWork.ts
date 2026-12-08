@@ -346,9 +346,12 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
             （設計書6.120.7。校正のまとめ実行と同じ）。止まるまでの指摘は機能が
             提案パネルへ出しており、本物である。鍵の段は件数を持たない
           */
-          const count = isAiGrayReason(blocked.reason)
-            ? undefined
-            : countOf(step, deps).count;
+          // 1回きりの呼び出しで止まった（`during` が偽）なら、パネルの残りは前の
+          // 実行のものなので数えない（章立ては分類を持つ）
+          const count =
+            isAiGrayReason(blocked.reason) || !blocked.during
+              ? undefined
+              : countOf(step, deps).count;
           const item: FinishNotRun = {
             id: step.id,
             label: step.label,
@@ -364,6 +367,23 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
           logStep(
             describeAiNotRunLog(FINISH_LOG_LABEL, index + 1, steps.length, step.label, item)
           );
+          /*
+            **止まった理由は送り始めてから届くので、そのあと作者が中止することがある**
+            （校正のまとめ実行と同じ）。中止なら残りの段は走らせない。ただし鍵の段は
+            実行前の確認で止まると「取りやめ」を返すので、全工程は止めない（上の説明）
+          */
+          if (!isAiGrayReason(blocked.reason) && outcomeKindOf(outcome) === "cancelled") {
+            stoppedAt = index + 1;
+            logStep(
+              describeRunCancelledStep({
+                runLabel: FINISH_LOG_LABEL,
+                done: index + 1,
+                total: steps.length,
+                label: step.label,
+              })
+            );
+            return;
+          }
           continue;
         }
 

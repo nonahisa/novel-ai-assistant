@@ -47,6 +47,8 @@ let warned: string[] = [];
 let warnButtons: string[][] = [];
 let remaining: Record<string, number> = {};
 let commandBehavior: Record<string, () => Promise<unknown>> = {};
+/** 選ぶ画面で選ぶ機能 */
+let selection: string[] = ["typos"];
 
 const stub = window as unknown as Record<string, unknown>;
 const originalWithProgress = stub.withProgress;
@@ -108,13 +110,14 @@ beforeEach(() => {
   warnButtons = [];
   remaining = {};
   commandBehavior = {};
+  selection = ["typos"];
 
   stub.withProgress = async (
     _options: unknown,
     task: (progress: unknown, token: unknown) => Promise<unknown>
   ) => task({ report: () => undefined }, undefined);
   stub.showQuickPick = async (items: { id: string }[]) =>
-    items.filter((item) => item.id === "typos");
+    items.filter((item) => selection.includes(item.id));
   const isModal = (options: unknown): boolean =>
     options !== null && typeof options === "object" && "modal" in (options as object);
   const confirm = (rest: unknown[]): unknown =>
@@ -326,6 +329,25 @@ describe("残高切れ・モデルを読み込めない", () => {
     expect(reran).toEqual([]);
     // 覚えが無いので、確かめ直しもしない
     expect(ai.checks).toBe(checksBefore);
+  });
+});
+
+describe("止まったあとの中止", () => {
+  test("止まった段のあとで作者が中止したら、残りの機能は走らせない", async () => {
+    selection = ["typos", "proofread"];
+    remaining = { 誤字脱字: 2 };
+    commandBehavior["novelai.checkTypos"] = async () => {
+      reportStepStopped("typo", new AIError("残高", "insufficient_credit"), "Claude");
+      return { kind: "cancelled" };
+    };
+
+    await run(fakeAi());
+
+    expect(calls).toEqual(["novelai.checkTypos"]);
+    expect(summary()).toContain(
+      "誤字脱字は途中で止まりました（Claude の残高が足りないため）。ここまでの指摘 2件"
+    );
+    expect(summary()).toContain("推敲");
   });
 });
 
