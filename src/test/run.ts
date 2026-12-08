@@ -39,6 +39,7 @@ import { emptyAbility } from "../models/ability";
 import type { WorkEntry } from "../models/types";
 import { CHARACTER_EXTRACT_VERSION } from "../prompts/characterExtract";
 import { assertFetchPatch, describeFetchPatch, probeFetchPatch } from "./fetchPatch";
+import { assertRedirectManual, describeRedirectManual, probeRedirectManual } from "./redirectManual";
 import { runFieldListChecks } from "./fieldListChecks";
 import { runManuscriptTypingChecks } from "./manuscriptTyping";
 import { runUtf8ConvertStaleChecks } from "./utf8ConvertStale";
@@ -906,6 +907,18 @@ export async function run(): Promise<void> {
       // 通っても結果を残す。版ごとの振る舞い（差し替えの有無）の記録になる
       console.log(describeFetchPatch(report));
       assertFetchPatch(report);
+    }
+  );
+
+  // note のカードの取得が頼る redirect: "manual" を、実物の fetch が守るか（#121）
+  await runCase(
+    "拡張機能ホストの fetch は redirect: manual で転送を追わない",
+    failures,
+    async () => {
+      const report = await probeRedirectManual();
+      // 通っても結果を残す。版ごとの振る舞い（(a)(b)(c)）の記録になる
+      console.log(describeRedirectManual(report));
+      assertRedirectManual(report);
     }
   );
 
