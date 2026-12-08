@@ -336,8 +336,8 @@ const NO_HELP = NO_HELP_MATERIALS;
  * 使い分け（使い方の問いにだけ使う・資料の名前を出さない）は、システム側の使い方の節の2行が言う
  * （`prompts/workChat.ts` の HELP_MATERIALS_LINES。見出しの名前と字をそろえる）。
  */
-export const HELP_FAQ_HEADING = "【よくある質問】";
-export const HELP_FEATURES_HEADING = "【新しくできること】";
+export const HELP_FAQ_HEADING = "【使い方の補足】";
+export const HELP_FEATURES_HEADING = "【最近足した機能】";
 
 /**
  * 問いに合うよくある質問と新しくできることを選び、本文側へ置く文にする。
