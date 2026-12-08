@@ -8,9 +8,10 @@
  * 字送りを詰め、詰めた分を末尾の余白で返し、線を字の進む向きにだけ伸ばして元の長さへ戻す。
  *
  * **詰めるのは Mac だけ**（Windows のメイリオは元から繋がり、詰めると細い線のぼかしが重なって
- * 粒の並びに見えた。2026-12-06 の写真）。この試験は Windows でも Mac の組み方を見られるよう、
- * 試験用の設定 `novelai.manuscriptEditor.tightenDashes` で詰めるのを強いる。
- * 既定（Windows）では DOM も位置も直す前と同じことを、別の1件（9.）で見る。
+ * 粒の並びに見えた。2026-12-06 の写真）。この試験はどの OS でも両方の組み方を見られるよう、
+ * 試験用の設定 `novelai.manuscriptEditor.tightenDashes` で組み方を強いる（Mac の組み方は true、
+ * Mac でない組み方は false）。設定が無ければ OS で決まるので、Mac で流すと「Mac でない組み方」の
+ * 件まで詰めた形になり、9. が落ちた（2026-12-08、Mac の E2E 全件）。
  *
  * 見張ること（横書きと縦書きの両方）：
  * 1. 印の中の隣り合うダッシュは、伸ばす前の字送りが1字ぶんより詰まっている（＝線が重なる）
@@ -21,7 +22,7 @@
  * 6. 印の中でダッシュを打ち足すと本数が付け直され、線の長さと後ろの字は保たれる
  * 7. 矢印で印を越えて打った字は印の外へ入り、選択は印をまたいで字どおりに取れる。ファイルの字はそのまま
  * 8. 長い続きは途中で折り返さない（inline-block。行末に来たら印ごと次の行へ送られる）
- * 9. 既定（Mac でない）では印に何も付かず、字送りは1字ぶん・伸ばしも無い（直す前と同じ）
+ * 9. Mac でない組み方では印に何も付かず、字送りは1字ぶん・伸ばしも無い（直す前と同じ）
  *
  * 環境変数 `NOVELAI_DASH_LOOK_DIR` があれば、詰める前と後の「――」の拡大写真（3倍）と、
  * 折り返しの段落の写真をそこへ残す。「詰める前」は、印から目印と本数を外した組み方
@@ -32,7 +33,7 @@ import path from "node:path";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { readFileWhenPresent, saveAndSettle } from "./support/fileSettle";
-import { openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { caretPosition, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { turnVertical, VERTICAL_LAUNCH } from "./support/verticalFace";
 import { withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -43,12 +44,20 @@ const BAR = String.fromCodePoint(0x2015);
 const TWO = "主従の悪だくみが始まった" + BAR.repeat(2) + "と思った。";
 const FOUR = "そして" + BAR.repeat(4) + "静かになった。";
 const ONE = "ひとつ" + BAR + "だけ。";
-/** 折り返しを見る段落：字数を1つずつずらして続きを並べ、どれかが行末に掛かるようにする */
 /** Mac の組み方を強いる（試験用の設定。package.json には載せていない） */
 const TIGHT_LAUNCH = {
   ...VERTICAL_LAUNCH,
   settings: { "novelai.manuscriptEditor.tightenDashes": true },
 };
+/**
+ * Mac でない組み方を強いる。設定が無いと OS で決まる（core/markFont.ts の tightenDashesFor）ので、
+ * Mac で流しても Windows と同じ組み方を見られるよう、false をはっきり入れる
+ */
+const PLAIN_LAUNCH = {
+  ...VERTICAL_LAUNCH,
+  settings: { "novelai.manuscriptEditor.tightenDashes": false },
+};
+/** 折り返しを見る段落：字数を1つずつずらして続きを並べ、どれかが行末に掛かるようにする */
 const WRAP = Array.from({ length: 12 }, (_, i) => "あ".repeat(5 + i) + BAR.repeat(6)).join("") + "おわり。";
 
 interface DashRun {
@@ -126,6 +135,33 @@ async function measureDashes(frame: Frame): Promise<{ runs: DashRun[] }> {
     }
     return { runs };
   });
+}
+
+/**
+ * いまのカーソル（選択の始まり）が、何行目の何字目か、印（span.dash）の中か。
+ * 矢印で印を越える手順が別の行へ入ったとき、どこで外れたかを失敗の文に残すため
+ */
+async function caretTrace(frame: Frame): Promise<string> {
+  const spot = await caretPosition(frame);
+  const extra = await frame.evaluate(() => {
+    const compose = document.getElementById("compose");
+    const selection = window.getSelection();
+    if (!compose || !selection || selection.rangeCount === 0) return { line: -1, inDash: false, collapsed: true };
+    const range = selection.getRangeAt(0);
+    let line: Node | null = range.startContainer;
+    while (line && line.parentNode !== compose) line = line.parentNode;
+    const start = range.startContainer;
+    const element = start.nodeType === Node.ELEMENT_NODE ? (start as Element) : start.parentElement;
+    return {
+      line: line ? Array.prototype.indexOf.call(compose.children, line) : -1,
+      inDash: element ? element.closest("span.dash") !== null : false,
+      collapsed: range.collapsed,
+    };
+  });
+  if (!spot) return `（面の外：${JSON.stringify(extra)}）`;
+  return `${extra.line + 1}行目の${spot.column}字目${extra.inDash ? "（印の中）" : ""}${
+    extra.collapsed ? "" : "（範囲の選択）"
+  }「${spot.lineText.slice(Math.max(0, spot.column - 3), spot.column)}|${spot.lineText.slice(spot.column, spot.column + 3)}」`;
 }
 
 /** 印から目印と本数を外す／戻す（直す前の組み方と比べるため。CSSOM なので CSP に掛からない） */
@@ -288,10 +324,23 @@ for (const vertical of [false, true]) {
         expect(selected).toBe("して" + BAR.repeat(4) + "静");
 
         // 7. 矢印で4本の印を越えてから打つ。字は印の外へ入る
+        /*
+          Mac の E2E（2026-12-08）では、縦書きのここで打った「ん」が2行目に入らなかった
+          （Windows では入る）。Playwright は Mac で矢印に編集コマンド（ArrowDown → moveDown:）を
+          添えて送るので、縦書きの↓が字送りでなく行送りに解釈されている見込み（lastLineNewline の
+          ← と同じ形。未確定）。どこで外れたかが離れた機械でも読めるよう、押すたびの位置を控える
+        */
         await placeCaretAfter(frame, "そして");
         const forward = vertical ? "ArrowDown" : "ArrowRight";
-        for (let i = 0; i < 5; i++) await session.page.keyboard.press(forward);
+        const trail: string[] = [`押す前：${await caretTrace(frame)}`];
+        for (let i = 0; i < 5; i++) {
+          await session.page.keyboard.press(forward);
+          // 印を越える逃がしは setTimeout(0) で動くので、ひと呼吸おいてから読む
+          await session.page.waitForTimeout(50);
+          trail.push(`${forward} ${i + 1}回目：${await caretTrace(frame)}`);
+        }
         await session.page.keyboard.insertText("ん");
+        const typedAt = `${trail.join("／")}／打ったあと：${await caretTrace(frame)}／${process.platform}`;
 
         // 6. 2本の印の中でダッシュを打ち足す（2本→3本）。本数が付け直され、後ろの字は動かない
         // 印の中は1つのテキストなので、最初のダッシュ1本の直後（＝2本の印の真ん中）へ置く
@@ -323,20 +372,21 @@ for (const vertical of [false, true]) {
         await saveAndSettle(session.page, file, EPISODE);
         const saved = (await readFileWhenPresent(file)).replace(/\r\n/g, "\n");
         const lines = saved.split("\n");
-        expect(lines[0]).toBe(TWO.replace(BAR.repeat(2), BAR.repeat(3)));
+        const savedDetail = `保存した本文：${JSON.stringify(saved)}／矢印の道：${typedAt}`;
+        expect(lines[0], savedDetail).toBe(TWO.replace(BAR.repeat(2), BAR.repeat(3)));
         // 矢印で越えた先：印のあとに入り、4本の続きは割れない（何字先へ動くかは
         // 印を越える逃がしの作りで変わるので、印より後ろであることだけを見る）
-        expect(lines[1].replace("ん", ""), saved).toBe(FOUR);
-        expect(lines[1].indexOf("ん"), saved).toBeGreaterThan(("そして" + BAR.repeat(4)).length - 1);
-        expect(lines.slice(2).join("\n")).toBe(`${ONE}\n${WRAP}\n`);
+        expect(lines[1].replace("ん", ""), savedDetail).toBe(FOUR);
+        expect(lines[1].indexOf("ん"), savedDetail).toBeGreaterThan(("そして" + BAR.repeat(4)).length - 1);
+        expect(lines.slice(2).join("\n"), savedDetail).toBe(`${ONE}\n${WRAP}\n`);
       },
       TIGHT_LAUNCH
     );
   });
 
-  test(`${face}（既定・Mac でない）：続くダッシュには何も付けず、直す前と同じに組む`, async () => {
+  test(`${face}（Mac でない組み方）：続くダッシュには何も付けず、直す前と同じに組む`, async () => {
     await withVsCode(
-      `ダッシュの既定（${face}）`,
+      `ダッシュの Mac でない組み方（${face}）`,
       [{ name: EPISODE, text: `${TWO}\n${FOUR}\n${ONE}\n${WRAP}\n` }],
       async (session) => {
         let frame = await openEpisode(session.page, EPISODE, "おわり");
@@ -362,7 +412,7 @@ for (const vertical of [false, true]) {
         );
         expect(styled).toBe(0);
       },
-      VERTICAL_LAUNCH
+      PLAIN_LAUNCH
     );
   });
 }
