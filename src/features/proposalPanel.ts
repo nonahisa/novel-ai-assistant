@@ -54,7 +54,11 @@ import {
   carryFindingOverEdit,
   type LineEdit,
 } from "../core/findingApply";
-import { SAME_LINE_OVERLAP_REASON, sessionLineEdits } from "../core/lineEditJournal";
+import {
+  SAME_LINE_OVERLAP_REASON,
+  journalSince,
+  sessionLineEdits,
+} from "../core/lineEditJournal";
 import {
   canCheckFixedInText,
   isFixedInText,
@@ -1358,6 +1362,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       関数を抜けたあとに走るので、下で決めた値が間に合う
     */
     const afterRecorded: { open: boolean } = { open: false };
+    /*
+      **行を作った時刻を持たせる**（設計書6.96.5）。検知したばかりの行も、取り込みや［採る］が
+      同じ行に当てた書き換えを控えからたどれるように（置き場から戻した行は検知の時刻を持つ）
+    */
+    const madeAt = new Date().toISOString();
+    for (const item of contents.items ?? []) item.detectedAt ??= madeAt;
     if (!options.restored) {
       this.stampProducer(category, [
         ...(contents.items ?? []),
@@ -1891,7 +1901,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
               original: row.original,
               target: row.target,
               line: row.line,
-              since: row.detectedAt ? Date.parse(row.detectedAt) : undefined,
+              since: journalSince(row.detectedAt),
             },
             text
           );
@@ -4236,7 +4246,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
       たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
     */
-    const detectedAt = item.detectedAt ? Date.parse(item.detectedAt) : undefined;
+    // 検知（行を作った）時刻から余裕を引いた時刻より後の控えだけ（`JOURNAL_SINCE_SLACK_MS`）
+    const detectedAt = journalSince(item.detectedAt);
     const journalQuery = {
       original: item.original,
       target: item.target,

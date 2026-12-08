@@ -643,6 +643,42 @@ describe("同じ行の前に同じ句ができたとき（原文はまだ在る�
   });
 });
 
+describe("検知したばかりの提案パネルの行も、ほかの道の書き換えを控えから見る", () => {
+  test("提案パネルに並べたあと、同じ行の編集者の提案「兄→姉」を採ると、2つ目の「姉」への指摘は当てずに理由を出す", async () => {
+    const SENTENCE = "　兄が来て、姉が笑った。";
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    await seed(work, [], [proposalAt("p1", 1, SENTENCE, "兄", "姉")]);
+    const panel = await openMemo(work);
+    const filePath = (await import("node:path")).join(work.folderPath, "本文", "003.txt");
+    panel.showResults(work, [
+      {
+        filePath,
+        chunkHash: "h1",
+        line: 1,
+        original: "姉",
+        target: "姉",
+        suggestion: "姉さん",
+        reason: "呼び方",
+        confidence: "high",
+      },
+    ]);
+    await settle();
+
+    await pressAccept("p1");
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const internal = panel as any;
+    internal.activate("誤字脱字");
+    const item = (internal.items as Array<{ id: string; status: string; statusDetail?: string }>)[0];
+    await internal.handleMessage({ type: "apply", id: item.id });
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    expect(item.status).toBe("failed");
+    expect(item.statusDetail).toContain("重なる");
+  });
+});
+
 describe("書き込みが通らなかったとき", () => {
   test("［採る］の書き込みが断られたら控えない（あとで作者が手で同じ字にしても、写さない）", async () => {
     const work = newWork();

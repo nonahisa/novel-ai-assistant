@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
+  JOURNAL_SINCE_SLACK_MS,
   LineEditJournal,
+  carryStoredFinding,
   locateFindingsCarrying,
 } from "../../../src/core/lineEditJournal";
 import type { Finding } from "../../../src/models/finding";
@@ -158,6 +160,72 @@ describe("写さない側に倒す（作者の原稿を壊さない。2026-12-09
       journal.carry(`vscode-vfs://github/a/b/本文/${encodeURIComponent("姉")}.txt`, gaga, text).kind
     ).toBe("carried");
     expect(journal.carry("vscode-vfs://github/a/b/本文/兄.txt", gaga, text)).toEqual({ kind: "none" });
+  });
+});
+
+describe("時刻の余裕・元の形への戻り・読めない時刻（2回目のレビュー）", () => {
+  const SENTENCE = "兄は来た。姉は言う。";
+  const T = Date.parse("2026-12-09T10:03:00.000Z");
+  /** 10:03 に同じ行の「兄→姉」を当てた控え */
+  function brotherToSister(): LineEditJournal {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, SENTENCE, { at: 0, removed: "兄", inserted: "姉" }, T);
+    return journal;
+  }
+  const stored = (original: string, time: string) => ({
+    original,
+    target: "姉",
+    hintLine: 1,
+    time,
+  });
+
+  it("置き場の時刻（検知を書き終えた時刻）が控えより後でも、余裕のうちの控えはたどる", () => {
+    // 10:00 に読み始め、10:05 に書いた指摘（2つ目の「姉は」）。10:03 の控えを落とすと1つ目へ当たる
+    const carried = carryStoredFinding(
+      brotherToSister(),
+      FILE,
+      stored("姉は", "2026-12-09T10:05:00.000Z"),
+      "姉は来た。姉は言う。\n"
+    );
+    expect(carried).toEqual({ kind: "broken", line: 1 });
+  });
+
+  it("書き換えのあとに検知した指摘（原文が書き換えに触れない）は、余裕のうちの控えをたどっても断られない", () => {
+    const carried = carryStoredFinding(
+      brotherToSister(),
+      FILE,
+      stored("姉は言", "2026-12-09T10:05:00.000Z"),
+      "姉は来た。姉は言う。\n"
+    );
+    expect(carried).toEqual({ kind: "none" });
+  });
+
+  it("余裕（60分）より前の控えはたどらない", () => {
+    expect(JOURNAL_SINCE_SLACK_MS).toBe(60 * 60 * 1000);
+    const carried = carryStoredFinding(
+      brotherToSister(),
+      FILE,
+      stored("姉は", "2026-12-09T11:04:00.000Z"),
+      "姉は来た。姉は言う。\n"
+    );
+    expect(carried).toEqual({ kind: "none" });
+  });
+
+  it("写して当てたあと、同じ行の直しを全部戻して元の形に戻ったら、重なりと言わない", () => {
+    const journal = afterAne(); // E1 姉→兄
+    journal.record(FILE, 1, "　兄ががそう言った。", { at: 2, removed: "がが", inserted: "が" }); // E2 指摘を当てた
+    journal.record(FILE, 1, "　兄がそう言った。", { at: 1, removed: "兄", inserted: "姉" }); // E3 姉→兄を戻した
+    journal.record(FILE, 1, "　姉がそう言った。", { at: 2, removed: "が", inserted: "がが" }); // E4 指摘を戻した
+    expect(journal.carry(FILE, { ...gaga, line: 1 }, `${LINE}\n`)).toEqual({ kind: "none" });
+  });
+
+  it("時刻が読めなければ控えを引かない", () => {
+    expect(afterAne().carry(FILE, { ...gaga, since: Number.NaN }, "　兄ががそう言った。\n")).toEqual({
+      kind: "none",
+    });
+    expect(
+      carryStoredFinding(afterAne(), FILE, { ...gaga, hintLine: 1, time: "読めない" }, "　兄ががそう言った。\n")
+    ).toEqual({ kind: "none" });
   });
 });
 

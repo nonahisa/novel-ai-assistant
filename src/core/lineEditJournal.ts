@@ -43,6 +43,26 @@ export type SameLineCarry =
   /** 控えに手がかりが無い（今までどおりの扱いに任せる） */
   | { kind: "none" };
 
+/**
+ * 控えをたどる起点の余裕（60分）。指摘・提案の時刻からこれを引いた時刻より後の控えをたどる。
+ *
+ * 置き場の `time` は検知を**書き終えた**時刻で、AI が本文を読んだ時刻ではない（全話の検知は
+ * 数十分かかる）。そのあいだに同じ行を書き換えた控えを落とすと、前にできた同じ句へ当たる。
+ * 編集者の提案の `time` は編集者のパソコンの時計で、数分のずれもここに入る。
+ * 余裕のうちの控えもたどるので「断る側」に倒れる——その書き換えが原文に触れる・前に同じ句を
+ * 作るときだけ重なりになり、触れなければ何も起きない
+ */
+export const JOURNAL_SINCE_SLACK_MS = 60 * 60 * 1000;
+
+/**
+ * 指摘・提案の時刻（ISO 8601）から、控えをたどる起点を作る（余裕を引く）。
+ * 時刻が無ければ `undefined`（絞らない）、読めなければ `NaN`（`carry` は控えを引かない）
+ */
+export function journalSince(time: string | undefined): number | undefined {
+  if (time === undefined) return undefined;
+  return Date.parse(time) - JOURNAL_SINCE_SLACK_MS;
+}
+
 /** 写せないときに作者へ出す理由（画面・取り込みの返事で同じ文にする） */
 export const SAME_LINE_OVERLAP_REASON =
   "同じ行の別の直しと重なるため、この位置を特定できませんでした。本文を見て、手で直してください。";
@@ -136,11 +156,13 @@ export class LineEditJournal {
     if (finding.target === "") return { kind: "none" };
     const key = pathKeyForComparison(file);
     const since = finding.since;
+    // 時刻が読めないなら控えを引かない（絞りが外れて、検知より前の控えまでたどるのを防ぐ）
+    if (since !== undefined && Number.isNaN(since)) return { kind: "none" };
     const mine = this.entries.filter(
       (entry) =>
         entry.key === key &&
         (finding.line === undefined || entry.line === finding.line) &&
-        (since === undefined || Number.isNaN(since) || entry.at >= since)
+        (since === undefined || entry.at >= since)
     );
     if (mine.length === 0) return { kind: "none" };
     const lines = text.split("\n");
@@ -178,12 +200,20 @@ export class LineEditJournal {
      */
     let brokenAt: { lineBefore: string; original: string } | undefined;
     let previousAfter: string | undefined;
+    /** 写し始めの行（原文がそのまま在った形）。行がこの形へそっくり戻れば、元の原文から追い直す */
+    const startLine = mine[start].lineBefore;
     for (let index = start; index < mine.length; index += 1) {
       const entry = mine[index];
       if (entry.line !== line) continue;
       // 鎖が途切れた（間に控えていない書き換えが入った）。写さない
       if (previousAfter !== undefined && entry.lineBefore !== previousAfter) return undefined;
       previousAfter = entry.lineAfter;
+      if (entry.lineAfter === startLine) {
+        // 同じ行の直しを全部戻して元の形に戻った（重なりも写しも解ける）
+        original = finding.original;
+        brokenAt = undefined;
+        continue;
+      }
       if (brokenAt) {
         if (entry.lineAfter === brokenAt.lineBefore) {
           original = brokenAt.original;
@@ -262,7 +292,7 @@ export function carryStoredFinding(
   finding: Pick<Finding, "original" | "target" | "hintLine" | "time">,
   text: string
 ): SameLineCarry {
-  const since = Date.parse(finding.time);
+  const since = journalSince(finding.time);
   const base = { original: finding.original, target: finding.target, since };
   const atHint = journal.carry(file, { ...base, line: finding.hintLine }, text);
   if (atHint.kind !== "none") return atHint;

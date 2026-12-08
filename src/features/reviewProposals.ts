@@ -39,7 +39,7 @@ import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { notifyDone } from "../views/notify";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
-import { SAME_LINE_OVERLAP_REASON, sessionLineEdits } from "../core/lineEditJournal";
+import { SAME_LINE_OVERLAP_REASON, journalSince, sessionLineEdits } from "../core/lineEditJournal";
 import { scanWork } from "../core/scanner";
 import { describeLockRange } from "../core/editingRepo";
 import { activeTabFileUri } from "./manuscriptTab";
@@ -745,7 +745,8 @@ export async function acceptProposal(
     計算だけ。番号は原文を含まずに作るので（`proposalId`）、採否の行も送り返しも届いた
     提案と噛み合う
   */
-  const since = proposal.time ? Date.parse(proposal.time) : undefined;
+  // 出した時刻から余裕を引く（編集者のパソコンの時計のずれ。`JOURNAL_SINCE_SLACK_MS`）
+  const since = journalSince(proposal.time);
   const journalQuery = { original: proposal.original, target: proposal.target, line, since };
   if (located.kind === "originalMissing") {
     // 原文が消えた：写せたら写した原文で当てる

@@ -26,7 +26,12 @@ import {
 } from "./findingPanelState";
 import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
 import { applyFindingToText } from "./findingApply";
-import { LineEditJournal, SAME_LINE_OVERLAP_REASON, carryStoredFinding } from "./lineEditJournal";
+import {
+  LineEditJournal,
+  SAME_LINE_OVERLAP_REASON,
+  carryStoredFinding,
+  journalSince,
+} from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
   VERDICT_FILE_NAME,
@@ -785,7 +790,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
       overlapped = true;
     }
   } else if (located.state === "pending" && text !== undefined) {
-    const since = Date.parse(view.time);
+    const since = journalSince(view.time) ?? Number.NaN;
     // 検知の時刻が読めない指摘は引かない（検知より前の控えで偽の「重なり」を出さない）
     if (Number.isFinite(since)) {
       const checked = journal.carry(
