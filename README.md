@@ -486,7 +486,7 @@ VS Code 版の Claude Code から、この拡張機能の道具（MCPサーバ�
 | `novelai.manuscriptEditor.vertical` | `true` | 「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする |
 | `novelai.manuscriptEditor.fontFamily` | （空） | 原稿の画面で使う書体。空ならゴシック（Windows はメイリオ、Mac はヒラギノ角ゴ） |
 | `novelai.manuscriptEditor.readAloudRate` | `1` | 読み上げの速さ（0.5〜2） |
-| `novelai.noteEditor.fetchCardInfo` | `false` | 原稿（note）の埋め込みカードに、題名と絵を出す。原稿（note）の［貼り付け後］を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。送るのは URL を読み込む頼みだけで、原稿の本文は送りません |
+| `novelai.noteEditor.fetchCardInfo` | `false` | 原稿（note）の埋め込みカードに、題名と絵を出す。原稿（note）の［貼り付け後］を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。問い合わせるのは https の、家の外のサイトだけです（http・localhost・家の中の番地には問い合わせず、カードは URL の形のままです）。送るのは URL を読み込む頼みだけで、原稿の本文は送りません |
 | `novelai.compositionLine` | `left` | 縦書きで変換中の字に付く線を、行の左右どちらに出すか。右はテスト中 |
 | `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。送るのは学習の写しだけ |
 | `novelai.ime.notifyCurrentWork` | `true` | Rittoku IME へいまの作品を知らせ、作品ごとの辞書に切り替える。Rittoku IME が入っている PC でだけ働く |

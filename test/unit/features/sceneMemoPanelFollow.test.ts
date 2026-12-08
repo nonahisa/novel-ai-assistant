@@ -182,6 +182,7 @@ vi.mock("../../../src/views/openDocument", () => ({
 import * as vscode from "vscode";
 import {
   followSceneMemoEpisode,
+  isCaretFromFrontText,
   noteSceneMemoCaret,
   openSceneMemoPanel,
   watchSceneMemoFollow,
@@ -547,6 +548,37 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     panel.received!({ type: "pin", pinned: false });
     await settle();
     expect(shownFile(panel)).toBe(A2);
+  });
+
+  /*
+    同じ判定を、右の単話プロットの追従と原稿エディターの「最後のカーソル」へ渡す口（1.14.10）。
+    見張りの控え（文字の画面で前に出た本文）まで含めて、パネルと同じ答えを返すこと
+  */
+  test("渡す口：2話目の原稿が前に出たあとの1話目の知らせは前の本文ではなく、2話目のものは前の本文", () => {
+    const s = sources({ filePath: A2, active: true });
+    watch(s.given);
+    s.fireFront();
+    expect(isCaretFromFrontText(A1)).toBe(false);
+    expect(isCaretFromFrontText(A2)).toBe(true);
+  });
+
+  test("渡す口：文字の画面で2話目を前に出したあとは、最後の原稿の面（1話目）の知らせを前の本文としない", () => {
+    const s = sources({ filePath: A1, active: false });
+    watch(s.given);
+    s.fireEditor(textEditorOf(A2));
+    expect(isCaretFromFrontText(A1)).toBe(false);
+  });
+
+  test("渡す口：焦点がパネルへ移った直後も、最後に前へ出た原稿の知らせは前の本文", () => {
+    const s = sources({ filePath: A1, active: true });
+    watch(s.given);
+    s.fireFront();
+    s.current.front = { filePath: A1, active: false };
+    expect(isCaretFromFrontText(A1)).toBe(true);
+  });
+
+  test("渡す口：見張りが立っていなければ、今までどおり全部追う", () => {
+    expect(isCaretFromFrontText(A1)).toBe(true);
   });
 });
 
