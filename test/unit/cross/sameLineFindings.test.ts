@@ -395,6 +395,64 @@ describe("同じ行の2件を、片方ずつ採る（校正・メモパネルか
   });
 });
 
+describe("提案パネルに同じ行の行が並んでいるとき", () => {
+  test("編集者の提案を採っても、提案パネルの見張りは同じ行の AI の指摘を「直した」にしない", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
+    const panel = await openMemo(work);
+    // 提案パネルを開いたときの読み込みで、置き場の指摘が一覧に並ぶ
+    const { primeSavedFindings } = await import("../../../src/features/primeFindings");
+    await primeSavedFindings(work, panel);
+    expect(panel.remainingIn(work, "誤字脱字")).toBe(1);
+
+    await pressAccept("p1");
+    // 見張りが本文の変化を知らせる（実機では保存の 500ms 後に届く）
+    await panel.noteManuscriptEdited(work);
+
+    expect(panel.remainingIn(work, "誤字脱字")).toBe(1);
+    await pressFix(typoGaga.id);
+    expect(text).toBe("　兄がそう言った。\n　夜が明けた。\n");
+  });
+});
+
+describe("写して当てた指摘を戻す", () => {
+  test("組2のあと［戻す］→ また並び、もう一度［直す］で当たる", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
+    await openMemo(work);
+
+    await pressAccept("p1");
+    await pressFix(typoGaga.id);
+    expect(text).toBe("　兄がそう言った。\n　夜が明けた。\n");
+
+    receive?.({ type: "undoFix" });
+    await settle();
+    expect(text).toBe("　兄ががそう言った。\n　夜が明けた。\n");
+    expect(findingRow(typoGaga.id)).toBeDefined();
+
+    await pressFix(typoGaga.id);
+    expect(text).toBe("　兄がそう言った。\n　夜が明けた。\n");
+    expect(warnings()).toEqual([]);
+  });
+
+  test("組1の2件目を戻しても、また並び、もう一度［直す］で当たる", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga, typoSaid], []);
+    await openMemo(work);
+
+    await pressFix(typoGaga.id);
+    await pressFix(typoSaid.id);
+    receive?.({ type: "undoFix" });
+    await settle();
+    expect(text).toBe("　姉がそう言った。\n　夜が明けた。\n");
+    expect(findingRow(typoSaid.id)).toBeDefined();
+
+    await pressFix(typoSaid.id);
+    expect(text).toBe("　姉がそう告げた。\n　夜が明けた。\n");
+    expect(warnings()).toEqual([]);
+  });
+});
+
 describe("当てない側に倒す（原稿を壊さない）", () => {
   test("組7：重なる組（提案「姉→兄」のあとの AI「姉が→兄は」）は当てず、残して理由を出す", async () => {
     const work = newWork();

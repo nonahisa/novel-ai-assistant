@@ -107,6 +107,11 @@ export class LineEditJournal {
     text: string
   ): SameLineCarry {
     if (finding.original === "" || finding.original.includes("\n")) return { kind: "none" };
+    /*
+      直す語の無い指摘（矛盾・逸脱・修正案の無い推敲）は写さない——当てる所が無いので
+      写す意味が無く、計算の上では必ず「重なり」になって並び続ける。今までどおり外れる
+    */
+    if (finding.target === "") return { kind: "none" };
     const key = normalizeForComparison(file);
     const mine = this.entries.filter((entry) => entry.key === key);
     if (mine.length === 0) return { kind: "none" };
@@ -118,17 +123,24 @@ export class LineEditJournal {
       if (!mine[start].lineBefore.includes(finding.original)) continue;
       const line = mine[start].line;
       let original = finding.original;
-      let broken = false;
+      /** 写せなくなった書き換えの直前の行と、そのときの写し（戻されたら、そこから追い直す） */
+      let brokenAt: { lineBefore: string; original: string } | undefined;
       let last = mine[start];
       for (let index = start; index < mine.length; index += 1) {
         const entry = mine[index];
         if (entry.line !== line) continue;
         last = entry;
-        if (broken) {
-          // 重なった直しを戻したなど、元の原文がそのまま戻れば、また追える
-          if (entry.lineAfter.includes(finding.original)) {
+        if (brokenAt) {
+          /*
+            重なった直しが戻されたら、また追える。この指摘そのものを当てて［戻す］を押した
+            ときも同じ形になる（当てた書き換えは直す語に重なるので、控えの上では「重なり」）
+          */
+          if (entry.lineAfter === brokenAt.lineBefore) {
+            original = brokenAt.original;
+            brokenAt = undefined;
+          } else if (entry.lineAfter.includes(finding.original)) {
             original = finding.original;
-            broken = false;
+            brokenAt = undefined;
           }
           continue;
         }
@@ -137,8 +149,9 @@ export class LineEditJournal {
           target: finding.target,
         });
         if (step.kind === "carried") original = step.original;
-        else if (step.kind === "broken") broken = true;
+        else if (step.kind === "broken") brokenAt = { lineBefore: entry.lineBefore, original };
       }
+      const broken = brokenAt !== undefined;
       // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
       if (lines[line - 1] !== last.lineAfter) continue;
       if (broken) {

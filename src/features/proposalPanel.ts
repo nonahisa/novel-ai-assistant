@@ -1833,10 +1833,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       return group;
     };
-    for (const bucket of entry.categories.values()) {
+    /** 行 → 分類（写し直したとき、置き場での番号を控えるため） */
+    const categoryOfRow = new Map<ProposalViewItem, string>();
+    for (const [category, bucket] of entry.categories) {
       for (const row of bucket.items) {
         if (!isFixCheckTarget(row) || isFresh(row, row.original)) continue;
         groupOf(row.filePath).items.push(row);
+        categoryOfRow.set(row, category);
       }
       for (const row of bucket.contradictions) {
         if (!isContradictionFixCheckTarget(row) || isFresh(row, row.excerpt)) continue;
@@ -1868,7 +1871,25 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       for (const row of rows) {
         // 読み込みを待つあいだに、作者が［適用］や［見送る］を押していることがある
         if (!isFixCheckTarget(row)) continue;
-        const fixed = isFixedInText(text, row, lines);
+        let fixed = isFixedInText(text, row, lines);
+        if (fixed && row.status !== "resolved") {
+          /*
+            **このパソコンが同じ行に当てた直しで原文が消えたなら、作者が直したのではない**
+            （設計書6.96.5）。編集者の提案の［採る］・取り込みの［直す］は、この一覧の
+            写し直し（`carrySameLineFindings`）を通らないので、控えから写す
+          */
+          const carried = sessionLineEdits.carry(row.filePath, row, text);
+          if (carried.kind === "carried" && carried.line === row.line) {
+            if (!row.findingId) {
+              row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
+            }
+            row.original = carried.original;
+            fixed = false;
+          } else if (carried.kind === "broken" && carried.line === row.line) {
+            row.originalBrokenByApply = true;
+            continue;
+          }
+        }
         this.fixCheckStamps.set(row, { all, file, line: row.line, original: row.original });
         if (row.status === "resolved") {
           if (fixed) continue;
@@ -4191,24 +4212,21 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         消えたなら、書き換えた位置から写し直して当てる**（設計書6.96.5。探し直さない）。
         置き場から戻した行は、ディスクの元の原文のままここへ来る
       */
+      // 同じ文が別の行にもあるとき、その行の控えで写さない（この行の控えだけ）
       const carried = sessionLineEdits.carry(item.filePath, item, file.text);
-      if (carried.kind === "carried") {
-        const retried = applyFindingToText(file.text, {
-          ...item,
-          line: carried.line,
-          original: carried.original,
-        });
+      const sameLine = carried.kind !== "none" && carried.line === item.line;
+      if (carried.kind === "carried" && sameLine) {
+        const retried = applyFindingToText(file.text, { ...item, original: carried.original });
         if (retried.kind === "applied") {
           // 置き場での番号は写す前の原文で控える（番号は原文から作るため）
           if (!item.findingId) {
             item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
           }
           item.original = carried.original;
-          item.line = carried.line;
           item.originalBrokenByApply = undefined;
           applied = retried;
         }
-      } else if (carried.kind === "broken" || item.originalBrokenByApply) {
+      } else if ((carried.kind === "broken" && sameLine) || item.originalBrokenByApply) {
         this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
         return;
       }

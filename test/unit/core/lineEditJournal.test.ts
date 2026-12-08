@@ -58,6 +58,25 @@ describe("LineEditJournal.carry", () => {
     expect(journal.carry(FILE, { original: LINE, target: "姉が" }, `${LINE}\n`)).toEqual({ kind: "none" });
   });
 
+  it("写して当てた指摘を戻せば、また写せる（当てた書き換えは、控えの上では自分と重なる）", () => {
+    const journal = afterAne();
+    // がが→が を写した原文で当てた
+    journal.record(FILE, 1, "　兄ががそう言った。", { at: 2, removed: "がが", inserted: "が" });
+    // ［戻す］
+    journal.record(FILE, 1, "　兄がそう言った。", { at: 2, removed: "が", inserted: "がが" });
+    expect(journal.carry(FILE, gaga, "　兄ががそう言った。\n")).toEqual({
+      kind: "carried",
+      original: "　兄ががそう言った。",
+      line: 1,
+    });
+  });
+
+  it("直す語の無い指摘（矛盾など）は写さない（今までどおり外れる）", () => {
+    expect(afterAne().carry(FILE, { original: LINE, target: "" }, "　兄ががそう言った。\n")).toEqual({
+      kind: "none",
+    });
+  });
+
   it("改行を含む書き換えは控えない（行番号が当てにならない）", () => {
     const journal = new LineEditJournal();
     journal.record(FILE, 1, LINE, { at: 1, removed: "姉", inserted: "兄\n" });

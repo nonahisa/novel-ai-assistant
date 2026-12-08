@@ -724,7 +724,7 @@ export async function acceptProposal(
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
   let located = locateProposal(file.text, proposal);
-  let line = proposal.line;
+  const line = proposal.line;
   if (located.kind === "originalMissing") {
     /*
       **同じ行の別の直し（AIの指摘の［直す］・ほかの提案の［採る］）で原文が消えたなら、
@@ -733,16 +733,12 @@ export async function acceptProposal(
       作るので（`proposalId`）、採否の行も送り返しも届いた提案と噛み合う
     */
     const carried = sessionLineEdits.carry(absolute, proposal, file.text);
-    if (carried.kind === "broken") {
+    // 提案の行の控えだけを使う（同じ文が別の行にもあるとき、その行へ当てない）
+    if (carried.kind === "broken" && carried.line === proposal.line) {
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
-    if (carried.kind === "carried") {
-      located = locateProposal(file.text, {
-        line: carried.line,
-        original: carried.original,
-        target: proposal.target,
-      });
-      line = carried.line;
+    if (carried.kind === "carried" && carried.line === proposal.line) {
+      located = locateProposal(file.text, { ...proposal, original: carried.original });
     }
   }
   if (located.kind === "originalMissing") {
