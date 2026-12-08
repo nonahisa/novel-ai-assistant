@@ -1,7 +1,8 @@
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
-import { DEFAULT_MODE, type WorkMode } from "./editorMode";
-import { EditHistory, type EditHistoryEntry } from "./editHistory";
+import { DEFAULT_MODE, manualActorOf, workModeOf, type WorkMode } from "./editorMode";
+import { EditHistory } from "./editHistory";
+import { editHistoryEntry } from "./editHistoryFormat";
 import type { ActorKind } from "../models/actor";
 import { tryGitUserName } from "./gitAttribution";
 
@@ -17,7 +18,7 @@ export function currentMode(): WorkMode {
   const configured = vscode.workspace
     .getConfiguration("novelai")
     .get<string>("mode", DEFAULT_MODE);
-  return configured === "editor" ? "editor" : "author";
+  return workModeOf(configured);
 }
 
 export function isEditorMode(): boolean {
@@ -25,13 +26,13 @@ export function isEditorMode(): boolean {
 }
 
 /**
- * 手で行った操作の記録者。
+ * 手で行った操作の記録者。決まりは `manualActorOf`（`editorMode.ts`。モバイル版も同じものを通す）。
  *
  * **AIの操作はここを通さない。** AIが提案し作者が承諾したものは
  * `"ai"` として記録する（`recordEdit` の呼び出し側で指定する）。
  */
 export function manualActor(): ActorKind {
-  return isEditorMode() ? "editor" : "author";
+  return manualActorOf(currentMode());
 }
 
 /**
@@ -52,15 +53,12 @@ export async function recordEdit(
     editorLogin?: string;
   }
 ): Promise<void> {
-  const record: EditHistoryEntry = {
+  // 行の形は `editHistoryEntry`（`editHistoryFormat.ts`。モバイル版も同じものを通す）
+  const record = editHistoryEntry({
+    ...entry,
     time: new Date().toISOString(),
-    actor: entry.actor,
     actorName: (await safeUserName(work)) ?? "",
-    action: entry.action,
-    file: entry.file ?? "",
-    detail: entry.detail ?? "",
-    ...(entry.editorLogin ? { editorLogin: entry.editorLogin } : {}),
-  };
+  });
   await new EditHistory(work).append(record);
 }
 

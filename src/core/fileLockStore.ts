@@ -4,10 +4,15 @@ import type { WorkEntry } from "../models/types";
 import { runSerialized } from "./ledgerQueue";
 import { mergeProposalJsonl } from "./editingRepo";
 import { workPaths } from "./workRegistry";
+import { appendJsonlBytes } from "./jsonlAppend";
 import {
+  LOCK_DIRECTORY,
+  LOCK_FILE,
+  acquireLockEvents,
   lockOf,
   normalizeFile,
   parseLockEvents,
+  releaseLockEvents,
   resolveLocks,
   type FileLock,
   type LockEvent,
@@ -21,10 +26,10 @@ import {
  * （外れているのは `cache/` と `logs/` だけ）。
  *
  * **追記だけ。** 提案・編集履歴と同じ理由である。
+ *
+ * 足す行の作り方（`acquireLockEvents`・`releaseLockEvents`）は `models/fileLock.ts`（1.14.6。
+ * モバイル版が同じ形の行を書くため）。ここに残すのは読み書き・鎖・書いたあとの知らせ。
  */
-
-const LOCK_DIRECTORY = "locks";
-const LOCK_FILE = "locks.jsonl";
 
 /**
  * 台帳へ書いたあとに呼ぶ相手（設計書5.7.5.2。0.139.0）。
@@ -85,16 +90,7 @@ export class FileLockStore {
     holderKind: LockHolderKind,
     note: string
   ): Promise<void> {
-    await this.append(
-      files.map((file) => ({
-        kind: "acquire" as const,
-        file,
-        holder,
-        holderKind,
-        time: new Date().toISOString(),
-        note,
-      }))
-    );
+    await this.append(acquireLockEvents(files, holder, holderKind, note, new Date()));
   }
 
   /**
@@ -110,27 +106,9 @@ export class FileLockStore {
     holderKind: LockHolderKind,
     note = ""
   ): Promise<void> {
-    /*
-      **解除の時刻は `max(今, その鍵の since + 1ms)`。** いちばん新しい記録が勝つ作りなので、
-      端末の時計が遅れていると、解除の行のほうが古いと読まれ、解除したのに鍵が残る
-      （作者が書けないままになる）。鍵より必ず新しい時刻を付ける。
-    */
+    // 解除の時刻は鍵より必ず新しくする（決まりは `releaseLockEvents`）
     const held = await this.load();
-    const now = Date.now();
-    await this.append(
-      files.map((file) => {
-        const since = Date.parse(held.get(normalizeFile(file))?.since ?? "");
-        const time = Number.isNaN(since) ? now : Math.max(now, since + 1);
-        return {
-          kind: "release" as const,
-          file,
-          holder,
-          holderKind,
-          time: new Date(time).toISOString(),
-          note,
-        };
-      })
-    );
+    await this.append(releaseLockEvents(files, holder, holderKind, note, held, Date.now()));
   }
 
   /** 台帳の絶対パス（編集用フォルダーとの突き合わせに使う） */
@@ -170,7 +148,6 @@ export class FileLockStore {
   private async appendNow(events: LockEvent[]): Promise<void> {
     if (events.length === 0) return;
     const target = this.filePath;
-    const text = events.map((event) => JSON.stringify(event)).join("\n") + "\n";
     await vscode.workspace.fs.createDirectory(
       path.toUri(path.dirname(target))
     );
@@ -181,11 +158,7 @@ export class FileLockStore {
     } catch {
       existing = new Uint8Array();
     }
-    const added = new TextEncoder().encode(text);
-    const merged = new Uint8Array(existing.byteLength + added.byteLength);
-    merged.set(existing, 0);
-    merged.set(added, existing.byteLength);
-    await vscode.workspace.fs.writeFile(uri, merged);
+    await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, events));
     announceLockLedgerWritten(this.work);
   }
 }

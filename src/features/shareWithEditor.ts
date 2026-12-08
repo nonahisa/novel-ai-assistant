@@ -17,7 +17,19 @@ import { ProposalStore } from "../core/proposalStore";
 import { ProposerLoginStore } from "../core/proposerLogins";
 import { EditHistory } from "../core/editHistory";
 import { HISTORY_DIRECTORY, HISTORY_FILE } from "../core/editHistoryFormat";
-import { normalizeFile, parseLockEvents, resolveLocks } from "../models/fileLock";
+import { normalizeFile } from "../models/fileLock";
+import {
+  editorLockedFiles,
+  EDITOR_SHARE_MANIFEST_PATH,
+  hasLockedUnder as lockedUnder,
+  isLockedFile,
+  isRecoveryDirectoryName,
+  manifestKey,
+  nextShareManifest,
+  parseShareManifest,
+  shareManifestText,
+  splitPreviousManifest,
+} from "../core/editorShareRules";
 import {
   addRemote,
   commitAll,
@@ -47,7 +59,6 @@ import {
   planShareSource,
   replacedDirectories,
   SHARED_FILES,
-  EDITOR_SHARE_MANIFEST_FILE,
 } from "../core/editingRepo";
 import {
   cloneUrlOf,
@@ -65,7 +76,6 @@ import {
   MANUSCRIPT_TREE_DEPTH,
 } from "../core/manuscriptFolderRule";
 import { defaultParentForNewFolder, pickNewFolderParent } from "./pickFolder";
-import { RECOVERY_DIRECTORY_NAME } from "../core/atomicWrite";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLargeFiles";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
@@ -1127,20 +1137,15 @@ export async function copyForEditor(
     );
   }
   const locked = await editorLockedPaths(destination);
-  // **突き合わせは `normalizeFile`（小文字・区切りの統一）に揃える。** 鍵の `file` は
-  // 小文字で記録されるので、`Manuscript/Chapter03.txt` のように大文字を含む道が素通りして
-  // 校閲中の話を上書き・削除していた
-  const isLocked = (relative: string): boolean => locked.has(normalizeFile(relative));
+  // 校閲中かの見分け（綴りの大小を問わない突き合わせ）は core の決まり（モバイル版と同じ）
+  const isLocked = (relative: string): boolean => isLockedFile(locked, relative);
   /** 実際に飛ばした話（作品の綴りのまま）。鍵があっても何もしなかったものは載せない */
   const skipped = new Map<string, string>();
   const skip = (relative: string): void => {
     skipped.set(normalizeFile(relative), manifestKey(relative));
   };
   /** この置き換え対象のフォルダーの中に、校閲中の話があるか */
-  const hasLockedUnder = (name: string): boolean => {
-    const prefix = `${normalizeFile(name)}/`;
-    return [...locked].some((key) => key.startsWith(prefix));
-  };
+  const hasLockedUnder = (name: string): boolean => lockedUnder(locked, name);
 
   /*
     **本文の場所は、走査と同じ決め方で決める**（`resolveManuscriptDir`）。
@@ -1199,15 +1204,15 @@ export async function copyForEditor(
   const rootCopies = manuscriptAtRoot
     ? await listRootManuscripts(paths.root, paths.settings)
     : [];
-  const keep = new Set(rootCopies.map(manifestKey));
   const previousManifest = await readShareManifest(destination);
-  for (const previous of previousManifest) {
-    if (keep.has(manifestKey(previous))) continue;
-    // 校閲中の話は、作者の側で消えていても消さない
-    if (isLocked(previous)) {
-      if (await exists(path.join(destination, ...previous.split("/")))) skip(previous);
-      continue;
-    }
+  // 消すもの・校閲中で残すものの分け方は core の決まり（モバイル版と同じ）。
+  // 2つは別のファイルなので、分けて回しても消す・確かめる結果は変わらない
+  const previousPlan = splitPreviousManifest(previousManifest, rootCopies, locked);
+  // 校閲中の話は、作者の側で消えていても消さない
+  for (const previous of previousPlan.lockedKept) {
+    if (await exists(path.join(destination, ...previous.split("/")))) skip(previous);
+  }
+  for (const previous of previousPlan.remove) {
     const target = path.join(destination, ...previous.split("/"));
     if (!(await exists(target))) continue;
     await vscode.workspace.fs.delete(path.toUri(target), { useTrash: false });
@@ -1271,12 +1276,10 @@ export async function copyForEditor(
   // 次の回に写っていないものを消しにいく（存在を確かめるので害は無いが、
   // 控えと実物がずれる）
   // 校閲中で残した話も控えに残す（鍵が解けたあとの送り直しで、作者の側で消えていれば消すため）
-  await writeShareManifest(destination, [
-    ...rootCopies,
-    ...previousManifest.filter(
-      (previous) => isLocked(previous) && !keep.has(manifestKey(previous))
-    ),
-  ]);
+  await writeShareManifest(
+    destination,
+    nextShareManifest(rootCopies, previousManifest, locked)
+  );
 
   for (const relative of SHARED_FILES) {
     const source = path.join(paths.root, relative);
@@ -1304,16 +1307,10 @@ const HISTORY_RELATIVE = path.join(".aiwriter", HISTORY_DIRECTORY, HISTORY_FILE)
 
 /**
  * 編集用フォルダーの鍵の台帳から、**編集部が押さえているファイル**を取り出す
- * （相対パスは `manifestKey` で `/` に揃える）。
+ * （`normalizeFile` の形。取り出し方は core の `editorLockedFiles`）。
  */
 export async function editorLockedPaths(folder: string): Promise<Set<string>> {
-  const text = await readTextIfAny(path.join(folder, LOCK_RELATIVE));
-  const locked = new Set<string>();
-  for (const lock of resolveLocks(parseLockEvents(text)).values()) {
-    // 鍵の台帳は `normalizeFile`（小文字）で突き合わせる
-    if (lock.holderKind === "editor") locked.add(normalizeFile(lock.file));
-  }
-  return locked;
+  return editorLockedFiles(await readTextIfAny(path.join(folder, LOCK_RELATIVE)));
 }
 
 /** フォルダーの中のファイルを、フォルダーからの相対（`/` 区切り）で並べる */
@@ -1342,47 +1339,17 @@ async function walkFiles(root: string, prefix = ""): Promise<string[]> {
  * 送り直すときに消してよいのは「前回この機能が写したもの」だけである。
  * それを知る手段がこの控えしか無い。
  */
-const SHARE_MANIFEST_RELATIVE = path.join(
-  ".aiwriter",
-  // MCP サーバーが「編集用の写し」の印として読む（名前は1か所で持つ）
-  EDITOR_SHARE_MANIFEST_FILE
-);
-
-/** 控えの中の道は `/` 区切りで持つ（Windows と他の機械で同じ形にする） */
-function manifestKey(relative: string): string {
-  return relative.replace(/\\/g, "/");
-}
+// MCP サーバーが「編集用の写し」の印として読む（名前は1か所で持つ。core の `EDITOR_SHARE_MANIFEST_PATH`）
+const SHARE_MANIFEST_RELATIVE = path.join(...EDITOR_SHARE_MANIFEST_PATH.split("/"));
 
 /**
- * 前回の控えを読む。**無い・読めない・形が違うときは空**（何も消さない側へ倒す）。
- *
- * この控えは作者のデータではなく、この機能が書くものなので、壊れていたら
- * 次に写したときに書き直してよい。ただし壊れた控えを手がかりに消すことはしない。
+ * 前回の控えを読む。**無い・読めない・形が違うときは空**（何も消さない側へ倒す。
+ * 読み方は core の `parseShareManifest`）。
  */
 async function readShareManifest(destination: string): Promise<string[]> {
-  const text = await readTextIfAny(
-    path.join(destination, SHARE_MANIFEST_RELATIVE)
+  return parseShareManifest(
+    await readTextIfAny(path.join(destination, SHARE_MANIFEST_RELATIVE))
   );
-  if (text.trim().length === 0) return [];
-  try {
-    const parsed: unknown = JSON.parse(text);
-    const files =
-      typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, unknown>).files
-        : undefined;
-    if (!Array.isArray(files)) return [];
-    // `..` を含む道や絶対パスは、編集用フォルダーの外を指しうるので使わない
-    return files.filter(
-      (entry): entry is string =>
-        typeof entry === "string" &&
-        entry.length > 0 &&
-        !entry.startsWith("/") &&
-        !/^[A-Za-z]:/.test(entry) &&
-        !entry.split("/").some((part) => part === ".." || part === "")
-    );
-  } catch {
-    return [];
-  }
 }
 
 async function writeShareManifest(
@@ -1395,9 +1362,7 @@ async function writeShareManifest(
   // 次の回に直下を消さないだけで、原稿は壊れない
   await vscode.workspace.fs.writeFile(
     path.toUri(target),
-    new TextEncoder().encode(
-      `${JSON.stringify({ files: files.map(manifestKey) }, null, 2)}\n`
-    )
+    new TextEncoder().encode(shareManifestText(files))
   );
 }
 
@@ -1476,7 +1441,7 @@ async function removeRecoveryDirectories(target: string): Promise<void> {
   for (const [name, type] of entries) {
     if (type !== vscode.FileType.Directory) continue;
     const child = path.join(target, name);
-    if (name === RECOVERY_DIRECTORY_NAME) {
+    if (isRecoveryDirectoryName(name)) {
       await vscode.workspace.fs.delete(path.toUri(child), {
         recursive: true,
         useTrash: false,
