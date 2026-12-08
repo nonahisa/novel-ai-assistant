@@ -44,6 +44,36 @@ export interface EditHistoryEntry {
 }
 
 /**
+ * 書き足す1件を組み立てる（1.14.6 に `actorContext.ts` の `recordEdit` から移した）。
+ *
+ * 書く口は `vscode` の fs を使うので、モバイル版が同じ形の行を書けるよう、形の決まりだけをここに置く。
+ * 時刻と git の名前の取り方は呼ぶ側に残す。項目の順は台帳に出る順なので変えない。
+ * 台帳へ足すバイトは `core/jsonlAppend.ts` の `appendJsonlBytes`（提案・鍵の台帳と同じ）。
+ *
+ * - `file`・`detail` は無ければ空文字（項目は省かない）
+ * - `editorLogin` は空でないときだけ入れる（無い行は名前なしで出す。5.7.5.9）
+ */
+export function editHistoryEntry(input: {
+  time: string;
+  actor: ActorKind;
+  actorName: string;
+  action: string;
+  file?: string;
+  detail?: string;
+  editorLogin?: string;
+}): EditHistoryEntry {
+  return {
+    time: input.time,
+    actor: input.actor,
+    actorName: input.actorName,
+    action: input.action,
+    file: input.file ?? "",
+    detail: input.detail ?? "",
+    ...(input.editorLogin ? { editorLogin: input.editorLogin } : {}),
+  };
+}
+
+/**
  * 編集履歴の `file` に入れる形（作品フォルダーからの相対・`/` 区切り）。
  *
  * **ファイル名だけ（`basename`）を書かない。** 章ごとのフォルダーに同じ名前の話

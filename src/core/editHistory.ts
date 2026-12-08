@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
 import { runSerialized } from "./ledgerQueue";
+import { appendJsonlBytes } from "./jsonlAppend";
 import {
   HISTORY_DIRECTORY,
   HISTORY_FILE,
@@ -16,6 +17,7 @@ import {
 // 読み方は VS Code に依存しないファイルへ切り出した（MCP の読む口と共有する）
 export {
   dedupeHistory,
+  editHistoryEntry,
   historyDisplayName,
   parseHistory,
   sortNewestFirst,
@@ -103,7 +105,6 @@ export class EditHistory {
 
   private async appendNow(entry: EditHistoryEntry): Promise<void> {
     const target = this.filePath;
-    const line = JSON.stringify(entry) + "\n";
     try {
       await vscode.workspace.fs.createDirectory(
         path.toUri(path.dirname(target))
@@ -115,11 +116,7 @@ export class EditHistory {
       } catch {
         existing = new Uint8Array();
       }
-      const added = new TextEncoder().encode(line);
-      const merged = new Uint8Array(existing.byteLength + added.byteLength);
-      merged.set(existing, 0);
-      merged.set(added, existing.byteLength);
-      await vscode.workspace.fs.writeFile(uri, merged);
+      await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, [entry]));
       // タイムラインの欄に、増えた1行をすぐ出させる（保存の知らせは来ない）
       notifyWorkRecordWritten(target);
     } catch {
