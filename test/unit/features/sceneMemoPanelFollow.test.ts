@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * 校正・メモパネルが、開いている話に連動する（作者の頼み 2026-12-06「校正メモパネルですが、
@@ -445,6 +445,15 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     };
   }
 
+  // 期待が落ちても見張りを外す（控えが残ると、後ろの試しのカーソルの知らせを捨てる）
+  const watchers: Array<{ dispose(): void }> = [];
+  function watch(given: SceneMemoFollowSources): void {
+    watchers.push(watchSceneMemoFollow(given));
+  }
+  afterEach(() => {
+    for (const watcher of watchers.splice(0)) watcher.dispose();
+  });
+
   function textEditorOf(filePath: string): unknown {
     return { document: { uri: { fsPath: filePath, scheme: "file", toString: () => `file:///${filePath}` } } };
   }
@@ -452,7 +461,7 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
   test("2話目の原稿が前に出たあと、1話目の面から遅れたカーソルが来ても、2話目のまま", async () => {
     const panel = await openPanel(WORK_A, A1);
     const s = sources({ filePath: A2, active: true });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireFront();
     await settle();
     expect(shownFile(panel)).toBe(A2);
@@ -461,13 +470,12 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     await settle();
     expect(shownFile(panel)).toBe(A2);
     expect(String(lastData(panel).showing)).toContain("第2話");
-    watcher.dispose();
   });
 
-  test("前の原稿そのものからのカーソル（合本の中の話の替わり目と同じ道）は今までどおり追う", async () => {
+  test("前に出た知らせより先に、いま前の原稿からのカーソルが届いたら追う", async () => {
     const panel = await openPanel(WORK_A, A1);
     const s = sources({ filePath: A1, active: true });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireFront();
     await settle();
     // 前に出た知らせより先に、いま前の原稿（A2）のカーソルが届いた形。比べる相手は
@@ -476,13 +484,12 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     noteSceneMemoCaret(A2, 1);
     await settle();
     expect(shownFile(panel)).toBe(A2);
-    watcher.dispose();
   });
 
   test("焦点がパネルへ移っていても（前の原稿は active でない）、その原稿からのカーソルは追い、裏の原稿からは追わない", async () => {
     const panel = await openPanel(WORK_A, A1);
     const s = sources({ filePath: A2, active: true });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireFront();
     await settle();
     s.current.front = { filePath: A2, active: false };
@@ -495,14 +502,13 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     await settle();
     expect(shownFile(panel)).toBe(A2);
     expect(String(lastData(panel).showing)).toContain("第2話");
-    watcher.dispose();
   });
 
   test("文字の画面で2話目を前に出したあと、最後の原稿の面（1話目）から遅れたカーソルが来ても、2話目のまま", async () => {
     const panel = await openPanel(WORK_A, A1);
     // 原稿の面は1話目だったが、いまは文字の画面が前（frontManuscript は最後の面を返す）
     const s = sources({ filePath: A1, active: false });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireEditor(textEditorOf(A2));
     await settle();
     expect(shownFile(panel)).toBe(A2);
@@ -510,13 +516,12 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     noteSceneMemoCaret(A1, 2);
     await settle();
     expect(shownFile(panel)).toBe(A2);
-    watcher.dispose();
   });
 
   test("文字の画面のあとで原稿の面（1話目）を前へ戻せば、その面のカーソルをまた追う", async () => {
     const panel = await openPanel(WORK_A, A1);
     const s = sources({ filePath: A1, active: false });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireEditor(textEditorOf(A2));
     await settle();
     s.current.front = { filePath: A1, active: true };
@@ -526,7 +531,6 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     noteSceneMemoCaret(A1, 3);
     await settle();
     expect(shownFile(panel)).toBe(A1);
-    watcher.dispose();
   });
 
   test("ピンを入れている間に遅れたカーソルが来ても、外したときは前の話（2話目）へ追いつく", async () => {
@@ -534,7 +538,7 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     panel.received!({ type: "pin", pinned: true });
     await settle();
     const s = sources({ filePath: A2, active: true });
-    const watcher = watchSceneMemoFollow(s.given);
+    watch(s.given);
     s.fireFront();
     noteSceneMemoCaret(A1, 2);
     await settle();
@@ -543,7 +547,6 @@ describe("裏に回った原稿の面から遅れて届いたカーソルの知�
     panel.received!({ type: "pin", pinned: false });
     await settle();
     expect(shownFile(panel)).toBe(A2);
-    watcher.dispose();
   });
 });
 
