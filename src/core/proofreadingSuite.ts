@@ -20,6 +20,7 @@ import {
 } from "./etaEstimate";
 import { withCommas } from "./withCommas";
 import type { AiGrayReason } from "./aiReachability";
+import type { AiBlockReason } from "./suiteAiSignals";
 
 export type ProofreadingCheckId =
   | "notation"
@@ -762,18 +763,27 @@ export interface SuiteRunSummary {
 export interface SuiteNotRun<Id extends string = ProofreadingCheckId> {
   readonly id: Id;
   readonly label: string;
-  readonly reason: AiGrayReason;
+  readonly reason: AiBlockReason;
   /** プロバイダの表示名。**サービス名を決め打ちしない**（実装ルール5） */
   readonly aiName?: string;
   /** 送り始めてから止まった（真）か、始める前に止めた（偽）か */
   readonly during?: boolean;
+  /**
+   * 止まるまでに出た指摘の数（提案パネルの残り）。**止まった理由
+   * （残高切れ・回数の上限・読み込めない）の段だけが持つ**——その機能は
+   * 止まるまでの指摘をパネルへ出しているので、本物の指摘である。鍵の段は
+   * 持たない（送る前・最初の送信で断られ、パネルの残りは前の実行のもの）
+   */
+  readonly count?: number;
+  /** 作者が次に取れる操作（`recoveryForAIError` の文）。止まった理由のときだけ */
+  readonly next?: string;
 }
 
 /**
  * 同じ理由（と同じ AI）の機能をまとめる。並びは最初に出てきた順。
  * 「誤字脱字・推敲は Claude の鍵が使えないので」と1文で言うため
  */
-function groupNotRun<T extends { label: string; reason: AiGrayReason; aiName?: string }>(
+function groupNotRun<T extends { label: string; reason: AiBlockReason; aiName?: string }>(
   items: readonly T[],
   keyOf: (item: T) => string
 ): { labels: string[]; first: T }[] {
@@ -788,14 +798,21 @@ function groupNotRun<T extends { label: string; reason: AiGrayReason; aiName?: s
 }
 
 /** 理由の言い方（「〇〇の鍵が使えない」）。文末と助詞は呼ぶ側が付ける */
-function aiBlockPhrase(reason: AiGrayReason, aiName: string | undefined): string {
+function aiBlockPhrase(reason: AiBlockReason, aiName: string | undefined): string {
+  const ai = aiName ? `${aiName} ` : "AI ";
   switch (reason) {
     case "keyRejected":
-      return `${aiName ? `${aiName} ` : "AI "}の鍵が使えない`;
+      return `${ai}の鍵が使えない`;
     case "unreachable":
-      return `${aiName ? `${aiName} ` : "AI "}に届かない`;
+      return `${ai}に届かない`;
     case "unset":
       return "使う AI が設定されていない";
+    case "creditOut":
+      return `${ai}の残高が足りない`;
+    case "rateLimited":
+      return `${ai}の回数の上限に達した`;
+    case "modelLoadFailed":
+      return `${ai}のモデルを読み込めなかった`;
   }
 }
 
@@ -804,7 +821,7 @@ function aiBlockPhrase(reason: AiGrayReason, aiName: string | undefined): string
  * 例：「誤字脱字・推敲は Claude の鍵が使えないので走りません。」
  */
 export function describeAiBlockedBeforeRun(
-  blocks: readonly { label: string; reason: AiGrayReason; aiName?: string }[]
+  blocks: readonly { label: string; reason: AiBlockReason; aiName?: string }[]
 ): string {
   return groupNotRun(blocks, (block) => `${block.reason}|${block.aiName ?? ""}`)
     .map(
@@ -864,29 +881,68 @@ export function describeSuiteRetryQuestion(
  * 全工程実行の紙の表の1マスにも使う（言い方を2通りにしない）
  */
 export function describeAiNotRunResult(
-  item: Pick<SuiteNotRun<string>, "reason" | "aiName" | "during">
+  item: Pick<SuiteNotRun<string>, "reason" | "aiName" | "during" | "count">
 ): string {
-  return (
-    `${item.during ? "途中で止まりました" : "走りませんでした"}` +
-    `（${aiBlockPhrase(item.reason, item.aiName)}ため）`
-  );
+  const why = `（${aiBlockPhrase(item.reason, item.aiName)}ため）`;
+  /*
+    **止まるまでに指摘が出ていれば、件数を消さない**（設計書6.120.7）。残高切れ・
+    回数の上限で止まった機能は、それまでの指摘を提案パネルへ出している。
+    「走りませんでした」と書くと、パネルの本物の指摘を作者が疑う。1件も出る前に
+    止まったなら、走らなかったのと同じなのでそう言う
+  */
+  if (item.count !== undefined) {
+    return item.count > 0
+      ? `途中で止まりました${why}。ここまでの指摘 ${item.count}件`
+      : `走りませんでした${why}`;
+  }
+  return `${item.during ? "途中で止まりました" : "走りませんでした"}${why}`;
 }
 
 /**
  * 終わりのまとめの、走らなかった機能の文（「誤字脱字は走りませんでした（…ため）」）。
- * 全工程実行の終わりの知らせも同じ文で書く
+ * 全工程実行の終わりの知らせも同じ文で書く。
+ *
+ * 止まった理由の段があれば、次の一手（`recoveryForAIError` の文）を末尾に
+ * 1つずつ足す（同じ文は1回だけ）。各要素は句点を付けずに返す（呼ぶ側が
+ * 「。」でつなぐ）
  */
 export function describeAiNotRun(
-  notRun: readonly Pick<SuiteNotRun<string>, "label" | "reason" | "aiName" | "during">[]
+  notRun: readonly Pick<
+    SuiteNotRun<string>,
+    "label" | "reason" | "aiName" | "during" | "count" | "next"
+  >[]
 ): string[] {
-  return groupNotRun(
+  const lines = groupNotRun(
     notRun,
-    (item) => `${item.reason}|${item.aiName ?? ""}|${item.during ? 1 : 0}`
+    // 件数を持つ段はまとめない（「誤字脱字・推敲は…ここまでの指摘 3件」と
+    // 言うと、どちらの件数か分からない）
+    (item) =>
+      `${item.reason}|${item.aiName ?? ""}|${item.during ? 1 : 0}|` +
+      `${item.count === undefined ? "" : `${item.label}|${item.count}`}`
   ).map(({ labels, first }) => `${labels.join("・")}は${describeAiNotRunResult(first)}`);
+  const nexts = [
+    ...new Set(
+      notRun.flatMap((item) =>
+        item.next ? [item.next.trim().replace(/。$/, "")] : []
+      )
+    ),
+  ].filter((next) => next.length > 0);
+  return [...lines, ...nexts];
+}
+
+/** 止まるまでに出た指摘の合計（まとめの「提案パネルで確認できます」に数える） */
+export function countOfStoppedSteps(
+  notRun: readonly Pick<SuiteNotRun<string>, "count">[]
+): { readonly counted: number; readonly total: number } {
+  const counted = notRun.filter((item) => item.count !== undefined);
+  return {
+    counted: counted.length,
+    total: counted.reduce((sum, item) => sum + (item.count ?? 0), 0),
+  };
 }
 
 /** 記録の種別の括弧（「種別：keyRejected、Claude」）。エラー文は入れない（実装ルール5） */
-function aiBlockLogTail(item: { reason: AiGrayReason; aiName?: string }): string {
+function aiBlockLogTail(item: { reason: AiBlockReason; aiName?: string }): string {
   return `（種別：${item.reason}${item.aiName ? `、${item.aiName}` : ""}）`;
 }
 
@@ -899,11 +955,12 @@ export function describeAiNotRunLog(
   done: number,
   total: number,
   label: string,
-  item: { reason: AiGrayReason; aiName?: string; during?: boolean }
+  item: { reason: AiBlockReason; aiName?: string; during?: boolean; count?: number }
 ): string {
   return (
     `${runLabel} ${done}/${total} ${label} → ` +
     `AI が使えないため${item.during ? "途中で止まりました" : "走りませんでした"}` +
+    (item.count !== undefined ? `（ここまでの指摘 ${item.count}件）` : "") +
     aiBlockLogTail(item)
   );
 }
@@ -911,7 +968,7 @@ export function describeAiNotRunLog(
 /** 記録の1行：始める前の確かめで AI が使えず、走らせなかった */
 export function describeAiBlockedLog(
   runLabel: string,
-  item: { label: string; reason: AiGrayReason; aiName?: string }
+  item: { label: string; reason: AiBlockReason; aiName?: string }
 ): string {
   return (
     `${runLabel} ${item.label} → 始める前の確かめで AI が使えないため走らせませんでした` +
@@ -946,13 +1003,24 @@ export function describeSuiteResult(
   const notRun = summary.notRun ?? [];
   if (notRun.length > 0) {
     const notRunText = `${wording.prefix}：${describeAiNotRun(notRun).join("。")}。`;
+    const stopped = countOfStoppedSteps(notRun);
     const rest = describeSuiteResult({ done: summary.done, remaining: summary.remaining }, scope);
     // 残りの文の頭（「校正をまとめて実行しました。」）は、走らなかったものがあるので言わない
-    const withoutHead = rest.startsWith(wording.complete)
+    let withoutHead = rest.startsWith(wording.complete)
       ? rest.slice(wording.complete.length)
       : rest.startsWith(`${wording.prefix}：`)
         ? rest.slice(wording.prefix.length + 1)
         : rest;
+    /*
+      **途中で止まった段の指摘も、パネルの話に数える**（設計書6.120.7）。数えないと、
+      止まった誤字脱字に3件あるのに「手を付ける指摘は残っていません」と並ぶ
+    */
+    if (stopped.total > 0) {
+      const none = "手を付ける指摘は残っていません。";
+      const panel = "提案パネルで確認できます。";
+      if (withoutHead.includes(none)) withoutHead = withoutHead.replace(none, panel);
+      else if (!withoutHead.includes(panel)) withoutHead = `${withoutHead}${panel}`;
+    }
     return `${notRunText}${withoutHead}`;
   }
   if (summary.done.length === 0) {

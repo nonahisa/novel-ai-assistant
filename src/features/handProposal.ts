@@ -8,13 +8,16 @@ import { editHistoryFile } from "../core/editHistoryFormat";
 import { tryGitUserName } from "../core/gitAttribution";
 import { readTextFile } from "../core/textFile";
 import { normalizeFile } from "../models/fileLock";
+import { buildHandProposal, handProposalTarget } from "../models/proposal";
 import {
-  HAND_EDIT_CATEGORY,
-  HAND_MEMO_CATEGORY,
-  buildHandProposal,
-  handProposalTarget,
-  locateProposal,
-} from "../models/proposal";
+  handProposalCategory,
+  handProposalHistory,
+  handSelectionOf,
+  isOpinionOnlyAnswer,
+  matchesSavedText,
+  quoteHandTarget,
+  type HandProposalKind,
+} from "../core/handProposalRules";
 import { notifyDone } from "../views/notify";
 import { askText } from "../views/dialogs";
 import { useLogFile } from "../core/logger";
@@ -33,12 +36,15 @@ import { keysForHost } from "../core/keyLabels";
  * - **校閲中の範囲の外でも置ける。** 検知の［適用］（`proposeIssue`）も範囲を
  *   見ずに置くので、それに揃える。本文に書かないので、作者の書きかけと
  *   ぶつからない
- * - 選んだ所が置く直前のファイルにあるかを確かめる（`locateProposal`。採る側と
+ * - 選んだ所が置く直前のファイルにあるかを確かめる（`matchesSavedText`。採る側と
  *   同じ照らし方）。保存していない変更があると、作者へ届く原稿と合わない
+ *
+ * 決まりの部分（選び方の整え・照らし方・意見だけの見分け・履歴の文）は、モバイル版と
+ * 同じものを使うため vscode に触らない `core/handProposalRules.ts` に置く。ここは窓と
+ * ファイルの読み書きだけを持つ。
  */
 
-/** 何を置くか。`edit` は「直しを提案する」、`memo` は編集者モードの「ここにメモを追加」 */
-export type HandProposalKind = "edit" | "memo";
+export type { HandProposalKind } from "../core/handProposalRules";
 
 /**
  * 選ばずに押したときの案内。**詳細メニューから押した人に、右クリックの道も教える**
@@ -101,11 +107,6 @@ export async function proposeEditFromCommand(
   return "proposed";
 }
 
-/** 選んだ所の、画面に出す短い引用（長い文は頭だけ） */
-function quote(text: string): string {
-  return text.length > 20 ? `${text.slice(0, 20)}…` : text;
-}
-
 /**
  * 選んだ所を対象に、手書きの提案を置く。置けたら true。
  *
@@ -130,33 +131,32 @@ export async function proposeByHand(
     void vscode.window.showWarningMessage("この作品のファイルではありません。");
     return false;
   }
-  // 行を丸ごと選ぶ（3回押し）と、終わりが次の行の頭になる。その行の中の選択として読む
-  if (range.end.line === range.start.line + 1 && range.end.character === 0) {
-    const lineEnd = document.lineAt(range.start.line).text.length;
-    range = new vscode.Range(
-      range.start,
-      new vscode.Position(range.start.line, lineEnd)
-    );
-  }
-  // 提案は1行の中の置き換えで表す（採る側の `acceptProposal` も1行で照らす）
-  if (range.start.line !== range.end.line) {
+  // 3回押しの整え・行またぎ・選んでいない修正提案の見分けは core の決まり（モバイル版と同じ）
+  const selected = handSelectionOf(
+    {
+      startLine: range.start.line,
+      startCharacter: range.start.character,
+      endLine: range.end.line,
+      endCharacter: range.end.character,
+    },
+    (at) => document.lineAt(at).text.length,
+    kind
+  );
+  if (!selected.ok) {
     void vscode.window.showWarningMessage(
-      "提案は1行の中で選んでください（行をまたいだ選択は置けません）。"
+      selected.problem === "multiLine"
+        ? "提案は1行の中で選んでください（行をまたいだ選択は置けません）。"
+        : // 詳細メニューから押して原稿エディターが選んでいない所を返したときも、ここへ来る
+          PICK_FIRST_MESSAGE
     );
-    return false;
-  }
-  const empty = range.start.character === range.end.character;
-  if (kind === "edit" && empty) {
-    // 詳細メニューから押して原稿エディターが選んでいない所を返したときも、ここへ来る
-    void vscode.window.showWarningMessage(PICK_FIRST_MESSAGE);
     return false;
   }
 
-  const line = range.start.line + 1;
+  const line = selected.line + 1;
   const picked = handProposalTarget(
-    document.lineAt(range.start.line).text,
-    range.start.character,
-    range.end.character
+    document.lineAt(selected.line).text,
+    selected.start,
+    selected.end
   );
   if (!picked.ok) {
     void vscode.window.showWarningMessage(picked.reason);
@@ -176,7 +176,7 @@ export async function proposeByHand(
     reason: answers.reason,
     proposer: (await tryGitUserName(work.folderPath)) ?? "",
     time: new Date().toISOString(),
-    category: kind === "memo" ? HAND_MEMO_CATEGORY : HAND_EDIT_CATEGORY,
+    category: handProposalCategory(kind),
   });
   if (!built.ok) {
     void vscode.window.showWarningMessage(built.reason);
@@ -196,10 +196,7 @@ export async function proposeByHand(
     void vscode.window.showWarningMessage("本文を読み込めませんでした。");
     return false;
   }
-  const located = locateProposal(saved.text, proposal);
-  // 選んでいないときは行ぜんたいを指すので、行の頭に当たれば合っている
-  const expectedAt = empty ? 0 : range.start.character;
-  if (located.kind !== "found" || located.at !== expectedAt) {
+  if (!matchesSavedText(saved.text, proposal, selected)) {
     void vscode.window.showWarningMessage(
       "選んだ所が、保存されている本文と合いません。保存してから、もう一度選んでください。"
     );
@@ -217,14 +214,13 @@ export async function proposeByHand(
     return false;
   }
 
+  const history = handProposalHistory(kind, line, proposal);
   await recordEdit(work, {
     actor: "editor",
-    action: kind === "memo" ? "メモを提案として置いた" : "修正を提案した",
+    action: history.action,
     // 名前だけにしない（ほかの章の同じ名前の話と取り違える。0.130.4）
     file: editHistoryFile(work.folderPath, filePath),
-    detail: proposal.suggestion
-      ? `${line}行 「${proposal.target}」→「${proposal.suggestion}」`
-      : `${line}行 「${quote(proposal.target)}」への意見`,
+    detail: history.detail,
   });
   // 済んだ記録は、この作品のログへ（直前に触った作品へ流さない。0.81.4）
   useLogFile(work.folderPath);
@@ -248,7 +244,7 @@ async function askHandProposal(
   if (kind === "memo") {
     const memo = await askText({
       title: "ここにメモを追加（編集者モード：本文には書かず、作者への提案として置きます）",
-      prompt: `「${quote(target)}」の行への意見・気づいたこと`,
+      prompt: `「${quoteHandTarget(target)}」の行への意見・気づいたこと`,
       validateInput: (value) =>
         value.trim() === "" ? "作者へ伝えることを書いてください。" : undefined,
     });
@@ -258,11 +254,11 @@ async function askHandProposal(
 
   const suggestion = await askText({
     title: "修正提案（1/2）：修正案",
-    prompt: `「${quote(target)}」をどう直すか。空にすると、意見だけを送ります`,
+    prompt: `「${quoteHandTarget(target)}」をどう直すか。空にすると、意見だけを送ります`,
     value: target,
   });
   if (suggestion === undefined) return undefined;
-  const opinionOnly = suggestion === "" || suggestion === target;
+  const opinionOnly = isOpinionOnlyAnswer(suggestion, target);
   const reason = await askText({
     title: "修正提案（2/2）：理由・意見",
     prompt: opinionOnly

@@ -59,6 +59,7 @@ import {
   type PlacedProposal,
 } from "../core/sceneMemoRows";
 import { planSceneMemoFollow, type SceneMemoFollowPanel } from "../core/sceneMemoFollow";
+import { isFromFrontText } from "../core/frontText";
 import { locateFindings } from "../core/findingLocation";
 import { isSjisMarkFinding, placeSjisMarkFindings } from "../core/sjisMarkFinding";
 import { isMisreadFinding } from "../core/readingMisreadLabel";
@@ -501,8 +502,37 @@ function showUnrestorable(webview: vscode.WebviewPanel): void {
  * 必要はない。**片方向**——パネルは光らせるだけで、本文は動かさない。
  */
 export function noteSceneMemoCaret(filePath: string, line: number): void {
+  // **いま前にある本文からの知らせだけを追う。** 原稿の画面はカーソルを 200ms まとめて送るので、
+  // 別の話へ替えた直後に、裏へ回った面の知らせが遅れて届き、パネルを前の話へ戻した
+  // （2026-12-07、E2E memoPanelFollowEpisode）。`followSceneMemoEpisode` より前で捨てる——
+  // 中で捨てると、ピンを外したときの追いつき先（lastSeenEpisode）が古い話に書き換わる
+  if (!isCaretFromFrontText(filePath)) return;
   // 話の替わり目（合本の中で別の話へ入ったときなど）も、ピンも、追う決め方と同じ1か所で決める
   void followSceneMemoEpisode(filePath, line, followWorkLookup);
+}
+
+/**
+ * 見張り（`watchSceneMemoFollow`）が知っている「いま前にある本文」。見張りが立っていない間
+ * （試しの一部・起動の途中）は undefined で、カーソルの知らせを今までどおり追う。
+ */
+let followFront:
+  | {
+      frontManuscript: SceneMemoFollowSources["frontManuscript"];
+      /** 最後に前へ出た本文（原稿の画面・文字の画面のどちらの道でも）。比べる表記 */
+      lastFrontKey: string | undefined;
+    }
+  | undefined;
+
+/**
+ * カーソルの知らせの本文が、いま前にある本文か（決まりは `core/frontText.ts` の1か所）。
+ *
+ * 見張りの2つの道が控えた本文で包んで渡す。右の単話プロットの追従と、原稿エディターの
+ * 「最後のカーソル」も `extension.ts` からこれを使う（同じ遅れた知らせを受けるため。1.14.10）。
+ * 見張りが立っていない間は、今までどおり追う。
+ */
+export function isCaretFromFrontText(filePath: string): boolean {
+  if (!followFront) return true;
+  return isFromFrontText(filePath, followFront.frontManuscript(), followFront.lastFrontKey);
 }
 
 /* ── 開いている話に連動する（作者の頼み 2026-12-06。設計書6.40.4） ── */
@@ -581,14 +611,22 @@ export interface SceneMemoFollowSources {
  * - **文字の画面**：前に来た editor の文書。**editor が無い知らせは捨てる**（焦点がパネルへ
  *   移っただけで、話が替わったのではない）
  * - ［前の話］［次の話］は、どちらかの画面を前に出すので、上の2つで拾える
- * - 原稿のカーソル（合本の中の話の替わり目）は `noteSceneMemoCaret` が同じ決め方へ渡す
+ * - 原稿のカーソル（合本の中の話の替わり目）は `noteSceneMemoCaret` が同じ決め方へ渡す。
+ *   **いま前にある本文からの知らせだけ**（上の2つの道が控えた本文と比べる）
  */
 export function watchSceneMemoFollow(sources: SceneMemoFollowSources): vscode.Disposable {
   followWorkLookup = sources.findWork;
+  const front0 = sources.frontManuscript();
+  const state: NonNullable<typeof followFront> = {
+    frontManuscript: sources.frontManuscript,
+    lastFrontKey: front0?.active ? paths.pathKeyForComparison(front0.filePath) : undefined,
+  };
+  followFront = state;
   const subscriptions = [
     sources.onDidChangeFrontManuscript(() => {
       const front = sources.frontManuscript();
       if (!front?.active) return;
+      state.lastFrontKey = paths.pathKeyForComparison(front.filePath);
       const caret = lastManuscriptCaret();
       const line =
         caret && paths.pathKeyForComparison(caret.filePath) === paths.pathKeyForComparison(front.filePath)
@@ -598,10 +636,18 @@ export function watchSceneMemoFollow(sources: SceneMemoFollowSources): vscode.Di
     }),
     sources.onDidChangeActiveTextEditor((editor) => {
       if (!editor) return;
-      void followSceneMemoEpisode(paths.fromUri(editor.document.uri), undefined, sources.findWork);
+      const filePath = paths.fromUri(editor.document.uri);
+      state.lastFrontKey = paths.pathKeyForComparison(filePath);
+      void followSceneMemoEpisode(filePath, undefined, sources.findWork);
     }),
   ];
-  return { dispose: () => subscriptions.forEach((item) => item.dispose()) };
+  return {
+    dispose: () => {
+      subscriptions.forEach((item) => item.dispose());
+      // 外した見張りの控えで、あとのカーソルの知らせを捨て続けない
+      if (followFront === state) followFront = undefined;
+    },
+  };
 }
 
 /**

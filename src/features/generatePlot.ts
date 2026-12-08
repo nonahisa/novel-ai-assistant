@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -186,6 +187,10 @@ export async function generatePlot(
   );
 
   if (failure) {
+    // 全工程実行の段なら、止まった理由を渡す（設計書6.120.7。1回きりの呼び出し）
+    reportStepStopped("generate", failure, resolved.provider.displayName, {
+      partial: false,
+    });
     const message =
       failure instanceof AIError
         ? `${failure.message} ${recoveryForAIError(failure)}`

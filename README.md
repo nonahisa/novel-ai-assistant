@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.14.2**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.14.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.15.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.14.4**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -523,7 +523,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.manuscriptEditor.vertical` | `true` | 「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする |
 | `novelai.manuscriptEditor.fontFamily` | （空） | 原稿の画面で使う書体。空ならゴシック（Windows はメイリオ、Mac はヒラギノ角ゴ） |
 | `novelai.manuscriptEditor.readAloudRate` | `1` | 読み上げの速さ（0.5〜2） |
-| `novelai.noteEditor.fetchCardInfo` | `false` | 原稿（note）の埋め込みカードに、題名と絵を出す。入れると、カードの URL のサイトへ問い合わせます |
+| `novelai.noteEditor.fetchCardInfo` | `false` | 原稿（note）の埋め込みカードに、題名と絵を出す。原稿（note）の［貼り付け後］を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。問い合わせるのは https の、家の外のサイトだけです（http・localhost・家の中の番地には問い合わせず、カードは URL の形のままです）。送るのは URL を読み込む頼みだけで、原稿の本文は送りません |
 | `novelai.compositionLine` | `left` | 縦書きで変換中の字に付く線を、行の左右どちらに出すか。右はテスト中 |
 | `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。送るのは学習の写しだけ |
 | `novelai.ime.notifyCurrentWork` | `true` | Rittoku IME へいまの作品を知らせ、作品ごとの辞書に切り替える。Rittoku IME が入っている PC でだけ働く |

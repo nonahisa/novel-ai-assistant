@@ -350,6 +350,14 @@ export function handProposalTarget(
 }
 
 /**
+ * 手で書いた直した案のうち、提案に残すもの。**選んだ所と同じなら直していない**ので空
+ * （＝意見だけ）にする。訊く窓の「意見だけか」の見分けもこれを通す（`handProposalRules.ts`）
+ */
+export function handSuggestionOf(suggestion: string, target: string): string {
+  return suggestion === target ? "" : suggestion;
+}
+
+/**
  * 編集部が手で書いた提案を組み立てる。
  *
  * - 直した案が選んだ所と同じなら、直していない＝**意見だけ**として扱う
@@ -371,7 +379,7 @@ export function buildHandProposal(input: {
   time: string;
   category: string;
 }): { ok: true; proposal: Proposal } | { ok: false; reason: string } {
-  const suggestion = input.suggestion === input.target ? "" : input.suggestion;
+  const suggestion = handSuggestionOf(input.suggestion, input.target);
   const reason = input.reason.trim();
   if (suggestion === "" && reason === "") {
     return {

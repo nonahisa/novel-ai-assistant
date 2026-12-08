@@ -5,7 +5,13 @@ import { workPaths } from "../core/workRegistry";
 import { EDITING_SITE_FILE } from "../core/editingRepo";
 import { logFailure, useLogFile } from "../core/logger";
 import { ProposerLoginStore } from "../core/proposerLogins";
-import { EDITING_SITE_KEYS, parseEditingSite, type EditingSite } from "../core/editingSiteText";
+import {
+  editingSiteFileText,
+  parseEditingSite,
+  parseEditingSiteRecord,
+  withEditingSite,
+  type EditingSite,
+} from "../core/editingSiteText";
 
 /**
  * 編集者の送り先と相手（**同期される**。`.aiwriter/editing.json`、cache の外）。
@@ -21,9 +27,6 @@ import { EDITING_SITE_KEYS, parseEditingSite, type EditingSite } from "../core/e
  * **中身の読み方は `core/editingSiteText.ts`**（MCP サーバーも同じものを通す。実装の残り 118行）。
  */
 export type { EditingSite };
-
-/** `EditingSite` の項目。書くときはこれだけを入れ替え、ほかの項目は残す */
-const SITE_KEYS = EDITING_SITE_KEYS;
 
 const SITE_RELATIVE = path.join(".aiwriter", EDITING_SITE_FILE);
 
@@ -44,17 +47,9 @@ export async function readSite(work: WorkEntry): Promise<EditingSite> {
   return parseEditingSite(await readTextIfAny(sitePath(work)));
 }
 
-/** 生の中身を読む。無ければ `{}`、読めない・形が違えば `undefined`（直さない） */
+/** 生の中身を読む。無ければ `{}`、読めない・形が違えば `undefined`（直さない。決まりは `parseEditingSiteRecord`） */
 async function readSiteRecord(work: WorkEntry): Promise<Record<string, unknown> | undefined> {
-  const text = await readTextIfAny(sitePath(work));
-  if (text.trim().length === 0) return {};
-  try {
-    const parsed: unknown = JSON.parse(text);
-    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-    return { ...(parsed as Record<string, unknown>) };
-  } catch {
-    return undefined;
-  }
+  return parseEditingSiteRecord(await readTextIfAny(sitePath(work)));
 }
 
 async function writeSiteRecord(work: WorkEntry, record: Record<string, unknown>): Promise<void> {
@@ -62,15 +57,13 @@ async function writeSiteRecord(work: WorkEntry, record: Record<string, unknown>)
   await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
   await vscode.workspace.fs.writeFile(
     path.toUri(target),
-    new TextEncoder().encode(`${JSON.stringify(record, null, 2)}\n`)
+    new TextEncoder().encode(editingSiteFileText(record))
   );
 }
 
 /**
  * 送り先と相手を書く。**`EditingSite` の3項目だけを入れ替え、ほかの項目は残す**（0.138.0）。
- *
- * 以前は渡した中身だけで書き直していたため、`readSite` が読まない項目（ほかの版が足した項目）が
- * 書くたびに落ちていた（実装ルール2）。`site` に無い3項目のうちの項目は消す（解除で名前を忘れる道）。
+ * 入れ替えの決まりは `withEditingSite`（`core/editingSiteText.ts`。モバイル版も同じものを通す）。
  *
  * **読めない JSON は直さない。** 書かずにログへ残す（送り先を覚え損ねても、次に「渡す」で訊き直せる。
  * 壊れたファイルを上書きして作者の書いたものを消すより害が小さい）。
@@ -85,12 +78,7 @@ export async function writeSite(work: WorkEntry, site: EditingSite): Promise<voi
     });
     return;
   }
-  for (const key of SITE_KEYS) {
-    const value = site[key];
-    if (value) record[key] = value;
-    else delete record[key];
-  }
-  await writeSiteRecord(work, record);
+  await writeSiteRecord(work, withEditingSite(record, site));
 }
 
 /**

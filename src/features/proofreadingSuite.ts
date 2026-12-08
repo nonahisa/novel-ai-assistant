@@ -14,6 +14,7 @@ import {
   type SuiteAiDeps,
 } from "./suiteAiRun";
 import { logFailure, logStep, useLogFile } from "../core/logger";
+import { isAiGrayReason } from "../core/suiteAiSignals";
 import {
   describeRunCancelledStep,
   describeRunEnd,
@@ -475,20 +476,50 @@ async function runSuite(
         // どちらも走っていないので、件数を並べない。中止とも扱わず、残りは走らせる
         if (blocked) {
           const name = blocked.aiName ?? aiName;
-          notRun.push({
+          /*
+            **残高切れ・回数の上限・読み込めないで止まった段は、件数を残す**
+            （設計書6.120.7）。止まるまでの指摘は機能が提案パネルへ出しており、
+            本物である。鍵の段は件数を持たない（パネルの残りは前の実行のもの）
+          */
+          // 1回きりの呼び出しで止まった（`during` が偽）なら、パネルの残りは前の
+          // 実行のものなので数えない
+          const count =
+            isAiGrayReason(blocked.reason) || !blocked.during
+              ? undefined
+              : countOf(check, deps).count;
+          const item: SuiteNotRun = {
             id: check.id,
             label: check.label,
             reason: blocked.reason,
             aiName: name,
             during: blocked.during,
-          });
+            ...(count !== undefined ? { count } : {}),
+            ...(blocked.next ? { next: blocked.next } : {}),
+          };
+          notRun.push(item);
           useLogFile(work.folderPath);
           logStep(
-            describeAiNotRunLog(suiteLabel, index + 1, checks.length, check.label, {
-              ...blocked,
-              aiName: name,
-            })
+            describeAiNotRunLog(suiteLabel, index + 1, checks.length, check.label, item)
           );
+          /*
+            **止まった理由は送り始めてから届くので、そのあと作者が中止することがある**
+            （機能は失敗した話を飛ばして進む・送信中のチャンクが残る）。中止なら
+            残りの段は走らせない（まとめ側には中止ボタンが無い）。この段は
+            「止まった」として載せたので、残りには数えない。鍵の段は実行前の確認で
+            止まると「取りやめ」を返すので、そちらでは止めない
+          */
+          if (!isAiGrayReason(blocked.reason) && outcomeKindOf(outcome) === "cancelled") {
+            stoppedAt = index + 1;
+            logStep(
+              describeRunCancelledStep({
+                runLabel: suiteLabel,
+                done: index + 1,
+                total: checks.length,
+                label: check.label,
+              })
+            );
+            return;
+          }
           continue;
         }
 

@@ -1,4 +1,5 @@
 import type { AiGrayReason } from "./aiReachability";
+import { AIError, recoveryForAIError } from "../ai/types";
 
 /**
  * 校正のまとめ実行の「いまの段」で、AI が使えずに止まったことを受け取る口
@@ -29,11 +30,32 @@ import type { AiGrayReason } from "./aiReachability";
  *
  * **理由は種別（`AIError.kind`）と灰色の理由だけから決める。** エラー文から
  * 原因を当てない（実装ルール5）。vscode に頼らない。
+ *
+ * ## 残高切れ・回数の上限・モデルを読み込めない（1.14.4）
+ *
+ * 鍵の失敗は送信の口で拾うが、これら3つは**機能が止めると決めた所**
+ * （`reportStepStopped`）からだけ受け取る。回数の上限は待って通ることがあり、
+ * チャンクを同時に送るので、送信の口では「機能があきらめたか」が分からない。
+ * 止まるまでの指摘は本物なので、段の結果は件数を残して「途中で止まりました」と
+ * 言う（`describeAiNotRunResult`）。
  */
+
+/**
+ * 機能が送り始めてから、残りを送らないと決めて止まった理由（設計書6.120.7）。
+ * 残高切れ・回数の上限・モデルを読み込めない。
+ *
+ * **`AiGrayReason` には足さない。** メニューの灰色は「押しても走らない」ことを
+ * 前もって示すもので、モデルの一覧を読む確かめでは残高も回数の上限も分からない
+ * （`grayReasonOfFailure`）。これらは段の結果としてだけ言う。
+ */
+export type AiStopReason = "creditOut" | "rateLimited" | "modelLoadFailed";
+
+/** 段が AI のせいで走らなかった・止まった理由（灰色の理由＋止まった理由） */
+export type AiBlockReason = AiGrayReason | AiStopReason;
 
 /** まとめ実行の段が受け取る1件 */
 export interface AiBlockSignal {
-  readonly reason: AiGrayReason;
+  readonly reason: AiBlockReason;
   /** 画面に出す AI の名前（プロバイダの表示名。決め打ちしない） */
   readonly aiName?: string;
   /**
@@ -41,6 +63,11 @@ export interface AiBlockSignal {
    * （「走りませんでした」と「途中で止まりました」を言い分ける）
    */
   readonly during: boolean;
+  /**
+   * 作者が次に取れる操作（`recoveryForAIError` の文）。止まった理由のときだけ。
+   * 鍵・未設定・届かないはボタンが次の一手を担う
+   */
+  readonly next?: string;
 }
 
 /** いまの段の範囲 */
@@ -109,4 +136,80 @@ export function reportAiCallFailure(
   const step = current;
   if (!step || !step.providerIds.has(providerId)) return;
   step.onBlocked({ reason, aiName, during: true });
+}
+
+/**
+ * 機能が「止める」と決めた失敗の種別から、段が止まった理由を決める
+ * （鍵の2種は `reportAiCallFailure` の道で届くので、ここでは扱わない）。
+ */
+export function stopReasonOfFatalFailure(kind: string): AiStopReason | undefined {
+  switch (kind) {
+    case "insufficient_credit":
+      return "creditOut";
+    case "rate_limited":
+      return "rateLimited";
+    case "model_load_failed":
+      return "modelLoadFailed";
+    default:
+      return undefined;
+  }
+}
+
+/**
+ * 機能が残りを送らないと決めた所（`isFatalProviderFailure` で止める所・
+ * 1回きりの呼び出しが失敗した所）で呼ぶ（設計書6.120.7）。いまの段の機能なら、
+ * 止まった理由を段へ渡す。
+ *
+ * **送信の口（`reportAiCallFailure`）では拾わない。** 回数の上限は待って
+ * やり直せば通ることがあり（`rateLimitRetry.ts`）、チャンクを同時に送るので、
+ * 送信の口では「機能があきらめたか」が分からない。同じ AI を使う相談などの
+ * 割り込みも混ざる。だから**機能の割り当ての名前だけ**で範囲を引く
+ * （プロバイダでは引かない）。
+ *
+ * 一度渡したら取り消さない——同時に送った別のチャンクがあとで通っても、
+ * 機能はもう残りを送らないので、段は走り切っていない。
+ *
+ * @param feature その機能の割り当て（`AssignableFeature`）
+ * @param aiName 画面に出す AI の名前（決め打ちしない）
+ * @param options.partial 途中まで結果が出うる機能か（チャンクで回す機能は真、
+ *   1回きりの呼び出しは偽）。件数を持たない段で「途中で止まりました」と
+ *   「走りませんでした」を言い分ける
+ */
+export function reportStepStopped(
+  feature: string,
+  error: unknown,
+  aiName?: string,
+  options: { readonly partial?: boolean } = {}
+): void {
+  if (!(error instanceof AIError)) return;
+  const reason = stopReasonOfFatalFailure(error.kind);
+  if (!reason) return;
+  const sink = quietAiSinkFor({ feature });
+  if (!sink) return;
+  sink({
+    reason,
+    aiName,
+    during: options.partial ?? true,
+    // 次の一手は種別から作る（エラー文から原因を当てない。実装ルール5）
+    next: recoveryForAIError(error),
+  });
+}
+
+/** 鍵の失敗・未設定・届かない（メニューの灰色と同じ理由）か */
+export function isAiGrayReason(reason: AiBlockReason): reason is AiGrayReason {
+  return reason === "keyRejected" || reason === "unset" || reason === "unreachable";
+}
+
+/**
+ * 同じ段に2つの理由が届いたとき、どちらを残すか。**鍵（灰色の理由）を優先する**
+ * ——鍵を直さないと、残高を足しても待っても走らない。灰色どうし・止まった理由
+ * どうしは先に届いたほう
+ */
+export function preferBlockSignal(
+  kept: AiBlockSignal | undefined,
+  incoming: AiBlockSignal
+): AiBlockSignal {
+  if (!kept) return incoming;
+  if (!isAiGrayReason(kept.reason) && isAiGrayReason(incoming.reason)) return incoming;
+  return kept;
 }

@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { EpisodeFile, WorkEntry } from "../models/types";
@@ -1216,6 +1217,10 @@ async function callAI(input: {
         // **関所（`ai/meteredProvider.ts`）で止まった場合もここへ来る。**
         // 再試行の梯子は組まない——1回呼びの機能なので、次の操作を
         // 示して作者に決めてもらうほうが早い
+        // 全工程実行の段なら、止まった理由を渡す（設計書6.120.7。1回きりの呼び出し）
+        reportStepStopped("generate", error, input.provider.displayName, {
+          partial: false,
+        });
         reportAIError(input.title, error);
         return undefined;
       }

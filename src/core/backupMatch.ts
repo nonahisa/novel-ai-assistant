@@ -19,6 +19,9 @@ import type { WorkZipInspection } from "./workZip";
  *    落ちていることがあるので、両側から落として比べる）
  * 3. 題がぴったり合わなくても、**片方がもう片方を含む**ものは「曖昧」として
  *    作者に選ばせる（「〜別視点バージョン〜」のような派生作品がある）
+ * 4. IDで当たらなかったときは、**本文の一致率**の近い作品を候補に足す
+ *    （`backupBodyMatch.ts` の `addBodyMatches`。本文を読むのは呼ぶ側なので、
+ *    ここでは扱わない。本文だけで当たったものは必ず選ばせる）
  *
  * ## 当たったと決めつけない
  *
@@ -59,8 +62,13 @@ export interface BackupMatchCandidate {
   }[];
 }
 
-/** 何で当たったか。作者への説明に使う */
-export type BackupMatchBy = "id" | "title" | "partial";
+/**
+ * 何で当たったか。作者への説明に使う。
+ *
+ * `body` は本文の一致率だけで候補になったもの（`backupBodyMatch.ts`）。
+ * `matchBackupToWorks` は返さず、`addBodyMatches` が足す
+ */
+export type BackupMatchBy = "id" | "title" | "partial" | "body";
 
 /**
  * 題では当たったが、作品IDが違うので外した作品。
@@ -79,9 +87,11 @@ export type BackupMatch =
   /** 1つに決まった。**それでも取り込む前に作者へ見せる** */
   | {
       readonly kind: "matched";
-      readonly by: Exclude<BackupMatchBy, "partial">;
+      readonly by: Exclude<BackupMatchBy, "partial" | "body">;
       readonly workId: string;
       readonly differentId: readonly DifferentIdWork[];
+      /** 本文の一致率を測れた作品ごとの率（0〜1）。`addBodyMatches` が添える */
+      readonly bodyRatios?: Readonly<Record<string, number>>;
     }
   /** 候補が2つ以上ある、または部分一致しかない。作者に選ばせる */
   | {
@@ -89,6 +99,13 @@ export type BackupMatch =
       readonly by: BackupMatchBy;
       readonly workIds: readonly string[];
       readonly differentId: readonly DifferentIdWork[];
+      /**
+       * 本文の一致率だけで足した候補（`workIds` の部分集合）。`by` の理由では
+       * 当たっていないので、作者に見せる理由を言い分けるために持つ
+       */
+      readonly addedByBody?: readonly string[];
+      /** 本文の一致率を測れた作品ごとの率（0〜1） */
+      readonly bodyRatios?: Readonly<Record<string, number>>;
     }
   /** どれにも当たらない。新しい作品として取り込むかを作者に訊く */
   | { readonly kind: "none"; readonly differentId: readonly DifferentIdWork[] };
@@ -143,14 +160,7 @@ export function matchBackupToWorks(
 ): BackupMatch {
   const site = identity.site;
   const backupId = identity.workId ? normalizeSiteWorkId(identity.workId) : null;
-
-  const idOf = (work: BackupMatchCandidate): string | null => {
-    if (!site) return null;
-    const found = work.siteIds.find((entry) => entry.site === site);
-    return found && found.workId.trim() !== ""
-      ? normalizeSiteWorkId(found.workId)
-      : null;
-  };
+  const idOf = (work: BackupMatchCandidate): string | null => recordedIdOf(site, work);
 
   // 1. サイトの作品IDで照らす
   if (site && backupId) {
@@ -193,8 +203,7 @@ export function matchBackupToWorks(
   */
   const differentId: DifferentIdWork[] = [];
   const eligible = works.filter((work) => {
-    const recorded = idOf(work);
-    if (backupId && recorded && recorded !== backupId) {
+    if (hasDifferentSiteId(identity, work)) {
       const names = namesOf(work);
       if (names.includes(key)) {
         differentId.push({ workId: work.id, by: "title" });
@@ -235,6 +244,32 @@ export function matchBackupToWorks(
   return { kind: "none", differentId };
 }
 
+/** 台帳に書いてある、バックアップと同じサイトの作品ID（そろえたもの）。無ければ null */
+function recordedIdOf(
+  site: PostingSiteId | null,
+  work: BackupMatchCandidate
+): string | null {
+  if (!site) return null;
+  const found = work.siteIds.find((entry) => entry.site === site);
+  return found && found.workId.trim() !== "" ? normalizeSiteWorkId(found.workId) : null;
+}
+
+/**
+ * 台帳にバックアップと同じサイトの**別の**作品IDが書いてあるか。
+ *
+ * 書いてあれば、題が同じでも本文が近くても**別の作品**である（IDは作品ごとに
+ * 1つ）。題の照合（`matchBackupToWorks`）と本文の一致率（`backupBodyMatch.ts`）の
+ * 両方がこの1か所で外す——片方だけで外すと、題では外した作品が本文で戻る。
+ */
+export function hasDifferentSiteId(
+  identity: BackupIdentity,
+  work: BackupMatchCandidate
+): boolean {
+  const backupId = identity.workId ? normalizeSiteWorkId(identity.workId) : null;
+  const recorded = recordedIdOf(identity.site, work);
+  return backupId !== null && recorded !== null && recorded !== backupId;
+}
+
 /** 短いほうが下限以上の長さで、長いほうに含まれるか */
 function overlaps(a: string, b: string): boolean {
   const [shorter, longer] = a.length <= b.length ? [a, b] : [b, a];
@@ -255,5 +290,7 @@ export function describeMatchBy(
       return "題が一致";
     case "partial":
       return "題の一部が一致";
+    case "body":
+      return "本文が近い";
   }
 }

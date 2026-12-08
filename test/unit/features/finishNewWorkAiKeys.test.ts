@@ -7,9 +7,9 @@ import {
   AiReachabilityStore,
   aiGrayReasonFor,
 } from "../../../src/core/aiReachability";
-import { reportAiCallFailure } from "../../../src/core/suiteAiSignals";
+import { reportAiCallFailure, reportStepStopped } from "../../../src/core/suiteAiSignals";
 import type { AIRegistry } from "../../../src/ai/registry";
-import type { AIProvider } from "../../../src/ai/types";
+import { AIError, type AIProvider } from "../../../src/ai/types";
 
 /**
  * 支援機能全工程実行で、AI の鍵が使えなかったとき（設計書6.120.7。校正のまとめ
@@ -385,5 +385,88 @@ describe("終わりのまとめ", () => {
     await run(fakeAi([]));
 
     expect(state.report).toContain("| 一括抽出 | 走りませんでした（Claude の鍵が使えないため） |");
+  });
+});
+
+describe("残高切れ・回数の上限で機能が止まったとき（設計書6.120.7）", () => {
+  test("数チャンク通ったあとの残高切れは、紙に「途中で止まりました…ここまでの指摘 N件」。ボタンは出さない", async () => {
+    commandBehavior["novelai.checkTypos"] = async () => {
+      reportStepStopped("typo", new AIError("残高", "insufficient_credit"), "Claude");
+      return undefined;
+    };
+
+    await run(fakeAi([]), {
+      remaining: { 誤字脱字: 3 },
+      rerun: async () => undefined,
+    });
+
+    expect(state.report).toContain(
+      "| 誤字脱字 | 途中で止まりました（Claude の残高が足りないため）。ここまでの指摘 3件 |"
+    );
+    expect(state.report).not.toContain("| 誤字脱字 | できました");
+    expect(state.report).toContain("合わせて 3件です。");
+    expect(warned[0]).toContain(
+      "誤字脱字は途中で止まりました（Claude の残高が足りないため）。ここまでの指摘 3件"
+    );
+    expect(warned[0]).toContain("請求画面");
+    expect(warnButtons[0]).toEqual([]);
+  });
+
+  test("1回きりの呼び出し（紹介文）が回数の上限で止まったら「走りませんでした」", async () => {
+    commandBehavior["novelai.generateWorkBlurb"] = async () => {
+      reportStepStopped("generate", new AIError("上限", "rate_limited"), "Claude", {
+        partial: false,
+      });
+      return undefined;
+    };
+
+    await run(fakeAi([]));
+
+    expect(state.report).toContain(
+      "| 作品紹介文 | 走りませんでした（Claude の回数の上限に達したため） |"
+    );
+  });
+
+  test("1回きりの呼び出し（章立て）で止まったら、パネルの前の残りを件数にしない", async () => {
+    commandBehavior["novelai.proposeChapters"] = async () => {
+      reportStepStopped("generate", new AIError("上限", "rate_limited"), "Claude", {
+        partial: false,
+      });
+      return undefined;
+    };
+
+    await run(fakeAi([]), { remaining: { 章立て: 2 } });
+
+    expect(state.report).toContain(
+      "| 章立て提案 | 走りませんでした（Claude の回数の上限に達したため） |"
+    );
+    expect(state.report).not.toContain("ここまでの指摘 2件");
+    expect(state.report).not.toContain("合わせて 2件");
+  });
+
+  test("止まった段のあとで作者が中止したら、残りの段は走らせない", async () => {
+    commandBehavior["novelai.checkTypos"] = async () => {
+      reportStepStopped("typo", new AIError("残高", "insufficient_credit"), "Claude");
+      return { kind: "cancelled" };
+    };
+
+    await run(fakeAi([]), { remaining: { 誤字脱字: 1 } });
+
+    expect(calls).toContain("novelai.checkTypos");
+    expect(calls).not.toContain("novelai.checkProofread");
+    expect(state.report).toContain("| 誤字脱字 | 途中で止まりました（Claude の残高が足りないため）。ここまでの指摘 1件 |");
+    expect(state.report).toContain("| 推敲 | 走らせていません（途中で中止したため） |");
+  });
+
+  test("時間切れ1つでは今までどおり", async () => {
+    commandBehavior["novelai.checkTypos"] = async () => {
+      reportStepStopped("typo", new AIError("時間切れ", "timeout"), "Claude");
+      return undefined;
+    };
+
+    await run(fakeAi([]), { remaining: { 誤字脱字: 1 } });
+
+    expect(state.report).toContain("| 誤字脱字 | できました（指摘 1件） |");
+    expect(state.report).not.toContain("止まりました");
   });
 });
