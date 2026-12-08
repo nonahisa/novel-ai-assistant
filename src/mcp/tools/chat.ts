@@ -46,6 +46,11 @@ import {
   workChatOverviewFocus,
   workChatReaderBlocks,
 } from "../../core/workChatMaterials";
+import type { HelpData } from "../../core/helpMaterials";
+import { contextSizeForPrompt } from "../../core/contextSize";
+import { OUTPUT_RESERVE_TOKENS } from "../../ai/contextGuard";
+import { HELP_FAQ } from "../../core/data/helpFaq";
+import { CHANGELOG_FEATURES } from "../../core/data/changelogFeatures";
 import { readerReactionChatBlockFromLedger } from "../../core/readerAdviceChat";
 import {
   classifyChatContext,
@@ -238,7 +243,48 @@ export interface ChatFeatureGuideReport {
   procedure?: string;
   /** 束の字数 */
   chars: number;
+  /**
+   * よくある質問・新しくできることの当たり（設計書6.27.9。製品も `相談: よくある質問 …` を残す）。
+   * `hit` は下限を通った項があったか（あれば話題を創作の相談に倒さない）
+   */
+  help: {
+    hit: boolean;
+    /** 渡したよくある質問の見出し */
+    faq: string[];
+    /** よくある質問の段の字数（見出しを含む） */
+    faqChars: number;
+    /** 渡した新しくできること（「版：頭の20字」） */
+    features: string[];
+    /** 新しくできることの段の字数（見出しを含む） */
+    featureChars: number;
+  };
 }
+
+/** 相談の num_ctx の下限（2026-12-08 までの固定の既定。短い相談はこれまでと同じ値で撃つ） */
+export const MCP_CHAT_MIN_NUM_CTX = 16384;
+
+/**
+ * 相談を手元の Ollama で撃つときの num_ctx（呼び手が numCtx を渡さないとき）。
+ *
+ * **送る字数から決める**（2026-12-08。設計書6.27.9）。固定の 16384 では、長い相談（よくある質問・
+ * 新しくできることを足すと約2万字）が、出力の見込み（`OUTPUT_RESERVE_TOKENS`）と合わせて収まらない。
+ * 式は製品の相談と同じ `contextSizeForPrompt`。字/トークンは当て推量（0.7。多めに見積もる側）——
+ * 作者の機械の実測の台帳は MCP からは読まないので、台帳の空いた製品と同じ値になる。
+ * モデルの上限は MCP では引かないので、上で押さえない。下限は以前の固定値
+ */
+export function mcpChatNumCtx(promptChars: number): number {
+  return Math.max(
+    MCP_CHAT_MIN_NUM_CTX,
+    contextSizeForPrompt({
+      promptChars,
+      outputTokens: OUTPUT_RESERVE_TOKENS,
+      contextWindow: Number.MAX_SAFE_INTEGER,
+    })
+  );
+}
+
+/** よくある質問と新しくできることの写し（MCP の束は相談のためにあるので、静的に読む） */
+const MCP_HELP_DATA: HelpData = { faq: HELP_FAQ, features: CHANGELOG_FEATURES };
 
 export interface ChatPromptResult {
   promptVersion: string;
@@ -662,13 +708,16 @@ export function chatPrompt(
   */
   // 材料は撃った作品のモードに合わせる（作者の裁定 2026-11-06）。編集用の写しなら編集者向けの目次と順路
   const guideMode = readWorkFolderMode(input.folder) === "editor" ? "editor" : "author";
+  // よくある質問と新しくできることの写しも、製品と同じ関数で選ぶ（設計書6.27.9）。MCP の束は
+  // 相談のためにあるので、写しは静的に読む（`chatPrompt` は同期のまま）
   const guide =
     input.featureIndex === false
       ? undefined
-      : workChatFeatureGuide(input.question, history, guideMode);
+      : workChatFeatureGuide(input.question, history, guideMode, MCP_HELP_DATA);
   const base = buildWorkChatSystemPrompt({
     featureIndex: guide?.featureIndex ?? false,
     paid: input.paid,
+    helpMaterials: (guide?.help.text.length ?? 0) > 0,
   });
   const systemPrompt = joinWorkChatSystemPrompt(base, blocks);
 
@@ -714,6 +763,7 @@ export function chatPrompt(
       history: history.slice(-WORK_CHAT_HISTORY_TURNS),
       question: input.question,
       ...(guide ? { featureGuide: guide.text } : {}),
+      ...(guide?.help.text ? { helpMaterials: guide.help.text } : {}),
       ...(readerReminder ? { readerReminder } : {}),
     }),
     reference,
@@ -725,6 +775,13 @@ export function chatPrompt(
           selected: guide.selected,
           ...(guide.procedure ? { procedure: guide.procedure } : {}),
           chars: guide.text.length,
+          help: {
+            hit: guide.help.hit,
+            faq: guide.help.faq,
+            faqChars: guide.help.faqChars,
+            features: guide.help.features,
+            featureChars: guide.help.featureChars,
+          },
         }
       : null,
     diagnoses: report,
@@ -1066,7 +1123,7 @@ export async function chatRun(given: ChatRunInput): Promise<ChatRunResult> {
       systemPrompt: prompt.systemPrompt,
       userPrompt,
       schema: prompt.schema,
-      numCtx: input.numCtx ?? 16384,
+      numCtx: input.numCtx ?? mcpChatNumCtx(prompt.systemPrompt.length + userPrompt.length),
       temperature,
       allowRemote: input.allowRemote,
       timeoutMs: timeoutMsOf(input.timeoutSeconds),

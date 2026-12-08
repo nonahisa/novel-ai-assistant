@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vitest";
 import { workChatFeatureGuide } from "../../../src/core/workChatMaterials";
+import { HELP_FAQ } from "../../../src/core/data/helpFaq";
+import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
+
+// 製品と同じく、よくある質問の写しも渡して判定する（当たりが作品の中身の問いを操作へ寄せないか）
+const HELP = { faq: HELP_FAQ, features: CHANGELOG_FEATURES };
 
 /**
  * 作品の中身を訊く相談に、使い方の目次（約4KB）を付けない（P-21、2026-10-01）。
@@ -16,7 +21,7 @@ describe("作品の中身を訊く問いには目次を付けない", () => {
     "この作品の主人公の口調はどんな感じですか",
     "第200話あたりでユニィは何をしていましたか",
   ])("%s", (question) => {
-    const guide = workChatFeatureGuide(question, []);
+    const guide = workChatFeatureGuide(question, [], undefined, HELP);
     expect(guide.topic).toBe("craft");
     expect(guide.featureIndex).toBe(false);
     expect(guide.selected).toEqual([]);
@@ -31,7 +36,7 @@ describe("使い方を訊く問いには、今までどおり目次を付ける"
     "設定資料の抽出はどうやって動かしますか",
     "ルビを振りたい",
   ])("%s", (question) => {
-    const guide = workChatFeatureGuide(question, []);
+    const guide = workChatFeatureGuide(question, [], undefined, HELP);
     expect(guide.featureIndex).toBe(true);
   });
 });

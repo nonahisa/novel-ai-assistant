@@ -169,7 +169,11 @@ import { closeTruncatedJson } from "../core/truncatedResponse";
 //       道順の例から実在の操作名を外した（写されると、関係の無い項目が光る）
 // 3.40: 起動できる機能の札の名前「応募先をAIに提案してもらう」を「応募先のAI提案」へ（命令の題を
 //       名詞の形にした改名。作者の答え 2026-11-30）
-export const WORK_CHAT_VERSION = "3.40";
+// 3.41: 使い方の問いに、よくある質問と CHANGELOG の「新しくできること」から当たった項を末尾へ足す
+//       （作者の決定 2026-12-08。測りで 0/10 だった）。足した回だけ、使い方の節へ「先に見る・目次に
+//       無くても在る・資料の名前を出さない・更新を勧めない」の行を足す。当たった問いは創作の相談と
+//       判定しない（目次も渡す）。創作の相談で当たりが無い回の文は1字も変わらない
+export const WORK_CHAT_VERSION = "3.41";
 
 /**
  * 作者自身の読者タイプを推し量るための頼み（設計書6.101。作者の裁定
@@ -470,12 +474,28 @@ const FEATURE_GUIDE_SECTION_TEMPLATE = `【この拡張機能の使い方を聞�
   取り込み方を聞かれたときだけ**案内し、聞かれないのに自分から勧めないこと
 - 作品の内容について聞かれているときは、この目次に触れないこと`;
 
+/**
+ * よくある質問・新しくできることを末尾に渡した回だけ、使い方の節へ足す行（3.41。設計書6.27.9）。
+ *
+ * - **先に見る**：表示の意味・直した不具合・欄の使い方は、目次と説明には無く、ここにしか無い
+ *   （2026-12-08 の測りで 0/10 だった問いの要点は、ほぼここにあった）
+ * - **目次に無くても在る**：節の上の「目次に無い機能は存在しません」と食い違わせない。語り手の印や
+ *   「同期を確かめています…」の表示は画面の欄で、メニューの操作ではないので目次に無い
+ * - **前置きと更新の勧めを書かせない**：指示の言葉は答えに返ってくる。写しは製品に入っているので、
+ *   作者が使っている版はそこに書かれた版より新しく、「更新してください」は要らない
+ */
+const HELP_MATERIALS_LINES = `- 末尾に【製品の使い方のよくある質問】や【版ごとに新しくできたこと】があるときは、使い方の問いにはそれを先に見て答えること。
+  そこに書いてある機能・表示・欄は、目次に無くても在ります
+- その資料の名前を答えに出さないこと（「よくある質問によると」のような前置きは要りません）。
+  いま使っている拡張機能は、そこに書いてある版より新しいので、更新を勧めないこと`;
+
 /** 使い方の節。料金の一文だけが有料・無料で替わる（有料の回はこれまでと1字も変わらない） */
-function featureGuideSection(paid: boolean): string {
-  return FEATURE_GUIDE_SECTION_TEMPLATE.replace(
+function featureGuideSection(paid: boolean, helpMaterials: boolean): string {
+  const section = FEATURE_GUIDE_SECTION_TEMPLATE.replace(
     "{{PRICE_NOTE}}",
     paid ? PAID_NOTE_LINE : FREE_NOTE_LINE
   );
+  return helpMaterials ? `${section}\n${HELP_MATERIALS_LINES}` : section;
 }
 
 /**
@@ -567,13 +587,18 @@ export function buildWorkChatSystemPrompt(options?: {
    * 分からないときに「無料」へ倒さない（6.49.4 と同じ守り）
    */
   paid?: boolean;
+  /**
+   * 末尾によくある質問・新しくできることを渡す回か（`core/helpMaterials.ts`）。既定は渡さない。
+   * 渡す回だけ、使い方の節へ2行足す（渡さない回の文は1字も変えない）
+   */
+  helpMaterials?: boolean;
 }): string {
   const sections = [SYSTEM_PROMPT_HEAD];
   // 目次を渡さない回は、使い方の節の代わりに主な機能の短い一覧を置く（3.31）。
   // 目次を渡す回は1文字も変えない（目次そのものが全部の機能の一覧なので）
   sections.push(
     options?.featureIndex !== false
-      ? featureGuideSection(options?.paid !== false)
+      ? featureGuideSection(options?.paid !== false, options?.helpMaterials === true)
       : FEATURE_SHORTLIST_SECTION
   );
   sections.push(SYSTEM_PROMPT_TAIL);
@@ -641,6 +666,11 @@ export interface WorkChatInput {
    * 作品の相談では触れないよう、プロンプトで釘を刺している。
    */
   featureGuide?: string;
+  /**
+   * 問いに当たったよくある質問と新しくできること（`core/helpMaterials.ts` の `selectHelpMaterials`。
+   * 見出しつき）。当たりの無い回は渡さない——**創作の相談の本文は1字も変えない**
+   */
+  helpMaterials?: string;
   /**
    * 読者の話をしている回に、問いの直前へ置く読者の要点
    * （`core/workChatMaterials.ts` の `workChatReaderBlocks` が返す `reminder`）。
@@ -741,6 +771,11 @@ export function buildWorkChatPrompt(input: WorkChatInput): string {
       "【この拡張機能の操作の目次と、関係しそうな説明（使い方を聞かれたときだけ使う参考資料）】\n" +
         input.featureGuide.trim()
     );
+  }
+  // よくある質問・新しくできることは目次のあと（いちばん末尾）。目次と同じく、問いより前に
+  // 長い資料があると作品の話でも使い方の説明を始めるので、末尾に置く。見出しは材料の側が持つ
+  if (input.helpMaterials?.trim()) {
+    blocks.push(input.helpMaterials.trim());
   }
 
   return blocks.join("\n\n");

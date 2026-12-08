@@ -161,6 +161,7 @@ import {
   workChatReaderBlocks,
   readerAimChatLogLine,
 } from "../core/workChatMaterials";
+import { loadHelpData, type HelpData } from "../core/helpMaterials";
 import { readAim, type ReaderAim } from "../core/targetSheetDoc";
 import { readTargetSheetState } from "./targetSheet";
 import {
@@ -958,9 +959,24 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    * 話題は追い質問（「それはどこ？」）だと直前の発言が持っているので、
    * 作者の最後の発言も選ぶ材料にする。**AIは呼ばない**（字面の照合だけ）。
    */
-  private featureGuideFor(question: string) {
+  private featureGuideFor(question: string, help: HelpData | null) {
     // 組み方は core（MCP の相談も同じものを通る。`core/workChatMaterials.ts`）
-    return workChatFeatureGuide(question, this.history);
+    return workChatFeatureGuide(question, this.history, undefined, help);
+  }
+
+  /**
+   * よくある質問と新しくできることの写し（設計書6.27.9）。相談を送るときだけ読む
+   * （起動のときに10万字を読ませない）。**読めなくても相談は止めない**——今までどおりの材料で送る
+   */
+  private async helpDataForChat(): Promise<HelpData | null> {
+    try {
+      return await loadHelpData();
+    } catch (error: unknown) {
+      logFailure("相談: よくある質問の写しを読めませんでした", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
   }
 
   /**
@@ -972,8 +988,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   }
 
   /** 当たった手順書きの鍵だけ（AIに接続できなかった道で使う） */
-  private procedureKeyFor(question: string): string | undefined {
-    return this.featureGuideFor(question).procedureKey;
+  private procedureKeyFor(question: string, help: HelpData | null): string | undefined {
+    return this.featureGuideFor(question, help).procedureKey;
   }
 
   private tourOffer(
@@ -1195,9 +1211,11 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
      * 相談に使うAIが有料か。**無料のAIに「料金がかかる」と添えさせない**
      * （P-21 v3.32。手元の Ollama で「料金がかかります」と答えた。設計書6.27.9）
      */
-    paid: boolean
+    paid: boolean,
+    /** よくある質問・新しくできることを末尾に渡す回か（使い方の節へ2行足す。P-21 v3.41） */
+    helpMaterials: boolean
   ): Promise<{ systemPrompt: string; readerReminder?: string }> {
-    const base = buildWorkChatSystemPrompt({ featureIndex, paid });
+    const base = buildWorkChatSystemPrompt({ featureIndex, paid, helpMaterials });
     const blocks: string[] = [];
     // システムプロンプトではなく、問いの直前（ユーザープロンプト側）へ置く要点
     let readerReminder: string | undefined;
@@ -2041,6 +2059,10 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       return;
     }
 
+    // よくある質問の写し。AIに届かない道（下の手順の誘い）でも話題の判定に使うので、先に読む
+    // ——道ごとに材料が違うと、同じ問いで誘いが出る・出ないが割れる
+    const help = await this.helpDataForChat();
+
     /*
       **繋がるかを、費用の確認より先に確かめる**（設計書6.51）。
 
@@ -2074,7 +2096,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         "AIに接続できないため、相談を送りませんでした。" +
           "AIを起動してから、もう一度お試しください。",
         undefined,
-        this.tourOffer(this.procedureKeyFor(question))
+        this.tourOffer(this.procedureKeyFor(question, help))
       );
       return;
     }
@@ -2143,8 +2165,17 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       // 全文を毎回渡していたが、機能を足すたびに伸びて6,169字になっていた。
       // 話題は追い質問（「それはどこ？」）だと直前の発言が持っているので、
       // 作者の最後の発言も選ぶ材料にする
-      const guide = this.featureGuideFor(question);
+      const guide = this.featureGuideFor(question, help);
       procedureKey = guide.procedureKey;
+      // よくある質問・新しくできることも何を渡したかを残す（答えが外れたとき、項が届いていたかを見る）
+      if (guide.help.hit) {
+        logStep(
+          `相談: よくある質問 ${guide.help.faqChars}字` +
+            (guide.help.faq.length > 0 ? ` / ${guide.help.faq.join("、")}` : "") +
+            ` / 新しくできること ${guide.help.featureChars}字` +
+            (guide.help.features.length > 0 ? ` / ${guide.help.features.join("、")}` : "")
+        );
+      }
       // 実行ボタンを話題で照らすときの材料（下の `relatedChatRun`）。
       // 履歴へ今回の質問を積む前に取っておく
       const earlierAuthorTurns = this.lastAuthorTurns();
@@ -2175,7 +2206,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         context?.work,
         withFeatureIndex,
         question,
-        resolved.provider.isPaid
+        resolved.provider.isPaid,
+        guide.help.text.length > 0
       );
 
       // **上限と、その出どころを一度に取る。** 切り詰められたときの案内は
@@ -2215,6 +2247,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
             featureIndex: withFeatureIndex,
             // 料金の一文も同じ組み方にする（違えると、その字数が方針に数えられる）
             paid: resolved.provider.isPaid,
+            // よくある質問の行も同じ（違えると、その2行が方針に数えられる）
+            helpMaterials: guide.help.text.length > 0,
           }).length
       );
 
@@ -2239,6 +2273,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
           history: this.history.slice(-HISTORY_TURNS),
           question,
           featureGuide: guide.text,
+          ...(guide.help.text ? { helpMaterials: guide.help.text } : {}),
           ...(readerReminder ? { readerReminder } : {}),
         });
         const historyChars = this.history
@@ -2293,6 +2328,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
                 ),
                 履歴: historyChars,
                 目次と説明: guide.text.length,
+                よくある質問: guide.help.faqChars,
+                新しくできること: guide.help.featureChars,
                 人物名: referenceChars(CHARACTER_NAMES_HEADING),
               }),
               // **方針だけは userPrompt の外**（システムプロンプト側）。

@@ -212,6 +212,10 @@ describe("画面に出す文のキーは、OS に合わせる部品を通す", (
     for (const file of sourceFiles(path.join(root, "src"))) {
       const rel = path.relative(root, file).split(path.sep).join("/");
       if (rel === "src/core/keyLabels.ts") continue; // 規則そのもの
+      // よくある質問の写し（台本が作る。手で直さない）。画面には出さず、相談の AI へ渡す材料で、
+      // 項の文がもう「Ctrl + Shift + P（Mac は Cmd + Shift + P）」のように両方を書いている（設計書6.27.9）
+      // CHANGELOG の「新しくできること」の写しも同じ（CHANGELOG の字のまま。台本が作る）
+      if (rel === "src/core/data/helpFaq.ts" || rel === "src/core/data/changelogFeatures.ts") continue;
       const text = readFileSync(file, "utf8");
       const lines = codeLines(text);
       let inExtraGuide = false;
