@@ -718,6 +718,98 @@ describe("検知より前の控えと、検知のあとの控え（3回目のレ
   });
 });
 
+describe("提案パネルの［適用］から編集者の提案を採る道（4回目のレビュー）", () => {
+  const SENTENCE = "　兄が来て、姉が笑った。";
+
+  test("同じ行の「兄→姉」のあと、2つ目の「姉」への提案を提案パネルの［適用］で採っても、前の「姉」へ当てずに理由を出す", async () => {
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    const brother = findingAt(SENTENCE, 1, "兄", "姉");
+    await seed(work, [brother], [proposalAt("q", 1, "姉", "姉", "姉さん")]);
+    const panel = await openMemo(work);
+    await pressFix(brother.id);
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+
+    // 提案パネルに並んだ提案の行（台帳の番号を持つ）
+    const filePath = (await import("node:path")).join(work.folderPath, "本文", "003.txt");
+    panel.showResults(work, [
+      {
+        filePath,
+        chunkHash: "",
+        line: 1,
+        original: "姉",
+        target: "姉",
+        suggestion: "姉さん",
+        reason: "呼び方",
+        confidence: "high",
+      },
+    ]);
+    await settle();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const internal = panel as any;
+    internal.activate("誤字脱字");
+    const item = (
+      internal.items as Array<{
+        id: string;
+        target: string;
+        status: string;
+        statusDetail?: string;
+        proposalId?: string;
+        proposalTime?: string;
+      }>
+    ).find((row) => row.target === "姉")!;
+    item.proposalId = "q";
+    item.proposalTime = "2026-12-08T01:00:00.000Z";
+
+    await internal.handleMessage({ type: "apply", id: item.id });
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+    expect(item.status).toBe("failed");
+    expect(item.statusDetail).toContain("重なる");
+  });
+
+  test("時刻の無い提案でも、原文が在るときの照合は飛ばさない（acceptProposal を直に）", async () => {
+    text = `${SENTENCE}\n`;
+    const work = newWork();
+    const brother = findingAt(SENTENCE, 1, "兄", "姉");
+    await seed(work, [brother], [proposalAt("q", 1, "姉", "姉", "姉さん")]);
+    await openMemo(work);
+    await pressFix(brother.id);
+
+    const { acceptProposal } = await import("../../../src/features/reviewProposals");
+    const outcome = await acceptProposal(work, {
+      id: "q",
+      file: FILE,
+      line: 1,
+      original: "姉",
+      target: "姉",
+      suggestion: "姉さん",
+    });
+    expect(outcome.ok).toBe(false);
+    expect(outcome.reason).toContain("重なる");
+    expect(text).toBe("　姉が来て、姉が笑った。\n");
+  });
+
+  test("時刻の無い提案は、原文が消えたときに控えから写さない", async () => {
+    const work = newWork();
+    await seed(work, [], [editorProposal("p1", "姉", "兄")]);
+    await openMemo(work);
+    await pressAccept("p1");
+    expect(text).toBe("　兄ががそう言った。\n　夜が明けた。\n");
+
+    const { acceptProposal } = await import("../../../src/features/reviewProposals");
+    const outcome = await acceptProposal(work, {
+      id: "p2",
+      file: FILE,
+      line: 1,
+      original: LINE,
+      target: "がが",
+      suggestion: "が",
+    });
+    expect(outcome.ok).toBe(false);
+    expect(text).toBe("　兄ががそう言った。\n　夜が明けた。\n");
+  });
+});
+
 describe("書き込みが通らなかったとき", () => {
   test("［採る］の書き込みが断られたら控えない（あとで作者が手で同じ字にしても、写さない）", async () => {
     const work = newWork();

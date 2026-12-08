@@ -455,6 +455,11 @@ export interface ProposalViewItem {
    */
   proposalId?: string;
   /**
+   * 編集部の提案を出した時刻（台帳の `time`）。採るとき `acceptProposal` へ渡し、同じ行の
+   * 控えをたどる起点にする（設計書6.96.5）。無ければ行を作った時刻（`detectedAt`）を渡す
+   */
+  proposalTime?: string;
+  /**
    * 数日残す置き場（設計書6.96）での番号。**置き場から戻したものだけが持つ。**
    *
    * 検知が出した指摘の番号は `チャンク:行:並び` なので、置き場の番号は
@@ -4167,6 +4172,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         original: item.original,
         target: item.target,
         suggestion: "",
+        time: item.proposalTime ?? item.detectedAt,
       });
       this.markStatus(
         id,
@@ -4208,6 +4214,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         original: item.original,
         target: item.target,
         suggestion: item.suggestion,
+        // 同じ行の控えをたどる起点（6.96.5）。台帳の時刻が無ければ行を作った時刻
+        time: item.proposalTime ?? item.detectedAt,
       });
       if (!outcome.ok) {
         this.markStatus(id, "failed", outcome.reason);

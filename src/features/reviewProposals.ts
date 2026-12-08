@@ -751,8 +751,9 @@ export async function acceptProposal(
   */
   // 起点は出した時刻。余裕つき（編集者のパソコンの時計のずれ）・余裕なしの両方で引く
   const journalQuery = { original: proposal.original, target: proposal.target, line };
-  if (located.kind === "originalMissing") {
-    // 原文が消えた：写せたら写した原文で当てる
+  // 原文が消えた：写せたら写した原文で当てる。時刻の無い提案は写さない（どの控えから
+  // たどってよいか決められない。写さなければ「本文が変わった」で断るだけで、原稿は壊れない）
+  if (located.kind === "originalMissing" && proposal.time !== undefined) {
     const carried = carryAroundDetection(
       sessionLineEdits,
       absolute,
@@ -767,11 +768,11 @@ export async function acceptProposal(
     if (carried.kind === "carried") {
       located = locateProposal(file.text, { ...proposal, original: carried.original });
     }
-  } else if (located.kind === "found" && proposal.time !== undefined) {
+  } else if (located.kind === "found") {
     /*
       原文はまだ在る：同じ行の前に同じ句ができて、当たる所が前へずれたなら当てない。
-      届いた時刻の分からない提案は引かない（届く前の控えで偽の「重なり」を出さない。
-      読めない時刻は `carry` が引かない）
+      時刻の無い提案も飛ばさず、絞らずに引く（届く前の控えで偽の「重なり」が出ても、
+      断る側なので原稿は壊れない。2026-12-09 4回目のレビュー）。読めない時刻は `carry` が引かない
     */
     const checked = carryAroundDetection(
       sessionLineEdits,
