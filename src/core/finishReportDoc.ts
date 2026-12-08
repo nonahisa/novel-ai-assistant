@@ -18,7 +18,11 @@
 
 import type { FinishRunSummary, FinishStepResult } from "./finishNewWork";
 import { markdownTableCell } from "./markdownTableCell";
-import { describeAiNotRun, describeAiNotRunResult } from "./proofreadingSuite";
+import {
+  countOfStoppedSteps,
+  describeAiNotRun,
+  describeAiNotRunResult,
+} from "./proofreadingSuite";
 
 /** 結果の1枚の題（生成文書の種類名。ファイル名の前置きにもなる） */
 export const FINISH_REPORT_KIND = "ひと通り仕上げました";
@@ -43,7 +47,9 @@ export function describeFinishReport(summary: FinishRunSummary): string {
     step.notRun ? [{ label: step.label, ...step.notRun }] : []
   );
   if (notRun.length > 0) {
-    lines.push("## 走らなかった段", "");
+    // 途中で止まった段（止まるまでの指摘がある）が混ざるときは、見出しでもそう言う
+    const partial = notRun.some((item) => (item.count ?? 0) > 0);
+    lines.push(partial ? "## 走らなかった段・途中で止まった段" : "## 走らなかった段", "");
     for (const line of describeAiNotRun(notRun)) lines.push(`- ${line}`);
     lines.push("");
   }
@@ -62,9 +68,12 @@ export function describeFinishReport(summary: FinishRunSummary): string {
   const counted = summary.done.filter(
     (step) => !step.failed && !step.skipped && step.count !== undefined
   );
-  const total = counted.reduce((sum, step) => sum + (step.count ?? 0), 0);
+  // 途中で止まった段の、止まるまでの指摘も数える（設計書6.120.7。パネルに出ている）
+  const stopped = countOfStoppedSteps(notRun);
+  const total =
+    counted.reduce((sum, step) => sum + (step.count ?? 0), 0) + stopped.total;
   lines.push("", "## 溜まった指摘", "");
-  if (counted.length === 0) {
+  if (counted.length === 0 && stopped.counted === 0) {
     // 数える段が1つも走っていないのに「0件」と書くと、
     // 「調べたが何も無かった」と読める
     lines.push("指摘を数える段は走りませんでした。");

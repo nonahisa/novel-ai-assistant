@@ -3,6 +3,7 @@ import type { WorkEntry } from "../models/types";
 import { withProgress } from "../views/progress";
 import { openGeneratedMarkdown } from "../views/openDocument";
 import { logFailure, logStep, useLogFile } from "../core/logger";
+import { isAiGrayReason } from "../core/suiteAiSignals";
 import {
   describeRunCancelledStep,
   describeRunEnd,
@@ -340,12 +341,25 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
         // 段は実行前の確認で止まると「取りやめ」を返すが、作者が止めたのでは
         // ないので全工程を止めない。件数も並べない。残りの段は走らせる
         if (blocked) {
+          /*
+            **残高切れ・回数の上限・読み込めないで止まった段は、件数を残す**
+            （設計書6.120.7。校正のまとめ実行と同じ）。止まるまでの指摘は機能が
+            提案パネルへ出しており、本物である。鍵の段は件数を持たない
+          */
+          // 1回きりの呼び出しで止まった（`during` が偽）なら、パネルの残りは前の
+          // 実行のものなので数えない（章立ては分類を持つ）
+          const count =
+            isAiGrayReason(blocked.reason) || !blocked.during
+              ? undefined
+              : countOf(step, deps).count;
           const item: FinishNotRun = {
             id: step.id,
             label: step.label,
             reason: blocked.reason,
             aiName: blocked.aiName ?? aiName,
             during: blocked.during,
+            ...(count !== undefined ? { count } : {}),
+            ...(blocked.next ? { next: blocked.next } : {}),
           };
           notRun.push(item);
           done.push({ label: step.label, notRun: item });
@@ -353,6 +367,23 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
           logStep(
             describeAiNotRunLog(FINISH_LOG_LABEL, index + 1, steps.length, step.label, item)
           );
+          /*
+            **止まった理由は送り始めてから届くので、そのあと作者が中止することがある**
+            （校正のまとめ実行と同じ）。中止なら残りの段は走らせない。ただし鍵の段は
+            実行前の確認で止まると「取りやめ」を返すので、全工程は止めない（上の説明）
+          */
+          if (!isAiGrayReason(blocked.reason) && outcomeKindOf(outcome) === "cancelled") {
+            stoppedAt = index + 1;
+            logStep(
+              describeRunCancelledStep({
+                runLabel: FINISH_LOG_LABEL,
+                done: index + 1,
+                total: steps.length,
+                label: step.label,
+              })
+            );
+            return;
+          }
           continue;
         }
 

@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
@@ -773,6 +774,9 @@ export async function checkTypos(
             // なるので、そこまで待つと、その間に次のチャンクを送ってしまう
             if (e instanceof AIError && isFatalProviderFailure(e.kind)) {
               fatalStop = true;
+              // まとめ実行の段なら「途中で止まった」と渡す（設計書6.120.7）。
+              // 待って通った 429 はここへ来ない（`callWithRateLimitWait` が返す）
+              reportStepStopped("typo", e, resolved.provider.displayName);
             } else if (e instanceof AIError && isConnectivityFailure(e.kind)) {
               consecutiveConnectivityFailures++;
               if (consecutiveConnectivityFailures >= CONNECTIVITY_FAILURE_LIMIT) {

@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
@@ -506,6 +507,12 @@ export async function checkDeviations(
           if (error instanceof AIError && error.kind === "aborted") {
             return undefined;
           }
+          /*
+            まとめ実行・全工程実行の段なら、止まった理由を渡す（設計書6.120.7）。
+            この機能は落ちた話を飛ばして次へ進むので、1話でも残高切れ・回数の上限・
+            読み込めないで落ちれば、その段は走り切っていない
+          */
+          reportStepStopped("deviation", error, provider.displayName);
           failedChunks++;
           log.failure("プロット逸脱検知", {
             話: episode.label,

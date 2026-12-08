@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -212,6 +213,11 @@ export async function generateWorkBlurb(
           meta: { feature: "blurb", workFolder: work.folderPath },
         });
       } catch (error) {
+        // 全工程実行の段なら、止まった理由を渡す（設計書6.120.7）。1回きりの
+        // 呼び出しなので、何も出る前に止まった（「走りませんでした」）
+        reportStepStopped("generate", error, resolved?.provider.displayName, {
+          partial: false,
+        });
         reportAIError("作品紹介文の生成", error);
         return undefined;
       }
@@ -370,6 +376,10 @@ export async function generateCatchphrases(
             signal: controller.signal,
           });
         } catch (error) {
+          // 全工程実行の段なら、止まった理由を渡す（設計書6.120.7。1回きりの呼び出し）
+          reportStepStopped("generate", error, resolved?.provider.displayName, {
+            partial: false,
+          });
           reportAIError("キャッチコピーの生成", error);
           return undefined;
         }

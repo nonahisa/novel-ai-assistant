@@ -1,4 +1,5 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import { AIRegistry, ensureConfigured } from "../ai/registry";
@@ -164,6 +165,11 @@ export async function checkOpening(
   const generated = await generateOpeningCheck(work, resolved, material, "冒頭を診断しています");
   if (generated.kind === "cancelled") return CHECK_CANCELLED;
   if (generated.kind === "failed") {
+    // まとめ実行・全工程実行の段なら、止まった理由を渡す（設計書6.120.7。
+    // 1回きりの呼び出しなので、何も出る前に止まった）
+    reportStepStopped("generate", generated.error, resolved.provider.displayName, {
+      partial: false,
+    });
     reportAIError("冒頭診断", generated.error);
     // **AIの失敗は「止めた」ではない**（設計書6.80）。まとめ実行は次の検知へ
     // 進んでよい——レート上限も接続の失敗も、次の機能では起きないことがある

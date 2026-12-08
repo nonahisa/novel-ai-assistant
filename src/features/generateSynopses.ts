@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -385,6 +386,13 @@ export async function generateSynopses(
             });
           }
         } catch (error) {
+          /*
+            全工程実行の段なら、止まった理由を渡す（設計書6.120.7）。この機能は
+            失敗した話を飛ばして次の話へ進むので、1話でも残高切れ・回数の上限・
+            読み込めないで落ちれば、その段は走り切っていない（1話でも作れれば
+            「できました」と返すため、渡さないと走り切ったように見える）
+          */
+          reportStepStopped("generate", error, resolved.provider.displayName);
           const message =
             error instanceof AIError
               ? `${error.message} ${recoveryForAIError(error)}`
