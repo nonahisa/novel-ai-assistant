@@ -11,14 +11,28 @@ import {
 } from "../core/runLog";
 import {
   FINISH_PREREQUISITES,
+  FINISH_RUN_LABEL,
+  FINISH_STEPS,
   buildFinishConfirm,
   describeFinishHalted,
+  describeFinishNotRunNotice,
   describeFinishStep,
   planFinish,
   stepsToRun,
+  type FinishNotRun,
   type FinishStep,
+  type FinishStepId,
   type FinishStepResult,
 } from "../core/finishNewWork";
+import {
+  announceAiNotRun,
+  askAboutAiBlocks,
+  forgetSkippedAiRun,
+  offerSkippedAiRerun,
+  runInQuietAiStep,
+  trackSuiteRun,
+  type SuiteAiDeps,
+} from "./suiteAiRun";
 // 結果の紙（Markdown）だけは別のファイルにある。**確認のダイアログと
 // 同じ置き場にすると、記号の混入を見張る検査からファイルごと外れる**
 import {
@@ -26,6 +40,10 @@ import {
   describeFinishReport,
 } from "../core/finishReportDoc";
 import {
+  describeAiBlockedBeforeRun,
+  describeAiBlockedLog,
+  describeAiNotRunLog,
+  describeSuiteRetryQuestion,
   outcomeKindOf,
   outcomeNotesOf,
   outcomeReasonOf,
@@ -85,7 +103,7 @@ interface FinishWorkRef {
  * **画面に出す題（`withProgress` の見出し）と同じ文字にする。** 別の
  * 言い回しにすると、作者が見た画面とログの行が結びつかない。
  */
-const FINISH_LOG_LABEL = "支援機能全工程実行";
+const FINISH_LOG_LABEL = FINISH_RUN_LABEL;
 
 export interface FinishNewWorkDeps {
   /** その分類で、提案パネルにまだ手を付けていない件数（設計書6.37.3） */
@@ -97,27 +115,65 @@ export interface FinishNewWorkDeps {
    * 止まっている）ときに黙って走り始めるほうが困る。
    */
   estimate?(steps: readonly FinishStep[]): Promise<SuiteEstimate | undefined>;
+  /**
+   * AI が使えるかの確かめと、使えなかったときの受け口（設計書6.120.7。校正の
+   * まとめ実行と同じ部品）。無ければ確かめない（試験・今までの呼び方）
+   */
+  readonly ai?: SuiteAiDeps<FinishStepId>;
+  /**
+   * 走らなかった段だけを走らせ直すときの段（作者の頼み 2026-12-06 を全工程実行にも）。
+   * あれば、ほかの段は走らせず、確認の見出しを「さっき走らなかった…を走らせますか。」にする
+   */
+  readonly retryIds?: readonly FinishStepId[];
+  /**
+   * 終わりの知らせの［鍵を直して、走らなかった分だけ走らせる］で呼ぶ。
+   * 無ければそのボタンを出さない
+   */
+  readonly rerun?: (ids: readonly FinishStepId[]) => Promise<void>;
+}
+
+/** 走らなかった分の覚えの、この操作の印（`suiteAiRun.ts`） */
+const SKIPPED_KIND = "finish";
+
+/**
+ * 鍵を登録し直したあと、直前の全工程実行で走らなかった段があれば、一度だけ
+ * 走らせ直しを訊く（設計書6.120.7。校正のまとめ実行と同じ部品・同じ覚え）。
+ * 覚えが校正のまとめ実行のものなら何もしない（窓を2つ続けて出さない）
+ */
+export async function offerSkippedFinishRerun(
+  ai: Pick<SuiteAiDeps<FinishStepId>, "check">,
+  rerun: (work: WorkEntry, ids: readonly FinishStepId[]) => Promise<void>
+): Promise<void> {
+  await offerSkippedAiRerun(
+    SKIPPED_KIND,
+    ai,
+    (ids) => FINISH_STEPS.filter((step) => ids.includes(step.id)),
+    (work, ids) => rerun(work, ids)
+  );
 }
 
 export async function runFinishNewWork(
   work: WorkEntry,
   deps: FinishNewWorkDeps
 ): Promise<void> {
+  // 最中は走らせ直しを訊かない（`offerSkippedFinishRerun`）。窓が重なるため
+  await trackSuiteRun(() => runFinish(work, deps));
+}
+
+async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void> {
   /*
     **何を飛ばすかは、走り始める前に決める。** 確認の紙に「飛ばす段」を
     並べるためでもあるし、途中で数え直すと、直前の段が作ったものを見て
     「既にあるから飛ばす」と判断してしまう。
   */
   const present = await collectPresentPrerequisites(work, FINISH_PREREQUISITES);
-  const plan = planFinish(present);
-  const steps = stepsToRun(plan);
+  const retryIds = deps.retryIds;
+  // 走らせ直しなら、走らなかった段だけを並べる（ほかの段の「飛ばす」も言わない）
+  let plan = planFinish(present).filter(
+    (entry) => !retryIds || retryIds.includes(entry.step.id)
+  );
 
-  const confirm = buildFinishConfirm({
-    workTitle: work.title,
-    plan,
-    estimate: steps.length > 0 ? await deps.estimate?.(steps) : undefined,
-  });
-  if (!confirm) {
+  if (stepsToRun(plan).length === 0) {
     // 走らせる段が1つも無い（すべて既にある）。黙って終わらない
     void vscode.window.showInformationMessage(
       `${work.title} は、走らせる段がありませんでした（必要なものはすべて揃っています）。`
@@ -125,12 +181,63 @@ export async function runFinishNewWork(
     return;
   }
 
-  const answer = await vscode.window.showInformationMessage(
-    confirm.message,
-    { modal: true, detail: confirm.detail },
-    "実行"
-  );
-  if (answer !== "実行") return;
+  /** 始める前の確かめで AI が使えず、［使える分だけ走らせる］で外した段 */
+  let preBlocked: FinishNotRun[] = [];
+  /*
+    **確認の前に、段ごとの AI に届くか・鍵が通るかを確かめ直す**（設計書6.120.7。
+    校正のまとめ実行と同じ）。使えない段があれば、同じ確認の窓に「走りません」と
+    書き、［鍵を直す］［使える分だけ走らせる］［やめる］から選ばせる。確かめは
+    モデルの一覧を読むだけで、文章は送らない（料金は出ない）
+  */
+  for (;;) {
+    const running = stepsToRun(plan);
+    const aiSteps = running.filter((step) => step.usesAI);
+    const blocks = deps.ai && aiSteps.length > 0 ? await deps.ai.check(aiSteps) : [];
+    const blockedIds = new Set<string>(blocks.map((block) => block.id));
+    const runnablePlan = plan.filter((entry) => !blockedIds.has(entry.step.id));
+    const runnable = stepsToRun(runnablePlan);
+    const confirm = buildFinishConfirm({
+      workTitle: work.title,
+      plan: runnablePlan,
+      estimate: runnable.length > 0 ? await deps.estimate?.(runnable) : undefined,
+    });
+    const title = retryIds
+      ? describeSuiteRetryQuestion(running.map((step) => step.label))
+      : (confirm?.message ?? `${work.title} を、ひと通り仕上げます。`);
+
+    if (blocks.length === 0) {
+      const answer = await vscode.window.showInformationMessage(
+        title,
+        { modal: true, detail: confirm?.detail ?? "" },
+        "実行"
+      );
+      if (answer !== "実行") return;
+      break;
+    }
+
+    const blockedNotes: FinishNotRun[] = blocks.flatMap((block) => {
+      const step = running.find((candidate) => candidate.id === block.id);
+      return step
+        ? [{ id: step.id, label: step.label, reason: block.reason, aiName: block.aiName }]
+        : [];
+    });
+    const choice = await askAboutAiBlocks({
+      ai: deps.ai,
+      blocks,
+      message: `${title}\n${describeAiBlockedBeforeRun(blockedNotes)}`,
+      detail: confirm?.detail ?? "",
+      canRunRest: runnable.length > 0,
+    });
+    // 直した・起こしたら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
+    if (choice === "again") continue;
+    if (choice === "cancel") return;
+    preBlocked = blockedNotes;
+    plan = runnablePlan;
+    break;
+  }
+  const steps = stepsToRun(plan);
+  // 新しい全工程実行を始めたので、前の「走らなかった分」の覚えは捨てる
+  forgetSkippedAiRun();
 
   const ref: FinishWorkRef = { type: "work", work };
   /*
@@ -200,6 +307,13 @@ export async function runFinishNewWork(
         `飛ばしました（${entry.skipReason}）`
     );
   }
+  /** AI が使えずに走らなかった段（終わりの知らせと、鍵を直したあとの走らせ直し） */
+  const notRun: FinishNotRun[] = [...preBlocked];
+  // 始める前の確かめで外した段も、紙の同じ表に理由つきで載せる
+  for (const item of preBlocked) {
+    done.push({ label: item.label, notRun: item });
+    logStep(describeAiBlockedLog(FINISH_LOG_LABEL, item));
+  }
   /** 中止で走らせなかった段の、先頭の位置。走り切ったら -1 */
   let stoppedAt = -1;
 
@@ -210,27 +324,49 @@ export async function runFinishNewWork(
           message: describeFinishStep(index + 1, steps.length, step.label),
         });
 
-        let outcome: unknown;
-        try {
-          outcome = await vscode.commands.executeCommand(
-            step.command,
-            ref,
-            runOptions
+        /*
+          **段のあいだだけ、AI が使えない知らせを出さずに受け取る**（設計書6.120.7。
+          校正のまとめ実行と同じ部品）。1.14.0 までは関所・実行前の確認の知らせを
+          作者が閉じると、命令の包みが何も返さず「走り切った」扱いになり、紙に
+          提案パネルの残りが件数として並んだ
+        */
+        const { outcome, threw, thrown, blocked, aiName } = await runInQuietAiStep(
+          deps.ai,
+          step,
+          () => vscode.commands.executeCommand(step.command, ref, runOptions)
+        );
+
+        // **AI が使えなかったなら、戻り値より先にそれを見る。** 資料やあらすじの
+        // 段は実行前の確認で止まると「取りやめ」を返すが、作者が止めたのでは
+        // ないので全工程を止めない。件数も並べない。残りの段は走らせる
+        if (blocked) {
+          const item: FinishNotRun = {
+            id: step.id,
+            label: step.label,
+            reason: blocked.reason,
+            aiName: blocked.aiName ?? aiName,
+            during: blocked.during,
+          };
+          notRun.push(item);
+          done.push({ label: step.label, notRun: item });
+          useLogFile(work.folderPath);
+          logStep(
+            describeAiNotRunLog(FINISH_LOG_LABEL, index + 1, steps.length, step.label, item)
           );
-        } catch (error) {
+          continue;
+        }
+
+        if (threw) {
           // **例外で内訳ごと失わない。** ここで抜けると、それまでに走った
           // 段の結果も作者へ伝わらないまま終わる。
           // **記録の直前に書き先を向ける**（この作品の決まり）
+          const detail = thrown instanceof Error ? thrown.message : String(thrown);
           useLogFile(work.folderPath);
           logFailure("ひと通り仕上げる", {
             段: step.label,
-            詳細: error instanceof Error ? error.message : String(error),
+            詳細: detail,
           });
-          noteStep(
-            index,
-            { label: step.label, failed: true },
-            error instanceof Error ? error.message : String(error)
-          );
+          noteStep(index, { label: step.label, failed: true }, detail);
           continue;
         }
 
@@ -288,7 +424,31 @@ export async function runFinishNewWork(
     // **終わったことを、紙以外にも残す。** 紙は閉じれば無くなるので、
     // 「いつ終わって、何段できたのか」を1行で残す
     useLogFile(work.folderPath);
-    logStep(describeRunEnd({ runLabel: FINISH_LOG_LABEL, done, remaining }));
+    // 走らなかった段は「できました」に数えない（段ごとの行に理由を残してある）
+    logStep(
+      describeRunEnd({
+        runLabel: FINISH_LOG_LABEL,
+        done: done.filter((step) => !step.notRun),
+        remaining,
+      })
+    );
+    /*
+      **AI が使えずに走らなかった段があれば、警告の知らせに理由と
+      ［鍵を直して、走らなかった分だけ走らせる］を出す**（設計書6.120.7。校正の
+      まとめ実行と同じ部品）。紙はボタンを持てないので、知らせを別に出す。
+      押すのは待たない。鍵の失敗・未設定の段は、鍵を登録し直したときに一度だけ
+      訊くために覚える（走らなかった段が無ければ覚えを消すだけ）
+    */
+    await announceAiNotRun({
+      kind: SKIPPED_KIND,
+      work,
+      message: describeFinishNotRunNotice(notRun),
+      notRun,
+      ai: deps.ai,
+      rerun: deps.rerun,
+      label: FINISH_LOG_LABEL,
+    });
+    // 走らなかった段だけでも紙は出す（「1段も実行せずに」と言うと理由が消える）
     if (done.length === 0) {
       void vscode.window.showInformationMessage(describeFinishHalted(summary));
     } else {
@@ -324,7 +484,7 @@ function countOf(step: FinishStep, deps: FinishNewWorkDeps): FinishStepResult {
  * **校正の段の割当は `proofreadingSuite.ts` が持っている**ので、ここには
  * 校正以外だけを書く（同じ表を2つ持つと、片方だけ古くなる）。
  */
-const ASSIGNED_FEATURE: Record<string, AssignableFeature> = {
+export const FINISH_ASSIGNED_FEATURE: Record<string, AssignableFeature> = {
   // **校正の段ぶんは、校正のまとめ実行が持つ表をそのまま広げる。**
   // 同じ表を2つ持つと、割当を足したときに片方だけ古くなる
   ...PROOFREADING_ASSIGNED_FEATURE,
@@ -354,7 +514,7 @@ export async function collectFinishEstimate(
     work,
     registry,
     steps
-      .map((step) => ASSIGNED_FEATURE[step.id])
+      .map((step) => FINISH_ASSIGNED_FEATURE[step.id])
       .filter((feature): feature is AssignableFeature => Boolean(feature))
   );
 }

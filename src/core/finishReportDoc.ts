@@ -18,6 +18,7 @@
 
 import type { FinishRunSummary, FinishStepResult } from "./finishNewWork";
 import { markdownTableCell } from "./markdownTableCell";
+import { describeAiNotRun, describeAiNotRunResult } from "./proofreadingSuite";
 
 /** 結果の1枚の題（生成文書の種類名。ファイル名の前置きにもなる） */
 export const FINISH_REPORT_KIND = "ひと通り仕上げました";
@@ -31,12 +32,23 @@ export const FINISH_REPORT_KIND = "ひと通り仕上げました";
  * 中身の半分**である。
  */
 export function describeFinishReport(summary: FinishRunSummary): string {
-  const lines: string[] = [
-    `# ${FINISH_REPORT_KIND}：${summary.workTitle}`,
-    "",
-    "| 段 | 結果 |",
-    "| --- | --- |",
-  ];
+  const lines: string[] = [`# ${FINISH_REPORT_KIND}：${summary.workTitle}`, ""];
+
+  /*
+    **AI が使えずに走らなかった段を、表より先に書く**（設計書6.120.7）。表の中だけに
+    置くと、上から「できました」を読んで閉じたときに見落とす。1.14.0 までは件数つきの
+    「できました」が並び、作者にはその段が動いたように見えた
+  */
+  const notRun = summary.done.flatMap((step) =>
+    step.notRun ? [{ label: step.label, ...step.notRun }] : []
+  );
+  if (notRun.length > 0) {
+    lines.push("## 走らなかった段", "");
+    for (const line of describeAiNotRun(notRun)) lines.push(`- ${line}`);
+    lines.push("");
+  }
+
+  lines.push("| 段 | 結果 |", "| --- | --- |");
 
   for (const step of summary.done) {
     lines.push(`| ${markdownTableCell(step.label)} | ${markdownTableCell(resultOf(step))} |`);
@@ -86,6 +98,8 @@ export function describeFinishReport(summary: FinishRunSummary): string {
 
 /** 表の1行に入れる、その段の結果 */
 function resultOf(step: FinishStepResult): string {
+  // 走らなかった段は件数を持たない（`FinishStepResult.notRun` の説明）
+  if (step.notRun) return describeAiNotRunResult(step.notRun);
   if (step.skipped) {
     return step.reason ? `飛ばしました（${step.reason}）` : "飛ばしました";
   }
