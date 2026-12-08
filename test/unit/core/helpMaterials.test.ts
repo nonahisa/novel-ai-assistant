@@ -121,7 +121,41 @@ describe("創作の相談（台の C）には何も足さない", () => {
   });
 });
 
+describe("創作の相談を、道具に頼む形に変えたとき", () => {
+  // 作品の相談の言い回しの「〜してもらえますか」は、製品に触れている印にしない
+  test.each([
+    "主人公と親友がどちらも「僕」なので、読者に語り手を分かってもらえますか",
+    "登場人物が増えてきました。読者に名前を覚えてもらえるでしょうか",
+    "この伏線で読者に納得してもらえますか",
+    "書き出しのコツを教えてもらえますか",
+  ])("%s", (question) => {
+    const after = guideOf(question, DATA);
+    expect(after.help.hit).toBe(false);
+    expect(after.text).toBe(guideOf(question, null).text);
+  });
+
+  /*
+    **「AI」の語が入ると、創作の相談でも当たる**（いまの動き。2026-12-08）。
+    「AIに見てもらえますか」は、製品の機能で見るのか、相談の AI に読んでほしいのかを字面で分けられない。
+    言い換えの問い（台の B1・B5）が「AI」だけを手がかりに当たっているので、ここを絞ると B が外れる。
+    足した材料の見出しと使い方の節で「作品の相談には使わない」と伝えている
+  */
+  test.each([
+    ["C1", "主人公と親友がどちらも「僕」なので、読者が地の文の語り手を見失わないか心配です。AIに見てもらえますか"],
+    ["C3", "港町から北の砦まで徒歩で三日という設定です。道中の場面が退屈でないか、AIに見てもらえますか"],
+  ])("%s＋AI：当たる（いまの動き）", (_id, question) => {
+    expect(guideOf(question, DATA).help.hit).toBe(true);
+  });
+});
+
 describe("当たりの無い問い・写しの無い回", () => {
+  test("写しは相談を送るときに読み込める（拡張機能は動的 import）", async () => {
+    const { loadHelpData } = await import("../../../src/core/helpMaterials");
+    const data = await loadHelpData();
+    expect(data.faq.length).toBe(HELP_FAQ.length);
+    expect(data.features.length).toBe(CHANGELOG_FEATURES.length);
+  });
+
   test("写しを読めなかった回（null）は、今までどおりの材料", () => {
     const question = TABLE.B[0].q;
     const guide = guideOf(question, null);

@@ -107,7 +107,7 @@ const PRODUCT_CUES: readonly string[] = [
   "Gemini",
   "ChatGPT",
   "Claude",
-  "さくら",
+  // 「さくら」は入れない（人物名に多い。さくらのAI は「AI」で拾える）
   // 動く場所
   "VS Code",
   "VSCode",
@@ -148,10 +148,14 @@ const PRODUCT_CUES: readonly string[] = [
 /**
  * 道具に頼む形（「見てもらえますか」「直してくれる」）。創作の相談は「どう書けばいいか」と
  * 自分のことを訊き、道具に「〜してもらえるか」とは訊かない。
+ * **動詞を道具の仕事に絞る**——「読者に分かってもらえますか」「納得してもらえるでしょうか」は
+ * 作品の相談の言い回しなので拾わない。
  * 「機能」を道具の意味で使う形は `chatTopic.ts` の FEATURE_ASKING_PATTERNS と同じ考え。
  */
 const PRODUCT_REQUEST_PATTERNS: readonly RegExp[] = [
-  /[てで](もらえ|くれ)(ます|る|ない)/,
+  // 「教えてもらえますか」「チェックしてもらえますか」は書き方の相談でも使うので入れない。
+  // 「見てもらえますか」は作品を見せる頼みにも使うが、それだけでは当たらない（項との近さの下限が要る）
+  /(見|見つけ|直し|探し|調べ|確かめ)て(もらえ|くれ)(ます|る|ない)/,
   /機能(は|って|が|も)(ある|あり|無|な[いく]|欲し|ほし)/,
   /(する|できる|くれる|という|って|みたいな|ような)機能/,
 ];
@@ -377,7 +381,12 @@ export function selectHelpMaterials(input: {
     何も渡せなかった回でも、問いは使い方の問いなので、話題を創作の相談に倒さない
     （倒すと目次まで落ちる）
   */
-  const hit = faqScored.length > 0 || featureScored.length > 0;
+  //
+  // 新しくできることの薄い当たり（下限 6〜10点）だけでは当たりにしない。項が短く、道具の語
+  // （「AI」など）を含む創作の相談でも6点に届くことがあり、それだけで話題を変えると目次まで付く
+  const hit =
+    faqScored.length > 0 || featureScored.some((entry) => entry.score >= HELP_MIN_SCORE);
+  if (!hit) return NO_HELP;
 
   const blocks: string[] = [];
   let faqChars = 0;
@@ -392,7 +401,7 @@ export function selectHelpMaterials(input: {
     featureChars = block.length;
     blocks.push(block);
   }
-  if (blocks.length === 0) return { ...NO_HELP, hit };
+  if (blocks.length === 0) return { ...NO_HELP, hit: true };
   return {
     text: blocks.join("\n\n"),
     faq: faqPicked.map((entry) => entry.doc.title),
