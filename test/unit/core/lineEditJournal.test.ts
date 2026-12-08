@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   JOURNAL_SINCE_SLACK_MS,
   LineEditJournal,
+  carryAroundDetection,
   carryStoredFinding,
   locateFindingsCarrying,
 } from "../../../src/core/lineEditJournal";
@@ -209,6 +210,32 @@ describe("時刻の余裕・元の形への戻り・読めない時刻（2回目
       "姉は来た。姉は言う。\n"
     );
     expect(carried).toEqual({ kind: "none" });
+  });
+
+  it("検知より前の控えから始まる鎖が「元の形に戻る」で解けても、検知のあとの控えで重なるなら断る（3回目のレビュー）", () => {
+    // 10:03 兄→姉 → 検知は「姉は来た。姉は言う。」を読み、1つ目の「姉は」を 10:05 に書く → 10:10 姉→兄（戻す）
+    const journal = brotherToSister();
+    journal.record(FILE, 1, "姉は来た。姉は言う。", { at: 0, removed: "姉", inserted: "兄" }, Date.parse("2026-12-09T10:10:00.000Z"));
+    const finding = stored("姉は", "2026-12-09T10:05:00.000Z");
+    const text = `${SENTENCE}\n`;
+    // 原文はまだ在る（2つ目の句）ので、原文が在るときの照合として引く
+    expect(carryAroundDetection(journal, FILE, { ...finding, line: 1 }, finding.time, text, true)).toEqual({
+      kind: "broken",
+      line: 1,
+    });
+  });
+
+  it("余裕つきと余裕なしの結果が食い違えば、原文が在るときは断り、消えたときは写さない", () => {
+    // 余裕つきでは 10:03 の控えで写せ、余裕なし（10:05 から）では控えが無い
+    const late = new LineEditJournal();
+    late.record(FILE, 1, LINE, { at: 1, removed: "姉", inserted: "兄" }, Date.parse("2026-12-09T10:03:00.000Z"));
+    const time = "2026-12-09T10:05:00.000Z";
+    const text = "　兄ががそう言った。\n";
+    expect(carryAroundDetection(late, FILE, { ...gaga, line: 1 }, time, text, false)).toEqual({ kind: "none" });
+    expect(carryAroundDetection(late, FILE, { ...gaga, line: 1 }, time, text, true)).toEqual({
+      kind: "broken",
+      line: 1,
+    });
   });
 
   it("写して当てたあと、同じ行の直しを全部戻して元の形に戻ったら、重なりと言わない", () => {

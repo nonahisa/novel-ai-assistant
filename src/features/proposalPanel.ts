@@ -56,7 +56,7 @@ import {
 } from "../core/findingApply";
 import {
   SAME_LINE_OVERLAP_REASON,
-  journalSince,
+  carryAroundDetection,
   sessionLineEdits,
 } from "../core/lineEditJournal";
 import {
@@ -1895,15 +1895,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             （設計書6.96.5）。編集者の提案の［採る］・取り込みの［直す］は、この一覧の
             写し直し（`carrySameLineFindings`）を通らないので、控えから写す
           */
-          const carried = sessionLineEdits.carry(
+          const carried = carryAroundDetection(
+            sessionLineEdits,
             row.filePath,
-            {
-              original: row.original,
-              target: row.target,
-              line: row.line,
-              since: journalSince(row.detectedAt),
-            },
-            text
+            { original: row.original, target: row.target, line: row.line },
+            row.detectedAt,
+            text,
+            false
           );
           if (carried.kind === "carried") {
             if (!row.findingId) {
@@ -4246,17 +4244,18 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
       たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
     */
-    // 検知（行を作った）時刻から余裕を引いた時刻より後の控えだけ（`JOURNAL_SINCE_SLACK_MS`）
-    const detectedAt = journalSince(item.detectedAt);
-    const journalQuery = {
-      original: item.original,
-      target: item.target,
-      line: item.line,
-      since: detectedAt,
-    };
+    // 起点は検知（行を作った）時刻。余裕つき・余裕なしの両方で引く（`carryAroundDetection`）
+    const journalQuery = { original: item.original, target: item.target, line: item.line };
     if (applied.kind === "originalMissing") {
       // 原文が消えた：写せたら写した原文で当てる。置き場から戻した行は、ディスクの元の原文のまま来る
-      const carried = sessionLineEdits.carry(item.filePath, journalQuery, file.text);
+      const carried = carryAroundDetection(
+        sessionLineEdits,
+        item.filePath,
+        journalQuery,
+        item.detectedAt,
+        file.text,
+        false
+      );
       if (carried.kind === "carried") {
         const retried = applyFindingToText(file.text, { ...item, original: carried.original });
         if (retried.kind === "applied") {
@@ -4267,13 +4266,20 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
         return;
       }
-    } else if (applied.kind === "applied" && detectedAt !== undefined) {
+    } else if (applied.kind === "applied" && item.detectedAt !== undefined) {
       /*
         原文はまだ在る：検知より後に同じ行を書き換えていて、当たる所が前へずれたなら止める。
-        検知した時刻の分からない行（検知したばかりの行）は引かない——検知より前の控えを
-        たどると、偽の「重なり」で正しい指摘を止めてしまう
+        検知した時刻の分からない行は引かない——検知より前の控えをたどると、偽の「重なり」で
+        正しい指摘を止めてしまう
       */
-      const checked = sessionLineEdits.carry(item.filePath, journalQuery, file.text);
+      const checked = carryAroundDetection(
+        sessionLineEdits,
+        item.filePath,
+        journalQuery,
+        item.detectedAt,
+        file.text,
+        true
+      );
       if (checked.kind === "broken") {
         this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
         return;

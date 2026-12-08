@@ -39,7 +39,11 @@ import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { notifyDone } from "../views/notify";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
-import { SAME_LINE_OVERLAP_REASON, journalSince, sessionLineEdits } from "../core/lineEditJournal";
+import {
+  SAME_LINE_OVERLAP_REASON,
+  carryAroundDetection,
+  sessionLineEdits,
+} from "../core/lineEditJournal";
 import { scanWork } from "../core/scanner";
 import { describeLockRange } from "../core/editingRepo";
 import { activeTabFileUri } from "./manuscriptTab";
@@ -745,24 +749,39 @@ export async function acceptProposal(
     計算だけ。番号は原文を含まずに作るので（`proposalId`）、採否の行も送り返しも届いた
     提案と噛み合う
   */
-  // 出した時刻から余裕を引く（編集者のパソコンの時計のずれ。`JOURNAL_SINCE_SLACK_MS`）
-  const since = journalSince(proposal.time);
-  const journalQuery = { original: proposal.original, target: proposal.target, line, since };
+  // 起点は出した時刻。余裕つき（編集者のパソコンの時計のずれ）・余裕なしの両方で引く
+  const journalQuery = { original: proposal.original, target: proposal.target, line };
   if (located.kind === "originalMissing") {
     // 原文が消えた：写せたら写した原文で当てる
-    const carried = sessionLineEdits.carry(absolute, journalQuery, file.text);
+    const carried = carryAroundDetection(
+      sessionLineEdits,
+      absolute,
+      journalQuery,
+      proposal.time,
+      file.text,
+      false
+    );
     if (carried.kind === "broken") {
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
     if (carried.kind === "carried") {
       located = locateProposal(file.text, { ...proposal, original: carried.original });
     }
-  } else if (located.kind === "found" && since !== undefined && !Number.isNaN(since)) {
+  } else if (located.kind === "found" && proposal.time !== undefined) {
     /*
       原文はまだ在る：同じ行の前に同じ句ができて、当たる所が前へずれたなら当てない。
-      届いた時刻の分からない提案は引かない（届く前の控えで偽の「重なり」を出さない）
+      届いた時刻の分からない提案は引かない（届く前の控えで偽の「重なり」を出さない。
+      読めない時刻は `carry` が引かない）
     */
-    if (sessionLineEdits.carry(absolute, journalQuery, file.text).kind === "broken") {
+    const checked = carryAroundDetection(
+      sessionLineEdits,
+      absolute,
+      journalQuery,
+      proposal.time,
+      file.text,
+      true
+    );
+    if (checked.kind === "broken") {
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
   }

@@ -292,9 +292,55 @@ export function carryStoredFinding(
   finding: Pick<Finding, "original" | "target" | "hintLine" | "time">,
   text: string
 ): SameLineCarry {
-  const since = journalSince(finding.time);
-  const base = { original: finding.original, target: finding.target, since };
-  const atHint = journal.carry(file, { ...base, line: finding.hintLine }, text);
+  const base = { original: finding.original, target: finding.target };
+  // 置き場の指摘を写し直すのは、原文が消えたときだけ（`locateFindingsCarrying`・取り込み）
+  const atHint = carryAroundDetection(journal, file, { ...base, line: finding.hintLine }, finding.time, text, false);
   if (atHint.kind !== "none") return atHint;
-  return journal.carry(file, base, text);
+  return carryAroundDetection(journal, file, base, finding.time, text, false);
+}
+
+/**
+ * 指摘・提案の時刻を起点に控えを引く（設計書6.96.5）。**時刻のある呼び手はみなここを通す。**
+ *
+ * 起点を2つ取って両方で引く：余裕つき（`journalSince`。検知を書き終えるまでの間に当てた
+ * 書き換えを落とさないため）と、余裕なし（記録の時刻そのもの）。余裕つきだけだと、検知より
+ * 前の控えから鎖が始まり、「元の形に戻ったら追い直す」で解けて、検知が指していたのと別の句へ
+ * 当たることがある（「兄は来た。姉は言う。」で 10:03 兄→姉・10:05 に1つ目の「姉は」を検知・
+ * 10:10 に戻す → 2つ目の「姉」へ当たっていた。2026-12-09 3回目のレビュー）。
+ *
+ * - どちらかが重なり（`broken`）なら重なり
+ * - 両方が同じ結果ならその結果
+ * - 食い違えば、原文が在るときの照合（`originalPresent`）では重なり（断る）、原文が消えた
+ *   ときの写しでは `none`（写さない）
+ *
+ * @param time 指摘の検知・提案を出した時刻（ISO 8601）。無ければ絞らずに1回だけ引く
+ * @param originalPresent 原文がいつもの照らしで本文に見つかったか
+ */
+export function carryAroundDetection(
+  journal: LineEditJournal,
+  file: string,
+  finding: { original: string; target: string; line?: number },
+  time: string | undefined,
+  text: string,
+  originalPresent: boolean
+): SameLineCarry {
+  if (time === undefined) return journal.carry(file, finding, text);
+  const withSlack = journal.carry(file, { ...finding, since: journalSince(time) }, text);
+  const exact = journal.carry(file, { ...finding, since: Date.parse(time) }, text);
+  if (withSlack.kind === "broken") return withSlack;
+  if (exact.kind === "broken") return exact;
+  if (sameCarry(withSlack, exact)) return withSlack;
+  if (!originalPresent) return { kind: "none" };
+  const line =
+    finding.line ??
+    (withSlack.kind === "carried" ? withSlack.line : exact.kind === "carried" ? exact.line : undefined);
+  // 行の分からない食い違いは決めない（当てる側の照らしに任せず、写しもしない）
+  return line === undefined ? { kind: "none" } : { kind: "broken", line };
+}
+
+function sameCarry(a: SameLineCarry, b: SameLineCarry): boolean {
+  if (a.kind !== b.kind) return false;
+  if (a.kind === "carried" && b.kind === "carried") return a.original === b.original && a.line === b.line;
+  if (a.kind === "broken" && b.kind === "broken") return a.line === b.line;
+  return true;
 }

@@ -679,6 +679,45 @@ describe("検知したばかりの提案パネルの行も、ほかの道の書�
   });
 });
 
+describe("検知より前の控えと、検知のあとの控え（3回目のレビュー）", () => {
+  test("10:03 兄→姉 → 10:05 に1つ目の「姉は」を検知 → 10:10 兄→姉を戻す → ［直す］は2つ目へ当てずに断る", async () => {
+    const SENTENCE = "兄は来た。姉は言う。";
+    text = `${SENTENCE}\n`;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-12-09T10:00:00.000Z"));
+      const work = newWork();
+      const brother = { ...findingAt(SENTENCE, 1, "兄", "姉"), time: "2026-12-09T09:59:00.000Z" };
+      await seed(work, [brother], []);
+      await openMemo(work);
+
+      vi.setSystemTime(new Date("2026-12-09T10:03:00.000Z"));
+      await pressFix(brother.id);
+      expect(text).toBe("姉は来た。姉は言う。\n");
+
+      // 検知は書き換えのあとの本文を読み、1つ目の「姉は」を指して 10:05 に書いた
+      vi.setSystemTime(new Date("2026-12-09T10:05:00.000Z"));
+      const first = {
+        ...findingAt("姉は", 1, "姉", "姉さん"),
+        id: "f_first",
+        time: "2026-12-09T10:05:00.000Z",
+      };
+      await new FindingStore(work).record([first]);
+
+      vi.setSystemTime(new Date("2026-12-09T10:10:00.000Z"));
+      receive?.({ type: "undoFix" });
+      await settle();
+      expect(text).toBe(`${SENTENCE}\n`);
+
+      await pressFix(first.id);
+      expect(text).toBe(`${SENTENCE}\n`);
+      expect(warnings().join("\n")).toContain("重なる");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("書き込みが通らなかったとき", () => {
   test("［採る］の書き込みが断られたら控えない（あとで作者が手で同じ字にしても、写さない）", async () => {
     const work = newWork();

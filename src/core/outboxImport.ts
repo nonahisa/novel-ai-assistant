@@ -29,8 +29,8 @@ import { applyFindingToText } from "./findingApply";
 import {
   LineEditJournal,
   SAME_LINE_OVERLAP_REASON,
+  carryAroundDetection,
   carryStoredFinding,
-  journalSince,
 } from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
@@ -790,13 +790,15 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
       overlapped = true;
     }
   } else if (located.state === "pending" && text !== undefined) {
-    const since = journalSince(view.time) ?? Number.NaN;
     // 検知の時刻が読めない指摘は引かない（検知より前の控えで偽の「重なり」を出さない）
-    if (Number.isFinite(since)) {
-      const checked = journal.carry(
+    if (Number.isFinite(Date.parse(view.time))) {
+      const checked = carryAroundDetection(
+        journal,
         journalFile,
-        { original: view.original, target: view.target, line: located.line, since },
-        text
+        { original: view.original, target: view.target, line: located.line },
+        view.time,
+        text,
+        true
       );
       if (checked.kind === "broken") overlapped = true;
     }
