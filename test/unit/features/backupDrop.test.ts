@@ -48,9 +48,25 @@ const scannedByFolder = new Map<string, EpisodeFile[]>();
 /** 走査された作品フォルダー（IDで当たったら本文を読まないことを見る） */
 const scannedFolders: string[] = [];
 
+/**
+ * 走査が読んだバイトを添える作品（本物の `scanWork(work, { keepBytes: true })` と同じく、
+ * 鍵は話の `filePath`）。本文の一致率がそれを使い回し、読み直さないことを見る
+ */
+const scanBytesFolders = new Set<string>();
+
 vi.mock("../../../src/core/scanner", () => ({
-  scanWork: async (work: { folderPath: string }) => ({
+  scanWork: async (work: { folderPath: string }, options?: { keepBytes?: boolean }) => ({
     ...(scannedFolders.push(work.folderPath) ? {} : {}),
+    ...(options?.keepBytes && scanBytesFolders.has(work.folderPath)
+      ? {
+          bytes: new Map(
+            (scannedByFolder.get(work.folderPath) ?? []).map((episode) => [
+              episode.filePath,
+              disk.get(episode.filePath) ?? new Uint8Array(),
+            ])
+          ),
+        }
+      : {}),
     episodes: scannedByFolder.get(work.folderPath) ?? scanned,
     stats: {},
     manuscriptDir: MANUSCRIPT,
@@ -107,6 +123,8 @@ function narouZip(specs: Spec[] = SPECS, title = "眠りから覚めたら"): Ui
 }
 
 const disk = new Map<string, Uint8Array>();
+/** `workspace.fs.readFile` で読まれた道（読み直していないことを見る） */
+const readPaths: string[] = [];
 
 function put(file: string, text: string): void {
   disk.set(file, new TextEncoder().encode(text));
@@ -198,6 +216,8 @@ beforeEach(() => {
   scanned.length = 0;
   scannedByFolder.clear();
   scannedFolders.length = 0;
+  scanBytesFolders.clear();
+  readPaths.length = 0;
   modals.length = 0;
   executed.length = 0;
   quickPickItems = [];
@@ -207,6 +227,7 @@ beforeEach(() => {
   workspace.fs = {
     createDirectory: async () => undefined,
     readFile: async (uri: { fsPath: string }) => {
+      readPaths.push(uri.fsPath);
       const bytes = disk.get(uri.fsPath);
       if (!bytes) throw new FileSystemError(uri.fsPath, "FileNotFound");
       return bytes;
@@ -783,7 +804,8 @@ function putWorkEpisodes(work: WorkEntry, bodies: readonly string[]): void {
 /** カクヨムのバックアップ（作品IDが入っていない） */
 function kakuyomuZip(title: string, bodies: readonly string[]): Uint8Array {
   const entries: Record<string, Uint8Array> = {
-    "作品/about.txt": new TextEncoder().encode(`【タイトル】\n${title}\n`),
+    // 作品情報と見分けられる形（【タイトル】だけだと1話に数えられ、題も採られない）
+    "作品/about.txt": new TextEncoder().encode(`【タイトル】\n${title}\n\n【紹介文】\n試しの作品。\n`),
   };
   bodies.forEach((body, index) => {
     entries[`作品/episode_${String(index + 1).padStart(4, "0")}.txt`] =
@@ -852,6 +874,24 @@ describe("IDの無いバックアップを、本文の一致率でも照らす",
     expect(farItem?.description).toBeUndefined();
     // 「新しい作品として取り込む」が候補と同じ並びにある
     expect(quickPickItems.map((item) => item.label)).toContain("$(add) 新しい作品として取り込む");
+    // 走査がバイトを添えないときだけ、原稿を読む（下の件の対照）
+    expect(readPaths.some((read) => read.startsWith(paths.join(near.folderPath, "本文")))).toBe(true);
+  });
+
+  it("走査が読んだバイトを使い回し、比べるために原稿を読み直さない", async () => {
+    const typo = seededEpisodes("typo");
+    putWorkEpisodes(near, reviseLightly(typo));
+    scanBytesFolders.add(near.folderPath);
+
+    await receiveBackup(
+      { fileName: "kakuyomu.zip", bytes: kakuyomuZip("星待ちの夜まで", typo) },
+      { works: [near] }
+    );
+
+    expect(quickPickItems[0]?.work?.id).toBe(near.id);
+    expect(quickPickItems[0]?.description).toMatch(/^候補・本文の一致 \d+%$/);
+    const nearManuscript = paths.join(near.folderPath, "本文");
+    expect(readPaths.some((read) => read.startsWith(nearManuscript))).toBe(false);
   });
 
   it("候補を選んだら、足すものの確かめに一致率を添える（そこでも押すまで書かない）", async () => {
