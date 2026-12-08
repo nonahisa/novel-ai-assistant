@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
@@ -1286,6 +1287,8 @@ export async function checkContradictions(
             // **同じ失敗を積まない。** 環境側の失敗はどのチャンクでも同じに
             // なるので、1回目で止めて理由を1つだけ残す（作者のログで9件並んだ）
             if (error instanceof AIError && isFatalProviderFailure(error.kind)) {
+              // まとめ実行の段なら「途中で止まった」と渡す（設計書6.120.7）
+              reportStepStopped("contradiction", error, resolved?.provider.displayName);
               fatalFailure = `${rateLimitGiveUpNote(rateLimit)}${error.message} ${recoveryForAIError(error)}`.trim();
               log.step(`残りのチャンクは試しません: ${fatalFailure}`);
             }

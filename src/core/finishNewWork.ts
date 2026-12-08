@@ -389,11 +389,13 @@ export type FinishNotRun = SuiteNotRun<FinishStepId>;
 export interface FinishStepResult {
   readonly label: string;
   /**
-   * AI が使えずに走らなかった・途中で止まった（設計書6.120.7）。**件数は持たない**——
-   * 提案パネルの残りは前の実行の指摘なので、今回の結果として並べると、作者には
-   * その段が動いたように見える（1.14.0 まで実際にそうだった）
+   * AI が使えずに走らなかった・途中で止まった（設計書6.120.7）。**鍵の段は件数を
+   * 持たない**——提案パネルの残りは前の実行の指摘なので、今回の結果として並べると、
+   * 作者にはその段が動いたように見える（1.14.0 まで実際にそうだった）。
+   * 残高切れ・回数の上限・読み込めないで止まった段だけは、止まるまでの指摘の数を
+   * `notRun.count` に持つ（`count` の側には入れない。「できました」と読ませない）
    */
-  readonly notRun?: Pick<FinishNotRun, "reason" | "aiName" | "during">;
+  readonly notRun?: Pick<FinishNotRun, "reason" | "aiName" | "during" | "count" | "next">;
   /** 分類を持つ段だけ。そのあと提案パネルに残っていた件数 */
   readonly count?: number;
   /** 走ろうとして失敗した（件数は持たない。結果が出ていないため） */
