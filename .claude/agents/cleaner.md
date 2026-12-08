@@ -23,6 +23,7 @@ model: sonnet
 - 拡張機能の保管庫（`%APPDATA%\Code\User\globalStorage\nonahisa.novel-ai-assistant`）
 - 本体の `node_modules`・`.vscode-test`・`dist`・`release` の**最新の版**
 - ほかのセッションが使っている作業場（`gifted-colden-*` など、名前が `agent-` で始まらないもの）
+- 配布で使い回すワークツリー `C:\Users\nonah\Documents\nai-rel`（2026-12-06 作者の決定。スキル `release` の手順1）
 - 迷ったら消さずに報告する
 
 ## 片づける順
@@ -40,7 +41,7 @@ model: sonnet
    - `Get-CimInstance Win32_Process` のコマンド行で探す：`@vscode/test-web`・`vscode-test-web`（ブラウザ版の試験サーバー）、`.vscode-test\vscode-win32-x64-archive`（統合テストの VS Code）、`dist/mcp-server.mjs`（測定で起こした MCP サーバー）
    - 起動時刻が古く、どの作業にも使われていないものだけを止める。**作者の VS Code・Chrome・Edge の窓、Ollama、LM Studio は止めない**
    - 右の枠のサーバーは本体の道具（`preview_stop`）でしか止められないので、見つけたら本体に頼む
-4. **スクラッチパッドの一時の写し・台**（`%LOCALAPPDATA%\Temp\claude\C--Users-nonah-Documents-novel-ai-assistant\<セッション>\scratchpad\`）
+4. **スクラッチパッドの一時の写し・台**（`%LOCALAPPDATA%\Temp\claude\` の下。新しい形 `s\<番号>\scratchpad\` と、古い形 `C--Users-nonah-Documents-novel-ai-assistant\<セッション>\scratchpad\` の両方）
    - 本体が「測定は記録済み」と言ったものの作品の写し（`*/work/`、`r2/work` など）は消してよい。**測定の結果と台本（`out/`・`*.mjs`・`*.ts`・`*.log`）は、引継ぎ書が場所を指しているので残す**
    - 本文を含む写しは長く置かない（作者の原稿の複製なので）
 5. **Chrome のタブ**（作者の報告、2026-09-25「Chrome上にアップの痕跡がいくつも残ってたことがあった」）
