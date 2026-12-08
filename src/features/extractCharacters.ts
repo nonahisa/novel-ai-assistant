@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
 import type { FeatureRunResult } from "../core/proofreadingSuite";
@@ -1034,6 +1035,8 @@ export async function extractCharacters(
             })
           );
           if (e instanceof AIError && isFatalProviderFailure(e.kind)) {
+            // まとめ実行・全工程実行の段なら「途中で止まった」と渡す（設計書6.120.7）
+            reportStepStopped("extract", e, resolved.provider.displayName);
             done++;
             break;
           }

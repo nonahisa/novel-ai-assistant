@@ -1,7 +1,12 @@
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import type { AiGrayReason } from "../core/aiReachability";
-import { beginQuietAiStep, type AiBlockSignal } from "../core/suiteAiSignals";
+import {
+  beginQuietAiStep,
+  isAiGrayReason,
+  preferBlockSignal,
+  type AiBlockSignal,
+} from "../core/suiteAiSignals";
 import { logFailure, useLogFile } from "../core/logger";
 import {
   AI_BLOCK_CANCEL_BUTTON,
@@ -167,8 +172,10 @@ export async function runInQuietAiStep<Id extends string>(
     ? beginQuietAiStep({
         features: new Set(scope.features),
         providerIds: new Set(scope.providerIds),
+        // 鍵の失敗は、先に届いた残高切れ・回数の上限より優先する（鍵を直さないと
+        // 何をしても走らない。設計書6.120.7）
         onBlocked: (signal) => {
-          blocked ??= signal;
+          blocked = preferBlockSignal(blocked, signal);
         },
       })
     : undefined;
@@ -283,7 +290,16 @@ export async function announceAiNotRun<Id extends string>(input: {
   readonly label: string;
 }): Promise<void> {
   const { work, notRun, ai, rerun } = input;
-  const keyIds = notRun
+  /*
+    **ボタンと覚えは、灰色の理由（鍵・未設定・届かない）の段だけ。** 残高切れ・
+    回数の上限・モデルを読み込めないで止まった段は、鍵を直しても走らない。
+    ［鍵を直して…］を出したり、鍵を登録し直したときに訊いたりすると、押しても
+    また同じ所で止まる（設計書6.120.7）
+  */
+  const grayNotRun = notRun.flatMap((item) =>
+    isAiGrayReason(item.reason) ? [{ ...item, reason: item.reason }] : []
+  );
+  const keyIds = grayNotRun
     .filter((item) => item.reason !== "unreachable")
     .map((item) => item.id);
   const entry: SkippedAiRun | undefined =
@@ -293,12 +309,12 @@ export async function announceAiNotRun<Id extends string>(input: {
   lastSkipped = entry;
 
   if (notRun.length === 0) return;
-  if (!rerun) {
+  if (!rerun || grayNotRun.length === 0) {
     void vscode.window.showWarningMessage(input.message);
     return;
   }
   const reason =
-    primaryAiBlockReason(notRun.map((item) => item.reason)) ?? "unreachable";
+    primaryAiBlockReason(grayNotRun.map((item) => item.reason)) ?? "unreachable";
   const button = AI_NOT_RUN_RETRY_BUTTONS[reason];
   /*
     Ollama に届かずに走らなかった段があれば［Ollamaを起動］も添える（作者の答え
@@ -306,7 +322,7 @@ export async function announceAiNotRun<Id extends string>(input: {
   */
   let startTitle: string | undefined;
   try {
-    startTitle = await ai?.startLabel?.(notRun);
+    startTitle = await ai?.startLabel?.(grayNotRun);
   } catch (error) {
     // 記録の直前に書き先を向ける（この作品の決まり）
     useLogFile(work.folderPath);
@@ -327,7 +343,7 @@ export async function announceAiNotRun<Id extends string>(input: {
       } else if (reason !== "unreachable") {
         await ai?.fix(reason);
       }
-      await rerun(notRun.map((item) => item.id));
+      await rerun(grayNotRun.map((item) => item.id));
     },
     { label: input.label, workFolder: work.folderPath }
   );
