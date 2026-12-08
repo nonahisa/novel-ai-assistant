@@ -521,6 +521,8 @@ import {
   CHECK_COMPLETED,
   // 走ろうとして失敗した回を、取りやめと呼ばないために要る（設計書6.104）
   CHECK_FAILED,
+  EPISODE_PROOFREADING_CHECKS,
+  PROOFREADING_CHECKS,
   PROOFREADING_SUITE_COMMAND,
   checkSkipped,
   isSuiteConfirmed,
@@ -528,6 +530,7 @@ import {
   suiteOnlyFileOf,
   type CheckCommandOutcome,
   type CheckRunOptions,
+  type ProofreadingCheckId,
 } from "./core/proofreadingSuite";
 // 画面で指しながらの案内（設計書6.104）。ここで要るのは「済んだと数えて
 // よいか」の判断だけで、案内そのものは相談パネルの側が持つ
@@ -541,7 +544,13 @@ import {
   runFinishNewWork,
   type FinishNewWorkDeps,
 } from "./features/finishNewWork";
-import { FINISH_NEW_WORK_COMMAND, type FinishStepId } from "./core/finishNewWork";
+import {
+  FINISH_NEW_WORK_COMMAND,
+  FINISH_STEPS,
+  type FinishStepId,
+} from "./core/finishNewWork";
+// 走らなかった段の走らせ直しの印（設計書6.120.7。走らせ直しも命令の包みを通す）
+import { skippedRerunArgs, skippedRerunOf } from "./core/skippedRerunArgs";
 import {
   extendMarkdownItWithRuby,
   type MarkdownItLike,
@@ -7767,6 +7776,33 @@ export async function activate(
    * **AI の確かめ（設計書6.120.7）も、走らせ直しの口も、ここで1か所に組む**
    */
   const suiteAi = suiteAiDeps(aiRegistry);
+  /*
+    **走らなかった分の走らせ直しも、命令として呼ぶ**（設計書6.120.7）。関数を直に
+    呼ぶと命令の包み（種類の関門・AI の関所・前提の関門・実行中の札・記録の書き先・
+    終わりの知らせ）を通らず、まとめ実行の最中にもう1本が重なって始まった。
+    何を走らせ直すかは第2引数の印（`core/skippedRerunArgs.ts`）で受け手へ渡す
+  */
+  const rerunSuite = async (
+    work: WorkEntry,
+    ids: readonly ProofreadingCheckId[],
+    episodeFile: string | undefined
+  ): Promise<void> => {
+    await vscode.commands.executeCommand(
+      PROOFREADING_SUITE_COMMAND,
+      { type: "work", work } satisfies WorkRef,
+      skippedRerunArgs(ids, episodeFile)
+    );
+  };
+  const rerunFinish = async (
+    work: WorkEntry,
+    ids: readonly FinishStepId[]
+  ): Promise<void> => {
+    await vscode.commands.executeCommand(
+      FINISH_NEW_WORK_COMMAND,
+      { type: "work", work } satisfies WorkRef,
+      skippedRerunArgs(ids)
+    );
+  };
   const suiteDepsFor = (
     work: WorkEntry,
     episodeFile: string | undefined,
@@ -7784,8 +7820,8 @@ export async function activate(
     ai: suiteAi,
     retryIds,
     // 終わりのまとめの［鍵を直して、走らなかった分だけ走らせる］。走らせ直しも
-    // 同じ確認（処理量と料金の目安）を通す
-    rerun: (ids) => runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids)),
+    // 命令の包みと同じ確認（処理量と料金の目安）を通す
+    rerun: (ids) => rerunSuite(work, ids, episodeFile),
   });
   /*
     **鍵を登録し直したら、直前のまとめ実行で走らなかった機能を一度だけ訊く**
@@ -7809,8 +7845,8 @@ export async function activate(
     ai: finishAi,
     retryIds,
     // 終わりの知らせの［鍵を直して、走らなかった分だけ走らせる］。走らせ直しも
-    // 同じ確認（処理量と料金の目安）を通す
-    rerun: (ids) => runFinishNewWork(work, finishDepsFor(work, ids)),
+    // 命令の包みと同じ確認（処理量と料金の目安）を通す
+    rerun: (ids) => rerunFinish(work, ids),
   });
   /*
     **鍵を登録し直したら、直前のまとめ実行・全工程実行で走らなかった分を一度だけ
@@ -7822,12 +7858,8 @@ export async function activate(
       // 鍵は AI の選び方の窓の途中で保存される。窓が閉じてから訊く（途中で窓を閉じさせない）
       whenAiSetupClosed(() => {
         void (async () => {
-          await offerSkippedSuiteRerun(suiteAi, (work, ids, episodeFile) =>
-            runProofreadingSuite(work, suiteDepsFor(work, episodeFile, ids))
-          );
-          await offerSkippedFinishRerun(finishAi, (work, ids) =>
-            runFinishNewWork(work, finishDepsFor(work, ids))
-          );
+          await offerSkippedSuiteRerun(suiteAi, rerunSuite);
+          await offerSkippedFinishRerun(finishAi, rerunFinish);
         })().catch((error: unknown) => {
           logFailure("走らなかった分の走らせ直し", {
             理由: error instanceof Error ? error.message : String(error),
@@ -7840,9 +7872,27 @@ export async function activate(
   context.subscriptions.push(
     registerCommand(
       PROOFREADING_SUITE_COMMAND,
-      async (node?: WorkRef) => {
+      async (node?: WorkRef, rerunArgs?: unknown) => {
         const work = await resolveWork(node, registry);
         if (!work) return CHECK_CANCELLED;
+        /*
+          **走らなかった分の走らせ直し**（設計書6.120.7）は、第2引数の印で来る。
+          話の場所も印から読む（新しく作った節点は原稿の控えに載っていない）。
+          段は「この話」かどうかで選べる一覧が違うので、その一覧にあるものだけ通す
+        */
+        const rerun = skippedRerunOf<ProofreadingCheckId>(rerunArgs, (file) =>
+          (file ? EPISODE_PROOFREADING_CHECKS : PROOFREADING_CHECKS).map(
+            (check) => check.id
+          )
+        );
+        if (rerun.kind === "invalid") {
+          // 印なのに段が読めない。ふだんの実行（全部の段を選ぶ画面）へは落とさない
+          useLogFile(work.folderPath);
+          logFailure("校正のまとめ実行の走らせ直し", {
+            理由: "走らせ直す機能を読めなかったので、走らせませんでした",
+          });
+          return CHECK_CANCELLED;
+        }
         /*
           **原稿エディターのキー（Ctrl+Alt+A）からは、保存の確認を先に済ませる**
           （設計書6.25.10）。中の検知はそれぞれ「未保存の変更があります」を
@@ -7860,8 +7910,12 @@ export async function activate(
           （`manuscriptNodeFor` が控えた話）があるときだけ話の道になる。詳細メニュー・
           手順の案内などほかの入口は印を持たないので、今までどおり作品全体
         */
-        const episodeFile = manuscriptKeyFileOf(node);
-        await runProofreadingSuite(work, suiteDepsFor(work, episodeFile));
+        const episodeFile =
+          rerun.kind === "rerun" ? rerun.episodeFile : manuscriptKeyFileOf(node);
+        await runProofreadingSuite(
+          work,
+          suiteDepsFor(work, episodeFile, rerun.kind === "rerun" ? rerun.ids : undefined)
+        );
         /*
           **まとめ実行そのものは、走り切ったことしか名乗れない。**
           中の1つ1つが取りやめられたかは `runProofreadingSuite` が
@@ -7882,10 +7936,25 @@ export async function activate(
     「終わったあとの1枚」だけである。
   */
   context.subscriptions.push(
-    registerCommand(FINISH_NEW_WORK_COMMAND, async (node?: WorkRef) => {
+    registerCommand(FINISH_NEW_WORK_COMMAND, async (node?: WorkRef, rerunArgs?: unknown) => {
       const work = await resolveWork(node, registry);
       if (!work) return;
-      await runFinishNewWork(work, finishDepsFor(work));
+      // 走らなかった段の走らせ直し（設計書6.120.7）。段の一覧にあるものだけ通す
+      const rerun = skippedRerunOf<FinishStepId>(rerunArgs, () =>
+        FINISH_STEPS.map((step) => step.id)
+      );
+      if (rerun.kind === "invalid") {
+        // 印なのに段が読めない。ふだんの実行（全部の段）へは落とさない
+        useLogFile(work.folderPath);
+        logFailure("支援機能全工程実行の走らせ直し", {
+          理由: "走らせ直す段を読めなかったので、走らせませんでした",
+        });
+        return;
+      }
+      await runFinishNewWork(
+        work,
+        finishDepsFor(work, rerun.kind === "rerun" ? rerun.ids : undefined)
+      );
     })
   );
 
