@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 
 /**
  * 校正・メモパネルが、開いている話に連動する（作者の頼み 2026-12-06「校正メモパネルですが、
@@ -410,6 +410,143 @@ describe("前に出た原稿を知る道（watchSceneMemoFollow）", () => {
     await settle();
     expect(shownFile(panel)).toBe(A2);
     watcher.dispose();
+  });
+});
+
+/*
+  裏に回った原稿の面から遅れて届いたカーソルの知らせで、パネルが前の話へ戻らない
+  （2026-12-07、E2E memoPanelFollowEpisode が続けて流した回に1度だけ落ちた。2話目が前なのに
+  見出しが第1話のまま）。原稿の画面はカーソルを 200ms まとめて送るので、話を替えた直後に
+  前の面の知らせが追い越して届くことがある。
+*/
+describe("裏に回った原稿の面から遅れて届いたカーソルの知らせ", () => {
+  type EditorLike = Parameters<Parameters<SceneMemoFollowSources["onDidChangeActiveTextEditor"]>[0]>[0];
+
+  function sources(front: { filePath: string; active: boolean } | undefined) {
+    let fireFront: () => void = () => undefined;
+    let fireEditor: (editor: EditorLike) => void = () => undefined;
+    const current = { front };
+    return {
+      current,
+      fireFront: () => fireFront(),
+      fireEditor: (editor: unknown) => fireEditor(editor as EditorLike),
+      given: {
+        onDidChangeFrontManuscript: (listener: () => void) => {
+          fireFront = listener;
+          return { dispose: () => undefined };
+        },
+        frontManuscript: () => current.front,
+        onDidChangeActiveTextEditor: (listener: (editor: EditorLike) => void) => {
+          fireEditor = listener;
+          return { dispose: () => undefined };
+        },
+        findWork,
+      },
+    };
+  }
+
+  // 期待が落ちても見張りを外す（控えが残ると、後ろの試しのカーソルの知らせを捨てる）
+  const watchers: Array<{ dispose(): void }> = [];
+  function watch(given: SceneMemoFollowSources): void {
+    watchers.push(watchSceneMemoFollow(given));
+  }
+  afterEach(() => {
+    for (const watcher of watchers.splice(0)) watcher.dispose();
+  });
+
+  function textEditorOf(filePath: string): unknown {
+    return { document: { uri: { fsPath: filePath, scheme: "file", toString: () => `file:///${filePath}` } } };
+  }
+
+  test("2話目の原稿が前に出たあと、1話目の面から遅れたカーソルが来ても、2話目のまま", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    const s = sources({ filePath: A2, active: true });
+    watch(s.given);
+    s.fireFront();
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+
+    noteSceneMemoCaret(A1, 2);
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+    expect(String(lastData(panel).showing)).toContain("第2話");
+  });
+
+  test("前に出た知らせより先に、いま前の原稿からのカーソルが届いたら追う", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    const s = sources({ filePath: A1, active: true });
+    watch(s.given);
+    s.fireFront();
+    await settle();
+    // 前に出た知らせより先に、いま前の原稿（A2）のカーソルが届いた形。比べる相手は
+    // その時点の前の原稿なので追う（合本では前の原稿とカーソルの本文が同じファイルになる）
+    s.current.front = { filePath: A2, active: true };
+    noteSceneMemoCaret(A2, 1);
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+  });
+
+  test("焦点がパネルへ移っていても（前の原稿は active でない）、その原稿からのカーソルは追い、裏の原稿からは追わない", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    const s = sources({ filePath: A2, active: true });
+    watch(s.given);
+    s.fireFront();
+    await settle();
+    s.current.front = { filePath: A2, active: false };
+
+    noteSceneMemoCaret(A1, 3);
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+
+    noteSceneMemoCaret(A2, 3);
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+    expect(String(lastData(panel).showing)).toContain("第2話");
+  });
+
+  test("文字の画面で2話目を前に出したあと、最後の原稿の面（1話目）から遅れたカーソルが来ても、2話目のまま", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    // 原稿の面は1話目だったが、いまは文字の画面が前（frontManuscript は最後の面を返す）
+    const s = sources({ filePath: A1, active: false });
+    watch(s.given);
+    s.fireEditor(textEditorOf(A2));
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+
+    noteSceneMemoCaret(A1, 2);
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
+  });
+
+  test("文字の画面のあとで原稿の面（1話目）を前へ戻せば、その面のカーソルをまた追う", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    const s = sources({ filePath: A1, active: false });
+    watch(s.given);
+    s.fireEditor(textEditorOf(A2));
+    await settle();
+    s.current.front = { filePath: A1, active: true };
+    s.fireFront();
+    await settle();
+    expect(shownFile(panel)).toBe(A1);
+    noteSceneMemoCaret(A1, 3);
+    await settle();
+    expect(shownFile(panel)).toBe(A1);
+  });
+
+  test("ピンを入れている間に遅れたカーソルが来ても、外したときは前の話（2話目）へ追いつく", async () => {
+    const panel = await openPanel(WORK_A, A1);
+    panel.received!({ type: "pin", pinned: true });
+    await settle();
+    const s = sources({ filePath: A2, active: true });
+    watch(s.given);
+    s.fireFront();
+    noteSceneMemoCaret(A1, 2);
+    await settle();
+    expect(shownFile(panel)).toBe(A1);
+
+    panel.received!({ type: "pin", pinned: false });
+    await settle();
+    expect(shownFile(panel)).toBe(A2);
   });
 });
 
