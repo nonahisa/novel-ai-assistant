@@ -47,7 +47,7 @@ import {
   workChatReaderBlocks,
 } from "../../core/workChatMaterials";
 import type { HelpData } from "../../core/helpMaterials";
-import { contextSizeForPrompt } from "../../core/contextSize";
+import { decideNumCtx } from "../../core/ollamaChat";
 import { OUTPUT_RESERVE_TOKENS } from "../../ai/contextGuard";
 import { HELP_FAQ } from "../../core/data/helpFaq";
 import { CHANGELOG_FEATURES } from "../../core/data/changelogFeatures";
@@ -91,7 +91,12 @@ import {
   resolveInsideFolder,
   settingsDirOf,
 } from "./shared";
-import { ollamaGenerate } from "./ollama";
+import {
+  DEFAULT_ENDPOINT,
+  assertLocalOrAllowed,
+  ollamaContextLength,
+  ollamaGenerate,
+} from "./ollama";
 import { askSampling } from "./sampling";
 import {
   assertRunner,
@@ -260,29 +265,29 @@ export interface ChatFeatureGuideReport {
   };
 }
 
-/** 相談の num_ctx の下限（2026-12-08 までの固定の既定） */
-export const MCP_CHAT_MIN_NUM_CTX = 16384;
-
 /**
  * 相談を手元の Ollama で撃つときの num_ctx（呼び手が numCtx を渡さないとき）。
  *
- * **送る字数から決める**（2026-12-08。設計書6.27.9）。固定の 16384 では、相談（作り物の台で
- * 8,431〜16,779字）が出力の見込み（`OUTPUT_RESERVE_TOKENS` 8,192）と合わせて収まらない
- * （gemma4 の 1.383字/トークンでも、15,277字で約11,000＋8,192）。
- * 式は製品の相談と同じ `contextSizeForPrompt`。字/トークンは当て推量（0.7。多めに見積もる側）——
- * 作者の機械の実測の台帳は MCP からは読まないので、台帳の空いた製品と同じ値になる
- * （作り物の台の30問で 24,576〜36,864）。モデルの上限は MCP では引かないので、上で押さえない。
- * 以前の条件（16384）で撃ちたいときは、呼び手が numCtx を渡す
+ * **製品の相談と同じ関数（`decideNumCtx`）で、送る字数から決める**（2026-12-08。設計書6.27.9）。
+ * 以前の固定の 16384 では、相談（作り物の台で 8,431〜16,779字）が出力の見込み
+ * （`OUTPUT_RESERVE_TOKENS` 8,192）と合わせて収まらなかった。
+ * - モデルの上限（`/api/show` の申告）で押さえる。取れなければ製品と同じ `UNKNOWN_CONTEXT_WINDOW`
+ * - 字/トークンは当て推量（作者の機械の実測の台帳は MCP からは読まない。台帳の空いた製品と同じ値）
+ * - `floor`：材料を求められた2回目は、1回目に決めた値を下回らせない（段が変わると Ollama が
+ *   モデルを読み込み直す）
+ * 以前の条件（16384）で撃ちたいときは、呼び手が numCtx を渡す（呼び手の値が勝つ）
  */
-export function mcpChatNumCtx(promptChars: number): number {
-  return Math.max(
-    MCP_CHAT_MIN_NUM_CTX,
-    contextSizeForPrompt({
-      promptChars,
-      outputTokens: OUTPUT_RESERVE_TOKENS,
-      contextWindow: Number.MAX_SAFE_INTEGER,
-    })
-  );
+export function mcpChatNumCtx(
+  promptChars: number,
+  contextWindow: number | null,
+  floor = 0
+): number {
+  const decided = decideNumCtx({
+    promptChars,
+    ...(contextWindow ? { contextWindow } : {}),
+    outputReserve: OUTPUT_RESERVE_TOKENS,
+  });
+  return Math.min(Math.max(decided, floor), contextWindow ?? Math.max(decided, floor));
 }
 
 /** よくある質問と新しくできることの写し（MCP の束は相談のためにあるので、静的に読む） */
@@ -1118,14 +1123,31 @@ export async function chatRun(given: ChatRunInput): Promise<ChatRunResult> {
   if (!model) {
     throw new McpToolError("runner が ollama のときは model が要ります。");
   }
+  // モデルの上限（製品の相談と同じ押さえ）。呼び手が numCtx を渡したときは引かない（その値が勝つ）。
+  // 取れなければ null（`mcpChatNumCtx` が製品と同じ UNKNOWN_CONTEXT_WINDOW で押さえる）。
+  // 遠くの Ollama の許しは、本文を送る `ollamaGenerate` が見る
+  let contextWindow: number | null = null;
+  if (input.numCtx === undefined) {
+    try {
+      assertLocalOrAllowed(input.endpoint ?? DEFAULT_ENDPOINT, input.allowRemote);
+      contextWindow = await ollamaContextLength({ endpoint: input.endpoint, model });
+    } catch {
+      contextWindow = null;
+    }
+  }
+  // 材料を求められた2回目は、1回目に決めた値を下回らせない（読み込み直しを避ける）
+  let decided = 0;
   const done = await askWithFollowUp(input, prompt, async (userPrompt) => {
+    decided =
+      input.numCtx ??
+      mcpChatNumCtx(prompt.systemPrompt.length + userPrompt.length, contextWindow, decided);
     const response = await ollamaGenerate({
       endpoint: input.endpoint,
       model,
       systemPrompt: prompt.systemPrompt,
       userPrompt,
       schema: prompt.schema,
-      numCtx: input.numCtx ?? mcpChatNumCtx(prompt.systemPrompt.length + userPrompt.length),
+      numCtx: decided,
       temperature,
       allowRemote: input.allowRemote,
       timeoutMs: timeoutMsOf(input.timeoutSeconds),

@@ -79,7 +79,7 @@ describe("相談パネルの送る道", () => {
     const first = sent[0];
     expect(first.userPrompt).toContain(HELP_FAQ_HEADING);
     expect(first.userPrompt).toContain("同期を確かめています");
-    expect(first.systemPrompt).toContain("目次に無くても在ります");
+    expect(first.systemPrompt).toContain("目次に名前が無いことだけを理由に");
     expect(first.meta?.parts?.["よくある質問"]).toBeGreaterThan(0);
   });
 
@@ -88,7 +88,7 @@ describe("相談パネルの送る道", () => {
     await ask("主人公と親友がどちらも「僕」なので、読者が地の文の語り手を見失わないか心配です。書き方の工夫はありますか");
     expect(sent.length).toBeGreaterThan(0);
     expect(sent[0].userPrompt).not.toContain(HELP_FAQ_HEADING);
-    expect(sent[0].systemPrompt).not.toContain("目次に無くても在ります");
+    expect(sent[0].systemPrompt).not.toContain("目次に名前が無いことだけを理由に");
     expect(sent[0].meta?.parts?.["よくある質問"] ?? 0).toBe(0);
   });
 });

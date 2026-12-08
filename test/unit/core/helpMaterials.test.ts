@@ -30,7 +30,7 @@ const DATA: HelpData = { faq: HELP_FAQ, features: CHANGELOG_FEATURES };
 
 const TABLE = JSON.parse(
   readFileSync("docs/measurements/2026-12-08-chat-help-probe-台.json", "utf8")
-) as Record<"A" | "B" | "C", Array<{ id: string; q: string; of?: string }>>;
+) as Record<"A" | "B" | "C" | "D", Array<{ id: string; q: string; of?: string }>>;
 
 /**
  * B の各問いが当たるべき項（見出しの頭）。対応する A の要点（採点の決まりの「問いごとの要点」）を
@@ -82,35 +82,44 @@ describe("元の問い（台の A）も、対応する項に当たる", () => {
   });
 });
 
-describe("創作の相談（台の C）には何も足さない", () => {
-  test.each(TABLE.C.map((row) => [row.id, row.q] as const))("%s", (_id, question) => {
+/** パネルと同じ組み方で、システム側と本文側の頼み方の文を組む */
+function promptsOf(question: string, guide: ReturnType<typeof guideOf>) {
+  return {
+    system: buildWorkChatSystemPrompt({
+      featureIndex: guide.featureIndex,
+      paid: false,
+      helpMaterials: guide.help.text.length > 0,
+    }),
+    user: buildWorkChatPrompt({
+      workTitle: "作品",
+      contextKind: "outside",
+      contextLabel: "作品のファイル以外",
+      excerpt: "",
+      excerptTruncated: false,
+      fromSelection: false,
+      reference: [],
+      history: [],
+      question,
+      featureGuide: guide.text,
+      ...(guide.help.text ? { helpMaterials: guide.help.text } : {}),
+    }),
+  };
+}
+
+describe("創作の相談（台の C・D）には何も足さない", () => {
+  test.each([...TABLE.C, ...TABLE.D].map((row) => [row.id, row.q] as const))("%s", (_id, question) => {
+    // 写しを渡さない回（null。直す前と同じ材料）と、写しを渡した回を比べる
     const before = guideOf(question, null);
     const after = guideOf(question, DATA);
+    expect(isProductQuestion([question])).toBe(false);
     expect(after.help.hit).toBe(false);
     expect(after.help.text).toBe("");
-    // 話題・目次・説明・手順書きが、写しを渡さない回と1字も変わらない
+    // 話題・目次・説明・手順書きが1字も変わらない
     expect(after.topic).toBe(before.topic);
     expect(after.text).toBe(before.text);
     expect(after.featureIndex).toBe(before.featureIndex);
     // 頼み方の文（システム側・本文側）も変わらない
-    const system = (help: boolean) =>
-      buildWorkChatSystemPrompt({ featureIndex: after.featureIndex, paid: false, helpMaterials: help });
-    expect(system(after.help.text.length > 0)).toBe(system(false));
-    const user = (helpMaterials?: string) =>
-      buildWorkChatPrompt({
-        workTitle: "作品",
-        contextKind: "outside",
-        contextLabel: "作品のファイル以外",
-        excerpt: "",
-        excerptTruncated: false,
-        fromSelection: false,
-        reference: [],
-        history: [],
-        question,
-        featureGuide: after.text,
-        ...(helpMaterials ? { helpMaterials } : {}),
-      });
-    expect(user(after.help.text || undefined)).toBe(user(undefined));
+    expect(promptsOf(question, after)).toEqual(promptsOf(question, before));
   });
 
   test("C は語り手などの項に字面では近い——分けているのは製品に触れているかの判定", () => {
@@ -134,21 +143,60 @@ describe("創作の相談を、道具に頼む形に変えたとき", () => {
     expect(after.text).toBe(guideOf(question, null).text);
   });
 
-  /*
-    **「AI」の語が入ると、創作の相談でも当たる**（いまの動き。2026-12-08）。
-    「AIに見てもらえますか」は、製品の機能で見るのか、相談の AI に読んでほしいのかを字面で分けられない。
-    言い換えの問い（台の B1・B5）が「AI」だけを手がかりに当たっているので、ここを絞ると B が外れる。
-    足した材料の見出しと使い方の節で「作品の相談には使わない」と伝えている
-  */
+  // 「AIに〜してもらえますか」は製品（AI の機能）に頼んでいる文なので、当たってよい
   test.each([
     ["C1", "主人公と親友がどちらも「僕」なので、読者が地の文の語り手を見失わないか心配です。AIに見てもらえますか"],
-    ["C3", "港町から北の砦まで徒歩で三日という設定です。道中の場面が退屈でないか、AIに見てもらえますか"],
-  ])("%s＋AI：当たる（いまの動き）", (_id, question) => {
+  ])("%s＋AIに頼む形：当たる", (_id, question) => {
     expect(guideOf(question, DATA).help.hit).toBe(true);
+  });
+
+  // AI が作中の物・題材のときは拾わない（台の D3 の形）
+  test.each([
+    "AIが主人公の小説を書いています。人間らしさをどこまで出すべきでしょう",
+    "AIとの恋愛を描くとき、読者が共感できる距離感はどのくらいですか",
+  ])("%s", (question) => {
+    expect(isProductQuestion([question])).toBe(false);
+  });
+});
+
+describe("直前の作者の発言（追い質問のときだけ足す）", () => {
+  const turns = (text: string) => [{ role: "author" as const, text }];
+
+  test("1回目が使い方の問いでも、2回目の創作の相談には付けない", () => {
+    const c1 = TABLE.C.find((row) => row.id === "C1")?.q ?? "";
+    const guide = workChatFeatureGuide(c1, turns("AIで誤字脱字を見てもらえますか"), "author", DATA);
+    expect(guide.help.hit).toBe(false);
+    expect(guide.help.text).toBe("");
+  });
+
+  test("1回目が使い方の問いで、2回目が追い質問（それはどこ）なら付ける", () => {
+    const a4 = TABLE.A.find((row) => row.id === "A4")?.q ?? "";
+    const guide = workChatFeatureGuide("それはどこにありますか", turns(a4), "author", DATA);
+    expect(guide.help.hit).toBe(true);
+    expect(guide.help.faq.some((title) => title.startsWith(TARGET.B4))).toBe(true);
   });
 });
 
 describe("当たりの無い問い・写しの無い回", () => {
+  test("写しの中に書かれた版は、この拡張機能の版を超えない（ボットが先の版を書いた日に気づく）", () => {
+    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as { version: string };
+    const num = (v: string) => v.split(".").map(Number);
+    const newer = (a: string, b: string) => {
+      const [x, y] = [num(a), num(b)];
+      for (let i = 0; i < 3; i++) if ((x[i] ?? 0) !== (y[i] ?? 0)) return (x[i] ?? 0) > (y[i] ?? 0);
+      return false;
+    };
+    // VS Code の版（「VS Code 1.90.0 以降」）は数えない
+    const versions = HELP_FAQ.flatMap((item) => {
+      const text = `${item.title}\n${item.body}`;
+      return [...text.matchAll(/(?<![\d.])(\d+\.\d+\.\d+)(?![\d.])/g)]
+        .filter((m) => !/VS ?Code\s*$/.test(text.slice(Math.max(0, (m.index ?? 0) - 12), m.index)))
+        .map((m) => m[1]);
+    });
+    expect(versions.length).toBeGreaterThan(0);
+    expect(versions.filter((v) => newer(v, pkg.version))).toEqual([]);
+  });
+
   test("写しは相談を送るときに読み込める（拡張機能は動的 import）", async () => {
     const { loadHelpData } = await import("../../../src/core/helpMaterials");
     const data = await loadHelpData();
@@ -183,7 +231,7 @@ describe("当たったときの頼み方", () => {
     const withHelp = buildWorkChatSystemPrompt({ featureIndex: true, paid: false, helpMaterials: true });
     const without = buildWorkChatSystemPrompt({ featureIndex: true, paid: false });
     expect(withHelp.length).toBeGreaterThan(without.length);
-    expect(withHelp).toContain("目次に無くても在ります");
+    expect(withHelp).toContain("目次に名前が無いことだけを理由に");
     expect(withHelp).toContain("更新を勧めないこと");
     // 足さない回は以前と同じ（既定は足さない）
     expect(buildWorkChatSystemPrompt({ featureIndex: true, paid: false, helpMaterials: false })).toBe(without);

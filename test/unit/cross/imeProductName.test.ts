@@ -32,9 +32,6 @@ describe("IME の呼び名（画面とログ）", () => {
       for (const entry of readdirSync(dir, { withFileTypes: true })) {
         const p = join(dir, entry.name);
         if (entry.isDirectory()) walk(p);
-        // よくある質問の写し（台本が作る。手で直さない）は、「1.0.31 までは六徳 IME と呼んでいました」の
-        // ように前の呼び名を**経緯として**書く項を含む。相談の AI へ渡す材料で、画面の呼び名ではない
-        else if (p.endsWith(join("core", "data", "helpFaq.ts"))) continue;
         else if (entry.name.endsWith(".ts")) {
           for (const line of codeLines(readFileSync(p, "utf8"))) {
             if (line.includes("IME_DRIVE_FOLDER_NAME")) continue;

@@ -9,7 +9,8 @@
 //
 // - ボットのリポジトリは読むだけで書かない
 // - 場所はソースに書かない（機械ごとに違う）。引数か環境変数で渡す
-// - 注釈と、内輪の呼び名・Discord のサーバーだけの話を含む項は落とす（落とした項の見出しを出す）
+// - 注釈と、内輪の呼び名・Discord のサーバーだけの話を含む項、Mac のキー（Cmd・Option）を添えずに
+//   Ctrl・Alt を書いた項は落とす（落とした項の見出しと理由を出す）
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -34,7 +35,8 @@ const out = join(root, "src", "core", "data", "helpFaq.ts");
 writeFileSync(out, renderHelpFaqModule(items));
 console.log(`よくある質問の写しを書きました：src/core/data/helpFaq.ts（${items.length}件）。`);
 if (dropped.length > 0) {
-  console.log(`内輪の語を含むので落とした項 ${dropped.length}件：`);
-  for (const d of dropped) console.log(`  - ${d.title}（${d.words.join("・")}）`);
+  // Mac のキーで落とした項は、本家（ボットの faq.md）で Cmd・Option を書き足せば戻る
+  console.log(`落とした項 ${dropped.length}件：`);
+  for (const d of dropped) console.log(`  - ${d.title}（${d.reasons.join("・")}）`);
 }
 console.log("npm run check を通してから入れてください（埋まらない道の札があると試験が止めます）。");

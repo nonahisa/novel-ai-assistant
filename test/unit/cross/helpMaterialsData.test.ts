@@ -3,6 +3,7 @@ import { describe, expect, test } from "vitest";
 import {
   INTERNAL_WORDS,
   internalWordsIn,
+  macKeyGapsIn,
   parseChangelogFeatures,
   parseFaq,
   renderChangelogFeaturesModule,
@@ -61,28 +62,122 @@ describe("写しの中身", () => {
   });
 
   /*
-    メニューの道の札（{{道:…}}・{{手順:…}}）が、作者・編集者 × 手元・ブラウザ版の4通りで埋まるか。
-    **作者モードの手元の VS Code では、全部埋まる**ことを求める（ボットと同じ条件で、ボットの試験も
-    同じことを見ている）。ほかの3通りで埋まらない項は相談で渡さないだけなので、件数を固定して見張る
-    （増えたら、どの項が黙って落ちるようになったかを見る）
+    メニューの道の札（{{道:…}}・{{手順:…}}）は、いまのモードの道でだけ埋める（もう一方のモードの道へ
+    引き直さない）。埋まらない項は相談で渡さない。作者・編集者 × 手元・ブラウザ版の4通りで、
+    **渡さない項の見出しを並べて見張る**——写しを作り直して増減したら、どの項が黙って落ちるように
+    なったか（札の名前が製品とずれたのか、そのモードに無い操作なのか）をここで見る。
+    札の名前が製品とずれていないことは、全部の項がどれか1通りで埋まることで見る
   */
-  test.each([
-    ["author", true, 0],
-    ["editor", true, 0],
-    // ブラウザ版で出ない操作（git・Ollama・編集者連携など）を名指す項は、埋まらずに渡さない側へ倒れる
-    // （2026-12-08 の写しで 125項のうち 9項。ブラウザ版の相談では、その操作がそもそも使えない）。
-    // 上限は1割。超えたら、札の名前が製品とずれて黙って落ちていないかを見る
-    ["author", false, Math.ceil(HELP_FAQ.length / 10)],
-    ["editor", false, Math.ceil(HELP_FAQ.length / 10)],
-  ] as const)("札が埋まる（%s・プロセス %s）", (mode, runtime, limit) => {
-    const items = HELP_FAQ.filter((item) => expandHelpTags(item.body, mode, runtime).unresolved.length > 0);
-    if (limit === 0) {
-      expect(items.map((item) => item.title)).toEqual([]);
-    } else {
-      expect(items.length).toBeLessThanOrEqual(limit);
-    }
+  const unresolvedTitles = (mode: "author" | "editor", runtime: boolean): string[] =>
+    HELP_FAQ.filter((item) => expandHelpTags(item.body, mode, runtime).unresolved.length > 0).map(
+      (item) => item.title.slice(0, 24)
+    );
+
+  test("どの項も、どれか1通りでは札が全部埋まる（札の名前が製品とずれていない）", () => {
+    const never = HELP_FAQ.filter((item) =>
+      (["author", "editor"] as const).every(
+        (mode) => expandHelpTags(item.body, mode, true).unresolved.length > 0
+      )
+    ).map((item) => item.title);
+    expect(never).toEqual([]);
+  });
+
+  test("渡さない項（モードごと）", () => {
+    expect({
+      "作者・手元": unresolvedTitles("author", true),
+      "編集者・手元": unresolvedTitles("editor", true),
+      "作者・ブラウザ版": unresolvedTitles("author", false),
+      "編集者・ブラウザ版": unresolvedTitles("editor", false),
+    }).toEqual(EXPECTED_UNRESOLVED);
   });
 });
+
+/**
+ * 2026-12-08 の写し（121項）で、札が埋まらずに渡さない項の見出し（頭24字）。
+ * - 作者モード：編集者の画面の道（{{道:編集者:…}}・編集者の手順書き）を書く項
+ * - 編集者モード：作者の画面にしか無い操作・作者の手順書きを書く項
+ * - ブラウザ版：git・Ollama・編集者連携など、ブラウザ版のメニューに無い操作を書く項
+ * 写しを作り直して変わったら、落ちる項を確かめてからここを直す
+ */
+const EXPECTED_UNRESOLVED: Record<string, string[]> = {
+  "作者・手元": [
+
+  ],
+  "編集者・手元": [
+    "AI の設定はどこでしますか？",
+    "すでに書いてある原稿を使えますか？",
+    "メモの印を `//` 以外にできますか？",
+    "人物相関図や年表を、一部の話（第3〜8話など）だ",
+    "設定資料を、一部の話の分だけ書き出せますか？",
+    "メニューの「AI不要」の印が見当たりません",
+    "「AIに相談」と「AIに相談（大きく開く）」は、",
+    "Shift_JIS の原稿で、保存したら「〜」な",
+    "Claude Code とつなぐ（MCP 接続）",
+    "作品を編集者へ渡すには、どうすればいいですか？",
+    "編集者へ渡そうとしたら「まだ編集者へ送っていませ",
+    "編集者から届いた提案は、どこで見ますか？",
+    "編集者との連携をやめるには、どうすればいいですか",
+    "締切を登録して、段取りを立てたい",
+    "「ほかの機械の作品」に、別の機械の作品が出てきま",
+    "GitHub ではなく Google ドライブで",
+    "別のパソコンで動かしている Ollama・LM ",
+    "原稿エディターの［校正］を押すと、作品全体を校正",
+    "原稿エディターの「この話を校正」を押したら、「校",
+    "送り先を決めるとき、「既にあるリポジトリを指定す",
+    "セットアップの一覧で、GitHub CLI（gh",
+    "「〜に使う AI に届きません。」「〜に使う A",
+    "Gemini のモデルの一覧に、読み上げ（TTS",
+    "「計る」と「測る」のような、同じ読みで字の違う漢",
+    "矛盾検知は、場所の位置関係（「港の北」「港から徒",
+    "ネオページに全話をまとめて出したいです（一括イン",
+    "校正一括実行で、ある機能の AI の鍵（API ",
+    "支援機能全工程実行で、鍵が使えない段はどうなりま",
+    "校正のまとめ実行が途中で止まりました（残高・回数",
+  ],
+  "作者・ブラウザ版": [
+    "Claude Code とつなぐ（MCP 接続）",
+    "作品を編集者へ渡すには、どうすればいいですか？",
+    "編集者へ渡そうとしたら「まだ編集者へ送っていませ",
+    "編集者として参加するには、どうすればいいですか？",
+    "編集者との連携をやめるには、どうすればいいですか",
+    "「ほかの機械の作品」に、別の機械の作品が出てきま",
+    "GitHub ではなく Google ドライブで",
+    "別のパソコンで動かしている Ollama・LM ",
+    "送り先を決めるとき、「既にあるリポジトリを指定す",
+    "セットアップの一覧で、GitHub CLI（gh",
+  ],
+  "編集者・ブラウザ版": [
+    "AI の設定はどこでしますか？",
+    "すでに書いてある原稿を使えますか？",
+    "メモの印を `//` 以外にできますか？",
+    "人物相関図や年表を、一部の話（第3〜8話など）だ",
+    "設定資料を、一部の話の分だけ書き出せますか？",
+    "メニューの「AI不要」の印が見当たりません",
+    "「AIに相談」と「AIに相談（大きく開く）」は、",
+    "Shift_JIS の原稿で、保存したら「〜」な",
+    "Claude Code とつなぐ（MCP 接続）",
+    "作品を編集者へ渡すには、どうすればいいですか？",
+    "編集者へ渡そうとしたら「まだ編集者へ送っていませ",
+    "編集者から届いた提案は、どこで見ますか？",
+    "編集者との連携をやめるには、どうすればいいですか",
+    "締切を登録して、段取りを立てたい",
+    "「ほかの機械の作品」に、別の機械の作品が出てきま",
+    "GitHub ではなく Google ドライブで",
+    "別のパソコンで動かしている Ollama・LM ",
+    "原稿エディターの［校正］を押すと、作品全体を校正",
+    "原稿エディターの「この話を校正」を押したら、「校",
+    "送り先を決めるとき、「既にあるリポジトリを指定す",
+    "セットアップの一覧で、GitHub CLI（gh",
+    "「〜に使う AI に届きません。」「〜に使う A",
+    "Gemini のモデルの一覧に、読み上げ（TTS",
+    "「計る」と「測る」のような、同じ読みで字の違う漢",
+    "矛盾検知は、場所の位置関係（「港の北」「港から徒",
+    "ネオページに全話をまとめて出したいです（一括イン",
+    "校正一括実行で、ある機能の AI の鍵（API ",
+    "支援機能全工程実行で、鍵が使えない段はどうなりま",
+    "校正のまとめ実行が途中で止まりました（残高・回数",
+  ],
+};
 
 describe("新しくできることの写しが CHANGELOG とずれていない", () => {
   test("写しのファイルが、CHANGELOG から作り直したものと同じ", () => {
@@ -121,6 +216,15 @@ describe("写しの台本の読み方", () => {
     expect(items.map((item) => item.title)).toEqual(["縦書きで書けますか？", "MCP サーバーとは何ですか？"]);
     expect(items[0].body).toBe("書けます。{{道:原稿エディターで開く}} から開きます。");
     expect(dropped.map((item) => item.title)).toEqual(["質問はどこへ？"]);
+  });
+
+  test("内輪の語は大文字小文字を分けず、前の IME の呼び名と Mac のキーの抜けも落とす", () => {
+    expect(internalWordsIn("discord で訊いてください")).toEqual(["Discord"]);
+    expect(internalWordsIn("bot が答えます")).toEqual(["BOT"]);
+    expect(internalWordsIn("旧 六徳 IME")).toEqual(["六徳"]);
+    expect(macKeyGapsIn("Ctrl+V で貼ります")).toEqual(["Ctrl に Cmd が添えていない"]);
+    expect(macKeyGapsIn("Ctrl+V（Mac は Cmd+V）で貼ります")).toEqual([]);
+    expect(macKeyGapsIn("Alt+1 で替えます")).toEqual(["Alt に Option が添えていない"]);
   });
 
   test("CHANGELOG は「新しくできること」の下の2字下げの項だけを採る", () => {

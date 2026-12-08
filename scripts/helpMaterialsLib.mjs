@@ -18,6 +18,8 @@
  */
 export const INTERNAL_WORDS = [
   "母艦",
+  // 製品の呼び名は「Rittoku IME」だけ（作者の決定 2026-11-19）。前の呼び名を書く項は渡さない
+  "六徳",
   "Discord",
   "ディスコード",
   "会員",
@@ -29,11 +31,28 @@ export const INTERNAL_WORDS = [
 /** 「MCP サーバー」「MCPサーバー」以外の「サーバー」「サーバ」 */
 const SERVER_PATTERN = /(?<!MCP\s?)サーバー?/;
 
-/** 項の本文（注釈を落としたもの）に、内輪の語が入っているか。入っていれば当たった語の並び */
+/**
+ * 項の本文（注釈を落としたもの）に、内輪の語が入っているか。入っていれば当たった語の並び。
+ * 英字は大文字小文字を分けない（「discord」「Bot」も拾う）
+ */
 export function internalWordsIn(text) {
-  const hits = INTERNAL_WORDS.filter((word) => text.includes(word));
+  const lower = text.toLowerCase();
+  const hits = INTERNAL_WORDS.filter((word) => lower.includes(word.toLowerCase()));
   if (SERVER_PATTERN.test(text)) hits.push("サーバー");
   return hits;
+}
+
+/**
+ * Mac のキーを添えていない書き方。Windows のキー（Ctrl・Alt）を書いた項は、Mac のキー
+ * （Cmd・Option）も書いていないと、Mac の利用者に違うキーを案内することになる。
+ * 製品の画面は keysForHost で OS に合わせるが、写しの文は合わせられないので、添えていない項は渡さない。
+ * 当たった理由の並び（無ければ空）
+ */
+export function macKeyGapsIn(text) {
+  const gaps = [];
+  if (/Ctrl\s*\+/i.test(text) && !/(Cmd|⌘)/i.test(text)) gaps.push("Ctrl に Cmd が添えていない");
+  if (/Alt\s*\+/i.test(text) && !/(Option|⌥)/i.test(text)) gaps.push("Alt に Option が添えていない");
+  return gaps;
 }
 
 /** HTML の注釈 `<!-- … -->` を落とす（行ごと注釈だけなら、その行も消す） */
@@ -50,8 +69,9 @@ export function stripComments(text) {
  * - 注釈 `<!-- … -->` は落とす（出どころのメモで、答えではない）
  * - 内輪の語（`internalWordsIn`）を含む項は**項ごと**落とす。語だけを消すと文が壊れ、
  *   壊れた答えを AI が言い換えて広める
+ * - Mac のキーを添えていない項（`macKeyGapsIn`）も落とす
  *
- * @returns {{ items: { title: string; body: string }[]; dropped: { title: string; words: string[] }[] }}
+ * @returns {{ items: { title: string; body: string }[]; dropped: { title: string; reasons: string[] }[] }}
  */
 export function parseFaq(markdown) {
   const text = markdown.replace(/\r\n/g, "\n");
@@ -65,9 +85,13 @@ export function parseFaq(markdown) {
       .replace(/\n{3,}/g, "\n\n")
       .trim();
     if (!title) continue;
-    const words = internalWordsIn(`${title}\n${body}`);
-    if (words.length > 0) {
-      dropped.push({ title, words });
+    const whole = `${title}\n${body}`;
+    const reasons = [
+      ...internalWordsIn(whole).map((word) => `内輪の語「${word}」`),
+      ...macKeyGapsIn(whole),
+    ];
+    if (reasons.length > 0) {
+      dropped.push({ title, reasons });
       continue;
     }
     items.push({ title, body });
@@ -116,8 +140,8 @@ export function parseChangelogFeatures(markdown) {
     }
     if (inFeatures && current && /^ {2}- /.test(line)) {
       const item = line.replace(/^ {2}- /, "").trim();
-      // よくある質問と同じく、内輪の語・Discord だけの話を含む項は渡さない
-      if (internalWordsIn(item).length === 0) current.items.push(item);
+      // よくある質問と同じく、内輪の語・Discord だけの話を含む項と、Mac のキーを添えていない項は渡さない
+      if (internalWordsIn(item).length === 0 && macKeyGapsIn(item).length === 0) current.items.push(item);
     }
   }
   return out.filter((entry) => entry.items.length > 0);

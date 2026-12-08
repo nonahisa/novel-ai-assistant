@@ -4,7 +4,7 @@ import { guideMenuEntries, menuPathLine, menuPathsOf } from "./menuPath";
 import { procedureActionLookup } from "./featureGuide";
 import { PROCEDURES, renderProcedure } from "./procedures";
 import { processCommandsUsableHere } from "./processAvailability";
-import type { WorkMode } from "./editorMode";
+import { isCommandAllowed, type WorkMode } from "./editorMode";
 
 /**
  * 「AIに相談」（P-21）へ渡す、製品の使い方の材料の2つめと3つめ（設計書6.27.9）。
@@ -60,9 +60,13 @@ let loaded: Promise<HelpData> | undefined;
  * 束（esbuild）は動的 import の先も1つのファイルに入れるので、実行時にファイルは読まない（5.8）。
  */
 export function loadHelpData(): Promise<HelpData> {
-  loaded ??= Promise.all([import("./data/helpFaq.js"), import("./data/changelogFeatures.js")]).then(
-    ([faq, features]) => ({ faq: faq.HELP_FAQ, features: features.CHANGELOG_FEATURES })
-  );
+  loaded ??= Promise.all([import("./data/helpFaq.js"), import("./data/changelogFeatures.js")])
+    .then(([faq, features]) => ({ faq: faq.HELP_FAQ, features: features.CHANGELOG_FEATURES }))
+    .catch((error: unknown) => {
+      // 失敗した約束を持ち続けない（次の相談で読み直す）。理由は呼ぶ側が記録する
+      loaded = undefined;
+      throw error;
+    });
   return loaded;
 }
 
@@ -93,80 +97,96 @@ export const HELP_FEATURES_MIN_SCORE = 6;
 export const HELP_MIN_GRAMS = 2;
 
 /**
- * 製品のことを訊いている印（道具の名前・画面の部品）。
+ * 製品のことを訊いている印。**名前だけで道具と分かる語**と、**道具として使っている形**に分ける。
+ *
+ * 部分一致の語の一覧にすると、作品の中の物や題材に当たる（「書き出し」「スマホの画面」
+ * 「AIが主人公」「登場人物一覧」「喫茶店のメニュー」。台の D）。そこで、作品にも出る語
+ * （AI・画面・メニュー・ボタン・一覧・書き出す）は、操作の形でだけ拾う。
  *
  * **入れないもの**（創作の相談にそのまま出る）：「設定」（世界設定）・「同期」（時間が同期する）・
- * 「矛盾」・「語り手」・「一人称」・「どうすれば」「方法」（書き方の相談も同じ言い回しで訊く。
- * `chatTopic.ts` の HOWTO_PHRASES は目次を落とさないための網で、ここでは使えない）。
+ * 「矛盾」・「語り手」・「一人称」・「縦書き」・「ルビ」・「取り込む」・「どうすれば」「方法」
+ * （書き方の相談も同じ言い回しで訊く。`chatTopic.ts` の HOWTO_PHRASES は目次を落とさないための網で、
+ * ここでは使えない）。「さくら」（人物名に多い）。
  */
-const PRODUCT_CUES: readonly string[] = [
-  // AI と、その相手
-  "AI",
+const PRODUCT_NAME_CUES: readonly string[] = [
+  // AI の相手
   "Ollama",
   "LM Studio",
   "Gemini",
   "ChatGPT",
-  "Claude",
-  // 「さくら」は入れない（人物名に多い。さくらのAI は「AI」で拾える）
   // 動く場所
   "VS Code",
   "VSCode",
   "vscode",
   "拡張機能",
   "GitHub",
-  "Mac",
-  "Windows",
-  "ブラウザ版",
   "Google ドライブ",
-  // 画面の部品
-  "メニュー",
-  "ボタン",
-  "画面",
-  "パネル",
+  "ブラウザ版",
+  // 画面の部品のうち、作品には出ない名前
   "ステータスバー",
-  "入力欄",
-  "一覧",
-  "原稿エディター",
   "サイドバー",
-  "コマンド",
+  "入力欄",
+  "原稿エディター",
+  "コマンドパレット",
+  "提案パネル",
   "URL",
-  // 製品の機能の名前（2文字組みでは作品の相談にも当たるので、名前の形で持つ）
+  // 製品の機能の名前
   "設定資料",
   "抽出",
   "矛盾検知",
   "誤字脱字",
   "表記ゆれ",
   "異字同訓",
-  "縦書き",
-  "ルビ",
-  "傍点",
-  "書き出",
-  "取り込",
-  "取り寄せ",
 ];
 
 /**
- * 道具に頼む形（「見てもらえますか」「直してくれる」）。創作の相談は「どう書けばいいか」と
- * 自分のことを訊き、道具に「〜してもらえるか」とは訊かない。
- * **動詞を道具の仕事に絞る**——「読者に分かってもらえますか」「納得してもらえるでしょうか」は
- * 作品の相談の言い回しなので拾わない。
- * 「機能」を道具の意味で使う形は `chatTopic.ts` の FEATURE_ASKING_PATTERNS と同じ考え。
+ * 道具として使っている形。作品にも出る語（AI・画面・メニュー・ボタン・一覧・書き出す）は、ここでだけ拾う。
+ *
+ * - AI：「AIに〜（頼む・教える・渡す・任せる・してもらう）」「AIで」「AIが〜（取り違え・間違え・直し…）」
+ *   「手元の／クラウドのAI」「AIの設定・モデル・答え」。「AIが主人公の小説」は拾わない
+ * - 頼む形：動詞を道具の仕事（見る・見つける・直す・探す・調べる・確かめる）に絞る。「読者に分かって
+ *   もらえますか」「教えてもらえますか」は作品の相談でも使う
  */
-const PRODUCT_REQUEST_PATTERNS: readonly RegExp[] = [
-  // 「教えてもらえますか」「チェックしてもらえますか」は書き方の相談でも使うので入れない。
-  // 「見てもらえますか」は作品を見せる頼みにも使うが、それだけでは当たらない（項との近さの下限が要る）
+const PRODUCT_USE_PATTERNS: readonly RegExp[] = [
+  /AI(に|へ)[^。？?]{0,24}?(もらえ|くれ|教え|渡|伝え|頼|任せ|させ|見せ|読ませ)/,
+  /AIで(?!は(な|あり))/,
+  /AIが[^。？?]{0,16}?(取り違え|間違え|読み違え|直し|直す|見つけ|返し|答え|勝手|書き換え|止ま|遅)/,
+  /(手元|クラウド|別のパソコン)の\s?AI/,
+  /AIの(設定|モデル|答え|返事|出力|接続|鍵|割当)/,
+  /Mac(?![A-Za-z])/,
+  /Windows(?![A-Za-z])/,
+  /メニュー(から|の(どこ|中|項目)|に(無|な|出|あ)|で)/,
+  /ボタン(を押|が(無|な|出)|で|から)|［[^］]{1,20}］(を押|ボタン)/,
+  /画面(で|から|に(出|あ|無|な)|が(出|開|変)|を開|の(上|下|右|左|端))/,
+  /一覧(から|で|に(出|あ|無|な)|が(出|開)|を開)/,
+  /(PDF|EPUB|Word|txt|音声|ファイル|ネオページ)(に|へ|を|で)?書き出/i,
   /(見|見つけ|直し|探し|調べ|確かめ)て(もらえ|くれ)(ます|る|ない)/,
   /機能(は|って|が|も)(ある|あり|無|な[いく]|欲し|ほし)/,
   /(する|できる|くれる|という|って|みたいな|ような)機能/,
 ];
 
-/** 問いが製品（道具）に触れているか */
+/** 問いが製品（道具）に触れているか。全角の英字（ＡＩ）も同じに見る */
 export function isProductQuestion(sources: readonly string[]): boolean {
-  return sources.some(
-    (source) =>
-      PRODUCT_CUES.some((cue) => source.includes(cue)) ||
-      PRODUCT_REQUEST_PATTERNS.some((pattern) => pattern.test(source))
-  );
+  return sources.some((raw) => {
+    const source = raw.normalize("NFKC");
+    return (
+      PRODUCT_NAME_CUES.some((cue) => source.includes(cue)) ||
+      PRODUCT_USE_PATTERNS.some((pattern) => pattern.test(source))
+    );
+  });
+}
+
+/**
+ * 直前の作者の発言を足してよい問いか（追い質問の形）。
+ *
+ * 短くて、指し示す語（それ・そこ・その…）か場所・手順を訊く語だけの問いは、単独では何のことか
+ * 決まらない。**それ以外は今回の問いだけで見る**——直前が使い方の問いだと、次の創作の相談にまで
+ * よくある質問が付く。
+ */
+export function isFollowUpQuestion(question: string): boolean {
+  const q = question.trim();
+  if ([...q].length > 30) return false;
+  return /^(それ|これ|そこ|あれ|その|この|じゃあ|では)|どこ|どうやって|どうやる|どうすれば|どうしたら|場所/.test(q);
 }
 
 /**
@@ -312,13 +332,12 @@ export const NO_HELP_MATERIALS: HelpMaterials = Object.freeze({
 const NO_HELP = NO_HELP_MATERIALS;
 
 /**
- * 本文側の見出し。**答えに写されても困らない字にする**——指示の言葉は答えに返ってくる
- * （CLAUDE.md の失敗3）。「よくある質問によると」と前置きさせないことは、システム側の節で言う。
+ * 本文側の見出し。**名前だけにする**——指示の言葉は答えに返ってくる（CLAUDE.md の失敗3）。
+ * 使い分け（使い方の問いにだけ使う・資料の名前を出さない）は、システム側の使い方の節の2行が言う
+ * （`prompts/workChat.ts` の HELP_MATERIALS_LINES。見出しの名前と字をそろえる）。
  */
-export const HELP_FAQ_HEADING =
-  "【製品の使い方のよくある質問（この拡張機能の使い方を訊かれたときだけ使う。作品の相談には使わない）】";
-export const HELP_FEATURES_HEADING =
-  "【版ごとに新しくできたこと（この拡張機能の使い方を訊かれたときだけ使う。作品の相談には使わない）】";
+export const HELP_FAQ_HEADING = "【よくある質問】";
+export const HELP_FEATURES_HEADING = "【新しくできること】";
 
 /**
  * 問いに合うよくある質問と新しくできることを選び、本文側へ置く文にする。
@@ -335,7 +354,11 @@ export function selectHelpMaterials(input: {
   faqBudget?: number;
   featuresBudget?: number;
 }): HelpMaterials {
-  const sources = [input.question, ...(input.recentAuthorTurns ?? [])];
+  // 印も照らす語も今回の問いだけで見る。直前の発言を足すのは、今回の問いが追い質問の形のときだけ
+  // （直前が使い方の問いでも、次の創作の相談によくある質問を付けない）
+  const sources = isFollowUpQuestion(input.question)
+    ? [input.question, ...(input.recentAuthorTurns ?? [])]
+    : [input.question];
   if (!isProductQuestion(sources)) return NO_HELP;
   const query = new Set<string>();
   for (const source of sources) for (const gram of helpGrams(withHints(source))) query.add(gram);
@@ -367,12 +390,16 @@ export function selectHelpMaterials(input: {
   const featureDocs = input.data.features.flatMap((entry) =>
     entry.items.map((item) => ({ version: entry.version, item }))
   );
+  const featuresBudget = input.featuresBudget ?? HELP_FEATURES_BUDGET;
   const featureScored = scoreDocuments(query, featureDocs, (doc) => doc.item)
     .filter((entry) => passes(entry, HELP_FEATURES_MIN_SCORE))
     .sort((a, b) => b.score - a.score);
   const featurePicked = fitByScore(
-    featureScored,
-    input.featuresBudget ?? HELP_FEATURES_BUDGET,
+    // よくある質問と同じく、1項だけで予算を超える項は前もって外す
+    featureScored.filter(
+      (entry) => HELP_FEATURES_HEADING.length + renderFeature(entry.doc).length + 1 <= featuresBudget
+    ),
+    featuresBudget,
     (doc) => renderFeature(doc).length + 1,
     HELP_FEATURES_HEADING.length
   );
@@ -455,6 +482,8 @@ function placesOf(mode: WorkMode, runtime: boolean): Map<string, Place> {
   if (cached) return cached;
   const places = new Map<string, Place>();
   for (const { label, command } of guideMenuEntries(mode)) {
+    // 編集者モードで押せない操作（詳細メニューに灰色で並ぶもの）は、編集者へ案内しない（ボットと同じ）
+    if (!isCommandAllowed(command, mode)) continue;
     const first = menuPathsOf(command, mode, runtime)[0];
     if (!first) continue;
     const name = normalizeMenuLabel(label);
@@ -480,12 +509,15 @@ function lookupPlace(places: Map<string, Place>, label: string): Place | undefin
 }
 
 /**
- * 札をいまのモードの道で埋める。
+ * 札をいまのモードの道で埋める。**もう一方のモードの道へは引き直さない**——編集者の画面に無い
+ * 作者メニューの道（またはその逆）を案内することになる。いまのモードで埋まらない札は
+ * `unresolved` に返し、呼ぶ側はその項を渡さない。
  *
- * - `{{道:名前}}`：いまのモードの画面の道。そのモードに無ければもう一方のモードの道
- *   （ボットと同じ引き方。作者モードで「編集者：」を付け忘れた項も引ける）
- * - `{{道:編集者:名前}}`：編集者モードの道
- * - `{{手順:鍵:モード}}`：そのモードの手順書き（製品の `renderProcedure` の字）
+ * - `{{道:名前}}`：いまのモードの画面の道（もう一方のモードには引き直さない）
+ * - `{{道:編集者:名前}}`：編集者モードの道。**項の書き手が「編集者モードの道」と名指した札**なので、
+ *   作者モードの相談でも編集者モードの道で埋める（「編集者として参加するには」は作者モードで訊かれる）
+ * - `{{手順:鍵:モード}}`：名指したモードの手順書き（製品の `renderProcedure` の字。題で手順の主が分かる）。
+ *   モードを書いていない札は、いまのモード
  */
 export function expandHelpTags(
   text: string,
@@ -493,17 +525,14 @@ export function expandHelpTags(
   runtimeAllowsProcesses: boolean = processCommandsUsableHere()
 ): { text: string; unresolved: string[] } {
   const unresolved: string[] = [];
-  const other: WorkMode = mode === "editor" ? "author" : "editor";
   const out = text.replace(/\{\{(道|手順):([^}]+)\}\}/g, (whole, kind: string, arg: string) => {
     if (kind === "道") {
       const editorOnly = arg.startsWith("編集者:");
       const name = editorOnly ? arg.slice("編集者:".length) : arg;
-      const order: WorkMode[] = editorOnly ? ["editor", "author"] : [mode, other];
-      const first = lookupPlace(placesOf(order[0], runtimeAllowsProcesses), name);
-      const second = lookupPlace(placesOf(order[1], runtimeAllowsProcesses), name);
-      // 先のモードで入口（メニューの外）しか無く、もう一方のモードにメニューの道があれば、道のほうを使う
-      // （編集者メニューにしか無い操作を、作者モードの項が名指したとき）
-      const place = first && !(first.entrance && second && !second.entrance) ? first : (second ?? first);
+      const place = lookupPlace(
+        placesOf(editorOnly ? "editor" : mode, runtimeAllowsProcesses),
+        name
+      );
       if (place) return place.line;
       unresolved.push(whole);
       return name;

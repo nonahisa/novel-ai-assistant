@@ -2,8 +2,19 @@ import { afterEach, describe, expect, test } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
-import { chatPrompt, mcpChatNumCtx, MCP_CHAT_MIN_NUM_CTX } from "../../../src/mcp/tools/chat";
-import { HELP_FAQ_HEADING } from "../../../src/core/helpMaterials";
+import { chatPrompt } from "../../../src/mcp/tools/chat";
+import { HELP_FAQ_HEADING, selectHelpMaterials } from "../../../src/core/helpMaterials";
+import { HELP_FAQ } from "../../../src/core/data/helpFaq";
+import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
+
+/** 問いに当たるよくある質問の文を、chatPrompt を通さずに組む（作者の作品・手元の VS Code の扱い） */
+function helpTextOf(question: string): string {
+  return selectHelpMaterials({
+    question,
+    data: { faq: HELP_FAQ, features: CHANGELOG_FEATURES },
+    mode: "author",
+  }).text;
+}
 import { buildFeatureGuideForQuestion } from "../../../src/core/featureGuide";
 import { buildWorkChatSystemPrompt } from "../../../src/prompts/workChat";
 import {
@@ -77,15 +88,14 @@ describe("使い方の束（featureGuide）", () => {
     expect(guide.topic).not.toBe("craft");
     expect(result.userPrompt).toContain(guide.text.trim());
     // 目次を渡す回は、システムプロンプトの使い方の節も入る（製品の切り替えと同じ）
-    // よくある質問が当たった回は、その2行も製品と同じく入る（P-21 v3.41）
+    // よくある質問が当たった回は、その2行も製品と同じく入る（P-21 v3.41）。当たるかは製品の関数で
+    // 別に組む（chatPrompt の返しから写さない）
     expect(
       result.systemPrompt.startsWith(
-        buildWorkChatSystemPrompt({
-          featureIndex: true,
-          helpMaterials: (result.featureGuide?.help.faqChars ?? 0) + (result.featureGuide?.help.featureChars ?? 0) > 0,
-        })
+        buildWorkChatSystemPrompt({ featureIndex: true, helpMaterials: helpTextOf(question).length > 0 })
       )
     ).toBe(true);
+    expect(result.userPrompt.endsWith(helpTextOf(question))).toBe(true);
   });
 
   test("無料のAIで撃つときは、製品と同じく料金の一文を替える（P-21 v3.32）", () => {
@@ -98,7 +108,7 @@ describe("使い方の束（featureGuide）", () => {
         buildWorkChatSystemPrompt({
           featureIndex: true,
           paid: false,
-          helpMaterials: (free.featureGuide?.help.faqChars ?? 0) + (free.featureGuide?.help.featureChars ?? 0) > 0,
+          helpMaterials: helpTextOf(question).length > 0,
         })
       )
     ).toBe(true);
@@ -266,7 +276,7 @@ describe("よくある質問・新しくできること（P-21 v3.41。設計書
     expect(help?.faq.some((title) => title.startsWith("起動すると「同期を確かめています"))).toBe(true);
     expect(help?.faqChars).toBeGreaterThan(0);
     expect(result.userPrompt).toContain(HELP_FAQ_HEADING);
-    expect(result.systemPrompt).toContain("目次に無くても在ります");
+    expect(result.systemPrompt).toContain("目次に名前が無いことだけを理由に");
   });
 
   test("創作の相談には足さない", () => {
@@ -277,13 +287,6 @@ describe("よくある質問・新しくできること（P-21 v3.41。設計書
     });
     expect(result.featureGuide?.help.hit).toBe(false);
     expect(result.userPrompt).not.toContain(HELP_FAQ_HEADING);
-    expect(result.systemPrompt).not.toContain("目次に無くても在ります");
-  });
-
-  test("Ollama で撃つときの num_ctx は、送る字数から決める（下限は以前の 16384）", () => {
-    expect(mcpChatNumCtx(100)).toBe(MCP_CHAT_MIN_NUM_CTX);
-    // 2万字の相談は、出力の見込みと合わせて 16384 には収まらない
-    expect(mcpChatNumCtx(20000)).toBeGreaterThan(MCP_CHAT_MIN_NUM_CTX);
-    expect(mcpChatNumCtx(20000) % 4096).toBe(0);
+    expect(result.systemPrompt).not.toContain("目次に名前が無いことだけを理由に");
   });
 });
