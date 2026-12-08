@@ -194,6 +194,25 @@ describe("カードの問い合わせ：転送と絵の置き場の行き先を�
     expect(source.known("https://example.com/a")).toEqual({ title: "記事の題" });
   });
 
+  it("manual を守らずに転送を追ってしまう実行環境では、取れた中身を使わない", async () => {
+    vi.stubGlobal("fetch", async (input: string | URL | Request) => {
+      visited.push(String(input));
+      const response = new Response('<meta property="og:title" content="家の中">', {
+        status: 200,
+        headers: { "content-type": "text/html" },
+      });
+      // 途中で家の中へ転送されたかもしれないのに、こちらには行き先が見えなかった形
+      Object.defineProperty(response, "redirected", { value: true });
+      return response;
+    });
+    const logs: string[] = [];
+    const source = createNoteCardInfoSource((t) => logs.push(t), { resolveHost: resolver({}) });
+    source.want(["https://example.com/a"], () => undefined);
+    await source.settled();
+    expect(source.known("https://example.com/a")).toBeUndefined();
+    expect(logs.join("\n")).toContain("転送の行き先を確かめられない");
+  });
+
   it("転送が多すぎるときは、途中でやめて URL の形のまま", async () => {
     routes = {};
     for (let i = 0; i < 10; i++) {
