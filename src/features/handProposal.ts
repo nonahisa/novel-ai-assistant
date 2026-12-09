@@ -23,7 +23,7 @@ import { askText } from "../views/dialogs";
 import { useLogFile } from "../core/logger";
 import { keysForHost } from "../core/keyLabels";
 import { readMemoMarkers } from "../core/memoMarkerStore";
-import { bodyLinesAbove } from "../core/proposalLineShift";
+import { arrivalLineOf } from "../core/proposalLineShift";
 
 /**
  * 編集部が自分の言葉で直しを書き、提案として置く（設計書5.6.1.1。作者の指示
@@ -194,8 +194,7 @@ export async function proposeByHand(
     proposer: (await tryGitUserName(work.folderPath)) ?? "",
     time: new Date().toISOString(),
     category: handProposalCategory(kind),
-    lineText: saved.text.split("\n")[line - 1],
-    bodyLine: await bodyLineOf(work, saved.text, line),
+    ...(await arrivalLineFor(work, saved.text, line)),
   });
   if (!built.ok) {
     void vscode.window.showWarningMessage(built.reason);
@@ -238,22 +237,20 @@ export async function proposeByHand(
 }
 
 /**
- * 置く本文で、提案の行より上のメモでない行の数（台帳の `bodyLine`。設計書6.96.5）。
+ * 置く本文での、届いたときの行の手がかり（台帳の `lineText`・`bodyLine`。設計書6.96.5）。
  *
- * 採る側と同じく、その作品のメモの印で数える。印が読めない（作品の設定が壊れている）ときは
- * 持たせない——違う印で数えた数を持たせると、採る側が別の行へ移しうる。持たせなければ
- * 採る側は移さない（断るか、今までどおり提案の行で照らす）
+ * 決まりは core の `arrivalLineOf`（モバイル版と同じ）。採る側と同じく、その作品のメモの印で
+ * 数える。同じ文の行が話に2つ以上あれば、どちらも持たせない。印が読めない（作品の設定が
+ * 壊れている）ときは `bodyLine` だけ持たせない——違う印で数えた数を持たせると、採る側が別の行へ
+ * 移しうる。持たせなければ採る側は移さない（断るか、今までどおり提案の行で照らす）
  */
-async function bodyLineOf(
+async function arrivalLineFor(
   work: WorkEntry,
   text: string,
   line: number
-): Promise<number | undefined> {
-  try {
-    return bodyLinesAbove(text, line, await readMemoMarkers(work));
-  } catch {
-    return undefined;
-  }
+): Promise<{ lineText?: string; bodyLine?: number }> {
+  const markers = await readMemoMarkers(work).catch(() => undefined);
+  return arrivalLineOf(text, line, markers);
 }
 
 /**

@@ -68,7 +68,10 @@ vi.mock("vscode", () => {
 // **本文の書き込みは `writeTextFilePreservingFormat` だけを通る**（規則1）。
 // 編集者モードでは1回も呼ばれないことを、このモックで確かめる
 // 作品の設定ファイルを読まずに既定のメモの印で数える（台帳の bodyLine。設計書6.96.5）
-vi.mock("../../../src/core/memoMarkerStore", () => import("../support/memoMarkerStoreStub"));
+vi.mock("../../../src/core/memoMarkerStore", async () => {
+  const stub = await import("../support/memoMarkerStoreStub");
+  return { ...stub, readMemoMarkers: vi.fn(stub.readMemoMarkers) };
+});
 
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
@@ -116,6 +119,8 @@ vi.mock("../../../src/core/gitAttribution", () => ({
 import { ProposalPanel } from "../../../src/features/proposalPanel";
 import { writeTextFilePreservingFormat } from "../../../src/core/textFile";
 import type { WorkEntry } from "../../../src/models/types";
+import { readMemoMarkers } from "../../../src/core/memoMarkerStore";
+import { DEFAULT_MEMO_MARKERS } from "../../../src/core/memoMarkers";
 
 const work: WorkEntry = {
   id: "w1",
@@ -228,4 +233,39 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(row).not.toHaveProperty("lineText");
     expect(row).not.toHaveProperty("bodyLine");
   });
+
+  test("同じ文の行が話に2つあれば、行の文も上の行の数も持たせない（写しへ移さないため）", async () => {
+    const panel = panelWithItem();
+    text = `${line}\n　夜が明けた。\n${line}\n`;
+
+    await press(panel, "apply");
+
+    const row = ledgerRow();
+    expect(row.kind).toBe("proposal");
+    expect(row).not.toHaveProperty("lineText");
+    expect(row).not.toHaveProperty("bodyLine");
+  });
+
+  test("その作品の印が読めないときは、上の行の数だけ持たせない", async () => {
+    const panel = panelWithItem();
+    vi.mocked(readMemoMarkers).mockImplementation(async () => {
+      throw new Error("作品の設定が壊れている");
+    });
+    try {
+      await press(panel, "apply");
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
+
+    const row = ledgerRow();
+    expect(row.lineText).toBe(line);
+    expect(row).not.toHaveProperty("bodyLine");
+  });
 });
+
+/** 台帳（proposals.jsonl）の最初の行 */
+function ledgerRow(): Record<string, unknown> {
+  const written = [...files.entries()].find(([path]) => path.endsWith("proposals.jsonl"));
+  expect(written).toBeDefined();
+  return JSON.parse(new TextDecoder().decode(written![1]).trim().split("\n")[0]) as Record<string, unknown>;
+}

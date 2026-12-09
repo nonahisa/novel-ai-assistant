@@ -122,7 +122,7 @@ import { locateAppliedSuggestion } from "../core/proposalUndo";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
 import { readMemoMarkers } from "../core/memoMarkerStore";
-import { bodyLinesAbove } from "../core/proposalLineShift";
+import { arrivalLineOf } from "../core/proposalLineShift";
 import { revealTextLocation } from "./revealLocation";
 import { columnOfWebviewPanel } from "./editorColumn";
 import { whenNoticePicked } from "../views/notify";
@@ -5438,8 +5438,9 @@ function id2(item: ProposalViewItem): string {
  * メモでない行の数（`bodyLine`。その作品のメモの印で数える）。設計書6.96.5。
  *
  * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは、どちらも持たせない——違う文を
- * 持たせると、採る側がその文の行を探しに行く。メモの印が読めないときは `bodyLine` だけ持たせない
- * （採る側は移さない）。持たせなければ今までどおり行番号で照らす
+ * 持たせると、採る側がその文の行を探しに行く。ほかの決まり（同じ文の行が話に2つ以上なら
+ * どちらも持たせない・メモの印が読めないときは `bodyLine` だけ持たせない）は core の
+ * `arrivalLineOf`（手で書く提案・モバイル版と同じ）。持たせなければ今までどおり行番号で照らす
  */
 async function savedLineOf(
   work: WorkEntry,
@@ -5455,11 +5456,7 @@ async function savedLineOf(
   }
   const lineText = text.split("\n")[line - 1];
   if (lineText === undefined || original === "" || !lineText.includes(original)) return {};
-  try {
-    return { lineText, bodyLine: bodyLinesAbove(text, line, await readMemoMarkers(work)) };
-  } catch {
-    return { lineText };
-  }
+  return arrivalLineOf(text, line, await readMemoMarkers(work).catch(() => undefined));
 }
 
 /**

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
 import {
+  arrivalLineOf,
   bodyLinesAbove,
   lineResembles,
   locateProposalLine,
@@ -102,6 +103,38 @@ describe("行の文で探す", () => {
 
   test("行の文に原文が無い（台帳が崩れている）なら、行の文を手がかりに移さない", () => {
     expect(lookup(`// メモ\n${LINE}\n`, proposal({ original: "兄" }))).toEqual({ kind: "refuse" });
+  });
+});
+
+describe("置くときの手がかり（arrivalLineOf）", () => {
+  test("行の文と、上のメモでない行の数を返す（その作品の印で数える）", () => {
+    expect(arrivalLineOf(`// a\n　朝。\n${LINE}\n`, 3, DEFAULT_MEMO_MARKERS)).toEqual({ lineText: LINE, bodyLine: 1 });
+    expect(arrivalLineOf(`<!--\nx\n-->\n${LINE}\n`, 4, memoMarkersOf(["slash", "comment"]))).toEqual({
+      lineText: LINE,
+      bodyLine: 0,
+    });
+  });
+
+  test("同じ文の行がメモの行を除いて話に2つ以上あれば、どちらも返さない", () => {
+    expect(arrivalLineOf(`　朝。\n${LINE}\n　夜。\n${LINE}\n`, 2, DEFAULT_MEMO_MARKERS)).toEqual({});
+    // 閉じていない囲みは本文として数えるので、写しは数に入る
+    expect(arrivalLineOf(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, memoMarkersOf(["slash", "comment"]))).toEqual({});
+  });
+
+  test("メモの行の中の同じ文は数えない", () => {
+    expect(arrivalLineOf(`${LINE}\n<!--\n${LINE}\n-->\n`, 1, memoMarkersOf(["slash", "comment"]))).toEqual({
+      lineText: LINE,
+      bodyLine: 0,
+    });
+  });
+
+  test("印が読めないときは、メモの行も含めて同じ文を数え、上の行の数は返さない", () => {
+    expect(arrivalLineOf(`// m\n${LINE}\n`, 2, undefined)).toEqual({ lineText: LINE });
+    expect(arrivalLineOf(`${LINE}\n<!--\n${LINE}\n-->\n`, 1, undefined)).toEqual({});
+  });
+
+  test("行が無ければ何も返さない", () => {
+    expect(arrivalLineOf(`${LINE}\n`, 5, DEFAULT_MEMO_MARKERS)).toEqual({});
   });
 });
 

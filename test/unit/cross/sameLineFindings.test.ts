@@ -214,7 +214,7 @@ import { ProposalStore } from "../../../src/core/proposalStore";
 import { findingId, type Finding } from "../../../src/models/finding";
 import type { WorkEntry } from "../../../src/models/types";
 import { absPath } from "../support/osPath";
-import { DEFAULT_MEMO_MARKERS } from "../../../src/core/memoMarkers";
+import { DEFAULT_MEMO_MARKERS, memoMarkersOf, type MemoMarkers } from "../../../src/core/memoMarkers";
 
 const FILE = "本文/003.txt";
 const LINE = "　姉ががそう言った。";
@@ -723,6 +723,47 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     }
     expect(text).toBe(body);
     expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  /*
+    置くとき同じ文の写しがある話（2026-12-09 2回目のレビュー）。置く側は core の `arrivalLineOf` を
+    通すので、その結果を台帳へ載せて採る（置く側の2か所と同じ値になる）
+  */
+  async function placedAt(arrival: string, line: number, markers: MemoMarkers = DEFAULT_MEMO_MARKERS) {
+    const { arrivalLineOf } = await import("../../../src/core/proposalLineShift");
+    return { ...editorProposal("p1", "姉", "兄"), line, original: "姉", ...arrivalLineOf(arrival, line, markers) };
+  }
+
+  test("穴A：置いたとき同じ文の写しがあり、前の本文の行と提案の行を消して頭にメモを足しても、写しへ当てない", async () => {
+    const work = newWork();
+    const placed = await placedAt(`　朝。\n　兄が来た。\n${LINE}\n　夜。\n${LINE}\n`, 3);
+    expect(placed).not.toHaveProperty("lineText");
+    await seed(work, [], [placed]);
+    await openMemo(work);
+    const now = `// m\n　兄が来た。\n　夜。\n${LINE}\n`;
+    await replaceText(work, now);
+
+    await pressAccept("p1");
+    expect(text).toBe(now);
+  });
+
+  test("穴B：囲みのメモを使う作品で、置いたとき同じ文の写しがあり、囲みを閉じてメモを足し提案の行を消しても、写しへ当てない", async () => {
+    const withComment = memoMarkersOf(["slash", "comment"]);
+    const work = newWork();
+    const placed = await placedAt(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, withComment);
+    expect(placed).not.toHaveProperty("lineText");
+    await seed(work, [], [placed]);
+    const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
+    vi.mocked(readMemoMarkers).mockImplementation(async () => withComment);
+    try {
+      await openMemo(work);
+      const now = `<!-- 開いたまま -->\n// m\n　ア。\n${LINE}\n`;
+      await replaceText(work, now);
+      await pressAccept("p1");
+      expect(text).toBe(now);
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
   });
 
   test("メモの印が読めないとき、提案の行が行の文に似ていれば（手直し）今までどおり提案の行で当てる", async () => {
