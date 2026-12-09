@@ -3025,9 +3025,7 @@
     "package:vsix": "node scripts/packageVsix.mjs",
     "vsix:local": "node scripts/quickVsix.mjs",
     "verify:vsix": "node scripts/verifyVsix.mjs",
-    "release:github": "node scripts/releaseGithub.mjs",
-    "build:icon": "node scripts/buildIcon.mjs",
-    "publish:marketplace": "node scripts/publishMarketplace.mjs"
+    "build:icon": "node scripts/buildIcon.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "1.32.2",

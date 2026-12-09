@@ -147,12 +147,12 @@ screenshot({ scale: 0.6 })
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = $null
 $text = Get-Content -Raw -Encoding utf8 <指示ファイル>
-$text | claude -p --mcp-config .mcp.json --allowedTools "mcp__novel-ai-assistant__<道具>,ToolSearch" --model claude-haiku-4-5-20251001
+$text | claude -p --mcp-config .mcp.json --allowedTools "mcp__novel-ai-assistant__<道具>,ToolSearch" --model sonnet
 ```
 
 - **指示ファイルは UTF-8 で Write する**（日本語パスを引数に直接書かない）。指示は英語で短く、「結果だけ報告・userPrompt は出さない・ほかの道具は呼ばない・再試行しない」を書く
 - 道具名は `.` を `_` にした形（`novel.prompt` → `mcp__novel-ai-assistant__novel_prompt`）
-- `ToolSearch` を allowedTools に入れないと、Haiku が道具を呼べないことがある
+- `ToolSearch` を allowedTools に入れないと、別プロセスのモデルが道具を呼べないことがある（例が Haiku だったころに起きた）
 - **束を作り直してから撃つ**（`npm run check` か `npm run build`。`dist/mcp-server.mjs`）
 
 **印と記録の場所**：

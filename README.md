@@ -649,10 +649,7 @@ VS Codeで `F5` を押すと拡張機能開発ホストが起動します。
 ```powershell
 npm run package:vsix     # release/ にVSIXを作る（リリースゲートを通ります）
 npm run verify:vsix      # 中身・隔離インストール・版を検証する
-npm run release:github   # タグを押して Release を作り、VSIXを添付する
 ```
-
-`release:github` は、作業ツリーがきれいで、`main` が `origin/main` と同じで、`gh` にログイン済みでなければ止まります。ノートは `docs/releases/vX.Y.Z.md` を使い、無ければ `CHANGELOG.md` の先頭の節を使います。Marketplaceへの公開（`npm run publish:marketplace`）は別の操作です。
 
 さくらのAI Engineのスモークテストは、GitHub Actionsの「Sakura AI Engine Smoke Test」で走ります（シークレット `SAKURA_AI_ACCOUNT_TOKEN` が要ります）。設計・仕様の文書は `docs/` にあります。
 

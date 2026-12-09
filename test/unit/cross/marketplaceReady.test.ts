@@ -75,8 +75,7 @@ describe("Marketplace の必須項目", () => {
 describe("配布前に気づきたいこと", () => {
   // publisher が仮のままかは、ここでは見ない。
   // **決めるまで `npm run check` が赤になってしまう。**
-  // Marketplace へ出すときだけ効くよう `npm run publish:marketplace`
-  // （`scripts/publishMarketplace.mjs`）で見る
+  // Marketplace への公開は GitHub Actions の publish-marketplace.yml で行う
 
   test("説明が長すぎない", () => {
     // 一覧のカードで途中から切れる
