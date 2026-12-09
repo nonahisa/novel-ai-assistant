@@ -760,6 +760,9 @@ export async function acceptProposal(
     書き換えない（原文が1字だと、その行にたまたま同じ字があった）。決まらなければ断る
   */
   const shifted = await lookupProposalLine(work, absolute, file.text, proposal);
+  if (shifted.kind === "configUnreadable") {
+    return { ok: false, reason: CONFIG_UNREADABLE_REASON };
+  }
   if (shifted.kind === "refuse") {
     return {
       ok: false,
@@ -875,6 +878,10 @@ export async function acceptProposal(
   return { ok: true };
 }
 
+/** 採るときにメモの印（作品の設定）が読めずに断ったときの理由（作者の決定 2026-12-10） */
+const CONFIG_UNREADABLE_REASON =
+  "作品の設定ファイル（.aiwriter/config.json）が読めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
+
 /**
  * 提案を照らす行を、届いたときの行の文で決める（`locateProposalLine`）。
  *
@@ -882,7 +889,8 @@ export async function acceptProposal(
  * `proposalLineNeedsLookup`）。古い提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の
  * 設定が壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
  * そのとき置いたときの数を持つ提案は断り、数を持たない提案は行の文と一字違わず同じときだけ提案の行で
- * 照らす（作者の決定 2026-12-10）
+ * 照らす（作者の決定 2026-12-10）。印が読めずに断るときは `configUnreadable` を返し、本文が変わったとは
+ * 言わずに設定ファイルが読めないことを知らせる（何も触っていない提案も断るので、作者が原因を探せるように）
  */
 async function lookupProposalLine(
   work: WorkEntry,
@@ -896,7 +904,7 @@ async function lookupProposalLine(
     bodyLineAt?: number;
     time?: string;
   }
-): Promise<ProposalLineLookup> {
+): Promise<ProposalLineLookup | { kind: "configUnreadable" }> {
   if (!proposalLineNeedsLookup(text, proposal)) return { kind: "asIs" };
   let markers;
   try {
@@ -912,9 +920,9 @@ async function lookupProposalLine(
       （行の文が同じでも、メモの足し消しで来た同じ文の写しでありうる）。数を持たない提案は、行の文と
       一字違わず同じときだけ台帳の行で照らす（似ているだけでは採らない）
     */
-    if (proposal.bodyLineAt !== undefined || proposal.bodyLine !== undefined) return { kind: "refuse" };
+    if (proposal.bodyLineAt !== undefined || proposal.bodyLine !== undefined) return { kind: "configUnreadable" };
     const current = text.split("\n")[proposal.line - 1];
-    return current !== undefined && current === proposal.lineText ? { kind: "asIs" } : { kind: "refuse" };
+    return current !== undefined && current === proposal.lineText ? { kind: "asIs" } : { kind: "configUnreadable" };
   }
   return locateProposalLine(text, proposal, markers, sessionLineEdits, absolute);
 }

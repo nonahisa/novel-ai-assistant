@@ -570,6 +570,9 @@ async function replaceText(work: WorkEntry, next: string): Promise<void> {
 }
 
 const NOT_LOCATED = "提案が届いてから本文が変わっているため、この提案の位置を特定できませんでした。";
+/** 採るときにメモの印（作品の設定）が読めずに断ったときの文（作者の決定 2026-12-10。本文が変わったとは言わない） */
+const CONFIG_UNREADABLE =
+  "作品の設定ファイル（.aiwriter/config.json）が読めないため、この提案を採れませんでした。設定ファイルを直してから、もう一度［採る］を押してください。";
 
 describe("行の文で探す（届いたときの行の文を持つ提案。作者の答え 2026-12-09）", () => {
   test("上にメモの行を足して1行ずれても、編集者の提案を採れる", async () => {
@@ -728,7 +731,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
     expect(text).toBe(body);
-    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+    expect(warnings().join("\n")).toContain(CONFIG_UNREADABLE);
   });
 
   /*
@@ -954,7 +957,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
     expect(text).toBe(now);
-    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+    expect(warnings().join("\n")).toContain(CONFIG_UNREADABLE);
   });
 
   /** 置いて（`arrivalLineOf`）、本文を `now` にしてから採り、採ったあとの本文を返す */
@@ -1026,7 +1029,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
     expect(text).toBe(arrival);
-    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+    expect(warnings().join("\n")).toContain(CONFIG_UNREADABLE);
   });
 
   test("置く→台帳に書く→読む→採るの往復：手で書く提案の口から置き、頭にメモを足しても本当の行で採る", async () => {
@@ -1121,7 +1124,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
     expect(text).toBe(edited);
-    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+    expect(warnings().join("\n")).toContain(CONFIG_UNREADABLE);
   });
 
   // 作者の決定（2026-12-10「厳しくする」）：手で直した行へは当てない（前は提案の行で当てていた）
