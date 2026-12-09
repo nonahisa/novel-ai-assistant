@@ -46,6 +46,12 @@ import {
   workChatOverviewFocus,
   workChatReaderBlocks,
 } from "../../core/workChatMaterials";
+import type { HelpData } from "../../core/helpMaterials";
+import { appendCommunityGuide } from "../../core/helpCommunityGuide";
+import { decideNumCtx } from "../../core/ollamaChat";
+import { OUTPUT_RESERVE_TOKENS } from "../../ai/contextGuard";
+import { HELP_FAQ } from "../../core/data/helpFaq";
+import { CHANGELOG_FEATURES } from "../../core/data/changelogFeatures";
 import { readerReactionChatBlockFromLedger } from "../../core/readerAdviceChat";
 import {
   classifyChatContext,
@@ -86,7 +92,12 @@ import {
   resolveInsideFolder,
   settingsDirOf,
 } from "./shared";
-import { ollamaGenerate } from "./ollama";
+import {
+  DEFAULT_ENDPOINT,
+  assertLocalOrAllowed,
+  ollamaContextLength,
+  ollamaGenerate,
+} from "./ollama";
 import { askSampling } from "./sampling";
 import {
   assertRunner,
@@ -238,7 +249,57 @@ export interface ChatFeatureGuideReport {
   procedure?: string;
   /** 束の字数 */
   chars: number;
+  /**
+   * よくある質問・新しくできることの当たり（設計書6.27.9。製品も `相談: よくある質問 …` を残す）。
+   * `hit` は下限を通った項があったか（あれば話題を創作の相談に倒さない）
+   */
+  help: {
+    hit: boolean;
+    /** 渡したよくある質問の見出し */
+    faq: string[];
+    /** よくある質問の段の字数（見出しを含む） */
+    faqChars: number;
+    /** 渡した新しくできること（「版：頭の20字」） */
+    features: string[];
+    /** 新しくできることの段の字数（見出しを含む） */
+    featureChars: number;
+  };
 }
+
+/**
+ * 相談を手元の Ollama で撃つときの num_ctx（呼び手が numCtx を渡さないとき）。
+ *
+ * **製品の相談と同じ関数（`decideNumCtx`）で、送る字数から決める**（2026-12-08。設計書6.27.9）。
+ * 以前の固定の 16384 では、相談（作り物の台で 8,431〜16,779字）が出力の見込み
+ * （`OUTPUT_RESERVE_TOKENS` 8,192）と合わせて収まらなかった。
+ * - モデルの上限（`/api/show` の申告）で押さえる。取れなければ以前の固定の 16384 を下回らせない
+ * - 字/トークンは当て推量（作者の機械の実測の台帳は MCP からは読まない。台帳の空いた製品と同じ値）
+ * - `floor`：材料を求められた2回目は、1回目に決めた値を下回らせない（段が変わると Ollama が
+ *   モデルを読み込み直す）
+ * 以前の条件（16384）で撃ちたいときは、呼び手が numCtx を渡す（呼び手の値が勝つ）
+ */
+/** モデルの上限が取れないときの下限（以前の固定の値） */
+const MCP_CHAT_NUM_CTX_WHEN_UNKNOWN = 16384;
+
+export function mcpChatNumCtx(
+  promptChars: number,
+  contextWindow: number | null,
+  floor = 0
+): number {
+  const decided = decideNumCtx({
+    promptChars,
+    ...(contextWindow ? { contextWindow } : {}),
+    outputReserve: OUTPUT_RESERVE_TOKENS,
+  });
+  // 上限が分からないとき、`decideNumCtx` は 8192 で頭打ちにする。相談の使い方の問いは
+  // 約12,000トークンあるので、そのままでは入力が黙って切られる（実装ルール6）。
+  // 以前の固定の値（入力は収まっていた）を下回らせない
+  if (!contextWindow) return Math.max(decided, floor, MCP_CHAT_NUM_CTX_WHEN_UNKNOWN);
+  return Math.min(Math.max(decided, floor), contextWindow);
+}
+
+/** よくある質問と新しくできることの写し（MCP の束は相談のためにあるので、静的に読む） */
+const MCP_HELP_DATA: HelpData = { faq: HELP_FAQ, features: CHANGELOG_FEATURES };
 
 export interface ChatPromptResult {
   promptVersion: string;
@@ -254,6 +315,8 @@ export interface ChatPromptResult {
   overview: boolean;
   /** 渡した使い方の束。`featureIndex: false` で外した回は null */
   featureGuide: ChatFeatureGuideReport | null;
+  /** 使い方の補足・最近足した機能を渡したか（答えの後処理 `appendCommunityGuide` の条件） */
+  helpMaterialsGiven: boolean;
   diagnoses: ChatDiagnosisReport;
 }
 
@@ -662,13 +725,16 @@ export function chatPrompt(
   */
   // 材料は撃った作品のモードに合わせる（作者の裁定 2026-11-06）。編集用の写しなら編集者向けの目次と順路
   const guideMode = readWorkFolderMode(input.folder) === "editor" ? "editor" : "author";
+  // よくある質問と新しくできることの写しも、製品と同じ関数で選ぶ（設計書6.27.9）。MCP の束は
+  // 相談のためにあるので、写しは静的に読む（`chatPrompt` は同期のまま）
   const guide =
     input.featureIndex === false
       ? undefined
-      : workChatFeatureGuide(input.question, history, guideMode);
+      : workChatFeatureGuide(input.question, history, guideMode, MCP_HELP_DATA);
   const base = buildWorkChatSystemPrompt({
     featureIndex: guide?.featureIndex ?? false,
     paid: input.paid,
+    helpMaterials: (guide?.help.text.length ?? 0) > 0,
   });
   const systemPrompt = joinWorkChatSystemPrompt(base, blocks);
 
@@ -714,10 +780,12 @@ export function chatPrompt(
       history: history.slice(-WORK_CHAT_HISTORY_TURNS),
       question: input.question,
       ...(guide ? { featureGuide: guide.text } : {}),
+      ...(guide?.help.text ? { helpMaterials: guide.help.text } : {}),
       ...(readerReminder ? { readerReminder } : {}),
     }),
     reference,
     overview: overview !== undefined,
+    helpMaterialsGiven: (guide?.help.text.length ?? 0) > 0,
     featureGuide: guide
       ? {
           topic: guide.topic,
@@ -725,6 +793,13 @@ export function chatPrompt(
           selected: guide.selected,
           ...(guide.procedure ? { procedure: guide.procedure } : {}),
           chars: guide.text.length,
+          help: {
+            hit: guide.help.hit,
+            faq: guide.help.faq,
+            faqChars: guide.help.faqChars,
+            features: guide.help.features,
+            featureChars: guide.help.featureChars,
+          },
         }
       : null,
     diagnoses: report,
@@ -789,8 +864,14 @@ export function chatValidate(input: {
   response: string;
   /** 控えの書き戻し先。**省くと書き戻さない**（読み解くだけ） */
   folder?: string;
+  /**
+   * 使い方の補足・最近足した機能を渡した回か。真で、答えが作者に見えない資料を指していれば、
+   * 末尾に Discord の案内を足す（製品の相談パネルと同じ後処理。設計書6.27.9）
+   */
+  helpMaterials?: boolean;
 }): ChatValidateResult {
   const answer = parseWorkChatAnswer(input.response);
+  answer.reply = appendCommunityGuide(answer.reply, input.helpMaterials === true);
   const result: ChatValidateResult = {
     answer,
     proposals: {
@@ -970,7 +1051,11 @@ async function askWithFollowUp(
   if (wanted.length === 0) {
     return {
       model: first.model,
-      result: chatValidate({ folder: input.folder, response: first.text }),
+      result: chatValidate({
+        folder: input.folder,
+        response: first.text,
+        helpMaterials: prompt.helpMaterialsGiven,
+      }),
       followUp: null,
     };
   }
@@ -985,7 +1070,11 @@ async function askWithFollowUp(
     missingFiles: hints ? { paths: missing, ...hints } : undefined,
   });
   const second = await ask(again.userPrompt);
-  const result = chatValidate({ folder: input.folder, response: second.text });
+  const result = chatValidate({
+    folder: input.folder,
+    response: second.text,
+    helpMaterials: prompt.helpMaterialsGiven,
+  });
 
   return {
     model: second.model,
@@ -1059,14 +1148,31 @@ export async function chatRun(given: ChatRunInput): Promise<ChatRunResult> {
   if (!model) {
     throw new McpToolError("runner が ollama のときは model が要ります。");
   }
+  // モデルの上限（製品の相談と同じ押さえ）。呼び手が numCtx を渡したときは引かない（その値が勝つ）。
+  // 取れなければ null（`mcpChatNumCtx` が製品と同じ UNKNOWN_CONTEXT_WINDOW で押さえる）。
+  // 遠くの Ollama の許しは、本文を送る `ollamaGenerate` が見る
+  let contextWindow: number | null = null;
+  if (input.numCtx === undefined) {
+    try {
+      assertLocalOrAllowed(input.endpoint ?? DEFAULT_ENDPOINT, input.allowRemote);
+      contextWindow = await ollamaContextLength({ endpoint: input.endpoint, model });
+    } catch {
+      contextWindow = null;
+    }
+  }
+  // 材料を求められた2回目は、1回目に決めた値を下回らせない（読み込み直しを避ける）
+  let decided = 0;
   const done = await askWithFollowUp(input, prompt, async (userPrompt) => {
+    decided =
+      input.numCtx ??
+      mcpChatNumCtx(prompt.systemPrompt.length + userPrompt.length, contextWindow, decided);
     const response = await ollamaGenerate({
       endpoint: input.endpoint,
       model,
       systemPrompt: prompt.systemPrompt,
       userPrompt,
       schema: prompt.schema,
-      numCtx: input.numCtx ?? 16384,
+      numCtx: decided,
       temperature,
       allowRemote: input.allowRemote,
       timeoutMs: timeoutMsOf(input.timeoutSeconds),

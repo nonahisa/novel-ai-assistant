@@ -531,6 +531,14 @@ export function buildFeatureGuideForQuestion(input: {
    * 「モードに合わせる」）。編集用の写しなのに作者向けの目次と順路を渡すと、編集者の画面に無い場所を案内する
    */
   mode?: WorkMode;
+  /**
+   * 創作の相談（`craft`）と判定しても、目次を落とさない（`unknown` として組む）。
+   * よくある質問・新しくできること（`core/helpMaterials.ts`）が問いに当たった回に立てる——
+   * 使い方の問いが操作の名前を含まず craft と判定されると、目次ごと落ちて答えられなかった
+   * （2026-12-08 の測り。#2 地の文の語り手・#7 同期を確かめています）。
+   * helpMaterials は featureGuide を読むので、こちらからは旗だけを受け取る（循環させない）
+   */
+  notCraft?: boolean;
 }): {
   text: string;
   selected: string[];
@@ -551,11 +559,12 @@ export function buildFeatureGuideForQuestion(input: {
   // 束選びをもう一度走らせることになるが、**判定の規則は1か所に置く**ほうが
   // 大事である（「選ばれたら howto」をここへ書くと、`chatTopic.ts` と
   // 同じ規則を2か所で持つことになる）。突き合わせは文字列の包含だけなので軽い
-  const topic = detectChatTopic({
+  const detected = detectChatTopic({
     question: input.question,
     recentAuthorTurns: input.recentAuthorTurns,
     bundles,
   });
+  const topic: ChatTopic = detected === "craft" && input.notCraft ? "unknown" : detected;
 
   /*
     **手順書きは、創作の相談には渡さない**（`core/procedures.ts`）。

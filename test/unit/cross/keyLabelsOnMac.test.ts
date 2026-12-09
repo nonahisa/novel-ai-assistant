@@ -212,6 +212,9 @@ describe("画面に出す文のキーは、OS に合わせる部品を通す", (
     for (const file of sourceFiles(path.join(root, "src"))) {
       const rel = path.relative(root, file).split(path.sep).join("/");
       if (rel === "src/core/keyLabels.ts") continue; // 規則そのもの
+      // よくある質問・新しくできることの写し（台本が作る。手で直さない）は、行ごとの部品を通せない。
+      // 代わりに下の試験が「Ctrl・Alt を書いた項には Cmd・Option も添えてある」を見る（設計書6.27.9）
+      if (rel === "src/core/data/helpFaq.ts" || rel === "src/core/data/changelogFeatures.ts") continue;
       const text = readFileSync(file, "utf8");
       const lines = codeLines(text);
       let inExtraGuide = false;
@@ -227,6 +230,24 @@ describe("画面に出す文のキーは、OS に合わせる部品を通す", (
         offenders.push(`${rel}:${line}: ${code.trim()}`);
       }
     }
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("相談へ渡す写しのキー（設計書6.27.9）", () => {
+  test("よくある質問・新しくできることの写しで、Ctrl・Alt を書いた項には Cmd・Option も添えてある", async () => {
+    const { HELP_FAQ } = await import("../../../src/core/data/helpFaq");
+    const { CHANGELOG_FEATURES } = await import("../../../src/core/data/changelogFeatures");
+    const { macKeyGapsIn } = await import("../../../scripts/helpMaterialsLib.mjs");
+    const offenders = [
+      ...HELP_FAQ.map((item) => ({ name: item.title, text: `${item.title}\n${item.body}` })),
+      ...CHANGELOG_FEATURES.flatMap((entry) =>
+        entry.items.map((item) => ({ name: `${entry.version}：${item.slice(0, 20)}`, text: item }))
+      ),
+    ]
+      .map(({ name, text }) => ({ name, gaps: macKeyGapsIn(text) }))
+      .filter(({ gaps }) => gaps.length > 0);
+    // 落ちたら：写しの台本（scripts/syncHelpFaq.mjs・syncChangelogFeatures.mjs）で作り直す（その項は落ちる）
     expect(offenders).toEqual([]);
   });
 });
