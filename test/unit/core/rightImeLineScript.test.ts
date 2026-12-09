@@ -77,11 +77,17 @@ interface Api {
     step: 1 | -1,
     goal: number | null
   ): { to: number; goal: number };
+  rlTermUnits(
+    text: string,
+    forText: string | null,
+    spans: Array<{ start: unknown; end: unknown; kind: string }>,
+    kinds: string[]
+  ): Array<{ kind: string; first: number; last: number }> | null;
 }
 
 const api = new Function(
   RIGHT_IME_LINE_SOURCE +
-    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross };"
+    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross, rlTermUnits };"
 )() as Api;
 
 /** 原稿エディターの台本から、本物の返事の照合（sentHistory〜forgetSent）を切り出す */
@@ -516,5 +522,72 @@ describe("どの面を使うか（既定は今までの面）", () => {
 
   it("EditContext が無い環境では今までの面に戻る（理由を出す印）", () => {
     expect(api.rlChoosePane("right", true, false)).toBe("unsupported");
+  });
+});
+
+describe("設定資料の用語の色を置く字（2026-12-09 作者の報告：縦書きで色が全く付かない）", () => {
+  const KINDS = ["character", "location", "ability", "organization"];
+
+  it("欄の本文と、用語の位置を数えた本文が同じなら、頭の字と終わりの字の位置を返す", () => {
+    const text = "朝、三門太志が来た。";
+    expect(api.rlTermUnits(text, text, [{ start: 2, end: 6, kind: "character" }], KINDS)).toEqual([
+      { kind: "character", first: 2, last: 5 },
+    ]);
+  });
+
+  it("本文が違えば null（ずれた色を置かずに消す）。まだ用語が届いていない（null）ときも", () => {
+    const spans = [{ start: 2, end: 6, kind: "character" }];
+    expect(api.rlTermUnits("朝、三門太志が来た。", "朝、三門太志が来た", spans, KINDS)).toBeNull();
+    expect(api.rlTermUnits("朝、三門太志が来た。", null, spans, KINDS)).toBeNull();
+  });
+
+  it("本文の末で終わる用語も、終わりの字（end の手前）で引く", () => {
+    const text = "来たのは三門";
+    expect(api.rlTermUnits(text, text, [{ start: 4, end: 6, kind: "character" }], KINDS)).toEqual([
+      { kind: "character", first: 4, last: 5 },
+    ]);
+  });
+
+  it("サロゲートペアで終わる用語は、ペアの頭（data-i）を終わりの字にする。ペアの途中から始まる位置は捨てる", () => {
+    const text = "𠮷田が来た";
+    // 「𠮷」は2単位（位置 0〜2）、「田」は位置 2
+    expect(api.rlTermUnits(text, text, [{ start: 0, end: 2, kind: "character" }], KINDS)).toEqual([
+      { kind: "character", first: 0, last: 0 },
+    ]);
+    expect(api.rlTermUnits(text, text, [{ start: 0, end: 3, kind: "location" }], KINDS)).toEqual([
+      { kind: "location", first: 0, last: 2 },
+    ]);
+    expect(api.rlTermUnits(text, text, [{ start: 1, end: 3, kind: "character" }], KINDS)).toEqual([]);
+  });
+
+  it("知らない種類・本文の外・空の範囲・数でない位置は捨てる", () => {
+    const text = "三門太志";
+    expect(
+      api.rlTermUnits(
+        text,
+        text,
+        [
+          { start: 0, end: 2, kind: "unknown" },
+          { start: 2, end: 9, kind: "character" },
+          { start: 2, end: 2, kind: "character" },
+          { start: "0", end: 2, kind: "character" },
+          { start: 0, end: 4, kind: "organization" },
+        ],
+        KINDS
+      )
+    ).toEqual([{ kind: "organization", first: 0, last: 3 }]);
+  });
+
+  it("改行をまたいでも位置は本文と1対1（ルビの記法も字のまま並べる）", () => {
+    const text = "一行目\n{三門|みかど}太志";
+    // 記法の字のまま描くので、用語の位置（本文で数えたもの）はそのまま data-i になる
+    const at = text.indexOf("三門");
+    expect(api.rlTermUnits(text, text, [{ start: at, end: at + 2, kind: "character" }], KINDS)).toEqual([
+      { kind: "character", first: at, last: at + 1 },
+    ]);
+    // 描いた字の data-i と同じ位置か（rlRenderHtml の出力で確かめる）
+    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
+    expect(html).toContain('<span data-i="' + at + '" data-n="1">三</span>');
+    expect(html).toContain('<span data-i="' + (at + 1) + '" data-n="1">門</span>');
   });
 });
