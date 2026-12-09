@@ -3,9 +3,14 @@ import { describe, expect, test } from "vitest";
 import { HELP_FAQ } from "../../../src/core/data/helpFaq";
 import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
 import { workChatFeatureGuide } from "../../../src/core/workChatMaterials";
-import { NO_INDEX_NOTICE } from "../../../src/core/featureGuide";
+import { buildGuideBundles, NO_INDEX_NOTICE } from "../../../src/core/featureGuide";
 import type { HelpData } from "../../../src/core/helpMaterials";
-import { asksAboutProduct } from "../../../src/core/chatTopic";
+import { asksAboutProduct, operationNamesForTopic } from "../../../src/core/chatTopic";
+import { selectGuideBundles } from "../../../src/core/guideSelect";
+import { guideMenuEntries } from "../../../src/core/menuPath";
+
+const BUNDLES = buildGuideBundles();
+const NAMES = operationNamesForTopic(guideMenuEntries("author").map((entry) => entry.label));
 
 /**
  * 創作の相談を、使い方の問いと取り違えない（設計書6.27.9。作者の答え 2026-12-09
@@ -42,6 +47,46 @@ describe("使い方の問い（台の A・B）は、今までどおり目次と�
     expect(guide.featureIndex).toBe(true);
     expect(guide.text).not.toBe(NO_INDEX_NOTICE);
     expect(guide.help.hit).toBe(true);
+  });
+});
+
+describe("台の A・B の判定は、直す前と同じ", () => {
+  // 直す前（1.15.1）の判定。A2・A3・A7・B3・B5 は束に当たらず、言い回しで unknown になる
+  const UNKNOWN = new Set(["A2", "A3", "A7", "B3", "B5"]);
+  test.each([...TABLE.A, ...TABLE.B].map((row) => [row.id, row.q] as const))("%s", (id, question) => {
+    expect(guideOf(question).topic).toBe(UNKNOWN.has(id) ? "unknown" : "howto");
+  });
+});
+
+/*
+  台の20問はどれもよくある質問の門（isProductQuestion）を通るので、話題の判定の門の見張りには
+  足りない。利用者の言い方の使い方の問い（よくある質問の見出し）と、目次の操作の名前を
+  「〈名前〉をしたい」に入れた問いでも、目次を落とさないことを見る（2026-12-09 の測り）
+*/
+describe("道具の名前を持たない使い方の問いでも、目次を落とさない", () => {
+  test("目次の操作の名前を「〈名前〉をしたい」「〈名前〉をお願いします」で訊く", () => {
+    const names = [...new Set(guideMenuEntries("author").map((entry) => entry.label))];
+    const dropped: string[] = [];
+    for (const name of names) {
+      for (const question of [`${name}をしたい`, `${name}をお願いします`]) {
+        // 束に当たる問いだけを見る（直す前も束に当たらない名前は、直す前から言い回し任せ）
+        if (selectGuideBundles({ question, bundles: BUNDLES }).selected.length === 0) continue;
+        if (!guideOf(question).featureIndex) dropped.push(question);
+      }
+    }
+    expect(dropped).toEqual([]);
+  });
+
+  test("よくある質問の見出しのうち、束に当たるもの", () => {
+    // 残っている漏れ（測りの報告に書いた）。「すべて同期」は画面の名前だが、名前の一覧にも形にも無い
+    const KNOWN = new Set(["本文を変えずに保存しただけなのに、「すべて同期」で執筆量の記録が送られます"]);
+    const dropped = HELP_FAQ.map((item) => item.title).filter(
+      (question) =>
+        !KNOWN.has(question) &&
+        selectGuideBundles({ question, bundles: BUNDLES }).selected.length > 0 &&
+        !guideOf(question).featureIndex
+    );
+    expect(dropped).toEqual([]);
   });
 });
 
@@ -83,7 +128,8 @@ describe("話題の判定だけが足した、製品のことを訊いている�
     "主人公の体が動かない場面を、もっと切実にしたいです",
     "出版社の編集部を舞台にした話で、新人の扱いをどう書けばいいですか",
   ])("%s：製品の話ではない", (question) => {
-    expect(asksAboutProduct([question])).toBe(false);
+    // 製品と同じく、目次の操作の名前も門に渡す（名前が創作の相談に当たらないことも見る）
+    expect(asksAboutProduct([question], NAMES)).toBe(false);
   });
 
   test.each([
@@ -98,7 +144,7 @@ describe("話題の判定だけが足した、製品のことを訊いている�
     "ターゲット読者診断を実行して",
     "読者層を決めたいんですが、どうすればいいですか？",
   ])("%s：製品の話", (question) => {
-    expect(asksAboutProduct([question])).toBe(true);
+    expect(asksAboutProduct([question], NAMES)).toBe(true);
   });
 
   /*

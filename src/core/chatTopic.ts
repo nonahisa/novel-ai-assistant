@@ -181,7 +181,7 @@ const FEATURE_ASKING_PATTERNS: readonly RegExp[] = [
  * 機能の名前（`guideSelect.ts` の `FEATURE_NAME_TERMS`。ルビ・年表など）は別に見る。
  */
 const TOPIC_PRODUCT_PATTERNS: readonly RegExp[] = [
-  /どこ(から|で|に)[^。？?]{0,10}?(見ら|見れ|見え|見る|開|選|探|使え|使う|でき|出せ|呼|切り替|変えら|直せ|あり|あれ|ある)/,
+  /どこ(から|で|に)[^。？?]{0,10}?(見ら|見れ|見え|見る|見ま|開|選|探|使え|使う|でき|出せ|呼|切り替|変えら|直せ|あり|あれ|ある)/,
   /どこ(から|で|に)?(です|でしょう)?(か)?[？?]?$/,
   /EPUB|PDF|docx|txt(?![A-Za-z])|ZIP/i,
   /クリック|バックアップ|表示されな|表示されま/,
@@ -189,18 +189,72 @@ const TOPIC_PRODUCT_PATTERNS: readonly RegExp[] = [
   /(新話|話|原稿|作品|章)を投稿/,
   /を(実行|起動)して(ください|ほしい|もらえ|くれ|[。！!]|$)/,
   /(読者層|ターゲット読者|読者像)を(決め|選|絞)/,
+  // 以下はよくある質問の見出し（利用者の言い方の使い方の問い）で漏れた形（2026-12-09 の測り）
+  // 製品・道具・ファイルの名前。作品の相談には出ない
+  /統合小説執筆環境|ネオページ|テキストファイル|作品(の)?一覧|MCP|Claude|IME|Shift_JIS|UTF-?8|JSON|\.novelai|\.aiwriter|Word(?![A-Za-z])/i,
+  // 「AI が」の間に空白があっても、道具の AI の仕事の形なら拾う（「AIが主人公」は拾わない）
+  /AI\s*が[^。？?]{0,16}?(取り違え|間違え|勝手|書き換え|直し|止ま|遅)|AI\s*を(替|変|切り替|選)/,
+  // 編集者とのやり取り（編集者モード・編集者メニュー・直しや提案を出す・連携をやめる・作者へ返す）
+  /編集者[^。？?]{0,12}?(モード|メニュー|直し|提案|連携|返|一緒に作品)|作者(へ|に)(返|戻)/,
+  // 機能の結果を言う形（「推敲で指摘されませんでした」「校正のまとめ実行が止まりました」）
+  /(推敲|校正|校閲|検知|抽出)(で|が|の)[^。？?]{0,6}?(指摘|結果|実行)/,
+  /(締切|締め切り)を(登録|入れ|設定)|画面が[^。？?]{0,10}?動/,
+  // キーを押す・画面の部品の名前を「」で言う・タブを替える・投稿サイトへ貼る（「背中を押す」は拾わない）
+  /(キー|[↑↓←→]|Ctrl|Alt|Enter|Esc)\s*を押|(メニュー|ボタン|画面)の「|タブ(を|に)(替|切り替|開|閉)|投稿サイト(に|へ)(貼|出|上げ)|単話プロット/,
 ];
 
 /**
- * 問いが製品（この拡張機能）のことを訊いているか。話題の判定の門
- * （よくある質問の門 `isProductQuestion` に、上の形と機能の名前を足したもの）
+ * 操作の名前のうち、作品の相談にも出るので門に使わないもの。
+ * 「ターゲット読者が中高生なので…」は書き方の相談でも言う
  */
-export function asksAboutProduct(sources: readonly string[]): boolean {
+const OPERATION_NAME_EXCLUDES: readonly string[] = ["ターゲット読者"];
+
+/**
+ * 目次の操作の名前（メニューの名前）から、門に使う名前を選ぶ（2026-12-09）。
+ *
+ * よくある質問の見出し95問と、操作の名前を「〈名前〉をしたい」に入れた問い116問で測ると、
+ * 束に当たるのに門を通らず目次が落ちる問いが 33問・79問あった（「執筆統計の見た目が
+ * 変わりました」「人物相関図をしたい」）。形を1つずつ手で足すと、新しい機能のたびに漏れる。
+ * **名前は木から引く**（呼び手が `guideMenuEntries` のラベルを渡す）。
+ *
+ * - 3字以下の名前は使わない（「推敲」「復元」「年表」「使い方」。書き方の相談にそのまま出る。
+ *   年表は `FEATURE_NAME_TERMS` で別に拾う）
+ * - カタカナだけの名前は使わない（「スケジュール」「セットアップ」。`guideSelect.ts` の
+ *   カタカナの扱いと同じ理由）
+ * - 括弧の補足（「（大きく開く）」）は落として照らす
+ */
+export function operationNamesForTopic(labels: readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const label of labels) {
+    const name = label
+      .normalize("NFKC")
+      .replace(/\([^)]*\)$/u, "")
+      .trim();
+    if ([...name].length < 4) continue;
+    if (/^[\p{Script=Katakana}ー・\s]+$/u.test(name)) continue;
+    if (OPERATION_NAME_EXCLUDES.includes(name)) continue;
+    names.add(name);
+  }
+  return [...names];
+}
+
+/**
+ * 問いが製品（この拡張機能）のことを訊いているか。話題の判定の門
+ * （よくある質問の門 `isProductQuestion` に、機能の名前・操作の名前・上の形を足したもの）
+ */
+export function asksAboutProduct(
+  sources: readonly string[],
+  /** 門に使う操作の名前（`operationNamesForTopic`）。無ければ名前では見ない */
+  operationNames: readonly string[] = []
+): boolean {
   if (isProductQuestion(sources)) return true;
   if (featureNameTermsIn(sources).length > 0) return true;
   return sources.some((raw) => {
     const source = raw.normalize("NFKC").trim();
-    return TOPIC_PRODUCT_PATTERNS.some((pattern) => pattern.test(source));
+    return (
+      operationNames.some((name) => source.includes(name)) ||
+      TOPIC_PRODUCT_PATTERNS.some((pattern) => pattern.test(source))
+    );
   });
 }
 
@@ -223,12 +277,18 @@ export function detectChatTopic(input: {
   recentAuthorTurns?: string[];
   /** 使い方の説明の束（`core/featureGuide.ts` の `buildGuideBundles()`） */
   bundles?: readonly GuideBundle[];
+  /**
+   * 門に使う操作の名前（`operationNamesForTopic`）。`featureGuide.ts` がいまのモードの目次から渡す。
+   * 渡さなければ名前では見ない（形と機能の名前だけ）
+   */
+  operationNames?: readonly string[];
 }): ChatTopic {
   const recent = input.recentAuthorTurns ?? [];
+  const names = input.operationNames ?? [];
   const followUp = isFollowUpQuestion(input.question);
   // 今回の問いの話題を持つ文。追い質問なら直前の発言も含める
   const own = followUp ? [input.question, ...recent] : [input.question];
-  const asksProduct = asksAboutProduct(own);
+  const asksProduct = asksAboutProduct(own, names);
 
   const bundles = input.bundles ?? [];
   if (bundles.length > 0 && asksProduct) {
@@ -249,6 +309,6 @@ export function detectChatTopic(input: {
   if (!phrased) return "craft";
   // 操作を訊いている気配はあるが、どの操作かは分からない。製品の話か、短い追い質問か、
   // 直前が製品の話なら、目次を落として答えられなくなるより、載せて無駄になるほうがよい
-  if (asksProduct || followUp || asksAboutProduct(recent)) return "unknown";
+  if (asksProduct || followUp || asksAboutProduct(recent, names)) return "unknown";
   return "craft";
 }

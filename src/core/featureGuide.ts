@@ -17,7 +17,7 @@ import {
   type GuideBundle,
   type GuideSelection,
 } from "./guideSelect";
-import { detectChatTopic, type ChatTopic } from "./chatTopic";
+import { detectChatTopic, operationNamesForTopic, type ChatTopic } from "./chatTopic";
 import {
   renderProcedure,
   selectProcedure,
@@ -28,6 +28,7 @@ import {
   MENU_PATH_START,
   MENU_SECTION_NAMES,
   findEditorMenuOnlyAction,
+  guideMenuEntries,
   menuPathsOf,
   resolveEditorEntry,
   shortMenuPath,
@@ -563,6 +564,8 @@ export function buildFeatureGuideForQuestion(input: {
     question: input.question,
     recentAuthorTurns: input.recentAuthorTurns,
     bundles,
+    // 操作の名前を含む問いは製品のことを訊いている（話題の判定の門。名前は木から引く）
+    operationNames: operationNamesForTopic(guideMenuEntries(mode).map((entry) => entry.label)),
   });
   const topic: ChatTopic = detected === "craft" && input.notCraft ? "unknown" : detected;
 
