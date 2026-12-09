@@ -60,7 +60,7 @@ const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
 const { DEFAULT_MEMO_MARKERS, memoMarkersOf } = await import("../../../src/core/memoMarkers");
 
 describe("届いたときの行の手がかり（lineText・bodyLine。設計書6.96.5）", () => {
-  test("同じ文の行が話に2つあれば、行の文も上の行の数も持たせない（写しへ移さないため）", async () => {
+  test("同じ文の行が話に2つあれば、行の文だけ持たせ、上の行の数は持たせない（写しへ移さないため）", async () => {
     const twice = "　彼女が走った。彼は走つた。\n　夜が明けた。\n　彼女が走った。彼は走つた。\n";
     diskText = twice;
     answer("走った", "促音の誤り");
@@ -68,7 +68,7 @@ describe("届いたときの行の手がかり（lineText・bodyLine。設計書
 
     expect(await proposeByHand(work, fakeDocument(twice), range(0, at, 0, at + 3), "edit")).toBe(true);
     const [proposal] = await new ProposalStore(work).load();
-    expect(proposal).not.toHaveProperty("lineText");
+    expect(proposal.lineText).toBe(twice.split("\n")[0]);
     expect(proposal).not.toHaveProperty("bodyLine");
   });
 

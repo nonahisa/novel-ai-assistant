@@ -73,15 +73,17 @@ export function bodyLinesAbove(text: string, line: number, markers: MemoMarkers)
  * 提案を置くときに台帳へ持たせる、届いたときの行の手がかり（`lineText`・`bodyLine`）。
  * 置く2か所（手で書く提案・編集者モードの検知の［適用］）とモバイル版が同じ関数を通す。
  *
- * **その行と一字違わず同じ行が、メモの行を除いた話の中に2つ以上あれば、どちらも持たせない**
- * （2026-12-09 のレビュー）。同じ文の写しがある話では、作者があとで本当の行を消し、本文の行や
- * メモの行を足し消しすると、写しの上のメモでない行の数がたまたま `bodyLine` と合い、写しへ
- * 移ってしまう。持たせなければ、その提案は古い提案と同じ扱い（台帳の行で照らす）になる
+ * **`lineText` はいつも持たせる。`bodyLine` は、その行と一字違わず同じ行がメモの行を除いた話の中に
+ * 2つ以上あるとき（と、メモの印が読めないとき）は持たせない**（2026-12-09 のレビュー）。
+ * - 同じ文の写しがある話で `bodyLine` を持たせると、作者があとで本当の行を消し、本文の行やメモの行を
+ *   足し消ししたとき、写しの上のメモでない行の数がたまたま合い、写しへ移ってしまう
+ * - `lineText` まで外すと古い提案と同じく台帳の行で照らし、上にメモを足しただけで、ずれて来た別の行
+ *   （原文が1字ならその字）を書き換える。`lineText` だけの提案は採る側で移さず、ずれて来た行が
+ *   行の文に似ていなければ断る（`locateProposalLine`）
  *
  * @param text 置く直前のファイルの本文（LF で区切った全文）
  * @param line 提案の行（1始まり）
- * @param markers その作品のメモの印（採る側と同じ印で数える）。読めなかったときは `undefined`——
- *   どれがメモの行か分からないので、同じ文の行はメモの行も含めて数え、`bodyLine` は持たせない
+ * @param markers その作品のメモの印（採る側と同じ印で数える）。読めなかったときは `undefined`
  *   （違う印で数えた数を持たせると、採る側が別の行へ移しうる）
  */
 export function arrivalLineOf(
@@ -92,13 +94,13 @@ export function arrivalLineOf(
   const lines = text.split("\n");
   const lineText = lines[line - 1];
   if (lineText === undefined) return {};
-  const memo = markers ? memoLineMask(lines, markers) : lines.map(() => false);
+  if (!markers) return { lineText };
+  const memo = memoLineMask(lines, markers);
   let same = 0;
   for (let index = 0; index < lines.length; index++) {
     if ((index === line - 1 || !memo[index]) && lines[index] === lineText) same += 1;
   }
-  if (same >= 2) return {};
-  return markers ? { lineText, bodyLine: countBodyLines(memo, line - 1) } : { lineText };
+  return same >= 2 ? { lineText } : { lineText, bodyLine: countBodyLines(memo, line - 1) };
 }
 
 function countBodyLines(memo: readonly boolean[], before: number): number {

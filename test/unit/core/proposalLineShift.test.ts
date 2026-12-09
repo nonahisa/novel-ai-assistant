@@ -115,10 +115,12 @@ describe("置くときの手がかり（arrivalLineOf）", () => {
     });
   });
 
-  test("同じ文の行がメモの行を除いて話に2つ以上あれば、どちらも返さない", () => {
-    expect(arrivalLineOf(`　朝。\n${LINE}\n　夜。\n${LINE}\n`, 2, DEFAULT_MEMO_MARKERS)).toEqual({});
+  test("同じ文の行がメモの行を除いて話に2つ以上あれば、行の文だけ返し、上の行の数は返さない", () => {
+    expect(arrivalLineOf(`　朝。\n${LINE}\n　夜。\n${LINE}\n`, 2, DEFAULT_MEMO_MARKERS)).toEqual({ lineText: LINE });
     // 閉じていない囲みは本文として数えるので、写しは数に入る
-    expect(arrivalLineOf(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, memoMarkersOf(["slash", "comment"]))).toEqual({});
+    expect(arrivalLineOf(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, memoMarkersOf(["slash", "comment"]))).toEqual({
+      lineText: LINE,
+    });
   });
 
   test("メモの行の中の同じ文は数えない", () => {
@@ -128,9 +130,9 @@ describe("置くときの手がかり（arrivalLineOf）", () => {
     });
   });
 
-  test("印が読めないときは、メモの行も含めて同じ文を数え、上の行の数は返さない", () => {
+  test("印が読めないときは、行の文だけ返す（同じ文の行があっても）", () => {
     expect(arrivalLineOf(`// m\n${LINE}\n`, 2, undefined)).toEqual({ lineText: LINE });
-    expect(arrivalLineOf(`${LINE}\n<!--\n${LINE}\n-->\n`, 1, undefined)).toEqual({});
+    expect(arrivalLineOf(`${LINE}\n<!--\n${LINE}\n-->\n`, 1, undefined)).toEqual({ lineText: LINE });
   });
 
   test("行が無ければ何も返さない", () => {

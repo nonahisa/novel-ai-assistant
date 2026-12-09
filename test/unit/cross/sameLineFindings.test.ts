@@ -734,10 +734,27 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     return { ...editorProposal("p1", "姉", "兄"), line, original: "姉", ...arrivalLineOf(arrival, line, markers) };
   }
 
+  test("D1：置いたとき同じ文の写しがある提案でも、頭にメモを足したあと、ずれて来た上の行へ当てない", async () => {
+    const work = newWork();
+    const said = "　あれは姉だ。";
+    const placed = {
+      ...(await placedAt(`　姉が来た。\n${said}\n　夜。\n${said}\n`, 2)),
+      suggestion: "兄",
+    };
+    await seed(work, [], [placed]);
+    await openMemo(work);
+    const now = `// m\n　姉が来た。\n${said}\n　夜。\n${said}\n`;
+    await replaceText(work, now);
+
+    await pressAccept("p1");
+    expect(text).toBe(now);
+  });
+
   test("穴A：置いたとき同じ文の写しがあり、前の本文の行と提案の行を消して頭にメモを足しても、写しへ当てない", async () => {
     const work = newWork();
     const placed = await placedAt(`　朝。\n　兄が来た。\n${LINE}\n　夜。\n${LINE}\n`, 3);
-    expect(placed).not.toHaveProperty("lineText");
+    expect(placed.lineText).toBe(LINE);
+    expect(placed).not.toHaveProperty("bodyLine");
     await seed(work, [], [placed]);
     await openMemo(work);
     const now = `// m\n　兄が来た。\n　夜。\n${LINE}\n`;
@@ -751,7 +768,8 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     const withComment = memoMarkersOf(["slash", "comment"]);
     const work = newWork();
     const placed = await placedAt(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, withComment);
-    expect(placed).not.toHaveProperty("lineText");
+    expect(placed.lineText).toBe(LINE);
+    expect(placed).not.toHaveProperty("bodyLine");
     await seed(work, [], [placed]);
     const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
     vi.mocked(readMemoMarkers).mockImplementation(async () => withComment);

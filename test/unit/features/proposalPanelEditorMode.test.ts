@@ -234,7 +234,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(row).not.toHaveProperty("bodyLine");
   });
 
-  test("同じ文の行が話に2つあれば、行の文も上の行の数も持たせない（写しへ移さないため）", async () => {
+  test("同じ文の行が話に2つあれば、行の文だけ持たせ、上の行の数は持たせない（写しへ移さないため）", async () => {
     const panel = panelWithItem();
     text = `${line}\n　夜が明けた。\n${line}\n`;
 
@@ -242,7 +242,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
 
     const row = ledgerRow();
     expect(row.kind).toBe("proposal");
-    expect(row).not.toHaveProperty("lineText");
+    expect(row.lineText).toBe(line);
     expect(row).not.toHaveProperty("bodyLine");
   });
 
