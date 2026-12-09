@@ -17,7 +17,7 @@
  *   保管庫の札）に引きずられないほうを取る
  */
 import { existsSync, realpathSync } from "node:fs";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -885,6 +885,25 @@ async function saveScreenshot(page: Page, name: string): Promise<string | undefi
 }
 
 /**
+ * 作品の動作の記録（`.aiwriter/logs/actions.log`）を、写真の横へ写して道を返す。無ければ undefined。
+ *
+ * 一時フォルダーは片づけで消えるので、落ちた回の製品の側の手がかり（取り消しで戻った・
+ * 外から届いた本文で組み直した、など）が残らなかった（2026-12-09、配布の検査で
+ * `manuscriptSaveCutPasteKeys` の Ctrl+Z が画面へ返らずに落ち、単独では再現しなかった）
+ */
+async function saveActionsLog(workFolder: string, shot: string): Promise<string | undefined> {
+  const source = path.join(workFolder, ".aiwriter", "logs", "actions.log");
+  const target = shot.replace(/\.png$/, ".actions.log");
+  try {
+    await copyFile(source, target);
+    console.error(`[E2E] 動作の記録: ${target}`);
+    return target;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
  * VS Code を起こして `body` を走らせ、必ず閉じて一時フォルダーを消す。
  *
  * **失敗したときは画面の写真を残し、その道を例外の文に足す。**
@@ -903,7 +922,9 @@ export async function withVsCode(
     return { videoPath: await session.page.video()?.path() };
   } catch (error) {
     const shot = await saveScreenshot(session.page, name);
-    const note = shot ? `\n画面の写真: ${shot}` : "\n（写真を撮れませんでした）";
+    const log = shot ? await saveActionsLog(session.workFolder, shot) : undefined;
+    const note =
+      (shot ? `\n画面の写真: ${shot}` : "\n（写真を撮れませんでした）") + (log ? `\n動作の記録: ${log}` : "");
     if (error instanceof Error) {
       error.message += note;
       throw error;
