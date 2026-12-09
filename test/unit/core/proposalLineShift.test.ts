@@ -107,6 +107,10 @@ describe("行の文で探す", () => {
     expect(lookup(`　姉は笑った。\n　姉はわっと泣いた。\n`, p)).toEqual({ kind: "asIs" });
   });
 
+  test("ずれていない提案でも、上の本文の行をメモにすると数が合わず、移せなければ断る（壊さない側。main では採れていた）", () => {
+    expect(lookup(`// 朝。\n${LINE}\n`, proposal({ line: 2, bodyLine: 1, bodyLineAt: 1 }))).toEqual({ kind: "refuse" });
+  });
+
   test("確かめ用の数が無ければ移す用の数で確かめ、どちらも無ければ確かめない（置くときにメモの印が読めなかった提案）", () => {
     // 移す用の数だけ（1.15.7 の途中で置いた台帳の行）：数が合わなければ似ていても断る
     expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 0 }))).toEqual({ kind: "refuse" });
