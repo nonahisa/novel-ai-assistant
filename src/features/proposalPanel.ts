@@ -44,6 +44,7 @@ import { editorLoginForProposal } from "./editingSite";
 // （`replaceContents`）。検知ごとに写しを作ると、検知を足した人が
 // 記録を忘れる形になる
 import {
+  contradictionFindingDraft,
   describeComparison,
   findingCategoryOf,
   findingIdOf,
@@ -5625,16 +5626,15 @@ function findingDraftOf(
     失うものが無い
   */
   if (item.recordLink) return undefined;
-  return {
+  /*
+    **番号の材料は core の1か所で組む**（`contradictionFindingDraft`）。矛盾検知（事実の照合）は
+    パネルへ渡す前に同じ関数で番号を作り、退けた指摘を判定へ送らない（設計書6.88.8）
+  */
+  const draft = contradictionFindingDraft(category, {
     filePath: item.filePath,
     line: item.line,
-    original: item.excerpt,
-    // 矛盾・逸脱は直し方を出さない。**空のまま残す**（無い値を作らない）
-    target: "",
-    suggestion: "",
+    excerpt: item.excerpt,
     message: describeContradiction(item),
-    category: kind,
-    label: category,
     /*
       **左右を分けたまま残す**（設計書6.88.9）。見出しは分類ごとに違い
       （「設定では／本文では」と「プロットでは／この話では」）、組み上がった
@@ -5647,8 +5647,8 @@ function findingDraftOf(
       right: item.textSays,
       note: item.note,
     },
-    producer: item.producedBy,
-  };
+  });
+  return draft && { ...draft, producer: item.producedBy };
 }
 
 /**

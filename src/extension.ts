@@ -9010,6 +9010,8 @@ export async function activate(
               onVerifyProgress: stage("見つかった候補を確かめ", "件"),
               suiteConfirmed: isSuiteConfirmed(options),
               suiteHoldsRun: isSuiteHoldingRun(options),
+              // 結果は提案パネルへ並べるので、作者が退けた指摘は並べ直さない（設計書6.88.8）
+              skipDismissed: true,
             })
         );
         if (!result || result.cancelled) return CHECK_CANCELLED;
@@ -9035,6 +9037,10 @@ export async function activate(
             ? `機械が挙げた候補 ${result.candidateCount}件（${result.candidateNote}）`
             : "機械が挙げた候補 0件"
         );
+        // 前に退けた指摘を落とした数（設計書6.88.8）。黙って減らさない
+        if (result.dismissedSkipped > 0) {
+          parts.push(`見送り済みの ${result.dismissedSkipped}件は出していません`);
+        }
         if (result.verifyNote) parts.push(result.verifyNote);
         // 体と心の照合（設計書6.88.14）。心の側へ付け替えた件数と、心と体の記録に
         // 無い読みの案内を出す（作者の判断③⑥。人物の記録には書かない）

@@ -149,6 +149,8 @@ import {
   workLog,
 } from "../core/logger";
 import { localAiDestinationLine } from "./localAiDestination";
+import { FindingStore } from "./findingStore";
+import { factContradictionFindingId } from "../core/findingSource";
 
 /**
  * 矛盾検知（事実の照合）——機械照合層の第4段（設計書6.88）。
@@ -198,8 +200,13 @@ export type { FactContradictionIssue };
 
 export interface FactContradictionRunResult {
   issues: FactContradictionIssue[];
-  /** 機械が挙げた候補の件数（判定に回した数） */
+  /** 機械が挙げた候補の件数（判定に回した数。作者が退けた候補は含まない） */
   candidateCount: number;
+  /**
+   * 作者が前に退けたので、判定へ回さず出さなかった候補の件数（`skipDismissed`。
+   * 設計書6.88.8）。完了の知らせに添える——黙って減らさない
+   */
+  dismissedSkipped: number;
   /** 受理した事実（本文から抜いたぶん） */
   acceptedFacts: number;
   /** 検算で弾いた事実 */
@@ -230,6 +237,14 @@ export interface CheckFactContradictionsOptions extends SuiteAwareOptions {
   onProgress?: CheckProgress;
   /** 候補を1件ずつ判定する段の進み具合の届け先。単位は「件」 */
   onVerifyProgress?: CheckProgress;
+  /**
+   * 置き場（findings.jsonl）で作者が退けた番号の候補を、判定の前に落とす（設計書6.88.8）。
+   *
+   * **結果を提案パネルへ渡す道（コマンド）だけが立てる。** 外から頼む実行
+   * （`runRequestRunners.ts`）は検知の当たり外れを測る口なので、作者の判断で
+   * 減らさずに返す
+   */
+  skipDismissed?: boolean;
 }
 
 export async function checkFactContradictions(
@@ -531,6 +546,13 @@ export async function checkFactContradictions(
   const verifyRejected: Array<{ reason?: VerifyRejectReason }> = [];
   let verifyUndecided = 0;
   let candidates: ContradictionCandidate[] = [];
+  /** 作者が前に退けたので落とした候補の件数（`skipDismissed`） */
+  let dismissedSkipped = 0;
+  /**
+   * 候補ごとの両側（`resolveSides` の結果）。**退けたかを見る段と判定の段で2度引かない**——
+   * 引くたびに「本文の場所が無い候補を除外」のログが重なる
+   */
+  const sidesMemo = new Map<ContradictionCandidate, ResolvedSides | undefined>();
   /** 移動の照合の工程ごとの件数（照合まで進まなかった回は無い） */
   let travelStats: TravelStageStats | undefined;
   /** 体と心の照合の件数（照合まで進まなかった回は無い） */
@@ -866,6 +888,35 @@ export async function checkFactContradictions(
         [...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact])
       );
 
+      /*
+        **作者が退けた候補は、判定の前に落とす**（設計書6.88.8）。
+
+        校正・メモパネルは置き場の判断を見て隠すが、提案パネルの行の番号は
+        `f:チャンク:行:並び` なので、VS Code を開き直す・行がずれると、退けた
+        指摘が未処理として並び直していた。置き場での番号はパネルが［無視］で
+        書くのと同じ式（`factContradictionFindingId`）で、パネルへ渡す1件
+        （`toIssue`）の場所と引用から作る。判定の前に落とすので、退けたものを
+        確かめ直すためにAIを呼ばない（有料なら料金にもなる）。
+        候補の両側が引けないものは、判定の段でも出ないので、ここでは数えずに残す
+      */
+      if (options.skipDismissed) {
+        const dismissed = await new FindingStore(work).dismissedIds();
+        if (dismissed.size > 0) {
+          const kept: ContradictionCandidate[] = [];
+          for (const candidate of candidates) {
+            const sides = await resolveSides(candidate, factById);
+            const at = sides && toIssue(candidate, sides, undefined);
+            const id = at && factContradictionFindingId(work.folderPath, at);
+            if (id !== undefined && dismissed.has(id)) {
+              dismissedSkipped++;
+              continue;
+            }
+            kept.push(candidate);
+          }
+          candidates = kept;
+        }
+      }
+
       // ── 判定（既存の1件ずつの検証。設計書6.10.5）──────────
       //
       // **候補が0件ならAIを呼ばない。** 呼ぶだけ無駄で、有料のAIなら
@@ -1085,9 +1136,17 @@ export async function checkFactContradictions(
     })
   );
 
+  if (dismissedSkipped > 0) {
+    // 機械の候補の数（上の1行）は、退けた候補を落としたあとの数である
+    log.step(
+      `矛盾検知（事実の照合）：作者が前に退けた候補 ${dismissedSkipped}件は判定へ回さず、出していません`
+    );
+  }
+
   return {
     issues,
     candidateCount: candidates.length,
+    dismissedSkipped,
     acceptedFacts: facts.length,
     rejectedFacts: rejections.length,
     failedChunks,
@@ -1269,6 +1328,16 @@ export async function checkFactContradictions(
    * 「AIは何を見て採用したのか」が追えなくなる。
    */
   async function resolveSides(
+    candidate: ContradictionCandidate,
+    factById: Map<string, StoryFact>
+  ): Promise<ResolvedSides | undefined> {
+    if (sidesMemo.has(candidate)) return sidesMemo.get(candidate);
+    const resolved = await resolveSidesOnce(candidate, factById);
+    sidesMemo.set(candidate, resolved);
+    return resolved;
+  }
+
+  async function resolveSidesOnce(
     candidate: ContradictionCandidate,
     factById: Map<string, StoryFact>
   ): Promise<ResolvedSides | undefined> {

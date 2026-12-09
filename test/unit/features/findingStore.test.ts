@@ -190,6 +190,49 @@ describe("置き場のファイル", () => {
     const loaded = await new FindingStore(work).load();
     expect(loaded.map((view) => view.id)).toEqual(["f1"]);
   });
+
+  /**
+   * 退けた番号（設計書6.88.8）。矛盾検知（事実の照合）が、提案パネルへ並べ直さないために引く。
+   * **作者の最後の判断に従う**——退けてから採った・戻したものは入れない
+   */
+  describe("最後の判断が「退けた」の番号", () => {
+    test("退けた番号だけを返す", async () => {
+      const store = new FindingStore(work);
+      await store.record([finding({ id: "f1" }), finding({ id: "f2" })]);
+      await store.decide([{ findingId: "f1", time: "2026-09-20T09:00:00.000Z", status: "dismissed", note: "" }]);
+
+      expect([...(await store.dismissedIds())]).toEqual(["f1"]);
+    });
+
+    test("退けたあとに採ったものは入れない", async () => {
+      const store = new FindingStore(work);
+      await store.record([finding()]);
+      await store.decide([{ findingId: "f1", time: "2026-09-20T09:00:00.000Z", status: "dismissed", note: "" }]);
+      await store.decide([{ findingId: "f1", time: "2026-09-21T09:00:00.000Z", status: "accepted", note: "" }]);
+
+      expect(await store.dismissedIds()).toEqual(new Set());
+    });
+
+    test("退けたあとに戻した（pending）ものは入れない", async () => {
+      const store = new FindingStore(work);
+      await store.record([finding()]);
+      await store.decide([{ findingId: "f1", time: "2026-09-20T09:00:00.000Z", status: "dismissed", note: "" }]);
+      await store.decide([{ findingId: "f1", time: "2026-09-20T09:00:00.000Z", status: "pending", note: "" }]);
+
+      expect(await store.dismissedIds()).toEqual(new Set());
+    });
+
+    test("指摘の行が無い判断も入れる（原文が本文に無く、指摘の行が書かれなかった指摘への［無視］）", async () => {
+      const store = new FindingStore(work);
+      await store.decide([{ findingId: "f-資料の側", time: "2026-09-20T09:00:00.000Z", status: "dismissed", note: "" }]);
+
+      expect(await store.dismissedIds()).toEqual(new Set(["f-資料の側"]));
+    });
+
+    test("ファイルが無ければ空", async () => {
+      expect(await new FindingStore(work).dismissedIds()).toEqual(new Set());
+    });
+  });
 });
 
 describe("1件の形を読む", () => {

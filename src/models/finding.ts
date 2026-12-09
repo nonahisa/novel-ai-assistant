@@ -389,7 +389,6 @@ function toFindingLine(value: unknown): FindingLine | undefined {
  */
 export function resolveFindings(lines: FindingLine[]): FindingView[] {
   const findings = new Map<string, Finding>();
-  const decisions = new Map<string, FindingDecision>();
   const history = new Map<string, FindingDecision[]>();
 
   for (const line of lines) {
@@ -407,18 +406,8 @@ export function resolveFindings(lines: FindingLine[]): FindingView[] {
     const past = history.get(line.findingId);
     if (past) past.push(decisionOnly);
     else history.set(line.findingId, [decisionOnly]);
-    const existing = decisions.get(line.findingId);
-    /*
-      **同じ時刻なら、後から書かれた行が勝つ。** 時刻はミリ秒までしか無く、
-      「適用してすぐ戻す」は同じミリ秒に収まる——古いほうを残す作りだと、
-      本文は元へ戻っているのに置き場は「採った」のままになり、その指摘は
-      二度と一覧へ出てこない（追記しかしないので、**ファイルの並びが
-      そのまま起きた順**である）。
-    */
-    if (!existing || !isNewer(existing.time, line.time)) {
-      decisions.set(line.findingId, line);
-    }
   }
+  const decisions = latestFindingDecisions(lines);
 
   const views: FindingView[] = [];
   for (const finding of findings.values()) {
@@ -431,6 +420,36 @@ export function resolveFindings(lines: FindingLine[]): FindingView[] {
     });
   }
   return views;
+}
+
+/**
+ * 番号ごとの、最後の判断（採った・退けた・戻した）。
+ *
+ * **指摘の行が無い判断も返す。** `resolveFindings` は指摘の行があるものしか
+ * 返さないが、検知し直す前に「もう退けた番号か」を引く側（提案パネルへ渡す前の
+ * 矛盾検知（事実の照合）。設計書6.88.8）は、指摘の行が書かれなかった判断
+ * （原文が本文に無く `buildFinding` が組まなかった指摘への［無視］）も見る必要がある。
+ * 勝ち負けの決まりは `resolveFindings` と同じものを、ここ1か所に置く。
+ */
+export function latestFindingDecisions(
+  lines: readonly FindingLine[]
+): Map<string, FindingDecision> {
+  const decisions = new Map<string, FindingDecision>();
+  for (const line of lines) {
+    if (line.kind === "finding") continue;
+    const existing = decisions.get(line.findingId);
+    /*
+      **同じ時刻なら、後から書かれた行が勝つ。** 時刻はミリ秒までしか無く、
+      「適用してすぐ戻す」は同じミリ秒に収まる——古いほうを残す作りだと、
+      本文は元へ戻っているのに置き場は「採った」のままになり、その指摘は
+      二度と一覧へ出てこない（追記しかしないので、**ファイルの並びが
+      そのまま起きた順**である）。
+    */
+    if (!existing || !isNewer(existing.time, line.time)) {
+      decisions.set(line.findingId, line);
+    }
+  }
+  return decisions;
 }
 
 /**

@@ -191,6 +191,62 @@ export interface FindingDraft {
 }
 
 /**
+ * 左右に並べる指摘（矛盾・逸脱）の、残す1件の中身。**残さない分類なら `undefined`**。
+ *
+ * **提案パネル（`findingDraftOf` の矛盾の枝）と、提案パネルへ渡す前に
+ * 「もう退けた番号か」を引く矛盾検知（事実の照合。設計書6.88.8）が同じものを通す。**
+ * 番号は `original`（＝引用）・`target`・`suggestion`・分類から決まるので、
+ * 片方だけ別に組むと、退けた記録が検知の側で効かなくなる。
+ * `message`・`compared` は番号に入らない（呼ぶ側が要る分だけ渡す）。
+ */
+export function contradictionFindingDraft(
+  label: string,
+  row: {
+    filePath: string;
+    line: number;
+    excerpt: string;
+    message: string;
+    compared?: FindingComparison;
+  }
+): FindingDraft | undefined {
+  const category = findingCategoryOf(label);
+  if (!category) return undefined;
+  return {
+    filePath: row.filePath,
+    line: row.line,
+    original: row.excerpt,
+    // 矛盾・逸脱は直し方を出さない。**空のまま残す**（無い値を作らない）
+    target: "",
+    suggestion: "",
+    message: row.message,
+    category,
+    label,
+    compared: row.compared,
+  };
+}
+
+/**
+ * 矛盾検知（事実の照合）の1件の、置き場での番号（設計書6.88.8）。
+ *
+ * 提案パネルがその行の［無視］で書く判断の番号と同じ値になる（どちらも
+ * `contradictionFindingDraft` → `findingIdOf` を通す）。**行番号は番号に入らない**
+ * ——本文の行がずれても、画面の行の番号（`f:チャンク:行:並び`）が変わっても同じ値になる。
+ */
+export function factContradictionFindingId(
+  workFolder: string,
+  issue: { filePath: string; line: number; excerpt: string }
+): string | undefined {
+  const draft = contradictionFindingDraft(FACT_CONTRADICTION_CATEGORY, {
+    filePath: issue.filePath,
+    line: issue.line,
+    excerpt: issue.excerpt,
+    // 番号に入らない。要るのは記録するときだけ
+    message: "",
+  });
+  return draft && findingIdOf(workFolder, draft);
+}
+
+/**
  * 左右に並べる指摘（矛盾・逸脱）を、置き場の `message` に入れる1文にする。
  *
  * **提案パネル（`describeContradiction`）と、外から指摘を置く道
