@@ -237,18 +237,19 @@ export async function proposeByHand(
 }
 
 /**
- * 置く本文での、届いたときの行の手がかり（台帳の `lineText`・`bodyLine`。設計書6.96.5）。
+ * 置く本文での、届いたときの行の手がかり（台帳の `lineText`・`bodyLineAt`・`bodyLine`。設計書6.96.5）。
  *
  * 決まりは core の `arrivalLineOf`（モバイル版と同じ）。採る側と同じく、その作品のメモの印で
- * 数える。同じ文の行が話に2つ以上あれば、どちらも持たせない。印が読めない（作品の設定が
- * 壊れている）ときは `bodyLine` だけ持たせない——違う印で数えた数を持たせると、採る側が別の行へ
- * 移しうる。持たせなければ採る側は移さない（断るか、今までどおり提案の行で照らす）
+ * 数える。同じ文の行が話に2つ以上あれば、移す用の `bodyLine` だけ持たせない（確かめ用の
+ * `bodyLineAt` は持たせる）。印が読めない（作品の設定が壊れている）ときは数を2つとも持たせない——
+ * 違う印で数えた数を持たせると、採る側が別の行へ移しうる。持たせなければ採る側は移さない
+ * （断るか、今までどおり提案の行で照らす）
  */
 async function arrivalLineFor(
   work: WorkEntry,
   text: string,
   line: number
-): Promise<{ lineText?: string; bodyLine?: number }> {
+): Promise<{ lineText?: string; bodyLine?: number; bodyLineAt?: number }> {
   const markers = await readMemoMarkers(work).catch(() => undefined);
   return arrivalLineOf(text, line, markers);
 }

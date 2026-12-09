@@ -7,6 +7,7 @@ import {
   proposalLinesOf,
 } from "../../../src/core/proposalLines";
 import { jsonlText } from "../../../src/core/jsonlAppend";
+import { mergeProposalJsonl } from "../../../src/core/editingRepo";
 
 /**
  * 提案の台帳の行（1.14.6 に `proposalStore.ts` から移した純粋な部分）。
@@ -97,6 +98,22 @@ describe("提案の台帳の行", () => {
     const text = jsonlText(proposalLinesOf([withBody]));
     expect(text.endsWith(',"lineText":"　彼は走った。","bodyLine":2}\n')).toBe(true);
     expect(parseProposalLines(text)).toEqual([{ kind: "proposal", ...withBody }]);
+  });
+
+  test("bodyLineAt（確かめ専用の数）は bodyLine が無くても書かれ、読むとそのまま戻る。0以上の整数のときだけ読む", () => {
+    const withAt = { ...proposal, lineText: "　彼は走った。", bodyLineAt: 4 };
+    const text = jsonlText(proposalLinesOf([withAt]));
+    expect(text.endsWith(',"lineText":"　彼は走った。","bodyLineAt":4}\n')).toBe(true);
+    expect(parseProposalLines(text)).toEqual([{ kind: "proposal", ...withAt }]);
+    // 合わせる処理（mergeProposalJsonl）を通っても行はそのまま残る
+    expect(parseProposalLines(mergeProposalJsonl("", text).text)).toEqual([{ kind: "proposal", ...withAt }]);
+    for (const bad of ["-1", "1.5", "\"2\"", "null"]) {
+      const [read] = parseProposalLines(
+        `{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x","bodyLineAt":${bad}}\n`
+      );
+      expect(read).toMatchObject({ id: "p1" });
+      expect(read).not.toHaveProperty("bodyLineAt");
+    }
   });
 
   test("lineText の無い古い行は欄なしで読み、文字列でない lineText は捨てる（行は残す）", () => {

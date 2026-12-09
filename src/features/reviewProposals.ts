@@ -47,7 +47,7 @@ import {
 import {
   lineResembles,
   locateProposalLine,
-  proposalLineChanged,
+  proposalLineNeedsLookup,
   type ProposalLineLookup,
 } from "../core/proposalLineShift";
 import { readMemoMarkers } from "../core/memoMarkerStore";
@@ -357,6 +357,7 @@ export async function loadEditorProposalsForMemo(
     // 採るときに行のずれを探す手がかり（6.96.5）。古い台帳の行には無い
     ...(view.lineText !== undefined ? { lineText: view.lineText } : {}),
     ...(view.bodyLine !== undefined ? { bodyLine: view.bodyLine } : {}),
+    ...(view.bodyLineAt !== undefined ? { bodyLineAt: view.bodyLineAt } : {}),
   }));
 }
 
@@ -385,7 +386,7 @@ export async function decideEditorProposal(
   work: WorkEntry,
   proposal: Pick<
     PlacedProposal,
-    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine"
+    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine" | "bodyLineAt"
   >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
@@ -733,6 +734,8 @@ export async function acceptProposal(
     lineText?: string;
     /** 届いたときの、提案の行より上のメモでない行の数（台帳の `bodyLine`）。移す先を決める（6.96.5） */
     bodyLine?: number;
+    /** 同じ数の確かめ専用の控え（台帳の `bodyLineAt`）。台帳の行のままで照らしてよいかを確かめる（6.96.5） */
+    bodyLineAt?: number;
   }
 ): Promise<{ ok: boolean; reason?: string }> {
   /*
@@ -876,18 +879,26 @@ export async function acceptProposal(
 /**
  * 提案を照らす行を、届いたときの行の文で決める（`locateProposalLine`）。
  *
- * メモの印は**要るときだけ読む**（行の文があり、提案の行がそれと違うとき）。古い提案と
- * ずれていない提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の設定が
- * 壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
- * そのとき提案の行が行の文に似ていなければ断る（似ていない行で照らすと、別の行を書き換えうる）
+ * メモの印は**要るときだけ読む**（行の文があり、置いたときの数を持つか、提案の行が行の文と違うとき。
+ * `proposalLineNeedsLookup`）。古い提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の
+ * 設定が壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
+ * そのとき提案の行が行の文に似ていなければ断る（似ていない行で照らすと、別の行を書き換えうる）。
+ * 印が読めないと上のメモでない行の数を確かめられないので、似ていれば（同じなら）今までどおり提案の行で照らす
  */
 async function lookupProposalLine(
   work: WorkEntry,
   absolute: string,
   text: string,
-  proposal: { line: number; original: string; lineText?: string; bodyLine?: number; time?: string }
+  proposal: {
+    line: number;
+    original: string;
+    lineText?: string;
+    bodyLine?: number;
+    bodyLineAt?: number;
+    time?: string;
+  }
 ): Promise<ProposalLineLookup> {
-  if (!proposalLineChanged(text, proposal)) return { kind: "asIs" };
+  if (!proposalLineNeedsLookup(text, proposal)) return { kind: "asIs" };
   let markers;
   try {
     markers = await readMemoMarkers(work);

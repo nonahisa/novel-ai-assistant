@@ -91,6 +91,8 @@ export interface PlacedProposal {
   lineText?: string;
   /** 届いたときの、提案の行より上のメモでない行の数（台帳の `bodyLine`）。`lineText` と一緒に渡す */
   bodyLine?: number;
+  /** 同じ数の確かめ専用の控え（台帳の `bodyLineAt`）。`lineText` と一緒に渡す */
+  bodyLineAt?: number;
 }
 
 /** 校正・メモパネルで、編集者の提案に付ける種類の名前（札と絞り込みの言葉） */

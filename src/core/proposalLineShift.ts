@@ -28,15 +28,29 @@ export type ProposalLineLookup =
   | { kind: "refuse" };
 
 /**
- * 提案の行が届いたときの行の文と違うか（呼び手がメモの印を読むかを決める。読む手間を
- * 古い提案と、ずれていない提案にかけない）。
+ * 照らす行を決めるのにメモの印が要るか（呼び手が作品の設定を読むかを決める）。
+ *
+ * 行の文の無い古い提案は読まない。提案の行がいまも行の文と同じでも、置いたときの数
+ * （`bodyLineAt`・`bodyLine`）を持つなら読む——同じ文の写しがメモの行の足し消しで提案の行へ
+ * 来た形は、文だけでは見分けられず、上のメモでない行の数で見分ける（2026-12-10 の4回目の
+ * レビュー。N2）
  */
-export function proposalLineChanged(
+export function proposalLineNeedsLookup(
   text: string,
-  proposal: { line: number; lineText?: string }
+  proposal: { line: number; lineText?: string; bodyLine?: number; bodyLineAt?: number }
 ): boolean {
   if (proposal.lineText === undefined) return false;
+  if (placedBodyLine(proposal) !== undefined) return true;
   return text.split("\n")[proposal.line - 1] !== proposal.lineText;
+}
+
+/**
+ * 置いたときの、提案の行より上のメモでない行の数（台帳の行のままで照らしてよいかの確かめに使う）。
+ * `bodyLineAt` の無い台帳の行（1.15.7 の途中で置いた行）は `bodyLine` を使う——両方を持たせる
+ * ときは同じ数なので
+ */
+function placedBodyLine(proposal: { bodyLine?: number; bodyLineAt?: number }): number | undefined {
+  return proposal.bodyLineAt ?? proposal.bodyLine;
 }
 
 /**
@@ -70,10 +84,16 @@ export function bodyLinesAbove(text: string, line: number, markers: MemoMarkers)
 }
 
 /**
- * 提案を置くときに台帳へ持たせる、届いたときの行の手がかり（`lineText`・`bodyLine`）。
+ * 提案を置くときに台帳へ持たせる、届いたときの行の手がかり（`lineText`・`bodyLineAt`・`bodyLine`）。
  * 置く2か所（手で書く提案・編集者モードの検知の［適用］）とモバイル版が同じ関数を通す。
  *
- * **`lineText` はいつも持たせる。`bodyLine` は、その行と一字違わず同じ行がメモの行を除いた話の中に
+ * **`lineText` はいつも持たせる。`bodyLineAt`（確かめ専用の数）は、メモの印が読めればいつも
+ * 持たせる**（2026-12-10 の4回目のレビュー）。採るとき、提案の行の上のメモでない行の数がこれと
+ * 合わなければ、提案の行が行の文と同じでも似ていても、台帳の行のままでは照らさない——同じ文の
+ * 写しや似た行がメモの行の足し消しで提案の行へ来た形は、文だけでは見分けられないため。
+ * **移す先を決めるのには使わない**（写しへ移す穴を戻さないため。下の `bodyLine`）。
+ *
+ * **`bodyLine`（移す先を決める数）は、その行と一字違わず同じ行がメモの行を除いた話の中に
  * 2つ以上あるとき（と、メモの印が読めないとき）は持たせない**（2026-12-09 のレビュー）。
  * - 同じ文の写しがある話で `bodyLine` を持たせると、作者があとで本当の行を消し、本文の行やメモの行を
  *   足し消ししたとき、写しの上のメモでない行の数がたまたま合い、写しへ移ってしまう
@@ -90,17 +110,19 @@ export function arrivalLineOf(
   text: string,
   line: number,
   markers: MemoMarkers | undefined
-): { lineText?: string; bodyLine?: number } {
+): { lineText?: string; bodyLine?: number; bodyLineAt?: number } {
   const lines = text.split("\n");
   const lineText = lines[line - 1];
   if (lineText === undefined) return {};
+  // 印が読めなければ数も持たせない（違う印で数えた数で確かめると、採れる提案を断る・断るべき提案を通す）
   if (!markers) return { lineText };
   const memo = memoLineMask(lines, markers);
   let same = 0;
   for (let index = 0; index < lines.length; index++) {
     if ((index === line - 1 || !memo[index]) && lines[index] === lineText) same += 1;
   }
-  return same >= 2 ? { lineText } : { lineText, bodyLine: countBodyLines(memo, line - 1) };
+  const bodyLineAt = countBodyLines(memo, line - 1);
+  return same >= 2 ? { lineText, bodyLineAt } : { lineText, bodyLine: bodyLineAt, bodyLineAt };
 }
 
 function countBodyLines(memo: readonly boolean[], before: number): number {
@@ -112,7 +134,10 @@ function countBodyLines(memo: readonly boolean[], before: number): number {
 /**
  * 提案をどの行で照らすかを決める。
  *
- * - 行の文（`lineText`）が無い古い提案、提案の行がいまも行の文と一字違わず同じ → `asIs`
+ * - 行の文（`lineText`）が無い古い提案 → `asIs`
+ * - 提案の行がいまも行の文と一字違わず同じで、その行より上のメモでない行の数が置いたときの数
+ *   （`bodyLineAt`。無い台帳の行は `bodyLine`）と合う → `asIs`。合わなければ、同じ文の写しが
+ *   メモの行の足し消しで提案の行へ来た形なので、下の「移す」へ進む（2026-12-10 の4回目のレビュー）
  * - **移す**（`moved`）のは次をみな満たすときだけ：
  *   - 提案が `bodyLine` を持つ
  *   - メモの行を除いた本文に、行の文と一字違わず同じで、その行より上のメモでない行の数が
@@ -122,9 +147,12 @@ function countBodyLines(memo: readonly boolean[], before: number): number {
  *   - 提案に読める時刻があり、届いたあと（`journalSince` の余裕つき）に、書き換える前の行が
  *     行の文と同じ控えが無い（このパソコンで当てた直しでその文の行が変わったなら、残る同じ行は写し）
  * - 移せないとき：提案の行がいまも行の文に**似ている**（`lineResembles`。手直し・同じ行の別の
- *   直しで書き換わった形）なら `asIs`、似ていなければ `refuse`。提案の行がメモの行なら、似ていても
- *   `refuse`（メモに本文を引いた行へ書かない）。似ていない行で照らすと、原文が1字のとき、ずれて
- *   来た別の行の同じ字を書き換えるため（2026-12-09 のレビュー）
+ *   直しで書き換わった形）うえ、上のメモでない行の数が置いたときの数と合うなら `asIs`、そうでなければ
+ *   `refuse`。提案の行がメモの行なら、似ていても `refuse`（メモに本文を引いた行へ書かない）。似ていない
+ *   行で照らすと、原文が1字のとき、ずれて来た別の行の同じ字を書き換えるため（2026-12-09 のレビュー）。
+ *   似ていても数が合わないのは、似た別の行（「姉は笑った」と「姉は泣いた」）がメモの行の足し消しで
+ *   提案の行へ来た形（2026-12-10 の4回目のレビュー。N1）
+ * - 置いたときの数を持たない提案（置くときにメモの印が読めなかった）は、数を確かめずに今までどおり
  *
  * @param text いまの本文（LF で区切った全文）
  * @param markers その作品のメモの印（`readMemoMarkers`）
@@ -132,7 +160,14 @@ function countBodyLines(memo: readonly boolean[], before: number): number {
  */
 export function locateProposalLine(
   text: string,
-  proposal: { line: number; original: string; lineText?: string; bodyLine?: number; time?: string },
+  proposal: {
+    line: number;
+    original: string;
+    lineText?: string;
+    bodyLine?: number;
+    bodyLineAt?: number;
+    time?: string;
+  },
   markers: MemoMarkers,
   journal: LineEditJournal,
   file: string
@@ -141,14 +176,18 @@ export function locateProposalLine(
   if (lineText === undefined) return { kind: "asIs" };
   const lines = text.split("\n");
   const current = lines[proposal.line - 1];
-  if (current === lineText) return { kind: "asIs" };
-
   const memo = memoLineMask(lines, markers);
+  // 台帳の行のままで照らしてよいのは、提案の行がいまも置いたときと同じ位置（上のメモでない行の数）に
+  // あるときだけ。数を持たない提案は確かめられないので今までどおり
+  const placed = placedBodyLine(proposal);
+  const samePlace = placed === undefined || countBodyLines(memo, proposal.line - 1) === placed;
+  if (current === lineText && samePlace) return { kind: "asIs" };
+
   const moved = movedLine(lines, memo, proposal, lineText, journal, file);
   if (moved !== undefined) return { kind: "moved", line: moved };
 
   const atMemo = memo[proposal.line - 1] === true;
-  return !atMemo && current !== undefined && lineResembles(current, lineText)
+  return samePlace && !atMemo && current !== undefined && lineResembles(current, lineText)
     ? { kind: "asIs" }
     : { kind: "refuse" };
 }

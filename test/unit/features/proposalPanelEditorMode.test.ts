@@ -208,6 +208,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     // 届いたときの行の文（保存してある本文のその行）を持たせる（設計書6.96.5。1.15.7〜）
     expect(JSON.parse(saved.trim().split("\n")[0]).lineText).toBe(line);
     expect(JSON.parse(saved.trim().split("\n")[0]).bodyLine).toBe(0);
+    expect(JSON.parse(saved.trim().split("\n")[0]).bodyLineAt).toBe(0);
 
     // 画面上も「適用済み」ではなく「提案として送った」旨になる
     expect(firstItem(panel).status).toBe("applied");
@@ -232,9 +233,10 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(row.kind).toBe("proposal");
     expect(row).not.toHaveProperty("lineText");
     expect(row).not.toHaveProperty("bodyLine");
+    expect(row).not.toHaveProperty("bodyLineAt");
   });
 
-  test("同じ文の行が話に2つあれば、行の文だけ持たせ、上の行の数は持たせない（写しへ移さないため）", async () => {
+  test("同じ文の行が話に2つあれば、移す用の数（bodyLine）は持たせず、確かめ用の数（bodyLineAt）は持たせる", async () => {
     const panel = panelWithItem();
     text = `${line}\n　夜が明けた。\n${line}\n`;
 
@@ -244,9 +246,10 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(row.kind).toBe("proposal");
     expect(row.lineText).toBe(line);
     expect(row).not.toHaveProperty("bodyLine");
+    expect(row.bodyLineAt).toBe(0);
   });
 
-  test("その作品の印が読めないときは、上の行の数だけ持たせない", async () => {
+  test("その作品の印が読めないときは、上の行の数を2つとも持たせない", async () => {
     const panel = panelWithItem();
     vi.mocked(readMemoMarkers).mockImplementation(async () => {
       throw new Error("作品の設定が壊れている");
@@ -260,6 +263,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     const row = ledgerRow();
     expect(row.lineText).toBe(line);
     expect(row).not.toHaveProperty("bodyLine");
+    expect(row).not.toHaveProperty("bodyLineAt");
   });
 });
 

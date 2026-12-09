@@ -60,7 +60,7 @@ const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
 const { DEFAULT_MEMO_MARKERS, memoMarkersOf } = await import("../../../src/core/memoMarkers");
 
 describe("届いたときの行の手がかり（lineText・bodyLine。設計書6.96.5）", () => {
-  test("同じ文の行が話に2つあれば、行の文だけ持たせ、上の行の数は持たせない（写しへ移さないため）", async () => {
+  test("同じ文の行が話に2つあれば、移す用の数（bodyLine）は持たせず、確かめ用の数（bodyLineAt）は持たせる", async () => {
     const twice = "　彼女が走った。彼は走つた。\n　夜が明けた。\n　彼女が走った。彼は走つた。\n";
     diskText = twice;
     answer("走った", "促音の誤り");
@@ -70,6 +70,7 @@ describe("届いたときの行の手がかり（lineText・bodyLine。設計書
     const [proposal] = await new ProposalStore(work).load();
     expect(proposal.lineText).toBe(twice.split("\n")[0]);
     expect(proposal).not.toHaveProperty("bodyLine");
+    expect(proposal.bodyLineAt).toBe(0);
   });
 
   test("上の行の数は、その作品の印で数える（囲みのメモを使う作品では囲みの中を数えない）", async () => {
@@ -84,10 +85,10 @@ describe("届いたときの行の手がかり（lineText・bodyLine。設計書
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
     const [proposal] = await new ProposalStore(work).load();
-    expect(proposal).toMatchObject({ lineText: "　彼女が走った。彼は走つた。", bodyLine: 0 });
+    expect(proposal).toMatchObject({ lineText: "　彼女が走った。彼は走つた。", bodyLine: 0, bodyLineAt: 0 });
   });
 
-  test("その作品の印が読めないときは、上の行の数だけ持たせない", async () => {
+  test("その作品の印が読めないときは、上の行の数を2つとも持たせない", async () => {
     vi.mocked(readMemoMarkers).mockImplementation(async () => {
       throw new Error("作品の設定が壊れている");
     });
@@ -101,6 +102,7 @@ describe("届いたときの行の手がかり（lineText・bodyLine。設計書
     const [proposal] = await new ProposalStore(work).load();
     expect(proposal.lineText).toBe(body.split("\n")[0]);
     expect(proposal).not.toHaveProperty("bodyLine");
+    expect(proposal).not.toHaveProperty("bodyLineAt");
   });
 });
 
@@ -195,6 +197,7 @@ describe("編集者の手書きの直しは、本文を書き換えず提案と�
     expect(proposal.lineText).toBe(body.split("\n")[0]);
     // 提案の行（1行目）より上のメモでない行の数
     expect(proposal.bodyLine).toBe(0);
+    expect(proposal.bodyLineAt).toBe(0);
   });
 
   test("修正案を空にすると、意見だけの提案になる", async () => {

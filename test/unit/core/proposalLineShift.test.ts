@@ -4,7 +4,7 @@ import {
   bodyLinesAbove,
   lineResembles,
   locateProposalLine,
-  proposalLineChanged,
+  proposalLineNeedsLookup,
 } from "../../../src/core/proposalLineShift";
 import { LineEditJournal } from "../../../src/core/lineEditJournal";
 import { DEFAULT_MEMO_MARKERS, memoMarkersOf, type MemoMarkers } from "../../../src/core/memoMarkers";
@@ -20,7 +20,14 @@ const LINE = "　姉ががそう言った。";
 const TIME = "2026-12-08T01:00:00.000Z";
 const AFTER = Date.parse(TIME) + 60_000;
 
-type Probe = { line: number; original: string; lineText?: string; bodyLine?: number; time?: string };
+type Probe = {
+  line: number;
+  original: string;
+  lineText?: string;
+  bodyLine?: number;
+  bodyLineAt?: number;
+  time?: string;
+};
 
 function proposal(over: Partial<Probe> = {}): Probe {
   return { line: 1, original: "姉", lineText: LINE, bodyLine: 0, time: TIME, ...over };
@@ -80,6 +87,34 @@ describe("行の文で探す", () => {
     expect(lookup(`// 姉ががそう言った。のこと\n　夜。\n`)).toEqual({ kind: "refuse" });
   });
 
+  test("提案の行が行の文と同じでも、上のメモでない行の数が置いたときと違えば台帳の行のまま照らさない（N2）", () => {
+    const wept = "　姉は泣いた。";
+    // 下の写しに置いた（同じ文が2つなので移す用の数は無く、確かめ用の数だけ）。頭にメモを足すと上の写しが来る
+    const lower = proposal({ line: 3, lineText: wept, bodyLine: undefined, bodyLineAt: 2 });
+    expect(lookup(`// m\n　夜。\n${wept}\n${wept}\n`, lower)).toEqual({ kind: "refuse" });
+    // 上の写しに置いた（上にメモ1行）。メモを消すと下の写しが来る
+    const upper = proposal({ line: 2, lineText: wept, bodyLine: undefined, bodyLineAt: 0 });
+    expect(lookup(`${wept}\n${wept}\n`, upper)).toEqual({ kind: "refuse" });
+    // 数が合えば今までどおり（何も触っていない）
+    expect(lookup(`　夜。\n${wept}\n${wept}\n`, lower)).toEqual({ kind: "asIs" });
+  });
+
+  test("提案の行が行の文に似ていても、上のメモでない行の数が置いたときと違えば台帳の行のまま照らさない（N1）", () => {
+    const wept = "　姉は泣いた。";
+    const p = proposal({ line: 2, lineText: wept, bodyLine: undefined, bodyLineAt: 1 });
+    expect(lookup(`// m\n　姉は笑った。\n${wept}\n　夜。\n${wept}\n`, p)).toEqual({ kind: "refuse" });
+    // その場の手直しは数が合うので今までどおり
+    expect(lookup(`　姉は笑った。\n　姉はわっと泣いた。\n`, p)).toEqual({ kind: "asIs" });
+  });
+
+  test("確かめ用の数が無ければ移す用の数で確かめ、どちらも無ければ確かめない（置くときにメモの印が読めなかった提案）", () => {
+    // 移す用の数だけ（1.15.7 の途中で置いた台帳の行）：数が合わなければ似ていても断る
+    expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 0 }))).toEqual({ kind: "refuse" });
+    // どちらも無い：今までどおり、同じなら・似ていれば台帳の行で照らす
+    expect(lookup(`// m\n${LINE}\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "asIs" });
+    expect(lookup(`// m\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "asIs" });
+  });
+
   test("上のメモでない行の数を持たない提案は移さない", () => {
     expect(lookup(`// メモ\n${LINE}\n`, proposal({ bodyLine: undefined }))).toEqual({ kind: "refuse" });
   });
@@ -108,18 +143,27 @@ describe("行の文で探す", () => {
 
 describe("置くときの手がかり（arrivalLineOf）", () => {
   test("行の文と、上のメモでない行の数を返す（その作品の印で数える）", () => {
-    expect(arrivalLineOf(`// a\n　朝。\n${LINE}\n`, 3, DEFAULT_MEMO_MARKERS)).toEqual({ lineText: LINE, bodyLine: 1 });
+    expect(arrivalLineOf(`// a\n　朝。\n${LINE}\n`, 3, DEFAULT_MEMO_MARKERS)).toEqual({
+      lineText: LINE,
+      bodyLine: 1,
+      bodyLineAt: 1,
+    });
     expect(arrivalLineOf(`<!--\nx\n-->\n${LINE}\n`, 4, memoMarkersOf(["slash", "comment"]))).toEqual({
       lineText: LINE,
       bodyLine: 0,
+      bodyLineAt: 0,
     });
   });
 
-  test("同じ文の行がメモの行を除いて話に2つ以上あれば、行の文だけ返し、上の行の数は返さない", () => {
-    expect(arrivalLineOf(`　朝。\n${LINE}\n　夜。\n${LINE}\n`, 2, DEFAULT_MEMO_MARKERS)).toEqual({ lineText: LINE });
+  test("同じ文の行がメモの行を除いて話に2つ以上あれば、移す用の数（bodyLine）は返さず、確かめ用の数（bodyLineAt）は返す", () => {
+    expect(arrivalLineOf(`　朝。\n${LINE}\n　夜。\n${LINE}\n`, 2, DEFAULT_MEMO_MARKERS)).toEqual({
+      lineText: LINE,
+      bodyLineAt: 1,
+    });
     // 閉じていない囲みは本文として数えるので、写しは数に入る
     expect(arrivalLineOf(`<!-- 開いたまま\n${LINE}\n　ア。\n${LINE}\n`, 2, memoMarkersOf(["slash", "comment"]))).toEqual({
       lineText: LINE,
+      bodyLineAt: 1,
     });
   });
 
@@ -127,6 +171,7 @@ describe("置くときの手がかり（arrivalLineOf）", () => {
     expect(arrivalLineOf(`${LINE}\n<!--\n${LINE}\n-->\n`, 1, memoMarkersOf(["slash", "comment"]))).toEqual({
       lineText: LINE,
       bodyLine: 0,
+      bodyLineAt: 0,
     });
   });
 
@@ -161,9 +206,13 @@ describe("似ているかの見分け", () => {
 });
 
 describe("メモの印を読むかの見分け", () => {
-  test("行の文があり、提案の行がそれと違うときだけ", () => {
-    expect(proposalLineChanged(`${LINE}\n`, { line: 1 })).toBe(false);
-    expect(proposalLineChanged(`${LINE}\n`, { line: 1, lineText: LINE })).toBe(false);
-    expect(proposalLineChanged(`// メモ\n${LINE}\n`, { line: 1, lineText: LINE })).toBe(true);
+  test("行の文があり、置いたときの数を持つか、提案の行が行の文と違うときだけ", () => {
+    expect(proposalLineNeedsLookup(`${LINE}\n`, { line: 1 })).toBe(false);
+    expect(proposalLineNeedsLookup(`${LINE}\n`, { line: 1, lineText: LINE })).toBe(false);
+    expect(proposalLineNeedsLookup(`// メモ\n${LINE}\n`, { line: 1, lineText: LINE })).toBe(true);
+    // 行が同じでも、数を持てば読む（同じ文の写しが提案の行へ来た形を数で見分ける）
+    expect(proposalLineNeedsLookup(`${LINE}\n`, { line: 1, lineText: LINE, bodyLineAt: 0 })).toBe(true);
+    expect(proposalLineNeedsLookup(`${LINE}\n`, { line: 1, lineText: LINE, bodyLine: 0 })).toBe(true);
+    expect(proposalLineNeedsLookup(`${LINE}\n`, { line: 1, bodyLineAt: 0 })).toBe(false);
   });
 });

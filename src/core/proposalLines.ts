@@ -82,6 +82,8 @@ function toLine(value: unknown): ProposalLine | undefined {
         : {}),
       // 届いたときの、提案の行より上のメモでない行の数。0以上の整数のときだけ読む
       ...(isBodyLineCount(record.bodyLine) ? { bodyLine: record.bodyLine } : {}),
+      // 同じ数の確かめ専用の控え（同じ文の行が2つ以上でも持つ）。同じく0以上の整数のときだけ読む
+      ...(isBodyLineCount(record.bodyLineAt) ? { bodyLineAt: record.bodyLineAt } : {}),
     };
   }
 

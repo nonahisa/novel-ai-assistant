@@ -5435,11 +5435,12 @@ function id2(item: ProposalViewItem): string {
 
 /**
  * 提案として置くときの、保存してある本文のその行（台帳の `lineText`）と、その行より上の
- * メモでない行の数（`bodyLine`。その作品のメモの印で数える）。設計書6.96.5。
+ * メモでない行の数（確かめ用の `bodyLineAt`・移す用の `bodyLine`。その作品のメモの印で数える）。
+ * 設計書6.96.5。
  *
- * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは、どちらも持たせない——違う文を
+ * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは、どれも持たせない——違う文を
  * 持たせると、採る側がその文の行を探しに行く。ほかの決まり（同じ文の行が話に2つ以上なら
- * どちらも持たせない・メモの印が読めないときは `bodyLine` だけ持たせない）は core の
+ * `bodyLine` だけ持たせない・メモの印が読めないときは数を2つとも持たせない）は core の
  * `arrivalLineOf`（手で書く提案・モバイル版と同じ）。持たせなければ今までどおり行番号で照らす
  */
 async function savedLineOf(
@@ -5447,7 +5448,7 @@ async function savedLineOf(
   filePath: string,
   line: number,
   original: string
-): Promise<{ lineText?: string; bodyLine?: number }> {
+): Promise<{ lineText?: string; bodyLine?: number; bodyLineAt?: number }> {
   let text: string;
   try {
     text = (await readTextFile(filePath)).text;

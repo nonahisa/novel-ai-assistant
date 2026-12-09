@@ -116,6 +116,13 @@ describe("手書きの提案を組み立てる", () => {
     expect(counted.proposal.bodyLine).toBe(0);
     expect(counted.proposal.id).toBe(plain.proposal.id);
     expect(bad.proposal).not.toHaveProperty("bodyLine");
+    // 確かめ専用の数も同じ決まり
+    const at = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLineAt: 2 });
+    const badAt = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLineAt: 1.5 });
+    if (!at.ok || !badAt.ok) throw new Error("組み立てられない");
+    expect(at.proposal.bodyLineAt).toBe(2);
+    expect(at.proposal.id).toBe(plain.proposal.id);
+    expect(badAt.proposal).not.toHaveProperty("bodyLineAt");
   });
 
   test("直した案も意見も無いものは置かない", () => {
