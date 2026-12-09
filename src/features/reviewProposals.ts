@@ -45,6 +45,7 @@ import {
   sessionLineEdits,
 } from "../core/lineEditJournal";
 import {
+  lineResembles,
   locateProposalLine,
   proposalLineChanged,
   type ProposalLineLookup,
@@ -754,7 +755,7 @@ export async function acceptProposal(
     書き換えない（原文が1字だと、その行にたまたま同じ字があった）。決まらなければ断る
   */
   const shifted = await lookupProposalLine(work, absolute, file.text, proposal);
-  if (shifted.kind === "ambiguous") {
+  if (shifted.kind === "refuse") {
     return {
       ok: false,
       reason:
@@ -875,6 +876,7 @@ export async function acceptProposal(
  * メモの印は**要るときだけ読む**（行の文があり、提案の行がそれと違うとき）。古い提案と
  * ずれていない提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の設定が
  * 壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
+ * そのとき提案の行が行の文に似ていなければ断る（似ていない行で照らすと、別の行を書き換えうる）
  */
 async function lookupProposalLine(
   work: WorkEntry,
@@ -892,7 +894,10 @@ async function lookupProposalLine(
       作品: work.title,
       詳細: error instanceof Error ? error.message : String(error),
     });
-    return { kind: "asIs" };
+    const current = text.split("\n")[proposal.line - 1];
+    return current !== undefined && proposal.lineText !== undefined && lineResembles(current, proposal.lineText)
+      ? { kind: "asIs" }
+      : { kind: "refuse" };
   }
   return locateProposalLine(text, proposal, markers, sessionLineEdits, absolute);
 }

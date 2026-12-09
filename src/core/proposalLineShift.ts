@@ -22,10 +22,10 @@ export type ProposalLineLookup =
   /** 届いたときの行の文が、この行（1始まり）へ移った。ここで照らす */
   | { kind: "moved"; line: number }
   /**
-   * 提案の行は別の行に替わっていて、届いたときの行と同じ文の行が話に2つ以上ある。
-   * どちらを指すか決められず、提案の行で照らすと別の行を書き換えうるので**断る**
+   * 提案の行は別の行に替わっているのに、届いたときの行へ移すと決められない。提案の行で
+   * 照らすと別の行（またはメモの行）を書き換えうるので**断る**
    */
-  | { kind: "ambiguous" };
+  | { kind: "refuse" };
 
 /**
  * 提案の行が届いたときの行の文と違うか（呼び手がメモの印を読むかを決める。読む手間を
@@ -62,15 +62,20 @@ export function lineResembles(line: string, reference: string): boolean {
  * 提案をどの行で照らすかを決める。
  *
  * - 行の文（`lineText`）が無い古い提案、提案の行がいまも行の文と一字違わず同じ → `asIs`
- * - 提案の行が行の文に似ている（`lineResembles`）→ `asIs`（同じ行が書き換わった形）
- * - メモの行を除いた本文に、行の文と同じ行が提案の行のほかに**2つ以上** → `ambiguous`（断る）
- * - ちょうど1つで、次をみな満たせば `moved`（その行へ移す）。欠ければ `asIs`
- *   - 提案に読める時刻がある（無ければ控えを絞れないので、移さない）
- *   - 届いたあと（`journalSince` の余裕つき）に、書き換える前の行が行の文と同じ控えが無い
- *     （このパソコンで当てた直しでその文の行が変わったなら、残る同じ行は写し）
- *   - その行が提案の行より下にあり、ずれの幅が、その行より上のメモの行の数を超えない
- *     （ずれをメモの行で説明できるときだけ。行を消した上へのずれ・本文の行を足したずれ・
- *     提案の行を丸ごと書き換えて同じ文が別の行にあるだけの形は移さない）
+ * - 提案の行が行の文に似ている（`lineResembles`）→ `asIs`（同じ行が書き換わった形）。
+ *   ただし提案の行がメモの行なら、似ていても近道しない（メモに本文を引いた行へ書かない）
+ * - メモの行を除いた本文に、行の文と同じ行が提案の行のほかに**2つ以上** → `refuse`
+ * - **1つも無い** → `asIs`（提案の行を大きく書き換えた形かもしれず、行の文からは決められない）。
+ *   ただし提案の行がメモの行なら `refuse`（メモの行へは書かない）
+ * - **ちょうど1つ** → 提案の行は似ていないので、別の行が来ている見込みが高い：
+ *   - 届いたあと（`journalSince` の余裕つき）に、書き換える前の行が行の文と同じ控えがある →
+ *     `asIs`（このパソコンで当てた直しでその文の行が変わった。残る同じ行は写し）。
+ *     提案の行がメモの行なら `refuse`
+ *   - その行が提案の行より下にあり、ずれの幅がその行より上のメモの行の数を超えない、
+ *     読める時刻がある → `moved`（その行へ移す）
+ *   - それ以外（時刻が無い・読めない／上へのずれ／本文の行を足したずれ／メモの行より大きいずれ）
+ *     → `refuse`。移さずに台帳の行で照らすと、原文が1字のとき提案の行に来た別の行を
+ *     書き換えるため（2026-12-09 のレビュー）
  *
  * @param text いまの本文（LF で区切った全文）
  * @param markers その作品のメモの印（`readMemoMarkers`）
@@ -90,25 +95,36 @@ export function locateProposalLine(
   if (current === lineText) return { kind: "asIs" };
   // 台帳が崩れている（行の文に原文が無い）なら、行の文を手がかりにしない
   if (proposal.original === "" || !lineText.includes(proposal.original)) return { kind: "asIs" };
-  if (current !== undefined && lineResembles(current, lineText)) return { kind: "asIs" };
 
   const memo = memoLineMask(lines, markers);
+  // 提案の行に来たのがメモの行なら、似ていても近道しない（メモに本文を引いていることがある）
+  const atMemo = memo[proposal.line - 1] === true;
+  if (!atMemo && current !== undefined && lineResembles(current, lineText)) return { kind: "asIs" };
+  /** 移せないとき：今までどおり台帳の行で照らす。ただしメモの行へは書かない */
+  const fallback: ProposalLineLookup = atMemo ? { kind: "refuse" } : { kind: "asIs" };
+
   const same: number[] = [];
   for (let index = 0; index < lines.length; index++) {
     if (index === proposal.line - 1 || memo[index]) continue;
     if (lines[index] === lineText) same.push(index + 1);
   }
-  if (same.length >= 2) return { kind: "ambiguous" };
-  if (same.length === 0) return { kind: "asIs" };
+  if (same.length >= 2) return { kind: "refuse" };
+  if (same.length === 0) return fallback;
 
   const since = journalSince(proposal.time);
-  if (since === undefined || Number.isNaN(since)) return { kind: "asIs" };
-  if (journal.hasEditFrom(file, lineText, since)) return { kind: "asIs" };
+  if (since !== undefined && !Number.isNaN(since) && journal.hasEditFrom(file, lineText, since)) {
+    return fallback;
+  }
 
+  /*
+    ここから先は「提案の行は似ていない別の行・同じ文の行が話にちょうど1つ」。移すと決められ
+    なければ断る——台帳の行で照らすと、原文が1字のとき、来た別の行の同じ字を書き換える
+  */
+  if (since === undefined || Number.isNaN(since)) return { kind: "refuse" };
   const hit = same[0];
   const shift = hit - proposal.line;
-  if (shift < 1) return { kind: "asIs" };
+  if (shift < 1) return { kind: "refuse" };
   let memoAbove = 0;
   for (let index = 0; index < hit - 1; index++) if (memo[index]) memoAbove += 1;
-  return shift <= memoAbove ? { kind: "moved", line: hit } : { kind: "asIs" };
+  return shift <= memoAbove ? { kind: "moved", line: hit } : { kind: "refuse" };
 }

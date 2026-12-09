@@ -631,6 +631,32 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(text).toBe(fixed);
   });
 
+  test("上に本文の行を足して（メモの行でない）ずれたとき、原文が1字でも、提案の行に来た別の行は書き換えずに断る", async () => {
+    const work = newWork();
+    const proposal = withLineText(
+      { ...editorProposal("p1", "姉", "妹"), line: 2, original: "姉" },
+      "　あれは姉だ。"
+    );
+    await seed(work, [], [proposal]);
+    await openMemo(work);
+    const body = "　朝。\n　姉が来た。\n　あれは姉だ。\n";
+    await replaceText(work, body);
+
+    await pressAccept("p1");
+    expect(text).toBe(body);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("提案の行に来たメモの行が、届いたときの行の文を引いていても、メモの行へは書かず本当の行に当てる", async () => {
+    const work = newWork();
+    await seed(work, [], [withLineText(editorProposal("p1", "姉", "兄"))]);
+    await openMemo(work);
+    await replaceText(work, `// 「${LINE}」の呼び方\n${BODY}`);
+
+    await pressAccept("p1");
+    expect(text).toBe(`// 「${LINE}」の呼び方\n　兄ががそう言った。\n　夜が明けた。\n`);
+  });
+
   test("行の文を持っていても、時刻の無い提案はずれを探さない", async () => {
     const work = newWork();
     await seed(work, [], [withLineText({ ...editorProposal("p1", "姉", "兄"), time: "" })]);

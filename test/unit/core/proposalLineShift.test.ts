@@ -40,7 +40,16 @@ describe("行の文で探す", () => {
   });
 
   test("メモの行を除いて同じ文の行が2つ以上あれば、決めない（断る）", () => {
-    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`)).toEqual({ kind: "ambiguous" });
+    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`)).toEqual({ kind: "refuse" });
+  });
+
+  test("提案の行に来たメモの行が行の文を引いていても（似ていても）、近道せずに本当の行へ移す", () => {
+    expect(lookup(`// 「${LINE}」の呼び方\n${LINE}\n`)).toEqual({ kind: "moved", line: 2 });
+  });
+
+  test("同じ文の行が1つも無いとき：提案の行が本文の行なら台帳の行のまま、メモの行なら断る", () => {
+    expect(lookup(`　姉は黙った。\n　夜。\n`)).toEqual({ kind: "asIs" });
+    expect(lookup(`// 姉のこと\n　夜。\n`)).toEqual({ kind: "refuse" });
   });
 
   test("メモの行の中の同じ文は数えない", () => {
@@ -51,16 +60,18 @@ describe("行の文で探す", () => {
     expect(lookup(`　姉がそう言った。\n// メモ\n${LINE}\n`)).toEqual({ kind: "asIs" });
   });
 
-  test("ずれをメモの行で説明できなければ移さない（上へのずれ・本文の行を足した・メモより大きい）", () => {
-    expect(lookup(`${LINE}\n　夜。\n`, proposal({ line: 2 }))).toEqual({ kind: "asIs" });
-    expect(lookup(`　朝。\n${LINE}\n`)).toEqual({ kind: "asIs" });
-    expect(lookup(`// メモ\n　朝。\n${LINE}\n`)).toEqual({ kind: "asIs" });
+  test("ずれをメモの行で説明できなければ、移さずに断る（上へのずれ・本文の行を足した・メモより大きい）", () => {
+    // 台帳の行で照らすと、原文が1字のとき提案の行に来た別の行の同じ字を書き換えるため
+    expect(lookup(`${LINE}\n　夜。\n`, proposal({ line: 2 }))).toEqual({ kind: "refuse" });
+    expect(lookup(`　朝。\n${LINE}\n`)).toEqual({ kind: "refuse" });
+    expect(lookup(`// メモ\n　朝。\n${LINE}\n`)).toEqual({ kind: "refuse" });
   });
 
-  test("届いたあとに、その文の行を書き換えた控えがあれば移さない（残る同じ行は写し）", () => {
+  test("届いたあとに、その文の行を書き換えた控えがあれば移さない（残る同じ行は写し）。提案の行がメモの行なら断る", () => {
     const journal = new LineEditJournal();
     journal.record(FILE, 5, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
-    expect(lookup(`// メモ\n${LINE}\n`, proposal(), journal)).toEqual({ kind: "asIs" });
+    expect(lookup(`　朝。\n${LINE}\n`, proposal(), journal)).toEqual({ kind: "asIs" });
+    expect(lookup(`// メモ\n${LINE}\n`, proposal(), journal)).toEqual({ kind: "refuse" });
   });
 
   test("届くより（余裕の60分より）前の控えは見ない", () => {
@@ -69,11 +80,11 @@ describe("行の文で探す", () => {
     expect(lookup(`// メモ\n${LINE}\n`, proposal(), journal)).toEqual({ kind: "moved", line: 2 });
   });
 
-  test("時刻の無い・読めない提案は移さない", () => {
-    expect(lookup(`// メモ\n${LINE}\n`, proposal({ time: "" }))).toEqual({ kind: "asIs" });
+  test("時刻の無い・読めない提案は移さず、別の行が来ていそうなら断る", () => {
+    expect(lookup(`// メモ\n${LINE}\n`, proposal({ time: "" }))).toEqual({ kind: "refuse" });
     const { time: _time, ...noTime } = proposal();
     void _time;
-    expect(lookup(`// メモ\n${LINE}\n`, noTime as ReturnType<typeof proposal>)).toEqual({ kind: "asIs" });
+    expect(lookup(`// メモ\n${LINE}\n`, noTime as ReturnType<typeof proposal>)).toEqual({ kind: "refuse" });
   });
 
   test("行の文に原文が無い（台帳が崩れている）なら、行の文を手がかりにしない", () => {
