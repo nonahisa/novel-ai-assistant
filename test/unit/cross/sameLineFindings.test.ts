@@ -872,30 +872,31 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
   /*
     5回目のレビュー（2026-12-10）。提案の行に来た行が行の文に「似ている」と、上のメモでない行の数が
     合っていても別の行だった（行を書き足す・消す・入れ替える）。作者の決定（2026-12-10）で、
-    行の文が一字違わず同じ行か、移す先が決まる行か、製品が先に当てた同じ行の直しの控えで説明できる
-    行でしか採らない。ほかは断る（作者の手直しした行への提案も断る）
+    行の文が一字違わず同じ行か、移す先が決まる行でしか採らない。ほかは断る（作者の手直しした行への
+    提案も、製品が先に同じ行を直したあとの提案も断る。控えで説明できれば採る道は、行の足し消しで
+    別の行を書き換えたので外した——6回目のレビュー）
   */
-  test("組3（行の文つき）：AI の指摘を先に［直す］と、同じ行の提案は控えで説明できるので［採る］で当たる", async () => {
+  test("組3（行の文つき）：AI の指摘を先に［直す］と、同じ行の提案は断る（本文は［直す］のまま）", async () => {
     const work = newWork();
     await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
     await openMemo(work);
     await pressFix(typoGaga.id);
     await pressAccept("p1");
-    expect(text).toBe("　兄がそう言った。\n　夜が明けた。\n");
-    expect(warnings()).toEqual([]);
+    expect(text).toBe("　姉がそう言った。\n　夜が明けた。\n");
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
-  test("組4（行の文つき）：同じ行の提案2件を順に［採る］と、2件目も控えで説明できるので当たる", async () => {
+  test("組4（行の文つき）：同じ行の提案2件を順に［採る］と、2件目は断る（本文は1件目のまま）", async () => {
     const work = newWork();
     await seed(work, [], [withLineText(editorProposal("p1", "姉", "兄")), withLineText(editorProposal("p2", "言った", "告げた"))]);
     await openMemo(work);
     await pressAccept("p1");
     await pressAccept("p2");
-    expect(text).toBe("　兄ががそう告げた。\n　夜が明けた。\n");
-    expect(warnings()).toEqual([]);
+    expect(text).toBe("　兄ががそう言った。\n　夜が明けた。\n");
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
-  test("組3で直したあと作者が同じ行を手で直したら、提案は控えで説明できないので断る", async () => {
+  test("組3で直したあと作者が同じ行を手で直しても、提案は断る", async () => {
     const work = newWork();
     await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
     await openMemo(work);
@@ -904,6 +905,64 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     await replaceText(work, edited);
     await pressAccept("p1");
     expect(text).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  /*
+    6回目のレビュー（2026-12-10）。製品が先に同じ行を直した控えで採る道が、行の足し消しで同じ行番号に
+    来た別の行を書き換えていた（控えは「何行目を直したか」しか覚えない）。作者の答えで道ごと外した
+  */
+  async function placedSmile(arrival: string, line: number, time?: string) {
+    const placed = await placedAt(arrival, line);
+    return { ...placed, target: "笑った", suggestion: "泣いた", original: "笑った", ...(time ? { time } : {}) };
+  }
+
+  test("R1：［直す］のあと上の本文の行を消しても、提案の行に来た下の同じ文の行を書き換えない", async () => {
+    const work = newWork();
+    const arrival = "　朝。\n　昼。\n　姉は笑った。\n　兄は笑った。\n";
+    text = arrival;
+    const fix = findingAt("　姉は笑った。", 3, "姉", "兄");
+    await seed(work, [fix], [await placedSmile(arrival, 3)]);
+    await openMemo(work);
+    await pressFix(fix.id);
+    const now = "　昼。\n　兄は笑った。\n　兄は笑った。\n";
+    await replaceText(work, now);
+    await pressAccept("p1");
+    expect(text).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("R2：届く前に直した行の上に足した行へ提案が届き、その行を消しても、直した行を書き換えない", async () => {
+    const work = newWork();
+    text = "　朝。\n　昼。\n　姉は笑った。\n　夜。\n";
+    const fix = findingAt("　姉は笑った。", 3, "姉", "兄");
+    await seed(work, [fix], []);
+    await openMemo(work);
+    await pressFix(fix.id);
+    const arrival = "　朝。\n　昼。\n　姉は笑った。\n　兄は笑った。\n　夜。\n";
+    await replaceText(work, arrival);
+    await seed(work, [], [await placedSmile(arrival, 3, new Date().toISOString())]);
+    await replaceText(work, arrival);
+    const now = "　朝。\n　昼。\n　兄は笑った。\n　夜。\n";
+    await replaceText(work, now);
+    await pressAccept("p1");
+    expect(text).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("R9：メモでずらして写しの上の行を直し、提案の行を消してメモを本文の行に替えても、直した行を書き換えない", async () => {
+    const work = newWork();
+    const arrival = "　朝。\n　姉は笑った。\n　姉は笑った。\n　夜。\n";
+    text = arrival;
+    const fix = findingAt("　姉は笑った。", 3, "姉", "兄");
+    await seed(work, [fix], [await placedSmile(arrival, 3)]);
+    await openMemo(work);
+    await replaceText(work, `// m\n${arrival}`);
+    await pressFix(fix.id);
+    const now = "　足した。\n　朝。\n　兄は笑った。\n　夜。\n";
+    await replaceText(work, now);
+    await pressAccept("p1");
+    expect(text).toBe(now);
     expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 

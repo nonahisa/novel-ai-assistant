@@ -291,33 +291,3 @@ describe("locateFindingsCarrying", () => {
     expect(locateFindingsCarrying([finding("f1", "がが")], texts, new LineEditJournal(), () => FILE)).toEqual([]);
   });
 });
-
-describe("行の文の変わり方を控えで説明できるか（explainsLine。編集者の提案を採るとき。作者の答え 2026-12-10）", () => {
-  const AT = 1_000_000;
-
-  it("その行の控えを順にたどって、いまの行になれば説明できる", () => {
-    const journal = new LineEditJournal();
-    journal.record(FILE, 3, LINE, { at: 2, removed: "がが", inserted: "が" }, AT);
-    journal.record(FILE, 3, "　姉がそう言った。", { at: 1, removed: "姉", inserted: "兄" }, AT + 1);
-    expect(journal.explainsLine(FILE, 3, LINE, "　姉がそう言った。", AT)).toBe(false);
-    expect(journal.explainsLine(FILE, 3, LINE, "　兄がそう言った。", AT)).toBe(true);
-  });
-
-  it("途中に控えていない書き換え（作者の手直し）が入れば説明できない", () => {
-    const journal = new LineEditJournal();
-    journal.record(FILE, 3, LINE, { at: 2, removed: "がが", inserted: "が" }, AT);
-    // 間に作者が「言った→呟いた」と手で直し、そのあと製品が「姉→兄」を当てた
-    journal.record(FILE, 3, "　姉がそう呟いた。", { at: 1, removed: "姉", inserted: "兄" }, AT + 1);
-    expect(journal.explainsLine(FILE, 3, LINE, "　兄がそう呟いた。", AT)).toBe(false);
-  });
-
-  it("別の行の控え・起点より前の控え・読めない起点・変わっていない行は説明に使わない", () => {
-    const journal = new LineEditJournal();
-    journal.record(FILE, 4, LINE, { at: 2, removed: "がが", inserted: "が" }, AT);
-    expect(journal.explainsLine(FILE, 3, LINE, "　姉がそう言った。", AT)).toBe(false);
-    expect(journal.explainsLine(FILE, 4, LINE, "　姉がそう言った。", AT + 1)).toBe(false);
-    expect(journal.explainsLine(FILE, 4, LINE, "　姉がそう言った。", Number.NaN)).toBe(false);
-    expect(journal.explainsLine(FILE, 4, LINE, LINE, AT)).toBe(false);
-    expect(journal.explainsLine(FILE, 4, LINE, "　姉がそう言った。", AT)).toBe(true);
-  });
-});

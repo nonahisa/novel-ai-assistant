@@ -119,37 +119,11 @@ describe("行の文で探す", () => {
     expect(lookup(`// m\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "refuse" });
   });
 
-  test("提案の行の文が、届いたあとに当てた同じ行の直しの控えだけで説明できれば、台帳の行で照らす（作者の答え 2026-12-10）", () => {
+  test("製品が先に同じ行を直した控えがあっても、行の文と違えば断る（作者の決定 2026-12-10「控えの道を外す」）", () => {
     const journal = new LineEditJournal();
     // AI の指摘「がが→が」を先に当てた
     journal.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
-    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "asIs" });
-    // 2つ続けて当てても、順にたどれば説明できる
-    journal.record(FILE, 1, "　姉がそう言った。", { at: 5, removed: "言った", inserted: "告げた" }, AFTER + 1);
-    expect(lookup(`　姉がそう告げた。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "asIs" });
-  });
-
-  test("控えで説明できないとき（作者の手直しが入った・別の行の控え・届く前の控え・時刻が無い・数が合わない）は断る", () => {
-    const journal = new LineEditJournal();
-    journal.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
-    // 控えのあとで作者が手で直した
-    expect(lookup(`　姉がそう呟いた。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "refuse" });
-    // 控えは2行目のもの（提案の行ではない）
-    const other = new LineEditJournal();
-    other.record(FILE, 2, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
-    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), other)).toEqual({ kind: "refuse" });
-    // 届くより（余裕の60分より）前の控え
-    const early = new LineEditJournal();
-    early.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, Date.parse(TIME) - 2 * 60 * 60 * 1000);
-    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), early)).toEqual({ kind: "refuse" });
-    // 時刻の無い提案
-    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal({ time: undefined }), journal)).toEqual({ kind: "refuse" });
-    // 上のメモでない行の数が合わない（本文の行を足してずれた）
-    const atTwo = new LineEditJournal();
-    atTwo.record(FILE, 2, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
-    expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 0 }), atTwo)).toEqual({ kind: "refuse" });
-    // 数が合えば同じ控えで説明できる（上の行を見比べるための対照）
-    expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 1 }), atTwo)).toEqual({ kind: "asIs" });
+    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "refuse" });
   });
 
   test("上のメモでない行の数を持たない提案は移さない", () => {

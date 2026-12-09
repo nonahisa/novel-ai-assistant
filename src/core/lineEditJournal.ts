@@ -144,36 +144,6 @@ export class LineEditJournal {
   }
 
   /**
-   * その行の文が `from` から `to` へ変わったのを、このパソコンで当てた直しの控えだけで説明できるか。
-   *
-   * 編集者の提案を採るとき（`core/proposalLineShift.ts`）、提案の行の文が届いたときの文と違っても、
-   * 製品が先に当てた同じ行の直し（AI の指摘の［直す］・別の提案の［採る］）で変わっただけなら採る
-   * （作者の決定 2026-12-10）。作者の手直しは控えに残らないので、ここで説明できず断る側になる。
-   *
-   * `from` と一字違わず同じ行から始まる控えを、その行の控えの順にたどる。始まったあと、書き換える前の
-   * 行が1つ前の控えの書き換えた後の行と違う控えが来たら、間に控えていない書き換え（作者の手直し）が
-   * 入っているので説明できないとする（`followChain` と同じ割り切り）。最後の行が `to` と同じなら説明できる。
-   *
-   * @param line 1始まりの行。控えた行番号と同じ行の控えだけをたどる（ずれて来た別の行の控えを使わない）
-   * @param since この時刻（ミリ秒）より前の控えは見ない。読めない時刻（`NaN`）なら説明できないとする
-   */
-  explainsLine(file: string, line: number, from: string, to: string, since: number): boolean {
-    if (Number.isNaN(since) || from === to) return false;
-    const key = pathKeyForComparison(file);
-    let current: string | undefined;
-    for (const entry of this.entries) {
-      if (entry.key !== key || entry.line !== line || entry.at < since) continue;
-      if (current === undefined) {
-        if (entry.lineBefore !== from) continue;
-      } else if (entry.lineBefore !== current) {
-        return false;
-      }
-      current = entry.lineAfter;
-    }
-    return current === to;
-  }
-
-  /**
    * 指摘・提案を、控えた書き換えに沿って写し直す。
    *
    * - 原文がいつもの照らし（`applyFindingToText`・`locateProposal`・`locateFinding`）で
