@@ -8,7 +8,8 @@ import {
   type FindingView,
 } from "../models/finding";
 import { readTextFile } from "../core/textFile";
-import { locateFinding, locateFindings } from "../core/findingLocation";
+import { locateFinding } from "../core/findingLocation";
+import { locateFindingsCarrying, sessionLineEdits } from "../core/lineEditJournal";
 import { FACT_CONTRADICTION_CATEGORY } from "../core/factContradiction";
 import {
   findingAppliesDirectly,
@@ -64,7 +65,10 @@ export async function primeSavedFindings(
 
   const { texts, hashes } = await readTexts(work, [...saved, ...markedFixed]);
   const located = [
-    ...locateFindings(saved, texts),
+    // 同じ行の片方を当てて原文が消えた指摘は、控えから写し直して並べる（6.96.5。校正・メモパネルと同じ）
+    ...locateFindingsCarrying(saved, texts, sessionLineEdits, (file) =>
+      findingFilePath(work.folderPath, file)
+    ),
     ...placeMarkedFixed(markedFixed, texts),
   ].sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
   if (located.length === 0) return 0;
@@ -396,6 +400,8 @@ function toItem(
     // **出したときのAIを持ち越す**（設計書6.49.7）。いまの割当で引き直すと、
     // あいだに割当を替えていれば別のモデルの手柄になる
     producedBy: finding.producer,
+    // 同じ行の控えのうち、検知より後のものだけをたどるため（設計書6.96.5）
+    detectedAt: finding.time,
   };
 }
 

@@ -60,7 +60,7 @@ import {
 } from "../core/sceneMemoRows";
 import { planSceneMemoFollow, type SceneMemoFollowPanel } from "../core/sceneMemoFollow";
 import { isFromFrontText } from "../core/frontText";
-import { locateFindings } from "../core/findingLocation";
+import { locateFindingsCarrying, sessionLineEdits } from "../core/lineEditJournal";
 import { isSjisMarkFinding, placeSjisMarkFindings } from "../core/sjisMarkFinding";
 import { isMisreadFinding } from "../core/readingMisreadLabel";
 import { isSettingsReadingFinding } from "../core/readingMisread";
@@ -863,10 +863,17 @@ async function collectMemos(
   }
 
   const located = [
-    ...locateFindings(
+    /*
+      **同じ行の片方を当てて原文が消えた指摘は、写し直して並べる**（設計書6.96.5。
+      モバイル版の実機 2026-12-08）。置き場の原文は書き換えず、このパソコンで当てた
+      書き換えの控え（`sessionLineEdits`）から計算する。作者が手で直した行は写さない
+    */
+    ...locateFindingsCarrying(
       // 鍵の表記を揃えてから渡す（`fileKeyOf` の言い分）
       stored.map((finding) => ({ ...finding, file: fileKeyOf(work, finding.file) })),
-      findingTexts
+      findingTexts,
+      sessionLineEdits,
+      (key) => absolutePaths.get(key)
     ),
     // 〓の行は〓そのものと1対1で突き合わせる（前後の字を直しても、〓が残れば出る。設計書5.4.2）
     ...placeSjisMarkFindings(

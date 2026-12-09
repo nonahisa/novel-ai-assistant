@@ -26,6 +26,12 @@ import {
 } from "./findingPanelState";
 import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
 import { applyFindingToText } from "./findingApply";
+import {
+  LineEditJournal,
+  SAME_LINE_OVERLAP_REASON,
+  carryAroundDetection,
+  carryStoredFinding,
+} from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
   VERDICT_FILE_NAME,
@@ -151,6 +157,13 @@ export interface OutboxImportOptions {
    * （`core/editingSiteText.ts`）で editing.json から渡す
    */
   editorLogin?: string;
+  /**
+   * 当てた1行の書き換えの控え（設計書6.96.5。同じ行に指摘が2件あるとき）。
+   * 拡張機能はこの起動の控え（`sessionLineEdits`）と、相対の道を控えの表記へ直す関数を渡す
+   * ——取り込みで当てた分を、そのあと校正・メモパネルが写し直せるように。
+   * 省略時はこの取り込みの中だけの控え（MCP は別のプロセスなので、これで足りる）
+   */
+  lineEdits?: { journal: LineEditJournal; fileOf: (relative: string) => string };
 }
 
 export type OutboxImportStatus = "imported" | "already" | "refused";
@@ -316,6 +329,8 @@ interface Context {
   memoMarkers: MemoMarkers | Error;
   /** 校閲中の理由に出す「誰が」（「編集者 kmizu」か「編集者」。git の名前は出さない） */
   lockWho: string;
+  /** 当てた1行の書き換えの控え（同じ行の2件目を写し直すため） */
+  lineEdits: { journal: LineEditJournal; fileOf: (relative: string) => string };
 }
 
 /**
@@ -400,6 +415,7 @@ export async function importOutboxRecords(
     io,
     bodyShas,
     lockWho: reviewLockWho(options.editorLogin),
+    lineEdits: options.lineEdits ?? { journal: new LineEditJournal(), fileOf: (relative) => relative },
     memoMarkers: await io
       .readText(`${AIWRITER_DIR}/${CONFIG_FILE}`)
       .then(memoMarkersOfConfigText)
@@ -747,7 +763,46 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
 
   const state = await context.stateOf(view.file);
   const text = state instanceof Error ? undefined : state.content.text;
-  const { state: panelState, line } = findingPanelStateOf(view, text, context.retentionDays, context.now);
+  /*
+    **同じ行の控えをたどる**（設計書6.96.5）。置き場の原文は書き換えない（手元の写し
+    `original` だけ）。
+    - 原文が消えた（`stale`）：写せたら、写した行へそのまま当てる（その行に写した原文が
+      在ることだけを確かめ、探し直さない）。重なりなら校正・メモパネルと同じく「並んでいる」
+      ものとして扱い、［直す］だけを理由つきで断る（［採らない］［済み］は入れる）
+    - 原文はまだ在る：検知より後に同じ行の前に同じ句ができていたら、［直す］を断る
+  */
+  const journal = context.lineEdits.journal;
+  const journalFile = context.lineEdits.fileOf(view.file);
+  const located = findingPanelStateOf(view, text, context.retentionDays, context.now);
+  let panelState = located.state;
+  let line = located.line;
+  let original = view.original;
+  let overlapped = false;
+  if (located.state === "stale" && text !== undefined) {
+    const carried = carryStoredFinding(journal, journalFile, view, text);
+    if (carried.kind === "carried" && (text.split("\n")[carried.line - 1] ?? "").includes(carried.original)) {
+      panelState = "pending";
+      line = carried.line;
+      original = carried.original;
+    } else if (carried.kind === "broken") {
+      panelState = "pending";
+      line = carried.line;
+      overlapped = true;
+    }
+  } else if (located.state === "pending" && text !== undefined) {
+    // 検知の時刻が読めない指摘は引かない（検知より前の控えで偽の「重なり」を出さない）
+    if (Number.isFinite(Date.parse(view.time))) {
+      const checked = carryAroundDetection(
+        journal,
+        journalFile,
+        { original: view.original, target: view.target, line: located.line },
+        view.time,
+        text,
+        true
+      );
+      if (checked.kind === "broken") overlapped = true;
+    }
+  }
   if (panelState !== "pending") {
     return {
       ok: false,
@@ -785,17 +840,25 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     // パネルは確認の窓を出すが、外からは確かめられないので断る
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
   }
+  // 同じ行の別の直しと重なる。当てると前にできた同じ句を書き換えることがある
+  if (overlapped) return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
   const applied = applyFindingToText(state.content.text, {
     line,
-    original: view.original,
+    original,
     target: view.target,
     suggestion: view.suggestion,
   });
   if (applied.kind !== "applied") {
     return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };
   }
+  const lineBefore = state.content.text.split("\n")[line - 1];
   const written = await context.io.writeBody(state.relative, applied.text, state.content);
   if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
+  journal.record(journalFile, line, lineBefore, {
+    at: applied.at,
+    removed: view.target,
+    inserted: view.suggestion,
+  });
   await context.reread(state);
   return {
     ok: true,
@@ -930,6 +993,15 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   }
   const written = await context.io.writeBody(state.relative, next, state.content);
   if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
+  if (!block) {
+    // 一文まるごとの置き換え。同じ行の残りの指摘は、控えから「重なる」と分かる
+    const lineBefore = before.split("\n")[line - 1];
+    context.lineEdits.journal.record(context.lineEdits.fileOf(view.file), line, lineBefore, {
+      at: lineBefore.indexOf(original),
+      removed: original,
+      inserted: text,
+    });
+  }
   await context.reread(state);
 
   const lines = before.split("\n");

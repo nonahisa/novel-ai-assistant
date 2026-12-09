@@ -55,6 +55,11 @@ import {
   type LineEdit,
 } from "../core/findingApply";
 import {
+  SAME_LINE_OVERLAP_REASON,
+  carryAroundDetection,
+  sessionLineEdits,
+} from "../core/lineEditJournal";
+import {
   canCheckFixedInText,
   isFixedInText,
   isQuoteGoneFromText,
@@ -414,9 +419,16 @@ export interface ProposalViewItem {
    *
    * 原文が本文から消えたのは**作者の手ではなくパネルの書き換え**なので、見張りの
    * 照らし直しで「本文で直された」として外さない（Bの誤字は本文に残っている）。
-   * 押せば［適用］の照らしが「位置を特定できません」で止める。画面の印だけ
+   * 押せば［適用］が、原文が本文に在っても止める（前に同じ句ができて、当たる所が前へ
+   * ずれていることがある）。画面の印だけ
    */
   originalBrokenByApply?: boolean;
+  /**
+   * 置き場から戻した行の、検知した時刻（置き場の `time`。`primeFindings.toItem` が入れる）。
+   * 同じ行の控えのうち、これより後のものだけをたどる（設計書6.96.5）。検知したばかりの
+   * 行には無く、そのときは原文が在る限り控えを引かない
+   */
+  detectedAt?: string;
   /**
    * 再チェックの最中か。**押した手応えを返すために要る。**
    * AIの応答は数秒〜数十秒かかるので、無反応だと壊れたようにしか見えない。
@@ -442,6 +454,11 @@ export interface ProposalViewItem {
    * 提案の側にも書き戻す必要がある（設計書5.6）。
    */
   proposalId?: string;
+  /**
+   * 編集部の提案を出した時刻（台帳の `time`）。採るとき `acceptProposal` へ渡し、同じ行の
+   * 控えをたどる起点にする（設計書6.96.5）。無ければ行を作った時刻（`detectedAt`）を渡す
+   */
+  proposalTime?: string;
   /**
    * 数日残す置き場（設計書6.96）での番号。**置き場から戻したものだけが持つ。**
    *
@@ -1350,6 +1367,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       関数を抜けたあとに走るので、下で決めた値が間に合う
     */
     const afterRecorded: { open: boolean } = { open: false };
+    /*
+      **行を作った時刻を持たせる**（設計書6.96.5）。検知したばかりの行も、取り込みや［採る］が
+      同じ行に当てた書き換えを控えからたどれるように（置き場から戻した行は検知の時刻を持つ）
+    */
+    const madeAt = new Date().toISOString();
+    for (const item of contents.items ?? []) item.detectedAt ??= madeAt;
     if (!options.restored) {
       this.stampProducer(category, [
         ...(contents.items ?? []),
@@ -1832,10 +1855,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       return group;
     };
-    for (const bucket of entry.categories.values()) {
+    /** 行 → 分類（写し直したとき、置き場での番号を控えるため） */
+    const categoryOfRow = new Map<ProposalViewItem, string>();
+    for (const [category, bucket] of entry.categories) {
       for (const row of bucket.items) {
         if (!isFixCheckTarget(row) || isFresh(row, row.original)) continue;
         groupOf(row.filePath).items.push(row);
+        categoryOfRow.set(row, category);
       }
       for (const row of bucket.contradictions) {
         if (!isContradictionFixCheckTarget(row) || isFresh(row, row.excerpt)) continue;
@@ -1867,7 +1893,32 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       for (const row of rows) {
         // 読み込みを待つあいだに、作者が［適用］や［見送る］を押していることがある
         if (!isFixCheckTarget(row)) continue;
-        const fixed = isFixedInText(text, row, lines);
+        let fixed = isFixedInText(text, row, lines);
+        if (fixed && row.status !== "resolved") {
+          /*
+            **このパソコンが同じ行に当てた直しで原文が消えたなら、作者が直したのではない**
+            （設計書6.96.5）。編集者の提案の［採る］・取り込みの［直す］は、この一覧の
+            写し直し（`carrySameLineFindings`）を通らないので、控えから写す
+          */
+          const carried = carryAroundDetection(
+            sessionLineEdits,
+            row.filePath,
+            { original: row.original, target: row.target, line: row.line },
+            row.detectedAt,
+            text,
+            false
+          );
+          if (carried.kind === "carried") {
+            if (!row.findingId) {
+              row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
+            }
+            row.original = carried.original;
+            fixed = false;
+          } else if (carried.kind === "broken") {
+            row.originalBrokenByApply = true;
+            continue;
+          }
+        }
         this.fixCheckStamps.set(row, { all, file, line: row.line, original: row.original });
         if (row.status === "resolved") {
           if (fixed) continue;
@@ -4121,6 +4172,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         original: item.original,
         target: item.target,
         suggestion: "",
+        time: item.proposalTime ?? item.detectedAt,
       });
       this.markStatus(
         id,
@@ -4162,6 +4214,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         original: item.original,
         target: item.target,
         suggestion: item.suggestion,
+        // 同じ行の控えをたどる起点（6.96.5）。台帳の時刻が無ければ行を作った時刻
+        time: item.proposalTime ?? item.detectedAt,
       });
       if (!outcome.ok) {
         this.markStatus(id, "failed", outcome.reason);
@@ -4183,7 +4237,62 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 検知からここまでの間に本文が変わっている可能性がある。
     // 該当行に original がまだ実在するかを再確認してから書き換える。
     // **当て方の計算は `core/findingApply.ts`**（MCP の取り込み 6.115 も同じものを通る）
-    const applied = applyFindingToText(file.text, item);
+    /*
+      **同じ行の別の直しで写せなかった行は、原文が本文に在っても当てない**（設計書6.96.5）。
+      前に同じ句ができて、最初に見つかる所が検知した所より前へずれていることがある
+    */
+    if (item.originalBrokenByApply) {
+      this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+      return;
+    }
+    let applied = applyFindingToText(file.text, item);
+    /** 控えから写した原文（書き込みが通ってから行へ移す） */
+    let carriedOriginal: string | undefined;
+    /*
+      **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
+      たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
+    */
+    // 起点は検知（行を作った）時刻。余裕つき・余裕なしの両方で引く（`carryAroundDetection`）
+    const journalQuery = { original: item.original, target: item.target, line: item.line };
+    if (applied.kind === "originalMissing") {
+      // 原文が消えた：写せたら写した原文で当てる。置き場から戻した行は、ディスクの元の原文のまま来る
+      const carried = carryAroundDetection(
+        sessionLineEdits,
+        item.filePath,
+        journalQuery,
+        item.detectedAt,
+        file.text,
+        false
+      );
+      if (carried.kind === "carried") {
+        const retried = applyFindingToText(file.text, { ...item, original: carried.original });
+        if (retried.kind === "applied") {
+          carriedOriginal = carried.original;
+          applied = retried;
+        }
+      } else if (carried.kind === "broken") {
+        this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+        return;
+      }
+    } else if (applied.kind === "applied" && item.detectedAt !== undefined) {
+      /*
+        原文はまだ在る：検知より後に同じ行を書き換えていて、当たる所が前へずれたなら止める。
+        検知した時刻の分からない行は引かない——検知より前の控えをたどると、偽の「重なり」で
+        正しい指摘を止めてしまう
+      */
+      const checked = carryAroundDetection(
+        sessionLineEdits,
+        item.filePath,
+        journalQuery,
+        item.detectedAt,
+        file.text,
+        true
+      );
+      if (checked.kind === "broken") {
+        this.markStatus(id, "failed", SAME_LINE_OVERLAP_REASON);
+        return;
+      }
+    }
     if (applied.kind === "originalMissing") {
       this.markStatus(
         id,
@@ -4213,14 +4322,27 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       offerUtf8ConversionOnEncodingError(result, item.filePath, this.work?.folderPath);
       return;
     }
+    if (carriedOriginal !== undefined) {
+      // 書き込みが通ってから移す。置き場での番号は写す前の原文で控える（番号は原文から作るため）
+      if (!item.findingId) {
+        item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
+      }
+      item.original = carriedOriginal;
+    }
 
     // **読み直しを待つ前に写す。** 見張りの照らし直しに先を越されると、同じ文の
     // 指摘が「本文で直された」として外れる（設計書6.96.5）
-    this.carrySameLineFindings(work, item, file.text.split("\n")[item.line - 1], {
+    const appliedEdit = {
       at: absoluteTargetIndex,
       removed: item.target,
       inserted: item.suggestion,
-    });
+    };
+    const appliedLineBefore = file.text.split("\n")[item.line - 1];
+    // 置き場・台帳から読み直す画面（校正・メモパネル・編集者の提案）のために控える
+    if (appliedLineBefore !== undefined) {
+      sessionLineEdits.record(item.filePath, item.line, appliedLineBefore, appliedEdit);
+    }
+    this.carrySameLineFindings(work, item, appliedLineBefore, appliedEdit);
 
     await this.reloadAfterApply(item.filePath);
 
@@ -4574,11 +4696,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
 
     // 当てたときと逆向きに写す（当てたときに写した同じ文の指摘が、戻した本文で外れないように）
-    this.carrySameLineFindings(work, item, lineText, {
-      at,
-      removed: item.suggestion,
-      inserted: item.target,
-    });
+    const undoneEdit = { at, removed: item.suggestion, inserted: item.target };
+    sessionLineEdits.record(item.filePath, item.line, lineText, undoneEdit);
+    this.carrySameLineFindings(work, item, lineText, undoneEdit);
 
     await this.reloadAfterApply(item.filePath);
 
