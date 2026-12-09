@@ -1,4 +1,5 @@
-import { selectGuideBundles, type GuideBundle } from "./guideSelect";
+import { featureNameTermsIn, selectGuideBundles, type GuideBundle } from "./guideSelect";
+import { isFollowUpQuestion, isProductQuestion } from "./productQuestion";
 
 /**
  * 相談が「創作の相談」か「操作の相談」かを見分ける。
@@ -14,26 +15,38 @@ import { selectGuideBundles, type GuideBundle } from "./guideSelect";
  * 作者の指摘（2026-09-13）：「今は不要な記事の内容まで一括で乗っていそうな
  * 気配を感じています」。そこで話題を見分け、創作の相談には目次を送らない。
  *
- * ## 見分け方——束選びを借りる
+ * ## 見分け方——束選びを借り、製品のことを訊いているかで確かめる
  *
  * 材料は既にある。`guideSelect.ts` の `selectGuideBundles` が、質問と説明を
  * 文字2つ組みで突き合わせ、当たりが `MIN_HITS` 以上の束を選んでいる。
- * **束が1つでも選ばれたなら、その質問は操作の説明に当たっている**——
- * これが操作の相談である素直な証拠になる。同じ突き合わせをここへ書き写すと
- * 二重管理になるので、**仕組みは借りるだけ**にする。
+ * 同じ突き合わせをここへ書き写すと二重管理になるので、**仕組みは借りるだけ**にする。
  *
- * 束が選ばれなかったときに、言い回し（「どこから」「ボタン」など）を見る。
- * ただし**言い回しだけでは `howto` にしない。** 「これ、どうすればいい？」は
- * 操作の話か作品の話か、この一文からは決められない。言い回しが当たったら
- * `unknown` に留め、目次は送る（下記）。
+ * **ただし束に当たっただけでは `howto` にしない（2026-12-09）。** 束は機能の説明の語
+ * （「世界」「時間」「登場」「人物」「出来事」「設定」「場面」）で当たるので、創作の相談も
+ * 当たる。台（docs/measurements/2026-12-08-chat-help-probe-台.json）の創作の相談15問のうち
+ * 4問が `howto` になり、答えに人物抽出のボタンが付いた（C9 は 3回とも）。そこで、束に当たり、
+ * **かつ問いが製品のことを訊いている**（`asksAboutProduct`）ときだけ `howto` にする。
  *
- * ## 迷ったら目次を送る側へ倒す
+ * 束に当たらないか、製品のことを訊いていないときに、言い回し（「どこから」「ボタン」など）を見る。
+ * **言い回しだけでは `howto` にしない。** 「これ、どうすればいい？」は操作の話か作品の話か、
+ * この一文からは決められない。言い回しが当たって、次のどれかなら `unknown`（目次は送る）：
+ * - 問いが製品のことを訊いている（どの操作かは分からないが、操作の話ではある）
+ * - 問いが短い追い質問の形（`isFollowUpQuestion`。「これ、どうすればいい？」）
+ * - 直前の作者の発言が製品のことを訊いている（「誤字脱字の検知はどこから」のあとの
+ *   「それを一話ずつやるにはどうすればいいですか」）
+ *
+ * どれでもなければ `craft`。「港町から北の砦まで…どうすればいいですか」「スマホの画面を見て
+ * 青ざめる場面」「喫茶店のメニューを見ながら」は、言い回しの網に当たるが作品の話である。
+ *
+ * ## 言い切ったときの安全弁
  *
  * 判定を外したときの損は左右で釣り合わない。
  * - 操作の相談を `craft` と誤れば、**答えられなくなる**（操作名を1つも知らない）
- * - 創作の相談を `unknown` と誤っても、**2,293字が無駄になるだけ**
- * だから迷いは必ず `unknown`（＝目次を送る）へ倒す。`craft` と言い切るのは
- * 「束にも当たらず、操作を尋ねる言い回しも無い」ときだけである。
+ * - 創作の相談を `unknown`／`howto` と誤れば、目次の字数が無駄になるうえ、
+ *   **問いと関係の無いボタンや機能の案内が答えに付く**（2026-12-09 の測り）
+ * 前者は、目次を落とした回に渡す断り（`featureGuide.ts` の `NO_INDEX_NOTICE`）が
+ * 「操作のことでしたら、もう一度そう言ってお尋ねください」と聞き返させるので、作り話にはならない。
+ * よくある質問に当たった問いは、ここで `craft` でも呼び手が `unknown` へ戻す（`notCraft`）。
  *
  * VS Code APIに依存しない。
  */
@@ -146,6 +159,106 @@ const FEATURE_ASKING_PATTERNS: readonly RegExp[] = [
 ];
 
 /**
+ * 話題の判定だけが足す、製品のことを訊いている形（2026-12-09）。
+ *
+ * よくある質問の門（`productQuestion.ts` の `isProductQuestion`）は**広げない**——あちらは
+ * 補足を付けるかどうかの門で、狭いほど創作の相談に補足が付かない（台の C・D で false を見張っている）。
+ * 話題の判定では、束に当たった使い方の問いを `craft` へ落とすと目次ごと消えるので、次を足す。
+ *
+ * - **場所を訊いて、道具の動詞が続く形**（「どこで見られますか」「どこから選べますか」）。
+ *   「この場面はどこで切ればいいですか」は動詞が道具の仕事ではないので拾わない
+ * - **場所だけを訊いて終わる形**（「どこですか」「どこ？」「どこから」で終わる）
+ * - **ファイルの形式の名前**（EPUB・PDF・docx・txt・ZIP）。作品の相談にはまず出ない
+ * - **作品には出ない操作の語**（クリック・バックアップ・表示されない）。「押す」「動かない」
+ *   「効かない」「出てこない」「使い方」は入れない（「背中を押す」「体が動かない」「言葉の使い方」）
+ * - **編集部とのやり取り・投稿を、自分の作品について言う形**（「編集部に参加するには」
+ *   「新話を投稿するには」）。「編集部」「投稿」だけでは拾わない（出版社や SNS は作品の題材にもなる）
+ * - **操作を動かしてと頼む形**（「〜を実行して」「〜を起動してください」）。旧名で頼まれた操作
+ *   （「ターゲット読者診断を実行して」）は名前の一覧に無いので、頼む形で拾う
+ * - **読者層を決める仕事**（「読者層を決めたい」）。製品の手順書き「ターゲット読者を決める」に
+ *   当たる言い方。「読者が〜」のような読み手の受け取り方の相談（台の C1・C2・D1・D4）は拾わない
+ *
+ * 機能の名前（`guideSelect.ts` の `FEATURE_NAME_TERMS`。ルビ・年表など）は別に見る。
+ */
+const TOPIC_PRODUCT_PATTERNS: readonly RegExp[] = [
+  /どこ(から|で|に)[^。？?]{0,10}?(見ら|見れ|見え|見る|見ま|開|選|探|使え|使う|でき|出せ|呼|切り替|変えら|直せ|あり|あれ|ある)/,
+  /どこ(から|で|に)?(です|でしょう)?(か)?[？?]?$/,
+  /EPUB|PDF|docx|txt(?![A-Za-z])|ZIP/i,
+  /クリック|バックアップ|表示されな|表示されま/,
+  /編集(部|者)(に|へ|と)[^。？?]{0,8}?(参加|渡|送|共有|見せ|招待)|編集(部|者)として参加/,
+  /(新話|話|原稿|作品|章)を投稿/,
+  /を(実行|起動)して(ください|ほしい|もらえ|くれ|[。！!]|$)/,
+  /(読者層|ターゲット読者|読者像)を(決め|選|絞)/,
+  // 以下はよくある質問の見出し（利用者の言い方の使い方の問い）で漏れた形（2026-12-09 の測り）
+  // 製品・道具・ファイルの名前。作品の相談には出ない
+  /統合小説執筆環境|ネオページ|テキストファイル|作品(の)?一覧|MCP|Claude|IME|Shift_JIS|UTF-?8|JSON|\.novelai|\.aiwriter|Word(?![A-Za-z])/i,
+  // 「AI が」の間に空白があっても、道具の AI の仕事の形なら拾う（「AIが主人公」は拾わない）
+  /AI\s*が[^。？?]{0,16}?(取り違え|間違え|勝手|書き換え|直し|止ま|遅)|AI\s*を(替|変|切り替|選)/,
+  // 編集者とのやり取り（編集者モード・編集者メニュー・直しや提案を出す・連携をやめる・作者へ返す）
+  /編集者[^。？?]{0,12}?(モード|メニュー|直し|提案|連携|返|一緒に作品)|作者(へ|に)(返|戻)/,
+  // 機能の結果を言う形（「推敲で指摘されませんでした」「校正のまとめ実行が止まりました」）
+  /(推敲|校正|校閲|検知|抽出)(で|が|の)[^。？?]{0,6}?(指摘|結果|実行)/,
+  /(締切|締め切り)を(登録|入れ|設定)|画面が[^。？?]{0,10}?動/,
+  // キーを押す・画面の部品の名前を「」で言う・タブを替える・投稿サイトへ貼る（「背中を押す」は拾わない）
+  /(キー|[↑↓←→]|Ctrl|Alt|Enter|Esc)\s*を押|(メニュー|ボタン|画面)の「|タブ(を|に)(替|切り替|開|閉)|投稿サイト(に|へ)(貼|出|上げ)|単話プロット/,
+];
+
+/**
+ * 操作の名前のうち、作品の相談にも出るので門に使わないもの。
+ * 「ターゲット読者が中高生なので…」は書き方の相談でも言う
+ */
+const OPERATION_NAME_EXCLUDES: readonly string[] = ["ターゲット読者"];
+
+/**
+ * 目次の操作の名前（メニューの名前）から、門に使う名前を選ぶ（2026-12-09）。
+ *
+ * よくある質問の見出し95問と、操作の名前を「〈名前〉をしたい」に入れた問い116問で測ると、
+ * 束に当たるのに門を通らず目次が落ちる問いが 33問・79問あった（「執筆統計の見た目が
+ * 変わりました」「人物相関図をしたい」）。形を1つずつ手で足すと、新しい機能のたびに漏れる。
+ * **名前は木から引く**（呼び手が `guideMenuEntries` のラベルを渡す）。
+ *
+ * - 3字以下の名前は使わない（「推敲」「復元」「年表」「使い方」。書き方の相談にそのまま出る。
+ *   年表は `FEATURE_NAME_TERMS` で別に拾う）
+ * - カタカナだけの名前は使わない（「スケジュール」「セットアップ」。`guideSelect.ts` の
+ *   カタカナの扱いと同じ理由）
+ * - 括弧の補足（「（大きく開く）」）は落として照らす
+ */
+export function operationNamesForTopic(labels: readonly string[]): string[] {
+  const names = new Set<string>();
+  for (const label of labels) {
+    const name = label
+      .normalize("NFKC")
+      .replace(/\([^)]*\)$/u, "")
+      .trim();
+    if ([...name].length < 4) continue;
+    if (/^[\p{Script=Katakana}ー・\s]+$/u.test(name)) continue;
+    if (OPERATION_NAME_EXCLUDES.includes(name)) continue;
+    names.add(name);
+  }
+  return [...names];
+}
+
+/**
+ * 問いが製品（この拡張機能）のことを訊いているか。話題の判定の門
+ * （よくある質問の門 `isProductQuestion` に、機能の名前・操作の名前・上の形を足したもの）
+ */
+export function asksAboutProduct(
+  sources: readonly string[],
+  /** 門に使う操作の名前（`operationNamesForTopic`）。無ければ名前では見ない */
+  operationNames: readonly string[] = []
+): boolean {
+  if (isProductQuestion(sources)) return true;
+  if (featureNameTermsIn(sources).length > 0) return true;
+  return sources.some((raw) => {
+    const source = raw.normalize("NFKC").trim();
+    return (
+      operationNames.some((name) => source.includes(name)) ||
+      TOPIC_PRODUCT_PATTERNS.some((pattern) => pattern.test(source))
+    );
+  });
+}
+
+/**
  * 話題を見分ける。
  *
  * `bundles` を渡すと、束選び（`selectGuideBundles`）の結果も材料にする。
@@ -154,6 +267,9 @@ const FEATURE_ASKING_PATTERNS: readonly RegExp[] = [
  *
  * 直前の作者の発言も材料にする。「それはどこ？」のような追い質問は、
  * それ自体には機能名が入っていない。**話題は直前の発言が持っている。**
+ * ただし直前の発言を今回の問いと同じに扱うのは、今回の問いが追い質問の形
+ * （`isFollowUpQuestion`）のときだけにする——直前が使い方の問いでも、話題を自分で
+ * 言っている次の創作の相談（「登場人物が増えてきて…」）まで操作の相談にしない。
  */
 export function detectChatTopic(input: {
   question: string;
@@ -161,30 +277,38 @@ export function detectChatTopic(input: {
   recentAuthorTurns?: string[];
   /** 使い方の説明の束（`core/featureGuide.ts` の `buildGuideBundles()`） */
   bundles?: readonly GuideBundle[];
+  /**
+   * 門に使う操作の名前（`operationNamesForTopic`）。`featureGuide.ts` がいまのモードの目次から渡す。
+   * 渡さなければ名前では見ない（形と機能の名前だけ）
+   */
+  operationNames?: readonly string[];
 }): ChatTopic {
+  const recent = input.recentAuthorTurns ?? [];
+  const names = input.operationNames ?? [];
+  const followUp = isFollowUpQuestion(input.question);
+  // 今回の問いの話題を持つ文。追い質問なら直前の発言も含める
+  const own = followUp ? [input.question, ...recent] : [input.question];
+  const asksProduct = asksAboutProduct(own, names);
+
   const bundles = input.bundles ?? [];
-  if (bundles.length > 0) {
+  if (bundles.length > 0 && asksProduct) {
     const selection = selectGuideBundles({
       question: input.question,
       recentAuthorTurns: input.recentAuthorTurns,
       bundles: [...bundles],
     });
-    // 束に当たったということは、質問の語が操作の説明の中にある。
-    // 判定をここで写さず、選び手の結果をそのまま証拠として使う
+    // 束に当たり、製品のことを訊いている。判定をここで写さず、選び手の結果をそのまま証拠として使う
     if (selection.selected.length > 0) return "howto";
   }
 
-  const sources = [input.question, ...(input.recentAuthorTurns ?? [])];
-  for (const source of sources) {
-    if (
+  const phrased = own.some(
+    (source) =>
       HOWTO_PHRASES.some((phrase) => source.includes(phrase)) ||
       FEATURE_ASKING_PATTERNS.some((pattern) => pattern.test(source))
-    ) {
-      // 操作を訊いている気配はあるが、どの操作かは分からない。
-      // 目次を落として答えられなくなるより、載せて無駄になるほうがよい
-      return "unknown";
-    }
-  }
-
+  );
+  if (!phrased) return "craft";
+  // 操作を訊いている気配はあるが、どの操作かは分からない。製品の話か、短い追い質問か、
+  // 直前が製品の話なら、目次を落として答えられなくなるより、載せて無駄になるほうがよい
+  if (asksProduct || followUp || asksAboutProduct(recent, names)) return "unknown";
   return "craft";
 }

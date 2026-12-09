@@ -17,7 +17,7 @@ import {
   type GuideBundle,
   type GuideSelection,
 } from "./guideSelect";
-import { detectChatTopic, type ChatTopic } from "./chatTopic";
+import { detectChatTopic, operationNamesForTopic, type ChatTopic } from "./chatTopic";
 import {
   renderProcedure,
   selectProcedure,
@@ -28,6 +28,7 @@ import {
   MENU_PATH_START,
   MENU_SECTION_NAMES,
   findEditorMenuOnlyAction,
+  guideMenuEntries,
   menuPathsOf,
   resolveEditorEntry,
   shortMenuPath,
@@ -563,6 +564,8 @@ export function buildFeatureGuideForQuestion(input: {
     question: input.question,
     recentAuthorTurns: input.recentAuthorTurns,
     bundles,
+    // 操作の名前を含む問いは製品のことを訊いている（話題の判定の門。名前は木から引く）
+    operationNames: operationNamesForTopic(guideMenuEntries(mode).map((entry) => entry.label)),
   });
   const topic: ChatTopic = detected === "craft" && input.notCraft ? "unknown" : detected;
 
@@ -592,12 +595,21 @@ export function buildFeatureGuideForQuestion(input: {
     両方を満額で渡すと、同じことに二度払うことになる。予算を分け合えば、
     重なった分は自然と説明の側が削れる（当たりの薄い束から落ちる）。
   */
-  const selection = selectGuideBundles({
-    question: input.question,
-    recentAuthorTurns: input.recentAuthorTurns,
-    bundles,
-    budget: DEFAULT_BUNDLE_BUDGET - procedureText.length,
-  });
+  /*
+    **創作の相談（`craft`）には、操作の説明も渡さない**（2026-12-09）。束に当たっても、
+    問いが製品のことを訊いていなければ `craft` になる（`chatTopic.ts`）。目次を落とした回に
+    説明の束だけを置くと、名前の出どころが束しか無くなり、手順書きを渡さない理由と同じく
+    「目次に無い機能は存在しません」の約束と食い違う。答えに関係の無いボタンも付く
+  */
+  const selection: GuideSelection =
+    topic === "craft"
+      ? { selected: [], reason: "none" }
+      : selectGuideBundles({
+          question: input.question,
+          recentAuthorTurns: input.recentAuthorTurns,
+          bundles,
+          budget: DEFAULT_BUNDLE_BUDGET - procedureText.length,
+        });
 
   // 迷ったとき（`unknown`）は渡す側へ倒す。落として答えられなくなるより、
   // 載せて無駄になるほうがよい
