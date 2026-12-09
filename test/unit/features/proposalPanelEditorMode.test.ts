@@ -205,7 +205,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     const saved = new TextDecoder().decode(bytes);
     expect(saved).toContain('"kind":"proposal"');
     expect(saved).toContain(typo.suggestion);
-    // 届いたときの行の文（保存してある本文のその行）を持たせる（設計書6.96.5。1.15.7〜）
+    // 届いたときの行の文（保存してある本文のその行）を持たせる（設計書6.96.5。1.15.8〜）
     expect(JSON.parse(saved.trim().split("\n")[0]).lineText).toBe(line);
     expect(JSON.parse(saved.trim().split("\n")[0]).bodyLine).toBe(0);
     expect(JSON.parse(saved.trim().split("\n")[0]).bodyLineAt).toBe(0);

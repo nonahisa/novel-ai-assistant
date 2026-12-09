@@ -46,30 +46,11 @@ export function proposalLineNeedsLookup(
 
 /**
  * 置いたときの、提案の行より上のメモでない行の数（台帳の行のままで照らしてよいかの確かめに使う）。
- * `bodyLineAt` の無い台帳の行（1.15.7 の途中で置いた行）は `bodyLine` を使う——両方を持たせる
+ * `bodyLineAt` の無い台帳の行（1.15.8 の途中で置いた行）は `bodyLine` を使う——両方を持たせる
  * ときは同じ数なので
  */
 function placedBodyLine(proposal: { bodyLine?: number; bodyLineAt?: number }): number | undefined {
   return proposal.bodyLineAt ?? proposal.bodyLine;
-}
-
-/**
- * `line` が `reference` に似ているか（`reference` の2字の並びの半分以上が `line` に残っているか）。
- *
- * 似ていれば、提案の行が手直しや同じ行の別の直しで書き換わった形とみる（ずれではない）。
- * そのとき話の別の行に同じ文が残っていても、それは写しなので移さない。
- * `reference` が2字に満たないときは見分けられないので「似ている」とみる（移さない側）
- */
-export function lineResembles(line: string, reference: string): boolean {
-  if (reference.length < 2) return true;
-  const inLine = new Set<string>();
-  for (let index = 0; index + 2 <= line.length; index++) inLine.add(line.slice(index, index + 2));
-  const total = reference.length - 1;
-  let kept = 0;
-  for (let index = 0; index < total; index++) {
-    if (inLine.has(reference.slice(index, index + 2))) kept += 1;
-  }
-  return kept * 2 >= total;
 }
 
 /**
@@ -89,8 +70,8 @@ export function bodyLinesAbove(text: string, line: number, markers: MemoMarkers)
  *
  * **`lineText` はいつも持たせる。`bodyLineAt`（確かめ専用の数）は、メモの印が読めればいつも
  * 持たせる**（2026-12-10 の4回目のレビュー）。採るとき、提案の行の上のメモでない行の数がこれと
- * 合わなければ、提案の行が行の文と同じでも似ていても、台帳の行のままでは照らさない——同じ文の
- * 写しや似た行がメモの行の足し消しで提案の行へ来た形は、文だけでは見分けられないため。
+ * 合わなければ、提案の行が行の文と同じでも、台帳の行のままでは照らさない——同じ文の写しが
+ * メモの行の足し消しで提案の行へ来た形は、文だけでは見分けられないため。
  * **移す先を決めるのには使わない**（写しへ移す穴を戻さないため。下の `bodyLine`）。
  *
  * **`bodyLine`（移す先を決める数）は、その行と一字違わず同じ行がメモの行を除いた話の中に
@@ -99,7 +80,7 @@ export function bodyLinesAbove(text: string, line: number, markers: MemoMarkers)
  *   足し消ししたとき、写しの上のメモでない行の数がたまたま合い、写しへ移ってしまう
  * - `lineText` まで外すと古い提案と同じく台帳の行で照らし、上にメモを足しただけで、ずれて来た別の行
  *   （原文が1字ならその字）を書き換える。`lineText` だけの提案は採る側で移さず、ずれて来た行が
- *   行の文に似ていなければ断る（`locateProposalLine`）
+ *   行の文と違えば断る（`locateProposalLine`）
  *
  * @param text 置く直前のファイルの本文（LF で区切った全文）
  * @param line 提案の行（1始まり）
@@ -146,13 +127,14 @@ function countBodyLines(memo: readonly boolean[], before: number): number {
  *     消したずれでは数が合わず、移さない（届く前からあるメモの行の数に左右されない）
  *   - 提案に読める時刻があり、届いたあと（`journalSince` の余裕つき）に、書き換える前の行が
  *     行の文と同じ控えが無い（このパソコンで当てた直しでその文の行が変わったなら、残る同じ行は写し）
- * - 移せないとき：提案の行がいまも行の文に**似ている**（`lineResembles`。手直し・同じ行の別の
- *   直しで書き換わった形）うえ、上のメモでない行の数が置いたときの数と合うなら `asIs`、そうでなければ
- *   `refuse`。提案の行がメモの行なら、似ていても `refuse`（メモに本文を引いた行へ書かない）。似ていない
- *   行で照らすと、原文が1字のとき、ずれて来た別の行の同じ字を書き換えるため（2026-12-09 のレビュー）。
- *   似ていても数が合わないのは、似た別の行（「姉は笑った」と「姉は泣いた」）がメモの行の足し消しで
- *   提案の行へ来た形（2026-12-10 の4回目のレビュー。N1）
- * - 置いたときの数を持たない提案（置くときにメモの印が読めなかった）は、数を確かめずに今までどおり
+ * - 移せないとき：提案の行の文が、このパソコンで当てた同じ行の直しの控え（AI の指摘の［直す］・
+ *   別の提案の［採る］）だけで行の文から説明でき（`LineEditJournal.explainsLine`。届いたあとの控え、
+ *   読める時刻が要る）、上のメモでない行の数が置いたときの数と合うなら `asIs`（作者の答え 2026-12-10）。
+ *   ほかは `refuse`——**作者の手直しした行への提案も断る**（作者の決定 2026-12-10「厳しくする」）。
+ *   前は行の文に「似ている」なら台帳の行で照らしていたが、行を書き足す・消す・入れ替えるで同じ位置に
+ *   来た似た別の行（「姉は笑った」と「姉は泣いた」）を書き換えた（2026-12-10 の5回目のレビュー）
+ * - 置いたときの数を持たない提案（置くときにメモの印が読めなかった）は、数を確かめない。提案の行に
+ *   同じ文の写しが来た形は見分けられない
  *
  * @param text いまの本文（LF で区切った全文）
  * @param markers その作品のメモの印（`readMemoMarkers`）
@@ -186,10 +168,23 @@ export function locateProposalLine(
   const moved = movedLine(lines, memo, proposal, lineText, journal, file);
   if (moved !== undefined) return { kind: "moved", line: moved };
 
-  const atMemo = memo[proposal.line - 1] === true;
-  return samePlace && !atMemo && current !== undefined && lineResembles(current, lineText)
-    ? { kind: "asIs" }
-    : { kind: "refuse" };
+  // 提案の行が行の文と違っても、製品が先に当てた同じ行の直し（AI の指摘の［直す］・別の提案の［採る］）の
+  // 控えだけで説明できるなら、同じ行が直っただけなので台帳の行で照らす（作者の答え 2026-12-10）。
+  // 位置の数が分かるなら合うことも要る（ずれて来た別の行に、たまたま控えの鎖が合うのを防ぐ）
+  const since = journalSince(proposal.time);
+  if (
+    samePlace &&
+    current !== undefined &&
+    since !== undefined &&
+    journal.explainsLine(file, proposal.line, lineText, current, since)
+  ) {
+    return { kind: "asIs" };
+  }
+
+  // ほか（作者の手直し・似た別の行が来た）は、台帳の行のままでは照らさずに断る（作者の決定
+  // 2026-12-10「厳しくする」）。似ているかで採ると、行を書き足す・消す・入れ替えるで同じ位置に来た
+  // 似た別の行を書き換えた（5回目のレビュー）
+  return { kind: "refuse" };
 }
 
 /** 移す先の行（1始まり）。決まらなければ `undefined` */

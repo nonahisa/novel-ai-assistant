@@ -85,7 +85,7 @@ export interface PlacedProposal {
    */
   time?: string;
   /**
-   * 届いたときの行の文（台帳の `lineText`。1.15.7〜）。採るとき `acceptProposal` へそのまま渡し、
+   * 届いたときの行の文（台帳の `lineText`。1.15.8〜）。採るとき `acceptProposal` へそのまま渡し、
    * 行のずれを探す手がかりにする（設計書6.96.5）。古い台帳の行には無い
    */
   lineText?: string;

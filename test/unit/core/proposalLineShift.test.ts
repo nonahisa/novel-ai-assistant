@@ -2,7 +2,6 @@ import { describe, expect, test } from "vitest";
 import {
   arrivalLineOf,
   bodyLinesAbove,
-  lineResembles,
   locateProposalLine,
   proposalLineNeedsLookup,
 } from "../../../src/core/proposalLineShift";
@@ -10,7 +9,7 @@ import { LineEditJournal } from "../../../src/core/lineEditJournal";
 import { DEFAULT_MEMO_MARKERS, memoMarkersOf, type MemoMarkers } from "../../../src/core/memoMarkers";
 
 /**
- * 編集者の提案を「届いたときの行の文」と「上のメモでない行の数」で探す（設計書6.96.5。1.15.7）。
+ * 編集者の提案を「届いたときの行の文」と「上のメモでない行の数」で探す（設計書6.96.5。1.15.8）。
  * `vscode` に触らない部品なので、モバイル版と同じ決まりをここで見張る。
  * 期待はどれも「決まらなければ移さない／断る」側。
  */
@@ -81,8 +80,9 @@ describe("行の文で探す", () => {
     expect(lookup(`// 「${LINE}」の呼び方\n${LINE}\n`)).toEqual({ kind: "moved", line: 2 });
   });
 
-  test("移せないとき：提案の行が似ていれば台帳の行のまま、似ていない・メモの行なら断る（同じ文が0個でも）", () => {
-    expect(lookup(`　姉がそう言った。\n　夜。\n`)).toEqual({ kind: "asIs" });
+  test("移せないとき：提案の行の文が行の文と違えば、似ていても・似ていなくても・メモの行でも断る（同じ文が0個でも）", () => {
+    // 作者の手直しした行への提案も断る（作者の決定 2026-12-10「厳しくする」。前は似ていれば台帳の行のまま）
+    expect(lookup(`　姉がそう言った。\n　夜。\n`)).toEqual({ kind: "refuse" });
     expect(lookup(`　姉は黙った。\n　夜。\n`)).toEqual({ kind: "refuse" });
     expect(lookup(`// 姉ががそう言った。のこと\n　夜。\n`)).toEqual({ kind: "refuse" });
   });
@@ -103,8 +103,8 @@ describe("行の文で探す", () => {
     const wept = "　姉は泣いた。";
     const p = proposal({ line: 2, lineText: wept, bodyLine: undefined, bodyLineAt: 1 });
     expect(lookup(`// m\n　姉は笑った。\n${wept}\n　夜。\n${wept}\n`, p)).toEqual({ kind: "refuse" });
-    // その場の手直しは数が合うので今までどおり
-    expect(lookup(`　姉は笑った。\n　姉はわっと泣いた。\n`, p)).toEqual({ kind: "asIs" });
+    // その場の手直しも、数は合うが断る（作者の決定 2026-12-10「厳しくする」）
+    expect(lookup(`　姉は笑った。\n　姉はわっと泣いた。\n`, p)).toEqual({ kind: "refuse" });
   });
 
   test("ずれていない提案でも、上の本文の行をメモにすると数が合わず、移せなければ断る（壊さない側。main では採れていた）", () => {
@@ -112,11 +112,44 @@ describe("行の文で探す", () => {
   });
 
   test("確かめ用の数が無ければ移す用の数で確かめ、どちらも無ければ確かめない（置くときにメモの印が読めなかった提案）", () => {
-    // 移す用の数だけ（1.15.7 の途中で置いた台帳の行）：数が合わなければ似ていても断る
+    // 移す用の数だけ（1.15.8 の途中で置いた台帳の行）：数が合わなければ似ていても断る
     expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 0 }))).toEqual({ kind: "refuse" });
-    // どちらも無い：今までどおり、同じなら・似ていれば台帳の行で照らす
+    // どちらも無い：同じなら台帳の行で照らす。似ているだけなら断る（作者の決定 2026-12-10）
     expect(lookup(`// m\n${LINE}\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "asIs" });
-    expect(lookup(`// m\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "asIs" });
+    expect(lookup(`// m\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: undefined }))).toEqual({ kind: "refuse" });
+  });
+
+  test("提案の行の文が、届いたあとに当てた同じ行の直しの控えだけで説明できれば、台帳の行で照らす（作者の答え 2026-12-10）", () => {
+    const journal = new LineEditJournal();
+    // AI の指摘「がが→が」を先に当てた
+    journal.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
+    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "asIs" });
+    // 2つ続けて当てても、順にたどれば説明できる
+    journal.record(FILE, 1, "　姉がそう言った。", { at: 5, removed: "言った", inserted: "告げた" }, AFTER + 1);
+    expect(lookup(`　姉がそう告げた。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "asIs" });
+  });
+
+  test("控えで説明できないとき（作者の手直しが入った・別の行の控え・届く前の控え・時刻が無い・数が合わない）は断る", () => {
+    const journal = new LineEditJournal();
+    journal.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
+    // 控えのあとで作者が手で直した
+    expect(lookup(`　姉がそう呟いた。\n　夜。\n`, proposal(), journal)).toEqual({ kind: "refuse" });
+    // 控えは2行目のもの（提案の行ではない）
+    const other = new LineEditJournal();
+    other.record(FILE, 2, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
+    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), other)).toEqual({ kind: "refuse" });
+    // 届くより（余裕の60分より）前の控え
+    const early = new LineEditJournal();
+    early.record(FILE, 1, LINE, { at: 2, removed: "がが", inserted: "が" }, Date.parse(TIME) - 2 * 60 * 60 * 1000);
+    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal(), early)).toEqual({ kind: "refuse" });
+    // 時刻の無い提案
+    expect(lookup(`　姉がそう言った。\n　夜。\n`, proposal({ time: undefined }), journal)).toEqual({ kind: "refuse" });
+    // 上のメモでない行の数が合わない（本文の行を足してずれた）
+    const atTwo = new LineEditJournal();
+    atTwo.record(FILE, 2, LINE, { at: 2, removed: "がが", inserted: "が" }, AFTER);
+    expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 0 }), atTwo)).toEqual({ kind: "refuse" });
+    // 数が合えば同じ控えで説明できる（上の行を見比べるための対照）
+    expect(lookup(`　朝。\n　姉がそう言った。\n`, proposal({ line: 2, bodyLine: 1 }), atTwo)).toEqual({ kind: "asIs" });
   });
 
   test("上のメモでない行の数を持たない提案は移さない", () => {
@@ -194,18 +227,6 @@ describe("上のメモでない行の数", () => {
     expect(bodyLinesAbove(`// a\n　朝。\n// b\n${LINE}\n`, 4, DEFAULT_MEMO_MARKERS)).toBe(1);
     expect(bodyLinesAbove(`<!--\nx\n-->\n${LINE}\n`, 4, memoMarkersOf(["slash", "comment"]))).toBe(0);
     expect(bodyLinesAbove(`${LINE}\n`, 1, DEFAULT_MEMO_MARKERS)).toBe(0);
-  });
-});
-
-describe("似ているかの見分け", () => {
-  test("2字の並びの半分以上が残っていれば似ている", () => {
-    expect(lineResembles("　姉がそう言った。", LINE)).toBe(true);
-    expect(lineResembles("// メモ", LINE)).toBe(false);
-    expect(lineResembles("　姉が来た。", "　あれは姉だ。")).toBe(false);
-  });
-
-  test("比べる文が2字に満たなければ、似ているとみる", () => {
-    expect(lineResembles("まったく別", "姉")).toBe(true);
   });
 });
 

@@ -512,7 +512,7 @@ describe("当てない側に倒す（原稿を壊さない）", () => {
 describe("付箋（メモの行を足す）のあと", () => {
   /*
     **届いたときの行の文（`lineText`）を持たない古い提案は、今までどおり断る**
-    （作者の答え 2026-12-09。1.15.7）。台帳の行番号でしか照らせないので、上に付箋の行が
+    （作者の答え 2026-12-09。1.15.8）。台帳の行番号でしか照らせないので、上に付箋の行が
     入ると採れない。行の文を持つ提案は下の「行の文で探す」で採れる
   */
   test("組6：同じ行の上にメモの行が入ったあと、行の文を持たない古い提案は採らずに理由を出す", async () => {
@@ -551,7 +551,7 @@ describe("付箋（メモの行を足す）のあと", () => {
 
 /**
  * 届いたときの行の文（`lineText`）と、提案の行より上のメモでない行の数（`bodyLine`）を持つ提案
- * （1.15.7〜）。`bodyLine` を渡さなければ「届いたとき上にメモの行が無かった」として `line - 1`
+ * （1.15.8〜）。`bodyLine` を渡さなければ「届いたとき上にメモの行が無かった」として `line - 1`
  */
 function withLineText<T extends { line: number }>(
   proposal: T,
@@ -866,6 +866,97 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
+  /*
+    5回目のレビュー（2026-12-10）。提案の行に来た行が行の文に「似ている」と、上のメモでない行の数が
+    合っていても別の行だった（行を書き足す・消す・入れ替える）。作者の決定（2026-12-10）で、
+    行の文が一字違わず同じ行か、移す先が決まる行か、製品が先に当てた同じ行の直しの控えで説明できる
+    行でしか採らない。ほかは断る（作者の手直しした行への提案も断る）
+  */
+  test("組3（行の文つき）：AI の指摘を先に［直す］と、同じ行の提案は控えで説明できるので［採る］で当たる", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
+    await openMemo(work);
+    await pressFix(typoGaga.id);
+    await pressAccept("p1");
+    expect(text).toBe("　兄がそう言った。\n　夜が明けた。\n");
+    expect(warnings()).toEqual([]);
+  });
+
+  test("組4（行の文つき）：同じ行の提案2件を順に［採る］と、2件目も控えで説明できるので当たる", async () => {
+    const work = newWork();
+    await seed(work, [], [withLineText(editorProposal("p1", "姉", "兄")), withLineText(editorProposal("p2", "言った", "告げた"))]);
+    await openMemo(work);
+    await pressAccept("p1");
+    await pressAccept("p2");
+    expect(text).toBe("　兄ががそう告げた。\n　夜が明けた。\n");
+    expect(warnings()).toEqual([]);
+  });
+
+  test("組3で直したあと作者が同じ行を手で直したら、提案は控えで説明できないので断る", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
+    await openMemo(work);
+    await pressFix(typoGaga.id);
+    const edited = "　姉がそう呟いた。\n　夜が明けた。\n";
+    await replaceText(work, edited);
+    await pressAccept("p1");
+    expect(text).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("P1：2行目への提案のあと、間に似た行を書き足すと、提案の行に来た似た行（姉は怒った）を書き換えない", async () => {
+    const now = "　姉は笑った。\n　姉は怒った。\n　姉は泣いた。\n";
+    expect(await placeThenAccept("　姉は笑った。\n　姉は泣いた。\n", 2, now)).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("P2：提案の行を消して、下の似た行（姉は泣いていた）が上がっても書き換えない", async () => {
+    const now = "　姉は笑った。\n　姉は泣いていた。\n";
+    expect(await placeThenAccept("　姉は笑った。\n　姉は泣いた。\n　姉は泣いていた。\n", 2, now)).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("P9：2行を入れ替えても、提案の行に来た似た行（姉は笑った）を書き換えない", async () => {
+    const now = "　姉は泣いた。\n　姉は笑った。\n";
+    expect(await placeThenAccept("　姉は笑った。\n　姉は泣いた。\n", 2, now)).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("P5b：置くときにメモの印が読めなかった提案（数を持たない）は、頭にメモを足すと、ずれて来た似た行を書き換えない", async () => {
+    const arrival = "　姉は笑った。\n　姉は泣いた。\n";
+    const { arrivalLineOf } = await import("../../../src/core/proposalLineShift");
+    const work = newWork();
+    text = arrival;
+    await seed(work, [], [{ ...editorProposal("p1", "姉", "兄"), line: 2, original: "姉", ...arrivalLineOf(arrival, 2, undefined) }]);
+    await openMemo(work);
+    const now = `// m\n${arrival}`;
+    await replaceText(work, now);
+    await pressAccept("p1");
+    expect(text).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("P3：採るときにメモの印が読めず、下の写しに置いた提案のあと頭にメモを足しても、上の写しを書き換えない", async () => {
+    const arrival = "　夜。\n　姉は泣いた。\n　姉は泣いた。\n";
+    const work = newWork();
+    text = arrival;
+    await seed(work, [], [await placedAt(arrival, 3)]);
+    await openMemo(work);
+    const now = `// m\n${arrival}`;
+    await replaceText(work, now);
+    const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
+    vi.mocked(readMemoMarkers).mockImplementation(async () => {
+      throw new Error("作品の設定が壊れている");
+    });
+    try {
+      await pressAccept("p1");
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
+    expect(text).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
   /** 置いて（`arrivalLineOf`）、本文を `now` にしてから採り、採ったあとの本文を返す */
   async function placeThenAccept(arrival: string, line: number, now: string): Promise<string> {
     const work = newWork();
@@ -877,7 +968,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     return text;
   }
 
-  test("4回目の直しのあとも、作者のふつうの操作では採れる（O1〜O4・O6・その場の手直し）", async () => {
+  test("4回目・5回目の直しのあとも、作者のふつうの操作では採れる（O1〜O4・O6）", async () => {
     const arrival = "　姉は笑った。\n　姉は泣いた。\n　夜。\n";
     // O1：提案の行のすぐ上にメモ
     expect(await placeThenAccept(arrival, 2, "　姉は笑った。\n// m\n　姉は泣いた。\n　夜。\n")).toBe(
@@ -894,11 +985,14 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(await placeThenAccept(`// TODO\n${arrival}`, 3, arrival)).toBe("　姉は笑った。\n　兄は泣いた。\n　夜。\n");
     // O6：何も触らない
     expect(await placeThenAccept(arrival, 2, arrival)).toBe("　姉は笑った。\n　兄は泣いた。\n　夜。\n");
-    // その場の手直し（行はずれない）
-    expect(await placeThenAccept(arrival, 2, "　姉は笑った。\n　姉はわっと泣いた。\n　夜。\n")).toBe(
-      "　姉は笑った。\n　兄はわっと泣いた。\n　夜。\n"
-    );
     expect(warnings()).toEqual([]);
+  });
+
+  test("その場で手直しした行への提案は断る（作者の決定 2026-12-10「厳しくする」。作者が提案を見て自分で直す）", async () => {
+    const arrival = "　姉は笑った。\n　姉は泣いた。\n　夜。\n";
+    const edited = "　姉は笑った。\n　姉はわっと泣いた。\n　夜。\n";
+    expect(await placeThenAccept(arrival, 2, edited)).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
   test("置くときにメモの印が読めなかった提案（上の行の数が無い）は、何も触らなければ今までどおり採れる", async () => {
@@ -914,7 +1008,9 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(text).toBe("　夜。\n　兄は泣いた。\n");
   });
 
-  test("採るときにメモの印が読めなくても、何も触っていない提案は今までどおり採れる（上の行の数は確かめられない）", async () => {
+  // 作者の決定（2026-12-10「設定が読めないときは断る」）：数を持つ提案は、印が読めないと数を確かめられないので、
+  // 何も触っていなくても断る（P3 の同じ文の写しと見分けられないため）
+  test("採るときにメモの印が読めなければ、置いたときの数を持つ提案は、何も触っていなくても断る", async () => {
     const arrival = "　夜。\n　姉は泣いた。\n　姉は泣いた。\n";
     const work = newWork();
     text = arrival;
@@ -929,7 +1025,8 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     } finally {
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
-    expect(text).toBe("　夜。\n　姉は泣いた。\n　兄は泣いた。\n");
+    expect(text).toBe(arrival);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
   test("置く→台帳に書く→読む→採るの往復：手で書く提案の口から置き、頭にメモを足しても本当の行で採る", async () => {
@@ -1005,11 +1102,14 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
-  test("メモの印が読めないとき、提案の行が行の文に似ていれば（手直し）今までどおり提案の行で当てる", async () => {
+  // 作者の決定（2026-12-10）：数を持たない提案でも、印が読めないときは行の文と一字違わず同じときだけ採る。
+  // 前は似ていれば（手直し）提案の行で当てていた
+  test("メモの印が読めないとき、数を持たない提案の行が行の文に似ているだけ（手直し）なら断る", async () => {
     const work = newWork();
-    await seed(work, [], [withLineText({ ...editorProposal("p1", "姉", "兄"), original: "姉" })]);
+    await seed(work, [], [{ ...editorProposal("p1", "姉", "兄"), original: "姉", lineText: LINE }]);
     await openMemo(work);
-    await replaceText(work, "　姉はそう言った。\n　夜が明けた。\n");
+    const edited = "　姉はそう言った。\n　夜が明けた。\n";
+    await replaceText(work, edited);
 
     const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
     vi.mocked(readMemoMarkers).mockImplementation(async () => {
@@ -1020,17 +1120,21 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     } finally {
       vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
     }
-    expect(text).toBe("　兄はそう言った。\n　夜が明けた。\n");
+    expect(text).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
-  test("提案の行を手で直し（原文の字は残る）、同じ文の写しが別の行にあるとき、写しへ当てず提案の行で当てる", async () => {
+  // 作者の決定（2026-12-10「厳しくする」）：手で直した行へは当てない（前は提案の行で当てていた）
+  test("提案の行を手で直し（原文の字は残る）、同じ文の写しが別の行にあるとき、写しへも提案の行へも当てずに断る", async () => {
     const work = newWork();
     await seed(work, [], [withLineText({ ...editorProposal("p1", "姉", "兄"), original: "姉" })]);
     await openMemo(work);
-    await replaceText(work, `　姉はそう言った。\n　夜が明けた。\n${LINE}\n`);
+    const edited = `　姉はそう言った。\n　夜が明けた。\n${LINE}\n`;
+    await replaceText(work, edited);
 
     await pressAccept("p1");
-    expect(text).toBe(`　兄はそう言った。\n　夜が明けた。\n${LINE}\n`);
+    expect(text).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
   test("ずれたあと、同じ行に当てた控えがあれば（同じ文の写しが残っていても）写しへ当てない", async () => {

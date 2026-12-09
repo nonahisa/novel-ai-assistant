@@ -45,7 +45,6 @@ import {
   sessionLineEdits,
 } from "../core/lineEditJournal";
 import {
-  lineResembles,
   locateProposalLine,
   proposalLineNeedsLookup,
   type ProposalLineLookup,
@@ -882,8 +881,8 @@ export async function acceptProposal(
  * メモの印は**要るときだけ読む**（行の文があり、置いたときの数を持つか、提案の行が行の文と違うとき。
  * `proposalLineNeedsLookup`）。古い提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の
  * 設定が壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
- * そのとき提案の行が行の文に似ていなければ断る（似ていない行で照らすと、別の行を書き換えうる）。
- * 印が読めないと上のメモでない行の数を確かめられないので、似ていれば（同じなら）今までどおり提案の行で照らす
+ * そのとき置いたときの数を持つ提案は断り、数を持たない提案は行の文と一字違わず同じときだけ提案の行で
+ * 照らす（作者の決定 2026-12-10）
  */
 async function lookupProposalLine(
   work: WorkEntry,
@@ -908,10 +907,14 @@ async function lookupProposalLine(
       作品: work.title,
       詳細: error instanceof Error ? error.message : String(error),
     });
+    /*
+      作者の決定（2026-12-10）：置いたときの数を持つ提案は、印が読めなければ数を確かめられないので断る
+      （行の文が同じでも、メモの足し消しで来た同じ文の写しでありうる）。数を持たない提案は、行の文と
+      一字違わず同じときだけ台帳の行で照らす（似ているだけでは採らない）
+    */
+    if (proposal.bodyLineAt !== undefined || proposal.bodyLine !== undefined) return { kind: "refuse" };
     const current = text.split("\n")[proposal.line - 1];
-    return current !== undefined && proposal.lineText !== undefined && lineResembles(current, proposal.lineText)
-      ? { kind: "asIs" }
-      : { kind: "refuse" };
+    return current !== undefined && current === proposal.lineText ? { kind: "asIs" } : { kind: "refuse" };
   }
   return locateProposalLine(text, proposal, markers, sessionLineEdits, absolute);
 }
