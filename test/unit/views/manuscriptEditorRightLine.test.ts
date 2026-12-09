@@ -30,6 +30,12 @@ interface Harness {
   bodyClasses: Set<string>;
   composeWanted(): boolean;
   writeValue(): string;
+  /** 用語の位置が届いた（本文の便の terms と同じ受け方） */
+  deliverTerms(text: string, spans: Array<{ start: number; end: number; kind: string }>): void;
+  /** 予約した描き直し（requestAnimationFrame）を1回まわす */
+  frame(): void;
+  /** 色の登録簿（CSS.highlights）の中身：名前 → 範囲ごとの [頭の字の data-i, 終わりの字の data-i] */
+  highlights(): Record<string, Array<[number, number]>>;
 }
 
 /** 塊を作り物の画面の上で動かす */
@@ -50,7 +56,17 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       setAttribute() {},
       addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
       querySelector() { return null; },
-      querySelectorAll() { return []; },
+      // 描いた字（data-i の span）を innerHTML から読む（色を置く所を確かめるため）
+      querySelectorAll(selector) {
+        if (selector !== "[data-i]") return [];
+        const found = [];
+        const pattern = /data-i="(\\d+)"/g;
+        let m;
+        while ((m = pattern.exec(this.innerHTML)) !== null) {
+          found.push({ dataset: { i: m[1] }, getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0 }; } });
+        }
+        return found;
+      },
       getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 100 }; },
       focus() { calls.push("rline.focus"); },
       scrollLeft: 0,
@@ -58,6 +74,14 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     };
     const document = {
       getElementById(id) { return id === "rline" ? element : null; },
+      createRange() {
+        return {
+          head: null,
+          tail: null,
+          setStartBefore(node) { this.head = node; },
+          setEndAfter(node) { this.tail = node; },
+        };
+      },
       body: { classList: { add(c) { bodyClasses.add(c); }, remove(c) { bodyClasses.delete(c); } } },
       activeElement: null,
     };
@@ -99,6 +123,19 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function setEditBase() {}
     function logRebuildFromIncoming() {}
     function setTimeout(fn) { fn(); }
+    // 用語の色（組んで書く面と同じ登録簿・同じ4種の名前。本物は塊の外にある）
+    const CSS = { highlights: new Map() };
+    function Highlight(...ranges) { this.ranges = ranges; }
+    const COMPOSE_HIGHLIGHTS = ["character", "location", "ability", "organization"];
+    function composeHighlightsUsable() { return true; }
+    function composeClearHighlights() {
+      for (const kind of COMPOSE_HIGHLIGHTS) CSS.highlights.delete("novelai-term-" + kind);
+    }
+    let termSpans = [];
+    let termsForText = null;
+    const frames = [];
+    function requestAnimationFrame(fn) { frames.push(fn); return frames.length; }
+    function cancelAnimationFrame() {}
     ${block}
     return {
       refresh: rlRefresh,
@@ -116,6 +153,23 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       compositionEnd() { for (const fn of listeners["ec:compositionend"] || []) fn({}); },
       composeWanted() { return composeWanted; },
       writeValue() { return write.value; },
+      deliverTerms(t, spans) {
+        // 本物の受け口（message.terms）と同じ順：位置と元の本文を覚えてから、両方の面へ予約する
+        termSpans = spans;
+        termsForText = t;
+        rlScheduleHighlight();
+      },
+      frame() {
+        const due = frames.splice(0, frames.length);
+        for (const fn of due) fn();
+      },
+      highlights() {
+        const out = {};
+        for (const [name, h] of CSS.highlights) {
+          out[name] = h.ranges.map((r) => [Number(r.head.dataset.i), Number(r.tail.dataset.i)]);
+        }
+        return out;
+      },
     };
     `
   );
@@ -233,6 +287,70 @@ describe("右傍線の入力欄のつなぎ", () => {
     const guard = handler.indexOf("if (!composeOn) return;");
     expect(guard, "出たあとの送りを止めていない").toBeGreaterThan(0);
     expect(guard).toBeLessThan(handler.indexOf("composeSend();"));
+  });
+
+  /*
+    2026-12-09 作者の報告「縦書きの原稿エディターで、設定資料のハイライトが全く付かない」。
+    作者の設定は「変換中の線」＝右。右の入力欄は字を自分で描くのに、用語の色を置く処理が
+    無かった（色は打つ面の重ね敷きと、組んで書く面の Custom Highlight にしか無い）
+  */
+  it("右の入力欄に入ると、用語の色が名前の字に載る（組んで書く面と同じ登録簿・名前）", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [
+      { start: 0, end: 1, kind: "character" },
+      { start: 2, end: 3, kind: "location" },
+    ]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    expect(h.highlights()).toEqual({
+      "novelai-term-character": [[0, 0]],
+      "novelai-term-location": [[2, 2]],
+    });
+  });
+
+  it("打って本文が先へ進んだら色を消し、その本文の用語が届いたら置き直す（ずれた色を出さない）", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 2, end: 3, kind: "location" }]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    h.typed("は");
+    h.frame();
+    expect(h.highlights()).toEqual({});
+    // 自分が送った本文の返事は描き直さない（echo）。用語の便だけで置き直す
+    h.deliverTerms("朝の駅は", [{ start: 2, end: 4, kind: "location" }]);
+    h.frame();
+    expect(h.highlights()).toEqual({ "novelai-term-location": [[2, 3]] });
+  });
+
+  it("欄から出たら色を消す。出たあとに遅れて来た描き直しでは置かない（組んで書く面と取り合わない）", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    expect(Object.keys(h.highlights())).toEqual(["novelai-term-character"]);
+    // 用語が届いて予約したまま、横書きにして欄から出る
+    h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
+    h.setVertical(false);
+    h.refresh();
+    expect(h.highlights()).toEqual({});
+    h.frame();
+    expect(h.highlights()).toEqual({});
+  });
+
+  it("欄にいないときに用語が届いても、右の入力欄の側は何も置かない", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
+    h.frame();
+    expect(h.highlights()).toEqual({});
+  });
+
+  it("用語の便を受ける所が、右の入力欄の色も予約する", () => {
+    const start = code.indexOf("if (Array.isArray(message.terms)) {");
+    const handler = code.slice(start, code.indexOf("}", code.indexOf("composeScheduleHighlight();", start)));
+    expect(handler).toContain("rlScheduleHighlight();");
   });
 
   it("本文の便を受ける所：右の入力欄にいないときは今までどおり takeIncoming", () => {

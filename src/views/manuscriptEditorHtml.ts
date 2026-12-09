@@ -6193,6 +6193,9 @@ ${RESUME_WRITING_LABEL ? `
         */
         termsForText = message.text;
         composeScheduleHighlight();
+        // 右の入力欄（設定「変換中の線」＝右）にも置く。自分が送った本文の返事では欄を
+        // 描き直さないので、用語の便で置き直さないと、打ったあと色が消えたままになる
+        rlScheduleHighlight();
       }
       if (typeof message.fontFamily === "string") {
         /*
@@ -10073,6 +10076,75 @@ ${RIGHT_IME_LINE_SOURCE}
     rlSyncWriteCaret();
     // 変換中は転がさない（確定の描き直しで送る）
     if (document.activeElement === rline && !rlSession.isComposing()) rlRevealCaret();
+    // 描き直すと字の span が作り直され、前に置いた色の範囲は潰れる。次のフレームで置き直す
+    rlScheduleHighlight();
+  }
+
+  /*
+    **設定資料の用語の色を、この欄の字にも置く**（2026-12-09 作者の報告「縦書きで設定資料の
+    ハイライトが全く付かない」。設定「変換中の線」＝右のとき）。この欄は字を自分で描くので、
+    打つ面の重ね敷き（#marks）も組んで書く面の色付けも届かず、色が1つも出ていなかった。
+    組んで書く面と同じ Custom Highlight（同じ4種の名前・同じ CSS）で置き、DOM は書き換えない。
+    **位置が欄の本文のものだと確かめてから置く**（rlTermUnits。違えば消す）——打った直後や
+    変換中は欄の字が先へ進んでいて、そのまま置くと別の字が塗られる。
+    組んで書く面とは同じ名前の色を使うが、両方に同時にいることは無い（入るときに組んで書く面を
+    出る）。どちらも「自分の面にいるときだけ置く」ので取り合わない
+  */
+  let rlHighlightTimer = null;
+  function rlApplyHighlights() {
+    if (!rlOn || !rlSession) return;
+    if (!composeHighlightsUsable()) return;
+    try {
+      const units =
+        termSpans.length === 0
+          ? []
+          : rlTermUnits(rlSession.state().text, termsForText, termSpans, COMPOSE_HIGHLIGHTS);
+      if (units === null) {
+        composeClearHighlights();
+        return;
+      }
+      const buckets = {};
+      for (const kind of COMPOSE_HIGHLIGHTS) buckets[kind] = [];
+      if (units.length > 0) {
+        /*
+          字を位置で引く表を1回で作る。用語ごとに querySelector で探すと、
+          4万字の話では用語の数だけ全部の字をなめることになる
+        */
+        const chars = new Map();
+        const drawn = rline.querySelectorAll("[data-i]");
+        for (let k = 0; k < drawn.length; k++) chars.set(Number(drawn[k].dataset.i), drawn[k]);
+        for (const unit of units) {
+          const head = chars.get(unit.first);
+          const tail = chars.get(unit.last);
+          if (!head || !tail) continue;
+          const range = document.createRange();
+          range.setStartBefore(head);
+          range.setEndAfter(tail);
+          buckets[unit.kind].push(range);
+        }
+      }
+      for (const kind of COMPOSE_HIGHLIGHTS) {
+        const ranges = buckets[kind];
+        if (ranges.length === 0) {
+          CSS.highlights.delete("novelai-term-" + kind);
+          continue;
+        }
+        CSS.highlights.set("novelai-term-" + kind, new Highlight(...ranges));
+      }
+    } catch (error) {
+      // **色が出ないだけで、入力は動く。** ここで止めない
+      composeClearHighlights();
+    }
+  }
+
+  /** 色付けは1フレームに1回へまとめる（変換中の描き直しのたびに範囲を作らない） */
+  function rlScheduleHighlight() {
+    if (!rlOn) return;
+    if (rlHighlightTimer !== null) return;
+    rlHighlightTimer = requestAnimationFrame(function () {
+      rlHighlightTimer = null;
+      rlApplyHighlights();
+    });
   }
 
   /** 描いた字（data-i の span）の四隅 */
@@ -10227,6 +10299,16 @@ ${RIGHT_IME_LINE_SOURCE}
     rline.innerHTML = "";
     rlOn = false;
     document.body.classList.remove("rline");
+    /*
+      **欄の色を消す。** 範囲の字はもう無いので、残すと登録簿に空の範囲が溜まる。組んで書く面へ
+      戻るなら、このあとの composeEnter がその面の色を置き直す（先に消さないと、戻った面の色を
+      ここで消してしまう）。予約が残っていても、発火したときに欄にいなければ何もしない
+    */
+    if (rlHighlightTimer !== null) {
+      cancelAnimationFrame(rlHighlightTimer);
+      rlHighlightTimer = null;
+    }
+    composeClearHighlights();
     const resume = composeWanted;
     composeWanted = false;
     write.focus();
