@@ -102,6 +102,38 @@ function rlRenderHtml(state) {
 }
 
 /**
+ * 設定資料の用語の位置（spans：start・end・kind）を、この欄が描いた字の span へ直す。
+ * 返すのは { kind, first, last }（first は頭の字の data-i、last は終わりの字の data-i）の並び。
+ * **欄の本文（text）と、用語の位置を数えた本文（forText）が違えば null**（色を消す合図）。
+ * 打った直後や変換中は欄の字のほうが先に進んでいて、そのまま置くと別の字が塗られる。
+ * ずれた色は、無い色より分かりにくい（組んで書く面の composeApplyHighlights と同じ考え）。
+ * 終わりは「end の字」ではなく「end の手前の字」で引く。end の位置の span は本文の末や
+ * カーソルの印で無いことがあり、サロゲートペアなら頭の位置（data-i）が end - 2 になる。
+ * ペアの途中から始まる位置は、描いた字に当たらないので捨てる
+ */
+function rlTermUnits(text, forText, spans, kinds) {
+  if (forText === null || forText !== text) return null;
+  const units = [];
+  for (let k = 0; k < spans.length; k++) {
+    const span = spans[k];
+    if (!span || kinds.indexOf(span.kind) < 0) continue;
+    const start = span.start;
+    const end = span.end;
+    if (typeof start !== 'number' || typeof end !== 'number') continue;
+    if (!(start >= 0 && start < end && end <= text.length)) continue;
+    const code = text.charCodeAt(start);
+    if (start > 0 && code >= 0xdc00 && code <= 0xdfff) {
+      const before = text.charCodeAt(start - 1);
+      if (before >= 0xd800 && before <= 0xdbff) continue;
+    }
+    const last = end - rlPrevLength(text, end);
+    if (last < start) continue;
+    units.push({ kind: span.kind, first: start, last: last });
+  }
+  return units;
+}
+
+/**
  * キーをこの欄で受け持つ書き換えに読み替える。受け持たないキーは null（本体のキー割り当てへ通す）。
  * **確定の Enter は改行にしない**：isComposing・229 に加えて、合図のあとに遅れて届く確定の
  * keydown を isImeEnter（views/imeEnterGuardScript.ts の watchImeEnter）で見分ける
