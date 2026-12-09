@@ -178,6 +178,17 @@ describe("［無視］で書く番号と、次の実行が落とす番号", () =
     expect(dismissed).toEqual(new Set([factContradictionFindingId(work.folderPath, issue)]));
   });
 
+  test("置き場へ書かれた指摘の番号（校正・メモパネルの［見送る］が指す番号）も、検知の側が作る番号と同じ", async () => {
+    const panel = newPanel();
+    panel.showFactContradictions(work, [issue]);
+    await settleWrites();
+
+    const recorded = await new FindingStore(work).load();
+    expect(recorded.map((finding) => finding.id)).toEqual([
+      factContradictionFindingId(work.folderPath, issue),
+    ]);
+  });
+
   test("行がずれて画面の行の番号が変わっても、検知の側の番号は変わらない", () => {
     // 画面の行の番号は `f:チャンク:行:並び` なので、行がずれると別の行になる。置き場の番号は行を含まない
     expect(factContradictionFindingId(work.folderPath, { ...issue, line: 9 })).toBe(
