@@ -127,6 +127,8 @@ $env:PYTHONIOENCODING = "utf-8"
 
 - 版の行がぶつかったら `node scripts/resolveAgentMerge.mjs` を使う。版以外の塊は自動で解かず、人が見る
 - 版の行を台本で解いたあとは、CHANGELOG の見出しを数える（`grep -c "^## <版> "` が1つずつか）。両方のブランチが同じ版の見出し（例 `## 1.14.8`）を持つと、2つの節が1つにまとまる。まとまっていたら手で分け、あとから入るほうの版を上げ直す（2026-12-08、#117）
+- CHANGELOG の「- 新しくできること」に項を足した・直した・版の見出しを `## 未定` から番号へ替えたら、`node scripts/syncChangelogFeatures.mjs` で相談の材料の写し（`src/core/data/changelogFeatures.ts`）を作り直す。ずれていると `helpMaterialsData.test.ts` が落ちる（2026-12-09、P-21 3.41）
+- 相談のよくある質問の写し（`src/core/data/helpFaq.ts`）の本家は Discord のボットの `content/faq.md`。ボットが項を足したら `node scripts/syncHelpFaq.mjs <ボットのリポジトリ>` で写し直す。内輪の語・前の呼び名・Mac のキーの書き方が無い項は台本が落とし、一覧を出す（落ちた項は本家へ直しを頼む）
 - 合流のあと、引継ぎ書の「いまの状態」の版の行の GitHub Release・Marketplace の欄が古い値に戻っていないかを必ず見る（2026-10-11 に2回戻った）
 
 **push を続けすぎない。** 走っている CI は次の push で止まるので、記録の push が続くとコードの変更が CI を最後まで通らない（2026-10-24）。配布の前は、コードを含む回が緑になったのを見る。

@@ -3,6 +3,18 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { chatPrompt } from "../../../src/mcp/tools/chat";
+import { HELP_FAQ_HEADING, selectHelpMaterials } from "../../../src/core/helpMaterials";
+import { HELP_FAQ } from "../../../src/core/data/helpFaq";
+import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
+
+/** 問いに当たるよくある質問の文を、chatPrompt を通さずに組む（作者の作品・手元の VS Code の扱い） */
+function helpTextOf(question: string): string {
+  return selectHelpMaterials({
+    question,
+    data: { faq: HELP_FAQ, features: CHANGELOG_FEATURES },
+    mode: "author",
+  }).text;
+}
 import { buildFeatureGuideForQuestion } from "../../../src/core/featureGuide";
 import { buildWorkChatSystemPrompt } from "../../../src/prompts/workChat";
 import {
@@ -76,9 +88,14 @@ describe("使い方の束（featureGuide）", () => {
     expect(guide.topic).not.toBe("craft");
     expect(result.userPrompt).toContain(guide.text.trim());
     // 目次を渡す回は、システムプロンプトの使い方の節も入る（製品の切り替えと同じ）
+    // よくある質問が当たった回は、その2行も製品と同じく入る（P-21 v3.41）。当たるかは製品の関数で
+    // 別に組む（chatPrompt の返しから写さない）
     expect(
-      result.systemPrompt.startsWith(buildWorkChatSystemPrompt({ featureIndex: true }))
+      result.systemPrompt.startsWith(
+        buildWorkChatSystemPrompt({ featureIndex: true, helpMaterials: helpTextOf(question).length > 0 })
+      )
     ).toBe(true);
+    expect(result.userPrompt.endsWith(helpTextOf(question))).toBe(true);
   });
 
   test("無料のAIで撃つときは、製品と同じく料金の一文を替える（P-21 v3.32）", () => {
@@ -88,7 +105,11 @@ describe("使い方の束（featureGuide）", () => {
     const free = chatPrompt({ folder, question, paid: false });
     expect(
       free.systemPrompt.startsWith(
-        buildWorkChatSystemPrompt({ featureIndex: true, paid: false })
+        buildWorkChatSystemPrompt({
+          featureIndex: true,
+          paid: false,
+          helpMaterials: helpTextOf(question).length > 0,
+        })
       )
     ).toBe(true);
     expect(free.systemPrompt).not.toMatch(/料金がかか/);
@@ -242,5 +263,30 @@ describe("材料はその作品のモードに合わせる（作者の裁定 202
     const folder = workWithoutReader();
     const result = chatPrompt({ folder, question: "誤字脱字検知はどこから使えますか" });
     expect(result.userPrompt).not.toContain("【編集者メニュー");
+  });
+});
+
+describe("よくある質問・新しくできること（P-21 v3.41。設計書6.27.9）", () => {
+  test("使い方の問いには、製品と同じ当たりを本文の末尾へ足し、返しにも字数と見出しを出す", () => {
+    const folder = workWithoutReader();
+    const question = "VS Code を開いた直後、下の帯に同期がどうこうという字がしばらく出ています。放っておいて大丈夫ですか";
+    const result = chatPrompt({ folder, question });
+    const help = result.featureGuide?.help;
+    expect(help?.hit).toBe(true);
+    expect(help?.faq.some((title) => title.startsWith("起動すると「同期を確かめています"))).toBe(true);
+    expect(help?.faqChars).toBeGreaterThan(0);
+    expect(result.userPrompt).toContain(HELP_FAQ_HEADING);
+    expect(result.systemPrompt).toContain("目次に名前が無いことだけを理由に");
+  });
+
+  test("創作の相談には足さない", () => {
+    const folder = workWithoutReader();
+    const result = chatPrompt({
+      folder,
+      question: "主人公と親友がどちらも「僕」なので、読者が地の文の語り手を見失わないか心配です。書き方の工夫はありますか",
+    });
+    expect(result.featureGuide?.help.hit).toBe(false);
+    expect(result.userPrompt).not.toContain(HELP_FAQ_HEADING);
+    expect(result.systemPrompt).not.toContain("目次に名前が無いことだけを理由に");
   });
 });

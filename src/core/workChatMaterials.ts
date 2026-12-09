@@ -12,7 +12,13 @@ import { READER_TYPES } from "./readerTarget";
 import type { ReaderAim } from "./targetSheetDoc";
 import { clipReason } from "./targetSheetAdvice";
 import { buildFeatureGuideForQuestion } from "./featureGuide";
-import type { WorkMode } from "./editorMode";
+import { activeModeForGuide, type WorkMode } from "./editorMode";
+import {
+  NO_HELP_MATERIALS,
+  selectHelpMaterials,
+  type HelpData,
+  type HelpMaterials,
+} from "./helpMaterials";
 import { CHARACTER_NAMES_HEADING } from "./chatFileRequest";
 
 /**
@@ -73,14 +79,39 @@ export function workChatFeatureGuide(
   question: string,
   history: readonly WorkChatTurn[],
   /** 省けば画面のモード。MCP は撃った作品のモードを渡す（`buildFeatureGuideForQuestion` の `mode`） */
-  mode?: WorkMode
-): ReturnType<typeof buildFeatureGuideForQuestion> & { featureIndex: boolean } {
+  mode: WorkMode | undefined,
+  /**
+   * よくある質問と新しくできることの写し（`loadHelpData()`）。**引数を省けない形にしてある**——
+   * パネルと MCP の片方だけが渡し忘れると、同じ問いで材料が食い違う（CLAUDE.md の失敗5）。
+   * 読めなかったときだけ null（今までどおりの材料になる）
+   */
+  help: HelpData | null
+): ReturnType<typeof buildFeatureGuideForQuestion> & {
+  featureIndex: boolean;
+  /** よくある質問・新しくできることの当たり。本文側の末尾へ置く（`buildWorkChatPrompt` の `helpMaterials`） */
+  help: HelpMaterials;
+} {
+  const recentAuthorTurns = lastAuthorTurnsOf(history);
+  /*
+    **話題の判定より先に引く。** 使い方の問いが操作の名前を含まないと、話題は創作の相談と
+    判定されて目次ごと落ちる（2026-12-08 の測り #2・#7）。よくある質問に当たった問いは
+    使い方の問いなので、創作の相談に倒さない
+  */
+  const materials = help
+    ? selectHelpMaterials({
+        question,
+        recentAuthorTurns,
+        data: help,
+        mode: mode ?? activeModeForGuide(),
+      })
+    : NO_HELP_MATERIALS;
   const guide = buildFeatureGuideForQuestion({
     question,
-    recentAuthorTurns: lastAuthorTurnsOf(history),
+    recentAuthorTurns,
     ...(mode ? { mode } : {}),
+    ...(materials.hit ? { notCraft: true } : {}),
   });
-  return { ...guide, featureIndex: guide.topic !== "craft" };
+  return { ...guide, featureIndex: guide.topic !== "craft", help: materials };
 }
 
 /**
