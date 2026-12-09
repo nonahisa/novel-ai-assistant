@@ -92,6 +92,21 @@ describe("手書きの提案を組み立てる", () => {
     expect(isOpinionOnly(built.proposal)).toBe(true);
   });
 
+  test("行の文を渡せば台帳に持たせ（行末の CR は外す）、番号は渡さないときと同じ", () => {
+    const plain = buildHandProposal({ ...base, suggestion: "走った", reason: "促音" });
+    const withLine = buildHandProposal({
+      ...base,
+      suggestion: "走った",
+      reason: "促音",
+      lineText: "　彼は走つた。\r",
+    });
+    expect(plain.ok && withLine.ok).toBe(true);
+    if (!plain.ok || !withLine.ok) return;
+    expect(plain.proposal).not.toHaveProperty("lineText");
+    expect(withLine.proposal.lineText).toBe("　彼は走つた。");
+    expect(withLine.proposal.id).toBe(plain.proposal.id);
+  });
+
   test("直した案も意見も無いものは置かない", () => {
     expect(buildHandProposal({ ...base, suggestion: "", reason: "　" }).ok).toBe(false);
   });

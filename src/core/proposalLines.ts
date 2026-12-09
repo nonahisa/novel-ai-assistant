@@ -73,6 +73,9 @@ function toLine(value: unknown): ProposalLine | undefined {
       suggestion: stringOrEmpty(record.suggestion),
       reason: stringOrEmpty(record.reason),
       category: stringOrEmpty(record.category),
+      // 届いたときの行の文（1.15.7〜）。文字列のときだけ読む——無い・形の違う行は今までどおり
+      // 台帳の行番号だけで照らす（行の文で探さない側に倒す）
+      ...(typeof record.lineText === "string" ? { lineText: record.lineText } : {}),
     };
   }
 

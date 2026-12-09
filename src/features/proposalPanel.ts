@@ -5144,6 +5144,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       path.relative(work.folderPath, item.filePath)
     );
     const proposer = (await tryGitUserName(work.folderPath)) ?? "";
+    const lineText = await savedLineText(item.filePath, item.line, item.original);
 
     try {
       await new ProposalStore(work).propose([
@@ -5158,6 +5159,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           suggestion: item.suggestion,
           reason: item.reason,
           category: this.category,
+          ...(lineText !== undefined ? { lineText } : {}),
         },
       ]);
     } catch (error) {
@@ -5427,6 +5429,27 @@ function describeUndoFailure(kind: "missing" | "ambiguous" | "broken"): string {
 /** 表示上の番号。提案の処理では item から引き直す */
 function id2(item: ProposalViewItem): string {
   return item.id;
+}
+
+/**
+ * 提案として置くときの、保存してある本文のその行（台帳の `lineText`。設計書6.96.5）。
+ *
+ * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは持たせない——違う文を
+ * 持たせると、採る側がその文の行を探しに行く。持たせなければ今までどおり行番号で照らす
+ */
+async function savedLineText(
+  filePath: string,
+  line: number,
+  original: string
+): Promise<string | undefined> {
+  try {
+    const lineText = (await readTextFile(filePath)).text.split("\n")[line - 1];
+    return lineText !== undefined && original !== "" && lineText.includes(original)
+      ? lineText
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 /**

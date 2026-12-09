@@ -61,6 +61,29 @@ describe("提案の台帳の行", () => {
     );
   });
 
+  test("届いたときの行の文（lineText）は最後に書かれ、読むとそのまま戻る。番号は変わらない", () => {
+    const withLine = { ...proposal, lineText: "　彼は走った。" };
+    const text = jsonlText(proposalLinesOf([withLine]));
+    expect(text).toBe(
+      '{"kind":"proposal","id":"p1","time":"2026-12-08T01:02:03.000Z","proposer":"編集 太郎",' +
+        '"file":"第1章/episode_0001.md","line":3,"original":"彼は走った。","target":"走った",' +
+        '"suggestion":"駆けた","reason":"動きを強める","category":"推敲","lineText":"　彼は走った。"}\n'
+    );
+    expect(parseProposalLines(text)).toEqual([{ kind: "proposal", ...withLine }]);
+  });
+
+  test("lineText の無い古い行は欄なしで読み、文字列でない lineText は捨てる（行は残す）", () => {
+    const [old] = parseProposalLines(
+      '{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x"}\n'
+    );
+    expect(old).not.toHaveProperty("lineText");
+    const [odd] = parseProposalLines(
+      '{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x","lineText":3}\n'
+    );
+    expect(odd).toMatchObject({ id: "p1" });
+    expect(odd).not.toHaveProperty("lineText");
+  });
+
   test("書いた行を読むと、同じ中身に戻る", () => {
     const lines = [
       ...proposalLinesOf([proposal]),

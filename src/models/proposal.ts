@@ -50,6 +50,14 @@ export interface Proposal {
   reason: string;
   /** どの検知から出たか（誤字脱字・表記ゆれ・推敲） */
   category: string;
+  /**
+   * 届いたとき（置いたとき）の、その行の全文（LF で区切った行。行末の CR は外す。1.15.7〜）。
+   *
+   * 上にメモの行を足すと台帳の `line` がずれる。採るとき、この文と同じ行を探して当てる
+   * （`core/proposalLineShift.ts`。設計書6.96.5）。**番号（`id`）には混ぜない。**
+   * それより前の台帳の行と、置いた側で読めなかった行には無い（今までどおり `line` で照らす）
+   */
+  lineText?: string;
 }
 
 /**
@@ -378,6 +386,11 @@ export function buildHandProposal(input: {
   proposer: string;
   time: string;
   category: string;
+  /**
+   * 置く直前のファイルの、その行の全文（`Proposal.lineText`）。モバイル版など渡さない呼び手では
+   * 今までどおり無しで組み立てる
+   */
+  lineText?: string;
 }): { ok: true; proposal: Proposal } | { ok: false; reason: string } {
   const suggestion = handSuggestionOf(input.suggestion, input.target);
   const reason = input.reason.trim();
@@ -405,6 +418,7 @@ export function buildHandProposal(input: {
       suggestion,
       reason,
       category: input.category,
+      ...(input.lineText !== undefined ? { lineText: input.lineText.replace(/\r$/, "") } : {}),
     },
   };
 }

@@ -166,6 +166,21 @@ export async function proposeByHand(
   const answers = await askHandProposal(kind, picked.target);
   if (!answers) return false;
 
+  /*
+    **置く直前に、ファイルの本文と照らす**（実装ルール3。既存の提案と同じ照らし方）。
+    画面の文書には保存していない変更が乗っていることがある。作者へ届くのは
+    ファイルのほうなので、そこで選んだ所を指していなければ置かない。
+    読んだ本文の提案の行は、届いたときの行の文（`lineText`）として台帳にも持たせる
+    （行がずれたとき、採る側がその行を探す。設計書6.96.5）
+  */
+  let saved;
+  try {
+    saved = await readTextFile(filePath);
+  } catch {
+    void vscode.window.showWarningMessage("本文を読み込めませんでした。");
+    return false;
+  }
+
   const relative = normalizeFile(path.relative(work.folderPath, filePath));
   const built = buildHandProposal({
     file: relative,
@@ -177,6 +192,7 @@ export async function proposeByHand(
     proposer: (await tryGitUserName(work.folderPath)) ?? "",
     time: new Date().toISOString(),
     category: handProposalCategory(kind),
+    lineText: saved.text.split("\n")[line - 1],
   });
   if (!built.ok) {
     void vscode.window.showWarningMessage(built.reason);
@@ -184,18 +200,6 @@ export async function proposeByHand(
   }
   const proposal = built.proposal;
 
-  /*
-    **置く直前に、ファイルの本文と照らす**（実装ルール3。既存の提案と同じ照らし方）。
-    画面の文書には保存していない変更が乗っていることがある。作者へ届くのは
-    ファイルのほうなので、そこで選んだ所を指していなければ置かない
-  */
-  let saved;
-  try {
-    saved = await readTextFile(filePath);
-  } catch {
-    void vscode.window.showWarningMessage("本文を読み込めませんでした。");
-    return false;
-  }
   if (!matchesSavedText(saved.text, proposal, selected)) {
     void vscode.window.showWarningMessage(
       "選んだ所が、保存されている本文と合いません。保存してから、もう一度選んでください。"

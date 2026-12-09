@@ -138,6 +138,8 @@ describe("編集者の手書きの直しは、本文を書き換えず提案と�
       proposer: "編集者",
       status: "pending",
     });
+    // 届いたときの行の文（保存してある本文のその行）を持たせる。行がずれたとき採る側がその行を探す（6.96.5）
+    expect(proposal.lineText).toBe(body.split("\n")[0]);
   });
 
   test("修正案を空にすると、意見だけの提案になる", async () => {

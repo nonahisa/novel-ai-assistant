@@ -44,6 +44,12 @@ import {
   carryAroundDetection,
   sessionLineEdits,
 } from "../core/lineEditJournal";
+import {
+  locateProposalLine,
+  proposalLineChanged,
+  type ProposalLineLookup,
+} from "../core/proposalLineShift";
+import { readMemoMarkers } from "../core/memoMarkerStore";
 import { scanWork } from "../core/scanner";
 import { describeLockRange } from "../core/editingRepo";
 import { activeTabFileUri } from "./manuscriptTab";
@@ -347,6 +353,8 @@ export async function loadEditorProposalsForMemo(
     reason: editorProposalReason(view, logins),
     opinionOnly: isOpinionOnly(view),
     time: view.time,
+    // 採るときに行のずれを探す手がかり（6.96.5）。古い台帳の行には無い
+    ...(view.lineText !== undefined ? { lineText: view.lineText } : {}),
   }));
 }
 
@@ -375,7 +383,7 @@ export async function decideEditorProposal(
   work: WorkEntry,
   proposal: Pick<
     PlacedProposal,
-    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time"
+    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText"
   >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
@@ -719,6 +727,8 @@ export async function acceptProposal(
     suggestion: string;
     /** 提案を出した時刻（台帳の `time`）。分かれば渡す（同じ行の控えをたどる起点。6.96.5） */
     time?: string;
+    /** 届いたときの行の文（台帳の `lineText`）。あれば行のずれを探す（6.96.5） */
+    lineText?: string;
   }
 ): Promise<{ ok: boolean; reason?: string }> {
   /*
@@ -738,10 +748,24 @@ export async function acceptProposal(
     return { ok: false, reason: "本文を読み込めませんでした。" };
   }
 
+  /*
+    **届いたときの行の文（`lineText`）があれば、その行を探して照らす**（作者の答え 2026-12-09。
+    設計書6.96.5）。上にメモの行を足して行がずれても採れる。ずれて提案の行に来た別の行を
+    書き換えない（原文が1字だと、その行にたまたま同じ字があった）。決まらなければ断る
+  */
+  const shifted = await lookupProposalLine(work, absolute, file.text, proposal);
+  if (shifted.kind === "ambiguous") {
+    return {
+      ok: false,
+      reason:
+        "提案が届いてから本文が変わっているため、この提案の位置を特定できませんでした。",
+    };
+  }
+  // ここから先（照らす・写す・書き換える・控える・記録する）は、みな移した先の行で
+  const line = shifted.kind === "moved" ? shifted.line : proposal.line;
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
-  let located = locateProposal(file.text, proposal);
-  const line = proposal.line;
+  let located = locateProposal(file.text, { ...proposal, line });
   /*
     **同じ行の別の直し（AIの指摘の［直す］・ほかの提案の［採る］）を控えからたどる**
     （設計書6.96.5。モバイル版の実機 2026-12-08）。提案の行の控えだけ、届いた時刻
@@ -766,7 +790,7 @@ export async function acceptProposal(
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
     if (carried.kind === "carried") {
-      located = locateProposal(file.text, { ...proposal, original: carried.original });
+      located = locateProposal(file.text, { ...proposal, line, original: carried.original });
     }
   } else if (located.kind === "found") {
     /*
@@ -843,6 +867,34 @@ export async function acceptProposal(
   });
   startReturnIfFinished(work);
   return { ok: true };
+}
+
+/**
+ * 提案を照らす行を、届いたときの行の文で決める（`locateProposalLine`）。
+ *
+ * メモの印は**要るときだけ読む**（行の文があり、提案の行がそれと違うとき）。古い提案と
+ * ずれていない提案は今までどおりで、設定ファイルを読まない。印が読めない（作品の設定が
+ * 壊れている）ときは移さない——どれがメモの行か分からないまま移すと、メモに引いた文へ当たりうる。
+ */
+async function lookupProposalLine(
+  work: WorkEntry,
+  absolute: string,
+  text: string,
+  proposal: { line: number; original: string; lineText?: string; time?: string }
+): Promise<ProposalLineLookup> {
+  if (!proposalLineChanged(text, proposal)) return { kind: "asIs" };
+  let markers;
+  try {
+    markers = await readMemoMarkers(work);
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("編集者の提案の行のずれ（メモの印の読み込み）", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    return { kind: "asIs" };
+  }
+  return locateProposalLine(text, proposal, markers, sessionLineEdits, absolute);
 }
 
 /**

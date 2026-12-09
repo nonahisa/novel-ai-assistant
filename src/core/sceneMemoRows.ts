@@ -68,8 +68,8 @@ export interface PlacedProposal {
   /** 台帳の相対パス（採るときに `acceptProposal` へそのまま渡す） */
   file: string;
   /**
-   * 台帳の行（1始まり）。**探し直さない**——採る側（`acceptProposal`）が
-   * この行で照らすので、画面だけ別の行を指すと、押した行と直る行が食い違う
+   * 台帳の行（1始まり）。**画面では探し直さない**——採る側（`acceptProposal`）がこの行と
+   * `lineText` で照らす。行がずれて採る側が移した先で当てるときも、ここは台帳の行のまま
    */
   line: number;
   original: string;
@@ -84,6 +84,11 @@ export interface PlacedProposal {
    * たどらない（設計書6.96.5。`LineEditJournal.carry` の `since`）
    */
   time?: string;
+  /**
+   * 届いたときの行の文（台帳の `lineText`。1.15.7〜）。採るとき `acceptProposal` へそのまま渡し、
+   * 行のずれを探す手がかりにする（設計書6.96.5）。古い台帳の行には無い
+   */
+  lineText?: string;
 }
 
 /** 校正・メモパネルで、編集者の提案に付ける種類の名前（札と絞り込みの言葉） */

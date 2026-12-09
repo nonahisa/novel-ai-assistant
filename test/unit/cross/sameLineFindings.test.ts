@@ -496,12 +496,11 @@ describe("当てない側に倒す（原稿を壊さない）", () => {
 
 describe("付箋（メモの行を足す）のあと", () => {
   /*
-    **今の動き（断る）を見張る。** もとからの作り：台帳の提案は届いたときの行番号でしか
-    照らさない（`locateProposal`）ので、上に付箋の行が入ると、同じ行に限らず下の提案が
-    採れなくなる。同じ行の写し直しとは別の仕組み（行番号のずれ）で、直すかは作者に訊いている。
-    直すと決まったら、この試験を「採れる」へ書き換える
+    **届いたときの行の文（`lineText`）を持たない古い提案は、今までどおり断る**
+    （作者の答え 2026-12-09。1.15.7）。台帳の行番号でしか照らせないので、上に付箋の行が
+    入ると採れない。行の文を持つ提案は下の「行の文で探す」で採れる
   */
-  test("組6：同じ行の上にメモの行が入ったあと、編集者の提案は採らずに理由を出す（行番号のずれ。もとからの作り）", async () => {
+  test("組6：同じ行の上にメモの行が入ったあと、行の文を持たない古い提案は採らずに理由を出す", async () => {
     const work = newWork();
     await seed(work, [typoGaga], [editorProposal("p1", "姉", "兄")]);
     await openMemo(work);
@@ -532,6 +531,233 @@ describe("付箋（メモの行を足す）のあと", () => {
 
     await pressFix(typoGaga.id);
     expect(text).toBe("// TODO 呼び方を確かめる\n　姉がそう言った。\n　夜が明けた。\n");
+  });
+});
+
+/** 届いたときの行の文（`lineText`）を持つ提案（1.15.7〜） */
+function withLineText<T extends object>(proposal: T, lineText: string = LINE): T & { lineText: string } {
+  return { ...proposal, lineText };
+}
+
+/** 本文を置き換えて校正・メモパネルを並べ直す（見張りの知らせで読み直すのと同じ） */
+async function replaceText(work: WorkEntry, next: string): Promise<void> {
+  text = next;
+  const { refreshSceneMemoFindings } = await import("../../../src/features/sceneMemoPanel");
+  await refreshSceneMemoFindings(work.id);
+  await settle();
+}
+
+const NOT_LOCATED = "提案が届いてから本文が変わっているため、この提案の位置を特定できませんでした。";
+
+describe("行の文で探す（届いたときの行の文を持つ提案。作者の答え 2026-12-09）", () => {
+  test("上にメモの行を足して1行ずれても、編集者の提案を採れる", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
+    await openMemo(work);
+    await replaceText(work, `// TODO 呼び方を確かめる\n${BODY}`);
+
+    await pressAccept("p1");
+    expect(text).toBe("// TODO 呼び方を確かめる\n　兄ががそう言った。\n　夜が明けた。\n");
+    expect(warnings()).toEqual([]);
+    const decided = (await new ProposalStore(work).load()).find((view) => view.id === "p1");
+    expect(decided?.status).toBe("accepted");
+  });
+
+  test("ずれた先で提案を採ったあと、同じ行の AI の指摘も直せる", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [withLineText(editorProposal("p1", "姉", "兄"))]);
+    await openMemo(work);
+    await replaceText(work, `// TODO 呼び方を確かめる\n${BODY}`);
+
+    await pressAccept("p1");
+    await pressFix(typoGaga.id);
+    expect(text).toBe("// TODO 呼び方を確かめる\n　兄がそう言った。\n　夜が明けた。\n");
+  });
+
+  test("原文が1字の提案で、ずれて提案の行に来た別の行に同じ字があっても、その行は書き換えず本当の行に当てる", async () => {
+    const work = newWork();
+    // 届いたとき：1行目「姉が来た」、2行目「あれは姉だ」の「姉」への提案
+    const proposal = withLineText(
+      { ...editorProposal("p1", "姉", "妹"), line: 2, original: "姉" },
+      "　あれは姉だ。"
+    );
+    await seed(work, [], [proposal]);
+    await openMemo(work);
+    await replaceText(work, "// メモ\n　姉が来た。\n　あれは姉だ。\n");
+
+    await pressAccept("p1");
+    expect(text).toBe("// メモ\n　姉が来た。\n　あれは妹だ。\n");
+    expect(warnings()).toEqual([]);
+  });
+
+  test("ずれたうえで同じ文の行が話に2つあれば、どちらへも当てず、ずれて来た行も書き換えない", async () => {
+    const work = newWork();
+    const proposal = withLineText(
+      { ...editorProposal("p1", "姉", "妹"), line: 2, original: "姉" },
+      "　あれは姉だ。"
+    );
+    await seed(work, [], [proposal]);
+    await openMemo(work);
+    const twice = "// メモ\n　姉が来た。\n　あれは姉だ。\n　あれは姉だ。\n";
+    await replaceText(work, twice);
+
+    await pressAccept("p1");
+    expect(text).toBe(twice);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("提案の行を手で直し（原文の字は残る）、同じ文の写しが別の行にあるとき、写しへ当てず提案の行で当てる", async () => {
+    const work = newWork();
+    await seed(work, [], [withLineText({ ...editorProposal("p1", "姉", "兄"), original: "姉" })]);
+    await openMemo(work);
+    await replaceText(work, `　姉はそう言った。\n　夜が明けた。\n${LINE}\n`);
+
+    await pressAccept("p1");
+    expect(text).toBe(`　兄はそう言った。\n　夜が明けた。\n${LINE}\n`);
+  });
+
+  test("ずれたあと、同じ行に当てた控えがあれば（同じ文の写しが残っていても）写しへ当てない", async () => {
+    const work = newWork();
+    await seed(work, [typoGaga], [withLineText({ ...editorProposal("p2", "姉", "妹"), original: "姉" })]);
+    await openMemo(work);
+    await replaceText(work, `// TODO\n${LINE}\n　夜が明けた。\n${LINE}\n`);
+    // 本当の行の「がが」を直した（控えに「書き換える前＝届いたときの行の文」が残る）。もう1行は元の文のまま
+    await pressFix(typoGaga.id);
+    const fixed = text;
+    expect(fixed.split("\n").filter((line) => line === LINE)).toHaveLength(1);
+
+    await pressAccept("p2");
+    // 写し（元の文のまま残る行）へは当てない
+    expect(text).toBe(fixed);
+  });
+
+  test("行の文を持っていても、時刻の無い提案はずれを探さない", async () => {
+    const work = newWork();
+    await seed(work, [], [withLineText({ ...editorProposal("p1", "姉", "兄"), time: "" })]);
+    await openMemo(work);
+    const body = `// TODO\n${BODY}`;
+    await replaceText(work, body);
+
+    await pressAccept("p1");
+    expect(text).toBe(body);
+  });
+});
+
+describe("行のずれ：写しの方へ当てない（行の文を持つ提案。2026-12-09 のレビューで見つかった形）", () => {
+  /** 本文を置き、並べ直してから、必要なら AI の指摘を直し、提案を採る。直したあとの本文を返す */
+  async function acceptAfter(
+    body: string,
+    proposals: Array<ReturnType<typeof editorProposal> & { lineText?: string }>,
+    accept: string[],
+    findings: Finding[] = [],
+    fixFirst?: string
+  ): Promise<string> {
+    const work = newWork();
+    await seed(work, findings, proposals);
+    await openMemo(work);
+    await replaceText(work, body);
+    if (fixFirst) await pressFix(fixFirst);
+    const before = text;
+    for (const id of accept) await pressAccept(id);
+    return before;
+  }
+
+  const shortGaga = (id: string, target: string, suggestion: string) =>
+    withLineText({ ...editorProposal(id, target, suggestion), original: "姉がが" });
+
+  test("穴1：ずれた行で先に AI の指摘を直すと、別の行の同じ句へ提案を当てない", async () => {
+    const before = await acceptAfter(
+      "// TODO\n　姉ががそう言った。\n　夜が明けた。\n　姉ががいた。\n",
+      [shortGaga("p1", "姉", "兄")],
+      ["p1"],
+      [typoGaga],
+      typoGaga.id
+    );
+    expect(before).toBe("// TODO\n　姉がそう言った。\n　夜が明けた。\n　姉ががいた。\n");
+    expect(text).toBe(before);
+  });
+
+  test("穴1'：写しが本当の行より上にあっても、先に当てた直しで原文が消えたなら当てない", async () => {
+    const gagaAt4: Finding = { ...typoGaga, hintLine: 4 };
+    const before = await acceptAfter(
+      "// a\n// b\n　姉ががいた。\n　姉ががそう言った。\n",
+      [shortGaga("p1", "姉", "兄")],
+      ["p1"],
+      [gagaAt4],
+      gagaAt4.id
+    );
+    expect(before).toBe("// a\n// b\n　姉ががいた。\n　姉がそう言った。\n");
+    expect(text).toBe(before);
+  });
+
+  test("穴2：ずれた行で提案を採ったあと、重なる2件目の提案を別の行の同じ句へ当てない", async () => {
+    const work = newWork();
+    await seed(work, [], [withLineText(editorProposal("p1", "姉", "兄")), shortGaga("p2", "がが", "が")]);
+    await openMemo(work);
+    await replaceText(work, "// TODO\n　姉ががそう言った。\n　夜が明けた。\n　姉ががいた。\n");
+    await pressAccept("p1");
+    expect(text).toBe("// TODO\n　兄ががそう言った。\n　夜が明けた。\n　姉ががいた。\n");
+    await pressAccept("p2");
+    expect(text).toBe("// TODO\n　兄ががそう言った。\n　夜が明けた。\n　姉ががいた。\n");
+  });
+
+  test("穴3：メモの行を足し、本当の行を手で直したあと、下の写しへ当てない", async () => {
+    const body = "// TODO\n　姉がそう言った。\n　夜が明けた。\n　姉ががいた。\n";
+    await acceptAfter(body, [shortGaga("p1", "姉", "兄")], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("穴4：行を消して上へずれたときは、写しへ当てない", async () => {
+    const body = "　姉がそう言った。\n　夜が明けた。\n　姉ががいた。\n";
+    await acceptAfter(body, [{ ...shortGaga("p1", "姉", "兄"), line: 2 }], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("穴5：メモの行が無いのに同じ文が別の行にあるときは、ずれとみない（提案の行を書き換えた形）", async () => {
+    const body = `　彼女は黙った。\n　夜が明けた。\n${LINE}\n`;
+    await acceptAfter(body, [withLineText(editorProposal("p1", "姉", "兄"))], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("穴6：メモの行に引いた原文は、当てる所に数えない", async () => {
+    const body = `// TODO\n// 「${LINE}」の呼び方を確かめる\n　姉がそう言った。\n　夜が明けた。\n`;
+    await acceptAfter(body, [withLineText(editorProposal("p1", "姉", "兄"))], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("メモの行の数より大きくずれていれば、ずれとみない", async () => {
+    const body = `// TODO\n　朝。\n　昼。\n${LINE}\n`;
+    await acceptAfter(body, [withLineText(editorProposal("p1", "姉", "兄"))], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("穴A：前からあるメモが上にあり、提案の行を手で直したあと、すぐ下の写しへ当てない", async () => {
+    const body = "// 前からのメモ\n　姉がそう言った。\n　姉ががいた。\n";
+    await acceptAfter(body, [{ ...shortGaga("p1", "姉", "兄"), line: 2 }], ["p1"]);
+    expect(text).toBe(body);
+  });
+
+  test("穴C：1字の原文で、提案の行を手で直したあと、別の行の同じ字へ当てない", async () => {
+    const body = "// メモ\n　兄が来た。\n　あれは姉だ。\n";
+    await acceptAfter(
+      body,
+      [withLineText({ ...editorProposal("p1", "姉", "妹"), line: 2, original: "姉" }, "　姉が来た。")],
+      ["p1"]
+    );
+    expect(text).toBe(body);
+  });
+
+  test("組6：提案の行を手で直したあと、同じ文が別の行に残っていても、そちらを書き換えない", async () => {
+    const edited = `　姉はそう言った。\n　夜が明けた。\n${LINE}\n`;
+    await acceptAfter(edited, [withLineText(editorProposal("p1", "姉", "兄"))], ["p1"]);
+    expect(text).toBe(edited);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("組6：同じ行の AI の指摘を直したあと（起動し直して控えが無い）、別の行の同じ文へ提案を当てない", async () => {
+    const fixedBefore = `　姉がそう言った。\n　夜が明けた。\n${LINE}\n`;
+    await acceptAfter(fixedBefore, [withLineText(editorProposal("p1", "姉", "兄"))], ["p1"]);
+    expect(text).toBe(fixedBefore);
   });
 });
 
