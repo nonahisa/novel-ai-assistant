@@ -15,7 +15,7 @@ CLAUDE.md（プロジェクト指示）を前提として読み込んでいる�
 1. **既存ファイルは上書きできない。** `atomicWrite.ts` の `replaceGuarded` は必ず失敗する。既存レコードの書き換えは「退避 → 新規作成」で、人物なら `CharacterStore.saveOrUpdate()`、本文なら `writeTextFilePreservingFormat` を必ず通す
 2. **`path` を直接importしない。** `import * as path from "../core/paths"` を使う（ブラウザ版で壊れる）。`vscode.Uri.file()` も直接呼ばず `paths.toUri()` を使う
 3. **不具合修正は、先に再現テストを書く。** 落ちることを確かめてから直す
-4. **文字列リテラルに生の制御文字を置かない。** 区切りのNULは `\u0000` とエスケープで書く（生のまま置くとgit/grepがバイナリ扱いする。`test/unit/cross/sourceHygiene.test.ts` が落ちる）
+4. **文字列リテラルに生の制御文字を置かない。** 区切りの NUL を文字列に書かない。鍵を作るなら `JSON.stringify([a, b])`、どうしても要るなら `String.fromCharCode(0)` のようにコードで作る（スキル `shell-safety`。Edit/Write でエスケープを書いても生の NUL が入った。生の NUL があると git/grep がバイナリ扱いし、`test/unit/cross/sourceHygiene.test.ts` が落ちる）
 
 ## 作業の進め方
 

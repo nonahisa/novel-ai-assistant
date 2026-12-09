@@ -79,6 +79,11 @@ export interface PlacedProposal {
   reason: string;
   /** 直した案が空＝意見だけ（［読んだ］で片づける。本文は変えない） */
   opinionOnly: boolean;
+  /**
+   * 提案を出した時刻（台帳の `time`）。採るとき、これより前に当てた同じ行の直しは
+   * たどらない（設計書6.96.5。`LineEditJournal.carry` の `since`）
+   */
+  time?: string;
 }
 
 /** 校正・メモパネルで、編集者の提案に付ける種類の名前（札と絞り込みの言葉） */
