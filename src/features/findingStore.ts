@@ -11,6 +11,7 @@ import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import {
   FINDINGS_FILE_NAME,
   expiredFindingIds,
+  latestFindingDecisions,
   parseFindingLines,
   resolveFindings,
   type Finding,
@@ -106,6 +107,24 @@ export class FindingStore {
       // 無い・読めないなら「まだ何も残っていない」。検知そのものは動く
       return [];
     }
+  }
+
+  /**
+   * 最後の判断が「退けた」（`dismissed`）の番号（設計書6.88.8）。
+   *
+   * **指摘の行が無い判断も入れる**（`latestFindingDecisions`）。最後に
+   * 「採った」「戻した」が来たものは入れない——作者の最後の判断に従う。
+   *
+   * **日付では絞らない。** 校正・メモパネルは、検知し直して指摘の行が
+   * 新しくなっても判断の行が残る限り隠し続ける。判断が効かなくなるのは、
+   * 作者が「期限切れ指摘消去」を押して判断の行ごと消えたときだけで、それに揃える。
+   */
+  async dismissedIds(): Promise<Set<string>> {
+    const dismissed = new Set<string>();
+    for (const [id, decision] of latestFindingDecisions(await this.loadLines())) {
+      if (decision.status === "dismissed") dismissed.add(id);
+    }
+    return dismissed;
   }
 
   /**

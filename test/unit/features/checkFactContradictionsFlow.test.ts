@@ -7,6 +7,7 @@ let confirmAnswer: string | undefined = "実行";
 import { AIError } from "../../../src/ai/types";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
+import { factContradictionFindingId } from "../../../src/core/findingSource";
 
 /**
  * 矛盾検知（事実の照合。設計書6.88の第4段）を、入口から1回通す。
@@ -79,6 +80,18 @@ const state = vi.hoisted(() => ({
   verifyCalls: 0,
   /** 待ちに入った長さ（ミリ秒）。実際には待たない */
   sleeps: [] as number[],
+  /** 置き場（findings.jsonl）で最後の判断が「退けた」の番号 */
+  dismissed: [] as string[],
+}));
+
+// 置き場の読み書きは偽物。退けた番号の決め方そのものは `findingStore.test.ts` が見る
+vi.mock("../../../src/features/findingStore", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  FindingStore: class {
+    async dismissedIds() {
+      return new Set(state.dismissed);
+    }
+  },
 }));
 
 // 待ちは実際には待たない（長さだけ控える）。中止の信号はそのまま返す
@@ -353,6 +366,7 @@ beforeEach(() => {
   state.verifyRateLimitedCalls = 0;
   state.verifyCalls = 0;
   state.sleeps = [];
+  state.dismissed = [];
   state.extractResponse = TWO_FACTS;
   state.verifyResponse = JSON.stringify({
     verdict: "採用",
@@ -774,5 +788,69 @@ describe("判定のAIが取り出しと別のとき", () => {
     await checkFactContradictions(work, registry());
 
     expect(state.reached).toEqual([]);
+  });
+});
+
+/**
+ * 作者が退けた指摘を、次の実行で提案パネルへ並べ直さない（設計書6.88.8）。
+ *
+ * 校正・メモパネルは置き場（findings.jsonl）の判断を見て隠すが、提案パネルへ渡る道は
+ * 判断を見ていなかった。VS Code を開き直す・行がずれると画面の行の番号が変わり、
+ * 同じ指摘が未処理として並び直した（2つのパネルで「見送り済み」と「未処理」に食い違う）。
+ * **判定のAIへ送る前に落とす**——退けたものを確かめ直すのは、呼ぶだけ無駄で有料なら料金になる。
+ */
+describe("作者が退けた指摘", () => {
+  /** 3行目の黒髪の行。提案パネルが［無視］で書く番号と同じ式で作る */
+  const dismissedId = factContradictionFindingId(work.folderPath, {
+    filePath: "C:/works/w/003.txt",
+    line: 3,
+    excerpt: "黒髪が揺れた。",
+  })!;
+
+  test("再現：置き場で退けた番号の候補は、判定へ送らず提案パネルへも渡さない", async () => {
+    state.dismissed = [dismissedId];
+
+    const result = await checkFactContradictions(work, registry(), { skipDismissed: true });
+
+    expect(result?.issues).toEqual([]);
+    expect(state.verifyCalls).toBe(0);
+    // 候補が残らなければ、判定のAIは引かない
+    expect(state.features).toEqual(["factExtract"]);
+    // **黙って減らさない**。完了の知らせに出す件数を持ち帰る
+    expect(result?.dismissedSkipped).toBe(1);
+  });
+
+  test("行がずれても（番号に行は入らない）同じ指摘として抑える", async () => {
+    state.dismissed = [dismissedId];
+    // 1行目の前に1行足し、黒髪の行を4行目へずらす
+    state.source = ["前置きの行。", SOURCE].join("\n");
+    state.extractNeedles = [
+      { needle: "銀髪", value: "銀髪" },
+      { needle: "黒髪", value: "黒髪" },
+    ];
+
+    const result = await checkFactContradictions(work, registry(), { skipDismissed: true });
+
+    expect(result?.issues).toEqual([]);
+    expect(state.verifyCalls).toBe(0);
+    expect(result?.dismissedSkipped).toBe(1);
+  });
+
+  test("別の番号を退けていても、この指摘は出る", async () => {
+    state.dismissed = ["f-ほかの指摘"];
+
+    const result = await checkFactContradictions(work, registry(), { skipDismissed: true });
+
+    expect(result?.issues).toHaveLength(1);
+    expect(result?.dismissedSkipped).toBe(0);
+  });
+
+  test("提案パネルを通さない実行（外から頼む実行）では落とさない", async () => {
+    state.dismissed = [dismissedId];
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.issues).toHaveLength(1);
+    expect(result?.dismissedSkipped).toBe(0);
   });
 });
