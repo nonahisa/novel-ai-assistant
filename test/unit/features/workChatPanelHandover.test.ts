@@ -186,6 +186,23 @@ async function reopenLarge(h: Harness): Promise<Posted | undefined> {
   return received(h.large, "history")[0];
 }
 
+/**
+ * 問いを送り、答え（または失敗の赤字）が横のパネルへ届くまで待つ。
+ *
+ * 送ったあと1拍待つだけでは足りない。相談の道はよくある質問の束を動的に読み込む
+ * （`loadHelpData`。#122）ので、このファイルを単独で流すと、最初の問いでは読み込みに
+ * 何拍もかかり、答えが出る前に画面を開き直していた（全件の中ではほかのファイルが先に
+ * 読み込みを済ませるので通っていた。2026-12-09 母艦の配布の検査で見つかった）
+ */
+async function askAndSettle(h: Harness, question: string): Promise<void> {
+  const settled = () => received(h.side, "answer").length + received(h.side, "error").length;
+  const before = settled();
+  await h.side.send({ type: "ask", question });
+  await vi.waitFor(() => {
+    if (settled() <= before) throw new Error(`「${question}」の答えがまだ届いていません`);
+  });
+}
+
 /** 手で開け閉めできる返事（考えている途中を作る） */
 function deferred(): { reply: Reply; release: () => void } {
   let release: () => void = () => undefined;
@@ -208,7 +225,7 @@ beforeEach(() => {
 describe("後から開いた画面へ、最後の答えに付いていたものを送る", () => {
   test("選択肢が届く", async () => {
     const h = harness();
-    await h.side.send({ type: "ask", question: "この場面どう？" });
+    await askAndSettle(h, "この場面どう？");
 
     const history = await reopenLarge(h);
 
@@ -225,7 +242,7 @@ describe("後から開いた画面へ、最後の答えに付いていたもの�
     (h.panel as any).tourOffer = () => ({
       tour: { key: "proofread", title: "推敲を試す", steps: 3 },
     });
-    await h.side.send({ type: "ask", question: "推敲はどうやるの？" });
+    await askAndSettle(h, "推敲はどうやるの？");
 
     const history = await reopenLarge(h);
 
@@ -238,7 +255,7 @@ describe("後から開いた画面へ、最後の答えに付いていたもの�
     // 画面側は送った瞬間に古い選択肢を消している。移った先でだけ
     // 古いボタンが残ると、どの返事に対する選択なのか分からなくなる
     const h = harness();
-    await h.side.send({ type: "ask", question: "この場面どう？" });
+    await askAndSettle(h, "この場面どう？");
     const gate = deferred();
     h.state.reply = gate.reply;
     await h.side.send({ type: "ask", question: "推敲を試す" });
@@ -251,7 +268,7 @@ describe("後から開いた画面へ、最後の答えに付いていたもの�
 
   test("「最初から」のあとは何も送らない", async () => {
     const h = harness();
-    await h.side.send({ type: "ask", question: "この場面どう？" });
+    await askAndSettle(h, "この場面どう？");
     await h.side.send({ type: "clear" });
 
     expect(await reopenLarge(h)).toBeUndefined();
@@ -278,7 +295,10 @@ describe("考えている途中に開いた画面へ、待っている問いを�
     h.state.reply = gate.reply;
     await h.side.send({ type: "ask", question: "灯の年齢はどうしましょう" });
     gate.release();
-    await new Promise((resolve) => setTimeout(resolve, 0));
+    // 答えが届くまで待つ（1拍では、単独で流したときに届かないことがある。`askAndSettle`）
+    await vi.waitFor(() => {
+      if (received(h.side, "answer").length === 0) throw new Error("答えがまだ届いていません");
+    });
 
     const history = await reopenLarge(h);
 
@@ -293,7 +313,7 @@ describe("失敗の赤字も引き継ぐ", () => {
     h.state.reply = async () => {
       throw new Error("接続が切れました");
     };
-    await h.side.send({ type: "ask", question: "この場面どう？" });
+    await askAndSettle(h, "この場面どう？");
     expect(received(h.side, "error")).toHaveLength(1);
 
     const history = await reopenLarge(h);
@@ -311,9 +331,9 @@ describe("失敗の赤字も引き継ぐ", () => {
     h.state.reply = async () => {
       throw new Error("接続が切れました");
     };
-    await h.side.send({ type: "ask", question: "この場面どう？" });
+    await askAndSettle(h, "この場面どう？");
     h.state.reply = WITH_OPTIONS;
-    await h.side.send({ type: "ask", question: "もう一度" });
+    await askAndSettle(h, "もう一度");
 
     const history = await reopenLarge(h);
 

@@ -33,12 +33,26 @@ function isMissing(error: unknown): boolean {
 }
 
 /**
- * ファイルを読む。**無い（ENOENT）ときだけ**少し待って読み直す。
+ * 消している途中のファイルを開いたときの失敗か（Windows）。
+ *
+ * Windows では、ほかのプロセス（VS Code のファイルの見張りなど）が開いたままのファイルを消すと、
+ * 閉じられるまで「消している途中」になり、開こうとすると ENOENT ではなく EPERM が返る
+ * （ほかが書き込み中なら EBUSY）。待てば ENOENT になるか読めるので、「無い」と同じく待って
+ * 読み直す（2026-12-09、配布の検査の全件で plotRenamePending が承認待ちを読んで EPERM で落ちた。
+ * 単独では3回とも通った）
+ */
+function isBeingReplaced(error: unknown): boolean {
+  const code = (error as NodeJS.ErrnoException | undefined)?.code;
+  return process.platform === "win32" && (code === "EPERM" || code === "EBUSY");
+}
+
+/**
+ * ファイルを読む。**無い（ENOENT）・消している途中（Windows の EPERM・EBUSY）のときだけ**少し待って読み直す。
  *
  * 製品の書き戻しは「退避 → 削除 → 作り直し」なので、一瞬ファイルが無い。その瞬間に当たると
  * `readFile` が投げ、`waitUntil` の中ならそのまま落ちる。期限を過ぎても無ければ、最後の例外を
  * そのまま投げる——`""` を返して黙ると、「変わらない」「無い」の確かめが偽の成功になる。
- * ほかの例外（権限など）は待たずに投げる
+ * Windows の「消している途中」（EPERM・EBUSY。`isBeingReplaced`）も同じく待つ。ほかの例外（権限など）は待たずに投げる
  */
 export async function readFileWhenPresent(file: string, timeoutMs = PRESENT_TIMEOUT_MS): Promise<string> {
   const deadline = Date.now() + timeoutMs;
@@ -46,7 +60,7 @@ export async function readFileWhenPresent(file: string, timeoutMs = PRESENT_TIME
     try {
       return await readFile(file, "utf8");
     } catch (error) {
-      if (!isMissing(error) || Date.now() > deadline) throw error;
+      if (!(isMissing(error) || isBeingReplaced(error)) || Date.now() > deadline) throw error;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
@@ -64,7 +78,7 @@ export async function readJsonWhenPresent<T>(file: string, timeoutMs = PRESENT_T
     try {
       return JSON.parse(await readFile(file, "utf8")) as T;
     } catch (error) {
-      if (!(isMissing(error) || error instanceof SyntaxError) || Date.now() > deadline) throw error;
+      if (!(isMissing(error) || isBeingReplaced(error) || error instanceof SyntaxError) || Date.now() > deadline) throw error;
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
   }
