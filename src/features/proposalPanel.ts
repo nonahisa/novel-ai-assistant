@@ -121,6 +121,8 @@ import type { NotationAdviceGroup } from "../prompts/notationAdvice";
 import { locateAppliedSuggestion } from "../core/proposalUndo";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
+import { readMemoMarkers } from "../core/memoMarkerStore";
+import { bodyLinesAbove } from "../core/proposalLineShift";
 import { revealTextLocation } from "./revealLocation";
 import { columnOfWebviewPanel } from "./editorColumn";
 import { whenNoticePicked } from "../views/notify";
@@ -5144,7 +5146,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       path.relative(work.folderPath, item.filePath)
     );
     const proposer = (await tryGitUserName(work.folderPath)) ?? "";
-    const lineText = await savedLineText(item.filePath, item.line, item.original);
+    const saved = await savedLineOf(work, item.filePath, item.line, item.original);
 
     try {
       await new ProposalStore(work).propose([
@@ -5159,7 +5161,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           suggestion: item.suggestion,
           reason: item.reason,
           category: this.category,
-          ...(lineText !== undefined ? { lineText } : {}),
+          ...saved,
         },
       ]);
     } catch (error) {
@@ -5432,23 +5434,31 @@ function id2(item: ProposalViewItem): string {
 }
 
 /**
- * 提案として置くときの、保存してある本文のその行（台帳の `lineText`。設計書6.96.5）。
+ * 提案として置くときの、保存してある本文のその行（台帳の `lineText`）と、その行より上の
+ * メモでない行の数（`bodyLine`。その作品のメモの印で数える）。設計書6.96.5。
  *
- * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは持たせない——違う文を
- * 持たせると、採る側がその文の行を探しに行く。持たせなければ今までどおり行番号で照らす
+ * 読めない・その行に原文が無い（検知のあとで本文が変わった）ときは、どちらも持たせない——違う文を
+ * 持たせると、採る側がその文の行を探しに行く。メモの印が読めないときは `bodyLine` だけ持たせない
+ * （採る側は移さない）。持たせなければ今までどおり行番号で照らす
  */
-async function savedLineText(
+async function savedLineOf(
+  work: WorkEntry,
   filePath: string,
   line: number,
   original: string
-): Promise<string | undefined> {
+): Promise<{ lineText?: string; bodyLine?: number }> {
+  let text: string;
   try {
-    const lineText = (await readTextFile(filePath)).text.split("\n")[line - 1];
-    return lineText !== undefined && original !== "" && lineText.includes(original)
-      ? lineText
-      : undefined;
+    text = (await readTextFile(filePath)).text;
   } catch {
-    return undefined;
+    return {};
+  }
+  const lineText = text.split("\n")[line - 1];
+  if (lineText === undefined || original === "" || !lineText.includes(original)) return {};
+  try {
+    return { lineText, bodyLine: bodyLinesAbove(text, line, await readMemoMarkers(work)) };
+  } catch {
+    return { lineText };
   }
 }
 

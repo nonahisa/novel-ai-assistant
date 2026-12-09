@@ -1,7 +1,8 @@
-import type {
-  Proposal,
-  ProposalDecision,
-  ProposalLine,
+import {
+  isBodyLineCount,
+  type Proposal,
+  type ProposalDecision,
+  type ProposalLine,
 } from "../models/proposal";
 import { stringOrEmpty } from "./stringOrEmpty";
 
@@ -74,8 +75,13 @@ function toLine(value: unknown): ProposalLine | undefined {
       reason: stringOrEmpty(record.reason),
       category: stringOrEmpty(record.category),
       // 届いたときの行の文（1.15.7〜）。文字列のときだけ読む——無い・形の違う行は今までどおり
-      // 台帳の行番号だけで照らす（行の文で探さない側に倒す）
-      ...(typeof record.lineText === "string" ? { lineText: record.lineText } : {}),
+      // 台帳の行番号だけで照らす（行の文で探さない側に倒す）。行末の CR は外す（ほかの書き手・
+      // 手で書いた台帳で CRLF の行が入っても、LF で区切った本文の行と一致させるため）
+      ...(typeof record.lineText === "string"
+        ? { lineText: record.lineText.replace(/\r$/, "") }
+        : {}),
+      // 届いたときの、提案の行より上のメモでない行の数。0以上の整数のときだけ読む
+      ...(isBodyLineCount(record.bodyLine) ? { bodyLine: record.bodyLine } : {}),
     };
   }
 

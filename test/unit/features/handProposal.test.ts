@@ -33,6 +33,9 @@ vi.mock("../../../src/views/notify", () => ({
 
 // **本文の書き込みは `writeTextFilePreservingFormat` だけを通る**（実装ルール1）。
 // この機能では1回も呼ばれないことを、このモックで確かめる
+// 作品の設定ファイルを読まずに既定のメモの印で数える（台帳の bodyLine。設計書6.96.5）
+vi.mock("../../../src/core/memoMarkerStore", () => import("../support/memoMarkerStoreStub"));
+
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
     text: diskText,
@@ -140,6 +143,8 @@ describe("編集者の手書きの直しは、本文を書き換えず提案と�
     });
     // 届いたときの行の文（保存してある本文のその行）を持たせる。行がずれたとき採る側がその行を探す（6.96.5）
     expect(proposal.lineText).toBe(body.split("\n")[0]);
+    // 提案の行（1行目）より上のメモでない行の数
+    expect(proposal.bodyLine).toBe(0);
   });
 
   test("修正案を空にすると、意見だけの提案になる", async () => {

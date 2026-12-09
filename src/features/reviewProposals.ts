@@ -356,6 +356,7 @@ export async function loadEditorProposalsForMemo(
     time: view.time,
     // 採るときに行のずれを探す手がかり（6.96.5）。古い台帳の行には無い
     ...(view.lineText !== undefined ? { lineText: view.lineText } : {}),
+    ...(view.bodyLine !== undefined ? { bodyLine: view.bodyLine } : {}),
   }));
 }
 
@@ -384,7 +385,7 @@ export async function decideEditorProposal(
   work: WorkEntry,
   proposal: Pick<
     PlacedProposal,
-    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText"
+    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine"
   >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
@@ -730,6 +731,8 @@ export async function acceptProposal(
     time?: string;
     /** 届いたときの行の文（台帳の `lineText`）。あれば行のずれを探す（6.96.5） */
     lineText?: string;
+    /** 届いたときの、提案の行より上のメモでない行の数（台帳の `bodyLine`）。移す先を決める（6.96.5） */
+    bodyLine?: number;
   }
 ): Promise<{ ok: boolean; reason?: string }> {
   /*
@@ -882,7 +885,7 @@ async function lookupProposalLine(
   work: WorkEntry,
   absolute: string,
   text: string,
-  proposal: { line: number; original: string; lineText?: string; time?: string }
+  proposal: { line: number; original: string; lineText?: string; bodyLine?: number; time?: string }
 ): Promise<ProposalLineLookup> {
   if (!proposalLineChanged(text, proposal)) return { kind: "asIs" };
   let markers;

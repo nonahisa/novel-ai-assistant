@@ -58,6 +58,14 @@ export interface Proposal {
    * それより前の台帳の行と、置いた側で読めなかった行には無い（今までどおり `line` で照らす）
    */
   lineText?: string;
+  /**
+   * 届いたとき、提案の行より上にあった「メモでない行」の数（0以上の整数。1.15.7〜）。
+   *
+   * メモの行を足し消ししても変わらず、本文の行を足し消しすると変わる。採るときは、行の文
+   * （`lineText`）と同じで、上のメモでない行の数がこれと同じ行へだけ移す（設計書6.96.5）。
+   * 数えるメモの印は、置く側も採る側もその作品の印。無い提案は移さない
+   */
+  bodyLine?: number;
 }
 
 /**
@@ -261,6 +269,11 @@ export function isOpinionOnly(proposal: { suggestion: string }): boolean {
   return proposal.suggestion === "";
 }
 
+/** 台帳の `bodyLine` として読める値か（0以上の整数だけ。ほかは持たせない・読まない） */
+export function isBodyLineCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 /** 提案が本文のどこを指すか。採る側と置く側で同じ照らし方を使う */
 export type ProposalLocation =
   | { kind: "found"; at: number }
@@ -391,6 +404,8 @@ export function buildHandProposal(input: {
    * 今までどおり無しで組み立てる
    */
   lineText?: string;
+  /** 置く直前のファイルで、その行より上のメモでない行の数（`Proposal.bodyLine`）。無ければ持たせない */
+  bodyLine?: number;
 }): { ok: true; proposal: Proposal } | { ok: false; reason: string } {
   const suggestion = handSuggestionOf(input.suggestion, input.target);
   const reason = input.reason.trim();
@@ -419,6 +434,7 @@ export function buildHandProposal(input: {
       reason,
       category: input.category,
       ...(input.lineText !== undefined ? { lineText: input.lineText.replace(/\r$/, "") } : {}),
+      ...(isBodyLineCount(input.bodyLine) ? { bodyLine: input.bodyLine } : {}),
     },
   };
 }

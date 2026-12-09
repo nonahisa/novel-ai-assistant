@@ -89,6 +89,8 @@ export interface PlacedProposal {
    * 行のずれを探す手がかりにする（設計書6.96.5）。古い台帳の行には無い
    */
   lineText?: string;
+  /** 届いたときの、提案の行より上のメモでない行の数（台帳の `bodyLine`）。`lineText` と一緒に渡す */
+  bodyLine?: number;
 }
 
 /** 校正・メモパネルで、編集者の提案に付ける種類の名前（札と絞り込みの言葉） */

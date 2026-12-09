@@ -67,6 +67,9 @@ vi.mock("vscode", () => {
 
 // **本文の書き込みは `writeTextFilePreservingFormat` だけを通る**（規則1）。
 // 編集者モードでは1回も呼ばれないことを、このモックで確かめる
+// 作品の設定ファイルを読まずに既定のメモの印で数える（台帳の bodyLine。設計書6.96.5）
+vi.mock("../../../src/core/memoMarkerStore", () => import("../support/memoMarkerStoreStub"));
+
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
     text,
@@ -199,6 +202,7 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(saved).toContain(typo.suggestion);
     // 届いたときの行の文（保存してある本文のその行）を持たせる（設計書6.96.5。1.15.7〜）
     expect(JSON.parse(saved.trim().split("\n")[0]).lineText).toBe(line);
+    expect(JSON.parse(saved.trim().split("\n")[0]).bodyLine).toBe(0);
 
     // 画面上も「適用済み」ではなく「提案として送った」旨になる
     expect(firstItem(panel).status).toBe("applied");
@@ -208,5 +212,20 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(edits).toHaveLength(1);
     expect(edits[0].actor).toBe("editor");
     expect(edits[0].action).toContain("提案した");
+  });
+
+  test("保存してある本文のその行に原文が無ければ（検知のあとで変わった）、行の文も上の行の数も持たせない", async () => {
+    const panel = panelWithItem();
+    // 検知のあとで作者が1行目を書き換えた（「彼は走つた。」が無い）
+    text = "　彼女が歩いた。\n　夜が明けた。\n";
+
+    await press(panel, "apply");
+
+    const written = [...files.entries()].find(([path]) => path.endsWith("proposals.jsonl"));
+    expect(written).toBeDefined();
+    const row = JSON.parse(new TextDecoder().decode(written![1]).trim().split("\n")[0]);
+    expect(row.kind).toBe("proposal");
+    expect(row).not.toHaveProperty("lineText");
+    expect(row).not.toHaveProperty("bodyLine");
   });
 });

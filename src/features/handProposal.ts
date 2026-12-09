@@ -22,6 +22,8 @@ import { notifyDone } from "../views/notify";
 import { askText } from "../views/dialogs";
 import { useLogFile } from "../core/logger";
 import { keysForHost } from "../core/keyLabels";
+import { readMemoMarkers } from "../core/memoMarkerStore";
+import { bodyLinesAbove } from "../core/proposalLineShift";
 
 /**
  * 編集部が自分の言葉で直しを書き、提案として置く（設計書5.6.1.1。作者の指示
@@ -193,6 +195,7 @@ export async function proposeByHand(
     time: new Date().toISOString(),
     category: handProposalCategory(kind),
     lineText: saved.text.split("\n")[line - 1],
+    bodyLine: await bodyLineOf(work, saved.text, line),
   });
   if (!built.ok) {
     void vscode.window.showWarningMessage(built.reason);
@@ -232,6 +235,25 @@ export async function proposeByHand(
     `${path.basename(filePath)} ${line}行目に提案を置きました。「校閲終了・返却」で作者へ届きます。`
   );
   return true;
+}
+
+/**
+ * 置く本文で、提案の行より上のメモでない行の数（台帳の `bodyLine`。設計書6.96.5）。
+ *
+ * 採る側と同じく、その作品のメモの印で数える。印が読めない（作品の設定が壊れている）ときは
+ * 持たせない——違う印で数えた数を持たせると、採る側が別の行へ移しうる。持たせなければ
+ * 採る側は移さない（断るか、今までどおり提案の行で照らす）
+ */
+async function bodyLineOf(
+  work: WorkEntry,
+  text: string,
+  line: number
+): Promise<number | undefined> {
+  try {
+    return bodyLinesAbove(text, line, await readMemoMarkers(work));
+  } catch {
+    return undefined;
+  }
 }
 
 /**

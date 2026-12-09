@@ -107,6 +107,17 @@ describe("手書きの提案を組み立てる", () => {
     expect(withLine.proposal.id).toBe(plain.proposal.id);
   });
 
+  test("上のメモでない行の数は0以上の整数のときだけ持たせ、番号は変えない", () => {
+    const plain = buildHandProposal({ ...base, suggestion: "走った", reason: "促音" });
+    const counted = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLine: 0 });
+    const bad = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLine: -1 });
+    expect(plain.ok && counted.ok && bad.ok).toBe(true);
+    if (!plain.ok || !counted.ok || !bad.ok) return;
+    expect(counted.proposal.bodyLine).toBe(0);
+    expect(counted.proposal.id).toBe(plain.proposal.id);
+    expect(bad.proposal).not.toHaveProperty("bodyLine");
+  });
+
   test("直した案も意見も無いものは置かない", () => {
     expect(buildHandProposal({ ...base, suggestion: "", reason: "　" }).ok).toBe(false);
   });

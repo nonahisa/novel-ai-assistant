@@ -72,6 +72,33 @@ describe("提案の台帳の行", () => {
     expect(parseProposalLines(text)).toEqual([{ kind: "proposal", ...withLine }]);
   });
 
+  test("lineText の行末の CR は読むときに外す（ほかの書き手・手で書いた台帳）", () => {
+    const [read] = parseProposalLines(
+      '{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x","lineText":"　x。\\r"}\n'
+    );
+    expect(read).toMatchObject({ lineText: "　x。" });
+  });
+
+  test("bodyLine は0以上の整数のときだけ読む", () => {
+    const of = (value: string) =>
+      parseProposalLines(
+        `{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x","bodyLine":${value}}\n`
+      )[0];
+    expect(of("0")).toMatchObject({ bodyLine: 0 });
+    expect(of("3")).toMatchObject({ bodyLine: 3 });
+    for (const bad of ["-1", "1.5", "\"2\"", "null"]) {
+      expect(of(bad)).toMatchObject({ id: "p1" });
+      expect(of(bad)).not.toHaveProperty("bodyLine");
+    }
+  });
+
+  test("bodyLine は lineText のあとに書かれ、読むとそのまま戻る", () => {
+    const withBody = { ...proposal, lineText: "　彼は走った。", bodyLine: 2 };
+    const text = jsonlText(proposalLinesOf([withBody]));
+    expect(text.endsWith(',"lineText":"　彼は走った。","bodyLine":2}\n')).toBe(true);
+    expect(parseProposalLines(text)).toEqual([{ kind: "proposal", ...withBody }]);
+  });
+
   test("lineText の無い古い行は欄なしで読み、文字列でない lineText は捨てる（行は残す）", () => {
     const [old] = parseProposalLines(
       '{"kind":"proposal","id":"p1","file":"a.md","line":2,"original":"x","target":"x"}\n'
