@@ -1,6 +1,7 @@
 import * as path from "./pathText";
 import { parseEpisodeFileName } from "./episodeParser";
 import { normalizeEpisodePath } from "../models/chapter";
+import { isPreviousVersionsPath } from "./previousVersions";
 
 /**
  * 製品の外で話の名前が変わったときに、パスで話を指す4つの台帳（章立て・本の設計図・
@@ -45,6 +46,8 @@ export function isEpisodeBodyRelPath(rel: string, settingsRel?: string): boolean
   if (!MANUSCRIPT_EXTENSIONS.has(path.extname(normalized).toLowerCase())) return false;
   const segments = normalized.split("/");
   if (segments.some((segment) => NON_MANUSCRIPT_SEGMENTS.has(segment))) return false;
+  // 変換前の写し（設計書6.70.4）は話ではない。台帳をそちらへ向けない
+  if (isPreviousVersionsPath(normalized)) return false;
   const settings = settingsRel === undefined ? "" : normalizeEpisodePath(settingsRel);
   if (settings && settings !== "." && isUnder(settings, normalized)) return false;
   return true;

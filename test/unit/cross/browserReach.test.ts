@@ -153,6 +153,8 @@ const BROWSER_USABLE_DYNAMIC_ENTRIES = [
   "features/manuscriptImport.ts",
   // 「バックアップから取り込む」。同じく［次の話として足す］をブラウザ版でも並べる
   "features/manuscriptBackupImport.ts",
+  // 台本の書式への変換（設計書6.70.4）。差分の画面も選ぶ窓もブラウザ版にあるので隠さない
+  "features/scriptConvert.ts",
 ];
 
 describe("ブラウザでも押せる動的 import の入口が、Node専用へ届かない", () => {

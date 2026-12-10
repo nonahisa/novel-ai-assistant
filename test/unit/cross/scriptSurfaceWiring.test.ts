@@ -46,4 +46,21 @@ describe("脚本の面の配線", () => {
     expect(route).toContain("answerScriptSurface(message");
     expect(route).toContain("this.characterNamesOf(document)");
   });
+
+  test("［台本の書式への変換］は台本の作品の脚本の面にだけ出し、打った字が原稿に入ってから始める（設計書6.70.4）", () => {
+    const editor = read("src/features/manuscriptEditor.ts");
+    expect(editor).toContain(
+      '...(scriptSurface && kind === "script" && !isEditorMode() ? { scriptConvert: true } : {})'
+    );
+    const route = body(editor, 'case "scriptConvert":', 700);
+    expect(route).toContain("if (!scriptSurface) break;");
+    expect(route.indexOf("toLf(document.getText()) !== message.text")).toBeGreaterThan(0);
+    expect(route.indexOf("convertToScriptFormat?.(")).toBeGreaterThan(
+      route.indexOf("toLf(document.getText()) !== message.text")
+    );
+    // 作品一覧の右クリックと同じ命令を通す（種類の関門・二重起動の止めが同じように効く）
+    const wiring = body(read("src/extension.ts"), "convertToScriptFormat: async (filePath) => {", 400);
+    expect(wiring).toContain("manuscriptNodeFor(command, filePath)");
+    expect(wiring).toContain("executeCommand(command, node)");
+  });
 });

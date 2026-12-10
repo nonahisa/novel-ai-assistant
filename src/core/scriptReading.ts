@@ -50,6 +50,14 @@ export interface ScriptLineReading {
   cue?: boolean;
   /** 迷い（順10）のときだけ：直前の話し手。作者が選ぶ候補になる */
   candidateRoles?: string[];
+  /**
+   * **画面ではこの読みで組むが、原稿を書き直すには手がかりが足りない**ときの理由（設計書6.70.4）。
+   *
+   * 画面の組みは外れても本文が変わらないので、組めるものは組む。書き直しは外れると原稿が変わるので、
+   * 変換の側（`scriptConvert.ts`）はこの印のある行を迷いとして扱う。ここで迷いにすると、人物の
+   * 資料の無い台本の「通行人A：「…」」から色・揃え・場面の札が消える（2026-12-10 のレビュー）。
+   */
+  hold?: string;
 }
 
 export interface ScriptReadContext {
@@ -57,31 +65,51 @@ export interface ScriptReadContext {
   roles: ReadonlySet<string>;
   /** 直前の話し手（順10の候補） */
   previousSpeaker?: string;
+  /**
+   * 設定資料の人物だけ（`roles` から、本文で見つけた役名を除いたもの）。音・転換の語と同じ名前の
+   * 人物（「M」など）がいるかを決める。本文の「ＳＥ「雷」」を人物の証拠にしないため、分けて持つ
+   */
+  people?: ReadonlySet<string>;
 }
 
 /** 時刻・時間帯の語。柱の `場所（夜）` の形を見分ける */
 const TIME_WORDS =
-  "朝|昼|夕|夕方|夜|深夜|早朝|明け方|午前|午後|同日|翌日|翌朝|数日後|日中|夜明け|真夜中";
+  "朝|昼|夕|夕方|夕暮れ|夜|深夜|早朝|明け方|午前|午後|同日|翌日|翌朝|数日後|日中|夜明け|真夜中";
 
 /**
- * 音・転換の頭の語。**後ろが空白・括弧・「・行末のときだけ**当てる
+ * 音・転換の頭の語。**後ろが空白・括弧・「・：・行末のときだけ**当てる
  * （`SEきり` のような語の一部を拾わない）。`×　×　×` は別の形で見る。
  */
 const CUE_WORD =
   "(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM|Ｆ・Ｉ|Ｆ・Ｏ|F\\.I|F\\.O|Ｏ・Ｌ|O\\.L|インサート|字幕|テロップ)";
-const CUE_HEAD = new RegExp(`^${CUE_WORD}(?=[\\s\\u3000（(「]|$)`);
+const CUE_HEAD = new RegExp(`^${CUE_WORD}(?=[\\s\\u3000（(「：:]|$)`);
 const CUE_BATSU = /^×[\s　]*×[\s　]*×/;
+/** `ＳＥ：「ゴロゴロ」`。順5の形（役名「ＳＥ：」の台詞）にも当たるので、先に音・転換と決める */
+const CUE_COLON = new RegExp(`^${CUE_WORD}[：:]`);
 
 const RE = {
   memo: /^(\/\/|／／)/,
   // ○ と見分けにくい字（〇 U+3007 は順3で柱の確かな形として拾っている）
   hashiraLookalike: /^[◯◎●⚪⭕]/,
-  halfIndent: /^[ \t]+\S/,
+  // 半角の空白で始まる字下げ（後ろに全角の空白が続くものも）
+  halfIndent: /^[ \t][\s　]*\S/,
   serifuHead: /^([^\s「」]{1,12})「/,
   // 役名の側に地の文らしさがある（読点・句点、または助詞で終わる）
   roleLooksProse: /[、。]|[はがもをにでと]$/,
   colonLine: /^([^\s「」：:、。]{1,12})[：:][ \t　]*(.+)$/,
   timeParen: new RegExp(`^(.{1,30})[（(](?:${TIME_WORDS})[）)]\\s*$`),
+  // `駅前・夜` のように、時間の語で終わる形だけ（`太郎・花子` は拾わない）
+  timeTail: new RegExp(`^[^「」、。]{1,30}・(?:${TIME_WORDS})\\s*$`),
+  // 行ぜんたいが1組のかっこで、中が動きの文（読点か句点がある。`（太郎、立つ）`）。
+  // `（1）`・`（了）`・`（つづく）` のような短い札と、`（メモ：…）` は拾わない
+  parenAction: /^[（(](?=[^）)]*[、。])[^（）()「」：:]+[）)]$/,
+  // `太郎：「行こう」`。`題名：「…」`・`注意：「…」` とも同じ形なので、作品の人物の名前でなければ
+  // 書き直さない（`hold`）
+  colonQuote: /^([^\s「」：:、。]{1,12})[：:][ \t　]*(「.*)$/,
+  // `太郎　「行こう」`。空白だけでは地の文もありうるので、作品の人物の名前のときだけ
+  spacedQuote: /^([^\s「」：:、。]{1,12})[ \t　]+(「.*)$/,
+  // 「：」か「「」の前の名前
+  speakerHead: /^([^\s「」：:、。]{1,12})(?:[：:]|[ \t　]*「)/,
   sceneNumber: /^(?:シーン|Ｓ|S|＃|#)\s*[0-9０-９]+/,
   // 「…」のあとに地の文が続く
   tailAfterQuote: /」[^」]+$/,
@@ -114,6 +142,66 @@ function roleLooksLikeProse(role: string): boolean {
 }
 
 /**
+ * 音・転換の行か。**設定資料に同じ名前の人物がいれば、「M：…」「M「…」」は人物の台詞のほうを採る**
+ */
+function isCueLine(line: string, ctx: ScriptReadContext): boolean {
+  if (!isScriptCueText(line)) return false;
+  const name = RE.speakerHead.exec(line)?.[1];
+  return !(name && ctx.people?.has(normalizeScriptRole(name)));
+}
+
+const UNKNOWN_NAME = "「名前：」の形だが、作品の人物にいない名前";
+
+/** 「名前：」の形だが、作品の人物にも本文の確かな役名にもいない（順9'） */
+function unknownName(): ScriptLineReading {
+  return { kind: "unsure", confidence: "unsure", rule: 9, reason: UNKNOWN_NAME };
+}
+
+/** 半角の空白で始まる字下げを外す。続く全角の空白も外す（残すと、全角の字下げが二重になる） */
+function stripHalfIndent(line: string): string {
+  return line.replace(/^[\s　]+/, "");
+}
+
+/**
+ * 役名と「「」のあいだに「：」や空白がある台詞（順9）。`太郎：「行こう」` は、役名を「太郎：」と
+ * 読めば確かな台詞の形（順5）にも当たるので、**順3〜5より先に見る**。
+ */
+function readJointedQuote(line: string, ctx: ScriptReadContext): ScriptLineReading | undefined {
+  const colon = RE.colonQuote.exec(line);
+  const found = colon ?? RE.spacedQuote.exec(line);
+  if (!found) {
+    // `太郎：彼は「行こう」って`。中の「「」までを役名と読まれる前に、作品の人物の「名前：」を当てる
+    const named = line.includes("「") ? RE.colonLine.exec(line) : null;
+    const speaker = named && normalizeScriptRole(named[1]);
+    if (!named || !speaker || !ctx.roles.has(speaker)) return undefined;
+    return { kind: "serifu", confidence: "candidate", rule: 9, role: speaker, rewritten: `${named[1]}「${named[2]}」` };
+  }
+  const role = normalizeScriptRole(found[1]);
+  // 音・転換の語（`ＳＥ：「…」`）は順8に任せる。「」のあとに地の文が続く行は決めない
+  if (isCueLine(line, ctx)) return undefined;
+  if (!colon && !ctx.roles.has(role)) return undefined;
+  if (RE.tailAfterQuote.test(line)) {
+    return {
+      kind: "unsure",
+      confidence: "unsure",
+      rule: 9,
+      reason: "台詞の形だが、「」のあとに文が続いている",
+    };
+  }
+  if (!ctx.roles.has(role)) {
+    // `title: 「夜」` のように空白を挟むものは、台詞の形（順5）に当たらない
+    if (/[：:][\s　]/.test(line)) return unknownName();
+    return { kind: "serifu", confidence: "sure", rule: 5, role, hold: UNKNOWN_NAME };
+  }
+  return { kind: "serifu", confidence: "candidate", rule: 9, role, rewritten: found[1] + found[2] };
+}
+
+/** 音・転換（順8）の候補。頭に全角の字下げを付ける */
+function cueCandidate(line: string): ScriptLineReading {
+  return { kind: "togaki", confidence: "candidate", rule: 8, rewritten: "　" + line, cue: true };
+}
+
+/**
  * 1行を読む。**表の順1〜14をこの順に当てる**。
  *
  * 確かな台詞（順5）の話し手は `role` に入れて返す。呼び出し側（`readScriptText`）は
@@ -132,6 +220,10 @@ export function readScriptLine(
     return { kind: "memo", confidence: "sure", rule: 2 };
   }
 
+  const jointed = readJointedQuote(line, ctx);
+  if (jointed) return jointed;
+  if (CUE_COLON.test(line) && isCueLine(line, ctx)) return cueCandidate(line);
+
   // 3〜5. 確かな形。今の画面と紙の判定（scriptLines.ts）に任せる
   const sure = classifyScriptLine(line);
   if (sure === "hashira") {
@@ -148,7 +240,9 @@ export function readScriptLine(
   }
   if (sure === "serifu") {
     const role = RE.serifuHead.exec(line)![1];
-    if (roleLooksLikeProse(role) || RE.tailAfterQuote.test(line)) {
+    // 作品の人物の名前なら、助詞の字で終わっていても（みなと・はると）役名と読む
+    const prose = roleLooksLikeProse(role) && !ctx.roles.has(normalizeScriptRole(role));
+    if (prose || RE.tailAfterQuote.test(line)) {
       return {
         kind: "unsure",
         confidence: "unsure",
@@ -175,7 +269,18 @@ export function readScriptLine(
   }
   // 7. 半角空白の字下げ
   if (RE.halfIndent.test(line)) {
-    const body = line.replace(/^[ \t]+/, "");
+    const body = stripHalfIndent(line);
+    // 全角の空白がまじる字下げは、ト書きのつもりで下げた行（全角1つにそろえる）
+    const meantTogaki = line.slice(0, line.length - body.length).includes("　");
+    // 字下げを外せば柱・台詞と読める行は、ト書きにしない（字下げをそろえて書いただけの台本）。
+    // かっこの時間の語など弱い手がかり（順11）は、字下げのあるト書きのほうを採る
+    const inner = readScriptLine(body, ctx);
+    const bullet = body.startsWith("●");
+    const strong =
+      !bullet && !inner.hold && (inner.confidence === "sure" || inner.rule === 6 || inner.rule === 9);
+    if (!meantTogaki && strong && (inner.kind === "hashira" || inner.kind === "serifu" || inner.kind === "togaki")) {
+      return { ...inner, confidence: "candidate", rule: 7, rewritten: inner.rewritten ?? body };
+    }
     const reading: ScriptLineReading = {
       kind: "togaki",
       confidence: "candidate",
@@ -183,18 +288,14 @@ export function readScriptLine(
       rewritten: "　" + body,
     };
     if (isScriptCueText(body)) reading.cue = true;
+    // 字下げした箇条書き・`題名：「…」`・`注意：…` は、ト書きとして組むが書き直さない
+    if (!meantTogaki && bullet) reading.hold = "字下げした「●」。柱か箇条書きか決められない";
+    else if (!meantTogaki && inner.rule === 9 && inner.kind === "unsure") reading.hold = inner.reason;
+    else if (!meantTogaki && inner.hold) reading.hold = inner.hold;
     return reading;
   }
   // 8. 音・転換
-  if (isScriptCueText(line)) {
-    return {
-      kind: "togaki",
-      confidence: "candidate",
-      rule: 8,
-      rewritten: "　" + line,
-      cue: true,
-    };
-  }
+  if (isCueLine(line, ctx)) return cueCandidate(line);
   // 9. 名前：本文
   const colon = RE.colonLine.exec(line);
   if (colon) {
@@ -208,12 +309,7 @@ export function readScriptLine(
         rewritten: `${role}「${colon[2]}」`,
       };
     }
-    return {
-      kind: "unsure",
-      confidence: "unsure",
-      rule: 9,
-      reason: "「名前：」の形だが、作品の人物にいない名前",
-    };
+    return unknownName();
   }
   // 10. 役名の無い「
   if (line.startsWith("「")) {
@@ -226,7 +322,7 @@ export function readScriptLine(
     };
   }
   // 11. 柱らしい形
-  if (RE.timeParen.test(line) || RE.sceneNumber.test(line)) {
+  if (RE.timeParen.test(line) || RE.timeTail.test(line) || RE.sceneNumber.test(line)) {
     return {
       kind: "hashira",
       confidence: "candidate",
@@ -243,8 +339,8 @@ export function readScriptLine(
       reason: `役名が${SCRIPT_ROLE_MAX + 1}字以上の台詞の形`,
     };
   }
-  // 13. 字下げの無い地の文
-  if (!line.includes("「") && line.endsWith("。")) {
+  // 13. 字下げの無い地の文（行ぜんたいが1組のかっこの、動きの文も）
+  if ((!line.includes("「") && line.endsWith("。")) || RE.parenAction.test(line)) {
     return {
       kind: "togaki",
       confidence: "candidate",
@@ -280,6 +376,7 @@ export function readScriptText(
   roles: readonly string[] = []
 ): ScriptTextReading {
   const rawLines = text.split("\n").map((l) => l.replace(/\r$/, ""));
+  const people: ReadonlySet<string> = new Set(roles);
   const known = new Set(roles);
   const order: string[] = [...roles];
 
@@ -287,7 +384,10 @@ export function readScriptText(
   const empty: ReadonlySet<string> = new Set();
   for (const line of rawLines) {
     const r = readScriptLine(line, { roles: empty });
-    if (r.kind === "serifu" && r.confidence === "sure" && r.role) {
+    // 字下げしただけの確かな台詞（順7。役名の一覧を渡していないので、外せば順5の形のものだけ）も
+    // 数える。数えないと、字下げを外したあとで読み直したときに役名が増えて、答えが変わる
+    // `hold` の付いたもの（`注意：「…」`）は数えない。数えると `注意：…` まで台詞の候補になる
+    if (r.kind === "serifu" && (r.confidence === "sure" || r.rule === 7) && r.role && !r.hold) {
       if (!known.has(r.role)) {
         known.add(r.role);
         order.push(r.role);
@@ -299,7 +399,7 @@ export function readScriptText(
   const lines: ScriptLineReading[] = [];
   let previous: string | undefined;
   for (const line of rawLines) {
-    const r = readScriptLine(line, { roles: known, previousSpeaker: previous });
+    const r = readScriptLine(line, { roles: known, people, previousSpeaker: previous });
     lines.push(r);
     if (r.kind === "serifu" && r.role) previous = r.role;
   }
@@ -359,7 +459,7 @@ function stripHead(line: string): string {
   if (role && readScriptLine(line, { roles: new Set() }).kind === "serifu") {
     return line.slice(role[1].length);
   }
-  if (RE.halfIndent.test(line)) return line.replace(/^[ \t]+/, "");
+  if (RE.halfIndent.test(line)) return stripHalfIndent(line);
   return line;
 }
 

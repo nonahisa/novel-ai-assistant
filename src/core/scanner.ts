@@ -204,7 +204,7 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
   const bulkStartedAt = performance.now();
   const files = await reader.readTextTree(
     targetDir,
-    acceptManuscriptEntry(p.settings)
+    acceptManuscriptEntry(p.settings, p.root)
   );
   const bulkMs = performance.now() - bulkStartedAt;
   /*

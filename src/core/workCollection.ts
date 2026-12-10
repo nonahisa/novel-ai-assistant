@@ -2,6 +2,7 @@ import * as path from "./paths";
 import * as vscode from "vscode";
 import { isDirectory, listDirectory, pathExists } from "./fileSystem";
 import { parseEpisodeFileName } from "./episodeParser";
+import { isPreviousVersionsPath } from "./previousVersions";
 import {
   AIWRITER_DIR,
   CONFIG_FILE,
@@ -247,6 +248,8 @@ export async function scanCollection(
   const works: WorkCandidate[] = [];
   for (const name of entries) {
     if (SKIPPED_DIRS.has(name) || name.startsWith(".")) continue;
+    // 作品の直下の、変換前の写し（設計書6.70.4）。話数の読める名前が並ぶので、外さないと子の作品に見える
+    if (self.isWork && isPreviousVersionsPath(name)) continue;
     const folderPath = path.join(root, name);
     if (ownFolders.has(path.folderKeyForComparison(folderPath))) continue;
     if (!(await isDirectory(folderPath))) continue;

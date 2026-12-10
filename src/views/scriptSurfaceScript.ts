@@ -207,6 +207,20 @@ export const SCRIPT_SURFACE_BAR_HTML = [
   "</div>",
 ].join("\n");
 
+/** 上の列の［台本の書式への変換］（設計書6.70.4） */
+const SCRIPT_CONVERT_BUTTON_HTML =
+  '  <button id="scriptConvert">台本の書式への変換</button>\n';
+
+/**
+ * 上の列を、その画面に合わせて組む。［台本の書式への変換］は台本の作品のときだけ足す
+ * （ほかの種類の話をこの入口で開いても、押せないボタンを見せない）
+ */
+export function scriptSurfaceBarHtml(convert: boolean): string {
+  if (!convert) return SCRIPT_SURFACE_BAR_HTML;
+  const before = '  <span id="scriptUnsure">';
+  return SCRIPT_SURFACE_BAR_HTML.replace(before, SCRIPT_CONVERT_BUTTON_HTML + before);
+}
+
 /** 場面の札（案E）と、役名の候補の窓（案A）。#surface のすぐ上に置く */
 export const SCRIPT_SURFACE_CARDS_HTML = [
   "",
@@ -781,6 +795,36 @@ const SURFACE_BODY = String.raw`
     scriptCardsToggle.classList.toggle("on", !off);
     scriptCardsToggle.setAttribute("aria-pressed", off ? "false" : "true");
   });
+
+  /* ── 台本の書式への変換（設計書6.70.4） ── */
+
+  /**
+   * 変換を拡張機能へ頼む。**打った字が原稿に入ってから頼む**（行の種類の切り替えと同じく、
+   * 返事待ちの便が片づくのを待つ。tries は待った回数）。書き換えるのは拡張機能で、画面は
+   * 原稿が変わった知らせで組み直すだけ
+   */
+  function scriptConvertAsk(tries) {
+    if (composing) {
+      note.textContent = "変換中の字を確定してから、もう一度押してください";
+      return;
+    }
+    keyHandOver();
+    if (unconfirmed !== null) {
+      if (tries >= 20) {
+        note.textContent = "打った字がまだ原稿に入っていないので、変換を始めていません";
+        return;
+      }
+      setTimeout(function () { scriptConvertAsk(tries + 1); }, 100);
+      return;
+    }
+    vscode.postMessage({ type: "scriptConvert", text: screenText() });
+  }
+
+  const scriptConvertButton = document.getElementById("scriptConvert");
+  if (scriptConvertButton) {
+    scriptConvertButton.addEventListener("mousedown", function (event) { event.preventDefault(); });
+    scriptConvertButton.addEventListener("click", function () { scriptConvertAsk(0); });
+  }
 
   /** いまの行の種類のボタンと、いまの場面の札を光らせる */
   let scriptPaintTimer = null;

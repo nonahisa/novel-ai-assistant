@@ -1,5 +1,5 @@
 import { vi } from "vitest";
-import { FileSystemError, Position, Uri, workspace } from "./vscodeStub";
+import { FileSystemError, Position, Range, Uri, workspace } from "./vscodeStub";
 
 /**
  * 偽のディスク（メモリ上の Map）と、エディターで開いている文書の代役。
@@ -101,6 +101,19 @@ export function openFakeDocument(
     uri: { fsPath: Uri.file(filePath).fsPath },
     get isDirty() {
       return state.dirty;
+    },
+    isClosed: false,
+    // 本物と同じく、当てるたびに進む（確かめてから当てるまでに変わったかを見る口のため）
+    get version() {
+      return state.applied.length + 1;
+    },
+    get lineCount() {
+      return state.text.split("\n").length;
+    },
+    // 行の範囲は改行を含まない（CRLF の \r も含まない）
+    lineAt: (line: number) => {
+      const text = state.text.split("\n")[line].replace(/\r$/, "");
+      return { text, range: new Range(new Position(line, 0), new Position(line, text.length)) };
     },
     getText: () => state.text,
     save: () => state.save(),

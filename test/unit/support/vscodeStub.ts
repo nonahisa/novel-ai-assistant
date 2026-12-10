@@ -493,6 +493,14 @@ export enum ConfigurationTarget {
   WorkspaceFolder = 3,
 }
 
+/** 差分の画面のタブの中身（左右の文書の場所を持つだけ） */
+export class TabInputTextDiff {
+  constructor(
+    readonly original: unknown,
+    readonly modified: unknown
+  ) {}
+}
+
 export class CancellationTokenSource {
   private cancelled = false;
   private readonly listeners: Array<() => void> = [];

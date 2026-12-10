@@ -127,7 +127,7 @@ export function isEpisodeFilePath(
   const relative = path.relative(workFolder, filePath);
   const segments = relative.split(/[\\/]+/).filter((part) => part !== "");
   if (segments.length === 0) return false;
-  const accept = acceptManuscriptEntry(settingsDir);
+  const accept = acceptManuscriptEntry(settingsDir, workFolder);
   let current = workFolder;
   for (const [index, name] of segments.entries()) {
     current = path.join(current, name);

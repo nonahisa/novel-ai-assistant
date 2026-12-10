@@ -112,9 +112,30 @@ export function workTypeContextValue(
   /** 作品の種類（設計書6.109.7）。物語でない種類だけが印の後ろに付く */
   workKind?: WorkKindKey
 ): string {
-  const base = `${kind}-${workTypeColumn(format) ?? WORK_TYPE_CONTEXT_UNSET}`;
+  const base = `${kind}-${contextColumn(kind, format, workKind) ?? WORK_TYPE_CONTEXT_UNSET}`;
   const suffix = kindContextSuffix(workKind);
   return suffix ? `${base}-${suffix}` : base;
+}
+
+/**
+ * 印に入れる列。**話の行だけ、台本かどうかを種類で決める**（設計書6.70.4）。
+ *
+ * 台本の作品は、形式が「脚本」のもの（種類の軸ができる前の作り方）と、形式は長編・未設定で
+ * 種類が「台本」のものがある。形式だけを見ると後の作り方の台本が小説と同じ印になり、台本だけの
+ * 操作（「台本の書式への変換」）を出し分けられない。**「小説」と「脚本」の列はほかのどの操作も
+ * 同じように出す**ので、ここで読み替えてもほかの項目は増えも減りもしない
+ * （`workTypeVisibility.test.ts` が見張る）。SNS記事・創作メモ集の列は読み替えない
+ * ——出さない操作の違う列なので、読み替えると物語向けの操作まで動く。
+ */
+function contextColumn(
+  kind: WorkTreeNodeKind,
+  format: WorkFormatKey | undefined,
+  workKind: WorkKindKey | undefined
+): WorkTypeColumn | undefined {
+  const column = workTypeColumn(format);
+  if (kind !== "episode" || workKind === undefined) return column;
+  if (workKind === "script") return column === undefined || column === "novel" ? "script" : column;
+  return column === "script" ? "novel" : column;
 }
 
 /**
@@ -134,7 +155,9 @@ export type WorkFeature =
   /** 投稿サイト向けの変換・取り込み */
   | "posting"
   /** 創作メモ集だけ（メモを作品へ移管する。設計書6.71） */
-  | "memoOnly";
+  | "memoOnly"
+  /** 台本だけ（台本の書式への変換。設計書6.70.4） */
+  | "scriptOnly";
 
 export const FEATURE_COLUMNS: Record<WorkFeature, readonly WorkTypeColumn[]> = {
   allTypes: ["novel", "sns", "memo", "script"],
@@ -160,6 +183,8 @@ export const FEATURE_COLUMNS: Record<WorkFeature, readonly WorkTypeColumn[]> = {
     移す元がメモであることが前提なので、メモ集だけに出す。
   */
   memoOnly: ["memo"],
+  // 小説の原稿を台本の書式へ書き換えてしまうので、「迷ったら出す」に倒さない
+  scriptOnly: ["script"],
 };
 
 /**
@@ -221,6 +246,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // 改行コードの食い違いは、作品のタイプと関係なく起きる（設計書5.4.2）
   "novelai.unifyEol": "allTypes",
   "novelai.convertToUtf8": "allTypes",
+  "novelai.convertToScriptFormat": "scriptOnly",
   // Word からの取り込みは、どのタイプの作品でも起こりうる（設計書6.85）
   "novelai.convertDocxToMarkdown": "allTypes",
   "novelai.copySubtitle": "allTypes",
@@ -545,13 +571,15 @@ export function isCommandVisibleForWorkType(
  *   エッセイにも「伝えたいこと・構成」のプロットがあり、随筆集・詩集も
  *   章に分けて本にする）
  * - `narrative`：物語の種類だけ（登場人物・筋・伏線・時系列を扱う操作）
+ * - `scriptOnly`：台本だけ（台本の書式への変換。設計書6.70.4）
  */
-export type KindFeature = "anyKind" | "narrative";
+export type KindFeature = "anyKind" | "narrative" | "scriptOnly";
 
 export const KIND_FEATURE_KINDS: Record<KindFeature, readonly WorkKindKey[]> = {
   anyKind: WORK_KINDS.map((def) => def.key),
   // 台本・漫画の原作は物語である。役名も筋も伏線もある
   narrative: ["novel", "script", "manga"],
+  scriptOnly: ["script"],
 };
 
 /**
@@ -631,6 +659,9 @@ export const COMMAND_KIND_FEATURES: Readonly<Record<string, KindFeature>> = {
   "novelai.generateCatchphrases": "anyKind",
   "novelai.exportEpub": "anyKind",
   "novelai.openEpubEditor": "anyKind",
+
+  // ── 台本の書式 ──
+  "novelai.convertToScriptFormat": "scriptOnly",
 };
 
 /** その操作の種類の分類。載っていなければ `anyKind` */
@@ -698,6 +729,14 @@ export function kindMismatchMessage(label: string, kind: WorkKindKey): string {
   return (
     `「${label}」は、種類が「${workKindDef(kind).label}」の作品では使いません` +
     "（登場人物や筋を扱う操作のため）。種類は「作品の種類」で変えられます。"
+  );
+}
+
+/** 台本だけの操作を、ほかの種類の作品で押されたときの断り（設計書6.70.4） */
+export function scriptOnlyMessage(label: string): string {
+  return (
+    `「${label}」は、種類が「${workKindDef("script").label}」の作品で使います。` +
+    "種類は「作品の種類」で変えられます。"
   );
 }
 

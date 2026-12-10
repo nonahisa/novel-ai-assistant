@@ -12,7 +12,7 @@
  * `.keybindings-header`・`.marker-widget` など）は、1.141.0 の配布物にも残っていることだけを確かめた。
  */
 import type { Locator, Page } from "playwright-core";
-import { waitUntil } from "./wait";
+import { holdsFor, waitUntil } from "./wait";
 
 /**
  * 本体の吹き出し（タブやパンくずにマウスを置くと出る、ファイルの場所などの表示）を消す
@@ -626,6 +626,22 @@ export async function waitForQuickPick(page: Page, title: string, timeoutMs = 15
 /** 右下に出ている知らせの文（出ていなければ空の配列） */
 export async function notificationTexts(page: Page): Promise<string[]> {
   return page.locator(".notification-toast").allInnerTexts().catch(() => [] as string[]);
+}
+
+/**
+ * 右下の知らせのボタンを押す。出るまで待ち、**1秒出たまま**なのを見届けてから押す
+ * （続けて出た知らせが連打よけで通知の一覧へ回ると、右下には出ない。スキル e2e）
+ */
+export async function pressNoticeButton(page: Page, label: string, timeoutMs = 30_000): Promise<void> {
+  const button = page.locator(".notification-toast .monaco-button", { hasText: label }).first();
+  const shown = async (): Promise<boolean> => (await button.count()) > 0 && (await button.isVisible());
+  try {
+    await waitUntil(shown, `右下の知らせに［${label}］が出る`, timeoutMs);
+    await holdsFor(shown, `右下の知らせの［${label}］が出たまま`, 1_000);
+  } catch (error) {
+    throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+  }
+  await button.click();
 }
 
 /**

@@ -282,7 +282,8 @@ import {
 import { probeVsCodeLm } from "./ai/vscodeLmProvider";
 import { installEditorLockGuard } from "./features/editorLockGuard";
 import { installShiftJisSaveGuard } from "./features/shiftJisSave";
-import { exclusiveLabelOf } from "./core/exclusiveCommands";
+import { exclusiveBusyMessage, exclusiveLabelOf } from "./core/exclusiveCommands";
+import { characterNamesIn } from "./core/termIndex";
 import { beginCommand, endCommand } from "./core/runningCommands";
 import { isSyncBusyCommand } from "./core/autoResendPlan";
 import { handleStaleBundleFailure } from "./features/staleBundleNotice";
@@ -349,6 +350,7 @@ import {
   isCommandVisibleForKind,
   kindFeatureOfCommand,
   kindMismatchMessage,
+  scriptOnlyMessage,
   workTypeContextValue,
 } from "./core/workTypeVisibility";
 import {
@@ -1167,8 +1169,12 @@ export async function activate(
       return "run";
     }
     if (isCommandVisibleForKind(command, kind)) return "run";
-    const label = findAction(command)?.label ?? command;
-    void vscode.window.showInformationMessage(kindMismatchMessage(label, kind));
+    const label = findAction(command)?.label ?? exclusiveLabelOf(command) ?? command;
+    void vscode.window.showInformationMessage(
+      kindFeatureOfCommand(command) === "scriptOnly"
+        ? scriptOnlyMessage(label)
+        : kindMismatchMessage(label, kind)
+    );
     return "stop";
   };
 
@@ -1339,6 +1345,7 @@ export async function activate(
       command === "novelai.checkTyposForFile" ||
       command === "novelai.postThisEpisode" ||
       command === "novelai.renameWithSubtitle" ||
+      command === "novelai.convertToScriptFormat" ||
       suite
     ) {
       const episode =
@@ -1476,10 +1483,7 @@ export async function activate(
       }
 
       if (!beginCommand(runningCommands, command)) {
-        const label = exclusiveLabelOf(command) ?? command;
-        vscode.window.showInformationMessage(
-          `「${label}」はいま動いています。終わるまでお待ちください。`
-        );
+        vscode.window.showInformationMessage(exclusiveBusyMessage(command));
         return dropAsk();
       }
       const syncBusy = isSyncBusyCommand(command);
@@ -2805,6 +2809,14 @@ export async function activate(
         logStep(`原稿エディターの［校正］：知らない項目が届いたので無視しました（${String(check)}）`);
         return;
       }
+      const node = await manuscriptNodeFor(command, filePath);
+      if (node === STOP_MANUSCRIPT_COMMAND) return;
+      await vscode.commands.executeCommand(command, node);
+    },
+    // 脚本の面の［台本の書式への変換］（設計書6.70.4）。**作品一覧の右クリックと同じ命令**を、
+    // 押した原稿の話で呼ぶ（節点の作り方は［校正］と同じ `manuscriptNodeFor`）
+    convertToScriptFormat: async (filePath) => {
+      const command = "novelai.convertToScriptFormat";
       const node = await manuscriptNodeFor(command, filePath);
       if (node === STOP_MANUSCRIPT_COMMAND) return;
       await vscode.commands.executeCommand(command, node);
@@ -9534,6 +9546,37 @@ export async function activate(
       useLogFile(work.folderPath);
       const { convertToUtf8 } = await import("./features/convertToUtf8.js");
       await convertToUtf8({ work, focusPath });
+    })
+  );
+
+  /*
+    台本の書式への変換（設計書6.70.4）。「この話」は、作品一覧の話の右クリックと脚本の面の
+    ボタン（どちらも話の節点を渡す）、パレットからは前に出ているタブの話
+  */
+  context.subscriptions.push(
+    registerCommand("novelai.convertToScriptFormat", async (arg?: unknown) => {
+      let node = arg instanceof EpisodeNode ? arg : undefined;
+      if (!node) {
+        const active = activeTabFileUri();
+        const found = await manuscriptNodeFor(
+          "novelai.convertToScriptFormat",
+          active ? fromUri(active) : undefined
+        );
+        if (!(found instanceof EpisodeNode)) return;
+        node = found;
+      }
+      const { work, episode } = node;
+      const { convertEpisodeToScriptFormat } = await import("./features/scriptConvert.js");
+      const changed = await convertEpisodeToScriptFormat({
+        work,
+        filePath: episode.filePath,
+        characterNames: async () => {
+          // 脚本の面の読み分けと同じ人物の一覧。引けなければ空（本文の確かな台詞の役名だけで読む）
+          const found = await highlighter.indexFor(episode.filePath).catch(() => undefined);
+          return found ? characterNamesIn(found.index) : [];
+        },
+      });
+      if (changed) treeProvider.refresh(work.id);
     })
   );
 

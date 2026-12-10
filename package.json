@@ -1309,6 +1309,12 @@
         "icon": "$(file-binary)"
       },
       {
+        "command": "novelai.convertToScriptFormat",
+        "title": "台本の書式への変換",
+        "category": "統合小説執筆環境",
+        "icon": "$(list-flat)"
+      },
+      {
         "command": "novelai.convertDocxToMarkdown",
         "title": "Word 原稿変換（docx をまとめて変換）",
         "category": "統合小説執筆環境",
@@ -1927,6 +1933,11 @@
           "group": "1_actions@3"
         },
         {
+          "command": "novelai.convertToScriptFormat",
+          "when": "view == novelai.works && viewItem =~ /^episode-script$/ && !novelai.editorMode",
+          "group": "1_actions@4"
+        },
+        {
           "command": "novelai.postThisEpisode",
           "when": "view == novelai.works && viewItem =~ /^episode-/",
           "group": "2_copy@0"
@@ -2077,6 +2088,10 @@
         {
           "command": "novelai.checkVoiceMisreadings",
           "when": "!novelai.editorMode && !novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.convertToScriptFormat",
+          "when": "!novelai.editorMode"
         },
         {
           "command": "novelai.proposeEditByHand",

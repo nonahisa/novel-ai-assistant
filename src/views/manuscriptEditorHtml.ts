@@ -51,7 +51,7 @@ import { findAction } from "./actionList";
 import { OBSERVE_VISIBLE_WIDTH_SOURCE } from "./visibleWidthScript";
 import { IME_ENTER_GUARD_SOURCE } from "./imeEnterGuardScript";
 import {
-  SCRIPT_SURFACE_BAR_HTML,
+  scriptSurfaceBarHtml,
   SCRIPT_SURFACE_CARDS_HTML,
   SCRIPT_SURFACE_CSS,
   SCRIPT_SURFACE_SOURCE,
@@ -127,6 +127,8 @@ export function buildManuscriptEditorHtml(
      * 省けば何も足さない——**ほかの入口の HTML は以前と1バイトも変わらない**
      */
     readonly scriptSurface?: boolean;
+    /** 脚本の面の上の列に［台本の書式への変換］を出すか（台本の作品だけ。設計書6.70.4） */
+    readonly scriptConvert?: boolean;
     /**
      * note の面の印（入口「原稿（note）」。設計書6.69）。上の列の記法のボタンと、
      * ［貼り付け後］の画像・目次・カードの見た目を足し、画像を読めるように CSP へ
@@ -155,7 +157,7 @@ export function buildManuscriptEditorHtml(
   const surface = options.scriptSurface === true;
   const surfaceCss = surface ? SCRIPT_SURFACE_CSS : "";
   const surfaceBodyClass = surface ? " script-surface" : "";
-  const surfaceBarHtml = surface ? SCRIPT_SURFACE_BAR_HTML : "";
+  const surfaceBarHtml = surface ? scriptSurfaceBarHtml(options.scriptConvert === true) : "";
   const surfaceCardsHtml = surface ? SCRIPT_SURFACE_CARDS_HTML : "";
   const surfaceSource = surface ? SCRIPT_SURFACE_SOURCE : "";
   /**

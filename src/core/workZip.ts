@@ -20,6 +20,7 @@ import {
 import { parseEpisodeFileName } from "./episodeParser";
 import { parseEpisodeMetadata } from "./metadataParser";
 import { parseNarouBackup, type NarouBackup } from "./narouBackup";
+import { isPreviousVersionsPath } from "./previousVersions";
 import { decodeBytes, type Encoding } from "./textDecode";
 import { isWorkInfoFile } from "./workInfoFile";
 import { parseWorkInfo, type WorkInfo } from "./workInfoParse";
@@ -450,7 +451,8 @@ export function inspectWorkZip(
 
   for (const name of names) {
     const target = strip(name);
-    if (!hasTextExtension(target)) {
+    // 作品フォルダーごと固めた ZIP の「以前のバージョン」（設計書6.70.4）は、変換前の写しで話ではない
+    if (!hasTextExtension(target) || isPreviousVersionsPath(target)) {
       skipped.push(target);
       continue;
     }

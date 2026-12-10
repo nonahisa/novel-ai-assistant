@@ -16,6 +16,7 @@ import {
   utf8ConvertFileArg,
 } from "../core/utf8ConvertHint";
 import { isEpisodeBodyRelPath } from "../core/episodeRenameDrift";
+import { isPreviousVersionsPath } from "../core/previousVersions";
 import {
   atomicWriteFile,
   createManagedRecoveryPath,
@@ -569,13 +570,20 @@ function isUnregisteredManuscript(registry: { list(): readonly WorkEntry[] }, fi
   return !registry.list().some((entry) => path.isPathInside(entry.folderPath, filePath));
 }
 
-/** 作品の話の本文か（作品フォルダーの中の .txt/.md で、設定や控えの置き場でない） */
+/**
+ * 作品の話の本文か（作品フォルダーの中の .txt/.md で、設定や控えの置き場でない）。
+ *
+ * **「以前のバージョン」の写し（設計書6.70.4）も守る。** 話には数えないが、元の文字コードの
+ * まま写した原稿なので、作者が開いて直したときに Shift_JIS に無い字が「?」になるのは同じ
+ */
 function workOfEpisode(registry: { list(): readonly WorkEntry[] }, filePath: string): WorkEntry | undefined {
   const work = [...registry.list()]
     .sort((a, b) => b.folderPath.length - a.folderPath.length)
     .find((entry) => path.isPathInside(entry.folderPath, filePath));
   if (!work) return undefined;
-  return isEpisodeBodyRelPath(path.relative(work.folderPath, filePath)) ? work : undefined;
+  const relative = path.relative(work.folderPath, filePath);
+  const isCopy = isPreviousVersionsPath(relative) && /\.(txt|md)$/i.test(relative);
+  return isCopy || isEpisodeBodyRelPath(relative) ? work : undefined;
 }
 
 /** 拡張機能の起動時に差し込む */

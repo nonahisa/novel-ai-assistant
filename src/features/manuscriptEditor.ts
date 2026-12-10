@@ -177,7 +177,7 @@ import { askText } from "../views/dialogs";
 import { logLine, useLogFile, workLog } from "../core/logger";
 import { readTextFile } from "../core/textFile";
 import type { TermHighlighter } from "../views/termHighlight";
-import type { TermKind } from "../core/termIndex";
+import { characterNamesIn, type TermKind } from "../core/termIndex";
 import type { EpisodeFile, WorkEntry, WorkStats } from "../models/types";
 import {
   describeMarkdownSuggestion,
@@ -2083,6 +2083,11 @@ type Incoming =
   | { type: "focusWithoutPointer" }
   /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
   | ScriptSurfaceIncoming
+  /**
+   * 脚本の面の［台本の書式への変換］（設計書6.70.4）。画面の本文を添える——原稿にまだ
+   * 入っていない字があるうちに始めると、その字の無い原稿を変換してしまう
+   */
+  | { type: "scriptConvert"; text?: unknown }
   /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
   | NoteFormatIncoming;
 
@@ -2287,6 +2292,11 @@ export interface ManuscriptEditorDeps {
    * **繋ぐのは `extension.ts` だけ**——投稿の命令はあちらにしか無い。
    */
   runPosting?: (filePath: string, action: unknown) => Promise<void>;
+  /**
+   * 脚本の面の［台本の書式への変換］（設計書6.70.4）。**作品一覧の右クリックと同じ命令**で、
+   * 渡すのは原稿のパスだけ（作品と話は繋ぎの側が引く）
+   */
+  convertToScriptFormat?: (filePath: string) => Promise<void>;
   /**
    * ［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。設計書6.25.13）。
    * 選んだファイルを開いている話へ取り込む（空ならその話へ、入っていれば次の話・
@@ -2560,13 +2570,7 @@ export class ManuscriptEditorProvider
     try {
       const found = await this.deps.highlighter.indexFor(fromUri(document.uri));
       if (!found) return [];
-      const names: string[] = [];
-      for (const entry of found.index.allEntries()) {
-        if (entry.kind === "character" && !names.includes(entry.canonicalName)) {
-          names.push(entry.canonicalName);
-        }
-      }
-      return names;
+      return characterNamesIn(found.index);
     } catch {
       return [];
     }
@@ -2649,6 +2653,8 @@ export class ManuscriptEditorProvider
         ),
         // 脚本の面の印（上の列の台本の操作・役名の揃えと色・場面の札）。ほかの入口では付けない
         ...(scriptSurface ? { scriptSurface: true } : {}),
+        // ［台本の書式への変換］は台本の作品だけ（ほかの種類の話をこの入口で開いたときは出さない。設計書6.70.4）
+        ...(scriptSurface && kind === "script" && !isEditorMode() ? { scriptConvert: true } : {}),
         // note の面の印（上の列の記法のボタン・貼り付け後の画像・目次・カード。設計書6.69）
         ...(noteSurface ? { noteSurface: true } : {}),
       }
@@ -4236,6 +4242,18 @@ export class ManuscriptEditorProvider
               log: (text) => void this.logForDocument(document, text),
             });
           }
+          break;
+
+        case "scriptConvert":
+          // 脚本の面の入口で開いた画面にだけ答える（ほかの入口の画面はこの用件を送らない）
+          if (!scriptSurface) break;
+          if (typeof message.text !== "string" || toLf(document.getText()) !== message.text) {
+            void vscode.window.showWarningMessage(
+              "打った字がまだ原稿に入っていないので、変換を始めていません。少し待ってから、もう一度押してください。"
+            );
+            break;
+          }
+          await this.deps.convertToScriptFormat?.(fromUri(document.uri));
           break;
 
         case "noteFormat":
