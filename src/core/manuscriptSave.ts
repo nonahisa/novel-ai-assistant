@@ -29,6 +29,11 @@ export interface SaveResult {
   chars?: number;
   /** 保存できなかった理由（画面にそのまま出す）。ok:false のときだけ */
   reason?: string;
+  /**
+   * 頼む前から、拡張機能の側では未保存でなかったとき true（操作ログに残すため。画面は見ない）。
+   * 印が本体と食い違って下りていることがある（`runSaveRequest`）ので、あとから見分けられるようにする
+   */
+  cleanBefore?: true;
 }
 
 /**
@@ -109,8 +114,13 @@ export interface SaveSteps {
   /** いまの文書の字数 */
   chars(): number;
   /**
-   * 差のある便を「入った」と数えたあと、まだ一度も保存されていないか。
-   * 未保存でない文書にだけ訊く。
+   * ファイルの中身が、いまの文書の本文と同じか。保存が通らず、未保存の印も無いときにだけ訊く
+   * （印は本体と食い違うことがあるので、最後はファイルで決める）。読めなければ false
+   */
+  savedOnDisk?(): Promise<boolean>;
+  /**
+   * 差のある便を当てたのに、文書が未保存にならなかったか（そのあと保存も読み直しもされていない）。
+   * 保存が通らず、未保存の印も無いときにだけ訊く。
    *
    * 読み取り専用の原稿（設定 `files.readonlyInclude`）では、便を当てると
    * `applyEdit` は true を返し、文書の本文も変わるのに、**未保存にならず、
@@ -154,10 +164,14 @@ export async function editTakenByDocument(
  *
  * - 便が「入れられなかった」・待ちが切れた → 保存しない。保存できても、
  *   打った字が入っていないファイルを「保存しました」と言うことになる
- * - 未保存でない文書は保存し直さない。VS Code は未変更の文書の保存に
- *   false を返すので、それを失敗と取り違えない
- * - ただし未保存でないのに、入ったと数えた字が一度も保存されていなければ
- *   失敗で返す（`appliedButNeverSaved`。読み取り専用の原稿。2026-10-15）
+ * - **未保存の印が無くても、保存は必ず頼む**（2026-12-11）。印（拡張機能の側の
+ *   `isDirty`）は本体と食い違う：書き込みの途中で字が入ると、本体は未保存のまま
+ *   残るのに、書き終わりの知らせが印を無条件で下ろす。印を信じて保存を頼まないと、
+ *   **打った字の入っていないファイルを「保存しました」と言う。** 本体は、本当に
+ *   未変更の文書なら何も書かずに済ませるので、頼んで損は無い
+ * - 保存が通らず、印も無いときは2つに分かれる。読み取り専用の原稿へ当てた字が
+ *   ある（`appliedButNeverSaved`。2026-10-15）なら失敗。そうでなければ、保存する
+ *   ものが無かっただけかをファイルの中身で確かめる（`savedOnDisk`）
  */
 export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<SaveResult> {
   const fail = (reason: string): SaveResult => ({ type: "saveResult", seq, ok: false, reason });
@@ -168,31 +182,43 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
   if (waited === "timeout") {
     return fail("打った字を原稿へ入れ終わる前に時間切れになりました（保存はしていません）");
   }
-  if (steps.isDirty()) {
-    let saved = false;
-    try {
-      saved = await steps.save();
-    } catch (error) {
-      return fail(
-        "保存の途中で失敗しました：" + (error instanceof Error ? error.message : String(error))
-      );
-    }
-    if (!saved || steps.isDirty()) {
-      return fail("VS Code が保存できなかったと返しました");
-    }
-  } else if (steps.appliedButNeverSaved?.()) {
-    // 未保存でないのに、入ったはずの字が保存されていない（読み取り専用の原稿）
+  const dirtyBefore = steps.isDirty();
+  let saved = false;
+  try {
+    saved = await steps.save();
+  } catch (error) {
     return fail(
-      "打った字が保存されていません（原稿が読み取り専用などで、VS Code が保存しない状態です）。" +
-        "［本文をコピー］で控えてください"
+      "保存の途中で失敗しました：" + (error instanceof Error ? error.message : String(error))
     );
   }
-  return { type: "saveResult", seq, ok: true, chars: steps.chars() };
+  if (steps.isDirty() || (!saved && dirtyBefore)) {
+    return fail("VS Code が保存できなかったと返しました");
+  }
+  if (!saved) {
+    if (steps.appliedButNeverSaved?.()) {
+      // 未保存でないのに、入ったはずの字が保存されていない（読み取り専用の原稿）
+      return fail(
+        "打った字が保存されていません（原稿が読み取り専用などで、VS Code が保存しない状態です）。" +
+          "［本文をコピー］で控えてください"
+      );
+    }
+    if (!(await steps.savedOnDisk?.())) {
+      return fail("VS Code が保存できなかったと返しました");
+    }
+  }
+  return {
+    type: "saveResult",
+    seq,
+    ok: true,
+    chars: steps.chars(),
+    ...(dirtyBefore ? {} : { cleanBefore: true as const }),
+  };
 }
 
 /** 操作ログの1行 */
 export function describeSaveResult(result: SaveResult): string {
   return result.ok
-    ? `［保存］で保存しました（便${result.seq}まで入れてから。${result.chars ?? 0}字）`
+    ? `［保存］で保存しました（便${result.seq}まで入れてから。${result.chars ?? 0}字` +
+        `${result.cleanBefore ? "。未保存の印が無いまま頼んだ" : ""}）`
     : `［保存］で保存できませんでした（便${result.seq}）：${result.reason ?? "理由不明"}`;
 }

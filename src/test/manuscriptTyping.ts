@@ -40,7 +40,7 @@ export async function runManuscriptTypingChecks(runCase: RunCase): Promise<void>
   );
 }
 
-interface FakePanel {
+export interface FakePanel {
   panel: vscode.WebviewPanel;
   posted: unknown[];
   receive(message: unknown): Promise<void>;
@@ -48,7 +48,7 @@ interface FakePanel {
 }
 
 /** 画面（WebView）の作り物。送った用件を控え、画面からの用件を渡せるようにする */
-function fakePanel(): FakePanel {
+export function fakePanel(): FakePanel {
   const posted: unknown[] = [];
   let listener: ((message: unknown) => unknown) | undefined;
   const disposeListeners: Array<() => void> = [];
@@ -92,7 +92,7 @@ function fakePanel(): FakePanel {
 }
 
 /** 作品に属さない原稿として開く（色付け・字数の走査は空で返す） */
-function fakeDeps(): ManuscriptEditorDeps {
+export function fakeDeps(): ManuscriptEditorDeps {
   const deps = {
     highlighter: { indexFor: async () => undefined } as unknown as TermHighlighter,
     workOf: () => undefined,
@@ -114,7 +114,7 @@ function fakeDeps(): ManuscriptEditorDeps {
   return deps as unknown as ManuscriptEditorDeps;
 }
 
-async function waitFor<T>(
+export async function waitFor<T>(
   read: () => T | undefined,
   label: string,
   timeoutMs = 5000
@@ -128,13 +128,13 @@ async function waitFor<T>(
   }
 }
 
-interface Ack {
+export interface Ack {
   type: "editApplied";
   seq: number;
   ok: boolean;
 }
 
-function ackOf(posted: unknown[], seq: number): Ack | undefined {
+export function ackOf(posted: unknown[], seq: number): Ack | undefined {
   for (const message of posted) {
     const candidate = message as Partial<Ack>;
     if (candidate?.type === "editApplied" && candidate.seq === seq) {

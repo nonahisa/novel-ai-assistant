@@ -118,8 +118,8 @@ describe("保存の成否と字数を返す", () => {
     expect(result).toEqual({ type: "saveResult", seq: 1, ok: true, chars: 120 });
   });
 
-  it("変わっていない文書は保存し直さず、保存済みとして返す（VS Code は未変更の保存に false を返す）", async () => {
-    const s = steps({ isDirty: () => false, save: async () => false });
+  it("変わっていない文書は、ファイルが同じ本文なら保存済みとして返す（VS Code は未変更の保存に false を返す）", async () => {
+    const s = steps({ isDirty: () => false, save: async () => false, savedOnDisk: async () => true });
     const result = await runSaveRequest(1, s);
     expect(result.ok).toBe(true);
     expect(result.chars).toBe(120);
@@ -191,16 +191,16 @@ describe("当てた字が保存されない文書（読み取り専用）", () =
   });
 
   it("入ったと数えた字が一度も保存されず、未保存でもないなら「保存しました」と言わない", async () => {
-    const s = steps({ isDirty: () => false, appliedButNeverSaved: () => true });
+    // 読み取り専用の原稿の保存は、VS Code が何も書かずに false を返す
+    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => true });
     const result = await runSaveRequest(3, s);
-    expect(s.saved).toBe(0);
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/保存されていません/);
     expect(result.reason).toMatch(/本文をコピー/);
   });
 
   it("未変更の文書の保存は今までどおり保存済みとして返す（打った字が保存済みなら）", async () => {
-    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => false });
+    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => false, savedOnDisk: async () => true });
     const result = await runSaveRequest(1, s);
     expect(result.ok).toBe(true);
   });
@@ -217,5 +217,58 @@ describe("当てた字が保存されない文書（読み取り専用）", () =
     expect(s.saved).toBe(1);
     expect(result.ok).toBe(true);
     expect(asked).toBe(0);
+  });
+});
+
+/*
+  書き込みの途中で字が入ると、VS Code 本体の文書は未保存のまま（●）なのに、書き終わりの
+  知らせが拡張機能の側の isDirty を無条件で false にする。未保存でないから保存済み、と読むと、
+  保存を頼まないまま「保存しました」と言う（2026-12-11、画面の自動テストの全件で1回。
+  本物の VS Code での再現は src/test/saveDuringWrite.ts）。
+*/
+describe("未保存の印が、本体と食い違って下りている文書", () => {
+  it("印が無くても保存を頼み、打った字をファイルへ入れてから「保存しました」と言う", async () => {
+    let file = "古い本文";
+    const s = steps({
+      isDirty: () => false,
+      save: async () => {
+        file = "打った字の入った本文";
+        return true;
+      },
+      savedOnDisk: async () => file === "打った字の入った本文",
+    });
+    const result = await runSaveRequest(2, s);
+    expect(file).toBe("打った字の入った本文");
+    expect(result.ok).toBe(true);
+  });
+
+  it("印が無く、保存もできず、ファイルの中身が違うなら「保存しました」と言わない", async () => {
+    const s = steps({ isDirty: () => false, save: async () => false, savedOnDisk: async () => false });
+    const result = await runSaveRequest(2, s);
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBeTruthy();
+  });
+
+  it("印のあるまま保存に失敗したら、ファイルを見に行かずに失敗で返す", async () => {
+    let asked = 0;
+    const s = steps({
+      save: async () => false,
+      savedOnDisk: async () => {
+        asked += 1;
+        return true;
+      },
+    });
+    const result = await runSaveRequest(2, s);
+    expect(result.ok).toBe(false);
+    expect(asked).toBe(0);
+  });
+
+  it("印の無いまま頼んだ保存は、操作ログの行で見分けられる", () => {
+    expect(
+      describeSaveResult({ type: "saveResult", seq: 2, ok: true, chars: 19, cleanBefore: true })
+    ).toMatch(/未保存の印が無いまま頼んだ/);
+    expect(describeSaveResult({ type: "saveResult", seq: 2, ok: true, chars: 19 })).not.toMatch(
+      /未保存の印/
+    );
   });
 });

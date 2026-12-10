@@ -42,6 +42,7 @@ import { assertFetchPatch, describeFetchPatch, probeFetchPatch } from "./fetchPa
 import { assertRedirectManual, describeRedirectManual, probeRedirectManual } from "./redirectManual";
 import { runFieldListChecks } from "./fieldListChecks";
 import { runManuscriptTypingChecks } from "./manuscriptTyping";
+import { checkSaveAfterEditDuringWrite } from "./saveDuringWrite";
 import { runUtf8ConvertStaleChecks } from "./utf8ConvertStale";
 import { runRequest, runResult } from "../mcp/tools/runRequest";
 import { handleRunRequest } from "../features/runRequestHandler";
@@ -924,6 +925,13 @@ export async function run(): Promise<void> {
 
   // 原稿エディターで打った字が文書へ届いて消えないこと（2026-09-28。設計書6.25.9）
   await runManuscriptTypingChecks((name, test) => runCase(name, failures, test));
+
+  // 書き込みの途中で字が入っても、［保存］の返事とファイルの中身が合うこと（2026-12-11、同じ節）
+  await runCase(
+    "原稿エディター：本体の保存の途中に打った字は、［保存］のあとファイルに入っている",
+    failures,
+    checkSaveAfterEditDuringWrite
+  );
 
   // 実機確認リストの項目のうち、機械で確かめられる部分（2026-09-26）。
   // 作品を本物のコマンドで登録する項目があるので、ほかの項目のあとに回す
