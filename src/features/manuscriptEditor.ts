@@ -111,7 +111,10 @@ import {
   editTakenByDocument,
   runSaveRequest,
   type AppliedTracker,
+  type SaveResult,
 } from "../core/manuscriptSave";
+import { isPracticeFilePath } from "../core/practiceFile";
+import type { PracticeSessions } from "./practiceSession";
 import { createBurstGate } from "../core/burstGate";
 import { shouldRememberCaret } from "../core/frontText";
 import { KeyedLedger } from "../core/keyedLedger";
@@ -2088,6 +2091,8 @@ type Incoming =
    * 入っていない字があるうちに始めると、その字の無い原稿を変換してしまう
    */
   | { type: "scriptConvert"; text?: unknown }
+  /** 修行の1本の［書き終える］（設計書6.110.3）。`seq` は直前に頼んだ保存の番号 */
+  | { type: "practiceFinish"; seq?: unknown }
   /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
   | NoteFormatIncoming;
 
@@ -2223,6 +2228,11 @@ export interface ManuscriptEditorDeps {
    * 形にしてあるのは、祝う係が無くても原稿エディタは成り立つため。
    */
   cheerFor?(work: WorkEntry): Promise<string | undefined>;
+  /**
+   * 修行の1本（設計書6.110.3。実体は `features/practiceSession.ts`）。下の欄の残り時間のもとと、
+   * ［書き終える］の記録。省略できる形にしてあるのは、この画面が修行なしでも成り立つため。
+   */
+  practice?: Pick<PracticeSessions, "open" | "finish">;
   /**
    * 執筆量の基準を置き直す（設計書6.3.2）。
    *
@@ -2636,6 +2646,7 @@ export class ManuscriptEditorProvider
       柱・ト書き・台詞で組む（下段の目安の種類は作品の種類のまま。measureKind）
     */
     const scriptSurface = this.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
+    const practiceFile = this.deps.practice !== undefined && isPracticeFilePath(fromUri(document.uri));
     // 作品のメモの印を読んでおく（以後は `memoMarkersOf` が覚えを引く。設計書6.40.8）
     await this.loadMemoMarkers(document);
     panel.webview.html = buildManuscriptEditorHtml(
@@ -2657,6 +2668,8 @@ export class ManuscriptEditorProvider
         ...(scriptSurface && kind === "script" && !isEditorMode() ? { scriptConvert: true } : {}),
         // note の面の印（上の列の記法のボタン・貼り付け後の画像・目次・カード。設計書6.69）
         ...(noteSurface ? { noteSurface: true } : {}),
+        // 修行の1本（設計書6.110.3）。下の欄に残り時間と［書き終える］
+        ...(practiceFile ? { practice: true } : {}),
       }
     );
     /*
@@ -3292,6 +3305,8 @@ export class ManuscriptEditorProvider
       panel.onDidChangeViewState((event) => {
         if (event.webviewPanel.visible) {
           void send();
+          // 隠れている間は画面の時計が止まることがあるので、残り時間を合わせ直す
+          if (practiceFile) void sendPracticeClock(false).catch(() => undefined);
           /*
             **下段（作品の合計・今日・一言）も測り直す**（2026-09-25）。
             裏にいたあいだに別の話の保存で目標に届いても、この画面の一言は
@@ -3345,6 +3360,23 @@ export class ManuscriptEditorProvider
      * （core/manuscriptSave.ts の appliedButNeverSaved。2026-10-15）
      */
     let unsavedDiffApplied = false;
+    /** いちばん新しい［保存］の結果。［書き終える］が、その保存ができたかを見る */
+    let lastSave: Promise<SaveResult> | undefined;
+    /**
+     * 修行の残り時間のもとを画面へ渡す（書いている途中の1本でなければ何も渡さない）。
+     * `first` は開いた直後——まだ1字も書いていなければ、見出しの下から打てるように
+     * カーソルを末尾へ置く
+     */
+    const sendPracticeClock = async (first: boolean): Promise<void> => {
+      const clock = await this.deps.practice?.open(document);
+      if (!clock) return;
+      await panel.webview.postMessage({ type: "practiceClock", ...clock });
+      if (!first) return;
+      const text = toLf(document.getText());
+      if (countForDisplay(text, extensionOf(document), memoMarkersOf(document)) === 0) {
+        revealLineNow(text.split("\n").length, "end");
+      }
+    };
     subscriptions.push(
       vscode.workspace.onDidSaveTextDocument((saved) => {
         if (saved.uri.toString() === document.uri.toString()) unsavedDiffApplied = false;
@@ -3661,6 +3693,8 @@ export class ManuscriptEditorProvider
               0
             );
           }
+          // 修行の1本なら、残り時間のもとを渡す（再読み込みのあとも、始めた時刻から続く）
+          if (practiceFile) void sendPracticeClock(true).catch(() => undefined);
           // 下段の字数は**本文より後**でよい（作品ぜんたいの走査が要る）。
           // 待たせると、開いた直後の本文の表示まで遅れる
           void this.sendFootCounts(panel, document);
@@ -3688,14 +3722,30 @@ export class ManuscriptEditorProvider
           break;
 
         case "saveRequest":
-          await this.saveFromButton(
+          lastSave = this.saveFromButton(
             document,
             panel,
             message.seq,
             appliedTracker,
             () => unsavedDiffApplied
           );
+          await lastSave;
           break;
+
+        case "practiceFinish": {
+          // 修行の1本を開いた画面にだけ答える（ほかの画面はこの用件を送らない）
+          if (!practiceFile) break;
+          /*
+            **その保存ができたときだけ記録する。** できなかったことは［保存］と同じ赤字が
+            下の欄に出ているので、ここでは何も言わない（もう一度押せる）
+          */
+          const saved = await lastSave;
+          if (!saved?.ok || saved.seq !== message.seq) break;
+          if (await this.deps.practice?.finish(document)) {
+            await panel.webview.postMessage({ type: "practiceFinished" });
+          }
+          break;
+        }
 
         case "ruby":
           await this.insertRuby(document, panel, message, "ruby");
@@ -4846,7 +4896,7 @@ export class ManuscriptEditorProvider
     tracker: AppliedTracker,
     /** 差のある便を当ててから、まだ保存されていないか */
     unsavedDiffApplied: () => boolean
-  ): Promise<void> {
+  ): Promise<SaveResult> {
     const target = typeof seq === "number" ? seq : 0;
     /*
       **受け取ったその場で受付を返す**（本体の判断、2026-10-01）。画面は受付を
@@ -4879,6 +4929,7 @@ export class ManuscriptEditorProvider
     } catch {
       // 閉じた画面へは返せない。記録は上で残した
     }
+    return result;
   }
 
   private warnEditRejected(
@@ -4993,6 +5044,8 @@ export class ManuscriptEditorProvider
     document: vscode.TextDocument
   ): Promise<void> {
     const filePath = fromUri(document.uri);
+    // 修行の1本は、書庫の根を作品として登録していても作品の話ではない（設計書6.110.3）
+    if (isPracticeFilePath(filePath)) return;
     const found = await this.deps.highlighter.indexFor(filePath);
     // 作品に属さない原稿では、このファイルの字数だけを出す（作品も今日も無い）
     if (!found) return;

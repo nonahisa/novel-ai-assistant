@@ -50,6 +50,7 @@ import type { WorkKindKey } from "../core/workKind";
 import { findAction } from "./actionList";
 import { OBSERVE_VISIBLE_WIDTH_SOURCE } from "./visibleWidthScript";
 import { IME_ENTER_GUARD_SOURCE } from "./imeEnterGuardScript";
+import { PRACTICE_FOOT_CSS, PRACTICE_FOOT_HTML, PRACTICE_FOOT_SOURCE } from "./practiceFootScript";
 import {
   scriptSurfaceBarHtml,
   SCRIPT_SURFACE_CARDS_HTML,
@@ -136,6 +137,12 @@ export function buildManuscriptEditorHtml(
      * 省けば何も足さない——**ほかの入口の HTML は以前と1バイトも変わらない**
      */
     readonly noteSurface?: boolean;
+    /**
+     * 修行の1本か（設計書6.110.3）。下の欄に残り時間と［書き終える］を足す
+     * （部品は views/practiceFootScript.ts）。省けば何も足さない——**ふつうの原稿の HTML は
+     * 以前と1バイトも変わらない**
+     */
+    readonly practice?: boolean;
   } = {}
 ): string {
   const pdfHidden = options.canRunProcesses === false ? " hidden" : "";
@@ -160,6 +167,11 @@ export function buildManuscriptEditorHtml(
   const surfaceBarHtml = surface ? scriptSurfaceBarHtml(options.scriptConvert === true) : "";
   const surfaceCardsHtml = surface ? SCRIPT_SURFACE_CARDS_HTML : "";
   const surfaceSource = surface ? SCRIPT_SURFACE_SOURCE : "";
+  /* 修行の1本の部品。印が無ければ全部空文字（脚本の面と同じ作り） */
+  const practice = options.practice === true;
+  const practiceCss = practice ? PRACTICE_FOOT_CSS : "";
+  const practiceFootHtml = practice ? PRACTICE_FOOT_HTML : "";
+  const practiceSource = practice ? PRACTICE_FOOT_SOURCE : "";
   /**
    * 種類ごとの組み方。**値は `core/kindLines.ts` の1か所**から借りる
    * （PDF・EPUBも同じ文字列を埋め込む。写しを置かない）。
@@ -683,7 +695,7 @@ body.vertical #compose .memo::before {
 #compose .memo-foreshadow::before {
   background: var(--novelai-memo-foreshadow, #1a5fb4);
 }
-#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}${surfaceCss}${noteCss}
+#compose .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }${scriptCss}${surfaceCss}${noteCss}${practiceCss}
 /* **かたまり（ルビ・傍点）は編集不可**（設計書6.34.2）。中の文字を直接
    直せないので、消すときは1単位で消える。選んだときに1文字のように
    振る舞わせるため、余計な余白は付けない */
@@ -1318,7 +1330,7 @@ body.clipped #cheer { white-space: normal; }
 
 <div id="foot">
   <span id="counts"></span>
-  <span id="cheer"></span>
+  <span id="cheer"></span>${practiceFootHtml}
   <span id="saveFail" role="alert">
     <span id="saveFailText" data-keys></span>
     <button id="saveFailCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
@@ -11610,7 +11622,7 @@ ${RIGHT_IME_LINE_SOURCE}
   window.addEventListener("pagehide", function () {
     aloudFinish();
   });
-${surfaceSource}${noteSource}
+${surfaceSource}${noteSource}${practiceSource}
   paint();
   /*
     **覚えていた見た目を添えて名乗る**（設計書6.25.5）。開くときの向き・

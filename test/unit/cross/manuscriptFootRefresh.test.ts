@@ -52,7 +52,7 @@ describe("種類を変えたら、開いている原稿の下段を描き直す"
   });
 
   test("読み直した種類で、下段の字数と目安を送り直す", () => {
-    const resolve = body(editor(), "async resolveCustomTextEditor(", 40000);
+    const resolve = body(editor(), "async resolveCustomTextEditor(", 44000);
     const entry = body(resolve, "refreshKind:", 900);
     expect(entry).toContain("this.kindOfDocument(document)");
     expect(entry).toContain("this.sendCount(");

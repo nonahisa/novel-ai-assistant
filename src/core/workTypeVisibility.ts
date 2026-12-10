@@ -247,6 +247,8 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.unifyEol": "allTypes",
   "novelai.convertToUtf8": "allTypes",
   "novelai.convertToScriptFormat": "scriptOnly",
+  // 千本ノック（設計書6.110）は作品に属さない
+  "novelai.practiceKnock": "allTypes",
   // Word からの取り込みは、どのタイプの作品でも起こりうる（設計書6.85）
   "novelai.convertDocxToMarkdown": "allTypes",
   "novelai.copySubtitle": "allTypes",

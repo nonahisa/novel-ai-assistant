@@ -175,6 +175,8 @@ const KEYS: KeyRow[] = [
   { key: "novelai.celebrations.shown", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(\s*SHOWN_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.streaks", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(STREAK_KEY\b/g, guarded: true },
   { key: "novelai.lastBackupPickFolder", literalIn: "features/backupPickFolder.ts", writtenIn: "features/backupPickFolder.ts", write: /\.update\(\s*BACKUP_PICK_FOLDER_KEY\b/g, guarded: true },
+  // 修行の千本ノックの置き場（設計書6.110.3）
+  { key: "novelai.practice.folder", literalIn: "features/practiceKnock.ts", writtenIn: "features/practiceKnock.ts", write: /\.update\(PRACTICE_FOLDER_KEY\b/g, guarded: true },
   { key: "novelai.contests.inbox", literalIn: "features/contestImport.ts", writtenIn: "features/contestImport.ts", write: /\.update\(CONTEST_INBOX_KEY\b/g, guarded: true },
   { key: "novelai.readerStats.seenClipboard", literalIn: "features/readerStatsHelperLink.ts", writtenIn: "features/readerStatsHelperLink.ts", write: /\.update\(\s*SEEN_FINGERPRINTS_KEY\b/g, guarded: true },
   { key: "novelai.readerStats.declinedWorkIds", literalIn: "features/readerStatsRegister.ts", writtenIn: "features/readerStatsRegister.ts", write: /\.update\(DECLINED_READER_STATS_IDS_KEY\b/g, guarded: true },

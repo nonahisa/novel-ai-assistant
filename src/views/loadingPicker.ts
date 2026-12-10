@@ -26,6 +26,8 @@ export interface LoadingPickerOptions<T extends vscode.QuickPickItem> {
   busy?: boolean;
   ignoreFocusOut?: boolean;
   matchOnDescription?: boolean;
+  /** 開いたときに選ばれている行の名前（既定の値が先頭に無い並びで使う）。省けば先頭 */
+  initialLabel?: string;
 }
 
 export interface LoadingPickerHandle<T extends vscode.QuickPickItem> {
@@ -67,7 +69,7 @@ export function showLoadingPicker<T extends vscode.QuickPickItem>(
           Enter を押すと、作者が見ていなかった先頭の行（保存・同期や準備の一手）が走る。
           選ばれていた行と同じ名前の行があれば、そこへ選び直す。動くのは作者が矢印で動かしたときだけ
         */
-        let activeLabel: string | undefined;
+        let activeLabel: string | undefined = options.initialLabel;
         const setRows = (items: readonly T[]): void => {
           const keep = activeLabel;
           const rows: Row[] = [...items, cancelItem()];
