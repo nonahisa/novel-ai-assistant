@@ -26,7 +26,7 @@ const ALLOWED = Uri.file(
 const disk = new Map<string, Uint8Array>();
 /** 窓が出るたびに、頭から1つずつ選ぶ見出し（尽きたら閉じる） */
 let picks: string[] = [];
-let shown: Array<{ title: string; labels: string[] }> = [];
+let shown: Array<{ title: string; labels: string[]; descriptions: string[] }> = [];
 let errors: string[] = [];
 let confirmWith: string | undefined;
 
@@ -38,10 +38,14 @@ beforeEach(async () => {
   errors = [];
   confirmWith = "外す";
   window.showQuickPick = (async (
-    items: Array<{ label: string }>,
+    items: Array<{ label: string; description?: string }>,
     options: { title: string }
   ) => {
-    shown.push({ title: options.title, labels: items.map((item) => item.label) });
+    shown.push({
+      title: options.title,
+      labels: items.map((item) => item.label),
+      descriptions: items.map((item) => item.description ?? ""),
+    });
     const want = picks.shift();
     return want === undefined ? undefined : items.find((item) => item.label.includes(want));
   }) as never;
@@ -55,7 +59,8 @@ beforeEach(async () => {
 
 const register = () =>
   new AllowedFactContradictionStore(work).record({
-    fingerprint: "aaa",
+    key: "aaa",
+    scope: "scene",
     type: "状態",
     subject: "春人",
     predicate: "怪我",
@@ -81,6 +86,8 @@ describe("指摘対象外管理の、意図的とした食い違い", () => {
 
     expect(shown[0].title).toContain("意図的とした食い違い（1件）");
     expect(shown[0].labels.join("\n")).toContain("はよ");
+    // 登録の効く範囲も、登録したときの知らせと同じ分け方で見える
+    expect(shown[0].descriptions).toContain("この場面だけ・2026-12-10 に登録");
     expect(await allowed()).toEqual([]);
     // 外したあとの窓（2回目）には並ばない
     expect(shown[1].labels.join("\n")).not.toContain("春人");

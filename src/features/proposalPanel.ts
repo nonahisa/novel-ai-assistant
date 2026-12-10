@@ -75,14 +75,20 @@ import { refreshSceneMemoFindings, SCENE_MEMO_VIEW_TYPE } from "./sceneMemoPanel
 import { OPEN_SCENE_MEMOS_COMMAND } from "../core/sceneMemo";
 import { isCommandAllowed } from "../core/editorMode";
 import type { Finding, FindingProducer, FindingStatus } from "../models/finding";
-import { FINDING_FIXED_BY_AUTHOR_NOTE, FINDING_INTENTIONAL_NOTE } from "../models/finding";
+import {
+  FINDING_FIXED_BY_AUTHOR_NOTE,
+  FINDING_INTENTIONAL_NOTE,
+  isIntentionalDecision,
+} from "../models/finding";
 import {
   ALLOWED_FACT_CONTRADICTIONS_FILE,
   allowedFactContradictionSides,
   allowedFactContradictionTitle,
+  describeAllowedReach,
   type FactContradictionMark,
 } from "../models/allowedFactContradiction";
 import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
+import { FindingStore } from "./findingStore";
 // 「当てたもの」の行を、押した時点の本文で探し直す（作者の裁定 2026-10-04）
 import { locateAppliedFinding } from "../core/appliedFindings";
 // 作者が採った・退けたを、指摘を出したモデルごとに数える（設計書6.49.7）
@@ -2905,9 +2911,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     work: WorkEntry,
     issues: ReadonlyArray<{ fact?: FactContradictionMark }>
   ): void {
-    const arrived = new Set(issues.map((issue) => issue.fact?.fingerprint));
+    const arrived = new Set(issues.map((issue) => issue.fact?.key));
     for (const row of this.factRowsOf(work)) {
-      if (!row.intentional || !row.fact || !arrived.has(row.fact.fingerprint)) continue;
+      if (!row.intentional || !row.fact || !arrived.has(row.fact.key)) continue;
       row.status = "pending";
       row.intentional = undefined;
     }
@@ -2960,7 +2966,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     const rows = this.factRowsOf(work);
     for (const row of rows) {
-      if (row.status !== "pending" || row.fact?.fingerprint !== fact.fingerprint) continue;
+      if (row.status !== "pending" || row.fact?.key !== fact.key) continue;
       row.status = "dismissed";
       row.intentional = true;
     }
@@ -3005,7 +3011,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       );
       const twinDraft = twin && findingDraftOf(FACT_CONTRADICTION_CATEGORY, twin);
       if (twinDraft) await recordFindings(work, [twinDraft]);
-      else {
+      else if (!(await this.decidedByAuthor(work, id))) {
         await recordFindingDecision(work, draft, "dismissed", FINDING_INTENTIONAL_NOTE, id);
       }
     }
@@ -3014,8 +3020,19 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       ok: true,
       detail:
         `「${allowedFactContradictionTitle(fact)}」の食い違いを意図的として登録しました。` +
-        `次の矛盾検知（事実の照合）から出しません（設定/${ALLOWED_FACT_CONTRADICTIONS_FILE}）。`,
+        `${describeAllowedReach(fact)}（設定/${ALLOWED_FACT_CONTRADICTIONS_FILE}）`,
     };
+  }
+
+  /**
+   * その番号に、作者の［見送る］［直した］が付いているか（［これは意図的］の判断は除く）。
+   *
+   * 同じ行の別の食い違いは置き場の番号が同じなので、［これは意図的］やその取り消しの行を
+   * 上から足すと、もう片方への判断を打ち消してしまう（番号で見るのは最後の1行だけ）
+   */
+  private async decidedByAuthor(work: WorkEntry, id: string): Promise<boolean> {
+    const latest = await new FindingStore(work).latestDecision(id);
+    return latest !== undefined && latest.status !== "pending" && !isIntentionalDecision(latest);
   }
 
   /** 提案パネルの［これは意図的］ */
@@ -3051,7 +3068,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     row.busy = true;
     this.postItems();
     try {
-      await new AllowedFactContradictionStore(work).remove(row.fact.fingerprint);
+      await new AllowedFactContradictionStore(work).remove(row.fact.key);
       row.status = "pending";
       row.intentional = undefined;
     } catch (error) {
@@ -3064,8 +3081,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.postItems();
     }
     const draft = findingDraftOf(FACT_CONTRADICTION_CATEGORY, row);
-    if (draft) {
-      await recordFindingDecision(work, draft, "pending", "", row.findingId);
+    const id = draft && (row.findingId ?? findingIdOf(work.folderPath, draft));
+    if (draft && id && !(await this.decidedByAuthor(work, id))) {
+      await recordFindingDecision(work, draft, "pending", "", id);
       // 同じ行の別の食い違いと番号が重なっていると、置き場の最後の行はそちらの中身のことが
       // ある。戻したこの1件を記録し直して、校正・メモパネルにもこちらを並べる
       await recordFindings(work, [draft]);

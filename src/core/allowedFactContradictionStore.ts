@@ -42,6 +42,9 @@ export class AllowedFactContradictionStoreError extends Error {
   }
 }
 
+/** 作品ごとの、書き込みの順番待ち（Store は押すたびに作るので、作品の道で引く） */
+const writeQueues = new Map<string, Promise<void>>();
+
 /** 作品の設定フォルダーの中の置き場（設定フォルダーを替えた作品にも合わせる） */
 export async function allowedFactContradictionsPath(work: WorkEntry): Promise<string> {
   const config = await readWorkConfig(work);
@@ -83,21 +86,42 @@ export class AllowedFactContradictionStore {
     }
   }
 
-  /** @returns 書いたなら true、同じ指紋が既にあったなら false */
+  /** @returns 書いたなら true、同じ鍵が既にあったなら false */
   async record(entry: AllowedFactContradiction): Promise<boolean> {
     return this.change((set) => withAllowedFactContradiction(set, entry));
   }
 
   /** @returns 外したなら true、もともと無かったなら false */
-  async remove(fingerprint: string): Promise<boolean> {
-    return this.change((set) => withoutAllowedFactContradiction(set, fingerprint));
+  async remove(key: string): Promise<boolean> {
+    return this.change((set) => withoutAllowedFactContradiction(set, key));
   }
 
   /**
    * 1件の出し入れ。外で書き換わっていたら1回だけ読み直してやり直す（出し入れする件は
-   * 今の中身に依らないので、読み直せば外で足された件も残る）
+   * 今の中身に依らないので、読み直せば外で足された件も残る）。
+   *
+   * **同じ作品の出し入れは、押した順に1つずつ流す。** 2行を続けて押すと、退避して
+   * から新しく作る間に相手が割り込み、後の1件が「保存できませんでした」になる
    */
-  private async change(
+  private change(
+    edit: (set: AllowedFactContradictionSet) => AllowedFactContradictionSet | undefined
+  ): Promise<boolean> {
+    const queue = path.normalizeForComparison(this.work.folderPath);
+    const before = writeQueues.get(queue) ?? Promise.resolve();
+    const result = before.then(() => this.changeNow(edit));
+    // 失敗しても次は流す（失敗は押した側が `result` で受け取る）
+    const settled = result.then(
+      () => undefined,
+      () => undefined
+    );
+    writeQueues.set(queue, settled);
+    void settled.then(() => {
+      if (writeQueues.get(queue) === settled) writeQueues.delete(queue);
+    });
+    return result;
+  }
+
+  private async changeNow(
     edit: (set: AllowedFactContradictionSet) => AllowedFactContradictionSet | undefined
   ): Promise<boolean> {
     const run = async (): Promise<boolean> => {

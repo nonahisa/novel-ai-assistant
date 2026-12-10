@@ -233,9 +233,9 @@ export function candidateSidesOf(input: {
 /**
  * 候補を提案パネルの1件に写す。
  *
- * `chunkHash` には**容認リストの鍵（6.88.8）**を入れておく——本文の
+ * `chunkHash` には**候補の指紋**を入れておく——本文の
  * チャンクを跨いで組んだ候補なので、チャンクの指紋は持てない。
- * 「これは意図的」を登録するときの鍵は `fact.fingerprint`（同じ値）。
+ * 「これは意図的」を登録するときの鍵は別で、`fact.key`（候補の `allowKey`）。
  */
 export function buildFactContradictionIssue(input: {
   candidate: ContradictionCandidate;
@@ -291,7 +291,8 @@ function factContradictionMarkOf(
   // 体と心の照合は値も人物の id なので、主語と同じく名前へ直す
   const readable = (text: string) => names.get(text) ?? text;
   return {
-    fingerprint: candidate.fingerprint,
+    key: candidate.allowKey,
+    scope: candidate.allowScope,
     type: candidate.type,
     subject: readable(candidate.subject),
     predicate: candidate.predicate,

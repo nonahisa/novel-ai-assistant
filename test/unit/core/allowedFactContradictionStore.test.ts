@@ -23,8 +23,9 @@ const target = Uri.file(
   path.join(work.folderPath, "設定", "allowed_fact_contradictions.json")
 ).fsPath;
 
-const entry = (fingerprint: string): AllowedFactContradiction => ({
-  fingerprint,
+const entry = (key: string): AllowedFactContradiction => ({
+  key,
+  scope: "value",
   type: "状態",
   subject: "春人",
   predicate: "怪我",
@@ -60,7 +61,7 @@ describe("容認リストの保存", () => {
   });
 
   const saved = async (): Promise<string[]> =>
-    (await new AllowedFactContradictionStore(work).load()).entries.map((item) => item.fingerprint);
+    (await new AllowedFactContradictionStore(work).load()).entries.map((item) => item.key);
 
   test("無ければ0件。足す・2件目を足す・外すが、新しく開いた Store からも見える", async () => {
     expect(await saved()).toEqual([]);
@@ -96,6 +97,30 @@ describe("容認リストの保存", () => {
     onRead = undefined;
     expect(isExternalChangeError(failure)).toBe(true);
     expect((await saved())[0]).toMatch(/^外/);
+  });
+
+  test("ほぼ同時に2件を登録・取り消ししても、どちらも通る", async () => {
+    // 本物のディスクのように、1つずつの読み書きに間を空ける（間に相手が割り込める）
+    const fs = workspace.fs as unknown as Record<string, (...args: unknown[]) => unknown>;
+    workspace.fs = Object.fromEntries(
+      Object.entries(fs).map(([name, call]) => [
+        name,
+        async (...args: unknown[]) => {
+          await new Promise((done) => setTimeout(done, 1));
+          return call(...args);
+        },
+      ])
+    ) as unknown as typeof workspace.fs;
+    await new AllowedFactContradictionStore(work).record(entry("前"));
+
+    const results = await Promise.allSettled([
+      new AllowedFactContradictionStore(work).record(entry("a")),
+      new AllowedFactContradictionStore(work).record(entry("b")),
+      new AllowedFactContradictionStore(work).remove("前"),
+    ]);
+
+    expect(results.map((result) => result.status)).toEqual(["fulfilled", "fulfilled", "fulfilled"]);
+    expect((await saved()).sort()).toEqual(["a", "b"]);
   });
 
   test("壊れたファイルは、足すときも外すときも直さず止める", async () => {

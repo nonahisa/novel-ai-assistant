@@ -80,6 +80,8 @@ const state = vi.hoisted(() => ({
   verifyRateLimitedCalls: 0,
   /** 判定の呼び出し回数（弾いた回も数える） */
   verifyCalls: 0,
+  /** 判定のAIを呼ぶたびに走らせる（確かめの最中に作者が押した形を写す） */
+  onVerify: undefined as (() => void) | undefined,
   /** 待ちに入った長さ（ミリ秒）。実際には待たない */
   sleeps: [] as number[],
   /** 置き場（findings.jsonl）で最後の判断が「退けた」の番号 */
@@ -136,6 +138,7 @@ vi.mock("../../../src/ai/registry", () => ({
           }
           if (name === "fact_contradiction_verify") {
             state.verifyCalls++;
+            state.onVerify?.();
             if (state.verifyRateLimitedCalls > 0) {
               state.verifyRateLimitedCalls--;
               throw new AIError("上限", "rate_limited", "", 60_000);
@@ -387,6 +390,7 @@ beforeEach(() => {
   state.rateLimitedCalls = 0;
   state.verifyRateLimitedCalls = 0;
   state.verifyCalls = 0;
+  state.onVerify = undefined;
   state.sleeps = [];
   state.dismissed = [];
   state.extractResponse = TWO_FACTS;
@@ -892,8 +896,9 @@ describe("作者が意図的とした食い違い", () => {
     predicate: "髪の色",
     values: ["銀髪", "黒髪"],
   });
-  const entry = (fingerprint: string) => ({
-    fingerprint,
+  const entry = (key: string) => ({
+    key,
+    scope: "value",
     type: "設定",
     subject: "文佳",
     predicate: "髪の色",
@@ -909,7 +914,8 @@ describe("作者が意図的とした食い違い", () => {
 
     expect(result?.allowedSkipped).toBe(0);
     expect(result?.issues[0].fact).toEqual({
-      fingerprint: hairFingerprint,
+      key: hairFingerprint,
+      scope: "value",
       type: "設定",
       subject: "文佳",
       predicate: "髪の色",
@@ -974,6 +980,27 @@ describe("作者が意図的とした食い違い", () => {
 
     expect(result?.allowedSkipped).toBe(1);
     expect(result?.issues.map((issue) => issue.fact.predicate)).toEqual(["年齢"]);
+  });
+
+  test("確かめの最中に登録した食い違いは、その回の結果に入れない", async () => {
+    state.onVerify = () => putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(state.verifyCalls).toBe(1);
+    expect(result?.issues).toEqual([]);
+    // 「残り」と「登録済み」の両方で数えない
+    expect(result?.allowedSkipped).toBe(1);
+    expect(result?.candidateCount).toBe(0);
+  });
+
+  test("確かめの最中に一覧が壊れても、始めに読めた一覧のまま結果を返す", async () => {
+    state.onVerify = () => putAllowed("{ 壊れた");
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.issues).toHaveLength(1);
+    expect(result?.allowedSkipped).toBe(0);
   });
 
   test("一覧のファイルが壊れていたら、AIへ1回も送らずに止める（ファイルは書き換えない）", async () => {

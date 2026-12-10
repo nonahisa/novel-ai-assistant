@@ -437,7 +437,10 @@ export function readSettingsFileStrict(folder: string, fileName: string): unknow
   if (!settings) return undefined;
   const file = nodePath.join(settings, fileName);
   if (!fs.existsSync(file)) return undefined;
-  return JSON.parse(fs.readFileSync(file, "utf8"));
+  const text = fs.readFileSync(file, "utf8");
+  // 先頭の BOM は外す。作者がメモ帳などで手で直すと付き、拡張機能の側（TextDecoder）は
+  // 読めるのに、こちらだけ「壊れている」と止まる
+  return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
 }
 
 /**

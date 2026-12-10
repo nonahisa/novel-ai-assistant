@@ -38,6 +38,22 @@ describe("novel.prompt（feature: ijiDokun）", () => {
 });
 
 describe("［この字で通す］の控え（設定/iji_dokun_choices.json）が壊れているとき", () => {
+  test("先頭の BOM は壊れているとみなさない（メモ帳などで手で直すと付く）", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "iji-bom-"));
+    try {
+      await cp(FOLDER, folder, { recursive: true });
+      await mkdir(path.join(folder, "設定"), { recursive: true });
+      await writeFile(
+        path.join(folder, "設定", "iji_dokun_choices.json"),
+        String.fromCharCode(0xfeff) + '{ "schemaVersion": 1, "choices": [] }',
+        "utf8"
+      );
+      expect(() => ijiDokunPrompt({ folder, filePath: FILE })).not.toThrow();
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
+  });
+
   test("空として扱わず、止めて理由を返す（作者が外した字への提案を黙って戻さない）", async () => {
     const folder = await mkdtemp(path.join(tmpdir(), "iji-broken-"));
     try {

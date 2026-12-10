@@ -50,8 +50,7 @@ import {
   type FactPlace,
 } from "../../core/factContradictionFlow";
 import {
-  filterAllowed,
-  findContradictionCandidates,
+  findCandidatesExceptAllowed,
   postDeathStageStats,
   type AfterlifeMark,
   type DeathStageStats,
@@ -488,15 +487,15 @@ export type FactContradictionRunOutcome =
     };
 
 /**
- * 作者が［これは意図的］とした食い違いの指紋（容認リスト。設計書6.88.8）。
+ * 作者が［これは意図的］とした食い違いの登録の鍵（容認リスト。設計書6.88.8）。
  * 製品と同じファイルを同じ読み方で読む。**壊れていたら止める**——空として進めると、
  * 作者が外した食い違いが黙って戻る
  */
-function readAllowedFingerprints(folder: string): string[] {
+function readAllowedKeys(folder: string): string[] {
   try {
     const raw = readSettingsFileStrict(folder, ALLOWED_FACT_CONTRADICTIONS_FILE);
     if (raw === undefined) return [];
-    return parseAllowedFactContradictionSet(raw).entries.map((entry) => entry.fingerprint);
+    return parseAllowedFactContradictionSet(raw).entries.map((entry) => entry.key);
   } catch (error) {
     throw new McpToolError(
       `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を読めませんでした: ${describeError(error)}`
@@ -526,7 +525,7 @@ export async function factContradictionRun(
 
   const context = loadFactWork(input);
   // AI を呼ぶ前に読む（壊れていたら、送る前に止める。製品と同じ）
-  const allowedFingerprints = readAllowedFingerprints(input.folder);
+  const allowedKeys = readAllowedKeys(input.folder);
   const ask = askerOf(input);
 
   /* ── 第1段：本文から事実を抜く（P-37）───────────────── */
@@ -657,20 +656,22 @@ export async function factContradictionRun(
   for (const [id, place] of identity.scenePlaces) places.set(id, place);
   // 照合へ渡す本文の事実は、心の項目を付け替え・外したあとの写し（作者の判断⑥。製品と同じ）
   const matchFacts = [...identity.facts, ...context.recordFacts];
-  const found = findContradictionCandidates({
-    facts: matchFacts,
-    transitions: identity.transitions,
-    scenes: identity.scenes,
-    dwellings: identity.dwellings,
-    names: identity.names,
-    // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
-    afterlives: context.afterlives,
-    travelTimes: travel.travelTimes,
-    whereabouts: travel.whereabouts,
-  });
   // 作者が［これは意図的］とした食い違いは、判定へ送らず出さない（設計書6.88.8。製品と同じ）
-  const candidates = filterAllowed(found, allowedFingerprints);
-  const allowedSkipped = found.length - candidates.length;
+  const { candidates, matchedKeys } = findCandidatesExceptAllowed(
+    {
+      facts: matchFacts,
+      transitions: identity.transitions,
+      scenes: identity.scenes,
+      dwellings: identity.dwellings,
+      names: identity.names,
+      // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
+      afterlives: context.afterlives,
+      travelTimes: travel.travelTimes,
+      whereabouts: travel.whereabouts,
+    },
+    allowedKeys
+  );
+  const allowedSkipped = matchedKeys.length;
   const factById = new Map([...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact]));
   /** 内訳（`stages.death`）で人物を名前で出すための表 */
   const nameById = new Map(context.characters.map((character) => [character.id, character.name]));

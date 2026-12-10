@@ -100,7 +100,8 @@ function issueOf(predicate: string, before: string, after: string) {
     note: "",
     confidence: "high" as const,
     fact: {
-      fingerprint,
+      key: fingerprint,
+      scope: "value" as const,
       type: "設定",
       subject: "ミナ",
       predicate,
@@ -159,7 +160,7 @@ async function settle(): Promise<void> {
   for (let round = 0; round < 60; round++) await new Promise((done) => setImmediate(done));
 }
 const allowedNow = async (): Promise<string[]> =>
-  (await new AllowedFactContradictionStore(work).load()).entries.map((entry) => entry.fingerprint);
+  (await new AllowedFactContradictionStore(work).load()).entries.map((entry) => entry.key);
 const lastItems = () =>
   [...posted].reverse().find((message) => message.type === "issues")?.items ?? [];
 /** 校正・メモパネルに並ぶ（未処理の）指摘の項目 */
@@ -245,6 +246,39 @@ describe("［これは意図的］を押す", () => {
 
     expect(row.status).toBe("pending");
     expect(await allowedNow()).toEqual([]);
+  });
+});
+
+/**
+ * 同じ行の別の食い違いは置き場の番号が同じで、効くのは最後の1行だけである。
+ * 意図的の登録・取り消しの行を上から足すと、もう片方の［見送る］が消えていた
+ */
+describe("同じ行の別の指摘の［見送る］を打ち消さない", () => {
+  const dismissed = async () => [...(await new FindingStore(work).dismissedIds())];
+  const lineId = () => factContradictionFindingId(work.folderPath, age);
+
+  test("片方を見送ったあとで、もう片方を意図的にする", async () => {
+    const panel = newPanel();
+    panel.showFactContradictions(work, [age, hair]);
+    await settle();
+    await press(panel, "dismiss", rowOf(panel, "年齢").id);
+    await press(panel, "markIntentional", rowOf(panel, "髪の色").id);
+
+    expect(await dismissed()).toEqual([lineId()]);
+    expect(rowOf(panel, "髪の色").intentional).toBe(true);
+  });
+
+  test("意図的にしたあとで、もう片方を見送り、意図的を戻す", async () => {
+    const panel = newPanel();
+    panel.showFactContradictions(work, [age, hair]);
+    await settle();
+    await press(panel, "markIntentional", rowOf(panel, "髪の色").id);
+    await press(panel, "dismiss", rowOf(panel, "年齢").id);
+    await press(panel, "unmarkFixed", rowOf(panel, "髪の色").id);
+
+    expect(await dismissed()).toEqual([lineId()]);
+    expect(await allowedNow()).toEqual([]);
+    expect(rowOf(panel, "髪の色").status).toBe("pending");
   });
 });
 

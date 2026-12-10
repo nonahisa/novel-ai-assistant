@@ -102,6 +102,12 @@ describe("容認リスト（MCP の口）", () => {
     expect(verifyCalls).toBe(0);
   });
 
+  it("先頭に BOM が付いていても読める（メモ帳などで手で直すと付く）", async () => {
+    const body = JSON.stringify({ schemaVersion: 1, entries: [] });
+    fs.writeFileSync(allowedPath(), String.fromCharCode(0xfeff) + body, "utf8");
+    await expect(run()).resolves.toMatchObject({ stages: { allowedSkipped: 0 } });
+  });
+
   it("壊れた一覧は空として扱わず、AIへ送る前に断る", async () => {
     fs.writeFileSync(allowedPath(), "{ 壊れた", "utf8");
     await expect(run()).rejects.toThrow(/allowed_fact_contradictions\.json/);

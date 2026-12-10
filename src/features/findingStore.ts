@@ -133,6 +133,11 @@ export class FindingStore {
     return dismissed;
   }
 
+  /** その番号の、最後の判断。無ければ `undefined`（指摘の行の有無は問わない） */
+  async latestDecision(id: string): Promise<FindingDecision | undefined> {
+    return latestFindingDecisions(await this.loadLines()).get(id);
+  }
+
   /**
    * ［これは意図的］で退けたままの番号のうち、また挙がったものを未処理へ戻す
    * （設計書6.88.8）。

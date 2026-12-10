@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { KeepWordStore } from "../core/keepWordStore";
 import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
 import {
+  allowedFactContradictionReach,
   allowedFactContradictionSides,
   allowedFactContradictionTitle,
   type AllowedFactContradiction,
@@ -74,7 +75,12 @@ export async function manageKeepWords(work: WorkEntry): Promise<void> {
           : []),
         ...allowed.map((entry) => ({
           label: `$(git-compare) ${allowedFactContradictionTitle(entry)}`,
-          description: entry.decidedAt ? `${entry.decidedAt.slice(0, 10)} に登録` : "",
+          description: [
+            allowedFactContradictionReach(entry),
+            entry.decidedAt ? `${entry.decidedAt.slice(0, 10)} に登録` : "",
+          ]
+            .filter(Boolean)
+            .join("・"),
           detail: allowedFactContradictionSides(entry),
           action: "disallow" as const,
           entry,
@@ -141,7 +147,7 @@ async function removeAllowed(
   );
   if (yes !== "外す") return;
   try {
-    await store.remove(entry.fingerprint);
+    await store.remove(entry.key);
   } catch (error) {
     void vscode.window.showErrorMessage(
       error instanceof Error ? error.message : String(error)
