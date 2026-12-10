@@ -76,6 +76,7 @@ npm run typecheck:tests                            # 型（test/e2e/tsconfig.jso
 - **原稿エディターの下の段の字数は2回に分けて届く**（このファイル → 作品・今日）。数える前に、あとの分を待つ
 - **裏に回った WebView の部品も locator は見つける。** 押す前に前に出ている面かを確かめる（`test/e2e/support/workbenchDom.ts` の `webviewLayer`）
 - **タブの名前に件数が付く**（「提案（1）」）。名前は `tabNameMatches` で比べる
+- **書庫が git の置き場だと、作品の行が「［記録待ち1］…」で始まる。** 名前の頭で探す `showSidebar` は見つけられないので、作品の行は `treeRowLabels` の `includes` で探す（実例は `practiceKnock.test.ts`、2026-12-10）
 - **全件の中でだけ落ちるものは、単独で3回走らせてから揺れと決める**
 - **落ちた件は、写真の横の `…actions.log`（作品の動作の記録の写し）も読む**（1.15.5〜）。取り消しで戻った・外から届いた本文で組み直した・保存した、などの製品の側の手がかりが残る。一時フォルダーは片づけで消えるので、ほかには残らない
 - **偽の Ollama（`support/fakeOllama.ts`）を同じファイルの中の件で共有するときは、件の頭で `fake.requests` の数を控え、その件で増えた分だけを数える**（または件ごとに空にする）。前の件の呼び出しを数えて「確認の前に AI が呼ばれた」「名前の候補が並ぶ前に進んだ」と2件が取り違えて落ちた（2026-10-12。同じ形が announcementCopyButtons・episodePlotContrast・chatPanelsSync に残っている）
