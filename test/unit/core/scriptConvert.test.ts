@@ -244,18 +244,31 @@ describe("測り", () => {
     expect(measured).toEqual({ needed: 11, fixed: 11, missed: [], wrong: [], asked: 5, askExpected: 5 });
   });
 
-  it("助詞の字で終わる役名：1度目は直るが、直した行は読み直すと迷いになる（読み分けの順5'）", () => {
+  it("助詞の字で終わる役名：作品の人物なら、直したあとも台詞と読み、迷いにしない", () => {
     const names = ["みなと", "まこと", "はると", "あかね", "ゆうは"];
     const once = convertScriptText(names.map((name) => `${name}：行こう`).join("\n"), { roles: names });
     expect(once.changed).toHaveLength(names.length);
     const twice = convertScriptText(once.text, { roles: names });
     expect(twice.changed).toEqual([]);
-    expect(twice.unsure.map((entry) => entry.text)).toEqual([
-      "みなと「行こう」",
-      "まこと「行こう」",
-      "はると「行こう」",
-      "ゆうは「行こう」",
-    ]);
+    expect(twice.unsure).toEqual([]);
+    // 作品の人物でなければ、今までどおり迷い（「太郎は「行こう」」のような地の文と見分けられない）
+    expect(convertScriptText("みなと「行こう」").unsure).toHaveLength(1);
+  });
+
+  it("字下げや「：」のある行：読み替えすぎない", () => {
+    const same = (line: string): void => {
+      expect(convertScriptText(line, { roles: ["太郎"] }).changed, line).toEqual([]);
+    };
+    // 「」のあとに地の文が続く・知らない名前と空白
+    same("太郎：「行こう」と言った。");
+    same("店員　「いらっしゃい」");
+    // 「」の中の「」は残す
+    expect(convertScriptText("太郎：彼は「行こう」って", { roles: ["太郎"] }).text).toBe("太郎「彼は「行こう」って」");
+    // 字下げした地の文はト書きのまま（かっこの時間の語では柱にしない）
+    expect(convertScriptText("  二人、黙っている（夜）").text).toBe(`${ZS}二人、黙っている（夜）`);
+    // 柱の形は、時間の語で終わるものだけ
+    same("太郎・花子");
+    same("（夜）に続く");
   });
 
   /*
@@ -266,25 +279,17 @@ describe("測り", () => {
     expect(COMMON).toHaveLength(33);
     const measured = measure(COMMON, ["太郎", "花子"]);
     expect(measured.missed).toEqual([
-      "学校・屋上（夕暮れ）",
-      "駅前・夜",
-      "太郎：「行こう」",
+      // かぎかっこの種類は作者が選んで使い分けることがあるので、決めない
       "太郎『行こう』",
-      "太郎　「行こう」",
-      "（太郎、立つ）",
+      // 句点の無い地の文は、台本の外の覚え書きと見分けられない
       "太郎、走り出す",
-      "ＳＥ：雷",
     ]);
-    expect(measured.wrong).toEqual([
-      `  ○駅前（夜） → ${ZS}○駅前（夜）`,
-      "太郎：　「行こう」 → 太郎「「行こう」」",
-      `  太郎「行こう」 → ${ZS}太郎「行こう」`,
-    ]);
+    expect(measured.wrong).toEqual([]);
     expect({
       needed: measured.needed,
       fixed: measured.fixed,
       asked: measured.asked,
       askExpected: measured.askExpected,
-    }).toEqual({ needed: 23, fixed: 12, asked: 5, askExpected: 5 });
+    }).toEqual({ needed: 23, fixed: 21, asked: 5, askExpected: 5 });
   });
 });

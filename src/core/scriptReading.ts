@@ -61,15 +61,15 @@ export interface ScriptReadContext {
 
 /** 時刻・時間帯の語。柱の `場所（夜）` の形を見分ける */
 const TIME_WORDS =
-  "朝|昼|夕|夕方|夜|深夜|早朝|明け方|午前|午後|同日|翌日|翌朝|数日後|日中|夜明け|真夜中";
+  "朝|昼|夕|夕方|夕暮れ|夜|深夜|早朝|明け方|午前|午後|同日|翌日|翌朝|数日後|日中|夜明け|真夜中";
 
 /**
- * 音・転換の頭の語。**後ろが空白・括弧・「・行末のときだけ**当てる
+ * 音・転換の頭の語。**後ろが空白・括弧・「・：・行末のときだけ**当てる
  * （`SEきり` のような語の一部を拾わない）。`×　×　×` は別の形で見る。
  */
 const CUE_WORD =
   "(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM|Ｆ・Ｉ|Ｆ・Ｏ|F\\.I|F\\.O|Ｏ・Ｌ|O\\.L|インサート|字幕|テロップ)";
-const CUE_HEAD = new RegExp(`^${CUE_WORD}(?=[\\s\\u3000（(「]|$)`);
+const CUE_HEAD = new RegExp(`^${CUE_WORD}(?=[\\s\\u3000（(「：:]|$)`);
 const CUE_BATSU = /^×[\s　]*×[\s　]*×/;
 
 const RE = {
@@ -82,6 +82,14 @@ const RE = {
   roleLooksProse: /[、。]|[はがもをにでと]$/,
   colonLine: /^([^\s「」：:、。]{1,12})[：:][ \t　]*(.+)$/,
   timeParen: new RegExp(`^(.{1,30})[（(](?:${TIME_WORDS})[）)]\\s*$`),
+  // `駅前・夜` のように、時間の語で終わる形だけ（`太郎・花子` は拾わない）
+  timeTail: new RegExp(`^[^「」、。]{1,30}・(?:${TIME_WORDS})\\s*$`),
+  // 行ぜんたいが1組のかっこ（`（太郎、立つ）`）
+  wholeParen: /^[（(][^（）()「」]+[）)]$/,
+  // `太郎：「行こう」`。「：」と「「」が並ぶので、名前が作品の人物にいなくても台詞と読める
+  colonQuote: /^([^\s「」：:、。]{1,12})[：:][ \t　]*(「.*)$/,
+  // `太郎　「行こう」`。空白だけでは地の文もありうるので、作品の人物の名前のときだけ
+  spacedQuote: /^([^\s「」：:、。]{1,12})[ \t　]+(「.*)$/,
   sceneNumber: /^(?:シーン|Ｓ|S|＃|#)\s*[0-9０-９]+/,
   // 「…」のあとに地の文が続く
   tailAfterQuote: /」[^」]+$/,
@@ -114,6 +122,35 @@ function roleLooksLikeProse(role: string): boolean {
 }
 
 /**
+ * 役名と「「」のあいだに「：」や空白がある台詞（順9）。`太郎：「行こう」` は、役名を「太郎：」と
+ * 読めば確かな台詞の形（順5）にも当たるので、**順3〜5より先に見る**。
+ */
+function readJointedQuote(line: string, ctx: ScriptReadContext): ScriptLineReading | undefined {
+  const colon = RE.colonQuote.exec(line);
+  const found = colon ?? RE.spacedQuote.exec(line);
+  if (!found) {
+    // `太郎：彼は「行こう」って`。中の「「」までを役名と読まれる前に、作品の人物の「名前：」を当てる
+    const named = line.includes("「") ? RE.colonLine.exec(line) : null;
+    const speaker = named && normalizeScriptRole(named[1]);
+    if (!named || !speaker || !ctx.roles.has(speaker)) return undefined;
+    return { kind: "serifu", confidence: "candidate", rule: 9, role: speaker, rewritten: `${named[1]}「${named[2]}」` };
+  }
+  const role = normalizeScriptRole(found[1]);
+  // 音・転換の語（`ＳＥ：「…」`）は順8に任せる。「」のあとに地の文が続く行は決めない
+  if (isScriptCueText(line)) return undefined;
+  if (!colon && !ctx.roles.has(role)) return undefined;
+  if (RE.tailAfterQuote.test(line)) {
+    return {
+      kind: "unsure",
+      confidence: "unsure",
+      rule: 9,
+      reason: "台詞の形だが、「」のあとに文が続いている",
+    };
+  }
+  return { kind: "serifu", confidence: "candidate", rule: 9, role, rewritten: found[1] + found[2] };
+}
+
+/**
  * 1行を読む。**表の順1〜14をこの順に当てる**。
  *
  * 確かな台詞（順5）の話し手は `role` に入れて返す。呼び出し側（`readScriptText`）は
@@ -132,6 +169,9 @@ export function readScriptLine(
     return { kind: "memo", confidence: "sure", rule: 2 };
   }
 
+  const jointed = readJointedQuote(line, ctx);
+  if (jointed) return jointed;
+
   // 3〜5. 確かな形。今の画面と紙の判定（scriptLines.ts）に任せる
   const sure = classifyScriptLine(line);
   if (sure === "hashira") {
@@ -148,7 +188,9 @@ export function readScriptLine(
   }
   if (sure === "serifu") {
     const role = RE.serifuHead.exec(line)![1];
-    if (roleLooksLikeProse(role) || RE.tailAfterQuote.test(line)) {
+    // 作品の人物の名前なら、助詞の字で終わっていても（みなと・はると）役名と読む
+    const prose = roleLooksLikeProse(role) && !ctx.roles.has(normalizeScriptRole(role));
+    if (prose || RE.tailAfterQuote.test(line)) {
       return {
         kind: "unsure",
         confidence: "unsure",
@@ -176,6 +218,13 @@ export function readScriptLine(
   // 7. 半角空白の字下げ
   if (RE.halfIndent.test(line)) {
     const body = line.replace(/^[ \t]+/, "");
+    // 字下げを外せば柱・台詞と読める行は、ト書きにしない（字下げをそろえて書いただけの台本）。
+    // かっこの時間の語など弱い手がかり（順11）は、字下げのあるト書きのほうを採る
+    const inner = readScriptLine(body, ctx);
+    const strong = inner.confidence === "sure" || inner.rule === 6 || inner.rule === 9;
+    if (strong && (inner.kind === "hashira" || inner.kind === "serifu" || inner.kind === "togaki")) {
+      return { ...inner, confidence: "candidate", rule: 7, rewritten: inner.rewritten ?? body };
+    }
     const reading: ScriptLineReading = {
       kind: "togaki",
       confidence: "candidate",
@@ -226,7 +275,7 @@ export function readScriptLine(
     };
   }
   // 11. 柱らしい形
-  if (RE.timeParen.test(line) || RE.sceneNumber.test(line)) {
+  if (RE.timeParen.test(line) || RE.timeTail.test(line) || RE.sceneNumber.test(line)) {
     return {
       kind: "hashira",
       confidence: "candidate",
@@ -243,8 +292,8 @@ export function readScriptLine(
       reason: `役名が${SCRIPT_ROLE_MAX + 1}字以上の台詞の形`,
     };
   }
-  // 13. 字下げの無い地の文
-  if (!line.includes("「") && line.endsWith("。")) {
+  // 13. 字下げの無い地の文（行ぜんたいが1組のかっこのものも）
+  if ((!line.includes("「") && line.endsWith("。")) || RE.wholeParen.test(line)) {
     return {
       kind: "togaki",
       confidence: "candidate",
