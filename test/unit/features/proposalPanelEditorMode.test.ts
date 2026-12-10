@@ -67,6 +67,12 @@ vi.mock("vscode", () => {
 
 // **本文の書き込みは `writeTextFilePreservingFormat` だけを通る**（規則1）。
 // 編集者モードでは1回も呼ばれないことを、このモックで確かめる
+// 作品の設定ファイルを読まずに既定のメモの印で数える（台帳の bodyLine。設計書6.96.5）
+vi.mock("../../../src/core/memoMarkerStore", async () => {
+  const stub = await import("../support/memoMarkerStoreStub");
+  return { ...stub, readMemoMarkers: vi.fn(stub.readMemoMarkers) };
+});
+
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
     text,
@@ -113,6 +119,8 @@ vi.mock("../../../src/core/gitAttribution", () => ({
 import { ProposalPanel } from "../../../src/features/proposalPanel";
 import { writeTextFilePreservingFormat } from "../../../src/core/textFile";
 import type { WorkEntry } from "../../../src/models/types";
+import { readMemoMarkers } from "../../../src/core/memoMarkerStore";
+import { DEFAULT_MEMO_MARKERS } from "../../../src/core/memoMarkers";
 
 const work: WorkEntry = {
   id: "w1",
@@ -197,6 +205,10 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     const saved = new TextDecoder().decode(bytes);
     expect(saved).toContain('"kind":"proposal"');
     expect(saved).toContain(typo.suggestion);
+    // 届いたときの行の文（保存してある本文のその行）を持たせる（設計書6.96.5。1.15.8〜）
+    expect(JSON.parse(saved.trim().split("\n")[0]).lineText).toBe(line);
+    expect(JSON.parse(saved.trim().split("\n")[0]).bodyLine).toBe(0);
+    expect(JSON.parse(saved.trim().split("\n")[0]).bodyLineAt).toBe(0);
 
     // 画面上も「適用済み」ではなく「提案として送った」旨になる
     expect(firstItem(panel).status).toBe("applied");
@@ -207,4 +219,57 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(edits[0].actor).toBe("editor");
     expect(edits[0].action).toContain("提案した");
   });
+
+  test("保存してある本文のその行に原文が無ければ（検知のあとで変わった）、行の文も上の行の数も持たせない", async () => {
+    const panel = panelWithItem();
+    // 検知のあとで作者が1行目を書き換えた（「彼は走つた。」が無い）
+    text = "　彼女が歩いた。\n　夜が明けた。\n";
+
+    await press(panel, "apply");
+
+    const written = [...files.entries()].find(([path]) => path.endsWith("proposals.jsonl"));
+    expect(written).toBeDefined();
+    const row = JSON.parse(new TextDecoder().decode(written![1]).trim().split("\n")[0]);
+    expect(row.kind).toBe("proposal");
+    expect(row).not.toHaveProperty("lineText");
+    expect(row).not.toHaveProperty("bodyLine");
+    expect(row).not.toHaveProperty("bodyLineAt");
+  });
+
+  test("同じ文の行が話に2つあれば、移す用の数（bodyLine）は持たせず、確かめ用の数（bodyLineAt）は持たせる", async () => {
+    const panel = panelWithItem();
+    text = `${line}\n　夜が明けた。\n${line}\n`;
+
+    await press(panel, "apply");
+
+    const row = ledgerRow();
+    expect(row.kind).toBe("proposal");
+    expect(row.lineText).toBe(line);
+    expect(row).not.toHaveProperty("bodyLine");
+    expect(row.bodyLineAt).toBe(0);
+  });
+
+  test("その作品の印が読めないときは、上の行の数を2つとも持たせない", async () => {
+    const panel = panelWithItem();
+    vi.mocked(readMemoMarkers).mockImplementation(async () => {
+      throw new Error("作品の設定が壊れている");
+    });
+    try {
+      await press(panel, "apply");
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
+
+    const row = ledgerRow();
+    expect(row.lineText).toBe(line);
+    expect(row).not.toHaveProperty("bodyLine");
+    expect(row).not.toHaveProperty("bodyLineAt");
+  });
 });
+
+/** 台帳（proposals.jsonl）の最初の行 */
+function ledgerRow(): Record<string, unknown> {
+  const written = [...files.entries()].find(([path]) => path.endsWith("proposals.jsonl"));
+  expect(written).toBeDefined();
+  return JSON.parse(new TextDecoder().decode(written![1]).trim().split("\n")[0]) as Record<string, unknown>;
+}

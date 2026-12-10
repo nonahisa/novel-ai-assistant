@@ -92,6 +92,39 @@ describe("手書きの提案を組み立てる", () => {
     expect(isOpinionOnly(built.proposal)).toBe(true);
   });
 
+  test("行の文を渡せば台帳に持たせ（行末の CR は外す）、番号は渡さないときと同じ", () => {
+    const plain = buildHandProposal({ ...base, suggestion: "走った", reason: "促音" });
+    const withLine = buildHandProposal({
+      ...base,
+      suggestion: "走った",
+      reason: "促音",
+      lineText: "　彼は走つた。\r",
+    });
+    expect(plain.ok && withLine.ok).toBe(true);
+    if (!plain.ok || !withLine.ok) return;
+    expect(plain.proposal).not.toHaveProperty("lineText");
+    expect(withLine.proposal.lineText).toBe("　彼は走つた。");
+    expect(withLine.proposal.id).toBe(plain.proposal.id);
+  });
+
+  test("上のメモでない行の数は0以上の整数のときだけ持たせ、番号は変えない", () => {
+    const plain = buildHandProposal({ ...base, suggestion: "走った", reason: "促音" });
+    const counted = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLine: 0 });
+    const bad = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLine: -1 });
+    expect(plain.ok && counted.ok && bad.ok).toBe(true);
+    if (!plain.ok || !counted.ok || !bad.ok) return;
+    expect(counted.proposal.bodyLine).toBe(0);
+    expect(counted.proposal.id).toBe(plain.proposal.id);
+    expect(bad.proposal).not.toHaveProperty("bodyLine");
+    // 確かめ専用の数も同じ決まり
+    const at = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLineAt: 2 });
+    const badAt = buildHandProposal({ ...base, suggestion: "走った", reason: "促音", bodyLineAt: 1.5 });
+    if (!at.ok || !badAt.ok) throw new Error("組み立てられない");
+    expect(at.proposal.bodyLineAt).toBe(2);
+    expect(at.proposal.id).toBe(plain.proposal.id);
+    expect(badAt.proposal).not.toHaveProperty("bodyLineAt");
+  });
+
   test("直した案も意見も無いものは置かない", () => {
     expect(buildHandProposal({ ...base, suggestion: "", reason: "　" }).ok).toBe(false);
   });
