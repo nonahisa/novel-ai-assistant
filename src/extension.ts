@@ -453,6 +453,8 @@ import {
   dailyGoal,
   monthlyGoal,
 } from "./features/writingProgress";
+import { isPracticeFilePath } from "./core/practiceFile";
+import { practiceAgainOf, PracticeSessions } from "./features/practiceSession";
 import {
   connectCelebrations,
   createCelebrationService,
@@ -2073,6 +2075,9 @@ export async function activate(
 
   // 目標の達成を祝う（設計書6.3.8）。判定は保存を記録し終えたときだけ。
   // 祝うのは執筆統計（風船・花火）と原稿エディタの下段（一言）の2か所
+  // 書いている途中の修行の1本（設計書6.110）。閉じるときに時間の見張りを片づける
+  const practiceSessions = new PracticeSessions();
+  context.subscriptions.push(practiceSessions);
   const celebrations = createCelebrationService({
     globalState: verifiedState(context.globalState),
     works: () => registry.list(),
@@ -2697,6 +2702,8 @@ export async function activate(
     todayFileCount: (work, filePath) => progress.todayFileCount(work, filePath),
     // 目標に届いた日の一言（設計書6.3.8）。この画面では風船を上げない
     cheerFor: (work) => celebrations.cheerFor(work),
+    // 修行の1本の残り時間と［書き終える］（設計書6.110.3）
+    practice: practiceSessions,
     // 空の話を作った直後に基準を置き直す（設計書6.3.2）。
     // **置き直さないと、そのあと書いた分が「今日 +0字」になって消える**
     rebaseline: (work) => progress.rebaseline(work),
@@ -3064,6 +3071,27 @@ export async function activate(
    * **台帳は入口ごとではなく1つ**（`manuscriptEditor.ts`）なので、
    * どちらの実体から呼んでも、縦書き・横書きの両方の画面が見つかる。
    */
+  /*
+    千本ノック（設計書6.110）。**作品の登録は要らない**——置き場は書庫の「修行」で、作品の外。
+    引数は［もう1本］（書き終えた知らせのボタン）が渡す、前の1本の型と時間
+  */
+  context.subscriptions.push(
+    registerCommand("novelai.practiceKnock", async (again?: unknown) => {
+      const { runPracticeKnock } = await import("./features/practiceKnock.js");
+      await runPracticeKnock(
+        {
+          works: registry.list(),
+          state: verifiedState(context.globalState),
+          sessions: practiceSessions,
+          openManuscript: async (filePath) => {
+            await openManuscriptFile(filePath, manuscriptViewTypeFor(undefined));
+          },
+        },
+        practiceAgainOf(again)
+      );
+    })
+  );
+
   const manuscriptProvider = new ManuscriptEditorProvider(
     manuscriptDeps,
     "setting",
@@ -4974,6 +5002,7 @@ export async function activate(
     const filePath = fromUri(document.uri);
     const ext = path.extname(filePath).toLowerCase();
     if (!(SUPPORTED_EXTENSIONS as readonly string[]).includes(ext)) return;
+    if (isPracticeFilePath(filePath)) return;
     const work = findWorkForPath(registry, filePath);
     if (!work) return;
     void progress.noteOpened(work, filePath);
@@ -5002,6 +5031,8 @@ export async function activate(
   async function recordWritingProgress(filePath: string): Promise<void> {
     const ext = path.extname(filePath).toLowerCase();
     if (!(SUPPORTED_EXTENSIONS as readonly string[]).includes(ext)) return;
+    // 修行の1本は、書庫の根を作品として登録していても執筆統計に入れない（設計書6.110.3）
+    if (isPracticeFilePath(filePath)) return;
     const work = findWorkForPath(registry, filePath);
     if (!work) return;
     // 保存を「手を動かした」印として独り言へ渡す。
@@ -5049,6 +5080,7 @@ export async function activate(
   async function recordEditedSession(filePath: string): Promise<void> {
     const ext = path.extname(filePath).toLowerCase();
     if (!(SUPPORTED_EXTENSIONS as readonly string[]).includes(ext)) return;
+    if (isPracticeFilePath(filePath)) return;
     const work = findWorkForPath(registry, filePath);
     if (!work) return;
     try {

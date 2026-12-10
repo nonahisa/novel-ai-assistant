@@ -1542,6 +1542,20 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
         ],
       },
+      // 作品の工程ではなく練習なので、束の最後に置く（設計書6.110.6）
+      {
+        kind: "action",
+        command: "novelai.practiceKnock",
+        label: "千本ノック",
+        icon: "watch",
+        requiresWork: false,
+        detail:
+          "お題と時間を決めて、書き出しや短編を書く練習\n\n" +
+          "・書き出しは5〜15分、短編は15〜60分\n\n" +
+          "・時間が来ても続けて書ける\n\n" +
+          "・1本ごとに「修行」フォルダーへ残る（作品の字数には入らない）\n\n" +
+          "AIは呼ばない。",
+      },
     ],
   },
 

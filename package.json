@@ -957,6 +957,12 @@
         "icon": "$(checklist)"
       },
       {
+        "command": "novelai.practiceKnock",
+        "title": "千本ノック",
+        "category": "統合小説執筆環境",
+        "icon": "$(watch)"
+      },
+      {
         "command": "novelai.resumeWriting",
         "title": "再開用資料",
         "category": "統合小説執筆環境",

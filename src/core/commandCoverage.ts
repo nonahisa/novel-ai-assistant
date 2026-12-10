@@ -70,6 +70,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.createWorkFromManuscript": { class: "B", label: "本文起点" },
   "novelai.addWorkFromGithub": { class: "C4", label: "GitHubから作品を追加", reason: "送信" },
   "novelai.mergeIntoLibrary": { class: "C4", label: "書庫集約", reason: "作者の判断" },
+  // 千本ノック（設計書6.110）。型・時間・お題を作者が選び、原稿エディターで時間を切って書く
+  "novelai.practiceKnock": { class: "C3", label: "千本ノック" },
   "novelai.refresh": { class: "C1", label: "再読み込み" },
   "novelai.openWorkFolder": { class: "C3", label: "作品フォルダを開く" },
   "novelai.addEpisode": { class: "C1", label: "新規話数ファイルを追加" },
