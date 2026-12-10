@@ -10,7 +10,7 @@
  * `practiceRecord`・`practiceRecordStore`・`practiceSession`・`practiceKnock`）が見ている。
  */
 import { execFileSync } from "node:child_process";
-import { readdir } from "node:fs/promises";
+import { mkdir, readdir } from "node:fs/promises";
 import path from "node:path";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
@@ -73,6 +73,38 @@ const visibleIds = (frame: Frame, ids: readonly string[]): Promise<string[]> =>
     [...ids]
   );
 
+/**
+ * 写真の置き場。環境変数 `NOVELAI_E2E_PHOTOS`（フォルダーの道）を付けたときだけ撮る。
+ * 置く名前は `practiceKnock-お題の窓.png`・`-お題の窓-縛りが長い.png`・`-下の欄.png`・`-下の欄-時間切れ.png`
+ */
+const PHOTO_DIR = process.env.NOVELAI_E2E_PHOTOS;
+/** 縛りの長いお題を探して引き直す回数（写真を撮るときだけ） */
+const PHOTO_REDRAWS = 40;
+
+const photo = async (page: Page, name: string): Promise<void> => {
+  if (!PHOTO_DIR) return;
+  await mkdir(PHOTO_DIR, { recursive: true });
+  await page.screenshot({ path: path.join(PHOTO_DIR, `practiceKnock-${name}.png`) });
+};
+
+/** いま出ているお題の縛り（［このお題で始める］の下の行） */
+const shownConstraints = async (page: Page): Promise<string> => {
+  const row = page
+    .locator(".quick-input-widget .quick-input-list .monaco-list-row", { hasText: "このお題で始める" })
+    .first();
+  return ((await row.textContent()) ?? "").trim().replace("このお題で始める", "").trim();
+};
+
+/** ［引き直す］を押し、別のお題に替わるまで待つ */
+const redraw = async (page: Page, before: string): Promise<string> => {
+  await pickQuickPickRow(page, "引き直す");
+  await waitUntil(async () => {
+    const now = await quickPickTitle(page);
+    return now !== undefined && now.startsWith("お題：") && now !== before;
+  }, "引き直すと別のお題になる");
+  return quickPickTitleStartsWith(page, "お題：");
+};
+
 const practiceMarkdown = async (folder: string): Promise<string[]> =>
   (await readdir(folder).catch(() => [] as string[])).filter((name) => name.endsWith(".md")).sort();
 
@@ -91,18 +123,18 @@ test("型・時間・お題を選ぶと「修行」に1本でき、見出しの�
       await page.keyboard.press("Enter");
 
       const first = await quickPickTitleStartsWith(page, "お題：");
-      await pickQuickPickRow(page, "引き直す");
-      await waitUntil(async () => {
-        const now = await quickPickTitle(page);
-        return now !== undefined && now.startsWith("お題：") && now !== first;
-      }, "引き直すと別のお題になる");
-      const title = await quickPickTitleStartsWith(page, "お題：");
+      let title = await redraw(page, first);
+      await photo(page, "お題の窓");
+      for (let n = 0, longest = 0; PHOTO_DIR && n < PHOTO_REDRAWS; n += 1) {
+        const length = (await shownConstraints(page)).length;
+        if (length > longest) {
+          longest = length;
+          await photo(page, "お題の窓-縛りが長い");
+        }
+        title = await redraw(page, title);
+      }
       const theme = title.slice("お題：".length);
-      // 縛りは［このお題で始める］の下の行に出る
-      const startRow = page
-        .locator(".quick-input-widget .quick-input-list .monaco-list-row", { hasText: "このお題で始める" })
-        .first();
-      const constraints = ((await startRow.textContent()) ?? "").trim().replace("このお題で始める", "").trim();
+      const constraints = await shownConstraints(page);
       expect(constraints).not.toBe("");
       await pickQuickPickRow(page, "このお題で始める");
 
@@ -117,6 +149,7 @@ test("型・時間・お題を選ぶと「修行」に1本でき、見出しの�
       // 開いたまま打つと、見出しの下（本文の欄）に入る
       await page.keyboard.insertText("鍵を拾った。");
       await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル 6字"), "見出しを除いた字数が出る");
+      await photo(page, "下の欄");
 
       await clearNotifications(page);
       await frame.locator("#practiceDone").click();
@@ -174,6 +207,7 @@ test("時間が来ても下の欄の字が変わるだけで、窓も知らせ�
       );
       await page.keyboard.insertText("まだ書ける");
       await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル 9字"), "続けて書ける");
+      await photo(page, "下の欄-時間切れ");
 
       await frame.locator("#practiceDone").click();
       await waitUntil(
