@@ -13,14 +13,16 @@ import { mkdir, readdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { readFileWhenPresent } from "./support/fileSettle";
+import { composeText, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { expandTreeRow, SIDEBAR_LAUNCH, showSidebar, treeContextMenu, treeRowLabels } from "./support/sidebar";
-import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
+import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
   editorGroupTabs,
   notificationTexts,
   pickQuickPickRow,
   quickPickTitle,
+  tabIsDirty,
   textEditorVisibleText,
   waitForQuickPick,
 } from "./support/workbenchDom";
@@ -46,6 +48,27 @@ const CONVERTED = [
   "",
 ].join("\r\n");
 const PICK_TITLE = `${EPISODE}：直す行 3・迷った行 1`;
+
+/** 種類が「台本」の作品として置く（登録は、設定ファイルがあればそのまま使う） */
+const prepareScriptWork: LaunchOptions["prepareWork"] = async ({ workFolder }) => {
+  await mkdir(path.join(workFolder, ".aiwriter"), { recursive: true });
+  await writeFile(
+    path.join(workFolder, ".aiwriter", "config.json"),
+    JSON.stringify(
+      {
+        schemaVersion: "1.0",
+        workTitle: E2E_WORK_TITLE,
+        manuscriptDir: "本文",
+        settingsDir: "設定",
+        createdAt: "2026-12-10T00:00:00.000Z",
+        kind: "script",
+      },
+      null,
+      2
+    ),
+    "utf8"
+  );
+};
 
 test("台本の話を変換し、以前のバージョンを残して上書きする（写しは元のまま・話は増えない）", async () => {
   await withVsCode(
@@ -123,25 +146,60 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
     },
     {
       ...SIDEBAR_LAUNCH,
-      // 種類が「台本」の作品として置く（登録は、設定ファイルがあればそのまま使う）
-      prepareWork: async ({ workFolder }) => {
-        await mkdir(path.join(workFolder, ".aiwriter"), { recursive: true });
-        await writeFile(
-          path.join(workFolder, ".aiwriter", "config.json"),
-          JSON.stringify(
-            {
-              schemaVersion: "1.0",
-              workTitle: E2E_WORK_TITLE,
-              manuscriptDir: "本文",
-              settingsDir: "設定",
-              createdAt: "2026-12-10T00:00:00.000Z",
-              kind: "script",
-            },
-            null,
-            2
-          ),
-          "utf8"
-        );
+      prepareWork: prepareScriptWork,
+    }
+  );
+}, 180_000);
+
+test("原稿（脚本）で開いて打ちかけの字がある話を、上の列から変換する（打った字ごと変わり、Ctrl+Z 1回で変換前へ戻る）", async () => {
+  await withVsCode(
+    "台本の書式への変換（開いた原稿）",
+    [{ name: EPISODE, text: ORIGINAL }],
+    async (session) => {
+      const { page, workFolder, manuscriptFolder } = session;
+      const file = path.join(manuscriptFolder, EPISODE);
+      const frame = await openEpisode(page, EPISODE, "並んで歩く");
+      await placeCaretAfter(frame, "二人、並んで歩く");
+      await page.keyboard.type("いた");
+      await waitUntil(() => tabIsDirty(page, EPISODE), "打った字で、タブに未保存の印が付く");
+
+      await frame.locator("#scriptConvert").click();
+      await waitForQuickPick(page, PICK_TITLE, 30_000);
+      await pickQuickPickRow(page, "以前のバージョンを残して上書き");
+
+      const typed = ORIGINAL.replace("歩く。", "歩くいた。");
+      const converted = CONVERTED.replace("歩く。", "歩くいた。");
+      let last = "";
+      await waitUntil(async () => (last = await readFileWhenPresent(file)) === converted, "打った字ごと変換されて保存される", 20_000).catch(
+        async (error: unknown) => {
+          throw new Error(`${String(error)}（ファイル：${JSON.stringify(last)}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+        }
+      );
+      const copies = await readdir(path.join(workFolder, PREVIOUS));
+      expect(copies).toHaveLength(1);
+      // 写しは、ディスクにあった原稿でなく、見せた原稿（打ちかけの字を含む）
+      expect(await readFileWhenPresent(path.join(workFolder, PREVIOUS, copies[0]))).toBe(typed);
+      await waitUntil(async () => (await composeText(frame)).includes("○駅前（夜）"), "原稿の画面も変換後になる");
+
+      // 1回の取り消しで、変換の前（打った字は残る）へ戻る
+      await placeCaretAfter(frame, "二人、並んで");
+      await page.keyboard.press("ControlOrMeta+KeyZ");
+      await waitUntil(
+        async () => {
+          const shown = await composeText(frame);
+          return shown.includes("◯駅前（夜）") && shown.includes("太郎：行こう") && shown.includes("歩くいた。");
+        },
+        "Ctrl+Z 1回で、変換した行がみな戻る",
+        10_000
+      ).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（画面：${JSON.stringify(await composeText(frame))}）`);
+      });
+    },
+    {
+      prepareWork: prepareScriptWork,
+      settings: {
+        "workbench.editorAssociations": { "*.txt": "novelai.manuscriptEditorScript" },
+        "novelai.manuscriptEditor.vertical": false,
       },
     }
   );
