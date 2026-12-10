@@ -3062,7 +3062,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.postItems();
     }
     const draft = findingDraftOf(FACT_CONTRADICTION_CATEGORY, row);
-    if (draft) await recordFindingDecision(work, draft, "pending", "", row.findingId);
+    if (draft) {
+      await recordFindingDecision(work, draft, "pending", "", row.findingId);
+      // 同じ行の別の食い違いと番号が重なっていると、置き場の最後の行はそちらの中身のことが
+      // ある。戻したこの1件を記録し直して、校正・メモパネルにもこちらを並べる
+      await recordFindings(work, [draft]);
+    }
     await refreshSceneMemoFindings(work.id);
   }
 

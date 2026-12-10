@@ -261,6 +261,19 @@ describe("取り消す", () => {
     expect(await pendingInStore()).toEqual(["髪の色"]);
   });
 
+  test("同じ行の2つを両方登録して片方だけ戻すと、戻したほうが校正・メモパネルに並ぶ", async () => {
+    const panel = newPanel();
+    panel.showFactContradictions(work, [age, hair]);
+    await settle();
+    await press(panel, "markIntentional", rowOf(panel, "髪の色").id);
+    await press(panel, "markIntentional", rowOf(panel, "年齢").id);
+    expect(await pendingInStore()).toEqual([]);
+    await press(panel, "unmarkFixed", rowOf(panel, "髪の色").id);
+
+    expect(await allowedNow()).toEqual(["fp-年齢"]);
+    expect(await pendingInStore()).toEqual(["髪の色"]);
+  });
+
   test("外せなければ灰色のまま（画面だけ戻さない）", async () => {
     const panel = newPanel();
     panel.showFactContradictions(work, [hair]);
