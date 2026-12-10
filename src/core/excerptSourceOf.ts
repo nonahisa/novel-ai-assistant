@@ -51,11 +51,14 @@ export function excerptSourcesOfEpisode(
 
   const body = blankMemoLines(parseEpisodeMetadata(rawText).body, markers);
   if (!body.trim()) return [];
+  const chapter = episodeChapter(episode);
+  const start = episode.chapterStart;
   return [
     {
       label: episodeLabel(episode),
       text: body,
-      chapter: episodeChapter(episode),
+      chapter,
+      ...(chapter !== null && start !== null && start < chapter ? { chapterStart: start } : {}),
       filePath: episode.filePath,
     },
   ];

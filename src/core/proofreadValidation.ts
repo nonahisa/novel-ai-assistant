@@ -8,6 +8,7 @@ import { suggestsOpeningKanji } from "./notationVariants";
 import { isKeptWord, type KeepWord } from "../models/keepWord";
 import { maskQuoted, quotedSpans, removeQuoted } from "./quotedSpans";
 import { sceneRanges } from "./sceneBreaks";
+import { chunkChapters } from "./narratorMark";
 import { narratorNameSubjectPattern } from "./narratorNamePattern";
 import {
   countNarrationFirstPersons,
@@ -1305,13 +1306,18 @@ const VIEWPOINT_SCENE_MIN_FIRST_PERSON = 2;
  * 26b が2回とも挙げたのに、4件とも `not_first_person_scene` で落ちた。
  * 作品全体で「俺」の語り手が決まっているなら、一人称の語が0回の場面も
  * その語り手の場面と見なす（`isPronounlessNarratorScene`）。
- * 作り方は `narratorNameSlip.ts` の `viewpointNarratorOf`。
+ * 作り方は `narratorNameSlip.ts` の `viewpointNarratorsOf`。
  */
 export interface ViewpointNarrator {
   /** 語り手の一人称（「俺」） */
   firstPerson: string;
   /** 地の文で探す語り手の名前の形（`narratorNameForms`。長いものから） */
   nameForms: readonly string[];
+  /**
+   * 話ごとの語り手（作者の「地の文の語り手」の印のある作品だけ。設計書6.5.9）。
+   * あれば上の2つより先にこれを引く。決まらない話は null
+   */
+  forChapters?: (chapters: readonly number[]) => ViewpointNarrator | null;
 }
 
 /**
@@ -1446,6 +1452,20 @@ function isThirdPersonSlip(input: {
   return firstPersons <= THIRD_SCENE_MAX_FIRST_PERSON;
 }
 
+/** その行の話の語り手（`ViewpointNarrator.forChapters`。無ければ作品の語り手のまま） */
+function narratorAtLine(
+  chunk: Chunk,
+  lineIndex: number,
+  narrator: ViewpointNarrator | null
+): ViewpointNarrator | null {
+  if (!narrator?.forChapters) return narrator;
+  // まとめたチャンクでは、その行より前に始まる最後の話
+  const segment = segmentsOf(chunk)
+    .filter((entry) => countNewlines(chunk.text, entry.start) <= lineIndex)
+    .at(-1);
+  return narrator.forChapters(segment ? chunkChapters(segment) : []);
+}
+
 /** その行を含む場面の本文（話の境でも割る。`firstPersonSceneKind` と同じ割り方） */
 function sceneTextAt(
   chunk: Chunk,
@@ -1474,9 +1494,10 @@ function viewpointRejection(
   lineIndex: number,
   original: string,
   explanation: string,
-  narrator: ViewpointNarrator | null
+  workNarrator: ViewpointNarrator | null
 ): RejectedProofreadIssue["reason"] | undefined {
   const found = lineHolding(chunkLines, lineIndex, original);
+  const narrator = narratorAtLine(chunk, found?.index ?? lineIndex, workNarrator);
   const line = found ? chunkLines[found.index] : original;
   const at = found ? found.at : 0;
   // 人称そのものの入れ替わり（E）は、一人称の場面の関門と心の語の関門の前に見る
@@ -1901,7 +1922,7 @@ export function validateProofreadIssues(
    */
   keepWords: KeepWord[] = [],
   /**
-   * 作品全体で決まった語り手（`viewpointNarratorOf`）。決まらない作品・
+   * 作品の語り手（`viewpointNarratorsOf`。作者の印のある話は話ごと）。決まらない作品・
    * 人物の資料が読めない作品では渡さない（今までどおり、一人称の語が
    * 数えられる場面でしか視点の札を出さない）
    */

@@ -93,9 +93,10 @@ import type { Character } from "../models/character";
 import { isKeptWord } from "../models/keepWord";
 import {
   describeNarratorNameSlip,
+  episodeNarratorOf,
   findNarratorNameSlips,
   resolveWorkNarrator,
-  viewpointNarratorOf,
+  viewpointNarratorsOf,
 } from "../core/narratorNameSlip";
 import { localAiDestinationLine } from "./localAiDestination";
 
@@ -874,12 +875,15 @@ async function findNarratorSlipsInSources(
     return none;
   }
 
-  const narrator = resolveWorkNarrator(workBodyText, people);
-  if (!narrator) return none;
+  const workNarrator = resolveWorkNarrator(workBodyText, people);
+  const viewpointNarrator = viewpointNarratorsOf(workNarrator, people);
+  if (!viewpointNarrator) return none;
 
   const issues: ProofreadIssue[] = [];
   const skipped: string[] = [];
   for (const source of sources) {
+    // 作者の「地の文の語り手」の印のある話は、その話の語り手で見る（設計書6.5.9）
+    const narrator = episodeNarratorOf(workNarrator, people, source);
     const found = findNarratorNameSlips({ text: source.body, narrator, people, memoMarkers });
     if (found.skipped) skipped.push(found.skipped);
     for (const slip of found.slips) {
@@ -899,9 +903,13 @@ async function findNarratorSlipsInSources(
     }
   }
   logStep(
-    `推敲：語り手（「${narrator.firstPerson}」＝${narrator.name}）の名前が` +
+    `推敲：語り手（${
+      workNarrator
+        ? `「${workNarrator.firstPerson}」＝${workNarrator.name}`
+        : "作者の指定した話だけ"
+    }）の名前が` +
       `地の文に出る所 ${issues.length}件` +
       (skipped.length > 0 ? `（見なかった話 ${summarizeReasons(skipped)}）` : "")
   );
-  return { issues, viewpointNarrator: viewpointNarratorOf(narrator, people) };
+  return { issues, viewpointNarrator };
 }

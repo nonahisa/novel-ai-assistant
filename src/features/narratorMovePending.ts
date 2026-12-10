@@ -4,7 +4,7 @@ import type { Character } from "../models/character";
 import { CharacterStore } from "../core/characterStore";
 import { PendingUpdateStore } from "../core/pendingUpdates";
 import { loadExcerptSources } from "../core/manuscriptSources";
-import { applyNarratorMoves, findNarratorMoves } from "../core/narratorMoves";
+import { applyNarratorMoves, findNarratorMovesOfWork } from "../core/narratorMoves";
 import { staleCharacterUpdates } from "../core/narratorMoveChoices";
 import {
   NarratorMoveDismissedHistory,
@@ -19,7 +19,7 @@ import {
   type PendingNarratorMove,
 } from "../core/pendingNarratorMoves";
 import { blankMemoLines } from "../core/sceneMemo";
-import { isNarratorRecord, workNarratorContextOf } from "../core/sceneNarrators";
+import { workNarratorContextOf } from "../core/sceneNarrators";
 import type { RecordUpdateViewItem } from "./proposalPanel";
 
 /**
@@ -43,7 +43,8 @@ import type { RecordUpdateViewItem } from "./proposalPanel";
  * 人物の承認待ち（更新案）の中にしか無く、積んでも反映のときに「見つからない」
  * になる——その値は更新案を承認したあとの次の抽出で積まれる。
  *
- * 語り手が決まらない作品・人物設定が読めないときは何もしない（0件）。
+ * 語り手が決まらず作者の印（設計書6.5.9）も無い作品・人物設定が読めないときは
+ * 何もしない（0件）。
  *
  * @returns 新しく積んだ件数
  */
@@ -62,12 +63,7 @@ export async function stageNarratorMovesAfterExtraction(
     sources.map((source) => blankMemoLines(source.text, memoMarkers)).join("\n"),
     loaded.characters
   );
-  if (!context) return 0;
-
-  const found = loaded.characters
-    .filter((person) => isNarratorRecord([person.name, ...person.aliases], context))
-    .map((person) => ({ source: person, items: findNarratorMoves(person, context, sources) }))
-    .filter((entry) => entry.items.length > 0);
+  const found = findNarratorMovesOfWork(context, loaded.characters, sources);
   if (found.length === 0) return 0;
 
   const store = new PendingNarratorMoveStore(work);

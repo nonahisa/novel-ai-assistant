@@ -24,10 +24,12 @@ import {
 } from "../../core/episodeChunks";
 import {
   describeNarratorNameSlip,
+  episodeNarratorOf,
   findNarratorNameSlips,
   resolveWorkNarrator,
-  viewpointNarratorOf,
+  viewpointNarratorsOf,
 } from "../../core/narratorNameSlip";
+import { hasNarratorMark } from "../../core/narratorMark";
 import { parseCharacter, type Character } from "../../models/character";
 import {
   workNarratorContextOf,
@@ -188,7 +190,10 @@ export interface NarratorSlipResult {
 }
 
 export interface NarratorSlipScan {
-  /** 作品全体から決めた語り手。決まらなければ null（そのときは何も探さない） */
+  /**
+   * 作品全体から決めた語り手。決まらなければ null（そのときに探すのは、作者の
+   * 「地の文の語り手」の印で語り手の決まる話だけ）
+   */
   narrator: { firstPerson: string; name: string } | null;
   /** 何も出さなかった理由（語り手が決まらない・人物の資料が読めない） */
   note: string;
@@ -222,7 +227,7 @@ export function viewpointNarratorFor(folder: string): ViewpointNarrator | null {
       .join("\n"),
     people.records
   );
-  return narrator ? viewpointNarratorOf(narrator, people.records) : null;
+  return viewpointNarratorsOf(narrator, people.records);
 }
 
 /**
@@ -255,7 +260,8 @@ export function scanNarratorSlips(
     sources.map((source) => blankMemoLines(source.body, memoMarkersOfFolder(folder))).join("\n"),
     people.records
   );
-  if (!narrator) {
+  // 作者の「地の文の語り手」の印のある作品は、決まらなくても印のある話を見る（設計書6.5.9）
+  if (!narrator && !hasNarratorMark(people.records)) {
     return {
       narrator: null,
       note: "語り手が1人に決まらないため、探していません（三人称の作品・一人称が人物に登録されていない作品では出しません）。",
@@ -272,7 +278,7 @@ export function scanNarratorSlips(
     if (filePath && !sameRelative(source.filePath, filePath)) continue;
     const found = findNarratorNameSlips({
       text: source.body,
-      narrator,
+      narrator: episodeNarratorOf(narrator, people.records, source),
       people: people.records,
       memoMarkers: memoMarkersOfFolder(folder),
     });
@@ -299,7 +305,7 @@ export function scanNarratorSlips(
     }
   }
   return {
-    narrator: { firstPerson: narrator.firstPerson, name: narrator.name },
+    narrator: narrator && { firstPerson: narrator.firstPerson, name: narrator.name },
     note: "AIを使わずに数えた結果です。製品の推敲では「視点」の札で並びます。",
     slips,
     skipped,

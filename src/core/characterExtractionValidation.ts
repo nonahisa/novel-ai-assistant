@@ -37,6 +37,7 @@ import {
   type ForeignNarrationScene,
   type WorkNarratorContext,
 } from "./sceneNarrators";
+import { knownChunkChapters } from "./narratorMark";
 import { isRecord } from "./isRecord";
 
 export type CharacterRejectionReason =
@@ -104,6 +105,12 @@ export interface AcceptedCharacterCandidate {
    * 既存の記録を引き当てる。**AIの答えの型には足さない**——印はコードが立てる
    */
   unnamedNarrator?: UnnamedNarratorMark;
+  /**
+   * 上の候補が来たチャンクの話（`knownChunkChapters`）。作者の「地の文の語り手」の
+   * 印を引くのに使う（設計書6.5.9）。`chapters` は根拠のあった話だけなので、
+   * 別の語り手の話をまたいだ答えを見分けられない。**記録には写さない**
+   */
+  narratorChapters?: number[];
 }
 
 /** 別名を落としたことの記録。**黙って消さない**ので、報告に出すために持つ */
@@ -666,7 +673,9 @@ export function validateCharacterExtractResult(
           : [character.name, ...(character.aliases ?? [])],
         character.evidence
       ),
-      ...(narratorMark ? { unnamedNarrator: narratorMark } : {}),
+      ...(narratorMark
+        ? { unnamedNarrator: narratorMark, narratorChapters: knownChunkChapters(chunk) }
+        : {}),
     });
   }
 
