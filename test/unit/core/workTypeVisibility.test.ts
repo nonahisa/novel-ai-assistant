@@ -14,6 +14,7 @@ import {
   isCommandVisibleForSomeWork,
   isCommandVisibleForWorkType,
   kindMismatchMessage,
+  scriptOnlyMessage,
   workTypeContextValue,
   type WorkTypeColumn,
 } from "../../../src/core/workTypeVisibility";
@@ -139,7 +140,10 @@ describe("小説では、いままでどおり全部見える", () => {
     );
 
     /*
-      **小説から消えてよいのは、創作メモ集にしか置き場の無い操作だけ。**
+      **小説から消えてよいのは、創作メモ集にしか置き場の無い操作と、台本だけの操作。**
+
+      「台本の書式への変換」（設計書6.70.4）は、小説の地の文をト書きの形へ
+      書き換えてしまうので、小説の話には出さない。
 
       「このメモを作品へ移管」（設計書6.71）は、移す元がメモ集の
       メモであることが前提の操作である。小説の話に出しても、
@@ -149,6 +153,7 @@ describe("小説では、いままでどおり全部見える", () => {
       メモ集専用にしても気づけるようにする**ためである。
     */
     expect(hidden, "小説で消えるコマンド").toEqual([
+      "novelai.convertToScriptFormat",
       "novelai.transferMemoToWork",
     ]);
   });
@@ -310,7 +315,12 @@ describe("右クリック（package.json の when）が表と噛み合う", () =
     // **unset（タイプ未設定）を含めない唯一の例外**：メモの移管。
     // ファイルを作品から抜く操作で、未設定の小説の原稿を誤ってメモへ
     // 移す事故のほうが「未設定では見せる」利便より重い（本体の裁定、2026-09-04）
-    const UNSET_EXCLUDED = new Set(["novelai.transferMemoToWork"]);
+    // 台本の書式への変換（設計書6.70.4）も同じ理由：台本と分かっている話だけに出す。
+    // 台本の作品は、形式が未設定でも話の印が `episode-script` になる（下の「台本の話の印」）
+    const UNSET_EXCLUDED = new Set([
+      "novelai.transferMemoToWork",
+      "novelai.convertToScriptFormat",
+    ]);
 
     for (const entry of contextMenu) {
       // 「未登録の自分の作品」の枠（2026-11-01）は登録する前の作品で、タイプがまだ無い。
@@ -450,6 +460,8 @@ describe("作品の種類で、物語向けの操作を隠す", () => {
 
   test("小説では、種類の軸で何も減らない", () => {
     for (const command of Object.keys(COMMAND_FEATURES)) {
+      // 台本だけの操作（設計書6.70.4）。形式の表でも小説から外してある
+      if (command === "novelai.convertToScriptFormat") continue;
       expect(isCommandVisibleForKind(command, "novel"), command).toBe(true);
     }
   });
@@ -486,6 +498,42 @@ describe("作品の種類で、物語向けの操作を隠す", () => {
     expect(workTypeContextValue("work", "script", "script")).toBe("work-script");
     expect(workTypeContextValue("episode", "long", "manga")).toBe("episode-novel");
     expect([...KIND_CONTEXT_SUFFIXES].sort()).toEqual(["essay", "lyrics"]);
+  });
+
+  test("台本の話の印：形式が長編・未設定でも、種類が台本なら脚本の列（設計書6.70.4）", () => {
+    expect(workTypeContextValue("episode", "long", "script")).toBe("episode-script");
+    expect(workTypeContextValue("episode", undefined, "script")).toBe("episode-script");
+    expect(workTypeContextValue("episode", "script", "script")).toBe("episode-script");
+    // 走査が済んでいない（種類が分からない）ときは、形式のまま
+    expect(workTypeContextValue("episode", "script")).toBe("episode-script");
+    // 形式が「脚本」でも、種類を別に決めた作品は台本ではない
+    expect(workTypeContextValue("episode", "script", "manga")).toBe("episode-novel");
+    expect(workTypeContextValue("episode", "script", "essay")).toBe("episode-novel-essay");
+    // SNS記事・創作メモ集の列は、出す操作が違うので読み替えない
+    expect(workTypeContextValue("episode", "sns", "script")).toBe("episode-sns");
+    expect(workTypeContextValue("episode", "memo", "script")).toBe("episode-memo");
+    // 読み替えるのは話の行だけ
+    expect(workTypeContextValue("work", "long", "script")).toBe("work-novel");
+    expect(workTypeContextValue("chapter", "long", "script")).toBe("chapter-novel");
+  });
+
+  test("台本の話の印を読み替えても、ほかの右クリックの項目は増えも減りもしない", () => {
+    const contextMenu = manifest.contributes.menus["view/item/context"];
+    for (const entry of contextMenu) {
+      if (entry.command === "novelai.convertToScriptFormat") continue;
+      const script = matchesViewItem(entry.when ?? "", "episode-script");
+      expect(matchesViewItem(entry.when ?? "", "episode-novel"), entry.command).toBe(script);
+      expect(matchesViewItem(entry.when ?? "", "episode-unset"), entry.command).toBe(script);
+    }
+  });
+
+  test("台本の書式への変換は、台本の話だけに出し、押したときの断りに戻し方が入る（設計書6.70.4）", () => {
+    for (const kind of WORK_KINDS.map((def) => def.key)) {
+      expect(isCommandVisibleForKind("novelai.convertToScriptFormat", kind), kind).toBe(kind === "script");
+    }
+    const message = scriptOnlyMessage("台本の書式への変換");
+    expect(message).toContain("台本（脚本・シナリオ）");
+    expect(message).toContain("作品の種類");
   });
 
   test("右クリック：エッセイの作品に、設定資料と人物の抽出は出ない", () => {

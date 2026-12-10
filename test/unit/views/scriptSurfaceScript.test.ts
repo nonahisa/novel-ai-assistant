@@ -73,6 +73,69 @@ describe("ほかの入口の画面は変わらない", () => {
   });
 });
 
+describe("［台本の書式への変換］（設計書6.70.4）", () => {
+  const withConvert = (kind: WorkKindKey | undefined): string =>
+    buildManuscriptEditorHtml("N", "C", kind, { scriptSurface: true, scriptConvert: true });
+
+  test("印があるときだけ、上の列にボタンが1つ増える（ほかは1バイトも変わらない）", () => {
+    expect(withSurface("script")).not.toContain('<button id="scriptConvert">');
+    const button = '  <button id="scriptConvert">台本の書式への変換</button>\n';
+    const html = withConvert("script");
+    expect(html.split(button)).toHaveLength(2);
+    expect(html.replace(button, "")).toBe(withSurface("script"));
+  });
+
+  test("脚本の面でない入口では、印があっても出さない", () => {
+    expect(buildManuscriptEditorHtml("N", "C", "script", { scriptConvert: true })).toBe(plain("script"));
+  });
+
+  /** ボタンの道だけを、DOM 無しで動かす */
+  function run(options: { composing?: boolean; settleAfter?: number }): {
+    posts: Array<Record<string, unknown>>;
+    note: { textContent: string };
+    waits: number;
+  } {
+    const posts: Array<Record<string, unknown>> = [];
+    const note = { textContent: "" };
+    const state = { waits: 0 };
+    const code = [
+      "let unconfirmed = settleAfter > 0 ? {} : null;",
+      "function setTimeout(next) { state.waits++; if (state.waits >= settleAfter) unconfirmed = null; next(); }",
+      extract("scriptConvertAsk"),
+      "scriptConvertAsk(0);",
+    ].join("\n");
+    new Function("composing", "settleAfter", "state", "note", "vscode", "keyHandOver", "screenText", code)(
+      options.composing === true,
+      options.settleAfter ?? 0,
+      state,
+      note,
+      { postMessage: (message: Record<string, unknown>) => posts.push(message) },
+      () => posts.push({ type: "handOver" }),
+      () => "◯駅前\n"
+    );
+    return { posts, note, waits: state.waits };
+  }
+
+  test("打ちかけの字を渡してから、画面の本文を添えて頼む", () => {
+    expect(run({}).posts).toEqual([{ type: "handOver" }, { type: "scriptConvert", text: "◯駅前\n" }]);
+  });
+
+  test("返事待ちの便が片づくまで待って頼む。20回待っても片づかなければ頼まずに理由を出す", () => {
+    const settled = run({ settleAfter: 3 });
+    expect(settled.waits).toBe(3);
+    expect(settled.posts.filter((post) => post.type === "scriptConvert")).toHaveLength(1);
+    const stuck = run({ settleAfter: 999 });
+    expect(stuck.posts.filter((post) => post.type === "scriptConvert")).toHaveLength(0);
+    expect(stuck.note.textContent).toContain("まだ原稿に入っていない");
+  });
+
+  test("日本語入力の変換中は頼まない", () => {
+    const result = run({ composing: true });
+    expect(result.posts).toEqual([]);
+    expect(result.note.textContent).toContain("確定");
+  });
+});
+
 describe("画面の台本", () => {
   test("埋める先（テンプレートリテラル）を壊す字を含まない", () => {
     for (const piece of [SCRIPT_SURFACE_SOURCE, SCRIPT_SURFACE_CSS, SCRIPT_SURFACE_BAR_HTML, SCRIPT_SURFACE_CARDS_HTML]) {

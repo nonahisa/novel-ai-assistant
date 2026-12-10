@@ -232,6 +232,21 @@ export class TermIndex {
 }
 
 /**
+ * 用語の索引から、設定資料の人物の名前を取り出す（重なりなし）。
+ *
+ * 台本の読み分けで「名前：本文」の名前を照らす一覧。**脚本の面（画面の組み）と
+ * 「台本の書式への変換」が同じ一覧を使う**——違う一覧を渡すと、画面で台詞に見えた行が
+ * 変換では直らない。
+ */
+export function characterNamesIn(index: { allEntries(): TermEntry[] }): string[] {
+  const names = index
+    .allEntries()
+    .filter((entry) => entry.kind === "character")
+    .map((entry) => entry.canonicalName);
+  return [...new Set(names)];
+}
+
+/**
  * 重なりを解消する。装飾が重なると色が混ざって読みにくくなるため。
  *
  * 前から順に見て、同じ位置から始まる場合は長い方を採る（最左最長）。
