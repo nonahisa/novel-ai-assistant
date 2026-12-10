@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import * as path from "../core/paths";
 import { isUnderFolderWithExtension } from "../core/folderWatchMatch";
+import { isPracticeFilePath } from "../core/practiceFile";
 import { isPreviousVersionsPath } from "../core/previousVersions";
 import { FolderWatchHub } from "./folderWatchHub";
 
@@ -63,6 +64,8 @@ export class WorkFolderWatchers implements vscode.Disposable {
         // 変換前の写し（設計書6.70.4）が増えても、話の一覧は変わらない。
         // **作品の中の道で見る**——作者が作品ごと「以前のバージョン」という名のフォルダーに置いていても見張る
         if (isPreviousVersionsPath(path.relative(work.folderPath, filePath))) return;
+        // 修行の1本（設計書6.110.3）も話に数えない
+        if (isPracticeFilePath(filePath)) return;
         entry.changed.add(filePath);
         if (entry.timer) clearTimeout(entry.timer);
         entry.timer = setTimeout(() => {

@@ -4,6 +4,7 @@ import { AI_INSTRUCTION_TARGETS } from "./aiInstructions";
 import { SYNOPSIS_FILE } from "./synopsisDoc";
 import { TARGET_SHEET_FILE } from "./targetSheetDoc";
 import { isConflictSideFile } from "./conflictFile";
+import { isPracticeFilePath } from "./practiceFile";
 import { isPreviousVersionCopy, isPreviousVersionsFolder } from "./previousVersions";
 
 /**
@@ -245,6 +246,9 @@ export function acceptManuscriptEntry(settingsDir: string, workFolder: string): 
     // 書庫の根を作品として登録していると、中の作品の「以前のバージョン」は直下にならない。
     // 写しの名前の形まで合うものだけを外す（同じ名前の章フォルダーの話は残す）
     if (isPreviousVersionCopy(fullPath)) return false;
+    // 同じ形の作品では、書庫の「修行」（設計書6.110.3）の中まで歩く。練習の字数を作品の字数に
+    // 入れない。これも名前の形まで合うものだけを外す
+    if (isPracticeFilePath(fullPath)) return false;
     const ext = path.extname(name).toLowerCase();
     return (SUPPORTED_EXTENSIONS as readonly string[]).includes(ext);
   };

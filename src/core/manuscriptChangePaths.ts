@@ -1,4 +1,5 @@
 import { AIWRITER_DIR, DEFAULT_SETTINGS_DIR } from "../models/types";
+import { isPracticeFilePath } from "./practiceFile";
 import { isPreviousVersionCopy } from "./previousVersions";
 
 /**
@@ -28,6 +29,7 @@ const BODY_EXTENSIONS = [".txt", ".md"];
  * - `.aiwriter/` の中（執筆量の記録・履歴・キャッシュ・承認待ち）
  * - `設定/` の中（設定資料そのもの。**抽出の結果であって材料ではない**）
  * - `以前のバージョン/` の中の、変換前の写し（設計書6.70.4）
+ * - `修行/` の中の、修行の1本（設計書6.110.3）
  * - `.txt` / `.md` 以外（画像・JSON・PDF）
  *
  * **本文フォルダーの名前は見ない。** 作者は `本文/` を使わずに直下へ
@@ -42,6 +44,7 @@ export function isBodyChangePath(relative: string): boolean {
   if (segments.includes(AIWRITER_DIR)) return false;
   if (segments.includes(DEFAULT_SETTINGS_DIR)) return false;
   if (isPreviousVersionCopy(normalized)) return false;
+  if (isPracticeFilePath(normalized)) return false;
   // 回復用の控え（`.novelai-recovery/`）など、点で始まる置き場も外す
   if (segments.some((part) => part.startsWith("."))) return false;
 

@@ -1,6 +1,7 @@
 import * as path from "./pathText";
 import { parseEpisodeFileName } from "./episodeParser";
 import { normalizeEpisodePath } from "../models/chapter";
+import { isPracticeFilePath } from "./practiceFile";
 import { isPreviousVersionsPath } from "./previousVersions";
 
 /**
@@ -48,6 +49,8 @@ export function isEpisodeBodyRelPath(rel: string, settingsRel?: string): boolean
   if (segments.some((segment) => NON_MANUSCRIPT_SEGMENTS.has(segment))) return false;
   // 変換前の写し（設計書6.70.4）は話ではない。台帳をそちらへ向けない
   if (isPreviousVersionsPath(normalized)) return false;
+  // 修行の1本（設計書6.110.3）も話ではない（書庫の根を作品として登録した形で当たる）
+  if (isPracticeFilePath(normalized)) return false;
   const settings = settingsRel === undefined ? "" : normalizeEpisodePath(settingsRel);
   if (settings && settings !== "." && isUnder(settings, normalized)) return false;
   return true;
