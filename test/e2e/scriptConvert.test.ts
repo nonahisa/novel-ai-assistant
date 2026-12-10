@@ -1,8 +1,9 @@
 /**
  * 台本の書式への変換（設計書6.70.4。作者の依頼 2026-12-09・置き場の答え 2026-12-10）。
  *
- * 見張ること：台本の作品の話を右クリック →「台本の書式への変換」→ 差分の画面が出て、差分を触っても
- * 選ぶ窓が消えない →「以前のバージョンを残して上書き」で、原稿が台本の書式に変わり、「以前の
+ * 見張ること：台本の作品の話を右クリック →「台本の書式への変換」→ 差分が頭の行から見え、残し方は
+ * 右下の知らせのボタンで選ぶ（差分を隠さない・差分を触っても選べる）。差分を閉じたら何も書かれず、
+ * もう一度走らせられる。「以前のバージョンを残して上書き」で、原稿が台本の書式に変わり、「以前の
  * バージョン」フォルダーに元のままの写しができ、作品一覧の話が増えない。
  *
  * 読み分け・書き込みの守り（打ちかけの字・校閲のロック・文字コード・写しの失敗）は単体テスト
@@ -16,11 +17,14 @@ import { readFileWhenPresent } from "./support/fileSettle";
 import { composeText, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { expandTreeRow, SIDEBAR_LAUNCH, showSidebar, treeContextMenu, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
+import { CLOSE_ACTIVE_EDITOR_PRESS } from "./support/keys";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
   editorGroupTabs,
+  clearNotifications,
   notificationTexts,
   pickQuickPickRow,
+  pressNoticeButton,
   quickPickTitle,
   tabIsDirty,
   textEditorVisibleText,
@@ -47,7 +51,9 @@ const CONVERTED = [
   "「だれ」",
   "",
 ].join("\r\n");
-const PICK_TITLE = `${EPISODE}：直す行 3・迷った行 1`;
+/** 残し方を訊く知らせの文の頭 */
+const ASK = `「${EPISODE}」：直す行 3・迷った行 1`;
+const KEEP = "以前のバージョンを残して上書き";
 
 /** 種類が「台本」の作品として置く（登録は、設定ファイルがあればそのまま使う） */
 const prepareScriptWork: LaunchOptions["prepareWork"] = async ({ workFolder }) => {
@@ -85,10 +91,8 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
 
       await treeContextMenu(page, "第1話 ", COMMAND);
 
-      const rows = await waitForQuickPick(page, PICK_TITLE, 30_000);
-      expect(rows.map((row) => row.label)).toEqual(
-        expect.arrayContaining(["以前のバージョンを残して上書き", "そのまま上書き", "変換しない", "5行目"])
-      );
+      const asked = async (): Promise<boolean> => (await notificationTexts(page)).some((text) => text.includes(ASK));
+      await waitUntil(asked, "残し方を訊く知らせが右下に出る", 30_000);
       const tabs = (await editorGroupTabs(page)).flat();
       expect(tabs.some((name) => name.includes("今の原稿 ↔ 変換後")), `差分のタブが出る（${tabs.join(" / ")}）`).toBe(true);
       await waitUntil(
@@ -99,17 +103,36 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
         "差分の左に今の原稿、右に変換後が出る"
       );
 
-      // 差分を触っても、選ぶ窓は消えない（消えると、読み比べたあとに選べない）
-      await page.locator(".monaco-diff-editor .editor.modified .view-lines").first().click({ position: { x: 20, y: 60 } });
-      await holdsFor(
-        async () => (await quickPickTitle(page)) === PICK_TITLE,
-        "差分を触っても、選ぶ窓が出たまま",
-        3_000
-      );
+      expect(await quickPickTitle(page), "差分の上に選ぶ窓が重なっています").toBeUndefined();
+
+      // 差分を触っても、残し方を選べる
+      const diff = page.locator(".monaco-diff-editor .editor.modified .view-lines").first();
+      await diff.click({ position: { x: 20, y: 60 } });
+      await holdsFor(asked, "差分を触っても、残し方を訊く知らせが出たまま", 2_000);
+
+      // 迷った行は一覧で見て、選ぶと差分のその行を見せ、知らせに戻る
+      await pressNoticeButton(page, "迷った行 1");
+      const rows = await waitForQuickPick(page, `${EPISODE}：迷った行 1（変えません）`);
+      expect(rows.map((row) => row.label)).toContain("5行目");
+      await pickQuickPickRow(page, "5行目");
+      await waitUntil(asked, "迷った行を見せたあと、残し方を訊く知らせに戻る");
+
+      // 差分を閉じたら「変換しない」。何も書かれず、もう一度走らせられる
+      await diff.click({ position: { x: 20, y: 60 } });
+      await page.keyboard.press(CLOSE_ACTIVE_EDITOR_PRESS);
+      const diffShown = async (): Promise<boolean> =>
+        (await editorGroupTabs(page)).flat().some((name) => name.includes("変換後"));
+      await waitUntil(async () => !(await diffShown()), "差分のタブが閉じる");
+      await clearNotifications(page);
+      await treeContextMenu(page, "第1話 ", COMMAND);
+      await waitUntil(diffShown, "もう一度走らせると、差分が出る", 30_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+      });
+      await waitUntil(asked, "もう一度、残し方を訊く知らせが出る");
       expect(await readFileWhenPresent(path.join(manuscriptFolder, EPISODE)), "選ぶ前に原稿が変わりました").toBe(ORIGINAL);
       expect(existsSync(path.join(workFolder, PREVIOUS)), "選ぶ前に写しができました").toBe(false);
 
-      await pickQuickPickRow(page, "以前のバージョンを残して上書き");
+      await pressNoticeButton(page, KEEP);
       let last = "";
       await waitUntil(
         async () => (last = await readFileWhenPresent(path.join(manuscriptFolder, EPISODE))) === CONVERTED,
@@ -164,8 +187,7 @@ test("原稿（脚本）で開いて打ちかけの字がある話を、上の�
       await waitUntil(() => tabIsDirty(page, EPISODE), "打った字で、タブに未保存の印が付く");
 
       await frame.locator("#scriptConvert").click();
-      await waitForQuickPick(page, PICK_TITLE, 30_000);
-      await pickQuickPickRow(page, "以前のバージョンを残して上書き");
+      await pressNoticeButton(page, KEEP);
 
       const typed = ORIGINAL.replace("歩く。", "歩くいた。");
       const converted = CONVERTED.replace("歩く。", "歩くいた。");

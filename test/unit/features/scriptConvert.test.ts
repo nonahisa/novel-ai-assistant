@@ -4,15 +4,15 @@
  * 書く所の守りは `scriptConvertWrite.test.ts`。ここは、選ぶまで何も書かないこと・閉じたら
  * 「変換しない」になること・差分の左右が見せたい中身であること・台本の作品だけで動くことを見る。
  */
-import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { join } from "../../../src/core/paths";
 import { PREVIOUS_VERSIONS_DIR } from "../../../src/core/previousVersions";
 import { invalidateWorkKind } from "../../../src/core/workKindStore";
 import { convertEpisodeToScriptFormat } from "../../../src/features/scriptConvert";
 import type { WorkEntry } from "../../../src/models/types";
-import { installFakeDisk, type FakeDisk } from "../support/openDocumentFake";
+import { installFakeDisk, openFakeDocument, type FakeDisk } from "../support/openDocumentFake";
 import { absPath } from "../support/osPath";
-import { commands, window, workspace } from "../support/vscodeStub";
+import { commands, EventEmitter, TabInputTextDiff, window, workspace } from "../support/vscodeStub";
 
 const ZS = "　";
 const work: WorkEntry = {
@@ -37,12 +37,27 @@ const originals = {
   info: window.showInformationMessage,
   warn: window.showWarningMessage,
   execute: commands.executeCommand,
+  statusBar: window.createStatusBarItem,
 };
+
+/** 差分のタブを閉じる（作者が × を押した） */
+function closeDiff(): void {
+  const gone = tabs.splice(0);
+  tabChanges.fire({ opened: [], closed: gone, changed: [] });
+}
 
 let disk: FakeDisk;
 let notices: string[];
-let picks: Array<{ items: Pick[]; options: { title?: string; ignoreFocusOut?: boolean } }>;
+/** 残し方を訊く知らせ（ボタンつき）。出た順 */
+let asks: Array<{ message: string; buttons: string[]; press(label: string | undefined): void }>;
+/** 知らせへの答え。`"待つ"` は答えずに残す（おやすみモード・作者が見ていない） */
 let answers: Array<string | undefined>;
+/** 「迷った行」の一覧（選ぶ窓）と、その答え */
+let picks: Array<{ items: Pick[]; options: { title?: string; ignoreFocusOut?: boolean } }>;
+let lineAnswers: Array<string | undefined>;
+let tabs: Array<{ input: unknown }>;
+let tabChanges: EventEmitter<{ opened: unknown[]; closed: unknown[]; changed: unknown[] }>;
+let entrances: number;
 let diffs: Array<{ left: string; right: string; title: string; line: number }>;
 let providers: number;
 /** 選んでいる間に起きること（原稿を打つ・外で変わる） */
@@ -69,8 +84,34 @@ beforeEach(() => {
   disk = installFakeDisk();
   configure("script");
   notices = [];
+  asks = [];
   picks = [];
   answers = [];
+  lineAnswers = [];
+  tabs = [];
+  tabChanges = new EventEmitter();
+  entrances = 0;
+  (window as unknown as Record<string, unknown>).tabGroups = {
+    get all() {
+      return [{ tabs }];
+    },
+    onDidChangeTabs: tabChanges.event,
+    close: async (closing: Array<{ input: unknown }>) => {
+      tabs = tabs.filter((tab) => !closing.includes(tab));
+      return true;
+    },
+  };
+  window.createStatusBarItem = (() => ({
+    text: "",
+    command: "",
+    show: () => {
+      entrances++;
+    },
+    hide: () => undefined,
+    dispose: () => {
+      entrances--;
+    },
+  })) as unknown as typeof window.createStatusBarItem;
   diffs = [];
   providers = 0;
   whilePicking = undefined;
@@ -95,6 +136,7 @@ beforeEach(() => {
       string,
       { selection: { start: { line: number } } },
     ];
+    if (tabs.length === 0) tabs.push({ input: new TabInputTextDiff(left, right) });
     diffs.push({
       left: provide!(left),
       right: provide!(right),
@@ -105,13 +147,20 @@ beforeEach(() => {
   }) as typeof commands.executeCommand;
   window.showQuickPick = (async (items: Pick[], options: { title?: string; ignoreFocusOut?: boolean }) => {
     picks.push({ items, options });
-    whilePicking?.();
-    const answer = answers.shift();
+    const answer = lineAnswers.shift();
     return answer === undefined ? undefined : items.find((item) => item.label.includes(answer));
   }) as unknown as typeof window.showQuickPick;
-  const note = (async (message: string) => {
-    notices.push(message);
-    return undefined;
+  const note = ((message: string, ...buttons: string[]) => {
+    if (buttons.length === 0) {
+      notices.push(message);
+      return Promise.resolve(undefined);
+    }
+    return new Promise<string | undefined>((resolve) => {
+      asks.push({ message, buttons, press: resolve });
+      whilePicking?.();
+      const answer = answers.shift();
+      if (answer !== "待つ") resolve(answer);
+    });
   }) as unknown as typeof window.showInformationMessage;
   window.showInformationMessage = note;
   window.showWarningMessage = note as unknown as typeof window.showWarningMessage;
@@ -122,6 +171,8 @@ afterEach(() => {
   window.showInformationMessage = originals.info;
   window.showWarningMessage = originals.warn;
   commands.executeCommand = originals.execute;
+  window.createStatusBarItem = originals.statusBar;
+  delete (window as unknown as Record<string, unknown>).tabGroups;
 });
 
 const run = (): Promise<boolean> =>
@@ -130,37 +181,85 @@ const copies = (): string[] =>
   [...disk.files.keys()].filter((key) => key.includes(PREVIOUS_VERSIONS_DIR));
 
 describe("プレビューと選び方", () => {
-  test("左に今の原稿・右に変換後。件数を題に出し、選ぶ窓は外を押しても閉じない", async () => {
+  test("左に今の原稿・右に変換後を頭から見せ、残し方は右下の知らせのボタンで訊く（差分を隠さない）", async () => {
     disk.write(FILE, BEFORE);
     answers = ["そのまま上書き"];
     await run();
+    expect(diffs).toHaveLength(1);
     expect(diffs[0]).toMatchObject({ left: BEFORE, right: AFTER, line: 1 });
     expect(diffs[0].title).toContain("直す行 3・迷った行 1");
-    expect(picks[0].options).toMatchObject({ ignoreFocusOut: true });
-    expect(picks[0].options.title).toContain("直す行 3・迷った行 1");
-    expect(picks[0].items.slice(0, 3).map((item) => item.label.replace(/^\$\([a-z-]+\) /, ""))).toEqual([
+    expect(asks[0].message).toBe("「第1話.txt」：直す行 3・迷った行 1（迷った行は変えません）");
+    expect(asks[0].buttons).toEqual([
       "以前のバージョンを残して上書き",
       "そのまま上書き",
       "変換しない",
+      "迷った行 1",
     ]);
+    expect(picks).toEqual([]);
   });
 
-  test("迷った行は行番号・理由・その行の字が並び、選ぶとその行を見せて一覧に戻る（何も書かない）", async () => {
+  test("最初の直す行が頭に近ければ頭から、遠ければその行を見せる。迷った行が無ければボタンも出さない", async () => {
+    disk.write(FILE, `${"○駅前\n".repeat(4)}二人、歩く。\n`);
+    await run();
+    disk.write(FILE, `${"○駅前\n".repeat(99)}二人、歩く。\n`);
+    await run();
+    expect(diffs.map((diff) => diff.line)).toEqual([1, 100]);
+    expect(asks[0].buttons).not.toContain("迷った行 0");
+    expect(asks[0].message).toBe("「第1話.txt」：直す行 1");
+  });
+
+  test("［迷った行 m］は一覧（行番号・理由・字）を出し、選ぶとその行を見せて知らせに戻る（何も書かない）", async () => {
     disk.write(FILE, BEFORE);
-    answers = ["3行目", "変換しない"];
+    answers = ["迷った行 1", "迷った行 1", "変換しない"];
+    lineAnswers = ["3行目", undefined];
     expect(await run()).toBe(false);
+    expect(picks[0].options).toMatchObject({ ignoreFocusOut: true });
     expect(picks[0].items.find((item) => item.label === "3行目")).toMatchObject({
       description: "役名の無い「」。誰の台詞か決められない",
       detail: "「だれ」",
     });
+    // 一覧を閉じただけなら、差分は動かさずに知らせへ戻る
     expect(diffs.map((diff) => diff.line)).toEqual([1, 3]);
-    expect(picks).toHaveLength(2);
+    expect(asks).toHaveLength(3);
     expect(disk.read(FILE)).toBe(BEFORE);
     expect(copies()).toEqual([]);
   });
 
+  test("差分のタブを閉じたら「変換しない」。残った知らせのボタンをあとで押しても何も書かず、もう一度走らせられる", async () => {
+    disk.write(FILE, BEFORE);
+    answers = ["待つ", "そのまま上書き"];
+    const first = run();
+    await vi.waitFor(() => expect(asks).toHaveLength(1));
+    expect(entrances, "選び終わるまで、下の帯に入口がある").toBe(1);
+    closeDiff();
+    expect(await first).toBe(false);
+    expect([providers, entrances]).toEqual([0, 0]);
+
+    asks[0].press("以前のバージョンを残して上書き");
+    await vi.waitFor(() => expect(notices.join()).toContain("差分の画面を閉じたので"));
+    expect(disk.read(FILE)).toBe(BEFORE);
+    expect(copies()).toEqual([]);
+
+    expect(await run()).toBe(true);
+    expect(disk.read(FILE)).toBe(AFTER);
+  });
+
+  test("差分のタブがほかの列へ移っただけ（閉じた・開いたが分かれて届く）では、やめたことにしない", async () => {
+    disk.write(FILE, BEFORE);
+    answers = ["待つ"];
+    const running = run();
+    await vi.waitFor(() => expect(asks).toHaveLength(1));
+    const moved = tabs[0];
+    closeDiff();
+    tabs.push(moved);
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    asks[0].press("そのまま上書き");
+    expect(await running).toBe(true);
+    expect(disk.read(FILE)).toBe(AFTER);
+  });
+
   for (const [name, answer] of [
-    ["閉じた・Esc", undefined],
+    ["知らせを閉じた（✕・Esc）", undefined],
     ["［変換しない］", "変換しない"],
   ] as const) {
     test(`${name}は、原稿も写しも書かない`, async () => {
@@ -178,7 +277,7 @@ describe("プレビューと選び方", () => {
     disk.write(FILE, AFTER);
     expect(await run()).toBe(false);
     expect(diffs).toEqual([]);
-    expect(picks).toEqual([]);
+    expect(asks).toEqual([]);
     expect(notices).toEqual(["「第1話.txt」に直す行はありませんでした（迷った行 1）。"]);
   });
 });
@@ -197,6 +296,23 @@ describe("保存", () => {
       file: "本文/第1話.txt",
     });
     expect(notices.join()).toContain(PREVIOUS_VERSIONS_DIR);
+  });
+
+  test("Ctrl+Z の案内は、文書へ当てたときだけ出す（見せたあとに原稿を閉じたら、ディスクへ書く）", async () => {
+    disk.write(FILE, BEFORE);
+    openFakeDocument(disk, FILE, BEFORE);
+    answers = ["そのまま上書き", "そのまま上書き"];
+    expect(await run()).toBe(true);
+    expect(notices.pop()).toMatch(/Z で元に戻せます/);
+
+    workspace.textDocuments.length = 0;
+    disk.write(FILE, BEFORE);
+    openFakeDocument(disk, FILE, BEFORE);
+    whilePicking = () => {
+      workspace.textDocuments.length = 0;
+    };
+    expect(await run()).toBe(true);
+    expect(notices.pop()).not.toContain("元に戻せます");
   });
 
   test("選んでいる間に原稿が変わったら、書かずに作り直しを勧める", async () => {
@@ -232,6 +348,14 @@ describe("始めに止める", () => {
       window.showErrorMessage = original;
     }
     expect(notices.join()).toContain("memoMarkers");
+    expect(diffs).toEqual([]);
+  });
+
+  test("複数の話が入った原稿（合本）は、話ごとの欄を書き換えうるので止める", async () => {
+    const episode = (n: number): string => `------- エピソード${n}開始 -------\n【エピソードタイトル】\nシーン${n}\n\n【本文】\n◯駅前\n`;
+    disk.write(FILE, episode(1) + episode(2));
+    expect(await run()).toBe(false);
+    expect(notices.join()).toContain("話ごとのファイル分割");
     expect(diffs).toEqual([]);
   });
 

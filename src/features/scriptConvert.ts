@@ -4,6 +4,7 @@ import { isEditorMode, manualActor, recordEdit } from "../core/actorContext";
 import { editHistoryFile } from "../core/editHistoryFormat";
 import { keysForHost } from "../core/keyLabels";
 import { logStep, useLogFile } from "../core/logger";
+import { isEpisodeSeparatorLine } from "../core/metadataParser";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import type { MemoMarkers } from "../core/memoMarkers";
 import { PREVIOUS_VERSIONS_DIR } from "../core/previousVersions";
@@ -23,7 +24,7 @@ import {
 /**
  * 台本の書式への変換（設計書6.70.4。作者の依頼 2026-12-09）の、画面の流れ。
  *
- * 自動変換 → プレビュー（差分の画面）→ 残し方を選ぶ → 保存。**走るのは作者がメニューで選んだ
+ * 自動変換 → プレビュー（差分の画面）→ 右下の知らせで残し方を選ぶ → 保存。**走るのは作者がメニューで選んだ
  * ときだけ**で、選ぶまで原稿には何も書かない。読む・書くの守りは `scriptConvertWrite.ts`。
  */
 
@@ -77,6 +78,13 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
     return false;
   }
   const shown = read.manuscript;
+  // 合本（話の区切りが2つ以上）は、話ごとの頭の欄を見分ける道がここには無い。欄まで書き換えうるので止める
+  if (shown.text.split("\n").filter(isEpisodeSeparatorLine).length > 1) {
+    void vscode.window.showWarningMessage(
+      `「${name}」には複数の話が入っているため、変換しません。「話ごとのファイル分割」で分けてから、もう一度押してください。`
+    );
+    return false;
+  }
   const conversion = convertScriptText(shown.text, {
     roles: await input.characterNames(),
     memoMarkers,
@@ -113,23 +121,35 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
         (result.keptPath ? `・変換前の写し ${path.basename(result.keptPath)}` : ""),
     });
   }
-  report(name, conversion, result, shown.document !== undefined);
+  report(name, conversion, result);
   return result.ok || result.keptPath !== undefined;
 }
 
 type Choice = "keep" | "overwrite";
 
-interface ChoiceItem extends vscode.QuickPickItem {
-  action?: Choice;
-  /** 迷った行（1始まり）。選ぶとプレビューのその行を見せて、一覧に戻る */
-  unsureLine?: number;
-}
+const KEEP = "以前のバージョンを残して上書き";
+const OVERWRITE = "そのまま上書き";
+const CANCEL = "変換しない";
+
+/** 最初の直す行がここまでなら、差分は原稿の頭から見せる（頭の行も直す行も、開いた画面に入る） */
+const HEAD_LINES = 15;
 
 /**
- * 差分の画面を出して、残し方を選んでもらう。閉じた・Esc は「変換しない」（undefined）。
+ * 差分の画面を出して、残し方を選んでもらう。選ばなければ「変換しない」（undefined）。
  *
- * **差分を見ている間も、選ぶ窓は消えない**（`ignoreFocusOut`）。作者は差分の画面を触って
- * 読み比べるので、そのたびに消えると選べなくなる（競合の見比べで実際に起きた。2026-10-11）。
+ * ## 選ぶ所は右下の知らせ
+ *
+ * 上の選ぶ窓（QuickPick）は差分の頭の数行を隠し、短い話では前後が読めなかった（画面の自動テスト、
+ * 2026-12-10）。知らせは差分を隠さない。**ボタンつきの知らせは10秒ほどで右下から消え、通知の一覧
+ * （ベル）へ入る**（VS Code の決まり。拡張機能からは出したままにできない）ので、選び終わるまで
+ * 下の帯に入口を置き、押せば一覧が開いて選べるようにする。
+ *
+ * ## 差分を閉じたら「変換しない」
+ *
+ * 知らせを出さない設定（おやすみモード）では、答えが永久に返らない。待ち続けると、二度目に押しても
+ * 「いま動いています」と断られる。差分のタブを閉じれば抜けられるようにし、そのあとで残った知らせの
+ * ボタンが押されても何も書かない。
+ *
  * 左右とも仮の文書にするのは、選んでいる間に原稿を打っても見せたものが動かないようにするため
  * ——「以前のバージョン」に残すのは、ここで左に見せた中身である。
  */
@@ -168,53 +188,126 @@ async function chooseWithPreview(
       }
     );
 
-  const choices: ChoiceItem[] = [
-    { label: "$(history) 以前のバージョンを残して上書き", action: "keep" },
-    { label: "$(save) そのまま上書き", action: "overwrite" },
-  ];
-  const unsure: ChoiceItem[] = conversion.unsure.map((line) => ({
-    label: `${line.line}行目`,
-    description: line.reason,
-    detail: excerpt(line.text),
-    unsureLine: line.line,
-  }));
-  if (unsure.length > 0) {
-    unsure.unshift({
-      label: `迷った行 ${unsure.length}（変えません）`,
-      kind: vscode.QuickPickItemKind.Separator,
-    });
-  }
-
+  let closed: DiffClosedWatch | undefined;
+  let entrance: vscode.StatusBarItem | undefined;
   try {
-    await showDiff(conversion.changed[0].line);
+    const first = conversion.changed[0].line;
+    await showDiff(first <= HEAD_LINES ? 1 : first);
+    closed = watchDiffClosed(left);
+    entrance = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 1000);
+    entrance.text = "$(bell) 台本の変換：残し方を選ぶ";
+    entrance.command = "notifications.showList";
+    entrance.show();
+
+    const unsureLabel = `迷った行 ${conversion.unsure.length}`;
+    const buttons = [KEEP, OVERWRITE, CANCEL, ...(conversion.unsure.length > 0 ? [unsureLabel] : [])];
+    const message =
+      `「${name}」：直す行 ${conversion.changed.length}` +
+      (conversion.unsure.length > 0 ? `・迷った行 ${conversion.unsure.length}（迷った行は変えません）` : "");
     for (;;) {
-      const picked = await showQuickPickKeepingFocus(
-        [...choices, cancelItem("変換しない"), ...unsure],
-        { title: `${name}：${counts}`, ignoreFocusOut: true }
-      );
-      if (!picked) return undefined;
-      if ("unsureLine" in picked && picked.unsureLine !== undefined) {
-        await showDiff(picked.unsureLine);
-        continue;
+      const notice = Promise.resolve(vscode.window.showInformationMessage(message, ...buttons));
+      const answer = await Promise.race([notice, closed.promise]);
+      if (answer === DIFF_CLOSED) {
+        // 拡張機能からは知らせを消せない。残ったボタンが押されたら、書かなかったことを伝える
+        void notice.then((late) => {
+          if (late === undefined || late === CANCEL) return;
+          void vscode.window.showInformationMessage(
+            `差分の画面を閉じたので、「${name}」は変換していません。もう一度「${SCRIPT_CONVERT_LABEL}」を押してください。`
+          );
+        });
+        return undefined;
       }
-      return "action" in picked ? picked.action : undefined;
+      if (answer === KEEP) return "keep";
+      if (answer === OVERWRITE) return "overwrite";
+      if (answer !== unsureLabel) return undefined;
+      const line = await pickUnsureLine(name, conversion, closed.promise);
+      // 一覧を出している間に差分を閉じた。知らせをもう一度出さずに抜ける
+      if (closed.closed) return undefined;
+      if (line !== undefined) await showDiff(line);
     }
   } finally {
+    entrance?.dispose();
+    closed?.dispose();
     await closeDiffTab(left);
     provider.dispose();
   }
 }
 
+/** 迷った行の一覧を出す。選んだ行（1始まり）を返す。閉じたら undefined */
+async function pickUnsureLine(
+  name: string,
+  conversion: ScriptConversion,
+  closed: Promise<typeof DIFF_CLOSED>
+): Promise<number | undefined> {
+  const rows: Array<vscode.QuickPickItem & { unsureLine: number }> = conversion.unsure.map((line) => ({
+    label: `${line.line}行目`,
+    description: line.reason,
+    detail: excerpt(line.text),
+    unsureLine: line.line,
+  }));
+  // 一覧を出したまま差分を閉じたら、一覧も閉じる（残ると、選んでも見せる差分が無い）
+  const cancel = new vscode.CancellationTokenSource();
+  void closed.then(() => cancel.cancel());
+  const picked = await showQuickPickKeepingFocus(
+    [...rows, cancelItem("一覧を閉じる")],
+    { title: `${name}：迷った行 ${rows.length}（変えません）`, ignoreFocusOut: true },
+    cancel.token
+  );
+  return picked && "unsureLine" in picked ? picked.unsureLine : undefined;
+}
+
+const DIFF_CLOSED = Symbol("diffClosed");
+
+interface DiffClosedWatch {
+  promise: Promise<typeof DIFF_CLOSED>;
+  /** もう閉じられたか */
+  closed: boolean;
+  dispose(): void;
+}
+
+/** 差分のタブがほかの列へ移るとき、「閉じた」と「開いた」が分かれて届く。落ち着くのを待つ長さ */
+const TAB_SETTLE_MS = 200;
+
+function diffTabs(left: vscode.Uri): vscode.Tab[] {
+  return vscode.window.tabGroups.all
+    .flatMap((group) => group.tabs)
+    .filter(
+      (tab) =>
+        tab.input instanceof vscode.TabInputTextDiff &&
+        tab.input.original.toString() === left.toString()
+    );
+}
+
+/** 差分のタブが閉じられるのを見張る */
+function watchDiffClosed(left: vscode.Uri): DiffClosedWatch {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let subscription: vscode.Disposable | undefined;
+  const watch: DiffClosedWatch = {
+    promise: Promise.resolve(DIFF_CLOSED),
+    closed: false,
+    dispose: () => {
+      if (timer) clearTimeout(timer);
+      subscription?.dispose();
+    },
+  };
+  watch.promise = new Promise<typeof DIFF_CLOSED>((resolve) => {
+    subscription = vscode.window.tabGroups.onDidChangeTabs((event) => {
+      if (event.closed.length === 0) return;
+      if (timer) clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (diffTabs(left).length > 0) return;
+        watch.closed = true;
+        resolve(DIFF_CLOSED);
+      }, TAB_SETTLE_MS);
+    });
+  });
+  return watch;
+}
+
 /** 選び終わった差分のタブを閉じる。残すと、書いたあとの原稿と違う「今の原稿」が開いたままになる */
 async function closeDiffTab(left: vscode.Uri): Promise<void> {
   try {
-    const tabs = vscode.window.tabGroups.all
-      .flatMap((group) => group.tabs)
-      .filter(
-        (tab) =>
-          tab.input instanceof vscode.TabInputTextDiff &&
-          tab.input.original.toString() === left.toString()
-      );
+    const tabs = diffTabs(left);
     if (tabs.length > 0) await vscode.window.tabGroups.close(tabs);
   } catch (error) {
     // 閉じられなくても変換には関わらない（読み取り専用の仮の文書なので、作者が閉じればよい）
@@ -233,8 +326,7 @@ function excerpt(text: string): string {
 function report(
   name: string,
   conversion: ScriptConversion,
-  result: ScriptConvertWriteResult,
-  viaDocument: boolean
+  result: ScriptConvertWriteResult
 ): void {
   const kept = result.keptPath
     ? `変換前の原稿は「${PREVIOUS_VERSIONS_DIR}」フォルダーの「${path.basename(result.keptPath)}」にあります。`
@@ -243,7 +335,8 @@ function report(
     void vscode.window.showWarningMessage(`${result.message}${kept}`);
     return;
   }
-  const undo = viaDocument ? keysForHost("Ctrl+Z で元に戻せます。") : "";
+  // ディスクへ書いた道は取り消しの履歴に載らない（見せたあとに原稿を閉じた・改行の混ざった原稿）
+  const undo = result.via === "document" ? keysForHost("Ctrl+Z で元に戻せます。") : "";
   if (!result.saved) {
     // 届いていないことを先に書く（「変換しました」で始めると、保存まで済んだと読まれる）
     void vscode.window.showWarningMessage(
