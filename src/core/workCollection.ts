@@ -2,6 +2,7 @@ import * as path from "./paths";
 import * as vscode from "vscode";
 import { isDirectory, listDirectory, pathExists } from "./fileSystem";
 import { parseEpisodeFileName } from "./episodeParser";
+import { PREVIOUS_VERSIONS_DIR } from "./previousVersions";
 import {
   AIWRITER_DIR,
   CONFIG_FILE,
@@ -84,6 +85,8 @@ const SKIPPED_DIRS = new Set([
   ".novelai-recovery",
   "node_modules",
   "exports",
+  // 変換前の写し（設計書6.70.4）。話数の読める名前が並ぶので、外さないと子の作品に見える
+  PREVIOUS_VERSIONS_DIR,
 ]);
 
 /**

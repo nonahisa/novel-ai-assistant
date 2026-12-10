@@ -56,6 +56,17 @@ export function setBodyWriteGuard(guard: BodyWriteGuard | undefined): void {
   bodyWriteGuard = guard;
 }
 
+/**
+ * その話へ書けない理由（編集部が校閲中）。書いてよければ undefined。
+ *
+ * **開いている文書へ当てて保存する道のため**（台本の書式への変換。設計書6.70.4）。下の書く口は
+ * 関所を自分で通すが、`WorkspaceEdit` で当てる道はここを通らないので、呼ぶ側が先に訊く。
+ * 判定は同じ関所——写しを作ると、片方の道だけ校閲中に書けてしまう日が来る。
+ */
+export async function bodyWriteRefusal(filePath: string): Promise<string | undefined> {
+  return bodyWriteGuard ? bodyWriteGuard(filePath) : undefined;
+}
+
 export type WriteTextFailureReason =
   | "editor_locked"
   | "modified_externally"

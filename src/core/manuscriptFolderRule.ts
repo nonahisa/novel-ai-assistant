@@ -4,6 +4,7 @@ import { AI_INSTRUCTION_TARGETS } from "./aiInstructions";
 import { SYNOPSIS_FILE } from "./synopsisDoc";
 import { TARGET_SHEET_FILE } from "./targetSheetDoc";
 import { isConflictSideFile } from "./conflictFile";
+import { PREVIOUS_VERSIONS_DIR } from "./previousVersions";
 
 /**
  * 本文の置き場の決め方と、何を原稿として拾うか（`vscode` を使わない部分）。
@@ -218,6 +219,8 @@ const SKIP_DIRS = new Set([
   // 「設定」という名前のフォルダーが残っていても、これまで数えていなかった
   // （外すのをやめると、その作品の話数が増える）
   "設定",
+  // 台本の書式へ変換する前の写し（設計書6.70.4）。名前から話数が読めるので、拾うと同じ話が2つになる
+  PREVIOUS_VERSIONS_DIR,
 ]);
 
 /**

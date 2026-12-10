@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import * as path from "../core/paths";
 import { isUnderFolderWithExtension } from "../core/folderWatchMatch";
+import { isPreviousVersionsPath } from "../core/previousVersions";
 import { FolderWatchHub } from "./folderWatchHub";
 
 // 本文の拡張子。以前の見張りの glob `**/*.{txt,md}` と同じ結果になる
@@ -59,6 +60,9 @@ export class WorkFolderWatchers implements vscode.Disposable {
       const entry: WatchEntry = { subscription: { dispose: () => undefined }, changed: new Set() };
       const schedule = (filePath: string) => {
         if (!isManuscriptPath(filePath)) return;
+        // 変換前の写し（設計書6.70.4）が増えても、話の一覧は変わらない。
+        // **作品の中の道で見る**——作者が作品ごと「以前のバージョン」という名のフォルダーに置いていても見張る
+        if (isPreviousVersionsPath(path.relative(work.folderPath, filePath))) return;
         entry.changed.add(filePath);
         if (entry.timer) clearTimeout(entry.timer);
         entry.timer = setTimeout(() => {
