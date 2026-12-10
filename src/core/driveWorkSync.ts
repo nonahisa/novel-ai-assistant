@@ -1,3 +1,4 @@
+import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
 import { DRIVE_SIMPLE_UPLOAD_LIMIT, driveNextAction, type DriveApiError, type DriveClient } from "./driveApi";
 import { findTooLargeForDrive } from "./driveDestination";
 import { isSendableSyncPath } from "./driveSyncPlan";
@@ -137,7 +138,10 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
       text: `「${title}」は Google ドライブへ送っていません。前に送った目録が読めません（直さずに止めました）。ログを開いて、記録された内容を確かめてください。`,
     };
   }
-  const sentText = result.uploaded.length > 0 ? `送りました（${result.uploaded.length}件）。` : "";
+  // 執筆の記録は保存のたびに変わるので、件数に数えない（GitHub の側と同じ。`autoWrittenPaths.ts`）
+  const counted = (paths: readonly string[]): number => paths.filter((one) => !mentionsAutoWrittenPath(one)).length;
+  const sent = counted(result.uploaded);
+  const sentText = sent > 0 ? `送りました（${sent}件）。` : "";
   const receive = result.receive;
   switch (receive.kind) {
     case "nothing_yet":
@@ -182,7 +186,7 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
           `もう1台で消えたファイルがあります（このパソコンでは消していません）：${receive.remoteDeleted.map((d) => d.path).join("、")}。`
         );
       }
-      const written = receive.written.length;
+      const written = counted(receive.written);
       const merged = receive.merged.length;
       const done = [
         sentText,
@@ -193,7 +197,8 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
       return {
         problem: problems.length > 0,
         conflicts: receive.conflicts.length,
-        wrote: written > 0,
+        // 執筆の記録だけが届いたときも、書いた量を数え直す
+        wrote: receive.written.length > 0,
         text: `「${title}」：${text}`,
       };
     }
