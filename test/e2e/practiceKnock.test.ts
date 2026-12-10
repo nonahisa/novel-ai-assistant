@@ -177,7 +177,12 @@ test("型・時間・お題を選ぶと「修行」に1本でき、見出しの�
       await page.keyboard.press("Escape");
       expect(await practiceMarkdown(folder)).toEqual([name]);
 
-      await showSidebar(page, E2E_WORK_TITLE);
+      // 書庫が git の置き場なので、作品の行は「［記録待ち1］…」で始まる（名前の頭では探せない）
+      await showSidebar(page, path.basename(path.dirname(workFolder)));
+      await waitUntil(
+        async () => (await treeRowLabels(page)).some((label) => label.includes(E2E_WORK_TITLE)),
+        "作品一覧に作品の行が出る"
+      );
       expect((await treeRowLabels(page)).filter((label) => label.includes(PRACTICE_DIR))).toEqual([]);
     },
     LAUNCH
