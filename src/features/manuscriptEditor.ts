@@ -2560,6 +2560,8 @@ export class ManuscriptEditorProvider
   private async kindOfDocument(
     document: vscode.TextDocument
   ): Promise<WorkKindKey | undefined> {
+    // 修行の1本は作品の話ではないので、台本などの組みにしない（設計書6.110.3）
+    if (isPracticeFilePath(fromUri(document.uri))) return undefined;
     try {
       const found = await this.deps.highlighter.indexFor(fromUri(document.uri));
       return found ? await kindOf(found.work) : undefined;

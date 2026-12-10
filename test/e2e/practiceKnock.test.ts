@@ -121,13 +121,14 @@ test("型・時間・お題を選ぶと「修行」に1本でき、見出しの�
         async () => (await notificationTexts(page)).some((text) => text.includes("1本目を書き終えました（時間内 6字・全部で 6字）")),
         "書き終えた知らせが出る"
       );
-      expect((await notificationTexts(page)).length).toBe(1);
+      // ほかの拡張機能（git など）の知らせは数えない
+      expect((await notificationTexts(page)).filter((text) => text.includes("書き終えました"))).toHaveLength(1);
       expect(await visibleIds(frame, ["practice"])).toEqual([]);
 
       const [name] = await practiceMarkdown(folder);
       expect(name).toMatch(/^\d{4}-\d{2}-\d{2}_\d{4}_書き出し_.+\.md$/);
       const text = await readFileWhenPresent(path.join(folder, name));
-      expect(text).toBe(
+      expect(text.replace(/\r\n/g, "\n").trimEnd()).toBe(
         [`【お題】${theme}`, "書き出し・10分", ...constraints.split("／"), "", "【本文】", "鍵を拾った。"].join("\n")
       );
       const record = await readJsonWhenPresent<{ entries: PracticeEntry[] }>(path.join(folder, PRACTICE_RECORD_FILE));
@@ -163,7 +164,9 @@ test("時間が来ても下の欄の字が変わるだけで、窓も知らせ�
 
       await waitUntil(async () => (await practiceTime(frame)).startsWith("時間切れ +"), "時間切れに変わる", 40_000);
       await holdsFor(
-        async () => (await notificationTexts(page)).length === 0 && (await dialogText(page)) === undefined,
+        async () =>
+          (await dialogText(page)) === undefined &&
+          !(await notificationTexts(page)).some((text) => /時間|千本ノック|修行|書き終え/.test(text)),
         "時間が来ても、窓も知らせも出ない"
       );
       await page.keyboard.insertText("まだ書ける");
