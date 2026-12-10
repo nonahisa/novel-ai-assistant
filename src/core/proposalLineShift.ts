@@ -121,6 +121,8 @@ function countBodyLines(memo: readonly boolean[], before: number): number {
  *   メモの行の足し消しで提案の行へ来た形なので、下の「移す」へ進む（2026-12-10 の4回目のレビュー）
  * - **移す**（`moved`）のは次をみな満たすときだけ：
  *   - 提案が `bodyLine` を持つ
+ *   - メモの行を除いた本文に、行の文と一字違わず同じ行が1つだけある（届いたあとに作者が同じ文を
+ *     書き足した話では、数の合う行が写しのことがある。2026-12-10 の7回目のレビュー）
  *   - メモの行を除いた本文に、行の文と一字違わず同じで、その行より上のメモでない行の数が
  *     `bodyLine` と同じ行がある（そういう行は多くても1つ。提案の行は除く）。メモの行の足し消し
  *     だけのずれなら、届いたときの行がこの形で残る。本文の行を足した・消した・提案の行を
@@ -191,6 +193,10 @@ function movedLine(
   const since = journalSince(proposal.time);
   if (since === undefined || Number.isNaN(since)) return undefined;
   if (journal.hasEditFrom(file, lineText, since)) return undefined;
+
+  // 同じ文の行が2つ以上あれば、どちらが届いたときの行か決められないので移さない。置くときは1つだった
+  // のに届いたあとで作者が同じ文を書き足すと、数の合う行が写しのほうになる（2026-12-10 の7回目のレビュー）
+  if (lines.filter((line, index) => !memo[index] && line === lineText).length >= 2) return undefined;
 
   let body = 0;
   for (let index = 0; index < lines.length; index++) {

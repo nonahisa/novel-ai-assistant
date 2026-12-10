@@ -615,7 +615,7 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     expect(warnings()).toEqual([]);
   });
 
-  test("ずれたうえで同じ文の行が話に2つあれば、上のメモでない行の数が届いたときと同じ行にだけ当てる", async () => {
+  test("ずれたうえで同じ文の行が話に2つあれば、どちらへも当てずに断る（7回目のレビュー）", async () => {
     const work = newWork();
     const proposal = withLineText(
       { ...editorProposal("p1", "姉", "妹"), line: 2, original: "姉" },
@@ -626,7 +626,8 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     await replaceText(work, "// メモ\n　姉が来た。\n　あれは姉だ。\n　あれは姉だ。\n");
 
     await pressAccept("p1");
-    expect(text).toBe("// メモ\n　姉が来た。\n　あれは妹だ。\n　あれは姉だ。\n");
+    expect(text).toBe("// メモ\n　姉が来た。\n　あれは姉だ。\n　あれは姉だ。\n");
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 
   test("同じ文の行が2つあっても、上のメモでない行の数が合う行が無ければ、どちらへも当てず、ずれて来た行も書き換えない", async () => {
@@ -963,6 +964,22 @@ describe("行の文で探す（届いたときの行の文を持つ提案。作�
     await replaceText(work, now);
     await pressAccept("p1");
     expect(text).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  /*
+    7回目のレビュー（2026-12-10）。届いたあとに作者が同じ文の行を書き足すと、上のメモでない行の数の
+    合う行が写しのほうになり、本当の行があるのに写しへ移っていた
+  */
+  test("W1：届いたあと、すぐ下に同じ文を足して上の本文の行をメモにしても、写しへ当てない", async () => {
+    const now = "// 　姉は笑った。\n　姉は泣いた。\n　姉は泣いた。\n";
+    expect(await placeThenAccept("　姉は笑った。\n　姉は泣いた。\n", 2, now)).toBe(now);
+    expect(warnings().join("\n")).toContain(NOT_LOCATED);
+  });
+
+  test("W2：届いたあと、上のメモの前に同じ文を足しても、写しへ当てない", async () => {
+    const now = "　姉は笑った。\n// m\n　姉は笑った。\n";
+    expect(await placeThenAccept("// m\n　姉は笑った。\n", 2, now)).toBe(now);
     expect(warnings().join("\n")).toContain(NOT_LOCATED);
   });
 

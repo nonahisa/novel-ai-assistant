@@ -49,9 +49,12 @@ describe("行の文で探す", () => {
     expect(lookup(`// a\n${LINE}\n`, proposal({ line: 3, bodyLine: 0 }))).toEqual({ kind: "moved", line: 2 });
   });
 
-  test("同じ文の行が2つあっても、上のメモでない行の数が合う行にだけ移す", () => {
-    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`)).toEqual({ kind: "moved", line: 2 });
-    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`, proposal({ bodyLine: 1 }))).toEqual({ kind: "moved", line: 3 });
+  // 7回目のレビュー（2026-12-10）：届いたあとに写しができた話では、数の合う行が写しのことがある
+  test("いまの本文に同じ文の行が2つ以上あれば、上のメモでない行の数が合う行があっても移さずに断る", () => {
+    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`)).toEqual({ kind: "refuse" });
+    expect(lookup(`// メモ\n${LINE}\n${LINE}\n`, proposal({ bodyLine: 1 }))).toEqual({ kind: "refuse" });
+    // メモの行が引いた同じ字は写しに数えない
+    expect(lookup(`// メモ\n// ${LINE}\n${LINE}\n`)).toEqual({ kind: "moved", line: 3 });
   });
 
   test("届く前からあるメモの行の下で提案の行を消した・書き直したら、写しへ移さず断る（数が合わない）", () => {
