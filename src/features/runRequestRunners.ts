@@ -688,6 +688,10 @@ async function runFeature(
           notes: [
             `本文と合わない事実 ${result.rejectedFacts}件`,
             `機械が挙げた候補 ${result.candidateCount}件（判定に回した数）`,
+            // 作者の容認リスト（設計書6.88.8）で落とした数。黙って減らさない
+            ...(result.allowedSkipped > 0
+              ? [`作者が意図的と登録した候補 ${result.allowedSkipped}件は出していません`]
+              : []),
             // 判定で取り下げた理由・候補の内訳も同じ並びに出す（外部AIが「全部通った」と読まないように）
             ...[result.rejectionNote, result.verifyNote, result.candidateNote].filter(Boolean),
           ],
@@ -820,6 +824,9 @@ function failureNotes(failed: number, total?: number, timedOut?: number): string
 function toFinding(issue: object, work: WorkEntry): Record<string, unknown> {
   const copy: Record<string, unknown> = { ...(issue as Record<string, unknown>) };
   delete copy.chunkHash;
+  // 事実の照合の、容認リストへ入れる控え（設計書6.88.8）。画面のボタンのためのもので、
+  // 中身は settingSays・textSays と同じ
+  delete copy.fact;
   if (typeof copy.filePath === "string" && path.isAbsolute(copy.filePath)) {
     copy.filePath = path.relative(work.folderPath, copy.filePath);
   }

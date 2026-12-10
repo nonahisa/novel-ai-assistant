@@ -311,6 +311,35 @@ describe("矛盾に出るボタン", () => {
     ]);
   });
 
+  /** 事実の照合の［これは意図的］（設計書6.88.8）。中身（`fact`）を持つ行にだけ出す */
+  test("事実の照合の行にだけ［これは意図的］が、［見送る］の隣に出る", () => {
+    const fact = { fingerprint: "aaa" };
+    expect(buttonsOf(contradictionIssue({ fact, openTarget: "none" }))).toEqual([
+      "本文を見る",
+      "見送る",
+      "これは意図的",
+      "直した",
+    ]);
+    expect(buttonsOf(contradictionIssue({ canRegisterForeshadow: true }))).not.toContain(
+      "これは意図的"
+    );
+    expect(buttonsOf(typoIssue())).not.toContain("これは意図的");
+  });
+
+  test("［これは意図的］を押した行は、灰色の「意図的」で残り［元に戻す］だけが押せる", () => {
+    const item = contradictionIssue({
+      fact: { fingerprint: "aaa" },
+      status: "dismissed",
+      fixedMark: "intentional",
+      canRecheck: false,
+    });
+    expect(buttonsOf(item)).toEqual(["元に戻す"]);
+    const rendered = renderItem(item);
+    expect(rendered).toContain('class="issue contradiction fixed"');
+    expect(rendered).toContain('<span class="reason">意図的</span>');
+    expect(rendered).not.toContain("見送りました");
+  });
+
   test("プロット逸脱には「伏線として登録」が出ない", () => {
     // 逸脱は「意図して置いた伏線だった」という道を持たない（設計書6.35.4）
     const buttons = buttonsOf(

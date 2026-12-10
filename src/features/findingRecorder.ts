@@ -61,7 +61,13 @@ export async function recordFindings(
       const finding = buildFinding(work.folderPath, draft, text, time);
       if (finding) findings.push(finding);
     }
-    await new FindingStore(work).record(findings);
+    const store = new FindingStore(work);
+    await store.record(findings);
+    // 事実の照合：登録済みの食い違いは検知の側で落ちているので、ここへ来たものは
+    // 登録していない。前の［これは意図的］の判断で隠れないようにする（設計書6.88.8）
+    await store.reopenIntentional(
+      findings.filter((finding) => finding.fact).map((finding) => finding.id)
+    );
   } catch (error) {
     noteFailure(work, "指摘の記録に失敗", error);
   }

@@ -32,7 +32,8 @@ describe("作者が退けた指摘を落とす配線", () => {
   test("落とした件数を、完了の知らせに出す（黙って減らさない）", () => {
     const block = commandBlock();
     expect(block).toContain("result.dismissedSkipped");
-    expect(block).toContain("見送り済みの");
+    expect(block).toContain("result.allowedSkipped");
+    expect(block).toContain("describeCandidateCounts(");
   });
 
   test("外から頼む実行は、作者の判断で減らさない", () => {

@@ -49,8 +49,11 @@ function candidate(
     predicate: "髪の色",
     left: "f1",
     right: "f2",
+    values: ["銀髪", "黒髪"],
     confidence: "high",
     fingerprint: "fp1",
+    allowKey: "fp1",
+    allowScope: "value",
     reason: "第3話に『銀髪』、第7話に『黒髪』。あいだに変化の記録が無い",
     ...overrides,
   };

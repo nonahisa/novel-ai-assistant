@@ -304,6 +304,7 @@ import {
 } from "./features/checkTypos";
 // 完了通知の件数は、提案パネルの見出しと同じ数え方をする（設計書6.8）
 import { describeCheckRunCounts } from "./core/checkRunCounts";
+import { describeCandidateCounts } from "./core/factContradiction";
 import {
   describeLikelyWorkReason,
   isDetailMenuArgs,
@@ -4059,6 +4060,17 @@ export async function activate(
     // シーンメモで見送ったものを、提案の一覧からも下げる（6.96.5）
     noteFindingDismissed: (work, findingId) =>
       proposalPanel.noteFindingDismissed(work, findingId),
+    // 事実の照合の［これは意図的］（設計書6.88.8）。提案パネルのボタンと同じ関数
+    markFindingIntentional: async (work, finding) =>
+      finding.fact
+        ? proposalPanel.markIntentional(work, {
+            fact: finding.fact,
+            filePath: finding.filePath,
+            line: finding.line,
+            excerpt: finding.original,
+            findingId: finding.id,
+          })
+        : { ok: false, reason: "この指摘は意図的として登録できません。" },
     // 読み間違いの見込みの行の［読みの辞書へ足す］（設計書6.42.5）。押したときだけ辞書へ足す
     addMisreadToDictionary: async (work, finding) =>
       (await import("./features/readingMisread.js")).addMisreadToDictionary(work, finding),
@@ -9044,15 +9056,15 @@ export async function activate(
             `読み取れなかった事実 ${result.rejectedFacts}件（${result.rejectionNote}）`
           );
         }
+        // 意図的と登録済み・見送り済みで落とした数も、この1句に入る（設計書6.88.8）
         parts.push(
-          result.candidateCount > 0
-            ? `機械が挙げた候補 ${result.candidateCount}件（${result.candidateNote}）`
-            : "機械が挙げた候補 0件"
+          describeCandidateCounts({
+            candidates: result.candidateCount,
+            candidateNote: result.candidateNote,
+            allowedSkipped: result.allowedSkipped,
+            dismissedSkipped: result.dismissedSkipped,
+          })
         );
-        // 前に退けた指摘を落とした数（設計書6.88.8）。黙って減らさない
-        if (result.dismissedSkipped > 0) {
-          parts.push(`見送り済みの ${result.dismissedSkipped}件は出していません`);
-        }
         if (result.verifyNote) parts.push(result.verifyNote);
         // 体と心の照合（設計書6.88.14）。心の側へ付け替えた件数と、心と体の記録に
         // 無い読みの案内を出す（作者の判断③⑥。人物の記録には書かない）

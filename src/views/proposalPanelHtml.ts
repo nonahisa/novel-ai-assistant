@@ -1002,7 +1002,8 @@ function renderOriginNote(item) {
 function renderContradiction(item) {
   const classes = ['issue', 'contradiction'];
   if (item.confidence === 'low') classes.push('low');
-  if (item.status === 'dismissed') classes.push('dismissed');
+  // ［これは意図的］の行は退けた扱いだが、外さず灰色で残す（設計書6.88.8）
+  if (item.status === 'dismissed' && !item.fixedMark) classes.push('dismissed');
   // 再チェックで解消が確かめられたものは、見送ったものと同じく一覧から外す。
   // 本文は既に作者が直しており、この行にもう作業は残っていない。
   // **直した印の行は外さず灰色で残す**（設計書6.96.5。2026-12-06）
@@ -1032,10 +1033,12 @@ function renderContradiction(item) {
     renderOriginBadge(item) +
     // **片付いた理由は1つではない**（設計書6.35.4）。伏線として登録した
     // ものは「見送りました」ではない。理由が添えてあればそちらを出す
-    (item.status === 'dismissed'
+    (item.status === 'dismissed' && !item.fixedMark
       ? '<span class="reason">' + escapeHtml(item.dismissReason || STATUS_LABEL.dismissed) + '</span>'
       : '') +
-    (item.fixedMark ? '<span class="reason">' + FIXED_LABEL + '</span>' : '') +
+    (item.fixedMark
+      ? '<span class="reason">' + (item.fixedMark === 'intentional' ? '意図的' : FIXED_LABEL) + '</span>'
+      : '') +
     '</div>' +
     // **説明はひと塊にして、そこだけスクロールさせる。** 4行の説明で
     // ボタン列が枠の下へ押し出され、「ボタンが無い」に見えていた
@@ -1067,6 +1070,10 @@ function renderContradiction(item) {
           ? ''
           : '<button class="secondary" data-action="openSettings" data-id="' + item.id + '"' + disabled + '>' + escapeHtml(item.openLabel || (item.openTarget === 'plot' ? 'プロットを見る' : '設定資料を見る')) + '</button>') +
         '<button class="secondary" data-action="dismiss" data-id="' + item.id + '"' + disabled + '>見送る</button>' +
+        // 事実の照合の行だけ（設計書6.88.8）。次の検知からこの食い違いを出さない
+        (item.fact
+          ? '<button class="secondary" data-action="markIntentional" data-id="' + item.id + '" title="この食い違いを意図的なものとして登録し、次の検知から出しません（本文は変わりません）"' + disabled + '>これは意図的</button>'
+          : '') +
         // **矛盾ではなく伏線だった、という道**（設計書6.35.4）。
         // 矛盾検知は「意図した違和感」も食い違いとして拾うので、
         // そこから伏線の台帳へ移せるようにする。プロット逸脱には出ない

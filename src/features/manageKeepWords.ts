@@ -2,6 +2,13 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import { KeepWordStore } from "../core/keepWordStore";
+import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
+import {
+  allowedFactContradictionReach,
+  allowedFactContradictionSides,
+  allowedFactContradictionTitle,
+  type AllowedFactContradiction,
+} from "../models/allowedFactContradiction";
 import { validateKeepWord, type KeepWord } from "../models/keepWord";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 
@@ -11,11 +18,29 @@ import { askText, cancelItem, isCancelItem } from "../views/dialogs";
  * 普段は指摘を見たその場で「今後直さない」を押すのが自然なので、
  * **この画面は見直しのためにある。** 前に守った語が多すぎて本物の誤字が
  * 出なくなっていないか、作者が確かめられるようにする。
+ *
+ * **事実の照合で［これは意図的］とした食い違いも、同じ一覧の下に並べて外せる**
+ * （設計書6.88.8）。どちらも「作者が今後出さないと決めたもの」なので、見直す場所を
+ * 2つに分けない。足すのは指摘の行のボタンだけ（指紋は機械が作るので、手では足せない）。
  */
 export async function manageKeepWords(work: WorkEntry): Promise<void> {
   const store = new KeepWordStore(work);
+  const allowedStore = new AllowedFactContradictionStore(work);
+  let allowedFailureShown = false;
 
   for (;;) {
+    // 片方のファイルが壊れていても、語の見直しまでは止めない（理由は1回だけ出す）
+    let allowed: AllowedFactContradiction[] = [];
+    try {
+      allowed = (await allowedStore.load()).entries;
+    } catch (error) {
+      if (!allowedFailureShown) {
+        allowedFailureShown = true;
+        void vscode.window.showErrorMessage(
+          error instanceof Error ? error.message : String(error)
+        );
+      }
+    }
     let words: KeepWord[];
     try {
       words = (await store.load()).words;
@@ -40,14 +65,38 @@ export async function manageKeepWords(work: WorkEntry): Promise<void> {
           action: "remove" as const,
           word: entry.word,
         })),
+        ...(allowed.length > 0
+          ? [
+              {
+                label: "意図的とした食い違い（事実の照合）",
+                kind: vscode.QuickPickItemKind.Separator,
+              },
+            ]
+          : []),
+        ...allowed.map((entry) => ({
+          label: `$(git-compare) ${allowedFactContradictionTitle(entry)}`,
+          description: [
+            allowedFactContradictionReach(entry),
+            entry.decidedAt ? `${entry.decidedAt.slice(0, 10)} に登録` : "",
+          ]
+            .filter(Boolean)
+            .join("・"),
+          detail: allowedFactContradictionSides(entry),
+          action: "disallow" as const,
+          entry,
+        })),
         cancelItem("閉じる"),
       ],
       {
-        title: `${work.title}：指摘対象外の語（${words.length}件）`,
+        title:
+          `${work.title}：指摘対象外の語（${words.length}件）` +
+          (allowed.length > 0 ? `・意図的とした食い違い（${allowed.length}件）` : ""),
         placeHolder:
-          words.length === 0
+          words.length === 0 && allowed.length === 0
             ? "まだ1件もありません。方言や口癖を足すと、誤字脱字と推敲で指摘されなくなります"
-            : "消したい語を選ぶか、足してください",
+            : allowed.length > 0
+              ? "外したいものを選ぶか、語を足してください"
+              : "消したい語を選ぶか、足してください",
         ignoreFocusOut: true,
       }
     );
@@ -56,6 +105,11 @@ export async function manageKeepWords(work: WorkEntry): Promise<void> {
 
     if ("action" in picked && picked.action === "add") {
       await addWord(store);
+      continue;
+    }
+
+    if ("entry" in picked && picked.entry) {
+      await removeAllowed(allowedStore, picked.entry);
       continue;
     }
 
@@ -78,6 +132,26 @@ export async function manageKeepWords(work: WorkEntry): Promise<void> {
         }
       }
     }
+  }
+}
+
+async function removeAllowed(
+  store: AllowedFactContradictionStore,
+  entry: AllowedFactContradiction
+): Promise<void> {
+  const yes = await vscode.window.showWarningMessage(
+    `「${allowedFactContradictionTitle(entry)}」の食い違いを一覧から外しますか。` +
+      "以後の矛盾検知（事実の照合）で、また指摘の対象になります。",
+    { modal: true },
+    "外す"
+  );
+  if (yes !== "外す") return;
+  try {
+    await store.remove(entry.key);
+  } catch (error) {
+    void vscode.window.showErrorMessage(
+      error instanceof Error ? error.message : String(error)
+    );
   }
 }
 

@@ -450,6 +450,8 @@ function toContradiction(
     allowRecheck:
       compared !== undefined && label !== FACT_CONTRADICTION_CATEGORY ? undefined : false,
     producedBy: finding.producer,
+    // 開き直したあとも［これは意図的］を押せるように（設計書6.88.8）。古い記録には無い
+    ...(finding.fact ? { fact: finding.fact } : {}),
   };
 }
 

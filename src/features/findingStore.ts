@@ -11,6 +11,7 @@ import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import {
   FINDINGS_FILE_NAME,
   expiredFindingIds,
+  isIntentionalDecision,
   latestFindingDecisions,
   parseFindingLines,
   resolveFindings,
@@ -118,13 +119,47 @@ export class FindingStore {
    * **日付では絞らない。** 校正・メモパネルは、検知し直して指摘の行が
    * 新しくなっても判断の行が残る限り隠し続ける。判断が効かなくなるのは、
    * 作者が「期限切れ指摘消去」を押して判断の行ごと消えたときだけで、それに揃える。
+   *
+   * **［これは意図的］の判断は入れない**（`isIntentionalDecision`）。あちらは容認リストの
+   * 指紋で抑えており、番号でも抑えると、同じ行の別の食い違いまで隠れる。
    */
   async dismissedIds(): Promise<Set<string>> {
     const dismissed = new Set<string>();
     for (const [id, decision] of latestFindingDecisions(await this.loadLines())) {
-      if (decision.status === "dismissed") dismissed.add(id);
+      if (decision.status === "dismissed" && !isIntentionalDecision(decision)) {
+        dismissed.add(id);
+      }
     }
     return dismissed;
+  }
+
+  /** その番号の、最後の判断。無ければ `undefined`（指摘の行の有無は問わない） */
+  async latestDecision(id: string): Promise<FindingDecision | undefined> {
+    return latestFindingDecisions(await this.loadLines()).get(id);
+  }
+
+  /**
+   * ［これは意図的］で退けたままの番号のうち、また挙がったものを未処理へ戻す
+   * （設計書6.88.8）。
+   *
+   * また挙がるのは、作者が一覧から外したか、同じ行（＝同じ番号）の別の食い違いが
+   * 出たときである。判断を残すと、新しく記録した指摘が出た瞬間に「退けた」として
+   * 校正・メモパネルから隠れる。
+   */
+  async reopenIntentional(ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return;
+    const latest = latestFindingDecisions(await this.loadLines());
+    const time = new Date().toISOString();
+    await this.decide(
+      [...new Set(ids)]
+        .filter((id) => isIntentionalDecision(latest.get(id)))
+        .map((findingId) => ({
+          findingId,
+          time,
+          status: "pending" as const,
+          note: "意図的と登録していない食い違いとして、また挙がった",
+        }))
+    );
   }
 
   /**

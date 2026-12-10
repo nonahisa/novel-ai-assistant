@@ -31,6 +31,7 @@ import type {
   WhereaboutsEntry,
 } from "./contradictionMatch";
 import type { Location } from "../models/location";
+import type { FactContradictionMark } from "../models/allowedFactContradiction";
 import { buildLocationResolver } from "./locationConsistency";
 import {
   buildSceneClock,
@@ -85,6 +86,8 @@ export interface FactContradictionIssue {
   textSays: string;
   note: string;
   confidence: "high" | "medium" | "low";
+  /** ［これは意図的］で容認リストへ入れる中身（設計書6.88.8） */
+  fact: FactContradictionMark;
 }
 
 /** 事実が本文のどこに書かれていたか */
@@ -230,9 +233,9 @@ export function candidateSidesOf(input: {
 /**
  * 候補を提案パネルの1件に写す。
  *
- * `chunkHash` には**容認リストの鍵（6.88.8）**を入れておく——本文の
- * チャンクを跨いで組んだ候補なので、チャンクの指紋は持てない。第5段で
- * 「これは意図的」を登録するときに、この値がそのまま鍵になる。
+ * `chunkHash` には**候補の指紋**を入れておく——本文の
+ * チャンクを跨いで組んだ候補なので、チャンクの指紋は持てない。
+ * 「これは意図的」を登録するときの鍵は別で、`fact.key`（候補の `allowKey`）。
  */
 export function buildFactContradictionIssue(input: {
   candidate: ContradictionCandidate;
@@ -243,6 +246,8 @@ export function buildFactContradictionIssue(input: {
   explanation?: string;
   /** 体と心の照合で心の側へ付け替えた事実（作者の判断⑥）。両側の書き方に印を添える */
   reassigned?: ReadonlyMap<string, MindReassignment>;
+  /** 人物 id → 作者が読む名前。容認リストに残す写しにだけ使う（指紋は id のまま） */
+  names?: ReadonlyMap<string, string>;
 }): FactContradictionIssue {
   const issue = buildFactVerifyIssue({
     candidate: input.candidate,
@@ -273,6 +278,28 @@ export function buildFactContradictionIssue(input: {
     textSays: issue.textSays,
     note,
     confidence: input.candidate.confidence,
+    fact: factContradictionMarkOf(input.candidate, input.sides, input.names),
+  };
+}
+
+/** 候補から、容認リスト（設計書6.88.8）へ入れる1件の中身を組む */
+function factContradictionMarkOf(
+  candidate: ContradictionCandidate,
+  sides: CandidateSides,
+  names: ReadonlyMap<string, string> = new Map()
+): FactContradictionMark {
+  // 体と心の照合は値も人物の id なので、主語と同じく名前へ直す
+  const readable = (text: string) => names.get(text) ?? text;
+  return {
+    key: candidate.allowKey,
+    scope: candidate.allowScope,
+    type: candidate.type,
+    subject: readable(candidate.subject),
+    predicate: candidate.predicate,
+    before: readable(candidate.values[0] ?? ""),
+    after: readable(candidate.values[1] ?? ""),
+    beforeChapter: sides.left.chapter,
+    afterChapter: sides.right.chapter,
   };
 }
 

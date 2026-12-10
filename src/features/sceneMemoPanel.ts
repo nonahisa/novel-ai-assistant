@@ -223,6 +223,15 @@ export interface SceneMemoDeps {
    */
   noteFindingDismissed?: (work: WorkEntry, findingId: string) => void;
   /**
+   * 事実の照合の行の［これは意図的］（設計書6.88.8）。提案パネルの同じボタンと同じ関数
+   * （`ProposalPanel.markIntentional`）で、登録・置き場の判断・両方の画面の片付けまで済ませる。
+   * **渡されなければ出さない**
+   */
+  markFindingIntentional?: (
+    work: WorkEntry,
+    finding: PlacedFinding
+  ) => Promise<FindingFixOutcome>;
+  /**
    * 読み間違いの見込みの行（設計書6.42.5）の［読みの辞書へ足す］——その行の語・句・読みを、
    * その話の読みの辞書へ作者の項目として足す口（`features/readingMisread.ts`）。
    *
@@ -1020,6 +1029,8 @@ type PanelMessage =
   | { type: "undoFix" }
   /** AIの指摘を退ける。**追記で残す**だけで、指摘の行は書き換えない */
   | { type: "dismissFinding"; findingId: string }
+  /** 事実の照合の行の［これは意図的］（設計書6.88.8） */
+  | { type: "markIntentional"; findingId: string }
   /** 読み間違いの見込みの行の［読みの辞書へ足す］（設計書6.42.5） */
   | { type: "addReading"; findingId: string }
   | { type: "openSettings" }
@@ -1545,6 +1556,9 @@ class SceneMemoPanel {
         case "dismissFinding":
           await this.dismissFinding(message.findingId);
           return;
+        case "markIntentional":
+          await this.markIntentional(message.findingId);
+          return;
         case "openSettings":
           // 作品一覧の右クリックと同じ形（作品を名指し）で設定資料集を開く
           await vscode.commands.executeCommand("novelai.openSettingsPanel", {
@@ -1935,6 +1949,24 @@ class SceneMemoPanel {
     // **向こうの一覧からも下げる**（6.96.5）。置き場への追記は済んでいるので、
     // ここは知らせるだけである
     this.deps.noteFindingDismissed?.(this.work, findingId);
+    await this.load();
+  }
+
+  /**
+   * 事実の照合の行の［これは意図的］（設計書6.88.8）。登録できなければ理由を出し、行は残す
+   */
+  private async markIntentional(findingId: string): Promise<void> {
+    const finding = this.findings.find((item) => item.id === findingId);
+    const mark = this.deps.markFindingIntentional;
+    if (!finding?.fact || !mark) return;
+    const outcome = await mark(this.work, finding);
+    if (outcome.ok) {
+      void vscode.window.showInformationMessage(
+        outcome.detail ?? "意図的な食い違いとして登録しました。"
+      );
+    } else {
+      void vscode.window.showWarningMessage(outcome.reason ?? "登録できませんでした。");
+    }
     await this.load();
   }
 
@@ -2357,6 +2389,9 @@ class SceneMemoPanel {
       // 読み間違いの見込み（設計書6.42.5）。［直す］を［ここにルビを振る］と呼び、［読みの辞書へ足す］を添える
       misread: isMisreadFinding(finding),
       canAddReading: isMisreadFinding(finding) && this.deps.addMisreadToDictionary !== undefined,
+      // 事実の照合の食い違いの中身を持つ行だけ（設計書6.88.8。古い記録には無い）
+      canMarkIntentional:
+        finding.fact !== undefined && this.deps.markFindingIntentional !== undefined,
       // 出どころが設定資料の読みの行には、設定資料を直す口を添える
       fromSettings: isSettingsReadingFinding(finding),
       // 修正案の無い推敲の指摘には［AIに相談］も出す（作者の要望 2026-10-04）。

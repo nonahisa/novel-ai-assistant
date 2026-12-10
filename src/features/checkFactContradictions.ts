@@ -70,8 +70,8 @@ import {
   factsFromCharacters,
 } from "../core/factsFromRecords";
 import {
-  filterAllowed,
-  findContradictionCandidates,
+  findCandidatesExceptAllowed,
+  matchedAllowKey,
   type ContradictionCandidate,
 } from "../core/contradictionMatch";
 import {
@@ -151,6 +151,8 @@ import {
 import { localAiDestinationLine } from "./localAiDestination";
 import { FindingStore } from "./findingStore";
 import { factContradictionFindingId } from "../core/findingSource";
+import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
+import type { AllowedFactContradiction } from "../models/allowedFactContradiction";
 
 /**
  * 矛盾検知（事実の照合）——機械照合層の第4段（設計書6.88）。
@@ -200,8 +202,13 @@ export type { FactContradictionIssue };
 
 export interface FactContradictionRunResult {
   issues: FactContradictionIssue[];
-  /** 機械が挙げた候補の件数（判定に回した数。作者が退けた候補は含まない） */
+  /** 機械が挙げた候補の件数（判定に回した数。作者が退けた・意図的とした候補は含まない） */
   candidateCount: number;
+  /**
+   * 作者が［これは意図的］で登録してあったので、判定へ回さず出さなかった候補の件数
+   * （容認リスト。設計書6.88.8）。どの入口の実行でも落とし、黙って減らさない
+   */
+  allowedSkipped: number;
   /**
    * 作者が前に退けたので、判定へ回さず出さなかった候補の件数（`skipDismissed`。
    * 設計書6.88.8）。完了の知らせに添える——黙って減らさない
@@ -247,6 +254,11 @@ export interface CheckFactContradictionsOptions extends SuiteAwareOptions {
   skipDismissed?: boolean;
 }
 
+/** 判定の覚えを引く鍵（登録済みの場面の次に挙がった候補だけ、指紋と別の鍵を持つ） */
+function verifyIdOf(candidate: ContradictionCandidate): string {
+  return candidate.verifyId ?? candidate.fingerprint;
+}
+
 export async function checkFactContradictions(
   work: WorkEntry,
   registry: AIRegistry,
@@ -276,10 +288,29 @@ export async function checkFactContradictions(
   const provider = resolved.provider;
   const model = resolved.model;
 
+  /*
+    **容認リスト（設計書6.88.8）は、AIを呼ぶ前に読めることを確かめる。** 壊れていたら
+    直さず止める。空として進めると、作者が「意図的」と決めた食い違いが黙って戻り、
+    判定のAIも余計に呼ぶ。事実の取り出しのあとで気づくと、そこまでの送信が無駄になる
+  */
+  const allowedStore = new AllowedFactContradictionStore(work);
+  let allowed: readonly AllowedFactContradiction[];
+  try {
+    allowed = (await allowedStore.load()).entries;
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : String(error);
+    log.failure("矛盾検知（事実の照合）", { 段: "意図的とした食い違いの一覧", 詳細: detail });
+    void vscode.window.showErrorMessage(
+      `${detail} 矛盾検知（事実の照合）は走らせていません。ファイルを直してからやり直してください。`
+    );
+    return undefined;
+  }
+
   // **設定資料が無くても走る。** 読めなかったら空で続ける——事実は本文から
   // 抜けるので、資料は「あれば混ぜる」材料にすぎない
   const characters = await loadCharacters(work);
   const table = buildKnownCharacterTable(characters);
+  const nameById = new Map(characters.map((character) => [character.id, character.name]));
   /**
    * 既にある人物レコードから組んだ事実（設計書6.88.5の第2段）。
    *
@@ -548,6 +579,8 @@ export async function checkFactContradictions(
   let candidates: ContradictionCandidate[] = [];
   /** 作者が前に退けたので落とした候補の件数（`skipDismissed`） */
   let dismissedSkipped = 0;
+  /** 作者が「意図的」と登録してあったので落とした候補の件数（容認リスト） */
+  const allowedHits = new Set<string>();
   /**
    * 候補ごとの両側（`resolveSides` の結果）。**退けたかを見る段と判定の段で2度引かない**——
    * 引くたびに「本文の場所が無い候補を除外」のログが重なる
@@ -870,8 +903,15 @@ export async function checkFactContradictions(
       for (const [id, place] of identity.scenePlaces) factPlaces.set(id, place);
       // 照合へ渡す本文の事実は、心の項目を付け替え・外したあとの写し（作者の判断⑥）
       const matchFacts = [...identity.facts, ...recordFacts];
-      candidates = filterAllowed(
-        findContradictionCandidates({
+      /*
+        **作者が［これは意図的］とした食い違いを落とす**（容認リスト。設計書6.88.8）。
+        ここで読み直すのは、取り出しに何十分もかかり、そのあいだに作者が提案パネルで
+        登録することがあるため。読み直せなければ、始めに読めた一覧で続ける
+        （空として進めない。取り出しも無駄にしない）
+      */
+      await reloadAllowed();
+      const found = findCandidatesExceptAllowed(
+        {
           facts: matchFacts,
           transitions: identity.transitions,
           scenes: identity.scenes,
@@ -880,10 +920,11 @@ export async function checkFactContradictions(
           afterlives,
           travelTimes: travel.travelTimes,
           whereabouts: travel.whereabouts,
-        }),
-        // 容認リスト（6.88.8）の保存は第5段。いまは何も抑えない
-        []
+        },
+        allowed.map((entry) => entry.key)
       );
+      candidates = found.candidates;
+      for (const key of found.matchedKeys) allowedHits.add(key);
       const factById = new Map(
         [...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact])
       );
@@ -960,7 +1001,7 @@ export async function checkFactContradictions(
       const verifyKeyOf = (candidate: ContradictionCandidate) =>
         verifyKeyFor(verifier, factVerifySourceOf(candidate), candidate.pendingDistance === true);
       const unverified = candidates.filter(
-        (candidate) => cache.get(candidate.fingerprint, verifyKeyOf(candidate)) === undefined
+        (candidate) => cache.get(verifyIdOf(candidate), verifyKeyOf(candidate)) === undefined
       ).length;
       if (unverified > 0) {
         const alreadyReached =
@@ -1072,7 +1113,7 @@ export async function checkFactContradictions(
               // 見分けるのにこれを使う（前側が後の話なら怪しむ）
               knownAt:
                 sides.left.chapter !== null ? `第${sides.left.chapter}話` : "",
-              fingerprint: candidate.fingerprint,
+              fingerprint: verifyIdOf(candidate),
               cacheKey: verifyKeyOf(candidate),
               controller,
               // 待つあいだの表示は確かめの段の進み（何件目か）で出す
@@ -1103,6 +1144,28 @@ export async function checkFactContradictions(
 
   await cache.save();
 
+  /*
+    **返す直前に、もう一度一覧を読んで落とす**（設計書6.88.8）。確かめの段は1件ずつAIへ
+    訊くので何分もかかり、そのあいだに作者が同じ食い違いを登録することがある。落とさずに
+    返すと、提案パネルが「また挙がった」とみて登録した行を未処理へ戻す。
+    候補からも外すのは、完了の知らせの「残り」と「登録済み」を同じ1件で数えないため
+  */
+  if (candidates.length > 0) {
+    await reloadAllowed();
+    const keys = new Set(allowed.map((entry) => entry.key));
+    const isLateAllowed = (target: { allowKey: string; fingerprint: string }): boolean => {
+      const key = matchedAllowKey(target, keys);
+      if (key !== undefined) allowedHits.add(key);
+      return key !== undefined;
+    };
+    candidates = candidates.filter((candidate) => !isLateAllowed(candidate));
+    const left = issues.filter(
+      (issue) => !isLateAllowed({ allowKey: issue.fact.key, fingerprint: issue.chunkHash })
+    );
+    issues.splice(0, issues.length, ...left);
+  }
+  const allowedSkipped = allowedHits.size;
+
   const rejectionNote = describeStoryFactRejections(rejections);
   const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided);
   const candidateNote = describeCandidateTypes(candidates);
@@ -1127,6 +1190,7 @@ export async function checkFactContradictions(
       rejectedFacts: rejections.length,
       rejectionNote,
       candidates: candidates.length,
+      allowedSkipped,
       candidateNote,
       kept: issues.length,
       verifyNote,
@@ -1146,6 +1210,7 @@ export async function checkFactContradictions(
   return {
     issues,
     candidateCount: candidates.length,
+    allowedSkipped,
     dismissedSkipped,
     acceptedFacts: facts.length,
     rejectedFacts: rejections.length,
@@ -1158,6 +1223,21 @@ export async function checkFactContradictions(
     candidateNote,
     identityNote: identityStats ? describeIdentityCues(identityStats) : "",
   };
+
+  /**
+   * 容認リストを読み直す。読めなければ、直前に読めた一覧のまま続ける
+   * （空として進めない。ここまでに送った分も無駄にしない）
+   */
+  async function reloadAllowed(): Promise<void> {
+    try {
+      allowed = (await allowedStore.load()).entries;
+    } catch (error) {
+      log.failure("矛盾検知（事実の照合）", {
+        段: "意図的とした食い違いの一覧の読み直し",
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 
   /**
    * 移動の照合の AI の手がかり（P-51・P-52）と、体と心の照合の場面の読み（P-53）を1回訊く。
@@ -1377,6 +1457,7 @@ export async function checkFactContradictions(
       rightLineText: sides.rightLineText,
       explanation,
       reassigned,
+      names: nameById,
     });
   }
 
