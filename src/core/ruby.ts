@@ -315,6 +315,42 @@ function rubyCaptureOf(
 }
 
 /**
+ * ルビと傍点の記法を外した文と、その1字ずつが元のどこに当たるか。
+ *
+ * 言葉を照らすときに使う（`wordMeaningScan.ts`）。外した文で探し、見つけた所は
+ * `offsets` で元の文の範囲へ戻す。**記法ごと1つと数える**——親文字の一部だけに
+ * 当たっても、元の範囲は記法の頭から終わりまでになる（記法の途中で切らない）。
+ * 読み仮名は落とす。
+ */
+export function plainTextWithOffsets(text: string): {
+  plain: string;
+  offsets: ReadonlyArray<{ start: number; end: number }>;
+} {
+  let plain = "";
+  const offsets: Array<{ start: number; end: number }> = [];
+  let cursor = 0;
+  const copy = (until: number): void => {
+    for (; cursor < until; cursor++) {
+      plain += text[cursor];
+      offsets.push({ start: cursor, end: cursor + 1 });
+    }
+  };
+  for (const match of text.matchAll(NOTATION_EITHER)) {
+    const start = match.index ?? 0;
+    copy(start);
+    const end = start + match[0].length;
+    const shown = rubyCaptureOf(match)?.base ?? match[1] ?? match[4] ?? "";
+    for (const char of shown.split("")) {
+      plain += char;
+      offsets.push({ start, end });
+    }
+    cursor = end;
+  }
+  copy(text.length);
+  return { plain, offsets };
+}
+
+/**
  * ルビを直したあとの文字列。
  *
  * **読みを空にして確定したら、ルビを外す**（親文字だけを残す）。

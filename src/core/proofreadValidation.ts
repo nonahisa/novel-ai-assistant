@@ -2362,9 +2362,9 @@ export function locateProofreadIssue(
  * **確信度の高いものを先に。** 上限で切るとき、迷っている提案が残ると
  * 質の低いものだけが作者の手元に来る。
  */
-export function sortProofreadIssues(
-  items: AcceptedProofreadIssue[]
-): AcceptedProofreadIssue[] {
+export function sortProofreadIssues<
+  T extends Pick<AcceptedProofreadIssue, "confidence" | "line">,
+>(items: readonly T[]): T[] {
   const rank = { high: 0, medium: 1, low: 2 } as const;
   return [...items].sort((left, right) => {
     if (left.confidence !== right.confidence) {

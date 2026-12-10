@@ -97,6 +97,8 @@ import {
   resolveWorkNarrator,
   viewpointNarratorOf,
 } from "../core/narratorNameSlip";
+import { findWordMeanings } from "../core/wordMeaningScan";
+import { describeWordMeaning, WORD_MEANING_REASON } from "../core/wordMeaningTable";
 import { localAiDestinationLine } from "./localAiDestination";
 
 /**
@@ -115,7 +117,9 @@ import { localAiDestinationLine } from "./localAiDestination";
  * **提案パネルの適用の仕組みをそのまま使う。**
  */
 
-export interface ProofreadIssue extends AcceptedProofreadIssue {
+export interface ProofreadIssue extends Omit<AcceptedProofreadIssue, "reason"> {
+  /** 「言葉の意味」はコードだけが付ける札（設計書6.9.5）。AIの答えには出てこない */
+  reason: AcceptedProofreadIssue["reason"] | typeof WORD_MEANING_REASON;
   filePath: string;
   chunkHash: string;
 }
@@ -217,6 +221,7 @@ export async function checkProofread(
     styleNote,
     archaicWork,
     narratorSlips,
+    wordMeanings,
     viewpointNarrator,
   } = prepared;
   if (chunks.length === 0) {
@@ -642,10 +647,12 @@ export async function checkProofread(
     (issue) =>
       issue.reason !== "視点" || !slipLines.has(`${issue.filePath}|${issue.line}`)
   );
-  const accepted = sortProofreadIssues([
+  const accepted = sortProofreadIssues<ProofreadIssue>([
     ...withoutDuplicates,
     ...slipsShown,
-  ]) as ProofreadIssue[];
+    // 意味を取り違えやすい言葉（設計書6.9.5）。同じく上限には数えない
+    ...wordMeanings.filter((issue) => !isKeptWord(issue.target, keepWords)),
+  ]);
 
   /*
     **開始したら、必ず終了の1行を残す**（実機確認 2026-09-06）。
@@ -714,6 +721,8 @@ async function collectChunks(
       archaicWork: boolean;
       /** コードで見つけた、語り手の名前が地の文に出る所（設計書6.9.2） */
       narratorSlips: ProofreadIssue[];
+      /** コードで見つけた、意味を取り違えやすい言葉（設計書6.9.5） */
+      wordMeanings: ProofreadIssue[];
       /**
        * 作品全体で決まった語り手（検算の視点の札へ渡す）。決まらなければ null。
        * 代名詞の無い一人称の場面を語り手の場面と見なすのに使う（設計書6.9.2）
@@ -760,6 +769,8 @@ async function collectChunks(
 
   const { issues: narratorSlips, viewpointNarrator } =
     await findNarratorSlipsInSources(work, sources, narrationBodies.join("\n"), memoMarkers);
+
+  const wordMeanings = findWordMeaningsInSources(sources, memoMarkers);
 
   const narrativeStyle = await readNarrativePerson(work);
   // 作者が「直さない」と決めた語。推敲は原文まるごとを置き換えるので、
@@ -828,8 +839,41 @@ async function collectChunks(
     styleNote,
     archaicWork: workStyle.archaic,
     narratorSlips,
+    wordMeanings,
     viewpointNarrator,
   };
+}
+
+/**
+ * 意味を取り違えやすい言葉（敷居が高い・破天荒 など）を、**コードで**拾う（設計書6.9.5）。
+ *
+ * AIを呼ばないので処理量はかからず、処理済みの話でも毎回出る。**修正案は必ず空**
+ * ——どちらの意味で使っているかはコードでは分からず、直すかどうかは作者が決める
+ * （提案パネルは、修正案が空なら［適用］を出さず「まとめて適用」でも掴まない）。
+ */
+function findWordMeaningsInSources(
+  sources: readonly EpisodeBodySource[],
+  memoMarkers: MemoMarkers
+): ProofreadIssue[] {
+  const issues = sources.flatMap((source) =>
+    findWordMeanings(source.body, memoMarkers).map(
+      (hit): ProofreadIssue => ({
+        filePath: source.filePath,
+        // 合本から切り出した話は、元ファイルの行へ戻す
+        line: source.lineOffset + hit.line,
+        original: hit.original,
+        target: hit.target,
+        suggestion: "",
+        reason: WORD_MEANING_REASON,
+        explanation: describeWordMeaning(hit.entry),
+        // 「低」は既定で隠れる
+        confidence: "medium",
+        chunkHash: `wordMeaning:${path.basename(source.filePath)}`,
+      })
+    )
+  );
+  logStep(`推敲：意味を取り違えやすい言葉 ${issues.length}件`);
+  return issues;
 }
 
 /**

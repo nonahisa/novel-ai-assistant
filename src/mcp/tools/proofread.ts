@@ -28,6 +28,8 @@ import {
   resolveWorkNarrator,
   viewpointNarratorOf,
 } from "../../core/narratorNameSlip";
+import { findWordMeanings } from "../../core/wordMeaningScan";
+import { describeWordMeaning, WORD_MEANING_REASON } from "../../core/wordMeaningTable";
 import { parseCharacter, type Character } from "../../models/character";
 import {
   workNarratorContextOf,
@@ -306,6 +308,41 @@ export function scanNarratorSlips(
   };
 }
 
+/** 意味を取り違えやすい言葉（設計書6.9.5）。1件ぶん */
+export interface WordMeaningResult {
+  filePath: string;
+  /** ファイルの行番号（1始まり） */
+  line: number;
+  original: string;
+  target: string;
+  /** 製品の推敲と同じ札。修正案は無い */
+  reason: typeof WORD_MEANING_REASON;
+  explanation: string;
+}
+
+/**
+ * 意味を取り違えやすい言葉を、**AIを使わずに**拾う（設計書6.9.5）。
+ * 製品と同じ関数（`core/wordMeaningScan.ts`）を通し、「直さない語」も同じに効かせる。
+ */
+export function scanWordMeanings(folder: string, filePath?: string): WordMeaningResult[] {
+  const keepWords = readKeepWords(folder);
+  const memoMarkers = memoMarkersOfFolder(folder);
+  return readWorkSources(folder)
+    .filter((source) => !filePath || sameRelative(source.filePath, filePath))
+    .flatMap((source) =>
+      findWordMeanings(source.body, memoMarkers)
+        .filter((hit) => !isKeptWord(hit.target, keepWords))
+        .map((hit) => ({
+          filePath: source.filePath.replace(/\\/g, "/"),
+          line: source.lineOffset + hit.line,
+          original: hit.original,
+          target: hit.target,
+          reason: WORD_MEANING_REASON,
+          explanation: describeWordMeaning(hit.entry),
+        }))
+    );
+}
+
 function sameRelative(left: string, right: string): boolean {
   const normalize = (value: string): string =>
     value.replace(/\\/g, "/").replace(/^\.\//, "").toLowerCase();
@@ -466,6 +503,11 @@ export async function proofreadRun(input: ProofreadRunInput): Promise<
      * 製品はこれを推敲の結果へ「視点」の札で混ぜて出す。**空でも欄は出す**
      */
     narratorSlips: NarratorSlipScan;
+    /**
+     * 意味を取り違えやすい言葉（設計書6.9.5）。**AIを呼ばずに拾った**もの。
+     * 製品はこれを推敲の結果へ「言葉の意味」の札で混ぜて出す。**空でも欄は出す**
+     */
+    wordMeanings: WordMeaningResult[];
   }
 > {
   const prompts = proofreadPrompt(input);
@@ -497,5 +539,9 @@ export async function proofreadRun(input: ProofreadRunInput): Promise<
       parse: (responseText) => parseProofreadResult(responseText),
     }
   );
-  return { ...outcome, narratorSlips };
+  return {
+    ...outcome,
+    narratorSlips,
+    wordMeanings: scanWordMeanings(input.folder, input.filePath),
+  };
 }
