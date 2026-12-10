@@ -33,6 +33,12 @@ vi.mock("../../../src/views/notify", () => ({
 
 // **本文の書き込みは `writeTextFilePreservingFormat` だけを通る**（実装ルール1）。
 // この機能では1回も呼ばれないことを、このモックで確かめる
+// 作品の設定ファイルを読まずに既定のメモの印で数える（台帳の bodyLine。設計書6.96.5）
+vi.mock("../../../src/core/memoMarkerStore", async () => {
+  const stub = await import("../support/memoMarkerStoreStub");
+  return { ...stub, readMemoMarkers: vi.fn(stub.readMemoMarkers) };
+});
+
 vi.mock("../../../src/core/textFile", () => ({
   readTextFile: vi.fn(async () => ({
     text: diskText,
@@ -50,6 +56,55 @@ const { proposeByHand, proposeEditFromCommand } = await import(
 const { writeTextFilePreservingFormat } = await import("../../../src/core/textFile");
 const { ProposalStore } = await import("../../../src/core/proposalStore");
 const { keysForHost } = await import("../../../src/core/keyLabels");
+const { readMemoMarkers } = await import("../../../src/core/memoMarkerStore");
+const { DEFAULT_MEMO_MARKERS, memoMarkersOf } = await import("../../../src/core/memoMarkers");
+
+describe("届いたときの行の手がかり（lineText・bodyLine。設計書6.96.5）", () => {
+  test("同じ文の行が話に2つあれば、移す用の数（bodyLine）は持たせず、確かめ用の数（bodyLineAt）は持たせる", async () => {
+    const twice = "　彼女が走った。彼は走つた。\n　夜が明けた。\n　彼女が走った。彼は走つた。\n";
+    diskText = twice;
+    answer("走った", "促音の誤り");
+    const at = twice.indexOf("走つた");
+
+    expect(await proposeByHand(work, fakeDocument(twice), range(0, at, 0, at + 3), "edit")).toBe(true);
+    const [proposal] = await new ProposalStore(work).load();
+    expect(proposal.lineText).toBe(twice.split("\n")[0]);
+    expect(proposal).not.toHaveProperty("bodyLine");
+    expect(proposal.bodyLineAt).toBe(0);
+  });
+
+  test("上の行の数は、その作品の印で数える（囲みのメモを使う作品では囲みの中を数えない）", async () => {
+    const text = "<!--\n囲みの中\n-->\n　彼女が走った。彼は走つた。\n";
+    diskText = text;
+    vi.mocked(readMemoMarkers).mockImplementation(async () => memoMarkersOf(["slash", "comment"]));
+    try {
+      answer("走った", "促音の誤り");
+      const at = text.split("\n")[3].indexOf("走つた");
+      expect(await proposeByHand(work, fakeDocument(text), range(3, at, 3, at + 3), "edit")).toBe(true);
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
+    const [proposal] = await new ProposalStore(work).load();
+    expect(proposal).toMatchObject({ lineText: "　彼女が走った。彼は走つた。", bodyLine: 0, bodyLineAt: 0 });
+  });
+
+  test("その作品の印が読めないときは、上の行の数を2つとも持たせない", async () => {
+    vi.mocked(readMemoMarkers).mockImplementation(async () => {
+      throw new Error("作品の設定が壊れている");
+    });
+    try {
+      answer("走った", "促音の誤り");
+      const at = body.indexOf("走つた");
+      expect(await proposeByHand(work, fakeDocument(body), range(0, at, 0, at + 3), "edit")).toBe(true);
+    } finally {
+      vi.mocked(readMemoMarkers).mockImplementation(async () => DEFAULT_MEMO_MARKERS);
+    }
+    const [proposal] = await new ProposalStore(work).load();
+    expect(proposal.lineText).toBe(body.split("\n")[0]);
+    expect(proposal).not.toHaveProperty("bodyLine");
+    expect(proposal).not.toHaveProperty("bodyLineAt");
+  });
+});
 
 // 右クリックの言い方は動いている OS で変わる（Mac は control＋クリックを添える）。製品と同じ直し方で期待を作る
 const SELECT_FIRST = keysForHost("修正したい所を本文で選んでから押してください（右クリックからも出せます）。");
@@ -138,6 +193,11 @@ describe("編集者の手書きの直しは、本文を書き換えず提案と�
       proposer: "編集者",
       status: "pending",
     });
+    // 届いたときの行の文（保存してある本文のその行）を持たせる。行がずれたとき採る側がその行を探す（6.96.5）
+    expect(proposal.lineText).toBe(body.split("\n")[0]);
+    // 提案の行（1行目）より上のメモでない行の数
+    expect(proposal.bodyLine).toBe(0);
+    expect(proposal.bodyLineAt).toBe(0);
   });
 
   test("修正案を空にすると、意見だけの提案になる", async () => {

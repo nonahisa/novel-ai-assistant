@@ -50,6 +50,32 @@ export interface Proposal {
   reason: string;
   /** どの検知から出たか（誤字脱字・表記ゆれ・推敲） */
   category: string;
+  /**
+   * 届いたとき（置いたとき）の、その行の全文（LF で区切った行。行末の CR は外す。1.15.8〜）。
+   *
+   * 上にメモの行を足すと台帳の `line` がずれる。採るとき、この文と同じ行を探して当てる
+   * （`core/proposalLineShift.ts`。設計書6.96.5）。**番号（`id`）には混ぜない。**
+   * それより前の台帳の行と、置いた側で読めなかった行には無い（今までどおり `line` で照らす）
+   */
+  lineText?: string;
+  /**
+   * 届いたとき、提案の行より上にあった「メモでない行」の数（0以上の整数。1.15.8〜）。
+   *
+   * メモの行を足し消ししても変わらず、本文の行を足し消しすると変わる。採るときは、行の文
+   * （`lineText`）と同じで、上のメモでない行の数がこれと同じ行へだけ移す（設計書6.96.5）。
+   * 数えるメモの印は、置く側も採る側もその作品の印。無い提案は移さない。
+   * 届いたとき同じ文の行が話に2つ以上あれば持たせない（写しへ移さないため）
+   */
+  bodyLine?: number;
+  /**
+   * 届いたとき、提案の行より上にあった「メモでない行」の数の**確かめ専用**の控え（0以上の整数。1.15.8〜）。
+   *
+   * `bodyLine` と同じ数え方だが、同じ文の行が2つ以上あっても持たせる（メモの印が読めないときだけ無い）。
+   * 採るとき、提案の行の上のメモでない行の数がこれと合わなければ、台帳の行のままでは照らさない——
+   * 同じ文の写しや別の行がメモの行の足し消しで提案の行へ来た形を見分けるため（設計書6.96.5）。
+   * **移す先を決めるのには使わない**
+   */
+  bodyLineAt?: number;
 }
 
 /**
@@ -253,6 +279,11 @@ export function isOpinionOnly(proposal: { suggestion: string }): boolean {
   return proposal.suggestion === "";
 }
 
+/** 台帳の `bodyLine`・`bodyLineAt` として読める値か（0以上の整数だけ。ほかは持たせない・読まない） */
+export function isBodyLineCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 /** 提案が本文のどこを指すか。採る側と置く側で同じ照らし方を使う */
 export type ProposalLocation =
   | { kind: "found"; at: number }
@@ -378,6 +409,15 @@ export function buildHandProposal(input: {
   proposer: string;
   time: string;
   category: string;
+  /**
+   * 置く直前のファイルの、その行の全文（`Proposal.lineText`）。モバイル版など渡さない呼び手では
+   * 今までどおり無しで組み立てる
+   */
+  lineText?: string;
+  /** 置く直前のファイルで、その行より上のメモでない行の数（`Proposal.bodyLine`）。無ければ持たせない */
+  bodyLine?: number;
+  /** 置く直前のファイルで、その行より上のメモでない行の数の確かめ専用の控え（`Proposal.bodyLineAt`） */
+  bodyLineAt?: number;
 }): { ok: true; proposal: Proposal } | { ok: false; reason: string } {
   const suggestion = handSuggestionOf(input.suggestion, input.target);
   const reason = input.reason.trim();
@@ -405,6 +445,9 @@ export function buildHandProposal(input: {
       suggestion,
       reason,
       category: input.category,
+      ...(input.lineText !== undefined ? { lineText: input.lineText.replace(/\r$/, "") } : {}),
+      ...(isBodyLineCount(input.bodyLine) ? { bodyLine: input.bodyLine } : {}),
+      ...(isBodyLineCount(input.bodyLineAt) ? { bodyLineAt: input.bodyLineAt } : {}),
     },
   };
 }

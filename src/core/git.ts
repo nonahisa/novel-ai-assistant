@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 // 同じ場所かの判定は `locationCompare` が持つ。**写しを作らない**——
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
 // そろえていた（`locationCompare.ts` の冒頭に経緯がある）
+import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
@@ -1128,7 +1129,7 @@ export async function readPendingPaths(
     found.push(...sides.local, ...sides.remote);
   }
   return [...new Set(found)].filter(
-    (one) => !AUTO_WRITTEN_PATHS.some((target) => one.includes(target))
+    (one) => !mentionsAutoWrittenPath(one)
   );
 }
 
@@ -1257,29 +1258,12 @@ export function parseStatusPorcelain(stdout: string): {
   return { dirty, unmerged };
 }
 
-/**
- * 拡張機能が勝手に書き換えるので、変更として数えないもの（設計書5.5.13）。
- *
- * **執筆量の記録は、保存のたびに書き換わる。** 端末ごとに1ファイル持ち、
- * 同期もする（複数のPCで書いた量を合算するため）。だが**作者が何も
- * していなくても必ず変わる**ので、これを数えると、
- *
- * - 記録して送信した直後から、また「1件の変更」と出る
- * - **常に1件出ているので、本当に原稿を書いた1件と見分けが付かない**
- *
- * 作者の指摘（2026-08-24）：「GitHubと同期しても常に1件同期が残る」。
- *
- * **数えないだけで、記録からは外さない。** コミットには入るので、
- * 執筆量は今までどおり別の環境へ同期される。
- */
-const AUTO_WRITTEN_PATHS = [".aiwriter/stats/"] as const;
-
 /** その行が、拡張機能の自動書き換えぶんか */
 export function isAutoWrittenLine(line: string): boolean {
   // porcelain の行は「XY パス」の形。日本語のパスは引用符で囲まれるので、
   // パスを取り出そうとせず、行に含まれるかだけを見る
   const normalized = line.replace(/\\/g, "/");
-  return AUTO_WRITTEN_PATHS.some((target) => normalized.includes(target));
+  return mentionsAutoWrittenPath(normalized);
 }
 
 /**

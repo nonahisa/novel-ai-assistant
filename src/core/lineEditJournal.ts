@@ -125,6 +125,25 @@ export class LineEditJournal {
   }
 
   /**
+   * 書き換える前の行が `lineBefore` と一字違わず同じ控えがあるか（行番号は問わない）。
+   *
+   * 編集者の提案を「届いたときの行の文」で探すとき（`core/proposalLineShift.ts`）に使う：
+   * このパソコンで当てた直しでその文の行が書き換わったなら、話に残る同じ文の行は写しで、
+   * 提案が指していた行ではない。
+   *
+   * @param since この時刻（ミリ秒）より前の控えは見ない。`undefined` なら全部を見る
+   */
+  hasEditFrom(file: string, lineBefore: string, since?: number): boolean {
+    const key = pathKeyForComparison(file);
+    return this.entries.some(
+      (entry) =>
+        entry.key === key &&
+        entry.lineBefore === lineBefore &&
+        (since === undefined || entry.at >= since)
+    );
+  }
+
+  /**
    * 指摘・提案を、控えた書き換えに沿って写し直す。
    *
    * - 原文がいつもの照らし（`applyFindingToText`・`locateProposal`・`locateFinding`）で
