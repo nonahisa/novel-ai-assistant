@@ -182,7 +182,7 @@ describe("設定資料と本文の自動合流：設定資料と、途中でや�
     );
     // 確認の窓に出す見込みも、作者が選ぶものに数えない（合わせる側と同じ規則を通る）
     expect(
-      await readUndecidedSettings(root, "origin/main", [控え], (args, cwd) => runGit(args, cwd))
+      await readUndecidedSettings(root, "origin/main", [控え], runGit)
     ).toEqual([]);
     const walked: string[][] = [];
 
