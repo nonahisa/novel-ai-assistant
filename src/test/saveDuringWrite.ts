@@ -120,8 +120,11 @@ export async function checkSaveAfterEditDuringWrite(): Promise<void> {
     watching.dispose();
     assert.equal(store.text(), BEFORE, "試験の重なりが作れていません（打った字がもう書かれている）");
     assert.equal(document.getText().replace(/\r\n/g, "\n"), AFTER);
-    console.log(
-      `  書き終わりの知らせのあと：拡張機能から見た未保存の印＝${document.isDirty}（VS Code ${vscode.version}）`
+    // ここが食い違いの本体。true になったら VS Code が作りを直したということで、この試験は何も見張らない
+    assert.equal(
+      document.isDirty,
+      false,
+      `VS Code ${vscode.version} では、書き終わりの知らせで未保存の印が下りません（この試験の前提が変わった）`
     );
 
     // ④ 画面の［保存］（Ctrl+S でも同じ用件が届く）

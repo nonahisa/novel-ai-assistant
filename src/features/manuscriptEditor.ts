@@ -3347,9 +3347,13 @@ export class ManuscriptEditorProvider
      * （core/manuscriptSave.ts の appliedButNeverSaved。2026-10-15）
      */
     let editNotTaken = false;
+    /** この原稿が書き終わった回数（［保存］が、走っている本体の保存の終わりを待つのに使う） */
+    let savedCount = 0;
     subscriptions.push(
       vscode.workspace.onDidSaveTextDocument((saved) => {
-        if (saved.uri.toString() === document.uri.toString()) editNotTaken = false;
+        if (saved.uri.toString() !== document.uri.toString()) return;
+        editNotTaken = false;
+        savedCount += 1;
       })
     );
     /**
@@ -3695,7 +3699,8 @@ export class ManuscriptEditorProvider
             panel,
             message.seq,
             appliedTracker,
-            () => editNotTaken
+            () => editNotTaken,
+            () => savedCount
           );
           break;
 
@@ -4872,7 +4877,9 @@ export class ManuscriptEditorProvider
     seq: number,
     tracker: AppliedTracker,
     /** 差のある便を当てたのに、未保存にならなかったか（読み取り専用の原稿） */
-    editNotTaken: () => boolean
+    editNotTaken: () => boolean,
+    /** この原稿が書き終わった回数 */
+    savedCount: () => number
   ): Promise<void> {
     const target = typeof seq === "number" ? seq : 0;
     /*
@@ -4890,15 +4897,17 @@ export class ManuscriptEditorProvider
       isDirty: () => document.isDirty,
       save: () => Promise.resolve(document.save()),
       // 下の欄の「このファイル」と同じ数え方（画面に出す数と食い違わせない）
-      chars: () => countForDisplay(toLf(document.getText()), extensionOf(document), memoMarkersOf(document)),
+      text: () => toLf(document.getText()),
+      chars: (text) => countForDisplay(text, extensionOf(document), memoMarkersOf(document)),
+      savedCount,
       /*
         当てたのに未保存にならず、保存もされていない＝読み取り専用の原稿
         （2026-10-15）。ふつうの原稿では立たない
       */
       appliedButNeverSaved: editNotTaken,
-      savedOnDisk: async () => {
+      savedOnDisk: async (text) => {
         try {
-          return (await readTextFile(fromUri(document.uri))).text === toLf(document.getText());
+          return (await readTextFile(fromUri(document.uri))).text === text;
         } catch {
           // 読めないなら、保存できたとは言えない
           return false;
