@@ -23,8 +23,12 @@ import {
   evidenceInNarratorScene,
   foreignNarrationScenes,
   isNarratorRecord,
+  markedChapterView,
+  markedSceneSpeaker,
+  ownNarratorContextOf,
   sceneCandidatesOf,
   sceneSpeakerOf,
+  sourceChapters,
   type NarrationSource,
   type WorkNarratorContext,
 } from "./sceneNarrators";
@@ -50,12 +54,18 @@ import { countNarrationFirstPersons } from "./workStyleFacts";
  *    値は対象外（主人公が本当にそうだったのかもしれない）
  * 3. 根拠の引用があれば、主人公の一人称で語られる場面に無いことも確かめる
  *
+ * **作者の「地の文の語り手」の印**（`Character.narrates`。設計書6.5.9）で話の
+ * 語り手が決まるなら、1 の地の文の一人称より先にそれを使う。本人なら疑わず、
+ * 別の人ならほかの語り手の話とみなす（主人公と同じ「僕」の脇役の話も分かる）。
+ * 主人公の名前が出る話を疑わないのは、印のある話でも同じ——別の語り手が主人公を
+ * 見て書いた値は、取り違えではない。
+ *
  * ## 移し先
  *
- * その場面の語り手を名指しできるとき（`sceneSpeakerOf`：その一人称を持つ
- * 人物のうち、場面の本文に出ている人物がちょうど1人）はその人物。名指し
- * できないときは、場面の本文に名前が出ている人物を候補に並べ、作者に選ばせる
- * （選ばなければ外すだけ）。
+ * 印で語り手が決まる話・場面なら、その人物。決まらなければ、その場面の語り手を
+ * 名指しできるとき（`sceneSpeakerOf`：その一人称を持つ人物のうち、場面の本文に
+ * 出ている人物がちょうど1人）はその人物。名指しできないときは、場面の本文に
+ * 名前が出ている人物を候補に並べ、作者に選ばせる（選ばなければ外すだけ）。
  *
  * **作者が承認したものだけを動かす**（`applyNarratorMoves`）。移し先の値は
  * 上書きせず足すだけ、主人公から外した値は退けた記録（`rejectedValues`・
@@ -101,6 +111,11 @@ export interface NarratorMoveItem {
   /** その話の、主人公でない語り手の場面の地の文の一人称（「余」） */
   firstPersons: string[];
   destination: NarratorMoveDestination;
+  /**
+   * 話数の全部が、作者の印で同じ1人の語る話に決まっているとき、その人の名前。
+   * 疑った理由の文に使う（地の文の一人称は主人公と同じことがあり、理由にならない）
+   */
+  markedNarrator?: string;
   /** 照合用の中身。反映のときに、いまの資料から同じものを探す */
   change?: RecordChange;
   facet?: PersonalityFacet;
@@ -112,8 +127,13 @@ export interface NarratorMoveItem {
 /** ほかの語り手の場面だけの話1つ分 */
 export interface ForeignOnlyChapter {
   chapter: number;
-  /** 主人公でない語り手の場面（地の文の一人称と場面の本文） */
-  scenes: Array<{ firstPerson: string; text: string }>;
+  /**
+   * 主人公でない語り手の場面（地の文の一人称と場面の本文）。`speaker` は作者の
+   * 印で決まった、その場面の語り手
+   */
+  scenes: Array<{ firstPerson: string; text: string; speaker?: Character }>;
+  /** 話まるごとの語り手が、作者の印で別の1人に決まっているとき、その人 */
+  markedNarrator?: Character;
 }
 
 /**
@@ -134,9 +154,29 @@ export function foreignOnlyChapters(
   for (const source of sources) {
     const chapter = source.chapter;
     if (chapter === null || chapter === undefined) continue;
-    const scenes = foreignNarrationScenes(source.text, narratorFirstPerson);
+    const chapters = sourceChapters(source);
+    const view = markedChapterView(context, chapters);
+    if (view.kind === "own" || (view.kind === "undecided" && context.markedChaptersOnly)) {
+      blocked.add(chapter);
+      found.delete(chapter);
+      continue;
+    }
+    const scenes: ForeignOnlyChapter["scenes"] =
+      view.kind === "other"
+        ? // 作者がその人の話と決めているので、場面の一人称は数えない
+          [{ firstPerson: view.firstPerson, text: source.text, speaker: view.person }]
+        : foreignNarrationScenes(source.text, narratorFirstPerson).map((scene) => {
+            const speaker = markedSceneSpeaker(context, chapters, scene.firstPerson);
+            return {
+              firstPerson: scene.firstPerson,
+              text: source.text.slice(scene.start, scene.end),
+              ...(speaker ? { speaker } : {}),
+            };
+          });
     const normalized = normalizeForComparison(source.text);
+    // 印の人が主人公と同じ一人称なら、地の文のその一人称は主人公のものとは言えない
     const narratorTells =
+      !(view.kind === "other" && view.sharesFirstPerson) &&
       (countNarrationFirstPersons(source.text).get(narratorFirstPerson) ?? 0) > 0;
     // 主人公の名前が出る話は、三人称の場面に主人公が居るのかもしれない。疑わない
     const narratorNamed = names.some((name) => normalized.includes(name));
@@ -147,15 +187,40 @@ export function foreignOnlyChapters(
     }
     if (blocked.has(chapter)) continue;
     const entry = found.get(chapter) ?? { chapter, scenes: [] };
-    for (const scene of scenes) {
-      entry.scenes.push({
-        firstPerson: scene.firstPerson,
-        text: source.text.slice(scene.start, scene.end),
-      });
-    }
+    entry.scenes.push(...scenes);
+    if (view.kind === "other") entry.markedNarrator = view.person;
     found.set(chapter, entry);
   }
   return found;
+}
+
+/**
+ * 1人の人物の移す案。作品の語り手（`base`。決まらなければ null）と作者の印から、
+ * その人物を語り手として見る文脈を決めて `findNarratorMoves` へ渡す
+ * （`ownNarratorContextOf`）。語り手として見ない人物は空
+ */
+export function findNarratorMovesFor(
+  character: Character,
+  base: WorkNarratorContext | null,
+  people: readonly Character[],
+  sources: readonly NarrationSource[]
+): NarratorMoveItem[] {
+  const context = ownNarratorContextOf(character, base, people);
+  return context ? findNarratorMoves(character, context, sources) : [];
+}
+
+/**
+ * 作品じゅうの移す案（抽出の終わりに積む分）。案のある人物だけ。
+ * 製品（`narratorMovePending.ts`）と MCP（`narratorMoveFiles.ts`）が同じものを通る
+ */
+export function findNarratorMovesOfWork(
+  base: WorkNarratorContext | null,
+  people: readonly Character[],
+  sources: readonly NarrationSource[]
+): Array<{ source: Character; items: NarratorMoveItem[] }> {
+  return people
+    .map((person) => ({ source: person, items: findNarratorMovesFor(person, base, people, sources) }))
+    .filter((entry) => entry.items.length > 0);
 }
 
 /**
@@ -181,10 +246,13 @@ export function findNarratorMoves(
     chapters.every((chapter) => foreign.has(chapter)) &&
     !(
       evidence &&
-      chapters.some((chapter) =>
-        sourcesOf(chapter).some((source) =>
-          evidenceInNarratorScene(source.text, narratorFirstPerson, evidence)
-        )
+      chapters.some(
+        (chapter) =>
+          // 作者が別の人の話と決めた話に、主人公の場面は無い（一人称が同じでも）
+          !foreign.get(chapter)?.markedNarrator &&
+          sourcesOf(chapter).some((source) =>
+            evidenceInNarratorScene(source.text, narratorFirstPerson, evidence)
+          )
       )
     );
 
@@ -338,22 +406,35 @@ function destinationOf(
   foreign: ReadonlyMap<number, ForeignOnlyChapter>,
   context: WorkNarratorContext,
   sourceId: string
-): Pick<NarratorMoveItem, "destination" | "firstPersons"> {
+): Pick<NarratorMoveItem, "destination" | "firstPersons" | "markedNarrator"> {
   const textsByForm = new Map<string, string[]>();
+  /** 作者の印で語り手が決まっている場面（推測より先に使う） */
+  const decided: Character[] = [];
+  const decidedTexts: string[] = [];
+  const decidedForms: string[] = [];
   for (const chapter of chapters) {
     for (const scene of foreign.get(chapter)?.scenes ?? []) {
+      if (scene.speaker) {
+        decided.push(scene.speaker);
+        decidedTexts.push(scene.text);
+        decidedForms.push(scene.firstPerson);
+        continue;
+      }
       const texts = textsByForm.get(scene.firstPerson) ?? [];
       texts.push(scene.text);
       textsByForm.set(scene.firstPerson, texts);
     }
   }
-  const firstPersons = [...textsByForm.keys()];
-  const allTexts = [...textsByForm.values()].flat();
+  const firstPersons = [...new Set([...decidedForms, ...textsByForm.keys()])];
+  const allTexts = [...decidedTexts, ...[...textsByForm.values()].flat()];
 
   // 一人称ごとに語り手を決め、全部が同じ1人に決まったときだけ名指しする
-  const speakers = firstPersons.map((firstPerson) =>
-    sceneSpeakerOf(firstPerson, textsByForm.get(firstPerson) ?? [], context)
-  );
+  const speakers = [
+    ...decided,
+    ...[...textsByForm].map(([firstPerson, texts]) =>
+      sceneSpeakerOf(firstPerson, texts, context)
+    ),
+  ];
   const first = speakers[0];
   const named =
     first && first.id !== sourceId && speakers.every((speaker) => speaker?.id === first.id)
@@ -369,8 +450,11 @@ function destinationOf(
   if (named) push(named);
   for (const person of sceneCandidatesOf(allTexts, context)) push(person);
 
+  const wholeChapter =
+    named && chapters.every((chapter) => foreign.get(chapter)?.markedNarrator?.id === named.id);
   return {
     firstPersons,
+    ...(wholeChapter ? { markedNarrator: named.name } : {}),
     destination: named
       ? { kind: "named", id: named.id, name: named.name, candidates }
       : { kind: "choose", candidates },
@@ -394,6 +478,9 @@ export function describeNarratorMove(item: NarratorMoveItem): {
       : item.destination.candidates.length > 0
         ? "その場面の語り手を決められなかったので、移し先を選んでください（選ばなければ外すだけです）。"
         : "その場面の語り手を決められず、場面に名前の出る人物もいないので、外すだけになります。";
+  const why = item.markedNarrator
+    ? `作者の指定で「${item.markedNarrator}」が地の文を語る話です。`
+    : `地の文が${forms}で語られる、ほかの語り手の場面だけの話です。`;
   // 登場話は値そのものが話数なので、話数を二度書かない
   const appeared = item.kind === "appearedChapters";
   return {
@@ -404,7 +491,7 @@ export function describeNarratorMove(item: NarratorMoveItem): {
       ? chapters
       : `${item.value}（${chapters}）` + (item.evidence ? ` 根拠「${item.evidence}」` : ""),
     reason:
-      `${chapters}は、地の文が${forms}で語られる、ほかの語り手の場面だけの話です。` +
+      `${chapters}は、${why}` +
       `語り手の取り違えで入った疑いがあります。${destination}`,
   };
 }

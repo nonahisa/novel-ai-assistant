@@ -290,6 +290,8 @@ export function mergeExtractedCharacters(
     chapters: number[];
     /** 名前の出てこない語り手の候補（`AcceptedCharacterCandidate.unnamedNarrator`） */
     unnamedNarrator?: UnnamedNarratorMark;
+    /** その候補が来たチャンクの話（`AcceptedCharacterCandidate.narratorChapters`） */
+    narratorChapters?: number[];
   }>
 ): MergeResult {
   // 作者が管理している元レコードを、入れ子の配列・オブジェクトを含めて保護する。
@@ -327,7 +329,7 @@ export function mergeExtractedCharacters(
     let lookup: CharacterLookup;
     if (item.unnamedNarrator) {
       const firstPerson = item.unnamedNarrator.firstPerson;
-      const placement = placeUnnamedNarrator(result, firstPerson);
+      const placement = placeUnnamedNarrator(result, firstPerson, item.narratorChapters);
       if (placement.kind === "ambiguous") {
         // どれが語り手か決められない。作らず、何もしなかったことを報告に出す
         if (!unplacedNarrators.some((entry) => entry.firstPerson === firstPerson)) {

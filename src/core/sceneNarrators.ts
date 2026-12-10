@@ -4,10 +4,11 @@ import { evidenceSegments, normalizeForComparison } from "./groundedEvidence";
 import { detectNarrator, firstPersonOwners, type NarratorHint } from "./narrator";
 import {
   chunkChapters,
-  hasNarratorMark,
-  markedNarratorFor,
+  firstPersonsOf,
   markedNarratorForAll,
   markedNarratorNotesFor,
+  markedNarratorRecord,
+  markedNarratorThrough,
   type MarkedNarratorNote,
 } from "./narratorMark";
 import { sceneRanges } from "./sceneBreaks";
@@ -55,6 +56,11 @@ export interface WorkNarratorContext {
   narratorNames: string[];
   /** 人物の資料（場面の一人称の持ち主を数える） */
   people: readonly Character[];
+  /**
+   * 作品の語り手は決まらず、**作者の印のある話だけ**が手がかりのとき
+   * （`ownNarratorContextOf`）。印で決まらない話は、今までどおり何も言わない
+   */
+  markedChaptersOnly?: true;
 }
 
 /**
@@ -89,18 +95,86 @@ export function workNarratorContextAt(
   people: readonly Character[],
   chapters: readonly number[]
 ): WorkNarratorContext | null {
-  if (!hasNarratorMark(people) || chapters.length === 0) return base;
-  let found: NarratorHint | null = null;
-  for (const chapter of chapters) {
-    const hint = markedNarratorFor(people, chapter);
-    if (!hint || (found && found.name !== hint.name)) return base;
-    found = hint;
-  }
+  const found = markedNarratorThrough(people, chapters);
   if (!found) return base;
   if (base && base.narrator.name === found.name && base.narrator.firstPerson === found.firstPerson) {
     return base;
   }
   return narratorContextFromHint(found, people);
+}
+
+/**
+ * その人物を「語り手」として見るときの文脈（外す案・移す案・再読込の断り。
+ * 設計書6.5.9）。語り手として見ない人物は null＝何も言わない。
+ *
+ * - 作品の語り手（`base`）が決まっていれば、見るのは今までどおりその人だけ
+ * - **決まらない作品**（同じ一人称の人物が2人以上いて推測が黙る）では、作者が
+ *   印を付けた人物をそれぞれ見る。そのときに使うのは印で決まる話だけ
+ *   （`markedChaptersOnly`）。印の無い作品では、今までどおり null
+ */
+export function ownNarratorContextOf(
+  person: Character,
+  base: WorkNarratorContext | null,
+  people: readonly Character[]
+): WorkNarratorContext | null {
+  if (base) return isNarratorRecord([person.name, ...person.aliases], base) ? base : null;
+  if (!person.narrates) return null;
+  const firstPerson = firstPersonsOf(person)[0];
+  if (!firstPerson) return null;
+  return {
+    ...narratorContextFromHint({ firstPerson, name: person.name.trim(), byAuthor: true }, people),
+    markedChaptersOnly: true,
+  };
+}
+
+/** 出典に入っている話（`chapterStart`〜`chapter`）。話数の分からない出典は空 */
+export function sourceChapters(source: NarrationSource): number[] {
+  const end = source.chapter ?? null;
+  return chunkChapters({ chapterStart: end === null ? null : source.chapterStart ?? end, chapterEnd: end });
+}
+
+/**
+ * 作者の印が、その話の語り手を誰と言っているか（`context` の語り手から見て）。
+ * - `own`：本人。その話は取り違えを疑わない
+ * - `other`：別の人に決まる。`sharesFirstPerson` は、その人も同じ一人称を
+ *   使うか（使うなら、地の文の一人称では本人の場面と見分けられない）
+ * - `undecided`：印では決まらない（印が無い・2人いる・話数が分からない）。
+ *   今までどおり地の文の一人称で見る
+ */
+export type MarkedChapterView =
+  | { kind: "own" }
+  | { kind: "other"; person: Character; firstPerson: string; sharesFirstPerson: boolean }
+  | { kind: "undecided" };
+
+export function markedChapterView(
+  context: WorkNarratorContext,
+  chapters: readonly number[]
+): MarkedChapterView {
+  const hint = markedNarratorThrough(context.people, chapters);
+  const person = hint ? markedNarratorRecord(context.people, hint) : undefined;
+  if (!hint || !person) return { kind: "undecided" };
+  if (isNarratorRecord([person.name], context)) return { kind: "own" };
+  return {
+    kind: "other",
+    person,
+    firstPerson: hint.firstPerson,
+    sharesFirstPerson: firstPersonsOf(person).includes(context.narrator.firstPerson),
+  };
+}
+
+/**
+ * 話の語り手が印で1人に決まらなくても、**場面の一人称**で印の人物が1人に絞れれば
+ * その人（「主人公はすべての話、皇子は第12話」と印を付けた作品の第12話の「余」）。
+ * 本人に当たるときは undefined
+ */
+export function markedSceneSpeaker(
+  context: WorkNarratorContext,
+  chapters: readonly number[],
+  firstPerson: string
+): Character | undefined {
+  const hint = markedNarratorThrough(context.people, chapters, firstPerson);
+  const person = hint ? markedNarratorRecord(context.people, hint) : undefined;
+  return person && !isNarratorRecord([person.name], context) ? person : undefined;
 }
 
 function narratorContextFromHint(
@@ -118,12 +192,14 @@ function narratorContextFromHint(
 /**
  * 本文の中で、地の文が主人公と違う一人称で語られている場面を集める。
  *
+ * @param narratorFirstPerson 主人公の一人称。**null なら一人称の場面を全部返す**
+ *   ——作者の印で、主人公と同じ一人称の別の人が語ると決まっている話に使う
  * @param extraStarts 区切り行のほかに場面が始まる位置（文字位置）。まとめた
  *   チャンクの話の境を渡す——話をまたいで1つの場面と数えないため
  */
 export function foreignNarrationScenes(
   text: string,
-  narratorFirstPerson: string,
+  narratorFirstPerson: string | null,
   extraStarts: readonly number[] = []
 ): ForeignNarrationScene[] {
   const lines = text.split("\n");
@@ -170,9 +246,10 @@ export function foreignNarrationScenesInChunk(
 function isForeignNarration(
   body: string,
   firstPerson: string,
-  narratorFirstPerson: string
+  narratorFirstPerson: string | null
 ): boolean {
   if (firstPerson === "自分") return false;
+  if (narratorFirstPerson === null) return true;
   return (countNarrationFirstPersons(body).get(narratorFirstPerson) ?? 0) === 0;
 }
 
@@ -436,6 +513,46 @@ export interface NarrationSource {
   text: string;
   /** 最後の話数（読めなければ null） */
   chapter?: number | null;
+  /** 複数の話が入る出典の、最初の話数（`ExcerptSource.chapterStart`） */
+  chapterStart?: number;
+}
+
+/** 抜粋に重なる場面1つ分。`speaker` は作者の印で決まった、その場面の語り手の名前 */
+interface ExcerptScene extends ForeignSceneOfNote {
+  speaker?: string;
+}
+
+/**
+ * 1つの出典の、対象の人物でない語り手の場面（再読込の断り。設計書6.5.9・6.5.12）。
+ *
+ * - その話の印の語り手が対象その人なら、その人の一人称と違う場面
+ *   （作品の語り手でなくてもよい。抽出の `workNarratorContextAt` と同じ見方）
+ * - 別の人に決まるなら、その人の場面。一人称が対象と同じでも拾う
+ * - 印で決まらなければ今までどおり（作品の語り手が対象のときだけ）
+ */
+function foreignScenesOfSource(
+  source: NarrationSource,
+  target: Character,
+  base: WorkNarratorContext | null,
+  people: readonly Character[]
+): Array<ForeignNarrationScene & { speaker?: string }> {
+  const chapters = sourceChapters(source);
+  const own = ownNarratorContextOf(target, base, people);
+  const here = workNarratorContextAt(null, people, chapters);
+  const context =
+    own ?? (here && isNarratorRecord([target.name, ...target.aliases], here) ? here : null);
+  if (!context) return [];
+  const view = markedChapterView(context, chapters);
+  if (view.kind === "undecided" && context.markedChaptersOnly) return [];
+  const shared = view.kind === "other" && view.sharesFirstPerson;
+  const scenes = foreignNarrationScenes(
+    source.text,
+    shared ? null : context.narrator.firstPerson
+  );
+  return scenes.map((scene) => {
+    const speaker = markedSceneSpeaker(context, chapters, scene.firstPerson);
+    return speaker ? { ...scene, speaker: speaker.name } : scene;
+  });
 }
 
 /**
@@ -446,55 +563,98 @@ export interface NarrationSource {
 function foreignScenesOfExcerpts(
   excerpts: ReadonlyArray<{ label: string; text: string }>,
   sources: readonly NarrationSource[],
-  narratorFirstPerson: string
-): ForeignSceneOfNote[][] {
-  const scenesByLabel = new Map<string, ForeignNarrationScene[]>();
-  const textByLabel = new Map<string, string>();
+  scenesOf: (source: NarrationSource) => Array<ForeignNarrationScene & { speaker?: string }>
+): ExcerptScene[][] {
+  const scenesByLabel = new Map<string, Array<ForeignNarrationScene & { speaker?: string }>>();
+  const sourceByLabel = new Map<string, NarrationSource>();
   for (const source of sources) {
-    textByLabel.set(source.label, source.text);
+    sourceByLabel.set(source.label, source);
   }
   return excerpts.map((excerpt) => {
-    const text = textByLabel.get(excerpt.label);
-    if (text === undefined || !excerpt.text) return [];
+    const source = sourceByLabel.get(excerpt.label);
+    if (source === undefined || !excerpt.text) return [];
+    const { text } = source;
     const start = text.indexOf(excerpt.text);
     if (start < 0) return [];
     const end = start + excerpt.text.length;
     let scenes = scenesByLabel.get(excerpt.label);
     if (!scenes) {
-      scenes = foreignNarrationScenes(text, narratorFirstPerson);
+      scenes = scenesOf(source);
       scenesByLabel.set(excerpt.label, scenes);
     }
-    return withSceneText(
-      text,
-      scenes.filter((scene) => !(scene.end <= start || scene.start >= end))
-    );
+    return scenes
+      .filter((scene) => !(scene.end <= start || scene.start >= end))
+      .map((scene) => ({
+        firstPerson: scene.firstPerson,
+        text: text.slice(scene.start, scene.end),
+        ...(scene.speaker ? { speaker: scene.speaker } : {}),
+      }));
   });
+}
+
+/** 再読込（P-20）の断り（`buildEnrichPrompt` の `foreignNarrator` へ渡す形） */
+export interface EnrichForeignNarrator {
+  note: ForeignNarratorNote;
+  /** 抜粋と同じ順で、その抜粋に入っている主人公でない場面の一人称 */
+  excerptForms: string[][];
+  /**
+   * 抜粋ごとの断り（抜粋と同じ順。無い抜粋は null）。**作者の印で語り手が決まった
+   * 場面があるときだけ**付く——同じ「僕」でも話によって語り手が違うので、一人称
+   * 1つに1人の `note` では言い分けられない
+   */
+  excerptNotes?: Array<ForeignNarratorNote | null>;
 }
 
 /**
  * 再読込（P-20）の頼み方に渡す断り。対象が主人公で、抜粋のどれかに主人公でない
  * 語り手の場面が入るときだけ返す（それ以外は null＝頼み方は今までどおり）。
- * `excerptForms` は抜粋と同じ順。
+ * 作者の印のある話では、その話の語り手を印で決める（`foreignScenesOfSource`）。
+ *
+ * @param people 人物の資料。作品の語り手が決まらない（`context` が null の）作品でも
+ *   印を見るために渡す
  */
 export function enrichForeignNarratorOf(
-  target: { name: string; aliases: readonly string[] },
+  target: Character,
   excerpts: ReadonlyArray<{ label: string; text: string }>,
   sources: readonly NarrationSource[],
-  context: WorkNarratorContext | null
-): { note: ForeignNarratorNote; excerptForms: string[][] } | null {
-  if (!context || !isNarratorRecord([target.name, ...target.aliases], context)) {
-    return null;
-  }
-  const excerptScenes = foreignScenesOfExcerpts(
-    excerpts,
-    sources,
-    context.narrator.firstPerson
+  context: WorkNarratorContext | null,
+  people: readonly Character[] = context?.people ?? []
+): EnrichForeignNarrator | null {
+  const own = ownNarratorContextOf(target, context, people);
+  const firstPerson = own?.narrator.firstPerson ?? firstPersonsOf(target)[0];
+  if (!firstPerson || (!own && !target.narrates)) return null;
+  const narrator = own ?? narratorContextFromHint({ firstPerson, name: target.name.trim() }, people);
+
+  const excerptScenes = foreignScenesOfExcerpts(excerpts, sources, (source) =>
+    foreignScenesOfSource(source, target, context, people)
   );
   const excerptForms = excerptScenes.map((scenes) => [
     ...new Set(scenes.map((scene) => scene.firstPerson)),
   ]);
-  const note = foreignNarratorNoteOf(excerptScenes.flat(), context);
-  return note ? { note, excerptForms } : null;
+  const note = foreignNarratorNoteOf(excerptScenes.flat(), narrator);
+  if (!note) return null;
+  if (!excerptScenes.flat().some((scene) => scene.speaker)) return { note, excerptForms };
+
+  // 印で決まらない場面の名指しは、今までどおり作品の中のその一人称の場面を全部見て決める
+  const guessed = foreignNarratorNoteOf(
+    excerptScenes.flat().filter((scene) => !scene.speaker),
+    narrator
+  );
+  const excerptNotes = excerptScenes.map((scenes, index) =>
+    scenes.length === 0
+      ? null
+      : {
+          ...note,
+          forms: excerptForms[index].map((form) => ({
+            firstPerson: form,
+            speaker:
+              scenes.find((scene) => scene.firstPerson === form && scene.speaker)?.speaker ??
+              guessed?.forms.find((entry) => entry.firstPerson === form)?.speaker ??
+              null,
+          })),
+        }
+  );
+  return { note, excerptForms, excerptNotes };
 }
 
 /** 語り手の取り違えで入った疑いのある、一人称の言い分け */
@@ -514,6 +674,10 @@ export interface SuspectFirstPersonVariant {
  * 3. 根拠の引用が、主人公の場面に見つからない（見つかれば主人公が本当に
  *    言い分けた所かもしれないので疑わない）
  *
+ * 作者の印のある話では、その話の語り手が本人なら疑わず、別の人なら（一人称が
+ * 本人と同じでも）その人の場面として見る（設計書6.5.9）。
+ *
+ * @param context その人物を語り手として見る文脈（`ownNarratorContextOf`）
  * @param sources 話ごとの本文（`chapter` が言い分けの話と突き合う）
  */
 export function suspectForeignFirstPersonVariants(
@@ -531,10 +695,19 @@ export function suspectForeignFirstPersonVariants(
     for (const source of sources) {
       if (source.chapter === null || source.chapter === undefined) continue;
       if (!variant.chapters.includes(source.chapter)) continue;
-      const scenes = foreignNarrationScenes(source.text, context.narrator.firstPerson);
+      const view = markedChapterView(context, sourceChapters(source));
+      if (view.kind === "own") continue;
+      if (view.kind === "undecided" && context.markedChaptersOnly) continue;
+      const shared = view.kind === "other" && view.sharesFirstPerson;
+      const scenes = foreignNarrationScenes(
+        source.text,
+        shared ? null : context.narrator.firstPerson
+      );
       const same = scenes.filter((scene) => scene.firstPerson === form);
       if (same.length === 0) continue;
       if (
+        // 一人称が同じなら、本人の場面と見えるのもその人の場面である
+        !shared &&
         variant.evidence &&
         evidenceInNarratorScene(source.text, context.narrator.firstPerson, variant.evidence)
       ) {

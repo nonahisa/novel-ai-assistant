@@ -1,6 +1,11 @@
 import type { Character } from "../models/character";
 import { detectNarrator, type NarratorHint } from "./narrator";
-import { markedNarratorForAll } from "./narratorMark";
+import {
+  chunkChapters,
+  hasNarratorMark,
+  markedNarratorForAll,
+  markedNarratorThrough,
+} from "./narratorMark";
 import { narratorNameSubjectPattern } from "./narratorNamePattern";
 import {
   VIEWPOINT_INTENT_NOTE,
@@ -27,7 +32,9 @@ import { hasUnnamedNarratorName } from "./unnamedNarrator";
  *
  * **分からないときは黙る（誤検出を避ける）。** 出すのは次の全部が揃ったときだけ。
  *
- * 1. 作品全体で語り手が1人に決まる（`detectNarrator`。一人称が人物1人に結び付く）
+ * 1. 作品全体で語り手が1人に決まる（`detectNarrator`。一人称が人物1人に結び付く）。
+ *    作者の「地の文の語り手」の印（設計書6.5.9）のある話は、その話の印の人物
+ *    （`episodeNarratorOf`）
  * 2. **その話も**、その一人称で語られている（多視点の作品で、千夏の「私」の章に
  *    出る「春人は」を拾わないため）。**さらに場面ごとに**確かめ、場面の区切り
  *    （「◆◇◆◇」「＊＊＊」。`sceneBreaks.ts`）の後の三人称の場面は見ない
@@ -82,6 +89,8 @@ export interface NarratorNameSlip {
 
 /** 探さなかった理由。**黙った理由を操作ログへ残す**ために返す */
 export type NarratorSlipSkip =
+  /** その話の語り手が決まらない（作者の印が、ほかの話にだけある作品） */
+  | "no_narrator"
   /** その話の地の文が、語り手の一人称で語られていない */
   | "not_narrator_episode"
   /** 見るべき名前の形が無い（ほかの人物と重なる・1字しか無い） */
@@ -102,6 +111,19 @@ export function resolveWorkNarrator(
   // 作者が「すべての話」の語り手に印を付けていれば、推測より先にその人にする
   // （2026-12-06。設計書6.5.9）。印の無い作品では今までと同じ
   return markedNarratorForAll(people) ?? detectNarrator({ narrationText: workBodyText, people });
+}
+
+/**
+ * その話の語り手。作者の「地の文の語り手」の印がその話に掛かっていれば
+ * （複数の話が入る本文なら全部の話で同じ1人に決まれば）その人、決まらなければ
+ * 作品の語り手（`resolveWorkNarrator`）のまま（設計書6.5.9）
+ */
+export function episodeNarratorOf(
+  work: NarratorHint | null,
+  people: readonly Character[],
+  episode: { chapterStart: number | null; chapterEnd: number | null }
+): NarratorHint | null {
+  return markedNarratorThrough(people, chunkChapters(episode)) ?? work;
 }
 
 /**
@@ -167,12 +189,14 @@ function formsOf(person: Character, onlyNameParts: boolean): string[] {
  */
 export function findNarratorNameSlips(options: {
   text: string;
-  narrator: NarratorHint;
+  /** その話の語り手（`episodeNarratorOf`）。決まらなければ null＝何も探さない */
+  narrator: NarratorHint | null;
   people: readonly Character[];
   /** その作品のメモの印（設計書6.40.8）。省くと既定 */
   memoMarkers?: MemoMarkers;
 }): { slips: NarratorNameSlip[]; skipped?: NarratorSlipSkip } {
   const { narrator } = options;
+  if (!narrator) return { slips: [], skipped: "no_narrator" };
   // シーンメモは本文ではない。**行は消さずに空にする**（行番号を保つ）
   const body = blankMemoLines(options.text, options.memoMarkers);
   const rawLines = body.split("\n");
@@ -306,6 +330,29 @@ export function viewpointNarratorOf(
   return {
     firstPerson: narrator.firstPerson,
     nameForms: narratorNameForms(narrator, people),
+  };
+}
+
+/**
+ * 推敲の検算へ渡す語り手を、**話ごと**に引ける形で作る（設計書6.5.9）。
+ *
+ * 作者の印の無い作品では `viewpointNarratorOf` と同じもの（語り手が決まらなければ
+ * null）。印のある作品では話ごとの口（`forChapters`）を付け、検算が指摘の行の話で引く
+ * ——まとめたチャンクには語り手の違う話が並ぶため。
+ */
+export function viewpointNarratorsOf(
+  work: NarratorHint | null,
+  people: readonly Character[]
+): ViewpointNarrator | null {
+  const whole = work ? viewpointNarratorOf(work, people) : null;
+  if (!hasNarratorMark(people)) return whole;
+  return {
+    // 作品の語り手が決まらないときの値は読まれない（検算は `forChapters` を先に見る）
+    ...(whole ?? { firstPerson: "", nameForms: [] }),
+    forChapters: (chapters) => {
+      const marked = markedNarratorThrough(people, chapters);
+      return marked ? viewpointNarratorOf(marked, people) : whole;
+    },
   };
 }
 
