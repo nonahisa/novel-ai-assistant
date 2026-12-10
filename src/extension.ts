@@ -282,7 +282,7 @@ import {
 import { probeVsCodeLm } from "./ai/vscodeLmProvider";
 import { installEditorLockGuard } from "./features/editorLockGuard";
 import { installShiftJisSaveGuard } from "./features/shiftJisSave";
-import { exclusiveLabelOf } from "./core/exclusiveCommands";
+import { exclusiveBusyMessage, exclusiveLabelOf } from "./core/exclusiveCommands";
 import { characterNamesIn } from "./core/termIndex";
 import { beginCommand, endCommand } from "./core/runningCommands";
 import { isSyncBusyCommand } from "./core/autoResendPlan";
@@ -1482,10 +1482,7 @@ export async function activate(
       }
 
       if (!beginCommand(runningCommands, command)) {
-        const label = exclusiveLabelOf(command) ?? command;
-        vscode.window.showInformationMessage(
-          `「${label}」はいま動いています。終わるまでお待ちください。`
-        );
+        vscode.window.showInformationMessage(exclusiveBusyMessage(command));
         return dropAsk();
       }
       const syncBusy = isSyncBusyCommand(command);

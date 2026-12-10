@@ -163,6 +163,52 @@ describe("原稿を壊さない", () => {
     expect(convertScriptText("太郎：行こう\n花子：待って", { roles: ["太郎", "花子"] }).changed).toHaveLength(2);
   });
 
+  describe("人物の表の見出し", () => {
+    const HEADINGS = ["○登場人物", "●登場人物", "◎登場人物", "〇登場人物表", "◯キャスト", "○配役", "●人物", "○登場人物（第1話）"];
+
+    it("「○登場人物」などは最初の柱に数えず、表の行も見出しも書き換えない", () => {
+      for (const heading of HEADINGS) {
+        const text = [heading, "太郎：高校生。17歳", "花子（17）：太郎の幼なじみ", "", "◯駅前（夜）", "太郎：行こう"].join("\n");
+        const result = convertScriptText(text, { roles: ["太郎", "花子"] });
+        expect(result.changed.map((entry) => entry.line), heading).toEqual([5, 6]);
+      }
+      // 人物の名前で始まるだけの柱は、見出しではない
+      expect(convertScriptText("◯人物画の部屋\n太郎：行こう", { roles: ["太郎"] }).changed).toHaveLength(2);
+    });
+
+    it("後ろに柱が無いときは、見出しから次の空行までを表とみなす", () => {
+      const result = convertScriptText("●登場人物\n太郎：高校生\n\n太郎：行こう", { roles: ["太郎"] });
+      expect(result.changed.map((entry) => entry.line)).toEqual([4]);
+    });
+  });
+
+  it("音の語と同じ名前の人物がいれば、人物を先に見る。いなければ音・転換", () => {
+    const text = "○駅前\nM「やあ」\nM：「行こう」\nM：行こう\nM　雨が遠ざかる";
+    expect(convertScriptText(text, { roles: ["M"] }).text).toBe(
+      `○駅前\nM「やあ」\nM「行こう」\nM「行こう」\n${ZS}M　雨が遠ざかる`
+    );
+    // 本文の「ＳＥ「雷」」は、人物の ＳＥ さんがいる証拠にしない
+    expect(convertScriptText("○駅前\nＳＥ「雷」\nＳＥ：「雨」").text).toBe(`○駅前\nＳＥ「雷」\n${ZS}ＳＥ：「雨」`);
+  });
+
+  it("二重かぎの台詞が閉じていないときも、閉じるまで直さない", () => {
+    const result = convertScriptText("○駅前\n太郎『長い台詞。\n途中の文。\n終わり。』\n二人、歩く。", { roles: ["太郎"] });
+    expect(result.changed.map((entry) => entry.line)).toEqual([5]);
+    expect(result.unsure.map((entry) => entry.line)).toEqual([2, 3, 4]);
+    // 「：」で始めた台詞の次の行は、手がかりが無いので今のまま
+    expect(convertScriptText("○駅前\n太郎：長い台詞。\n途中の文。", { roles: ["太郎"] }).changed).toHaveLength(2);
+  });
+
+  it("本文の途中に【第2章】などがあって、そこから後ろが対象外になるときは、その行を返す", () => {
+    const text = "【タイトル】\nあ\n\n【本文】\n◯駅前\n【第2章】\n◯学校\n";
+    expect(convertScriptText(text)).toMatchObject({ stoppedAt: { line: 6, text: "【第2章】" } });
+    // 後書き・リアクションは、もともと本文ではない
+    for (const label of ["【後書き】", "【リアクション】"]) {
+      expect(convertScriptText(text.replace("【第2章】", label)).stoppedAt, label).toBeUndefined();
+    }
+    expect(convertScriptText("◯駅前\n【第2章】\n◯学校").stoppedAt).toBeUndefined();
+  });
+
   it("音・転換の語に「：「」が続く行は、台詞でなく音・転換に読む", () => {
     expect(convertScriptText("ＳＥ：「ゴロゴロ」\n字幕：「十年後」\nSE：雷「ゴロゴロ」").text).toBe(
       `${ZS}ＳＥ：「ゴロゴロ」\n${ZS}字幕：「十年後」\n${ZS}SE：雷「ゴロゴロ」`

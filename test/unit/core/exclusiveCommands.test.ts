@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import {
   EXCLUSIVE_COMMANDS,
+  exclusiveBusyMessage,
   exclusiveLabelOf,
 } from "../../../src/core/exclusiveCommands";
 import { beginCommand, endCommand } from "../../../src/core/runningCommands";
@@ -140,5 +141,18 @@ describe("走っているものを覚える", () => {
     expect(await run("novelai.checkTypos", async () => "中止")).toBe("中止");
     expect(running.size).toBe(0);
     expect(beginCommand(running, "novelai.checkTypos")).toBe(true);
+  });
+});
+
+describe("2度押しの断り", () => {
+  test("ふだんは「終わるまでお待ちください」。作者の答えを待つ操作は、抜け方を言う", () => {
+    expect(exclusiveBusyMessage("novelai.unifyEol")).toBe(
+      "「改行コード統一」はいま動いています。終わるまでお待ちください。"
+    );
+    const message = exclusiveBusyMessage("novelai.convertToScriptFormat");
+    expect(message).toContain("「台本の書式への変換」はいま動いています。");
+    expect(message).toContain("差分の画面を閉じる");
+    expect(message).toContain("下の帯");
+    expect(message).not.toContain("お待ちください");
   });
 });

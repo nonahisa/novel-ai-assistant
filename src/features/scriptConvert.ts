@@ -92,7 +92,8 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
   if (conversion.changed.length === 0) {
     void vscode.window.showInformationMessage(
       `「${name}」に直す行はありませんでした` +
-        (conversion.unsure.length > 0 ? `（迷った行 ${conversion.unsure.length}）。` : "。")
+        (conversion.unsure.length > 0 ? `（迷った行 ${conversion.unsure.length}）。` : "。") +
+        outOfScope(conversion)
     );
     return false;
   }
@@ -206,7 +207,8 @@ async function chooseWithPreview(
     const message =
       `「${name}」：直す行 ${conversion.changed.length}` +
       (conversion.unsure.length > 0 ? `・迷った行 ${conversion.unsure.length}（迷った行は変えません）` : "") +
-      `。［${KEEP}］は、変換前の原稿を「${PREVIOUS_VERSIONS_DIR}」フォルダーに置きます。`;
+      `。［${KEEP}］は、変換前の原稿を「${PREVIOUS_VERSIONS_DIR}」フォルダーに置きます。` +
+      outOfScope(conversion);
     for (;;) {
       const notice = Promise.resolve(vscode.window.showInformationMessage(message, ...buttons));
       const answer = await Promise.race([notice, closed.promise]);
@@ -316,6 +318,12 @@ async function closeDiffTab(left: vscode.Uri): Promise<void> {
     // 閉じられなくても変換には関わらない（読み取り専用の仮の文書なので、作者が閉じればよい）
     logStep(`差分の画面を閉じられませんでした（${error instanceof Error ? error.message : String(error)}）`);
   }
+}
+
+/** 本文の途中から後ろが対象外のときの一言。無ければ空 */
+function outOfScope(conversion: ScriptConversion): string {
+  const { stoppedAt } = conversion;
+  return stoppedAt ? `${stoppedAt.line}行目の「${excerpt(stoppedAt.text)}」から後ろは対象外です。` : "";
 }
 
 const EXCERPT_MAX = 40;

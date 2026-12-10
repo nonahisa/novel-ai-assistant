@@ -29,6 +29,11 @@ export interface ExclusiveCommand {
   id: string;
   /** 断りの文言に出す日本語。`package.json` の `title` と揃える */
   label: string;
+  /**
+   * 2度目を断るときに「終わるまでお待ちください。」の代わりに出す一言。**作者の答えを待って
+   * 止まっている操作だけ**に置く——待っていても終わらないので、抜け方を言う
+   */
+  busyHint?: string;
 }
 
 export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
@@ -75,7 +80,12 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
   // 本文をまとめて書き換える系。同じファイルを2本が同時に書きに行く
   { id: "novelai.unifyEol", label: "改行コード統一" },
   { id: "novelai.convertToUtf8", label: "原稿 UTF-8 変換" },
-  { id: "novelai.convertToScriptFormat", label: "台本の書式への変換" },
+  {
+    id: "novelai.convertToScriptFormat",
+    label: "台本の書式への変換",
+    busyHint:
+      "下の帯の「台本の変換：残し方を選ぶ」から選ぶか、差分の画面を閉じる（変換しません）と、もう一度押せます。",
+  },
   { id: "novelai.applyPendingUpdates", label: "設定資料更新分反映" },
   { id: "novelai.unifyCharacters", label: "人物重複統合" },
 
@@ -113,4 +123,10 @@ const BY_ID = new Map(EXCLUSIVE_COMMANDS.map((entry) => [entry.id, entry]));
  */
 export function exclusiveLabelOf(id: string): string | undefined {
   return BY_ID.get(id)?.label;
+}
+
+/** 2度目の実行を断る文 */
+export function exclusiveBusyMessage(id: string): string {
+  const entry = BY_ID.get(id);
+  return `「${entry?.label ?? id}」はいま動いています。${entry?.busyHint ?? "終わるまでお待ちください。"}`;
 }

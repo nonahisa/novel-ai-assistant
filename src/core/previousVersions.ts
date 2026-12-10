@@ -39,17 +39,23 @@ export function isPreviousVersionsFolder(workFolder: string, folderPath: string)
   );
 }
 
-/** **作品フォルダーからの相対の道**が、「以前のバージョン」の中か（または、そのフォルダーそのものか） */
+/**
+ * **作品フォルダーからの相対の道**が、写しか（「以前のバージョン」そのものと、その中）。
+ *
+ * 直下のほか、書庫の根を作品として登録したときの `作品B/以前のバージョン/` も、写しの名前の形を
+ * していれば写しとみなす（`isPreviousVersionCopy`）。
+ */
 export function isPreviousVersionsPath(relative: string): boolean {
-  return isFolderName(relative.split(/[\\/]+/)[0] ?? "");
+  return isFolderName(relative.split(/[\\/]+/)[0] ?? "") || isPreviousVersionCopy(relative);
 }
 
 /** 下の `previousVersionFileNames` が作る名前の形 */
 const COPY_NAME = /（変換前 \d{4}-\d{2}-\d{2} \d{4}(?: \d+)?）\.[^.]+$/;
 
 /**
- * 道の根が作品フォルダーとは限らない所で、写しのファイルを見分ける（同期で変わったファイルの件数。
- * git の返す道は置き場の根からなので、書庫では作品の名前が頭に付く）。
+ * 道の根が作品フォルダーとは限らない所で、写しのファイルを見分ける（同期で変わったファイルの件数
+ * 〔git の返す道は置き場の根から〕・書庫の根を作品として登録した走査・何作も固めた ZIP。どれも
+ * 作品の名前が頭に付く）。
  *
  * 根が分からないので、フォルダーの名前と**写しの名前の形の両方**で決める。作者の章フォルダーの
  * 話は名前の形が違うので、外れない。

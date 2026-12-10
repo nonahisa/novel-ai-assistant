@@ -208,6 +208,16 @@ describe("プレビューと選び方", () => {
     expect(asks[0].message).toBe("「第1話.txt」：直す行 1。［残して上書き］は、変換前の原稿を「以前のバージョン」フォルダーに置きます。");
   });
 
+  test("本文の途中から後ろが対象外のときは、知らせにその行を出す（直す行が無いときも）", async () => {
+    const header = "【タイトル】\nあ\n\n【本文】\n";
+    disk.write(FILE, `${header}◯駅前\n【第2章】\n◯学校\n`);
+    await run();
+    expect(asks[0].message).toContain("6行目の「【第2章】」から後ろは対象外です。");
+    disk.write(FILE, `${header}○駅前\n【第2章】\n◯学校\n`);
+    await run();
+    expect(notices.pop()).toContain("6行目の「【第2章】」から後ろは対象外です。");
+  });
+
   test("［迷った行 m］は一覧（行番号・理由・字）を出し、選ぶとその行を見せて知らせに戻る（何も書かない）", async () => {
     disk.write(FILE, BEFORE);
     answers = ["迷った行 1", "迷った行 1", "やめる"];

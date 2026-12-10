@@ -4,7 +4,7 @@ import { AI_INSTRUCTION_TARGETS } from "./aiInstructions";
 import { SYNOPSIS_FILE } from "./synopsisDoc";
 import { TARGET_SHEET_FILE } from "./targetSheetDoc";
 import { isConflictSideFile } from "./conflictFile";
-import { isPreviousVersionsFolder } from "./previousVersions";
+import { isPreviousVersionCopy, isPreviousVersionsFolder } from "./previousVersions";
 
 /**
  * 本文の置き場の決め方と、何を原稿として拾うか（`vscode` を使わない部分）。
@@ -242,6 +242,9 @@ export function acceptManuscriptEntry(settingsDir: string, workFolder: string): 
     // 競合を「両方を残す」で解決したときの退避ファイルは原稿ではない。
     // 拾うと同じ話数の本文が2つある状態になる
     if (isConflictSideFile(name)) return false;
+    // 書庫の根を作品として登録していると、中の作品の「以前のバージョン」は直下にならない。
+    // 写しの名前の形まで合うものだけを外す（同じ名前の章フォルダーの話は残す）
+    if (isPreviousVersionCopy(fullPath)) return false;
     const ext = path.extname(name).toLowerCase();
     return (SUPPORTED_EXTENSIONS as readonly string[]).includes(ext);
   };

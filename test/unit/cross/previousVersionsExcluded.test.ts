@@ -122,6 +122,27 @@ describe("外すのは作品フォルダーの直下だけ", () => {
     expect(isBodyChangePath(`台本/${CHAPTER}`)).toBe(true);
   });
 
+  test("書庫の根を作品として登録していても、中の作品の写しを話に数えない（同じ名前の章の話は数える）", async () => {
+    put("作品B/本文/第1話 出会い.txt");
+    put(`作品B/${COPY_REL}`);
+    put(`作品B/${PREVIOUS_VERSIONS_DIR}/第2話 帰り道.txt`);
+    const found = await scanWork(work);
+    expect(found.episodes.map((entry) => entry.fileName)).toEqual(["第1話 出会い.txt", "第2話 帰り道.txt"]);
+    expect(isEpisodeBodyRelPath(`作品B/${COPY_REL}`)).toBe(false);
+    expect(isEpisodeFilePath(work.folderPath, workPaths(work).settings, join(work.folderPath, "作品B", PREVIOUS_VERSIONS_DIR, COPY))).toBe(false);
+  });
+
+  test("2作品以上を固めた ZIP でも、写しを話にしない", () => {
+    const bytes = zipSync({
+      "作品A/第1話 出会い.txt": strToU8("○駅前\n"),
+      "作品B/第1話 別れ.txt": strToU8("○駅前\n"),
+      [`作品B/${COPY_REL}`]: strToU8("◯駅前\n"),
+    });
+    const found = inspectWorkZip(bytes, "二作.zip");
+    expect(found.files).toHaveLength(2);
+    expect(found.skipped).toEqual([`作品B/${COPY_REL}`]);
+  });
+
   test("名前の字の組み方が違っても（Mac の NFD）同じフォルダーと見る", async () => {
     const nfd = PREVIOUS_VERSIONS_DIR.normalize("NFD");
     expect(nfd).not.toBe(PREVIOUS_VERSIONS_DIR);
