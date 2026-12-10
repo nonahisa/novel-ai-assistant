@@ -36,6 +36,8 @@ const {
   describeFoldFailureNotice,
   foldDivergence,
 } = await import("../../../src/features/resolveDivergence");
+const { readUndecidedSettings } = await import("../../../src/core/divergenceScan");
+const { runGit } = await import("../../../src/core/git");
 
 beforeEach(() => {
   resetScreen();
@@ -160,6 +162,42 @@ describe("設定資料と本文の自動合流：設定資料と、途中でや�
     ) as Record<string, unknown>;
     expect(merged.summary).toBe("むこうの紹介");
     expect(merged.authorNotes).toBe("こちらのメモ");
+    expect(git(root, "status", "--porcelain").trim()).toBe("");
+  });
+
+  test("矛盾検知の［これは意図的］の控えは、登録の鍵で足し合わせる。外した登録は戻らない", async () => {
+    const 控え = "短編/設定/allowed_fact_contradictions.json";
+    // 件の最後の行まで鍵ごとに違えておく。同じ行が残ると git が行だけで合わせてしまい、
+    // 確かめたい規則まで来ない
+    const 中身 = (...keys: string[]) =>
+      `${JSON.stringify(
+        { schemaVersion: 1, entries: keys.map((key) => ({ key, after: key })) },
+        null,
+        2
+      )}\n`;
+    分岐を作る(
+      [[控え, 中身("残す", "外す")]],
+      [[控え, 中身("残す", "外す", "むこう")]],
+      [[控え, 中身("残す", "こちら")]]
+    );
+    // 確認の窓に出す見込みも、作者が選ぶものに数えない（合わせる側と同じ規則を通る）
+    expect(
+      await readUndecidedSettings(root, "origin/main", [控え], runGit)
+    ).toEqual([]);
+    const walked: string[][] = [];
+
+    const result = await 合わせる(async (input) => {
+      walked.push(input.files);
+      return { resolved: [], bulkResolved: [], aborted: true };
+    });
+
+    expect(walked).toEqual([]);
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.settingsAutoResolved.map((one) => one.side)).toEqual(["merged"]);
+    expect(fs.readFileSync(nodePath.join(root, 控え), "utf8")).toBe(
+      中身("残す", "こちら", "むこう")
+    );
     expect(git(root, "status", "--porcelain").trim()).toBe("");
   });
 

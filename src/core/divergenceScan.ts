@@ -121,7 +121,7 @@ export async function readUndecidedSettings(
       continue;
     }
     const base = await show(baseCommit, file);
-    if (decideSettingsConflict({ base, ours, theirs }).side === "conflict") {
+    if (decideSettingsConflict({ path: file, base, ours, theirs }).side === "conflict") {
       undecided.push(file);
     }
   }

@@ -290,6 +290,66 @@ describe("2台で同じ話を直した → 片方で選んで送り返す", () =
     expect(JSON.parse(b.work.text(FILE) ?? "{}")).toEqual(merged);
   });
 
+  describe("矛盾検知の［これは意図的］の控え（設計書6.88.8）", () => {
+    const FILE = "設定/allowed_fact_contradictions.json";
+    const body = (...keys: string[]) =>
+      `${JSON.stringify(
+        {
+          schemaVersion: 1,
+          entries: keys.map((key) => ({ key, decidedAt: "2026-12-01T00:00:00.000Z" })),
+        },
+        null,
+        2
+      )}\n`;
+
+    test("両側の登録と取り消しを、登録の鍵で合わせる", async () => {
+      const drive = createFakeDrive();
+      const a = makeDevice(drive, "desk-a1b2", "机", { [FILE]: body("残す", "外す") });
+      const b = makeDevice(drive, "note-c3d4", "ノートPC");
+      await a.send();
+      received(await b.receive());
+      await b.send();
+      received(await a.receive());
+      a.work.write(FILE, body("残す", "A"));
+      b.work.write(FILE, body("残す", "外す", "B"));
+      await b.send();
+      const atA = received(await a.receive());
+      countConflicts("意図的の控えの登録と取り消し", atA, []);
+      expect(atA.settingsDecided).toMatchObject([{ path: FILE, side: "merged" }]);
+      expect(a.work.text(FILE)).toBe(body("残す", "A", "B"));
+    });
+
+    test("両方で新しく作られたなら、どちらの登録も残す", async () => {
+      const drive = createFakeDrive();
+      const a = makeDevice(drive, "desk-a1b2", "机", { [FILE]: body("A") });
+      const b = makeDevice(drive, "note-c3d4", "ノートPC", { [FILE]: body("B") });
+      await a.send();
+      await b.send();
+      const atA = received(await a.receive());
+      countConflicts("意図的の控えを両方で作った", atA, []);
+      expect(a.work.text(FILE)).toBe(body("A", "B"));
+    });
+
+    test("共通の祖先はあるのに中身を持っていなければ、外した登録を戻さずに訊く", async () => {
+      const drive = createFakeDrive();
+      const a = makeDevice(drive, "desk-a1b2", "机", { [FILE]: body("残す", "外す") });
+      const b = makeDevice(drive, "note-c3d4", "ノートPC");
+      await a.send();
+      received(await b.receive());
+      await b.send();
+      received(await a.receive());
+      a.work.write(FILE, body("残す"));
+      b.work.write(FILE, body("残す", "外す", "B"));
+      // 受け取る前に両方が送ったので、A の控えは自分の新しい中身に進んでいる
+      await a.send();
+      await b.send();
+      const atA = received(await a.receive());
+      countConflicts("意図的の控えの祖先の中身が無い", atA, [FILE]);
+      expect(atA.conflicts[0].settingsReason).toContain("分かれる前の控え");
+      expect(a.work.text(FILE)).toBe(body("残す"));
+    });
+  });
+
   test("設定資料でも作者の項目が両方で違えば訊く", async () => {
     const drive = createFakeDrive();
     const FILE = "設定/人物/char_001.json";

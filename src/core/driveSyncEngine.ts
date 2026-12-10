@@ -639,7 +639,10 @@ export async function receiveFromDrive(input: {
           ) {
             const base = commonSettingsBase(record, decision.path, decision.local, remotes[0].lineage);
             const decided = decideSettingsConflict({
+              path: decision.path,
               base,
+              baseUnreadable:
+                base === undefined && sharesDriveAncestor(decision.local, remotes[0].lineage),
               ours: decodeUtf8(ours),
               theirs: decodeUtf8(remotes[0].bytes),
             });
@@ -740,6 +743,17 @@ function commonSettingsBase(
   const hash = hashBytes(new TextEncoder().encode(stored));
   const inLocal = local.hash === hash || local.ancestors.includes(hash);
   return inLocal && remote.ancestors.includes(hash) ? stored : undefined;
+}
+
+/**
+ * 系譜の上では共通の中身があるか。`commonSettingsBase` が取れないとき、**もともと
+ * 無い**（両方で新しく作った）のか、**あったのに中身を持っていない**のかを分ける。
+ * 控えは系譜の頭の中身しか持たないので、先に送ったあとで受け取ると後者になる
+ */
+function sharesDriveAncestor(local: DriveLineage, remote: DriveLineage): boolean {
+  const known = new Set([local.hash, ...local.ancestors]);
+  known.delete(DRIVE_DELETED);
+  return [remote.hash, ...remote.ancestors].some((hash) => known.has(hash));
 }
 
 /** 作者が食い違いで選んだもの（今の「残す文を選ぶ」と同じ3つ。設計書5.10.4） */
