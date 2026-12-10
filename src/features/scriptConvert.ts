@@ -127,9 +127,11 @@ export async function convertEpisodeToScriptFormat(input: ScriptConvertInput): P
 
 type Choice = "keep" | "overwrite";
 
-const KEEP = "以前のバージョンを残して上書き";
+// 知らせのボタンは4つ並ぶと長い字が「変換し…」のように切れ、する・しないのどちらとも読める
+// （2026-12-10 の E2E の写真）。短い字にして、意味は知らせの文で補う
+const KEEP = "残して上書き";
 const OVERWRITE = "そのまま上書き";
-const CANCEL = "変換しない";
+const CANCEL = "やめる";
 
 /** 最初の直す行がここまでなら、差分は原稿の頭から見せる（頭の行も直す行も、開いた画面に入る） */
 const HEAD_LINES = 15;
@@ -203,7 +205,8 @@ async function chooseWithPreview(
     const buttons = [KEEP, OVERWRITE, CANCEL, ...(conversion.unsure.length > 0 ? [unsureLabel] : [])];
     const message =
       `「${name}」：直す行 ${conversion.changed.length}` +
-      (conversion.unsure.length > 0 ? `・迷った行 ${conversion.unsure.length}（迷った行は変えません）` : "");
+      (conversion.unsure.length > 0 ? `・迷った行 ${conversion.unsure.length}（迷った行は変えません）` : "") +
+      `。［${KEEP}］は、変換前の原稿を「${PREVIOUS_VERSIONS_DIR}」フォルダーに置きます。`;
     for (;;) {
       const notice = Promise.resolve(vscode.window.showInformationMessage(message, ...buttons));
       const answer = await Promise.race([notice, closed.promise]);

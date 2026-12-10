@@ -53,7 +53,7 @@ const CONVERTED = [
 ].join("\r\n");
 /** 残し方を訊く知らせの文の頭 */
 const ASK = `「${EPISODE}」：直す行 3・迷った行 1`;
-const KEEP = "以前のバージョンを残して上書き";
+const KEEP = "残して上書き";
 
 /** 種類が「台本」の作品として置く（登録は、設定ファイルがあればそのまま使う） */
 const prepareScriptWork: LaunchOptions["prepareWork"] = async ({ workFolder }) => {
@@ -111,6 +111,11 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
       await holdsFor(asked, "差分を触っても、残し方を訊く知らせが出たまま", 2_000);
 
       // 迷った行は一覧で見て、選ぶと差分のその行を見せ、知らせに戻る
+      // ボタンの字が切れると「変換し…」のように、する・しないのどちらとも読める
+      const cut = await page
+        .locator(".notification-toast .monaco-button")
+        .evaluateAll((buttons) => buttons.filter((b) => b.scrollWidth > b.clientWidth).map((b) => b.textContent));
+      expect(cut, "ボタンの字が切れています").toEqual([]);
       await pressNoticeButton(page, "迷った行 1");
       const rows = await waitForQuickPick(page, `${EPISODE}：迷った行 1（変えません）`);
       expect(rows.map((row) => row.label)).toContain("5行目");
@@ -132,7 +137,13 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
       expect(await readFileWhenPresent(path.join(manuscriptFolder, EPISODE)), "選ぶ前に原稿が変わりました").toBe(ORIGINAL);
       expect(existsSync(path.join(workFolder, PREVIOUS)), "選ぶ前に写しができました").toBe(false);
 
-      await pressNoticeButton(page, KEEP);
+      // 知らせは10秒ほどで右下から消える。消えたあとも、下の帯から選べる
+      await waitUntil(async () => !(await asked()), "読み比べている間に、知らせが右下から消える", 40_000);
+      await page.locator(".statusbar-item", { hasText: "台本の変換：残し方を選ぶ" }).click();
+      // 帯を押すと、右下の知らせ（.notification-toast）でなく通知の一覧が開く
+      const listed = page.locator(".notifications-center .monaco-button", { hasText: KEEP });
+      await waitUntil(async () => (await listed.count()) > 0 && (await listed.first().isVisible()), "通知の一覧に残し方のボタンが出る");
+      await listed.first().click();
       let last = "";
       await waitUntil(
         async () => (last = await readFileWhenPresent(path.join(manuscriptFolder, EPISODE))) === CONVERTED,
@@ -154,18 +165,14 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
         async () => !(await editorGroupTabs(page)).flat().some((name) => name.includes("変換後")),
         "差分のタブが閉じる"
       );
-      // 写しは話ではない（遅れて一覧に出ないことまで、しばらく見る）
-      await holdsFor(
-        async () => {
-          const labels = await treeRowLabels(page);
-          return (
-            labels.filter((label) => label.startsWith("第1話 ")).length === 1 &&
-            !labels.some((label) => label.includes("変換前"))
-          );
-        },
-        "作品一覧の話が増えない",
-        4_000
-      );
+      // 写しは話ではない（遅れて一覧に出ないことまで、しばらく見る）。`treeRowLabels` は右下の知らせの行も
+      // 返し、その文に写しの名前（「変換前」）が入るので、知らせの行は除く
+      const episodes = async (): Promise<string[]> =>
+        (await treeRowLabels(page)).filter(
+          (label) => !label.includes("notification") && (label.startsWith("第1話 ") || label.includes("変換前"))
+        );
+      await holdsFor(async () => (await episodes()).length <= 1, "作品一覧の話が増えない", 4_000);
+      await waitUntil(async () => (await episodes()).length === 1, "作品一覧に第1話の行が1つある");
     },
     {
       ...SIDEBAR_LAUNCH,

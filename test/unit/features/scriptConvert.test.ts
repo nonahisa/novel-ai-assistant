@@ -188,11 +188,11 @@ describe("プレビューと選び方", () => {
     expect(diffs).toHaveLength(1);
     expect(diffs[0]).toMatchObject({ left: BEFORE, right: AFTER, line: 1 });
     expect(diffs[0].title).toContain("直す行 3・迷った行 1");
-    expect(asks[0].message).toBe("「第1話.txt」：直す行 3・迷った行 1（迷った行は変えません）");
+    expect(asks[0].message).toBe("「第1話.txt」：直す行 3・迷った行 1（迷った行は変えません）。［残して上書き］は、変換前の原稿を「以前のバージョン」フォルダーに置きます。");
     expect(asks[0].buttons).toEqual([
-      "以前のバージョンを残して上書き",
+      "残して上書き",
       "そのまま上書き",
-      "変換しない",
+      "やめる",
       "迷った行 1",
     ]);
     expect(picks).toEqual([]);
@@ -205,12 +205,12 @@ describe("プレビューと選び方", () => {
     await run();
     expect(diffs.map((diff) => diff.line)).toEqual([1, 100]);
     expect(asks[0].buttons).not.toContain("迷った行 0");
-    expect(asks[0].message).toBe("「第1話.txt」：直す行 1");
+    expect(asks[0].message).toBe("「第1話.txt」：直す行 1。［残して上書き］は、変換前の原稿を「以前のバージョン」フォルダーに置きます。");
   });
 
   test("［迷った行 m］は一覧（行番号・理由・字）を出し、選ぶとその行を見せて知らせに戻る（何も書かない）", async () => {
     disk.write(FILE, BEFORE);
-    answers = ["迷った行 1", "迷った行 1", "変換しない"];
+    answers = ["迷った行 1", "迷った行 1", "やめる"];
     lineAnswers = ["3行目", undefined];
     expect(await run()).toBe(false);
     expect(picks[0].options).toMatchObject({ ignoreFocusOut: true });
@@ -235,7 +235,7 @@ describe("プレビューと選び方", () => {
     expect(await first).toBe(false);
     expect([providers, entrances]).toEqual([0, 0]);
 
-    asks[0].press("以前のバージョンを残して上書き");
+    asks[0].press("残して上書き");
     await vi.waitFor(() => expect(notices.join()).toContain("差分の画面を閉じたので"));
     expect(disk.read(FILE)).toBe(BEFORE);
     expect(copies()).toEqual([]);
@@ -260,7 +260,7 @@ describe("プレビューと選び方", () => {
 
   for (const [name, answer] of [
     ["知らせを閉じた（✕・Esc）", undefined],
-    ["［変換しない］", "変換しない"],
+    ["［やめる］", "やめる"],
   ] as const) {
     test(`${name}は、原稿も写しも書かない`, async () => {
       disk.write(FILE, BEFORE);
@@ -285,7 +285,7 @@ describe("プレビューと選び方", () => {
 describe("保存", () => {
   test("「以前のバージョンを残して上書き」：原稿が変わり、写しは元のまま。編集履歴に残る", async () => {
     disk.write(FILE, BEFORE);
-    answers = ["以前のバージョンを残して上書き"];
+    answers = ["残して上書き"];
     expect(await run()).toBe(true);
     expect(disk.read(FILE)).toBe(AFTER);
     expect(copies()).toHaveLength(1);
