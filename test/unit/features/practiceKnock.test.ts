@@ -26,7 +26,7 @@ const TWO = [work("作品A"), work("作品B")];
 
 interface Pick {
   title: string;
-  placeHolder?: string;
+  details: Array<string | undefined>;
   labels: string[];
 }
 
@@ -87,7 +87,11 @@ async function run(
     const picker = lastQuickPick;
     if (!picker?.shown) continue;
     resetLastQuickPick();
-    picks.push({ title: picker.title, labels: picker.items.map((item) => item.label) });
+    picks.push({
+      title: picker.title,
+      labels: picker.items.map((item) => item.label),
+      details: picker.items.map((item) => item.detail as string | undefined),
+    });
     const wanted = answers.shift();
     const row =
       wanted === undefined ? undefined : wanted === "既定" ? picker.activeItems[0] : picker.items.find((item) => item.label === wanted);
@@ -118,12 +122,12 @@ beforeEach(() => {
   });
   Object.assign(window, {
     showQuickPick: async (
-      items: Array<{ label: string }>,
-      options: { title: string; placeHolder?: string }
+      items: Array<{ label: string; detail?: string }>,
+      options: { title: string }
     ) => {
       picks.push({
         title: options.title,
-        placeHolder: options.placeHolder,
+        details: items.map((item) => item.detail),
         labels: items.map((item) => item.label),
       });
       const wanted = answers.shift();
@@ -156,7 +160,7 @@ describe("型 → 時間 → お題", () => {
 
     const file = join(PRACTICE, `2026-09-23_1430_書き出し_${theme}.md`);
     expect(opened).toEqual([file]);
-    const constraints = (picks[2].placeHolder ?? "").split("／");
+    const constraints = (picks[2].details[0] ?? "").split("／");
     expect(read(file)).toBe([`【お題】${theme}`, "書き出し・10分", ...constraints, "", "【本文】", ""].join("\n"));
     const entries = practiceEntriesOf(await new PracticeRecordStore(PRACTICE).load());
     expect(entries).toEqual([

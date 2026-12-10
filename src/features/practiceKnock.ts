@@ -151,10 +151,14 @@ async function choosePrompt(
   for (;;) {
     const prompt = drawPracticePrompt(kind, recent, random);
     const picked = await showQuickPickKeepingFocus<vscode.QuickPickItem>(
-      [{ label: START }, { label: REDRAW }, cancelItem()],
+      [
+        // 縛りはお題の一部。入力欄の薄い字に置くと、1字打った所で消える
+        { label: START, detail: prompt.constraints.map((constraint) => constraint.text).join("／") },
+        { label: REDRAW },
+        cancelItem(),
+      ],
       {
         title: `お題：${prompt.theme}`,
-        placeHolder: prompt.constraints.map((constraint) => constraint.text).join("／"),
         ignoreFocusOut: true,
       }
     );

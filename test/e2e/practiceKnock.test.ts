@@ -28,7 +28,6 @@ import {
   pickQuickPickRow,
   pressNoticeButton,
   pressWorkbenchKey,
-  quickPickPlaceholder,
   quickPickTitle,
   waitForQuickPick,
 } from "./support/workbenchDom";
@@ -99,7 +98,11 @@ test("型・時間・お題を選ぶと「修行」に1本でき、見出しの�
       }, "引き直すと別のお題になる");
       const title = await quickPickTitleStartsWith(page, "お題：");
       const theme = title.slice("お題：".length);
-      const constraints = (await quickPickPlaceholder(page)) ?? "";
+      // 縛りは［このお題で始める］の下の行に出る
+      const startRow = page
+        .locator(".quick-input-widget .quick-input-list .monaco-list-row", { hasText: "このお題で始める" })
+        .first();
+      const constraints = ((await startRow.textContent()) ?? "").trim().replace("このお題で始める", "").trim();
       expect(constraints).not.toBe("");
       await pickQuickPickRow(page, "このお題で始める");
 
