@@ -1,4 +1,6 @@
 import { describe, expect, test } from "vitest";
+import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import {
   ijiDokunChunkIdOf,
@@ -32,6 +34,20 @@ describe("novel.prompt（feature: ijiDokun）", () => {
 
   test("chunkId から話の道が取り出せる（測定の台本の切り方と同じ）", () => {
     expect(filePathOfChunkId(ijiDokunChunkIdOf(FILE, 3))).toBe(FILE);
+  });
+});
+
+describe("［この字で通す］の控え（設定/iji_dokun_choices.json）が壊れているとき", () => {
+  test("空として扱わず、止めて理由を返す（作者が外した字への提案を黙って戻さない）", async () => {
+    const folder = await mkdtemp(path.join(tmpdir(), "iji-broken-"));
+    try {
+      await cp(FOLDER, folder, { recursive: true });
+      await mkdir(path.join(folder, "設定"), { recursive: true });
+      await writeFile(path.join(folder, "設定", "iji_dokun_choices.json"), '{ "schemaVersion": 1, "choices": [', "utf8");
+      expect(() => ijiDokunPrompt({ folder, filePath: FILE })).toThrow(/iji_dokun_choices\.json を読めませんでした/);
+    } finally {
+      await rm(folder, { recursive: true, force: true });
+    }
   });
 });
 

@@ -96,7 +96,7 @@ import {
   readBody,
   readSettingsRecords,
   selectChunks,
-  settingsDirOf,
+  readSettingsFileStrict,
 } from "./shared";
 import { ollamaGenerate } from "./ollama";
 import { askSampling } from "./sampling";
@@ -494,11 +494,8 @@ export type FactContradictionRunOutcome =
  */
 function readAllowedFingerprints(folder: string): string[] {
   try {
-    const settings = settingsDirOf(folder);
-    const file = settings && nodePath.join(settings, ALLOWED_FACT_CONTRADICTIONS_FILE);
-    // `readSettingsFile` は壊れた JSON も「無い」と同じ undefined で返すので、ここでは使わない
-    if (!file || !fs.existsSync(file)) return [];
-    const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    const raw = readSettingsFileStrict(folder, ALLOWED_FACT_CONTRADICTIONS_FILE);
+    if (raw === undefined) return [];
     return parseAllowedFactContradictionSet(raw).entries.map((entry) => entry.fingerprint);
   } catch (error) {
     throw new McpToolError(
