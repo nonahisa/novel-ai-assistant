@@ -29,6 +29,7 @@ import {
   McpToolError,
   readBody,
   readSettingsFile,
+  readSettingsFileStrict,
 } from "./shared";
 
 /**
@@ -83,7 +84,7 @@ function readKeepWords(folder: string): KeepWord[] {
  */
 function readFixedChoices(folder: string): IjiDokunChoice[] {
   try {
-    const raw = readSettingsFile(folder, IJI_DOKUN_CHOICES_FILE);
+    const raw = readSettingsFileStrict(folder, IJI_DOKUN_CHOICES_FILE);
     if (raw === undefined) return [];
     return parseIjiDokunChoiceSet(raw).choices;
   } catch (error) {

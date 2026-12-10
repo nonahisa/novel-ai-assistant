@@ -246,6 +246,8 @@ export interface FactRunSummary {
   rejectionNote: string;
   /** 機械が挙げた候補の件数と、型ごとの内訳 */
   candidates: number;
+  /** 作者が意図的と登録してあったので落とした候補（容認リスト。設計書6.88.8） */
+  allowedSkipped?: number;
   candidateNote: string;
   /** 検証を通った件数と、取り下げの内訳（`describeVerifyResults`） */
   kept: number;
@@ -466,6 +468,10 @@ export function describeFactRun(summary: FactRunSummary): string {
     summary.candidates > 0
       ? `候補 ${summary.candidates}件（${summary.candidateNote}）`
       : "候補 0件",
+    // 候補の数は落としたあとの数なので、黙って減らさない（容認リスト。設計書6.88.8）
+    summary.allowedSkipped
+      ? `作者が意図的と登録した候補 ${summary.allowedSkipped}件は出していません`
+      : "",
     // **候補が0件なら判定は走っていない。** 「採用0件」と書くと、
     // AIが見たうえで全部落としたように読める
     summary.candidates > 0 ? `採用 ${summary.kept}件` : "",
@@ -483,6 +489,40 @@ export function describeFactRun(summary: FactRunSummary): string {
     `矛盾検知（事実の照合）を終了: ${summary.chunksDone}/${summary.chunksTotal}` +
     `（${parts.join(" / ")}）`
   );
+}
+
+/**
+ * 完了の知らせに出す、機械の候補の1句（設計書6.88.8）。
+ *
+ * **落とした件数を、候補の数の中に入れて言う。** 「候補 0件」と「見送り済みの 2件は
+ * 出していません」を別々に並べていたころ、全部落とした回は、無かったのか
+ * 落としたのかが食い違って読めた
+ */
+export function describeCandidateCounts(counts: {
+  /** 落としたあとに残った候補 */
+  candidates: number;
+  /** 残った候補の型ごとの内訳 */
+  candidateNote: string;
+  /** 作者が意図的と登録してあった件数 */
+  allowedSkipped: number;
+  /** 作者が前に見送った件数 */
+  dismissedSkipped: number;
+}): string {
+  const skipped = [
+    counts.allowedSkipped > 0 ? `意図的と登録済みの ${counts.allowedSkipped}件` : "",
+    counts.dismissedSkipped > 0 ? `見送り済みの ${counts.dismissedSkipped}件` : "",
+  ].filter(Boolean);
+  if (skipped.length === 0) {
+    return counts.candidates > 0
+      ? `機械が挙げた候補 ${counts.candidates}件（${counts.candidateNote}）`
+      : "機械が挙げた候補 0件";
+  }
+  const total = counts.candidates + counts.allowedSkipped + counts.dismissedSkipped;
+  const rest =
+    counts.candidates > 0
+      ? `残り ${counts.candidates}件：${counts.candidateNote}`
+      : "残り 0件";
+  return `機械が挙げた候補 ${total}件（${skipped.join("・")}は出していません。${rest}）`;
 }
 
 export interface KnownCharacterTable {

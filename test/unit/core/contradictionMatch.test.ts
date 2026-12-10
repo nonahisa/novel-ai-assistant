@@ -4,7 +4,8 @@ import {
   DEATH_EVENT_EXCLUDED_WORDS,
   DEATH_EVENT_VALUE_WORDS,
   isDeathEventFact,
-  filterAllowed,
+  ALLOW_SCOPE_OF_MATCHER,
+  findCandidatesExceptAllowed,
   findContradictionCandidates,
   findIntervalConflicts,
   findKnowledgeViolations,
@@ -890,8 +891,110 @@ describe("指紋と容認", () => {
       buildAttributeIntervals(hairFacts({}))
     );
     expect(candidates).toHaveLength(1);
-    expect(filterAllowed(candidates, [candidates[0].fingerprint])).toEqual([]);
-    expect(filterAllowed(candidates, ["別の指紋"])).toHaveLength(1);
+    const input = { facts: hairFacts({}) };
+    expect(findCandidatesExceptAllowed(input, [candidates[0].allowKey])).toEqual({
+      candidates: [],
+      matchedKeys: [candidates[0].allowKey],
+    });
+    expect(findCandidatesExceptAllowed(input, ["別の鍵"]).candidates).toHaveLength(1);
+  });
+});
+
+/**
+ * 登録1件がどこまで効くか（設計書6.88.8）。場面で起きたことは、その話の組だけを抑え、
+ * 登録済みを飛ばした次の1件が挙がる。状態の値は、値の組でどの話でも抑える。
+ */
+describe("容認リストの効く範囲", () => {
+  it("範囲を決めるのは表の1か所だけ。値の組で効くのは区間の照合だけ", () => {
+    const value = Object.entries(ALLOW_SCOPE_OF_MATCHER)
+      .filter(([, scope]) => scope === "value")
+      .map(([matcher]) => matcher);
+    expect(value).toEqual(["interval"]);
+  });
+
+  it("移動：登録した話の組だけを抑え、別の話の同じ移動は出す", () => {
+    const places = ["港町", "王都", "港町", "王都"];
+    const days = [0, 1, 20, 21];
+    const chapters = [2, 3, 14, 15];
+    const facts = places.map((value, index) =>
+      fact({ id: `m${index}`, chapter: chapters[index], predicate: "所在", value })
+    );
+    const whereabouts: WhereaboutsEntry[] = places.map((name, index) => ({
+      factId: `m${index}`,
+      subject: "char_001",
+      locationId: name === "港町" ? "l1" : "l2",
+      locationName: name,
+      clock: {
+        chain: "c",
+        segment: `s${index}`,
+        dayLow: days[index],
+        dayHigh: days[index],
+      } as unknown as WhereaboutsEntry["clock"],
+    }));
+    const input = {
+      facts,
+      travelTimes: [{ from: "l1", to: "l2", minDays: 2 }],
+      whereabouts,
+    };
+    const [first] = findContradictionCandidates(input);
+    expect([first.left, first.right]).toEqual(["m0", "m1"]);
+    expect(first.allowScope).toBe("scene");
+
+    const next = findCandidatesExceptAllowed(input, [first.allowKey]);
+    expect(next.candidates.map((item) => [item.left, item.right])).toEqual([["m2", "m3"]]);
+    expect(next.matchedKeys).toHaveLength(1);
+    // 指紋は同じなので、登録した場面への判定を使い回さない鍵を持つ
+    expect(next.candidates[0].fingerprint).toBe(first.fingerprint);
+    expect(next.candidates[0].verifyId).toBe(next.candidates[0].allowKey);
+    expect(first.verifyId).toBeUndefined();
+  });
+
+  it("死亡後の登場：登録した話は丸ごと飛ばし、次の話の登場を出す", () => {
+    const facts = [
+      fact({ id: "d", chapter: 5, predicate: "死亡", value: "", kind: "event" }),
+      fact({ id: "a1", chapter: 6, predicate: "行動", value: "棺の中で眠る", kind: "event" }),
+      fact({
+        id: "a2",
+        chapter: 6,
+        lineRange: [9, 9],
+        predicate: "行動",
+        value: "白い花に囲まれている",
+        kind: "event",
+      }),
+      fact({ id: "b", chapter: 9, predicate: "行動", value: "市場で買い物をする", kind: "event" }),
+    ];
+    const [first] = findContradictionCandidates({ facts });
+    expect(first.right).toBe("a1");
+
+    const next = findCandidatesExceptAllowed({ facts }, [first.allowKey]);
+    // 同じ6話の次の文（a2）を1件ずつ登録し続けなくてよい
+    expect(next.candidates.map((item) => item.right)).toEqual(["b"]);
+    // 1つの登録が2件に当たっても、件数は1件
+    expect(next.matchedKeys).toEqual([first.allowKey]);
+  });
+
+  it("話の番号が振り直されたら、外れてまた出る（隠しすぎるより安全）", () => {
+    const facts = (chapter: number) => [
+      fact({ id: "d", chapter: 5, predicate: "死亡", value: "", kind: "event" }),
+      fact({ id: "a", chapter, predicate: "行動", value: "棺の中で眠る", kind: "event" }),
+    ];
+    const [before] = findContradictionCandidates({ facts: facts(6) });
+    expect(
+      findCandidatesExceptAllowed({ facts: facts(7) }, [before.allowKey]).candidates
+    ).toHaveLength(1);
+  });
+
+  it("状態の値：後の話で同じ値の組がまた出ても抑えたまま", () => {
+    const facts = (chapter: number) => [
+      fact({ id: "p", chapter: 2, value: "銀" }),
+      fact({ id: "q", chapter, value: "黒" }),
+    ];
+    const [before] = findContradictionCandidates({ facts: facts(4) });
+    expect(before.allowScope).toBe("value");
+    expect(before.allowKey).toBe(before.fingerprint);
+    expect(
+      findCandidatesExceptAllowed({ facts: facts(30) }, [before.allowKey]).candidates
+    ).toEqual([]);
   });
 });
 

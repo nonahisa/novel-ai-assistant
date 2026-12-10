@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { window } from "../support/vscodeStub";
+import { window, workspace } from "../support/vscodeStub";
+import { memoryFs } from "../support/memoryDisk";
 import { answerConfirms, type ConfirmPicker } from "../support/confirmPicker";
 
 let confirmPicker: ConfirmPicker | undefined;
@@ -8,6 +9,7 @@ import { AIError } from "../../../src/ai/types";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
 import { factContradictionFindingId } from "../../../src/core/findingSource";
+import { fingerprintOf } from "../../../src/core/contradictionMatch";
 
 /**
  * 矛盾検知（事実の照合。設計書6.88の第4段）を、入口から1回通す。
@@ -78,6 +80,8 @@ const state = vi.hoisted(() => ({
   verifyRateLimitedCalls: 0,
   /** 判定の呼び出し回数（弾いた回も数える） */
   verifyCalls: 0,
+  /** 判定のAIを呼ぶたびに走らせる（確かめの最中に作者が押した形を写す） */
+  onVerify: undefined as (() => void) | undefined,
   /** 待ちに入った長さ（ミリ秒）。実際には待たない */
   sleeps: [] as number[],
   /** 置き場（findings.jsonl）で最後の判断が「退けた」の番号 */
@@ -134,6 +138,7 @@ vi.mock("../../../src/ai/registry", () => ({
           }
           if (name === "fact_contradiction_verify") {
             state.verifyCalls++;
+            state.onVerify?.();
             if (state.verifyRateLimitedCalls > 0) {
               state.verifyRateLimitedCalls--;
               throw new AIError("上限", "rate_limited", "", 60_000);
@@ -348,7 +353,27 @@ const TWO_FACTS = JSON.stringify({
   ],
 });
 
+/** 偽のディスク。容認リスト（`設定/allowed_fact_contradictions.json`）だけを置く */
+const disk = new Map<string, Uint8Array>();
+// 道の書き方は機械で違う（Windows の `c:\…` と Mac・Linux）ので、ファイル名だけで引く
+const ALLOWED_PATH = "allowed_fact_contradictions.json";
+const putAllowed = (body: unknown): void => {
+  disk.set(
+    ALLOWED_PATH,
+    new TextEncoder().encode(typeof body === "string" ? body : JSON.stringify(body))
+  );
+};
+
 beforeEach(() => {
+  disk.clear();
+  const fs = memoryFs(disk);
+  workspace.fs = {
+    ...fs,
+    readFile: (uri: { fsPath: string }) =>
+      fs.readFile({
+        fsPath: uri.fsPath.endsWith(ALLOWED_PATH) ? ALLOWED_PATH : uri.fsPath,
+      } as never),
+  } as typeof workspace.fs;
   state.features = [];
   state.sent = [];
   state.logged = [];
@@ -365,6 +390,7 @@ beforeEach(() => {
   state.rateLimitedCalls = 0;
   state.verifyRateLimitedCalls = 0;
   state.verifyCalls = 0;
+  state.onVerify = undefined;
   state.sleeps = [];
   state.dismissed = [];
   state.extractResponse = TWO_FACTS;
@@ -381,6 +407,7 @@ beforeEach(() => {
   Object.assign(window, {
     showInformationMessage: vi.fn(async () => undefined),
     showWarningMessage: vi.fn(async () => undefined),
+    showErrorMessage: vi.fn(async () => undefined),
     createOutputChannel: () => ({
       appendLine: (line: string) => state.logged.push(line),
       show() {},
@@ -852,5 +879,141 @@ describe("作者が退けた指摘", () => {
 
     expect(result?.issues).toHaveLength(1);
     expect(result?.dismissedSkipped).toBe(0);
+  });
+});
+
+/**
+ * 作者が［これは意図的］とした食い違い（容認リスト。設計書6.88.8）。
+ *
+ * 鍵は指紋（型・主語・項目・両側の値）なので、行にも引用にも依らない。番号
+ * （`skipDismissed`）で抑える道に残っていた2つ——行を直すと外れる・同じ行の別の
+ * 食い違いまで隠れる——が、この道では起きないことを見る。
+ */
+describe("作者が意図的とした食い違い", () => {
+  const hairFingerprint = fingerprintOf({
+    type: "設定",
+    subject: "文佳",
+    predicate: "髪の色",
+    values: ["銀髪", "黒髪"],
+  });
+  const entry = (key: string) => ({
+    key,
+    scope: "value",
+    type: "設定",
+    subject: "文佳",
+    predicate: "髪の色",
+    before: "銀髪",
+    after: "黒髪",
+    beforeChapter: 3,
+    afterChapter: 3,
+    decidedAt: "2026-12-10T00:00:00.000Z",
+  });
+
+  test("登録が無ければ出る。出た1件は、登録に要る中身を持っている", async () => {
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.allowedSkipped).toBe(0);
+    expect(result?.issues[0].fact).toEqual({
+      key: hairFingerprint,
+      scope: "value",
+      type: "設定",
+      subject: "文佳",
+      predicate: "髪の色",
+      before: "銀髪",
+      after: "黒髪",
+      beforeChapter: 3,
+      afterChapter: 3,
+    });
+  });
+
+  test("登録した指紋の候補は、判定のAIへ送らずに落とし、件数を持ち帰る（外から頼む実行でも同じ）", async () => {
+    putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.issues).toEqual([]);
+    expect(result?.allowedSkipped).toBe(1);
+    expect(result?.candidateCount).toBe(0);
+    expect(state.verifyCalls).toBe(0);
+    expect(state.features).toEqual(["factExtract"]);
+  });
+
+  test("その行の文を直しても、抽出が同じ値を返す限り抑えたまま（番号だと外れる）", async () => {
+    putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+    const edited = "風が吹き、黒髪がふわりと揺れた。";
+    state.source = ["銀髪が揺れた。", "彼女は歩いた。", edited].join(String.fromCharCode(10));
+    // 番号の道なら、直した行の番号は前と違う
+    const place = { filePath: "C:/works/w/003.txt", line: 3 };
+    expect(factContradictionFindingId(work.folderPath, { ...place, excerpt: edited })).not.toBe(
+      factContradictionFindingId(work.folderPath, { ...place, excerpt: "黒髪が揺れた。" })
+    );
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.issues).toEqual([]);
+    expect(result?.allowedSkipped).toBe(1);
+  });
+
+  test("抽出の値が変われば、別の食い違いとしてまた出る", async () => {
+    putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+    state.extractResponse = TWO_FACTS.replace("黒髪", "艶のある黒い髪");
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.allowedSkipped).toBe(0);
+    expect(result?.issues).toHaveLength(1);
+  });
+
+  test("同じ行の別の食い違いは隠さない", async () => {
+    putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+    // 同じ1行目・3行目から、年齢の食い違いも出る
+    const facts = JSON.parse(TWO_FACTS).facts as Array<Record<string, unknown>>;
+    state.extractResponse = JSON.stringify({
+      facts: [
+        ...facts,
+        { ...facts[0], predicate: "年齢", value: "十六歳" },
+        { ...facts[1], predicate: "年齢", value: "二十歳" },
+      ],
+    });
+
+    const result = await checkFactContradictions(work, registry(), { skipDismissed: true });
+
+    expect(result?.allowedSkipped).toBe(1);
+    expect(result?.issues.map((issue) => issue.fact.predicate)).toEqual(["年齢"]);
+  });
+
+  test("確かめの最中に登録した食い違いは、その回の結果に入れない", async () => {
+    state.onVerify = () => putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(state.verifyCalls).toBe(1);
+    expect(result?.issues).toEqual([]);
+    // 「残り」と「登録済み」の両方で数えない
+    expect(result?.allowedSkipped).toBe(1);
+    expect(result?.candidateCount).toBe(0);
+  });
+
+  test("確かめの最中に一覧が壊れても、始めに読めた一覧のまま結果を返す", async () => {
+    state.onVerify = () => putAllowed("{ 壊れた");
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.issues).toHaveLength(1);
+    expect(result?.allowedSkipped).toBe(0);
+  });
+
+  test("一覧のファイルが壊れていたら、AIへ1回も送らずに止める（ファイルは書き換えない）", async () => {
+    putAllowed("{ 壊れた");
+    const before = disk.get(ALLOWED_PATH);
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result).toBeUndefined();
+    expect(state.sent).toEqual([]);
+    expect(window.showErrorMessage).toHaveBeenCalledWith(
+      expect.stringContaining("allowed_fact_contradictions.json")
+    );
+    expect(disk.get(ALLOWED_PATH)).toBe(before);
   });
 });

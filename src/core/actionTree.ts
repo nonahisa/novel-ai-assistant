@@ -1602,7 +1602,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "誤字脱字と推敲で指摘しない語の登録\n\n" +
               "・方言・口癖・独自の言い回し（「はよ」「あらへん」など）\n\n" +
               "・固有名詞は登録しなくても守られる\n\n" +
-              "・控えは 設定/keep_words.json",
+              "・控えは 設定/keep_words.json\n\n" +
+              "・矛盾検知（事実の照合）で「これは意図的」とした食い違いも、ここで外せる",
           },
           {
             kind: "action",

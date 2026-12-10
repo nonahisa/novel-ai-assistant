@@ -473,6 +473,11 @@ el.list.addEventListener("click", function (event) {
     post("dismissFinding", { findingId: row.findingId });
     return;
   }
+  if (act === "markIntentional") {
+    // 事実の照合の行（設計書6.88.8）。登録するのは拡張機能の側。この画面は頼むだけ
+    post("markIntentional", { findingId: row.findingId });
+    return;
+  }
   if (act === "addReading") {
     // 読み間違いの見込みの行（設計書6.42.5）。足すのは拡張機能の側。この画面は頼むだけ
     post("addReading", { findingId: row.findingId });
@@ -605,6 +610,12 @@ function renderActions(row) {
       '<button class="done" data-act="dismiss" data-key="' + key +
         '" title="この指摘を見送ります（本文は変わりません）">見送る</button>'
     );
+    if (row.canMarkIntentional) {
+      buttons.push(
+        '<button class="done" data-act="markIntentional" data-key="' + key +
+          '" title="この食い違いを意図的なものとして登録し、次の検知から出しません（本文は変わりません）">これは意図的</button>'
+      );
+    }
     return '<span class="acts">' + buttons.join("") + "</span>";
   }
   // 閉じていないメモの囲みの知らせ（設計書6.40.8）。本文の付箋ではないので消す口は出さない

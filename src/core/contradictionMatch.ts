@@ -54,6 +54,39 @@ export type CandidateType =
 
 export type CandidateConfidence = "high" | "medium" | "low";
 
+/**
+ * 容認リスト（設計書6.88.8）で、登録1件がどこまで効くか。
+ *
+ * - `value`：値の組そのもの。どの話に出ても抑える
+ * - `scene`：その話の組だけ。別の話で起きた同じ値の組は、別の食い違いとして出す
+ */
+export type AllowScope = "value" | "scene";
+
+/** 候補を作った照合器 */
+export type MatcherKind =
+  | "interval"
+  | "event"
+  | "death"
+  | "knowledge"
+  | "travel"
+  | "identity";
+
+/**
+ * 照合器ごとの、登録の効く範囲。**決めるのはこの表1か所だけ。**
+ *
+ * 髪の色のような状態の値は、後の話に出るたびに並び直すと使えないので値の組で抑える。
+ * ある場面で起きたことは、別の話でまた起きたら作者が見ていない食い違いなので、
+ * その話の組だけを抑える。迷う照合器は `scene`（隠しすぎない側）へ置く
+ */
+export const ALLOW_SCOPE_OF_MATCHER: Readonly<Record<MatcherKind, AllowScope>> = {
+  interval: "value",
+  event: "scene",
+  death: "scene",
+  knowledge: "scene",
+  travel: "scene",
+  identity: "scene",
+};
+
 /** 専用の確かめの文面を持つ照合器の印（`ContradictionCandidate.origin`） */
 export type CandidateOrigin = "travel" | "identity" | "death";
 
@@ -65,9 +98,26 @@ export interface ContradictionCandidate {
   left: string;
   /** 後側の事実の id */
   right: string;
+  /**
+   * 指紋に入れた両側の値（前側・後ろ側の順。並べ替える前）。容認リスト（6.88.8）へ
+   * 作者が読むための写しとして残す。**事実の側から引き直さない**——出来事から導いた
+   * 状態・場所の台帳の名前のように、事実の値と違うものが指紋に入っていることがある
+   */
+  values: readonly string[];
   confidence: CandidateConfidence;
-  /** 容認リスト（6.88.8）の鍵。中身が同じなら何度走らせても同じ値になる */
+  /**
+   * 判定の覚えの鍵。中身が同じなら何度走らせても同じ値になる。**式を変えない**
+   * （変えると、覚えた判定が全部送り直しになる）
+   */
   fingerprint: string;
+  /** 容認リスト（6.88.8）へ登録するときの鍵。範囲が `value` なら `fingerprint` と同じ値 */
+  allowKey: string;
+  allowScope: AllowScope;
+  /**
+   * 判定の覚えを別に持つための鍵。登録済みの場面を飛ばして挙がった、指紋の同じ次の
+   * 場面だけが持つ——`fingerprint` で引くと、登録した場面への判定を使い回してしまう
+   */
+  verifyId?: string;
   /** 作者が読む1文 */
   reason: string;
   /**
@@ -233,6 +283,34 @@ const CONFIDENCE_ORDER: readonly CandidateConfidence[] = [
 export function findContradictionCandidates(
   input: MatchInput
 ): ContradictionCandidate[] {
+  return findCandidatesExceptAllowed(input, []).candidates;
+}
+
+/**
+ * 候補を挙げ、作者が［これは意図的］とした食い違いを落とす（容認リスト。設計書6.88.8）。
+ *
+ * **落とすのは1件にまとめる前。** まとめたあとに落とすと、残っていた別の場面の候補が
+ * 登録した場面の候補に畳まれて消えており、登録1件で両方が隠れる。
+ */
+export function findCandidatesExceptAllowed(
+  input: MatchInput,
+  allowed: readonly string[]
+): {
+  candidates: ContradictionCandidate[];
+  /** 候補に当たった登録の鍵。件数はこれを数える（1つの登録が何件に当たっても1件） */
+  matchedKeys: string[];
+} {
+  const allowedSet = new Set(allowed);
+  const matched = new Set<string>();
+  /** 登録で落とした候補の指紋（同じ指紋の次の場面に、判定の覚えを使い回さないため） */
+  const droppedFingerprints = new Set<string>();
+  const isAllowed = (candidate: ContradictionCandidate): boolean => {
+    const key = matchedAllowKey(candidate, allowedSet);
+    if (key === undefined) return false;
+    matched.add(key);
+    droppedFingerprints.add(candidate.fingerprint);
+    return true;
+  };
   // **項目名を寄せるのはここ1か所**（`canonicalPredicate`）。照合器ごとに
   // 寄せると、区間を切る出来事だけ生の名前のまま残る、といったずれが出る。
   // 事実そのものは書き換えず、写しの項目名だけを差し替える——
@@ -249,7 +327,8 @@ export function findContradictionCandidates(
     ...findPostDeathAppearances(
       facts,
       input.transitions ?? [],
-      input.afterlives ?? []
+      input.afterlives ?? [],
+      isAllowed
     ),
     ...findKnowledgeViolations(facts),
     ...findTravelImpossibilities(
@@ -268,11 +347,33 @@ export function findContradictionCandidates(
   ];
 
   const seen = new Set<string>();
-  return all.filter((candidate) => {
-    if (seen.has(candidate.fingerprint)) return false;
-    seen.add(candidate.fingerprint);
-    return true;
-  });
+  const candidates = all
+    .filter((candidate) => !isAllowed(candidate))
+    .filter((candidate) => {
+      if (seen.has(candidate.fingerprint)) return false;
+      seen.add(candidate.fingerprint);
+      return true;
+    })
+    .map((candidate) =>
+      droppedFingerprints.has(candidate.fingerprint)
+        ? { ...candidate, verifyId: candidate.allowKey }
+        : candidate
+    );
+  return { candidates, matchedKeys: [...matched] };
+}
+
+/**
+ * その候補に当たる登録の鍵。当たらなければ `undefined`。
+ *
+ * 指紋でも引くのは、値の組で登録した食い違い（鍵＝指紋）を、別の照合器が場面の
+ * 候補として挙げ直すことがあるため（区間の照合と出来事から導いた状態の照合）
+ */
+export function matchedAllowKey(
+  candidate: { allowKey: string; fingerprint: string },
+  allowed: ReadonlySet<string>
+): string | undefined {
+  if (allowed.has(candidate.allowKey)) return candidate.allowKey;
+  return allowed.has(candidate.fingerprint) ? candidate.fingerprint : undefined;
 }
 
 /**
@@ -322,6 +423,8 @@ export function findIntervalConflicts(
         const type = conflictType(left, right);
         candidates.push(
           buildCandidate({
+            matcher: "interval",
+            at: [left.start, right.start],
             type,
             subject: left.subject,
             predicate: left.predicate,
@@ -381,6 +484,8 @@ export function findEventImpliedConflicts(
       const unknownOrder = isFactOrderUnknown(interval.start, at);
       candidates.push(
         buildCandidate({
+          matcher: "event",
+          at: [interval.start, at],
           type: TIME_PREDICATES.some((word) =>
             derived.predicate.includes(word)
           )
@@ -422,12 +527,14 @@ export function findEventImpliedConflicts(
  * 死後の登場は宿りでは説明できないので外さない。
  *
  * **出すのは死亡後の最初の1件だけ。** そのあと何十回出てこようと、
- * 作者が直すべき場所は同じ1か所である。
+ * 作者が直すべき場所は同じ1か所である。**意図的と登録してある話は飛ばし、次の話の
+ * 登場を出す**（`isAllowed`）——飛ばさないと、登録した1件が後の話の登場を全部隠す。
  */
 export function findPostDeathAppearances(
   facts: readonly StoryFact[],
   transitions: readonly IdentityTransition[] = [],
-  afterlives: readonly AfterlifeMark[] = []
+  afterlives: readonly AfterlifeMark[] = [],
+  isAllowed: (candidate: ContradictionCandidate) => boolean = () => false
 ): ContradictionCandidate[] {
   const ordered = orderFacts(facts);
 
@@ -446,32 +553,34 @@ export function findPostDeathAppearances(
     const death = deaths.get(fact.subject);
     if (!death || !isAfterDeath(death, fact)) continue;
 
-    reported.add(fact.subject);
     const unknownOrder = isFactOrderUnknown(
       positionOf(death),
       positionOf(fact)
     );
-    candidates.push(
-      buildCandidate({
-        type: "状態",
-        subject: fact.subject,
-        predicate: DEATH,
-        values: [factLabel(death), factLabel(fact)],
-        left: death.id,
-        right: fact.id,
-        confidence: lowerConfidence(
-          confidenceFromModality(death.modality),
-          confidenceFromModality(fact.modality)
-        ),
-        unknownOrder,
-        reason:
-          `${formatPosition(positionOf(death))}に死亡の記録がある。` +
-          `${formatPosition(positionOf(fact))}に『${factLabel(fact)}』が出てくる`,
-        // 確かめの段（P-12b death 1.0）は専用の文面を送る。本命の文面では e4b が
-        // 「死亡はその時点の事実の記述で、行動の描写とは矛盾しない」で取り下げた（2026-10-26）
-        origin: "death",
-      })
-    );
+    const candidate = buildCandidate({
+      matcher: "death",
+      at: [positionOf(death), positionOf(fact)],
+      type: "状態",
+      subject: fact.subject,
+      predicate: DEATH,
+      values: [factLabel(death), factLabel(fact)],
+      left: death.id,
+      right: fact.id,
+      confidence: lowerConfidence(
+        confidenceFromModality(death.modality),
+        confidenceFromModality(fact.modality)
+      ),
+      unknownOrder,
+      reason:
+        `${formatPosition(positionOf(death))}に死亡の記録がある。` +
+        `${formatPosition(positionOf(fact))}に『${factLabel(fact)}』が出てくる`,
+      // 確かめの段（P-12b death 1.0）は専用の文面を送る。本命の文面では e4b が
+      // 「死亡はその時点の事実の記述で、行動の描写とは矛盾しない」で取り下げた（2026-10-26）
+      origin: "death",
+    });
+    if (isAllowed(candidate)) continue;
+    reported.add(fact.subject);
+    candidates.push(candidate);
   }
   return candidates;
 }
@@ -714,6 +823,8 @@ export function findKnowledgeViolations(
     const unknownOrder = isFactOrderUnknown(positionOf(fact), positionOf(got));
     candidates.push(
       buildCandidate({
+        matcher: "knowledge",
+        at: [positionOf(fact), positionOf(got)],
         type: "知識",
         subject: fact.speaker,
         predicate: fact.topic,
@@ -832,6 +943,8 @@ export function findTravelImpossibilities(
 
       candidates.push(
         buildCandidate({
+          matcher: "travel",
+          at: [positionOf(from.fact), positionOf(to.fact)],
           type: "時系列",
           subject: from.entry.subject,
           predicate: WHEREABOUTS,
@@ -1014,6 +1127,8 @@ export function findDwellingDrift(
           : `心と体の記録（作者が人物の編集で付けたもの）には、${nameOf(body)}の体に宿る心が無い`;
     candidates.push(
       buildCandidate({
+        matcher: "identity",
+        at: [previous ? scenePosition(previous) : at, at],
         type: "状態",
         subject: body,
         predicate: PERSONA,
@@ -1131,7 +1246,7 @@ function describeSpan(span: DwellingSpan): string {
 }
 
 /**
- * 容認リスト（6.88.8）の鍵。
+ * 候補の指紋。判定の覚えの鍵と、値の組で効く登録（容認リスト。6.88.8）の鍵に使う。
  *
  * 値は昇順に並べてから混ぜる。**どちらを左に置いたかで指紋が変わると、
  * 「これは意図的」と一度登録したものが次回また出てくる。**
@@ -1143,13 +1258,26 @@ export function fingerprintOf(input: FingerprintInput): string {
   );
 }
 
-/** 作者が「これは意図的」と決めたものを落とす */
-export function filterAllowed(
-  candidates: readonly ContradictionCandidate[],
-  allowed: readonly string[]
-): ContradictionCandidate[] {
-  const set = new Set(allowed);
-  return candidates.filter((candidate) => !set.has(candidate.fingerprint));
+/**
+ * 容認リスト（6.88.8）へ登録するときの鍵。
+ *
+ * 場面で効く型は、指紋に両側の話数を添える。話数が読めない側は本文の行を使う
+ * （別の場面まで抑えないため。行が動けばまた出るが、隠しすぎるより安全）。
+ *
+ * **死亡後の登場だけは両側の値を入れない。** この照合は「死亡後の最初の1件」だけを
+ * 出すので、値を入れると、登録した話の中の次の文が次の実行で挙がり、1話ぶんの文を
+ * 1件ずつ登録し続けることになる
+ */
+function allowKeyOf(draft: CandidateDraft): string {
+  if (ALLOW_SCOPE_OF_MATCHER[draft.matcher] === "value") return fingerprintOf(draft);
+  const [left, right] = draft.at.map((at) =>
+    at.chapter !== null ? `第${at.chapter}話` : `${at.line}行目`
+  );
+  const content =
+    draft.matcher === "death"
+      ? [draft.type, draft.subject, draft.predicate]
+      : [fingerprintOf(draft)];
+  return sha1Text(JSON.stringify([draft.matcher, ...content, left, right]));
 }
 
 /** modality を確信度に写す（6.88.3） */
@@ -1176,6 +1304,9 @@ function downgrade(confidence: CandidateConfidence): CandidateConfidence {
 }
 
 interface CandidateDraft extends FingerprintInput {
+  matcher: MatcherKind;
+  /** 両側の、作中での位置（登録の鍵に話数を入れるため） */
+  at: readonly [FactPosition, FactPosition];
   left: string;
   right: string;
   confidence: CandidateConfidence;
@@ -1197,10 +1328,13 @@ function buildCandidate(draft: CandidateDraft): ContradictionCandidate {
     predicate: draft.predicate,
     left: draft.left,
     right: draft.right,
+    values: [...draft.values],
     confidence: draft.unknownOrder
       ? downgrade(draft.confidence)
       : draft.confidence,
     fingerprint: fingerprintOf(draft),
+    allowKey: allowKeyOf(draft),
+    allowScope: ALLOW_SCOPE_OF_MATCHER[draft.matcher],
     reason: draft.unknownOrder
       ? `${draft.reason}。同じ日で前後が読めない`
       : draft.reason,
@@ -1222,6 +1356,8 @@ interface DriftDraft {
 
 function driftCandidate(draft: DriftDraft): ContradictionCandidate {
   return buildCandidate({
+    matcher: "identity",
+    at: [draft.from, draft.to],
     // 体の状態が場面のあいだで変わっているので「状態」に入れる。
     // 「設定」に入れると、作者は人物の資料を直しに行ってしまう
     type: "状態",

@@ -427,6 +427,23 @@ export function readSettingsFile(
 }
 
 /**
+ * `readSettingsFile` と同じ所を読むが、**壊れた JSON は「無い」と同じにせず投げる**。
+ *
+ * 作者の判断の控え（［この字で通す］・［これは意図的］）に使う。空として扱うと、作者が
+ * 外した指摘が黙って戻る。呼ぶ側はファイルの名前を添えて `McpToolError` に直す。
+ */
+export function readSettingsFileStrict(folder: string, fileName: string): unknown | undefined {
+  const settings = settingsDirOf(folder);
+  if (!settings) return undefined;
+  const file = nodePath.join(settings, fileName);
+  if (!fs.existsSync(file)) return undefined;
+  const text = fs.readFileSync(file, "utf8");
+  // 先頭の BOM は外す。作者がメモ帳などで手で直すと付き、拡張機能の側（TextDecoder）は
+  // 読めるのに、こちらだけ「壊れている」と止まる
+  return JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+}
+
+/**
  * 作品の `設定/読者像.json` を読む（設計書6.91）。
  *
  * **壊れていたら足さない（止めない）。** 読者像はどの機能でも「あれば
