@@ -120,8 +120,11 @@ function misreadEncoding(
 }
 
 export type ScriptConvertWriteResult =
-  /** 書けた。`saved` が偽なら、開いている原稿には入ったが保存できていない */
-  | { ok: true; saved: boolean; keptPath?: string }
+  /**
+   * 書けた。`saved` が偽なら、開いている原稿には入ったが保存できていない。`via` はどちらの道で
+   * 書いたか（Ctrl+Z で戻るのは、文書へ当てたときだけ）
+   */
+  | { ok: true; saved: boolean; via: "document" | "disk"; keptPath?: string }
   /** 原稿は書き換えていない。`keptPath` があれば、写しだけは残っている */
   | { ok: false; message: string; keptPath?: string };
 
@@ -150,6 +153,18 @@ export async function writeScriptConversion(input: {
   if (!again.ok) return again;
   const now = again.manuscript;
   if (now.text !== shown.text || now.content.encoding !== shown.content.encoding) {
+    return { ok: false, message: stale };
+  }
+  /*
+    **未保存の文書では、字を比べるだけではファイルの側の変化が見えない**（同期・別の機械の直しが
+    ディスクに入っても、開いている中身は見せたときのまま）。ハッシュが違い、しかも見せた中身でも
+    なければ、ほかの人の直しとみなして止める。見せた中身に変わっただけ（自動保存）なら進める
+  */
+  if (
+    now.document?.isDirty &&
+    now.content.hash !== shown.content.hash &&
+    now.content.text !== shown.text
+  ) {
     return { ok: false, message: stale };
   }
 
@@ -185,7 +200,7 @@ export async function writeScriptConversion(input: {
     if (written.ok) {
       // 改行の混ざった原稿は、開いたままディスクへ書いている。画面を最新にする
       await reloadOpenDocumentAfterWrite(filePath, work);
-      return { ok: true, saved: true, ...kept };
+      return { ok: true, saved: true, via: "disk", ...kept };
     }
     logFailure("台本の書式への変換", { 話: name, 詳細: `${written.reason} ${written.detail ?? ""}` });
     return { ok: false, ...kept, message: describeWriteFailure(name, written.reason, written.detail, stale) };
@@ -220,10 +235,10 @@ async function applyToDocument(
     return { ok: false, message: `開いている「${name}」へ書けませんでした。原稿を開き直してから、もう一度押してください。` };
   }
   try {
-    return { ok: true, saved: await document.save() };
+    return { ok: true, saved: await document.save(), via: "document" };
   } catch (error) {
     logFailure("台本の書式への変換の保存", { 話: name, 詳細: messageOf(error) });
-    return { ok: true, saved: false };
+    return { ok: true, saved: false, via: "document" };
   }
 }
 

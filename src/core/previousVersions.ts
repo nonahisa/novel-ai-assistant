@@ -15,9 +15,48 @@ import { pad2 } from "./pad2";
  */
 export const PREVIOUS_VERSIONS_DIR = "以前のバージョン";
 
-/** 作品フォルダーからの相対の道が、「以前のバージョン」の中か（または、そのフォルダーそのものか） */
+/** 写しを置く場所（作品フォルダーの直下）。**置く側も、走査から外す側もこれで決める** */
+export function previousVersionsFolder(workFolder: string): string {
+  return path.join(workFolder, PREVIOUS_VERSIONS_DIR);
+}
+
+/** 名前が「以前のバージョン」か。Mac は濁点を分けた字（NFD）で返すことがあるので、組んでから比べる */
+function isFolderName(name: string): boolean {
+  return name.normalize("NFC") === PREVIOUS_VERSIONS_DIR;
+}
+
+/**
+ * そのフォルダーが、作品の「以前のバージョン」か。
+ *
+ * **作品フォルダーの直下だけ。** 深い所の同じ名前のフォルダーは作者の章でありうるので、
+ * 名前だけで外すと、その中の話が一覧から黙って消える。
+ */
+export function isPreviousVersionsFolder(workFolder: string, folderPath: string): boolean {
+  return (
+    isFolderName(path.basename(folderPath)) &&
+    path.normalizeForComparison(path.dirname(folderPath)) ===
+      path.normalizeForComparison(path.dirname(previousVersionsFolder(workFolder)))
+  );
+}
+
+/** **作品フォルダーからの相対の道**が、「以前のバージョン」の中か（または、そのフォルダーそのものか） */
 export function isPreviousVersionsPath(relative: string): boolean {
-  return relative.split(/[\\/]+/).includes(PREVIOUS_VERSIONS_DIR);
+  return isFolderName(relative.split(/[\\/]+/)[0] ?? "");
+}
+
+/** 下の `previousVersionFileNames` が作る名前の形 */
+const COPY_NAME = /（変換前 \d{4}-\d{2}-\d{2} \d{4}(?: \d+)?）\.[^.]+$/;
+
+/**
+ * 道の根が作品フォルダーとは限らない所で、写しのファイルを見分ける（同期で変わったファイルの件数。
+ * git の返す道は置き場の根からなので、書庫では作品の名前が頭に付く）。
+ *
+ * 根が分からないので、フォルダーの名前と**写しの名前の形の両方**で決める。作者の章フォルダーの
+ * 話は名前の形が違うので、外れない。
+ */
+export function isPreviousVersionCopy(relative: string): boolean {
+  const segments = relative.normalize("NFC").split(/[\\/]+/);
+  return isFolderName(segments[segments.length - 2] ?? "") && COPY_NAME.test(segments[segments.length - 1]);
 }
 
 /** 同じ分に何度も変換したときに試す名前の数。これを超えたら写しを諦める（原稿も書き換えない） */

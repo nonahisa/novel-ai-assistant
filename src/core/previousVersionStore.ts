@@ -3,7 +3,11 @@ import * as path from "./paths";
 import { AtomicWriteFileError, atomicWriteFile } from "./atomicWrite";
 import { pathExists } from "./fileSystem";
 import { hashBytes } from "./hash";
-import { PREVIOUS_VERSIONS_DIR, previousVersionFileNames } from "./previousVersions";
+import {
+  PREVIOUS_VERSIONS_DIR,
+  previousVersionFileNames,
+  previousVersionsFolder,
+} from "./previousVersions";
 
 export type PreviousVersionResult =
   | { ok: true; filePath: string }
@@ -27,7 +31,7 @@ export async function keepPreviousVersion(input: {
   bytes: Uint8Array;
   at: Date;
 }): Promise<PreviousVersionResult> {
-  const folder = path.join(input.workFolder, PREVIOUS_VERSIONS_DIR);
+  const folder = previousVersionsFolder(input.workFolder);
   try {
     await vscode.workspace.fs.createDirectory(path.toUri(folder));
   } catch (error) {

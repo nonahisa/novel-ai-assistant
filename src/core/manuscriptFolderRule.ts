@@ -4,7 +4,7 @@ import { AI_INSTRUCTION_TARGETS } from "./aiInstructions";
 import { SYNOPSIS_FILE } from "./synopsisDoc";
 import { TARGET_SHEET_FILE } from "./targetSheetDoc";
 import { isConflictSideFile } from "./conflictFile";
-import { PREVIOUS_VERSIONS_DIR } from "./previousVersions";
+import { isPreviousVersionsFolder } from "./previousVersions";
 
 /**
  * 本文の置き場の決め方と、何を原稿として拾うか（`vscode` を使わない部分）。
@@ -130,7 +130,7 @@ function* manuscriptDirSteps(p: ManuscriptPaths): Steps<string> {
   // 本文フォルダーを作品の根にした形（`manuscriptDir: "."`）。選ぶものが無い
   if (sameFolder(p.manuscript, p.root)) return p.manuscript;
 
-  const accept = acceptManuscriptEntry(p.settings);
+  const accept = acceptManuscriptEntry(p.settings, p.root);
   if (yield* containsManuscript(p.manuscript, accept, () => true)) {
     return p.manuscript;
   }
@@ -219,8 +219,6 @@ const SKIP_DIRS = new Set([
   // 「設定」という名前のフォルダーが残っていても、これまで数えていなかった
   // （外すのをやめると、その作品の話数が増える）
   "設定",
-  // 台本の書式へ変換する前の写し（設計書6.70.4）。名前から話数が読めるので、拾うと同じ話が2つになる
-  PREVIOUS_VERSIONS_DIR,
 ]);
 
 /**
@@ -231,11 +229,14 @@ const SKIP_DIRS = new Set([
  * 別の名前にした作品では人物・世界観・メモの .md がすべて話に数えられた
  * （ノートPCの実機確認、2026-09-23）。
  */
-export function acceptManuscriptEntry(settingsDir: string): ManuscriptAccept {
+export function acceptManuscriptEntry(settingsDir: string, workFolder: string): ManuscriptAccept {
   const settingsKey = path.normalizeForComparison(settingsDir);
   return (name, kind, fullPath) => {
     if (kind === "directory") {
       if (SKIP_DIRS.has(name)) return false;
+      // 台本の書式へ変換する前の写し（設計書6.70.4。作品フォルダーの直下だけ）。名前から話数が
+      // 読めるので、拾うと同じ話が2つになる
+      if (isPreviousVersionsFolder(workFolder, fullPath)) return false;
       return path.normalizeForComparison(fullPath) !== settingsKey;
     }
     // 競合を「両方を残す」で解決したときの退避ファイルは原稿ではない。

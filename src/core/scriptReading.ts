@@ -71,12 +71,15 @@ const CUE_WORD =
   "(?:ＳＥ|SE|Ｍ|M|ＢＧＭ|BGM|Ｆ・Ｉ|Ｆ・Ｏ|F\\.I|F\\.O|Ｏ・Ｌ|O\\.L|インサート|字幕|テロップ)";
 const CUE_HEAD = new RegExp(`^${CUE_WORD}(?=[\\s\\u3000（(「：:]|$)`);
 const CUE_BATSU = /^×[\s　]*×[\s　]*×/;
+/** `ＳＥ：「ゴロゴロ」`。順5の形（役名「ＳＥ：」の台詞）にも当たるので、先に音・転換と決める */
+const CUE_COLON = new RegExp(`^${CUE_WORD}[：:]`);
 
 const RE = {
   memo: /^(\/\/|／／)/,
   // ○ と見分けにくい字（〇 U+3007 は順3で柱の確かな形として拾っている）
   hashiraLookalike: /^[◯◎●⚪⭕]/,
-  halfIndent: /^[ \t]+\S/,
+  // 半角の空白で始まる字下げ（後ろに全角の空白が続くものも）
+  halfIndent: /^[ \t][\s　]*\S/,
   serifuHead: /^([^\s「」]{1,12})「/,
   // 役名の側に地の文らしさがある（読点・句点、または助詞で終わる）
   roleLooksProse: /[、。]|[はがもをにでと]$/,
@@ -84,9 +87,10 @@ const RE = {
   timeParen: new RegExp(`^(.{1,30})[（(](?:${TIME_WORDS})[）)]\\s*$`),
   // `駅前・夜` のように、時間の語で終わる形だけ（`太郎・花子` は拾わない）
   timeTail: new RegExp(`^[^「」、。]{1,30}・(?:${TIME_WORDS})\\s*$`),
-  // 行ぜんたいが1組のかっこ（`（太郎、立つ）`）
-  wholeParen: /^[（(][^（）()「」]+[）)]$/,
-  // `太郎：「行こう」`。「：」と「「」が並ぶので、名前が作品の人物にいなくても台詞と読める
+  // 行ぜんたいが1組のかっこで、中が動きの文（読点か句点がある。`（太郎、立つ）`）。
+  // `（1）`・`（了）`・`（つづく）` のような短い札と、`（メモ：…）` は拾わない
+  parenAction: /^[（(](?=[^）)]*[、。])[^（）()「」：:]+[）)]$/,
+  // `太郎：「行こう」`。`題名：「…」`・`注意：「…」` と同じ形なので、作品の人物の名前のときだけ
   colonQuote: /^([^\s「」：:、。]{1,12})[：:][ \t　]*(「.*)$/,
   // `太郎　「行こう」`。空白だけでは地の文もありうるので、作品の人物の名前のときだけ
   spacedQuote: /^([^\s「」：:、。]{1,12})[ \t　]+(「.*)$/,
@@ -121,6 +125,21 @@ function roleLooksLikeProse(role: string): boolean {
   return RE.roleLooksProse.test(role.replace(/[（(][^）)]*[）)]$/, ""));
 }
 
+/** 「名前：」の形だが、作品の人物にも本文の確かな役名にもいない（順9'） */
+function unknownName(): ScriptLineReading {
+  return {
+    kind: "unsure",
+    confidence: "unsure",
+    rule: 9,
+    reason: "「名前：」の形だが、作品の人物にいない名前",
+  };
+}
+
+/** 半角の空白で始まる字下げを外す。続く全角の空白も外す（残すと、全角の字下げが二重になる） */
+function stripHalfIndent(line: string): string {
+  return line.replace(/^[\s　]+/, "");
+}
+
 /**
  * 役名と「「」のあいだに「：」や空白がある台詞（順9）。`太郎：「行こう」` は、役名を「太郎：」と
  * 読めば確かな台詞の形（順5）にも当たるので、**順3〜5より先に見る**。
@@ -138,7 +157,7 @@ function readJointedQuote(line: string, ctx: ScriptReadContext): ScriptLineReadi
   const role = normalizeScriptRole(found[1]);
   // 音・転換の語（`ＳＥ：「…」`）は順8に任せる。「」のあとに地の文が続く行は決めない
   if (isScriptCueText(line)) return undefined;
-  if (!colon && !ctx.roles.has(role)) return undefined;
+  if (!ctx.roles.has(role)) return colon ? unknownName() : undefined;
   if (RE.tailAfterQuote.test(line)) {
     return {
       kind: "unsure",
@@ -148,6 +167,11 @@ function readJointedQuote(line: string, ctx: ScriptReadContext): ScriptLineReadi
     };
   }
   return { kind: "serifu", confidence: "candidate", rule: 9, role, rewritten: found[1] + found[2] };
+}
+
+/** 音・転換（順8）の候補。頭に全角の字下げを付ける */
+function cueCandidate(line: string): ScriptLineReading {
+  return { kind: "togaki", confidence: "candidate", rule: 8, rewritten: "　" + line, cue: true };
 }
 
 /**
@@ -171,6 +195,7 @@ export function readScriptLine(
 
   const jointed = readJointedQuote(line, ctx);
   if (jointed) return jointed;
+  if (CUE_COLON.test(line)) return cueCandidate(line);
 
   // 3〜5. 確かな形。今の画面と紙の判定（scriptLines.ts）に任せる
   const sure = classifyScriptLine(line);
@@ -217,14 +242,26 @@ export function readScriptLine(
   }
   // 7. 半角空白の字下げ
   if (RE.halfIndent.test(line)) {
-    const body = line.replace(/^[ \t]+/, "");
+    const body = stripHalfIndent(line);
+    // 全角の空白がまじる字下げは、ト書きのつもりで下げた行（全角1つにそろえる）
+    const meantTogaki = line.slice(0, line.length - body.length).includes("　");
+    if (body.startsWith("●") && !meantTogaki) {
+      return {
+        kind: "unsure",
+        confidence: "unsure",
+        rule: 7,
+        reason: "字下げした「●」。柱か箇条書きか決められない",
+      };
+    }
     // 字下げを外せば柱・台詞と読める行は、ト書きにしない（字下げをそろえて書いただけの台本）。
     // かっこの時間の語など弱い手がかり（順11）は、字下げのあるト書きのほうを採る
     const inner = readScriptLine(body, ctx);
     const strong = inner.confidence === "sure" || inner.rule === 6 || inner.rule === 9;
-    if (strong && (inner.kind === "hashira" || inner.kind === "serifu" || inner.kind === "togaki")) {
+    if (!meantTogaki && strong && (inner.kind === "hashira" || inner.kind === "serifu" || inner.kind === "togaki")) {
       return { ...inner, confidence: "candidate", rule: 7, rewritten: inner.rewritten ?? body };
     }
+    // 字下げした `題名：「…」`・`注意：…` も、ト書きにせず迷いのまま（順9'）
+    if (!meantTogaki && inner.kind === "unsure" && inner.rule === 9) return inner;
     const reading: ScriptLineReading = {
       kind: "togaki",
       confidence: "candidate",
@@ -235,15 +272,7 @@ export function readScriptLine(
     return reading;
   }
   // 8. 音・転換
-  if (isScriptCueText(line)) {
-    return {
-      kind: "togaki",
-      confidence: "candidate",
-      rule: 8,
-      rewritten: "　" + line,
-      cue: true,
-    };
-  }
+  if (isScriptCueText(line)) return cueCandidate(line);
   // 9. 名前：本文
   const colon = RE.colonLine.exec(line);
   if (colon) {
@@ -257,12 +286,7 @@ export function readScriptLine(
         rewritten: `${role}「${colon[2]}」`,
       };
     }
-    return {
-      kind: "unsure",
-      confidence: "unsure",
-      rule: 9,
-      reason: "「名前：」の形だが、作品の人物にいない名前",
-    };
+    return unknownName();
   }
   // 10. 役名の無い「
   if (line.startsWith("「")) {
@@ -292,8 +316,8 @@ export function readScriptLine(
       reason: `役名が${SCRIPT_ROLE_MAX + 1}字以上の台詞の形`,
     };
   }
-  // 13. 字下げの無い地の文（行ぜんたいが1組のかっこのものも）
-  if ((!line.includes("「") && line.endsWith("。")) || RE.wholeParen.test(line)) {
+  // 13. 字下げの無い地の文（行ぜんたいが1組のかっこの、動きの文も）
+  if ((!line.includes("「") && line.endsWith("。")) || RE.parenAction.test(line)) {
     return {
       kind: "togaki",
       confidence: "candidate",
@@ -336,7 +360,9 @@ export function readScriptText(
   const empty: ReadonlySet<string> = new Set();
   for (const line of rawLines) {
     const r = readScriptLine(line, { roles: empty });
-    if (r.kind === "serifu" && r.confidence === "sure" && r.role) {
+    // 字下げしただけの確かな台詞（順7。役名の一覧を渡していないので、外せば順5の形のものだけ）も
+    // 数える。数えないと、字下げを外したあとで読み直したときに役名が増えて、答えが変わる
+    if (r.kind === "serifu" && (r.confidence === "sure" || r.rule === 7) && r.role) {
       if (!known.has(r.role)) {
         known.add(r.role);
         order.push(r.role);
@@ -408,7 +434,7 @@ function stripHead(line: string): string {
   if (role && readScriptLine(line, { roles: new Set() }).kind === "serifu") {
     return line.slice(role[1].length);
   }
-  if (RE.halfIndent.test(line)) return line.replace(/^[ \t]+/, "");
+  if (RE.halfIndent.test(line)) return stripHalfIndent(line);
   return line;
 }
 

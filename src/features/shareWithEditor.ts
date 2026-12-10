@@ -1385,7 +1385,7 @@ async function listRootManuscripts(
   root: string,
   settings: string
 ): Promise<string[]> {
-  const accept = acceptManuscriptEntry(settings);
+  const accept = acceptManuscriptEntry(settings, root);
   const result: string[] = [];
   const walk = async (current: string, depth: number): Promise<void> => {
     if (depth > MANUSCRIPT_TREE_DEPTH) return;

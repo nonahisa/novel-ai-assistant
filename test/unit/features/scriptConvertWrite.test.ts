@@ -78,7 +78,7 @@ describe("閉じている原稿", () => {
     disk.write(FILE, BEFORE);
     const original = rawOf(FILE)!.slice();
     const result = await convert(await shownNow(), true);
-    expect(result).toEqual({ ok: true, saved: true, keptPath: COPY });
+    expect(result).toEqual({ ok: true, saved: true, via: "disk", keptPath: COPY });
     expect(disk.read(FILE)).toBe(AFTER);
     expect(rawOf(COPY)).toEqual(original);
   });
@@ -106,7 +106,7 @@ describe("閉じている原稿", () => {
   test("「そのまま上書き」では写しを作らない", async () => {
     disk.write(FILE, BEFORE);
     const result = await convert(await shownNow(), false);
-    expect(result).toEqual({ ok: true, saved: true });
+    expect(result).toEqual({ ok: true, saved: true, via: "disk" });
     expect(filesNow()).toEqual([Uri.file(FILE).fsPath]);
   });
 
@@ -174,7 +174,7 @@ describe("開いている原稿", () => {
     disk.write(FILE, BEFORE);
     const open = openFakeDocument(disk, FILE, BEFORE);
     const result = await convert(await shownNow(), true);
-    expect(result).toEqual({ ok: true, saved: true, keptPath: COPY });
+    expect(result).toEqual({ ok: true, saved: true, via: "document", keptPath: COPY });
     expect(open.applied).toEqual(["○駅前", `${ZS}二人、歩く。`]);
     expect(open.save).toHaveBeenCalledTimes(1);
     expect(disk.read(FILE)).toBe(AFTER);
@@ -254,11 +254,43 @@ describe("開いている原稿", () => {
     expect(disk.read(COPY)).toBe(BEFORE);
   });
 
+  test("未保存の字があるあいだにファイルの側が変わったら、書かずに作り直しを勧める", async () => {
+    disk.write(FILE, BEFORE);
+    const open = openFakeDocument(disk, FILE, `${BEFORE}打ちかけ。\r\n`, { dirty: true });
+    const shown = await shownNow();
+    const synced = `${BEFORE}別の機械で足した大事な行。\r\n`;
+    disk.write(FILE, synced);
+    const result = await convert(shown, true);
+    expect(result.ok).toBe(false);
+    expect((result as { message: string }).message).toContain("もう一度");
+    expect(disk.read(FILE)).toBe(synced);
+    expect(open.applied).toEqual([]);
+    expect(rawOf(COPY)).toBeUndefined();
+  });
+
+  test("自動保存で見せた中身がファイルに入っただけなら止めない（そのあと未保存の印が付いていても）", async () => {
+    disk.write(FILE, "◯駅前\r\n");
+    const open = openFakeDocument(disk, FILE, BEFORE, { dirty: true });
+    const shown = await shownNow();
+    await open.save();
+    open.dirty = true;
+    expect(await convert(shown, true)).toMatchObject({ ok: true, saved: true });
+    expect(disk.read(FILE)).toBe(AFTER);
+  });
+
+  test("見せたあとに原稿を閉じたら、ディスクへ書いたと返す（Ctrl+Z では戻らない）", async () => {
+    disk.write(FILE, BEFORE);
+    openFakeDocument(disk, FILE, BEFORE);
+    const shown = await shownNow();
+    workspace.textDocuments.length = 0;
+    expect(await convert(shown, false)).toMatchObject({ ok: true, via: "disk" });
+  });
+
   test("保存できなければ、書けたが保存できていないと返す", async () => {
     disk.write(FILE, BEFORE);
     const open = openFakeDocument(disk, FILE, BEFORE);
     open.save.mockResolvedValue(false);
-    expect(await convert(await shownNow(), false)).toEqual({ ok: true, saved: false });
+    expect(await convert(await shownNow(), false)).toEqual({ ok: true, saved: false, via: "document" });
     expect(open.text).toBe(AFTER);
   });
 

@@ -31,14 +31,14 @@ describe("原稿を壊さない", () => {
 
   it("直した行は行番号・前・後を、迷った行は行番号・理由を返す", () => {
     const result = convertScriptText(
-      ["太郎「やあ」", "太郎：行こう", "「だれ」", "◯駅前"].join("\n")
+      ["◯駅前", "太郎「やあ」", "太郎：行こう", "「だれ」"].join("\n")
     );
     expect(result.changed).toEqual([
-      { line: 2, before: "太郎：行こう", after: "太郎「行こう」" },
-      { line: 4, before: "◯駅前", after: "○駅前" },
+      { line: 1, before: "◯駅前", after: "○駅前" },
+      { line: 3, before: "太郎：行こう", after: "太郎「行こう」" },
     ]);
     expect(result.unsure).toEqual([
-      { line: 3, text: "「だれ」", reason: "役名の無い「」。誰の台詞か決められない" },
+      { line: 4, text: "「だれ」", reason: "役名の無い「」。誰の台詞か決められない" },
     ]);
   });
 
@@ -95,12 +95,100 @@ describe("原稿を壊さない", () => {
     expect(convertScriptText(text).changed).toEqual([]);
   });
 
+  describe("頭の欄のある原稿（投稿サイトの形式）", () => {
+    const withHeader = (title: string, body: string): string =>
+      `【タイトル】\n${title}\n\n【公開状態】\n公開済\n\n【文字数】\n120文字\n\n【本文】\n${body}\n\n【後書き】\n読んでくれてありがとう。\n`;
+
+    it("本文だけを直し、題・欄・後書きは1字も変えない（迷いにも数えない）", () => {
+      for (const title of ["シーン1", "駅前・夜", "帰ろう。", "（終）", "太郎：帰る"]) {
+        const result = convertScriptText(withHeader(title, "◯駅前\n「だれ」\n二人、歩く。"), { roles: ["太郎"] });
+        expect(result.text, title).toBe(withHeader(title, `○駅前\n「だれ」\n${ZS}二人、歩く。`));
+        expect(result.unsure.map((entry) => entry.text), title).toEqual(["「だれ」"]);
+      }
+    });
+
+    it("行番号はファイルの行のまま。改行が CRLF でも同じ", () => {
+      const text = withHeader("シーン1", "◯駅前").replace(/\n/g, "\r\n");
+      const line = text.split("\r\n").indexOf("◯駅前") + 1;
+      expect(convertScriptText(text).changed).toEqual([{ line, before: "◯駅前", after: "○駅前" }]);
+    });
+
+    it("本文が空でも、後ろの欄に触らない", () => {
+      const text = "【タイトル】\nシーン1\n\n【本文】\n【後書き】\n読んでくれてありがとう。\n";
+      expect(convertScriptText(text)).toEqual({ text, changed: [], unsure: [] });
+    });
+  });
+
+  it("「名前：「…」」は、作品の人物か本文の確かな役名のときだけ直す（題名・注意などの見出しに触らない）", () => {
+    const text = ["○駅前", "題名：「ふくろう堂の夜」", "注意：「ここは直す」", "title: 「夜」", "  題名：「夜」", "太郎：「行こう」", "花子「うん」", "花子：「待って」"].join("\n");
+    const result = convertScriptText(text, { roles: ["太郎"] });
+    expect(result.changed.map((entry) => entry.after)).toEqual(["太郎「行こう」", "花子「待って」"]);
+    expect(result.unsure.map((entry) => entry.line)).toEqual([2, 3, 4, 5]);
+  });
+
+  describe("複数行の台詞", () => {
+    const REASON = "前の「」が閉じていない。台詞の続きかもしれない";
+
+    it("閉じるまでの行は直さず、理由を付けて迷いにする。閉じたあとはいつもどおり", () => {
+      const text = ["○駅前", "太郎「長い台詞だ。", "まだ続く。", "花子：って言ってた", "夜）", "これで終わり」", "二人、歩く。"].join("\n");
+      const result = convertScriptText(text, { roles: ["太郎", "花子"] });
+      expect(result.changed).toEqual([{ line: 7, before: "二人、歩く。", after: `${ZS}二人、歩く。` }]);
+      expect(result.unsure.map((entry) => [entry.line, entry.reason])).toEqual([3, 4, 5, 6].map((line) => [line, REASON]));
+    });
+
+    it("「太郎：「一行目」の頭の行は直し、続きは直さない", () => {
+      const result = convertScriptText("○駅前\n太郎：「一行目\n二行目。\n終わり。」\n二人、歩く。", { roles: ["太郎"] });
+      expect(result.text).toBe(`○駅前\n太郎「一行目\n二行目。\n終わり。」\n${ZS}二人、歩く。`);
+    });
+
+    it("閉じ忘れても、空行・確かな柱・役名つきの台詞で切る（後ろが全部迷いにならない）", () => {
+      for (const cut of ["", "○公園", "◯公園", "花子「うん」", "花子：「うん」", "  花子「うん」"]) {
+        const result = convertScriptText(["○駅前", "太郎「閉じ忘れ", cut, "二人、歩く。"].join("\n"), { roles: ["太郎", "花子"] });
+        expect(result.text.split("\n")[3], cut).toBe(`${ZS}二人、歩く。`);
+        expect(result.unsure, cut).toEqual([]);
+      }
+    });
+
+    it("続きの中の字下げした行は、確かなト書きのまま（迷いに数えない）", () => {
+      const text = `○駅前\n太郎「閉じ忘れ\n${ZS}太郎、立つ。\n花子「うん」`;
+      expect(convertScriptText(text)).toEqual({ text, changed: [], unsure: [] });
+    });
+  });
+
+  it("最初の柱より前の「名前：」は人物の表かもしれないので直さない。柱の無い原稿では今までどおり", () => {
+    const table = ["登場人物", "太郎：高校生。17歳", "花子（17）：太郎の幼なじみ", "", "◯駅前", "太郎：行こう"];
+    const result = convertScriptText(table.join("\n"), { roles: ["太郎", "花子"] });
+    expect(result.changed.map((entry) => entry.line)).toEqual([5, 6]);
+    expect(result.unsure.map((entry) => entry.line)).toEqual([1, 2, 3]);
+    expect(convertScriptText("太郎：行こう\n花子：待って", { roles: ["太郎", "花子"] }).changed).toHaveLength(2);
+  });
+
+  it("音・転換の語に「：「」が続く行は、台詞でなく音・転換に読む", () => {
+    expect(convertScriptText("ＳＥ：「ゴロゴロ」\n字幕：「十年後」\nSE：雷「ゴロゴロ」").text).toBe(
+      `${ZS}ＳＥ：「ゴロゴロ」\n${ZS}字幕：「十年後」\n${ZS}SE：雷「ゴロゴロ」`
+    );
+  });
+
+  it("かっこだけの短い行（番号・了・つづく）と、字下げした●に触らない", () => {
+    const text = ["（1）", "（了）", "（つづく）", "（終）", "(memo)", "（太郎のメモ：ここは削る）", "  ●買い物", "\t●メモ"].join("\n");
+    const result = convertScriptText(text);
+    expect(result.changed).toEqual([]);
+    expect(result.unsure).toHaveLength(8);
+    // 動きの文（読点・句点のあるもの）は、今までどおりト書き
+    expect(convertScriptText("（太郎、立つ）\n（太郎が立つ。）").changed).toHaveLength(2);
+  });
+
+  it("半角と全角の空白が重なった字下げは、全角1つにそろえる（空白を重ねない）", () => {
+    expect(convertScriptText(`  ${ZS}二重の字下げ。`).text).toBe(`${ZS}二重の字下げ。`);
+    expect(convertScriptText(` ${ZS} 太郎「行こう」`, { roles: ["太郎"] }).text).toBe(`${ZS}太郎「行こう」`);
+  });
+
   it("設定資料の人物の名前を渡すと「名前：」が直る", () => {
     expect(convertScriptText("太郎：行こう").changed).toEqual([]);
     expect(convertScriptText("太郎：行こう", { roles: ["太郎"] }).text).toBe("太郎「行こう」");
   });
 
-  it("2度かけて変わらない（見本と、行の部品をでたらめに組んだ500本）", () => {
+  it("2度かけて変わらない（見本と、行の部品をでたらめに組んだ3000本）", () => {
     const check = (text: string, roles: string[]): void => {
       const once = convertScriptText(text, { roles });
       const twice = convertScriptText(once.text, { roles });
@@ -111,18 +199,19 @@ describe("原稿を壊さない", () => {
     };
     check(SCRIPT_SAMPLE.map(([line]) => line).join("\n"), []);
 
-    // 種を決めた乱数（毎回同じ500本で確かめる）
+    // 種を決めた乱数（毎回同じ3000本で確かめる）
     let seed = 20261210;
     const next = (max: number): number => {
       seed = (seed * 1103515245 + 12345) % 2147483648;
       return Math.floor((seed / 2147483648) * max);
     };
     const heads = ["", " ", "  ", "\t", ZS, "○", "〇", "◯", "●", "//", "SE ", "ＳＥ" + ZS, "Ｍ", "シーン1", "#2 ", "×　×　×"];
-    const names = ["太郎", "太郎の声", "太郎（小声）", "みなと", "{千尋|ちひろ}", "注意", "とても長い名前の登場人物さん", ""];
-    const joints = ["：", ":", ": ", "「", "、", "は「", "（", ""];
+    // 「花代」は人物の一覧に無い名前。「花代：「…」」と「花代：…」と「  花代「…」」が同じ原稿に並ぶ
+    const names = ["太郎", "太郎の声", "太郎（小声）", "みなと", "花代", "花代", "{千尋|ちひろ}", "注意", "とても長い名前の登場人物さん", ""];
+    const joints = ["：", ":", ": ", "：　", "：「", "「", "、", "は「", "（", ""];
     const bodies = ["行こう", "行こう」", "「行こう」", "駅前（夜）", "歩く。", "", "ね。　うん", "夜）"];
     const pick = (list: readonly string[]): string => list[next(list.length)];
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < 3000; i++) {
       const eols = ["\n", "\r\n", "\r"];
       let text = "";
       const count = 1 + next(8);

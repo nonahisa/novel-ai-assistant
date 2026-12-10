@@ -5,6 +5,9 @@
  * 候補の行だけを書き直した行（`rewritten`）に替える。判定を写すと、画面の組み（脚本の面）と
  * 変換の結果が食い違う日が来る。
  *
+ * ここで足すのは、**書き直すときだけの慎重さ**（直さずに迷いへ回す。決まりは増やさない）：
+ * 台詞の続きの行・最初の柱より前の「名前：」・本文の外の欄。画面の組みは変えない。
+ *
  * **確かな行と迷いの行は1字も変えない。** 迷った行は行番号と理由を返し、作者が自分で直す。
  * 行の数・順番・行ごとの改行の種類・末尾の改行も変えない。
  *
@@ -13,8 +16,9 @@
  */
 
 import { DEFAULT_MEMO_MARKERS, type MemoMarkers } from "./memoMarkers";
+import { episodeReadableRanges } from "./metadataParser";
 import { memoLineMask } from "./sceneMemo";
-import { readScriptText } from "./scriptReading";
+import { readScriptText, type ScriptLineReading } from "./scriptReading";
 
 export interface ScriptConvertedLine {
   /** 行番号（1始まり。作者に見せる番号） */
@@ -57,6 +61,86 @@ function splitKeepingEol(text: string): { bodies: string[]; eols: string[] } {
   return { bodies, eols };
 }
 
+/**
+ * 本文の外の行か（投稿サイトの形式の、頭の欄・題・前書き・後書き）。
+ *
+ * 切り方は読み上げと同じ `episodeReadableRanges` を通す（写しを作らない）。返る範囲の最後が本文。
+ * 頭の欄の無い原稿は全部が本文。題の「シーン1」や「駅前・夜」は柱の形に当たるので、外さないと
+ * 投稿の題まで書き換わる。
+ */
+function outsideBody(bodies: readonly string[]): boolean[] {
+  const ranges = episodeReadableRanges(bodies.join("\n"));
+  if (!ranges) return bodies.map(() => false);
+  const range = ranges[ranges.length - 1];
+  let at = 0;
+  return bodies.map((body) => {
+    const start = at;
+    at += body.length + 1;
+    return start < range.start || start >= range.end;
+  });
+}
+
+function countOf(text: string, char: string): number {
+  return text.split(char).length - 1;
+}
+
+/** 読みを迷いに替える（直さず、理由を見せる）。書き直した行は持たせない */
+function held(read: ScriptLineReading, reason: string): ScriptLineReading {
+  return { kind: "unsure", confidence: "unsure", rule: read.rule, reason };
+}
+
+/**
+ * 閉じていない「」の続きの行を、迷いにする。
+ *
+ * 台詞を何行にも分けて書いた原稿では、続きの行だけを見ると地の文（ト書き）や「名前：」に見え、
+ * 台詞の途中に字下げや「」が入る。**確かな行は変えないので、そのまま**（迷いにも数えない）。
+ * 「」の閉じ忘れで後ろ全部が迷いにならないよう、空行・柱・役名つきの台詞が来たら切る。
+ */
+function holdOpenQuotes(
+  bodies: readonly string[],
+  lines: readonly ScriptLineReading[]
+): ScriptLineReading[] {
+  let depth = 0;
+  return lines.map((read, index) => {
+    const body = bodies[index];
+    const quotes = countOf(body, "「") - countOf(body, "」");
+    // 役名のすぐ後ろに原稿の「「」がある台詞（「名前：本文」を包んで台詞にする行は、続きでありうる）
+    const named =
+      read.kind === "serifu" &&
+      (read.rewritten === undefined || countOf(read.rewritten, "「") === countOf(body, "「"));
+    const cut =
+      read.kind === "blank" ||
+      named ||
+      (read.kind === "hashira" && (read.confidence === "sure" || read.rule === 6 || read.rule === 7));
+    if (depth > 0 && !cut) {
+      depth = Math.max(0, depth + quotes);
+      return read.confidence === "sure"
+        ? read
+        : held(read, "前の「」が閉じていない。台詞の続きかもしれない");
+    }
+    // 台詞か、「「」のある迷いの行から始まる。ト書き・柱の中の「」は数えない
+    const opens = read.kind === "serifu" || read.kind === "unsure";
+    depth = opens ? Math.max(0, quotes) : 0;
+    return read;
+  });
+}
+
+/**
+ * 最初の柱より前の「名前：」を、迷いにする。台本の頭には人物の表（`太郎：高校生。17歳`）が
+ * 置かれることが多く、台詞と同じ形をしている。柱の無い原稿では手がかりが無いので、何もしない
+ */
+function holdCastTable(
+  bodies: readonly string[],
+  lines: readonly ScriptLineReading[]
+): ScriptLineReading[] {
+  const first = lines.findIndex((read) => read.kind === "hashira");
+  return lines.map((read, index) =>
+    index < first && read.confidence === "candidate" && read.kind === "serifu" && /^[^「」]*[：:]/.test(bodies[index])
+      ? held(read, "最初の柱より前の「名前：」。人物の表かもしれない")
+      : read
+  );
+}
+
 export function convertScriptText(
   text: string,
   options: ScriptConvertOptions = {}
@@ -65,30 +149,41 @@ export function convertScriptText(
   /*
     **付箋は、作品の印で先に外す。** 読み分けが知っている付箋は行の頭の「//」「／／」だけで、
     作品ごとに選べる印（%% など）・字下げした付箋・囲みの中の行は、ト書きの候補に読まれる。
-    空行にして渡す（行の番号を変えない。付箋の中の「太郎「…」」を役名の候補にもしない）
+    頭の欄・後書きも同じく外す。空行にして渡す（行の番号を変えない。付箋の中の「太郎「…」」を
+    役名の候補にもしない）
   */
   const memo = memoLineMask(bodies, options.memoMarkers ?? DEFAULT_MEMO_MARKERS);
-  const reading = readScriptText(
-    bodies.map((body, index) => (memo[index] ? "" : body)).join("\n"),
-    options.roles ?? []
-  );
+  const outside = outsideBody(bodies);
+  const skip = bodies.map((_, index) => memo[index] || outside[index]);
+  // 付箋は台詞の途中にも挟めるので、「」の続きを数えるときは飛ばす（空行とみなして切らない）
+  const kept = bodies.map((_, index) => index).filter((index) => !memo[index]);
+  const visible = bodies.map((body, index) => (skip[index] ? "" : body));
+  const read = readScriptText(visible.join("\n"), options.roles ?? []).lines;
+  const lines = [...read];
+  holdOpenQuotes(
+    kept.map((index) => visible[index]),
+    kept.map((index) => read[index])
+  ).forEach((entry, at) => {
+    lines[kept[at]] = entry;
+  });
+  const reading = holdCastTable(visible, lines);
 
   const changed: ScriptConvertedLine[] = [];
   const unsure: ScriptUnsureLine[] = [];
   let out = "";
   bodies.forEach((body, index) => {
-    const read = reading.lines[index];
+    const entry = reading[index];
     let next = body;
-    if (!memo[index]) {
+    if (!skip[index]) {
       if (
-        read.confidence === "candidate" &&
-        read.rewritten !== undefined &&
-        read.rewritten !== body
+        entry.confidence === "candidate" &&
+        entry.rewritten !== undefined &&
+        entry.rewritten !== body
       ) {
-        next = read.rewritten;
+        next = entry.rewritten;
         changed.push({ line: index + 1, before: body, after: next });
-      } else if (read.confidence === "unsure") {
-        unsure.push({ line: index + 1, text: body, reason: read.reason ?? "" });
+      } else if (entry.confidence === "unsure") {
+        unsure.push({ line: index + 1, text: body, reason: entry.reason ?? "" });
       }
     }
     out += next + eols[index];

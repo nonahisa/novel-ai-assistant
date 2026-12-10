@@ -98,6 +98,42 @@ describe("作品の走査（話の一覧・字数・検査・書き出しの元�
   });
 });
 
+describe("外すのは作品フォルダーの直下だけ", () => {
+  const CHAPTER = `本文/${PREVIOUS_VERSIONS_DIR}/第2話 帰り道.txt`;
+
+  test("本文フォルダーの中にある同じ名前の章フォルダーの話は、今までどおり見える", async () => {
+    put("本文/第1話 出会い.txt");
+    put(CHAPTER);
+    put(COPY_REL);
+    const found = await scanWork(work);
+    expect(found.episodes.map((entry) => entry.fileName)).toEqual(["第1話 出会い.txt", "第2話 帰り道.txt"]);
+    expect(await countEpisodeFiles(work.folderPath)).toBe(2);
+  });
+
+  test("ほかの見分けも、深い所の同じ名前のフォルダーは話とみなす", () => {
+    const settings = workPaths(work).settings;
+    expect(isEpisodeBodyRelPath(CHAPTER)).toBe(true);
+    expect(isBodyChangePath(CHAPTER)).toBe(true);
+    expect(isEpisodeFilePath(work.folderPath, settings, join(work.folderPath, ...CHAPTER.split("/")))).toBe(true);
+  });
+
+  test("同期の件数は、書庫の中の作品（置き場の根からの道）の写しも数えない", () => {
+    expect(isBodyChangePath(`台本/${COPY_REL}`)).toBe(false);
+    expect(isBodyChangePath(`台本/${CHAPTER}`)).toBe(true);
+  });
+
+  test("名前の字の組み方が違っても（Mac の NFD）同じフォルダーと見る", async () => {
+    const nfd = PREVIOUS_VERSIONS_DIR.normalize("NFD");
+    expect(nfd).not.toBe(PREVIOUS_VERSIONS_DIR);
+    put("第1話 出会い.txt");
+    put(`${nfd}/${COPY}`);
+    expect((await scanWork(work)).episodes).toHaveLength(1);
+    expect(isEpisodeBodyRelPath(`${nfd}/${COPY}`)).toBe(false);
+    expect(isBodyChangePath(`${nfd}/${COPY.normalize("NFD")}`)).toBe(false);
+    expect((await scanCollection(work.folderPath, () => false)).kind).toBe("single_work");
+  });
+});
+
 test("書庫の走査：写しのフォルダーを子の作品にしない・登録前の話数にも数えない", async () => {
   put("第1話 出会い.txt");
   put(COPY_REL);
