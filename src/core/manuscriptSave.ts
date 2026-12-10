@@ -201,6 +201,7 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
   // 待っている間に作者が続きを打つことがある。確かめるのは「頼まれたときの本文」
   const wanted = steps.text();
   const savedBefore = steps.savedCount();
+  const refused = (): SaveResult => fail("VS Code が保存できなかったと返しました");
   const done = (): SaveResult => ({
     type: "saveResult",
     seq,
@@ -223,6 +224,11 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
       if (steps.savedCount() !== savedBefore) break;
       await new Promise((resolve) => setTimeout(resolve, SAVE_RUNNING_STEP_MS));
     }
+    /*
+      書き終わりが来なかった＝走っていたのではなく、書けなかった（権限・外での変更との衝突）。
+      頼み直しても同じ失敗で、作者が閉じた本体の知らせをもう一度出すだけになる
+    */
+    if (steps.savedCount() === savedBefore) return refused();
     if (await steps.savedOnDisk(wanted)) return done();
     if ((await steps.save()) && !steps.isDirty()) return done();
     if (await steps.savedOnDisk(wanted)) return done();
@@ -231,7 +237,7 @@ export async function runSaveRequest(seq: number, steps: SaveSteps): Promise<Sav
       "保存の途中で失敗しました：" + (error instanceof Error ? error.message : String(error))
     );
   }
-  return fail("VS Code が保存できなかったと返しました");
+  return refused();
 }
 
 /** 操作ログの1行 */

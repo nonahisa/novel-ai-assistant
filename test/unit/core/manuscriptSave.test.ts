@@ -324,13 +324,27 @@ describe("未保存の印が、本体と食い違って下りている文書", (
     expect(asked).toBe(2);
   });
 
-  it("何度頼んでも保存できないときは、2回で止めて失敗を返す", async () => {
+  it("書き終わりの知らせが来ないなら、頼み直さずに失敗を返す（本体の失敗の知らせを出し直させない）", async () => {
     let asked = 0;
     const s = steps({
       save: async () => {
         asked += 1;
         return false;
       },
+    });
+    const result = await finish(runSaveRequest(2, s));
+    expect(result.ok).toBe(false);
+    expect(asked).toBe(1);
+  });
+
+  it("書き終わるたびに別の字が残るときも、2回で止めて失敗を返す", async () => {
+    let asked = 0;
+    const s = steps({
+      save: async () => {
+        asked += 1;
+        return false;
+      },
+      savedCount: () => asked,
     });
     const result = await finish(runSaveRequest(2, s));
     expect(result.ok).toBe(false);
