@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "./paths";
-import { atomicWriteFile } from "./atomicWrite";
+import { AtomicWriteFileError, atomicWriteFile } from "./atomicWrite";
 import { pathExists } from "./fileSystem";
 import { hashBytes } from "./hash";
 import { PREVIOUS_VERSIONS_DIR, previousVersionFileNames } from "./previousVersions";
@@ -40,8 +40,18 @@ export async function keepPreviousVersion(input: {
       if (await pathExists(target)) continue;
       await atomicWriteFile(target, input.bytes, { mode: "create" });
     } catch (error) {
-      // 確かめたあとで同じ名前ができていたら、次の番号で書く。ほかの失敗は理由を返す
-      if (await pathExists(target).catch(() => false)) continue;
+      /*
+        確かめたあとで同じ名前ができていたときだけ、次の番号で書く。**「ファイルが在るか」では
+        見分けない**——置いた直後に中身が変わった失敗（`ambiguous`）は自分の写しが在る形なので、
+        次の番号へ進むと、壊れた写しを番号の数だけ作り続ける
+      */
+      if (
+        error instanceof AtomicWriteFileError &&
+        error.kind === "path_conflict" &&
+        error.persistenceState === "not_saved"
+      ) {
+        continue;
+      }
       return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーへ書けませんでした（${messageOf(error)}）` };
     }
     try {

@@ -22,6 +22,9 @@ import { absPath } from "../support/osPath";
 import { Uri, workspace } from "../support/vscodeStub";
 
 const ZS = "　";
+// 目に見えない字・読めなかった字の印は、生で置かずに番号から作る（スキル shell-safety）
+const BOM = String.fromCharCode(0xfeff);
+const BROKEN = String.fromCharCode(0xfffd).repeat(2);
 const work: WorkEntry = {
   id: "w",
   title: "台本",
@@ -94,7 +97,7 @@ describe("閉じている原稿", () => {
     expect(iconv.decode(Buffer.from(rawOf(FILE)!), "shift_jis")).toBe(`○駅前\n${ZS}二人、歩く。`);
     expect(iconv.decode(Buffer.from(rawOf(COPY)!), "shift_jis")).toBe("◯駅前\n二人、歩く。");
 
-    disk.write(FILE, "﻿◯駅前\n");
+    disk.write(FILE, `${BOM}◯駅前\n`);
     await convert(await shownNow(), false);
     expect(disk.read(FILE)).toBe("○駅前\n"); // TextDecoder は BOM を外して読む
     expect([...rawOf(FILE)!.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
@@ -161,6 +164,8 @@ describe("以前のバージョンの写し", () => {
     const result = await convert(shown, true);
     expect(result.ok).toBe(false);
     expect(disk.read(FILE)).toBe(BEFORE);
+    // 番号を進めて書き直さない（進めると、壊れた写しを番号の数だけ作り続ける）
+    expect(filesNow().filter((key) => key.includes(PREVIOUS_VERSIONS_DIR))).toHaveLength(1);
   });
 });
 
@@ -198,6 +203,15 @@ describe("開いている原稿", () => {
     expect(result).toMatchObject({ ok: true, saved: true });
     expect(disk.read(COPY)).toBe(typed);
     expect(disk.read(FILE)).toBe(`${AFTER}${ZS}打ちかけ。\r\n`);
+  });
+
+  test("改行の混ざった原稿に未保存の字があっても、写しの打っていない行の改行は元のまま", async () => {
+    disk.write(FILE, "◯駅前\r\n太郎「やあ」\n");
+    // VS Code は開くときに改行を1種類へ揃える
+    openFakeDocument(disk, FILE, "◯駅前\r\n太郎「やあ」\r\n打ちかけ。", { dirty: true });
+    expect(await convert(await shownNow(), true)).toMatchObject({ ok: true, saved: true });
+    expect(disk.read(COPY)).toBe("◯駅前\r\n太郎「やあ」\n打ちかけ。");
+    expect(disk.read(FILE)).toBe(`○駅前\r\n太郎「やあ」\r\n${ZS}打ちかけ。`);
   });
 
   test("未保存の字を、元の文字コード（Shift_JIS）の写しに残す", async () => {
@@ -281,10 +295,10 @@ describe("始めに止める", () => {
 
   test("文字コードを読み違えて開いている原稿（保存すると化ける）", async () => {
     disk.files.set(Uri.file(FILE).fsPath, new Uint8Array(iconv.encode("◯駅前\n", "shift_jis")));
-    openFakeDocument(disk, FILE, "��\n", { dirty: false });
+    openFakeDocument(disk, FILE, `${BROKEN}\n`, { dirty: false });
     expect(await readScriptManuscript(FILE)).toMatchObject({ ok: false });
     workspace.textDocuments.length = 0;
-    openFakeDocument(disk, FILE, "��\n二人、歩く。\n", { dirty: true });
+    openFakeDocument(disk, FILE, `${BROKEN}\n二人、歩く。\n`, { dirty: true });
     expect(await readScriptManuscript(FILE)).toMatchObject({ ok: false });
   });
 });

@@ -5,19 +5,14 @@ import { logFailure, useLogFile } from "../core/logger";
 import { keepPreviousVersion } from "../core/previousVersionStore";
 import { PREVIOUS_VERSIONS_DIR } from "../core/previousVersions";
 import type { ScriptConversion } from "../core/scriptConvert";
-import {
-  describeUnencodable,
-  findUnencodableShiftJis,
-  substituteForShiftJis,
-} from "../core/sjisFallback";
+import { describeUnencodable } from "../core/sjisFallback";
 import { hasConflictMarkers } from "../core/textDecode";
-import { encodeTextFragment } from "../core/textEncodePreserving";
+import { encodePreservingFormat } from "../core/textEncodePreserving";
 import {
   bodyWriteRefusal,
   currentFileHash,
   decodeBytes,
   writeTextFilePreservingFormat,
-  type Encoding,
   type TextFileContent,
 } from "../core/textFile";
 import { UTF8_CONVERT_HINT, asSentence } from "../core/utf8ConvertHint";
@@ -235,35 +230,28 @@ async function applyToDocument(
 /**
  * 「以前のバージョン」へ写すバイト。**プレビューで見せた原稿**を写す。
  *
- * 未保存の字が無ければファイルのバイトそのまま。あれば、開いている中身を元の文字コードで書く
- * （改行は文書のもの）。Shift_JIS に無い字は、保存のときと同じ表で置き換える。表に無い字
- * （♡ など）は写せないので、写せなかったことにして原稿の書き換えも止める
+ * 未保存の字が無ければファイルのバイトそのまま。あれば、開いている中身を元の文字コード・改行で
+ * 書く（打っていない所は、ファイルのバイトがそのまま残る。VS Code は開くときに改行を1種類へ
+ * 揃えるので、文書の改行をそのまま書くと、混ざった原稿の写しが元と違ってしまう）。Shift_JIS に
+ * 無い字は、保存のときと同じ表で置き換える。表に無い字（♡ など）は写せないので、写せなかった
+ * ことにして原稿の書き換えも止める
  */
 export function previousBytesOf(
   manuscript: ScriptManuscript
 ): { ok: true; bytes: Uint8Array } | { ok: false; detail: string } {
-  const { document, bytes, content } = manuscript;
+  const { document, bytes, content, text } = manuscript;
   if (!document || !document.isDirty) return { ok: true, bytes };
-  return encodeWhole(document.getText(), content.encoding);
-}
-
-function encodeWhole(
-  text: string,
-  encoding: Encoding
-): { ok: true; bytes: Uint8Array } | { ok: false; detail: string } {
-  const body = encoding === "shift_jis" ? substituteForShiftJis(text).text : text;
-  const encoded = encodeTextFragment(body, encoding);
-  if (!encoded) {
-    return {
-      ok: false,
-      detail: `Shift_JIS で書けない字があります：${describeUnencodable(findUnencodableShiftJis(body))}。${UTF8_CONVERT_HINT}`,
-    };
-  }
-  if (encoding !== "utf8-bom") return { ok: true, bytes: encoded };
-  const withBom = new Uint8Array(encoded.length + 3);
-  withBom.set([0xef, 0xbb, 0xbf]);
-  withBom.set(encoded, 3);
-  return { ok: true, bytes: withBom };
+  const encoded = encodePreservingFormat(bytes, text, {
+    encoding: content.encoding,
+    eol: content.eol,
+    // 末尾の改行は、ファイルでなく見せた中身に合わせる（打ちかけで足した・消した改行も写す）
+    hasTrailingNewline: text.endsWith("\n"),
+  });
+  if (encoded.ok) return { ok: true, bytes: encoded.bytes };
+  return {
+    ok: false,
+    detail: `Shift_JIS で書けない字があります：${describeUnencodable(encoded.unencodable)}。${UTF8_CONVERT_HINT}`,
+  };
 }
 
 function describeWriteFailure(

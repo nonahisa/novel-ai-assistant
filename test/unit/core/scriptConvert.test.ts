@@ -244,6 +244,20 @@ describe("測り", () => {
     expect(measured).toEqual({ needed: 11, fixed: 11, missed: [], wrong: [], asked: 5, askExpected: 5 });
   });
 
+  it("助詞の字で終わる役名：1度目は直るが、直した行は読み直すと迷いになる（読み分けの順5'）", () => {
+    const names = ["みなと", "まこと", "はると", "あかね", "ゆうは"];
+    const once = convertScriptText(names.map((name) => `${name}：行こう`).join("\n"), { roles: names });
+    expect(once.changed).toHaveLength(names.length);
+    const twice = convertScriptText(once.text, { roles: names });
+    expect(twice.changed).toEqual([]);
+    expect(twice.unsure.map((entry) => entry.text)).toEqual([
+      "みなと「行こう」",
+      "まこと「行こう」",
+      "はると「行こう」",
+      "ゆうは「行こう」",
+    ]);
+  });
+
   /*
     見逃しと誤りは名指しで固定する。**読み分けの決まり（scriptReading.ts）を直したら、ここも直す**
     ——数だけを見張ると、1つ直って1つ壊れたときに気づけない
