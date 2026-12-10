@@ -81,6 +81,10 @@ import {
   type VerifyRejectReason,
 } from "../../prompts/contradictionVerify";
 import {
+  ALLOWED_FACT_CONTRADICTIONS_FILE,
+  parseAllowedFactContradictionSet,
+} from "../../models/allowedFactContradiction";
+import {
   McpToolError,
   SETTINGS_SUBDIRS,
   chapterLabelOf,
@@ -92,6 +96,7 @@ import {
   readBody,
   readSettingsRecords,
   selectChunks,
+  settingsDirOf,
 } from "./shared";
 import { ollamaGenerate } from "./ollama";
 import { askSampling } from "./sampling";
@@ -461,6 +466,8 @@ export type FactContradictionRunOutcome =
         rejectedFacts: number;
         rejectionNote: string;
         candidates: number;
+        /** 作者が「意図的」と登録してあったので、判定へ送らず出さなかった候補（設計書6.88.8） */
+        allowedSkipped: number;
         candidateNote: string;
         kept: number;
         verifyNote: string;
@@ -479,6 +486,26 @@ export type FactContradictionRunOutcome =
       };
       unreadableFiles: Array<{ filePath: string; reason: string }>;
     };
+
+/**
+ * 作者が［これは意図的］とした食い違いの指紋（容認リスト。設計書6.88.8）。
+ * 製品と同じファイルを同じ読み方で読む。**壊れていたら止める**——空として進めると、
+ * 作者が外した食い違いが黙って戻る
+ */
+function readAllowedFingerprints(folder: string): string[] {
+  try {
+    const settings = settingsDirOf(folder);
+    const file = settings && nodePath.join(settings, ALLOWED_FACT_CONTRADICTIONS_FILE);
+    // `readSettingsFile` は壊れた JSON も「無い」と同じ undefined で返すので、ここでは使わない
+    if (!file || !fs.existsSync(file)) return [];
+    const raw: unknown = JSON.parse(fs.readFileSync(file, "utf8"));
+    return parseAllowedFactContradictionSet(raw).entries.map((entry) => entry.fingerprint);
+  } catch (error) {
+    throw new McpToolError(
+      `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を読めませんでした: ${describeError(error)}`
+    );
+  }
+}
 
 export async function factContradictionRun(
   input: FactContradictionRunInput
@@ -501,6 +528,8 @@ export async function factContradictionRun(
   }
 
   const context = loadFactWork(input);
+  // AI を呼ぶ前に読む（壊れていたら、送る前に止める。製品と同じ）
+  const allowedFingerprints = readAllowedFingerprints(input.folder);
   const ask = askerOf(input);
 
   /* ── 第1段：本文から事実を抜く（P-37）───────────────── */
@@ -631,21 +660,20 @@ export async function factContradictionRun(
   for (const [id, place] of identity.scenePlaces) places.set(id, place);
   // 照合へ渡す本文の事実は、心の項目を付け替え・外したあとの写し（作者の判断⑥。製品と同じ）
   const matchFacts = [...identity.facts, ...context.recordFacts];
-  const candidates = filterAllowed(
-    findContradictionCandidates({
-      facts: matchFacts,
-      transitions: identity.transitions,
-      scenes: identity.scenes,
-      dwellings: identity.dwellings,
-      names: identity.names,
-      // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
-      afterlives: context.afterlives,
-      travelTimes: travel.travelTimes,
-      whereabouts: travel.whereabouts,
-    }),
-    // 容認リスト（6.88.8）の保存は第5段の残り。いまは何も抑えない
-    []
-  );
+  const found = findContradictionCandidates({
+    facts: matchFacts,
+    transitions: identity.transitions,
+    scenes: identity.scenes,
+    dwellings: identity.dwellings,
+    names: identity.names,
+    // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
+    afterlives: context.afterlives,
+    travelTimes: travel.travelTimes,
+    whereabouts: travel.whereabouts,
+  });
+  // 作者が［これは意図的］とした食い違いは、判定へ送らず出さない（設計書6.88.8。製品と同じ）
+  const candidates = filterAllowed(found, allowedFingerprints);
+  const allowedSkipped = found.length - candidates.length;
   const factById = new Map([...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact]));
   /** 内訳（`stages.death`）で人物を名前で出すための表 */
   const nameById = new Map(context.characters.map((character) => [character.id, character.name]));
@@ -750,6 +778,7 @@ export async function factContradictionRun(
         rightLineText,
         explanation: outcome.explanation,
         reassigned: identity.reassigned,
+        names: nameById,
       })
     );
   }
@@ -801,6 +830,7 @@ export async function factContradictionRun(
       rejectedFacts: rejected.length,
       rejectionNote,
       candidates: candidates.length,
+      allowedSkipped,
       candidateNote,
       kept,
       verifyNote,
@@ -829,6 +859,7 @@ export async function factContradictionRun(
       rejectedFacts: rejected.length,
       rejectionNote,
       candidates: candidates.length,
+      allowedSkipped,
       candidateNote,
       kept,
       verifyNote,

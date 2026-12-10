@@ -65,6 +65,12 @@ export interface ContradictionCandidate {
   left: string;
   /** 後側の事実の id */
   right: string;
+  /**
+   * 指紋に入れた両側の値（前側・後ろ側の順。並べ替える前）。容認リスト（6.88.8）へ
+   * 作者が読むための写しとして残す。**事実の側から引き直さない**——出来事から導いた
+   * 状態・場所の台帳の名前のように、事実の値と違うものが指紋に入っていることがある
+   */
+  values: readonly string[];
   confidence: CandidateConfidence;
   /** 容認リスト（6.88.8）の鍵。中身が同じなら何度走らせても同じ値になる */
   fingerprint: string;
@@ -1197,6 +1203,7 @@ function buildCandidate(draft: CandidateDraft): ContradictionCandidate {
     predicate: draft.predicate,
     left: draft.left,
     right: draft.right,
+    values: [...draft.values],
     confidence: draft.unknownOrder
       ? downgrade(draft.confidence)
       : draft.confidence,
