@@ -4048,6 +4048,17 @@ export async function activate(
     // シーンメモで見送ったものを、提案の一覧からも下げる（6.96.5）
     noteFindingDismissed: (work, findingId) =>
       proposalPanel.noteFindingDismissed(work, findingId),
+    // 事実の照合の［これは意図的］（設計書6.88.8）。提案パネルのボタンと同じ関数
+    markFindingIntentional: async (work, finding) =>
+      finding.fact
+        ? proposalPanel.markIntentional(work, {
+            fact: finding.fact,
+            filePath: finding.filePath,
+            line: finding.line,
+            excerpt: finding.original,
+            findingId: finding.id,
+          })
+        : { ok: false, reason: "この指摘は意図的として登録できません。" },
     // 読み間違いの見込みの行の［読みの辞書へ足す］（設計書6.42.5）。押したときだけ辞書へ足す
     addMisreadToDictionary: async (work, finding) =>
       (await import("./features/readingMisread.js")).addMisreadToDictionary(work, finding),

@@ -75,7 +75,14 @@ import { refreshSceneMemoFindings, SCENE_MEMO_VIEW_TYPE } from "./sceneMemoPanel
 import { OPEN_SCENE_MEMOS_COMMAND } from "../core/sceneMemo";
 import { isCommandAllowed } from "../core/editorMode";
 import type { Finding, FindingProducer, FindingStatus } from "../models/finding";
-import { FINDING_FIXED_BY_AUTHOR_NOTE } from "../models/finding";
+import { FINDING_FIXED_BY_AUTHOR_NOTE, FINDING_INTENTIONAL_NOTE } from "../models/finding";
+import {
+  ALLOWED_FACT_CONTRADICTIONS_FILE,
+  allowedFactContradictionSides,
+  allowedFactContradictionTitle,
+  type FactContradictionMark,
+} from "../models/allowedFactContradiction";
+import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
 // 「当てたもの」の行を、押した時点の本文で探し直す（作者の裁定 2026-10-04）
 import { locateAppliedFinding } from "../core/appliedFindings";
 // 作者が採った・退けたを、指摘を出したモデルごとに数える（設計書6.49.7）
@@ -249,17 +256,20 @@ function contradictionForView(
  *
  * - `text`：引いた文が本文から無くなった（保存のたびの照らし直しが決める。置き場に書かない）
  * - `author`：作者が［直した］を押した（作者の判断。置き場に判断の行を足す）
+ * - `intentional`：作者が［これは意図的］を押した（事実の照合。容認リストへ入れる。6.88.8）
  *
  * どちらも消さずに灰色で一覧の下へ寄せ、［元に戻す］と［再チェック］を添える。
  * 再チェックの解消（P-23）の `resolved` は印を持たないので、今までどおり一覧から外れる
  */
-export type FixedMark = "text" | "author";
+export type FixedMark = "text" | "author" | "intentional";
 
 export function fixedMarkOf(row: {
   status: string;
   fixedInText?: boolean;
   fixedByAuthor?: boolean;
+  intentional?: boolean;
 }): FixedMark | undefined {
+  if (row.status === "dismissed" && row.intentional) return "intentional";
   if (row.status !== "resolved") return undefined;
   if (row.fixedByAuthor) return "author";
   if (row.fixedInText) return "text";
@@ -598,6 +608,16 @@ export interface ContradictionViewItem {
    * やり直しでも戻さない（実装ルール2）。戻すのは［元に戻す］と再チェックの「まだ当てはまる」だけ
    */
   fixedByAuthor?: boolean;
+  /**
+   * 事実の照合の食い違いの中身（設計書6.88.8）。**事実の照合の行だけが持つ。**
+   * ［これは意図的］を出すかどうかは、これの有無で決める
+   */
+  fact?: FactContradictionMark;
+  /**
+   * 作者が［これは意図的］を押した印。状態は `dismissed`（退けた）で、残りには数えない。
+   * 灰色で残し、［元に戻す］で一覧からも外せるようにする
+   */
+  intentional?: boolean;
   /** `ProposalViewItem.fixUndone` と同じ */
   fixUndone?: boolean;
   /** 画面へ送る直前に決める灰色の印（`fixedMarkOf`）。保存はしない */
@@ -1016,6 +1036,8 @@ type IncomingMessage =
   | { type: "markFixed"; id: string }
   /** 灰色の行の［元に戻す］（2026-12-06） */
   | { type: "unmarkFixed"; id: string }
+  /** 事実の照合の［これは意図的］（設計書6.88.8） */
+  | { type: "markIntentional"; id: string }
   /**
    * まとめて適用する。
    *
@@ -2836,8 +2858,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       textSays: string;
       note: string;
       confidence: "high" | "medium" | "low";
+      fact?: FactContradictionMark;
     }>
   ): IncomingCount {
+    this.reopenIntentionalRows(work, issues);
     const contradictions: ContradictionViewItem[] = issues.map(
       (issue, index) => ({
         id: `f:${issue.chunkHash}:${issue.line}:${index}`,
@@ -2861,11 +2885,185 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         // **再チェックは出さない。** あちらは本文だけを読み直して問うので、
         // 機械が組んだ物差し（事実の列）が渡らない——確かめたことにならない
         allowRecheck: false,
+        ...(issue.fact ? { fact: issue.fact } : {}),
       })
     );
     return this.replaceContents(work, FACT_CONTRADICTION_CATEGORY, {
       contradictions,
     });
+  }
+
+  /**
+   * 灰色の「意図的」の行が、また検知に挙がったら未処理へ戻す（設計書6.88.8）。
+   *
+   * 登録してあるものは検知の側で落ちるので、挙がったのは作者が「指摘対象外管理」から
+   * 外したからである。行の番号が同じだと `mergeProposals` が前の印を残すので、ここで外す
+   */
+  private reopenIntentionalRows(
+    work: WorkEntry,
+    issues: ReadonlyArray<{ fact?: FactContradictionMark }>
+  ): void {
+    const arrived = new Set(issues.map((issue) => issue.fact?.fingerprint));
+    for (const row of this.factRowsOf(work)) {
+      if (!row.intentional || !row.fact || !arrived.has(row.fact.fingerprint)) continue;
+      row.status = "pending";
+      row.intentional = undefined;
+    }
+  }
+
+  /** その作品の、事実の照合の行（いま出していない作品・分類でも） */
+  private factRowsOf(work: WorkEntry): ContradictionViewItem[] {
+    this.stashCurrent();
+    return (
+      this.buckets.get(this.keyOf(work))?.categories.get(FACT_CONTRADICTION_CATEGORY)
+        ?.contradictions ?? []
+    );
+  }
+
+  /**
+   * ［これは意図的］——その食い違いを容認リスト（`設定/allowed_fact_contradictions.json`）へ
+   * 入れ、この指摘も片付ける（設計書6.88.8）。提案パネルと校正・メモパネルの両方がここを通す。
+   *
+   * **一覧へ書けてから片付ける。** 逆にすると、書けなかったときに指摘だけが消え、次の
+   * 実行でまた出る。
+   *
+   * **採った・退けたの数（6.49.7）には入れない**——食い違いは本物で、作者がそう書いた
+   * だけなので、「指摘が外れた」ではない（伏線として登録と同じ）
+   */
+  async markIntentional(
+    work: WorkEntry,
+    finding: {
+      fact: FactContradictionMark;
+      filePath: string;
+      line: number;
+      excerpt: string;
+      /** 置き場での番号が分かっていれば、それ（置き場から戻した行） */
+      findingId?: string;
+    }
+  ): Promise<FindingFixOutcome> {
+    const { fact } = finding;
+    try {
+      await new AllowedFactContradictionStore(work).record({
+        ...fact,
+        decidedAt: new Date().toISOString(),
+      });
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      workLog(work.folderPath).failure("意図的な食い違いの登録", {
+        食い違い: allowedFactContradictionTitle(fact),
+        理由: reason,
+      });
+      return { ok: false, reason };
+    }
+
+    const rows = this.factRowsOf(work);
+    for (const row of rows) {
+      if (row.status !== "pending" || row.fact?.fingerprint !== fact.fingerprint) continue;
+      row.status = "dismissed";
+      row.intentional = true;
+    }
+    this.postItems();
+
+    const detail = allowedFactContradictionSides(fact);
+    await appendAiActionLog(work, {
+      category: "contradiction",
+      action: "dismissed",
+      file: path.basename(finding.filePath),
+      filePath: finding.filePath,
+      line: finding.line,
+      target: finding.excerpt,
+      suggestion: detail,
+    });
+    await recordEdit(work, {
+      actor: manualActor(),
+      action: "事実の照合の食い違いを「意図的」にした",
+      file: editHistoryFile(work.folderPath, finding.filePath),
+      detail: `${allowedFactContradictionTitle(fact)}：${detail}`,
+    });
+
+    const draft = contradictionFindingDraft(FACT_CONTRADICTION_CATEGORY, {
+      filePath: finding.filePath,
+      line: finding.line,
+      excerpt: finding.excerpt,
+      message: "",
+      fact,
+    });
+    if (draft) {
+      const id = finding.findingId ?? findingIdOf(work.folderPath, draft);
+      /*
+        **同じ行に別の食い違いが残っていれば、置き場には「退けた」と書かない。**
+        置き場の番号は引用だけから作るので2つは同じ番号になり、書くと残りの1件まで
+        校正・メモパネルから隠れる。代わりに残りの1件を記録し直し、あちらに並ぶ中身を
+        そちらへ替える
+      */
+      const twin = rows.find(
+        (row) =>
+          row.status === "pending" &&
+          identitiesOfRow(work.folderPath, FACT_CONTRADICTION_CATEGORY, row).includes(id)
+      );
+      const twinDraft = twin && findingDraftOf(FACT_CONTRADICTION_CATEGORY, twin);
+      if (twinDraft) await recordFindings(work, [twinDraft]);
+      else {
+        await recordFindingDecision(work, draft, "dismissed", FINDING_INTENTIONAL_NOTE, id);
+      }
+    }
+    await refreshSceneMemoFindings(work.id);
+    return {
+      ok: true,
+      detail:
+        `「${allowedFactContradictionTitle(fact)}」の食い違いを意図的として登録しました。` +
+        `次の矛盾検知（事実の照合）から出しません（設定/${ALLOWED_FACT_CONTRADICTIONS_FILE}）。`,
+    };
+  }
+
+  /** 提案パネルの［これは意図的］ */
+  private async markIntentionalRow(id: string): Promise<void> {
+    const row = this.contradictions.find((entry) => entry.id === id);
+    if (!row?.fact || !this.work || row.busy || row.status !== "pending") return;
+    // 書き終わるまで、二度押しと［見送る］を止める
+    row.busy = true;
+    this.postItems();
+    let outcome: FindingFixOutcome;
+    try {
+      outcome = await this.markIntentional(this.work, {
+        fact: row.fact,
+        filePath: row.filePath,
+        line: row.line,
+        excerpt: row.excerpt,
+        findingId: row.findingId,
+      });
+    } finally {
+      row.busy = false;
+      this.postItems();
+    }
+    if (outcome.ok) notifyDone(outcome.detail ?? "意図的な食い違いとして登録しました。");
+    else void vscode.window.showErrorMessage(outcome.reason ?? "登録できませんでした。");
+  }
+
+  /**
+   * 灰色の「意図的」の［元に戻す］。容認リストから外し、未処理へ戻す。
+   * **外せなければ灰色のまま**——画面だけ戻すと、次の実行では出ないままになる
+   */
+  private async unmarkIntentional(work: WorkEntry, row: ContradictionViewItem): Promise<void> {
+    if (!row.fact) return;
+    row.busy = true;
+    this.postItems();
+    try {
+      await new AllowedFactContradictionStore(work).remove(row.fact.fingerprint);
+      row.status = "pending";
+      row.intentional = undefined;
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      workLog(work.folderPath).failure("意図的な食い違いの取り消し", { 理由: reason });
+      void vscode.window.showErrorMessage(reason);
+      return;
+    } finally {
+      row.busy = false;
+      this.postItems();
+    }
+    const draft = findingDraftOf(FACT_CONTRADICTION_CATEGORY, row);
+    if (draft) await recordFindingDecision(work, draft, "pending", "", row.findingId);
+    await refreshSceneMemoFindings(work.id);
   }
 
   /**
@@ -3372,6 +3570,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const contradiction = this.contradictions.find((entry) => entry.id === id);
     const row = contradiction ?? this.items.find((entry) => entry.id === id);
     if (!row || row.busy || fixedMarkOf(row) === undefined) return;
+    if (contradiction?.intentional) {
+      await this.unmarkIntentional(work, contradiction);
+      return;
+    }
     const byAuthor = contradiction?.fixedByAuthor === true;
     row.status = "pending";
     row.fixedInText = undefined;
@@ -3577,7 +3779,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       message.type === "apply" ||
       message.type === "dismiss" ||
       message.type === "applyAll" ||
-      message.type === "markFixed";
+      message.type === "markFixed" ||
+      message.type === "markIntentional";
     const work = this.work;
     const category = this.category;
     const before = decides && work ? this.remainingIn(work, category) : 0;
@@ -3635,6 +3838,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         return;
       case "unmarkFixed":
         await this.unmarkFixed(message.id);
+        return;
+      case "markIntentional":
+        await this.markIntentionalRow(message.id);
         return;
       case "applyAll":
         await this.applyVisible(message.drops);
@@ -5647,6 +5853,7 @@ function findingDraftOf(
       right: item.textSays,
       note: item.note,
     },
+    fact: item.fact,
   });
   return draft && { ...draft, producer: item.producedBy };
 }

@@ -26,6 +26,11 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
+import {
+  parseFactContradictionMark,
+  type FactContradictionMark,
+} from "./allowedFactContradiction";
+
 /**
  * 置き場のファイル名（`.aiwriter/` の直下）。
  *
@@ -125,6 +130,14 @@ export interface Finding {
    * 同じ話の残りが全部止まる形にはしない。
    */
   fingerprint?: FindingFingerprint;
+  /**
+   * 矛盾検知（事実の照合）の食い違いの中身（設計書6.88.8）。**これがある行にだけ
+   * ［これは意図的］を出す**。上の `fingerprint`（本文の指紋）とは別物。
+   *
+   * **番号（`id`）には混ぜない**（番号の作り方を変えると、前に退けた記録が効かなくなる）。
+   * 1.15.7 までの記録には無い
+   */
+  fact?: FactContradictionMark;
 }
 
 /** 指摘を出したAI（`Finding.producer`） */
@@ -241,6 +254,22 @@ export function isFixedByAuthorDecision(
   decision: Pick<FindingDecision, "status" | "note"> | undefined
 ): boolean {
   return decision?.status === "accepted" && decision.note === FINDING_FIXED_BY_AUTHOR_NOTE;
+}
+
+/**
+ * 矛盾検知（事実の照合）の［これは意図的］（設計書6.88.8）が判断の行に残す覚え書き。
+ *
+ * 判断は `dismissed`（退けた）で残す（新しい印の値を足さない理由は
+ * `FINDING_FIXED_BY_AUTHOR_NOTE` と同じ）。**次の実行を抑えるのは容認リストの指紋**で、
+ * この判断の番号ではない。番号は引用だけから作るので、番号で抑えると同じ行の別の
+ * 食い違いまで隠れる——`FindingStore.dismissedIds` はこの覚え書きの判断を数えない
+ */
+export const FINDING_INTENTIONAL_NOTE = "意図的な食い違いとして登録した";
+
+export function isIntentionalDecision(
+  decision: Pick<FindingDecision, "status" | "note"> | undefined
+): boolean {
+  return decision?.status === "dismissed" && decision.note === FINDING_INTENTIONAL_NOTE;
 }
 
 export type FindingLine =
@@ -361,6 +390,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       producer: toProducer(record.producer),
       origin: toOrigin(record.origin),
       fingerprint: toFingerprint(record.fingerprint),
+      fact: parseFactContradictionMark(record.fact),
     };
   }
 

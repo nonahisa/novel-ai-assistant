@@ -16,6 +16,7 @@ import {
   type FindingOrigin,
   type FindingProducer,
 } from "../models/finding";
+import type { FactContradictionMark } from "../models/allowedFactContradiction";
 
 /**
  * 検知が出した指摘を、数日残す形（`models/finding.ts`）へ写すところ
@@ -188,6 +189,8 @@ export interface FindingDraft {
   origin?: FindingOrigin;
   /** 置いたときの本文の指紋（`Finding.fingerprint`） */
   fingerprint?: FindingFingerprint;
+  /** 事実の照合の食い違いの中身（`Finding.fact`）。**番号には混ぜない** */
+  fact?: FactContradictionMark;
 }
 
 /**
@@ -207,6 +210,7 @@ export function contradictionFindingDraft(
     excerpt: string;
     message: string;
     compared?: FindingComparison;
+    fact?: FactContradictionMark;
   }
 ): FindingDraft | undefined {
   const category = findingCategoryOf(label);
@@ -222,6 +226,7 @@ export function contradictionFindingDraft(
     category,
     label,
     compared: row.compared,
+    ...(row.fact ? { fact: row.fact } : {}),
   };
 }
 
@@ -337,6 +342,7 @@ export function buildFinding(
     // 中のAIの指摘は持たない。**無い鍵は書かない**（置き場の行を太らせない）
     ...(draft.origin ? { origin: draft.origin } : {}),
     ...(draft.fingerprint ? { fingerprint: draft.fingerprint } : {}),
+    ...(draft.fact ? { fact: draft.fact } : {}),
   };
 }
 

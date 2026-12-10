@@ -54,6 +54,16 @@ const baseRow = {
   canConsultInChat: true,
 };
 
+describe("事実の照合の［これは意図的］（設計書6.88.8）", () => {
+  it("登録できる行にだけ、［見送る］の隣に出す", () => {
+    const renderRow = makeRenderRow();
+    const out = renderRow({ ...baseRow, canConsult: false, canMarkIntentional: true, advice: null });
+    expect(out).toContain('data-act="markIntentional"');
+    expect(out.indexOf(">見送る</button>")).toBeLessThan(out.indexOf(">これは意図的</button>"));
+    expect(renderRow({ ...baseRow, advice: null })).not.toContain("これは意図的");
+  });
+});
+
 describe("［AIに相談］の答えを行の下に出す", () => {
   const renderRow = makeRenderRow();
 
