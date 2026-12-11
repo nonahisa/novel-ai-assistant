@@ -557,6 +557,54 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     }
   });
 
+  it("控えの決まりを1つずつ：ページと、パソコンから送る道が、同じ語を指す", () => {
+    const L0 = "よい、よい、よい";
+    const stamp = (second: number): string => new Date(Date.now() - 100_000 + second * 1000).toISOString();
+    const found = (id: string, over: object = {}): string =>
+      line({ id, time: stamp(0), hintLine: 2, original: L0, target: "よい", suggestion: "良い", before: "前の行。", after: "後の行。", label: "表記ゆれ", category: "notation", ...over });
+    const whole = (id: string, index: number, over: object = {}): string =>
+      found(id, { target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: index * 3, target: "よい" }, ...over });
+    const edit = (second: number, after: string, place: number, over: object = {}): string =>
+      JSON.stringify({ kind: "edit", time: stamp(second), file: FILE, line: 2, at: place, removed: "よい", inserted: "良い", after, ...over });
+    const undone = (id: string, second: number): string => JSON.stringify({ kind: "decision", findingId: id, time: stamp(second), status: "pending", note: "適用を戻した" });
+    const by = (id: string, act = "applied"): object => ({ by: { id, act } });
+    const page1 = (middle: string): string => `前の行。\n${middle}\n後の行。`;
+    const A1 = "良い、よい、よい";
+    const twinText = `前の行。\n${A1}\n後の行。\n${L0}\n末。`;
+    const cases: Array<[string, string, string[], Array<[string, number, number]>]> = [
+      ["同じ文の行の書き換えは、書いてなければ乗らない", twinText, [whole("b", 2), edit(10, A1, 0, { twin: true })], [["b", 4, 6]]],
+      ["書いてあれば乗る", twinText, [whole("b", 2), edit(10, A1, 0, { twin: true, targets: { b: 6 } })], [["b", 2, 6]]],
+      ["置き場の順でなく、時刻の順にたどる", page1("良い、良い、よい"), [whole("b", 2), edit(20, "良い、良い、よい", 3), edit(10, A1, 0)], [["b", 2, 6]]],
+      ["検知より前の書き換えは重ねない", page1(A1), [edit(10, A1, 0), found("b", { time: stamp(20), original: A1, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: 6, target: "よい" } })], [["b", 2, 6]]],
+      ["検知より前の書き換えを重ねると、前の行を指してしまう形", page1(L0), [edit(10, A1, 0), whole("b", 2, { time: stamp(20) })], [["b", 2, 6]]],
+      ["書いた側の見ていた位置と食い違う", page1(A1), [whole("b", 2), edit(10, A1, 0, { targets: { b: 3 } })], [["b", 2, -1]]],
+      ["位置が -1", page1(A1), [whole("b", 2), edit(10, A1, 0, { targets: { b: -1 } })], [["b", 2, -1]]],
+      ["古いバージョンで戻した", page1(L0), [whole("a", 0), edit(10, A1, 0, by("a")), undone("a", 20)], [["a", 2, 0]]],
+      ["隣に当ててから、古いバージョンで戻した", page1("良い、よい、よい"), [whole("a", 1), edit(10, "よい、良い、よい", 3, by("a")), edit(20, "良い、良い、よい", 0), undone("a", 30)], [["a", 2, 3]]],
+      ["当てた語に重なる書き換えには乗らない", page1("よい、よい、よい"), [whole("a", 0), edit(10, A1, 0, by("a")), edit(20, "悪い、よい、よい", 0, { removed: "良い", inserted: "悪い" }), undone("a", 30)], [["a", 2, 0]]],
+      ["番号は合うのに字が違う", page1("夜、よい、よい"), [whole("b", 2), edit(10, "夜、よい、よい", 0, { ...by("b"), inserted: "夜" })], [["b", 2, -1]]],
+      ["重なったが、元の形に戻った", page1(L0), [whole("a", 0), edit(10, A1, 0), edit(20, L0, 0, { removed: "良い", inserted: "よい" })], [["a", 2, 0]]],
+      ["重なったまま", page1(A1), [whole("a", 0), edit(10, A1, 0)], [["a", 2, -1]]],
+      ["前後の行を控えに書いてある（番号を共有する別の行の記録が後）", `前の行。\n${A1}\n後の行。\n${A1}\n末。`, [whole("b", 2), whole("b", 2, { hintLine: 4, before: "後の行。", after: "末。" }), edit(10, A1, 0, { targets: { b: 6 }, beside: { before: "前の行。", after: "後の行。" } })], [["b", 2, 6]]],
+      ["別の行の記録しか無ければ、その前後の行では決めない", `前の行。\n${L0}\n後の行。\n${L0}\n末。`, [whole("b", 2, { hintLine: 8, before: "外。", after: "外。" }), whole("b", 2, { hintLine: 4, before: "後の行。", after: "末。" }), edit(10, "よい、よい、良い", 6, by("b")), edit(20, L0, 6, { ...by("b", "undone"), removed: "良い", inserted: "よい" })], [["b", 2, -1]]],
+      ["行を持たない指摘：前に同じ字ができた", page1("よい朝と、よい朝。"), [found("c", { original: "よい朝。" }), edit(10, "よい朝。と、よい朝。", 0, { removed: "夜", inserted: "よい朝。", targets: { c: 3 } })], []],
+      ["行を持たない指摘：前に同じ字ができた（本文も同じ）", page1("よい朝。と、よい朝。"), [found("c", { original: "よい朝。" }), edit(10, "よい朝。と、よい朝。", 0, { removed: "夜", inserted: "よい朝。", targets: { c: 3 } })], [["c", 2, -1]]],
+      ["行を持たない指摘：窓の端をまたぐ", page1("前はよい夜。よい"), [found("c", { original: "よい朝。" }), edit(10, "前はよい夜。よい", 4, { removed: "朝。と", inserted: "夜。", targets: { c: 2 } })], [["c", 2, -1]]],
+    ];
+    for (const [name, body, rows, expected] of cases) {
+      fs.writeFileSync(at(FILE), body, "utf8");
+      fs.writeFileSync(at(STORE), `${rows.join("\n")}\n`, "utf8");
+      const seen = both();
+      const places = (list: ReturnType<typeof placeOf>[]) => list.map((item) => [item.id, item.line, item.at]);
+      expect([name, places(seen.page)]).toEqual([name, expected]);
+      expect([name, seen.pack]).toEqual([name, seen.page]);
+    }
+    // 読めなかった行の欄（空文字）は、空の行と同じと見ない
+    fs.writeFileSync(at(FILE), "前の行。\n\n後の行。", "utf8");
+    fs.writeFileSync(at(STORE), `${found("d", { original: "よい", lineAtDetection: 3 })}\n`, "utf8");
+    expect(both()).toEqual({ page: [], pack: [] });
+  });
+
   /** 製品が1行を書き換えたのと同じ跡を残す（本文と、書き換えの控え） */
   function write(row: number, edit: { at: number; removed: string; inserted: string }, by?: { id: string; act: "applied" | "undone" }): void {
     const textBefore = readText(FILE);

@@ -467,6 +467,21 @@ describe("置き場の行から読む（決まりを1つずつ）", () => {
   });
 });
 
+describe("当てた行を、作者が手で直したあと（locateAppliedFinding）", () => {
+  const view = {
+    hintLine: 2, original: "よい", target: "よい", suggestion: "良い", before: "前。", after: "後。",
+    applied: { at: 3, line: "それで良い。" },
+  };
+  it("戻せる行が1つだけで、行番号か前後の行が合えば、その行", () => {
+    expect(locateAppliedFinding(view, "前。\nそれで良い。え。\n後。")).toBe(2);
+    expect(locateAppliedFinding(view, "足した。\n前。\nそれで良い。え。\n後。")).toBe(3);
+  });
+  it("戻せる行が2つあれば決めない。1つでも、行番号も前後も合わなければ決めない", () => {
+    expect(locateAppliedFinding(view, "前。\n彼は良い。\nそれで良い。え。\n後。")).toBeUndefined();
+    expect(locateAppliedFinding(view, "ア。\nイ。\nウ。\n彼は良い。\nエ。")).toBeUndefined();
+  });
+});
+
 describe("同じ文の行を見分ける（lineAmongTwins）", () => {
   const text = "前。\n同じ。\n中。\n同じ。\n後。";
   const tell = (before: string, after: string, hintLine: number) => lineAmongTwins(text, "同じ。", { before, after, hintLine });

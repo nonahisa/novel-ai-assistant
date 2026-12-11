@@ -58,6 +58,12 @@ function finding(overrides: Partial<Finding> = {}): Finding {
 describe("置き場のファイル", () => {
   const files = new Map<string, Uint8Array>();
 
+  test("最後の行が途中で切れていたら、改行を足してから書く（つなげると、足した行まで読めない）", async () => {
+    files.set(FINDINGS_PATH, new TextEncoder().encode(`${JSON.stringify({ kind: "finding", ...finding({ id: "a" }) })}\n{"kind":"deci`));
+    await new FindingStore(work).record([finding({ id: "b" })]);
+    expect((await new FindingStore(work).load()).map((view) => view.id)).toEqual(["a", "b"]);
+  });
+
   test("続きが足された・途中で切れていた・別の中身に替わった、のどれでも、頭から読んだのと同じになる", async () => {
     const line = (id: string): string => JSON.stringify({ kind: "finding", ...finding({ id }) });
     const read = async (text: string): Promise<string[]> => {

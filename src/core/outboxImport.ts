@@ -1094,8 +1094,6 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
  * 「…」を足さない本文そのままの一部なので、本文に1か所だけ在れば置き換えてよい。
  */
 function isSnippetAroundTarget(view: FindingView, snippet: string): boolean {
-  // 製品の書き換えを写した指摘を、ページは写した後の行ぜんたいで送る（ページの計算は位置だけ）
-  if (view.carriedLine !== undefined && view.carriedLine === snippet && view.targetOffset !== -1) return true;
   if (view.targetOffset === undefined || view.targetOffset < 0) return false;
   const from = view.original.indexOf(snippet);
   return (

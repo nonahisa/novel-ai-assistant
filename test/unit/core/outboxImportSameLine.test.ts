@@ -244,4 +244,19 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
     expect(locateAppliedFinding(read().get("f_1")!, "一行目\n素敵。良い。\n")).toBeUndefined();
     expect(locateAppliedFinding(read().get("f_2")!, "一行目\n素敵。良い。\n")).toBe(2);
   });
+
+  it("当てたものには、控えを残した印（edited）が付く。済みにしたものには付かない", async () => {
+    const io = work([finding("f_gaga", "がが", "が"), finding("f_ane", "姉", "兄")]);
+    await importOutboxRecords(io, { isOwner: () => true, records: [fix("v1", "f_gaga"), { ...fix("v2", "f_ane"), verdict: "done" }], now: NOW });
+    const lines = parseFindingLines(new TextDecoder().decode(io.files.get(".aiwriter/findings.jsonl")));
+    expect(lines.flatMap((line) => (line.kind === "decision" ? [[line.findingId, line.edited]] : []))).toEqual([["f_gaga", true], ["f_ane", undefined]]);
+  });
+
+  it("写したあとに作者が指す所を直した行は、「本文が変更されている」と断る", async () => {
+    const io = work([finding("f_gaga", "がが", "が"), finding("f_ane", "姉", "兄")]);
+    await importOutboxRecords(io, { isOwner: () => true, records: [fix("v1", "f_ane")], now: NOW });
+    io.files.set(FILE, enc("一行目\n兄ががそう言った。兄ががそう言った。\n"));
+    const result = await importOutboxRecords(io, { isOwner: () => true, records: [fix("v2", "f_gaga")], now: NOW });
+    expect(result.results[0]).toMatchObject({ status: "refused", reason: expect.stringContaining("本文が変更されている") });
+  });
 });
