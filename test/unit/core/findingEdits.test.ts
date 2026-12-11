@@ -4,7 +4,8 @@ import { describe, expect, it } from "vitest";
 import { editLineOf, neededEdits, resolveStoredFindings } from "../../../src/core/findingEdits";
 import { applyFindingToText } from "../../../src/core/findingApply";
 import { locateAppliedFinding } from "../../../src/core/appliedFindings";
-import { LineEditJournal, storedAimIsSure } from "../../../src/core/lineEditJournal";
+import { LineEditJournal, carriedAimStands, storedAimIsSure, unsureAimReason } from "../../../src/core/lineEditJournal";
+import { lineAmongTwins } from "../../../src/core/findingSource";
 import { locateFinding } from "../../../src/core/findingLocation";
 import { parseFindingLines, type FindingLine, type FindingView } from "../../../src/models/finding";
 
@@ -320,5 +321,178 @@ describe("速さ", () => {
     const large = build(4000);
     best(small);
     expect(best(large) / best(small)).toBeLessThan(10);
+  });
+});
+
+/** 置き場の行を手で組んで、読む側の決まりを1つずつ見る */
+describe("置き場の行から読む（決まりを1つずつ）", () => {
+  const L0 = "よい、よい、よい";
+  const found = (id: string, over: object = {}): object => ({
+    kind: "finding", id, time: at(0), file: FILE, hintLine: 2, original: L0, target: "よい", suggestion: "良い",
+    before: "前の行。", after: "後の行。", message: "", category: "notation", label: "表記ゆれ", ...over,
+  });
+  /** `index` つめの語を指す、行ぜんたいの指摘 */
+  const whole = (id: string, index: number, over: object = {}): object =>
+    found(id, { targetAt: { offset: index * 3, target: "よい" }, ...over });
+  const edit = (second: number, after: string, place: number, over: object = {}): object => ({
+    kind: "edit", time: at(second), file: FILE, line: 2, at: place, removed: "よい", inserted: "良い", after, ...over,
+  });
+  const accepted = (id: string, second: number, over: object = {}): object => ({
+    kind: "decision", findingId: id, time: at(second), status: "accepted", note: "", edited: true, ...over,
+  });
+  const read = (id: string, ...lines: object[]): FindingView =>
+    resolveStoredFindings(parseFindingLines(lines.map((line) => JSON.stringify(line)).join("\n"))).find((view) => view.id === id)!;
+  const by = (id: string, act = "applied"): object => ({ by: { id, act } });
+
+  it("自分の番号の控えでも、替えた字が指摘と違えば、当てた所にしない", () => {
+    const odd = edit(10, "夜、よい、よい", 0, { ...by("a"), inserted: "夜" });
+    expect(read("a", whole("a", 0), odd, accepted("a", 10))).toMatchObject({ targetOffset: -1 });
+    expect(read("a", whole("a", 0), odd, accepted("a", 10)).applied).toBeUndefined();
+    expect(read("a", whole("a", 1), odd).targetOffset).toBe(-1);
+  });
+
+  it("当て終えた指摘は、同じ文の行の書き換えに、この行だと書いてあるときだけ乗る。位置が違えば断る", () => {
+    const first = [whole("a", 0), edit(10, "良い、よい、よい", 0, by("a")), accepted("a", 10)];
+    const next = (over: object): object => edit(20, "良い、よい、良い", 6, { twin: true, ...over });
+    expect(read("a", ...first, next({})).applied?.line).toBe("良い、よい、よい");
+    expect(read("a", ...first, next({ targets: { a: 0 } })).applied).toEqual({ at: 0, line: "良い、よい、良い" });
+    const wrong = read("a", ...first, next({ targets: { a: 3 } }));
+    expect([wrong.applied, wrong.targetOffset]).toEqual([undefined, -1]);
+  });
+
+  it("残りの指摘も同じ。位置の -1 と、書いた側の見ていた位置との食い違いは、並べて断る", () => {
+    const next = (over: object): object => edit(10, "良い、よい、よい", 0, { twin: true, ...over });
+    expect(read("b", whole("b", 2), next({})).original).toBe(L0);
+    expect(read("b", whole("b", 2), next({ targets: { b: 6 } }))).toMatchObject({ original: "良い、よい、よい", targetOffset: 6 });
+    expect(read("b", whole("b", 2), next({ targets: { b: 3 } }))).toMatchObject({ targetOffset: -1, carriedLine: "良い、よい、よい" });
+    expect(read("b", whole("b", 2), next({ targets: { b: -1 } }))).toMatchObject({ targetOffset: -1 });
+    expect(read("b", whole("b", 2), next({ targets: { b: "6" } }))).toMatchObject({ targetOffset: -1 });
+  });
+
+  it("行ぜんたいを持たない指摘は、書いてある位置に語が無ければ乗らない", () => {
+    const lone = found("c", { original: "よい朝", target: "よい" });
+    const note = edit(10, "彼のよい夜だ。", 1, { removed: "は", inserted: "の", targets: { c: 0 } });
+    expect(read("c", lone, note).carriedLine).toBeUndefined();
+    expect(read("c", lone, note).hintLine).toBe(2);
+  });
+
+  it("「採った」のに当てた控えが無ければ、ほかの指摘の控えがあっても断る。覚え書きのある「採った」は触らない", () => {
+    const other = [whole("b", 2), edit(10, "よい、よい、良い", 6, by("b")), accepted("b", 10)];
+    expect(read("a", whole("a", 0), ...other, accepted("a", 5)).targetOffset).toBe(-1);
+    const done = read("a", whole("a", 0), ...other, accepted("a", 20, { edited: undefined, note: "出先で済みにした" }));
+    expect([done.original, done.applied]).toEqual([L0, undefined]);
+    // 1.17.2 までが当てたもの：たどれた行の、その位置へ当てたと読む
+    expect(read("a", whole("a", 0), ...other, accepted("a", 20, { edited: undefined })).applied).toEqual({ at: 0, line: "良い、よい、良い" });
+  });
+
+  it("当てたあとに「どの語か決められない」記録が足されても、当てた所は控えで決まる", () => {
+    const view = read("a", whole("a", 0), edit(10, "良い、よい、よい", 0, by("a")), accepted("a", 10), whole("a", 0, { time: at(20), hintLine: 9, targetAt: { offset: -1, target: "よい" } }));
+    expect(view.applied).toEqual({ at: 0, line: "良い、よい、よい" });
+    expect(locateAppliedFinding(view, "前の行。\n良い、よい、よい\n後の行。")).toBe(2);
+  });
+
+  it("番号を共有する別の行の、前後の行では見分けない。行番号の合う記録があれば、その前後の行を使う", () => {
+    const here = whole("a", 0);
+    const elsewhere = whole("a", 0, { hintLine: 7, before: "別の前。", after: "別の後。" });
+    const done = [edit(10, "良い、よい、よい", 0, by("a")), accepted("a", 10)];
+    expect(read("a", here, elsewhere, ...done)).toMatchObject({ hintLine: 2, before: "前の行。", after: "後の行。" });
+    const third = whole("a", 0, { hintLine: 9, before: "三の前。", after: "三の後。" });
+    expect(read("a", third, elsewhere, ...done)).toMatchObject({ before: "", after: "" });
+    // 控えに書いてあれば、それが確か
+    const beside = { before: "控えの前。", after: "控えの後。" };
+    expect(read("a", here, elsewhere, edit(10, "良い、よい、よい", 0, { ...by("a"), beside }), accepted("a", 10))).toMatchObject(beside);
+  });
+
+  it("隣の行を製品が書き換えていれば、その後の文で照らす。同じ文の行がほかにもある書き換えは、隣とは言えない", () => {
+    const done = [whole("a", 0), edit(10, "良い、よい、よい", 0, by("a")), accepted("a", 10)];
+    const near = (over: object): object => ({ kind: "edit", time: at(20), file: FILE, line: 1, at: 0, removed: "前", inserted: "先", after: "先の行。", ...over });
+    expect(read("a", ...done, near({}))).toMatchObject({ before: "先の行。", after: "後の行。" });
+    expect(read("a", ...done, near({ twin: true }))).toMatchObject({ before: "前の行。" });
+    // 当てる前に隣が替わっていても、検知したときの文から追う
+    expect(read("a", done[0], near({ time: at(5) }), ...done.slice(1))).toMatchObject({ before: "先の行。" });
+  });
+
+  it("直す語が製品の直しで無くなった指摘は、本文のどこにも無い。別の行の記録もある番号なら、そちらを探す", () => {
+    const text = "前の行。\n良い朝\n後の行。\nよい朝だ。";
+    const lone = found("c", { original: "よい朝" });
+    const taken = edit(10, "良い朝", 0, { targets: { c: 0 } });
+    expect(locateFinding(read("c", lone, taken), text)).toEqual({ status: "lost" });
+    expect(locateFinding(read("c", found("c", { original: "よい朝", hintLine: 4 }), lone, taken), text)).toMatchObject({ line: 4 });
+  });
+
+  it("読めなかった行の欄（空文字）は、空の行と同じと見ない", () => {
+    const view = read("a", found("a", { original: "よい", lineAtDetection: 3 }));
+    expect(view.lineAtDetection).toBe("");
+    expect(locateFinding(view, "前の行。\n\n後の行。")).toEqual({ status: "lost" });
+  });
+
+  it("検知と同じミリ秒の控えは、置き場で後に書いたものだけを重ねる", () => {
+    const same = edit(10, "良い、よい、よい", 0);
+    const record = whole("b", 2, { time: at(10) });
+    expect(read("b", same, record).original).toBe(L0);
+    expect(read("b", record, same).original).toBe("良い、よい、よい");
+  });
+
+  it("行ぜんたいを持たない指摘は、書き換えで同じ語が行に増えたら、写した後の行を持つ", () => {
+    const lone = found("c", { original: "よい", target: "よい" });
+    const note = (after: string, inserted: string): object =>
+      edit(10, after, 3, { removed: "人", inserted, targets: { c: 0 } });
+    expect(read("c", lone, note("よい、よい。", "よい")).carriedLine).toBe("よい、よい。");
+    expect(read("c", lone, note("よい、犬。", "犬")).carriedLine).toBeUndefined();
+  });
+
+  it("同じ語が並ぶ行で当てた指摘は、別の行の記録しか残っていなくても、当てた行を持つ", () => {
+    const lone = found("c", { original: "よい", hintLine: 7 });
+    const view = read("c", lone, edit(10, "良い、よい、よい", 0, by("c")), accepted("c", 10));
+    expect(view.lineAtDetection).toBe(L0);
+    // AIの指摘は、検知のときに行を持たない
+    const ai = found("c", { original: "よい", hintLine: 7, label: "誤字脱字", message: "誤変換", category: "typo" });
+    expect(read("c", ai, edit(10, "良い、よい、よい", 0, by("c")), accepted("c", 10)).lineAtDetection).toBeUndefined();
+  });
+
+  it("その行を指す指摘が無ければ、控えを書かない。言い切れない古い記録は、位置を書かない", () => {
+    const lines = (...items: object[]): FindingLine[] => parseFindingLines(items.map((item) => JSON.stringify(item)).join("\n"));
+    const write = (stored: FindingLine[]) =>
+      editLineOf(stored, { file: FILE, isSameFile: (file) => file === FILE, textBefore: `前の行。\n${L0}\n後の行。`, line: 2, edit: { at: 0, removed: "よい", inserted: "良い" }, time: at(10) });
+    expect(write(lines(whole("a", 1, { original: "別の行のよい", targetAt: { offset: 4, target: "よい" }, hintLine: 3 })))).toBeUndefined();
+    // 1.17.1 までの3つめの記録：窓に同じ語が2つあり、位置の欄が無い
+    expect(write(lines(found("old", { original: "、よい、よい" })))).toBeUndefined();
+    expect(write(lines(whole("a", 1)))).toMatchObject({ after: "良い、よい、よい" });
+  });
+
+  it("片づけでは、検知の前60分までの控えと、残る指摘を当てた控えを残す", () => {
+    const kept = (second: number, over: object = {}): number =>
+      neededEdits(parseFindingLines([whole("a", 0, { time: at(7200) }), edit(second, "良い、よい、よい", 0, over)].map((line) => JSON.stringify(line)).join("\n"))).size;
+    expect([kept(7300), kept(3700), kept(3500), kept(3500, by("a")), kept(3500, by("b"))]).toEqual([1, 1, 0, 1, 0]);
+  });
+});
+
+describe("同じ文の行を見分ける（lineAmongTwins）", () => {
+  const text = "前。\n同じ。\n中。\n同じ。\n後。";
+  const tell = (before: string, after: string, hintLine: number) => lineAmongTwins(text, "同じ。", { before, after, hintLine });
+  it("前後が両方合う行は、記録した行番号と違っていても、その行", () => {
+    expect([tell("前。", "中。", 4), tell("中。", "後。", 2), tell("前。", "中。", 9)]).toEqual([2, 4, 2]);
+  });
+  it("片方しか合わないときは、記録した行番号の行と食い違えば決めない", () => {
+    expect([tell("前。", "無い。", 2), tell("前。", "無い。", 9), tell("前。", "無い。", 4)]).toEqual([2, 2, undefined]);
+  });
+  it("どちらの行にも同じだけ合う・どこにも合わない・手がかりが無いときは決めない", () => {
+    expect([tell("中。", "中。", 2), tell("無い。", "無い。", 2), tell("", "", 2)]).toEqual([undefined, undefined, undefined]);
+    expect(lineAmongTwins("同じ。\n空", "同じ。", { before: "", after: "", hintLine: 9 })).toBe(1);
+  });
+});
+
+describe("写したあとに作者が書き足した行（carriedAimStands）", () => {
+  const aim = { original: "姉ががいる。", target: "がが", carriedLine: "彼は良い人で、姉ががいる。" };
+  const stands = (line: string, rest = ""): boolean => carriedAimStands(aim, `前。\n${line}${rest}`, 2);
+  it("離れた所への書き足しなら、まだ指す", () => {
+    expect([stands(aim.carriedLine), stands(`${aim.carriedLine}そう言う。`), stands(`今日、${aim.carriedLine}`)]).toEqual([true, true, true]);
+  });
+  it("前に同じ字ができた・指す文に触れた・同じ文が本文にほかにもあるときは、指すと言えない", () => {
+    expect([stands(`姉ががいる。${aim.carriedLine}`), stands("彼は良い人で、姉ががいた。"), stands(`${aim.carriedLine}え。`, "\n姉ががいる。")]).toEqual([false, false, false]);
+  });
+  it("断るときの理由は、ほかの直しで書き換わったこと（「直す字が2つ以上」と言わない）", () => {
+    expect(unsureAimReason({ label: "誤字脱字", note: "衍字", ...aim }, "")).toContain("書き換わっていて");
+    expect(unsureAimReason({ label: "誤字脱字", note: "衍字", original: "がががが", target: "がが" }, "")).toContain("2つ以上");
   });
 });

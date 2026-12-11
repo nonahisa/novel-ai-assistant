@@ -58,6 +58,22 @@ function finding(overrides: Partial<Finding> = {}): Finding {
 describe("置き場のファイル", () => {
   const files = new Map<string, Uint8Array>();
 
+  test("続きが足された・途中で切れていた・別の中身に替わった、のどれでも、頭から読んだのと同じになる", async () => {
+    const line = (id: string): string => JSON.stringify({ kind: "finding", ...finding({ id }) });
+    const read = async (text: string): Promise<string[]> => {
+      files.set(FINDINGS_PATH, new TextEncoder().encode(text));
+      return (await new FindingStore(work).load()).map((view) => view.id);
+    };
+    const [one, two, three] = [line("a"), line("b"), line("c")];
+    expect(await read(`${one}\n`)).toEqual(["a"]);
+    expect(await read(`${one}\n${two.slice(0, 20)}`)).toEqual(["a"]);
+    expect(await read(`${one}\n${two}\n${three}`)).toEqual(["a", "b", "c"]);
+    expect(await read(`${one}\n${two}\n${three}\n`)).toEqual(["a", "b", "c"]);
+    expect(await read(`${three}\n${two}\n`)).toEqual(["c", "b"]);
+    expect(await read("")).toEqual([]);
+    expect(await read(`${two}\n`)).toEqual(["b"]);
+  });
+
   beforeEach(() => {
     files.clear();
     workspace.fs = {
