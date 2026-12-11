@@ -117,7 +117,11 @@ const SHRINK: SampleFinding = {
   episode: EPISODE,
   text: JUMP_TEXT,
   original: "　彼は走った。彼は走った。彼は走った。",
-  target: "彼は走った。",
+  /*
+    直すのは行ぜんたい。「彼は走った。」の1つだけを直す形にすると、どの「彼は走った。」か決められない
+    AI の指摘として［適用］を断る（1.17.3〜。最初の語へ当てない）ので、見たい行数の変化が起きない
+  */
+  target: "　彼は走った。彼は走った。彼は走った。",
   suggestion: "　彼は走った。\n　彼は止まった。\n　彼は座った。",
   message: "同じ文末が続きます",
   category: "proofread",
