@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -27,7 +28,7 @@ export interface Presave extends ConfirmPresave {
 /** 作品のフォルダーの中で、未保存の文書（本文・設定資料の JSON・プロットなど） */
 export function dirtyDocumentsInside(folderPath: string): vscode.TextDocument[] {
   return vscode.workspace.textDocuments.filter(
-    (document) => document.isDirty && path.isPathInside(folderPath, fromUri(document.uri))
+    (document) => path.isPathInside(folderPath, fromUri(document.uri)) && hasUnsavedEdits(document)
   );
 }
 

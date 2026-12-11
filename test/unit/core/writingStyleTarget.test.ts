@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import type { Chunk } from "../../../src/core/chunker";
 import {
   applyFindingToText,
+  carriedAimOf,
   carryFindingOverEdit,
   type FindingReplacement,
 } from "../../../src/core/findingApply";
+import { locateFinding } from "../../../src/core/findingLocation";
 import { locateAppliedSuggestion } from "../../../src/core/proposalUndo";
 import type { AcceptedTypoIssue } from "../../../src/core/typoCheckValidation";
 import { checkWritingStyle } from "../../../src/core/writingStyleCheck";
@@ -135,7 +137,7 @@ describe("同じ行の指摘を続けて当てる・戻す", () => {
             return [];
           }
           return carried.kind === "carried"
-            ? [{ ...other, original: carried.original, targetOffset: carried.targetOffset }]
+            ? [{ ...other, ...carriedAimOf(carried) }]
             : [other];
         });
         current = outcome.text;
@@ -143,5 +145,62 @@ describe("同じ行の指摘を続けて当てる・戻す", () => {
     }
     expect(wrong.slice(0, 10)).toEqual([]);
     expect(applied).toBeGreaterThan(refused * 10);
+  });
+});
+
+describe("行を手で直したあと", () => {
+  it("行の頭・終わりの「…」を手で「……」に直したあと、残った指摘で「………」に崩さない", () => {
+    for (const [line, edited] of [
+      ["…と思った。", "……と思った。"],
+      ["と思った…", "と思った……"],
+      [`${BAR}と思った。`, `${BAR}${BAR}と思った。`],
+      [`${EM}と思った。`, `${BAR}${EM}と思った。`],
+    ]) {
+      const [issue] = findings(line);
+      expect(applyFindingToText(edited, issue)).toEqual({ kind: "originalMissing" });
+      // 行のほかの所を直しただけなら、今までどおり当たる
+      expect(applyFindingToText(edited.replace("思", "想").replace(/[…\u2014\u2015]+/u, issue.target), issue).kind).toBe(
+        issue.original.includes("思") ? "originalMissing" : "applied"
+      );
+    }
+  });
+
+  it("手で直した記号は「直した」と読む（並べ直しで一覧から外れる）", () => {
+    const [issue] = findings("…と思った。");
+    const where = (text: string) => locateFinding({ ...issue, hintLine: 1, before: "", after: "" }, text).status;
+    expect(where("…と思った。")).toBe("found");
+    expect(where("……と思った。")).toBe("lost");
+  });
+
+  it("総当たり：手直しを1回はさんでも、直すべき所だけが替わるか、断る", () => {
+    const wrong: string[] = [];
+    let applied = 0;
+    let refused = 0;
+    let single = 0;
+    for (const line of allLines(CHARS, 4)) {
+      for (const issue of findings(line)) {
+        for (let from = 0; from <= line.length; from++) {
+          for (let to = from; to <= line.length; to++) {
+            for (const typed of ["", "…", BAR, "あ"]) {
+              const current = line.slice(0, from) + typed + line.slice(to);
+              if (current === line) continue;
+              const outcome = applyFindingToText(current, issue);
+              if (outcome.kind !== "applied") {
+                refused++;
+                continue;
+              }
+              applied++;
+              if (issue.lineAtDetection === undefined && issue.targetOffset === undefined) single++;
+              if (!expectedFixes(current).includes(`${outcome.at}｜${outcome.text}`)) {
+                wrong.push(`${line}→${current}→${outcome.text}`);
+              }
+            }
+          }
+        }
+      }
+    }
+    expect(wrong.length, `当てた${applied}・断った${refused}・外れ${wrong.length}：${wrong.slice(0, 3).join(" ／ ")}`).toBe(0);
+    // 記号が1つだけの行は、ほかの所を直しても当たる
+    expect(single).toBeGreaterThan(5000);
   });
 });

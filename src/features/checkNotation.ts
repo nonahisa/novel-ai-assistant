@@ -722,7 +722,7 @@ export function buildNotationIssue(
     // 「どのファイルのどの組か」で固定する
     chunkHash: `notation:${path.basename(occurrence.filePath)}:${group.key}`,
     line: occurrence.line,
-    ...uniqueTargetOf(occurrence.lineText, occurrence.column, from.length),
+    ...uniqueTargetOf(occurrence.lineText, occurrence.column, from.length, undefined, to),
     target: from,
     suggestion: to,
     reason:

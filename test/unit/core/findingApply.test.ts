@@ -133,4 +133,11 @@ describe("carryFindingOverEdit", () => {
       carryFindingOverEdit(line, editA, { original: "無い文。", target: "無い" })
     ).toEqual({ kind: "untouched" });
   });
+
+  it("どの語か決められない指摘（位置が -1）は写さない。行を持っていても、位置を落として最初の語を指す形にしない", () => {
+    const edit = { at: 0, removed: "あ", inserted: "い" };
+    const base = { original: "あよい、よい", target: "よい", lineAtDetection: "あよい、よい" };
+    expect(carryFindingOverEdit("あよい、よい", edit, { ...base, targetOffset: -1 })).toEqual({ kind: "untouched" });
+    expect(carryFindingOverEdit("あよい、よい", edit, { ...base, targetOffset: 4 })).toEqual({ kind: "carried", original: "いよい、よい", targetOffset: 4 });
+  });
 });

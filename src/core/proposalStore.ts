@@ -19,6 +19,7 @@ import {
   decisionLinesOf,
   parseProposalLines,
   proposalLinesOf,
+  withFreeId,
 } from "./proposalLines";
 
 /**
@@ -48,9 +49,23 @@ export class ProposalStore {
     );
   }
 
-  /** 提案を足す。既に同じ番号があっても足す（読むときに1つへ畳む） */
+  /**
+   * 提案を足す。既に同じ番号があっても足す（読むときに1つへ畳む）。
+   *
+   * 別の所への提案が番号を使っていれば、ここで別の番号にする（`withFreeId`）。**追記と同じ鎖の中で
+   * 台帳を読む**——続けて2件置いたとき、どちらも相手の無い台帳を見て同じ番号になるのを防ぐ
+   */
   async propose(proposals: Proposal[]): Promise<void> {
-    await this.appendLines(proposalLinesOf(proposals));
+    await runSerialized(this.filePath, async () => {
+      const known = await this.load();
+      const settled: Proposal[] = [];
+      for (const proposal of proposals) {
+        const next = withFreeId(known, proposal);
+        settled.push(next);
+        if (!known.some((view) => view.id === next.id)) known.push({ ...next, status: "pending" });
+      }
+      await this.appendLinesNow(proposalLinesOf(settled));
+    });
   }
 
   /** 承認・却下を足す。**提案そのものは書き換えない** */

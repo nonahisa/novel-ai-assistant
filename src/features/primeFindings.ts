@@ -19,6 +19,7 @@ import {
 import { FindingStore, findingsRetentionDays, visibleFindings } from "./findingStore";
 import {
   APPLIED_BY_LABELS,
+  appliedPlaceOf,
   locateAppliedFinding,
   recentAppliedFindings,
 } from "../core/appliedFindings";
@@ -216,6 +217,7 @@ export async function primeAppliedFindings(
         ),
         // 当てたあとの形で持つ。［戻す］（`undoIssue`）は「適用済み」の行しか戻さない
         status: "applied",
+        ...appliedPlaceOf(candidate.finding),
       },
     });
   }
@@ -284,10 +286,17 @@ export async function applyFindingFromMemo(
   if (!restore || !findingAppliesDirectly(finding)) {
     return { ok: false, reason: "この指摘には修正案がありません。" };
   }
-  if (!handOverFinding(work, panel, finding)) {
-    return { ok: false, reason: "この指摘を提案の一覧へ置けませんでした。" };
-  }
-  return panel.applyFinding(work, restore.panelCategory, finding.id);
+  return panel.applyFinding(work, restore.panelCategory, finding, async () => {
+    /*
+      **もう決めた指摘は当てない。** 校正・メモパネルの一覧は読み直しが済むまで古いので、続けて
+      押した2度めがここへ来る。理由は言わない——1度めで片付いていて、作者のすることは無い
+    */
+    const latest = await new FindingStore(work).latestDecision(finding.id);
+    if (latest !== undefined && latest.status !== "pending") return { ok: false };
+    return handOverFinding(work, panel, finding)
+      ? undefined
+      : { ok: false, reason: "この指摘を提案の一覧へ置けませんでした。" };
+  });
 }
 
 /**
@@ -298,13 +307,13 @@ export async function applyFindingFromMemo(
 export async function undoFindingFromMemo(
   work: WorkEntry,
   panel: ProposalPanel,
-  finding: Finding
+  finding: Finding & { line: number }
 ): Promise<FindingFixOutcome> {
   const restore = findingRestoreOf(finding);
   if (!restore) {
     return { ok: false, reason: "この指摘の戻し方が決まっていません。" };
   }
-  return panel.undoFinding(work, restore.panelCategory, finding.id);
+  return panel.undoFinding(work, restore.panelCategory, finding);
 }
 
 /**
@@ -375,7 +384,8 @@ async function readTexts(
  * 区別が付かなくなる。
  */
 function toItem(
-  finding: Finding & { line: number; located?: FindingLocationStatus },
+  finding: Finding &
+    Pick<FindingView, "carriedLine" | "overlapped"> & { line: number; located?: FindingLocationStatus },
   filePath: string,
   label: string
 ): ProposalViewItem {
@@ -393,6 +403,9 @@ function toItem(
     original: finding.original,
     target: finding.target,
     targetOffset: finding.targetOffset,
+    lineAtDetection: finding.lineAtDetection,
+    ...(finding.carriedLine === undefined ? {} : { carriedLine: finding.carriedLine }),
+    ...(finding.overlapped ? { originalBrokenByApply: true } : {}),
     ...(finding.located === "changed" ? { lineChanged: true } : {}),
     suggestion: finding.suggestion,
     reason: label,

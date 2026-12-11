@@ -68,6 +68,7 @@ import { findingAppliesDirectly, findingFileKey } from "../core/findingSource";
 import { CharacterStore } from "../core/characterStore";
 import { findMergeCandidates } from "../core/characterMerge";
 import type { FindingFixOutcome } from "./proposalPanel";
+import { runBodyEdit } from "../core/ledgerQueue";
 import type { FindingAdviceOutcome } from "./findingAdvice";
 import type { FindingAdviceExample } from "../core/findingAdviceValidation";
 import {
@@ -1493,6 +1494,23 @@ class SceneMemoPanel {
     }
   }
 
+  /** いま処理している行（指摘・提案・付箋ごと） */
+  private readonly busyRows = new Set<unknown>();
+
+  /**
+   * 行への操作。**同じ行の2度めだけ**を止める。別の行の操作は止めない——パネル全体の「作業中」に
+   * すると、描き直しの間に押した次の行が黙って捨てられる。失敗・例外でも印は外れる
+   */
+  private async onRow(key: unknown, task: () => Promise<void>): Promise<void> {
+    if (this.busyRows.has(key)) return;
+    this.busyRows.add(key);
+    try {
+      await task();
+    } finally {
+      this.busyRows.delete(key);
+    }
+  }
+
   private async handleMessage(message: PanelMessage): Promise<void> {
     try {
       switch (message.type) {
@@ -1522,7 +1540,10 @@ class SceneMemoPanel {
           return;
         }
         case "done":
-          await this.markDone(message.filePath, message.line, message.raw);
+          // 読み直しまで押さえる。同じ付箋が続く行では、消したあとの同じ行に次の付箋が来ている
+          await this.onRow(JSON.stringify(["done", message.filePath, message.line, message.raw]), () =>
+            this.markDone(message.filePath, message.line, message.raw)
+          );
           return;
         case "fix":
           await this.fix(message.findingId);
@@ -1554,10 +1575,14 @@ class SceneMemoPanel {
           await this.undoLast();
           return;
         case "dismissFinding":
-          await this.dismissFinding(message.findingId);
+          await this.onRow(`finding:${message.findingId}`, () =>
+            this.dismissFinding(message.findingId)
+          );
           return;
         case "markIntentional":
-          await this.markIntentional(message.findingId);
+          await this.onRow(`finding:${message.findingId}`, () =>
+            this.markIntentional(message.findingId)
+          );
           return;
         case "openSettings":
           // 作品一覧の右クリックと同じ形（作品を名指し）で設定資料集を開く
@@ -1567,7 +1592,7 @@ class SceneMemoPanel {
           });
           return;
         case "addReading":
-          await this.addReading(message.findingId);
+          await this.onRow(`finding:${message.findingId}`, () => this.addReading(message.findingId));
           return;
         case "decideProposal":
           await this.decideProposal(message.proposalId, message.decision);
@@ -1681,6 +1706,18 @@ class SceneMemoPanel {
 
     // 2. 開いていなければ、ディスクを書き換える。
     //    **ハッシュ照合つきの経路だけを通る**（規則1）
+    await runBodyEdit(filePath, () => this.removeMemoFromFile(work, filePath, line, raw, label));
+    await this.load();
+  }
+
+  /** 付箋の行をファイルから消す（`markDone` の続き。読むところから `runBodyEdit` の中で走る） */
+  private async removeMemoFromFile(
+    work: WorkEntry,
+    filePath: string,
+    line: number,
+    raw: string,
+    label: string
+  ): Promise<void> {
     const content = await readTextFile(filePath);
     const next = removeMemoLine(content.text, line, raw, this.memoMarkers);
     const removed = memoLineRemoval(content.text, line, raw, this.memoMarkers);
@@ -1689,7 +1726,6 @@ class SceneMemoPanel {
         "本文が変わっているため、このメモを消しませんでした。" +
           "一覧を作り直します。"
       );
-      await this.load();
       return;
     }
 
@@ -1711,7 +1747,6 @@ class SceneMemoPanel {
         describeWriteFailure(result.reason)
       );
     }
-    await this.load();
   }
 
   /**
@@ -1737,7 +1772,12 @@ class SceneMemoPanel {
     }
 
     const work = this.work;
-    const outcome = await applyFinding(work, finding);
+    let outcome: FindingFixOutcome | undefined;
+    // 押さえるのは当て終わるまで。読み直しの間の2度めは、当てる側が「もう決めた」と見て何もしない
+    await this.onRow(`finding:${findingId}`, async () => {
+      outcome = await applyFinding(work, finding);
+    });
+    if (!outcome) return;
     if (outcome.ok) {
       // 待つ間にパネルが別の作品へ替わったら、前の作品の［戻す］の帯を出さない（6.40.4）
       if (this.work === work) this.lastUndoable = { kind: "fix", finding };
@@ -1756,11 +1796,12 @@ class SceneMemoPanel {
   private async undoLast(): Promise<void> {
     const step = this.lastUndoable;
     if (!step) return;
-    if (step.kind === "done") {
-      await this.undoDone(step);
-      return;
-    }
-    await this.undoFix(step.finding);
+    // 戻している途中の2度めを止める。そのあいだに別の行を［直す］して帯が替わっていれば、別の1手である
+    await this.onRow(step, () =>
+      step.kind === "done"
+        ? runBodyEdit(step.filePath, () => this.undoDone(step))
+        : this.undoFix(step)
+    );
   }
 
   /**
@@ -1769,12 +1810,13 @@ class SceneMemoPanel {
    * **戻すのは提案パネルの［戻す］と同じ関数**（`deps.undoFindingFix`）。
    * 戻すと置き場に「戻した」が足され、その指摘がまた一覧に並ぶ。
    */
-  private async undoFix(fixed: PlacedFinding): Promise<void> {
+  private async undoFix(step: Extract<UndoableStep, { kind: "fix" }>): Promise<void> {
     const undo = this.deps.undoFindingFix;
     if (!undo) return;
-    const outcome = await undo(this.work, fixed);
+    const outcome = await undo(this.work, step.finding);
     if (outcome.ok) {
-      this.lastUndoable = null;
+      // 待つ間に別の行を［直す］していたら、その帯は残す
+      if (this.lastUndoable === step) this.lastUndoable = null;
     } else if (outcome.reason) {
       void vscode.window.showWarningMessage(
         `直したところを戻せませんでした。${outcome.reason}`
@@ -1802,13 +1844,13 @@ class SceneMemoPanel {
       step.removed
     );
     if (inEditor.kind === "restored") {
-      this.lastUndoable = null;
+      if (this.lastUndoable === step) this.lastUndoable = null;
       await this.load();
       return;
     }
     if (inEditor.kind === "changed") {
       // 位置が分からないものは、何度押しても戻らない。帯は下げる
-      this.lastUndoable = null;
+      if (this.lastUndoable === step) this.lastUndoable = null;
       void vscode.window.showWarningMessage(
         describeRestoreRefusal(step.removed.raw)
       );
@@ -1820,7 +1862,7 @@ class SceneMemoPanel {
     const content = await readTextFile(step.filePath);
     const next = restoreMemoLine(content.text, step.removed);
     if (next === null) {
-      this.lastUndoable = null;
+      if (this.lastUndoable === step) this.lastUndoable = null;
       void vscode.window.showWarningMessage(
         describeRestoreRefusal(step.removed.raw)
       );
@@ -1834,7 +1876,7 @@ class SceneMemoPanel {
       content.hash
     );
     if (result.ok) {
-      this.lastUndoable = null;
+      if (this.lastUndoable === step) this.lastUndoable = null;
     } else {
       // 帯は残す——未保存の変更などは、作者が片づければもう一度押せる
       useLogFile(this.work.folderPath);

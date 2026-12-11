@@ -9,6 +9,8 @@
  * VS Code にも Node にも依存しない。
  */
 
+import { pathKeyForComparison } from "./pathText";
+
 const chains = new Map<string, Promise<unknown>>();
 
 /**
@@ -29,4 +31,15 @@ export function runSerialized<T>(key: string, task: () => Promise<T>): Promise<T
     if (chains.get(key) === tail) chains.delete(key);
   });
   return run;
+}
+
+/**
+ * 本文1ファイルへの書き換え（読む → 照らす → 書く → 控える）を1本ずつ通す。
+ *
+ * 書き込みはハッシュで照らしてから行うが、照らしてから書き終えるまでに間がある。作者が別々の指摘・
+ * 提案を続けて押すと、2つとも照らしを通って、先に書いた直しが消えることがある。
+ * **この中から同じファイルの `runBodyEdit` を呼ばない**（自分の順番を待ち続ける）
+ */
+export function runBodyEdit<T>(filePath: string, task: () => Promise<T>): Promise<T> {
+  return runSerialized(`body:${pathKeyForComparison(filePath)}`, task);
 }

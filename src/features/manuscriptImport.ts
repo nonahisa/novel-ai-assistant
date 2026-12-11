@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -171,7 +172,7 @@ export async function importIntoEpisode(input: {
     設計書6.80）。空かどうかを作者が画面で見ている中身で決め、そのうえで同じ中身を
     ハッシュで照らして書くため。保存できなければ何もしない
   */
-  if (input.document?.isDirty) {
+  if (input.document && hasUnsavedEdits(input.document)) {
     const saved = await input.document.save();
     if (!saved || input.document.isDirty) {
       void vscode.window.showWarningMessage(

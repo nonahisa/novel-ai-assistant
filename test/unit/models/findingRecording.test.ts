@@ -376,10 +376,10 @@ describe("作者の判断を足す", () => {
     await settle();
 
     const lines = savedLines();
-    expect(lines).toHaveLength(2);
-    // 先に書いた指摘の行はそのまま
+    expect(lines.map((line) => line.kind)).toEqual(["finding", "edit", "decision"]);
+    // 先に書いた指摘の行はそのまま（当てた所の控えは、別の行で足す。6.8.9）
     expect(lines[0]).toEqual(recorded[0]);
-    expect(lines[1]).toMatchObject({
+    expect(lines[2]).toMatchObject({
       kind: "decision",
       status: "accepted",
       findingId: recorded[0].kind === "finding" ? recorded[0].id : "",

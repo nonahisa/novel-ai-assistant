@@ -20,13 +20,28 @@
  * 無ければ今までどおり最初の語。ほとんどの指摘は欄が付かないので、置き場・台帳の行も、
  * 指摘の番号も変わらない。
  *
+ * ## 窓のままの指摘は、同じ語が並ぶ行でだけ、検知したときの行を持つ
+ *
+ * 欄の付かない1つめ・2つめは窓のまま（番号を変えないため）なので、作者が手で直したあとの行で、
+ * 窓と同じ字が次の語の所にあるとそこへ当たる（「よい。よい。」の1つめを手で直したあと）。
+ * `lineAtDetection` を持つ指摘も、**行が一字でも違えば当てない**。番号には混ぜない。
+ *
  * `core`（当てる・戻す・写し直す）と `models`（提案の照らし）の両方が使うので、ここに置く。
  */
 export interface TargetInOriginal {
   original: string;
   target: string;
-  /** 原文の中で直す語が始まる位置（0始まり）。無ければ、最初に出る語 */
+  /**
+   * 原文の中で直す語が始まる位置（0始まり）。無ければ、最初に出る語。
+   * `-1` は「どの語か決められない」（並べるが、当てない）
+   */
   targetOffset?: number;
+  /**
+   * 検知したときの行ぜんたい。コードが窓を組む指摘のうち、同じ語が行に2つ以上あるものだけが持つ。
+   * 行がこれと違えば当てない。位置の欄のある指摘は原文が行ぜんたいなので持たない。
+   * **原文・位置の欄と必ず一緒に移す**
+   */
+  lineAtDetection?: string;
 }
 
 /**
@@ -50,13 +65,114 @@ export function targetOffsetIn(finding: TargetInOriginal): number {
  */
 export function originalStartIn(
   lineText: string,
-  finding: Pick<TargetInOriginal, "original" | "targetOffset">
+  finding: Pick<TargetInOriginal, "original" | "targetOffset" | "lineAtDetection"> &
+    Partial<Pick<TargetInOriginal, "target">>
 ): number {
+  if (finding.lineAtDetection !== undefined && lineText !== finding.lineAtDetection) return -1;
   // 位置の壊れた欄（`-1`）は、当てる側が「どの語か決められない」で断れるよう、行には在ることにする
   if (finding.targetOffset === undefined || finding.targetOffset < 0) {
-    return lineText.indexOf(finding.original);
+    const start = lineText.indexOf(finding.original);
+    return start !== -1 && cutsRun(lineText, start, finding) ? -1 : start;
   }
   return lineText === finding.original ? 0 : -1;
+}
+
+/** 行ぜんたいが一字違わず同じときだけ当てる指摘か（位置の欄か、検知したときの行を持つ） */
+export function comparesWholeLine(
+  finding: Pick<TargetInOriginal, "targetOffset" | "lineAtDetection">
+): boolean {
+  return (
+    finding.lineAtDetection !== undefined ||
+    (finding.targetOffset !== undefined && finding.targetOffset >= 0)
+  );
+}
+
+/**
+ * 記号の連なり（「……」「――」）の途中から当たっているか。
+ *
+ * 行の頭・終わりに接する窓は、記号の外側の字を持たない。作者が「…と」を手で「……と」に直すと、
+ * 2本めの「…」から先が窓と同じ字になり、当てると「………」に崩れる。窓の端に記号があるときだけ、
+ * 行の外側の字も見る（行に同じ記号が1つだけの指摘は、検知したときの行を持たないため）
+ */
+function cutsRun(
+  lineText: string,
+  start: number,
+  { original, target, targetOffset }: Parameters<typeof originalStartIn>[1]
+): boolean {
+  if (target === undefined || targetOffset !== undefined || !RUN_CHARS.test(target)) return false;
+  const at = original.indexOf(target);
+  if (at === -1) return false;
+  const joins = (outside: string | undefined, edge: string): boolean =>
+    outside !== undefined && RUN_CHARS.test(outside) && (outside === "…") === (edge === "…");
+  return (
+    (at === 0 && joins(lineText[start - 1], target[0])) ||
+    (at + target.length === original.length &&
+      joins(lineText[start + original.length], target[target.length - 1]))
+  );
+}
+
+/** その語が始まる位置をすべて（重なる並びも数える） */
+function allStarts(text: string, word: string): number[] {
+  const found: number[] = [];
+  if (word === "") return found;
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) found.push(at);
+  return found;
+}
+
+/**
+ * 窓のままの指摘に添える「検知したときの行」。同じ語が行に2つ以上あるときと、直したあとの形が
+ * 行にもうあるときだけ（ほとんどの指摘は付かず、行のほかの所を直しても今までどおり当たる）。
+ *
+ * 直したあとの形があるのは、1つめを当ててから検知し直した行。控え（`lineEditJournal.ts`）は
+ * 検知の少し前の書き換えもたどるので、行が無いと、当てたばかりの1つめと重なったと見て断る
+ */
+export function detectionLineOf(
+  line: string,
+  at: number,
+  word: string,
+  suggestion?: string
+): { lineAtDetection?: string } {
+  // 直す語そのものに含まれる分（「。」」→「」」）は数えない
+  const mixed =
+    suggestion !== undefined &&
+    suggestion !== "" &&
+    (line.slice(0, at).includes(suggestion) || line.slice(at + word.length).includes(suggestion));
+  return mixed || allStarts(line, word).length >= 2 ? { lineAtDetection: line } : {};
+}
+
+/**
+ * ファイルから読んだ「検知したときの行」。**形の違う欄は捨てずに空にする**——どの行とも一致しない
+ * ので、当てない側へ倒れる（欄ごと捨てると、次の語へ当たる「欄の無い指摘」に戻る）
+ */
+export function readLineAtDetection(value: unknown): { lineAtDetection?: string } {
+  if (value === undefined) return {};
+  return { lineAtDetection: typeof value === "string" ? value : "" };
+}
+
+/**
+ * AIの指摘が、どの語を直すのか決められないか。
+ *
+ * AIは原文と直す語だけを返し、何番目かを言わない。直す語が原文に2つ以上ある（「わたしわ行く。」の
+ * 「わ→は」）・原文が行に2か所以上あるとき、当てる側は最初のものを替えてしまう。
+ * **どれに当てても同じ文になるなら決められる**（「がががる」の「がが→が」）ので、当てた結果で比べる。
+ *
+ * @param lines 指摘の行として分かっているもの（無ければ原文だけで見る）
+ */
+export function aimIsAmbiguous(
+  finding: { original: string; target: string; suggestion: string },
+  lines: readonly string[] = []
+): boolean {
+  const { original, target, suggestion } = finding;
+  if (suggestion === "") return false; // 当てる直しが無い
+  const inOriginal = allStarts(original, target);
+  const differs = (text: string, starts: readonly number[]): boolean =>
+    new Set(
+      starts.map((at) => text.slice(0, at) + suggestion + text.slice(at + target.length))
+    ).size > 1;
+  if (differs(original, inOriginal)) return true;
+  return lines.some((line) =>
+    differs(line, allStarts(line, original).map((start) => start + (inOriginal[0] ?? 0)))
+  );
 }
 
 /**

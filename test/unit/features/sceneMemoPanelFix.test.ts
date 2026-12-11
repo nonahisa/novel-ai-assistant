@@ -631,3 +631,95 @@ test("見本の本文に、指摘の原文がある", () => {
   expect(TEXT).toContain(typo.original);
   expect(TEXT).toContain(contradiction.original);
 });
+
+describe("続けて押したとき（1度めが終わる前・一覧の読み直しの前）", () => {
+  const other = stored({
+    id: findingId(FILE, "　夜が明けた。", "明けた", "更けた", "typo", "誤字脱字"),
+    hintLine: 2,
+    original: "　夜が明けた。",
+    target: "明けた",
+    suggestion: "更けた",
+    message: "言い誤り",
+  });
+
+  /** 当てる口を、合図するまで終わらない形にする */
+  function slowDeps() {
+    const given = deps();
+    const finish: Array<() => void> = [];
+    const apply = given.applyFinding.getMockImplementation()!;
+    given.applyFinding.mockImplementation(async (work, finding) => {
+      await new Promise<void>((resolve) => finish.push(resolve));
+      return apply(work, finding);
+    });
+    return { given, finish };
+  }
+
+  test("同じ行の2度めは1度めが終わるまで何もしない。別の行は止めない・捨てない", async () => {
+    await new FindingStore(newWorkForStore()).record([other]);
+    const { given, finish } = slowDeps();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await openSceneMemoPanel(context as any, newWork(), given);
+
+    receive?.({ type: "fix", findingId: typo.id });
+    receive?.({ type: "fix", findingId: typo.id });
+    receive?.({ type: "fix", findingId: other.id });
+    receive?.({ type: "dismissFinding", findingId: typo.id });
+    await settle();
+    expect(given.applyFinding.mock.calls.map(([, finding]) => finding.id)).toEqual([typo.id, other.id]);
+
+    for (const done of finish) done();
+    await settle();
+    const views = await new FindingStore(newWorkForStore()).load();
+    for (const id of [typo.id, other.id]) {
+      expect(views.find((view) => view.id === id)?.decisions?.map((decision) => decision.status)).toEqual(["accepted"]);
+    }
+  });
+
+  test("当てたあとの一覧の読み直しの間でも、次の行の［直す］が届く", async () => {
+    await new FindingStore(newWorkForStore()).record([other]);
+    const given = deps();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await openSceneMemoPanel(context as any, newWork(), given);
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const read = vi.mocked(readTextFile).getMockImplementation()!;
+    vi.mocked(readTextFile).mockImplementation(async (filePath) => {
+      await held;
+      return read(filePath);
+    });
+    try {
+      receive?.({ type: "fix", findingId: typo.id });
+      await settle();
+      receive?.({ type: "fix", findingId: other.id });
+      await settle();
+      expect(given.applyFinding).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.mocked(readTextFile).mockImplementation(read);
+      release();
+      await settle();
+    }
+  });
+
+  test("例外で終わっても、その行はまた押せる", async () => {
+    const given = deps();
+    given.applyFinding.mockRejectedValueOnce(new Error("途中で失敗"));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await openSceneMemoPanel(context as any, newWork(), given);
+    receive?.({ type: "fix", findingId: typo.id });
+    await settle();
+    receive?.({ type: "fix", findingId: typo.id });
+    await settle();
+    expect(given.applyFinding).toHaveBeenCalledTimes(2);
+    expect(rowOf(typo.id)).toBeUndefined();
+  });
+
+  test("［見送る］の2度押しで、判断の行を2つ書かない", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    await openSceneMemoPanel(context as any, newWork(), deps());
+    receive?.({ type: "dismissFinding", findingId: typo.id });
+    receive?.({ type: "dismissFinding", findingId: typo.id });
+    await settle();
+    const view = (await new FindingStore(newWorkForStore()).load()).find((item) => item.id === typo.id);
+    expect(view?.decisions).toHaveLength(1);
+  });
+});

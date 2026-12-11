@@ -46,7 +46,7 @@ describe("名前が変わったら、元の名前の面を閉じる", () => {
     expect(body).toContain("openManuscripts.all(manuscriptLedgerKey(from))");
     expect(body).toContain("open.panel.dispose()");
     // **打ちかけを巻き添えにしない**（未保存なら残す）
-    expect(body).toContain("document.isDirty");
+    expect(body).toContain("hasUnsavedEdits(document)");
   });
 
   test("**変換の唯一の口から呼ぶ**（1件でもフォルダーまるごとでも通る）", () => {

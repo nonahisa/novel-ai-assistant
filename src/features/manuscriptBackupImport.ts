@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
@@ -126,7 +127,7 @@ export async function importBackupIntoWork(input: {
   if (!picked || picked.length === 0) return none;
 
   // 未保存の変更があれば先に保存する（0.147.0 と同じ。空かどうかを画面で見ている中身で決める）
-  if (input.document?.isDirty) {
+  if (input.document && hasUnsavedEdits(input.document)) {
     const saved = await input.document.save();
     if (!saved || input.document.isDirty) {
       void vscode.window.showWarningMessage(

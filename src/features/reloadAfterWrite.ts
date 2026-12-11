@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as paths from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -55,7 +56,7 @@ export async function reloadOpenDocumentAfterWrite(
   // 記録の直前に書き先を向ける（ほかの機能が別の作品へ向け直していることがある）
   if (work) useLogFile(work.folderPath);
   const openDoc = vscode.workspace.textDocuments.find(
-    (doc) => paths.isSamePath(fromUri(doc.uri), filePath) && !doc.isDirty
+    (doc) => paths.isSamePath(fromUri(doc.uri), filePath) && !hasUnsavedEdits(doc)
   );
   if (!openDoc) return;
   try {

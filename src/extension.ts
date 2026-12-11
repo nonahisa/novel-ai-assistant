@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./core/documentDirty";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "./views/pickerFocus";
 import { pickExistingWorkFolder } from "./features/pickFolder";
@@ -2904,7 +2905,7 @@ export async function activate(
         return;
       }
       // 紙は保存されている中身から組む。画面で打った最後の字まで出るよう、先に保存する
-      if (document.isDirty) {
+      if (hasUnsavedEdits(document)) {
         const saved = await document.save();
         if (!saved || document.isDirty) {
           void vscode.window.showWarningMessage(

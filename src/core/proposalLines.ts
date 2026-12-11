@@ -3,8 +3,10 @@ import {
   type Proposal,
   type ProposalDecision,
   type ProposalLine,
+  type ProposalView,
 } from "../models/proposal";
 import { readStoredTarget, toStoredTarget } from "../models/targetOffset";
+import { sha1Text } from "./hash";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -29,6 +31,38 @@ export const PROPOSAL_FILE = "proposals.jsonl";
  */
 export function proposalLinesOf(proposals: readonly Proposal[]): ProposalLine[] {
   return proposals.map((proposal) => ({ kind: "proposal" as const, ...toStoredTarget(proposal) }));
+}
+
+/**
+ * 台帳に置く提案の番号を決める（設計書6.8.9）。置く直前に、読み直した台帳で引く。
+ *
+ * 番号（`proposalId`）はファイル・行・直す語・直し方から作るので、「よい。よい。」の1つめと2つめが
+ * 同じになり、読む側の畳み込み（先に来たものを残す）で2件目が落ちていた。**番号の作り方は変えない**
+ * ——変えると、前に見送られた提案が別の番号でまた届く。別の所への提案が先に番号を使っているときだけ、
+ * 後ろに原文と行から作った印を足す。読む側にとって番号はただの文字列なので、古いバージョンの作者へも
+ * 2件とも届く。
+ *
+ * 先に置いた提案と同じもの（原文が同じ）は、その番号のまま返す——もう一度置いても増えず、決めたものも
+ * 戻らない。ただし**作者が採ったあとで行が変わっていれば別の提案**とみる（残った1つの原文が、採られた
+ * 1つめと同じ字になるため）
+ */
+export function withFreeId(existing: readonly ProposalView[], proposal: Proposal): Proposal {
+  const base = proposal.id;
+  const family = existing.filter((view) => view.id === base || view.id.startsWith(`${base}-`));
+  if (family.length === 0) return proposal;
+  const same = family.find(
+    (view) =>
+      view.original === proposal.original &&
+      view.targetOffset === proposal.targetOffset &&
+      (view.status !== "accepted" ||
+        view.lineText === undefined ||
+        proposal.lineText === undefined ||
+        view.lineText === proposal.lineText)
+  );
+  if (same) return { ...proposal, id: same.id };
+  if (!family.some((view) => view.id === base)) return proposal;
+  const mark = sha1Text(JSON.stringify([proposal.original, proposal.lineText ?? null])).slice(0, 8);
+  return { ...proposal, id: `${base}-${mark}` };
 }
 
 /** 承認・却下・読んだの行。**提案そのものは書き換えない** */

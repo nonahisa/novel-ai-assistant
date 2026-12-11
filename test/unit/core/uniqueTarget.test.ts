@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyFindingToText,
+  carriedAimOf,
   carryFindingOverEdit,
   type FindingReplacement,
 } from "../../../src/core/findingApply";
@@ -75,9 +76,13 @@ describe("狙った出現だけに当たる", () => {
     }
   });
 
-  it("最初の語で足りるときは欄を付けない（置き場の行を今までと同じ形に保つ）", () => {
+  it("最初の語で足りるときは位置の欄を付けない。同じ語が並ぶ行でだけ、検知したときの行を添える", () => {
     expect(uniqueTargetOf("よい朝だ。", 0, 2)).toEqual({ original: "よい", target: "よい" });
-    expect(uniqueTargetOf("よい、よい、よい", 3, 2)).toEqual({ original: "、よい、", target: "よい" });
+    expect(uniqueTargetOf("よい、よい、よい", 3, 2)).toEqual({
+      original: "、よい、",
+      target: "よい",
+      lineAtDetection: "よい、よい、よい",
+    });
     expect(uniqueTargetOf("よい、よい、よい", 6, 2)).toEqual({
       original: "よい、よい、よい",
       target: "よい",
@@ -171,8 +176,7 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
               if (carried.kind === "carried") {
                 rows.set(other, {
                   ...finding,
-                  original: carried.original,
-                  targetOffset: carried.targetOffset,
+                  ...carriedAimOf(carried),
                 });
               }
             }
@@ -217,7 +221,7 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
             if (carried.kind === "broken") continue;
             if (!present) {
               if (carried.kind !== "carried") continue;
-              finding = { ...stored, original: carried.original, targetOffset: carried.targetOffset };
+              finding = { ...stored, ...carriedAimOf(carried) };
             }
             const outcome = applyFindingToText(current, finding);
             if (outcome.kind !== "applied") continue;

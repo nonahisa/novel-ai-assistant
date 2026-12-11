@@ -107,8 +107,20 @@ async function checkStaleNoticeAndReopen(): Promise<void> {
     const stale = await waitFor(() => notices.some((message) => message.includes(STALE_NOTICE)), hasEncodingField ? 1500 : 6000);
     if (hasEncodingField) {
       assert.equal(stale, false, `文字コードの欄がある版なのに知らせが出ました: ${notices.join("\n")}`);
-    } else {
-      assert.equal(stale, true, `1.90 なのに「${STALE_NOTICE}」が出ませんでした。出た知らせ: ${JSON.stringify(notices)}`);
+    } else if (!stale) {
+      /*
+        **1.90 でも、本体が読み直さなければ化けず、知らせも要らない**（2026-12-11 の CI）。変換は控えへ写して
+        消してから作り直すので、本体の見張りが「消えた」で切れると、その回は読み直されない。
+        知らせが無いのに化けて見えているときだけ落とす
+      */
+      const shown = opened.getText().replace(/\r\n/g, "\n");
+      assert.equal(
+        shown,
+        BODY,
+        `化けて見えているのに「${STALE_NOTICE}」が出ませんでした。出た知らせ: ${JSON.stringify(notices)}`
+      );
+      console.log("INFO 本体が読み直さず、字は化けていない（知らせは要らない回）");
+      return;
     }
 
     /*

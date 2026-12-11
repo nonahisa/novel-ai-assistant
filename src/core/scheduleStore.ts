@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { isFileNotFound } from "./fsErrors";
 import * as path from "./paths";
@@ -167,11 +168,10 @@ export class ScheduleStore {
   }
 
   private dirtyDocumentPath(target: string): string | undefined {
-    const wanted = path.normalizeForComparison(target);
-    return vscode.workspace.textDocuments
-      .filter((document) => document.isDirty)
-      .map((document) => fromUri(document.uri))
-      .find((filePath) => path.normalizeForComparison(filePath) === wanted);
+    const open = vscode.workspace.textDocuments.find(
+      (document) => path.isSamePath(fromUri(document.uri), target) && hasUnsavedEdits(document)
+    );
+    return open && fromUri(open.uri);
   }
 }
 

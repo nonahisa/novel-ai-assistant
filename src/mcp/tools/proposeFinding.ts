@@ -5,7 +5,6 @@ import { AIWRITER_DIR } from "../../models/types";
 import {
   FINDINGS_FILE_NAME,
   parseFindingLines,
-  resolveFindings,
   type Finding,
   type FindingOrigin,
   type FindingProducer,
@@ -21,6 +20,7 @@ import {
   describeComparison,
   type FindingDraft,
 } from "../../core/findingSource";
+import { resolveStoredFindings } from "../../core/findingEdits";
 import { hashBytes } from "../../core/hash";
 import { FEATURE_LABELS, type FeatureName } from "../../core/mcpFeatures";
 import { typoValidate } from "./typo";
@@ -397,6 +397,7 @@ function validateFor(
           line: at.line,
           original: issue.original,
           target: issue.target,
+          targetOffset: issue.targetOffset,
           suggestion: issue.suggestion,
           message: [issue.reason, proposalDetail(issue)].filter(Boolean).join("："),
           category: CATEGORY.typo,
@@ -513,7 +514,7 @@ function readExistingStatuses(target: string): Map<string, FindingStatus> {
     return new Map();
   }
   const statuses = new Map<string, FindingStatus>();
-  for (const view of resolveFindings(parseFindingLines(text))) {
+  for (const view of resolveStoredFindings(parseFindingLines(text))) {
     statuses.set(view.id, view.status);
   }
   return statuses;

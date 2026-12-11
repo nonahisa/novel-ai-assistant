@@ -5,7 +5,6 @@ import {
   FINDINGS_FILE_NAME,
   isFixedByAuthorDecision,
   parseFindingLines,
-  resolveFindings,
   type FindingCategory,
   type FindingView,
 } from "../../models/finding";
@@ -16,6 +15,7 @@ import {
   findingPanelStatesOf,
   type FindingPanelState,
 } from "../../core/findingPanelState";
+import { resolveStoredFindings } from "../../core/findingEdits";
 import { McpToolError, readBody } from "./shared";
 import { SJIS_MARK_FINDING_LABEL } from "../../core/sjisMarkFinding";
 
@@ -196,7 +196,7 @@ function readViews(target: string): FindingView[] {
   } catch {
     return [];
   }
-  return resolveFindings(parseFindingLines(text));
+  return resolveStoredFindings(parseFindingLines(text));
 }
 
 /**

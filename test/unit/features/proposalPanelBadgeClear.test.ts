@@ -143,7 +143,8 @@ function fakeView(tab: Tab) {
 
 /** 見送りはファイルへの記録を挟むので、片付くまで待つ */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 5; i++) await Promise.resolve();
+  // 行への操作は押した順に1つずつ通るので、前の記録が済むまでの分も待つ
+  for (let i = 0; i < 5; i++) await new Promise((resolve) => setImmediate(resolve));
 }
 
 beforeEach(() => {

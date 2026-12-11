@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "../core/paths";
 import {
@@ -29,7 +30,7 @@ function documentFacts(): Array<PresaveDocument & { document: vscode.TextDocumen
   return vscode.workspace.textDocuments.map((document) => ({
     document,
     filePath: fromUri(document.uri),
-    isDirty: document.isDirty,
+    isDirty: hasUnsavedEdits(document),
     isUntitled: document.isUntitled,
     readText: () => document.getText(),
   }));
@@ -71,15 +72,15 @@ export function createSyncPresave(): SyncPresave {
         if (!fact) continue;
         const document = fact.document;
         // 選んでから保存するまでに、自動保存が先に済ませていることがある
-        if (!document.isDirty) continue;
+        if (!hasUnsavedEdits(document)) continue;
         let ok = false;
         try {
           ok = await document.save();
         } catch {
           ok = false;
         }
-        // VS Code は未変更の文書の保存に false を返す。保存済みなら失敗ではない
-        if (ok || !document.isDirty) {
+        // 選んでから保存するまでに自動保存が済ませていれば、断られても失敗ではない
+        if (ok || !hasUnsavedEdits(document)) {
           saved += 1;
         } else {
           failures.push({ filePath, reason: "saveFailed" });

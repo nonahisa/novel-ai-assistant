@@ -116,6 +116,8 @@ vi.mock("../../../src/core/gitAttribution", () => ({
   tryGitUserName: vi.fn(async () => "編集部"),
 }));
 
+import { uniqueTargetOf } from "../../../src/core/uniqueContext";
+import { ProposalStore } from "../../../src/core/proposalStore";
 import { ProposalPanel } from "../../../src/features/proposalPanel";
 import { writeTextFilePreservingFormat } from "../../../src/core/textFile";
 import type { WorkEntry } from "../../../src/models/types";
@@ -288,3 +290,31 @@ function ledgerRow(): Record<string, unknown> {
   expect(written).toBeDefined();
   return JSON.parse(new TextDecoder().decode(written![1]).trim().split("\n")[0]) as Record<string, unknown>;
 }
+
+test("同じ語が並ぶ行の1つめと2つめを送ると、番号の違う2件が台帳に並ぶ", async () => {
+  files.clear();
+  text = "よい、よい。\n良い朝だ。\n";
+  const panel = new ProposalPanel();
+  const issue = (column: number) => ({
+    ...typo, ...uniqueTargetOf("よい、よい。", column, 2, undefined, "良い"), suggestion: "良い", reason: "表記ゆれ（「良い」に揃える）。",
+  });
+  panel.showResults(work, [issue(0), issue(3)], "表記ゆれ");
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const rows = [...(panel as any).items];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await Promise.all(rows.map((row) => (panel as any).handleMessage({ type: "apply", id: row.id })));
+  const views = await new ProposalStore(work).load();
+  expect(views.map((view) => view.original).sort()).toEqual(["、よい。", "よい"].sort());
+
+  // 検知のあとに行が変わっていたら、次の語への提案として届かないよう送らない
+  files.clear();
+  const later = new ProposalPanel();
+  later.showResults(work, [issue(0)], "表記ゆれ");
+  text = "素敵、よい。\n良い朝だ。\n";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const [row] = (later as any).items;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (later as any).handleMessage({ type: "apply", id: row.id });
+  expect(row.status).toBe("failed");
+  expect(await new ProposalStore(work).load()).toEqual([]);
+});

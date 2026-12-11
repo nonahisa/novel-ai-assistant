@@ -1,4 +1,6 @@
-import { pointsAtFirstTarget } from "../core/windowedTarget";
+import { recordLineEdit } from "./findingRecorder";
+import { runBodyEdit } from "../core/ledgerQueue";
+import { isAiFinding, pointsAtFirstTarget } from "../core/windowedTarget";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { fromUri } from "../core/paths";
@@ -41,6 +43,7 @@ import { notifyDone } from "../views/notify";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
 import {
+  AMBIGUOUS_AI_REASON,
   SAME_LINE_OVERLAP_REASON,
   carryAroundDetection,
   sessionLineEdits,
@@ -396,6 +399,31 @@ export async function decideEditorProposal(
   if (isEditorMode()) {
     return { ok: false, reason: "編集者モードでは提案を決められません。" };
   }
+  /*
+    **同じ提案の2度めには何もしない**（本文へ2度当てない・採否の行を2つ足さない）。決めている途中か、
+    台帳でもう決まっているとき。一覧は読み直しが済むまで古いので、続けて押すとここへ来る。
+    理由は言わない——1度めで片付いている。止めるのはこの提案だけで、別の提案は止めない
+  */
+  const key = JSON.stringify([work.folderPath, proposal.id]);
+  if (deciding.has(key)) return { ok: false };
+  deciding.add(key);
+  try {
+    const known = (await new ProposalStore(work).load()).find((view) => view.id === proposal.id);
+    if (known && known.status !== "pending") return { ok: false };
+    return await decidePending(work, proposal, decision);
+  } finally {
+    deciding.delete(key);
+  }
+}
+
+/** いま決めている途中の提案（作品と番号） */
+const deciding = new Set<string>();
+
+async function decidePending(
+  work: WorkEntry,
+  proposal: Parameters<typeof decideEditorProposal>[1],
+  decision: "accept" | "reject"
+): Promise<EditorProposalDecisionOutcome> {
   const absolute = path.join(work.folderPath, proposal.file);
   if (decision === "reject") {
     await rejectProposal(work, proposal.id, editHistoryFile(work.folderPath, absolute));
@@ -443,7 +471,16 @@ export async function confirmNotUnderReview(
     "連携を解除…"
   );
   if (action === "連携を解除…") {
-    await vscode.commands.executeCommand("novelai.revokeEditorAccess", { type: "work", work });
+    // 終わりを待たない。呼ぶ側は行への操作の順番を押さえていて、待つとほかの行まで止まる
+    void Promise.resolve(
+      vscode.commands.executeCommand("novelai.revokeEditorAccess", { type: "work", work })
+    ).catch((error: unknown) => {
+      useLogFile(work.folderPath);
+      logFailure("編集部連携の解除", {
+        作品: work.title,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
   return false;
 }
@@ -755,6 +792,41 @@ export async function acceptProposal(
     return { ok: true };
   }
   const absolute = path.join(work.folderPath, proposal.file);
+  const written = await runBodyEdit(absolute, () => writeAccepted(work, absolute, proposal));
+  if (!written.ok) return written;
+  const { line } = written;
+
+  const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
+  await new ProposalStore(work).decide([
+    {
+      proposalId: proposal.id,
+      time: new Date().toISOString(),
+      decidedBy: who,
+      ...(decidedByLogin ? { decidedByLogin } : {}),
+      status: "accepted",
+      note: "",
+    },
+  ]);
+  await recordEdit(work, {
+    actor: "author",
+    action: editorLogin ? `編集者 ${editorLogin} の提案を採り入れた` : "編集者の提案を採り入れた",
+    editorLogin,
+    // 名前だけにしない（ほかの章の同じ名前の話と取り違える。0.130.4）。
+    // `proposal.file` は相対だが、提案パネルからは `path.relative` の `\` 区切りで
+    // 来るので、組み立て直した場所から履歴の形へ揃える
+    file: editHistoryFile(work.folderPath, absolute),
+    detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
+  });
+  startReturnIfFinished(work);
+  return { ok: true };
+}
+
+/** 提案を本文へ当てる（`acceptProposal` の中身。読むところから `runBodyEdit` の中で走る） */
+async function writeAccepted(
+  work: WorkEntry,
+  absolute: string,
+  proposal: Parameters<typeof acceptProposal>[1]
+): Promise<{ ok: true; line: number } | { ok: false; reason: string }> {
   let file;
   try {
     file = await readTextFile(absolute);
@@ -800,7 +872,10 @@ export async function acceptProposal(
       ...sessionLineEdits.linesHolding(absolute, proposal.original),
     ]
   );
-  if (!aimIsSure) return { ok: false, reason: UNSURE_PROPOSAL_REASON };
+  const unsureReason = isAiFinding(proposal.category ?? "", proposal.reason ?? "")
+    ? AMBIGUOUS_AI_REASON
+    : UNSURE_PROPOSAL_REASON;
+  if (!aimIsSure) return { ok: false, reason: unsureReason };
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
   let located = locateProposal(file.text, { ...proposal, line });
@@ -866,7 +941,7 @@ export async function acceptProposal(
     };
   }
   if (located.kind === "targetMissing") {
-    return { ok: false, reason: UNSURE_PROPOSAL_REASON };
+    return { ok: false, reason: unsureReason };
   }
   const lines = file.text.split("\n");
   const lineText = lines[line - 1];
@@ -886,35 +961,11 @@ export async function acceptProposal(
     return { ok: false, reason: "本文を書き戻せませんでした。" };
   }
   // 同じ行の残りの指摘・提案が、置き場・台帳の原文のままでも当たるように控える（ほかの await より先に）
-  sessionLineEdits.record(absolute, line, lineText, {
-    at,
-    removed: proposal.target,
-    inserted: proposal.suggestion,
-  });
-
-  const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
-  await new ProposalStore(work).decide([
-    {
-      proposalId: proposal.id,
-      time: new Date().toISOString(),
-      decidedBy: who,
-      ...(decidedByLogin ? { decidedByLogin } : {}),
-      status: "accepted",
-      note: "",
-    },
-  ]);
-  await recordEdit(work, {
-    actor: "author",
-    action: editorLogin ? `編集者 ${editorLogin} の提案を採り入れた` : "編集者の提案を採り入れた",
-    editorLogin,
-    // 名前だけにしない（ほかの章の同じ名前の話と取り違える。0.130.4）。
-    // `proposal.file` は相対だが、提案パネルからは `path.relative` の `\` 区切りで
-    // 来るので、組み立て直した場所から履歴の形へ揃える
-    file: editHistoryFile(work.folderPath, absolute),
-    detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
-  });
-  startReturnIfFinished(work);
-  return { ok: true };
+  const edit = { at, removed: proposal.target, inserted: proposal.suggestion };
+  sessionLineEdits.record(absolute, line, lineText, edit);
+  // 同じ行を指すAIの指摘が、起こし直したあとも当たるように（提案の台帳には書かない）
+  await recordLineEdit(work, absolute, { textBefore: file.text, line, edit });
+  return { ok: true, line };
 }
 
 /** 提案がどの語を指すか決められずに断ったときの理由（6.8.9） */

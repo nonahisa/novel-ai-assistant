@@ -100,10 +100,11 @@ describe("表記ゆれ・名前の付け替え", () => {
     }
   });
 
-  it("AIの指摘は見ない（今までどおり最初の語へ当てる）", () => {
+  it("AIの指摘は、直す語が原文に2つ以上あれば言い切れない。1つなら今までどおり", () => {
     const row: Row = { original: "弟は走つた。兄も走つた。", target: "走つた", suggestion: "走った" };
-    expect(sure(row, "誤字脱字", "誤変換", [row.original])).toBe(true);
-    expect(sure(row, "推敲", "冗長", [row.original])).toBe(true);
+    expect(sure(row, "誤字脱字", "誤変換", [row.original])).toBe(false);
+    expect(sure(row, "推敲", "冗長", [row.original])).toBe(false);
+    expect(sure({ ...row, original: "弟は走つた。" }, "誤字脱字", "誤変換", [row.original])).toBe(true);
   });
 });
 
