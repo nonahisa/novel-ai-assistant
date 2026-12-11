@@ -52,20 +52,107 @@ export function originalStartIn(
   lineText: string,
   finding: Pick<TargetInOriginal, "original" | "targetOffset">
 ): number {
-  if (finding.targetOffset === undefined) return lineText.indexOf(finding.original);
+  // 位置の壊れた欄（`-1`）は、当てる側が「どの語か決められない」で断れるよう、行には在ることにする
+  if (finding.targetOffset === undefined || finding.targetOffset < 0) {
+    return lineText.indexOf(finding.original);
+  }
   return lineText === finding.original ? 0 : -1;
 }
 
 /**
- * ファイルから読んだ欄。無ければ欄ごと無し。
+ * 位置の欄のある指摘・提案を、置き場（`findings.jsonl`）・台帳（`proposals.jsonl`）・出先の
+ * ページへ書くときに `target` へ入れる文。
  *
- * **形の違う値は捨てずに `-1` にする。** 欄ごと捨てると「欄の無い指摘」と同じ扱いになり、
- * 最初に出る語——狙いと違う語——へ当たる。`-1` なら `targetOffsetIn` が当てない。
+ * **1.17.1 までとモバイル版は位置の欄を読まない。** 本当の語を書くと、原文の中で最初に出る語へ
+ * 当てて別の語を書き換える。原文に無い文を書いておけば、どの版も「原文の中に直す語が無い」で
+ * 断る。古い版が置き場を書き直して欄が落ちても、この文だけが残るので当たらない。
+ * 古い版の画面では、直す語の所にこの文が出る
  */
-export function readTargetOffset(value: unknown): { targetOffset?: number } {
-  if (value === undefined) return {};
+export const STORED_TARGET_PLACEHOLDER = "（新しいバージョンで開いてください）";
+
+/** 古い版が書き直して `targetAt` の落ちた行を読んだとき、画面の直す語の所に出す文 */
+const LOST_TARGET = "（もう一度検知してください）";
+
+/** ファイルに書く形の欄（本当の語と、原文の中の位置） */
+export interface StoredTargetAt {
+  offset: number;
+  target: string;
+}
+
+/**
+ * ファイルへ書く形にする。**欄の無い指摘は、渡されたものをそのまま返す**（書く行は今までと同じ）。
+ * 番号（`id`）は書く前に本当の語で作ってあるので、ここでは触らない。
+ */
+export function toStoredTarget<T extends TargetInOriginal>(
+  item: T
+): T | (Omit<T, "targetOffset"> & { targetAt: StoredTargetAt }) {
+  if (item.targetOffset === undefined) return item;
+  const { targetOffset, ...rest } = item;
   return {
-    targetOffset:
-      typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : -1,
+    ...rest,
+    target: STORED_TARGET_PLACEHOLDER,
+    targetAt: { offset: targetOffset, target: item.target },
   };
+}
+
+/**
+ * ファイルから読んだ直す語と位置。`targetAt` が無ければ `target` をそのまま使う（欄は付けない）。
+ *
+ * **形の違う `targetAt` は捨てずに、位置を `-1` にする。** 欄ごと捨てると「欄の無い指摘」と
+ * 同じ扱いになる。`-1` なら `targetOffsetIn` が当てない。
+ */
+export function readStoredTarget(record: {
+  target?: unknown;
+  targetAt?: unknown;
+}): { target: string; targetOffset?: number } {
+  const plain = typeof record.target === "string" ? record.target : "";
+  if (record.targetAt === undefined) {
+    return plain === STORED_TARGET_PLACEHOLDER
+      ? { target: LOST_TARGET, targetOffset: -1 }
+      : { target: plain };
+  }
+  const stored =
+    typeof record.targetAt === "object" && record.targetAt !== null
+      ? (record.targetAt as Record<string, unknown>)
+      : {};
+  const { offset, target } = stored;
+  if (typeof target !== "string" || target === "") return { target: plain, targetOffset: -1 };
+  return {
+    target,
+    targetOffset:
+      typeof offset === "number" && Number.isInteger(offset) && offset >= 0 ? offset : -1,
+  };
+}
+
+/** 記号の連なり（「…」「―」）。1本の連なりを1つと数える */
+const RUN_CHARS = /^[…—―]+$/u;
+
+/** 行の中で、その語が始まる位置をすべて */
+function wordStarts(line: string, target: string): number[] {
+  if (target === "") return [];
+  if (RUN_CHARS.test(target)) {
+    // 「……」の中の1本を「…」と数えない
+    return [...line.matchAll(/…+|[—―]+/gu)]
+      .filter((match) => match[0] === target)
+      .map((match) => match.index);
+  }
+  const found: number[] = [];
+  for (let at = line.indexOf(target); at !== -1; at = line.indexOf(target, at + 1)) found.push(at);
+  return found;
+}
+
+/** 行に、その語がまだ残っているか */
+export function wordRemains(line: string, target: string): boolean {
+  return wordStarts(line, target).length > 0;
+}
+
+/**
+ * 画面に添える「この行の何番目か」。位置の欄のある指摘だけ（同じ行に同じ見た目の指摘が並ぶため）。
+ * 保存する文（`reason`・`message`）には混ぜない
+ */
+export function describeTargetOrdinal(finding: TargetInOriginal): string {
+  if (finding.targetOffset === undefined || targetOffsetIn(finding) === -1) return "";
+  const at = finding.targetOffset;
+  const ordinal = wordStarts(finding.original, finding.target).filter((start) => start <= at).length;
+  return ordinal > 0 ? `（この行の${ordinal}つめ）` : "";
 }

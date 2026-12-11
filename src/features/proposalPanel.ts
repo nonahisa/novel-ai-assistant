@@ -52,12 +52,15 @@ import {
 } from "../core/findingSource";
 import {
   applyFindingToText,
+  findingOriginalLine,
   carryFindingOverEdit,
   type LineEdit,
 } from "../core/findingApply";
 import {
   SAME_LINE_OVERLAP_REASON,
   carryAroundDetection,
+  LINE_CHANGED_NOTE,
+  UNSURE_TARGET_REASON,
   sessionLineEdits,
 } from "../core/lineEditJournal";
 import {
@@ -132,7 +135,7 @@ import {
 } from "./notationAdvice";
 import type { NotationAdviceGroup } from "../prompts/notationAdvice";
 import { appliedContextOf, locateAppliedSuggestion } from "../core/proposalUndo";
-import { originalStartIn } from "../models/targetOffset";
+import { describeTargetOrdinal, originalStartIn, targetOffsetIn } from "../models/targetOffset";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
 import { readMemoMarkers } from "../core/memoMarkerStore";
@@ -224,7 +227,10 @@ function forView(item: ProposalViewItem): ProposalViewItem {
     // ではなく、2つの原稿の突き合わせなので、AIに訊き直すものが無い
     canRecheck: !item.proposalId && !item.lineBlock,
     fixedMark: fixedMarkOf(item),
+    ordinalLabel: describeTargetOrdinal(item) || undefined,
   };
+  const aimNote = aimNoteOf(item);
+  if (aimNote) shown.recheckNote = [aimNote, item.recheckNote].filter(Boolean).join(" ");
   if (item.lineBlock) {
     // 1行を1行へ置き換えるときだけ、違うところを塗る（字下げの違いなど）。
     // 行の増減は、行ごと並べるほうが読める
@@ -235,6 +241,13 @@ function forView(item: ProposalViewItem): ProposalViewItem {
   }
   if (!item.suggestion) return shown;
   return { ...shown, diff: diffChars(item.target, item.suggestion) };
+}
+
+/** まだ決めていない行のうち、押しても当てられないと分かっているものに添える文 */
+function aimNoteOf(item: ProposalViewItem): string {
+  if (item.status !== "pending") return "";
+  if (item.targetOffset === -1) return `${UNSURE_TARGET_REASON}もう一度検知してください。`;
+  return item.lineChanged ? LINE_CHANGED_NOTE : "";
 }
 
 /**
@@ -436,6 +449,13 @@ export interface ProposalViewItem {
    * 原文はまだ本文に無いので、立てないと次の保存でまた灰色へ戻る。画面の印だけ
    */
   fixUndone?: boolean;
+  /**
+   * 位置の欄のある行で、指摘が出たあとに行が書き換わった印（直す語はまだ残っている）。
+   * 灰色の「直した」にはせず、検知し直すよう添える。画面の印だけ（設計書6.8.9）
+   */
+  lineChanged?: boolean;
+  /** 画面へ送る直前に決める「この行の何番目か」（位置の欄のある行だけ）。保存はしない */
+  ordinalLabel?: string;
   /** 画面へ送る直前に決める灰色の印（`fixedMarkOf`）。保存はしない */
   fixedMark?: FixedMark;
   /**
@@ -1931,7 +1951,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         // 読み込みを待つあいだに、作者が［適用］や［見送る］を押していることがある
         if (!isFixCheckTarget(row)) continue;
         let fixed = isFixedInText(text, row, lines);
-        if (fixed && row.status !== "resolved") {
+        // 位置の欄のある行：行は書き換わったが、直す語は残っている（「直した」ではない）
+        let lineChanged =
+          !fixed &&
+          row.targetOffset !== undefined &&
+          findingOriginalLine(lines, row) === undefined;
+        if ((fixed || lineChanged) && row.status !== "resolved") {
           /*
             **このパソコンが同じ行に当てた直しで原文が消えたなら、作者が直したのではない**
             （設計書6.96.5）。編集者の提案の［採る］・取り込みの［直す］は、この一覧の
@@ -1957,12 +1982,17 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             row.original = carried.original;
             row.targetOffset = carried.targetOffset;
             fixed = false;
+            lineChanged = false;
           } else if (carried.kind === "broken") {
             row.originalBrokenByApply = true;
             continue;
           }
         }
         this.fixCheckStamps.set(row, { all, file, line: row.line, original: row.original });
+        if ((row.lineChanged ?? false) !== lineChanged) {
+          row.lineChanged = lineChanged || undefined;
+          changed = true;
+        }
         if (row.status === "resolved") {
           if (fixed) continue;
           row.status = "pending";
@@ -4455,6 +4485,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 作者の意向に反して勝手に書き換えられることが、構造として起きない。
     // **競合も起きない。** 編集部が触るのは提案のファイルだけである
     if (isEditorMode()) {
+      // どの語か決められない行は、作者へ送っても当てられない。送る前に断る
+      if (targetOffsetIn(item) === -1) {
+        this.markStatus(id, "failed", this.unsureTargetReason());
+        return;
+      }
       await this.proposeIssue(item, work);
       return;
     }
@@ -4571,7 +4606,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       return;
     }
     if (applied.kind === "targetMissing") {
-      this.markStatus(id, "failed", "指摘の位置を特定できませんでした。");
+      this.markStatus(id, "failed", this.unsureTargetReason());
       return;
     }
     const absoluteTargetIndex = applied.at;
@@ -4642,6 +4677,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // **本文へ当てたあとに残す**（設計書6.96.4）。記録は本文に触らないので、
     // 先に書くと「採った」と残っているのに本文が直っていない形ができる
     await this.rememberDecision(work, item, "accepted");
+  }
+
+  private unsureTargetReason(): string {
+    return `${UNSURE_TARGET_REASON}もう一度「${this.category}を検知」をやり直してください。`;
   }
 
   /**

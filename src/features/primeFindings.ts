@@ -8,7 +8,7 @@ import {
   type FindingView,
 } from "../models/finding";
 import { readTextFile } from "../core/textFile";
-import { locateFinding } from "../core/findingLocation";
+import { locateFinding, type FindingLocationStatus } from "../core/findingLocation";
 import { locateFindingsCarrying, sessionLineEdits } from "../core/lineEditJournal";
 import { FACT_CONTRADICTION_CATEGORY } from "../core/factContradiction";
 import {
@@ -243,7 +243,7 @@ export async function primeAppliedFindings(
 export function handOverFinding(
   work: WorkEntry,
   panel: ProposalPanel,
-  finding: Finding & { line: number }
+  finding: Finding & { line: number; located?: FindingLocationStatus }
 ): boolean {
   const restore = findingRestoreOf(finding);
   if (!restore) return false;
@@ -375,7 +375,7 @@ async function readTexts(
  * 区別が付かなくなる。
  */
 function toItem(
-  finding: Finding & { line: number },
+  finding: Finding & { line: number; located?: FindingLocationStatus },
   filePath: string,
   label: string
 ): ProposalViewItem {
@@ -393,6 +393,7 @@ function toItem(
     original: finding.original,
     target: finding.target,
     targetOffset: finding.targetOffset,
+    ...(finding.located === "changed" ? { lineChanged: true } : {}),
     suggestion: finding.suggestion,
     reason: label,
     detail: finding.message,

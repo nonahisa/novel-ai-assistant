@@ -15,6 +15,7 @@ import {
   outboxPack,
   type OutboxRecord,
 } from "../../../src/mcp/tools/outbox";
+import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import { locateAppliedSuggestion } from "../../../src/core/proposalUndo";
 import { locateAppliedFinding, recentAppliedFindings } from "../../../src/core/appliedFindings";
@@ -598,6 +599,48 @@ function edit(overrides: Partial<OutboxRecord> = {}): OutboxRecord {
     ...overrides,
   };
 }
+
+describe("outbox.import——同じ語が並ぶ長い行の［自分で直す］", () => {
+  const LONG = `${"あ".repeat(150)}はい、はい、はい${"い".repeat(150)}`;
+  const placeAimed = (offset: number, original = LONG) => {
+    writeBody(`一行目\n${original}\n`);
+    placeFindings([
+      finding({
+        id: "f_aim", original, target: STORED_TARGET_PLACEHOLDER, suggestion: "うん", label: "表記ゆれ", category: "notation",
+        ...({ targetAt: { offset, target: "はい" } } as Partial<Finding>),
+      }),
+    ]);
+    return outboxPack({ folder: root }).findings[0];
+  };
+
+  it("切った原文に直す語が入り、位置も合う。そのまま直して送れば、行のその部分だけが替わる", async () => {
+    const sent = placeAimed(156);
+    expect([...sent.original].length).toBeLessThanOrEqual(120);
+    expect(sent.originalClipped).toBe(false);
+    expect(sent.target).toBe(STORED_TARGET_PLACEHOLDER);
+    const at = sent.targetAt!.offset;
+    expect(sent.original.slice(at, at + 2)).toBe("はい");
+    expect(LONG.indexOf(sent.original) + at).toBe(156);
+
+    const text = `${sent.original.slice(0, at)}うん${sent.original.slice(at + 2)}`;
+    const result = await outboxImport({
+      folder: root, ownerId: OWNER,
+      records: [{ id: "e9", kind: "edit", writer: OWNER, findingId: "f_aim", original: sent.original, text, baseHash: hashOf() }],
+    });
+    expect(result.results[0]).toMatchObject({ status: "imported" });
+    expect(readBytes().toString("utf8")).toBe(`一行目\n${LONG.slice(0, 156)}うん${LONG.slice(158)}\n`);
+  });
+
+  it("直す語を含まない一部は受け取らない。切った所が行に2か所あれば［自分で直す］を出さない", async () => {
+    placeAimed(156);
+    const result = await outboxImport({
+      folder: root, ownerId: OWNER,
+      records: [{ id: "e8", kind: "edit", writer: OWNER, findingId: "f_aim", original: LONG.slice(0, 120), text: "別の文", baseHash: hashOf() }],
+    });
+    expect(result.results[0].status).toBe("refused");
+    expect(placeAimed(150, "はい、".repeat(100)).originalClipped).toBe(true);
+  });
+});
 
 function findingLines(): ReturnType<typeof parseFindingLines> {
   return parseFindingLines(fs.readFileSync(nodePath.join(root, ".aiwriter", "findings.jsonl"), "utf8"));

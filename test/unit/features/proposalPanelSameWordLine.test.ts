@@ -106,8 +106,10 @@ import { buildMisreadFindings, type MisreadFinding } from "../../../src/core/rea
 import { detectNotationVariants } from "../../../src/core/notationVariants";
 import {
   applyFindingFromMemo,
+  primeSavedFindings,
   undoFindingFromMemo,
 } from "../../../src/features/primeFindings";
+import { findingHeadline } from "../../../src/core/sceneMemoRows";
 import { FindingStore } from "../../../src/features/findingStore";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -364,5 +366,95 @@ describe("置き場（findings.jsonl）を通したあとの［直す］", () =>
       expect(await applyFindingFromMemo(work, panel, finding)).toMatchObject({ ok: true });
     }
     expect(text).toBe(swapped([0, 1, 2]));
+  });
+});
+
+describe("行を手で直したあと・どの指摘かの見分け・古い記録", () => {
+  const { body } = cases[1];
+
+  /** 画面へ送った行（提案パネルの WebView が受け取る形） */
+  async function shown(panel: ProposalPanel): Promise<ProposalViewItem[]> {
+    const sent: Array<{ items?: ProposalViewItem[] }> = [];
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = { ...fakeView(), webview: { ...fakeView().webview, postMessage: (m: any) => (sent.push(m), Promise.resolve(true)) } };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    panel.resolveWebviewView(view as any);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (panel as any).postItems();
+    return sent.filter((message) => Array.isArray(message.items)).at(-1)?.items ?? [];
+  }
+
+  test("行を1字直しても、直す語が残っていれば灰色の「直した」にせず、検知し直すよう添える。全部無くなれば灰色", async () => {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, notationIssues(body), NOTATION);
+    const third = itemsOf(panel)[2];
+
+    text = body.replace("よい、よい、よい", "善い、よい、よい");
+    await panel.noteManuscriptEdited(work);
+    expect(third.status).toBe("pending");
+    const row = (await shown(panel)).find((item) => item.id === third.id);
+    expect(row?.fixedMark).toBeUndefined();
+    expect(row?.recheckNote).toContain("もう一度検知してください");
+
+    const before = text;
+    await press(panel, "apply", third.id);
+    expect(third.status).toBe("failed");
+    expect(third.statusDetail).toContain("やり直してください");
+    expect(text).toBe(before);
+
+    text = body.replace("よい、よい、よい", "善い、善い、善い");
+    await panel.noteManuscriptEdited(work);
+    expect(third.status).toBe("resolved");
+
+    // 元に戻せば、また当てられる
+    text = body;
+    await panel.noteManuscriptEdited(work);
+    expect(third.status).toBe("pending");
+    await press(panel, "apply", third.id);
+    expect(text).toBe(cases[1].swapped([2]));
+  });
+
+  test("同じ見た目の指摘に「この行の何番目か」を添える。保存される理由の文は変えない", async () => {
+    text = "よい、よい、よい、よい\n良い朝だ。\n";
+    const panel = newPanel();
+    const issues = notationIssues(text);
+    panel.showResults(work, issues, NOTATION);
+    await settle();
+    expect((await shown(panel)).map((item) => item.ordinalLabel)).toEqual([
+      undefined, undefined, "（この行の3つめ）", "（この行の4つめ）",
+    ]);
+    const stored = await new FindingStore(work).load();
+    expect(stored).toHaveLength(4);
+    expect(stored.map(findingHeadline).slice(2)).toEqual([
+      "「よい」→「良い」（この行の3つめ）", "「よい」→「良い」（この行の4つめ）",
+    ]);
+    for (const finding of stored) expect(finding.message).toBe(issues[0].reason);
+  });
+
+  test("開き直したとき：行が書き換わった指摘も消えずに並ぶ。1.17.1 までの言い切れない記録は並べて、当てない", async () => {
+    text = body;
+    const time = new Date().toISOString();
+    const old = { time, file: "本文/003.txt", hintLine: 1, target: "よい", suggestion: "良い", before: "", after: "良い朝だ。", message: "表記ゆれ", category: "notation" as const, label: NOTATION };
+    await new FindingStore(work).record([
+      { ...old, id: "old2", original: "、よい、" },
+      { ...old, id: "old3", original: "、よい、よい" },
+      { ...old, id: "new3", original: "よい、よい、よい", targetOffset: 6 },
+    ]);
+
+    const panel = newPanel();
+    await primeSavedFindings(work, panel);
+    const row = (id: string) => itemsOf(panel).find((item) => item.findingId === id)!;
+    await press(panel, "apply", row("old3").id);
+    expect(row("old3").status).toBe("failed");
+    expect(row("old3").statusDetail).toContain("どの語の指摘か決められない");
+    expect(text).toBe(body);
+
+    // 手で1字足してから開き直す
+    text = body.replace("よい、よい、よい", "よい、よい、よいね");
+    const reopened = newPanel();
+    await primeSavedFindings(work, reopened);
+    const changed = (await shown(reopened)).find((item) => item.findingId === "new3");
+    expect(changed?.recheckNote).toContain("もう一度検知してください");
   });
 });

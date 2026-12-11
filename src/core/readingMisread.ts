@@ -493,7 +493,7 @@ export function misreadWindow(text: string, start: number, end: number, notation
  * 窓のまま。「灯、灯、灯」の3つめの窓「、灯」は2つめへ当たるので、行ぜんたいと位置の欄にする
  * （設計書6.8.9・6.42.5）
  */
-function misreadTargetOf(
+export function misreadTargetOf(
   text: string,
   start: number,
   end: number,

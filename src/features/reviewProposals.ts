@@ -1,3 +1,4 @@
+import { pointsAtFirstTarget } from "../core/windowedTarget";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { fromUri } from "../core/paths";
@@ -350,6 +351,7 @@ export async function loadEditorProposalsForMemo(
     original: view.original,
     target: view.target,
     ...(view.targetOffset !== undefined ? { targetOffset: view.targetOffset } : {}),
+    category: view.category,
     suggestion: view.suggestion,
     reason: editorProposalReason(view, logins),
     opinionOnly: isOpinionOnly(view),
@@ -386,7 +388,7 @@ export async function decideEditorProposal(
   work: WorkEntry,
   proposal: Pick<
     PlacedProposal,
-    "id" | "file" | "line" | "original" | "target" | "targetOffset" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine" | "bodyLineAt"
+    "id" | "file" | "line" | "original" | "target" | "targetOffset" | "category" | "suggestion" | "reason" | "opinionOnly" | "time" | "lineText" | "bodyLine" | "bodyLineAt"
   >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
@@ -730,6 +732,9 @@ export async function acceptProposal(
     /** 原文の中で直す語が始まる位置（台帳の `targetOffset`）。無ければ最初に出る語 */
     targetOffset?: number;
     suggestion: string;
+    /** どの検知から出たか（台帳の `category`）と理由。窓の作りが古い提案を見分ける（6.8.9） */
+    category?: string;
+    reason?: string;
     /** 提案を出した時刻（台帳の `time`）。分かれば渡す（同じ行の控えをたどる起点。6.96.5） */
     time?: string;
     /** 届いたときの行の文（台帳の `lineText`）。あれば行のずれを探す（6.96.5） */
@@ -775,6 +780,27 @@ export async function acceptProposal(
   }
   // ここから先（照らす・写す・書き換える・控える・記録する）は、みな移した先の行で
   const line = shifted.kind === "moved" ? shifted.line : proposal.line;
+  /*
+    **1.17.1 までの編集者の提案は、窓が手前の同じ語を含んでいても位置を持たない**（6.8.9）。
+    どの語を指すか言い切れなければ採らない。届いたときの行の文があれば、それでも見る
+  */
+  const aimIsSure = pointsAtFirstTarget(
+    {
+      original: proposal.original,
+      target: proposal.target,
+      targetOffset: proposal.targetOffset,
+      suggestion: proposal.suggestion,
+      label: proposal.category ?? "",
+      note: proposal.reason ?? "",
+      filePath: proposal.file,
+    },
+    [
+      ...(proposal.lineText === undefined ? [] : [proposal.lineText]),
+      file.text.split("\n")[line - 1] ?? "",
+      ...sessionLineEdits.linesHolding(absolute, proposal.original),
+    ]
+  );
+  if (!aimIsSure) return { ok: false, reason: UNSURE_PROPOSAL_REASON };
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
   let located = locateProposal(file.text, { ...proposal, line });
@@ -840,7 +866,7 @@ export async function acceptProposal(
     };
   }
   if (located.kind === "targetMissing") {
-    return { ok: false, reason: "提案の位置を特定できませんでした。" };
+    return { ok: false, reason: UNSURE_PROPOSAL_REASON };
   }
   const lines = file.text.split("\n");
   const lineText = lines[line - 1];
@@ -890,6 +916,10 @@ export async function acceptProposal(
   startReturnIfFinished(work);
   return { ok: true };
 }
+
+/** 提案がどの語を指すか決められずに断ったときの理由（6.8.9） */
+const UNSURE_PROPOSAL_REASON =
+  "同じ語が並ぶ行などで、どの語への提案か決められないため、採れませんでした。本文を見て、手で直してください。編集者にもう一度検知して送り直してもらうこともできます。";
 
 /** 採るときにメモの印（作品の設定）が読めずに断ったときの理由（作者の決定 2026-12-10） */
 const CONFIG_UNREADABLE_REASON =

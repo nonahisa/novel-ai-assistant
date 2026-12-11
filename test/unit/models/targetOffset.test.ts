@@ -4,7 +4,14 @@ import { applyFindingToText } from "../../../src/core/findingApply";
 import { buildFinding, findingIdOf, type FindingDraft } from "../../../src/core/findingSource";
 import { parseFindingLines, type Finding } from "../../../src/models/finding";
 import { locateProposal, proposalId } from "../../../src/models/proposal";
-import { readTargetOffset, targetOffsetIn } from "../../../src/models/targetOffset";
+import {
+  STORED_TARGET_PLACEHOLDER,
+  describeTargetOrdinal,
+  readStoredTarget,
+  targetOffsetIn,
+  toStoredTarget,
+  wordRemains,
+} from "../../../src/models/targetOffset";
 
 /**
  * 直す語の位置の欄（`targetOffset`）が、置き場（`findings.jsonl`）と台帳（`proposals.jsonl`）の
@@ -32,7 +39,7 @@ function draft(overrides: Partial<FindingDraft> = {}): FindingDraft {
 }
 
 function storedLine(finding: Finding): string {
-  return JSON.stringify({ kind: "finding", ...finding });
+  return JSON.stringify(toStoredTarget({ kind: "finding", ...finding }));
 }
 
 describe("置き場の往復", () => {
@@ -101,8 +108,51 @@ describe("台帳の往復", () => {
 
 describe("形の違う欄", () => {
   it.each([["4"], [-3], [1.5], [null], [{}]])("%j は欄ごと捨てず、当てない側に倒す", (value) => {
-    const read = readTargetOffset(value);
-    expect(read).toEqual({ targetOffset: -1 });
-    expect(targetOffsetIn({ original: "、よい、よい", target: "よい", ...read })).toBe(-1);
+    for (const targetAt of [value, { offset: value, target: "よい" }]) {
+      const read = readStoredTarget({ target: STORED_TARGET_PLACEHOLDER, targetAt });
+      expect(read.targetOffset).toBe(-1);
+      expect(targetOffsetIn({ original: "、よい、よい", ...read })).toBe(-1);
+    }
+  });
+});
+
+describe("古い版に、別の語へ当てさせない書き方", () => {
+  const built = buildFinding("C:/作品", draft(), LINE, TIME)!;
+
+  it("ファイルの target は断りの文で、位置を読まない側は原文の中に見つけられない", () => {
+    const row = JSON.parse(storedLine(built)) as Record<string, unknown>;
+    expect(row.target).toBe(STORED_TARGET_PLACEHOLDER);
+    expect(row.targetAt).toEqual({ offset: 6, target: "よい" });
+    expect(row).not.toHaveProperty("targetOffset");
+    // 1.17.1 までの当て方（`original.indexOf(target)`）
+    expect(LINE.indexOf(String(row.target))).toBe(-1);
+    // 番号は本当の語で作る
+    expect(row.id).toBe(findingIdOf("C:/作品", draft()));
+  });
+
+  it("古い版が書き直して欄の落ちた行は、新しい版でも当たらない", () => {
+    const { targetAt: _targetAt, ...old } = JSON.parse(storedLine(built)) as Record<string, unknown>;
+    const [read] = parseFindingLines(JSON.stringify(old));
+    expect(applyFindingToText(LINE, { ...(read as Finding), line: 1 })).toEqual({ kind: "targetMissing" });
+  });
+
+  it("欄の無い指摘の行は、1バイトも変わらない", () => {
+    const plain = buildFinding("C:/作品", draft({ targetOffset: undefined }), LINE, TIME)!;
+    expect(storedLine(plain)).toBe(JSON.stringify({ kind: "finding", ...plain }));
+  });
+});
+
+describe("この行の何番目か・まだ残っているか", () => {
+  it("位置の欄のある指摘だけに付く", () => {
+    const at = (targetOffset?: number) => describeTargetOrdinal({ original: LINE, target: "よい", targetOffset });
+    expect([at(3), at(6), at(undefined), at(-1), at(5)]).toEqual([
+      "（この行の2つめ）", "（この行の3つめ）", "", "", "",
+    ]);
+  });
+
+  it("記号の連なりは1本を1つと数える", () => {
+    expect(describeTargetOrdinal({ original: "え…あ……う…", target: "…", targetOffset: 6 })).toBe("（この行の2つめ）");
+    expect(wordRemains("え……あ……", "…")).toBe(false);
+    expect(wordRemains("え……あ…", "…")).toBe(true);
   });
 });

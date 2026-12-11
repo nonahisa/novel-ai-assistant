@@ -1,5 +1,8 @@
 // 場所を比べるための正規化だけを使う。`paths` ごと取り込むと `vscode` が
 // 付いてくるので、純粋な側を直に指す（`core/sceneMemo.ts` と同じ理由）
+import { describeTargetOrdinal } from "../models/targetOffset";
+import type { FindingLocationStatus } from "./findingLocation";
+import { LINE_CHANGED_NOTE, UNSURE_TARGET_REASON } from "./lineEditJournal";
 import * as paths from "./pathText";
 import {
   fileRanker,
@@ -48,6 +51,8 @@ export interface PlacedFinding extends Finding {
   filePath: string;
   /** いまの本文での行（1始まり）。**保存してある `hintLine` ではない** */
   line: number;
+  /** 探し直した結果。`changed` なら、行が書き換わっていて当てられないことを添える */
+  located?: FindingLocationStatus;
 }
 
 /**
@@ -76,6 +81,8 @@ export interface PlacedProposal {
   target: string;
   /** 原文の中で直す語が始まる位置（台帳の `targetOffset`）。採るときそのまま渡す。無ければ最初に出る語 */
   targetOffset?: number;
+  /** どの検知から出たか（台帳の `category`）。窓の作りが古い提案を、採るときに見分ける（6.8.9） */
+  category?: string;
   suggestion: string;
   /** 画面に出す理由（「編集者の修正：…」「（kmizu の提案）」まで添えたもの） */
   reason: string;
@@ -485,6 +492,11 @@ export function tagTonesOf(
  * 「どうする指摘なのか」が一目で分かる側を先に置く。
  */
 export function findingHeadline(finding: Finding): string {
+  // 同じ行に同じ見た目の指摘が並ぶときだけ、何番目の語かを添える
+  return plainHeadline(finding) + describeTargetOrdinal(finding);
+}
+
+function plainHeadline(finding: Finding): string {
   // 読み間違いの見込み（設計書6.42.5）は、修正案（振るルビの記法）より「エンジンがどう読むか」が主文
   if (isMisreadFinding(finding) && finding.message) return finding.message;
   if (finding.suggestion && finding.target) {
@@ -501,7 +513,7 @@ export function findingHeadline(finding: Finding): string {
  */
 export function proposalHeadline(proposal: PlacedProposal): string {
   if (!proposal.opinionOnly && proposal.target) {
-    return `「${proposal.target}」→「${proposal.suggestion}」`;
+    return `「${proposal.target}」→「${proposal.suggestion}」${describeTargetOrdinal(proposal)}`;
   }
   return proposal.reason || proposal.original;
 }
@@ -513,7 +525,13 @@ export function proposalNote(proposal: PlacedProposal): string {
 }
 
 /** 主文の下に添える補足。主文と同じものは繰り返さない */
-export function findingNote(finding: Finding): string {
-  const headline = findingHeadline(finding);
-  return finding.message === headline ? "" : finding.message;
+export function findingNote(finding: Finding & Pick<PlacedFinding, "located">): string {
+  const message = finding.message === plainHeadline(finding) ? "" : finding.message;
+  const aim =
+    finding.targetOffset === -1
+      ? `${UNSURE_TARGET_REASON}もう一度検知してください。`
+      : finding.located === "changed"
+        ? LINE_CHANGED_NOTE
+        : "";
+  return [aim, message].filter(Boolean).join(" ");
 }

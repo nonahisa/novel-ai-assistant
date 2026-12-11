@@ -49,7 +49,8 @@ export interface Proposal {
   /**
    * `original` の中で `target` が始まる位置（1.17.2〜）。無ければ最初に出る語。
    * 同じ語が1行に並ぶ行の提案だけが持ち、そのとき `original` は行ぜんたい
-   * （`models/targetOffset.ts`）。番号（`id`）には、この欄があるときだけ混ぜる
+   * （`models/targetOffset.ts`）。番号（`id`）には、この欄があるときだけ混ぜる。
+   * **台帳にはこの名前で書かない**（`toStoredTarget`。古い版が別の語へ当てないため）
    */
   targetOffset?: number;
   /** 置き換えた後 */

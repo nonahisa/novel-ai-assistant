@@ -108,14 +108,15 @@ export const FINDING_PANEL_STATE_LABELS: Readonly<
  * （採否の記録として読みたいのはそちら）。
  *
  * @param text いまの本文（そのファイルの全文）。読めなければ `undefined`
- * @returns `line` は並ぶものなら探し直した行、それ以外は検知したときの行
+ * @returns `line` は並ぶものなら探し直した行、それ以外は検知したときの行。`lineChanged` は、
+ *   並ぶが行が書き換わっていて当てられないもの（位置の欄のある指摘だけ。6.8.9）
  */
 export function findingPanelStateOf(
   finding: FindingView,
   text: string | undefined,
   retentionDays: number,
   now: Date = new Date()
-): { state: FindingPanelState; line: number } {
+): { state: FindingPanelState; line: number; lineChanged?: boolean } {
   const hint = { line: finding.hintLine };
   if (finding.status === "accepted" || finding.status === "dismissed") {
     return { state: finding.status, ...hint };
@@ -127,7 +128,11 @@ export function findingPanelStateOf(
   if (text === undefined) return { state: "unchecked", ...hint };
   const where = locateFinding(finding, text);
   if (where.status === "lost") return { state: "stale", ...hint };
-  return { state: "pending", line: where.line };
+  return {
+    state: "pending",
+    line: where.line,
+    ...(where.status === "changed" ? { lineChanged: true } : {}),
+  };
 }
 
 /**

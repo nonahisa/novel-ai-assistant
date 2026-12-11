@@ -4,7 +4,7 @@ import {
   type ProposalDecision,
   type ProposalLine,
 } from "../models/proposal";
-import { readTargetOffset } from "../models/targetOffset";
+import { readStoredTarget, toStoredTarget } from "../models/targetOffset";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -21,9 +21,14 @@ import { stringOrEmpty } from "./stringOrEmpty";
 export const PROPOSAL_DIRECTORY = "proposals";
 export const PROPOSAL_FILE = "proposals.jsonl";
 
-/** 提案の行。既に同じ番号があっても足す（読むときに1つへ畳む） */
+/**
+ * 台帳へ書く提案の行。既に同じ番号があっても足す（読むときに1つへ畳む）。
+ *
+ * **書くための形**（`toStoredTarget`）。位置の欄のある提案は `target` に断りの文が入るので、
+ * 中身を見るなら `parseProposalLines` で読み直す
+ */
 export function proposalLinesOf(proposals: readonly Proposal[]): ProposalLine[] {
-  return proposals.map((proposal) => ({ kind: "proposal" as const, ...proposal }));
+  return proposals.map((proposal) => ({ kind: "proposal" as const, ...toStoredTarget(proposal) }));
 }
 
 /** 承認・却下・読んだの行。**提案そのものは書き換えない** */
@@ -60,7 +65,7 @@ function toLine(value: unknown): ProposalLine | undefined {
   if (record.kind === "proposal") {
     const id = stringOrEmpty(record.id);
     const file = stringOrEmpty(record.file);
-    const target = stringOrEmpty(record.target);
+    const { target, targetOffset } = readStoredTarget(record);
     // **どこを直すのか分からない提案は、作者が判断できない**
     if (!id || !file || !target) return undefined;
     return {
@@ -72,7 +77,7 @@ function toLine(value: unknown): ProposalLine | undefined {
       line: typeof record.line === "number" ? record.line : 0,
       original: stringOrEmpty(record.original),
       target,
-      ...readTargetOffset(record.targetOffset),
+      ...(targetOffset === undefined ? {} : { targetOffset }),
       suggestion: stringOrEmpty(record.suggestion),
       reason: stringOrEmpty(record.reason),
       category: stringOrEmpty(record.category),

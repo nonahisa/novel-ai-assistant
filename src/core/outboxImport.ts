@@ -31,6 +31,8 @@ import {
   SAME_LINE_OVERLAP_REASON,
   carryAroundDetection,
   carryStoredFinding,
+  storedAimIsSure,
+  UNSURE_TARGET_REASON,
 } from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
@@ -780,7 +782,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   // 原文と必ず一緒に移す（`models/targetOffset.ts`）
   let targetOffset = view.targetOffset;
   let overlapped = false;
-  if (located.state === "stale" && text !== undefined) {
+  if ((located.state === "stale" || located.lineChanged) && text !== undefined) {
     const carried = carryStoredFinding(journal, journalFile, view, text);
     if (carried.kind === "carried" && (text.split("\n")[carried.line - 1] ?? "").includes(carried.original)) {
       panelState = "pending";
@@ -848,6 +850,10 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     // パネルは確認の窓を出すが、外からは確かめられないので断る
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
   }
+  // 1.17.1 までの記録などで、どの語を指すか言い切れない（6.8.9）
+  if (!storedAimIsSure(view, text, line, journal, journalFile)) {
+    return { ok: false, reason: `${UNSURE_TARGET_REASON}パソコンでもう一度検知してください。` };
+  }
   // 同じ行の別の直しと重なる。当てると前にできた同じ句を書き換えることがある
   if (overlapped) return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
   const applied = applyFindingToText(state.content.text, {
@@ -857,6 +863,9 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     targetOffset,
     suggestion: view.suggestion,
   });
+  if (applied.kind === "targetMissing") {
+    return { ok: false, reason: `${UNSURE_TARGET_REASON}パソコンでもう一度検知してください。` };
+  }
   if (applied.kind !== "applied") {
     return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };
   }
@@ -929,7 +938,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
         reason: "出先に出ていた範囲に、指摘の原文が入っていません（この指摘への直しとしては入れられません）。",
       };
     }
-  } else if (original !== view.original) {
+  } else if (original !== view.original && !isSnippetAroundTarget(view, original)) {
     /*
       **作者が直した元の文と、置き場の原文が同じであること。** 送るときに長い原文は
       切っているので、切れた文を直した記録で全文を置き換えると末尾が消える
@@ -990,8 +999,9 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   } else {
     const applied = applyFindingToText(before, {
       line,
-      original: view.original,
-      target: view.original,
+      // 指摘の原文か、その一部（位置の欄のある長い行。`isSnippetAroundTarget`）
+      original,
+      target: original,
       suggestion: text,
     });
     if (applied.kind !== "applied") {
@@ -1047,6 +1057,22 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     verdict: producerVerdict(view, "accepted", context.now),
     authorFinding,
   };
+}
+
+/**
+ * 出先に送った原文が、位置の欄のある指摘の**行の一部**（直す語を含む）か。
+ *
+ * 位置の欄のある指摘は原文が行ぜんたいなので、長い行では切って送る（`outbox.pack`）。切ったのは
+ * 「…」を足さない本文そのままの一部なので、本文に1か所だけ在れば置き換えてよい。
+ */
+function isSnippetAroundTarget(view: FindingView, snippet: string): boolean {
+  if (view.targetOffset === undefined || view.targetOffset < 0) return false;
+  const from = view.original.indexOf(snippet);
+  return (
+    from !== -1 &&
+    from <= view.targetOffset &&
+    view.targetOffset + view.target.length <= from + snippet.length
+  );
 }
 
 /* ── 小さな部品 ──────────────────────────────────────── */
