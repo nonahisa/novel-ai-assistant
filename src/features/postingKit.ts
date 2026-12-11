@@ -544,10 +544,11 @@ async function walkSite(input: {
   // いたころは、noteへ貼る本文だけが整えられないままだった（見出しの段・
   // 引用の空行・画像の目印が抜ける）——貼り付け先ごとの分岐は変換の側にある
   // 1話まるごとを渡すので、前後の空行は落とす（`trimEdges`）
-  const body = convertForPosting(input.body, postingCopyTargetFor(input.site), {
+  const converted = convertForPosting(input.body, postingCopyTargetFor(input.site), {
     trimEdges: true,
     memoMarkers: input.memoMarkers,
-  }).text;
+  });
+  const body = converted.text;
   await vscode.env.clipboard.writeText(body);
 
   /*
@@ -717,14 +718,19 @@ async function walkSite(input: {
         章を選ぶ欄をヘルパーが埋める。ほかのサイトのヘルパーは読まずに済ます。
       */
       const chapter = await input.chapterOf();
-      const title = input.subtitle?.trim() || input.label;
+      const isNote = input.site === "note";
+      /*
+        note の記事で本文が `# 題名` で始まるときは、その字を題の欄へ（1.18.0）。字のコピーも
+        書式つきの本文もその行を本文から外すので（6.84）、ここで拾わないと題の字がどこにも入らない
+      */
+      const noteTitle = isNote ? converted.note?.title?.trim() : undefined;
+      const title = noteTitle || input.subtitle?.trim() || input.label;
       /*
         **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
         画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
         **作品IDは載せない**——ヘルパーの note の表には作品IDの取り出し方が無く、載せると
         「ご自分で確かめてください」の一言が毎回出る（note には作品の考えが無い）
       */
-      const isNote = input.site === "note";
       const noteParts = isNote
         ? await noteEnvelopeParts({
             body: input.body,
@@ -750,11 +756,18 @@ async function walkSite(input: {
       );
       input.postRef?.onCopied(title);
       const imageCount = noteParts?.images.length ?? 0;
+      /*
+        **載せなかった画像があれば、それを先に言う**（届いていないことを先に。実装ルールの
+        「失敗を含む知らせ」）。どれを・なぜは右下の知らせに出す
+      */
+      const skippedImages = noteParts?.skippedImages ?? 0;
       hint =
-        (noteParts?.notice
-          ? "ヘルパーへ渡す形でコピーしました（載せなかったもの・注意を右下の知らせに出しました）。"
-          : "ヘルパーへ渡す形でコピーしました。") +
-        (imageCount > 0 ? `画像${imageCount}枚も載せました。` : "") +
+        (skippedImages > 0
+          ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
+          : noteParts?.notice
+            ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
+            : "ヘルパーへ渡す形でコピーしました。") +
+        (imageCount > 0 ? `画像${imageCount}枚を載せました。` : "") +
         (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
         "統合小説執筆環境ヘルパー（ブラウザ拡張）のボタンを押してください。送信はご自身で";
       /*

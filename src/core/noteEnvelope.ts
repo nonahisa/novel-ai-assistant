@@ -49,6 +49,7 @@ export const NOTE_ENVELOPE_NOTICES = {
   strike:
     "取り消し線はヘルパー経由では入りません（印を外して字だけにしました。要るときは note で文字を選んで取り消し線を付けてください）",
   link: "https:// で始まらないリンクは、字だけにしました（リンクにはなりません）",
+  nestedList: "字下げした箇条書きは、ヘルパー経由では1段に並べました（入れ子にするときは note で字下げしてください）",
 } as const;
 
 /** 本文に置いた画像（画像だけの行）1つ。出てきた順に並ぶ */
@@ -271,6 +272,11 @@ export function buildNoteHtml(
     let html = escapeHtml(plain);
     // 太字 → リンクの順（プレビューと同じ。太字を先に片づけないと `*` が残る）
     html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    /*
+      `__太字__` も太字にする（字のコピーでは note が太字と読む。設計書6.84）。
+      字のまま残すと、ヘルパー経由の記事にだけ `__` が出る
+    */
+    html = html.replace(/__([^_\n]+)__/g, "<strong>$1</strong>");
     html = html.replace(LINK, (_whole, label: string, href: string) => {
       if (HTTPS_HREF.test(unescapeHtml(href))) return `<a href="${href}">${label}</a>`;
       notices.add(NOTE_ENVELOPE_NOTICES.link);
@@ -313,6 +319,8 @@ export function buildNoteHtml(
         return;
       case "list": {
         const tag = block.ordered ? "ol" : "ul";
+        // 入れ子（字下げした項目）は組めないので平らにし、そう知らせる（黙って形を変えない）
+        if (block.raw.some((line) => /^\s+\S/.test(line))) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
         push(`<${tag}>${block.items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
         return;
       }

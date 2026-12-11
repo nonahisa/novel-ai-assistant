@@ -450,8 +450,22 @@ describe("note の封筒", () => {
     // 字だけの本文も今までどおり付く（ヘルパーが字数を確かめる）
     expect(typeof raw.body).toBe("string");
     expect(parsePostingEnvelope(JSON.stringify(raw))).not.toBeNull();
-    expect(hint).toContain("画像1枚も載せました");
+    expect(hint).toContain("画像1枚を載せました");
     expect(hint).toContain("送信はご自身で");
+    // 載せなかった画像があることを、案内の書き出しで先に言う
+    expect(hint).toMatch(/^画像3枚は載せていません/);
+  });
+
+  test("本文が `# 題名` で始まる記事は、その字を題の欄へ入れる（本文からは外れる）", async () => {
+    disk.set(Uri.file(noteEpisodePath).fsPath, utf8(["# 春の記事", "", "本文。"].join("\n")));
+    const { raw, hint } = await copiedNoteEnvelope();
+    expect(raw.title).toBe("春の記事");
+    expect(raw.html).toBe("<p>本文。</p>");
+    expect(raw.body).toBe("本文。");
+    // 画像が無ければ images の欄も知らせも無い
+    expect("images" in raw).toBe(false);
+    expect(warned).toEqual([]);
+    expect(hint).toMatch(/^ヘルパーへ渡す形でコピーしました。note の記事の編集画面を開いて/);
   });
 
   test("載せなかった画像は、どれを・なぜを知らせに出す", async () => {

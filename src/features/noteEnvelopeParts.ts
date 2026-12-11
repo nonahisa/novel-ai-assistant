@@ -29,6 +29,8 @@ export interface NoteEnvelopeParts {
   images: PostingEnvelopeImage[];
   /** 作者への知らせ（載せなかった画像・ヘルパー経由でだけ起きる注意）。無ければ undefined */
   notice?: string;
+  /** 載せなかった画像の枚数（案内の書き出しに使う） */
+  skippedImages: number;
 }
 
 export async function noteEnvelopeParts(input: {
@@ -82,6 +84,7 @@ export async function noteEnvelopeParts(input: {
   if (built.html.length > POSTING_ENVELOPE_IMAGE_LIMITS.htmlLength) {
     return {
       images: [],
+      skippedImages: candidates.length,
       notice:
         "本文が長すぎるため、見出しや太字などの書式と画像を付けずに、字だけで渡す形にしました。",
     };
@@ -90,6 +93,7 @@ export async function noteEnvelopeParts(input: {
   return {
     html: built.html,
     images: selection.images,
+    skippedImages: skipped.length,
     ...(notice ? { notice } : {}),
   };
 }
