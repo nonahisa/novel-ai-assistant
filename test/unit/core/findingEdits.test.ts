@@ -287,3 +287,32 @@ describe("置き場を読む道", () => {
     expect(callers.sort()).toEqual(["core/findingEdits.ts", "models/finding.ts"]);
   });
 });
+
+describe("速さ", () => {
+  it("指摘と控えが4倍になっても、読むのにかかる時間は16倍にはならない（指摘ごとに全部の控えをなめない）", () => {
+    const build = (count: number): FindingLine[] => {
+      const lines: FindingLine[] = [];
+      for (let at = 0; at < count; at++) {
+        const row = `${at}番めの扉がよいと、よいと言った。`;
+        const work = new Work(row);
+        work.detect(`a${at}`, 1, "よい", "良い", 0);
+        work.detect(`b${at}`, 1, "よい", "良い", 1);
+        work.apply(`b${at}`, at % 2 === 0 ? new Date(BORN + 1000 + at).toISOString() : new Date(BORN + 9000 - at).toISOString());
+        lines.push(...work.lines);
+      }
+      return lines;
+    };
+    const best = (lines: FindingLine[]): number =>
+      Math.min(
+        ...[1, 2, 3, 4, 5].map(() => {
+          const from = performance.now();
+          resolveStoredFindings(lines);
+          return performance.now() - from;
+        })
+      );
+    const small = build(1000);
+    const large = build(4000);
+    best(small);
+    expect(best(large) / best(small)).toBeLessThan(10);
+  });
+});

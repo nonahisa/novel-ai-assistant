@@ -501,3 +501,138 @@ describe("書き換えの控えの形（1回に1行）と、行の見分け方",
     expect(refused).toBeGreaterThan(10);
   });
 });
+
+describe("起こし直したあとの一覧と［戻す］の欄（ほかの行・古いバージョンとの混ざり）", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const appliedRows = (panel: ProposalPanel): Array<{ finding: { id: string }; item: { line: number } }> => (panel as any).applied[0]?.rows ?? [];
+  const pendingOf = (panel: ProposalPanel): ProposalViewItem[] => itemsOf(panel).filter((item) => item.status === "pending");
+  const issuesOf = (body: string, to = "良い") =>
+    renameIssuesOf(FILE_PATH, "c1", body, [{ from: "よい", to, kind: "full", enabled: true }]);
+  async function opened(body: string): Promise<ProposalPanel> {
+    files.clear();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sessionLineEdits as any).entries.length = 0;
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, issuesOf(text), NOTATION);
+    await settle();
+    return panel;
+  }
+  const storeName = (): string => [...files.keys()].find((name) => name.endsWith("findings.jsonl"))!;
+  const addLine = (line: object): void => {
+    files.set(storeName(), new TextEncoder().encode(`${storedText()}${JSON.stringify(line)}\n`));
+  };
+  /** 1.17.2 の［戻す］［適用］：本文を替えて、判断の行だけを足す（書き換えの控えは書かない） */
+  async function byOldVersion(status: "pending" | "accepted", id: string, body: string): Promise<void> {
+    // 時刻がミリ秒までなので、前の行より後にする
+    await new Promise((resolve) => setTimeout(resolve, 2));
+    text = body;
+    addLine({ kind: "decision", findingId: id, time: new Date().toISOString(), status, note: status === "pending" ? "適用を戻した" : "" });
+  }
+
+  test("当てて検知し直し、起こし直しても、［戻す］は作者がもとから書いていた「良い」を戻さない", async () => {
+    const panel = await opened("よい朝だ。\n彼は良い人だ。\n夜はよい。\n犬も良い。\n");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("良い朝だ。\n彼は良い人だ。\n夜はよい。\n犬も良い。\n");
+    const id = await lastAccepted([]);
+    panel.showResults(work, issuesOf(text), NOTATION);
+    await settle();
+    const reopened = await restart();
+    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([1]);
+    await send(reopened, { type: "undoApplied", findingId: id });
+    expect(text).toBe("よい朝だ。\n彼は良い人だ。\n夜はよい。\n犬も良い。\n");
+  });
+
+  test.each([
+    ["1つだけの語", "前の行。\n\nよい朝だ。\n後の行。\n", "前の行。\n\n良い朝だ。\n後の行。\n", 1],
+    ["1行に2つ", "前の行。\n\nよい、よい朝だ。\n後の行。\n", "前の行。\n\n良い、よい朝だ。\n後の行。\n", 2],
+  ])("1.17.2 で戻したあとに開くと、その行に並んで、また当てられる（%s）", async (_name, body, after, count) => {
+    const panel = await opened(body);
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe(after);
+    await byOldVersion("pending", await lastAccepted([]), body);
+    let reopened = await restart();
+    expect(itemsOf(reopened).map((item) => item.line)).toEqual(Array(count).fill(3));
+    const first = itemsOf(reopened).find((item) => item.original !== "、よい朝" && !item.lineChanged)!;
+    await send(reopened, { type: "apply", id: first.id });
+    expect(text).toBe(after);
+    if (count === 1) return;
+    reopened = await restart();
+    await send(reopened, { type: "apply", id: pendingOf(reopened)[0].id });
+    expect(text).toBe("前の行。\n\n良い、良い朝だ。\n後の行。\n");
+  });
+
+  test("「採った」の行だけが欠けても、空の行には並ばない", async () => {
+    const panel = await opened("前の行。\n\nよい朝だ。\n後の行。");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    files.set(storeName(), new TextEncoder().encode(storedText().split("\n").filter((line) => !line.includes('"decision"')).join("\n")));
+    expect(itemsOf(await restart())).toEqual([]);
+  });
+
+  test("新しいほうで当てて戻し、1.17.2 で当て直しても、［戻す］の欄に出て、その語が戻る", async () => {
+    const panel = await opened("前の行。\nよい朝だ。\n後の行。");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    const id = await lastAccepted([]);
+    await send(panel, { type: "undo", id: itemsOf(panel)[0].id });
+    await byOldVersion("accepted", id, "前の行。\n良い朝だ。\n後の行。");
+    const reopened = await restart();
+    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([2]);
+    await send(reopened, { type: "undoApplied", findingId: id });
+    expect(text).toBe("前の行。\nよい朝だ。\n後の行。");
+  });
+
+  const TWINS = "前の行。\n「よい？」\n彼は笑った。\n「よい？」\n後の行。";
+  test.each([
+    ["4行目→2行目", [1, 0], 2],
+    ["2行目→4行目", [0, 1], 4],
+    ["4行目だけ", [1], 4],
+    ["2行目だけ", [0], 2],
+  ])("同じ短い文が2行あっても、［戻す］の欄に出て、当てた行が戻る（%s）", async (_name, order, line) => {
+    const panel = await opened(TWINS);
+    const rows = [...itemsOf(panel)];
+    expect(rows.map((row) => row.line)).toEqual([2, 4]);
+    for (const at of order) await send(panel, { type: "apply", id: rows[at].id });
+    const before = text.split("\n");
+    let reopened = await restart();
+    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([line]);
+    await send(reopened, { type: "undoApplied", findingId: appliedRows(reopened)[0].finding.id });
+    expect(text.split("\n")).toEqual(before.map((content, index) => (index === line - 1 ? "「よい？」" : content)));
+    // 戻したあとも、その行に並んで、また当てられる
+    reopened = await restart();
+    expect(pendingOf(reopened).map((item) => item.line)).toEqual([line]);
+    await send(reopened, { type: "apply", id: pendingOf(reopened)[0].id });
+    expect(text.split("\n")).toEqual(before);
+  });
+
+  test("同じ語に2つの案があって片方を当てたら、もう直す語の無い片方は、起こし直すと並ばない", async () => {
+    const panel = await opened("前の行。\nよい朝だ。\n後の行。");
+    panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c2", line: 2, original: "よい朝だ。", target: "よい", suggestion: "いい", reason: "好み", confidence: "high" }], "誤字脱字");
+    await settle();
+    await send(panel, { type: "selectCategory", category: NOTATION });
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("前の行。\n良い朝だ。\n後の行。");
+    expect(itemsOf(await restart())).toEqual([]);
+  });
+
+  test("製品が隣を直したあと、作者が同じ行の離れた所に書き足しても、残りは当たる。指す語に触れていれば断り、理由は行が書き換わったこと", async () => {
+    const run = async (hand: (line: string) => string): Promise<ProposalViewItem | undefined> => {
+      const panel = await opened("前の行。\n彼はよい人で、姉ががいる。\n後の行。");
+      panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c2", line: 2, original: "彼はよい人で、姉ががいる。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high" }], "誤字脱字");
+      await settle();
+      await send(panel, { type: "selectCategory", category: NOTATION });
+      await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+      const lines = text.split("\n");
+      lines[1] = hand(lines[1]);
+      text = lines.join("\n");
+      const reopened = await restart();
+      const item = pendingOf(reopened)[0];
+      if (item) await send(reopened, { type: "apply", id: item.id });
+      return item;
+    };
+    await run((line) => `${line}みんなそう言う。`);
+    expect(text).toBe("前の行。\n彼は良い人で、姉がいる。みんなそう言う。\n後の行。");
+    const item = await run((line) => `${line.replace("良い人で", "良い人だが")}`);
+    expect(text).toContain("姉ががいる。");
+    expect(item?.statusDetail ?? "").not.toContain("2つ以上");
+  });
+});
