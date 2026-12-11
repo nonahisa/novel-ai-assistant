@@ -171,7 +171,7 @@ export interface FindingDraft {
   original: string;
   /** 置き換える範囲。無い指摘もある（矛盾など） */
   target: string;
-  /** `Finding.targetOffset`。**番号には混ぜない**（`findingIdOf` は見ない） */
+  /** `Finding.targetOffset`。あるときだけ番号に混ざる（`findingId`） */
   targetOffset?: number;
   /** 置き換えた後。無い指摘もある */
   suggestion: string;
@@ -300,7 +300,8 @@ export function findingIdOf(workFolder: string, draft: FindingDraft): string {
     draft.target,
     draft.suggestion,
     draft.category,
-    draft.label
+    draft.label,
+    draft.targetOffset
   );
 }
 

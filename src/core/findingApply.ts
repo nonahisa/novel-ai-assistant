@@ -8,7 +8,7 @@
  * 書き込み（ハッシュ照合・退避・文字コードの保持）は呼ぶ側の仕事。
  */
 
-import { targetOffsetIn } from "../models/targetOffset";
+import { originalStartIn, targetOffsetIn } from "../models/targetOffset";
 
 export interface FindingReplacement {
   /** 1始まりの行 */
@@ -49,7 +49,7 @@ export function applyFindingToText(
     return { kind: "originalMissing" };
   }
 
-  const originalIndexInLine = lineText.indexOf(finding.original);
+  const originalIndexInLine = originalStartIn(lineText, finding);
   const targetIndexInOriginal = targetOffsetIn(finding);
   if (targetIndexInOriginal === -1) {
     return { kind: "targetMissing" };
@@ -100,7 +100,7 @@ export function carryFindingOverEdit(
   edit: LineEdit,
   finding: Pick<FindingReplacement, "original" | "target" | "targetOffset">
 ): FindingCarryOutcome {
-  const start = lineBefore.indexOf(finding.original);
+  const start = originalStartIn(lineBefore, finding);
   // 書き換える前から当たらない指摘は、写す元が無い（今までどおりの扱いに任せる）
   if (start === -1 || finding.original === "") return { kind: "untouched" };
   const end = start + finding.original.length;
@@ -113,7 +113,7 @@ export function carryFindingOverEdit(
   if (editEnd <= start || editStart >= end) {
     // 原文には触れていない。ただし前に同じ句ができると、当たる所が前へずれる
     const expected = editEnd <= start ? start + delta : start;
-    return lineAfter.indexOf(finding.original) === expected
+    return originalStartIn(lineAfter, finding) === expected
       ? { kind: "untouched" }
       : { kind: "broken" };
   }
@@ -159,9 +159,9 @@ export function carryFindingOverEdit(
  */
 export function findingOriginalLine(
   lines: readonly string[],
-  finding: Pick<FindingReplacement, "line" | "original">
+  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset">
 ): string | undefined {
   const lineText = lines[finding.line - 1];
-  if (lineText === undefined || !lineText.includes(finding.original)) return undefined;
+  if (lineText === undefined || originalStartIn(lineText, finding) === -1) return undefined;
   return lineText;
 }

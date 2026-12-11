@@ -3,6 +3,7 @@ import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
 import { pathKeyForComparison } from "./pathText";
 import type { Finding } from "../models/finding";
+import { originalStartIn } from "../models/targetOffset";
 
 /**
  * このパソコンで当てた「1行の中の書き換え」の控え（設計書6.96.5。同じ行に指摘・提案が
@@ -203,7 +204,7 @@ export class LineEditJournal {
     for (let start = 0; start < mine.length; start += 1) {
       const line = mine[start].line;
       if (outcomes.has(line)) continue;
-      if (!mine[start].lineBefore.includes(finding.original)) continue;
+      if (originalStartIn(mine[start].lineBefore, finding) === -1) continue;
       const outcome = this.followChain(mine, start, finding, lines);
       if (outcome) outcomes.set(line, outcome);
     }
@@ -375,27 +376,6 @@ export function carryStoredFinding(
  * @param originalPresent 原文がいつもの照らしで本文に見つかったか
  */
 export function carryAroundDetection(
-  journal: LineEditJournal,
-  file: string,
-  finding: JournalFinding & { line?: number },
-  time: string | undefined,
-  text: string,
-  originalPresent: boolean
-): SameLineCarry {
-  const outcome = carryAtBothStarts(journal, file, finding, time, text, originalPresent);
-  /*
-    **位置の欄を持つ指摘は、原文が在るのに写した形になったら断る**（同じ語がいくつも並ぶ行）。
-    指していた窓は書き換わり、いま行に在る同じ字は次の語の窓である——そのまま当てると、
-    狙いの次の語が替わる。写した形で当てないのは、鎖の起点がたまたま同じ字だっただけの
-    ことがあり、どちらが本物か決められないため（断る側なら原稿は壊れない）
-  */
-  if (originalPresent && finding.targetOffset !== undefined && outcome.kind === "carried") {
-    return { kind: "broken", line: outcome.line };
-  }
-  return outcome;
-}
-
-function carryAtBothStarts(
   journal: LineEditJournal,
   file: string,
   finding: JournalFinding & { line?: number },

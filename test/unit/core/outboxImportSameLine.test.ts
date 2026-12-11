@@ -105,7 +105,7 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
     const three = [
       { ...finding("f_1", "よい", "良い"), original: "よい" },
       { ...finding("f_2", "よい", "良い"), original: "、よい、" },
-      { ...finding("f_3", "よい", "良い"), original: "、よい、よい", targetOffset: 4 },
+      { ...finding("f_3", "よい", "良い"), original: line, targetOffset: 6 },
     ];
     const run = async (ids: string[]) => {
       const io = memoryIo({

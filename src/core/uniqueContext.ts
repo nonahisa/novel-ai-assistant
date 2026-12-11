@@ -1,4 +1,4 @@
-import { targetOffsetField, type TargetInOriginal } from "../models/targetOffset";
+import type { TargetInOriginal } from "../models/targetOffset";
 
 /**
  * 提案パネルへ渡す「その1か所だけを指せる文脈」を作る。
@@ -32,21 +32,34 @@ export function buildUniqueContext(
 /**
  * その出現箇所だけを指す、指摘の `original`・`target`（と、要るときだけ `targetOffset`）。
  *
- * 窓の文字列は `buildUniqueContext` のまま変えない——指摘の番号（`findingId`）が原文から
- * 作られるので、変えると前に退けた記録が効かなくなる。
+ * 窓の中で最初に出る語が狙いの語なら、窓は `buildUniqueContext` のまま（欄も付けない）——
+ * 指摘の番号（`findingId`）が原文から作られるので、変えると前の記録が効かなくなる。
+ *
+ * 窓が手前の同じ語を含むときだけ、原文を**行ぜんたい**にして位置の欄を付ける
+ * （理由は `models/targetOffset.ts`）。
+ *
+ * @param radius 先に試す窓の半径。前後を決まった幅で見せたい検知（仮名の入れ替わり）が渡す。
+ *   その窓で狙いの語に当たるなら、そのまま使う
  */
 export function uniqueTargetOf(
   lineText: string,
   column: number,
-  length: number
+  length: number,
+  radius?: number
 ): TargetInOriginal {
-  const window = uniqueWindowOf(lineText, column, length);
   const target = lineText.slice(column, column + length);
-  return {
-    original: window.text,
-    target,
-    ...targetOffsetField(window.text, target, column - window.start),
-  };
+  if (radius !== undefined) {
+    const start = Math.max(0, column - radius);
+    const original = lineText.slice(start, column + length + radius);
+    if (lineText.indexOf(original) === start && original.indexOf(target) === column - start) {
+      return { original, target };
+    }
+  }
+  const window = uniqueWindowOf(lineText, column, length);
+  if (window.text.indexOf(target) === column - window.start) {
+    return { original: window.text, target };
+  }
+  return { original: lineText, target, targetOffset: column };
 }
 
 function uniqueWindowOf(

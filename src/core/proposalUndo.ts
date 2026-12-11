@@ -99,6 +99,11 @@ export function locateAppliedSuggestion(
   // 空文字は行内のどこにでも「在る」ことになってしまうので、手を出さない
   if (context === undefined || context === "") return { kind: "broken" };
 
+  // 位置の欄のある指摘は、原文が行ぜんたい。行が一字でも違えば戻さない（`models/targetOffset.ts`）
+  if (item.targetOffset !== undefined) {
+    return lineText === context ? { kind: "found", at: targetIndexInOriginal } : { kind: "missing" };
+  }
+
   const starts = occurrencesOf(lineText, context);
   if (starts.length === 0) return { kind: "missing" };
 

@@ -8,6 +8,8 @@ import { LineEditJournal, carryAroundDetection } from "../../../src/core/lineEdi
 import { locateAppliedSuggestion } from "../../../src/core/proposalUndo";
 import { buildUniqueContext, uniqueTargetOf } from "../../../src/core/uniqueContext";
 import { locateProposal } from "../../../src/models/proposal";
+import { checkKanaSwaps } from "../../../src/core/kanaSwapCheck";
+import type { Chunk } from "../../../src/core/chunker";
 import { targetOffsetIn } from "../../../src/models/targetOffset";
 
 /**
@@ -66,8 +68,10 @@ describe("狙った出現だけに当たる", () => {
       });
       // 編集者の提案として採るときも同じ所
       expect(locateProposal(line, finding)).toEqual({ kind: "found", at });
-      // 窓の文字列は、今までの作りのまま（指摘の番号が原文から作られるため）
-      expect(finding.original).toBe(buildUniqueContext(line, at, word.length));
+      // 欄の付かない指摘の窓は、今までの作りのまま（番号が原文から作られるため）。付くなら行ぜんたい
+      expect(finding.original).toBe(
+        finding.targetOffset === undefined ? buildUniqueContext(line, at, word.length) : line
+      );
     }
   });
 
@@ -75,9 +79,9 @@ describe("狙った出現だけに当たる", () => {
     expect(uniqueTargetOf("よい朝だ。", 0, 2)).toEqual({ original: "よい", target: "よい" });
     expect(uniqueTargetOf("よい、よい、よい", 3, 2)).toEqual({ original: "、よい、", target: "よい" });
     expect(uniqueTargetOf("よい、よい、よい", 6, 2)).toEqual({
-      original: "、よい、よい",
+      original: "よい、よい、よい",
       target: "よい",
-      targetOffset: 4,
+      targetOffset: 6,
     });
   });
 
@@ -208,7 +212,7 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
           for (const at of order(occurrences)) {
             const stored = findingAt(line, at, word, suggestion);
             let finding: FindingReplacement = stored;
-            const present = current.includes(stored.original);
+            const present = applyFindingToText(current, stored).kind === "applied";
             const carried = carryAroundDetection(journal, FILE, stored, TIME, current, present);
             if (carried.kind === "broken") continue;
             if (!present) {
@@ -231,17 +235,68 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
     expect(wrong).toEqual([]);
   });
 
-  it("同じ語が6つ並ぶ行でも、置き場の原文のままの3つめが、次の語の窓へ当たらない", () => {
-    const line = "はい、はい、はい、はい、はい、はい";
-    const stored = findingAt(line, 6, "はい", "うん");
-    const journal = new LineEditJournal();
-    journal.record("本文/001.txt", 1, line, { at: 3, removed: "はい", inserted: "うん" });
-    const current = "はい、うん、はい、はい、はい、はい";
-    // 3つめの窓と同じ字が、1つ後ろ（4つめの窓）に残っている
-    expect(current.includes(stored.original)).toBe(true);
-    expect(
-      carryAroundDetection(journal, "本文/001.txt", { ...stored, line: 1 }, "2026-12-11T00:00:00.000Z", current, true)
-    ).toEqual({ kind: "broken", line: 1 });
+  /*
+    置き場の原文のまま、手前の語が**控えを通らずに**替わった行へ当てる（作者の手直し・起こし直しの
+    あと・別の機械）。行の一部の窓だと、同じ字が1つ後ろに残って次の語が替わっていた
+  */
+  it.each([3, 4, 5, 6, 7, 8])("同じ語が%iつ並ぶ行で、どれか1つが知らない所で替わっていても、狙った語だけが替わるか断る", (count) => {
+    const wrong: string[] = [];
+    for (const separator of ["、", ""]) {
+      const line = Array(count).fill("はい").join(separator);
+      const step = 2 + separator.length;
+      for (let gone = 0; gone < count; gone++) {
+        // 長さの同じ語・短くなる語・長くなる語のどれに替わっていても
+        for (const other of ["うん", "ん", "はいはい"]) {
+          const words: string[] = Array(count).fill("はい");
+          words[gone] = other;
+          const current = words.join(separator);
+          for (let aim = 0; aim < count; aim++) {
+            if (aim === gone) continue;
+            const finding = findingAt(line, aim * step, "はい", "ほい");
+            // 続けて並ぶ行の、欄の付かない指摘（2つめの窓「いはい」など）は今までの窓のまま。
+            // 欄を付ける範囲は広げていないので、ここでは見ない
+            if (separator === "" && finding.targetOffset === undefined) continue;
+            const outcome = applyFindingToText(current, finding);
+            const proposal = locateProposal(current, finding);
+            const at = words.slice(0, aim).join(separator).length + (aim > 0 ? separator.length : 0);
+            if (outcome.kind === "applied" && outcome.at !== at) {
+              wrong.push(`${separator}｜${gone + 1}が${other}｜${aim + 1}を狙う`);
+            }
+            expect(proposal).toEqual(
+              outcome.kind === "applied" ? { kind: "found", at: outcome.at } : { kind: "originalMissing" }
+            );
+          }
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it("位置の欄のある指摘は、行の頭や終わりに書き足されただけでも断る（何番目の語かがずれる）", () => {
+    const line = "はい、はい、はい";
+    const finding = findingAt(line, 6, "はい", "ほい");
+    for (const current of [`はい、${line}`, `${line}、はい`]) {
+      expect(applyFindingToText(current, finding)).toEqual({ kind: "originalMissing" });
+      expect(locateAppliedSuggestion(current.replace(/はい$/, "ほい"), finding)).toEqual({ kind: "missing" });
+    }
+  });
+});
+
+describe("半径で切る窓（仮名の入れ替わり）", () => {
+  const apply = (line: string) =>
+    checkKanaSwaps({
+      filePath: "本文/001.txt", index: 0, startLine: 0, endLine: 0, text: line, hash: "h",
+    } as unknown as Chunk).map((issue) => {
+      const outcome = applyFindingToText(line, issue);
+      return outcome.kind === "applied" ? outcome.at : outcome.kind;
+    });
+
+  it.each([2, 3, 4, 6])("同じ打ち損ねが%iつ並ぶ行でも、それぞれ自分の所へ当たる", (count) => {
+    for (const separator of ["、", "、と彼は言った。", "、そして長い長い文が続いていく。"]) {
+      const line = Array(count).fill("もろちん").join(separator);
+      const step = 4 + separator.length;
+      expect(apply(line)).toEqual(Array.from({ length: count }, (_, index) => index * step));
+    }
   });
 });
 
@@ -280,17 +335,17 @@ describe("targetOffsetIn", () => {
     expect(
       applyFindingToText("よい、よい、よい", {
         line: 1,
-        original: "、よい、よい",
+        original: "よい、よい、よい",
         target: "よい",
-        targetOffset: 3,
+        targetOffset: 4,
         suggestion: "良い",
       })
     ).toEqual({ kind: "targetMissing" });
     expect(
       locateAppliedSuggestion("よい、よい、良い", {
-        original: "、よい、よい",
+        original: "よい、よい、よい",
         target: "よい",
-        targetOffset: 3,
+        targetOffset: 4,
         suggestion: "良い",
       })
     ).toEqual({ kind: "broken" });

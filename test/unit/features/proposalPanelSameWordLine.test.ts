@@ -267,6 +267,14 @@ describe.each(cases)("$name：同じ語が1行に3つ", ({ category, body, issue
     expect(text).toBe(swapped([0, 2]));
   });
 
+  test("3つめを当てたあとに1つめを当てても、3つめの［戻す］は3つめだけを戻す", async () => {
+    const { panel, rows } = open();
+    await press(panel, "apply", rows[2].id);
+    await press(panel, "apply", rows[0].id);
+    await press(panel, "undo", rows[2].id);
+    expect(text).toBe(swapped([0]));
+  });
+
   test("2つめを当ててから戻しても、3つめは狙った所へ当たる", async () => {
     const { panel, rows } = open();
     await press(panel, "apply", rows[1].id);

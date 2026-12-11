@@ -9,6 +9,12 @@
  * 「よい、よい、よい」の3つめの窓は「、よい、よい」になり、2つめが替わっていた。
  * この行は、行ぜんたいへ広げても「何番目の語か」が決まらない。数で持つしかない。
  *
+ * ## 欄のある指摘は、原文が行ぜんたい
+ *
+ * 同じ語が並ぶ行では、行の一部の窓だと、手前の語が知らない所で替わったときに同じ字が
+ * 1つ後ろに残り、次の語へ当たる。欄のある指摘だけ原文を行ぜんたいにし、**行が一字でも
+ * 違えば当てない**（`originalStartIn`）。欄の無い指摘は今までどおり、行の中の一部でよい。
+ *
  * ## 欄は、最初の語と違うときだけ付ける
  *
  * 無ければ今までどおり最初の語。ほとんどの指摘は欄が付かないので、置き場・台帳の行も、
@@ -36,13 +42,18 @@ export function targetOffsetIn(finding: TargetInOriginal): number {
   return original.startsWith(target, targetOffset) ? targetOffset : -1;
 }
 
-/** 欄の形にする。最初に出る語なら欄を付けない（`{ ...item, ...targetOffsetField(…) }` で足す） */
-export function targetOffsetField(
-  original: string,
-  target: string,
-  offset: number
-): { targetOffset?: number } {
-  return original.indexOf(target) === offset ? {} : { targetOffset: offset };
+/**
+ * 原文がその行のどこから始まるか。行に無ければ `-1`。
+ *
+ * 欄のある指摘は、行ぜんたいが原文と一字違わず同じときだけ見つかったことにする（上の説明）。
+ * 行の頭や終わりに書き足された行も「含む」にはなるが、何番目の語かがずれているので断る。
+ */
+export function originalStartIn(
+  lineText: string,
+  finding: Pick<TargetInOriginal, "original" | "targetOffset">
+): number {
+  if (finding.targetOffset === undefined) return lineText.indexOf(finding.original);
+  return lineText === finding.original ? 0 : -1;
 }
 
 /**

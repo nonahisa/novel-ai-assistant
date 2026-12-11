@@ -253,10 +253,10 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     text = "よい、よい、よい\n";
     const panel = panelWithItem();
     panel.showResults(work, [
-      { ...typo, chunkHash: "h2", original: "、よい、よい", target: "よい", targetOffset: 4, suggestion: "良い" },
+      { ...typo, chunkHash: "h2", original: "よい、よい、よい", target: "よい", targetOffset: 6, suggestion: "良い" },
     ], "表記ゆれ");
     await press(panel, "apply");
-    expect(ledgerRow()).toMatchObject({ original: "、よい、よい", target: "よい", targetOffset: 4 });
+    expect(ledgerRow()).toMatchObject({ original: "よい、よい、よい", target: "よい", targetOffset: 6 });
 
     files.clear();
     text = original;

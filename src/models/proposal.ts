@@ -17,7 +17,7 @@
  * 1行1件の追記だけなら、複数人が同時に触っても競合しにくい。
  */
 
-import { targetOffsetIn } from "./targetOffset";
+import { originalStartIn, targetOffsetIn } from "./targetOffset";
 
 /**
  * 提案のいまの状態。
@@ -48,7 +48,8 @@ export interface Proposal {
   target: string;
   /**
    * `original` の中で `target` が始まる位置（1.17.2〜）。無ければ最初に出る語。
-   * 同じ語が1行に並ぶ行の提案だけが持つ（`models/targetOffset.ts`）。**番号（`id`）には混ぜない**
+   * 同じ語が1行に並ぶ行の提案だけが持ち、そのとき `original` は行ぜんたい
+   * （`models/targetOffset.ts`）。番号（`id`）には、この欄があるときだけ混ぜる
    */
   targetOffset?: number;
   /** 置き換えた後 */
@@ -127,9 +128,13 @@ export function proposalId(
   file: string,
   line: number,
   target: string,
-  suggestion: string
+  suggestion: string,
+  /** 同じ行の同じ語を見分ける位置（`Proposal.targetOffset`）。**無ければ番号は今までと同じ** */
+  targetOffset?: number
 ): string {
-  const source = `${file}|${line}|${target}|${suggestion}`;
+  const source =
+    `${file}|${line}|${target}|${suggestion}` +
+    (targetOffset === undefined ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {
@@ -312,12 +317,11 @@ export function locateProposal(
   proposal: { line: number; original: string; target: string; targetOffset?: number }
 ): ProposalLocation {
   const lineText = text.split("\n")[proposal.line - 1];
-  if (lineText === undefined || !lineText.includes(proposal.original)) {
-    return { kind: "originalMissing" };
-  }
+  const start = lineText === undefined ? -1 : originalStartIn(lineText, proposal);
+  if (start === -1) return { kind: "originalMissing" };
   const targetIndex = targetOffsetIn(proposal);
   if (targetIndex === -1) return { kind: "targetMissing" };
-  return { kind: "found", at: lineText.indexOf(proposal.original) + targetIndex };
+  return { kind: "found", at: start + targetIndex };
 }
 
 /**

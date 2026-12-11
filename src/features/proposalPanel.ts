@@ -131,7 +131,8 @@ import {
   describeNotationAdvice,
 } from "./notationAdvice";
 import type { NotationAdviceGroup } from "../prompts/notationAdvice";
-import { locateAppliedSuggestion } from "../core/proposalUndo";
+import { appliedContextOf, locateAppliedSuggestion } from "../core/proposalUndo";
+import { originalStartIn } from "../models/targetOffset";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
 import { readMemoMarkers } from "../core/memoMarkerStore";
@@ -2012,8 +2013,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * - 前に写せなかった行は、書き換えた後の行に原文が戻っていれば印を外す
    *   （Aを戻したとき）
    *
-   * 当て終えた行は、［戻す］の手がかり（入れた位置 `appliedAt`）だけを同じ書き換えで
-   * ずらす（`shiftAppliedAt`）。
+   * 当て終えた行は、［戻す］の手がかりだけを同じ書き換えで写す（`carryAppliedRow`）。
    *
    * 作者が手で直したときの照らし直し（`recheckRowsAgainstText`）はここを通らない。
    * 計算は `carryFindingOverEdit`（書き換えた位置から決め、探し直さない）。
@@ -2037,14 +2037,19 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       for (const row of bucket.items) {
         if (row === edited || row.line !== edited.line) continue;
         if (row.status === "applied") {
-          if (path.normalizeForComparison(row.filePath) === fileKey) shiftAppliedAt(row, edit);
+          if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
+          // 原文を差し替えることがあるので、番号は先に控える（番号は原文から作るため）
+          if (row.targetOffset !== undefined && !row.findingId) {
+            row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
+          }
+          carryAppliedRow(row, lineBefore, lineAfter, edit);
           continue;
         }
         if (row.status !== "pending" && row.status !== "failed") continue;
         if (row.busy || row.proposalId || row.lineBlock) continue;
         if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
         if (row.originalBrokenByApply) {
-          if (lineAfter.includes(row.original)) row.originalBrokenByApply = undefined;
+          if (originalStartIn(lineAfter, row) !== -1) row.originalBrokenByApply = undefined;
           continue;
         }
         const carried = carryFindingOverEdit(lineBefore, edit, row);
@@ -5412,7 +5417,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     try {
       await new ProposalStore(work).propose([
         {
-          id: proposalId(relative, item.line, item.target, item.suggestion),
+          id: proposalId(relative, item.line, item.target, item.suggestion, item.targetOffset),
           time: new Date().toISOString(),
           proposer,
           file: relative,
@@ -5695,9 +5700,17 @@ function describeUndoFailure(kind: "missing" | "ambiguous" | "broken"): string {
  *
  * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
  * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
- * 3つめが戻っていた）。入れた字に重なる書き換えなら位置を捨て、文脈だけで決めさせる
+ * 3つめが戻っていた）。入れた字に重なる書き換えなら位置を捨て、文脈だけで決めさせる。
+ *
+ * 位置の欄のある行は原文が行ぜんたいなので、原文も写す。写さないと、同じ行のほかの直しを
+ * 当てただけで［戻す］が「そのあと書き換えられている」と断る
  */
-function shiftAppliedAt(row: ProposalViewItem, edit: LineEdit): void {
+function carryAppliedRow(
+  row: ProposalViewItem,
+  lineBefore: string,
+  lineAfter: string,
+  edit: LineEdit
+): void {
   if (row.appliedAt === undefined) return;
   const editEnd = edit.at + edit.removed.length;
   if (editEnd <= row.appliedAt) {
@@ -5705,6 +5718,13 @@ function shiftAppliedAt(row: ProposalViewItem, edit: LineEdit): void {
   } else if (edit.at < row.appliedAt + row.suggestion.length) {
     row.appliedAt = undefined;
   }
+  const at = row.appliedAt;
+  if (row.targetOffset === undefined || at === undefined) return;
+  // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
+  if (appliedContextOf(row) !== lineBefore) return;
+  row.original =
+    lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
+  row.targetOffset = at;
 }
 
 /** 表示上の番号。提案の処理では item から引き直す */
