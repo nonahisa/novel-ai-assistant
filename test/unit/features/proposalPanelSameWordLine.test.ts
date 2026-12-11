@@ -102,6 +102,7 @@ import * as vscode from "vscode";
 import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
 import { buildNotationIssue } from "../../../src/features/checkNotation";
 import { renameIssuesOf } from "../../../src/features/nameRename";
+import { buildMisreadFindings, type MisreadFinding } from "../../../src/core/readingMisread";
 import { detectNotationVariants } from "../../../src/core/notationVariants";
 import {
   applyFindingFromMemo,
@@ -333,6 +334,27 @@ describe("置き場（findings.jsonl）を通したあとの［直す］", () =>
     expect(text).toBe(swapped([at]));
     expect(await undoFindingFromMemo(work, panel, findings[at])).toMatchObject({ ok: true });
     expect(text).toBe(body);
+  });
+
+  test("読み間違いの見込み：3つめの［ここにルビを振る］と［戻す］が、3つめだけに効く", async () => {
+    const line = "灯里、灯里、灯里";
+    text = `${line}\n`;
+    const at = 6;
+    const found = {
+      candidate: { sentence: 0, start: at, end: at + 2, line: 1, word: "灯里", readings: [], speech: "", corrected: [] },
+      engineReading: "ヒ",
+      expected: { written: "あかり", reading: "あかり", source: { kind: "settings" } },
+    } as unknown as MisreadFinding;
+    const time = new Date().toISOString();
+    await new FindingStore(work).record(
+      buildMisreadFindings(work.folderPath, FILE_PATH, text, "site", [found], time)
+    );
+    const [finding] = (await new FindingStore(work).load()).map((item) => ({ ...item, line: item.hintLine }));
+    const panel = newPanel();
+    expect(await applyFindingFromMemo(work, panel, finding)).toMatchObject({ ok: true });
+    expect(text).toBe("灯里、灯里、｜灯里《あかり》\n");
+    expect(await undoFindingFromMemo(work, panel, finding)).toMatchObject({ ok: true });
+    expect(text).toBe(`${line}\n`);
   });
 
   test("上から順に3つとも［直す］で替わる", async () => {
