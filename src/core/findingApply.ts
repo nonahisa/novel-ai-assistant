@@ -8,6 +8,8 @@
  * 書き込み（ハッシュ照合・退避・文字コードの保持）は呼ぶ側の仕事。
  */
 
+import { originalStartIn, targetOffsetIn } from "../models/targetOffset";
+
 export interface FindingReplacement {
   /** 1始まりの行 */
   line: number;
@@ -15,6 +17,8 @@ export interface FindingReplacement {
   original: string;
   /** 原文の中の直す語 */
   target: string;
+  /** 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
+  targetOffset?: number;
   /** 直したあとの語 */
   suggestion: string;
 }
@@ -45,8 +49,8 @@ export function applyFindingToText(
     return { kind: "originalMissing" };
   }
 
-  const originalIndexInLine = lineText.indexOf(finding.original);
-  const targetIndexInOriginal = finding.original.indexOf(finding.target);
+  const originalIndexInLine = originalStartIn(lineText, finding);
+  const targetIndexInOriginal = targetOffsetIn(finding);
   if (targetIndexInOriginal === -1) {
     return { kind: "targetMissing" };
   }
@@ -70,8 +74,11 @@ export interface LineEdit {
 export type FindingCarryOutcome =
   /** 書き換えが原文に届いていない（そのまま当てられる） */
   | { kind: "untouched" }
-  /** 原文を書き換えた後の形へ写した */
-  | { kind: "carried"; original: string }
+  /**
+   * 原文を書き換えた後の形へ写した。`targetOffset` は、写す前の指摘が位置の欄を持っていた
+   * ときだけある（**`original` と必ず一緒に移す**。片方だけ移すと当たらなくなる）
+   */
+  | { kind: "carried"; original: string; targetOffset?: number }
   /** 写せない（直す語が書き換えで壊れた・書き換えが原文の端をまたぐ・当たる所が変わる） */
   | { kind: "broken" };
 
@@ -83,15 +90,17 @@ export type FindingCarryOutcome =
  * 原文の中にすっぽり収まり、直す語に重ならないときだけ写す。写したあとに、
  * `applyFindingToText` が書き換えた後の行で同じ所を当てるか（原文も直す語も
  * 最初に見つかる所が、写した所と一致するか）まで確かめ、ずれるなら写さない。
+ * 位置の欄（`targetOffset`）を持つ指摘は、同じ語が原文の前のほうに残っていてよい——
+ * 欄も書き換えた分だけずらして返す。
  *
  * @param lineBefore 書き換える前の行
  */
 export function carryFindingOverEdit(
   lineBefore: string,
   edit: LineEdit,
-  finding: Pick<FindingReplacement, "original" | "target">
+  finding: Pick<FindingReplacement, "original" | "target" | "targetOffset">
 ): FindingCarryOutcome {
-  const start = lineBefore.indexOf(finding.original);
+  const start = originalStartIn(lineBefore, finding);
   // 書き換える前から当たらない指摘は、写す元が無い（今までどおりの扱いに任せる）
   if (start === -1 || finding.original === "") return { kind: "untouched" };
   const end = start + finding.original.length;
@@ -104,14 +113,14 @@ export function carryFindingOverEdit(
   if (editEnd <= start || editStart >= end) {
     // 原文には触れていない。ただし前に同じ句ができると、当たる所が前へずれる
     const expected = editEnd <= start ? start + delta : start;
-    return lineAfter.indexOf(finding.original) === expected
+    return originalStartIn(lineAfter, finding) === expected
       ? { kind: "untouched" }
       : { kind: "broken" };
   }
   // 書き換えが原文の端をまたぐ（重なりが大きすぎる）
   if (editStart < start || editEnd > end) return { kind: "broken" };
 
-  const targetInOriginal = finding.original.indexOf(finding.target);
+  const targetInOriginal = targetOffsetIn(finding);
   if (targetInOriginal === -1 || finding.target === "") return { kind: "broken" };
   const targetStart = start + targetInOriginal;
   const targetEnd = targetStart + finding.target.length;
@@ -124,9 +133,17 @@ export function carryFindingOverEdit(
     edit.inserted +
     finding.original.slice(offset + edit.removed.length);
   const expectedTarget = editEnd <= targetStart ? targetInOriginal + delta : targetInOriginal;
-  if (original.indexOf(finding.target) !== expectedTarget) return { kind: "broken" };
+  // 写した後に当てる側が見る位置（欄が無ければ最初の語）が、計算した位置と同じか
+  const targetOffset = finding.targetOffset === undefined ? undefined : expectedTarget;
+  if (targetOffsetIn({ original, target: finding.target, targetOffset }) !== expectedTarget) {
+    return { kind: "broken" };
+  }
   if (lineAfter.indexOf(original) !== start) return { kind: "broken" };
-  return { kind: "carried", original };
+  return {
+    kind: "carried",
+    original,
+    ...(targetOffset === undefined ? {} : { targetOffset }),
+  };
 }
 
 /**
@@ -142,9 +159,9 @@ export function carryFindingOverEdit(
  */
 export function findingOriginalLine(
   lines: readonly string[],
-  finding: Pick<FindingReplacement, "line" | "original">
+  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset">
 ): string | undefined {
   const lineText = lines[finding.line - 1];
-  if (lineText === undefined || !lineText.includes(finding.original)) return undefined;
+  if (lineText === undefined || originalStartIn(lineText, finding) === -1) return undefined;
   return lineText;
 }

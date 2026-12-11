@@ -310,6 +310,29 @@ function describeMappingDetail(entry: RenameMappingEntry): string | undefined {
   return undefined;
 }
 
+/** 1話ぶんの置き換えの指摘（提案パネルへ渡す形）。試験がこの形をそのまま通せるよう外へ出してある */
+export function renameIssuesOf(
+  filePath: string,
+  characterId: string,
+  text: string,
+  mapping: readonly RenameMappingEntry[]
+): TypoCheckIssue[] {
+  return planTextReplacements(text, mapping).map((item) => ({
+    filePath,
+    // 無視の記録が本文の編集で消えないよう、内容ハッシュではなく
+    // 「どのファイルの誰の付け替えか」で固定する（`checkNotation` と同じ）
+    chunkHash: `rename:${path.basename(filePath)}:${characterId}`,
+    line: item.line,
+    original: item.original,
+    target: item.target,
+    targetOffset: item.targetOffset,
+    suggestion: item.suggestion,
+    reason: item.reason,
+    // 対応表は作者が確かめている。機械的な置き換えなので迷いはない
+    confidence: "high",
+  }));
+}
+
 /** 本文を走査して、置き換えの指摘を組み立てる */
 async function collectIssues(
   work: WorkEntry,
@@ -336,22 +359,9 @@ async function collectIssues(
 
     // **ファイル全体を走査する。** 見出しやサブタイトルにも名前は出るし、
     // 提案パネルは行番号をファイルの先頭から数えるので、ここを切ると狂う
-    for (const item of planTextReplacements(file.text, mapping)) {
-      files.add(episode.filePath);
-      issues.push({
-        filePath: episode.filePath,
-        // 無視の記録が本文の編集で消えないよう、内容ハッシュではなく
-        // 「どのファイルの誰の付け替えか」で固定する（`checkNotation` と同じ）
-        chunkHash: `rename:${path.basename(episode.filePath)}:${character.id}`,
-        line: item.line,
-        original: item.original,
-        target: item.target,
-        suggestion: item.suggestion,
-        reason: item.reason,
-        // 対応表は作者が確かめている。機械的な置き換えなので迷いはない
-        confidence: "high",
-      });
-    }
+    const found = renameIssuesOf(episode.filePath, character.id, file.text, mapping);
+    if (found.length > 0) files.add(episode.filePath);
+    issues.push(...found);
   }
 
   if (conflicted.length > 0) {

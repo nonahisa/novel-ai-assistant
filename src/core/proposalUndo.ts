@@ -16,12 +16,16 @@
  * 確かめられる。
  */
 
+import { targetOffsetIn } from "../models/targetOffset";
+
 /** 位置を決めるのに要る情報だけ（`ProposalViewItem` の一部） */
 export interface AppliedSuggestion {
   /** 検知したときの、前後の文脈を含む原文 */
   original: string;
   /** そのうち、実際に直した語 */
   target: string;
+  /** 原文の中で直した語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
+  targetOffset?: number;
   /** 直したあとの語 */
   suggestion: string;
   /**
@@ -51,15 +55,15 @@ export type UndoLocation =
 /**
  * 適用後の文脈を組み立てる。
  *
- * 置き換えるのは**最初の `target` だけ**。適用側（`applyIssue`）が
- * `original.indexOf(target)` で位置を取っているので、そこと揃える。
+ * 置き換えるのは**当てた `target` だけ**。位置は適用側（`applyFindingToText`）と同じ
+ * `targetOffsetIn` で決める（欄が無ければ最初の `target`）。
  * 揃えないと、`target` が `original` に複数あるときに違う文字列を探す。
  *
  * **提案パネルの「当てたもの」（`core/appliedFindings.ts`）も、これで行を探す。**
  * 当てたあとの本文に `original` はもう無いので、置き場の引用のままでは見つからない。
  */
 export function appliedContextOf(item: AppliedSuggestion): string | undefined {
-  const targetIndexInOriginal = item.original.indexOf(item.target);
+  const targetIndexInOriginal = targetOffsetIn(item);
   if (targetIndexInOriginal === -1) return undefined;
   return (
     item.original.slice(0, targetIndexInOriginal) +
@@ -88,12 +92,17 @@ export function locateAppliedSuggestion(
   lineText: string,
   item: AppliedSuggestion
 ): UndoLocation {
-  const targetIndexInOriginal = item.original.indexOf(item.target);
+  const targetIndexInOriginal = targetOffsetIn(item);
   if (targetIndexInOriginal === -1) return { kind: "broken" };
 
   const context = appliedContextOf(item);
   // 空文字は行内のどこにでも「在る」ことになってしまうので、手を出さない
   if (context === undefined || context === "") return { kind: "broken" };
+
+  // 位置の欄のある指摘は、原文が行ぜんたい。行が一字でも違えば戻さない（`models/targetOffset.ts`）
+  if (item.targetOffset !== undefined) {
+    return lineText === context ? { kind: "found", at: targetIndexInOriginal } : { kind: "missing" };
+  }
 
   const starts = occurrencesOf(lineText, context);
   if (starts.length === 0) return { kind: "missing" };

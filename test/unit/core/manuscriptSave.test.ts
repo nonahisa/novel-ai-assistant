@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   SAVE_APPLY_WAIT_MS,
+  SAVE_RUNNING_WAIT_MS,
   createAppliedTracker,
   EDIT_TAKEN_WAIT_MS,
   describeSaveResult,
@@ -40,9 +41,18 @@ function steps(overrides: Partial<SaveSteps> = {}): SaveSteps & { saved: number 
       state.dirty = false;
       return true;
     },
+    text: () => "本文",
     chars: () => 120,
+    savedOnDisk: async () => false,
+    savedCount: () => 0,
     ...overrides,
   };
+}
+
+/** 待ちの入る頼みを、時計を進めて終わらせる */
+async function finish<T>(running: Promise<T>): Promise<T> {
+  await vi.advanceTimersByTimeAsync(SAVE_RUNNING_WAIT_MS + 1000);
+  return running;
 }
 
 describe("便の番号までを当ててから保存する", () => {
@@ -118,8 +128,8 @@ describe("保存の成否と字数を返す", () => {
     expect(result).toEqual({ type: "saveResult", seq: 1, ok: true, chars: 120 });
   });
 
-  it("変わっていない文書は保存し直さず、保存済みとして返す（VS Code は未変更の保存に false を返す）", async () => {
-    const s = steps({ isDirty: () => false, save: async () => false });
+  it("変わっていない文書は、ファイルが同じ本文なら保存済みとして返す", async () => {
+    const s = steps({ isDirty: () => false, save: async () => false, savedOnDisk: async () => true });
     const result = await runSaveRequest(1, s);
     expect(result.ok).toBe(true);
     expect(result.chars).toBe(120);
@@ -127,7 +137,7 @@ describe("保存の成否と字数を返す", () => {
 
   it("保存が false を返したら ok:false", async () => {
     const s = steps({ save: async () => false });
-    const result = await runSaveRequest(1, s);
+    const result = await finish(runSaveRequest(1, s));
     expect(result.ok).toBe(false);
     expect(result.reason).toBeTruthy();
   });
@@ -145,7 +155,7 @@ describe("保存の成否と字数を返す", () => {
 
   it("保存したと言われても、まだ未保存のままなら ok:false", async () => {
     const s = steps({ save: async () => true, isDirty: () => true });
-    const result = await runSaveRequest(1, s);
+    const result = await finish(runSaveRequest(1, s));
     expect(result.ok).toBe(false);
   });
 
@@ -191,16 +201,16 @@ describe("当てた字が保存されない文書（読み取り専用）", () =
   });
 
   it("入ったと数えた字が一度も保存されず、未保存でもないなら「保存しました」と言わない", async () => {
-    const s = steps({ isDirty: () => false, appliedButNeverSaved: () => true });
+    // 読み取り専用の原稿の保存は、VS Code が何も書かずに false を返す
+    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => true });
     const result = await runSaveRequest(3, s);
-    expect(s.saved).toBe(0);
     expect(result.ok).toBe(false);
     expect(result.reason).toMatch(/保存されていません/);
     expect(result.reason).toMatch(/本文をコピー/);
   });
 
   it("未変更の文書の保存は今までどおり保存済みとして返す（打った字が保存済みなら）", async () => {
-    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => false });
+    const s = steps({ isDirty: () => false, save: async () => false, appliedButNeverSaved: () => false, savedOnDisk: async () => true });
     const result = await runSaveRequest(1, s);
     expect(result.ok).toBe(true);
   });
@@ -217,5 +227,151 @@ describe("当てた字が保存されない文書（読み取り専用）", () =
     expect(s.saved).toBe(1);
     expect(result.ok).toBe(true);
     expect(asked).toBe(0);
+  });
+});
+
+/*
+  書き込みの途中で字が入ると、VS Code 本体の文書は未保存のまま（●）なのに、書き終わりの
+  知らせが拡張機能の側の isDirty を無条件で false にする。未保存でないから保存済み、と読むと、
+  保存を頼まないまま「保存しました」と言う（2026-12-11、画面の自動テストの全件で1回。
+  本物の VS Code での再現は src/test/saveDuringWrite.ts）。
+*/
+describe("未保存の印が、本体と食い違って下りている文書", () => {
+  it("印が無くても保存を頼み、打った字をファイルへ入れてから「保存しました」と言う", async () => {
+    let file = "古い本文";
+    const s = steps({
+      isDirty: () => false,
+      save: async () => {
+        file = "打った字の入った本文";
+        return true;
+      },
+      savedOnDisk: async () => file === "打った字の入った本文",
+    });
+    const result = await runSaveRequest(2, s);
+    expect(file).toBe("打った字の入った本文");
+    expect(result.ok).toBe(true);
+  });
+
+  it("印が無く、保存もできず、ファイルの中身が違うなら「保存しました」と言わない", async () => {
+    const s = steps({ isDirty: () => false, save: async () => false, savedOnDisk: async () => false });
+    const result = await finish(runSaveRequest(2, s));
+    expect(result.ok).toBe(false);
+    expect(result.reason).toBeTruthy();
+  });
+
+  it("保存を待つ間に続きを打ったら、頼んだときの本文がファイルにあれば「保存しました」", async () => {
+    let text = "頼んだときの本文";
+    let file = "古い本文";
+    const s = steps({
+      isDirty: () => text !== file,
+      text: () => text,
+      chars: (counted) => counted.length,
+      save: async () => {
+        file = text;
+        text += "続き";
+        return false;
+      },
+      savedOnDisk: async (wanted) => file === wanted,
+    });
+    const result = await runSaveRequest(2, s);
+    expect(result.ok).toBe(true);
+    // 字数も、保存された本文の字数（まだ入っていない続きを数えない）
+    expect(result.chars).toBe("頼んだときの本文".length);
+  });
+
+  it("本体の保存の準備中に断られたら、書き終わりを待って、ファイルに入っていれば「保存しました」", async () => {
+    let file = "古い本文";
+    let saves = 0;
+    let asked = 0;
+    const s = steps({
+      isDirty: () => false,
+      save: async () => {
+        asked += 1;
+        return false;
+      },
+      savedOnDisk: async (wanted) => file === wanted,
+      savedCount: () => saves,
+    });
+    const running = runSaveRequest(2, s);
+    await vi.advanceTimersByTimeAsync(800);
+    file = "本文";
+    saves = 1;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await running).ok).toBe(true);
+    expect(asked).toBe(1);
+  });
+
+  it("書き終わったのに打った字が入っていなければ、もう1回だけ頼む", async () => {
+    let file = "古い本文";
+    let saves = 0;
+    let asked = 0;
+    const s = steps({
+      isDirty: () => false,
+      save: async () => {
+        asked += 1;
+        if (asked === 1) return false;
+        file = "本文";
+        return true;
+      },
+      savedOnDisk: async (wanted) => file === wanted,
+      savedCount: () => saves,
+    });
+    const running = runSaveRequest(2, s);
+    await vi.advanceTimersByTimeAsync(100);
+    saves = 1;
+    await vi.advanceTimersByTimeAsync(100);
+    expect((await running).ok).toBe(true);
+    expect(asked).toBe(2);
+  });
+
+  it("書き終わりの知らせが来ないなら、頼み直さずに失敗を返す（本体の失敗の知らせを出し直させない）", async () => {
+    let asked = 0;
+    const s = steps({
+      save: async () => {
+        asked += 1;
+        return false;
+      },
+    });
+    const result = await finish(runSaveRequest(2, s));
+    expect(result.ok).toBe(false);
+    expect(asked).toBe(1);
+  });
+
+  it("書き終わるたびに別の字が残るときも、2回で止めて失敗を返す", async () => {
+    let asked = 0;
+    const s = steps({
+      save: async () => {
+        asked += 1;
+        return false;
+      },
+      savedCount: () => asked,
+    });
+    const result = await finish(runSaveRequest(2, s));
+    expect(result.ok).toBe(false);
+    expect(asked).toBe(2);
+  });
+
+  it("読み取り専用の原稿では、待たず、頼み直さずに失敗を返す", async () => {
+    let asked = 0;
+    const s = steps({
+      isDirty: () => false,
+      save: async () => {
+        asked += 1;
+        return false;
+      },
+      appliedButNeverSaved: () => true,
+    });
+    const result = await runSaveRequest(2, s);
+    expect(result.ok).toBe(false);
+    expect(asked).toBe(1);
+  });
+
+  it("印の無いまま頼んだ保存は、操作ログの行で見分けられる", () => {
+    expect(
+      describeSaveResult({ type: "saveResult", seq: 2, ok: true, chars: 19, cleanBefore: true })
+    ).toMatch(/未保存の印が無いまま頼んだ/);
+    expect(describeSaveResult({ type: "saveResult", seq: 2, ok: true, chars: 19 })).not.toMatch(
+      /未保存の印/
+    );
   });
 });

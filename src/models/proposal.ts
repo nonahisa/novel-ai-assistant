@@ -17,6 +17,8 @@
  * 1行1件の追記だけなら、複数人が同時に触っても競合しにくい。
  */
 
+import { originalStartIn, targetOffsetIn } from "./targetOffset";
+
 /**
  * 提案のいまの状態。
  *
@@ -44,6 +46,13 @@ export interface Proposal {
   original: string;
   /** `original` の中で実際に置き換える範囲 */
   target: string;
+  /**
+   * `original` の中で `target` が始まる位置（1.17.2〜）。無ければ最初に出る語。
+   * 同じ語が1行に並ぶ行の提案だけが持ち、そのとき `original` は行ぜんたい
+   * （`models/targetOffset.ts`）。番号（`id`）には、この欄があるときだけ混ぜる。
+   * **台帳にはこの名前で書かない**（`toStoredTarget`。古い版が別の語へ当てないため）
+   */
+  targetOffset?: number;
   /** 置き換えた後 */
   suggestion: string;
   /** なぜ直したいか。作者が判断するための材料 */
@@ -120,9 +129,13 @@ export function proposalId(
   file: string,
   line: number,
   target: string,
-  suggestion: string
+  suggestion: string,
+  /** 同じ行の同じ語を見分ける位置（`Proposal.targetOffset`）。**無ければ番号は今までと同じ** */
+  targetOffset?: number
 ): string {
-  const source = `${file}|${line}|${target}|${suggestion}`;
+  const source =
+    `${file}|${line}|${target}|${suggestion}` +
+    (targetOffset === undefined ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {
@@ -295,21 +308,21 @@ export type ProposalLocation =
 /**
  * 提案の `original`／`target` を、本文の `line` 行目に照らす。
  *
- * **行の中で最初に見つかった `original` の、その中の最初の `target`** を指す。
+ * **行の中で最初に見つかった `original` の、その中の `target`**（`targetOffset` が無ければ
+ * 最初のもの）を指す。
  * 採るとき（`acceptProposal`）はこの位置を書き換えるので、置くときもこの
  * 関数で「選んだ所を指しているか」を確かめる。`at` は行の頭からの位置。
  */
 export function locateProposal(
   text: string,
-  proposal: { line: number; original: string; target: string }
+  proposal: { line: number; original: string; target: string; targetOffset?: number }
 ): ProposalLocation {
   const lineText = text.split("\n")[proposal.line - 1];
-  if (lineText === undefined || !lineText.includes(proposal.original)) {
-    return { kind: "originalMissing" };
-  }
-  const targetIndex = proposal.original.indexOf(proposal.target);
+  const start = lineText === undefined ? -1 : originalStartIn(lineText, proposal);
+  if (start === -1) return { kind: "originalMissing" };
+  const targetIndex = targetOffsetIn(proposal);
   if (targetIndex === -1) return { kind: "targetMissing" };
-  return { kind: "found", at: lineText.indexOf(proposal.original) + targetIndex };
+  return { kind: "found", at: start + targetIndex };
 }
 
 /**

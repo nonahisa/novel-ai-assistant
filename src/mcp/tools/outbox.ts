@@ -1,3 +1,5 @@
+import { targetOffsetIn, toStoredTarget, type StoredTargetAt } from "../../models/targetOffset";
+import type { FindingView } from "../../models/finding";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { z } from "zod";
@@ -83,8 +85,10 @@ export interface OutboxFinding {
   label: string;
   /** 指摘の原文（短く切る） */
   original: string;
-  /** 直す語 */
+  /** 直す語。`targetAt` があるときは、古いページが別の語に印を付けないための断りの文 */
   target: string;
+  /** 同じ語が並ぶ行の指摘だけ：本当の直す語と、`original` の中の位置（`toStoredTarget`） */
+  targetAt?: StoredTargetAt;
   /** 直したあと。無い指摘（矛盾など）は空 */
   suggestion: string;
   message: string;
@@ -189,17 +193,22 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
     // 未処理と返すが、〓の行は直す案も採る道も無い。送るかは別に決める（実装の残り 116行で揃えたときの判断）
     if (isSjisMarkFinding(view)) continue;
     const text = texts.get(toSlash(item.file));
+    /*
+      位置の欄のある指摘（原文が行ぜんたい）の行が書き換わっていたら送らない——出先で［直す］を
+      押しても、取り込みで必ず断る。GitHub から読むページも同じに外す
+    */
+    if (view.targetOffset !== undefined && !text?.split("\n").includes(view.original)) continue;
+    const quote = outboxQuoteOf(view);
     findings.push({
       id: item.id,
       file: toSlash(item.file),
       line: item.line,
       label: item.label || findingRestoreOf(view)?.panelCategory || "",
-      original: clip(view.original, ORIGINAL_CHARS),
-      target: clip(view.target, ORIGINAL_CHARS),
+      ...quote.fields,
       suggestion: clip(view.suggestion, ORIGINAL_CHARS),
       message: item.message,
       canFix: findingAppliesDirectly(view),
-      originalClipped: [...view.original].length > ORIGINAL_CHARS,
+      originalClipped: quote.clipped,
       context: text === undefined ? null : outboxContextOf(text, item.line, view),
     });
   }
@@ -220,6 +229,53 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
       `〈1指摘あたり${OUTBOX_CONTEXT_CHARS}字まで〉、話の題・ハッシュだけ）。` +
       "指摘は提案パネルに並ぶもの（未処理）だけです。",
   };
+}
+
+/**
+ * 送る原文と直す語。長い原文は切る。
+ *
+ * **位置の欄のある指摘（原文が行ぜんたい）は、直す語の周りを切り出す**——行の頭から切ると、
+ * 直す語が入らないことがあるうえ、切った原文は［自分で直す］に使えない。切り出した一部は本文
+ * そのままなので、行の中に1か所だけなら［自分で直す］に使える（取り込みの `isSnippetAroundTarget`）。
+ */
+function outboxQuoteOf(view: FindingView): {
+  fields: { original: string; target: string; targetAt?: StoredTargetAt };
+  clipped: boolean;
+} {
+  const size = [...view.original].length;
+  if (view.targetOffset === undefined || targetOffsetIn(view) === -1) {
+    return {
+      fields: {
+        original: clip(view.original, ORIGINAL_CHARS),
+        target: clip(view.target, ORIGINAL_CHARS),
+      },
+      clipped: size > ORIGINAL_CHARS,
+    };
+  }
+  const start = view.targetOffset;
+  const end = start + view.target.length;
+  let from = 0;
+  let to = view.original.length;
+  if (size > ORIGINAL_CHARS) {
+    const side = Math.max(0, Math.floor((ORIGINAL_CHARS - view.target.length) / 2));
+    // 行の端に寄っている分は、反対側を長く取る
+    from = Math.max(0, Math.min(start - side, view.original.length - ORIGINAL_CHARS));
+    to = Math.min(view.original.length, Math.max(end + side, ORIGINAL_CHARS));
+    // サロゲートペアを割らない
+    if (from > 0 && isLowSurrogate(view.original.charCodeAt(from))) from += 1;
+    if (to < view.original.length && isLowSurrogate(view.original.charCodeAt(to))) to -= 1;
+  }
+  const original = view.original.slice(from, to);
+  const stored = toStoredTarget({ original, target: view.target, targetOffset: start - from });
+  return {
+    fields: stored,
+    // 同じ字が行に2か所あると、どちらを直した文か決められない
+    clipped: view.original.indexOf(original, view.original.indexOf(original) + 1) !== -1,
+  };
+}
+
+function isLowSurrogate(code: number): boolean {
+  return code >= 0xdc00 && code <= 0xdfff;
 }
 
 /**

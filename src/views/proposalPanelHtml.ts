@@ -1131,7 +1131,9 @@ function diffSide(segments, side, fallback) {
 /** 本文の置き換え。短いので、矢印で1行に並べる */
 function renderDiff(item) {
   return '<span class="from">' + diffSide(item.diff, 'from', item.target) + '</span> → ' +
-    '<span class="to">' + diffSide(item.diff, 'to', item.suggestion) + '</span>';
+    '<span class="to">' + diffSide(item.diff, 'to', item.suggestion) + '</span>' +
+    // 同じ行に同じ見た目の指摘が並ぶときだけ付く「この行の何番目か」
+    (item.ordinalLabel ? '<span class="reason">' + escapeHtml(item.ordinalLabel) + '</span>' : '');
 }
 
 function renderItem(item) {

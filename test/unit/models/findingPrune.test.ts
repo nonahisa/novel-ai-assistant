@@ -113,6 +113,17 @@ describe("期限切れ指摘消去", () => {
     expect(rawLines()).toEqual([]);
   });
 
+  test("書き直しても、残す指摘の直す語の位置は落ちない（落ちると別の語へ当たる）", async () => {
+    await seed([
+      finding({ id: "old", time: daysAgo(5) }),
+      finding({ id: "new", time: daysAgo(1), original: "、よい、よい", target: "よい", targetOffset: 4 }),
+    ]);
+
+    await new FindingStore(work).prune(3, NOW);
+
+    expect((await new FindingStore(work).load())[0]).toMatchObject({ id: "new", targetOffset: 4 });
+  });
+
   test("残す指摘の判断は消さない", async () => {
     await seed([
       finding({ id: "new", time: daysAgo(1) }),

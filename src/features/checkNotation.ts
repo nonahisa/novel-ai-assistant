@@ -48,7 +48,7 @@ import type { NotationChoice } from "../models/notationChoice";
 import { localDateKey } from "../core/localDate";
 // 名前の付け替え（設計書6.37.3）も同じ文脈を使う。あちらは `core` にいて
 // 機能層を読めないので、実体は `core` へ移した。ここは既存の呼び出し口を保つ
-import { buildUniqueContext } from "../core/uniqueContext";
+import { buildUniqueContext, uniqueTargetOf } from "../core/uniqueContext";
 
 export { buildUniqueContext };
 
@@ -340,7 +340,7 @@ async function runNotationCheck(
       const to = replacementFor(group, form.surface, keep);
       if (to === undefined) continue;
       for (const occurrence of form.occurrences) {
-        const issue = buildIssue(group, occurrence, form.surface, to, material);
+        const issue = buildNotationIssue(group, occurrence, form.surface, to, material);
         if (isDismissed(dismissed, issue.filePath, issue)) {
           dismissedCount++;
           continue;
@@ -708,26 +708,21 @@ function notationMaterial(group: NotationVariantGroup): NotationAdviceGroup {
   };
 }
 
-function buildIssue(
+/** 1か所ぶんの指摘を組む（試験が、パネルへ渡る形をそのまま通せるよう外へ出してある） */
+export function buildNotationIssue(
   group: NotationVariantGroup,
   occurrence: { filePath: string; line: number; lineText: string; column: number },
   from: string,
   to: string,
   material: NotationAdviceGroup
 ): NotationCheckIssue {
-  const context = buildUniqueContext(
-    occurrence.lineText,
-    occurrence.column,
-    from.length
-  );
-
   return {
     filePath: occurrence.filePath,
     // 無視の記録が本文の編集で消えないよう、内容ハッシュではなく
     // 「どのファイルのどの組か」で固定する
     chunkHash: `notation:${path.basename(occurrence.filePath)}:${group.key}`,
     line: occurrence.line,
-    original: context,
+    ...uniqueTargetOf(occurrence.lineText, occurrence.column, from.length),
     target: from,
     suggestion: to,
     reason:

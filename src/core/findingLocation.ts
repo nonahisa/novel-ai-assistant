@@ -1,5 +1,6 @@
 import { relocateQuote } from "./relocateQuote";
 import type { Finding } from "../models/finding";
+import { wordRemains } from "../models/targetOffset";
 
 /**
  * 残しておいた指摘が、いまの本文のどこに在るかを決め直す（設計書6.96.3）。
@@ -18,11 +19,17 @@ export type FindingLocationStatus =
   | "found"
   /** 別の行へ動いていた。位置を更新して出す（作者には黙っていてよい） */
   | "moved"
+  /**
+   * 位置の欄のある指摘（`targetOffset`。原文が行ぜんたい）の行が書き換わったが、直す語は
+   * まだその行に残っている。**捨てずに並べ、当てるのは断る**——行を1字直しただけで「直した」に
+   * なって消えると、残った語を直す手がかりが無くなる。どの語かはもう決められない
+   */
+  | "changed"
   /** 本文のどこにも無い。**その指摘は捨てる** */
   | "lost";
 
 export type FindingLocation =
-  | { status: "found" | "moved"; line: number }
+  | { status: "found" | "moved" | "changed"; line: number }
   | { status: "lost" };
 
 /**
@@ -32,7 +39,8 @@ export type FindingLocation =
  * @param text いまの本文（そのファイルの全文）
  */
 export function locateFinding(
-  finding: Pick<Finding, "hintLine" | "original" | "before" | "after">,
+  finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
+    Partial<Pick<Finding, "target" | "targetOffset">>,
   text: string
 ): FindingLocation {
   const found = relocateQuote(text, finding.original, finding.hintLine, {
@@ -41,11 +49,47 @@ export function locateFinding(
   });
   // **原文が本文に無ければ「消えた」。** 作者が直したか、消したか、
   // 書き換えたか——どれであっても、もうその指摘に用は無い
-  if (found === undefined) return { status: "lost" };
+  if (found === undefined) {
+    const line = changedLineOf(finding, text);
+    return line === undefined ? { status: "lost" } : { status: "changed", line };
+  }
+  // 位置の欄のある指摘は、原文が行ぜんたい。行の頭や終わりに書き足されただけでも当てられない
+  if (finding.targetOffset !== undefined && finding.targetOffset >= 0) {
+    const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
+    if (lineText !== finding.original) return { status: "changed", line: found };
+  }
   return {
     status: found === finding.hintLine ? "found" : "moved",
     line: found,
   };
+}
+
+/**
+ * 位置の欄のある指摘の行が書き換わったとき、直す語の残っている行。無ければ `undefined`。
+ *
+ * 記録した行を先に見る。上に行が足されていることもあるので、そこに語が無ければ、前後の行が
+ * 検知したときと同じ行（`before`・`after`）を近い順に見る。
+ */
+function changedLineOf(
+  finding: Parameters<typeof locateFinding>[0],
+  text: string
+): number | undefined {
+  const { target } = finding;
+  if (finding.targetOffset === undefined || !target) return undefined;
+  const lines = text.split(/\r\n|\r|\n/u);
+  const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
+  if (holds(finding.hintLine)) return finding.hintLine;
+  if (finding.before === "" || finding.after === "") return undefined;
+  const near: number[] = [];
+  // 前後の行は、空行を飛ばした隣（`findingSource.ts` の `neighborOf` と同じ）
+  const filled = lines.flatMap((content, index) => (content.trim() ? [index + 1] : []));
+  for (let at = 1; at < filled.length - 1; at += 1) {
+    if (lines[filled[at - 1] - 1] !== finding.before) continue;
+    if (lines[filled[at + 1] - 1] !== finding.after) continue;
+    if (holds(filled[at])) near.push(filled[at]);
+  }
+  near.sort((a, b) => Math.abs(a - finding.hintLine) - Math.abs(b - finding.hintLine));
+  return near[0];
 }
 
 /**

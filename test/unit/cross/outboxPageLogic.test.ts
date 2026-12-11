@@ -8,6 +8,7 @@ import { outboxContextOf } from "../../../src/core/outboxContext";
 import { buildInboxResult, inboxResultName, isPendingInboxPath, parseInboxFile } from "../../../src/core/outboxInbox";
 import { BODY_CHANGED_REASON } from "../../../src/core/outboxImport";
 import { parseFindingLines, resolveFindings } from "../../../src/models/finding";
+import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { outboxPack } from "../../../src/mcp/tools/outbox";
 
 /**
@@ -25,6 +26,7 @@ interface PageLogic {
   DEFAULT_RETENTION_DAYS: number;
   parseFindingLines(text: string): unknown[];
   resolveFindings(lines: unknown[]): Array<Record<string, unknown>>;
+  aimOf(finding: unknown): { target: string; at: number };
   panelStateOf(view: unknown, text: string | undefined, days: number, now: Date): { state: string; line: number };
   contextOf(text: string, line: number, view: unknown): unknown;
   candidateFiles(jsonl: string, days: number, now: Date): string[];
@@ -59,6 +61,20 @@ function loadPageLogic(): PageLogic {
 }
 
 const page = loadPageLogic();
+
+/** ページの描き方の側にある `diffOf`（判定の区間の外。画面には触らない関数だけを取り出す） */
+function pageDiffOf(finding: unknown): Array<{ type: string; text: string }> {
+  const html = fs.readFileSync(nodePath.resolve("media/outbox/outbox.html"), "utf8");
+  const cut = (head: string): string => {
+    const from = html.indexOf(`\n  ${head}`);
+    expect(from, head).toBeGreaterThan(-1);
+    return html.slice(from, html.indexOf("\n  }\n", from) + 5);
+  };
+  const markup = /\n  var MARKUP = .*;/u.exec(html)?.[0] ?? "";
+  expect(markup).not.toBe("");
+  const code = [markup, cut("function str("), cut("function charDiff("), cut("function plainOf("), cut("function diffOf(")].join("\n");
+  return vm.runInNewContext(`${code}\ndiffOf(finding)`, { OutboxLogic: page, finding, Array, Math }) as Array<{ type: string; text: string }>;
+}
 const NOW = new Date("2026-10-04T12:00:00.000Z");
 const FILE = "本文/001.txt";
 
@@ -72,6 +88,7 @@ const BODY = [
   "彼はゆくりと歩いた。",
   "あとの文。",
   "<0xE3>全角の　空白が　ある文。",
+  "はい、はい、はい",
 ].join("\n");
 
 function line(value: Record<string, unknown>): string {
@@ -91,7 +108,12 @@ function line(value: Record<string, unknown>): string {
   });
 }
 
+/** 同じ語が並ぶ行の指摘（原文が行ぜんたい。target は断りの文で、本当の語は targetAt） */
+const aimed = (id: string, original: string, targetAt: unknown) =>
+  line({ id, original, target: STORED_TARGET_PLACEHOLDER, targetAt, suggestion: "うん", hintLine: 9, label: "表記ゆれ", category: "notation" });
+
 const SAMPLES = [
+  aimed("aimed", "はい、はい、はい", { offset: 6, target: "はい" }),
   line({ id: "pending", original: "彼はゆくりと歩いた。", target: "ゆくり", suggestion: "ゆっくり", hintLine: 6 }),
   line({ id: "moved", original: "彼はゆくりと歩いた。", target: "ゆくり", suggestion: "ゆっくり", hintLine: 2, label: "推敲", category: "proofread" }),
   // 同じ文が2か所——前後の本文で絞る（後ろの「彼は…」に接するほう）
@@ -198,9 +220,45 @@ describe("並べる指摘（outbox.pack と同じ欄）", () => {
       message: item.message,
       canFix: item.canFix,
       context: item.context,
+      targetAt: item.targetAt,
     });
     expect(listed.map(pick)).toEqual(packed.map((item) => pick(item as unknown as Record<string, unknown>)));
     expect(listed.length).toBeGreaterThan(3);
+    expect(listed.find((item) => item.id === "aimed")).toMatchObject({ targetAt: { offset: 6, target: "はい" } });
+  });
+
+  it("位置のある指摘の行が書き換わっていたら、どちらの道も送らない・並べない", () => {
+    const fresh = aimed("changed", "はい、はい、はい、はい", { offset: 6, target: "はい" }).replace(
+      "2026-10-04T00:00:00.000Z",
+      new Date().toISOString()
+    );
+    fs.writeFileSync(nodePath.join(root, FILE), `${BODY}\n`, "utf8");
+    fs.writeFileSync(nodePath.join(root, ".aiwriter", "findings.jsonl"), fresh, "utf8");
+    expect(outboxPack({ folder: root }).findings).toEqual([]);
+    expect(page.pendingFindings(fresh, { [FILE]: BODY }, 3, new Date())).toEqual([]);
+  });
+});
+
+describe("直す語に付ける印", () => {
+  const original = "え、はい、はい、｜灯《あかり》、はい";
+  const stored = (offset: unknown) => ({ original, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset, target: "はい" }, suggestion: "うん" });
+
+  it("位置のある指摘は、その位置の語。位置が合わなければ印を付けない。無い指摘は今までどおり最初の語", () => {
+    expect(page.aimOf(stored(5))).toEqual({ target: "はい", at: 5 });
+    expect(page.aimOf(stored(6)).at).toBe(-1);
+    expect(page.aimOf(stored("5")).at).toBe(-1);
+    expect(page.aimOf({ original, target: "はい" })).toEqual({ target: "はい", at: 2 });
+    // 古いページ（target を原文から探す）は、どの語にも印を付けない
+    expect(original.indexOf(STORED_TARGET_PLACEHOLDER)).toBe(-1);
+  });
+
+  it("消し線と直したあとの文も、その語に付く（ルビの記法を外した字数で数える）", () => {
+    const at = original.lastIndexOf("はい");
+    const ops = pageDiffOf({ ...stored(at) });
+    const text = (types: string[]) => ops.filter((op) => types.includes(op.type)).map((op) => op.text).join("");
+    expect(text(["same", "del"])).toBe("え、はい、はい、灯、はい");
+    expect(text(["same", "add"])).toBe("え、はい、はい、灯、うん");
+    expect(ops[0]).toEqual({ type: "same", text: "え、はい、はい、灯、" });
   });
 });
 

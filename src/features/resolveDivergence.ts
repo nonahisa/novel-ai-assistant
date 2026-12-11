@@ -906,7 +906,7 @@ async function decideForFile(
       reason: "片方の版がありません",
     };
   }
-  return decideSettingsConflict({ base, ours, theirs });
+  return decideSettingsConflict({ path: file, base, ours, theirs });
 }
 
 /**

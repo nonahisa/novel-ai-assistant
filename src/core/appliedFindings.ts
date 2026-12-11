@@ -125,7 +125,7 @@ export function recentAppliedFindings(
 export function locateAppliedFinding(
   finding: Pick<
     Finding,
-    "hintLine" | "original" | "target" | "suggestion" | "before" | "after"
+    "hintLine" | "original" | "target" | "targetOffset" | "suggestion" | "before" | "after"
   >,
   text: string
 ): number | undefined {

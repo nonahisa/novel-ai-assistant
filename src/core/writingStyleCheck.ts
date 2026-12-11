@@ -1,3 +1,5 @@
+import type { TargetInOriginal } from "../models/targetOffset";
+import { uniqueTargetOf } from "./uniqueContext";
 import type { Chunk } from "./chunker";
 import type { AcceptedTypoIssue } from "./typoCheckValidation";
 import { escapeRegExp } from "./regexEscape";
@@ -70,10 +72,13 @@ export function checkWritingStyle(chunk: Chunk): AcceptedTypoIssue[] {
   return findings;
 }
 
-function contextAround(line: string, start: number, end: number): string {
-  const from = Math.max(0, start - CONTEXT_RADIUS);
-  const to = Math.min(line.length, end + CONTEXT_RADIUS);
-  return line.slice(from, to);
+/**
+ * その記号だけを指す `original`（前後8字の窓）。近くに同じ記号があって窓では指せないときだけ、
+ * 行ぜんたいと位置の欄になる（設計書6.8.9）。窓のままだと「え……あ…」の後ろの「…」の直しが、
+ * 正しい「……」を「………」に崩す
+ */
+function targetAround(line: string, start: number, end: number): TargetInOriginal {
+  return uniqueTargetOf(line, start, end - start, CONTEXT_RADIUS);
 }
 
 /**
@@ -114,7 +119,7 @@ function findDashRuns(
     const evenLength = run.length % 2 === 0 ? run.length : run.length + 1;
     findings.push({
       line: lineNumber,
-      original: contextAround(line, match.index, match.index + run.length),
+      ...targetAround(line, match.index, match.index + run.length),
       target: run,
       suggestion: mixed
         ? HORIZONTAL_BAR.repeat(evenLength)
@@ -141,7 +146,7 @@ function findOddRuns(
     if (run.length % 2 === 0) continue;
     findings.push({
       line: lineNumber,
-      original: contextAround(line, match.index, match.index + run.length),
+      ...targetAround(line, match.index, match.index + run.length),
       target: run,
       // 何個が正しいかは決められないため、最小限の変更（1個足して偶数にする）に留める
       suggestion: run + char,
@@ -165,7 +170,7 @@ function findClosingQuotePeriods(
     const closingChar = full[1];
     findings.push({
       line: lineNumber,
-      original: contextAround(line, match.index, match.index + full.length),
+      ...targetAround(line, match.index, match.index + full.length),
       // 句点＋閉じ括弧をひとまとまりで対象にする。句点1文字だけを対象にすると、
       // 同じ行に他の句点がある場合に適用位置を取り違える恐れがあるため
       target: full,
@@ -227,7 +232,7 @@ function findMissingSpaceAfterMark(
     const target = mark + next;
     findings.push({
       line: lineNumber,
-      original: contextAround(line, i, i + target.length),
+      ...targetAround(line, i, i + target.length),
       target,
       suggestion: `${mark}　${next}`,
       reason: REASON_MARK_SPACING,
@@ -270,7 +275,7 @@ function findHalfWidthIndent(line: string, lineNumber: number, markdown: boolean
   return [
     {
       line: lineNumber,
-      original: contextAround(line, 0, target.length),
+      ...targetAround(line, 0, target.length),
       target,
       suggestion: "　".repeat(run.length) + next,
       reason: REASON_HALF_WIDTH_INDENT,

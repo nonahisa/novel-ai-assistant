@@ -26,6 +26,7 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
+import { readStoredTarget } from "./targetOffset";
 import {
   parseFactContradictionMark,
   type FactContradictionMark,
@@ -67,6 +68,17 @@ export interface Finding {
   original: string;
   /** `original` の中で実際に置き換える範囲。無い指摘もある（矛盾など） */
   target: string;
+  /**
+   * `original` の中で `target` が始まる位置（1.17.2〜）。無ければ最初に出る語。
+   * 同じ語が1行に並ぶ行の指摘だけが持ち、そのとき `original` は行ぜんたい
+   * （`models/targetOffset.ts`）。
+   *
+   * 番号（`id`）には、**この欄があるときだけ**混ぜる。同じ行の指摘は原文も直す語も同じに
+   * なるので、混ぜないと1件に畳まれる。欄の無い指摘の番号は変わらない。
+   *
+   * **ファイルにはこの名前で書かない**（`toStoredTarget`。古い版が別の語へ当てないため）
+   */
+  targetOffset?: number;
   /** 置き換えた後。無い指摘もある（矛盾・逸脱は直し方を出さない） */
   suggestion: string;
   /** 原文の直前にあった本文。同じ語が何度も出る作品で絞るため */
@@ -322,12 +334,16 @@ export function findingId(
   target: string,
   suggestion: string,
   category: string,
-  label = ""
+  label = "",
+  /** 同じ行の同じ語を見分ける位置（`Finding.targetOffset`）。**無ければ番号は今までと同じ** */
+  targetOffset?: number
 ): string {
   // 絶対パスと相対パスが混ざって来るので、ファイル名だけで揃える
   // （`dismissKey` と同じ理由。同じ作品の中で名前は重ならない）
   const fileName = file.split(/[\\/]/).pop() ?? file;
-  const source = `${fileName}|${original}|${target}|${suggestion}|${category}|${label}`;
+  const source =
+    `${fileName}|${original}|${target}|${suggestion}|${category}|${label}` +
+    (targetOffset === undefined ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {
@@ -379,7 +395,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       file,
       hintLine: typeof record.hintLine === "number" ? record.hintLine : 0,
       original,
-      target: str(record.target),
+      ...readStoredTarget(record),
       suggestion: str(record.suggestion),
       before: str(record.before),
       after: str(record.after),
