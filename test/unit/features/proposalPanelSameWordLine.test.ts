@@ -625,3 +625,38 @@ describe("当てたあとに検知し直す", () => {
     expect(text).toBe("良い、よい\n良い朝だ。\n");
   });
 });
+
+describe("当てたあとに手で直した行の［戻す］", () => {
+  async function applied(body: string): Promise<{ panel: ProposalPanel; row: ProposalViewItem }> {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, notationIssues(body), NOTATION);
+    const row = itemsOf(panel)[0];
+    await press(panel, "apply", row.id);
+    return { panel, row };
+  }
+
+  test("当てた語を作者が消していたら、隣の同じ語を戻さない", async () => {
+    const { panel, row } = await applied("よい朝。良い夜。\n良い朝だ。\n");
+    expect(text).toBe("良い朝。良い夜。\n良い朝だ。\n");
+    text = "良い夜。\n良い朝だ。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("良い夜。\n良い朝だ。\n");
+    expect(row.status).toBe("applied");
+    expect(row.statusDetail).toContain("戻せませんでした");
+  });
+
+  test("上に行が足されて別の行が来ていたら、その行の同じ語を戻さない", async () => {
+    const { panel, row } = await applied("よい朝。\n良い夜。\n");
+    text = "良い夢。\n良い朝。\n良い夜。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("良い夢。\n良い朝。\n良い夜。\n");
+  });
+
+  test("行のほかの所を直しただけなら戻せる。同じ行のほかの指摘を当てたあとでも", async () => {
+    const { panel, row } = await applied("よい朝。よい昼。\n良い朝だ。\n");
+    text = "とても良い朝。よい昼。\n良い朝だ。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("とてもよい朝。よい昼。\n良い朝だ。\n");
+  });
+});

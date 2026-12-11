@@ -139,7 +139,7 @@ import {
   describeNotationAdvice,
 } from "./notationAdvice";
 import type { NotationAdviceGroup } from "../prompts/notationAdvice";
-import { appliedContextOf, locateAppliedSuggestion } from "../core/proposalUndo";
+import { appliedContextOf, locateAppliedSuggestion, positionAfterOneEdit } from "../core/proposalUndo";
 import { describeTargetOrdinal, originalStartIn, targetOffsetIn } from "../models/targetOffset";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
@@ -573,6 +573,8 @@ export interface ProposalViewItem {
    * 書き込みに成功した時点で控える。
    */
   appliedAt?: number;
+  /** 当てた直後の行ぜんたい（`core/proposalUndo.ts`）。`appliedAt` と一緒に移す・落とす。保存しない */
+  appliedLine?: string;
   /**
    * 複数行の置き換え（バックアップとの違い。設計書6.99.7、作者の裁定 2026-09-23）。
    *
@@ -2399,6 +2401,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           line: existing.line,
           statusDetail: existing.statusDetail,
           appliedAt: existing.appliedAt,
+          appliedLine: existing.appliedLine,
         };
         existing.status = "applied";
         existing.line = line;
@@ -4707,6 +4710,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // **戻すときの手がかりとして、入れた場所を控える**（設計書6.8.12）。
     // 同じ文がその行に2度あると、文脈だけでは戻す先が決まらない
     item.appliedAt = absoluteTargetIndex;
+    item.appliedLine = applied.text.split("\n")[item.line - 1];
     this.markStatus(id, "applied");
     // **同期される編集履歴にも残す**（設計書5.6）。
     // ai_actions.log は .gitignore で同期から外れているので、
@@ -5036,6 +5040,15 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.markStatus(id, "applied", describeUndoFailure("missing"));
       return;
     }
+    // 当てた行がほかの所へ動いている。この行番号に来た別の行の、たまたま同じ字を戻さない
+    if (
+      item.appliedLine !== undefined &&
+      lineText !== item.appliedLine &&
+      lines.includes(item.appliedLine)
+    ) {
+      this.markStatus(id, "applied", describeUndoFailure("missing"));
+      return;
+    }
     const located = locateAppliedSuggestion(lineText, item);
     if (located.kind !== "found") {
       this.markStatus(id, "applied", describeUndoFailure(located.kind));
@@ -5070,6 +5083,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // **もう一度適用できる状態に戻す。** 戻したあとで考え直すこともある。
     // 適用の記録は、もう当てにならないので落とす
     item.appliedAt = undefined;
+    item.appliedLine = undefined;
     this.markStatus(id, "pending");
 
     /*
@@ -5820,7 +5834,7 @@ function describeUndoFailure(kind: "missing" | "ambiguous" | "broken"): string {
  *
  * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
  * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
- * 3つめが戻っていた）。入れた字に重なる書き換えなら位置を捨て、文脈だけで決めさせる。
+ * 3つめが戻っていた）。
  *
  * 位置の欄のある行は原文が行ぜんたいなので、原文も写す。写さないと、同じ行のほかの直しを
  * 当てただけで［戻す］が「そのあと書き換えられている」と断る
@@ -5831,15 +5845,24 @@ function carryAppliedRow(
   lineAfter: string,
   edit: LineEdit
 ): void {
-  if (row.appliedAt === undefined) return;
+  if (row.appliedAt === undefined || row.appliedLine === undefined) return;
+  const size = row.suggestion.length;
+  // 書き換える前の行が控えと違えば（間に作者の手直しがある）、先にその分を追う
+  const before =
+    row.appliedLine === lineBefore
+      ? row.appliedAt
+      : positionAfterOneEdit(row.appliedLine, lineBefore, row.appliedAt, row.appliedAt + size);
+  /*
+    追えない・入れた字に重なる書き換えなら、控えを古いまま残す。［戻す］は控えの行から
+    いまの行への違いを見るので、重なったままなら断り、重なりが戻されていればまた戻せる
+  */
+  if (before === undefined) return;
   const editEnd = edit.at + edit.removed.length;
-  if (editEnd <= row.appliedAt) {
-    row.appliedAt += edit.inserted.length - edit.removed.length;
-  } else if (edit.at < row.appliedAt + row.suggestion.length) {
-    row.appliedAt = undefined;
-  }
-  const at = row.appliedAt;
-  if (row.targetOffset === undefined || at === undefined) return;
+  if (editEnd > before && edit.at < before + size) return;
+  const at = editEnd <= before ? before + edit.inserted.length - edit.removed.length : before;
+  row.appliedAt = at;
+  row.appliedLine = lineAfter;
+  if (row.targetOffset === undefined) return;
   // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
   if (appliedContextOf(row) !== lineBefore) return;
   row.original =
