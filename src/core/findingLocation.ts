@@ -1,6 +1,6 @@
 import { relocateQuote } from "./relocateQuote";
 import type { Finding } from "../models/finding";
-import { wordRemains } from "../models/targetOffset";
+import { originalStartIn, wordRemains } from "../models/targetOffset";
 
 /**
  * 残しておいた指摘が、いまの本文のどこに在るかを決め直す（設計書6.96.3）。
@@ -63,6 +63,13 @@ export function locateFinding(
   if (whole) {
     const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
     if (lineText !== quote) return { status: "changed", line: found };
+  }
+  // 記号の連なりの途中にしか当たらない（「…と」を手で「……と」に直した）。当てる側と同じ照らし方
+  const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
+  if (lineText.includes(finding.original) && originalStartIn(lineText, finding) === -1) {
+    return wordRemains(lineText, finding.target ?? "")
+      ? { status: "changed", line: found }
+      : { status: "lost" };
   }
   return {
     status: found === finding.hintLine ? "found" : "moved",

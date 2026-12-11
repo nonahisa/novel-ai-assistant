@@ -65,14 +65,40 @@ export function targetOffsetIn(finding: TargetInOriginal): number {
  */
 export function originalStartIn(
   lineText: string,
-  finding: Pick<TargetInOriginal, "original" | "targetOffset" | "lineAtDetection">
+  finding: Pick<TargetInOriginal, "original" | "targetOffset" | "lineAtDetection"> &
+    Partial<Pick<TargetInOriginal, "target">>
 ): number {
   if (finding.lineAtDetection !== undefined && lineText !== finding.lineAtDetection) return -1;
   // 位置の壊れた欄（`-1`）は、当てる側が「どの語か決められない」で断れるよう、行には在ることにする
   if (finding.targetOffset === undefined || finding.targetOffset < 0) {
-    return lineText.indexOf(finding.original);
+    const start = lineText.indexOf(finding.original);
+    return start !== -1 && cutsRun(lineText, start, finding) ? -1 : start;
   }
   return lineText === finding.original ? 0 : -1;
+}
+
+/**
+ * 記号の連なり（「……」「――」）の途中から当たっているか。
+ *
+ * 行の頭・終わりに接する窓は、記号の外側の字を持たない。作者が「…と」を手で「……と」に直すと、
+ * 2本めの「…」から先が窓と同じ字になり、当てると「………」に崩れる。窓の端に記号があるときだけ、
+ * 行の外側の字も見る（行に同じ記号が1つだけの指摘は、検知したときの行を持たないため）
+ */
+function cutsRun(
+  lineText: string,
+  start: number,
+  { original, target, targetOffset }: Parameters<typeof originalStartIn>[1]
+): boolean {
+  if (target === undefined || targetOffset !== undefined || !RUN_CHARS.test(target)) return false;
+  const at = original.indexOf(target);
+  if (at === -1) return false;
+  const joins = (outside: string | undefined, edge: string): boolean =>
+    outside !== undefined && RUN_CHARS.test(outside) && (outside === "…") === (edge === "…");
+  return (
+    (at === 0 && joins(lineText[start - 1], target[0])) ||
+    (at + target.length === original.length &&
+      joins(lineText[start + original.length], target[target.length - 1]))
+  );
 }
 
 /** その語が始まる位置をすべて（重なる並びも数える） */

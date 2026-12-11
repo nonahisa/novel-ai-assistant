@@ -187,7 +187,8 @@ export function carryFindingOverEdit(
  */
 export function findingOriginalLine(
   lines: readonly string[],
-  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset" | "lineAtDetection">
+  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset" | "lineAtDetection"> &
+    Partial<Pick<FindingReplacement, "target">>
 ): string | undefined {
   const lineText = lines[finding.line - 1];
   if (lineText === undefined || originalStartIn(lineText, finding) === -1) return undefined;
