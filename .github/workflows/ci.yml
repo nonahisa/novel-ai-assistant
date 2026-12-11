@@ -22,6 +22,8 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
-      - run: npm run ci
+      - run: npm run test:coverage
+      # 配布の検査（型・単体テストの全件・ビルド・統合テスト・ブラウザ版・audit）は、この中で1回流れる。
+      # 前は `npm run ci` も流していて、単体テストの全件が3回走り、git を起こす試験が時間切れで落ちた（2026-12-11）
       - run: npm run package:vsix
       - run: npm run verify:vsix
