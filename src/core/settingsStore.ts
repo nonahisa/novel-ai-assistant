@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";
 import * as path from "./paths";
@@ -189,9 +190,9 @@ export class SettingsStore<T extends StorableRecord> {
       .filter((document) => {
         const filePath = fromUri(document.uri);
         return (
-          document.isDirty &&
           path.extname(filePath).toLowerCase() === ".json" &&
-          path.isPathInside(directory, filePath)
+          path.isPathInside(directory, filePath) &&
+          hasUnsavedEdits(document)
         );
       })
       .map((document) => fromUri(document.uri));

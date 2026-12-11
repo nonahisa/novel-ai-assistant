@@ -5104,7 +5104,7 @@ export class ManuscriptEditorProvider
       無くなったファイルを指したままになる）。操作メニューからのMD化も
       同じ手順を踏んでいる（`saveDirtyDocumentsBeforeExtraction`）。
     */
-    if (document.isDirty && !(await document.save())) {
+    if (hasUnsavedEdits(document) && !(await document.save())) {
       void vscode.window.showWarningMessage(
         "保存できなかったため、.md にしませんでした。" +
           "保存してから、詳細メニューの「本文 .md 化」でお試しください。"
