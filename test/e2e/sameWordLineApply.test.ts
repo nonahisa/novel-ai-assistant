@@ -88,20 +88,21 @@ async function openProposals(page: Page, session: E2ESession, episode: string, c
   return found;
 }
 
-/** 分類のタブを押して、その分類の一覧へ切り替える（すでにその分類なら何もしない） */
-async function selectCategory(frame: Frame, category: string): Promise<void> {
-  const tab = frame.locator(`#tabs .tab[data-category="${category}"]`);
-  await waitUntil(async () => (await tab.count()) > 0, `提案パネルに「${category}」のタブがある`, 10_000).catch(async (error: unknown) => {
-    throw new Error(`${String(error)}（タブ：${JSON.stringify(await frame.locator("#tabs .tab").allInnerTexts())}）`);
+/** 一覧がその分類になっているか（分類が1つだけのときはタブが出ないので、見出しで見る） */
+async function expectCategory(frame: Frame, category: string): Promise<void> {
+  let heading = "";
+  await waitUntil(
+    async () => (heading = (await frame.locator("#category").innerText().catch(() => "")).trim()) === category,
+    `提案パネルの見出しが「${category}」になる`,
+    10_000
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}（見出し：${JSON.stringify(heading)}）`);
   });
-  await tab.first().click();
-  await waitUntil(async () => ((await frame.locator("#category").innerText().catch(() => "")) ?? "").trim() === category, `見出しが「${category}」になる`, 10_000);
 }
 
 /** ［適用］がまだ押せる行（上から数えて最初の1つ）。「当てたもの」の行は［戻す］なので入らない */
-function firstApplicable(panel: Frame, excludeText?: string): Locator {
-  const rows = panel.locator("#list .issue").filter({ has: panel.locator('button[data-action="apply"]') });
-  return (excludeText ? rows.filter({ hasNotText: excludeText }) : rows).first();
+function firstApplicable(panel: Frame): Locator {
+  return panel.locator("#list .issue").filter({ has: panel.locator('button[data-action="apply"]') }).first();
 }
 
 /* ───────────── 1. 表記ゆれ ───────────── */
@@ -143,20 +144,21 @@ test("表記ゆれ：同じ語が1行に3つ並ぶ行で、「3つめ」の［�
       await runNotationCheck(page, frame);
 
       const panel = await openProposals(page, session, NOTATION_EPISODE, 3);
-      await selectCategory(panel, "表記ゆれ");
-      const third = panel.locator("#list .issue", { hasText: "この行の3つめ" });
-      await waitUntil(async () => (await third.count()) === 1, "「（この行の3つめ）」の行が1つ並ぶ", 10_000).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}${await detail(page, panel, session, NOTATION_EPISODE)}`);
-      });
+      await expectCategory(panel, "表記ゆれ");
+      // 一覧は行の中の位置の順。3つめはいちばん下（印の字では選ばない——印の無かった 1.17.1 でも、
+      // 「違う語が替わった」ことで落ちるように）
+      const third = panel.locator("#list .issue").last();
+      const thirdText = await third.innerText();
       expect(await fileText(session, NOTATION_EPISODE), "検知だけでは本文は書き換わらない").toBe(NOTATION_TEXT);
 
       // 3つめだけ［適用］：「よい、よい、良い」
       await third.locator('button[data-action="apply"]').click();
       const afterThird = NOTATION_TEXT.replace(NOTATION_LINE, "　よい、よい、良い");
       await expectText(page, panel, session, NOTATION_EPISODE, afterThird, "3つめを［適用］したあと（1つめ・2つめは元のまま）");
+      expect(thirdText, "何番目の語かが添えられていません").toContain("この行の3つめ");
 
       // 続けて1つめ（まだ［適用］が押せる行のうち上から1つ目）も［適用］：「良い、よい、良い」。2つめは元のまま
-      await firstApplicable(panel, "この行の3つめ").locator('button[data-action="apply"]').click();
+      await firstApplicable(panel).locator('button[data-action="apply"]').click();
       const afterFirst = NOTATION_TEXT.replace(NOTATION_LINE, "　良い、よい、良い");
       await expectText(page, panel, session, NOTATION_EPISODE, afterFirst, "1つめも［適用］したあと（2つめだけが元のまま）");
 
@@ -223,7 +225,7 @@ test("文章作法：「え……あ…」の後ろの「…」の［適用］�
       await openEpisode(page, STYLE_EPISODE, "遠ざかっていった");
 
       const panel = await openProposals(page, session, STYLE_EPISODE, 1);
-      await selectCategory(panel, "誤字脱字");
+      await expectCategory(panel, "誤字脱字");
       expect(await fileText(session, STYLE_EPISODE), "検知の見本を置いただけでは本文は書き換わらない").toBe(STYLE_TEXT);
 
       await panel.locator('#list button[data-action="apply"]').first().click();
