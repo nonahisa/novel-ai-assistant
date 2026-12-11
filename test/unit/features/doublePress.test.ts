@@ -414,3 +414,106 @@ describe("最後の1件の2度押し", () => {
       return settled === 2 ? undefined : `戻して当て直したあとの合図が${settled - 1}回`;
     }));
 });
+
+describe("順番待ち・適用の途中で、別のタブや作品を開く", () => {
+  const LINE = "頭が痛。姉が来た。犬が走る。\n夜が明けた。\n";
+  const DONE = "頭が痛い。兄が来た。猫が走る。\n夜が明けた。\n";
+  const select = (panel: ProposalPanel, category: string): Promise<void> =>
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (panel as any).handleMessage({ type: "selectCategory", category });
+  /** 作品・分類を選んで行を引く（いま画面に出していない所も） */
+  const rowsIn = (panel: ProposalPanel, target: WorkEntry, category: string): ProposalViewItem[] => {
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inside = panel as any;
+    inside.stashCurrent();
+    return inside.buckets.get(inside.keyOf(target)).categories.get(category).items;
+  };
+  async function opened(): Promise<{ panel: ProposalPanel; typo: ProposalViewItem[]; notation: ProposalViewItem[] }> {
+    text = LINE;
+    const panel = newPanel();
+    panel.showResults(work, [issue("犬が走る", "犬", "猫")], "表記ゆれ");
+    await ticks(30);
+    panel.showResults(work, [PAIN(), issue("姉が来た", "姉", "兄")]);
+    await ticks(40);
+    return { panel, typo: [...rowsIn(panel, work, "誤字脱字")], notation: [...rowsIn(panel, work, "表記ゆれ")] };
+  }
+
+  test("2件続けて押し、別のタブを開いてそこで1件押しても、3件とも当たって「適用済み」になる", async () => {
+    const wrong: string[] = [];
+    let tried = 0;
+    for (const after of TIMINGS) {
+      for (let later = 0; later < 45; later += 4) {
+        works += 1;
+        work = { ...work, id: `w${works}`, folderPath: `C:/小説/作品${works}` };
+        files.clear();
+        tried += 1;
+        const { panel, typo, notation } = await opened();
+        const pressed = [press(panel, "apply", typo[0].id), press(panel, "apply", typo[1].id)];
+        await ticks(after);
+        await select(panel, "表記ゆれ");
+        await ticks(later);
+        await Promise.all([...pressed, press(panel, "apply", notation[0].id)]);
+        const statuses = [...rowsIn(panel, work, "誤字脱字"), ...rowsIn(panel, work, "表記ゆれ")].map((row) => row.status);
+        if (text !== DONE || statuses.join() !== "applied,applied,applied") {
+          wrong.push(`${after}拍・${later}拍：「${text.split("\n")[0]}」${statuses}`);
+        }
+      }
+    }
+    expect(wrong.length, `${tried}とおり中${wrong.length}：${wrong.slice(0, 3).join(" ／ ")}`).toBe(0);
+  }, 60_000);
+
+  test("途中で別のタブを開いても、当てた行は「適用済み」になり、採った記録も残る。画面は開いたタブのまま", () =>
+    atEveryTiming(async (after) => {
+      const { panel, typo } = await opened();
+      const shown: string[] = [];
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (panel as any).view.webview.postMessage = (message: { type: string; category?: string }) => {
+        if (message.type === "issues") shown.push(message.category ?? "");
+        return Promise.resolve(true);
+      };
+      const pressed = press(panel, "apply", typo[0].id);
+      await ticks(after);
+      shown.length = 0;
+      await select(panel, "表記ゆれ");
+      await pressed;
+      await ticks(20);
+      const [row] = rowsIn(panel, work, "誤字脱字");
+      if (text !== LINE.replace("痛", "痛い")) return `本文「${text.split("\n")[0]}」`;
+      if (row.status !== "applied") return `行が${row.status}（${row.statusDetail ?? ""}）`;
+      if (shown.some((category) => category !== "表記ゆれ")) return `画面が${shown.join("→")}と動いた`;
+      const decided = (await decisionsOf()).length;
+      return decided === 1 ? undefined : `採った記録が${decided}行`;
+    }));
+
+  test("途中で別の作品へ移っても、当てた行は「適用済み」になる", () =>
+    atEveryTiming(async (after) => {
+      const { panel, typo } = await opened();
+      const first = work;
+      const other = { ...work, id: `${work.id}別`, folderPath: `${work.folderPath}別` };
+      panel.showResults(other, [{ ...issue("夜が明けた", "夜", "朝", 2), filePath: `${other.folderPath}/本文/002.txt` }]);
+      await ticks(20);
+      const pressed = [press(panel, "apply", typo[0].id), press(panel, "apply", typo[1].id)];
+      await ticks(after);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      await (panel as any).handleMessage({ type: "switchWork", workId: other.id });
+      await Promise.all(pressed);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if ((panel as any).work.id !== other.id) return "開いた作品から戻された";
+      const statuses = rowsIn(panel, first, "誤字脱字").map((row) => row.status).join();
+      return statuses === "applied,applied" ? undefined : statuses;
+    }));
+
+  test("校正・メモパネルの［直す］は、提案パネルで見ているタブを動かさない", () =>
+    atEveryTiming(async (after) => {
+      const { panel } = await opened();
+      const stored = (await new FindingStore(work).load()).find((finding) => finding.target === "姉")!;
+      await select(panel, "表記ゆれ");
+      const fixing = applyFindingFromMemo(work, panel, { ...stored, line: stored.hintLine });
+      await ticks(after);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const category = (panel as any).category as string;
+      await fixing;
+      if (category !== "表記ゆれ") return `途中の画面が${category}`;
+      return text === LINE.replace("姉", "兄") ? undefined : `本文「${text.split("\n")[0]}」`;
+    }));
+});
