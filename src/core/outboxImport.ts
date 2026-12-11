@@ -777,6 +777,8 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   let panelState = located.state;
   let line = located.line;
   let original = view.original;
+  // 原文と必ず一緒に移す（`models/targetOffset.ts`）
+  let targetOffset = view.targetOffset;
   let overlapped = false;
   if (located.state === "stale" && text !== undefined) {
     const carried = carryStoredFinding(journal, journalFile, view, text);
@@ -784,6 +786,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
       panelState = "pending";
       line = carried.line;
       original = carried.original;
+      targetOffset = carried.targetOffset;
     } else if (carried.kind === "broken") {
       panelState = "pending";
       line = carried.line;
@@ -795,7 +798,12 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
       const checked = carryAroundDetection(
         journal,
         journalFile,
-        { original: view.original, target: view.target, line: located.line },
+        {
+          original: view.original,
+          target: view.target,
+          targetOffset: view.targetOffset,
+          line: located.line,
+        },
         view.time,
         text,
         true
@@ -846,6 +854,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     line,
     original,
     target: view.target,
+    targetOffset,
     suggestion: view.suggestion,
   });
   if (applied.kind !== "applied") {

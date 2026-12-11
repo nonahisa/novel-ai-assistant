@@ -26,6 +26,7 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
+import { readTargetOffset } from "./targetOffset";
 import {
   parseFactContradictionMark,
   type FactContradictionMark,
@@ -67,6 +68,13 @@ export interface Finding {
   original: string;
   /** `original` の中で実際に置き換える範囲。無い指摘もある（矛盾など） */
   target: string;
+  /**
+   * `original` の中で `target` が始まる位置（1.17.2〜）。無ければ最初に出る語。
+   * 同じ語が1行に並ぶ行の指摘だけが持つ（`models/targetOffset.ts`）。
+   *
+   * **番号（`id`）には混ぜない**（番号の作り方を変えると、前に退けた記録が効かなくなる）
+   */
+  targetOffset?: number;
   /** 置き換えた後。無い指摘もある（矛盾・逸脱は直し方を出さない） */
   suggestion: string;
   /** 原文の直前にあった本文。同じ語が何度も出る作品で絞るため */
@@ -380,6 +388,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       hintLine: typeof record.hintLine === "number" ? record.hintLine : 0,
       original,
       target: str(record.target),
+      ...readTargetOffset(record.targetOffset),
       suggestion: str(record.suggestion),
       before: str(record.before),
       after: str(record.after),

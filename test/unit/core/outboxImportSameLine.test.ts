@@ -100,6 +100,30 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
     expect(body(io)).toBe("一行目\n兄がそう言った。\n");
   });
 
+  it("同じ語が1行に3つ並ぶ行で、3つめだけ・上から3つとも、狙った所が替わる", async () => {
+    const line = "よい、よい、よい";
+    const three = [
+      { ...finding("f_1", "よい", "良い"), original: "よい" },
+      { ...finding("f_2", "よい", "良い"), original: "、よい、" },
+      { ...finding("f_3", "よい", "良い"), original: "、よい、よい", targetOffset: 4 },
+    ];
+    const run = async (ids: string[]) => {
+      const io = memoryIo({
+        [FILE]: `一行目\n${line}\n`,
+        ".aiwriter/findings.jsonl": three.map((item) => `${JSON.stringify(item)}\n`).join(""),
+      });
+      const result = await importOutboxRecords(io, {
+        isOwner: () => true,
+        records: ids.map((id, index) => fix(`v${index}`, id)),
+        now: NOW,
+      });
+      expect(result.results.map((item) => item.status)).toEqual(ids.map(() => "imported"));
+      return body(io);
+    };
+    expect(await run(["f_3"])).toBe("一行目\nよい、よい、良い\n");
+    expect(await run(["f_1", "f_2", "f_3"])).toBe("一行目\n良い、良い、良い\n");
+  });
+
   it("重なる組（姉→兄 のあとの 姉が→兄は）は当てず、理由を返す", async () => {
     const io = work([finding("f_ane", "姉", "兄"), finding("f_over", "姉が", "兄は")]);
 

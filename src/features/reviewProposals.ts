@@ -349,6 +349,7 @@ export async function loadEditorProposalsForMemo(
     line: view.line,
     original: view.original,
     target: view.target,
+    ...(view.targetOffset !== undefined ? { targetOffset: view.targetOffset } : {}),
     suggestion: view.suggestion,
     reason: editorProposalReason(view, logins),
     opinionOnly: isOpinionOnly(view),
@@ -385,7 +386,7 @@ export async function decideEditorProposal(
   work: WorkEntry,
   proposal: Pick<
     PlacedProposal,
-    "id" | "file" | "line" | "original" | "target" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine" | "bodyLineAt"
+    "id" | "file" | "line" | "original" | "target" | "targetOffset" | "suggestion" | "opinionOnly" | "time" | "lineText" | "bodyLine" | "bodyLineAt"
   >,
   decision: "accept" | "reject"
 ): Promise<EditorProposalDecisionOutcome> {
@@ -726,6 +727,8 @@ export async function acceptProposal(
     line: number;
     original: string;
     target: string;
+    /** 原文の中で直す語が始まる位置（台帳の `targetOffset`）。無ければ最初に出る語 */
+    targetOffset?: number;
     suggestion: string;
     /** 提案を出した時刻（台帳の `time`）。分かれば渡す（同じ行の控えをたどる起点。6.96.5） */
     time?: string;
@@ -783,7 +786,12 @@ export async function acceptProposal(
     提案と噛み合う
   */
   // 起点は出した時刻。余裕つき（編集者のパソコンの時計のずれ）・余裕なしの両方で引く
-  const journalQuery = { original: proposal.original, target: proposal.target, line };
+  const journalQuery = {
+    original: proposal.original,
+    target: proposal.target,
+    targetOffset: proposal.targetOffset,
+    line,
+  };
   // 原文が消えた：写せたら写した原文で当てる。時刻の無い提案は写さない（どの控えから
   // たどってよいか決められない。写さなければ「本文が変わった」で断るだけで、原稿は壊れない）
   if (located.kind === "originalMissing" && proposal.time !== undefined) {
@@ -799,7 +807,12 @@ export async function acceptProposal(
       return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
     }
     if (carried.kind === "carried") {
-      located = locateProposal(file.text, { ...proposal, line, original: carried.original });
+      located = locateProposal(file.text, {
+        ...proposal,
+        line,
+        original: carried.original,
+        targetOffset: carried.targetOffset,
+      });
     }
   } else if (located.kind === "found") {
     /*

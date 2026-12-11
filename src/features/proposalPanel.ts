@@ -388,6 +388,11 @@ export interface ProposalViewItem {
   line: number;
   original: string;
   target: string;
+  /**
+   * 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`）。
+   * **`original` を差し替えるときは必ず一緒に移す**
+   */
+  targetOffset?: number;
   suggestion: string;
   reason: string;
   /**
@@ -1934,7 +1939,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           const carried = carryAroundDetection(
             sessionLineEdits,
             row.filePath,
-            { original: row.original, target: row.target, line: row.line },
+            {
+              original: row.original,
+              target: row.target,
+              targetOffset: row.targetOffset,
+              line: row.line,
+            },
             row.detectedAt,
             text,
             false
@@ -1944,6 +1954,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
               row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
             }
             row.original = carried.original;
+            row.targetOffset = carried.targetOffset;
             fixed = false;
           } else if (carried.kind === "broken") {
             row.originalBrokenByApply = true;
@@ -2001,6 +2012,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * - 前に写せなかった行は、書き換えた後の行に原文が戻っていれば印を外す
    *   （Aを戻したとき）
    *
+   * 当て終えた行は、［戻す］の手がかり（入れた位置 `appliedAt`）だけを同じ書き換えで
+   * ずらす（`shiftAppliedAt`）。
+   *
    * 作者が手で直したときの照らし直し（`recheckRowsAgainstText`）はここを通らない。
    * 計算は `carryFindingOverEdit`（書き換えた位置から決め、探し直さない）。
    */
@@ -2022,6 +2036,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     for (const [category, bucket] of entry.categories) {
       for (const row of bucket.items) {
         if (row === edited || row.line !== edited.line) continue;
+        if (row.status === "applied") {
+          if (path.normalizeForComparison(row.filePath) === fileKey) shiftAppliedAt(row, edit);
+          continue;
+        }
         if (row.status !== "pending" && row.status !== "failed") continue;
         if (row.busy || row.proposalId || row.lineBlock) continue;
         if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
@@ -2039,6 +2057,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
         }
         row.original = carried.original;
+        row.targetOffset = carried.targetOffset;
       }
     }
   }
@@ -2623,6 +2642,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       line: issue.line,
       original: issue.original,
       target: issue.target,
+      ...(issue.targetOffset === undefined ? {} : { targetOffset: issue.targetOffset }),
       suggestion: issue.suggestion,
       reason: issue.reason,
       detail: proposalDetail(issue),
@@ -4403,6 +4423,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         line: item.line,
         original: item.original,
         target: item.target,
+        targetOffset: item.targetOffset,
         suggestion: "",
         time: item.proposalTime ?? item.detectedAt,
       });
@@ -4445,6 +4466,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         line: item.line,
         original: item.original,
         target: item.target,
+        targetOffset: item.targetOffset,
         suggestion: item.suggestion,
         // 同じ行の控えをたどる起点（6.96.5）。台帳の時刻が無ければ行を作った時刻
         time: item.proposalTime ?? item.detectedAt,
@@ -4479,13 +4501,18 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
     let applied = applyFindingToText(file.text, item);
     /** 控えから写した原文（書き込みが通ってから行へ移す） */
-    let carriedOriginal: string | undefined;
+    let carriedOriginal: { original: string; targetOffset?: number } | undefined;
     /*
       **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
       たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
     */
     // 起点は検知（行を作った）時刻。余裕つき・余裕なしの両方で引く（`carryAroundDetection`）
-    const journalQuery = { original: item.original, target: item.target, line: item.line };
+    const journalQuery = {
+      original: item.original,
+      target: item.target,
+      targetOffset: item.targetOffset,
+      line: item.line,
+    };
     if (applied.kind === "originalMissing") {
       // 原文が消えた：写せたら写した原文で当てる。置き場から戻した行は、ディスクの元の原文のまま来る
       const carried = carryAroundDetection(
@@ -4497,9 +4524,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         false
       );
       if (carried.kind === "carried") {
-        const retried = applyFindingToText(file.text, { ...item, original: carried.original });
+        const retried = applyFindingToText(file.text, {
+          ...item,
+          original: carried.original,
+          targetOffset: carried.targetOffset,
+        });
         if (retried.kind === "applied") {
-          carriedOriginal = carried.original;
+          carriedOriginal = carried;
           applied = retried;
         }
       } else if (carried.kind === "broken") {
@@ -4559,7 +4590,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       if (!item.findingId) {
         item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
       }
-      item.original = carriedOriginal;
+      item.original = carriedOriginal.original;
+      item.targetOffset = carriedOriginal.targetOffset;
     }
 
     // **読み直しを待つ前に写す。** 見張りの照らし直しに先を越されると、同じ文の
@@ -5387,6 +5419,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           line: item.line,
           original: item.original,
           target: item.target,
+          ...(item.targetOffset === undefined ? {} : { targetOffset: item.targetOffset }),
           suggestion: item.suggestion,
           reason: item.reason,
           category: this.category,
@@ -5657,6 +5690,23 @@ function describeUndoFailure(kind: "missing" | "ambiguous" | "broken"): string {
   }
 }
 
+/**
+ * 同じ行の別の直しで、当て終えた行の「入れた位置」がずれた分を写す（設計書6.96.5）。
+ *
+ * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
+ * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
+ * 3つめが戻っていた）。入れた字に重なる書き換えなら位置を捨て、文脈だけで決めさせる
+ */
+function shiftAppliedAt(row: ProposalViewItem, edit: LineEdit): void {
+  if (row.appliedAt === undefined) return;
+  const editEnd = edit.at + edit.removed.length;
+  if (editEnd <= row.appliedAt) {
+    row.appliedAt += edit.inserted.length - edit.removed.length;
+  } else if (edit.at < row.appliedAt + row.suggestion.length) {
+    row.appliedAt = undefined;
+  }
+}
+
 /** 表示上の番号。提案の処理では item から引き直す */
 function id2(item: ProposalViewItem): string {
   return item.id;
@@ -5868,6 +5918,7 @@ function findingDraftOf(
       line: item.line,
       original: item.original,
       target: item.target,
+      targetOffset: item.targetOffset,
       suggestion: item.suggestion,
       // **`reason` は種類の一語しか入っていない**（冗長・係り受けなど）。
       // 説明があれば添える（画面に出ているものと同じ材料にする）

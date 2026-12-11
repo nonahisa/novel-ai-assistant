@@ -392,6 +392,7 @@ function toItem(
     line: finding.line,
     original: finding.original,
     target: finding.target,
+    targetOffset: finding.targetOffset,
     suggestion: finding.suggestion,
     reason: label,
     detail: finding.message,

@@ -74,6 +74,8 @@ export interface PlacedProposal {
   line: number;
   original: string;
   target: string;
+  /** 原文の中で直す語が始まる位置（台帳の `targetOffset`）。採るときそのまま渡す。無ければ最初に出る語 */
+  targetOffset?: number;
   suggestion: string;
   /** 画面に出す理由（「編集者の修正：…」「（kmizu の提案）」まで添えたもの） */
   reason: string;

@@ -1,0 +1,330 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+/**
+ * 同じ語が1行に3つ並ぶ行の、表記ゆれと名前の付け替え（設計書6.8.9・6.37.3・6.96.5）。
+ *
+ * 指摘の窓（`original`）は、3つめの語を指すとき手前の2つめまで含む。窓の中で最初に
+ * 出る語を替えていたので、**狙いと違う前の語が書き換わっていた**。本物の提案パネルを
+ * 通して、狙った1か所だけが替わる・戻ることを見る（置き場を通したあとも）。
+ */
+
+/** 偽の本文。書き込みのたびに置き換わる */
+let text = "";
+/** 偽のディスク（`findings.jsonl` と `ai-verdicts.jsonl` はここに溜まる） */
+const files = new Map<string, Uint8Array>();
+
+vi.mock("vscode", () => {
+  const noop = () => undefined;
+  return {
+    commands: { executeCommand: vi.fn() },
+    window: {
+      showWarningMessage: vi.fn(() => Promise.resolve(undefined)),
+      showInformationMessage: vi.fn(() => Promise.resolve(undefined)),
+      showErrorMessage: vi.fn(),
+      showTextDocument: vi.fn(),
+      visibleTextEditors: [],
+      createOutputChannel: () => ({
+        appendLine: noop,
+        show: noop,
+        dispose: noop,
+      }),
+    },
+    workspace: {
+      getConfiguration: () => ({ get: (_k: string, d?: unknown) => d }),
+      textDocuments: [],
+      fs: {
+        readFile: vi.fn(async (uri: { fsPath: string }) => {
+          const bytes = files.get(uri.fsPath);
+          if (!bytes) throw new Error("FileNotFound");
+          return bytes;
+        }),
+        writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          files.set(uri.fsPath, bytes);
+        }),
+        createDirectory: vi.fn(async () => undefined),
+      },
+    },
+    Uri: { file: (p: string) => ({ fsPath: p }) },
+    EventEmitter: class {
+      event = () => ({ dispose: noop });
+      fire = noop;
+    },
+    ThemeIcon: class {},
+    ThemeColor: class {},
+    MarkdownString: class {},
+    Range: class {},
+    Position: class {},
+    TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+    ViewColumn: { One: 1 },
+  };
+});
+
+const writes = vi.hoisted(() => ({ count: 0 }));
+vi.mock("../../../src/core/textFile", () => ({
+  readTextFile: vi.fn(async () => ({
+    text,
+    hash: "h",
+    encoding: "utf8",
+    eol: "\n",
+    bom: false,
+  })),
+  sameFilePath: () => false,
+  writeTextFilePreservingFormat: vi.fn(async (_path: string, next: string) => {
+    writes.count += 1;
+    text = next;
+    return { ok: true };
+  }),
+}));
+
+vi.mock("../../../src/core/fileLockStore", () => ({
+  FileLockStore: class {
+    async lockFor(): Promise<undefined> {
+      return undefined;
+    }
+  },
+}));
+
+vi.mock("../../../src/core/actorContext", () => ({
+  isEditorMode: () => false,
+  manualActor: () => "author",
+  recordEdit: vi.fn(async () => undefined),
+}));
+
+/** 校正・メモパネルへ判断が届いたか */
+const notified: string[] = [];
+vi.mock("../../../src/features/sceneMemoPanel", () => ({
+  refreshSceneMemoFindings: vi.fn(async (workId: string) => {
+    notified.push(workId);
+  }),
+}));
+
+import * as vscode from "vscode";
+import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
+import { buildNotationIssue } from "../../../src/features/checkNotation";
+import { renameIssuesOf } from "../../../src/features/nameRename";
+import { detectNotationVariants } from "../../../src/core/notationVariants";
+import {
+  applyFindingFromMemo,
+  undoFindingFromMemo,
+} from "../../../src/features/primeFindings";
+import { FindingStore } from "../../../src/features/findingStore";
+import type { WorkEntry } from "../../../src/models/types";
+
+const work: WorkEntry = {
+  id: "w1",
+  title: "いじめられっ子",
+  folderPath: "C:/小説/いじめられっ子",
+  registeredAt: "2026-10-03T00:00:00.000Z",
+};
+
+const FILE_PATH = "C:/小説/いじめられっ子/本文/003.txt";
+const RENAME = "名前の付け替え";
+const NOTATION = "表記ゆれ";
+
+function fakeView() {
+  return {
+    webview: {
+      options: {},
+      html: "",
+      cspSource: "vscode-webview:",
+      onDidReceiveMessage: () => ({ dispose: () => undefined }),
+      postMessage: () => Promise.resolve(true),
+    },
+    onDidDispose: () => ({ dispose: () => undefined }),
+  };
+}
+
+function newPanel(): ProposalPanel {
+  const panel = new ProposalPanel();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  panel.resolveWebviewView(fakeView() as any);
+  return panel;
+}
+
+function itemsOf(panel: ProposalPanel): ProposalViewItem[] {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  return (panel as any).items as ProposalViewItem[];
+}
+
+async function press(
+  panel: ProposalPanel,
+  type: "apply" | "undo" | "applyAll",
+  id?: string
+): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (panel as any).handleMessage(id === undefined ? { type } : { type, id });
+}
+
+async function settle(): Promise<void> {
+  for (let round = 0; round < 20; round++) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  }
+}
+
+/** 名前の付け替え（アリア→ミナ）の指摘。`features/nameRename.ts` が渡す形 */
+function renameIssues(body: string) {
+  return renameIssuesOf(FILE_PATH, "c1", body, [
+    { from: "アリア", to: "ミナ", kind: "full", enabled: true },
+  ]);
+}
+
+/** 表記ゆれ（よい→良い）の指摘。`checkNotation` が組む形 */
+function notationIssues(body: string) {
+  const [group] = detectNotationVariants([{ filePath: FILE_PATH, body, startLine: 1 }], {
+    properNouns: [],
+  }).filter(
+    (candidate) => candidate.forms.some((form) => form.surface === "よい")
+  );
+  const form = group.forms.find((candidate) => candidate.surface === "よい");
+  return (form?.occurrences ?? []).map((occurrence) =>
+    buildNotationIssue(group, occurrence, "よい", "良い", { label: group.label, forms: [] })
+  );
+}
+
+/** 3つ並ぶ行。`at(0)` なら1つめだけを替えた形 */
+const cases = [
+  {
+    name: "名前の付け替え",
+    category: RENAME,
+    body: "アリア、アリア、アリア\n　夜が明けた。\n",
+    issues: renameIssues,
+    swapped: (picked: readonly number[]) =>
+      [0, 1, 2].map((at) => (picked.includes(at) ? "ミナ" : "アリア")).join("、") +
+      "\n　夜が明けた。\n",
+  },
+  {
+    name: "表記ゆれ",
+    category: NOTATION,
+    body: "よい、よい、よい\n良い朝だ。\n",
+    issues: notationIssues,
+    swapped: (picked: readonly number[]) =>
+      [0, 1, 2].map((at) => (picked.includes(at) ? "良い" : "よい")).join("、") +
+      "\n良い朝だ。\n",
+  },
+];
+
+beforeEach(() => {
+  files.clear();
+  notified.length = 0;
+  writes.count = 0;
+  vi.mocked(vscode.window.showWarningMessage).mockReset();
+  vi.mocked(vscode.window.showWarningMessage).mockImplementation(() => Promise.resolve(undefined));
+});
+
+describe.each(cases)("$name：同じ語が1行に3つ", ({ category, body, issues, swapped }) => {
+  function open(): { panel: ProposalPanel; rows: ProposalViewItem[] } {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, issues(body), category);
+    const rows = itemsOf(panel);
+    expect(rows).toHaveLength(3);
+    return { panel, rows };
+  }
+
+  test.each([0, 1, 2])("%i 番目だけを当てると、そこだけが替わり、［戻す］でそこだけが戻る", async (at) => {
+    const { panel, rows } = open();
+    await press(panel, "apply", rows[at].id);
+    expect(text).toBe(swapped([at]));
+    await press(panel, "undo", rows[at].id);
+    expect(text).toBe(body);
+  });
+
+  test.each([
+    [[0, 1, 2]],
+    [[2, 1, 0]],
+    [[1, 2, 0]],
+  ])("1件ずつ %j の順に当てると、3つとも替わる", async (order) => {
+    const { panel, rows } = open();
+    const done: number[] = [];
+    for (const at of order) {
+      await press(panel, "apply", rows[at].id);
+      await panel.noteManuscriptEdited(work);
+      done.push(at);
+      expect(text).toBe(swapped(done));
+    }
+    expect(rows.map((row) => row.status)).toEqual(["applied", "applied", "applied"]);
+  });
+
+  test("途中の1つを飛ばすと、飛ばした所は替わらない", async () => {
+    const { panel, rows } = open();
+    await press(panel, "apply", rows[0].id);
+    await press(panel, "apply", rows[2].id);
+    expect(text).toBe(swapped([0, 2]));
+  });
+
+  test("3つとも当てたあと、2つめだけを戻すと、そこだけが戻る", async () => {
+    const { panel, rows } = open();
+    for (const row of rows) await press(panel, "apply", row.id);
+    await press(panel, "undo", rows[1].id);
+    expect(text).toBe(swapped([0, 2]));
+  });
+
+  test("2つめを当ててから戻しても、3つめは狙った所へ当たる", async () => {
+    const { panel, rows } = open();
+    await press(panel, "apply", rows[1].id);
+    await press(panel, "undo", rows[1].id);
+    await press(panel, "apply", rows[2].id);
+    expect(text).toBe(swapped([2]));
+  });
+
+  test("まとめて適用で、3つとも替わる", async () => {
+    vi.mocked(vscode.window.showWarningMessage).mockImplementation(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (() => Promise.resolve("適用する")) as any
+    );
+    const { panel, rows } = open();
+    await press(panel, "applyAll");
+    expect(rows.map((row) => row.status)).toEqual(["applied", "applied", "applied"]);
+    expect(text).toBe(swapped([0, 1, 2]));
+  });
+});
+
+test("当てたあとに同じ行の前の語を当てて位置がずれても、［戻す］は自分が入れた所だけを戻す", async () => {
+  // 1つ替えるごとに3字（「ミナ、」と同じ長さ）縮むので、古い位置に次の「ミナ」が来る
+  text = "アリアスタ、アリアスタ、アリアスタ、アリアスタ";
+  const panel = newPanel();
+  panel.showResults(
+    work,
+    renameIssuesOf(FILE_PATH, "c1", text, [
+      { from: "アリアスタ", to: "ミナ", kind: "full", enabled: true },
+    ]),
+    RENAME
+  );
+  const rows = itemsOf(panel);
+  for (const at of [1, 0, 2]) await press(panel, "apply", rows[at].id);
+  expect(text).toBe("ミナ、ミナ、ミナ、アリアスタ");
+  await press(panel, "undo", rows[1].id);
+  expect(text).toBe("ミナ、アリアスタ、ミナ、アリアスタ");
+});
+
+describe("置き場（findings.jsonl）を通したあとの［直す］", () => {
+  const { body, swapped } = cases[1];
+
+  /** 検知して置き場へ残し、別のパネル（開き直したあと）で置き場の指摘を読む */
+  async function stored() {
+    text = body;
+    newPanel().showResults(work, notationIssues(body), NOTATION);
+    await settle();
+    const findings = await new FindingStore(work).load();
+    expect(findings).toHaveLength(3);
+    return findings.map((finding) => ({ ...finding, line: finding.hintLine }));
+  }
+
+  test.each([0, 1, 2])("%i 番目の［直す］と［戻す］が、狙った所だけに効く", async (at) => {
+    const findings = await stored();
+    const panel = newPanel();
+    expect(await applyFindingFromMemo(work, panel, findings[at])).toMatchObject({ ok: true });
+    expect(text).toBe(swapped([at]));
+    expect(await undoFindingFromMemo(work, panel, findings[at])).toMatchObject({ ok: true });
+    expect(text).toBe(body);
+  });
+
+  test("上から順に3つとも［直す］で替わる", async () => {
+    const findings = await stored();
+    const panel = newPanel();
+    for (const finding of findings) {
+      expect(await applyFindingFromMemo(work, panel, finding)).toMatchObject({ ok: true });
+    }
+    expect(text).toBe(swapped([0, 1, 2]));
+  });
+});

@@ -4,6 +4,7 @@ import {
   type ProposalDecision,
   type ProposalLine,
 } from "../models/proposal";
+import { readTargetOffset } from "../models/targetOffset";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -71,6 +72,7 @@ function toLine(value: unknown): ProposalLine | undefined {
       line: typeof record.line === "number" ? record.line : 0,
       original: stringOrEmpty(record.original),
       target,
+      ...readTargetOffset(record.targetOffset),
       suggestion: stringOrEmpty(record.suggestion),
       reason: stringOrEmpty(record.reason),
       category: stringOrEmpty(record.category),

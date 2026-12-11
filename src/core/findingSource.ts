@@ -171,6 +171,8 @@ export interface FindingDraft {
   original: string;
   /** 置き換える範囲。無い指摘もある（矛盾など） */
   target: string;
+  /** `Finding.targetOffset`。**番号には混ぜない**（`findingIdOf` は見ない） */
+  targetOffset?: number;
   /** 置き換えた後。無い指摘もある */
   suggestion: string;
   /** なぜ挙げたか */
@@ -331,6 +333,8 @@ export function buildFinding(
     hintLine: line,
     original: draft.original,
     target: draft.target,
+    // 無い鍵は書かない（置き場の行を今までと同じ形に保つ）
+    ...(draft.targetOffset === undefined ? {} : { targetOffset: draft.targetOffset }),
     suggestion: draft.suggestion,
     before: neighborOf(text, line, -1),
     after: neighborOf(text, line, +1),
