@@ -111,6 +111,7 @@ import {
   isRemaining,
   mergeProposals,
   prepareDetected,
+  aimKeyOf,
   renumberColliding,
   sameAim,
   summarizeCategories,
@@ -1125,8 +1126,20 @@ type IncomingMessage =
    */
   | { type: "ready" };
 
+/** 押した画面が出していた作品と分類（`IssuesMessage` で送った値が返ってくる） */
+interface RowSource {
+  workId?: string;
+  category?: string;
+}
+
+/** 画面の行に添え、押されたときに返ってくる印（`ProposalPanel.pressedRow`） */
+interface RowStamp {
+  rowKey?: number;
+  rowAim?: string;
+}
+
 /** 1行を指す操作の知らせ */
-type RowMessage = Extract<
+type RowMessage = RowStamp & Extract<
   IncomingMessage,
   {
     type:
@@ -1566,7 +1579,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const arrivedItems = foldedItems.incoming;
     const arrivedContradictions = foldedContradictions.incoming;
 
-    bucket.items = mergeProposals(foldedItems.existing, foldedItems.incoming);
+    const before = bucket.items;
+    bucket.items = this.keepPressed(
+      before,
+      mergeProposals(foldedItems.existing, foldedItems.incoming)
+    );
     bucket.contradictions = mergeProposals(
       foldedContradictions.existing,
       foldedContradictions.incoming
@@ -2193,6 +2210,93 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     return runSerialized(this.turnKey, task);
   }
 
+  /** 順番待ち・処理中の行（同じ行を2度押せば2つ入る） */
+  private readonly pressed = new Set<{ readonly item: ProposalViewItem }>();
+
+  /**
+   * 検知の結果で並びが差し替わっても、**順番待ち・処理中の行は、その行のまま残す**（設計書6.96.5）。
+   *
+   * まだ決めていない行は、届いた新しい行に置き換わる。押した行と指す所が同じなら中身だけを移し、
+   * 行そのもの（と、済んだときに付く印）は残す。指す所の同じ行が無ければ何もしない——順番が来た
+   * とき、並びに無いので当てずに理由を出す（番号は「チャンク:行:並び」で、別の指摘が同じ番号を持つ）
+   */
+  private keepPressed(
+    before: readonly ProposalViewItem[],
+    after: ProposalViewItem[]
+  ): ProposalViewItem[] {
+    const merged = [...after];
+    for (const item of new Set([...this.pressed].map((entry) => entry.item))) {
+      if (!before.includes(item) || merged.includes(item)) continue;
+      const at = merged.findIndex((row) => isRemaining(row) && sameAim(row, item));
+      if (at >= 0) merged[at] = Object.assign(item, merged[at]);
+    }
+    return merged;
+  }
+
+  /** その行の操作を、順番を待って動かす。待つあいだに並びから消えていたら、何もせず理由を出す */
+  private async onPressed(
+    scope: RowScope,
+    item: ProposalViewItem,
+    task: () => Promise<void>
+  ): Promise<void> {
+    const entry = { item };
+    this.pressed.add(entry);
+    try {
+      await this.inTurn(async () => {
+        if (this.bucketAt(scope).items.includes(item)) await task();
+        else notifyRowGone(item);
+      });
+    } finally {
+      this.pressed.delete(entry);
+    }
+  }
+
+  /** 行ごとの通し番号。並びが変わっても、画面の行と手元の行を結び付ける */
+  private readonly rowKeys = new WeakMap<object, number>();
+  private lastRowKey = 0;
+
+  private rowKeyOf(row: ProposalViewItem | ContradictionViewItem): number {
+    let key = this.rowKeys.get(row);
+    if (key === undefined) {
+      key = this.lastRowKey += 1;
+      this.rowKeys.set(row, key);
+    }
+    return key;
+  }
+
+  /** 画面へ送る行に、押されたときに照らす印を付ける */
+  private stamped<T extends ProposalViewItem | ContradictionViewItem>(
+    row: ProposalViewItem | ContradictionViewItem,
+    shown: T
+  ): T & RowStamp {
+    return { ...shown, rowKey: this.rowKeyOf(row), rowAim: rowAimOf(row) };
+  }
+
+  /**
+   * 押された行を引く。**画面の行と同じ行か、指す所が同じ行だけを返す**——描き直す前の画面で押すと、
+   * 同じ番号が別の指摘を指していることがある。印の無い知らせ（試験など）は番号だけで引く
+   */
+  private pressedRow<T extends ProposalViewItem | ContradictionViewItem>(
+    rows: readonly T[],
+    message: RowMessage
+  ): T | undefined {
+    const { id, rowKey, rowAim } = message;
+    if (rowKey === undefined) return rows.find((row) => row.id === id);
+    return (
+      rows.find((row) => this.rowKeyOf(row) === rowKey) ??
+      rows.find((row) => row.id === id && rowAimOf(row) === rowAim) ??
+      rows.find((row) => rowAimOf(row) === rowAim)
+    );
+  }
+
+  /** 知らせの行がある作品と分類。**画面が出していたほう**で、いま手元が出しているものではない */
+  private scopeOf(message: object): RowScope | undefined {
+    const { workId, category } = message as RowSource;
+    const entry = workId === undefined ? undefined : this.buckets.get(workId);
+    if (entry && category !== undefined) return { work: entry.work, category };
+    return this.work && { work: this.work, category: this.category };
+  }
+
   private readonly turnKey = `proposalPanel:${(panelCount += 1)}`;
 
   /** 処理中の行（設定資料の更新・矛盾など、本文の指摘でない行）の番号 */
@@ -2207,9 +2311,14 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   private async onRow(scope: RowScope, message: RowMessage): Promise<void> {
     const { id } = message;
     const bucket = this.bucketAt(scope);
-    const item = bucket.items.find((row) => row.id === id);
-    const contradiction = bucket.contradictions.find((row) => row.id === id);
+    const item = this.pressedRow(bucket.items, message);
+    const contradiction = this.pressedRow(bucket.contradictions, message);
     const update = bucket.recordUpdates.find((row) => row.id === id);
+    if (!item && !contradiction && !update) {
+      // **押しても何も起きない、を黙って起こさない**
+      notifyRowGone();
+      return;
+    }
     switch (message.type) {
       case "askNotation":
         if (item) await this.askNotationFor(scope, item);
@@ -2243,7 +2352,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         return;
     }
     if (item) {
-      await this.inTurn(() => this.onItem(scope, item, message.type));
+      await this.onPressed(scope, item, () => this.onItem(scope, item, message.type));
       return;
     }
     if (contradiction && message.type === "dismiss") {
@@ -2334,7 +2443,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         reason: "この指摘が提案の一覧に見つかりませんでした。もう一度検知をやり直してください。",
       };
     }
-    await run(row);
+    const held = { item: row };
+    this.pressed.add(held);
+    try {
+      await run(row);
+    } finally {
+      this.pressed.delete(held);
+    }
     if (row.status === wanted) {
       return row.statusDetail
         ? { ok: true, detail: row.statusDetail }
@@ -3723,8 +3838,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       items: updateMode
         ? this.recordUpdates
         : contradictionMode
-          ? greyLast(this.contradictions.map(contradictionForView))
-          : greyLast(this.items.map((item) => forView(item, this.category))),
+          ? greyLast(this.contradictions.map((row) => this.stamped(row, contradictionForView(row))))
+          : greyLast(this.items.map((item) => this.stamped(item, forView(item, this.category)))),
       // 設定資料の更新は、まとめて反映できる（1件ずつだと19話ぶんで手が止まる）
       // **バックアップとの違いには出さない**（設計書6.99.7）。1か所ずつ選ぶもの
       // **異字同訓にも出さない**（設計書6.9.4）。報告は「一つの参考」で、作者の
@@ -4039,12 +4154,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       message.type === "applyAll" ||
       message.type === "markFixed" ||
       message.type === "markIntentional";
-    const { work, category } = this;
+    const { work, category } = this.scopeOf(message) ?? {};
     const key = work ? JSON.stringify([this.keyOf(work), category]) : "";
-    const before = decides && work ? this.remainingIn(work, category) : 0;
+    const before = decides && work ? this.remainingIn(work, category ?? "") : 0;
     if (before > 0) this.unsettled.add(key);
     await this.handleMessage(message);
-    if (!decides || !work || before === 0) return;
+    if (!decides || !work || category === undefined || before === 0) return;
     if (this.remainingIn(work, category) !== 0) return;
     // 最後の1件の2度押しは、どちらも「残りのあるうちに押した」ことになる。鳴らすのは先に済んだ1回だけ
     if (!this.unsettled.delete(key)) return;
@@ -4060,7 +4175,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   }
 
   private async handleMessage(message: IncomingMessage): Promise<void> {
-    const scope: RowScope | undefined = this.work && { work: this.work, category: this.category };
+    const scope = this.scopeOf(message);
     switch (message.type) {
       case "jump":
         if (scope) await this.jumpTo(scope, message.id);
@@ -4073,7 +4188,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       case "applyAll":
         if (!scope) return;
-        if (this.recordUpdates.length > 0) {
+        if (this.bucketAt(scope).recordUpdates.length > 0) {
           await this.once(JSON.stringify([scope.work.id, scope.category, "applyAll"]), () =>
             this.applyVisible(scope, message.drops)
           );
@@ -4344,8 +4459,15 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     );
     if (confirm !== "適用する") return;
 
-    for (const item of targets) {
-      await this.applyIssue(scope, item);
+    const held = targets.map((item) => ({ item }));
+    for (const entry of held) this.pressed.add(entry);
+    try {
+      for (const item of targets) {
+        // 確認の窓や前の1件を待つあいだに、検知し直しで並びから消えた行は当てない
+        if (this.bucketAt(scope).items.includes(item)) await this.applyIssue(scope, item);
+      }
+    } finally {
+      for (const entry of held) this.pressed.delete(entry);
     }
 
     // **終わったことを伝える。** 何件入って何件入らなかったのかが
@@ -4355,7 +4477,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       applied === targets.length
         ? `${applied}件を適用しました。`
         : `${applied}/${targets.length}件を適用しました。` +
-            "残りは一覧に理由が出ています。"
+            (targets.every((item) => this.bucketAt(scope).items.includes(item))
+              ? "残りは一覧に理由が出ています。"
+              : "当てなかったものは、一覧に理由が出ているか、一覧が新しい検知の結果に替わっています。")
     );
   }
 
@@ -6015,6 +6139,25 @@ function carryAppliedRow(
   row.original =
     lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
   row.targetOffset = at;
+}
+
+/** 行の指す所の指紋。矛盾・逸脱は、引いた文と左右の中身で見る */
+function rowAimOf(row: ProposalViewItem | ContradictionViewItem): string {
+  return "original" in row
+    ? aimKeyOf(row)
+    : JSON.stringify([row.filePath, row.line, row.excerpt, row.settingSays, row.textSays]);
+}
+
+/** 押した行が並びに無く、何もしなかったことを知らせる。**押したのに無反応、を作らない** */
+function notifyRowGone(item?: ProposalViewItem): void {
+  const what = item
+    ? item.suggestion
+      ? `「${item.target}」→「${item.suggestion}」`
+      : `「${item.original}」への指摘`
+    : "押した指摘";
+  void vscode.window.showWarningMessage(
+    `${what}は、一覧が新しい検知の結果に替わって見当たらないため、何もしませんでした。いまの一覧を確かめて、もう一度押してください。`
+  );
 }
 
 /** 作ったパネルの数（順番待ちの鎖をパネルごとに分ける） */

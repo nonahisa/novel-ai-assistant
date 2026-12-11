@@ -93,7 +93,8 @@ export interface AimedProposal extends ProposalLike, ProposalContent {
   lineAtDetection?: string;
 }
 
-function aimKeyOf(item: AimedProposal): string {
+/** 指す所の指紋（`sameAim` の材料）。画面の行にも持たせ、押したときに照らす */
+export function aimKeyOf(item: AimedProposal): string {
   return JSON.stringify([
     contentKeyOf(item) ?? null,
     item.original ?? null,

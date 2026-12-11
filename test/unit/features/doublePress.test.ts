@@ -517,3 +517,89 @@ describe("順番待ち・適用の途中で、別のタブや作品を開く", (
       return text === LINE.replace("姉", "兄") ? undefined : `本文「${text.split("\n")[0]}」`;
     }));
 });
+
+describe("順番待ち・適用の途中に、検知し直した結果が届く", () => {
+  const LINE = "頭が痛。姉が来た。犬が走る。\n夜が明けた。\n";
+  async function opened(): Promise<{ panel: ProposalPanel; rows: ProposalViewItem[] }> {
+    text = LINE;
+    const panel = newPanel();
+    panel.showResults(work, [PAIN(), issue("姉が来た", "姉", "兄")]);
+    await ticks(40);
+    vi.mocked(vscode.window.showWarningMessage).mockClear();
+    return { panel, rows: [...rowsOf(panel)] };
+  }
+  /** 番号は同じだが、指す所の違う2件 */
+  const replaced = () => [issue("犬が走", "走", "歩"), issue("姉が来た", "来", "去")];
+  const warned = () => vi.mocked(vscode.window.showWarningMessage).mock.calls.map(([message]) => message);
+
+  test("番号が同じでも、押していない直しは当たらない。当てなかったときは理由が出る", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      const pressed = [press(panel, "apply", rows[0].id), press(panel, "apply", rows[1].id)];
+      await ticks(after);
+      panel.showResults(work, replaced());
+      await Promise.all(pressed);
+      const line = text.split("\n")[0];
+      if (line.includes("去") || line.includes("歩")) return `押していない直しが当たった「${line}」`;
+      const missed = [line.includes("痛い"), line.includes("兄")].filter((done) => !done).length;
+      return warned().length === missed ? undefined : `「${line}」理由${warned().length}件`;
+    }));
+
+  test("［見送る］［今後直さない］も、別の指摘を片づけない", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      const pressed = [press(panel, "apply", rows[0].id), press(panel, "dismiss", rows[1].id)];
+      await ticks(after);
+      panel.showResults(work, replaced());
+      await Promise.all(pressed);
+      const dismissed = rowsOf(panel).filter((row) => row.status === "dismissed");
+      if (dismissed.some((row) => row.target !== "姉")) return `「${dismissed[0].target}」が見送りになった`;
+      // 記録の途中で並びから消えた行も、見送りの記録は残る
+      const decided = (await decisionsOf()).filter((decision) => decision.status === "dismissed").length;
+      return decided + warned().length >= 1 ? undefined : "黙って捨てられた";
+    }));
+
+  test("同じ結果が届き直しただけなら、どちらも当たって「適用済み」になる（理由は出ない）", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      const pressed = [press(panel, "apply", rows[0].id), press(panel, "apply", rows[1].id)];
+      await ticks(after);
+      // 書き込みの前に読んだ本文の結果が、番号を変えて届く
+      panel.showResults(work, [PAIN(), issue("姉が来た", "姉", "兄")].map((row) => ({ ...row, chunkHash: "h2" })));
+      await Promise.all(pressed);
+      if (text.split("\n")[0] !== "頭が痛い。兄が来た。犬が走る。") return `本文「${text.split("\n")[0]}」${warned().join()}`;
+      // 当て終えたあとに届いたものは、新しい行として並んでよい（原文が無いので当たらない）
+      const applied = rowsOf(panel).filter((row) => row.status === "applied").map((row) => row.target);
+      return applied.sort().join() === ["姉", "痛"].sort().join() && warned().length === 0
+        ? undefined
+        : `${rowsOf(panel).map((row) => `${row.target}:${row.status}`)} ${warned().join()}`;
+    }));
+
+  test("描き直す前の画面で押しても（番号が同じ別の指摘に替わっていても）、押していない直しは当たらない", async () => {
+    const { panel } = await opened();
+    let shown: { workId: string; category: string; items: Array<ProposalViewItem & { rowKey?: number; rowAim?: string }> } | undefined;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const inside = panel as any;
+    inside.view.webview.postMessage = (message: { type: string }) => {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      if (message.type === "issues") shown = structuredClone(message) as any;
+      return Promise.resolve(true);
+    };
+    inside.postItems();
+    const old = shown!;
+    const click = (index: number) => {
+      const { id, rowKey, rowAim } = old.items[index];
+      return inside.handleMessage({ type: "apply", id, rowKey, rowAim, workId: old.workId, category: old.category });
+    };
+    panel.showResults(work, replaced());
+    await click(1);
+    expect(text).toBe(LINE);
+    expect(warned().join()).toContain("何もしませんでした");
+    // 別の分類へ移った直後に、前の画面の行を押した
+    panel.showResults(work, [PAIN()].map((row) => ({ ...row, chunkHash: "h3" })));
+    await ticks(10);
+    panel.showResults(work, [issue("夜が明けた", "夜", "朝", 2)], "推敲");
+    await click(0);
+    expect(text).toBe(LINE.replace("痛", "痛い"));
+  });
+});
