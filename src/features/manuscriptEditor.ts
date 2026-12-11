@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import {
   describeCurrentFont,
@@ -1037,7 +1038,7 @@ export function closeRenamedManuscript(from: string): void {
 
   const dirty = vscode.workspace.textDocuments.some(
     (document) =>
-      document.isDirty && manuscriptLedgerKey(document.uri) === manuscriptLedgerKey(from)
+      manuscriptLedgerKey(document.uri) === manuscriptLedgerKey(from) && hasUnsavedEdits(document)
   );
   if (dirty) {
     logForFile(
@@ -4671,7 +4672,7 @@ export class ManuscriptEditorProvider
    * 打ちかけ（未保存）の文書は VS Code が読み直さない決まりなので見ない。
    */
   private async verifyReloaded(document: vscode.TextDocument): Promise<void> {
-    if (document.isClosed || document.isDirty) return;
+    if (document.isClosed || hasUnsavedEdits(document)) return;
     let disk: string;
     try {
       disk = (await readTextFile(fromUri(document.uri))).text;

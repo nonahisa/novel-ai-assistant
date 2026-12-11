@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import * as path from "../core/paths";
@@ -101,7 +102,7 @@ export function findUnsavedEpisodes(filePaths: readonly string[]): string[] {
     filePaths.map((filePath) => path.normalizeForComparison(filePath))
   );
   return vscode.workspace.textDocuments
-    .filter((document) => document.isDirty)
+    .filter((document) => hasUnsavedEdits(document))
     .map((document) => fromUri(document.uri))
     .filter((filePath) => targets.has(path.normalizeForComparison(filePath)))
     .map((filePath) => path.basename(filePath));

@@ -42,7 +42,7 @@ import { assertFetchPatch, describeFetchPatch, probeFetchPatch } from "./fetchPa
 import { assertRedirectManual, describeRedirectManual, probeRedirectManual } from "./redirectManual";
 import { runFieldListChecks } from "./fieldListChecks";
 import { runManuscriptTypingChecks } from "./manuscriptTyping";
-import { checkSaveAfterEditDuringWrite } from "./saveDuringWrite";
+import { checkApplyKeepsEditDuringWrite, checkSaveAfterEditDuringWrite } from "./saveDuringWrite";
 import { runUtf8ConvertStaleChecks } from "./utf8ConvertStale";
 import { runRequest, runResult } from "../mcp/tools/runRequest";
 import { handleRunRequest } from "../features/runRequestHandler";
@@ -931,6 +931,11 @@ export async function run(): Promise<void> {
     "原稿エディター：本体の保存の途中に打った字は、［保存］のあとファイルに入っている",
     failures,
     checkSaveAfterEditDuringWrite
+  );
+  await runCase(
+    "提案の［適用］：本体の保存の途中に打った字がまだファイルに無ければ、書かず、読み直しで捨てない",
+    failures,
+    checkApplyKeepsEditDuringWrite
   );
 
   // 実機確認リストの項目のうち、機械で確かめられる部分（2026-09-26）。

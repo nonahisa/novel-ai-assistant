@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
@@ -986,7 +987,7 @@ function canFetchStatus(status: GitSyncStatus): boolean {
  */
 function hasUnsavedInside(root: string): boolean {
   return vscode.workspace.textDocuments.some((document) => {
-    if (!document.isDirty) return false;
+    if (!hasUnsavedEdits(document)) return false;
     // 名前のないもの（未保存の新規タブ）は、どの置き場にも属さない
     if (document.uri.scheme !== "file") return false;
     return path.isPathInside(root, document.uri.fsPath);
