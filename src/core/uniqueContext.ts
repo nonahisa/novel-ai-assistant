@@ -41,24 +41,30 @@ export function buildUniqueContext(
  *
  * @param radius 先に試す窓の半径。前後を決まった幅で見せたい検知（仮名の入れ替わり）が渡す。
  *   その窓で狙いの語に当たるなら、そのまま使う
+ * @param suggestion 直したあとの形。当てる指摘を組む検知は必ず渡す（`detectionLineOf`）
  */
 export function uniqueTargetOf(
   lineText: string,
   column: number,
   length: number,
-  radius?: number
+  radius?: number,
+  suggestion?: string
 ): TargetInOriginal {
   const target = lineText.slice(column, column + length);
   if (radius !== undefined) {
     const start = Math.max(0, column - radius);
     const original = lineText.slice(start, column + length + radius);
     if (lineText.indexOf(original) === start && original.indexOf(target) === column - start) {
-      return { original, target, ...detectionLineOf(lineText, target) };
+      return { original, target, ...detectionLineOf(lineText, column, target, suggestion) };
     }
   }
   const window = uniqueWindowOf(lineText, column, length);
   if (window.text.indexOf(target) === column - window.start) {
-    return { original: window.text, target, ...detectionLineOf(lineText, target) };
+    return {
+      original: window.text,
+      target,
+      ...detectionLineOf(lineText, column, target, suggestion),
+    };
   }
   return { original: lineText, target, targetOffset: column };
 }

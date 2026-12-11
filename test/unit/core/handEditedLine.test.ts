@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyFindingToText, type FindingReplacement } from "../../../src/core/findingApply";
+import { applyFindingToText, carriedAimOf, type FindingReplacement } from "../../../src/core/findingApply";
 import { buildFinding } from "../../../src/core/findingSource";
 import { carryAroundDetection, LineEditJournal, locateFindingsCarrying } from "../../../src/core/lineEditJournal";
 import { ijiDokunFindingOf, validateIjiDokunAnswers } from "../../../src/core/ijiDokunValidation";
@@ -148,7 +148,7 @@ describe("総当たり：手直しを1回はさむ", () => {
                   continue;
                 }
                 carriedCount++;
-                const again = applyFindingToText(current, { ...finding, ...carried });
+                const again = applyFindingToText(current, { ...finding, ...carriedAimOf(carried) });
                 if (again.kind !== "applied" || again.at !== left) wrong.push(`控え ${line}→${current}｜${word}@${place}`);
               }
             }

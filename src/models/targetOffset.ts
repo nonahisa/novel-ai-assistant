@@ -77,6 +77,16 @@ export function originalStartIn(
   return lineText === finding.original ? 0 : -1;
 }
 
+/** 行ぜんたいが一字違わず同じときだけ当てる指摘か（位置の欄か、検知したときの行を持つ） */
+export function comparesWholeLine(
+  finding: Pick<TargetInOriginal, "targetOffset" | "lineAtDetection">
+): boolean {
+  return (
+    finding.lineAtDetection !== undefined ||
+    (finding.targetOffset !== undefined && finding.targetOffset >= 0)
+  );
+}
+
 /**
  * 記号の連なり（「……」「――」）の途中から当たっているか。
  *
@@ -110,11 +120,24 @@ function allStarts(text: string, word: string): number[] {
 }
 
 /**
- * 窓のままの指摘に添える「検知したときの行」。同じ語が行に2つ以上あるときだけ
- * （ほとんどの指摘は付かず、行のほかの所を直しても今までどおり当たる）
+ * 窓のままの指摘に添える「検知したときの行」。同じ語が行に2つ以上あるときと、直したあとの形が
+ * 行にもうあるときだけ（ほとんどの指摘は付かず、行のほかの所を直しても今までどおり当たる）。
+ *
+ * 直したあとの形があるのは、1つめを当ててから検知し直した行。控え（`lineEditJournal.ts`）は
+ * 検知の少し前の書き換えもたどるので、行が無いと、当てたばかりの1つめと重なったと見て断る
  */
-export function detectionLineOf(line: string, word: string): { lineAtDetection?: string } {
-  return allStarts(line, word).length >= 2 ? { lineAtDetection: line } : {};
+export function detectionLineOf(
+  line: string,
+  at: number,
+  word: string,
+  suggestion?: string
+): { lineAtDetection?: string } {
+  // 直す語そのものに含まれる分（「。」」→「」」）は数えない
+  const mixed =
+    suggestion !== undefined &&
+    suggestion !== "" &&
+    (line.slice(0, at).includes(suggestion) || line.slice(at + word.length).includes(suggestion));
+  return mixed || allStarts(line, word).length >= 2 ? { lineAtDetection: line } : {};
 }
 
 /**

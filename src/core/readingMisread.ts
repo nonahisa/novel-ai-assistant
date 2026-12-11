@@ -497,7 +497,8 @@ export function misreadTargetOf(
   text: string,
   start: number,
   end: number,
-  notation: NotationMode
+  notation: NotationMode,
+  suggestion?: string
 ): TargetInOriginal {
   const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
   const lineEnd = text.indexOf("\n", start);
@@ -506,7 +507,7 @@ export function misreadTargetOf(
   const original = misreadWindow(text, start, end, notation);
   const target = text.slice(start, end);
   if (line.indexOf(original) + original.indexOf(target) === at) {
-    return { original, target, ...detectionLineOf(line, target) };
+    return { original, target, ...detectionLineOf(line, at, target, suggestion) };
   }
   return { original: line, target, targetOffset: at };
 }
@@ -537,13 +538,14 @@ export function buildMisreadFindings(
   const seen = new Set<string>();
   for (const item of found) {
     const { candidate, expected } = item;
+    const suggestion = rubyEditReplacement(candidate.word, expected.written, rubyNotationFor(filePath));
     const finding = buildFinding(
       workFolder,
       {
         filePath,
         line: candidate.line,
-        ...misreadTargetOf(text, candidate.start, candidate.end, notation),
-        suggestion: rubyEditReplacement(candidate.word, expected.written, rubyNotationFor(filePath)),
+        ...misreadTargetOf(text, candidate.start, candidate.end, notation, suggestion),
+        suggestion,
         message: misreadMessage(candidate.word, item.engineReading, expected),
         category: "other",
         label: MISREAD_FINDING_LABEL,

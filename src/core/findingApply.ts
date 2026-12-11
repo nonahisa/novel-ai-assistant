@@ -122,6 +122,39 @@ export function carryFindingOverEdit(
   edit: LineEdit,
   finding: Pick<FindingReplacement, "original" | "target" | "targetOffset" | "lineAtDetection">
 ): FindingCarryOutcome {
+  const { lineAtDetection, ...windowed } = finding;
+  if (lineAtDetection === undefined) return carryWindow(lineBefore, edit, windowed);
+  if (lineAtDetection !== lineBefore) return { kind: "untouched" };
+  /*
+    検知したときの行を持つ指摘は、直す語の位置が行の中で言い切れる。窓を写せなくても（書き換えが
+    窓の端をまたぐ・前に同じ句ができた）、直す語に触れていなければ、行ぜんたいと位置の欄の形で写す
+  */
+  const carried = carryWindow(lineBefore, edit, windowed);
+  const lineAfter =
+    lineBefore.slice(0, edit.at) + edit.inserted + lineBefore.slice(edit.at + edit.removed.length);
+  if (carried.kind !== "broken") {
+    const original = carried.kind === "carried" ? carried.original : windowed.original;
+    return { kind: "carried", original, lineAtDetection: lineAfter };
+  }
+  const start = originalStartIn(lineBefore, windowed);
+  const inOriginal = targetOffsetIn(windowed);
+  if (start === -1 || inOriginal === -1 || finding.target === "") return carried;
+  const at = start + inOriginal;
+  if (edit.at + edit.removed.length <= at) {
+    const targetOffset = at + edit.inserted.length - edit.removed.length;
+    return { kind: "carried", original: lineAfter, targetOffset };
+  }
+  return edit.at >= at + finding.target.length
+    ? { kind: "carried", original: lineAfter, targetOffset: at }
+    : carried;
+}
+
+/** 行の一部の窓（と、位置の欄のある行ぜんたい）を写す */
+function carryWindow(
+  lineBefore: string,
+  edit: LineEdit,
+  finding: Pick<FindingReplacement, "original" | "target" | "targetOffset">
+): FindingCarryOutcome {
   const start = originalStartIn(lineBefore, finding);
   // 書き換える前から当たらない指摘は、写す元が無い（今までどおりの扱いに任せる）
   if (start === -1 || finding.original === "") return { kind: "untouched" };
@@ -135,13 +168,8 @@ export function carryFindingOverEdit(
   if (editEnd <= start || editStart >= end) {
     // 原文には触れていない。ただし前に同じ句ができると、当たる所が前へずれる
     const expected = editEnd <= start ? start + delta : start;
-    if (finding.lineAtDetection === undefined) {
-      return originalStartIn(lineAfter, finding) === expected
-        ? { kind: "untouched" }
-        : { kind: "broken" };
-    }
-    return originalStartIn(lineAfter, { ...finding, lineAtDetection: lineAfter }) === expected
-      ? { kind: "carried", original: finding.original, lineAtDetection: lineAfter }
+    return originalStartIn(lineAfter, finding) === expected
+      ? { kind: "untouched" }
       : { kind: "broken" };
   }
   // 書き換えが原文の端をまたぐ（重なりが大きすぎる）
@@ -170,7 +198,6 @@ export function carryFindingOverEdit(
     kind: "carried",
     original,
     ...(targetOffset === undefined ? {} : { targetOffset }),
-    ...(finding.lineAtDetection === undefined ? {} : { lineAtDetection: lineAfter }),
   };
 }
 

@@ -62,7 +62,9 @@ export async function recordFindings(
       if (finding) findings.push(finding);
     }
     const store = new FindingStore(work);
+    const before = await store.load();
     await store.record(findings);
+    await store.reopenApplied(before, findings);
     // 事実の照合：登録済みの食い違いは検知の側で落ちているので、ここへ来たものは
     // 登録していない。前の［これは意図的］の判断で隠れないようにする（設計書6.88.8）
     await store.reopenIntentional(

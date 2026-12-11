@@ -11,6 +11,8 @@ import {
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import {
   FINDINGS_FILE_NAME,
+  FINDING_FOUND_AGAIN_NOTE,
+  OUTBOX_DECISION_NOTES,
   expiredFindingIds,
   isIntentionalDecision,
   latestFindingDecisions,
@@ -159,6 +161,34 @@ export class FindingStore {
           time,
           status: "pending" as const,
           note: "意図的と登録していない食い違いとして、また挙がった",
+        }))
+    );
+  }
+
+  /**
+   * 当てた（採った）指摘と同じ番号で、**行の変わったあとの**別の語の指摘が挙がったら、未処理へ戻す
+   * （設計書6.8.9。`FINDING_FOUND_AGAIN_NOTE`）。［直した］・［済み］は作者の判断なので戻さない。
+   *
+   * @param before 今回の検知を書く前の置き場
+   */
+  async reopenApplied(before: readonly FindingView[], found: readonly Finding[]): Promise<void> {
+    const known = new Map(before.map((finding) => [finding.id, finding]));
+    const time = new Date().toISOString();
+    await this.decide(
+      [...new Map(found.map((finding) => [finding.id, finding])).values()]
+        .filter((finding) => {
+          const old = known.get(finding.id);
+          return (
+            old?.status === "accepted" &&
+            (old.decision?.note === "" || old.decision?.note === OUTBOX_DECISION_NOTES.fix) &&
+            old.lineAtDetection !== finding.lineAtDetection
+          );
+        })
+        .map((finding) => ({
+          findingId: finding.id,
+          time,
+          status: "pending" as const,
+          note: FINDING_FOUND_AGAIN_NOTE,
         }))
     );
   }

@@ -1,6 +1,6 @@
 import { relocateQuote } from "./relocateQuote";
 import type { Finding } from "../models/finding";
-import { originalStartIn, wordRemains } from "../models/targetOffset";
+import { comparesWholeLine, originalStartIn, wordRemains } from "../models/targetOffset";
 
 /**
  * 残しておいた指摘が、いまの本文のどこに在るかを決め直す（設計書6.96.3）。
@@ -45,9 +45,7 @@ export function locateFinding(
   text: string
 ): FindingLocation {
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
-  const whole =
-    finding.lineAtDetection !== undefined ||
-    (finding.targetOffset !== undefined && finding.targetOffset >= 0);
+  const whole = comparesWholeLine(finding);
   const quote = finding.lineAtDetection ?? finding.original;
   const found = relocateQuote(text, quote, finding.hintLine, {
     before: finding.before,
@@ -89,10 +87,7 @@ function changedLineOf(
 ): number | undefined {
   const { target } = finding;
   // `-1`（どの語か決められない）は原文が行ぜんたいではない。原文が消えたら、作者が直したと読む
-  const whole =
-    finding.lineAtDetection !== undefined ||
-    (finding.targetOffset !== undefined && finding.targetOffset >= 0);
-  if (!whole || !target) return undefined;
+  if (!comparesWholeLine(finding) || !target) return undefined;
   const lines = text.split(/\r\n|\r|\n/u);
   const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
   if (holds(finding.hintLine)) return finding.hintLine;

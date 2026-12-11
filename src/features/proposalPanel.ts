@@ -109,6 +109,9 @@ import {
   foldSameFindings,
   isRemaining,
   mergeProposals,
+  prepareDetected,
+  renumberColliding,
+  sameAim,
   summarizeCategories,
   type CategorySummary,
   type IncomingCount,
@@ -1511,9 +1514,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       item: ProposalViewItem | ContradictionViewItem
     ): string[] => identitiesOfRow(work.folderPath, category, item);
     const foldOptions = { keepIncoming: !options.restored };
+    // 同じ語が並ぶ行を当ててから検知し直しても、残りが落ちない・前の行と二重にならないように
+    const prepared = options.restored
+      ? {
+          existing: bucket.items,
+          incoming: renumberColliding(bucket.items, contents.items ?? []),
+        }
+      : prepareDetected(bucket.items, contents.items ?? []);
     const foldedItems = foldSameFindings(
-      bucket.items,
-      contents.items ?? [],
+      prepared.existing,
+      prepared.incoming,
       identityOf,
       foldOptions
     );
@@ -2169,9 +2179,17 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     run: (row: ProposalViewItem) => Promise<void>
   ): Promise<FindingFixOutcome> {
     return this.inCategory(work, category, async () => {
-      const row = this.items.find((item) =>
+      const rows = this.items.filter((item) =>
         identitiesOfRow(work.folderPath, category, item).includes(findingId)
       );
+      /*
+        同じ語が並ぶ行を当てて検知し直すと、当てた行と残りの行が同じ番号になる。当てるなら
+        まだ当てていない行、戻すならいちばん新しく当てた行を選ぶ
+      */
+      const row =
+        wanted === "applied"
+          ? (rows.find((item) => item.status !== "applied") ?? rows[0])
+          : (rows.filter((item) => item.status === "applied").at(-1) ?? rows[0]);
       if (!row) {
         return {
           ok: false,
@@ -2367,8 +2385,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.buckets.get(this.keyOf(work))?.categories.has(category) ?? false;
 
     const outcome = await this.inCategory(work, category, async () => {
-      const existing = this.items.find((item) =>
-        identitiesOfRow(work.folderPath, category, item).includes(row.finding.id)
+      // 番号が同じでも、指す所の違う行（当てたあとに検知し直した残り）は使わない
+      const existing = this.items.find(
+        (item) =>
+          identitiesOfRow(work.folderPath, category, item).includes(row.finding.id) &&
+          (item.status === "applied" || sameAim(item, { ...row.item, line: item.line }))
       );
       let target: ProposalViewItem;
       let takeBack: () => void;
@@ -2386,6 +2407,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         takeBack = () => Object.assign(existing, before);
       } else {
         target = { ...row.item, line, status: "applied", appliedAt: undefined };
+        while (this.items.some((item) => item.id === target.id)) target.id += "#";
         this.items.push(target);
         takeBack = () => {
           const at = this.items.indexOf(target);

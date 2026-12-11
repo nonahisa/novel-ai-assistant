@@ -7,7 +7,11 @@ import {
   type ExternalAccessEntry,
 } from "./externalAccessLog";
 import { findingCategoryLabel } from "./sceneMemoRows";
-import { isFixedByAuthorDecision, type FindingView } from "../models/finding";
+import {
+  FINDING_FOUND_AGAIN_NOTE,
+  isFixedByAuthorDecision,
+  type FindingView,
+} from "../models/finding";
 import type { ProposalView } from "../models/proposal";
 import { postingSiteInfo, type PostingLedger } from "../models/posting";
 
@@ -357,6 +361,8 @@ export function buildEpisodeTimeline(sources: EpisodeTimelineSources): TimelineE
     decisions.forEach((decision, order) => {
       const decidedAt = isoTime(decision.time);
       if (decidedAt === undefined) return;
+      // 検知がまた挙げただけで、作者は何も戻していない
+      if (decision.note === FINDING_FOUND_AGAIN_NOTE) return;
       // 提案パネルの［直した］は「作者が自分で直した」で、採った（本文へ当てた）ではない（2026-12-06）
       const fixedByAuthor = isFixedByAuthorDecision(decision);
       const status = fixedByAuthor

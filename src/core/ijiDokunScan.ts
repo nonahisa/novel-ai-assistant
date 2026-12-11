@@ -339,7 +339,14 @@ export function findIjiDokunCandidates(
           sentence,
           sentenceOffset: offset,
           original,
-          ...detectionLineOf(line, target),
+          ...detectionLineOf(line, at, target),
+          // 直し先はまだ決まっていないので、組のほかの字にした形が行にあるときも持たせる
+          ...(matcher.group.members.some(
+            (member) =>
+              member.kanji !== kanji && line.includes(member.kanji + target.slice(kanji.length))
+          )
+            ? { lineAtDetection: line }
+            : {}),
         });
       }
     }

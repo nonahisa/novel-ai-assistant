@@ -183,7 +183,7 @@ export function planTextReplacements(
     return [
       {
         line: occurrence.line,
-        ...uniqueTargetOf(lineText, occurrence.column, occurrence.name.length),
+        ...uniqueTargetOf(lineText, occurrence.column, occurrence.name.length, undefined, to),
         target: occurrence.name,
         suggestion: to,
         reason: `名前の付け替え：${occurrence.name} → ${to}`,

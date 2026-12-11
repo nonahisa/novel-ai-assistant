@@ -237,7 +237,7 @@ export function checkKanaSwaps(
       findings.push({
         line: lineNumber,
         // 同じ打ち損ねが近くに並ぶ行では、半径で切った窓だと手前のほうへ当たる（設計書6.8.9）
-        ...uniqueTargetOf(lineText, start, target.length, CONTEXT_RADIUS),
+        ...uniqueTargetOf(lineText, start, target.length, CONTEXT_RADIUS, correct),
         suggestion: correct,
         reason: `入力ミス：「${correct}」の仮名が入れ替わっているようです。`,
         confidence: "high",

@@ -1,4 +1,4 @@
-import { isFindingExpired, type FindingView } from "../models/finding";
+import { isFindingExpired, supersededFindingIds, type FindingView } from "../models/finding";
 import { locateFinding } from "./findingLocation";
 import { findingRestoreOf } from "./findingSource";
 import { isSjisMarkFinding, placeSjisMarkFindings } from "./sjisMarkFinding";
@@ -49,8 +49,9 @@ export function visibleFindings(
   retentionDays: number,
   now: Date = new Date()
 ): FindingView[] {
-  return findings.filter((finding) =>
-    isVisibleFinding(finding, retentionDays, now)
+  const superseded = supersededFindingIds(findings);
+  return findings.filter(
+    (finding) => !superseded.has(finding.id) && isVisibleFinding(finding, retentionDays, now)
   );
 }
 
@@ -163,9 +164,14 @@ export function findingPanelStatesOf<T extends FindingView>(
   const placed = new Map(
     placeSjisMarkFindings(findings.filter(isSjisMarkFinding), texts).map((row) => [row.id, row.line])
   );
+  const superseded = supersededFindingIds(findings);
   return findings.map((finding) => {
     if (!isSjisMarkFinding(finding)) {
-      return { finding, ...findingPanelStateOf(finding, texts.get(finding.file), retentionDays, now) };
+      const state = findingPanelStateOf(finding, texts.get(finding.file), retentionDays, now);
+      // 新しい検知に置き換わったものは、パネルにも並ばない（`visibleFindings` と同じ）
+      return state.state === "pending" && superseded.has(finding.id)
+        ? { finding, state: "stale", line: finding.hintLine }
+        : { finding, ...state };
     }
     const hint = finding.hintLine;
     if (finding.status === "accepted" || finding.status === "dismissed") {

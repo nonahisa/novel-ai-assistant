@@ -26,7 +26,7 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
-import { readLineAtDetection, readStoredTarget } from "./targetOffset";
+import { comparesWholeLine, readLineAtDetection, readStoredTarget } from "./targetOffset";
 import {
   parseFactContradictionMark,
   type FactContradictionMark,
@@ -290,6 +290,15 @@ export function isIntentionalDecision(
   return decision?.status === "dismissed" && decision.note === FINDING_INTENTIONAL_NOTE;
 }
 
+/**
+ * 当てた指摘と同じ番号の指摘が、行の変わったあとの検知でまた挙がったときに足す判断の行の覚え書き。
+ *
+ * 「よい。よい。」の1つめを当てて検知し直すと、残った1つは原文も直す語も1つめと同じで、番号も同じに
+ * なる。「採った」が残ったままだと、校正・メモパネルから隠れる。作者の操作ではないので、
+ * タイムラインには出さない
+ */
+export const FINDING_FOUND_AGAIN_NOTE = "同じ行の別の語の指摘として、また挙がった";
+
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
   | ({ kind: "decision" } & FindingDecision);
@@ -506,6 +515,33 @@ export function latestFindingDecisions(
     }
   }
   return decisions;
+}
+
+/**
+ * 新しい検知に置き換わった指摘の番号（設計書6.8.9）。
+ *
+ * 同じ語が並ぶ行の指摘は行ぜんたいで照らすので、行が変わったあとに検知し直すと別の番号で
+ * 記録される。前の記録を残すと、同じ語に2件並ぶ（「もう一度検知してください」も消えない）。
+ * 行が変わっていなければ番号が同じで、記録の時刻も新しくなる——時刻の古いまま残っているのは、
+ * 行の変わった前の記録だけである
+ */
+export function supersededFindingIds(findings: readonly Finding[]): Set<string> {
+  const keyOf = (finding: Finding): string =>
+    JSON.stringify([finding.file, finding.hintLine, finding.label, finding.target, finding.suggestion]);
+  const newest = new Map<string, number>();
+  for (const finding of findings) {
+    const time = Date.parse(finding.time);
+    if (Number.isNaN(time) || finding.suggestion === "") continue;
+    newest.set(keyOf(finding), Math.max(time, newest.get(keyOf(finding)) ?? time));
+  }
+  return new Set(
+    findings
+      .filter(
+        (finding) =>
+          comparesWholeLine(finding) && Date.parse(finding.time) < (newest.get(keyOf(finding)) ?? 0)
+      )
+      .map((finding) => finding.id)
+  );
 }
 
 /**
