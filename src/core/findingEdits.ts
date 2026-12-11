@@ -547,6 +547,13 @@ function settle(view: FindingView, trail: Trail, moved: boolean, edited: boolean
       今までどおり文脈で探す
     */
     if (appliedByOf(view.decision?.note ?? "") === undefined) return view;
+    /*
+      この番号の記録がほかの行にもある（表記ゆれは行が違っても番号が同じ）。古いバージョンが当てたのは
+      そのどれかで、控えでたどった行とは限らない。新しいバージョンがこの指摘を当てた・戻した控えがあれば、
+      そのあとの「採った」がどの行かは分からないので［戻す］を断る（たどった行と読むと、作者がもとから
+      書いていた同じ文の行・手で打った字を戻す）。控えが無ければ、今までどおり文脈で探す
+    */
+    if (!trail.alone) return trail.act === undefined ? view : refusingUndo(view);
     if (applied) return appliedAt(view, trail, walk?.aim ?? view, applied);
     const at = known ? placeIn(line, { ...known, target: view.target }) : -1;
     if (!known || at === -1) return view;

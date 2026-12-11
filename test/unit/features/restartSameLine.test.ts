@@ -581,6 +581,99 @@ describe("起こし直したあとの一覧と［戻す］の欄（ほかの行�
     expect(text).toBe("前の行。\nよい朝だ。\n後の行。");
   });
 
+  /*
+    表記ゆれの指摘は、どの行でも番号が同じ（`findingId`）。古いバージョンが当てたのが、新しいほうで当てて
+    戻した行とは別の行のこともある。作者がもとから書いていた同じ文の行・手で打った字を戻さない
+  */
+  test.each([
+    ["作者がもとから書いた同じ文が離れた行にある", "前の行。\nよい朝だ。\nよい夜だ。\n後の行。\n良い朝だ。\n", 2, 3, undefined],
+    ["上の行に作者が同じ字を手で打った", "前の行。\nよい朝だ。\nよい夜だ。\n", 2, 3, "良い朝だ。"],
+    ["同じ文の2行で、上の行に作者が同じ字を手で打った", "前の行。\n「よい？」\n彼は笑った。\n「よい？」\n後の行。\n", 2, 4, "「良い？」"],
+  ])(
+    "新しいほうで当てて戻し、1.17.2 が同じ番号の別の行へ当てても、［戻す］は作者の行を戻さない（%s）",
+    async (_name, body, first, other, typed) => {
+      const panel = await opened(body);
+      const row = itemsOf(panel).find((item) => item.line === first)!;
+      await send(panel, { type: "apply", id: row.id });
+      const id = await lastAccepted([]);
+      await send(panel, { type: "undo", id: row.id });
+      expect(text).toBe(body);
+      const lines = body.split("\n");
+      lines[other - 1] = lines[other - 1].replace("よい", "良い");
+      await byOldVersion("accepted", id, lines.join("\n"));
+      if (typed !== undefined) lines[first - 1] = typed;
+      text = lines.join("\n");
+      const before = text;
+      const reopened = await restart();
+      // 新しいほうが当てて戻したあとの「採った」は、どの行のものか分からないので、欄に出さない（断る）
+      expect(appliedRows(reopened)).toEqual([]);
+      expect(text).toBe(before);
+    }
+  );
+
+  test("番号を共有する2行で、新しいほうで当てて戻し、1.17.2 が同じ行へ当て直したときも、欄に出さない（上と見分けられない）", async () => {
+    const body = "前の行。\nよい朝だ。\nよい夜だ。\n後の行。\n";
+    const panel = await opened(body);
+    const row = itemsOf(panel).find((item) => item.line === 2)!;
+    await send(panel, { type: "apply", id: row.id });
+    const id = await lastAccepted([]);
+    await send(panel, { type: "undo", id: row.id });
+    await byOldVersion("accepted", id, "前の行。\n良い朝だ。\nよい夜だ。\n後の行。\n");
+    expect(appliedRows(await restart())).toEqual([]);
+  });
+
+  test("新しいほうは同じ行の別の語を当てただけで、1.17.2 が当てたものは、同じ番号の記録がほかの行にあっても、今までどおり欄に出て戻る", async () => {
+    files.clear();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sessionLineEdits as any).entries.length = 0;
+    text = "前の行。\nよい朝だ。\nよい夜わ。\n後の行。\n";
+    const rules = [
+      { from: "よい", to: "良い", kind: "full" as const, enabled: true },
+      { from: "わ", to: "は", kind: "full" as const, enabled: true },
+    ];
+    const panel = newPanel();
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, rules), NOTATION);
+    await settle();
+    const wa = itemsOf(panel).find((item) => item.target === "わ")!;
+    await send(panel, { type: "apply", id: wa.id });
+    expect(text).toBe("前の行。\nよい朝だ。\nよい夜は。\n後の行。\n");
+    // 表記ゆれの番号は、どの行でも同じ
+    const id = JSON.parse(storedText().split("\n").find((line) => line.includes('"kind":"finding"') && line.includes('"target":"よい"'))!).id as string;
+    await byOldVersion("accepted", id, "前の行。\nよい朝だ。\n良い夜は。\n後の行。\n");
+    const reopened = await restart();
+    const row = appliedRows(reopened).find((candidate) => candidate.finding.id === id)!;
+    expect(row.item.line).toBe(3);
+    await send(reopened, { type: "undoApplied", findingId: id });
+    expect(text).toBe("前の行。\nよい朝だ。\nよい夜は。\n後の行。\n");
+  });
+
+  test("控えのある指摘は、当てた行の上に作者が行を足しても（行番号がずれても）、前後の行が合えば欄に出て戻る", async () => {
+    const panel = await opened("前の行。\nよい朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    text = `足した行。\n${text}`;
+    const reopened = await restart();
+    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([3]);
+    await send(reopened, { type: "undoApplied", findingId: appliedRows(reopened)[0].finding.id });
+    expect(text).toBe("足した行。\n前の行。\nよい朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+  });
+
+  test.each([
+    ["書き換えた", (lines: string[]) => lines.splice(1, 1, "朝になった。"), 5],
+    ["消した", (lines: string[]) => lines.splice(1, 1), 4],
+  ])("新しいほうで当てた行を作者が%s。離れた行に同じ文があっても、［戻す］はそちらを戻さない", async (_name, change, far) => {
+    const panel = await opened("前の行。\nよい朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("前の行。\n良い朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+    const lines = text.split("\n");
+    change(lines);
+    text = lines.join("\n");
+    const before = text;
+    const reopened = await restart();
+    expect(appliedRows(reopened).map((row) => row.item.line)).not.toContain(far);
+    expect(appliedRows(reopened)).toEqual([]);
+    expect(text).toBe(before);
+  });
+
   const TWINS = "前の行。\n「よい？」\n彼は笑った。\n「よい？」\n後の行。";
   test.each([
     ["4行目→2行目", [1, 0], 2],

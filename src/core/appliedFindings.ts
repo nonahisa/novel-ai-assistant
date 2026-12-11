@@ -160,8 +160,9 @@ export function appliedPlaceOf(
 
 /**
  * 控えのある指摘を当てた行。当てた直後の行がそのまま在れば、その行（同じ文の行がほかにもあれば、
- * 前後の行で決まるときだけ）。無ければ作者が手で直しているので、**戻せる行が本文に1つだけで、
- * 控えた行番号か前後の行も合うとき**だけ、その行と読む。どちらでもなければ並べない
+ * 前後の行で決まるときだけ。1つだけでも、控えた行番号か前後の行も合うときだけ）。無ければ作者が
+ * 手で直しているので、**戻せる行が本文に1つだけで、控えた行番号か前後の行も合うとき**だけ、
+ * その行と読む。どちらでもなければ並べない
  */
 function lineOfApplied(
   finding: Parameters<typeof locateAppliedFinding>[0],
@@ -169,13 +170,26 @@ function lineOfApplied(
   text: string,
   lines: readonly string[]
 ): number | undefined {
-  if (lines.includes(applied.line)) return lineAmongTwins(text, applied.line, finding);
+  const twins = lines.filter((line) => line === applied.line).length;
+  if (twins > 1) return lineAmongTwins(text, applied.line, finding);
+  /*
+    当てた直後の行が1つだけ在っても、それが当てた行とは限らない。当てた行を作者が書き換えた・消したあと、
+    離れた所に作者がもとから書いていた同じ文があることがある。行番号か前後の行も合うときだけ、その行と読む
+  */
+  if (twins === 1) return placeMatches(finding, text, lines.indexOf(applied.line) + 1);
   const row = { ...finding, ...appliedPlaceOf(finding) };
   const found = lines.flatMap((line, index) =>
     locateAppliedSuggestion(line, row).kind === "found" ? [index + 1] : []
   );
-  if (found.length !== 1) return undefined;
-  const [line] = found;
+  return found.length === 1 ? placeMatches(finding, text, found[0]) : undefined;
+}
+
+/** その行が、控えた行番号か前後の行と合うなら、その行。合わなければ `undefined` */
+function placeMatches(
+  finding: Pick<FindingView, "hintLine" | "before" | "after">,
+  text: string,
+  line: number
+): number | undefined {
   const beside = (step: -1 | 1, kept: string): boolean => kept !== "" && neighborOf(text, line, step) === kept;
   return line === finding.hintLine || beside(-1, finding.before) || beside(1, finding.after) ? line : undefined;
 }
