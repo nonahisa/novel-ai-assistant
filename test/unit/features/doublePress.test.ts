@@ -392,3 +392,25 @@ describe("編集者の提案の［採る］［見送る］", () => {
     expect(text).toBe(BODY.replace("痛", "痛い"));
   });
 });
+
+describe("最後の1件の2度押し", () => {
+  test("「決め終えた」の合図は1回だけ。戻してもう一度当てれば、また1回", () =>
+    atEveryTiming(async (after) => {
+      text = BODY;
+      const panel = newPanel();
+      let settled = 0;
+      panel.setOnCategorySettled(() => {
+        settled += 1;
+      });
+      panel.showResults(work, [PAIN()], "名前の付け替え");
+      await ticks(40);
+      const [row] = rowsOf(panel);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const receive = (type: string) => (panel as any).receive({ type, id: row.id });
+      await twice(() => receive("apply"), () => receive("apply"), after);
+      if (settled !== 1) return `合図が${settled}回`;
+      await receive("undo");
+      await receive("apply");
+      return settled === 2 ? undefined : `戻して当て直したあとの合図が${settled - 1}回`;
+    }));
+});

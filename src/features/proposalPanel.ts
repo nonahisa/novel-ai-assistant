@@ -3938,6 +3938,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
   private onCategorySettled: ((work: WorkEntry, category: string) => void) | undefined;
 
+  /** 残りのあるうちに決める操作が押され、まだ「決め終えた」と合図していない作品×分類 */
+  private readonly unsettled = new Set<string>();
+
   /**
    * 面からの知らせを受ける。**決める操作（適用・見送り・まとめて適用）だけ**、
    * その前後で分類の残りを数え、残りが0になったら合図する。
@@ -3955,10 +3958,14 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       message.type === "markIntentional";
     const work = this.work;
     const category = this.category;
+    const key = work ? JSON.stringify([this.keyOf(work), category]) : "";
     const before = decides && work ? this.remainingIn(work, category) : 0;
+    if (before > 0) this.unsettled.add(key);
     await this.handleMessage(message);
     if (!decides || !work || before === 0) return;
     if (this.remainingIn(work, category) !== 0) return;
+    // 最後の1件の2度押しは、どちらも「残りのあるうちに押した」ことになる。鳴らすのは先に済んだ1回だけ
+    if (!this.unsettled.delete(key)) return;
     try {
       this.onCategorySettled?.(work, category);
     } catch (error) {
