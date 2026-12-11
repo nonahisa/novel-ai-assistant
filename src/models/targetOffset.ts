@@ -20,6 +20,12 @@
  * 無ければ今までどおり最初の語。ほとんどの指摘は欄が付かないので、置き場・台帳の行も、
  * 指摘の番号も変わらない。
  *
+ * ## 窓のままの指摘は、同じ語が並ぶ行でだけ、検知したときの行を持つ
+ *
+ * 欄の付かない1つめ・2つめは窓のまま（番号を変えないため）なので、作者が手で直したあとの行で、
+ * 窓と同じ字が次の語の所にあるとそこへ当たる（「よい。よい。」の1つめを手で直したあと）。
+ * `lineAtDetection` を持つ指摘も、**行が一字でも違えば当てない**。番号には混ぜない。
+ *
  * `core`（当てる・戻す・写し直す）と `models`（提案の照らし）の両方が使うので、ここに置く。
  */
 export interface TargetInOriginal {
@@ -30,6 +36,12 @@ export interface TargetInOriginal {
    * `-1` は「どの語か決められない」（並べるが、当てない）
    */
   targetOffset?: number;
+  /**
+   * 検知したときの行ぜんたい。コードが窓を組む指摘のうち、同じ語が行に2つ以上あるものだけが持つ。
+   * 行がこれと違えば当てない。位置の欄のある指摘は原文が行ぜんたいなので持たない。
+   * **原文・位置の欄と必ず一緒に移す**
+   */
+  lineAtDetection?: string;
 }
 
 /**
@@ -53,8 +65,9 @@ export function targetOffsetIn(finding: TargetInOriginal): number {
  */
 export function originalStartIn(
   lineText: string,
-  finding: Pick<TargetInOriginal, "original" | "targetOffset">
+  finding: Pick<TargetInOriginal, "original" | "targetOffset" | "lineAtDetection">
 ): number {
+  if (finding.lineAtDetection !== undefined && lineText !== finding.lineAtDetection) return -1;
   // 位置の壊れた欄（`-1`）は、当てる側が「どの語か決められない」で断れるよう、行には在ることにする
   if (finding.targetOffset === undefined || finding.targetOffset < 0) {
     return lineText.indexOf(finding.original);
@@ -68,6 +81,23 @@ function allStarts(text: string, word: string): number[] {
   if (word === "") return found;
   for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) found.push(at);
   return found;
+}
+
+/**
+ * 窓のままの指摘に添える「検知したときの行」。同じ語が行に2つ以上あるときだけ
+ * （ほとんどの指摘は付かず、行のほかの所を直しても今までどおり当たる）
+ */
+export function detectionLineOf(line: string, word: string): { lineAtDetection?: string } {
+  return allStarts(line, word).length >= 2 ? { lineAtDetection: line } : {};
+}
+
+/**
+ * ファイルから読んだ「検知したときの行」。**形の違う欄は捨てずに空にする**——どの行とも一致しない
+ * ので、当てない側へ倒れる（欄ごと捨てると、次の語へ当たる「欄の無い指摘」に戻る）
+ */
+export function readLineAtDetection(value: unknown): { lineAtDetection?: string } {
+  if (value === undefined) return {};
+  return { lineAtDetection: typeof value === "string" ? value : "" };
 }
 
 /**

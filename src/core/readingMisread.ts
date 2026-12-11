@@ -17,7 +17,7 @@ import {
 } from "./readAloud";
 import { buildFinding } from "./findingSource";
 import { rubyEditReplacement, rubyNotationFor } from "./ruby";
-import { targetOffsetIn, type TargetInOriginal } from "../models/targetOffset";
+import { detectionLineOf, targetOffsetIn, type TargetInOriginal } from "../models/targetOffset";
 import { MISREAD_FINDING_LABEL, isMisreadFinding } from "./readingMisreadLabel";
 import type { Finding } from "../models/finding";
 
@@ -505,7 +505,9 @@ export function misreadTargetOf(
   const at = start - lineStart;
   const original = misreadWindow(text, start, end, notation);
   const target = text.slice(start, end);
-  if (line.indexOf(original) + original.indexOf(target) === at) return { original, target };
+  if (line.indexOf(original) + original.indexOf(target) === at) {
+    return { original, target, ...detectionLineOf(line, target) };
+  }
   return { original: line, target, targetOffset: at };
 }
 

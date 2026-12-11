@@ -1446,7 +1446,7 @@ describe("同じ行の前に同じ句ができたとき（原文はまだ在る�
     expect(text).toBe("　姉が来て、姉が笑った。\n");
     await pressAccept("q");
     expect(text).toBe("　姉が来て、姉が笑った。\n");
-    expect(warnings().join("\n")).toContain("重なる");
+    expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
   });
 
   test("AI の指摘でも同じ（校正・メモパネルの［直す］）", async () => {
@@ -1461,7 +1461,7 @@ describe("同じ行の前に同じ句ができたとき（原文はまだ在る�
     await pressFix(brother.id);
     await pressFix(sister.id);
     expect(text).toBe("　姉が来て、姉が笑った。\n");
-    expect(warnings().join("\n")).toContain("重なる");
+    expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
   });
 
   test("提案パネルの［適用］は、写せなかった印が立っていれば、原文が在っても止める", async () => {
@@ -1563,7 +1563,7 @@ describe("検知より前の控えと、検知のあとの控え（3回目のレ
 
       await pressFix(first.id);
       expect(text).toBe(`${SENTENCE}\n`);
-      expect(warnings().join("\n")).toContain("重なる");
+      expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
     } finally {
       vi.useRealTimers();
     }

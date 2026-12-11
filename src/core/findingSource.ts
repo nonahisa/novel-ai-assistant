@@ -173,6 +173,8 @@ export interface FindingDraft {
   target: string;
   /** `Finding.targetOffset`。あるときだけ番号に混ざる（`findingId`） */
   targetOffset?: number;
+  /** `Finding.lineAtDetection`。**番号には混ぜない** */
+  lineAtDetection?: string;
   /** 置き換えた後。無い指摘もある */
   suggestion: string;
   /** なぜ挙げたか */
@@ -336,6 +338,7 @@ export function buildFinding(
     target: draft.target,
     // 無い鍵は書かない（置き場の行を今までと同じ形に保つ）
     ...(draft.targetOffset === undefined ? {} : { targetOffset: draft.targetOffset }),
+    ...(draft.lineAtDetection === undefined ? {} : { lineAtDetection: draft.lineAtDetection }),
     suggestion: draft.suggestion,
     before: neighborOf(text, line, -1),
     after: neighborOf(text, line, +1),

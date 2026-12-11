@@ -52,7 +52,8 @@ import {
 } from "../core/findingSource";
 import {
   applyFindingToText,
-  findingOriginalLine,
+  carriedAimOf,
+  type CarriedAim,
   carryFindingOverEdit,
   type LineEdit,
 } from "../core/findingApply";
@@ -66,7 +67,7 @@ import {
 } from "../core/lineEditJournal";
 import {
   canCheckFixedInText,
-  isFixedInText,
+  rowStateInText,
   isQuoteGoneFromText,
 } from "../core/findingFixedInText";
 import {
@@ -423,6 +424,8 @@ export interface ProposalViewItem {
    * **`original` を差し替えるときは必ず一緒に移す**
    */
   targetOffset?: number;
+  /** 検知したときの行（`models/targetOffset.ts`）。**`original` と必ず一緒に移す** */
+  lineAtDetection?: string;
   suggestion: string;
   reason: string;
   /**
@@ -1966,13 +1969,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       for (const row of rows) {
         // 読み込みを待つあいだに、作者が［適用］や［見送る］を押していることがある
         if (!isFixCheckTarget(row)) continue;
-        let fixed = isFixedInText(text, row, lines);
-        // 位置の欄のある行：行は書き換わったが、直す語は残っている（「直した」ではない）
-        let lineChanged =
-          !fixed &&
-          row.targetOffset !== undefined &&
-          row.targetOffset >= 0 &&
-          findingOriginalLine(lines, row) === undefined;
+        const state = rowStateInText(text, row, lines);
+        let fixed = state === "lost";
+        // 行ぜんたいで照らす行：行は書き換わったが、直す語は残っている（「直した」ではない）
+        let lineChanged = state === "changed";
         if ((fixed || lineChanged) && row.status !== "resolved") {
           /*
             **このパソコンが同じ行に当てた直しで原文が消えたなら、作者が直したのではない**
@@ -1983,9 +1983,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             sessionLineEdits,
             row.filePath,
             {
-              original: row.original,
+              ...carriedAimOf(row),
               target: row.target,
-              targetOffset: row.targetOffset,
               line: row.line,
             },
             row.detectedAt,
@@ -1996,8 +1995,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             if (!row.findingId) {
               row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
             }
-            row.original = carried.original;
-            row.targetOffset = carried.targetOffset;
+            Object.assign(row, carriedAimOf(carried));
             fixed = false;
             lineChanged = false;
           } else if (carried.kind === "broken") {
@@ -2108,8 +2106,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         if (!row.findingId) {
           row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
         }
-        row.original = carried.original;
-        row.targetOffset = carried.targetOffset;
+        Object.assign(row, carriedAimOf(carried));
       }
     }
   }
@@ -2695,6 +2692,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       original: issue.original,
       target: issue.target,
       ...(issue.targetOffset === undefined ? {} : { targetOffset: issue.targetOffset }),
+      ...(issue.lineAtDetection === undefined ? {} : { lineAtDetection: issue.lineAtDetection }),
       suggestion: issue.suggestion,
       reason: issue.reason,
       detail: proposalDetail(issue),
@@ -4578,16 +4576,15 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
     let applied = applyFindingToText(file.text, item);
     /** 控えから写した原文（書き込みが通ってから行へ移す） */
-    let carriedOriginal: { original: string; targetOffset?: number } | undefined;
+    let carriedAim: CarriedAim | undefined;
     /*
       **同じ行の別の直し（編集者の提案・校正・メモパネルの［直す］・取り込み）を控えから
       たどる**（設計書6.96.5。探し直さない）。この行の控えだけ、検知より後のものだけ
     */
     // 起点は検知（行を作った）時刻。余裕つき・余裕なしの両方で引く（`carryAroundDetection`）
     const journalQuery = {
-      original: item.original,
+      ...carriedAimOf(item),
       target: item.target,
-      targetOffset: item.targetOffset,
       line: item.line,
     };
     if (applied.kind === "originalMissing") {
@@ -4603,11 +4600,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       if (carried.kind === "carried") {
         const retried = applyFindingToText(file.text, {
           ...item,
-          original: carried.original,
-          targetOffset: carried.targetOffset,
+          ...carriedAimOf(carried),
         });
         if (retried.kind === "applied") {
-          carriedOriginal = carried;
+          carriedAim = carried;
           applied = retried;
         }
       } else if (carried.kind === "broken") {
@@ -4662,13 +4658,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       offerUtf8ConversionOnEncodingError(result, item.filePath, this.work?.folderPath);
       return;
     }
-    if (carriedOriginal !== undefined) {
+    if (carriedAim !== undefined) {
       // 書き込みが通ってから移す。置き場での番号は写す前の原文で控える（番号は原文から作るため）
       if (!item.findingId) {
         item.findingId = identitiesOfRow(work.folderPath, this.category, item)[0];
       }
-      item.original = carriedOriginal.original;
-      item.targetOffset = carriedOriginal.targetOffset;
+      Object.assign(item, carriedAimOf(carriedAim));
     }
 
     // **読み直しを待つ前に写す。** 見張りの照らし直しに先を越されると、同じ文の
@@ -5503,6 +5498,14 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     );
     const proposer = (await tryGitUserName(work.folderPath)) ?? "";
     const saved = await savedLineOf(work, item.filePath, item.line, item.original);
+    /*
+      **同じ語が並ぶ行で、検知のあとに行が変わっていたら送らない**（6.8.9）。送ると、変わったあとの
+      行を「届いたときの行」として持つので、作者の側では見分けられず、次の語へ当たる
+    */
+    if (item.lineAtDetection !== undefined && saved.lineText !== item.lineAtDetection) {
+      this.markStatus(item.id, "failed", LINE_CHANGED_NOTE);
+      return;
+    }
 
     try {
       await new ProposalStore(work).propose([
@@ -6034,6 +6037,7 @@ function findingDraftOf(
       original: item.original,
       target: item.target,
       targetOffset: item.targetOffset,
+      lineAtDetection: item.lineAtDetection,
       suggestion: item.suggestion,
       // **`reason` は種類の一語しか入っていない**（冗長・係り受けなど）。
       // 説明があれば添える（画面に出ているものと同じ材料にする）

@@ -19,6 +19,8 @@ export interface FindingReplacement {
   target: string;
   /** 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
   targetOffset?: number;
+  /** 検知したときの行。あれば、行がこれと同じときだけ当てる（`models/targetOffset.ts`） */
+  lineAtDetection?: string;
   /** 直したあとの語 */
   suggestion: string;
 }
@@ -71,14 +73,34 @@ export interface LineEdit {
   inserted: string;
 }
 
+/** 写し直した、原文と直す語の位置。3つで1組 */
+export interface CarriedAim {
+  original: string;
+  targetOffset?: number;
+  lineAtDetection?: string;
+}
+
+/**
+ * 写し直した組を、行へそのまま重ねられる形にする。**無い欄も `undefined` で書く**——写す前の値が
+ * 残ると、写した原文と食い違う
+ */
+export function carriedAimOf(carried: CarriedAim): CarriedAim {
+  return {
+    original: carried.original,
+    targetOffset: carried.targetOffset,
+    lineAtDetection: carried.lineAtDetection,
+  };
+}
+
 export type FindingCarryOutcome =
   /** 書き換えが原文に届いていない（そのまま当てられる） */
   | { kind: "untouched" }
   /**
-   * 原文を書き換えた後の形へ写した。`targetOffset` は、写す前の指摘が位置の欄を持っていた
-   * ときだけある（**`original` と必ず一緒に移す**。片方だけ移すと当たらなくなる）
+   * 原文を書き換えた後の形へ写した。`targetOffset`・`lineAtDetection` は、写す前の指摘が
+   * 持っていたときだけある（**`original` と必ず一緒に移す**。片方だけ移すと当たらなくなる）。
+   * 行を持つ指摘は、書き換えが原文に届いていなくても行が変わるので、原文が同じ字のままここへ来る
    */
-  | { kind: "carried"; original: string; targetOffset?: number }
+  | ({ kind: "carried" } & CarriedAim)
   /** 写せない（直す語が書き換えで壊れた・書き換えが原文の端をまたぐ・当たる所が変わる） */
   | { kind: "broken" };
 
@@ -98,7 +120,7 @@ export type FindingCarryOutcome =
 export function carryFindingOverEdit(
   lineBefore: string,
   edit: LineEdit,
-  finding: Pick<FindingReplacement, "original" | "target" | "targetOffset">
+  finding: Pick<FindingReplacement, "original" | "target" | "targetOffset" | "lineAtDetection">
 ): FindingCarryOutcome {
   const start = originalStartIn(lineBefore, finding);
   // 書き換える前から当たらない指摘は、写す元が無い（今までどおりの扱いに任せる）
@@ -113,8 +135,13 @@ export function carryFindingOverEdit(
   if (editEnd <= start || editStart >= end) {
     // 原文には触れていない。ただし前に同じ句ができると、当たる所が前へずれる
     const expected = editEnd <= start ? start + delta : start;
-    return originalStartIn(lineAfter, finding) === expected
-      ? { kind: "untouched" }
+    if (finding.lineAtDetection === undefined) {
+      return originalStartIn(lineAfter, finding) === expected
+        ? { kind: "untouched" }
+        : { kind: "broken" };
+    }
+    return originalStartIn(lineAfter, { ...finding, lineAtDetection: lineAfter }) === expected
+      ? { kind: "carried", original: finding.original, lineAtDetection: lineAfter }
       : { kind: "broken" };
   }
   // 書き換えが原文の端をまたぐ（重なりが大きすぎる）
@@ -143,6 +170,7 @@ export function carryFindingOverEdit(
     kind: "carried",
     original,
     ...(targetOffset === undefined ? {} : { targetOffset }),
+    ...(finding.lineAtDetection === undefined ? {} : { lineAtDetection: lineAfter }),
   };
 }
 
@@ -159,7 +187,7 @@ export function carryFindingOverEdit(
  */
 export function findingOriginalLine(
   lines: readonly string[],
-  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset">
+  finding: Pick<FindingReplacement, "line" | "original" | "targetOffset" | "lineAtDetection">
 ): string | undefined {
   const lineText = lines[finding.line - 1];
   if (lineText === undefined || originalStartIn(lineText, finding) === -1) return undefined;

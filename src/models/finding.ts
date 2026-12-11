@@ -26,7 +26,7 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
-import { readStoredTarget } from "./targetOffset";
+import { readLineAtDetection, readStoredTarget } from "./targetOffset";
 import {
   parseFactContradictionMark,
   type FactContradictionMark,
@@ -79,6 +79,12 @@ export interface Finding {
    * **ファイルにはこの名前で書かない**（`toStoredTarget`。古い版が別の語へ当てないため）
    */
   targetOffset?: number;
+  /**
+   * 検知したときの行ぜんたい（`models/targetOffset.ts`）。コードが窓を組む指摘のうち、同じ語が
+   * 行に2つ以上あるものだけが持つ。**番号（`id`）には混ぜない**（前の採否の記録が効かなくなる）。
+   * 無い記録（1.17.2 まで）は、今までどおり原文だけで照らす
+   */
+  lineAtDetection?: string;
   /** 置き換えた後。無い指摘もある（矛盾・逸脱は直し方を出さない） */
   suggestion: string;
   /** 原文の直前にあった本文。同じ語が何度も出る作品で絞るため */
@@ -399,6 +405,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       hintLine: typeof record.hintLine === "number" ? record.hintLine : 0,
       original,
       ...readStoredTarget(record),
+      ...readLineAtDetection(record.lineAtDetection),
       suggestion: str(record.suggestion),
       before: str(record.before),
       after: str(record.after),

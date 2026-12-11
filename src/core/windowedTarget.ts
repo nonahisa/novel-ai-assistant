@@ -68,7 +68,8 @@ export interface WindowedRecord extends TargetInOriginal {
  *   提案が届いたときの行の文）。どれか1つで同じ記録ができればよい
  */
 export function pointsAtFirstTarget(record: WindowedRecord, lines: readonly string[]): boolean {
-  if (record.targetOffset !== undefined) return true;
+  // 検知したときの行を持つ記録は新しい形。行が違えば当てる側が断る
+  if (record.targetOffset !== undefined || record.lineAtDetection !== undefined) return true;
   if (record.suggestion === "") return true;
   const kinds = windowKindsOf(record.label, record.note);
   if (kinds.length === 0) {

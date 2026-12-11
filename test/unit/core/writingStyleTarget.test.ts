@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Chunk } from "../../../src/core/chunker";
 import {
   applyFindingToText,
+  carriedAimOf,
   carryFindingOverEdit,
   type FindingReplacement,
 } from "../../../src/core/findingApply";
@@ -135,7 +136,7 @@ describe("同じ行の指摘を続けて当てる・戻す", () => {
             return [];
           }
           return carried.kind === "carried"
-            ? [{ ...other, original: carried.original, targetOffset: carried.targetOffset }]
+            ? [{ ...other, ...carriedAimOf(carried) }]
             : [other];
         });
         current = outcome.text;

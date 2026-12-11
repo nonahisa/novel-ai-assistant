@@ -393,6 +393,7 @@ function toItem(
     original: finding.original,
     target: finding.target,
     targetOffset: finding.targetOffset,
+    lineAtDetection: finding.lineAtDetection,
     ...(finding.located === "changed" ? { lineChanged: true } : {}),
     suggestion: finding.suggestion,
     reason: label,

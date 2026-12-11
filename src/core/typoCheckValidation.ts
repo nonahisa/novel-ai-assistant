@@ -80,6 +80,8 @@ export interface AcceptedTypoIssue {
    * AIの指摘には `-1`（どの語か決められない。並べるが当てない）だけが付く（`aimIsAmbiguous`）
    */
   targetOffset?: number;
+  /** 検知したときの行（コードが窓を組む指摘で、同じ語が行に2つ以上あるときだけ） */
+  lineAtDetection?: string;
   suggestion: string;
   reason: string;
   confidence: "high" | "medium" | "low";

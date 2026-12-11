@@ -326,6 +326,7 @@ export function renameIssuesOf(
     original: item.original,
     target: item.target,
     targetOffset: item.targetOffset,
+    lineAtDetection: item.lineAtDetection,
     suggestion: item.suggestion,
     reason: item.reason,
     // 対応表は作者が確かめている。機械的な置き換えなので迷いはない

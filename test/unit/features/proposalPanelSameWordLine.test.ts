@@ -464,6 +464,27 @@ describe("行を手で直したあと・どの指摘かの見分け・古い記�
     expect(text).toBe(cases[1].swapped([2]));
   });
 
+  test.each([0, 1])("%i 番目（位置の欄の付かない指摘）も、ほかの語を手で直したあとは、次の語へ当てない", async (at) => {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, notationIssues(body), NOTATION);
+    await settle();
+    const row = itemsOf(panel)[at];
+    const edited = body.replace("よい、よい、よい", "素敵、よい、よい");
+    text = edited;
+    await panel.noteManuscriptEdited(work);
+    expect((await shown(panel)).find((item) => item.id === row.id)?.recheckNote).toContain("もう一度検知してください");
+    await press(panel, "apply", row.id);
+    expect(row.status).toBe("failed");
+    expect(text).toBe(edited);
+
+    // 開き直して、置き場から読んだ行でも同じ
+    const findings = await new FindingStore(work).load();
+    const outcome = await applyFindingFromMemo(work, newPanel(), { ...findings[at], line: 1 });
+    expect(outcome.ok).toBe(false);
+    expect(text).toBe(edited);
+  });
+
   test("同じ見た目の指摘に「この行の何番目か」を添える。保存される理由の文は変えない", async () => {
     text = "よい、よい、よい、よい\n良い朝だ。\n";
     const panel = newPanel();

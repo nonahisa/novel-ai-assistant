@@ -1,5 +1,5 @@
 import { findingOriginalLine, type FindingReplacement } from "./findingApply";
-import { locateFinding } from "./findingLocation";
+import { locateFinding, type FindingLocationStatus } from "./findingLocation";
 import { normalizeForComparison } from "./groundedEvidence";
 import { hasConflictMarkers } from "./textDecode";
 
@@ -25,32 +25,42 @@ import { hasConflictMarkers } from "./textDecode";
 export function isFixedInText(
   text: string,
   row: FindingReplacement,
+  lines: readonly string[] = text.split("\n")
+): boolean {
+  return rowStateInText(text, row, lines) === "lost";
+}
+
+/**
+ * `isFixedInText` の元の答え。`lost` が「直された」、`changed` は「行は書き換わったが、直す語は
+ * 残っている」（位置の欄・検知したときの行を持つ指摘だけ）
+ */
+export function rowStateInText(
+  text: string,
+  row: FindingReplacement,
   /**
    * `text.split("\n")` を済ませた行（動作の高速化、2026-11-27）。同じ本文で
    * 何件も照らす呼び手（提案パネル）が、ファイルごとに1回だけ区切って渡す。
    * 渡さなければここで区切る。判断は渡しても渡さなくても同じ
    */
   lines: readonly string[] = text.split("\n")
-): boolean {
+): FindingLocationStatus {
   // 原文の無い指摘は照らしようがない（消えたことにしない）。探し直しは空白を
   // 除いて比べるので、除いて空になる原文も同じ（探し直しが「無い」を返してしまう）
-  if (normalizeForComparison(row.original) === "") return false;
+  if (normalizeForComparison(row.original) === "") return "found";
   // ［当てる］と同じ照らし（`applyFindingToText` が `originalMissing` を返すかと同じ判定）
-  if (findingOriginalLine(lines, row) !== undefined) return false;
-  return (
-    // 位置の欄のある指摘は、行が書き換わっても直す語が残っていれば「直した」にしない（`changed`）
-    locateFinding(
-      {
-        hintLine: row.line,
-        original: row.original,
-        target: row.target,
-        targetOffset: row.targetOffset,
-        before: "",
-        after: "",
-      },
-      text
-    ).status === "lost"
-  );
+  if (findingOriginalLine(lines, row) !== undefined) return "found";
+  return locateFinding(
+    {
+      hintLine: row.line,
+      original: row.original,
+      target: row.target,
+      targetOffset: row.targetOffset,
+      lineAtDetection: row.lineAtDetection,
+      before: "",
+      after: "",
+    },
+    text
+  ).status;
 }
 
 /**

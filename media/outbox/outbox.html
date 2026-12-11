@@ -668,6 +668,7 @@ var OutboxLogic = (function () {
         original: original,
         target: str(value.target),
         targetAt: targetAtOf(value.targetAt),
+        lineAtDetection: value.lineAtDetection === undefined ? undefined : str(value.lineAtDetection),
         suggestion: str(value.suggestion),
         before: str(value.before),
         after: str(value.after),
@@ -811,10 +812,14 @@ var OutboxLogic = (function () {
     if (!(finding.status === "pending" && !isFindingExpired(finding.time, retentionDays, now))) return { state: "expired", line: hint };
     if (!restoreOf(finding)) return { state: "unrestorable", line: hint };
     if (text === undefined) return { state: "unchecked", line: hint };
-    var found = relocateQuote(text, finding.original, finding.hintLine, finding.before, finding.after);
+    // 同じ語が並ぶ行の指摘は、検知したときの行ごと探す
+    var whole = finding.lineAtDetection !== undefined
+      ? finding.lineAtDetection
+      : finding.targetAt && finding.targetAt.offset >= 0 ? finding.original : undefined;
+    var found = relocateQuote(text, whole === undefined ? finding.original : whole, finding.hintLine, finding.before, finding.after);
     if (found === undefined) return { state: "stale", line: hint };
-    // 同じ語が並ぶ行の指摘は、原文が行ぜんたい。行が少しでも変わっていれば、直しても取り込みで断る
-    if (finding.targetAt && finding.targetAt.offset >= 0 && text.split("\n").indexOf(finding.original) < 0) return { state: "stale", line: hint };
+    // 行が少しでも変わっていれば、直しても取り込みで断る
+    if (whole !== undefined && text.split("\n").indexOf(whole) < 0) return { state: "stale", line: hint };
     return { state: "pending", line: found };
   }
 

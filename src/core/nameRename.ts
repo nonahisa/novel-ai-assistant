@@ -142,6 +142,8 @@ export interface RenamePlanItem {
   target: string;
   /** 文脈の中で、置き換える語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
   targetOffset?: number;
+  /** 検知したときの行（同じ名前が行に2つ以上あるときだけ） */
+  lineAtDetection?: string;
   /** 置き換え後（`suggestion`） */
   suggestion: string;
   reason: string;

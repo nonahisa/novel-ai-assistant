@@ -114,6 +114,8 @@ const aimed = (id: string, original: string, targetAt: unknown) =>
 
 const SAMPLES = [
   aimed("aimed", "はい、はい、はい", { offset: 6, target: "はい" }),
+  // 同じ語が並ぶ行の1つめ（窓のまま、検知したときの行を持つ）
+  line({ id: "withLine", original: "はい", target: "はい", suggestion: "うん", hintLine: 2, label: "表記ゆれ", category: "notation", lineAtDetection: "はい、はい、はい" }),
   // AIの指摘で、どの語か決められない（並べるが［直す］は出さない）
   line({ id: "unsure", original: "はい、はい", target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: -1, target: "はい" }, suggestion: "うん", hintLine: 9 }),
   line({ id: "pending", original: "彼はゆくりと歩いた。", target: "ゆくり", suggestion: "ゆっくり", hintLine: 6 }),
@@ -242,6 +244,14 @@ describe("並べる指摘（outbox.pack と同じ欄）", () => {
     fs.writeFileSync(nodePath.join(root, ".aiwriter", "findings.jsonl"), fresh, "utf8");
     expect(outboxPack({ folder: root }).findings).toEqual([]);
     expect(page.pendingFindings(fresh, { [FILE]: BODY }, 3, new Date())).toEqual([]);
+
+    const withLine = line({
+      id: "changed2", time: new Date().toISOString(), original: "はい", target: "はい", suggestion: "うん", hintLine: 9,
+      label: "表記ゆれ", category: "notation", lineAtDetection: "はい、はい、はい、はい",
+    });
+    fs.writeFileSync(nodePath.join(root, ".aiwriter", "findings.jsonl"), withLine, "utf8");
+    expect(outboxPack({ folder: root }).findings).toEqual([]);
+    expect(page.pendingFindings(withLine, { [FILE]: BODY }, 3, new Date())).toEqual([]);
   });
 });
 

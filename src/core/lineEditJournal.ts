@@ -1,4 +1,4 @@
-import { carryFindingOverEdit, type LineEdit } from "./findingApply";
+import { carriedAimOf, carryFindingOverEdit, type CarriedAim, type LineEdit } from "./findingApply";
 import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
 import { pathKeyForComparison } from "./pathText";
@@ -36,10 +36,10 @@ import { isAiFinding, pointsAtFirstTarget } from "./windowedTarget";
 /** 写した結果 */
 export type SameLineCarry =
   /**
-   * 写せた。`original` を原文、`targetOffset` を直す語の位置（無ければ最初の語）として、
+   * 写せた。`original`・`targetOffset`・`lineAtDetection` を差し替えて（`carriedAimOf`）、
    * `line` 行目へ当てればよい
    */
-  | { kind: "carried"; original: string; targetOffset?: number; line: number }
+  | ({ kind: "carried"; line: number } & CarriedAim)
   /**
    * 同じ行の別の直しと重なって、写せない（直す語が書き換わった・書き換えが原文の端を
    * またぐ・当たる所が変わる）。**当てずに残し、理由を出す**
@@ -124,6 +124,8 @@ export interface JournalFinding {
   target: string;
   /** 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
   targetOffset?: number;
+  /** 検知したときの行。あれば、書き換える前の行がこれと同じ控えからたどる */
+  lineAtDetection?: string;
 }
 
 export class LineEditJournal {
@@ -258,17 +260,15 @@ export class LineEditJournal {
     lines: readonly string[]
   ): SameLineCarry | undefined {
     const line = mine[start].line;
-    let original = finding.original;
-    let targetOffset = finding.targetOffset;
+    const startAim = carriedAimOf(finding);
+    let aim = startAim;
     /**
      * 写せなくなった書き換えの直前の行と、そのときの写し。後の書き換えで行が**そっくり**
      * その形へ戻ったときだけ、そこから追い直す（この指摘そのものを当てて［戻す］を押した
      * ときもこの形になる——当てた書き換えは直す語に重なるので、控えの上では「重なり」）。
      * 「元の句と同じ字が行のどこかに在る」では戻らない（前にできた別の句を追ってしまう）
      */
-    let brokenAt:
-      | { lineBefore: string; original: string; targetOffset: number | undefined }
-      | undefined;
+    let brokenAt: { lineBefore: string; aim: CarriedAim } | undefined;
     let previousAfter: string | undefined;
     /** 写し始めの行（原文がそのまま在った形）。行がこの形へそっくり戻れば、元の原文から追い直す */
     const startLine = mine[start].lineBefore;
@@ -280,44 +280,44 @@ export class LineEditJournal {
       previousAfter = entry.lineAfter;
       if (entry.lineAfter === startLine) {
         // 同じ行の直しを全部戻して元の形に戻った（重なりも写しも解ける）
-        original = finding.original;
-        targetOffset = finding.targetOffset;
+        aim = startAim;
         brokenAt = undefined;
         continue;
       }
       if (brokenAt) {
         if (entry.lineAfter === brokenAt.lineBefore) {
-          original = brokenAt.original;
-          targetOffset = brokenAt.targetOffset;
+          aim = brokenAt.aim;
           brokenAt = undefined;
         }
         continue;
       }
       const step = carryFindingOverEdit(entry.lineBefore, entry.edit, {
-        original,
+        ...aim,
         target: finding.target,
-        targetOffset,
       });
       if (step.kind === "carried") {
-        original = step.original;
-        targetOffset = step.targetOffset;
+        aim = carriedAimOf(step);
       } else if (step.kind === "broken") {
-        brokenAt = { lineBefore: entry.lineBefore, original, targetOffset };
+        brokenAt = { lineBefore: entry.lineBefore, aim };
       }
     }
     // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
     if (previousAfter === undefined || lines[line - 1] !== previousAfter) return undefined;
     if (brokenAt) return { kind: "broken", line };
-    if (original !== finding.original && previousAfter.includes(original)) {
+    // 検知したときの行を持つ指摘は、原文の字が同じままでも、行が変わっていれば写す
+    const moved =
+      aim.original !== finding.original || aim.lineAtDetection !== finding.lineAtDetection;
+    if (moved && previousAfter.includes(aim.original)) {
       return {
         kind: "carried",
-        original,
-        ...(targetOffset === undefined ? {} : { targetOffset }),
+        original: aim.original,
+        ...(aim.targetOffset === undefined ? {} : { targetOffset: aim.targetOffset }),
+        ...(aim.lineAtDetection === undefined ? {} : { lineAtDetection: aim.lineAtDetection }),
         line,
       };
     }
     // 原文の字は元と同じでも、指す語がずれた。元の位置のまま当てると別の語を替える
-    if (targetOffset !== finding.targetOffset) return { kind: "broken", line };
+    if (aim.targetOffset !== finding.targetOffset) return { kind: "broken", line };
     return { kind: "none" };
   }
 }
@@ -362,9 +362,8 @@ export function locateFindingsCarrying<T extends Finding>(
     if (carried.kind === "carried") {
       located.push({
         ...finding,
-        original: carried.original,
-        // 原文と一緒に移す（写す前の位置のままだと、写した原文の中で別の所を指す）
-        targetOffset: carried.targetOffset,
+        // 原文・位置・行を一緒に移す（写す前の位置のままだと、写した原文の中で別の所を指す）
+        ...carriedAimOf(carried),
         line: carried.line,
         located: "moved",
       });
@@ -433,13 +432,15 @@ export function storedAimIsSure(
 export function carryStoredFinding(
   journal: LineEditJournal,
   file: string,
-  finding: Pick<Finding, "original" | "target" | "targetOffset" | "hintLine" | "time">,
+  finding: Pick<
+    Finding,
+    "original" | "target" | "targetOffset" | "lineAtDetection" | "hintLine" | "time"
+  >,
   text: string
 ): SameLineCarry {
   const base: JournalFinding = {
-    original: finding.original,
+    ...carriedAimOf(finding),
     target: finding.target,
-    targetOffset: finding.targetOffset,
   };
   // 置き場の指摘を写し直すのは、原文が消えたときだけ（`locateFindingsCarrying`・取り込み）
   const atHint = carryAroundDetection(journal, file, { ...base, line: finding.hintLine }, finding.time, text, false);
@@ -490,7 +491,10 @@ function sameCarry(a: SameLineCarry, b: SameLineCarry): boolean {
   if (a.kind !== b.kind) return false;
   if (a.kind === "carried" && b.kind === "carried") {
     return (
-      a.original === b.original && a.targetOffset === b.targetOffset && a.line === b.line
+      a.original === b.original &&
+      a.targetOffset === b.targetOffset &&
+      a.lineAtDetection === b.lineAtDetection &&
+      a.line === b.line
     );
   }
   if (a.kind === "broken" && b.kind === "broken") return a.line === b.line;

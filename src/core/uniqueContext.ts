@@ -1,4 +1,4 @@
-import type { TargetInOriginal } from "../models/targetOffset";
+import { detectionLineOf, type TargetInOriginal } from "../models/targetOffset";
 
 /**
  * 提案パネルへ渡す「その1か所だけを指せる文脈」を作る。
@@ -36,7 +36,8 @@ export function buildUniqueContext(
  * 指摘の番号（`findingId`）が原文から作られるので、変えると前の記録が効かなくなる。
  *
  * 窓が手前の同じ語を含むときだけ、原文を**行ぜんたい**にして位置の欄を付ける
- * （理由は `models/targetOffset.ts`）。
+ * （理由は `models/targetOffset.ts`）。窓のままの指摘も、同じ語が行に2つ以上あれば、検知したときの
+ * 行（`lineAtDetection`）を添える——手で直されたあとの行で、次の語へ当てないため。
  *
  * @param radius 先に試す窓の半径。前後を決まった幅で見せたい検知（仮名の入れ替わり）が渡す。
  *   その窓で狙いの語に当たるなら、そのまま使う
@@ -52,12 +53,12 @@ export function uniqueTargetOf(
     const start = Math.max(0, column - radius);
     const original = lineText.slice(start, column + length + radius);
     if (lineText.indexOf(original) === start && original.indexOf(target) === column - start) {
-      return { original, target };
+      return { original, target, ...detectionLineOf(lineText, target) };
     }
   }
   const window = uniqueWindowOf(lineText, column, length);
   if (window.text.indexOf(target) === column - window.start) {
-    return { original: window.text, target };
+    return { original: window.text, target, ...detectionLineOf(lineText, target) };
   }
   return { original: lineText, target, targetOffset: column };
 }

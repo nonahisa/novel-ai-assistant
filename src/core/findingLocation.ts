@@ -20,7 +20,8 @@ export type FindingLocationStatus =
   /** 別の行へ動いていた。位置を更新して出す（作者には黙っていてよい） */
   | "moved"
   /**
-   * 位置の欄のある指摘（`targetOffset`。原文が行ぜんたい）の行が書き換わったが、直す語は
+   * 位置の欄のある指摘（`targetOffset`。原文が行ぜんたい）・検知したときの行を持つ指摘
+   * （`lineAtDetection`）の行が書き換わったが、直す語は
    * まだその行に残っている。**捨てずに並べ、当てるのは断る**——行を1字直しただけで「直した」に
    * なって消えると、残った語を直す手がかりが無くなる。どの語かはもう決められない
    */
@@ -40,10 +41,15 @@ export type FindingLocation =
  */
 export function locateFinding(
   finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
-    Partial<Pick<Finding, "target" | "targetOffset">>,
+    Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">>,
   text: string
 ): FindingLocation {
-  const found = relocateQuote(text, finding.original, finding.hintLine, {
+  // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
+  const whole =
+    finding.lineAtDetection !== undefined ||
+    (finding.targetOffset !== undefined && finding.targetOffset >= 0);
+  const quote = finding.lineAtDetection ?? finding.original;
+  const found = relocateQuote(text, quote, finding.hintLine, {
     before: finding.before,
     after: finding.after,
   });
@@ -53,10 +59,10 @@ export function locateFinding(
     const line = changedLineOf(finding, text);
     return line === undefined ? { status: "lost" } : { status: "changed", line };
   }
-  // 位置の欄のある指摘は、原文が行ぜんたい。行の頭や終わりに書き足されただけでも当てられない
-  if (finding.targetOffset !== undefined && finding.targetOffset >= 0) {
+  // 行の頭や終わりに書き足されただけでも当てられない
+  if (whole) {
     const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
-    if (lineText !== finding.original) return { status: "changed", line: found };
+    if (lineText !== quote) return { status: "changed", line: found };
   }
   return {
     status: found === finding.hintLine ? "found" : "moved",
@@ -65,7 +71,7 @@ export function locateFinding(
 }
 
 /**
- * 位置の欄のある指摘の行が書き換わったとき、直す語の残っている行。無ければ `undefined`。
+ * 行ぜんたいで照らす指摘（位置の欄・検知したときの行）の行が書き換わったとき、直す語の残っている行。無ければ `undefined`。
  *
  * 記録した行を先に見る。上に行が足されていることもあるので、そこに語が無ければ、前後の行が
  * 検知したときと同じ行（`before`・`after`）を近い順に見る。
@@ -76,7 +82,10 @@ function changedLineOf(
 ): number | undefined {
   const { target } = finding;
   // `-1`（どの語か決められない）は原文が行ぜんたいではない。原文が消えたら、作者が直したと読む
-  if (finding.targetOffset === undefined || finding.targetOffset < 0 || !target) return undefined;
+  const whole =
+    finding.lineAtDetection !== undefined ||
+    (finding.targetOffset !== undefined && finding.targetOffset >= 0);
+  if (!whole || !target) return undefined;
   const lines = text.split(/\r\n|\r|\n/u);
   const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
   if (holds(finding.hintLine)) return finding.hintLine;

@@ -25,7 +25,7 @@ import {
   findingPanelStateOf,
 } from "./findingPanelState";
 import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
-import { applyFindingToText } from "./findingApply";
+import { applyFindingToText, carriedAimOf } from "./findingApply";
 import {
   LineEditJournal,
   SAME_LINE_OVERLAP_REASON,
@@ -778,17 +778,15 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   const located = findingPanelStateOf(view, text, context.retentionDays, context.now);
   let panelState = located.state;
   let line = located.line;
-  let original = view.original;
-  // 原文と必ず一緒に移す（`models/targetOffset.ts`）
-  let targetOffset = view.targetOffset;
+  // 原文・位置・検知したときの行は1組で移す（`models/targetOffset.ts`）
+  let aim = carriedAimOf(view);
   let overlapped = false;
   if ((located.state === "stale" || located.lineChanged) && text !== undefined) {
     const carried = carryStoredFinding(journal, journalFile, view, text);
     if (carried.kind === "carried" && (text.split("\n")[carried.line - 1] ?? "").includes(carried.original)) {
       panelState = "pending";
       line = carried.line;
-      original = carried.original;
-      targetOffset = carried.targetOffset;
+      aim = carriedAimOf(carried);
     } else if (carried.kind === "broken") {
       panelState = "pending";
       line = carried.line;
@@ -801,9 +799,8 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
         journal,
         journalFile,
         {
-          original: view.original,
+          ...carriedAimOf(view),
           target: view.target,
-          targetOffset: view.targetOffset,
           line: located.line,
         },
         view.time,
@@ -860,9 +857,8 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   }
   const applied = applyFindingToText(state.content.text, {
     line,
-    original,
+    ...aim,
     target: view.target,
-    targetOffset,
     suggestion: view.suggestion,
   });
   if (applied.kind === "targetMissing") {
