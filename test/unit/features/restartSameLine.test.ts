@@ -647,14 +647,20 @@ describe("起こし直したあとの一覧と［戻す］の欄（ほかの行�
     expect(text).toBe("前の行。\nよい朝だ。\nよい夜は。\n後の行。\n");
   });
 
-  test("控えのある指摘は、当てた行の上に作者が行を足しても（行番号がずれても）、前後の行が合えば欄に出て戻る", async () => {
-    const panel = await opened("前の行。\nよい朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+  test.each([
+    ["行番号だけが合う（前後の行を作者が直した）", (lines: string[]) => lines.splice(0, 3, "前を直した。", "良い朝だ。", "中を直した。"), 2],
+    ["前の行だけが合う（上に行を足し、後の行を直した）", (lines: string[]) => lines.splice(0, 3, "足した行。", "前の行。", "良い朝だ。", "中を直した。"), 3],
+    ["後の行だけが合う（上に行を足し、前の行を直した）", (lines: string[]) => lines.splice(0, 3, "足した行。", "前を直した。", "良い朝だ。", "中の行。"), 3],
+  ])("控えのある指摘は、当てた直後の行が本文に1つだけなら、%s ときも欄に出て戻る", async (_name, change, line) => {
+    const panel = await opened("前の行。\nよい朝だ。\n中の行。\n後の行。\n");
     await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
-    text = `足した行。\n${text}`;
+    const lines = text.split("\n");
+    change(lines);
+    text = lines.join("\n");
     const reopened = await restart();
-    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([3]);
+    expect(appliedRows(reopened).map((row) => row.item.line)).toEqual([line]);
     await send(reopened, { type: "undoApplied", findingId: appliedRows(reopened)[0].finding.id });
-    expect(text).toBe("足した行。\n前の行。\nよい朝だ。\n中の行。\n後の行。\n良い朝だ。\n");
+    expect(text.split("\n")[line - 1]).toBe("よい朝だ。");
   });
 
   test.each([
