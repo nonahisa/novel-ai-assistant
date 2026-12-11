@@ -21,10 +21,6 @@ vi.mock("vscode", async () => {
       fs: {
         readFile: () => Promise.reject(Object.assign(new Error("FileNotFound"), { code: "FileNotFound" })),
       },
-      getConfiguration: () => ({ get: (_key: string, value?: unknown) => value }),
-      fs: {
-        readFile: () => Promise.reject(Object.assign(new Error("FileNotFound"), { code: "FileNotFound" })),
-      },
     },
   };
 });

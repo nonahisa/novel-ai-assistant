@@ -5,6 +5,8 @@ import {
   findingId,
   parseFindingLines,
   resolveFindings,
+  withAim,
+  type FindingAim,
   type Finding,
   type FindingStatus,
   type FindingView,
@@ -24,6 +26,7 @@ import {
   FINDING_PANEL_STATE_LABELS,
   findingPanelStateOf,
 } from "./findingPanelState";
+import { aimsAfterLineEdit, type StoredLineEdit } from "./findingAims";
 import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
 import { applyFindingToText, carriedAimOf } from "./findingApply";
 import {
@@ -316,6 +319,8 @@ type Locks = Map<string, FileLock>;
 interface Context {
   isOwner: (writer: string) => boolean;
   views: Map<string, FindingView>;
+  /** 取り込みを始めたときの指摘（`views` は、隣を当てるたびに指す所を写す） */
+  sentViews: ReadonlyMap<string, FindingView>;
   stateOf: StateOf;
   reread: Reread;
   locks: Locks;
@@ -333,6 +338,35 @@ interface Context {
   lockWho: string;
   /** 当てた1行の書き換えの控え（同じ行の2件目を写し直すため） */
   lineEdits: { journal: LineEditJournal; fileOf: (relative: string) => string };
+  /** 当てた行を指す指摘の、指す所の控え（番号ごとに最後の1つ。`core/findingAims.ts`） */
+  aims: Map<string, FindingAim>;
+}
+
+/**
+ * 1行を書き換えたことを、その行を指す指摘へ控える。起こし直したあとのパソコンでも、同じ行の
+ * 残りが当たり、［戻す］が隣の語を戻さないように（設計書6.8.9）。**この取り込みの中の続きの記録も、
+ * 写したあとの指す所で照らす**
+ */
+function noteLineEdit(
+  context: Context,
+  file: string,
+  change: Pick<StoredLineEdit, "textBefore" | "line" | "edit" | "self">
+): void {
+  const key = toSlash(file);
+  const aims = aimsAfterLineEdit([...context.views.values()], {
+    ...change,
+    time: context.now.toISOString(),
+    isSameFile: (other) => toSlash(other) === key,
+  });
+  for (const aim of aims) {
+    context.aims.set(aim.findingId, aim);
+    const view = context.views.get(aim.findingId);
+    if (!view) continue;
+    context.views.set(aim.findingId, {
+      ...withAim(view, aim),
+      ...(aim.findingId === change.self?.id ? { status: "accepted" as const } : {}),
+    });
+  }
 }
 
 /**
@@ -417,6 +451,8 @@ export async function importOutboxRecords(
     io,
     bodyShas,
     lockWho: reviewLockWho(options.editorLogin),
+    aims: new Map(),
+    sentViews: new Map(views),
     lineEdits: options.lineEdits ?? { journal: new LineEditJournal(), fileOf: (relative) => relative },
     memoMarkers: await io
       .readText(`${AIWRITER_DIR}/${CONFIG_FILE}`)
@@ -543,6 +579,7 @@ export async function importOutboxRecords(
   */
   await io.appendJsonLines(FINDINGS_PATH, [
     ...authorFindings.map((item) => ({ kind: "finding", ...item })),
+    ...[...context.aims.values()].map((aim) => ({ kind: "aim", ...aim })),
     ...decisions.map((decision) => ({
       kind: "decision",
       findingId: decision.findingId,
@@ -867,14 +904,13 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   if (applied.kind !== "applied") {
     return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };
   }
-  const lineBefore = state.content.text.split("\n")[line - 1];
+  const textBefore = state.content.text;
+  const lineBefore = textBefore.split("\n")[line - 1];
   const written = await context.io.writeBody(state.relative, applied.text, state.content);
   if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
-  journal.record(journalFile, line, lineBefore, {
-    at: applied.at,
-    removed: view.target,
-    inserted: view.suggestion,
-  });
+  const edit = { at: applied.at, removed: view.target, inserted: view.suggestion };
+  journal.record(journalFile, line, lineBefore, edit);
+  noteLineEdit(context, view.file, { textBefore, line, edit, self: { id: view.id, kind: "applied", aim } });
   await context.reread(state);
   return {
     ok: true,
@@ -925,18 +961,20 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   }
   const view = context.views.get(record.findingId);
   if (!view) return { ok: false, reason: "その指摘が、パソコンの置き場に見つかりません。" };
+  // 出先に出ていた原文と比べるのは、この取り込みで隣を当てる前の形
+  const sent = context.sentViews.get(record.findingId) ?? view;
   if (block) {
     /*
       **範囲は、その指摘の原文を含んでいること。** 指摘と関係のない範囲の置き換えを、
       この道から入れさせない（ページは指摘の行を含む範囲だけを送る）
     */
-    if (!original.includes(view.original)) {
+    if (!original.includes(sent.original)) {
       return {
         ok: false,
         reason: "出先に出ていた範囲に、指摘の原文が入っていません（この指摘への直しとしては入れられません）。",
       };
     }
-  } else if (original !== view.original && !isSnippetAroundTarget(view, original)) {
+  } else if (original !== sent.original && !isSnippetAroundTarget(sent, original)) {
     /*
       **作者が直した元の文と、置き場の原文が同じであること。** 送るときに長い原文は
       切っているので、切れた文を直した記録で全文を置き換えると末尾が消える
@@ -1013,11 +1051,9 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
   if (!block) {
     // 一文まるごとの置き換え。同じ行の残りの指摘は、控えから「重なる」と分かる
     const lineBefore = before.split("\n")[line - 1];
-    context.lineEdits.journal.record(context.lineEdits.fileOf(view.file), line, lineBefore, {
-      at: lineBefore.indexOf(original),
-      removed: original,
-      inserted: text,
-    });
+    const edit = { at: lineBefore.indexOf(original), removed: original, inserted: text };
+    context.lineEdits.journal.record(context.lineEdits.fileOf(view.file), line, lineBefore, edit);
+    noteLineEdit(context, view.file, { textBefore: before, line, edit });
   }
   await context.reread(state);
 
@@ -1044,6 +1080,21 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     label: view.label,
     // producer は持たせない——作者の文を AI の手柄として数えないため
   };
+  if (!block) {
+    // どこへ入れたかも控える（［戻す］が、同じ文の別の所を戻さないように）
+    const at = lines[line - 1].indexOf(original);
+    const aim: FindingAim = {
+      findingId: authorFinding.id,
+      time: authorFinding.time,
+      hintLine: line,
+      before: authorFinding.before,
+      after: authorFinding.after,
+      original,
+      applied: { at, line: next.split("\n")[line - 1] },
+    };
+    context.aims.set(aim.findingId, aim);
+    context.views.set(aim.findingId, { ...withAim(authorFinding, aim), status: "accepted" });
+  }
 
   return {
     ok: true,

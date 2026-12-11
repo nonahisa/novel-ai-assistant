@@ -19,6 +19,7 @@ import {
 import { FindingStore, findingsRetentionDays, visibleFindings } from "./findingStore";
 import {
   APPLIED_BY_LABELS,
+  appliedPlaceOf,
   locateAppliedFinding,
   recentAppliedFindings,
 } from "../core/appliedFindings";
@@ -216,6 +217,7 @@ export async function primeAppliedFindings(
         ),
         // 当てたあとの形で持つ。［戻す］（`undoIssue`）は「適用済み」の行しか戻さない
         status: "applied",
+        ...appliedPlaceOf(candidate.finding),
       },
     });
   }

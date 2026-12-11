@@ -74,6 +74,7 @@ import {
 } from "../core/findingFixedInText";
 import {
   recordFindingDecision,
+  recordLineEdit,
   recordFindings,
 } from "./findingRecorder";
 // **判断のあと、シーンメモの横の一覧にも効かせる**（設計書6.96.5）。
@@ -81,7 +82,7 @@ import {
 import { refreshSceneMemoFindings, SCENE_MEMO_VIEW_TYPE } from "./sceneMemoPanel";
 import { OPEN_SCENE_MEMOS_COMMAND } from "../core/sceneMemo";
 import { isCommandAllowed } from "../core/editorMode";
-import type { Finding, FindingProducer, FindingStatus } from "../models/finding";
+import type { Finding, FindingProducer, FindingStatus, FindingView } from "../models/finding";
 import {
   FINDING_FIXED_BY_AUTHOR_NOTE,
   FINDING_INTENTIONAL_NOTE,
@@ -97,7 +98,8 @@ import {
 import { AllowedFactContradictionStore } from "../core/allowedFactContradictionStore";
 import { FindingStore } from "./findingStore";
 // 「当てたもの」の行を、押した時点の本文で探し直す（作者の裁定 2026-10-04）
-import { locateAppliedFinding } from "../core/appliedFindings";
+import { appliedPlaceOf, locateAppliedFinding } from "../core/appliedFindings";
+import { aimAfterUndo } from "../core/findingAims";
 // 作者が採った・退けたを、指摘を出したモデルごとに数える（設計書6.49.7）
 import {
   recordVerdictSubject,
@@ -144,7 +146,7 @@ import {
   describeNotationAdvice,
 } from "./notationAdvice";
 import type { NotationAdviceGroup } from "../prompts/notationAdvice";
-import { appliedContextOf, locateAppliedSuggestion, positionAfterOneEdit } from "../core/proposalUndo";
+import { carryAppliedPosition, locateAppliedSuggestion } from "../core/proposalUndo";
 import { describeTargetOrdinal, originalStartIn, targetOffsetIn } from "../models/targetOffset";
 // 飛び先の行は、指摘が持つ行番号ではなく引用から決め直す（設計書6.11）
 import { relocateQuote } from "../core/relocateQuote";
@@ -816,7 +818,7 @@ export type FindingFixOutcome =
  */
 export interface AppliedFindingRow {
   /** 置き場の1件（位置を押した時点で探し直すために持つ） */
-  finding: Finding;
+  finding: FindingView;
   /** 戻すときに通す分類（タブの名前） */
   panelCategory: string;
   /** 誰がどこで当てたか（「出先で当てた」など。覚え書きで分かる範囲） */
@@ -2120,7 +2122,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * - 前に写せなかった行は、書き換えた後の行に原文が戻っていれば印を外す
    *   （Aを戻したとき）
    *
-   * 当て終えた行は、［戻す］の手がかりだけを同じ書き換えで写す（`carryAppliedRow`）。
+   * 当て終えた行は、［戻す］の手がかりだけを同じ書き換えで写す（`carryAppliedPosition`）。
    *
    * 作者が手で直したときの照らし直し（`recheckRowsAgainstText`）はここを通らない。
    * 計算は `carryFindingOverEdit`（書き換えた位置から決め、探し直さない）。
@@ -2149,7 +2151,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           if (row.targetOffset !== undefined && !row.findingId) {
             row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
           }
-          carryAppliedRow(row, lineBefore, lineAfter, edit);
+          carryAppliedPosition(row, lineBefore, lineAfter, edit);
           continue;
         }
         if (row.status !== "pending" && row.status !== "failed") continue;
@@ -2649,6 +2651,18 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         row.note = "本文を読み込めませんでした。";
         return;
       }
+      // 欄を読んだあとに同じ行のほかの直しを当てていれば、当てた所の控えが新しくなっている
+      const latest = (await new FindingStore(work).load()).find((view) => view.id === findingId);
+      if (latest) {
+        row.finding = latest;
+        row.item = {
+          ...row.item,
+          ...carriedAimOf(latest),
+          appliedAt: undefined,
+          appliedLine: undefined,
+          ...appliedPlaceOf(latest),
+        };
+      }
       const line = locateAppliedFinding(row.finding, text);
       if (line === undefined) {
         row.note = describeUndoFailure("missing");
@@ -2709,7 +2723,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       target = existing;
       takeBack = () => Object.assign(existing, before);
     } else {
-      target = { ...row.item, line, status: "applied", appliedAt: undefined };
+      target = { ...row.item, line, status: "applied" };
       while (bucket.items.some((item) => item.id === target.id)) target.id += "#";
       bucket.items.push(target);
       takeBack = () => {
@@ -5014,6 +5028,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       sessionLineEdits.record(item.filePath, item.line, appliedLineBefore, appliedEdit);
     }
     this.carrySameLineFindings(work, item, appliedLineBefore, appliedEdit);
+    await recordLineEdit(work, item.filePath, {
+      textBefore: file.text,
+      line: item.line,
+      edit: appliedEdit,
+      self: {
+        id: identitiesOfRow(work.folderPath, scope.category, item)[0] ?? "",
+        kind: "applied",
+        aim: carriedAimOf(item),
+      },
+    });
 
     await this.reloadAfterApply(item.filePath);
 
@@ -5394,6 +5418,20 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const undoneEdit = { at, removed: item.suggestion, inserted: item.target };
     sessionLineEdits.record(item.filePath, item.line, lineText, undoneEdit);
     this.carrySameLineFindings(work, item, lineText, undoneEdit);
+    /*
+      **戻したあとの行で、指す所を決め直す。** 間に同じ行のほかの直しが入っていると、検知したときの
+      行とは違う。決め直さないと、戻した指摘をもう一度当てるときに「書き換えられています」で断る
+    */
+    const storedId = identitiesOfRow(work.folderPath, scope.category, item)[0];
+    const undoneAim = aimAfterUndo(item, lines[lineIndex], at);
+    if (storedId !== undefined) item.findingId = storedId;
+    if (!item.proposalId) Object.assign(item, carriedAimOf(undoneAim));
+    await recordLineEdit(work, item.filePath, {
+      textBefore: file.text,
+      line: item.line,
+      edit: undoneEdit,
+      ...(storedId === undefined ? {} : { self: { id: storedId, kind: "undone", aim: undoneAim } }),
+    });
 
     await this.reloadAfterApply(item.filePath);
 
@@ -6146,47 +6184,6 @@ function describeUndoFailure(kind: "missing" | "ambiguous" | "broken"): string {
         "本文を直接お直しください。"
       );
   }
-}
-
-/**
- * 同じ行の別の直しで、当て終えた行の「入れた位置」がずれた分を写す（設計書6.96.5）。
- *
- * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
- * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
- * 3つめが戻っていた）。
- *
- * 位置の欄のある行は原文が行ぜんたいなので、原文も写す。写さないと、同じ行のほかの直しを
- * 当てただけで［戻す］が「そのあと書き換えられている」と断る
- */
-function carryAppliedRow(
-  row: ProposalViewItem,
-  lineBefore: string,
-  lineAfter: string,
-  edit: LineEdit
-): void {
-  if (row.appliedAt === undefined || row.appliedLine === undefined) return;
-  const size = row.suggestion.length;
-  // 書き換える前の行が控えと違えば（間に作者の手直しがある）、先にその分を追う
-  const before =
-    row.appliedLine === lineBefore
-      ? row.appliedAt
-      : positionAfterOneEdit(row.appliedLine, lineBefore, row.appliedAt, row.appliedAt + size);
-  /*
-    追えない・入れた字に重なる書き換えなら、控えを古いまま残す。［戻す］は控えの行から
-    いまの行への違いを見るので、重なったままなら断り、重なりが戻されていればまた戻せる
-  */
-  if (before === undefined) return;
-  const editEnd = edit.at + edit.removed.length;
-  if (editEnd > before && edit.at < before + size) return;
-  const at = editEnd <= before ? before + edit.inserted.length - edit.removed.length : before;
-  row.appliedAt = at;
-  row.appliedLine = lineAfter;
-  if (row.targetOffset === undefined) return;
-  // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
-  if (appliedContextOf(row) !== lineBefore) return;
-  row.original =
-    lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
-  row.targetOffset = at;
 }
 
 function memoKey(scope: RowScope, finding: PointedFinding): string {

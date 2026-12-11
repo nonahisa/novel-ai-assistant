@@ -265,14 +265,10 @@ describe.each(cases)("$name：同じ語が1行に3つ", ({ category, body, issue
     for (const row of rows) await press(panel, "apply", row.id);
     await press(panel, "undo", rows[1].id);
     expect(text).toBe(swapped([0, 2]));
-    /*
-      間に別の直しが入った行では、戻したものをもう一度当てるのは断る（控えの上で自分の直しと
-      重なったまま、行が元の形へ戻らない。欄の無い指摘でも前から同じ）。別の所へは当てない
-    */
+    // 間に別の直しが入っていても、戻したときに指す所を決め直すので、もう一度当てられる
     await press(panel, "apply", rows[1].id);
-    expect(rows[1].status).toBe("failed");
-    expect(rows[1].statusDetail).toContain("位置を特定できませんでした");
-    expect(text).toBe(swapped([0, 2]));
+    expect(rows[1].status).toBe("applied");
+    expect(text).toBe(swapped([0, 1, 2]));
   });
 
   test("3つめを当てたあとに1つめを当てても、3つめの［戻す］は3つめだけを戻す", async () => {

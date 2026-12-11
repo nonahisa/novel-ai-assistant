@@ -6,6 +6,9 @@ import {
   type OutboxRecord,
 } from "../../../src/core/outboxImport";
 import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
+import { applyFindingToText } from "../../../src/core/findingApply";
+import { locateAppliedFinding } from "../../../src/core/appliedFindings";
+import { parseFindingLines, resolveFindings } from "../../../src/models/finding";
 import { decodeBytes } from "../../../src/core/textDecode";
 
 /**
@@ -211,5 +214,30 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
     expect(result.results[1].status).toBe("refused");
     expect(result.results[1].reason).toContain("重なる");
     expect(body(io)).toBe("一行目\n姉が来て、姉が笑った。\n");
+  });
+
+  it("取り込みのあとに開き直したパソコンでも、同じ行の残りが当たり、［戻す］は取り込んだ所だけを戻す", async () => {
+    const line = "よい。よい。";
+    const notation = { category: "notation", label: "表記ゆれ", lineAtDetection: line };
+    const io = memoryIo({
+      [FILE]: `一行目\n${line}\n`,
+      ".aiwriter/findings.jsonl": [
+        { ...finding("f_1", "よい", "良い"), ...notation, original: "よい" },
+        { ...finding("f_2", "よい", "良い"), ...notation, original: "。よい。" },
+      ].map((item) => `${JSON.stringify(item)}\n`).join(""),
+    });
+    await importOutboxRecords(io, { isOwner: () => true, records: [fix("v1", "f_1")], now: NOW });
+    const read = () =>
+      new Map(resolveFindings(parseFindingLines(new TextDecoder().decode(io.files.get(".aiwriter/findings.jsonl")))).map((view) => [view.id, view]));
+    const second = read().get("f_2")!;
+    expect(applyFindingToText(body(io), { ...second, line: 2 })).toMatchObject({ kind: "applied", text: "一行目\n良い。良い。\n" });
+    // 作者が手で直していれば、今までどおり断る
+    expect(applyFindingToText("一行目\n素敵。よい。\n", { ...second, line: 2 }).kind).toBe("originalMissing");
+
+    await importOutboxRecords(io, { isOwner: () => true, records: [fix("v2", "f_2")], now: NOW });
+    expect(body(io)).toBe("一行目\n良い。良い。\n");
+    expect(locateAppliedFinding(read().get("f_1")!, body(io))).toBe(2);
+    expect(locateAppliedFinding(read().get("f_1")!, "一行目\n素敵。良い。\n")).toBeUndefined();
+    expect(locateAppliedFinding(read().get("f_2")!, "一行目\n素敵。良い。\n")).toBe(2);
   });
 });

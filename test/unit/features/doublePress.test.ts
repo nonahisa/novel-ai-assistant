@@ -398,20 +398,19 @@ describe("最後の1件の2度押し", () => {
     atEveryTiming(async (after) => {
       text = BODY;
       const panel = newPanel();
-      let settled = 0;
-      panel.setOnCategorySettled(() => {
-        settled += 1;
-      });
+      const settled: string[] = [];
+      panel.setOnCategorySettled((_work, category) => settled.push(category));
       panel.showResults(work, [PAIN()], "名前の付け替え");
       await ticks(40);
       const [row] = rowsOf(panel);
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const receive = (type: string) => (panel as any).receive({ type, id: row.id });
       await twice(() => receive("apply"), () => receive("apply"), after);
-      if (settled !== 1) return `合図が${settled}回`;
+      const first = settled.splice(0).length;
+      if (first !== 1) return `合図が${first}回`;
       await receive("undo");
       await receive("apply");
-      return settled === 2 ? undefined : `戻して当て直したあとの合図が${settled - 1}回`;
+      return settled.length === 1 ? undefined : `戻して当て直したあとの合図が${settled.length}回`;
     }));
 });
 

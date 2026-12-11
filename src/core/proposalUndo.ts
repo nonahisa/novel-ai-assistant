@@ -17,6 +17,7 @@
  */
 
 import { targetOffsetIn } from "../models/targetOffset";
+import type { LineEdit } from "./findingApply";
 
 /** 位置を決めるのに要る情報だけ（`ProposalViewItem` の一部） */
 export interface AppliedSuggestion {
@@ -120,6 +121,48 @@ export function positionAfterOneEdit(
     found = at;
   }
   return found;
+}
+
+/**
+ * 同じ行の別の直しで、当て終えた指摘の「入れた位置」がずれた分を写す（設計書6.96.5）。
+ * 提案パネルの行と、置き場の控え（`findingAims.ts`）が同じものを通る。
+ *
+ * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
+ * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
+ * 3つめが戻っていた）。
+ *
+ * 位置の欄のある指摘は原文が行ぜんたいなので、原文も写す。写さないと、同じ行のほかの直しを
+ * 当てただけで［戻す］が「そのあと書き換えられている」と断る
+ */
+export function carryAppliedPosition(
+  row: AppliedSuggestion,
+  lineBefore: string,
+  lineAfter: string,
+  edit: LineEdit
+): void {
+  if (row.appliedAt === undefined || row.appliedLine === undefined) return;
+  const size = row.suggestion.length;
+  // 書き換える前の行が控えと違えば（間に作者の手直しがある）、先にその分を追う
+  const before =
+    row.appliedLine === lineBefore
+      ? row.appliedAt
+      : positionAfterOneEdit(row.appliedLine, lineBefore, row.appliedAt, row.appliedAt + size);
+  /*
+    追えない・入れた字に重なる書き換えなら、控えを古いまま残す。［戻す］は控えの行から
+    いまの行への違いを見るので、重なったままなら断り、重なりが戻されていればまた戻せる
+  */
+  if (before === undefined) return;
+  const editEnd = edit.at + edit.removed.length;
+  if (editEnd > before && edit.at < before + size) return;
+  const at = editEnd <= before ? before + edit.inserted.length - edit.removed.length : before;
+  row.appliedAt = at;
+  row.appliedLine = lineAfter;
+  if (row.targetOffset === undefined) return;
+  // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
+  if (appliedContextOf(row) !== lineBefore) return;
+  row.original =
+    lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
+  row.targetOffset = at;
 }
 
 /**

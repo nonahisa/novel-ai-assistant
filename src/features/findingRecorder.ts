@@ -4,9 +4,12 @@ import { readTextFile } from "../core/textFile";
 import { logFailure, useLogFile } from "../core/logger";
 import {
   buildFinding,
+  findingFileKey,
   findingIdOf,
   type FindingDraft,
 } from "../core/findingSource";
+import type { StoredLineEdit } from "../core/findingAims";
+import * as path from "../core/paths";
 import { FindingStore } from "./findingStore";
 
 /**
@@ -115,6 +118,32 @@ export async function recordFindingDecision(
     ]);
   } catch (error) {
     noteFailure(work, "指摘の判断の記録に失敗", error);
+  }
+}
+
+/**
+ * 製品が本文の1行を書き換えたことを、置き場の指摘に控える（設計書6.8.9）。起こし直したあとも、
+ * 同じ行の残りの指摘が当たり、［戻す］が隣の語を戻さないように。
+ *
+ * **本文への書き込みが通ったあとに呼ぶ。** 控えられなくても、次に開いたときに今までどおり
+ * 断るだけなので、適用は止めない
+ *
+ * @param filePath 書き換えた本文（絶対の道）
+ */
+export async function recordLineEdit(
+  work: WorkEntry,
+  filePath: string,
+  change: Omit<StoredLineEdit, "isSameFile" | "time">
+): Promise<void> {
+  try {
+    const file = findingFileKey(work.folderPath, filePath);
+    await new FindingStore(work).noteLineEdit({
+      ...change,
+      time: new Date().toISOString(),
+      isSameFile: (other) => path.isSamePath(findingFileKey(work.folderPath, other), file),
+    });
+  } catch (error) {
+    noteFailure(work, "書き換えた行の控えに失敗", error);
   }
 }
 

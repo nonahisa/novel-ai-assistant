@@ -1,3 +1,4 @@
+import { recordLineEdit } from "./findingRecorder";
 import { runBodyEdit } from "../core/ledgerQueue";
 import { isAiFinding, pointsAtFirstTarget } from "../core/windowedTarget";
 import * as vscode from "vscode";
@@ -960,11 +961,10 @@ async function writeAccepted(
     return { ok: false, reason: "本文を書き戻せませんでした。" };
   }
   // 同じ行の残りの指摘・提案が、置き場・台帳の原文のままでも当たるように控える（ほかの await より先に）
-  sessionLineEdits.record(absolute, line, lineText, {
-    at,
-    removed: proposal.target,
-    inserted: proposal.suggestion,
-  });
+  const edit = { at, removed: proposal.target, inserted: proposal.suggestion };
+  sessionLineEdits.record(absolute, line, lineText, edit);
+  // 同じ行を指すAIの指摘が、起こし直したあとも当たるように（提案の台帳には書かない）
+  await recordLineEdit(work, absolute, { textBefore: file.text, line, edit });
   return { ok: true, line };
 }
 

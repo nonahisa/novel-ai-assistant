@@ -126,21 +126,46 @@ export function locateAppliedFinding(
   finding: Pick<
     Finding,
     "hintLine" | "original" | "target" | "targetOffset" | "suggestion" | "before" | "after"
-  >,
+  > &
+    Pick<FindingView, "applied">,
   text: string
 ): number | undefined {
   const context = appliedContextOf(finding);
   if (context === undefined || context === "") return undefined;
-  const line = relocateQuote(text, context, finding.hintLine, {
-    before: finding.before,
-    after: finding.after,
-  });
+  const lines = text.split(/\r\n|\r|\n/u);
+  // 当てた直後の行がそのまま在れば、その行（短い文脈で探すと、別の行の同じ字へ移る）
+  const line =
+    lineOfApplied(finding, lines) ??
+    relocateQuote(text, context, finding.hintLine, {
+      before: finding.before,
+      after: finding.after,
+    });
   if (line === undefined) return undefined;
-  const lineText = text.split(/\r\n|\r|\n/u)[line - 1] ?? "";
-  const located = locateAppliedSuggestion(lineText, finding);
+  const located = locateAppliedSuggestion(lines[line - 1] ?? "", {
+    ...finding,
+    ...appliedPlaceOf(finding),
+  });
   return located.kind === "found" || located.kind === "ambiguous"
     ? line
     : undefined;
+}
+
+/** 控えた「当てた所」を、戻す側（`locateAppliedSuggestion`）の形にする。控えが無ければ空 */
+export function appliedPlaceOf(
+  finding: Pick<FindingView, "applied">
+): { appliedAt?: number; appliedLine?: string } {
+  return finding.applied ? { appliedAt: finding.applied.at, appliedLine: finding.applied.line } : {};
+}
+
+function lineOfApplied(
+  finding: Pick<FindingView, "applied" | "hintLine">,
+  lines: readonly string[]
+): number | undefined {
+  const { applied, hintLine } = finding;
+  if (!applied) return undefined;
+  if (lines[hintLine - 1] === applied.line) return hintLine;
+  const same = lines.flatMap((line, index) => (line === applied.line ? [index + 1] : []));
+  return same.length === 1 ? same[0] : undefined;
 }
 
 function timeOf(iso: string): number {

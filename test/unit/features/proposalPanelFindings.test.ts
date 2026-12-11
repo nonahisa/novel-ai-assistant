@@ -346,11 +346,14 @@ describe("適用を戻すと、置き場の「採った」も取り消される"
 
     expect(lines.map((line) => line.kind)).toEqual([
       "finding",
+      // 当てた・戻した所の控え（6.8.9）。指摘の行は書き換えない
+      "aim",
       "decision",
+      "aim",
       "decision",
     ]);
-    expect(lines[1].status).toBe("accepted");
-    expect(lines[2].status).toBe("pending");
+    expect(lines[2].status).toBe("accepted");
+    expect(lines[4].status).toBe("pending");
   });
 });
 

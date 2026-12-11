@@ -1,0 +1,367 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+/**
+ * 同じ語が並ぶ行で1つ当てて VS Code を起こし直したあと（設計書6.8.9・6.96.5）。
+ *
+ * 当てた書き換えの控え（`sessionLineEdits`）は起動のあいだしか無い。行を書き換えたのが製品自身
+ * なのか作者なのかを、置き場（`findings.jsonl`）だけで見分けられることを見る。
+ */
+
+/** 偽の本文。書き込みのたびに置き換わる */
+let text = "";
+/** 偽のディスク（`findings.jsonl` と `ai-verdicts.jsonl` はここに溜まる） */
+const files = new Map<string, Uint8Array>();
+
+vi.mock("vscode", () => {
+  const noop = () => undefined;
+  return {
+    commands: { executeCommand: vi.fn() },
+    window: {
+      showWarningMessage: vi.fn(() => Promise.resolve(undefined)),
+      showInformationMessage: vi.fn(() => Promise.resolve(undefined)),
+      showErrorMessage: vi.fn(),
+      showTextDocument: vi.fn(),
+      visibleTextEditors: [],
+      createOutputChannel: () => ({
+        appendLine: noop,
+        show: noop,
+        dispose: noop,
+      }),
+    },
+    workspace: {
+      getConfiguration: () => ({ get: (_k: string, d?: unknown) => d }),
+      textDocuments: [],
+      fs: {
+        readFile: vi.fn(async (uri: { fsPath: string }) => {
+          const bytes = files.get(uri.fsPath);
+          if (!bytes) throw new Error("FileNotFound");
+          return bytes;
+        }),
+        writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          files.set(uri.fsPath, bytes);
+        }),
+        createDirectory: vi.fn(async () => undefined),
+      },
+    },
+    Uri: { file: (p: string) => ({ fsPath: p }) },
+    EventEmitter: class {
+      event = () => ({ dispose: noop });
+      fire = noop;
+    },
+    ThemeIcon: class {},
+    ThemeColor: class {},
+    MarkdownString: class {},
+    Range: class {},
+    Position: class {},
+    TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+    ViewColumn: { One: 1 },
+  };
+});
+
+vi.mock("../../../src/core/textFile", () => ({
+  readTextFile: vi.fn(async () => ({
+    text,
+    hash: "h",
+    encoding: "utf8",
+    eol: "\n",
+    bom: false,
+  })),
+  sameFilePath: () => false,
+  writeTextFilePreservingFormat: vi.fn(async (_path: string, next: string) => {
+    text = next;
+    return { ok: true };
+  }),
+}));
+
+vi.mock("../../../src/core/fileLockStore", () => ({
+  FileLockStore: class {
+    async lockFor(): Promise<undefined> {
+      return undefined;
+    }
+  },
+}));
+
+vi.mock("../../../src/core/actorContext", () => ({
+  isEditorMode: () => false,
+  manualActor: () => "author",
+  recordEdit: vi.fn(async () => undefined),
+}));
+
+vi.mock("../../../src/features/sceneMemoPanel", () => ({
+  refreshSceneMemoFindings: vi.fn(async () => undefined),
+}));
+
+import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
+import { renameIssuesOf } from "../../../src/features/nameRename";
+import { primeAppliedFindings, primeSavedFindings } from "../../../src/features/primeFindings";
+import { acceptProposal } from "../../../src/features/reviewProposals";
+import { ProposalStore } from "../../../src/core/proposalStore";
+import { sessionLineEdits } from "../../../src/core/lineEditJournal";
+import { FindingStore } from "../../../src/features/findingStore";
+import type { WorkEntry } from "../../../src/models/types";
+
+const work: WorkEntry = { id: "w1", title: "作品", folderPath: "C:/小説/作品", registeredAt: "2026-10-03T00:00:00.000Z" };
+const FILE_PATH = "C:/小説/作品/本文/003.txt";
+const NOTATION = "表記ゆれ";
+const TAIL = "\n　夜が明けた。\n";
+
+function newPanel(): ProposalPanel {
+  const panel = new ProposalPanel();
+  const view = {
+    webview: { options: {}, html: "", cspSource: "", onDidReceiveMessage: () => ({ dispose() {} }), postMessage: () => Promise.resolve(true) },
+    onDidDispose: () => ({ dispose() {} }),
+  };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  panel.resolveWebviewView(view as any);
+  return panel;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const itemsOf = (panel: ProposalPanel): ProposalViewItem[] => (panel as any).items;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const send = (panel: ProposalPanel, message: unknown): Promise<void> => (panel as any).handleMessage(message);
+const settle = async (): Promise<void> => {
+  for (let round = 0; round < 30; round++) await new Promise((resolve) => setImmediate(resolve));
+};
+/** 起こし直す：起動のあいだの控えが消え、置き場から並べ直す */
+async function restart(): Promise<ProposalPanel> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (sessionLineEdits as any).entries.length = 0;
+  const panel = newPanel();
+  await primeSavedFindings(work, panel);
+  await primeAppliedFindings(work, panel);
+  return panel;
+}
+const storedText = (): string => {
+  const raw = [...files].find(([name]) => name.endsWith("findings.jsonl"));
+  return raw ? new TextDecoder().decode(raw[1]) : "";
+};
+/** いちばん新しく採った指摘の番号 */
+async function lastAccepted(known: Iterable<string>): Promise<string> {
+  const before = new Set(known);
+  const found = (await new FindingStore(work).load()).filter((view) => view.status === "accepted" && !before.has(view.id));
+  return found.length === 1 ? found[0].id : `採った指摘が${found.length}件`;
+}
+const storedLines = () => storedText().split("\n").filter(Boolean).map((line) => JSON.parse(line) as { kind: string; id?: string });
+
+/** 並ぶ語と、つなぎ。`now` は語ごとの、いまの形 */
+interface Row {
+  from: string;
+  to: string;
+  between: string;
+  now: string[];
+}
+const render = (row: Row): string => row.now.join(row.between) + row.between + TAIL;
+const KINDS = [["よい", "良い"], ["アリア", "アリアスタ"], ["アリアスタ", "ミナ"], ["ああ", "あああ"]] as const;
+const BETWEENS = ["。", "、", "", "と", "、、"];
+async function detected(row: Row): Promise<ProposalPanel> {
+  files.clear();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (sessionLineEdits as any).entries.length = 0;
+  text = render(row);
+  const panel = newPanel();
+  panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, [{ from: row.from, to: row.to, kind: "full", enabled: true }]), NOTATION);
+  await settle();
+  return panel;
+}
+/** 総当たりの行。重なって読める並び（「ああ」をつなぎ無しで並べるなど）は、語の数が変わるので除く */
+async function eachRow(run: (row: Row, panel: ProposalPanel, name: string) => Promise<void>, counts = [2, 3]): Promise<void> {
+  for (const count of counts) {
+    for (const [from, to] of KINDS) {
+      for (const between of BETWEENS) {
+        const row: Row = { from, to, between, now: Array(count).fill(from) };
+        const panel = await detected(row);
+        if (itemsOf(panel).length !== count) continue;
+        await run(row, panel, `${from}→${to}「${between}」${count}つ`);
+      }
+    }
+  }
+}
+
+beforeEach(() => {
+  files.clear();
+});
+
+describe("1つ当てて起こし直す", () => {
+  test("残りの指摘も、狙った語へ1つずつ当たる（毎回起こし直しても）", async () => {
+    const problems: string[] = [];
+    let pressed = 0;
+    for (const order of [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]]) {
+      await eachRow(async (row, first, name) => {
+        const steps = order.filter((at) => at < row.now.length);
+        await send(first, { type: "apply", id: itemsOf(first)[steps[0]].id });
+        row.now[steps[0]] = row.to;
+        // 並びは本文の順とは限らないので、残りは上から順に当てて、どれか1つだけが替わるのを見る
+        for (let rest = 1; rest < steps.length; rest++) {
+          const panel = await restart();
+          const item = itemsOf(panel).find((candidate) => candidate.status === "pending");
+          if (!item) {
+            problems.push(`${name}：残りが並ばない`);
+            break;
+          }
+          pressed += 1;
+          await send(panel, { type: "apply", id: item.id });
+          const at = row.now.findIndex((word, index) => {
+            if (word !== row.from) return false;
+            const next = { ...row, now: row.now.map((old, other) => (other === index ? row.to : old)) };
+            return render(next) === text;
+          });
+          if (at === -1) {
+            problems.push(`${name} ${order}：「${text.split("\n")[0]}」${item.statusDetail ?? ""}`);
+            break;
+          }
+          row.now[at] = row.to;
+        }
+      });
+    }
+    expect(problems.length, `${pressed}回押して${problems.length}：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
+    expect(pressed).toBeGreaterThan(150);
+  });
+
+  const hands: Array<[string, (line: string, row: Row) => string]> = [
+    ["行の終わりに書き足す", (line) => `${line}そう言った。`],
+    ["行の頭に書き足す", (line) => `　${line}`],
+    ["残った語を1つ消す", (line, row) => line.replace(row.from, "")],
+    ["当てた語を別の語にする", (line, row) => line.replace(row.to, "素敵")],
+  ];
+  test.each(hands)("作者が手で直していれば断る（%s）。製品が当てただけの行とは見分ける", async (_name, hand) => {
+    const problems: string[] = [];
+    let refused = 0;
+    for (const alsoApplied of [true, false]) {
+      await eachRow(async (row, first, name) => {
+        if (alsoApplied) await send(first, { type: "apply", id: itemsOf(first)[0].id });
+        const [line, ...rest] = text.split("\n");
+        const edited = hand(line, row);
+        if (edited === line) return;
+        text = [edited, ...rest].join("\n");
+        const before = text;
+        const panel = await restart();
+        for (const item of [...itemsOf(panel)]) {
+          if (item.status !== "pending") continue;
+          await send(panel, { type: "apply", id: item.id });
+          refused += 1;
+          if (text !== before) {
+            problems.push(`${name}（当てて${alsoApplied ? "いる" : "いない"}）：「${before.split("\n")[0]}」→「${text.split("\n")[0]}」`);
+            break;
+          }
+          if (!item.statusDetail) problems.push(`${name}：理由なし`);
+        }
+      });
+    }
+    expect(problems.length, problems.slice(0, 4).join(" ／ ")).toBe(0);
+    expect(refused).toBeGreaterThan(0);
+  });
+});
+
+describe("当てて起こし直したあとの［戻す］（「当てたもの」の欄）", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const appliedOf = (panel: ProposalPanel): Array<{ finding: { id: string }; note?: string }> => (panel as any).applied[0]?.rows ?? [];
+
+  test("「よい。よい。」を2つ当て、1つめを手で直すと、1つめの［戻す］は隣の語を戻さない", async () => {
+    const row: Row = { from: "よい", to: "良い", between: "。", now: ["よい", "よい"] };
+    const first = await detected(row);
+    const ids: string[] = [];
+    for (const item of [...itemsOf(first)]) {
+      await send(first, { type: "apply", id: item.id });
+      ids.push(await lastAccepted(ids));
+    }
+    expect(text).toBe(`良い。良い。${TAIL}`);
+    text = `素敵。良い。${TAIL}`;
+    const panel = await restart();
+    await send(panel, { type: "undoApplied", findingId: ids[0] });
+    expect(text).toBe(`素敵。良い。${TAIL}`);
+    await send(panel, { type: "undoApplied", findingId: ids[1] });
+    expect(text).toBe(`素敵。よい。${TAIL}`);
+  });
+
+  test("手で直していなければ、どの順に当てても、戻した語だけが戻り、もう一度当てられる", async () => {
+    const problems: string[] = [];
+    for (const order of [[0, 1, 2], [2, 0, 1]]) {
+      await eachRow(async (row, first, name) => {
+        const steps = order.filter((at) => at < row.now.length);
+        const ids = new Map<number, string>();
+        const rows = [...itemsOf(first)];
+        for (const at of steps) {
+          await send(first, { type: "apply", id: rows[at].id });
+          ids.set(at, await lastAccepted(ids.values()));
+          row.now[at] = row.to;
+        }
+        if (text !== render(row)) return void problems.push(`${name}：全部は当たらない「${text.split("\n")[0]}」`);
+        for (const at of steps) {
+          const all = text;
+          let panel = await restart();
+          await send(panel, { type: "undoApplied", findingId: ids.get(at)! });
+          const undone = render({ ...row, now: row.now.map((word, index) => (index === at ? row.from : word)) });
+          if (text !== undone) {
+            problems.push(`${name} ${order} ${at + 1}つめを戻す：「${text.split("\n")[0]}」${appliedOf(panel).map((entry) => entry.note ?? "").join()}`);
+            text = all;
+            continue;
+          }
+          panel = await restart();
+          const item = itemsOf(panel).find((candidate) => candidate.status === "pending");
+          if (item) await send(panel, { type: "apply", id: item.id });
+          if (text !== all) problems.push(`${name} ${at + 1}つめをもう一度当てる：「${text.split("\n")[0]}」${item?.statusDetail ?? "並ばない"}`);
+        }
+      });
+    }
+    expect(problems.length, problems.slice(0, 4).join(" ／ ")).toBe(0);
+  });
+});
+
+describe("置き場の書き方", () => {
+  const row = (): Row => ({ from: "よい", to: "良い", between: "、", now: ["よい", "よい", "よい"] });
+
+  test("足すだけで、前の行は1バイトも変えない。指摘の行は増えず、番号も変わらない", async () => {
+    const panel = await detected(row());
+    const before = storedText();
+    const ids = (await new FindingStore(work).load()).map((finding) => finding.id);
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    const after = storedText();
+    expect(after.startsWith(before)).toBe(true);
+    const added = storedLines().slice(before.split("\n").length - 1);
+    // 当てた1件・残りの2件の控えと、採った判断。古い版は知らない種類の行（aim）を読み飛ばす
+    expect(added.map((line) => line.kind)).toEqual(["aim", "aim", "aim", "decision"]);
+    expect((await new FindingStore(work).load()).map((finding) => finding.id)).toEqual(ids);
+  });
+
+  test("開く・読み直す・本文の知らせでは書かない。当てた・戻したときだけ、その行の指摘の数まで増える", async () => {
+    const panel = await detected(row());
+    for (let round = 0; round < 5; round++) {
+      await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+      await send(panel, { type: "undo", id: itemsOf(panel)[0].id });
+    }
+    // 1回につき、控え3行まで＋判断1行
+    expect(storedLines().length).toBeLessThanOrEqual(3 + 10 * 4);
+    const before = storedText();
+    const reopened = await restart();
+    await reopened.noteManuscriptEdited(work, [FILE_PATH]);
+    await restart();
+    expect(storedText()).toBe(before);
+  });
+
+  test("見送った指摘は、隣を当てて起こし直しても見送りのまま", async () => {
+    const panel = await detected(row());
+    const [first, second] = itemsOf(panel);
+    await send(panel, { type: "dismiss", id: second.id });
+    await send(panel, { type: "apply", id: first.id });
+    const reopened = await restart();
+    expect(itemsOf(reopened)).toHaveLength(1);
+    const statuses = (await new FindingStore(work).load()).map((finding) => finding.status);
+    expect(statuses.sort()).toEqual(["accepted", "dismissed", "pending"]);
+  });
+
+  test("編集者の提案を採っても、同じ行のAIの指摘が起こし直したあとに当たる。提案の台帳に足すのは採否だけ", async () => {
+    files.clear();
+    text = `姉ががなった。${TAIL}`;
+    const panel = newPanel();
+    panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c1", line: 1, original: "姉ががなった。", target: "がが", suggestion: "が", reason: "衍字", confidence: "high" }]);
+    await settle();
+    const proposal = { id: "p1", time: "2026-12-01T00:00:00.000Z", proposer: "編集部", file: "本文/003.txt", line: 1, original: "姉が", target: "姉", suggestion: "兄", reason: "", category: "編集部の直し" };
+    await new ProposalStore(work).propose([proposal]);
+    expect(await acceptProposal(work, proposal)).toMatchObject({ ok: true });
+    const ledger = new TextDecoder().decode([...files].find(([name]) => name.endsWith("proposals.jsonl"))![1]);
+    expect(ledger.split("\n").filter(Boolean).map((line) => (JSON.parse(line) as { kind: string }).kind)).toEqual(["proposal", "decision"]);
+    const reopened = await restart();
+    await send(reopened, { type: "apply", id: itemsOf(reopened)[0].id });
+    expect(text).toBe(`兄がなった。${TAIL}`);
+  });
+});

@@ -364,7 +364,7 @@ export function buildFinding(
  * 空行は飛ばす。原稿は段落の間に空行を挟む形なので、隣をそのまま採ると
  * 空文字になり、**どの候補にも合ってしまって絞れない**。
  */
-function neighborOf(text: string, line: number, step: -1 | 1): string {
+export function neighborOf(text: string, line: number, step: -1 | 1): string {
   const lines = text.split(/\r\n|\r|\n/u);
   for (let at = line - 1 + step; at >= 0 && at < lines.length; at += step) {
     if (lines[at].trim().length > 0) return lines[at];

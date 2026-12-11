@@ -299,8 +299,40 @@ export function isIntentionalDecision(
  */
 export const FINDING_FOUND_AGAIN_NOTE = "同じ行の別の語の指摘として、また挙がった";
 
+/**
+ * 製品がその行を書き換えたあとの、指摘の指す所の控え（1.17.3〜。`core/findingAims.ts`）。
+ *
+ * **指摘の行を書き直す代わりに足す。** 読むときに指摘へ重ねる（`resolveFindings`）。番号
+ * （`findingId`）は検知したときのまま——中身から作り直すと、前に残した判断と噛み合わない。
+ *
+ * **古い版はこの種類の行を知らず、読み飛ばす**（`parseFindingLines` が捨てる）。元の指摘の行は
+ * 変えないので、古い版での動きは控えの無いときと同じになる
+ */
+export interface FindingAim {
+  findingId: string;
+  /** 書き換えた時刻。期限には使わない */
+  time: string;
+  /** 書き換えた行（1始まり） */
+  hintLine: number;
+  /** 書き換えたときの前後の行（`Finding.before`・`after`）。同じ文の行がほかにもあるとき、取り違えないため */
+  before: string;
+  after: string;
+  original: string;
+  targetOffset?: number;
+  /** 書き換えた直後の行ぜんたい。`Finding.lineAtDetection` と同じ働き */
+  lineAtDetection?: string;
+  /** 当てた指摘だけが持つ。修正案を入れた位置と、当てた直後の行ぜんたい（［戻す］の手がかり） */
+  applied?: FindingAppliedPlace;
+}
+
+export interface FindingAppliedPlace {
+  at: number;
+  line: string;
+}
+
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
+  | ({ kind: "aim" } & FindingAim)
   | ({ kind: "decision" } & FindingDecision);
 
 /** 指摘と判断を突き合わせた、いまの状態 */
@@ -319,6 +351,8 @@ export interface FindingView extends Finding {
    * 手で組み立てた値には無いことがある（そのときは `decision` だけを見る）。
    */
   decisions?: FindingDecision[];
+  /** 当てた所（`FindingAim.applied`）。**いま「採った」のときだけ意味がある** */
+  applied?: FindingAppliedPlace;
 }
 
 const CATEGORIES: ReadonlySet<string> = new Set<FindingCategory>([
@@ -429,6 +463,8 @@ function toFindingLine(value: unknown): FindingLine | undefined {
     };
   }
 
+  if (record.kind === "aim") return toAimLine(record);
+
   if (record.kind === "decision") {
     const findingId = str(record.findingId);
     const status = record.status;
@@ -446,6 +482,56 @@ function toFindingLine(value: unknown): FindingLine | undefined {
   return undefined;
 }
 
+/** 控えを指摘へ重ねる。**無い欄も消す**（前の位置が残ると、控えの原文と食い違う） */
+export function withAim<T extends Finding>(
+  finding: T,
+  aim: FindingAim
+): T & Pick<FindingView, "applied"> {
+  return {
+    ...finding,
+    hintLine: aim.hintLine,
+    before: aim.before,
+    after: aim.after,
+    original: aim.original,
+    targetOffset: aim.targetOffset,
+    lineAtDetection: aim.lineAtDetection,
+    applied: aim.applied,
+  };
+}
+
+/** 指す所の控え。**形が違えば行ごと捨てる**——控えが無ければ、行の違いで断る側へ倒れる */
+function toAimLine(record: Record<string, unknown>): FindingLine | undefined {
+  const findingId = str(record.findingId);
+  const original = str(record.original);
+  const { hintLine, targetOffset, lineAtDetection, applied } = record;
+  if (!findingId || !original || !isPosition(hintLine)) return undefined;
+  if (targetOffset !== undefined && !isPosition(targetOffset)) return undefined;
+  if (lineAtDetection !== undefined && typeof lineAtDetection !== "string") return undefined;
+  let place: FindingAppliedPlace | undefined;
+  if (applied !== undefined) {
+    if (typeof applied !== "object" || applied === null) return undefined;
+    const { at, line } = applied as Record<string, unknown>;
+    if (!isPosition(at) || typeof line !== "string") return undefined;
+    place = { at, line };
+  }
+  return {
+    kind: "aim",
+    findingId,
+    time: str(record.time),
+    hintLine,
+    before: str(record.before),
+    after: str(record.after),
+    original,
+    ...(targetOffset === undefined ? {} : { targetOffset }),
+    ...(lineAtDetection === undefined ? {} : { lineAtDetection }),
+    ...(place ? { applied: place } : {}),
+  };
+}
+
+function isPosition(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
 /**
  * 指摘と判断を突き合わせる。
  *
@@ -453,7 +539,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
  * 追記だけの作りなので、時刻の新しいほうを見る。
  */
 export function resolveFindings(lines: FindingLine[]): FindingView[] {
-  const findings = new Map<string, Finding>();
+  const findings = new Map<string, Finding & Pick<FindingView, "applied">>();
   const history = new Map<string, FindingDecision[]>();
 
   for (const line of lines) {
@@ -465,6 +551,13 @@ export function resolveFindings(lines: FindingLine[]): FindingView[] {
         本文が新しいほうが、探し直しの手がかりとして確かである。
       */
       findings.set(line.id, line);
+      continue;
+    }
+    if (line.kind === "aim") {
+      // 先に書かれた指摘へ重ねる。そのあとにまた検知した行があれば、そちらが勝つ（上の `set`）
+      const finding = findings.get(line.findingId);
+      if (!finding) continue;
+      findings.set(line.findingId, withAim(finding, line));
       continue;
     }
     const { kind: _kind, ...decisionOnly } = line;
@@ -501,7 +594,7 @@ export function latestFindingDecisions(
 ): Map<string, FindingDecision> {
   const decisions = new Map<string, FindingDecision>();
   for (const line of lines) {
-    if (line.kind === "finding") continue;
+    if (line.kind !== "decision") continue;
     const existing = decisions.get(line.findingId);
     /*
       **同じ時刻なら、後から書かれた行が勝つ。** 時刻はミリ秒までしか無く、
@@ -591,6 +684,8 @@ export function expiredFindingIds(
   const doomed = new Set<string>();
   const alive = new Set<string>();
   for (const line of lines) {
+    // 指す所の控えは、製品が隣を直しただけで増える。作者が見た印ではないので期限を延ばさない
+    if (line.kind === "aim") continue;
     if (line.kind !== "finding") {
       if (!isFindingExpired(line.time, retentionDays, now)) {
         alive.add(line.findingId);

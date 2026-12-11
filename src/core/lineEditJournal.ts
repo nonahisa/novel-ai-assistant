@@ -410,6 +410,8 @@ export function storedAimIsSure(
     {
       original: finding.original,
       target: finding.target,
+      // 行を持つ記録は、その行のほかでは当たらない（当てた直しを写した控えは、検知し直した窓とは違う形になる）
+      lineAtDetection: finding.lineAtDetection,
       suggestion: finding.suggestion,
       label: finding.label,
       note: finding.message,

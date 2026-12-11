@@ -10,6 +10,7 @@ import {
 } from "../core/findingPanelState";
 import { runSerialized } from "../core/ledgerQueue";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
+import { aimsAfterLineEdit, type StoredLineEdit } from "../core/findingAims";
 import {
   FINDINGS_FILE_NAME,
   FINDING_FOUND_AGAIN_NOTE,
@@ -20,6 +21,7 @@ import {
   parseFindingLines,
   resolveFindings,
   type Finding,
+  type FindingAim,
   type FindingDecision,
   type FindingLine,
   type FindingView,
@@ -93,6 +95,18 @@ export class FindingStore {
     await this.appendLines(
       decisions.map((decision) => ({ kind: "decision" as const, ...decision }))
     );
+  }
+
+  /**
+   * 製品が本文の1行を書き換えたことを、その行を指す指摘に控える（`core/findingAims.ts`）。
+   * 指摘の行は書き換えず、控えの行を足す。足すものが無ければ何も書かない
+   */
+  async noteLineEdit(change: StoredLineEdit): Promise<void> {
+    await runSerialized(this.filePath, async () => {
+      const aims: FindingAim[] = aimsAfterLineEdit(resolveFindings(await this.loadLines()), change);
+      if (aims.length === 0) return;
+      await this.appendLinesNow(aims.map((aim) => ({ kind: "aim" as const, ...aim })));
+    });
   }
 
   /**
@@ -229,7 +243,7 @@ export class FindingStore {
         : !doomed.has(line.findingId)
     );
     if (kept.length === lines.length) return 0;
-    await this.rewrite(kept);
+    await this.rewrite(kept.filter(isLatestAim));
     return doomed.size;
   }
 
@@ -302,6 +316,14 @@ export class FindingStore {
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }
+}
+
+/** 指す所の控えは、読むときに最後の1つだけが効く。書き直すついでに前のものを外す */
+function isLatestAim(line: FindingLine, at: number, lines: readonly FindingLine[]): boolean {
+  if (line.kind !== "aim") return true;
+  return !lines.some(
+    (later, index) => index > at && later.kind === "aim" && later.findingId === line.findingId
+  );
 }
 
 /** 置き場に書く1行。位置の欄のある指摘は、古い版が別の語へ当てない形にする（`toStoredTarget`） */
