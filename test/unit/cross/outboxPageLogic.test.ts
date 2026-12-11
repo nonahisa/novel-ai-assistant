@@ -6,7 +6,12 @@ import vm from "node:vm";
 import { findingPanelStateOf } from "../../../src/core/findingPanelState";
 import { outboxContextOf } from "../../../src/core/outboxContext";
 import { buildInboxResult, inboxResultName, isPendingInboxPath, parseInboxFile } from "../../../src/core/outboxInbox";
-import { BODY_CHANGED_REASON } from "../../../src/core/outboxImport";
+import {
+  BODY_CHANGED_REASON,
+  importOutboxRecords,
+  jsonLinesAddition,
+  type OutboxImportIo,
+} from "../../../src/core/outboxImport";
 import { parseFindingLines, resolveFindings } from "../../../src/models/finding";
 import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { outboxPack } from "../../../src/mcp/tools/outbox";
@@ -369,5 +374,101 @@ describe("作品の並べ方と受け取り箱", () => {
       { id: "b", writer: "u_1", kind: "verdict", verdict: "reject", findingId: "f1" },
       { id: "c", writer: "u_1", kind: "edit", findingId: "f1", original: "前", text: "後" },
     ]);
+  });
+});
+
+describe("製品が当てた行の、残りの指摘（書き換えの控え。設計書6.8.9）", () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(nodePath.join(os.tmpdir(), "outbox-page-"));
+    fs.mkdirSync(nodePath.join(root, "本文"));
+    fs.mkdirSync(nodePath.join(root, ".aiwriter"));
+  });
+  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+
+  const STORE = ".aiwriter/findings.jsonl";
+  let records = 0;
+  const at = (relative: string): string => nodePath.join(root, relative);
+  const readText = (relative: string): string => fs.readFileSync(at(relative), "utf8");
+  /** 取り込みの［直す］（拡張機能・MCP と同じ関数）で1件当てる */
+  async function fix(id: string): Promise<string> {
+    const io: OutboxImportIo = {
+      readText: async (relative) => (fs.existsSync(at(relative)) ? readText(relative) : undefined),
+      listBodyFiles: async () => [FILE],
+      readBytes: async (relative) => fs.readFileSync(at(relative)),
+      writeBody: async (relative, text) => {
+        fs.writeFileSync(at(relative), text, "utf8");
+        return { ok: true };
+      },
+      appendJsonLines: async (relative, values) => {
+        if (values.length === 0) return;
+        fs.mkdirSync(nodePath.dirname(at(relative)), { recursive: true });
+        const existing = fs.existsSync(at(relative)) ? fs.readFileSync(at(relative)) : new Uint8Array();
+        fs.appendFileSync(at(relative), jsonLinesAddition(existing, values), "utf8");
+      },
+    };
+    const record = { id: `r${(records += 1)}`, writer: "w", kind: "verdict" as const, findingId: id, verdict: "fix" as const };
+    const { results } = await importOutboxRecords(io, { isOwner: () => true, records: [record] });
+    return results[0].status;
+  }
+  /** 並んだ1件の「何行目の・何字目の語か」。塗る所を決められないものは -1 */
+  const placeOf = (item: Record<string, unknown>) => {
+    const lineText = readText(FILE).split("\n")[(item.line as number) - 1];
+    const aim = page.aimOf(item);
+    return { id: item.id, line: item.line, canFix: item.canFix, at: aim.at < 0 ? -1 : lineText.indexOf(item.original as string) + aim.at };
+  };
+  const both = () => ({
+    page: page.pendingFindings(readText(STORE), { [FILE]: readText(FILE) }, 3, new Date()).map(placeOf),
+    pack: outboxPack({ folder: root }).findings.map((item) => placeOf(item as unknown as Record<string, unknown>)),
+  });
+
+  /** 語が並ぶ行を作り、検知と同じ形（1つめは窓と行、2つめからは行ぜんたいと位置）の指摘を置く */
+  function seed(words: number, between: string, from: string, to: string): string[] {
+    const lineText = `彼は${Array(words).fill(from).join(between)}夜だ。`;
+    fs.writeFileSync(at(FILE), `前の行。\n${lineText}\n後の行。\n`, "utf8");
+    const time = new Date(Date.now() - 1000).toISOString();
+    const common = { time, suggestion: to, hintLine: 2, before: "前の行。", after: "後の行。", label: "表記ゆれ", category: "notation" };
+    const ids = Array.from({ length: words }, (_, index) => `w${index}`);
+    const rows = ids.map((id, index) => {
+      const offset = 2 + index * (from.length + between.length);
+      return index === 0
+        ? line({ ...common, id, original: from, target: from, ...(words > 1 ? { lineAtDetection: lineText } : {}) })
+        : line({ ...common, id, original: lineText, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset, target: from } });
+    });
+    fs.writeFileSync(at(STORE), `${rows.join("\n")}\n`, "utf8");
+    return ids;
+  }
+
+  it("1つ当てても、残りはページに並ぶ。パソコンから送る道と、行も直す語の位置も揃う", async () => {
+    const problems: string[] = [];
+    let compared = 0;
+    for (const [from, to] of [["よい", "良い"], ["アリア", "アリアスタ"], ["アリアスタ", "ミナ"], ["…", "……"]]) {
+      for (const between of ["、", "。", "と言い、"]) {
+        for (const order of [[0], [1], [2], [0, 1], [2, 0], [1, 2]]) {
+          seed(3, between, from, to);
+          const now = [from, from, from];
+          for (const [step, index] of order.entries()) {
+            const name = `${from}→${to}「${between}」${order} ${step + 1}手め`;
+            if ((await fix(`w${index}`)) !== "imported") problems.push(`${name}：当たらない`);
+            now[index] = to;
+            // 作者が上に行を足しても、行は文で見分ける
+            if (step === 0 && index === 1) fs.writeFileSync(at(FILE), `足した行。\n${readText(FILE)}`, "utf8");
+            const lineNumber = readText(FILE).split("\n").findIndex((text) => text.startsWith("彼は")) + 1;
+            const expected = now.flatMap((word, place) =>
+              word === from
+                ? [{ id: `w${place}`, line: lineNumber, canFix: true, at: 2 + now.slice(0, place).join("").length + place * between.length }]
+                : []
+            );
+            const seen = both();
+            compared += 1;
+            const sorted = (list: ReturnType<typeof placeOf>[]) => [...list].sort((a, b) => String(a.id).localeCompare(String(b.id)));
+            if (JSON.stringify(sorted(seen.page)) !== JSON.stringify(expected)) problems.push(`${name}：ページ ${JSON.stringify(seen.page)} 期待 ${JSON.stringify(expected)}`);
+            if (JSON.stringify(sorted(seen.pack)) !== JSON.stringify(expected)) problems.push(`${name}：送る道 ${JSON.stringify(seen.pack)}`);
+          }
+        }
+      }
+    }
+    expect(problems.length, `${compared}回比べて：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
+    expect(compared).toBeGreaterThan(100);
   });
 });

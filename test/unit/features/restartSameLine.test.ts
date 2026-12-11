@@ -365,3 +365,73 @@ describe("置き場の書き方", () => {
     expect(text).toBe(`兄がなった。${TAIL}`);
   });
 });
+
+describe("書き換えの控えの形（1回に1行）と、行の見分け方", () => {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const appliedIds = (panel: ProposalPanel): string[] => ((panel as any).applied[0]?.rows ?? []).map((row: { finding: { id: string } }) => row.finding.id);
+  const typo = (line: number, original: string) => ({
+    filePath: FILE_PATH, chunkHash: "c2", line, original, target: "わ", suggestion: "は", reason: "助詞", confidence: "high" as const,
+  });
+  /** 表記ゆれ1件（よい→良い）を検知したパネル */
+  async function opened(body: string): Promise<ProposalPanel> {
+    files.clear();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (sessionLineEdits as any).entries.length = 0;
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, [{ from: "よい", to: "良い", kind: "full", enabled: true }]), NOTATION);
+    await settle();
+    return panel;
+  }
+
+  test.each([false, true])("当てた行の上に足した行へ別の指摘を当てても、［戻す］は足した行を戻さない（起こし直し：%s）", async (restarted) => {
+    let panel = await opened("前の行。\nそれでよい。\n後の行。");
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    const id = await lastAccepted([]);
+    text = "前の行。\n彼わ良い。\nそれで良い。\n後の行。";
+    await panel.noteManuscriptEdited(work, [FILE_PATH]);
+    if (restarted) panel = await restart();
+    panel.showResults(work, [typo(2, "彼わ良い。")], "誤字脱字");
+    await settle();
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("前の行。\n彼は良い。\nそれで良い。\n後の行。");
+
+    if (!restarted) {
+      await send(panel, { type: "selectCategory", category: NOTATION });
+      const row = itemsOf(panel).find((item) => item.status === "applied");
+      if (row) await send(panel, { type: "undo", id: row.id });
+      // 起動のあいだの行は行番号しか持たないので、断るだけでよい
+      expect(text).toBe("前の行。\n彼は良い。\nそれで良い。\n後の行。");
+    }
+    // 置き場の控えにも誤りが残っていない：起こし直せば、当てた行だけが戻る
+    const reopened = await restart();
+    expect(appliedIds(reopened)).toContain(id);
+    await send(reopened, { type: "undoApplied", findingId: id });
+    expect(text).toBe("前の行。\n彼は良い。\nそれでよい。\n後の行。");
+  });
+
+  test("同じ行の残りは、作者が上に行を足しても、起こし直したあとに当たる", async () => {
+    const panel = await opened("前の行。\nよい、よい、よい\n後の行。");
+    await send(panel, { type: "apply", id: itemsOf(panel)[1].id });
+    text = `足した行。\n${text}`;
+    let reopened = await restart();
+    await send(reopened, { type: "apply", id: itemsOf(reopened).filter((item) => item.status === "pending")[1].id });
+    expect(text).toBe("足した行。\n前の行。\nよい、良い、良い\n後の行。");
+    reopened = await restart();
+    await send(reopened, { type: "apply", id: itemsOf(reopened)[0].id });
+    expect(text).toBe("足した行。\n前の行。\n良い、良い、良い\n後の行。");
+  });
+
+  test("書き換え1回につき、足す控えは1行だけ（1行に60個並んでいても）", async () => {
+    const count = 60;
+    const panel = await opened(`前の行。\n${Array.from({ length: count }, (_, at) => `彼は${String.fromCharCode(0x3042 + at)}よいと言った、`).join("")}\n後の行。`);
+    const before = storedText().length;
+    for (const item of [...itemsOf(panel)]) await send(panel, { type: "apply", id: item.id });
+    expect(text).not.toContain("よい");
+    const notes = storedLines().filter((line) => line.kind !== "finding" && line.kind !== "decision");
+    expect(notes).toHaveLength(count);
+    // 控えは行の全文を1つずつ持つだけ。指摘の数を掛けた大きさにならない
+    const lineLength = text.split("\n")[1].length;
+    expect(storedText().length - before).toBeLessThan(count * (lineLength + 500));
+  });
+});
