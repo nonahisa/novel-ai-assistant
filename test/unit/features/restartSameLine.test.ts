@@ -739,10 +739,10 @@ describe("起こし直したあとの一覧と［戻す］の欄（ほかの行�
     await send(panel, { type: "apply", id: itemsOf(panel)[1].id });
     const id = await lastAccepted([]);
     const reopened = await restart();
-    await send(reopened, { type: "apply", id: pendingOf(reopened)[0].id });
-    expect(text.split("\n")[1]).toBe("良い、良い、よい");
+    for (const item of pendingOf(reopened)) await send(reopened, { type: "apply", id: item.id });
+    expect(text.split("\n")[1]).toBe("良い、良い、良い");
     await send(reopened, { type: "undoApplied", findingId: id });
-    expect(text.split("\n")[1]).toBe("良い、よい、よい");
+    expect(text.split("\n")[1]).toBe("良い、よい、良い");
   });
 
   test("重なって写せなかった指摘は、起こし直しても並び、押すと「重なる」と断る", async () => {

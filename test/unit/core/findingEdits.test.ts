@@ -494,6 +494,8 @@ describe("同じ文の行を見分ける（lineAmongTwins）", () => {
   it("どちらの行にも同じだけ合う・どこにも合わない・手がかりが無いときは決めない", () => {
     expect([tell("中。", "中。", 2), tell("無い。", "無い。", 2), tell("", "", 2)]).toEqual([undefined, undefined, undefined]);
     expect(lineAmongTwins("同じ。\n空", "同じ。", { before: "", after: "", hintLine: 9 })).toBe(1);
+    // 手がかりが無いのを、話の頭の行と読まない
+    expect(lineAmongTwins("同じ。\n中。\n同じ。\n後。", "同じ。", { before: "", after: "", hintLine: 9 })).toBeUndefined();
   });
 });
 
