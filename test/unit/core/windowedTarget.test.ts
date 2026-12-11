@@ -228,3 +228,32 @@ describe("置き場から並べるとき（locateFindingsCarrying）", () => {
     expect(hit("え…あ…う……", row)).toBe(1);
   });
 });
+
+/*
+  1.17.1 の編集者が、置き場から開き直した行を送ると、理由が分類名の「誤字脱字」だけで届く。
+  コードの検査かAIの指摘かが分からないので、どの検査でも作り直せない形は採らない
+*/
+describe("理由が分類名だけの提案", () => {
+  const line = "え……あ…";
+  const row: Row = { original: line, target: "…", suggestion: "……" };
+
+  it("後ろの「…」の古い記録は採らない（採ると前の「……」が「………」に崩れる）", () => {
+    expect(hit(line, row)).toBe(1);
+    expect(sure(row, "誤字脱字", "誤字脱字", [line])).toBe(false);
+  });
+
+  it("文章作法・仮名の検査で同じ記録ができるものは、今までどおり採る", () => {
+    for (const text of ["え…あ……", "え…", "もろちんだ"]) {
+      const made = [...checkWritingStyle(chunk(text)), ...checkKanaSwaps(chunk(text))].filter(
+        (issue) => issue.targetOffset === undefined
+      );
+      expect(made.length, text).toBeGreaterThan(0);
+      for (const issue of made) expect(sure(issue, "誤字脱字", "誤字脱字", [text]), text).toBe(true);
+    }
+  });
+
+  it("語が1つだけのAIの指摘は、今までどおり採る", () => {
+    const ai: Row = { original: "学校え行った", target: "え", suggestion: "へ" };
+    expect(sure(ai, "誤字脱字", "誤字脱字", ["私は学校え行った。"])).toBe(true);
+  });
+});

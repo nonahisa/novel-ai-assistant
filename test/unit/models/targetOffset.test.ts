@@ -152,6 +152,8 @@ describe("この行の何番目か・まだ残っているか", () => {
 
   it("記号の連なりは1本を1つと数える", () => {
     expect(describeTargetOrdinal({ original: "え…あ……う…", target: "…", targetOffset: 6 })).toBe("（この行の2つめ）");
+    // 続けて並ぶ語は、重ねずに数える（「ああああ」の「ああ」は2つ）
+    expect(describeTargetOrdinal({ original: "ああああ", target: "ああ", targetOffset: 2 })).toBe("（この行の2つめ）");
     expect(wordRemains("え……あ……", "…")).toBe(false);
     expect(wordRemains("え……あ…", "…")).toBe(true);
   });

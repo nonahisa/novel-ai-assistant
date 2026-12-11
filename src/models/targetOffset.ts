@@ -137,7 +137,10 @@ function wordStarts(line: string, target: string): number[] {
       .map((match) => match.index);
   }
   const found: number[] = [];
-  for (let at = line.indexOf(target); at !== -1; at = line.indexOf(target, at + 1)) found.push(at);
+  // 重ねて数えない（「ああああ」の「ああ」は2つ）
+  for (let at = line.indexOf(target); at !== -1; at = line.indexOf(target, at + target.length)) {
+    found.push(at);
+  }
   return found;
 }
 

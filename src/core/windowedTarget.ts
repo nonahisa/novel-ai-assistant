@@ -27,19 +27,23 @@ import { checkWritingStyle } from "./writingStyleCheck";
 /** コードが窓を組む指摘だけの話。AIの指摘は、AIの渡した原文のまま（ここでは見ない） */
 type WindowKind = "word" | "style" | "kana" | "misread";
 
+const TYPO_LABEL = "誤字脱字";
 const KANA_SWAP_REASON = /^入力ミス：「[^」]+」の仮名が入れ替わっているようです/u;
 
 /**
  * @param label 置き場の指摘の分類名（`Finding.label`）か、提案の分類（`Proposal.category`）
  * @param note 置き場の指摘の説明（`message`）か、提案の理由（`reason`）。どちらも検知の理由で始まる
  */
-function windowKindOf(label: string, note: string): WindowKind | undefined {
-  if (label === "表記ゆれ" || label === "名前の付け替え") return "word";
-  if (label === MISREAD_FINDING_LABEL) return "misread";
-  if (label !== "誤字脱字") return undefined;
+function windowKindsOf(label: string, note: string): readonly WindowKind[] {
+  if (label === "表記ゆれ" || label === "名前の付け替え") return ["word"];
+  if (label === MISREAD_FINDING_LABEL) return ["misread"];
+  if (label !== TYPO_LABEL) return [];
   // 誤字脱字の分類には、AIの指摘とコードの検査が混ざっている。コードの検査は理由の文が決まっている
-  if (note.startsWith("文章作法：")) return "style";
-  return KANA_SWAP_REASON.test(note) ? "kana" : undefined;
+  if (note.startsWith("文章作法：")) return ["style"];
+  if (KANA_SWAP_REASON.test(note)) return ["kana"];
+  // 1.17.1 までの編集者が置き場から開き直して送った提案は、理由が分類名だけで届く。
+  // どの検査のものか分からないので、どちらかで同じ記録ができるものだけを通す
+  return note.trim() === TYPO_LABEL ? ["style", "kana"] : [];
 }
 
 export interface WindowedRecord extends TargetInOriginal {
@@ -57,8 +61,8 @@ export interface WindowedRecord extends TargetInOriginal {
  */
 export function pointsAtFirstTarget(record: WindowedRecord, lines: readonly string[]): boolean {
   if (record.targetOffset !== undefined) return true;
-  const kind = windowKindOf(record.label, record.note);
-  if (!kind || record.suggestion === "") return true;
+  const kinds = windowKindsOf(record.label, record.note);
+  if (kinds.length === 0 || record.suggestion === "") return true;
   const inOriginal = targetOffsetIn(record);
   if (inOriginal === -1) return true; // 当てる側が「直す語が無い」で断る
   const holding = [...new Set(lines)].filter((line) => line.includes(record.original));
@@ -71,7 +75,9 @@ export function pointsAtFirstTarget(record: WindowedRecord, lines: readonly stri
     if (!twice) return true;
   }
   return holding.some((line) =>
-    remade(kind, record, line, line.indexOf(record.original) + inOriginal)
+    kinds.some((kind) =>
+      remade(kind, record, line, line.indexOf(record.original) + inOriginal)
+    )
   );
 }
 

@@ -5082,6 +5082,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       // **編集部からの提案には出さない。** あちらは承認・却下という別の
       // 片付け方を持っており、結果を提案の側へ書き戻す必要もある
       if (item.proposalId) return;
+      if (item.targetOffset === -1) {
+        // 断りの文を本文の語としてAIへ送らない
+        void vscode.window.showWarningMessage(
+          "どの語を指すか決められない指摘なので、再チェックできません。もう一度検知してください。"
+        );
+        return;
+      }
       await this.runRecheck(
         item,
         {
@@ -5350,7 +5357,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (!item || !this.work) return;
     const work = this.work;
 
-    const problem = validateKeepWord(item.target);
+    // どの語か決められない行の `target` は、本文の語でなく断りの文のことがある
+    const problem =
+      item.targetOffset === -1
+        ? "どの語を指すか決められない指摘なので、直さない語に登録できません。もう一度検知してください。"
+        : validateKeepWord(item.target);
     if (problem) {
       void vscode.window.showWarningMessage(problem);
       return;
@@ -5465,7 +5476,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           target: item.target,
           ...(item.targetOffset === undefined ? {} : { targetOffset: item.targetOffset }),
           suggestion: item.suggestion,
-          reason: item.reason,
+          /*
+            置き場から開き直した行の理由は分類名だけで、検知の理由は detail にある。
+            作者に「誤字脱字」としか届かないと、何を直すのか分からず、どの検査の指摘かも
+            見分けられない（core/windowedTarget.ts）
+          */
+          reason: item.reason === this.category && item.detail ? item.detail : item.reason,
           category: this.category,
           ...saved,
         },
