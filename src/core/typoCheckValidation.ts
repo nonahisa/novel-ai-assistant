@@ -74,6 +74,11 @@ export interface AcceptedTypoIssue {
   line: number;
   original: string;
   target: string;
+  /**
+   * 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`）。
+   * 表記ゆれと名前の付け替えだけが付ける（AIの指摘には無い）
+   */
+  targetOffset?: number;
   suggestion: string;
   reason: string;
   confidence: "high" | "medium" | "low";

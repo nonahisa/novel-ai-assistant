@@ -96,7 +96,7 @@ export function handProposalCategory(kind: HandProposalKind): string {
  */
 export function matchesSavedText(
   savedText: string,
-  proposal: Pick<Proposal, "line" | "original" | "target">,
+  proposal: Pick<Proposal, "line" | "original" | "target" | "targetOffset">,
   selection: { start: number; empty: boolean }
 ): boolean {
   const located = locateProposal(savedText, proposal);

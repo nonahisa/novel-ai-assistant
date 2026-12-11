@@ -38,8 +38,16 @@ export function isFixedInText(
   // ［当てる］と同じ照らし（`applyFindingToText` が `originalMissing` を返すかと同じ判定）
   if (findingOriginalLine(lines, row) !== undefined) return false;
   return (
+    // 位置の欄のある指摘は、行が書き換わっても直す語が残っていれば「直した」にしない（`changed`）
     locateFinding(
-      { hintLine: row.line, original: row.original, before: "", after: "" },
+      {
+        hintLine: row.line,
+        original: row.original,
+        target: row.target,
+        targetOffset: row.targetOffset,
+        before: "",
+        after: "",
+      },
       text
     ).status === "lost"
   );

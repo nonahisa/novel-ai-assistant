@@ -1,3 +1,4 @@
+import { toStoredTarget } from "../models/targetOffset";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
@@ -236,7 +237,7 @@ export class FindingStore {
     const text =
       lines.length === 0
         ? ""
-        : lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
+        : lines.map(storedLineOf).join("\n") + "\n";
     await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
     notifyWorkRecordWritten(this.filePath);
   }
@@ -244,7 +245,7 @@ export class FindingStore {
   private async appendLines(lines: readonly FindingLine[]): Promise<void> {
     if (lines.length === 0) return;
     const target = this.filePath;
-    const text = lines.map((line) => JSON.stringify(line)).join("\n") + "\n";
+    const text = lines.map(storedLineOf).join("\n") + "\n";
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
     let existing: Uint8Array;
@@ -261,6 +262,11 @@ export class FindingStore {
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }
+}
+
+/** 置き場に書く1行。位置の欄のある指摘は、古い版が別の語へ当てない形にする（`toStoredTarget`） */
+function storedLineOf(line: FindingLine): string {
+  return JSON.stringify(line.kind === "finding" ? toStoredTarget(line) : line);
 }
 
 /**

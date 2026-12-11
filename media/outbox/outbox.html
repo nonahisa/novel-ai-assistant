@@ -622,6 +622,28 @@ var OutboxLogic = (function () {
   function str(value) { return typeof value === "string" ? value : ""; }
   function chars(text) { return Array.from(text); }
 
+  /*
+    ── models/targetOffset.ts ──
+    同じ語が並ぶ行の指摘は、target に断りの文が入り、本当の語と位置は targetAt に入っている
+  */
+  function targetAtOf(value) {
+    if (typeof value !== "object" || value === null) return undefined;
+    if (typeof value.target !== "string" || !value.target) return undefined;
+    if (typeof value.offset !== "number" || value.offset < 0 || Math.floor(value.offset) !== value.offset) return undefined;
+    return { offset: value.offset, target: value.target };
+  }
+  // 直す語と、原文の中の位置。決められなければ at は -1
+  function aimOf(f) {
+    var original = str(f.original);
+    var found = targetAtOf(f.targetAt);
+    if (found) {
+      var fits = original.slice(found.offset, found.offset + found.target.length) === found.target;
+      return { target: found.target, at: fits ? found.offset : -1 };
+    }
+    var target = str(f.target);
+    return { target: target, at: target ? original.indexOf(target) : -1 };
+  }
+
   /* ── models/finding.ts ── */
   function toLine(value) {
     if (typeof value !== "object" || value === null) return null;
@@ -644,6 +666,7 @@ var OutboxLogic = (function () {
         hintLine: typeof value.hintLine === "number" ? value.hintLine : 0,
         original: original,
         target: str(value.target),
+        targetAt: targetAtOf(value.targetAt),
         suggestion: str(value.suggestion),
         before: str(value.before),
         after: str(value.after),
@@ -789,6 +812,8 @@ var OutboxLogic = (function () {
     if (text === undefined) return { state: "unchecked", line: hint };
     var found = relocateQuote(text, finding.original, finding.hintLine, finding.before, finding.after);
     if (found === undefined) return { state: "stale", line: hint };
+    // 同じ語が並ぶ行の指摘は、原文が行ぜんたい。行が少しでも変わっていれば、直しても取り込みで断る
+    if (finding.targetAt && text.split("\n").indexOf(finding.original) < 0) return { state: "stale", line: hint };
     return { state: "pending", line: found };
   }
 
@@ -882,7 +907,7 @@ var OutboxLogic = (function () {
       var st = panelStateOf(view, text, retentionDays, now);
       if (st.state !== "pending") return;
       var restore = restoreOf(view);
-      items.push({
+      var item = {
         id: view.id,
         file: view.file,
         line: st.line,
@@ -894,7 +919,9 @@ var OutboxLogic = (function () {
         canFix: !!restore && restore.shape === "item" && view.suggestion !== "",
         originalClipped: false,
         context: contextOf(text, st.line, view)
-      });
+      };
+      if (view.targetAt) item.targetAt = view.targetAt;
+      items.push(item);
     });
     return items.sort(function (a, b) {
       return a.file < b.file ? -1 : a.file > b.file ? 1 : a.line - b.line;
@@ -960,6 +987,7 @@ var OutboxLogic = (function () {
     resultFileName: resultFileName,
     parseResultFile: parseResultFile,
     recordStage: recordStage,
+    aimOf: aimOf,
     parseFindingLines: parseFindingLines,
     resolveFindings: resolveFindings,
     panelStateOf: panelStateOf,
@@ -1525,11 +1553,13 @@ var OutboxLogic = (function () {
 
   function diffOf(f) {
     var original = plainOf(f.original);
-    var target = plainOf(f.target);
+    var aim = OutboxLogic.aimOf(f);
+    var target = plainOf(aim.target);
     var suggestion = plainOf(f.suggestion);
     if (!suggestion || !target) return null;
-    var at = original.indexOf(target);
-    if (at < 0) return null;
+    // 位置のある指摘は、記法を外した字数で数え直す。無い指摘は今までどおり最初に出る語
+    var at = f.targetAt ? (aim.at < 0 ? -1 : plainOf(str(f.original).slice(0, aim.at)).length) : original.indexOf(target);
+    if (at < 0 || original.slice(at, at + target.length) !== target) return null;
     var after = original.slice(0, at) + suggestion + original.slice(at + target.length);
     var ops = charDiff(original, after);
     var changed = 0;
@@ -1562,8 +1592,9 @@ var OutboxLogic = (function () {
   function quoteNode(f) {
     var node = el("div", "quote");
     var original = str(f.original);
-    var target = str(f.target);
-    var at = target ? original.indexOf(target) : -1;
+    var aim = OutboxLogic.aimOf(f);
+    var target = aim.target;
+    var at = aim.at;
     if (at < 0) return appendMarked(node, original);
     appendMarked(node, original.slice(0, at));
     node.appendChild(appendMarked(el("mark", ""), target));
@@ -1754,7 +1785,7 @@ var OutboxLogic = (function () {
       "資料",
       "話：" + (heading || "（不明）"),
       "原文：" + str(f.original),
-      "指摘の対象：" + (str(f.target) || "（なし）"),
+      "指摘の対象：" + (OutboxLogic.aimOf(f).target || "（なし）"),
       "修正案：" + (str(f.suggestion) || "（なし）"),
       "理由：" + (str(f.message) || "（なし）")
     ].join("\n");

@@ -1,6 +1,6 @@
 import { findNameOccurrences } from "./nameOccurrences";
 import { NAME_PART_SEPARATOR } from "./termIndex";
-import { buildUniqueContext } from "./uniqueContext";
+import { uniqueTargetOf } from "./uniqueContext";
 import { pruneAliasReadings } from "../models/aliasReading";
 
 /**
@@ -140,6 +140,8 @@ export interface RenamePlanItem {
   original: string;
   /** 置き換える語（`target`） */
   target: string;
+  /** 文脈の中で、置き換える語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`） */
+  targetOffset?: number;
   /** 置き換え後（`suggestion`） */
   suggestion: string;
   reason: string;
@@ -179,11 +181,7 @@ export function planTextReplacements(
     return [
       {
         line: occurrence.line,
-        original: buildUniqueContext(
-          lineText,
-          occurrence.column,
-          occurrence.name.length
-        ),
+        ...uniqueTargetOf(lineText, occurrence.column, occurrence.name.length),
         target: occurrence.name,
         suggestion: to,
         reason: `名前の付け替え：${occurrence.name} → ${to}`,
