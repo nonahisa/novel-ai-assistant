@@ -186,7 +186,14 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
     expect(applied).toBeGreaterThan(refused);
   });
 
-  it("置き場の原文のまま、控えからたどって当てる（校正・メモパネルの［直す］・取り込み）", () => {
+  it.each([
+    ["上から順", (list: number[]) => list],
+    ["下から順", (list: number[]) => [...list].reverse()],
+    ["1つ飛ばしてから残り", (list: number[]) => [
+      ...list.filter((_, index) => index % 2 === 1),
+      ...list.filter((_, index) => index % 2 === 0),
+    ]],
+  ])("置き場の原文のまま、控えからたどって%sに当てる（校正・メモパネルの［直す］・取り込み）", (_name, order) => {
     const FILE = "本文/001.txt";
     const TIME = "2026-12-11T00:00:00.000Z";
     const wrong: string[] = [];
@@ -198,7 +205,7 @@ describe("同じ行の複数の出現を続けて当てる（総当たり）", (
           const journal = new LineEditJournal();
           const done = new Set<number>();
           let current = line;
-          for (const at of occurrences) {
+          for (const at of order(occurrences)) {
             const stored = findingAt(line, at, word, suggestion);
             let finding: FindingReplacement = stored;
             const present = current.includes(stored.original);
