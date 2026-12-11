@@ -3169,7 +3169,7 @@ export class ManuscriptEditorProvider
           便で当てた字の「保存されていない」はもう分からないので忘れる——覚えたままだと、
           取り消して保存済みの本文へ戻した文書を「打った字が入っていません」と言う
         */
-        if (!selfEditing && event.contentChanges.length > 0) unsavedDiffApplied = false;
+        if (!selfEditing && event.contentChanges.length > 0) editNotTaken = false;
         /*
           **取り消し・やり直しは、外からの書き換えと分ける**（設計書6.25.8）。
           戻した箇所の**うしろの端**へカーソルを置く（ふつうのエディタと同じ）。
@@ -3339,15 +3339,21 @@ export class ManuscriptEditorProvider
      */
     const appliedTracker = createAppliedTracker();
     /**
-     * 差のある便を当ててから、まだ保存されていないか（保存されたら下ろす）。
-     * 読み取り専用の原稿では、当てても未保存にならず保存もされないので、
-     * ［保存］が「保存しました」と言わないためにこれを見る
+     * 差のある便を当てたのに、文書が未保存にならなかったか（読み取り専用の原稿。
+     * 保存されるか、便の外で文書が変わったら下ろす）。保存もされないので、
+     * ［保存］が「保存しました」と言わないためにこれを見る。**ふつうに入った便では
+     * 立てない**——書き終わりの知らせで未保存の印だけが下りた原稿（2026-12-11）を、
+     * 読み取り専用と取り違える
      * （core/manuscriptSave.ts の appliedButNeverSaved。2026-10-15）
      */
-    let unsavedDiffApplied = false;
+    let editNotTaken = false;
+    /** この原稿が書き終わった回数（［保存］が、走っている本体の保存の終わりを待つのに使う） */
+    let savedCount = 0;
     subscriptions.push(
       vscode.workspace.onDidSaveTextDocument((saved) => {
-        if (saved.uri.toString() === document.uri.toString()) unsavedDiffApplied = false;
+        if (saved.uri.toString() !== document.uri.toString()) return;
+        editNotTaken = false;
+        savedCount += 1;
       })
     );
     /**
@@ -3462,8 +3468,8 @@ export class ManuscriptEditorProvider
         ——ファイルには入っていないのに。保存されないまま未保存でもない間は、
         差の無い便も「入らなかった」で返す（2026-10-15）
       */
-      if (result === "noop" && unsavedDiffApplied && !document.isDirty) result = "ignored";
-      if (result === "applied" || result === "ignored") unsavedDiffApplied = true;
+      if (result === "noop" && editNotTaken && !document.isDirty) result = "ignored";
+      if (result === "ignored") editNotTaken = true;
       if (result === "ignored") {
         /*
           **拡張機能の側にも控える**（作者の裁定、2026-10-15 23時。設計書6.25.9）。
@@ -3693,7 +3699,8 @@ export class ManuscriptEditorProvider
             panel,
             message.seq,
             appliedTracker,
-            () => unsavedDiffApplied
+            () => editNotTaken,
+            () => savedCount
           );
           break;
 
@@ -4741,6 +4748,31 @@ export class ManuscriptEditorProvider
       ),
       edit.insert
     );
+    /*
+      当てている間に、未保存の印が一度でも付いたか。**あとで見るだけでは足りない**
+      （2026-12-11）——書き込みの途中で当てると、当てて付いた印が、書き終わりの知らせで
+      すぐ下りる。印が無いので読み取り専用と取り違え、入った字を「入らなかった」と言う
+    */
+    let dirtySeen = false;
+    const watching = vscode.workspace.onDidChangeTextDocument((event) => {
+      if (event.document.uri.toString() === document.uri.toString() && document.isDirty) {
+        dirtySeen = true;
+      }
+    });
+    try {
+      return await this.applyDocumentEdit(document, change, edit, () => dirtySeen || document.isDirty);
+    } finally {
+      watching.dispose();
+    }
+  }
+
+  /** `applyEdit` の続き。差を当てて、文書が受け取ったかまでを見る */
+  private async applyDocumentEdit(
+    document: vscode.TextDocument,
+    change: vscode.WorkspaceEdit,
+    edit: { start: number; end: number },
+    takenByDocument: () => boolean
+  ): Promise<"applied" | "failed" | "ignored"> {
     const applied = await vscode.workspace.applyEdit(change);
     if (!applied) {
       // **黙って捨てない。** 当たらなかった場合、このあと文書の側の本文が
@@ -4761,7 +4793,7 @@ export class ManuscriptEditorProvider
       字が消える。差のある便を当てたのに未保存にならなければ、入らなかったことに
       する（core/manuscriptSave.ts の editTakenByDocument）
     */
-    if (!(await editTakenByDocument(() => document.isDirty))) {
+    if (!(await editTakenByDocument(takenByDocument))) {
       logForFile(
         fromUri(document.uri),
         `原稿エディタ：打った内容を文書へ当てたのに、文書が未保存になりませんでした（${edit.start}〜${edit.end}。原稿が読み取り専用の見込み。保存されません）。`
@@ -4844,8 +4876,10 @@ export class ManuscriptEditorProvider
     panel: vscode.WebviewPanel,
     seq: number,
     tracker: AppliedTracker,
-    /** 差のある便を当ててから、まだ保存されていないか */
-    unsavedDiffApplied: () => boolean
+    /** 差のある便を当てたのに、未保存にならなかったか（読み取り専用の原稿） */
+    editNotTaken: () => boolean,
+    /** この原稿が書き終わった回数 */
+    savedCount: () => number
   ): Promise<void> {
     const target = typeof seq === "number" ? seq : 0;
     /*
@@ -4863,12 +4897,22 @@ export class ManuscriptEditorProvider
       isDirty: () => document.isDirty,
       save: () => Promise.resolve(document.save()),
       // 下の欄の「このファイル」と同じ数え方（画面に出す数と食い違わせない）
-      chars: () => countForDisplay(toLf(document.getText()), extensionOf(document), memoMarkersOf(document)),
+      text: () => toLf(document.getText()),
+      chars: (text) => countForDisplay(text, extensionOf(document), memoMarkersOf(document)),
+      savedCount,
       /*
-        未保存でないのに、当てた字が一度も保存されていない＝読み取り専用の原稿
-        （2026-10-15）。ふつうの原稿は当てれば未保存になり、保存すれば下りる
+        当てたのに未保存にならず、保存もされていない＝読み取り専用の原稿
+        （2026-10-15）。ふつうの原稿では立たない
       */
-      appliedButNeverSaved: unsavedDiffApplied,
+      appliedButNeverSaved: editNotTaken,
+      savedOnDisk: async (text) => {
+        try {
+          return (await readTextFile(fromUri(document.uri))).text === text;
+        } catch {
+          // 読めないなら、保存できたとは言えない
+          return false;
+        }
+      },
     });
     await this.logForDocument(
       document,
