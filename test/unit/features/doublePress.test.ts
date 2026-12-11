@@ -1,0 +1,367 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+
+/**
+ * 同じ指摘・提案を続けて2度押しても、1度しか効かないこと（設計書6.96.5）。
+ *
+ * 押した行に印が付くのは、本文への書き込みと記録が済んだあとである。その間に届いた2度めが、書いた
+ * あとの本文へもう一度当たると、直した文がまだ原文を含む指摘（「頭が痛」→「頭が痛い」）で「痛いい」に
+ * なる。読み書きをわざと遅らせ、1度めの途中のいろいろな所で2度めを届ける。
+ *
+ * **別の行の操作は、止めも捨てもしない**——モバイル版は、パネル全体の「作業中」の印が描き直しの
+ * 間も残り、次の行の［採る］が黙って捨てられていた。
+ */
+
+let text = "";
+/** 直近の書き込みの回数 */
+let writes = 0;
+/** 1度だけ投げる（途中で失敗したあとに、行が押せないまま残らないかを見る） */
+let failOnce: "read" | "write" | undefined;
+const files = new Map<string, Uint8Array>();
+const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+const ticks = async (count: number): Promise<void> => {
+  for (let i = 0; i < count; i++) await tick();
+};
+
+vi.mock("vscode", () => {
+  const noop = () => undefined;
+  return {
+    commands: { executeCommand: vi.fn() },
+    window: {
+      showWarningMessage: vi.fn(() => Promise.resolve(undefined)),
+      showInformationMessage: vi.fn(() => Promise.resolve(undefined)),
+      showErrorMessage: vi.fn(),
+      showTextDocument: vi.fn(),
+      visibleTextEditors: [],
+      createOutputChannel: () => ({ appendLine: noop, show: noop, dispose: noop }),
+    },
+    workspace: {
+      getConfiguration: () => ({ get: (_k: string, d?: unknown) => d }),
+      textDocuments: [],
+      fs: {
+        readFile: vi.fn(async (uri: { fsPath: string }) => {
+          await ticks(1);
+          const bytes = files.get(uri.fsPath);
+          if (!bytes) throw new Error("FileNotFound");
+          return bytes;
+        }),
+        writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          await ticks(2);
+          files.set(uri.fsPath, bytes);
+        }),
+        createDirectory: vi.fn(async () => tick()),
+      },
+    },
+    Uri: { file: (p: string) => ({ fsPath: p }) },
+    EventEmitter: class {
+      event = () => ({ dispose: noop });
+      fire = noop;
+    },
+    ThemeIcon: class {},
+    ThemeColor: class {},
+    MarkdownString: class {},
+    Range: class {},
+    Position: class {},
+    TextEditorRevealType: { InCenterIfOutsideViewport: 2 },
+    ViewColumn: { One: 1 },
+  };
+});
+
+vi.mock("../../../src/core/textFile", () => ({
+  readTextFile: vi.fn(async () => {
+    await ticks(2);
+    if (failOnce === "read") {
+      failOnce = undefined;
+      throw new Error("読めない");
+    }
+    return { text, hash: text, encoding: "utf8", eol: "\n", bom: false };
+  }),
+  sameFilePath: () => false,
+  // 本物と同じく、照らしてから書くまでに間がある
+  writeTextFilePreservingFormat: vi.fn(async (_path: string, next: string, _file: unknown, hash: string) => {
+    await ticks(2);
+    if (failOnce === "write") {
+      failOnce = undefined;
+      throw new Error("書けない");
+    }
+    if (text !== hash) return { ok: false, reason: "modified_externally" };
+    await ticks(3);
+    text = next;
+    writes += 1;
+    await ticks(1);
+    return { ok: true };
+  }),
+}));
+vi.mock("../../../src/core/fileLockStore", () => ({
+  FileLockStore: class {
+    async lockFor(): Promise<undefined> {
+      await ticks(1);
+      return undefined;
+    }
+  },
+}));
+vi.mock("../../../src/core/actorContext", () => ({
+  isEditorMode: () => false,
+  manualActor: () => "author",
+  recordEdit: vi.fn(async () => ticks(2)),
+}));
+vi.mock("../../../src/core/gitAttribution", () => ({ tryGitUserName: vi.fn(async () => "作者") }));
+vi.mock("../../../src/core/memoMarkerStore", () => import("../support/memoMarkerStoreStub"));
+vi.mock("../../../src/features/authorGithubLogin", async (original) => ({
+  ...(await original<typeof import("../../../src/features/authorGithubLogin")>()),
+  authorGithubLogin: vi.fn(async () => {
+    await ticks(2);
+    return undefined;
+  }),
+}));
+vi.mock("../../../src/features/editingSite", () => ({ editorLoginForProposal: vi.fn(async () => undefined) }));
+vi.mock("../../../src/features/editingAutomation", () => ({ returnDecisionsIfFinished: vi.fn(async () => "skipped") }));
+vi.mock("../../../src/features/reloadAfterWrite", () => ({ reloadOpenDocumentAfterWrite: vi.fn(async () => ticks(3)) }));
+vi.mock("../../../src/features/sceneMemoPanel", () => ({ refreshSceneMemoFindings: vi.fn(async () => ticks(3)) }));
+
+import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
+import { applyFindingFromMemo, undoFindingFromMemo } from "../../../src/features/primeFindings";
+import { decideEditorProposal, loadEditorProposalsForMemo } from "../../../src/features/reviewProposals";
+import { FindingStore } from "../../../src/features/findingStore";
+import { ProposalStore } from "../../../src/core/proposalStore";
+import { recordEdit } from "../../../src/core/actorContext";
+import type { WorkEntry } from "../../../src/models/types";
+
+let works = 0;
+let work: WorkEntry;
+beforeEach(() => {
+  works += 1;
+  // 控え（`sessionLineEdits`）は起動のあいだ残るので、試験ごとに作品を替える
+  work = { id: `w${works}`, title: "作品", folderPath: `C:/小説/作品${works}`, registeredAt: "2026-10-03T00:00:00.000Z" };
+  files.clear();
+  writes = 0;
+  failOnce = undefined;
+  vi.mocked(recordEdit).mockClear();
+});
+
+const bodyPath = () => `${work.folderPath}/本文/001.txt`;
+const issue = (original: string, target: string, suggestion: string, line = 1) => ({
+  filePath: bodyPath(), chunkHash: "h1", line, original, target, suggestion, reason: "脱字", confidence: "high" as const,
+});
+/** 当てたあとの文が、まだ原文を含む指摘 */
+const PAIN = () => issue("頭が痛", "痛", "痛い");
+const BODY = "頭が痛。姉が来た。\n夜が明けた。\n";
+
+function newPanel(): ProposalPanel {
+  const panel = new ProposalPanel();
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  panel.resolveWebviewView({ webview: { options: {}, html: "", cspSource: "", onDidReceiveMessage: () => ({ dispose() {} }), postMessage: () => Promise.resolve(true) }, onDidDispose: () => ({ dispose() {} }) } as any);
+  return panel;
+}
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+const rowsOf = (panel: ProposalPanel): ProposalViewItem[] => (panel as any).items;
+const press = (panel: ProposalPanel, type: string, id: string): Promise<void> =>
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (panel as any).handleMessage({ type, id });
+const decisionsOf = async () => (await new FindingStore(work).load()).flatMap((finding) => finding.decisions ?? []);
+
+/** 2度めを、1度めの始まりから `after` 拍あとに届ける */
+async function twice(first: () => Promise<unknown>, second: () => Promise<unknown>, after: number): Promise<unknown[]> {
+  const one = first();
+  await ticks(after);
+  return Promise.all([one, second()]);
+}
+const TIMINGS = Array.from({ length: 46 }, (_, after) => after);
+
+/** どの拍で届けても `check` が通るか。外れた拍を数えて言う */
+async function atEveryTiming(run: (after: number) => Promise<string | undefined>): Promise<void> {
+  const wrong: string[] = [];
+  for (const after of TIMINGS) {
+    works += 1;
+    work = { ...work, id: `w${works}`, folderPath: `C:/小説/作品${works}` };
+    files.clear();
+    writes = 0;
+    vi.mocked(recordEdit).mockClear();
+    const problem = await run(after);
+    if (problem) wrong.push(`${after}拍：${problem}`);
+  }
+  expect(wrong.length, `${TIMINGS.length}とおり中${wrong.length}：${wrong.slice(0, 3).join(" ／ ")}`).toBe(0);
+}
+
+describe("提案パネル", () => {
+  async function opened(): Promise<{ panel: ProposalPanel; rows: ProposalViewItem[] }> {
+    text = BODY;
+    const panel = newPanel();
+    panel.showResults(work, [PAIN(), issue("姉が来た", "姉", "兄"), issue("夜が明けた", "明けた", "更けた", 2)]);
+    await ticks(40);
+    return { panel, rows: [...rowsOf(panel)] };
+  }
+
+  test("［適用］の2度押し：1度だけ当たり、行は「適用済み」のまま", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      await twice(() => press(panel, "apply", rows[0].id), () => press(panel, "apply", rows[0].id), after);
+      await ticks(30);
+      if (text !== BODY.replace("痛", "痛い")) return `本文「${text.split("\n")[0]}」`;
+      if (rowsOf(panel)[0].status !== "applied") return `行が${rowsOf(panel)[0].status}（${rowsOf(panel)[0].statusDetail}）`;
+      const decided = (await decisionsOf()).length;
+      return decided === 1 ? undefined : `採った記録が${decided}行`;
+    }));
+
+  test("［戻す］の2度押し：1度だけ戻る", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      await press(panel, "apply", rows[0].id);
+      await twice(() => press(panel, "undo", rows[0].id), () => press(panel, "undo", rows[0].id), after);
+      await ticks(30);
+      if (text !== BODY) return `本文「${text.split("\n")[0]}」`;
+      if (rowsOf(panel)[0].status !== "pending") return `行が${rowsOf(panel)[0].status}（${rowsOf(panel)[0].statusDetail}）`;
+      const decided = (await decisionsOf()).length;
+      return decided === 2 ? undefined : `判断の記録が${decided}行`;
+    }));
+
+  test("［見送る］の2度押し・［適用］のすぐあとの［見送る］：判断は1つ", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      await twice(() => press(panel, "dismiss", rows[0].id), () => press(panel, "dismiss", rows[0].id), after);
+      await twice(() => press(panel, "apply", rows[1].id), () => press(panel, "dismiss", rows[1].id), after);
+      await ticks(30);
+      if (rowsOf(panel)[1].status !== "applied") return `当てた行が${rowsOf(panel)[1].status}`;
+      const decided = (await decisionsOf()).length;
+      return decided === 2 ? undefined : `判断の記録が${decided}行`;
+    }));
+
+  test("別の行を続けて押したら、どちらも当たる（同じ行の別の指摘でも）", () =>
+    atEveryTiming(async (after) => {
+      const { panel, rows } = await opened();
+      await twice(() => press(panel, "apply", rows[0].id), () => press(panel, "apply", rows[1].id), after);
+      await press(panel, "apply", rows[2].id);
+      if (text !== "頭が痛い。兄が来た。\n夜が更けた。\n") {
+        return `本文「${text}」（${rowsOf(panel).map((row) => row.statusDetail ?? row.status).join("・")}）`;
+      }
+      const decided = (await decisionsOf()).length;
+      return decided === 3 ? undefined : `採った記録が${decided}行`;
+    }));
+
+  test.each(["read", "write"] as const)("途中で失敗しても（%s）、行は押せるまま", async (where) => {
+    const { panel, rows } = await opened();
+    failOnce = where;
+    await press(panel, "apply", rows[0].id).catch(() => undefined);
+    expect(text).toBe(BODY);
+    await press(panel, "apply", rows[0].id);
+    expect(text).toBe(BODY.replace("痛", "痛い"));
+    expect(rowsOf(panel)[0].status).toBe("applied");
+  });
+});
+
+describe("校正・メモパネルの［直す］［戻す］", () => {
+  async function stored() {
+    text = BODY;
+    newPanel().showResults(work, [PAIN(), issue("姉が来た", "姉", "兄")]);
+    await ticks(60);
+    return (await new FindingStore(work).load()).map((finding) => ({ ...finding, line: finding.hintLine }));
+  }
+
+  test("一覧が古いまま2度押しても、1度だけ当たる", () =>
+    atEveryTiming(async (after) => {
+      const [finding] = await stored();
+      const panel = newPanel();
+      const outcomes = await twice(
+        () => applyFindingFromMemo(work, panel, finding),
+        () => applyFindingFromMemo(work, panel, finding),
+        after
+      );
+      if (text !== BODY.replace("痛", "痛い")) return `本文「${text.split("\n")[0]}」`;
+      // 2度めに「当てられませんでした」と出さない
+      if (outcomes.some((outcome) => (outcome as { reason?: string }).reason)) return JSON.stringify(outcomes);
+      const decided = (await decisionsOf()).length;
+      return decided === 1 ? undefined : `採った記録が${decided}行`;
+    }));
+
+  test("［戻す］の2度押し：1度だけ戻る", () =>
+    atEveryTiming(async (after) => {
+      const [finding] = await stored();
+      const panel = newPanel();
+      await applyFindingFromMemo(work, panel, finding);
+      await twice(() => undoFindingFromMemo(work, panel, finding), () => undoFindingFromMemo(work, panel, finding), after);
+      if (text !== BODY) return `本文「${text.split("\n")[0]}」`;
+      const decided = (await decisionsOf()).length;
+      return decided === 2 ? undefined : `判断の記録が${decided}行`;
+    }));
+
+  test("別の指摘を続けて押したら、どちらも当たる", () =>
+    atEveryTiming(async (after) => {
+      const [first, second] = await stored();
+      const panel = newPanel();
+      const outcomes = await twice(
+        () => applyFindingFromMemo(work, panel, first),
+        () => applyFindingFromMemo(work, panel, second),
+        after
+      );
+      return text === "頭が痛い。兄が来た。\n夜が明けた。\n" ? undefined : `本文「${text.split("\n")[0]}」${JSON.stringify(outcomes)}`;
+    }));
+});
+
+describe("編集者の提案の［採る］［見送る］", () => {
+  const proposal = (id: string, original: string, target: string, suggestion: string) => ({
+    id, time: "2026-12-01T00:00:00.000Z", proposer: "編集部", file: "本文/001.txt", line: 1, original, target, suggestion, reason: "脱字", category: "編集部の直し",
+  });
+  async function placed() {
+    text = BODY;
+    await new ProposalStore(work).propose([proposal("p1", "頭が痛", "痛", "痛い"), proposal("p2", "姉が来た", "姉", "兄")]);
+    const rows = await loadEditorProposalsForMemo(work);
+    const row = (id: string) => rows.find((item) => item.id === id)!;
+    return { first: row("p1"), second: row("p2") };
+  }
+  const decided = async (): Promise<string[]> => {
+    const raw = [...files].find(([name]) => name.endsWith("proposals.jsonl"));
+    return new TextDecoder().decode(raw![1]).split("\n").filter((line) => line.includes('"decision"'));
+  };
+
+  test("［採る］の2度押し：1度だけ当たり、採否の行も1つ", () =>
+    atEveryTiming(async (after) => {
+      const { first } = await placed();
+      const outcomes = await twice(() => decideEditorProposal(work, first, "accept"), () => decideEditorProposal(work, first, "accept"), after);
+      if (text !== BODY.replace("痛", "痛い")) return `本文「${text.split("\n")[0]}」`;
+      if (outcomes.some((outcome) => (outcome as { reason?: string }).reason)) return JSON.stringify(outcomes);
+      const lines = (await decided()).length;
+      return lines === 1 ? undefined : `採否の行が${lines}つ`;
+    }));
+
+  test("［見送る］の2度押し・［採る］のすぐあとの［見送る］：採否の行は1つずつ", () =>
+    atEveryTiming(async (after) => {
+      const { first, second } = await placed();
+      await twice(() => decideEditorProposal(work, first, "reject"), () => decideEditorProposal(work, first, "reject"), after);
+      await twice(() => decideEditorProposal(work, second, "accept"), () => decideEditorProposal(work, second, "reject"), after);
+      if (text !== BODY.replace("姉", "兄")) return `本文「${text.split("\n")[0]}」`;
+      const lines = await decided();
+      return lines.length === 2 ? undefined : `採否の行が${lines.length}つ`;
+    }));
+
+  test("1件めを採った直後に、同じ行の別の1件を採ると、当たるか理由が出る（黙って捨てない）", () =>
+    atEveryTiming(async (after) => {
+      const { first, second } = await placed();
+      const outcomes = (await twice(() => decideEditorProposal(work, first, "accept"), () => decideEditorProposal(work, second, "accept"), after)) as Array<{ ok: boolean; reason?: string }>;
+      if (!outcomes[0].ok) return `1件めが落ちた：${outcomes[0].reason}`;
+      if (!outcomes[1].ok && !outcomes[1].reason) return "2件めが黙って捨てられた";
+      const expected = outcomes[1].ok ? "頭が痛い。兄が来た。" : "頭が痛い。姉が来た。";
+      return text.split("\n")[0] === expected ? undefined : `本文「${text.split("\n")[0]}」`;
+    }));
+
+  test("AIの指摘の［直す］のすぐあとに、同じ行の提案を採っても、どちらの直しも消えない", () =>
+    atEveryTiming(async (after) => {
+      const { second } = await placed();
+      const panel = newPanel();
+      panel.showResults(work, [PAIN()]);
+      await ticks(40);
+      const [row] = rowsOf(panel);
+      const [, outcome] = (await twice(() => press(panel, "apply", row.id), () => decideEditorProposal(work, second, "accept"), after)) as [void, { ok: boolean; reason?: string }];
+      const line = text.split("\n")[0];
+      if (rowsOf(panel)[0].status === "applied" && !line.includes("痛い")) return `［直す］が消えた「${line}」`;
+      if (outcome.ok !== line.includes("兄")) return `採った結果と本文が合わない「${line}」`;
+      return outcome.ok || outcome.reason ? undefined : "黙って捨てられた";
+    }));
+
+  test.each(["read", "write"] as const)("途中で失敗しても（%s）、もう一度採れる", async (where) => {
+    const { first } = await placed();
+    failOnce = where;
+    await decideEditorProposal(work, first, "accept").catch(() => undefined);
+    expect(text).toBe(BODY);
+    expect(await decideEditorProposal(work, first, "accept")).toMatchObject({ ok: true });
+    expect(text).toBe(BODY.replace("痛", "痛い"));
+  });
+});

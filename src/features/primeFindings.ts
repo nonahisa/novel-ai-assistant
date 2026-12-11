@@ -284,10 +284,17 @@ export async function applyFindingFromMemo(
   if (!restore || !findingAppliesDirectly(finding)) {
     return { ok: false, reason: "この指摘には修正案がありません。" };
   }
-  if (!handOverFinding(work, panel, finding)) {
-    return { ok: false, reason: "この指摘を提案の一覧へ置けませんでした。" };
-  }
-  return panel.applyFinding(work, restore.panelCategory, finding.id);
+  return panel.applyFinding(work, restore.panelCategory, finding.id, async () => {
+    /*
+      **もう決めた指摘は当てない。** 校正・メモパネルの一覧は読み直しが済むまで古いので、続けて
+      押した2度めがここへ来る。理由は言わない——1度めで片付いていて、作者のすることは無い
+    */
+    const latest = await new FindingStore(work).latestDecision(finding.id);
+    if (latest !== undefined && latest.status !== "pending") return { ok: false };
+    return handOverFinding(work, panel, finding)
+      ? undefined
+      : { ok: false, reason: "この指摘を提案の一覧へ置けませんでした。" };
+  });
 }
 
 /**

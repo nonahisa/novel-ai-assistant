@@ -1,3 +1,4 @@
+import { runBodyEdit } from "../core/ledgerQueue";
 import { isAiFinding, pointsAtFirstTarget } from "../core/windowedTarget";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -397,6 +398,31 @@ export async function decideEditorProposal(
   if (isEditorMode()) {
     return { ok: false, reason: "編集者モードでは提案を決められません。" };
   }
+  /*
+    **同じ提案の2度めには何もしない**（本文へ2度当てない・採否の行を2つ足さない）。決めている途中か、
+    台帳でもう決まっているとき。一覧は読み直しが済むまで古いので、続けて押すとここへ来る。
+    理由は言わない——1度めで片付いている。止めるのはこの提案だけで、別の提案は止めない
+  */
+  const key = JSON.stringify([work.folderPath, proposal.id]);
+  if (deciding.has(key)) return { ok: false };
+  deciding.add(key);
+  try {
+    const known = (await new ProposalStore(work).load()).find((view) => view.id === proposal.id);
+    if (known && known.status !== "pending") return { ok: false };
+    return await decidePending(work, proposal, decision);
+  } finally {
+    deciding.delete(key);
+  }
+}
+
+/** いま決めている途中の提案（作品と番号） */
+const deciding = new Set<string>();
+
+async function decidePending(
+  work: WorkEntry,
+  proposal: Parameters<typeof decideEditorProposal>[1],
+  decision: "accept" | "reject"
+): Promise<EditorProposalDecisionOutcome> {
   const absolute = path.join(work.folderPath, proposal.file);
   if (decision === "reject") {
     await rejectProposal(work, proposal.id, editHistoryFile(work.folderPath, absolute));
@@ -756,6 +782,41 @@ export async function acceptProposal(
     return { ok: true };
   }
   const absolute = path.join(work.folderPath, proposal.file);
+  const written = await runBodyEdit(absolute, () => writeAccepted(work, absolute, proposal));
+  if (!written.ok) return written;
+  const { line } = written;
+
+  const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
+  await new ProposalStore(work).decide([
+    {
+      proposalId: proposal.id,
+      time: new Date().toISOString(),
+      decidedBy: who,
+      ...(decidedByLogin ? { decidedByLogin } : {}),
+      status: "accepted",
+      note: "",
+    },
+  ]);
+  await recordEdit(work, {
+    actor: "author",
+    action: editorLogin ? `編集者 ${editorLogin} の提案を採り入れた` : "編集者の提案を採り入れた",
+    editorLogin,
+    // 名前だけにしない（ほかの章の同じ名前の話と取り違える。0.130.4）。
+    // `proposal.file` は相対だが、提案パネルからは `path.relative` の `\` 区切りで
+    // 来るので、組み立て直した場所から履歴の形へ揃える
+    file: editHistoryFile(work.folderPath, absolute),
+    detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
+  });
+  startReturnIfFinished(work);
+  return { ok: true };
+}
+
+/** 提案を本文へ当てる（`acceptProposal` の中身。読むところから `runBodyEdit` の中で走る） */
+async function writeAccepted(
+  work: WorkEntry,
+  absolute: string,
+  proposal: Parameters<typeof acceptProposal>[1]
+): Promise<{ ok: true; line: number } | { ok: false; reason: string }> {
   let file;
   try {
     file = await readTextFile(absolute);
@@ -895,30 +956,7 @@ export async function acceptProposal(
     removed: proposal.target,
     inserted: proposal.suggestion,
   });
-
-  const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
-  await new ProposalStore(work).decide([
-    {
-      proposalId: proposal.id,
-      time: new Date().toISOString(),
-      decidedBy: who,
-      ...(decidedByLogin ? { decidedByLogin } : {}),
-      status: "accepted",
-      note: "",
-    },
-  ]);
-  await recordEdit(work, {
-    actor: "author",
-    action: editorLogin ? `編集者 ${editorLogin} の提案を採り入れた` : "編集者の提案を採り入れた",
-    editorLogin,
-    // 名前だけにしない（ほかの章の同じ名前の話と取り違える。0.130.4）。
-    // `proposal.file` は相対だが、提案パネルからは `path.relative` の `\` 区切りで
-    // 来るので、組み立て直した場所から履歴の形へ揃える
-    file: editHistoryFile(work.folderPath, absolute),
-    detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
-  });
-  startReturnIfFinished(work);
-  return { ok: true };
+  return { ok: true, line };
 }
 
 /** 提案がどの語を指すか決められずに断ったときの理由（6.8.9） */

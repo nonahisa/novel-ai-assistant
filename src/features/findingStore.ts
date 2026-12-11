@@ -8,6 +8,7 @@ import {
   DEFAULT_FINDINGS_RETENTION_DAYS,
   visibleFindings,
 } from "../core/findingPanelState";
+import { runSerialized } from "../core/ledgerQueue";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import {
   FINDINGS_FILE_NAME,
@@ -216,6 +217,10 @@ export class FindingStore {
    * @returns 消した指摘の件数（判断の行は数えない。作者が見るのは指摘の数）
    */
   async prune(retentionDays: number, now: Date = new Date()): Promise<number> {
+    return runSerialized(this.filePath, () => this.pruneNow(retentionDays, now));
+  }
+
+  private async pruneNow(retentionDays: number, now: Date): Promise<number> {
     const lines = await this.loadLines();
     const doomed = expiredIdsOf(lines, retentionDays, now);
     const kept = lines.filter((line) =>
@@ -272,8 +277,13 @@ export class FindingStore {
     notifyWorkRecordWritten(this.filePath);
   }
 
+  /** 足す。**順番待ちの鎖に通す**——続けて押した判断が重なると、後から書いたほうが先の行を消す */
   private async appendLines(lines: readonly FindingLine[]): Promise<void> {
     if (lines.length === 0) return;
+    await runSerialized(this.filePath, () => this.appendLinesNow(lines));
+  }
+
+  private async appendLinesNow(lines: readonly FindingLine[]): Promise<void> {
     const target = this.filePath;
     const text = lines.map(storedLineOf).join("\n") + "\n";
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));

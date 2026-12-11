@@ -8,6 +8,7 @@ import {
   writeTextFilePreservingFormat,
   type WriteTextFileResult,
 } from "../core/textFile";
+import { runBodyEdit, runSerialized } from "../core/ledgerQueue";
 import { appendAiActionLog } from "../core/typoIssueHistory";
 import { dismissKey, TypoDismissedHistory } from "../core/typoIssueHistory";
 import { parseEpisodeFileName } from "../core/episodeParser";
@@ -2138,11 +2139,62 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   async applyFinding(
     work: WorkEntry,
     category: string,
-    findingId: string
+    findingId: string,
+    /**
+     * 行を一覧へ置く。**順番が来てから呼ぶ**——前の操作の途中で置くと、処理中の行が新しい行に
+     * 入れ替わり、印が付かない。結果を返したら、当てずにそれを返す
+     */
+    place?: () => Promise<FindingFixOutcome | undefined>
   ): Promise<FindingFixOutcome> {
-    return this.runOnFindingRow(work, category, findingId, "applied", (row) =>
-      this.applyIssue(row.id)
-    );
+    return this.inTurn(async () => {
+      const stopped = await place?.();
+      if (stopped) return stopped;
+      return this.runOnFindingRow(work, category, findingId, "applied", (row) =>
+        this.applyIssue(row.id)
+      );
+    });
+  }
+
+  /**
+   * 本文の指摘への操作を、押した順に1つずつ通す（設計書6.96.5）。
+   *
+   * 行に印が付くのは本文への書き込みと記録が済んだあとなので、途中で同じ行の2度めが動き出すと
+   * もう一度当たる。順に通せば、2度めが動くときには印が付いていて何もしない。**別の行の操作は
+   * 捨てずに順番を待つ**（「作業中」の印で弾くと、続けて押した次の行が黙って捨てられる）。
+   * 前の操作が失敗・例外で終わっても、次は動く
+   */
+  private inTurn<T>(task: () => Promise<T>): Promise<T> {
+    return runSerialized(this.turnKey, task);
+  }
+
+  private readonly turnKey = `proposalPanel:${(panelCount += 1)}`;
+
+  /** 処理中の行（設定資料の更新・矛盾など、本文の指摘でない行）の番号 */
+  private readonly busyRows = new Set<string>();
+
+  /**
+   * 画面の行への操作。本文の指摘は順番を待ち、押したときの作品と分類で動かす（待つあいだに
+   * 作者が別のタブを開いても、押した行に効く）。ほかの種類の行は、同じ行の2度めだけを止める
+   * （反映の途中で作者に訊くことがあり、ほかの行まで待たせられないため）
+   */
+  private async onRow(id: string, task: () => Promise<void>): Promise<void> {
+    const { work, category } = this;
+    if (work && this.items.some((item) => item.id === id)) {
+      await this.inTurn(() =>
+        this.work && this.keyOf(this.work) === this.keyOf(work) && this.category === category
+          ? task()
+          : this.inCategory(work, category, task)
+      );
+      return;
+    }
+    const key = JSON.stringify([work?.id, category, id]);
+    if (this.busyRows.has(key)) return;
+    this.busyRows.add(key);
+    try {
+      await task();
+    } finally {
+      this.busyRows.delete(key);
+    }
   }
 
   /**
@@ -2156,8 +2208,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     category: string,
     findingId: string
   ): Promise<FindingFixOutcome> {
-    return this.runOnFindingRow(work, category, findingId, "pending", (row) =>
-      this.undoIssue(row.id)
+    return this.inTurn(() =>
+      this.runOnFindingRow(work, category, findingId, "pending", (row) => this.undoIssue(row.id))
     );
   }
 
@@ -3924,22 +3976,22 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         await this.jumpTo(message.id);
         return;
       case "apply":
-        await this.applyIssue(message.id, message.dropKeys);
+        await this.onRow(message.id, () => this.applyIssue(message.id, message.dropKeys));
         return;
       case "undo":
-        await this.undoIssue(message.id);
+        await this.onRow(message.id, () => this.undoIssue(message.id));
         return;
       case "undoApplied":
-        await this.undoAppliedFinding(message.findingId);
+        await this.inTurn(() => this.undoAppliedFinding(message.findingId));
         return;
       case "keepWord":
-        await this.keepWord(message.id);
+        await this.onRow(message.id, () => this.keepWord(message.id));
         break;
       case "keepIjiDokunKanji":
-        await this.keepIjiDokunKanji(message.id);
+        await this.onRow(message.id, () => this.keepIjiDokunKanji(message.id));
         return;
       case "dismiss":
-        await this.dismissIssue(message.id);
+        await this.onRow(message.id, () => this.dismissIssue(message.id));
         return;
       case "openSettings":
         await this.openSettingsFor(message.id);
@@ -3963,7 +4015,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         await this.markIntentionalRow(message.id);
         return;
       case "applyAll":
-        await this.applyVisible(message.drops);
+        if (this.recordUpdates.length > 0) {
+          await this.onRow("applyAll", () => this.applyVisible(message.drops));
+        } else {
+          await this.inTurn(() => this.applyVisible(message.drops));
+        }
         return;
       case "approveExternal":
         await this.approveExternalRecordUpdates(message.drops);
@@ -4483,12 +4539,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     const item = this.items.find((i) => i.id === id);
     if (!item || !this.work) return;
-    if (item.status === "applied") return;
+    if (item.status === "applied" || item.status === "dismissed") return;
     const work = this.work;
 
     // バックアップとの違い（複数行の置き換え。設計書6.99.7）は別の道を通る
     if (item.lineBlock) {
-      await this.writeLineBlock(item, work, "apply");
+      await runBodyEdit(item.filePath, () => this.writeLineBlock(item, work, "apply"));
       return;
     }
 
@@ -4579,7 +4635,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.markStatus(id, "failed", this.unsureTargetReason(item));
       return;
     }
+    await runBodyEdit(item.filePath, () => this.writeIssue(id, item, work));
+  }
 
+  /** 指摘1件を本文へ当てる（`applyIssue` の続き。読むところから `runBodyEdit` の中で走る） */
+  private async writeIssue(id: string, item: ProposalViewItem, work: WorkEntry): Promise<void> {
     let file;
     try {
       file = await readTextFile(item.filePath);
@@ -5014,13 +5074,17 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const work = this.work;
 
     if (item.lineBlock) {
-      await this.writeLineBlock(item, work, "undo");
+      await runBodyEdit(item.filePath, () => this.writeLineBlock(item, work, "undo"));
       return;
     }
 
     // 編集部が校閲中のファイルは、作者も触らない（適用と同じ）
     if (!(await this.confirmNotLocked(item.filePath, work))) return;
+    await runBodyEdit(item.filePath, () => this.writeUndo(id, item, work));
+  }
 
+  /** 当てた1件を本文から戻す（`undoIssue` の続き。読むところから `runBodyEdit` の中で走る） */
+  private async writeUndo(id: string, item: ProposalViewItem, work: WorkEntry): Promise<void> {
     let file;
     try {
       file = await readTextFile(item.filePath);
@@ -5602,6 +5666,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   private async dismissIssue(id: string): Promise<void> {
     const contradiction = this.contradictions.find((entry) => entry.id === id);
     if (contradiction && this.work) {
+      if (contradiction.status !== "pending") return;
       await this.dismissContradiction(contradiction, this.work);
       return;
     }
@@ -5632,6 +5697,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     const item = this.items.find((i) => i.id === id);
     if (!item || !this.work) return;
+    // もう決めた行（当てたすぐあとに届いた見送り・2度押し）には何もしない
+    if (!isRemaining(item)) return;
     const work = this.work;
 
     /*
@@ -5869,6 +5936,9 @@ function carryAppliedRow(
     lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
   row.targetOffset = at;
 }
+
+/** 作ったパネルの数（順番待ちの鎖をパネルごとに分ける） */
+let panelCount = 0;
 
 /** 表示上の番号。提案の処理では item から引き直す */
 function id2(item: ProposalViewItem): string {
