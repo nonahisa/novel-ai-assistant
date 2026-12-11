@@ -5319,10 +5319,20 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       note.textContent = "クリップボードに貼れる字がありません";
       return;
     }
-    // 待つ間に本文が変わっていたら、控えた位置は当てにならない。いまのカーソルへ入れる
+    /*
+      待つ間に本文が変わっていたら、控えた位置は当てにならない。いまのカーソルへ入れる。
+      **いま選んでいる字は替えない**——貼り付けを頼んだあとに選んだ語で、貼る字に替えるつもりの
+      選びではない（モバイル版で、遅れて入れた空白が選んだ語と替わった。2026-12-11）。
+      選びの後ろへ入れる
+    */
     let at = menuFaceText() === wanted.before ? wanted.at : null;
+    if (!at) {
+      const now = composeOn
+        ? composeSelectionNow()
+        : { start: write.selectionStart, end: write.selectionEnd };
+      if (now) at = { start: now.end, end: now.end };
+    }
     if (composeOn) {
-      if (!at) at = composeSelectionNow();
       if (!at) {
         note.textContent = "貼る場所が分からなくなりました。もう一度貼り付けてください";
         return;
