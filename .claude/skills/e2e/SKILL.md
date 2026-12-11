@@ -70,6 +70,8 @@ npm run typecheck:tests                            # 型（test/e2e/tsconfig.jso
   Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.CommandLine -match 'novelai-e2e-' } | Measure-Object
   ```
   0 でなければ cleaner へ（残った黒い窓を作者に見つけられた）
+- **裏で流した台本を TaskStop で止めても、中の bash と vitest は動き続けることがある。** 止めたら、プロセスの一覧（`e2e` の台本の名前と `vitest.e2e`）で台本の bash が残っていないかを見て、残っていればその番号だけを止める。流れている1回は自然に終わらせる（途中で切ると `vscode://` の受け手が戻らない）。2026-12-11、止めたつもりの台本が次の段へ進み、新しい台本と重なるところだった
+- **機械の再起動で止まったら、`vscode://` の受け手が試験用のまま残っていないかを見る**（`reg query HKCU\Software\Classes\vscode\shell\open\command /ve`）。書き戻すのは作者の一言をもらってから（2026-12-11）
 - **同じ PC で2つの E2E を重ねない。** 担当を並べるときは、流す直前に、ほかの試験の VS Code が0本かを数える（`Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.CommandLine -match '\.vscode-test' }`）。**数える処理と流す処理を同じコマンドに入れない**（2026-12-06、数えた結果が8本でも、同じコマンドの続きで流れてしまった）。母艦の配布の検査・モバイル版の E2E とも順番を決めて1つずつ
 - **見た目を変える直しは、もとから正しい環境の写真を前後で比べる。** Mac の「――」の切れ目を字の間を詰めて直したら、もとから繋がっていた Windows のメイリオで、重なった所が粒になって見えた（2026-12-06。E2E の数値の検査は全部通っていた）。直す環境を絞る（OS で分ける）か、直さない環境の写真が直す前と画素で同じかを確かめる
 - **AI・GitHub・課金のかかるものは呼ばない。** AI の結果が要るなら見本を置く
