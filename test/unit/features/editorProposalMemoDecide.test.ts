@@ -232,6 +232,56 @@ describe("校正・メモパネルの行から、編集者の提案を決める"
     });
   });
 
+  test("採る：同じ語が1行に3つ並ぶ行で、提案が指す3つめだけを直す（2つめは替わらない）", async () => {
+    await put(BODY, "よい、よい、よい\n");
+    await new ProposalStore(work()).propose([
+      { ...proposal("p3", 1, "よい、よい、よい", "よい", "良い", "表記ゆれ"), targetOffset: 6 },
+    ]);
+    const [row] = await loadEditorProposalsForMemo(work());
+
+    expect((await decideEditorProposal(work(), row, "accept")).ok).toBe(true);
+    expect(await body()).toBe("よい、よい、良い\n");
+  });
+
+  test("採る：1.17.1 までの提案で、どの語を指すか言い切れないものは、理由を出して採らない", async () => {
+    await put(BODY, "よい、よい、よい\n");
+    const old = (id: string, original: string) => ({
+      ...proposal(id, 1, original, "よい", "良い", "表記ゆれ"),
+      category: "表記ゆれ",
+    });
+    await new ProposalStore(work()).propose([
+      // 3つめを指して作られた古い記録（位置が無い）
+      old("p3", "、よい、よい"),
+      old("p2", "、よい、"),
+    ]);
+    const rows = await loadEditorProposalsForMemo(work());
+    const accept = (id: string) => decideEditorProposal(work(), rows.find((row) => row.id === id)!, "accept");
+
+    const refused = await accept("p3");
+    expect(refused.ok).toBe(false);
+    expect(refused.reason).toContain("どの語への提案か決められない");
+    expect(await body()).toBe("よい、よい、よい\n");
+    expect(await decisions()).toHaveLength(0);
+
+    expect((await accept("p2")).ok).toBe(true);
+    expect(await body()).toBe("よい、良い、よい\n");
+  });
+
+  test("採る：同じ行の2つめを先に採っても、3つめは指した所へ当たる", async () => {
+    await put(BODY, "よい、よい、よい\n");
+    const time = new Date().toISOString();
+    await new ProposalStore(work()).propose([
+      { ...proposal("p2", 1, "、よい、", "よい", "良い", "表記ゆれ"), time },
+      { ...proposal("p3", 1, "よい、よい、よい", "よい", "良い", "表記ゆれ"), targetOffset: 6, time },
+    ]);
+    const rows = await loadEditorProposalsForMemo(work());
+    for (const id of ["p2", "p3"]) {
+      const row = rows.find((entry) => entry.id === id)!;
+      expect((await decideEditorProposal(work(), row, "accept")).ok).toBe(true);
+    }
+    expect(await body()).toBe("よい、良い、良い\n");
+  });
+
   test("見送る：本文に触らず、台帳へ rejected を書く", async () => {
     await put(BODY, "　彼は走つた。\n");
     await new ProposalStore(work()).propose([

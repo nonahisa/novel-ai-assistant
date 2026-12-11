@@ -17,6 +17,7 @@ import {
 } from "./readAloud";
 import { buildFinding } from "./findingSource";
 import { rubyEditReplacement, rubyNotationFor } from "./ruby";
+import { targetOffsetIn, type TargetInOriginal } from "../models/targetOffset";
 import { MISREAD_FINDING_LABEL, isMisreadFinding } from "./readingMisreadLabel";
 import type { Finding } from "../models/finding";
 
@@ -487,12 +488,34 @@ export function misreadWindow(text: string, start: number, end: number, notation
   return window;
 }
 
+/**
+ * その出現だけを指す、行の `original`・`target`。短い窓（`misreadWindow`）で自分の所へ当たるなら
+ * 窓のまま。「灯、灯、灯」の3つめの窓「、灯」は2つめへ当たるので、行ぜんたいと位置の欄にする
+ * （設計書6.8.9・6.42.5）
+ */
+export function misreadTargetOf(
+  text: string,
+  start: number,
+  end: number,
+  notation: NotationMode
+): TargetInOriginal {
+  const lineStart = start === 0 ? 0 : text.lastIndexOf("\n", start - 1) + 1;
+  const lineEnd = text.indexOf("\n", start);
+  const line = text.slice(lineStart, lineEnd === -1 ? text.length : lineEnd);
+  const at = start - lineStart;
+  const original = misreadWindow(text, start, end, notation);
+  const target = text.slice(start, end);
+  if (line.indexOf(original) + original.indexOf(target) === at) return { original, target };
+  return { original: line, target, targetOffset: at };
+}
+
 /* ── 校正・メモパネルの行 ─────────────────────────────── */
 
 /**
  * 見込みを、校正・メモパネルの行（指摘の置き場 `.aiwriter/findings.jsonl`）の形へ組む。
  *
- * - 原文（`original`）は `misreadWindow`、置き換える範囲（`target`）は語
+ * - 原文（`original`）は `misreadWindow`（同じ語が並ぶ行だけ行ぜんたい。`misreadTargetOf`）、
+ *   置き換える範囲（`target`）は語
  * - 修正案（`suggestion`）はその場所へ振るルビ（その原稿の書き方。`.md` は `{灯|あかり}`、
  *   `.txt` は `｜灯《あかり》`）。**当てるのは作者が［ここにルビを振る］を押したときだけ**で、
  *   当てる道は提案パネルの［適用］と同じ（ハッシュの照合・文字コードと改行の保持）
@@ -512,14 +535,12 @@ export function buildMisreadFindings(
   const seen = new Set<string>();
   for (const item of found) {
     const { candidate, expected } = item;
-    const original = misreadWindow(text, candidate.start, candidate.end, notation);
     const finding = buildFinding(
       workFolder,
       {
         filePath,
         line: candidate.line,
-        original,
-        target: candidate.word,
+        ...misreadTargetOf(text, candidate.start, candidate.end, notation),
         suggestion: rubyEditReplacement(candidate.word, expected.written, rubyNotationFor(filePath)),
         message: misreadMessage(candidate.word, item.engineReading, expected),
         category: "other",
@@ -544,16 +565,23 @@ export function misreadMessage(word: string, engineReading: string, expected: Kn
 /**
  * ［読みの辞書へ足す］で足す項目（語・句・読み）。足せなければ理由の文。
  *
- * 句は行の原文（記法を含まない短い窓）。読みの辞書の決まり（30字以内・改行なし・語より長い・
+ * 句は行の原文（記法を含まない短い窓。原文が行ぜんたいの行では、そこから同じ窓を作り直す）。読みの辞書の決まり（30字以内・改行なし・語より長い・
  * 本文にそのまま在る）を、ここで確かめる——足しても当たらない項目を作らない
  */
 export function misreadDictionaryEntry(
-  finding: Pick<Finding, "original" | "target" | "suggestion">,
+  finding: Pick<Finding, "original" | "target" | "targetOffset" | "suggestion">,
   notation: NotationMode,
   text: string
 ): { word: string; quote: string; reading: string } | string {
   const word = finding.target;
-  const quote = finding.original;
+  const at = finding.targetOffset;
+  if (at !== undefined && targetOffsetIn(finding) === -1) {
+    return `「${word}」の場所が分かりませんでした。もう一度「読み間違い確認」を押してください。`;
+  }
+  const quote =
+    at === undefined
+      ? finding.original
+      : misreadWindow(finding.original, at, at + word.length, notation);
   const ruby = tokenizeLine(finding.suggestion, notation).find((token) => token.kind === "ruby");
   const reading = ruby && ruby.kind === "ruby" ? toHiragana(ruby.reading) : "";
   if (word === "" || !HIRAGANA_ONLY.test(reading)) return "この行から読みを取り出せませんでした。";

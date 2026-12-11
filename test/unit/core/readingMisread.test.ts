@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { VoiceEngineClient, VoiceEngineError } from "../../../src/core/voiceEngine";
 import { buildReadingPlan, sentenceSpeechWith } from "../../../src/core/readAloud";
 import { applyFindingToText } from "../../../src/core/findingApply";
+import { locateAppliedSuggestion } from "../../../src/core/proposalUndo";
 import {
   buildMisreadFindings,
   collectKnownReadings,
@@ -9,6 +10,7 @@ import {
   findMisreadCandidates,
   isSettingsReadingFinding,
   judgeMisreads,
+  misreadDictionaryEntry,
   misreadMessage,
   MisreadAnswerError,
   misreadWindow,
@@ -260,6 +262,34 @@ describe("［ここにルビを振る］で本文に当てる（提案パネル�
     expect(rows[0].suggestion).toBe("｜本気《マジ》");
     const applied = applyFindingToText(text, { ...rows[0], line: rows[0].hintLine });
     expect(applied.kind === "applied" && applied.text).toBe("　｜本気《マジ》で行く。\n　｜本気《マジ》だった。");
+  });
+
+  it.each([
+    ["01.md", "灯里、灯里、灯里", (word: string) => `{${word}|あかり}`],
+    ["01.txt", "灯里、灯里、灯里", (word: string) => `｜${word}《あかり》`],
+    ["01.md", "灯里が灯里と灯里を灯里に。", (word: string) => `{${word}|あかり}`],
+    ["01.md", "灯里が行く。遠い遠い道をずっと行く。灯里が行く。遠い遠い道をずっと行く。", (word: string) => `{${word}|あかり}`],
+  ])("%s「%s」：同じ語が1行に並んでも、それぞれ自分の所へルビが振られ、戻すとそこだけが戻る", async (file, line, ruby) => {
+    const head = file.endsWith(".md") ? "　{灯里|あかり}だ。" : "　｜灯里《あかり》だ。";
+    const text = `${head}\n${line}`;
+    const rows = await rowsFor(text, file, { 灯里: "ヒ" });
+    const places = [...line.matchAll(/灯里/gu)].map((match) => match.index);
+    const results = rows.map((row) => {
+      const applied = applyFindingToText(text, { ...row, line: row.hintLine });
+      if (applied.kind !== "applied") return applied.kind;
+      const after = applied.text.split("\n")[1];
+      expect(locateAppliedSuggestion(after, { ...row, appliedAt: applied.at })).toEqual({ kind: "found", at: applied.at });
+      return after;
+    });
+    expect(results).toEqual(places.map((at) => line.slice(0, at) + ruby("灯里") + line.slice(at + 2)));
+    // 読みの辞書の句は、原文が行ぜんたいの行でも、記法を含まない短い窓のまま
+    for (const [index, row] of rows.entries()) {
+      const at = places[index];
+      const quote = misreadWindow(line, at, at + 2, file.endsWith(".md") ? "curly" : "site");
+      expect(misreadDictionaryEntry(row, file.endsWith(".md") ? "curly" : "site", text)).toEqual({
+        word: "灯里", quote, reading: "あかり",
+      });
+    }
   });
 
   it("同じ窓が前の行にもあるとき、行の手がかりで指した行に当たる", async () => {

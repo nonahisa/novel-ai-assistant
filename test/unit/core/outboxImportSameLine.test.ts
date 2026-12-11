@@ -5,6 +5,7 @@ import {
   type OutboxImportIo,
   type OutboxRecord,
 } from "../../../src/core/outboxImport";
+import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { decodeBytes } from "../../../src/core/textDecode";
 
 /**
@@ -98,6 +99,43 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
 
     expect(result.results.map((item) => item.status)).toEqual(["imported", "imported"]);
     expect(body(io)).toBe("一行目\n兄がそう言った。\n");
+  });
+
+  it("同じ語が1行に3つ並ぶ行で、3つめだけ・上から3つとも、狙った所が替わる", async () => {
+    const line = "よい、よい、よい";
+    const three = [
+      { ...finding("f_1", "よい", "良い"), original: "よい" },
+      { ...finding("f_2", "よい", "良い"), original: "、よい、" },
+      { ...finding("f_3", "よい", "良い"), original: line, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: 6, target: "よい" } },
+    ];
+    const run = async (ids: string[]) => {
+      const io = memoryIo({
+        [FILE]: `一行目\n${line}\n`,
+        ".aiwriter/findings.jsonl": three.map((item) => `${JSON.stringify(item)}\n`).join(""),
+      });
+      const result = await importOutboxRecords(io, {
+        isOwner: () => true,
+        records: ids.map((id, index) => fix(`v${index}`, id)),
+        now: NOW,
+      });
+      expect(result.results.map((item) => item.status)).toEqual(ids.map(() => "imported"));
+      return body(io);
+    };
+    expect(await run(["f_3"])).toBe("一行目\nよい、よい、良い\n");
+    expect(await run(["f_1", "f_2", "f_3"])).toBe("一行目\n良い、良い、良い\n");
+  });
+
+  it("1.17.1 までの、どの語を指すか言い切れない記録は当てず、検知し直すよう理由を返す", async () => {
+    const io = memoryIo({
+      [FILE]: "一行目\nよい、よい、よい\n",
+      ".aiwriter/findings.jsonl": `${JSON.stringify({
+        ...finding("f_old", "よい", "良い"), original: "、よい、よい", category: "notation", label: "表記ゆれ",
+      })}\n`,
+    });
+    const result = await importOutboxRecords(io, { isOwner: () => true, records: [fix("v1", "f_old")], now: NOW });
+    expect(result.results[0].status).toBe("refused");
+    expect(result.results[0].reason).toContain("もう一度検知してください");
+    expect(body(io)).toBe("一行目\nよい、よい、よい\n");
   });
 
   it("重なる組（姉→兄 のあとの 姉が→兄は）は当てず、理由を返す", async () => {

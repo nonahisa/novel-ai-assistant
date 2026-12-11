@@ -249,6 +249,21 @@ describe("編集者モードでは本文を書き換えず、提案として置�
     expect(row.bodyLineAt).toBe(0);
   });
 
+  test("同じ語が1行に並ぶ行の指摘は、直す語の位置も台帳へ渡す。要らない指摘には欄を書かない", async () => {
+    text = "よい、よい、よい\n";
+    const panel = panelWithItem();
+    panel.showResults(work, [
+      { ...typo, chunkHash: "h2", original: "よい、よい、よい", target: "よい", targetOffset: 6, suggestion: "良い" },
+    ], "表記ゆれ");
+    await press(panel, "apply");
+    expect(ledgerRow()).toMatchObject({ original: "よい、よい、よい", targetAt: { offset: 6, target: "よい" } });
+
+    files.clear();
+    text = original;
+    await press(panelWithItem(), "apply");
+    expect(ledgerRow()).not.toHaveProperty("targetAt");
+  });
+
   test("その作品の印が読めないときは、上の行の数を2つとも持たせない", async () => {
     const panel = panelWithItem();
     vi.mocked(readMemoMarkers).mockImplementation(async () => {

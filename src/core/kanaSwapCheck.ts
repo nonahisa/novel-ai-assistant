@@ -1,6 +1,7 @@
 import type { Chunk } from "./chunker";
 import type { AcceptedTypoIssue } from "./typoCheckValidation";
 import { escapeRegExp } from "./regexEscape";
+import { uniqueTargetOf } from "./uniqueContext";
 
 /**
  * 隣どうしの仮名の入れ替わり（「もちろん」→「もろちん」）を、コードで照合する
@@ -235,11 +236,8 @@ export function checkKanaSwaps(
       if (!correct) continue;
       findings.push({
         line: lineNumber,
-        original: lineText.slice(
-          Math.max(0, start - CONTEXT_RADIUS),
-          Math.min(lineText.length, end + CONTEXT_RADIUS)
-        ),
-        target,
+        // 同じ打ち損ねが近くに並ぶ行では、半径で切った窓だと手前のほうへ当たる（設計書6.8.9）
+        ...uniqueTargetOf(lineText, start, target.length, CONTEXT_RADIUS),
         suggestion: correct,
         reason: `入力ミス：「${correct}」の仮名が入れ替わっているようです。`,
         confidence: "high",
