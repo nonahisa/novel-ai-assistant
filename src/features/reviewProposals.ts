@@ -470,7 +470,16 @@ export async function confirmNotUnderReview(
     "連携を解除…"
   );
   if (action === "連携を解除…") {
-    await vscode.commands.executeCommand("novelai.revokeEditorAccess", { type: "work", work });
+    // 終わりを待たない。呼ぶ側は行への操作の順番を押さえていて、待つとほかの行まで止まる
+    void Promise.resolve(
+      vscode.commands.executeCommand("novelai.revokeEditorAccess", { type: "work", work })
+    ).catch((error: unknown) => {
+      useLogFile(work.folderPath);
+      logFailure("編集部連携の解除", {
+        作品: work.title,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    });
   }
   return false;
 }

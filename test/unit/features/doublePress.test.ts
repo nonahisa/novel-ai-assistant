@@ -16,6 +16,8 @@ let text = "";
 let writes = 0;
 /** 1度だけ投げる（途中で失敗したあとに、行が押せないまま残らないかを見る） */
 let failOnce: "read" | "write" | undefined;
+/** 編集者が校閲中の話 */
+let lockedFile: string | undefined;
 const files = new Map<string, Uint8Array>();
 const tick = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 const ticks = async (count: number): Promise<void> => {
@@ -93,9 +95,11 @@ vi.mock("../../../src/core/textFile", () => ({
 }));
 vi.mock("../../../src/core/fileLockStore", () => ({
   FileLockStore: class {
-    async lockFor(): Promise<undefined> {
+    async lockFor(file: string): Promise<unknown> {
       await ticks(1);
-      return undefined;
+      return lockedFile !== undefined && file.endsWith(lockedFile)
+        ? { file, holder: "編集部", holderKind: "editor", time: "2026-12-01T00:00:00.000Z", note: "" }
+        : undefined;
     }
   },
 }));
@@ -118,6 +122,7 @@ vi.mock("../../../src/features/editingAutomation", () => ({ returnDecisionsIfFin
 vi.mock("../../../src/features/reloadAfterWrite", () => ({ reloadOpenDocumentAfterWrite: vi.fn(async () => ticks(3)) }));
 vi.mock("../../../src/features/sceneMemoPanel", () => ({ refreshSceneMemoFindings: vi.fn(async () => ticks(3)) }));
 
+import * as vscode from "vscode";
 import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
 import { applyFindingFromMemo, undoFindingFromMemo } from "../../../src/features/primeFindings";
 import { decideEditorProposal, loadEditorProposalsForMemo } from "../../../src/features/reviewProposals";
@@ -135,6 +140,7 @@ beforeEach(() => {
   files.clear();
   writes = 0;
   failOnce = undefined;
+  lockedFile = undefined;
   vi.mocked(recordEdit).mockClear();
 });
 
@@ -236,6 +242,27 @@ describe("提案パネル", () => {
       const decided = (await decisionsOf()).length;
       return decided === 3 ? undefined : `採った記録が${decided}行`;
     }));
+
+  test("校閲中の話の窓から［連携を解除…］へ進み、それが終わらなくても、ほかの話の行は当たる", async () => {
+    const { panel, rows } = await opened();
+    const other = { ...issue("夜が明けた", "明けた", "更けた", 2), filePath: `${work.folderPath}/本文/002.txt` };
+    panel.showResults(work, [other], "推敲");
+    const [free] = rowsOf(panel);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (panel as any).switchTo("誤字脱字");
+    lockedFile = "001.txt";
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    vi.mocked(vscode.window.showWarningMessage).mockResolvedValueOnce("連携を解除…" as any);
+    vi.mocked(vscode.commands.executeCommand).mockImplementationOnce(() => new Promise(() => undefined));
+    void press(panel, "apply", rows[0].id);
+    await ticks(10);
+    expect(vscode.commands.executeCommand).toHaveBeenCalledWith("novelai.revokeEditorAccess", expect.anything());
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    (panel as any).switchTo("推敲");
+    void press(panel, "apply", free.id);
+    await ticks(60);
+    expect(text).toBe(BODY.replace("明けた", "更けた"));
+  });
 
   test.each(["read", "write"] as const)("途中で失敗しても（%s）、行は押せるまま", async (where) => {
     const { panel, rows } = await opened();
