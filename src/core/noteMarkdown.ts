@@ -330,9 +330,11 @@ export function toNoteMarkdown(
  *
  * **貼るときの決まり（`toNoteMarkdown`）と同じ**：空行と目次の目印を飛ばした最初の
  * かたまりが `# ` の見出しなら、それが題名。目次（`noteTocEntries`）もここで外す
- * ——貼った本文に無い題名を目次に並べると、noteの目次と食い違う
+ * ——貼った本文に無い題名を目次に並べると、noteの目次と食い違う。
+ * ヘルパーへ渡す書式つきの本文（`noteEnvelope.ts`）も同じ決まりで題名を外す
+ * ——外し方が違うと、封筒の `body` と `html` で本文の始まりが食い違う
  */
-function titleBlockIndex(blocks: readonly NoteBlock[]): number {
+export function titleBlockIndex(blocks: readonly NoteBlock[]): number {
   const first = blocks.findIndex((block) => block.kind !== "empty" && block.kind !== "toc");
   if (first < 0) return -1;
   const block = blocks[first];

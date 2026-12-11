@@ -66,6 +66,7 @@ import {
   newPostRef,
   supportsPasteHelper,
 } from "../core/postingEnvelope";
+import { noteEnvelopeParts } from "./noteEnvelopeParts";
 // 案内のあいだにヘルパーから届いた番号の預かり（6.68.8）
 import {
   applyQueuedPostingUpdates,
@@ -369,6 +370,8 @@ async function postNewEpisodeInSession(
       subtitle: parts.subtitle,
       body: parts.body,
       chapterOf,
+      episodePath: target.filePath,
+      workFolder: work.folderPath,
       postRef: {
         value: postRef,
         onCopied: (title) => {
@@ -525,6 +528,12 @@ async function walkSite(input: {
    * 出し直しでは封筒を出さないので渡さない
    */
   postRef?: PostRefSlot;
+  /**
+   * 話のファイルの場所と作品フォルダー（note の封筒に画像を載せるとき、本文の画像の道を解く起点。
+   * 1.18.0）。無ければ画像は載せず、字の目印のまま渡す
+   */
+  episodePath?: string;
+  workFolder?: string;
 }): Promise<SiteAnswer> {
   const info = postingSiteInfo(input.site);
   const entry = input.ledger.sites.find((site) => site.site === input.site);
@@ -616,8 +625,8 @@ async function walkSite(input: {
         },
         /*
           貼り込み係へ渡す形（設計書6.79.3）。**対応していないサイトでは
-          選択肢そのものを出さない**——押せる形で置いておくと、noteの
-          投稿画面で待っても何も起きない理由が作者に分からない。
+          選択肢そのものを出さない**——押せる形で置いておくと、なろうの
+          投稿画面で待っても何も起きない理由が作者に分からない（note は 1.18.0 から出す）。
 
           **出し直しでも出さない**（6.68.7）。ヘルパーが欄を埋めるのは新しい話の
           投稿画面だけで、話の編集画面ではボタンを押しても何も起きない。
@@ -709,21 +718,50 @@ async function walkSite(input: {
       */
       const chapter = await input.chapterOf();
       const title = input.subtitle?.trim() || input.label;
+      /*
+        **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
+        画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
+        **作品IDは載せない**——ヘルパーの note の表には作品IDの取り出し方が無く、載せると
+        「ご自分で確かめてください」の一言が毎回出る（note には作品の考えが無い）
+      */
+      const isNote = input.site === "note";
+      const noteParts = isNote
+        ? await noteEnvelopeParts({
+            body: input.body,
+            memoMarkers: input.memoMarkers,
+            episodePath: input.episodePath,
+            workFolder: input.workFolder,
+            onReadError: (location, error) =>
+              logLine(`note の封筒：画像を読めませんでした（${location}）：${String(error)}`),
+          })
+        : undefined;
       await vscode.env.clipboard.writeText(
         buildPostingEnvelope({
           site: input.site,
-          workId: siteProfile(input.ledger, input.site)?.workId,
+          workId: isNote ? undefined : siteProfile(input.ledger, input.site)?.workId,
           title,
           chapter,
           body,
           // 札（6.68.8）。ヘルパーが投稿のあとに送り返し、こちらはそれで話を決める
           postRef: input.postRef?.value,
+          html: noteParts?.html,
+          images: noteParts?.images,
         })
       );
       input.postRef?.onCopied(title);
+      const imageCount = noteParts?.images.length ?? 0;
       hint =
-        "ヘルパーへ渡す形でコピーしました。投稿画面を開いて、" +
+        (noteParts?.notice
+          ? "ヘルパーへ渡す形でコピーしました（載せなかったもの・注意を右下の知らせに出しました）。"
+          : "ヘルパーへ渡す形でコピーしました。") +
+        (imageCount > 0 ? `画像${imageCount}枚も載せました。` : "") +
+        (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
         "統合小説執筆環境ヘルパー（ブラウザ拡張）のボタンを押してください。送信はご自身で";
+      /*
+        **載せなかった画像は、黙って落とさずに知らせる**（どれを・なぜ）。答えは待たない
+        ——この画面は続けて選び直す場所で、知らせの返事で止めない
+      */
+      if (noteParts?.notice) void vscode.window.showWarningMessage(noteParts.notice);
       continue;
     }
     return picked.answer;
