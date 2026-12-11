@@ -9,6 +9,7 @@ import { parseEpisodeMetadata } from "../../core/metadataParser";
 import { isWorkInfoFile } from "../../core/workInfoFile";
 import { decodeBytes, type TextFileContent } from "../../core/textDecode";
 import { findingAppliesDirectly, findingRestoreOf } from "../../core/findingSource";
+import { LineEditJournal, storedAimIsSure } from "../../core/lineEditJournal";
 import {
   EDITOR_TEMPLATE_COPY_NAME,
   EDITOR_TEMPLATE_RELATIVE,
@@ -197,8 +198,14 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
       位置の欄のある指摘（原文が行ぜんたい）の行が書き換わっていたら送らない——出先で［直す］を
       押しても、取り込みで必ず断る。GitHub から読むページも同じに外す
     */
-    if (view.targetOffset !== undefined && !text?.split("\n").includes(view.original)) continue;
-    const quote = outboxQuoteOf(view);
+    if (hasOffset(view) && !text?.split("\n").includes(view.original)) continue;
+    /*
+      どの語を指すか決められない指摘（AIの指摘で直す語が文に2つ以上ある・1.17.1 までの記録）は、
+      並べるが［直す］を出さない。押しても取り込みで必ず断るため。控えは拡張機能の側にしか無い
+    */
+    const sure =
+      view.targetOffset !== -1 && storedAimIsSure(view, text, item.line, new LineEditJournal(), undefined);
+    const quote = outboxQuoteOf(sure ? view : { ...view, targetOffset: -1 });
     findings.push({
       id: item.id,
       file: toSlash(item.file),
@@ -207,7 +214,7 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
       ...quote.fields,
       suggestion: clip(view.suggestion, ORIGINAL_CHARS),
       message: item.message,
-      canFix: findingAppliesDirectly(view),
+      canFix: sure && findingAppliesDirectly(view),
       originalClipped: quote.clipped,
       context: text === undefined ? null : outboxContextOf(text, item.line, view),
     });
@@ -245,10 +252,12 @@ function outboxQuoteOf(view: FindingView): {
   const size = [...view.original].length;
   if (view.targetOffset === undefined || targetOffsetIn(view) === -1) {
     return {
-      fields: {
+      fields: toStoredTarget({
         original: clip(view.original, ORIGINAL_CHARS),
         target: clip(view.target, ORIGINAL_CHARS),
-      },
+        // ページに「最初に出る語」を塗らせない
+        ...(view.targetOffset === undefined ? {} : { targetOffset: -1 }),
+      }),
       clipped: size > ORIGINAL_CHARS,
     };
   }
@@ -272,6 +281,10 @@ function outboxQuoteOf(view: FindingView): {
     // 同じ字が行に2か所あると、どちらを直した文か決められない
     clipped: view.original.indexOf(original, view.original.indexOf(original) + 1) !== -1,
   };
+}
+
+function hasOffset(view: FindingView): boolean {
+  return view.targetOffset !== undefined && view.targetOffset >= 0;
 }
 
 function isLowSurrogate(code: number): boolean {

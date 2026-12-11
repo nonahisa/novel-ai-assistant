@@ -1,4 +1,4 @@
-import { pointsAtFirstTarget } from "../core/windowedTarget";
+import { isAiFinding, pointsAtFirstTarget } from "../core/windowedTarget";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { fromUri } from "../core/paths";
@@ -41,6 +41,7 @@ import { notifyDone } from "../views/notify";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
 import {
+  AMBIGUOUS_AI_REASON,
   SAME_LINE_OVERLAP_REASON,
   carryAroundDetection,
   sessionLineEdits,
@@ -800,7 +801,10 @@ export async function acceptProposal(
       ...sessionLineEdits.linesHolding(absolute, proposal.original),
     ]
   );
-  if (!aimIsSure) return { ok: false, reason: UNSURE_PROPOSAL_REASON };
+  const unsureReason = isAiFinding(proposal.category ?? "", proposal.reason ?? "")
+    ? AMBIGUOUS_AI_REASON
+    : UNSURE_PROPOSAL_REASON;
+  if (!aimIsSure) return { ok: false, reason: unsureReason };
   // **照らし方は置く側（編集部の手書きの提案）と同じ関数**（`locateProposal`）。
   // 置くときに「選んだ所を指す」と確かめた位置が、採るときにもそのまま当たる
   let located = locateProposal(file.text, { ...proposal, line });
@@ -866,7 +870,7 @@ export async function acceptProposal(
     };
   }
   if (located.kind === "targetMissing") {
-    return { ok: false, reason: UNSURE_PROPOSAL_REASON };
+    return { ok: false, reason: unsureReason };
   }
   const lines = file.text.split("\n");
   const lineText = lines[line - 1];

@@ -25,7 +25,10 @@
 export interface TargetInOriginal {
   original: string;
   target: string;
-  /** 原文の中で直す語が始まる位置（0始まり）。無ければ、最初に出る語 */
+  /**
+   * 原文の中で直す語が始まる位置（0始まり）。無ければ、最初に出る語。
+   * `-1` は「どの語か決められない」（並べるが、当てない）
+   */
   targetOffset?: number;
 }
 
@@ -57,6 +60,40 @@ export function originalStartIn(
     return lineText.indexOf(finding.original);
   }
   return lineText === finding.original ? 0 : -1;
+}
+
+/** その語が始まる位置をすべて（重なる並びも数える） */
+function allStarts(text: string, word: string): number[] {
+  const found: number[] = [];
+  if (word === "") return found;
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) found.push(at);
+  return found;
+}
+
+/**
+ * AIの指摘が、どの語を直すのか決められないか。
+ *
+ * AIは原文と直す語だけを返し、何番目かを言わない。直す語が原文に2つ以上ある（「わたしわ行く。」の
+ * 「わ→は」）・原文が行に2か所以上あるとき、当てる側は最初のものを替えてしまう。
+ * **どれに当てても同じ文になるなら決められる**（「がががる」の「がが→が」）ので、当てた結果で比べる。
+ *
+ * @param lines 指摘の行として分かっているもの（無ければ原文だけで見る）
+ */
+export function aimIsAmbiguous(
+  finding: { original: string; target: string; suggestion: string },
+  lines: readonly string[] = []
+): boolean {
+  const { original, target, suggestion } = finding;
+  if (suggestion === "") return false; // 当てる直しが無い
+  const inOriginal = allStarts(original, target);
+  const differs = (text: string, starts: readonly number[]): boolean =>
+    new Set(
+      starts.map((at) => text.slice(0, at) + suggestion + text.slice(at + target.length))
+    ).size > 1;
+  if (differs(original, inOriginal)) return true;
+  return lines.some((line) =>
+    differs(line, allStarts(line, original).map((start) => start + (inOriginal[0] ?? 0)))
+  );
 }
 
 /**

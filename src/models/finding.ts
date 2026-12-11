@@ -335,7 +335,10 @@ export function findingId(
   suggestion: string,
   category: string,
   label = "",
-  /** 同じ行の同じ語を見分ける位置（`Finding.targetOffset`）。**無ければ番号は今までと同じ** */
+  /**
+   * 同じ行の同じ語を見分ける位置（`Finding.targetOffset`）。**無ければ番号は今までと同じ**。
+   * `-1`（決められない）も混ぜない——見分けにならず、前に見送った記録が効かなくなるだけ
+   */
   targetOffset?: number
 ): string {
   // 絶対パスと相対パスが混ざって来るので、ファイル名だけで揃える
@@ -343,7 +346,7 @@ export function findingId(
   const fileName = file.split(/[\\/]/).pop() ?? file;
   const source =
     `${fileName}|${original}|${target}|${suggestion}|${category}|${label}` +
-    (targetOffset === undefined ? "" : `|@${targetOffset}`);
+    (targetOffset === undefined || targetOffset < 0 ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {

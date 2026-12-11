@@ -103,10 +103,11 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
 
   it("同じ語が1行に3つ並ぶ行で、3つめだけ・上から3つとも、狙った所が替わる", async () => {
     const line = "よい、よい、よい";
+    const notation = { category: "notation", label: "表記ゆれ" };
     const three = [
-      { ...finding("f_1", "よい", "良い"), original: "よい" },
-      { ...finding("f_2", "よい", "良い"), original: "、よい、" },
-      { ...finding("f_3", "よい", "良い"), original: line, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: 6, target: "よい" } },
+      { ...finding("f_1", "よい", "良い"), ...notation, original: "よい" },
+      { ...finding("f_2", "よい", "良い"), ...notation, original: "、よい、" },
+      { ...finding("f_3", "よい", "良い"), ...notation, original: line, target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: 6, target: "よい" } },
     ];
     const run = async (ids: string[]) => {
       const io = memoryIo({

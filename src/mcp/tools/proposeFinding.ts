@@ -397,6 +397,7 @@ function validateFor(
           line: at.line,
           original: issue.original,
           target: issue.target,
+          targetOffset: issue.targetOffset,
           suggestion: issue.suggestion,
           message: [issue.reason, proposalDetail(issue)].filter(Boolean).join("："),
           category: CATEGORY.typo,

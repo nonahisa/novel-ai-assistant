@@ -75,7 +75,8 @@ function changedLineOf(
   text: string
 ): number | undefined {
   const { target } = finding;
-  if (finding.targetOffset === undefined || !target) return undefined;
+  // `-1`（どの語か決められない）は原文が行ぜんたいではない。原文が消えたら、作者が直したと読む
+  if (finding.targetOffset === undefined || finding.targetOffset < 0 || !target) return undefined;
   const lines = text.split(/\r\n|\r|\n/u);
   const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
   if (holds(finding.hintLine)) return finding.hintLine;

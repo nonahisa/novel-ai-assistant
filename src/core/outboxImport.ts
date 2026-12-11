@@ -32,7 +32,7 @@ import {
   carryAroundDetection,
   carryStoredFinding,
   storedAimIsSure,
-  UNSURE_TARGET_REASON,
+  unsureAimReason,
 } from "./lineEditJournal";
 import { memoInsertOf, memoMarkersOfConfigText, type MemoMarkers } from "./memoMarkers";
 import {
@@ -850,12 +850,14 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     // パネルは確認の窓を出すが、外からは確かめられないので断る
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
   }
-  // 1.17.1 までの記録などで、どの語を指すか言い切れない（6.8.9）
-  if (!storedAimIsSure(view, text, line, journal, journalFile)) {
-    return { ok: false, reason: `${UNSURE_TARGET_REASON}パソコンでもう一度検知してください。` };
-  }
+  const unsureAim = (): string =>
+    unsureAimReason({ ...view, note: view.message }, "パソコンでもう一度検知してください。");
   // 同じ行の別の直しと重なる。当てると前にできた同じ句を書き換えることがある
   if (overlapped) return { ok: false, reason: SAME_LINE_OVERLAP_REASON };
+  // どの語を指すか言い切れない（AIの指摘で直す語が文に2つ以上ある・1.17.1 までの記録。6.8.9）
+  if (!storedAimIsSure(view, text, line, journal, journalFile)) {
+    return { ok: false, reason: unsureAim() };
+  }
   const applied = applyFindingToText(state.content.text, {
     line,
     original,
@@ -864,7 +866,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
     suggestion: view.suggestion,
   });
   if (applied.kind === "targetMissing") {
-    return { ok: false, reason: `${UNSURE_TARGET_REASON}パソコンでもう一度検知してください。` };
+    return { ok: false, reason: unsureAim() };
   }
   if (applied.kind !== "applied") {
     return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };

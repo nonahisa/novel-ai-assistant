@@ -4,7 +4,7 @@ import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 import { pathKeyForComparison } from "./pathText";
 import type { Finding } from "../models/finding";
 import { originalStartIn } from "../models/targetOffset";
-import { pointsAtFirstTarget } from "./windowedTarget";
+import { isAiFinding, pointsAtFirstTarget } from "./windowedTarget";
 
 /**
  * このパソコンで当てた「1行の中の書き換え」の控え（設計書6.96.5。同じ行に指摘・提案が
@@ -75,6 +75,25 @@ export const SAME_LINE_OVERLAP_REASON =
 /** どの語を指すか決められない指摘を断るときの理由（`core/windowedTarget.ts`・壊れた位置の欄） */
 export const UNSURE_TARGET_REASON =
   "同じ語が並ぶ行で、どの語の指摘か決められないため、当てませんでした。";
+
+/** AIの指摘で、直す語が文に2つ以上あるときの理由。**検知し直しても同じ**なので、そうは言わない */
+export const AMBIGUOUS_AI_REASON =
+  "直す字がこの文に2つ以上あり、どれか決められません。本文を自分で直してください。";
+
+/**
+ * どの語を指すか決められない指摘を断るときの文。次にすることが種類で違う。
+ *
+ * @param again 検知し直せば直る種類（コードが窓を組む指摘の古い記録など）で、後ろに添える文
+ */
+export function unsureAimReason(
+  finding: { label: string; note: string; original: string; target: string },
+  again: string
+): string {
+  // 直す語が原文に無いのは、古いバージョンが書き直して本当の語が落ちた記録。検知し直せば戻る
+  return isAiFinding(finding.label, finding.note) && finding.original.includes(finding.target)
+    ? AMBIGUOUS_AI_REASON
+    : UNSURE_TARGET_REASON + again;
+}
 
 /** 位置の欄のある指摘の行が書き換わったときに、行に添える文 */
 export const LINE_CHANGED_NOTE =

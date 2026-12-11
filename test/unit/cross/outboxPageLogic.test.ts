@@ -114,6 +114,8 @@ const aimed = (id: string, original: string, targetAt: unknown) =>
 
 const SAMPLES = [
   aimed("aimed", "はい、はい、はい", { offset: 6, target: "はい" }),
+  // AIの指摘で、どの語か決められない（並べるが［直す］は出さない）
+  line({ id: "unsure", original: "はい、はい", target: STORED_TARGET_PLACEHOLDER, targetAt: { offset: -1, target: "はい" }, suggestion: "うん", hintLine: 9 }),
   line({ id: "pending", original: "彼はゆくりと歩いた。", target: "ゆくり", suggestion: "ゆっくり", hintLine: 6 }),
   line({ id: "moved", original: "彼はゆくりと歩いた。", target: "ゆくり", suggestion: "ゆっくり", hintLine: 2, label: "推敲", category: "proofread" }),
   // 同じ文が2か所——前後の本文で絞る（後ろの「彼は…」に接するほう）
@@ -225,6 +227,10 @@ describe("並べる指摘（outbox.pack と同じ欄）", () => {
     expect(listed.map(pick)).toEqual(packed.map((item) => pick(item as unknown as Record<string, unknown>)));
     expect(listed.length).toBeGreaterThan(3);
     expect(listed.find((item) => item.id === "aimed")).toMatchObject({ targetAt: { offset: 6, target: "はい" } });
+    const unsure = listed.find((item) => item.id === "unsure")!;
+    expect(unsure).toMatchObject({ canFix: false });
+    // 何を直す提案かは出し、どの語にも印を付けない
+    expect(page.aimOf(unsure)).toEqual({ target: "はい", at: -1 });
   });
 
   it("位置のある指摘の行が書き換わっていたら、どちらの道も送らない・並べない", () => {

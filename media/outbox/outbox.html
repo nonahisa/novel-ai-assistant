@@ -629,7 +629,8 @@ var OutboxLogic = (function () {
   function targetAtOf(value) {
     if (typeof value !== "object" || value === null) return undefined;
     if (typeof value.target !== "string" || !value.target) return undefined;
-    if (typeof value.offset !== "number" || value.offset < 0 || Math.floor(value.offset) !== value.offset) return undefined;
+    // -1 は「どの語か決められない」。本当の語は読めるので出すが、最初に出る語を塗らない
+    if (typeof value.offset !== "number" || value.offset < -1 || Math.floor(value.offset) !== value.offset) return undefined;
     return { offset: value.offset, target: value.target };
   }
   // 直す語と、原文の中の位置。決められなければ at は -1
@@ -637,7 +638,7 @@ var OutboxLogic = (function () {
     var original = str(f.original);
     var found = targetAtOf(f.targetAt);
     if (found) {
-      var fits = original.slice(found.offset, found.offset + found.target.length) === found.target;
+      var fits = found.offset >= 0 && original.slice(found.offset, found.offset + found.target.length) === found.target;
       return { target: found.target, at: fits ? found.offset : -1 };
     }
     var target = str(f.target);
@@ -813,7 +814,7 @@ var OutboxLogic = (function () {
     var found = relocateQuote(text, finding.original, finding.hintLine, finding.before, finding.after);
     if (found === undefined) return { state: "stale", line: hint };
     // 同じ語が並ぶ行の指摘は、原文が行ぜんたい。行が少しでも変わっていれば、直しても取り込みで断る
-    if (finding.targetAt && text.split("\n").indexOf(finding.original) < 0) return { state: "stale", line: hint };
+    if (finding.targetAt && finding.targetAt.offset >= 0 && text.split("\n").indexOf(finding.original) < 0) return { state: "stale", line: hint };
     return { state: "pending", line: found };
   }
 
@@ -916,7 +917,7 @@ var OutboxLogic = (function () {
         target: view.target,
         suggestion: view.suggestion,
         message: view.message,
-        canFix: !!restore && restore.shape === "item" && view.suggestion !== "",
+        canFix: !!restore && restore.shape === "item" && view.suggestion !== "" && !(view.targetAt && view.targetAt.offset < 0),
         originalClipped: false,
         context: contextOf(text, st.line, view)
       };

@@ -100,6 +100,8 @@ vi.mock("../../../src/features/sceneMemoPanel", () => ({
 
 import * as vscode from "vscode";
 import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
+import type { TypoCheckIssue } from "../../../src/features/checkTypos";
+import { validateTypoIssues } from "../../../src/core/typoCheckValidation";
 import { buildNotationIssue } from "../../../src/features/checkNotation";
 import { renameIssuesOf } from "../../../src/features/nameRename";
 import { buildMisreadFindings, type MisreadFinding } from "../../../src/core/readingMisread";
@@ -369,20 +371,67 @@ describe("置き場（findings.jsonl）を通したあとの［直す］", () =>
   });
 });
 
+/** 画面へ送った行（提案パネルの WebView が受け取る形） */
+async function shown(panel: ProposalPanel): Promise<ProposalViewItem[]> {
+  const sent: Array<{ items?: ProposalViewItem[] }> = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const view = { ...fakeView(), webview: { ...fakeView().webview, postMessage: (m: any) => (sent.push(m), Promise.resolve(true)) } };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  panel.resolveWebviewView(view as any);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (panel as any).postItems();
+  return sent.filter((message) => Array.isArray(message.items)).at(-1)?.items ?? [];
+}
+
+describe("AIの指摘で、直す語が文に2つ以上ある", () => {
+  const BODY = "わたしわ行く。\n次の行。\n";
+  const REASON = "直す字がこの文に2つ以上あり、どれか決められません。本文を自分で直してください。";
+  const issue = (): TypoCheckIssue => ({
+    ...validateTypoIssues(
+      { issues: [{ line: 1, original: "わたしわ行く。", target: "わ", suggestion: "は", reason: "助詞の誤り", confidence: "high" }] },
+      { filePath: FILE_PATH, index: 0, text: BODY, startLine: 0, chapterStart: 3, chapterEnd: 3, hash: "h1" },
+      []
+    ).accepted[0],
+    filePath: FILE_PATH,
+    chunkHash: "h1",
+  });
+
+  test("検知した直後も、開き直したあとも、直し方の読める形で並び、［適用］［直す］は理由を出して断る", async () => {
+    text = BODY;
+    const panel = newPanel();
+    panel.showResults(work, [issue()]);
+    const [row] = await shown(panel);
+    expect(row).toMatchObject({ target: "わ", suggestion: "は", reason: "助詞の誤り" });
+    expect(row.recheckNote).toBe(REASON);
+    await press(panel, "apply", row.id);
+    expect(itemsOf(panel)[0]).toMatchObject({ status: "failed", statusDetail: REASON });
+    await settle();
+
+    const reopened = newPanel();
+    await primeSavedFindings(work, reopened);
+    const [saved] = await shown(reopened);
+    expect(saved).toMatchObject({ target: "わ", suggestion: "は", recheckNote: REASON });
+    const [finding] = await new FindingStore(work).load();
+    expect(await applyFindingFromMemo(work, reopened, { ...finding, line: 1 })).toEqual({ ok: false, reason: REASON });
+    expect(text).toBe(BODY);
+  });
+
+  test("まとめて適用は掴まない。手で直せば灰色の「直した」になる", async () => {
+    text = BODY;
+    const panel = newPanel();
+    panel.showResults(work, [issue()]);
+    await press(panel, "applyAll");
+    expect(itemsOf(panel)[0].status).toBe("pending");
+    expect(text).toBe(BODY);
+
+    text = BODY.replace("わたしわ", "わたしは");
+    await panel.noteManuscriptEdited(work);
+    expect(itemsOf(panel)[0].status).toBe("resolved");
+  });
+});
+
 describe("行を手で直したあと・どの指摘かの見分け・古い記録", () => {
   const { body } = cases[1];
-
-  /** 画面へ送った行（提案パネルの WebView が受け取る形） */
-  async function shown(panel: ProposalPanel): Promise<ProposalViewItem[]> {
-    const sent: Array<{ items?: ProposalViewItem[] }> = [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const view = { ...fakeView(), webview: { ...fakeView().webview, postMessage: (m: any) => (sent.push(m), Promise.resolve(true)) } };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    panel.resolveWebviewView(view as any);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (panel as any).postItems();
-    return sent.filter((message) => Array.isArray(message.items)).at(-1)?.items ?? [];
-  }
 
   test("行を1字直しても、直す語が残っていれば灰色の「直した」にせず、検知し直すよう添える。全部無くなれば灰色", async () => {
     text = body;

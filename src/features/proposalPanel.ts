@@ -60,7 +60,8 @@ import {
   SAME_LINE_OVERLAP_REASON,
   carryAroundDetection,
   LINE_CHANGED_NOTE,
-  UNSURE_TARGET_REASON,
+  AMBIGUOUS_AI_REASON,
+  unsureAimReason,
   sessionLineEdits,
 } from "../core/lineEditJournal";
 import {
@@ -220,7 +221,7 @@ export const EPISODE_PLOT_CONTRAST_CATEGORY = "単話プロットと本文";
  * 出さないのは編集部からの提案だけで、あちらは承認・却下という別の
  * 片付け方を持っている。
  */
-function forView(item: ProposalViewItem): ProposalViewItem {
+function forView(item: ProposalViewItem, category: string): ProposalViewItem {
   const shown: ProposalViewItem = {
     ...item,
     // **バックアップとの違いは再チェックしない**（設計書6.99.7）。AIの指摘
@@ -229,7 +230,7 @@ function forView(item: ProposalViewItem): ProposalViewItem {
     fixedMark: fixedMarkOf(item),
     ordinalLabel: describeTargetOrdinal(item) || undefined,
   };
-  const aimNote = aimNoteOf(item);
+  const aimNote = aimNoteOf(item, category);
   if (aimNote) shown.recheckNote = [aimNote, item.recheckNote].filter(Boolean).join(" ");
   if (item.lineBlock) {
     // 1行を1行へ置き換えるときだけ、違うところを塗る（字下げの違いなど）。
@@ -243,10 +244,25 @@ function forView(item: ProposalViewItem): ProposalViewItem {
   return { ...shown, diff: diffChars(item.target, item.suggestion) };
 }
 
+/**
+ * 断りの文の決め手（どの検知の指摘か）。置き場から戻した行は、理由の欄が分類名だけで、検知の理由は
+ * `detail` にある
+ */
+function aimSourceOf(item: ProposalViewItem, category: string) {
+  return {
+    label: category,
+    note: item.reason === category && item.detail ? item.detail : item.reason,
+    original: item.original,
+    target: item.target,
+  };
+}
+
 /** まだ決めていない行のうち、押しても当てられないと分かっているものに添える文 */
-function aimNoteOf(item: ProposalViewItem): string {
+function aimNoteOf(item: ProposalViewItem, category: string): string {
   if (item.status !== "pending") return "";
-  if (item.targetOffset === -1) return `${UNSURE_TARGET_REASON}もう一度検知してください。`;
+  if (item.targetOffset === -1) {
+    return unsureAimReason(aimSourceOf(item, category), "もう一度検知してください。");
+  }
   return item.lineChanged ? LINE_CHANGED_NOTE : "";
 }
 
@@ -1955,6 +1971,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         let lineChanged =
           !fixed &&
           row.targetOffset !== undefined &&
+          row.targetOffset >= 0 &&
           findingOriginalLine(lines, row) === undefined;
         if ((fixed || lineChanged) && row.status !== "resolved") {
           /*
@@ -3543,7 +3560,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         ? this.recordUpdates
         : contradictionMode
           ? greyLast(this.contradictions.map(contradictionForView))
-          : greyLast(this.items.map(forView)),
+          : greyLast(this.items.map((item) => forView(item, this.category))),
       // 設定資料の更新は、まとめて反映できる（1件ずつだと19話ぶんで手が止まる）
       // **バックアップとの違いには出さない**（設計書6.99.7）。1か所ずつ選ぶもの
       // **異字同訓にも出さない**（設計書6.9.4）。報告は「一つの参考」で、作者の
@@ -4138,7 +4155,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       // **バックアップとの違いも掴まない**（設計書6.99.7）——どちらが新しいかは
       // 機械には分からないので、1か所ずつ作者が選ぶ（作者の裁定）
       (item) =>
-        item.confidence !== "low" && Boolean(item.suggestion) && !item.lineBlock
+        item.confidence !== "low" &&
+        Boolean(item.suggestion) &&
+        !item.lineBlock &&
+        // どの語か決められない指摘も掴まない。当てれば必ず断る
+        item.targetOffset !== -1
     );
 
     // **黙って何もしない、をやめる。**
@@ -4206,6 +4227,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       );
     }
     if (low > 0) reasons.push(`${low}件は確信度が「低」です`);
+    const unsure = pending.filter((item) => item.targetOffset === -1).length;
+    if (unsure > 0) reasons.push(`${unsure}件は直す字がどれか決められません`);
 
     return (
       "まとめて適用できる指摘がありません。" +
@@ -4487,7 +4510,15 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (isEditorMode()) {
       // どの語か決められない行は、作者へ送っても当てられない。送る前に断る
       if (targetOffsetIn(item) === -1) {
-        this.markStatus(id, "failed", this.unsureTargetReason());
+        const reason = this.unsureTargetReason(item);
+        this.markStatus(
+          id,
+          "failed",
+          // 編集者は本文を直せない。直す所を自分で選べる「修正提案」へ向ける
+          reason === AMBIGUOUS_AI_REASON
+            ? "直す字がこの文に2つ以上あり、どれか決められません。本文で直す所を選んで「修正提案」で送ってください。"
+            : reason
+        );
         return;
       }
       await this.proposeIssue(item, work);
@@ -4517,6 +4548,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       this.markStatus(id, "applied", "提案を採り入れました。");
       await this.reloadAfterApply(item.filePath);
+      return;
+    }
+
+    // どの語か決められない行は、本文が変わっていても同じ理由で断る（「もう一度検知」と言わないため）
+    if (item.targetOffset === -1) {
+      this.markStatus(id, "failed", this.unsureTargetReason(item));
       return;
     }
 
@@ -4606,7 +4643,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       return;
     }
     if (applied.kind === "targetMissing") {
-      this.markStatus(id, "failed", this.unsureTargetReason());
+      this.markStatus(id, "failed", this.unsureTargetReason(item));
       return;
     }
     const absoluteTargetIndex = applied.at;
@@ -4679,8 +4716,11 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     await this.rememberDecision(work, item, "accepted");
   }
 
-  private unsureTargetReason(): string {
-    return `${UNSURE_TARGET_REASON}もう一度「${this.category}を検知」をやり直してください。`;
+  private unsureTargetReason(item: ProposalViewItem): string {
+    return unsureAimReason(
+      aimSourceOf(item, this.category),
+      `もう一度「${this.category}を検知」をやり直してください。`
+    );
   }
 
   /**
@@ -5082,8 +5122,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       // **編集部からの提案には出さない。** あちらは承認・却下という別の
       // 片付け方を持っており、結果を提案の側へ書き戻す必要もある
       if (item.proposalId) return;
-      if (item.targetOffset === -1) {
-        // 断りの文を本文の語としてAIへ送らない
+      if (!item.original.includes(item.target)) {
+        // 断りの文を本文の語としてAIへ送らない（本当の語が分かっていれば、決められない行でも訊ける）
         void vscode.window.showWarningMessage(
           "どの語を指すか決められない指摘なので、再チェックできません。もう一度検知してください。"
         );
@@ -5359,7 +5399,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     // どの語か決められない行の `target` は、本文の語でなく断りの文のことがある
     const problem =
-      item.targetOffset === -1
+      !item.original.includes(item.target)
         ? "どの語を指すか決められない指摘なので、直さない語に登録できません。もう一度検知してください。"
         : validateKeepWord(item.target);
     if (problem) {
