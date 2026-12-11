@@ -8,7 +8,7 @@ import {
   findingIdOf,
   type FindingDraft,
 } from "../core/findingSource";
-import type { StoredLineEdit } from "../core/findingAims";
+import type { StoredLineEdit } from "../core/findingEdits";
 import * as path from "../core/paths";
 import { FindingStore } from "./findingStore";
 
@@ -122,7 +122,7 @@ export async function recordFindingDecision(
 }
 
 /**
- * 製品が本文の1行を書き換えたことを、置き場の指摘に控える（設計書6.8.9）。起こし直したあとも、
+ * 製品が本文の1行を書き換えたことを、置き場に控える（設計書6.8.9）。起こし直したあとも、
  * 同じ行の残りの指摘が当たり、［戻す］が隣の語を戻さないように。
  *
  * **本文への書き込みが通ったあとに呼ぶ。** 控えられなくても、次に開いたときに今までどおり
@@ -133,12 +133,13 @@ export async function recordFindingDecision(
 export async function recordLineEdit(
   work: WorkEntry,
   filePath: string,
-  change: Omit<StoredLineEdit, "isSameFile" | "time">
+  change: Omit<StoredLineEdit, "file" | "isSameFile" | "time">
 ): Promise<void> {
   try {
     const file = findingFileKey(work.folderPath, filePath);
     await new FindingStore(work).noteLineEdit({
       ...change,
+      file,
       time: new Date().toISOString(),
       isSameFile: (other) => path.isSamePath(findingFileKey(work.folderPath, other), file),
     });

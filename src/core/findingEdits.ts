@@ -1,0 +1,448 @@
+/**
+ * 製品が1行を書き換えたときの、置き場（`findings.jsonl`）の控え（設計書6.8.9・6.96.5）。
+ * `vscode` に触らない——拡張機能と MCP の取り込みが同じものを通る。
+ *
+ * ## なぜ要るか
+ *
+ * 置き場の指摘は検知したときの行を持ち、行が一字でも違えば当てない。当てた書き換えの控え
+ * （`lineEditJournal.ts`）は起動のあいだしか無いので、同じ語が並ぶ行で1つ当てて VS Code を
+ * 起こし直すと、残りの指摘が「書き換えられています」で断られていた。行を書き換えたのは製品
+ * 自身なのに、ディスクの上では作者の手直しと見分けが付かなかった。
+ *
+ * ## 控えは書き換え1回につき1行。指す所は、読むときに計算する
+ *
+ * 指摘ごとに控えると、1行に60個並ぶ行で置き場が 8.8MB になった。書き換えそのものだけを
+ * 残し（`editLineOf`）、読むときに順にたどる（`resolveStoredFindings`）。写す計算は起動の
+ * あいだの控え・提案パネルの行と同じもの（`walkOverEdit`・`carryAppliedPosition`・`aimAfterUndo`）。
+ *
+ * ## 行は、行番号ではなく文で見分ける
+ *
+ * つなぐのは、指摘の行と書き換える前の行が一字違わず同じときだけ。作者が上に行を足して行番号が
+ * ずれても追え、同じ行番号に来た別の行へは乗らない。写した指摘は書き換えた後の行ぜんたいを持ち、
+ * いまの行が一字でも違えば当てない（`originalStartIn`）。**決められないときは、写さずに断る。**
+ *
+ * ## 置き場の並びに頼らない
+ *
+ * 2台の追記が混ざると、行の順は起きた順と限らない。時刻で並べ、欠け・入れ替わりで文がつながらな
+ * ければ、そこで止まる（断るだけで、別の語へ当てない）。
+ */
+
+import {
+  lineBeforeOf,
+  resolveFindings,
+  type FindingAppliedPlace,
+  type FindingEdit,
+  type FindingLine,
+  type FindingView,
+} from "../models/finding";
+import {
+  aimIsAmbiguous,
+  comparesWholeLine,
+  originalStartIn,
+  targetOffsetIn,
+  wordRemains,
+} from "../models/targetOffset";
+import { carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineStep, type LineWalk } from "./findingApply";
+import { locateFinding } from "./findingLocation";
+import { lineAmongTwins } from "./findingSource";
+import { JOURNAL_SINCE_SLACK_MS, LineEditJournal, lineAfterEdit, storedAimIsSure } from "./lineEditJournal";
+import { pathKeyForComparison } from "./pathText";
+import { carryAppliedPosition, type AppliedSuggestion } from "./proposalUndo";
+import { isSjisMarkFinding } from "./sjisMarkFinding";
+
+/** 製品が本文の1行を書き換えた記録（控えを作る材料） */
+export interface StoredLineEdit {
+  /** 書き換えた本文（`Finding.file` と同じ表記） */
+  file: string;
+  /** その本文を指す指摘か（置き場の表記と照らす） */
+  isSameFile: (file: string) => boolean;
+  /** 書き換える前の本文（LF で区切った全文） */
+  textBefore: string;
+  /** 1始まりの行 */
+  line: number;
+  edit: LineEdit;
+  time: string;
+  /** 当てた・戻した指摘（編集者の提案など、置き場に無いものなら渡さない） */
+  by?: FindingEdit["by"];
+}
+
+/**
+ * この書き換えのあとに、置き場へ足す1行。その行を指す指摘が1つも無ければ `undefined`
+ * （置き場を太らせない。名前の付け替えは、置き場に残さない直しが何百行にもなる）。
+ *
+ * @param lines いまの置き場の行
+ */
+export function editLineOf(lines: readonly FindingLine[], change: StoredLineEdit): FindingEdit | undefined {
+  const { textBefore, line, edit, time, by } = change;
+  if (/[\r\n]/u.test(edit.inserted + edit.removed) || edit.inserted === edit.removed) return undefined;
+  const linesBefore = textBefore.split("\n");
+  const lineBefore = linesBefore[line - 1];
+  if (lineBefore === undefined || !lineBefore.startsWith(edit.removed, edit.at)) return undefined;
+  const twin = linesBefore.filter((other) => other === lineBefore).length > 1;
+  const windowed = windowedIds(lines);
+  const targets: Record<string, number> = {};
+  let concerned = false;
+
+  for (const view of resolveStoredFindings(lines)) {
+    if (!change.isSameFile(view.file) || isSjisMarkFinding(view)) continue;
+    if (view.id === by?.id) {
+      concerned = true;
+      continue;
+    }
+    const place = placeOnLine(view, textBefore, line, lineBefore, twin);
+    if (place === undefined) continue;
+    concerned = true;
+    if (twin || windowed.has(view.id) || place === -1) targets[view.id] = place;
+  }
+  if (!concerned) return undefined;
+  return {
+    time,
+    file: change.file,
+    line,
+    at: edit.at,
+    removed: edit.removed,
+    inserted: edit.inserted,
+    after: lineAfterEdit(lineBefore, edit),
+    ...(by ? { by } : {}),
+    ...(twin ? { twin: true as const } : {}),
+    ...(Object.keys(targets).length > 0 ? { targets } : {}),
+  };
+}
+
+/** 行ぜんたいを持たずに記録された指摘の番号。書き換える前の行の文だけでは、どの語か言い切れない */
+function windowedIds(lines: readonly FindingLine[]): Set<string> {
+  const ids = new Set<string>();
+  for (const line of lines) {
+    if (line.kind !== "finding") continue;
+    if (comparesWholeLine(line)) ids.delete(line.id);
+    else ids.add(line.id);
+  }
+  return ids;
+}
+
+/**
+ * その指摘の直す語（当て終えたものは、入れた字）が、書き換える前の行のどこに在るか。
+ * この行の指摘でなければ `undefined`、この行かもしれないが決められなければ `-1`。
+ */
+function placeOnLine(
+  view: FindingView,
+  text: string,
+  line: number,
+  lineBefore: string,
+  twin: boolean
+): number | undefined {
+  const { applied } = view;
+  if (view.status === "accepted") {
+    if (!applied || applied.line !== lineBefore) return undefined;
+    if (!twin) return applied.at;
+  } else {
+    if (view.status !== "pending" || view.target === "") return undefined;
+    if (view.carriedLine !== undefined && view.carriedLine !== lineBefore) return undefined;
+    // 写せなかった指摘も、写せないまま後ろの行へ送る（書き換えが戻れば、また当てられる）
+    if (view.targetOffset === -1) return view.carriedLine === undefined ? undefined : -1;
+    if (originalStartIn(lineBefore, view) === -1) return undefined;
+  }
+  if (twin && (applied || view.carriedLine !== undefined || comparesWholeLine(view))) {
+    const here = lineAmongTwins(text, lineBefore, view);
+    if (here === undefined) return -1;
+    if (here !== line) return undefined;
+    if (applied) return applied.at;
+  } else {
+    const where = locateFinding(view, text);
+    // 行が書き換わっている指摘（作者の手直し）は、ここで写すと手直しを無かったことにする
+    if ((where.status !== "found" && where.status !== "moved") || where.line !== line) return undefined;
+  }
+  // 1.17.1 までの記録は、最初の語を指すと言い切れるものだけ（写すと言い切ったことになる）
+  if (!storedAimIsSure(view, text, line, new LineEditJournal(), undefined)) {
+    return view.suspectLine === lineBefore ? -1 : undefined;
+  }
+  return placeIn(lineBefore, view);
+}
+
+/** 指す所が、その行の何文字目か */
+function placeIn(line: string, aim: CarriedAim & { target: string }): number {
+  const start = originalStartIn(line, aim);
+  const offset = targetOffsetIn(aim);
+  return start === -1 || offset === -1 ? -1 : start + offset;
+}
+
+interface StoredStep extends LineStep {
+  entry: FindingEdit;
+  /** 置き場の何行目か（時刻が同じときの順） */
+  order: number;
+  time: number;
+}
+
+/**
+ * 置き場の行を読んで、指摘のいまの状態にする。**置き場を読む側はみなここを通す**
+ * （`resolveFindings` だけでは、製品が書き換えた行の指摘が、書き換える前の行を指したままになる）。
+ */
+export function resolveStoredFindings(lines: readonly FindingLine[]): FindingView[] {
+  const views = resolveFindings(lines);
+  const byFile = stepsByFile(lines);
+  if (byFile.size === 0) return views;
+  const recorded = new Map<string, number>();
+  lines.forEach((line, order) => {
+    if (line.kind === "finding") recorded.set(line.id, order);
+  });
+  return views.map((view) => {
+    const steps = byFile.get(fileKeyOf(view.file));
+    return steps ? followEdits(view, recorded.get(view.id) ?? 0, steps) : view;
+  });
+}
+
+/**
+ * 片づけで残す控えか。**残っている指摘のどれかが、この先もたどるかもしれないもの**だけ：
+ * 同じ本文の指摘があり、その検知（余裕つき。`JOURNAL_SINCE_SLACK_MS`）より後のもの。
+ */
+export function neededEdits(lines: readonly FindingLine[]): Set<FindingEdit> {
+  const oldest = new Map<string, number>();
+  for (const line of lines) {
+    if (line.kind !== "finding") continue;
+    const key = fileKeyOf(line.file);
+    const time = Date.parse(line.time);
+    // 検知した時刻の読めない指摘は、控えをたどらない
+    if (!Number.isNaN(time)) oldest.set(key, Math.min(time, oldest.get(key) ?? time));
+  }
+  return new Set(
+    lines.filter(
+      (line): line is { kind: "edit" } & FindingEdit =>
+        line.kind === "edit" &&
+        Date.parse(line.time) >= (oldest.get(fileKeyOf(line.file)) ?? Infinity) - JOURNAL_SINCE_SLACK_MS
+    )
+  );
+}
+
+function stepsByFile(lines: readonly FindingLine[]): Map<string, StoredStep[]> {
+  const byFile = new Map<string, StoredStep[]>();
+  lines.forEach((line, order) => {
+    if (line.kind !== "edit") return;
+    const key = fileKeyOf(line.file);
+    const steps = byFile.get(key) ?? [];
+    steps.push({
+      entry: line,
+      order,
+      time: Date.parse(line.time),
+      lineBefore: lineBeforeOf(line),
+      edit: { at: line.at, removed: line.removed, inserted: line.inserted },
+      lineAfter: line.after,
+    });
+    byFile.set(key, steps);
+  });
+  for (const steps of byFile.values()) steps.sort((a, b) => a.time - b.time || a.order - b.order);
+  return byFile;
+}
+
+function fileKeyOf(file: string): string {
+  return pathKeyForComparison(file.split("\\").join("/"));
+}
+
+/** 控えをたどっている途中の、指摘1件のいま */
+interface Trail {
+  /** この指摘の行の、いまの文。行ぜんたいを持たない指摘は、最初の控えに会うまで分からない */
+  line?: string;
+  walk?: LineWalk;
+  applied?: FindingAppliedPlace;
+  /** 最後に、この指摘そのものを当てたか戻したか */
+  act?: "applied" | "undone";
+  /** どの行・どの語か決められなくなった */
+  unsure: boolean;
+  hintLine: number;
+}
+
+function followEdits(view: FindingView, recordedAt: number, all: readonly StoredStep[]): FindingView {
+  // 直す語の無い指摘と、どの語か決められない記録は写さない
+  if (view.target === "" || view.targetOffset === -1 || isSjisMarkFinding(view)) return view;
+  const born = Date.parse(view.time);
+  if (Number.isNaN(born)) return view;
+  // 検知し直した指摘には、検知より前の書き換えを重ねない。同じミリ秒なら、置き場に後から書いたほうが後
+  const isLater = (step: StoredStep): boolean =>
+    step.time > born || (step.time === born && step.order > recordedAt);
+
+  const raw = carriedAimOf(view);
+  const whole = comparesWholeLine(view) ? view.lineAtDetection ?? view.original : undefined;
+  const trail: Trail = {
+    unsure: false,
+    hintLine: view.hintLine,
+    ...(whole === undefined ? {} : { line: whole, walk: { aim: raw, start: { line: whole, aim: raw } } }),
+  };
+  let moved = false;
+  for (const step of all) {
+    if (!isLater(step)) continue;
+    const took = step.entry.by?.id === view.id ? stepOnSelf(view, trail, step) : stepOnLine(view, trail, step);
+    if (!took) continue;
+    moved = true;
+    trail.hintLine = step.entry.line;
+  }
+  const suspectLine = whole === undefined ? suspectLineOf(view, all.filter((step) => !isLater(step)), born) : undefined;
+  const placed = moved ? settle(view, trail) : view;
+  return suspectLine === undefined ? placed : { ...placed, suspectLine };
+}
+
+/** この指摘そのものを当てた・戻した書き換え。**位置は控えに書いてある**ので、たどった結果より確か */
+function stepOnSelf(view: FindingView, trail: Trail, step: StoredStep): boolean {
+  const { entry, edit, lineBefore, lineAfter } = step;
+  const applying = entry.by?.act === "applied";
+  const [from, to] = applying ? [view.target, view.suggestion] : [view.suggestion, view.target];
+  trail.act = entry.by?.act;
+  trail.line = lineAfter;
+  trail.applied = undefined;
+  // 番号は合うのに字が違う。何をした控えか分からないので、当てるのも戻すのも断る
+  trail.unsure = edit.removed !== from || edit.inserted !== to;
+  if (trail.unsure) return true;
+  const { target } = view;
+  if (applying) {
+    const aim = aimAt(view, trail.walk?.brokenAt ? undefined : trail.walk?.aim, lineBefore, edit.at);
+    trail.walk = { aim, start: { line: lineBefore, aim } };
+    trail.applied = { at: edit.at, line: lineAfter };
+    return true;
+  }
+  const last = trail.walk?.aim ?? carriedAimOf(view);
+  const aim = carriedAimOf(aimAfterUndo({ ...last, target, suggestion: view.suggestion }, lineAfter, edit.at));
+  trail.walk = { aim, start: { line: lineAfter, aim } };
+  return true;
+}
+
+/** `at` の語を指す形。たどった形・検知したときの形がその位置に合えばそれを、合わなければ行ぜんたいを使う */
+function aimAt(view: FindingView, walked: CarriedAim | undefined, line: string, at: number): CarriedAim {
+  const { target } = view;
+  for (const aim of [walked, carriedAimOf(view), { original: view.original }]) {
+    if (aim && placeIn(line, { ...aim, target }) === at) return carriedAimOf(aim);
+  }
+  return carriedAimOf({ original: line, targetOffset: at });
+}
+
+/** 同じ行の別の書き換え。この指摘の行でなければ `false` */
+function stepOnLine(view: FindingView, trail: Trail, step: StoredStep): boolean {
+  const { entry, edit, lineBefore, lineAfter } = step;
+  const { target } = view;
+  const told = entry.targets?.[view.id];
+  const onLine = trail.line === lineBefore;
+
+  if (trail.applied) {
+    if (!onLine || (entry.twin && told === undefined)) return false;
+    if (entry.twin && told !== trail.applied.at) {
+      trail.unsure = true;
+      trail.applied = undefined;
+      return true;
+    }
+    const row: AppliedSuggestion = {
+      ...(trail.walk?.aim ?? carriedAimOf(view)),
+      target,
+      suggestion: view.suggestion,
+      appliedAt: trail.applied.at,
+      appliedLine: trail.applied.line,
+    };
+    carryAppliedPosition(row, lineBefore, lineAfter, edit);
+    // 入れた字に重なる書き換えは写さない。行がつながらなくなるので、［戻す］は断る
+    if (row.appliedAt === undefined || row.appliedLine !== lineAfter) return false;
+    const aim = carriedAimOf(row);
+    trail.walk = { aim, start: { line: lineAfter, aim } };
+    trail.applied = { at: row.appliedAt, line: lineAfter };
+    trail.line = lineAfter;
+    return true;
+  }
+
+  // 同じ文の行がほかにもあり、この行の指摘とは書かれていない（別の行の指摘）
+  if (told === undefined && (!onLine || entry.twin)) return false;
+  if (told === -1) {
+    trail.unsure = true;
+    trail.line = lineAfter;
+    return true;
+  }
+  if (told !== undefined && (!onLine || trail.unsure || !trail.walk)) {
+    // 行ぜんたいを持たない指摘の最初の控え。または、間の控えが欠けたあとで位置を書いてある控え
+    if (!lineBefore.startsWith(target, told)) return false;
+    const aim = aimAt(view, undefined, lineBefore, told);
+    trail.walk = { aim, start: { line: lineBefore, aim } };
+    trail.unsure = false;
+  }
+  trail.line = lineAfter;
+  if (trail.unsure || !trail.walk) return true;
+  if (told !== undefined && !trail.walk.brokenAt && placeIn(lineBefore, { ...trail.walk.aim, target }) !== told) {
+    // たどった位置と、書いた側が見ていた位置が食い違う
+    trail.unsure = true;
+    return true;
+  }
+  trail.walk = walkOverEdit(trail.walk, step, target);
+  return true;
+}
+
+/** たどり終えた結果を、指摘の形にする */
+function settle(view: FindingView, trail: Trail): FindingView {
+  const { act, applied, walk, hintLine } = trail;
+  const line = trail.line ?? "";
+  if (view.status === "accepted") {
+    /*
+      「採った」のに、最後の控えが「戻した」（判断の行か控えが欠けた）。文脈だけで探すと隣の同じ字を
+      戻すので、断る側へ倒す（`appliedContextOf` が組めず、「当てたもの」にも並ばない）
+    */
+    if (trail.unsure || act === "undone") return { ...view, hintLine, targetOffset: -1 };
+    if (!applied) return { ...view, hintLine, ...(walk && !walk.brokenAt ? carriedAimOf(walk.aim) : {}) };
+    return { ...view, hintLine, ...carriedAimOf(walk?.aim ?? view), applied };
+  }
+  // もう直す語が行に無い：当てたのに「採った」の行が欠けた・別の直しで語ごと替わった
+  const gone = { ...view, hintLine, lineAtDetection: "" };
+  if (act === "applied") return gone;
+  if (trail.unsure || !walk || walk.brokenAt) {
+    // 並べるが、当てるのは断る（`targetOffsetIn` が -1 を返す）。重なったものは黙って外さない
+    const overlapped = !trail.unsure && walk?.brokenAt !== undefined;
+    if (!overlapped && !wordRemains(line, view.target)) return gone;
+    return {
+      ...view,
+      hintLine,
+      original: line,
+      targetOffset: -1,
+      lineAtDetection: comparesWholeLine(view) ? line : undefined,
+      carriedLine: line,
+      ...(overlapped ? { overlapped: true as const } : {}),
+    };
+  }
+  const { aim } = walk;
+  /*
+    書き換えが原文に届いておらず、直す語も行に1つだけのままなら、置き場の原文のままで当たる。
+    作者がその行のほかの所を直しても、今までどおり当たる
+  */
+  if (!comparesWholeLine(aim) && aim.original === view.original && line.indexOf(view.target) === line.lastIndexOf(view.target)) {
+    return { ...view, hintLine };
+  }
+  return { ...view, hintLine, ...aim, carriedLine: line };
+}
+
+/**
+ * 検知を書き終えるまでの間（`JOURNAL_SINCE_SLACK_MS`）に、検知した行を製品が書き換えていて、
+ * 指す所がずれたか写せないなら、その書き換えた後の行。**断るためだけに使う**ので、行番号で引いてよい。
+ * 決め方は起動のあいだの控え（`carryAroundDetection` が原文の在るときに断る条件）と同じ
+ */
+function suspectLineOf(view: FindingView, earlier: readonly StoredStep[], born: number): string | undefined {
+  const near = earlier.filter(
+    (step) => step.entry.line === view.hintLine && step.time >= born - JOURNAL_SINCE_SLACK_MS
+  );
+  const last = near.at(-1)?.lineAfter;
+  if (last === undefined) return undefined;
+  const journal = new LineEditJournal();
+  for (const step of near) journal.record(view.file, view.hintLine, step.lineBefore, step.edit, step.time);
+  const text = "\n".repeat(view.hintLine - 1) + last;
+  const carried = journal.carry(view.file, { ...carriedAimOf(view), target: view.target, line: view.hintLine }, text);
+  return carried.kind === "none" ? undefined : last;
+}
+
+/**
+ * 戻した指摘の、戻したあとの行での指す所。**入れ直した位置は分かっている**ので、探さずに決める。
+ * 原文がその位置でそのまま当たるなら原文は替えない（番号・見え方を変えない）
+ *
+ * @param at 直す語を入れ直した位置（`line` の中）
+ */
+export function aimAfterUndo(
+  aim: CarriedAim & { target: string; suggestion: string },
+  line: string,
+  at: number
+): CarriedAim {
+  const { original, target, targetOffset, lineAtDetection, suggestion } = aim;
+  const whole: CarriedAim = { original: line, targetOffset: at };
+  if (targetOffset !== undefined) return whole;
+  const start = originalStartIn(line, { original, target });
+  if (start === -1 || start + targetOffsetIn({ original, target }) !== at) return whole;
+  if (lineAtDetection !== undefined) return { original, lineAtDetection: line };
+  return aimIsAmbiguous({ original, target, suggestion }, [line]) ? whole : { original };
+}

@@ -318,19 +318,19 @@ describe("置き場の書き方", () => {
     const after = storedText();
     expect(after.startsWith(before)).toBe(true);
     const added = storedLines().slice(before.split("\n").length - 1);
-    // 当てた1件・残りの2件の控えと、採った判断。古い版は知らない種類の行（aim）を読み飛ばす
-    expect(added.map((line) => line.kind)).toEqual(["aim", "aim", "aim", "decision"]);
+    // 書き換えの控え1行と、採った判断。古い版は知らない種類の行（edit）を読み飛ばす
+    expect(added.map((line) => line.kind)).toEqual(["edit", "decision"]);
     expect((await new FindingStore(work).load()).map((finding) => finding.id)).toEqual(ids);
   });
 
-  test("開く・読み直す・本文の知らせでは書かない。当てた・戻したときだけ、その行の指摘の数まで増える", async () => {
+  test("開く・読み直す・本文の知らせでは書かない。当てた・戻したときだけ、1回に1行だけ増える", async () => {
     const panel = await detected(row());
     for (let round = 0; round < 5; round++) {
       await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
       await send(panel, { type: "undo", id: itemsOf(panel)[0].id });
     }
-    // 1回につき、控え3行まで＋判断1行
-    expect(storedLines().length).toBeLessThanOrEqual(3 + 10 * 4);
+    // 1回につき、控え1行＋判断1行
+    expect(storedLines().length).toBe(3 + 10 * 2);
     const before = storedText();
     const reopened = await restart();
     await reopened.noteManuscriptEdited(work, [FILE_PATH]);

@@ -201,6 +201,42 @@ function carryWindow(
   };
 }
 
+/** 1行の書き換え1つと、その前後の行 */
+export interface LineStep {
+  lineBefore: string;
+  edit: LineEdit;
+  lineAfter: string;
+}
+
+/** 同じ行の書き換えを順にたどっている途中の、指す所 */
+export interface LineWalk {
+  aim: CarriedAim;
+  /** たどり始めの行と指す所。行がこの形へそっくり戻れば、ここから追い直す */
+  start: { line: string; aim: CarriedAim };
+  /**
+   * 写せなくなった書き換えの直前の行と、そのときの指す所。後の書き換えで行が**そっくり**
+   * その形へ戻ったときだけ、そこから追い直す（この指摘そのものを当てて［戻す］を押したときも
+   * この形になる——当てた書き換えは直す語に重なるので、控えの上では「重なり」）。
+   * 「元の句と同じ字が行のどこかに在る」では戻らない（前にできた別の句を追ってしまう）
+   */
+  brokenAt?: { line: string; aim: CarriedAim };
+}
+
+/**
+ * 書き換え1つぶん進める。起動のあいだの控え（`lineEditJournal.ts`）と、置き場の控え
+ * （`findingEdits.ts`）が同じものを通る。行がつながっているか（1つ前の書き換えた後の行と
+ * 一字違わず同じか）は、呼ぶ側が確かめてから渡す。
+ */
+export function walkOverEdit(walk: LineWalk, step: LineStep, target: string): LineWalk {
+  const { aim, start, brokenAt } = walk;
+  // 同じ行の直しを全部戻して元の形に戻った（重なりも写しも解ける）
+  if (step.lineAfter === start.line) return { aim: start.aim, start };
+  if (brokenAt) return step.lineAfter === brokenAt.line ? { aim: brokenAt.aim, start } : walk;
+  const carried = carryFindingOverEdit(step.lineBefore, step.edit, { ...aim, target });
+  if (carried.kind === "carried") return { aim: carriedAimOf(carried), start };
+  return carried.kind === "broken" ? { ...walk, brokenAt: { line: step.lineBefore, aim } } : walk;
+}
+
 /**
  * 指摘の行に原文がまだ在れば、その行を返す（無ければ `undefined`）。
  * `applyFindingToText` が `originalMissing` を返すかどうかは、ここだけで決まる。

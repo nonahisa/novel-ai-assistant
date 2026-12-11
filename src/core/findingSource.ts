@@ -371,3 +371,27 @@ export function neighborOf(text: string, line: number, step: -1 | 1): string {
   }
   return "";
 }
+
+/**
+ * その文の行が本文の何行目か（1始まり）。同じ文の行が2つ以上あるときは、検知したときの前後の行が
+ * いちばん多く合う1行だけを返す。**決まらなければ `undefined`**——行番号の近さでは決めず、記録した
+ * 行番号にも同じ文の行があって前後の行と食い違うときも決めない
+ */
+export function lineAmongTwins(
+  text: string,
+  lineText: string,
+  finding: Pick<Finding, "before" | "after" | "hintLine">
+): number | undefined {
+  const twins = text.split("\n").flatMap((line, index) => (line === lineText ? [index + 1] : []));
+  if (twins.length < 2) return twins[0];
+  // 片方だけ空なのは、話の頭か終わりの行だったということ。両方とも空なら手がかりが無い
+  if (finding.before === "" && finding.after === "") return undefined;
+  const scores = twins.map(
+    (line) =>
+      Number(neighborOf(text, line, -1) === finding.before) + Number(neighborOf(text, line, 1) === finding.after)
+  );
+  const best = Math.max(...scores);
+  if (best === 0 || scores.indexOf(best) !== scores.lastIndexOf(best)) return undefined;
+  const found = twins[scores.indexOf(best)];
+  return found !== finding.hintLine && twins.includes(finding.hintLine) ? undefined : found;
+}

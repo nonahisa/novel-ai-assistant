@@ -10,7 +10,7 @@ import {
 } from "../core/findingPanelState";
 import { runSerialized } from "../core/ledgerQueue";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
-import { aimsAfterLineEdit, type StoredLineEdit } from "../core/findingAims";
+import { editLineOf, neededEdits, resolveStoredFindings, type StoredLineEdit } from "../core/findingEdits";
 import {
   FINDINGS_FILE_NAME,
   FINDING_FOUND_AGAIN_NOTE,
@@ -19,9 +19,7 @@ import {
   isIntentionalDecision,
   latestFindingDecisions,
   parseFindingLines,
-  resolveFindings,
   type Finding,
-  type FindingAim,
   type FindingDecision,
   type FindingLine,
   type FindingView,
@@ -98,14 +96,13 @@ export class FindingStore {
   }
 
   /**
-   * 製品が本文の1行を書き換えたことを、その行を指す指摘に控える（`core/findingAims.ts`）。
-   * 指摘の行は書き換えず、控えの行を足す。足すものが無ければ何も書かない
+   * 製品が本文の1行を書き換えたことを控える（`core/findingEdits.ts`）。指摘の行は書き換えず、
+   * 書き換え1回につき1行を足す。その行を指す指摘が無ければ何も書かない
    */
   async noteLineEdit(change: StoredLineEdit): Promise<void> {
     await runSerialized(this.filePath, async () => {
-      const aims: FindingAim[] = aimsAfterLineEdit(resolveFindings(await this.loadLines()), change);
-      if (aims.length === 0) return;
-      await this.appendLinesNow(aims.map((aim) => ({ kind: "aim" as const, ...aim })));
+      const edit = editLineOf(await this.loadLines(), change);
+      if (edit) await this.appendLinesNow([{ kind: "edit", ...edit }]);
     });
   }
 
@@ -115,17 +112,8 @@ export class FindingStore {
    * 並べる前に `visibleFindings` を通すこと。
    */
   async load(): Promise<FindingView[]> {
-    try {
-      const bytes = await vscode.workspace.fs.readFile(
-        path.toUri(this.filePath)
-      );
-      return resolveFindings(
-        parseFindingLines(new TextDecoder().decode(bytes))
-      );
-    } catch {
-      // 無い・読めないなら「まだ何も残っていない」。検知そのものは動く
-      return [];
-    }
+    // 無い・読めないなら「まだ何も残っていない」。検知そのものは動く
+    return resolveStoredFindings(await this.loadLines());
   }
 
   /**
@@ -237,13 +225,15 @@ export class FindingStore {
   private async pruneNow(retentionDays: number, now: Date): Promise<number> {
     const lines = await this.loadLines();
     const doomed = expiredIdsOf(lines, retentionDays, now);
-    const kept = lines.filter((line) =>
-      line.kind === "finding"
-        ? !doomed.has(line.id)
-        : !doomed.has(line.findingId)
-    );
+    const rest = lines.filter((line) => {
+      if (line.kind === "edit") return true;
+      return !doomed.has(line.kind === "finding" ? line.id : line.findingId);
+    });
+    // 消した指摘のためだけの控えは、一緒に消す
+    const needed = neededEdits(rest);
+    const kept = rest.filter((line) => line.kind !== "edit" || needed.has(line));
     if (kept.length === lines.length) return 0;
-    await this.rewrite(kept.filter(isLatestAim));
+    await this.rewrite(kept);
     return doomed.size;
   }
 
@@ -299,7 +289,6 @@ export class FindingStore {
 
   private async appendLinesNow(lines: readonly FindingLine[]): Promise<void> {
     const target = this.filePath;
-    const text = lines.map(storedLineOf).join("\n") + "\n";
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
     let existing: Uint8Array;
@@ -308,7 +297,9 @@ export class FindingStore {
     } catch {
       existing = new Uint8Array();
     }
-    const added = new TextEncoder().encode(text);
+    // 最後の行が途中で切れていたら、改行を先に足す。つなげて書くと、足した1行目まで読めなくなる
+    const torn = existing.byteLength > 0 && existing[existing.byteLength - 1] !== 0x0a;
+    const added = new TextEncoder().encode((torn ? "\n" : "") + lines.map(storedLineOf).join("\n") + "\n");
     const merged = new Uint8Array(existing.byteLength + added.byteLength);
     merged.set(existing, 0);
     merged.set(added, existing.byteLength);
@@ -316,14 +307,6 @@ export class FindingStore {
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }
-}
-
-/** 指す所の控えは、読むときに最後の1つだけが効く。書き直すついでに前のものを外す */
-function isLatestAim(line: FindingLine, at: number, lines: readonly FindingLine[]): boolean {
-  if (line.kind !== "aim") return true;
-  return !lines.some(
-    (later, index) => index > at && later.kind === "aim" && later.findingId === line.findingId
-  );
 }
 
 /** 置き場に書く1行。位置の欄のある指摘は、古い版が別の語へ当てない形にする（`toStoredTarget`） */

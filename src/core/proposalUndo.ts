@@ -125,7 +125,7 @@ export function positionAfterOneEdit(
 
 /**
  * 同じ行の別の直しで、当て終えた指摘の「入れた位置」がずれた分を写す（設計書6.96.5）。
- * 提案パネルの行と、置き場の控え（`findingAims.ts`）が同じものを通る。
+ * 提案パネルの行と、置き場の控え（`findingEdits.ts`）が同じものを通る。
  *
  * ずらさないと、同じ語が並ぶ行で**古い位置にたまたま次の語が来て、［戻す］がそちらを戻す**
  * （「アリアスタ」が4つ並ぶ行で2つめ・1つめ・3つめの順に「ミナ」へ替え、2つめを戻すと
@@ -133,6 +133,9 @@ export function positionAfterOneEdit(
  *
  * 位置の欄のある指摘は原文が行ぜんたいなので、原文も写す。写さないと、同じ行のほかの直しを
  * 当てただけで［戻す］が「そのあと書き換えられている」と断る
+ *
+ * **書き換える前の行が、控えた行と一字違わず同じときだけ写す。** 違うのに「作者が手で直した同じ行」と
+ * 読むと、同じ行番号に来た別の行へ乗り移り、［戻す］がその行を書き換える
  */
 export function carryAppliedPosition(
   row: AppliedSuggestion,
@@ -141,17 +144,10 @@ export function carryAppliedPosition(
   edit: LineEdit
 ): void {
   if (row.appliedAt === undefined || row.appliedLine === undefined) return;
+  if (row.appliedLine !== lineBefore) return;
+  const before = row.appliedAt;
   const size = row.suggestion.length;
-  // 書き換える前の行が控えと違えば（間に作者の手直しがある）、先にその分を追う
-  const before =
-    row.appliedLine === lineBefore
-      ? row.appliedAt
-      : positionAfterOneEdit(row.appliedLine, lineBefore, row.appliedAt, row.appliedAt + size);
-  /*
-    追えない・入れた字に重なる書き換えなら、控えを古いまま残す。［戻す］は控えの行から
-    いまの行への違いを見るので、重なったままなら断り、重なりが戻されていればまた戻せる
-  */
-  if (before === undefined) return;
+  // 入れた字に重なる書き換えなら控えを古いまま残す。［戻す］は断り、重なりが戻されていればまた戻せる
   const editEnd = edit.at + edit.removed.length;
   if (editEnd > before && edit.at < before + size) return;
   const at = editEnd <= before ? before + edit.inserted.length - edit.removed.length : before;

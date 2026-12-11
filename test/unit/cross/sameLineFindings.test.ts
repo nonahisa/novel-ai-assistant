@@ -1414,7 +1414,8 @@ describe("同じ文が2つの行にあるとき", () => {
   test("1行目・2行目の提案を順に採っても、2行目の AI の指摘は1行目へ当たらず、「直した」にもならない", async () => {
     text = `${LINE}\n${LINE}\n`;
     const work = newWork();
-    const second = findingAt(LINE, 2, "がが", "が");
+    // 検知したときの前後の行（どちらの行の指摘かは、これで決まる）
+    const second = { ...findingAt(LINE, 2, "がが", "が"), before: LINE, after: "" };
     await seed(work, [second], [proposalAt("p1", 1, LINE, "姉", "兄"), proposalAt("p2", 2, LINE, "姉", "兄")]);
     const panel = await openMemo(work);
     const { primeSavedFindings } = await import("../../../src/features/primeFindings");

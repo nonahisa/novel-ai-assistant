@@ -384,7 +384,8 @@ async function readTexts(
  * 区別が付かなくなる。
  */
 function toItem(
-  finding: Finding & { line: number; located?: FindingLocationStatus },
+  finding: Finding &
+    Pick<FindingView, "carriedLine" | "overlapped"> & { line: number; located?: FindingLocationStatus },
   filePath: string,
   label: string
 ): ProposalViewItem {
@@ -402,7 +403,9 @@ function toItem(
     original: finding.original,
     target: finding.target,
     targetOffset: finding.targetOffset,
-    lineAtDetection: finding.lineAtDetection,
+    // 製品の書き換えを写した指摘は、写した後の行と一字違わず同じときだけ当てる
+    lineAtDetection: finding.lineAtDetection ?? finding.carriedLine,
+    ...(finding.overlapped ? { originalBrokenByApply: true } : {}),
     ...(finding.located === "changed" ? { lineChanged: true } : {}),
     suggestion: finding.suggestion,
     reason: label,

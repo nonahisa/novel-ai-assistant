@@ -376,7 +376,7 @@ describe("作者の判断を足す", () => {
     await settle();
 
     const lines = savedLines();
-    expect(lines.map((line) => line.kind)).toEqual(["finding", "aim", "decision"]);
+    expect(lines.map((line) => line.kind)).toEqual(["finding", "edit", "decision"]);
     // 先に書いた指摘の行はそのまま（当てた所の控えは、別の行で足す。6.8.9）
     expect(lines[0]).toEqual(recorded[0]);
     expect(lines[2]).toMatchObject({

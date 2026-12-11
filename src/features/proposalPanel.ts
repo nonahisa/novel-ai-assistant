@@ -99,7 +99,7 @@ import { AllowedFactContradictionStore } from "../core/allowedFactContradictionS
 import { FindingStore } from "./findingStore";
 // 「当てたもの」の行を、押した時点の本文で探し直す（作者の裁定 2026-10-04）
 import { appliedPlaceOf, locateAppliedFinding } from "../core/appliedFindings";
-import { aimAfterUndo } from "../core/findingAims";
+import { aimAfterUndo } from "../core/findingEdits";
 // 作者が採った・退けたを、指摘を出したモデルごとに数える（設計書6.49.7）
 import {
   recordVerdictSubject,
@@ -2122,7 +2122,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * - 前に写せなかった行は、書き換えた後の行に原文が戻っていれば印を外す
    *   （Aを戻したとき）
    *
-   * 当て終えた行は、［戻す］の手がかりだけを同じ書き換えで写す（`carryAppliedPosition`）。
+   * 当て終えた行は、［戻す］の手がかりだけを同じ書き換えで写す（`carryAppliedPosition`）。**行番号では
+   * なく、当てた直後の行の文で見分ける**——作者が上に行を足すと、同じ行番号に別の行が来ている。
    *
    * 作者が手で直したときの照らし直し（`recheckRowsAgainstText`）はここを通らない。
    * 計算は `carryFindingOverEdit`（書き換えた位置から決め、探し直さない）。
@@ -2130,10 +2131,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   private carrySameLineFindings(
     work: WorkEntry,
     edited: ProposalViewItem,
-    lineBefore: string | undefined,
+    linesBefore: readonly string[],
     edit: LineEdit
   ): void {
+    const lineBefore = linesBefore[edited.line - 1];
     if (lineBefore === undefined) return;
+    const twin = linesBefore.filter((other) => other === lineBefore).length > 1;
     this.stashCurrent();
     const entry = this.buckets.get(this.keyOf(work));
     if (!entry) return;
@@ -2144,9 +2147,12 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     const fileKey = path.normalizeForComparison(edited.filePath);
     for (const [category, bucket] of entry.categories) {
       for (const row of bucket.items) {
-        if (row === edited || row.line !== edited.line) continue;
+        if (row === edited) continue;
         if (row.status === "applied") {
+          if (row.appliedLine !== lineBefore) continue;
           if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
+          // 同じ文の行がほかにもあるなら、行番号も同じものだけ（写さなければ、［戻す］は断るだけ）
+          if (twin && row.line !== edited.line) continue;
           // 原文を差し替えることがあるので、番号は先に控える（番号は原文から作るため）
           if (row.targetOffset !== undefined && !row.findingId) {
             row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
@@ -2154,6 +2160,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           carryAppliedPosition(row, lineBefore, lineAfter, edit);
           continue;
         }
+        if (row.line !== edited.line) continue;
         if (row.status !== "pending" && row.status !== "failed") continue;
         if (row.busy || row.proposalId || row.lineBlock) continue;
         if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
@@ -5028,16 +5035,13 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     if (appliedLineBefore !== undefined) {
       sessionLineEdits.record(item.filePath, item.line, appliedLineBefore, appliedEdit);
     }
-    this.carrySameLineFindings(work, item, appliedLineBefore, appliedEdit);
+    this.carrySameLineFindings(work, item, file.text.split("\n"), appliedEdit);
+    const appliedId = identitiesOfRow(work.folderPath, scope.category, item)[0];
     await recordLineEdit(work, item.filePath, {
       textBefore: file.text,
       line: item.line,
       edit: appliedEdit,
-      self: {
-        id: identitiesOfRow(work.folderPath, scope.category, item)[0] ?? "",
-        kind: "applied",
-        aim: carriedAimOf(item),
-      },
+      ...(appliedId === undefined ? {} : { by: { id: appliedId, act: "applied" } }),
     });
 
     await this.reloadAfterApply(item.filePath);
@@ -5073,6 +5077,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   }
 
   private unsureTargetReason(scope: RowScope, item: ProposalViewItem): string {
+    if (item.originalBrokenByApply) return SAME_LINE_OVERLAP_REASON;
     return unsureAimReason(
       aimSourceOf(item, scope.category),
       `もう一度「${scope.category}を検知」をやり直してください。`
@@ -5418,7 +5423,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 当てたときと逆向きに写す（当てたときに写した同じ文の指摘が、戻した本文で外れないように）
     const undoneEdit = { at, removed: item.suggestion, inserted: item.target };
     sessionLineEdits.record(item.filePath, item.line, lineText, undoneEdit);
-    this.carrySameLineFindings(work, item, lineText, undoneEdit);
+    this.carrySameLineFindings(work, item, file.text.split("\n"), undoneEdit);
     /*
       **戻したあとの行で、指す所を決め直す。** 間に同じ行のほかの直しが入っていると、検知したときの
       行とは違う。決め直さないと、戻した指摘をもう一度当てるときに「書き換えられています」で断る
@@ -5431,7 +5436,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       textBefore: file.text,
       line: item.line,
       edit: undoneEdit,
-      ...(storedId === undefined ? {} : { self: { id: storedId, kind: "undone", aim: undoneAim } }),
+      ...(storedId === undefined ? {} : { by: { id: storedId, act: "undone" } }),
     });
 
     await this.reloadAfterApply(item.filePath);

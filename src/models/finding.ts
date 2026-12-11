@@ -300,31 +300,41 @@ export function isIntentionalDecision(
 export const FINDING_FOUND_AGAIN_NOTE = "同じ行の別の語の指摘として、また挙がった";
 
 /**
- * 製品がその行を書き換えたあとの、指摘の指す所の控え（1.17.3〜。`core/findingAims.ts`）。
+ * 製品が本文の1行を書き換えた控え（1.17.3〜。設計書6.8.9）。**書き換え1回につき1行だけ**足す。
  *
- * **指摘の行を書き直す代わりに足す。** 読むときに指摘へ重ねる（`resolveFindings`）。番号
- * （`findingId`）は検知したときのまま——中身から作り直すと、前に残した判断と噛み合わない。
+ * 指摘の行は書き直さず、読むときに控えを順にたどって、残りの指摘の指す所と［戻す］の手がかりを
+ * 計算する（`core/findingEdits.ts` の `resolveStoredFindings`）。指摘ごとに控えると、1行に
+ * 60個並ぶ行で 110KB の置き場が 8.8MB になった。
  *
  * **古い版はこの種類の行を知らず、読み飛ばす**（`parseFindingLines` が捨てる）。元の指摘の行は
  * 変えないので、古い版での動きは控えの無いときと同じになる
  */
-export interface FindingAim {
-  findingId: string;
-  /** 書き換えた時刻。期限には使わない */
+export interface FindingEdit {
+  /** 書き換えた時刻。**たどる順はこれで決める**（同期で行が混ざると、置き場の並びは当てにならない） */
   time: string;
-  /** 書き換えた行（1始まり） */
-  hintLine: number;
-  /** 書き換えたときの前後の行（`Finding.before`・`after`）。同じ文の行がほかにもあるとき、取り違えないため */
-  before: string;
+  /** `Finding.file` と同じ表記 */
+  file: string;
+  /** 書き換えた行（1始まり）。**行を見分ける鍵ではない**（見分けるのは文） */
+  line: number;
+  /** その行の中で書き換えた位置 */
+  at: number;
+  removed: string;
+  inserted: string;
+  /** 書き換えた後の行ぜんたい。書き換える前の行は、ここから計算で出す（`lineBeforeOf`） */
   after: string;
-  original: string;
-  targetOffset?: number;
-  /** 書き換えた直後の行ぜんたい。`Finding.lineAtDetection` と同じ働き */
-  lineAtDetection?: string;
-  /** 当てた指摘だけが持つ。修正案を入れた位置と、当てた直後の行ぜんたい（［戻す］の手がかり） */
-  applied?: FindingAppliedPlace;
+  /** この書き換えで当てた・戻した指摘。編集者の提案など、置き場に無いものなら無い */
+  by?: { id: string; act: "applied" | "undone" };
+  /** 書き換える前の行と同じ文の行が、本文にほかにもあった。文だけでは、どの行の指摘か決められない */
+  twin?: true;
+  /**
+   * 文だけでは「この行の・この語」と言い切れない指摘の、書き換える前の行での直す語の位置
+   * （番号 → 0始まり）。行ぜんたいを持たない指摘（同じ語が行に1つだけ）と、`twin` の行の指摘。
+   * `-1` は、どの行の指摘か決められなかった
+   */
+  targets?: Record<string, number>;
 }
 
+/** 当てた所。修正案を入れた位置と、当てた直後の行ぜんたい（［戻す］の手がかり） */
 export interface FindingAppliedPlace {
   at: number;
   line: string;
@@ -332,7 +342,7 @@ export interface FindingAppliedPlace {
 
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
-  | ({ kind: "aim" } & FindingAim)
+  | ({ kind: "edit" } & FindingEdit)
   | ({ kind: "decision" } & FindingDecision);
 
 /** 指摘と判断を突き合わせた、いまの状態 */
@@ -351,8 +361,20 @@ export interface FindingView extends Finding {
    * 手で組み立てた値には無いことがある（そのときは `decision` だけを見る）。
    */
   decisions?: FindingDecision[];
-  /** 当てた所（`FindingAim.applied`）。**いま「採った」のときだけ意味がある** */
+  /** 当てた所。控え（`FindingEdit`）から計算する。**いま「採った」のときだけ意味がある** */
   applied?: FindingAppliedPlace;
+  /**
+   * 控えをたどって指す所を写した指摘の、写した後の行ぜんたい。**いまの行がこれと一字でも違えば
+   * 当てない。** 同じ文の行がほかにもあるなら、前後の行で1つに決まるときだけ当てる
+   */
+  carriedLine?: string;
+  /** 同じ行の別の直しと重なって写せなかった。並べるが、当てるのは理由を出して断る */
+  overlapped?: true;
+  /**
+   * 検知を書き終える少し前に製品が書き換えた行。いまの行がこれと同じなら、検知が書き換えの前の
+   * 本文を読んでいたおそれがあり、どの語か決められない（`carryAroundDetection` と同じ決まり）
+   */
+  suspectLine?: string;
 }
 
 const CATEGORIES: ReadonlySet<string> = new Set<FindingCategory>([
@@ -463,7 +485,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
     };
   }
 
-  if (record.kind === "aim") return toAimLine(record);
+  if (record.kind === "edit") return toEditLine(record);
 
   if (record.kind === "decision") {
     const findingId = str(record.findingId);
@@ -482,50 +504,49 @@ function toFindingLine(value: unknown): FindingLine | undefined {
   return undefined;
 }
 
-/** 控えを指摘へ重ねる。**無い欄も消す**（前の位置が残ると、控えの原文と食い違う） */
-export function withAim<T extends Finding>(
-  finding: T,
-  aim: FindingAim
-): T & Pick<FindingView, "applied"> {
+/**
+ * 書き換えの控え。**形が違えば行ごと捨てる**——控えが欠ければ行の文がつながらず、断る側へ倒れる。
+ * 入れた字がその位置に無い控えも、書き換える前の行を出せないので捨てる
+ */
+function toEditLine(record: Record<string, unknown>): FindingLine | undefined {
+  const { time, file, line, at, removed, inserted, after, by, twin, targets } = record;
+  if (typeof time !== "string" || Number.isNaN(Date.parse(time))) return undefined;
+  if (typeof file !== "string" || !file || !isPosition(line) || !isPosition(at)) return undefined;
+  if (typeof removed !== "string" || typeof inserted !== "string" || typeof after !== "string") return undefined;
+  if (!after.startsWith(inserted, at) || /[\r\n]/u.test(removed + after)) return undefined;
+  const found: Record<string, number> = {};
+  if (targets !== undefined) {
+    if (typeof targets !== "object" || targets === null) return undefined;
+    for (const [id, place] of Object.entries(targets as Record<string, unknown>)) {
+      // 読めない位置は「決められない」。欄ごと捨てると、この行の指摘でないことになる
+      found[id] = isPosition(place) ? place : -1;
+    }
+  }
+  let mine: FindingEdit["by"];
+  if (by !== undefined) {
+    if (typeof by !== "object" || by === null) return undefined;
+    const { id, act } = by as Record<string, unknown>;
+    if (typeof id !== "string" || !id || (act !== "applied" && act !== "undone")) return undefined;
+    mine = { id, act };
+  }
   return {
-    ...finding,
-    hintLine: aim.hintLine,
-    before: aim.before,
-    after: aim.after,
-    original: aim.original,
-    targetOffset: aim.targetOffset,
-    lineAtDetection: aim.lineAtDetection,
-    applied: aim.applied,
+    kind: "edit",
+    time,
+    file,
+    line,
+    at,
+    removed,
+    inserted,
+    after,
+    ...(mine ? { by: mine } : {}),
+    ...(twin === undefined ? {} : { twin: true as const }),
+    ...(targets === undefined ? {} : { targets: found }),
   };
 }
 
-/** 指す所の控え。**形が違えば行ごと捨てる**——控えが無ければ、行の違いで断る側へ倒れる */
-function toAimLine(record: Record<string, unknown>): FindingLine | undefined {
-  const findingId = str(record.findingId);
-  const original = str(record.original);
-  const { hintLine, targetOffset, lineAtDetection, applied } = record;
-  if (!findingId || !original || !isPosition(hintLine)) return undefined;
-  if (targetOffset !== undefined && !isPosition(targetOffset)) return undefined;
-  if (lineAtDetection !== undefined && typeof lineAtDetection !== "string") return undefined;
-  let place: FindingAppliedPlace | undefined;
-  if (applied !== undefined) {
-    if (typeof applied !== "object" || applied === null) return undefined;
-    const { at, line } = applied as Record<string, unknown>;
-    if (!isPosition(at) || typeof line !== "string") return undefined;
-    place = { at, line };
-  }
-  return {
-    kind: "aim",
-    findingId,
-    time: str(record.time),
-    hintLine,
-    before: str(record.before),
-    after: str(record.after),
-    original,
-    ...(targetOffset === undefined ? {} : { targetOffset }),
-    ...(lineAtDetection === undefined ? {} : { lineAtDetection }),
-    ...(place ? { applied: place } : {}),
-  };
+/** 書き換える前の行 */
+export function lineBeforeOf(edit: Pick<FindingEdit, "at" | "removed" | "inserted" | "after">): string {
+  return edit.after.slice(0, edit.at) + edit.removed + edit.after.slice(edit.at + edit.inserted.length);
 }
 
 function isPosition(value: unknown): value is number {
@@ -533,13 +554,14 @@ function isPosition(value: unknown): value is number {
 }
 
 /**
- * 指摘と判断を突き合わせる。
+ * 指摘と判断を突き合わせる。**書き換えの控えは重ねない**——置き場を読む側は
+ * `resolveStoredFindings`（`core/findingEdits.ts`）を通す（`models` は `core` の計算を呼べない）。
  *
  * **判断は後から来たものが勝つ。** 退けてから考え直して採ることもある。
  * 追記だけの作りなので、時刻の新しいほうを見る。
  */
-export function resolveFindings(lines: FindingLine[]): FindingView[] {
-  const findings = new Map<string, Finding & Pick<FindingView, "applied">>();
+export function resolveFindings(lines: readonly FindingLine[]): FindingView[] {
+  const findings = new Map<string, Finding>();
   const history = new Map<string, FindingDecision[]>();
 
   for (const line of lines) {
@@ -553,13 +575,7 @@ export function resolveFindings(lines: FindingLine[]): FindingView[] {
       findings.set(line.id, line);
       continue;
     }
-    if (line.kind === "aim") {
-      // 先に書かれた指摘へ重ねる。そのあとにまた検知した行があれば、そちらが勝つ（上の `set`）
-      const finding = findings.get(line.findingId);
-      if (!finding) continue;
-      findings.set(line.findingId, withAim(finding, line));
-      continue;
-    }
+    if (line.kind === "edit") continue;
     const { kind: _kind, ...decisionOnly } = line;
     const past = history.get(line.findingId);
     if (past) past.push(decisionOnly);
@@ -684,8 +700,8 @@ export function expiredFindingIds(
   const doomed = new Set<string>();
   const alive = new Set<string>();
   for (const line of lines) {
-    // 指す所の控えは、製品が隣を直しただけで増える。作者が見た印ではないので期限を延ばさない
-    if (line.kind === "aim") continue;
+    // 書き換えの控えは、製品が隣を直しただけで増える。作者が見た印ではないので期限を延ばさない
+    if (line.kind === "edit") continue;
     if (line.kind !== "finding") {
       if (!isFindingExpired(line.time, retentionDays, now)) {
         alive.add(line.findingId);

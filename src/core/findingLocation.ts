@@ -1,5 +1,5 @@
 import { relocateQuote } from "./relocateQuote";
-import type { Finding } from "../models/finding";
+import type { Finding, FindingView } from "../models/finding";
 import { comparesWholeLine, originalStartIn, wordRemains } from "../models/targetOffset";
 
 /**
@@ -41,12 +41,16 @@ export type FindingLocation =
  */
 export function locateFinding(
   finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
-    Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">>,
+    Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
+    Pick<FindingView, "carriedLine">,
   text: string
 ): FindingLocation {
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
   const whole = comparesWholeLine(finding);
-  const quote = finding.lineAtDetection ?? finding.original;
+  // 製品の書き換えを写した指摘も、写した後の行がそのまま在れば、その行を指す
+  const { carriedLine } = finding;
+  const held = carriedLine !== undefined && text.split(/\r\n|\r|\n/u).includes(carriedLine) ? carriedLine : undefined;
+  const quote = finding.lineAtDetection ?? held ?? finding.original;
   const found = relocateQuote(text, quote, finding.hintLine, {
     before: finding.before,
     after: finding.after,

@@ -198,11 +198,11 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
       行ぜんたいで照らす指摘（位置の欄・検知したときの行）の行が書き換わっていたら送らない——出先で［直す］を
       押しても、取り込みで必ず断る。GitHub から読むページも同じに外す
     */
-    const wholeLine = view.lineAtDetection ?? (hasOffset(view) ? view.original : undefined);
+    const wholeLine = view.lineAtDetection ?? view.carriedLine ?? (hasOffset(view) ? view.original : undefined);
     if (wholeLine !== undefined && !text?.split("\n").includes(wholeLine)) continue;
     /*
       どの語を指すか決められない指摘（AIの指摘で直す語が文に2つ以上ある・1.17.1 までの記録）は、
-      並べるが［直す］を出さない。押しても取り込みで必ず断るため。控えは拡張機能の側にしか無い
+      並べるが［直す］を出さない。押しても取り込みで必ず断るため。起動のあいだの控えは拡張機能の側にしか無い（置き場の控えは重ねてある）
     */
     const sure =
       view.targetOffset !== -1 && storedAimIsSure(view, text, item.line, new LineEditJournal(), undefined);

@@ -1,9 +1,10 @@
-import { carriedAimOf, carryFindingOverEdit, type CarriedAim, type LineEdit } from "./findingApply";
+import { carriedAimOf, walkOverEdit, type CarriedAim, type LineEdit, type LineWalk } from "./findingApply";
 import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 // 鍵は百分率符号を解いてから比べる（ブラウザ版の日本語の名前で、書く側と引く側が食い違わないように）
 import { pathKeyForComparison } from "./pathText";
-import type { Finding } from "../models/finding";
-import { originalStartIn } from "../models/targetOffset";
+import type { Finding, FindingView } from "../models/finding";
+import { comparesWholeLine, originalStartIn } from "../models/targetOffset";
+import { lineAmongTwins } from "./findingSource";
 import { isAiFinding, pointsAtFirstTarget } from "./windowedTarget";
 
 /**
@@ -29,7 +30,7 @@ import { isAiFinding, pointsAtFirstTarget } from "./windowedTarget";
  *
  * ## 控えはこの起動のあいだだけ
  *
- * 起こし直すと空になる。そのあとは、置き場に足した指す所の控え（`findingAims.ts`）で当てる。
+ * 起こし直すと空になる。そのあとは、置き場に足した書き換えの控え（`findingEdits.ts`）で当てる。
  * 編集者の提案の台帳には控えを足さないので、提案は起こし直すと今までどおり外れる。
  */
 
@@ -261,46 +262,18 @@ export class LineEditJournal {
   ): SameLineCarry | undefined {
     const line = mine[start].line;
     const startAim = carriedAimOf(finding);
-    let aim = startAim;
-    /**
-     * 写せなくなった書き換えの直前の行と、そのときの写し。後の書き換えで行が**そっくり**
-     * その形へ戻ったときだけ、そこから追い直す（この指摘そのものを当てて［戻す］を押した
-     * ときもこの形になる——当てた書き換えは直す語に重なるので、控えの上では「重なり」）。
-     * 「元の句と同じ字が行のどこかに在る」では戻らない（前にできた別の句を追ってしまう）
-     */
-    let brokenAt: { lineBefore: string; aim: CarriedAim } | undefined;
+    // 写し始めの行は、原文がそのまま在った形
+    let walk: LineWalk = { aim: startAim, start: { line: mine[start].lineBefore, aim: startAim } };
     let previousAfter: string | undefined;
-    /** 写し始めの行（原文がそのまま在った形）。行がこの形へそっくり戻れば、元の原文から追い直す */
-    const startLine = mine[start].lineBefore;
     for (let index = start; index < mine.length; index += 1) {
       const entry = mine[index];
       if (entry.line !== line) continue;
       // 鎖が途切れた（間に控えていない書き換えが入った）。写さない
       if (previousAfter !== undefined && entry.lineBefore !== previousAfter) return undefined;
       previousAfter = entry.lineAfter;
-      if (entry.lineAfter === startLine) {
-        // 同じ行の直しを全部戻して元の形に戻った（重なりも写しも解ける）
-        aim = startAim;
-        brokenAt = undefined;
-        continue;
-      }
-      if (brokenAt) {
-        if (entry.lineAfter === brokenAt.lineBefore) {
-          aim = brokenAt.aim;
-          brokenAt = undefined;
-        }
-        continue;
-      }
-      const step = carryFindingOverEdit(entry.lineBefore, entry.edit, {
-        ...aim,
-        target: finding.target,
-      });
-      if (step.kind === "carried") {
-        aim = carriedAimOf(step);
-      } else if (step.kind === "broken") {
-        brokenAt = { lineBefore: entry.lineBefore, aim };
-      }
+      walk = walkOverEdit(walk, entry, finding.target);
     }
+    const { aim, brokenAt } = walk;
     // 最後に控えた後、その行に誰も手を入れていないこと（作者の手直しのあとは写さない）
     if (previousAfter === undefined || lines[line - 1] !== previousAfter) return undefined;
     if (brokenAt) return { kind: "broken", line };
@@ -398,14 +371,22 @@ export function locateFindingsCarrying<T extends Finding>(
  * 記録を作ったときの行として、いまの行と、控えにある書き換え前の行を渡す。
  */
 export function storedAimIsSure(
-  finding: Finding,
+  finding: Finding & Pick<FindingView, "carriedLine" | "suspectLine">,
   text: string | undefined,
   line: number,
   journal: LineEditJournal,
   journalFile: string | undefined
 ): boolean {
-  if (finding.targetOffset !== undefined) return true;
   const current = text?.split("\n")[line - 1];
+  // 検知が、製品の書き換えの前の本文を読んでいたおそれがある
+  if (finding.suspectLine !== undefined && finding.suspectLine === current) return false;
+  if (finding.carriedLine !== undefined && text !== undefined && current !== undefined) {
+    // 製品の書き換えを写した指摘：同じ文の行がほかにもあるなら、どの行か決まるものだけ
+    if (current === finding.carriedLine) return lineAmongTwins(text, current, finding) === line;
+    // 写したあとに作者が手を入れた行。行ぜんたいで照らす指摘は、当てる側が断る
+    if (!comparesWholeLine(finding)) return false;
+  }
+  if (finding.targetOffset !== undefined) return true;
   return pointsAtFirstTarget(
     {
       original: finding.original,
