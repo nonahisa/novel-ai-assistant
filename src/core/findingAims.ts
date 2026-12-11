@@ -102,10 +102,12 @@ function carryPending(
 ): CarriedAim | undefined {
   // 直す語の無い指摘と、どの語か決められない指摘は写さない
   if (view.target === "" || view.targetOffset === -1) return undefined;
+  // 書き換えた行に原文の無い指摘は、ここで終わる（全文を探し直すのは、残ったものだけ）
+  if (originalStartIn(lineBefore, view) === -1) return undefined;
   const where = locateFinding(view, textBefore);
   // 行が書き換わっている指摘（作者の手直し）は、ここで写すと手直しを無かったことにする
   if (where.status !== "found" && where.status !== "moved") return undefined;
-  if (where.line !== line || originalStartIn(lineBefore, view) === -1) return undefined;
+  if (where.line !== line) return undefined;
   // 1.17.1 までの記録は、最初の語を指すと言い切れるものだけ（写すと言い切ったことになる）
   if (!pointsAtFirstTarget({ ...view, note: view.message, filePath: view.file }, [lineBefore])) return undefined;
   const carried = carryFindingOverEdit(lineBefore, edit, view);

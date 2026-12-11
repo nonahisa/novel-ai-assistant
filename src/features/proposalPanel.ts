@@ -2653,7 +2653,8 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       }
       // 欄を読んだあとに同じ行のほかの直しを当てていれば、当てた所の控えが新しくなっている
       const latest = (await new FindingStore(work).load()).find((view) => view.id === findingId);
-      if (latest) {
+      // 同じ番号が、検知し直しで別の語の未処理に替わっていることがある。当てたままのものだけを重ねる
+      if (latest?.status === "accepted" && latest.applied) {
         row.finding = latest;
         row.item = {
           ...row.item,
