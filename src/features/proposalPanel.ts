@@ -55,6 +55,7 @@ import {
   neighborOf,
 } from "../core/findingSource";
 import {
+  type FindingApplyOutcome,
   applyFindingToText,
   carriedAimOf,
   type CarriedAim,
@@ -63,6 +64,7 @@ import {
 } from "../core/findingApply";
 import {
   SAME_LINE_OVERLAP_REASON,
+  carriedAimStands,
   carryAroundDetection,
   LINE_CHANGED_NOTE,
   AMBIGUOUS_AI_REASON,
@@ -267,6 +269,7 @@ function aimSourceOf(item: ProposalViewItem, category: string) {
     note: item.reason === category && item.detail ? item.detail : item.reason,
     original: item.original,
     target: item.target,
+    carriedLine: item.carriedLine,
   };
 }
 
@@ -584,6 +587,11 @@ export interface ProposalViewItem {
   appliedAt?: number;
   /** 当てた直後の行ぜんたい（`core/proposalUndo.ts`）。`appliedAt` と一緒に移す・落とす。保存しない */
   appliedLine?: string;
+  /**
+   * 置き場の書き換えの控えから写した指摘の、写した後の行（`FindingView.carriedLine`）。押したときの行が
+   * これと違えば、離れた所への書き足しのときだけ当てる（`carriedAimStands`）。保存しない
+   */
+  carriedLine?: string;
   /** 当てたときの前後の行。`appliedLine` と同じ文の行がほかにもあるとき、取り違えないため。保存しない */
   appliedBeside?: { before: string; after: string };
   /**
@@ -2063,7 +2071,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
             if (!row.findingId) {
               row.findingId = identitiesOfRow(work.folderPath, categoryOfRow.get(row) ?? "", row)[0];
             }
-            Object.assign(row, carriedAimOf(carried));
+            Object.assign(row, carriedAimOf(carried), { carriedLine: undefined });
             fixed = false;
             lineChanged = false;
           } else if (carried.kind === "broken") {
@@ -2168,6 +2176,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         if (row.status !== "pending" && row.status !== "failed") continue;
         if (row.busy || row.proposalId || row.lineBlock) continue;
         if (path.normalizeForComparison(row.filePath) !== fileKey) continue;
+        if (row.carriedLine === lineBefore) row.carriedLine = lineAfter;
         if (row.originalBrokenByApply) {
           if (originalStartIn(lineAfter, row) !== -1) row.originalBrokenByApply = undefined;
           continue;
@@ -4935,7 +4944,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.markStatus(item, "failed", SAME_LINE_OVERLAP_REASON);
       return;
     }
-    let applied = applyFindingToText(file.text, item);
+    let applied: FindingApplyOutcome = carriedAimStands(item, file.text, item.line)
+      ? applyFindingToText(file.text, item)
+      : { kind: "originalMissing" };
     /** 控えから写した原文（書き込みが通ってから行へ移す） */
     let carriedAim: CarriedAim | undefined;
     /*

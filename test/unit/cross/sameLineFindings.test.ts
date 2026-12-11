@@ -1564,7 +1564,7 @@ describe("検知より前の控えと、検知のあとの控え（3回目のレ
 
       await pressFix(first.id);
       expect(text).toBe(`${SENTENCE}\n`);
-      expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
+      expect(warnings().join("\n")).toMatch(/重なる|どれか決められません|どの語の指摘か決められない/u);
     } finally {
       vi.useRealTimers();
     }

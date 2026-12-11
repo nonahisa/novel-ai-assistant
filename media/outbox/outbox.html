@@ -707,7 +707,8 @@ var OutboxLogic = (function () {
       before: value.after.slice(0, value.at) + value.removed + value.after.slice(value.at + value.inserted.length),
       by: value.by || {},
       twin: value.twin === true,
-      targets: value.targets || {}
+      targets: value.targets || {},
+      beside: value.beside ? { before: str(value.beside.before), after: str(value.beside.after) } : null
     };
   }
 
@@ -741,7 +742,14 @@ var OutboxLogic = (function () {
     var recorded = new Map();
     var edits = [];
     lines.forEach(function (line, order) {
-      if (line.kind === "finding") { findings.set(line.id, line); recorded.set(line.id, order); return; }
+      if (line.kind === "finding") {
+        // 同じ番号に、前後の行の違う記録がほかにもあるか（別の行の同じ語は番号が同じになる）
+        var last = recorded.get(line.id);
+        var old = findings.get(line.id);
+        recorded.set(line.id, { order: order, shared: !!last && (last.shared || old.before !== line.before || old.after !== line.after) });
+        findings.set(line.id, line);
+        return;
+      }
       if (line.kind === "edit") { edits.push(Object.assign({ order: order }, line)); return; }
       var existing = decisions.get(line.findingId);
       if (!existing || !isNewer(existing.time, line.time)) decisions.set(line.findingId, line);
@@ -763,7 +771,7 @@ var OutboxLogic = (function () {
     位置をずらす。行は行番号ではなく文で見分ける。決められないものは、位置を -1 にして並べる
     （黙って消さない。語に印は付かず、［直す］も出ない）
   */
-  function followEdits(view, recordedAt, edits) {
+  function followEdits(view, record, edits) {
     var aim = aimOf(view);
     var born = Date.parse(view.time);
     if (!aim.target || isNaN(born) || (view.targetAt && view.targetAt.offset < 0)) return view;
@@ -776,26 +784,42 @@ var OutboxLogic = (function () {
     var start = { line: line, at: at, win: win };
     var broken = null;
     var unsure = false;
-    var gone = false;
+    // 当てたまま（入れた字の位置を追う）
+    var applied = false;
     var undone = false;
+    var form = { text: view.original, offset: offset };
     var hint;
+    var beside = { before: view.before, after: view.after };
     edits.forEach(function (e) {
-      if (e.file !== view.file || e.time < born || (e.time === born && e.order < recordedAt)) return;
+      if (e.file !== view.file || e.time < born || (e.time === born && e.order < record.order)) return;
       var told = Object.prototype.hasOwnProperty.call(e.targets, view.id) ? e.targets[view.id] : undefined;
-      if (e.by.id === view.id) {
-        hint = e.line;
+      var self = e.by.id === view.id;
+      if (!self && told === undefined && (line !== e.before || e.twin)) return;
+      var end = e.at + e.removed.length;
+      var delta = e.inserted.length - e.removed.length;
+      // 当て終えた語に重なる書き換え・別の行かもしれない書き換えは写さない（行がつながらず、並ばない）
+      if (!self && applied && (line !== e.before || (end > at && e.at < at + view.suggestion.length) || (e.twin && told !== at))) return;
+      hint = e.line;
+      if (e.beside) beside = e.beside;
+      else if (self && record.shared && view.hintLine !== e.line) beside = { before: "", after: "" };
+      if (self) {
+        var lost = broken !== null || unsure;
         line = e.after;
         broken = null;
-        gone = e.by.act !== "undone";
-        undone = !gone;
-        unsure = !gone && (e.removed !== view.suggestion || e.inserted !== aim.target);
+        applied = e.by.act !== "undone";
+        undone = !applied;
+        unsure = applied
+          ? e.removed !== aim.target || e.inserted !== view.suggestion
+          : e.removed !== view.suggestion || e.inserted !== aim.target;
+        // 当てる前の窓を覚えておき、戻したときはその形で指す
+        if (applied) form = win && !lost ? { text: win.text, offset: at - win.from } : { text: view.original, offset: offset };
         at = e.at;
-        win = windowed && onlyAt(line, view.original, at - offset) ? { from: at - offset, text: view.original } : null;
+        win = windowed && !applied && onlyAt(line, form.text, at - form.offset) ? { from: at - form.offset, text: form.text } : null;
         start = { line: line, at: at, win: win };
         return;
       }
-      if (gone || (told === undefined && (line !== e.before || e.twin))) return;
-      if (told !== undefined && (typeof told !== "number" || told < 0)) { hint = e.line; line = e.after; unsure = true; return; }
+      if (applied) { line = e.after; if (end <= at) at += delta; return; }
+      if (told !== undefined && (typeof told !== "number" || told < 0)) { line = e.after; unsure = true; return; }
       if (told !== undefined && (line !== e.before || unsure || at < 0)) {
         if (e.before.substr(told, aim.target.length) !== aim.target) return;
         at = told;
@@ -804,7 +828,6 @@ var OutboxLogic = (function () {
         win = windowed && e.before.indexOf(view.original) === at - offset ? { from: at - offset, text: view.original } : null;
         start = { line: e.before, at: at, win: win };
       }
-      hint = e.line;
       line = e.after;
       if (unsure) return;
       if (told !== undefined && !broken && told !== at) { unsure = true; return; }
@@ -813,8 +836,6 @@ var OutboxLogic = (function () {
         if (line === broken.line) { at = broken.at; win = broken.win; broken = null; }
         return;
       }
-      var end = e.at + e.removed.length;
-      var delta = e.inserted.length - e.removed.length;
       var moved = end <= at ? at + delta : e.at >= at + aim.target.length ? at : -1;
       var nextWin = win && moved >= 0 ? shiftWindow(win, e, end, delta, aim.target, moved) : null;
       if (moved < 0 || (win && !nextWin)) { broken = { line: e.before, at: at, win: win }; return; }
@@ -823,20 +844,47 @@ var OutboxLogic = (function () {
     });
     if (hint === undefined) return view;
     var undecided = unsure || broken !== null;
-    if (gone || (unsure && line.indexOf(aim.target) < 0)) {
-      return Object.assign({}, view, { hintLine: hint, lineAtDetection: "" });
-    }
-    // 書き換えが原文に届いておらず、直す語も行に1つだけなら、置き場の原文のまま（戻した指摘は行まで決まっている）
-    if (!undecided && !undone && win && win.text === view.original && line.indexOf(aim.target) === line.lastIndexOf(aim.target)) {
+    if (applied && !unsure) {
+      // 当てた控えが最後なのに「採った」ままでない：古いバージョンで戻した。戻した形の行を指す
+      line = line.slice(0, at) + aim.target + line.slice(at + view.suggestion.length);
+      win = null;
+    } else if (undecided && line.indexOf(aim.target) < 0) {
+      return view; // 直す語がもう行に無い
+    } else if (!undecided && !undone && win && win.text === view.original && line.indexOf(aim.target) === line.lastIndexOf(aim.target)) {
+      // 書き換えが原文に届いておらず、直す語も行に1つだけなら、置き場の原文のまま（戻した指摘は行まで決まっている）
       return Object.assign({}, view, { hintLine: hint });
     }
-    return Object.assign({}, view, {
+    var moved = Object.assign({}, view, beside, {
       hintLine: hint,
-      original: line,
-      lineAtDetection: undefined,
+      lineAtDetection: undecided && !windowed ? line : undefined,
       carriedLine: line,
+      original: line,
       targetAt: { offset: undecided ? -1 : at, target: aim.target }
     });
+    // 行ぜんたいを持たない指摘は、写した窓のまま（離れた所に書き足されても並べる）
+    return win && !undecided ? Object.assign(moved, { original: win.text, target: aim.target, targetAt: undefined }) : moved;
+  }
+  /* ── core/lineEditJournal.ts の carriedAimStands ── 窓のまま写した指摘が、作者がそのあと離れた所に書き足した行を、まだ指すと言えるか */
+  function carriedAimStands(view, text, line) {
+    var now = text.split("\n")[line - 1];
+    var was = view.carriedLine;
+    if (was === undefined || view.targetAt || now === undefined || now === was) return true;
+    var offset = view.original.indexOf(view.target);
+    var from = was.indexOf(view.original) + offset;
+    var shorter = Math.min(was.length, now.length);
+    var head = 0;
+    while (head < shorter && was[head] === now[head]) head += 1;
+    var tail = 0;
+    while (tail < shorter && was[was.length - 1 - tail] === now[now.length - 1 - tail]) tail += 1;
+    var kept = Math.min(head + tail, shorter);
+    var found;
+    for (var s = kept - tail; s <= head; s += 1) {
+      var e = was.length - (kept - s);
+      var at = e <= from ? from + now.length - was.length : s >= from + view.target.length ? from : -1;
+      if (at < 0 || (found !== undefined && found !== at)) return false;
+      found = at;
+    }
+    return now.substr(found - offset, view.original.length) === view.original && text.indexOf(view.original) === text.lastIndexOf(view.original);
   }
   function onlyAt(text, part, from) {
     return from >= 0 && text.indexOf(part) === from && text.lastIndexOf(part) === from;
@@ -956,17 +1004,19 @@ var OutboxLogic = (function () {
     if (!restoreOf(finding)) return { state: "unrestorable", line: hint };
     if (text === undefined) return { state: "unchecked", line: hint };
     // 同じ語が並ぶ行の指摘は、検知したときの行ごと探す
+    var carried = finding.carriedLine !== undefined && ((finding.targetAt && finding.targetAt.offset >= 0) || text.split("\n").indexOf(finding.carriedLine) >= 0);
     var whole = finding.lineAtDetection !== undefined
       ? finding.lineAtDetection
-      : finding.carriedLine !== undefined ? finding.carriedLine : finding.targetAt && finding.targetAt.offset >= 0 ? finding.original : undefined;
+      : carried ? finding.carriedLine : finding.targetAt && finding.targetAt.offset >= 0 ? finding.original : undefined;
     // 一字違わず同じ行が1つだけなら、その行
     var rows = text.split("\n");
-    var exact = whole === undefined ? -1 : rows.indexOf(whole);
+    var exact = whole === undefined || whole === "" ? -1 : rows.indexOf(whole);
     var found = exact >= 0 && exact === rows.lastIndexOf(whole)
       ? exact + 1
       : relocateQuote(text, whole === undefined ? finding.original : whole, finding.hintLine, finding.before, finding.after);
     if (found === undefined) return { state: "stale", line: hint };
     // 行が少しでも変わっていれば、直しても取り込みで断る
+    if (whole === undefined && !carriedAimStands(finding, text, found)) return { state: "stale", line: hint };
     if (whole !== undefined && exact < 0) return { state: "stale", line: hint };
     return { state: "pending", line: found };
   }
@@ -1062,7 +1112,7 @@ var OutboxLogic = (function () {
       if (st.state !== "pending") return;
       // 製品が書き換えた行と同じ文の行がほかにもあり、どちらの指摘か決まらない
       if (view.carriedLine !== undefined && !isLineAmongTwins(text, view, st.line)) {
-        view = Object.assign({}, view, { targetAt: { offset: -1, target: view.targetAt.target } });
+        view = Object.assign({}, view, { targetAt: { offset: -1, target: aimOf(view).target } });
       }
       var restore = restoreOf(view);
       var item = {

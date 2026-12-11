@@ -172,9 +172,9 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
   });
 
   it.each([
-    ["前後の行で決まれば、写した行へ当てる", "一行目", "兄がそう言った。"],
-    ["前後の行が別の行に合えば、決めずに断る", "兄ががそう言った。", "兄ががそう言った。"],
-  ])("同じ文が別の行にできたとき：%s", async (_name, before, expected) => {
+    ["検知したときの前後の行が合う", "一行目"],
+    ["検知したときの前後の行は、別の行に合う", "兄ががそう言った。"],
+  ])("同じ文が別の行にできても、控えに書いた前後の行で決めて、写した行へ当てる（%s）", async (_name, before) => {
     // 3行目は、1件目を当てたあとの2行目と同じ文
     const third = "兄ががそう言った。";
     const io = memoryIo({
@@ -193,8 +193,8 @@ describe("取り込みの［直す］が、同じ行に2件", () => {
       now: NOW,
     });
 
-    expect(result.results.map((item) => item.status)).toEqual(["imported", expected === third ? "refused" : "imported"]);
-    expect(body(io)).toBe(`一行目\n${expected}\n${third}\n`);
+    expect(result.results.map((item) => item.status)).toEqual(["imported", "imported"]);
+    expect(body(io)).toBe(`一行目\n兄がそう言った。\n${third}\n`);
   });
 
   it("同じ行の前に同じ字ができたら（原文はまだ在る）、2件目は当てずに理由を返す", async () => {

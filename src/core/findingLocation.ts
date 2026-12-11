@@ -53,7 +53,8 @@ export function locateFinding(
   const held = carriedLine !== undefined && lines.includes(carriedLine) ? carriedLine : undefined;
   const quote = finding.lineAtDetection ?? held ?? finding.original;
   // 一字違わず同じ行が1つだけなら、その行（探し直しは、後ろに書き足された別の行も「含む」と見る）
-  const exact = whole || held !== undefined ? lines.indexOf(quote) : -1;
+  // 読めなかった行の欄は空文字（`readLineAtDetection`）。空の行と同じと見ない
+  const exact = (whole || held !== undefined) && quote !== "" ? lines.indexOf(quote) : -1;
   const found =
     exact !== -1 && exact === lines.lastIndexOf(quote)
       ? exact + 1

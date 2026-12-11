@@ -337,6 +337,12 @@ export interface FindingEdit {
    * `-1` は、どの行の指摘か決められなかった
    */
   targets?: Record<string, number>;
+  /**
+   * 書き換えた行の、前後の中身のある行（`Finding.before`・`after` と同じ取り方）。**書き換える前か後の
+   * 行と同じ文の行が、本文にほかにもあるときだけ持つ。** 同じ文の行の指摘は番号も同じになり、指摘の行の
+   * 前後の文は、最後に記録した行のものしか残っていない
+   */
+  beside?: { before: string; after: string };
 }
 
 /** 当てた所。修正案を入れた位置と、当てた直後の行ぜんたい（［戻す］の手がかり） */
@@ -515,7 +521,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
  * 入れた字がその位置に無い控えも、書き換える前の行を出せないので捨てる
  */
 function toEditLine(record: Record<string, unknown>): FindingLine | undefined {
-  const { time, file, line, at, removed, inserted, after, by, twin, targets } = record;
+  const { time, file, line, at, removed, inserted, after, by, twin, targets, beside } = record;
   if (typeof time !== "string" || Number.isNaN(Date.parse(time))) return undefined;
   if (typeof file !== "string" || !file || !isPosition(line) || !isPosition(at)) return undefined;
   if (typeof removed !== "string" || typeof inserted !== "string" || typeof after !== "string") return undefined;
@@ -535,6 +541,12 @@ function toEditLine(record: Record<string, unknown>): FindingLine | undefined {
     if (typeof id !== "string" || !id || (act !== "applied" && act !== "undone")) return undefined;
     mine = { id, act };
   }
+  let near: FindingEdit["beside"];
+  if (beside !== undefined) {
+    if (typeof beside !== "object" || beside === null) return undefined;
+    const sides = beside as Record<string, unknown>;
+    near = { before: str(sides.before), after: str(sides.after) };
+  }
   return {
     kind: "edit",
     time,
@@ -547,6 +559,7 @@ function toEditLine(record: Record<string, unknown>): FindingLine | undefined {
     ...(mine ? { by: mine } : {}),
     ...(twin === undefined ? {} : { twin: true as const }),
     ...(targets === undefined ? {} : { targets: found }),
+    ...(near ? { beside: near } : {}),
   };
 }
 

@@ -129,14 +129,20 @@ describe("控えをたどる", () => {
   });
 
   it("重なる書き換えのあとは並べて断る。書き換えが戻れば、また当てられる", () => {
-    const work = new Work("前の行。\n姉が来た。\n後の行。");
+    const work = new Work("前の行。\n姉が来た。姉がいる。\n後の行。");
     work.detect("ane", 2, "姉", "兄", 0);
     work.detect("ga", 2, "姉が", "姉は", 0);
     work.apply("ane", at(10));
     expect(work.views().get("ga")).toMatchObject({ overlapped: true, targetOffset: -1 });
     expect(work.wouldApply("ga")).toBeUndefined();
     work.undo("ane", at(20));
-    expect(middle(work.wouldApply("ga")!)).toBe("姉は来た。");
+    expect(middle(work.wouldApply("ga")!)).toBe("姉は来た。姉がいる。");
+    // 直す語がもう行に無いなら、並べない
+    const gone = new Work("前の行。\n姉が来た。\n後の行。");
+    gone.detect("ane", 2, "姉", "兄", 0);
+    gone.detect("ga", 2, "姉が", "姉は", 0);
+    gone.apply("ane", at(10));
+    expect(locateFinding(gone.views().get("ga")!, gone.text)).toEqual({ status: "lost" });
   });
 });
 

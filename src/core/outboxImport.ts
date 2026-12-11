@@ -30,6 +30,7 @@ import { applyFindingToText, carriedAimOf } from "./findingApply";
 import {
   LineEditJournal,
   SAME_LINE_OVERLAP_REASON,
+  carriedAimStands,
   carryAroundDetection,
   carryStoredFinding,
   storedAimIsSure,
@@ -866,6 +867,9 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   if (lock && lock.holderKind === "editor") {
     // パネルは確認の窓を出すが、外からは確かめられないので断る
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから、提案パネルで当ててください。` };
+  }
+  if (!overlapped && !carriedAimStands(view, text, line)) {
+    return { ok: false, reason: "本文が変更されているため、この指摘の位置を特定できませんでした。" };
   }
   const unsureAim = (): string =>
     unsureAimReason({ ...view, note: view.message }, "パソコンでもう一度検知してください。");

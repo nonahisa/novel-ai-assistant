@@ -4,6 +4,7 @@ import { locateFindings, type FindingLocationStatus } from "./findingLocation";
 import { pathKeyForComparison } from "./pathText";
 import type { Finding, FindingView } from "../models/finding";
 import { comparesWholeLine, originalStartIn } from "../models/targetOffset";
+import { positionAfterOneEdit } from "./proposalUndo";
 import { lineAmongTwins } from "./findingSource";
 import { isAiFinding, pointsAtFirstTarget } from "./windowedTarget";
 
@@ -77,6 +78,10 @@ export const SAME_LINE_OVERLAP_REASON =
 export const UNSURE_TARGET_REASON =
   "同じ語が並ぶ行で、どの語の指摘か決められないため、当てませんでした。";
 
+/** 同じ行のほかの直しを写したあとで、どの行・どの語か決められなくなった指摘を断るときの理由 */
+export const CARRIED_UNSURE_REASON =
+  "この行はほかの直しで書き換わっていて、どの語の指摘か決められないため、当てませんでした。";
+
 /** AIの指摘で、直す語が文に2つ以上あるときの理由。**検知し直しても同じ**なので、そうは言わない */
 export const AMBIGUOUS_AI_REASON =
   "直す字がこの文に2つ以上あり、どれか決められません。本文を自分で直してください。";
@@ -87,9 +92,10 @@ export const AMBIGUOUS_AI_REASON =
  * @param again 検知し直せば直る種類（コードが窓を組む指摘の古い記録など）で、後ろに添える文
  */
 export function unsureAimReason(
-  finding: { label: string; note: string; original: string; target: string },
+  finding: { label: string; note: string; original: string; target: string; carriedLine?: string },
   again: string
 ): string {
+  if (finding.carriedLine !== undefined) return CARRIED_UNSURE_REASON + again;
   // 直す語が原文に無いのは、古いバージョンが書き直して本当の語が落ちた記録。検知し直せば戻る
   return isAiFinding(finding.label, finding.note) && finding.original.includes(finding.target)
     ? AMBIGUOUS_AI_REASON
@@ -349,18 +355,19 @@ export function locateFindingsCarrying<T extends Finding>(
   }
   const stored = new Map(findings.map((finding) => [finding.id, finding]));
   return located
-    .map((finding) =>
-      storedAimIsSure(
-        stored.get(finding.id) ?? finding,
-        texts.get(finding.file),
-        finding.line,
-        journal,
-        journalFileOf(finding.file)
-      )
+    .map((finding) => {
+      const before = stored.get(finding.id) ?? finding;
+      const text = texts.get(finding.file);
+      const { carriedLine } = before as Pick<FindingView, "carriedLine">;
+      if (carriedLine !== undefined && !carriedAimStands({ ...before, carriedLine }, text, finding.line)) {
+        // 写した後に作者が直した行。行ぜんたいで照らす形で並べ、「行が書き換えられている」と断る
+        return { ...finding, lineAtDetection: carriedLine, located: "changed" as const };
+      }
+      return storedAimIsSure(before, text, finding.line, journal, journalFileOf(finding.file))
         ? finding
         : // どの語を指すか決められない。並べるが、当てるのは断る（`targetOffsetIn` が -1 を返す）
-          { ...finding, targetOffset: -1 }
-    )
+          { ...finding, targetOffset: -1 };
+    })
     .sort((a, b) => a.file.localeCompare(b.file) || a.line - b.line);
 }
 
@@ -383,8 +390,7 @@ export function storedAimIsSure(
   if (finding.carriedLine !== undefined && text !== undefined && current !== undefined) {
     // 製品の書き換えを写した指摘：同じ文の行がほかにもあるなら、どの行か決まるものだけ
     if (current === finding.carriedLine) return lineAmongTwins(text, current, finding) === line;
-    // 写したあとに作者が手を入れた行。行ぜんたいで照らす指摘は、当てる側が断る
-    if (!comparesWholeLine(finding)) return false;
+    if (!carriedAimStands(finding, text, line)) return false;
   }
   if (finding.targetOffset !== undefined) return true;
   return pointsAtFirstTarget(
@@ -403,6 +409,31 @@ export function storedAimIsSure(
       ...(journalFile === undefined ? [] : journal.linesHolding(journalFile, finding.original)),
     ]
   );
+}
+
+/**
+ * 製品の書き換えを写した指摘が、作者がそのあと手を入れた行でも、まだ同じ語を指すと言えるか。
+ *
+ * 行ぜんたいで照らす指摘は、行が変われば当てる側が断るので、ここでは見ない。**同じ語が行に1つだけの
+ * 指摘（行を持たない）だけ**、離れた所への書き足しなら当てる——写す前の指摘も、行のほかの所が
+ * 変わっただけでは断らない。写した原文が本文に1か所だけで、手直しを1か所と読んだときの位置とも
+ * 合うときに限る
+ */
+export function carriedAimStands(
+  finding: Pick<Finding, "original" | "target" | "targetOffset" | "lineAtDetection"> &
+    Pick<FindingView, "carriedLine">,
+  text: string | undefined,
+  line: number
+): boolean {
+  const { carriedLine, original, target } = finding;
+  const current = text?.split("\n")[line - 1];
+  if (carriedLine === undefined || comparesWholeLine(finding) || finding.targetOffset !== undefined) return true;
+  if (text === undefined || current === undefined || current === carriedLine) return true;
+  // 追うのは直す語だけ。文ごと追うと、文の終わりに文を足しただけで決まらない（`locateAppliedSuggestion`）
+  const offset = original.indexOf(target);
+  const start = carriedLine.indexOf(original) + offset;
+  const at = positionAfterOneEdit(carriedLine, current, start, start + target.length);
+  return at !== undefined && current.startsWith(original, at - offset) && text.indexOf(original) === text.lastIndexOf(original);
 }
 
 /**
