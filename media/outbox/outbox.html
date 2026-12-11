@@ -915,7 +915,7 @@ var OutboxLogic = (function () {
       return Number(near(-1) === finding.before) + Number(near(1) === finding.after);
     };
     var mine = score(line);
-    return mine > 0 && twins.every(function (n) { return n === line || (score(n) < mine && n !== finding.hintLine); });
+    return mine > 0 && twins.every(function (n) { return n === line || (score(n) < mine && (mine === 2 || n !== finding.hintLine)); });
   }
 
   function isFindingExpired(time, retentionDays, now) {

@@ -635,4 +635,42 @@ describe("起こし直したあとの一覧と［戻す］の欄（ほかの行�
     expect(text).toContain("姉ががいる。");
     expect(item?.statusDetail ?? "").not.toContain("2つ以上");
   });
+
+  test.each([false, true])("当てた語のすぐ隣を、あとから別の指摘で直しても、先に当てたほうを戻せる（起こし直し：%s）", async (restarted) => {
+    let panel = await opened("前の行。\n彼わよい人だった。\n後の行。");
+    panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c2", line: 2, original: "彼わよい人だった。", target: "わ", suggestion: "は", reason: "助詞", confidence: "high" }], "誤字脱字");
+    await settle();
+    await send(panel, { type: "selectCategory", category: "誤字脱字" });
+    const first = itemsOf(panel)[0];
+    await send(panel, { type: "apply", id: first.id });
+    const id = await lastAccepted([]);
+    await send(panel, { type: "selectCategory", category: NOTATION });
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("前の行。\n彼は良い人だった。\n後の行。");
+    if (restarted) {
+      panel = await restart();
+      await send(panel, { type: "undoApplied", findingId: id });
+    } else {
+      await send(panel, { type: "selectCategory", category: "誤字脱字" });
+      await send(panel, { type: "undo", id: first.id });
+    }
+    expect(text).toBe("前の行。\n彼わ良い人だった。\n後の行。");
+  });
+
+  test("隣の行も製品が直していても、同じ文の2行を見分けて戻せる。上に行が足されても同じ", async () => {
+    const panel = await opened("前の行。\n「よい？」\n彼わ笑った。\n「よい？」\n後の行。");
+    panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c2", line: 3, original: "彼わ笑った。", target: "わ", suggestion: "は", reason: "助詞", confidence: "high" }], "誤字脱字");
+    await settle();
+    await send(panel, { type: "selectCategory", category: NOTATION });
+    const rows = [...itemsOf(panel)];
+    await send(panel, { type: "apply", id: rows[1].id });
+    await send(panel, { type: "apply", id: rows[0].id });
+    const id = (await new FindingStore(work).load()).find((view) => view.status === "accepted")!.id;
+    await send(panel, { type: "selectCategory", category: "誤字脱字" });
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    text = `\n${text}`;
+    expect(text).toBe("\n前の行。\n「良い？」\n彼は笑った。\n「良い？」\n後の行。");
+    await send(await restart(), { type: "undoApplied", findingId: id });
+    expect(text).toBe("\n前の行。\n「よい？」\n彼は笑った。\n「良い？」\n後の行。");
+  });
 });

@@ -191,13 +191,14 @@ export function resolveStoredFindings(lines: readonly FindingLine[]): FindingVie
   const records = new Map<string, FindingRecord>();
   lines.forEach((line, order) => {
     if (line.kind !== "finding") return;
-    const { before, after } = line;
-    const last = records.get(line.id);
-    const shared = last !== undefined && (last.shared || last.before !== before || last.after !== after);
-    records.set(line.id, { order, before, after, shared });
+    const record = records.get(line.id) ?? { order, places: [] };
+    const { hintLine, before, after, time } = line;
+    record.order = order;
+    record.places.push({ hintLine, before, after, time: Date.parse(time), order });
+    records.set(line.id, record);
   });
   return resolveFindings(lines).map((view) =>
-    followEdits(view, records.get(view.id) ?? { order: 0, before: "", after: "", shared: false }, byFile.get(fileKeyOf(view.file)))
+    followEdits(view, records.get(view.id) ?? { order: 0, places: [] }, byFile.get(fileKeyOf(view.file)))
   );
 }
 
@@ -205,14 +206,42 @@ export function resolveStoredFindings(lines: readonly FindingLine[]): FindingVie
 interface FindingRecord {
   /** 置き場の何行目か（最後の記録） */
   order: number;
-  before: string;
-  after: string;
   /**
-   * 前後の行の違う記録が、同じ番号にほかにもある。同じ語の指摘は行が違っても番号が同じになる
-   * （`findingId`）ので、残っている記録が、当てた行のものとは限らない
+   * 同じ番号の記録を全部。同じ語の指摘は行が違っても番号が同じになる（`findingId`）ので、
+   * 最後の記録が、当てた行のものとは限らない
    */
-  shared: boolean;
+  places: Array<Pick<FindingView, "hintLine" | "before" | "after"> & { time: number; order: number }>;
 }
+
+/**
+ * 控えに前後の行が無いときの、当てた行の前後の行。行番号の合う記録があればそれを、どの記録も同じなら
+ * それを使う。**別の行の記録かもしれなければ使わない**（両方とも空。同じ文の行があれば断る）
+ */
+function besideOf(index: StepIndex, { places }: FindingRecord, line: number): Beside {
+  const [first] = places;
+  const place =
+    places.filter(({ hintLine }) => hintLine === line).at(-1) ??
+    (places.every(({ before, after }) => before === first.before && after === first.after) ? first : undefined);
+  if (!place) return { before: "", after: "" };
+  return carryBeside(index, firstLater(index.steps, isAfter(place)), place);
+}
+
+/**
+ * 前後の行も、製品が書き換えていればその後の文にする（そのままだと、隣の行を直しただけで
+ * 同じ文の行を見分けられなくなる）。同じ文の行がほかにもある書き換えは、隣の行のものとは限らない
+ */
+function carryBeside({ steps, byLine }: StepIndex, from: number, beside: Beside): Beside {
+  const carry = (text: string): string => {
+    let now = text;
+    for (let at = firstFrom(byLine.get(now), from); at !== Infinity; at = firstFrom(byLine.get(now), at + 1)) {
+      if (!steps[at].entry.twin) now = steps[at].lineAfter;
+    }
+    return now;
+  };
+  return { before: carry(beside.before), after: carry(beside.after) };
+}
+
+type Beside = NonNullable<FindingEdit["beside"]>;
 
 /**
  * 片づけで残す控え。**残っている指摘のどれかが、この先もたどるかもしれないもの**だけ：
@@ -275,9 +304,8 @@ function stepsByFile(lines: readonly FindingLine[]): Map<string, StepIndex> {
     steps.forEach(({ lineBefore, entry }, at) => {
       pushTo(index.byLine, lineBefore, at);
       pushTo(index.byLineNumber, entry.line, at);
-      for (const id of new Set([...(entry.by ? [entry.by.id] : []), ...Object.keys(entry.targets ?? {})])) {
-        pushTo(index.byId, id, at);
-      }
+      if (entry.by) pushTo(index.byId, entry.by.id, at);
+      for (const id in entry.targets) if (id !== entry.by?.id) pushTo(index.byId, id, at);
     });
     byFile.set(key, index);
   }
@@ -303,8 +331,16 @@ function firstFrom(list: readonly number[] | undefined, from: number): number {
   return list[low] ?? Infinity;
 }
 
+/** 何千行もが同じ数十の本文を指すので、表記ごとに1度だけ直す */
+const fileKeys = new Map<string, string>();
 function fileKeyOf(file: string): string {
-  return pathKeyForComparison(file.split("\\").join("/"));
+  let key = fileKeys.get(file);
+  if (key === undefined) {
+    if (fileKeys.size > 5000) fileKeys.clear();
+    key = pathKeyForComparison(file.split("\\").join("/"));
+    fileKeys.set(file, key);
+  }
+  return key;
 }
 
 /** 控えをたどっている途中の、指摘1件のいま */
@@ -319,21 +355,18 @@ interface Trail {
   unsure: boolean;
   hintLine: number;
   /** その行の前後の行。同じ文の行を見分けるのに使う。分からなければ両方とも空 */
-  beside: { before: string; after: string };
+  beside: Beside;
 }
 
 function followEdits(view: FindingView, record: FindingRecord, index: StepIndex | undefined): FindingView {
-  // 直す語の無い指摘と、どの語か決められない記録は写さない
-  if (view.target === "" || view.targetOffset === -1 || isSjisMarkFinding(view)) return view;
   const edited = view.status === "accepted" && view.decision?.edited === true;
+  // 直す語の無い指摘と、どの語か決められない記録は写さない（当てた控えがあるものは、控えの位置で決まる）
+  if (view.target === "" || (view.targetOffset === -1 && !edited) || isSjisMarkFinding(view)) return view;
   const born = Date.parse(view.time);
   if (!index || Number.isNaN(born)) return edited ? refusingUndo(view) : view;
   // 検知し直した指摘には、検知より前の書き換えを重ねない。同じミリ秒なら、置き場に後から書いたほうが後
-  const isLater = (step: StoredStep): boolean =>
-    step.time > born || (step.time === born && step.order > record.order);
-
   const { steps } = index;
-  const later = firstLater(steps, isLater);
+  const later = firstLater(steps, isAfter({ time: born, order: record.order }));
   const own = index.byId.get(view.id);
   /*
     控えを残して「採った」ものは、**当てた控えが検知より前でも、そこからたどる**。当てたあとに検知し直すと、
@@ -350,6 +383,7 @@ function followEdits(view: FindingView, record: FindingRecord, index: StepIndex 
     ...(whole === undefined ? {} : { line: whole, walk: { aim: raw, start: { line: whole, aim: raw } } }),
   };
   let moved = false;
+  let besideFrom = start;
   for (let at = start; ; at += 1) {
     // この指摘に関わる次の控え：番号が書いてあるか、いまの行を書き換えたもの
     at = Math.min(firstFrom(own, at), trail.line === undefined ? Infinity : firstFrom(index.byLine.get(trail.line), at));
@@ -360,10 +394,12 @@ function followEdits(view: FindingView, record: FindingRecord, index: StepIndex 
     if (!took) continue;
     moved = true;
     trail.hintLine = step.entry.line;
-    // 記録が別の行のものかもしれなければ、その前後の行では見分けない
-    const unknown = self && record.shared && view.hintLine !== step.entry.line;
-    trail.beside = step.entry.beside ?? (unknown ? { before: "", after: "" } : trail.beside);
+    if (step.entry.beside || self) {
+      trail.beside = step.entry.beside ?? besideOf(index, record, step.entry.line);
+      besideFrom = at + 1;
+    }
   }
+  if (moved) trail.beside = carryBeside(index, besideFrom, trail.beside);
   const suspectLine = whole === undefined ? suspectLineOf(view, index, later, born) : undefined;
   const placed = settle(view, trail, moved, edited);
   return suspectLine === undefined ? placed : { ...placed, suspectLine };
@@ -378,6 +414,12 @@ function refusingUndo(view: FindingView): FindingView {
 function firstApplied(steps: readonly StoredStep[], own: readonly number[] | undefined, id: string): number {
   return own?.find((at) => steps[at].entry.by?.id === id && steps[at].entry.by?.act === "applied") ?? Infinity;
 }
+
+/** その時刻・その置き場の行より後に書いた控えか */
+const isAfter =
+  (from: { time: number; order: number }) =>
+  (step: StoredStep): boolean =>
+    step.time > from.time || (step.time === from.time && step.order > from.order);
 
 /** 並びの中で、検知より後の最初の控え（`isLater` は並びの途中で一度だけ替わる） */
 function firstLater(steps: readonly StoredStep[], isLater: (step: StoredStep) => boolean): number {

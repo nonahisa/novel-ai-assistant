@@ -2166,7 +2166,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
           // 同じ文の行がほかにもあるなら、行番号も同じものだけ（写さなければ、［戻す］は断るだけ）
           if (twin && row.line !== edited.line) continue;
           // 原文を差し替えることがあるので、番号は先に控える（番号は原文から作るため）
-          if (row.targetOffset !== undefined && !row.findingId) {
+          if (!row.findingId) {
             row.findingId = identitiesOfRow(work.folderPath, category, row)[0];
           }
           carryAppliedPosition(row, lineBefore, lineAfter, edit);

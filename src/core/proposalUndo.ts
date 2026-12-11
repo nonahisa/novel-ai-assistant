@@ -151,11 +151,19 @@ export function carryAppliedPosition(
   const editEnd = edit.at + edit.removed.length;
   if (editEnd > before && edit.at < before + size) return;
   const at = editEnd <= before ? before + edit.inserted.length - edit.removed.length : before;
+  const context = appliedContextOf(row);
+  const start = before - targetOffsetIn(row);
+  const contextHeld = context !== undefined && lineBefore.startsWith(context, start);
   row.appliedAt = at;
   row.appliedLine = lineAfter;
-  if (row.targetOffset === undefined) return;
-  // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
-  if (appliedContextOf(row) !== lineBefore) return;
+  if (row.targetOffset === undefined) {
+    // 前後の字に触れていなければ、原文はそのまま。触れていれば、行ぜんたいの形に替える——替えないと、
+    // 隣を直しただけで［戻す］が「そのあと書き換えられている」と断る
+    if (!contextHeld || lineAfter.startsWith(context, at - targetOffsetIn(row))) return;
+  } else if (context !== lineBefore) {
+    // 書き換える前の行が、この行を当てた形と一字違わず同じときだけ写す
+    return;
+  }
   row.original =
     lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
   row.targetOffset = at;
