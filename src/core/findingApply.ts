@@ -123,7 +123,12 @@ export function carryFindingOverEdit(
   finding: Pick<FindingReplacement, "original" | "target" | "targetOffset" | "lineAtDetection">
 ): FindingCarryOutcome {
   const { lineAtDetection, ...windowed } = finding;
-  if (lineAtDetection === undefined) return carryWindow(lineBefore, edit, windowed);
+  // どの語か決められない指摘は、決められないまま残す（位置の欄を落とすと、最初の語へ当たる）
+  if (finding.targetOffset !== undefined && finding.targetOffset < 0) return { kind: "untouched" };
+  // 位置の欄があれば原文が行ぜんたいなので、行は別に要らない
+  if (lineAtDetection === undefined || finding.targetOffset !== undefined) {
+    return carryWindow(lineBefore, edit, windowed);
+  }
   if (lineAtDetection !== lineBefore) return { kind: "untouched" };
   /*
     検知したときの行を持つ指摘は、直す語の位置が行の中で言い切れる。窓を写せなくても（書き換えが

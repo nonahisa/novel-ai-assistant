@@ -404,7 +404,8 @@ function toItem(
     target: finding.target,
     targetOffset: finding.targetOffset,
     // 製品の書き換えを写した指摘は、写した後の行と一字違わず同じときだけ当てる
-    lineAtDetection: finding.lineAtDetection ?? finding.carriedLine,
+    // （位置の欄のある指摘は原文が行ぜんたいなので、行は持たせない）
+    lineAtDetection: finding.lineAtDetection ?? (finding.targetOffset === undefined ? finding.carriedLine : undefined),
     ...(finding.overlapped ? { originalBrokenByApply: true } : {}),
     ...(finding.located === "changed" ? { lineChanged: true } : {}),
     suggestion: finding.suggestion,

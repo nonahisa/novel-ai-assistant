@@ -38,6 +38,7 @@ import {
 import {
   aimIsAmbiguous,
   comparesWholeLine,
+  detectionLineOf,
   originalStartIn,
   targetOffsetIn,
   wordRemains,
@@ -49,6 +50,7 @@ import { JOURNAL_SINCE_SLACK_MS, LineEditJournal, lineAfterEdit, storedAimIsSure
 import { pathKeyForComparison } from "./pathText";
 import { carryAppliedPosition, type AppliedSuggestion } from "./proposalUndo";
 import { isSjisMarkFinding } from "./sjisMarkFinding";
+import { isAiFinding } from "./windowedTarget";
 
 /** 製品が本文の1行を書き換えた記録（控えを作る材料） */
 export interface StoredLineEdit {
@@ -85,7 +87,8 @@ export function editLineOf(lines: readonly FindingLine[], change: StoredLineEdit
 
   for (const view of resolveStoredFindings(lines)) {
     if (!change.isSameFile(view.file) || isSjisMarkFinding(view)) continue;
-    if (view.id === by?.id) {
+    // 重なって写せなかった指摘は、位置を書かない。書き換えが戻って行が元の形になれば、読む側が追い直す
+    if (view.id === by?.id || (view.overlapped && view.carriedLine === lineBefore && !twin)) {
       concerned = true;
       continue;
     }
@@ -138,7 +141,7 @@ function placeOnLine(
   } else {
     if (view.status !== "pending" || view.target === "") return undefined;
     if (view.carriedLine !== undefined && view.carriedLine !== lineBefore) return undefined;
-    // 写せなかった指摘も、写せないまま後ろの行へ送る（書き換えが戻れば、また当てられる）
+    // どの語か決められない指摘は、決められないまま後ろの行へ送る
     if (view.targetOffset === -1) return view.carriedLine === undefined ? undefined : -1;
     if (originalStartIn(lineBefore, view) === -1) return undefined;
   }
@@ -178,27 +181,34 @@ interface StoredStep extends LineStep {
  * （`resolveFindings` だけでは、製品が書き換えた行の指摘が、書き換える前の行を指したままになる）。
  */
 export function resolveStoredFindings(lines: readonly FindingLine[]): FindingView[] {
-  const views = resolveFindings(lines);
   const byFile = stepsByFile(lines);
-  if (byFile.size === 0) return views;
   const recorded = new Map<string, number>();
+  const applied = new Set<string>();
   lines.forEach((line, order) => {
     if (line.kind === "finding") recorded.set(line.id, order);
+    else if (line.kind === "edit" && line.by?.act === "applied") applied.add(line.by.id);
   });
-  return views.map((view) => {
+  return resolveFindings(lines).map((view) => {
+    // 当てた書き換えの控えが欠けた。文脈だけで探すと別の行の同じ字を戻すので、［戻す］は断る
+    if (view.status === "accepted" && view.decision?.edited && !applied.has(view.id)) {
+      return { ...view, targetOffset: -1 };
+    }
     const steps = byFile.get(fileKeyOf(view.file));
     return steps ? followEdits(view, recorded.get(view.id) ?? 0, steps) : view;
   });
 }
 
 /**
- * 片づけで残す控えか。**残っている指摘のどれかが、この先もたどるかもしれないもの**だけ：
- * 同じ本文の指摘があり、その検知（余裕つき。`JOURNAL_SINCE_SLACK_MS`）より後のもの。
+ * 片づけで残す控え。**残っている指摘のどれかが、この先もたどるかもしれないもの**だけ：
+ * 同じ本文の指摘があり、その検知（余裕つき。`JOURNAL_SINCE_SLACK_MS`）より後のものと、残っている
+ * 指摘そのものを当てた・戻したもの。
  */
 export function neededEdits(lines: readonly FindingLine[]): Set<FindingEdit> {
   const oldest = new Map<string, number>();
+  const ids = new Set<string>();
   for (const line of lines) {
     if (line.kind !== "finding") continue;
+    ids.add(line.id);
     const key = fileKeyOf(line.file);
     const time = Date.parse(line.time);
     // 検知した時刻の読めない指摘は、控えをたどらない
@@ -208,7 +218,8 @@ export function neededEdits(lines: readonly FindingLine[]): Set<FindingEdit> {
     lines.filter(
       (line): line is { kind: "edit" } & FindingEdit =>
         line.kind === "edit" &&
-        Date.parse(line.time) >= (oldest.get(fileKeyOf(line.file)) ?? Infinity) - JOURNAL_SINCE_SLACK_MS
+        ((line.by !== undefined && ids.has(line.by.id)) ||
+          Date.parse(line.time) >= (oldest.get(fileKeyOf(line.file)) ?? Infinity) - JOURNAL_SINCE_SLACK_MS)
     )
   );
 }
@@ -292,7 +303,15 @@ function stepOnSelf(view: FindingView, trail: Trail, step: StoredStep): boolean 
   if (trail.unsure) return true;
   const { target } = view;
   if (applying) {
-    const aim = aimAt(view, trail.walk?.brokenAt ? undefined : trail.walk?.aim, lineBefore, edit.at);
+    const found = aimAt(view, trail.walk?.brokenAt ? undefined : trail.walk?.aim, lineBefore, edit.at);
+    /*
+      同じ語が並ぶ行で当てた指摘は、検知したときと同じく行も持つ。同じ番号の指摘がほかの行にもあると
+      置き場に残るのは後の行の記録だけで、行が無いと、検知し直した別の語と見分けられない（`reopenApplied`）
+    */
+    const aim: CarriedAim =
+      comparesWholeLine(found) || isAiFinding(view.label, view.message)
+        ? found
+        : { ...found, ...detectionLineOf(lineBefore, edit.at, view.target, view.suggestion) };
     trail.walk = { aim, start: { line: lineBefore, aim } };
     trail.applied = { at: edit.at, line: lineAfter };
     return true;
@@ -401,9 +420,10 @@ function settle(view: FindingView, trail: Trail): FindingView {
   const { aim } = walk;
   /*
     書き換えが原文に届いておらず、直す語も行に1つだけのままなら、置き場の原文のままで当たる。
-    作者がその行のほかの所を直しても、今までどおり当たる
+    作者がその行のほかの所を直しても、今までどおり当たる。当てて戻した指摘は別で、どの行かまで
+    分かっている（同じ番号の指摘がほかの行にもあることがあり、原文だけで探すとそちらへ移る）
   */
-  if (!comparesWholeLine(aim) && aim.original === view.original && line.indexOf(view.target) === line.lastIndexOf(view.target)) {
+  if (act === undefined && !comparesWholeLine(aim) && aim.original === view.original && line.indexOf(view.target) === line.lastIndexOf(view.target)) {
     return { ...view, hintLine };
   }
   return { ...view, hintLine, ...aim, carriedLine: line };

@@ -777,6 +777,7 @@ var OutboxLogic = (function () {
     var broken = null;
     var unsure = false;
     var gone = false;
+    var undone = false;
     var hint;
     edits.forEach(function (e) {
       if (e.file !== view.file || e.time < born || (e.time === born && e.order < recordedAt)) return;
@@ -786,6 +787,7 @@ var OutboxLogic = (function () {
         line = e.after;
         broken = null;
         gone = e.by.act !== "undone";
+        undone = !gone;
         unsure = !gone && (e.removed !== view.suggestion || e.inserted !== aim.target);
         at = e.at;
         win = windowed && onlyAt(line, view.original, at - offset) ? { from: at - offset, text: view.original } : null;
@@ -824,8 +826,8 @@ var OutboxLogic = (function () {
     if (gone || (unsure && line.indexOf(aim.target) < 0)) {
       return Object.assign({}, view, { hintLine: hint, lineAtDetection: "" });
     }
-    // 書き換えが原文に届いておらず、直す語も行に1つだけなら、置き場の原文のまま
-    if (!undecided && win && win.text === view.original && line.indexOf(aim.target) === line.lastIndexOf(aim.target)) {
+    // 書き換えが原文に届いておらず、直す語も行に1つだけなら、置き場の原文のまま（戻した指摘は行まで決まっている）
+    if (!undecided && !undone && win && win.text === view.original && line.indexOf(aim.target) === line.lastIndexOf(aim.target)) {
       return Object.assign({}, view, { hintLine: hint });
     }
     return Object.assign({}, view, {
@@ -957,10 +959,15 @@ var OutboxLogic = (function () {
     var whole = finding.lineAtDetection !== undefined
       ? finding.lineAtDetection
       : finding.carriedLine !== undefined ? finding.carriedLine : finding.targetAt && finding.targetAt.offset >= 0 ? finding.original : undefined;
-    var found = relocateQuote(text, whole === undefined ? finding.original : whole, finding.hintLine, finding.before, finding.after);
+    // 一字違わず同じ行が1つだけなら、その行
+    var rows = text.split("\n");
+    var exact = whole === undefined ? -1 : rows.indexOf(whole);
+    var found = exact >= 0 && exact === rows.lastIndexOf(whole)
+      ? exact + 1
+      : relocateQuote(text, whole === undefined ? finding.original : whole, finding.hintLine, finding.before, finding.after);
     if (found === undefined) return { state: "stale", line: hint };
     // 行が少しでも変わっていれば、直しても取り込みで断る
-    if (whole !== undefined && text.split("\n").indexOf(whole) < 0) return { state: "stale", line: hint };
+    if (whole !== undefined && exact < 0) return { state: "stale", line: hint };
     return { state: "pending", line: found };
   }
 

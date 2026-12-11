@@ -105,7 +105,9 @@ export async function recordFindingDecision(
    * 前の決まりで書かれた行と噛み合わず、**採った・退けたがどこにも
    * 効かなくなる**——しかも画面では静かに元へ戻るだけで、気づけない。
    */
-  findingId?: string
+  findingId?: string,
+  /** 当てた書き換えを控えたか（`recordLineEdit` の答え。`FindingDecision.edited`） */
+  edited = false
 ): Promise<void> {
   try {
     await new FindingStore(work).decide([
@@ -114,6 +116,7 @@ export async function recordFindingDecision(
         time: new Date().toISOString(),
         status,
         note,
+        ...(edited ? { edited: true as const } : {}),
       },
     ]);
   } catch (error) {
@@ -129,15 +132,16 @@ export async function recordFindingDecision(
  * 断るだけなので、適用は止めない
  *
  * @param filePath 書き換えた本文（絶対の道）
+ * @returns 控えを足したか
  */
 export async function recordLineEdit(
   work: WorkEntry,
   filePath: string,
   change: Omit<StoredLineEdit, "file" | "isSameFile" | "time">
-): Promise<void> {
+): Promise<boolean> {
   try {
     const file = findingFileKey(work.folderPath, filePath);
-    await new FindingStore(work).noteLineEdit({
+    return await new FindingStore(work).noteLineEdit({
       ...change,
       file,
       time: new Date().toISOString(),
@@ -145,6 +149,7 @@ export async function recordLineEdit(
     });
   } catch (error) {
     noteFailure(work, "書き換えた行の控えに失敗", error);
+    return false;
   }
 }
 

@@ -51,6 +51,8 @@ import {
   findingIdOf,
   type FindingDraft,
   findingFilePath,
+  lineAmongTwins,
+  neighborOf,
 } from "../core/findingSource";
 import {
   applyFindingToText,
@@ -582,6 +584,8 @@ export interface ProposalViewItem {
   appliedAt?: number;
   /** 当てた直後の行ぜんたい（`core/proposalUndo.ts`）。`appliedAt` と一緒に移す・落とす。保存しない */
   appliedLine?: string;
+  /** 当てたときの前後の行。`appliedLine` と同じ文の行がほかにもあるとき、取り違えないため。保存しない */
+  appliedBeside?: { before: string; after: string };
   /**
    * 複数行の置き換え（バックアップとの違い。設計書6.99.7、作者の裁定 2026-09-23）。
    *
@@ -5037,7 +5041,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
     this.carrySameLineFindings(work, item, file.text.split("\n"), appliedEdit);
     const appliedId = identitiesOfRow(work.folderPath, scope.category, item)[0];
-    await recordLineEdit(work, item.filePath, {
+    const edited = await recordLineEdit(work, item.filePath, {
       textBefore: file.text,
       line: item.line,
       edit: appliedEdit,
@@ -5050,6 +5054,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // 同じ文がその行に2度あると、文脈だけでは戻す先が決まらない
     item.appliedAt = absoluteTargetIndex;
     item.appliedLine = applied.text.split("\n")[item.line - 1];
+    item.appliedBeside = {
+      before: neighborOf(file.text, item.line, -1),
+      after: neighborOf(file.text, item.line, 1),
+    };
     this.markStatus(item, "applied");
     // **同期される編集履歴にも残す**（設計書5.6）。
     // ai_actions.log は .gitignore で同期から外れているので、
@@ -5073,7 +5081,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     });
     // **本文へ当てたあとに残す**（設計書6.96.4）。記録は本文に触らないので、
     // 先に書くと「採った」と残っているのに本文が直っていない形ができる
-    await this.rememberDecision(scope, item, "accepted");
+    await this.rememberDecision(scope, item, "accepted", "", true, edited);
   }
 
   private unsureTargetReason(scope: RowScope, item: ProposalViewItem): string {
@@ -5306,7 +5314,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
      * ときだけ `false`**——「矛盾ではない」でも「指摘が当たった」でもなく、
      * 意図した違和感だったという別の判断なので、どちらにも数えない
      */
-    countAsVerdict = true
+    countAsVerdict = true,
+    /** 当てた書き換えの控えを残したか（`FindingDecision.edited`） */
+    edited = false
   ): Promise<void> {
     const { work } = scope;
     if (countAsVerdict) {
@@ -5322,7 +5332,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     }
     const draft = findingDraftOf(scope.category, item);
     if (!draft) return;
-    await recordFindingDecision(work, draft, status, note, item.findingId);
+    await recordFindingDecision(work, draft, status, note, item.findingId, edited);
     // **もう片方の画面にも効かせる**（設計書6.96.5）。同じ指摘はシーンメモの
     // 横にも並んでおり、判断してもあちらは本文の保存でしか読み直さない
     await refreshSceneMemoFindings(work.id);
@@ -5394,6 +5404,21 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       lines.includes(item.appliedLine)
     ) {
       this.markStatus(item, "applied", describeUndoFailure("missing"));
+      return;
+    }
+    // 同じ文の行がほかにもある（作者が同じ文を書き足した・上の行が同じ文になった）。前後の行で決まるときだけ戻す
+    if (
+      lines.filter((other) => other === item.appliedLine).length > 1 &&
+      lineAmongTwins(file.text, lineText, {
+        ...(item.appliedBeside ?? { before: "", after: "" }),
+        hintLine: item.line,
+      }) !== item.line
+    ) {
+      this.markStatus(
+        item,
+        "applied",
+        "同じ文の行がほかにもあり、どの行を戻せばよいか決められませんでした。本文を直接お直しください。"
+      );
       return;
     }
     const located = locateAppliedSuggestion(lineText, item);

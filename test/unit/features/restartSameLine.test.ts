@@ -11,6 +11,13 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 let text = "";
 /** 偽のディスク（`findings.jsonl` と `ai-verdicts.jsonl` はここに溜まる） */
 const files = new Map<string, Uint8Array>();
+/** 読み書き1回にかける間（割り込みを試すときだけ、0より大きくする） */
+const lag = vi.hoisted(() => ({
+  ticks: 0,
+  async wait(): Promise<void> {
+    for (let tick = 0; tick < this.ticks; tick++) await new Promise((resolve) => setImmediate(resolve));
+  },
+}));
 
 vi.mock("vscode", () => {
   const noop = () => undefined;
@@ -33,11 +40,13 @@ vi.mock("vscode", () => {
       textDocuments: [],
       fs: {
         readFile: vi.fn(async (uri: { fsPath: string }) => {
+          await lag.wait();
           const bytes = files.get(uri.fsPath);
           if (!bytes) throw new Error("FileNotFound");
           return bytes;
         }),
         writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          await lag.wait();
           files.set(uri.fsPath, bytes);
         }),
         createDirectory: vi.fn(async () => undefined),
@@ -68,6 +77,7 @@ vi.mock("../../../src/core/textFile", () => ({
   })),
   sameFilePath: () => false,
   writeTextFilePreservingFormat: vi.fn(async (_path: string, next: string) => {
+    await lag.wait();
     text = next;
     return { ok: true };
   }),
@@ -433,5 +443,61 @@ describe("書き換えの控えの形（1回に1行）と、行の見分け方",
     // 控えは行の全文を1つずつ持つだけ。指摘の数を掛けた大きさにならない
     const lineLength = text.split("\n")[1].length;
     expect(storedText().length - before).toBeLessThan(count * (lineLength + 500));
+  });
+
+  test("続けて押した2件・当てている途中に届いた検知し直しが、どの間合いで重なっても、起こし直したあとに別の語へ当たらない", async () => {
+    const problems: string[] = [];
+    let applied = 0;
+    let refused = 0;
+    const tick = async (count: number): Promise<void> => {
+      for (let round = 0; round < count; round++) await new Promise((resolve) => setImmediate(resolve));
+    };
+    const issues = (body: string) => renameIssuesOf(FILE_PATH, "c1", body, [{ from: "よい", to: "良い", kind: "full", enabled: true }]);
+    for (const ticks of [1, 2]) {
+      for (let first = 0; first < 24; first += 3) {
+        for (let second = 0; second < 24; second += 4) {
+          const name = `間${ticks}・検知${first}・2件め${second}`;
+          const panel = await opened("前の行。\nよい、よい。よいとよい\n後の行。");
+          lag.ticks = ticks;
+          // 検知し直しは、押す前の本文を読んで始まっている
+          const found = issues(text);
+          const rows = [...itemsOf(panel)];
+          const pressed = [send(panel, { type: "apply", id: rows[1].id })];
+          await tick(first);
+          panel.showResults(work, found, NOTATION);
+          await tick(second);
+          const next = itemsOf(panel).find((item) => item.status === "pending" && item.original === rows[2].original && item.targetOffset === rows[2].targetOffset);
+          if (next) pressed.push(send(panel, { type: "apply", id: next.id }));
+          await Promise.all(pressed);
+          await settle();
+          await settle();
+          lag.ticks = 0;
+          const line = text.split("\n")[1];
+          if (line.replace(/良い/gu, "よい") !== "よい、よい。よいとよい") problems.push(`${name}：形が崩れた「${line}」`);
+          // 起こし直して残りを順に押す。1回に1つの語だけが替わること
+          for (let round = 0; round < 4; round++) {
+            const reopened = await restart();
+            const before = text.split("\n")[1];
+            const item = itemsOf(reopened).filter((row) => row.status === "pending")[0];
+            if (!item) break;
+            await send(reopened, { type: "apply", id: item.id });
+            const after = text.split("\n")[1];
+            if (after === before) {
+              refused += 1;
+              break;
+            }
+            applied += 1;
+            if (after.replace(/良い/gu, "よい") !== "よい、よい。よいとよい") {
+              problems.push(`${name}：「${before}」→「${after}」`);
+              break;
+            }
+          }
+        }
+      }
+    }
+    expect(problems.length, problems.slice(0, 4).join(" ／ ")).toBe(0);
+    // 書き換えの前の本文を読んだ検知が後から置き場に入ると、残りは断る（もう一度検知すれば当たる）
+    expect(applied).toBeGreaterThan(10);
+    expect(refused).toBeGreaterThan(10);
   });
 });

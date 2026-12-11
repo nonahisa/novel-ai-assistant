@@ -47,14 +47,20 @@ export function locateFinding(
 ): FindingLocation {
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
   const whole = comparesWholeLine(finding);
+  const lines = text.split(/\r\n|\r|\n/u);
   // 製品の書き換えを写した指摘も、写した後の行がそのまま在れば、その行を指す
   const { carriedLine } = finding;
-  const held = carriedLine !== undefined && text.split(/\r\n|\r|\n/u).includes(carriedLine) ? carriedLine : undefined;
+  const held = carriedLine !== undefined && lines.includes(carriedLine) ? carriedLine : undefined;
   const quote = finding.lineAtDetection ?? held ?? finding.original;
-  const found = relocateQuote(text, quote, finding.hintLine, {
-    before: finding.before,
-    after: finding.after,
-  });
+  // 一字違わず同じ行が1つだけなら、その行（探し直しは、後ろに書き足された別の行も「含む」と見る）
+  const exact = whole || held !== undefined ? lines.indexOf(quote) : -1;
+  const found =
+    exact !== -1 && exact === lines.lastIndexOf(quote)
+      ? exact + 1
+      : relocateQuote(text, quote, finding.hintLine, {
+          before: finding.before,
+          after: finding.after,
+        });
   // **原文が本文に無ければ「消えた」。** 作者が直したか、消したか、
   // 書き換えたか——どれであっても、もうその指摘に用は無い
   if (found === undefined) {
@@ -62,12 +68,9 @@ export function locateFinding(
     return line === undefined ? { status: "lost" } : { status: "changed", line };
   }
   // 行の頭や終わりに書き足されただけでも当てられない
-  if (whole) {
-    const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
-    if (lineText !== quote) return { status: "changed", line: found };
-  }
+  const lineText = lines[found - 1] ?? "";
+  if (whole && lineText !== quote) return { status: "changed", line: found };
   // 記号の連なりの途中にしか当たらない（「…と」を手で「……と」に直した）。当てる側と同じ照らし方
-  const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
   if (lineText.includes(finding.original) && originalStartIn(lineText, finding) === -1) {
     return wordRemains(lineText, finding.target ?? "")
       ? { status: "changed", line: found }

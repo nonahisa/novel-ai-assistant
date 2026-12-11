@@ -98,11 +98,14 @@ export class FindingStore {
   /**
    * 製品が本文の1行を書き換えたことを控える（`core/findingEdits.ts`）。指摘の行は書き換えず、
    * 書き換え1回につき1行を足す。その行を指す指摘が無ければ何も書かない
+   *
+   * @returns 控えを足したか
    */
-  async noteLineEdit(change: StoredLineEdit): Promise<void> {
-    await runSerialized(this.filePath, async () => {
+  async noteLineEdit(change: StoredLineEdit): Promise<boolean> {
+    return runSerialized(this.filePath, async () => {
       const edit = editLineOf(await this.loadLines(), change);
       if (edit) await this.appendLinesNow([{ kind: "edit", ...edit }]);
+      return edit !== undefined;
     });
   }
 

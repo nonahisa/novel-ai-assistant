@@ -13,6 +13,8 @@ import {
   type OutboxImportIo,
 } from "../../../src/core/outboxImport";
 import { parseFindingLines, resolveFindings } from "../../../src/models/finding";
+import { editLineOf, resolveStoredFindings } from "../../../src/core/findingEdits";
+import { locateAppliedFinding } from "../../../src/core/appliedFindings";
 import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { outboxPack } from "../../../src/mcp/tools/outbox";
 
@@ -423,7 +425,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
   });
 
   /** 語が並ぶ行を作り、検知と同じ形（1つめは窓と行、2つめからは行ぜんたいと位置）の指摘を置く */
-  function seed(words: number, between: string, from: string, to: string): string[] {
+  function seedLine(words: number, between: string, from: string, to: string): string[] {
     const lineText = `彼は${Array(words).fill(from).join(between)}夜だ。`;
     fs.writeFileSync(at(FILE), `前の行。\n${lineText}\n後の行。\n`, "utf8");
     const time = new Date(Date.now() - 1000).toISOString();
@@ -445,7 +447,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     for (const [from, to] of [["よい", "良い"], ["アリア", "アリアスタ"], ["アリアスタ", "ミナ"], ["…", "……"]]) {
       for (const between of ["、", "。", "と言い、"]) {
         for (const order of [[0], [1], [2], [0, 1], [2, 0], [1, 2]]) {
-          seed(3, between, from, to);
+          seedLine(3, between, from, to);
           const now = [from, from, from];
           for (const [step, index] of order.entries()) {
             const name = `${from}→${to}「${between}」${order} ${step + 1}手め`;
@@ -471,4 +473,86 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     expect(problems.length, `${compared}回比べて：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
     expect(compared).toBeGreaterThan(100);
   });
+
+  it("当てる・戻す・提案・行の足し・手直し・同じ文の行を混ぜても、パソコンから送る道と同じものが並ぶ", async () => {
+    let seed = 7;
+    const random = (): number => (seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff) / 0x7fffffff;
+    const pick = <T>(list: readonly T[]): T => list[Math.floor(random() * list.length)];
+    const problems: string[] = [];
+    let compared = 0;
+    let listed = 0;
+    let undecided = 0;
+    for (let round = 0; round < 250; round++) {
+      const trace: string[] = [];
+      seed = round * 7919 + 13;
+      random();
+      const ids = seedLine(pick([1, 2, 3, 4]), pick(["、", "。", "と言い、"]), ...pick([["よい", "良い"], ["アリア", "アリアスタ"], ["姉が", "兄は"]] as Array<[string, string]>));
+      const body = readText(FILE).split("\n");
+      // 窓の形（行ぜんたいを持たない）の指摘と、重なる指摘を足す。ときどき、同じ文の行をもう1つ置く
+      const common = { time: new Date(Date.now() - 1000).toISOString(), hintLine: 2, before: body[0], after: body[2] };
+      fs.appendFileSync(
+        at(STORE),
+        [
+          line({ ...common, id: "tail", original: body[1], target: "夜だ", suggestion: "夜です" }),
+          line({ ...common, id: "wide", original: body[1], target: "彼は", suggestion: "彼が" }),
+        ].join("\n") + "\n",
+        "utf8"
+      );
+      if (random() < 0.3) fs.writeFileSync(at(FILE), [...body.slice(0, 3), body[1], pick(["前の行。", "別の行。"]), ""].join("\n"), "utf8");
+      const all = [...ids, "tail", "wide"];
+      for (let step = 0; step < 6; step++) {
+        const views = new Map(resolveStoredFindings(parseFindingLines(readText(STORE))).map((view) => [view.id, view]));
+        const lines = readText(FILE).split("\n");
+        const what = random();
+        const id = pick(all);
+        if (what < 0.5) {
+          trace.push(`${id}を当てる ${await fix(id)}`);
+        } else if (what < 0.7) {
+          const view = views.get(id)!;
+          const row = view.status === "accepted" && view.applied ? locateAppliedFinding(view, readText(FILE)) : undefined;
+          if (row === undefined || lines[row - 1] !== view.applied!.line) continue;
+          write(row, { at: view.applied!.at, removed: view.suggestion, inserted: view.target }, { id, act: "undone" });
+          trace.push(`${id}を戻す`);
+        } else if (what < 0.8) {
+          const row = lines.findIndex((text) => text.includes("は")) + 1;
+          if (row === 0) continue;
+          const place = lines[row - 1].indexOf("は");
+          write(row, { at: place, removed: "は", inserted: pick(["も", "はは"]) });
+          trace.push("提案を採る");
+        } else if (what < 0.92) {
+          fs.writeFileSync(at(FILE), [...lines.slice(0, 1), pick(["足した行。", "", lines[1]]), ...lines.slice(1)].join("\n"), "utf8");
+          trace.push("行を足す");
+        } else {
+          lines[1] += "え。";
+          fs.writeFileSync(at(FILE), lines.join("\n"), "utf8");
+          trace.push("手で直す");
+        }
+        const seen = both();
+        compared += 1;
+        listed += seen.page.length;
+        undecided += seen.page.filter((item) => item.at === -1).length;
+        const key = (list: ReturnType<typeof placeOf>[]) => JSON.stringify(list.map((item) => JSON.stringify(item)).sort());
+        if (key(seen.page) !== key(seen.pack)) problems.push(`${round}：${trace.join("・")}「${readText(FILE)}」ページ ${key(seen.page)} 送る道 ${key(seen.pack)}`);
+      }
+    }
+    expect(problems.length, `${compared}回比べて：\n${problems.slice(0, 3).join("\n")}`).toBe(0);
+    // 見本が痩せて素通りしないように
+    expect(listed).toBeGreaterThan(1000);
+    expect(undecided).toBeGreaterThan(50);
+  });
+
+  /** 製品が1行を書き換えたのと同じ跡を残す（本文と、書き換えの控え） */
+  function write(row: number, edit: { at: number; removed: string; inserted: string }, by?: { id: string; act: "applied" | "undone" }): void {
+    const textBefore = readText(FILE);
+    const time = new Date().toISOString();
+    const note = editLineOf(parseFindingLines(readText(STORE)), { file: FILE, isSameFile: (file) => file === FILE, textBefore, line: row, edit, time, ...(by ? { by } : {}) });
+    const rows = textBefore.split("\n");
+    rows[row - 1] = rows[row - 1].slice(0, edit.at) + edit.inserted + rows[row - 1].slice(edit.at + edit.removed.length);
+    fs.writeFileSync(at(FILE), rows.join("\n"), "utf8");
+    const added = [
+      ...(note ? [{ kind: "edit", ...note }] : []),
+      ...(by ? [{ kind: "decision", findingId: by.id, time, status: "pending", note: "適用を戻した" }] : []),
+    ];
+    if (added.length > 0) fs.appendFileSync(at(STORE), added.map((item) => JSON.stringify(item) + "\n").join(""), "utf8");
+  }
 });

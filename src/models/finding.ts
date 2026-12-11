@@ -229,6 +229,11 @@ export interface FindingDecision {
   status: FindingStatus;
   /** 作者の覚え書き。無ければ空 */
   note: string;
+  /**
+   * 当てた書き換えの控え（`FindingEdit`）を一緒に残した「採った」。**控えが無ければ、欠けたと分かる**
+   * （1.17.2 までに当てたものは控えを持たないので、これが無いと見分けられない）
+   */
+  edited?: true;
 }
 
 /**
@@ -499,6 +504,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       time: str(record.time),
       status,
       note: str(record.note),
+      ...(record.edited === true ? { edited: true as const } : {}),
     };
   }
   return undefined;

@@ -4,7 +4,7 @@ import {
   type Finding,
   type FindingView,
 } from "../models/finding";
-import { findingAppliesDirectly, findingRestoreOf } from "./findingSource";
+import { findingAppliesDirectly, findingRestoreOf, lineAmongTwins, neighborOf } from "./findingSource";
 import { appliedContextOf, locateAppliedSuggestion } from "./proposalUndo";
 import { relocateQuote } from "./relocateQuote";
 
@@ -133,13 +133,13 @@ export function locateAppliedFinding(
   const context = appliedContextOf(finding);
   if (context === undefined || context === "") return undefined;
   const lines = text.split(/\r\n|\r|\n/u);
-  // 当てた直後の行がそのまま在れば、その行（短い文脈で探すと、別の行の同じ字へ移る）
-  const line =
-    lineOfApplied(finding, lines) ??
-    relocateQuote(text, context, finding.hintLine, {
-      before: finding.before,
-      after: finding.after,
-    });
+  // 当てた所の控えがあれば、行の文で決める（短い文脈で探すと、別の行の同じ字へ移る）
+  const line = finding.applied
+    ? lineOfApplied(finding, finding.applied, text, lines)
+    : relocateQuote(text, context, finding.hintLine, {
+        before: finding.before,
+        after: finding.after,
+      });
   if (line === undefined) return undefined;
   const located = locateAppliedSuggestion(lines[line - 1] ?? "", {
     ...finding,
@@ -152,20 +152,32 @@ export function locateAppliedFinding(
 
 /** 控えた「当てた所」を、戻す側（`locateAppliedSuggestion`）の形にする。控えが無ければ空 */
 export function appliedPlaceOf(
-  finding: Pick<FindingView, "applied">
-): { appliedAt?: number; appliedLine?: string } {
-  return finding.applied ? { appliedAt: finding.applied.at, appliedLine: finding.applied.line } : {};
+  finding: Pick<FindingView, "applied" | "before" | "after">
+): { appliedAt?: number; appliedLine?: string; appliedBeside?: { before: string; after: string } } {
+  const { applied, before, after } = finding;
+  return applied ? { appliedAt: applied.at, appliedLine: applied.line, appliedBeside: { before, after } } : {};
 }
 
+/**
+ * 控えのある指摘を当てた行。当てた直後の行がそのまま在れば、その行（同じ文の行がほかにもあれば、
+ * 前後の行で決まるときだけ）。無ければ作者が手で直しているので、**戻せる行が本文に1つだけで、
+ * 控えた行番号か前後の行も合うとき**だけ、その行と読む。どちらでもなければ並べない
+ */
 function lineOfApplied(
-  finding: Pick<FindingView, "applied" | "hintLine">,
+  finding: Parameters<typeof locateAppliedFinding>[0],
+  applied: NonNullable<FindingView["applied"]>,
+  text: string,
   lines: readonly string[]
 ): number | undefined {
-  const { applied, hintLine } = finding;
-  if (!applied) return undefined;
-  if (lines[hintLine - 1] === applied.line) return hintLine;
-  const same = lines.flatMap((line, index) => (line === applied.line ? [index + 1] : []));
-  return same.length === 1 ? same[0] : undefined;
+  if (lines.includes(applied.line)) return lineAmongTwins(text, applied.line, finding);
+  const row = { ...finding, ...appliedPlaceOf(finding) };
+  const found = lines.flatMap((line, index) =>
+    locateAppliedSuggestion(line, row).kind === "found" ? [index + 1] : []
+  );
+  if (found.length !== 1) return undefined;
+  const [line] = found;
+  const beside = (step: -1 | 1, kept: string): boolean => kept !== "" && neighborOf(text, line, step) === kept;
+  return line === finding.hintLine || beside(-1, finding.before) || beside(1, finding.after) ? line : undefined;
 }
 
 function timeOf(iso: string): number {

@@ -552,7 +552,9 @@ export async function importOutboxRecords(
     if (outcome.ok) {
       decided.add(outcome.decision.findingId);
       const decide = (decision: { findingId: string; status: FindingStatus; note: string }): void => {
-        stored.push({ kind: "decision", ...decision, time: now.toISOString() });
+        // この回で当てたものは、控えを先に足してある
+        const edited = stored.some((line, at) => at >= storedBefore && line.kind === "edit" && line.by?.id === decision.findingId);
+        stored.push({ kind: "decision", ...decision, time: now.toISOString(), ...(edited ? { edited: true } : {}) });
       };
       decide(outcome.decision);
       if (outcome.verdict) verdicts.push(outcome.verdict);
