@@ -170,6 +170,20 @@ export function carryAppliedPosition(
 }
 
 /**
+ * 直したあとの語（「がが」→「が」の「が」）が、直す前の語の一部として在るだけか。
+ *
+ * 2台の本文を合わせて当てなかったほうの行が残ったときや、作者が元の字に打ち直したとき、直す前の語の
+ * 中に直したあとの字がそのまま在る。戻すと「ががが」になる
+ */
+function isUnapplied(lineText: string, { target, suggestion }: AppliedSuggestion, at: number): boolean {
+  if (suggestion === "" || !target.includes(suggestion)) return false;
+  for (let from = Math.max(0, at + suggestion.length - target.length); from <= at; from += 1) {
+    if (lineText.startsWith(target, from)) return true;
+  }
+  return false;
+}
+
+/**
  * 適用した修正案が、その行のどこに在るかを決める。
  *
  * 返すのは**修正案の先頭の位置**（行頭からの文字数）。呼び出し側は
@@ -209,6 +223,7 @@ export function locateAppliedSuggestion(
             item.appliedAt + item.suggestion.length
           );
     if (moved === undefined) return { kind: "missing" };
+    if (lineText !== item.appliedLine && isUnapplied(lineText, item, moved)) return { kind: "missing" };
     const movedStart = item.suggestion === "" ? moved : moved - targetIndexInOriginal;
     // 前後の字が替わっていたら、今までどおり戻さない
     return movedStart >= 0 && lineText.startsWith(context, movedStart)

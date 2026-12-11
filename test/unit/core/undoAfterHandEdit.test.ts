@@ -104,3 +104,16 @@ describe("当てたあとに、作者が行を1回手で直す（総当たり）
     expect(locateAppliedSuggestion("　彼女が走った。", item)).toEqual({ kind: "missing" });
   });
 });
+
+describe("直したあとの字が、直す前の語の中に在るだけの行", () => {
+  const item = { original: "がが。", target: "がが", suggestion: "が", appliedAt: 3, appliedLine: "姉え。が。姉山" };
+
+  it("2台の本文を合わせて当てていない行が残っていれば、戻さない（戻すと「ががが」になる）", () => {
+    expect(locateAppliedSuggestion("兄え。がが。姉山", item)).toEqual({ kind: "missing" });
+  });
+
+  it("当てた形のまま、ほかの所だけが変わった行は、今までどおり戻せる", () => {
+    expect(locateAppliedSuggestion("兄え。が。姉山", item)).toEqual({ kind: "found", at: 3 });
+    expect(locateAppliedSuggestion("姉え。が。姉山", item)).toEqual({ kind: "found", at: 3 });
+  });
+});
