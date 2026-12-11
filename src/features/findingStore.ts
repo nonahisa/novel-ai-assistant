@@ -258,7 +258,7 @@ export class FindingStore {
       const bytes = await vscode.workspace.fs.readFile(
         path.toUri(this.filePath)
       );
-      return parseFindingLines(new TextDecoder().decode(bytes));
+      return parseAppended(this.filePath, new TextDecoder().decode(bytes));
     } catch {
       return [];
     }
@@ -310,6 +310,24 @@ export class FindingStore {
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }
+}
+
+/** 最後に読んだ置き場。まとめて当てるあいだ、足された行だけを読めば済むように */
+let lastRead: { filePath: string; text: string; lines: readonly FindingLine[] } | undefined;
+
+/**
+ * 置き場を読む。**前に読んだ中身がそのまま頭に在れば、足された分だけを読む**——1件当てるたびに
+ * 置き場の全文を読み直すので、指摘と控えが何千行もあると、まとめて当てるのが遅くなる。
+ * 途中で書き替わっていれば（片づけ・同期）、頭から読み直す。返す配列は呼ぶたびに新しい
+ */
+function parseAppended(filePath: string, text: string): FindingLine[] {
+  const known = lastRead?.filePath === filePath && text.startsWith(lastRead.text) ? lastRead : undefined;
+  const lines = known
+    ? [...known.lines, ...parseFindingLines(text.slice(known.text.length))]
+    : parseFindingLines(text);
+  // 最後の行が途中で切れているかもしれない中身は覚えない（続きが足されると、別の行になる）
+  if (text.endsWith("\n")) lastRead = { filePath, text, lines: [...lines] };
+  return lines;
 }
 
 /** 置き場に書く1行。位置の欄のある指摘は、古い版が別の語へ当てない形にする（`toStoredTarget`） */
