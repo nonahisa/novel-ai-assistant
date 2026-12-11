@@ -1276,6 +1276,13 @@ OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 - 利用の条件：文部科学省ウェブサイト利用規約（公共データ利用規約 第1.0版に準拠）
 - 作り変えた旨：上の報告をもとに、統合小説執筆環境が作成しました。組と字の範囲・項目番号・頁は報告に合わせ、使い分けの要点は報告の文を写さずに短く言い直しています。送り仮名の形はこちらで足したもので、報告にはありません。国の見解ではありません。
 
+### 意味を取り違えやすい言葉の表（`src/core/wordMeaningTable.ts`）
+
+- 出典：文化庁「国語に関する世論調査」の結果の概要（平成12年度〜令和3年度）https://www.bunka.go.jp/tokei_hakusho_shuppan/tokeichosa/kokugo_yoronchosa/index.html
+- 説明の案内先：文化庁「言葉のＱ&Ａ」https://www.bunka.go.jp/seisaku/kokugo_nihongo/kokugo_shisaku/kotoba_qa/index.html
+- 利用の条件：文部科学省ウェブサイト利用規約（公共データ利用規約 第1.0版に準拠）
+- 作り変えた旨：上の資料をもとに、統合小説執筆環境が作成しました。意味は調査の選択肢を写さずに短く言い直し、本文から拾う形はこちらで足しました。国の見解ではありません。
+
 ---
 
 ## LGPL-3.0 と GPL-3.0 の全文
