@@ -109,6 +109,21 @@ export function sameAim(a: AimedProposal, b: AimedProposal): boolean {
 }
 
 /**
+ * 同じ行の同じ語を指しているか。`sameAim` と違い、**検知したときの行は、両方が持っていて食い違う
+ * ときだけ別と見る**——同じ行の別の直しを写したあとは、置き場の側だけが行を持つことがある
+ */
+export function samePlace(a: AimedProposal, b: AimedProposal): boolean {
+  return (
+    contentKeyOf(a) === contentKeyOf(b) &&
+    a.original === b.original &&
+    a.targetOffset === b.targetOffset &&
+    (a.lineAtDetection === undefined ||
+      b.lineAtDetection === undefined ||
+      a.lineAtDetection === b.lineAtDetection)
+  );
+}
+
+/**
  * 検知の結果を足す前の下ごしらえ（設計書6.8.9）。どちらも `mergeProposals` が番号だけで
  * 突き合わせるために要る。
  *

@@ -113,6 +113,8 @@ import {
 } from "../../../src/features/primeFindings";
 import { findingHeadline } from "../../../src/core/sceneMemoRows";
 import { visibleFindings } from "../../../src/core/findingPanelState";
+import { applyFindingToText } from "../../../src/core/findingApply";
+import { locateFindingsCarrying, sessionLineEdits } from "../../../src/core/lineEditJournal";
 import { FindingStore } from "../../../src/features/findingStore";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -623,6 +625,61 @@ describe("当てたあとに検知し直す", () => {
     expect(text).toBe("良い、良い\n良い朝だ。\n");
     expect(await undoFindingFromMemo(work, panel, fresh)).toMatchObject({ ok: true });
     expect(text).toBe("良い、よい\n良い朝だ。\n");
+  });
+});
+
+describe("同じ番号の行が提案パネルに2つあるときの、校正・メモパネルの［直す］［戻す］", () => {
+  /** 校正・メモパネルが並べる形（置き場を読み、いまの本文で位置を決める） */
+  async function memoList() {
+    const findings = visibleFindings(await new FindingStore(work).load(), 3);
+    return locateFindingsCarrying(
+      findings,
+      new Map(findings.map((finding) => [finding.file, text])),
+      sessionLineEdits,
+      () => FILE_PATH
+    );
+  }
+
+  test.each([2, 3, 4])("%iつ並ぶ行：当てる→検知し直す→戻す、のあとも、並んでいる指摘の指す所だけが替わり、そこだけが戻る", async (count) => {
+    const problems: string[] = [];
+    let tried = 0;
+    let done = 0;
+    for (const between of ["。", "、", "と", "。ああ、"]) {
+      for (let first = 0; first < count; first++) {
+        for (let pick = 0; pick < count; pick++) {
+          files.clear();
+          text = `${Array(count).fill("よい").join(between)}${between}\n良い朝だ。\n`;
+          const panel = newPanel();
+          const detect = async () => {
+            panel.showResults(work, notationIssues(text), NOTATION);
+            for (let round = 0; round < 30; round++) await new Promise((resolve) => setImmediate(resolve));
+          };
+          await detect();
+          const row = itemsOf(panel)[first];
+          await press(panel, "apply", row.id);
+          await detect();
+          await press(panel, "undo", row.id);
+          const finding = (await memoList())[pick];
+          if (!finding) continue;
+          const before = text;
+          const aimed = applyFindingToText(text, finding);
+          const expected = aimed.kind === "applied" ? aimed.text : before;
+          tried += 1;
+          const name = `「${between}」${first + 1}つめを当てて戻し、${pick + 1}件めを直す`;
+          const outcome = await applyFindingFromMemo(work, panel, finding);
+          if (text !== (outcome.ok ? expected : before)) problems.push(`${name}：「${text.split("\n")[0]}」`);
+          if (!outcome.ok) {
+            if (!outcome.reason) problems.push(`${name}：理由なし`);
+            continue;
+          }
+          done += 1;
+          await undoFindingFromMemo(work, panel, finding);
+          if (text !== before) problems.push(`${name}→戻す：「${text.split("\n")[0]}」`);
+        }
+      }
+    }
+    expect(problems.length, `${tried}とおり中${problems.length}（当たった${done}）：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
+    expect(done).toBe(tried);
   });
 });
 

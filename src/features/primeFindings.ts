@@ -284,7 +284,7 @@ export async function applyFindingFromMemo(
   if (!restore || !findingAppliesDirectly(finding)) {
     return { ok: false, reason: "この指摘には修正案がありません。" };
   }
-  return panel.applyFinding(work, restore.panelCategory, finding.id, async () => {
+  return panel.applyFinding(work, restore.panelCategory, finding, async () => {
     /*
       **もう決めた指摘は当てない。** 校正・メモパネルの一覧は読み直しが済むまで古いので、続けて
       押した2度めがここへ来る。理由は言わない——1度めで片付いていて、作者のすることは無い
@@ -305,13 +305,13 @@ export async function applyFindingFromMemo(
 export async function undoFindingFromMemo(
   work: WorkEntry,
   panel: ProposalPanel,
-  finding: Finding
+  finding: Finding & { line: number }
 ): Promise<FindingFixOutcome> {
   const restore = findingRestoreOf(finding);
   if (!restore) {
     return { ok: false, reason: "この指摘の戻し方が決まっていません。" };
   }
-  return panel.undoFinding(work, restore.panelCategory, finding.id);
+  return panel.undoFinding(work, restore.panelCategory, finding);
 }
 
 /**

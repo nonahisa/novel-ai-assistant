@@ -50,6 +50,7 @@ import {
   findingCategoryOf,
   findingIdOf,
   type FindingDraft,
+  findingFilePath,
 } from "../core/findingSource";
 import {
   applyFindingToText,
@@ -113,11 +114,13 @@ import {
   prepareDetected,
   aimKeyOf,
   renumberColliding,
+  samePlace,
   sameAim,
   summarizeCategories,
   type CategorySummary,
   type IncomingCount,
   type WorkSummary,
+  type AimedProposal,
 } from "../core/proposalBuckets";
 // **型だけを取る。** `AIRegistry` の実体は呼び出し側（extension.ts）が
 // 作ったものを受け取るので、ここで束に取り込む必要がない
@@ -1158,6 +1161,9 @@ type RowMessage = RowStamp & Extract<
   }
 >;
 
+/** 校正・メモパネルで押された置き場の1件と、いまの行 */
+type PointedFinding = Finding & { line: number };
+
 /** 操作を掛ける作品と分類。**いま画面に出しているものと同じとは限らない** */
 interface RowScope {
   readonly work: WorkEntry;
@@ -2182,7 +2188,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   async applyFinding(
     work: WorkEntry,
     category: string,
-    findingId: string,
+    finding: PointedFinding,
     /**
      * 行を一覧へ置く。**順番が来てから呼ぶ**——前の操作の途中で置くと、処理中の行が新しい行に
      * 入れ替わり、印が付かない。結果を返したら、当てずにそれを返す
@@ -2192,7 +2198,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     return this.inTurn(async () => {
       const stopped = await place?.();
       if (stopped) return stopped;
-      return this.runOnFindingRow({ work, category }, findingId, "applied", (row) =>
+      return this.runOnFindingRow({ work, category }, finding, "applied", (row) =>
         this.applyIssue({ work, category }, row)
       );
     });
@@ -2402,10 +2408,10 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
   async undoFinding(
     work: WorkEntry,
     category: string,
-    findingId: string
+    finding: PointedFinding
   ): Promise<FindingFixOutcome> {
     return this.inTurn(() =>
-      this.runOnFindingRow({ work, category }, findingId, "pending", (row) =>
+      this.runOnFindingRow({ work, category }, finding, "pending", (row) =>
         this.undoIssue({ work, category }, row)
       )
     );
@@ -2419,24 +2425,18 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
    * **行は番号ではなく置き場での番号（`identitiesOfRow`）で探す。** 同じ指摘が
    * 検知の結果として既に並んでいれば、置いた行は畳まれて検知の行が残る
    * （`foldSameFindings`）。
+   *
+   * **番号の合う行が2つ以上あるときは、指す所で選ぶ**（`rowPointedBy`）。番号は原文から作るので、
+   * 同じ語が並ぶ行を当てて検知し直し、戻すと、別の語の行が同じ番号になる。
    */
   private async runOnFindingRow(
     scope: RowScope,
-    findingId: string,
+    finding: PointedFinding,
     wanted: "applied" | "pending",
     run: (row: ProposalViewItem) => Promise<void>
   ): Promise<FindingFixOutcome> {
-    const rows = this.bucketAt(scope).items.filter((item) =>
-      identitiesOfRow(scope.work.folderPath, scope.category, item).includes(findingId)
-    );
-    /*
-      同じ語が並ぶ行を当てて検知し直すと、当てた行と残りの行が同じ番号になる。当てるなら
-      まだ当てていない行、戻すならいちばん新しく当てた行を選ぶ
-    */
-    const row =
-      wanted === "applied"
-        ? (rows.find((item) => item.status !== "applied") ?? rows[0])
-        : (rows.filter((item) => item.status === "applied").at(-1) ?? rows[0]);
+    const row = this.rowPointedBy(scope, finding, wanted);
+    if (row === "alreadyDone") return { ok: true };
     if (!row) {
       return {
         ok: false,
@@ -2451,6 +2451,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.pressed.delete(held);
     }
     if (row.status === wanted) {
+      if (wanted === "applied") this.appliedFromMemo.set(memoKey(scope, finding), row);
       return row.statusDetail
         ? { ok: true, detail: row.statusDetail }
         : { ok: true };
@@ -2459,6 +2460,53 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     return row.statusDetail
       ? { ok: false, reason: row.statusDetail }
       : { ok: false };
+  }
+
+  /** 校正・メモパネルの［直す］で当てた行。そちらの［戻す］は、番号でなくこの行を戻す */
+  private readonly appliedFromMemo = new Map<string, ProposalViewItem>();
+
+  /**
+   * 置き場の指摘が指している行。決められなければ `undefined`（**隣の行へは倒さない**）
+   */
+  private rowPointedBy(
+    scope: RowScope,
+    finding: PointedFinding,
+    wanted: "applied" | "pending"
+  ): ProposalViewItem | "alreadyDone" | undefined {
+    const rows = this.bucketAt(scope).items.filter((item) =>
+      identitiesOfRow(scope.work.folderPath, scope.category, item).includes(finding.id)
+    );
+    // 当てるのはまだ当てていない行、戻すのは当てた行。**もう済んでいれば何もしない**
+    const open = rows.filter((item) =>
+      wanted === "applied" ? item.status !== "applied" : item.status === "applied"
+    );
+    if (wanted === "pending") {
+      const applied = this.appliedFromMemo.get(memoKey(scope, finding));
+      if (applied && open.includes(applied)) return applied;
+    }
+    const aim: AimedProposal = {
+      id: finding.id,
+      status: "pending",
+      filePath: findingFilePath(scope.work.folderPath, finding.file),
+      line: finding.line,
+      original: finding.original,
+      target: finding.target,
+      targetOffset: finding.targetOffset,
+      lineAtDetection: finding.lineAtDetection,
+      suggestion: finding.suggestion,
+    };
+    const pointed = open.find(
+      (item) =>
+        path.isSamePath(item.filePath, aim.filePath ?? "") &&
+        samePlace({ ...item, filePath: aim.filePath }, aim)
+    );
+    if (pointed) return pointed;
+    /*
+      指す所の同じ行が無い。番号の合う行が1つだけなら、その行（同じ行の別の直しを写して、原文だけが
+      替わっていることがある）。2つ以上あれば、どれかは決められない
+    */
+    if (rows.length === 1) return open[0] ?? "alreadyDone";
+    return open.length === 0 && rows.length > 0 ? "alreadyDone" : undefined;
   }
 
   /** 画面に出している分類か */
@@ -6139,6 +6187,10 @@ function carryAppliedRow(
   row.original =
     lineAfter.slice(0, at) + row.target + lineAfter.slice(at + row.suggestion.length);
   row.targetOffset = at;
+}
+
+function memoKey(scope: RowScope, finding: PointedFinding): string {
+  return JSON.stringify([path.normalizeForComparison(scope.work.folderPath), scope.category, finding.id]);
 }
 
 /** 行の指す所の指紋。矛盾・逸脱は、引いた文と左右の中身で見る */
