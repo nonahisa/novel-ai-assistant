@@ -541,6 +541,22 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     expect(undecided).toBeGreaterThan(50);
   });
 
+  it("壊れた控え（位置に語が無い・位置が数でない・空の行）でも落ちず、パソコンから送る道と同じものが並ぶ", () => {
+    const time = new Date().toISOString();
+    const base = { time: new Date(Date.now() - 1000).toISOString(), hintLine: 2, before: "前の行。", after: "後の行。", target: "よい", suggestion: "良い" };
+    for (const targets of [{ a: 0 }, { a: "x" }, { a: -1 }, { a: 99 }, { a: 2 }]) {
+      for (const [body, after] of [["彼はよい朝だ。", "彼はよい夜だ。"], ["彼はよい朝だ。", "彼は夜だ。"]]) {
+        fs.writeFileSync(at(FILE), `前の行。\n${after}\n\n後の行。\n`, "utf8");
+        const common = { kind: "edit", time, file: FILE, line: 2, after, targets };
+        const edit = after === "彼は夜だ。" ? { ...common, at: 2, removed: "よい朝", inserted: "夜" } : { ...common, at: 4, removed: "朝", inserted: "夜" };
+        const rows = [line({ ...base, id: "a", original: "よい朝だ。" }), line({ ...base, id: "b", original: "よい", lineAtDetection: "" }), line({ ...base, id: "c", original: "よい", lineAtDetection: body }), JSON.stringify(edit)];
+        fs.writeFileSync(at(STORE), `${rows.join("\n")}\n`, "utf8");
+        const seen = both();
+        expect(seen.page, JSON.stringify([targets, after])).toEqual(seen.pack);
+      }
+    }
+  });
+
   /** 製品が1行を書き換えたのと同じ跡を残す（本文と、書き換えの控え） */
   function write(row: number, edit: { at: number; removed: string; inserted: string }, by?: { id: string; act: "applied" | "undone" }): void {
     const textBefore = readText(FILE);

@@ -199,7 +199,8 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
       押しても、取り込みで必ず断る。GitHub から読むページも同じに外す
     */
     const wholeLine = view.lineAtDetection ?? (hasOffset(view) ? view.original : undefined);
-    if (wholeLine !== undefined && !text?.split("\n").includes(wholeLine)) continue;
+    // 読めなかった行の欄は空文字。空の行と同じと見ない
+    if (wholeLine === "" || (wholeLine !== undefined && !text?.split("\n").includes(wholeLine))) continue;
     if (!carriedAimStands(view, text, item.line)) continue;
     /*
       どの語を指すか決められない指摘（AIの指摘で直す語が文に2つ以上ある・1.17.1 までの記録）は、

@@ -356,6 +356,8 @@ interface Trail {
   hintLine: number;
   /** その行の前後の行。同じ文の行を見分けるのに使う。分からなければ両方とも空 */
   beside: Beside;
+  /** この番号の記録が、どれも同じ行のもの */
+  alone: boolean;
 }
 
 function followEdits(view: FindingView, record: FindingRecord, index: StepIndex | undefined): FindingView {
@@ -380,6 +382,7 @@ function followEdits(view: FindingView, record: FindingRecord, index: StepIndex 
     unsure: false,
     hintLine: view.hintLine,
     beside: { before: view.before, after: view.after },
+    alone: record.places.every(({ hintLine }) => hintLine === view.hintLine),
     ...(whole === undefined ? {} : { line: whole, walk: { aim: raw, start: { line: whole, aim: raw } } }),
   };
   let moved = false;
@@ -567,8 +570,11 @@ function settle(view: FindingView, trail: Trail, moved: boolean, edited: boolean
     };
   }
   if (!known) {
-    // 直す語がもう行に無ければ、並べても直しようが無い。元の原文のまま返し、本文に無ければ外れる
-    if (!wordRemains(line, view.target)) return view;
+    /*
+      直す語がもう行に無ければ、並べても直しようが無い。ただし、別の行の記録もある番号なら、元の原文の
+      まま返してそちらを探させる（番号が行をまたいで同じになる。`findingId`）
+    */
+    if (!wordRemains(line, view.target)) return trail.alone ? { ...view, gone: true } : view;
     // 並べるが、当てるのは断る（`targetOffsetIn` が -1 を返す）
     return {
       ...view,

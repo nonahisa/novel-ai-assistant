@@ -614,6 +614,18 @@ describe("起こし直したあとの一覧と［戻す］の欄（ほかの行�
     expect(itemsOf(await restart())).toEqual([]);
   });
 
+  test("片方の案で直す語が無くなったら、もう片方の案は、同じ字を含む別の行へ移らない", async () => {
+    const panel = await opened("　よいと\n\n　よいと夜。");
+    panel.showResults(work, [{ filePath: FILE_PATH, chunkHash: "c2", line: 1, original: "　よいと", target: "よい", suggestion: "いい", reason: "好み", confidence: "high" }], "誤字脱字");
+    await settle();
+    await send(panel, { type: "selectCategory", category: NOTATION });
+    await send(panel, { type: "apply", id: itemsOf(panel)[0].id });
+    expect(text).toBe("　良いと\n\n　よいと夜。");
+    const reopened = await restart();
+    await send(reopened, { type: "selectCategory", category: "誤字脱字" });
+    expect(itemsOf(reopened).filter((item) => item.suggestion === "いい")).toEqual([]);
+  });
+
   test("製品が隣を直したあと、作者が同じ行の離れた所に書き足しても、残りは当たる。指す語に触れていれば断り、理由は行が書き換わったこと", async () => {
     const run = async (hand: (line: string) => string): Promise<ProposalViewItem | undefined> => {
       const panel = await opened("前の行。\n彼はよい人で、姉ががいる。\n後の行。");

@@ -746,7 +746,7 @@ var OutboxLogic = (function () {
         // 同じ番号に、前後の行の違う記録がほかにもあるか（別の行の同じ語は番号が同じになる）
         var last = recorded.get(line.id);
         var old = findings.get(line.id);
-        recorded.set(line.id, { order: order, shared: !!last && (last.shared || old.before !== line.before || old.after !== line.after) });
+        recorded.set(line.id, { order: order, alone: !last || (last.alone && old.hintLine === line.hintLine), shared: !!last && (last.shared || old.before !== line.before || old.after !== line.after) });
         findings.set(line.id, line);
         return;
       }
@@ -799,6 +799,9 @@ var OutboxLogic = (function () {
       var delta = e.inserted.length - e.removed.length;
       // 当て終えた語に重なる書き換え・別の行かもしれない書き換えは写さない（行がつながらず、並ばない）
       if (!self && applied && (line !== e.before || (end > at && e.at < at + view.suggestion.length) || (e.twin && told !== at))) return;
+      // 行ぜんたいを持たない指摘の最初の控え・間の控えが欠けたあとの控えは、書いてある位置から始める
+      var restart = !self && !applied && told !== undefined && !(typeof told !== "number" || told < 0) && (line !== e.before || unsure || at < 0);
+      if (restart && e.before.substr(told, aim.target.length) !== aim.target) return;
       hint = e.line;
       if (e.beside) beside = e.beside;
       else if (self && record.shared && view.hintLine !== e.line) beside = { before: "", after: "" };
@@ -820,8 +823,7 @@ var OutboxLogic = (function () {
       }
       if (applied) { line = e.after; if (end <= at) at += delta; return; }
       if (told !== undefined && (typeof told !== "number" || told < 0)) { line = e.after; unsure = true; return; }
-      if (told !== undefined && (line !== e.before || unsure || at < 0)) {
-        if (e.before.substr(told, aim.target.length) !== aim.target) return;
+      if (restart) {
         at = told;
         unsure = false;
         broken = null;
@@ -849,7 +851,8 @@ var OutboxLogic = (function () {
       line = line.slice(0, at) + aim.target + line.slice(at + view.suggestion.length);
       win = null;
     } else if (undecided && line.indexOf(aim.target) < 0) {
-      return view; // 直す語がもう行に無い
+      // 直す語がもう行に無い。別の行の記録もある番号なら、そちらを探す
+      return record.alone ? Object.assign({}, view, { gone: true }) : view;
     } else if (!undecided && !undone && win && win.text === view.original && line.indexOf(aim.target) === line.lastIndexOf(aim.target)) {
       // 書き換えが原文に届いておらず、直す語も行に1つだけなら、置き場の原文のまま（戻した指摘は行まで決まっている）
       return Object.assign({}, view, { hintLine: hint });
@@ -1003,6 +1006,7 @@ var OutboxLogic = (function () {
     if (!(finding.status === "pending" && !isFindingExpired(finding.time, retentionDays, now))) return { state: "expired", line: hint };
     if (!restoreOf(finding)) return { state: "unrestorable", line: hint };
     if (text === undefined) return { state: "unchecked", line: hint };
+    if (finding.gone) return { state: "stale", line: hint };
     // 同じ語が並ぶ行の指摘は、検知したときの行ごと探す
     var carried = finding.carriedLine !== undefined && ((finding.targetAt && finding.targetAt.offset >= 0) || text.split("\n").indexOf(finding.carriedLine) >= 0);
     var whole = finding.lineAtDetection !== undefined

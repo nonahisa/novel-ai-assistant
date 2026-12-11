@@ -42,9 +42,10 @@ export type FindingLocation =
 export function locateFinding(
   finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
     Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
-    Pick<FindingView, "carriedLine">,
+    Pick<FindingView, "carriedLine" | "gone">,
   text: string
 ): FindingLocation {
+  if (finding.gone) return { status: "lost" };
   // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
   const whole = comparesWholeLine(finding);
   const lines = text.split(/\r\n|\r|\n/u);
