@@ -411,9 +411,25 @@ describe("打ったあとの行の組み直し（noteRefreshRows）", () => {
     expect(classOf(row)).toContain("nl-h2");
   });
 
-  it("行の入れ物と本文の行が対にならないときは触らない", () => {
+  it("行の入れ物と本文の行が対にならないときは触らない（画面は全文を組み直す。noteAfterRepaint）", () => {
     const root = build("## 見出し\n本文");
     expect(api.noteRefreshRows(root, [root.childNodes[0]], "## 見出し\n本文", fakeDoc, "curly")).toBe("skipped");
+  });
+
+  it("p の中の br（Shift+Enter）・直下の字は skipped になり、そのあと全文を組み直すと往復する", () => {
+    // p の中の br：行の入れ物は1つ、本文の行は2つ
+    const root = build("本文");
+    const row = root.childNodes[0];
+    row.childNodes.push(element("br"), text("## 次"));
+    const notation = api.composeDomToNotation(root);
+    expect(notation).toBe("本文\n## 次");
+    expect(api.noteRefreshRows(root, rowsOf(root), notation, fakeDoc, "curly")).toBe("skipped");
+    expect(api.composeDomToNotation(build(notation))).toBe(notation);
+    // 直下の字：行の入れ物は0、本文の行は1つ
+    const bare = withKids({ nodeType: 11, nodeName: "#document-fragment", childNodes: [text("## 打った")] });
+    const bareNotation = api.composeDomToNotation(bare);
+    expect(api.noteRefreshRows(bare, [], bareNotation, fakeDoc, "curly")).toBe("skipped");
+    expect(api.composeDomToNotation(build(bareNotation))).toBe(bareNotation);
   });
 });
 

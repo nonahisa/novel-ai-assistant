@@ -12,7 +12,8 @@
  * 3. 矢印で隠した記号（`**`）をまたいでも、打った字は見えている所に入り、対は崩れない
  * 4. 行を上下に移っても、戻ったときに押した位置がずれない
  * 5. 画像の行に、作品フォルダーの中の画像が出る（CSP の img-src の下で読める）
- * 6. 打って保存するとファイルの字は打った分だけ変わり、Ctrl+Z → 保存で元と1バイトも違わない
+ * 6. 打って保存するとファイルの字は打った分だけ変わり、Ctrl+Z → 保存で元と1バイトも違わない。
+ *    行を組み直したあと（打ち終えた `## `）と、キーの道（箇条書きの Enter）のあとも同じ
  * 7. 打ち終えた `## ` で見出しになり、箇条書きの行の Enter で次の行にも `- ` が入る
  *
  * 画面の字を待つときは、改行を含む字を innerText で待たない（行は `<p class="line">`）。
@@ -32,7 +33,8 @@ const ORIGINAL = [
   "# 見たままの試し",
   "",
   "## 駅前の商店街",
-  "前**太字**後の行。",
+  // 頭の字は、ほかの行に無い字にする（placeCaretAfter は最初に見つかった字へ置く。「前」は見出しの「駅前」に当たる）
+  "左**太字**後の行。",
   "本文の行です。",
   "- 一つ目",
   "",
@@ -162,13 +164,13 @@ test("矢印で隠した ** をまたいでも、打った字は見えている�
     async (session) => {
       const { page } = session;
       const frame = await openNote(session);
-      // 「前」の直後から右へ1つ → 「太」の直後（太字の中）
-      await placeCaretAfter(frame, "前");
+      // 「左」の直後から右へ1つ → 「太」の直後（太字の中）
+      await placeCaretAfter(frame, "左");
       await page.keyboard.press("ArrowRight");
       await new Promise((resolve) => setTimeout(resolve, 150));
       expect(await caretInHidden(frame), "右の矢印のあと、カーソルが隠した記号の中にあります").toBe(false);
       await page.keyboard.insertText("X");
-      await saveUntil(session, ORIGINAL.replace("前**太字**後", "前**太X字**後"), "右の矢印のあと打った字");
+      await saveUntil(session, ORIGINAL.replace("左**太字**後", "左**太X字**後"), "右の矢印のあと打った字");
 
       // 「後」の直後から左へ2つ → 「字」と「後」の間（閉じの記号をまたぐ）
       await placeCaretAfter(frame, "後の行");
@@ -180,7 +182,7 @@ test("矢印で隠した ** をまたいでも、打った字は見えている�
       await waitUntil(async () => (await fileText(session)).includes("Y"), "左の矢印のあと打った字が保存される", 10_000);
       const line = (await fileText(session)).split("\n").find((row) => row.includes("Y")) ?? "";
       // 閉じの記号の手前に入っても後ろに入っても見た目は同じ。字と対が崩れていないことを見る
-      expect(line.split("**").join(""), "打った字の位置").toBe("前太X字Y後の行。");
+      expect(line.split("**").join(""), "打った字の位置").toBe("左太X字Y後の行。");
       expect(line.split("**").length - 1, "対の記号の数").toBe(2);
     },
     NOTE_LAUNCH
@@ -262,6 +264,55 @@ test("打って保存すると打った分だけ変わり、Ctrl+Z で元と1バ
         10_000
       );
       await saveUntil(session, ORIGINAL, "取り消して保存すると元の字");
+      const bytesAfter = await readFile(path.join(session.manuscriptFolder, EPISODE));
+      expect(bytesAfter.equals(bytesBefore), "取り消して保存したファイルのバイト列が元と違います").toBe(true);
+    },
+    NOTE_LAUNCH
+  );
+}, 180_000);
+
+/** 画面の字（隠した字を含む）が want に戻るまで Ctrl+Z を押す（文書の取り消しの単位は打鍵の便の数で揺れるので、8回まで） */
+async function undoUntil(session: E2ESession, frame: Frame, want: string, label: string): Promise<void> {
+  const shown = async () => frame.evaluate(() => document.getElementById("compose")?.textContent ?? "");
+  for (let i = 0; i < 8; i++) {
+    if ((await shown()) === want) return;
+    await session.page.keyboard.press("ControlOrMeta+KeyZ");
+    await new Promise((resolve) => setTimeout(resolve, 400));
+  }
+  if ((await shown()) !== want) throw new Error(`${label}：Ctrl+Z を8回押しても画面が元に戻りません（画面：${JSON.stringify(await shown())}）`);
+}
+
+test("見出しに組み直したあと・箇条書きの Enter のあとも、Ctrl+Z で元と1バイトも違わない", async () => {
+  await withVsCode(
+    "見たまま：組み直しと取り消し",
+    [{ name: EPISODE, text: ORIGINAL }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openNote(session);
+      const bytesBefore = await readFile(path.join(session.manuscriptFolder, EPISODE));
+      const shownBefore = await frame.evaluate(() => document.getElementById("compose")?.textContent ?? "");
+
+      // 打ち終えた ## で行を組み直したあとの取り消し
+      await placeCaretBefore(frame, "ふつうの行");
+      await page.keyboard.insertText("## ");
+      await waitUntil(
+        async () => (await frame.locator("#compose p.nl-h2").count()) === 3,
+        "打ち終えた ## で行が見出しになる",
+        10_000
+      );
+      await undoUntil(session, frame, shownBefore, "見出しに組み直したあと");
+      await saveUntil(session, ORIGINAL, "見出しの組み直しを取り消して保存すると元の字");
+
+      // キーの道（箇条書きの Enter。本文を作って送る）のあとの取り消し
+      await placeCaretAfter(frame, "一つ目");
+      await page.keyboard.press("Enter");
+      await waitUntil(
+        async () => (await frame.locator("#compose p.nl-bullet").count()) === 2,
+        "箇条書きの Enter で次の行にも印が付く",
+        10_000
+      );
+      await undoUntil(session, frame, shownBefore, "箇条書きの Enter のあと");
+      await saveUntil(session, ORIGINAL, "箇条書きの Enter を取り消して保存すると元の字");
       const bytesAfter = await readFile(path.join(session.manuscriptFolder, EPISODE));
       expect(bytesAfter.equals(bytesBefore), "取り消して保存したファイルのバイト列が元と違います").toBe(true);
     },

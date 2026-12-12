@@ -586,7 +586,12 @@ const SURFACE_BODY = String.raw`
    * 打ったあと（composeRepaintMemos の終わり）に、合わない行だけ組み直す。
    * **変換中は触らない**（DOM を変えると変換が壊れる）。組み直したらカーソルを
    * 記法の位置で戻す。組み直した全文が元と違えば、全文を組み直す（組めなければ
-   * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）
+   * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
+   *
+   * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
+   * p の中の br（Shift+Enter）・複数行の貼り付け・全部消してから打った直下の字で起きる。
+   * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
+   * 入った字も見えないまま残る
    */
   function noteAfterRepaint(rows) {
     if (!composeOn || composing) return;
@@ -594,12 +599,15 @@ const SURFACE_BODY = String.raw`
     const notation = composeDomToNotation(compose);
     const at = composeSelectionNow();
     const result = noteRefreshRows(compose, rows, notation, document, composeNotation);
-    if (result !== "rebuilt" && result !== "failed") return;
+    if (result === "same") return;
     composeInvalidate();
-    if (result === "failed" || composeDomToNotation(compose) !== notation) {
+    if (result !== "rebuilt" || composeDomToNotation(compose) !== notation) {
       vscode.postMessage({
         type: "log",
-        text: "原稿（note）：見たままの行を組み直せなかったので、本文から全体を組み直します",
+        text:
+          result === "skipped"
+            ? "原稿（note）：行の入れ物と本文の行が対にならないので、本文から全体を組み直します"
+            : "原稿（note）：見たままの行を組み直せなかったので、本文から全体を組み直します",
       });
       composeWantSelect = at;
       composeWantSelectShown = null;
