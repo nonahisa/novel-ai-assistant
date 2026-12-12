@@ -76,7 +76,12 @@ const BODY = String.raw`
 
   /** 頭の記号を隠して、記号の無い行のように見せる種類（Backspace で記号ごと外れる） */
   const NOTE_HEAD_KINDS = { h2: true, h3: true, quote: true, bullet: true, num: true };
-  /** 文の中の太字・取り消し線を見る種類（コード・画像・区切り線・目次の行は見ない） */
+  /** 飾りの無い種類（ふつうの行・メモの行）。行の class に見たままの印を足さない */
+  function noteIsPlainKind(kind) {
+    return kind === "text" || kind === "memo";
+  }
+
+  /** 文の中の太字・取り消し線を見る種類（コード・画像・区切り線・目次・メモの行は見ない） */
   const NOTE_INLINE_KINDS = { text: true, h2: true, h3: true, quote: true, bullet: true, num: true };
 
   /**
@@ -112,7 +117,8 @@ const BODY = String.raw`
         out.push(noteInfo("fence", 0));
         continue;
       }
-      out.push(memo && memo[i] ? noteInfo("text", 0) : noteLineInfoOf(line));
+      // メモの行は飾らない（太字の記号も字のまま。メモは作者の付箋で、note へは出ない）
+      out.push(memo && memo[i] ? noteInfo("memo", 0) : noteLineInfoOf(line));
     }
     return out;
   }
@@ -246,7 +252,7 @@ const BODY = String.raw`
   function noteLineSig(line, info, mode) {
     const layout = noteLineLayout(line, info, mode);
     const kind = info ? info.kind : "text";
-    if (kind === "text" && layout.ranges.length === 0) return "";
+    if (noteIsPlainKind(kind) && layout.ranges.length === 0) return "";
     return JSON.stringify([
       kind,
       layout.head,
@@ -555,6 +561,7 @@ export const NOTE_LINES_SOURCE =
 
 export type NoteLineKind =
   | "text"
+  | "memo"
   | "h2"
   | "h3"
   | "quote"

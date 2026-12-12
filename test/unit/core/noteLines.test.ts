@@ -105,9 +105,11 @@ describe("行の種類", () => {
 
   it("メモの行は飾らない", () => {
     expect(rules.noteLineInfos(["## メモの見出し", "## 本文の見出し"], [true, false]).map((i) => i.kind)).toEqual([
-      "text",
+      "memo",
       "h2",
     ]);
+    const memoLine = "// **太字**";
+    expect(rules.noteLineLayout(memoLine, rules.noteLineInfos([memoLine], [true])[0], "curly").ranges).toEqual([]);
   });
 
   it("貼り付けの読み方（parseNoteBlocks）と見出しの見分けが同じ", () => {
