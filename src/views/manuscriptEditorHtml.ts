@@ -5703,7 +5703,15 @@ ${RESUME_WRITING_LABEL ? `
     event.preventDefault();
     // **選択は、押された時点で読んでおく**（組んで書く面。上の相談・ルビで使う）
     if (composeOn) composeMenuAt = composeSelectionNow();
-    const term = composeOn
+    /*
+      **右の入力欄（設定「変換中の線」＝右）にいる間は、押された字から引く**（2026-12-12 夜
+      作者の報告「右クリックで資料が開かない」）。欄にいる間は組んで書く面から出ている
+      （composeOn が偽）ので、打つ面の termFrom へ行き、欄の字は textarea でも .term でもなく
+      引けなかった。打つ面・組んで書く面は隠れているので、どちらの引き方も当たらない
+    */
+    const term = rlOn
+      ? rlTermFromTarget(event.target)
+      : composeOn
       ? composeTermAt(event.clientX, event.clientY)
       : termFrom(event.target);
     // **右クリックそのもので、開いている資料パネルを追従させる**
@@ -10156,6 +10164,37 @@ ${RIGHT_IME_LINE_SOURCE}
       rlApplyHighlights();
     });
   }
+
+  /**
+   * 押された要素（右クリック・ホバー）にある用語。字の span（data-i＝本文の位置）から引く。
+   * 決め方は rlTermAt（core/rightImeLineScript.ts）。欄にいないときと、字でない所は null
+   */
+  function rlTermFromTarget(target) {
+    if (!rlOn || !rlSession) return null;
+    const el = target && target.closest ? target.closest("[data-i]") : null;
+    if (!el || !rline.contains(el)) return null;
+    return rlTermAt(rlSession.state().text, termsForText, termSpans, Number(el.dataset.i));
+  }
+
+  /*
+    **ホバーのチップも出す**（組んで書く面と同じ。色は付いているのに、載せても何も出ない、
+    という食い違いを作らない）。字は要素なので、指の下の字の箱をチップの位置に使う
+  */
+  rline.addEventListener("mousemove", function (event) {
+    const span = rlTermFromTarget(event.target);
+    if (!span) {
+      tip.classList.remove("open");
+      return;
+    }
+    fillTip(span.name, span.kind, span.summary);
+    placeTip(event.target.closest("[data-i]").getBoundingClientRect());
+  });
+  rline.addEventListener("mouseleave", function () {
+    tip.classList.remove("open");
+  });
+  rline.addEventListener("scroll", function () {
+    tip.classList.remove("open");
+  });
 
   /** 描いた字（data-i の span）の四隅 */
   function rlReadBoxes() {

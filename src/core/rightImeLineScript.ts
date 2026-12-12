@@ -157,6 +157,27 @@ function rlTermClassMap(text, units) {
 }
 
 /**
+ * 押した字（data-i＝本文の位置 at）にある用語。右クリックの品書きの「設定資料を見る」と、ホバーのチップが使う
+ * （2026-12-12 夜 作者の報告「右クリックで資料が開かない」。色は付くのに、品書きの先頭に出なかった）。
+ * **欄の本文（text）と用語の位置を数えた本文（forText）が違えば null**（色の rlTermUnits と同じ照合）。
+ * 打った直後は位置がずれていて、そのまま引くと別人の資料が開く。
+ * 端は含めない（打つ面の termAtCaret・組んで書く面の composeTermForOffset と同じ扱い）。
+ * 重なった用語は先に来たほうを返す（色の rlTermClassMap と同じ）。
+ * **選択に重なる用語は見ない**：この欄はカーソル（1点）しか持たず、範囲の選択が無いため。
+ * at が null（字でない所を押した）なら null——カーソルで引き直すと、押した点の近くへ寄せた
+ * カーソルが隣の用語に掛かって、押していない資料が開く
+ */
+function rlTermAt(text, forText, spans, at) {
+  if (forText === null || forText !== text) return null;
+  if (typeof at !== 'number' || !(at >= 0 && at < text.length)) return null;
+  for (let k = 0; k < spans.length; k++) {
+    const span = spans[k];
+    if (span && at >= span.start && at < span.end) return span;
+  }
+  return null;
+}
+
+/**
  * キーをこの欄で受け持つ書き換えに読み替える。受け持たないキーは null（本体のキー割り当てへ通す）。
  * **確定の Enter は改行にしない**：isComposing・229 に加えて、合図のあとに遅れて届く確定の
  * keydown を isImeEnter（views/imeEnterGuardScript.ts の watchImeEnter）で見分ける

@@ -13,6 +13,11 @@
  *   1.15.7〜1.18.0 は Custom Highlight API で色を重ねていて、縦書きの1字の span を丸ごと塗ると
  *   Chromium が字の左側を縦に約2割削った。いまは字の span のクラスで付ける）
  *
+ * - 右の入力欄で人物の名前の字を右クリックすると、品書きの先頭が「設定資料を見る」で、押すと
+ *   その人物の資料が出る。用語でない字では先頭に出ない（2026-12-12 夜 作者の報告「右クリックで
+ *   資料が開かない」「両方出てないです」。小説の画面も原稿（脚本）の画面も。1.19.0 まで、欄にいる間の
+ *   右クリックは打つ面の引き方へ行き、欄の字からは用語を引けなかった。**直す前は落ちる見込み**）
+ *
  * 打つ手順は入れない（Playwright の insertText が EditContext に届くかを確かめていないため）。
  * 打ったあとに置き直すことは単体（manuscriptEditorRightLine.test.ts）が見張る。
  *
@@ -23,8 +28,8 @@ import { expect, test } from "vitest";
 import { emptyCharacter } from "../../src/models/character";
 import { decodePng } from "./look/epubLookSupport";
 import { clickToolButton, openEpisode } from "./support/manuscriptFrame";
-import { charactersFolder, writeCharactersTo } from "./support/settingsFixture";
-import { withVsCode, type E2ESession } from "./support/vscodeApp";
+import { charactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
+import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 
 const EPISODE = "001_右傍線と用語の色.md";
@@ -253,5 +258,92 @@ test("右傍線の入力欄の縦書きで、人物の色を付けても名前�
       expect(lostColumns, `色を付けると字の画のある列が消えます：${detail}`).toBeLessThanOrEqual(1);
     },
     { settings: { "novelai.compositionLine": "right" } }
+  );
+}, 180_000);
+
+/** 右の入力欄の位置 at の字を右クリックして、出た品書きの行の字を返す */
+async function rightClickRlineChar(frame: Frame, at: number): Promise<string[]> {
+  const char = frame.locator(`#rline [data-i="${at}"]`);
+  await char.click({ button: "right" });
+  const items = frame.locator("#menu .item");
+  await waitUntil(
+    async () => (await items.count()) > 0 && (await items.first().isVisible()),
+    `位置 ${at} の字を右クリックすると品書きが開く`
+  );
+  return items.allInnerTexts();
+}
+
+/**
+ * 右の入力欄で、用語でない字と人物の名前の字を右クリックし、品書きの先頭と、押して出る資料を確かめる。
+ * 小説の画面と原稿（脚本）の画面で同じ手順を使う
+ */
+async function expectRlineMenuOpensCharacter(session: E2ESession, surface: "novel" | "script"): Promise<void> {
+  const frame = await enterRline(session);
+  // どちらの入口で開いたかを確かめる（小説の画面で通っても、脚本の画面を見たことにならない）
+  const isScript = await frame.evaluate(() => document.body.classList.contains("script-surface"));
+  expect(isScript, `開いた画面が${surface === "script" ? "原稿（脚本）" : "小説"}の画面ではありません`).toBe(
+    surface === "script"
+  );
+  // 用語の位置が届いて色が付くまで待つ（届く前に押すと、直したあとでも引けない）
+  await waitUntil(
+    async () => (await coloredCharacterTerms(frame)).length === EXPECTED.length,
+    "右の入力欄で人物の色が3か所に付く"
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（色の範囲：${JSON.stringify(await coloredCharacterTerms(frame))}）`);
+  });
+
+  // 対照：用語でない字（一行目の「一」）。いつも先頭に出す作りが通らないように
+  const plain = await rightClickRlineChar(frame, TEXT.indexOf("一"));
+  expect(plain[0], `用語でない字で「設定資料を見る」が出ました：${JSON.stringify(plain)}`).not.toBe("設定資料を見る");
+  await session.page.keyboard.press("Escape");
+
+  // 人物の名前の間の字（「密倉文佳」の「倉」）
+  const at = TEXT.indexOf("密倉文佳") + 1;
+  const items = await rightClickRlineChar(frame, at);
+  expect(items[0], `人物の名前の字で、品書きの先頭が「設定資料を見る」ではありません：${JSON.stringify(items)}`).toBe(
+    "設定資料を見る"
+  );
+  await frame.locator("#menu .item", { hasText: "設定資料を見る" }).first().click();
+  await waitUntil(async () => {
+    const panel = await settingsPanelFrame(session);
+    if (!panel) return false;
+    const detail = await panel.evaluate(() => document.getElementById("detail")?.innerText ?? "");
+    return detail.includes("密倉文佳");
+  }, "設定資料パネルに「密倉文佳」が出る", 30_000);
+}
+
+test("右傍線の入力欄で人物の名前を右クリックすると、品書きの先頭が「設定資料を見る」で資料が開く", async () => {
+  await withVsCode(
+    "右傍線と設定資料の品書き",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      await expectRlineMenuOpensCharacter(session, "novel");
+    },
+    { settings: { "novelai.compositionLine": "right" } }
+  );
+}, 180_000);
+
+/** 原稿（脚本）の入口で開く。縦書き・変換中の線＝右で、右の入力欄に入る */
+const SCRIPT_RLINE_LAUNCH: LaunchOptions = {
+  settings: {
+    "workbench.editorAssociations": {
+      "*.txt": "novelai.manuscriptEditorScript",
+      "*.md": "novelai.manuscriptEditorScript",
+    },
+    // 横書きで開いてから enterRline が［縦書き］を押して右の入力欄へ入る（小説の側と同じ道）。
+    // 縦書きで開くと最初から右の入力欄で本文の面が隠れ、openEpisode が本文を待ちきれない（2026-12-12 夜）
+    "novelai.manuscriptEditor.vertical": false,
+    "novelai.compositionLine": "right",
+  },
+};
+
+test("原稿（脚本）の画面でも、右傍線の入力欄で人物の名前を右クリックすると「設定資料を見る」が先頭に出る", async () => {
+  await withVsCode(
+    "脚本の右傍線と設定資料の品書き",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      await expectRlineMenuOpensCharacter(session, "script");
+    },
+    SCRIPT_RLINE_LAUNCH
   );
 }, 180_000);
