@@ -3,7 +3,7 @@ import { NOTE_LINE_PATTERNS, NOTE_LINES_SOURCE, noteLineRules } from "../../../s
 import { parseNoteBlocks } from "../../../src/core/noteMarkdown";
 
 /**
- * 原稿（note）の面の見たまま編集の決まり（設計書6.69.6）。
+ * 原稿（note）の面の見たまま編集の決まり（設計書6.69「書く面の見たまま編集」）。
  *
  * 画面へ埋めるのと同じ文字列から作った関数を動かす（`noteLineRules()`）。
  */

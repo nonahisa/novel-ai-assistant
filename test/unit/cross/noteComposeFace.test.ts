@@ -3,7 +3,7 @@ import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHt
 import { noteLineRules } from "../../../src/core/noteLines";
 
 /**
- * 原稿（note）の面の、書く面の見たまま（設計書6.69.6）。
+ * 原稿（note）の面の、書く面の見たまま（設計書6.69「書く面の見たまま編集」）。
  *
  * 記号は字のまま DOM に残し、隠すのは CSS。だから**直列化した字が元と1字も違わない**
  * ことが、この作りのいちばん大事な約束である（違えば、打っただけで原稿が書き換わる）。

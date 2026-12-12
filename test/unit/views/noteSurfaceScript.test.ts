@@ -31,7 +31,7 @@ function withNote(kind: WorkKindKey | undefined): string {
 /** 印のある HTML から、note の面の部品を抜く */
 function stripNote(html: string): string {
   let out = html;
-  // 書く面の見たまま（設計書6.69.6）の組み立てと、決まった所へ足す1行ずつも抜く
+  // 書く面の見たまま（設計書6.69「書く面の見たまま編集」）の組み立てと、決まった所へ足す1行ずつも抜く
   for (const piece of [
     NOTE_SURFACE_CSS,
     NOTE_SURFACE_BAR_HTML,

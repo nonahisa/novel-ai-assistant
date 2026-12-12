@@ -10,7 +10,7 @@
  * - 書く面は今の note風の組み方（中央620px・行間1.8・ゴシック）を常に当てる。
  *   ［縦書きにする］と［note風］の切り替えは使わない（note は横書きの読み物）
  *
- * ## 書く面は見たまま（作者の決定 2026-12-12。設計書6.69.6）
+ * ## 書く面は見たまま（作者の決定 2026-12-12。設計書6.69「書く面の見たまま編集」）
  *
  * 記号（`## `・`> `・`- `・`1. `・`**`・`~~`・`![説明](場所)`）は**字のまま DOM に残し**、
  * 隠すのは CSS。行は `p.line` 1つのまま、行の class と**素の span**（`contenteditable` も
@@ -125,7 +125,7 @@ export const NOTE_SURFACE_CSS = [
   "#notepv .note-card-title { font-weight: 700; font-size: 0.95em; }",
   "#notepv .note-card-url { font-size: 0.75em; color: #999999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
   /*
-    書く面の見たまま（設計書6.69.6）。隠す記号は display: none（字は DOM に残り、直列化は
+    書く面の見たまま（設計書6.69「書く面の見たまま編集」）。隠す記号は display: none（字は DOM に残り、直列化は
     そのまま拾う）。見出しの大きさ・太字・引用の線・箇条書きの「・」・番号は、行の class と
     疑似要素で出す（節を足さない）。名前は nl-（［貼り付け後］の note- と分ける）
   */
@@ -159,7 +159,7 @@ export const NOTE_SURFACE_CSS = [
  * `memoClassesOf`・`composeContains`・`composeDomToNotation` を使う。
  */
 const COMPOSE_BODY = String.raw`
-  /* ══ 原稿（note）の見たまま編集の組み立て（部品は views/noteSurfaceScript.ts。設計書6.69.6） ══ */
+  /* ══ 原稿（note）の見たまま編集の組み立て（部品は views/noteSurfaceScript.ts。設計書6.69「書く面の見たまま編集」） ══ */
 
   /** 画像の在り処 → 画面で読める場所（拡張機能が update で送る。作品フォルダーの中に在るものだけ） */
   let noteImageUris = {};
@@ -580,7 +580,7 @@ const SURFACE_BODY = String.raw`
     notePvMirror.setAttribute("aria-pressed", on ? "true" : "false");
   });
 
-  /* ── 書く面の見たまま：打ったあとの組み直し・カーソル・キー・画像（設計書6.69.6） ── */
+  /* ── 書く面の見たまま：打ったあとの組み直し・カーソル・キー・画像（設計書6.69「書く面の見たまま編集」） ── */
 
   /**
    * 打ったあと（composeRepaintMemos の終わり）に、合わない行だけ組み直す。

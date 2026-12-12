@@ -152,7 +152,7 @@ export function buildManuscriptEditorHtml(
   const noteBodyClass = noteSurface ? " note-surface" : "";
   const noteBarHtml = noteSurface ? NOTE_SURFACE_BAR_HTML : "";
   const noteSource = noteSurface ? NOTE_SURFACE_SOURCE : "";
-  // 書く面の見たまま（設計書6.69.6）。組み立ては compose の印の中、ほかは決まった所へ1行ずつ
+  // 書く面の見たまま（設計書6.69「書く面の見たまま編集」）。組み立ては compose の印の中、ほかは決まった所へ1行ずつ
   const noteComposeSource = noteSurface ? NOTE_COMPOSE_SOURCE : "";
   const noteHook = (name: keyof typeof NOTE_HOOKS): string => (noteSurface ? NOTE_HOOKS[name] : "");
   /*

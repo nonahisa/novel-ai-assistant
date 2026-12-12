@@ -1,5 +1,5 @@
 /**
- * 原稿（note）の面の「見たまま編集」の決まり（作者の決定 2026-12-12。設計書6.69.6）。
+ * 原稿（note）の面の「見たまま編集」の決まり（作者の決定 2026-12-12。設計書6.69「書く面の見たまま編集」）。
  *
  * 行の種類（見出し・引用・箇条書き・番号つき・画像・区切り線・目次・コードの囲み）と、
  * 文の中の記法（太字 `**…**`・取り消し線 `~~…~~`）の見分け、どの字を隠すか、
@@ -59,7 +59,7 @@ export const NOTE_LINE_PATTERNS = {
 } as const;
 
 const BODY = String.raw`
-  /* ── 原稿（note）の見たまま編集の決まり（定義は core/noteLines.ts。設計書6.69.6） ── */
+  /* ── 原稿（note）の見たまま編集の決まり（定義は core/noteLines.ts。設計書6.69「書く面の見たまま編集」） ── */
 
   const NOTE_RE = {
     tableRow: new RegExp(NOTE_LINE_PATTERNS.tableRow),
