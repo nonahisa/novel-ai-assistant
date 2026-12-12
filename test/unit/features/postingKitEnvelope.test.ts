@@ -75,8 +75,8 @@ function utf8(value: string): Uint8Array {
 /**
  * 投稿サイトを登録済みの台帳。カクヨムには作品IDも入れてある。
  *
- * **3サイト並べてある**——貼り込み係へ渡せるのはカクヨムだけで、
- * なろうとnoteでは選択肢が出ないことを1度に確かめるため（6.79.1）。
+ * **3サイト並べてある**——貼り込み係へ渡せるのはカクヨムと note（1.18.0 から）で、
+ * なろうでは選択肢が出ないことを1度に確かめるため（6.79.1）。
  * サイトを回る順は `POSTING_SITES` の並び（なろう→カクヨム→note）。
  */
 function writeLedger(): void {
@@ -150,14 +150,14 @@ describe("貼り込み係へ渡す形でコピー", () => {
     disk.set(Uri.file(episodePath).fsPath, utf8(body));
   });
 
-  test("カクヨムでは封筒が出て、なろう・noteでは選択肢に出ない", async () => {
+  test("カクヨム・noteでは封筒が出て、なろうでは選択肢に出ない", async () => {
     const picks = stubQuickPick([
       // なろう：貼り込み係が受け取らないので飛ばす
       (items) => byAnswer(items, "skip"),
       // カクヨム：封筒でコピー → もう一度出る画面で「投稿しました」
       (items) => byAnswer(items, "envelope"),
       (items) => byAnswer(items, "posted"),
-      // note：貼り込み係に対応していないので飛ばす
+      // note：封筒は出るが、ここでは飛ばす（中身は下の「note の封筒」で見る）
       (items) => byAnswer(items, "skip"),
       // 更新告知は作らない
       () => undefined,
@@ -174,12 +174,12 @@ describe("貼り込み係へ渡す形でコピー", () => {
     // カクヨムの画面には貼り込み係の項目がある
     expect(byAnswer(picks[1].items, "envelope")?.label).toContain("ヘルパー");
     /*
-      **なろうとnoteには出さない**（6.79.1）。どちらも規約の判断が
-      済んでおらず、貼り込み係の側も受け取らない——押せる形で置くと、
-      投稿画面で待っても何も起きない理由が作者に分からない
+      **なろうには出さない**（6.79.1）。規約の判断が済んでおらず、貼り込み係の側も
+      受け取らない——押せる形で置くと、投稿画面で待っても何も起きない理由が作者に分からない。
+      **note には 1.18.0 から出す**（作者が規約の原文を確かめた 2026-12-07。ヘルパー 1.2.0）
     */
     expect(byAnswer(picks[0].items, "envelope")).toBeUndefined();
-    expect(byAnswer(picks[3].items, "envelope")).toBeUndefined();
+    expect(byAnswer(picks[3].items, "envelope")?.label).toContain("ヘルパー");
     /*
       コピーしたあとの案内で、**次に何をするか**と**送信は作者が押す**ことを
       言う（6.79.2の2）。ここを落とすと、貼り込み係が勝手に投稿すると
@@ -351,5 +351,129 @@ describe("封筒の章の題", () => {
 
     const envelope = await copiedEnvelope();
     expect("chapter" in envelope).toBe(false);
+  });
+});
+
+/**
+ * note の封筒（1.18.0。ヘルパー 1.2.0 との取り決め）。書式つきの本文（html）と、作品フォルダーの中に
+ * 在る画像（images）を載せ、載せなかった画像はどれを・なぜを知らせに出す。作品IDは載せない。
+ */
+describe("note の封筒", () => {
+  const noteEpisodePath = path.join(work.folderPath, "本文", "014_春.md");
+  const noteEpisode: EpisodeFile = {
+    ...episode,
+    filePath: noteEpisodePath,
+    fileName: "014_春.md",
+    ext: ".md",
+    chapterStart: 14,
+    chapterEnd: 14,
+    subtitle: "春",
+  };
+  const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
+  const WEBP = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50]);
+  const warned: string[] = [];
+
+  beforeEach(() => {
+    disk.clear();
+    warned.length = 0;
+    env.clipboard.text = "";
+    workspace.textDocuments = [];
+    workspace.fs = memoryFs(disk);
+    Object.assign(window, {
+      showInformationMessage: async () => undefined,
+      showWarningMessage: async (message: string) => {
+        warned.push(message);
+        return undefined;
+      },
+      showErrorMessage: async () => undefined,
+    });
+    disk.set(
+      ledgerPath,
+      utf8(
+        JSON.stringify({
+          schemaVersion: "1",
+          sites: [{ site: "note", newEpisodeUrl: noteUrl }],
+          // note に作品IDを入れていても、封筒には載せない
+          siteProfiles: [{ site: "note", workId: "n0123456789ab" }],
+          posts: [],
+          rankings: [],
+        })
+      )
+    );
+    disk.set(
+      Uri.file(noteEpisodePath).fsPath,
+      utf8(
+        [
+          "## 見出し",
+          "**太字**の{雪|ゆき}。",
+          "// 作者のメモ",
+          "![猫](絵/cat.png)",
+          "![犬](絵/dog.webp)",
+          "![外](../../outside.png)",
+          "![無い](絵/none.png)",
+          "おしまい。",
+        ].join("\n")
+      )
+    );
+    disk.set(Uri.file(path.join(work.folderPath, "本文", "絵", "cat.png")).fsPath, PNG);
+    disk.set(Uri.file(path.join(work.folderPath, "本文", "絵", "dog.webp")).fsPath, WEBP);
+    disk.set(Uri.file(path.join(work.folderPath, "..", "outside.png")).fsPath, PNG);
+  });
+
+  async function copiedNoteEnvelope(): Promise<{ raw: Record<string, unknown>; hint: string }> {
+    let copied = "";
+    const picks = stubQuickPick([
+      (items) => byAnswer(items, "envelope"),
+      () => {
+        copied = env.clipboard.text;
+        return undefined;
+      },
+    ]);
+    await postNewEpisode(work, {} as unknown as AIRegistry, noteEpisode);
+    return { raw: JSON.parse(copied) as Record<string, unknown>, hint: picks[1]?.placeHolder ?? "" };
+  }
+
+  test("書式つきの本文と、作品フォルダーの中に在る画像だけが載る", async () => {
+    const { raw, hint } = await copiedNoteEnvelope();
+    expect(raw.site).toBe("note");
+    expect("workId" in raw).toBe(false);
+    expect(raw.html).toBe(
+      "<h2>見出し</h2>" +
+        "<p><strong>太字</strong>の雪（ゆき）。</p>" +
+        '<img data-ref="1">' +
+        "<p>【画像：犬（dog.webp）】</p>" +
+        "<p>【画像：外（outside.png）】</p>" +
+        "<p>【画像：無い（none.png）】</p>" +
+        "<p>おしまい。</p>"
+    );
+    expect(raw.images).toEqual([{ ref: "1", mime: "image/png", data: "iVBORw0KGgoAAAAN" }]);
+    // 字だけの本文も今までどおり付く（ヘルパーが字数を確かめる）
+    expect(typeof raw.body).toBe("string");
+    expect(parsePostingEnvelope(JSON.stringify(raw))).not.toBeNull();
+    expect(hint).toContain("画像1枚を載せました");
+    expect(hint).toContain("送信はご自身で");
+    // 載せなかった画像があることを、案内の書き出しで先に言う
+    expect(hint).toMatch(/^画像3枚は載せていません/);
+  });
+
+  test("本文が `# 題名` で始まる記事は、その字を題の欄へ入れる（本文からは外れる）", async () => {
+    disk.set(Uri.file(noteEpisodePath).fsPath, utf8(["# 春の記事", "", "本文。"].join("\n")));
+    const { raw, hint } = await copiedNoteEnvelope();
+    expect(raw.title).toBe("春の記事");
+    expect(raw.html).toBe("<p>本文。</p>");
+    expect(raw.body).toBe("本文。");
+    // 画像が無ければ images の欄も知らせも無い
+    expect("images" in raw).toBe(false);
+    expect(warned).toEqual([]);
+    expect(hint).toMatch(/^ヘルパーへ渡す形でコピーしました。note の記事の編集画面を開いて/);
+  });
+
+  test("載せなかった画像は、どれを・なぜを知らせに出す", async () => {
+    await copiedNoteEnvelope();
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toMatch(/^画像3枚はヘルパーへ渡す形に載せませんでした。/);
+    expect(warned[0]).toContain("犬（dog.webp）：JPEG・PNG・GIF ではありません");
+    expect(warned[0]).toContain("外（outside.png）：作品フォルダーの中のファイルではありません");
+    expect(warned[0]).toContain("無い（none.png）：ファイルが見つからないか、読めません");
   });
 });

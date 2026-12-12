@@ -204,19 +204,19 @@ describe("封筒を読む", () => {
 /**
  * 対象サイト（設計書6.79.8の「対応サイトの順」）。
  *
- * **noteとなろうは出さない**——どちらも規約の判断が済んでおらず
- * （6.79.1）、**貼り込み係の側も受け取らない**。ここが唯一の判断の
- * 置き場で、画面はこれを引く。
+ * **なろうは出さない**——規約の判断が済んでおらず（6.79.1）、**貼り込み係の側も
+ * 受け取らない**。**note は 1.18.0 から出す**（作者が規約の原文を確かめた 2026-12-07。
+ * ヘルパー 1.2.0 が note の記事の編集画面へ貼り込む）。ここが唯一の判断の置き場で、画面はこれを引く。
  */
 describe("貼り込み係に渡せるサイト", () => {
-  test("カクヨム・アルファポリスだけ", () => {
+  test("カクヨム・アルファポリス・note", () => {
     expect(supportsPasteHelper("kakuyomu")).toBe(true);
     expect(supportsPasteHelper("alphapolis")).toBe(true);
+    expect(supportsPasteHelper("note")).toBe(true);
     // **受け取らない相手へ封筒を出さない。** 出すと、投稿画面で
     // ボタンを押しても何も起きない理由が作者に分からない
     expect(supportsPasteHelper("narou")).toBe(false);
-    expect(supportsPasteHelper("note")).toBe(false);
-    expect([...pasteHelperSites()]).toEqual(["kakuyomu", "alphapolis"]);
+    expect([...pasteHelperSites()]).toEqual(["kakuyomu", "alphapolis", "note"]);
   });
 });
 
@@ -250,5 +250,109 @@ describe("貼り込みの札", () => {
     const first = newPostRef();
     expect(first).toMatch(/^[0-9a-f]{24}$/);
     expect(newPostRef()).not.toBe(first);
+  });
+});
+
+/**
+ * note 宛ての書式つきの本文と画像（1.18.0。ヘルパー 1.2.0 との取り決め 2026-12-06。
+ * ヘルパーの設計書4.5）。省いてよい欄なので形式版数は1のまま。
+ */
+describe("書式つきの本文と画像（note）", () => {
+  const base = { site: "note" as const, title: "春の記事", body: "本文" };
+  /** 1x1 の PNG の先頭だけ（形の検査は base64 の字の並びだけを見る） */
+  const png = { ref: "1", mime: "image/png" as const, data: "iVBORw0KGgo=" };
+
+  test("渡せば末尾に入り、往復で同じ値が読める", () => {
+    const html = '<p>前</p><img data-ref="1"><p>後</p>';
+    const json = buildPostingEnvelope({ ...base, html, images: [png] });
+    const raw = JSON.parse(json) as Record<string, unknown>;
+    expect(raw["novelai-post"]).toBe(1);
+    // 新しい欄は末尾へ（古い欄の並びを変えない）
+    expect(Object.keys(raw)).toEqual(["novelai-post", "site", "title", "body", "html", "images"]);
+    const read = parsePostingEnvelope(json);
+    expect(read?.html).toBe(html);
+    expect(read?.images).toEqual([png]);
+  });
+
+  test("空・空白だけなら欄を作らない", () => {
+    const raw = JSON.parse(buildPostingEnvelope({ ...base, html: "  ", images: [] }));
+    expect("html" in raw).toBe(false);
+    expect("images" in raw).toBe(false);
+  });
+
+  /**
+   * **カクヨム・アルファポリスの封筒は1バイトも変わらない**（足す前の形を文字列で固定する）。
+   * ヘルパーの古い版も新しい版も、今までどおりに読む
+   */
+  test("カクヨム・アルファポリスの封筒は、足す前と1バイトも変わらない", () => {
+    expect(
+      buildPostingEnvelope({
+        site: "kakuyomu",
+        workId: "16816927859",
+        title: "邂逅",
+        body: "「引くな」\n\nそして",
+        postRef: "abc123",
+      })
+    ).toBe(
+      '{"novelai-post":1,"site":"kakuyomu","workId":"16816927859","title":"邂逅","body":"「引くな」\\n\\nそして","postRef":"abc123"}'
+    );
+    expect(
+      buildPostingEnvelope({
+        site: "alphapolis",
+        workId: "123456789",
+        title: "邂逅",
+        chapter: "第一章",
+        body: "本文",
+      })
+    ).toBe(
+      '{"novelai-post":1,"site":"alphapolis","workId":"123456789","title":"邂逅","chapter":"第一章","body":"本文"}'
+    );
+  });
+
+  test("札が1対1でない組は、組み立てで止める（ヘルパーに封筒ごと断らせない）", () => {
+    // 札の無い画像の位置
+    expect(() => buildPostingEnvelope({ ...base, html: '<img data-ref="1">' })).toThrow();
+    // 使われない画像
+    expect(() => buildPostingEnvelope({ ...base, html: "<p>字</p>", images: [png] })).toThrow();
+    // 同じ画像を2度
+    expect(() =>
+      buildPostingEnvelope({ ...base, html: '<img data-ref="1"><img data-ref="1">', images: [png] })
+    ).toThrow();
+    // 受けない形
+    expect(() =>
+      buildPostingEnvelope({
+        ...base,
+        html: '<img data-ref="1">',
+        images: [{ ...png, mime: "image/webp" as unknown as "image/png" }],
+      })
+    ).toThrow();
+  });
+
+  test("大きさはヘルパーと同じ式（base64 の字数×3/4）で上限を見る", () => {
+    const limit = 10 * 1024 * 1024;
+    // 字数×3/4 が上限の内側に収まるいちばん長い字数
+    const fits = { ref: "1", mime: "image/png" as const, data: "A".repeat(Math.floor((limit * 4) / 3)) };
+    expect(Math.floor((fits.data.length * 3) / 4)).toBeLessThanOrEqual(limit);
+    expect(() =>
+      buildPostingEnvelope({ ...base, html: '<img data-ref="1">', images: [fits] })
+    ).not.toThrow();
+    const over = { ...fits, data: fits.data + "AAAA" };
+    expect(() =>
+      buildPostingEnvelope({ ...base, html: '<img data-ref="1">', images: [over] })
+    ).toThrow();
+  });
+
+  test("崩れた組の封筒は読まない（ヘルパーと同じ厳しさ）", () => {
+    const html = '<img data-ref="1">';
+    const ok = { "novelai-post": 1, ...base, html, images: [png] };
+    expect(parsePostingEnvelope(JSON.stringify(ok))).not.toBeNull();
+    expect(parsePostingEnvelope(JSON.stringify({ ...ok, images: [] }))).toBeNull();
+    expect(parsePostingEnvelope(JSON.stringify({ ...ok, html: 5 }))).toBeNull();
+    expect(
+      parsePostingEnvelope(JSON.stringify({ ...ok, images: [{ ...png, data: "改行\n入り" }] }))
+    ).toBeNull();
+    expect(
+      parsePostingEnvelope(JSON.stringify({ ...ok, images: new Array(21).fill(png) }))
+    ).toBeNull();
   });
 });

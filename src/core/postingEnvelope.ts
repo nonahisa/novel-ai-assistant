@@ -72,6 +72,108 @@ export interface PostingEnvelope {
    * 省いてよい欄を足しただけなので、形式版数は上げない（`chapter` と同じ）。
    */
   postRef?: string;
+  /**
+   * 書式つきの本文（note 宛て。ヘルパー 1.2.0 との取り決め 2026-12-06。ヘルパーの設計書4.5）。
+   *
+   * 見出し・太字・引用などをタグにした HTML（組み立ては `core/noteEnvelope.ts`）。ヘルパーは
+   * 素通しにせず、決めたタグだけで組み直してから note の本文欄へ貼り付けの出来事で渡す。
+   * **`body`（字だけ）は今までどおり必ず付ける**——ヘルパーは字数の上限をそちらで確かめる。
+   *
+   * 省いてよい欄を足しただけなので、形式版数は上げない（`chapter` と同じ）。
+   */
+  html?: string;
+  /**
+   * `html` の `<img data-ref="札">` が指す画像の中身（base64）。札と1対1で、
+   * 余る画像・札の無い位置・同じ画像の2度使いはヘルパーが封筒ごと断るので、組み立てで止める。
+   */
+  images?: PostingEnvelopeImage[];
+}
+
+/** 封筒に載せる画像1枚（ヘルパーの設計書4.5の `images`） */
+export interface PostingEnvelopeImage {
+  /** `html` の `<img data-ref>` と同じ札。こちらは "1"〜"20" の数字の文字列で付ける */
+  ref: string;
+  mime: PostingEnvelopeImageMime;
+  /** 画像のバイト列の base64（改行なし） */
+  data: string;
+}
+
+/** 載せてよい画像の形（ヘルパーが受けるもの。WebP などは載せず字の目印のまま残す） */
+export const POSTING_ENVELOPE_IMAGE_MIMES = ["image/jpeg", "image/png", "image/gif"] as const;
+export type PostingEnvelopeImageMime = (typeof POSTING_ENVELOPE_IMAGE_MIMES)[number];
+
+/**
+ * 画像と書式つきの本文の上限（ヘルパー 1.2.0 の `common/envelope.js` に合わせる）。
+ *
+ * - 1枚 10MB：note の本文の画像の上限（ヘルパーが公式ヘルプで確かめた。2026-12-06）
+ * - 20枚・合計 25MB：統合の返事（2026-12-06）。base64 にするとクリップボードに大きすぎる字が乗るため
+ *
+ * **大きさはヘルパーと同じ式で数える**（`noteImageBytesOf`）。ヘルパーは base64 の字数から
+ * `floor(字数×3/4)` で見積もるので、詰め物（`=`）のぶん実際より最大2バイト多く数える。
+ * 実際のバイト数で比べると、ちょうど上限の画像を「載せた」のにヘルパーが封筒ごと断る。
+ */
+export const POSTING_ENVELOPE_IMAGE_LIMITS = {
+  count: 20,
+  bytesEach: 10 * 1024 * 1024,
+  bytesTotal: 25 * 1024 * 1024,
+  htmlLength: 2_000_000,
+} as const;
+
+/** base64 の字数から、ヘルパーと同じ式で画像の大きさを見積もる */
+export function noteImageBytesOf(base64Length: number): number {
+  return Math.floor((base64Length * 3) / 4);
+}
+
+/** 画像の札の形（ヘルパーの `richText.js` の `REF_PATTERN` と同じ。英数字と `-` `_` で1〜32字） */
+const IMAGE_REF_PATTERN = /^[A-Za-z0-9_-]{1,32}$/;
+/** base64 の形（ヘルパーと同じ。改行・空白を含めない） */
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * html の中の `<img data-ref="…">` の札を、出てきた順に拾う。
+ * **ヘルパーの読み口（`common/envelope.js` の `imageRefsIn`）と同じ読み方**——違う読み方をすると、
+ * こちらは1対1と思っていてもヘルパーが「札が合わない」で封筒ごと断る
+ */
+function imageRefsIn(html: string): string[] {
+  const refs: string[] = [];
+  const re = /<\s*img\b[^>]*?\bdata-ref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(html)) !== null) {
+    refs.push(m[1] ?? m[2] ?? m[3] ?? "");
+  }
+  return refs;
+}
+
+/**
+ * html と images の組が、ヘルパーの読み口に断られない形かを見る。
+ * 崩れていればその理由（開発者向けの短い印）、よければ undefined
+ */
+function htmlImagesProblem(html: unknown, images: unknown): string | undefined {
+  if (html !== undefined && typeof html !== "string") return "html-not-string";
+  if (typeof html === "string" && html.length > POSTING_ENVELOPE_IMAGE_LIMITS.htmlLength) {
+    return "html-too-long";
+  }
+  if (images !== undefined && !Array.isArray(images)) return "images-not-array";
+  const list: unknown[] = Array.isArray(images) ? images : [];
+  if (list.length > POSTING_ENVELOPE_IMAGE_LIMITS.count) return "too-many";
+  const seen = new Set<string>();
+  let total = 0;
+  for (const item of list) {
+    if (item === null || typeof item !== "object" || Array.isArray(item)) return "image-not-object";
+    const { ref, mime, data } = item as Record<string, unknown>;
+    if (typeof ref !== "string" || !IMAGE_REF_PATTERN.test(ref) || seen.has(ref)) return "bad-ref";
+    if (!(POSTING_ENVELOPE_IMAGE_MIMES as readonly unknown[]).includes(mime)) return "bad-mime";
+    if (typeof data !== "string" || !BASE64_PATTERN.test(data)) return "bad-data";
+    const bytes = noteImageBytesOf(data.length);
+    if (bytes > POSTING_ENVELOPE_IMAGE_LIMITS.bytesEach) return "too-large";
+    total += bytes;
+    if (total > POSTING_ENVELOPE_IMAGE_LIMITS.bytesTotal) return "total-too-large";
+    seen.add(ref);
+  }
+  const placed = typeof html === "string" ? imageRefsIn(html) : [];
+  if (placed.length !== new Set(placed).size) return "ref-twice";
+  if (placed.length !== seen.size || placed.some((ref) => !seen.has(ref))) return "ref-mismatch";
+  return undefined;
 }
 
 /** 札の形（ヘルパーとの取り決め。英数字と `-` `_` で1〜64字） */
@@ -107,9 +209,10 @@ export const HELPER_DOWNLOAD_URL = "https://chromewebstore.google.com/detail/mbc
 /**
  * 貼り込み係へ渡せるサイト（設計書6.79.1・6.79.8）。
  *
- * **noteは出さない。** 規約の原文ページが機械取得を拒むため人の目での
- * 確認が済んでおらず、対応は後回しと決まっている。ここが唯一の判断の
- * 置き場で、画面はこれを引く（写しを作ると片方だけ増える）。
+ * **note は 1.18.0 から渡す。** 規約の原文は作者が人の目で確かめた（2026-12-07「進めてよい」）。
+ * ヘルパー 1.2.0 が note の記事の編集画面へ貼り込む（ヘルパーの設計書6章の12）。
+ * **1.1.4 までのヘルパーは note の封筒を「知らないサイト」として断る**（理由を言って何もしない）。
+ * ここが唯一の判断の置き場で、画面はこれを引く（写しを作ると片方だけ増える）。
  *
  * **なろうも出さない**（0.33.2で外した）。規約の判断が作者の手元で
  * 止まっており、**貼り込み係の側も `supported: false`** のままである——
@@ -121,6 +224,7 @@ export const HELPER_DOWNLOAD_URL = "https://chromewebstore.google.com/detail/mbc
 const PASTE_HELPER_SITES: readonly PostingSiteId[] = [
   "kakuyomu",
   "alphapolis",
+  "note",
 ];
 
 /** 貼り込み係へ渡せるサイトを、`POSTING_SITES` の並びで返す */
@@ -141,6 +245,9 @@ export function supportsPasteHelper(site: PostingSiteId): boolean {
  * @param input.chapter 話が属する章の題。空・空白だけなら欄ごと書かない
  * @param input.postRef 貼り込みの札。空なら欄ごと書かない。**形が違えば例外**
  *   （こちらの不具合なので、崩れた札を渡してヘルパーに封筒ごと断らせない）
+ * @param input.html 書式つきの本文（note 宛て）。空なら欄ごと書かない
+ * @param input.images `html` の `<img data-ref>` が指す画像。空なら欄ごと書かない。
+ *   **札が1対1でない・形や大きさが上限を外れるときは例外**（ヘルパーが封筒ごと断る形を作らない）
  */
 export function buildPostingEnvelope(input: {
   site: PostingSiteId;
@@ -149,6 +256,8 @@ export function buildPostingEnvelope(input: {
   chapter?: string | null;
   body: string;
   postRef?: string | null;
+  html?: string | null;
+  images?: readonly PostingEnvelopeImage[] | null;
 }): string {
   const workId = (input.workId ?? "").trim();
   const chapter = (input.chapter ?? "").trim();
@@ -156,6 +265,17 @@ export function buildPostingEnvelope(input: {
   if (postRef && !POST_REF_PATTERN.test(postRef)) {
     throw new Error(`貼り込みの札の形が正しくありません: ${postRef}`);
   }
+  // 空白だけの html はヘルパーが「無い」と読むので、こちらも欄ごと書かない（画像の札も無いことになる）
+  const html = input.html && input.html.trim() ? input.html : undefined;
+  const images = input.images && input.images.length > 0 ? [...input.images] : undefined;
+  const problem = htmlImagesProblem(html, images);
+  if (problem) {
+    throw new Error(`書式つきの本文と画像の組が、ヘルパーの受ける形になっていません: ${problem}`);
+  }
+  /*
+    **欄の並びは足す前と同じに保ち、新しい欄は末尾へ足す。** html・images を持たない
+    カクヨム・アルファポリスの封筒は、1バイトも変わらない（試験で固定してある）
+  */
   return JSON.stringify({
     [MARKER]: POSTING_ENVELOPE_VERSION,
     site: input.site,
@@ -164,6 +284,8 @@ export function buildPostingEnvelope(input: {
     ...(chapter ? { chapter } : {}),
     body: input.body,
     ...(postRef ? { postRef } : {}),
+    ...(html ? { html } : {}),
+    ...(images ? { images: images.map(({ ref, mime, data }) => ({ ref, mime, data })) } : {}),
   });
 }
 
@@ -203,7 +325,7 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
   const known = POSTING_SITES.find((info) => info.id === site);
   if (!known) return null;
 
-  const { title, body, workId, chapter, postRef } = value;
+  const { title, body, workId, chapter, postRef, html, images } = value;
   if (typeof title !== "string" || typeof body !== "string") return null;
   if (workId !== undefined && typeof workId !== "string") return null;
   if (chapter !== undefined && typeof chapter !== "string") return null;
@@ -211,6 +333,12 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
   if (postRef !== undefined && (typeof postRef !== "string" || !POST_REF_PATTERN.test(postRef))) {
     return null;
   }
+
+  // html・images もヘルパーと同じ厳しさで読む（null は「無い」。崩れた組は封筒ごと読まない）
+  const htmlValue = html === null || (typeof html === "string" && !html.trim()) ? undefined : html;
+  const imagesValue =
+    images === null || (Array.isArray(images) && images.length === 0) ? undefined : images;
+  if (htmlImagesProblem(htmlValue, imagesValue)) return null;
 
   const trimmedWorkId = (workId ?? "").trim();
   const trimmedChapter = (chapter ?? "").trim();
@@ -222,5 +350,15 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
     ...(trimmedChapter ? { chapter: trimmedChapter } : {}),
     body,
     ...(typeof postRef === "string" ? { postRef } : {}),
+    ...(typeof htmlValue === "string" ? { html: htmlValue } : {}),
+    ...(Array.isArray(imagesValue)
+      ? {
+          images: (imagesValue as PostingEnvelopeImage[]).map(({ ref, mime, data }) => ({
+            ref,
+            mime,
+            data,
+          })),
+        }
+      : {}),
   };
 }

@@ -233,8 +233,8 @@ function reject(
 /**
  * 読み取りの封筒を受け取れるサイト（設計書6.79.7の判定）。
  *
- * **貼り込みと同じ一覧を引く**（`postingEnvelope.ts` の `pasteHelperSites`）。
- * カクヨム・アルファポリスだけが対象で、なろう・pixiv・ハーメルン・noteは
+ * **貼り込みと同じ一覧を引く**（`postingEnvelope.ts` の `pasteHelperSites`）。ただし note は外す
+ * （1.18.0 から貼り込みだけ受ける）。カクヨム・アルファポリスだけが対象で、なろう・pixiv・ハーメルン・noteは
  * 規約の判断から**読み取り対応をしない**（手入力の口だけを残す）。
  *
  * **写しを作らない。** ここに別の一覧を置くと、貼り込みだけ解禁したときに
@@ -251,7 +251,12 @@ export function supportsReaderStatsHelper(
   if (source !== undefined) {
     return READER_STATS_ENVELOPE_SOURCES[source].site === site;
   }
-  return supportsPasteHelper(site);
+  /*
+    **note は貼り込みだけ**（1.18.0）。ヘルパー 1.2.0 は note を原稿の封筒の貼り込み先として
+    受けるが、読者の反応は今までどおり読まない（ヘルパーの設計書4.10の8）。
+    一覧を写さず、貼り込みの一覧から note だけを外す
+  */
+  return site !== "note" && supportsPasteHelper(site);
 }
 
 /**
