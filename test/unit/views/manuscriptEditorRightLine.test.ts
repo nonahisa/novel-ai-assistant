@@ -36,6 +36,8 @@ interface Harness {
   frame(): void;
   /** 色の登録簿（CSS.highlights）の中身：名前 → 範囲ごとの [頭の字の data-i, 終わりの字の data-i] */
   highlights(): Record<string, Array<[number, number]>>;
+  /** 描いた字のうち、用語の色のクラス（mark-種類）が付いた字：data-i → クラス */
+  termClasses(): Record<string, string>;
 }
 
 /** 塊を作り物の画面の上で動かす */
@@ -49,6 +51,8 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     "startCompose",
     `
     const listeners = {};
+    let drawnFor = null;
+    let drawn = [];
     const element = {
       style: {},
       dataset: {},
@@ -56,16 +60,30 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       setAttribute() {},
       addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
       querySelector() { return null; },
-      // 描いた字（data-i の span）を innerHTML から読む（色を置く所を確かめるため）
+      // 描いた字（data-i の span）を innerHTML から読む（色を置く所を確かめるため）。
+      // **innerHTML が替わるまで同じ字を返す**——描き直しなしで付け外したクラスが残るように
       querySelectorAll(selector) {
         if (selector !== "[data-i]") return [];
-        const found = [];
-        const pattern = /data-i="(\\d+)"/g;
-        let m;
-        while ((m = pattern.exec(this.innerHTML)) !== null) {
-          found.push({ dataset: { i: m[1] }, getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0 }; } });
+        if (drawnFor !== this.innerHTML) {
+          drawnFor = this.innerHTML;
+          drawn = [];
+          const pattern = /<span data-i="(\\d+)"[^>]*?(?: class="([^"]*)")?>/g;
+          let m;
+          while ((m = pattern.exec(this.innerHTML)) !== null) {
+            const names = new Set((m[2] || "").split(" ").filter(Boolean));
+            drawn.push({
+              dataset: { i: m[1] },
+              classList: {
+                names,
+                add(...cs) { for (const c of cs) names.add(c); },
+                remove(...cs) { for (const c of cs) names.delete(c); },
+                contains(c) { return names.has(c); },
+              },
+              getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0 }; },
+            });
+          }
         }
-        return found;
+        return drawn;
       },
       getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 100 }; },
       focus() { calls.push("rline.focus"); },
@@ -167,6 +185,13 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
         const out = {};
         for (const [name, h] of CSS.highlights) {
           out[name] = h.ranges.map((r) => [Number(r.head.dataset.i), Number(r.tail.dataset.i)]);
+        }
+        return out;
+      },
+      termClasses() {
+        const out = {};
+        for (const span of element.querySelectorAll("[data-i]")) {
+          for (const name of span.classList.names) if (name.startsWith("mark-")) out[span.dataset.i] = name;
         }
         return out;
       },
@@ -292,9 +317,11 @@ describe("右傍線の入力欄のつなぎ", () => {
   /*
     2026-12-09 作者の報告「縦書きの原稿エディターで、設定資料のハイライトが全く付かない」。
     作者の設定は「変換中の線」＝右。右の入力欄は字を自分で描くのに、用語の色を置く処理が
-    無かった（色は打つ面の重ね敷きと、組んで書く面の Custom Highlight にしか無い）
+    無かった（色は打つ面の重ね敷きと、組んで書く面の Custom Highlight にしか無い）。
+    2026-12-12 作者の指摘「文字が切れてますね」：Custom Highlight で重ねると、縦書きの1字の
+    span では字の左側が削られた。色は字の span のクラス（.mark-種類）で付け、登録簿は使わない
   */
-  it("右の入力欄に入ると、用語の色が名前の字に載る（組んで書く面と同じ登録簿・名前）", () => {
+  it("右の入力欄に入ると、用語の色が名前の字のクラスに載る（色の登録簿は使わない）", () => {
     const h = harness({ editContext: true, composeOn: false });
     h.deliverTerms("朝の駅", [
       { start: 0, end: 1, kind: "character" },
@@ -303,10 +330,17 @@ describe("右傍線の入力欄のつなぎ", () => {
     h.setSetting("right");
     h.refresh();
     h.frame();
-    expect(h.highlights()).toEqual({
-      "novelai-term-character": [[0, 0]],
-      "novelai-term-location": [[2, 2]],
-    });
+    expect(h.termClasses()).toEqual({ 0: "mark-character", 2: "mark-location" });
+    expect(h.highlights()).toEqual({});
+  });
+
+  it("2字以上の用語は、間の字にもクラスが付く", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 0, end: 3, kind: "organization" }]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    expect(h.termClasses()).toEqual({ 0: "mark-organization", 1: "mark-organization", 2: "mark-organization" });
   });
 
   it("打って本文が先へ進んだら色を消し、その本文の用語が届いたら置き直す（ずれた色を出さない）", () => {
@@ -315,13 +349,46 @@ describe("右傍線の入力欄のつなぎ", () => {
     h.setSetting("right");
     h.refresh();
     h.frame();
+    expect(h.termClasses()).toEqual({ 2: "mark-location" });
     h.typed("は");
     h.frame();
-    expect(h.highlights()).toEqual({});
+    expect(h.termClasses()).toEqual({});
     // 自分が送った本文の返事は描き直さない（echo）。用語の便だけで置き直す
     h.deliverTerms("朝の駅は", [{ start: 2, end: 4, kind: "location" }]);
     h.frame();
-    expect(h.highlights()).toEqual({ "novelai-term-location": [[2, 3]] });
+    expect(h.termClasses()).toEqual({ 2: "mark-location", 3: "mark-location" });
+    expect(h.highlights()).toEqual({});
+  });
+
+  it("描き直しなしで違う本文の用語が届いたら、前に付けたクラスを外す。用語が0件になったときも", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    expect(h.termClasses()).toEqual({ 0: "mark-character" });
+    h.deliverTerms("朝の駅だ", [{ start: 0, end: 1, kind: "character" }]);
+    h.frame();
+    expect(h.termClasses()).toEqual({});
+    h.deliverTerms("朝の駅", [{ start: 1, end: 2, kind: "ability" }]);
+    h.frame();
+    expect(h.termClasses()).toEqual({ 1: "mark-ability" });
+    h.deliverTerms("朝の駅", []);
+    h.frame();
+    expect(h.termClasses()).toEqual({});
+  });
+
+  it("変換中に字が先へ進んだら、どの字にも色のクラスを付けない", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
+    h.setSetting("right");
+    h.refresh();
+    h.frame();
+    h.compositionStart();
+    h.typed("え");
+    h.frame();
+    expect(h.termClasses()).toEqual({});
+    expect(h.highlights()).toEqual({});
   });
 
   it("欄から出たら色を消す。出たあとに遅れて来た描き直しでは置かない（組んで書く面と取り合わない）", () => {
@@ -330,13 +397,14 @@ describe("右傍線の入力欄のつなぎ", () => {
     h.setSetting("right");
     h.refresh();
     h.frame();
-    expect(Object.keys(h.highlights())).toEqual(["novelai-term-character"]);
+    expect(h.termClasses()).toEqual({ 0: "mark-character" });
     // 用語が届いて予約したまま、横書きにして欄から出る
     h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
     h.setVertical(false);
     h.refresh();
-    expect(h.highlights()).toEqual({});
+    expect(h.termClasses()).toEqual({});
     h.frame();
+    expect(h.termClasses()).toEqual({});
     expect(h.highlights()).toEqual({});
   });
 
@@ -344,7 +412,13 @@ describe("右傍線の入力欄のつなぎ", () => {
     const h = harness({ editContext: true, composeOn: false });
     h.deliverTerms("朝の駅", [{ start: 0, end: 1, kind: "character" }]);
     h.frame();
+    expect(h.termClasses()).toEqual({});
     expect(h.highlights()).toEqual({});
+  });
+
+  it("右の入力欄の塊は Custom Highlight の登録簿に触らない（縦書きの1字で字が欠けるため）", () => {
+    expect(block).not.toContain("CSS.highlights");
+    expect(block).not.toContain("new Highlight(");
   });
 
   it("用語の便を受ける所が、右の入力欄の色も予約する", () => {

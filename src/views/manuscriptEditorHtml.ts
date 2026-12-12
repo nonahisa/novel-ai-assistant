@@ -994,7 +994,8 @@ ruby > rt {
   この2つを出していたのは core/manuscriptRender.ts の renderManuscript で、
   行き先は「読む」面だった。面ごと消したので、当たる要素がもう作られない。
   いまの色分けは、打つ面が重ね敷き（.mark-*）、組んで書く面が
-  CSS Custom Highlight API（::highlight）である。
+  CSS Custom Highlight API（::highlight）、右傍線の入力欄（#rline）が字の span の
+  クラス（.mark-*。縦書きの1字を ::highlight で塗ると字の左側が欠けるため）である。
 */
 
 /* ── ホバーのチップ（組んで書く面。作者の依頼、2026-08-28） ───── */
@@ -10093,7 +10094,7 @@ ${RIGHT_IME_LINE_SOURCE}
     rlSyncWriteCaret();
     // 変換中は転がさない（確定の描き直しで送る）
     if (document.activeElement === rline && !rlSession.isComposing()) rlRevealCaret();
-    // 描き直すと字の span が作り直され、前に置いた色の範囲は潰れる。次のフレームで置き直す
+    // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
   }
 
@@ -10101,60 +10102,52 @@ ${RIGHT_IME_LINE_SOURCE}
     **設定資料の用語の色を、この欄の字にも置く**（2026-12-09 作者の報告「縦書きで設定資料の
     ハイライトが全く付かない」。設定「変換中の線」＝右のとき）。この欄は字を自分で描くので、
     打つ面の重ね敷き（#marks）も組んで書く面の色付けも届かず、色が1つも出ていなかった。
-    組んで書く面と同じ Custom Highlight（同じ4種の名前・同じ CSS）で置き、DOM は書き換えない。
-    **位置が欄の本文のものだと確かめてから置く**（rlTermUnits。違えば消す）——打った直後や
-    変換中は欄の字が先へ進んでいて、そのまま置くと別の字が塗られる。
-    組んで書く面とは同じ名前の色を使うが、両方に同時にいることは無い（入るときに組んで書く面を
-    出る）。どちらも「自分の面にいるときだけ置く」ので取り合わない
+    **色は字の span のクラス（.mark-種類。打つ面の重ね敷きと同じ規則）で付ける**（2026-12-12
+    作者の指摘「文字が切れてますね」）。1.15.7 では組んで書く面と同じ Custom Highlight で重ねたが、
+    縦書きで1字ずつの span を丸ごと塗ると、Chromium が字の左側（隣の行の側）を縦に約2割削った。
+    クラスは字の色だけを変えるので、字の箱も候補の窓の位置（rlReportBounds）も動かない。
+    付けるのは描いたあと（描き直しの次のフレーム・用語の便のあと）。描き直しなしで便だけ届く
+    ことがある（自分が送った本文の返事では描き直さない）ので、毎回、前に付けた字から外してから付ける。
+    **位置が欄の本文のものだと確かめてから付ける**（rlTermUnits。違えば外すだけ）——打った直後や
+    変換中は欄の字が先へ進んでいて、そのまま付けると別の字が塗られる
   */
   let rlHighlightTimer = null;
+  /** 前に色のクラスを付けた字（外すときにこれだけをなめる） */
+  let rlMarkedSpans = [];
+  function rlClearTermClasses() {
+    for (const span of rlMarkedSpans) {
+      span.classList.remove("mark-character", "mark-location", "mark-ability", "mark-organization");
+    }
+    rlMarkedSpans = [];
+  }
   function rlApplyHighlights() {
     if (!rlOn || !rlSession) return;
-    if (!composeHighlightsUsable()) return;
     try {
+      rlClearTermClasses();
+      const text = rlSession.state().text;
       const units =
-        termSpans.length === 0
-          ? []
-          : rlTermUnits(rlSession.state().text, termsForText, termSpans, COMPOSE_HIGHLIGHTS);
-      if (units === null) {
-        composeClearHighlights();
-        return;
-      }
-      const buckets = {};
-      for (const kind of COMPOSE_HIGHLIGHTS) buckets[kind] = [];
-      if (units.length > 0) {
+        termSpans.length === 0 ? [] : rlTermUnits(text, termsForText, termSpans, COMPOSE_HIGHLIGHTS);
+      const classes = rlTermClassMap(text, units);
+      if (Object.keys(classes).length > 0) {
         /*
-          字を位置で引く表を1回で作る。用語ごとに querySelector で探すと、
+          描いた字を1回だけなめて、表で引く。用語ごとに querySelector で探すと、
           4万字の話では用語の数だけ全部の字をなめることになる
         */
-        const chars = new Map();
         const drawn = rline.querySelectorAll("[data-i]");
-        for (let k = 0; k < drawn.length; k++) chars.set(Number(drawn[k].dataset.i), drawn[k]);
-        for (const unit of units) {
-          const head = chars.get(unit.first);
-          const tail = chars.get(unit.last);
-          if (!head || !tail) continue;
-          const range = document.createRange();
-          range.setStartBefore(head);
-          range.setEndAfter(tail);
-          buckets[unit.kind].push(range);
+        for (let k = 0; k < drawn.length; k++) {
+          const name = classes[drawn[k].dataset.i];
+          if (name === undefined) continue;
+          drawn[k].classList.add(name);
+          rlMarkedSpans.push(drawn[k]);
         }
-      }
-      for (const kind of COMPOSE_HIGHLIGHTS) {
-        const ranges = buckets[kind];
-        if (ranges.length === 0) {
-          CSS.highlights.delete("novelai-term-" + kind);
-          continue;
-        }
-        CSS.highlights.set("novelai-term-" + kind, new Highlight(...ranges));
       }
     } catch (error) {
       // **色が出ないだけで、入力は動く。** ここで止めない
-      composeClearHighlights();
+      rlClearTermClasses();
     }
   }
 
-  /** 色付けは1フレームに1回へまとめる（変換中の描き直しのたびに範囲を作らない） */
+  /** 色付けは1フレームに1回へまとめる（変換中の描き直しのたびに付け直さない） */
   function rlScheduleHighlight() {
     if (!rlOn) return;
     if (rlHighlightTimer !== null) return;
@@ -10317,15 +10310,15 @@ ${RIGHT_IME_LINE_SOURCE}
     rlOn = false;
     document.body.classList.remove("rline");
     /*
-      **欄の色を消す。** 範囲の字はもう無いので、残すと登録簿に空の範囲が溜まる。組んで書く面へ
-      戻るなら、このあとの composeEnter がその面の色を置き直す（先に消さないと、戻った面の色を
-      ここで消してしまう）。予約が残っていても、発火したときに欄にいなければ何もしない
+      **欄の色の予約を捨てる。** 色のクラスは字ごと消えた（上の innerHTML）。組んで書く面の色
+      （Custom Highlight）には触らない——この欄はもう登録簿を使わず、組んで書く面の色は
+      その面に入る composeEnter が置き直す。予約が残っていても、発火したときに欄にいなければ何もしない
     */
     if (rlHighlightTimer !== null) {
       cancelAnimationFrame(rlHighlightTimer);
       rlHighlightTimer = null;
     }
-    composeClearHighlights();
+    rlMarkedSpans = [];
     const resume = composeWanted;
     composeWanted = false;
     write.focus();
