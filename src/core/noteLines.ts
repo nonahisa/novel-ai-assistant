@@ -676,7 +676,12 @@ export interface NoteLineRules {
   ): NoteKeyEdit | null;
 }
 
-const NOTE_RULE_NAMES = [
+/**
+ * `noteLineRules()` が返す関数の名前の並び。モバイル版は CSP で `new Function` が使えないため、
+ * 組み立ての段で `NOTE_LINES_SOURCE` を普通のモジュールへ書き出し、この並びで返す名前を揃える
+ * （`editorRules.ts` の `RULE_NAMES` と同じ扱い。2026-12-12 モバイル版の頼み）。
+ */
+export const NOTE_RULE_NAMES = [
   "noteLineInfos",
   "noteInlineRanges",
   "noteLineLayout",
