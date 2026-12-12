@@ -226,10 +226,12 @@ describe("組み上がりの形", () => {
   });
 
   it("見える中身の無い行は、最後に詰め物の br", () => {
+    api.setNoteImages({ "a.png": "https://file.vscode-resource.example/a.png" });
     for (const sample of ["## ", "- ", "![猫](a.png)"]) {
       const row = build(sample).childNodes[0];
       expect(row.childNodes[row.childNodes.length - 1].nodeName, sample).toBe("BR");
     }
+    api.setNoteImages({});
   });
 
   it("番号つきは書いてある番号を印に持つ", () => {
@@ -238,18 +240,41 @@ describe("組み上がりの形", () => {
     expect(row.getAttribute?.("data-nl-num")).toBe("3)");
   });
 
-  it("画像の行：在り処が届いていれば CSSOM の変数で入れ、届いていなければ入れない", () => {
+  it("画像の行：在り処が届いていれば字を隠して CSSOM の変数で入れ、届いていなければ字のまま見せる", () => {
     api.setNoteImages({});
     const none = build("![猫](a.png)").childNodes[0];
-    expect(classOf(none)).toContain("nl-image");
+    // 届いていない：ふつうの行（字が見える。空の枠も出さない）
+    expect(classOf(none)).toBe("line");
     expect(none.style?.props["--nl-img"]).toBeUndefined();
+    expect(none.childNodes.map((node) => node.nodeName)).toEqual(["#text"]);
     api.setNoteImages({ "a.png": "https://file.vscode-resource.example/a.png" });
     const shown = build("![猫](a.png)").childNodes[0];
+    expect(classOf(shown)).toContain("nl-image");
+    expect(classOf(shown.childNodes[0])).toBe("nmk nmk-head");
     expect(shown.style?.props["--nl-img"]).toBe('url("https://file.vscode-resource.example/a.png")');
-    // url("…") を閉じる字を含む場所は使わない
+    // url("…") を閉じる字を含む場所は、届いていないのと同じ（字のまま見せる）
     api.setNoteImages({ "a.png": 'x")' });
-    expect(build("![猫](a.png)").childNodes[0].style?.props["--nl-img"]).toBeUndefined();
+    const broken = build("![猫](a.png)").childNodes[0];
+    expect(classOf(broken)).toBe("line");
+    expect(broken.style?.props["--nl-img"]).toBeUndefined();
     api.setNoteImages({});
+  });
+
+  it("画像の場所があとから届いたら、行を組み直して字を隠す（届かなくなったら字を見せる）", () => {
+    api.setNoteImages({});
+    const value = "前\n![猫](a.png)\n後";
+    const root = build(value);
+    expect(classOf(root.childNodes[1])).toBe("line");
+    // update の本文で組んだあとに、画像の場所が届く（本体のリスナーが先に組むため）
+    api.setNoteImages({ "a.png": "https://file.vscode-resource.example/a.png" });
+    expect(api.noteRefreshRows(root, root.childNodes.slice(), value, fakeDoc, "curly")).toBe("rebuilt");
+    expect(classOf(root.childNodes[1])).toContain("nl-image");
+    expect(api.composeDomToNotation(root)).toBe(value);
+    // 届かなくなった（ファイルが消えた等）：字のまま見せる行へ戻す
+    api.setNoteImages({});
+    expect(api.noteRefreshRows(root, root.childNodes.slice(), value, fakeDoc, "curly")).toBe("rebuilt");
+    expect(classOf(root.childNodes[1])).toBe("line");
+    expect(api.composeDomToNotation(root)).toBe(value);
   });
 
   it("飾りの無い行は、今までと同じ組み方（見たままの印を持たない）", () => {

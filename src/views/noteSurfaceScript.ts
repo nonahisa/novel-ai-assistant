@@ -206,13 +206,27 @@ const COMPOSE_BODY = String.raw`
     return info && !noteIsPlainKind(info.kind) ? names + " nl-" + info.kind : names;
   }
 
+  /** 在り処の画面の場所。使えなければ空文字（url("…") の中を閉じる字・改行を含む場所は使わない） */
+  function noteImageUriOf(src) {
+    const uri = Object.prototype.hasOwnProperty.call(noteImageUris, src) ? noteImageUris[src] : "";
+    if (typeof uri !== "string" || uri === "" || /["\\\n\r]/.test(uri)) return "";
+    return uri;
+  }
+
+  /**
+   * 画面の場所が届いた画像か（core/noteLines.ts の noteLineInfos へ渡す）。
+   * 届いていない画像の行は字を隠さない。組み立て・組み直し・キーの3か所で同じものを渡す
+   */
+  function noteImageShown(src) {
+    return noteImageUriOf(src) !== "";
+  }
+
   /** 画像の行に、画像の場所と縦横比を CSSOM で入れる（読めない在り処なら外す） */
   function noteImageDress(p, src) {
     const style = p.style;
     if (!style || !style.setProperty) return;
-    const uri = Object.prototype.hasOwnProperty.call(noteImageUris, src) ? noteImageUris[src] : "";
-    // url("…") の中を閉じる字・改行を含む場所は使わない
-    if (typeof uri !== "string" || uri === "" || /["\\\n\r]/.test(uri)) {
+    const uri = noteImageUriOf(src);
+    if (uri === "") {
       style.removeProperty("--nl-img");
       style.removeProperty("--nl-img-ratio");
       return;
@@ -304,7 +318,7 @@ const COMPOSE_BODY = String.raw`
 
   /** 本文まるごとを見たままに組む（composeBuildFragment から呼ぶ） */
   function noteBuildInto(fragment, lines, doc, mode, memoClasses) {
-    const infos = noteLineInfos(lines, memoClasses);
+    const infos = noteLineInfos(lines, memoClasses, noteImageShown);
     lines.forEach(function (line, index) {
       fragment.appendChild(noteBuildLine(line, doc, mode, memoClasses[index], infos[index]));
     });
@@ -341,7 +355,7 @@ const COMPOSE_BODY = String.raw`
     const lines = notation.split("\n");
     if (lines.length !== rows.length) return "skipped";
     const memo = memoClassesOf(lines);
-    const infos = noteLineInfos(lines, memo);
+    const infos = noteLineInfos(lines, memo, noteImageShown);
     const redo = [];
     rows.forEach(function (row, index) {
       const line = lines[index];
@@ -589,7 +603,8 @@ const SURFACE_BODY = String.raw`
    * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
    *
    * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
-   * p の中の br（Shift+Enter）・複数行の貼り付け・全部消してから打った直下の字で起きる。
+   * p の中の br（Shift+Enter は止めてあるが、ほかの道で入ることがある）・複数行の貼り付け・
+   * 全部消してから打った直下の字で起きる。
    * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
    * 入った字も見えないまま残る
    */
@@ -651,20 +666,38 @@ const SURFACE_BODY = String.raw`
     Enter・Backspace・Delete。隠した記号が関わるときだけ、本文を core/noteLines.ts の
     noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。関わらないときは
     ブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する Enter は
-    日本語入力のもの。校閲中・右傍線の入力欄では何もしない
+    日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
+    Shift+Enter はどの行でも止める（理由は core/noteLines.ts の noteKeyRoute）
   */
   compose.addEventListener("keydown", function (event) {
     if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
-    const key = event.key;
-    if (key !== "Enter" && key !== "Backspace" && key !== "Delete") return;
-    if (event.ctrlKey || event.altKey || event.metaKey) return;
-    if (event.shiftKey && key !== "Enter") return;
+    const key = noteKeyRoute(event.key, {
+      shift: event.shiftKey === true,
+      ctrl: event.ctrlKey === true,
+      alt: event.altKey === true,
+      meta: event.metaKey === true,
+    });
+    if (key === null) return;
+    if (key === "stop") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (!reviewLocked && !rlOn) note.textContent = "原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください";
+      return;
+    }
     if (reviewLocked || rlOn) return;
     composeInvalidate();
     const at = composeSelectionNow();
     if (!at || at.start !== at.end) return;
     const text = composeDomToNotation(compose);
-    const edit = noteKeyEdit(key, text, at.start, at.end, memoClassesOf(text.split("\n")), composeNotation);
+    const edit = noteKeyEdit(
+      key,
+      text,
+      at.start,
+      at.end,
+      memoClassesOf(text.split("\n")),
+      composeNotation,
+      noteImageShown
+    );
     if (edit === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -696,15 +729,24 @@ const SURFACE_BODY = String.raw`
     }
   }
 
-  /** 拡張機能が送る画像の場所（在り処 → 画面の場所。文字列だけ受け取る） */
+  /**
+   * 拡張機能が送る画像の場所（在り処 → 画面の場所。文字列だけ受け取る）。
+   *
+   * **届いた場所が変わったら、行を組み直す。** 届いていない画像の行は字のまま見せる決まりで、
+   * update の本文は本体の受け取り（このリスナーより先）が組むので、開いた直後の行は
+   * 「どれも届いていない」で組まれている。合わない行だけを組み直す道（noteAfterRepaint）を通す。
+   * 変換中は触らない（打ち終えたあとの組み直しで追いつく）
+   */
   function noteTakeImages(value) {
     if (!value || typeof value !== "object") return;
     const next = {};
     for (const key of Object.keys(value)) {
       if (typeof value[key] === "string") next[key] = value[key];
     }
+    const changed = JSON.stringify(next) !== JSON.stringify(noteImageUris);
     noteImageUris = next;
     noteImageRedress();
+    if (changed && composeOn && !composing) composeRepaintMemos();
   }
 
   window.addEventListener("message", function (event) {

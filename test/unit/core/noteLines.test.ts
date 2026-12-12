@@ -10,8 +10,12 @@ import { parseNoteBlocks } from "../../../src/core/noteMarkdown";
 
 const rules = noteLineRules();
 
-function infosOf(text: string) {
-  return rules.noteLineInfos(text.split("\n"));
+/** 画像の場所が届いているか（試験の多くは「全部届いた」で、画像の行の隠し方を見る） */
+const ALL_IMAGES = (): boolean => true;
+const NO_IMAGES = (): boolean => false;
+
+function infosOf(text: string, images: (src: string) => boolean = ALL_IMAGES) {
+  return rules.noteLineInfos(text.split("\n"), undefined, images);
 }
 
 function kindsOf(text: string): string[] {
@@ -22,11 +26,15 @@ function kindsOf(text: string): string[] {
  * 本文の | をカーソルとして、キーを押したあとの本文（カーソルの印つき）。変えないなら null。
  * ルビの縦線と紛れる本文では、カーソルの印に ‸ を使う
  */
-function press(key: "Enter" | "Backspace" | "Delete", marked: string): string | null {
+function press(
+  key: "Enter" | "Backspace" | "Delete",
+  marked: string,
+  images: (src: string) => boolean = ALL_IMAGES
+): string | null {
   const caret = marked.includes("‸") ? "‸" : "|";
   const at = marked.indexOf(caret);
   const text = marked.slice(0, at) + marked.slice(at + 1);
-  const edit = rules.noteKeyEdit(key, text, at, at);
+  const edit = rules.noteKeyEdit(key, text, at, at, undefined, "curly", images);
   if (edit === null) return null;
   return edit.text.slice(0, edit.start) + caret + edit.text.slice(edit.start);
 }
@@ -86,6 +94,25 @@ describe("行の種類", () => {
     expect(info).toMatchObject({ kind: "image", head: "![猫](画像 001.png)".length, src: "画像 001.png" });
     // 文の途中の画像は画像の行ではない
     expect(kindsOf("前![猫](a.png)")).toEqual(["text"]);
+  });
+
+  it("画面の場所が届いていない画像の行は、字を隠さない（ふつうの行として見せる）", () => {
+    expect(infosOf("![猫](a.png)", NO_IMAGES)[0]).toMatchObject({ kind: "text", head: 0 });
+    // 届いたかは在り処ごと
+    const shown = (src: string) => src === "a.png";
+    expect(infosOf("![猫](a.png)\n![犬](http://example.com/b.png)", shown).map((i) => i.kind)).toEqual([
+      "image",
+      "text",
+    ]);
+    // 届いたかを渡さないときも隠さない（隠すのは確かなときだけ）
+    expect(rules.noteLineInfos(["![猫](a.png)"])[0]).toMatchObject({ kind: "text", head: 0 });
+  });
+
+  it("届いていない画像の行は、隣の行からの Backspace・Delete で消えない（ブラウザの1字消し）", () => {
+    expect(press("Backspace", "![猫](a.png)\n|後", NO_IMAGES)).toBeNull();
+    expect(press("Delete", "前|\n![猫](a.png)\n後", NO_IMAGES)).toBeNull();
+    expect(press("Backspace", "![猫](a.png)|", NO_IMAGES)).toBeNull();
+    expect(press("Enter", "![猫](a.png)|", NO_IMAGES)).toBeNull();
   });
 
   it("区切り線・目次・URL の行", () => {
@@ -315,5 +342,139 @@ describe("Delete", () => {
 
   it("選んだ範囲があるときは扱わない", () => {
     expect(rules.noteKeyEdit("Delete", "**太字**", 2, 4)).toBeNull();
+  });
+});
+
+describe("文書の最後の行", () => {
+  it("最後の行の尻で Delete：隠した字が関わらなければブラウザに任せ、関わればつながずに止める", () => {
+    expect(press("Delete", "前\n**太字**|")).toBeNull();
+    // 閉じの記号の直前：記号を飛ばすと行の尻。次の行が無いので本文は変えず、カーソルを行の尻へ
+    expect(press("Delete", "前\n**太字|**")).toBe("前\n**太字**|");
+    expect(press("Delete", "## 見出し|")).toBeNull();
+  });
+
+  it("次が最後の行の画像なら、前の切れ目ごと消す（空の行を残さない）", () => {
+    expect(press("Delete", "前|\n![猫](a.png)")).toBe("前|");
+    expect(press("Delete", "前|後\n![猫](a.png)", ALL_IMAGES)).toBeNull();
+  });
+});
+
+describe("記法が投稿サイトの形（site）のとき", () => {
+  function pressSite(key: "Enter" | "Backspace" | "Delete", marked: string): string | null {
+    const at = marked.indexOf("‸");
+    const text = marked.slice(0, at) + marked.slice(at + 1);
+    const edit = rules.noteKeyEdit(key, text, at, at, undefined, "site", ALL_IMAGES);
+    if (edit === null) return null;
+    return edit.text.slice(0, edit.start) + "‸" + edit.text.slice(edit.start);
+  }
+
+  it("太字の中のルビ（｜漢字《かんじ》）は、かたまりごと消す", () => {
+    expect(pressSite("Backspace", "**あ｜漢字《かんじ》**‸")).toBe("**あ‸**");
+    // 中身の尻で、中身が残るならブラウザに任せる（かたまりは画面で1つの要素なので、まとめて消える）
+    expect(pressSite("Backspace", "**あ｜漢字《かんじ》‸**")).toBeNull();
+  });
+
+  it("中身がルビ1つの対は、記号ごと消える", () => {
+    expect(pressSite("Backspace", "前**｜漢字《かんじ》‸**後")).toBe("前‸後");
+    expect(pressSite("Delete", "前**‸｜漢字《かんじ》**後")).toBe("前‸後");
+  });
+
+  it("curly の {漢字|かんじ} は site ではかたまりでない（1字ずつ）", () => {
+    expect(pressSite("Backspace", "**あ{漢字|かんじ}**‸")).toBe("**あ{漢字|かんじ‸**");
+  });
+
+  it("太字の途中の Enter は curly と同じく閉じて開き直す", () => {
+    expect(pressSite("Enter", "前**太‸字**後")).toBe("前**太**\n**‸字**後");
+  });
+});
+
+describe("打鍵の振り分け（noteKeyRoute）", () => {
+  const none = { shift: false, ctrl: false, alt: false, meta: false };
+
+  it("Enter・Backspace・Delete は決まりへ回す", () => {
+    expect(rules.noteKeyRoute("Enter", none)).toBe("Enter");
+    expect(rules.noteKeyRoute("Backspace", none)).toBe("Backspace");
+    expect(rules.noteKeyRoute("Delete", none)).toBe("Delete");
+  });
+
+  it("Shift+Enter は、どの行でも止める（行の中の改行は原稿の形に無い。隠した字の有無で動きを変えない）", () => {
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true })).toBe("stop");
+  });
+
+  it("ほかの組み合わせはブラウザに任せる", () => {
+    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true })).toBeNull();
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true, alt: true })).toBeNull();
+    expect(rules.noteKeyRoute("Backspace", { ...none, shift: true })).toBeNull();
+    expect(rules.noteKeyRoute("a", none)).toBeNull();
+  });
+});
+
+describe("対の中身の最後の1字（中から消しても記号ごと消える）", () => {
+  it("中身の尻で Backspace・中身の頭で Delete", () => {
+    expect(press("Backspace", "前**字|**後")).toBe("前|後");
+    expect(press("Delete", "前**|字**後")).toBe("前|後");
+    expect(press("Backspace", "前~~字|~~後")).toBe("前|後");
+    expect(press("Delete", "前~~|字~~後")).toBe("前|後");
+  });
+
+  it("入れ子・ルビ1つ・サロゲート1字・見出しや箇条書きの中でも同じ", () => {
+    expect(press("Backspace", "前**~~字|~~**後")).toBe("前|後");
+    expect(press("Delete", "前**~~|字~~**後")).toBe("前|後");
+    expect(press("Backspace", "前**{漢字|かんじ}‸**後")).toBe("前‸後");
+    expect(press("Delete", "前**‸{漢字|かんじ}**後")).toBe("前‸後");
+    expect(press("Backspace", "前**𠮷|**後")).toBe("前|後");
+    expect(press("Delete", "前**|𠮷**後")).toBe("前|後");
+    expect(press("Backspace", "## 前**字|**後")).toBe("## 前|後");
+    expect(press("Delete", "- 前**|字**後")).toBe("- 前|後");
+  });
+
+  it("中身が2字以上なら、今までどおりブラウザに任せる", () => {
+    expect(press("Backspace", "前**太字|**後")).toBeNull();
+    expect(press("Delete", "前**|太字**後")).toBeNull();
+  });
+
+  it("斜体（*字*）は対として読まない（隠さないので、字のまま消える）", () => {
+    expect(rules.noteLineLayout("前*字*後", rules.noteLineInfos(["前*字*後"])[0], "curly").ranges).toEqual([]);
+    expect(press("Backspace", "前*字|*後")).toBeNull();
+  });
+
+  /**
+   * 総当たり：見本のどの位置で Backspace・Delete を押しても、中身の無い対（**** ・~~~~）が
+   * 新しくできない。null のときはブラウザの1字消し（サロゲートは2つまとめて）を真似る
+   */
+  it("総当たり：どこで押しても中身の無い対が新しくできない", () => {
+    const samples = [
+      "前**字**後",
+      "前~~字~~後",
+      "**字**",
+      "前**~~字~~**後",
+      "## **字**",
+      "- 前**字**後",
+      "1. **字**と~~線~~",
+      "前**𠮷**後",
+      "**a** と **b**",
+    ];
+    const browser = (key: "Backspace" | "Delete", text: string, at: number) => {
+      if (key === "Backspace") {
+        if (at === 0) return text;
+        const width = at >= 2 && /[\uDC00-\uDFFF]/.test(text[at - 1]) ? 2 : 1;
+        return text.slice(0, at - width) + text.slice(at);
+      }
+      if (at >= text.length) return text;
+      const width = /[\uD800-\uDBFF]/.test(text[at]) ? 2 : 1;
+      return text.slice(0, at) + text.slice(at + width);
+    };
+    const empties = (value: string) => (value.match(/\*\*\*\*|~~~~/g) ?? []).length;
+    for (const sample of samples) {
+      for (let at = 0; at <= sample.length; at++) {
+        for (const key of ["Backspace", "Delete"] as const) {
+          const edit = rules.noteKeyEdit(key, sample, at, at);
+          const after = edit === null ? browser(key, sample, at) : edit.text;
+          expect(empties(after), `${key} ${JSON.stringify(sample)} @${at} → ${JSON.stringify(after)}`).toBeLessThanOrEqual(
+            empties(sample)
+          );
+        }
+      }
+    }
   });
 });

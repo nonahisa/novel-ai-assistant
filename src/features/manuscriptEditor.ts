@@ -6102,20 +6102,21 @@ function readAppearance(): {
 }
 
 /** 書く面の画像の在り処を確かめた答え（uri が無ければ、確かめた時点では無かった） */
-interface NoteImageSeen {
+export interface NoteImageSeen {
   uri?: string;
   at: number;
 }
 
 /** 無かった画像を確かめ直すまでの間（書きかけの道を打つたびに確かめない） */
-const NOTE_IMAGE_RECHECK_MS = 3000;
+export const NOTE_IMAGE_RECHECK_MS = 3000;
 
 /**
  * note の面の書く面（見たまま。設計書6.69「書く面の見たまま編集」）の画像の行に出す画像：本文の `![説明](道)` の
  * うち、作品フォルダーの中に**在る**画像だけを画面の場所へ（`resolveNoteImagePath`）。
- * 外・http・見つからないものは渡さない（画面は字を隠した空の行と、枠の無い余白になる）
+ * 外・http・見つからないものは渡さない（画面はその行の字を隠さず、記法のまま見せる）。
+ * 試験（`test/unit/features/noteImageUris.test.ts`）のために書き出す
  */
-async function noteImageUrisFor(
+export async function noteImageUrisFor(
   document: vscode.TextDocument,
   panel: vscode.WebviewPanel,
   workFolder: string | undefined,

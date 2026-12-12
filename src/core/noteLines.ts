@@ -30,6 +30,7 @@
  *   外側に同じ記号が続かない（`***` は隠さない）ときだけ
  * - ルビ・傍点のかたまりを途中で割る対は隠さない
  * - 交差する対（`**a~~b**c~~`）は、あとのほうを隠さない
+ * - 画像の行は、画面の場所が届いたもの（作品フォルダーの中に在るもの）だけ
  * 迷う形は字のまま見せる（見た目が崩れるだけで、原稿は変わらない）。
  */
 import { EDITOR_COMPOSE_RULES_SOURCE } from "./editorRules";
@@ -94,9 +95,12 @@ const BODY = String.raw`
    *
    * @param lines 本文の行（LF で割ったもの）
    * @param memo 行ごとのメモの印（真ならメモの行。見たままの飾りを付けない）。省略可
+   * @param images 在り処を受けて、画面の場所が届いているかを返す関数。**届いていない画像の
+   *   行は字を隠さない**（ふつうの行として見せる）。隠すと空白だけの行になり、隣の行からの
+   *   Backspace・Delete 1回で見えないまま消える。省けば、どの画像も届いていない扱い
    * @returns 行ごとに { kind, head, num, src }。head は隠す頭の記号の字数
    */
-  function noteLineInfos(lines, memo) {
+  function noteLineInfos(lines, memo, images) {
     const out = [];
     let fence = null;
     for (let i = 0; i < lines.length; i++) {
@@ -118,7 +122,7 @@ const BODY = String.raw`
         continue;
       }
       // メモの行は飾らない（太字の記号も字のまま。メモは作者の付箋で、note へは出ない）
-      out.push(memo && memo[i] ? noteInfo("memo", 0) : noteLineInfoOf(line));
+      out.push(memo && memo[i] ? noteInfo("memo", 0) : noteLineInfoOf(line, images));
     }
     return out;
   }
@@ -128,7 +132,7 @@ const BODY = String.raw`
   }
 
   /** 囲みの外の1行の種類 */
-  function noteLineInfoOf(line) {
+  function noteLineInfoOf(line, images) {
     if (!line.trim()) return noteInfo("text", 0);
     if (NOTE_RE.rule.test(line)) return noteInfo("rule", 0);
     const heading = NOTE_RE.heading.exec(line);
@@ -138,6 +142,8 @@ const BODY = String.raw`
     if (NOTE_RE.tableRow.test(line)) return noteInfo("text", 0);
     const image = NOTE_RE.imageLine.exec(line);
     if (image) {
+      // 画面の場所が届いていない画像（http・作品フォルダーの外・まだ無いファイル）は、字のまま見せる
+      if (typeof images !== "function" || images(image[2]) !== true) return noteInfo("text", 0);
       // 画像の行は、行の字をまるごと隠して画像そのものを見せる
       const info = noteInfo("image", line.length);
       info.src = image[2];
@@ -272,6 +278,24 @@ const BODY = String.raw`
   /* ── Enter・Backspace・Delete（本文と選択から、新しい本文と選択を作る） ── */
 
   /**
+   * 打鍵の振り分け。"Enter"・"Backspace"・"Delete" は noteKeyEdit へ回し、"stop" は打鍵を止めて
+   * 何もしない、null はブラウザに任せる。
+   *
+   * **Shift+Enter は、どの行でも止める。** ブラウザに任せると行の中に br が入り、見えている
+   * 行の数と本文の行の数が合わなくなる（全文の組み直しになる）。隠した字のある行だけ段落の
+   * Enter にすると、行によって動きが変わる。原稿の形（1行＝1段落）に行の中の改行は無いので、
+   * 扱わない形にそろえる
+   *
+   * @param mods { shift, ctrl, alt, meta }
+   */
+  function noteKeyRoute(key, mods) {
+    if (key !== "Enter" && key !== "Backspace" && key !== "Delete") return null;
+    if (mods.ctrl || mods.alt || mods.meta) return null;
+    if (mods.shift) return key === "Enter" ? "stop" : null;
+    return key;
+  }
+
+  /**
    * キーを押したときの本文の変え方。**変えないとき（ブラウザに任せてよいとき）は null。**
    *
    * 隠した字のそばでブラウザに任せると、見えない字ごと消える・行を割ると記号が
@@ -282,9 +306,10 @@ const BODY = String.raw`
    * @param key "Enter"・"Backspace"・"Delete"
    * @param start 選択の頭（本文の中の位置。LF 区切り）
    * @param memo 行ごとのメモの印（noteLineInfos と同じ）
+   * @param images 画像の場所が届いているか（noteLineInfos と同じ。組んだ画面と同じものを渡す）
    * @returns { text, start, end } か null。text が元と同じなら「何もしない（打鍵を止めるだけ）」
    */
-  function noteKeyEdit(key, text, start, end, memo, mode) {
+  function noteKeyEdit(key, text, start, end, memo, mode, images) {
     if (start !== end || start < 0 || start > text.length) return null;
     const lines = text.split("\n");
     let lineStart = 0;
@@ -294,7 +319,7 @@ const BODY = String.raw`
       lineStart += lines[index].length + 1;
     }
     if (index >= lines.length) return null;
-    const infos = noteLineInfos(lines, memo);
+    const infos = noteLineInfos(lines, memo, images);
     const at = {
       text: text,
       lines: lines,
@@ -400,6 +425,14 @@ const BODY = String.raw`
     const from = p;
     p = noteSkipHidden(at, p, -1);
     if (p === from) {
+      /*
+        中身の尻（閉じの記号の直前）で、消す1字が対の見える中身の最後なら、記号ごと消す。
+        ブラウザに任せると、中身だけが消えて「****」が原稿に残る（隠せない記号が字として出る）
+      */
+      if (p > layout.head) {
+        const last = noteDeleteIfEmptied(at, noteCharBefore(at, p), p);
+        if (last) return last;
+      }
       // 隠した字が関わらない。行の頭で、前が画像の行なら画像を消す（空の行はブラウザに任せる）
       if (p === 0 && at.line !== "" && at.index > 0 && at.infos[at.index - 1].kind === "image") {
         return noteDropLine(at, at.index - 1);
@@ -427,7 +460,8 @@ const BODY = String.raw`
     p = noteSkipHidden(at, p, 1);
     if (p === from && at.caret >= layout.head) {
       if (p === at.line.length) return noteJoinNext(at, true);
-      return null;
+      // 中身の頭（開きの記号の直後）で、消す1字が対の見える中身の最後なら、記号ごと消す（Backspace と同じ）
+      return noteDeleteIfEmptied(at, p, noteCharAfter(at, p));
     }
     if (p >= at.line.length) return noteJoinNext(at, false);
     return noteDeleteVisible(at, p, noteCharAfter(at, p));
@@ -515,6 +549,23 @@ const BODY = String.raw`
    * （記号だけが残ると、隠せなくなった記号が字として出てくる）
    */
   function noteDeleteVisible(at, q, p) {
+    const span = noteGrowDelete(at, q, p);
+    const caret = Math.min(at.caret, span.from);
+    return noteEdit(at.text, at.lineStart + span.from, at.lineStart + span.to, "", at.lineStart + caret);
+  }
+
+  /**
+   * 見えている字 [q, p) を消すと対の中身が空になるときだけ、記号ごと消す本文。
+   * 空にならないなら null（ブラウザの1字消しのままでよい。打ち心地と取り消しを変えない）
+   */
+  function noteDeleteIfEmptied(at, q, p) {
+    const span = noteGrowDelete(at, q, p);
+    if (span.from === q && span.to === p) return null;
+    return noteDeleteVisible(at, q, p);
+  }
+
+  /** 見えている字 [q, p) を消すとき、中身がすべて消える対の記号まで広げた範囲 */
+  function noteGrowDelete(at, q, p) {
     let from = q;
     let to = p;
     const hidden = noteHiddenSpans(at.layout);
@@ -540,8 +591,7 @@ const BODY = String.raw`
         }
       }
     }
-    const caret = Math.min(at.caret, from);
-    return noteEdit(at.text, at.lineStart + from, at.lineStart + to, "", at.lineStart + caret);
+    return { from: from, to: to };
   }
 `;
 
@@ -602,19 +652,27 @@ export interface NoteKeyEdit {
   end: number;
 }
 
+/** 画像の在り処を受けて、画面の場所が届いているかを返す（届いていない画像の行は字を隠さない） */
+export type NoteImageShown = (src: string) => boolean;
+
 export interface NoteLineRules {
-  noteLineInfos(lines: readonly string[], memo?: readonly unknown[]): NoteLineInfo[];
+  noteLineInfos(lines: readonly string[], memo?: readonly unknown[], images?: NoteImageShown): NoteLineInfo[];
   noteInlineRanges(body: string, avoid: ReadonlyArray<{ start: number; end: number }>): NoteInlineRange[];
   noteLineLayout(line: string, info: NoteLineInfo | undefined, mode?: string): NoteLineLayout;
   noteLineSig(line: string, info: NoteLineInfo | undefined, mode?: string): string;
   noteHiddenTexts(line: string, info: NoteLineInfo | undefined, mode?: string): string[];
+  noteKeyRoute(
+    key: string,
+    mods: { shift: boolean; ctrl: boolean; alt: boolean; meta: boolean }
+  ): "Enter" | "Backspace" | "Delete" | "stop" | null;
   noteKeyEdit(
     key: "Enter" | "Backspace" | "Delete",
     text: string,
     start: number,
     end: number,
     memo?: readonly unknown[],
-    mode?: string
+    mode?: string,
+    images?: NoteImageShown
   ): NoteKeyEdit | null;
 }
 
@@ -624,6 +682,7 @@ const NOTE_RULE_NAMES = [
   "noteLineLayout",
   "noteLineSig",
   "noteHiddenTexts",
+  "noteKeyRoute",
   "noteKeyEdit",
 ] as const satisfies readonly (keyof NoteLineRules)[];
 

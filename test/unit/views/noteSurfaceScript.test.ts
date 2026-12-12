@@ -116,6 +116,15 @@ describe("note の面の画面", () => {
     expect(NOTE_SURFACE_BAR_HTML).toContain('id="notePvMirror"');
   });
 
+  test("キーの振り分けと画像の届き具合は、core の決まりと同じものを使う", () => {
+    // Shift+Enter をどの行でも止めるのは noteKeyRoute（core/noteLines.ts）の決まり
+    expect(NOTE_SURFACE_SOURCE).toContain("noteKeyRoute(event.key");
+    expect(NOTE_SURFACE_SOURCE).not.toMatch(/event\.shiftKey && key !== "Enter"/);
+    // 組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す
+    const passes = (NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE).match(/noteImageShown\s*\)/g) ?? [];
+    expect(passes.length).toBe(3);
+  });
+
   test("書く面には要素を足さない（画像・目次・カードは［貼り付け後］の面だけ）", () => {
     // 見た目の規則は #notepv の中に閉じる（書く面 #compose に当てない）
     for (const line of NOTE_SURFACE_CSS.split("\n")) {
