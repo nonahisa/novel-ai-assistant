@@ -681,7 +681,10 @@ const SURFACE_BODY = String.raw`
     if (key === "stop") {
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (!reviewLocked && !rlOn) note.textContent = "原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください";
+      // キーの書き方は Mac なら ⌘ の形へ（core/keyLabels.ts）
+      if (!reviewLocked && !rlOn) {
+        note.textContent = novelaiKeys("原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください");
+      }
       return;
     }
     if (reviewLocked || rlOn) return;
