@@ -87,11 +87,17 @@ interface Api {
     text: string,
     units: Array<{ kind: string; first: number; last: number }> | null
   ): Record<string, string>;
+  rlTermAt<T extends { start: number; end: number }>(
+    text: string,
+    forText: string | null,
+    spans: T[],
+    at: number | null
+  ): T | null;
 }
 
 const api = new Function(
   RIGHT_IME_LINE_SOURCE +
-    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross, rlTermUnits, rlTermClassMap };"
+    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross, rlTermUnits, rlTermClassMap, rlTermAt };"
 )() as Api;
 
 /** 原稿エディターの台本から、本物の返事の照合（sentHistory〜forgetSent）を切り出す */
@@ -658,5 +664,58 @@ describe("用語の色のクラスを付ける字（縦書きの1字の Highligh
     const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
     for (const key of Object.keys(map)) expect(html).toContain('<span data-i="' + key + '" ');
     expect(Object.keys(map)).toHaveLength(4);
+  });
+});
+
+/*
+  2026-12-12 夜 作者の報告「右クリックで資料が開かない」（設定「変換中の線」＝右）。右の入力欄では
+  用語の色は付くのに、右クリックの品書きの先頭に「設定資料を見る」が出なかった。品書きの用語を
+  引く道が、打つ面（textarea のカーソル）と組んで書く面（隠れた #compose の座標）にしか無かったため。
+  右の入力欄の字は data-i（本文の位置）を持つので、押した字の位置から引く。ここはその決め方
+*/
+describe("右の入力欄で押した字の用語（右クリックで設定資料が出ない。2026-12-12 夜）", () => {
+  const text = "朝、三門太志が駅に来た。";
+  const spans = [
+    { id: "char_001", start: 2, end: 6, kind: "character", name: "三門太志" },
+    { id: "loc_001", start: 7, end: 8, kind: "location", name: "駅" },
+  ];
+
+  it("名前の頭・間・終わりの字のどれを押しても、その用語を引く", () => {
+    for (const at of [2, 3, 4, 5]) expect(api.rlTermAt(text, text, spans, at)?.id).toBe("char_001");
+    expect(api.rlTermAt(text, text, spans, 7)?.id).toBe("loc_001");
+  });
+
+  it("用語でない字・用語の直後の字では引かない（端は含めない。隣の資料が開くと分かりにくい）", () => {
+    expect(api.rlTermAt(text, text, spans, 1)).toBeNull();
+    expect(api.rlTermAt(text, text, spans, 6)).toBeNull();
+    expect(api.rlTermAt(text, text, spans, 8)).toBeNull();
+  });
+
+  it("押した所が字でない（位置が無い）なら引かない", () => {
+    expect(api.rlTermAt(text, text, spans, null)).toBeNull();
+  });
+
+  it("欄の本文と用語の位置を数えた本文が違えば引かない（打った直後に別人の資料を開かない）", () => {
+    // 頭に1字打ったあと、用語の位置はまだ前の本文のもの。位置 2 は「、」から「朝」へずれている
+    const typed = "あ" + text;
+    expect(api.rlTermAt(typed, text, spans, 3)).toBeNull();
+    expect(api.rlTermAt(text, null, spans, 3)).toBeNull();
+  });
+
+  it("重なった用語は先に来たほうを引く（色の付け方 rlTermClassMap と同じ）", () => {
+    const overlapping = [
+      { id: "a", start: 2, end: 6, kind: "character" },
+      { id: "b", start: 2, end: 4, kind: "character" },
+    ];
+    expect(api.rlTermAt(text, text, overlapping, 3)?.id).toBe("a");
+  });
+
+  it("サロゲートペアの字は頭の位置（data-i）で引ける", () => {
+    const pair = "𠮷田が来た";
+    // 「𠮷」は2単位（位置 0〜2）、「田」は位置 2
+    const names = [{ id: "c", start: 0, end: 3, kind: "character" }];
+    expect(api.rlTermAt(pair, pair, names, 0)?.id).toBe("c");
+    expect(api.rlTermAt(pair, pair, names, 2)?.id).toBe("c");
+    expect(api.rlTermAt(pair, pair, names, 3)).toBeNull();
   });
 });

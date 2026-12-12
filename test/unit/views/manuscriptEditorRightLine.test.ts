@@ -38,6 +38,8 @@ interface Harness {
   highlights(): Record<string, Array<[number, number]>>;
   /** 描いた字のうち、用語の色のクラス（mark-種類）が付いた字：data-i → クラス */
   termClasses(): Record<string, string>;
+  /** 押された要素から、右の入力欄の用語を引く（右クリックの品書き・ホバーのチップが使う） */
+  termFromTarget(target: unknown): { id: string } | null;
 }
 
 /** 塊を作り物の画面の上で動かす */
@@ -86,6 +88,8 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
         return drawn;
       },
       getBoundingClientRect() { return { left: 0, top: 0, right: 100, bottom: 100 }; },
+      // 押された字が欄の中か（作り物の字は、欄の外を名乗る印 outside が無ければ中とする）
+      contains(node) { return !!node && node.outside !== true; },
       focus() { calls.push("rline.focus"); },
       scrollLeft: 0,
       scrollTop: 0,
@@ -188,6 +192,7 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
         }
         return out;
       },
+      termFromTarget(target) { return rlTermFromTarget(target); },
       termClasses() {
         const out = {};
         for (const span of element.querySelectorAll("[data-i]")) {
@@ -425,6 +430,42 @@ describe("右傍線の入力欄のつなぎ", () => {
     const start = code.indexOf("if (Array.isArray(message.terms)) {");
     const handler = code.slice(start, code.indexOf("}", code.indexOf("composeScheduleHighlight();", start)));
     expect(handler).toContain("rlScheduleHighlight();");
+  });
+
+  /*
+    2026-12-12 夜 作者の報告「右クリックで資料が開かない」（設定「変換中の線」＝右）。色は付くのに、
+    品書きの先頭に「設定資料を見る」が出なかった。右の入力欄にいる間は組んで書く面から出ているので
+    （composeOn が偽）、右クリックは打つ面の引き方（termFrom）へ行き、押された字（#rline の span）は
+    textarea でも .term でもないので null になっていた
+  */
+  it("右の入力欄の字（data-i）を押すと、その位置の用語を引く。欄にいないとき・字でない所では引かない", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    const spans = [{ id: "char_001", start: 0, end: 1, kind: "character" }];
+    const charAt = (i: number, outside = false) => {
+      const el = { dataset: { i: String(i) }, outside };
+      return { closest: (selector: string) => (selector === "[data-i]" ? el : null) };
+    };
+    h.deliverTerms("朝の駅", spans);
+    // 欄に入る前（打つ面・組んで書く面の引き方の番）
+    expect(h.termFromTarget(charAt(0))).toBeNull();
+    h.setSetting("right");
+    h.refresh();
+    expect(h.isOn()).toBe(true);
+    expect(h.termFromTarget(charAt(0))?.id).toBe("char_001");
+    expect(h.termFromTarget(charAt(1))).toBeNull();
+    // 字の無い所（欄そのもの・行の間）と、欄の外の字
+    expect(h.termFromTarget({ closest: () => null })).toBeNull();
+    expect(h.termFromTarget(charAt(0, true))).toBeNull();
+    expect(h.termFromTarget(null)).toBeNull();
+  });
+
+  it("右クリックの品書きは、右の入力欄にいる間は押された字から用語を引く", () => {
+    const start = code.indexOf('document.addEventListener("contextmenu"');
+    const handler = code.slice(start, code.indexOf("openMenu(", start));
+    expect(handler).toContain("rlOn");
+    expect(handler).toContain("rlTermFromTarget(event.target)");
+    // 右の入力欄の判定は、組んで書く面より先（入っている間 composeOn は偽だが、順を固定する）
+    expect(handler.indexOf("rlTermFromTarget")).toBeLessThan(handler.indexOf("composeTermAt"));
   });
 
   it("本文の便を受ける所：右の入力欄にいないときは今までどおり takeIncoming", () => {
