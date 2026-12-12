@@ -4,6 +4,12 @@ import {
   parseCollectedFile,
 } from "./collectedFile";
 import { episodePlotFileName } from "./resumeSheet";
+import { parseEpisodeFileName } from "./episodeParser";
+// `paths.ts` ではなく `pathText.ts` を使う。`paths.ts` は `vscode` を import して
+// おり、モバイル版（ソースを直に借りる）の型検査とブランチの外で落ちる。
+// 比べ方・名前の取り方は `paths.ts` が `export *` で流しているものと同じ
+import * as pathText from "./pathText";
+import type { EpisodeFile } from "../models/types";
 import {
   TIMESTAMPED_NAME_TRIES,
   timestampedFileNameCandidates,
@@ -474,4 +480,51 @@ export function chapterAtManuscriptLine(
   if (!episodes) return undefined;
   const order = starts[collectedEpisodeIndexAt(starts, line)].order;
   return episodes.find((episode) => episode.order === order)?.chapter ?? null;
+}
+
+/**
+ * その話の単話プロットが置かれる話数（設計書6.36.2）。
+ *
+ * **`createEpisodePlot` と同じ取り方**（合本なら最後の話数）。ずれると、
+ * 画面が「無い」と言っている話のプロットが実は在ることになる。
+ * 話数が読めない話（「プロローグ.txt」）は置き場の名前を作れないので null。
+ *
+ * `plotMode.ts` から移した（1.19.2）。あちらは作品の台帳まで引き込むので、
+ * モバイル版が借りられなかった。`plotMode.ts` からも再 export している。
+ */
+export function episodePlotChapterOf(
+  episode: Pick<EpisodeFile, "chapterStart" | "chapterEnd">
+): number | null {
+  return episode.chapterEnd ?? episode.chapterStart ?? null;
+}
+
+/**
+ * 原稿の、いまの話の話数（単話プロットの置き場を決める話数）。
+ *
+ * - **合本はカーソルの行の話**（`chapterAtManuscriptLine`。「次の話」と同じ決め方）
+ * - そうでなければ**走査の結果**から（`episodePlotChapterOf`。プロットモードの
+ *   一覧と同じ取り方——ずれると一覧の「プロット」と開く先が違う話になる）
+ * - 走査に無い原稿は、ファイル名から読む
+ *
+ * 読めなければ null（**推測で埋めない**）。
+ *
+ * `features/episodePlotNav.ts` から移した（1.19.2）。モバイル版が同じ決め方を
+ * 借りるため（写しを持つと、統合とモバイル版で開く単話プロットがずれる）。
+ * `vscode` に頼らないよう、必要な値は全部引数で受ける。
+ */
+export function manuscriptEpisodePlotChapter(
+  manuscriptPath: string,
+  rawText: string,
+  line: number,
+  episodes: readonly Pick<EpisodeFile, "filePath" | "chapterStart" | "chapterEnd">[]
+): number | null {
+  const inCollected = chapterAtManuscriptLine(rawText, line);
+  if (inCollected !== undefined) return inCollected;
+  const key = pathText.pathKeyForComparison(manuscriptPath);
+  const episode = episodes.find(
+    (entry) => pathText.pathKeyForComparison(entry.filePath) === key
+  );
+  if (episode) return episodePlotChapterOf(episode);
+  const parsed = parseEpisodeFileName(pathText.basename(manuscriptPath));
+  return parsed.chapterEnd ?? parsed.chapterStart ?? null;
 }

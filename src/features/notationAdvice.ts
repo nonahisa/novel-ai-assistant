@@ -205,20 +205,7 @@ export async function askNotationAdvice(
 }
 
 /**
- * 答えを、指摘の下に出す1行にする。
- *
- * **「揃えない」は言い方を変える。** 「『揃えない』に揃える」では意味が通らない。
- * **幅の組も言い方を変える**——「「全角」に揃える」では、「全角」という表記が
- * あるように読める。
- * 理由が読み取れなかったときも、答えそのものは出す（黙って消さない）。
+ * 答えを、指摘の下に出す1行にする。定義は `core/notationAdviceValidation.ts` に在る
+ * （モバイル版が借りるため core へ移した。1.19.2）。既存の import を壊さないよう、ここからも出す。
  */
-export function describeNotationAdvice(advice: NotationAdvice): string {
-  const head = advice.noUnify
-    ? "AIの答え：揃えないほうがよい"
-    : advice.width
-      ? `AIの答え：${advice.choice}に揃える`
-      : `AIの答え：「${advice.choice}」に揃える`;
-  return advice.reason
-    ? `${head}——${advice.reason}`
-    : `${head}（理由は返りませんでした）`;
-}
+export { describeNotationAdvice } from "../core/notationAdviceValidation";

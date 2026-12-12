@@ -14,7 +14,10 @@ import { episodeTitle, episodeUnit, formatChapterLabel } from "./episodeLabel";
 import type { WorkFormatKey } from "./workFormat";
 import { parseEpisodePlot } from "./episodePlotDoc";
 import { episodePlotChapterFromFileName, episodePlotFileName } from "./resumeSheet";
-import { EPISODE_PLOT_MOVING_PREFIX } from "./episodePlotOrder";
+import {
+  EPISODE_PLOT_MOVING_PREFIX,
+  episodePlotChapterOf,
+} from "./episodePlotOrder";
 import { episodeNumberFromHint } from "./locateEpisode";
 import {
   sumForeshadowCounts,
@@ -265,17 +268,11 @@ export function episodePlotChecksFor(
 }
 
 /**
- * その話の単話プロットが置かれる話数（設計書6.36.2）。
- *
- * **`createEpisodePlot` と同じ取り方**（合本なら最後の話数）。ずれると、
- * 画面が「無い」と言っている話のプロットが実は在ることになる。
- * 話数が読めない話（「プロローグ.txt」）は置き場の名前を作れないので null。
+ * その話の単話プロットが置かれる話数（設計書6.36.2）。定義は `episodePlotOrder.ts` に在る
+ * （モバイル版が台帳を引き込まずに借りられるよう、軽いほうへ移した。1.19.2）。
+ * 既存の import を壊さないよう、ここからも出す。
  */
-export function episodePlotChapterOf(
-  episode: Pick<EpisodeFile, "chapterStart" | "chapterEnd">
-): number | null {
-  return episode.chapterEnd ?? episode.chapterStart ?? null;
-}
+export { episodePlotChapterOf } from "./episodePlotOrder";
 
 export interface PlotEpisodeRowsInput {
   /** 走査（`scanWork`）が返した並びのまま渡す。**ここで並べ替えない** */
