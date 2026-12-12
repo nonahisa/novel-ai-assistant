@@ -100,6 +100,8 @@ vi.mock("../../../src/features/sceneMemoPanel", () => ({
 
 import * as vscode from "vscode";
 import { ProposalPanel, type ProposalViewItem } from "../../../src/features/proposalPanel";
+import type { TypoCheckIssue } from "../../../src/features/checkTypos";
+import { validateTypoIssues } from "../../../src/core/typoCheckValidation";
 import { buildNotationIssue } from "../../../src/features/checkNotation";
 import { renameIssuesOf } from "../../../src/features/nameRename";
 import { buildMisreadFindings, type MisreadFinding } from "../../../src/core/readingMisread";
@@ -110,6 +112,9 @@ import {
   undoFindingFromMemo,
 } from "../../../src/features/primeFindings";
 import { findingHeadline } from "../../../src/core/sceneMemoRows";
+import { visibleFindings } from "../../../src/core/findingPanelState";
+import { applyFindingToText } from "../../../src/core/findingApply";
+import { locateFindingsCarrying, sessionLineEdits } from "../../../src/core/lineEditJournal";
 import { FindingStore } from "../../../src/features/findingStore";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -151,7 +156,7 @@ function itemsOf(panel: ProposalPanel): ProposalViewItem[] {
 
 async function press(
   panel: ProposalPanel,
-  type: "apply" | "undo" | "applyAll",
+  type: "apply" | "undo" | "applyAll" | "dismiss",
   id?: string
 ): Promise<void> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -260,14 +265,10 @@ describe.each(cases)("$name：同じ語が1行に3つ", ({ category, body, issue
     for (const row of rows) await press(panel, "apply", row.id);
     await press(panel, "undo", rows[1].id);
     expect(text).toBe(swapped([0, 2]));
-    /*
-      間に別の直しが入った行では、戻したものをもう一度当てるのは断る（控えの上で自分の直しと
-      重なったまま、行が元の形へ戻らない。欄の無い指摘でも前から同じ）。別の所へは当てない
-    */
+    // 間に別の直しが入っていても、戻したときに指す所を決め直すので、もう一度当てられる
     await press(panel, "apply", rows[1].id);
-    expect(rows[1].status).toBe("failed");
-    expect(rows[1].statusDetail).toContain("位置を特定できませんでした");
-    expect(text).toBe(swapped([0, 2]));
+    expect(rows[1].status).toBe("applied");
+    expect(text).toBe(swapped([0, 1, 2]));
   });
 
   test("3つめを当てたあとに1つめを当てても、3つめの［戻す］は3つめだけを戻す", async () => {
@@ -369,20 +370,67 @@ describe("置き場（findings.jsonl）を通したあとの［直す］", () =>
   });
 });
 
+/** 画面へ送った行（提案パネルの WebView が受け取る形） */
+async function shown(panel: ProposalPanel): Promise<ProposalViewItem[]> {
+  const sent: Array<{ items?: ProposalViewItem[] }> = [];
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  const view = { ...fakeView(), webview: { ...fakeView().webview, postMessage: (m: any) => (sent.push(m), Promise.resolve(true)) } };
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  panel.resolveWebviewView(view as any);
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  (panel as any).postItems();
+  return sent.filter((message) => Array.isArray(message.items)).at(-1)?.items ?? [];
+}
+
+describe("AIの指摘で、直す語が文に2つ以上ある", () => {
+  const BODY = "わたしわ行く。\n次の行。\n";
+  const REASON = "直す字がこの文に2つ以上あり、どれか決められません。本文を自分で直してください。";
+  const issue = (): TypoCheckIssue => ({
+    ...validateTypoIssues(
+      { issues: [{ line: 1, original: "わたしわ行く。", target: "わ", suggestion: "は", reason: "助詞の誤り", confidence: "high" }] },
+      { filePath: FILE_PATH, index: 0, text: BODY, startLine: 0, chapterStart: 3, chapterEnd: 3, hash: "h1" },
+      []
+    ).accepted[0],
+    filePath: FILE_PATH,
+    chunkHash: "h1",
+  });
+
+  test("検知した直後も、開き直したあとも、直し方の読める形で並び、［適用］［直す］は理由を出して断る", async () => {
+    text = BODY;
+    const panel = newPanel();
+    panel.showResults(work, [issue()]);
+    const [row] = await shown(panel);
+    expect(row).toMatchObject({ target: "わ", suggestion: "は", reason: "助詞の誤り" });
+    expect(row.recheckNote).toBe(REASON);
+    await press(panel, "apply", row.id);
+    expect(itemsOf(panel)[0]).toMatchObject({ status: "failed", statusDetail: REASON });
+    await settle();
+
+    const reopened = newPanel();
+    await primeSavedFindings(work, reopened);
+    const [saved] = await shown(reopened);
+    expect(saved).toMatchObject({ target: "わ", suggestion: "は", recheckNote: REASON });
+    const [finding] = await new FindingStore(work).load();
+    expect(await applyFindingFromMemo(work, reopened, { ...finding, line: 1 })).toEqual({ ok: false, reason: REASON });
+    expect(text).toBe(BODY);
+  });
+
+  test("まとめて適用は掴まない。手で直せば灰色の「直した」になる", async () => {
+    text = BODY;
+    const panel = newPanel();
+    panel.showResults(work, [issue()]);
+    await press(panel, "applyAll");
+    expect(itemsOf(panel)[0].status).toBe("pending");
+    expect(text).toBe(BODY);
+
+    text = BODY.replace("わたしわ", "わたしは");
+    await panel.noteManuscriptEdited(work);
+    expect(itemsOf(panel)[0].status).toBe("resolved");
+  });
+});
+
 describe("行を手で直したあと・どの指摘かの見分け・古い記録", () => {
   const { body } = cases[1];
-
-  /** 画面へ送った行（提案パネルの WebView が受け取る形） */
-  async function shown(panel: ProposalPanel): Promise<ProposalViewItem[]> {
-    const sent: Array<{ items?: ProposalViewItem[] }> = [];
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const view = { ...fakeView(), webview: { ...fakeView().webview, postMessage: (m: any) => (sent.push(m), Promise.resolve(true)) } };
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    panel.resolveWebviewView(view as any);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (panel as any).postItems();
-    return sent.filter((message) => Array.isArray(message.items)).at(-1)?.items ?? [];
-  }
 
   test("行を1字直しても、直す語が残っていれば灰色の「直した」にせず、検知し直すよう添える。全部無くなれば灰色", async () => {
     text = body;
@@ -413,6 +461,27 @@ describe("行を手で直したあと・どの指摘かの見分け・古い記�
     expect(third.status).toBe("pending");
     await press(panel, "apply", third.id);
     expect(text).toBe(cases[1].swapped([2]));
+  });
+
+  test.each([0, 1])("%i 番目（位置の欄の付かない指摘）も、ほかの語を手で直したあとは、次の語へ当てない", async (at) => {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, notationIssues(body), NOTATION);
+    await settle();
+    const row = itemsOf(panel)[at];
+    const edited = body.replace("よい、よい、よい", "素敵、よい、よい");
+    text = edited;
+    await panel.noteManuscriptEdited(work);
+    expect((await shown(panel)).find((item) => item.id === row.id)?.recheckNote).toContain("もう一度検知してください");
+    await press(panel, "apply", row.id);
+    expect(row.status).toBe("failed");
+    expect(text).toBe(edited);
+
+    // 開き直して、置き場から読んだ行でも同じ
+    const findings = await new FindingStore(work).load();
+    const outcome = await applyFindingFromMemo(work, newPanel(), { ...findings[at], line: 1 });
+    expect(outcome.ok).toBe(false);
+    expect(text).toBe(edited);
   });
 
   test("同じ見た目の指摘に「この行の何番目か」を添える。保存される理由の文は変えない", async () => {
@@ -456,5 +525,191 @@ describe("行を手で直したあと・どの指摘かの見分け・古い記�
     await primeSavedFindings(work, reopened);
     const changed = (await shown(reopened)).find((item) => item.findingId === "new3");
     expect(changed?.recheckNote).toContain("もう一度検知してください");
+  });
+});
+
+describe("当てたあとに検知し直す", () => {
+  const detect = (panel: ProposalPanel): void => {
+    // 全部揃えたあとは、揺れが無いので何も届かない
+    panel.showResults(work, text.includes("よい") ? notationIssues(text) : [], NOTATION);
+  };
+  const pendingOf = (panel: ProposalPanel) =>
+    itemsOf(panel).filter((item) => item.status === "pending" || item.status === "failed");
+
+  /** 行の中に残っている「よい」の数 */
+  const left = (): number => text.split("\n")[0].split("よい").length - 1;
+
+  test.each([2, 3, 4])("%iつ並ぶ行：どれを当ててから検知し直しても、残りが1件ずつ並び、全部当てられる", async (count) => {
+    const problems: string[] = [];
+    for (let picked = 1; picked < 1 << count; picked++) {
+      files.clear();
+      text = `${Array(count).fill("よい").join("、")}\n良い朝だ。\n`;
+      const panel = newPanel();
+      detect(panel);
+      const rows = [...itemsOf(panel)];
+      for (let at = 0; at < count; at++) if (picked & (1 << at)) await press(panel, "apply", rows[at].id);
+      await settle();
+      const name = `${count}つのうち${picked.toString(2)}`;
+      detect(panel);
+      await settle();
+      if (pendingOf(panel).length !== left()) {
+        problems.push(`${name}：残り${left()}に対して${pendingOf(panel).length}件`);
+      }
+      // 校正・メモパネル（置き場から読む側）でも同じ数
+      const reopened = newPanel();
+      await primeSavedFindings(work, reopened);
+      if (itemsOf(reopened).length !== left()) {
+        problems.push(`${name}：置き場からは残り${left()}に対して${itemsOf(reopened).length}件`);
+      }
+      const ids = itemsOf(panel).map((item) => item.id);
+      if (new Set(ids).size !== ids.length) problems.push(`${name}：画面の番号が重なった`);
+      for (const row of pendingOf(panel)) await press(panel, "apply", row.id);
+      if (left() !== 0) {
+        const why = itemsOf(panel).map((item) => item.statusDetail ?? item.status).join("・");
+        problems.push(`${name}：当てきれず「${text.split("\n")[0]}」（${why}）`);
+      }
+    }
+    expect(problems.length, problems.slice(0, 4).join(" ／ ")).toBe(0);
+  });
+
+  test("当て損ねた行は、検知し直した新しい指摘に替わる（古い理由のまま残らない）", async () => {
+    text = "よい、よい\n良い朝だ。\n";
+    const panel = newPanel();
+    detect(panel);
+    text = "よい、よいね\n良い朝だ。\n";
+    await press(panel, "apply", itemsOf(panel)[0].id);
+    expect(itemsOf(panel)[0].status).toBe("failed");
+    detect(panel);
+    expect(itemsOf(panel).map((item) => item.status)).toEqual(["pending", "pending"]);
+    await press(panel, "apply", itemsOf(panel)[0].id);
+    expect(text).toBe("良い、よいね\n良い朝だ。\n");
+  });
+
+  test("見送った行と同じ番号で、別の語の指摘が届いても落とさない。見送ったほうは戻さない", async () => {
+    const both = "アリアとボブ";
+    text = `${both}\n`;
+    const mapping = [
+      { from: "アリア", to: "ミナ", kind: "full" as const, enabled: true },
+      { from: "ボブ", to: "ロブ", kind: "full" as const, enabled: true },
+    ];
+    const panel = newPanel();
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, mapping), RENAME);
+    await press(panel, "dismiss", itemsOf(panel)[0].id);
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, [mapping[1]]), RENAME);
+    expect(itemsOf(panel).filter((item) => item.status === "pending").map((item) => item.target)).toEqual(["ボブ"]);
+    expect(itemsOf(panel).filter((item) => item.status === "dismissed").map((item) => item.target)).toEqual(["アリア"]);
+    // 見送ったものがそのまま届いても、未処理へは戻さない
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, [mapping[0]]), RENAME);
+    expect(itemsOf(panel).filter((item) => item.target === "アリア").map((item) => item.status)).toEqual(["dismissed"]);
+  });
+
+  test("校正・メモパネルの［直す］で1つめを当て、検知し直して2つめを［直す］［戻す］しても、狙った所だけに効く", async () => {
+    text = "よい、よい\n良い朝だ。\n";
+    const panel = newPanel();
+    detect(panel);
+    await settle();
+    const load = async () =>
+      visibleFindings(await new FindingStore(work).load(), 3)
+        .map((finding) => ({ ...finding, line: finding.hintLine }));
+    await applyFindingFromMemo(work, panel, (await load())[0]);
+    expect(text).toBe("良い、よい\n良い朝だ。\n");
+    detect(panel);
+    await settle();
+    const [fresh, ...rest] = await load();
+    expect(rest).toEqual([]);
+    expect(await applyFindingFromMemo(work, panel, fresh)).toMatchObject({ ok: true });
+    expect(text).toBe("良い、良い\n良い朝だ。\n");
+    expect(await undoFindingFromMemo(work, panel, fresh)).toMatchObject({ ok: true });
+    expect(text).toBe("良い、よい\n良い朝だ。\n");
+  });
+});
+
+describe("同じ番号の行が提案パネルに2つあるときの、校正・メモパネルの［直す］［戻す］", () => {
+  /** 校正・メモパネルが並べる形（置き場を読み、いまの本文で位置を決める） */
+  async function memoList() {
+    const findings = visibleFindings(await new FindingStore(work).load(), 3);
+    return locateFindingsCarrying(
+      findings,
+      new Map(findings.map((finding) => [finding.file, text])),
+      sessionLineEdits,
+      () => FILE_PATH
+    );
+  }
+
+  test.each([2, 3, 4])("%iつ並ぶ行：当てる→検知し直す→戻す、のあとも、並んでいる指摘の指す所だけが替わり、そこだけが戻る", async (count) => {
+    const problems: string[] = [];
+    let tried = 0;
+    let done = 0;
+    for (const between of ["。", "、", "と", "。ああ、"]) {
+      for (let first = 0; first < count; first++) {
+        for (let pick = 0; pick < count; pick++) {
+          files.clear();
+          text = `${Array(count).fill("よい").join(between)}${between}\n良い朝だ。\n`;
+          const panel = newPanel();
+          const detect = async () => {
+            panel.showResults(work, notationIssues(text), NOTATION);
+            for (let round = 0; round < 30; round++) await new Promise((resolve) => setImmediate(resolve));
+          };
+          await detect();
+          const row = itemsOf(panel)[first];
+          await press(panel, "apply", row.id);
+          await detect();
+          await press(panel, "undo", row.id);
+          const finding = (await memoList())[pick];
+          if (!finding) continue;
+          const before = text;
+          const aimed = applyFindingToText(text, finding);
+          const expected = aimed.kind === "applied" ? aimed.text : before;
+          tried += 1;
+          const name = `「${between}」${first + 1}つめを当てて戻し、${pick + 1}件めを直す`;
+          const outcome = await applyFindingFromMemo(work, panel, finding);
+          if (text !== (outcome.ok ? expected : before)) problems.push(`${name}：「${text.split("\n")[0]}」`);
+          if (!outcome.ok) {
+            if (!outcome.reason) problems.push(`${name}：理由なし`);
+            continue;
+          }
+          done += 1;
+          await undoFindingFromMemo(work, panel, finding);
+          if (text !== before) problems.push(`${name}→戻す：「${text.split("\n")[0]}」`);
+        }
+      }
+    }
+    expect(problems.length, `${tried}とおり中${problems.length}（当たった${done}）：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
+    expect(done).toBe(tried);
+  });
+});
+
+describe("当てたあとに手で直した行の［戻す］", () => {
+  async function applied(body: string): Promise<{ panel: ProposalPanel; row: ProposalViewItem }> {
+    text = body;
+    const panel = newPanel();
+    panel.showResults(work, notationIssues(body), NOTATION);
+    const row = itemsOf(panel)[0];
+    await press(panel, "apply", row.id);
+    return { panel, row };
+  }
+
+  test("当てた語を作者が消していたら、隣の同じ語を戻さない", async () => {
+    const { panel, row } = await applied("よい朝。良い夜。\n良い朝だ。\n");
+    expect(text).toBe("良い朝。良い夜。\n良い朝だ。\n");
+    text = "良い夜。\n良い朝だ。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("良い夜。\n良い朝だ。\n");
+    expect(row.status).toBe("applied");
+    expect(row.statusDetail).toContain("戻せませんでした");
+  });
+
+  test("上に行が足されて別の行が来ていたら、その行の同じ語を戻さない", async () => {
+    const { panel, row } = await applied("よい朝。\n良い夜。\n");
+    text = "良い夢。\n良い朝。\n良い夜。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("良い夢。\n良い朝。\n良い夜。\n");
+  });
+
+  test("行のほかの所を直しただけなら戻せる。同じ行のほかの指摘を当てたあとでも", async () => {
+    const { panel, row } = await applied("よい朝。よい昼。\n良い朝だ。\n");
+    text = "とても良い朝。よい昼。\n良い朝だ。\n";
+    await press(panel, "undo", row.id);
+    expect(text).toBe("とてもよい朝。よい昼。\n良い朝だ。\n");
   });
 });

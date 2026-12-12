@@ -228,6 +228,8 @@ interface Harness {
   text(): string;
   note(): string;
   setText(text: string): void;
+  /** 待つ間に作者が選び直した */
+  select(start: number, end: number): void;
 }
 
 function harness(options: {
@@ -350,6 +352,9 @@ function harness(options: {
     setText: (text) => {
       env.text = text;
     },
+    select: (start, end) => {
+      env.sel = { start, end };
+    },
   };
 }
 
@@ -467,6 +472,15 @@ for (const composeOn of [false, true]) {
       expect(h.text()).toBe("あ貼る字う");
       expect(edits(h)).toEqual(["あ貼る字う"]);
       expect(h.commands).toEqual(["insertText"]);
+    });
+
+    it("待つ間に続きを打って別の語を選んでいても、その語を貼る字に替えない（選びの後ろへ入れる）", () => {
+      const h = harness({ composeOn, text: "届いた。灯台の階段", start: 0, end: 0 });
+      h.menuPaste();
+      h.setText("届いた。灯台の階段だ");
+      h.select(4, 6);
+      h.takeClipboardText({ type: "clipboardText", text: "貼る字" });
+      expect(h.text()).toBe("届いた。灯台貼る字の階段だ");
     });
 
     it("クリップボードが空なら、本文を変えずに知らせる", () => {

@@ -155,6 +155,8 @@ function adviceLine(accepted: AcceptedIjiDokun): string {
 export interface IjiDokunFinding {
   line: number;
   original: string;
+  /** 検知したときの行（同じ語が行に2つ以上あるときだけ） */
+  lineAtDetection?: string;
   target: string;
   suggestion: string;
   reason: string;
@@ -178,6 +180,9 @@ export function ijiDokunFindingOf(accepted: AcceptedIjiDokun): IjiDokunFinding {
     ijiDokun: { groupId: accepted.candidate.groupId, kanji: accepted.candidate.kanji },
     line: accepted.candidate.line,
     original: accepted.candidate.original,
+    ...(accepted.candidate.lineAtDetection === undefined
+      ? {}
+      : { lineAtDetection: accepted.candidate.lineAtDetection }),
     target: accepted.candidate.target,
     suggestion: suggestionOf(accepted),
     reason: IJI_DOKUN_CATEGORY,

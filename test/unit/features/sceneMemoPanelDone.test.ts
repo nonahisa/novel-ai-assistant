@@ -282,3 +282,17 @@ test("消せなかった［済み］では帯を出さない", async () => {
   expect(banner()).toBeNull();
   expect(warnings.join("")).toContain("このメモを消しませんでした");
 });
+
+test("［済み］の2度押しで、次の行にある同じ文の付箋まで消さない", async () => {
+  disk.text = "三の一行目。\n// 三のメモ\n// 三のメモ\n三の三行目。\n";
+  await open();
+  const press = { type: "done", filePath: FILE_PATH, line: 2, raw: "// 三のメモ" };
+  receive?.(press);
+  receive?.(press);
+  await settle();
+  expect(disk.text).toBe("三の一行目。\n// 三のメモ\n三の三行目。\n");
+  // 読み直したあとなら、残った付箋も同じ行・同じ文で消せる
+  receive?.(press);
+  await settle();
+  expect(disk.text).toBe("三の一行目。\n三の三行目。\n");
+});

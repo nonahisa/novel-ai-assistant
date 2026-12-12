@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import * as paths from "../core/paths";
@@ -912,7 +913,7 @@ class PlotModePanel {
   private isDirtyDocument(filePath: string): boolean {
     return vscode.workspace.textDocuments.some(
       (document) =>
-        document.isDirty && paths.isSamePath(paths.fromUri(document.uri), filePath)
+        paths.isSamePath(paths.fromUri(document.uri), filePath) && hasUnsavedEdits(document)
     );
   }
 

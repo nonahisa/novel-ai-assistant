@@ -1,4 +1,5 @@
 // ログの書き先：作品ごと（`useLogFile`）。作品をまたぐ知らせは保管庫のログ
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
@@ -762,7 +763,7 @@ async function namesInWorkFolder(work: WorkEntry, dir: string): Promise<string[]
 
 function unsavedCountInside(root: string): number {
   return vscode.workspace.textDocuments.filter(
-    (document) => document.isDirty && path.isPathInside(root, path.fromUri(document.uri))
+    (document) => path.isPathInside(root, path.fromUri(document.uri)) && hasUnsavedEdits(document)
   ).length;
 }
 

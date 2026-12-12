@@ -4,9 +4,12 @@ import { readTextFile } from "../core/textFile";
 import { logFailure, useLogFile } from "../core/logger";
 import {
   buildFinding,
+  findingFileKey,
   findingIdOf,
   type FindingDraft,
 } from "../core/findingSource";
+import type { StoredLineEdit } from "../core/findingEdits";
+import * as path from "../core/paths";
 import { FindingStore } from "./findingStore";
 
 /**
@@ -62,7 +65,9 @@ export async function recordFindings(
       if (finding) findings.push(finding);
     }
     const store = new FindingStore(work);
+    const before = await store.load();
     await store.record(findings);
+    await store.reopenApplied(before, findings);
     // 事実の照合：登録済みの食い違いは検知の側で落ちているので、ここへ来たものは
     // 登録していない。前の［これは意図的］の判断で隠れないようにする（設計書6.88.8）
     await store.reopenIntentional(
@@ -100,7 +105,9 @@ export async function recordFindingDecision(
    * 前の決まりで書かれた行と噛み合わず、**採った・退けたがどこにも
    * 効かなくなる**——しかも画面では静かに元へ戻るだけで、気づけない。
    */
-  findingId?: string
+  findingId?: string,
+  /** 当てた書き換えを控えたか（`recordLineEdit` の答え。`FindingDecision.edited`） */
+  edited = false
 ): Promise<void> {
   try {
     await new FindingStore(work).decide([
@@ -109,10 +116,40 @@ export async function recordFindingDecision(
         time: new Date().toISOString(),
         status,
         note,
+        ...(edited ? { edited: true as const } : {}),
       },
     ]);
   } catch (error) {
     noteFailure(work, "指摘の判断の記録に失敗", error);
+  }
+}
+
+/**
+ * 製品が本文の1行を書き換えたことを、置き場に控える（設計書6.8.9）。起こし直したあとも、
+ * 同じ行の残りの指摘が当たり、［戻す］が隣の語を戻さないように。
+ *
+ * **本文への書き込みが通ったあとに呼ぶ。** 控えられなくても、次に開いたときに今までどおり
+ * 断るだけなので、適用は止めない
+ *
+ * @param filePath 書き換えた本文（絶対の道）
+ * @returns 控えを足したか
+ */
+export async function recordLineEdit(
+  work: WorkEntry,
+  filePath: string,
+  change: Omit<StoredLineEdit, "file" | "isSameFile" | "time">
+): Promise<boolean> {
+  try {
+    const file = findingFileKey(work.folderPath, filePath);
+    return await new FindingStore(work).noteLineEdit({
+      ...change,
+      file,
+      time: new Date().toISOString(),
+      isSameFile: (other) => path.isSamePath(findingFileKey(work.folderPath, other), file),
+    });
+  } catch (error) {
+    noteFailure(work, "書き換えた行の控えに失敗", error);
+    return false;
   }
 }
 

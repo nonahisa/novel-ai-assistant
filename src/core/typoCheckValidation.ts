@@ -6,6 +6,7 @@ import { lineHoldingQuote } from "./relocateQuote";
 import { isPlaceholderText } from "./placeholderText";
 import { onlyModernization } from "./historicalOrthography";
 import { isKeptWord, type KeepWord } from "../models/keepWord";
+import { aimIsAmbiguous } from "../models/targetOffset";
 import {
   INTERNAL_EMPHASIS_SOURCE,
   INTERNAL_RUBY_SOURCE,
@@ -76,9 +77,11 @@ export interface AcceptedTypoIssue {
   target: string;
   /**
    * 原文の中で直す語が始まる位置。無ければ最初に出る語（`models/targetOffset.ts`）。
-   * 表記ゆれと名前の付け替えだけが付ける（AIの指摘には無い）
+   * AIの指摘には `-1`（どの語か決められない。並べるが当てない）だけが付く（`aimIsAmbiguous`）
    */
   targetOffset?: number;
+  /** 検知したときの行（コードが窓を組む指摘で、同じ語が行に2つ以上あるときだけ） */
+  lineAtDetection?: string;
   suggestion: string;
   reason: string;
   confidence: "high" | "medium" | "low";
@@ -660,6 +663,9 @@ export function validateTypoIssues(
       line: issue.line,
       original,
       target,
+      // 「わたしわ行く。」の「わ→は」は、どちらの「わ」か分からない。直す提案としては出し、
+      // ［適用］だけを断る（最初の語へ倒すと「はたしわ」になる）
+      ...(aimIsAmbiguous({ original, target, suggestion }, [lineText]) ? { targetOffset: -1 } : {}),
       suggestion,
       // **範囲を広げたこと・前後の文を外したことを作者に見せる。**
       // 黙って直すと、画面の「対象」「修正案」がAIの言い分と違っている

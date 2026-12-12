@@ -297,7 +297,6 @@ async function moveToDone(
 function dirtyBodyDocuments(work: WorkEntry): vscode.TextDocument[] {
   return vscode.workspace.textDocuments.filter(
     (document) =>
-      document.isDirty &&
       path.isPathInside(work.folderPath, path.fromUri(document.uri)) &&
       hasUnsavedChanges(path.fromUri(document.uri))
   );

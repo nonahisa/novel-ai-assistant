@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import {
   describeCurrentFont,
@@ -1037,7 +1038,7 @@ export function closeRenamedManuscript(from: string): void {
 
   const dirty = vscode.workspace.textDocuments.some(
     (document) =>
-      document.isDirty && manuscriptLedgerKey(document.uri) === manuscriptLedgerKey(from)
+      manuscriptLedgerKey(document.uri) === manuscriptLedgerKey(from) && hasUnsavedEdits(document)
   );
   if (dirty) {
     logForFile(
@@ -4671,7 +4672,7 @@ export class ManuscriptEditorProvider
    * 打ちかけ（未保存）の文書は VS Code が読み直さない決まりなので見ない。
    */
   private async verifyReloaded(document: vscode.TextDocument): Promise<void> {
-    if (document.isClosed || document.isDirty) return;
+    if (document.isClosed || hasUnsavedEdits(document)) return;
     let disk: string;
     try {
       disk = (await readTextFile(fromUri(document.uri))).text;
@@ -5103,7 +5104,7 @@ export class ManuscriptEditorProvider
       無くなったファイルを指したままになる）。操作メニューからのMD化も
       同じ手順を踏んでいる（`saveDirtyDocumentsBeforeExtraction`）。
     */
-    if (document.isDirty && !(await document.save())) {
+    if (hasUnsavedEdits(document) && !(await document.save())) {
       void vscode.window.showWarningMessage(
         "保存できなかったため、.md にしませんでした。" +
           "保存してから、詳細メニューの「本文 .md 化」でお試しください。"

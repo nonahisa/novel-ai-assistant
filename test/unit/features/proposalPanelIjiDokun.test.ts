@@ -30,6 +30,6 @@ describe("異字同訓の分類", () => {
       "utf8"
     );
     expect(source).toContain('this.category !== "異字同訓"');
-    expect(source).toContain('if (this.category === "異字同訓") {');
+    expect(source).toContain('if (scope.category === "異字同訓") {');
   });
 });

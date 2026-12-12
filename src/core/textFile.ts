@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";
 import * as path from "./paths";
@@ -440,7 +441,7 @@ export function hasUnsavedChanges(filePath: string): boolean {
   const doc = vscode.workspace.textDocuments.find(
     (d) => sameFilePath(fromUri(d.uri), filePath)
   );
-  return doc?.isDirty ?? false;
+  return doc !== undefined && hasUnsavedEdits(doc);
 }
 
 /**

@@ -1,4 +1,4 @@
-import { targetOffsetIn, type TargetInOriginal } from "../models/targetOffset";
+import { aimIsAmbiguous, targetOffsetIn, type TargetInOriginal } from "../models/targetOffset";
 import { checkKanaSwaps } from "./kanaSwapCheck";
 import { notationModeFor } from "./manuscriptRender";
 import { misreadTargetOf } from "./readingMisread";
@@ -24,7 +24,7 @@ import { checkWritingStyle } from "./writingStyleCheck";
  * 2か所以上ある。ほとんどの指摘はここで終わる。
  */
 
-/** コードが窓を組む指摘だけの話。AIの指摘は、AIの渡した原文のまま（ここでは見ない） */
+/** コードが窓を組む指摘だけの話。AIの指摘は、AIの渡した原文のまま（`isAiFinding`） */
 type WindowKind = "word" | "style" | "kana" | "misread";
 
 const TYPO_LABEL = "誤字脱字";
@@ -46,6 +46,14 @@ function windowKindsOf(label: string, note: string): readonly WindowKind[] {
   return note.trim() === TYPO_LABEL ? ["style", "kana"] : [];
 }
 
+/**
+ * AIが原文と直す語を返した指摘か。**「コードが窓を組む分類でない」とは同じでない**——異字同訓と
+ * 編集者の手書きは、直す語が原文の最初に来る形をコードが作ってある（断ってはいけない）。
+ */
+export function isAiFinding(label: string, note: string): boolean {
+  return (label === TYPO_LABEL || label === "推敲") && windowKindsOf(label, note).length === 0;
+}
+
 export interface WindowedRecord extends TargetInOriginal {
   suggestion: string;
   label: string;
@@ -60,9 +68,14 @@ export interface WindowedRecord extends TargetInOriginal {
  *   提案が届いたときの行の文）。どれか1つで同じ記録ができればよい
  */
 export function pointsAtFirstTarget(record: WindowedRecord, lines: readonly string[]): boolean {
-  if (record.targetOffset !== undefined) return true;
+  // 検知したときの行を持つ記録は新しい形。行が違えば当てる側が断る
+  if (record.targetOffset !== undefined || record.lineAtDetection !== undefined) return true;
+  if (record.suggestion === "") return true;
   const kinds = windowKindsOf(record.label, record.note);
-  if (kinds.length === 0 || record.suggestion === "") return true;
+  if (kinds.length === 0) {
+    // 1.17.2 までの記録とまだ届いていない古い提案にも効くよう、検算のときだけでなくここでも見る
+    return !isAiFinding(record.label, record.note) || !aimIsAmbiguous(record, lines);
+  }
   const inOriginal = targetOffsetIn(record);
   if (inOriginal === -1) return true; // 当てる側が「直す語が無い」で断る
   const holding = [...new Set(lines)].filter((line) => line.includes(record.original));

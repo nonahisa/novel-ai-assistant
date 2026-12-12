@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";
 import * as path from "./paths";
@@ -171,9 +172,9 @@ export class CharacterStore {
     return vscode.workspace.textDocuments
       .filter((document) => {
         const filePath = fromUri(document.uri);
-        return document.isDirty &&
-          path.extname(filePath).toLowerCase() === ".json" &&
-          path.isPathInside(characterDir, filePath);
+        return path.extname(filePath).toLowerCase() === ".json" &&
+          path.isPathInside(characterDir, filePath) &&
+          hasUnsavedEdits(document);
       })
       .map((document) => fromUri(document.uri));
   }

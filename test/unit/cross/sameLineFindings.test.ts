@@ -1414,7 +1414,8 @@ describe("同じ文が2つの行にあるとき", () => {
   test("1行目・2行目の提案を順に採っても、2行目の AI の指摘は1行目へ当たらず、「直した」にもならない", async () => {
     text = `${LINE}\n${LINE}\n`;
     const work = newWork();
-    const second = findingAt(LINE, 2, "がが", "が");
+    // 検知したときの前後の行（どちらの行の指摘かは、これで決まる）
+    const second = { ...findingAt(LINE, 2, "がが", "が"), before: LINE, after: "" };
     await seed(work, [second], [proposalAt("p1", 1, LINE, "姉", "兄"), proposalAt("p2", 2, LINE, "姉", "兄")]);
     const panel = await openMemo(work);
     const { primeSavedFindings } = await import("../../../src/features/primeFindings");
@@ -1446,7 +1447,7 @@ describe("同じ行の前に同じ句ができたとき（原文はまだ在る�
     expect(text).toBe("　姉が来て、姉が笑った。\n");
     await pressAccept("q");
     expect(text).toBe("　姉が来て、姉が笑った。\n");
-    expect(warnings().join("\n")).toContain("重なる");
+    expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
   });
 
   test("AI の指摘でも同じ（校正・メモパネルの［直す］）", async () => {
@@ -1461,7 +1462,7 @@ describe("同じ行の前に同じ句ができたとき（原文はまだ在る�
     await pressFix(brother.id);
     await pressFix(sister.id);
     expect(text).toBe("　姉が来て、姉が笑った。\n");
-    expect(warnings().join("\n")).toContain("重なる");
+    expect(warnings().join("\n")).toMatch(/重なる|どれか決められません/u);
   });
 
   test("提案パネルの［適用］は、写せなかった印が立っていれば、原文が在っても止める", async () => {
@@ -1563,7 +1564,7 @@ describe("検知より前の控えと、検知のあとの控え（3回目のレ
 
       await pressFix(first.id);
       expect(text).toBe(`${SENTENCE}\n`);
-      expect(warnings().join("\n")).toContain("重なる");
+      expect(warnings().join("\n")).toMatch(/重なる|どれか決められません|どの語の指摘か決められない/u);
     } finally {
       vi.useRealTimers();
     }

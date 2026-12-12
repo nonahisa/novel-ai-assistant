@@ -13,6 +13,7 @@ import { episodeBodySources } from "./episodeChunks";
 import { blankMemoLines } from "./sceneMemo";
 import type { MemoMarkers } from "./memoMarkers";
 import { isFixedIjiDokun, type IjiDokunChoice } from "../models/ijiDokunChoice";
+import { detectionLineOf } from "../models/targetOffset";
 
 /**
  * 異字同訓の1段目（機械。設計書6.9.4）。本文から、表の字が送り仮名つきで
@@ -53,6 +54,8 @@ export interface IjiDokunCandidate {
    * （`core/findingApply.ts`）。**どちらも1つ目がこの位置になる長さ**にしてある
    */
   original: string;
+  /** 検知したときの行（同じ語が行に2つ以上あるときだけ。`models/targetOffset.ts`） */
+  lineAtDetection?: string;
 }
 
 const NOTATION_SOURCES = [
@@ -336,6 +339,14 @@ export function findIjiDokunCandidates(
           sentence,
           sentenceOffset: offset,
           original,
+          ...detectionLineOf(line, at, target),
+          // 直し先はまだ決まっていないので、組のほかの字にした形が行にあるときも持たせる
+          ...(matcher.group.members.some(
+            (member) =>
+              member.kanji !== kanji && line.includes(member.kanji + target.slice(kanji.length))
+          )
+            ? { lineAtDetection: line }
+            : {}),
         });
       }
     }

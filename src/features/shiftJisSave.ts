@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { decodeBytes } from "../core/textDecode";
@@ -242,7 +243,8 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
       // 保存の済んだ瞬間の様子を、待つ前に控える（待つあいだに遅れた書き換えが当たる）
       const versionAtSave = document.version;
       const textAtSave = document.getText();
-      const dirtyAtSave = document.isDirty;
+      // 書き終わりの知らせの時点では `isDirty` は必ず下りている（documentDirty.ts）。タブの印で見る
+      const dirtyAtSave = hasUnsavedEdits(document);
       const filePath = path.fromUri(document.uri);
       if (!deps.isTarget(filePath)) return;
       const savedClean = roundTripsInShiftJis(textAtSave);

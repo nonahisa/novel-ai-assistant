@@ -135,7 +135,7 @@ export function proposalId(
 ): string {
   const source =
     `${file}|${line}|${target}|${suggestion}` +
-    (targetOffset === undefined ? "" : `|@${targetOffset}`);
+    (targetOffset === undefined || targetOffset < 0 ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {

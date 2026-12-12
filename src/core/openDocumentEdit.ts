@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import * as path from "./paths";
 import { computeDocumentEdit, toLf } from "./eolSpace";
@@ -47,7 +48,7 @@ import { UTF8_CONVERT_HINT, asSentence } from "./utf8ConvertHint";
  */
 export function hasUnsavedOpenDocument(filePath: string): boolean {
   return vscode.workspace.textDocuments.some(
-    (document) => document.isDirty && path.isSamePath(path.fromUri(document.uri), filePath)
+    (document) => path.isSamePath(path.fromUri(document.uri), filePath) && hasUnsavedEdits(document)
   );
 }
 
@@ -76,7 +77,7 @@ export async function editOpenDocument(
     path.isSamePath(path.fromUri(entry.uri), filePath)
   );
   if (!document) return { kind: "notOpen" };
-  if (document.isDirty) return { kind: "failed", reason: "unsaved_changes" };
+  if (hasUnsavedEdits(document)) return { kind: "failed", reason: "unsaved_changes" };
   if (hasConflictMarkers(nextLfText)) return { kind: "failed", reason: "conflict_markers" };
 
   let current: Uint8Array;

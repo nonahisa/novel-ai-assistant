@@ -77,8 +77,13 @@ export function checkWritingStyle(chunk: Chunk): AcceptedTypoIssue[] {
  * 行ぜんたいと位置の欄になる（設計書6.8.9）。窓のままだと「え……あ…」の後ろの「…」の直しが、
  * 正しい「……」を「………」に崩す
  */
-function targetAround(line: string, start: number, end: number): TargetInOriginal {
-  return uniqueTargetOf(line, start, end - start, CONTEXT_RADIUS);
+function targetAround(
+  line: string,
+  start: number,
+  end: number,
+  suggestion: string
+): TargetInOriginal {
+  return uniqueTargetOf(line, start, end - start, CONTEXT_RADIUS, suggestion);
 }
 
 /**
@@ -117,13 +122,12 @@ function findDashRuns(
     // 何個が正しいかは決められないため、最小限の変更（足りなければ1個足して
     // 偶数にする）に留める。字が混ざっているときは、そのうえで字を揃える
     const evenLength = run.length % 2 === 0 ? run.length : run.length + 1;
+    const suggestion = mixed ? HORIZONTAL_BAR.repeat(evenLength) : run + HORIZONTAL_BAR;
     findings.push({
       line: lineNumber,
-      ...targetAround(line, match.index, match.index + run.length),
+      ...targetAround(line, match.index, match.index + run.length, suggestion),
       target: run,
-      suggestion: mixed
-        ? HORIZONTAL_BAR.repeat(evenLength)
-        : run + HORIZONTAL_BAR,
+      suggestion,
       reason: mixed ? REASON_DASH_MIXED : REASON_DASH,
       confidence: "medium",
     });
@@ -146,7 +150,7 @@ function findOddRuns(
     if (run.length % 2 === 0) continue;
     findings.push({
       line: lineNumber,
-      ...targetAround(line, match.index, match.index + run.length),
+      ...targetAround(line, match.index, match.index + run.length, run + char),
       target: run,
       // 何個が正しいかは決められないため、最小限の変更（1個足して偶数にする）に留める
       suggestion: run + char,
@@ -170,7 +174,7 @@ function findClosingQuotePeriods(
     const closingChar = full[1];
     findings.push({
       line: lineNumber,
-      ...targetAround(line, match.index, match.index + full.length),
+      ...targetAround(line, match.index, match.index + full.length, closingChar),
       // 句点＋閉じ括弧をひとまとまりで対象にする。句点1文字だけを対象にすると、
       // 同じ行に他の句点がある場合に適用位置を取り違える恐れがあるため
       target: full,
@@ -232,7 +236,7 @@ function findMissingSpaceAfterMark(
     const target = mark + next;
     findings.push({
       line: lineNumber,
-      ...targetAround(line, i, i + target.length),
+      ...targetAround(line, i, i + target.length, `${mark}　${next}`),
       target,
       suggestion: `${mark}　${next}`,
       reason: REASON_MARK_SPACING,
@@ -275,7 +279,7 @@ function findHalfWidthIndent(line: string, lineNumber: number, markdown: boolean
   return [
     {
       line: lineNumber,
-      ...targetAround(line, 0, target.length),
+      ...targetAround(line, 0, target.length, "　".repeat(run.length) + next),
       target,
       suggestion: "　".repeat(run.length) + next,
       reason: REASON_HALF_WIDTH_INDENT,

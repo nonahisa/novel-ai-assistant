@@ -1,3 +1,4 @@
+import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { toLf } from "../core/eolSpace";
@@ -83,14 +84,14 @@ export async function readScriptManuscript(filePath: string): Promise<ReadScript
   }
   if (!document) return { ok: true, manuscript: { filePath, text, content, bytes } };
 
-  if (document.isDirty ? misreadEncoding(document, text, content) : text !== content.text) {
+  if (hasUnsavedEdits(document) ? misreadEncoding(document, text, content) : text !== content.text) {
     // 文字コードの読み違い（保存すると化けた字で書かれる）か、外の変更をまだ読み直していない
     return {
       ok: false,
       message: `開いている「${name}」の中身がファイルと違うため、変換しません。原稿を開き直してから、もう一度押してください。`,
     };
   }
-  if (!document.isDirty && content.hasMixedEol) {
+  if (!hasUnsavedEdits(document) && content.hasMixedEol) {
     return { ok: true, manuscript: { filePath, text, content, bytes } };
   }
   return {
@@ -161,7 +162,8 @@ export async function writeScriptConversion(input: {
     なければ、ほかの人の直しとみなして止める。見せた中身に変わっただけ（自動保存）なら進める
   */
   if (
-    now.document?.isDirty &&
+    now.document !== undefined &&
+    hasUnsavedEdits(now.document) &&
     now.content.hash !== shown.content.hash &&
     now.content.text !== shown.text
   ) {
@@ -255,7 +257,7 @@ export function previousBytesOf(
   manuscript: ScriptManuscript
 ): { ok: true; bytes: Uint8Array } | { ok: false; detail: string } {
   const { document, bytes, content, text } = manuscript;
-  if (!document || !document.isDirty) return { ok: true, bytes };
+  if (!document || !hasUnsavedEdits(document)) return { ok: true, bytes };
   const encoded = encodePreservingFormat(bytes, text, {
     encoding: content.encoding,
     eol: content.eol,

@@ -42,10 +42,10 @@ describe("設定資料の更新も、まとめて反映できる", () => {
   });
 
   test("本文の指摘より先に、更新を見る", () => {
-    // 更新の一覧では this.items が空なので、先に分岐しないと0件になる
+    // 更新の一覧では items が空なので、先に分岐しないと0件になる
     const source = panel();
-    const branch = source.indexOf("this.recordUpdates.length > 0");
-    const items = source.indexOf("const pending = this.items.filter");
+    const branch = source.indexOf("await this.applyAllRecordUpdates(scope, drops)");
+    const items = source.indexOf("const pending = this.bucketAt(scope).items.filter");
 
     expect(branch).toBeGreaterThan(0);
     expect(branch).toBeLessThan(items);

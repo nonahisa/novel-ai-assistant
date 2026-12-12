@@ -1,6 +1,6 @@
 import { relocateQuote } from "./relocateQuote";
-import type { Finding } from "../models/finding";
-import { wordRemains } from "../models/targetOffset";
+import type { Finding, FindingView } from "../models/finding";
+import { comparesWholeLine, originalStartIn, wordRemains } from "../models/targetOffset";
 
 /**
  * 残しておいた指摘が、いまの本文のどこに在るかを決め直す（設計書6.96.3）。
@@ -20,7 +20,8 @@ export type FindingLocationStatus =
   /** 別の行へ動いていた。位置を更新して出す（作者には黙っていてよい） */
   | "moved"
   /**
-   * 位置の欄のある指摘（`targetOffset`。原文が行ぜんたい）の行が書き換わったが、直す語は
+   * 位置の欄のある指摘（`targetOffset`。原文が行ぜんたい）・検知したときの行を持つ指摘
+   * （`lineAtDetection`）の行が書き換わったが、直す語は
    * まだその行に残っている。**捨てずに並べ、当てるのは断る**——行を1字直しただけで「直した」に
    * なって消えると、残った語を直す手がかりが無くなる。どの語かはもう決められない
    */
@@ -40,23 +41,42 @@ export type FindingLocation =
  */
 export function locateFinding(
   finding: Pick<Finding, "hintLine" | "original" | "before" | "after"> &
-    Partial<Pick<Finding, "target" | "targetOffset">>,
+    Partial<Pick<Finding, "target" | "targetOffset" | "lineAtDetection">> &
+    Pick<FindingView, "carriedLine" | "gone">,
   text: string
 ): FindingLocation {
-  const found = relocateQuote(text, finding.original, finding.hintLine, {
-    before: finding.before,
-    after: finding.after,
-  });
+  if (finding.gone) return { status: "lost" };
+  // 行を持つ指摘は、行ごと探す（短い窓で探すと、上に足された別の行の同じ語へ移る）
+  const whole = comparesWholeLine(finding);
+  const lines = text.split(/\r\n|\r|\n/u);
+  // 製品の書き換えを写した指摘も、写した後の行がそのまま在れば、その行を指す
+  const { carriedLine } = finding;
+  const held = carriedLine !== undefined && lines.includes(carriedLine) ? carriedLine : undefined;
+  const quote = finding.lineAtDetection ?? held ?? finding.original;
+  // 一字違わず同じ行が1つだけなら、その行（探し直しは、後ろに書き足された別の行も「含む」と見る）
+  // 読めなかった行の欄は空文字（`readLineAtDetection`）。空の行と同じと見ない
+  const exact = (whole || held !== undefined) && quote !== "" ? lines.indexOf(quote) : -1;
+  const found =
+    exact !== -1 && exact === lines.lastIndexOf(quote)
+      ? exact + 1
+      : relocateQuote(text, quote, finding.hintLine, {
+          before: finding.before,
+          after: finding.after,
+        });
   // **原文が本文に無ければ「消えた」。** 作者が直したか、消したか、
   // 書き換えたか——どれであっても、もうその指摘に用は無い
   if (found === undefined) {
     const line = changedLineOf(finding, text);
     return line === undefined ? { status: "lost" } : { status: "changed", line };
   }
-  // 位置の欄のある指摘は、原文が行ぜんたい。行の頭や終わりに書き足されただけでも当てられない
-  if (finding.targetOffset !== undefined && finding.targetOffset >= 0) {
-    const lineText = text.split(/\r\n|\r|\n/u)[found - 1] ?? "";
-    if (lineText !== finding.original) return { status: "changed", line: found };
+  // 行の頭や終わりに書き足されただけでも当てられない
+  const lineText = lines[found - 1] ?? "";
+  if (whole && lineText !== quote) return { status: "changed", line: found };
+  // 記号の連なりの途中にしか当たらない（「…と」を手で「……と」に直した）。当てる側と同じ照らし方
+  if (lineText.includes(finding.original) && originalStartIn(lineText, finding) === -1) {
+    return wordRemains(lineText, finding.target ?? "")
+      ? { status: "changed", line: found }
+      : { status: "lost" };
   }
   return {
     status: found === finding.hintLine ? "found" : "moved",
@@ -65,7 +85,7 @@ export function locateFinding(
 }
 
 /**
- * 位置の欄のある指摘の行が書き換わったとき、直す語の残っている行。無ければ `undefined`。
+ * 行ぜんたいで照らす指摘（位置の欄・検知したときの行）の行が書き換わったとき、直す語の残っている行。無ければ `undefined`。
  *
  * 記録した行を先に見る。上に行が足されていることもあるので、そこに語が無ければ、前後の行が
  * 検知したときと同じ行（`before`・`after`）を近い順に見る。
@@ -75,7 +95,8 @@ function changedLineOf(
   text: string
 ): number | undefined {
   const { target } = finding;
-  if (finding.targetOffset === undefined || !target) return undefined;
+  // `-1`（どの語か決められない）は原文が行ぜんたいではない。原文が消えたら、作者が直したと読む
+  if (!comparesWholeLine(finding) || !target) return undefined;
   const lines = text.split(/\r\n|\r|\n/u);
   const holds = (line: number): boolean => wordRemains(lines[line - 1] ?? "", target);
   if (holds(finding.hintLine)) return finding.hintLine;

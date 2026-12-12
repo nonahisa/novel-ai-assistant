@@ -173,6 +173,8 @@ export interface FindingDraft {
   target: string;
   /** `Finding.targetOffset`。あるときだけ番号に混ざる（`findingId`） */
   targetOffset?: number;
+  /** `Finding.lineAtDetection`。**番号には混ぜない** */
+  lineAtDetection?: string;
   /** 置き換えた後。無い指摘もある */
   suggestion: string;
   /** なぜ挙げたか */
@@ -336,6 +338,7 @@ export function buildFinding(
     target: draft.target,
     // 無い鍵は書かない（置き場の行を今までと同じ形に保つ）
     ...(draft.targetOffset === undefined ? {} : { targetOffset: draft.targetOffset }),
+    ...(draft.lineAtDetection === undefined ? {} : { lineAtDetection: draft.lineAtDetection }),
     suggestion: draft.suggestion,
     before: neighborOf(text, line, -1),
     after: neighborOf(text, line, +1),
@@ -361,10 +364,34 @@ export function buildFinding(
  * 空行は飛ばす。原稿は段落の間に空行を挟む形なので、隣をそのまま採ると
  * 空文字になり、**どの候補にも合ってしまって絞れない**。
  */
-function neighborOf(text: string, line: number, step: -1 | 1): string {
+export function neighborOf(text: string, line: number, step: -1 | 1): string {
   const lines = text.split(/\r\n|\r|\n/u);
   for (let at = line - 1 + step; at >= 0 && at < lines.length; at += step) {
     if (lines[at].trim().length > 0) return lines[at];
   }
   return "";
+}
+
+/**
+ * その文の行が本文の何行目か（1始まり）。同じ文の行が2つ以上あるときは、検知したときの前後の行が
+ * いちばん多く合う1行だけを返す。**決まらなければ `undefined`**——行番号の近さでは決めず、記録した
+ * 行番号にも同じ文の行があって、前後の片方しか合わない行と食い違うときも決めない
+ */
+export function lineAmongTwins(
+  text: string,
+  lineText: string,
+  finding: Pick<Finding, "before" | "after" | "hintLine">
+): number | undefined {
+  const twins = text.split("\n").flatMap((line, index) => (line === lineText ? [index + 1] : []));
+  if (twins.length < 2) return twins[0];
+  // 片方だけ空なのは、話の頭か終わりの行だったということ。両方とも空なら手がかりが無い
+  if (finding.before === "" && finding.after === "") return undefined;
+  const scores = twins.map(
+    (line) =>
+      Number(neighborOf(text, line, -1) === finding.before) + Number(neighborOf(text, line, 1) === finding.after)
+  );
+  const best = Math.max(...scores);
+  if (best === 0 || scores.indexOf(best) !== scores.lastIndexOf(best)) return undefined;
+  const found = twins[scores.indexOf(best)];
+  return best < 2 && found !== finding.hintLine && twins.includes(finding.hintLine) ? undefined : found;
 }

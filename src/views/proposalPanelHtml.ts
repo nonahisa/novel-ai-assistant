@@ -538,6 +538,8 @@ let lastItemCount = 0;
 const droppedEntries = new Map();
 /** 直近に描いた一覧。✕ を押したときに、同じものを描き直すために持つ */
 let lastItems = [];
+/** 直近に描いた一覧の作品と分類。押した操作に添える */
+let shownSource = {};
 let lastWorkTitle = '';
 
 function paintRunning() {
@@ -591,17 +593,33 @@ showLowEl.addEventListener('change', () => {
   document.body.classList.toggle('show-low', showLowEl.checked);
 });
 applyAllEl.addEventListener('click', () => {
-  vscode.postMessage(applyAllMessage());
+  vscode.postMessage(fromShown(applyAllMessage()));
 });
 // 外部AIの提案だけを束ねる（設計書6.87.18）。✕ の印は「まとめて適用」と同じく添える
 approveExternalEl.addEventListener('click', () => {
   const message = applyAllMessage();
-  vscode.postMessage({ type: 'approveExternal', drops: message.drops });
+  vscode.postMessage(fromShown({ type: 'approveExternal', drops: message.drops }));
 });
 
 clearEl.addEventListener('click', () => {
   vscode.postMessage({ type: 'clearCategory' });
 });
+
+/**
+ * 1行への操作で送る中身。**いま見えている行**の作品・分類・印を添える——描き直しと入れ違いに
+ * 押すと、同じ番号が別の指摘を指していることがある。
+ */
+function rowMessage(type, id) {
+  const row = lastItems.find(function (item) { return item.id === id; }) || {};
+  return fromShown({ type: type, id: id, rowKey: row.rowKey, rowAim: row.rowAim });
+}
+
+/** いま見えている一覧の作品と分類を添える */
+function fromShown(message) {
+  message.workId = shownSource.workId;
+  message.category = shownSource.category;
+  return message;
+}
 
 /**
  * 「まとめて適用」で送る中身（設計書6.32）。
@@ -734,15 +752,11 @@ function render(workTitle, items) {
         return;
       }
       // 反映のときだけ、落とす印の付いた鍵を添える（設計書6.32）
+      const message = rowMessage(el.dataset.action, el.dataset.id);
       if (el.dataset.action === 'apply') {
-        vscode.postMessage({
-          type: 'apply',
-          id: el.dataset.id,
-          dropKeys: Array.from(dropSetOf(el.dataset.id)),
-        });
-        return;
+        message.dropKeys = Array.from(dropSetOf(el.dataset.id));
       }
-      vscode.postMessage({ type: el.dataset.action, id: el.dataset.id });
+      vscode.postMessage(message);
     });
   });
   // 移す案の移し先。選んだら描き直す（「反映する」を押せるようになる）
@@ -1394,6 +1408,7 @@ window.addEventListener('message', (event) => {
     clearEl.style.display = message.items.length > 0 ? '' : 'none';
     renderWorks(message.works);
     renderTabs(message.categories);
+    shownSource = { workId: message.workId, category: message.category };
     render(message.workTitle, message.items);
     renderApplied(message.applied, message.appliedTitle);
     // 描き直しが終わってから戻す（先に戻すと、描き直しで打ち消される）

@@ -26,7 +26,7 @@
  * 本文が1行ずれただけで同じ指摘が別物になり、退けたはずのものが復活する。
  */
 
-import { readStoredTarget } from "./targetOffset";
+import { comparesWholeLine, readLineAtDetection, readStoredTarget } from "./targetOffset";
 import {
   parseFactContradictionMark,
   type FactContradictionMark,
@@ -79,6 +79,12 @@ export interface Finding {
    * **ファイルにはこの名前で書かない**（`toStoredTarget`。古い版が別の語へ当てないため）
    */
   targetOffset?: number;
+  /**
+   * 検知したときの行ぜんたい（`models/targetOffset.ts`）。コードが窓を組む指摘のうち、同じ語が
+   * 行に2つ以上あるものだけが持つ。**番号（`id`）には混ぜない**（前の採否の記録が効かなくなる）。
+   * 無い記録（1.17.2 まで）は、今までどおり原文だけで照らす
+   */
+  lineAtDetection?: string;
   /** 置き換えた後。無い指摘もある（矛盾・逸脱は直し方を出さない） */
   suggestion: string;
   /** 原文の直前にあった本文。同じ語が何度も出る作品で絞るため */
@@ -223,6 +229,11 @@ export interface FindingDecision {
   status: FindingStatus;
   /** 作者の覚え書き。無ければ空 */
   note: string;
+  /**
+   * 当てた書き換えの控え（`FindingEdit`）を一緒に残した「採った」。**控えが無ければ、欠けたと分かる**
+   * （1.17.2 までに当てたものは控えを持たないので、これが無いと見分けられない）
+   */
+  edited?: true;
 }
 
 /**
@@ -284,8 +295,65 @@ export function isIntentionalDecision(
   return decision?.status === "dismissed" && decision.note === FINDING_INTENTIONAL_NOTE;
 }
 
+/**
+ * 当てた指摘と同じ番号の指摘が、行の変わったあとの検知でまた挙がったときに足す判断の行の覚え書き。
+ *
+ * 「よい。よい。」の1つめを当てて検知し直すと、残った1つは原文も直す語も1つめと同じで、番号も同じに
+ * なる。「採った」が残ったままだと、校正・メモパネルから隠れる。作者の操作ではないので、
+ * タイムラインには出さない
+ */
+export const FINDING_FOUND_AGAIN_NOTE = "同じ行の別の語の指摘として、また挙がった";
+
+/**
+ * 製品が本文の1行を書き換えた控え（1.17.3〜。設計書6.8.9）。**書き換え1回につき1行だけ**足す。
+ *
+ * 指摘の行は書き直さず、読むときに控えを順にたどって、残りの指摘の指す所と［戻す］の手がかりを
+ * 計算する（`core/findingEdits.ts` の `resolveStoredFindings`）。指摘ごとに控えると、1行に
+ * 60個並ぶ行で 110KB の置き場が 8.8MB になった。
+ *
+ * **古い版はこの種類の行を知らず、読み飛ばす**（`parseFindingLines` が捨てる）。元の指摘の行は
+ * 変えないので、古い版での動きは控えの無いときと同じになる
+ */
+export interface FindingEdit {
+  /** 書き換えた時刻。**たどる順はこれで決める**（同期で行が混ざると、置き場の並びは当てにならない） */
+  time: string;
+  /** `Finding.file` と同じ表記 */
+  file: string;
+  /** 書き換えた行（1始まり）。**行を見分ける鍵ではない**（見分けるのは文） */
+  line: number;
+  /** その行の中で書き換えた位置 */
+  at: number;
+  removed: string;
+  inserted: string;
+  /** 書き換えた後の行ぜんたい。書き換える前の行は、ここから計算で出す（`lineBeforeOf`） */
+  after: string;
+  /** この書き換えで当てた・戻した指摘。編集者の提案など、置き場に無いものなら無い */
+  by?: { id: string; act: "applied" | "undone" };
+  /** 書き換える前の行と同じ文の行が、本文にほかにもあった。文だけでは、どの行の指摘か決められない */
+  twin?: true;
+  /**
+   * 文だけでは「この行の・この語」と言い切れない指摘の、書き換える前の行での直す語の位置
+   * （番号 → 0始まり）。行ぜんたいを持たない指摘（同じ語が行に1つだけ）と、`twin` の行の指摘。
+   * `-1` は、どの行の指摘か決められなかった
+   */
+  targets?: Record<string, number>;
+  /**
+   * 書き換えた行の、前後の中身のある行（`Finding.before`・`after` と同じ取り方）。**書き換える前か後の
+   * 行と同じ文の行が、本文にほかにもあるときだけ持つ。** 同じ文の行の指摘は番号も同じになり、指摘の行の
+   * 前後の文は、最後に記録した行のものしか残っていない
+   */
+  beside?: { before: string; after: string };
+}
+
+/** 当てた所。修正案を入れた位置と、当てた直後の行ぜんたい（［戻す］の手がかり） */
+export interface FindingAppliedPlace {
+  at: number;
+  line: string;
+}
+
 export type FindingLine =
   | ({ kind: "finding" } & Finding)
+  | ({ kind: "edit" } & FindingEdit)
   | ({ kind: "decision" } & FindingDecision);
 
 /** 指摘と判断を突き合わせた、いまの状態 */
@@ -304,6 +372,25 @@ export interface FindingView extends Finding {
    * 手で組み立てた値には無いことがある（そのときは `decision` だけを見る）。
    */
   decisions?: FindingDecision[];
+  /** 当てた所。控え（`FindingEdit`）から計算する。**いま「採った」のときだけ意味がある** */
+  applied?: FindingAppliedPlace;
+  /**
+   * 控えをたどって指す所を写した指摘の、写した後の行ぜんたい。**いまの行がこれと一字でも違えば
+   * 当てない。** 同じ文の行がほかにもあるなら、前後の行で1つに決まるときだけ当てる
+   */
+  carriedLine?: string;
+  /**
+   * 直す語が、製品のほかの直しでもう行に無い。**本文のどこにも無いことにする**——原文だけで探すと、
+   * 同じ字を含む別の行へ移る
+   */
+  gone?: true;
+  /** 同じ行の別の直しと重なって写せなかった。並べるが、当てるのは理由を出して断る */
+  overlapped?: true;
+  /**
+   * 検知を書き終える少し前に製品が書き換えた行。いまの行がこれと同じなら、検知が書き換えの前の
+   * 本文を読んでいたおそれがあり、どの語か決められない（`carryAroundDetection` と同じ決まり）
+   */
+  suspectLine?: string;
 }
 
 const CATEGORIES: ReadonlySet<string> = new Set<FindingCategory>([
@@ -335,7 +422,10 @@ export function findingId(
   suggestion: string,
   category: string,
   label = "",
-  /** 同じ行の同じ語を見分ける位置（`Finding.targetOffset`）。**無ければ番号は今までと同じ** */
+  /**
+   * 同じ行の同じ語を見分ける位置（`Finding.targetOffset`）。**無ければ番号は今までと同じ**。
+   * `-1`（決められない）も混ぜない——見分けにならず、前に見送った記録が効かなくなるだけ
+   */
   targetOffset?: number
 ): string {
   // 絶対パスと相対パスが混ざって来るので、ファイル名だけで揃える
@@ -343,7 +433,7 @@ export function findingId(
   const fileName = file.split(/[\\/]/).pop() ?? file;
   const source =
     `${fileName}|${original}|${target}|${suggestion}|${category}|${label}` +
-    (targetOffset === undefined ? "" : `|@${targetOffset}`);
+    (targetOffset === undefined || targetOffset < 0 ? "" : `|@${targetOffset}`);
   // 短い決定的な番号。暗号用途ではないので簡単な畳み込みで足りる
   let hash = 0;
   for (const char of source) {
@@ -396,6 +486,7 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       hintLine: typeof record.hintLine === "number" ? record.hintLine : 0,
       original,
       ...readStoredTarget(record),
+      ...readLineAtDetection(record.lineAtDetection),
       suggestion: str(record.suggestion),
       before: str(record.before),
       after: str(record.after),
@@ -410,6 +501,8 @@ function toFindingLine(value: unknown): FindingLine | undefined {
     };
   }
 
+  if (record.kind === "edit") return toEditLine(record);
+
   if (record.kind === "decision") {
     const findingId = str(record.findingId);
     const status = record.status;
@@ -422,18 +515,76 @@ function toFindingLine(value: unknown): FindingLine | undefined {
       time: str(record.time),
       status,
       note: str(record.note),
+      ...(record.edited === true ? { edited: true as const } : {}),
     };
   }
   return undefined;
 }
 
 /**
- * 指摘と判断を突き合わせる。
+ * 書き換えの控え。**形が違えば行ごと捨てる**——控えが欠ければ行の文がつながらず、断る側へ倒れる。
+ * 入れた字がその位置に無い控えも、書き換える前の行を出せないので捨てる
+ */
+function toEditLine(record: Record<string, unknown>): FindingLine | undefined {
+  const { time, file, line, at, removed, inserted, after, by, twin, targets, beside } = record;
+  if (typeof time !== "string" || Number.isNaN(Date.parse(time))) return undefined;
+  if (typeof file !== "string" || !file || !isPosition(line) || !isPosition(at)) return undefined;
+  if (typeof removed !== "string" || typeof inserted !== "string" || typeof after !== "string") return undefined;
+  if (!after.startsWith(inserted, at) || /[\r\n]/u.test(removed + after)) return undefined;
+  const found: Record<string, number> = {};
+  if (targets !== undefined) {
+    if (typeof targets !== "object" || targets === null) return undefined;
+    for (const [id, place] of Object.entries(targets as Record<string, unknown>)) {
+      // 読めない位置は「決められない」。欄ごと捨てると、この行の指摘でないことになる
+      found[id] = isPosition(place) ? place : -1;
+    }
+  }
+  let mine: FindingEdit["by"];
+  if (by !== undefined) {
+    if (typeof by !== "object" || by === null) return undefined;
+    const { id, act } = by as Record<string, unknown>;
+    if (typeof id !== "string" || !id || (act !== "applied" && act !== "undone")) return undefined;
+    mine = { id, act };
+  }
+  let near: FindingEdit["beside"];
+  if (beside !== undefined) {
+    if (typeof beside !== "object" || beside === null) return undefined;
+    const sides = beside as Record<string, unknown>;
+    near = { before: str(sides.before), after: str(sides.after) };
+  }
+  return {
+    kind: "edit",
+    time,
+    file,
+    line,
+    at,
+    removed,
+    inserted,
+    after,
+    ...(mine ? { by: mine } : {}),
+    ...(twin === undefined ? {} : { twin: true as const }),
+    ...(targets === undefined ? {} : { targets: found }),
+    ...(near ? { beside: near } : {}),
+  };
+}
+
+/** 書き換える前の行 */
+export function lineBeforeOf(edit: Pick<FindingEdit, "at" | "removed" | "inserted" | "after">): string {
+  return edit.after.slice(0, edit.at) + edit.removed + edit.after.slice(edit.at + edit.inserted.length);
+}
+
+function isPosition(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+/**
+ * 指摘と判断を突き合わせる。**書き換えの控えは重ねない**——置き場を読む側は
+ * `resolveStoredFindings`（`core/findingEdits.ts`）を通す（`models` は `core` の計算を呼べない）。
  *
  * **判断は後から来たものが勝つ。** 退けてから考え直して採ることもある。
  * 追記だけの作りなので、時刻の新しいほうを見る。
  */
-export function resolveFindings(lines: FindingLine[]): FindingView[] {
+export function resolveFindings(lines: readonly FindingLine[]): FindingView[] {
   const findings = new Map<string, Finding>();
   const history = new Map<string, FindingDecision[]>();
 
@@ -448,6 +599,7 @@ export function resolveFindings(lines: FindingLine[]): FindingView[] {
       findings.set(line.id, line);
       continue;
     }
+    if (line.kind === "edit") continue;
     const { kind: _kind, ...decisionOnly } = line;
     const past = history.get(line.findingId);
     if (past) past.push(decisionOnly);
@@ -482,7 +634,7 @@ export function latestFindingDecisions(
 ): Map<string, FindingDecision> {
   const decisions = new Map<string, FindingDecision>();
   for (const line of lines) {
-    if (line.kind === "finding") continue;
+    if (line.kind !== "decision") continue;
     const existing = decisions.get(line.findingId);
     /*
       **同じ時刻なら、後から書かれた行が勝つ。** 時刻はミリ秒までしか無く、
@@ -496,6 +648,33 @@ export function latestFindingDecisions(
     }
   }
   return decisions;
+}
+
+/**
+ * 新しい検知に置き換わった指摘の番号（設計書6.8.9）。
+ *
+ * 同じ語が並ぶ行の指摘は行ぜんたいで照らすので、行が変わったあとに検知し直すと別の番号で
+ * 記録される。前の記録を残すと、同じ語に2件並ぶ（「もう一度検知してください」も消えない）。
+ * 行が変わっていなければ番号が同じで、記録の時刻も新しくなる——時刻の古いまま残っているのは、
+ * 行の変わった前の記録だけである
+ */
+export function supersededFindingIds(findings: readonly Finding[]): Set<string> {
+  const keyOf = (finding: Finding): string =>
+    JSON.stringify([finding.file, finding.hintLine, finding.label, finding.target, finding.suggestion]);
+  const newest = new Map<string, number>();
+  for (const finding of findings) {
+    const time = Date.parse(finding.time);
+    if (Number.isNaN(time) || finding.suggestion === "") continue;
+    newest.set(keyOf(finding), Math.max(time, newest.get(keyOf(finding)) ?? time));
+  }
+  return new Set(
+    findings
+      .filter(
+        (finding) =>
+          comparesWholeLine(finding) && Date.parse(finding.time) < (newest.get(keyOf(finding)) ?? 0)
+      )
+      .map((finding) => finding.id)
+  );
 }
 
 /**
@@ -545,6 +724,8 @@ export function expiredFindingIds(
   const doomed = new Set<string>();
   const alive = new Set<string>();
   for (const line of lines) {
+    // 書き換えの控えは、製品が隣を直しただけで増える。作者が見た印ではないので期限を延ばさない
+    if (line.kind === "edit") continue;
     if (line.kind !== "finding") {
       if (!isFindingExpired(line.time, retentionDays, now)) {
         alive.add(line.findingId);

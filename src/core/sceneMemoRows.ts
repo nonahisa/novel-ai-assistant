@@ -2,7 +2,7 @@
 // 付いてくるので、純粋な側を直に指す（`core/sceneMemo.ts` と同じ理由）
 import { describeTargetOrdinal } from "../models/targetOffset";
 import type { FindingLocationStatus } from "./findingLocation";
-import { LINE_CHANGED_NOTE, UNSURE_TARGET_REASON } from "./lineEditJournal";
+import { LINE_CHANGED_NOTE, unsureAimReason } from "./lineEditJournal";
 import * as paths from "./pathText";
 import {
   fileRanker,
@@ -529,7 +529,7 @@ export function findingNote(finding: Finding & Pick<PlacedFinding, "located">): 
   const message = finding.message === plainHeadline(finding) ? "" : finding.message;
   const aim =
     finding.targetOffset === -1
-      ? `${UNSURE_TARGET_REASON}もう一度検知してください。`
+      ? unsureAimReason({ ...finding, note: finding.message }, "もう一度検知してください。")
       : finding.located === "changed"
         ? LINE_CHANGED_NOTE
         : "";

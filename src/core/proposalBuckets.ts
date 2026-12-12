@@ -25,6 +25,8 @@
  * VS Code APIに依存しない。
  */
 
+import { comparesWholeLine } from "../models/targetOffset";
+
 /** 提案パネルに並ぶものが、最低限持っている形 */
 export interface ProposalLike {
   id: string;
@@ -82,6 +84,91 @@ export function contentKeyOf(
     item.target,
     item.suggestion ?? "",
   ]);
+}
+
+/** 指摘の指す所（原文・直す語・位置・検知したときの行・直し方） */
+export interface AimedProposal extends ProposalLike, ProposalContent {
+  original?: string;
+  targetOffset?: number;
+  lineAtDetection?: string;
+}
+
+/** 指す所の指紋（`sameAim` の材料）。画面の行にも持たせ、押したときに照らす */
+export function aimKeyOf(item: AimedProposal): string {
+  return JSON.stringify([
+    contentKeyOf(item) ?? null,
+    item.original ?? null,
+    item.targetOffset ?? null,
+    item.lineAtDetection ?? null,
+  ]);
+}
+
+/** 同じ所を指す指摘か。行の中の語の並びが変わっていれば、番号が同じでも別の指摘である */
+export function sameAim(a: AimedProposal, b: AimedProposal): boolean {
+  return aimKeyOf(a) === aimKeyOf(b);
+}
+
+/**
+ * 同じ行の同じ語を指しているか。`sameAim` と違い、**検知したときの行は、両方が持っていて食い違う
+ * ときだけ別と見る**——同じ行の別の直しを写したあとは、置き場の側だけが行を持つことがある
+ */
+export function samePlace(a: AimedProposal, b: AimedProposal): boolean {
+  return (
+    contentKeyOf(a) === contentKeyOf(b) &&
+    a.original === b.original &&
+    a.targetOffset === b.targetOffset &&
+    (a.lineAtDetection === undefined ||
+      b.lineAtDetection === undefined ||
+      a.lineAtDetection === b.lineAtDetection)
+  );
+}
+
+/**
+ * 検知の結果を足す前の下ごしらえ（設計書6.8.9）。どちらも `mergeProposals` が番号だけで
+ * 突き合わせるために要る。
+ *
+ * - **新しい検知に置き換わった行を外す**：まだ片付いていない行のうち、届いたものと同じ所を指す行と、
+ *   同じ行・同じ語・同じ直しの、当て損ねた行・行ぜんたいで照らす行（行が変われば二度と当たらない）
+ * - **片付いた行（と、別の所の当て損ねた行）と番号だけが同じ指摘に、別の番号を振る**：検知の番号は「チャンク:行:並び」なので、
+ *   1つめを当てて検知し直すと、残りの1件が当てた行と同じ番号になり、一覧から落ちていた。
+ *   指す所まで同じなら、作者が決めたものがまた届いただけなので、番号はそのまま（戻さない）
+ */
+export function prepareDetected<T extends AimedProposal>(
+  existing: readonly T[],
+  incoming: readonly T[]
+): { existing: T[]; incoming: T[] } {
+  const arrived = new Set(incoming.map(contentKeyOf));
+  const arrivedAims = new Set(incoming.map(aimKeyOf));
+  const arrivedById = new Map(incoming.map((item) => [item.id, item]));
+  const kept = existing.flatMap((item) => {
+    const key = contentKeyOf(item);
+    if (!isRemaining(item) || key === undefined || !arrived.has(key)) return [item];
+    const replaced =
+      item.status === "failed" || comparesWholeLine(item) || arrivedAims.has(aimKeyOf(item));
+    if (!replaced) return [item];
+    // 番号が同じなら、並びの場所を保ったまま入れ替える
+    const twin = arrivedById.get(item.id);
+    return twin ? [twin] : [];
+  });
+  return { existing: kept, incoming: renumberColliding(kept, incoming) };
+}
+
+/** 番号だけが同じで、指す所の違う指摘に、空いている番号を振る（`mergeProposals` が捨てる組だけ） */
+export function renumberColliding<T extends AimedProposal>(
+  existing: readonly T[],
+  incoming: readonly T[]
+): T[] {
+  const byId = new Map(existing.map((item) => [item.id, item]));
+  const used = new Set([...existing, ...incoming].map((item) => item.id));
+  return incoming.map((item) => {
+    const twin = byId.get(item.id);
+    const keptByMerge = ["applied", "dismissed", "failed"].includes(twin?.status ?? "");
+    if (!twin || !keptByMerge || sameAim(twin, item)) return item;
+    let id = item.id;
+    for (let copy = 2; used.has(id); copy++) id = `${item.id}#${copy}`;
+    used.add(id);
+    return { ...item, id };
+  });
 }
 
 /**
