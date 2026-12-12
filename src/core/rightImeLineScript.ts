@@ -102,7 +102,7 @@ function rlRenderHtml(state) {
 }
 
 /**
- * 設定資料の用語の位置（spans：start・end・kind）を、この欄が描いた字の span へ直す。
+ * 設定資料の用語の位置（spans：start・end・kind）を、この欄が描いた字の span へ直す（色のクラスの表は rlTermClassMap）。
  * 返すのは { kind, first, last }（first は頭の字の data-i、last は終わりの字の data-i）の並び。
  * **欄の本文（text）と、用語の位置を数えた本文（forText）が違えば null**（色を消す合図）。
  * 打った直後や変換中は欄の字のほうが先に進んでいて、そのまま置くと別の字が塗られる。
@@ -131,6 +131,29 @@ function rlTermUnits(text, forText, spans, kinds) {
     units.push({ kind: span.kind, first: start, last: last });
   }
   return units;
+}
+
+/**
+ * 用語の色を付ける字（data-i）と、付けるクラス（mark-種類。打つ面の重ね敷きと同じ色の規則）の表。
+ * units は rlTermUnits の返り値で、null（照合が違う）なら空の表（どの字にも付けない）。
+ * **色を Custom Highlight API で重ねず、字の span のクラスで付けるため**（2026-12-12 作者の指摘
+ * 「文字が切れてますね」）。この欄は縦書きで1字ずつ span にするので、Highlight で1字を丸ごと
+ * 塗ると、Chromium が字の左側（隣の行の側）を縦に約2割削った。クラスで付けると欠けない（Edge で確かめた）。
+ * units は頭と終わりの字しか持たないので、間の字（サロゲートペアは頭の位置）にも付ける。
+ * 改行の字は描いても色が見えないので付けない。重なった用語は先に来たほうを残す
+ */
+function rlTermClassMap(text, units) {
+  const map = {};
+  if (!units) return map;
+  for (let k = 0; k < units.length; k++) {
+    const unit = units[k];
+    let i = unit.first;
+    while (i <= unit.last && i < text.length) {
+      if (text.charAt(i) !== '\\n' && map[i] === undefined) map[i] = 'mark-' + unit.kind;
+      i += rlNextLength(text, i);
+    }
+  }
+  return map;
 }
 
 /**

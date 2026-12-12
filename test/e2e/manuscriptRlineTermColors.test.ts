@@ -7,18 +7,21 @@
  * 用語の色を置く処理が無く、打つ面も組んで書く面も隠れるので、色が1つも出ていなかった。
  *
  * 何を見張るか：
- * - 右の入力欄に入ったとき、人物の色（Custom Highlight API の `novelai-term-character`）の
- *   範囲が指す字が、人物の名前そのもので、本文の順に全部そろう
- * - その範囲が右の入力欄（#rline）の中の字を指している（隠れた面の古い色ではない）
+ * - 右の入力欄に入ったとき、人物の色のクラス（`mark-character`）が付いた字が、人物の名前
+ *   そのもので、本文の順に全部そろう（クラスは右の入力欄の字の span に付く）
+ * - 色を付けても字の左側（隣の行の側）が欠けない（2026-12-12 作者の指摘「文字が切れてますね」。
+ *   1.15.7〜1.18.0 は Custom Highlight API で色を重ねていて、縦書きの1字の span を丸ごと塗ると
+ *   Chromium が字の左側を縦に約2割削った。いまは字の span のクラスで付ける）
  *
  * 打つ手順は入れない（Playwright の insertText が EditContext に届くかを確かめていないため）。
  * 打ったあとに置き直すことは単体（manuscriptEditorRightLine.test.ts）が見張る。
  *
  * **作者の原稿は使わない。AI は呼ばない。**
  */
-import type { Frame } from "playwright-core";
+import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter } from "../../src/models/character";
+import { decodePng } from "./look/epubLookSupport";
 import { clickToolButton, openEpisode } from "./support/manuscriptFrame";
 import { charactersFolder, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
@@ -40,25 +43,118 @@ async function writeCharacters(session: E2ESession): Promise<void> {
 }
 
 /**
- * 人物の色が載っている字（`novelai-term-character` の範囲が指す字）を、本文の順に。
- * カーソルの印（rl-caret の幅の無い空白 U+200B）が名前の中にあると字に混ざるので除く。
- * inRline は、範囲の頭が右の入力欄の中にあるか
+ * 人物の色のクラス（mark-character）が付いた字のまとまりを、本文の順に。
+ * data-i が続いている字を1つのまとまりにする（カーソルの印は data-i を持たないので混ざらない）。
+ * inRline は、まとまりの字が右の入力欄の中にあるか
  */
 async function coloredCharacterTerms(frame: Frame): Promise<Array<{ text: string; inRline: boolean }>> {
   return frame.evaluate(() => {
-    const registry = (globalThis as unknown as {
-      CSS?: { highlights?: { get(name: string): Iterable<AbstractRange> | undefined } };
-    }).CSS?.highlights;
-    const highlight = registry?.get("novelai-term-character");
-    if (!highlight) return [];
     const rline = document.getElementById("rline");
-    const ranges = Array.from(highlight) as Range[];
-    ranges.sort((a, b) => a.compareBoundaryPoints(Range.START_TO_START, b));
-    return ranges.map((range) => ({
-      text: range.toString().split(String.fromCharCode(0x200b)).join(""),
-      inRline: !!rline && rline.contains(range.startContainer),
-    }));
+    const spans = Array.from(document.querySelectorAll<HTMLElement>("[data-i].mark-character"));
+    spans.sort((a, b) => Number(a.dataset.i) - Number(b.dataset.i));
+    const runs: Array<{ text: string; inRline: boolean; next: number }> = [];
+    for (const span of spans) {
+      const at = Number(span.dataset.i);
+      const last = runs[runs.length - 1];
+      const inside = !!rline && rline.contains(span);
+      if (last && last.next === at) {
+        last.text += span.textContent ?? "";
+        last.inRline = last.inRline && inside;
+      } else {
+        runs.push({ text: span.textContent ?? "", inRline: inside, next: at });
+      }
+      runs[runs.length - 1].next = at + Number(span.dataset.n || "1");
+    }
+    return runs.map((run) => ({ text: run.text, inRline: run.inRline }));
   });
+}
+
+/** 人物を置き、話を開き、縦書きにして右の入力欄へ入る */
+async function enterRline(session: E2ESession): Promise<Frame> {
+  const { page } = session;
+  // 開く前に人物を置く（用語の位置は本文の便に添えて届く）
+  await writeCharacters(session);
+  const frame = await openEpisode(page, EPISODE, MARKER);
+  // 縦書きにすると、設定「変換中の線」＝右なので右の入力欄へ入る（manuscriptRlineArrows と同じ道）
+  if (!(await frame.evaluate(() => document.body.classList.contains("rline")))) {
+    await clickToolButton(frame, "dir");
+  }
+  await waitUntil(
+    async () => frame.evaluate(() => document.body.classList.contains("rline")),
+    "縦書きにすると右傍線の入力欄になる"
+  );
+  return frame;
+}
+
+/** 写真の1画素（RGB） */
+type Rgb = [number, number, number];
+
+function pixelAt(shot: { width: number; rgba: Buffer }, x: number, y: number): Rgb {
+  const at = (y * shot.width + x) * 4;
+  return [shot.rgba[at], shot.rgba[at + 1], shot.rgba[at + 2]];
+}
+
+function distance(a: Rgb, b: Rgb): number {
+  return Math.abs(a[0] - b[0]) + Math.abs(a[1] - b[1]) + Math.abs(a[2] - b[2]);
+}
+
+/** いちばん多い色（地の色）。字は細いので、名前の周りの写真ではほとんどが地になる */
+function backgroundOf(shot: { width: number; height: number; rgba: Buffer }): Rgb {
+  const counts = new Map<string, { rgb: Rgb; n: number }>();
+  for (let y = 0; y < shot.height; y++) {
+    for (let x = 0; x < shot.width; x++) {
+      const rgb = pixelAt(shot, x, y);
+      const key = rgb.join(",");
+      const hit = counts.get(key);
+      if (hit) hit.n += 1;
+      else counts.set(key, { rgb, n: 1 });
+    }
+  }
+  let best: { rgb: Rgb; n: number } = { rgb: [0, 0, 0], n: -1 };
+  for (const entry of counts.values()) if (entry.n > best.n) best = entry;
+  return best.rgb;
+}
+
+/**
+ * 字の画のある列（x ごとに、画の画素が1つでもあるか）。
+ * **画とみる境目は写真ごとに決める**（地との差が、その写真でいちばん離れた画素の半分を越えたら画）。
+ * 色ありと色なしでは字の濃さが違い、決まった境目だと縁の薄い画素の数え方が変わって、欠けていない
+ * のに列がずれて見える
+ */
+function inkColumns(shot: { width: number; height: number; rgba: Buffer }, background: Rgb): boolean[] {
+  let strongest = 0;
+  for (let y = 0; y < shot.height; y++) {
+    for (let x = 0; x < shot.width; x++) strongest = Math.max(strongest, distance(pixelAt(shot, x, y), background));
+  }
+  const columns: boolean[] = new Array<boolean>(shot.width).fill(false);
+  if (strongest === 0) return columns;
+  for (let y = 0; y < shot.height; y++) {
+    for (let x = 0; x < shot.width; x++) {
+      if (distance(pixelAt(shot, x, y), background) > strongest / 2) columns[x] = true;
+    }
+  }
+  return columns;
+}
+
+/**
+ * 名前の字（本文の位置 at から length 字の span）の周りを撮る。字の画は箱から少しはみ出すことが
+ * あるので外へ広げるが、**左右は狭くする**——縦書きでは左右が隣の行で、その字が写ると、左端の列が
+ * 隣の行の字になって欠けを見逃す
+ */
+async function shootName(page: Page, frame: Frame, at: number, length: number): Promise<Buffer> {
+  const boxes = [];
+  for (let i = at; i < at + length; i++) {
+    const box = await frame.locator(`#rline [data-i="${i}"]`).boundingBox();
+    if (!box) throw new Error(`右の入力欄に位置 ${i} の字が見つかりません`);
+    boxes.push(box);
+  }
+  const side = 3;
+  const along = 8;
+  const left = Math.floor(Math.min(...boxes.map((b) => b.x)) - side);
+  const top = Math.floor(Math.min(...boxes.map((b) => b.y)) - along);
+  const right = Math.ceil(Math.max(...boxes.map((b) => b.x + b.width)) + side);
+  const bottom = Math.ceil(Math.max(...boxes.map((b) => b.y + b.height)) + along);
+  return page.screenshot({ clip: { x: left, y: top, width: right - left, height: bottom - top } });
 }
 
 test("右傍線の入力欄（変換中の線＝右・縦書き）でも、人物の色が名前そのものに載る", async () => {
@@ -66,18 +162,7 @@ test("右傍線の入力欄（変換中の線＝右・縦書き）でも、人�
     "右傍線と用語の色",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
-      const { page } = session;
-      // 開く前に人物を置く（用語の位置は本文の便に添えて届く）
-      await writeCharacters(session);
-      const frame = await openEpisode(page, EPISODE, MARKER);
-      // 縦書きにすると、設定「変換中の線」＝右なので右の入力欄へ入る（manuscriptRlineArrows と同じ道）
-      if (!(await frame.evaluate(() => document.body.classList.contains("rline")))) {
-        await clickToolButton(frame, "dir");
-      }
-      await waitUntil(
-        async () => frame.evaluate(() => document.body.classList.contains("rline")),
-        "縦書きにすると右傍線の入力欄になる"
-      );
+      const frame = await enterRline(session);
       await waitUntil(
         async () => (await coloredCharacterTerms(frame)).length === EXPECTED.length,
         "右の入力欄で人物の色が3か所に付く"
@@ -87,6 +172,85 @@ test("右傍線の入力欄（変換中の線＝右・縦書き）でも、人�
       const colored = await coloredCharacterTerms(frame);
       expect(colored.map((c) => c.text), "色の範囲が名前からずれています").toEqual(EXPECTED);
       expect(colored.every((c) => c.inRline), `色の範囲が右の入力欄の字を指していません：${JSON.stringify(colored)}`).toBe(true);
+    },
+    { settings: { "novelai.compositionLine": "right" } }
+  );
+}, 180_000);
+
+/*
+  2026-12-12 作者の指摘「文字が切れてますね」（色の付いた字）。右の入力欄で、用語の色が付いた字の
+  左側（隣の行の側）が縦にまっすぐ約2割削られた。上下は欠けず、倍率・書体によらない。
+  Custom Highlight API で縦書きの1字の span を丸ごと塗ると起きる（Edge 159 で確かめた）。
+  色の仕組みに頼らずに見るため、色ありと色なし（クラスも登録簿も外す）で同じ所を撮り、
+  字の画のある最も左の列と、色なしで画のあった列が色ありで空になった数を比べる。
+  **直す前（1.18.0 まで）は、左端が数画素右へずれて落ちる見込み**（まだ流していない）
+*/
+test("右傍線の入力欄の縦書きで、人物の色を付けても名前の字の左側が欠けない", async () => {
+  await withVsCode(
+    "右傍線と用語の色の欠け",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      const { page } = session;
+      const frame = await enterRline(session);
+      // カーソルの印を出さない（点滅で写真が揺れる）ため、欄から焦点を外す。字の大きさは既定のまま
+      // （作者の報告では倍率によらず欠ける。試験で変えると、製品が次の便で戻して写真の大きさが食い違う）
+      await frame.evaluate(() => {
+        (document.activeElement as HTMLElement | null)?.blur();
+      });
+      const at = TEXT.indexOf("三門太志");
+      // 人物の色（--novelai-character が指す色）。見本の要素で RGB に直す
+      const termColor = await frame.evaluate((): [number, number, number] => {
+        const probe = document.createElement("span");
+        probe.style.color = "var(--novelai-character)";
+        document.body.appendChild(probe);
+        const match = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(getComputedStyle(probe).color);
+        probe.remove();
+        return match ? [Number(match[1]), Number(match[2]), Number(match[3])] : [-1, -1, -1];
+      });
+      expect(termColor[0], "人物の色（--novelai-character）が読めません").toBeGreaterThanOrEqual(0);
+      const termPixels = (shot: { width: number; height: number; rgba: Buffer }): number => {
+        let n = 0;
+        for (let y = 0; y < shot.height; y++) {
+          for (let x = 0; x < shot.width; x++) if (distance(pixelAt(shot, x, y), termColor) <= 40) n += 1;
+        }
+        return n;
+      };
+      // 色が実際に字に載るまで待つ（仕組みによらず、写真に人物の色の画素が出ること）
+      let colored = decodePng(await shootName(page, frame, at, 4));
+      await waitUntil(async () => {
+        colored = decodePng(await shootName(page, frame, at, 4));
+        return termPixels(colored) >= 10;
+      }, "名前の字に人物の色が載る").catch((error: unknown) => {
+        throw new Error(`${String(error)}（人物の色：${termColor.join(",")}・その色の画素：${termPixels(colored)}）`);
+      });
+      // 色を外す：クラス（直したあとの付け方）と登録簿（直す前の付け方）の両方
+      await frame.evaluate(() => {
+        for (const span of Array.from(document.querySelectorAll("#rline [data-i]"))) {
+          span.classList.remove("mark-character", "mark-location", "mark-ability", "mark-organization");
+        }
+        const registry = (globalThis as unknown as { CSS?: { highlights?: { delete(name: string): boolean } } }).CSS
+          ?.highlights;
+        for (const kind of ["character", "location", "ability", "organization"]) registry?.delete("novelai-term-" + kind);
+      });
+      const plain = decodePng(await shootName(page, frame, at, 4));
+      expect(termPixels(plain), "色を外したのに人物の色の画素が残っています").toBeLessThan(termPixels(colored) / 4);
+      expect([plain.width, plain.height], "色あり・なしで撮った大きさが違います").toEqual([colored.width, colored.height]);
+
+      // 縦書きなので名前の4字は縦に並ぶ。欠けると、画のある最も左の列が右へずれ、
+      // 色なしで画のあった列が色ありで空になる（約2割＝16px の字で3列ほど）
+      const background = backgroundOf(plain);
+      const plainColumns = inkColumns(plain, background);
+      const coloredColumns = inkColumns(colored, background);
+      const plainLeft = plainColumns.indexOf(true);
+      const coloredLeft = coloredColumns.indexOf(true);
+      const lostColumns = plainColumns.filter((ink, x) => ink && !coloredColumns[x]).length;
+      const detail =
+        `色なしの左端 ${plainLeft}・色ありの左端 ${coloredLeft}・色ありで空になった列 ${lostColumns}` +
+        `（写真 ${plain.width}×${plain.height}、地の色 ${background.join(",")}、人物の色 ${termColor.join(",")}）`;
+      expect(plainLeft, `名前の字の画が見つかりません：${detail}`).toBeGreaterThanOrEqual(0);
+      expect(coloredLeft, `色ありの写真に字の画が見つかりません：${detail}`).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(coloredLeft - plainLeft), `色を付けると字の左端が欠けます：${detail}`).toBeLessThanOrEqual(1);
+      expect(lostColumns, `色を付けると字の画のある列が消えます：${detail}`).toBeLessThanOrEqual(1);
     },
     { settings: { "novelai.compositionLine": "right" } }
   );
