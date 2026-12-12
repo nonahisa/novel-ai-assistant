@@ -57,6 +57,8 @@ import {
   SCRIPT_SURFACE_SOURCE,
 } from "./scriptSurfaceScript";
 import {
+  NOTE_COMPOSE_SOURCE,
+  NOTE_HOOKS,
   NOTE_SURFACE_BAR_HTML,
   NOTE_SURFACE_CSS,
   NOTE_SURFACE_SOURCE,
@@ -150,6 +152,9 @@ export function buildManuscriptEditorHtml(
   const noteBodyClass = noteSurface ? " note-surface" : "";
   const noteBarHtml = noteSurface ? NOTE_SURFACE_BAR_HTML : "";
   const noteSource = noteSurface ? NOTE_SURFACE_SOURCE : "";
+  // 書く面の見たまま（設計書6.69「書く面の見たまま編集」）。組み立ては compose の印の中、ほかは決まった所へ1行ずつ
+  const noteComposeSource = noteSurface ? NOTE_COMPOSE_SOURCE : "";
+  const noteHook = (name: keyof typeof NOTE_HOOKS): string => (noteSurface ? NOTE_HOOKS[name] : "");
   /*
     脚本の面の部品。印が無ければ全部空文字で、埋め込む所の前後の字も変えない
     （改行ごと部品の側に持たせてある）
@@ -6729,7 +6734,7 @@ ${RESUME_WRITING_LABEL ? `
     **定義は core/editorRules.ts の1つだけ**で、ここへはその文字列がそのまま埋め込まれる
     （モバイル版も同じ文字列を使う。設計書6.25.14）
   */
-${EDITOR_COMPOSE_RULES_SOURCE}
+${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
 
   /**
    * 三点リーダ「…」の印（作者の依頼、2026-08-28）。
@@ -7025,7 +7030,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
   function composeBuildFragment(text, doc, mode) {
     const fragment = doc.createDocumentFragment();
     const lines = text.split("\\n");
-    const memoClasses = memoClassesOf(lines);
+    const memoClasses = memoClassesOf(lines);${noteHook("fragment")}
     lines.forEach(function (line, index) {
       fragment.appendChild(composeBuildLine(line, doc, mode, memoClasses[index]));
     });
@@ -8248,7 +8253,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
     const memoClasses = memoClassesOf(texts);
     rows.forEach(function (element, index) {
       element.setAttribute("class", composeLineClass(texts[index], element, memoClasses[index]));
-    });
+    });${noteHook("repaint")}
   }
 
   /*
@@ -8465,7 +8470,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}
           }
           continue;
         }
-        if (kid.nodeType !== 1 || kid.nodeName === "BR") continue;
+        if (kid.nodeType !== 1 || kid.nodeName === "BR") continue;${noteHook("lineItems")}
         if (kid.getAttribute && kid.getAttribute("data-src")) {
           // かたまりは1つの要素として並べる。箱は親文字の側（読み仮名を除く）
           let rect = kid.getBoundingClientRect();
@@ -9146,7 +9151,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     const atoms = composeCurrentAtoms();
     const head = composeOffsetToPoint(atoms, at.start);
     const tail = composeOffsetToPoint(atoms, at.end);
-    if (!head || !tail) return;
+    if (!head || !tail) return;${noteHook("restore")}
     try {
       const range = document.createRange();
       range.setStart(head.node, head.offset);

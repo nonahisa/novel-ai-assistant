@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.18.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.18.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.19.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.18.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -479,6 +479,10 @@ VS Code 版の Claude Code から、この拡張機能の道具（MCPサーバ�
 ### ネオページ一括出力
 
 詳細メニューの「投稿脱稿 → 投稿・出力 → ネオページ一括出力」を押すと、作品の全話をネオページの一括インポートで読める1つの txt に書き出します。話ごとに【エピソードタイトル】と題を付け、ルビと傍点はネオページの書き方に直します。10万字を超える話があれば、その話と字数を出して書き出しを止めます。
+
+### note への貼り込み
+
+詳細メニューの「投稿脱稿 → 投稿・出力 → 新話投稿」で note を選び、「ヘルパーへ渡す形でコピー」を押すと、統合小説執筆環境ヘルパー（1.2.0 以降）が note の記事の編集画面へ本文を貼り込みます。見出し・太字・引用・箇条書き・コード・区切り線・リンクの書式と、画像だけの行に書いた作品フォルダーの中の画像（JPEG・PNG・GIF、1枚10MB・20枚・合計25MBまで）も一緒に渡します。渡せなかった画像があれば、どの画像か、なぜ渡せなかったかを知らせます。
 
 ### 原稿（脚本）
 

@@ -10,10 +10,16 @@
  * - 書く面は今の note風の組み方（中央620px・行間1.8・ゴシック）を常に当てる。
  *   ［縦書きにする］と［note風］の切り替えは使わない（note は横書きの読み物）
  *
- * ## 組んで書く面に要素を足さない（設計書6.70.2）
+ * ## 書く面は見たまま（作者の決定 2026-12-12。設計書6.69「書く面の見たまま編集」）
  *
- * 画像・目次・カードは［貼り付け後］の面にだけ出す。書く面へ要素を足すと、本文への
- * 直列化がずれて原稿が壊れる。
+ * 記号（`## `・`> `・`- `・`1. `・`**`・`~~`・`![説明](場所)`）は**字のまま DOM に残し**、
+ * 隠すのは CSS。行は `p.line` 1つのまま、行の class と**素の span**（`contenteditable` も
+ * `data-src` も持たない）で見た目を変える。直列化（`composeDomToNotation`）は変えない。
+ * 決まり（行の種類・隠す字・キー）は `core/noteLines.ts`、組み立ては `NOTE_COMPOSE_SOURCE`
+ * （`compose` の印の中）、打ったあとの組み直しとキーは `SURFACE_BODY`。
+ *
+ * 字の入る所は素の span だけ（設計書6.70.2）。目次・カードは今までどおり［貼り付け後］の
+ * 面にだけ出す。画像だけの行は、行の `::after` に背景画像で出す（節を足さない）。
  *
  * ## 書き換えは打った字と同じ道で送る
  *
@@ -30,6 +36,7 @@
  */
 
 import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
+import { NOTE_LINES_SOURCE } from "../core/noteLines";
 
 /** ボタンの名前（名詞の形。note の編集画面の呼び方に寄せる） */
 const ACTION_LABELS: Record<NoteFormatAction, string> = {
@@ -117,7 +124,316 @@ export const NOTE_SURFACE_CSS = [
   "#notepv .note-card-site { font-size: 0.75em; color: #888888; }",
   "#notepv .note-card-title { font-weight: 700; font-size: 0.95em; }",
   "#notepv .note-card-url { font-size: 0.75em; color: #999999; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }",
+  /*
+    書く面の見たまま（設計書6.69「書く面の見たまま編集」）。隠す記号は display: none（字は DOM に残り、直列化は
+    そのまま拾う）。見出しの大きさ・太字・引用の線・箇条書きの「・」・番号は、行の class と
+    疑似要素で出す（節を足さない）。名前は nl-（［貼り付け後］の note- と分ける）
+  */
+  "body.note-surface #compose .nmk { display: none; }",
+  "body.note-surface #compose .nb { font-weight: 700; }",
+  "body.note-surface #compose .ns { text-decoration: line-through; }",
+  "body.note-surface #compose p.nl-h2 { font-size: 1.5em; font-weight: 700; line-height: 1.5; margin: 1.2em 0 0.4em; }",
+  "body.note-surface #compose p.nl-h3 { font-size: 1.2em; font-weight: 700; line-height: 1.5; margin: 1em 0 0.3em; }",
+  "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
+  "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
+  'body.note-surface #compose p.nl-bullet::before { content: "・"; position: absolute; left: 0.2em; }',
+  'body.note-surface #compose p.nl-num::before { content: attr(data-nl-num); position: absolute; left: 0; min-width: 1.4em; text-align: right; }',
+  "body.note-surface #compose p.nl-rule { color: #b0b0b0; text-align: center; letter-spacing: 0.3em; }",
+  "body.note-surface #compose p.nl-toc { display: inline-block; border: 1px solid #e3e3e3; border-radius: 8px; padding: 0 0.8em; color: #0a66c2; }",
+  "body.note-surface #compose p.nl-fence { font-family: var(--vscode-editor-font-family, monospace); color: #999999; font-size: 0.9em; }",
+  "body.note-surface #compose p.nl-code { font-family: var(--vscode-editor-font-family, monospace); background: rgba(127, 127, 127, 0.1); font-size: 0.9em; }",
+  /*
+    画像だけの行。在り処は CSSOM の変数（--nl-img。CSP が style 属性を許さないため
+    style.setProperty で入れる。composeDashFit と同じ前例）。高さは読めた縦横比
+    （--nl-img-ratio）で決め、読めるまでは 16:9 の枠。高すぎる絵は画面の7割に収める
+  */
+  'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
+  "body.note-surface #compose p.nl-image { min-height: 0; }",
 ].join("\n");
+
+/**
+ * 書く面の見たままの組み立て（原稿エディターの `compose` の印の中、
+ * `EDITOR_COMPOSE_RULES_SOURCE` のすぐ後ろへ、note の面の印があるときだけ埋める）。
+ * **偽の document でも動く**（試験 `test/unit/cross/noteComposeFace.test.ts` が往復を見る）。
+ * 原稿エディターの `composeParts`・`composeAppendText`・`composeBuildLine`・`composeLineClass`・
+ * `memoClassesOf`・`composeContains`・`composeDomToNotation` を使う。
+ */
+const COMPOSE_BODY = String.raw`
+  /* ══ 原稿（note）の見たまま編集の組み立て（部品は views/noteSurfaceScript.ts。設計書6.69「書く面の見たまま編集」） ══ */
+
+  /** 画像の在り処 → 画面で読める場所（拡張機能が update で送る。作品フォルダーの中に在るものだけ） */
+  let noteImageUris = {};
+  /** 読めた画像の縦横比（"幅 / 高さ"） */
+  const noteImageRatios = {};
+
+  /** 隠した記号の入れ物か */
+  function noteIsHiddenMark(node) {
+    if (!node || node.nodeType !== 1 || !node.getAttribute) return false;
+    return (" " + (node.getAttribute("class") || "") + " ").indexOf(" nmk ") >= 0;
+  }
+
+  /** 隠した記号の入れ物（素の span。中は記号の字だけ。tcy などで包まない） */
+  function noteHiddenMark(doc, value, head) {
+    const span = doc.createElement("span");
+    span.setAttribute("class", head ? "nmk nmk-head" : "nmk");
+    span.appendChild(doc.createTextNode(value));
+    return span;
+  }
+
+  /** かたまり（ルビ・傍点）。composeBuildLine と同じ形 */
+  function noteBuildChunk(part, doc) {
+    if (part.kind === "ruby") {
+      const ruby = doc.createElement("ruby");
+      ruby.setAttribute("contenteditable", "false");
+      ruby.setAttribute("data-src", part.src);
+      ruby.appendChild(doc.createTextNode(part.base));
+      const rt = doc.createElement("rt");
+      rt.appendChild(doc.createTextNode(part.reading));
+      ruby.appendChild(rt);
+      return ruby;
+    }
+    const em = doc.createElement("span");
+    em.setAttribute("class", "emphasis");
+    em.setAttribute("contenteditable", "false");
+    em.setAttribute("data-src", part.src);
+    em.appendChild(doc.createTextNode(part.base));
+    return em;
+  }
+
+  /** 行の class（付箋・脚本の印に、見たままの種類を足す） */
+  function noteRowClass(line, element, memoClass, info) {
+    const names = composeLineClass(line, element, memoClass);
+    return info && !noteIsPlainKind(info.kind) ? names + " nl-" + info.kind : names;
+  }
+
+  /** 在り処の画面の場所。使えなければ空文字（url("…") の中を閉じる字・改行を含む場所は使わない） */
+  function noteImageUriOf(src) {
+    const uri = Object.prototype.hasOwnProperty.call(noteImageUris, src) ? noteImageUris[src] : "";
+    if (typeof uri !== "string" || uri === "" || /["\\\n\r]/.test(uri)) return "";
+    return uri;
+  }
+
+  /**
+   * 画面の場所が届いた画像か（core/noteLines.ts の noteLineInfos へ渡す）。
+   * 届いていない画像の行は字を隠さない。組み立て・組み直し・キーの3か所で同じものを渡す
+   */
+  function noteImageShown(src) {
+    return noteImageUriOf(src) !== "";
+  }
+
+  /** 画像の行に、画像の場所と縦横比を CSSOM で入れる（読めない在り処なら外す） */
+  function noteImageDress(p, src) {
+    const style = p.style;
+    if (!style || !style.setProperty) return;
+    const uri = noteImageUriOf(src);
+    if (uri === "") {
+      style.removeProperty("--nl-img");
+      style.removeProperty("--nl-img-ratio");
+      return;
+    }
+    style.setProperty("--nl-img", 'url("' + uri + '")');
+    const ratio = noteImageRatios[uri];
+    if (ratio) style.setProperty("--nl-img-ratio", ratio);
+    else {
+      style.removeProperty("--nl-img-ratio");
+      if (typeof noteImageWant === "function") noteImageWant(uri);
+    }
+  }
+
+  /**
+   * 1行を見たままに組む。**飾りの無い行は composeBuildLine のまま**（今までと同じ DOM）。
+   *
+   * 隠す記号は span.nmk、太字・取り消し線の中身は span.nb・span.ns（どれも素の span）。
+   * 見える中身が無い行（「## 」だけ・画像だけ）は、最後に詰め物の br を置く——カーソルの
+   * 置き場所が隠した字の中しか無くなるのを防ぐ（最後の br は直列化で数えない）
+   */
+  function noteBuildLine(line, doc, mode, memoClass, info) {
+    const layout = noteLineLayout(line, info, mode);
+    const kind = info ? info.kind : "text";
+    if (noteIsPlainKind(kind) && layout.ranges.length === 0) return composeBuildLine(line, doc, mode, memoClass);
+    const p = doc.createElement("p");
+    p.setAttribute("class", "line");
+    const hidden = noteHiddenSpans(layout);
+    const hiddenAt = function (i) {
+      for (const span of hidden) if (span.start <= i && i < span.end) return span;
+      return null;
+    };
+    const styleAt = function (i) {
+      const names = [];
+      for (const range of layout.ranges) {
+        if (range.start + range.open <= i && i < range.end - range.close && names.indexOf(range.kind) < 0) {
+          names.push(range.kind);
+        }
+      }
+      return names.sort().join(" ");
+    };
+    let styled = null;
+    let styledKey = "";
+    const holder = function (key) {
+      if (key === "") { styled = null; return p; }
+      const kids = p.childNodes;
+      if (styled !== null && styledKey === key && kids[kids.length - 1] === styled) return styled;
+      styled = doc.createElement("span");
+      styled.setAttribute("class", key);
+      styledKey = key;
+      p.appendChild(styled);
+      return styled;
+    };
+    if (layout.head > 0) p.appendChild(noteHiddenMark(doc, line.slice(0, layout.head), true));
+    let at = layout.head;
+    for (const part of composeParts(line.slice(layout.head), mode)) {
+      const from = at;
+      at += part.src.length;
+      if (part.kind !== "text") {
+        holder(styleAt(from)).appendChild(noteBuildChunk(part, doc));
+        continue;
+      }
+      let i = from;
+      while (i < at) {
+        const mark = hiddenAt(i);
+        if (mark !== null) {
+          const end = Math.min(mark.end, at);
+          p.appendChild(noteHiddenMark(doc, line.slice(i, end), false));
+          styled = null;
+          i = end;
+          continue;
+        }
+        const key = styleAt(i);
+        let j = i + 1;
+        while (j < at && hiddenAt(j) === null && styleAt(j) === key) j++;
+        composeAppendText(holder(key), line.slice(i, j), doc);
+        i = j;
+      }
+    }
+    if (line.length === layout.head) p.appendChild(doc.createElement("br"));
+    p.setAttribute("class", noteRowClass(line, p, memoClass, info));
+    p.setAttribute("data-nl-sig", noteLineSig(line, info, mode));
+    if (kind === "num") p.setAttribute("data-nl-num", info.num);
+    if (kind === "image") {
+      p.setAttribute("data-nl-image", info.src);
+      noteImageDress(p, info.src);
+    }
+    return p;
+  }
+
+  /** 本文まるごとを見たままに組む（composeBuildFragment から呼ぶ） */
+  function noteBuildInto(fragment, lines, doc, mode, memoClasses) {
+    const infos = noteLineInfos(lines, memoClasses, noteImageShown);
+    lines.forEach(function (line, index) {
+      fragment.appendChild(noteBuildLine(line, doc, mode, memoClasses[index], infos[index]));
+    });
+    return true;
+  }
+
+  /** 行の入れ物の直下にある、隠した記号の字（前から順に） */
+  function noteHiddenTextsOf(row) {
+    const out = [];
+    const kids = row.childNodes || [];
+    for (let i = 0; i < kids.length; i++) {
+      if (noteIsHiddenMark(kids[i])) out.push(composePlainOf(kids[i]));
+    }
+    return out;
+  }
+
+  /**
+   * 打ったあと、行の見た目が本文に合っているかを見て、合わない行だけ組み直す。
+   *
+   * 合っているとは：行に控えた印（data-nl-sig）が、その行の字から作り直した印と同じで、
+   * 隠した入れ物の中身が隠すべき記号と同じ（記号以外の字が紛れ込んでいない）こと。
+   * 打ち終えた「## 」「**…**」・Enter で Chromium が写した class と印・隠した入れ物へ
+   * 入った字は、ここで合わなくなって組み直される。
+   *
+   * **組み直す前に、新しい行の直列化が元の行と同じかを確かめる**（違えば差し替えない）。
+   * 合っている行は class だけ付け直す（composeRepaintMemos が見たままの種類を外すため）。
+   *
+   * @param rows 行の入れ物（root の直下）
+   * @param notation いまの本文（root から直列化したもの）
+   * @returns "same"（組み直さなかった）・"rebuilt"・"skipped"（行と本文の行が対にならない）・
+   *   "failed"（組み直した行が元の行に戻らない。差し替えていない）
+   */
+  function noteRefreshRows(root, rows, notation, doc, mode) {
+    const lines = notation.split("\n");
+    if (lines.length !== rows.length) return "skipped";
+    const memo = memoClassesOf(lines);
+    const infos = noteLineInfos(lines, memo, noteImageShown);
+    const redo = [];
+    rows.forEach(function (row, index) {
+      const line = lines[index];
+      const sig = noteLineSig(line, infos[index], mode);
+      const have = row.getAttribute ? row.getAttribute("data-nl-sig") || "" : "";
+      const want = JSON.stringify(noteHiddenTexts(line, infos[index], mode));
+      if (sig !== have || want !== JSON.stringify(noteHiddenTextsOf(row))) {
+        redo.push(index);
+        return;
+      }
+      row.setAttribute("class", noteRowClass(line, row, memo[index], infos[index]));
+    });
+    if (redo.length === 0) return "same";
+    const fresh = [];
+    for (const index of redo) {
+      const built = noteBuildLine(lines[index], doc, mode, memo[index], infos[index]);
+      if (composeDomToNotation(built) !== lines[index]) return "failed";
+      fresh.push(built);
+    }
+    redo.forEach(function (index, k) {
+      root.replaceChild(fresh[k], rows[index]);
+    });
+    return "rebuilt";
+  }
+
+  /**
+   * カーソルの置き場所が隠した記号の中（か、行の頭の記号の手前）なら、外の境目へ移す。
+   * 打った字が隠した記号の中へ入ると、見えないまま原稿に残る。
+   *
+   * - 行の頭の記号（見出し・引用・箇条書き・番号つき・画像の行）→ 記号の後ろ（見えている頭）
+   * - 文の中の記号（** ・~~）→ 記号の頭にいれば手前、それ以外は後ろ
+   *
+   * @param point { node, offset }（書き換える）
+   * @returns 移したか
+   */
+  function noteFixPoint(root, point) {
+    if (!point || !point.node) return false;
+    const rows = root.childNodes || [];
+    for (let r = 0; r < rows.length; r++) {
+      const row = rows[r];
+      const kids = row.childNodes || [];
+      for (let i = 0; i < kids.length; i++) {
+        const kid = kids[i];
+        if (!noteIsHiddenMark(kid)) continue;
+        const head = (" " + kid.getAttribute("class") + " ").indexOf(" nmk-head ") >= 0;
+        if (head && point.node === row && point.offset === i) {
+          point.offset = i + 1;
+          return true;
+        }
+        if (!composeContains(kid, point.node)) continue;
+        const first = kid.childNodes && kid.childNodes.length > 0 ? kid.childNodes[0] : null;
+        const atStart = point.offset === 0 && (point.node === kid || point.node === first);
+        point.node = row;
+        point.offset = head || !atStart ? i + 1 : i;
+        return true;
+      }
+    }
+    return false;
+  }
+`;
+
+/** 書く面の見たままの決まりと組み立て（`compose` の印の中へ埋める） */
+export const NOTE_COMPOSE_SOURCE = NOTE_LINES_SOURCE + COMPOSE_BODY;
+
+/**
+ * 原稿エディターの台本の決まった所へ、note の面のときだけ足す1行（どれも頭の改行を持つ）。
+ * 印が無いときは空文字（ほかの入口の HTML は変わらない）
+ */
+export const NOTE_HOOKS = {
+  /** composeBuildFragment：見たままで組む */
+  fragment: "\n    /* note */ if (noteBuildInto(fragment, lines, doc, mode, memoClasses)) return fragment;",
+  /** composeRestoreCaret：隠した記号の中へカーソルを置かない */
+  restore: "\n    /* note */ noteFixPoint(compose, head); noteFixPoint(compose, tail);",
+  /** composeLineItems（Home・End）：隠した記号は数えない（箱の大きさが 0 で、行の端を取り違える） */
+  lineItems: "\n        /* note */ if (noteIsHiddenMark(kid)) continue;",
+  /** composeRepaintMemos：打ったあと、合わない行を組み直す */
+  repaint: "\n    /* note */ noteAfterRepaint(rows);",
+} as const;
 
 /** 上の列。#bar のすぐ下に置く */
 export const NOTE_SURFACE_BAR_HTML = [
@@ -278,10 +594,169 @@ const SURFACE_BODY = String.raw`
     notePvMirror.setAttribute("aria-pressed", on ? "true" : "false");
   });
 
+  /* ── 書く面の見たまま：打ったあとの組み直し・カーソル・キー・画像（設計書6.69「書く面の見たまま編集」） ── */
+
+  /**
+   * 打ったあと（composeRepaintMemos の終わり）に、合わない行だけ組み直す。
+   * **変換中は触らない**（DOM を変えると変換が壊れる）。組み直したらカーソルを
+   * 記法の位置で戻す。組み直した全文が元と違えば、全文を組み直す（組めなければ
+   * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
+   *
+   * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
+   * p の中の br（Shift+Enter は止めてあるが、ほかの道で入ることがある）・複数行の貼り付け・
+   * 全部消してから打った直下の字で起きる。
+   * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
+   * 入った字も見えないまま残る
+   */
+  function noteAfterRepaint(rows) {
+    if (!composeOn || composing) return;
+    composeInvalidate();
+    const notation = composeDomToNotation(compose);
+    const at = composeSelectionNow();
+    const result = noteRefreshRows(compose, rows, notation, document, composeNotation);
+    if (result === "same") return;
+    composeInvalidate();
+    if (result !== "rebuilt" || composeDomToNotation(compose) !== notation) {
+      vscode.postMessage({
+        type: "log",
+        text:
+          result === "skipped"
+            ? "原稿（note）：行の入れ物と本文の行が対にならないので、本文から全体を組み直します"
+            : "原稿（note）：見たままの行を組み直せなかったので、本文から全体を組み直します",
+      });
+      composeWantSelect = at;
+      composeWantSelectShown = null;
+      composeApplyText(notation);
+      return;
+    }
+    composeRestoreCaret(at);
+  }
+
+  /** いまのカーソルが隠した記号の中なら、外の境目へ移す */
+  function noteKeepCaretVisible() {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return;
+    if (!selection.focusNode || !compose.contains(selection.focusNode)) return;
+    const point = { node: selection.focusNode, offset: selection.focusOffset };
+    if (!noteFixPoint(compose, point)) return;
+    try {
+      selection.collapse(point.node, point.offset);
+    } catch (error) {
+      /* 置けなければ諦める（本文は壊れない。打ったあとの組み直しで見た目は戻る） */
+    }
+  }
+
+  /*
+    矢印・クリック・組み直しのあとにカーソルが隠した記号の中へ入っていたら出す
+    （composeEscapeAfterArrow と同じ考え。既定の動きは止めず、動いたあとで置き直す）。
+    変換中と、マウスで引いて選んでいる間は触らない
+  */
+  document.addEventListener("selectionchange", function () {
+    if (!composeOn || composing || composeMouseDown) return;
+    noteKeepCaretVisible();
+  });
+  // 打つ直前にも見る（選択の知らせより先に打鍵が来ることがある）
+  compose.addEventListener("beforeinput", function (event) {
+    const kind = event.inputType || "";
+    if (composing || kind.indexOf("insert") !== 0 || kind === "insertCompositionText") return;
+    noteKeepCaretVisible();
+  });
+
+  /*
+    Enter・Backspace・Delete。隠した記号が関わるときだけ、本文を core/noteLines.ts の
+    noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。関わらないときは
+    ブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する Enter は
+    日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
+    Shift+Enter はどの行でも止める（理由は core/noteLines.ts の noteKeyRoute）
+  */
+  compose.addEventListener("keydown", function (event) {
+    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    const key = noteKeyRoute(event.key, {
+      shift: event.shiftKey === true,
+      ctrl: event.ctrlKey === true,
+      alt: event.altKey === true,
+      meta: event.metaKey === true,
+    });
+    if (key === null) return;
+    if (key === "stop") {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      // キーの書き方は Mac なら ⌘ の形へ（core/keyLabels.ts）
+      if (!reviewLocked && !rlOn) {
+        note.textContent = novelaiKeys("原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください");
+      }
+      return;
+    }
+    if (reviewLocked || rlOn) return;
+    composeInvalidate();
+    const at = composeSelectionNow();
+    if (!at || at.start !== at.end) return;
+    const text = composeDomToNotation(compose);
+    const edit = noteKeyEdit(
+      key,
+      text,
+      at.start,
+      at.end,
+      memoClassesOf(text.split("\n")),
+      composeNotation,
+      noteImageShown
+    );
+    if (edit === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (edit.text === text) {
+      composeRestoreCaret({ start: edit.start, end: edit.end });
+      return;
+    }
+    noteApplyText(edit.text, edit.start, edit.end);
+  });
+
+  /* 画像の縦横比を読む（読めたら画像の行を着せ直す。CSP の img-src の中だけ） */
+  const noteImageLoading = {};
+  function noteImageWant(uri) {
+    if (noteImageRatios[uri] || noteImageLoading[uri]) return;
+    noteImageLoading[uri] = true;
+    const image = new Image();
+    image.onload = function () {
+      if (image.naturalWidth > 0 && image.naturalHeight > 0) {
+        noteImageRatios[uri] = image.naturalWidth + " / " + image.naturalHeight;
+        noteImageRedress();
+      }
+    };
+    image.src = uri;
+  }
+
+  function noteImageRedress() {
+    for (const row of compose.querySelectorAll("p.nl-image")) {
+      noteImageDress(row, row.getAttribute("data-nl-image") || "");
+    }
+  }
+
+  /**
+   * 拡張機能が送る画像の場所（在り処 → 画面の場所。文字列だけ受け取る）。
+   *
+   * **届いた場所が変わったら、行を組み直す。** 届いていない画像の行は字のまま見せる決まりで、
+   * update の本文は本体の受け取り（このリスナーより先）が組むので、開いた直後の行は
+   * 「どれも届いていない」で組まれている。合わない行だけを組み直す道（noteAfterRepaint）を通す。
+   * 変換中は触らない（打ち終えたあとの組み直しで追いつく）
+   */
+  function noteTakeImages(value) {
+    if (!value || typeof value !== "object") return;
+    const next = {};
+    for (const key of Object.keys(value)) {
+      if (typeof value[key] === "string") next[key] = value[key];
+    }
+    const changed = JSON.stringify(next) !== JSON.stringify(noteImageUris);
+    noteImageUris = next;
+    noteImageRedress();
+    if (changed && composeOn && !composing) composeRepaintMemos();
+  }
+
   window.addEventListener("message", function (event) {
     const message = event.data;
     if (!message || typeof message.type !== "string") return;
     if (message.type === "noteFormatted") noteTakeFormatted(message);
+    if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
   });
 `;
 

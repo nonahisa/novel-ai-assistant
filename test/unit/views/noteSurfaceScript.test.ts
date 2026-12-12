@@ -1,6 +1,8 @@
 import { describe, expect, test } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
 import {
+  NOTE_COMPOSE_SOURCE,
+  NOTE_HOOKS,
   NOTE_SURFACE_BAR_HTML,
   NOTE_SURFACE_CSS,
   NOTE_SURFACE_SOURCE,
@@ -29,7 +31,14 @@ function withNote(kind: WorkKindKey | undefined): string {
 /** 印のある HTML から、note の面の部品を抜く */
 function stripNote(html: string): string {
   let out = html;
-  for (const piece of [NOTE_SURFACE_CSS, NOTE_SURFACE_BAR_HTML, NOTE_SURFACE_SOURCE]) {
+  // 書く面の見たまま（設計書6.69「書く面の見たまま編集」）の組み立てと、決まった所へ足す1行ずつも抜く
+  for (const piece of [
+    NOTE_SURFACE_CSS,
+    NOTE_SURFACE_BAR_HTML,
+    NOTE_SURFACE_SOURCE,
+    NOTE_COMPOSE_SOURCE,
+    ...Object.values(NOTE_HOOKS),
+  ]) {
     expect(out.split(piece).length - 1, piece.slice(0, 60)).toBe(1);
     out = out.replace(piece, "");
   }
@@ -72,7 +81,7 @@ describe("note の面の画面", () => {
   });
 
   test("埋める先（テンプレートリテラル）を壊す字を含まない", () => {
-    for (const piece of [NOTE_SURFACE_SOURCE, NOTE_SURFACE_CSS, NOTE_SURFACE_BAR_HTML]) {
+    for (const piece of [NOTE_SURFACE_SOURCE, NOTE_SURFACE_CSS, NOTE_SURFACE_BAR_HTML, NOTE_COMPOSE_SOURCE, ...Object.values(NOTE_HOOKS)]) {
       expect(piece).not.toContain("`");
       expect(piece).not.toContain("${");
     }
@@ -105,6 +114,15 @@ describe("note の面の画面", () => {
       ["toc", "目次"],
     ]);
     expect(NOTE_SURFACE_BAR_HTML).toContain('id="notePvMirror"');
+  });
+
+  test("キーの振り分けと画像の届き具合は、core の決まりと同じものを使う", () => {
+    // Shift+Enter をどの行でも止めるのは noteKeyRoute（core/noteLines.ts）の決まり
+    expect(NOTE_SURFACE_SOURCE).toContain("noteKeyRoute(event.key");
+    expect(NOTE_SURFACE_SOURCE).not.toMatch(/event\.shiftKey && key !== "Enter"/);
+    // 組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す
+    const passes = (NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE).match(/noteImageShown\s*\)/g) ?? [];
+    expect(passes.length).toBe(3);
   });
 
   test("書く面には要素を足さない（画像・目次・カードは［貼り付け後］の面だけ）", () => {
