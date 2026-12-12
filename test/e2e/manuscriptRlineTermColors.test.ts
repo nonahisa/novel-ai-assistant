@@ -330,7 +330,9 @@ const SCRIPT_RLINE_LAUNCH: LaunchOptions = {
       "*.txt": "novelai.manuscriptEditorScript",
       "*.md": "novelai.manuscriptEditorScript",
     },
-    "novelai.manuscriptEditor.vertical": true,
+    // 横書きで開いてから enterRline が［縦書き］を押して右の入力欄へ入る（小説の側と同じ道）。
+    // 縦書きで開くと最初から右の入力欄で本文の面が隠れ、openEpisode が本文を待ちきれない（2026-12-12 夜）
+    "novelai.manuscriptEditor.vertical": false,
     "novelai.compositionLine": "right",
   },
 };
