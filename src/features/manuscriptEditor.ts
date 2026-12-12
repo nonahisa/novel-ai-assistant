@@ -2749,6 +2749,12 @@ export class ManuscriptEditorProvider
       if (typeof item.seq === "number" && item.seq > handledSeq) handledSeq = item.seq;
     };
 
+    /*
+      note の面の書く面の画像（見たまま。設計書6.69.6）。在り処ごとの答えを覚えておき、
+      **打つたびにファイルを確かめない**（在るものは覚えたまま、無かったものは少し置いて確かめ直す）
+    */
+    const noteImageCache = new Map<string, NoteImageSeen>();
+
     // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
     const noteSurfaceExtras = () =>
       noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards, () => {
@@ -2778,6 +2784,10 @@ export class ManuscriptEditorProvider
       */
       const noteExtras =
         noteSurface && notePreviewWanted ? await noteSurfaceExtras() : undefined;
+      // 書く面の画像の行に出す画像（作品フォルダーの中に在るものだけ。本文を読む前に済ませる）
+      const noteImages = noteSurface
+        ? await noteImageUrisFor(document, panel, noteWorkFolder, noteImageCache)
+        : undefined;
       /*
         **本文は、待ちが全部済んでから読む**（ノートPCの観測、2026-09-30）。
         先頭で読んでいたときは、先の便が上の待ちで遅れて後の便に追い越され、
@@ -2802,6 +2812,8 @@ export class ManuscriptEditorProvider
         handledSeq: textHandledSeq,
         // note風の組版と、切り替えボタンの出し入れ（設計書6.69）
         noteLike,
+        // 書く面の画像の行の画像（note の面だけ。在り処 → 画面の場所）
+        ...(noteImages ? { noteImages } : {}),
         // 編集者モードか（右クリックに「直しを提案する」を出す。設計書5.6.1.1）。
         // モードは途中で切り替わるので、便のたびに添える
         editorMode: isEditorMode(),
@@ -6087,6 +6099,56 @@ function readAppearance(): {
     ),
     compositionLine: readCompositionLine(config.get<unknown>(COMPOSITION_LINE_KEY)),
   };
+}
+
+/** 書く面の画像の在り処を確かめた答え（uri が無ければ、確かめた時点では無かった） */
+interface NoteImageSeen {
+  uri?: string;
+  at: number;
+}
+
+/** 無かった画像を確かめ直すまでの間（書きかけの道を打つたびに確かめない） */
+const NOTE_IMAGE_RECHECK_MS = 3000;
+
+/**
+ * note の面の書く面（見たまま。設計書6.69.6）の画像の行に出す画像：本文の `![説明](道)` の
+ * うち、作品フォルダーの中に**在る**画像だけを画面の場所へ（`resolveNoteImagePath`）。
+ * 外・http・見つからないものは渡さない（画面は字を隠した空の行と、枠の無い余白になる）
+ */
+async function noteImageUrisFor(
+  document: vscode.TextDocument,
+  panel: vscode.WebviewPanel,
+  workFolder: string | undefined,
+  cache: Map<string, NoteImageSeen>
+): Promise<Record<string, string>> {
+  const out: Record<string, string> = {};
+  if (!workFolder) return out;
+  const documentPath = fromUri(document.uri);
+  const sources = new Set<string>();
+  for (const block of parseNoteBlocks(toLf(document.getText()), memoMarkersOf(document))) {
+    if (block.kind === "image") sources.add(block.src);
+  }
+  const now = Date.now();
+  for (const src of sources) {
+    const seen = cache.get(src);
+    if (seen && (seen.uri !== undefined || now - seen.at < NOTE_IMAGE_RECHECK_MS)) {
+      if (seen.uri !== undefined) out[src] = seen.uri;
+      continue;
+    }
+    const resolved = resolveNoteImagePath(documentPath, src, workFolder);
+    let uri: string | undefined;
+    if (resolved) {
+      try {
+        await vscode.workspace.fs.stat(paths.toUri(resolved));
+        uri = panel.webview.asWebviewUri(paths.toUri(resolved)).toString();
+      } catch {
+        // 無いファイルは渡さない（書きかけの道で、画面に壊れた絵を出さない）
+      }
+    }
+    cache.set(src, { ...(uri !== undefined ? { uri } : {}), at: now });
+    if (uri !== undefined) out[src] = uri;
+  }
+  return out;
 }
 
 /**
