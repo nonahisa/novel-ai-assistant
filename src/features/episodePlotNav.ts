@@ -9,12 +9,9 @@ import {
 } from "../core/resumeSheet";
 import { episodePlotChapterOfPath } from "../core/episodePlotDoc";
 import {
-  chapterAtManuscriptLine,
   episodePlotOrder,
   neighborEpisodeChapter,
 } from "../core/episodePlotOrder";
-import { episodePlotChapterOf } from "../core/plotMode";
-import { parseEpisodeFileName } from "../core/episodeParser";
 import { pathExists } from "../core/fileSystem";
 import { createForeshadowStore } from "../core/foreshadowStore";
 import {
@@ -178,31 +175,10 @@ export async function openNeighborEpisodePlot(
 }
 
 /**
- * 原稿の、いまの話の話数（単話プロットの置き場を決める話数）。
- *
- * - **合本はカーソルの行の話**（`chapterAtManuscriptLine`。「次の話」と同じ決め方）
- * - そうでなければ**走査の結果**から（`episodePlotChapterOf`。プロットモードの
- *   一覧と同じ取り方——ずれると一覧の「プロット」と開く先が違う話になる）
- * - 走査に無い原稿は、ファイル名から読む
- *
- * 読めなければ null（**推測で埋めない**）。
+ * 原稿の、いまの話の話数。定義は `core/episodePlotOrder.ts` に在る（モバイル版が
+ * 借りるため core へ移した。1.19.2）。既存の import を壊さないよう、ここからも出す。
  */
-export function manuscriptEpisodePlotChapter(
-  manuscriptPath: string,
-  rawText: string,
-  line: number,
-  episodes: readonly EpisodeFile[]
-): number | null {
-  const inCollected = chapterAtManuscriptLine(rawText, line);
-  if (inCollected !== undefined) return inCollected;
-  const key = paths.pathKeyForComparison(manuscriptPath);
-  const episode = episodes.find(
-    (entry) => paths.pathKeyForComparison(entry.filePath) === key
-  );
-  if (episode) return episodePlotChapterOf(episode);
-  const parsed = parseEpisodeFileName(paths.basename(manuscriptPath));
-  return parsed.chapterEnd ?? parsed.chapterStart ?? null;
-}
+export { manuscriptEpisodePlotChapter } from "../core/episodePlotOrder";
 
 /**
  * 原稿エディタの「単話プロット」（E）。その話の単話プロットを**右の列**に開く。

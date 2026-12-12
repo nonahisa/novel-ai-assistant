@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vitest";
-import { parseNotationAdvice } from "../../../src/core/notationAdviceValidation";
+import {
+  describeNotationAdvice,
+  parseNotationAdvice,
+} from "../../../src/core/notationAdviceValidation";
+import { describeNotationAdvice as describeNotationAdviceFromFeatures } from "../../../src/features/notationAdvice";
 import {
   isWidthNotationGroup,
   NOTATION_ADVICE_FULL,
@@ -176,5 +180,36 @@ describe("reason の中身", () => {
       choice: "引っ越し",
       reason: "",
     });
+  });
+});
+
+// モバイル版が借りるため core へ移した（1.19.2）。言い方は移す前と同じ
+describe("答えを指摘の下に出す1行（describeNotationAdvice）", () => {
+  test("揃えるなら表記をかぎ括弧で囲む", () => {
+    expect(
+      describeNotationAdvice({ choice: "良い", noUnify: false, reason: "地の文に多い" })
+    ).toBe("AIの答え：「良い」に揃える——地の文に多い");
+  });
+
+  test("揃えないは言い方を変える", () => {
+    expect(
+      describeNotationAdvice({ choice: NOTATION_ADVICE_NO_UNIFY, noUnify: true, reason: "使い分けている" })
+    ).toBe("AIの答え：揃えないほうがよい——使い分けている");
+  });
+
+  test("幅の組はかぎ括弧で囲まない", () => {
+    expect(
+      describeNotationAdvice({ choice: NOTATION_ADVICE_FULL, noUnify: false, width: "full", reason: "縦書き" })
+    ).toBe(`AIの答え：${NOTATION_ADVICE_FULL}に揃える——縦書き`);
+  });
+
+  test("理由が無くても答えは出す", () => {
+    expect(describeNotationAdvice({ choice: "良い", noUnify: false, reason: "" })).toBe(
+      "AIの答え：「良い」に揃える（理由は返りませんでした）"
+    );
+  });
+
+  test("元の場所（features）からも同じ関数が出ている", () => {
+    expect(describeNotationAdviceFromFeatures).toBe(describeNotationAdvice);
   });
 });

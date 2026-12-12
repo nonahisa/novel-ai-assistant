@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.19.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.19.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.19.2**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.19.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -193,6 +193,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
   - ［補助］：［校正］・［単話プロット］・［ルビ］・［傍点］（傍点は `.md` のみ）
   - ［表示］：［縦書きにする］／［横書きにする］・［書体］・文字の大きさ（［ー］［＋］）。note の作品では［note風］［貼り付け後］も出ます
 - どの作品の `.md` も、VS Code の「エディターを再度開く」から［原稿（note）］を選ぶと、note の紙面に寄せて開けます（横書きのみ）
+  - 書く面は見たままの形です。見出し・太字・取り消し線・引用・箇条書き・番号つきの記号は画面では隠れ、ファイルには記号がそのまま残ります。箇条書きと番号つきの行で Enter を押すと、次の行にも印が付きます
   - 上の列のボタン（大見出し・小見出し・太字・取り消し線・引用・箇条書き・番号つき・区切り線・リンク・コード・目次）で、note と同じ書き方の記法を入れます
   - ［貼り付け後］では、作品フォルダーの中の画像・目次（`[目次]` か `[TOC]` だけの行の位置）・埋め込みカード（URL だけの行）も見られます
 - 下の欄：［← 前の話］［次の話 →］［最新話］と、右端に［保存］。その下に作品の総字数・このファイルの字数・今日書いた字数が出ます

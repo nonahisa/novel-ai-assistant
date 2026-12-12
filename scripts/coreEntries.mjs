@@ -116,6 +116,13 @@ export const CORE_ENTRY_NAMES = [
   "outboxImport",
   "outboxInbox",
   "outboxContext",
+  /*
+    モバイル版がソースを直に借りる関数の置き場（1.19.2。原稿の行からの単話プロットの
+    話数・表記ゆれの「AIに訊く」の材料）。モバイル版は束ではなくソースを読むが、
+    起点に入れておくと `vscode` や作品の台帳へ届かないことを mcpReach.test.ts が見張る
+  */
+  "episodePlotOrder",
+  "notationAdviceMaterial",
 ];
 
 /**

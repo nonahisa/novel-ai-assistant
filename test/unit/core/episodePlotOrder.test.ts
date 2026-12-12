@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   applyEpisodePlotRenames,
   chapterAtManuscriptLine,
+  episodePlotChapterOf,
   episodePlotOrder,
   EPISODE_PLOT_MOVING_PREFIX,
   EPISODE_PLOT_RETIRED_PREFIX,
@@ -10,8 +11,11 @@ import {
   planPlannedEpisodeInsert,
   planPlannedEpisodeStep,
   retiredEpisodePlotNameCandidates,
+  manuscriptEpisodePlotChapter,
   type EpisodePlotRename,
 } from "../../../src/core/episodePlotOrder";
+import { episodePlotChapterOf as episodePlotChapterOfFromPlotMode } from "../../../src/core/plotMode";
+import { manuscriptEpisodePlotChapter as manuscriptEpisodePlotChapterFromNav } from "../../../src/features/episodePlotNav";
 import {
   episodePlotChapterFromFileName,
   episodePlotFileName,
@@ -460,5 +464,52 @@ describe("retiredEpisodePlotNameCandidates", () => {
       // 予定の話として一覧に出てこない
       expect(episodePlotChapterFromFileName(name)).toBeNull();
     }
+  });
+});
+
+// モバイル版が借りるため core へ移した（1.19.2）。決め方は移す前と同じ
+describe("原稿の、いまの話の話数（manuscriptEpisodePlotChapter）", () => {
+  const collected = [
+    "------------------------- エピソード1開始 -------------------------",
+    "【エピソードタイトル】",
+    "１話　はじまり",
+    "",
+    "【本文】",
+    "本文1",
+    "------------------------- エピソード2開始 -------------------------",
+    "【エピソードタイトル】",
+    "２話　つづき",
+    "",
+    "【本文】",
+    "本文2",
+  ].join("\n");
+
+  test("合本ならカーソルの行の話（走査の結果より先）", () => {
+    const episodes = [{ filePath: "/w/本文/合本.txt", chapterStart: 1, chapterEnd: 2 }];
+    expect(manuscriptEpisodePlotChapter("/w/本文/合本.txt", collected, 6, episodes)).toBe(1);
+    expect(manuscriptEpisodePlotChapter("/w/本文/合本.txt", collected, 12, episodes)).toBe(2);
+  });
+
+  test("合本でなければ走査の結果から（終わりの話数を採る）", () => {
+    const episodes = [
+      { filePath: "/w/本文/別の話.txt", chapterStart: 9, chapterEnd: 9 },
+      { filePath: "/w/本文/第3話.txt", chapterStart: 3, chapterEnd: 4 },
+    ];
+    expect(manuscriptEpisodePlotChapter("/w/本文/第3話.txt", "ただの本文", 1, episodes)).toBe(4);
+  });
+
+  test("走査に無ければファイル名から読む", () => {
+    expect(manuscriptEpisodePlotChapter("/w/本文/第5話.txt", "ただの本文", 1, [])).toBe(5);
+  });
+
+  test("読めなければ null（推測で埋めない）", () => {
+    expect(manuscriptEpisodePlotChapter("/w/本文/プロローグ.txt", "ただの本文", 1, [])).toBeNull();
+    const unnumbered = [{ filePath: "/w/本文/プロローグ.txt", chapterStart: null, chapterEnd: null }];
+    expect(manuscriptEpisodePlotChapter("/w/本文/プロローグ.txt", "ただの本文", 1, unnumbered)).toBeNull();
+  });
+
+  test("元の場所（features・plotMode）からも同じ関数が出ている", () => {
+    expect(manuscriptEpisodePlotChapterFromNav).toBe(manuscriptEpisodePlotChapter);
+    expect(episodePlotChapterOfFromPlotMode).toBe(episodePlotChapterOf);
   });
 });
