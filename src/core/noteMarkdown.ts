@@ -4,6 +4,8 @@
 import * as path from "./pathText";
 import { hasEmphasis, toSiteNotation } from "./ruby";
 import { memoLineMask, type MemoMarkers } from "./sceneMemo";
+// 行の種類の見分け方は見たまま編集（noteLines.ts）と1か所で持つ
+import { NOTE_LINE_PATTERNS } from "./noteLines";
 
 /**
  * note へ貼るための整え（設計書6.84）。
@@ -63,15 +65,15 @@ export const NOTE_UNSUPPORTED = {
 } as const;
 
 /** 表の行（`| 名前 | 役 |`）。区切りの行（`| --- |`）もここに入る */
-const TABLE_ROW = /^\s*\|.*\|\s*$/;
+const TABLE_ROW = new RegExp(NOTE_LINE_PATTERNS.tableRow);
 /** 区切り線。3つ以上並んだときだけ（`--` は本文のダッシュのことがある） */
-const HORIZONTAL_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
-const HEADING = /^(#{1,6})\s+(.*)$/;
-const QUOTE = /^\s*>\s?(.*)$/;
-const BULLET = /^\s*[-*+]\s+(.*)$/;
-const NUMBERED = /^\s*\d+[.)]\s+(.*)$/;
+const HORIZONTAL_RULE = new RegExp(NOTE_LINE_PATTERNS.rule);
+const HEADING = new RegExp(NOTE_LINE_PATTERNS.heading);
+const QUOTE = new RegExp(NOTE_LINE_PATTERNS.quote);
+const BULLET = new RegExp(NOTE_LINE_PATTERNS.bullet);
+const NUMBERED = new RegExp(NOTE_LINE_PATTERNS.numbered);
 /** コードの囲み。言語名は付いていなくてよい */
-const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$/;
+const FENCE = new RegExp(NOTE_LINE_PATTERNS.fence);
 /**
  * 画像だけの行。
  *
@@ -80,15 +82,15 @@ const FENCE = /^\s*(`{3,}|~{3,})\s*([^\s`~]*)\s*$/;
  * `![猫](画像 001.png)` の行がそのまま本文へ出て、**どこに何を入れる
  * つもりだったかが控え（`images`）にも残らなかった**。
  */
-const IMAGE_LINE = /^\s*!\[([^\]\n]*)\]\(([^)\n]*)\)\s*$/;
+const IMAGE_LINE = new RegExp(NOTE_LINE_PATTERNS.imageLine);
 /**
  * 目次の目印の行（`[目次]` か `[TOC]` だけの行。作者の決定 2026-12-06。設計書6.69）。
  * noteの目次は編集画面の［＋］→［目次］で入れるもので、貼り付けでは入らない。
  * 原稿の中では「ここに目次を置く」という印として使う
  */
-const TOC_LINE = /^\s*\[(?:目次|toc)\]\s*$/i;
+const TOC_LINE = new RegExp(NOTE_LINE_PATTERNS.tocLine, "i");
 /** URLだけの行。**これが埋め込みになる唯一の形** */
-const URL_LINE = /^\s*(https?:\/\/\S+)\s*$/;
+const URL_LINE = new RegExp(NOTE_LINE_PATTERNS.urlLine);
 const INLINE_IMAGE = /!\[([^\]\n]*)\]\(([^)\n]*)\)/g;
 /** 行の中のリンク。**在り処の空白は画像と同じ扱い**（`IMAGE_LINE` の説明） */
 const INLINE_LINK = /\[([^\]\n]*)\]\(([^)\n]*)\)/g;
