@@ -83,11 +83,15 @@ interface Api {
     spans: Array<{ start: unknown; end: unknown; kind: string }>,
     kinds: string[]
   ): Array<{ kind: string; first: number; last: number }> | null;
+  rlTermClassMap(
+    text: string,
+    units: Array<{ kind: string; first: number; last: number }> | null
+  ): Record<string, string>;
 }
 
 const api = new Function(
   RIGHT_IME_LINE_SOURCE +
-    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross, rlTermUnits };"
+    "\nreturn { rlCreateSession, rlRenderHtml, rlLineClassAt, rlKeyKind, rlCaretFromPoint, rlRevealDelta, rlChoosePane, rlCaretAcross, rlTermUnits, rlTermClassMap };"
 )() as Api;
 
 /** 原稿エディターの台本から、本物の返事の照合（sentHistory〜forgetSent）を切り出す */
@@ -589,5 +593,70 @@ describe("設定資料の用語の色を置く字（2026-12-09 作者の報告�
     const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
     expect(html).toContain('<span data-i="' + at + '" data-n="1">三</span>');
     expect(html).toContain('<span data-i="' + (at + 1) + '" data-n="1">門</span>');
+  });
+});
+
+/*
+  2026-12-12 作者の指摘「文字が切れてますね」（色の付いた字）。右の入力欄（縦書き・1字ずつ span）の
+  上に Custom Highlight API で色を重ねると、Chromium が字の左側（隣の行の側）を縦に約2割削った。
+  色は字の span のクラス（.mark-種類。打つ面の重ね敷きと同じ規則）で付ける。ここはその表を作る所
+*/
+describe("用語の色のクラスを付ける字（縦書きの1字の Highlight API で字が欠ける。2026-12-12）", () => {
+  const KINDS = ["character", "location", "ability", "organization"];
+
+  it("頭の字から終わりの字まで、間の字にも種類のクラスを付ける。用語でない字には付けない", () => {
+    const text = "朝、三門太志が駅に来た。";
+    const units = api.rlTermUnits(
+      text,
+      text,
+      [
+        { start: 2, end: 6, kind: "character" },
+        { start: 7, end: 8, kind: "location" },
+      ],
+      KINDS
+    );
+    expect(api.rlTermClassMap(text, units)).toEqual({
+      2: "mark-character",
+      3: "mark-character",
+      4: "mark-character",
+      5: "mark-character",
+      7: "mark-location",
+    });
+  });
+
+  it("照合が違う（units が null）なら、どの字にも付けない", () => {
+    const spans = [{ start: 2, end: 6, kind: "character" }];
+    const units = api.rlTermUnits("朝、三門太志が来た。", "朝、三門太志が来た", spans, KINDS);
+    expect(units).toBeNull();
+    expect(api.rlTermClassMap("朝、三門太志が来た。", units)).toEqual({});
+  });
+
+  it("変換中に本文が先へ進んだら付けない（線は currentColor なので、残すと線まで用語の色になる）", () => {
+    const t = setup("三門が来た");
+    const terms = [{ start: 0, end: 2, kind: "character" }];
+    t.session.moveCaret(5);
+    t.session.compositionStart();
+    t.session.textUpdate({ start: 5, end: 5, text: "えき", selection: 7 });
+    t.session.formatUpdate([{ start: 5, end: 7, style: "solid", thickness: "thin" }]);
+    const state = t.session.state();
+    expect(api.rlTermClassMap(state.text, api.rlTermUnits(state.text, "三門が来た", terms, KINDS))).toEqual({});
+  });
+
+  it("サロゲートペアは頭の位置（data-i）にだけ付け、改行の字には付けない", () => {
+    const text = "𠮷田\n来た";
+    // 「𠮷」は2単位（位置 0〜2）、「田」は位置 2、改行は位置 3
+    expect(api.rlTermClassMap(text, [{ kind: "character", first: 0, last: 3 }])).toEqual({
+      0: "mark-character",
+      2: "mark-character",
+    });
+  });
+
+  it("描いた字の data-i と表の鍵が同じ位置を指す（rlRenderHtml の出力で確かめる）", () => {
+    const text = "一行目\n三門太志";
+    const at = text.indexOf("三門太志");
+    const map = api.rlTermClassMap(text, api.rlTermUnits(text, text, [{ start: at, end: at + 4, kind: "character" }], KINDS));
+    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
+    for (const key of Object.keys(map)) expect(html).toContain('<span data-i="' + key + '" ');
+    expect(Object.keys(map)).toHaveLength(4);
   });
 });
