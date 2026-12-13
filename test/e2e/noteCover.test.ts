@@ -17,6 +17,7 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { openEpisode } from "./support/manuscriptFrame";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
@@ -113,6 +114,31 @@ async function untitledText(session: E2ESession): Promise<string> {
   return (await readFile(path.join(session.manuscriptFolder, UNTITLED), "utf8")).replace(/\r\n/g, "\n");
 }
 
+/** 見えているか（hidden の印でなく、実際に組まれて場所を持つか） */
+async function shown(frame: Frame, selector: string): Promise<boolean> {
+  return frame.locator(selector).evaluate(
+    (element) => (element as HTMLElement).offsetParent !== null && getComputedStyle(element).display !== "none"
+  );
+}
+
+/**
+ * 並び：扉絵の枠の下端 ≦ title（題の欄か題の行）の上端、title の下端 ≦ 本文の題でない最初の字のある行の上端
+ * （頭が本文に重なっていない。設計書6.69「書く面の題と扉絵の場所」）
+ */
+async function headOrder(frame: Frame, title: string): Promise<boolean> {
+  return frame.evaluate((titleSelector) => {
+    const box = (element: Element | null) => (element ? element.getBoundingClientRect() : null);
+    const cover = box(document.getElementById("noteCoverFrame"));
+    const head = box(document.querySelector(titleSelector));
+    const body = [...document.querySelectorAll("#compose p.line")].find(
+      (row) => !row.classList.contains("nl-title") && (row.textContent ?? "").trim() !== ""
+    );
+    const text = box(body ?? null);
+    if (!cover || !head || !text || cover.height === 0 || head.height === 0) return false;
+    return cover.bottom <= head.top + 1 && head.bottom <= text.top + 1;
+  }, title);
+}
+
 /** 保存して、ファイルが want になるのを待つ（保存の押し損じに備えて3回まで押し直す。noteWysiwyg.test.ts と同じ） */
 async function saveUntilText(session: E2ESession, want: string, label: string): Promise<void> {
   let last = "";
@@ -143,6 +169,8 @@ test("原稿（note）の題の欄に打って保存すると原稿の頭が「#
         10_000
       );
       expect(await frame.locator("#noteTitleHint").textContent()).toBe("題が空なら「サブタイトル：題の無い話」を使います");
+      // 並び：扉絵の枠 → 題の欄 → 本文（頭が本文に重なっていない）
+      expect(await headOrder(frame, "#noteTitleInput"), "扉絵の枠・題の欄・本文の並び").toBe(true);
 
       await frame.locator("#noteTitleInput").click();
       await page.keyboard.insertText("夜の取材");
@@ -188,14 +216,24 @@ test("扉絵を保存すると、書く面の頭の扉絵の枠に絵が出る�
         10_000
       );
       expect(await frame.locator("#noteTitleSlot").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
-      // まだ扉絵が無いので空の枠
-      expect(await frame.locator("#noteCoverImg").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
+      // 並び：扉絵の枠 → 題の行（本文の1行目）→ 本文の2行目
+      expect(await headOrder(frame, "#compose p.nl-title"), "扉絵の枠・題の行・本文の並び").toBe(true);
+      // まだ扉絵が無いので空の枠（絵は見えていない）
+      expect(await shown(frame, "#noteCoverImg"), "扉絵の無いときの絵").toBe(false);
+      expect(await shown(frame, "#noteCoverFrameEmpty"), "空の枠の「＋ 扉絵」").toBe(true);
 
       await frame.locator("#noteCoverFrame").click();
       await waitUntil(
         async () => frame.locator("#noteCover").evaluate((element) => !(element as HTMLElement).hidden),
         "扉絵の枠を押すと扉絵の窓が開く",
         10_000
+      );
+      // 題が窓に届いてから保存する（既存の1本目と同じく［別の配色］で状態の行を待つ）
+      await frame.locator("#noteCoverNext").click();
+      await waitUntil(
+        async () => ((await frame.locator("#noteCoverStatus").textContent()) ?? "").startsWith("既定の配色 2/"),
+        "［別の配色］で既定の配色の2つ目になる",
+        5_000
       );
       await frame.locator("#noteCoverSave").click();
       const target = path.join(session.workFolder, "設定", "note扉絵", "001_雨の日の取材メモ.png");
@@ -209,12 +247,13 @@ test("扉絵を保存すると、書く面の頭の扉絵の枠に絵が出る�
         async () =>
           frame.locator("#noteCoverImg").evaluate((element) => {
             const image = element as HTMLImageElement;
-            return !image.hidden && image.complete && image.naturalWidth === 1280 && /[?&]v=/.test(image.src);
+            const visible = image.offsetParent !== null && getComputedStyle(image).display !== "none";
+            return visible && image.complete && image.naturalWidth === 1280 && /[?&]v=/.test(image.src);
           }),
         "保存した扉絵が枠に出る",
         15_000
       );
-      expect(await frame.locator("#noteCoverFrameEmpty").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
+      expect(await shown(frame, "#noteCoverFrameEmpty"), "絵が出たら「＋ 扉絵」は見えない").toBe(false);
       // 本文は1字も変わらない
       const text = (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
       expect(text).toBe(ORIGINAL);

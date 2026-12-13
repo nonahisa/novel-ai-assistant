@@ -101,7 +101,15 @@ describe("題の行を足す", () => {
   });
 
   it("足した行を除けば、元の本文と1字も違わない（ほかの行に触らない）", () => {
-    const samples = ["本文\n\n続き\n", "", "\n\n", "  字下げ\n**太字**", `${HEAD}\n\n本文\n【後書き】\nあと`];
+    const samples = [
+      "本文\n\n続き\n",
+      "",
+      "\n\n",
+      "  字下げ\n**太字**",
+      `${HEAD}\n\n本文\n【後書き】\nあと`,
+      // 見出しと同じ行に字がある形は頭書きと読まれない（全体が本文）。頭へ足し、貼るときの題もそれ
+      "【タイトル】雨\n【本文】一行目\n二行目",
+    ];
     for (const sample of samples) {
       const done = insertNoteTitle(sample, "題");
       expect(done, JSON.stringify(sample)).toBeDefined();

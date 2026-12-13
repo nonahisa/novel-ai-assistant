@@ -176,6 +176,8 @@ export const NOTE_SURFACE_CSS = [
   "#noteCoverFrame { display: block; box-sizing: border-box; width: 100%; min-height: 72px; margin: 0 0 16px; padding: 0; border: 1px dashed rgba(127, 127, 127, 0.5); border-radius: 8px; background: transparent; color: var(--vscode-descriptionForeground, #888888); font: inherit; font-size: 0.95em; cursor: pointer; }",
   "#noteCoverFrame.has { border-style: none; aspect-ratio: 1280 / 670; overflow: hidden; }",
   "#noteCoverFrame img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }",
+  // 上の display: block が hidden の既定（display: none）を打ち消すので、隠すときを明示する
+  "#noteCoverFrame img[hidden], #noteCoverFrame span[hidden] { display: none; }",
   "#noteCoverFrame:disabled { cursor: default; opacity: 0.6; }",
   "#noteTitleInput { box-sizing: border-box; width: 100%; padding: 0; border: none; outline: none; background: transparent; color: var(--vscode-editor-foreground); font: inherit; font-size: 2em; font-weight: 700; line-height: 1.4; }",
   "#noteTitleInput::placeholder { color: rgba(127, 127, 127, 0.6); }",
@@ -863,6 +865,15 @@ const SURFACE_BODY = String.raw`
     noteHead.style.transform = "translateY(" + (-compose.scrollTop) + "px)";
   }
   compose.addEventListener("scroll", noteHeadFollow);
+  /*
+    頭は書く面の兄弟なので、頭の上でホイールを回しても書く面は流れない。書く面へ渡す
+    （扉絵があると上の3分の1ほどが効かなくなる）
+  */
+  noteHead.addEventListener("wheel", function (event) {
+    if (event.ctrlKey) return;
+    compose.scrollTop += event.deltaY;
+    event.preventDefault();
+  }, { passive: false });
   if (typeof ResizeObserver === "function") new ResizeObserver(noteHeadMeasure).observe(noteHead);
   noteHeadMeasure();
 
@@ -932,9 +943,13 @@ const SURFACE_BODY = String.raw`
   }
 
   noteTitleInput.addEventListener("keydown", function (event) {
-    // 原稿エディターのキーの受け口へ渡さない（Enter で本文に改行を入れない）
+    /*
+      Enter だけ原稿エディターのキーの受け口へ渡さない（本文に改行を入れない）。ほかのキー
+      （Ctrl+S など）は止めない。変換を確定する Enter は日本語入力のもの
+    */
+    if (event.key !== "Enter") return;
     event.stopPropagation();
-    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    if (event.isComposing || event.keyCode === 229) return;
     event.preventDefault();
     noteTitleAsk(0);
   });
