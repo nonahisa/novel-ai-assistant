@@ -32,14 +32,17 @@ import {
   answerNoteFormat,
   isNoteSurfaceMessage,
   type NoteFormatIncoming,
+  type NoteTitleIncoming,
 } from "./noteSurfaceHost";
 import {
   isNoteCoverMessage,
+  noteCoverViewUri,
   saveNoteCover,
   type NoteCoverAiOutcome,
   type NoteCoverIncoming,
 } from "./noteCoverHost";
 import { noteCoverTitle } from "../core/noteCover";
+import { noteTitleSlotOf } from "../core/noteTitle";
 import { createNoteCardInfoSource } from "./noteCardFetch";
 import { parseNoteBlocks } from "../core/noteMarkdown";
 import { resolveNoteImagePath } from "../core/noteSurface";
@@ -2098,6 +2101,8 @@ type Incoming =
   | { type: "scriptConvert"; text?: unknown }
   /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
   | NoteFormatIncoming
+  /** note の面の題の欄（本文に題の行が無いときだけ送る。設計書6.69「書く面の題と扉絵の場所」） */
+  | NoteTitleIncoming
   /** note の面の扉絵の窓だけが送る用件（設計書6.122。features/noteCoverHost.ts） */
   | NoteCoverIncoming;
 
@@ -2772,6 +2777,15 @@ export class ManuscriptEditorProvider
       **打つたびにファイルを確かめない**（在るものは覚えたまま、無かったものは少し置いて確かめ直す）
     */
     const noteImageCache = new Map<string, NoteImageSeen>();
+    // 書く面の扉絵の枠の絵（設計書6.69。noteCoverMemo）
+    const noteCover = noteCoverMemo(() =>
+      noteCoverViewUri({
+        work: this.deps.workOf(fromUri(document.uri)),
+        episodePath: fromUri(document.uri),
+        toWebview: (location) => panel.webview.asWebviewUri(location),
+        log: (text) => void this.logForDocument(document, text),
+      })
+    );
 
     // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
     const noteSurfaceExtras = () =>
@@ -2806,6 +2820,7 @@ export class ManuscriptEditorProvider
       const noteImages = noteSurface
         ? await noteImageUrisFor(document, panel, noteWorkFolder, noteImageCache)
         : undefined;
+      const coverUri = noteSurface ? await noteCover.now() : undefined;
       /*
         **本文は、待ちが全部済んでから読む**（ノートPCの観測、2026-09-30）。
         先頭で読んでいたときは、先の便が上の待ちで遅れて後の便に追い越され、
@@ -2832,6 +2847,10 @@ export class ManuscriptEditorProvider
         noteLike,
         // 書く面の画像の行の画像（note の面だけ。在り処 → 画面の場所）
         ...(noteImages ? { noteImages } : {}),
+        // 書く面の扉絵の枠と題の欄（note の面だけ。題の欄の手がかりは本文から決まる。設計書6.69）
+        ...(coverUri !== undefined
+          ? { noteCover: coverUri, noteTitle: noteTitleSlotOf(text, fromUri(document.uri)) }
+          : {}),
         // 編集者モードか（右クリックに「直しを提案する」を出す。設計書5.6.1.1）。
         // モードは途中で切り替わるので、便のたびに添える
         editorMode: isEditorMode(),
@@ -4295,6 +4314,7 @@ export class ManuscriptEditorProvider
           break;
 
         case "noteFormat":
+        case "noteTitle":
           // note の面の入口で開いた画面にだけ答える（ほかの入口の画面はこの用件を送らない）
           if (noteSurface && isNoteSurfaceMessage(message)) {
             answerNoteFormat(
@@ -4316,6 +4336,11 @@ export class ManuscriptEditorProvider
               ask: this.deps.askNoteCoverDesign,
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),
+              // 保存したら枠を新しい絵へ
+              onSaved: () => {
+                noteCover.forget();
+                void send().catch(() => undefined);
+              },
             });
           }
           break;
@@ -6186,6 +6211,21 @@ export async function noteImageUrisFor(
 }
 
 /**
+ * 書く面の扉絵の枠に出す絵の場所の覚え（設計書6.69「書く面の題と扉絵の場所」）。
+ * **確かめるのは開いたときと、扉絵を保存したあと（`forget`）だけ**（打つたびにファイルを見ない）。
+ * `now` は絵が無ければ空文字（画面は「＋ 扉絵」の空の枠）
+ */
+function noteCoverMemo(load: () => Promise<string | undefined>): { now(): Promise<string>; forget(): void } {
+  let seen: string | undefined;
+  return {
+    now: async () => (seen ??= (await load()) ?? ""),
+    forget: () => {
+      seen = undefined;
+    },
+  };
+}
+
+/**
  * 扉絵の窓の用件に答える（設計書6.122）。
  *
  * - 題は**ここで原稿から決める**（画面から届いた字は使わない。AI へ本文を送らない約束を画面しだいにしない）
@@ -6200,6 +6240,7 @@ async function answerNoteCover(
     ask: ManuscriptEditorDeps["askNoteCoverDesign"];
     post: (reply: Record<string, unknown>) => void;
     log: (text: string) => void;
+    onSaved?: () => void;
   }
 ): Promise<void> {
   const filePath = fromUri(ctx.document.uri);
@@ -6266,6 +6307,7 @@ async function answerNoteCover(
       )) === "上書き",
     log: ctx.log,
   });
+  if (saved.kind === "saved") ctx.onSaved?.();
   ctx.post(
     saved.kind === "saved"
       ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative }

@@ -104,13 +104,15 @@ interface Api {
   noteFixPoint(root: FakeNode, point: Point): boolean;
   noteRefreshRows(root: FakeNode, rows: FakeNode[], notation: string, doc: unknown, mode?: Mode): string;
   setNoteImages(map: Record<string, string>): void;
+  setNoteTitle(from: number, hint: string): void;
 }
 
 const api = new Function(
   source +
     "\nreturn { composeBuildFragment, composeDomToNotation, composeAtoms, composeOffsetToPoint," +
     " composePointToOffset, composePlainMismatch, composeNormalizeNewlines, noteFixPoint, noteRefreshRows," +
-    " setNoteImages: function (m) { noteImageUris = m; } };"
+    " setNoteImages: function (m) { noteImageUris = m; }," +
+    " setNoteTitle: function (f, h) { noteTitleFrom = f; noteTitleHint = h; } };"
 )() as Api;
 
 const rules = noteLineRules();
@@ -455,6 +457,86 @@ describe("打ったあとの行の組み直し（noteRefreshRows）", () => {
     const bareNotation = api.composeDomToNotation(bare);
     expect(api.noteRefreshRows(bare, [], bareNotation, fakeDoc, "curly")).toBe("skipped");
     expect(api.composeDomToNotation(build(bareNotation))).toBe(bareNotation);
+  });
+});
+
+describe("題の行（設計書6.69「書く面の題と扉絵の場所」）", () => {
+  const HINT = "題が空なら「サブタイトル：雨」を使います";
+  const reset = () => api.setNoteTitle(0, "");
+
+  it("本文の頭の「# 題」は、本文の1行目のまま大きな題の欄（記号は隠し、字は1字も変わらない）", () => {
+    api.setNoteTitle(0, HINT);
+    try {
+      const sample = "# 雨の日\n\n本文の行\n# 二つ目の段1";
+      for (const mode of ["curly", "site"] as const) {
+        const root = build(sample, mode);
+        expect(api.composeDomToNotation(root), mode).toBe(sample);
+        expect(api.composePlainMismatch(root, sample, mode), mode).toBeNull();
+        const title = root.childNodes[0];
+        expect(classOf(title)).toContain("nl-h2");
+        expect(classOf(title)).toContain("nl-title");
+        expect(classOf(title)).not.toContain("nl-title-empty");
+        expect(title.getAttribute?.("data-nl-hint")).toBe(HINT);
+        expect(classOf(title.childNodes[0])).toBe("nmk nmk-head");
+        // 2つ目の「# 」は題ではない（ふつうの大見出し）
+        expect(classOf(root.childNodes[3])).toContain("nl-h2");
+        expect(classOf(root.childNodes[3])).not.toContain("nl-title");
+      }
+    } finally {
+      reset();
+    }
+  });
+
+  it("「# 」だけの題の行は空の題の欄（字は「# 」のまま往復する）", () => {
+    api.setNoteTitle(0, HINT);
+    try {
+      const root = build("# \n本文");
+      expect(api.composeDomToNotation(root)).toBe("# \n本文");
+      expect(classOf(root.childNodes[0])).toContain("nl-title nl-title-empty");
+    } finally {
+      reset();
+    }
+  });
+
+  it("頭書きの後ろから探す（from）。合本（-1）では題の行を見分けない", () => {
+    const sample = "【タイトル】\n雨\n【本文】\n# 題\n本文";
+    try {
+      api.setNoteTitle(3, HINT);
+      const root = build(sample);
+      expect(api.composeDomToNotation(root)).toBe(sample);
+      expect(classOf(root.childNodes[3])).toContain("nl-title");
+      api.setNoteTitle(-1, "");
+      expect(classOf(build(sample).childNodes[3])).not.toContain("nl-title");
+    } finally {
+      reset();
+    }
+  });
+
+  it("題の前に字の行・「## 」があれば、題の行は無い", () => {
+    for (const sample of ["本文\n# 見出し", "## 大見出し\n# 見出し"]) {
+      const root = build(sample);
+      expect(api.composeDomToNotation(root)).toBe(sample);
+      for (const row of root.childNodes) expect(classOf(row)).not.toContain("nl-title");
+    }
+  });
+
+  it("探し始める行が変わったら、組み直しで題の印が付け外しされる（行は差し替えず、字は変わらない）", () => {
+    const sample = "# 題\n本文";
+    try {
+      const root = build(sample);
+      const rows = [...root.childNodes];
+      expect(classOf(rows[0])).toContain("nl-title");
+      api.setNoteTitle(1, "");
+      expect(api.noteRefreshRows(root, rows, sample, fakeDoc)).toBe("same");
+      expect(root.childNodes[0]).toBe(rows[0]);
+      expect(classOf(root.childNodes[0])).not.toContain("nl-title");
+      api.setNoteTitle(0, "");
+      expect(api.noteRefreshRows(root, rows, sample, fakeDoc)).toBe("same");
+      expect(classOf(root.childNodes[0])).toContain("nl-title");
+      expect(api.composeDomToNotation(root)).toBe(sample);
+    } finally {
+      reset();
+    }
   });
 });
 

@@ -127,6 +127,29 @@ const BODY = String.raw`
     return out;
   }
 
+  /**
+   * 題の行（原稿（note）の書く面で大きな題の欄として見せる行。設計書6.69「書く面の題と扉絵の場所」）。
+   *
+   * 貼るときの題（noteMarkdown.ts の toNoteMarkdown の title・titleBlockIndex）と同じ決まり：
+   * from の行から下で、空行・目次の目印・メモの行を飛ばした最初の行が「# 」の見出し（段1）なら題。
+   * ほかの行（「## 」・字の行・コードの囲みなど）が先に来たら題は無い。
+   *
+   * @param lines 本文の行
+   * @param infos noteLineInfos の答え
+   * @param from 探し始める行（頭書きの後ろ。core/noteTitle.ts の noteTitleSlotOf）。負なら題を見分けない（合本）
+   * @returns 題の行の番号。無ければ -1
+   */
+  function noteTitleRowOf(lines, infos, from) {
+    if (typeof from !== "number" || from < 0) return -1;
+    for (let i = from; i < lines.length; i++) {
+      const info = infos[i];
+      if (!info) return -1;
+      if (info.kind === "memo" || info.kind === "toc" || !lines[i].trim()) continue;
+      return info.kind === "h2" && /^#\s/.test(lines[i]) ? i : -1;
+    }
+    return -1;
+  }
+
   function noteInfo(kind, head) {
     return { kind: kind, head: head, num: "", src: "" };
   }
@@ -674,6 +697,8 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
+  /** 題の行の番号（無ければ -1。設計書6.69「書く面の題と扉絵の場所」） */
+  noteTitleRowOf(lines: readonly string[], infos: readonly NoteLineInfo[], from: number): number;
 }
 
 /**
@@ -689,6 +714,7 @@ export const NOTE_RULE_NAMES = [
   "noteHiddenTexts",
   "noteKeyRoute",
   "noteKeyEdit",
+  "noteTitleRowOf",
 ] as const satisfies readonly (keyof NoteLineRules)[];
 
 let built: NoteLineRules | null = null;

@@ -140,6 +140,14 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose .ns { text-decoration: line-through; }",
   "body.note-surface #compose p.nl-h2 { font-size: 1.5em; font-weight: 700; line-height: 1.5; margin: 1.2em 0 0.4em; }",
   "body.note-surface #compose p.nl-h3 { font-size: 1.2em; font-weight: 700; line-height: 1.5; margin: 1em 0 0.3em; }",
+  /*
+    題の行（本文の頭の「# 題」。設計書6.69「書く面の題と扉絵の場所」）。行は本文の1行目のまま、大きな題の欄に見せる。
+    空のときは「題」と、代わりに使う題（data-nl-hint）を薄く出す（疑似要素なので本文の字にならない）
+  */
+  "body.note-surface #compose p.nl-title { font-size: 2em; font-weight: 700; line-height: 1.4; margin: 0 0 0.8em; }",
+  "body.note-surface #compose p.nl-title-empty { position: relative; }",
+  'body.note-surface #compose p.nl-title-empty::before { content: "題"; position: absolute; left: 0; color: rgba(127, 127, 127, 0.6); pointer-events: none; }',
+  "body.note-surface #compose p.nl-title-empty::after { content: attr(data-nl-hint); display: block; font-size: 0.42em; font-weight: 400; line-height: 1.6; color: #999999; }",
   "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
   'body.note-surface #compose p.nl-bullet::before { content: "・"; position: absolute; left: 0.2em; }',
@@ -155,6 +163,23 @@ export const NOTE_SURFACE_CSS = [
   */
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
   "body.note-surface #compose p.nl-image { min-height: 0; }",
+  /*
+    書く面の頭（扉絵の枠と、題の行が無いときの題の欄）。#compose の中には置けない（行の入れ物と本文の行が
+    対にならなくなる）ので、#surface の上に重ね、書く面の上の余白をその高さだけ空けて、書く面と一緒に流す
+    （--note-head-h と transform は台本が CSSOM で入れる。CSP が style 属性を許さないため）。
+    組んで書く面のときだけ出す（「書く」面・貼り付け後・右傍線の欄では出さない）
+  */
+  "#noteHead { display: none; }",
+  "body.note-surface.compose:not(.notepv):not(.rline) #noteHead { display: block; position: absolute; top: 0; left: 0; right: 0; z-index: 3; box-sizing: border-box; padding: 24px max(28px, calc((100% - 620px) / 2)) 0; pointer-events: none; font-family: var(--novelai-font, \"Hiragino Kaku Gothic ProN\", \"Yu Gothic\", \"YuGothic\", \"Meiryo\", sans-serif); font-size: var(--novelai-size, 16px); line-height: 1.8; }",
+  "#noteHead > * { pointer-events: auto; }",
+  "body.note-surface.compose:not(.notepv):not(.rline) #compose, body.note-surface.compose:not(.notepv):not(.rline) #aloudmarks { padding-top: var(--note-head-h, 24px); }",
+  "#noteCoverFrame { display: block; box-sizing: border-box; width: 100%; min-height: 72px; margin: 0 0 16px; padding: 0; border: 1px dashed rgba(127, 127, 127, 0.5); border-radius: 8px; background: transparent; color: var(--vscode-descriptionForeground, #888888); font: inherit; font-size: 0.95em; cursor: pointer; }",
+  "#noteCoverFrame.has { border-style: none; aspect-ratio: 1280 / 670; overflow: hidden; }",
+  "#noteCoverFrame img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: 8px; }",
+  "#noteCoverFrame:disabled { cursor: default; opacity: 0.6; }",
+  "#noteTitleInput { box-sizing: border-box; width: 100%; padding: 0; border: none; outline: none; background: transparent; color: var(--vscode-editor-foreground); font: inherit; font-size: 2em; font-weight: 700; line-height: 1.4; }",
+  "#noteTitleInput::placeholder { color: rgba(127, 127, 127, 0.6); }",
+  "#noteTitleHint { color: #999999; font-size: 0.84em; margin: 0 0 0.8em; }",
   // 扉絵の窓（設計書6.122。部品は views/noteCoverScript.ts）
   NOTE_COVER_CSS,
 ].join("\n");
@@ -173,6 +198,21 @@ const COMPOSE_BODY = String.raw`
   let noteImageUris = {};
   /** 読めた画像の縦横比（"幅 / 高さ"） */
   const noteImageRatios = {};
+  /**
+   * 題の行を探し始める行（拡張機能が update で送る。頭書きの後ろ。core/noteTitle.ts の noteTitleSlotOf）。
+   * -1 は合本（題の行を見分けない）
+   */
+  let noteTitleFrom = 0;
+  /** 題が空のときに代わりに使う題の知らせ（拡張機能が送る） */
+  let noteTitleHint = "";
+
+  /** 題の行に印（title）を付けた行ごとの種類を返す（設計書6.69「書く面の題と扉絵の場所」） */
+  function noteInfosWithTitle(lines, memo) {
+    const infos = noteLineInfos(lines, memo, noteImageShown);
+    const at = noteTitleRowOf(lines, infos, noteTitleFrom);
+    if (at >= 0) infos[at].title = true;
+    return infos;
+  }
 
   /** 隠した記号の入れ物か */
   function noteIsHiddenMark(node) {
@@ -211,7 +251,11 @@ const COMPOSE_BODY = String.raw`
   /** 行の class（付箋・脚本の印に、見たままの種類を足す） */
   function noteRowClass(line, element, memoClass, info) {
     const names = composeLineClass(line, element, memoClass);
-    return info && !noteIsPlainKind(info.kind) ? names + " nl-" + info.kind : names;
+    if (!info || noteIsPlainKind(info.kind)) return names;
+    const kind = names + " nl-" + info.kind;
+    if (!info.title) return kind;
+    // 題の行（頭の「# 題」）。字が無ければ「題」と代わりの題を薄く出す（CSS の疑似要素）
+    return line.slice(info.head).trim() === "" ? kind + " nl-title nl-title-empty" : kind + " nl-title";
   }
 
   /** 在り処の画面の場所。使えなければ空文字（url("…") の中を閉じる字・改行を含む場所は使わない） */
@@ -317,6 +361,7 @@ const COMPOSE_BODY = String.raw`
     p.setAttribute("class", noteRowClass(line, p, memoClass, info));
     p.setAttribute("data-nl-sig", noteLineSig(line, info, mode));
     if (kind === "num") p.setAttribute("data-nl-num", info.num);
+    if (info && info.title) p.setAttribute("data-nl-hint", noteTitleHint);
     if (kind === "image") {
       p.setAttribute("data-nl-image", info.src);
       noteImageDress(p, info.src);
@@ -326,7 +371,7 @@ const COMPOSE_BODY = String.raw`
 
   /** 本文まるごとを見たままに組む（composeBuildFragment から呼ぶ） */
   function noteBuildInto(fragment, lines, doc, mode, memoClasses) {
-    const infos = noteLineInfos(lines, memoClasses, noteImageShown);
+    const infos = noteInfosWithTitle(lines, memoClasses);
     lines.forEach(function (line, index) {
       fragment.appendChild(noteBuildLine(line, doc, mode, memoClasses[index], infos[index]));
     });
@@ -363,7 +408,7 @@ const COMPOSE_BODY = String.raw`
     const lines = notation.split("\n");
     if (lines.length !== rows.length) return "skipped";
     const memo = memoClassesOf(lines);
-    const infos = noteLineInfos(lines, memo, noteImageShown);
+    const infos = noteInfosWithTitle(lines, memo);
     const redo = [];
     rows.forEach(function (row, index) {
       const line = lines[index];
@@ -458,6 +503,15 @@ export const NOTE_SURFACE_BAR_HTML = [
   NOTE_COVER_BUTTON_HTML,
   "</div>",
   NOTE_COVER_PANEL_HTML,
+  /*
+    書く面の頭：扉絵の枠 → 題の欄（題の行が無いときだけ）→ 代わりの題の知らせ。
+    台本が #surface の中へ移す（設計書6.69「書く面の題と扉絵の場所」）
+  */
+  '<div id="noteHead">',
+  '  <button id="noteCoverFrame" aria-label="扉絵"><img id="noteCoverImg" alt="扉絵" hidden><span id="noteCoverFrameEmpty">＋ 扉絵</span></button>',
+  '  <div id="noteTitleSlot" hidden><input id="noteTitleInput" type="text" placeholder="題" aria-label="記事の題" spellcheck="false"></div>',
+  '  <div id="noteTitleHint" hidden></div>',
+  "</div>",
 ].join("\n");
 
 /**
@@ -576,11 +630,22 @@ const SURFACE_BODY = String.raw`
   function noteTakeFormatted(message) {
     const ask = noteAsks[message.seq];
     delete noteAsks[message.seq];
-    if (!ask || typeof message.text !== "string") return;
-    if (composing || unconfirmed !== null || noteCaretNow().text !== ask.text) {
-      note.textContent = "入れる間に本文が変わったので、記法は入れていません";
+    if (!ask) return;
+    if (ask.title) noteTitlePending = false;
+    // 拡張機能が断った（題が空・合本など）。何も当てずに理由を出す
+    if (typeof message.note === "string") {
+      note.textContent = message.note;
       return;
     }
+    if (typeof message.text !== "string") return;
+    if (composing || unconfirmed !== null || noteCaretNow().text !== ask.text) {
+      note.textContent = ask.title
+        ? "入れる間に本文が変わったので、題は入れていません"
+        : "入れる間に本文が変わったので、記法は入れていません";
+      return;
+    }
+    // 題の欄は空けてから当てる（当てると焦点が本文へ移り、欄の blur でもう一度頼まないように）
+    if (ask.title) noteTitleInput.value = "";
     noteApplyText(message.text, message.start, message.end);
   }
 
@@ -620,6 +685,12 @@ const SURFACE_BODY = String.raw`
    * 入った字も見えないまま残る
    */
   function noteAfterRepaint(rows) {
+    noteAfterRepaintRows(rows);
+    // 題の行の有る無しで、頭の題の欄を出し入れする（変換中は触らない）
+    if (!composing) noteTitleDress();
+  }
+
+  function noteAfterRepaintRows(rows) {
     if (!composeOn || composing) return;
     composeInvalidate();
     const notation = composeDomToNotation(compose);
@@ -763,12 +834,138 @@ const SURFACE_BODY = String.raw`
     if (changed && composeOn && !composing) composeRepaintMemos();
   }
 
+  /* ── 書く面の頭：扉絵の枠と題の欄（設計書6.69「書く面の題と扉絵の場所」） ── */
+
+  /*
+    var で置く：打ったあとの組み直し（noteAfterRepaint）は、ここより前の初めの組み立てから
+    呼ばれうる。const だとその時点で触ると止まる（まだ無ければ noteTitleDress が何もしない）
+  */
+  var noteHead = document.getElementById("noteHead");
+  var noteCoverFrame = document.getElementById("noteCoverFrame");
+  var noteCoverImg = document.getElementById("noteCoverImg");
+  var noteCoverFrameEmpty = document.getElementById("noteCoverFrameEmpty");
+  var noteTitleSlot = document.getElementById("noteTitleSlot");
+  var noteTitleInput = document.getElementById("noteTitleInput");
+  var noteTitleHintBox = document.getElementById("noteTitleHint");
+  /** 題の欄の頼みの返事を待っているか（待つ間に blur でもう一度頼まない） */
+  var noteTitlePending = false;
+
+  /*
+    頭は #surface の中へ移し、書く面の上に重ねる（#compose の直下には置けない。行の入れ物と
+    本文の行が対にならなくなる）。書く面の上の余白を頭の高さだけ空け、書く面と一緒に流す
+  */
+  document.getElementById("surface").appendChild(noteHead);
+  function noteHeadMeasure() {
+    const height = noteHead.offsetHeight;
+    document.body.style.setProperty("--note-head-h", (height > 0 ? height + 8 : 24) + "px");
+  }
+  function noteHeadFollow() {
+    noteHead.style.transform = "translateY(" + (-compose.scrollTop) + "px)";
+  }
+  compose.addEventListener("scroll", noteHeadFollow);
+  if (typeof ResizeObserver === "function") new ResizeObserver(noteHeadMeasure).observe(noteHead);
+  noteHeadMeasure();
+
+  /** 枠を押すと上の列の［扉絵］と同じ窓を開く（道を1つにする。編集者モードでは押せない） */
+  noteCoverFrame.addEventListener("click", function () {
+    const open = document.getElementById("noteCoverOpen");
+    if (!open || open.hidden || noteCoverFrame.disabled) return;
+    open.click();
+  });
+
+  /** 枠の絵（拡張機能が送る画面の場所。空なら「＋ 扉絵」の空の枠） */
+  function noteCoverShow(uri) {
+    if (uri === "") {
+      noteCoverImg.hidden = true;
+      noteCoverImg.removeAttribute("src");
+      noteCoverFrameEmpty.hidden = false;
+      noteCoverFrame.classList.remove("has");
+      return;
+    }
+    if (noteCoverImg.getAttribute("src") !== uri) noteCoverImg.setAttribute("src", uri);
+    noteCoverImg.hidden = false;
+    noteCoverFrameEmpty.hidden = true;
+    noteCoverFrame.classList.add("has");
+  }
+
+  /**
+   * 題の行の有る無しで、頭の題の欄を出し入れし、題の行に代わりの題の知らせを持たせる。
+   * 題の行があれば、それが大きな題の欄（本文の1行目のまま）。無いときだけ本文の外の欄を出す
+   */
+  function noteTitleDress() {
+    if (!noteTitleSlot || !noteTitleHintBox) return;
+    const rows = compose.querySelectorAll("p.nl-title");
+    for (const row of rows) {
+      if (row.getAttribute("data-nl-hint") !== noteTitleHint) row.setAttribute("data-nl-hint", noteTitleHint);
+    }
+    const want = rows.length === 0 && noteTitleFrom >= 0;
+    noteTitleSlot.hidden = !want;
+    noteTitleHintBox.textContent = noteTitleHint;
+    noteTitleHintBox.hidden = !want || noteTitleHint === "";
+    noteHeadMeasure();
+  }
+
+  /**
+   * 題の欄に打った字を、本文の頭の「# 題」の行として足す（拡張機能に訊き、返った全文を打った字と
+   * 同じ道で当てる。記法のボタンと同じ守り：変換中・返事待ちの便・待つ間に本文が変わったら当てない）
+   */
+  function noteTitleAsk(tries) {
+    const title = noteTitleInput.value.trim();
+    if (title === "" || noteTitlePending) return;
+    if (!noteCanEdit()) return;
+    if (composeOn) composeSend();
+    else send();
+    const waited = typeof tries === "number" ? tries : 0;
+    if (unconfirmed !== null) {
+      if (waited >= 20) {
+        note.textContent = "打った字がまだ原稿に入っていないので、題は入れていません";
+        return;
+      }
+      setTimeout(function () { noteTitleAsk(waited + 1); }, 100);
+      return;
+    }
+    const now = noteCaretNow();
+    noteTitlePending = true;
+    noteAskSeq += 1;
+    noteAsks[noteAskSeq] = { text: now.text, title: true };
+    vscode.postMessage({ type: "noteTitle", seq: noteAskSeq, text: now.text, title: title });
+  }
+
+  noteTitleInput.addEventListener("keydown", function (event) {
+    // 原稿エディターのキーの受け口へ渡さない（Enter で本文に改行を入れない）
+    event.stopPropagation();
+    if (event.key !== "Enter" || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    noteTitleAsk(0);
+  });
+  noteTitleInput.addEventListener("blur", function () {
+    noteTitleAsk(0);
+  });
+
   window.addEventListener("message", function (event) {
     const message = event.data;
     if (!message || typeof message.type !== "string") return;
     if (message.type === "noteFormatted") noteTakeFormatted(message);
     if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
+    if (message.type === "update") noteTakeHead(message);
   });
+
+  /** update の便の、扉絵の枠と題の欄の手がかり（文字列と数だけ受け取る） */
+  function noteTakeHead(message) {
+    if (typeof message.noteCover === "string") noteCoverShow(message.noteCover);
+    if (typeof message.editorMode === "boolean") noteCoverFrame.disabled = message.editorMode;
+    const slot = message.noteTitle;
+    if (slot && typeof slot === "object") {
+      const from = typeof slot.from === "number" && Number.isInteger(slot.from) ? slot.from : 0;
+      const hint = typeof slot.hint === "string" ? slot.hint : "";
+      const changed = from !== noteTitleFrom;
+      noteTitleFrom = from;
+      noteTitleHint = hint;
+      // 探し始める行が変わったら（頭書きを足した・消した）、題の行の見分けを組み直す
+      if (changed && composeOn && !composing) composeRepaintMemos();
+    }
+    if (!composing) noteTitleDress();
+  }
 `;
 
 /** 画面の台本（扉絵の窓の台本を末尾に足す） */

@@ -12,6 +12,7 @@ import {
   NOTE_FORMAT_ACTIONS,
   type NoteFormatAction,
 } from "../core/noteSurface";
+import { insertNoteTitle } from "../core/noteTitle";
 
 /** 画面から届く用件（note の面だけが送る） */
 export interface NoteFormatIncoming {
@@ -23,16 +24,28 @@ export interface NoteFormatIncoming {
   end: number;
 }
 
+/**
+ * 題の欄に打った字を、本文の頭の `# 題` の行として足す頼み（本文に題の行が無いときだけ画面が送る。
+ * 設計書6.69「書く面の題と扉絵の場所」）。答えは記法の頼みと同じ `noteFormatted` で返す
+ */
+export interface NoteTitleIncoming {
+  type: "noteTitle";
+  seq: number;
+  text: string;
+  title: string;
+}
+
+/** 題の欄の字の上限（それより長いものは画面の不具合とみなして答えない） */
+const TITLE_MAX = 2_000;
+
 /** 画面から届く本文の長さの上限（脚本の面と同じ） */
 const TEXT_MAX = 2_000_000;
 
 /** note の面の用件か（型の名前だけを見る。中身は `answerNoteFormat` が確かめる） */
-export function isNoteSurfaceMessage(message: unknown): message is NoteFormatIncoming {
-  return (
-    typeof message === "object" &&
-    message !== null &&
-    (message as { type?: unknown }).type === "noteFormat"
-  );
+export function isNoteSurfaceMessage(message: unknown): message is NoteFormatIncoming | NoteTitleIncoming {
+  if (typeof message !== "object" || message === null) return false;
+  const type = (message as { type?: unknown }).type;
+  return type === "noteFormat" || type === "noteTitle";
 }
 
 function isIndex(value: unknown): value is number {
@@ -44,10 +57,14 @@ function isIndex(value: unknown): value is number {
  * 記録だけ残す（画面は答えが来なければ何も当てない）。
  */
 export function answerNoteFormat(
-  message: NoteFormatIncoming,
+  message: NoteFormatIncoming | NoteTitleIncoming,
   post: (reply: Record<string, unknown>) => void,
   log: (text: string) => void
 ): void {
+  if (message.type === "noteTitle") {
+    answerNoteTitle(message, post, log);
+    return;
+  }
   if (
     !isIndex(message.seq) ||
     typeof message.text !== "string" ||
@@ -62,5 +79,36 @@ export function answerNoteFormat(
     return;
   }
   const done = applyNoteFormat(message.text, message.start, message.end, message.action);
+  post({ type: "noteFormatted", seq: message.seq, ...done });
+}
+
+/**
+ * 題の欄の頼みに答える。足すのは `# 題` の1行だけ（`core/noteTitle.ts` の `insertNoteTitle`）。
+ * 足せないとき（合本・題が空）は本文を返さず、理由だけを返す（画面は何も当てない）
+ */
+function answerNoteTitle(
+  message: NoteTitleIncoming,
+  post: (reply: Record<string, unknown>) => void,
+  log: (text: string) => void
+): void {
+  if (
+    !isIndex(message.seq) ||
+    typeof message.text !== "string" ||
+    message.text.length > TEXT_MAX ||
+    typeof message.title !== "string" ||
+    message.title.length > TITLE_MAX
+  ) {
+    log("原稿（note）：題の欄の頼みの形が合わないので答えませんでした");
+    return;
+  }
+  const done = insertNoteTitle(message.text, message.title);
+  if (!done) {
+    post({
+      type: "noteFormatted",
+      seq: message.seq,
+      note: "題を入れられませんでした（題が空か、何話も入ったファイルです）",
+    });
+    return;
+  }
   post({ type: "noteFormatted", seq: message.seq, ...done });
 }

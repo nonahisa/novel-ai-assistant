@@ -19,7 +19,7 @@ vi.mock("../../../src/core/workRegistry", async (original) => ({
   readWorkConfig: async () => undefined,
 }));
 
-const { saveNoteCover, noteCoverForEnvelope, isNoteCoverMessage } = await import(
+const { saveNoteCover, noteCoverForEnvelope, isNoteCoverMessage, noteCoverViewUri } = await import(
   "../../../src/features/noteCoverHost"
 );
 
@@ -168,6 +168,25 @@ describe("封筒へ載せる扉絵", () => {
     const result = await noteCoverForEnvelope(input(images));
     expect(result.cover).toBeUndefined();
     expect(result.notice).toContain("25MB");
+  });
+});
+
+/** 書く面の扉絵の枠に出す絵の場所（設計書6.69「書く面の題と扉絵の場所」） */
+describe("扉絵の枠の絵の場所", () => {
+  const toWebview = (uri: { fsPath: string }) => ({ toString: () => "webview:" + uri.fsPath });
+  const view = (target: WorkEntry | undefined) =>
+    noteCoverViewUri({ work: target, episodePath, toWebview: toWebview as never, log: (text) => logs.push(text) });
+
+  test("その話の扉絵が在れば、画面の場所に更新時刻の印を付けて返す（上書きで古い絵が残らないように）", async () => {
+    workspace.fs = memoryFs(disk, { fileStat: { type: 1, ctime: 0, mtime: 1234, size: 33 } });
+    disk.set(coverKey, png(1280, 670));
+    expect(await view(work)).toBe(`webview:${coverKey}?v=1234`);
+  });
+
+  test("無ければ・作品の外の原稿なら undefined（枠は「＋ 扉絵」）", async () => {
+    expect(await view(work)).toBeUndefined();
+    disk.set(coverKey, png(1280, 670));
+    expect(await view(undefined)).toBeUndefined();
   });
 });
 

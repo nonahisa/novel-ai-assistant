@@ -7,6 +7,11 @@
  * - ［別の配色］で既定の配色が進む（AI は呼ばない）
  * - ［保存］で `設定/note扉絵/<記事の名前>.png` ができ、中身は PNG の頭の印を持つ 1280×670 の画像
  *
+ * 書く面の頭（設計書6.69「書く面の題と扉絵の場所」。作者の頼みと答え 2026-12-13 案1）：
+ * - 題の行が無い原稿では題の欄が出て、打って Enter → 保存で原稿の頭が `# 打った字` になる。
+ *   Ctrl+Z で取り消して保存すると、元のバイト列に戻る
+ * - 扉絵を保存すると、書く面の頭の扉絵の枠に絵が出る（空の枠「＋ 扉絵」が消える）
+ *
  * AI は呼ばない（［AI 配色］は押さない。AI の答えの検算は単体テスト `noteCover.test.ts`）。
  * 同じ名前があるときの上書きの確かめは単体テスト `noteCoverHost.test.ts` が見る。
  */
@@ -14,7 +19,7 @@ import { readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { openEpisode } from "./support/manuscriptFrame";
-import { withVsCode, type LaunchOptions } from "./support/vscodeApp";
+import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 
 const EPISODE = "001_雨の日の取材メモ.md";
@@ -92,6 +97,125 @@ test("原稿（note）で［扉絵］→［別の配色］→［保存］で 設
         10_000
       );
       // 本文は1字も変わらない（扉絵は設定フォルダーへ書くだけ）
+      const text = (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
+      expect(text).toBe(ORIGINAL);
+    },
+    NOTE_LAUNCH
+  );
+}, 180_000);
+
+/* ── 書く面の頭：扉絵の枠と題の欄（設計書6.69「書く面の題と扉絵の場所」） ── */
+
+const UNTITLED = "002_題の無い話.md";
+const UNTITLED_TEXT = ["雨の商店街を歩いた。", "灯りの残る店もある。", ""].join("\n");
+
+async function untitledText(session: E2ESession): Promise<string> {
+  return (await readFile(path.join(session.manuscriptFolder, UNTITLED), "utf8")).replace(/\r\n/g, "\n");
+}
+
+/** 保存して、ファイルが want になるのを待つ（保存の押し損じに備えて3回まで押し直す。noteWysiwyg.test.ts と同じ） */
+async function saveUntilText(session: E2ESession, want: string, label: string): Promise<void> {
+  let last = "";
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    await session.page.keyboard.press("ControlOrMeta+KeyS");
+    try {
+      await waitUntil(async () => (last = await untitledText(session)) === want, `${label}（${attempt}回目）`, 8_000);
+      return;
+    } catch {
+      /* 押し直す */
+    }
+  }
+  throw new Error(`${label}：ファイルが望みの字になりません（ファイル：${JSON.stringify(last)}）`);
+}
+
+test("原稿（note）の題の欄に打って保存すると原稿の頭が「# 打った字」になり、Ctrl+Z で元のバイト列に戻る", async () => {
+  await withVsCode(
+    "note の題の欄",
+    [{ name: UNTITLED, text: UNTITLED_TEXT }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openEpisode(page, UNTITLED, "灯りの残る店");
+      const bytesBefore = await readFile(path.join(session.manuscriptFolder, UNTITLED));
+      // 題の行が無いので、書く面の頭に題の欄と代わりの題の知らせが出る
+      await waitUntil(
+        async () => frame.locator("#noteTitleSlot").evaluate((element) => !(element as HTMLElement).hidden),
+        "題の行の無い原稿で題の欄が出る",
+        10_000
+      );
+      expect(await frame.locator("#noteTitleHint").textContent()).toBe("題が空なら「サブタイトル：題の無い話」を使います");
+
+      await frame.locator("#noteTitleInput").click();
+      await page.keyboard.insertText("夜の取材");
+      await page.keyboard.press("Enter");
+      // 本文の1行目が大きな題の行になり、外の欄は隠れる
+      await waitUntil(
+        async () => (await frame.locator("#compose p.nl-title").count()) === 1,
+        "題の欄の字が本文の頭の題の行になる",
+        10_000
+      );
+      await waitUntil(
+        async () => frame.locator("#noteTitleSlot").evaluate((element) => (element as HTMLElement).hidden === true),
+        "題の行ができたら外の題の欄は隠れる",
+        5_000
+      );
+      await saveUntilText(session, `# 夜の取材\n${UNTITLED_TEXT}`, "保存すると原稿の頭が「# 打った字」になる");
+
+      // 取り消し（Ctrl+Z）で題の行が消え、保存すると元のバイト列（文書の取り消しの単位は揺れるので4回まで）
+      for (let i = 0; i < 4; i++) {
+        if ((await frame.locator("#compose p.nl-title").count()) === 0) break;
+        await page.keyboard.press("ControlOrMeta+KeyZ");
+        await new Promise((resolve) => setTimeout(resolve, 400));
+      }
+      await saveUntilText(session, UNTITLED_TEXT, "取り消して保存すると元の字");
+      const bytesAfter = await readFile(path.join(session.manuscriptFolder, UNTITLED));
+      expect(bytesAfter.equals(bytesBefore), "取り消して保存したファイルのバイト列が元と違います").toBe(true);
+    },
+    NOTE_LAUNCH
+  );
+}, 180_000);
+
+test("扉絵を保存すると、書く面の頭の扉絵の枠に絵が出る（枠を押すと扉絵の窓が開く）", async () => {
+  await withVsCode(
+    "note の扉絵の枠",
+    [{ name: EPISODE, text: ORIGINAL }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openEpisode(page, EPISODE, "灯りの残る店");
+      // 題の行がある原稿：1行目が大きな題の行で、外の題の欄は出ない
+      await waitUntil(
+        async () => (await frame.locator("#compose p.nl-title").count()) === 1,
+        "頭の「# 題」が大きな題の行になる",
+        10_000
+      );
+      expect(await frame.locator("#noteTitleSlot").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
+      // まだ扉絵が無いので空の枠
+      expect(await frame.locator("#noteCoverImg").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
+
+      await frame.locator("#noteCoverFrame").click();
+      await waitUntil(
+        async () => frame.locator("#noteCover").evaluate((element) => !(element as HTMLElement).hidden),
+        "扉絵の枠を押すと扉絵の窓が開く",
+        10_000
+      );
+      await frame.locator("#noteCoverSave").click();
+      const target = path.join(session.workFolder, "設定", "note扉絵", "001_雨の日の取材メモ.png");
+      await waitUntil(
+        async () => (await readFile(target).catch(() => Buffer.alloc(0))).length > 24,
+        `［保存］で ${target} ができる`,
+        15_000
+      );
+      // 枠に絵が出て、読み込めている（画面の場所に更新時刻の印）
+      await waitUntil(
+        async () =>
+          frame.locator("#noteCoverImg").evaluate((element) => {
+            const image = element as HTMLImageElement;
+            return !image.hidden && image.complete && image.naturalWidth === 1280 && /[?&]v=/.test(image.src);
+          }),
+        "保存した扉絵が枠に出る",
+        15_000
+      );
+      expect(await frame.locator("#noteCoverFrameEmpty").evaluate((element) => (element as HTMLElement).hidden)).toBe(true);
+      // 本文は1字も変わらない
       const text = (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
       expect(text).toBe(ORIGINAL);
     },

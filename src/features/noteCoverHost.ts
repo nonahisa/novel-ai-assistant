@@ -148,6 +148,45 @@ export async function saveNoteCover(input: {
 }
 
 /**
+ * 書く面の扉絵の枠に出す絵の、画面で読める場所（設計書6.69「書く面の題と扉絵の場所」）。
+ *
+ * - その話の扉絵（`<設定>/note扉絵/<記事の名前>.png`）が在るときだけ返す。無ければ undefined（枠は「＋ 扉絵」）
+ * - **作品フォルダーの外の設定フォルダーは読ませない**（画面が読める場所は作品フォルダーだけ。
+ *   `localResourceRoots`。原稿の画像の行と同じ線引き）
+ * - 場所に `?v=<更新時刻>` を付ける。上書き保存は同じ名前なので、付けないと枠が古い絵のまま残る
+ * - 作品設定が読めないときは出さない（直さずに止める。理由はログへ）
+ *
+ * 打つたびには呼ばない（開いたときと、扉絵を保存したあとだけ。呼ぶ側が覚える）
+ */
+export async function noteCoverViewUri(input: {
+  work: WorkEntry | undefined;
+  episodePath: string;
+  toWebview: (uri: vscode.Uri) => { toString(): string };
+  log: (text: string) => void;
+}): Promise<string | undefined> {
+  if (!input.work) return undefined;
+  let settingsDir: string;
+  try {
+    settingsDir = await settingsDirOf(input.work);
+  } catch (error) {
+    input.log(`扉絵：作品設定を読めないので、枠に扉絵を出しません：${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+  const target = noteCoverPath(settingsDir, input.episodePath);
+  if (!paths.isPathInside(input.work.folderPath, target)) return undefined;
+  let mtime: number;
+  try {
+    const stat = await vscode.workspace.fs.stat(paths.toUri(target));
+    if (stat.type & vscode.FileType.Directory) return undefined;
+    mtime = stat.mtime;
+  } catch {
+    return undefined;
+  }
+  const base = input.toWebview(paths.toUri(target)).toString();
+  return `${base}${base.includes("?") ? "&" : "?"}v=${mtime}`;
+}
+
+/**
  * 投稿キットの note の封筒へ載せる扉絵を読む（その話の `<設定>/note扉絵/<記事の名前>.png`）。
  *
  * - 無ければ何も載せず、知らせも出さない（扉絵を作っていない話がふつう）
