@@ -379,6 +379,14 @@ describe("作品の並べ方と受け取り箱", () => {
   });
 });
 
+/**
+ * 下の2本（何百通りもファイルを書き読みして、ページと送る道を比べる）の時間の上限。
+ * 単独で約9〜10秒（2026-12-13、デスクトップ）かかり、全件を並べて流す配布の門では
+ * 既定の20秒を越えて落ちた（1.19.2 の package:vsix で2回）。比べる回数を減らすと
+ * 見本が痩せる（下の「比べた回数」「並んだ件数」の下限）ので、中身はそのままに上限だけ延ばす
+ */
+const HEAVY_COMPARE_TIMEOUT_MS = 120_000;
+
 describe("製品が当てた行の、残りの指摘（書き換えの控え。設計書6.8.9）", () => {
   let root: string;
   beforeEach(() => {
@@ -472,7 +480,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     }
     expect(problems.length, `${compared}回比べて：${problems.slice(0, 4).join(" ／ ")}`).toBe(0);
     expect(compared).toBeGreaterThan(100);
-  });
+  }, HEAVY_COMPARE_TIMEOUT_MS);
 
   it("当てる・戻す・提案・行の足し・手直し・同じ文の行を混ぜても、パソコンから送る道と同じものが並ぶ", async () => {
     let seed = 7;
@@ -539,7 +547,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     // 見本が痩せて素通りしないように
     expect(listed).toBeGreaterThan(1000);
     expect(undecided).toBeGreaterThan(50);
-  });
+  }, HEAVY_COMPARE_TIMEOUT_MS);
 
   it("壊れた控え（位置に語が無い・位置が数でない・空の行）でも落ちず、パソコンから送る道と同じものが並ぶ", () => {
     const time = new Date().toISOString();
