@@ -36,7 +36,7 @@ describe("扉絵の窓は原稿（note）の画面にだけ入る", () => {
 });
 
 describe("窓の作り", () => {
-  test("canvas は実寸、ボタンは名詞の形", () => {
+  test("canvas は実寸、ボタンの並びと名前（［AI に配色を頼む］は指示どおりの名前。名詞の形への改名は作者の判断待ち）", () => {
     expect(NOTE_COVER_PANEL_HTML).toContain(
       `<canvas id="noteCoverCanvas" width="${NOTE_COVER_SIZE.width}" height="${NOTE_COVER_SIZE.height}">`
     );

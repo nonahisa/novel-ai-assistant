@@ -3,6 +3,7 @@
  *
  * 見張ること：
  * - 原稿（note）の上の列の［扉絵］で、原稿エディターの中に窓が開く（canvas は 1280×670）
+ * - 雰囲気の語の欄に打てる（原稿エディターのキーの受け口に食われない）
  * - ［別の配色］で既定の配色が進む（AI は呼ばない）
  * - ［保存］で `設定/note扉絵/<記事の名前>.png` ができ、中身は PNG の頭の印を持つ 1280×670 の画像
  *
@@ -47,6 +48,15 @@ test("原稿（note）で［扉絵］→［別の配色］→［保存］で 設
         .locator("#noteCoverCanvas")
         .evaluate((element) => [(element as HTMLCanvasElement).width, (element as HTMLCanvasElement).height]);
       expect(size, "扉絵の canvas の大きさ").toEqual([1280, 670]);
+
+      // 雰囲気の語の欄に打てる（原稿エディターのキーの受け口に食われない。本文は変わらない＝最後に見る）
+      await frame.locator("#noteCoverMood").click();
+      await page.keyboard.type("night");
+      await waitUntil(
+        async () => (await frame.locator("#noteCoverMood").inputValue()) === "night",
+        "雰囲気の語の欄に打った字が入る",
+        5_000
+      );
 
       await frame.locator("#noteCoverNext").click();
       await waitUntil(
