@@ -37,6 +37,12 @@
 
 import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
+import {
+  NOTE_COVER_BUTTON_HTML,
+  NOTE_COVER_CSS,
+  NOTE_COVER_PANEL_HTML,
+  NOTE_COVER_SOURCE,
+} from "./noteCoverScript";
 
 /** ボタンの名前（名詞の形。note の編集画面の呼び方に寄せる） */
 const ACTION_LABELS: Record<NoteFormatAction, string> = {
@@ -149,6 +155,8 @@ export const NOTE_SURFACE_CSS = [
   */
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
   "body.note-surface #compose p.nl-image { min-height: 0; }",
+  // 扉絵の窓（設計書6.122。部品は views/noteCoverScript.ts）
+  NOTE_COVER_CSS,
 ].join("\n");
 
 /**
@@ -446,7 +454,10 @@ export const NOTE_SURFACE_BAR_HTML = [
   ]),
   '  <div class="sep"></div>',
   '  <button id="notePvMirror" aria-pressed="false">貼り付け後</button>',
+  // 扉絵（設計書6.122）。押すと原稿エディターの中に窓が開く
+  NOTE_COVER_BUTTON_HTML,
   "</div>",
+  NOTE_COVER_PANEL_HTML,
 ].join("\n");
 
 /**
@@ -760,5 +771,5 @@ const SURFACE_BODY = String.raw`
   });
 `;
 
-/** 画面の台本 */
-export const NOTE_SURFACE_SOURCE = SURFACE_BODY;
+/** 画面の台本（扉絵の窓の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE = SURFACE_BODY + NOTE_COVER_SOURCE;

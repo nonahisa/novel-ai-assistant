@@ -67,6 +67,8 @@ import {
   supportsPasteHelper,
 } from "../core/postingEnvelope";
 import { noteEnvelopeParts } from "./noteEnvelopeParts";
+import { noteCoverForEnvelope } from "./noteCoverHost";
+import { pickNoteArticleTitle } from "../core/noteCover";
 // 案内のあいだにヘルパーから届いた番号の預かり（6.68.8）
 import {
   applyQueuedPostingUpdates,
@@ -372,6 +374,7 @@ async function postNewEpisodeInSession(
       chapterOf,
       episodePath: target.filePath,
       workFolder: work.folderPath,
+      work,
       postRef: {
         value: postRef,
         onCopied: (title) => {
@@ -534,6 +537,8 @@ async function walkSite(input: {
    */
   episodePath?: string;
   workFolder?: string;
+  /** 作品（note の封筒へ扉絵を載せるとき、設定フォルダーの場所を引く。1.20.0）。無ければ扉絵は載せない */
+  work?: WorkEntry;
 }): Promise<SiteAnswer> {
   const info = postingSiteInfo(input.site);
   const entry = input.ledger.sites.find((site) => site.site === input.site);
@@ -723,8 +728,9 @@ async function walkSite(input: {
         note の記事で本文が `# 題名` で始まるときは、その字を題の欄へ（1.18.0）。字のコピーも
         書式つきの本文もその行を本文から外すので（6.84）、ここで拾わないと題の字がどこにも入らない
       */
-      const noteTitle = isNote ? converted.note?.title?.trim() : undefined;
-      const title = noteTitle || input.subtitle?.trim() || input.label;
+      const noteTitle = isNote ? converted.note?.title : undefined;
+      // 決まりは扉絵の題字と同じ1か所（core/noteCover.ts の pickNoteArticleTitle）
+      const title = pickNoteArticleTitle(noteTitle, input.subtitle, input.label);
       /*
         **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
         画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
@@ -741,6 +747,20 @@ async function walkSite(input: {
               logLine(`note の封筒：画像を読めませんでした（${location}）：${String(error)}`),
           })
         : undefined;
+      /*
+        **note には、その話の扉絵があれば載せる**（設計書6.122。ヘルパー 1.3.0）。
+        大きすぎる・形が読めないときは載せずに理由を知らせる（本文の貼り込みは止めない）
+      */
+      const noteCover = isNote
+        ? await noteCoverForEnvelope({
+            workFolder: input.workFolder,
+            episodePath: input.episodePath,
+            work: input.work,
+            images: noteParts?.images ?? [],
+            onReadError: (location, error) =>
+              logLine(`note の封筒：扉絵を読めませんでした（${location}）：${String(error)}`),
+          })
+        : undefined;
       await vscode.env.clipboard.writeText(
         buildPostingEnvelope({
           site: input.site,
@@ -752,6 +772,7 @@ async function walkSite(input: {
           postRef: input.postRef?.value,
           html: noteParts?.html,
           images: noteParts?.images,
+          cover: noteCover?.cover,
         })
       );
       input.postRef?.onCopied(title);
@@ -761,13 +782,17 @@ async function walkSite(input: {
         「失敗を含む知らせ」）。どれを・なぜは右下の知らせに出す
       */
       const skippedImages = noteParts?.skippedImages ?? 0;
+      const coverSkipped = noteCover?.notice !== undefined;
       hint =
         (skippedImages > 0
           ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
-          : noteParts?.notice
-            ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
-            : "ヘルパーへ渡す形でコピーしました。") +
+          : coverSkipped
+            ? "扉絵は載せていません（なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。"
+            : noteParts?.notice
+              ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
+              : "ヘルパーへ渡す形でコピーしました。") +
         (imageCount > 0 ? `画像${imageCount}枚を載せました。` : "") +
+        (noteCover?.cover ? "扉絵を載せました。" : "") +
         (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
         "統合小説執筆環境ヘルパー（ブラウザ拡張）のボタンを押してください。送信はご自身で";
       /*
@@ -775,6 +800,7 @@ async function walkSite(input: {
         ——この画面は続けて選び直す場所で、知らせの返事で止めない
       */
       if (noteParts?.notice) void vscode.window.showWarningMessage(noteParts.notice);
+      if (noteCover?.notice) void vscode.window.showWarningMessage(noteCover.notice);
       continue;
     }
     return picked.answer;

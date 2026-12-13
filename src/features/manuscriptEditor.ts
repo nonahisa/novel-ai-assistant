@@ -33,6 +33,13 @@ import {
   isNoteSurfaceMessage,
   type NoteFormatIncoming,
 } from "./noteSurfaceHost";
+import {
+  isNoteCoverMessage,
+  saveNoteCover,
+  type NoteCoverAiOutcome,
+  type NoteCoverIncoming,
+} from "./noteCoverHost";
+import { noteCoverTitle } from "../core/noteCover";
 import { createNoteCardInfoSource } from "./noteCardFetch";
 import { parseNoteBlocks } from "../core/noteMarkdown";
 import { resolveNoteImagePath } from "../core/noteSurface";
@@ -2090,7 +2097,9 @@ type Incoming =
    */
   | { type: "scriptConvert"; text?: unknown }
   /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
-  | NoteFormatIncoming;
+  | NoteFormatIncoming
+  /** note の面の扉絵の窓だけが送る用件（設計書6.122。features/noteCoverHost.ts） */
+  | NoteCoverIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -2298,6 +2307,15 @@ export interface ManuscriptEditorDeps {
    * 渡すのは原稿のパスだけ（作品と話は繋ぎの側が引く）
    */
   convertToScriptFormat?: (filePath: string) => Promise<void>;
+  /**
+   * 原稿（note）の扉絵の窓の［AI に配色を頼む］（設計書6.122。P-56）。**繋ぐのは `extension.ts` だけ**
+   * ——AI の登録簿はあちらにしか無い。渡すのは原稿のパスと、拡張機能の側で原稿から決めた題だけ
+   * （本文は渡さない）。繋がっていなければ画面は既定の配色だけで作る
+   */
+  askNoteCoverDesign?: (
+    filePath: string,
+    input: { title: string; mood: unknown; fallbackIndex: number }
+  ) => Promise<NoteCoverAiOutcome>;
   /**
    * ［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。設計書6.25.13）。
    * 選んだファイルを開いている話へ取り込む（空ならその話へ、入っていれば次の話・
@@ -4287,6 +4305,21 @@ export class ManuscriptEditorProvider
           }
           break;
 
+        case "noteCoverOpen":
+        case "noteCoverAsk":
+        case "noteCoverSave":
+          // 扉絵の窓（設計書6.122）。note の面の入口で開いた画面にだけ答える
+          if (noteSurface && isNoteCoverMessage(message)) {
+            await answerNoteCover(message, {
+              document,
+              work: this.deps.workOf(fromUri(document.uri)),
+              ask: this.deps.askNoteCoverDesign,
+              post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              log: (text) => void this.logForDocument(document, text),
+            });
+          }
+          break;
+
         case "notePreview":
           // **開いたその場で組んで返す**（次に打つまで空のままにしない）
           notePreviewWanted = message.on;
@@ -6150,6 +6183,96 @@ export async function noteImageUrisFor(
     if (uri !== undefined) out[src] = uri;
   }
   return out;
+}
+
+/**
+ * 扉絵の窓の用件に答える（設計書6.122）。
+ *
+ * - 題は**ここで原稿から決める**（画面から届いた字は使わない。AI へ本文を送らない約束を画面しだいにしない）
+ * - 編集者モードでは扉絵を作らない（設定フォルダーへ書くため。設計書5.6。画面も［扉絵］を隠す）
+ * - 保存は `features/noteCoverHost.ts` の `saveNoteCover`（同じ名前があれば上書きの前に確かめる）
+ */
+async function answerNoteCover(
+  message: NoteCoverIncoming,
+  ctx: {
+    document: vscode.TextDocument;
+    work: WorkEntry | undefined;
+    ask: ManuscriptEditorDeps["askNoteCoverDesign"];
+    post: (reply: Record<string, unknown>) => void;
+    log: (text: string) => void;
+  }
+): Promise<void> {
+  const filePath = fromUri(ctx.document.uri);
+  const title = noteCoverTitle({
+    text: toLf(ctx.document.getText()),
+    fileName: filePath,
+    memoMarkers: memoMarkersOf(ctx.document),
+  });
+  if (message.type === "noteCoverOpen") {
+    ctx.post({ type: "noteCoverInit", title });
+    return;
+  }
+  if (isEditorMode()) {
+    const reason = "編集者モードでは扉絵を作れません";
+    ctx.post(
+      message.type === "noteCoverAsk"
+        ? { type: "noteCoverAiEnded", kind: "cancelled", reason }
+        : { type: "noteCoverSaved", kind: "failed", message: reason }
+    );
+    return;
+  }
+  if (!ctx.work) {
+    const reason = "作品フォルダーの外の原稿なので、扉絵を作れません（作品一覧に登録した作品の原稿で開いてください）";
+    ctx.post(
+      message.type === "noteCoverAsk"
+        ? { type: "noteCoverAiEnded", kind: "cancelled", reason }
+        : { type: "noteCoverSaved", kind: "failed", message: reason }
+    );
+    return;
+  }
+  const work = ctx.work;
+
+  if (message.type === "noteCoverAsk") {
+    if (!ctx.ask) {
+      ctx.post({ type: "noteCoverAiEnded", kind: "failed" });
+      return;
+    }
+    const raw = (message as { fallbackIndex?: unknown }).fallbackIndex;
+    const fallbackIndex = typeof raw === "number" && Number.isInteger(raw) && raw >= 0 ? raw : 0;
+    let outcome: NoteCoverAiOutcome;
+    try {
+      outcome = await ctx.ask(filePath, { title, mood: message.mood, fallbackIndex });
+    } catch (error) {
+      ctx.log(`扉絵：AI に配色を頼めませんでした：${error instanceof Error ? error.message : String(error)}`);
+      outcome = { kind: "failed" };
+    }
+    ctx.post(
+      outcome.kind === "done"
+        ? { type: "noteCoverDesign", title, design: outcome.design, source: outcome.source }
+        : { type: "noteCoverAiEnded", kind: outcome.kind }
+    );
+    return;
+  }
+
+  const saved = await saveNoteCover({
+    work,
+    episodePath: filePath,
+    dataUrl: message.dataUrl,
+    confirmOverwrite: async (relative) =>
+      (await vscode.window.showWarningMessage(
+        `扉絵 ${relative} はもうあります。上書きしますか`,
+        { modal: true, detail: "上書きすると、前の扉絵は残りません。" },
+        "上書き"
+      )) === "上書き",
+    log: ctx.log,
+  });
+  ctx.post(
+    saved.kind === "saved"
+      ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative }
+      : saved.kind === "failed"
+        ? { type: "noteCoverSaved", kind: "failed", message: saved.message }
+        : { type: "noteCoverSaved", kind: "cancelled" }
+  );
 }
 
 /**
