@@ -2308,7 +2308,7 @@ export interface ManuscriptEditorDeps {
    */
   convertToScriptFormat?: (filePath: string) => Promise<void>;
   /**
-   * 原稿（note）の扉絵の窓の［AI に配色を頼む］（設計書6.122。P-56）。**繋ぐのは `extension.ts` だけ**
+   * 原稿（note）の扉絵の窓の［AI 配色］（設計書6.122。P-56）。**繋ぐのは `extension.ts` だけ**
    * ——AI の登録簿はあちらにしか無い。渡すのは原稿のパスと、拡張機能の側で原稿から決めた題だけ
    * （本文は渡さない）。繋がっていなければ画面は既定の配色だけで作る
    */

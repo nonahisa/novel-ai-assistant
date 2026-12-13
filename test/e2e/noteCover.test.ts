@@ -7,7 +7,7 @@
  * - ［別の配色］で既定の配色が進む（AI は呼ばない）
  * - ［保存］で `設定/note扉絵/<記事の名前>.png` ができ、中身は PNG の頭の印を持つ 1280×670 の画像
  *
- * AI は呼ばない（［AI に配色を頼む］は押さない。AI の答えの検算は単体テスト `noteCover.test.ts`）。
+ * AI は呼ばない（［AI 配色］は押さない。AI の答えの検算は単体テスト `noteCover.test.ts`）。
  * 同じ名前があるときの上書きの確かめは単体テスト `noteCoverHost.test.ts` が見る。
  */
 import { readFile } from "node:fs/promises";

@@ -7,7 +7,7 @@
  *
  * - 絵は canvas で 1280×670 に描く（実寸に固定。画面では CSS で縮めて見せる）
  * - 図案・置き場・既定の配色は `core/noteCover.ts` の一覧を JSON で埋める（写しを作らない）
- * - ［AI に配色を頼む］は拡張機能へ頼むだけ（題は拡張機能の側が原稿から決める。画面からは送らない）
+ * - ［AI 配色］は拡張機能へ頼むだけ（題は拡張機能の側が原稿から決める。画面からは送らない）
  * - ［別の配色］は製品の既定の配色を順に出す（AI 無しでも作れる）
  * - ［保存］は canvas の PNG を拡張機能へ送る（保存先・上書きの確かめは拡張機能の側）
  *
@@ -70,7 +70,7 @@ export const NOTE_COVER_PANEL_HTML = [
   `    <canvas id="noteCoverCanvas" width="${NOTE_COVER_SIZE.width}" height="${NOTE_COVER_SIZE.height}"></canvas>`,
   '    <div class="nc-row">',
   `      <input id="noteCoverMood" type="text" maxlength="${NOTE_COVER_MOOD_MAX}" placeholder="雰囲気（例：夜・静か）" />`,
-  '      <button id="noteCoverAi">AI に配色を頼む</button>',
+  '      <button id="noteCoverAi">AI 配色</button>',
   '      <button id="noteCoverNext">別の配色</button>',
   '      <button id="noteCoverSave">保存</button>',
   '      <button id="noteCoverClose">閉じる</button>',

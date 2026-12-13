@@ -67,7 +67,7 @@ export async function askNoteCoverDesign(
         systemPrompt: NOTE_COVER_SYSTEM_PROMPT,
         userPrompt: buildNoteCoverPrompt({ title: input.title, mood }),
         model: resolved.model,
-        // 頼み直すたびに少し違う配色が出てよい（［AI に配色を頼む］を押し直す使い方）
+        // 頼み直すたびに少し違う配色が出てよい（［AI 配色］を押し直す使い方）
         temperature: 0.7,
         maxOutputTokens: resolveOutputTokensForSend(resolved.provider.id, resolved.model, "note_cover"),
         plannedOutputTokens: resolveOutputTokensForPlanning(resolved.provider.id, resolved.model, "note_cover"),

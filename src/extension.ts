@@ -2823,7 +2823,7 @@ export async function activate(
       if (node === STOP_MANUSCRIPT_COMMAND) return;
       await vscode.commands.executeCommand(command, node);
     },
-    // 原稿（note）の扉絵の窓の［AI に配色を頼む］（設計書6.122。P-56）。登録簿はここにしか無い。
+    // 原稿（note）の扉絵の窓の［AI 配色］（設計書6.122。P-56）。登録簿はここにしか無い。
     // 送るのは題と雰囲気の語だけ（題は原稿エディターの側が原稿から決めたもの）
     askNoteCoverDesign: async (filePath, input) => {
       const work = workOfPath(registry, filePath);

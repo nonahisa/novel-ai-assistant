@@ -36,7 +36,7 @@ describe("扉絵の窓は原稿（note）の画面にだけ入る", () => {
 });
 
 describe("窓の作り", () => {
-  test("canvas は実寸、ボタンの並びと名前（［AI に配色を頼む］は指示どおりの名前。名詞の形への改名は作者の判断待ち）", () => {
+  test("canvas は実寸、ボタンの並びと名前（［AI 配色］はメニューの名前を名詞の形にする決まり〈作者 2026-11-29〉で短くした。名詞の形への改名は作者の判断待ち）", () => {
     expect(NOTE_COVER_PANEL_HTML).toContain(
       `<canvas id="noteCoverCanvas" width="${NOTE_COVER_SIZE.width}" height="${NOTE_COVER_SIZE.height}">`
     );
@@ -45,7 +45,7 @@ describe("窓の作り", () => {
     );
     expect(labels).toEqual([
       ["noteCoverOpen", "扉絵"],
-      ["noteCoverAi", "AI に配色を頼む"],
+      ["noteCoverAi", "AI 配色"],
       ["noteCoverNext", "別の配色"],
       ["noteCoverSave", "保存"],
       ["noteCoverClose", "閉じる"],
