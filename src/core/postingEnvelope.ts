@@ -1,5 +1,11 @@
 import { POSTING_SITES, type PostingSiteId } from "../models/posting";
 import { randomHex } from "./runtime";
+import {
+  NOTE_COVER_MAX_BYTES,
+  NOTE_COVER_MIMES,
+  sniffNoteCoverMime,
+  type NoteCoverMime,
+} from "./noteCover";
 
 /**
  * 貼り込み係（Chrome拡張）へ渡すJSON封筒（設計書6.79.3）。
@@ -87,6 +93,22 @@ export interface PostingEnvelope {
    * 余る画像・札の無い位置・同じ画像の2度使いはヘルパーが封筒ごと断るので、組み立てで止める。
    */
   images?: PostingEnvelopeImage[];
+  /**
+   * note の扉絵（見出し画像。ヘルパー 1.3.0 との取り決め 2026-12-12。設計書6.122）。
+   *
+   * **note の封筒にだけ付ける**（ほかのサイトの封筒に付けると組み立てで止める）。
+   * 1枚 10MB・`images` との合計 25MB まで、mime と中身の頭の印が合うものだけ。
+   * ヘルパーは崩れた扉絵だけを捨て、封筒ごとは断らない。
+   *
+   * 省いてよい欄を足しただけなので、形式版数は上げない（`chapter` と同じ）。
+   */
+  cover?: PostingEnvelopeCover;
+}
+
+/** 扉絵（ヘルパーの設計書4.5の `cover`）。data は頭に `data:` を付けない base64 */
+export interface PostingEnvelopeCover {
+  mime: NoteCoverMime;
+  data: string;
 }
 
 /** 封筒に載せる画像1枚（ヘルパーの設計書4.5の `images`） */
@@ -176,6 +198,40 @@ function htmlImagesProblem(html: unknown, images: unknown): string | undefined {
   return undefined;
 }
 
+/** images の大きさの合計（ヘルパーと同じ式。扉絵との合計 25MB を数えるため） */
+function imagesBytesOf(images: unknown): number {
+  if (!Array.isArray(images)) return 0;
+  return images.reduce<number>((sum, item) => {
+    const data = (item as { data?: unknown } | null)?.data;
+    return sum + (typeof data === "string" ? noteImageBytesOf(data.length) : 0);
+  }, 0);
+}
+
+/**
+ * 扉絵が、ヘルパーの読み口（`common/envelope.js` の `checkCover`）に捨てられない形かを見る。
+ * 崩れていればその理由（ヘルパーと同じ印）、よければ undefined
+ */
+export function postingCoverProblem(cover: unknown, imagesBytes: number): string | undefined {
+  if (cover === null || typeof cover !== "object" || Array.isArray(cover)) return "bad-shape";
+  const { mime, data } = cover as Record<string, unknown>;
+  if (!(NOTE_COVER_MIMES as readonly unknown[]).includes(mime)) return "bad-mime";
+  if (typeof data !== "string" || data === "" || !BASE64_PATTERN.test(data)) return "bad-data";
+  const bytes = noteImageBytesOf(data.length);
+  if (bytes > NOTE_COVER_MAX_BYTES) return "too-large";
+  if (imagesBytes + bytes > POSTING_ENVELOPE_IMAGE_LIMITS.bytesTotal) return "total-too-large";
+  // 頭の16字（12バイト）だけを解いて、中身の印が mime と合うかを見る
+  const head = data.slice(0, 16);
+  let decoded: string;
+  try {
+    decoded = atob(head.slice(0, head.length - (head.length % 4)));
+  } catch {
+    return "mismatch";
+  }
+  const headBytes = Uint8Array.from(decoded, (ch) => ch.charCodeAt(0));
+  if (sniffNoteCoverMime(headBytes) !== mime) return "mismatch";
+  return undefined;
+}
+
 /** 札の形（ヘルパーとの取り決め。英数字と `-` `_` で1〜64字） */
 const POST_REF_PATTERN = /^[0-9A-Za-z_-]{1,64}$/;
 
@@ -258,6 +314,11 @@ export function buildPostingEnvelope(input: {
   postRef?: string | null;
   html?: string | null;
   images?: readonly PostingEnvelopeImage[] | null;
+  /**
+   * note の扉絵。**note 以外のサイトで渡すと例外**（ほかのサイトの封筒に扉絵を付けない約束）。
+   * 形・大きさ・頭の印がヘルパーに捨てられる形でも例外（呼ぶ側が先に確かめて、載せないと知らせる）
+   */
+  cover?: PostingEnvelopeCover | null;
 }): string {
   const workId = (input.workId ?? "").trim();
   const chapter = (input.chapter ?? "").trim();
@@ -271,6 +332,16 @@ export function buildPostingEnvelope(input: {
   const problem = htmlImagesProblem(html, images);
   if (problem) {
     throw new Error(`書式つきの本文と画像の組が、ヘルパーの受ける形になっていません: ${problem}`);
+  }
+  const cover = input.cover ?? undefined;
+  if (cover) {
+    if (input.site !== "note") {
+      throw new Error(`扉絵は note の封筒にだけ付けます（${input.site} の封筒に渡されました）`);
+    }
+    const coverProblem = postingCoverProblem(cover, imagesBytesOf(images));
+    if (coverProblem) {
+      throw new Error(`扉絵が、ヘルパーの受ける形になっていません: ${coverProblem}`);
+    }
   }
   /*
     **欄の並びは足す前と同じに保ち、新しい欄は末尾へ足す。** html・images を持たない
@@ -286,6 +357,8 @@ export function buildPostingEnvelope(input: {
     ...(postRef ? { postRef } : {}),
     ...(html ? { html } : {}),
     ...(images ? { images: images.map(({ ref, mime, data }) => ({ ref, mime, data })) } : {}),
+    // 扉絵は末尾へ、あるときだけ（扉絵の無い封筒は足す前と1バイトも変わらない）
+    ...(cover ? { cover: { mime: cover.mime, data: cover.data } } : {}),
   });
 }
 
@@ -325,7 +398,7 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
   const known = POSTING_SITES.find((info) => info.id === site);
   if (!known) return null;
 
-  const { title, body, workId, chapter, postRef, html, images } = value;
+  const { title, body, workId, chapter, postRef, html, images, cover } = value;
   if (typeof title !== "string" || typeof body !== "string") return null;
   if (workId !== undefined && typeof workId !== "string") return null;
   if (chapter !== undefined && typeof chapter !== "string") return null;
@@ -339,6 +412,17 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
   const imagesValue =
     images === null || (Array.isArray(images) && images.length === 0) ? undefined : images;
   if (htmlImagesProblem(htmlValue, imagesValue)) return null;
+  /*
+    扉絵はヘルパーと同じ読み方：note の封筒で、崩れていなければ受け取る。
+    **崩れていても封筒ごとは捨てない**（扉絵は飾りで、本文の貼り込みを止めるほどのものではない）
+  */
+  const coverValue =
+    known.id === "note" &&
+    cover !== undefined &&
+    cover !== null &&
+    !postingCoverProblem(cover, imagesBytesOf(imagesValue))
+      ? (cover as PostingEnvelopeCover)
+      : undefined;
 
   const trimmedWorkId = (workId ?? "").trim();
   const trimmedChapter = (chapter ?? "").trim();
@@ -360,5 +444,6 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
           })),
         }
       : {}),
+    ...(coverValue ? { cover: { mime: coverValue.mime, data: coverValue.data } } : {}),
   };
 }

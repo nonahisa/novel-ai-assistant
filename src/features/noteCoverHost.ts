@@ -1,0 +1,249 @@
+import * as vscode from "vscode";
+import * as paths from "../core/paths";
+import type { WorkEntry } from "../models/types";
+import { atomicWriteFile } from "../core/atomicWrite";
+import { decodePngDataUrl } from "../core/coverBake";
+import {
+  NOTE_COVER_DIR,
+  NOTE_COVER_MAX_BYTES,
+  NOTE_COVER_SIZE,
+  noteCoverFileName,
+  noteCoverPath,
+  noteCoverSkipNotice,
+  pngSize,
+  sniffNoteCoverMime,
+  type NoteCoverDesign,
+} from "../core/noteCover";
+import {
+  POSTING_ENVELOPE_IMAGE_LIMITS,
+  noteImageBytesOf,
+  postingCoverProblem,
+  type PostingEnvelopeCover,
+  type PostingEnvelopeImage,
+} from "../core/postingEnvelope";
+import { bytesToBase64 } from "../core/noteEnvelope";
+import { readWorkConfig, workPaths } from "../core/workRegistry";
+
+/**
+ * note の扉絵（案1。設計書6.122）の、拡張機能の側の受け答えと保存と、封筒へ載せる口。
+ *
+ * - 画面（原稿（note）の扉絵の窓）から届く用件の形を検める（画面から届く値を信用しない）
+ * - 保存は `<設定>/note扉絵/<記事の名前>.png`。**同じ名前の扉絵があれば、上書きする前に確かめる**
+ *   （作者が手で置いた画像かもしれない。黙って上書きしない）
+ * - 投稿キットの note の封筒へ、その話の扉絵を `cover` で載せる（ヘルパー 1.3.0）
+ *
+ * AI に配色を頼む道は `features/noteCoverAi.ts`（登録簿を持つ `extension.ts` が繋ぐ）。
+ * **読み書きは `vscode.workspace.fs` と `paths.toUri` だけ**——ブラウザ版でも同じ道（設計書5.8）。
+ */
+
+/** 画面から届く扉絵の用件（note の面だけが送る） */
+export type NoteCoverIncoming =
+  | { type: "noteCoverOpen" }
+  | { type: "noteCoverAsk"; mood?: unknown; seq?: unknown }
+  | { type: "noteCoverSave"; dataUrl?: unknown };
+
+const NOTE_COVER_TYPES = new Set(["noteCoverOpen", "noteCoverAsk", "noteCoverSave"]);
+
+/** 扉絵の用件か（型の名前だけを見る。中身は受ける側が確かめる） */
+export function isNoteCoverMessage(message: unknown): message is NoteCoverIncoming {
+  return (
+    typeof message === "object" &&
+    message !== null &&
+    NOTE_COVER_TYPES.has(String((message as { type?: unknown }).type))
+  );
+}
+
+/** AI に頼んだ結果（画面へ返す形。`features/noteCoverAi.ts` が作る） */
+export type NoteCoverAiOutcome =
+  | { kind: "done"; design: NoteCoverDesign; source: "ai" | "fallback" }
+  | { kind: "cancelled" }
+  | { kind: "failed" };
+
+/**
+ * 画面から届く dataURL の上限（字）。1280×670 の PNG はふつう数百KB〜数MB。
+ * 扉絵の上限 10MB を base64 にした長さ＋頭の分で切り、それより長いものは復元する前に断る
+ */
+const DATA_URL_MAX = Math.ceil((NOTE_COVER_MAX_BYTES * 4) / 3) + 64;
+
+export type NoteCoverSaveResult =
+  | { kind: "saved"; filePath: string; relative: string }
+  | { kind: "cancelled" }
+  | { kind: "failed"; message: string };
+
+/** 作品の設定フォルダー（作品設定でフォルダー名を変えていればそれに従う） */
+async function settingsDirOf(work: WorkEntry): Promise<string> {
+  return workPaths(work, await readWorkConfig(work)).settings;
+}
+
+async function exists(filePath: string): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(paths.toUri(filePath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * 画面の canvas から届いた扉絵を保存する。
+ *
+ * - PNG の印と 1280×670 を確かめる（届いたものを信用しない。`decodePngDataUrl` の検めを使い回す）
+ * - 同じ名前の扉絵があれば `confirmOverwrite` で確かめる。断られたら書かない
+ * - 無いときは新規作成だけの道（あいだに置かれたら上書きせずに失敗する）、あるときは確かめてから置き換え
+ */
+export async function saveNoteCover(input: {
+  work: WorkEntry;
+  episodePath: string;
+  dataUrl: unknown;
+  confirmOverwrite: (relative: string) => Promise<boolean>;
+  log: (text: string) => void;
+}): Promise<NoteCoverSaveResult> {
+  const retry = "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
+  if (typeof input.dataUrl !== "string" || input.dataUrl.length > DATA_URL_MAX) {
+    input.log("扉絵：画面から届いた画像の形か大きさが合わないので保存しませんでした");
+    return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = decodePngDataUrl(input.dataUrl);
+  } catch (error) {
+    // 断りの文は表紙の合成のもの（「焼いた表紙」）なので、作者へは扉絵の言い方で出し、元の文はログへ
+    input.log(`扉絵：画面から届いた画像を復元できませんでした：${error instanceof Error ? error.message : String(error)}`);
+    return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
+  }
+  const size = pngSize(bytes);
+  if (!size || size.width !== NOTE_COVER_SIZE.width || size.height !== NOTE_COVER_SIZE.height) {
+    input.log(`扉絵：届いた画像の大きさが ${NOTE_COVER_SIZE.width}×${NOTE_COVER_SIZE.height} ではありません（${size ? `${size.width}×${size.height}` : "読めない"}）`);
+    return { kind: "failed", message: `扉絵を保存できませんでした（画像の大きさが合いません）。${retry}` };
+  }
+
+  let settingsDir: string;
+  try {
+    settingsDir = await settingsDirOf(input.work);
+  } catch (error) {
+    // 作品設定が壊れていれば直さずに止める（実装ルール2。理由はログへ）
+    input.log(`扉絵：作品設定を読めないので保存しませんでした：${error instanceof Error ? error.message : String(error)}`);
+    return { kind: "failed", message: "作品設定（.aiwriter/config.json）を読めないので、扉絵を保存できませんでした。" };
+  }
+  const target = noteCoverPath(settingsDir, input.episodePath);
+  const relative = paths.relative(input.work.folderPath, target).split("\\").join("/");
+  const already = await exists(target);
+  if (already && !(await input.confirmOverwrite(relative))) return { kind: "cancelled" };
+
+  try {
+    await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(target)));
+    /*
+      無いときは②の新規作成だけの道（確かめたあとで誰かが置いたら、上書きせずに止まる）。
+      あるときは作者が［上書き］を選んだので①の置き換え（扉絵は本文でも設定資料でもない生成物）
+    */
+    await atomicWriteFile(target, bytes, already ? undefined : { mode: "create" });
+  } catch (error) {
+    input.log(`扉絵：保存できませんでした（${target}）：${error instanceof Error ? error.message : String(error)}`);
+    return {
+      kind: "failed",
+      message: `扉絵を ${relative} へ保存できませんでした。少し待ってから、もう一度［保存］を押してください。`,
+    };
+  }
+  return { kind: "saved", filePath: target, relative };
+}
+
+/**
+ * 書く面の扉絵の枠に出す絵の、画面で読める場所（設計書6.69「書く面の題と扉絵の場所」）。
+ *
+ * - その話の扉絵（`<設定>/note扉絵/<記事の名前>.png`）が在るときだけ返す。無ければ undefined（枠は「＋ 扉絵」）
+ * - **作品フォルダーの外の設定フォルダーは読ませない**（画面が読める場所は作品フォルダーだけ。
+ *   `localResourceRoots`。原稿の画像の行と同じ線引き）
+ * - 場所に `?v=<更新時刻>` を付ける。上書き保存は同じ名前なので、付けないと枠が古い絵のまま残る
+ * - 作品設定が読めないときは出さない（直さずに止める。理由はログへ）
+ *
+ * 打つたびには呼ばない（開いたときと、扉絵を保存したあとだけ。呼ぶ側が覚える）
+ */
+export async function noteCoverViewUri(input: {
+  work: WorkEntry | undefined;
+  episodePath: string;
+  toWebview: (uri: vscode.Uri) => { toString(): string };
+  log: (text: string) => void;
+}): Promise<string | undefined> {
+  if (!input.work) return undefined;
+  let settingsDir: string;
+  try {
+    settingsDir = await settingsDirOf(input.work);
+  } catch (error) {
+    input.log(`扉絵：作品設定を読めないので、枠に扉絵を出しません：${error instanceof Error ? error.message : String(error)}`);
+    return undefined;
+  }
+  const target = noteCoverPath(settingsDir, input.episodePath);
+  if (!paths.isPathInside(input.work.folderPath, target)) return undefined;
+  let mtime: number;
+  try {
+    const stat = await vscode.workspace.fs.stat(paths.toUri(target));
+    if (stat.type & vscode.FileType.Directory) return undefined;
+    mtime = stat.mtime;
+  } catch {
+    return undefined;
+  }
+  const base = input.toWebview(paths.toUri(target)).toString();
+  return `${base}${base.includes("?") ? "&" : "?"}v=${mtime}`;
+}
+
+/**
+ * 投稿キットの note の封筒へ載せる扉絵を読む（その話の `<設定>/note扉絵/<記事の名前>.png`）。
+ *
+ * - 無ければ何も載せず、知らせも出さない（扉絵を作っていない話がふつう）
+ * - 頭の印で形を決め（PNG・JPEG・WebP）、1枚 10MB・`images` との合計 25MB をヘルパーと同じ式で数える。
+ *   超えたら載せずに理由を返す（本文の貼り込みは止めない）
+ */
+export async function noteCoverForEnvelope(input: {
+  workFolder: string | undefined;
+  episodePath: string | undefined;
+  images: readonly PostingEnvelopeImage[];
+  work?: WorkEntry;
+  onReadError?: (location: string, error: unknown) => void;
+}): Promise<{ cover?: PostingEnvelopeCover; notice?: string }> {
+  if (!input.workFolder || !input.episodePath || !input.work) return {};
+  /*
+    作品設定が読めないとき（壊れた JSON など）は扉絵を載せずに進む。
+    扉絵のために本文の貼り込みまで止めない（理由はログへ）
+  */
+  let settingsDir: string;
+  try {
+    settingsDir = await settingsDirOf(input.work);
+  } catch (error) {
+    input.onReadError?.(input.work.folderPath, error);
+    return {};
+  }
+  const location = noteCoverPath(settingsDir, input.episodePath);
+  const fileName = `${NOTE_COVER_DIR}/${noteCoverFileName(input.episodePath)}`;
+  const imagesBytes = input.images.reduce((sum, image) => sum + noteImageBytesOf(image.data.length), 0);
+
+  let size: number;
+  try {
+    const stat = await vscode.workspace.fs.stat(paths.toUri(location));
+    if (stat.type & vscode.FileType.Directory) return {};
+    size = stat.size;
+  } catch {
+    return {};
+  }
+  // 読む前に大きさを見る（10MB を超えるファイルを読み込んで捨てない）
+  const helperBytes = noteImageBytesOf(4 * Math.ceil(size / 3));
+  if (helperBytes > NOTE_COVER_MAX_BYTES) return { notice: noteCoverSkipNotice(fileName, "tooLarge") };
+  if (imagesBytes + helperBytes > POSTING_ENVELOPE_IMAGE_LIMITS.bytesTotal) {
+    return { notice: noteCoverSkipNotice(fileName, "totalTooLarge") };
+  }
+  let bytes: Uint8Array;
+  try {
+    bytes = await vscode.workspace.fs.readFile(paths.toUri(location));
+  } catch (error) {
+    input.onReadError?.(location, error);
+    return {};
+  }
+  const mime = sniffNoteCoverMime(bytes);
+  if (!mime) return { notice: noteCoverSkipNotice(fileName, "format") };
+  const cover: PostingEnvelopeCover = { mime, data: bytesToBase64(bytes) };
+  // 読んだ中身で数え直す（大きさを見てから読むまでに書き換わることがある）
+  const problem = postingCoverProblem(cover, imagesBytes);
+  if (problem === "too-large") return { notice: noteCoverSkipNotice(fileName, "tooLarge") };
+  if (problem === "total-too-large") return { notice: noteCoverSkipNotice(fileName, "totalTooLarge") };
+  if (problem) return { notice: noteCoverSkipNotice(fileName, "format") };
+  return { cover };
+}

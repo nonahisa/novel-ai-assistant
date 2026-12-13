@@ -120,9 +120,15 @@ describe("note の面の画面", () => {
     // Shift+Enter をどの行でも止めるのは noteKeyRoute（core/noteLines.ts）の決まり
     expect(NOTE_SURFACE_SOURCE).toContain("noteKeyRoute(event.key");
     expect(NOTE_SURFACE_SOURCE).not.toMatch(/event\.shiftKey && key !== "Enter"/);
-    // 組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す
-    const passes = (NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE).match(/noteImageShown\s*\)/g) ?? [];
-    expect(passes.length).toBe(3);
+    /*
+      組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す。組み立てと組み直しは
+      題の行の印を付ける noteInfosWithTitle を通す（そこで1回渡す）
+    */
+    const all = NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE;
+    const passes = all.match(/noteImageShown\s*\)/g) ?? [];
+    expect(passes.length).toBe(2);
+    expect(all).toContain("noteLineInfos(lines, memo, noteImageShown)");
+    expect(all.match(/= noteInfosWithTitle\(lines, memo(?:Classes)?\)/g) ?? []).toHaveLength(2);
   });
 
   test("書く面には要素を足さない（画像・目次・カードは［貼り付け後］の面だけ）", () => {

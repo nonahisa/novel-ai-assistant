@@ -46,6 +46,7 @@ import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
 import { WorkFolderWatchers } from "./features/workFolderWatch";
 import { followManuscriptEdit } from "./features/manuscriptEditFollow";
 import { sharedFolderWatchHub } from "./features/folderWatchHub";
+import { askNoteCoverDesign } from "./features/noteCoverAi";
 import { setStreamingSettingReader } from "./ai/ollamaStream";
 import { findLatestEpisode } from "./core/latestEpisode";
 import {
@@ -2821,6 +2822,13 @@ export async function activate(
       const node = await manuscriptNodeFor(command, filePath);
       if (node === STOP_MANUSCRIPT_COMMAND) return;
       await vscode.commands.executeCommand(command, node);
+    },
+    // 原稿（note）の扉絵の窓の［AI 配色］（設計書6.122。P-56）。登録簿はここにしか無い。
+    // 送るのは題と雰囲気の語だけ（題は原稿エディターの側が原稿から決めたもの）
+    askNoteCoverDesign: async (filePath, input) => {
+      const work = workOfPath(registry, filePath);
+      if (!work) return { kind: "cancelled" };
+      return askNoteCoverDesign(aiRegistry, work, input);
     },
     // ［出力］→［投稿］の品書き（作者の決定 2026-11-08）。**作品一覧の右クリックと同じ命令**を、
     // 押した原稿の作品・話で呼ぶ（節点の作り方は［校正］と同じ `manuscriptNodeFor`）

@@ -230,6 +230,16 @@ export function episodeReadableRanges(rawText: string): TextRange[] | null {
 }
 
 /**
+ * 本文の欄（【本文】）の中身の最初の行（0始まり。LF でも CRLF でも同じ行を数える）。
+ * 頭書きの無い原稿は 0（全体が本文）。原稿（note）の題の欄が「本文の頭」を見るのに使う
+ * （設計書6.69「書く面の題と扉絵の場所」）。欄の見つけ方は `parseEpisodeMetadata` と同じ `locateBlocks`
+ */
+export function episodeBodyFirstLine(rawText: string): number {
+  const located = locateBlocks(rawText.replace(/\r\n?/g, "\n").split("\n"));
+  return located ? located.bodyBlock.firstLine : 0;
+}
+
+/**
  * 冒頭の欄の題（【タイトル】【エピソードタイトル】）の中身の位置（原稿エディターの取り込みで
  * 題を差し替える。2026-11-08 作者の答え「題として扱うか訊く」。設計書6.25.13）。
  *

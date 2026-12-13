@@ -3,6 +3,7 @@ import {
   answerNoteFormat,
   isNoteSurfaceMessage,
   type NoteFormatIncoming,
+  type NoteTitleIncoming,
 } from "../../../src/features/noteSurfaceHost";
 
 /**
@@ -37,5 +38,42 @@ describe("記法の頼み", () => {
     expect(isNoteSurfaceMessage({ type: "noteFormat" })).toBe(true);
     expect(isNoteSurfaceMessage({ type: "scriptSwitch" })).toBe(false);
     expect(isNoteSurfaceMessage(null)).toBe(false);
+  });
+});
+
+/** 題の欄の頼み（設計書6.69「書く面の題と扉絵の場所」）。答えは記法と同じ noteFormatted で返す */
+describe("題の欄の頼み", () => {
+  function ask(message: Partial<NoteTitleIncoming> & Record<string, unknown>) {
+    const posted: Array<Record<string, unknown>> = [];
+    const logs: string[] = [];
+    answerNoteFormat(
+      { type: "noteTitle", seq: 2, text: "本文", title: "雨の日", ...message } as NoteTitleIncoming,
+      (reply) => posted.push(reply),
+      (text) => logs.push(text)
+    );
+    return { posted, logs };
+  }
+
+  test("本文の頭へ「# 題」の行を足した本文と、題の字の終わりを返す", () => {
+    expect(ask({}).posted).toEqual([{ type: "noteFormatted", seq: 2, text: "# 雨の日\n本文", start: 5, end: 5 }]);
+  });
+
+  test("題が空なら本文を返さず、理由だけ返す（画面は何も当てない）", () => {
+    const { posted } = ask({ title: "  " });
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).not.toHaveProperty("text");
+    expect(posted[0].note).toContain("題を入れられませんでした");
+  });
+
+  test("形の合わない頼みには答えず、記録だけ残す", () => {
+    for (const bad of [{ seq: -1 }, { text: 3 }, { title: 5 }, { title: "あ".repeat(2_001) }]) {
+      const result = ask(bad as Record<string, unknown>);
+      expect(result.posted).toEqual([]);
+      expect(result.logs).toHaveLength(1);
+    }
+  });
+
+  test("用件の見分けに入る", () => {
+    expect(isNoteSurfaceMessage({ type: "noteTitle" })).toBe(true);
   });
 });
