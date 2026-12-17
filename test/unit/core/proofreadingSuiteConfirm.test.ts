@@ -66,7 +66,7 @@ describe("まとめ実行の確認（1回だけ）", () => {
     expect(built?.message).toBe("試しの作品 の校正をまとめて実行します。");
     // 選んだ機能の名前を、走る順のまま並べる
     expect(built?.detail).toContain(
-      "走らせるもの（この順）：表記ゆれ・誤字脱字・推敲・矛盾"
+      "実行するもの（この順）：表記ゆれ・誤字脱字・推敲・矛盾"
     );
     expect(built?.detail).toContain("本文 41,000字 / 12チャンク");
     expect(built?.detail).toContain("使うAI：Gemini");
@@ -100,7 +100,7 @@ describe("まとめ実行の確認（1回だけ）", () => {
     // **確認そのものは出す**——押した覚えのないまま走り始めるのが最も困る
     const built = buildSuiteConfirm({ ...paid, estimate: undefined });
 
-    expect(built?.detail).toContain("走らせるもの（この順）：");
+    expect(built?.detail).toContain("実行するもの（この順）：");
     expect(built?.detail).not.toContain("チャンク");
   });
 
@@ -129,7 +129,7 @@ describe("まとめ実行の確認（1回だけ）", () => {
     });
 
     expect(built?.detail).toContain(
-      "走らせるもの（この順）：表記ゆれ・誤字脱字・推敲・プロット逸脱・矛盾"
+      "実行するもの（この順）：表記ゆれ・誤字脱字・推敲・プロット逸脱・矛盾"
     );
     // 「選んだ4機能」と裸で書かない。5つ並べたうちの4つだと分かる形にする
     expect(built?.detail).toContain("選んだ5件のうち、AIを使う4機能が");

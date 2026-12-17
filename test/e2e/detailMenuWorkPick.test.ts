@@ -218,7 +218,7 @@ async function chatTarget(frame: Frame): Promise<string> {
  * 会話に出る1行（`features/actionSpotlight.ts` の `describeAlignedWork`）。features は vscode を読むので
  * テストからは呼べず、文をここへ写す（文を直したらここも直す）
  */
-const DETAIL_NOTE = `詳細メニューの項目は、相談の作品「${OTHER_TITLE}」で走ります。`;
+const DETAIL_NOTE = `詳細メニューの項目は、相談の作品「${OTHER_TITLE}」で実行します。`;
 
 test("作品一覧で作品Aを選んだまま、相談の作品（作品B）で答えが詳細メニューだけの「人物相関図」を光らせると、会話に「詳細メニューの項目は、相談の作品「作品B」で走ります。」が出て、光った行を押すと作品を訊かずに作品Bで開き、もう一度押すと作品を訊かれる", async () => {
   await withVsCode(

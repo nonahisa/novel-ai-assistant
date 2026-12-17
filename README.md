@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.22.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.22.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -316,7 +316,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 
 ### AIを設定する
 
-サイドバー右上の歯車、コマンドパレット（`Ctrl+Shift+P`、Mac は `Cmd+Shift+P`）の「統合小説執筆環境: AI設定」、または「環境設定 → AI → AI設定」から開きます。使うAIを選ぶと接続テストが走り、モデルの一覧から選べます。
+サイドバー右上の歯車、コマンドパレット（`Ctrl+Shift+P`、Mac は `Cmd+Shift+P`）の「統合小説執筆環境: AI設定」、または「環境設定 → AI → AI設定」から開きます。使うAIを選ぶと接続テストを実行し、モデルの一覧から選べます。
 
 | AI | 費用 | APIキーの発行元 |
 |---|---|---|

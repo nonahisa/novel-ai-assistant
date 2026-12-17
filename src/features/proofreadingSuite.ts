@@ -254,7 +254,7 @@ async function runSuite(
       title: episodeName
         ? `この話を校正：${episodeName}`
         : `校正をまとめて実行：${work.title}`,
-      placeHolder: "走らせるものを選んでください（上から順に実行します）",
+      placeHolder: "実行するものを選んでください（上から順に実行します）",
     });
     // Esc（取りやめ）。**控えも書き換えない**——選び直しの途中で閉じただけ
     if (!picked) return;
@@ -266,7 +266,7 @@ async function runSuite(
     if (checks.length === 0) {
       // 黙って終わると、押したのに何も起きなかったように見える
       void vscode.window.showInformationMessage(
-        "走らせるものが1つも選ばれていないので、何もしませんでした。"
+        "実行するものが1つも選ばれていないので、何もしませんでした。"
       );
       return;
     }
@@ -359,7 +359,7 @@ async function runSuite(
       detail:
         confirm?.detail ??
         (runnable.length > 0
-          ? `走らせるもの（この順）：${runnable.map((check) => check.label).join("・")}`
+          ? `実行するもの（この順）：${runnable.map((check) => check.label).join("・")}`
           : ""),
       canRunRest: runnable.length > 0,
     });

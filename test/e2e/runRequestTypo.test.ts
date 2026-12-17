@@ -63,7 +63,7 @@ const EPISODE = "001_はじまり.txt";
 /** 2行目に「け」の重なり（偽の AI が指摘する所。本文に実在するので検算を通る） */
 const TEXT = "　朝の駅は静かだった。\n　改札を抜けけて、白い息を吐いた。\n";
 /** 製品の確認の一文（`core/runRequest.ts` の `describeRunConfirm` の message） */
-const CONFIRM_HEAD = `外部AI（${CLIENT}）からの依頼です。あなたのAIで「誤字脱字の検知」を走らせますか？`;
+const CONFIRM_HEAD = `外部AI（${CLIENT}）からの依頼です。あなたのAIで「誤字脱字の検知」を実行しますか？`;
 
 /** 「Developer: Open URL」のキー（URI をテスト用の VS Code の中で開く。製品のキーとも重ならない組） */
 const OPEN_URL_KEY = "ctrl+alt+shift+q";
@@ -255,7 +255,7 @@ test("外部AIの誤字脱字の依頼は、確認に作品・対象・手元の
         expect(confirm, "手元のAIなのに料金の断りが出た").not.toContain("トークンを消費し");
         expect(fake.requests.length - from, `確認の前に AI が呼ばれました（${describeFakeRequests(fake.requests, from)}）`).toBe(0);
 
-        await pressDialogButton(page, "走らせる");
+        await pressDialogButton(page, "実行");
         await waitState(session, id, "running", "［走らせる］のあと running になる");
         // 走っている間（偽の AI が止めている間）に、ステータスバーへ進み具合が出る
         let progress = "";

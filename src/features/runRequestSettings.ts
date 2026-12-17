@@ -132,7 +132,7 @@ export async function runSettingsExtraction(
     return {
       ok: false,
       reason:
-        "抽出の貯め場所（.aiwriter/cache/external-extract.json）の形が違うため、走らせませんでした。",
+        "抽出の貯め場所（.aiwriter/cache/external-extract.json）の形が違うため、実行しませんでした。",
       nextAction: "中身を確かめるか、要らなければ消してから頼み直してください",
     };
   }

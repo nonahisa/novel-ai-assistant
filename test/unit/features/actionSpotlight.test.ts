@@ -521,7 +521,7 @@ describe("相談から光らせた詳細メニューの項目も相談の作品�
     const { spotlight } = setup();
     const result = await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
     expect(describeAlignedWork(result)).toBe(
-      "詳細メニューの項目は、相談の作品「教科書チート」で走ります。"
+      "詳細メニューの項目は、相談の作品「教科書チート」で実行します。"
     );
     expect(describeSpotlight(result)).toContain("詳細メニューで光らせました。");
   });

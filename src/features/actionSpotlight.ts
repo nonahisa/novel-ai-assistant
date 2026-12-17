@@ -352,7 +352,7 @@ export function describeAlignedWork(result: SpotlightResult): string | undefined
     // 詳細メニューは作品一覧の選択を動かしていないので「合わせました」とは言わない。
     // 押した先がどの作品になるかを伝える（作者の判断、2026-11-01）
     result.detailWork
-      ? `詳細メニューの項目は、相談の作品「${result.detailWork.title}」で走ります。`
+      ? `詳細メニューの項目は、相談の作品「${result.detailWork.title}」で実行します。`
       : undefined,
   ].filter((line): line is string => line !== undefined);
   return lines.length > 0 ? lines.join("") : undefined;

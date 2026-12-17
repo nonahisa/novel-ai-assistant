@@ -171,23 +171,23 @@ function summary(): string {
 }
 
 describe("始める前に、鍵が使えないと分かったとき", () => {
-  test("確認の窓に「走りません」と出し、［使える分だけ走らせる］なら鍵の要る機能を走らせない", async () => {
+  test("確認の窓に「走りません」と出し、［使える分だけ実行］なら鍵の要る機能を走らせない", async () => {
     selection = ["notation", "typos", "proofread"];
     remaining = { 誤字脱字: 3, 推敲: 1 };
     const ai = fakeAi([
       { id: "typos", reason: "keyRejected", aiName: "Claude" },
       { id: "proofread", reason: "keyRejected", aiName: "Claude" },
     ]);
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
 
     await run(ai);
 
     expect(confirmed).toHaveLength(1);
-    expect(confirmed[0]).toContain("誤字脱字・推敲は Claude の鍵が使えないので走りません。");
-    expect(confirmButtons[0]).toEqual(["鍵を直す", "使える分だけ走らせる", "やめる"]);
+    expect(confirmed[0]).toContain("誤字脱字・推敲は Claude の鍵が使えないので実行しません。");
+    expect(confirmButtons[0]).toEqual(["鍵を直す", "使える分だけ実行", "やめる"]);
     expect(calls).toEqual(["novelai.checkNotation"]);
     // 前の実行の残り（誤字脱字3件）を今回の結果として並べない
-    expect(summary()).toContain("誤字脱字・推敲は走りませんでした（Claude の鍵が使えないため）");
+    expect(summary()).toContain("誤字脱字・推敲は実行しませんでした（Claude の鍵が使えないため）");
     expect(summary()).not.toContain("誤字脱字3件");
   });
 
@@ -213,7 +213,7 @@ describe("始める前に、鍵が使えないと分かったとき", () => {
     expect(calls).toEqual(["novelai.checkTypos", "novelai.checkProofread"]);
   });
 
-  test("鍵の要る機能しか選んでいなければ［使える分だけ走らせる］は出さない", async () => {
+  test("鍵の要る機能しか選んでいなければ［使える分だけ実行］は出さない", async () => {
     selection = ["typos"];
     confirmAnswers = ["やめる"];
 
@@ -233,8 +233,8 @@ describe("始める前に、鍵が使えないと分かったとき", () => {
       ])
     );
 
-    expect(confirmed[0]).toContain("誤字脱字は Ollama に届かないので走りません。");
-    expect(confirmed[0]).toContain("矛盾は使う AI が設定されていないので走りません。");
+    expect(confirmed[0]).toContain("誤字脱字は Ollama に届かないので実行しません。");
+    expect(confirmed[0]).toContain("矛盾は使う AI が設定されていないので実行しません。");
   });
 });
 
@@ -286,7 +286,7 @@ describe("段の入口の関所で、鍵が使えないと分かったとき（1
 
     expect(warned.filter((message) => message.includes("鍵が使えません"))).toEqual([]);
     expect(calls).toEqual(["novelai.checkTypos", "novelai.checkProofread"]);
-    expect(summary()).toContain("誤字脱字は走りませんでした（Claude の鍵が使えないため）");
+    expect(summary()).toContain("誤字脱字は実行しませんでした（Claude の鍵が使えないため）");
     expect(summary()).not.toContain("誤字脱字5件");
     expect(summary()).toContain("推敲2件");
   });
@@ -337,10 +337,10 @@ describe("送ってから鍵を断られたとき", () => {
 });
 
 describe("走らなかった分の走らせ直し", () => {
-  test("まとめに［鍵を直して、走らなかった分だけ走らせる］を出し、押すと直して走らなかった分だけ走らせ直す", async () => {
+  test("まとめに［鍵を直して、実行しなかった分だけ実行］を出し、押すと直して走らなかった分だけ走らせ直す", async () => {
     selection = ["notation", "typos"];
     const ai = fakeAi([{ id: "typos", reason: "keyRejected", aiName: "Claude" }]);
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     const reran: (readonly string[])[] = [];
     let pick: ((value: unknown) => void) | undefined;
     const buttons: string[][] = [];
@@ -352,8 +352,8 @@ describe("走らなかった分の走らせ直し", () => {
 
     await run(ai, { rerun: async (ids) => void reran.push(ids) });
 
-    expect(buttons[0]).toEqual(["鍵を直して、走らなかった分だけ走らせる"]);
-    pick?.("鍵を直して、走らなかった分だけ走らせる");
+    expect(buttons[0]).toEqual(["鍵を直して、実行しなかった分だけ実行"]);
+    pick?.("鍵を直して、実行しなかった分だけ実行");
     await vi.waitFor(() => expect(reran).toEqual([["typos"]]));
     expect(ai.fixed).toEqual(["keyRejected"]);
   });
@@ -364,14 +364,14 @@ describe("走らなかった分の走らせ直し", () => {
 
     await run(fakeAi([]), { retryIds: ["typos"] });
 
-    expect(confirmed[0]).toContain("さっき走らなかった誤字脱字を走らせますか。");
+    expect(confirmed[0]).toContain("さっき実行しなかった誤字脱字を実行しますか。");
     expect(confirmed[0]).toContain("本文 41,000字");
     expect(calls).toEqual(["novelai.checkTypos"]);
   });
 
   test("鍵を登録し直したら一度だけ訊く。まだ使えなければ訊かずに覚えておく", async () => {
     selection = ["notation", "typos"];
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     const ai = fakeAi([{ id: "typos", reason: "keyRejected", aiName: "Claude" }]);
     await run(ai);
 
@@ -431,7 +431,7 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
     expect(confirmButtons[0]).toEqual([
       "Ollamaを起動",
       "再試行",
-      "使える分だけ走らせる",
+      "使える分だけ実行",
       "やめる",
     ]);
     expect(ai.started).toBe(1);
@@ -448,7 +448,7 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
       ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], { canStart: false })
     );
 
-    expect(confirmButtons[0]).toEqual(["再試行", "使える分だけ走らせる", "やめる"]);
+    expect(confirmButtons[0]).toEqual(["再試行", "使える分だけ実行", "やめる"]);
   });
 
   test("終わりのまとめにも［Ollamaを起動］を添え、押すと起こしてから走らなかった分だけ走らせる", async () => {
@@ -456,7 +456,7 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
     const ai = ollamaAi([{ id: "typos", reason: "unreachable", aiName: "Ollama" }], {
       canStart: true,
     });
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     const reran: (readonly string[])[] = [];
     let pick: ((value: unknown) => void) | undefined;
     const buttons: string[][] = [];
@@ -468,7 +468,7 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
 
     await run(ai, { rerun: async (ids) => void reran.push(ids) });
 
-    expect(buttons[0]).toEqual(["Ollamaを起動", "走らなかった分だけ走らせる"]);
+    expect(buttons[0]).toEqual(["Ollamaを起動", "実行しなかった分だけ実行"]);
     pick?.("Ollamaを起動");
     await vi.waitFor(() => expect(reran).toEqual([["typos"]]));
     expect(ai.started).toBe(1);
@@ -476,7 +476,7 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
 
   test("起こせない（ブラウザ版）なら、まとめのボタンは今までどおり1つ", async () => {
     selection = ["notation", "typos"];
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     const buttons: string[][] = [];
     stub.showWarningMessage = async (message: string, ...rest: unknown[]) => {
       warned.push(message);
@@ -489,6 +489,6 @@ describe("Ollama に届かないときの［Ollamaを起動］", () => {
       { rerun: async () => undefined }
     );
 
-    expect(buttons[0]).toEqual(["走らなかった分だけ走らせる"]);
+    expect(buttons[0]).toEqual(["実行しなかった分だけ実行"]);
   });
 });

@@ -1016,7 +1016,7 @@ async function runCase(
  * **AIは作り物で閉じる**（ほかの統合テストと同じ。2026-09-26）。以前は手元の
  * Ollama に薦めるモデルがあると本物へ送っていたため、測定の担当が共通の札で
  * Ollama を1つずつ使っている最中に札の外でモデルが載り、時間の数字を汚した。
- * **Ollama の有無で、この試験の通り方を変えない。** 作者が「走らせる」を押した
+ * **Ollama の有無で、この試験の通り方を変えない。** 作者が「実行」を押した
  * 道も毎回通す（製品の誤字脱字検知を作り物のAIで回し、結果を `run.result` で読む）。
  * 本物のAIでの誤字脱字の出来は `npm run test:ollama`（`test/live/typoAcrossWorks.test.ts`）
  * の側で測る。
@@ -1173,8 +1173,8 @@ async function checkRunRequestRoundTrip(): Promise<void> {
     // 断った回までは、AIへ1回も送っていない
     assert.equal(sent.length, 0, "作者が断ったのにAIへ送りました");
 
-    // ── 3. 作者が「走らせる」を押し、結果を読む
-    answer = "走らせる";
+    // ── 3. 作者が「実行」を押し、結果を読む
+    answer = "実行";
     const third = await runRequest({ folder: workFolder, feature: "typo" }, mcpDeps);
     const read = runResult({ folder: workFolder, requestId: third.requestId }, mcpDeps);
     assert.equal(read.status, "done", `走り終えていません: ${JSON.stringify(read)}`);

@@ -192,7 +192,7 @@ describe("選び方", () => {
     expect(calls).toEqual([]);
     expect(saved).toBeUndefined();
     expect(announced).toEqual([
-      "走らせるものが1つも選ばれていないので、何もしませんでした。",
+      "実行するものが1つも選ばれていないので、何もしませんでした。",
     ]);
   });
 });
@@ -219,7 +219,7 @@ describe("有料の確認は、最初に1回だけ", () => {
     expect(confirmed).toHaveLength(1);
     expect(confirmed[0]).toContain("試しの作品 の校正をまとめて実行します。");
     expect(confirmed[0]).toContain(
-      "走らせるもの（この順）：表記ゆれ・誤字脱字・推敲"
+      "実行するもの（この順）：表記ゆれ・誤字脱字・推敲"
     );
     // AIを使うのは誤字脱字と推敲の2つ（表記ゆれは機械判定）。
     // **並べた名前の数（3つ）と食い違わせない**（作者の指摘、2026-09-06）

@@ -177,7 +177,7 @@ async function runFinish(work: WorkEntry, deps: FinishNewWorkDeps): Promise<void
   if (stepsToRun(plan).length === 0) {
     // 走らせる段が1つも無い（すべて既にある）。黙って終わらない
     void vscode.window.showInformationMessage(
-      `${work.title} は、走らせる段がありませんでした（必要なものはすべて揃っています）。`
+      `${work.title} は、実行する段がありませんでした（必要なものはすべて揃っています）。`
     );
     return;
   }

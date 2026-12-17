@@ -611,7 +611,7 @@ export function buildSuiteConfirm(
   if (n === 0) return undefined;
 
   const estimate = input.estimate;
-  const lines: string[] = [`走らせるもの（この順）：${labels.join("・")}`];
+  const lines: string[] = [`実行するもの（この順）：${labels.join("・")}`];
 
   if (estimate) {
     lines.push(
@@ -672,7 +672,7 @@ export function buildSuiteConfirm(
   // 確認を待って画面の前を離れられない
   lines.push(
     "このあと機能ごとの確認は出しません。 本文は書き換えません。" +
-      "途中で中止すると、残りは走りません。"
+      "途中で中止すると、残りは実行しません。"
   );
 
   return {
@@ -827,7 +827,7 @@ export function describeAiBlockedBeforeRun(
     .map(
       ({ labels, first }) =>
         `${labels.join("・")}は${first.reason === "unset" ? "" : " "}` +
-        `${aiBlockPhrase(first.reason, first.aiName)}ので走りません。`
+        `${aiBlockPhrase(first.reason, first.aiName)}ので実行しません。`
     )
     .join("\n");
 }
@@ -853,15 +853,15 @@ export const AI_BLOCK_FIX_BUTTONS: Readonly<Record<AiGrayReason, string>> = {
 };
 
 /** 始める前の確認の窓の、走らせられる分だけ走らせるボタン */
-export const AI_BLOCK_RUN_REST_BUTTON = "使える分だけ走らせる";
+export const AI_BLOCK_RUN_REST_BUTTON = "使える分だけ実行";
 /** 始める前の確認の窓の、やめるボタン */
 export const AI_BLOCK_CANCEL_BUTTON = "やめる";
 
 /** 終わりのまとめの、走らなかった分を走らせ直すボタン（理由ごとに1つ） */
 export const AI_NOT_RUN_RETRY_BUTTONS: Readonly<Record<AiGrayReason, string>> = {
-  keyRejected: "鍵を直して、走らなかった分だけ走らせる",
-  unset: "AIを設定して、走らなかった分だけ走らせる",
-  unreachable: "走らなかった分だけ走らせる",
+  keyRejected: "鍵を直して、実行しなかった分だけ実行",
+  unset: "AIを設定して、実行しなかった分だけ実行",
+  unreachable: "実行しなかった分だけ実行",
 };
 
 /**
@@ -873,7 +873,7 @@ export function describeSuiteRetryQuestion(
   episodeName?: string
 ): string {
   const where = episodeName ? `「${episodeName}」の` : "";
-  return `さっき走らなかった${where}${labels.join("・")}を走らせますか。`;
+  return `さっき実行しなかった${where}${labels.join("・")}を実行しますか。`;
 }
 
 /**
@@ -893,9 +893,9 @@ export function describeAiNotRunResult(
   if (item.count !== undefined) {
     return item.count > 0
       ? `途中で止まりました${why}。ここまでの指摘 ${item.count}件`
-      : `走りませんでした${why}`;
+      : `実行しませんでした${why}`;
   }
-  return `${item.during ? "途中で止まりました" : "走りませんでした"}${why}`;
+  return `${item.during ? "途中で止まりました" : "実行しませんでした"}${why}`;
 }
 
 /**

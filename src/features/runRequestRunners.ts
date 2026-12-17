@@ -248,10 +248,10 @@ export function createRunRequestDeps(
     },
     measure: (work, file, def) =>
       def?.feature === "opening" ? measureOpening(work) : measureTarget(work, file),
-    confirm: async (message, detail, button = "走らせる", more = []) => {
+    confirm: async (message, detail, button = "実行", more = []) => {
       /*
         **［詳しく］は2枚目の窓で開く**（設計書7.1.1）。モーダルの説明は畳めない
-        ので、詳しい行を足した窓で訊き直す。先頭のボタンは「走らせる」のまま
+        ので、詳しい行を足した窓で訊き直す。先頭のボタンは「実行」のまま
         （統合テストと E2E がこの並びで押す）
       */
       const moreLabel = "詳しく";
@@ -712,17 +712,17 @@ async function runFeature(
       return runSettingsExtraction(work, registry, filePaths);
     case "testAI":
       // AI接続確認も受け口が別の道（`handleTestAiRequest`）へ分ける
-      return { ok: false, reason: "AI接続確認はこの口では走らせません。" };
+      return { ok: false, reason: "AI接続確認はこの口では実行しません。" };
     case "vectorIndex":
       // 索引づくりは受け口が別の道（`handleIndexRequest`）へ分けるので、ここへは来ない
-      return { ok: false, reason: "索引づくりはこの口では走らせません。" };
+      return { ok: false, reason: "索引づくりはこの口では実行しません。" };
     case "coverBake":
       // 表紙を焼くのも受け口が別の道（`handleCoverRequest`）へ分ける
-      return { ok: false, reason: "表紙を焼く依頼はこの口では走らせません。" };
+      return { ok: false, reason: "表紙を焼く依頼はこの口では実行しません。" };
     case "exportPdf":
     case "exportEpub":
       // 書き出しも受け口が別の道（`handleExportRequest`）へ分ける
-      return { ok: false, reason: "書き出しの依頼はこの口では走らせません。" };
+      return { ok: false, reason: "書き出しの依頼はこの口では実行しません。" };
   }
 }
 

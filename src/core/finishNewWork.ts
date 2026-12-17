@@ -284,7 +284,7 @@ export function buildFinishConfirm(
 
   const skipped = input.plan.filter((entry) => entry.skipReason !== undefined);
   const lines: string[] = [
-    `走らせる段（この順）：${running.map((step) => step.label).join("・")}`,
+    `実行する段（この順）：${running.map((step) => step.label).join("・")}`,
   ];
 
   if (skipped.length > 0) {
@@ -370,7 +370,7 @@ export function buildFinishConfirm(
   */
   lines.push(
     "本文は1文字も書き換えません。指摘は「提案」パネルに溜まります。" +
-      "途中で中止すると、残りは走りません。"
+      "途中で中止すると、残りは実行しません。"
   );
 
   return {
@@ -423,7 +423,7 @@ export interface FinishRunSummary {
  */
 export function describeFinishHalted(summary: FinishRunSummary): string {
   if (summary.remaining.length === 0) {
-    return "ひと通り仕上げる：走らせる段がありませんでした。";
+    return "ひと通り仕上げる：実行する段がありませんでした。";
   }
   return (
     "ひと通り仕上げる：1段も実行せずに止まりました" +

@@ -374,10 +374,10 @@ export function describeTestAiConfirm(input: RunTestAiConfirmInput): {
     "結果（繋がったか・繋がらなければ理由と次の操作）は拡張機能の保管庫に置き、頼んだ側が読みます。" +
       "原稿・設定資料・提案パネルは変わりません。",
     `期限：${formatClock(deadline)} を過ぎて押しても試しません。`,
-    "覚えのない依頼なら「走らせる」を押さずに閉じてください。",
+    "覚えのない依頼なら「実行」を押さずに閉じてください。",
   ];
   return {
-    message: `外部AI（${who}）からの依頼です。「${RUN_TEST_AI_LABEL}」を走らせますか？`,
+    message: `外部AI（${who}）からの依頼です。「${RUN_TEST_AI_LABEL}」を実行しますか？`,
     detail: lines.join("\n"),
     more: notice ? [...notice.more] : [],
   };
@@ -998,20 +998,20 @@ export function runStatusOf(
         return {
           status: "expired",
           message:
-            "作者の確認が出たまま期限（依頼から30分）が過ぎました。この依頼は走りません。" +
+            "作者の確認が出たまま期限（依頼から30分）が過ぎました。この依頼は実行しません。" +
             "作者の手が空いてから、もう一度 run.request で頼んでください。",
         };
       }
       return {
         status: "confirming",
         message:
-          "作者の VS Code に確認が出ています。作者が「走らせる」を押すまで走りません。" +
+          "作者の VS Code に確認が出ています。作者が「実行」を押すまで実行しません。" +
           "間を置いてから、もう一度 run.result で確かめてください（急かさないでください）。",
       };
     case "running":
       return {
         status: "running",
-        message: "作者のAIで走っています。終わると結果が読めます。間を置いて確かめてください。",
+        message: "作者のAIで実行中です。終わると結果が読めます。間を置いて確かめてください。",
       };
     case "done":
       if (isRunIndexFeature(ticket.feature)) {
@@ -1071,7 +1071,7 @@ export function runStatusOf(
     case "failed":
       return {
         status: "failed",
-        message: joinReason("走らせましたが失敗しました。", state),
+        message: joinReason("実行しましたが失敗しました。", state),
       };
     case "declined":
       return {
@@ -1084,7 +1084,7 @@ export function runStatusOf(
     case "refused":
       return { status: "refused", message: joinReason("拡張機能が断りました。", state) };
     case "expired":
-      return { status: "expired", message: joinReason("期限を過ぎたため走らせていません。", state) };
+      return { status: "expired", message: joinReason("期限を過ぎたため実行していません。", state) };
   }
 }
 
@@ -1147,10 +1147,10 @@ export function describeRunConfirm(input: RunConfirmInput): {
     "",
     "結果は拡張機能の保管庫（この機械の中）に置き、頼んだ側が読みます。" +
       "原稿・設定資料・提案パネルは変わりません。",
-    `期限：${formatClock(deadline)} を過ぎて押しても走りません。`,
-    "覚えのない依頼なら「走らせる」を押さずに閉じてください。",
+    `期限：${formatClock(deadline)} を過ぎて押しても実行しません。`,
+    "覚えのない依頼なら「実行」を押さずに閉じてください。",
   ];
-  const message = `外部AI（${who}）からの依頼です。あなたのAIで「${input.featureLabel}」を走らせますか？`;
+  const message = `外部AI（${who}）からの依頼です。あなたのAIで「${input.featureLabel}」を実行しますか？`;
 
   if (!(input.paid || input.verifier?.paid)) {
     const lines = [
@@ -1270,8 +1270,8 @@ export function describeIndexConfirm(input: RunIndexConfirmInput): {
     "",
     "書くのは各作品の .aiwriter/cache/vector/（Git に載らない、作り直せる控え）だけです。" +
       "原稿・設定資料・提案パネルは変わりません。",
-    `期限：${formatClock(deadline)} を過ぎて押しても走りません。`,
-    "覚えのない依頼なら「走らせる」を押さずに閉じてください。",
+    `期限：${formatClock(deadline)} を過ぎて押しても実行しません。`,
+    "覚えのない依頼なら「実行」を押さずに閉じてください。",
   ];
   return {
     message: all

@@ -88,7 +88,7 @@ function nextStep(): string {
 /** 走らせるものを、作者に読める形で */
 function describeEntry(entry: ClaudeMcpEntry): string[] {
   return [
-    `走らせるもの：${entry.command} ${entry.args.join(" ")}`,
+    `実行するもの：${entry.command} ${entry.args.join(" ")}`,
     `環境変数：${Object.entries(entry.env)
       .map(([key, value]) => `${key}=${value}`)
       .join(" ")}（VS Code 本体を Node として動かします。Node.js を入れなくても動きます）`,

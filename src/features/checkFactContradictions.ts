@@ -301,7 +301,7 @@ export async function checkFactContradictions(
     const detail = error instanceof Error ? error.message : String(error);
     log.failure("矛盾検知（事実の照合）", { 段: "意図的とした食い違いの一覧", 詳細: detail });
     void vscode.window.showErrorMessage(
-      `${detail} 矛盾検知（事実の照合）は走らせていません。ファイルを直してからやり直してください。`
+      `${detail} 矛盾検知（事実の照合）は実行していません。ファイルを直してからやり直してください。`
     );
     return undefined;
   }

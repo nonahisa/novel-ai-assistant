@@ -334,7 +334,7 @@ test("外部AIからの全作品の索引づくりは、確認に作品・手元
         expect(confirm).toContain(`手元の Ollama（${EMBED_MODEL}）`);
         expect(confirm).toContain("料金：無料");
         expect(confirm).toContain(`回さない作品：${DENIED_TITLE}（許可が無い）`);
-        await pressDialogButton(page, "走らせる");
+        await pressDialogButton(page, "実行");
 
         /* ── 64：長い作品の途中で、ステータスバーの［中止］を押す ── */
         await Promise.race([
@@ -401,7 +401,7 @@ test("外部AIからの全作品の索引づくりは、確認に作品・手元
         /* ── 64 の続き：もう一度頼むと、止めた作品は続きから（reused が増える） ── */
         const secondId = await sendIndexRequest(session);
         await waitForIndexConfirm(session);
-        await pressDialogButton(page, "走らせる");
+        await pressDialogButton(page, "実行");
         const secondRows = await waitForIndexRows(session, secondId, fake);
         const resumed = rowOf(secondRows, LONG_TITLE);
         expect(resumed.status, JSON.stringify(secondRows)).toBe("done");
