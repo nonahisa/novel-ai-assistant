@@ -61,9 +61,11 @@ describe("askNewWork", () => {
   });
 
   test("名前を打って Enter で、名前（前後の空白を落とす）と選んだ種類を返す", async () => {
-    const result = askNewWork({ note: "n", existingNames: [] });
+    const time = clock();
+    const result = askNewWork({ note: "n", existingNames: [], now: time.now });
     const picker = lastQuickPick!;
     picker.typeValue("  雨の駅 ");
+    time.advance(1_000);
     picker.accept(rowOf("script"));
     expect(await result).toEqual({ title: "雨の駅", kind: "script" });
     expect(picker.disposed).toBe(true);
@@ -105,8 +107,10 @@ describe("askNewWork", () => {
   });
 
   test("「取りやめる」と Esc（窓が閉じる）は undefined", async () => {
-    const first = askNewWork({ note: "n", existingNames: [] });
+    const time = clock();
+    const first = askNewWork({ note: "n", existingNames: [], now: time.now });
     lastQuickPick!.typeValue("雨の駅");
+    time.advance(1_000);
     lastQuickPick!.accept((lastQuickPick!.items as Row[]).find((row) => row.__cancel === true)!);
     expect(await first).toBeUndefined();
 
@@ -173,6 +177,39 @@ describe("askNewWork", () => {
       expect((picker.activeItems[0] as Row).workKind).toBe("essay");
       picker.accept(rowOf("essay"));
       expect(await result).toEqual({ title: "雨の駅", kind: "essay" });
+    });
+
+    test("打った直後の Enter は、VS Code が上げた行でなく作者が選んでいた種類で決める", async () => {
+      const time = clock();
+      const result = askNewWork({ note: "n", existingNames: [], now: time.now });
+      const picker = lastQuickPick!;
+      picker.moveActive(rowOf("script"));
+      time.advance(2_000);
+      picker.typeValue("エッセイ");
+      time.advance(10);
+      // 選び位置を戻す便が届く前に、VS Code が名前に当たった行で決めた
+      picker.accept(rowOf("essay"));
+      expect(await result).toEqual({ title: "エッセイ", kind: "script" });
+    });
+
+    test("打った直後の Enter が「取りやめる」に当たっても、取りやめにしない", async () => {
+      const time = clock();
+      const result = askNewWork({ note: "n", existingNames: [], now: time.now });
+      const picker = lastQuickPick!;
+      picker.typeValue("取りやめ");
+      time.advance(10);
+      picker.accept((picker.items as Row[]).find((row) => row.__cancel === true)!);
+      expect(await result).toEqual({ title: "取りやめ", kind: "novel" });
+    });
+
+    test("打ってから間を置いて「取りやめる」を押せば取りやめ", async () => {
+      const time = clock();
+      const result = askNewWork({ note: "n", existingNames: [], now: time.now });
+      const picker = lastQuickPick!;
+      picker.typeValue("雨の駅");
+      time.advance(1_000);
+      picker.accept((picker.items as Row[]).find((row) => row.__cancel === true)!);
+      expect(await result).toBeUndefined();
     });
 
     test("何も選んでいなければ、打っても先頭の「小説」のまま", () => {

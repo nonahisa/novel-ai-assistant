@@ -124,9 +124,15 @@ async function openNewWorkDialog(session: E2ESession): Promise<void> {
   });
 }
 
-/** 書庫の中のフォルダーの名前（`.git` を除く） */
+/**
+ * 書庫の中のフォルダーの名前（`.git` を除く）。**フォルダーだけを数える**——作品を作る話の外で
+ * 製品や git が書庫の直下にファイルを置いても、見たいこと（作品フォルダーが増えたか）を取り違えない
+ */
 async function libraryEntries(session: E2ESession): Promise<string[]> {
-  return (await readdir(libraryOf(session))).filter((name) => name !== ".git").sort();
+  return (await readdir(libraryOf(session), { withFileTypes: true }))
+    .filter((entry) => entry.isDirectory() && entry.name !== ".git")
+    .map((entry) => entry.name)
+    .sort();
 }
 
 /** 作品の設定ファイル（`.aiwriter/config.json`）ができるまで待って読む */
@@ -194,6 +200,7 @@ test("書庫の行を右クリック →［新規作品］で、名前と種類�
       const config = await readCreatedConfig(session, title);
       expect(config.kind, "選んだ種類（台本）が設定ファイルに無い").toBe("script");
       expect(config.workTitle).toBe(title);
+      // 押した書庫の直下に1つ増える（ほかの作品のフォルダーは消えない）
       expect(await libraryEntries(session)).toEqual([...before, title].sort());
       // 形式は「いまは決めない」——プロット（設定/plot.md）は作らない
       expect(existsSync(path.join(libraryOf(session), title, "設定", "plot.md")), "訊いていない形式のプロットができた").toBe(false);

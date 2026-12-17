@@ -133,8 +133,16 @@ export async function askNewWork(options: AskNewWorkOptions): Promise<NewWorkAns
           });
 
           quickPick.onDidAccept(() => {
-            // **画面で選ばれて見えている行**で決める（作者が見たとおりに作る）
-            const picked = quickPick.selectedItems[0] ?? quickPick.activeItems[0] ?? chosen();
+            /*
+              **画面で選ばれて見えている行**で決める（作者が見たとおりに作る）。ただし字を
+              打った直後の Enter は、選び位置を戻す便が VS Code に届く前に来ることがある
+              （VS Code が先頭へ上げた行で決まり、名前が「取りやめる」に当たれば黙って閉じる）。
+              その間合いの中は、作者が選んでいた種類で決める
+            */
+            const typedJustNow = now() - lastValueAt <= RESET_WINDOW_MS;
+            const picked = typedJustNow
+              ? chosen()
+              : (quickPick.selectedItems[0] ?? quickPick.activeItems[0] ?? chosen());
             if (isCancelItem(picked)) {
               finish(undefined);
               return;
