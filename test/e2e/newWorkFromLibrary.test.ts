@@ -250,7 +250,20 @@ test("矢印で種類を選んでから名前を打ち足しても選んだ種�
       const first = await readCreatedConfig(session, "港町の朝");
       expect(first.kind, "名前を打ち足したら、選んだ「台本」から外れた").toBe("script");
       await firstEpisodeOf(session, "港町の朝");
+      /*
+        作った直後は作品一覧が丸ごと描き直される（並びが変わるため。設計書6.97.8）。その最中に
+        書庫の行を右クリックすると、品書きが出ても押せずに消える（2026-12-18、単独で2回この形で落ちた）。
+        新しい作品の行が一覧に出て、描き直しが落ち着いてから次の窓を開く
+      */
+      await waitUntil(
+        async () => (await treeRowLabels(page)).some((label) => label.includes("港町の朝")),
+        "作品一覧に「港町の朝」の行が出る",
+        30_000
+      );
+      await page.waitForTimeout(3_000);
       await clearNotifications(page);
+      await page.keyboard.press("Escape");
+      await showLibrary(session);
 
       // ── 2件目：種類の名前を含む作品名。矢印は押さず、先頭の「小説」のまま ──
       await openNewWorkDialog(session);
