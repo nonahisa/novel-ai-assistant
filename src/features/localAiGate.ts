@@ -427,7 +427,7 @@ class ExtensionLocalAiGate implements LocalAiGate {
    * （設計書6.76.2 の11番）。**窓を出したら true**（この回は GPU の窓を出さない）。
    *
    * 読めない相手（動いていない・断られた・Strata でないサーバーが答えた）は
-   * 「載せていない」とみなして窓を出さない。ログには毎回1行残す。
+   * 「載せていない」とみなして窓を出さない。ログには1行残す（どれも読めなかった回は同じ文を一度だけ）。
    */
   private async checkPeerLoad(
     request: LocalAiGateRequest,
@@ -436,7 +436,11 @@ class ExtensionLocalAiGate implements LocalAiGate {
   ): Promise<boolean> {
     const loads = await this.readPeerLoads(request.providerId);
     if (loads.length === 0) return false;
-    logLine(`手元のAIへ送る前の相手：${peerLoadSummary(loads)}`);
+    // **相手がどれも読めなかった（入れていない・起動していない）回は、同じ文を一度だけ書く。**
+    // Strata を入れていない作者のログに、実行のたびに「読めませんでした」が積もらないように
+    const line = `手元のAIへ送る前の相手：${peerLoadSummary(loads)}`;
+    if (loads.every((load) => load.reading.kind !== "loaded" && load.reading.kind !== "idle")) this.logOnce(line);
+    else logLine(line);
     const loaded = loadedPeers(loads);
     if (loaded.length === 0) return false;
 
