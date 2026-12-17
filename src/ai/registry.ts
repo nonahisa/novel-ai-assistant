@@ -14,10 +14,11 @@ import { VsCodeLmProvider } from "./vscodeLmProvider";
 import { OpenAIProvider } from "./openaiProvider";
 import { SakuraProvider } from "./sakuraProvider";
 import { LmStudioProvider } from "./lmstudioProvider";
-import { StrataProvider } from "./strataProvider";
+import { StrataProvider, bindStrataKeyStore } from "./strataProvider";
 import { GeminiProvider } from "./geminiProvider";
 import { withProgress } from "../views/progress";
 import { probeGeneration } from "./generationProbe";
+import { isKeyRejectionKind, retryAfterKeyRejection } from "./optionalApiKey";
 import { logFailure, logStep, showLog } from "../core/logger";
 import { askText, cancelItem } from "../views/dialogs";
 import { canRunProcesses } from "../core/runtime";
@@ -174,6 +175,12 @@ export class AIRegistry {
   }
 
   constructor(private readonly context: vscode.ExtensionContext) {
+    /*
+      Strata の鍵（任意。2026-12-18）は、ほかのAIの鍵と同じ秘密の保管庫に置く。
+      プロバイダのほか、ほかの手元AIの確かめと［パソコンの登録］も読むので、
+      保管庫はプロバイダへ渡さず、Strata の部品へ繋いでおく（`bindStrataKeyStore`）
+    */
+    bindStrataKeyStore(context.secrets);
     // 並び順はそのまま選択画面に出る。無料で始められるものを先頭に置く
     for (const provider of [
       new OllamaProvider(),
@@ -597,16 +604,23 @@ async function pickProviderAndModelInWindow(
     }
   }
 
-  // APIキーが要るプロバイダは、接続テストの前に入力してもらう
+  // APIキーが要るプロバイダは、接続テストの前に入力してもらう。
+  // **鍵が任意のもの（Strata）は、入れてあるときだけ「使う・入れ直す・削除」を訊く**
+  // （入れていなければ訊かずに進み、断られたときに訊く。下の `retryWithOptionalKey`）
   if (isApiKeyProvider(provider)) {
-    const ok = await ensureApiKey(provider);
+    const ok = provider.optionalApiKey
+      ? await reviewOptionalApiKey(provider)
+      : await ensureApiKey(provider);
     if (!ok) return undefined;
   }
 
-  // 接続テスト
-  const test = await withProgress("接続を確認しています…", () =>
-    provider.testConnection()
-  );
+  // 接続テスト。鍵が任意のものは、鍵で断られたら訊いて1回だけ試し直す
+  const testOnce = () =>
+    withProgress("接続を確認しています…", () => provider.testConnection());
+  const test = await retryWithOptionalKey(provider, await testOnce(), {
+    rejectedByKey: (result) => !result.ok && isKeyRejectionKind(result.kind),
+    attempt: testOnce,
+  });
 
   if (!test.ok) {
     // **Ollamaだけは、入っていない・起動していないことがある。**
@@ -830,9 +844,15 @@ async function pickProviderAndModelInWindow(
   // 「使える」と言い切れない。設定を終えたあと抽出で初めて
   // 失敗すると、作者は何が悪いのか分からない。
   // **名前を打ったモデルも同じく試す**——打ち間違いはここで分かる
-  const probe = await withProgress("実際に生成できるか試しています…", () =>
-    probeGeneration(provider, chosenModel.id)
-  );
+  // 一覧は鍵なしで読めても、生成だけ鍵を求める作りがありうるので、ここでも同じく訊き直す
+  const probeOnce = () =>
+    withProgress("実際に生成できるか試しています…", () =>
+      probeGeneration(provider, chosenModel.id)
+    );
+  const probe = await retryWithOptionalKey(provider, await probeOnce(), {
+    rejectedByKey: (result) => !result.ok && isKeyRejectionKind(result.error?.kind),
+    attempt: probeOnce,
+  });
   if (!probe.ok) {
     if (probe.error) {
       logFailure("AIの設定（生成の試行）", {
@@ -933,6 +953,77 @@ async function ensureApiKey(provider: ApiKeyProvider): Promise<boolean> {
 
   await provider.setApiKey(key);
   return true;
+}
+
+/**
+ * 鍵が任意のプロバイダ（Strata）の、入れてある鍵の扱い。
+ *
+ * **入れていなければ訊かない**（キーを作っていない作者に要らない窓を出さない）。
+ * 入れてあれば、ほかの鍵と同じく「使う・入れ直す」に、任意の鍵だけ「削除」を足して訊く
+ * （アプリでキーを消したときに、こちらの鍵も外せるように）
+ */
+async function reviewOptionalApiKey(provider: ApiKeyProvider): Promise<boolean> {
+  if (!(await provider.getApiKey())) return true;
+  const answer = await showQuickPickKeepingFocus(
+    [
+      { label: "登録済みのキーを使う", action: "keep" as const },
+      { label: "キーを入力し直す", action: "replace" as const },
+      { label: "キーの削除", action: "clear" as const },
+      cancelItem(),
+    ],
+    {
+      title: `${provider.displayName}のAPIキーは登録済みです`,
+      ignoreFocusOut: true,
+    }
+  );
+  if (!answer || !("action" in answer)) return false;
+  if (answer.action === "keep") return true;
+  if (answer.action === "clear") {
+    await provider.clearApiKey();
+    return true;
+  }
+  const help = provider.apiKeyHelp;
+  const key = await askText({
+    title: help.title,
+    prompt: help.prompt,
+    placeHolder: help.placeHolder,
+    password: true,
+    ignoreFocusOut: true,
+    validateInput: (value) => help.validate(value),
+  });
+  if (!key) return false;
+  await provider.setApiKey(key);
+  return true;
+}
+
+/**
+ * 鍵が任意のプロバイダで、鍵で断られた（401・403）ときだけ鍵を訊いて1回試し直す。
+ * 鍵が必須のもの・任意の鍵を持たないものは、`first` をそのまま返す（訊かない）。
+ * 取りやめたら `first`（今までどおり、その失敗を知らせて止まる）
+ */
+async function retryWithOptionalKey<T>(
+  provider: AIProvider,
+  first: T,
+  check: { rejectedByKey(outcome: T): boolean; attempt(): PromiseLike<T> }
+): Promise<T> {
+  if (!isApiKeyProvider(provider) || !provider.optionalApiKey) return first;
+  const optional = provider.optionalApiKey;
+  const help = provider.apiKeyHelp;
+  return retryAfterKeyRejection(first, {
+    rejectedByKey: check.rejectedByKey,
+    hasKey: async () => (await provider.getApiKey()) !== undefined,
+    askKey: (hadKey) =>
+      askText({
+        title: help.title,
+        prompt: optional.askPrompt(hadKey),
+        placeHolder: help.placeHolder,
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: (value) => help.validate(value),
+      }),
+    saveKey: (key) => provider.setApiKey(key),
+    attempt: check.attempt,
+  });
 }
 
 function formatContext(tokens: number): string {

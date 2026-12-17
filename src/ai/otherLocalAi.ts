@@ -1,6 +1,6 @@
 import { ollamaEndpoint } from "../features/aiConnectivity";
 import { lmstudioEndpoint } from "./lmstudioProvider";
-import { strataEndpoint } from "./strataProvider";
+import { strataAuthHeaders, strataEndpoint } from "./strataProvider";
 import { endpointHostKey } from "../core/loopbackHost";
 import type { ProviderId } from "./types";
 import { isLocalProviderId } from "../core/localProviders";
@@ -63,14 +63,16 @@ function localAiPeers(): LocalAiPeer[] {
  * llama.cpp の server の既定と同じで、LM Studio の欄を llama-server へ向けている作者がいる
  * （設計書6.24）。数えると、失敗した当のサーバーを「もう一方」として終了を勧めてしまう。
  */
-export function otherLocalAis(failed: ProviderId): Array<{ name: string; endpoint: string }> {
+export function otherLocalAis(
+  failed: ProviderId
+): Array<{ id: ProviderId; name: string; endpoint: string }> {
   if (!isLocalProvider(failed)) return [];
   const peers = localAiPeers();
   const self = peers.find((peer) => peer.id === failed);
   const seen = new Set<string>();
   const selfKey = self ? serverKey(self.endpoint) : undefined;
   if (selfKey !== undefined) seen.add(selfKey);
-  const others: Array<{ name: string; endpoint: string }> = [];
+  const others: Array<{ id: ProviderId; name: string; endpoint: string }> = [];
   for (const peer of peers) {
     if (peer.id === failed) continue;
     // **相手どうしも、同じサーバーは1つにまとめる**（LM Studio の欄と Strata が同じ 8080 を
@@ -80,7 +82,7 @@ export function otherLocalAis(failed: ProviderId): Array<{ name: string; endpoin
       if (seen.has(key)) continue;
       seen.add(key);
     }
-    others.push({ name: peer.name, endpoint: peer.endpoint });
+    others.push({ id: peer.id, name: peer.name, endpoint: peer.endpoint });
   }
   return others;
 }
@@ -96,9 +98,15 @@ function serverKey(endpoint: string): string | undefined {
  * **動いていないときは何も言わない。** 心当たりの無い助言を並べると、
  * 本当に効く助言まで読み飛ばされる。
  */
+/**
+ * 相手が答えるかを確かめる関数。`headers` は Strata を確かめるときだけ付く鍵の見出し
+ * （`strataAuthHeaders`）。**ほかの相手へ Strata の鍵を送らない**
+ */
+type PeerProbe = (endpoint: string, headers?: Record<string, string>) => Promise<boolean>;
+
 export async function noteOtherLocalAiRunning(
   failed: ProviderId,
-  probe: (endpoint: string) => Promise<boolean> = defaultProbe
+  probe: PeerProbe = defaultProbe
 ): Promise<string> {
   const running = await runningOtherLocalAis(failed, probe);
   if (running.length === 0) return "";
@@ -119,12 +127,17 @@ export async function noteOtherLocalAiRunning(
  */
 export async function runningOtherLocalAis(
   failed: ProviderId,
-  probe: (endpoint: string) => Promise<boolean> = defaultProbe
+  probe: PeerProbe = defaultProbe
 ): Promise<string[]> {
   const running: string[] = [];
   for (const other of otherLocalAis(failed)) {
     try {
-      if (await probe(other.endpoint)) running.push(other.name);
+      /*
+        **Strata には鍵の見出しを付ける**（2026-12-18）。アプリで APIキーを作った Strata は、
+        見出しが無いと一覧を 401 で断り、動いているのに「動いていない」と数えてしまう
+      */
+      const headers = other.id === "strata" ? await strataAuthHeaders() : undefined;
+      if (await probe(other.endpoint, headers)) running.push(other.name);
     } catch {
       // 確かめられないものは黙る
     }
@@ -132,7 +145,7 @@ export async function runningOtherLocalAis(
   return running;
 }
 
-async function defaultProbe(endpoint: string): Promise<boolean> {
+async function defaultProbe(endpoint: string, headers?: Record<string, string>): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
@@ -142,7 +155,10 @@ async function defaultProbe(endpoint: string): Promise<boolean> {
       Strata を入れていない作者に「Strataも動いています」と出る（2026-12-17）
     */
     if (/\/v1$/i.test(endpoint)) {
-      const response = await fetch(`${endpoint}/models`, { signal: controller.signal });
+      const response = await fetch(`${endpoint}/models`, {
+        signal: controller.signal,
+        ...(headers ? { headers } : {}),
+      });
       if (!response.ok) return false;
       const json: unknown = await response.json();
       return (

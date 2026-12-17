@@ -504,6 +504,14 @@ export interface ApiKeyHelp {
 /** APIキーを要するプロバイダ */
 export interface ApiKeyProvider extends AIProvider {
   readonly apiKeyHelp: ApiKeyHelp;
+  /**
+   * **鍵が無くても使える**とき（Strata。2026-12-18）。AIの設定で選んでも鍵を訊かず、
+   * 断られた（401・403）ときだけ訊く（`ai/optionalApiKey.ts`）。`askPrompt` はそのときの
+   * 窓の説明（入れてあった鍵が断られたなら `hadKey` が真）。
+   *
+   * 無いもの（クラウドのAI）は今までどおり、選んだときに必ず鍵を確かめる
+   */
+  readonly optionalApiKey?: { askPrompt(hadKey: boolean): string };
   getApiKey(): Promise<string | undefined>;
   setApiKey(key: string): Promise<void>;
   clearApiKey(): Promise<void>;

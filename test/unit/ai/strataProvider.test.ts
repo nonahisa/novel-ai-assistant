@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { StrataProvider, strataEndpoint } from "../../../src/ai/strataProvider";
-import { AIError } from "../../../src/ai/types";
+import {
+  StrataProvider,
+  bindStrataKeyStore,
+  strataAuthHeaders,
+  strataEndpoint,
+  type StrataKeyStore,
+} from "../../../src/ai/strataProvider";
+import { AIError, isApiKeyProvider } from "../../../src/ai/types";
+import { clearSecrets, redactSecrets } from "../../../src/core/logger";
 import { workspace } from "../support/vscodeStub";
 import { jsonResponse } from "../support/aiResponses";
 
@@ -67,7 +74,30 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  bindStrataKeyStore(undefined);
+  clearSecrets();
 });
+
+/** 作り物の鍵（本物ではない。伏せ字の対象になるよう8字以上） */
+const FAKE_KEY = "strata-fake-key-0123456789";
+
+/** 秘密の保管庫の作り物。中身は Map */
+function fakeKeyStore(initial?: string): { map: Map<string, string>; store: StrataKeyStore } {
+  const map = new Map<string, string>();
+  if (initial !== undefined) map.set("novelai.strata.apiKey", initial);
+  return {
+    map,
+    store: {
+      get: async (key) => map.get(key),
+      store: async (key, value) => {
+        map.set(key, value);
+      },
+      delete: async (key) => {
+        map.delete(key);
+      },
+    },
+  };
+}
 
 describe("繋ぎ先の設定", () => {
   test("既定は 127.0.0.1:8080 の /v1", () => {
@@ -337,5 +367,93 @@ describe("遅い・失敗したときのメモリの案内（作者 2026-12-17�
       .catch((e: unknown) => e)) as AIError;
     expect(error.kind).toBe("bad_response");
     expect(error.message).toContain("小さいモデル");
+  });
+});
+
+describe("APIキー（任意。作者の頼み 2026-12-18「StrataのAPIキーの欄を足してください」）", () => {
+  test("鍵の欄を持つが、無くても使える（AIの設定で選んだときに必ずは訊かない）", () => {
+    const provider = new StrataProvider(noOthers);
+    expect(isApiKeyProvider(provider)).toBe(true);
+    expect(provider.optionalApiKey).toBeDefined();
+    // 窓の説明に、キーを作る場所を書く
+    expect(provider.apiKeyHelp.prompt).toContain("APIキーを作成");
+  });
+
+  test("保管庫に鍵が無ければ、これまでどおり Bearer none", async () => {
+    bindStrataKeyStore(fakeKeyStore().store);
+    const sent = stubFetch(() => jsonResponse({ data: [{ id: "m" }] }));
+    await new StrataProvider(noOthers).listModels();
+    expect(sent.every((s) => s.headers.Authorization === "Bearer none")).toBe(true);
+    expect(await strataAuthHeaders()).toEqual({ Authorization: "Bearer none" });
+  });
+
+  test("鍵があれば、一覧・/props・生成の全部に Bearer <鍵> を付ける", async () => {
+    bindStrataKeyStore(fakeKeyStore(FAKE_KEY).store);
+    const sent = stubFetch((url) =>
+      url.endsWith("/chat/completions") ? jsonResponse(chatOk("ok")) : jsonResponse({ data: [{ id: "m" }] })
+    );
+    const provider = new StrataProvider(noOthers);
+    await provider.listModels();
+    await provider.generate(params);
+    expect(sent.map((s) => s.url)).toEqual([
+      "http://127.0.0.1:8080/v1/models",
+      "http://127.0.0.1:8080/props",
+      "http://127.0.0.1:8080/v1/chat/completions",
+    ]);
+    expect(sent.every((s) => s.headers.Authorization === `Bearer ${FAKE_KEY}`)).toBe(true);
+    expect(await strataAuthHeaders()).toEqual({ Authorization: `Bearer ${FAKE_KEY}` });
+  });
+
+  test("入れた鍵は前後の空白を落として保管庫へ置き、消せば Bearer none に戻る", async () => {
+    const { map, store } = fakeKeyStore();
+    bindStrataKeyStore(store);
+    const provider = new StrataProvider(noOthers);
+    await provider.setApiKey(`  ${FAKE_KEY}\n`);
+    expect(map.get("novelai.strata.apiKey")).toBe(FAKE_KEY);
+    expect(await provider.getApiKey()).toBe(FAKE_KEY);
+    await provider.clearApiKey();
+    expect(map.has("novelai.strata.apiKey")).toBe(false);
+    expect(await strataAuthHeaders()).toEqual({ Authorization: "Bearer none" });
+  });
+
+  test("**鍵が無いのに 401 で断られたら、種別は鍵の問題**（文から当てない。状態番号で分ける）", async () => {
+    bindStrataKeyStore(fakeKeyStore().store);
+    stubFetch(() => jsonResponse({ error: { message: "Unauthorized" } }, 401));
+    const result = await new StrataProvider(noOthers).testConnection();
+    expect(result.ok).toBe(false);
+    expect(result.kind).toBe("authentication_failed");
+    expect(result.message).toContain("APIキーが設定されています");
+    expect(result.message).not.toContain("思わぬ答え");
+  });
+
+  test("鍵を入れてあって 403 で断られても、鍵の問題（請求設定の案内にしない）", async () => {
+    bindStrataKeyStore(fakeKeyStore(FAKE_KEY).store);
+    stubFetch(() => jsonResponse({ error: "forbidden" }, 403));
+    const error = (await new StrataProvider(noOthers).listModels().catch((e: unknown) => e)) as AIError;
+    expect(error).toBeInstanceOf(AIError);
+    expect(error.kind).toBe("authentication_failed");
+    expect(error.status).toBe(403);
+    expect(error.message).toContain("受け付けませんでした");
+  });
+
+  test("生成で 401 なら、指定を外して出し直さず、メモリの案内も添えない", async () => {
+    const probe = vi.fn(async () => ["Ollama"]);
+    const sent = stubFetch(() => jsonResponse({ error: "unauthorized" }, 401));
+    const error = (await new StrataProvider(probe).generate(params).catch((e: unknown) => e)) as AIError;
+    expect(error.kind).toBe("authentication_failed");
+    expect(sent).toHaveLength(1);
+    expect(error.message).not.toContain("メモリ");
+  });
+
+  test("**鍵の値は知らせにもログにも出ない**（口が鍵を写し返しても）", async () => {
+    bindStrataKeyStore(fakeKeyStore(FAKE_KEY).store);
+    stubFetch(() => jsonResponse({ error: { message: `invalid key ${FAKE_KEY}` } }, 401));
+    const provider = new StrataProvider(noOthers);
+    const error = (await provider.listModels().catch((e: unknown) => e)) as AIError;
+    expect(error.message).not.toContain(FAKE_KEY);
+    // 詳細は口の言い分そのまま（ログへ行く）。ログの書き出しで伏せ字になる
+    expect(redactSecrets(`${error.message} ${error.detail ?? ""}`)).not.toContain(FAKE_KEY);
+    const result = await provider.testConnection();
+    expect(result.message).not.toContain(FAKE_KEY);
   });
 });

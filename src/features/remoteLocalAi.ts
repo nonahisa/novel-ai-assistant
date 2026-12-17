@@ -14,7 +14,11 @@ import {
   replacementNotice,
   type LocalAiKind,
   type RemoteCheckFetch,
+  type RemoteLocalAiCheck,
 } from "../core/remoteLocalAi";
+import { strataApiKeyAskPrompt } from "../core/strataChat";
+import { getStrataApiKey, setStrataApiKey, strataAuthHeaders } from "../ai/strataProvider";
+import { validateApiKeyFormat } from "../ai/types";
 import { forgetLocalAiHost, rememberLocalAiHost } from "./localAiHostApproval";
 import { withProgress } from "../views/progress";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
@@ -48,6 +52,28 @@ export interface RemoteLocalAiDeps {
   progress<T>(title: string, task: () => Promise<T>): Promise<T>;
   rememberHost(endpoint: string): Promise<void>;
   forgetHost(endpoint: string): Promise<void>;
+  /**
+   * その種類へ付ける鍵の見出し（Strata だけ。`strataAuthHeaders`）。無ければ見出しを付けない。
+   * 2026-12-18、作者の頼み「StrataのAPIキーの欄を足してください」
+   */
+  authHeaders?(kind: LocalAiKind): Promise<Record<string, string> | undefined>;
+  /** 鍵で断られたときに鍵を訊いて保管庫へ置く。置いたら true（取りやめたら false） */
+  askApiKey?(kind: LocalAiKind): Promise<boolean>;
+}
+
+/**
+ * 一覧を訊く。**Strata に鍵で断られたら、その場で鍵を訊いて1回だけ確かめ直す**
+ * （AIの設定の「断られたときだけ訊く」と同じ。取りやめたら断られた結果のまま）
+ */
+async function checkWithKey(deps: RemoteLocalAiDeps, kind: LocalAiKind, url: string): Promise<RemoteLocalAiCheck> {
+  const once = async () =>
+    deps.progress("接続を確かめています…", async () =>
+      checkRemoteLocalAi(kind, url, deps.fetcher, await deps.authHeaders?.(kind))
+    );
+  const first = await once();
+  if (first.kind !== "keyRejected" || !deps.askApiKey) return first;
+  if (!(await deps.askApiKey(kind))) return first;
+  return once();
 }
 
 const REGISTER = "登録";
@@ -70,9 +96,7 @@ export async function registerRemoteLocalAi(deps: RemoteLocalAiDeps): Promise<bo
 
   // **確かめてから登録する。** つながらない住所を登録すると、次に機能を走らせたときに
   // 全部の話で同じ理由の失敗を見ることになる
-  const check = await deps.progress("接続を確かめています…", () =>
-    checkRemoteLocalAi(kind, parsed.url, deps.fetcher)
-  );
+  const check = await checkWithKey(deps, kind, parsed.url);
   if (check.kind !== "ok") {
     deps.error(remoteCheckText(check));
     return false;
@@ -106,9 +130,7 @@ export async function registerRemoteLocalAi(deps: RemoteLocalAiDeps): Promise<bo
 export async function checkRegisteredRemoteLocalAi(deps: RemoteLocalAiDeps): Promise<void> {
   const picked = await pickRegistered(deps, "接続の確認");
   if (!picked) return;
-  const check = await deps.progress("接続を確かめています…", () =>
-    checkRemoteLocalAi(picked.kind, picked.url, deps.fetcher)
-  );
+  const check = await checkWithKey(deps, picked.kind, picked.url);
   const text = `${remoteLocalAiLabel(picked.kind, picked.url)}：${remoteCheckText(check)}`;
   if (check.kind === "ok") deps.info(text);
   else deps.error(text);
@@ -203,5 +225,21 @@ export function vscodeRemoteLocalAiDeps(): RemoteLocalAiDeps {
     progress: (title, task) => Promise.resolve(withProgress(title, () => task())),
     rememberHost: rememberLocalAiHost,
     forgetHost: forgetLocalAiHost,
+    // Strata の鍵は AIの設定と同じ保管庫・同じ見出し（`ai/strataProvider.ts`）
+    authHeaders: async (kind) => (kind === "strata" ? strataAuthHeaders() : undefined),
+    askApiKey: async (kind) => {
+      if (kind !== "strata") return false;
+      const key = await askText({
+        title: "Strata の APIキー",
+        prompt: strataApiKeyAskPrompt((await getStrataApiKey()) !== undefined),
+        placeHolder: "Strata の APIキー",
+        password: true,
+        ignoreFocusOut: true,
+        validateInput: validateApiKeyFormat,
+      });
+      if (!key) return false;
+      await setStrataApiKey(key);
+      return true;
+    },
   };
 }

@@ -5,6 +5,7 @@ import {
   noteOtherLocalAiRunning,
   otherLocalAis,
 } from "../../../src/ai/otherLocalAi";
+import { bindStrataKeyStore } from "../../../src/ai/strataProvider";
 
 /**
  * **2つの推論エンジンが同じメモリを取り合う状況は、こちらが作っている**
@@ -128,5 +129,39 @@ describe("もう一方の手元AI", () => {
       throw new Error("繋がらない");
     });
     expect(note).toBe("");
+  });
+});
+
+describe("Strata の APIキー（2026-12-18）", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    bindStrataKeyStore(undefined);
+  });
+
+  it("**Strata を確かめるときだけ Strata の鍵を付ける**（鍵を作った Strata も動いていると数える。LM Studio へは送らない）", async () => {
+    const key = "strata-fake-key-0123456789";
+    bindStrataKeyStore({
+      get: async () => key,
+      store: async () => undefined,
+      delete: async () => undefined,
+    });
+    const seen: Array<{ url: string; auth: string | undefined }> = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown, init?: RequestInit) => {
+        const url = String(input);
+        const auth = (init?.headers as Record<string, string> | undefined)?.Authorization;
+        seen.push({ url, auth });
+        if (url === "http://127.0.0.1:8080/v1/models") {
+          return auth === `Bearer ${key}`
+            ? new Response(JSON.stringify({ data: [{ id: "m" }] }), { status: 200 })
+            : new Response("{}", { status: 401 });
+        }
+        return Promise.reject(new TypeError("fetch failed"));
+      })
+    );
+    expect(await noteOtherLocalAiRunning("ollama")).toContain("Strata");
+    expect(seen.find((s) => s.url.includes(":1234"))?.auth).toBeUndefined();
+    expect(seen.find((s) => s.url.includes(":8080"))?.auth).toBe(`Bearer ${key}`);
   });
 });

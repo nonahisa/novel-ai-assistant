@@ -1,6 +1,7 @@
 import { endpointHostKey, isLoopbackEndpoint } from "./loopbackHost";
 import { parseOllamaTags } from "./ollamaChat";
 import { parseOpenAiModelEntries } from "./lmstudioChat";
+import { isStrataKeyRejection } from "./strataChat";
 
 /**
  * 別のパソコンの手元のAI（Ollama・LM Studio・Strata）を、Tailscale の住所で登録する決まり
@@ -122,7 +123,11 @@ export function replacementNotice(
   return `いまの宛先 ${endpointHostKey(current) ?? current} と入れ替わります`;
 }
 
-export type RemoteLocalAiCheck = { kind: "ok"; modelCount: number } | { kind: "unreachable" };
+export type RemoteLocalAiCheck =
+  | { kind: "ok"; modelCount: number }
+  | { kind: "unreachable" }
+  /** Strata が鍵で断った（401・403）。つながってはいる（2026-12-18） */
+  | { kind: "keyRejected" };
 
 /** `localFetch` と同じ形（URL・要求・待つミリ秒） */
 export type RemoteCheckFetch = (url: string, init: RequestInit, timeoutMs: number) => Promise<Response>;
@@ -143,10 +148,27 @@ export function remoteCheckUrl(kind: LocalAiKind, url: string): string {
 export async function checkRemoteLocalAi(
   kind: LocalAiKind,
   url: string,
-  fetcher: RemoteCheckFetch
+  fetcher: RemoteCheckFetch,
+  /**
+   * 付ける見出し。Strata の鍵（`strataAuthHeaders`）を呼ぶ側が渡す（ここは秘密の
+   * 保管庫を読まない）。渡されなければ見出しを付けない（2026-12-18）
+   */
+  headers?: Record<string, string>
 ): Promise<RemoteLocalAiCheck> {
   try {
-    const response = await fetcher(remoteCheckUrl(kind, url), { method: "GET" }, REMOTE_CHECK_TIMEOUT_MS);
+    const response = await fetcher(
+      remoteCheckUrl(kind, url),
+      headers ? { method: "GET", headers } : { method: "GET" },
+      REMOTE_CHECK_TIMEOUT_MS
+    );
+    /*
+      **Strata の 401・403 は鍵の問題**（アプリで APIキーを作ると、違う鍵を断る）。
+      状態番号だけで分ける（文は読まない）。「Tailscale を確かめて」と言うと的が外れる。
+      Ollama・LM Studio は鍵を持たないので、これまでどおり「つながらない」
+    */
+    if (kind === "strata" && isStrataKeyRejection(response.status)) {
+      return { kind: "keyRejected" };
+    }
     if (!response.ok) return { kind: "unreachable" };
     const json: unknown = await response.json();
     const modelCount =
@@ -158,9 +180,12 @@ export async function checkRemoteLocalAi(
 }
 
 export function remoteCheckText(check: RemoteLocalAiCheck): string {
-  return check.kind === "ok"
-    ? `つながりました（モデル ${check.modelCount}個）`
-    : "つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください";
+  if (check.kind === "ok") return `つながりました（モデル ${check.modelCount}個）`;
+  if (check.kind === "keyRejected") {
+    // 鍵の窓は呼ぶ側がその場で出す（`features/remoteLocalAi.ts`）。ここは取りやめたときの文
+    return "つながりましたが、APIキーで断られました。Strata のアプリの APIキーを入れてください";
+  }
+  return "つながりませんでした。パソコンと Tailscale がついているか、住所を確かめてください";
 }
 
 export const NO_REMOTE_REGISTERED = "登録しているパソコンはありません";

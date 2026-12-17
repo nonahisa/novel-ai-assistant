@@ -155,6 +155,61 @@ describe("パソコンの登録", () => {
   });
 });
 
+describe("Strata の APIキー（2026-12-18）", () => {
+  /** 鍵を作った Strata。入っている鍵が `accepted` と同じときだけ一覧を返す */
+  function strataDeps(input: { accepted: string; stored?: string; typed?: string }) {
+    let key = input.stored;
+    const asked: LocalAiKind[] = [];
+    const base = deps({ kind: "strata", address: "https://desk.tail1.ts.net" });
+    const d: RemoteLocalAiDeps = {
+      ...base,
+      fetcher: async (url, init) => {
+        fetched.push({ url, init });
+        const auth = (init.headers as Record<string, string> | undefined)?.Authorization;
+        return auth === `Bearer ${input.accepted}`
+          ? new Response(JSON.stringify({ data: [{ id: "m" }] }), { status: 200 })
+          : new Response("{}", { status: 401 });
+      },
+      authHeaders: async (kind) =>
+        kind === "strata" ? { Authorization: `Bearer ${key ?? "none"}` } : undefined,
+      askApiKey: async (kind) => {
+        asked.push(kind);
+        if (input.typed === undefined) return false;
+        key = input.typed;
+        return true;
+      },
+    };
+    return { d, asked };
+  }
+
+  test("鍵が要る Strata は、断られたら鍵を訊き、入れたら確かめ直して登録する", async () => {
+    const key = "strata-fake-key-0123456789";
+    const { d, asked } = strataDeps({ accepted: key, typed: key });
+    expect(await registerRemoteLocalAi(d)).toBe(true);
+    expect(asked).toEqual(["strata"]);
+    expect(fetched.map((call) => (call.init.headers as Record<string, string>).Authorization)).toEqual([
+      "Bearer none",
+      `Bearer ${key}`,
+    ]);
+    expect(settings.strata).toBe("https://desk.tail1.ts.net/v1");
+  });
+
+  test("鍵の窓を取りやめたら登録しない。知らせは鍵の文（Tailscale のせいにしない）", async () => {
+    const { d } = strataDeps({ accepted: "strata-fake-key-0123456789" });
+    expect(await registerRemoteLocalAi(d)).toBe(false);
+    expect(settings.strata).toBeUndefined();
+    expect(errors[0]).toContain("APIキー");
+    expect(errors[0]).not.toContain("Tailscale");
+  });
+
+  test("入れてある鍵で通れば、訊かずにそのまま登録する", async () => {
+    const key = "strata-fake-key-0123456789";
+    const { d, asked } = strataDeps({ accepted: key, stored: key });
+    expect(await registerRemoteLocalAi(d)).toBe(true);
+    expect(asked).toEqual([]);
+  });
+});
+
 describe("登録の解除", () => {
   test("設定を消して既定（この PC）へ戻し、覚えたホストも外す", async () => {
     await registerRemoteLocalAi(deps({ kind: "ollama", address: "https://desk.tail1.ts.net" }));

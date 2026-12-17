@@ -5,6 +5,9 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
+  { version: "未定", items: [
+    "Strata のアプリで APIキーを作ったときも、Strata を使えるようになりました。Strata が APIキーを求めると入力の窓が出るので、Strata のアプリの「アプリを接続」の画面で「APIキーを作成」を押して作ったキーを入れます。キーはほかの AI の APIキーと同じく OS の資格情報ストアに保存します。APIキーを作っていなければ、これまでどおりキー無しで使えます。入れたキーは「AI設定」で Strata を選ぶと、入力し直したり削除したりできます",
+  ] },
   { version: "1.22.0", items: [
     "作品一覧で書庫の行を右クリックして［新規作品］を押すと、その書庫に新しい作品を作れるようになりました。作品名を打ち、種類（小説・台本など）を選んで Enter を押すと、第1話が開きます。書庫にもうある名前では作れず、窓の上に断りが出ます",
   ] },

@@ -1,17 +1,19 @@
 import * as vscode from "vscode";
 import {
   AIError,
-  AIProvider,
+  ApiKeyHelp,
+  ApiKeyProvider,
   ConnectionTestResult,
   GenerateParams,
   GenerateResult,
   ModelInfo,
   inferTier,
+  validateApiKeyFormat,
 } from "./types";
 import { fetchJson } from "./httpClient";
 import { resolveMaxOutputTokens } from "./outputLimit";
 import { withAiWork } from "../core/aiActivity";
-import { aiCallLog } from "../core/logger";
+import { aiCallLog, forgetSecret, registerSecret } from "../core/logger";
 import {
   resolveContextWindow,
   DEFAULT_TIMEOUT_SECONDS,
@@ -26,10 +28,15 @@ import {
   type LmStudioModelSummary,
 } from "../core/lmstudioChat";
 import {
+  STRATA_API_KEY_WHERE,
   STRATA_DEFAULT_ENDPOINT,
   STRATA_OPTIONAL_FIELDS,
+  isStrataKeyRejection,
   nextStrataFieldToDrop,
   readStrataModels,
+  strataApiKeyAskPrompt,
+  strataAuthorization,
+  strataKeyRejectedMessage,
   strataFailureNeedsMemoryHint,
   strataMemoryHint,
   strataNotRunningMessage,
@@ -60,11 +67,18 @@ import { asContextOverflowError, isUnsupportedParameter } from "./openaiProvider
  * - **道具（tools）は送らない**（LM Studio と同じ。答えの質を上げる添え物で、無くても成り立つ）
  * - **「JSON強制」を能力に申告しない。** 効くかどうか確かめていないため
  *
- * ## 鍵は "none"
+ * ## 鍵は任意（無ければ "none"）
  *
- * 記事の使い方（OpenAI の部品に `api_key="none"` を渡す）と同じ見出しを送る。
- * 部品は `Authorization: Bearer none` を付けて送るので、それに合わせておけば、
- * 見出しを求める作りでも求めない作りでも通る。作者に入力欄は出さない。
+ * アプリ版の Strata は「アプリを接続」の画面で APIキーを作れ、作ると口が
+ * `Authorization: Bearer <キー>` を求めて、違えば 401 を返す（作者の頼み 2026-12-18
+ * 「StrataのAPIキーの欄を足してください」）。作らなければキー無しで答える。
+ *
+ * - キーはほかのクラウドのAIと同じく秘密の保管庫（SecretStorage）に置く。設定ファイルには書かない
+ * - **無ければ、記事の使い方と同じ `Bearer none` を送る**（これまでどおり）
+ * - **AIの設定で選んでも必ずは訊かない。** 401・403 で断られたときだけ訊く（`ai/optionalApiKey.ts`）
+ * - 見出しの組み立ては `strataAuthHeaders` の1つだけ。一覧・生成のほか、ほかの手元AIの
+ *   確かめ（`ai/otherLocalAi.ts`）と［パソコンの登録］（`features/remoteLocalAi.ts`）も通す
+ * - 401・403 は、文を読まずに状態番号だけで鍵の問題（`authentication_failed`）にする
  *
  * LM Studio だけの道（`/api/v0/models`・モデルを読み込ませる `lms`・読み込み失敗の
  * 見分け）は持ち込まない。Strata にあるかどうか分からないため。
@@ -72,9 +86,59 @@ import { asContextOverflowError, isUnsupportedParameter } from "./openaiProvider
 
 const LABEL = "Strata";
 
-/** 記事の使い方と同じ鍵の見出し（上の説明） */
-const AUTH_HEADERS: Readonly<Record<string, string>> = {
-  Authorization: "Bearer none",
+/** 秘密の保管庫に置く名前。ほかのAIの鍵（`novelai.<id>.apiKey`）と同じ形 */
+const SECRET_KEY = "novelai.strata.apiKey";
+
+/** 秘密の保管庫の、ここで使う所だけ（VS Code の `SecretStorage` と同じ形。試験で差し替える） */
+export interface StrataKeyStore {
+  get(key: string): PromiseLike<string | undefined>;
+  store(key: string, value: string): PromiseLike<void>;
+  delete(key: string): PromiseLike<void>;
+}
+
+/**
+ * 鍵を置く保管庫。拡張機能が起きたとき（`AIRegistry` を作るとき）に繋ぐ。
+ *
+ * **プロバイダの持ち物にしない。** ほかの手元AIの確かめ（`ai/otherLocalAi.ts`）と
+ * ［パソコンの登録］（`features/remoteLocalAi.ts`）も同じ鍵を要り、そこにはプロバイダが無い。
+ * 繋がっていなければ鍵は無い扱い（`Bearer none`）
+ */
+let keyStore: StrataKeyStore | undefined;
+
+export function bindStrataKeyStore(store: StrataKeyStore | undefined): void {
+  keyStore = store;
+}
+
+/** 入れてある鍵。読んだら伏せ字の対象に加える（ログに出さないため） */
+export async function getStrataApiKey(): Promise<string | undefined> {
+  const key = await keyStore?.get(SECRET_KEY);
+  registerSecret(key);
+  return key?.trim() ? key.trim() : undefined;
+}
+
+export async function setStrataApiKey(key: string): Promise<void> {
+  if (!keyStore) return;
+  await keyStore.store(SECRET_KEY, key.trim());
+  registerSecret(key);
+}
+
+export async function clearStrataApiKey(): Promise<void> {
+  if (!keyStore) return;
+  forgetSecret(await keyStore.get(SECRET_KEY));
+  await keyStore.delete(SECRET_KEY);
+}
+
+/** Strata へ付ける鍵の見出し。**Strata の口へ頼む所は全部ここを通す**（上の説明） */
+export async function strataAuthHeaders(): Promise<Record<string, string>> {
+  return strataAuthorization(await getStrataApiKey());
+}
+
+/** 鍵の入力の窓の案内（AIの設定で「入力し直す」を選んだとき） */
+const STRATA_API_KEY_HELP: ApiKeyHelp = {
+  title: "Strata の APIキー",
+  prompt: `Strata のアプリで作った APIキーを入力してください。${STRATA_API_KEY_WHERE}`,
+  placeHolder: "Strata の APIキー",
+  validate: validateApiKeyFormat,
 };
 
 /**
@@ -121,12 +185,48 @@ function withOpenAiPath(endpoint: string): string {
   return endpoint;
 }
 
-export class StrataProvider implements AIProvider {
+export class StrataProvider implements ApiKeyProvider {
   readonly id = "strata" as const;
   readonly displayName = "Strata（ローカル）";
 
   /** 手元で動くので課金されない。Ollama・LM Studio と同じ扱い */
   readonly isPaid = false;
+
+  readonly apiKeyHelp = STRATA_API_KEY_HELP;
+
+  /** 鍵が無くても使える。AIの設定では、断られたときだけ訊く（上の説明） */
+  readonly optionalApiKey = { askPrompt: strataApiKeyAskPrompt };
+
+  getApiKey(): Promise<string | undefined> {
+    return getStrataApiKey();
+  }
+
+  setApiKey(key: string): Promise<void> {
+    return setStrataApiKey(key);
+  }
+
+  clearApiKey(): Promise<void> {
+    return clearStrataApiKey();
+  }
+
+  /**
+   * 401・403 を鍵の問題にする。**状態番号だけで決める**（文から当てない。実装ルール5）。
+   *
+   * 403 も鍵の問題にそろえる。`permission_denied` のままだと、次の一手が
+   * 「請求設定を確かめて」になり、手元の Strata には当たらない。
+   * 状態番号と詳細（口の言い分。ログへ行き、鍵は伏せ字になる）は保つ
+   */
+  private async asKeyError(error: unknown): Promise<unknown> {
+    if (!(error instanceof AIError) || !isStrataKeyRejection(error.status)) return error;
+    const hasKey = (await getStrataApiKey()) !== undefined;
+    return new AIError(
+      strataKeyRejectedMessage(hasKey, error.status ?? 401),
+      "authentication_failed",
+      error.detail,
+      undefined,
+      error.status
+    );
+  }
 
   /**
    * @param runningOthers いま答える、ほかの手元AIの名前。**試験で差し替えるためだけに受ける。**
@@ -183,7 +283,7 @@ export class StrataProvider implements AIProvider {
     return resolveTimeoutMs(this.id, model, DEFAULT_TIMEOUT_SECONDS);
   }
 
-  /** 鍵が無いので、サーバーが答えるかで決める（LM Studio と同じ） */
+  /** 鍵は任意なので、サーバーが答えるかで決める（LM Studio と同じ） */
   async isConfigured(): Promise<boolean> {
     try {
       await this.listModels();
@@ -217,8 +317,16 @@ export class StrataProvider implements AIProvider {
       /*
         **理由は種別だけで分ける**（実装ルール5。文から当てない）。
         つながらない（`not_running`）ときだけ「起動して」と次の一手を言い、
-        ほかの種別は Strata の言い分をそのまま添える
+        鍵で断られた（`authentication_failed`。`listModels` が 401・403 から作る）ときは
+        鍵を入れる場所を言う。ほかの種別は Strata の言い分をそのまま添える
       */
+      if (kind === "authentication_failed" && error instanceof AIError) {
+        return {
+          ok: false,
+          message: `${error.message}「AIの設定」で Strata を選び直すと、APIキーを入力できます。`,
+          kind,
+        };
+      }
       const shown = await this.withMemoryHint(error);
       const message =
         kind === "not_running"
@@ -230,15 +338,21 @@ export class StrataProvider implements AIProvider {
   }
 
   async listModels(): Promise<ModelInfo[]> {
-    const models = await fetchJson<unknown>({
-      url: `${this.endpoint}/models`,
-      timeoutMs: 15000,
-      label: LABEL,
-      headers: { ...AUTH_HEADERS },
-      // 手元のAIは VS Code の差し替えた fetch を通さない（`fetchTimeouts.ts`）
-      local: true,
-    });
-    const props = await this.readProps();
+    const headers = await strataAuthHeaders();
+    let models: unknown;
+    try {
+      models = await fetchJson<unknown>({
+        url: `${this.endpoint}/models`,
+        timeoutMs: 15000,
+        label: LABEL,
+        headers,
+        // 手元のAIは VS Code の差し替えた fetch を通さない（`fetchTimeouts.ts`）
+        local: true,
+      });
+    } catch (error) {
+      throw await this.asKeyError(error);
+    }
+    const props = await this.readProps(headers);
     return readStrataModels(models, props).map((summary) => this.describe(summary));
   }
 
@@ -253,13 +367,13 @@ export class StrataProvider implements AIProvider {
    * **失敗を例外にしない。** この口が無い作りでも、`/v1/models` だけで動き続ける
    * （読めれば長さが分かるだけで、読めなくても設定の長さで動く）。
    */
-  private async readProps(): Promise<unknown> {
+  private async readProps(headers: Record<string, string>): Promise<unknown> {
     try {
       return await fetchJson<unknown>({
         url: `${this.endpoint.replace(/\/v1$/, "")}/props`,
         timeoutMs: 15000,
         label: LABEL,
-        headers: { ...AUTH_HEADERS },
+        headers: { ...headers },
         local: true,
       });
     } catch {
@@ -288,7 +402,8 @@ export class StrataProvider implements AIProvider {
       try {
         return await this.generateInner(params);
       } catch (error) {
-        throw await this.withMemoryHint(error);
+        // 鍵で断られたなら鍵の問題に（メモリの案内は添わない。`strataFailureNeedsMemoryHint`）
+        throw await this.withMemoryHint(await this.asKeyError(error));
       }
     });
   }
@@ -375,7 +490,7 @@ export class StrataProvider implements AIProvider {
       timeoutMs: this.requestTimeoutMs(model),
       signal,
       label: LABEL,
-      headers: { ...AUTH_HEADERS },
+      headers: await strataAuthHeaders(),
       // 手元の口で投げる（延ばした待ち時間が捨てられないように。設計書6.63）
       local: true,
     });
