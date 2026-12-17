@@ -219,12 +219,14 @@ describe("台本は脚本の面で開く", () => {
 describe("タイプを決める・変える配線", () => {
   const source = (): string => readFileSync("src/extension.ts", "utf8");
 
-  test("新規作品では、タイプを訊いてプロットへ書く", () => {
+  test("新規作品では形式を訊かず「いまは決めない」で作り、依頼に形式があればプロットへ書く", () => {
     const create = source().slice(source().indexOf("async function createNewWork"));
 
-    expect(create.slice(0, 3000)).toContain("chooseWorkType(");
+    // 窓を減らす（設計書6.97.9、作者の答え 2026-12-13）。形式はあとで「形式・ジャンル」から
+    expect(create.slice(0, 4000)).not.toContain("chooseWorkType(");
+    expect(create.slice(0, 4000)).toContain('presetWorkType(preset) ?? "unset"');
     // 在り処はプロットの `## 形式` ひとつ。別の台帳を作らない
-    expect(create.slice(0, 3000)).toContain("writePlotSections(entry");
+    expect(create.slice(0, 4000)).toContain("writePlotSections(entry");
   });
 
   test("創作メモ集では、始め方を訊かずに本文（メモ）から始める", () => {

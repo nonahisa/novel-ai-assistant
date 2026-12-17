@@ -197,6 +197,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // ── 作品の登録・管理。作るときは、まだタイプが無い ──
   "novelai.addWork": "allTypes",
   "novelai.createWork": "allTypes",
+  "novelai.createWorkInLibrary": "allTypes",
   "novelai.createWorkWithPlot": "allTypes",
   "novelai.createWorkFromManuscript": "allTypes",
   "novelai.addWorkFromGithub": "allTypes",

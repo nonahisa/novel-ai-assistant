@@ -1,6 +1,7 @@
 import type { WorkKindKey } from "../models/types";
 import { selectableWorkFormats, type WorkFormatKey } from "./workFormat";
 import { WORK_KINDS } from "./workKind";
+import { hasForbiddenFolderChars } from "./newWorkName";
 
 /**
  * Claude Code からのセットアップの依頼（設計書6.87.18）。
@@ -255,11 +256,13 @@ function checkValue(key: SetupArgKey, value: string): string | undefined {
 /**
  * 作品名の決まり。**新規作品の入力画面と同じ**（フォルダー名になるので、
  * 使えない文字を断る）。ここで通したものは、入力画面でも通る。
+ * 使えない字の決まりは `core/newWorkName.ts` の1か所から取る。
+ * 置き場に同じ名前があるかは、置き場が決まる作る時に確かめる（作る処理が断る）。
  */
 export function checkWorkTitle(value: string): string | undefined {
   const title = value.trim();
   if (title.length === 0) return "作品名が空です。";
-  if (/[/\\:*?"<>|]/u.test(title)) return "作品名にフォルダ名に使えない文字が含まれています。";
+  if (hasForbiddenFolderChars(title)) return "作品名にフォルダ名に使えない文字が含まれています。";
   return undefined;
 }
 

@@ -243,13 +243,17 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   buttons: readonly unknown[] = [];
   selectedItems: readonly T[] = [];
   disposed = false;
+  /** 上の欄に打たれた字（新規作品の窓は、これを作品名に使う。`features/newWorkDialog.ts`） */
+  value = "";
 
   private readonly acceptEmitter = new StubEmitter<void>();
   private readonly hideEmitter = new StubEmitter<void>();
   private readonly buttonEmitter = new StubEmitter<unknown>();
   private readonly activeEmitter = new StubEmitter<readonly T[]>();
+  private readonly valueEmitter = new StubEmitter<string>();
 
   onDidChangeActive = this.activeEmitter.event;
+  onDidChangeValue = this.valueEmitter.event;
   onDidAccept = this.acceptEmitter.event;
   onDidHide = this.hideEmitter.event;
   onDidTriggerButton = this.buttonEmitter.event;
@@ -277,6 +281,12 @@ export class StubQuickPick<T extends StubQuickPickItem = StubQuickPickItem> {
   accept(item: T): void {
     this.selectedItems = [item];
     this.acceptEmitter.fire();
+  }
+
+  /** テスト側から「上の欄の字をこれにした」ことにする（打つ・消す・貼る） */
+  typeValue(value: string): void {
+    this.value = value;
+    this.valueEmitter.fire(value);
   }
 
   /** テスト側から「右上のピンのボタンを押した」ことにする */

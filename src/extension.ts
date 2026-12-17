@@ -72,14 +72,14 @@ import {
 import { preparePresave, type Presave } from "./features/presave";
 // Node専用（node:child_process / node:path）。選ぶ操作の中で動的importする（設計書5.8.5）
 import {
-  chooseWorkStartMode,
-  chooseWorkKind,
-  chooseWorkType,
   createFirstEpisodeFile,
   openPlotFile,
   skipsStartModeQuestion,
   type WorkStartMode,
 } from "./features/startWork";
+import { askNewWork, readFolderNames } from "./features/newWorkDialog";
+// 置き場を決める画面は、選ぶ操作の中で動的importする（下の createNewWork）。ここは型だけ
+import type { NewWorkHome } from "./features/newWorkHome";
 import { generateSettingsDocs } from "./features/generateSettingsDocs";
 import { exportSettingsForAudience } from "./features/exportSettingsForAudience";
 import { generateSynopses } from "./features/generateSynopses";
@@ -5380,12 +5380,20 @@ export async function activate(
     registerCommand("novelai.createWork", async () => {
       // **取りやめ・失敗・完走をそのまま通す**（設計書6.104）
       return await createNewWork();
+    }),
+    /*
+      作品一覧の書庫の行の右クリック［新規作品］（設計書6.97.9）。**押した書庫に作る**
+      ——置き場は訊かず、名前と種類の窓だけを出す。行が渡らなかったとき（描き直しの
+      隙間。`core/treeMenuLog.ts`）は、上の［新規作品を作成］と同じ道で置き場から決める
+    */
+    registerCommand("novelai.createWorkInLibrary", async (node?: unknown) => {
+      const { libraryHomeFromNode } = await import("./features/newWorkHome.js");
+      return await createNewWork(undefined, { step: "create" }, libraryHomeFromNode(node));
     })
   );
 
   // 操作メニューからは始め方を選んだ状態で入る。
-  // 「プロットから開始」を押した作者に、もう一度「どちらから始めますか」と
-  // 訊き返すのは失礼である
+  // 「プロット起点」を押した作者には、プロットを用意して開く（既定の「本文から」にしない）
   context.subscriptions.push(
     registerCommand("novelai.createWorkWithPlot", async () => {
       return await createNewWork("plot");
@@ -5399,69 +5407,79 @@ export async function activate(
   );
 
   /**
-   * 新規作品を作る。
+   * 新規作品を作る（設計書6.97.9）。
    *
-   * @param mode 始め方。渡されなければ作者に選んでもらう
-   *   （コマンドパレットの「新規作品を作成」から来た場合）
+   * **訊くのは、置き場（書庫が分かれているときだけ）と、名前と種類の1つの窓だけ。**
+   * 形式は「いまは決めない」、始め方は「本文から書き始める」で作る——どちらもあとで
+   * 変えられる（「形式・ジャンル」、「プロット自力作成」）。前は作品名・種類・形式・
+   * 始め方と窓が続き（最大5回）、作者から「複雑です」と言われた（2026-12-13）。
+   *
+   * @param mode 始め方。渡されたらそれで作る（詳細メニューの「プロット起点」「本文起点」）
    */
   async function createNewWork(
     mode?: WorkStartMode,
     /**
      * 先に聞き取ってある答え（Claude Code からの依頼。設計書6.87.18）。
      * **答えのある問いは訊き直さない**——受け口の確認に全部並べて、作者が
-     * 「始める」を押している。答えの無い問いは、これまでどおり画面で訊く
+     * 「始める」を押している。名前と種類の片方だけなら、もう片方を窓で訊く。
+     * 形式・始め方の答えがあれば、既定の代わりにそれで作る
      */
-    preset: SetupRequest = { step: "create" }
+    preset: SetupRequest = { step: "create" },
+    /** 置き場が決まっていれば（作品一覧の書庫の行の右クリック）、置き場を訊かない */
+    fixedHome?: NewWorkHome
   ): Promise<CheckCommandOutcome> {
     /*
       **行き先は書庫にする**（設計書6.97.2）。「書庫を作りますか」とは
       訊かない——初めて使う人は、書庫が何の役に立つのかをまだ知らない。
       すでに書庫があれば訊かずにそこへ入れ、分かれているときだけ訊く。
-      決まった行き先は、下の入力画面に一行で添える。
+      決まった行き先は、下の窓の題に一行で添える。
 
       ブラウザ版でフォルダーを選ぶ道（開いているフォルダーから選ぶ。
       設計書5.8.8）は、この中の `pickFolder` がこれまでどおり受け持つ。
     */
-    const { resolveNewWorkHome } = await import("./features/newWorkHome.js");
-    const home = await resolveNewWorkHome(registry.list());
+    let home = fixedHome;
+    if (!home) {
+      const { resolveNewWorkHome } = await import("./features/newWorkHome.js");
+      home = await resolveNewWorkHome(registry.list());
+    }
     if (!home) return CHECK_CANCELLED;
     const parentPath = home.folderPath;
 
-    const title =
-      preset.title ??
-      (await askText({
-        title: home.note,
-        prompt: "作品名を入力してください（フォルダ名になります）",
-        validateInput: (v) => {
-          const t = v.trim();
-          if (t.length === 0) return "作品名を入力してください";
-          if (/[/\\:*?"<>|]/.test(t)) return "フォルダ名に使えない文字が含まれています";
-          return null;
-        },
-      }));
-    if (!title) return CHECK_CANCELLED;
+    /*
+      **名前と種類は、フォルダーを作る前に1つの窓で訊く**（作ったあとで取り消されると、
+      中身の無い作品フォルダーだけが残る）。依頼に両方あれば窓を出さない。
+      同じ名前がもうあれば作る処理（`scaffoldWorkFolder`）が書かずに断る
+    */
+    let title = preset.title?.trim();
+    let kind = preset.kind;
+    if (title === undefined || title.length === 0 || kind === undefined) {
+      const answer = await askNewWork({
+        note: home.note,
+        placeName: path.basename(parentPath),
+        existingNames: await readFolderNames(parentPath),
+        initialTitle: title,
+        fixedKind: kind,
+      });
+      if (!answer) return CHECK_CANCELLED;
+      title = answer.title;
+      kind = answer.kind;
+    }
 
-    // **種類もタイプも始め方も、フォルダーを作る前に訊く。** 作ったあとで
-    // 取り消されると、中身の無い作品フォルダーだけが残る
-    //
-    // 種類（何を書くか。設計書6.109）を先に訊く。先頭の「小説」を選べば
-    // これまでとまったく同じ作品になる
-    const kind = preset.kind ?? (await chooseWorkKind(title.trim()));
-    if (!kind) return CHECK_CANCELLED;
-    const workType = presetWorkType(preset) ?? (await chooseWorkType(title.trim()));
-    if (!workType) return CHECK_CANCELLED;
+    // 形式は既定で「いまは決めない」（`設定/plot.md` を作らない。あとで「形式・ジャンル」）
+    const workType = presetWorkType(preset) ?? "unset";
     const format =
       workType === "unset" ? undefined : (workType.key as WorkFormatKey);
 
     /*
-      **創作メモ集には「始め方」を訊かない**（設計書6.70）。プロットの
-      無いタイプなので選びようがなく、選ばせても書くのはメモである。
-      訊かずに最初のメモ（無題.md）を開く。
+      **始め方は既定で「本文から書き始める」**（第1話を作って開く）。プロットは
+      あとから「プロット自力作成」で足せる。詳細メニューの「プロット起点」と
+      依頼の答えは、渡された始め方で作る。
+      **創作メモ集はいつも本文（メモ）から**（設計書6.70）。プロットの無い形式なので、
+      最初のメモ（無題.md）を開く。
     */
-    const startMode = skipsStartModeQuestion(format)
+    const startMode: WorkStartMode = skipsStartModeQuestion(format)
       ? "manuscript"
-      : (mode ?? preset.start ?? (await chooseWorkStartMode(title.trim())));
-    if (!startMode) return CHECK_CANCELLED;
+      : (mode ?? preset.start ?? "manuscript");
 
     const folderPath = path.join(parentPath, title.trim());
     try {

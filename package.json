@@ -414,6 +414,12 @@
         "icon": "$(new-folder)"
       },
       {
+        "command": "novelai.createWorkInLibrary",
+        "title": "新規作品",
+        "category": "統合小説執筆環境",
+        "icon": "$(new-folder)"
+      },
+      {
         "command": "novelai.renameWork",
         "title": "作品名変更",
         "category": "統合小説執筆環境"
@@ -1799,6 +1805,11 @@
       ],
       "view/item/context": [
         {
+          "command": "novelai.createWorkInLibrary",
+          "when": "view == novelai.works && viewItem =~ /^library$/",
+          "group": "1_create@1"
+        },
+        {
           "command": "novelai.addEpisode",
           "when": "view == novelai.works && viewItem =~ /^work-/",
           "group": "inline"
@@ -2076,6 +2087,10 @@
       "commandPalette": [
         {
           "command": "novelai.renameSelectedEpisode",
+          "when": "false"
+        },
+        {
+          "command": "novelai.createWorkInLibrary",
           "when": "false"
         },
         {

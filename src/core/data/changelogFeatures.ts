@@ -5,6 +5,9 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
+  { version: "未定", items: [
+    "作品一覧で書庫の行を右クリックして［新規作品］を押すと、その書庫に新しい作品を作れるようになりました。作品名を打ち、種類（小説・台本など）を選んで Enter を押すと、第1話が開きます。書庫にもうある名前は、窓の上に断りが出て作れません",
+  ] },
   { version: "1.21.0", items: [
     "手元で動く AI に Strata を選べるようになりました。START-HERE.bat で Strata を起動し、「AI設定」で Strata を選びます。APIキーは要りません。つなぐ先は設定 `novelai.strata.endpoint` で変えられます（既定は `http://127.0.0.1:8080/v1`）。Strata から文脈の長さを読み取れないときは、設定 `novelai.strata.contextWindow` の長さに合わせて本文を分けて送ります。応答が遅いときや失敗したときは、ほかの手元の AI を閉じるか、小さいモデルを選ぶよう案内します",
   ] },
