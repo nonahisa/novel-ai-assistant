@@ -8,6 +8,22 @@ import { localAiGate } from "../../../src/core/localAiGate";
 import { AiQueueAbortError, resetAiSequence } from "../../../src/core/aiSequence";
 import { setLocalFetchForTests } from "../../../src/ai/fetchTimeouts";
 
+/*
+  **本物の nvidia-smi を呼ばない。** 相手が載せていないときは GPU の負荷の道へ進むので、
+  「入っていない」と答えさせる（作者の機械の GPU の様子で試験の結果を変えない）
+*/
+const nvidiaSmi = vi.hoisted(() => ({ calls: 0 }));
+vi.mock("../../../src/core/localAiLeaseNode", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/core/localAiLeaseNode")>()),
+  runNvidiaSmi: async () => {
+    nvidiaSmi.calls += 1;
+    return { kind: "missing" as const };
+  },
+}));
+
+/** 門の最初の通過（Node の部品の読み込みと札の作成）を含む待ち。重い機械の全件でも足りるように */
+const WAIT_MS = 10_000;
+
 /**
  * 送る前に、もう一方の手元AI（Ollama と Strata）がモデルを載せていないかを見る
  * （設計書6.76.2 の11番。作者の指示 2026-12-18「ollamaとstrataが同時に使われないよう
@@ -172,13 +188,15 @@ describe("もう一方の手元AIが載せているときの窓", () => {
 
       const entering = localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
       // 窓が出て［待つ］が選ばれ、1回目の見直しの前で待っている
-      await vi.waitFor(() =>
-        expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(1)
+      await vi.waitFor(
+        () => expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(1),
+        { timeout: WAIT_MS }
       );
       await vi.advanceTimersByTimeAsync(15_000);
       // 2回目の見直しでもまだ載っている
-      await vi.waitFor(() =>
-        expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(2)
+      await vi.waitFor(
+        () => expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(2),
+        { timeout: WAIT_MS }
       );
       unloaded = true;
       await vi.advanceTimersByTimeAsync(15_000);
@@ -202,8 +220,56 @@ describe("もう一方の手元AIが載せているときの窓", () => {
       model: "gemma4:26b",
       signal: controller.signal,
     });
-    await vi.waitFor(() => expect(fetched.length).toBeGreaterThan(0));
+    await vi.waitFor(() => expect(fetched.length).toBeGreaterThan(0), { timeout: WAIT_MS });
     controller.abort();
     await expect(entering).rejects.toBeInstanceOf(AiQueueAbortError);
+  });
+});
+
+describe("相手が載せていない・読めないときは窓を出さずに送る", () => {
+  /** 窓を一度も出さずに通り、GPU の負荷の道（Ollama の /api/ps を読む）へ進んだか */
+  async function expectNoPeerWindow(): Promise<void> {
+    const warn = vi
+      .spyOn(vscode.window, "showWarningMessage")
+      .mockImplementation((async () => "やめる") as never);
+    const before = nvidiaSmi.calls;
+    const leave = await localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
+    leave();
+    expect(warn).not.toHaveBeenCalled();
+    expect(fetched.some((url) => url.endsWith("/api/ps"))).toBe(true);
+    // 差し替えた nvidia-smi が呼ばれた＝本物は呼んでいない
+    expect(nvidiaSmi.calls).toBeGreaterThan(before);
+  }
+
+  test("Strata が答えない（404）", async () => {
+    serve({ "/api/ps": { models: [] } });
+    await expectNoPeerWindow();
+  });
+
+  test("Strata でないサーバーが 8080 で答えた（loaded の印があっても数えない）", async () => {
+    serve({
+      "/v1/models": { data: [{ id: "gemma", owned_by: "llamacpp", status: { value: "loaded" } }] },
+      "/api/ps": { models: [] },
+    });
+    await expectNoPeerWindow();
+  });
+
+  test("Strata が下ろしている", async () => {
+    serve({
+      "/v1/models": {
+        data: [{ id: "qwen4-35b-a3b-compact", owned_by: "strata", status: { value: "unloaded" } }],
+      },
+      "/api/ps": { models: [] },
+    });
+    await expectNoPeerWindow();
+  });
+
+  test("Strata の口へ投げると例外になる（つながらない）", async () => {
+    setLocalFetchForTests(async (url) => {
+      fetched.push(url);
+      if (url.endsWith("/v1/models")) throw new TypeError("fetch failed");
+      return jsonResponse({ models: [] });
+    });
+    await expectNoPeerWindow();
   });
 });
