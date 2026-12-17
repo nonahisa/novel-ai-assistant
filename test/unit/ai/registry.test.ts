@@ -204,7 +204,9 @@ describe("AI設定ウィザード：Strata の APIキー", () => {
     stubStrataWithKey();
     const provider = new StrataProvider(async () => []);
     const select = vi.fn(async () => undefined);
-    const showInputBox = vi.fn(async () => FAKE_KEY);
+    const showInputBox = vi.fn(
+      async (_options: { password?: boolean; prompt?: string }): Promise<string | undefined> => FAKE_KEY
+    );
     const quickPick = vi
       .fn()
       .mockResolvedValueOnce({ providerId: "strata" })
@@ -222,10 +224,10 @@ describe("AI設定ウィザード：Strata の APIキー", () => {
     // 「登録済みのキー」の窓は出ていない（選ぶ窓はAIとモデルの2回だけ）
     expect(quickPick).toHaveBeenCalledTimes(2);
     expect(showInputBox).toHaveBeenCalledOnce();
-    const options = showInputBox.mock.calls[0]?.[0] as { password?: boolean; prompt?: string };
-    expect(options.password).toBe(true);
-    expect(options.prompt).toContain("APIキーが設定されています");
-    expect(options.prompt).toContain("APIキーを作成");
+    const options = showInputBox.mock.calls[0]?.[0];
+    expect(options?.password).toBe(true);
+    expect(options?.prompt).toContain("APIキーが設定されています");
+    expect(options?.prompt).toContain("APIキーを作成");
     expect(stored.get("novelai.strata.apiKey")).toBe(FAKE_KEY);
     expect(select).toHaveBeenCalledWith("strata", "qwen-test");
   });
@@ -234,7 +236,7 @@ describe("AI設定ウィザード：Strata の APIキー", () => {
     const stored = bindFakeStore();
     stubStrataWithKey();
     const provider = new StrataProvider(async () => []);
-    const showErrorMessage = vi.fn(async () => undefined);
+    const showErrorMessage = vi.fn(async (_message: string, ..._items: string[]) => undefined);
     Object.assign(window, {
       showQuickPick: vi.fn(async () => ({ providerId: "strata" })),
       showInputBox: vi.fn(async () => undefined),
