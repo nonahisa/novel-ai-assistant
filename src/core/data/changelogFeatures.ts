@@ -5,7 +5,7 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
-  { version: "未定", items: [
+  { version: "1.23.0", items: [
     "Strata のアプリで APIキーを作ったときも、Strata を使えるようになりました。Strata が APIキーを求めると入力の窓が出るので、Strata のアプリの「アプリを接続」の画面で「APIキーを作成」を押して作ったキーを入れます。キーはほかの AI の APIキーと同じく OS の資格情報ストアに保存します。APIキーを作っていなければ、これまでどおりキー無しで使えます。入れたキーは「AI設定」で Strata を選ぶと、入力し直したり削除したりできます",
   ] },
   { version: "1.22.0", items: [
