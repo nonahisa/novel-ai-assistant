@@ -141,3 +141,48 @@ export function strataFailureNeedsMemoryHint(kind: string, status: number | unde
   if (kind === "timeout" || kind === "output_deadline") return true;
   return kind === "bad_response" && status !== undefined && status >= 500;
 }
+
+/*
+  ## APIキー（任意。作者の頼み 2026-12-18「StrataのAPIキーの欄を足してください」）
+
+  アプリ版の Strata は「アプリを接続」の画面で APIキーを作れる。作ると口は
+  `Authorization: Bearer <キー>` を求め、違えば 401 を返す。作らなければキー無しで答える。
+  そこで**キーは任意**にし、無いときはこれまでどおり "none" を送る（記事の使い方と同じ）。
+*/
+
+/** キーを作る場所（入力の窓と知らせに添える） */
+export const STRATA_API_KEY_WHERE =
+  "キーは Strata のアプリの「アプリを接続」の画面で「APIキーを作成」を押すと作れます。";
+
+/**
+ * Strata へ付ける鍵の見出し。**見出しの組み立てはここ1つ**（一覧・生成・ほかの手元AIの
+ * 確かめ・［パソコンの登録］が同じものを使う）。キーが無ければ "none"
+ */
+export function strataAuthorization(key: string | undefined): Record<string, string> {
+  const trimmed = key?.trim();
+  return { Authorization: `Bearer ${trimmed ? trimmed : "none"}` };
+}
+
+/** 鍵で断られた状態番号か（401・403）。**状態番号だけで決める**（文は読まない。実装ルール5） */
+export function isStrataKeyRejection(status: number | undefined): boolean {
+  return status === 401 || status === 403;
+}
+
+/**
+ * 鍵で断られたときの知らせの頭。**キーの値は入れない。**
+ * 次の一手（「APIキーを確認して再登録」）は種別から付く（`recoveryForAIError`）ので、ここは何が起きたかだけ
+ */
+export function strataKeyRejectedMessage(hasKey: boolean, status: number): string {
+  return hasKey
+    ? `Strata が、入れてある APIキーを受け付けませんでした（HTTP ${status}）。`
+    : `Strata に APIキーが設定されています（HTTP ${status}）。この拡張機能には、まだ Strata の APIキーが入っていません。`;
+}
+
+/** 断られたときに出す入力の窓の説明 */
+export function strataApiKeyAskPrompt(hadKey: boolean): string {
+  return (
+    (hadKey
+      ? "Strata が、入れてある APIキーを受け付けませんでした。Strata のアプリの APIキーを入力し直してください。"
+      : "Strata に APIキーが設定されています。Strata のアプリの APIキーを入力してください。") + STRATA_API_KEY_WHERE
+  );
+}

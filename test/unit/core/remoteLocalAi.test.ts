@@ -130,3 +130,35 @@ describe("Strata も別のパソコンのAIとして登録できる（2026-12-17
     expect(replacementNotice("strata", "http://127.0.0.1:8080/v1", "https://a.b.ts.net")).toBeUndefined();
   });
 });
+
+describe("Strata の APIキー（2026-12-18）", () => {
+  test("渡された鍵の見出しを付けて訊く。渡されなければ見出しを付けない（これまでどおり）", async () => {
+    const calls: RequestInit[] = [];
+    const fetcher = async (_url: string, init: RequestInit) => {
+      calls.push(init);
+      return new Response(JSON.stringify({ data: [{ id: "m" }] }), { status: 200 });
+    };
+    await checkRemoteLocalAi("strata", "https://a.b.ts.net", fetcher, { Authorization: "Bearer none" });
+    await checkRemoteLocalAi("lmstudio", "https://a.b.ts.net", fetcher);
+    expect(calls[0]).toEqual({ method: "GET", headers: { Authorization: "Bearer none" } });
+    expect(calls[1]).toEqual({ method: "GET" });
+  });
+
+  test("Strata が 401・403 で断れば、つながらないではなく鍵の問題として返す（状態番号で分ける）", async () => {
+    for (const status of [401, 403]) {
+      const fetcher = async () => new Response("{}", { status });
+      const check = await checkRemoteLocalAi("strata", "https://a.b.ts.net", fetcher, {
+        Authorization: "Bearer none",
+      });
+      expect(check).toEqual({ kind: "keyRejected" });
+      expect(remoteCheckText(check)).toContain("APIキー");
+      expect(remoteCheckText(check)).not.toContain("Tailscale");
+    }
+  });
+
+  test("Ollama・LM Studio の 401 はこれまでどおり「つながらない」", async () => {
+    const fetcher = async () => new Response("{}", { status: 401 });
+    expect(await checkRemoteLocalAi("ollama", "https://a.b.ts.net", fetcher)).toEqual({ kind: "unreachable" });
+    expect(await checkRemoteLocalAi("lmstudio", "https://a.b.ts.net", fetcher)).toEqual({ kind: "unreachable" });
+  });
+});
