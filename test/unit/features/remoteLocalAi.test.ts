@@ -36,6 +36,7 @@ let errors: string[] = [];
 const DEFAULTS: Record<LocalAiKind, string> = {
   ollama: "http://localhost:11434",
   lmstudio: "http://localhost:1234/v1",
+  strata: "http://127.0.0.1:8080/v1",
 };
 
 function deps(input: {
@@ -90,6 +91,7 @@ beforeEach(() => {
     get: <T>(key: string, defaultValue: T): T => {
       if (key === "ollama.endpoint") return (settings.ollama ?? DEFAULTS.ollama) as T;
       if (key === "lmstudio.endpoint") return (settings.lmstudio ?? DEFAULTS.lmstudio) as T;
+      if (key === "strata.endpoint") return (settings.strata ?? DEFAULTS.strata) as T;
       return defaultValue;
     },
     inspect: () => undefined,
@@ -199,6 +201,12 @@ describe("見積もりの宛先", () => {
     settings.ollama = "https://desk.tail1.ts.net";
     expect(localAiDestinationNotice("ollama")).toBe("（宛先: desk.tail1.ts.net）");
     expect(localAiDestinationNotice("gemini")).toBe("");
+  });
+
+  test("Strata も、この PC の外を指すときだけ添える（2026-12-17）", () => {
+    expect(localAiDestinationNotice("strata")).toBe("");
+    settings.strata = "https://desk.tail1.ts.net/v1";
+    expect(localAiDestinationNotice("strata")).toBe("（宛先: desk.tail1.ts.net）");
   });
 
   test("モデルの行の無い窓には1行で（出さないときは空・そのまま）", () => {

@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.20.0",
+  "version": "1.21.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -50,6 +50,7 @@
         "novelai.ollama.executablePath",
         "novelai.lmstudio.endpoint",
         "novelai.lmstudio.cliPath",
+        "novelai.strata.endpoint",
         "novelai.openai.endpoint",
         "novelai.gemini.endpoint",
         "novelai.sakura.endpoint",
@@ -2583,7 +2584,7 @@
         "novelai.chatter.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "書いている最中に、AIがひとことを「AIに相談」パネルへ差し込む。\n\n・ポップアップは出ない\n・手が20秒ほど止まっているときだけ\n・同じことは1日1回まで\n\n無料の手元AI（Ollama・LM Studio）のときだけ動く。"
+          "markdownDescription": "書いている最中に、AIがひとことを「AIに相談」パネルへ差し込む。\n\n・ポップアップは出ない\n・手が20秒ほど止まっているときだけ\n・同じことは1日1回まで\n\n無料の手元AI（Ollama・LM Studio・Strata）のときだけ動く。"
         },
         "novelai.stats.enabled": {
           "type": "boolean",
@@ -2782,7 +2783,7 @@
           "default": 600,
           "minimum": 600,
           "maximum": 1800,
-          "markdownDescription": "クラウドのAIの、1回の呼び出しで待つ時間の上限（秒）。\n\n・Gemini・さくらのAI・ChatGPT・Claude などに効く\n・既定は600秒。最大1800秒まで延ばせる\n・相談パネルで「待ち時間はいまの上限に達しました」と出たときに延ばす\n・延ばしたあとは、時間切れの下に出る札か、各AIの「タイムアウト」の設定で待ち時間そのものを延ばす\n・手元のAI（Ollama・LM Studio）の上限は1800秒で、この設定では変わらない"
+          "markdownDescription": "クラウドのAIの、1回の呼び出しで待つ時間の上限（秒）。\n\n・Gemini・さくらのAI・ChatGPT・Claude などに効く\n・既定は600秒。最大1800秒まで延ばせる\n・相談パネルで「待ち時間はいまの上限に達しました」と出たときに延ばす\n・延ばしたあとは、時間切れの下に出る札か、各AIの「タイムアウト」の設定で待ち時間そのものを延ばす\n・手元のAI（Ollama・LM Studio・Strata）の上限は1800秒で、この設定では変わらない"
         },
         "novelai.mergeChunkChars": {
           "type": "number",
@@ -2867,6 +2868,24 @@
           "default": 0,
           "minimum": 0,
           "markdownDescription": "モデルを読み込むときに指定する文脈の長さ。\n\n・`0` でモデルの最大\n・大きいほどメモリを使う"
+        },
+        "novelai.strata.endpoint": {
+          "type": "string",
+          "scope": "machine",
+          "default": "http://127.0.0.1:8080/v1",
+          "markdownDescription": "StrataのOpenAI互換の口のURL。\n\n・Strataを起動すると立つ口に合わせる\n・通常は変えない"
+        },
+        "novelai.strata.contextWindow": {
+          "type": "number",
+          "default": 8192,
+          "minimum": 512,
+          "markdownDescription": "Strataのコンテキスト長。\n\n・Strataから長さを読み取れるときは、そちらが優先\n・読み取れないときの予備\n・Strataを起動したときの長さに合わせる\n・実際より大きいと入力が黙って切り捨てられる"
+        },
+        "novelai.strata.timeoutSeconds": {
+          "type": "number",
+          "default": 300,
+          "minimum": 10,
+          "description": "Strataの1回の呼び出しのタイムアウト（秒）。既定は300秒。大きなモデルではさらに長く。"
         },
         "novelai.epub.ornamentFolder": {
           "type": "string",

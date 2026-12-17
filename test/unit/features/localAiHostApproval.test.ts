@@ -52,7 +52,9 @@ beforeEach(() => {
   }) as unknown as typeof window.showWarningMessage;
   workspace.getConfiguration = (() => ({
     get: <T>(key: string, defaultValue: T): T =>
-      (key === "ollama.endpoint" || key === "lmstudio.endpoint" ? endpoint : defaultValue) as T,
+      (key === "ollama.endpoint" || key === "lmstudio.endpoint" || key === "strata.endpoint"
+        ? endpoint
+        : defaultValue) as T,
     inspect: () => undefined,
   })) as unknown as typeof workspace.getConfiguration;
 });
@@ -92,6 +94,23 @@ describe("手元のAIの宛先がこの PC の外を指すとき", () => {
     expect(shown[0].message).toContain("192.168.1.20:11434");
     expect(shown[0].buttons).toEqual([SEND]);
     expect(tested()).toBe(0);
+  });
+
+  test("Strata も手元のAI。外なら送る前に訊き、断れば接続の確認もしない（2026-12-17）", async () => {
+    endpoint = "http://192.168.1.20:8080/v1";
+    const { provider, tested } = reachable("strata");
+    expect(await confirmProviderReachable(provider, "誤字脱字検知")).toBe(false);
+    expect(shown).toHaveLength(1);
+    expect(shown[0].modal).toBe(true);
+    expect(shown[0].message).toContain("192.168.1.20:8080");
+    expect(tested()).toBe(0);
+  });
+
+  test("Strata がこの PC の中なら何も訊かない", async () => {
+    endpoint = "http://127.0.0.1:8080/v1";
+    const { provider } = reachable("strata");
+    expect(await confirmProviderReachable(provider, "誤字脱字検知")).toBe(true);
+    expect(shown).toEqual([]);
   });
 
   test("送ると答えたら覚え、同じホストへは次から訊かない", async () => {

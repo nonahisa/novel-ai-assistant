@@ -93,6 +93,7 @@ const MACHINE_SCOPED_KEYS = [
   "novelai.readAloud.voiceEngineUrl",
   "novelai.readAloud.voicevoxUrl",
   "novelai.sakura.endpoint",
+  "novelai.strata.endpoint",
 ];
 
 /**

@@ -2690,7 +2690,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             icon: "add",
             requiresWork: false,
             detail:
-              "別のパソコンの Ollama・LM Studio を、このパソコンの代わりに使う\n\n" +
+              "別のパソコンの手元のAIを、このパソコンの代わりに使う\n\n" +
               "・Tailscale の住所（https://〜.ts.net）だけ\n\n" +
               "・種類ごとに1台",
           },
@@ -2708,7 +2708,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             label: "登録の解除",
             icon: "close",
             requiresWork: false,
-            detail: "登録をやめて、このパソコンの Ollama・LM Studio に戻す",
+            detail: "登録をやめて、このパソコンの手元のAIに戻す",
           },
         ],
       },

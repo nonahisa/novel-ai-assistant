@@ -1,5 +1,5 @@
 /**
- * **手元のPCで動くAI**（Ollama・LM Studio）のプロバイダID。**唯一の定義**。
+ * **手元のPCで動くAI**（Ollama・LM Studio・Strata）のプロバイダID。**唯一の定義**。
  *
  * ## なぜ `core` に置くか
  *
@@ -20,7 +20,7 @@
  *
  * `vscode` を引き込まない（MCP の束からも読めるように。`mcpReach.test.ts`）。
  */
-export const LOCAL_PROVIDER_IDS: readonly string[] = ["ollama", "lmstudio"];
+export const LOCAL_PROVIDER_IDS: readonly string[] = ["ollama", "lmstudio", "strata"];
 
 /** 手元のPCで動くAIか。**知らないIDはクラウド扱い**（上限の緩いほうへ倒さない） */
 export function isLocalProviderId(providerId: string): boolean {

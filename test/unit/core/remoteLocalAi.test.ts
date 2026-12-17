@@ -118,3 +118,15 @@ describe("接続の確認は、モデルの一覧を GET で訊くだけ", () =>
     expect(await checkRemoteLocalAi("ollama", "https://a.b.ts.net", fetcher)).toEqual({ kind: "unreachable" });
   });
 });
+
+describe("Strata も別のパソコンのAIとして登録できる（2026-12-17）", () => {
+  test("OpenAI 互換の口なので、LM Studio と同じく /v1 を付けて書き、外して読む", () => {
+    expect(endpointForRegistered("strata", "https://a.b.ts.net")).toBe("https://a.b.ts.net/v1");
+    expect(registeredAddressOf("strata", "https://a.b.ts.net/v1")).toBe("https://a.b.ts.net");
+  });
+
+  test("この PC の既定（127.0.0.1:8080）は登録ではなく、入れ替わりとも言わない", () => {
+    expect(registeredAddressOf("strata", "http://127.0.0.1:8080/v1")).toBeUndefined();
+    expect(replacementNotice("strata", "http://127.0.0.1:8080/v1", "https://a.b.ts.net")).toBeUndefined();
+  });
+});

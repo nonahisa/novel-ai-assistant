@@ -5,6 +5,8 @@ export type ProviderId =
   | "ollama"
   /** LM Studio（手元のPC。OpenAI互換の口） */
   | "lmstudio"
+  /** Strata（手元のPC。OpenAI互換の口。GPU と CPU で分担して大きな MoE を動かす推論エンジン） */
+  | "strata"
   | "gemini"
   | "claude"
   | "openai"

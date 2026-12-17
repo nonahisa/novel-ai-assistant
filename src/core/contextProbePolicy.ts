@@ -47,6 +47,8 @@ export const GUESSED_CONTEXT_PROVIDERS: ReadonlySet<ProviderId> = new Set<Provid
 export const CONTEXT_TUNABLE_PROVIDERS: ReadonlySet<ProviderId> = new Set<ProviderId>([
   "sakura",
   "lmstudio",
+  // 口が長さを教えないことがある（`core/strataChat.ts`）。測った値で作者の申告を正す
+  "strata",
   "openai",
   "ollama",
 ]);

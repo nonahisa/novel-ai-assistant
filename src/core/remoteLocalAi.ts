@@ -3,7 +3,7 @@ import { parseOllamaTags } from "./ollamaChat";
 import { parseOpenAiModelEntries } from "./lmstudioChat";
 
 /**
- * 別のパソコンの手元のAI（Ollama・LM Studio）を、Tailscale の住所で登録する決まり
+ * 別のパソコンの手元のAI（Ollama・LM Studio・Strata）を、Tailscale の住所で登録する決まり
  * （作者の依頼「拡張機能版も同じ動作が可能にしてください」。2026-11-30 作者の答え「代わりに使う」）。
  *
  * - **代わりに使う。** 登録すると、その種類の宛先の設定（`novelai.ollama.endpoint`・
@@ -15,28 +15,36 @@ import { parseOpenAiModelEntries } from "./lmstudioChat";
  *   打ち間違えたホストへ送られたりする。Tailscale の中は暗号化されていて、相手は自分の機械に限られる
  * - **検査するのは登録のときだけ。** 作者が設定へ手で書いた宛先（家の中の `http://192.168.…`）は
  *   これまでどおり使える（初回の送信で `features/localAiHostApproval.ts` が訊く）
- * - **接続の確認はモデルの一覧を訊くだけ**（本文は送らない）。Ollama は `/api/tags`、LM Studio は `/v1/models`
+ * - **接続の確認はモデルの一覧を訊くだけ**（本文は送らない）。Ollama は `/api/tags`、LM Studio・Strata は `/v1/models`
  *
  * VS Code API にも Node にも依存しない（通信は呼ぶ側から渡す）。
  */
 
-export type LocalAiKind = "ollama" | "lmstudio";
+export type LocalAiKind = "ollama" | "lmstudio" | "strata";
+
+/** OpenAI 互換の口（`/v1`）を持つ種類か。Ollama だけが自前の口 */
+function isOpenAiCompatible(kind: LocalAiKind): boolean {
+  return kind !== "ollama";
+}
 
 export const LOCAL_AI_KIND_LABELS: Readonly<Record<LocalAiKind, string>> = {
   ollama: "Ollama",
   lmstudio: "LM Studio",
+  strata: "Strata",
 };
 
 /** 宛先の設定の名前（`novelai.` を除いた形。`getConfiguration("novelai")` で読む） */
 export const LOCAL_AI_ENDPOINT_SETTING: Readonly<Record<LocalAiKind, string>> = {
   ollama: "ollama.endpoint",
   lmstudio: "lmstudio.endpoint",
+  strata: "strata.endpoint",
 };
 
 /** 設定の既定（package.json と揃える。解除するとここへ戻る） */
 export const LOCAL_AI_DEFAULT_ENDPOINT: Readonly<Record<LocalAiKind, string>> = {
   ollama: "http://localhost:11434",
   lmstudio: "http://localhost:1234/v1",
+  strata: "http://127.0.0.1:8080/v1",
 };
 
 export const LOCAL_AI_ONLY_TAILSCALE = "Tailscale の住所（https://〜.ts.net）だけ登録できます";
@@ -65,9 +73,9 @@ export function parseTailscaleAddress(input: string): ParsedTailscaleAddress {
   return { ok: true, url: `https://${host}`, host };
 }
 
-/** 登録した住所から、宛先の設定に書く値。LM Studio は OpenAI 互換の口（`/v1`）を付ける */
+/** 登録した住所から、宛先の設定に書く値。LM Studio・Strata は OpenAI 互換の口（`/v1`）を付ける */
 export function endpointForRegistered(kind: LocalAiKind, url: string): string {
-  return kind === "lmstudio" ? `${url}/v1` : url;
+  return isOpenAiCompatible(kind) ? `${url}/v1` : url;
 }
 
 /**
@@ -79,7 +87,7 @@ export function endpointForRegistered(kind: LocalAiKind, url: string): string {
 export function registeredAddressOf(kind: LocalAiKind, endpoint: string | undefined): string | undefined {
   if (!endpoint) return undefined;
   let raw = endpoint.trim().replace(/\/+$/, "");
-  if (kind === "lmstudio") raw = raw.replace(/\/v1$/i, "");
+  if (isOpenAiCompatible(kind)) raw = raw.replace(/\/v1$/i, "");
   const parsed = parseTailscaleAddress(raw);
   return parsed.ok ? parsed.url : undefined;
 }

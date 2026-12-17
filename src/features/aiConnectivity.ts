@@ -5,6 +5,7 @@ import type {
   ConnectionTestResult,
 } from "../ai/types";
 import { lmstudioEndpoint } from "../ai/lmstudioProvider";
+import { strataEndpoint } from "../ai/strataProvider";
 import { prepareLmStudioModel } from "../ai/registry";
 import { canRunProcesses } from "../core/runtime";
 import { paidUsageNotice } from "../core/paidUsageNotice";
@@ -175,7 +176,7 @@ export async function localStartLabel(
 }
 
 /**
- * 手元のAI（Ollama・LM Studio）の宛先が PC の外なら、初回だけ確かめる
+ * 手元のAI（Ollama・LM Studio・Strata）の宛先が PC の外なら、初回だけ確かめる
  * （`features/localAiHostApproval.ts`。設計書6.78の17）。ほかのプロバイダは素通り。
  *
  * 疎通確認も料金の確認も通らずに本文を送る入口（提案パネルの再チェック）が直に呼ぶので外へ出す
@@ -208,6 +209,14 @@ function localAiTargetOf(providerId: string): LocalAiTarget | undefined {
       displayName: "LM Studio",
       settingKey: "novelai.lmstudio.endpoint",
       endpoint: lmstudioEndpoint(),
+    };
+  }
+  // Strata も手元のAI。宛先が PC の外なら、Ollama・LM Studio と同じく初回に訊く（設計書6.78の17）
+  if (providerId === "strata") {
+    return {
+      displayName: "Strata",
+      settingKey: "novelai.strata.endpoint",
+      endpoint: strataEndpoint(),
     };
   }
   return undefined;

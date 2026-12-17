@@ -184,6 +184,16 @@ describe("管理の外の負荷とみなすか（実測の数字で）", () => {
     expect(judgement.summary).toContain("LM Studio へ送るので見ない");
   });
 
+  test("Strata へ送るときも、メモリの線を使わない（載せた量を申告しない。2026-12-17）", () => {
+    const judgement = judgeExternalLoad({
+      gpuSamples: [[gpu(6000, 0)], [gpu(6000, 0)], [gpu(6000, 0)]],
+      ollamaModels: [],
+      providerId: "strata",
+    });
+    expect(judgement.external).toBe(false);
+    expect(judgement.summary).toContain("Strata へ送るので見ない");
+  });
+
   test("NVIDIA でなければ、Ollama の情報だけでは騒がない", () => {
     const judgement = judgeExternalLoad({
       gpuSamples: [],

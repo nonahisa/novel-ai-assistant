@@ -373,8 +373,13 @@ export function judgeExternalLoad(input: ExternalLoadInput): ExternalLoadJudgeme
   if (!settling && utilization >= busyLine) {
     reasons.push(`GPU の使用率が ${Math.round(utilization)}% です`);
   }
-  const isLmStudio = input.providerId === "lmstudio";
-  const watchesMemory = !isLmStudio && splitModels.length === 0;
+  /*
+    **Ollama 以外の手元AI（LM Studio・Strata）へ送るときは、ほかのアプリのメモリを見ない。**
+    Ollama は載せた量を申告するので差し引けるが、この2つの載せたモデルは「ほかのアプリ」に
+    数えられ、送る相手そのものを混雑と取り違える（Strata は GPU と CPU に分けて大きく載せる）
+  */
+  const selfUnreported = UNREPORTED_LOCAL_AI_NAMES[input.providerId];
+  const watchesMemory = selfUnreported === undefined && splitModels.length === 0;
   if (watchesMemory && otherMiB >= limitMiB) {
     reasons.push(
       `ほかのアプリが GPU のメモリを ${gib(otherMiB)} 使っています（全体 ${gib(totalMiB)}）`
@@ -394,8 +399,8 @@ export function judgeExternalLoad(input: ExternalLoadInput): ExternalLoadJudgeme
     `メモリ ${Math.round(usedMiB)}/${Math.round(totalMiB)}MiB、` +
     `ほかのアプリ ${Math.round(otherMiB)}MiB（線 ${limitMiB}MiB` +
     `${
-      isLmStudio
-        ? "、LM Studio へ送るので見ない"
+      selfUnreported !== undefined
+        ? `、${selfUnreported} へ送るので見ない`
         : splitModels.length > 0
           ? `、${splitModels.map((model) => model.name).join("・")} を Ollama が GPU と CPU に分けて` +
             "載せているので見ない"
@@ -409,6 +414,12 @@ export function judgeExternalLoad(input: ExternalLoadInput): ExternalLoadJudgeme
 
   return { external: reasons.length > 0, reasons, summary };
 }
+
+/** 載せた量を申告しない手元AI（プロバイダID → 名前）。ほかのアプリのメモリを見ない相手 */
+const UNREPORTED_LOCAL_AI_NAMES: Readonly<Record<string, string>> = {
+  lmstudio: "LM Studio",
+  strata: "Strata",
+};
 
 /**
  * いつ負荷を見るか・警告をいつまで出さないか。

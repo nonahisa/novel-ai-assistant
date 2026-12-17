@@ -10,12 +10,12 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.20.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.21.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
 - 原稿を書き換えるAIはいません。提案を適用するのは、いつもあなたです。
-- 手元AI（Ollama / LM Studio）なら無料で使えます。クラウドAIも、鍵を入れれば機能ごとに選べます。
+- 手元AI（Ollama / LM Studio / Strata）なら無料で使えます。クラウドAIも、鍵を入れれば機能ごとに選べます。
 - 原稿がどこへ出るかは、作品ごとにあなたが決めます。外部AI（MCP）は既定で拒否します。GitHubへ出るのは、同期を設定した作品だけです。外部AIに読まれた記録は編集履歴に残ります。
 - 原稿はただのテキスト/Markdownファイルです。他のエディターとも共存できます。
 
@@ -321,6 +321,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 |---|---|---|
 | Ollama | 無料・オフライン可 | 不要 |
 | LM Studio | 無料・オフライン可 | 不要 |
+| Strata | 無料・オフライン可 | 不要 |
 | Gemini | 無料枠あり。超えると課金 | aistudio.google.com |
 | さくらのAI Engine | 無料枠あり。超えると課金 | さくらのクラウド コントロールパネル |
 | ChatGPT | 実行するたびに課金 | platform.openai.com |
@@ -332,8 +333,9 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 - Ollama：事前に起動してモデルを取得します（検知に使うなら `ollama pull gemma4:26b`）。コマンドパレットの「統合小説執筆環境: Ollama導入」で、足りないところだけを案内します
 - LM Studio：モデルを読み込み、左の「Developer」からローカルサーバーを開始してから使います（APIキー不要）
 - llama.cpp の server：`llama-server -m <gguf> --alias <名前> -c 32768 --port 8080` で起動し、設定 `novelai.lmstudio.endpoint` を `http://127.0.0.1:8080/v1` にすると、AI設定の「LM Studio」で使えます。モデルの一覧には `--alias` の名前が出ます。思考を切る指定は拡張機能が送るので、起動するときに指定する必要はありません
+- Strata：START-HERE.bat で Strata を起動してから使います（APIキー不要）。つなぐ先は既定で `http://127.0.0.1:8080/v1` です。メモリを多く使うので、ほかの手元AIは閉じておきます
 - VS Code 経由：VS Codeに繋いであるAIを借ります（APIキー不要）。GitHub Copilotにサインインするか、VS Codeの設定に各社の鍵を入れてあれば選べます。モデルの名前に提供元が付きます。初回は許可を確認します。本文を分けて何度も送る機能（抽出・誤字脱字・推敲の通し）には向きません。Copilotの無料枠（チャット50回/月）では足りません
-- コンテキスト長：ChatGPT・さくらのAI Engine・LM StudioはAPIから取得できないため、下記の `contextWindow` に実際の値を入れてください。**実際より大きいと、入力が知らないうちに切り捨てられます**
+- コンテキスト長：ChatGPT・さくらのAI Engine・LM Studio・StrataはAPIから取得できないことがあるため、下記の `contextWindow` に実際の値を入れてください。**実際より大きいと、入力が知らないうちに切り捨てられます**
 - 機能別AI割当（環境設定 → 設定管理）：8つの単位（抽出／誤字脱字／推敲／矛盾／逸脱／伏線／生成／相談）で使い分けられます
 - AIが使えないとき：機能に使うAIを選んでいない・鍵が無い・AIに届かないときは、AIを使うメニューの項目が灰色になり、名前の右に理由が出ます。押すともう一度確かめ、届けばそのまま始まり、届かなければ［AIの設定］［再試行］などが出ます。校正一括実行と「この話を校正」はAIを使わない校正も選べるので灰色になりません
 - AIチューニング（環境設定 → 初回設定・AIを使います）：合言葉を入れた詰め物を送り、実際に読める上限を測ります。結果は「設定に書く」を押したときだけ設定へ入ります
@@ -501,7 +503,7 @@ VS Code 版の Claude Code から、この拡張機能の道具（MCPサーバ�
 
 ### 別のパソコンのAI
 
-Tailscale でつないだ別のパソコンの Ollama・LM Studio を、このパソコンの代わりに使えます。「環境設定 → 別のパソコンのAI → パソコンの登録」で種類を選び、`https://〜.ts.net` の住所を入れます。「接続の確認」でつながるかを確かめ、「登録の解除」でこのパソコンの Ollama・LM Studio に戻ります。
+Tailscale でつないだ別のパソコンの Ollama・LM Studio・Strata を、このパソコンの代わりに使えます。「環境設定 → 別のパソコンのAI → パソコンの登録」で種類を選び、`https://〜.ts.net` の住所を入れます。「接続の確認」でつながるかを確かめ、「登録の解除」でこのパソコンの Ollama・LM Studio に戻ります。
 
 ### ファイル名にサブタイトル付与
 
@@ -573,6 +575,9 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.lmstudio.timeoutSeconds` | `300` | LM Studioの1回の呼び出しのタイムアウト |
 | `novelai.lmstudio.cliPath` | `""`（自動検出） | LM Studioのコマンド（`lms`）の場所 |
 | `novelai.lmstudio.loadContextLength` | `0`（モデルの最大） | モデルを読み込むときの文脈の長さ |
+| `novelai.strata.endpoint` | `http://127.0.0.1:8080/v1` | StrataのURL |
+| `novelai.strata.contextWindow` | `8192` | Strataのコンテキスト長。Strataから読み取れないときに使います |
+| `novelai.strata.timeoutSeconds` | `300` | Strataの1回の呼び出しのタイムアウト |
 | `novelai.gemini.endpoint` | `https://generativelanguage.googleapis.com/v1beta` | GeminiのURL |
 | `novelai.gemini.timeoutSeconds` | `300` | Geminiの1回の呼び出しのタイムアウト |
 | `novelai.openai.endpoint` | `https://api.openai.com/v1` | ChatGPTのURL |
@@ -625,7 +630,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 - ブラウザ版（vscode.dev / github.dev）
   - 確かめたこと：作品の登録（開いているリポジトリ・別のリポジトリ・「GitHubから追加」）と一覧表示、本文を開いて文字数を数えること、本文を書き換えて保存すること、設定資料・提案・執筆統計・プロットモードのパネル、設定資料の作者メモの保存、さくらのAI Engineでの相談、Claude に繋いで動くこと、ソース管理からGitHubへの保存
   - GitHubとの同期：この拡張機能からはGitHubへ送れません。「作品管理 → GitHub作品管理 → 保存・同期」を押すと保存の手順が出ます。［ソース管理を開く］を押すと、VS Codeの「ソース管理」が開きます。そこで確定するとGitHubへ届きます。過去の版は、GitHubのサイトでファイルの履歴を開くと見られます
-  - 使えないこと：手元で動くAI（Ollama・LM Studio）と意味検索の準備、過去の版に戻す、競合の解決、全作品同期、GitHubのセットアップ、編集者とのやり取り（渡す・参加する・返す・取り消す）、PDF出力、Claude Codeとつなぐ、人物の声での朗読と音声への書き出し、なろうAPIによる作品情報取得、未登録の自分の作品の［バックアップ作成］。これらはメニューに出さないか、押したときに理由を出します
+  - 使えないこと：手元で動くAI（Ollama・LM Studio・Strata）と意味検索の準備、過去の版に戻す、競合の解決、全作品同期、GitHubのセットアップ、編集者とのやり取り（渡す・参加する・返す・取り消す）、PDF出力、Claude Codeとつなぐ、人物の声での朗読と音声への書き出し、なろうAPIによる作品情報取得、未登録の自分の作品の［バックアップ作成］。これらはメニューに出さないか、押したときに理由を出します
   - まだ確かめていないこと：Gemini・ChatGPT・VS Code 経由のAI、相談以外のAI機能（抽出・誤字脱字の検知など）
 - 未実装：相談パネルから、人物以外の設定資料（能力・組織・場所・世界観）へ書き込むこと。人物は「相談を資料へ反映」で、紹介文と新しい人物を資料へ直接書くか、承認待ちに積むかを選べます
 
