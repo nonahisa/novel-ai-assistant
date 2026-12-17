@@ -1,0 +1,209 @@
+import * as fs from "fs";
+import * as os from "os";
+import * as path from "path";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
+import * as vscode from "vscode";
+import { startLocalAiGate } from "../../../src/features/localAiGate";
+import { localAiGate } from "../../../src/core/localAiGate";
+import { AiQueueAbortError, resetAiSequence } from "../../../src/core/aiSequence";
+import { setLocalFetchForTests } from "../../../src/ai/fetchTimeouts";
+
+/**
+ * 送る前に、もう一方の手元AI（Ollama と Strata）がモデルを載せていないかを見る
+ * （設計書6.76.2 の11番。作者の指示 2026-12-18「ollamaとstrataが同時に使われないよう
+ * 札の管理を拡大させてください」）。
+ *
+ * **作者の機械の本物を読まない。** 手元の口（`localFetch`）は差し替え、相手の窓で
+ * 終わる道だけを通す（相手の窓を出した回は GPU の負荷を見ないので、nvidia-smi も
+ * 本物の Ollama も呼ばない）。設定は試験の既定（Ollama は localhost:11434、
+ * Strata は 127.0.0.1:8080/v1、LM Studio は localhost:1234/v1）。
+ */
+
+let storage: string;
+let dispose: (() => void) | undefined;
+let fetched: string[];
+
+/** アプリ版の Strata が載せているときの `/v1/models`（2026-12-18、作者の PC の形） */
+const STRATA_LOADED = {
+  data: [
+    {
+      id: "qwen4-35b-a3b-compact",
+      owned_by: "strata",
+      status: { value: "loaded" },
+    },
+  ],
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json" },
+  });
+}
+
+/** 宛先の道ごとに答えを決める。決めていない道は 404 */
+function serve(routes: Record<string, unknown>): void {
+  setLocalFetchForTests(async (url) => {
+    fetched.push(url);
+    for (const [suffix, body] of Object.entries(routes)) {
+      if (url.endsWith(suffix)) return jsonResponse(body);
+    }
+    return jsonResponse({ error: "not found" }, 404);
+  });
+}
+
+function stubProgress(): void {
+  vi.spyOn(vscode.window, "withProgress").mockImplementation(((
+    _options: unknown,
+    task: (
+      progress: { report(value: { message?: string }): void },
+      token: { isCancellationRequested: boolean; onCancellationRequested(fn: () => void): void }
+    ) => Thenable<unknown>
+  ) =>
+    task(
+      { report: () => undefined },
+      { isCancellationRequested: false, onCancellationRequested: () => undefined }
+    )) as never);
+}
+
+beforeEach(() => {
+  resetAiSequence();
+  fetched = [];
+  storage = fs.mkdtempSync(path.join(os.tmpdir(), "novelai-gate-peer-"));
+  const handle = startLocalAiGate({ globalStorageUri: vscode.Uri.file(storage) } as never);
+  dispose = handle ? () => handle.dispose() : undefined;
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  setLocalFetchForTests(undefined);
+  dispose?.();
+  resetAiSequence();
+  fs.rmSync(storage, { recursive: true, force: true });
+});
+
+describe("もう一方の手元AIが載せているときの窓", () => {
+  test("Ollama へ送る前に Strata が載せていれば窓を出し、［やめる］で止める", async () => {
+    serve({ "/v1/models": STRATA_LOADED });
+    const shown: Array<{ message: string; detail: string | undefined; items: string[] }> = [];
+    vi.spyOn(vscode.window, "showWarningMessage").mockImplementation((async (
+      message: string,
+      options: { detail?: string },
+      ...items: string[]
+    ) => {
+      shown.push({ message, detail: options.detail, items });
+      return "やめる";
+    }) as never);
+
+    await expect(
+      localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" })
+    ).rejects.toBeInstanceOf(AiQueueAbortError);
+
+    expect(shown).toHaveLength(1);
+    expect(shown[0].message).toBe("手元のAIへ送る前に確かめてください。");
+    expect(shown[0].detail).toBe(
+      "Strata がモデル（qwen4-35b-a3b-compact）を載せています。" +
+        "このまま Ollama へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
+        "Strata のアプリの［モデル］で［読み込み解除］を押すと空きます。"
+    );
+    expect(shown[0].items).toEqual(["待つ", "このまま送る", "やめる"]);
+  });
+
+  test("［このまま送る］なら送り、この回は GPU の負荷を見ない（窓を重ねない）", async () => {
+    serve({ "/v1/models": STRATA_LOADED });
+    const warn = vi
+      .spyOn(vscode.window, "showWarningMessage")
+      .mockImplementation((async () => "このまま送る") as never);
+
+    const leave = await localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
+    leave();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+    // GPU の負荷を見る道は Ollama の /api/ps を読む。この回は読んでいない
+    expect(fetched.some((url) => url.endsWith("/api/ps"))).toBe(false);
+    expect(fetched).toEqual(["http://127.0.0.1:8080/v1/models"]);
+  });
+
+  test("Strata へ送る前に Ollama が載せていれば、逆向きの文で窓を出す", async () => {
+    serve({
+      "/api/ps": { models: [{ name: "gemma4:26b", size: 1227557434, size_vram: 902960248 }] },
+    });
+    const details: Array<string | undefined> = [];
+    vi.spyOn(vscode.window, "showWarningMessage").mockImplementation((async (
+      _message: string,
+      options: { detail?: string }
+    ) => {
+      details.push(options.detail);
+      return "やめる";
+    }) as never);
+
+    await expect(
+      localAiGate()!.enter({ providerId: "strata", model: "qwen4-35b-a3b-compact" })
+    ).rejects.toBeInstanceOf(AiQueueAbortError);
+
+    expect(details).toEqual([
+      "Ollama がモデル（gemma4:26b）を載せています。" +
+        "このまま Strata へ送ると、GPU のメモリが足りずにモデルが載らないことがあります。" +
+        "Ollama は使わずにいると数分で自分で下ろします。",
+    ]);
+    // LM Studio の自前の口も聞くが、404（動いていない）は載せていないとみなす
+    expect(fetched).toContain("http://localhost:1234/api/v0/models");
+  });
+
+  test("［待つ］は相手が下ろすまで待ち、下ろしたら送る", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    try {
+      let unloaded = false;
+      setLocalFetchForTests(async (url) => {
+        fetched.push(url);
+        if (url.endsWith("/v1/models")) {
+          return jsonResponse(
+            unloaded
+              ? { data: [{ id: "qwen4-35b-a3b-compact", owned_by: "strata", status: { value: "unloaded" } }] }
+              : STRATA_LOADED
+          );
+        }
+        return jsonResponse({}, 404);
+      });
+      stubProgress();
+      vi.spyOn(vscode.window, "showWarningMessage").mockImplementation(
+        (async () => "待つ") as never
+      );
+
+      const entering = localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
+      // 窓が出て［待つ］が選ばれ、1回目の見直しの前で待っている
+      await vi.waitFor(() =>
+        expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(1)
+      );
+      await vi.advanceTimersByTimeAsync(15_000);
+      // 2回目の見直しでもまだ載っている
+      await vi.waitFor(() =>
+        expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(2)
+      );
+      unloaded = true;
+      await vi.advanceTimersByTimeAsync(15_000);
+      const leave = await entering;
+      leave();
+      expect(fetched.filter((url) => url.endsWith("/v1/models")).length).toBe(3);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  test("［待つ］のあいだも中止できる", async () => {
+    serve({ "/v1/models": STRATA_LOADED });
+    stubProgress();
+    vi.spyOn(vscode.window, "showWarningMessage").mockImplementation(
+      (async () => "待つ") as never
+    );
+    const controller = new AbortController();
+    const entering = localAiGate()!.enter({
+      providerId: "ollama",
+      model: "gemma4:26b",
+      signal: controller.signal,
+    });
+    await vi.waitFor(() => expect(fetched.length).toBeGreaterThan(0));
+    controller.abort();
+    await expect(entering).rejects.toBeInstanceOf(AiQueueAbortError);
+  });
+});

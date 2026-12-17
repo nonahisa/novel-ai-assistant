@@ -29,10 +29,26 @@ import {
   readOllamaPsWith,
   type ExternalLoadJudgement,
 } from "../core/gpuLoad";
+import {
+  loadedPeers,
+  ollamaReading,
+  peerLoadSummary,
+  peerLoadWarning,
+  peerWaitMessage,
+  peersToWatch,
+  readJsonWith,
+  readLmStudioLoaded,
+  readStrataLoaded,
+  type LoadedPeer,
+  type PeerAiId,
+  type PeerLoad,
+  type PeerReading,
+} from "../core/localAiPeerLoad";
 import { canRunProcesses, randomUuid } from "../core/runtime";
 import { logLine } from "../core/logger";
 import { localFetch } from "../ai/fetchTimeouts";
-import { strataEndpoint } from "../ai/strataProvider";
+import { strataAuthHeaders, strataEndpoint } from "../ai/strataProvider";
+import { lmstudioEndpoint } from "../ai/lmstudioProvider";
 import { isLoopbackEndpoint } from "../core/loopbackHost";
 import { globalStorageRoot } from "./globalStoragePath";
 import {
@@ -55,6 +71,9 @@ import { currentRunControl, type RunControl } from "./localAiRunControl";
  *    待っているあいだは「別の窓の「〜」の完了を待っています…」と出し、中止できる
  * 2. **管理外（ほかのアプリ）**：札を新しく取ったとき（と、持ち続けているあいだは
  *    5分ごと）に GPU の負荷を見て、高ければ［待つ］［このまま送る］［やめる］を問う
+ * 3. **もう一方の手元AI（Ollama と Strata）**：2 と同じ間合いで、**先に**相手がモデルを
+ *    載せているかを口へ聞き、載せていれば同じ3つを問う（6.76.2 の11番。作者の指示
+ *    2026-12-18「ollamaとstrataが同時に使われないよう札の管理を拡大させてください」）
  *
  * **ブラウザ版では動かさない**（手元のAIを使わない。`canRunProcesses()`）。
  * Node の部品（`core/localAiLeaseNode.ts`）は**動的 import**で持ってくる
@@ -363,6 +382,13 @@ class ExtensionLocalAiGate implements LocalAiGate {
     // （別の機械の Ollama を使っている作者もいる）
     if (!(await this.sendsToThisMachine(request.providerId))) return;
 
+    /*
+      **もう一方の手元AIを先に見て、窓を出したらこの回は GPU の窓へ進まない**（同じ回に
+      2つ重ねない）。相手が載せていれば GPU のメモリの線もたいてい越えるが、相手の名前と
+      空け方を言えるほうが作者は次の一手を取りやすい
+    */
+    if (await this.checkPeerLoad(request, abort, control)) return;
+
     const judgement = await this.probe(request.providerId);
     if (!judgement) return;
     logLine(`手元のAIへ送る前の負荷：${judgement.summary}`);
@@ -394,6 +420,139 @@ class ExtensionLocalAiGate implements LocalAiGate {
     // 同じ道で止める**——機能側は token の中止だけを「作者が止めた」と読む
     control?.cancel();
     throw new AiQueueAbortError("GPU の負荷が高いため、送るのをやめました。");
+  }
+
+  /**
+   * もう一方の手元AIがモデルを載せていないかを見て、載せていれば作者に問う
+   * （設計書6.76.2 の11番）。**窓を出したら true**（この回は GPU の窓を出さない）。
+   *
+   * 読めない相手（動いていない・断られた・Strata でないサーバーが答えた）は
+   * 「載せていない」とみなして窓を出さない。ログには毎回1行残す。
+   */
+  private async checkPeerLoad(
+    request: LocalAiGateRequest,
+    abort: AbortController,
+    control: RunControl | undefined
+  ): Promise<boolean> {
+    const loads = await this.readPeerLoads(request.providerId);
+    if (loads.length === 0) return false;
+    logLine(`手元のAIへ送る前の相手：${peerLoadSummary(loads)}`);
+    const loaded = loadedPeers(loads);
+    if (loaded.length === 0) return false;
+
+    const warning = peerLoadWarning(request.providerId, loaded);
+    const choice = await vscode.window.showWarningMessage(
+      warning.message,
+      { modal: true, detail: warning.detail },
+      "待つ",
+      "このまま送る",
+      "やめる"
+    );
+    logLine(`もう一方の手元のAIの警告：「${choice ?? "閉じた"}」が選ばれました。`);
+
+    if (choice === "このまま送る") {
+      // GPU の窓と同じ間合いで黙る（その実行のあいだと、少なくとも10分）
+      this.schedule.snooze(Date.now());
+      return true;
+    }
+    if (choice === "待つ") {
+      await this.waitForPeerToUnload(request, abort, control, loaded);
+      return true;
+    }
+    // ［やめる］と、閉じた（Esc）とき。GPU の窓と同じく、一括処理ならその中止の道で止める
+    control?.cancel();
+    throw new AiQueueAbortError(
+      "もう一方の手元のAIがモデルを載せているため、送るのをやめました。"
+    );
+  }
+
+  /** 宛先から見た相手を、この機械にいるものだけ読む。**投げない**（失敗は「読めない」に直す） */
+  private async readPeerLoads(providerId: string): Promise<PeerLoad[]> {
+    try {
+      const endpoints: Record<PeerAiId, string> = {
+        ollama: ollamaEndpoint(),
+        lmstudio: lmstudioEndpoint(),
+        strata: strataEndpoint(),
+      };
+      const loads: PeerLoad[] = [];
+      for (const peer of peersToWatch(providerId, endpoints)) {
+        // **別の機械の相手が載せていても、この機械の GPU は埋まらない**
+        if (!(await this.sendsToThisMachine(peer))) continue;
+        loads.push({ peer, reading: await this.readPeer(peer, endpoints[peer]) });
+      }
+      return loads;
+    } catch (error) {
+      logLine(
+        "もう一方の手元のAIを確かめられませんでした。今までどおり送ります：" +
+          (error instanceof Error ? error.message : String(error))
+      );
+      return [];
+    }
+  }
+
+  private async readPeer(peer: PeerAiId, endpoint: string): Promise<PeerReading> {
+    try {
+      const base = endpoint.replace(/\/+$/, "");
+      if (peer === "ollama") {
+        return ollamaReading(
+          await readOllamaPsWith((signal) => localFetch(`${base}/api/ps`, { signal }, 2000))
+        );
+      }
+      if (peer === "strata") {
+        // **鍵の見出しは Strata にだけ付ける**（ほかの相手へ Strata の鍵を送らない。6.123）
+        const headers = await strataAuthHeaders();
+        const read = await readJsonWith((signal) =>
+          localFetch(`${base}/models`, { signal, headers }, 2000)
+        );
+        return read.ok ? readStrataLoaded(read.json) : { kind: "unreadable", reason: read.reason };
+      }
+      // LM Studio の自前の口（設定は `…/v1` の口なので、末尾の /v1 を落とす）
+      const read = await readJsonWith((signal) =>
+        localFetch(`${base.replace(/\/v1$/i, "")}/api/v0/models`, { signal }, 2000)
+      );
+      return read.ok ? readLmStudioLoaded(read.json) : { kind: "unreadable", reason: read.reason };
+    } catch (error) {
+      return {
+        kind: "unreadable",
+        reason: error instanceof Error ? error.message : String(error),
+      };
+    }
+  }
+
+  /**
+   * ［待つ］：相手が下ろすまで間を置いて見直す（GPU の負荷の［待つ］と同じ間合い）。
+   * **Strata は自分では下ろさない**ので、作者がアプリで解除するまで続く（中止はできる）。
+   */
+  private async waitForPeerToUnload(
+    request: LocalAiGateRequest,
+    abort: AbortController,
+    control: RunControl | undefined,
+    initial: readonly LoadedPeer[]
+  ): Promise<void> {
+    const display = openWaitDisplay(
+      "もう一方の手元のAIが空くのを待っています",
+      () => abort.abort(),
+      control,
+      request.signal !== undefined
+    );
+    const started = Date.now();
+    let loaded = initial;
+    try {
+      while (loaded.length > 0) {
+        display.report(peerWaitMessage(loaded));
+        await sleepAbortable(LOAD_WAIT_RECHECK_MS, abort.signal);
+        const loads = await this.readPeerLoads(request.providerId);
+        loaded = loadedPeers(loads);
+        if (loaded.length === 0) {
+          logLine(
+            `もう一方の手元のAIが空いたので送ります（${Math.round((Date.now() - started) / 1000)}秒待ちました）` +
+              (loads.length > 0 ? `：${peerLoadSummary(loads)}` : "")
+          );
+        }
+      }
+    } finally {
+      display.close();
+    }
   }
 
   private async waitForLoadToDrop(
