@@ -14,6 +14,7 @@ import { VsCodeLmProvider } from "./vscodeLmProvider";
 import { OpenAIProvider } from "./openaiProvider";
 import { SakuraProvider } from "./sakuraProvider";
 import { LmStudioProvider } from "./lmstudioProvider";
+import { StrataProvider } from "./strataProvider";
 import { GeminiProvider } from "./geminiProvider";
 import { withProgress } from "../views/progress";
 import { probeGeneration } from "./generationProbe";
@@ -177,6 +178,8 @@ export class AIRegistry {
     for (const provider of [
       new OllamaProvider(),
       new LmStudioProvider(),
+      // 手元のAIの3つ目（2026-12-17）。手元のものを先にまとめて並べる
+      new StrataProvider(),
       new GeminiProvider(context),
       new OpenAIProvider(context),
       new SakuraProvider(context),
@@ -545,6 +548,7 @@ async function pickProviderAndModelInWindow(
   const providerDescriptions: Partial<Record<ProviderId, string>> = {
     ollama: "無料・オフライン可。ローカル実行",
     lmstudio: "無料・オフライン可。ローカル実行",
+    strata: "無料・オフライン可。ローカル実行",
     gemini: "無料枠あり。超えると課金される",
     openai: "実行するたびに課金される",
     sakura: "国内のサービス。無料枠あり。超えると課金される",

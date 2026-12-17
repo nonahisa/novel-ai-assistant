@@ -38,6 +38,7 @@ type NoticeFeature = (typeof NOTICE_FEATURES)[number];
 const PROVIDER_IDS = [
   "ollama",
   "lmstudio",
+  "strata",
   "gemini",
   "claude",
   "openai",

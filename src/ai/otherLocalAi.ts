@@ -1,5 +1,7 @@
 import { ollamaEndpoint } from "../features/aiConnectivity";
 import { lmstudioEndpoint } from "./lmstudioProvider";
+import { strataEndpoint } from "./strataProvider";
+import { endpointHostKey } from "../core/loopbackHost";
 import type { ProviderId } from "./types";
 import { isLocalProviderId } from "../core/localProviders";
 
@@ -36,26 +38,49 @@ export function isLocalProvider(id: ProviderId): boolean {
   return isLocalProviderId(id);
 }
 
-/**
- * 失敗した側から見た「もう一方」。手元AI以外なら undefined。
- *
- * **名前と接続先を対で返す。** 案内に名前を出さないと、作者は
- * どちらを終了すればよいのか分からない。
- */
-export function otherLocalAi(
-  failed: ProviderId
-): { name: string; endpoint: string } | undefined {
-  if (failed === "ollama") {
-    return { name: "LM Studio", endpoint: lmstudioEndpoint() };
-  }
-  if (failed === "lmstudio") {
-    return { name: "Ollama", endpoint: ollamaEndpoint() };
-  }
-  return undefined;
+/** 手元のAIの名前と接続先。案内に名前を出さないと、作者はどれを終了すればよいか分からない */
+interface LocalAiPeer {
+  readonly id: ProviderId;
+  readonly name: string;
+  readonly endpoint: string;
+}
+
+function localAiPeers(): LocalAiPeer[] {
+  return [
+    { id: "ollama", name: "Ollama", endpoint: ollamaEndpoint() },
+    { id: "lmstudio", name: "LM Studio", endpoint: lmstudioEndpoint() },
+    // Strata は GPU と CPU に分けて大きな MoE を載せるので、VRAM も RAM も大きく使う（2026-12-17）
+    { id: "strata", name: "Strata", endpoint: strataEndpoint() },
+  ];
 }
 
 /**
- * 案内へ足す一文。もう一方が動いていなければ空文字。
+ * 失敗した側から見た「ほかの手元AI」。手元AI以外なら空。
+ *
+ * **3つになったので並びで返す**（2026-12-17、Strata を足した）。
+ *
+ * **失敗した側と同じ接続先のものは相手に数えない。** Strata の既定（127.0.0.1:8080）は
+ * llama.cpp の server の既定と同じで、LM Studio の欄を llama-server へ向けている作者がいる
+ * （設計書6.24）。数えると、失敗した当のサーバーを「もう一方」として終了を勧めてしまう。
+ */
+export function otherLocalAis(failed: ProviderId): Array<{ name: string; endpoint: string }> {
+  if (!isLocalProvider(failed)) return [];
+  const peers = localAiPeers();
+  const self = peers.find((peer) => peer.id === failed);
+  const selfKey = self ? serverKey(self.endpoint) : undefined;
+  return peers
+    .filter((peer) => peer.id !== failed)
+    .filter((peer) => selfKey === undefined || serverKey(peer.endpoint) !== selfKey)
+    .map(({ name, endpoint }) => ({ name, endpoint }));
+}
+
+/** 同じサーバーかを比べる鍵。localhost と 127.0.0.1 と ::1 は同じ PC の同じ口として揃える */
+function serverKey(endpoint: string): string | undefined {
+  return endpointHostKey(endpoint)?.replace(/^(localhost|\[::1\])(?=:|$)/, "127.0.0.1");
+}
+
+/**
+ * 案内へ足す一文。ほかの手元AIが動いていなければ空文字。
  *
  * **動いていないときは何も言わない。** 心当たりの無い助言を並べると、
  * 本当に効く助言まで読み飛ばされる。
@@ -64,22 +89,36 @@ export async function noteOtherLocalAiRunning(
   failed: ProviderId,
   probe: (endpoint: string) => Promise<boolean> = defaultProbe
 ): Promise<string> {
-  const other = otherLocalAi(failed);
-  if (!other) return "";
-  let running = false;
-  try {
-    running = await probe(other.endpoint);
-  } catch {
-    // 確かめられないなら黙る。**ここで失敗しても、元の失敗の報告は続ける**
-    return "";
-  }
-  if (!running) return "";
+  const running = await runningOtherLocalAis(failed, probe);
+  if (running.length === 0) return "";
+  const names = running.join("・");
   // 通知にそのまま出るので、Markdownの記号は使わない（`plainTextUi.test.ts`）
   return (
-    `${other.name}も動いています。` +
-    "2つのAIが同じメモリを取り合うため、" +
-    `使わないほうの${other.name}を終了すると載ることがあります。`
+    `${names}も動いています。` +
+    "手元のAIどうしが同じメモリを取り合うため、" +
+    `使わないほうの${names}を終了すると載ることがあります。`
   );
+}
+
+/**
+ * ほかの手元AIのうち、いま答えるものの名前。手元AI以外・どれも動いていなければ空。
+ *
+ * 確かめられないもの（突いて例外になったもの）は数えない。**ここで失敗しても、
+ * 元の失敗の報告は続ける。** Strata の遅い・失敗の案内（`ai/strataProvider.ts`）も使う
+ */
+export async function runningOtherLocalAis(
+  failed: ProviderId,
+  probe: (endpoint: string) => Promise<boolean> = defaultProbe
+): Promise<string[]> {
+  const running: string[] = [];
+  for (const other of otherLocalAis(failed)) {
+    try {
+      if (await probe(other.endpoint)) running.push(other.name);
+    } catch {
+      // 確かめられないものは黙る
+    }
+  }
+  return running;
 }
 
 async function defaultProbe(endpoint: string): Promise<boolean> {

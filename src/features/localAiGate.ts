@@ -32,6 +32,8 @@ import {
 import { canRunProcesses, randomUuid } from "../core/runtime";
 import { logLine } from "../core/logger";
 import { localFetch } from "../ai/fetchTimeouts";
+import { strataEndpoint } from "../ai/strataProvider";
+import { isLoopbackEndpoint } from "../core/loopbackHost";
 import { globalStorageRoot } from "./globalStoragePath";
 import {
   isLocalLmStudioEndpoint,
@@ -294,6 +296,8 @@ class ExtensionLocalAiGate implements LocalAiGate {
     try {
       if (providerId === "ollama") return await isLocalOllamaEndpoint();
       if (providerId === "lmstudio") return await isLocalLmStudioEndpoint();
+      // Strata はこちらから起動しないので、起動の道具（Node 専用）を読まずに宛先だけで決める
+      if (providerId === "strata") return isLoopbackEndpoint(strataEndpoint());
     } catch {
       // 分からなければ見ない（空振りの警告を出さない側へ倒す）
     }

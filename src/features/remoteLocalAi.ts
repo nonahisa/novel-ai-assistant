@@ -30,7 +30,7 @@ import { askText, cancelItem, isCancelItem } from "../views/dialogs";
  * 画面と設定と通信は引数で受ける（単体テストから本物の通信へ出さないため）。
  */
 
-const KINDS: readonly LocalAiKind[] = ["ollama", "lmstudio"];
+const KINDS: readonly LocalAiKind[] = ["ollama", "lmstudio", "strata"];
 
 export interface RemoteLocalAiDeps {
   /** その種類の宛先の設定（いま効いている値） */

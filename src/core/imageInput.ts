@@ -57,6 +57,7 @@ export function imageSupportFor(
       return { kind: "unknown", note: IMAGE_SUPPORT_UNKNOWN_NOTE };
     case "ollama":
     case "lmstudio":
+    case "strata":
     case "claude": {
       if (model?.imageInput === true) return { kind: "yes" };
       if (model?.imageInput === false) {

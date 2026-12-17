@@ -36,6 +36,7 @@ let errors: string[] = [];
 const DEFAULTS: Record<LocalAiKind, string> = {
   ollama: "http://localhost:11434",
   lmstudio: "http://localhost:1234/v1",
+  strata: "http://127.0.0.1:8080/v1",
 };
 
 function deps(input: {

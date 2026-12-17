@@ -17,7 +17,7 @@ import {
  * 足すと差し替えに無い名前として落ちる（差し替えを全部直すより、置き場を分けたほうが小さい）
  */
 export function localAiDestinationNotice(providerId: string): string {
-  if (providerId !== "ollama" && providerId !== "lmstudio") return "";
+  if (providerId !== "ollama" && providerId !== "lmstudio" && providerId !== "strata") return "";
   const kind: LocalAiKind = providerId;
   const endpoint = vscode.workspace
     .getConfiguration("novelai")
