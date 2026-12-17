@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import { endpointHostKey, isLoopbackEndpoint } from "../core/loopbackHost";
 
 /**
- * 手元のAI（Ollama・LM Studio）の宛先がこの PC の外を指すとき、初回だけ確かめて答えを覚える
+ * 手元のAI（Ollama・LM Studio・Strata）の宛先がこの PC の外を指すとき、初回だけ確かめて答えを覚える
  * （セキュリティ点検 2026-11-21。設計書6.78）。
  *
  * 手元のAIは有料でないので、料金の確認（`confirmPaidUsage`）は出ない。宛先の設定が別の機械を
@@ -31,7 +31,7 @@ export function rememberLocalAiHostApproval(storage: vscode.Memento): void {
 }
 
 export interface LocalAiTarget {
-  /** 「Ollama」「LM Studio」 */
+  /** 「Ollama」「LM Studio」「Strata」 */
   displayName: string;
   /** 設定の名前（`novelai.ollama.endpoint`） */
   settingKey: string;

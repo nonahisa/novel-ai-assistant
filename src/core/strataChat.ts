@@ -114,7 +114,8 @@ export function strataNotRunningMessage(endpoint: string, onThisMachine: boolean
  * 「〜と動くことがあります」と言い、効きそうな一手を1つだけ出す:
  *
  * - ほかの手元AIが動いていれば、それを閉じる（同じメモリを取り合っている。いちばん効く）
- * - 動いていなければ、小さいモデルを選ぶ
+ * - 動いていなければ、小さいモデルを選ぶ（サーバー側のエラーのときだけ。時間切れには
+ *   「タイムアウトを延ばす」の一手がもう付くので、呼ぶ側が重ねない）
  *
  * @param othersRunning いま答える、ほかの手元AIの名前（`runningOtherLocalAis`）
  */

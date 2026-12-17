@@ -82,6 +82,15 @@ describe("繋ぎ先の設定", () => {
     expect(sent[0].url).toBe("http://127.0.0.1:9090/v1/models");
   });
 
+  test("手引きどおり道の無い住所（http://127.0.0.1:8080）を書いたら /v1 を補う。道があれば触らない", () => {
+    stubSettings({ "strata.endpoint": "http://127.0.0.1:8080" });
+    expect(strataEndpoint()).toBe("http://127.0.0.1:8080/v1");
+    stubSettings({ "strata.endpoint": "http://127.0.0.1:8080/" });
+    expect(strataEndpoint()).toBe("http://127.0.0.1:8080/v1");
+    stubSettings({ "strata.endpoint": "http://127.0.0.1:8080/openai/v1" });
+    expect(strataEndpoint()).toBe("http://127.0.0.1:8080/openai/v1");
+  });
+
   test("空にしたら既定へ戻る", () => {
     stubSettings({ "strata.endpoint": "  " });
     expect(strataEndpoint()).toBe("http://127.0.0.1:8080/v1");
@@ -283,6 +292,40 @@ describe("遅い・失敗したときのメモリの案内（作者 2026-12-17�
     expect(unreachable.kind).toBe("not_running");
     expect(unreachable.message).not.toContain("メモリ");
     expect(probe).not.toHaveBeenCalled();
+  });
+
+  /** Node の待ち時間で切れた失敗（`isFetchTimeout` が見る形） */
+  function rejectWithNodeTimeout(): void {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () =>
+        Promise.reject(Object.assign(new TypeError("fetch failed"), { cause: { code: "UND_ERR_HEADERS_TIMEOUT" } }))
+      )
+    );
+  }
+
+  test("時間切れで、ほかの手元AIが動いていれば閉じる一手を添える", async () => {
+    rejectWithNodeTimeout();
+    const error = (await new StrataProvider(async () => ["LM Studio"])
+      .generate(params)
+      .catch((e: unknown) => e)) as AIError;
+    expect(error.kind).toBe("timeout");
+    expect(error.message).toContain("LM Studioを閉じてメモリを空ける");
+  });
+
+  test("**時間切れで、ほかが動いていなければ何も足さない**（「タイムアウトを延ばす」の一手と重ねない）", async () => {
+    rejectWithNodeTimeout();
+    const error = (await new StrataProvider(noOthers).generate(params).catch((e: unknown) => e)) as AIError;
+    expect(error.kind).toBe("timeout");
+    expect(error.message).not.toContain("小さいモデル");
+    expect(error.message).not.toContain("メモリ");
+  });
+
+  test("接続の確認が時間切れで、ほかが動いていれば、確認の文にも閉じる一手が出る", async () => {
+    rejectWithNodeTimeout();
+    const result = await new StrataProvider(async () => ["Ollama"]).testConnection();
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain("Ollamaを閉じて");
   });
 
   test("確かめに失敗しても、元の失敗は届く（小さいモデルの案内になる）", async () => {

@@ -67,11 +67,22 @@ export function otherLocalAis(failed: ProviderId): Array<{ name: string; endpoin
   if (!isLocalProvider(failed)) return [];
   const peers = localAiPeers();
   const self = peers.find((peer) => peer.id === failed);
+  const seen = new Set<string>();
   const selfKey = self ? serverKey(self.endpoint) : undefined;
-  return peers
-    .filter((peer) => peer.id !== failed)
-    .filter((peer) => selfKey === undefined || serverKey(peer.endpoint) !== selfKey)
-    .map(({ name, endpoint }) => ({ name, endpoint }));
+  if (selfKey !== undefined) seen.add(selfKey);
+  const others: Array<{ name: string; endpoint: string }> = [];
+  for (const peer of peers) {
+    if (peer.id === failed) continue;
+    // **相手どうしも、同じサーバーは1つにまとめる**（LM Studio の欄と Strata が同じ 8080 を
+    // 指すと、同じものが2つの名前で並ぶ）。先に並べたほうの名前で出す
+    const key = serverKey(peer.endpoint);
+    if (key !== undefined) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+    }
+    others.push({ name: peer.name, endpoint: peer.endpoint });
+  }
+  return others;
 }
 
 /** 同じサーバーかを比べる鍵。localhost と 127.0.0.1 と ::1 は同じ PC の同じ口として揃える */
@@ -125,7 +136,22 @@ async function defaultProbe(endpoint: string): Promise<boolean> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 2000);
   try {
-    // 生きているかだけを見る。どの道を叩いても、応答が返れば動いている
+    /*
+      **OpenAI 互換の口（`…/v1`）は、モデルの一覧が OpenAI の形で返ったときだけ「動いている」。**
+      Strata の既定の 8080 はほかのサーバーもよく使う港で、根元が答えるだけで数えると、
+      Strata を入れていない作者に「Strataも動いています」と出る（2026-12-17）
+    */
+    if (/\/v1$/i.test(endpoint)) {
+      const response = await fetch(`${endpoint}/models`, { signal: controller.signal });
+      if (!response.ok) return false;
+      const json: unknown = await response.json();
+      return (
+        typeof json === "object" &&
+        json !== null &&
+        Array.isArray((json as { data?: unknown }).data)
+      );
+    }
+    // Ollama は自前の口。生きているかだけを見る。どの道を叩いても、応答が返れば動いている
     const response = await fetch(new URL("/", endpoint).toString(), {
       signal: controller.signal,
     });

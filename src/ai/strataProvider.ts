@@ -101,7 +101,24 @@ export function strataEndpoint(): string {
     .getConfiguration("novelai")
     .get<string>("strata.endpoint", STRATA_DEFAULT_ENDPOINT)
     .trim();
-  return (configured || STRATA_DEFAULT_ENDPOINT).replace(/\/+$/, "");
+  return withOpenAiPath((configured || STRATA_DEFAULT_ENDPOINT).replace(/\/+$/, ""));
+}
+
+/**
+ * 道の無い住所（`http://127.0.0.1:8080`）なら `/v1` を補う。
+ *
+ * Strata の手引きは口を `http://127.0.0.1:8080` と書いており、そのまま貼られると
+ * `/models` を叩いて 404（「モデルが見つかりません」）になる。道を書いてあれば触らない
+ * （作者が別の道で立てている場合を壊さない）。読めない住所もそのまま返す（失敗は通信の側で出る）
+ */
+function withOpenAiPath(endpoint: string): string {
+  try {
+    const url = new URL(endpoint);
+    if (url.pathname === "" || url.pathname === "/") return `${endpoint}/v1`;
+  } catch {
+    // そのまま
+  }
+  return endpoint;
 }
 
 export class StrataProvider implements AIProvider {
@@ -135,8 +152,15 @@ export class StrataProvider implements AIProvider {
     try {
       running = await this.runningOthers();
     } catch {
-      // 確かめられなければ、ほかのAIは動いていない扱い（小さいモデルの案内になる）
+      // 確かめられなければ、ほかのAIは動いていない扱い
     }
+    /*
+      **時間切れには、ほかの手元AIが動いているときだけ添える。** 時間切れの文には
+      「タイムアウトを延ばす」の一手がもう付いている（`recoveryForAIError`）。
+      小さいモデルの案内まで重ねると、次の一手が3つ並んで読み飛ばされる。
+      閉じる案内は、取り合いが見えているときの別の手なので添える
+    */
+    if (running.length === 0 && error.kind !== "bad_response") return error;
     return new AIError(
       `${error.message}${strataMemoryHint(running)}`,
       error.kind,

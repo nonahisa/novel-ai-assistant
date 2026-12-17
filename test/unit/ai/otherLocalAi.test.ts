@@ -49,6 +49,49 @@ describe("もう一方の手元AI", () => {
     expect(otherLocalAis("strata").map((other) => other.name)).toEqual(["Ollama"]);
   });
 
+  it("**相手どうしが同じ接続先なら1つにまとめる**（Ollama が失敗し、LM Studio の欄が Strata と同じ 8080）", () => {
+    workspace.getConfiguration = () => ({
+      get: <T>(key: string, defaultValue: T): T =>
+        key === "lmstudio.endpoint" ? ("http://127.0.0.1:8080/v1" as T) : defaultValue,
+    });
+    expect(otherLocalAis("ollama").map((other) => other.name)).toEqual(["LM Studio"]);
+  });
+
+  it("**8080 に別のサーバーが答えても、OpenAI の形の一覧が返らなければ Strata を数えない**", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) => {
+        const url = String(input);
+        // 8080 では別物（OpenAI の形でない答え）。1234 の LM Studio は止まっている
+        if (url.includes(":8080")) return new Response("<html>ほかのアプリ</html>", { status: 200 });
+        return Promise.reject(new TypeError("fetch failed"));
+      })
+    );
+    try {
+      expect(await noteOtherLocalAiRunning("ollama")).toBe("");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("OpenAI の形の一覧が返れば、Strata を動いていると数える", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: unknown) =>
+        String(input) === "http://127.0.0.1:8080/v1/models"
+          ? new Response(JSON.stringify({ data: [{ id: "m" }] }), { status: 200 })
+          : Promise.reject(new TypeError("fetch failed"))
+      )
+    );
+    try {
+      const note = await noteOtherLocalAiRunning("ollama");
+      expect(note).toContain("Strata");
+      expect(note).not.toContain("LM Studio");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
   it("クラウドのAIには相手がいない（メモリを取り合わない）", () => {
     expect(otherLocalAis("sakura")).toEqual([]);
     expect(otherLocalAis("gemini")).toEqual([]);
