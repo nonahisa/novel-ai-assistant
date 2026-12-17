@@ -5410,7 +5410,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     add("誤字脱字（この話）", "この話の誤字脱字をAIが探します", run("typos"));
     add("推敲", "範囲を選ぶ窓が出ます。先頭（Enter）が「この話だけ」です", run("proofread"));
     add("表記ゆれ（作品全体）", "作品の中で表記が揺れている語を探します（揃えるのは作品全体なので、この話だけには絞りません）", run("notation"));
-    add("この話を校正", "選んだ校正を順にこの話で走らせます", run("suite"));
+    add("この話を校正", "選んだ校正を順にこの話で実行します", run("suite"));
     const r = document.createElement("div");
     r.className = "rule";
     menu.appendChild(r);

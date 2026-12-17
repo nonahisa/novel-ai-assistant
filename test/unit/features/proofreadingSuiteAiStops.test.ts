@@ -194,7 +194,7 @@ describe("回数の上限", () => {
 
     expect(summary()).toContain("誤字脱字2件");
     expect(summary()).not.toContain("止まりました");
-    expect(summary()).not.toContain("走りませんでした");
+    expect(summary()).not.toContain("実行しませんでした");
   });
 
   test("待ち時間の示されない 429 で機能が止めたら止まった扱い。ボタンは出さない", async () => {
@@ -208,7 +208,7 @@ describe("回数の上限", () => {
     await run(fakeAi(), { rerun: async () => undefined });
 
     expect(summary()).toContain(
-      "誤字脱字は走りませんでした（Claude の回数の上限に達したため）"
+      "誤字脱字は実行しませんでした（Claude の回数の上限に達したため）"
     );
     // 次の一手は種別から（recoveryForAIError の文）
     expect(summary()).toContain("しばらく待ってから");
@@ -297,7 +297,7 @@ describe("残高切れ・モデルを読み込めない", () => {
     await run(fakeAi());
 
     expect(summary()).toContain(
-      "誤字脱字は走りませんでした（Claude のモデルを読み込めなかったため）"
+      "誤字脱字は実行しませんでした（Claude のモデルを読み込めなかったため）"
     );
   });
 
@@ -363,7 +363,7 @@ describe("重なり", () => {
 
     expect(summary()).toContain("誤字脱字は途中で止まりました（Claude の鍵が使えないため）");
     expect(summary()).not.toContain("残高");
-    expect(warnButtons).toEqual([["鍵を直して、走らなかった分だけ走らせる"]]);
+    expect(warnButtons).toEqual([["鍵を直して、実行しなかった分だけ実行"]]);
   });
 
   test("鍵の失敗のあとに残高切れが届いても、鍵のまま", async () => {

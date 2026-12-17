@@ -94,11 +94,11 @@ test("［校正］の「この話を校正」は、表記ゆれを除いた5つ�
       }
       await acceptQuickPick(page);
       let confirm = "";
-      await waitUntil(async () => (confirm = (await dialogText(page)) ?? "").includes("走らせるもの"), "この話を校正の確認の窓が出る", 30_000).catch(async (error: unknown) => {
+      await waitUntil(async () => (confirm = (await dialogText(page)) ?? "").includes("実行するもの"), "この話を校正の確認の窓が出る", 30_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（いまの窓：${JSON.stringify(confirm)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
       });
       expect(confirm, `確認がどの話かを名乗っていません：${confirm}`).toContain(`「${SECOND}」を校正します。`);
-      expect(confirm).toContain("走らせるもの（この順）：誤字脱字");
+      expect(confirm).toContain("実行するもの（この順）：誤字脱字");
       await pressDialogButton(page, "実行");
 
       /* ── 走り終わるまで待つ（まとめの知らせ。ステータスバーか右下） ── */

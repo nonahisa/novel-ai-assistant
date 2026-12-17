@@ -183,7 +183,7 @@ export function buildToolLocationPreamble(
     "> **道具（MCPサーバー）の場所**\n" +
     ">\n" +
     `> - 登録名：\`${registration.name}\`\n` +
-    `> - 走らせるもの：\`${registration.command} ${args}\`\n` +
+    `> - 実行するもの：\`${registration.command} ${args}\`\n` +
     ">\n" +
     "> この2つを、お使いの基盤のMCPの登録先へ入れてください" +
     "（登録の仕方は基盤ごとに違うため、ここには書けません）。\n" +

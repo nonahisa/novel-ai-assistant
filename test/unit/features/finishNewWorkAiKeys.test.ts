@@ -235,7 +235,7 @@ describe("段の入口の関所で、鍵が使えないと分かったとき", (
 
     expect(warned.filter((message) => message.includes("鍵が使えません"))).toEqual([]);
     expect(calls).toEqual(FINISH_STEPS.map((step) => step.command));
-    expect(state.report).toContain("| 誤字脱字 | 走りませんでした（Claude の鍵が使えないため） |");
+    expect(state.report).toContain("| 誤字脱字 | 実行しませんでした（Claude の鍵が使えないため） |");
     expect(state.report).not.toContain("| 誤字脱字 | できました");
     expect(state.report).toContain("| 推敲 | できました（指摘 2件） |");
   });
@@ -251,7 +251,7 @@ describe("段の入口の関所で、鍵が使えないと分かったとき", (
     await run(fakeAi([]));
 
     expect(calls).toEqual(FINISH_STEPS.map((step) => step.command));
-    expect(state.report).toContain("| 一括抽出 | 走りませんでした（Claude の鍵が使えないため） |");
+    expect(state.report).toContain("| 一括抽出 | 実行しませんでした（Claude の鍵が使えないため） |");
     expect(state.report).not.toContain("途中で中止したため");
   });
 });
@@ -283,21 +283,21 @@ describe("送ってから鍵を断られたとき", () => {
 });
 
 describe("始める前に、鍵が使えないと分かったとき", () => {
-  test("確認の窓に「走りません」と出し、［使える分だけ走らせる］なら鍵の要る段を走らせない", async () => {
+  test("確認の窓に「走りません」と出し、［使える分だけ実行］なら鍵の要る段を走らせない", async () => {
     const ai = fakeAi([
       { id: "typos", reason: "keyRejected", aiName: "Claude" },
       { id: "proofread", reason: "keyRejected", aiName: "Claude" },
     ]);
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
 
     await run(ai, { remaining: { 誤字脱字: 3 } });
 
-    expect(confirmed[0]).toContain("誤字脱字・推敲は Claude の鍵が使えないので走りません。");
-    expect(confirmButtons[0]).toEqual(["鍵を直す", "使える分だけ走らせる", "やめる"]);
+    expect(confirmed[0]).toContain("誤字脱字・推敲は Claude の鍵が使えないので実行しません。");
+    expect(confirmButtons[0]).toEqual(["鍵を直す", "使える分だけ実行", "やめる"]);
     expect(calls).not.toContain("novelai.checkTypos");
     expect(calls).not.toContain("novelai.checkProofread");
     expect(calls).toContain("novelai.checkNotation");
-    expect(state.report).toContain("| 誤字脱字 | 走りませんでした（Claude の鍵が使えないため） |");
+    expect(state.report).toContain("| 誤字脱字 | 実行しませんでした（Claude の鍵が使えないため） |");
     expect(state.report).not.toContain("指摘 3件");
   });
 
@@ -323,9 +323,9 @@ describe("始める前に、鍵が使えないと分かったとき", () => {
 });
 
 describe("終わりのまとめ", () => {
-  test("走らなかった段があれば警告の知らせに理由と［鍵を直して、走らなかった分だけ走らせる］を出す", async () => {
+  test("走らなかった段があれば警告の知らせに理由と［鍵を直して、実行しなかった分だけ実行］を出す", async () => {
     const ai = fakeAi([{ id: "typos", reason: "keyRejected", aiName: "Claude" }]);
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     const reran: (readonly string[])[] = [];
     let pick: ((value: unknown) => void) | undefined;
     stub.showWarningMessage = (message: string, ...rest: unknown[]) => {
@@ -336,9 +336,9 @@ describe("終わりのまとめ", () => {
 
     await run(ai, { rerun: async (ids) => void reran.push(ids) });
 
-    expect(warned[0]).toContain("誤字脱字は走りませんでした（Claude の鍵が使えないため）");
-    expect(warnButtons[0]).toEqual(["鍵を直して、走らなかった分だけ走らせる"]);
-    pick?.("鍵を直して、走らなかった分だけ走らせる");
+    expect(warned[0]).toContain("誤字脱字は実行しませんでした（Claude の鍵が使えないため）");
+    expect(warnButtons[0]).toEqual(["鍵を直して、実行しなかった分だけ実行"]);
+    pick?.("鍵を直して、実行しなかった分だけ実行");
     await vi.waitFor(() => expect(reran).toEqual([["typos"]]));
     expect(ai.fixed).toEqual(["keyRejected"]);
   });
@@ -346,13 +346,13 @@ describe("終わりのまとめ", () => {
   test("走らせ直しは「さっき走らなかった…を走らせますか」と訊き、その段だけを走らせる", async () => {
     await run(fakeAi([]), { retryIds: ["typos", "settings"] });
 
-    expect(confirmed[0]).toContain("さっき走らなかった一括抽出・誤字脱字を走らせますか。");
+    expect(confirmed[0]).toContain("さっき実行しなかった一括抽出・誤字脱字を実行しますか。");
     expect(calls).toEqual(["novelai.extractSettings", "novelai.checkTypos"]);
   });
 
   test("鍵を登録し直したら一度だけ訊く。覚えは校正のまとめ実行と1つで、窓を2つ出さない", async () => {
     const ai = fakeAi([{ id: "typos", reason: "keyRejected", aiName: "Claude" }]);
-    confirmAnswers = ["使える分だけ走らせる"];
+    confirmAnswers = ["使える分だけ実行"];
     await run(ai);
 
     const reran: { work: WorkEntry; ids: readonly string[] }[] = [];
@@ -384,7 +384,7 @@ describe("終わりのまとめ", () => {
 
     await run(fakeAi([]));
 
-    expect(state.report).toContain("| 一括抽出 | 走りませんでした（Claude の鍵が使えないため） |");
+    expect(state.report).toContain("| 一括抽出 | 実行しませんでした（Claude の鍵が使えないため） |");
   });
 });
 
@@ -423,7 +423,7 @@ describe("残高切れ・回数の上限で機能が止まったとき（設計�
     await run(fakeAi([]));
 
     expect(state.report).toContain(
-      "| 作品紹介文 | 走りませんでした（Claude の回数の上限に達したため） |"
+      "| 作品紹介文 | 実行しませんでした（Claude の回数の上限に達したため） |"
     );
   });
 
@@ -438,7 +438,7 @@ describe("残高切れ・回数の上限で機能が止まったとき（設計�
     await run(fakeAi([]), { remaining: { 章立て: 2 } });
 
     expect(state.report).toContain(
-      "| 章立て提案 | 走りませんでした（Claude の回数の上限に達したため） |"
+      "| 章立て提案 | 実行しませんでした（Claude の回数の上限に達したため） |"
     );
     expect(state.report).not.toContain("ここまでの指摘 2件");
     expect(state.report).not.toContain("合わせて 2件");
@@ -455,7 +455,7 @@ describe("残高切れ・回数の上限で機能が止まったとき（設計�
     expect(calls).toContain("novelai.checkTypos");
     expect(calls).not.toContain("novelai.checkProofread");
     expect(state.report).toContain("| 誤字脱字 | 途中で止まりました（Claude の残高が足りないため）。ここまでの指摘 1件 |");
-    expect(state.report).toContain("| 推敲 | 走らせていません（途中で中止したため） |");
+    expect(state.report).toContain("| 推敲 | 実行していません（途中で中止したため） |");
   });
 
   test("時間切れ1つでは今までどおり", async () => {

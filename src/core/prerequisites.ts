@@ -222,7 +222,7 @@ export const ACTION_PREREQUISITES: Readonly<
     // 知らせる。関門（`features/prerequisiteGate.ts`）がこの一文を出す
     insteadOf: {
       command: "novelai.checkFactContradictions",
-      why: "設定資料が無いので、設定との食い違いは見られません。話どうしの照合だけ走ります。",
+      why: "設定資料が無いので、設定との食い違いは見られません。話どうしの照合だけ実行します。",
     },
   },
 };

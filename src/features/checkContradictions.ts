@@ -402,7 +402,7 @@ export async function pickContradictionRoute(): Promise<
     ],
     {
       title: "矛盾検知：何と何を突き合わせるか",
-      placeHolder: "どれを走らせますか",
+      placeHolder: "どれを実行しますか",
       ignoreFocusOut: true,
     }
   );

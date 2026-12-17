@@ -342,7 +342,7 @@ export async function handleRunRequest<W extends RunWork>(
   const recent = countRecentRuns(await deps.listStates(), now);
   if (recent >= RUN_MAX_PER_HOUR) {
     await refuse(
-      `この1時間に ${recent} 回走らせています（上限は1時間に ${RUN_MAX_PER_HOUR} 回）。`,
+      `この1時間に ${recent} 回実行しています（上限は1時間に ${RUN_MAX_PER_HOUR} 回）。`,
       "時間を置いてから頼んでください"
     );
     return;
@@ -445,7 +445,7 @@ export async function handleRunRequest<W extends RunWork>(
   */
   const pressedAt = deps.now();
   if (isConfirmTooLate(ticket, pressedAt)) {
-    const reason = "確認が出てから時間が経ちすぎたため、走らせませんでした。";
+    const reason = "確認が出てから時間が経ちすぎたため、実行しませんでした。";
     await deps.writeState(stateOf(ticket, "expired", pressedAt, { reason }));
     deps.log(`外部AIからの実行の依頼が期限切れでした：${forLog}`);
     deps.info(`${reason}必要なら、頼んだ側にもう一度頼んでもらってください。`);
@@ -597,7 +597,7 @@ async function handleIndexRequest<W extends RunWork>(
 
   const pressedAt = deps.now();
   if (isConfirmTooLate(ticket, pressedAt)) {
-    const reason = "確認が出てから時間が経ちすぎたため、走らせませんでした。";
+    const reason = "確認が出てから時間が経ちすぎたため、実行しませんでした。";
     await deps.writeState(stateOf(ticket, "expired", pressedAt, { reason }));
     deps.log(`外部AIからの実行の依頼が期限切れでした：${forLog}`);
     deps.info(`${reason}必要なら、頼んだ側にもう一度頼んでもらってください。`);

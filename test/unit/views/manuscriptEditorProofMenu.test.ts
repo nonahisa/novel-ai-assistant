@@ -120,7 +120,7 @@ describe("上の列の［校正］", () => {
     ]);
     // ツールチップは短く1つ（作品全体で回ると読ませない）
     expect(items.find((item) => item.label === "この話を校正")?.title).toBe(
-      "選んだ校正を順にこの話で走らせます"
+      "選んだ校正を順にこの話で実行します"
     );
     // 押す前に何をするか分かるよう、どれにも説明を付ける
     for (const item of items.filter((entry) => entry.kind === "item")) {

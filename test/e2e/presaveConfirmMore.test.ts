@@ -173,7 +173,7 @@ test("未保存のまま「校正一括実行」で誤字脱字を選ぶと、�
         }
         await acceptQuickPick(page);
         let text = "";
-        await waitUntil(async () => (text = (await dialogText(page)) ?? "").includes("走らせるもの"), `${label}：まとめて校正の確認の窓が出る`, 30_000).catch(async (error: unknown) => {
+        await waitUntil(async () => (text = (await dialogText(page)) ?? "").includes("実行するもの"), `${label}：まとめて校正の確認の窓が出る`, 30_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（いまの窓：${JSON.stringify(text)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
         });
         return text;

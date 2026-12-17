@@ -49,7 +49,7 @@ export function describeFinishReport(summary: FinishRunSummary): string {
   if (notRun.length > 0) {
     // 途中で止まった段（止まるまでの指摘がある）が混ざるときは、見出しでもそう言う
     const partial = notRun.some((item) => (item.count ?? 0) > 0);
-    lines.push(partial ? "## 走らなかった段・途中で止まった段" : "## 走らなかった段", "");
+    lines.push(partial ? "## 実行しなかった段・途中で止まった段" : "## 実行しなかった段", "");
     for (const line of describeAiNotRun(notRun)) lines.push(`- ${line}`);
     lines.push("");
   }
@@ -62,7 +62,7 @@ export function describeFinishReport(summary: FinishRunSummary): string {
   // **中止で走らせなかった段も、同じ表に並べる。** 表から消すと、
   // 走って何も出なかったのか、そもそも走っていないのかが分からない
   for (const label of summary.remaining) {
-    lines.push(`| ${markdownTableCell(label)} | 走らせていません（途中で中止したため） |`);
+    lines.push(`| ${markdownTableCell(label)} | 実行していません（途中で中止したため） |`);
   }
 
   const counted = summary.done.filter(
@@ -76,7 +76,7 @@ export function describeFinishReport(summary: FinishRunSummary): string {
   if (counted.length === 0 && stopped.counted === 0) {
     // 数える段が1つも走っていないのに「0件」と書くと、
     // 「調べたが何も無かった」と読める
-    lines.push("指摘を数える段は走りませんでした。");
+    lines.push("指摘を数える段は実行しませんでした。");
   } else if (total > 0) {
     lines.push(
       `合わせて ${total}件です。右の列の「提案」パネルで、1件ずつ確かめてください。`
