@@ -21,20 +21,13 @@ test("新規執筆開始の広報素材を撮る", async () => {
       await caption("新しい作品を、プロットからでも本文からでも始められる");
       await page.waitForTimeout(2_500);
       await runCommand(page, "プロット起点");
-      await waitUntil(async () => (await quickPickTitle(page)) !== undefined, "作品名の入力が出る", 20_000);
-      await caption("まず作品名を入れる");
+      await waitUntil(async () => (await quickPickTitle(page)) !== undefined, "作品名と種類の窓が出る", 20_000);
+      await caption("作品名を入れて、種類を選ぶだけ");
       await page.waitForTimeout(1_500);
+      // 名前と種類は1つの窓（設計書6.97.9）。種類は先頭の「小説」のまま Enter で作る。
+      // 形式・始め方の窓は続かない（窓が無いのに Enter を押すと、開いたプロットへ改行が入る）
       await answerInput(page, "星降る港町");
-      // 種類・タイプの問いは、先頭の選択肢（小説など）をそのまま受ける
-      for (let step = 0; step < 3; step++) {
-        await page.waitForTimeout(1_800);
-        const title = (await quickPickTitle(page)) ?? "";
-        process.stdout.write(`[広報] 問い: ${title}\n`);
-        if (step === 0) await caption("種類やタイプを選ぶと、作品フォルダーができる");
-        await page.keyboard.press("Enter");
-        await page.waitForTimeout(500);
-        if ((await quickPickTitle(page)) === undefined) break;
-      }
+      await waitUntil(async () => (await quickPickTitle(page)) === undefined, "名前と種類の窓が閉じる", 20_000);
       await caption("プロットの見出しがついた状態で開く");
       await page.waitForTimeout(4_000);
     },

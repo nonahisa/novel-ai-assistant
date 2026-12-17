@@ -31,6 +31,23 @@ export interface NewWorkHome {
   readonly note: string;
 }
 
+/**
+ * 作品一覧の書庫の行（右クリック［新規作品］）から、置き場を決める（設計書6.97.9）。
+ *
+ * **押した書庫に作る。** 置き場を訊かない（`resolveNewWorkHome` を通さない）——作者は
+ * 置き場を選んでから押している。行の形を確かめてから使う（品書きの命令は、描き直しの
+ * 隙間で行が渡らないことがある。`core/treeMenuLog.ts`）。書庫の行でなければ undefined。
+ */
+export function libraryHomeFromNode(node: unknown): NewWorkHome | undefined {
+  if (typeof node !== "object" || node === null) return undefined;
+  const candidate = node as { type?: unknown; library?: { folderPath?: unknown; name?: unknown } };
+  if (candidate.type !== "library") return undefined;
+  const folderPath = candidate.library?.folderPath;
+  if (typeof folderPath !== "string" || folderPath.length === 0) return undefined;
+  const name = typeof candidate.library?.name === "string" ? candidate.library.name : path.basename(folderPath);
+  return { folderPath, note: `「${name}」に作ります` };
+}
+
 /** ほかの場所を選びたいときの逃げ道。選択肢の中に見えている形にする */
 const ELSEWHERE = "__elsewhere__";
 

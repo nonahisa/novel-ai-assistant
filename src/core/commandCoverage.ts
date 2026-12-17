@@ -63,6 +63,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.cloneSyncedWork": { class: "C4", label: "取り寄せ", reason: "送信" },
   "novelai.forgetSyncedWork": { class: "C4", label: "一覧から除外", reason: "作者の判断" },
   "novelai.createWork": { class: "B", label: "新規作品を作成" },
+  // 書庫の行の右クリック（設計書6.97.9）。外からは上の「新規作品を作成」の依頼で届く
+  "novelai.createWorkInLibrary": { class: "C3", label: "新規作品" },
   "novelai.renameWork": { class: "C4", label: "作品名変更", reason: "設定" },
   "novelai.setSeries": { class: "C4", label: "シリーズ連結", reason: "設定" },
   "novelai.removeWork": { class: "C4", label: "作品の登録を解除", reason: "消す" },

@@ -185,7 +185,10 @@ describe("選択画面には閉じる道を出す", () => {
     // 「案内を終える」の行（`core/tutorialStepList.ts`）が出している
     // もう1つ、確かめの間も先に開く窓（`views/loadingPicker.ts`。作者の要望 2026-12-05）。
     // 行をあとから差し替えるために要る。「取りやめる」はこの部品が必ず末尾に足す
+    // もう1つ、新規作品の名前と種類の窓（`features/newWorkDialog.ts`。設計書6.97.9）。
+    // 欄に打った字を作品名として読むために要る。「取りやめる」は種類の行の末尾に置く
     expect(created.map((site) => site.file)).toEqual([
+      "src/features/newWorkDialog.ts",
       "src/features/writerDiagnosis.ts",
       "src/views/loadingPicker.ts",
       "src/views/notify.ts",

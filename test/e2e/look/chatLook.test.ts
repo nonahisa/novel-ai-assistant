@@ -119,9 +119,13 @@ describe.skipIf(!lookEnabled)("見た目の写真：相談パネル", () => {
           const title = await quickPickTitle(page);
           if (title !== undefined) {
             const rows = await quickPickRows(page);
-            const hasInput = await page.locator(".quick-input-widget input").first().isVisible().catch(() => false);
+            const input = page.locator(".quick-input-widget input").first();
+            const hasInput = await input.isVisible().catch(() => false);
             await lookNote(`[917-手順${step}] ${title}｜${rows.slice(0, 4).map((row) => row.label).join(" / ")}${hasInput ? "｜（入力欄あり）" : ""}`);
-            if (rows.length === 0 && hasInput) await answerInput(page, "海辺の見本の物語");
+            // 名前と種類の1つの窓（設計書6.97.9）：欄が空なら名前を打ち、先頭の「小説」のまま Enter。
+            // 行を押すだけでは名前が空で断られ、同じ窓が出たままになる
+            const nameAndKind = hasInput && rows.some((row) => row.label === "小説") && (await input.inputValue().catch(() => "x")) === "";
+            if ((rows.length === 0 && hasInput) || nameAndKind) await answerInput(page, "海辺の見本の物語");
             else if (rows.length > 0) await pickQuickPickRow(page, rows[0].label);
             continue;
           }

@@ -23,7 +23,8 @@ describe("新規作成", () => {
   const create = () => body(read("src/extension.ts"), "async function createNewWork", 5000);
 
   test("種類を訊き、作品の設定と最初の話へ渡す", () => {
-    expect(create()).toContain("chooseWorkKind(");
+    // 名前と種類は1つの窓で訊く（設計書6.97.9）
+    expect(create()).toContain("askNewWork(");
     // 設定ファイルへ書き、プロットの書き出しも種類で変える
     expect(create()).toMatch(/scaffoldWorkFolder\([\s\S]*?kind,[\s\S]*?\}\);/);
     // 最初の話の雛形と開く向き
