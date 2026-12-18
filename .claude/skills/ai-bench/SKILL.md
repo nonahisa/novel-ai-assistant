@@ -42,6 +42,7 @@ description: AI機能の出来をモデルごとに比べるとき（誤字脱�
   - Strata にモデルを載せる人（セッション・作者）は、載せる前に同じ札 `%TEMP%\novelai-ollama.lock` を取り、`owner.txt` に「Strata・モデル名・載せた時刻・下ろす予定」を書く。**下ろす（アプリでモデルを外す・アプリを終える）まで札を持ち続ける**。90分の放置の決まりは、Strata の札には当てはめず、持ち主に訊いてから外す
   - Ollama を使う前に、札が空でも `http://127.0.0.1:47831/v1/models` を見る（応答があり status が loaded なら Strata が GPU を持っている）。載っていれば待つか、持ち主（母艦）へ知らせる。作者が自分のアプリで載せたときは、札が無くても載っていることがある
   - 株の朝の枠（平日 6:05〜6:20）と、Rittoku IME の先読み（gemma4:e4b）が動く時間帯は、Strata を載せたままにしない。測りが済んだら下ろす
+- **札の外のもの：記憶の書庫の bge-m3 は CPU だけで動く**（`%USERPROFILE%\.claude\memory-vault\vault.mjs`。Ollama へ `options.num_gpu: 0`・`keep_alive: "5m"`。作者の答え 2026-12-18「bge-m3 を CPU だけで」）。GPU を使わないので札を取らず、Strata が載っていても動く。`/api/ps` に `bge-m3`（size_vram 0）が見えても GPU の取り合いではない。時間を測る測りでは、CPU を少し使うことだけ気にする
 - 時間は参考。ほかの担当の CPU 負荷が乗るので、比べの主役は当たりと誤検出
 
 ## MCP サーバーを起こすとき
