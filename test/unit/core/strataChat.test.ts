@@ -58,9 +58,28 @@ describe("知らせ", () => {
     expect(STRATA_DEFAULT_ENDPOINT).toBe("http://127.0.0.1:8080/v1");
   });
 
-  test("この PC なら START-HERE.bat、ほかのパソコンなら宛先の確認（一手は1つ）", () => {
-    expect(strataNotRunningMessage("http://127.0.0.1:8080/v1", true)).toContain("START-HERE.bat");
-    expect(strataNotRunningMessage("https://a.b.ts.net/v1", false)).not.toContain("START-HERE.bat");
+  test("この PC ならアプリを起こしてモデルを読み込む一手、ほかのパソコンなら宛先の確認", () => {
+    // 作者はアプリ版の Strata を使う（2026-12-18）。アプリ版に START-HERE.bat は無い
+    const local = strataNotRunningMessage("http://127.0.0.1:8080/v1", true);
+    expect(local).toBe(
+      "Strata が動いていません（http://127.0.0.1:8080/v1）。" +
+        "Strata のアプリを起動して、モデルを読み込んでから、もう一度お試しください。" +
+        "（ターミナル版なら strata launch で起動します）"
+    );
+    expect(local).not.toContain("START-HERE.bat");
+    const remote = strataNotRunningMessage("https://a.b.ts.net/v1", false);
+    expect(remote).toContain("接続先のパソコンで Strata が動いているか");
+    expect(remote).not.toContain("アプリを起動");
+  });
+
+  test("起動の記録から探して見つからなかったら、その旨を添える（ほかのパソコンには添えない）", () => {
+    expect(strataNotRunningMessage("http://127.0.0.1:8080/v1", true, true)).toBe(
+      "Strata が動いていません（http://127.0.0.1:8080/v1）。" +
+        "起動の記録からも今の口を見つけられませんでした。" +
+        "Strata のアプリを起動して、モデルを読み込んでから、もう一度お試しください。" +
+        "（ターミナル版なら strata launch で起動します）"
+    );
+    expect(strataNotRunningMessage("https://a.b.ts.net/v1", false, true)).not.toContain("起動の記録");
   });
 
   test("メモリの案内は、動いている手元AIがあれば閉じる、無ければ小さいモデル", () => {

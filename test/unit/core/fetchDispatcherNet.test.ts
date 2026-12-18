@@ -57,6 +57,8 @@ const LOCAL_FILES = new Set([
   "src/ai/ollamaEmbedding.ts",
   "src/ai/lmstudioProvider.ts",
   "src/ai/strataProvider.ts",
+  // Strata の港が変わったとき、記録の港が Strata かを一覧で確かめる（2026-12-18）
+  "src/ai/strataPortRecovery.ts",
   "src/mcp/tools/ollama.ts",
   // MCP の novel.search が検索語を埋め込む（0.99.19）
   "src/mcp/tools/search.ts",

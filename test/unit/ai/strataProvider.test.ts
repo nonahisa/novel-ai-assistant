@@ -265,21 +265,31 @@ describe("生成", () => {
 });
 
 describe("口が無いとき（Strata が動いていない）", () => {
-  test("接続の確認は「動いていません」と START-HERE.bat の一手を1つ出す", async () => {
+  test("接続の確認は「動いていません」と、アプリを起動する一手を1つ出す", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
     const result = await new StrataProvider(noOthers).testConnection();
     expect(result.ok).toBe(false);
     expect(result.kind).toBe("not_running");
-    expect(result.message).toContain("Strata が動いていません");
-    expect(result.message).toContain("START-HERE.bat");
+    expect(result.message).toContain("Strata が動いていません（http://127.0.0.1:8080/v1）");
+    expect(result.message).toContain("Strata のアプリを起動して、モデルを読み込んでから");
+    expect(result.message).not.toContain("START-HERE.bat");
   });
 
   test("ほかのパソコンを指しているなら、起動ではなく宛先を確かめてもらう", async () => {
     stubSettings({ "strata.endpoint": "https://mypc.tail1234.ts.net/v1" });
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
     const result = await new StrataProvider(noOthers).testConnection();
-    expect(result.message).not.toContain("START-HERE.bat");
+    expect(result.message).not.toContain("アプリを起動");
     expect(result.message).toContain("接続先のパソコン");
+  });
+
+  test("生成でつながらないときも、Strata 向けの知らせにする（種別と詳細は保つ）", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("fetch failed"))));
+    const error = (await new StrataProvider(noOthers).generate(params).catch((e: unknown) => e)) as AIError;
+    expect(error).toBeInstanceOf(AIError);
+    expect(error.kind).toBe("not_running");
+    expect(error.message).toContain("Strata が動いていません（http://127.0.0.1:8080/v1）");
+    expect(error.detail).toContain("fetch failed");
   });
 
   test("つながればモデルの数を言う", async () => {

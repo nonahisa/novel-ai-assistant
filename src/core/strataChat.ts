@@ -5,6 +5,7 @@ import {
   summarizeLmStudioModel,
   type LmStudioModelSummary,
 } from "./lmstudioChat";
+import { STRATA_PORT_NOT_FOUND_NOTE } from "./strataPortDiscovery";
 
 /**
  * Strata（手元の推論エンジン）の口の読み方と、出し直しの決まり
@@ -96,13 +97,28 @@ export function readStrataModels(
  * 「つながらない」（`not_running`）のときだけこれを使い、ほかの種別では
  * Strata の言い分をそのまま添える。
  *
- * - この PC の中を指しているなら、Strata を起こしてもらう（START-HERE.bat）
+ * - この PC の中を指しているなら、Strata のアプリを起こしてモデルを読み込んでもらう。
+ *   作者はアプリ版を使う（2026-12-18）ので、ターミナル版の起こし方（`strata launch`）は短く添えるだけ
+ *   （前は START-HERE.bat を案内していたが、アプリ版には無い）
  * - ほかのパソコンを指しているなら、そちらで Strata が動いているかと宛先を確かめてもらう
+ *
+ * @param searchedLogs 起動の記録から今の口を探したが見つからなかった（`ai/strataPortRecovery.ts`）。
+ *   探したことを言っておかないと、作者が港を調べて書き直しにいく
  */
-export function strataNotRunningMessage(endpoint: string, onThisMachine: boolean): string {
-  return onThisMachine
-    ? `Strata が動いていません（${endpoint}）。START-HERE.bat で Strata を起動してから、もう一度お試しください。`
-    : `Strata に接続できませんでした（${endpoint}）。接続先のパソコンで Strata が動いているかと、宛先の設定を確かめてください。`;
+export function strataNotRunningMessage(
+  endpoint: string,
+  onThisMachine: boolean,
+  searchedLogs = false
+): string {
+  if (!onThisMachine) {
+    return `Strata に接続できませんでした（${endpoint}）。接続先のパソコンで Strata が動いているかと、宛先の設定を確かめてください。`;
+  }
+  return (
+    `Strata が動いていません（${endpoint}）。` +
+    (searchedLogs ? STRATA_PORT_NOT_FOUND_NOTE : "") +
+    "Strata のアプリを起動して、モデルを読み込んでから、もう一度お試しください。" +
+    "（ターミナル版なら strata launch で起動します）"
+  );
 }
 
 /**

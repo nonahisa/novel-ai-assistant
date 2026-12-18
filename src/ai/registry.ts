@@ -15,6 +15,7 @@ import { OpenAIProvider } from "./openaiProvider";
 import { SakuraProvider } from "./sakuraProvider";
 import { LmStudioProvider } from "./lmstudioProvider";
 import { StrataProvider, bindStrataKeyStore } from "./strataProvider";
+import { bindStrataLogSource, desktopStrataLogSource } from "./strataPortRecovery";
 import { GeminiProvider } from "./geminiProvider";
 import { withProgress } from "../views/progress";
 import { probeGeneration } from "./generationProbe";
@@ -181,6 +182,12 @@ export class AIRegistry {
       保管庫はプロバイダへ渡さず、Strata の部品へ繋いでおく（`bindStrataKeyStore`）
     */
     bindStrataKeyStore(context.secrets);
+    /*
+      Strata の港が変わったときに今の口を探す、起動の記録の読み手（2026-12-18）。
+      ここで繋ぐのは、試験が作者の本物の記録を読んで設定を書き換えないため（繋がなければ探さない）。
+      読み手は Node の道なので、ブラウザ版では読まずに「見つからない」を返す
+    */
+    bindStrataLogSource(desktopStrataLogSource);
     // 並び順はそのまま選択画面に出る。無料で始められるものを先頭に置く
     for (const provider of [
       new OllamaProvider(),
