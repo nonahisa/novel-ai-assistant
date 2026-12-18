@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.23.1**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.24.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.20.0**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -334,7 +334,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 - Ollama：事前に起動してモデルを取得します（検知に使うなら `ollama pull gemma4:26b`）。コマンドパレットの「統合小説執筆環境: Ollama導入」で、足りないところだけを案内します
 - LM Studio：モデルを読み込み、左の「Developer」からローカルサーバーを開始してから使います（APIキー不要）
 - llama.cpp の server：`llama-server -m <gguf> --alias <名前> -c 32768 --port 8080` で起動し、設定 `novelai.lmstudio.endpoint` を `http://127.0.0.1:8080/v1` にすると、AI設定の「LM Studio」で使えます。モデルの一覧には `--alias` の名前が出ます。思考を切る指定は拡張機能が送るので、起動するときに指定する必要はありません
-- Strata：START-HERE.bat で Strata を起動してから使います（APIキー不要）。つなぐ先は既定で `http://127.0.0.1:8080/v1` です。メモリを多く使うので、ほかの手元AIは閉じておきます
+- Strata：Strata のアプリを起動し、モデルを読み込んでから使います（APIキー不要）。つなぐ先は既定で `http://127.0.0.1:8080/v1` です。アプリの「アプリを接続」の画面に出る URL を設定 `novelai.strata.endpoint` に入れます。アプリを起動し直して口の港が変わったときは、統合が起動の記録から今の港を探して宛先を直します。メモリを多く使うので、ほかの手元AIは閉じておきます
   - Strata のアプリの「アプリを接続」の画面で APIキーを作った場合は、Strata にキーを求められたときに出る入力の窓へ、そのキーを入れます
 - VS Code 経由：VS Codeに繋いであるAIを借ります（APIキー不要）。GitHub Copilotにサインインするか、VS Codeの設定に各社の鍵を入れてあれば選べます。モデルの名前に提供元が付きます。初回は許可を確認します。本文を分けて何度も送る機能（抽出・誤字脱字・推敲の通し）には向きません。Copilotの無料枠（チャット50回/月）では足りません
 - コンテキスト長：ChatGPT・さくらのAI Engine・LM Studio・StrataはAPIから取得できないことがあるため、下記の `contextWindow` に実際の値を入れてください。**実際より大きいと、入力が知らないうちに切り捨てられます**

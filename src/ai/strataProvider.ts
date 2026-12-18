@@ -43,6 +43,7 @@ import {
   type StrataOptionalField,
 } from "../core/strataChat";
 import { asContextOverflowError, isUnsupportedParameter } from "./openaiProvider";
+import { recoverStrataEndpoint } from "./strataPortRecovery";
 
 /**
  * Strata アダプタ（設計書6.123）。
@@ -82,6 +83,14 @@ import { asContextOverflowError, isUnsupportedParameter } from "./openaiProvider
  *
  * LM Studio だけの道（`/api/v0/models`・モデルを読み込ませる `lms`・読み込み失敗の
  * 見分け）は持ち込まない。Strata にあるかどうか分からないため。
+ *
+ * ## 港が変わったら探して直す（作者の頼み 2026-12-18「港が変わる件も直してください」）
+ *
+ * アプリ版の Strata は、起動のたびに港を選び直すことがある。一覧の読み取り・生成が
+ * つながらない（`not_running`）とき、宛先がこの PC の中なら、起動の記録から今の口を探し、
+ * Strata の形で答えるのを確かめてから宛先を書き換えて、**1回だけ**試し直す
+ * （`ai/strataPortRecovery.ts`。`withPortRecovery`）。ほかの手元AIの確かめ・関所
+ * （`ai/otherLocalAi.ts`・`features/localAiGate.ts`）は探さず、書き換えた宛先を読むだけ。
  */
 
 const LABEL = "Strata";
@@ -275,6 +284,40 @@ export class StrataProvider implements ApiKeyProvider {
     return strataEndpoint();
   }
 
+  /**
+   * つながらなかったら（`not_running`）、起動の記録から今の口を探し、宛先を書き換えられたら
+   * **1回だけ**試し直す。最後までつながらなければ、Strata 向けの知らせ（`strataNotRunningMessage`）に
+   * 直した失敗にする（探して見つからなかったら、その旨も添える）。
+   *
+   * 種別は**状態番号と種別だけ**で見る（文から当てない。実装ルール5）。探すかどうか
+   * （この PC の中か・同じ宛先で続けて探さない）は `recoverStrataEndpoint` が決める
+   */
+  private async withPortRecovery<T>(
+    attempt: () => Promise<T>,
+    meta?: { workFolder?: string },
+    signal?: AbortSignal
+  ): Promise<T> {
+    const failedEndpoint = this.endpoint;
+    try {
+      return await attempt();
+    } catch (error) {
+      if (!isNotRunning(error)) throw error;
+      const recovery = await recoverStrataEndpoint({
+        failedEndpoint,
+        readEndpoint: strataEndpoint,
+        log: (message) => aiCallLog(meta).line(message),
+      });
+      if (recovery.kind === "moved" && !signal?.aborted) {
+        try {
+          return await attempt();
+        } catch (retryError) {
+          throw asNotRunningError(retryError, recovery.endpoint, false);
+        }
+      }
+      throw asNotRunningError(error, failedEndpoint, recovery.kind === "not_found");
+    }
+  }
+
   private contextWindowFor(model: string): number {
     return resolveContextWindow(this.id, model, STRATA_CONTEXT_WINDOW);
   }
@@ -283,10 +326,15 @@ export class StrataProvider implements ApiKeyProvider {
     return resolveTimeoutMs(this.id, model, DEFAULT_TIMEOUT_SECONDS);
   }
 
-  /** 鍵は任意なので、サーバーが答えるかで決める（LM Studio と同じ） */
+  /**
+   * 鍵は任意なので、サーバーが答えるかで決める（LM Studio と同じ）。
+   *
+   * **港は探さない**（`listModelsAtEndpoint` を直に呼ぶ）。はじめての起動の声かけが
+   * 全部のAIを回して呼ぶので、Strata を使っていない人の宛先まで書き換えないため
+   */
   async isConfigured(): Promise<boolean> {
     try {
-      await this.listModels();
+      await this.listModelsAtEndpoint();
       return true;
     } catch {
       return false;
@@ -328,16 +376,22 @@ export class StrataProvider implements ApiKeyProvider {
         };
       }
       const shown = await this.withMemoryHint(error);
+      // つながらない知らせは `listModels` が Strata 向けの文に直してある（探したかどうかも入る）
       const message =
-        kind === "not_running"
-          ? strataNotRunningMessage(this.endpoint, isLoopbackEndpoint(this.endpoint))
+        kind === "not_running" && error instanceof AIError
+          ? error.message
           : `Strata から思わぬ答えが返りました（${this.endpoint}）。` +
             `\n${shown instanceof Error ? shown.message : String(shown)}`;
       return { ok: false, message, kind };
     }
   }
 
+  /** 一覧の読み取り。つながらなければ今の口を探して1回だけ試し直す（`withPortRecovery`） */
   async listModels(): Promise<ModelInfo[]> {
+    return this.withPortRecovery(() => this.listModelsAtEndpoint());
+  }
+
+  private async listModelsAtEndpoint(): Promise<ModelInfo[]> {
     const headers = await strataAuthHeaders();
     let models: unknown;
     try {
@@ -400,7 +454,12 @@ export class StrataProvider implements ApiKeyProvider {
   async generate(params: GenerateParams): Promise<GenerateResult> {
     return withAiWork(async () => {
       try {
-        return await this.generateInner(params);
+        // つながらなければ今の口を探して1回だけ試し直す（指定を外す出し直しの外側に置く）
+        return await this.withPortRecovery(
+          () => this.generateInner(params),
+          params.meta,
+          params.signal
+        );
       } catch (error) {
         // 鍵で断られたなら鍵の問題に（メモリの案内は添わない。`strataFailureNeedsMemoryHint`）
         throw await this.withMemoryHint(await this.asKeyError(error));
@@ -504,6 +563,28 @@ const DROP_NOTES: Readonly<Record<StrataOptionalField, string>> = {
   temperature: "温度の指定",
   response_format: "JSON形式の強制",
 };
+
+/** つながらなかった失敗か。**種別だけで決める**（文は読まない。実装ルール5） */
+function isNotRunning(error: unknown): error is AIError {
+  return error instanceof AIError && error.kind === "not_running";
+}
+
+/**
+ * つながらなかった失敗を、Strata 向けの知らせに直す（`strataNotRunningMessage`）。
+ * 種別・詳細（通信の生の理由。ログへ行く）・状態番号は保つ。ほかの失敗はそのまま返す
+ *
+ * @param endpoint 実際に送った宛先（書き換えたあとの試し直しなら、書き換えた先）
+ */
+function asNotRunningError(error: unknown, endpoint: string, searchedLogs: boolean): unknown {
+  if (!isNotRunning(error)) return error;
+  return new AIError(
+    strataNotRunningMessage(endpoint, isLoopbackEndpoint(endpoint), searchedLogs),
+    "not_running",
+    error.detail,
+    undefined,
+    error.status
+  );
+}
 
 /**
  * 要求の中身を断られた失敗か（HTTP 400・422）。
