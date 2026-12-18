@@ -57,19 +57,9 @@
 
 単体テストは Vitest、VS Code統合テストは `@vscode/test-electron`。**新しい不具合修正は、先に再現テストを追加する。**
 
-```powershell
-npm install          # 依存インストール
-npm run build        # ビルド（dist/extension.js）。開発中は npm run watch
-npm run typecheck    # 型チェックのみ
-npm run test:unit        # 単体テスト
-npm run test:integration # VS Code 1.90.0のExtension Host
-npm run test:ollama      # 任意。ローカルOllama実接続
-npm run test:web         # ブラウザのVS Code（設計書5.8.13）。check には入らない
-npm run test:e2e         # 画面の自動テスト（設計書6.113）。check には入らない
-npm run check            # 型検査＋単体テスト＋本番ビルド
-```
-
-デバッグ起動は **F5**（拡張機能開発ホスト）。配布前は `npm run package:vsix` で全リリースゲートを通し、`npm run verify:vsix` で検証する（スキル `release`）。
+- `npm run check`：型検査＋単体テスト＋本番ビルド（ほかの命令は package.json の scripts）
+- `npm run test:e2e`・`test:web` は check に入らない（E2E はスキル `e2e`）
+- 配布前は `npm run package:vsix` で全リリースゲート、`npm run verify:vsix` で検証（スキル `release`）。デバッグ起動は **F5**
 
 **変更を入れたら、同じ作業の中で版を上げる**（直しはパッチ、新しい機能を入れたらマイナー。2026-11-27 作者の決定）。揃える6か所はスキル `docs-sync`。揃え忘れは `showVersion.test.ts` と `promptDocShape.test.ts` が止める。
 
