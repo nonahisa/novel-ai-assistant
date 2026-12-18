@@ -88,6 +88,8 @@ const NOT_RUNNING = "Strata が動いていません";
 /** 送る前の確かめ（aiReachability）で出る知らせ。誰もいない宛先では、送る前にこちらが出る（2026-12-18 本物で確かめた） */
 const UNREACHABLE = "に使う AI（Strata（ローカル））に届きません";
 const START_HERE = "START-HERE.bat";
+/** 1.24.0 から：本物の Strata のアプリが起きていると、死んだ港を向いていても起動の記録から今の港を見つけて宛先を直す */
+const REPAIRED = "港が変わっていたので";
 
 /* ── Strata の前の中継（頼みの本文と答えの形を控える。中身は書き換えない） ── */
 
@@ -472,7 +474,7 @@ test.skipIf(!GATE_STRATA)(
           });
           let notice = "";
           try {
-            notice = await waitForNotice(session, (message) => message.includes(NOT_RUNNING) || message.includes(UNREACHABLE), `「${NOT_RUNNING}」か「…${UNREACHABLE}」の知らせが出る`, {
+            notice = await waitForNotice(session, (message) => message.includes(NOT_RUNNING) || message.includes(UNREACHABLE) || message.includes(REPAIRED), `「${NOT_RUNNING}」か「…${UNREACHABLE}」か「${REPAIRED}」の知らせが出る`, {
               since: pressedAt,
               timeoutMs: 120_000,
             });
@@ -498,7 +500,8 @@ test.skipIf(!GATE_STRATA)(
       result.elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
       result.logExcerpt = actionLog.filter((line) => /Strata|誤字脱字検知|失敗|動いていません/.test(line));
       // 作者はアプリ版の Strata を使っていて START-HERE.bat は無い。知らせの案内との食い違いを控える
-      result.memo = "いまの文は START-HERE.bat を案内する。作者の Strata はアプリ版なので、案内と食い違う（製品の側の直しの候補）";
+      result.memo = "1.24.0 から、アプリが起きていれば宛先を直す（知らせ「港が変わっていたので…」）。止まっていればアプリを起動する案内（START-HERE.bat は案内しない）";
+      result.repaired = String(result.noticeText ?? "").includes(REPAIRED);
       await writeFile(path.join(dir, "strata止めたとき.json"), JSON.stringify(result, null, 2), "utf8");
       await noteListening("strata止めたとき.json", "本物の Strata に繋ぐ", "止めたときの知らせの文（START-HERE.bat の案内がアプリ版と食い違わないか）");
     }
