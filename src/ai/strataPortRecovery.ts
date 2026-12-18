@@ -35,8 +35,9 @@ import {
  *
  * ## 試験では探さない
  *
- * 記録を読む口は、拡張機能が起きたときに繋ぐ（`bindStrataLogSource`。鍵の保管庫と同じ形）。
- * 繋がっていなければ探さない——試験が作者の本物の記録を読んで設定を書き換えないため。
+ * 記録を読む口は、拡張機能が起きたときに `extension.ts` で繋ぐ（`bindStrataLogSource`）。
+ * 繋がっていなければ探さない——試験が作者の本物の記録を読んで設定を書き換えないため
+ * （`AIRegistry` は試験でも作るので、そこでは繋がない）。
  */
 
 export type StrataLogSource = () => Promise<StrataLogTexts>;

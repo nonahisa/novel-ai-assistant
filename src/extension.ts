@@ -64,6 +64,7 @@ import {
   whenAiSetupClosed,
   type AssignableFeature,
 } from "./ai/registry";
+import { bindStrataLogSource, desktopStrataLogSource } from "./ai/strataPortRecovery";
 import { registerTuningNudge } from "./features/tuningNudge";
 import {
   extractCharacters,
@@ -2047,6 +2048,13 @@ export async function activate(
   // `GitSyncMonitor.onDidChangeChecking`）
   gitSync.onDidChangeChecking?.(() => treeProvider.redrawIfChanged());
   const aiRegistry = new AIRegistry(context);
+  /*
+    Strata の港が変わったときに今の口を探す、起動の記録の読み手（設計書6.123。2026-12-18）。
+    **`AIRegistry` の中では繋がない。** 単体テスト・統合テストも `AIRegistry` を作るので、
+    そこで繋ぐと試験が作者の本物の記録を読み、作者の PC の口へ訊きに行く（繋がなければ探さない）。
+    読み手は Node の道で、ブラウザ版では読まずに「見つからない」を返す
+  */
+  bindStrataLogSource(desktopStrataLogSource);
   // 口が働かないと分かったら、AIの選択肢から外す（設計書5.9。戻すのは門番が決める）
   aiRegistry.setProviderHidden("vscode-lm", !lmGate.visible);
   context.subscriptions.push(

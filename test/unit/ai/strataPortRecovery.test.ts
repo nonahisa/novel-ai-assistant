@@ -310,6 +310,15 @@ describe("探さないとき", () => {
     expect(updates).toEqual([]);
   });
 
+  test("使えるかの確かめ（はじめての起動の声かけが全部のAIを回して呼ぶ）では探さない", async () => {
+    const source = logSource([HOST_LINE(NEW_PORT)]);
+    bindStrataLogSource(source);
+    stubPorts({ [NEW_PORT]: strataAt });
+    expect(await new StrataProvider(noOthers).isConfigured()).toBe(false);
+    expect(source).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
+  });
+
   test("記録を読む口が繋がっていなければ（試験・拡張機能の起動前）探さず、見つからなかった旨も添えない", async () => {
     stubPorts({ [NEW_PORT]: strataAt });
     const error = (await new StrataProvider(noOthers).generate(params).catch((e: unknown) => e)) as AIError;

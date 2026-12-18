@@ -326,10 +326,15 @@ export class StrataProvider implements ApiKeyProvider {
     return resolveTimeoutMs(this.id, model, DEFAULT_TIMEOUT_SECONDS);
   }
 
-  /** 鍵は任意なので、サーバーが答えるかで決める（LM Studio と同じ） */
+  /**
+   * 鍵は任意なので、サーバーが答えるかで決める（LM Studio と同じ）。
+   *
+   * **港は探さない**（`listModelsAtEndpoint` を直に呼ぶ）。はじめての起動の声かけが
+   * 全部のAIを回して呼ぶので、Strata を使っていない人の宛先まで書き換えないため
+   */
   async isConfigured(): Promise<boolean> {
     try {
-      await this.listModels();
+      await this.listModelsAtEndpoint();
       return true;
     } catch {
       return false;
