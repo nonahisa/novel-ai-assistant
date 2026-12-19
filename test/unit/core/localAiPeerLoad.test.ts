@@ -10,6 +10,8 @@ import {
   readLmStudioLoaded,
   readOllamaLoaded,
   readStrataLoaded,
+  settleStrataReading,
+  strataEngineRunning,
   type PeerLoad,
 } from "../../../src/core/localAiPeerLoad";
 import { parseOllamaPs } from "../../../src/core/gpuLoad";
@@ -97,6 +99,66 @@ describe("Strata の /v1/models を読む", () => {
     expect(readStrataLoaded(null).kind).toBe("unreadable");
     expect(readStrataLoaded("text").kind).toBe("unreadable");
     expect(readStrataLoaded({ models: [] }).kind).toBe("unreadable");
+  });
+});
+
+/**
+ * tasklist の出力は `latin1` で受ける（日本語の Windows では CP932 で返るため）。
+ * 見るのは CSV の行だけなので、「情報: …」の字が化けても読み分けは変わらない。
+ */
+describe("Strata のエンジン（strata.exe）のプロセスの一覧を読む", () => {
+  const ENGINE = '"strata.exe","4242","Console","1","14,321,004 K"\r\n';
+
+  test("strata.exe の行があれば動いている（大文字小文字は見ない）", () => {
+    expect(strataEngineRunning(ENGINE)).toBe(true);
+    expect(strataEngineRunning('"Strata.EXE","7","Services","0","1 K"\r\n')).toBe(true);
+  });
+
+  test("「情報: 指定された条件…」だけなら動いていない（CP932 を latin1 で読んだ形・英語の Windows の形）", () => {
+    // 実測（2026-12-19）：CP932 の「情報: 指定された条件に一致するタスクは…」の頭
+    const bytes = [0x8f, 0xee, 0x95, 0xf1, 0x3a, 0x20, 0x8e, 0x77, 0x92, 0xe8, 0x0d, 0x0a];
+    expect(strataEngineRunning(String.fromCharCode(...bytes))).toBe(false);
+    expect(
+      strataEngineRunning("INFO: No tasks are running which match the specified criteria.\r\n")
+    ).toBe(false);
+  });
+
+  test("空の答えは分からない（動いていないとは決めない）", () => {
+    expect(strataEngineRunning("")).toBeUndefined();
+    expect(strataEngineRunning("\r\n")).toBeUndefined();
+  });
+
+  test("別名のプロセス（strata-desktop.exe・strata-vision.exe など）は数えない", () => {
+    const others =
+      '"strata-desktop.exe","33872","Console","1","29,192 K"\r\n' +
+      '"strata-vision.exe","33873","Console","1","900 K"\r\n' +
+      '"mystrata.exe","33874","Console","1","900 K"\r\n';
+    expect(strataEngineRunning(others)).toBe(false);
+    expect(strataEngineRunning(others + ENGINE)).toBe(true);
+  });
+});
+
+describe("一覧の答えとエンジンの有無を合わせる", () => {
+  const loaded = { kind: "loaded", models: ["qwen4-35b-a3b-compact"] } as const;
+
+  test("loaded でもエンジンが居なければ、載せていない（自動で下ろしたあと）", () => {
+    const reading = settleStrataReading(loaded, false);
+    expect(reading.kind).toBe("idle");
+    expect(peerLoadSummary([{ peer: "strata", reading }])).toBe(
+      "Strata は載せていません（一覧は載せていると答えましたが、エンジンの strata.exe が動いていないので、自動で下ろしたあととみなします）"
+    );
+    expect(loadedPeers([{ peer: "strata", reading }])).toEqual([]);
+  });
+
+  test("エンジンが居る・分からないときは、一覧の答えのまま", () => {
+    expect(settleStrataReading(loaded, true)).toEqual(loaded);
+    expect(settleStrataReading(loaded, undefined)).toEqual(loaded);
+  });
+
+  test("loaded でない答えは変えない", () => {
+    expect(settleStrataReading({ kind: "idle" }, false)).toEqual({ kind: "idle" });
+    const unreadable = { kind: "unreadable", reason: "HTTP 401" } as const;
+    expect(settleStrataReading(unreadable, false)).toEqual(unreadable);
   });
 });
 

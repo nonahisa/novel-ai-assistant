@@ -39,12 +39,14 @@ import {
   readJsonWith,
   readLmStudioLoaded,
   readStrataLoaded,
+  settleStrataReading,
+  strataEngineRunning,
   type LoadedPeer,
   type PeerAiId,
   type PeerLoad,
   type PeerReading,
 } from "../core/localAiPeerLoad";
-import { canRunProcesses, randomUuid } from "../core/runtime";
+import { canRunProcesses, isWindowsHost, randomUuid } from "../core/runtime";
 import { logLine } from "../core/logger";
 import { localFetch } from "../ai/fetchTimeouts";
 import { strataAuthHeaders, strataEndpoint } from "../ai/strataProvider";
@@ -508,7 +510,13 @@ class ExtensionLocalAiGate implements LocalAiGate {
         const read = await readJsonWith((signal) =>
           localFetch(`${base}/models`, { signal, headers }, 2000)
         );
-        return read.ok ? readStrataLoaded(read.json) : { kind: "unreadable", reason: read.reason };
+        if (!read.ok) return { kind: "unreadable", reason: read.reason };
+        const reading = readStrataLoaded(read.json);
+        // **一覧が loaded と答えたときだけ、エンジンが居るかを確かめる**（自動で下ろしたあとも
+        // loaded と答え続けるため。`settleStrataReading`）
+        return reading.kind === "loaded"
+          ? settleStrataReading(reading, await this.strataEngineRunning())
+          : reading;
       }
       // LM Studio の自前の口（設定は `…/v1` の口なので、末尾の /v1 を落とす）
       const read = await readJsonWith((signal) =>
@@ -524,8 +532,25 @@ class ExtensionLocalAiGate implements LocalAiGate {
   }
 
   /**
+   * Strata のエンジンが動いているか。**分からなければ undefined**（一覧の答えをそのまま使う）。
+   * Windows 以外は、プロセスの名前と下ろしたあとの様子を確かめていないので見ない
+   */
+  private async strataEngineRunning(): Promise<boolean | undefined> {
+    if (!this.node || !isWindowsHost()) return undefined;
+    const list = await this.node.listStrataEngine();
+    const running = list.kind === "ok" ? strataEngineRunning(list.stdout) : undefined;
+    if (running === undefined) {
+      const reason = list.kind === "ok" ? "プロセスの一覧が空でした" : list.reason;
+      this.logOnce(
+        `Strata のエンジンが動いているかを確かめられませんでした（${reason}）。モデルの一覧の答えだけで見ます。`
+      );
+    }
+    return running;
+  }
+
+  /**
    * ［待つ］：相手が下ろすまで間を置いて見直す（GPU の負荷の［待つ］と同じ間合い）。
-   * **Strata は自分では下ろさない**ので、作者がアプリで解除するまで続く（中止はできる）。
+   * Strata は、作者がアプリで解除するか、使わずにいて自動で下ろすまで続く（中止はできる）。
    */
   private async waitForPeerToUnload(
     request: LocalAiGateRequest,

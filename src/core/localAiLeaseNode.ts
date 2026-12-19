@@ -5,6 +5,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import type { LeaseEnvironment, LeaseFileOps } from "./localAiLease";
 import type { RunScopeCarrier } from "./aiSequence";
 import { NVIDIA_SMI_ARGS } from "./gpuLoad";
+import { STRATA_ENGINE_LIST_ARGS } from "./localAiPeerLoad";
 
 /**
  * 手元のAIの札（`localAiLease.ts`）を、Node で動かす部品。
@@ -175,6 +176,42 @@ export function runNvidiaSmi(timeoutMs = 3000): Promise<NvidiaSmiResult> {
         resolve({
           kind: "failed",
           reason: error instanceof Error ? error.message : String(error),
+        });
+      }
+    );
+  });
+}
+
+/** プロセスの一覧の結果 */
+export type ProcessListResult =
+  | { readonly kind: "ok"; readonly stdout: string }
+  /** 読めなかった（命令が無い・失敗した・遅すぎた） */
+  | { readonly kind: "failed"; readonly reason: string };
+
+/**
+ * Strata のエンジンのプロセスを `tasklist` で訊く（**Windows だけ**。呼ぶ側が確かめる）。
+ * 読み分けは `core/localAiPeerLoad.ts` の `strataEngineRunning`。
+ *
+ * **`latin1` で受ける。** 日本語の Windows は CP932 で返し、`utf8` で読むと字が欠ける。
+ * 見るのはプロセスの名前（英数字）だけなので、1バイトを1字のまま受ければ足りる。
+ * 同じ理由で、失敗の理由に `tasklist` の文は入れない（ログに化けた字が残る）。
+ */
+export function listStrataEngine(timeoutMs = 2000): Promise<ProcessListResult> {
+  return new Promise((resolve) => {
+    execFile(
+      "tasklist",
+      [...STRATA_ENGINE_LIST_ARGS],
+      { timeout: timeoutMs, windowsHide: true, encoding: "latin1" },
+      (error, stdout) => {
+        if (!error) {
+          resolve({ kind: "ok", stdout });
+          return;
+        }
+        resolve({
+          kind: "failed",
+          reason: error.killed
+            ? `${Math.round(timeoutMs / 1000)}秒で終わりませんでした`
+            : `tasklist が失敗しました（${String(error.code ?? error.signal ?? "理由は不明")}）`,
         });
       }
     );
