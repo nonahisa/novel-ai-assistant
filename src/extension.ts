@@ -70,7 +70,7 @@ import {
   extractCharacters,
   saveDirtyDocumentsBeforeExtraction,
 } from "./features/extractCharacters";
-import { preparePresave, type Presave } from "./features/presave";
+import { preparePresave, settleManuscriptsOf, type Presave } from "./features/presave";
 // Node専用（node:child_process / node:path）。選ぶ操作の中で動的importする（設計書5.8.5）
 import {
   createFirstEpisodeFile,
@@ -945,6 +945,8 @@ async function presaveForCheck(
     const unsaved = await saveBeforeCheck(work, actionLabel, node);
     return unsaved ? undefined : {};
   }
+  // 打った直後に押しても、確認の窓の「未保存 N 件」を数え落とさない
+  if (!(await settleManuscriptsOf(work, actionLabel))) return undefined;
   return { presave: preparePresave(work, actionLabel) };
 }
 

@@ -122,7 +122,7 @@ import {
   whenNoticePicked,
   type ConfirmPresave,
 } from "../views/notify";
-import { dirtyDocumentsInside, saveDirtyDocumentsOf } from "./presave";
+import { dirtyDocumentsInside, saveDirtyDocumentsOf, settleManuscriptsOf } from "./presave";
 import { estimateCallsTimeFor } from "../ai/runTimeEstimate";
 import { describeCallTimeEstimate } from "../core/etaEstimate";
 import {
@@ -279,6 +279,8 @@ export async function saveDirtyDocumentsBeforeExtraction(
   actionLabel = "設定資料の抽出",
   options: { askInPicker?: boolean } = {}
 ): Promise<boolean> {
+  // 打った直後は、画面の字がまだ文書へ当たっていない。数える前に当て終わるのを待つ
+  if (!(await settleManuscriptsOf(work, actionLabel))) return false;
   const dirtyDocuments = dirtyDocumentsInside(work.folderPath);
   if (dirtyDocuments.length === 0) return true;
 

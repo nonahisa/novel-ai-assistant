@@ -33,6 +33,27 @@ export function dirtyDocumentsInside(folderPath: string): vscode.TextDocument[] 
 }
 
 /**
+ * 原稿エディターの画面から届いた字を、この作品の本文へ当て終わるまで待つ。**未保存を数える前・
+ * 保存する前に必ず呼ぶ**（設計書5.5.19 の同期と同じ部品）。
+ *
+ * 画面の字は便で届いて文書へ当たる。待たずに数えると、打った直後に押したとき「未保存なし」と見て
+ * 先へ進む（2026-12-20、F2 の改名で40回中38回。古い名前の面に打った字が残り、あとで保存すると
+ * 同じ話が2つに割れる）。
+ *
+ * @returns 進んでよいか。当て終わらなければ、理由を出して false
+ */
+export async function settleManuscriptsOf(work: WorkEntry, actionLabel: string): Promise<boolean> {
+  const { settleOpenManuscripts } = await import("./manuscriptEditor.js");
+  const left = await settleOpenManuscripts((filePath) => path.isPathInside(work.folderPath, filePath));
+  if (left.length === 0) return true;
+  const names = left.map((face) => path.basename(face.filePath)).join("」「");
+  void vscode.window.showWarningMessage(
+    `「${names}」に打った字がまだ本文へ入っていないため、${actionLabel}を中止しました。原稿を保存してから、もう一度実行してください。`
+  );
+  return false;
+}
+
+/**
  * 作品の中の未保存を数え、［実行］で保存する口を作る。
  *
  * @param actionLabel 保存できなかったときの文に入れる処理名（「推敲」など）
@@ -57,6 +78,7 @@ export async function saveDirtyDocumentsOf(
   work: WorkEntry,
   actionLabel: string
 ): Promise<boolean> {
+  if (!(await settleManuscriptsOf(work, actionLabel))) return false;
   for (const document of dirtyDocumentsInside(work.folderPath)) {
     if (!document.save || !(await document.save())) {
       await vscode.window.showWarningMessage(
