@@ -128,6 +128,11 @@ test("台本の話を変換し、以前のバージョンを残して上書き�
       const diffShown = async (): Promise<boolean> =>
         (await editorGroupTabs(page)).flat().some((name) => name.includes("変換後"));
       await waitUntil(async () => !(await diffShown()), "差分のタブが閉じる");
+      // 下の帯の「残し方を選ぶ」も一緒に消える（残っていると、閉じた変換がまだ生きているように見える）
+      await waitUntil(
+        async () => (await page.locator(".statusbar-item", { hasText: "台本の変換：残し方を選ぶ" }).count()) === 0,
+        "差分を閉じると、下の帯の「台本の変換：残し方を選ぶ」も消える"
+      );
       await clearNotifications(page);
       await treeContextMenu(page, "第1話 ", COMMAND);
       await waitUntil(diffShown, "もう一度走らせると、差分が出る", 30_000).catch(async (error: unknown) => {

@@ -44,7 +44,8 @@ function targetName(providerId: string): string {
 /** 相手1つを読んだ結果 */
 export type PeerReading =
   | { readonly kind: "loaded"; readonly models: readonly string[] }
-  | { readonly kind: "idle" }
+  /** `note` は「載せていない」とみなした理由（ログの1行に添える。ふつうは無い） */
+  | { readonly kind: "idle"; readonly note?: string }
   /** 答えない・断られた・形が違う。**載せていないとみなす**（窓を出さない側へ倒す） */
   | { readonly kind: "unreadable"; readonly reason: string };
 
@@ -97,6 +98,62 @@ export function readStrataLoaded(json: unknown): PeerReading {
     return { kind: "unreadable", reason: "Strata ではないサーバーが答えました" };
   }
   return fromNames(loaded);
+}
+
+/** Strata のエンジンのプロセスの名前。モデルを載せているあいだだけ居る */
+const STRATA_ENGINE_IMAGE = "strata.exe";
+
+/**
+ * エンジンが居るかを訊く `tasklist` の引数（起こすのは `core/localAiLeaseNode.ts`）。
+ * 名前で絞るのは速さのため（作者の PC で全件は約0.5秒、絞ると約0.06秒）
+ */
+export const STRATA_ENGINE_LIST_ARGS = [
+  "/FI",
+  `IMAGENAME eq ${STRATA_ENGINE_IMAGE}`,
+  "/FO",
+  "CSV",
+  "/NH",
+] as const;
+
+/**
+ * `tasklist` の答えから、Strata のエンジンが動いているかを読む。分からなければ undefined。
+ *
+ * - **見るのは CSV の行の1つ目の欄だけで、名前は完全一致。** アプリの画面
+ *   （`strata-desktop.exe`）はモデルを下ろしたあとも残るので数えない
+ * - 当てはまるものが無いときは「情報: …」の1行が返る。文は Windows の言語で変わり、
+ *   日本語は文字コードも違うので、**文には当てない**——行が無ければ「居ない」
+ * - 何も返らなかったときは、居ないのか読めなかったのか分からないので決めない
+ */
+export function strataEngineRunning(stdout: string): boolean | undefined {
+  if (stdout.trim() === "") return undefined;
+  return stdout.split(/\r?\n/).some((line) => {
+    const image = /^"([^"]*)","\d+"/.exec(line.trim())?.[1];
+    return image?.toLowerCase() === STRATA_ENGINE_IMAGE;
+  });
+}
+
+/**
+ * Strata の一覧の答えと、エンジンの有無を合わせる。
+ *
+ * **アプリ版の Strata は、使わずにいるとモデルを自動で下ろす（`idle_unload_s`）が、
+ * 下ろしたあとも `/v1/models` は `loaded` と答え続ける**（2026-12-19、作者の PC の 0.2.33）。
+ * 一覧だけを信じると、空いているのに送るたびに窓が出て、［待つ］も終わらない。
+ * 下ろすとエンジンのプロセスごと居なくなるので、それで見分ける。GPU のメモリの量では
+ * 見ない（Ollama 自身が載せている分と区別できない）。
+ *
+ * エンジンの有無が分からないとき（undefined）は、一覧の答えのまま（窓を出す側）にする。
+ */
+export function settleStrataReading(
+  reading: PeerReading,
+  engineRunning: boolean | undefined
+): PeerReading {
+  if (reading.kind !== "loaded" || engineRunning !== false) return reading;
+  return {
+    kind: "idle",
+    note:
+      `一覧は載せていると答えましたが、エンジンの ${STRATA_ENGINE_IMAGE} が動いていないので、` +
+      "自動で下ろしたあととみなします",
+  };
 }
 
 /** `readOllamaPsWith`（`core/gpuLoad.ts`）の答えを読み分けに直す。読めなければ undefined が来る */
@@ -183,7 +240,9 @@ export function peerLoadSummary(loads: readonly PeerLoad[]): string {
     .map(({ peer, reading }) => {
       const name = PEER_NAMES[peer];
       if (reading.kind === "loaded") return `${name} が ${reading.models.join("・")} を載せています`;
-      if (reading.kind === "idle") return `${name} は載せていません`;
+      if (reading.kind === "idle") {
+        return `${name} は載せていません${reading.note ? `（${reading.note}）` : ""}`;
+      }
       return `${name} は読めませんでした（${reading.reason}）。載せていないとみなします`;
     })
     .join("／");
@@ -192,7 +251,8 @@ export function peerLoadSummary(loads: readonly PeerLoad[]): string {
 /**
  * 空け方の一言。**こちらからは下ろさない**（作者のアプリの持ち物。窓で案内するだけ）。
  *
- * Strata は自分では下ろさないので、作者の手が要る。Ollama は `keep_alive` の既定
+ * Strata は、自動で下ろす時間（`idle_unload_s`）の設定しだいで自分から下ろすが、その長さは
+ * こちらから分からないので、すぐ空けられる手を案内する。Ollama は `keep_alive` の既定
  * （5分。この拡張機能は指定していない）で自分から下ろす。
  */
 const RELEASE_HINTS: Readonly<Record<PeerAiId, string>> = {

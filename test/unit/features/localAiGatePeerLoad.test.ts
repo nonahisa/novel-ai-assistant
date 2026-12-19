@@ -7,17 +7,38 @@ import { startLocalAiGate } from "../../../src/features/localAiGate";
 import { localAiGate } from "../../../src/core/localAiGate";
 import { AiQueueAbortError, resetAiSequence } from "../../../src/core/aiSequence";
 import { setLocalFetchForTests } from "../../../src/ai/fetchTimeouts";
+import * as logger from "../../../src/core/logger";
 
 /*
   **本物の nvidia-smi を呼ばない。** 相手が載せていないときは GPU の負荷の道へ進むので、
   「入っていない」と答えさせる（作者の機械の GPU の様子で試験の結果を変えない）
 */
 const nvidiaSmi = vi.hoisted(() => ({ calls: 0 }));
+/*
+  **プロセスの一覧（tasklist）も本物を呼ばない。** 作者の PC で Strata が動いているかで
+  試験の結果を変えない。既定は「エンジンが動いている」
+*/
+const ENGINE_RUNNING = '"strata.exe","4242","Console","1","14,321,004 K"\r\n';
+const strataEngine = vi.hoisted(() => ({
+  windows: true,
+  calls: 0,
+  result: { kind: "ok", stdout: "" } as
+    | { kind: "ok"; stdout: string }
+    | { kind: "failed"; reason: string },
+}));
+vi.mock("../../../src/core/runtime", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/core/runtime")>()),
+  isWindowsHost: () => strataEngine.windows,
+}));
 vi.mock("../../../src/core/localAiLeaseNode", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/core/localAiLeaseNode")>()),
   runNvidiaSmi: async () => {
     nvidiaSmi.calls += 1;
     return { kind: "missing" as const };
+  },
+  listStrataEngine: async () => {
+    strataEngine.calls += 1;
+    return strataEngine.result;
   },
 }));
 
@@ -85,6 +106,9 @@ function stubProgress(): void {
 beforeEach(() => {
   resetAiSequence();
   fetched = [];
+  strataEngine.windows = true;
+  strataEngine.calls = 0;
+  strataEngine.result = { kind: "ok", stdout: ENGINE_RUNNING };
   storage = fs.mkdtempSync(path.join(os.tmpdir(), "novelai-gate-peer-"));
   const handle = startLocalAiGate({ globalStorageUri: vscode.Uri.file(storage) } as never);
   dispose = handle ? () => handle.dispose() : undefined;
@@ -271,5 +295,121 @@ describe("相手が載せていない・読めないときは窓を出さずに�
       return jsonResponse({ models: [] });
     });
     await expectNoPeerWindow();
+  });
+});
+
+/**
+ * Strata は `idle_unload_s` でモデルを自動で下ろすが、下ろしたあとも `/v1/models` は loaded と
+ * 答え続ける（2026-12-19、作者の PC のアプリ版 0.2.33）。残る違いは、エンジンのプロセス
+ * strata.exe が居ないことだけ。前は窓が送るたびに出て、［待つ］も終わらなかった。
+ */
+describe("Strata が自動で下ろしたあと（一覧は loaded、エンジンは居ない）", () => {
+  const NO_ENGINE = "INFO: No tasks are running which match the specified criteria.\r\n";
+
+  test("窓を出さずに送り、ログの1行に見分けた理由が載る", async () => {
+    strataEngine.result = { kind: "ok", stdout: NO_ENGINE };
+    serve({ "/v1/models": STRATA_LOADED, "/api/ps": { models: [] } });
+    const lines = vi.spyOn(logger, "logLine");
+    const warn = vi
+      .spyOn(vscode.window, "showWarningMessage")
+      .mockImplementation((async () => "このまま送る") as never);
+
+    const leave = await localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
+    leave();
+
+    expect(warn).not.toHaveBeenCalled();
+    expect(strataEngine.calls).toBe(1);
+    expect(lines.mock.calls.map(([line]) => line)).toContain(
+      "手元のAIへ送る前の相手：Strata は載せていません" +
+        "（一覧は載せていると答えましたが、エンジンの strata.exe が動いていないので、自動で下ろしたあととみなします）"
+    );
+  });
+
+  test("［待つ］は、一覧が loaded のままでもエンジンが居なくなれば抜ける", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+    const controller = new AbortController();
+    const models = (): number => fetched.filter((url) => url.endsWith("/v1/models")).length;
+    let sent = false;
+    let entering: Promise<void> | undefined;
+    try {
+      serve({ "/v1/models": STRATA_LOADED });
+      stubProgress();
+      vi.spyOn(vscode.window, "showWarningMessage").mockImplementation(
+        (async () => "待つ") as never
+      );
+      entering = localAiGate()!
+        .enter({ providerId: "ollama", model: "gemma4:26b", signal: controller.signal })
+        .then(
+          (leave) => {
+            sent = true;
+            leave();
+          },
+          () => undefined
+        );
+      await vi.waitFor(() => expect(models()).toBe(1), { timeout: WAIT_MS });
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.waitFor(() => expect(models()).toBe(2), { timeout: WAIT_MS });
+      expect(sent).toBe(false);
+
+      strataEngine.result = { kind: "ok", stdout: NO_ENGINE };
+      await vi.advanceTimersByTimeAsync(15_000);
+      await vi.waitFor(() => expect(models()).toBe(3), { timeout: WAIT_MS });
+      await vi.waitFor(() => expect(sent).toBe(true), { timeout: 2_000 });
+    } finally {
+      // 落ちたときも待ちを残さない（次の件の関所を塞ぐ）
+      controller.abort();
+      vi.useRealTimers();
+      await entering;
+    }
+  });
+
+  /** 窓が出ること（［やめる］で止まること）を `times` 回ぶん確かめる */
+  async function expectPeerWindow(times: number): Promise<void> {
+    const warn = vi
+      .spyOn(vscode.window, "showWarningMessage")
+      .mockImplementation((async () => "やめる") as never);
+    for (let count = 0; count < times; count += 1) {
+      await expect(
+        localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" })
+      ).rejects.toBeInstanceOf(AiQueueAbortError);
+    }
+    expect(warn).toHaveBeenCalledTimes(times);
+  }
+
+  test("プロセスの一覧が読めなければ、今までどおり一覧の答えで窓を出す。ログの同じ文は1度だけ", async () => {
+    strataEngine.result = { kind: "failed", reason: "2秒で終わりませんでした" };
+    serve({ "/v1/models": STRATA_LOADED });
+    const lines = vi.spyOn(logger, "logLine");
+    await expectPeerWindow(2);
+    expect(strataEngine.calls).toBe(2);
+    expect(
+      lines.mock.calls.filter(([line]) => line.includes("2秒で終わりませんでした"))
+    ).toHaveLength(1);
+  });
+
+  test("プロセスの一覧が空なら、居ないとは決めずに窓を出す", async () => {
+    strataEngine.result = { kind: "ok", stdout: "" };
+    serve({ "/v1/models": STRATA_LOADED });
+    await expectPeerWindow(1);
+  });
+
+  test("Windows 以外では、プロセスを見ずに一覧の答えで窓を出す", async () => {
+    strataEngine.windows = false;
+    strataEngine.result = { kind: "ok", stdout: NO_ENGINE };
+    serve({ "/v1/models": STRATA_LOADED });
+    await expectPeerWindow(1);
+    expect(strataEngine.calls).toBe(0);
+  });
+
+  test("一覧が loaded と答えなければ、プロセスは見ない", async () => {
+    serve({
+      "/v1/models": {
+        data: [{ id: "qwen4-35b-a3b-compact", owned_by: "strata", status: { value: "unloaded" } }],
+      },
+      "/api/ps": { models: [] },
+    });
+    const leave = await localAiGate()!.enter({ providerId: "ollama", model: "gemma4:26b" });
+    leave();
+    expect(strataEngine.calls).toBe(0);
   });
 });
