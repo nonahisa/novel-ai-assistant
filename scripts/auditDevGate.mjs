@@ -54,6 +54,21 @@ export function blockingAdvisories(report, now, allowed = ALLOWED) {
   return blocking;
 }
 
+/**
+ * `npm audit` が調べられなかったときの理由。調べられていれば undefined。
+ *
+ * 回線が無い・取り寄せ先の不調などで `npm audit` そのものが失敗すると、知らせの一覧
+ * （`vulnerabilities`）の代わりに `{ message, error }` が返る。JSON としては読めるので、
+ * 前は「知らせ0件」として門を通していた（2026-12-19）。**一覧が無ければ、調べていないと見る**
+ * @param {unknown} report
+ * @returns {string | undefined}
+ */
+export function auditFailure(report) {
+  const body = /** @type {{ vulnerabilities?: unknown; message?: unknown; error?: { summary?: unknown } } | null} */ (report);
+  if (body && typeof body.vulnerabilities === "object" && body.vulnerabilities !== null && !body.error) return undefined;
+  return String(body?.message || body?.error?.summary || "知らせの一覧（vulnerabilities）がありません");
+}
+
 function main() {
   let raw;
   try {
@@ -68,6 +83,12 @@ function main() {
   } catch {
     console.error("npm audit の結果を読めませんでした。");
     console.error(raw.slice(0, 2000));
+    process.exit(1);
+  }
+  const failure = auditFailure(report);
+  if (failure) {
+    console.error(`npm audit で調べられませんでした：${failure}`);
+    console.error("知らせが無いのではなく、確かめられていません。回線を確かめて、もう一度流してください。");
     process.exit(1);
   }
   const blocking = blockingAdvisories(report, new Date());

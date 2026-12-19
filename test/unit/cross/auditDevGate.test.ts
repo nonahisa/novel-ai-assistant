@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
+import * as path from "node:path";
 import { describe, expect, it } from "vitest";
-import { blockingAdvisories } from "../../../scripts/auditDevGate.mjs";
+import { auditFailure, blockingAdvisories } from "../../../scripts/auditDevGate.mjs";
 
 /** 2026-11-18 の CI で落ちた形（根は picomatch、ほかは連れ） */
 function report(extra: Record<string, unknown> = {}) {
@@ -44,4 +46,39 @@ describe("開発用の道具の npm audit の門", () => {
     const elsewhere = { vulnerabilities: { other: report().vulnerabilities.picomatch } };
     expect(blockingAdvisories(elsewhere, new Date("2026-11-18T00:00:00Z"), allowed)).toHaveLength(1);
   });
+});
+
+/*
+  `npm audit` そのものが失敗すると（回線が無い・取り寄せ先の不調）、知らせの一覧の代わりに
+  `error` の入った JSON が返る。前は「知らせ0件」と読んで門を通していた（2026-12-19）。
+  形は、つながらない取り寄せ先を渡した npm の本物の答えから写した
+*/
+describe("npm audit が調べられなかったとき", () => {
+  const failed = {
+    message: "request to http://127.0.0.1:9/-/npm/v1/security/advisories/bulk failed, reason: connect ECONNREFUSED 127.0.0.1:9",
+    error: { summary: "", detail: "" },
+  };
+
+  it("失敗の答えは、調べられなかった理由を返す", () => {
+    expect(auditFailure(failed)).toContain("ECONNREFUSED");
+  });
+
+  it("一覧が無い答えも、調べられなかったと見る", () => {
+    expect(auditFailure({})).toBeDefined();
+    expect(auditFailure(null)).toBeDefined();
+  });
+
+  it("一覧が空の答え（知らせが1件も無い）は、調べられたと見る", () => {
+    expect(auditFailure({ auditReportVersion: 2, vulnerabilities: {} })).toBeUndefined();
+    expect(auditFailure(report())).toBeUndefined();
+  });
+
+  it("台本をそのまま動かしても、調べられなければ 0 以外で終わる", () => {
+    const run = spawnSync(process.execPath, [path.resolve("scripts/auditDevGate.mjs")], {
+      encoding: "utf8",
+      env: { ...process.env, npm_config_registry: "http://127.0.0.1:9", npm_config_fetch_retries: "0" },
+    });
+    expect(run.status, run.stdout + run.stderr).not.toBe(0);
+    expect(run.stderr).toContain("調べられませんでした");
+  }, 60_000);
 });

@@ -155,6 +155,10 @@ let running: Promise<void> | undefined;
  * ［保存・同期］のうち、送り先が Google ドライブの作品の分（「送る → 受け取る」）。
  * `receiveOnly` は開いたときの自動の受け取り。**未保存の文書がある作品は飛ばす**。
  * 知らせは作品をまとめて1回。食い違いがあれば［残す文を選ぶ］を添える（答えは待たない）
+ *
+ * **編集者モードは、どこから呼ばれても受け取るだけ**（作者の判断 2026-11-01。設計書5.6）。編集者が
+ * 作者へ送るのは「校閲終了・返却」だけ。呼ぶ側ごとに見ると、足した入口から送ってしまうので、
+ * ドライブの同期の入口であるここで決める
  */
 export async function syncDriveWorks(
   deps: DriveSyncDeps,
@@ -166,7 +170,7 @@ export async function syncDriveWorks(
     finish = resolve;
   });
   try {
-    await syncDriveWorksNow(deps, options);
+    await syncDriveWorksNow(deps, { ...options, receiveOnly: options.receiveOnly || isEditorMode() });
   } finally {
     running = undefined;
     finish();
