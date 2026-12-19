@@ -135,6 +135,13 @@ export async function startFakeOllama(
      * 無いと［書き起こす］が押せず、向きも尋ねない
      */
     capabilities?: readonly string[];
+    /**
+     * `/api/ps` が「いま載せている」と答えるモデル名。省くと今までどおり文字だけを返す
+     * （製品は「読めない」＝載せていないとみなす）。
+     *
+     * Strata へ送る前の関所（設計書6.76.2 の11番）が、Ollama が載せているのを見る場面に使う
+     */
+    loadedModels?: readonly string[];
   } = {}
 ): Promise<FakeOllama> {
   const requests: FakeOllamaRequest[] = [];
@@ -167,6 +174,12 @@ export async function startFakeOllama(
         embedRequests.push(inputs);
         await options.beforeEmbed?.(inputs);
         sendJson({ model: FAKE_OLLAMA_MODEL, embeddings: inputs.map((text) => fakeEmbedding(text)) });
+        return;
+      }
+      if (url.startsWith("/api/ps") && options.loadedModels !== undefined) {
+        sendJson({
+          models: options.loadedModels.map((name) => ({ name, model: name, size: 1_000_000, size_vram: 1_000_000 })),
+        });
         return;
       }
       if (url.startsWith("/api/show")) {
