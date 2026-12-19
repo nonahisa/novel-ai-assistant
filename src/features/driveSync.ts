@@ -33,6 +33,7 @@ import { gitignoreForDrive } from "../core/driveGitignore";
 import {
   applyDriveConflictChoice,
   applyDriveMergeChoice,
+  type DriveChoiceResult,
   type DriveConflictReport,
   type DriveSyncLayout,
   type LocalWorkFiles,
@@ -78,19 +79,25 @@ export const DRIVE_IGNORED_PATHS: readonly string[] = [...IGNORED_PATHS, ...ON_U
 
 /**
  * この作品で送らないもの：決まった除外と、作品の根の `.gitignore` の読める行（設計書5.10.9）。
- * `.gitignore` が無い・読めないときは決まった除外だけ。読めない行は `unreadable` に返す
+ * `.gitignore` が無ければ決まった除外だけ。読めない行は `unreadable` に返す。
+ *
+ * **在るのに読めないときは `stopped` に理由を返す**（権限・ほかのソフトが使っている など）。呼ぶ側は
+ * 送らずに止める——「無い」と同じに扱うと、作者が外したものまで黙ってドライブへ届く。
+ * 文字コードは本文と同じ見分け（`decodeBytes`）で読む。UTF-8 と決めて読むと、Shift_JIS の日本語の
+ * 行が化けて何にも当たらず、やはり届いてしまう
  */
 export async function driveIgnoredPathsFor(
   work: WorkEntry
-): Promise<{ paths: string[]; unreadable: { line: number; text: string }[] }> {
-  let text: string | undefined;
+): Promise<{ paths: string[]; unreadable: { line: number; text: string }[]; stopped?: string }> {
+  let bytes: Uint8Array;
   try {
-    text = new TextDecoder().decode(await vscode.workspace.fs.readFile(path.toUri(path.join(work.folderPath, ".gitignore"))));
-  } catch {
-    text = undefined;
+    bytes = await vscode.workspace.fs.readFile(path.toUri(path.join(work.folderPath, ".gitignore")));
+  } catch (error) {
+    const none = { paths: [...DRIVE_IGNORED_PATHS], unreadable: [] };
+    if (isNotFound(error)) return none;
+    return { ...none, stopped: error instanceof Error ? error.message : String(error) };
   }
-  if (text === undefined) return { paths: [...DRIVE_IGNORED_PATHS], unreadable: [] };
-  const read = gitignoreForDrive(text);
+  const read = gitignoreForDrive(decodeBytes(bytes).text);
   return { paths: [...DRIVE_IGNORED_PATHS, ...read.rules], unreadable: read.unreadable };
 }
 
@@ -147,9 +154,27 @@ export function driveWorksOf(deps: Pick<DriveSyncDeps, "registry" | "storage">):
 /**
  * 同時に2回走らせない（2つの同期が同じ控えを読んで書くと、片方の進みが消える）。
  * 走っている間に押されたら、終わるのを待ってから走る（開いた直後の受け取りの最中に
- * ［保存・同期］を押しても、黙って見送らない）
+ * ［保存・同期］を押しても、黙って見送らない）。
+ *
+ * **控え・選んでいない食い違いの一覧・送り先を書く所は、全部 `withDriveLock` の中で読み直してから
+ * 書く**（食い違いを選んだあと・送り先の切り替えも）。作者が選ぶのを待つ間はロックを持たない——
+ * 持つと、選択肢を開いたままの［保存・同期］がいつまでも始まらない
  */
 let running: Promise<void> | undefined;
+
+async function withDriveLock<T>(task: () => Promise<T>): Promise<T> {
+  while (running) await running.catch(() => undefined);
+  let finish: () => void = () => undefined;
+  running = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  try {
+    return await task();
+  } finally {
+    running = undefined;
+    finish();
+  }
+}
 
 /**
  * ［保存・同期］のうち、送り先が Google ドライブの作品の分（「送る → 受け取る」）。
@@ -164,17 +189,22 @@ export async function syncDriveWorks(
   deps: DriveSyncDeps,
   options: { receiveOnly: boolean; quietWhenNothing?: boolean }
 ): Promise<void> {
-  while (running) await running.catch(() => undefined);
-  let finish: () => void = () => undefined;
-  running = new Promise<void>((resolve) => {
-    finish = resolve;
-  });
-  try {
-    await syncDriveWorksNow(deps, { ...options, receiveOnly: options.receiveOnly || isEditorMode() });
-  } finally {
-    running = undefined;
-    finish();
+  await withDriveLock(() => syncDriveWorksNow(deps, { ...options, receiveOnly: options.receiveOnly || isEditorMode() }));
+}
+
+/**
+ * 作品の番号（`workUid`）が同じ作品の組。作品フォルダーを丸ごと複製すると番号も写る。
+ *
+ * ドライブの置き場は番号で決まるので、同じ番号の2つを送ると**同じ置き場へ交互に上書きし**、
+ * もう1台は2作品の混ざった中身を受け取る。どちらが元かは機械には決められないので、両方止める
+ */
+async function sameUidGroups(works: readonly WorkEntry[]): Promise<WorkEntry[][]> {
+  const byUid = new Map<string, WorkEntry[]>();
+  for (const work of works) {
+    const uid = await ensureWorkUid(work, { allowAdd: false });
+    if (uid.kind === "ready") byUid.set(uid.workUid, [...(byUid.get(uid.workUid) ?? []), work]);
   }
+  return [...byUid.values()].filter((group) => group.length > 1);
 }
 
 async function syncDriveWorksNow(
@@ -197,13 +227,27 @@ async function syncDriveWorksNow(
   }
   const resume = deps.pauseSettingsWatch?.();
   const lines: { text: string; problem: boolean }[] = [];
+  /** .gitignore の読めない行。知らせを出すと決まってから一言にする（出さない回で使い切らない） */
+  const unreadable: { work: WorkEntry; lines: { line: number; text: string }[] }[] = [];
   const toChoose: { work: WorkEntry; reports: DriveConflictReport[] }[] = [];
   try {
+    const groups = await sameUidGroups(works);
+    for (const group of groups) {
+      lines.push({
+        text:
+          `「${group.map((work) => work.title).join("」と「")}」は作品の番号が重なっているので、どちらも Google ドライブとそろえていません（作品フォルダーを複製すると、番号も写ります）。` +
+          "そろえると、ドライブの同じ場所で互いの中身を上書きします。使わないほうの登録を解除してから、もう一度［保存・同期］を押してください。",
+        problem: true,
+      });
+    }
+    const stopped = new Set(groups.flat());
     for (const work of works) {
+      if (stopped.has(work)) continue;
       try {
         const outcome = await syncOneWork(deps, work, options.receiveOnly);
         if (outcome) {
           lines.push(outcome.line);
+          if (outcome.unreadable) unreadable.push({ work, lines: outcome.unreadable });
           if (outcome.reports.length > 0) toChoose.push({ work, reports: outcome.reports });
         }
       } catch (error) {
@@ -224,7 +268,9 @@ async function syncDriveWorksNow(
     return;
   }
   // 届いていないこと・作者がすることを先に（2026-11-03 の決まり）
-  const text = [...problems, ...lines.filter((line) => !line.problem)].map((line) => line.text).join("\n");
+  const notes = unreadable.map((item) => noteUnreadableGitignore(item.work, item.lines)).join("");
+  if (notes) logLine(`[drive] ${notes.trim()}`);
+  const text = [...problems, ...lines.filter((line) => !line.problem)].map((line) => line.text).join("\n") + notes;
   const buttons = toChoose.length > 0 ? [CHOOSE_TEXT_TO_KEEP] : [];
   const warn = problems.length > 0 || toChoose.length > 0;
   whenNoticePicked(
@@ -242,7 +288,14 @@ async function syncOneWork(
   deps: DriveSyncDeps,
   work: WorkEntry,
   receiveOnly: boolean
-): Promise<{ line: { text: string; problem: boolean }; reports: DriveConflictReport[] } | undefined> {
+): Promise<
+  | {
+      line: { text: string; problem: boolean };
+      reports: DriveConflictReport[];
+      unreadable?: { line: number; text: string }[];
+    }
+  | undefined
+> {
   useLogFile(work.folderPath);
   if (hasUnsavedInside(work.folderPath)) {
     // 書きかけを勝手に確定させない・受け取りで上書きしない（設計書5.10.1・6.15.1）
@@ -266,6 +319,15 @@ async function syncOneWork(
   await ensureOnUseIgnoreRule(work.folderPath, DRIVE_SYNC_RECORD_IGNORE_RULE);
   // 作者が .gitignore に書いた行も送らないものに足す（読めない行は知らせる。設計書5.10.9）
   const ignore = await driveIgnoredPathsFor(work);
+  if (ignore.stopped !== undefined) {
+    return {
+      line: {
+        text: `「${work.title}」は Google ドライブとそろえていません。作品の .gitignore が読めず、送りたくないものを見分けられません（${ignore.stopped}）。.gitignore をほかのソフトで開いていれば閉じてから、もう一度［保存・同期］を押してください。`,
+        problem: true,
+      },
+      reports: [],
+    };
+  }
   const files = workFiles(work, deps.deviceId, ignore.paths);
   const layout: DriveSyncLayout = { workFolderName: uid.workUid, deviceId: deps.deviceId, deviceName: deps.deviceName };
   const result = await runDriveWorkSync({
@@ -281,21 +343,23 @@ async function syncOneWork(
   });
   if (result.kind === "done" && result.recordChanged) await writeRecord(work, deps.deviceId, result.record);
   const notice = describeDriveWorkSync(work.title, result);
-  const unreadableNote = noteUnreadableGitignore(work, ignore.unreadable);
-  if (unreadableNote) notice.text += unreadableNote;
   logLine(`[drive] ${notice.text}`);
   if (result.kind === "done" && result.receive.kind === "received") {
     if (result.receive.written.length > 0) await deps.afterReceived?.(work);
     await writePendingConflicts(deps.storage, work.id, result.receive.conflicts.map((c) => c.decision.path));
-    return { line: notice, reports: result.receive.conflicts };
+    return { line: notice, reports: result.receive.conflicts, unreadable: ignore.unreadable };
   }
-  return { line: notice, reports: [] };
+  return { line: notice, reports: [], unreadable: ignore.unreadable };
 }
 
 /**
  * 食い違いを作者に選んでもらう（設計書5.10.4・5.10.7）。同じ場所だけを選ぶ報告
  * （`merge`）は場所ごとに、ほかはファイルごとに、今の「残す文を選ぶ」と同じ見比べで。
- * 途中でやめたら、その作品のそこから先は何も書かない
+ * 途中でやめたら、その作品のそこから先は何も書かない。
+ *
+ * **選び終えてから、ロックの中で控えを読み直して書く。** 選んでいる間に［保存・同期］が走ると
+ * 控えは進む。選ぶ前に読んだ控えで書くと、その分が消えていた（2026-12-19）。同じファイルの控えが
+ * 変わっていれば、書く側（`applyDrive…Choice` の `stillCurrent`）が断る
  */
 export async function chooseDriveConflicts(
   deps: DriveSyncDeps,
@@ -303,26 +367,36 @@ export async function chooseDriveConflicts(
   reports: readonly DriveConflictReport[]
 ): Promise<void> {
   useLogFile(work.folderPath);
-  const files = workFiles(work, deps.deviceId);
-  const pending = new Set(readPendingConflicts(deps.storage, work.id));
+  const { writer } = workFiles(work, deps.deviceId);
   let wrote = false;
   for (const report of reports) {
-    const loaded = await readRecord(work, deps.deviceId);
-    if (!loaded.ok) {
-      void vscode.window.showWarningMessage(`「${work.title}」の控えが読めないので、選んだものを書いていません（${loaded.reason}）。`);
-      return;
-    }
-    const done =
+    const entry = report.decision.path;
+    const chosen =
       report.merge && report.merge.text.regions.length > 0
-        ? await chooseRegions(deps, work, report, loaded.record, files.writer)
-        : await chooseWholeFile(deps, work, report, loaded.record, files.writer);
-    if (done === "cancelled") break;
-    if (done === "failed") continue;
-    await writeRecord(work, deps.deviceId, done);
-    pending.delete(report.decision.path);
+        ? await chooseRegions(report, writer)
+        : await chooseWholeFile(deps, work, report, writer);
+    if (chosen === "cancelled") break;
+    const outcome = await withDriveLock(async () => {
+      const loaded = await readRecord(work, deps.deviceId);
+      if (!loaded.ok) return { kind: "unreadable" as const, reason: loaded.reason };
+      const result = await chosen.apply(loaded.record);
+      if (!result.ok) return { kind: "failed" as const, reason: result.reason };
+      await writeRecord(work, deps.deviceId, result.record);
+      const pending = readPendingConflicts(deps.storage, work.id);
+      await writePendingConflicts(deps.storage, work.id, pending.filter((item) => item !== entry));
+      return { kind: "done" as const };
+    });
+    if (outcome.kind === "unreadable") {
+      void vscode.window.showWarningMessage(`「${work.title}」の控えが読めないので、選んだものを書いていません（${outcome.reason}）。`);
+      break;
+    }
+    if (outcome.kind === "failed") {
+      void vscode.window.showWarningMessage(`「${entry}」は書いていません。${outcome.reason}。`);
+      continue;
+    }
+    chosen.afterApplied?.();
     wrote = true;
   }
-  await writePendingConflicts(deps.storage, work.id, [...pending]);
   if (wrote) {
     await deps.afterReceived?.(work);
     void vscode.window.showInformationMessage(
@@ -333,13 +407,19 @@ export async function chooseDriveConflicts(
 
 const HERE = "このパソコン";
 
+/** 作者が選んだ中身。**控えはまだ渡さない**——書くときに読み直したものを受け取る */
+interface ChosenText {
+  apply(record: DriveSyncRecord): Promise<DriveChoiceResult>;
+  /** 書けたあとの知らせ */
+  afterApplied?(): void;
+}
+
 async function chooseWholeFile(
   deps: DriveSyncDeps,
   work: WorkEntry,
   report: DriveConflictReport,
-  record: DriveSyncRecord,
   writer: LocalWorkWriter
-): Promise<DriveSyncRecord | "cancelled" | "failed"> {
+): Promise<ChosenText | "cancelled"> {
   const entry = report.decision.path;
   const fileName = entry.split("/").pop() ?? entry;
   const decoder = new TextDecoder();
@@ -381,44 +461,39 @@ async function chooseWholeFile(
       await showDiff(report.remotes[picked.remoteIndex as number]);
       continue;
     }
+    const { act, peer } = picked;
     let sidePaths: Map<string, string> | undefined;
-    if (picked.act === "both") {
-      // 選ばなかった候補（相手の全部）を、同じフォルダーの別の名前で新しく置く
-      const dir = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/") + 1) : "";
-      const taken = new Set(await namesInWorkFolder(work, dir));
-      sidePaths = new Map();
-      for (const remote of report.remotes) {
-        const name = sideFileName(fileName, new Date(), taken);
-        taken.add(name);
-        sidePaths.set(remote.lineage.hash, `${dir}${name}`);
-      }
-    }
-    const result = await applyDriveConflictChoice({
-      report,
-      choice: picked.act,
-      record,
-      writer,
-      peerDeviceId: picked.act === "remote" ? picked.peer : undefined,
-      sidePaths,
-    });
-    if (!result.ok) {
-      void vscode.window.showWarningMessage(`「${entry}」は書いていません。${result.reason}。`);
-      return "failed";
-    }
-    if (sidePaths) {
-      void vscode.window.showInformationMessage(`もう1台の文は「${[...sidePaths.values()].join("」「")}」に残しました。`);
-    }
-    return result.record;
+    return {
+      apply: async (record) => {
+        if (act === "both") {
+          // 選ばなかった候補（相手の全部）を、同じフォルダーの別の名前で新しく置く
+          const dir = entry.includes("/") ? entry.slice(0, entry.lastIndexOf("/") + 1) : "";
+          const taken = new Set(await namesInWorkFolder(work, dir));
+          sidePaths = new Map();
+          for (const remote of report.remotes) {
+            const name = sideFileName(fileName, new Date(), taken);
+            taken.add(name);
+            sidePaths.set(remote.lineage.hash, `${dir}${name}`);
+          }
+        }
+        return applyDriveConflictChoice({
+          report,
+          choice: act,
+          record,
+          writer,
+          peerDeviceId: act === "remote" ? peer : undefined,
+          sidePaths,
+        });
+      },
+      afterApplied: () => {
+        if (!sidePaths) return;
+        void vscode.window.showInformationMessage(`もう1台の文は「${[...sidePaths.values()].join("」「")}」に残しました。`);
+      },
+    };
   }
 }
 
-async function chooseRegions(
-  deps: DriveSyncDeps,
-  work: WorkEntry,
-  report: DriveConflictReport,
-  record: DriveSyncRecord,
-  writer: LocalWorkWriter
-): Promise<DriveSyncRecord | "cancelled" | "failed"> {
+async function chooseRegions(report: DriveConflictReport, writer: LocalWorkWriter): Promise<ChosenText | "cancelled"> {
   const merge = report.merge as NonNullable<DriveConflictReport["merge"]>;
   const entry = report.decision.path;
   const fileName = entry.split("/").pop() ?? entry;
@@ -447,12 +522,7 @@ async function chooseRegions(
     if (!picked || !("index" in picked)) return "cancelled";
     picks.push(picked.index);
   }
-  const result = await applyDriveMergeChoice({ report, picks, record, writer });
-  if (!result.ok) {
-    void vscode.window.showWarningMessage(`「${entry}」は書いていません。${result.reason}。`);
-    return "failed";
-  }
-  return result.record;
+  return { apply: (record) => applyDriveMergeChoice({ report, picks, record, writer }) };
 }
 
 /**
@@ -472,9 +542,14 @@ export async function switchSyncDestination(deps: DriveSyncDeps, work: WorkEntry
     ignoreFocusOut: true,
   });
   if (!picked || !("to" in picked)) return;
+  // 同期の最中に移ると、送り終えていない控えで「送っていない変更なし」と見てしまう
+  await withDriveLock(() => switchTo(deps, work, picked.to));
+}
+
+async function switchTo(deps: DriveSyncDeps, work: WorkEntry, to: "github" | "googleDrive"): Promise<void> {
   const unsavedFiles = unsavedCountInside(work.folderPath);
 
-  if (picked.to === "googleDrive") {
+  if (to === "googleDrive") {
     const loggedIn = await deps.auth.isLoggedIn();
     const git = gitStateOf(deps, work);
     const uid = await workUidState(work);
@@ -489,6 +564,13 @@ export async function switchSyncDestination(deps: DriveSyncDeps, work: WorkEntry
     const ensured = await ensureWorkUid(work, { allowAdd: true });
     if (ensured.kind !== "ready") {
       await refuse(work, [ensured.reason], undefined);
+      return;
+    }
+    const others = driveWorksOf(deps).filter((other) => other.id !== work.id);
+    const same = (await sameUidGroups([work, ...others])).find((group) => group.includes(work));
+    if (same) {
+      const titles = same.filter((other) => other !== work).map((other) => other.title).join("」「");
+      await refuse(work, [`「${titles}」と作品の番号が重なっています（作品フォルダーを複製すると、番号も写ります）。ドライブの同じ場所で互いの中身を上書きします`], undefined);
       return;
     }
     // Git の除外の行は切り替えるときに足す（2台とも、送る前に同じ1行が入る）
@@ -512,6 +594,10 @@ export async function switchSyncDestination(deps: DriveSyncDeps, work: WorkEntry
   let unsent: string[] | undefined;
   if (loaded.ok) {
     const ignore = await driveIgnoredPathsFor(work);
+    if (ignore.stopped !== undefined) {
+      await refuse(work, [`作品の .gitignore が読めず、送っていない変更を数えられません（${ignore.stopped}）`], undefined);
+      return;
+    }
     const files = workFiles(work, deps.deviceId, ignore.paths);
     const local = new Map<string, string>();
     for (const entry of await files.local.list()) {

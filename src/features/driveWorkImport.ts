@@ -158,10 +158,11 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
 
   const entry = await deps.registry.addExisting(destination, title);
   if (!entry) return undefined;
-  await writeDestination(deps.storage, entry.id, "googleDrive");
-  await deps.afterReceived?.(entry);
   const receive = result.receive as Extract<DriveReceiveResult, { kind: "received" }>;
   await writePendingConflicts(deps.storage, entry.id, receive.conflicts.map((c) => c.decision.path));
+  // 送り先にするのは最後。先にすると、間に走った［保存・同期］の食い違いの一覧を上の行で上書きする
+  await writeDestination(deps.storage, entry.id, "googleDrive");
+  await deps.afterReceived?.(entry);
   const problems = [
     receive.failures.length > 0 ? `置けなかったファイルがあります（${receive.failures.length}件）：${receive.failures.map((f) => f.path).join("、")}。` : "",
     receive.conflicts.length > 0 ? `機械ごとに中身の違うファイルがあります（${receive.conflicts.length}件）。残す文を選んでください。` : "",
