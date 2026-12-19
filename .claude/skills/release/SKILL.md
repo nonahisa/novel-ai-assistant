@@ -40,7 +40,7 @@ node scripts/checkMarketplace.mjs
 
 **検査したコミットでワークツリーを切って作る。main の先頭から作らない**（配布を待つ間に、製品のセッションの記録などが main へ積まれる。Mac などで全件を通したコミットと、VSIX の中身をそろえるため。2026-11-15 の引き継ぎの教訓）。配布のワークツリーは `C:\Users\nonah\Documents\nai-rel` の1つを使い回す（2026-12-06 作者の決定）。そこで `git checkout --detach <完全なコミット番号>` のあと `npm ci` から始める。無ければ `git worktree add <同じ場所> <完全なコミット番号>` で作る。
 
-**PowerShell から走らせる**（Git Bash だと `verify:vsix` の `tar` が GNU tar になり ZIP を読めない）。**先に `ELECTRON_RUN_AS_NODE` を外す**（拡張機能ホストの環境変数を継ぐと Electron 製の子プロセスが即終了する）。
+**PowerShell から走らせる**（Git Bash だと `verify:vsix` の `tar` が GNU tar になり ZIP を読めない）。**先に `ELECTRON_RUN_AS_NODE` を外す**（拡張機能ホストの環境変数を継ぐと Electron 製の子プロセスが即終了する）。**Git Bash から PowerShell の台本を起こしても PATH を継いで GNU の tar が先に見つかる**ので、台本の頭に `$env:PATH = "$env:SystemRoot\System32;" + $env:PATH` を置く（2026-12-20、verify だけ落ちた）。
 
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = $null
@@ -66,6 +66,7 @@ gh release create v<版> "release/novel-ai-assistant-<版>.vsix" release/update.
 - **`--target` には完全なコミット番号（40桁。`git rev-parse HEAD`）を渡す。** 短い番号は「target_commitish is invalid」で断られた（2026-10-12）
 
 - 機能の種から入れた機能があれば、CHANGELOG と同じく、同意した参加者の名前を載せる（スキル `docs-sync` の「機能の種から入れた機能には、議論の主な参加者の名前を載せる」）
+- **原因を確かめていない試験の揺れを、使う人に起きる問題としてノートに書かない**（2026-12-19、v1.24.1 の「分かっている問題」。翌日、試験が人には無理な速さで押していただけと分かり、訂正が要ることになった）。書くなら「自動テストで1件落ちた。原因は調べている」まで
 - **出す前に、ノートに手元のパス（`C:\Users\…`・スクラッチパッド）や鍵・トークンの形の文字が無いかを、Grep で見る**（前は `scripts/releaseGithub.mjs` がこれを確かめていたが、2026-12-09 に作者の答え「スクリプトを消す」で消したため、手で `gh release create` する今の道では自分で見る）
 - ノートは CHANGELOG の該当版を作者向けに要約し、末尾に「版／テスト件数／SHA-256」を付ける。**日本語はファイルに書いて `--notes-file` で渡す**（引数に直接書かない）
 - 試せることがある版は、ノートの `---` の線より上に `## 試してほしいこと`（2〜3件。1件は1つの操作で試せて結果が見えるもの。CHANGELOG には入れない）を書き、不具合の報告から直したものには報告した人の名前を付ける（どちらも書き方はスキル `docs-sync`）。**本物の窓で確かめられていない機能は「試してほしいこと」に書かない**（2026-11-17）
