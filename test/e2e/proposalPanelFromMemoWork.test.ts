@@ -15,7 +15,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { openEpisode, placeCaretAfter, waitFrameSettled } from "./support/manuscriptFrame";
 import { proposalPanelFrame, writeSampleFinding, type SampleFinding } from "./support/sampleFinding";
 import { withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -48,7 +48,11 @@ async function memoFrameShowing(page: Page, marker: string): Promise<Frame | und
   return undefined;
 }
 
-/** 原稿の中から Ctrl+Alt+M で校正・メモパネルを開き、`marker`（その作品の指摘）と［提案パネル］が出るまで待つ */
+/**
+ * 原稿の中から Ctrl+Alt+M で校正・メモパネルを開き、`marker`（その作品の指摘）と［提案パネル］が出て、
+ * **パネルが前に出て止まる**まで待つ。開いたままのパネルは、裏で先に作品Bへ替わっている（開いた話を追う）
+ * ので、中身だけを待つと、キーでパネルが3列目へ移る最中に押してしまう
+ */
 async function openMemoFor(page: Page, marker: string, label: string): Promise<Frame> {
   await page.keyboard.press(OPEN_SCENE_MEMOS_PRESS);
   let memo: Frame | undefined;
@@ -61,6 +65,7 @@ async function openMemoFor(page: Page, marker: string, label: string): Promise<F
     30_000
   );
   if (!memo) throw new Error(`${label}の校正・メモパネルが見つかりません`);
+  await waitFrameSettled(page, memo, `${label}の校正・メモパネル`);
   return memo;
 }
 

@@ -289,6 +289,31 @@ export async function frontFrameShowing(page: Page, marker: string, label: strin
   return found;
 }
 
+/**
+ * 面が前に出て、場所が止まるまで待つ（**裏にあった面・列を移る面を押す直前に使う**）。
+ *
+ * 裏の面の中身も読めるので、「中身が出た」だけを待って押すと、面が現れた直後に押すことがある。
+ * 現れて17〜18ミリ秒で押した回は、押し始めを VS Code の本体が受け、面には離したのだけが届いて
+ * クリックにならなかった（2026-12-20、`proposalPanelFromMemoWork`。10回中2回。現れて落ち着いてから
+ * 押した5回は全部届いた）。**人には無理な速さ**なので、製品ではなく試験の側で待つ
+ */
+export async function waitFrameSettled(page: Page, frame: Frame, label: string, timeoutMs = 20_000): Promise<void> {
+  let before = "";
+  let same = 0;
+  await waitUntil(
+    async () => {
+      const layer = await frameLayer(page, frame).catch(() => undefined);
+      same = layer?.inFront === true && layer.detail === before ? same + 1 : 0;
+      before = layer?.detail ?? "";
+      return same >= 3;
+    },
+    `${label}が前に出て、場所が止まる`,
+    timeoutMs
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}（面：${before}）`);
+  });
+}
+
 /** 面の中の要素 `id` が `open` の印を持っているか（届かない知らせ `unsent`・控えの帯 `rescue`） */
 export async function classOpen(frame: Frame, id: string): Promise<boolean> {
   return frame
