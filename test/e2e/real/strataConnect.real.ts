@@ -43,7 +43,7 @@ import type { AddressInfo } from "node:net";
 import path from "node:path";
 import { expect, test } from "vitest";
 import { WRITER_WELCOME_KEY } from "../../../src/core/writerProfileStore";
-import { passLocalAiGate } from "../support/fakeOllama";
+import { fakeOllamaLaunch, passLocalAiGate, startFakeOllama } from "../support/fakeOllama";
 import { CHECK_TYPOS_PRESS } from "../support/keys";
 import { memoPanelFrame, openEpisode, placeCaretAfter } from "../support/manuscriptFrame";
 import { describeNotices, recordedNotices, waitForNotice } from "../support/noticeRecord";
@@ -56,6 +56,7 @@ import {
   clearNotifications,
   dialogText,
   notificationTexts,
+  pressDialogButton,
   pickQuickPickRow,
   quickPickRows,
   quickPickTitle,
@@ -509,6 +510,75 @@ test.skipIf(!GATE_STRATA)(
     if (String(result.noticeText ?? "").includes(NOT_RUNNING)) {
       expect(String(result.noticeText ?? ""), "知らせに宛先が添えられていない").toContain("127.0.0.1:47899");
     }
+  },
+  10 * 60_000
+);
+
+/* ── 件 4：Strata を載せたまま Ollama を使う（1.23.1、設計書6.76.2 の11番。2026-12-18 作者の指示「ollamaとstrataが同時に使われないよう札の管理を拡大させてください」） ── */
+
+test.skipIf(!GATE_STRATA)(
+  "Strata：Strata がモデルを載せたまま Ollama で誤字脱字検知を始めると、関所が「Strata がモデル…を載せています」と訊き、［やめる］で止まる",
+  async () => {
+    const result: Record<string, unknown> = { strata: STRATA };
+    // Ollama は偽物（本物の Ollama へは送らない）。関所が見るのは本物の Strata の /v1/models
+    const fake = await startFakeOllama(() => JSON.stringify({ findings: [] }));
+    const startedAt = Date.now();
+    try {
+      await withVsCode(
+        "Strataを載せたままOllama",
+        [{ name: EPISODE, text: TEXT }],
+        async (session) => {
+          const pressedAt = Date.now();
+          await clearNotifications(session.page);
+          await activateTab(session.page, EPISODE).catch(() => undefined);
+          const frame = await openEpisode(session.page, EPISODE, "改札を抜けて");
+          await placeCaretAfter(frame, "静かたった。");
+          await session.page.keyboard.press(CHECK_TYPOS_PRESS);
+          let gateText = "";
+          await waitUntil(
+            async () => {
+              const text = await dialogText(session.page);
+              if (text !== undefined && text.includes("手元のAIへ送る前に確かめてください")) {
+                gateText = text;
+                return true;
+              }
+              const title = (await quickPickTitle(session.page)) ?? "";
+              const rows = await quickPickRows(session.page);
+              if ([title, ...rows.map((row) => row.label)].join("\n").includes("件を処理します")) {
+                result.confirmShown = true;
+                await session.page.keyboard.press("Enter");
+              }
+              return false;
+            },
+            "関所の窓（手元のAIへ送る前に確かめてください）が出る",
+            120_000
+          ).catch(async (error: unknown) => {
+            result.allNotices = await describeNotices(session, pressedAt);
+            throw new Error(`${String(error)}\n${await describeState(session)}`);
+          });
+          result.gateText = gateText;
+          await pressDialogButton(session.page, "やめる");
+          await session.page.waitForTimeout(3_000);
+          result.allNotices = await describeNotices(session, pressedAt);
+          // 偽の Ollama の requests は /api/chat の頼みだけを数える
+          result.fakeChatRequests = fake.requests.length;
+          result.actionLog = (await actionLogLines(session)).filter((line) => /相手|もう一方|Strata|誤字脱字検知/.test(line));
+        },
+        fakeOllamaLaunch(fake, {
+          settings: { "novelai.strata.endpoint": STRATA ?? "" },
+          globalState: { ...welcomeDone },
+        })
+      );
+    } finally {
+      await fake.close();
+      const dir = await outDir();
+      result.elapsedSeconds = Math.round((Date.now() - startedAt) / 1000);
+      await writeFile(path.join(dir, "strataとOllamaの取り合い.json"), JSON.stringify(result, null, 2), "utf8");
+    }
+    expect(String(result.gateText ?? ""), "関所の窓に Strata が載せている旨が無い").toContain("Strata がモデル");
+    expect(String(result.gateText ?? ""), "関所の窓に読み込み解除の案内が無い").toContain("読み込み解除");
+    // ［やめる］のあと、偽の Ollama へ生成は頼まれていない
+    expect(result.fakeChatRequests, "［やめる］のあとに Ollama へ送った").toBe(0);
   },
   10 * 60_000
 );
