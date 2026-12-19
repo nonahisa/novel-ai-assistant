@@ -41,6 +41,7 @@ import {
   strataMemoryHint,
   strataNotRunningMessage,
 } from "../../src/core/strataChat";
+import { strataEndpointOrigin } from "../../src/core/strataPortDiscovery";
 import { WRITER_WELCOME_KEY } from "../../src/core/writerProfileStore";
 import { recordLaunch, stopLaunch } from "./support/cleanup";
 import { describeFakeRequests, FAKE_OLLAMA_MODEL, fakeOllamaLaunch, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
@@ -70,6 +71,7 @@ import {
   quickPickRows,
   quickPickTitle,
   statusBarTexts,
+  waitForQuickPick,
 } from "./support/workbenchDom";
 
 const EPISODE = "001_はじまり.txt";
@@ -493,8 +495,7 @@ test("鍵：断られると伏せ字の窓で訊き、違う鍵は「受け付�
 
         /* ── 選び直すと3つから選べる → 入力し直す → 正しい鍵でモデルの一覧へ進み、設定が済む ── */
         await chooseStrata(session);
-        await waitForQuickInput(page, KEY_KEPT_TITLE, 20_000);
-        const kept = (await quickPickRows(page)).map((row) => row.label);
+        const kept = (await waitForQuickPick(page, KEY_KEPT_TITLE, 20_000)).map((row) => row.label);
         for (const label of ["登録済みのキーを使う", "キーを入力し直す", "キーの削除"]) expect(kept, "鍵の扱いの並び").toContain(label);
         await pickQuickPickRow(page, "キーを入力し直す");
         await waitForQuickInput(page, KEY_TITLE, 20_000);
@@ -532,7 +533,7 @@ test("鍵：断られると伏せ字の窓で訊き、違う鍵は「受け付�
         /* ── キーの削除 → 鍵なしに戻り、また訊かれる → 取りやめると「まだ入っていません」の知らせ ── */
         since = Date.now();
         await chooseStrata(session);
-        await waitForQuickInput(page, KEY_KEPT_TITLE, 20_000);
+        await waitForQuickPick(page, KEY_KEPT_TITLE, 20_000);
         await pickQuickPickRow(page, "キーの削除");
         await waitKeyWindow(session, strataApiKeyAskPrompt(false));
         expect(strata.modelRequests.at(-1), "消したあとも鍵を送っている").toBe("Bearer none");
@@ -599,7 +600,7 @@ test("止まっている：宛先に誰もいないと「届きません」か�
         await waitFor(
           session,
           {},
-          async () => (await recordedTexts(session)).some(({ text }) => text.includes(`起動の記録の口（${loggedOrigin}）`)),
+          async () => (await recordedTexts(session)).some(({ text }) => text.includes(`起動の記録の口（${strataEndpointOrigin(loggedOrigin)}）`)),
           "置いた記録の港を確かめた1行が残る",
           15_000
         );
