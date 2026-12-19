@@ -41,6 +41,7 @@ description: AI機能の出来をモデルごとに比べるとき（誤字脱�
 - **Strata も同じ札に並ぶ**（作者の指示 2026-12-18「ollamaとstrataが同時に使われないよう札の管理を拡大させてください」）。この PC は VRAM 8GB で、Strata（Qwen4-35B-A3B、口は `http://127.0.0.1:47831/v1`）を載せると GPU が約6GB埋まり、Ollama の大きいモデルは読み込めない（12-18 0:20 に gemma4:26b が3回、6:13〜6:15 に株の朝の報告の qwen3-swallow:30b-a3b・gemma4:26b が2回ずつ「Load failed」。Ollama の記録に「使える VRAM 2.0GiB」）。**Strata は頼みが無くてもモデルを載せている間ずっと GPU を持つ**ので、Ollama の札（頼むときだけ取る）では防げない。決まり：
   - Strata にモデルを載せる人（セッション・作者）は、載せる前に同じ札 `%TEMP%\novelai-ollama.lock` を取り、`owner.txt` に「Strata・モデル名・載せた時刻・下ろす予定」を書く。**下ろす（アプリでモデルを外す・アプリを終える）まで札を持ち続ける**。90分の放置の決まりは、Strata の札には当てはめず、持ち主に訊いてから外す
   - Ollama を使う前に、札が空でも `http://127.0.0.1:47831/v1/models` を見る（応答があり status が loaded なら Strata が GPU を持っている）。載っていれば待つか、持ち主（母艦）へ知らせる。作者が自分のアプリで載せたときは、札が無くても載っていることがある
+  - **`loaded` の答えだけで決めない**（2026-12-19）。Strata は自動で下ろしたあとも `loaded` と答える。GPU が空いているかは `nvidia-smi` で見る。26b と Strata を同時に載せると CUDA の out of memory で落ちる
   - 株の朝の枠（平日 6:05〜6:20）と、Rittoku IME の先読み（gemma4:e4b）が動く時間帯は、Strata を載せたままにしない。測りが済んだら下ろす
 - **札の外のもの：記憶の書庫の bge-m3 は CPU だけで動く**（`%USERPROFILE%\.claude\memory-vault\vault.mjs`。Ollama へ `options.num_gpu: 0`・`keep_alive: "5m"`。作者の答え 2026-12-18「bge-m3 を CPU だけで」）。GPU を使わないので札を取らず、Strata が載っていても動く。`/api/ps` に `bge-m3`（size_vram 0）が見えても GPU の取り合いではない。時間を測る測りでは、CPU を少し使うことだけ気にする
 - 時間は参考。ほかの担当の CPU 負荷が乗るので、比べの主役は当たりと誤検出
@@ -49,6 +50,7 @@ description: AI機能の出来をモデルごとに比べるとき（誤字脱�
 
 - 本体の `dist/mcp-server.mjs` を使う。**必ず環境変数 `NOVELAI_GLOBAL_STORAGE` を scratchpad の下のフォルダーに設定してから起こす。** 設定しないと、束の置き場（`dist/`）を保管庫とみなして `dist/local-ai/` に札の台帳を書き、**配布物に紛れる**（2026-09-26、0.89.14 の VSIX に入り、出口の許可リストが止めた）
 - 起こす前に本体で `npm run build`、`mcp.version` で版を控える
+- **MCP に断られたら（接続元ごとの許可が無い）、許可を書き足さない**（2026-12-19）。作品を使わない見本文を、製品の頼み方（`src/prompts/`）と検算の関数に直接通して測る
 - 測る前に、測定の道（MCP の口・`scripts/measure.mjs`）が製品と同じ量の材料を渡しているかを確かめる。2026-10-11、矛盾検知の過去の場面の抜粋が製品の6,000字に対し1,700〜2,300字だった（0.103.13 で直した）
 - `scripts/measure.mjs` は `npm run build` だけでは動かない。`npm run bundle:core` も要る
 
