@@ -223,7 +223,7 @@ async function runFactCheck(session: E2ESession, since: { fake: FakeOllama }): P
         .filter((entry) => Date.parse(entry.at) >= started - 1_000)
         .map((entry) => entry.message);
       notice =
-        [...toasts, ...recorded].find(
+        [...toasts, ...[...recorded].reverse()].find(
           (text) => text.includes("矛盾検知（事実の照合）が完了しました") || text.includes("矛盾検知（事実の照合）は一部を処理できませんでした")
         ) ?? "";
       return notice !== "";
@@ -236,6 +236,13 @@ async function runFactCheck(session: E2ESession, since: { fake: FakeOllama }): P
         `知らせ：${JSON.stringify((await visibleNotices(session, started)).map((text) => text.slice(0, 200)))}）`
     );
   });
+  // 知らせの記録は1秒まとめて書かれる。書き終わるまで待たないと、次の回の「前から有る数」に
+  // この回の知らせが入らず、次の回がこの回の知らせを自分のものと取り違える
+  await waitUntil(
+    async () => (await recordedNotices(session)).some((entry) => entry.message === notice),
+    "完了の知らせが記録ファイルへ書かれる",
+    30_000
+  );
   if (notice.includes("一部を処理できませんでした")) {
     throw new Error(`矛盾検知（事実の照合）が一部失敗しました：${notice.slice(0, 400)}（${describeFakeRequests(since.fake.requests, before)}）`);
   }
@@ -270,6 +277,18 @@ async function excerptsInOrder(panel: Frame): Promise<string[]> {
   return panel.evaluate(() =>
     Array.from(document.querySelectorAll(".issue.contradiction")).map((row) => row.querySelector(".quote")?.textContent ?? "")
   );
+}
+
+/**
+ * 登録済みの行は、提案パネルに灰色（fixed・「意図的」）で残るのが正しい。
+ * 「行が無い」ではなく、未処理として並んでいない（［これは意図的］［見送る］が無い）ことを見る
+ */
+async function expectStillGrey(panel: Frame, quote: string, name: string): Promise<void> {
+  const card = cardOf(panel, quote);
+  if ((await card.count()) === 0) return;
+  expect(await card.first().getAttribute("class"), `${name}が灰色（fixed）でなく未処理で並んでいます`).toContain("fixed");
+  expect(await card.locator('button[data-action="markIntentional"]').count(), `${name}に［これは意図的］が残っています`).toBe(0);
+  expect(await card.locator('button[data-action="dismiss"]').count(), `${name}に［見送る］が残っています`).toBe(0);
 }
 
 function cardOf(panel: Frame, quote: string) {
@@ -340,7 +359,7 @@ test("［これは意図的］で行が灰色になって下へ寄り、次の�
       const hairPressed = Date.now();
       panel = await openProposalsWith(session, [HAIR_QUOTE]);
       await cardOf(panel, HAIR_QUOTE).locator('button[data-action="markIntentional"]').click();
-      const hairNotice = await waitForText(session, "意図的として登録しました", "髪の色の［これは意図的］の知らせが出る", hairPressed);
+      const hairNotice = await waitForText(session, "文佳の髪の色」の食い違いを意図的として登録しました", "髪の色の［これは意図的］の知らせが出る", hairPressed);
       expect(hairNotice, "髪の色の知らせに「別の話でも出しません」がありません").toContain("別の話でも出しません");
       expect(hairNotice, "髪の色の知らせに死亡後の登場の文が混ざっています").not.toContain("効くのはこの場面");
 
@@ -366,13 +385,13 @@ test("［これは意図的］で行が灰色になって下へ寄り、次の�
       const second = await runFactCheck(session, { fake });
       expect(second, "完了の知らせに「意図的と登録済みの 1件は出していません」がありません").toContain("意図的と登録済みの 1件は出していません");
       panel = await openProposalsWith(session, [DEATH_QUOTE]);
-      expect((await excerptsInOrder(panel)).some((text) => text.includes(HAIR_QUOTE)), "登録した髪の色の行がまた出ています").toBe(false);
+      await expectStillGrey(panel, HAIR_QUOTE, "登録した髪の色の行");
       await waitMemoFactRows(session, 1, "2回目のあとも、校正・メモパネルは死亡後の登場の1件だけ");
 
       /* ── 死亡後の登場で［これは意図的］：知らせ（この場面だけ）→ 台帳 ── */
       const deathPressed = Date.now();
       await cardOf(panel, DEATH_QUOTE).locator('button[data-action="markIntentional"]').click();
-      const deathNotice = await waitForText(session, "意図的として登録しました", "死亡後の登場の［これは意図的］の知らせが出る", deathPressed);
+      const deathNotice = await waitForText(session, "春人の死亡」の食い違いを意図的として登録しました", "死亡後の登場の［これは意図的］の知らせが出る", deathPressed);
       expect(deathNotice, "死亡後の登場の知らせに「効くのはこの場面（第2話と第4話の組）だけ」がありません").toContain("効くのはこの場面（第2話と第4話の組）だけ");
       expect(deathNotice, "死亡後の登場の知らせに髪の色の文が混ざっています").not.toContain("別の話でも出しません");
       await waitUntil(async () => (await allowedEntries(session)).length === 2, "台帳に2件目の登録が書かれる", 15_000);
@@ -409,8 +428,11 @@ test("［これは意図的］で行が灰色になって下へ寄り、次の�
       expect(third, "完了の知らせに「意図的と登録済みの 1件は出していません」（死亡後の登場）がありません").toContain("意図的と登録済みの 1件は出していません");
       panel = await openProposalsWith(session, [HAIR_QUOTE]);
       const hairAgain = cardOf(panel, HAIR_QUOTE);
-      expect(await hairAgain.locator('button[data-action="markIntentional"]').count(), "外したあとの検知で、髪の色の1件が未処理で並びません").toBe(1);
-      expect((await excerptsInOrder(panel)).some((text) => text.includes(DEATH_QUOTE)), "登録したままの死亡後の登場が出ています").toBe(false);
+      expect(
+        await hairAgain.locator('button[data-action="markIntentional"]').count(),
+        `外したあとの検知で、髪の色の1件が未処理で並びません（行：${JSON.stringify((await hairAgain.first().evaluate((el) => `${el.className} ${el.textContent}`)).slice(0, 300))}）`
+      ).toBe(1);
+      await expectStillGrey(panel, DEATH_QUOTE, "登録したままの死亡後の登場の行");
       await waitMemoFactRows(session, 1, "外したあと、校正・メモパネルに髪の色の1件がまた並ぶ");
 
       /* ── 本文は書き換わらない ── */
@@ -428,7 +450,6 @@ test("見送った指摘は、VS Code を起こし直してからの検知でも
     "事実の照合の見送りの記憶",
     HAIR_ONLY_EPISODES,
     async (session) => {
-      const { page } = session;
       await runFactCheck(session, { fake: fakeHairOnly });
       let panel = await openProposalsWith(session, [HAIR_QUOTE]);
 
@@ -457,9 +478,11 @@ test("見送った指摘は、VS Code を起こし直してからの検知でも
       expect(notice, "完了の知らせに「見送り済みの 1件は出していません」がありません").toContain("見送り済みの 1件は出していません");
 
       // 提案パネルに未処理の行が並ばない（パネルが開いても、髪の色の行に［見送る］の押し口が無い）
-      await pressWorkbenchKey(page, OPEN_PROPOSALS_PRESS);
-      await waitUntil(async () => (await proposalPanelFrame(page)) !== undefined, "提案パネルが開く", 30_000);
-      panel = (await proposalPanelFrame(page)) as Frame;
+      // 起こし直したあとは古い page が使えない。session.page を読み直す
+      const fresh = session.page;
+      await pressWorkbenchKey(fresh, OPEN_PROPOSALS_PRESS);
+      await waitUntil(async () => (await proposalPanelFrame(fresh)) !== undefined, "提案パネルが開く", 30_000);
+      panel = (await proposalPanelFrame(fresh)) as Frame;
       expect(await cardOf(panel, HAIR_QUOTE).locator('button[data-action="dismiss"]').count(), "見送った指摘が提案パネルに未処理で並んでいます").toBe(0);
       await waitMemoFactRows(session, 0, "起こし直したあとも、校正・メモパネルに見送った指摘が並ばない");
     },
