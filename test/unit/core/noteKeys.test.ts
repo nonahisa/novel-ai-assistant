@@ -4,11 +4,14 @@ import { describe, expect, it } from "vitest";
 import { keysInText } from "../../../src/core/keyLabels";
 import {
   NOTE_FORMAT_KEYS,
+  NOTE_KEY_PRIORITIES,
+  NOTE_KEY_PRIORITY_SETTING,
   NOTE_KEYS_SOURCE,
   NOTE_UNUSABLE_KEYS,
   noteFormatKeyLabel,
   noteKeyPressOf,
   noteKeyRules,
+  readNoteKeyPriority,
 } from "../../../src/core/noteKeys";
 import { isNoteFormatRequest } from "../../../src/core/noteSurface";
 
@@ -146,5 +149,32 @@ describe("使えないと知らせるキー（中央寄せ・左寄せ）", () =
   it("使えるキーの表と重ならない", () => {
     const usable = new Set(NOTE_FORMAT_KEYS.map((entry) => entry.keys));
     for (const entry of NOTE_UNUSABLE_KEYS) expect(usable.has(entry.keys), entry.name).toBe(false);
+  });
+});
+
+describe("設定「キーの優先」（novelai.noteEditor.keyPriority。作者の答え 2026-12-20）", () => {
+  const manifest = JSON.parse(readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8")) as {
+    contributes: {
+      configuration: {
+        properties: Record<
+          string,
+          { type?: string; enum?: string[]; enumItemLabels?: string[]; default?: unknown; description?: string }
+        >;
+      };
+    };
+  };
+
+  it("package.json の鍵・値・既定が、コードの定数と同じ。既定は note", () => {
+    const property = manifest.contributes.configuration.properties[NOTE_KEY_PRIORITY_SETTING];
+    expect(property, NOTE_KEY_PRIORITY_SETTING).toBeDefined();
+    expect(property.type).toBe("string");
+    expect(property.enum).toEqual([...NOTE_KEY_PRIORITIES]);
+    expect(property.default).toBe("note");
+    expect(property.enumItemLabels).toHaveLength(NOTE_KEY_PRIORITIES.length);
+  });
+
+  it("知らない値・値が無いときは note", () => {
+    expect(readNoteKeyPriority("vscode")).toBe("vscode");
+    for (const value of ["note", undefined, "VSCode", true, null]) expect(readNoteKeyPriority(value)).toBe("note");
   });
 });

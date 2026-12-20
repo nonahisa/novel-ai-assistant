@@ -2517,6 +2517,23 @@
           "default": false,
           "description": "原稿（note）の埋め込みカードに、題名と絵を出す\n\n・問い合わせるのは、原稿（note）の［貼り付け後］を開いているあいだ（開いているあいだに本文へ足された URL の行も含む）\n・問い合わせる先：カードの URL のサイト、その転送先、ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）\n・問い合わせるのは https の、家の外のサイトだけ（http・localhost・家の中の番地には問い合わせず、カードは URL の形のまま）\n・送るのは URL を読み込む頼みだけ（原稿の本文は送らない）\n・ブラウザ版では問い合わせない"
         },
+        "novelai.noteEditor.keyPriority": {
+          "type": "string",
+          "enum": [
+            "note",
+            "vscode"
+          ],
+          "enumItemLabels": [
+            "note のキー",
+            "VS Code のキー"
+          ],
+          "enumDescriptions": [
+            "太字・見出し・リンクなどの書式を、note と同じキーで付け外し",
+            "書式のキーは使わず、同じキーの VS Code の操作（横の列の開け閉めなど）を優先。書式は上の列のボタンから"
+          ],
+          "default": "note",
+          "description": "キーの優先（原稿（note）で、note の書式のキーと VS Code のキーが同じときに使うほう）。"
+        },
         "novelai.manuscriptEditor.readAloudRate": {
           "type": "number",
           "default": 1,

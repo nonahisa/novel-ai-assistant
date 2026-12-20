@@ -166,6 +166,10 @@ describe("note の面の画面", () => {
       composing?: boolean;
       composeOn?: boolean;
       rlOn?: boolean;
+      /** 設定「キーの優先」（拡張機能から届いた値） */
+      priority?: string;
+      /** 届いたあとのボタンの表題を、ここへ書き出す */
+      titles?: Array<string | null>;
     }
     function press(init: Record<string, unknown>, where: string, face: Face = {}) {
       expect(start).toBeGreaterThan(0);
@@ -179,12 +183,24 @@ describe("note の面の画面", () => {
          const composing = face.composing === true, composeOn = face.composeOn !== false, rlOn = face.rlOn === true;
          const noteFormatAsk = (action) => asked.push(action);
          const note = { set textContent(text) { asked.push("知らせ：" + text); } };
+         const button = (title) => {
+           const at = title === null ? {} : { title };
+           return {
+             getAttribute: (k) => (k in at ? at[k] : null),
+             setAttribute: (k, v) => { at[k] = v; },
+             removeAttribute: (k) => { delete at[k]; },
+           };
+         };
+         const buttons = [button("太字（Ctrl+B）"), button(null)];
+         const noteBar = { querySelectorAll: () => buttons };
          let listener = null, captured = null;
          const window = { addEventListener: (type, fn, capture) => { listener = fn; captured = capture; } };
          ${altGr}
          ${NOTE_KEYS_SOURCE}
          ${NOTE_SURFACE_SOURCE.slice(start, end)}
          event.target = { compose, inner, write, rline, other }[where];
+         if (face.priority !== undefined) noteTakeKeyPriority(face.priority);
+         if (face.titles) face.titles.push(buttons[0].getAttribute("title"), buttons[1].getAttribute("title"));
          listener(event);
          return captured;`
       );
@@ -243,6 +259,20 @@ describe("note の面の画面", () => {
         });
       }
       expect(press({ key: "E", code: "KeyE", shiftKey: true }, "other").prevented).toBe(false);
+    });
+
+    test("設定が VS Code 優先なら、書式のキーも使えないキーも素通しにし、ボタンの表題からキーを外す", () => {
+      const untouched = { asked: [], prevented: false, stopped: false };
+      const titles: Array<string | null> = [];
+      expect(press({}, "compose", { priority: "vscode", titles })).toEqual(untouched);
+      expect(titles).toEqual([null, null]);
+      expect(press({ key: "E", code: "KeyE", shiftKey: true }, "compose", { priority: "vscode" })).toEqual(untouched);
+    });
+
+    test("設定が note 優先なら（届く前の既定も）、今までどおり受ける", () => {
+      const titles: Array<string | null> = [];
+      expect(press({}, "compose", { priority: "note", titles }).asked).toEqual(["bold"]);
+      expect(titles).toEqual(["太字（Ctrl+B）", null]);
     });
 
     test("AltGr で字が出る配列の Ctrl+Alt+2 は奪わない。表に無いキーも触らない", () => {

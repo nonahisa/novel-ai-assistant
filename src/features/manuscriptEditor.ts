@@ -45,6 +45,12 @@ import { noteCoverTitle } from "../core/noteCover";
 import { noteTitleSlotOf } from "../core/noteTitle";
 import { createNoteCardInfoSource } from "./noteCardFetch";
 import { parseNoteBlocks } from "../core/noteMarkdown";
+import {
+  NOTE_KEY_PRIORITY_KEY,
+  NOTE_KEY_PRIORITY_SETTING,
+  readNoteKeyPriority,
+  type NoteKeyPriority,
+} from "../core/noteKeys";
 import { resolveNoteImagePath } from "../core/noteSurface";
 import type { NotePreviewSurface } from "../core/notePreview";
 import type { NoteCardInfoSource } from "../core/noteCardInfo";
@@ -2851,6 +2857,8 @@ export class ManuscriptEditorProvider
         ...(coverUri !== undefined
           ? { noteCover: coverUri, noteTitle: noteTitleSlotOf(text, fromUri(document.uri)) }
           : {}),
+        // 書式のキーを受けるか（note の面だけ。設定「キーの優先」。設計書6.69「書式のキー」）
+        ...(noteSurface ? { noteKeyPriority: noteKeyPriorityNow() } : {}),
         // 編集者モードか（右クリックに「直しを提案する」を出す。設計書5.6.1.1）。
         // モードは途中で切り替わるので、便のたびに添える
         editorMode: isEditorMode(),
@@ -3284,7 +3292,8 @@ export class ManuscriptEditorProvider
         if (
           !event.affectsConfiguration("novelai.manuscriptEditor") &&
           !event.affectsConfiguration("novelai.mode") &&
-          !event.affectsConfiguration(COMPOSITION_LINE_SETTING)
+          !event.affectsConfiguration(COMPOSITION_LINE_SETTING) &&
+          !(noteSurface && event.affectsConfiguration(NOTE_KEY_PRIORITY_SETTING))
         ) {
           return;
         }
@@ -6157,6 +6166,11 @@ function readAppearance(): {
     ),
     compositionLine: readCompositionLine(config.get<unknown>(COMPOSITION_LINE_KEY)),
   };
+}
+
+/** 設定「キーの優先」のいまの値（`core/noteKeys.ts`） */
+function noteKeyPriorityNow(): NoteKeyPriority {
+  return readNoteKeyPriority(vscode.workspace.getConfiguration("novelai").get<unknown>(NOTE_KEY_PRIORITY_KEY));
 }
 
 /** 書く面の画像の在り処を確かめた答え（uri が無ければ、確かめた時点では無かった） */

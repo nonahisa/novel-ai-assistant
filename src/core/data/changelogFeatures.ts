@@ -7,6 +7,7 @@ import type { ChangelogFeatureEntry } from "../helpMaterials";
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
   { version: "未定", items: [
     "原稿（note）で、note と同じように書式をキーで付け外しできるようになりました。太字は Ctrl+B、取り消し線は Ctrl+Shift+X、リンクは Ctrl+K、大見出しは Ctrl+Alt+2、小見出しは Ctrl+Alt+3、引用は Ctrl+Shift+.（ピリオド）、箇条書きは Ctrl+Shift+8、番号つきは Ctrl+Shift+7、コードは Ctrl+Alt+¥ です。Ctrl+Alt+0 を押すと見出しが外れます。Mac では Ctrl の代わりに Cmd、Alt の代わりに Option を押します。上の列のボタンにマウスを置くと、そのボタンのキーが出ます",
+    "原稿（note）で VS Code のキーを優先したいときは、設定 `novelai.noteEditor.keyPriority` を `vscode` にします。書式のキーが効かなくなり、横の列の開け閉めなど VS Code の操作が動きます。書式は上の列のボタンで付けられます",
     "原稿（note）で、字を選ばずに太字か取り消し線を押して書き始めたとき、もう一度押すと普通の字に戻るようになりました。キーでも上の列のボタンでも同じです。中身を書かずに押し直すと、付けた書式が取り消されます",
     "原稿（note）で、段落を分けずに改行できるようになりました。Shift+Enter か Ctrl+Enter（Mac では Shift+Enter か Cmd+Enter）を押すと、箇条書きや引用、見出しの途中でも同じ項目の中で行が変わります。原稿のファイルには `<br>` と書き込みます。投稿ヘルパーで note に貼ると改行のまま入ります。字でコピーして貼ると、段落の区切りになることがあります",
   ] },

@@ -61,6 +61,20 @@ export const NOTE_UNUSABLE_NOTICE =
   `${NOTE_UNUSABLE_KEYS.map((entry) => entry.name).join("・")}は、原稿（note）では使えません` +
   "（原稿に書き残す形がありません）";
 
+/* ── 設定「キーの優先」（作者の答え 2026-12-20「設定で選べるように」） ── */
+
+/** `vscode.workspace.getConfiguration("novelai")` の中の鍵 */
+export const NOTE_KEY_PRIORITY_KEY = "noteEditor.keyPriority";
+/** 設定の名前（package.json の contributes.configuration の鍵） */
+export const NOTE_KEY_PRIORITY_SETTING = `novelai.${NOTE_KEY_PRIORITY_KEY}`;
+export const NOTE_KEY_PRIORITIES = ["note", "vscode"] as const;
+export type NoteKeyPriority = (typeof NOTE_KEY_PRIORITIES)[number];
+
+/** 設定に書かれた値を読む。知らない値は既定（note）にする */
+export function readNoteKeyPriority(value: unknown): NoteKeyPriority {
+  return value === "vscode" ? "vscode" : "note";
+}
+
 /* ── 表を、画面が見比べる形へ ── */
 
 /** キーの場所。`chars` があれば、出る字がそのどれかのときだけ当てる */

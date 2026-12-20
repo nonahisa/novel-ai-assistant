@@ -861,7 +861,24 @@ const SURFACE_BODY = String.raw`
     if (composeOn) return !!target && compose.contains(target);
     return target === write;
   }
+  /** 設定「キーの優先」が VS Code か（拡張機能が update で送る。設計書6.69「書式のキー」） */
+  var noteKeysToVsCode = false;
+  /**
+   * 設定を受け取る。VS Code を優先するときは、書式のキーを一切受けず（使えないと知らせるキーも）、
+   * ボタンの表題からキーを外す（効かないキーを案内しない）。戻したら表題も戻す
+   */
+  function noteTakeKeyPriority(value) {
+    noteKeysToVsCode = value === "vscode";
+    for (const button of noteBar.querySelectorAll("button.note-format")) {
+      const title = button.getAttribute("title") || button.getAttribute("data-note-title");
+      if (!title) continue;
+      button.setAttribute("data-note-title", title);
+      if (noteKeysToVsCode) button.removeAttribute("title");
+      else button.setAttribute("title", title);
+    }
+  }
   function noteFormatKeyDown(event) {
+    if (noteKeysToVsCode) return;
     if (composing || event.isComposing || event.keyCode === 229) return;
     if (!noteKeyTarget(event.target)) return;
     const typesText = keyAltGrText(String(event.key || ""), String(event.code || ""));
@@ -1317,6 +1334,9 @@ const SURFACE_BODY = String.raw`
     if (message.type === "noteFormatted") noteTakeFormatted(message);
     if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
     if (message.type === "update") noteTakeHead(message);
+    if (message.type === "update" && typeof message.noteKeyPriority === "string") {
+      noteTakeKeyPriority(message.noteKeyPriority);
+    }
   });
 
   /** update の便の、扉絵の枠と題の欄の手がかり（文字列と数だけ受け取る） */
