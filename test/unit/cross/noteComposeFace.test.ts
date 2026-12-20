@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
+import { noteHtmlToMarkdown } from "../../../src/core/noteHtmlToMarkdown";
 import { noteLineRules } from "../../../src/core/noteLines";
 
 /**
@@ -172,6 +173,17 @@ const SAMPLES: string[] = [
 ];
 
 describe("記法→DOM→記法 が元と1字も違わない", () => {
+  // 合わない本文を当てると、書く面を閉じて「書く」面へ戻ってしまう（composeBuildChecked）。nbsp などを残さない
+  it("書式つきの貼り付けで直した字も、組んで戻すと同じ", () => {
+    const html =
+      "<p>一&nbsp;&nbsp;二&#13;&#1;\u2028三<br>&nbsp;<b>太&nbsp;</b><ruby>漢&nbsp;<rt>かん</rt></ruby></p><p>&nbsp;</p>" +
+      '<ul><li>あ<br>&nbsp;い</li></ul><pre>a&nbsp;b\tc</pre><p><a href="https://a.example/&nbsp;x">リ&nbsp;ンク</a></p>';
+    const text = noteHtmlToMarkdown(html).text;
+    expect(text).toContain("**太**");
+    expect(api.composeDomToNotation(build(text))).toBe(text);
+    expect(text).not.toMatch(/[\u00a0\r]/);
+  });
+
   it.each(SAMPLES)("%j", (sample) => {
     for (const mode of ["curly", "site"] as const) {
       const root = build(sample, mode);

@@ -930,6 +930,164 @@ const BODY = String.raw`
     return { text: want, start: at + value.length, end: at + value.length };
   }
 
+  /* ── 書式つきの貼り付け：記法へ直した行を、本文のどこへ入れるか（設計書6.69「書式つきの貼り付け」） ── */
+
+  /**
+   * 貼る所（選んだ範囲は消したあとで見る）。
+   * @param titleFrom 題の行を探し始める行（noteTitleRowOf と同じ）
+   * @returns "title" 題の行・"code" コードの囲みの中・"body" ほか
+   */
+  function notePasteSpot(text, start, end, memo, mode, images, titleFrom) {
+    const cut = notePasteCut(text, start, end, memo, mode, images);
+    const at = noteKeyAt(cut.text, cut.start, cut.memo, mode, images);
+    if (at.info.kind === "code" || at.info.kind === "fence") return "code";
+    return noteTitleRowOf(at.lines, at.infos, titleFrom) === at.index ? "title" : "body";
+  }
+
+  /** 選んだ範囲を消した本文（範囲が無ければそのまま） */
+  function notePasteCut(text, start, end, memo, mode, images) {
+    if (start === end) return { text: text, start: start, memo: memo };
+    const cut = noteCut(noteDocOf(text, memo, mode, images), start, end, "", start);
+    return { text: cut.text, start: cut.start, memo: noteMemoAfterCut(memo, text, start, end) };
+  }
+
+  /**
+   * 記法の行（insert）を入れた本文。選んだ範囲は、見えている字だけを消してから入れる。
+   *
+   * - 最初の段落は今の行に続き、残りは最後の段落の後ろに続く。段落でないもの（見出し・箇条書き・
+   *   引用・画像・区切り線・コード）は行を改めて入れる（字とつなぐと、記号が字として出る）
+   * - 項目・引用の途中では、最初の段落の続く行にも印を付ける（同じ項目・引用の続き）。残りが行を改める
+   *   ときは、次の項目・同じ引用にする
+   * - 印のある行（見出し・項目など）の見えている頭へ2つ以上のかたまりを貼るときは、その行を割らずに
+   *   上へ入れる。中身の無い印だけの行は、段落でないものに置き換える
+   * - 太字・取り消し線の途中なら、前で閉じて後ろで開き直す。同じ飾りが隣り合ったらつなぐ
+   *
+   * @param asText 真なら、記法に見える字でも1行の字として入れる（題の行）
+   * @returns { text, start, end }（カーソルは貼った字の尻）
+   */
+  function notePasteEdit(text, start, end, insert, asText, memo, mode, images) {
+    const cut = notePasteCut(text, start, end, memo, mode, images);
+    const at = noteKeyAt(cut.text, cut.start, cut.memo, mode, images);
+    const kind = at.info.kind;
+    const head = at.layout.head;
+    const add = insert.split("\n");
+    const kinds = noteLineInfos(add, null, function () { return true; });
+    const isParagraph = function (i) { return asText || (kinds[i].kind === "text" && add[i].trim() !== ""); };
+    const above = function () {
+      const edit = noteEdit(at.text, at.lineStart, at.lineStart, insert + "\n", at.lineStart + insert.length);
+      return noteFreeConts(at.doc, edit, at.index, at.index + add.length);
+    };
+    const whole = kind === "rule" || kind === "toc";
+    if (kind === "image" || whole) {
+      // 字をつなげない行
+      if (whole && at.caret === 0) return above();
+      const lineEnd = at.lineStart + at.line.length;
+      return noteEdit(at.text, lineEnd, lineEnd, "\n" + insert, lineEnd + 1 + insert.length);
+    }
+    let first = 0;
+    while (first < add.length && isParagraph(first)) first++;
+    let k = noteOuterEdge(at.layout, Math.max(at.caret, head));
+    const around = noteHiddenAround(at, k);
+    // 隠した記号の中なら、開きの記号は手前へ、閉じの記号は後ろへ
+    if (around) {
+      const opens = at.layout.ranges.some(function (range) { return range.start === around.start; });
+      k = noteOuterEdge(at.layout, opens ? around.start : around.end);
+    }
+    const empty = noteVisiblyEmpty(at);
+    if (head > 0 && first < add.length && at.line.slice(head, k).trim() === "" && !(empty && first > 0)) {
+      if (!empty) return above();
+      const edit = noteEdit(at.text, at.lineStart, at.lineStart + at.line.length, insert, at.lineStart + insert.length);
+      return noteFreeConts(at.doc, edit, at.index + 1, at.index + add.length);
+    }
+    const inItem = NOTE_ITEM_KINDS[kind] === true;
+    const split = notePasteSplit(at, k);
+    const lines = add.slice();
+    const nextHead = inItem ? "  " : kind === "quote" ? "> " : "";
+    for (let i = 1; i < first; i++) lines[i] = nextHead + lines[i];
+    let right = split.right;
+    if (right.trim() === "") {
+      // 残りが空白だけなら、前の字に付けておく（空白だけの行を作らない）
+      if (!isParagraph(add.length - 1)) {
+        split.left += right;
+        right = "";
+      }
+    }
+    if (first > 0) lines[0] = notePasteJoin(split.left, lines[0], mode).text;
+    else if (split.left !== "") lines.unshift(split.left);
+    const last = lines.length - 1;
+    let rest = 0;
+    if (isParagraph(add.length - 1)) {
+      const joined = notePasteJoin(lines[last], right, mode);
+      lines[last] = joined.text;
+      rest = joined.rest;
+    } else if (right !== "") {
+      lines.push((inItem ? noteNextItemHead(at) : nextHead) + right);
+      rest = lines[last + 1].length + 1;
+    }
+    const before = at.text.slice(0, at.lineStart);
+    const body = lines.join("\n");
+    const caret = before.length + body.length - rest;
+    const edit = { text: before + body + at.text.slice(at.lineStart + at.line.length), start: caret, end: caret };
+    return noteFreeConts(at.doc, edit, at.index + 1, at.index + lines.length);
+  }
+
+  /**
+   * 行の k の所で、太字・取り消し線を閉じて割る。**割り口の空白は記号の外へ出す**
+   * （中身の端が空白の対は読めず、記号が字として出る）
+   */
+  function notePasteSplit(at, k) {
+    const inside = at.layout.ranges.filter(function (range) { return range.start < k && k < range.end; });
+    let left = at.line.slice(0, k);
+    let right = at.line.slice(k);
+    if (inside.length === 0) return { left: left, right: right };
+    inside.sort(function (a, b) { return a.start - b.start || b.end - a.end; });
+    const openers = inside.map(function (range) { return at.line.slice(range.start, range.start + range.open); }).join("");
+    const closers = inside.slice().reverse().map(function (range) { return at.line.slice(range.end - range.close, range.end); }).join("");
+    const leftEnd = left.trimEnd().length;
+    left = left.slice(0, leftEnd) + closers + left.slice(leftEnd);
+    const lead = right.length - right.trimStart().length;
+    right = right.slice(0, lead) + openers + right.slice(lead);
+    return { left: left, right: right };
+  }
+
+  /**
+   * 1行どうしをつなぐ。**つなぎ目で同じ飾りが閉じて開くなら、記号を外して1つにする**（残すと
+   * **** になり、どちらの対も読めない）。隣の生の記号と並んで読めなくなるなら、その対の記号を外す
+   * @returns { text, rest }。rest はつなぎ目から後ろの字数
+   */
+  function notePasteJoin(before, after, mode) {
+    let left = before;
+    let right = after;
+    const pairs = function (line) { return noteInlineRanges(line, noteChunkRanges(line, mode)); };
+    for (let again = left !== "" && right !== ""; again; ) {
+      again = false;
+      const close = pairs(left).filter(function (range) { return range.end === left.length; });
+      const open = pairs(right).filter(function (range) { return range.start === 0; });
+      for (const one of close) {
+        if (!open.some(function (other) { return other.kind === one.kind; })) continue;
+        left = left.slice(0, -2);
+        right = right.slice(2);
+        again = true;
+        break;
+      }
+      if (again) continue;
+      for (const one of open) {
+        if (left[left.length - 1] !== right[0]) break;
+        right = right.slice(2, one.end - 2) + right.slice(one.end);
+        again = true;
+        break;
+      }
+      if (again) continue;
+      for (const one of close) {
+        if (left[left.length - 1] !== right[0]) break;
+        left = left.slice(0, one.start) + left.slice(one.start + 2, -2);
+        again = true;
+        break;
+      }
+    }
+    return { text: left + right, rest: right.length };
+  }
+
   /* ── 選ばずに太字・取り消し線を押す（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ── */
 
   /**
@@ -1089,6 +1247,30 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
+  /** 貼る所の見分け（選んだ範囲は消したあとで見る）。titleFrom は noteTitleRowOf の from */
+  notePasteSpot(
+    text: string,
+    start: number,
+    end: number,
+    memo: NoteMemo | undefined,
+    mode: string | undefined,
+    images: NoteImageShown | undefined,
+    titleFrom: number
+  ): "title" | "code" | "body";
+  /**
+   * 記法へ直した行（insert）を入れた本文。選んだ範囲は消してから入れる。asText が真なら1行の字として
+   * 入れる（題の行）。コードの囲みの中では呼ばない（字のまま貼る）
+   */
+  notePasteEdit(
+    text: string,
+    start: number,
+    end: number,
+    insert: string,
+    asText: boolean,
+    memo?: NoteMemo,
+    mode?: string,
+    images?: NoteImageShown
+  ): NoteKeyEdit;
   /** 題の行の番号（無ければ -1。設計書6.69「書く面の題と扉絵の場所」） */
   noteTitleRowOf(lines: readonly string[], infos: readonly NoteLineInfo[], from: number): number;
   /** カーソルのある行の、隠している対（本文の中の位置）。選ばずに太字を押したときに使う */
@@ -1118,6 +1300,8 @@ export const NOTE_RULE_NAMES = [
   "noteKeyEdit",
   "noteRangeEdit",
   "noteComposedFix",
+  "notePasteSpot",
+  "notePasteEdit",
   "noteTitleRowOf",
   "notePairsAt",
   "noteLeftFix",

@@ -116,6 +116,26 @@ describe("打鍵の当て方", () => {
   });
 });
 
+describe("書式なしの貼り付け（Ctrl+Shift+V）", () => {
+  const plain = (code: string, names: string) =>
+    noteKeyRules().noteIsPlainPasteKey({
+      code,
+      ctrlKey: names.includes("ctrl"),
+      metaKey: names.includes("meta"),
+      shiftKey: names.includes("shift"),
+      altKey: names.includes("alt"),
+    });
+
+  it("Ctrl+Shift+V と、Mac の Cmd+Shift+V・Option+Shift+Cmd+V で当たる", () => {
+    for (const names of ["ctrl+shift", "meta+shift", "alt+shift+meta"]) expect(plain("KeyV", names), names).toBe(true);
+  });
+
+  it("ふつうの貼り付け（Ctrl+V・Cmd+V）・AltGr・ほかのキーでは当たらない", () => {
+    for (const names of ["ctrl", "meta", "shift", "", "ctrl+alt", "ctrl+alt+shift"]) expect(plain("KeyV", names), names).toBe(false);
+    expect(plain("KeyB", "ctrl+shift")).toBe(false);
+  });
+});
+
 describe("コード（Ctrl+Alt+¥。公式ヘルプの一覧）", () => {
   it("JIS の ¥ のキーと、\\・¥ の字が出るキーで当たる", () => {
     for (const key of ["\\", "¥"]) {

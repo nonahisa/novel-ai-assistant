@@ -36,6 +36,7 @@
  */
 
 import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
+import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
 import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
 import {
@@ -743,6 +744,11 @@ const SURFACE_BODY = String.raw`
   // 選んだ範囲の上に貼る・切り取る（どちらも beforeinput が来ない）。原稿エディターの受け口より先に見る
   compose.parentNode.addEventListener("paste", function (event) {
     if (!compose.contains(event.target)) return;
+    if (notePasteRich(event.clipboardData)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
     const edit = noteRangeNow("");
     if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
   }, true);
@@ -754,6 +760,114 @@ const SURFACE_BODY = String.raw`
     event.stopImmediatePropagation();
     noteApplyText(edit.text, edit.start, edit.end);
   }, true);
+  /*
+    ── 書式つきの貼り付け（作者の決定 2026-12-20。設計書6.69「書式つきの貼り付け」） ──
+
+    text/html を core/noteHtmlToMarkdown.ts で記法に直し、打った字と同じ道（noteApplyText）で送る。
+    **画面の中で、貼り付けの出来事のうちに直し終える。** 拡張機能に頼むと、返事を待つ間に打った字や
+    返事待ちの便と競って、貼った字が入らないことがある。
+
+    自前の形（原稿エディターから写した記法）があるとき・直しても字が無いとき・コードの囲みの中・
+    傍点の語の中は受けず、今までどおり字だけを貼る
+  */
+  /** 字を1行に（題の行へ貼るとき。改行は空白1つ） */
+  function noteOneLine(text) {
+    return text.split(/\r\n?|\n/).map(function (line) { return line.trim(); })
+      .filter(function (line) { return line !== ""; }).join(" ");
+  }
+  /** 自分で貼ったら true（false なら原稿エディターの受け口に任せる） */
+  function notePasteRich(data) {
+    // 校閲中の守りは原稿エディターの受け口が持つ（ここより後に走る）
+    if (!data || !composeOn || composing || reviewLocked || rlOn || composeOpenChunks.length > 0) return false;
+    const own = data.getData(COMPOSE_NOTATION_FLAVOR);
+    const html = own ? "" : data.getData("text/html");
+    const plain = own || data.getData("text/plain");
+    if (!html && !/[\r\n]/.test(plain)) return false;
+    const now = noteCaretNow();
+    if (now.start < 0) return false;
+    const spot = notePasteSpot(now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+    if (spot === "code") return false;
+    const asTitle = spot === "title";
+    if (!asTitle && !html) return false;
+    const read = html ? noteHtmlRead(html, asTitle) : { text: "", lost: [] };
+    const insert = read.text !== "" || !asTitle ? read.text : noteOneLine(composeNormalizeText(plain));
+    if (insert === "") return false;
+    const edit = notePasteEdit(
+      now.text, now.start, now.end, insert, asTitle, memoClassesOf, composeNotation, noteImageShown
+    );
+    noteApplyText(edit.text, edit.start, edit.end);
+    // 組み直すだけでは面が流れない。長いものを貼ると、カーソルが画面の外に残る
+    if (composeOn) composeNudgeIntoView(edit.end);
+    const notice = asTitle ? "" : noteHtmlLostNotice(read.lost);
+    if (notice !== "") note.textContent = notice;
+    return true;
+  }
+
+  /*
+    ── 書式なしの貼り付け（Ctrl+Shift+V。作者の決定 2026-12-20。設計書6.69「書式のキー」） ──
+
+    VS Code は WebView の Ctrl+Shift+V に貼り付けを割り当てていないので、待っていても何も起きない。
+    画面はクリップボードを読めないため、右クリックの［貼り付け］と同じく拡張機能に読んでもらい、
+    同じ道（takeClipboardText）で入れる。設定「キーの優先」には左右されない（書式のキーではなく、
+    VS Code 側の動きも無い）
+  */
+  /** 頼んだときの選択と本文。頼んでいなければ null */
+  var notePlainWanted = null;
+  /** いまの面の選択（本文の中の位置。取れなければ null） */
+  function notePlainAt() {
+    const now = noteCaretNow();
+    return now.start < 0 ? null : { start: now.start, end: now.end };
+  }
+  function notePlainPasteKeyDown(event) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (!noteIsPlainPasteKey(event) || !noteKeyTarget(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat || refuseWhileReviewLocked()) return;
+    // 右傍線の入力欄には、その欄の受け口が入れる
+    if (rlOn) rlPasteWanted = true;
+    else notePlainWanted = { at: notePlainAt(), before: menuFaceText() };
+    vscode.postMessage({ type: "clipboardRead" });
+  }
+  window.addEventListener("keydown", notePlainPasteKeyDown, true);
+
+  /** 拡張機能が読んだ字を入れる */
+  function notePlainTake(message) {
+    const wanted = notePlainWanted;
+    notePlainWanted = null;
+    if (wanted === null) return;
+    if (composing) {
+      note.textContent = "変換の途中だったので、貼り付けていません";
+      return;
+    }
+    let text = typeof message.text === "string" ? message.text : "";
+    let at = wanted.at;
+    // 傍点の語の中（押して開いたかたまり）：本文の中の位置は語の頭としか分からないので、いまのカーソルへ入れる
+    if (composeOn && composeOpenChunks.length > 0 && text !== "" && menuFaceText() === wanted.before) {
+      composeInsertPlain(text);
+      return;
+    }
+    // 待つ間に本文が変わったら、いまの選択の後ろへ（takeClipboardText と同じ決まり）
+    if (menuFaceText() !== wanted.before) {
+      at = notePlainAt();
+      if (at) at = { start: at.end, end: at.end };
+    }
+    if (composeOn && at && text !== "" && !reviewLocked) {
+      const now = { text: menuFaceText(), start: at.start, end: at.end };
+      const spot = notePasteSpot(now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+      if (spot === "title") text = noteOneLine(text);
+      // 隠した記号に掛かる範囲は、先に自前で消す（Ctrl+V と同じ）
+      menuRefocus(at);
+      const edit = noteRangeNow("");
+      if (edit !== null) {
+        noteApplyText(edit.text, edit.start, edit.end);
+        at = { start: edit.start, end: edit.end };
+      }
+    }
+    menuPasteWanted = { at: at, before: menuFaceText() };
+    takeClipboardText({ text: text });
+  }
+
   document.addEventListener("selectionchange", function () {
     if (noteLeft === null || composing || noteLeftStays()) return;
     // 字が入って動いただけなら、上の受け口が直す（ここで捨てない）
@@ -1277,6 +1391,7 @@ const SURFACE_BODY = String.raw`
     const message = event.data;
     if (!message || typeof message.type !== "string") return;
     if (message.type === "noteFormatted") noteTakeFormatted(message);
+    if (message.type === "clipboardText") notePlainTake(message);
     if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
     if (message.type === "update") noteTakeHead(message);
     if (message.type === "update" && typeof message.noteKeyPriority === "string") {
@@ -1302,5 +1417,5 @@ const SURFACE_BODY = String.raw`
   }
 `;
 
-/** 画面の台本（書式のキーの表を頭に、扉絵の窓の台本を末尾に足す） */
-export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;
+/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;

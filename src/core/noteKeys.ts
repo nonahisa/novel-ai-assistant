@@ -149,6 +149,15 @@ const BODY = String.raw`
     }
     return null;
   }
+
+  /**
+   * 書式なしの貼り付けのキーか（note の公式ヘルプの Ctrl+Shift+V。Mac は Cmd+Shift+V と、Mac の
+   * 慣わしの Option+Shift+Cmd+V のどちらも）。設定「キーの優先」に左右されないので、上の表には入れない
+   */
+  function noteIsPlainPasteKey(event) {
+    if (event.code !== "KeyV" || !event.shiftKey) return false;
+    return event.metaKey ? !event.ctrlKey : event.ctrlKey && !event.altKey;
+  }
 `;
 
 const PRESSES: readonly NoteKeyPress[] = [
@@ -170,6 +179,14 @@ export interface NoteKeyRules {
     event: { code: string; key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean },
     typesText: boolean
   ): NoteKeyPress["action"] | null;
+  /** 書式なしの貼り付けのキーか */
+  noteIsPlainPasteKey(event: {
+    code: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+  }): boolean;
 }
 
 let built: NoteKeyRules | null = null;
@@ -177,7 +194,7 @@ let built: NoteKeyRules | null = null;
 /** 文字列から作った関数（最初に呼ばれたときに1回だけ作る。理由は `editorRules.ts`） */
 export function noteKeyRules(): NoteKeyRules {
   if (built !== null) return built;
-  const make = new Function(NOTE_KEYS_SOURCE + "\n  return { noteFormatKeyOf };\n") as () => unknown;
+  const make = new Function(NOTE_KEYS_SOURCE + "\n  return { noteFormatKeyOf, noteIsPlainPasteKey };\n") as () => unknown;
   built = make() as NoteKeyRules;
   return built;
 }
