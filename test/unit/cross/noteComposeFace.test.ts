@@ -503,6 +503,32 @@ describe("打ったあとの行の組み直し（noteRefreshRows）", () => {
     expect(classOf(row)).toContain("nl-h2");
   });
 
+  /**
+   * 1打ごとに全部の行から見たままの印を外して付け直すと、外れているあいだに見出しの行が縮み、
+   * 書く面が飛ぶ（2026-12-20 作者「改行などの操作で画面が大きくずれます」）。
+   */
+  it("合っている行の class は書き直さない（付け直しのあいだに見出しが縮んで、書く面が飛ばない）", () => {
+    const root = build("## 見出し\n本文\n- 項目\n> 引用\nhttps://example.com/a");
+    const written: string[] = [];
+    for (const row of root.childNodes) {
+      const set = row.setAttribute;
+      row.setAttribute = (name, value) => {
+        if (name === "class") written.push(value);
+        set?.(name, value);
+      };
+    }
+    const notation = api.composeDomToNotation(root);
+    expect(api.noteRefreshRows(root, rowsOf(root), notation, fakeDoc, "curly")).toBe("same");
+    expect(written).toEqual([]);
+    // 台本の付け直し（composeRepaintMemos）は、見たままの印を知らない class を書く前に返る
+    const from = code.indexOf("function composeRepaintMemos(");
+    const repaint = code.slice(from, code.indexOf("\n  }\n", from));
+    const left = repaint.indexOf("if (noteAfterRepaint(rows)) return;");
+    expect(left).toBeGreaterThan(0);
+    expect(repaint.slice(0, left)).not.toMatch(/setAttribute|composeSetLineClass/);
+    expect(code).toMatch(/function noteAfterRepaint\(rows\) \{[\s\S]{0,600}?return true;\n {2}\}/);
+  });
+
   it("行の入れ物と本文の行が対にならないときは触らない（画面は全文を組み直す。noteAfterRepaint）", () => {
     const root = build("## 見出し\n本文");
     expect(api.noteRefreshRows(root, [root.childNodes[0]], "## 見出し\n本文", fakeDoc, "curly")).toBe("skipped");

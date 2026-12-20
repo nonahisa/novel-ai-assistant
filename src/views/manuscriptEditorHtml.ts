@@ -6575,6 +6575,11 @@ ${RESUME_WRITING_LABEL ? `
     return ${surface ? "scriptSurfaceLineClass(line, element, names)" : "names"};
   }
 
+  /** 行の入れ物の class を、変わるときだけ付け直す（同じ値でも書くと、画面の配置の計算が増える） */
+  function composeSetLineClass(element, names) {
+    if (element.getAttribute("class") !== names) element.setAttribute("class", names);
+  }
+
   /**
    * 台本と漫画の原作の台詞の、ぶら下げの幅の印（script-role-N。作者の裁定、2026-10-17）。
    *
@@ -7418,7 +7423,30 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       if (composeContains(node, atom.node)) end = atom.end;
     }
     if (end !== null) return end;
+    const gap = composeOffsetAtGap(atoms, node);
+    if (gap !== null) return gap;
     return offset > 0 ? atoms[atoms.length - 1].end : 0;
+  }
+
+  /**
+   * 字も行の切れ目も持たない所（空の行の中の空の印・空の1行目）の位置。
+   * **並びで手前にあるものの終わり**を返す。面の外・比べられない節点なら null。
+   *
+   * 「……」「――」・半角数字で終わる行で Enter を押すと、ブラウザは新しい行に空の印
+   * （<span class="ellipsis"><br></span>）を写す。ここを 0 と数えると、印を外したあとの
+   * カーソルが原稿の頭へ移り、次の字が1行目へ入る（2026-12-20）
+   */
+  function composeOffsetAtGap(atoms, node) {
+    let end = 0;
+    for (const atom of atoms) {
+      if (!atom.node.compareDocumentPosition) return null;
+      const where = atom.node.compareDocumentPosition(node);
+      // 1：別の木　8：node のほうが外側（面そのものか、その外）
+      if (where & 9) return null;
+      // 4：node が後ろ（行の切れ目は次の行の入れ物が持つので、その中も 4 になる）
+      if (where & 4) end = atom.end;
+    }
+    return end;
   }
 
   /**
@@ -8173,7 +8201,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeUnwrapStaleMarks();
     composeSend();
     composeScheduleHighlight();
-    composeRepaintMemos();
+    composeRepaintMemos();${noteHook("typed")}
   });
 
   /**
@@ -8262,13 +8290,13 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       // 行の入れ物だけを見る（ルビの中の要素は行ではない）
       if (element.parentNode !== compose) continue;
       rows.push(element);
-    }
+    }${noteHook("repaint")}
     // 囲み（<!-- ～ -->）は前後の行で決まるので、全行から一度に決める
     const texts = rows.map(function (element) { return element.textContent || ""; });
     const memoClasses = memoClassesOf(texts);
     rows.forEach(function (element, index) {
-      element.setAttribute("class", composeLineClass(texts[index], element, memoClasses[index]));
-    });${noteHook("repaint")}
+      composeSetLineClass(element, composeLineClass(texts[index], element, memoClasses[index]));
+    });
   }
 
   // 印を立てる受け口（すぐ下）より先に張る。選んでいなければすぐ抜ける
@@ -9227,10 +9255,18 @@ ${LAST_LINE_NEWLINE_SOURCE}
       let rect = range.getBoundingClientRect();
       // 幅も高さも0で返る場面がある（行の頭・空行）。入れ物の側で測り直す
       if (!rect || (rect.width === 0 && rect.height === 0)) {
-        const host =
+        /*
+          **見えている入れ物まで親をたどる。** 隠した記号（原稿（note）の箇条書きの「- 」など）の
+          中を指していると、入れ物の箱も 0 で、画面の左上の角と読んで逆へ流れる（2026-12-20）
+        */
+        let host =
           head.node.nodeType === 1 ? head.node : head.node.parentElement;
-        if (!host) return false;
-        rect = host.getBoundingClientRect();
+        while (host && host !== compose) {
+          rect = host.getBoundingClientRect();
+          if (rect.width !== 0 || rect.height !== 0) break;
+          host = host.parentElement;
+        }
+        if (!host || host === compose) return false;
       }
       const off = offRect(compose, rect);
       if (off.left !== 0) compose.scrollLeft += off.left;

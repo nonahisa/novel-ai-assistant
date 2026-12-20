@@ -502,11 +502,12 @@ describe("その行を示す", () => {
     const reveal = code.slice(code.indexOf("function revealLine(line, caret)"));
     expect(reveal.slice(0, 1500)).toContain("composeNudgeIntoView(start)");
 
-    const nudge = code.slice(code.indexOf("function composeNudgeIntoView("));
+    const nudgeAt = code.indexOf("function composeNudgeIntoView(");
+    const nudge = code.slice(nudgeAt, code.indexOf("\n  }\n", nudgeAt));
     // はみ出したぶんだけ動かす（中央には寄せない。読む面と同じ考え方）
-    expect(nudge.slice(0, 900)).toContain("offRect(compose, rect)");
-    expect(nudge.slice(0, 900)).toContain("compose.scrollLeft += off.left");
-    expect(nudge.slice(0, 900)).toContain("compose.scrollTop += off.top");
+    expect(nudge).toContain("offRect(compose, rect)");
+    expect(nudge).toContain("compose.scrollLeft += off.left");
+    expect(nudge).toContain("compose.scrollTop += off.top");
   });
 
   /** 位置を測れずに動かせなかったことを、黙って終わらせない */

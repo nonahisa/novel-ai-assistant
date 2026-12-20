@@ -350,7 +350,7 @@ describe("壊れた html・大きな html", () => {
     expect(noteHtmlToMarkdown(`<p>${"あ".repeat(NOTE_HTML_MAX)}</p>`)).toEqual({ text: "", lost: [] });
   });
 
-  const heavy: Array<[string, string]> = [
+  const heavy: Array<[string, string, number?]> = [
     ["ふつうの段落10万字", "<p>あいう<b>えお</b><br>かき</p>".repeat(4_000)],
     ["とても深い入れ子", `${"<div>".repeat(10_000)}あ${"</div>".repeat(10_000)}`],
     ["深い箇条書き", "<ul><li>あ".repeat(10_000)],
@@ -366,14 +366,19 @@ describe("壊れた html・大きな html", () => {
     ["1行に太字1万個", `<p>${"<b>あ</b>い".repeat(10_000)}</p>`],
     // 10万字では差が出にくいので、長くして見る
     ["; の無い飾りの指定", `<b id="docs-internal-guid-x"><span style="${"text-decoration-".repeat(60_000)}">あ</span></b>`],
-    ["項目の頭の改行の並び", `<ul><li>${"<br>".repeat(400_000)}あ`],
+    /*
+      この1件だけ上限を5秒にする。CI（カバレッジつき）では遅くない今の形でも 1.1〜1.3秒かかり、文書だけの
+      コミットで2回落ちた（2026-12-20）。見張っている遅い形は、手元の速い機械でも12秒かかる
+      （20万個に減らすと1.1秒で、遅い機械の今の形と区別が付かない）ので、個数は減らさない
+    */
+    ["項目の頭の改行の並び", `<ul><li>${"<br>".repeat(400_000)}あ`, 5],
     ["& の並び", `<p>${"&".repeat(100_000)}</p>`],
   ];
-  for (const [name, html] of heavy) {
-    it(`1秒以内：${name}`, () => {
+  for (const [name, html, seconds = 1] of heavy) {
+    it(`${seconds}秒以内：${name}`, () => {
       const from = performance.now();
       noteHtmlToMarkdown(html);
-      expect(performance.now() - from).toBeLessThan(1_000);
+      expect(performance.now() - from).toBeLessThan(seconds * 1_000);
     });
   }
 });

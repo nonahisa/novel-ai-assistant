@@ -132,6 +132,33 @@ function fragment(children: FakeNode[] = []): FakeNode {
   return node;
 }
 
+/**
+ * 偽の節点に、本物の DOM と同じ compareDocumentPosition を付ける（並びの前後と、入れ子）。
+ * 返す値は DOM の決まりのとおり（1 別の木・2 前・4 後ろ・8 含む・16 含まれる）
+ */
+function withOrder(root: FakeNode): FakeNode {
+  const span = new Map<FakeNode, [number, number]>();
+  let at = 0;
+  const walk = (node: FakeNode): void => {
+    const from = at++;
+    node.childNodes.forEach(walk);
+    span.set(node, [from, at]);
+  };
+  walk(root);
+  for (const [node, [from, to]] of span) {
+    Object.assign(node, {
+      compareDocumentPosition(other: FakeNode): number {
+        if (other === node) return 0;
+        const found = span.get(other);
+        if (!found) return 1;
+        if (found[0] < from) return found[1] >= to ? 10 : 2;
+        return found[1] <= to ? 20 : 4;
+      },
+    });
+  }
+  return root;
+}
+
 const fakeDoc = {
   createElement: (name: string) => element(name),
   createTextNode: (value: string) => text(value),
@@ -1237,6 +1264,41 @@ describe("記法の位置とDOMの位置", () => {
     expect(api.composePointToOffset([], element("p"), 0)).toBe(0);
   });
 
+  /**
+   * 「……」「――」・半角数字で終わる行で Enter を押すと、ブラウザは新しい行に**空の印**
+   * （<span class="ellipsis"><br></span>）を写す。印を外す前に読むカーソルの位置が 0 になり、
+   * 原稿の頭へ飛んで、次の字が1行目へ入った（2026-12-20）。
+   */
+  it("空の行の中の、空の印を指す位置は、その行の頭になる（原稿の頭へ飛ばない）", () => {
+    for (const mark of ["ellipsis", "dash", "tcy"]) {
+      const empty = element("span", [element("br")], { class: mark });
+      const root = withOrder(
+        element("div", [
+          element("p", [text("一行目")]),
+          element("p", [text("二行目")]),
+          element("p", [empty]),
+          element("p", [text("四行目")]),
+        ])
+      );
+      expect(api.composeDomToNotation(root)).toBe("一行目\n二行目\n\n四行目");
+      expect(api.composePointToOffset(api.composeAtoms(root), empty, 0)).toBe("一行目\n二行目\n".length);
+    }
+  });
+
+  it("字のある行の中の、空の印を指す位置は、手前の字の終わりになる", () => {
+    const empty = element("span", [], { class: "tcy" });
+    const root = withOrder(
+      element("div", [element("p", [text("一行目")]), element("p", [text("二行"), empty, text("目")])])
+    );
+    expect(api.composePointToOffset(api.composeAtoms(root), empty, 0)).toBe("一行目\n二行".length);
+  });
+
+  it("空の1行目の尻を指す位置は、原稿の頭のまま（原稿の尻へ飛ばない）", () => {
+    const first = element("p", [element("br")]);
+    const root = withOrder(element("div", [first, element("p", [text("二行目")])]));
+    expect(api.composePointToOffset(api.composeAtoms(root), first, 1)).toBe(0);
+  });
+
   it("範囲にかたまりが重なっているかを見分ける", () => {
     const atoms = api.composeAtoms(build("あ{漢字|かんじ}い"));
     // 「{漢字|かんじ}」は記法のまま8文字ぶんを占める（1〜9）
@@ -2205,7 +2267,8 @@ describe("シーンメモの付箋", () => {
   it("打たれたら、class だけを当て直す", () => {
     const code = html.slice(html.indexOf("<script"));
     const repaint = code.slice(code.indexOf("function composeRepaintMemos("));
-    expect(repaint.slice(0, 500)).toContain("setAttribute(\"class\"");
+    expect(repaint.slice(0, 900)).toContain("composeSetLineClass(element, composeLineClass(");
+    expect(code).toContain('if (element.getAttribute("class") !== names) element.setAttribute("class", names);');
     // ノードを足したり消したりしない（直列化がずれる）
     expect(repaint.slice(0, 500)).not.toContain("appendChild");
     expect(repaint.slice(0, 500)).not.toContain("removeChild");

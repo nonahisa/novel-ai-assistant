@@ -1,0 +1,223 @@
+/**
+ * 打ったときに、書く面が飛ばない（作者 2026-12-20「改行などの操作で画面が大きくずれます」。設計書6.69・6.34.5）。
+ *
+ * 1. 原稿（note）：見出しの多い記事で字を打つ・Enter を押しても、見ている所が動かない。
+ *    直す前は、1打ごとに全部の行から見たままの印を外して付け直しており、外れているあいだに配置が計算されると、
+ *    上にある見出しの数だけ（1つ約54px）流れた。**同じ行でも飛ぶ回と飛ばない回がある**ので、多くの行で見る
+ * 2. 原稿（note）：画面の下の端で Enter を押しても、新しい行が隠れたままにならない
+ * 3. 小説の原稿（縦書き・横書き、.txt・.md）：「……」「――」・半角数字で終わる行で Enter を押して打った字が、
+ *    次の行に入る。直す前（0.74.10〜1.26.0）は、カーソルが原稿の頭へ飛び、打った字が1行目に入った。
+ *    Shift+Enter・変換を確定した直後の Enter は、直す前から正しい（壊していないことを見る）
+ *
+ * 行の総当たりは画面を出さない Edge（scripts/manuscriptHarness.mjs）で見た。ここは本物の VS Code の中でも
+ * 同じになるかを見る。**AI は呼ばない。**
+ */
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import type { Frame } from "playwright-core";
+import { expect, test } from "vitest";
+import { openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { turnVertical, VERTICAL_LAUNCH } from "./support/verticalFace";
+import { withVsCode, type LaunchOptions } from "./support/vscodeApp";
+import { waitUntil } from "./support/wait";
+
+const NOTE_LAUNCH: LaunchOptions = {
+  settings: { "workbench.editorAssociations": { "*.md": "novelai.manuscriptEditorNote" } },
+};
+
+const FILL = "駅前の道は朝から人が多く、店の前まで列が伸びていた。".repeat(3);
+const ARTICLE = ["# 飛びの試し", ""]
+  .concat(
+    ...Array.from({ length: 14 }, (_, i) => [
+      `## 見出し${i}番`,
+      "",
+      `話${i}の初め。**太字**の後ろ。${FILL}`,
+      "",
+      `- 項目${i}のひとつ`,
+      "",
+      `短い行${i}です`,
+      "",
+    ])
+  )
+  .join("\n");
+
+/** needle で終わる行を、上から to px の所（"端"なら下の端）へ置き、行の尻にカーソルを置く。戻り値は流れの位置 */
+async function settleAt(frame: Frame, needle: string, to: number | "端"): Promise<number> {
+  await placeCaretAfter(frame, needle);
+  return frame.evaluate(async ([text, where]) => {
+    const compose = document.getElementById("compose") as HTMLElement;
+    const row = Array.from(compose.children).find((item) => (item.textContent ?? "").endsWith(String(text)));
+    if (!row) throw new Error(`行が無い：${text}`);
+    const face = compose.getBoundingClientRect();
+    const box = row.getBoundingClientRect();
+    compose.scrollTop += where === "端" ? box.bottom - face.bottom + 4 : box.top - face.top - Number(where);
+    const selection = window.getSelection() as Selection;
+    selection.collapse(row, row.childNodes.length);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return compose.scrollTop;
+  }, [needle, to] as const);
+}
+
+const scrollNow = (frame: Frame): Promise<number> =>
+  frame.evaluate(() => (document.getElementById("compose") as HTMLElement).scrollTop);
+
+const rowCount = (frame: Frame): Promise<number> => frame.locator("#compose > p").count();
+
+async function openArticle(page: Parameters<typeof openEpisode>[0]): Promise<Frame> {
+  const frame = await openEpisode(page, "001_飛び.md", "短い行13です");
+  await waitUntil(
+    async () => (await frame.locator("#compose p.nl-h2").count()) === 14,
+    "書く面の見出しが見たままに組まれる"
+  );
+  return frame;
+}
+
+test("原稿（note）：見出しの多い記事で、字を打っても Enter を押しても画面が飛ばない", async () => {
+  await withVsCode(
+    "書く面の飛び：note",
+    [{ name: "001_飛び.md", text: ARTICLE }],
+    async ({ page }) => {
+      const frame = await openArticle(page);
+      const moved: string[] = [];
+      for (const row of [4, 5, 6, 7, 8, 9, 10, 11]) {
+        for (const tail of [`見出し${row}番`, `短い行${row}です`]) {
+          const before = await settleAt(frame, tail, 200);
+          await page.keyboard.insertText("字");
+          await waitUntil(
+            () => frame.evaluate((text) => document.getElementById("compose")?.textContent?.includes(text) === true, `${tail}字`),
+            `「${tail}」の後ろに字が入る`
+          );
+          await page.waitForTimeout(200);
+          const typed = (await scrollNow(frame)) - before;
+          if (Math.abs(typed) > 3) moved.push(`${tail}：字 ${Math.round(typed)}`);
+
+          const rows = await rowCount(frame);
+          const at = await scrollNow(frame);
+          await page.keyboard.press("Enter");
+          await waitUntil(async () => (await rowCount(frame)) === rows + 1, `「${tail}」の後ろで行が増える`);
+          await page.waitForTimeout(200);
+          const entered = (await scrollNow(frame)) - at;
+          if (Math.abs(entered) > 3) moved.push(`${tail}：Enter ${Math.round(entered)}`);
+        }
+      }
+      expect(moved, "画面が飛んだ行があります").toEqual([]);
+    },
+    NOTE_LAUNCH
+  );
+}, 240_000);
+
+test("原稿（note）：画面の下の端で Enter を押しても、新しい行が見える", async () => {
+  await withVsCode(
+    "書く面の飛び：下の端",
+    [{ name: "001_飛び.md", text: ARTICLE }],
+    async ({ page }) => {
+      const frame = await openArticle(page);
+      const hidden: string[] = [];
+      for (const tail of ["見出し5番", "短い行6です", FILL, "項目8のひとつ"]) {
+        await settleAt(frame, tail, "端");
+        const rows = await rowCount(frame);
+        await page.keyboard.press("Enter");
+        await waitUntil(async () => (await rowCount(frame)) === rows + 1, `「${tail.slice(0, 12)}」の後ろで行が増える`);
+        await page.waitForTimeout(200);
+        const over = await frame.evaluate(() => {
+          const compose = document.getElementById("compose") as HTMLElement;
+          const node = window.getSelection()?.focusNode ?? null;
+          const item = node && node.nodeType === 1 ? (node as Element) : node?.parentElement ?? null;
+          const row = item?.closest("#compose > p");
+          if (!row) return 9999;
+          return row.getBoundingClientRect().bottom - compose.getBoundingClientRect().bottom;
+        });
+        if (over > 2) hidden.push(`${tail.slice(0, 12)}：${Math.round(over)}px 下`);
+      }
+      expect(hidden, "新しい行が画面の下に隠れています").toEqual([]);
+    },
+    NOTE_LAUNCH
+  );
+}, 180_000);
+
+/** 印（三点リーダ・ダッシュ・縦中横）で終わる行。どれも本文に1つだけ */
+const MARK_TAILS = ["そう言って……", "そう言って――", "その数は10"];
+const MARK_ROWS = ["一行目", "二行目", ...MARK_TAILS, "段落の中の改行……", "変換した直後", "終わりの行"];
+
+/** want と同じ字の行の尻へカーソルを置く */
+async function caretAtRowEnd(frame: Frame, want: string): Promise<void> {
+  await placeCaretAfter(frame, "一行目");
+  await frame.evaluate((text) => {
+    const compose = document.getElementById("compose") as HTMLElement;
+    const row = Array.from(compose.children).find((item) => item.textContent === text);
+    if (!row) throw new Error(`行が無い：${text}`);
+    window.getSelection()?.collapse(row, row.childNodes.length);
+  }, want);
+}
+
+const shown = (frame: Frame): Promise<string> =>
+  frame.evaluate(() => document.getElementById("compose")?.textContent ?? "");
+
+for (const vertical of [false, true]) {
+  for (const extension of ["txt", "md"]) {
+    const name = `${vertical ? "縦書き" : "横書き"}・.${extension}`;
+    test(`小説の原稿（${name}）：……・――・半角数字で終わる行で改行して打った字が、次の行に入る`, async () => {
+      const episode = `001_印の行.${extension}`;
+      const body = [...MARK_ROWS, ""].join("\n");
+      await withVsCode(
+        `印で終わる行の改行（${name}）`,
+        [{ name: episode, text: body }],
+        async (session) => {
+          const { page } = session;
+          const opened = await openEpisode(page, episode, "終わりの行");
+          const frame = vertical ? await turnVertical(session, "終わりの行") : opened;
+          const type = async (text: string): Promise<void> => {
+            await page.waitForTimeout(150);
+            await page.keyboard.insertText(text);
+            await waitUntil(async () => (await shown(frame)).includes(text), `「${text}」が入る`);
+          };
+
+          for (const [index, tail] of MARK_TAILS.entries()) {
+            await caretAtRowEnd(frame, tail);
+            await page.keyboard.press("Enter");
+            await type(`次の行${index}`);
+          }
+          await caretAtRowEnd(frame, "段落の中の改行……");
+          await page.keyboard.press("Shift+Enter");
+          await type("次の行Ａ");
+          await caretAtRowEnd(frame, "変換した直後");
+          const cdp = await page.context().newCDPSession(page);
+          await cdp.send("Input.imeSetComposition", { text: "に……", selectionStart: 3, selectionEnd: 3 });
+          await page.waitForTimeout(80);
+          await cdp.send("Input.insertText", { text: "に……" });
+          await page.keyboard.press("Enter");
+          await type("次の行Ｂ");
+
+          const want = [
+            "一行目",
+            "二行目",
+            ...MARK_TAILS.flatMap((tail, index) => [tail, `次の行${index}`]),
+            "段落の中の改行……",
+            "次の行Ａ",
+            "変換した直後に……",
+            "次の行Ｂ",
+            "終わりの行",
+            "",
+          ].join("\n");
+          let last = "";
+          for (let attempt = 0; attempt < 5 && last !== want; attempt++) {
+            await page.keyboard.press("ControlOrMeta+KeyS");
+            await page.waitForTimeout(800);
+            // 書き戻しの途中はファイルが一瞬無い。読めなければ次の回で見る
+            last = (await readFile(path.join(session.manuscriptFolder, episode), "utf8").catch(() => "")).replace(/\r\n/g, "\n");
+          }
+          expect(last, "保存したファイル").toBe(want);
+        },
+        {
+          ...(vertical ? VERTICAL_LAUNCH : {}),
+          settings: {
+            "workbench.editorAssociations": {
+              "*.txt": "novelai.manuscriptEditorHorizontal",
+              "*.md": "novelai.manuscriptEditorHorizontal",
+            },
+          },
+        }
+      );
+    }, 120_000);
+  }
+}

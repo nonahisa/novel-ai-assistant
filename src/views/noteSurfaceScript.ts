@@ -503,7 +503,9 @@ const COMPOSE_BODY = String.raw`
    * 入った字は、ここで合わなくなって組み直される。
    *
    * **組み直す前に、新しい行の直列化が元の行と同じかを確かめる**（違えば差し替えない）。
-   * 合っている行は class だけ付け直す（composeRepaintMemos が見たままの種類を外すため）。
+   * 合っている行は class だけを見て、違うときだけ1回で付け直す。**見たままの印を外してから付け直す
+   * 形にしない**——外れているあいだに配置が計算されると見出しの行が縮み、書く面がその分だけ飛ぶ
+   * （1打ごとに、上にある見出しの数だけ。2026-12-20 作者「改行などの操作で画面が大きくずれます」）。
    *
    * @param rows 行の入れ物（root の直下）
    * @param notation いまの本文（root から直列化したもの）
@@ -525,7 +527,7 @@ const COMPOSE_BODY = String.raw`
         redo.push(index);
         return;
       }
-      row.setAttribute("class", noteRowClass(line, row, memo[index], infos[index]));
+      composeSetLineClass(row, noteRowClass(line, row, memo[index], infos[index]));
       noteCardDress(row, infos[index]);
     });
     if (redo.length === 0) return "same";
@@ -619,8 +621,10 @@ export const NOTE_HOOKS = {
   restore: "\n    /* note */ noteFixPoint(compose, head); noteFixPoint(compose, tail);",
   /** composeLineItems（Home・End）：隠した記号は数えない（箱の大きさが 0 で、行の端を取り違える） */
   lineItems: "\n        /* note */ if (noteIsHiddenMark(kid)) continue;",
-  /** composeRepaintMemos：打ったあと、合わない行を組み直す */
-  repaint: "\n    /* note */ noteAfterRepaint(rows);",
+  /** composeRepaintMemos：打ったあと、合わない行を組み直す。行の class もここで決めるので、ふつうの付け直しはしない */
+  repaint: "\n    /* note */ if (noteAfterRepaint(rows)) return;",
+  /** 書く面の input の終わり：打った所が画面の外に残らないようにする */
+  typed: "\n    /* note */ noteKeepTypedInView();",
 } as const;
 
 /**
@@ -895,8 +899,6 @@ const SURFACE_BODY = String.raw`
       now.text, now.start, now.end, insert, asTitle, memoClassesOf, composeNotation, noteImageShown
     );
     noteApplyText(edit.text, edit.start, edit.end);
-    // 組み直すだけでは面が流れない。長いものを貼ると、カーソルが画面の外に残る
-    if (composeOn) composeNudgeIntoView(edit.end);
     const notice = asTitle ? "" : noteHtmlLostNotice(read.lost);
     if (notice !== "") note.textContent = notice;
     return true;
@@ -997,6 +999,8 @@ const SURFACE_BODY = String.raw`
       try { write.setSelectionRange(start, end); } catch (error) { /* 範囲外 */ }
       send();
     }
+    // 組み直すだけでは面が流れない（Enter・貼り付け・書式のあと、カーソルが画面の外に残る）
+    noteKeepTypedInView();
   }
 
   /**
@@ -1152,7 +1156,7 @@ const SURFACE_BODY = String.raw`
   /* ── 書く面の見たまま：打ったあとの組み直し・カーソル・キー・画像（設計書6.69「書く面の見たまま編集」） ── */
 
   /**
-   * 打ったあと（composeRepaintMemos の終わり）に、合わない行だけ組み直す。
+   * 打ったあと（composeRepaintMemos）に、合わない行だけ組み直す。
    * **変換中は触らない**（DOM を変えると変換が壊れる）。組み直したらカーソルを
    * 記法の位置で戻す。組み直した全文が元と違えば、全文を組み直す（組めなければ
    * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
@@ -1160,7 +1164,7 @@ const SURFACE_BODY = String.raw`
    * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
    * p の中の br（Shift+Enter は自前で受けるが、ほかの道で入ることがある）・複数行の貼り付け・
    * 全部消してから打った直下の字で起きる。
-   * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
+   * 放っておくと、見たままの印が本文に合わないまま残り、隠した入れ物へ
    * 入った字も見えないまま残る
    */
   function noteAfterRepaint(rows) {
@@ -1168,6 +1172,8 @@ const SURFACE_BODY = String.raw`
     noteCardKeepCaret();
     // 題の行の有る無しで、頭の題の欄を出し入れする（変換中は触らない）
     if (!composing) noteTitleDress();
+    // 行の class は決め終えた。ふつうの付け直しに進むと見たままの印が外れ、面が飛ぶ（noteRefreshRows の説明）
+    return true;
   }
 
   /** 前に見たときの、カードの行の数（var で置く：初めの組み立てから呼ばれうる） */
@@ -1212,6 +1218,19 @@ const SURFACE_BODY = String.raw`
       return;
     }
     composeRestoreCaret(at);
+  }
+
+  /**
+   * 打ったあと、カーソルが書く面の外にはみ出していれば、はみ出した分だけ流す。
+   *
+   * Enter で増えた行は組み直して差し替える（noteAfterRepaintRows）ので、ブラウザは打った所を
+   * 見失い、画面の下の端で改行すると新しい行が隠れたままになる（2026-12-20）。
+   * **打ったときだけ呼ぶ**：画像やカードが届いたときの付け直しで流すと、離れた所を読んでいる作者の画面が動く
+   */
+  function noteKeepTypedInView() {
+    if (!composeOn || composing) return;
+    const at = composeSelectionNow();
+    if (at) composeNudgeIntoView(at.end);
   }
 
   /** いまのカーソルが隠した記号の中なら、外の境目へ移す */

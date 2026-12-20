@@ -14,6 +14,10 @@
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
  *   await quit();                                            // 呼ばないと終わらない
+ *
+ * ほかのブラウザで試すときは、環境変数 NOVELAI_HARNESS_BROWSER に実行ファイルの場所を入れる（VS Code の中の
+ * Chromium に近い版で確かめるため。例：%LOCALAPPDATA%\\ms-playwright\\ の chrome-headless-shell.exe）。
+ * **画面の流れ（飛び）は、1行だけ試すと見逃す。** 同じ行でも飛ぶ回と飛ばない回があるので、多くの行で数える
  */
 import { createRequire } from "node:module";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -44,7 +48,7 @@ export async function quit() {
 }
 /** 本文を製品の画面で開く */
 export async function open(text, opts = {}) {
-  shared = shared || await chromium.launch({ channel: "msedge", headless: true }); const browser = { close: () => page.close() };
+  shared = shared || await chromium.launch(process.env.NOVELAI_HARNESS_BROWSER ? { executablePath: process.env.NOVELAI_HARNESS_BROWSER, headless: true } : { channel: "msedge", headless: true }); const browser = { close: () => page.close() };
   const page = await shared.newPage({ viewport: { width: 900, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
