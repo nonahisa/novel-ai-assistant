@@ -5,7 +5,7 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
-  { version: "未定", items: [
+  { version: "1.26.0", items: [
     "原稿（note）の書く面で、URL だけの行の下にカードが出るようになりました。サイトの名前・題名・絵が入り、［貼り付け後］を開かなくても見られます。原稿の字は URL のままで、ファイルも変わりません。カードの所を押すと、その行の終わりにカーソルが入ります",
   ] },
   { version: "1.25.0", items: [
