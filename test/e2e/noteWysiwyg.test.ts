@@ -82,6 +82,31 @@ async function saveUntil(session: E2ESession, want: string, label: string): Prom
   throw new Error(`${label}：ファイルが望みの字になりません（ファイル：${JSON.stringify(last)}）`);
 }
 
+/**
+ * 保存したファイルが、元と1バイトも違わない。
+ *
+ * **1回の読みで決めない。** ファイルの字が1つ前の保存で元に戻っていると、saveUntil は保存が終わる前に返る。
+ * すぐ読むと、VS Code が書いている途中のファイルを読む。本当に違えば、待っても違うままなので落ちる
+ */
+async function expectSameBytes(session: E2ESession, before: Buffer): Promise<void> {
+  const reads: string[] = [];
+  let same = false;
+  let last = "";
+  for (let i = 0; i < 10 && !same; i++) {
+    const now = await readFile(path.join(session.manuscriptFolder, EPISODE)).catch(() => Buffer.alloc(0));
+    same = now.equals(before);
+    last = now.toString("utf8");
+    reads.push(`${now.length}バイト`);
+    if (!same) await new Promise((resolve) => setTimeout(resolve, 300));
+  }
+  const seen = `読み：${reads.join("・")}、元は${before.length}バイト`;
+  if (reads.length > 1) console.log(`書いている途中の読みがありました（${seen}）`);
+  expect(
+    same,
+    `取り消して保存したファイルのバイト列が元と違います（${seen}、最後の読み：${JSON.stringify(last)}）`
+  ).toBe(true);
+}
+
 /** 変換を1回：途中の字を見せてから確定する（日本語入力の合図の順番） */
 async function composeOnce(cdp: CDPSession, text: string): Promise<void> {
   await cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
@@ -264,8 +289,7 @@ test("打って保存すると打った分だけ変わり、Ctrl+Z で元と1バ
         10_000
       );
       await saveUntil(session, ORIGINAL, "取り消して保存すると元の字");
-      const bytesAfter = await readFile(path.join(session.manuscriptFolder, EPISODE));
-      expect(bytesAfter.equals(bytesBefore), "取り消して保存したファイルのバイト列が元と違います").toBe(true);
+      await expectSameBytes(session, bytesBefore);
     },
     NOTE_LAUNCH
   );
@@ -313,8 +337,7 @@ test("見出しに組み直したあと・箇条書きの Enter のあとも、C
       );
       await undoUntil(session, frame, shownBefore, "箇条書きの Enter のあと");
       await saveUntil(session, ORIGINAL, "箇条書きの Enter を取り消して保存すると元の字");
-      const bytesAfter = await readFile(path.join(session.manuscriptFolder, EPISODE));
-      expect(bytesAfter.equals(bytesBefore), "取り消して保存したファイルのバイト列が元と違います").toBe(true);
+      await expectSameBytes(session, bytesBefore);
     },
     NOTE_LAUNCH
   );

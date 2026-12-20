@@ -31,7 +31,7 @@ const ARTICLE = ["# 飛びの試し", ""]
     ...Array.from({ length: 14 }, (_, i) => [
       `## 見出し${i}番`,
       "",
-      `話${i}の初め。**太字**の後ろ。${FILL}`,
+      `話${i}の初め。**太字**の後ろ。${FILL}段落${i}の尻`,
       "",
       `- 項目${i}のひとつ`,
       "",
@@ -41,32 +41,51 @@ const ARTICLE = ["# 飛びの試し", ""]
   )
   .join("\n");
 
-/** needle で終わる行を、上から to px の所（"端"なら下の端）へ置き、行の尻にカーソルを置く。戻り値は流れの位置 */
-async function settleAt(frame: Frame, needle: string, to: number | "端"): Promise<number> {
-  await placeCaretAfter(frame, needle);
-  return frame.evaluate(async ([text, where]) => {
+/** 「見出しN番」の後ろの、その種類の初めの行を、書く面の上から top px の所へ置き、行の尻にカーソルを置く。戻り値は流れの位置 */
+async function settleIn(frame: Frame, chapter: number, kind: string, top: number): Promise<number> {
+  return frame.evaluate(async ([from, want, at]) => {
     const compose = document.getElementById("compose") as HTMLElement;
-    const row = Array.from(compose.children).find((item) => (item.textContent ?? "").endsWith(String(text)));
-    if (!row) throw new Error(`行が無い：${text}`);
-    const face = compose.getBoundingClientRect();
-    const box = row.getBoundingClientRect();
-    compose.scrollTop += where === "端" ? box.bottom - face.bottom + 4 : box.top - face.top - Number(where);
-    const selection = window.getSelection() as Selection;
-    selection.collapse(row, row.childNodes.length);
+    compose.focus();
+    const rows = Array.from(compose.children);
+    const head = rows.findIndex((item) => (item.textContent ?? "").includes(`見出し${from}番`));
+    const row = rows.slice(head).find((item) =>
+      want === "空行" ? item.textContent === "" : (item.textContent ?? "").includes(want)
+    );
+    if (head < 0 || !row) throw new Error(`行が無い：見出し${from}の${want}`);
+    compose.scrollTop += row.getBoundingClientRect().top - compose.getBoundingClientRect().top - at;
+    window.getSelection()?.collapse(row, row.childNodes.length);
     await new Promise((resolve) => setTimeout(resolve, 150));
     return compose.scrollTop;
-  }, [needle, to] as const);
+  }, [chapter, kind, top] as const);
+}
+
+/** needle で終わる行を、画面の下の端へ置き、行の尻にカーソルを置く */
+async function settleAtEdge(frame: Frame, needle: string): Promise<void> {
+  // 字で探す placeCaretAfter は使えない（半角数字は縦中横の印で別の節点に分かれる）。押して焦点だけ移す
+  await frame.locator("#compose").click();
+  await frame.evaluate(async (text) => {
+    const compose = document.getElementById("compose") as HTMLElement;
+    compose.focus();
+    const row = Array.from(compose.children).find((item) => (item.textContent ?? "").endsWith(text));
+    if (!row) throw new Error(`行が無い：${text}`);
+    compose.scrollTop += row.getBoundingClientRect().bottom - compose.getBoundingClientRect().bottom + 4;
+    window.getSelection()?.collapse(row, row.childNodes.length);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  }, needle);
 }
 
 const scrollNow = (frame: Frame): Promise<number> =>
   frame.evaluate(() => (document.getElementById("compose") as HTMLElement).scrollTop);
+
+const shown = (frame: Frame): Promise<string> =>
+  frame.evaluate(() => document.getElementById("compose")?.textContent ?? "");
 
 const rowCount = (frame: Frame): Promise<number> => frame.locator("#compose > p").count();
 
 async function openArticle(page: Parameters<typeof openEpisode>[0]): Promise<Frame> {
   const frame = await openEpisode(page, "001_飛び.md", "短い行13です");
   await waitUntil(
-    async () => (await frame.locator("#compose p.nl-h2").count()) === 14,
+    async () => (await frame.locator("#compose p.nl-h2:not(.nl-title)").count()) === 14,
     "書く面の見出しが見たままに組まれる"
   );
   return frame;
@@ -78,26 +97,29 @@ test("原稿（note）：見出しの多い記事で、字を打っても Enter 
     [{ name: "001_飛び.md", text: ARTICLE }],
     async ({ page }) => {
       const frame = await openArticle(page);
+      // iframe へ焦点を移す（キーが WebView へ届くようにする）
+      await frame.locator("#compose").click();
       const moved: string[] = [];
-      for (const row of [4, 5, 6, 7, 8, 9, 10, 11]) {
-        for (const tail of [`見出し${row}番`, `短い行${row}です`]) {
-          const before = await settleAt(frame, tail, 200);
-          await page.keyboard.insertText("字");
-          await waitUntil(
-            () => frame.evaluate((text) => document.getElementById("compose")?.textContent?.includes(text) === true, `${tail}字`),
-            `「${tail}」の後ろに字が入る`
-          );
-          await page.waitForTimeout(200);
-          const typed = (await scrollNow(frame)) - before;
-          if (Math.abs(typed) > 3) moved.push(`${tail}：字 ${Math.round(typed)}`);
+      // 飛ぶかどうかは、行の種類と画面の中の位置の組で決まる（直す前は、この形の60通り中16通り）。総当たりにする
+      for (const top of [100, 250, 400]) {
+        for (const chapter of [4, 7, 10]) {
+          for (const kind of ["空行", "段落", "項目"]) {
+            const label = `見出し${chapter}の${kind}（上から${top}px）`;
+            const before = await settleIn(frame, chapter, kind, top);
+            const chars = (await shown(frame)).length;
+            await page.keyboard.press("a");
+            await waitUntil(async () => (await shown(frame)).length === chars + 1, `${label}に a が入る`);
+            await page.waitForTimeout(150);
+            const typed = await scrollNow(frame);
+            if (Math.abs(typed - before) > 3) moved.push(`${label}：字 ${Math.round(typed - before)}`);
 
-          const rows = await rowCount(frame);
-          const at = await scrollNow(frame);
-          await page.keyboard.press("Enter");
-          await waitUntil(async () => (await rowCount(frame)) === rows + 1, `「${tail}」の後ろで行が増える`);
-          await page.waitForTimeout(200);
-          const entered = (await scrollNow(frame)) - at;
-          if (Math.abs(entered) > 3) moved.push(`${tail}：Enter ${Math.round(entered)}`);
+            const rows = await rowCount(frame);
+            await page.keyboard.press("Enter");
+            await waitUntil(async () => (await rowCount(frame)) === rows + 1, `${label}で行が増える`);
+            await page.waitForTimeout(150);
+            const entered = await scrollNow(frame);
+            if (Math.abs(entered - typed) > 3) moved.push(`${label}：Enter ${Math.round(entered - typed)}`);
+          }
         }
       }
       expect(moved, "画面が飛んだ行があります").toEqual([]);
@@ -113,11 +135,11 @@ test("原稿（note）：画面の下の端で Enter を押しても、新しい
     async ({ page }) => {
       const frame = await openArticle(page);
       const hidden: string[] = [];
-      for (const tail of ["見出し5番", "短い行6です", FILL, "項目8のひとつ"]) {
-        await settleAt(frame, tail, "端");
+      for (const tail of ["見出し5番", "短い行6です", "段落7の尻", "項目8のひとつ"]) {
+        await settleAtEdge(frame, tail);
         const rows = await rowCount(frame);
         await page.keyboard.press("Enter");
-        await waitUntil(async () => (await rowCount(frame)) === rows + 1, `「${tail.slice(0, 12)}」の後ろで行が増える`);
+        await waitUntil(async () => (await rowCount(frame)) === rows + 1, `「${tail}」の後ろで行が増える`);
         await page.waitForTimeout(200);
         const over = await frame.evaluate(() => {
           const compose = document.getElementById("compose") as HTMLElement;
@@ -127,7 +149,7 @@ test("原稿（note）：画面の下の端で Enter を押しても、新しい
           if (!row) return 9999;
           return row.getBoundingClientRect().bottom - compose.getBoundingClientRect().bottom;
         });
-        if (over > 2) hidden.push(`${tail.slice(0, 12)}：${Math.round(over)}px 下`);
+        if (over > 2) hidden.push(`${tail}：${Math.round(over)}px 下`);
       }
       expect(hidden, "新しい行が画面の下に隠れています").toEqual([]);
     },
@@ -149,9 +171,6 @@ async function caretAtRowEnd(frame: Frame, want: string): Promise<void> {
     window.getSelection()?.collapse(row, row.childNodes.length);
   }, want);
 }
-
-const shown = (frame: Frame): Promise<string> =>
-  frame.evaluate(() => document.getElementById("compose")?.textContent ?? "");
 
 for (const vertical of [false, true]) {
   for (const extension of ["txt", "md"]) {
