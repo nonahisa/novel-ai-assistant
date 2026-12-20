@@ -504,6 +504,25 @@ describe("選んだ範囲", () => {
           .join("\n");
       };
       expect(visible(text)).toBe([...text].filter((_, i) => shown[i]).join(""));
+      const kinds = (value: string) => rules.noteLineInfos(value.split("\n")).map((info) => info.kind);
+      // 1字消し：行の頭でなければ、消えるのは見えている1字だけで、行の種類は変わらない
+      for (let at = 0; at <= text.length; at++) {
+        const lineStart = text.lastIndexOf("\n", at - 1) + 1;
+        const lineEnd = (text + "\n").indexOf("\n", at);
+        const row = text.slice(0, lineStart).split("\n").length - 1;
+        const of = (from: number, to: number) => [...text.slice(from, to)].filter((_, i) => shown[from + i]).join("");
+        for (const key of ["Backspace", "Delete"] as const) {
+          const edit = rules.noteKeyEdit(key, text, at, at, undefined, "curly");
+          const before = of(lineStart, at);
+          const after = of(at, lineEnd);
+          if (edit === null || (key === "Backspace" ? before : after) === "") continue;
+          const want = key === "Backspace" ? before.slice(0, -1) + after : before + after.slice(1);
+          const label = `${key} ${JSON.stringify(text)} @${at} → ${JSON.stringify(edit.text)}`;
+          expect(visible(edit.text).split("\n")[row], label).toBe(want);
+          expect(kinds(edit.text), label).toEqual(kinds(text));
+          count += 1;
+        }
+      }
       for (let start = 0; start < text.length; start++) {
         for (let end = start + 1; end <= text.length; end++) {
           for (const insert of [null, "字"]) {
@@ -517,6 +536,8 @@ describe("選んだ範囲", () => {
             const label = `${JSON.stringify(text)} ${start}〜${end} ${insert} → ${JSON.stringify(edit.text)}`;
             // 行の切れ目の残し方は上の試験で見る。ここでは字だけ
             expect(visible(edit.text).replace(/\n/g, ""), label).toBe(want.replace(/\n/g, ""));
+            // 1行の中の範囲なら、行の頭の記号は残る
+            if (!text.slice(start, end).includes("\n")) expect(kinds(edit.text), label).toEqual(kinds(text));
           }
         }
       }
