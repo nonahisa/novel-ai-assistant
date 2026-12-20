@@ -120,6 +120,54 @@ describe("行の種類", () => {
     expect(kindsOf("---\n[目次]\n[TOC]\nhttps://note.com/a/n/b")).toEqual(["rule", "toc", "toc", "text"]);
   });
 
+  it("カードになる行（url の印）は、貼り付けの読み方の embed と同じ行・同じ URL", () => {
+    const samples = [
+      "https://a.example/",
+      "  https://a.example/x  ",
+      "前 https://a.example/",
+      "https://a.example/ 後",
+      "https://a.example/です",
+      "http://a.example/",
+      "HTTPS://a.example/",
+      "> https://a.example/",
+      "- https://a.example/",
+      "- 項目\n  https://a.example/",
+      "- 項目\n https://a.example/",
+      "- 項目\n\n  https://a.example/",
+      "1. 項目\n  続き\n  https://a.example/\nhttps://b.example/",
+      "```\nhttps://a.example/\n```\nhttps://b.example/",
+      "| https://a.example/ |",
+      "## https://a.example/",
+      "[a](https://a.example/)",
+      "// https://a.example/",
+      "<!--\nhttps://a.example/\n-->\nhttps://b.example/",
+      "https://a.example/~~b~~\nhttps://a.example/**c**",
+      "",
+    ];
+    for (const a of samples) {
+      for (const b of samples) {
+        const text = a + "\n" + b;
+        const lines = text.split("\n");
+        const want = parseNoteBlocks(text).flatMap((block) => (block.kind === "embed" ? [block.url] : []));
+        const got = rules
+          .noteLineInfos(lines, memoLineMask(lines))
+          .flatMap((info) => (info.url === undefined ? [] : [info.url]));
+        expect(got, JSON.stringify(text)).toEqual(want);
+      }
+    }
+  });
+
+  it("URL だけの行はふつうの行のまま：隠す字が無く、中の ~~ や ** も隠さない。キーはブラウザに任せる", () => {
+    const line = "https://a.example/~~b~~/**c**";
+    const [info] = rules.noteLineInfos([line]);
+    expect(info.kind).toBe("text");
+    expect(rules.noteHiddenTexts(line, info, "curly")).toEqual([]);
+    expect(rules.noteLineSig(line, info, "curly")).toBe("");
+    for (const key of ["Enter", "Backspace", "Delete"] as const) {
+      expect(rules.noteKeyEdit(key, line, 5, 5, undefined, "curly")).toBeNull();
+    }
+  });
+
   it("コードの囲みの中は記法として読まない", () => {
     const fence = "```";
     expect(kindsOf(`${fence}\n## 見出しではない\n- 箇条書きでもない\n${fence}\n## 見出し`)).toEqual([

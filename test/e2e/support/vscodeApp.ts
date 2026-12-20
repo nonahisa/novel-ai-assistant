@@ -321,6 +321,9 @@ async function launch(episodes: readonly FixtureEpisode[], options: LaunchOption
         // %LOCALAPPDATA%\novel-ime のいまの作品を試験の作品で書き替え、試験の作品の
         // config.json に番号が足される
         "novelai.ime.notifyCurrentWork": false,
+        // 見本の原稿に書いた URL のサイトへ問い合わせない（設定の既定は入。設計書6.69）。
+        // 画面のテストは外のサイトへ出ない
+        "novelai.noteEditor.fetchCardInfo": false,
         /*
           **Mac では品書き（右クリック・上の帯）も VS Code の中に描かせる。** 1.141.0 の `window.menuStyle`
           （custom／native／inherit）は Mac の stable の既定が native で、OS のメニューは Playwright から

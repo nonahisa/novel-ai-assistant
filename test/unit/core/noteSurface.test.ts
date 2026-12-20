@@ -385,6 +385,73 @@ describe("カードの題名と絵の問い合わせ", () => {
     expect(d.pages.length).toBe(1);
   });
 
+  /** 頼まれたページを、こちらが合図するまで返さない偽物（同時に走る数を見る） */
+  function slowDeps(overrides: Partial<NoteCardInfoDeps> = {}) {
+    const open = new Map<string, () => void>();
+    const d = deps({
+      fetchPage: (url) => {
+        d.pages.push(url);
+        return new Promise((resolve) => open.set(url, () => resolve("<title>題</title>")));
+      },
+      ...overrides,
+    });
+    const answer = async (url: string) => {
+      open.get(url)?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { d, answer };
+  }
+  const five = ["a", "b", "c", "d", "e"].map((name) => `https://${name}.example/`);
+
+  it("同時に走らせるのは3本まで。1本終わるごとに次を始め、どれも1回だけ", async () => {
+    const { d, answer } = slowDeps();
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five.slice(0, 3));
+    await answer(five[1]);
+    expect(d.pages).toEqual(five.slice(0, 4));
+    await answer(five[0]);
+    expect(d.pages).toEqual(five);
+    for (const url of five) await answer(url);
+    await source.settled();
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five);
+  });
+
+  it("順番を待つ間に、消した URL は問い合わせない", async () => {
+    const { d, answer } = slowDeps();
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    source.want([...five.slice(0, 3), five[4]], () => undefined);
+    for (const url of five.slice(0, 3)) await answer(url);
+    expect(d.pages).toEqual([...five.slice(0, 3), five[4]]);
+  });
+
+  it("順番を待つ間に画面が裏へ回ったら始めない。見えてからもう一度頼まれたら始める", async () => {
+    let visible = true;
+    const { d, answer } = slowDeps({ visible: () => visible });
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    visible = false;
+    for (const url of five.slice(0, 3)) await answer(url);
+    expect(d.pages).toEqual(five.slice(0, 3));
+    visible = true;
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five);
+  });
+
+  it("順番を待つ間に設定を切ったら、残りは問い合わせない", async () => {
+    let enabled = true;
+    const { d, answer } = slowDeps({ enabled: () => enabled });
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    enabled = false;
+    for (const url of five.slice(0, 3)) await answer(url);
+    await source.settled();
+    expect(d.pages).toEqual(five.slice(0, 3));
+  });
+
   it("失敗は黙って URL の形のまま。ログに残し、作者には知らせない", async () => {
     const d = deps({
       fetchPage: async () => {

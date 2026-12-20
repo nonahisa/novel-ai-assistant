@@ -11,8 +11,8 @@
  * 画面の字を待つときは、改行を含む字を innerText で待たない（行は `<p class="line">` で、
  * innerText は行の間を `\n\n` で返す）。要素の数と1つの要素の字で待つ。
  *
- * カードの題名と絵の問い合わせ（設定で入れたときだけ）は外へ出るので、ここでは見張らない
- * （単体テストが「切なら問い合わせない」を見る）。
+ * カードの題名と絵の問い合わせは外へ出るので、ここでは見張らない（起こす部品が設定を切にする。
+ * 問い合わせの決まりは単体テスト `noteCardHost.test.ts` が見る）。書く面のカードは `noteCards.test.ts`。
  */
 import { readFile, writeFile, mkdir } from "node:fs/promises";
 import path from "node:path";

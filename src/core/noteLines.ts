@@ -111,7 +111,7 @@ const BODY = String.raw`
    * @param images 在り処を受けて、画面の場所が届いているかを返す関数。**届いていない画像の
    *   行は字を隠さない**（ふつうの行として見せる）。隠すと空白だけの行になり、隣の行からの
    *   Backspace・Delete 1回で見えないまま消える。省けば、どの画像も届いていない扱い
-   * @returns 行ごとに { kind, head, num, src }。head は隠す頭の記号の字数
+   * @returns 行ごとに { kind, head, num, src }。head は隠す頭の記号の字数。URL だけの行は url も持つ（カードになる行）
    */
   function noteLineInfos(lines, memo, images) {
     const out = [];
@@ -194,7 +194,13 @@ const BODY = String.raw`
       return info;
     }
     if (NOTE_RE.tocLine.test(line)) return noteInfo("toc", 0);
-    if (NOTE_RE.urlLine.test(line)) return noteInfo("text", 0);
+    const url = NOTE_RE.urlLine.exec(line);
+    if (url) {
+      // 種類はふつうの行のまま（字は隠さず、Enter や1字消しもブラウザに任せる）。カードを添える印だけ持たせる
+      const info = noteInfo("text", 0);
+      info.url = url[1];
+      return info;
+    }
     const quote = NOTE_RE.quote.exec(line);
     if (quote) return noteInfo("quote", line.length - quote[1].length);
     const numbered = NOTE_RE.numbered.exec(line);
@@ -275,7 +281,8 @@ const BODY = String.raw`
   function noteLineLayout(line, info, mode) {
     const head = info ? info.head : 0;
     const kind = info ? info.kind : "text";
-    if (NOTE_INLINE_KINDS[kind] !== true) return { head: head, ranges: [] };
+    // URL だけの行は、中に ~~ などがあっても隠さない（URL の字が欠けて見える）
+    if (NOTE_INLINE_KINDS[kind] !== true || (info && info.url)) return { head: head, ranges: [] };
     const body = line.slice(head);
     const ranges = noteInlineRanges(body, noteChunkRanges(body, mode)).map(function (range) {
       return { start: range.start + head, end: range.end + head, open: range.open, close: range.close, kind: range.kind };
@@ -1174,6 +1181,8 @@ export interface NoteLineInfo {
   num: string;
   /** 画像の行の在り処（書いてあるまま） */
   src: string;
+  /** URL だけの行の URL（埋め込みカードになる行。`parseNoteBlocks` の embed と同じ行）。ほかの行には無い */
+  url?: string;
 }
 
 export interface NoteInlineRange {

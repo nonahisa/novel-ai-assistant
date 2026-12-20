@@ -1,5 +1,6 @@
 // `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
 import * as path from "./pathText";
+import type { NoteCardInfo } from "./noteCardInfo";
 
 /**
  * 入口「原稿（note）」（作者の決定 2026-12-06。設計書6.69）の決まりのうち、
@@ -58,6 +59,41 @@ export function noteCardShape(url: string): NoteCardShape {
     return { kind: "note", site: "note", url };
   }
   return { kind: "other", site: host || url, url };
+}
+
+/** カードの絵の所に置く印（絵を取っていないとき） */
+export const NOTE_CARD_MARKS: Record<NoteCardKind, string> = {
+  x: "𝕏",
+  youtube: "▶",
+  note: "n",
+  other: "↗",
+};
+
+/** 取っていないときのカードの題（URL の形から言えることだけ） */
+const NOTE_CARD_TITLES: Record<NoteCardKind, string> = {
+  x: "X の投稿",
+  youtube: "動画の埋め込み",
+  note: "note の記事",
+  other: "リンクのカード",
+};
+
+/** カードに出す字。［貼り付け後］と書く面が同じものを使う */
+export interface NoteCardFace {
+  kind: NoteCardKind;
+  /** サイトの名前（X は投稿の主を添える） */
+  site: string;
+  /** 取ってきた題名。無ければ URL の形から言える題 */
+  title: string;
+}
+
+/** カードに出す字を決める。**どれもただの字**で、HTML としても CSS としても無害にしてはいない */
+export function noteCardFace(url: string, info: NoteCardInfo | undefined): NoteCardFace {
+  const shape = noteCardShape(url);
+  return {
+    kind: shape.kind,
+    site: shape.kind === "x" && shape.handle ? `@${shape.handle} ・ ${shape.site}` : shape.site,
+    title: info?.title ?? NOTE_CARD_TITLES[shape.kind],
+  };
 }
 
 /* ── 本文の画像の道 ───────────────────────────── */

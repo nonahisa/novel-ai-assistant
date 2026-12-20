@@ -5,6 +5,9 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
+  { version: "未定", items: [
+    "原稿（note）の書く面で、URL だけの行の下にカードが出るようになりました。サイトの名前・題名・絵が入り、［貼り付け後］を開かなくても見られます。原稿の字は URL のままで、ファイルも変わりません。カードの所を押すと、その行の終わりにカーソルが入ります",
+  ] },
   { version: "1.25.0", items: [
     "原稿（note）で、note と同じように書式をキーで付け外しできるようになりました。太字は Ctrl+B、取り消し線は Ctrl+Shift+X、リンクは Ctrl+K、大見出しは Ctrl+Alt+2、小見出しは Ctrl+Alt+3、引用は Ctrl+Shift+.（ピリオド）、箇条書きは Ctrl+Shift+8、番号つきは Ctrl+Shift+7、コードは Ctrl+Alt+¥ です。Ctrl+Alt+0 を押すと見出しが外れます。Mac では Ctrl の代わりに Cmd、Alt の代わりに Option を押します。上の列のボタンにマウスを置くと、そのボタンのキーが出ます",
     "原稿（note）で VS Code のキーを優先したいときは、設定 `novelai.noteEditor.keyPriority` を `vscode` にします。書式のキーが効かなくなり、横の列の開け閉めなど VS Code の操作が動きます。書式は上の列のボタンで付けられます",

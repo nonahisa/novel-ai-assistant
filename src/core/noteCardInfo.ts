@@ -4,12 +4,17 @@ import { bytesToBase64 } from "./voiceEngine";
 /**
  * 原稿（note）の埋め込みカードに出す題名と絵（作者の決定 2026-12-06。設計書6.69）。
  *
- * ## 既定では問い合わせない
+ * ## 最初から問い合わせる。切れば1回も問い合わせない
  *
- * カードは URL の形だけで描く（`noteSurface.ts` の `noteCardShape`）。題名と絵を
- * 取りに行くのは、作者が設定（`novelai.noteEditor.fetchCardInfo`）を入れたときだけ。
- * 入れていなければ、ここは1回も問い合わせない——原稿に URL を書いただけで、
- * 手元から外のサイトへ知らせが飛ぶことはない。
+ * 設定 `novelai.noteEditor.fetchCardInfo` は最初から入（作者の答え 2026-12-20。それまでは切）。
+ * 原稿（note）を開いているあいだ、書いた URL のサイトへ問い合わせる。だから増える問い合わせを抑える：
+ *
+ * - **1つの URL は、画面を開いているあいだに1回だけ**（失敗しても問い合わせ直さない）
+ * - **同時に走らせるのは3本まで**。残りは順番を待つ
+ * - 始める直前に、設定・画面が見えているか・その URL がまだ本文に在るかを見る
+ *
+ * 打っている途中の URL を避ける間合いは `noteCardPace.ts` が持つ。ここへ渡ってくるのは待ち終えた URL だけ。
+ * 取れないあいだと設定が切のときは、URL の形だけで描く（`noteSurface.ts` の `noteCardFace`）。
  *
  * ## 問い合わせるのは拡張機能の側
  *
@@ -44,6 +49,8 @@ export interface NoteCardInfoDeps {
   enabled(): boolean;
   /** ブラウザ版か（取りに行かない） */
   web(): boolean;
+  /** 画面が見えているか（裏のタブでは新しく始めない）。省けば見えている扱い */
+  visible?(): boolean;
   /** ページの HTML を取る。上限を超える大きさは呼ぶ側が切る */
   fetchPage(url: string, signal: AbortSignal): Promise<string>;
   /** 絵を取る */
@@ -58,6 +65,8 @@ export interface NoteCardInfoDeps {
 
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_MAX_IMAGE_BYTES = 1024 * 1024;
+/** 同時に走らせる数の上限（1本はページとその絵） */
+const MAX_RUNNING = 3;
 /** 題名の長さの上限（カードに収まる長さ。長すぎるものは切る） */
 const TITLE_MAX = 200;
 
@@ -148,6 +157,9 @@ export class NoteCardInfoSource {
   /** 失敗した・何も取れなかった URL（この間はもう問い合わせない） */
   private readonly done = new Set<string>();
   private readonly pending = new Map<string, Promise<void>>();
+  /** 順番を待っている URL（前から順に。頼まれるたびに置き換える） */
+  private waiting: string[] = [];
+  private onChange: () => void = () => undefined;
 
   constructor(private readonly deps: NoteCardInfoDeps) {}
 
@@ -159,8 +171,12 @@ export class NoteCardInfoSource {
   /**
    * 見えているカードの URL を渡す。設定が入っていて、まだ問い合わせていないものだけ
    * 取りに行き、何か取れたら `onChange` を呼ぶ（画面を組み直すきっかけ）。
+   *
+   * 順番を待っているものは、**渡された並びで置き換える**（待つ間に本文から消えた URL は問い合わせない）。
    */
   want(urls: readonly string[], onChange: () => void): void {
+    this.waiting = [];
+    this.onChange = onChange;
     if (!this.deps.enabled() || this.deps.web()) return;
     for (const url of new Set(urls)) {
       if (this.found.has(url) || this.done.has(url) || this.pending.has(url)) continue;
@@ -171,16 +187,29 @@ export class NoteCardInfoSource {
         this.done.add(url);
         continue;
       }
+      this.waiting.push(url);
+    }
+    this.start();
+  }
+
+  /** 空いている分だけ始める。始める直前の設定と画面の見え方で決める */
+  private start(): void {
+    while (this.pending.size < MAX_RUNNING && this.waiting.length > 0) {
+      if (!this.deps.enabled() || this.deps.visible?.() === false) return;
+      const url = this.waiting.shift() as string;
       const job = this.lookUp(url)
         .then((info) => {
           if (info) {
             this.found.set(url, info);
-            onChange();
+            this.onChange();
           } else {
             this.done.add(url);
           }
         })
-        .finally(() => this.pending.delete(url));
+        .finally(() => {
+          this.pending.delete(url);
+          this.start();
+        });
       this.pending.set(url, job);
     }
   }
@@ -205,7 +234,7 @@ export class NoteCardInfoSource {
     if (parsed.imageUrl && imageRefusal) {
       // ページが指す絵の置き場にも同じ決まりを当てる。題名だけは出す
       this.deps.log(`原稿（note）：カードの絵を問い合わせませんでした（${parsed.imageUrl}）：${imageRefusal}`);
-    } else if (parsed.imageUrl) {
+    } else if (parsed.imageUrl && this.deps.enabled()) {
       const image = parsed.imageUrl;
       try {
         const got = await this.withTimeout((signal) => this.deps.fetchImage(image, signal));

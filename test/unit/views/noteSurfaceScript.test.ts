@@ -299,7 +299,7 @@ describe("note の面の画面", () => {
     });
   });
 
-  test("書く面には要素を足さない（画像・目次・カードは［貼り付け後］の面だけ）", () => {
+  test("［貼り付け後］の画像・目次・カードの見た目は、#notepv の中だけに当てる（書く面のカードは別の名前の疑似要素）", () => {
     // 見た目の規則は #notepv の中に閉じる（書く面 #compose に当てない）
     for (const line of NOTE_SURFACE_CSS.split("\n")) {
       if (/note-(figure|img|toc|card|tip)/.test(line)) expect(line, line).toMatch(/^\s*#notepv /);

@@ -18,8 +18,15 @@
  * 決まり（行の種類・隠す字・キー）は `core/noteLines.ts`、組み立ては `NOTE_COMPOSE_SOURCE`
  * （`compose` の印の中）、打ったあとの組み直しとキーは `SURFACE_BODY`。
  *
- * 字の入る所は素の span だけ（設計書6.70.2）。目次・カードは今までどおり［貼り付け後］の
- * 面にだけ出す。画像だけの行は、行の `::after` に背景画像で出す（節を足さない）。
+ * 字の入る所は素の span だけ（設計書6.70.2）。目次は今までどおり［貼り付け後］の面にだけ出す。
+ * 画像だけの行は、行の `::after` に背景画像で出す（節を足さない）。
+ *
+ * ## URL だけの行のカード（作者の決定 2026-12-15。設計書6.69「書く面のカード」）
+ *
+ * 字は URL のまま見せ、カードは行の `::before`（絵とサイトの名前）と `::after`（題名）で出す。
+ * 節も行の中身も変えず、足すのは行の class・属性・CSSOM の変数だけ。**高さはいつも同じ**なので、
+ * 題名や絵があとから届いても字は1px も動かない。どの行がカードかは画面が決め（`noteLineInfos` の
+ * url）、カードに出す字と絵は拡張機能が送る（`noteCardFace`。［貼り付け後］と同じもの）。
  *
  * ## 書き換えは打った字と同じ道で送る
  *
@@ -35,7 +42,12 @@
  * 並びも置かない（`String.raw` で書いてあるので、`\n` はそのまま JavaScript の書き方）。
  */
 
-import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
+import {
+  NOTE_CARD_MARKS,
+  NOTE_FORMAT_ACTIONS,
+  type NoteCardKind,
+  type NoteFormatAction,
+} from "../core/noteSurface";
 import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
 import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
@@ -63,6 +75,28 @@ const ACTION_LABELS: Record<NoteFormatAction, string> = {
 
 /** 区切りを入れる所（見出し｜字の飾り｜かたまり｜1行で意味を持つもの） */
 const GROUP_ENDS = new Set<NoteFormatAction>(["heading3", "strike", "numbered", "code"]);
+
+/** 書く面のカードの絵の所の色（［貼り付け後］の .note-card-thumb と同じ） */
+const CARD_COLORS: Record<NoteCardKind, string> = {
+  x: "#111111",
+  youtube: "#c4302b",
+  note: "#41c9b4",
+  other: "#8a8f98",
+};
+
+/**
+ * 書く面のカードの、絵が無いときの印。疑似要素は2つしか無く、字はサイトの名前と題名で使い切るので、
+ * 印は小さな SVG の背景画像で出す（中身はここの定数だけ。CSP の img-src の data: の中）
+ */
+function cardMarkRule(kind: NoteCardKind): string {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 100"><text x="75" y="50" font-size="32"' +
+    ` font-family="sans-serif" fill="#ffffff" text-anchor="middle" dominant-baseline="central">${NOTE_CARD_MARKS[kind]}</text></svg>`;
+  return (
+    `body.note-surface #compose p.nl-card[data-nl-card-kind="${kind}"] { --nl-card-mark: url("data:image/svg+xml,${encodeURIComponent(svg)}"); ` +
+    `--nl-card-color: ${CARD_COLORS[kind]}; }`
+  );
+}
 
 /** note の面の見た目。印が無いときは埋めない */
 export const NOTE_SURFACE_CSS = [
@@ -170,6 +204,17 @@ export const NOTE_SURFACE_CSS = [
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
   "body.note-surface #compose p.nl-image { min-height: 0; }",
   /*
+    URL だけの行のカード（設計書6.69「書く面のカード」）。行の下の余白に重ねて置く。
+    - URL の字は薄くするだけで、大きさは変えない（打っている途中で URL になった瞬間に字が縮むと目障り）
+    - 高さは決め打ち（題は2行まで）。題名や絵が届いても動かない
+    - ::before の中身の箱を絵の幅だけにして、背景（絵）をそこで切り取る。サイトの名前は text-indent で
+      絵の右へ出す（疑似要素が足りないため）
+  */
+  "body.note-surface #compose p.nl-card { position: relative; padding-bottom: 7.6em; color: var(--vscode-descriptionForeground, #888888); }",
+  'body.note-surface #compose p.nl-card::before { content: attr(data-nl-card-site); position: absolute; left: 0; right: 0; bottom: 0.8em; box-sizing: border-box; font-size: 0.75em; height: calc(6.4em / 0.75); line-height: 2.9; padding-right: calc(100% - 9.4em / 0.75); text-indent: calc(10.4em / 0.75); white-space: nowrap; overflow: hidden; color: var(--vscode-descriptionForeground, #888888); border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 10px; background: var(--nl-card-img, var(--nl-card-mark, none)) center / cover no-repeat content-box content-box, linear-gradient(var(--nl-card-color, #8a8f98), var(--nl-card-color, #8a8f98)) content-box content-box; pointer-events: none; }',
+  'body.note-surface #compose p.nl-card::after { content: attr(data-nl-card-title); position: absolute; left: calc(10.4em / 0.95); right: 1em; bottom: calc(1.6em / 0.95); height: 3em; font-size: 0.95em; line-height: 1.5; font-weight: 700; color: var(--vscode-editor-foreground); white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; pointer-events: none; }',
+  ...(Object.keys(NOTE_CARD_MARKS) as NoteCardKind[]).map(cardMarkRule),
+  /*
     書く面の頭（扉絵の枠と、題の行が無いときの題の欄）。#compose の中には置けない（行の入れ物と本文の行が
     対にならなくなる）ので、#surface の上に重ね、書く面の上の余白をその高さだけ空けて、書く面と一緒に流す
     （--note-head-h と transform は台本が CSSOM で入れる。CSP が style 属性を許さないため）。
@@ -213,6 +258,10 @@ const COMPOSE_BODY = String.raw`
   let noteTitleFrom = 0;
   /** 題が空のときに代わりに使う題の知らせ（拡張機能が送る） */
   let noteTitleHint = "";
+  /** カードに出す字（URL → { kind, site, title }。拡張機能が送る。core/noteSurface.ts の noteCardFace） */
+  let noteCardFaces = {};
+  /** 取ってある絵（URL → data: の絵。届いたときに形を確かめてある） */
+  const noteCardImages = {};
 
   /** 題の行に印（title）を付けた行ごとの種類を返す（設計書6.69「書く面の題と扉絵の場所」） */
   function noteInfosWithTitle(lines, memo) {
@@ -258,7 +307,8 @@ const COMPOSE_BODY = String.raw`
 
   /** 行の class（付箋・脚本の印に、見たままの種類を足す） */
   function noteRowClass(line, element, memoClass, info) {
-    const names = composeLineClass(line, element, memoClass);
+    let names = composeLineClass(line, element, memoClass);
+    if (info && info.url) names += " nl-card";
     if (!info || noteIsPlainKind(info.kind)) return names;
     const kind = names + " nl-" + info.kind;
     if (!info.title) return kind;
@@ -300,6 +350,47 @@ const COMPOSE_BODY = String.raw`
     }
   }
 
+  /** 自分の持ち物だけを引く（URL の字が constructor などでも取り違えない） */
+  function noteOwn(map, key) {
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+  }
+
+  /**
+   * カードの行に、サイトの名前・題名（属性）と絵（CSSOM の変数）を持たせる。カードでない行からは外す
+   * （Enter で割ると、Chromium が class・属性・style ごと次の行へ写すため）。**節には触らない。**
+   *
+   * まだ字が届いていない URL は、前に着せたものがあればそのままにする（打つたびに空へ戻して
+   * ちらつかせない。打つ手が止まれば拡張機能がすぐ送ってくる）。無ければ空の枠。
+   * 着せたものの控え（data-nl-card）が同じなら何もしない（絵は長い字なので、打つたびに入れ直さない）
+   */
+  function noteCardDress(row, info) {
+    if (!row.getAttribute || !row.removeAttribute) return;
+    const had = row.getAttribute("data-nl-card");
+    const url = info && info.url ? info.url : "";
+    const style = row.style && row.style.setProperty ? row.style : null;
+    if (url === "") {
+      if (had === null) return;
+      for (const name of ["data-nl-card", "data-nl-card-kind", "data-nl-card-site", "data-nl-card-title"]) {
+        row.removeAttribute(name);
+      }
+      if (style) style.removeProperty("--nl-card-img");
+      return;
+    }
+    const face = noteOwn(noteCardFaces, url);
+    if (face === null && had !== null) return;
+    const image = noteOwn(noteCardImages, url);
+    const key = face === null ? "" : JSON.stringify([url, face.kind, face.site, face.title, image !== null]);
+    if (had === key) return;
+    row.setAttribute("data-nl-card", key);
+    row.setAttribute("data-nl-card-kind", face === null ? "other" : face.kind);
+    row.setAttribute("data-nl-card-site", face === null ? "" : face.site);
+    row.setAttribute("data-nl-card-title", face === null ? "" : face.title);
+    if (style) {
+      if (image === null) style.removeProperty("--nl-card-img");
+      else style.setProperty("--nl-card-img", 'url("' + image + '")');
+    }
+  }
+
   /**
    * 1行を見たままに組む。**飾りの無い行は composeBuildLine のまま**（今までと同じ DOM）。
    *
@@ -310,7 +401,14 @@ const COMPOSE_BODY = String.raw`
   function noteBuildLine(line, doc, mode, memoClass, info) {
     const layout = noteLineLayout(line, info, mode);
     const kind = info ? info.kind : "text";
-    if (noteIsPlainKind(kind) && layout.ranges.length === 0) return composeBuildLine(line, doc, mode, memoClass);
+    if (noteIsPlainKind(kind) && layout.ranges.length === 0) {
+      const plain = composeBuildLine(line, doc, mode, memoClass);
+      if (info && info.url) {
+        plain.setAttribute("class", noteRowClass(line, plain, memoClass, info));
+        noteCardDress(plain, info);
+      }
+      return plain;
+    }
     const p = doc.createElement("p");
     p.setAttribute("class", "line");
     const hidden = noteHiddenSpans(layout);
@@ -428,6 +526,7 @@ const COMPOSE_BODY = String.raw`
         return;
       }
       row.setAttribute("class", noteRowClass(line, row, memo[index], infos[index]));
+      noteCardDress(row, infos[index]);
     });
     if (redo.length === 0) return "same";
     const fresh = [];
@@ -1066,8 +1165,29 @@ const SURFACE_BODY = String.raw`
    */
   function noteAfterRepaint(rows) {
     noteAfterRepaintRows(rows);
+    noteCardKeepCaret();
     // 題の行の有る無しで、頭の題の欄を出し入れする（変換中は触らない）
     if (!composing) noteTitleDress();
+  }
+
+  /** 前に見たときの、カードの行の数（var で置く：初めの組み立てから呼ばれうる） */
+  var noteCardCount = 0;
+  function noteCardCountNow() {
+    return compose.querySelectorAll("p.nl-card").length;
+  }
+  /**
+   * 書いていてカードの行が増えたら、カーソルが画面の外へ押し出されていないかを見て、出ていれば戻す
+   * （URL を含む何行かを貼ったときなど。カードの高さはいつも同じなので、題名や絵が届いたときは動かない）
+   */
+  function noteCardKeepCaret() {
+    if (composing) return;
+    const count = noteCardCountNow();
+    const grew = count > noteCardCount;
+    noteCardCount = count;
+    if (!grew || !composeOn || document.activeElement !== compose) return;
+    composeInvalidate();
+    const at = composeSelectionNow();
+    if (at) composeNudgeIntoView(at.end);
   }
 
   function noteAfterRepaintRows(rows) {
@@ -1266,6 +1386,64 @@ const SURFACE_BODY = String.raw`
     if (changed && composeOn && !composing) composeRepaintMemos();
   }
 
+  /**
+   * 拡張機能が送るカードの字と絵（core/noteSurface.ts の noteCardFace。［貼り付け後］と同じもの）。
+   * 字はいまの本文のぶんが毎回まるごと、絵は新しく取れたものだけが届く。**外のサイトの字と絵なので、
+   * 形を確かめてから使う**（絵は data: の base64 だけ。url("…") の中を閉じる字が入り込まない）。
+   *
+   * 変換中は DOM に触らず、打ち終えたあとの組み直し（composeRepaintMemos）で着せる
+   */
+  function noteTakeCards(message) {
+    let changed = false;
+    if (message.noteCards && typeof message.noteCards === "object") {
+      const next = {};
+      for (const url of Object.keys(message.noteCards)) {
+        const face = message.noteCards[url];
+        if (!face || typeof face.site !== "string" || typeof face.title !== "string") continue;
+        const kind = face.kind === "x" || face.kind === "youtube" || face.kind === "note" ? face.kind : "other";
+        next[url] = { kind: kind, site: face.site, title: face.title };
+      }
+      changed = JSON.stringify(next) !== JSON.stringify(noteCardFaces);
+      noteCardFaces = next;
+    }
+    if (message.noteCardImages && typeof message.noteCardImages === "object") {
+      for (const url of Object.keys(message.noteCardImages)) {
+        const image = message.noteCardImages[url];
+        if (typeof image !== "string" || !/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/]+=*$/.test(image)) continue;
+        noteCardImages[url] = image;
+        changed = true;
+      }
+    }
+    // 外から届いた本文で増えたカードは、書いて増えたのではない（読んでいる所からカーソルへ飛ばさない）
+    if (!composing) noteCardCount = noteCardCountNow();
+    if (changed && composeOn && !composing) composeRepaintMemos();
+  }
+
+  /** カードの所（行の字より下）を押したか。押した行の入れ物を返す */
+  function noteCardAt(event) {
+    const row = event.target && event.target.closest ? event.target.closest("p.nl-card") : null;
+    if (!row || row.parentNode !== compose) return null;
+    const bottom = row.getBoundingClientRect().bottom - parseFloat(getComputedStyle(row).paddingBottom);
+    return event.clientY >= bottom ? row : null;
+  }
+  /*
+    カードの所を押したら、その行の尻へカーソルを置く（画像の行と同じ）。ブラウザに任せると、押した横の
+    位置に近い URL の途中へ入る。URL は開かない。変換中（押すと確定する）・Shift（範囲を伸ばす）は任せる
+  */
+  compose.addEventListener("mousedown", function (event) {
+    if (event.button !== 0 || event.shiftKey || composing || !composeOn) return;
+    const row = noteCardAt(event);
+    if (row === null) return;
+    event.preventDefault();
+    compose.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(row);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
+
   /* ── 書く面の頭：扉絵の枠と題の欄（設計書6.69「書く面の題と扉絵の場所」） ── */
 
   /*
@@ -1393,6 +1571,7 @@ const SURFACE_BODY = String.raw`
     if (message.type === "noteFormatted") noteTakeFormatted(message);
     if (message.type === "clipboardText") notePlainTake(message);
     if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
+    if (message.type === "update" || message.type === "noteCards") noteTakeCards(message);
     if (message.type === "update") noteTakeHead(message);
     if (message.type === "update" && typeof message.noteKeyPriority === "string") {
       noteTakeKeyPriority(message.noteKeyPriority);

@@ -14,7 +14,7 @@ import {
 } from "./noteMarkdown";
 import type { MemoMarkers } from "./memoMarkers";
 import type { NoteCardInfo } from "./noteCardInfo";
-import { noteCardShape, type NoteCardKind } from "./noteSurface";
+import { NOTE_CARD_MARKS, noteCardFace } from "./noteSurface";
 
 /**
  * 「noteに貼ったときの見た目」を組む（設計書6.69）。
@@ -54,7 +54,7 @@ export { NOTE_UNSUPPORTED } from "./noteMarkdown";
 export interface NotePreviewSurface {
   /** 本文の画像の道 → 画面で読める場所。作品フォルダーの外・見つからないものは undefined */
   imageUri(src: string): string | undefined;
-  /** 取ってある題名と絵（設定で入れたときだけ。無ければ URL の形だけで描く） */
+  /** 取ってある題名と絵（取れるまでと、設定を切ったときは無い。URL の形だけで描く） */
   cardInfo(url: string): NoteCardInfo | undefined;
 }
 
@@ -236,22 +236,6 @@ function renderToc(entries: readonly NoteTocEntry[]): string {
   );
 }
 
-/** カードの絵の所に置く印（絵を取っていないとき） */
-const CARD_MARKS: Record<NoteCardKind, string> = {
-  x: "𝕏",
-  youtube: "▶",
-  note: "n",
-  other: "↗",
-};
-
-/** 取っていないときのカードの題（URL の形から言えることだけ） */
-const CARD_TITLES: Record<NoteCardKind, string> = {
-  x: "X の投稿",
-  youtube: "動画の埋め込み",
-  note: "note の記事",
-  other: "リンクのカード",
-};
-
 /**
  * 埋め込みカード（URL の形で X・YouTube・note の記事・そのほかを分ける）。
  *
@@ -259,19 +243,16 @@ const CARD_TITLES: Record<NoteCardKind, string> = {
  * HTML として読ませると画面に何でも差し込めてしまう。
  */
 function renderCard(url: string, info: NoteCardInfo | undefined): string {
-  const shape = noteCardShape(url);
-  const title = info?.title ?? CARD_TITLES[shape.kind];
+  const face = noteCardFace(url, info);
   const thumb = info?.image
     ? `<img class="note-card-img" src="${escapeHtml(info.image)}" alt="">`
-    : `<span class="note-card-mark">${escapeHtml(CARD_MARKS[shape.kind])}</span>`;
-  const site =
-    shape.kind === "x" && shape.handle ? `@${shape.handle} ・ ${shape.site}` : shape.site;
+    : `<span class="note-card-mark">${escapeHtml(NOTE_CARD_MARKS[face.kind])}</span>`;
   return (
-    `<div class="note-card note-card-${shape.kind}">` +
+    `<div class="note-card note-card-${face.kind}">` +
     `<div class="note-card-thumb">${thumb}</div>` +
     '<div class="note-card-meta">' +
-    `<div class="note-card-site">${escapeHtml(site)}</div>` +
-    `<div class="note-card-title">${escapeHtml(title)}</div>` +
+    `<div class="note-card-site">${escapeHtml(face.site)}</div>` +
+    `<div class="note-card-title">${escapeHtml(face.title)}</div>` +
     `<div class="note-card-url">${escapeHtml(url)}</div>` +
     "</div></div>" +
     `<span class="note-tip">${escapeHtml(NOTE_SURFACE_TIPS.card)}</span>`
