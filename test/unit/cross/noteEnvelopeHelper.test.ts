@@ -17,6 +17,8 @@ import { toNoteMarkdown } from "../../../src/core/noteMarkdown";
  * - 読み口：`parseEnvelope` が `ok: true` で受け取り、html・images がそのまま残る
  * - 組み直し：`sanitizeToSegments` に通して、html の切れ端と画像の位置をつなぎ直すと元と1字も違わない
  *   （＝こちらのタグと属性は、ヘルパーが残すものだけ）。落とした画像が0
+ * - 段落のまとめ方：段落だけの本文では、ヘルパーが字だけの本文から作る HTML（`plainToHtml`）と
+ *   こちらの html が1字も違わない（続く行は <br>、空行で段落。作者の決定 2026-12-20）
  *
  * **ヘルパーのリポジトリは読むだけ**。見つからない環境（CI など）ではこの組だけ飛ばす。場所は環境変数
  * `NOVELAI_POST_HELPER_DIR`、無ければ親フォルダーをたどって `novel-post-helper` を探す
@@ -45,6 +47,7 @@ interface HelperEnvelopeApi {
 }
 type Segment = { kind: "html"; html: string } | { kind: "image"; ref: string };
 interface HelperRichTextApi {
+  plainToHtml(body: string): string;
   sanitizeToSegments(html: string): { segments: Segment[]; droppedImages: number };
 }
 
@@ -64,12 +67,17 @@ const ARTICLE = [
   "[目次]",
   "## 春の{雪|ゆき}",
   "地の文に**太字**と[リンク](https://example.com/a?b=1&c=2)。<b>は字のまま。",
+  "同じ段落の2行目",
+  "",
+  "",
+  "空の段落のあと",
   "// 作者のメモ",
   "![猫の写真](絵/cat.png)",
   "> 引用の1行目",
   ">",
   "> 引用の2行目",
   "- 一",
+  "  項目の中の改行",
   "- 二",
   "1. いち",
   "---",
@@ -126,6 +134,17 @@ describe.skipIf(!helper)("投稿ヘルパーの本物の読み口に読ませる
     expect(segments.filter((segment) => segment.kind === "image")).toEqual([
       { kind: "image", ref: "1" },
     ]);
+  });
+
+  test("段落だけの本文では、ヘルパーが字だけから作る HTML と1字も違わない", () => {
+    for (const text of [
+      "いち\nに\n\nさん\nよん",
+      "前\n\n\n\n後\n次",
+      "\n\n頭の空\n　\n全角の空白だけの行のあと\n\n",
+      "　字下げした段落\n「台詞 & <字>」\n\n\n　次の段落",
+    ]) {
+      expect(buildNoteHtml(text).html, text).toBe(helper!.richText.plainToHtml(toNoteMarkdown(text).body));
+    }
   });
 
   test("カクヨム・アルファポリスの封筒も今までどおり受け取る", () => {

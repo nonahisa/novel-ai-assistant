@@ -82,6 +82,8 @@ export const NOTE_SURFACE_CSS = [
   "#notepv .note-figure { margin: 1em 0 1.4em; }",
   "#notepv .note-img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }",
   "#notepv .note-figure figcaption { text-align: center; font-size: 0.85em; color: #888888; margin-top: 0.4em; }",
+  // 引用の中の段落は、引用の字下げの分だけ注意の印を外へ出す（引用の線に重ねない）
+  "#notepv .note-quote p .note-warn { left: -2.6em; }",
   "#notepv .note-tip {",
   "  display: block;",
   "  width: fit-content;",

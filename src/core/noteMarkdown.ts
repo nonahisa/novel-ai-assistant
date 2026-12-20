@@ -595,6 +595,60 @@ function listAt(
   return { block: { kind: "list", ordered, items, nested, raw }, next: at };
 }
 
+/** note に貼った形の並びの1つ。paragraph は1つの段落（行の並び。空なら空の段落） */
+export type NotePiece =
+  | { kind: "paragraph"; lines: string[] }
+  | { kind: "block"; block: Exclude<NoteBlock, { kind: "text" | "empty" }>; index: number };
+
+/**
+ * 行を、本物の note と同じ段落へまとめる（作者の決定 2026-12-20。設計書6.69「改行の形」）。
+ *
+ * 続く行は1つの段落（中の改行は `<br>` になる）、空行1つで段落が分かれる。空行が2つ以上続いたら、
+ * 2つ目から1つにつき空の段落を1つ置く（作者が空けた間を残す）
+ */
+export function noteParagraphsOf(lines: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let open: string[] | undefined;
+  let blanks = 0;
+  for (const line of lines) {
+    if (!line.trim()) {
+      open = undefined;
+      blanks += 1;
+      if (blanks > 1) out.push([]);
+      continue;
+    }
+    blanks = 0;
+    if (open) open.push(line);
+    else out.push((open = [line]));
+  }
+  return out;
+}
+
+/**
+ * かたまりの並びを、note に貼った形の並びへ。続くふつうの行と空行だけを段落へまとめ、ほかの
+ * かたまり（見出し・画像・区切り線・箇条書き・引用・コード・表・URL だけの行・目次の目印）は
+ * 段落を切る。**ヘルパーへ渡す html（noteEnvelope.ts）と［貼り付け後］（notePreview.ts）が同じ
+ * ものを使う**——写しを持つと、見せた形と貼った形が食い違う
+ */
+export function notePiecesOf(blocks: readonly NoteBlock[]): NotePiece[] {
+  const out: NotePiece[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    out.push(...noteParagraphsOf(run).map((lines) => ({ kind: "paragraph" as const, lines })));
+    run = [];
+  };
+  blocks.forEach((block, index) => {
+    if (block.kind === "text") run.push(block.text);
+    else if (block.kind === "empty") run.push("");
+    else {
+      flush();
+      out.push({ kind: "block", block, index });
+    }
+  });
+  flush();
+  return out;
+}
+
 /** 項目の行から、尻の中身の無い続きを落としたもの（項目そのものの1行目は残す） */
 export function noteItemLines(item: readonly string[]): string[] {
   let end = item.length;

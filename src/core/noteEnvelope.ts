@@ -6,9 +6,10 @@ import {
   imageLabel,
   noteHeadingLevel,
   noteItemLines,
+  noteParagraphsOf,
+  notePiecesOf,
   parseNoteBlocks,
   titleBlockIndex,
-  type NoteBlock,
 } from "./noteMarkdown";
 import {
   POSTING_ENVELOPE_IMAGE_LIMITS,
@@ -37,7 +38,7 @@ import type { MemoMarkers } from "./sceneMemo";
  *
  * ## タグはヘルパーが残すものだけ
  *
- * h2・h3・p・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
+ * h2・h3・p・br・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
  * `<img data-ref>`（ヘルパーの `common/richText.js` の `KEEP`）。属性は a の href と img の
  * data-ref だけ。**img は段落の外に置く**——段落の中に置くと、ヘルパーが段落を閉じて
  * 開き直し、空の殻が残る。
@@ -290,15 +291,18 @@ export function buildNoteHtml(
   /** かたまりごとの HTML。前後の空の段落を落とすため、空かどうかも持つ */
   const parts: Array<{ html: string; empty: boolean }> = [];
   const push = (html: string, empty = false) => parts.push({ html, empty });
+  /** 1つの段落。続く行は <br> でつなぐ（行が無ければ空の段落） */
+  const paragraph = (lines: readonly string[]) => `<p>${lines.map(inline).join("<br>")}</p>`;
 
-  blocks.forEach((block: NoteBlock, index) => {
+  notePiecesOf(blocks).forEach((piece) => {
+    if (piece.kind === "paragraph") {
+      push(paragraph(piece.lines), piece.lines.length === 0);
+      return;
+    }
+    const { block, index } = piece;
     switch (block.kind) {
       case "toc":
         // 目次の目印の行は落とす（字のコピーと同じ。note の目次は［＋］→［目次］で入れる）
-        return;
-      case "empty":
-        // note の編集欄で Enter を押して空けた行と同じ形（ヘルパーの plainToHtml と同じ）
-        push("<p></p>", true);
         return;
       case "heading": {
         // 先頭の `# 題名` は本文から外す（字のコピーと同じ決まり。題名は題の欄へ）
@@ -311,12 +315,8 @@ export function buildNoteHtml(
         push("<hr>");
         return;
       case "quote":
-        // 引用の中の空行は全角空白の行にする（字のコピーと同じ。そこで引用が切れないように）
-        push(
-          "<blockquote>" +
-            block.lines.map((line) => `<p>${line.trim() ? inline(line) : "　"}</p>`).join("") +
-            "</blockquote>"
-        );
+        // 引用の中も、本文と同じまとめ方（続く行は1つの段落、空行で段落が分かれる）
+        push(`<blockquote>${noteParagraphsOf(block.lines).map(paragraph).join("") || "<p></p>"}</blockquote>`);
         return;
       case "list": {
         const tag = block.ordered ? "ol" : "ul";
@@ -352,9 +352,6 @@ export function buildNoteHtml(
       case "table":
         // 表は note に貼れないので、字のコピーと同じく行を字のまま残す
         block.raw.forEach((line) => push(`<p>${inline(line)}</p>`));
-        return;
-      case "text":
-        push(`<p>${inline(block.text)}</p>`);
         return;
     }
   });

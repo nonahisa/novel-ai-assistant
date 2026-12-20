@@ -70,7 +70,7 @@ describe("書式つきの本文（html）", () => {
       "<h2>大見出し</h2>" +
         "<h3>小見出し</h3>" +
         '<p>地の文に<strong>太字</strong>と<a href="https://example.com/a?b=1&amp;c=2">リンク</a>。</p>' +
-        "<blockquote><p>引用1</p><p>　</p><p>引用2</p></blockquote>" +
+        "<blockquote><p>引用1</p><p>引用2</p></blockquote>" +
         "<ul><li>一</li><li>二</li></ul>" +
         "<ol><li>いち</li></ol>" +
         "<hr>" +
@@ -93,9 +93,51 @@ describe("書式つきの本文（html）", () => {
     expect(toNoteMarkdown(text).body).toBe("本文の1行目");
   });
 
-  test("空行は空の段落、URL だけの行は字だけの段落", () => {
+  /**
+   * 本物の note の編集欄でコピーした中身（作者の決定 2026-12-20。設計書6.69「改行の形」）：
+   * <p>いち<br>に</p><p>さん<br>よん<br></p><ul><li><p>ご<br>ろく</p></li><li><p></p></li></ul>
+   * 段落の尻の br と、li の中の p は組まない（見え方は同じ）
+   */
+  test("続く行は1つの段落の中の <br>、空行1つで段落が分かれ、項目の続きは <li> の中の <br>", () => {
+    expect(buildNoteHtml("いち\nに\n\nさん\nよん\n\n- ご\n  ろく\n- ").html).toBe(
+      "<p>いち<br>に</p><p>さん<br>よん</p><ul><li>ご<br>ろく</li><li></li></ul>"
+    );
+  });
+
+  test("空行が2つ以上続いたら、2つ目から1つにつき空の段落を1つ。前後の空は落とす", () => {
+    expect(buildNoteHtml("前\n\n後").html).toBe("<p>前</p><p>後</p>");
+    expect(buildNoteHtml("前\n\n\n後").html).toBe("<p>前</p><p></p><p>後</p>");
+    expect(buildNoteHtml("\n\n\n前\n\n　\n\n後\n\n\n").html).toBe("<p>前</p><p></p><p></p><p>後</p>");
+  });
+
+  test("見出し・区切り線・箇条書き・引用・コード・画像・目次・URL・表の行は段落を切る", () => {
+    const { html } = buildNoteHtml(
+      "前\n## 見\n中\n---\n中\n- 項\n中\n> 引\n中\n![猫](a.png)\n中\n[目次]\n中\nhttps://example.com/x\n後\n| 表 |\n| 行 |\n尾"
+    );
+    expect(html).toBe(
+      "<p>前</p><h2>見</h2><p>中</p><hr><p>中</p><ul><li>項</li></ul><p>中</p><blockquote><p>引</p></blockquote>" +
+        "<p>中</p><p>【画像：猫（a.png）】</p><p>中</p><p>中</p><p>https://example.com/x</p><p>後</p>" +
+        "<p>| 表 |</p><p>| 行 |</p><p>尾</p>"
+    );
+  });
+
+  test("引用の中も同じまとめ方。メモの行は段落を切らない", () => {
+    expect(buildNoteHtml("> 一\n> 二\n>\n> 三").html).toBe(
+      "<blockquote><p>一<br>二</p><p>三</p></blockquote>"
+    );
+    expect(buildNoteHtml("> ").html).toBe("<blockquote><p></p></blockquote>");
+    expect(buildNoteHtml("一\n// メモ\n二").html).toBe("<p>一<br>二</p>");
+  });
+
+  test("項目の続き：尻の中身の無い続きは落とし、途中の空は残す。入れ子の知らせは出さない", () => {
+    const { html, notices } = buildNoteHtml("1. 番\n  **太**\n  \n  三\n  \n  \n2. 次");
+    expect(html).toBe("<ol><li>番<br><strong>太</strong><br><br>三</li><li>次</li></ol>");
+    expect(notices).toEqual([]);
+  });
+
+  test("URL だけの行は字だけの段落", () => {
     const { html } = buildNoteHtml(["前", "", "https://example.com/x", "後"].join("\n"));
-    expect(html).toBe("<p>前</p><p></p><p>https://example.com/x</p><p>後</p>");
+    expect(html).toBe("<p>前</p><p>https://example.com/x</p><p>後</p>");
   });
 
   test("字の中の < > & \" は逃がす（作者の字をタグとして読ませない）", () => {
