@@ -118,7 +118,7 @@ export function keyLabel(vscodeKey: string, os: KeyOs): string {
  */
 const KEY_TOKEN_SOURCE =
   "(?<![A-Za-z])((?:(?:Ctrl|Shift|Alt|Cmd)\\+)+)" +
-  "(マウスホイール|ホイール|文字|…|Enter|Esc|Delete|Home|End|Tab|Space|F(?:1[0-9]|2[0-4]|[1-9])(?![0-9])|[A-Z0-9](?![A-Za-z0-9])|[↑↓←→＋－＝/\\\\,.;=\\-])";
+  "(マウスホイール|ホイール|文字|…|Enter|Esc|Delete|Home|End|Tab|Space|F(?:1[0-9]|2[0-4]|[1-9])(?![0-9])|[A-Z0-9](?![A-Za-z0-9])|[↑↓←→＋－＝/\\\\¥,.;=\\-])";
 
 /** 修飾とキーのあいだに「+」を残す、言葉のキー（「⌘ホイール」は読みにくいので「⌘+ホイール」） */
 const WORD_KEY_SOURCE = "^(マウスホイール|ホイール|文字)$";

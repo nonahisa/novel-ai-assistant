@@ -206,9 +206,36 @@ describe("貼ったときの形と、見た目を揃える", () => {
     expect(html).toContain(NOTE_UNSUPPORTED.inlineUrl);
   });
 
-  it("引用の中の空行は、全角スペースの行として見せる（貼るときと同じ）", () => {
+  /** 本物の note と同じ形（作者の決定 2026-12-20。設計書6.69「改行の形」） */
+  it("続く行は1つの段落の中の改行、空行1つで段落が分かれ、2つ目の空行から空の段落", () => {
+    expect(renderNotePreview("いち\nに\n\nさん\nよん")).toBe(
+      '<p class="note-p">いち<br>に</p><p class="note-p">さん<br>よん</p>'
+    );
+    expect(renderNotePreview("前\n\n\n\n後")).toBe(
+      '<p class="note-p">前</p><p class="note-empty"></p><p class="note-empty"></p><p class="note-p">後</p>'
+    );
+    // 見出しなどは、空行が無くても段落を切る
+    expect(renderNotePreview("前\n## 見出し\n後")).toBe(
+      '<p class="note-p">前</p><h2 class="note-h1">見出し</h2><p class="note-p">後</p>'
+    );
+  });
+
+  it("項目の続きは項目の中の改行。尻の中身の無い続きは出さない", () => {
+    expect(renderNotePreview("- ご\n  ろく\n  ")).toBe(
+      '<ul class="note-list"><li class="note-item">ご<br>ろく</li></ul>'
+    );
+  });
+
+  it("注意の印は、段落の頭ではなくその行の頭に置く", () => {
+    const html = renderNotePreview("ふつうの行\n{{ここ}}が大事\n次の行");
+    expect(html).toMatch(/^<p class="note-p note-flagged">ふつうの行<br><span class="note-warn"[^>]*>※<\/span>ここが大事<br>次の行<\/p>$/);
+  });
+
+  it("引用の中の空行では、段落が分かれる。字のコピーは全角スペースの行のまま", () => {
     const source = "> 一行目\n>\n> 三行目";
-    expect(renderNotePreview(source)).toContain("一行目<br>　<br>三行目");
+    expect(renderNotePreview(source)).toBe(
+      '<blockquote class="note-quote"><p class="note-p">一行目</p>三行目</blockquote>'
+    );
     expect(toNoteMarkdown(source).body).toBe("> 一行目\n> 　\n> 三行目");
   });
 

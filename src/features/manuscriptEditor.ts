@@ -43,11 +43,17 @@ import {
 } from "./noteCoverHost";
 import { noteCoverTitle } from "../core/noteCover";
 import { noteTitleSlotOf } from "../core/noteTitle";
-import { createNoteCardInfoSource } from "./noteCardFetch";
+import { NOTE_CARD_FETCH_SETTING } from "./noteCardFetch";
+import { NoteCardHost } from "./noteCardHost";
 import { parseNoteBlocks } from "../core/noteMarkdown";
+import {
+  NOTE_KEY_PRIORITY_KEY,
+  NOTE_KEY_PRIORITY_SETTING,
+  readNoteKeyPriority,
+  type NoteKeyPriority,
+} from "../core/noteKeys";
 import { resolveNoteImagePath } from "../core/noteSurface";
 import type { NotePreviewSurface } from "../core/notePreview";
-import type { NoteCardInfoSource } from "../core/noteCardInfo";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
   COMPOSITION_LINE_KEY,
@@ -2684,12 +2690,32 @@ export class ManuscriptEditorProvider
       }
     );
     /*
-      **カードの題名と絵の覚え**（note の面だけ。設定で入れたときだけ問い合わせる。
-      core/noteCardInfo.ts）。画面を閉じれば一緒に消える
+      **カードの題名と絵の覚え**（note の面だけ。設定を切った人の画面では問い合わせない。
+      noteCardHost.ts）。書く面も［貼り付け後］もこの1つを読み、画面を閉じれば一緒に消える
     */
     const noteCards = noteSurface
-      ? createNoteCardInfoSource((text) => void this.logForDocument(document, text))
+      ? new NoteCardHost({
+          text: () => toLf(document.getText()),
+          markers: () => memoMarkersOf(document),
+          visible: () => panel.visible,
+          log: (text) => void this.logForDocument(document, text),
+          onInfo: () => sendCards(),
+        })
       : undefined;
+    /**
+     * 題名か絵が取れた。**書く面へは本文を添えずにカードだけを送る**（打っている最中に本文の便を
+     * 増やさない）。［貼り付け後］は組み直したものが要るので、開いているときだけ今までどおり送り直す
+     */
+    const sendCards = (): void => {
+      if (!noteCards) return;
+      if (notePreviewWanted) {
+        void send().catch(() => undefined);
+        return;
+      }
+      void Promise.resolve(
+        panel.webview.postMessage({ type: "noteCards", ...noteCards.message(toLf(document.getText())) })
+      ).catch(() => undefined);
+    };
     /*
       **下段の目安を測る種類は、あとから読み直せるように別に持つ**
       （2026-09-25）。組み方（上の `kind`）は画面を組み立てた時点で決まり、
@@ -2788,11 +2814,7 @@ export class ManuscriptEditorProvider
     );
 
     // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
-    const noteSurfaceExtras = () =>
-      noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards, () => {
-        // 取りに行く間に画面を閉じていれば送れない。そのときは何もしない
-        if (notePreviewWanted) void send().catch(() => undefined);
-      });
+    const noteSurfaceExtras = () => noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards);
 
     const send = async (): Promise<void> => {
       const found = await this.deps.highlighter.indexFor(
@@ -2847,10 +2869,14 @@ export class ManuscriptEditorProvider
         noteLike,
         // 書く面の画像の行の画像（note の面だけ。在り処 → 画面の場所）
         ...(noteImages ? { noteImages } : {}),
+        // URL だけの行のカードの字と、まだ送っていない絵（note の面だけ。設計書6.69「書く面のカード」）
+        ...(noteCards ? noteCards.message(text) : {}),
         // 書く面の扉絵の枠と題の欄（note の面だけ。題の欄の手がかりは本文から決まる。設計書6.69）
         ...(coverUri !== undefined
           ? { noteCover: coverUri, noteTitle: noteTitleSlotOf(text, fromUri(document.uri)) }
           : {}),
+        // 書式のキーを受けるか（note の面だけ。設定「キーの優先」。設計書6.69「書式のキー」）
+        ...(noteSurface ? { noteKeyPriority: noteKeyPriorityNow() } : {}),
         // 編集者モードか（右クリックに「直しを提案する」を出す。設計書5.6.1.1）。
         // モードは途中で切り替わるので、便のたびに添える
         editorMode: isEditorMode(),
@@ -2863,7 +2889,7 @@ export class ManuscriptEditorProvider
               notePreview: renderNotePreview(
                 text,
                 memoMarkersOf(document),
-                noteExtras?.surface(text)
+                noteExtras?.surface()
               ),
             }
           : {}),
@@ -2926,6 +2952,8 @@ export class ManuscriptEditorProvider
       initialAppearance = undefined;
       carriedRescue = undefined;
       undoCaret = undefined;
+      // 本文が変わった・画面が見えた・設定が変わったときは、必ずここを通る（カードの問い合わせの間合い）
+      noteCards?.look();
       await this.sendCount(panel, text, document, measureKind);
     };
 
@@ -3158,6 +3186,8 @@ export class ManuscriptEditorProvider
     /** 校閲中の帯の見張り（画面の ready で張る。閉じたら外す。設計書6.25.12） */
     let reviewLockWatch: { dispose(): void } | undefined;
     subscriptions.push(new vscode.Disposable(() => reviewLockWatch?.dispose()));
+    // 閉じたら、待っていたカードの問い合わせも始めない
+    if (noteCards) subscriptions.push(noteCards);
 
     /**
      * 文書が変わるたびに送り直すが、**まとめてから送る**。
@@ -3284,7 +3314,9 @@ export class ManuscriptEditorProvider
         if (
           !event.affectsConfiguration("novelai.manuscriptEditor") &&
           !event.affectsConfiguration("novelai.mode") &&
-          !event.affectsConfiguration(COMPOSITION_LINE_SETTING)
+          !event.affectsConfiguration(COMPOSITION_LINE_SETTING) &&
+          !(noteSurface && event.affectsConfiguration(NOTE_KEY_PRIORITY_SETTING)) &&
+          !(noteSurface && event.affectsConfiguration(`novelai.${NOTE_CARD_FETCH_SETTING}`))
         ) {
           return;
         }
@@ -3663,6 +3695,8 @@ export class ManuscriptEditorProvider
               );
             }
           }
+          // 読み込み直した画面には、前に送ったカードの絵が残っていない
+          noteCards?.forgetSent();
           await send();
           webviewReady = true;
           // 右クリックの AI の項目の状態（設計書6.120）。変わったときは見張りが送り直す
@@ -6159,6 +6193,11 @@ function readAppearance(): {
   };
 }
 
+/** 設定「キーの優先」のいまの値（`core/noteKeys.ts`） */
+function noteKeyPriorityNow(): NoteKeyPriority {
+  return readNoteKeyPriority(vscode.workspace.getConfiguration("novelai").get<unknown>(NOTE_KEY_PRIORITY_KEY));
+}
+
 /** 書く面の画像の在り処を確かめた答え（uri が無ければ、確かめた時点では無かった） */
 export interface NoteImageSeen {
   uri?: string;
@@ -6322,16 +6361,15 @@ async function answerNoteCover(
  *
  * - 画像：本文の `![説明](道)` のうち、作品フォルダーの中に**在る**画像だけを画面の場所へ
  *   （`resolveNoteImagePath`。外・http・見つからないものは今までどおりの枠）
- * - カード：見えている URL を渡し、設定で入れたときだけ題名と絵を取りに行く。
- *   取れたら `onCardInfo` で組み直す
+ * - カード：取れている題名と絵を渡すだけ。**ここからは問い合わせない**（いつ問い合わせるかは
+ *   noteCardHost.ts が1か所で決める。ここで頼むと、打っている途中の URL の抜け道になる）
  */
 async function noteSurfaceExtrasFor(
   document: vscode.TextDocument,
   panel: vscode.WebviewPanel,
   workFolder: string | undefined,
-  cards: NoteCardInfoSource | undefined,
-  onCardInfo: () => void
-): Promise<{ surface(text: string): NotePreviewSurface }> {
+  cards: NoteCardHost | undefined
+): Promise<{ surface(): NotePreviewSurface }> {
   const documentPath = fromUri(document.uri);
   const shown = new Map<string, string>();
   const sources = new Set<string>();
@@ -6350,16 +6388,10 @@ async function noteSurfaceExtrasFor(
     }
   }
   return {
-    surface: (text) => {
-      const urls = parseNoteBlocks(text, memoMarkersOf(document)).flatMap((block) =>
-        block.kind === "embed" ? [block.url] : []
-      );
-      cards?.want(urls, onCardInfo);
-      return {
-        imageUri: (src) => shown.get(src),
-        cardInfo: (url) => cards?.known(url),
-      };
-    },
+    surface: () => ({
+      imageUri: (src) => shown.get(src),
+      cardInfo: (url) => cards?.known(url),
+    }),
   };
 }
 

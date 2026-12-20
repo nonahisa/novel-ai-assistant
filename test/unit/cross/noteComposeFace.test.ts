@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
+import { noteHtmlToMarkdown } from "../../../src/core/noteHtmlToMarkdown";
 import { noteLineRules } from "../../../src/core/noteLines";
+import { noteCardFace, type NoteCardFace } from "../../../src/core/noteSurface";
 
 /**
  * 原稿（note）の面の、書く面の見たまま（設計書6.69「書く面の見たまま編集」）。
@@ -105,11 +107,21 @@ interface Api {
   noteRefreshRows(root: FakeNode, rows: FakeNode[], notation: string, doc: unknown, mode?: Mode): string;
   setNoteImages(map: Record<string, string>): void;
   setNoteTitle(from: number, hint: string): void;
+  /** 画面の受け口（noteTakeCards）へ、拡張機能からの便を渡す */
+  takeCards(message: unknown): void;
 }
+
+/** 便の受け口は compose の印の外にあるので、配られる台本からその関数だけを切り出す */
+const takeFrom = code.indexOf("  function noteTakeCards(message) {");
+const takeSource = code.slice(takeFrom, code.indexOf("\n  }\n", takeFrom) + 4);
 
 const api = new Function(
   source +
-    "\nreturn { composeBuildFragment, composeDomToNotation, composeAtoms, composeOffsetToPoint," +
+    // 受け口が使う、画面の側の名前（書く面が開いていない扱いにして、控えだけを更新させる）
+    "\nconst composing = false, composeOn = false, noteCardCountNow = function () { return 0; };" +
+    "\nlet noteCardCount = 0;\n" +
+    takeSource +
+    "\nreturn { takeCards: noteTakeCards, composeBuildFragment, composeDomToNotation, composeAtoms, composeOffsetToPoint," +
     " composePointToOffset, composePlainMismatch, composeNormalizeNewlines, noteFixPoint, noteRefreshRows," +
     " setNoteImages: function (m) { noteImageUris = m; }," +
     " setNoteTitle: function (f, h) { noteTitleFrom = f; noteTitleHint = h; } };"
@@ -137,6 +149,8 @@ const SAMPLES: string[] = [
   "- 箇条書き\n- 二つ目",
   "* 星の箇条書き",
   "1. 一つ目\n2. 二つ目",
+  "- ご\n  ろく\n- ",
+  "1. 番\n   **続き**と{漢字|かんじ}\n  \n後",
   "12) 十二",
   "前**太字**後",
   "前~~取り消し~~後",
@@ -170,6 +184,17 @@ const SAMPLES: string[] = [
 ];
 
 describe("記法→DOM→記法 が元と1字も違わない", () => {
+  // 合わない本文を当てると、書く面を閉じて「書く」面へ戻ってしまう（composeBuildChecked）。nbsp などを残さない
+  it("書式つきの貼り付けで直した字も、組んで戻すと同じ", () => {
+    const html =
+      "<p>一&nbsp;&nbsp;二&#13;&#1;\u2028三<br>&nbsp;<b>太&nbsp;</b><ruby>漢&nbsp;<rt>かん</rt></ruby></p><p>&nbsp;</p>" +
+      '<ul><li>あ<br>&nbsp;い</li></ul><pre>a&nbsp;b\tc</pre><p><a href="https://a.example/&nbsp;x">リ&nbsp;ンク</a></p>';
+    const text = noteHtmlToMarkdown(html).text;
+    expect(text).toContain("**太**");
+    expect(api.composeDomToNotation(build(text))).toBe(text);
+    expect(text).not.toMatch(/[\u00a0\r]/);
+  });
+
   it.each(SAMPLES)("%j", (sample) => {
     for (const mode of ["curly", "site"] as const) {
       const root = build(sample, mode);
@@ -225,6 +250,16 @@ describe("組み上がりの形", () => {
     const row = build("**{漢字|かんじ}**").childNodes[0];
     expect(row.childNodes.map(classOf)).toEqual(["nmk", "nb", "nmk"]);
     expect(row.childNodes[1].childNodes[0].nodeName).toBe("RUBY");
+  });
+
+  it("項目の続き：頭の空白は書いてある数のまま隠し、行の印は nl-cont（「・」の無い行）", () => {
+    const [, row, empty] = build("- ご\n   ろく\n  ").childNodes;
+    expect(classOf(row)).toContain("nl-cont");
+    expect(classOf(row)).not.toContain("nl-bullet");
+    expect(classOf(row.childNodes[0])).toBe("nmk nmk-head");
+    expect(row.childNodes[0].childNodes[0].nodeValue).toBe("   ");
+    // 中身の無い続きは、カーソルの置き場所に詰め物の br
+    expect(empty.childNodes.map((kid) => kid.nodeName)).toEqual(["SPAN", "BR"]);
   });
 
   it("見える中身の無い行は、最後に詰め物の br", () => {
@@ -369,6 +404,36 @@ describe("カーソル（記法の位置 ↔ DOM の位置）", () => {
     const atHead = { node: open.childNodes[0], offset: 0 };
     api.noteFixPoint(root, atHead);
     expect(atHead).toEqual({ node: row, offset: 1 });
+  });
+
+  /**
+   * 行の尻の太字の、閉じの記号の手前。P の中の位置（記号の手前）に置くと、Chromium は変換の途中の字を
+   * 見失い、途中の字が原稿に残ったまま確定の字も入った（「か」→「書く」で「太字か書く」。画面を出さない
+   * Edge で、行のどの位置でも変換が1つだけ入るかを総当たりして見つけた。2026-12-20）
+   */
+  it("行の尻の閉じの記号の手前は、見えている字の節点の尻へ置く（変換の途中の字が残らないように）", () => {
+    const at = (value: string, offset: number) => {
+      const root = build(value);
+      const atoms = api.composeAtoms(root);
+      const point = api.composeOffsetToPoint(atoms, offset);
+      if (point === null) throw new Error("置けない");
+      api.noteFixPoint(root, point);
+      return { point, offset: api.composePointToOffset(atoms, point.node, point.offset) };
+    };
+    const bold = at("**太字**", 4);
+    expect(bold.point.node.nodeValue).toBe("太字");
+    expect(bold.point.offset).toBe(2);
+    expect(bold.offset).toBe(4);
+    // 入れ子：内側の記号の手前・記号と記号のあいだ（見た目は同じ所）とも
+    expect(at("**~~字~~**", 5).point.node.nodeValue).toBe("字");
+    expect(at("**~~字~~**", 7).point.node.nodeValue).toBe("字");
+    // 中身がルビで終わるときは、太字の入れ物の尻
+    const ruby = at("**{漢字|かんじ}**", 10);
+    expect(classOf(ruby.point.node)).toBe("nb");
+    expect(ruby.offset).toBe(10);
+    // 後ろに見える字がある・記号のいちばん後ろなら、今までどおり
+    expect(at("**太字**後", 4).point.node.nodeName).toBe("P");
+    expect(at("**太字**", 6)).toMatchObject({ offset: 6 });
   });
 
   it("見えている所のカーソルは動かさない", () => {
@@ -537,6 +602,121 @@ describe("題の行（設計書6.69「書く面の題と扉絵の場所」）", 
     } finally {
       reset();
     }
+  });
+});
+
+describe("URL だけの行のカード（設計書6.69「書く面のカード」）", () => {
+  const NOTE = "https://note.com/author/n/n123";
+  const OTHER = "https://a.example/x";
+  const PNG = "data:image/png;base64,iVBORw0KGgo=";
+
+  function send(faces: Record<string, NoteCardFace>, images?: Record<string, unknown>): void {
+    api.takeCards({ noteCards: faces, ...(images ? { noteCardImages: images } : {}) });
+  }
+  function attr(node: FakeNode, name: string): string | null {
+    return node.getAttribute?.("data-nl-card" + name) ?? null;
+  }
+  function refresh(root: FakeNode, value: string): void {
+    expect(api.noteRefreshRows(root, root.childNodes, value, fakeDoc, "curly")).toBe("same");
+  }
+
+  it("字は URL のまま見え、節は増えない。サイトの名前と題名は属性、絵は CSSOM の変数", () => {
+    const value = `前の行\n${NOTE}\n後の行`;
+    send({ [NOTE]: noteCardFace(NOTE, { title: "雨の日" }) }, { [NOTE]: PNG });
+    const root = build(value);
+    const [before, card, after] = root.childNodes;
+    expect(classOf(card)).toBe("line nl-card");
+    expect(JSON.stringify(card.childNodes.map((node) => node.nodeValue))).toBe(JSON.stringify([NOTE]));
+    expect([attr(card, "-kind"), attr(card, "-site"), attr(card, "-title")]).toEqual(["note", "note", "雨の日"]);
+    expect(card.style?.props["--nl-card-img"]).toBe(`url("${PNG}")`);
+    for (const row of [before, after]) {
+      expect(classOf(row)).toBe("line");
+      expect(attr(row, "")).toBeNull();
+    }
+    expect(api.composeDomToNotation(root)).toBe(value);
+  });
+
+  it("字がまだ届いていなくても枠は出る（届いても高さが動かない）。届いたら行を作り直さずに着せる", () => {
+    send({});
+    const root = build(OTHER);
+    const card = root.childNodes[0];
+    expect(classOf(card)).toBe("line nl-card");
+    expect([attr(card, "-kind"), attr(card, "-site"), attr(card, "-title")]).toEqual(["other", "", ""]);
+    send({ [OTHER]: noteCardFace(OTHER, undefined) });
+    refresh(root, OTHER);
+    expect(root.childNodes[0]).toBe(card);
+    expect([attr(card, "-site"), attr(card, "-title")]).toEqual(["a.example", "リンクのカード"]);
+    send({ [OTHER]: noteCardFace(OTHER, { title: "題" }) });
+    refresh(root, OTHER);
+    expect(attr(card, "-title")).toBe("題");
+  });
+
+  it("題名の引用符・円記号・改行・とても長い字は、属性にそのまま入る（CSS の字としては組み立てない）", () => {
+    const title = 'a"b\\c\nd</style><script>' + "長".repeat(5000);
+    send({ [OTHER]: noteCardFace(OTHER, { title }) });
+    const card = build(OTHER).childNodes[0];
+    expect(attr(card, "-title")).toBe(title);
+    expect(JSON.stringify(card.style?.props)).toBe("{}");
+  });
+
+  it("絵は data: の base64 だけ。url() を閉じる字・改行・外の場所は使わない。種類の分からないカードはそのほか", () => {
+    const bad = [
+      'data:image/png;base64,AAAA"); background: red; --x: url("',
+      "data:image/png;base64,AA\nAA",
+      "data:image/png;base64,AA\\22",
+      "data:text/html;base64,AAAA",
+      "data:image/svg+xml,<svg/>",
+      "https://a.example/x.png",
+      "javascript:alert(1)",
+      7,
+      null,
+    ];
+    for (const [i, image] of bad.entries()) {
+      const url = `https://bad.example/${i}`;
+      api.takeCards({ noteCards: { [url]: { kind: "constructor", site: "s", title: "t" } }, noteCardImages: { [url]: image } });
+      const card = build(url).childNodes[0];
+      expect(card.style?.props, String(image)).toEqual({});
+      expect(attr(card, "-kind")).toBe("other");
+    }
+    // 形の違う便は無視する
+    api.takeCards({ noteCards: { [OTHER]: { kind: "x", site: 1, title: "t" }, [NOTE]: null }, noteCardImages: "x" });
+    expect(attr(build(OTHER).childNodes[0], "-site")).toBe("");
+  });
+
+  it("Enter で写された印と絵は、カードでない行から外れる", () => {
+    const value = `${NOTE}\n続き`;
+    send({ [NOTE]: noteCardFace(NOTE, { title: "題" }) }, { [NOTE]: PNG });
+    const root = build(value);
+    const [card, next] = root.childNodes;
+    // Chromium は行を割るとき、class・属性・style をそのまま次の行へ写す
+    for (const [key, held] of Object.entries(card.attributes ?? {})) next.setAttribute?.(key, held);
+    next.style?.setProperty("--nl-card-img", "写し");
+    refresh(root, value);
+    expect(classOf(next)).toBe("line");
+    expect(Object.keys(next.attributes ?? {})).toEqual(["class"]);
+    expect(next.style?.props).toEqual({});
+    expect(attr(card, "-title")).toBe("題");
+  });
+
+  it("打っている途中の、まだ字の届いていない URL では、前に着せたものを残す（打つたびに空へ戻さない）", () => {
+    send({ [NOTE]: noteCardFace(NOTE, { title: "題" }) });
+    const root = build(NOTE);
+    const card = root.childNodes[0];
+    card.childNodes[0].nodeValue = NOTE + "4";
+    refresh(root, NOTE + "4");
+    expect(attr(card, "-title")).toBe("題");
+    card.childNodes[0].nodeValue = NOTE + "4 と";
+    refresh(root, NOTE + "4 と");
+    expect(classOf(card)).toBe("line");
+    expect(attr(card, "")).toBeNull();
+  });
+
+  it("コード・メモ・引用・項目の続き・文の中の URL はカードにしない", () => {
+    const value = [FENCE, OTHER, FENCE, `// ${OTHER}`, `> ${OTHER}`, "- 項目", `  ${OTHER}`, `前 ${OTHER}`].join("\n");
+    const root = build(value);
+    expect(root.childNodes.map((row) => attr(row, ""))).toEqual(root.childNodes.map(() => null));
+    expect(root.childNodes.some((row) => classOf(row).includes("nl-card"))).toBe(false);
+    expect(api.composeDomToNotation(root)).toBe(value);
   });
 });
 

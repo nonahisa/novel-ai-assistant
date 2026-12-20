@@ -1,0 +1,85 @@
+/**
+ * 原稿エディターの画面（製品の HTML と台本）を、画面を出さない Edge で開いて押す台本。
+ *
+ * VS Code を起こさないので、E2E の番を待たずに・作者の画面を取らずに、打つ・消す・変換する・貼るを
+ * 何百通りも総当たりできる（1通り 0.2〜0.5秒。6枚並べると228通りで約30秒）。2026-12-20 の原稿（note）の
+ * 作り直しで使い、記号が消える・変換の途中の字が余る不具合をこれで見つけた。
+ *
+ * **見られないもの**：VS Code との打鍵の取り合い・Ctrl+Z・保存・本物の日本語入力（変換は CDP で模す）。
+ * ここで通っても、E2E と作者の手の確かめは要る。
+ *
+ *   import { open, quit } from "<この作業場>/scripts/manuscriptHarness.mjs";
+ *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き
+ *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
+ *   await p.ime("書く");                                     // 模した変換
+ *   console.log(await p.doc());                              // 文書へ送られた本文
+ *   await quit();                                            // 呼ばないと終わらない
+ */
+import { createRequire } from "node:module";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const HERE = mkdtempSync(path.join(tmpdir(), "novelai-harness-"));
+const require = createRequire(path.join(ROOT, "package.json"));
+const esbuild = require("esbuild");
+const { chromium } = require("playwright-core");
+const stub = { name: "stub", setup(b) {
+  b.onResolve({ filter: /^vscode$/ }, () => ({ path: "vscode", namespace: "s" }));
+  b.onLoad({ filter: /.*/, namespace: "s" }, () => ({ contents: "module.exports = {}", loader: "js" }));
+} };
+async function bundle(contents, platform, format, out, globalName) {
+  await esbuild.build({ stdin: { contents, resolveDir: ROOT, loader: "ts" }, bundle: true, platform, format, outfile: out, globalName, plugins: [stub], logLevel: "error" });
+}
+await bundle(`export { buildManuscriptEditorHtml } from "./src/views/manuscriptEditorHtml";`, "node", "cjs", HERE + "/html.cjs");
+await bundle(`export { answerNoteFormat } from "./src/features/noteSurfaceHost";`, "node", "cjs", HERE + "/host.cjs");
+const { buildManuscriptEditorHtml } = require(HERE + "/html.cjs");
+const { answerNoteFormat } = require(HERE + "/host.cjs");
+let shared = null; 
+/** Edge を閉じ、組んだ写しを消す */
+export async function quit() {
+  await shared?.close();
+  rmSync(HERE, { recursive: true, force: true });
+}
+/** 本文を製品の画面で開く */
+export async function open(text, opts = {}) {
+  shared = shared || await chromium.launch({ channel: "msedge", headless: true }); const browser = { close: () => page.close() };
+  const page = await shared.newPage({ viewport: { width: 900, height: 900 } });
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
+  let html = buildManuscriptEditorHtml("N", "'self'", undefined, opts.note ? { noteSurface: true } : {});
+  const boot = `<script nonce="N">
+  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [] };
+  function say(m) { setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: m })), 5); }
+  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, noteCover: "", noteTitle: { from: 0, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
+    if (m.type === "ready") update(0);
+    else if (m.type === "edit") { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); update(m.seq); }
+    else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
+    else if (m.type === "log") HARNESS.logs.push(m.text);
+  } });
+  window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
+  </script>`;
+  html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
+  html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeRound = () => composeDomToNotation(compose); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
+  await page.setContent(html);
+  await page.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
+  const cdp = await page.context().newCDPSession(page);
+  const api = {
+    browser, page, errors, cdp,
+    doc: async () => { await page.waitForTimeout(120); return page.evaluate(() => HARNESS.doc); },
+    logs: () => page.evaluate(() => HARNESS.logs),
+    note: () => page.evaluate(() => document.getElementById("note").textContent),
+    html: () => page.evaluate(() => document.getElementById("compose").innerHTML),
+    caret: async (needle, after = true) => page.evaluate(([n, a]) => {
+      const c = document.getElementById("compose"); c.focus();
+      const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
+      for (let x = w.nextNode(); x; x = w.nextNode()) { const i = x.nodeValue.indexOf(n); if (i >= 0) { getSelection().collapse(x, a ? i + n.length : i); return true; } }
+      throw new Error("無い " + n); }, [needle, after]),
+    sel: () => page.evaluate(() => { const s = getSelection(); const f = (n) => n.nodeType === 3 ? JSON.stringify(n.nodeValue) : n.nodeName + "." + n.className; return s.rangeCount ? f(s.focusNode) + "@" + s.focusOffset + (s.isCollapsed ? "" : " 選択") : "無"; }),
+    ime: async (t) => { await cdp.send("Input.imeSetComposition", { text: t, selectionStart: t.length, selectionEnd: t.length }); await page.waitForTimeout(80); await cdp.send("Input.insertText", { text: t }); await page.waitForTimeout(150); },
+  };
+  return api;
+}

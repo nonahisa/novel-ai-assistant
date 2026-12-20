@@ -7349,6 +7349,13 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
         次の行の頭へ置くと、行末で組み直すたびにカーソルが1行下がる
       */
       if (at === atom.start && previous !== null) return composeEndPoint(previous);
+      /*
+        **文書の先頭の行が空のとき**は、手前に atom が無い。切れ目の手前の入れ物（1行目）の
+        中へ置く。次の行の頭へ置くと、組み直すたびに1行目のカーソルが2行目へ移る
+      */
+      if (at === atom.start && atom.node.nodeName !== "BR" && atom.index > 0) {
+        return { node: atom.parent.childNodes[atom.index - 1], offset: 0 };
+      }
       return composeAfterBreak(atom);
     }
     if (lastAtom === null) return null;
@@ -8264,6 +8271,8 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     });${noteHook("repaint")}
   }
 
+  // 印を立てる受け口（すぐ下）より先に張る。選んでいなければすぐ抜ける
+  compose.addEventListener("compositionstart", composeCutAcrossLines);
   /*
     **変換中は印を立てるだけにする**（作者の依頼、2026-09-24。設計書6.34.5）。
     0.74.10〜0.83.4 は、変換中の範囲へ色を置くために compositionstart で位置を
@@ -8274,6 +8283,31 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   compose.addEventListener("compositionstart", function () {
     composing = true;
   });
+
+  /**
+   * 変換の始まりに、**行をまたいで選んだ範囲を先に自前で消す**（2026-12-20。設計書6.34.5）。
+   *
+   * 始まりの合図は、ブラウザが選んだ字を消すより先に来る。ブラウザに任せると、行の入れ物を
+   * つなぎながら変換の途中の字を2つの行へ置き、確定したあとも片方が原稿に残った
+   * （「木⏎次の」を選んで「か→書く」と変換すると、余分な「か」が次の行に残る）。
+   * 1行の中の範囲はブラウザに任せる（今までどおり）。**DOM を触るのはここだけで、変換の途中は触らない**
+   */
+  function composeCutAcrossLines() {
+    if (!composeOn || reviewLocked || rlOn || composeOpenChunks.length > 0) return;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return;
+    composeInvalidate();
+    const at = composeSelectionNow();
+    if (!at || at.start >= at.end) return;
+    const text = composeDomToNotation(compose);
+    if (text.slice(at.start, at.end).indexOf("\\n") < 0) return;
+    composeWantSelect = { start: at.start, end: at.start };
+    composeWantSelectShown = null;
+    composeApplyText(text.slice(0, at.start) + text.slice(at.end));
+    // 組み直せずに打つ面へ戻ったときは、打つ面の本文で送る（原稿（note）の noteApplyText と同じ）
+    if (composeOn) composeSend();
+    else send();
+  }
   compose.addEventListener("compositionend", function () {
     composing = false;
     // 確定ぶんが入るのは、この直後のことがある（打つ面と同じ理由）

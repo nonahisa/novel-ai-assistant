@@ -18,8 +18,15 @@
  * 決まり（行の種類・隠す字・キー）は `core/noteLines.ts`、組み立ては `NOTE_COMPOSE_SOURCE`
  * （`compose` の印の中）、打ったあとの組み直しとキーは `SURFACE_BODY`。
  *
- * 字の入る所は素の span だけ（設計書6.70.2）。目次・カードは今までどおり［貼り付け後］の
- * 面にだけ出す。画像だけの行は、行の `::after` に背景画像で出す（節を足さない）。
+ * 字の入る所は素の span だけ（設計書6.70.2）。目次は今までどおり［貼り付け後］の面にだけ出す。
+ * 画像だけの行は、行の `::after` に背景画像で出す（節を足さない）。
+ *
+ * ## URL だけの行のカード（作者の決定 2026-12-15。設計書6.69「書く面のカード」）
+ *
+ * 字は URL のまま見せ、カードは行の `::before`（絵とサイトの名前）と `::after`（題名）で出す。
+ * 節も行の中身も変えず、足すのは行の class・属性・CSSOM の変数だけ。**高さはいつも同じ**なので、
+ * 題名や絵があとから届いても字は1px も動かない。どの行がカードかは画面が決め（`noteLineInfos` の
+ * url）、カードに出す字と絵は拡張機能が送る（`noteCardFace`。［貼り付け後］と同じもの）。
  *
  * ## 書き換えは打った字と同じ道で送る
  *
@@ -35,8 +42,15 @@
  * 並びも置かない（`String.raw` で書いてあるので、`\n` はそのまま JavaScript の書き方）。
  */
 
-import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
+import {
+  NOTE_CARD_MARKS,
+  NOTE_FORMAT_ACTIONS,
+  type NoteCardKind,
+  type NoteFormatAction,
+} from "../core/noteSurface";
+import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
+import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
 import {
   NOTE_COVER_BUTTON_HTML,
   NOTE_COVER_CSS,
@@ -62,6 +76,28 @@ const ACTION_LABELS: Record<NoteFormatAction, string> = {
 /** 区切りを入れる所（見出し｜字の飾り｜かたまり｜1行で意味を持つもの） */
 const GROUP_ENDS = new Set<NoteFormatAction>(["heading3", "strike", "numbered", "code"]);
 
+/** 書く面のカードの絵の所の色（［貼り付け後］の .note-card-thumb と同じ） */
+const CARD_COLORS: Record<NoteCardKind, string> = {
+  x: "#111111",
+  youtube: "#c4302b",
+  note: "#41c9b4",
+  other: "#8a8f98",
+};
+
+/**
+ * 書く面のカードの、絵が無いときの印。疑似要素は2つしか無く、字はサイトの名前と題名で使い切るので、
+ * 印は小さな SVG の背景画像で出す（中身はここの定数だけ。CSP の img-src の data: の中）
+ */
+function cardMarkRule(kind: NoteCardKind): string {
+  const svg =
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 150 100"><text x="75" y="50" font-size="32"' +
+    ` font-family="sans-serif" fill="#ffffff" text-anchor="middle" dominant-baseline="central">${NOTE_CARD_MARKS[kind]}</text></svg>`;
+  return (
+    `body.note-surface #compose p.nl-card[data-nl-card-kind="${kind}"] { --nl-card-mark: url("data:image/svg+xml,${encodeURIComponent(svg)}"); ` +
+    `--nl-card-color: ${CARD_COLORS[kind]}; }`
+  );
+}
+
 /** note の面の見た目。印が無いときは埋めない */
 export const NOTE_SURFACE_CSS = [
   "",
@@ -81,6 +117,8 @@ export const NOTE_SURFACE_CSS = [
   "#notepv .note-figure { margin: 1em 0 1.4em; }",
   "#notepv .note-img { display: block; max-width: 100%; height: auto; margin: 0 auto; border-radius: 4px; }",
   "#notepv .note-figure figcaption { text-align: center; font-size: 0.85em; color: #888888; margin-top: 0.4em; }",
+  // 引用の中の段落は、引用の字下げの分だけ注意の印を外へ出す（引用の線に重ねない）
+  "#notepv .note-quote p .note-warn { left: -2.6em; }",
   "#notepv .note-tip {",
   "  display: block;",
   "  width: fit-content;",
@@ -150,6 +188,8 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose p.nl-title-empty::after { content: attr(data-nl-hint); display: block; font-size: 0.42em; font-weight: 400; line-height: 1.6; color: #999999; }",
   "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
+  // 項目の続き（箇条書きの中の改行）：字の頭を箇条書きの字にそろえる。「・」や番号は出さない
+  "body.note-surface #compose p.nl-cont { padding-left: 1.6em; }",
   'body.note-surface #compose p.nl-bullet::before { content: "・"; position: absolute; left: 0.2em; }',
   'body.note-surface #compose p.nl-num::before { content: attr(data-nl-num); position: absolute; left: 0; min-width: 1.4em; text-align: right; }',
   "body.note-surface #compose p.nl-rule { color: #b0b0b0; text-align: center; letter-spacing: 0.3em; }",
@@ -163,6 +203,17 @@ export const NOTE_SURFACE_CSS = [
   */
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
   "body.note-surface #compose p.nl-image { min-height: 0; }",
+  /*
+    URL だけの行のカード（設計書6.69「書く面のカード」）。行の下の余白に重ねて置く。
+    - URL の字は薄くするだけで、大きさは変えない（打っている途中で URL になった瞬間に字が縮むと目障り）
+    - 高さは決め打ち（題は2行まで）。題名や絵が届いても動かない
+    - ::before の中身の箱を絵の幅だけにして、背景（絵）をそこで切り取る。サイトの名前は text-indent で
+      絵の右へ出す（疑似要素が足りないため）
+  */
+  "body.note-surface #compose p.nl-card { position: relative; padding-bottom: 7.6em; color: var(--vscode-descriptionForeground, #888888); }",
+  'body.note-surface #compose p.nl-card::before { content: attr(data-nl-card-site); position: absolute; left: 0; right: 0; bottom: 0.8em; box-sizing: border-box; font-size: 0.75em; height: calc(6.4em / 0.75); line-height: 2.9; padding-right: calc(100% - 9.4em / 0.75); text-indent: calc(10.4em / 0.75); white-space: nowrap; overflow: hidden; color: var(--vscode-descriptionForeground, #888888); border: 1px solid rgba(127, 127, 127, 0.4); border-radius: 10px; background: var(--nl-card-img, var(--nl-card-mark, none)) center / cover no-repeat content-box content-box, linear-gradient(var(--nl-card-color, #8a8f98), var(--nl-card-color, #8a8f98)) content-box content-box; pointer-events: none; }',
+  'body.note-surface #compose p.nl-card::after { content: attr(data-nl-card-title); position: absolute; left: calc(10.4em / 0.95); right: 1em; bottom: calc(1.6em / 0.95); height: 3em; font-size: 0.95em; line-height: 1.5; font-weight: 700; color: var(--vscode-editor-foreground); white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; pointer-events: none; }',
+  ...(Object.keys(NOTE_CARD_MARKS) as NoteCardKind[]).map(cardMarkRule),
   /*
     書く面の頭（扉絵の枠と、題の行が無いときの題の欄）。#compose の中には置けない（行の入れ物と本文の行が
     対にならなくなる）ので、#surface の上に重ね、書く面の上の余白をその高さだけ空けて、書く面と一緒に流す
@@ -207,6 +258,10 @@ const COMPOSE_BODY = String.raw`
   let noteTitleFrom = 0;
   /** 題が空のときに代わりに使う題の知らせ（拡張機能が送る） */
   let noteTitleHint = "";
+  /** カードに出す字（URL → { kind, site, title }。拡張機能が送る。core/noteSurface.ts の noteCardFace） */
+  let noteCardFaces = {};
+  /** 取ってある絵（URL → data: の絵。届いたときに形を確かめてある） */
+  const noteCardImages = {};
 
   /** 題の行に印（title）を付けた行ごとの種類を返す（設計書6.69「書く面の題と扉絵の場所」） */
   function noteInfosWithTitle(lines, memo) {
@@ -252,7 +307,8 @@ const COMPOSE_BODY = String.raw`
 
   /** 行の class（付箋・脚本の印に、見たままの種類を足す） */
   function noteRowClass(line, element, memoClass, info) {
-    const names = composeLineClass(line, element, memoClass);
+    let names = composeLineClass(line, element, memoClass);
+    if (info && info.url) names += " nl-card";
     if (!info || noteIsPlainKind(info.kind)) return names;
     const kind = names + " nl-" + info.kind;
     if (!info.title) return kind;
@@ -294,6 +350,47 @@ const COMPOSE_BODY = String.raw`
     }
   }
 
+  /** 自分の持ち物だけを引く（URL の字が constructor などでも取り違えない） */
+  function noteOwn(map, key) {
+    return Object.prototype.hasOwnProperty.call(map, key) ? map[key] : null;
+  }
+
+  /**
+   * カードの行に、サイトの名前・題名（属性）と絵（CSSOM の変数）を持たせる。カードでない行からは外す
+   * （Enter で割ると、Chromium が class・属性・style ごと次の行へ写すため）。**節には触らない。**
+   *
+   * まだ字が届いていない URL は、前に着せたものがあればそのままにする（打つたびに空へ戻して
+   * ちらつかせない。打つ手が止まれば拡張機能がすぐ送ってくる）。無ければ空の枠。
+   * 着せたものの控え（data-nl-card）が同じなら何もしない（絵は長い字なので、打つたびに入れ直さない）
+   */
+  function noteCardDress(row, info) {
+    if (!row.getAttribute || !row.removeAttribute) return;
+    const had = row.getAttribute("data-nl-card");
+    const url = info && info.url ? info.url : "";
+    const style = row.style && row.style.setProperty ? row.style : null;
+    if (url === "") {
+      if (had === null) return;
+      for (const name of ["data-nl-card", "data-nl-card-kind", "data-nl-card-site", "data-nl-card-title"]) {
+        row.removeAttribute(name);
+      }
+      if (style) style.removeProperty("--nl-card-img");
+      return;
+    }
+    const face = noteOwn(noteCardFaces, url);
+    if (face === null && had !== null) return;
+    const image = noteOwn(noteCardImages, url);
+    const key = face === null ? "" : JSON.stringify([url, face.kind, face.site, face.title, image !== null]);
+    if (had === key) return;
+    row.setAttribute("data-nl-card", key);
+    row.setAttribute("data-nl-card-kind", face === null ? "other" : face.kind);
+    row.setAttribute("data-nl-card-site", face === null ? "" : face.site);
+    row.setAttribute("data-nl-card-title", face === null ? "" : face.title);
+    if (style) {
+      if (image === null) style.removeProperty("--nl-card-img");
+      else style.setProperty("--nl-card-img", 'url("' + image + '")');
+    }
+  }
+
   /**
    * 1行を見たままに組む。**飾りの無い行は composeBuildLine のまま**（今までと同じ DOM）。
    *
@@ -304,7 +401,14 @@ const COMPOSE_BODY = String.raw`
   function noteBuildLine(line, doc, mode, memoClass, info) {
     const layout = noteLineLayout(line, info, mode);
     const kind = info ? info.kind : "text";
-    if (noteIsPlainKind(kind) && layout.ranges.length === 0) return composeBuildLine(line, doc, mode, memoClass);
+    if (noteIsPlainKind(kind) && layout.ranges.length === 0) {
+      const plain = composeBuildLine(line, doc, mode, memoClass);
+      if (info && info.url) {
+        plain.setAttribute("class", noteRowClass(line, plain, memoClass, info));
+        noteCardDress(plain, info);
+      }
+      return plain;
+    }
     const p = doc.createElement("p");
     p.setAttribute("class", "line");
     const hidden = noteHiddenSpans(layout);
@@ -422,6 +526,7 @@ const COMPOSE_BODY = String.raw`
         return;
       }
       row.setAttribute("class", noteRowClass(line, row, memo[index], infos[index]));
+      noteCardDress(row, infos[index]);
     });
     if (redo.length === 0) return "same";
     const fresh = [];
@@ -440,7 +545,7 @@ const COMPOSE_BODY = String.raw`
    * カーソルの置き場所が隠した記号の中（か、行の頭の記号の手前）なら、外の境目へ移す。
    * 打った字が隠した記号の中へ入ると、見えないまま原稿に残る。
    *
-   * - 行の頭の記号（見出し・引用・箇条書き・番号つき・画像の行）→ 記号の後ろ（見えている頭）
+   * - 行の頭の記号（見出し・引用・箇条書き・番号つき・項目の続きの空白・画像の行）→ 記号の後ろ（見えている頭）
    * - 文の中の記号（** ・~~）→ 記号の頭にいれば手前、それ以外は後ろ
    *
    * @param point { node, offset }（書き換える）
@@ -465,10 +570,38 @@ const COMPOSE_BODY = String.raw`
         const atStart = point.offset === 0 && (point.node === kid || point.node === first);
         point.node = row;
         point.offset = head || !atStart ? i + 1 : i;
+        if (!head) noteIntoShownTail(row, point);
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * 置き場所の後ろが隠した記号だけ（行の尻の太字の、閉じの記号の手前）なら、見えている字の節点の
+   * 尻へ置き直す。
+   *
+   * **行の入れ物の中の位置のままだと、変換の途中の字が原稿に残る。** Chromium は変換の範囲を
+   * 字の節点で覚えるが、後ろに見える字が無いと見失い、次の途中の字・確定の字を別の字として足す
+   * （「か」→「書く」で「か書く」。2026-12-20 に画面を出さない Edge で確かめた。後ろに字があれば起きない）
+   * @param point 行の入れ物の中の位置（書き換える）
+   */
+  function noteIntoShownTail(row, point) {
+    const kids = row.childNodes;
+    if (point.offset >= kids.length) return;
+    for (let i = point.offset; i < kids.length; i++) if (!noteIsHiddenMark(kids[i])) return;
+    let last = point.offset - 1;
+    while (last >= 0 && noteIsHiddenMark(kids[last])) last--;
+    if (last < 0) return;
+    let node = kids[last];
+    const inner = node.childNodes || [];
+    // 太字・取り消し線の入れ物の尻が字なら、その字の節点。ルビや縦中横で終わるなら入れ物の尻
+    if (node.nodeType === 1) {
+      if (!/^n[bs]( ns)?$/.test(node.getAttribute("class") || "")) return;
+      if (inner.length > 0 && inner[inner.length - 1].nodeType === 3) node = inner[inner.length - 1];
+    }
+    point.node = node;
+    point.offset = node.nodeType === 3 ? (node.nodeValue || "").length : inner.length;
   }
 `;
 
@@ -490,13 +623,22 @@ export const NOTE_HOOKS = {
   repaint: "\n    /* note */ noteAfterRepaint(rows);",
 } as const;
 
+/**
+ * ボタンの表題にキーを添える（名前だけのボタンには付けない）。字は Windows の書き方で置き、
+ * Mac では data-keys の仕掛け（`core/keyLabels.ts`）が ⌘ の書き方へ直す
+ */
+function actionTitle(action: NoteFormatAction): string {
+  const key = noteFormatKeyLabel(action);
+  return key === undefined ? "" : ` data-keys title="${ACTION_LABELS[action]}（${key}）"`;
+}
+
 /** 上の列。#bar のすぐ下に置く */
 export const NOTE_SURFACE_BAR_HTML = [
   "",
   "",
   '<div id="noteBar" role="toolbar" aria-label="note の書き方">',
   ...NOTE_FORMAT_ACTIONS.flatMap((action) => [
-    `  <button class="note-format" data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
+    `  <button class="note-format"${actionTitle(action)} data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
     ...(GROUP_ENDS.has(action) ? ['  <div class="sep"></div>'] : []),
   ]),
   '  <div class="sep"></div>',
@@ -563,8 +705,279 @@ const SURFACE_BODY = String.raw`
     return { text: write.value, start: write.selectionStart, end: write.selectionEnd };
   }
 
+  /*
+    ── 太字・取り消し線から抜けた控え（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ──
+
+    抜けると、カーソルは本文の上では閉じの記号の後ろにいる。ところが記号は隠してあるので、Chromium は
+    打った字を記号の手前（太字の中）へ入れる（画面を出さない Edge で、打つ・変換のどちらでも確かめた）。
+    そこで「抜けた」を1つだけ控え、次に入った字が記号の手前にあれば、後ろへ移した本文に直す。
+    どの字を移すかの確かめは core/noteLines.ts の noteLeftFix（足されただけでなければ何もしない）。
+
+    カーソルを動かした・別の所を書き換えた・焦点が外れたら捨てる。**変換中は DOM を触らない**ので、
+    変換は確定のあとで直す。原稿に見えない字（ゼロ幅の字）を入れて置き場所を作る手は使わない
+  */
+  /** 控え：抜けたときの本文・抜ける前と後の位置・カーソルを置いた所。無ければ null */
+  var noteLeft = null;
+
+  /** 抜けたときのカーソルから動いていないか */
+  function noteLeftStays() {
+    const selection = window.getSelection();
+    return (
+      noteLeft !== null && composeOn && !!selection && selection.isCollapsed &&
+      selection.focusNode === noteLeft.node && selection.focusOffset === noteLeft.offset
+    );
+  }
+
+  function noteLeftKeep(text, from, to) {
+    const selection = window.getSelection();
+    noteLeft = composeOn && selection && selection.focusNode
+      ? { text: text, from: from, to: to, node: selection.focusNode, offset: selection.focusOffset }
+      : null;
+  }
+
+  /**
+   * 字が入ったあとに、記号の後ろへ移す。**送るより先に直す**（原稿エディターの受け口が、直した本文を
+   * 1回で送る）。呼ぶ所は、打鍵の input と、変換を確定したあと
+   */
+  function noteLeftMove() {
+    if (noteLeft === null || composing || !composeOn) return;
+    composeInvalidate();
+    const now = composeDomToNotation(compose);
+    // 変換を取りやめた：まだ何も入っていないので、控えは残す
+    if (now === noteLeft.text) return;
+    const fixed = noteLeftFix(noteLeft.text, noteLeft.from, noteLeft.to, now);
+    noteLeft = null;
+    if (fixed === null) return;
+    composeWantSelect = { start: fixed.start, end: fixed.end };
+    composeWantSelectShown = null;
+    composeApplyText(fixed.text);
+  }
+  // 原稿エディターの受け口（compose）より先に受ける
+  compose.parentNode.addEventListener("input", function (event) {
+    if (compose.contains(event.target)) noteLeftMove();
+  }, true);
+  compose.parentNode.addEventListener("compositionend", function (event) {
+    if (!compose.contains(event.target)) return;
+    if (noteComposed !== null) noteComposed.value = composeNormalizeText(event.data || "");
+    // 原稿エディターの受け口も1周まわしてから送る。先に張るので、先に直る
+    if (noteLeft !== null || noteComposed !== null) {
+      setTimeout(function () {
+        noteComposedMend();
+        noteLeftMove();
+      }, 0);
+    }
+  }, true);
+
+  /*
+    ── 変換の間に消えた記号を戻す（作者の決定 2026-12-20。設計書6.69「書く面の見たまま編集」） ──
+
+    隠した記号の隣で変換すると、Chromium が記号の入れ物まで消すことがある。変換中は DOM を触れないので、
+    始まる前の本文と位置を控え、終わったあとで、消えたのが記号だけと確かめられたときだけ戻す
+    （確かめは core/noteLines.ts の noteComposedFix）
+  */
+  /** 控え：始まる前の本文・入れる位置・確定した字（終わるまで null）。無ければ null */
+  var noteComposed = null;
+
+  /** 選択の端のどちらかが、隠した記号のある行か（変換のたびに本文の全体を作り直さないための下見） */
+  function noteNearHidden() {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return false;
+    const range = selection.getRangeAt(0);
+    for (const end of [range.startContainer, range.endContainer]) {
+      let row = end;
+      while (row && row.parentNode !== compose) row = row.parentNode;
+      if (row && row.nodeType === 1 && row.querySelector(".nmk")) return true;
+    }
+    return false;
+  }
+
+  function noteComposedMend() {
+    if (noteComposed === null || noteComposed.value === null || composing || !composeOn) return;
+    const kept = noteComposed;
+    noteComposed = null;
+    composeInvalidate();
+    const fixed = noteComposedFix(
+      kept.text, kept.at, kept.value, composeDomToNotation(compose), memoClassesOf, composeNotation, noteImageShown
+    );
+    if (fixed === null) return;
+    composeWantSelect = { start: fixed.start, end: fixed.end };
+    composeWantSelectShown = null;
+    composeApplyText(fixed.text);
+  }
+
+  /**
+   * 選んだ範囲を自前で消した（insert に置き換えた）本文。ブラウザに任せてよければ null
+   * @param starts 変換の始まりか（行をまたぐ範囲はいつも自前で消す。core/noteLines.ts の noteRangeEdit）
+   */
+  function noteRangeNow(insert, starts) {
+    if (!composeOn || composing || reviewLocked || rlOn || composeOpenChunks.length > 0) return null;
+    // 選んでいなければすぐ抜ける（1字打つたびに本文の全体を作り直さない）
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const now = noteCaretNow();
+    if (now.start < 0) return null;
+    return noteRangeEdit(now.text, now.start, now.end, insert, memoClassesOf, composeNotation, noteImageShown, starts);
+  }
+
+  /*
+    変換の始まり。始まりの合図は、ブラウザが選んだ字を消すより先に来る。隠した記号に掛かる範囲は
+    ここで自前で消してから変換を始めさせる（変換の途中は DOM を触らない）
+  */
+  compose.parentNode.addEventListener("compositionstart", function (event) {
+    if (!compose.contains(event.target)) return;
+    // 続けて変換を始めた：前の変換の直しがまだなら、先に済ませる
+    noteComposedMend();
+    const edit = noteRangeNow("", true);
+    if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
+    noteComposed = null;
+    if (!composeOn || rlOn || reviewLocked || composeOpenChunks.length > 0 || !noteNearHidden()) return;
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const left = noteLeftStays() && now.text === noteLeft.text;
+    noteComposed = {
+      text: now.text.slice(0, now.start) + now.text.slice(now.end),
+      at: left ? noteLeft.to : now.start,
+      value: null,
+    };
+  }, true);
+  // 選んだ範囲の上に貼る・切り取る（どちらも beforeinput が来ない）。原稿エディターの受け口より先に見る
+  compose.parentNode.addEventListener("paste", function (event) {
+    if (!compose.contains(event.target)) return;
+    if (notePasteRich(event.clipboardData)) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      return;
+    }
+    const edit = noteRangeNow("");
+    if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
+  }, true);
+  compose.parentNode.addEventListener("cut", function (event) {
+    if (!compose.contains(event.target)) return;
+    const edit = noteRangeNow(null);
+    if (edit === null) return;
+    composeCopyNotation(event, false);
+    event.stopImmediatePropagation();
+    noteApplyText(edit.text, edit.start, edit.end);
+  }, true);
+  /*
+    ── 書式つきの貼り付け（作者の決定 2026-12-20。設計書6.69「書式つきの貼り付け」） ──
+
+    text/html を core/noteHtmlToMarkdown.ts で記法に直し、打った字と同じ道（noteApplyText）で送る。
+    **画面の中で、貼り付けの出来事のうちに直し終える。** 拡張機能に頼むと、返事を待つ間に打った字や
+    返事待ちの便と競って、貼った字が入らないことがある。
+
+    自前の形（原稿エディターから写した記法）があるとき・直しても字が無いとき・コードの囲みの中・
+    傍点の語の中は受けず、今までどおり字だけを貼る
+  */
+  /** 字を1行に（題の行へ貼るとき。改行は空白1つ） */
+  function noteOneLine(text) {
+    return text.split(/\r\n?|\n/).map(function (line) { return line.trim(); })
+      .filter(function (line) { return line !== ""; }).join(" ");
+  }
+  /** 自分で貼ったら true（false なら原稿エディターの受け口に任せる） */
+  function notePasteRich(data) {
+    // 校閲中の守りは原稿エディターの受け口が持つ（ここより後に走る）
+    if (!data || !composeOn || composing || reviewLocked || rlOn || composeOpenChunks.length > 0) return false;
+    const own = data.getData(COMPOSE_NOTATION_FLAVOR);
+    const html = own ? "" : data.getData("text/html");
+    const plain = own || data.getData("text/plain");
+    if (!html && !/[\r\n]/.test(plain)) return false;
+    const now = noteCaretNow();
+    if (now.start < 0) return false;
+    const spot = notePasteSpot(now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+    if (spot === "code") return false;
+    const asTitle = spot === "title";
+    if (!asTitle && !html) return false;
+    const read = html ? noteHtmlRead(html, asTitle) : { text: "", lost: [] };
+    const insert = read.text !== "" || !asTitle ? read.text : noteOneLine(composeNormalizeText(plain));
+    if (insert === "") return false;
+    const edit = notePasteEdit(
+      now.text, now.start, now.end, insert, asTitle, memoClassesOf, composeNotation, noteImageShown
+    );
+    noteApplyText(edit.text, edit.start, edit.end);
+    // 組み直すだけでは面が流れない。長いものを貼ると、カーソルが画面の外に残る
+    if (composeOn) composeNudgeIntoView(edit.end);
+    const notice = asTitle ? "" : noteHtmlLostNotice(read.lost);
+    if (notice !== "") note.textContent = notice;
+    return true;
+  }
+
+  /*
+    ── 書式なしの貼り付け（Ctrl+Shift+V。作者の決定 2026-12-20。設計書6.69「書式のキー」） ──
+
+    VS Code は WebView の Ctrl+Shift+V に貼り付けを割り当てていないので、待っていても何も起きない。
+    画面はクリップボードを読めないため、右クリックの［貼り付け］と同じく拡張機能に読んでもらい、
+    同じ道（takeClipboardText）で入れる。設定「キーの優先」には左右されない（書式のキーではなく、
+    VS Code 側の動きも無い）
+  */
+  /** 頼んだときの選択と本文。頼んでいなければ null */
+  var notePlainWanted = null;
+  /** いまの面の選択（本文の中の位置。取れなければ null） */
+  function notePlainAt() {
+    const now = noteCaretNow();
+    return now.start < 0 ? null : { start: now.start, end: now.end };
+  }
+  function notePlainPasteKeyDown(event) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (!noteIsPlainPasteKey(event) || !noteKeyTarget(event.target)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat || refuseWhileReviewLocked()) return;
+    // 右傍線の入力欄には、その欄の受け口が入れる
+    if (rlOn) rlPasteWanted = true;
+    else notePlainWanted = { at: notePlainAt(), before: menuFaceText() };
+    vscode.postMessage({ type: "clipboardRead" });
+  }
+  window.addEventListener("keydown", notePlainPasteKeyDown, true);
+
+  /** 拡張機能が読んだ字を入れる */
+  function notePlainTake(message) {
+    const wanted = notePlainWanted;
+    notePlainWanted = null;
+    if (wanted === null) return;
+    if (composing) {
+      note.textContent = "変換の途中だったので、貼り付けていません";
+      return;
+    }
+    let text = typeof message.text === "string" ? message.text : "";
+    let at = wanted.at;
+    // 傍点の語の中（押して開いたかたまり）：本文の中の位置は語の頭としか分からないので、いまのカーソルへ入れる
+    if (composeOn && composeOpenChunks.length > 0 && text !== "" && menuFaceText() === wanted.before) {
+      composeInsertPlain(text);
+      return;
+    }
+    // 待つ間に本文が変わったら、いまの選択の後ろへ（takeClipboardText と同じ決まり）
+    if (menuFaceText() !== wanted.before) {
+      at = notePlainAt();
+      if (at) at = { start: at.end, end: at.end };
+    }
+    if (composeOn && at && text !== "" && !reviewLocked) {
+      const now = { text: menuFaceText(), start: at.start, end: at.end };
+      const spot = notePasteSpot(now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+      if (spot === "title") text = noteOneLine(text);
+      // 隠した記号に掛かる範囲は、先に自前で消す（Ctrl+V と同じ）
+      menuRefocus(at);
+      const edit = noteRangeNow("");
+      if (edit !== null) {
+        noteApplyText(edit.text, edit.start, edit.end);
+        at = { start: edit.start, end: edit.end };
+      }
+    }
+    menuPasteWanted = { at: at, before: menuFaceText() };
+    takeClipboardText({ text: text });
+  }
+
+  document.addEventListener("selectionchange", function () {
+    if (noteLeft === null || composing || noteLeftStays()) return;
+    // 字が入って動いただけなら、上の受け口が直す（ここで捨てない）
+    composeInvalidate();
+    if (composeDomToNotation(compose) === noteLeft.text) noteLeft = null;
+  });
+  compose.addEventListener("blur", function () { noteLeft = null; });
+
   /** 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ */
   function noteApplyText(text, start, end) {
+    noteLeft = null;
     if (composeOn) {
       composeWantSelect = { start: start, end: end };
       composeWantSelectShown = null;
@@ -587,7 +1000,7 @@ const SURFACE_BODY = String.raw`
   }
 
   /**
-   * ボタンを押した。**返事待ちの打った字の便が残っている間は頼まない**（脚本の面と同じ。
+   * ボタンかキーを押した。**返事待ちの打った字の便が残っている間は頼まない**（脚本の面と同じ。
    * 返事待ちの便の返事は、入れた記法を戻しうる）。押した時点の本文と選択を控え、
    * 待つ間に本文が変わったら入れずに理由を出す
    */
@@ -596,6 +1009,8 @@ const SURFACE_BODY = String.raw`
     let at = pinned;
     if (!at) {
       at = noteCaretNow();
+      // 抜けたばかりなら、カーソルは閉じの記号の後ろ（見た目は同じ所なので、DOM からは手前とも読める）
+      if (noteLeftStays() && at.text === noteLeft.text) at = { text: at.text, start: noteLeft.to, end: noteLeft.to };
       if (at.start < 0) {
         note.textContent = "記法を入れる所にカーソルを置いてください";
         return;
@@ -619,14 +1034,20 @@ const SURFACE_BODY = String.raw`
     }
     noteAskSeq += 1;
     noteAsks[noteAskSeq] = { text: now.text };
-    vscode.postMessage({
+    const ask = {
       type: "noteFormat",
       seq: noteAskSeq,
       action: action,
       text: now.text,
       start: at.start,
       end: at.end,
-    });
+    };
+    // 選ばずに押したときは、その行の隠している対を添える（抜けるか入るかを決める。core/noteSurface.ts）
+    if (at.start === at.end) {
+      const memo = memoClassesOf(now.text.split("\n"));
+      ask.pairs = notePairsAt(now.text, at.start, memo, composeNotation, noteImageShown);
+    }
+    vscode.postMessage(ask);
   }
 
   function noteTakeFormatted(message) {
@@ -649,6 +1070,7 @@ const SURFACE_BODY = String.raw`
     // 題の欄は空けてから当てる（当てると焦点が本文へ移り、欄の blur でもう一度頼まないように）
     if (ask.title) noteTitleInput.value = "";
     noteApplyText(message.text, message.start, message.end);
+    if (typeof message.leftFrom === "number") noteLeftKeep(message.text, message.leftFrom, message.start);
   }
 
   for (const button of noteBar.querySelectorAll("button.note-format")) {
@@ -658,6 +1080,61 @@ const SURFACE_BODY = String.raw`
       noteFormatAsk(button.getAttribute("data-note-format"), 0);
     });
   }
+
+  /* noteFormatKeys:start */
+  /*
+    ── 書式のキー（作者の頼み 2026-12-20。設計書6.69「書式のキー」。表は core/noteKeys.ts） ──
+
+    **窓（window）で、先に（capture）受ける。** 原稿エディターのキーの受け口（文書の capture）は
+    Ctrl+Alt+字を止めずに本体（VS Code）へ渡すので、そこより先に見ないと Ctrl+Alt+2 などが取れない。
+
+    当たったら**既定の動きと伝わりの両方を止める**。伝わりだけを止めると Chromium が書く面に自前の
+    太字を入れようとし、既定だけを止めると VS Code の Ctrl+B（横の列の開け閉め）などへ渡る。
+    押し続け（repeat）も止めるが、書き換えは押し始めの1回だけ（何度も付いたり外れたりしない）。
+
+    効くのは本文を打つ所に焦点があるときだけ（探す欄・題の欄・扉絵の窓では、その欄の動きのまま）。
+    変換中の打鍵は日本語入力のものなので、止めもしない
+  */
+  function noteKeyTarget(target) {
+    if (rlOn) return !!target && target === rline;
+    if (composeOn) return !!target && compose.contains(target);
+    return target === write;
+  }
+  /** 設定「キーの優先」が VS Code か（拡張機能が update で送る。設計書6.69「書式のキー」） */
+  var noteKeysToVsCode = false;
+  /**
+   * 設定を受け取る。VS Code を優先するときは、書式のキーを一切受けず（使えないと知らせるキーも）、
+   * ボタンの表題からキーを外す（効かないキーを案内しない）。戻したら表題も戻す
+   */
+  function noteTakeKeyPriority(value) {
+    noteKeysToVsCode = value === "vscode";
+    for (const button of noteBar.querySelectorAll("button.note-format")) {
+      const title = button.getAttribute("title") || button.getAttribute("data-note-title");
+      if (!title) continue;
+      button.setAttribute("data-note-title", title);
+      if (noteKeysToVsCode) button.removeAttribute("title");
+      else button.setAttribute("title", title);
+    }
+  }
+  function noteFormatKeyDown(event) {
+    if (noteKeysToVsCode) return;
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (!noteKeyTarget(event.target)) return;
+    const typesText = keyAltGrText(String(event.key || ""), String(event.code || ""));
+    const action = noteFormatKeyOf(event, typesText);
+    if (action === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    if (action === "unusable") {
+      note.textContent = NOTE_UNUSABLE_NOTICE;
+      return;
+    }
+    // 校閲中・右傍線の欄では、ボタンと同じ理由を出して書き換えない（noteCanEdit）
+    noteFormatAsk(action, 0);
+  }
+  window.addEventListener("keydown", noteFormatKeyDown, true);
+  /* noteFormatKeys:end */
 
   /* ［貼り付け後］は［表示］の列の同じボタンを押す（開く・閉じるの道を1つにする） */
   notePvMirror.addEventListener("click", function () {
@@ -681,15 +1158,36 @@ const SURFACE_BODY = String.raw`
    * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
    *
    * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
-   * p の中の br（Shift+Enter は止めてあるが、ほかの道で入ることがある）・複数行の貼り付け・
+   * p の中の br（Shift+Enter は自前で受けるが、ほかの道で入ることがある）・複数行の貼り付け・
    * 全部消してから打った直下の字で起きる。
    * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
    * 入った字も見えないまま残る
    */
   function noteAfterRepaint(rows) {
     noteAfterRepaintRows(rows);
+    noteCardKeepCaret();
     // 題の行の有る無しで、頭の題の欄を出し入れする（変換中は触らない）
     if (!composing) noteTitleDress();
+  }
+
+  /** 前に見たときの、カードの行の数（var で置く：初めの組み立てから呼ばれうる） */
+  var noteCardCount = 0;
+  function noteCardCountNow() {
+    return compose.querySelectorAll("p.nl-card").length;
+  }
+  /**
+   * 書いていてカードの行が増えたら、カーソルが画面の外へ押し出されていないかを見て、出ていれば戻す
+   * （URL を含む何行かを貼ったときなど。カードの高さはいつも同じなので、題名や絵が届いたときは動かない）
+   */
+  function noteCardKeepCaret() {
+    if (composing) return;
+    const count = noteCardCountNow();
+    const grew = count > noteCardCount;
+    noteCardCount = count;
+    if (!grew || !composeOn || document.activeElement !== compose) return;
+    composeInvalidate();
+    const at = composeSelectionNow();
+    if (at) composeNudgeIntoView(at.end);
   }
 
   function noteAfterRepaintRows(rows) {
@@ -742,49 +1240,101 @@ const SURFACE_BODY = String.raw`
   // 打つ直前にも見る（選択の知らせより先に打鍵が来ることがある）
   compose.addEventListener("beforeinput", function (event) {
     const kind = event.inputType || "";
-    if (composing || kind.indexOf("insert") !== 0 || kind === "insertCompositionText") return;
-    noteKeepCaretVisible();
+    if (event.defaultPrevented || composing || kind === "insertCompositionText") return;
+    // 選んだ範囲の上に打つ：隠した記号が関わるなら自前で置き換える
+    if (kind === "insertText" && typeof event.data === "string") {
+      const edit = noteRangeNow(event.data);
+      if (edit !== null) {
+        event.preventDefault();
+        noteApplyText(edit.text, edit.start, edit.end);
+        return;
+      }
+    }
+    if (kind.indexOf("delete") === 0) noteDeleteAsked(event);
+    if (kind.indexOf("insert") === 0) noteKeepCaretVisible();
   });
+  /**
+   * 語ごと・行の端まで消すキー（Ctrl+Backspace など）。消す範囲はブラウザに訊き、隠した記号が
+   * 関わるなら自前で消す。1字消しと選んだ範囲は、下の打鍵の受け口が先に受ける
+   */
+  function noteDeleteAsked(event) {
+    if (!composeOn || reviewLocked || rlOn || composeOpenChunks.length > 0 || !noteNearHidden()) return;
+    const ranges = event.getTargetRanges ? event.getTargetRanges() : [];
+    if (ranges.length === 0) return;
+    const now = noteCaretNow();
+    const atoms = composeCurrentAtoms();
+    const a = composePointToOffset(atoms, ranges[0].startContainer, ranges[0].startOffset);
+    const b = composePointToOffset(atoms, ranges[0].endContainer, ranges[0].endOffset);
+    const edit = noteRangeEdit(now.text, Math.min(a, b), Math.max(a, b), null, memoClassesOf, composeNotation, noteImageShown);
+    if (edit === null) return;
+    event.preventDefault();
+    noteApplyText(edit.text, edit.start, edit.end);
+  }
 
   /*
     Enter・Backspace・Delete。隠した記号が関わるときだけ、本文を core/noteLines.ts の
     noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。関わらないときは
     ブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する Enter は
     日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
-    Shift+Enter はどの行でも止める（理由は core/noteLines.ts の noteKeyRoute）
+    段落の中の改行（Shift+Enter・Ctrl+Enter・Cmd+Enter）は、どの行でも noteBreakPress が受ける
   */
-  compose.addEventListener("keydown", function (event) {
-    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
-    const key = noteKeyRoute(event.key, {
+  function noteRouteOf(event) {
+    return noteKeyRoute(event.key, {
       shift: event.shiftKey === true,
       ctrl: event.ctrlKey === true,
       alt: event.altKey === true,
       meta: event.metaKey === true,
     });
+  }
+
+  /**
+   * 段落の中の改行（設計書6.69「改行の形」）。**打鍵はいつも止める**——止めないと、ブラウザが行の中に
+   * 素の br を入れて見えている行と本文の行の数が合わなくなるか、VS Code の同じキーの割り当てへ渡る。
+   * 入れられないときは理由を1行出す
+   */
+  function noteBreakPress(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!noteCanEdit()) return;
+    // 傍点の語の中（押して開いたかたまり）：本文の中の位置が語の頭としか分からないので、入れない
+    if (composeOn && composeOpenChunks.length > 0) {
+      note.textContent = "傍点の語の中では、段落の中の改行は使えません";
+      return;
+    }
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const edit = noteKeyEdit("Break", now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown);
+    if (edit === null || edit.refused) {
+      note.textContent = "この位置では、次の行の頭が別の書式になってしまうので、改行は入れていません";
+      return;
+    }
+    noteApplyText(edit.text, edit.start, edit.end);
+  }
+  // 打つ面（組んで書く面を開けなかったとき）でも、段落の中の改行は同じキーで入る
+  write.addEventListener("keydown", function (event) {
+    if (composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    if (noteRouteOf(event) === "Break") noteBreakPress(event);
+  });
+
+  compose.addEventListener("keydown", function (event) {
+    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    const key = noteRouteOf(event);
     if (key === null) return;
-    if (key === "stop") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // キーの書き方は Mac なら ⌘ の形へ（core/keyLabels.ts）
-      if (!reviewLocked && !rlOn) {
-        note.textContent = novelaiKeys("原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください");
-      }
+    if (key === "Break") {
+      noteBreakPress(event);
       return;
     }
     if (reviewLocked || rlOn) return;
+    /*
+      傍点の語の中（押して開いたかたまり）の1字消しは、かたまりの受け口（composeTypeIntoChunk）に任せる。
+      ここから見える位置は語の頭なので、語の前の字を消してしまう
+    */
+    if (composeOpenChunks.length > 0) return;
     composeInvalidate();
     const at = composeSelectionNow();
-    if (!at || at.start !== at.end) return;
+    if (!at) return;
     const text = composeDomToNotation(compose);
-    const edit = noteKeyEdit(
-      key,
-      text,
-      at.start,
-      at.end,
-      memoClassesOf(text.split("\n")),
-      composeNotation,
-      noteImageShown
-    );
+    const edit = noteKeyEdit(key, text, at.start, at.end, memoClassesOf, composeNotation, noteImageShown);
     if (edit === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -835,6 +1385,64 @@ const SURFACE_BODY = String.raw`
     noteImageRedress();
     if (changed && composeOn && !composing) composeRepaintMemos();
   }
+
+  /**
+   * 拡張機能が送るカードの字と絵（core/noteSurface.ts の noteCardFace。［貼り付け後］と同じもの）。
+   * 字はいまの本文のぶんが毎回まるごと、絵は新しく取れたものだけが届く。**外のサイトの字と絵なので、
+   * 形を確かめてから使う**（絵は data: の base64 だけ。url("…") の中を閉じる字が入り込まない）。
+   *
+   * 変換中は DOM に触らず、打ち終えたあとの組み直し（composeRepaintMemos）で着せる
+   */
+  function noteTakeCards(message) {
+    let changed = false;
+    if (message.noteCards && typeof message.noteCards === "object") {
+      const next = {};
+      for (const url of Object.keys(message.noteCards)) {
+        const face = message.noteCards[url];
+        if (!face || typeof face.site !== "string" || typeof face.title !== "string") continue;
+        const kind = face.kind === "x" || face.kind === "youtube" || face.kind === "note" ? face.kind : "other";
+        next[url] = { kind: kind, site: face.site, title: face.title };
+      }
+      changed = JSON.stringify(next) !== JSON.stringify(noteCardFaces);
+      noteCardFaces = next;
+    }
+    if (message.noteCardImages && typeof message.noteCardImages === "object") {
+      for (const url of Object.keys(message.noteCardImages)) {
+        const image = message.noteCardImages[url];
+        if (typeof image !== "string" || !/^data:image\/[a-z0-9.+-]+;base64,[A-Za-z0-9+\/]+=*$/.test(image)) continue;
+        noteCardImages[url] = image;
+        changed = true;
+      }
+    }
+    // 外から届いた本文で増えたカードは、書いて増えたのではない（読んでいる所からカーソルへ飛ばさない）
+    if (!composing) noteCardCount = noteCardCountNow();
+    if (changed && composeOn && !composing) composeRepaintMemos();
+  }
+
+  /** カードの所（行の字より下）を押したか。押した行の入れ物を返す */
+  function noteCardAt(event) {
+    const row = event.target && event.target.closest ? event.target.closest("p.nl-card") : null;
+    if (!row || row.parentNode !== compose) return null;
+    const bottom = row.getBoundingClientRect().bottom - parseFloat(getComputedStyle(row).paddingBottom);
+    return event.clientY >= bottom ? row : null;
+  }
+  /*
+    カードの所を押したら、その行の尻へカーソルを置く（画像の行と同じ）。ブラウザに任せると、押した横の
+    位置に近い URL の途中へ入る。URL は開かない。変換中（押すと確定する）・Shift（範囲を伸ばす）は任せる
+  */
+  compose.addEventListener("mousedown", function (event) {
+    if (event.button !== 0 || event.shiftKey || composing || !composeOn) return;
+    const row = noteCardAt(event);
+    if (row === null) return;
+    event.preventDefault();
+    compose.focus({ preventScroll: true });
+    const range = document.createRange();
+    range.selectNodeContents(row);
+    range.collapse(false);
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  });
 
   /* ── 書く面の頭：扉絵の枠と題の欄（設計書6.69「書く面の題と扉絵の場所」） ── */
 
@@ -961,8 +1569,13 @@ const SURFACE_BODY = String.raw`
     const message = event.data;
     if (!message || typeof message.type !== "string") return;
     if (message.type === "noteFormatted") noteTakeFormatted(message);
+    if (message.type === "clipboardText") notePlainTake(message);
     if (message.type === "update" && message.noteImages) noteTakeImages(message.noteImages);
+    if (message.type === "update" || message.type === "noteCards") noteTakeCards(message);
     if (message.type === "update") noteTakeHead(message);
+    if (message.type === "update" && typeof message.noteKeyPriority === "string") {
+      noteTakeKeyPriority(message.noteKeyPriority);
+    }
   });
 
   /** update の便の、扉絵の枠と題の欄の手がかり（文字列と数だけ受け取る） */
@@ -983,5 +1596,5 @@ const SURFACE_BODY = String.raw`
   }
 `;
 
-/** 画面の台本（扉絵の窓の台本を末尾に足す） */
-export const NOTE_SURFACE_SOURCE = SURFACE_BODY + NOTE_COVER_SOURCE;
+/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;

@@ -10,7 +10,7 @@
 
 ![校正・メモパネルで指摘を1件ずつ直すところ](media/promo/fix.gif)
 
-このリポジトリの版：**1.24.4**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.24.4**）。Marketplace に出ている版はこれより遅れることがあります。
+このリポジトリの版：**1.26.0**（[Marketplace](https://marketplace.visualstudio.com/items?itemName=nonahisa.novel-ai-assistant) に出ている版は **1.24.4**）。Marketplace に出ている版はこれより遅れることがあります。
 
 Cursor・VSCodium など VS Code 以外のエディターでは、[Open VSX](https://open-vsx.org/extension/nonahisa/novel-ai-assistant) から入れられます。
 
@@ -197,6 +197,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
   - 書く面は見たままの形です。見出し・太字・取り消し線・引用・箇条書き・番号つきの記号は画面では隠れ、ファイルには記号がそのまま残ります。箇条書きと番号つきの行で Enter を押すと、次の行にも印が付きます
   - 上の列のボタン（大見出し・小見出し・太字・取り消し線・引用・箇条書き・番号つき・区切り線・リンク・コード・目次）で、note と同じ書き方の記法を入れます
   - ［貼り付け後］では、作品フォルダーの中の画像・目次（`[目次]` か `[TOC]` だけの行の位置）・埋め込みカード（URL だけの行）も見られます
+  - URL だけの行には、書く面でもその下にカードが出ます。題名と絵を出すため、原稿（note）を開いているあいだ、その URL のサイトへ自動で問い合わせます（原稿の本文は送りません）。止めるには、VS Code の左下の歯車 →［設定］→ 上の検索の欄に `novelai.noteEditor.fetchCardInfo` と入れ、チェックを外します
 - 下の欄：［← 前の話］［次の話 →］［最新話］と、右端に［保存］。その下に作品の総字数・このファイルの字数・今日書いた字数が出ます
 - 保存・元に戻す・外部ツールで書き換えられたときの読み直しは、ふつうのエディターと同じです（文字コードと改行も変わりません）。ファイルの関連付けも変えないので、エクスプローラーから開けば従来どおりです
 
@@ -379,7 +380,7 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 
 不具合を伝えるときは「ヘルプ → 障害報告用の記録」で、直近の記録をテキスト1枚に書き出せます。書き出したあとの［Discord で報告する］を押すと、記録ファイルの場所をコピーして Discord の #不具合報告 を開き、送る手順を出します。/不具合報告 の「添付」にそのファイルを付けると、入力窓に要約が入ります。添付したファイルはほかの会員には見えません。原稿の本文・AIの応答・人物名・作品名・APIキーは伏せます。外へは送りません。
 
-使い方の質問・不具合・要望は、Discord のサーバー「小説執筆部屋」（https://discord.gg/6pcuUaCMax）で受け付けています。「ヘルプ → コミュニティ（Discord）」からも開けます。GitHub をお使いなら、不具合は [Issues](https://github.com/nonahisa/novel-ai-assistant/issues) へも送れます。
+使い方の質問・不具合・要望は、Discord のサーバー「小説と創作ツールの部屋」（https://discord.gg/6pcuUaCMax）で受け付けています。「ヘルプ → コミュニティ（Discord）」からも開けます。GitHub をお使いなら、不具合は [Issues](https://github.com/nonahisa/novel-ai-assistant/issues) へも送れます。
 
 ---
 
@@ -534,7 +535,8 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.manuscriptEditor.vertical` | `true` | 「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする |
 | `novelai.manuscriptEditor.fontFamily` | （空） | 原稿の画面で使う書体。空ならゴシック（Windows はメイリオ、Mac はヒラギノ角ゴ） |
 | `novelai.manuscriptEditor.readAloudRate` | `1` | 読み上げの速さ（0.5〜2） |
-| `novelai.noteEditor.fetchCardInfo` | `false` | 原稿（note）の埋め込みカードに、題名と絵を出す。原稿（note）の［貼り付け後］を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。問い合わせるのは https の、家の外のサイトだけです（http・localhost・家の中の番地には問い合わせず、カードは URL の形のままです）。送るのは URL を読み込む頼みだけで、原稿の本文は送りません |
+| `novelai.noteEditor.fetchCardInfo` | `true` | 原稿（note）の URL のカードに、題名と絵を出す。原稿（note）を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。問い合わせるのは https の、家の外のサイトだけです（http・localhost・家の中の番地には問い合わせず、カードは URL の形のままです）。打っている途中の URL には問い合わせず、1つの URL は開いているあいだに1回だけです。送るのは URL を読み込む頼みだけで、原稿の本文は送りません。切にするとどこへも問い合わせません |
+| `novelai.noteEditor.keyPriority` | `note` | 原稿（note）で、note の書式のキーと VS Code のキーが同じときに使うほう。`vscode` にすると書式のキーは効かず、VS Code の操作が動きます。書式は上の列のボタンで付けられます |
 | `novelai.compositionLine` | `left` | 縦書きで変換中の字に付く線を、行の左右どちらに出すか。右はテスト中 |
 | `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。送るのは学習の写しだけ |
 | `novelai.ime.notifyCurrentWork` | `true` | Rittoku IME へいまの作品を知らせ、作品ごとの辞書に切り替える。Rittoku IME が入っている PC でだけ働く |

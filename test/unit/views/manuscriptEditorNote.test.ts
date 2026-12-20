@@ -183,7 +183,7 @@ describe("拡張機能側の繋ぎ", () => {
     expect(feature).toContain("noteLike && notePreviewWanted");
     // note の入口では画像・カードの足しを3つ目に渡す（設計書6.69）。ほかの入口は undefined
     expect(feature).toMatch(
-      /renderNotePreview\(\s*text,\s*memoMarkersOf\(document\),\s*noteExtras\?\.surface\(text\)\s*\)/
+      /renderNotePreview\(\s*text,\s*memoMarkersOf\(document\),\s*noteExtras\?\.surface\(\)\s*\)/
     );
     expect(feature).toContain("notePreviewWanted = message.on");
   });

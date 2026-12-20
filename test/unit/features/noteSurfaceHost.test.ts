@@ -26,6 +26,12 @@ describe("記法の頼み", () => {
     expect(ask({}).posted).toEqual([{ type: "noteFormatted", seq: 1, text: "**店**", start: 2, end: 3 }]);
   });
 
+  test("キーからだけ頼める「見出しを外す」にも答える", () => {
+    expect(ask({ action: "headingOff", text: "## 店", start: 4, end: 4 }).posted).toEqual([
+      { type: "noteFormatted", seq: 1, text: "店", start: 1, end: 1 },
+    ]);
+  });
+
   test("知らない操作・本文の外の位置には答えず、記録だけ残す", () => {
     for (const bad of [{ action: "delete" }, { start: 5 }, { end: -1 }, { seq: 1.5 }, { text: 3 }]) {
       const result = ask(bad as Record<string, unknown>);
@@ -75,5 +81,40 @@ describe("題の欄の頼み", () => {
 
   test("用件の見分けに入る", () => {
     expect(isNoteSurfaceMessage({ type: "noteTitle" })).toBe(true);
+  });
+});
+
+/** 選ばずに押した太字から抜ける（設計書6.69「書式のキー」）。画面が、その行の隠れている対を添える */
+describe("記法の頼みに添える対", () => {
+  function ask(pairs: unknown) {
+    const posted: Array<Record<string, unknown>> = [];
+    const logs: string[] = [];
+    answerNoteFormat(
+      { type: "noteFormat", seq: 1, action: "bold", text: "**店**", start: 3, end: 3, pairs } as NoteFormatIncoming,
+      (reply) => posted.push(reply),
+      (text) => logs.push(text)
+    );
+    return { posted, logs };
+  }
+
+  test("本文と合う対なら、抜けた位置を返す", () => {
+    expect(ask([{ start: 0, end: 5, open: 2, close: 2, kind: "nb" }]).posted).toEqual([
+      { type: "noteFormatted", seq: 1, text: "**店**", start: 5, end: 5, leftFrom: 3 },
+    ]);
+  });
+
+  test("本文と合わない対・形の違うものには答えず、記録だけ残す", () => {
+    for (const bad of [
+      "x",
+      [null],
+      [{ start: 0, end: 4, open: 2, close: 2, kind: "nb" }],
+      [{ start: 0, end: 99, open: 2, close: 2, kind: "nb" }],
+      [{ start: 0, end: 5, open: 2, close: 2, kind: "ns" }],
+      [{ start: 0, end: 5, open: 1, close: 1, kind: "nb" }],
+    ]) {
+      const result = ask(bad);
+      expect(result.posted, JSON.stringify(bad)).toEqual([]);
+      expect(result.logs, JSON.stringify(bad)).toHaveLength(1);
+    }
   });
 });

@@ -4,14 +4,17 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
+  noteItemLines,
+  noteParagraphsOf,
+  notePiecesOf,
   noteTocEntries,
   parseNoteBlocks,
-  type NoteBlock,
+  type NotePiece,
   type NoteTocEntry,
 } from "./noteMarkdown";
 import type { MemoMarkers } from "./memoMarkers";
 import type { NoteCardInfo } from "./noteCardInfo";
-import { noteCardShape, type NoteCardKind } from "./noteSurface";
+import { NOTE_CARD_MARKS, noteCardFace } from "./noteSurface";
 
 /**
  * 「noteに貼ったときの見た目」を組む（設計書6.69）。
@@ -51,7 +54,7 @@ export { NOTE_UNSUPPORTED } from "./noteMarkdown";
 export interface NotePreviewSurface {
   /** 本文の画像の道 → 画面で読める場所。作品フォルダーの外・見つからないものは undefined */
   imageUri(src: string): string | undefined;
-  /** 取ってある題名と絵（設定で入れたときだけ。無ければ URL の形だけで描く） */
+  /** 取ってある題名と絵（取れるまでと、設定を切ったときは無い。URL の形だけで描く） */
   cardInfo(url: string): NoteCardInfo | undefined;
 }
 
@@ -70,11 +73,38 @@ export function renderNotePreview(
   const blocks = parseNoteBlocks(text, markers);
   // 目次は見出しから組む。目印の行が無ければ使わないので、あるときだけ組む
   const toc = surface && blocks.some((block) => block.kind === "toc") ? noteTocEntries(blocks) : [];
-  return blocks.map((block) => renderBlock(block, surface, toc)).join("");
+  return notePiecesOf(blocks)
+    .map((piece) =>
+      piece.kind === "paragraph" ? renderParagraph(piece.lines) : renderBlock(piece.block, surface, toc)
+    )
+    .join("");
+}
+
+/**
+ * 1つの段落（続く行は `<br>`。まとめ方は貼るときと同じ `notePiecesOf`）。空の段落は間隔として残す。
+ * 注意の印は、段落の頭にまとめず、**その行の頭**に置く（どの行のことかが分かるように）
+ */
+function renderParagraph(lines: readonly string[]): string {
+  if (lines.length === 0) return '<p class="note-empty"></p>';
+  const { html, flagged } = renderLines(lines);
+  return `<p class="note-p${flagged}">${html}</p>`;
+}
+
+/** 段落の中身と、印の付いた行があるときに足す class */
+function renderLines(lines: readonly string[]): { html: string; flagged: string } {
+  let flagged = "";
+  const inner = lines.map((line) => {
+    const warn = new Set<string>();
+    const html = renderInline(line, warn);
+    if (warn.size === 0) return html;
+    flagged = " note-flagged";
+    return warnMark(warn) + html;
+  });
+  return { html: inner.join("<br>"), flagged };
 }
 
 function renderBlock(
-  block: NoteBlock,
+  block: Extract<NotePiece, { kind: "block" }>["block"],
   surface: NotePreviewSurface | undefined,
   toc: readonly NoteTocEntry[]
 ): string {
@@ -87,10 +117,6 @@ function renderBlock(
         return wrap("p", "note-p", renderInline(block.raw.join(""), warn), warn);
       }
       return renderToc(toc);
-    case "empty":
-      // noteでは空行がそのまま間隔になる。詰めると読み味が変わる
-      return '<p class="note-empty"></p>';
-
     case "rule":
       return '<hr class="note-hr">';
 
@@ -119,16 +145,22 @@ function renderBlock(
     case "quote": {
       // **続く引用行は1つのかたまりにする。** noteの引用は縦線1本で
       // まとまるので、行ごとに区切ると線が何本も並ぶ。
-      // 中の空行は全角スペースの行になる（貼るときと同じ扱い）
-      const parts = block.lines.map((line) =>
-        line.trim() ? renderInline(line, warn) : "　"
+      // 中のまとめ方は本文の段落と同じ（空行で段落が分かれる）。最後の段落は p で包まない
+      // ——段落の下の余白のぶん、引用の線が字より長く伸びるため
+      const paragraphs = noteParagraphsOf(block.lines);
+      const last = renderLines(paragraphs.pop() ?? []);
+      return (
+        `<blockquote class="note-quote${last.flagged}">` +
+        `${paragraphs.map(renderParagraph).join("")}${last.html}</blockquote>`
       );
-      return wrap("blockquote", "note-quote", parts.join("<br>"), warn);
     }
 
     case "list": {
       const items = block.items
-        .map((item) => wrap("li", "note-item", renderInline(item, warn), warn))
+        .map((item) => {
+          const inner = noteItemLines(item).map((line) => renderInline(line, warn)).join("<br>");
+          return wrap("li", "note-item", inner, warn);
+        })
         .join("");
       const tag = block.ordered ? "ol" : "ul";
       return `<${tag} class="note-list">${items}</${tag}>`;
@@ -181,11 +213,6 @@ function renderBlock(
         `<span class="note-embed-label">${escapeHtml(NOTE_SURFACE_TIPS.card)}</span>` +
         "</p>"
       );
-
-    case "text": {
-      const inner = renderInline(block.text, warn);
-      return wrap("p", "note-p", inner, warn);
-    }
   }
 }
 
@@ -209,22 +236,6 @@ function renderToc(entries: readonly NoteTocEntry[]): string {
   );
 }
 
-/** カードの絵の所に置く印（絵を取っていないとき） */
-const CARD_MARKS: Record<NoteCardKind, string> = {
-  x: "𝕏",
-  youtube: "▶",
-  note: "n",
-  other: "↗",
-};
-
-/** 取っていないときのカードの題（URL の形から言えることだけ） */
-const CARD_TITLES: Record<NoteCardKind, string> = {
-  x: "X の投稿",
-  youtube: "動画の埋め込み",
-  note: "note の記事",
-  other: "リンクのカード",
-};
-
 /**
  * 埋め込みカード（URL の形で X・YouTube・note の記事・そのほかを分ける）。
  *
@@ -232,19 +243,16 @@ const CARD_TITLES: Record<NoteCardKind, string> = {
  * HTML として読ませると画面に何でも差し込めてしまう。
  */
 function renderCard(url: string, info: NoteCardInfo | undefined): string {
-  const shape = noteCardShape(url);
-  const title = info?.title ?? CARD_TITLES[shape.kind];
+  const face = noteCardFace(url, info);
   const thumb = info?.image
     ? `<img class="note-card-img" src="${escapeHtml(info.image)}" alt="">`
-    : `<span class="note-card-mark">${escapeHtml(CARD_MARKS[shape.kind])}</span>`;
-  const site =
-    shape.kind === "x" && shape.handle ? `@${shape.handle} ・ ${shape.site}` : shape.site;
+    : `<span class="note-card-mark">${escapeHtml(NOTE_CARD_MARKS[face.kind])}</span>`;
   return (
-    `<div class="note-card note-card-${shape.kind}">` +
+    `<div class="note-card note-card-${face.kind}">` +
     `<div class="note-card-thumb">${thumb}</div>` +
     '<div class="note-card-meta">' +
-    `<div class="note-card-site">${escapeHtml(site)}</div>` +
-    `<div class="note-card-title">${escapeHtml(title)}</div>` +
+    `<div class="note-card-site">${escapeHtml(face.site)}</div>` +
+    `<div class="note-card-title">${escapeHtml(face.title)}</div>` +
     `<div class="note-card-url">${escapeHtml(url)}</div>` +
     "</div></div>" +
     `<span class="note-tip">${escapeHtml(NOTE_SURFACE_TIPS.card)}</span>`
@@ -266,9 +274,12 @@ function wrap(
   if (warn.size === 0) {
     return `<${tag} class="${className}">${inner}</${tag}>`;
   }
-  const reason = escapeHtml([...warn].join("／"));
-  const mark = `<span class="note-warn" title="${reason}">※</span>`;
-  return `<${tag} class="${className} note-flagged">${mark}${inner}</${tag}>`;
+  return `<${tag} class="${className} note-flagged">${warnMark(warn)}${inner}</${tag}>`;
+}
+
+/** noteに無い記法の印（理由はホバーで出す） */
+function warnMark(warn: ReadonlySet<string>): string {
+  return `<span class="note-warn" title="${escapeHtml([...warn].join("／"))}">※</span>`;
 }
 
 /**

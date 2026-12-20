@@ -9,6 +9,7 @@ import {
 import { renderNotePreview } from "../../../src/core/notePreview";
 import {
   applyNoteFormat,
+  NOTE_FORMAT_ACTIONS,
   noteCardShape,
   resolveNoteImagePath,
 } from "../../../src/core/noteSurface";
@@ -18,6 +19,7 @@ import {
   type NoteCardInfoDeps,
 } from "../../../src/core/noteCardInfo";
 import { noteCopyMessage } from "../../../src/core/postingConvert";
+import { noteLineRules } from "../../../src/core/noteLines";
 
 /**
  * 入口「原稿（note）」の決まり（作者の決定 2026-12-06。設計書6.69）。
@@ -261,6 +263,15 @@ describe("上の列のボタン（Markdown の記法を入れる）", () => {
     expect(applyNoteFormat("一\n二\n三", 2, 2, "heading2").text).toBe("一\n## 二\n三");
   });
 
+  it("見出しを外す（キーだけ）：どの段でも外し、見出しでない行は1字も変えない", () => {
+    expect(applyNoteFormat("## 駅前", 4, 4, "headingOff")).toEqual({ text: "駅前", start: 1, end: 1 });
+    expect(applyNoteFormat("#### 駅前", 9, 9, "headingOff").text).toBe("駅前");
+    expect(applyNoteFormat("## 一\n- 二\n三", 0, 10, "headingOff").text).toBe("一\n- 二\n三");
+    expect(applyNoteFormat("駅前", 1, 1, "headingOff")).toEqual({ text: "駅前", start: 1, end: 1 });
+    // 上の列のボタンは増やさない
+    expect(NOTE_FORMAT_ACTIONS).not.toContain("headingOff");
+  });
+
   it("太字は選んだ所を ** で囲む。囲んである所を押すと外す。選んでいなければ間にカーソル", () => {
     expect(applyNoteFormat("閉まった店", 0, 4, "bold")).toEqual({
       text: "**閉まった**店",
@@ -374,6 +385,73 @@ describe("カードの題名と絵の問い合わせ", () => {
     expect(d.pages.length).toBe(1);
   });
 
+  /** 頼まれたページを、こちらが合図するまで返さない偽物（同時に走る数を見る） */
+  function slowDeps(overrides: Partial<NoteCardInfoDeps> = {}) {
+    const open = new Map<string, () => void>();
+    const d = deps({
+      fetchPage: (url) => {
+        d.pages.push(url);
+        return new Promise((resolve) => open.set(url, () => resolve("<title>題</title>")));
+      },
+      ...overrides,
+    });
+    const answer = async (url: string) => {
+      open.get(url)?.();
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    };
+    return { d, answer };
+  }
+  const five = ["a", "b", "c", "d", "e"].map((name) => `https://${name}.example/`);
+
+  it("同時に走らせるのは3本まで。1本終わるごとに次を始め、どれも1回だけ", async () => {
+    const { d, answer } = slowDeps();
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five.slice(0, 3));
+    await answer(five[1]);
+    expect(d.pages).toEqual(five.slice(0, 4));
+    await answer(five[0]);
+    expect(d.pages).toEqual(five);
+    for (const url of five) await answer(url);
+    await source.settled();
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five);
+  });
+
+  it("順番を待つ間に、消した URL は問い合わせない", async () => {
+    const { d, answer } = slowDeps();
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    source.want([...five.slice(0, 3), five[4]], () => undefined);
+    for (const url of five.slice(0, 3)) await answer(url);
+    expect(d.pages).toEqual([...five.slice(0, 3), five[4]]);
+  });
+
+  it("順番を待つ間に画面が裏へ回ったら始めない。見えてからもう一度頼まれたら始める", async () => {
+    let visible = true;
+    const { d, answer } = slowDeps({ visible: () => visible });
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    visible = false;
+    for (const url of five.slice(0, 3)) await answer(url);
+    expect(d.pages).toEqual(five.slice(0, 3));
+    visible = true;
+    source.want(five, () => undefined);
+    expect(d.pages).toEqual(five);
+  });
+
+  it("順番を待つ間に設定を切ったら、残りは問い合わせない", async () => {
+    let enabled = true;
+    const { d, answer } = slowDeps({ enabled: () => enabled });
+    const source = new NoteCardInfoSource(d);
+    source.want(five, () => undefined);
+    enabled = false;
+    for (const url of five.slice(0, 3)) await answer(url);
+    await source.settled();
+    expect(d.pages).toEqual(five.slice(0, 3));
+  });
+
   it("失敗は黙って URL の形のまま。ログに残し、作者には知らせない", async () => {
     const d = deps({
       fetchPage: async () => {
@@ -457,5 +535,94 @@ describe("カードの題名と絵の問い合わせ", () => {
     expect(
       parseCardInfo('<meta property="og:image" content="javascript:alert(1)">', "https://example.com/a")
     ).toEqual({});
+  });
+});
+
+/**
+ * 選ばずに押した太字・取り消し線（作者の頼み 2026-12-20。設計書6.69「書式のキー」）：
+ * Ctrl+B → 打つ → もう一度 Ctrl+B で、太字から抜ける。カーソルは | で書く
+ */
+describe("選ばずに太字・取り消し線を押す（押すたびに入る・抜ける）", () => {
+  const rules = noteLineRules();
+
+  /** 書く面と同じ決まりで、その行の隠れている対を渡す */
+  function press(marked: string, action: "bold" | "strike") {
+    const at = marked.indexOf("|");
+    const text = marked.slice(0, at) + marked.slice(at + 1);
+    const done = applyNoteFormat(text, at, at, action, rules.notePairsAt(text, at));
+    expect(done.start).toBe(done.end);
+    return { marked: done.text.slice(0, done.start) + "|" + done.text.slice(done.start), leftFrom: done.leftFrom };
+  }
+
+  it("中身の尻で押すと、本文は変えずに閉じの記号の後ろへ抜ける（抜ける前の位置を添える）", () => {
+    expect(press("**太字|**", "bold")).toEqual({ marked: "**太字**|", leftFrom: 4 });
+    expect(press("前~~線|~~後", "strike")).toEqual({ marked: "前~~線~~|後", leftFrom: 4 });
+    expect(press("一\n- **太字|**\n二", "bold").marked).toBe("一\n- **太字**|\n二");
+  });
+
+  it("入れ子：押した書式の対から抜ける（あいだの閉じの記号はまたぐ）", () => {
+    expect(press("**~~字|~~**", "bold")).toEqual({ marked: "**~~字~~**|", leftFrom: 5 });
+    expect(press("**~~字|~~**", "strike")).toEqual({ marked: "**~~字~~|**", leftFrom: 5 });
+    expect(press("**~~字~~|**", "bold")).toEqual({ marked: "**~~字~~**|", leftFrom: 7 });
+  });
+
+  it("中身の無い対の中で押すと、記号を両方外す（押し直しで取り消し）", () => {
+    expect(press("前****後".replace("****", "**|**"), "bold")).toEqual({ marked: "前|後", leftFrom: undefined });
+    expect(press("~~|~~", "strike").marked).toBe("|");
+    // 対の途中で押した直後の押し直しも、元へ戻る
+    expect(press("**太**|**字**", "bold").marked).toBe("**太|字**");
+  });
+
+  it("対の途中は、間に打つ字だけ書式が外れるように割る", () => {
+    expect(press("**太|字**", "bold")).toEqual({ marked: "**太**|**字**", leftFrom: undefined });
+  });
+
+  it("閉じの記号のすぐ後ろで押すと、太字の中の尻へ戻る（新しい対を作ると、記号が字として見える）", () => {
+    expect(press("**太字**|", "bold")).toEqual({ marked: "**太字|**", leftFrom: undefined });
+    expect(press("~~線~~|後", "strike").marked).toBe("~~線|~~後");
+    // 新しい対を作った形は、どちらの対も読めない（戻る側にした理由）
+    const line = "**太字****次**";
+    expect(rules.noteLineLayout(line, rules.noteLineInfos([line])[0]).ranges).toEqual([]);
+  });
+
+  it("対と読めない形・ほかの書式の対の中・コードの中では、今までどおり間にカーソルの対を入れる", () => {
+    expect(press("店|", "bold").marked).toBe("店**|**");
+    expect(press("***|***", "bold").marked).toBe("*****|*****");
+    expect(press("~~線|~~", "bold").marked).toBe("~~線**|**~~");
+    expect(press("```\n**太字|**\n```", "bold").marked).toBe("```\n**太字**|****\n```");
+  });
+
+  it("対を渡さなければ今までどおり。選んでいるときは対を見ない", () => {
+    expect(applyNoteFormat("**太字**", 4, 4, "bold").text).toBe("**太字******");
+    expect(applyNoteFormat("**太字**", 2, 4, "bold", rules.notePairsAt("**太字**", 2))).toEqual({
+      text: "太字",
+      start: 0,
+      end: 2,
+    });
+  });
+});
+
+/** 抜けたあとに入った字を、閉じの記号の後ろへ移す本文（core/noteLines.ts の noteLeftFix） */
+describe("抜けたあとに入った字の移し方", () => {
+  const rules = noteLineRules();
+
+  it("控えたときの本文に、記号の手前へ字が足されただけなら、記号の後ろへ移す", () => {
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太い字**")).toEqual({ text: "**太い**字", start: 7, end: 7 });
+    expect(rules.noteLeftFix("前**太い**後", 5, 7, "前**太いです**後")?.text).toBe("前**太い**です後");
+    // 入れ子：内側の記号の手前・記号と記号のあいだのどちらに入っても
+    expect(rules.noteLeftFix("**~~字~~**", 5, 9, "**~~字い~~**")?.text).toBe("**~~字~~**い");
+    expect(rules.noteLeftFix("**~~字~~**", 5, 9, "**~~字~~い**")?.text).toBe("**~~字~~**い");
+    expect(rules.noteLeftFix("**~~字~~**", 5, 7, "**~~字い~~**")?.text).toBe("**~~字~~い**");
+    // 中身の尻と同じ字を打っても取り違えない
+    expect(rules.noteLeftFix("**字**", 3, 5, "**字字**")).toEqual({ text: "**字**字", start: 6, end: 6 });
+  });
+
+  it("もう後ろに入っている・ほかの所も変わった・消えた・行が割れたときは、何もしない", () => {
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太い**字")).toBeNull();
+    expect(rules.noteLeftFix("**太い**後", 4, 6, "**太い字**")).toBeNull();
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太字い**")).toBeNull();
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太**")).toBeNull();
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太い**")).toBeNull();
+    expect(rules.noteLeftFix("**太い**", 4, 6, "**太い\n字**")).toBeNull();
   });
 });

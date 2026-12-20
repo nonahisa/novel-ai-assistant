@@ -72,6 +72,8 @@ const HEADING = new RegExp(NOTE_LINE_PATTERNS.heading);
 const QUOTE = new RegExp(NOTE_LINE_PATTERNS.quote);
 const BULLET = new RegExp(NOTE_LINE_PATTERNS.bullet);
 const NUMBERED = new RegExp(NOTE_LINE_PATTERNS.numbered);
+/** 項目の続き（頭が半角の空白2つ以上）。項目か続きのすぐ後ろでだけ見る（`listAt`） */
+const ITEM_CONT = new RegExp(NOTE_LINE_PATTERNS.itemCont);
 /** コードの囲み。言語名は付いていなくてよい */
 const FENCE = new RegExp(NOTE_LINE_PATTERNS.fence);
 /**
@@ -104,7 +106,8 @@ export type NoteBlock =
   | { kind: "heading"; level: number; text: string; raw: string[] }
   | { kind: "rule"; raw: string[] }
   | { kind: "quote"; lines: string[]; raw: string[] }
-  | { kind: "list"; ordered: boolean; items: string[]; raw: string[] }
+  /** items は項目ごとの行（2つ目からは項目の中の改行のあと）。nested は字下げした項目があるか */
+  | { kind: "list"; ordered: boolean; items: string[][]; nested: boolean; raw: string[] }
   | { kind: "code"; lang: string; lines: string[]; raw: string[] }
   | { kind: "image"; alt: string; src: string; raw: string[] }
   | { kind: "embed"; url: string; raw: string[] }
@@ -294,7 +297,7 @@ export function toNoteMarkdown(
 
       case "list":
         titleTaken = true;
-        // **字下げはそのまま。** noteは入れ子の箇条書きを読む
+        // **字下げはそのまま。** noteは入れ子の箇条書きを読む。項目の続きの行も、頭の空白ごと残す
         for (const line of block.raw) {
           const converted = inline(line);
           push(converted.text, converted.images);
@@ -500,7 +503,7 @@ export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[
       continue;
     }
 
-    const list = listAt(lines, at);
+    const list = listAt(lines, at, memo);
     if (list) {
       blocks.push(list.block);
       at = list.next;
@@ -556,26 +559,101 @@ function quoteAt(
   return { block: { kind: "quote", lines: collected, raw }, next: at };
 }
 
-/** 続く箇条書き（番号リスト）を1つのかたまりへ。無ければ undefined */
+/**
+ * 続く箇条書き（番号リスト）を1つのかたまりへ。無ければ undefined。
+ *
+ * 項目の続き（作者の決定 2026-12-20）は、その項目の2行目からになる。見分ける順は書く面
+ * （`noteLines.ts` の `noteLineInfos`）と同じ：囲み・メモ・字下げした項目が先
+ */
 function listAt(
   lines: readonly string[],
-  from: number
+  from: number,
+  memo: readonly boolean[]
 ): { block: NoteBlock; next: number } | undefined {
   const ordered = NUMBERED.test(lines[from]);
   const pattern = ordered ? NUMBERED : BULLET;
   if (!pattern.test(lines[from])) return undefined;
 
-  const items: string[] = [];
+  const items: string[][] = [];
   const raw: string[] = [];
+  let nested = false;
   let at = from;
   while (at < lines.length) {
-    const matched = pattern.exec(lines[at]);
-    if (!matched) break;
-    items.push(matched[1]);
-    raw.push(lines[at]);
+    const line = lines[at];
+    const matched = pattern.exec(line);
+    if (matched) {
+      items.push([matched[1]]);
+      if (/^\s/.test(line)) nested = true;
+    } else {
+      const cont = ITEM_CONT.exec(line);
+      if (!cont || memo[at] || FENCE.test(line) || BULLET.test(line) || NUMBERED.test(line)) break;
+      items[items.length - 1].push(cont[2]);
+    }
+    raw.push(line);
     at += 1;
   }
-  return { block: { kind: "list", ordered, items, raw }, next: at };
+  return { block: { kind: "list", ordered, items, nested, raw }, next: at };
+}
+
+/** note に貼った形の並びの1つ。paragraph は1つの段落（行の並び。空なら空の段落） */
+export type NotePiece =
+  | { kind: "paragraph"; lines: string[] }
+  | { kind: "block"; block: Exclude<NoteBlock, { kind: "text" | "empty" }>; index: number };
+
+/**
+ * 行を、本物の note と同じ段落へまとめる（作者の決定 2026-12-20。設計書6.69「改行の形」）。
+ *
+ * 続く行は1つの段落（中の改行は `<br>` になる）、空行1つで段落が分かれる。空行が2つ以上続いたら、
+ * 2つ目から1つにつき空の段落を1つ置く（作者が空けた間を残す）
+ */
+export function noteParagraphsOf(lines: readonly string[]): string[][] {
+  const out: string[][] = [];
+  let open: string[] | undefined;
+  let blanks = 0;
+  for (const line of lines) {
+    if (!line.trim()) {
+      open = undefined;
+      blanks += 1;
+      if (blanks > 1) out.push([]);
+      continue;
+    }
+    blanks = 0;
+    if (open) open.push(line);
+    else out.push((open = [line]));
+  }
+  return out;
+}
+
+/**
+ * かたまりの並びを、note に貼った形の並びへ。続くふつうの行と空行だけを段落へまとめ、ほかの
+ * かたまり（見出し・画像・区切り線・箇条書き・引用・コード・表・URL だけの行・目次の目印）は
+ * 段落を切る。**ヘルパーへ渡す html（noteEnvelope.ts）と［貼り付け後］（notePreview.ts）が同じ
+ * ものを使う**——写しを持つと、見せた形と貼った形が食い違う
+ */
+export function notePiecesOf(blocks: readonly NoteBlock[]): NotePiece[] {
+  const out: NotePiece[] = [];
+  let run: string[] = [];
+  const flush = () => {
+    out.push(...noteParagraphsOf(run).map((lines) => ({ kind: "paragraph" as const, lines })));
+    run = [];
+  };
+  blocks.forEach((block, index) => {
+    if (block.kind === "text") run.push(block.text);
+    else if (block.kind === "empty") run.push("");
+    else {
+      flush();
+      out.push({ kind: "block", block, index });
+    }
+  });
+  flush();
+  return out;
+}
+
+/** 項目の行から、尻の中身の無い続きを落としたもの（項目そのものの1行目は残す） */
+export function noteItemLines(item: readonly string[]): string[] {
+  let end = item.length;
+  while (end > 1 && !item[end - 1].trim()) end -= 1;
+  return item.slice(0, end);
 }
 
 /**

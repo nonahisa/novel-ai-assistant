@@ -164,6 +164,8 @@ const MARKDOWN_ALLOWED = new Set([
     設計書6.69）。**入れる先は作者の .md の原稿**で、画面に出す文言は1つも無い
   */
   "src/core/noteSurface.ts",
+  // 貼り付けた html を、原稿（note）の本文に入れる記法へ直す（画面に出す知らせの文には混ぜていない）
+  "src/core/noteHtmlToMarkdown.ts",
 ]);
 
 function collectSources(dir: string, out: string[] = []): string[] {
