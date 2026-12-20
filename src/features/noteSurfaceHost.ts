@@ -9,7 +9,9 @@
 
 import {
   applyNoteFormat,
+  isNoteFormatPair,
   isNoteFormatRequest,
+  type NoteFormatPair,
   type NoteFormatRequest,
 } from "../core/noteSurface";
 import { insertNoteTitle } from "../core/noteTitle";
@@ -22,6 +24,8 @@ export interface NoteFormatIncoming {
   text: string;
   start: number;
   end: number;
+  /** カーソルのある行の、太字・取り消し線の対（選ばずに押したときだけ添える） */
+  pairs?: NoteFormatPair[];
 }
 
 /**
@@ -52,6 +56,13 @@ function isIndex(value: unknown): value is number {
   return typeof value === "number" && Number.isInteger(value) && value >= 0;
 }
 
+/** 添えられた対が無いか、どれも本文の字と合っているか */
+function hasUsablePairs(message: NoteFormatIncoming): boolean {
+  const pairs: unknown = message.pairs;
+  if (pairs === undefined) return true;
+  return Array.isArray(pairs) && pairs.every((pair) => isNoteFormatPair(pair, message.text));
+}
+
 /**
  * 記法の頼みに答える。**画面から届く値を信用しない**——形の合わないものには答えず、
  * 記録だけ残す（画面は答えが来なければ何も当てない）。
@@ -73,12 +84,13 @@ export function answerNoteFormat(
     !isIndex(message.end) ||
     message.start > message.text.length ||
     message.end > message.text.length ||
-    !isNoteFormatRequest(message.action)
+    !isNoteFormatRequest(message.action) ||
+    !hasUsablePairs(message)
   ) {
     log("原稿（note）：記法の頼みの形が合わないので答えませんでした");
     return;
   }
-  const done = applyNoteFormat(message.text, message.start, message.end, message.action);
+  const done = applyNoteFormat(message.text, message.start, message.end, message.action, message.pairs);
   post({ type: "noteFormatted", seq: message.seq, ...done });
 }
 

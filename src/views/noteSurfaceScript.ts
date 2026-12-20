@@ -673,8 +673,72 @@ const SURFACE_BODY = String.raw`
     return { text: write.value, start: write.selectionStart, end: write.selectionEnd };
   }
 
+  /*
+    ── 太字・取り消し線から抜けた控え（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ──
+
+    抜けると、カーソルは本文の上では閉じの記号の後ろにいる。ところが記号は隠してあるので、Chromium は
+    打った字を記号の手前（太字の中）へ入れる（画面を出さない Edge で、打つ・変換のどちらでも確かめた）。
+    そこで「抜けた」を1つだけ控え、次に入った字が記号の手前にあれば、後ろへ移した本文に直す。
+    どの字を移すかの確かめは core/noteLines.ts の noteLeftFix（足されただけでなければ何もしない）。
+
+    カーソルを動かした・別の所を書き換えた・焦点が外れたら捨てる。**変換中は DOM を触らない**ので、
+    変換は確定のあとで直す。原稿に見えない字（ゼロ幅の字）を入れて置き場所を作る手は使わない
+  */
+  /** 控え：抜けたときの本文・抜ける前と後の位置・カーソルを置いた所。無ければ null */
+  var noteLeft = null;
+
+  /** 抜けたときのカーソルから動いていないか */
+  function noteLeftStays() {
+    const selection = window.getSelection();
+    return (
+      noteLeft !== null && composeOn && !!selection && selection.isCollapsed &&
+      selection.focusNode === noteLeft.node && selection.focusOffset === noteLeft.offset
+    );
+  }
+
+  function noteLeftKeep(text, from, to) {
+    const selection = window.getSelection();
+    noteLeft = composeOn && selection && selection.focusNode
+      ? { text: text, from: from, to: to, node: selection.focusNode, offset: selection.focusOffset }
+      : null;
+  }
+
+  /**
+   * 字が入ったあとに、記号の後ろへ移す。**送るより先に直す**（原稿エディターの受け口が、直した本文を
+   * 1回で送る）。呼ぶ所は、打鍵の input と、変換を確定したあと
+   */
+  function noteLeftMove() {
+    if (noteLeft === null || composing || !composeOn) return;
+    composeInvalidate();
+    const now = composeDomToNotation(compose);
+    // 変換を取りやめた：まだ何も入っていないので、控えは残す
+    if (now === noteLeft.text) return;
+    const fixed = noteLeftFix(noteLeft.text, noteLeft.from, noteLeft.to, now);
+    noteLeft = null;
+    if (fixed === null) return;
+    composeWantSelect = { start: fixed.start, end: fixed.end };
+    composeWantSelectShown = null;
+    composeApplyText(fixed.text);
+  }
+  // 原稿エディターの受け口（compose）より先に受ける
+  compose.parentNode.addEventListener("input", function (event) {
+    if (compose.contains(event.target)) noteLeftMove();
+  }, true);
+  compose.parentNode.addEventListener("compositionend", function (event) {
+    // 原稿エディターの受け口も1周まわしてから送る。先に張るので、先に直る
+    if (noteLeft !== null && compose.contains(event.target)) setTimeout(noteLeftMove, 0);
+  }, true);
+  document.addEventListener("selectionchange", function () {
+    if (noteLeft === null || composing || noteLeftStays()) return;
+    // 字が入って動いただけなら、上の受け口が直す（ここで捨てない）
+    composeInvalidate();
+    if (composeDomToNotation(compose) === noteLeft.text) noteLeft = null;
+  });
+  compose.addEventListener("blur", function () { noteLeft = null; });
+
   /** 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ */
   function noteApplyText(text, start, end) {
+    noteLeft = null;
     if (composeOn) {
       composeWantSelect = { start: start, end: end };
       composeWantSelectShown = null;
@@ -706,6 +770,8 @@ const SURFACE_BODY = String.raw`
     let at = pinned;
     if (!at) {
       at = noteCaretNow();
+      // 抜けたばかりなら、カーソルは閉じの記号の後ろ（見た目は同じ所なので、DOM からは手前とも読める）
+      if (noteLeftStays() && at.text === noteLeft.text) at = { text: at.text, start: noteLeft.to, end: noteLeft.to };
       if (at.start < 0) {
         note.textContent = "記法を入れる所にカーソルを置いてください";
         return;
@@ -729,14 +795,20 @@ const SURFACE_BODY = String.raw`
     }
     noteAskSeq += 1;
     noteAsks[noteAskSeq] = { text: now.text };
-    vscode.postMessage({
+    const ask = {
       type: "noteFormat",
       seq: noteAskSeq,
       action: action,
       text: now.text,
       start: at.start,
       end: at.end,
-    });
+    };
+    // 選ばずに押したときは、その行の隠している対を添える（抜けるか入るかを決める。core/noteSurface.ts）
+    if (at.start === at.end) {
+      const memo = memoClassesOf(now.text.split("\n"));
+      ask.pairs = notePairsAt(now.text, at.start, memo, composeNotation, noteImageShown);
+    }
+    vscode.postMessage(ask);
   }
 
   function noteTakeFormatted(message) {
@@ -759,6 +831,7 @@ const SURFACE_BODY = String.raw`
     // 題の欄は空けてから当てる（当てると焦点が本文へ移り、欄の blur でもう一度頼まないように）
     if (ask.title) noteTitleInput.value = "";
     noteApplyText(message.text, message.start, message.end);
+    if (typeof message.leftFrom === "number") noteLeftKeep(message.text, message.leftFrom, message.start);
   }
 
   for (const button of noteBar.querySelectorAll("button.note-format")) {

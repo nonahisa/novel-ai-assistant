@@ -863,6 +863,53 @@ const BODY = String.raw`
     }
     return { from: from, to: to };
   }
+
+  /* ── 選ばずに太字・取り消し線を押す（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ── */
+
+  /**
+   * カーソルのある行の、隠している対（本文の中の位置）。選ばずに太字・取り消し線を押したときに、
+   * 抜けるか・入るかを決めるのに使う（core/noteSurface.ts の toggleAtCaret）
+   */
+  function notePairsAt(text, start, memo, mode, images) {
+    const lineStart = text.lastIndexOf("\n", start - 1) + 1;
+    const index = text.slice(0, lineStart).split("\n").length - 1;
+    const lines = text.split("\n");
+    const info = noteLineInfos(lines, memo, images)[index];
+    return noteLineLayout(lines[index], info, mode).ranges.map(function (range) {
+      return {
+        start: range.start + lineStart,
+        end: range.end + lineStart,
+        open: range.open,
+        close: range.close,
+        kind: range.kind,
+      };
+    });
+  }
+
+  /**
+   * 太字・取り消し線から抜けたあとに入った字を、閉じの記号の後ろへ移した本文。
+   *
+   * 閉じの記号は隠してあるので、後ろへ置いたカーソルでも、Chromium は打った字を記号の手前
+   * （太字の中）へ入れる。**抜けたときの本文に、記号の手前から後ろまでのどこかへ字が足された
+   * だけ**と確かめられたときだけ移す。もう後ろに入っている・ほかの所も変わった・行が割れた
+   * ときは null（何もしない）
+   * @param before 抜けたときの本文
+   * @param from 抜ける前の位置（閉じの記号の手前）
+   * @param to 抜けたあとの位置（閉じの記号の後ろ）
+   * @param now いまの本文
+   */
+  function noteLeftFix(before, from, to, now) {
+    const added = now.length - before.length;
+    if (added <= 0) return null;
+    for (let k = to; k >= from; k--) {
+      const value = now.slice(k, k + added);
+      if (before.slice(0, k) + value + before.slice(k) !== now) continue;
+      if (k === to || value.indexOf("\n") >= 0) return null;
+      const text = before.slice(0, to) + value + before.slice(to);
+      return { text: text, start: to + added, end: to + added };
+    }
+    return null;
+  }
 `;
 
 /**
@@ -984,6 +1031,16 @@ export interface NoteLineRules {
   ): NoteKeyEdit | null;
   /** 題の行の番号（無ければ -1。設計書6.69「書く面の題と扉絵の場所」） */
   noteTitleRowOf(lines: readonly string[], infos: readonly NoteLineInfo[], from: number): number;
+  /** カーソルのある行の、隠している対（本文の中の位置）。選ばずに太字を押したときに使う */
+  notePairsAt(
+    text: string,
+    start: number,
+    memo?: readonly unknown[],
+    mode?: string,
+    images?: NoteImageShown
+  ): NoteInlineRange[];
+  /** 太字から抜けたあとに入った字を、閉じの記号の後ろへ移した本文。移さないなら null */
+  noteLeftFix(before: string, from: number, to: number, now: string): NoteKeyEdit | null;
 }
 
 /**
@@ -1005,6 +1062,8 @@ export const NOTE_RULE_NAMES = [
   "noteKeyRoute",
   "noteKeyEdit",
   "noteTitleRowOf",
+  "notePairsAt",
+  "noteLeftFix",
 ] as const satisfies readonly (keyof NoteLineRules)[];
 
 let built: NoteLineRules | null = null;

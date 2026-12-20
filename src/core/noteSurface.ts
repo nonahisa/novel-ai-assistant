@@ -161,6 +161,45 @@ export interface NoteFormatResult {
   /** 押したあとの選択（本文の中の位置）。start === end ならカーソルだけ */
   start: number;
   end: number;
+  /**
+   * 太字・取り消し線から抜けたときだけ付く、抜ける前のカーソルの位置（`start` は閉じの記号の後ろ）。
+   * 画面は、次に打った字が記号の手前へ入ったときに後ろへ移すのに使う（`noteLines.ts` の `noteLeftFix`）
+   */
+  leftFrom?: number;
+}
+
+/**
+ * カーソルのある行の、太字（nb）・取り消し線（ns）の対（本文の中の位置）。**書く面が隠しているものだけ**で、
+ * 見分けは書く面の決まり（`noteLines.ts` の `notePairsAt`）が持つ。画面が頼みに添える
+ * ——拡張機能の側で決まりの関数を作らない（`editorRules.ts` の「正は文字列のほう」）
+ */
+export interface NoteFormatPair {
+  start: number;
+  end: number;
+  /** 開き・閉じの記号の字数 */
+  open: number;
+  close: number;
+  kind: "nb" | "ns";
+}
+
+const PAIR_MARKS: Record<NoteFormatPair["kind"], string> = { nb: "**", ns: "~~" };
+
+/** 画面から届いた対が、本文の字と合っているか（合わないものは使わない） */
+export function isNoteFormatPair(value: unknown, text: string): value is NoteFormatPair {
+  if (typeof value !== "object" || value === null) return false;
+  const pair = value as Record<string, unknown>;
+  if (pair.kind !== "nb" && pair.kind !== "ns") return false;
+  const { start, end, open, close } = pair;
+  if (typeof start !== "number" || typeof end !== "number") return false;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end > text.length) return false;
+  const mark = PAIR_MARKS[pair.kind];
+  return (
+    open === mark.length &&
+    close === mark.length &&
+    end - start > mark.length * 2 &&
+    text.startsWith(mark, start) &&
+    text.slice(end - mark.length, end) === mark
+  );
 }
 
 /** 目次の目印として入れる行（`[TOC]` も受けるが、入れるのは日本語の形） */
@@ -179,12 +218,14 @@ const NUMBER_PREFIX = /^\d+[.)]\s+/;
  *
  * @param start 選択の頭（本文の中の位置。LF 区切り）
  * @param end 選択の終わり。start と同じならカーソルだけ
+ * @param pairs カーソルのある行の対（選ばずに太字・取り消し線を押したときだけ使う。`toggleAtCaret`）
  */
 export function applyNoteFormat(
   text: string,
   start: number,
   end: number,
-  action: NoteFormatRequest
+  action: NoteFormatRequest,
+  pairs: readonly NoteFormatPair[] = []
 ): NoteFormatResult {
   const from = clampIndex(Math.min(start, end), text);
   const to = clampIndex(Math.max(start, end), text);
@@ -203,9 +244,9 @@ export function applyNoteFormat(
     case "numbered":
       return prefixLines(text, from, to, NUMBER_PREFIX, (index) => `${index + 1}. `);
     case "bold":
-      return wrapSelection(text, from, to, "**");
+      return (from === to && toggleAtCaret(text, from, "nb", pairs)) || wrapSelection(text, from, to, "**");
     case "strike":
-      return wrapSelection(text, from, to, "~~");
+      return (from === to && toggleAtCaret(text, from, "ns", pairs)) || wrapSelection(text, from, to, "~~");
     case "link": {
       const label = text.slice(from, to);
       const head = `[${label}](`;
@@ -311,6 +352,48 @@ function prefixLines(
       return prefix(count++) + bare;
     });
   });
+}
+
+/**
+ * 選ばずに太字・取り消し線を押したとき（作者の頼み 2026-12-20。Ctrl+B → 打つ → もう一度 Ctrl+B で
+ * 抜ける、が note のふつうの使い方）。当てはまらなければ undefined（今までどおり、間にカーソルの対を
+ * 入れる。対の途中で押すと対が2つに割れ、間に打った字だけ書式が外れる）
+ *
+ * - 対の中身の尻 → 本文は変えず、閉じの記号の後ろへ抜ける。入れ子の内側の閉じの記号はまたぐ
+ * - 閉じの記号のすぐ後ろ → 中身の尻へ戻る。新しい対を作ると `**太字****次**` になり、`****` は
+ *   対と読めないので記号が字として見える
+ * - 中身の無い対の中 → 記号を両方外す（押し直しで取り消し）。外側にも同じ記号が続く形は触らない
+ */
+function toggleAtCaret(
+  text: string,
+  at: number,
+  kind: NoteFormatPair["kind"],
+  pairs: readonly NoteFormatPair[]
+): NoteFormatResult | undefined {
+  for (const pair of pairs) {
+    if (pair.kind !== kind) continue;
+    const tail = pair.end - pair.close;
+    if (at === pair.end) return { text, start: tail, end: tail };
+    if (at < pair.start + pair.open || at > tail) continue;
+    // 中身の尻か：カーソルから閉じの記号までが、内側の対の閉じの記号だけ
+    let k = at;
+    while (k < tail) {
+      const inner = pairs.find((other) => other.end - other.close === k && other.end <= tail);
+      if (!inner) break;
+      k = inner.end;
+    }
+    if (k === tail) return { text, start: pair.end, end: pair.end, leftFrom: at };
+  }
+  const mark = PAIR_MARKS[kind];
+  const head = at - mark.length;
+  const tail = at + mark.length;
+  const emptied =
+    head >= 0 &&
+    text.slice(head, at) === mark &&
+    text.slice(at, tail) === mark &&
+    text[head - 1] !== mark[0] &&
+    text[tail] !== mark[0];
+  return emptied ? { text: text.slice(0, head) + text.slice(tail), start: head, end: head } : undefined;
 }
 
 function wrapSelection(text: string, from: number, to: number, mark: string): NoteFormatResult {

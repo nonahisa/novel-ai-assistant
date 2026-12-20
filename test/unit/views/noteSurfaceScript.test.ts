@@ -145,11 +145,12 @@ describe("note の面の画面", () => {
     /*
       組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す。組み立てと組み直しは
       題の行の印を付ける noteInfosWithTitle を通す（そこで1回渡す）。キーは、Enter・Backspace・
-      Delete の道・範囲の上の Enter・段落の中の改行の道・選んだ範囲の上に打つ（貼る・切り取る）道で1回ずつ
+      Delete の道・範囲の上の Enter・段落の中の改行の道・選んだ範囲の上に打つ（貼る・切り取る）道・
+      選ばずに書式を押す道で1回ずつ
     */
     const all = NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE;
     const passes = all.match(/noteImageShown\s*\)/g) ?? [];
-    expect(passes.length).toBe(5);
+    expect(passes.length).toBe(6);
     expect(all).toContain("noteLineInfos(lines, memo, noteImageShown)");
     expect(all.match(/= noteInfosWithTitle\(lines, memo(?:Classes)?\)/g) ?? []).toHaveLength(2);
   });
