@@ -323,42 +323,90 @@ const BODY = String.raw`
    *
    * 隠した字のそばでブラウザに任せると、見えない字ごと消える・行を割ると記号が
    * 前の行に残る、が起きる（見えている字と原稿の字が食い違う）。だから、隠した字が
-   * 関わるときだけ、ここで本文を作り、打った字と同じ道で送る。選んだ範囲があるときは
-   * 扱わない（null）。
+   * 関わるときだけ、ここで本文を作り、打った字と同じ道で送る。
+   *
+   * 選んだ範囲があるとき：Backspace・Delete は範囲を消し（noteRangeEdit）、Enter は消した所で
+   * ふつうの Enter と同じに割る。Enter は、端の行に隠した字があるときはいつも自前で作る
+   * （ブラウザが行を割ると、太字の記号が前後の行に分かれて残る）。
    *
    * @param key "Enter"・"Backspace"・"Delete"
    * @param start 選択の頭（本文の中の位置。LF 区切り）
-   * @param memo 行ごとのメモの印（noteLineInfos と同じ）
+   * @param memo 行ごとのメモの印（noteLineInfos と同じ）か、行の並びからそれを返す関数。範囲を消すと
+   *   行がずれるので、囲みのメモ（前後の行で決まる）まで正しく見るには関数を渡す
    * @param images 画像の場所が届いているか（noteLineInfos と同じ。組んだ画面と同じものを渡す）
    * @returns { text, start, end } か null。text が元と同じなら「何もしない（打鍵を止めるだけ）」
    */
   function noteKeyEdit(key, text, start, end, memo, mode, images) {
-    if (start !== end || start < 0 || start > text.length) return null;
-    const lines = text.split("\n");
-    let lineStart = 0;
-    let index = 0;
-    for (; index < lines.length; index++) {
-      if (start <= lineStart + lines[index].length) break;
-      lineStart += lines[index].length + 1;
+    if (start < 0 || end < start || end > text.length) return null;
+    if (start !== end) {
+      if (key !== "Enter") return noteRangeEdit(text, start, end, null, memo, mode, images);
+      const doc = noteDocOf(text, memo, mode, images);
+      const marked = [noteRowOf(doc, start), noteRowOf(doc, end)].some(function (index) {
+        return noteHiddenSpans(noteLineLayout(doc.lines[index], doc.infos[index], mode)).length > 0;
+      });
+      if (!marked) return null;
+      const cut = noteCut(doc, start, end, null, start);
+      const left = noteMemoAfterCut(memo, text, start, end);
+      const split = noteKeyEdit("Enter", cut.text, cut.start, cut.end, left, mode, images);
+      return split !== null ? split : noteEdit(cut.text, cut.start, cut.end, "\n", cut.start + 1);
     }
-    if (index >= lines.length) return null;
-    const infos = noteLineInfos(lines, memo, images);
-    const at = {
-      text: text,
-      lines: lines,
-      infos: infos,
-      index: index,
-      lineStart: lineStart,
-      line: lines[index],
-      info: infos[index],
-      layout: noteLineLayout(lines[index], infos[index], mode),
-      caret: start - lineStart,
-      mode: mode,
-    };
+    const at = noteKeyAt(text, start, memo, mode, images);
     if (key === "Enter") return noteEnterEdit(at);
     if (key === "Backspace") return noteBackspaceEdit(at);
     if (key === "Delete") return noteDeleteEdit(at);
     return null;
+  }
+
+  /** 行ごとのメモの印（関数で渡されたら、いまの行の並びから作る） */
+  function noteMemoOf(memo, lines) {
+    return typeof memo === "function" ? memo(lines) : memo;
+  }
+
+  /** 範囲を消したあとのメモの印（並びで渡されたときは、つながった行の分を詰める） */
+  function noteMemoAfterCut(memo, text, start, end) {
+    if (!memo || typeof memo === "function") return memo;
+    const first = text.slice(0, start).split("\n").length - 1;
+    const last = text.slice(0, end).split("\n").length - 1;
+    return memo.slice(0, first + 1).concat(memo.slice(last + 1));
+  }
+
+  /** 本文を行に割り、行ごとの種類と頭の位置を添える */
+  function noteDocOf(text, memo, mode, images) {
+    const lines = text.split("\n");
+    const starts = [];
+    let at = 0;
+    for (const line of lines) {
+      starts.push(at);
+      at += line.length + 1;
+    }
+    const infos = noteLineInfos(lines, noteMemoOf(memo, lines), images);
+    return { text: text, lines: lines, infos: infos, starts: starts, memo: memo, mode: mode, images: images };
+  }
+
+  /** 本文の位置がある行の番号 */
+  function noteRowOf(doc, offset) {
+    let index = 0;
+    while (index + 1 < doc.lines.length && doc.starts[index + 1] <= offset) index++;
+    return index;
+  }
+
+  /** 押した位置のまわり（行・種類・隠す字） */
+  function noteKeyAt(text, start, memo, mode, images) {
+    const doc = noteDocOf(text, memo, mode, images);
+    const index = noteRowOf(doc, start);
+    return {
+      doc: doc,
+      text: text,
+      lines: doc.lines,
+      infos: doc.infos,
+      index: index,
+      lineStart: doc.starts[index],
+      line: doc.lines[index],
+      info: doc.infos[index],
+      layout: noteLineLayout(doc.lines[index], doc.infos[index], mode),
+      caret: start - doc.starts[index],
+      mode: mode,
+    };
   }
 
   function noteEdit(text, from, to, insert, caret) {
@@ -444,32 +492,21 @@ const BODY = String.raw`
     const around = noteHiddenAround(at, p);
     if (around) p = around.end;
     // 見えている頭（頭の記号の直後。開きの記号だけを挟んでもよい）で押した
-    if (NOTE_HEAD_KINDS[kind] === true && p <= layout.head) return noteDropHead(at);
     const from = p;
     p = noteSkipHidden(at, p, -1);
-    if (p === from) {
-      /*
-        中身の尻（閉じの記号の直前）で、消す1字が対の見える中身の最後なら、記号ごと消す。
-        ブラウザに任せると、中身だけが消えて「****」が原稿に残る（隠せない記号が字として出る）
-      */
-      if (p > layout.head) {
-        const last = noteDeleteIfEmptied(at, noteCharBefore(at, p), p);
-        if (last) return last;
-      }
-      // 隠した字が関わらない。行の頭で、前が画像の行なら画像を消す（空の行はブラウザに任せる）
-      if (p === 0 && at.line !== "" && at.index > 0 && at.infos[at.index - 1].kind === "image") {
-        return noteDropLine(at, at.index - 1);
-      }
-      return null;
-    }
     if (p <= layout.head) {
-      if (NOTE_HEAD_KINDS[kind] === true && layout.head > 0) return noteDropHead(at);
-      // 前の行とつなぐ（前が画像の行なら画像を消す）
-      if (at.index === 0) return { text: at.text, start: at.lineStart, end: at.lineStart };
-      if (at.infos[at.index - 1].kind === "image") return noteDropLine(at, at.index - 1);
-      return noteEdit(at.text, at.lineStart - 1, at.lineStart, "", at.lineStart - 1);
+      if (NOTE_HEAD_KINDS[kind] === true) return noteDropHead(at);
+      // 前の行とつなぐ（前が画像の行なら画像を消す。空の行はブラウザに任せる）
+      if (at.index === 0) return p === from ? null : { text: at.text, start: at.lineStart, end: at.lineStart };
+      if (at.infos[at.index - 1].kind === "image") {
+        return p === from && at.line === "" ? null : noteDropLine(at, at.index - 1);
+      }
+      if (p === from && !noteTouchesHidden(at.doc, at.lineStart - 1, at.lineStart)) return null;
+      return noteCut(at.doc, at.lineStart - 1, at.lineStart, null, at.lineStart - 1);
     }
-    return noteDeleteVisible(at, noteCharBefore(at, p), p);
+    const q = at.lineStart + noteCharBefore(at, p);
+    if (p === from && !noteTouchesHidden(at.doc, q, at.lineStart + p)) return null;
+    return noteCut(at.doc, q, at.lineStart + p, null, q);
   }
 
   function noteDeleteEdit(at) {
@@ -481,13 +518,11 @@ const BODY = String.raw`
     if (around) p = around.start;
     const from = p;
     p = noteSkipHidden(at, p, 1);
-    if (p === from && at.caret >= layout.head) {
-      if (p === at.line.length) return noteJoinNext(at, true);
-      // 中身の頭（開きの記号の直後）で、消す1字が対の見える中身の最後なら、記号ごと消す（Backspace と同じ）
-      return noteDeleteIfEmptied(at, p, noteCharAfter(at, p));
-    }
-    if (p >= at.line.length) return noteJoinNext(at, false);
-    return noteDeleteVisible(at, p, noteCharAfter(at, p));
+    const shown = p === from && at.caret >= layout.head;
+    if (p >= at.line.length) return noteJoinNext(at, shown);
+    const q = at.lineStart + noteCharAfter(at, p);
+    if (shown && !noteTouchesHidden(at.doc, at.lineStart + p, q)) return null;
+    return noteCut(at.doc, at.lineStart + p, q, null, at.lineStart + from);
   }
 
   /** 行の尻で Delete：次の行とつなぐ。次の行の頭の記号は外し、次が画像の行なら画像を消す */
@@ -496,17 +531,13 @@ const BODY = String.raw`
     if (at.index + 1 >= at.lines.length) {
       return browserMay ? null : { text: at.text, start: lineEnd, end: lineEnd };
     }
-    const next = at.infos[at.index + 1];
-    if (next.kind === "image") {
-      if (at.line === "" && browserMay) return null;
-      return noteDropLine(at, at.index + 1, at.lineStart + at.caret);
-    }
     const caret = at.lineStart + at.caret;
-    if (NOTE_HEAD_KINDS[next.kind] === true && next.head > 0) {
-      return noteEdit(at.text, lineEnd, lineEnd + 1 + next.head, "", caret);
+    if (at.infos[at.index + 1].kind === "image") {
+      if (at.line === "" && browserMay) return null;
+      return noteDropLine(at, at.index + 1, caret);
     }
-    if (browserMay) return null;
-    return noteEdit(at.text, lineEnd, lineEnd + 1, "", caret);
+    if (browserMay && !noteTouchesHidden(at.doc, lineEnd, lineEnd + 1)) return null;
+    return noteCut(at.doc, lineEnd, lineEnd + 1, null, caret);
   }
 
   /**
@@ -567,54 +598,230 @@ const BODY = String.raw`
     return q;
   }
 
-  /**
-   * 見えている字 [q, p) を消す。**対の中身がすべて消えるなら、対の記号ごと消す**
-   * （記号だけが残ると、隠せなくなった記号が字として出てくる）
-   */
-  function noteDeleteVisible(at, q, p) {
-    const span = noteGrowDelete(at, q, p);
-    const caret = Math.min(at.caret, span.from);
-    return noteEdit(at.text, at.lineStart + span.from, at.lineStart + span.to, "", at.lineStart + caret);
-  }
+  /* ── 見えている字だけを消す（1字消し・選んだ範囲。作者の決定 2026-12-20。設計書6.69「書く面の見たまま編集」） ── */
 
   /**
-   * 見えている字 [q, p) を消すと対の中身が空になるときだけ、記号ごと消す本文。
-   * 空にならないなら null（ブラウザの1字消しのままでよい。打ち心地と取り消しを変えない）
+   * 範囲が隠した字に掛かるか、隣るか（本文の中の位置）。
+   *
+   * **掛からなくても、隣るだけで自前で消す。** Chromium は、隠した入れ物（display: none）の隣の字を
+   * 消すとき、見えない入れ物まで一緒に消す（「前**太字**後」の「字」を消すと「前**太後」になり、
+   * 記号が字として出てくる。2026-12-20 に画面を出さない Edge で確かめた）
    */
-  function noteDeleteIfEmptied(at, q, p) {
-    const span = noteGrowDelete(at, q, p);
-    if (span.from === q && span.to === p) return null;
-    return noteDeleteVisible(at, q, p);
-  }
-
-  /** 見えている字 [q, p) を消すとき、中身がすべて消える対の記号まで広げた範囲 */
-  function noteGrowDelete(at, q, p) {
-    let from = q;
-    let to = p;
-    const hidden = noteHiddenSpans(at.layout);
-    const isHidden = function (i) {
-      for (const span of hidden) if (span.start <= i && i < span.end) return true;
-      return false;
-    };
-    for (let grew = true; grew; ) {
-      grew = false;
-      for (const range of at.layout.ranges) {
-        if (range.start >= from && range.end <= to) continue;
-        let all = true;
-        let any = false;
-        for (let i = range.start + range.open; i < range.end - range.close; i++) {
-          if (isHidden(i)) continue;
-          any = true;
-          if (i < from || i >= to) { all = false; break; }
-        }
-        if (any && all) {
-          from = Math.min(from, range.start);
-          to = Math.max(to, range.end);
-          grew = true;
-        }
+  function noteTouchesHidden(doc, start, end) {
+    const last = noteRowOf(doc, end);
+    for (let i = noteRowOf(doc, start); i <= last; i++) {
+      for (const span of noteHiddenSpans(noteLineLayout(doc.lines[i], doc.infos[i], doc.mode))) {
+        if (doc.starts[i] + span.start <= end && doc.starts[i] + span.end >= start) return true;
       }
     }
-    return { from: from, to: to };
+    return false;
+  }
+
+  /**
+   * 選んだ範囲を消した本文（打つ・貼る・変換の前なら insert に置き換えた本文）。
+   * **範囲が隠した字に掛かるか隣るときだけ作る**。ほかは null（今までどおりブラウザに任せる）。
+   * @param insert 消すだけなら null。打つ字。変換や貼り付けを続けるなら空文字
+   * @param composing 変換の前に消すときは真。**行をまたぐ範囲なら、隠した字が無くても作る**——
+   *   ブラウザに任せると、変換の途中の字が後ろの行に残る（「大‹›」の行の尻から次の行までを選んで
+   *   「か→変」と変換すると「大変」の次の行の頭に「か」が残る。2026-12-20 に画面を出さない Edge で確かめた）
+   */
+  function noteRangeEdit(text, start, end, insert, memo, mode, images, composing) {
+    if (start < 0 || start >= end || end > text.length) return null;
+    const doc = noteDocOf(text, memo, mode, images);
+    const own = (composing === true && noteRowOf(doc, start) !== noteRowOf(doc, end)) || noteTouchesHidden(doc, start, end);
+    return own ? noteCut(doc, start, end, insert, start) : null;
+  }
+
+  /**
+   * 1行を、消す・残すを決める1つずつに割る：隠した記号・見えている1字・ルビや傍点のかたまり・画像の行。
+   * at・to は行の中の位置。mark は対の番号（頭の記号は -1）
+   */
+  function noteTokensOf(doc, index) {
+    const line = doc.lines[index];
+    const info = doc.infos[index];
+    if (info.kind === "image") return [{ src: line, at: 0, to: line.length, hidden: false, image: true }];
+    const layout = noteLineLayout(line, info, doc.mode);
+    const whole = noteChunkRanges(line, doc.mode).filter(function (chunk) { return chunk.start >= layout.head; });
+    const spans = layout.head > 0 ? [{ start: 0, end: layout.head, mark: -1 }] : [];
+    layout.ranges.forEach(function (range, n) {
+      const mark = index + ":" + n;
+      spans.push({ start: range.start, end: range.start + range.open, mark: mark, open: true, kind: range.kind });
+      spans.push({ start: range.end - range.close, end: range.end, mark: mark, open: false, kind: range.kind });
+    });
+    const out = [];
+    for (let i = 0; i < line.length; ) {
+      const here = function (span) { return span.start <= i && i < span.end; };
+      const span = spans.find(here);
+      const chunk = span ? undefined : whole.find(here);
+      const to = span ? span.end : chunk ? chunk.end : i + 1;
+      out.push({
+        src: line.slice(i, to), at: i, to: to, hidden: !!span, image: false,
+        mark: span ? span.mark : undefined, open: !!span && span.open === true, kind: span ? span.kind : "",
+      });
+      i = to;
+    }
+    return out;
+  }
+
+  /**
+   * 範囲の、**見えている字だけ**を消した本文。
+   *
+   * - 残る側の記号は残す。中身がすべて消えた対は記号ごと消す
+   * - 行の頭の記号は、行をまたいで前の行とつながるときだけ消える。前の行をまるごと選んで次の行の
+   *   頭で終わる範囲は、前の行を行ごと消す（次の行の印は残る。ブラウザの動きと同じ）。その上に
+   *   打つ・変換するときは、行の切れ目を残す（次の行に続けて入れない）
+   * - 画像の行とは字をつながない（画像の記法が字として出るため、行の切れ目を残す）
+   * - 残った記号が字として出る形になるなら、出ない形へ直す（noteTidyMarks）
+   *
+   * @param insert 消すだけなら null
+   * @param caret 消すだけのときのカーソル（消す前の本文の位置。start より前でもよい）
+   */
+  function noteCut(doc, start, end, insert, caret) {
+    const i = noteRowOf(doc, start);
+    let j = noteRowOf(doc, end);
+    const from = start - doc.starts[i];
+    let to = end - doc.starts[j];
+    const first = noteTokensOf(doc, i);
+    const headOf = function (index) { return doc.infos[index].kind === "image" ? 0 : doc.infos[index].head; };
+    if (j > i && from <= headOf(i) && to <= headOf(j)) {
+      const some = first.some(function (token) { return !token.hidden; });
+      if (insert !== null) {
+        j -= 1;
+        to = doc.lines[j].length;
+      } else if (some || headOf(i) === 0 || j > i + 1) {
+        return noteEdit(doc.text, doc.starts[i], doc.starts[j], "", doc.starts[i] + headOf(j));
+      }
+    }
+    // 隠した記号は残し、見えている字は範囲に掛かるものを落とす
+    const left = first.filter(function (token) { return token.hidden || token.to <= from || (i === j && token.at >= to); });
+    let right = [];
+    let apart = false;
+    if (j > i) {
+      right = noteTokensOf(doc, j).filter(function (token) { return token.hidden || token.at >= to; });
+      const seen = function (token) { return !token.hidden; };
+      const image = function (token) { return token.image; };
+      apart = (left.some(image) && (insert !== null || right.some(seen))) || (right.some(image) && left.length > 0);
+      if (!apart) right = right.filter(function (token) { return token.mark !== -1; });
+    }
+    // 画像のすぐ後ろへは打たない（次の行へ入れる）
+    const below = apart && insert !== null && left.some(function (token) { return token.image; });
+    const edge = insert === null ? caret - doc.starts[i] : from;
+    const upper = noteTidyMarks(doc, i, j, apart || below ? left : left.concat(right), function (token, n) {
+      return n < left.length && (token.mark === -1 || token.at < edge);
+    }, apart ? right : null);
+    const upperText = upper.text;
+    const lower = apart ? right.map(function (token) { return token.src; }).join("") : "";
+    const before = doc.text.slice(0, doc.starts[i]);
+    const after = doc.text.slice(doc.starts[j] + doc.lines[j].length);
+    const typed = insert === null ? "" : insert;
+    if (below) {
+      const head = right.length > 0 && right[0].mark === -1 ? right[0].src.length : 0;
+      const at = before.length + upperText.length + 1 + head + typed.length;
+      const next = lower.slice(0, head) + typed + lower.slice(head);
+      return { text: before + upperText + "\n" + next + after, start: at, end: at };
+    }
+    const at = before.length + upper.caret + typed.length;
+    const text = before + upperText.slice(0, upper.caret) + typed + upperText.slice(upper.caret) + (apart ? "\n" + lower : "") + after;
+    return { text: text, start: at, end: at };
+  }
+
+  /**
+   * 残した並びから行の字を作る。**対でなくなった記号を字として見せない**：
+   *
+   * - 中身の無くなった対は、記号を両方外す
+   * - 同じ飾りの閉じと開きが隣り合ったら外してつなぐ（「**太**」と「**字**」をつなぐと「**太字**」。
+   *   残すと「****」が対として読めず、両方の記号が字として出る。太字の途中で割った行を戻すと元の字になる）
+   * - それでも対として読めないもの（中身の端が空白になった など）は、記号を両方外す。字は消さない
+   *
+   * 読めるかは、消したあとの本文の行として読み直して確かめる（消したあとで行の種類が変わることがある）
+   * @param isBefore カーソルより前の字か（token, 並びの番号）
+   * @param lower 行の切れ目を残すときの、次の行の並び（無ければ null）
+   */
+  function noteTidyMarks(doc, i, j, kept, isBefore, lower) {
+    let list = kept.map(function (token, n) { return { token: token, before: isBefore(token, n) }; });
+    const without = function (mark) { list = list.filter(function (item) { return item.token.mark !== mark; }); };
+    const join = function () { return list.map(function (item) { return item.token.src; }).join(""); };
+    const pairs = function () {
+      const found = [];
+      list.forEach(function (item, n) {
+        if (!item.token.hidden || item.token.mark === -1 || !item.token.open) return;
+        const close = list.findIndex(function (other) { return other.token.mark === item.token.mark && !other.token.open; });
+        found.push({ mark: item.token.mark, open: n, close: close });
+      });
+      return found;
+    };
+    for (let again = true; again; ) {
+      again = false;
+      for (const pair of pairs()) {
+        if (list.slice(pair.open + 1, pair.close).some(function (item) { return !item.token.hidden; })) continue;
+        without(pair.mark);
+        again = true;
+        break;
+      }
+      if (again) continue;
+      for (let n = 0; n + 1 < list.length; n++) {
+        const a = list[n].token;
+        const b = list[n + 1].token;
+        if (!a.hidden || !b.hidden || a.mark === -1 || a.open || !b.open || a.kind !== b.kind) continue;
+        // 後ろの対の閉じを、前の対の閉じにする
+        const merged = a.mark;
+        const gone = b.mark;
+        list.splice(n, 2);
+        list = list.map(function (item) {
+          return item.token.mark === gone ? { token: Object.assign({}, item.token, { mark: merged }), before: item.before } : item;
+        });
+        again = true;
+        break;
+      }
+      if (again) continue;
+      const line = join();
+      const lines = doc.lines.slice(0, i).concat([line], lower === null ? [] : [lower.map(function (token) { return token.src; }).join("")], doc.lines.slice(j + 1));
+      let memo = doc.memo;
+      if (memo && typeof memo !== "function") memo = memo.slice(0, i + 1).concat(memo.slice(lower === null ? j + 1 : j));
+      const info = noteLineInfos(lines, noteMemoOf(memo, lines), doc.images)[i];
+      if (NOTE_INLINE_KINDS[info.kind] !== true) break;
+      const ranges = noteLineLayout(line, info, doc.mode).ranges;
+      for (const pair of pairs()) {
+        const start = list.slice(0, pair.open).reduce(function (sum, item) { return sum + item.token.src.length; }, 0);
+        const end = list.slice(0, pair.close + 1).reduce(function (sum, item) { return sum + item.token.src.length; }, 0);
+        if (ranges.some(function (range) { return range.start === start && range.end === end; })) continue;
+        without(pair.mark);
+        again = true;
+        break;
+      }
+    }
+    let caret = 0;
+    for (const item of list) if (item.before) caret += item.token.src.length;
+    return { text: join(), caret: caret };
+  }
+
+  /**
+   * 変換が終わったあとの直し。変換の間に、ブラウザが隣の隠した記号まで消していたら、正しい本文を返す。
+   *
+   * 正しい本文は「始まる前の本文の、その位置に、確定した字が入っただけ」。**いまの本文が、そこから
+   * 隠す記号だけを抜いた形のときだけ**返す。見えている字が1字でも違う・記号が減っていないときは
+   * null（触らない。入った所が記号の内か外かだけの違いも、そのままにする）
+   * @param before 始まる前の本文（選んだ範囲は消したあと）
+   * @param at 入れる位置
+   * @param value 確定した字（取りやめたら空文字）
+   * @param now いまの本文
+   */
+  function noteComposedFix(before, at, value, now, memo, mode, images) {
+    const want = before.slice(0, at) + value + before.slice(at);
+    if (now.length >= want.length) return null;
+    const doc = noteDocOf(want, memo, mode, images);
+    let k = 0;
+    const walk = function (src, hidden) {
+      if (now.slice(k, k + src.length) !== src) return hidden;
+      k += src.length;
+      return true;
+    };
+    for (let i = 0; i < doc.lines.length; i++) {
+      for (const token of noteTokensOf(doc, i)) if (!walk(token.src, token.hidden)) return null;
+      if (i + 1 < doc.lines.length && !walk("\n", false)) return null;
+    }
+    if (k !== now.length) return null;
+    return { text: want, start: at + value.length, end: at + value.length };
   }
 
   /* ── 選ばずに太字・取り消し線を押す（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ── */
@@ -725,6 +932,9 @@ export interface NoteKeyEdit {
 /** 画像の在り処を受けて、画面の場所が届いているかを返す（届いていない画像の行は字を隠さない） */
 export type NoteImageShown = (src: string) => boolean;
 
+/** 行ごとのメモの印か、行の並びからそれを返す関数（行がずれる直しで、囲みのメモまで正しく見るため） */
+export type NoteMemo = readonly unknown[] | ((lines: readonly string[]) => readonly unknown[]);
+
 export interface NoteLineRules {
   noteLineInfos(lines: readonly string[], memo?: readonly unknown[], images?: NoteImageShown): NoteLineInfo[];
   noteInlineRanges(body: string, avoid: ReadonlyArray<{ start: number; end: number }>): NoteInlineRange[];
@@ -740,7 +950,32 @@ export interface NoteLineRules {
     text: string,
     start: number,
     end: number,
-    memo?: readonly unknown[],
+    memo?: NoteMemo,
+    mode?: string,
+    images?: NoteImageShown
+  ): NoteKeyEdit | null;
+  /**
+   * 選んだ範囲を消した（insert に置き換えた）本文。範囲が隠した字に掛かりも隣りもしなければ null
+   * （ブラウザに任せる）。insert は、消すだけなら null、変換や貼り付けを続けるなら空文字。
+   * composing が真（変換の前）なら、行をまたぐ範囲はいつも作る
+   */
+  noteRangeEdit(
+    text: string,
+    start: number,
+    end: number,
+    insert: string | null,
+    memo?: NoteMemo,
+    mode?: string,
+    images?: NoteImageShown,
+    composing?: boolean
+  ): NoteKeyEdit | null;
+  /** 変換の間に隠した記号まで消えていたときの、正しい本文。直さないなら null */
+  noteComposedFix(
+    before: string,
+    at: number,
+    value: string,
+    now: string,
+    memo?: NoteMemo,
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
@@ -771,6 +1006,8 @@ export const NOTE_RULE_NAMES = [
   "noteHiddenTexts",
   "noteKeyRoute",
   "noteKeyEdit",
+  "noteRangeEdit",
+  "noteComposedFix",
   "noteTitleRowOf",
   "notePairsAt",
   "noteLeftFix",

@@ -307,8 +307,29 @@ describe("Backspace", () => {
   it("隠した字が関わらなければ、ブラウザに任せる", () => {
     expect(press("Backspace", "ふつう|")).toBeNull();
     expect(press("Backspace", "## 見出|し")).toBeNull();
-    expect(press("Backspace", "前**太字|**")).toBeNull();
+    expect(press("Backspace", "**太い字|の**")).toBeNull();
     expect(press("Backspace", "## 見出し\n|次")).toBeNull();
+  });
+
+  it("隠した字に隣る字は、自前で1字だけ消す（ブラウザは隣の記号まで消す。作者の決定 2026-12-20）", () => {
+    expect(press("Backspace", "前**太字|**後")).toBe("前**太|**後");
+    expect(press("Backspace", "前**太|字**後")).toBe("前**|字**後");
+    expect(press("Backspace", "前|**太字**後")).toBe("|**太字**後");
+    expect(press("Backspace", "前**太字**後|")).toBe("前**太字**|");
+    expect(press("Backspace", "## 見|出し")).toBe("## |出し");
+    expect(press("Backspace", "- 項|")).toBe("- |");
+  });
+
+  it("行のつなぎ目で、太字の閉じと開きが隣り合ったら1つの太字にする（** が字として出ない）", () => {
+    expect(press("Backspace", "前**太**\n**|字**後")).toBe("前**太|字**後");
+    expect(press("Backspace", "**~~太~~**\n|**~~字~~**")).toBe("**~~太|字~~**");
+    expect(press("Delete", "**太|**\n**字**")).toBe("**太|字**");
+    expect(press("Backspace", "**太**\n|次")).toBe("**太**|次");
+  });
+
+  it("1字消して対として読めなくなったら、記号を両方外す（字は消さない）", () => {
+    expect(press("Backspace", "**太 字|**後")).toBe("太 |後");
+    expect(press("Delete", "前**|太 字**")).toBe("前| 字");
   });
 });
 
@@ -340,8 +361,190 @@ describe("Delete", () => {
     expect(press("Delete", "前|\n次")).toBeNull();
   });
 
-  it("選んだ範囲があるときは扱わない", () => {
-    expect(rules.noteKeyEdit("Delete", "**太字**", 2, 4)).toBeNull();
+  it("隠した字に隣る字は、自前で1字だけ消す", () => {
+    expect(press("Delete", "前**|太字**後")).toBe("前**|字**後");
+    expect(press("Delete", "前**太|字**後")).toBe("前**太|**後");
+    expect(press("Delete", "|前**太字**後")).toBe("|**太字**後");
+    expect(press("Delete", "## |見出し")).toBe("## |出し");
+    expect(press("Delete", "**太い|字の**")).toBeNull();
+  });
+
+  it("空の行の尻で押すと、空の行だけが消え、次の行の印は残る", () => {
+    expect(press("Delete", "|\n## 見出し")).toBe("## |見出し");
+  });
+});
+
+/**
+ * 選んだ範囲（‹ と › で挟む）を消す・置き換える（作者の決定 2026-12-20。設計書6.69）。
+ * 消えるのは見えている字だけで、残る側の記号は残る
+ */
+describe("選んだ範囲", () => {
+  function cut(marked: string, insert: string | null = null): string | null {
+    const start = marked.indexOf("‹");
+    const end = marked.indexOf("›") - 1;
+    const text = marked.replace(/[‹›]/g, "");
+    const edit = rules.noteRangeEdit(text, start, end, insert, undefined, "curly", ALL_IMAGES);
+    return edit === null ? null : edit.text.slice(0, edit.start) + "‸" + edit.text.slice(edit.start);
+  }
+
+  it("対の片側だけに掛かる範囲は、残る側の記号を残す", () => {
+    expect(cut("前**太‹字**後›ろ")).toBe("前**太‸**ろ");
+    expect(cut("‹前**太›字**後")).toBe("‸**字**後");
+    expect(cut("**a‹b**c**d›e**")).toBe("**a‸e**");
+    expect(cut("**あ‹い**う~~え›お~~")).toBe("**あ‸**~~お~~");
+  });
+
+  it("中身がすべて消える対は記号ごと消える（端が記号の中・手前にあっても同じ）", () => {
+    expect(cut("前**‹太字›**後")).toBe("前‸後");
+    expect(cut("前‹**太字**›後")).toBe("前‸後");
+    expect(cut("前*‹*太字*›*後")).toBe("前‸後");
+    expect(cut("前**~~‹字›~~**後")).toBe("前‸後");
+    expect(cut("**あ‹{漢字|かんじ}›**")).toBe("**あ‸**");
+  });
+
+  it("行の頭の記号は、同じ行の中では残る", () => {
+    expect(cut("## ‹見›出し")).toBe("## ‸出し");
+    expect(cut("‹## 見›出し")).toBe("## ‸出し");
+    expect(cut("- ‹項目›")).toBe("- ‸");
+  });
+
+  it("行をまたぐと、後ろの行の頭の記号だけが消える", () => {
+    expect(cut("## 大見‹出し\n- 項›目")).toBe("## 大見‸目");
+    expect(cut("前の‹行\n## 見›出し")).toBe("前の‸出し");
+    expect(cut("**太‹い**\n途中\n## **字›の**後")).toBe("**太‸の**後");
+  });
+
+  it("行をまるごと選んで次の行の頭で終わる範囲は、次の行の印を残す", () => {
+    expect(cut("- 一つ\n- ‹二つ\n- ›三つ")).toBe("- 一つ\n- ‸三つ");
+    expect(cut("‹一行目\n›## 見出し")).toBe("## ‸見出し");
+    // 上に打つ・変換するときは、行の切れ目を残す
+    expect(cut("## ‹見出し\n›本文", "字")).toBe("## 字‸\n本文");
+    expect(cut("## ‹見出し\n›本文", "")).toBe("## ‸\n本文");
+  });
+
+  it("上に打つと、選び始めの所に入る", () => {
+    expect(cut("前**太‹字**後›ろ", "あ")).toBe("前**太あ‸**ろ");
+    expect(cut("‹前**太›字**", "あ")).toBe("あ‸**字**");
+    expect(cut("前**‹太字›**後", "あ")).toBe("前あ‸後");
+  });
+
+  it("画像の行とは字をつながない（画像の記法が字として出ない）", () => {
+    expect(cut("前‹の行\n›![猫](a.png)")).toBe("前‸\n![猫](a.png)");
+    expect(cut("![猫](a.png)‹\n次の›行")).toBe("![猫](a.png)‸\n行");
+    expect(cut("前‹の\n![猫](a.png)\n次›の行")).toBe("前‸の行");
+    expect(cut("‹![猫](a.png)›")).toBe("‸");
+    expect(cut("![猫](a.png)‹\n次の›行", "字")).toBe("![猫](a.png)\n字‸行");
+  });
+
+  it("隠した字に掛かりも隣りもしない範囲は、ブラウザに任せる", () => {
+    expect(cut("ふつ‹うの›行")).toBeNull();
+    expect(cut("ふつ‹うの行\n次›の行")).toBeNull();
+    expect(cut("## 見出‹しの›行")).toBeNull();
+  });
+
+  it("変換の前に消すときは、行をまたぐ範囲をいつも自前で消す（途中の字が後ろの行に残らないように）", () => {
+    const edit = (text: string, start: number, end: number) =>
+      rules.noteRangeEdit(text, start, end, "", undefined, "curly", ALL_IMAGES, true);
+    expect(edit("大\nつぎの行", 1, 3)).toEqual({ text: "大ぎの行", start: 1, end: 1 });
+    expect(edit("ふつうの行", 1, 3)).toBeNull();
+  });
+
+  it("キーの道：Backspace・Delete は範囲を消し、Enter は消した所で割る", () => {
+    const at = (key: "Enter" | "Backspace" | "Delete", text: string, start: number, end: number) =>
+      rules.noteKeyEdit(key, text, start, end, undefined, "curly", ALL_IMAGES)?.text ?? null;
+    expect(at("Delete", "前**太字**後", 4, 8)).toBe("前**太**");
+    expect(at("Backspace", "前**太字**後", 0, 4)).toBe("**字**後");
+    expect(at("Enter", "- 一つ目です", 3, 5)).toBe("- 一\n- です");
+    expect(at("Enter", "ふつうの行", 1, 3)).toBeNull();
+    expect(at("Enter", "- 一つ目です", 2, 4)).toBe("\n- 目です");
+    expect(at("Enter", "前**太い字**後", 4, 5)).toBe("前**太**\n**字**後");
+  });
+
+  it("メモの印は、消したあとの本文で取り直す（囲みのメモを見出しと読まない）", () => {
+    const memoOf = (lines: readonly string[]) => lines.map((_, i) => lines.slice(0, i + 1).includes("<!--"));
+    const text = "**a**\n<!--\n## メモ";
+    expect(rules.noteKeyEdit("Enter", text, 0, 5, memoOf, "curly", ALL_IMAGES)?.text).toBe("\n\n<!--\n## メモ");
+    // 並びで渡しても、つながった行の分を詰めて読む
+    expect(rules.noteRangeEdit("**a**\nb\n## c", 0, 7, null, ["", "", "memo"], "curly")?.text).toBe("\n## c");
+  });
+
+  /**
+   * 総当たり：見本のどの範囲を消しても、見えている字は「元から選んだ分を除いたもの」で、
+   * 記号が字として出てこない。見本の ⟦ ⟧ の中が隠れる字
+   */
+  it("総当たり：選ばなかった字は変わらず、記号が字として出てこない", () => {
+    const samples = [
+      "前⟦**⟧太字⟦**⟧後", "⟦## ⟧前⟦**⟧太⟦~~⟧線⟦~~**⟧後", "⟦- ⟧⟦**⟧a⟦**⟧と⟦**⟧b⟦**⟧", "⟦**⟧太⟦**⟧\n⟦**⟧字⟦**⟧",
+      "⟦## ⟧大\n⟦- ⟧項⟦~~⟧目⟦~~⟧\nふつう", "⟦**⟧太 い⟦**⟧字\n\n⟦> ⟧引用", "⟦1. ⟧番⟦**⟧号⟦**⟧\n⟦2. ⟧⟦**⟧次⟦**⟧",
+    ];
+    let count = 0;
+    for (const sample of samples) {
+      const shown: boolean[] = [];
+      let text = "";
+      for (let i = 0, hidden = false; i < sample.length; i++) {
+        if (sample[i] === "⟦" || sample[i] === "⟧") hidden = sample[i] === "⟦";
+        else {
+          text += sample[i];
+          shown.push(!hidden);
+        }
+      }
+      const visible = (value: string) => {
+        const lines = value.split("\n");
+        const infos = rules.noteLineInfos(lines);
+        return lines
+          .map((line, i) => {
+            const layout = rules.noteLineLayout(line, infos[i], "curly");
+            let out = line;
+            const spans = layout.ranges.flatMap((r) => [[r.start, r.start + 2], [r.end - 2, r.end]]);
+            for (const [a, b] of [...spans, [0, layout.head]].sort((x, y) => y[0] - x[0])) out = out.slice(0, a) + out.slice(b);
+            return out;
+          })
+          .join("\n");
+      };
+      expect(visible(text)).toBe([...text].filter((_, i) => shown[i]).join(""));
+      for (let start = 0; start < text.length; start++) {
+        for (let end = start + 1; end <= text.length; end++) {
+          for (const insert of [null, "字"]) {
+            const edit = rules.noteRangeEdit(text, start, end, insert, undefined, "curly");
+            if (edit === null) continue;
+            count += 1;
+            const want =
+              [...text].filter((_, i) => shown[i] && i < start).join("") +
+              (insert ?? "") +
+              [...text].filter((_, i) => shown[i] && i >= end).join("");
+            const label = `${JSON.stringify(text)} ${start}〜${end} ${insert} → ${JSON.stringify(edit.text)}`;
+            // 行の切れ目の残し方は上の試験で見る。ここでは字だけ
+            expect(visible(edit.text).replace(/\n/g, ""), label).toBe(want.replace(/\n/g, ""));
+          }
+        }
+      }
+    }
+    expect(count).toBeGreaterThan(1000);
+  });
+});
+
+describe("変換の間に消えた記号を戻す（noteComposedFix）", () => {
+  const fix = (before: string, at: number, value: string, now: string) =>
+    rules.noteComposedFix(before, at, value, now, undefined, "curly")?.text ?? null;
+
+  it("消えたのが隠す記号だけなら、正しい本文を返す", () => {
+    expect(fix("前**太字**後", 5, "変", "前**太字変後")).toBe("前**太字変**後");
+    expect(fix("## 見出し", 3, "変", "変見出し")).toBe("## 変見出し");
+    expect(rules.noteComposedFix("前**太字**後", 5, "変", "前太字変後", undefined, "curly")).toEqual({
+      text: "前**太字変**後",
+      start: 6,
+      end: 6,
+    });
+    // 変換を取りやめたとき
+    expect(fix("前**太字**後", 5, "", "前**太字後")).toBe("前**太字**後");
+  });
+
+  it("見えている字が違う・記号が減っていないときは触らない", () => {
+    expect(fix("前**太字**後", 5, "変", "前**太字変")).toBeNull();
+    expect(fix("前**太字**後", 5, "変", "前**太字変**後")).toBeNull();
+    // 記号の内か外かだけの違いは、そのままにする
+    expect(fix("前**太字**後", 7, "変", "前**太字変**後")).toBeNull();
+    expect(fix("前**太字**後", 5, "変", "前**太字か変")).toBeNull();
   });
 });
 
@@ -370,8 +573,7 @@ describe("記法が投稿サイトの形（site）のとき", () => {
 
   it("太字の中のルビ（｜漢字《かんじ》）は、かたまりごと消す", () => {
     expect(pressSite("Backspace", "**あ｜漢字《かんじ》**‸")).toBe("**あ‸**");
-    // 中身の尻で、中身が残るならブラウザに任せる（かたまりは画面で1つの要素なので、まとめて消える）
-    expect(pressSite("Backspace", "**あ｜漢字《かんじ》‸**")).toBeNull();
+    expect(pressSite("Backspace", "**あ｜漢字《かんじ》‸**")).toBe("**あ‸**");
   });
 
   it("中身がルビ1つの対は、記号ごと消える", () => {
@@ -428,9 +630,9 @@ describe("対の中身の最後の1字（中から消しても記号ごと消え
     expect(press("Delete", "- 前**|字**後")).toBe("- 前|後");
   });
 
-  it("中身が2字以上なら、今までどおりブラウザに任せる", () => {
-    expect(press("Backspace", "前**太字|**後")).toBeNull();
-    expect(press("Delete", "前**|太字**後")).toBeNull();
+  it("中身が2字以上残るなら、記号は残る（ブラウザに任せると、隣の記号まで消える）", () => {
+    expect(press("Backspace", "前**太字|**後")).toBe("前**太|**後");
+    expect(press("Delete", "前**|太字**後")).toBe("前**|字**後");
   });
 
   it("斜体（*字*）は対として読まない（隠さないので、字のまま消える）", () => {

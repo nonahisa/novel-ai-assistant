@@ -653,8 +653,102 @@ const SURFACE_BODY = String.raw`
     if (compose.contains(event.target)) noteLeftMove();
   }, true);
   compose.parentNode.addEventListener("compositionend", function (event) {
+    if (!compose.contains(event.target)) return;
+    if (noteComposed !== null) noteComposed.value = composeNormalizeText(event.data || "");
     // 原稿エディターの受け口も1周まわしてから送る。先に張るので、先に直る
-    if (noteLeft !== null && compose.contains(event.target)) setTimeout(noteLeftMove, 0);
+    if (noteLeft !== null || noteComposed !== null) {
+      setTimeout(function () {
+        noteComposedMend();
+        noteLeftMove();
+      }, 0);
+    }
+  }, true);
+
+  /*
+    ── 変換の間に消えた記号を戻す（作者の決定 2026-12-20。設計書6.69「書く面の見たまま編集」） ──
+
+    隠した記号の隣で変換すると、Chromium が記号の入れ物まで消すことがある。変換中は DOM を触れないので、
+    始まる前の本文と位置を控え、終わったあとで、消えたのが記号だけと確かめられたときだけ戻す
+    （確かめは core/noteLines.ts の noteComposedFix）
+  */
+  /** 控え：始まる前の本文・入れる位置・確定した字（終わるまで null）。無ければ null */
+  var noteComposed = null;
+
+  /** 選択の端のどちらかが、隠した記号のある行か（変換のたびに本文の全体を作り直さないための下見） */
+  function noteNearHidden() {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return false;
+    const range = selection.getRangeAt(0);
+    for (const end of [range.startContainer, range.endContainer]) {
+      let row = end;
+      while (row && row.parentNode !== compose) row = row.parentNode;
+      if (row && row.nodeType === 1 && row.querySelector(".nmk")) return true;
+    }
+    return false;
+  }
+
+  function noteComposedMend() {
+    if (noteComposed === null || noteComposed.value === null || composing || !composeOn) return;
+    const kept = noteComposed;
+    noteComposed = null;
+    composeInvalidate();
+    const fixed = noteComposedFix(
+      kept.text, kept.at, kept.value, composeDomToNotation(compose), memoClassesOf, composeNotation, noteImageShown
+    );
+    if (fixed === null) return;
+    composeWantSelect = { start: fixed.start, end: fixed.end };
+    composeWantSelectShown = null;
+    composeApplyText(fixed.text);
+  }
+
+  /**
+   * 選んだ範囲を自前で消した（insert に置き換えた）本文。ブラウザに任せてよければ null
+   * @param starts 変換の始まりか（行をまたぐ範囲はいつも自前で消す。core/noteLines.ts の noteRangeEdit）
+   */
+  function noteRangeNow(insert, starts) {
+    if (!composeOn || composing || reviewLocked || rlOn || composeOpenChunks.length > 0) return null;
+    // 選んでいなければすぐ抜ける（1字打つたびに本文の全体を作り直さない）
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const now = noteCaretNow();
+    if (now.start < 0) return null;
+    return noteRangeEdit(now.text, now.start, now.end, insert, memoClassesOf, composeNotation, noteImageShown, starts);
+  }
+
+  /*
+    変換の始まり。始まりの合図は、ブラウザが選んだ字を消すより先に来る。隠した記号に掛かる範囲は
+    ここで自前で消してから変換を始めさせる（変換の途中は DOM を触らない）
+  */
+  compose.parentNode.addEventListener("compositionstart", function (event) {
+    if (!compose.contains(event.target)) return;
+    // 続けて変換を始めた：前の変換の直しがまだなら、先に済ませる
+    noteComposedMend();
+    const edit = noteRangeNow("", true);
+    if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
+    noteComposed = null;
+    if (!composeOn || rlOn || reviewLocked || composeOpenChunks.length > 0 || !noteNearHidden()) return;
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const left = noteLeftStays() && now.text === noteLeft.text;
+    noteComposed = {
+      text: now.text.slice(0, now.start) + now.text.slice(now.end),
+      at: left ? noteLeft.to : now.start,
+      value: null,
+    };
+  }, true);
+  // 選んだ範囲の上に貼る・切り取る（どちらも beforeinput が来ない）。原稿エディターの受け口より先に見る
+  compose.parentNode.addEventListener("paste", function (event) {
+    if (!compose.contains(event.target)) return;
+    const edit = noteRangeNow("");
+    if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
+  }, true);
+  compose.parentNode.addEventListener("cut", function (event) {
+    if (!compose.contains(event.target)) return;
+    const edit = noteRangeNow(null);
+    if (edit === null) return;
+    composeCopyNotation(event, false);
+    event.stopImmediatePropagation();
+    noteApplyText(edit.text, edit.start, edit.end);
   }, true);
   document.addEventListener("selectionchange", function () {
     if (noteLeft === null || composing || noteLeftStays()) return;
@@ -908,9 +1002,36 @@ const SURFACE_BODY = String.raw`
   // 打つ直前にも見る（選択の知らせより先に打鍵が来ることがある）
   compose.addEventListener("beforeinput", function (event) {
     const kind = event.inputType || "";
-    if (composing || kind.indexOf("insert") !== 0 || kind === "insertCompositionText") return;
-    noteKeepCaretVisible();
+    if (event.defaultPrevented || composing || kind === "insertCompositionText") return;
+    // 選んだ範囲の上に打つ：隠した記号が関わるなら自前で置き換える
+    if (kind === "insertText" && typeof event.data === "string") {
+      const edit = noteRangeNow(event.data);
+      if (edit !== null) {
+        event.preventDefault();
+        noteApplyText(edit.text, edit.start, edit.end);
+        return;
+      }
+    }
+    if (kind.indexOf("delete") === 0) noteDeleteAsked(event);
+    if (kind.indexOf("insert") === 0) noteKeepCaretVisible();
   });
+  /**
+   * 語ごと・行の端まで消すキー（Ctrl+Backspace など）。消す範囲はブラウザに訊き、隠した記号が
+   * 関わるなら自前で消す。1字消しと選んだ範囲は、下の打鍵の受け口が先に受ける
+   */
+  function noteDeleteAsked(event) {
+    if (!composeOn || reviewLocked || rlOn || composeOpenChunks.length > 0 || !noteNearHidden()) return;
+    const ranges = event.getTargetRanges ? event.getTargetRanges() : [];
+    if (ranges.length === 0) return;
+    const now = noteCaretNow();
+    const atoms = composeCurrentAtoms();
+    const a = composePointToOffset(atoms, ranges[0].startContainer, ranges[0].startOffset);
+    const b = composePointToOffset(atoms, ranges[0].endContainer, ranges[0].endOffset);
+    const edit = noteRangeEdit(now.text, Math.min(a, b), Math.max(a, b), null, memoClassesOf, composeNotation, noteImageShown);
+    if (edit === null) return;
+    event.preventDefault();
+    noteApplyText(edit.text, edit.start, edit.end);
+  }
 
   /*
     Enter・Backspace・Delete。隠した記号が関わるときだけ、本文を core/noteLines.ts の
@@ -938,19 +1059,16 @@ const SURFACE_BODY = String.raw`
       return;
     }
     if (reviewLocked || rlOn) return;
+    /*
+      傍点の語の中（押して開いたかたまり）の1字消しは、かたまりの受け口（composeTypeIntoChunk）に任せる。
+      ここから見える位置は語の頭なので、語の前の字を消してしまう
+    */
+    if (composeOpenChunks.length > 0) return;
     composeInvalidate();
     const at = composeSelectionNow();
-    if (!at || at.start !== at.end) return;
+    if (!at) return;
     const text = composeDomToNotation(compose);
-    const edit = noteKeyEdit(
-      key,
-      text,
-      at.start,
-      at.end,
-      memoClassesOf(text.split("\n")),
-      composeNotation,
-      noteImageShown
-    );
+    const edit = noteKeyEdit(key, text, at.start, at.end, memoClassesOf, composeNotation, noteImageShown);
     if (edit === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
