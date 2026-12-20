@@ -9,6 +9,7 @@ export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
     "原稿（note）で、note と同じように書式をキーで付け外しできるようになりました。太字は Ctrl+B、取り消し線は Ctrl+Shift+X、リンクは Ctrl+K、大見出しは Ctrl+Alt+2、小見出しは Ctrl+Alt+3、引用は Ctrl+Shift+.（ピリオド）、箇条書きは Ctrl+Shift+8、番号つきは Ctrl+Shift+7、コードは Ctrl+Alt+¥ です。Ctrl+Alt+0 を押すと見出しが外れます。Mac では Ctrl の代わりに Cmd、Alt の代わりに Option を押します。上の列のボタンにマウスを置くと、そのボタンのキーが出ます",
     "原稿（note）で VS Code のキーを優先したいときは、設定 `novelai.noteEditor.keyPriority` を `vscode` にします。書式のキーが効かなくなり、横の列の開け閉めなど VS Code の操作が動きます。書式は上の列のボタンで付けられます",
     "原稿（note）で、字を選ばずに太字か取り消し線を押して書き始めたとき、もう一度押すと普通の字に戻るようになりました。キーでも上の列のボタンでも同じです。中身を書かずに押し直すと、付けた書式が取り消されます",
+    "原稿（note）の箇条書きと番号つきの中で、Shift+Enter か Ctrl+Enter（Mac は Cmd+Enter も）を押すと、同じ項目の中で改行できるようになりました。原稿には、次の行を半角の空白2つ下げた形で残ります。続きの行で Enter を押すと次の項目へ進みます。引用の中では、次の行も引用になります。ほかの行では Enter と同じ改行です",
   ] },
   { version: "1.23.0", items: [
     "Strata のアプリで APIキーを作ったときも、Strata を使えるようになりました。Strata が APIキーを求めると入力の窓が出るので、Strata のアプリの「アプリを接続」の画面で「APIキーを作成」を押して作ったキーを入れます。キーはほかの AI の APIキーと同じく OS の資格情報ストアに保存します。APIキーを作っていなければ、これまでどおりキー無しで使えます。入れたキーは「AI設定」で Strata を選ぶと、入力し直したり削除したりできます",

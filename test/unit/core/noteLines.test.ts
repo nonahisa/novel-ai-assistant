@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { NOTE_LINE_PATTERNS, NOTE_LINES_SOURCE, noteLineRules } from "../../../src/core/noteLines";
 import { parseNoteBlocks } from "../../../src/core/noteMarkdown";
+import { memoLineMask } from "../../../src/core/sceneMemo";
 
 /**
  * 原稿（note）の面の見たまま編集の決まり（設計書6.69「書く面の見たまま編集」）。
@@ -475,6 +476,7 @@ describe("選んだ範囲", () => {
   it("総当たり：選ばなかった字は変わらず、記号が字として出てこない", () => {
     const samples = [
       "前⟦**⟧太字⟦**⟧後", "⟦## ⟧前⟦**⟧太⟦~~⟧線⟦~~**⟧後", "⟦- ⟧⟦**⟧a⟦**⟧と⟦**⟧b⟦**⟧", "⟦**⟧太⟦**⟧\n⟦**⟧字⟦**⟧",
+      "⟦- ⟧項⟦**⟧太⟦**⟧\n⟦  ⟧⟦**⟧字⟦**⟧後\n⟦  ⟧三\n次", "⟦1. ⟧番\n⟦   ⟧\n⟦  ⟧続\n⟦- ⟧次\n⟦  ⟧尾",
       "⟦## ⟧大\n⟦- ⟧項⟦~~⟧目⟦~~⟧\nふつう", "⟦**⟧太 い⟦**⟧字\n\n⟦> ⟧引用", "⟦1. ⟧番⟦**⟧号⟦**⟧\n⟦2. ⟧⟦**⟧次⟦**⟧",
     ];
     let count = 0;
@@ -520,6 +522,152 @@ describe("選んだ範囲", () => {
       }
     }
     expect(count).toBeGreaterThan(1000);
+  });
+});
+
+/** 項目の続き（箇条書き・番号つきの中の改行。作者の決定 2026-12-20。設計書6.69「改行の形」） */
+describe("項目の続き", () => {
+  const pairs = (text: string) => infosOf(text).map((info) => [info.kind, info.head]);
+
+  it("項目か続きのすぐ後ろの、頭が半角の空白2つ以上の行。空白は書いてある数のまま隠す", () => {
+    expect(pairs("- ご\n  ろく\n   なな")).toEqual([["bullet", 2], ["cont", 2], ["cont", 3]]);
+    expect(pairs("1. 番\n  続き")).toEqual([["num", 3], ["cont", 2]]);
+    expect(rules.noteHiddenTexts("  ろ**く**", infosOf("- ご\n  ろ**く**")[1], "curly")).toEqual(["  ", "**", "**"]);
+    // 空白1つ・全角の空白は続きではない。項目の後ろでなければ、ただの字下げ
+    expect(kindsOf("- ご\n ろく")).toEqual(["bullet", "text"]);
+    expect(kindsOf("- ご\n　　ろく")).toEqual(["bullet", "text"]);
+    expect(pairs("前\n  ろく")).toEqual([["text", 0], ["text", 0]]);
+  });
+
+  it("空白だけの行は中身の無い続き。空白の無い空行で項目は終わる", () => {
+    expect(pairs("- ご\n  \n  ろく")).toEqual([["bullet", 2], ["cont", 2], ["cont", 2]]);
+    expect(kindsOf("- ご\n\n  ろく")).toEqual(["bullet", "text", "text"]);
+  });
+
+  it("囲み・メモ・字下げした箇条書きと番号つきが先。ほかの記法より続きが先", () => {
+    const fence = "```";
+    expect(kindsOf("- 親\n  - 子\n  子の続き\n  1. 番")).toEqual(["bullet", "bullet", "cont", "num"]);
+    expect(kindsOf(`- 項\n  ${fence}\n  中\n  ${fence}`)).toEqual(["bullet", "fence", "code", "fence"]);
+    expect(rules.noteLineInfos(["- 項", "  // メモ", "  続き"], [false, true, false]).map((i) => i.kind)).toEqual([
+      "bullet", "memo", "text",
+    ]);
+    expect(kindsOf("- 項\n  ---\n  > 引用\n  ![猫](a.png)\n  https://note.com/")).toEqual([
+      "bullet", "cont", "cont", "cont", "cont",
+    ]);
+  });
+
+  it("貼り付けの読み方（parseNoteBlocks）と、どの行が続きかが同じ", () => {
+    const fence = "```";
+    const texts = [
+      "- ご\n  ろく\n- \n  \n  なな\n\n  はち", "1. 番\n  続\n2. 次\n- 点\n  続", "- 親\n  - 子\n  子の続き\n   三つ",
+      `- 項\n  ${fence}\n  中\n  ${fence}\n  後`, "- 項\n  // メモ\n  続き", "- 項\n  ---\n  > 引用\n  | 表 |\n次",
+      "前\n  字下げ\n> 引用\n  字下げ", "- 項\n<!--\n  中\n-->\n  後",
+    ];
+    for (const text of texts) {
+      const lines = text.split("\n");
+      const memo = memoLineMask(lines);
+      const ours = rules.noteLineInfos(lines, memo).flatMap((info, i) => (info.kind === "cont" ? [lines[i]] : []));
+      const theirs = parseNoteBlocks(text).flatMap((block) =>
+        block.kind === "list" ? block.raw.filter((line) => !/^\s*(?:[-*+]|\d+[.)])\s/.test(line)) : []
+      );
+      expect(theirs, text).toEqual(ours);
+    }
+  });
+
+  it("Enter は次の項目（持ち主と同じ印・番号つきは次の番号）", () => {
+    expect(press("Enter", "- ご\n  ろく|")).toBe("- ご\n  ろく\n- |");
+    expect(press("Enter", "  * ご\n  ろく\n  な|な")).toBe("  * ご\n  ろく\n  な\n  * |な");
+    expect(press("Enter", "9) 九\n  続|")).toBe("9) 九\n  続\n10) |");
+    // 続きの見えている頭では、その行から次の項目になる
+    expect(press("Enter", "- ご\n  |ろく")).toBe("- ご\n- |ろく");
+    // 項目の途中で割ると、続きは後ろの項目に付く
+    expect(press("Enter", "- ご|じ\n  ろく")).toBe("- ご\n- |じ\n  ろく");
+  });
+
+  it("中身の無い続きの Enter は、頭の空白を外して項目から抜ける", () => {
+    expect(press("Enter", "- ご\n  |")).toBe("- ご\n|");
+    // 後ろの続きの空白も外す（残すと、隠していた空白が字として出る）
+    expect(press("Enter", "- ご\n  |\n  ろく\n次")).toBe("- ご\n|\nろく\n次");
+  });
+
+  it("見えている頭の Backspace・前の行の尻の Delete で、前の行とつなぐ", () => {
+    expect(press("Backspace", "- ご\n  |ろく")).toBe("- ご|ろく");
+    expect(press("Backspace", "- ご\n|  ろく")).toBe("- ご|ろく");
+    expect(press("Backspace", "- ご\n  |")).toBe("- ご|");
+    expect(press("Backspace", "- \n  |ろく")).toBe("- |ろく");
+    expect(press("Delete", "- ご|\n  ろく")).toBe("- ご|ろく");
+    expect(press("Delete", "- ご\n  ろく|\n   なな")).toBe("- ご\n  ろく|なな");
+    expect(press("Backspace", "- **太**\n  **|字**")).toBe("- **太|字**");
+  });
+
+  it("項目の印を外すと、その項目の続きの空白も外れる", () => {
+    expect(press("Backspace", "- |ご\n  ろく\n  なな\n- はち")).toBe("|ご\nろく\nなな\n- はち");
+    expect(press("Delete", "前|\n- ご\n  ろく")).toBe("前|ご\nろく");
+    expect(rules.noteRangeEdit("前\n- ご\n  ろく", 0, 5, null, undefined, "curly")?.text).toBe("\nろく");
+    expect(rules.noteRangeEdit("- ご\n  ろく", 0, 4, null, undefined, "curly")).toEqual({ text: "ろく", start: 0, end: 0 });
+  });
+});
+
+describe("段落の中の改行（Shift+Enter・Ctrl+Enter）", () => {
+  function breakAt(marked: string, images: (src: string) => boolean = ALL_IMAGES): string {
+    const parts = marked.split("‸");
+    const start = parts[0].length;
+    const end = parts.length === 3 ? start + parts[1].length : start;
+    const edit = rules.noteKeyEdit("Break", parts.join(""), start, end, undefined, "curly", images);
+    if (edit === null) return "null";
+    if (edit.refused) {
+      expect(edit).toMatchObject({ text: parts.join(""), start, end });
+      return "断り";
+    }
+    return edit.text.slice(0, edit.start) + "‸" + edit.text.slice(edit.start);
+  }
+
+  it("箇条書き・番号つき・その続きでは、次の行を半角の空白2つ下げる", () => {
+    expect(breakAt("- 一つ目‸")).toBe("- 一つ目\n  ‸");
+    expect(breakAt("1. 一‸二")).toBe("1. 一\n  ‸二");
+    expect(breakAt("- ご\n  ろ‸く")).toBe("- ご\n  ろ\n  ‸く");
+    expect(breakAt("- ‸項目")).toBe("- \n  ‸項目");
+    expect(breakAt("‸- 項目")).toBe("- \n  ‸項目");
+  });
+
+  it("引用では次の行にも引用の印", () => {
+    expect(breakAt("> 引‸用")).toBe("> 引\n> ‸用");
+    expect(breakAt(">引用‸")).toBe(">引用\n> ‸");
+  });
+
+  it("ふつうの行・見出し・画像・コードなどでは Enter と同じ（いつも本文を返す）", () => {
+    const fence = "```";
+    expect(breakAt("ふつう‸の行")).toBe("ふつう\n‸の行");
+    expect(breakAt("‸")).toBe("\n‸");
+    expect(breakAt("## 見出し‸")).toBe("## 見出し\n‸");
+    expect(breakAt("# 題‸")).toBe("# 題\n‸");
+    expect(breakAt("![猫](a.png)‸")).toBe("![猫](a.png)\n‸");
+    expect(breakAt("---‸")).toBe("---\n‸");
+    expect(breakAt("| 名‸前 |")).toBe("| 名\n‸前 |");
+    expect(breakAt(`${fence}\nco‸de\n${fence}`)).toBe(`${fence}\nco\n‸de\n${fence}`);
+  });
+
+  it("太字の途中では、前で閉じて後ろで開き直す（Enter と同じ）。戻すと元の字", () => {
+    expect(breakAt("- **太‸字**")).toBe("- **太**\n  **‸字**");
+    expect(breakAt("> 前**太字‸**")).toBe("> 前**太字**\n> ‸");
+    expect(press("Backspace", "- **太**\n  |**字**")).toBe("- **太|字**");
+  });
+
+  it("選んだ範囲は、見えている字だけを消してから割る", () => {
+    expect(breakAt("- 一‸つ‸目")).toBe("- 一\n  ‸目");
+    expect(breakAt("ふ‸つ‸う")).toBe("ふ\n‸う");
+    expect(breakAt("- **太‸字**後‸ろ")).toBe("- **太**\n  ‸ろ");
+  });
+
+  it("次の行の頭が別の印になる所では入れない", () => {
+    expect(breakAt("- 一‸- 二")).toBe("断り");
+    expect(breakAt("- 第‸1. 版")).toBe("断り");
+  });
+
+  it("メモの印を関数で渡すと、足した行も見直す", () => {
+    const memoOf = (lines: readonly string[]) => lines.map((line) => /^\s*\/\//.test(line));
+    expect(rules.noteKeyEdit("Break", "- http:// a", 7, 7, memoOf, "curly")?.refused).toBe(true);
+    expect(rules.noteKeyEdit("Break", "- 一\n後", 3, 3, ["", "memo"], "curly")?.text).toBe("- 一\n  \n後");
   });
 });
 
@@ -599,12 +747,16 @@ describe("打鍵の振り分け（noteKeyRoute）", () => {
     expect(rules.noteKeyRoute("Delete", none)).toBe("Delete");
   });
 
-  it("Shift+Enter は、どの行でも止める（行の中の改行は原稿の形に無い。隠した字の有無で動きを変えない）", () => {
-    expect(rules.noteKeyRoute("Enter", { ...none, shift: true })).toBe("stop");
+  it("Shift+Enter・Ctrl+Enter・Cmd+Enter は、段落の中の改行（作者の決定 2026-12-20）", () => {
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true })).toBe("Break");
+    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true })).toBe("Break");
+    expect(rules.noteKeyRoute("Enter", { ...none, meta: true })).toBe("Break");
   });
 
   it("ほかの組み合わせはブラウザに任せる", () => {
-    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true })).toBeNull();
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true, ctrl: true })).toBeNull();
+    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true, alt: true })).toBeNull();
+    expect(rules.noteKeyRoute("Backspace", { ...none, ctrl: true })).toBeNull();
     expect(rules.noteKeyRoute("Enter", { ...none, shift: true, alt: true })).toBeNull();
     expect(rules.noteKeyRoute("Backspace", { ...none, shift: true })).toBeNull();
     expect(rules.noteKeyRoute("a", none)).toBeNull();

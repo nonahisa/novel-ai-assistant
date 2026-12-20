@@ -137,6 +137,8 @@ const SAMPLES: string[] = [
   "- 箇条書き\n- 二つ目",
   "* 星の箇条書き",
   "1. 一つ目\n2. 二つ目",
+  "- ご\n  ろく\n- ",
+  "1. 番\n   **続き**と{漢字|かんじ}\n  \n後",
   "12) 十二",
   "前**太字**後",
   "前~~取り消し~~後",
@@ -225,6 +227,16 @@ describe("組み上がりの形", () => {
     const row = build("**{漢字|かんじ}**").childNodes[0];
     expect(row.childNodes.map(classOf)).toEqual(["nmk", "nb", "nmk"]);
     expect(row.childNodes[1].childNodes[0].nodeName).toBe("RUBY");
+  });
+
+  it("項目の続き：頭の空白は書いてある数のまま隠し、行の印は nl-cont（「・」の無い行）", () => {
+    const [, row, empty] = build("- ご\n   ろく\n  ").childNodes;
+    expect(classOf(row)).toContain("nl-cont");
+    expect(classOf(row)).not.toContain("nl-bullet");
+    expect(classOf(row.childNodes[0])).toBe("nmk nmk-head");
+    expect(row.childNodes[0].childNodes[0].nodeValue).toBe("   ");
+    // 中身の無い続きは、カーソルの置き場所に詰め物の br
+    expect(empty.childNodes.map((kid) => kid.nodeName)).toEqual(["SPAN", "BR"]);
   });
 
   it("見える中身の無い行は、最後に詰め物の br", () => {

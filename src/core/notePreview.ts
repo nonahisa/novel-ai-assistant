@@ -4,6 +4,7 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
+  noteItemLines,
   noteTocEntries,
   parseNoteBlocks,
   type NoteBlock,
@@ -128,7 +129,10 @@ function renderBlock(
 
     case "list": {
       const items = block.items
-        .map((item) => wrap("li", "note-item", renderInline(item, warn), warn))
+        .map((item) => {
+          const inner = noteItemLines(item).map((line) => renderInline(line, warn)).join("<br>");
+          return wrap("li", "note-item", inner, warn);
+        })
         .join("");
       const tag = block.ordered ? "ol" : "ul";
       return `<${tag} class="note-list">${items}</${tag}>`;

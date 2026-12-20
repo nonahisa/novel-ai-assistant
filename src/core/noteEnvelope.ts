@@ -5,6 +5,7 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
+  noteItemLines,
   parseNoteBlocks,
   titleBlockIndex,
   type NoteBlock,
@@ -320,8 +321,13 @@ export function buildNoteHtml(
       case "list": {
         const tag = block.ordered ? "ol" : "ul";
         // 入れ子（字下げした項目）は組めないので平らにし、そう知らせる（黙って形を変えない）
-        if (block.raw.some((line) => /^\s+\S/.test(line))) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
-        push(`<${tag}>${block.items.map((item) => `<li>${inline(item)}</li>`).join("")}</${tag}>`);
+        if (block.nested) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
+        // 項目の中の改行は <br>。尻の中身の無い続き（Shift+Enter を押しただけの行）は落とす
+        push(
+          `<${tag}>${block.items
+            .map((item) => `<li>${noteItemLines(item).map(inline).join("<br>")}</li>`)
+            .join("")}</${tag}>`
+        );
         return;
       }
       case "code":

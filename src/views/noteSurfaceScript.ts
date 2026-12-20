@@ -151,6 +151,8 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose p.nl-title-empty::after { content: attr(data-nl-hint); display: block; font-size: 0.42em; font-weight: 400; line-height: 1.6; color: #999999; }",
   "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
+  // 項目の続き（箇条書きの中の改行）：字の頭を箇条書きの字にそろえる。「・」や番号は出さない
+  "body.note-surface #compose p.nl-cont { padding-left: 1.6em; }",
   'body.note-surface #compose p.nl-bullet::before { content: "・"; position: absolute; left: 0.2em; }',
   'body.note-surface #compose p.nl-num::before { content: attr(data-nl-num); position: absolute; left: 0; min-width: 1.4em; text-align: right; }',
   "body.note-surface #compose p.nl-rule { color: #b0b0b0; text-align: center; letter-spacing: 0.3em; }",
@@ -441,7 +443,7 @@ const COMPOSE_BODY = String.raw`
    * カーソルの置き場所が隠した記号の中（か、行の頭の記号の手前）なら、外の境目へ移す。
    * 打った字が隠した記号の中へ入ると、見えないまま原稿に残る。
    *
-   * - 行の頭の記号（見出し・引用・箇条書き・番号つき・画像の行）→ 記号の後ろ（見えている頭）
+   * - 行の頭の記号（見出し・引用・箇条書き・番号つき・項目の続きの空白・画像の行）→ 記号の後ろ（見えている頭）
    * - 文の中の記号（** ・~~）→ 記号の頭にいれば手前、それ以外は後ろ
    *
    * @param point { node, offset }（書き換える）
@@ -941,7 +943,7 @@ const SURFACE_BODY = String.raw`
    * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
    *
    * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
-   * p の中の br（Shift+Enter は止めてあるが、ほかの道で入ることがある）・複数行の貼り付け・
+   * p の中の br（Shift+Enter は自前で受けるが、ほかの道で入ることがある）・複数行の貼り付け・
    * 全部消してから打った直下の字で起きる。
    * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
    * 入った字も見えないまま残る
@@ -1038,24 +1040,52 @@ const SURFACE_BODY = String.raw`
     noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。関わらないときは
     ブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する Enter は
     日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
-    Shift+Enter はどの行でも止める（理由は core/noteLines.ts の noteKeyRoute）
+    段落の中の改行（Shift+Enter・Ctrl+Enter・Cmd+Enter）は、どの行でも noteBreakPress が受ける
   */
-  compose.addEventListener("keydown", function (event) {
-    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
-    const key = noteKeyRoute(event.key, {
+  function noteRouteOf(event) {
+    return noteKeyRoute(event.key, {
       shift: event.shiftKey === true,
       ctrl: event.ctrlKey === true,
       alt: event.altKey === true,
       meta: event.metaKey === true,
     });
+  }
+
+  /**
+   * 段落の中の改行（設計書6.69「改行の形」）。**打鍵はいつも止める**——止めないと、ブラウザが行の中に
+   * 素の br を入れて見えている行と本文の行の数が合わなくなるか、VS Code の同じキーの割り当てへ渡る。
+   * 入れられないときは理由を1行出す
+   */
+  function noteBreakPress(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!noteCanEdit()) return;
+    // 傍点の語の中（押して開いたかたまり）：本文の中の位置が語の頭としか分からないので、入れない
+    if (composeOn && composeOpenChunks.length > 0) {
+      note.textContent = "傍点の語の中では、段落の中の改行は使えません";
+      return;
+    }
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const edit = noteKeyEdit("Break", now.text, now.start, now.end, memoClassesOf, composeNotation, noteImageShown);
+    if (edit === null || edit.refused) {
+      note.textContent = "この位置では、次の行の頭が別の書式になってしまうので、改行は入れていません";
+      return;
+    }
+    noteApplyText(edit.text, edit.start, edit.end);
+  }
+  // 打つ面（組んで書く面を開けなかったとき）でも、段落の中の改行は同じキーで入る
+  write.addEventListener("keydown", function (event) {
+    if (composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    if (noteRouteOf(event) === "Break") noteBreakPress(event);
+  });
+
+  compose.addEventListener("keydown", function (event) {
+    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    const key = noteRouteOf(event);
     if (key === null) return;
-    if (key === "stop") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // キーの書き方は Mac なら ⌘ の形へ（core/keyLabels.ts）
-      if (!reviewLocked && !rlOn) {
-        note.textContent = novelaiKeys("原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください");
-      }
+    if (key === "Break") {
+      noteBreakPress(event);
       return;
     }
     if (reviewLocked || rlOn) return;
