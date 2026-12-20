@@ -364,6 +364,9 @@ describe("壊れた html・大きな html", () => {
     ["長い属性", `<p style="${"a ".repeat(50_000)}">あ</p>`],
     ["属性の無い = の並び", `<p ${"a = ".repeat(25_000)}>あ</p>`],
     ["1行に太字1万個", `<p>${"<b>あ</b>い".repeat(10_000)}</p>`],
+    // 10万字では差が出にくいので、長くして見る
+    ["; の無い飾りの指定", `<b id="docs-internal-guid-x"><span style="${"text-decoration-".repeat(60_000)}">あ</span></b>`],
+    ["項目の頭の改行の並び", `<ul><li>${"<br>".repeat(400_000)}あ`],
     ["& の並び", `<p>${"&".repeat(100_000)}</p>`],
   ];
   for (const [name, html] of heavy) {

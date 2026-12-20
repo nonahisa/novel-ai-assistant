@@ -118,6 +118,13 @@ const BODY = String.raw`
     return out;
   }
 
+  /** 飾りの指定に取り消し線があるか（指定ごとに切ってから見る。長い指定を何度も読み直さない） */
+  function noteHtmlIsStruck(style) {
+    return style.split(";").some(function (one) {
+      return /^\s*text-decoration/i.test(one) && /line-through/i.test(one);
+    });
+  }
+
   /**
    * html を頭から1回だけ読み、字・開き・閉じ・コメントを順に渡す。sink.comment が true を返したら止める
    */
@@ -588,7 +595,7 @@ const BODY = String.raw`
         bold += 1;
         el.undo.push(function () { bold -= 1; });
       }
-      if (name === "s" || name === "del" || name === "strike" || (inDocs && /text-decoration[a-z-]*\s*:[^;]*line-through/i.test(style))) {
+      if (name === "s" || name === "del" || name === "strike" || (inDocs && noteHtmlIsStruck(style))) {
         strike += 1;
         el.undo.push(function () { strike -= 1; });
       }
@@ -832,9 +839,11 @@ const BODY = String.raw`
   /** 1つの箇条書きの行。項目の2行目からは、半角の空白2つ下げた続き */
   function noteHtmlItemLines(group) {
     const rows = group.map(function (item, i) {
-      const lines = item.lines.slice();
-      while (lines.length > 0 && lines[0].trim() === "") lines.shift();
-      while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
+      let from = 0;
+      let to = item.lines.length;
+      while (from < to && item.lines[from].trim() === "") from++;
+      while (to > from && item.lines[to - 1].trim() === "") to--;
+      const lines = item.lines.slice(from, to);
       const number = item.marker ? /\d+/.exec(item.marker) : null;
       return {
         indent: "  ".repeat(item.depth), mark: number ? number[0] + ". " : item.mark, lines: lines,
