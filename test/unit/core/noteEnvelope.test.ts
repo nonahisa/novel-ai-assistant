@@ -253,26 +253,3 @@ describe("字のコピーとの違いを黙らせない", () => {
     expect(buildNoteHtml("- 一\n- 二").notices).toEqual([]);
   });
 });
-
-/** 段落の中の改行（作者の頼み 2026-12-20。設計書6.69「段落の中の改行」）。ヘルパーの貼り付けは br を受ける */
-describe("段落の中の改行", () => {
-  test("段落・見出し・引用・箇条書き・番号つき・太字の中で、本物の <br> を出す", () => {
-    expect(buildNoteHtml("一<br>二").html).toBe("<p>一<br>二</p>");
-    expect(buildNoteHtml("## 一<br/>二").html).toBe("<h2>一<br>二</h2>");
-    expect(buildNoteHtml("> 一<br />二").html).toBe("<blockquote><p>一<br>二</p></blockquote>");
-    expect(buildNoteHtml("- 一<br>二\n- 三").html).toBe("<ul><li>一<br>二</li><li>三</li></ul>");
-    expect(buildNoteHtml("1. 一<BR>二").html).toBe("<ol><li>一<br>二</li></ol>");
-    expect(buildNoteHtml("**一<br>二**").html).toBe("<p><strong>一<br>二</strong></p>");
-  });
-
-  test("コードの中は字のまま。ほかの HTML は今までどおり無害にする", () => {
-    expect(buildNoteHtml("```\n一<br>二\n```").html).toBe("<pre><code>一&lt;br&gt;二</code></pre>");
-    expect(buildNoteHtml("<b>一</b><br onclick=x>&lt;br&gt;").html).toBe(
-      "<p>&lt;b&gt;一&lt;/b&gt;&lt;br onclick=x&gt;&amp;lt;br&amp;gt;</p>"
-    );
-  });
-
-  test("リンクの飛び先の中の <br> を、属性の中のタグにしない", () => {
-    expect(buildNoteHtml("[字](https://example.com/<br>)").html).toBe("<p>字</p>");
-  });
-});

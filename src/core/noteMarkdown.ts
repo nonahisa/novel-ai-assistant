@@ -6,7 +6,6 @@ import { hasEmphasis, toSiteNotation } from "./ruby";
 import { memoLineMask, type MemoMarkers } from "./sceneMemo";
 // 行の種類の見分け方は見たまま編集（noteLines.ts）と1か所で持つ
 import { NOTE_LINE_PATTERNS } from "./noteLines";
-import { hasNoteBreak, NOTE_BREAK, NOTE_BREAK_PATTERN, replaceNoteBreaks } from "./noteBreak";
 
 /**
  * note へ貼るための整え（設計書6.84）。
@@ -63,12 +62,6 @@ export const NOTE_UNSUPPORTED = {
    * 2つの言い方で出すと、作者は「別の話が2つある」と読む。
    */
   image: "画像は貼り付けでは入りません（この位置へアップロードしてください）",
-  /**
-   * **字のコピーだけの注意**（`toNoteMarkdown` が足す。行の中の変換〔`convertInline`〕では足さない
-   * ——そこで足すと、改行がそのまま出る［貼り付け後］の全部の行に印が付く）
-   */
-  lineBreak:
-    "段落の中の改行は、字で貼ると段落の区切りになることがあります（投稿ヘルパーで貼れば、そのまま入ります）",
 } as const;
 
 /** 表の行（`| 名前 | 役 |`）。区切りの行（`| --- |`）もここに入る */
@@ -204,31 +197,8 @@ export function toNoteMarkdown(
       images.push({ alt: image.alt, path: image.src, line: out.length });
     }
   };
-  /**
-   * 1行を整えて積む。**段落の中の改行（`<br>`）は本物の改行にする**（作者の頼み 2026-12-20）。
-   * 割れた行ごとに積むので、画像の行番号と目次の位置はずれない
-   * @param first 1行目の頭（`## ` など）
-   * @param rest 割れた2行目からの頭（引用なら `> `）。`blank` はその行が空のときの形
-   */
-  const pushInline = (raw: string, first = "", rest = "", blank = ""): void => {
-    const converted = convertInline(raw, warn);
-    const pieces = splitAtBreaks(converted.text);
-    if (pieces.length > 1) warn.add(NOTE_UNSUPPORTED.lineBreak);
-    const images = [...converted.images];
-    pieces.forEach((piece, index) => {
-      // 目印は出てきた順に並ぶので、この行に入っている分だけを順に取り出す
-      const found: typeof images = [];
-      let from = 0;
-      while (images.length > 0) {
-        const label = imageLabel(images[0].alt, images[0].src);
-        const at = piece.indexOf(label, from);
-        if (at < 0 && index < pieces.length - 1) break;
-        from = at < 0 ? from : at + label.length;
-        found.push(...images.splice(0, 1));
-      }
-      push(index === 0 ? first + piece : piece.trim() ? rest + piece : blank, found);
-    });
-  };
+  const inline = (raw: string): { text: string; images: Array<{ alt: string; src: string }> } =>
+    convertInline(raw, warn);
 
   /** 目次の目印があった所（落としたときの out の長さ）。最初の1つだけ */
   let tocAt: number | undefined;
@@ -259,7 +229,11 @@ export function toNoteMarkdown(
             break;
           }
         }
-        pushInline(block.text, `${"#".repeat(noteHeadingLevel(block.level))} `);
+        const converted = inline(block.text);
+        push(
+          `${"#".repeat(noteHeadingLevel(block.level))} ${converted.text}`,
+          converted.images
+        );
         break;
       }
 
@@ -277,7 +251,8 @@ export function toNoteMarkdown(
             out.push("> 　");
             continue;
           }
-          pushInline(line, "> ", "> ", "> 　");
+          const converted = inline(line);
+          push(`> ${converted.text}`, converted.images);
         }
         break;
 
@@ -311,23 +286,29 @@ export function toNoteMarkdown(
       case "table":
         titleTaken = true;
         warn.add(NOTE_UNSUPPORTED.table);
-        for (const line of block.raw) pushInline(line);
+        for (const line of block.raw) {
+          const converted = inline(line);
+          push(converted.text, converted.images);
+        }
         break;
 
       case "list":
         titleTaken = true;
         // **字下げはそのまま。** noteは入れ子の箇条書きを読む
-        for (const line of block.raw) pushInline(line);
+        for (const line of block.raw) {
+          const converted = inline(line);
+          push(converted.text, converted.images);
+        }
         break;
 
       case "text": {
         titleTaken = true;
-        const from = out.length;
-        pushInline(block.text);
+        const converted = inline(block.text);
         // 文の中のURLは埋め込みにならない（1行に1つだけ置いたときだけ）
-        if (BARE_URL.test(out.slice(from).join("\n").replace(INLINE_LINK, "$1"))) {
+        if (BARE_URL.test(converted.text.replace(INLINE_LINK, "$1"))) {
           warn.add(NOTE_UNSUPPORTED.inlineUrl);
         }
+        push(converted.text, converted.images);
         break;
       }
     }
@@ -505,8 +486,7 @@ export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[
       continue;
     }
 
-    // 段落の中の改行が続く行は、URL だけの行ではない（`<br>` も後ろの字も URL に数えてしまう）
-    const url = hasNoteBreak(line) ? null : URL_LINE.exec(line);
+    const url = URL_LINE.exec(line);
     if (url) {
       blocks.push({ kind: "embed", url: url[1], raw: [line] });
       at += 1;
@@ -604,35 +584,7 @@ function listAt(
  */
 export function imageLabel(alt: string, src: string): string {
   const file = path.basename(src) || src;
-  // 目印は1行の字。説明の中の `<br>` で割れないように空白にする
-  return alt ? `【画像：${replaceNoteBreaks(alt, " ")}（${file}）】` : `【画像：${file}】`;
-}
-
-/**
- * 段落の中の改行で、1行を割る（字のコピー用）。
- *
- * 太字・取り消し線の途中なら、行ごとに閉じて開き直す（`**一<br>二**` → `**一**` と `**二**`）
- * ——note は貼った Markdown を行ごとに読むので、対が行をまたぐと記号が字として残る。
- * リンクの文字の中の改行は空白にする（割るとリンクでなくなる）
- */
-function splitAtBreaks(text: string): string[] {
-  if (!hasNoteBreak(text)) return [text];
-  let unified = replaceNoteBreaks(
-    text.replace(INLINE_LINK, (link) => replaceNoteBreaks(link, " ")),
-    NOTE_BREAK
-  );
-  // 内側に来ることの多い取り消し線から。外側の太字は、閉じ直した内側ごと包み直す
-  for (const pattern of [/(~~)([^~\n]+)~~/g, /(\*\*)([^*\n]+)\*\*/g]) {
-    unified = unified.replace(pattern, (whole, mark: string, inner: string) =>
-      inner.includes(NOTE_BREAK)
-        ? inner
-            .split(NOTE_BREAK)
-            .map((part) => (part.trim() ? part.replace(/^(\s*)(.*?)(\s*)$/, `$1${mark}$2${mark}$3`) : part))
-            .join(NOTE_BREAK)
-        : whole
-    );
-  }
-  return unified.split(NOTE_BREAK);
+  return alt ? `【画像：${alt}（${file}）】` : `【画像：${file}】`;
 }
 
 /**
@@ -687,10 +639,10 @@ export function convertInline(
  * 題名欄へそのまま入れられる形（記法の記号を落とす）。
  *
  * **題名欄はプレーンテキストである。** `**` を残すと、記号がそのまま
- * 記事の題として出る。段落の中の改行は、続いていても空白1つにする（題も目次も1行）。
+ * 記事の題として出る。
  */
 function plainInline(raw: string): string {
-  return toSiteNotation(raw.replace(new RegExp(`(?:${NOTE_BREAK_PATTERN})+`, "gi"), " "), "paren")
+  return toSiteNotation(raw, "paren")
     .replace(INLINE_IMAGE, (_, alt: string) => alt)
     .replace(INLINE_LINK, "$1")
     .replace(/\*\*([^*]+)\*\*/g, "$1")

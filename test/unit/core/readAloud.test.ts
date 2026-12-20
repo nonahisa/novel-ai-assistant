@@ -376,24 +376,3 @@ describe("「原稿を読み上げる（音読推敲）」の入口", () => {
     expect(source.slice(at, at + 300)).toContain("pickReadAloudTarget(work)");
   });
 });
-
-/** 原稿（note）の段落の中の改行（作者の頼み 2026-12-20。設計書6.69「段落の中の改行」） */
-describe("段落の中の改行（<br>）", () => {
-  it("声に出さず、行末と同じく文の切れ目にする。位置は元の本文のまま", () => {
-    const text = "前の行\n- 一つ目<br>続き。<br />「はい」";
-    const plan = buildReadingPlan(text, "curly");
-    expect(plan.map((sentence) => text.slice(sentence.start, sentence.end))).toEqual([
-      "前の行",
-      "- 一つ目",
-      "続き。",
-      "「はい」",
-    ]);
-    for (const sentence of plan) expect(sentence.speech).not.toContain("br");
-    expect(plan.map((sentence) => sentence.line)).toEqual([1, 2, 2, 2]);
-  });
-
-  it("ルビの記法の中では切らず、声にも出さない", () => {
-    expect(speeches("{漢<br>字|かんじ}だ")).toEqual(["かんじだ"]);
-    expect(speeches("{{強<br>調}}だ")).toEqual(["強調だ"]);
-  });
-});

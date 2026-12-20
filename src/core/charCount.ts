@@ -6,7 +6,6 @@ import { stripMemoLines, type MemoMarkers } from "./sceneMemo";
 // 傍点を1つ入れるたびに作品の字数が4字ずつ増えていた）。
 // **`ruby.ts` は何も import していない**ので、循環にはならない
 import { stripRuby } from "./ruby";
-import { replaceNoteBreaks } from "./noteBreak";
 import { breakIntoLines, unitsOfText, type GridOptions } from "./manuscriptGrid";
 
 // 既存の呼び出し口（`charCount` から取っていた側）を保つための再輸出。
@@ -30,9 +29,8 @@ export function countChars(rawText: string, excludeRuby = true, markers?: MemoMa
 
   const lines = normalized.split("\n");
 
-  // 総文字数: 改行を除いた全文字（空白は含む）。原稿（note）の段落の中の改行（`<br>`）も
-  // 改行なので数えない（設計書6.69）。行数と段落数は、ファイルの行のまま数える
-  const withoutNewline = replaceNoteBreaks(normalized.replace(/\n/g, ""), "");
+  // 総文字数: 改行を除いた全文字（空白は含む）
+  const withoutNewline = normalized.replace(/\n/g, "");
   const gross = countCodePoints(withoutNewline);
 
   // 純文字数: 空白類（半角・全角スペース、タブ）もすべて除く
@@ -118,8 +116,7 @@ export function countManuscriptLines(rawText: string, excludeRuby = true, marker
   // 呼ばれる道がある**ので、ここでも落とす（掛け直しても結果は変わらない）
   const withoutMemo = stripMemoLines(rawText, markers);
   const text = excludeRuby ? stripRuby(withoutMemo) : withoutMemo;
-  // 段落の中の改行（`<br>`）も、用紙の上では行を改める
-  const normalized = replaceNoteBreaks(text.replace(/\r\n?/g, "\n"), "\n");
+  const normalized = text.replace(/\r\n?/g, "\n");
 
   let total = 0;
   for (const raw of normalized.split("\n")) {

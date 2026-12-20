@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   NOTE_UNSUPPORTED,
   noteHeadingLevel,
-  noteTocEntriesOf,
   toNoteMarkdown,
 } from "../../../src/core/noteMarkdown";
 import { toSiteNotation } from "../../../src/core/ruby";
@@ -261,63 +260,5 @@ describe("投稿用のコピーと同じ落とし方をする", () => {
   it("シーンメモの行は落とす", () => {
     const result = toNoteMarkdown("// あとで直す\n本文です");
     expect(result.body).toBe("本文です");
-  });
-});
-
-/** 段落の中の改行（`<br>`。作者の頼み 2026-12-20。設計書6.69「段落の中の改行」） */
-describe("段落の中の改行を、字のコピーでは改行にする", () => {
-  it("<br>・<br/>・<br /> を改行にし、貼ると段落の区切りになることがあると知らせる", () => {
-    const result = toNoteMarkdown("雨が降る。<br>傘はない。<BR />走る。");
-    expect(result.body).toBe("雨が降る。\n傘はない。\n走る。");
-    expect(result.warnings).toEqual([NOTE_UNSUPPORTED.lineBreak]);
-    expect(toNoteMarkdown("雨が降る。").warnings).toEqual([]);
-  });
-
-  it("引用の中なら次の行にも > を付け、空になった行は全角空白の行にする", () => {
-    expect(toNoteMarkdown("> 一<br>二").body).toBe("> 一\n> 二");
-    expect(toNoteMarkdown("> 一<br><br>二").body).toBe("> 一\n> 　\n> 二");
-  });
-
-  it("箇条書き・見出しの行でも改行にする", () => {
-    expect(toNoteMarkdown("- 一つ目<br>続き\n- 二つ目").body).toBe("- 一つ目\n続き\n- 二つ目");
-    expect(toNoteMarkdown("本文\n## 見出し<br>続き").body).toBe("本文\n## 見出し\n続き");
-  });
-
-  it("太字・取り消し線の途中なら、行ごとに閉じて開き直す（** が字として残らない）", () => {
-    expect(toNoteMarkdown("前**一<br>二**後").body).toBe("前**一**\n**二**後");
-    expect(toNoteMarkdown("~~一<br>二~~").body).toBe("~~一~~\n~~二~~");
-    expect(toNoteMarkdown("**~~一<br>二~~**").body).toBe("**~~一~~**\n**~~二~~**");
-    expect(toNoteMarkdown("**一<br>**").body).toBe("**一**");
-  });
-
-  it("リンクの文字の中の改行は空白にする（リンクを割らない）", () => {
-    expect(toNoteMarkdown("[一<br>二](https://example.com/)").body).toBe("[一 二](https://example.com/)");
-  });
-
-  it("画像の行番号と目次の位置がずれない", () => {
-    const result = toNoteMarkdown("一<br>二\n![猫](cat.png)\n三<br>![犬](dog.png)と<br>四\n[目次]\n五<br>六");
-    const lines = result.body.split("\n");
-    expect(result.images.map((image) => [image.path, lines[image.line - 1]])).toEqual([
-      ["cat.png", "【画像：猫（cat.png）】"],
-      ["dog.png", "【画像：犬（dog.png）】と"],
-    ]);
-    expect(result.toc).toEqual({ before: "五" });
-  });
-
-  it("コードの中は字のまま。注意も出さない", () => {
-    const result = toNoteMarkdown("```\n一<br>二\n```");
-    expect(result.body).toBe("```\n一<br>二\n```");
-    expect(result.warnings).toEqual([]);
-  });
-
-  it("題と目次の字では空白1つにする", () => {
-    expect(toNoteMarkdown("# 雨の<br>日\n本文").title).toBe("雨の 日");
-    expect(noteTocEntriesOf("本文\n## 駅前の<br><br>商店街")).toEqual([{ level: 2, text: "駅前の 商店街" }]);
-  });
-
-  it("URL のあとに改行が続く行は、埋め込みの URL の行と読まない", () => {
-    const result = toNoteMarkdown("https://example.com/a<br>続き");
-    expect(result.embeds).toEqual([]);
-    expect(result.body).toBe("https://example.com/a\n続き");
   });
 });

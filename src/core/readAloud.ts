@@ -6,7 +6,6 @@ import {
 import { memoLineMask, stripMemoMark, isMemoLine, type MemoMarkers } from "./sceneMemo";
 import type { ReadingSpan } from "./readingDictionary";
 import { quotedSpans } from "./quotedSpans";
-import { noteBreakSpans, replaceNoteBreaks } from "./noteBreak";
 import { episodeReadableRanges, type TextRange } from "./metadataParser";
 
 /**
@@ -156,10 +155,9 @@ export function buildReadingPlan(
         lineStart + line.length,
         inNotation
       );
-      const cuts = [
-        ...(options.splitDialogue ? dialogueCuts(line, lineStart, dialogues, inNotation) : []),
-        ...breakCuts(line, inNotation),
-      ].sort((a, b) => a - b);
+      const cuts = options.splitDialogue
+        ? dialogueCuts(line, lineStart, dialogues, inNotation)
+        : [];
       for (const piece of splitSentences(line, inNotation, cuts)) {
         const sentence = makeSentence(
           text,
@@ -325,16 +323,6 @@ function splitAtCuts(pieces: readonly Piece[], cuts: readonly number[]): Piece[]
     out.push({ start, end: piece.end });
   }
   return out;
-}
-
-/**
- * 段落の中の改行（`<br>`。設計書6.69）の前と後ろ（行の中の位置）。**行末と同じく文の切れ目にする。**
- * `<br>` だけの切れ端は声に渡す字が無くなるので、文としては残らない。記法の内側では切らない
- */
-function breakCuts(line: string, inNotation: readonly boolean[]): number[] {
-  return noteBreakSpans(line)
-    .filter((span) => !inNotation[span.start])
-    .flatMap((span) => [span.start, span.end]);
 }
 
 /**
@@ -707,8 +695,7 @@ function toSpeech(source: string, notation: NotationMode): string {
     else if (token.kind === "emphasis") out += token.text;
     else out += token.text;
   }
-  // 段落の中の改行の字は声に出さない（文の切れ目は breakCuts が付ける）
-  return replaceNoteBreaks(out, "")
+  return out
     .replace(DASH_RUN, "、")
     .replace(NOTATION_LEFTOVER, "")
     .replace(EDGE_SPACE, "");
