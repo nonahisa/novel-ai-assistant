@@ -9,6 +9,7 @@ import {
 import { renderNotePreview } from "../../../src/core/notePreview";
 import {
   applyNoteFormat,
+  NOTE_FORMAT_ACTIONS,
   noteCardShape,
   resolveNoteImagePath,
 } from "../../../src/core/noteSurface";
@@ -259,6 +260,15 @@ describe("上の列のボタン（Markdown の記法を入れる）", () => {
     expect(applyNoteFormat("## 駅前", 4, 4, "heading3")).toEqual({ text: "### 駅前", start: 5, end: 5 });
     // ほかの行には触らない
     expect(applyNoteFormat("一\n二\n三", 2, 2, "heading2").text).toBe("一\n## 二\n三");
+  });
+
+  it("見出しを外す（キーだけ）：どの段でも外し、見出しでない行は1字も変えない", () => {
+    expect(applyNoteFormat("## 駅前", 4, 4, "headingOff")).toEqual({ text: "駅前", start: 1, end: 1 });
+    expect(applyNoteFormat("#### 駅前", 9, 9, "headingOff").text).toBe("駅前");
+    expect(applyNoteFormat("## 一\n- 二\n三", 0, 10, "headingOff").text).toBe("一\n- 二\n三");
+    expect(applyNoteFormat("駅前", 1, 1, "headingOff")).toEqual({ text: "駅前", start: 1, end: 1 });
+    // 上の列のボタンは増やさない
+    expect(NOTE_FORMAT_ACTIONS).not.toContain("headingOff");
   });
 
   it("太字は選んだ所を ** で囲む。囲んである所を押すと外す。選んでいなければ間にカーソル", () => {

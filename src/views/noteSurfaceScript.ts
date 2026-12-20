@@ -37,6 +37,7 @@
 
 import { NOTE_FORMAT_ACTIONS, type NoteFormatAction } from "../core/noteSurface";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
+import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
 import {
   NOTE_COVER_BUTTON_HTML,
   NOTE_COVER_CSS,
@@ -490,13 +491,22 @@ export const NOTE_HOOKS = {
   repaint: "\n    /* note */ noteAfterRepaint(rows);",
 } as const;
 
+/**
+ * ボタンの表題にキーを添える（名前だけのボタンには付けない）。字は Windows の書き方で置き、
+ * Mac では data-keys の仕掛け（`core/keyLabels.ts`）が ⌘ の書き方へ直す
+ */
+function actionTitle(action: NoteFormatAction): string {
+  const key = noteFormatKeyLabel(action);
+  return key === undefined ? "" : ` data-keys title="${ACTION_LABELS[action]}（${key}）"`;
+}
+
 /** 上の列。#bar のすぐ下に置く */
 export const NOTE_SURFACE_BAR_HTML = [
   "",
   "",
   '<div id="noteBar" role="toolbar" aria-label="note の書き方">',
   ...NOTE_FORMAT_ACTIONS.flatMap((action) => [
-    `  <button class="note-format" data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
+    `  <button class="note-format"${actionTitle(action)} data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
     ...(GROUP_ENDS.has(action) ? ['  <div class="sep"></div>'] : []),
   ]),
   '  <div class="sep"></div>',
@@ -587,7 +597,7 @@ const SURFACE_BODY = String.raw`
   }
 
   /**
-   * ボタンを押した。**返事待ちの打った字の便が残っている間は頼まない**（脚本の面と同じ。
+   * ボタンかキーを押した。**返事待ちの打った字の便が残っている間は頼まない**（脚本の面と同じ。
    * 返事待ちの便の返事は、入れた記法を戻しうる）。押した時点の本文と選択を控え、
    * 待つ間に本文が変わったら入れずに理由を出す
    */
@@ -658,6 +668,40 @@ const SURFACE_BODY = String.raw`
       noteFormatAsk(button.getAttribute("data-note-format"), 0);
     });
   }
+
+  /* noteFormatKeys:start */
+  /*
+    ── 書式のキー（作者の頼み 2026-12-20。設計書6.69「書式のキー」。表は core/noteKeys.ts） ──
+
+    **窓（window）で、先に（capture）受ける。** 原稿エディターのキーの受け口（文書の capture）は
+    Ctrl+Alt+字を止めずに本体（VS Code）へ渡すので、そこより先に見ないと Ctrl+Alt+2 などが取れない。
+
+    当たったら**既定の動きと伝わりの両方を止める**。伝わりだけを止めると Chromium が書く面に自前の
+    太字を入れようとし、既定だけを止めると VS Code の Ctrl+B（横の列の開け閉め）などへ渡る。
+    押し続け（repeat）も止めるが、書き換えは押し始めの1回だけ（何度も付いたり外れたりしない）。
+
+    効くのは本文を打つ所に焦点があるときだけ（探す欄・題の欄・扉絵の窓では、その欄の動きのまま）。
+    変換中の打鍵は日本語入力のものなので、止めもしない
+  */
+  function noteKeyTarget(target) {
+    if (rlOn) return !!target && target === rline;
+    if (composeOn) return !!target && compose.contains(target);
+    return target === write;
+  }
+  function noteFormatKeyDown(event) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (!noteKeyTarget(event.target)) return;
+    const typesText = keyAltGrText(String(event.key || ""), String(event.code || ""));
+    const action = noteFormatKeyOf(event, typesText);
+    if (action === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat) return;
+    // 校閲中・右傍線の欄では、ボタンと同じ理由を出して書き換えない（noteCanEdit）
+    noteFormatAsk(action, 0);
+  }
+  window.addEventListener("keydown", noteFormatKeyDown, true);
+  /* noteFormatKeys:end */
 
   /* ［貼り付け後］は［表示］の列の同じボタンを押す（開く・閉じるの道を1つにする） */
   notePvMirror.addEventListener("click", function () {
@@ -983,5 +1027,5 @@ const SURFACE_BODY = String.raw`
   }
 `;
 
-/** 画面の台本（扉絵の窓の台本を末尾に足す） */
-export const NOTE_SURFACE_SOURCE = SURFACE_BODY + NOTE_COVER_SOURCE;
+/** 画面の台本（書式のキーの表を頭に、扉絵の窓の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;

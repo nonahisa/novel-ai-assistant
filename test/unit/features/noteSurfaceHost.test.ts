@@ -26,6 +26,12 @@ describe("記法の頼み", () => {
     expect(ask({}).posted).toEqual([{ type: "noteFormatted", seq: 1, text: "**店**", start: 2, end: 3 }]);
   });
 
+  test("キーからだけ頼める「見出しを外す」にも答える", () => {
+    expect(ask({ action: "headingOff", text: "## 店", start: 4, end: 4 }).posted).toEqual([
+      { type: "noteFormatted", seq: 1, text: "店", start: 1, end: 1 },
+    ]);
+  });
+
   test("知らない操作・本文の外の位置には答えず、記録だけ残す", () => {
     for (const bad of [{ action: "delete" }, { start: 5 }, { end: -1 }, { seq: 1.5 }, { text: 3 }]) {
       const result = ask(bad as Record<string, unknown>);

@@ -9,8 +9,8 @@
 
 import {
   applyNoteFormat,
-  NOTE_FORMAT_ACTIONS,
-  type NoteFormatAction,
+  isNoteFormatRequest,
+  type NoteFormatRequest,
 } from "../core/noteSurface";
 import { insertNoteTitle } from "../core/noteTitle";
 
@@ -18,7 +18,7 @@ import { insertNoteTitle } from "../core/noteTitle";
 export interface NoteFormatIncoming {
   type: "noteFormat";
   seq: number;
-  action: NoteFormatAction;
+  action: NoteFormatRequest;
   text: string;
   start: number;
   end: number;
@@ -73,7 +73,7 @@ export function answerNoteFormat(
     !isIndex(message.end) ||
     message.start > message.text.length ||
     message.end > message.text.length ||
-    !NOTE_FORMAT_ACTIONS.includes(message.action)
+    !isNoteFormatRequest(message.action)
   ) {
     log("原稿（note）：記法の頼みの形が合わないので答えませんでした");
     return;

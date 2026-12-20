@@ -139,6 +139,23 @@ export const NOTE_FORMAT_ACTIONS: readonly NoteFormatAction[] = [
   "toc",
 ];
 
+/**
+ * キーからだけ頼める書式（`core/noteKeys.ts`。作者の頼み 2026-12-20）。**上の列の並びとは分けて持つ**
+ * ——`NOTE_FORMAT_ACTIONS` はボタンの並びも決めているので、混ぜるとボタンが増える。
+ * 見出しを外すのは、ボタンなら同じ段をもう一度押せば済む
+ */
+export type NoteFormatKeyOnlyAction = "headingOff";
+
+export const NOTE_FORMAT_KEY_ONLY_ACTIONS: readonly NoteFormatKeyOnlyAction[] = ["headingOff"];
+
+/** ボタンかキーで頼める書式 */
+export type NoteFormatRequest = NoteFormatAction | NoteFormatKeyOnlyAction;
+
+/** 画面から届いた値が、頼める書式の名前か */
+export function isNoteFormatRequest(value: unknown): value is NoteFormatRequest {
+  return [...NOTE_FORMAT_ACTIONS, ...NOTE_FORMAT_KEY_ONLY_ACTIONS].some((action) => action === value);
+}
+
 export interface NoteFormatResult {
   text: string;
   /** 押したあとの選択（本文の中の位置）。start === end ならカーソルだけ */
@@ -155,7 +172,7 @@ const BULLET_PREFIX = /^[-*+]\s+/;
 const NUMBER_PREFIX = /^\d+[.)]\s+/;
 
 /**
- * ボタンを押したときの本文。**字を書き換えるのは押した行・選んだ所だけ**で、
+ * ボタンかキーを押したときの本文。**字を書き換えるのは押した行・選んだ所だけ**で、
  * ほかの字は1字も変えない（ルビ・傍点・メモの行もそのまま）。
  *
  * 同じボタンをもう一度押すと外れる（note の編集画面の切り替えと同じ）。
@@ -167,7 +184,7 @@ export function applyNoteFormat(
   text: string,
   start: number,
   end: number,
-  action: NoteFormatAction
+  action: NoteFormatRequest
 ): NoteFormatResult {
   const from = clampIndex(Math.min(start, end), text);
   const to = clampIndex(Math.max(start, end), text);
@@ -176,6 +193,9 @@ export function applyNoteFormat(
       return headingLines(text, from, to, "## ");
     case "heading3":
       return headingLines(text, from, to, "### ");
+    case "headingOff":
+      // どの段の見出しも外す。見出しでない行はそのまま（押しても何も変わらない）
+      return replaceLines(text, from, to, (lines) => lines.map((line) => line.replace(HEADING_PREFIX, "")));
     case "quote":
       return prefixLines(text, from, to, QUOTE_PREFIX, () => "> ");
     case "bullet":

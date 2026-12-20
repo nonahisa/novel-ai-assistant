@@ -7,6 +7,7 @@ import {
   NOTE_SURFACE_CSS,
   NOTE_SURFACE_SOURCE,
 } from "../../../src/views/noteSurfaceScript";
+import { NOTE_FORMAT_KEYS, NOTE_KEYS_SOURCE, noteFormatKeyLabel } from "../../../src/core/noteKeys";
 import type { WorkKindKey } from "../../../src/core/workKind";
 
 /**
@@ -116,6 +117,20 @@ describe("note の面の画面", () => {
     expect(NOTE_SURFACE_BAR_HTML).toContain('id="notePvMirror"');
   });
 
+  test("キーのある書式のボタンは表題にキーを添え、Mac の書き方へ直す印（data-keys）を持つ", () => {
+    for (const { action } of NOTE_FORMAT_KEYS) {
+      if (action === "headingOff") continue; // ボタンは無い（キーだけ）
+      const tag = new RegExp(`<button class="note-format" data-keys title="([^"]+)" data-note-format="${action}">`).exec(
+        NOTE_SURFACE_BAR_HTML
+      );
+      expect(tag?.[1], action).toContain(`（${noteFormatKeyLabel(action) ?? ""}）`);
+    }
+    expect(NOTE_SURFACE_BAR_HTML).toContain('title="太字（Ctrl+B）"');
+    expect(NOTE_SURFACE_BAR_HTML).not.toContain("headingOff");
+    // キーの無いボタンには表題を付けない（名前と同じことを二度言わない）
+    expect(NOTE_SURFACE_BAR_HTML).toContain('<button class="note-format" data-note-format="toc">');
+  });
+
   test("キーの振り分けと画像の届き具合は、core の決まりと同じものを使う", () => {
     // Shift+Enter をどの行でも止めるのは noteKeyRoute（core/noteLines.ts）の決まり
     expect(NOTE_SURFACE_SOURCE).toContain("noteKeyRoute(event.key");
@@ -129,6 +144,96 @@ describe("note の面の画面", () => {
     expect(passes.length).toBe(2);
     expect(all).toContain("noteLineInfos(lines, memo, noteImageShown)");
     expect(all.match(/= noteInfosWithTitle\(lines, memo(?:Classes)?\)/g) ?? []).toHaveLength(2);
+  });
+
+  describe("書式のキーの受け口（出荷する台本の noteFormatKeys を、偽の面で動かす）", () => {
+    const start = NOTE_SURFACE_SOURCE.indexOf("/* noteFormatKeys:start */");
+    const end = NOTE_SURFACE_SOURCE.indexOf("/* noteFormatKeys:end */");
+    const html = withNote(undefined);
+    const altGrAt = html.indexOf("function keyAltGrText(key, code)");
+    const altGr = html.slice(altGrAt, html.indexOf("\n  }\n", altGrAt) + 5);
+
+    interface Face {
+      composing?: boolean;
+      composeOn?: boolean;
+      rlOn?: boolean;
+    }
+    function press(init: Record<string, unknown>, where: string, face: Face = {}) {
+      expect(start).toBeGreaterThan(0);
+      expect(altGrAt).toBeGreaterThan(0);
+      const run = new Function(
+        "face",
+        "asked",
+        "event",
+        "where",
+        `const inner = {}, compose = { contains: (n) => n === compose || n === inner }, write = {}, rline = {}, other = {};
+         const composing = face.composing === true, composeOn = face.composeOn !== false, rlOn = face.rlOn === true;
+         const noteFormatAsk = (action) => asked.push(action);
+         let listener = null, captured = null;
+         const window = { addEventListener: (type, fn, capture) => { listener = fn; captured = capture; } };
+         ${altGr}
+         ${NOTE_KEYS_SOURCE}
+         ${NOTE_SURFACE_SOURCE.slice(start, end)}
+         event.target = { compose, inner, write, rline, other }[where];
+         listener(event);
+         return captured;`
+      );
+      const asked: string[] = [];
+      const event = {
+        key: "b",
+        code: "KeyB",
+        keyCode: 66,
+        ctrlKey: true,
+        metaKey: false,
+        shiftKey: false,
+        altKey: false,
+        prevented: false,
+        stopped: false,
+        preventDefault() {
+          this.prevented = true;
+        },
+        stopImmediatePropagation() {
+          this.stopped = true;
+        },
+        ...init,
+      };
+      const captured: unknown = run(face, asked, event, where);
+      expect(captured, "窓で先に受ける").toBe(true);
+      return { asked, prevented: event.prevented, stopped: event.stopped };
+    }
+
+    test("書く面・打つ面で当たったら、既定の動きと伝わりの両方を止めて頼む", () => {
+      expect(press({}, "compose")).toEqual({ asked: ["bold"], prevented: true, stopped: true });
+      expect(press({}, "inner")).toEqual({ asked: ["bold"], prevented: true, stopped: true });
+      expect(press({}, "write", { composeOn: false })).toEqual({ asked: ["bold"], prevented: true, stopped: true });
+      expect(press({ key: "2", code: "Digit2", altKey: true }, "inner").asked).toEqual(["heading2"]);
+    });
+
+    test("探す欄・題の欄など、ほかの欄では何もしない", () => {
+      expect(press({}, "other")).toEqual({ asked: [], prevented: false, stopped: false });
+    });
+
+    test("変換中の打鍵は奪わない（止めもしない）", () => {
+      const untouched = { asked: [], prevented: false, stopped: false };
+      expect(press({}, "compose", { composing: true })).toEqual(untouched);
+      expect(press({ isComposing: true }, "compose")).toEqual(untouched);
+      expect(press({ keyCode: 229 }, "compose")).toEqual(untouched);
+    });
+
+    test("押し続けは止めるが、書き換えは頼まない", () => {
+      expect(press({ repeat: true }, "compose")).toEqual({ asked: [], prevented: true, stopped: true });
+    });
+
+    test("AltGr で字が出る配列の Ctrl+Alt+2 は奪わない。表に無いキーも触らない", () => {
+      const untouched = { asked: [], prevented: false, stopped: false };
+      expect(press({ key: "²", code: "Digit2", altKey: true }, "compose")).toEqual(untouched);
+      expect(press({ key: "k", code: "KeyK", altKey: true }, "compose")).toEqual(untouched);
+      expect(press({ key: "x", code: "KeyX" }, "compose")).toEqual(untouched);
+    });
+
+    test("右傍線の欄でも打鍵は止めて頼みの道へ回す（理由を出すのは noteCanEdit）", () => {
+      expect(press({}, "rline", { rlOn: true })).toEqual({ asked: ["bold"], prevented: true, stopped: true });
+    });
   });
 
   test("書く面には要素を足さない（画像・目次・カードは［貼り付け後］の面だけ）", () => {

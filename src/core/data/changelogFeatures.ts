@@ -5,6 +5,9 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
+  { version: "未定", items: [
+    "原稿（note）で、note と同じように書式をキーで付け外しできるようになりました。太字は Ctrl+B、取り消し線は Ctrl+Shift+X、リンクは Ctrl+K、大見出しは Ctrl+Alt+2、小見出しは Ctrl+Alt+3、引用は Ctrl+Shift+.（ピリオド）、箇条書きは Ctrl+Shift+8、番号つきは Ctrl+Shift+7 です。Ctrl+Alt+0 を押すと見出しが外れます。Mac では Ctrl の代わりに Cmd、Alt の代わりに Option を押します。上の列のボタンにマウスを置くと、そのボタンのキーが出ます",
+  ] },
   { version: "1.23.0", items: [
     "Strata のアプリで APIキーを作ったときも、Strata を使えるようになりました。Strata が APIキーを求めると入力の窓が出るので、Strata のアプリの「アプリを接続」の画面で「APIキーを作成」を押して作ったキーを入れます。キーはほかの AI の APIキーと同じく OS の資格情報ストアに保存します。APIキーを作っていなければ、これまでどおりキー無しで使えます。入れたキーは「AI設定」で Strata を選ぶと、入力し直したり削除したりできます",
   ] },

@@ -1,5 +1,10 @@
 # Change Log
 
+## 未定
+
+- 新しくできること
+  - 原稿（note）で、note と同じように書式をキーで付け外しできるようになりました。太字は Ctrl+B、取り消し線は Ctrl+Shift+X、リンクは Ctrl+K、大見出しは Ctrl+Alt+2、小見出しは Ctrl+Alt+3、引用は Ctrl+Shift+.（ピリオド）、箇条書きは Ctrl+Shift+8、番号つきは Ctrl+Shift+7 です。Ctrl+Alt+0 を押すと見出しが外れます。Mac では Ctrl の代わりに Cmd、Alt の代わりに Option を押します。上の列のボタンにマウスを置くと、そのボタンのキーが出ます
+
 ## 1.24.4 - 2026-12-20
 
 - 直したこと
