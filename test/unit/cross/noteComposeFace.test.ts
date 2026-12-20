@@ -461,6 +461,36 @@ describe("カーソル（記法の位置 ↔ DOM の位置）", () => {
     expect(atHead).toEqual({ node: row, offset: 1 });
   });
 
+  /**
+   * 行の尻の太字の、閉じの記号の手前。P の中の位置（記号の手前）に置くと、Chromium は変換の途中の字を
+   * 見失い、途中の字が原稿に残ったまま確定の字も入った（「か」→「書く」で「太字か書く」。画面を出さない
+   * Edge で、行のどの位置でも変換が1つだけ入るかを総当たりして見つけた。2026-12-20）
+   */
+  it("行の尻の閉じの記号の手前は、見えている字の節点の尻へ置く（変換の途中の字が残らないように）", () => {
+    const at = (value: string, offset: number) => {
+      const root = build(value);
+      const atoms = api.composeAtoms(root);
+      const point = api.composeOffsetToPoint(atoms, offset);
+      if (point === null) throw new Error("置けない");
+      api.noteFixPoint(root, point);
+      return { point, offset: api.composePointToOffset(atoms, point.node, point.offset) };
+    };
+    const bold = at("**太字**", 4);
+    expect(bold.point.node.nodeValue).toBe("太字");
+    expect(bold.point.offset).toBe(2);
+    expect(bold.offset).toBe(4);
+    // 入れ子：内側の記号の手前・記号と記号のあいだ（見た目は同じ所）とも
+    expect(at("**~~字~~**", 5).point.node.nodeValue).toBe("字");
+    expect(at("**~~字~~**", 7).point.node.nodeValue).toBe("字");
+    // 中身がルビで終わるときは、太字の入れ物の尻
+    const ruby = at("**{漢字|かんじ}**", 10);
+    expect(classOf(ruby.point.node)).toBe("nb");
+    expect(ruby.offset).toBe(10);
+    // 後ろに見える字がある・記号のいちばん後ろなら、今までどおり
+    expect(at("**太字**後", 4).point.node.nodeName).toBe("P");
+    expect(at("**太字**", 6)).toMatchObject({ offset: 6 });
+  });
+
   it("見えている所のカーソルは動かさない", () => {
     const root = build("前**太字**後");
     const visible = root.childNodes[0].childNodes[2].childNodes[0];

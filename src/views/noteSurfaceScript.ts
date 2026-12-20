@@ -531,10 +531,38 @@ const COMPOSE_BODY = String.raw`
         const atStart = point.offset === 0 && (point.node === kid || point.node === first);
         point.node = row;
         point.offset = head || !atStart ? i + 1 : i;
+        if (!head) noteIntoShownTail(row, point);
         return true;
       }
     }
     return false;
+  }
+
+  /**
+   * 置き場所の後ろが隠した記号だけ（行の尻の太字の、閉じの記号の手前）なら、見えている字の節点の
+   * 尻へ置き直す。
+   *
+   * **行の入れ物の中の位置のままだと、変換の途中の字が原稿に残る。** Chromium は変換の範囲を
+   * 字の節点で覚えるが、後ろに見える字が無いと見失い、次の途中の字・確定の字を別の字として足す
+   * （「か」→「書く」で「か書く」。2026-12-20 に画面を出さない Edge で確かめた。後ろに字があれば起きない）
+   * @param point 行の入れ物の中の位置（書き換える）
+   */
+  function noteIntoShownTail(row, point) {
+    const kids = row.childNodes;
+    if (point.offset >= kids.length) return;
+    for (let i = point.offset; i < kids.length; i++) if (!noteIsHiddenMark(kids[i])) return;
+    let last = point.offset - 1;
+    while (last >= 0 && noteIsHiddenMark(kids[last])) last--;
+    if (last < 0) return;
+    let node = kids[last];
+    const inner = node.childNodes || [];
+    // 太字・取り消し線の入れ物の尻が字なら、その字の節点。ルビや縦中横で終わるなら入れ物の尻
+    if (node.nodeType === 1) {
+      if (!/^n[bs]( ns)?$/.test(node.getAttribute("class") || "")) return;
+      if (inner.length > 0 && inner[inner.length - 1].nodeType === 3) node = inner[inner.length - 1];
+    }
+    point.node = node;
+    point.offset = node.nodeType === 3 ? (node.nodeValue || "").length : inner.length;
   }
 `;
 
