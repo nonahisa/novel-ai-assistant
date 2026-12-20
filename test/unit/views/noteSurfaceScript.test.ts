@@ -178,6 +178,7 @@ describe("note の面の画面", () => {
         `const inner = {}, compose = { contains: (n) => n === compose || n === inner }, write = {}, rline = {}, other = {};
          const composing = face.composing === true, composeOn = face.composeOn !== false, rlOn = face.rlOn === true;
          const noteFormatAsk = (action) => asked.push(action);
+         const note = { set textContent(text) { asked.push("知らせ：" + text); } };
          let listener = null, captured = null;
          const window = { addEventListener: (type, fn, capture) => { listener = fn; captured = capture; } };
          ${altGr}
@@ -231,6 +232,17 @@ describe("note の面の画面", () => {
 
     test("押し続けは止めるが、書き換えは頼まない", () => {
       expect(press({ repeat: true }, "compose")).toEqual({ asked: [], prevented: true, stopped: true });
+    });
+
+    test("中央寄せ・左寄せのキーは、打鍵を止めて使えないと知らせるだけ（VS Code のエクスプローラーなどを開かせない）", () => {
+      for (const key of [{ key: "E", code: "KeyE" }, { key: "L", code: "KeyL" }]) {
+        expect(press({ ...key, shiftKey: true }, "compose")).toEqual({
+          asked: ["知らせ：中央寄せ・左寄せは、原稿（note）では使えません（原稿に書き残す形がありません）"],
+          prevented: true,
+          stopped: true,
+        });
+      }
+      expect(press({ key: "E", code: "KeyE", shiftKey: true }, "other").prevented).toBe(false);
     });
 
     test("AltGr で字が出る配列の Ctrl+Alt+2 は奪わない。表に無いキーも触らない", () => {

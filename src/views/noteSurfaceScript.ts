@@ -870,6 +870,10 @@ const SURFACE_BODY = String.raw`
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat) return;
+    if (action === "unusable") {
+      note.textContent = NOTE_UNUSABLE_NOTICE;
+      return;
+    }
     // 校閲中・右傍線の欄では、ボタンと同じ理由を出して書き換えない（noteCanEdit）
     noteFormatAsk(action, 0);
   }

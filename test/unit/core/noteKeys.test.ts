@@ -1,9 +1,11 @@
 import { readFileSync } from "node:fs";
 import * as path from "node:path";
 import { describe, expect, it } from "vitest";
+import { keysInText } from "../../../src/core/keyLabels";
 import {
   NOTE_FORMAT_KEYS,
   NOTE_KEYS_SOURCE,
+  NOTE_UNUSABLE_KEYS,
   noteFormatKeyLabel,
   noteKeyPressOf,
   noteKeyRules,
@@ -53,7 +55,9 @@ describe("キーの表", () => {
       manifest.contributes.keybindings.flatMap((entry) => [entry.key, entry.mac ?? entry.key]).map(normalize)
     );
     expect(taken.size).toBeGreaterThan(0);
-    for (const entry of NOTE_FORMAT_KEYS) expect(taken.has(normalize(entry.keys)), entry.keys).toBe(false);
+    for (const entry of [...NOTE_FORMAT_KEYS, ...NOTE_UNUSABLE_KEYS]) {
+      expect(taken.has(normalize(entry.keys)), entry.keys).toBe(false);
+    }
   });
 
   it("読めない書き方は投げる（黙って効かないキーを作らない）", () => {
@@ -106,5 +110,41 @@ describe("打鍵の当て方", () => {
     expect(hit({ code: "Digit0", key: "}", ctrl: true, alt: true }, true)).toBeNull();
     expect(hit({ code: "Digit3", key: "Dead", ctrl: true, alt: true })).toBeNull();
     expect(hit({ code: "Digit2", key: "™", meta: true, alt: true }, true)).toBe("heading2");
+  });
+});
+
+describe("コード（Ctrl+Alt+¥。公式ヘルプの一覧）", () => {
+  it("JIS の ¥ のキーと、\\・¥ の字が出るキーで当たる", () => {
+    for (const key of ["\\", "¥"]) {
+      expect(hit({ code: "IntlYen", key, ctrl: true, alt: true }), `IntlYen ${key}`).toBe("code");
+      expect(hit({ code: "Backslash", key, ctrl: true, alt: true }), `Backslash ${key}`).toBe("code");
+    }
+    expect(hit({ code: "IntlYen", key: "¥", meta: true, alt: true })).toBe("code");
+  });
+
+  it("JIS の「]」のキー（code は Backslash）や、AltGr で \\ の字が出る配列のキーでは当たらない", () => {
+    expect(hit({ code: "Backslash", key: "]", ctrl: true, alt: true })).toBeNull();
+    // 独の配列：AltGr+ß が \（Windows では Ctrl+Alt として届く）
+    expect(hit({ code: "Minus", key: "\\", ctrl: true, alt: true })).toBeNull();
+    expect(hit({ code: "IntlYen", key: "¥", ctrl: true })).toBeNull();
+  });
+
+  it("札は作者に分かる字で（Mac の書き方へも直る）", () => {
+    expect(noteFormatKeyLabel("code")).toBe("Ctrl+Alt+¥");
+    expect(keysInText("コード（Ctrl+Alt+¥）", "mac")).toBe("コード（⌥⌘¥）");
+  });
+});
+
+describe("使えないと知らせるキー（中央寄せ・左寄せ）", () => {
+  it("書式ではない印を返す（打鍵を止めて理由を出すため）。修飾が違えば触らない", () => {
+    expect(hit({ code: "KeyE", key: "E", ctrl: true, shift: true })).toBe("unusable");
+    expect(hit({ code: "KeyL", key: "L", meta: true, shift: true })).toBe("unusable");
+    expect(hit({ code: "KeyE", key: "e", ctrl: true })).toBeNull();
+    expect(hit({ code: "KeyL", key: "l", ctrl: true, alt: true })).toBeNull();
+  });
+
+  it("使えるキーの表と重ならない", () => {
+    const usable = new Set(NOTE_FORMAT_KEYS.map((entry) => entry.keys));
+    for (const entry of NOTE_UNUSABLE_KEYS) expect(usable.has(entry.keys), entry.name).toBe(false);
   });
 });
