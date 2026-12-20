@@ -9,6 +9,7 @@ import {
   type NoteBlock,
   type NoteTocEntry,
 } from "./noteMarkdown";
+import { restoreNoteBreaks } from "./noteBreak";
 import type { MemoMarkers } from "./memoMarkers";
 import type { NoteCardInfo } from "./noteCardInfo";
 import { noteCardShape, type NoteCardKind } from "./noteSurface";
@@ -280,6 +281,7 @@ function wrap(
  * 2. HTMLとして無害にする（**この後でしかタグを足さない**）
  * 3. 太字 → リンクの順に組む。太字を先に片づけないと、
  *    `**太字**` の `*` が斜体として拾われる（`convertInline` の中も同じ順）
+ * 4. 段落の中の改行（`<br>`）だけを本物の改行へ戻す。**ほかの HTML は字のまま**
  */
 function renderInline(raw: string, warn: Set<string>): string {
   const converted = convertInline(raw, warn);
@@ -302,7 +304,7 @@ function renderInline(raw: string, warn: Set<string>): string {
     (_, label: string) => `<a class="note-link">${label}</a>`
   );
 
-  return html;
+  return restoreNoteBreaks(html);
 }
 
 /** リンク（`[文字](飛び先)`）。飛び先は捨てるが、字は残す */

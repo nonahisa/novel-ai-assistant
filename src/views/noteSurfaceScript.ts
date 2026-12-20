@@ -139,6 +139,9 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose .nmk { display: none; }",
   "body.note-surface #compose .nb { font-weight: 700; }",
   "body.note-surface #compose .ns { text-decoration: line-through; }",
+  // 段落の中の改行のすぐ後ろのルビ・傍点の入れ物（core/noteLines.ts の noteBreakLeads）。
+  // inline-block だと中の頭にカーソルを置ける（inline のままだと置けない）
+  "body.note-surface #compose .nl-lead { display: inline-block; }",
   "body.note-surface #compose p.nl-h2 { font-size: 1.5em; font-weight: 700; line-height: 1.5; margin: 1.2em 0 0.4em; }",
   "body.note-surface #compose p.nl-h3 { font-size: 1.2em; font-weight: 700; line-height: 1.5; margin: 1em 0 0.3em; }",
   /*
@@ -296,16 +299,51 @@ const COMPOSE_BODY = String.raw`
   }
 
   /**
+   * 段落の中の改行（<br>）の要素なら、書いてある字。違えば空文字。
+   * 本物の BR に記法の字を data-src で持たせてある（設計書6.69「段落の中の改行」）
+   */
+  function noteBreakSrcOf(node) {
+    if (!node || node.nodeName !== "BR" || !node.getAttribute) return "";
+    return node.getAttribute("data-src") || "";
+  }
+
+  /**
+   * 行の中の、段落の中の改行の要素の数（太字の入れ物の中まで）。
+   * 改行のすぐ後ろのかたまりの入れ物（nl-lead）に、かたまりのほかの字が入っていたら -1
+   * （入れ物は折り返さないので、中で打ち続けると行が崩れる。組み直せば字は外へ出る）
+   */
+  function noteBreakCountOf(node) {
+    let count = 0;
+    const kids = node.childNodes || [];
+    if (node.getAttribute && node.getAttribute("class") === "nl-lead" && kids.length !== 1) return -1;
+    for (let i = 0; i < kids.length; i++) {
+      const inside = noteBreakSrcOf(kids[i]) !== "" ? 1 : noteBreakCountOf(kids[i]);
+      if (inside < 0) return -1;
+      count += inside;
+    }
+    return count;
+  }
+
+  /**
    * 1行を見たままに組む。**飾りの無い行は composeBuildLine のまま**（今までと同じ DOM）。
    *
    * 隠す記号は span.nmk、太字・取り消し線の中身は span.nb・span.ns（どれも素の span）。
    * 見える中身が無い行（「## 」だけ・画像だけ）は、最後に詰め物の br を置く——カーソルの
-   * 置き場所が隠した字の中しか無くなるのを防ぐ（最後の br は直列化で数えない）
+   * 置き場所が隠した字の中しか無くなるのを防ぐ（最後の br は直列化で数えない）。
+   *
+   * 段落の中の改行（<br>）は、書いてある字を data-src に持たせた**本物の BR**で置く。直列化は
+   * data-src のある要素を詰め物の br より先に見てその字を出し、中が空ならその字のまま出すので
+   * （composeCollectFrom・composeChunkText）、直列化も位置の対応も変えずに通る。BR は字が中に
+   * 入れない要素なので、編集できないかたまりの中へ字が入って消えた形（0.95.1）にはならない。
+   * 行の尻が改行なら、その後ろにも詰め物の br を置く（無いと改行のあとの空の行が見えない）
    */
   function noteBuildLine(line, doc, mode, memoClass, info) {
     const layout = noteLineLayout(line, info, mode);
+    const breaks = noteBreakRanges(line, info, mode);
     const kind = info ? info.kind : "text";
-    if (noteIsPlainKind(kind) && layout.ranges.length === 0) return composeBuildLine(line, doc, mode, memoClass);
+    if (noteIsPlainKind(kind) && layout.ranges.length === 0 && breaks.length === 0) {
+      return composeBuildLine(line, doc, mode, memoClass);
+    }
     const p = doc.createElement("p");
     p.setAttribute("class", "line");
     const hidden = noteHiddenSpans(layout);
@@ -313,6 +351,11 @@ const COMPOSE_BODY = String.raw`
       for (const span of hidden) if (span.start <= i && i < span.end) return span;
       return null;
     };
+    const breakFrom = function (i) {
+      for (const span of breaks) if (span.start === i) return span;
+      return null;
+    };
+    const leads = noteBreakLeads(line, info, mode);
     const styleAt = function (i) {
       const names = [];
       for (const range of layout.ranges) {
@@ -340,7 +383,15 @@ const COMPOSE_BODY = String.raw`
       const from = at;
       at += part.src.length;
       if (part.kind !== "text") {
-        holder(styleAt(from)).appendChild(noteBuildChunk(part, doc));
+        let box = holder(styleAt(from));
+        // 改行のすぐ後ろのかたまりは入れ物で包む（かたまりの手前にカーソルを置けるように）
+        if (leads.indexOf(from) >= 0) {
+          const lead = doc.createElement("span");
+          lead.setAttribute("class", "nl-lead");
+          box.appendChild(lead);
+          box = lead;
+        }
+        box.appendChild(noteBuildChunk(part, doc));
         continue;
       }
       let i = from;
@@ -354,13 +405,21 @@ const COMPOSE_BODY = String.raw`
           continue;
         }
         const key = styleAt(i);
+        const turn = breakFrom(i);
+        if (turn !== null) {
+          const br = doc.createElement("br");
+          br.setAttribute("data-src", line.slice(turn.start, turn.end));
+          holder(key).appendChild(br);
+          i = turn.end;
+          continue;
+        }
         let j = i + 1;
-        while (j < at && hiddenAt(j) === null && styleAt(j) === key) j++;
+        while (j < at && hiddenAt(j) === null && breakFrom(j) === null && styleAt(j) === key) j++;
         composeAppendText(holder(key), line.slice(i, j), doc);
         i = j;
       }
     }
-    if (line.length === layout.head) p.appendChild(doc.createElement("br"));
+    if (line.length === layout.head || noteBreakAtTail(line, info, mode)) p.appendChild(doc.createElement("br"));
     p.setAttribute("class", noteRowClass(line, p, memoClass, info));
     p.setAttribute("data-nl-sig", noteLineSig(line, info, mode));
     if (kind === "num") p.setAttribute("data-nl-num", info.num);
@@ -395,7 +454,8 @@ const COMPOSE_BODY = String.raw`
    * 打ったあと、行の見た目が本文に合っているかを見て、合わない行だけ組み直す。
    *
    * 合っているとは：行に控えた印（data-nl-sig）が、その行の字から作り直した印と同じで、
-   * 隠した入れ物の中身が隠すべき記号と同じ（記号以外の字が紛れ込んでいない）こと。
+   * 隠した入れ物の中身が隠すべき記号と同じ（記号以外の字が紛れ込んでいない）で、
+   * 段落の中の改行が画面でも改行の要素になっていること（字のまま見えていない）。
    * 打ち終えた「## 」「**…**」・Enter で Chromium が写した class と印・隠した入れ物へ
    * 入った字は、ここで合わなくなって組み直される。
    *
@@ -418,7 +478,12 @@ const COMPOSE_BODY = String.raw`
       const sig = noteLineSig(line, infos[index], mode);
       const have = row.getAttribute ? row.getAttribute("data-nl-sig") || "" : "";
       const want = JSON.stringify(noteHiddenTexts(line, infos[index], mode));
-      if (sig !== have || want !== JSON.stringify(noteHiddenTextsOf(row))) {
+      const breaks = noteBreakRanges(line, infos[index], mode).length;
+      if (
+        sig !== have ||
+        want !== JSON.stringify(noteHiddenTextsOf(row)) ||
+        (breaks > 0 && breaks !== noteBreakCountOf(row))
+      ) {
         redo.push(index);
         return;
       }
@@ -487,6 +552,13 @@ export const NOTE_HOOKS = {
   restore: "\n    /* note */ noteFixPoint(compose, head); noteFixPoint(compose, tail);",
   /** composeLineItems（Home・End）：隠した記号は数えない（箱の大きさが 0 で、行の端を取り違える） */
   lineItems: "\n        /* note */ if (noteIsHiddenMark(kid)) continue;",
+  /** composeMoveToLineBoundary（Home・End）：段落の中の改行で区切られた、カーソルのある1行だけを見る */
+  lineRow: "\n    /* note */ noteKeepRowItems(line, items, focusNode, selection.focusOffset);",
+  /**
+   * composeShownWalk（本文と画面の字数の見張り）：段落の中の改行は、書いてある字として数える。
+   * 本文の側は「<br>」を4字と数えるので、画面の側が0字だと、打つたびに食い違いとして記録される
+   */
+  shown: '\n      /* note */ if (noteBreakSrcOf(kid) !== "") { out.text += noteBreakSrcOf(kid); continue; }',
   /** composeRepaintMemos：打ったあと、合わない行を組み直す */
   repaint: "\n    /* note */ noteAfterRepaint(rows);",
 } as const;
@@ -725,7 +797,7 @@ const SURFACE_BODY = String.raw`
    * 今までどおり「書く」面へ戻る。composeApplyText の安全弁）。
    *
    * **行の入れ物と本文の行が対にならないとき（skipped）も、全文を組み直す。**
-   * p の中の br（Shift+Enter は止めてあるが、ほかの道で入ることがある）・複数行の貼り付け・
+   * p の中の素の br（段落の中の改行は data-src を持つので、これに当たらない）・複数行の貼り付け・
    * 全部消してから打った直下の字で起きる。
    * 放っておくと、composeRepaintMemos が外した見たままの印が戻らず、隠した入れ物へ
    * 入った字も見えないまま残る
@@ -790,45 +862,136 @@ const SURFACE_BODY = String.raw`
     noteKeepCaretVisible();
   });
 
-  /*
-    Enter・Backspace・Delete。隠した記号が関わるときだけ、本文を core/noteLines.ts の
-    noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。関わらないときは
-    ブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する Enter は
-    日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
-    Shift+Enter はどの行でも止める（理由は core/noteLines.ts の noteKeyRoute）
-  */
-  compose.addEventListener("keydown", function (event) {
-    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
-    const key = noteKeyRoute(event.key, {
+  /**
+   * Home・End で見る字の並び（composeLineItems）を、カーソルのある1行だけに絞る。
+   * 段落の中の改行があると、前の行の尻の字・次の行の頭の字が並びの隣に来て、
+   * 改行の直後の End が前の行へ、直前の Home が次の行へ動いてしまう
+   * @param items 並び（この配列そのものを削る。空になればブラウザに任せる）
+   */
+  function noteKeepRowItems(line, items, node, offset) {
+    const breaks = line.querySelectorAll("br[data-src]");
+    if (breaks.length === 0) return;
+    const caret = document.createRange();
+    try {
+      caret.setStart(node, offset);
+    } catch (error) {
+      return;
+    }
+    caret.collapse(true);
+    let from = 0;
+    let to = items.length;
+    for (const br of breaks) {
+      const parent = br.parentNode;
+      const index = Array.prototype.indexOf.call(parent.childNodes, br);
+      // この改行より前にある字の数
+      let count = 0;
+      for (const item of items) {
+        const at = item.start.node;
+        const target = at.nodeType === 3 ? at : at.childNodes[item.start.offset];
+        if (br.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_PRECEDING) count++;
+      }
+      if (caret.comparePoint(parent, index) >= 0) {
+        to = count;
+        break;
+      }
+      from = count;
+    }
+    items.splice(to);
+    items.splice(0, from);
+  }
+
+  /** 段落の中の改行を入れられなかった理由（core/noteLines.ts の noteBreakEdit の印ごと） */
+  const NOTE_BREAK_REFUSED = {
+    line: "この行では、段落の中の改行は使えません（画像・区切り線・目次・コード・メモ・表の行）",
+    lines: "行をまたいで選んだ所は、段落の中の改行に置き換えられません",
+    marks: "選んだ所を消すと太字や取り消し線の記号が字として出てしまうので、改行は入れていません",
+  };
+
+  /**
+   * 段落の中の改行（Shift+Enter・Ctrl+Enter・Cmd+Enter。設計書6.69「段落の中の改行」）。
+   * **打鍵はいつも止める**——止めないと、ブラウザが行の中に素の br を入れて見えている行と本文の
+   * 行の数が合わなくなるか、VS Code の同じキーの割り当てへ渡る。入れられないときは理由を1行出す
+   */
+  function noteBreakPress(event) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (!noteCanEdit()) return;
+    // 傍点の語の中（押して開いたかたまり）：本文の中の位置が語の頭としか分からないので、入れない
+    if (composeOn && composeOpenChunks.length > 0) {
+      note.textContent = "傍点の語の中では、段落の中の改行は使えません";
+      return;
+    }
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const edit = noteKeyEdit(
+      "Break",
+      now.text,
+      now.start,
+      now.end,
+      memoClassesOf(now.text.split("\n")),
+      composeNotation,
+      noteImageShown
+    );
+    if (edit.refused) {
+      note.textContent = NOTE_BREAK_REFUSED[edit.refused];
+      return;
+    }
+    noteApplyText(edit.text, edit.start, edit.end);
+  }
+
+  /** 打鍵の振り分け（決まりは core/noteLines.ts の noteKeyRoute） */
+  function noteRouteOf(event) {
+    return noteKeyRoute(event.key, {
       shift: event.shiftKey === true,
       ctrl: event.ctrlKey === true,
       alt: event.altKey === true,
       meta: event.metaKey === true,
     });
+  }
+
+  // 打つ面（組んで書く面を開けなかったとき）でも、段落の中の改行だけは同じキーで入る
+  write.addEventListener("keydown", function (event) {
+    if (composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    if (noteRouteOf(event) === "Break") noteBreakPress(event);
+  });
+
+  /*
+    Enter・Backspace・Delete。隠した記号か段落の中の改行が関わるときだけ、本文を
+    core/noteLines.ts の noteKeyEdit で作り、打った字と同じ道（noteApplyText）で送る。
+    関わらないときはブラウザに任せる（今までどおりの打ち心地と取り消し）。変換を確定する
+    Enter は日本語入力のもの。校閲中・右傍線の入力欄では何もしない。
+    段落の中の改行のキーは noteBreakPress へ
+  */
+  compose.addEventListener("keydown", function (event) {
+    if (!composeOn || composing || event.isComposing || event.keyCode === 229) return;
+    const key = noteRouteOf(event);
     if (key === null) return;
-    if (key === "stop") {
-      event.preventDefault();
-      event.stopImmediatePropagation();
-      // キーの書き方は Mac なら ⌘ の形へ（core/keyLabels.ts）
-      if (!reviewLocked && !rlOn) {
-        note.textContent = novelaiKeys("原稿（note）では Shift+Enter の改行は使えません。Enter で改行してください");
-      }
+    if (key === "Break") {
+      noteBreakPress(event);
       return;
     }
     if (reviewLocked || rlOn) return;
+    /*
+      傍点の語の中（押して開いたかたまり）の1字消しは、かたまりの受け口（composeTypeIntoChunk）に任せる。
+      ここから見える位置は語の頭なので、語の前の字や改行を消してしまう
+    */
+    if (key !== "Enter" && composeOpenChunks.length > 0) return;
     composeInvalidate();
     const at = composeSelectionNow();
-    if (!at || at.start !== at.end) return;
+    if (!at) return;
     const text = composeDomToNotation(compose);
-    const edit = noteKeyEdit(
-      key,
-      text,
-      at.start,
-      at.end,
-      memoClassesOf(text.split("\n")),
-      composeNotation,
-      noteImageShown
-    );
+    const ranged = key === "Enter" && at.start !== at.end;
+    const edit = ranged
+      ? noteRangeEnterEdit(text, at.start, at.end, memoClassesOf, composeNotation, noteImageShown)
+      : noteKeyEdit(
+          key,
+          text,
+          at.start,
+          at.end,
+          memoClassesOf(text.split("\n")),
+          composeNotation,
+          noteImageShown
+        );
     if (edit === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
@@ -838,6 +1001,48 @@ const SURFACE_BODY = String.raw`
     }
     noteApplyText(edit.text, edit.start, edit.end);
   });
+
+  /*
+    段落の中の改行のそばを選んで、上に打つ・変換する・貼る・切り取る：ブラウザに消させると
+    改行やカーソルがずれる範囲だけ、自前で消す（どの範囲かと理由は core/noteLines.ts の noteRangeEdit）
+  */
+  function noteRangeNow(insert) {
+    if (!composeOn || composing || reviewLocked || rlOn || composeOpenChunks.length > 0) return null;
+    // 選んでいなければすぐ抜ける（1字打つたびに本文の全体を作り直さない）
+    const selection = window.getSelection();
+    if (!selection || selection.isCollapsed) return null;
+    const now = noteCaretNow();
+    if (now.start < 0 || now.start === now.end) return null;
+    const memo = memoClassesOf(now.text.split("\n"));
+    return noteRangeEdit(now.text, now.start, now.end, insert, memo, composeNotation, noteImageShown);
+  }
+  compose.addEventListener("beforeinput", function (event) {
+    if (event.defaultPrevented || event.inputType !== "insertText" || typeof event.data !== "string") return;
+    const edit = noteRangeNow(event.data);
+    if (edit === null) return;
+    event.preventDefault();
+    noteApplyText(edit.text, edit.start, edit.end);
+  });
+  /*
+    原稿エディターの受け口（compose）より先に見る。貼り付けと変換は、消してから続きを任せる。
+    変換は、始まりの合図（compositionstart）がブラウザの消すより先に来る。ここで消さないと、
+    行をまたいで選んだ上に変換したとき、後ろの行の残りの字まで消えた（画面を出さない Edge で確かめた）
+  */
+  for (const type of ["paste", "compositionstart"]) {
+    compose.parentNode.addEventListener(type, function (event) {
+      if (!compose.contains(event.target)) return;
+      const edit = noteRangeNow("");
+      if (edit !== null) noteApplyText(edit.text, edit.start, edit.end);
+    }, true);
+  }
+  compose.parentNode.addEventListener("cut", function (event) {
+    if (!compose.contains(event.target)) return;
+    const edit = noteRangeNow("");
+    if (edit === null) return;
+    composeCopyNotation(event, false);
+    event.stopImmediatePropagation();
+    noteApplyText(edit.text, edit.start, edit.end);
+  }, true);
 
   /* 画像の縦横比を読む（読めたら画像の行を着せ直す。CSP の img-src の中だけ） */
   const noteImageLoading = {};

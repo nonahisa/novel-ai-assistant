@@ -132,16 +132,24 @@ describe("note の面の画面", () => {
   });
 
   test("キーの振り分けと画像の届き具合は、core の決まりと同じものを使う", () => {
-    // Shift+Enter をどの行でも止めるのは noteKeyRoute（core/noteLines.ts）の決まり
+    // Shift+Enter・Ctrl+Enter が段落の中の改行なのは noteKeyRoute（core/noteLines.ts）の決まり
     expect(NOTE_SURFACE_SOURCE).toContain("noteKeyRoute(event.key");
-    expect(NOTE_SURFACE_SOURCE).not.toMatch(/event\.shiftKey && key !== "Enter"/);
+    expect(NOTE_SURFACE_SOURCE).not.toMatch(/event\.(?:shift|ctrl)Key && key !== "Enter"/);
+    // 断った理由の印ごとに、出す言葉がある
+    for (const why of ["line", "lines", "marks"]) {
+      expect(NOTE_SURFACE_SOURCE).toMatch(new RegExp(`\\n    ${why}: "[^"]+"`));
+    }
+    // 打鍵を止めるのは、入れられるかを見るより先（断る行でもブラウザに改行させない）
+    const press = NOTE_SURFACE_SOURCE.slice(NOTE_SURFACE_SOURCE.indexOf("function noteBreakPress(event)"));
+    expect(press.indexOf("event.preventDefault();")).toBeLessThan(press.indexOf("noteCanEdit()"));
     /*
       組み立て・組み直し・キーの3か所に、同じ「届いた画像か」を渡す。組み立てと組み直しは
-      題の行の印を付ける noteInfosWithTitle を通す（そこで1回渡す）
+      題の行の印を付ける noteInfosWithTitle を通す（そこで1回渡す）。キーは、Enter・Backspace・
+      Delete の道・範囲の上の Enter・段落の中の改行の道・選んだ範囲の上に打つ（貼る・切り取る）道で1回ずつ
     */
     const all = NOTE_COMPOSE_SOURCE + NOTE_SURFACE_SOURCE;
     const passes = all.match(/noteImageShown\s*\)/g) ?? [];
-    expect(passes.length).toBe(2);
+    expect(passes.length).toBe(5);
     expect(all).toContain("noteLineInfos(lines, memo, noteImageShown)");
     expect(all.match(/= noteInfosWithTitle\(lines, memo(?:Classes)?\)/g) ?? []).toHaveLength(2);
   });

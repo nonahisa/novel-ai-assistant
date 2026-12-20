@@ -284,3 +284,25 @@ describe("stripRuby の定義は1つ", () => {
     expect(stripRuby).toBe(rubyStripRuby);
   });
 });
+
+/** 原稿（note）の段落の中の改行（作者の頼み 2026-12-20。設計書6.69「段落の中の改行」） */
+describe("段落の中の改行（<br>）は字数に数えない", () => {
+  test("改行と同じ扱い：総文字数にも純文字数にも入らず、ほかの字の数は変わらない", () => {
+    const plain = countChars("雨が降る。\n傘はない。");
+    const inline = countChars("雨が降る。<br>傘はない。");
+    expect([inline.gross, inline.net]).toEqual([plain.gross, plain.net]);
+    expect(countChars("一<br/>二<br />三<BR>四").gross).toBe(4);
+    // 行と段落は、ファイルの行のまま（1行＝1段落）
+    expect([inline.lines, inline.paragraphs]).toEqual([1, 1]);
+    expect(countChars("一<br><br>二").paragraphs).toBe(1);
+  });
+
+  test("原稿用紙の行は、改行した分だけ増える", () => {
+    expect(countManuscriptLines("雨が降る。<br>傘はない。")).toBe(2);
+  });
+
+  test("ほかのタグの形は、今までどおり字として数える", () => {
+    expect(countChars("<b>一</b>").gross).toBe(8);
+    expect(countChars("a < br > b").gross).toBe("a < br > b".length);
+  });
+});

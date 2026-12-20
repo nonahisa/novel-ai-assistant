@@ -1,6 +1,7 @@
 // `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
 import * as path from "./pathText";
 import { escapeHtml } from "./htmlEscape";
+import { restoreNoteBreaks } from "./noteBreak";
 import {
   convertInline,
   imageLabel,
@@ -36,7 +37,7 @@ import type { MemoMarkers } from "./sceneMemo";
  *
  * ## タグはヘルパーが残すものだけ
  *
- * h2・h3・p・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
+ * h2・h3・p・br・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
  * `<img data-ref>`（ヘルパーの `common/richText.js` の `KEEP`）。属性は a の href と img の
  * data-ref だけ。**img は段落の外に置く**——段落の中に置くと、ヘルパーが段落を閉じて
  * 開き直し、空の殻が残る。
@@ -282,7 +283,8 @@ export function buildNoteHtml(
       notices.add(NOTE_ENVELOPE_NOTICES.link);
       return label;
     });
-    return html;
+    // 段落の中の改行（最後に戻す。飛び先に `<` のあるリンクは上で落ちるので、属性の中には当たらない）
+    return restoreNoteBreaks(html);
   };
 
   let imageIndex = 0;

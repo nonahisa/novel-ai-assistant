@@ -7835,7 +7835,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
         continue;
       }
       if (kid.nodeType !== 1) continue;
-      if (kid.nodeName === "RP") continue;
+      if (kid.nodeName === "RP") continue;${noteHook("shown")}
       if (kid.nodeName === "BR") {
         if (i !== kids.length - 1) out.text += "\\n";
         continue;
@@ -8516,7 +8516,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     let line = focusNode;
     while (line && line.parentNode !== compose) line = line.parentNode;
     if (!line || line.nodeType !== 1) return false;
-    const items = composeLineItems(line);
+    const items = composeLineItems(line);${noteHook("lineRow")}
     if (items.length === 0) return false;
     const caret = document.createRange();
     try {

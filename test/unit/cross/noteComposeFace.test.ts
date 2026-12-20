@@ -167,6 +167,30 @@ const SAMPLES: string[] = [
   "## 見出しの中の**太字**と{{傍点}}",
   "**12**と……と――",
   "**あ𠮷い**",
+  // 段落の中の改行（設計書6.69「段落の中の改行」）。読む形・字の大文字小文字は書いてあるまま
+  "雨が降る。<br>傘はない。",
+  "**一<br>二**",
+  "**一<br>**",
+  "**~~一<br>~~**",
+  "- 一つ目<br>続き",
+  "> 引用<br>続き",
+  "1. 一<br>二",
+  "## 見出し<br>続き",
+  "# 題<br>続き",
+  "一<br>",
+  "<br>",
+  "<br>字",
+  "- <br>",
+  "一<br><br>二",
+  "一<br><br>",
+  "{漢字|かんじ}<br>{{傍点}}<br>**{漢字|かんじ}**",
+  "一<BR/>二<br />三",
+  "一<br>\n\n二<br>三",
+  "```\n一<br>二\n```",
+  "// メモ<br>続き",
+  "{あ<br>い|よみ}",
+  "| 一<br>二 | 三 |",
+  "12<br>……<br>――",
 ];
 
 describe("記法→DOM→記法 が元と1字も違わない", () => {
@@ -297,6 +321,65 @@ describe("組み上がりの形", () => {
     expect(classOf(row)).not.toContain("nl-");
     expect(row.getAttribute?.("data-nl-sig")).toBeNull();
   });
+
+  /** 行の中の改行（記法の字を data-src に持つ BR）の字。前から順に、入れ子の中まで */
+  function breaksOf(node: FakeNode): string[] {
+    return node.childNodes.flatMap((kid) => {
+      const src = kid.nodeName === "BR" ? (kid.getAttribute?.("data-src") ?? null) : null;
+      return src === null ? breaksOf(kid) : [src];
+    });
+  }
+
+  it("段落の中の改行：行は p 1つのまま、本物の BR に書いてある字を持たせる", () => {
+    const root = build("一<br>二<BR />三");
+    expect(root.childNodes.map((node) => node.nodeName)).toEqual(["P"]);
+    const row = root.childNodes[0];
+    expect(row.childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "#text", "BR", "#text"]);
+    expect(breaksOf(row)).toEqual(["<br>", "<BR />"]);
+  });
+
+  it("段落の中の改行：太字の途中なら太字の入れ物の中に置く", () => {
+    const row = build("**一<br>二**").childNodes[0];
+    expect(row.childNodes.map(classOf)).toEqual(["nmk", "nb", "nmk"]);
+    expect(row.childNodes[1].childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "#text"]);
+  });
+
+  it("段落の中の改行：行の尻なら、その後ろに詰め物（data-src の無い br）を置く", () => {
+    for (const sample of ["一<br>", "**一<br>**", "- <br>", "<br>"]) {
+      const kids = build(sample).childNodes[0].childNodes;
+      const last = kids[kids.length - 1];
+      expect(last.nodeName, sample).toBe("BR");
+      expect(last.getAttribute?.("data-src"), sample).toBeNull();
+      expect(breaksOf(build(sample)), sample).toEqual(["<br>"]);
+    }
+    const kids = build("一<br>二").childNodes[0].childNodes;
+    expect(kids[kids.length - 1].nodeName).toBe("#text");
+  });
+
+  it("段落の中の改行：すぐ後ろのルビ・傍点だけ入れ物（nl-lead）で包む。ほかの字が入ったら組み直す", () => {
+    const value = "一<br>{漢字|かんじ}二{{傍点}}";
+    const root = build(value);
+    const lead = root.childNodes[0].childNodes[2];
+    expect(classOf(lead)).toBe("nl-lead");
+    expect(lead.childNodes.map((node) => node.nodeName)).toEqual(["RUBY"]);
+    // 入れ物は素の span（編集できないかたまりにも、直列化の印にもならない）
+    expect(lead.getAttribute?.("contenteditable")).toBeNull();
+    expect(lead.getAttribute?.("data-src")).toBeNull();
+    expect(root.childNodes[0].childNodes.filter((node) => classOf(node) === "nl-lead")).toHaveLength(1);
+    // 入れ物の中へ打った字は、組み直して外へ出す（入れ物は折り返さない）
+    lead.childNodes.push(text("い"));
+    const typed = api.composeDomToNotation(root);
+    expect(typed).toBe("一<br>{漢字|かんじ}い二{{傍点}}");
+    expect(api.noteRefreshRows(root, root.childNodes.slice(), typed, fakeDoc, "curly")).toBe("rebuilt");
+    expect(root.childNodes[0].childNodes[2].childNodes).toHaveLength(1);
+    expect(api.composeDomToNotation(root)).toBe(typed);
+  });
+
+  it("コードの囲みの中・メモの行・ルビの中の <br> は字のまま", () => {
+    for (const sample of [`${FENCE}\n一<br>二\n${FENCE}`, "// メモ<br>続き", "{あ<br>い|よみ}"]) {
+      expect(breaksOf(build(sample)), sample).toEqual([]);
+    }
+  });
 });
 
 /** 位置が隠した字の中なら、見えている境目のどちら側に寄るか（noteFixPoint の決まり） */
@@ -312,6 +395,10 @@ function expectedAfterFix(value: string, offset: number): number {
       if (layout.head > 0 && k <= layout.head) return lineStart + layout.head;
       // ルビ・傍点のかたまりの中は、どの面でも境目へ寄る（ここでは見ない）
       if (/\{[^}]*$/.test(lines[i].slice(0, k)) && lines[i].slice(k).includes("}")) return -1;
+      // 段落の中の改行の字の途中は、かたまりと同じく後ろの境目へ寄る（字の中に置き場所が無い）
+      for (const span of rules.noteBreakRanges(lines[i], infos[i], "curly")) {
+        if (span.start < k && k < span.end) return lineStart + span.end;
+      }
       for (const range of layout.ranges) {
         for (const [s, e] of [
           [range.start, range.start + range.open],
@@ -334,6 +421,9 @@ describe("カーソル（記法の位置 ↔ DOM の位置）", () => {
     "前**太字**後\n- 項目\n1. 番号",
     "**{漢字|かんじ}**と~~線~~",
     "![猫](a.png)\n本文",
+    "雨が降る。<br>傘はない。\n後",
+    "**一<br>二**<br>\n- 一<br><br>続き",
+    "<br>\n**一<br>**\n{漢字|かんじ}<br>と",
   ];
 
   it.each(values)("組み直したあと、同じ記法の位置へ戻る（隠した字の中は見えている側へ）：%j", (value) => {
@@ -443,8 +533,50 @@ describe("打ったあとの行の組み直し（noteRefreshRows）", () => {
     expect(api.noteRefreshRows(root, [root.childNodes[0]], "## 見出し\n本文", fakeDoc, "curly")).toBe("skipped");
   });
 
-  it("p の中の br（Shift+Enter）・直下の字は skipped になり、そのあと全文を組み直すと往復する", () => {
-    // p の中の br：行の入れ物は1つ、本文の行は2つ
+  it("段落の中の改行：字で <br> と打ち終えたら改行に組み直し、打つだけなら組み直さない", () => {
+    const root = build("一二");
+    root.childNodes[0].childNodes[0].nodeValue = "一<br>二";
+    const notation = api.composeDomToNotation(root);
+    expect(api.noteRefreshRows(root, rowsOf(root), notation, fakeDoc, "curly")).toBe("rebuilt");
+    const row = root.childNodes[0];
+    expect(row.childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "#text"]);
+    expect(api.composeDomToNotation(root)).toBe("一<br>二");
+    // 改行の前で1字打つ：改行の要素は画面にあるので、行を差し替えない
+    row.childNodes[0].nodeValue = "一あ";
+    expect(api.noteRefreshRows(root, rowsOf(root), "一あ<br>二", fakeDoc, "curly")).toBe("same");
+    expect(root.childNodes[0]).toBe(row);
+  });
+
+  it("段落の中の改行：数は同じでも、画面の側が字のままなら組み直す（貼り付けで置き換えたとき）", () => {
+    const root = build("一<br>二");
+    const row = root.childNodes[0];
+    row.childNodes.splice(0, row.childNodes.length, text("三<br>四"));
+    expect(api.noteRefreshRows(root, rowsOf(root), "三<br>四", fakeDoc, "curly")).toBe("rebuilt");
+    expect(root.childNodes[0].childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "#text"]);
+  });
+
+  it("段落の中の改行：行の尻になったら詰め物を足し、尻でなくなったら外し、消えたらふつうの行へ戻す", () => {
+    const root = build("一<br>二");
+    const row = root.childNodes[0];
+    // 「二」が消えた（Enter で割れた・1字消した）
+    row.childNodes.pop();
+    expect(api.composeDomToNotation(root)).toBe("一<br>");
+    expect(api.noteRefreshRows(root, rowsOf(root), "一<br>", fakeDoc, "curly")).toBe("rebuilt");
+    expect(root.childNodes[0].childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "BR"]);
+    // 改行の後ろで打った（詰め物の手前に字が入る）
+    root.childNodes[0].childNodes.splice(2, 0, text("三"));
+    expect(api.composeDomToNotation(root)).toBe("一<br>三");
+    expect(api.noteRefreshRows(root, rowsOf(root), "一<br>三", fakeDoc, "curly")).toBe("rebuilt");
+    expect(root.childNodes[0].childNodes.map((node) => node.nodeName)).toEqual(["#text", "BR", "#text"]);
+    // 改行が消えた
+    root.childNodes[0].childNodes.splice(1, 1);
+    expect(api.noteRefreshRows(root, rowsOf(root), "一三", fakeDoc, "curly")).toBe("rebuilt");
+    expect(root.childNodes[0].getAttribute?.("data-nl-sig")).toBeNull();
+    expect(classOf(root.childNodes[0])).toBe("line");
+  });
+
+  it("p の中の素の br・直下の字は skipped になり、そのあと全文を組み直すと往復する", () => {
+    // p の中の素の br（data-src の無いもの。貼り付けなど）：行の入れ物は1つ、本文の行は2つ
     const root = build("本文");
     const row = root.childNodes[0];
     row.childNodes.push(element("br"), text("## 次"));

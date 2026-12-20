@@ -219,3 +219,18 @@ describe("貼ったときの形と、見た目を揃える", () => {
     expect(html).toContain("// 説明");
   });
 });
+
+describe("段落の中の改行（作者の頼み 2026-12-20。設計書6.69「段落の中の改行」）", () => {
+  it("逃がしたあとに <br> だけを本物の改行にし、ほかの HTML は字のまま", () => {
+    expect(renderNotePreview("一<br>二")).toBe('<p class="note-p">一<br>二</p>');
+    expect(renderNotePreview("- 一<br />二")).toContain('<li class="note-item">一<br>二</li>');
+    const html = renderNotePreview("<script>x</script><br>");
+    expect(html).not.toContain("<script>");
+    expect(html).toContain("&lt;/script&gt;<br>");
+  });
+
+  it("コードの中は字のまま。改行があるだけで注意の印は付けない", () => {
+    expect(renderNotePreview("```\n一<br>二\n```")).toContain("一&lt;br&gt;二");
+    expect(renderNotePreview("一<br>二")).not.toContain("note-warn");
+  });
+});

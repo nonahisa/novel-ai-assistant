@@ -397,12 +397,16 @@ describe("打鍵の振り分け（noteKeyRoute）", () => {
     expect(rules.noteKeyRoute("Delete", none)).toBe("Delete");
   });
 
-  it("Shift+Enter は、どの行でも止める（行の中の改行は原稿の形に無い。隠した字の有無で動きを変えない）", () => {
-    expect(rules.noteKeyRoute("Enter", { ...none, shift: true })).toBe("stop");
+  it("Shift+Enter・Ctrl+Enter・Cmd+Enter は、段落の中の改行（作者の頼み 2026-12-20）", () => {
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true })).toBe("Break");
+    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true })).toBe("Break");
+    expect(rules.noteKeyRoute("Enter", { ...none, meta: true })).toBe("Break");
   });
 
   it("ほかの組み合わせはブラウザに任せる", () => {
-    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true })).toBeNull();
+    expect(rules.noteKeyRoute("Enter", { ...none, shift: true, ctrl: true })).toBeNull();
+    expect(rules.noteKeyRoute("Enter", { ...none, ctrl: true, alt: true })).toBeNull();
+    expect(rules.noteKeyRoute("Backspace", { ...none, ctrl: true })).toBeNull();
     expect(rules.noteKeyRoute("Enter", { ...none, shift: true, alt: true })).toBeNull();
     expect(rules.noteKeyRoute("Backspace", { ...none, shift: true })).toBeNull();
     expect(rules.noteKeyRoute("a", none)).toBeNull();
@@ -473,6 +477,237 @@ describe("対の中身の最後の1字（中から消しても記号ごと消え
           expect(empties(after), `${key} ${JSON.stringify(sample)} @${at} → ${JSON.stringify(after)}`).toBeLessThanOrEqual(
             empties(sample)
           );
+        }
+      }
+    }
+  });
+});
+
+/**
+ * 段落の中の改行（`<br>`。作者の頼み 2026-12-20。設計書6.69「段落の中の改行」）。
+ * カーソルは ‸、選んだ範囲は ‸ 2つで挟む
+ */
+describe("段落の中の改行", () => {
+  function breakAt(marked: string, images: (src: string) => boolean = ALL_IMAGES): string {
+    const parts = marked.split("‸");
+    const text = parts.join("");
+    const start = parts[0].length;
+    const end = parts.length === 3 ? start + parts[1].length : start;
+    const edit = rules.noteKeyEdit("Break", text, start, end, undefined, "curly", images);
+    if (edit === null) return "null";
+    if (edit.refused) {
+      // 断ったときは本文も選択も変えない
+      expect(edit).toMatchObject({ text, start, end });
+      return `断り：${edit.refused}`;
+    }
+    expect(edit.start).toBe(edit.end);
+    return edit.text.slice(0, edit.start) + "‸" + edit.text.slice(edit.start);
+  }
+
+  it("段落・見出し・引用・箇条書き・番号つき・題の行で、カーソルの所に入る（行は増えない）", () => {
+    expect(breakAt("雨が降る。‸傘はない。")).toBe("雨が降る。<br>‸傘はない。");
+    expect(breakAt("前\n- 一つ目‸\n後")).toBe("前\n- 一つ目<br>‸\n後");
+    expect(breakAt("> 引‸用")).toBe("> 引<br>‸用");
+    expect(breakAt("1. 一‸")).toBe("1. 一<br>‸");
+    expect(breakAt("# 題‸の後")).toBe("# 題<br>‸の後");
+    expect(breakAt("### 小‸")).toBe("### 小<br>‸");
+    expect(breakAt("‸")).toBe("<br>‸");
+    expect(breakAt("一<br>‸")).toBe("一<br><br>‸");
+  });
+
+  it("行の頭の記号の手前・中では、見えている頭に入る", () => {
+    expect(breakAt("‸- 一つ目")).toBe("- <br>‸一つ目");
+    expect(breakAt("#‸# 見出し")).toBe("## <br>‸見出し");
+  });
+
+  it("太字の途中なら太字の中、中身の頭・尻・記号の中なら記号の外に入る（記号に割り込まない）", () => {
+    expect(breakAt("前**太‸字**後")).toBe("前**太<br>‸字**後");
+    expect(breakAt("前**‸太字**後")).toBe("前<br>‸**太字**後");
+    expect(breakAt("前**太字‸**後")).toBe("前**太字**<br>‸後");
+    expect(breakAt("前**太字*‸*後")).toBe("前**太字**<br>‸後");
+    expect(breakAt("**~~入れ子‸~~**")).toBe("**~~入れ子~~**<br>‸");
+  });
+
+  it("ルビ・すでにある改行の中では、その後ろに入る", () => {
+    expect(breakAt("{漢‸字|かんじ}の")).toBe("{漢字|かんじ}<br>‸の");
+    expect(breakAt("一<b‸r>二")).toBe("一<br><br>‸二");
+  });
+
+  it("画像・区切り線・目次・コードの囲みと中・表の行では入れない", () => {
+    const fence = "```";
+    for (const line of [
+      "![猫](a.png)‸",
+      "--‸-",
+      "[目次]‸",
+      `${fence}‸\nconst a = 1;\n${fence}`,
+      `${fence}\nconst ‸a = 1;\n${fence}`,
+      "| 名前‸ | 役 |",
+    ]) {
+      expect(breakAt(line), line).toBe("断り：line");
+    }
+    // 場所の届いていない画像の行も同じ（画像の記法を割らない）
+    expect(breakAt("![猫‸](a.png)", NO_IMAGES)).toBe("断り：line");
+  });
+
+  it("メモの行では入れない", () => {
+    const edit = rules.noteKeyEdit("Break", "// メモ", 3, 3, ["memo"], "curly", ALL_IMAGES);
+    expect(edit).toEqual({ text: "// メモ", start: 3, end: 3, refused: "line" });
+  });
+
+  it("選んだ範囲は、消して改行に置き換える", () => {
+    expect(breakAt("雨が‸降る‸。")).toBe("雨が<br>‸。");
+    expect(breakAt("- ‸一つ目‸")).toBe("- <br>‸");
+    // 見出しの記号から選んでも、記号は残す
+    expect(breakAt("‸## 見‸出し")).toBe("## <br>‸出し");
+    // ルビは丸ごと
+    expect(breakAt("の‸{漢字|かんじ}‸を")).toBe("の<br>‸を");
+  });
+
+  it("選んだ範囲が太字をまたぐときは、見えている字だけを消し、残る側の記号は残す", () => {
+    expect(breakAt("‸前**太‸字**後")).toBe("<br>‸**字**後");
+    expect(breakAt("前**太‸字**後‸ろ")).toBe("前**太**<br>‸ろ");
+    expect(breakAt("**ab‸c**d~~e‸f~~")).toBe("**ab**<br>‸~~f~~");
+    // 中身がすべて消える対は、記号ごと
+    expect(breakAt("前**‸太字‸**後")).toBe("前<br>‸後");
+    expect(breakAt("‸前**太字‸**後")).toBe("<br>‸後");
+    expect(breakAt("前‸**太字**‸後")).toBe("前<br>‸後");
+  });
+
+  it("行をまたぐ範囲・記号が対でなくなる範囲は断る（原稿を変えない）", () => {
+    expect(breakAt("雨が‸降る\n傘‸はない")).toBe("断り：lines");
+    // 残る中身の頭が空白だと、** が太字の記号でなくなって字として出る
+    expect(breakAt("‸前**太‸ 字**後")).toBe("断り：marks");
+  });
+
+  it("Backspace は直前の、Delete は直後の改行をまるごと1つ消す", () => {
+    expect(press("Backspace", "一<br>‸二")).toBe("一‸二");
+    expect(press("Delete", "一‸<br>二")).toBe("一‸二");
+    expect(press("Backspace", "一<br>‸")).toBe("一‸");
+    expect(press("Backspace", "一<br><br>‸二")).toBe("一<br>‸二");
+    expect(press("Backspace", "一<BR />‸二")).toBe("一‸二");
+    expect(press("Backspace", "- 一<br>‸続き")).toBe("- 一‸続き");
+    expect(press("Delete", "## 一‸<br>二")).toBe("## 一‸二");
+    expect(press("Backspace", "**一<br>‸二**")).toBe("**一‸二**");
+    expect(press("Backspace", "一<br>**‸二**")).toBe("一‸**二**");
+    expect(press("Delete", "**一‸**<br>二")).toBe("**一‸**二");
+    // 中身が改行だけの対は、記号ごと
+    expect(press("Backspace", "前**<br>‸**後")).toBe("前‸後");
+    // 改行の途中に置かれたカーソルでも、半端に消さない
+    expect(press("Backspace", "一<b‸r>二")).toBe("一‸二");
+    expect(press("Delete", "一<b‸r>二")).toBe("一‸二");
+  });
+
+  /** 改行の要素と編集できないかたまりが隣り合うと、Chromium はあいだにカーソルを置けない（Edge で確かめた） */
+  it("改行のすぐ後ろのルビ・傍点の位置（隠した記号を挟んでもよい）", () => {
+    const of = (line: string) => rules.noteBreakLeads(line, infosOf(line)[0], "curly").map((at) => line.slice(at));
+    expect(of("一<br>{漢字|かんじ}二")).toEqual(["{漢字|かんじ}二"]);
+    expect(of("一<br>**{漢字|かんじ}**")).toEqual(["{漢字|かんじ}**"]);
+    expect(of("- <br>{{傍点}}<br>{漢字|かんじ}")).toEqual(["{{傍点}}<br>{漢字|かんじ}", "{漢字|かんじ}"]);
+    expect(of("一<br>二{漢字|かんじ}")).toEqual([]);
+    expect(of("{漢字|かんじ}<br>二")).toEqual([]);
+  });
+
+  it("改行のある行のルビ・傍点は、自前で丸ごと消す（ブラウザは改行まで消す）。無い行は今までどおり", () => {
+    expect(press("Backspace", "一<br>{漢字|かんじ}‸二")).toBe("一<br>‸二");
+    expect(press("Delete", "一<br>‸{{傍点}}二")).toBe("一<br>‸二");
+    expect(press("Backspace", "一{漢字|かんじ}‸二")).toBeNull();
+    // 消すとルビが改行のすぐ後ろへ来る字も（ブラウザはカーソルを改行の手前へ移す）
+    expect(press("Backspace", "一<br>あ‸{漢字|かんじ}")).toBe("一<br>‸{漢字|かんじ}");
+  });
+
+  it("選んだ範囲は、改行のある行をまたぐときと、ルビが改行のすぐ後ろへ来るときだけ自前で消す", () => {
+    const cut = (text: string, start: number, end: number, insert = "") => {
+      const edit = rules.noteRangeEdit(text, start, end, insert, undefined, "curly", ALL_IMAGES);
+      return edit === null ? null : edit.text.slice(0, edit.start) + "‸" + edit.text.slice(edit.start);
+    };
+    expect(cut("一<br>二\n三<br>四", 5, 8)).toBe("一<br>‸<br>四");
+    expect(cut("一<br>二\n三<br>四", 5, 8, "い")).toBe("一<br>い‸<br>四");
+    expect(cut("一<br>あい{漢字|かんじ}", 5, 7, "う")).toBe("一<br>う‸{漢字|かんじ}");
+    expect(cut("一<br>あい", 5, 7)).toBeNull();
+    expect(cut("一二\n三四", 1, 4)).toBeNull();
+    expect(cut("一二\n三四\n五<br>六", 1, 4)).toBeNull();
+    // キーの道も同じ
+    expect(rules.noteKeyEdit("Backspace", "一<br>二\n三<br>四", 5, 8)?.text).toBe("一<br><br>四");
+  });
+
+  it("範囲の上の Enter は、消した所でふつうに割る。メモの印は消したあとの本文で取り直す", () => {
+    const noMemo = (lines: readonly string[]) => lines.map(() => "");
+    const enter = (text: string, start: number, end: number, memoOf = noMemo) =>
+      rules.noteRangeEnterEdit(text, start, end, memoOf, "curly", ALL_IMAGES)?.text ?? null;
+    expect(enter("- 一<br>二\n- 三<br>四", 7, 12)).toBe("- 一<br>\n- <br>四");
+    expect(enter("一<br>二\n三<br>四", 5, 8)).toBe("一<br>\n<br>四");
+    expect(enter("一二\n三四", 1, 4)).toBeNull();
+    // 消したあとに残る「## 」がメモの行なら、見出しと読んで記号を外さず、改行だけを入れる
+    const memoWithoutBreak = (lines: readonly string[]) => lines.map((line) => (line.includes("<br>") ? "" : "memo"));
+    expect(enter("一<br>\n二\n## ", 0, 8, memoWithoutBreak)).toBe("\n## ");
+    expect(enter("一<br>\n二\n## ", 0, 8)).toBe("");
+  });
+
+  it("改行に隣らない字の1字消しは、今までどおりブラウザに任せる", () => {
+    expect(press("Backspace", "一<br>二‸")).toBeNull();
+    expect(press("Delete", "‸一<br>二")).toBeNull();
+  });
+
+  it("改行のある行は、隣の行とのつなぎも自前で作る（改行が増えも消えもしない）", () => {
+    expect(press("Delete", "一<br>‸\n二")).toBe("一<br>‸二");
+    expect(press("Delete", "一‸\n二<br>三")).toBe("一‸二<br>三");
+    expect(press("Backspace", "一<br>\n‸二")).toBe("一<br>‸二");
+    expect(press("Backspace", "一\n‸二<br>三")).toBe("一‸二<br>三");
+    expect(press("Delete", "一<br>‸")).toBe("一<br>‸");
+  });
+
+  it("Enter は改行の前後でも今の決まりのまま（段落を割る。箇条書きは次の行にも印）", () => {
+    expect(press("Enter", "一<br>‸二")).toBe("一<br>\n‸二");
+    expect(press("Enter", "一‸<br>二")).toBe("一\n‸<br>二");
+    expect(press("Enter", "‸一<br>二")).toBe("\n‸一<br>二");
+    expect(press("Enter", "- 一<br>続き‸")).toBe("- 一<br>続き\n- ‸");
+    // 改行の無い、飾りの無い行は今までどおりブラウザ
+    expect(press("Enter", "一‸二")).toBeNull();
+  });
+
+  it("範囲：読む形は <br>・<br/>・<br />・大文字。囲みの中・メモ・ルビの中は字のまま", () => {
+    const of = (line: string) => rules.noteBreakRanges(line, infosOf(line)[0], "curly").map((r) => line.slice(r.start, r.end));
+    expect(of("一<br>二<br/>三<br />四<BR>五")).toEqual(["<br>", "<br/>", "<br />", "<BR>"]);
+    expect(of("一<b>二<br class=x>")).toEqual([]);
+    expect(of("{あ<br>い|よみ}")).toEqual([]);
+    const fenced = ["```", "<br>", "```"];
+    expect(rules.noteBreakRanges("<br>", rules.noteLineInfos(fenced)[1], "curly")).toEqual([]);
+    expect(rules.noteBreakRanges("// <br>", rules.noteLineInfos(["// <br>"], ["memo"])[0], "curly")).toEqual([]);
+  });
+
+  it("印：改行の無い行は今までと同じ印。改行の数と、行の尻が改行かで変わる", () => {
+    const sig = (line: string) => rules.noteLineSig(line, infosOf(line)[0], "curly");
+    expect(sig("ふつう")).toBe("");
+    expect(sig("## 見出し")).toBe('["h2",3,"","",[]]');
+    const marks = ["一<br>二", "一<br>", "一<br><br>二", "一<br><br>"].map(sig);
+    expect(new Set(marks).size).toBe(4);
+    for (const mark of marks) expect(mark).not.toBe("");
+    // 字を打っても数と尻が同じなら、印は同じ（打つたびに行を組み直さない）
+    expect(sig("一あ<br>二")).toBe(sig("一<br>二"));
+    // 後ろに見えない記号しか無ければ、尻が改行なのと同じ
+    expect(rules.noteBreakAtTail("**一<br>**", infosOf("**一<br>**")[0], "curly")).toBe(true);
+  });
+
+  /** 総当たり：見本のどの位置・どの範囲で押しても、消えるのは選んだ所の見えている字だけ */
+  it("総当たり：改行を入れても、選ばなかった字は1字も変わらない", () => {
+    const samples = ["前**太字**後", "## 前**太~~線~~**後", "- 一<br>二", "{漢字|かんじ}と**{{傍点}}**", "1. **a** と **b**"];
+    const visible = (value: string) => value.replace(/\*\*|~~/g, "");
+    for (const sample of samples) {
+      for (let start = 0; start <= sample.length; start++) {
+        for (let end = start; end <= sample.length; end++) {
+          const edit = rules.noteKeyEdit("Break", sample, start, end, undefined, "curly", ALL_IMAGES);
+          if (edit === null) throw new Error("null");
+          if (edit.refused) continue;
+          const label = `${JSON.stringify(sample)} ${start}〜${end} → ${JSON.stringify(edit.text)}`;
+          expect(edit.text.split("\n").length, label).toBe(1);
+          // 入れた改行の前後の、見えている字は元の頭と尻
+          const before = visible(edit.text.slice(0, edit.start - "<br>".length));
+          const after = visible(edit.text.slice(edit.start));
+          expect(visible(sample).startsWith(before), label).toBe(true);
+          expect(visible(sample).endsWith(after), label).toBe(true);
+          // 記号は対のまま（字として出てこない）
+          const pairs = (text: string) => rules.noteLineLayout(text, infosOf(text)[0], "curly").ranges.length * 4;
+          expect((edit.text.match(/\*|~/g) ?? []).length, label).toBe(pairs(edit.text));
         }
       }
     }
