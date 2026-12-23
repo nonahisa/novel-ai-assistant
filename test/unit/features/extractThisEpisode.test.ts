@@ -890,7 +890,7 @@ describe("範囲が分かる字を出す", () => {
     expect(harness.progressTitles.join("\n")).toContain("この話：第3話");
     expect(messages()).toContain("設定資料の抽出（この話：第3話）");
     const log = await actionLog();
-    expect(log).toContain("抽出を開始（この話：第3話）");
+    expect(log).toContain("抽出を開始: 氷の街（この話：第3話）");
     expect(log).toContain("設定資料の抽出（この話：第3話） → 新規 1名");
   });
 

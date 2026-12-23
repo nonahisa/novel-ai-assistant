@@ -760,7 +760,7 @@ export async function extractCharacters(
   // 別の作品のログへ紛れた（2026-10-10 の実機、窓2つ）
   const log = workLog(work.folderPath);
   log.step(
-    `抽出を開始${scopeNote}: ${work.title} / ${resolved.provider.displayName} / ` +
+    `抽出を開始: ${work.title}${scopeNote} / ${resolved.provider.displayName} / ` +
       `${resolved.model} / ${chunks.length}チャンク / ` +
       // **なぜこの大きさか**も残す。待ち時間に収めるために縮めた回
       // （2026-09-23）は、書かないと作者には設定が効いていないように見える
