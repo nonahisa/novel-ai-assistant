@@ -365,7 +365,8 @@ describe("自動", () => {
     document.isDirty = true;
     await rest(3000);
     expect(names()).toEqual([OLD]);
-    expect(face.calls.at(-1)).toBe("release");
+    expect(document.isDirty, "変えないのに、頼まれていない保存をしない").toBe(true);
+    expect(face.calls, "打つのも止めない").toEqual([]);
   });
 
   test("待つ間に題を変えて保存し直したら、あとの題で変わる（捨てない）", async () => {
@@ -525,6 +526,23 @@ describe("待つ間に、変えてよい条件が変わる", () => {
     expect(names().filter((name) => name?.endsWith(".md"))).toEqual(["2026-12-13_F2.md"]);
     expect(new TextDecoder().decode(disk.get(onDisk("2026-12-13_F2.md")))).toContain("続き");
   });
+});
+
+test("こちらの保存が返ってこなくても、F2 の改名をずっと待たせない", async () => {
+  document.isDirty = true;
+  let giveUp = (_saved: boolean): void => undefined;
+  document.save = () => new Promise((resolve) => (giveUp = resolve));
+  setting = "auto";
+  save(renamer());
+  await rest();
+  const episode = { ...parseEpisodeFileName(OLD), fileName: OLD, filePath: at(OLD) } as unknown as EpisodeFile;
+  const renaming = applyEpisodeRename(work, episode, "2026-12-13_F2.md", "付け直した", "");
+  await rest(20_000);
+  expect(names()).toContain("2026-12-13_F2.md");
+  expect(await renaming).toBe(true);
+  // 書いている途中の覚えは起動中ずっと残るので、次の試験へ持ち越さない
+  giveUp(false);
+  await rest(100);
 });
 
 describe("改名のあと", () => {

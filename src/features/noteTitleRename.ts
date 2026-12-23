@@ -24,7 +24,7 @@ import {
   type NoteTitleSaveOutcome,
   type NoteTitleSwapResult,
 } from "../core/noteTitleFileName";
-import { RunningSaves, trackOwnWrite } from "../core/runningSaves";
+import { RunningSaves, ownWriteOf, trackOwnWrite } from "../core/runningSaves";
 import { readTextFile } from "../core/textFile";
 import { notifyDone, whenNoticePicked } from "../views/notify";
 import { applyEpisodeRename } from "./episodeCopy";
@@ -248,12 +248,12 @@ export class NoteTitleRenamer {
           await this.keep(key, plan.title);
           return;
         }
-        if (!(await isOnDisk(filePath))) {
+        await this.exclusive(filePath, async () => {
+          if (await isOnDisk(filePath)) return this.changeAsShown(work, filePath, plan.title, picked);
           useLogFile(work.folderPath);
           notifyDone("もう名前が変わっています。この知らせでは何も変えていません。");
-          return;
-        }
-        await this.exclusive(filePath, () => this.changeAsShown(work, filePath, plan.title, picked));
+          return "other";
+        });
       },
       { label: "記事の題をファイル名へ", workFolder: work.folderPath }
     );
@@ -339,6 +339,8 @@ export class NoteTitleRenamer {
   /** 保存が走っておらず、最後の（こちらから頼んだもののほかの）保存から十分に間が空いているか */
   private quiet(filePath: string): boolean {
     return (
+      // 返ってこない自分の保存が残っていれば、書き終わりがあとから来うる
+      ownWriteOf(keyOf(filePath)) === undefined &&
       this.saves.quietFor(keyOf(filePath), Date.now()) >= SAVE_QUIET_MS &&
       // 画面の保存の頼みは、保存が済む前に届く。済むのを待つと、走っている本体の保存を見落とす
       manuscriptRenameFaces(filePath).saveIdleMs() >= SAVE_QUIET_MS
@@ -352,7 +354,10 @@ export class NoteTitleRenamer {
   private async saveThenSwap(job: RenameJob): Promise<NoteTitleSwapResult> {
     const { work, filePath } = job;
     if (!(await this.stillThere(work, filePath))) return { kind: "failed", reason: FILE_MOVED_REASON };
-    if (hasUnsaved(filePath)) {
+    const unsavedPlan = hasUnsaved(filePath) ? planOf(filePath, await textNow(filePath)) : undefined;
+    if (unsavedPlan) {
+      // 題が変わっているなら変えない。頼まれていない保存もしない
+      if (unsavedPlan.kind === "none" || unsavedPlan.title !== job.title) return { kind: "none" };
       // 変換中なら止められず、いま書いても変えられない。書く前に確かめて、保存の回数を無駄にしない
       const probe = manuscriptRenameFaces(filePath);
       const free = await probe.hold();

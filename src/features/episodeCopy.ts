@@ -216,6 +216,9 @@ export async function renameWithSubtitle(
   );
 }
 
+/** 書いている途中の保存を待つ上限。返ってこない保存のために、作者の改名を止めたままにしない */
+const OWN_WRITE_WAIT_MS = 10_000;
+
 /**
  * 話のファイルの名前を変え、パスで話を指す記録を付け替える（名前を変える道はここを通す）。
  *
@@ -247,7 +250,12 @@ export async function applyEpisodeRename(
   const caseOnly = path.isSamePath(episode.filePath, target);
   // 記事の題をファイル名へ反映する機能が書いている途中なら、書き終わりを待つ（無ければ待ちを挟まない）
   const writing = ownWriteOf(path.pathKeyForComparison(episode.filePath));
-  if (writing) await writing.catch(() => undefined);
+  if (writing) {
+    await Promise.race([
+      writing.catch(() => undefined),
+      new Promise((resolve) => setTimeout(resolve, OWN_WRITE_WAIT_MS)),
+    ]);
+  }
   try {
     // **開いている原稿エディターの見た目を新しい名前へ持って行く**
     // （.md 化と同じ手当て。名前を変える前に取る。設計書6.25.5）

@@ -242,7 +242,7 @@ class World {
 interface Tally {
   runs: number;
   split: number;
-  /** 割れたうち、こちらの書き込みの途中で外が動いたもの */
+  /** 割れた・上書きしたうち、こちらの書き込みの途中で外が動いたもの（直前の確かめでは防げない） */
   raced: number;
   untold: number;
   lost: number;
@@ -283,7 +283,10 @@ async function run(label: string, scenes: Scene[], ms = 70_000): Promise<Tally> 
         if (!world.told) tally.untold += 1;
       }
       if (world.typed.some((key) => !all.includes(key))) tally.lost += 1;
-      if (world.expected.some((text) => !all.includes(text))) tally.overwritten += 1;
+      if (world.expected.some((text) => !all.includes(text))) {
+        if (world.raced) tally.raced += 1;
+        else tally.overwritten += 1;
+      }
       if (world.falseNotices.length > 0) tally.falseNotices += 1;
       if (world.renamedAt === undefined) tally.kept += 1;
       else tally.seconds = Math.max(tally.seconds, Math.round((world.renamedAt - world.t0) / 100) / 10);
@@ -500,8 +503,7 @@ describe("待つ間に、ほかの道でファイルが動く", () => {
         world.expected = ["外で直した"];
       })]), ms)
     );
-    // 書いている途中の一瞬は、VS Code の照合も見られない。製品が新しく書き始めたものだけを見る
-    expect(await run("外からの書き換え", scenes)).toMatchObject({ split: 0, lost: 0, falseNotices: 0 });
+    expect(await run("外からの書き換え", scenes)).toMatchObject(NONE);
   }, 120_000);
 
   test("F2 での改名と重なる：割れない", async () => {
