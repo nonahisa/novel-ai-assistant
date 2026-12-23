@@ -48,6 +48,7 @@ vi.mock("vscode", () => {
   };
   return {
     FileSystemError,
+    FileType: { File: 1, Directory: 2 },
     window: {
       showInformationMessage: (message: string, ...rest: unknown[]) => {
         record(message, rest);
@@ -105,6 +106,9 @@ vi.mock("vscode", () => {
         },
         delete: async (uri: { fsPath: string }) => {
           fs.rmSync(uri.fsPath, { force: true });
+        },
+        createDirectory: async (uri: { fsPath: string }) => {
+          fs.mkdirSync(uri.fsPath, { recursive: true });
         },
         readDirectory: async (uri: { fsPath: string }) =>
           fs.readdirSync(uri.fsPath).map((name) => [name, 1] as const),

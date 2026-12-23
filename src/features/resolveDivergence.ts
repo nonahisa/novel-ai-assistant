@@ -9,6 +9,8 @@ import {
   readSyncStatus,
   runGit,
   showStage,
+  WORKTREE_WRITE_TIMEOUT_MS,
+  type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
 import { mergeProposalJsonl } from "../core/editingRepo";
@@ -199,6 +201,10 @@ export type FoldOutcome =
        * （`describeFoldFailureNotice`）
        */
       stoppedByAuthor?: boolean;
+      /**
+       * 合わせる前の形へ戻しきれなかった。「原稿は元のままです」と言わないための印
+       */
+      notRestored?: boolean;
       /**
        * GitHub に送れない大きさで記録を止めたときの、まだ git に入っていないファイル
        * （設計書5.5.21）。あれば失敗の窓に［.gitignore に足す］を出す
@@ -623,6 +629,16 @@ export async function foldDivergence(
     };
   }
 
+  /*
+    **前の合流が、残す文を決め終わったあと、記録の前で止まっていることがある**（食い違ったまま止まった
+    置き場から［残す文を選ぶ］で抜けたとき）。そのまま次の合流を始めると git が断り、戻すと選んだ文が
+    無かったことになる。先に記録して終わらせる
+  */
+  if (!options.automatic && (await isMerging(root, run)) && (await unmergedFiles(root, run)).length === 0) {
+    const concluded = await run(["commit", "--no-edit"], root, 60_000);
+    if (concluded.code !== 0) return notRecorded(label, concluded);
+  }
+
   report("原稿の指紋を控えています…");
   const before = await fingerprints(root, run);
 
@@ -631,8 +647,33 @@ export async function foldDivergence(
   const merged = await run(
     ["merge", "--no-commit", "--no-ff", upstream],
     root,
-    120_000
+    WORKTREE_WRITE_TIMEOUT_MS
   );
+  if (merged.code < 0) {
+    // 時間切れ・異常終了。止まったのは外側の git だけで、中の git がまだ書き換えていることがある。
+    // **戻しにも行かない**（書き換えと戻しがぶつかる）
+    logFailure("合わせる git が途中で切れた", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
+    return {
+      ok: false,
+      reason:
+        "もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。" +
+        "このパソコンの文は、合わせる前に記録してあります。\n" +
+        `少し待ってから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+      notRestored: true,
+    };
+  }
+
+  if (merged.code === 0 && !(await isMerging(root, run))) {
+    // 合わせるものがもう無い（上で前の合流を記録し終えて、もう1台の分がすべて入った）
+    return {
+      ok: true,
+      backup,
+      incoming: 0,
+      settingsAutoResolved: [],
+      settingsBulkResolved: 0,
+      manuscriptConflicts: [],
+    };
+  }
 
   // 規則で戻したファイル。**触ってよい側に数える**——
   // gitが書き戻すときに改行の自動変換が入るため、中身が同じでも
@@ -646,80 +687,33 @@ export async function foldDivergence(
 
   const unresolved = await unmergedFiles(root, run);
   if (unresolved.length === 0 && merged.code !== 0) {
-    await run(["merge", "--abort"], root, 15_000);
-    return {
-      ok: false,
-      reason: `合わせられませんでした: ${(merged.stderr || merged.stdout).trim()}`,
-    };
+    // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
+    logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
+    return await abort(
+      root,
+      run,
+      "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
+        "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
+    );
   }
 
   if (unresolved.length > 0) {
     report("食い違いを片づけています…");
     const classified = classifyConflicts(unresolved);
 
-    // 1. 自動で書かれるもの。**作り直せるので、この端末の側を残す**
-    for (const file of classified.autoWritten) {
-      if (!(await keepSideOfConflict(root, file, "ours", run))) {
-        return await abort(root, run, `${file} を確定できませんでした`);
-      }
-      resolved.push(file);
-    }
-
-    // 1'. 追記型（履歴・提案・ロック）。**どちらも捨てず、両方の行を残す**。
-    // 片側を残すと、もう片方の環境で書かれた記録がそこで消える
-    // （`core/editHistory.ts`）。作者に訊いても答えは「両方」しか無い
-    for (const file of classified.appendOnly) {
-      if (!(await mergeAppendOnly(root, file, run))) {
-        return await abort(root, run, `${file} の行を混ぜられませんでした`);
-      }
-      resolved.push(file);
-    }
-    if (classified.appendOnly.length > 0) {
-      logStep(
-        `追記型の記録 ${classified.appendOnly.length}件は、両方の行を残しました`
-      );
-    }
-
-    // 2. 設定資料のJSON。規則で決める（設計書5.5.18）
-    const undecided: string[] = [];
-    for (const file of classified.settings) {
-      const decision = await decideForFile(root, file, run);
-      if (decision.side === "conflict") {
-        undecided.push(file);
-        continue;
-      }
-      const settled =
-        decision.side === "merged"
-          ? await placeMergedSettings(root, file, decision.text, run)
-          : await keepSideOfConflict(root, file, decision.side, run);
-      if (!settled) {
-        return await abort(root, run, `${file} を確定できませんでした`);
-      }
-      resolved.push(file);
-      settingsAutoResolved.push({
-        file,
-        side: decision.side,
-        reason: decision.reason,
-      });
-      // **黙って片方へ寄せたことにしない。** どちらを採ったかを1行ずつ残す
-      logStep(
-        `設定資料の衝突：${file} → ` +
-          `${
-            decision.side === "ours"
-              ? "こちら"
-              : decision.side === "theirs"
-                ? "別環境"
-                : "両方を合わせた"
-          }（${decision.reason}）`
-      );
-    }
+    // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
+    const settled = await settleByRule(root, classified, run);
+    resolved.push(...settled.resolved);
+    settingsAutoResolved.push(...settled.settings);
+    if (settled.failed) return await abort(root, run, settled.failed);
+    const undecided = settled.undecided;
 
     // 3. 残りは作者が選ぶ。**同じ箇所を両方で書き換えたものだけ**が来る
     const forAuthor = [...undecided, ...classified.manuscripts];
     if (forAuthor.length > 0 && options.authorChoice === "stop") {
       // **選ぶ画面は、作者が押したときだけ開く。** ここでは合わせるのを
       // やめて戻し、何が残ったかだけを返す（知らせと口は呼び出し側が出す）
-      await run(["merge", "--abort"], root, 15_000);
+      if (!(await undoMerge(root, run))) return notRestored(forAuthor);
       await dropUnusedBackup(root, backup, run);
       return {
         ok: false,
@@ -750,7 +744,7 @@ export async function foldDivergence(
       if (walked.aborted) {
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
-        await run(["merge", "--abort"], root, 15_000);
+        if (!(await undoMerge(root, run))) return notRestored(forAuthor);
         if (walked.unavailable) {
           return {
             ok: false,
@@ -808,7 +802,7 @@ export async function foldDivergence(
   );
 
   if (!guard.ok) {
-    await run(["merge", "--abort"], root, 15_000);
+    if (!(await undoMerge(root, run))) return notRestored();
     return {
       ok: false,
       reason:
@@ -839,14 +833,7 @@ export async function foldDivergence(
 
   report("記録しています…");
   const committed = await run(["commit", "--no-edit"], root, 60_000);
-  if (committed.code !== 0) {
-    return {
-      ok: false,
-      reason: `合わせた分を記録できませんでした: ${(
-        committed.stderr || committed.stdout
-      ).trim()}`,
-    };
-  }
+  if (committed.code !== 0) return notRecorded(label, committed);
 
   await deps.monitor?.refreshAll({ fetch: false });
   return {
@@ -880,6 +867,94 @@ async function countAuthoredPending(
     .filter((line) => line.trim().length > 0 && !isAutoWrittenLine(line)).length;
 }
 
+/** 規則で片づけた結果（`settleByRule`） */
+export interface RuleSettlement {
+  /** 確定したファイル（途中で止まっても、そこまでの分） */
+  resolved: string[];
+  /** そのうち、規則で決めた設定資料 */
+  settings: SettingsResolution[];
+  /** 規則で決まらなかった設定資料。作者が選ぶ */
+  undecided: string[];
+  /** 確定できずに止まったわけ */
+  failed?: string;
+}
+
+/**
+ * 食い違ったファイルのうち、**規則で決まるもの**を確定させる（設計書5.5.18 の表）。作者のもの（本文など）には触らない。
+ *
+ * 合流の途中（`foldDivergence`）と、食い違ったまま止まった置き場から抜けるとき（`resolveConflicts.ts`）で、
+ * **同じ決まりを使う。**
+ *
+ * `fromStash` は、退避した書きかけを戻すときの食い違い（作者やほかの道具が git を直に使ったとき）。
+ * 索引の2番と3番の向きが合流と逆で、3番がこのパソコンの文になる。
+ */
+export async function settleByRule(
+  root: string,
+  classified: Pick<DivergenceConflicts, "autoWritten" | "appendOnly" | "settings">,
+  run: GitCommandRunner,
+  options: { fromStash?: boolean } = {}
+): Promise<RuleSettlement> {
+  const outcome: RuleSettlement = { resolved: [], settings: [], undecided: [] };
+  /** このパソコン（ours）・もう1台（theirs）を、git の側の呼び名へ直す */
+  const gitSide = (side: "ours" | "theirs"): "ours" | "theirs" =>
+    options.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
+
+  // 1. 自動で書かれるもの。**作り直せるので、この端末の側を残す**
+  for (const file of classified.autoWritten) {
+    if (!(await keepSideOfConflict(root, file, gitSide("ours"), run))) {
+      return { ...outcome, failed: `${file} を確定できませんでした` };
+    }
+    outcome.resolved.push(file);
+  }
+
+  // 1'. 追記型（履歴・提案・ロック）。**どちらも捨てず、両方の行を残す**。
+  // 片側を残すと、もう片方の環境で書かれた記録がそこで消える
+  // （`core/editHistory.ts`）。作者に訊いても答えは「両方」しか無い
+  for (const file of classified.appendOnly) {
+    if (!(await mergeAppendOnly(root, file, run))) {
+      return { ...outcome, failed: `${file} の行を混ぜられませんでした` };
+    }
+    outcome.resolved.push(file);
+  }
+  if (classified.appendOnly.length > 0) {
+    logStep(
+      `追記型の記録 ${classified.appendOnly.length}件は、両方の行を残しました`
+    );
+  }
+
+  // 2. 設定資料のJSON。規則で決める（設計書5.5.18）
+  for (const file of classified.settings) {
+    const decision = await decideForFile(root, file, run, options.fromStash ?? false);
+    if (decision.side === "conflict") {
+      outcome.undecided.push(file);
+      continue;
+    }
+    const settled =
+      decision.side === "merged"
+        ? await placeMergedSettings(root, file, decision.text, run)
+        : await keepSideOfConflict(root, file, gitSide(decision.side), run);
+    if (!settled) return { ...outcome, failed: `${file} を確定できませんでした` };
+    outcome.resolved.push(file);
+    outcome.settings.push({
+      file,
+      side: decision.side,
+      reason: decision.reason,
+    });
+    // **黙って片方へ寄せたことにしない。** どちらを採ったかを1行ずつ残す
+    logStep(
+      `設定資料の衝突：${file} → ` +
+        `${
+          decision.side === "ours"
+            ? "こちら"
+            : decision.side === "theirs"
+              ? "別環境"
+              : "両方を合わせた"
+        }（${decision.reason}）`
+    );
+  }
+  return outcome;
+}
+
 /** 既定の見比べ。**画面が要るので、使うときだけ読み込む** */
 const defaultWalk: ConflictWalker = async ({ root, label, files, run, start }) => {
   const { walkConflicts } = await import("./resolveConflicts.js");
@@ -894,11 +969,12 @@ const defaultWalk: ConflictWalker = async ({ root, label, files, run, start }) =
 async function decideForFile(
   root: string,
   file: string,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  fromStash: boolean
 ): Promise<SettingsConflictDecision> {
   const base = await showStage(root, file, 1, run);
-  const ours = await showStage(root, file, 2, run);
-  const theirs = await showStage(root, file, 3, run);
+  const ours = await showStage(root, file, fromStash ? 3 : 2, run);
+  const theirs = await showStage(root, file, fromStash ? 2 : 3, run);
   if (ours === undefined || theirs === undefined) {
     // 片方にしか無い（追加と削除がぶつかった）。**中身を比べられない**
     return {
@@ -936,11 +1012,15 @@ async function mergeAppendOnly(
       ? mergeProposalJsonl(ours, theirs).text
       : ours ?? theirs;
   if (text === undefined) return false;
+  // 食い違ってから確定するまでの間にも、製品は行を書き足している。いまのファイルにしか無い行を落とさない
+  // （印の行は `mergeProposalJsonl` が落とす）
+  const working = await readBytes(paths.join(root, file));
+  const kept = working ? mergeProposalJsonl(text, new TextDecoder().decode(working)).text : text;
 
   try {
     await vscode.workspace.fs.writeFile(
       paths.toUri(paths.join(root, file)),
-      new TextEncoder().encode(text)
+      new TextEncoder().encode(kept)
     );
   } catch (error) {
     logFailure("追記型の記録を混ぜられなかった", {
@@ -1072,9 +1152,72 @@ async function abort(
   root: string,
   run: GitCommandRunner,
   reason: string
-): Promise<FoldOutcome> {
-  await run(["merge", "--abort"], root, 15_000);
+): Promise<Extract<FoldOutcome, { ok: false }>> {
+  if (!(await undoMerge(root, run))) return notRestored();
   return { ok: false, reason: `${reason}。元に戻しました。` };
+}
+
+/**
+ * 合わせるのをやめて、合わせる前の形へ戻す。**戻ったかどうかを返す。**
+ *
+ * `merge --abort` は断られることがある（ほかのアプリがファイルを掴んでいるなど）。返り値を見ずに
+ * 「元に戻しました」と言うと、途中まで入れ替わった原稿を、作者は元の原稿だと思って書き続ける。
+ */
+async function undoMerge(root: string, run: GitCommandRunner): Promise<boolean> {
+  if (await isMerging(root, run)) {
+    const aborted = await run(["merge", "--abort"], root, WORKTREE_WRITE_TIMEOUT_MS);
+    if (aborted.code === 0) return true;
+    logFailure("合わせる前の形へ戻せなかった", { 詳細: (aborted.stderr || aborted.stdout).trim() });
+    return false;
+  }
+  // 合流が始まる前に断られた。途中まで書き換わっていないかを見る（始める前は、記録していない変更は無い）
+  const status = await run(["status", "--porcelain", "--untracked-files=no"], root, 15_000);
+  const changed = status.stdout
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== "" && !isAutoWrittenLine(line));
+  if (status.code === 0 && changed.length === 0) return true;
+  logFailure("合わせる前の形に戻っていない", { 詳細: status.code === 0 ? changed.join(" / ") : status.stderr.trim() });
+  return false;
+}
+
+/** 合流の途中か */
+async function isMerging(root: string, run: GitCommandRunner): Promise<boolean> {
+  return (await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], root, 15_000)).code === 0;
+}
+
+/**
+ * 2台の直しは合わせ終わっていて、記録だけができなかったときの答え。
+ * **戻すと選び直しになるので、そのまま残す**
+ */
+function notRecorded(
+  label: string,
+  failed: { stdout: string; stderr: string }
+): Extract<FoldOutcome, { ok: false }> {
+  logFailure("合わせた分を記録できなかった", {
+    置き場: label,
+    詳細: (failed.stderr || failed.stdout).trim(),
+  });
+  return {
+    ok: false,
+    reason:
+      "2台の直しは合わせましたが、まだ記録していません（詳しくはログにあります）。" +
+      `もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
+    notRestored: true,
+  };
+}
+
+/** 戻しきれなかったときの答え。**何が残っているかと、次に押す所を言う** */
+function notRestored(authored?: string[]): Extract<FoldOutcome, { ok: false }> {
+  return {
+    ok: false,
+    reason:
+      "2台の直しを合わせるのを途中で止めましたが、元の形へ戻しきれませんでした。" +
+      "もう1台の直しの一部が、このパソコンのファイルに入っていることがあります。" +
+      "このパソコンの文は、合わせる前に記録してあるので失われていません。\n" +
+      `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+    ...(authored ? { authored } : {}),
+    notRestored: true,
+  };
 }
 
 /**
@@ -1142,7 +1285,7 @@ export function describeFoldFailureNotice(
   return {
     kind: "failed",
     message: `「${label}」の2台の原稿をそろえられませんでした。`,
-    detail: `${result.reason}\n\n原稿は元のままです。`,
+    detail: result.notRestored ? result.reason : `${result.reason}\n\n原稿は元のままです。`,
   };
 }
 

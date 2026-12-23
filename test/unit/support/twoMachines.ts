@@ -21,6 +21,10 @@ export const LEDGER = ".aiwriter/history/edits.jsonl";
 export const CONFIG = ".aiwriter/config.json";
 export const CHARACTER = "設定/characters/char_001.json";
 
+/** 作品の設定（`parseWorkConfig` が読める形） */
+export const config = (createdAt: string): string =>
+  `${JSON.stringify({ schemaVersion: "0.1", workTitle: "作品B", manuscriptDir: "本文", settingsDir: "設定", createdAt })}\n`;
+
 export const episode = (second: string, sixth = "六行目"): string =>
   `一行目\n${second}\n三行目\n四行目\n五行目\n${sixth}\n`;
 
@@ -105,7 +109,7 @@ function buildTemplate(shape: PlaceShape) {
       one.write(EPISODE, episode("二行目"));
       one.write(OTHER_EPISODE, "別の話。\n");
       one.write(LEDGER, '{"at":"0"}\n');
-      one.write(CONFIG, '{"registeredAt":"0"}\n');
+      one.write(CONFIG, config("もと"));
       one.write(CHARACTER, character({ summary: "もとの紹介", updatedAt: "2026-12-01T00:00:00.000Z" }));
     }
     git(seed, "add", "-A");

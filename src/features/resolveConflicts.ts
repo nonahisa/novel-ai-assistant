@@ -3,15 +3,30 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
-import { encodeForNewFile, readTextFile } from "../core/textFile";
-import { atomicWriteFile } from "../core/atomicWrite";
+import {
+  bodyWriteRefusal,
+  decodeBytes,
+  encodeForNewFile,
+  hasUnsavedChanges,
+  readTextFile,
+  settleConflictedText,
+  type TextFileContent,
+} from "../core/textFile";
+import { atomicWriteFile, createManagedRecoveryPath, pruneManagedRecoveries } from "../core/atomicWrite";
+import { sha256Bytes } from "../core/hash";
 import {
   checkoutSide,
   keepSideOfConflict,
+  readRepoRoot,
+  readUnmergedFiles,
+  settleAsIs,
+  settleAsRemoved,
   showStage,
   unmergedPaths,
   type GitCommandRunner,
 } from "../core/git";
+import { classifyConflicts } from "../core/divergenceScan";
+import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
   decideByUpdatedAt,
   isSettingsJsonPath,
@@ -20,16 +35,18 @@ import {
   describeChoicePlaceholder,
   describeConflict,
   describeKeepBoth,
+  FIX_BY_HAND_GUIDE,
   keepBothExample,
+  keepConflictSide,
   parseConflicts,
-  resolveConflicts as buildResolvedText,
   sideFileName,
+  sideNames,
   type ConflictParseResult,
 } from "../core/conflictFile";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
-import { lastAuthorOf, readOperationInProgress } from "../core/git";
+import { lastAuthorOf, readOperationInProgress, runGit } from "../core/git";
 import type { ConflictWalkStart } from "../core/divergenceScan";
 import { cancelItem } from "../views/dialogs";
 import { openInDefaultEditor } from "../views/openDocument";
@@ -47,9 +64,12 @@ import { whenNoticePicked } from "../views/notify";
  * そのまま効き、作者が普段使っている表示設定も反映される。
  * 同じものをHTMLで作り直しても劣化版にしかならない。
  *
- * **原稿への書き込みはgitにやらせる。** この拡張機能は既存ファイルを
- * 上書きしないという不変条件を持つため、`checkout --ours` などで
- * gitに版を書き戻させる。
+ * **原稿は、見せたとおりの文にする**（2026-12-24）。以前は `checkout --ours` で片側の版を丸ごと
+ * 書き戻していた。見せている左右の文には、食い違っていない所の直しが両側とも入っているので、
+ * 丸ごと戻すと、もう1台だけが直した別の行が、見えていたのに消えた。選んだ側の行だけを残した中身を、
+ * 本文の書き戻しと同じ守り（`settleConflictedText`）で書き、git には「決まった」とだけ伝える。
+ * 設定資料のJSONは、行を混ぜると形が壊れうるので、今までどおり片側の版を git に書き戻させる
+ * （見せるのもその版）。
  */
 
 /** 差分エディタへ読み取り専用の本文を出すための仕組み */
@@ -174,13 +194,8 @@ interface ReviewOptions extends ResolveConflictsOptions {
    *   `設定/` に読めない名前のJSONが増え、次の抽出が拾ってしまう
    */
   omit?: ReadonlyArray<"both" | "manual">;
-  /**
-   * 見比べる本文。省略時は本文に残ったマーカーから組む。
-   *
-   * **マーカーが読めないときの逃げ道**である。削除と変更がぶつかった場合など、
-   * 本文にマーカーが出ないまま未解決になることがある
-   */
-  sides?: { ours: string; theirs: string };
+  /** 「いまの原稿のまま確定」を出すか（手で印を消して保存しただけの形から抜ける道） */
+  asIs?: boolean;
   /** 確定したことを個別に知らせない（まとめて知らせる側が使う） */
   quiet?: boolean;
   /** このパソコンの名前。`null`・省略なら「このパソコン」とだけ出す */
@@ -200,7 +215,7 @@ interface ReviewOptions extends ResolveConflictsOptions {
   onClosed?: () => Promise<boolean>;
 }
 
-/** 競合しているファイルを集める */
+/** その作品の、競合の印が残っている話を集める */
 export async function findConflictedFiles(
   work: WorkEntry,
   run?: GitCommandRunner
@@ -231,6 +246,15 @@ export function toRepositoryRelative(
   return path.relative(workFolder, filePath).split(path.sep).join("/");
 }
 
+/**
+ * ［残す文を選ぶ］の入口。**どの形で止まっていても、ここから抜けられるようにする**（設計書5.5.4）。
+ *
+ * 来る形は2つ。(1) git が食い違ったままとしている置き場（作者やほかの道具が git を直に使った、合流の途中で
+ * VS Code が落ちた）。(2) 競合の印ごと記録されてしまった話（git は食い違いと言わない）。
+ *
+ * (1) は**置き場ぜんぶを見る**。書庫では、ボタンが渡す作品と食い違った作品が別のことがあり、作品の中だけを
+ * 見ると「決まっていない話はありません」と答えて、同じ所を回る。
+ */
 export async function resolveWorkConflicts(
   work: WorkEntry,
   options: ResolveConflictsOptions
@@ -238,108 +262,212 @@ export async function resolveWorkConflicts(
   // **この先の記録は、その作品のログファイルへ残す**（0.43.3 と同じ）。
   // 1件ずつの処理は置き場（`ConflictScope`）しか受け取らないので、入口で向ける
   useLogFile(work.folderPath);
-  const files = await findConflictedFiles(work, options.run);
-  if (files.length === 0) {
-    vscode.window.showInformationMessage(
-      `「${work.title}」に未解決の競合はありません。`
-    );
-    return;
-  }
+  const root = await readRepoRoot(work.folderPath, options.run);
+  const place: ConflictScope = { id: work.id, title: work.title, folderPath: root ?? work.folderPath };
+  let settled = root ? await settleRuledFiles(place, options.run) : 0;
 
-  const picked = await showQuickPickKeepingFocus(
-    [
-      ...files.map((file) => ({
-        label: `$(warning) ${path.basename(file.relativePath)}`,
-        description: describeConflict(file.parsed),
-        detail: file.unmerged
-          ? file.relativePath
-          : `${file.relativePath}（マージの途中ではありません。マーカーが本文に残っています）`,
-        file,
-      })),
-      cancelItem(),
-    ],
-    {
-      title: `${work.title} の未解決の競合（${files.length}件）`,
-      placeHolder: "内容を見比べるファイルを選んでください",
+  const machineName = await readMachineName();
+  for (;;) {
+    const files = await collectUndecided(work, place, root !== undefined, options.run);
+    if (files.length === 0) {
+      vscode.window.showInformationMessage(
+        settled > 0
+          ? `残す文がすべて決まりました。「${saveAndSyncLabel()}」を押すと、記録して送ります。`
+          : `「${work.title}」に、どちらの文を残すか決まっていない話はありません。`
+      );
+      return;
     }
-  );
-  if (!picked || !("file" in picked)) return;
 
-  await reviewConflict(work, picked.file, {
-    ...options,
-    machineName: await readMachineName(),
-  });
+    const picked = await showQuickPickKeepingFocus(
+      [
+        ...files.map((one) => ({
+          label: `$(warning) ${path.basename(one.file.relativePath)}`,
+          description:
+            one.file.parsed.hunks.length > 0 || one.file.parsed.malformed
+              ? describeConflict(one.file.parsed)
+              : "印は残っていません（中身を確かめて決めます）",
+          detail: one.file.relativePath,
+          one,
+        })),
+        cancelItem(),
+      ],
+      {
+        title: `どちらの文を残すか決まっていない話（${files.length}件）`,
+        placeHolder: "内容を見比べるファイルを選んでください",
+      }
+    );
+    if (!picked || !("one" in picked)) return;
+
+    const { file, scope } = picked.one;
+    const json = file.relativePath.toLowerCase().endsWith(".json");
+    const outcome = await reviewConflict(scope, file, {
+      ...options,
+      machineName,
+      // JSONを別ファイルへ逃がすと、`設定/` に読めない名前のJSONが増える
+      ...(json ? { omit: ["both"] as const } : {}),
+      // 手で印を消して保存しただけの形（git は食い違ったままとしている）から抜ける道
+      asIs: file.unmerged && file.parsed.hunks.length === 0 && !file.parsed.malformed,
+    });
+    if (outcome !== "resolved") return;
+    settled++;
+  }
 }
 
-/** 1ファイルぶんの見比べと解決 */
+/** 残す文が決まっていない1件と、その道の基点（置き場の根か、作品） */
+interface UndecidedFile {
+  scope: ConflictScope;
+  file: ConflictedFile;
+}
+
+/** 残す文が決まっていないファイル。git が食い違ったままとしているもの（置き場ぜんぶ）が先 */
+async function collectUndecided(
+  work: WorkEntry,
+  place: ConflictScope,
+  inRepository: boolean,
+  run: GitCommandRunner | undefined
+): Promise<UndecidedFile[]> {
+  const unresolved = inRepository ? ((await readUnmergedFiles(place.folderPath, run)) ?? []) : [];
+  const found: UndecidedFile[] = [];
+  for (const relative of unresolved) {
+    found.push({ scope: place, file: await buildConflictedFile(place, relative) });
+  }
+  // 印ごと記録された話。こちらはボタンが渡した作品の中を見る（［保存・同期］の知らせは、その作品を渡す）
+  for (const file of await findConflictedFiles(work, run)) {
+    if (!file.unmerged) found.push({ scope: work, file });
+  }
+  return found;
+}
+
+/**
+ * 合流と同じ決まりで片づくもの（自動で書かれるもの・追記型の記録・設定資料）を先に片づける。
+ * **作者に訊くのは、合流のときに訊くものだけ**にする（設計書5.5.18 の表）。
+ *
+ * 印の残っていない設定資料は、作者が手で直したものかもしれないので、規則で上書きしない（一覧で訊く）。
+ *
+ * @returns 片づけた件数
+ */
+async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = runGit): Promise<number> {
+  const unresolved = (await readUnmergedFiles(place.folderPath, run)) ?? [];
+  if (unresolved.length === 0) return 0;
+  const classified = classifyConflicts(unresolved);
+  const settings: string[] = [];
+  for (const relative of classified.settings) {
+    const file = await buildConflictedFile(place, relative);
+    if (file.parsed.hunks.length > 0) settings.push(relative);
+  }
+  const { settleByRule } = await import("./resolveDivergence.js");
+  const settled = await settleByRule(place.folderPath, { ...classified, settings }, run, {
+    fromStash: await isStashConflict(place.folderPath, run),
+  });
+  if (settled.failed) {
+    logFailure("食い違ったままのファイルを規則で片づけられなかった", { 置き場: place.folderPath, 詳細: settled.failed });
+  }
+  return settled.resolved.length;
+}
+
+/**
+ * 退避した書きかけを戻すときの食い違いか（合流などの途中の印が無い）。
+ *
+ * **git の「ours」がこのパソコンの文なのは、合流のときだけ。** 退避の戻しでは、ours が取り込んだ
+ * GitHub の文、theirs が書きかけになる。取り違えると、「このパソコン」を選んだ作者の直しが捨てられる。
+ */
+async function isStashConflict(folder: string, run: GitCommandRunner | undefined): Promise<boolean> {
+  return (await readOperationInProgress(folder, run)) === undefined;
+}
+
+/** 並べて見せる片側 */
+interface ConflictSide {
+  text: string;
+  /**
+   * 残すと決めたときに置く中身（いまのファイルから、印の行と、選ばなかった側の行を除いたもの）。
+   * 無ければ、git に片側の版を書き戻させる（設定資料のJSON・印の無い食い違い）
+   */
+  bytes?: Uint8Array;
+  /** この側では、ファイルを消している */
+  removed: boolean;
+}
+
+interface PreparedConflict {
+  ours: ConflictSide;
+  theirs: ConflictSide;
+  /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
+  current?: { hash: string; content: TextFileContent };
+}
+
+/**
+ * 1ファイルぶんの見比べと解決。
+ *
+ * **選んでいる間に原稿が書き換わったら、確定せずに並べ直す**（2026-12-24）。印の入った原稿はエディターで
+ * 開けるので、作者がそのまま書き足して保存することがある。並べた時点の文で確定すると、書き足した文が消える。
+ */
 async function reviewConflict(
   work: ConflictScope,
   file: ConflictedFile,
   options: ReviewOptions
 ): Promise<ReviewOutcome> {
-  if (file.parsed.hunks.length === 0 && !options.sides) {
+  let current = file;
+  for (;;) {
+    const outcome = await reviewOnce(work, current, options);
+    if (outcome !== "changed") return outcome;
+    current = { ...(await buildConflictedFile(work, file.relativePath)), unmerged: file.unmerged };
+  }
+}
+
+async function reviewOnce(
+  work: ConflictScope,
+  file: ConflictedFile,
+  options: ReviewOptions
+): Promise<ReviewOutcome | "changed"> {
+  const fileName = path.basename(file.relativePath);
+  const fromStash = file.unmerged && (await isStashConflict(work.folderPath, options.run));
+  const prepared = await prepareSides(work, file, fromStash, options.run);
+  if (!prepared) {
     await vscode.window.showWarningMessage(
-      `${path.basename(file.relativePath)} の競合マーカーを読み取れませんでした。` +
-        "手で編集された可能性があります。ファイルを開いて確認してください。"
+      `${fileName} の印（「<<<<<<<」など）が途中で欠けているため、2台の文を分けられませんでした。` + FIX_BY_HAND_GUIDE
     );
     await openFile(file.absolutePath);
     return "unreadable";
   }
+  const { ours, theirs } = prepared;
 
-  const original = await readTextFile(file.absolutePath);
-  const gitOurs = options.sides
-    ? options.sides.ours
-    : buildResolvedText(original.text, "ours");
-  const gitTheirs = options.sides
-    ? options.sides.theirs
-    : buildResolvedText(original.text, "theirs");
-  /*
-    **git の「ours」がこのパソコンの文なのは、合流のときだけ**（2026-12-23）。［保存・同期］の取り込みで
-    退避した書きかけを戻すときに食い違うと、ours は取り込んだ GitHub の文、theirs が書きかけになる。
-    取り違えると、「このパソコン」を選んだ作者の直しが捨てられる。ここから先の ours・theirs は、
-    画面の言葉（このパソコン・もう1台）で持ち、git へ書き戻すところ（`applyChoice`）だけで戻す
-  */
-  const fromStash =
-    file.unmerged === true &&
-    (await readOperationInProgress(work.folderPath, options.run)) === undefined;
-  const ours = fromStash ? gitTheirs : gitOurs;
-  const theirs = fromStash ? gitOurs : gitTheirs;
-  const fileName = path.basename(file.relativePath);
   // **左右は「このパソコン」と「もう1台」で呼ぶ**（作者の裁定、2026-10-11）。
   // それまでは git の印（`origin/main:本文/第9話.txt`）がそのまま見出しに出ており、
-  // 作者には何のことか読めなかった
-  const here = options.machineName
-    ? `このパソコン（${options.machineName}）`
-    : "このパソコン";
+  // 作者には何のことか読めなかった。印ごと記録された話だけは、どちらのパソコンの文かを言えない
+  const names = sideNames(file.parsed, file.unmerged);
+  const here =
+    names.ofMachines && options.machineName ? `このパソコン（${options.machineName}）` : names.left;
 
   // **誰の版かを出す**（設計書5.5.4）。
   // 「別環境の版」とだけ出すと、編集部の直しが自分の書き忘れに見える。
   // 見分けが付かないまま捨てさせない。
   //
   // 取れなくても止めない。名前が無いだけで、比較そのものはできる
-  const theirsAuthor = await lastAuthorOf(
-    work.folderPath,
-    file.relativePath,
-    fromStash ? "HEAD" : "MERGE_HEAD"
-  ).catch(() => undefined);
+  const theirsAuthor = names.ofMachines
+    ? await lastAuthorOf(
+        work.folderPath,
+        file.relativePath,
+        fromStash ? "HEAD" : "MERGE_HEAD"
+      ).catch(() => undefined)
+    : undefined;
   // 退避してあった書きかけは、まだ誰の記録にもなっていない
-  const oursAuthor = fromStash
-    ? undefined
-    : await lastAuthorOf(work.folderPath, file.relativePath, "HEAD").catch(() => undefined);
+  const oursAuthor =
+    !names.ofMachines || fromStash
+      ? undefined
+      : await lastAuthorOf(work.folderPath, file.relativePath, "HEAD").catch(() => undefined);
   // 両方を並べて見せる。左がこのパソコン、右がもう1台
   const key = `${work.id}-${Date.now()}`;
-  const leftUri = options.provider.register(key, here, ours);
-  const rightUri = options.provider.register(key, "もう1台", theirs);
+  const leftUri = options.provider.register(key, here, ours.text);
+  const rightUri = options.provider.register(key, names.right, theirs.text);
   await vscode.commands.executeCommand(
     "vscode.diff",
     leftUri,
     rightUri,
-    `${fileName}：このパソコン ↔ もう1台`,
+    `${fileName}：${names.left} ↔ ${names.right}`,
     { preview: true }
   );
 
-  const oursCount = countChars(ours).net;
-  const theirsCount = countChars(theirs).net;
+  const oursCount = countChars(ours.text).net;
+  const theirsCount = countChars(theirs.text).net;
   // 別ファイルの名前は一覧には出さない（幅に収まらず文が切れた。作者の裁定
   // 2026-10-11）。書いたあとの知らせと、そろえたあとの知らせで出す
   const sideName = sideFileName(
@@ -350,36 +478,61 @@ async function reviewConflict(
 
   // **選択肢の意味は変えない**（設計書5.5.4）。出す・出さないだけを場面で選ぶ
   const omitted = new Set(options.omit ?? []);
+  // 片方で消した話は、別のファイルへ残す文が無い。読めない字のある版（git が文字に直せない）も写さない
+  if (ours.removed || theirs.removed || (!theirs.bytes && theirs.text.includes(REPLACEMENT_CHARACTER))) {
+    omitted.add("both");
+  }
+  const kept = (side: "left" | "right"): string => {
+    if (!names.ofMachines) return "原稿は選んだ文になります。もう一方の文は、履歴と控えに残ります。";
+    const [mine, other] = side === "left" ? ["このパソコン", "もう1台"] : ["もう1台", "このパソコン"];
+    // detail は全角40字ほどに収める。画面の幅を超えると途中で切れる
+    // （2026-10-11、ノートPCで「別の機械 の直しを採り…」と切れていた）
+    return `食い違った所は${mine}の文になり、${other}の文は原稿に残りません。`;
+  };
+  const removedNote = (name: string): string => `${name}では、この話を消しています`;
   const items: Array<vscode.QuickPickItem & { action: ConflictAction }> = [
     {
-      label: "$(arrow-left) 左の文を残す（このパソコン）",
-      description:
-        `${formatCount(oursCount)}字` +
-        (oursAuthor ? `／最後に触ったのは ${oursAuthor}` : ""),
-      // detail は全角40字ほどに収める。画面の幅を超えると途中で切れる
-      // （2026-10-11、ノートPCで「別の機械 の直しを採り…」と切れていた）
-      detail: "原稿はこのパソコンの文になります。もう1台の文は原稿に残りません。",
+      label: `$(arrow-left) 左の文を残す（${names.left}）`,
+      description: ours.removed
+        ? removedNote(names.left)
+        : `${formatCount(oursCount)}字` +
+          (oursAuthor ? `／最後に触ったのは ${oursAuthor}` : ""),
+      detail: ours.removed ? "選ぶと、この話は原稿から消えます。もう1台の文は履歴に残ります。" : kept("left"),
       action: "ours",
     },
     {
-      label: "$(arrow-right) 右の文を残す（もう1台）",
+      label: `$(arrow-right) 右の文を残す（${names.right}）`,
       // 編集部と書くときは、右が編集部の直しのことがある。誰の直しかを添える。
       // detail に置くと幅を超えて切れたので、短い形で説明の側へ寄せる
       // （「最後に触ったのは X」と「X の直しを採ります」は同じ人を指すので1つにする）
-      description:
-        `${formatCount(theirsCount)}字` +
-        (theirsAuthor ? `／${theirsAuthor} の直しを採ります` : ""),
-      detail: "原稿はもう1台の文になります。このパソコンの文は原稿に残りません。",
+      description: theirs.removed
+        ? removedNote(names.right)
+        : `${formatCount(theirsCount)}字` +
+          (theirsAuthor ? `／${theirsAuthor} の直しを採ります` : ""),
+      detail: theirs.removed
+        ? "選ぶと、この話は原稿から消えます。このパソコンの文は控えに残ります。"
+        : kept("right"),
       action: "theirs",
     },
   ];
+  if (options.asIs && prepared.current) {
+    // 手で印を消して保存した形。**書いた文をそのまま残す**のがいちばん多い答えなので、先頭に置く
+    items.unshift({
+      label: file.relativePath.toLowerCase().endsWith(".json")
+        ? "$(check) いまの中身のまま確定"
+        : "$(check) いまの原稿のまま確定",
+      description: `${formatCount(countChars(prepared.current.content.text).net)}字`,
+      detail: "自分で直して保存した文を、そのまま残します。",
+      action: "asIs",
+    });
+  }
   if (!omitted.has("both")) {
     items.push({
       label: "$(files) 両方とも残す",
       // 別ファイルの名前は出さない（長く、detail が切れる）。名前は書いたあとの知らせで出す
       description: "原稿は左の文、右の文は別のファイルへ（迷ったらこれ）",
       detail:
-        "もう1台の文は同じフォルダーの別のファイルへ残します。" +
+        `${names.ofMachines ? "もう1台の文" : "右の文"}は同じフォルダーの別のファイルへ残します。` +
         "あとで読み比べて直せます。",
       action: "both",
     });
@@ -388,7 +541,7 @@ async function reviewConflict(
     items.push({
       label: "$(edit) 自分で直す",
       description: "ファイルを開く",
-      detail: "マーカーを見ながら手で編集します。",
+      detail: "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。",
       action: "manual",
     });
   }
@@ -400,7 +553,7 @@ async function reviewConflict(
     for (;;) {
       const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
         title: `${fileName}：どちらの文を残しますか`,
-        placeHolder: describeChoicePlaceholder(file.parsed),
+        placeHolder: describeChoicePlaceholder(file.parsed, names),
         ignoreFocusOut: true,
       });
       if (picked && "action" in picked) return picked;
@@ -413,33 +566,133 @@ async function reviewConflict(
 
   if (choice.action === "manual") {
     await openFile(file.absolutePath);
+    void vscode.window.showInformationMessage(
+      FIX_BY_HAND_GUIDE +
+        (file.unmerged
+          ? "保存したら、もう一度「残す文を選ぶ」で「いまの原稿のまま確定」を選びます。"
+          : `保存したら、「${saveAndSyncLabel()}」を押すと送れます。`)
+    );
     return "manual";
   }
 
+  const moved = await changedSinceShown(file, prepared);
+  if (moved) {
+    // 合流の途中でやめると、置き場は合わせる前へ戻る。選んでいる間に書いた文は、控えへ写しておく
+    if (moved === "rewritten" && file.unmerged) await keepRecoveryCopy(file.absolutePath);
+    const again = await vscode.window.showWarningMessage(
+      moved === "rewritten"
+        ? `選んでいる間に、${fileName} が書き換わりました。いまの文で並べ直します。`
+        : `${fileName} に、まだ保存していない書き換えがあります。保存してから、選び直してください。`,
+      { modal: true, detail: "原稿は、まだ何も変えていません。" },
+      PICK_AGAIN
+    );
+    return again === PICK_AGAIN ? "changed" : "cancelled";
+  }
+
   const applied = await applyChoice(work, file, choice.action, {
-    ours,
-    theirs,
+    prepared,
     sideName,
-    here,
+    keptName: choice.action === "theirs" ? names.right : here,
+    otherName: names.ofMachines ? "もう1台の文" : "右の文",
     fromStash,
-    original,
     options,
   });
   return applied ? "resolved" : "failed";
 }
 
-type ConflictAction = "ours" | "theirs" | "both" | "manual";
+type ConflictAction = "ours" | "theirs" | "both" | "manual" | "asIs";
+
+/** 文字に直せなかったバイトの代わりに入る字（U+FFFD）。コードで作る（スキル shell-safety） */
+const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
+
+/**
+ * 並べて見せる左右の文を組む。印が欠けていて分けられなければ undefined。
+ *
+ * - 本文に印が残っている → いまのファイルから、片側の行だけを残した中身（見せた文＝残る文）
+ * - 設定資料のJSON・印の無い食い違い（片方で消した話、手で印を消した話）→ git が持つ版
+ */
+async function prepareSides(
+  work: ConflictScope,
+  file: ConflictedFile,
+  fromStash: boolean,
+  run: GitCommandRunner | undefined
+): Promise<PreparedConflict | undefined> {
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = await vscode.workspace.fs.readFile(path.toUri(file.absolutePath));
+  } catch {
+    // 無いのは、片方で消した話など。git が持つ版で見比べる
+  }
+  const current = bytes ? { hash: sha256Bytes(bytes), content: decodeBytes(bytes) } : undefined;
+  const swap = (git: { ours: ConflictSide; theirs: ConflictSide }): PreparedConflict => ({
+    // ここから先の ours・theirs は、画面の言葉（左・右）で持つ
+    ours: fromStash ? git.theirs : git.ours,
+    theirs: fromStash ? git.ours : git.theirs,
+    ...(current ? { current } : {}),
+  });
+  const stages = file.unmerged
+    ? {
+        ours: await showStage(work.folderPath, file.relativePath, 2, run),
+        theirs: await showStage(work.folderPath, file.relativePath, 3, run),
+      }
+    : undefined;
+
+  if (bytes && file.parsed.hunks.length > 0 && !file.relativePath.toLowerCase().endsWith(".json")) {
+    const source = bytes;
+    const side = (which: "ours" | "theirs"): ConflictSide | undefined => {
+      const version = stages?.[which];
+      const kept = keepConflictSide(source, which, version !== undefined && version !== "" && !version.endsWith("\n"));
+      return kept ? { text: decodeBytes(kept).text, bytes: kept, removed: false } : undefined;
+    };
+    const ours = side("ours");
+    const theirs = side("theirs");
+    if (ours && theirs) return swap({ ours, theirs });
+  }
+  // 印ごと記録された話は、git に片側の版が無い
+  if (!stages || (stages.ours === undefined && stages.theirs === undefined)) return undefined;
+  const whole = (text: string | undefined): ConflictSide => ({ text: text ?? "", removed: text === undefined });
+  return swap({ ours: whole(stages.ours), theirs: whole(stages.theirs) });
+}
+
+/** 並べて見せてから、ファイルが変わったか。変わっていなければ undefined */
+async function changedSinceShown(
+  file: ConflictedFile,
+  prepared: PreparedConflict
+): Promise<"rewritten" | "unsaved" | undefined> {
+  if (hasUnsavedChanges(file.absolutePath)) return "unsaved";
+  let now: string | undefined;
+  try {
+    now = sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(file.absolutePath)));
+  } catch {
+    // 無い。並べた時点でも無かったなら変わっていない
+  }
+  return now === prepared.current?.hash ? undefined : "rewritten";
+}
+
+/** いまのファイルを、原稿の控えへ写す（`.novelai-recovery`。5世代）。写せなくても止めない */
+async function keepRecoveryCopy(filePath: string): Promise<void> {
+  try {
+    const bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
+    await atomicWriteFile(await createManagedRecoveryPath(filePath), bytes, { mode: "create" });
+    await pruneManagedRecoveries(filePath);
+  } catch (error) {
+    logFailure("残す文を選ぶ前の控えを写せなかった", {
+      ファイル: path.basename(filePath),
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+  }
+}
 
 interface ApplyContext {
-  ours: string;
-  theirs: string;
+  prepared: PreparedConflict;
   /** 「両方とも残す」で作る別ファイルの名前（一覧を出す前に1回だけ決めたもの） */
   sideName: string;
-  /** 「このパソコン（名前）」 */
-  here: string;
+  /** 原稿に残した側の呼び名（済んだ知らせに出す） */
+  keptName: string;
+  /** 別のファイルへ残す側の呼び名 */
+  otherName: string;
   /** 退避した書きかけを戻すときの食い違いか（git の側が、画面の言葉と逆になる） */
   fromStash: boolean;
-  original: Awaited<ReturnType<typeof readTextFile>>;
   options: ReviewOptions;
 }
 
@@ -464,36 +717,18 @@ async function namesInFolder(directory: string): Promise<Set<string>> {
 async function applyChoice(
   work: ConflictScope,
   file: ConflictedFile,
-  action: "ours" | "theirs" | "both",
+  action: "ours" | "theirs" | "both" | "asIs",
   context: ApplyContext
 ): Promise<boolean> {
   // 「両方を残す」は、捨てる側を先に別ファイルへ逃がしてから確定する。
   // 逆にすると、書き出しに失敗したときに版が失われる
   if (action === "both") {
-    const saved = await writeSideFile(work, file, context);
+    const saved = await writeSideFile(file, context);
     if (!saved) return false;
   }
 
-  const side = action === "theirs" ? "theirs" : "ours";
-
-  if (!file.unmerged) {
-    // マージの途中ではないので、gitに版を書き戻させることができない。
-    // この拡張機能は既存の原稿を上書きしないため、ここでは確定できない
-    await vscode.window.showWarningMessage(
-      `${path.basename(file.relativePath)} はマージの途中ではないため、` +
-        "こちらからは書き換えません（競合マーカーが本文に残ったままの状態です）。" +
-        "ファイルを開いて、選んだ版になるよう手で直してください。"
-    );
-    await openFile(file.absolutePath);
-    return false;
-  }
-
-  const result = await checkoutSide(
-    work.folderPath,
-    file.relativePath,
-    context.fromStash ? (side === "ours" ? "theirs" : "ours") : side,
-    context.options.run
-  );
+  const result = await settle(work, file, action === "both" ? "ours" : action, context);
+  const fileName = path.basename(file.relativePath);
   if (!result.ok) {
     logFailure("競合の解決に失敗", {
       作品: work.title,
@@ -504,7 +739,7 @@ async function applyChoice(
     // 待つと作者が閉じるまで自動の送り直しが控え続ける
     whenNoticePicked(
       vscode.window.showErrorMessage(
-        `${path.basename(file.relativePath)} の解決に失敗しました。`,
+        `${fileName} の残す文を決められませんでした。${result.shown ?? "2台の文は、まだどちらも残っています。"}`,
         "ログを表示",
         "閉じる"
       ),
@@ -520,11 +755,55 @@ async function applyChoice(
   // （合流では最後に「設定資料 m件・本文 k件」と1回で出す。設計書5.5.18）
   if (!context.options.quiet) {
     vscode.window.showInformationMessage(
-      `${path.basename(file.relativePath)} を` +
-        `${side === "ours" ? context.here : "もう1台"}の文で確定しました。`
+      action === "asIs"
+        ? `${fileName} を、いまの中身のまま確定しました。`
+        : file.unmerged
+          ? `${fileName} を${context.keptName}の文で確定しました。`
+          : `${fileName} の印を消して、「${context.keptName}」を残しました。`
     );
   }
   return true;
+}
+
+/** 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ */
+async function settle(
+  work: ConflictScope,
+  file: ConflictedFile,
+  side: "ours" | "theirs" | "asIs",
+  context: ApplyContext
+): Promise<{ ok: boolean; detail?: string; shown?: string }> {
+  const run = context.options.run;
+  if (side === "asIs") return settleAsIs(work.folderPath, file.relativePath, run);
+
+  const chosen = context.prepared[side];
+  if (chosen.removed) {
+    await keepUnrecordedText(file, context);
+    return settleAsRemoved(work.folderPath, file.relativePath, run);
+  }
+  if (!chosen.bytes || !context.prepared.current) {
+    const gitSide = context.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
+    await keepUnrecordedText(file, context);
+    return checkoutSide(work.folderPath, file.relativePath, gitSide, run);
+  }
+
+  if (!file.unmerged) {
+    // 印ごと記録された話を直すのは、ふつうの本文の書き換え。編集者が校閲中の話には書かない。
+    // （git の合流の途中では見ない——git が書き戻すのと同じで、止めると同期そのものが進まない）
+    const refusal = await bodyWriteRefusal(file.absolutePath);
+    if (refusal) return { ok: false, detail: refusal, shown: refusal };
+  }
+  const written = await settleConflictedText(file.absolutePath, chosen.bytes, context.prepared.current.hash);
+  if (!written.ok) return { ok: false, detail: `${written.reason} ${written.detail ?? ""}`.trim() };
+  // 印ごと記録された話は、git では食い違っていない。記録は「保存・同期」に任せる
+  return file.unmerged ? settleAsIs(work.folderPath, file.relativePath, run) : { ok: true };
+}
+
+/**
+ * git に中身を置き換えさせる前に、いまのファイルを控えへ写す。手で git を使って止まった置き場では、
+ * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあるので写さない
+ */
+async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<void> {
+  if (!context.options.quiet) await keepRecoveryCopy(file.absolutePath);
 }
 
 /**
@@ -534,7 +813,6 @@ async function applyChoice(
  * 前回の競合で作ったファイルを黙って潰すと、そこにしか無い原稿が消える。
  */
 async function writeSideFile(
-  work: ConflictScope,
   file: ConflictedFile,
   context: ApplyContext
 ): Promise<boolean> {
@@ -542,10 +820,11 @@ async function writeSideFile(
   const name = context.sideName;
   const target = path.join(directory, name);
 
-  const bytes = encodeForNewFile(context.theirs, context.original);
+  const { theirs, current } = context.prepared;
+  const bytes = theirs.bytes ?? (current ? encodeForNewFile(theirs.text, current.content) : undefined);
   if (!bytes) {
     await vscode.window.showErrorMessage(
-      `${name} を元の文字コード（${context.original.encoding}）で書き出せませんでした。` +
+      `${name} を元の文字コード${current ? `（${current.content.encoding}）` : ""}で書き出せませんでした。` +
         "表せない文字が含まれています。手で解決してください。"
     );
     return false;
@@ -568,7 +847,7 @@ async function writeSideFile(
   context.options.sideFiles?.push(
     `${slash >= 0 ? file.relativePath.slice(0, slash + 1) : ""}${name}`
   );
-  vscode.window.showInformationMessage(`もう1台の文を「${name}」へ残しました。`);
+  vscode.window.showInformationMessage(`${context.otherName}を「${name}」へ残しました。`);
   return true;
 }
 
@@ -711,7 +990,7 @@ export async function walkConflicts(
   }
 
   for (const [index, relative] of toReview.entries()) {
-    const file = await buildConflictedFile(scope, relative, options.run);
+    const file = await buildConflictedFile(scope, relative);
     const outcome = await reviewConflict(scope, file, {
       run: options.run,
       provider,
@@ -719,7 +998,6 @@ export async function walkConflicts(
       omit: relative.toLowerCase().endsWith(".json")
         ? ["both", "manual"]
         : ["manual"],
-      sides: file.sides,
       quiet: true,
       machineName,
       sideFiles,
@@ -890,30 +1168,14 @@ function groupByWork(files: readonly string[]): WorkConflictCount[] {
 /** 未解決の1件を、見比べられる形に組む */
 async function buildConflictedFile(
   scope: ConflictScope,
-  relativePath: string,
-  run: GitCommandRunner | undefined
-): Promise<ConflictedFile & { sides?: { ours: string; theirs: string } }> {
+  relativePath: string
+): Promise<ConflictedFile> {
   const absolutePath = path.join(scope.folderPath, relativePath);
   let text = "";
   try {
     text = (await readTextFile(absolutePath)).text;
   } catch {
-    // 読めなくても止めない。索引から版を取れば見比べはできる
+    // 読めなくても止めない（片方で消した話など）。索引から版を取れば見比べはできる
   }
-  const parsed = parseConflicts(text);
-  if (parsed.hunks.length > 0) {
-    return { relativePath, absolutePath, parsed, unmerged: true };
-  }
-
-  // **マーカーが出ない未解決もある**（削除と変更がぶつかった場合など）。
-  // そのときは索引の版（2＝この環境／3＝別環境）をそのまま並べる
-  const ours = (await showStage(scope.folderPath, relativePath, 2, run)) ?? "";
-  const theirs = (await showStage(scope.folderPath, relativePath, 3, run)) ?? "";
-  return {
-    relativePath,
-    absolutePath,
-    parsed,
-    unmerged: true,
-    sides: { ours, theirs },
-  };
+  return { relativePath, absolutePath, parsed: parseConflicts(text), unmerged: true };
 }

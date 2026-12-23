@@ -141,6 +141,95 @@ export function resolveConflicts(text: string, choice: ConflictChoice): string {
   return result.join("\n");
 }
 
+/**
+ * 競合マーカーの入ったファイルから、選んだ側の文だけを残したバイト列を作る（`resolveConflicts` のバイト版）。
+ *
+ * **残す行は、元のバイトのまま置く。** マーカーの行と、選ばなかった側の行を取り除くだけなので、
+ * 文字コード・改行・BOM を変えない。2台で文字コードの違う原稿がぶつかっても、選んだ側の字は化けない。
+ * 印はどの文字コードでも同じ並びなので、文字に直さずに見分けられる（Shift_JIS でも、行の頭に
+ * 2バイト目は来ない）。
+ *
+ * マーカーが1つも読めない・閉じていないときは undefined（想像で補わない）。
+ *
+ * @param endsWithoutNewline 選んだ側の版が、もともと末尾に改行を持たないか。git は末尾の文がぶつかると
+ *   印を置くために改行を足すので、足した分を戻す
+ */
+export function keepConflictSide(
+  bytes: Uint8Array,
+  choice: ConflictChoice,
+  endsWithoutNewline = false
+): Uint8Array | undefined {
+  const lines = splitLines(bytes);
+  const kept: Uint8Array[] = [];
+  let hunks = 0;
+  /** 最後のマーカーのあとに、まだ何も置いていないか（＝ぶつかった所が末尾か） */
+  let atEnd = false;
+  let section: "outside" | "ours" | "base" | "theirs" = "outside";
+  for (const line of lines) {
+    const mark = section === "outside" ? markOf(line, "<") : markOf(line, "<|=>");
+    if (section === "outside") {
+      if (mark === "<") section = "ours";
+      else {
+        kept.push(line);
+        atEnd = false;
+      }
+      continue;
+    }
+    if (mark === "<") return undefined;
+    if (mark === "|") section = "base";
+    else if (mark === "=") section = "theirs";
+    else if (mark === ">") {
+      section = "outside";
+      hunks++;
+      atEnd = true;
+    } else if (section === choice) kept.push(line);
+  }
+  if (section !== "outside" || hunks === 0) return undefined;
+
+  const joined = concatBytes(kept);
+  if (!atEnd || !endsWithoutNewline || joined.at(-1) !== LF) return joined;
+  return joined.slice(0, joined.at(-2) === CR ? -2 : -1);
+}
+
+const LF = 0x0a;
+const CR = 0x0d;
+
+/** 改行（LF）ごとに分ける。改行も含めて返す */
+function splitLines(bytes: Uint8Array): Uint8Array[] {
+  const lines: Uint8Array[] = [];
+  let from = 0;
+  while (from < bytes.length) {
+    const at = bytes.indexOf(LF, from);
+    const to = at < 0 ? bytes.length : at + 1;
+    lines.push(bytes.subarray(from, to));
+    from = to;
+  }
+  return lines;
+}
+
+/** その行がマーカーなら、その記号。`among` に無い記号は見ない（`parseConflicts` の読み方と同じ） */
+function markOf(line: Uint8Array, among: string): string | undefined {
+  const symbol = String.fromCharCode(line[0] ?? 0);
+  if (!among.includes(symbol) || line.length < 7) return undefined;
+  for (let index = 1; index < 7; index++) if (line[index] !== line[0]) return undefined;
+  // 7つちょうどで、後ろは空白か行末（8つ並んだ飾りの線と取り違えない）
+  const next = line[7];
+  if (next !== undefined && next !== 0x20 && next !== 0x09 && next !== CR && next !== LF) return undefined;
+  if (symbol !== "=") return symbol;
+  // 「=======」の行は、後ろに字があれば本文（`SEPARATOR` と同じ）
+  return line.subarray(7).every((one) => one === 0x20 || one === 0x09 || one === CR || one === LF) ? symbol : undefined;
+}
+
+function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
+  const joined = new Uint8Array(parts.reduce((sum, part) => sum + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    joined.set(part, at);
+    at += part.length;
+  }
+  return joined;
+}
+
 /** そのhunkを閉じている `>>>>>>>` の行番号 */
 function endLineOf(lines: string[], startLine: number): number {
   for (let line = startLine + 1; line < lines.length; line++) {
@@ -259,6 +348,30 @@ export function listFileNames(files: readonly string[]): string {
   return names.join("、") + (files.length > 3 ? `、ほか${files.length - 3}件` : "");
 }
 
+/**
+ * 左右の文の呼び名。
+ *
+ * - `machines`：git がいま食い違ったままとしている（合流の途中など）。左がこのパソコン、右がもう1台
+ * - それ以外：**競合の印ごと記録されてしまった話**。印の札からは、どちらのパソコンの文かを言えない
+ *   ——作ったパソコンと、受け取ったパソコンで「このパソコン」が入れ替わる。言えるのは事実だけにする
+ */
+export function sideNames(
+  parsed: ConflictParseResult,
+  machines: boolean
+): { left: string; right: string; ofMachines: boolean } {
+  if (machines) return { left: "このパソコン", right: "もう1台", ofMachines: true };
+  const first = parsed.hunks[0];
+  // git が、退避した書きかけを戻すときに書く札（2026-12-24 までのこの製品の取り込みで入った印）
+  return /^Updated upstream/.test(first?.oursLabel ?? "") && /^Stashed changes/.test(first?.theirsLabel ?? "")
+    ? { left: "前に取り込んだ文", right: "書きかけだった文", ofMachines: false }
+    : { left: "上に書いてある文", right: "下に書いてある文", ofMachines: false };
+}
+
+/** 手で直すときの案内。**消す行を、そのままの字で言う** */
+export const FIX_BY_HAND_GUIDE =
+  "この話には、2台の文が両方入ったままです。" +
+  "要らない方の文と、「<<<<<<<」「=======」「>>>>>>>」の行を消して保存してください。";
+
 /** 競合の規模を1文で伝える */
 export function describeConflict(parsed: ConflictParseResult): string {
   if (parsed.hunks.length === 0) {
@@ -284,8 +397,13 @@ export function describeConflict(parsed: ConflictParseResult): string {
  * 1か所だけの違いか、話の大半が違うのかで、選び方の慎重さが変わるため。
  * 印を読めなかったとき（索引の版を並べたとき）は数を出さない。
  */
-export function describeChoicePlaceholder(parsed: ConflictParseResult): string {
-  const head = "左がこのパソコン、右がもう1台の文です";
+export function describeChoicePlaceholder(
+  parsed: ConflictParseResult,
+  names: { left: string; right: string; ofMachines: boolean } = sideNames(parsed, true)
+): string {
+  const head = names.ofMachines
+    ? "左がこのパソコン、右がもう1台の文です"
+    : `左が${names.left}、右が${names.right}です`;
   if (parsed.hunks.length === 0) return head;
   const lines = parsed.hunks.reduce(
     (total, hunk) => total + Math.max(hunk.ours.length, hunk.theirs.length),

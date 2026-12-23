@@ -14,6 +14,7 @@ import {
   OTHER_EPISODE,
   PLACE_SHAPES,
   character,
+  config,
   episode,
   twoMachinesTemplate,
   useRealFilesAndScreen,
@@ -159,19 +160,19 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
   test("設定資料と作品の設定（config.json）が両方で変わっていても、1回で送れる", async () => {
     two.sendFromThere({
       [CHARACTER]: character({ summary: "もう1台の紹介", updatedAt: "2026-12-03T00:00:00.000Z" }),
-      [CONFIG]: '{"registeredAt":"there"}\n',
+      [CONFIG]: config("もう1台"),
     });
     two.here.write(
       CHARACTER,
       character({ summary: "もとの紹介", authorNotes: "手元で書いた覚え書き", updatedAt: "2026-12-02T00:00:00.000Z" })
     );
-    two.here.write(CONFIG, '{"registeredAt":"here"}\n');
+    two.here.write(CONFIG, config("手元"));
     await sync();
 
     expect(screen.quickPicks).toEqual([]);
     const sent = JSON.parse(two.remoteText(CHARACTER)) as { summary: string; authorNotes: string };
     expect(sent).toMatchObject({ summary: "もう1台の紹介", authorNotes: "手元で書いた覚え書き" });
-    expect(two.remoteText(CONFIG)).toBe('{"registeredAt":"here"}\n');
+    expect(two.remoteText(CONFIG)).toBe(config("手元"));
     expectClean();
   });
 
@@ -260,6 +261,47 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.here.read(EPISODE)).toBe(episode(HERE));
     expect(two.remoteText(EPISODE)).toBe(episode(HERE));
     expectClean();
+  });
+
+  test("もう1台が消した話を手元で直していて、消すほうを選んだら、1回で送れて、手元の文は履歴に残る", async () => {
+    two.sendFromThere({ [EPISODE]: undefined });
+    two.here.write(EPISODE, episode(HERE));
+    screen.picks.push("右の文を残す");
+    await sync();
+
+    expect(two.here.exists(EPISODE)).toBe(false);
+    expect(() => two.remoteText(EPISODE)).toThrow();
+    expect(history()).toContain(HERE);
+    expectClean();
+  });
+
+  test("途中でやめたのに元の形へ戻せなかったら、「元のまま」と言わない", async () => {
+    two.sendFromThere({ [EPISODE]: episode(THERE) });
+    two.here.write(EPISODE, episode(HERE));
+    screen.picks.push(undefined);
+    screen.answers.push("そろえるのをやめる");
+    await sync(async (args, cwd, timeout, options) =>
+      args[0] === "merge" && args[1] === "--abort"
+        ? { code: 128, stdout: "", stderr: "fatal: Could not reset index file to revision" }
+        : runGit(args, cwd, timeout, options)
+    );
+    expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
+    expect(screen.text()).toContain("合わせる前に記録してあるので失われていません。");
+    expect(screen.text()).not.toMatch(/元のまま|元に戻しました|fatal/);
+    expect(history()).toContain(HERE);
+  });
+
+  test("合わせる git が時間切れで切れたら、戻しにも送信にも行かずに止める", async () => {
+    two.sendFromThere({ [EPISODE]: episode(THERE) });
+    two.here.write(EPISODE, episode(HERE));
+    const calls: string[] = [];
+    await sync(async (args, cwd, timeout, options) => {
+      calls.push(args.join(" "));
+      return args.includes("--no-commit") ? { code: -1, stdout: "", stderr: "" } : runGit(args, cwd, timeout, options);
+    });
+    expect(calls.filter((line) => line.startsWith("push") || line.includes("--abort"))).toEqual([]);
+    expect(screen.text()).toContain("もう1台の直しを合わせる途中で止まりました。GitHub へは送っていません。");
+    expect(two.here.read(EPISODE)).toBe(episode(HERE));
   });
 
   test("ステージ済みの変更（VS Code の画面で足したもの）があっても、別の話ならそのまま記録して送る", async () => {

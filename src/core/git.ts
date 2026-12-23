@@ -1128,6 +1128,26 @@ export async function checkoutSide(
   return { ok: true };
 }
 
+/** いまの中身のまま「決まった」と git に伝える（食い違ったままのファイルを片づける） */
+export async function settleAsIs(
+  cwd: string,
+  relativePath: string,
+  run: GitCommandRunner = runGit
+): Promise<{ ok: boolean; detail?: string }> {
+  const added = await run(["add", "--", relativePath], cwd, LOCAL_TIMEOUT_MS);
+  return added.code === 0 ? { ok: true } : { ok: false, detail: describeFailure(added) };
+}
+
+/** 「消した」ほうを残すと決めた。食い違ったままのファイルを、置き場から外す */
+export async function settleAsRemoved(
+  cwd: string,
+  relativePath: string,
+  run: GitCommandRunner = runGit
+): Promise<{ ok: boolean; detail?: string }> {
+  const removed = await run(["rm", "-q", "--", relativePath], cwd, LOCAL_TIMEOUT_MS);
+  return removed.code === 0 ? { ok: true } : { ok: false, detail: describeFailure(removed) };
+}
+
 /**
  * 選んだ側で確定できたかどうかだけを返す。
  *

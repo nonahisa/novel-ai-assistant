@@ -342,5 +342,29 @@ describe.runIf(process.platform === "win32").each(PLACE_SHAPES)(
       expect(two.remoteText(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
       expect(two.remoteText(EPISODE)).toBe(episode(THERE));
     });
+
+    test("もう1台の直しの一部だけが入って止まっても、文は失われず、そのことを言う。放して押し直せば届く", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), "本文/第3話.txt": "もう1台が書いた新しい話。\n" });
+      two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+      const release = await hold(EPISODE);
+      try {
+        await sync();
+        expect(two.here.read(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
+        expect(screen.text()).toContain("最後まで通りませんでした");
+        // git の英語の文は画面に出さない
+        expect(screen.text()).not.toMatch(/error:|unlink|fatal/);
+      } finally {
+        await release();
+      }
+      await sync();
+      for (const [file, body] of [
+        [EPISODE, episode(THERE)],
+        [OTHER_EPISODE, "手元で直した別の話。\n"],
+        ["本文/第3話.txt", "もう1台が書いた新しい話。\n"],
+      ]) {
+        expect(two.here.read(file)).toBe(body);
+        expect(two.remoteText(file)).toBe(body);
+      }
+    });
   }
 );
