@@ -39,30 +39,44 @@ export function recoveryPathFor(target: string): string {
  * 同じファイルの控えを、新しい5件だけ残す（製品の `pruneManagedRecoveries` と同じ決まり）。
  * **整理に失敗しても、済んだ書き込みを失敗にしない。**
  */
-export function pruneRecoveries(target: string): void {
-  const directory = nodePath.join(nodePath.dirname(target), RECOVERY_DIRECTORY);
-  const pattern = new RegExp(
-    `^${recoveryKeyOf(target)}-\\d{13}-\\d{8}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bak$`,
-    "i"
-  );
-  let names: string[];
-  try {
-    names = fs
-      .readdirSync(directory, { withFileTypes: true })
-      .filter((entry) => entry.isFile() && pattern.test(entry.name))
-      .map((entry) => entry.name);
-  } catch {
-    return;
-  }
-  const obsolete = names
-    .sort((left, right) => right.localeCompare(left))
-    .slice(GENERATIONS_PER_FILE);
+export function pruneRecoveries(target: string, /** いま使った控え。時計が戻っていても消さない */ keep?: string): void {
+  const directory = recoveryDirectoryOf(target);
+  const obsolete = recoveryNames(target)
+    .filter((name) => keep === undefined || name !== nodePath.basename(keep))
+    .slice(keep === undefined ? GENERATIONS_PER_FILE : GENERATIONS_PER_FILE - 1);
   for (const name of obsolete) {
     try {
       fs.unlinkSync(nodePath.join(directory, name));
     } catch {
       // 整理の失敗で、完了済みの保存を失敗扱いにしない
     }
+  }
+}
+
+/** いちばん新しい控え。無ければ undefined */
+export function latestRecovery(target: string): string | undefined {
+  const [name] = recoveryNames(target);
+  return name === undefined ? undefined : nodePath.join(recoveryDirectoryOf(target), name);
+}
+
+function recoveryDirectoryOf(target: string): string {
+  return nodePath.join(nodePath.dirname(target), RECOVERY_DIRECTORY);
+}
+
+/** そのファイルの控えの名前。新しい順。読めなければ空（写す側・消さない側へ倒れる） */
+function recoveryNames(target: string): string[] {
+  const pattern = new RegExp(
+    `^${recoveryKeyOf(target)}-\\d{13}-\\d{8}-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.bak$`,
+    "i"
+  );
+  try {
+    return fs
+      .readdirSync(recoveryDirectoryOf(target), { withFileTypes: true })
+      .filter((entry) => entry.isFile() && pattern.test(entry.name))
+      .map((entry) => entry.name)
+      .sort((left, right) => right.localeCompare(left));
+  } catch {
+    return [];
   }
 }
 

@@ -24,7 +24,8 @@ import { buildEmotionCurveMarkdown } from "../../core/emotionCurve";
 import { decodeByteFallback } from "../../core/byteFallback";
 import { measureBlurb } from "../../core/blurbValidation";
 // 回復先の名前は製品の `atomicWrite.ts` と同じ形（`outbox.import` と共用。6.115）
-import { recoveryPathFor } from "./recoveryFile";
+import { replaceFileKeepingRecovery } from "./replaceFile";
+import { hashBytes } from "../../core/hash";
 import {
   FOLDER_INPUT,
   McpToolError,
@@ -386,35 +387,20 @@ function writeSynopses(
   );
 
   /*
-    **読んだあとに書き換えられていれば止める**（製品の `SettingsStore` の
-    ハッシュ照合と同じ考え）。作者が VS Code でちょうど直した内容を、
-    退避先へ押しやってしまわないため
+    **読んだあとに書き換えられていれば止める**（製品の `SettingsStore` のハッシュ照合と同じ考え）。
+    作者が VS Code でちょうど直した内容を上書きしない。元を退避へ動かしてから作る形もやめた
+    ——作るほうが失敗すると、あらすじがその場所から無くなり、次に「無い」と読まれて新しい分だけで
+    作り直される（`replaceFile.ts`）
   */
-  const current = fs.readFileSync(target);
-  if (!Buffer.from(current).equals(Buffer.from(existing.bytes))) {
+  const placed = replaceFileKeepingRecovery(target, new TextEncoder().encode(body), hashBytes(existing.bytes));
+  if (!placed.ok) {
     throw new McpToolError(
-      `${SYNOPSES_FILE} が、読んだあとに書き換えられました。上書きを避けるため保存を中止しました（もう一度呼んでください）。`
+      placed.reason === "modified_externally"
+        ? `${SYNOPSES_FILE} が、読んだあとに書き換えられました。上書きを避けるため保存を中止しました（もう一度呼んでください）。`
+        : `${SYNOPSES_FILE} を保存できませんでした。${placed.detail ?? ""}`
     );
   }
-
-  const recoveryPath = recoveryPathFor(target);
-  fs.mkdirSync(nodePath.dirname(recoveryPath), { recursive: true });
-  try {
-    fs.renameSync(target, recoveryPath);
-  } catch (error) {
-    throw new McpToolError(
-      `${SYNOPSES_FILE} を退避できませんでした（何も書いていません）: ${describeError(error)}`
-    );
-  }
-  try {
-    fs.writeFileSync(target, body, { encoding: "utf8", flag: "wx" });
-  } catch (error) {
-    throw new McpToolError(
-      `${SYNOPSES_FILE} を保存できませんでした: ${describeError(error)} ` +
-        `元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-    );
-  }
-  return recoveryPath;
+  return placed.recoveryPath;
 }
 
 /** 話数の順。話数の無いものは末尾（製品の `sortEpisodes` と同じ）。安定ソート */
