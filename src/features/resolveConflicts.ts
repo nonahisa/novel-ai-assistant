@@ -18,6 +18,7 @@ import {
   newestRecoveryHolding,
   pruneManagedRecoveries,
 } from "../core/atomicWrite";
+import { isNotFound } from "../core/fileRead";
 import { sha256Bytes } from "../core/hash";
 import {
   checkoutSide,
@@ -416,7 +417,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     count += settled.resolved.length;
   }
   const after = await contentHashes(place.folderPath, [...before.keys()]);
-  const replaced = [...before].filter(([file, hash]) => !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
+  const replaced = [...before].filter(([file, hash]) => hash !== UNREADABLE && !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
   if (replaced.length > 0) {
     vscode.window.showInformationMessage(
       `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
@@ -462,6 +463,8 @@ interface PreparedConflict {
   handMade: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
+  /** 在るのに読めなかったか。**手が入っているか分からず、控えも写せない**ので、確定させない（設計書5.5.22） */
+  unreadable: boolean;
 }
 
 /**
@@ -700,10 +703,12 @@ async function prepareSides(
   run: GitCommandRunner | undefined
 ): Promise<PreparedConflict | undefined> {
   let bytes: Uint8Array | undefined;
+  let unreadable = false;
   try {
     bytes = await vscode.workspace.fs.readFile(path.toUri(file.absolutePath));
-  } catch {
+  } catch (error) {
     // 無いのは、片方で消した話など。git が持つ版で見比べる
+    unreadable = !isNotFound(error);
   }
   const current = bytes ? { hash: sha256Bytes(bytes), content: decodeBytes(bytes) } : undefined;
   const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
@@ -720,6 +725,7 @@ async function prepareSides(
     theirs: fromStash ? git.ours : git.theirs,
     added: known !== undefined && !known.has(1),
     handMade,
+    unreadable,
     ...(current ? { current } : {}),
   });
   const stages = known
@@ -784,14 +790,18 @@ function isReadableJson(bytes: Uint8Array): boolean {
   }
 }
 
-/** いまの中身の指紋（道 → 指紋）。無いファイルは入らない */
+/** 在るのに読めなかったファイルの指紋の代わり。どの中身の指紋とも同じにならない */
+const UNREADABLE = "unreadable";
+
+/** いまの中身の指紋（道 → 指紋）。無いファイルは入らない。**読めないファイルは「無い」とみなさず、`UNREADABLE` を入れる** */
 async function contentHashes(folder: string, files: readonly string[]): Promise<Map<string, string>> {
   const hashes = new Map<string, string>();
   for (const relative of files) {
     try {
       hashes.set(relative, sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(path.join(folder, relative)))));
-    } catch {
-      // 無い（片方で消した話など）
+    } catch (error) {
+      // 無いのは、片方で消した話など
+      if (!isNotFound(error)) hashes.set(relative, UNREADABLE);
     }
   }
   return hashes;
@@ -940,6 +950,15 @@ async function settle(
   context: ApplyContext
 ): Promise<{ ok: boolean; detail?: string; shown?: string }> {
   const run = context.options.run;
+  if (context.prepared.unreadable) {
+    return {
+      ok: false,
+      detail: "いまのファイルを読めない",
+      shown:
+        `${path.basename(file.relativePath)} を読めなかったので、何も変えずに止めました。` +
+        "ほかのアプリで開いていれば閉じてから、もう一度お試しください。",
+    };
+  }
   if (isTouchedByAuthor(file, context)) {
     if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     context.options.kept?.push(file.relativePath);
@@ -1160,7 +1179,7 @@ export async function walkConflicts(
   /** 入口の窓が出ている間に作者が手を入れた設定資料なら、控えへ写す。写せなければ false（1件ずつ訊く側へ） */
   const keepTouchedSettings = async (relative: string): Promise<boolean> => {
     const now = (await contentHashes(scope.folderPath, [relative])).get(relative);
-    if (now === undefined || now === asMerged.get(relative)) return true;
+    if (now === undefined || (now !== UNREADABLE && now === asMerged.get(relative))) return true;
     if (!(await keepRecoveryCopy(path.join(scope.folderPath, relative)))) return false;
     kept.push(relative);
     vscode.window.showInformationMessage(

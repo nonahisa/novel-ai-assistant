@@ -17,6 +17,7 @@ import {
   character,
   config,
   episode,
+  refuseReading,
   twoMachinesTemplate,
   useRealFilesAndScreen,
   type TwoMachines,
@@ -469,6 +470,19 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       expect(two.here.read(OTHER_EPISODE)).toBe("手元の二話。\n");
       expect(recovered()).toContain(SECOND_BY_HAND);
       expect(screen.text()).toContain("第2話.txt）は、控え");
+    });
+
+    test("手を入れたあとにその話を読めなくなったら、「手を入れていない」とみなして戻さず、そのまま止める", async () => {
+      threeConflicts();
+      duringPick(1, () => {
+        two.here.write(THIRD, "手で合わせた三話。\n");
+        refuseReading(nodePath.join(two.here.work, THIRD));
+      });
+      screen.picks.push("左の文を残す", undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expect(two.here.read(THIRD)).toBe("手で合わせた三話。\n");
+      expect(screen.text()).toContain("（第3話.txt）の控えを写せなかったので、元の形へ戻さずに止めました");
     });
 
     test("そのあと、関係ない話を保存して検査に落ちても、確定した文は控えに残り、控えの場所を言う", async () => {

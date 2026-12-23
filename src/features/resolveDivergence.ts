@@ -53,6 +53,7 @@ import {
 } from "../core/mergeGuard";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
+import { isNotFound } from "../core/fileRead";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
 import {
   logFailure,
@@ -750,7 +751,7 @@ export async function foldDivergence(
           start: options.start,
         });
       } catch (error) {
-        const edited = await keepEditedWhileChoosing(root, shown, []);
+        const edited = await keepEditedWhileChoosing(root, forAuthor, shown, []);
         if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
         return await abort(
           root,
@@ -764,7 +765,7 @@ export async function foldDivergence(
       if (walked.aborted) {
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
-        const edited = await keepEditedWhileChoosing(root, shown, [...walked.resolved, ...walked.bulkResolved]);
+        const edited = await keepEditedWhileChoosing(root, forAuthor, shown, [...walked.resolved, ...walked.bulkResolved]);
         if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
         if (!(await undoMerge(root, run))) return notRestored(forAuthor);
         if (walked.unavailable) {
@@ -924,7 +925,7 @@ export async function settleRemovedByBoth(
   for (const file of files) {
     if (isGone(file)) {
       // もう無いはずの名前のファイルが在れば、止まっている間に作者が書いたもの。控えへ写してから外す
-      if (await readBytes(paths.join(root, file))) {
+      if (await isPresent(paths.join(root, file))) {
         const { keepRecoveryCopy } = await import("./resolveConflicts.js");
         if (!(await keepRecoveryCopy(paths.join(root, file)))) {
           left.push(file);
@@ -942,7 +943,7 @@ export async function settleRemovedByBoth(
     }
     // 途中で止まった置き場では、作者がもう書き足していることがある（印の無い、ふつうの話に見える）。
     // ファイルがあれば版を書き戻さず、いまの中身のまま決める
-    const settled = (await readBytes(paths.join(root, file)))
+    const settled = (await isPresent(paths.join(root, file)))
       ? (await settleAsIs(root, file, run)).ok
       : await keepSideOfConflict(root, file, known.has(2) ? "ours" : "theirs", run);
     if (!settled) {
@@ -1111,6 +1112,7 @@ async function mergeAppendOnly(
   // 食い違ってから確定するまでの間にも、製品は行を書き足している。いまのファイルにしか無い行を落とさない
   // （印の行は `mergeProposalJsonl` が落とす）
   const working = await readBytes(paths.join(root, file));
+  if (!working && (await isPresent(paths.join(root, file)))) return false;
   const kept = working ? mergeProposalJsonl(text, new TextDecoder().decode(working)).text : text;
 
   try {
@@ -1675,11 +1677,19 @@ async function hashesOf(root: string, files: readonly string[]): Promise<Map<str
  */
 async function keepEditedWhileChoosing(
   root: string,
+  asked: readonly string[],
+  /** 窓を出す前の指紋。無かった・読めなかった話は入っていない（いま在れば、作者が書いたものとして写す） */
   shown: ReadonlyMap<string, string>,
   decided: readonly string[]
 ): Promise<{ kept: string[]; failed: string[] }> {
-  const now = await hashesOf(root, [...shown.keys()].filter((file) => !decided.includes(file)));
-  const edited = [...now].filter(([file, hash]) => shown.get(file) !== hash).map(([file]) => file);
+  const files = asked.filter((file) => !decided.includes(file));
+  const now = await hashesOf(root, files);
+  const edited: string[] = [];
+  for (const file of files) {
+    const hash = now.get(file);
+    // 読めなくなった話は、手を入れたかが分からない。「変わっていない」と決めず、控えを写す側（写せなければ止まる）へ
+    if (hash ? shown.get(file) !== hash : await isPresent(paths.join(root, file))) edited.push(file);
+  }
   const outcome: { kept: string[]; failed: string[] } = { kept: [], failed: [] };
   if (edited.length === 0) return outcome;
   const { keepRecoveryCopy } = await import("./resolveConflicts.js");
@@ -1700,6 +1710,16 @@ async function readBytes(filePath: string): Promise<Uint8Array | undefined> {
   } catch {
     // 消えたファイルは「指紋なし」として扱う。`unexpectedChanges` が拾う
     return undefined;
+  }
+}
+
+/** そこにファイルが在るか。**読めないだけなら「在る」**（設計書5.5.22。`readBytes` は、どちらも undefined で返す） */
+async function isPresent(filePath: string): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.readFile(paths.toUri(filePath));
+    return true;
+  } catch (error) {
+    return !isNotFound(error);
   }
 }
 

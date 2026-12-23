@@ -163,6 +163,20 @@ export function twoMachinesTemplate(shape: PlaceShape): { copy(): TwoMachines } 
   };
 }
 
+/**
+ * そのファイルだけ、VS Code の口から読めなくする（在るのに読めない。git からは読める）。
+ * `useRealFilesAndScreen` の `reset` で元に戻る
+ */
+export function refuseReading(absolutePath: string): void {
+  const read = workspace.fs.readFile as unknown as (uri: { fsPath: string }) => Promise<Uint8Array>;
+  // ドライブの字の大文字・小文字は、道の作り方で変わる
+  const same = (one: string): string => nodePath.resolve(one).toLowerCase();
+  workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+    if (same(uri.fsPath) === same(absolutePath)) throw new Error("ほかのアプリが使用中です");
+    return read(uri);
+  }) as never;
+}
+
 /** 画面の代わり。押すボタン・選ぶ行を前もって並べ、出たものを控える */
 export interface Screen {
   /** 出ていれば押すボタン（並びの順に探す） */

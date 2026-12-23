@@ -5,6 +5,7 @@ import { runGit } from "../../../src/core/git";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import {
   ConflictContentProvider,
+  keepRecoveryCopy,
   resolveWorkConflicts,
   useConflictProvider,
 } from "../../../src/features/resolveConflicts";
@@ -21,6 +22,7 @@ import {
   character,
   config,
   episode,
+  refuseReading,
   twoMachinesTemplate,
   useRealFilesAndScreen,
   type TwoMachines,
@@ -301,6 +303,61 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         expect(JSON.stringify(screen.quickPicks)).toContain("config.json");
       });
 
+      test("選ばずに閉じるのを何度くり返しても、同じ中身の控えを増やさず、前からあった控えを押し出さない", async () => {
+        const note = (text: string, day: number): string =>
+          character({ summary: "紹介", authorNotes: text, updatedAt: `2026-12-0${day}T00:00:00.000Z` });
+        mergeByHand({ [CHARACTER]: note("もう1台のメモ", 3) }, () => two.here.write(CHARACTER, note("手元のメモ", 2)));
+        const stopped = two.here.read(CHARACTER);
+        const target = nodePath.join(two.here.work, CHARACTER);
+        two.here.write(CHARACTER, "そこにしか無い文");
+        expect(await keepRecoveryCopy(target)).toBe(true);
+        two.here.write(CHARACTER, stopped);
+        for (let index = 0; index < 6; index += 1) await choose();
+        expect(recovered().sort()).toEqual(["そこにしか無い文", stopped].sort());
+      });
+
+      test("片づける前の中身を読めなければ、無いとみなさず、訊かずに片づけない", async () => {
+        mergeByHand({ [CONFIG]: config("もう1台") }, () => two.here.write(CONFIG, config("手元")));
+        const hand = config("手で合わせた");
+        two.here.write(CONFIG, hand);
+        refuseReading(nodePath.join(two.here.work, CONFIG));
+        screen.picks.push("config.json", "右の文を残す");
+        await choose();
+        expect(two.here.read(CONFIG)).toBe(hand);
+        expect(screen.text()).toContain("config.json を読めなかったので、何も変えずに止めました");
+      });
+
+      test("履歴の台帳を読めないときは、git の持つ行だけで書き直さない（止まってから書き足した行が落ちる）", async () => {
+        mergeByHand({ [LEDGER]: '{"at":"0"}\n{"at":"there"}\n' }, () => two.here.write(LEDGER, '{"at":"0"}\n{"at":"here"}\n'));
+        fs.appendFileSync(nodePath.join(two.here.work, LEDGER), '{"at":"止まってから"}\n');
+        const now = two.here.read(LEDGER);
+        refuseReading(nodePath.join(two.here.work, LEDGER));
+        await choose();
+        expect(two.here.read(LEDGER)).toBe(now);
+      });
+
+      test("同期の途中の「全部、新しいほうを採る」でも、読めなくなった設定資料は置き換えない", async () => {
+        const note = (text: string, day: number): string =>
+          character({ summary: "紹介", authorNotes: text, updatedAt: `2026-12-0${day}T00:00:00.000Z` });
+        two.sendFromThere({ [CHARACTER]: note("もう1台のメモ", 3) });
+        two.here.write(CHARACTER, note("手元のメモ", 2));
+        const info = window.showInformationMessage;
+        let hand = "";
+        window.showInformationMessage = (async (message: string, ...rest: unknown[]) => {
+          if (rest.includes("全部、新しいほうを採る")) {
+            hand = two.here.read(CHARACTER).replace("手元のメモ", "手元のメモ。窓の間に書いた");
+            two.here.write(CHARACTER, hand);
+            refuseReading(nodePath.join(two.here.work, CHARACTER));
+          }
+          return (info as (...args: unknown[]) => Promise<unknown>)(message, ...rest);
+        }) as never;
+        screen.answers.push("全部、新しいほうを採る");
+        screen.picks.push("右の文を残す");
+        await sync();
+        expect(hand).toContain("窓の間に書いた");
+        expect(two.here.read(CHARACTER)).toBe(hand);
+      });
+
       test("同期の途中の「全部、新しいほうを採る」でも、入口の窓の間に手を入れた設定資料は控えに残る", async () => {
         const note = (text: string, day: number): string =>
           character({ summary: "紹介", authorNotes: text, updatedAt: `2026-12-0${day}T00:00:00.000Z` });
@@ -323,7 +380,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       });
     });
 
-    test("もう1台が新しく足した話へ、止まっている間に書き足していても、書き足した文を残す", async () => {
+    test.each(["読める", "読めない"])("もう1台が新しく足した話へ、止まっている間に書き足していても、書き足した文を残す（%s）", async (state) => {
       two.sendFromThere({ "本文/旧章/第3話.txt": "三話。\n", "本文/旧章/第4話.txt": "四話。\n" });
       two.here.git("merge", "-q", "--ff-only", "origin/main");
       mergeByHand({ "本文/旧章/第5話.txt": "もう1台の五話。\n" }, () =>
@@ -331,6 +388,7 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       );
       const written = "もう1台の五話。\n止まっている間に書き足した。\n";
       two.here.write("本文/新章/第5話.txt", written);
+      if (state === "読めない") refuseReading(nodePath.join(two.here.work, "本文/新章/第5話.txt"));
       await choose();
       expect(two.here.read("本文/新章/第5話.txt")).toBe(written);
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
