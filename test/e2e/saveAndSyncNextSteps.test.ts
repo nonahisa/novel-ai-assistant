@@ -9,6 +9,8 @@
  * 2. 328 の前半：作品Aを「このPC」と「もう1台」の両方で同じ行を直した状態で「保存・同期」を押し、
  *    残す文を選ぶ画面を Esc で閉じると、止まった知らせに［どちらを残すか選ぶ］が出る。押すと、
  *    作品が2つあるのに作品を選ぶ画面（「どの作品の原稿をそろえますか」）を出さずに、作品Aの分岐合流が始まる
+ * 3. もう1台が送った行を、このPCでも**記録せずに**直していた形（2026-12-23）：送らずに止まり、［残す文を選ぶ］から
+ *    「このパソコン」の文を残して送れる。直す前は、競合の印の入った本文がそのまま送られていた
  *
  * **GitHub は呼ばない。** 送り先は同じ一時フォルダーの中の裸の置き場（`support/gitFixture.ts` の
  * `addLocalRemote`）。「もう1台」はその置き場を clone したフォルダー（`gitSyncMenuWording` と同じ形）。
@@ -16,7 +18,7 @@
  * ［GitHub初期設定］は押さない（押すと GitHub へつなぎに行く）。
  */
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
@@ -29,6 +31,7 @@ import {
   clearNotifications,
   dialogText,
   notificationTexts,
+  pickQuickPickRow,
   pressDialogButton,
   quickInputWaitContext,
   quickPickTitle,
@@ -239,6 +242,74 @@ test("両方で同じ行を直した作品で「保存・同期」を押し、�
       expect(entry, `分岐合流の入口の窓：${entry}`).toContain(`「${E2E_WORK_TITLE}」：2台の原稿をそろえます。`);
       await page.keyboard.press("Escape");
       await holdsFor(async () => (await gitWhileRunning(workFolder, ["show", `HEAD:本文/${EPISODE}`])).replace(/\r\n/g, "\n") === `${HERE_LINE}\n`, "閉じたら原稿は変わらない", 2_000);
+    },
+    launchOptions()
+  );
+}, 300_000);
+
+/* ── 3. もう1台が送ったあと、このPCの記録していない直しが同じ行：送らずに止め、残す文を選んで送る ── */
+
+test("もう1台が送った行を、このPCでも記録せずに直していたら、「保存・同期」は送らずに止まり、［残す文を選ぶ］で「このパソコン」の文を残して送れる", async () => {
+  await withVsCode(
+    "保存・同期で書きかけと食い違う",
+    [{ name: EPISODE, text: `${FIRST_LINE}\n` }],
+    async (session) => {
+      const { page, workFolder } = session;
+      await registerOtherAndSettle(session);
+
+      const there = path.join(path.dirname(path.dirname(workFolder)), "もう1台");
+      await git(there, ["pull", "--quiet"]);
+      await writeFile(path.join(there, "本文", EPISODE), `${THERE_LINE}\n`, "utf8");
+      await git(there, ["commit", "--quiet", "-am", "もう1台で直した"]);
+      await git(there, ["push", "--quiet"]);
+      const sent = (await git(remoteFolder(session), ["rev-parse", "main"])).trim();
+      // このPCの直しは記録しない（2.は記録した形。こちらは、退避して取り込んで戻すときに食い違う）
+      await writeFile(path.join(session.manuscriptFolder, EPISODE), `${HERE_LINE}\n`, "utf8");
+      await gitWhileRunning(workFolder, ["fetch", "--quiet"]);
+      await clearNotifications(page);
+
+      const syncOnce = async (): Promise<void> => {
+        await runCommand(page, "保存・同期");
+        let confirm = "";
+        await waitUntil(async () => /\d+か所を同期します/.test((confirm = (await dialogText(page)) ?? "")), "「保存・同期」の確認の窓が出る", 60_000).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（いまの窓：${JSON.stringify(confirm)}）${await quickInputWaitContext(page)}`);
+        });
+        await pressDialogButton(page, "同期する");
+      };
+      await syncOnce();
+
+      // 止まった知らせに［残す文を選ぶ］。GitHub へは何も送っていない
+      const choose = page.locator(".monaco-dialog-box .monaco-button, .notification-toast .monaco-button", { hasText: "残す文を選ぶ" }).first();
+      await waitUntil(async () => (await choose.count()) > 0, "止まった知らせに［残す文を選ぶ］が出る", 60_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（窓：${JSON.stringify(await dialogText(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+      });
+      expect((await git(remoteFolder(session), ["rev-parse", "main"])).trim(), "食い違ったまま GitHub へ送っています").toBe(sent);
+      await choose.click();
+
+      // 作品の未解決の一覧が先に出たら、話を選ぶ → どちらの文を残すか
+      const wanted = `${EPISODE}：どちらの文を残しますか`;
+      let title: string | undefined;
+      await waitUntil(async () => ((title = await quickPickTitle(page)) ?? "") !== "", "選ぶ画面が出る", 60_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（窓：${JSON.stringify(await dialogText(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+      });
+      if (title !== wanted) await pickQuickPickRow(page, EPISODE);
+      await waitForQuickPick(page, wanted, 60_000);
+      await pickQuickPickRow(page, "左の文を残す（このパソコン）");
+
+      const text = async (): Promise<string> => (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
+      await waitUntil(async () => (await text()) === `${HERE_LINE}\n`, "このパソコンの文が残る", 30_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（いまの本文：${JSON.stringify(await text())}）`);
+      });
+
+      // もう一度押すと、選んだ文が送られる
+      await clearNotifications(page);
+      await syncOnce();
+      const remoteText = async (): Promise<string> => (await git(remoteFolder(session), ["show", `main:本文/${EPISODE}`])).replace(/\r\n/g, "\n");
+      await waitUntil(async () => (await remoteText()) === `${HERE_LINE}\n`, "選んだ文が GitHub に届く", 60_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（GitHub の本文：${JSON.stringify(await remoteText())}／窓：${JSON.stringify(await dialogText(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+      });
+      // どの記録にも、競合の印が入っていない
+      expect(await git(remoteFolder(session), ["log", "-p", "--format=%h", "main"])).not.toMatch(/^\+(<<<<<<<|>>>>>>>)/m);
     },
     launchOptions()
   );
