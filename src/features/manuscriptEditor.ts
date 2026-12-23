@@ -5372,7 +5372,7 @@ export class ManuscriptEditorProvider
   private async saveRenamed(to: string): Promise<vscode.TextDocument | undefined> {
     try {
       const document = await vscode.workspace.openTextDocument(paths.toUri(to));
-      if (!document.isDirty || (await document.save())) return document;
+      if (!hasUnsavedEdits(document) || (await document.save())) return document;
     } catch (error) {
       logForFile(
         to,
