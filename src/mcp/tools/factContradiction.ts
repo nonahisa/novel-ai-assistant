@@ -3,6 +3,7 @@ import * as nodePath from "node:path";
 import type { StoryFact } from "../../models/storyFact";
 import { AIWRITER_DIR } from "../../models/types";
 import { parseCharacter } from "../../models/character";
+import { judgeAges } from "../../core/ageArithmetic";
 import {
   PENDING_SETTINGS_DIR,
   buildPendingSettingsPayload,
@@ -39,6 +40,7 @@ import {
   collectFactsFromChunk,
   factVerifyPromptVersion,
   factVerifySourceOf,
+  settleVerifyOutcome,
   deathVerifyMaterialOf,
   identityVerifyMaterialOf,
   lineTextOf,
@@ -581,15 +583,17 @@ export async function factContradictionRun(
     P-52 場面の頭の時の経過。設計書6.88.13）。**製品と同じ関数で回す**——ここがするのは
     AIの呼び方を渡すことと、距離の提案を承認待ちへ書くことだけ
   */
+  /** 時計・場面の読み・年齢の引き算が引く本文（事実の置き場所と同じファイル名） */
+  const episodes = context.files.map((filePath) => ({
+    filePath,
+    chapter: context.chapterByFile.get(filePath) ?? null,
+    text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
+  }));
   const cues = await runTravelCues({
     locations: context.locations,
     facts,
     places,
-    episodes: context.files.map((filePath) => ({
-      filePath,
-      chapter: context.chapterByFile.get(filePath) ?? null,
-      text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
-    })),
+    episodes,
     chunks: context.chunks.map((item) => item.chunk),
     // 作者が拡張機能の提案パネルで見送った距離は、ここでも提案も照合もしない（製品と同じ）
     dismissedKeys: readTravelDistanceDismissedFs(input.folder),
@@ -627,11 +631,7 @@ export async function factContradictionRun(
     characters: context.characters,
     facts,
     places,
-    episodes: context.files.map((filePath) => ({
-      filePath,
-      chapter: context.chapterByFile.get(filePath) ?? null,
-      text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
-    })),
+    episodes,
     chunks: context.chunks.map((item) => item.chunk),
     ask: async (request) => {
       try {
@@ -668,6 +668,13 @@ export async function factContradictionRun(
       afterlives: context.afterlives,
       travelTimes: travel.travelTimes,
       whereabouts: travel.whereabouts,
+      // 年齢と経った年数の引き算（6.88.6。製品と同じ関数）
+      ageVerdicts: judgeAges({
+        facts: identity.facts,
+        places,
+        episodes,
+        characters: context.characters,
+      }),
     },
     allowedKeys
   );
@@ -757,6 +764,8 @@ export async function factContradictionRun(
       outcome = undecidedOutcome(`判定できませんでした（${describeError(error)}）`);
     }
 
+    // コードで決まっていること（年齢の引き算）を当てる（製品と同じ関数）
+    outcome = settleVerifyOutcome(candidate, outcome);
     if (outcome.undecided) verifyUndecided++;
     if (!outcome.keep) {
       verifyRejected.push({ reason: outcome.reason });

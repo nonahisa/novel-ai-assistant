@@ -41,6 +41,8 @@ import {
   type SceneClockEpisode,
   type SceneTimeMarkers,
 } from "./sceneClock";
+import { mentionsAgeless } from "./ageArithmetic";
+import type { VerifyOutcome } from "./contradictionVerifyValidation";
 import { buildTravelTable, type PendingTravelDistance } from "./travelTable";
 import { buildWhereabouts } from "./whereabouts";
 
@@ -398,6 +400,37 @@ export function factVerifySourceOf(
   // 死亡後の登場から来た候補も専用の文面（death 1.0。2026-10-26 の実測 2回目）
   if (candidate.origin === "death") return "death";
   return "settled";
+}
+
+/** 却下の説明が、時がたったことを言っているか */
+const TIME_PASSED = /経過|成長|歳月|月日|年(?:が|は|も)?(?:たっ|経っ|過ぎ)/u;
+
+/**
+ * 判定（P-12b）の答えに、コードで決まっていることを当てる。**拡張機能と MCP の両方が、
+ * 判定を読んだすぐあとに通す**（控えから返った答えにも効く。控えは生の応答を持つので、
+ * 判定の版も鍵も変えずに済む）。
+ *
+ * - 年齢の引き算が合わない候補（`ageConflict`）は、「時間の経過」での取り下げを受け取らない。
+ *   26b は「四十年たったので自然な変化」と、数を比べずに取り下げた（2026-12-23、jikei-10）。
+ *   嘘・引用違いなどの理由と、年を取らない理由を挙げた取り下げは受け取る
+ */
+export function settleVerifyOutcome(
+  candidate: Pick<ContradictionCandidate, "ageConflict">,
+  outcome: VerifyOutcome
+): VerifyOutcome {
+  if (!candidate.ageConflict || outcome.keep || mentionsAgeless(outcome.explanation)) {
+    return outcome;
+  }
+  const byTime =
+    outcome.reason === "作中の変化" ||
+    (outcome.reason === "そもそも食い違っていない" && TIME_PASSED.test(outcome.explanation));
+  if (!byTime) return outcome;
+  return {
+    keep: true,
+    explanation: "確かめの段は時間の経過として取り下げたが、年齢の差が経った年数と合わないので残した",
+    confidence: outcome.confidence,
+    undecided: false,
+  };
 }
 
 /** 判定（P-12b）へ送る文面の種類 */

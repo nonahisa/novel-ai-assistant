@@ -1,3 +1,4 @@
+import type { AgeVerdict } from "./ageArithmetic";
 import {
   transitionToPersona,
   type SceneIdentity,
@@ -143,6 +144,12 @@ export interface ContradictionCandidate {
    * 1文を送り、控えの版も分ける。指紋には混ぜない
    */
   pendingDistance?: true;
+  /**
+   * 年齢と経った年数が、本文の引き算で合わない（`core/ageArithmetic.ts`）。確かめの段が
+   * 「時間の経過」で取り下げても残す（`settleVerifyOutcome`）。**`origin` とは別の印にする**
+   * ——`origin` は専用の文面を選ぶ印で、確かめへ送る文は変えない。指紋には混ぜない
+   */
+  ageConflict?: true;
 }
 
 /**
@@ -234,6 +241,8 @@ export interface MatchInput {
   travelTimes?: readonly TravelTime[];
   /** 所在の時計（場所の id と、作中のいつか）。無ければ移動の照合はしない */
   whereabouts?: readonly WhereaboutsEntry[];
+  /** 年齢と経った年数の引き算の答え（`judgeAges`）。決まった組だけ。無ければ引き算はしない */
+  ageVerdicts?: readonly AgeVerdict[];
 }
 
 /** 指紋の材料。候補そのものは値を持たないので、作るときに渡す */
@@ -322,7 +331,11 @@ export function findCandidatesExceptAllowed(
   });
   const intervals = buildAttributeIntervals(facts);
   const all = [
-    ...findIntervalConflicts(intervals),
+    ...applyAgeVerdicts(
+      findIntervalConflicts(intervals),
+      facts,
+      input.ageVerdicts ?? []
+    ),
     ...findEventImpliedConflicts(facts, intervals),
     ...findPostDeathAppearances(
       facts,
@@ -446,6 +459,76 @@ export function findIntervalConflicts(
     }
   }
   return candidates;
+}
+
+/**
+ * 年齢の候補に、引き算の答え（`judgeAges`）を当てる。
+ *
+ * - 合う組：候補から外す（AI に訊かない）
+ * - 合わない組：理由に引き算を書き添え、印を付ける
+ * - 決まらなかった組：そのまま（確かめの段が決める）
+ *
+ * **「十五歳になった」を出来事（event）で返されると、そこで区間が切れて候補にならない。**
+ * 引き算で合わないと決まった組なら、その形でも候補にする。設定資料の変化の記録で
+ * 切れているもの（作者が確定させた変化）には触らない
+ */
+function applyAgeVerdicts(
+  candidates: readonly ContradictionCandidate[],
+  facts: readonly StoryFact[],
+  verdicts: readonly AgeVerdict[]
+): ContradictionCandidate[] {
+  if (verdicts.length === 0) return [...candidates];
+  const pairKey = (left: string, right: string) => JSON.stringify([left, right]);
+  const byPair = new Map(
+    verdicts.map((verdict) => [pairKey(verdict.leftId, verdict.rightId), verdict])
+  );
+  const result: ContradictionCandidate[] = [];
+  const present = new Set<string>();
+  for (const candidate of candidates) {
+    const key = pairKey(candidate.left, candidate.right);
+    const verdict = byPair.get(key);
+    present.add(key);
+    if (!verdict) result.push(candidate);
+    else if (verdict.verdict === "conflict") {
+      result.push({
+        ...candidate,
+        reason: `${candidate.reason}。${verdict.reason}`,
+        ageConflict: true,
+      });
+    }
+  }
+
+  const factById = new Map(facts.map((fact) => [fact.id, fact]));
+  for (const verdict of verdicts) {
+    if (verdict.verdict !== "conflict") continue;
+    if (present.has(pairKey(verdict.leftId, verdict.rightId))) continue;
+    const left = factById.get(verdict.leftId);
+    const right = factById.get(verdict.rightId);
+    if (!left || !right) continue;
+    if (left.kind !== "event" && right.kind !== "event") continue;
+    result.push({
+      ...buildCandidate({
+        matcher: "interval",
+        at: [positionOf(left), positionOf(right)],
+        type: "時系列",
+        subject: left.subject,
+        predicate: left.predicate,
+        values: [left.value, right.value],
+        left: left.id,
+        right: right.id,
+        confidence: lowerConfidence(
+          confidenceFromModality(left.modality),
+          confidenceFromModality(right.modality)
+        ),
+        unknownOrder: false,
+        reason:
+          `${formatPosition(positionOf(left))}に『${left.value}』、` +
+          `${formatPosition(positionOf(right))}に『${right.value}』。${verdict.reason}`,
+      }),
+      ageConflict: true,
+    });
+  }
+  return result;
 }
 
 /**

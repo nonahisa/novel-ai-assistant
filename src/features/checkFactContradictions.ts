@@ -43,6 +43,7 @@ import {
   type TravelStageStats,
 } from "../core/factContradiction";
 import type { SceneClockEpisode } from "../core/sceneClock";
+import { judgeAges } from "../core/ageArithmetic";
 import {
   isTravelDistanceChunk,
   plannedTravelCueCalls,
@@ -97,6 +98,7 @@ import {
   collectFactsFromChunk,
   factVerifyPromptVersion,
   factVerifySourceOf,
+  settleVerifyOutcome,
   identityVerifyMaterialOf,
   deathVerifyMaterialOf,
   travelVerifyMaterialOf,
@@ -920,6 +922,13 @@ export async function checkFactContradictions(
           afterlives,
           travelTimes: travel.travelTimes,
           whereabouts: travel.whereabouts,
+          // 年齢と経った年数の引き算（6.88.6。MCP の口と同じ関数）
+          ageVerdicts: judgeAges({
+            facts: identity.facts,
+            places: factPlaces,
+            episodes,
+            characters,
+          }),
         },
         allowed.map((entry) => entry.key)
       );
@@ -1091,7 +1100,7 @@ export async function checkFactContradictions(
               rightLineText: sides.rightLineText,
               aiMarkers: travelMarkers,
             });
-            const outcome = await verify({
+            const answered = await verify({
               source: factVerifySourceOf(candidate),
               travel,
               // 体と心の照合の候補だけ、心と体の記録とコードの読みを添える（identity 1.0）
@@ -1125,6 +1134,8 @@ export async function checkFactContradictions(
               }),
             });
 
+            // コードで決まっていること（年齢の引き算）を当てる（MCP の口と同じ関数）
+            const outcome = settleVerifyOutcome(candidate, answered);
             if (outcome.undecided) verifyUndecided++;
             if (!outcome.keep) {
               verifyRejected.push({ reason: outcome.reason });
