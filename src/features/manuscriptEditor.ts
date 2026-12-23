@@ -39,11 +39,14 @@ import {
   confirmNoteCoverOverwrite,
   isNoteCoverMessage,
   noteCoverMemo,
+  noteCoverStartOf,
   noteCoverViewUri,
+  rememberNoteCoverChoice,
   watchNoteCover,
   saveNoteCover,
   type NoteCoverAiOutcome,
   type NoteCoverIncoming,
+  type NoteCoverMemento,
 } from "./noteCoverHost";
 import { noteCoverTitle } from "../core/noteCover";
 import { noteTitleSlotOf } from "../core/noteTitle";
@@ -2333,6 +2336,8 @@ export interface ManuscriptEditorDeps {
     filePath: string,
     input: { title: string; mood: unknown; fallbackIndex: number }
   ) => Promise<NoteCoverAiOutcome>;
+  /** 扉絵の形と連載名の覚え（作品ごと・この端末。設計書6.122）。無ければ毎回、初めの値で始める */
+  noteCoverChoices?: NoteCoverMemento;
   /**
    * ［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。設計書6.25.13）。
    * 選んだファイルを開いている話へ取り込む（空ならその話へ、入っていれば次の話・
@@ -4389,6 +4394,7 @@ export class ManuscriptEditorProvider
               document,
               work: this.deps.workOf(fromUri(document.uri)),
               ask: this.deps.askNoteCoverDesign,
+              choices: this.deps.noteCoverChoices,
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),
               // 保存したら枠を新しい絵へ
@@ -6307,6 +6313,7 @@ async function answerNoteCover(
     document: vscode.TextDocument;
     work: WorkEntry | undefined;
     ask: ManuscriptEditorDeps["askNoteCoverDesign"];
+    choices: NoteCoverMemento | undefined;
     post: (reply: Record<string, unknown>) => void;
     log: (text: string) => void;
     onSaved?: () => void;
@@ -6319,7 +6326,7 @@ async function answerNoteCover(
     memoMarkers: memoMarkersOf(ctx.document),
   });
   if (message.type === "noteCoverOpen") {
-    ctx.post({ type: "noteCoverInit", title });
+    ctx.post({ type: "noteCoverInit", title, ...noteCoverStartOf(ctx.choices, ctx.work, title) });
     return;
   }
   if (isEditorMode()) {
@@ -6372,9 +6379,19 @@ async function answerNoteCover(
     log: ctx.log,
   });
   if (saved.kind === "saved") ctx.onSaved?.();
+  const { form, series } = message;
+  const remembered = await rememberNoteCoverChoice({
+    result: saved,
+    store: ctx.choices,
+    work,
+    title,
+    form,
+    series,
+    log: ctx.log,
+  });
   ctx.post(
     saved.kind === "saved"
-      ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative }
+      ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative, remembered }
       : saved.kind === "failed"
         ? { type: "noteCoverSaved", kind: "failed", message: saved.message }
         : { type: "noteCoverSaved", kind: "cancelled" }

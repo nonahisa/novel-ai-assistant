@@ -11,6 +11,10 @@
  * - ［別の配色］は製品の既定の配色を順に出す（AI 無しでも作れる）
  * - ［保存］は canvas の PNG を拡張機能へ送る（保存先・上書きの確かめは拡張機能の側）
  *
+ * - 題は、同じ字・同じ幅の見えない要素に組ませて行の変わり目を読む（言葉の切れ目の折り返しは CSS だけで、
+ *   canvas には効かない）。効かない環境では1字ずつ測る折り返しへ戻す
+ * - 形（題だけ／連載名と題）と連載名は窓の状態。配色（AI の答え）には混ぜない
+ *
  * ## 文字列の決まり
  *
  * 呼び側のテンプレートリテラルへ埋めるので、バッククォートも、ドル記号と波かっこの
@@ -18,10 +22,19 @@
  */
 
 import {
+  NOTE_COVER_BOXES,
+  NOTE_COVER_FORMS,
+  NOTE_COVER_LOOSEN_GAIN,
   NOTE_COVER_MOOD_MAX,
+  NOTE_COVER_NO_HEAD,
   NOTE_COVER_PATTERN_ALPHA,
   NOTE_COVER_PRESETS,
+  NOTE_COVER_SERIES_MAX,
+  NOTE_COVER_SERIES_STYLE,
   NOTE_COVER_SIZE,
+  NOTE_COVER_TITLE_BREAK,
+  NOTE_COVER_TITLE_KEEP,
+  NOTE_COVER_TITLE_KEEP_QUOTE,
 } from "../core/noteCover";
 
 /**
@@ -57,6 +70,8 @@ export const NOTE_COVER_CSS = [
   "}",
   "#noteCoverCanvas { display: block; width: 100%; height: auto; border-radius: 4px; }",
   "#noteCover .nc-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin-top: 10px; }",
+  "#noteCoverSeries { flex: 1 1 12em; min-width: 8em; }",
+  "#noteCoverSeries[hidden] { display: none; }",
   "#noteCoverMood { flex: 1 1 12em; min-width: 8em; }",
   "#noteCoverStatus { margin-top: 6px; min-height: 1.4em; font-size: 0.9em; }",
 ].join("\n");
@@ -68,6 +83,12 @@ export const NOTE_COVER_PANEL_HTML = [
   '<div id="noteCover" hidden role="dialog" aria-label="扉絵">',
   '  <div class="nc-box">',
   `    <canvas id="noteCoverCanvas" width="${NOTE_COVER_SIZE.width}" height="${NOTE_COVER_SIZE.height}"></canvas>`,
+  '    <div class="nc-row">',
+  '      <select id="noteCoverForm" aria-label="扉絵の形">',
+  ...NOTE_COVER_FORMS.map((form) => `        <option value="${form.key}">${form.label}</option>`),
+  "      </select>",
+  `      <input id="noteCoverSeries" type="text" maxlength="${NOTE_COVER_SERIES_MAX}" placeholder="連載名・マガジン名" aria-label="連載名・マガジン名" hidden />`,
+  "    </div>",
   '    <div class="nc-row">',
   `      <input id="noteCoverMood" type="text" maxlength="${NOTE_COVER_MOOD_MAX}" placeholder="雰囲気（例：夜・静か）" />`,
   '      <button id="noteCoverAi">AI 配色</button>',
@@ -91,6 +112,13 @@ const COVER_BODY = String.raw`
   const noteCoverNextButton = document.getElementById("noteCoverNext");
   const noteCoverSaveButton = document.getElementById("noteCoverSave");
   const noteCoverCloseButton = document.getElementById("noteCoverClose");
+  const noteCoverFormSelect = document.getElementById("noteCoverForm");
+  const noteCoverSeriesInput = document.getElementById("noteCoverSeries");
+  /** 作者が形・連載名を直したか（保存して覚えるまでは、窓を開き直しても届いた値で上書きしない） */
+  var noteCoverFormTouched = false;
+  var noteCoverSeriesTouched = false;
+  /** 保存に出した絵の形と連載名（待つあいだに直した分を、覚えた扱いにしないために比べる） */
+  var noteCoverSent = { form: "", series: "" };
   /** 題字（拡張機能が原稿から決めて送る） */
   var noteCoverTitle = "";
   /** いま出している既定の配色の番号（［別の配色］で進める） */
@@ -163,10 +191,7 @@ const COVER_BODY = String.raw`
     ctx.restore();
   }
 
-  /** 行の頭に置かない字（句読点・閉じ括弧・長音）。前の行の末へぶら下げる */
-  const noteCoverNoHead = "、。，．,.・：；？！?!ー」』）)】〉》〕…‥";
-
-  /** 題を幅に収まる行に割る（日本語は空白で切れないので1字ずつ測る） */
+  /** 題を幅に収まる行に割る（1字ずつ測る。言葉の切れ目で組めないときの戻り先） */
   function noteCoverWrap(ctx, text, maxWidth) {
     const lines = [];
     let line = "";
@@ -182,29 +207,150 @@ const COVER_BODY = String.raw`
     return lines;
   }
 
-  /**
-   * 題字の大きさと行を決める。大きい字から順に試し、3行以内で枠に収まる最初の大きさにする。
-   * いちばん小さい字でも収まらなければ、3行目の末を「…」で切る
-   */
-  function noteCoverLayout(ctx, text, maxWidth, maxHeight) {
-    let lines = [];
-    let size = 88;
-    for (; size >= 40; size -= 4) {
-      ctx.font = "bold " + size + "px " + noteCoverFont;
-      lines = noteCoverWrap(ctx, text, maxWidth);
-      if (lines.length <= 3 && lines.length * size * 1.35 <= maxHeight) {
-        return { size: size, lines: lines };
-      }
+  /** 折り返しに使う正規表現（core/noteCover.ts の source から作る）。作れない・効かない環境では null */
+  function noteCoverMakePhraseRules() {
+    try {
+      if (!CSS.supports("word-break", "auto-phrase")) return null;
+      return {
+        breakAt: new RegExp(noteCoverTitleBreak, "gu"),
+        keep: new RegExp(noteCoverTitleKeep, "gu"),
+        keepQuote: new RegExp(noteCoverTitleKeepQuote, "gu"),
+      };
+    } catch (error) {
+      return null;
     }
-    size = 40;
-    ctx.font = "bold " + size + "px " + noteCoverFont;
-    lines = noteCoverWrap(ctx, text, maxWidth).slice(0, 3);
-    let last = lines[lines.length - 1] || "";
+  }
+
+  /**
+   * 題を、同じ字・同じ幅の見えない要素に組ませて、行の変わり目を読む。
+   * way 0：読点・かぎで先に分け、「…」と言われた も離さない／way 1：先に分けるが、「…」と言われた は離してよい／
+   * way 2：どちらもやめて詰める。どれも言葉の途中では切らない。
+   * 言葉が1つでも幅に収まらない大きさ（はみ出し）と、読み取れないときは null
+   */
+  function noteCoverPhraseLines(ctx, rules, text, size, maxWidth, way) {
+    // 幅の無い「つなぐ印」（U+2060）。ここに入れた所では折り返さない
+    const joiner = String.fromCharCode(0x2060);
+    const probe = document.createElement("div");
+    probe.lang = "ja";
+    probe.setAttribute("aria-hidden", "true");
+    // 本文の書体の設定（字の間・縦書きなど）を受け継がない。約物の詰めは canvas に無いので切る。
+    // all: initial は lang の指定も消すので、-webkit-locale で日本語に戻す（無いと auto-phrase が効かない）
+    probe.style.cssText =
+      "all: initial; -webkit-locale: 'ja'; position: fixed; left: 0; top: 0; visibility: hidden; pointer-events: none;" +
+      "display: block; white-space: normal; line-break: strict; word-break: auto-phrase; text-wrap: balance;" +
+      "text-spacing-trim: space-all; text-autospace: no-autospace;";
+    probe.style.width = maxWidth + "px";
+    probe.style.font = "bold " + size + "px/1.35 " + noteCoverFont;
+    const parts = way < 2 ? text.split(rules.breakAt) : [text];
+    for (const part of parts) {
+      const box = document.createElement("span");
+      // かたまりは、1つで幅に収まらないときだけ中で折り返す。言葉が収まらなければ箱がはみ出すので分かる
+      box.style.display = "inline-block";
+      let glued = part.replace(rules.keep, joiner);
+      if (way === 0) glued = glued.replace(rules.keepQuote, joiner);
+      box.textContent = glued;
+      probe.appendChild(box);
+    }
+    document.body.appendChild(probe);
+    try {
+      if (probe.scrollWidth > maxWidth) return null;
+      const starts = [0];
+      let top = null;
+      let at = 0;
+      const range = document.createRange();
+      for (const box of probe.children) {
+        const node = box.firstChild;
+        let offset = 0;
+        for (const ch of Array.from(node.data)) {
+          if (ch !== joiner) {
+            range.setStart(node, offset);
+            range.setEnd(node, offset + ch.length);
+            // 折り返しで畳まれた空白は場所を持たない。今の行のものとして進める
+            const rect = range.getClientRects()[0];
+            if (rect) {
+              if (top !== null && rect.top > top + size / 2) starts.push(at);
+              top = rect.top;
+            }
+            at += ch.length;
+          }
+          offset += ch.length;
+        }
+      }
+      if (top === null || at !== text.length) return null;
+      const lines = starts.map(function (from, i) {
+        return text.slice(from, i + 1 < starts.length ? starts[i + 1] : text.length).trim();
+      });
+      // canvas の字の幅が見えない要素とずれたときの歯止め
+      ctx.font = "bold " + size + "px " + noteCoverFont;
+      return lines.every((line) => ctx.measureText(line).width <= maxWidth + 1) ? lines : null;
+    } finally {
+      probe.remove();
+    }
+  }
+
+  /** 3行目までを残し、末を「…」で切る */
+  function noteCoverCut(ctx, lines, maxWidth) {
+    const kept = lines.slice(0, 3);
+    let last = kept[kept.length - 1] || "";
     while (last !== "" && ctx.measureText(last + "…").width > maxWidth) {
       last = Array.from(last).slice(0, -1).join("");
     }
-    lines[lines.length - 1] = last + "…";
-    return { size: size, lines: lines };
+    kept[kept.length - 1] = last + "…";
+    return kept;
+  }
+
+  /**
+   * 組み方（きれいな順）から1つ選ぶ。次の組み方へ移るのは、いま選んでいるものより字が gain 以上大きいときだけ。
+   * ways の1つは「この大きさ以上で収まる、いちばん大きい組み」を返す関数（無ければ null）
+   */
+  function noteCoverPickFit(ways, smallest, gain) {
+    let best = null;
+    for (const fitFrom of ways) {
+      best = fitFrom(best ? best.size + gain : smallest) || best;
+    }
+    return best;
+  }
+
+  /**
+   * 題字の大きさと行を決める。組み方ごとに、3行以内で枠に収まるいちばん大きい字を出し、noteCoverPickFit で選ぶ。
+   * 言葉の切れ目では組めないときだけ1字ずつの折り返しにし、
+   * いちばん小さい字でも収まらなければ、3行目の末を「…」で切る
+   */
+  function noteCoverLayout(ctx, text, maxWidth, maxHeight) {
+    const rules = noteCoverMakePhraseRules();
+    const fitBy = (wrap) => (smallest) => {
+      for (let size = 88; size >= smallest; size -= 4) {
+        ctx.font = "bold " + size + "px " + noteCoverFont;
+        const lines = wrap(size);
+        if (lines && lines.length <= 3 && lines.length * size * 1.35 <= maxHeight) {
+          return { size: size, lines: lines };
+        }
+      }
+      return null;
+    };
+    const phrase = (way) => fitBy((size) => noteCoverPhraseLines(ctx, rules, text, size, maxWidth, way));
+    const fit =
+      (rules && noteCoverPickFit([phrase(0), phrase(1), phrase(2)], 40, noteCoverLoosenGain)) ||
+      fitBy(() => noteCoverWrap(ctx, text, maxWidth))(40);
+    if (fit) return fit;
+    ctx.font = "bold 40px " + noteCoverFont;
+    const lines =
+      (rules && noteCoverPhraseLines(ctx, rules, text, 40, maxWidth, 2)) || noteCoverWrap(ctx, text, maxWidth);
+    return { size: 40, lines: noteCoverCut(ctx, lines, maxWidth) };
+  }
+
+  /** 左の帯と連載名を描く。連載名の色は題字と同じ（コントラストを確かめてあるのは題字の色だけ） */
+  function noteCoverPaintSeries(ctx, design, box) {
+    ctx.fillStyle = design.accent;
+    ctx.fillRect(0, 0, noteCoverSeriesStyle.band, noteCoverH);
+    const name = noteCoverSeriesInput.value.trim();
+    if (name === "") return;
+    ctx.font = "bold " + noteCoverSeriesStyle.size + "px " + noteCoverFont;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "top";
+    ctx.fillStyle = design.text;
+    const line = ctx.measureText(name).width <= box.width ? name : noteCoverCut(ctx, [name], box.width)[0];
+    ctx.fillText(line, box.x, noteCoverSeriesStyle.top);
   }
 
   /** いまの配色で描き直す */
@@ -217,28 +363,19 @@ const COVER_BODY = String.raw`
     ctx.save();
     ctx.clearRect(0, 0, w, h);
     noteCoverPaintPattern(ctx, design);
-    const margin = 96;
-    const centered = design.placement === "center";
-    const maxWidth = centered ? w - margin * 2 : Math.round(w * 0.68) - margin;
-    const layout = noteCoverLayout(ctx, noteCoverTitle || "（題なし）", maxWidth, h - margin * 2);
+    const withSeries = noteCoverFormSelect.value === "series";
+    const box = noteCoverBoxes[withSeries ? "series" : design.placement] || noteCoverBoxes.center;
+    if (withSeries) noteCoverPaintSeries(ctx, design, box);
+    const layout = noteCoverLayout(ctx, noteCoverTitle || "（題なし）", box.width, box.bottom - box.top);
     const lineHeight = layout.size * 1.35;
-    const blockHeight = layout.lines.length * lineHeight;
-    let x = margin;
-    let top = margin;
-    if (centered) {
-      ctx.textAlign = "center";
-      x = w / 2;
-      top = (h - blockHeight) / 2;
-    } else {
-      ctx.textAlign = design.placement === "bottomRight" ? "right" : "left";
-      x = design.placement === "bottomRight" ? w - margin : margin;
-      top = design.placement === "topLeft" ? margin : h - margin - blockHeight;
-    }
+    const spare = box.bottom - box.top - layout.lines.length * lineHeight;
+    const top = box.top + (box.anchor === "top" ? 0 : box.anchor === "bottom" ? spare : spare / 2);
+    ctx.textAlign = box.align;
     ctx.textBaseline = "top";
     ctx.fillStyle = design.text;
     ctx.font = "bold " + layout.size + "px " + noteCoverFont;
     for (let i = 0; i < layout.lines.length; i++) {
-      ctx.fillText(layout.lines[i], x, top + i * lineHeight + (lineHeight - layout.size) / 2);
+      ctx.fillText(layout.lines[i], box.x, top + i * lineHeight + (lineHeight - layout.size) / 2);
     }
     ctx.restore();
   }
@@ -278,6 +415,17 @@ const COVER_BODY = String.raw`
     }
   });
 
+  noteCoverFormSelect.addEventListener("change", function () {
+    noteCoverFormTouched = true;
+    noteCoverSeriesInput.hidden = noteCoverFormSelect.value !== "series";
+    noteCoverDraw();
+  });
+
+  noteCoverSeriesInput.addEventListener("input", function () {
+    noteCoverSeriesTouched = true;
+    noteCoverDraw();
+  });
+
   noteCoverNextButton.addEventListener("click", function () {
     noteCoverIndex = (noteCoverIndex + 1) % noteCoverPresets.length;
     noteCoverDesign = noteCoverPresets[noteCoverIndex];
@@ -308,7 +456,13 @@ const COVER_BODY = String.raw`
     }
     noteCoverSetBusy("save");
     noteCoverSay("保存しています");
-    vscode.postMessage({ type: "noteCoverSave", dataUrl: dataUrl });
+    noteCoverSent = { form: noteCoverFormSelect.value, series: noteCoverSeriesInput.value };
+    vscode.postMessage({
+      type: "noteCoverSave",
+      dataUrl: dataUrl,
+      form: noteCoverSent.form,
+      series: noteCoverSent.series,
+    });
   });
 
   window.addEventListener("message", function (event) {
@@ -322,6 +476,11 @@ const COVER_BODY = String.raw`
     }
     if (message.type === "noteCoverInit") {
       if (typeof message.title === "string") noteCoverTitle = message.title;
+      if (!noteCoverFormTouched && typeof message.form === "string") {
+        noteCoverFormSelect.value = message.form;
+        noteCoverSeriesInput.hidden = message.form !== "series";
+      }
+      if (!noteCoverSeriesTouched && typeof message.series === "string") noteCoverSeriesInput.value = message.series;
       noteCoverDraw();
       return;
     }
@@ -350,6 +509,11 @@ const COVER_BODY = String.raw`
     }
     if (message.type === "noteCoverSaved") {
       noteCoverSetBusy("");
+      if (message.remembered === true) {
+        // 作品の覚えになったので、次に窓を開いたときは覚えの値で始めてよい
+        if (noteCoverFormSelect.value === noteCoverSent.form) noteCoverFormTouched = false;
+        if (noteCoverSeriesInput.value === noteCoverSent.series) noteCoverSeriesTouched = false;
+      }
       if (message.kind === "saved" && typeof message.relative === "string") {
         noteCoverSay(message.relative + " に保存しました");
       } else if (message.kind === "failed" && typeof message.message === "string") {
@@ -368,5 +532,12 @@ export const NOTE_COVER_SOURCE =
   `  var noteCoverPatternAlpha = ${NOTE_COVER_PATTERN_ALPHA};\n` +
   `  var noteCoverW = ${NOTE_COVER_SIZE.width};\n` +
   `  var noteCoverH = ${NOTE_COVER_SIZE.height};\n` +
+  `  var noteCoverBoxes = ${JSON.stringify(NOTE_COVER_BOXES)};\n` +
+  `  var noteCoverSeriesStyle = ${JSON.stringify(NOTE_COVER_SERIES_STYLE)};\n` +
+  `  var noteCoverNoHead = ${JSON.stringify(NOTE_COVER_NO_HEAD)};\n` +
+  `  var noteCoverTitleBreak = ${JSON.stringify(NOTE_COVER_TITLE_BREAK)};\n` +
+  `  var noteCoverTitleKeep = ${JSON.stringify(NOTE_COVER_TITLE_KEEP)};\n` +
+  `  var noteCoverTitleKeepQuote = ${JSON.stringify(NOTE_COVER_TITLE_KEEP_QUOTE)};\n` +
+  `  var noteCoverLoosenGain = ${NOTE_COVER_LOOSEN_GAIN};\n` +
   `  var noteCoverFont = ${JSON.stringify(NOTE_COVER_FONT)};\n` +
   COVER_BODY;

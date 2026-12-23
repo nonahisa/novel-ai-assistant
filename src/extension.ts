@@ -2672,6 +2672,8 @@ export async function activate(
     reloadJumps: verifiedState(context.workspaceState),
     // 読み取り専用の原稿に打った字の控え（作業場ごと。設計書6.25.9）
     readonlyRescues: verifiedState(context.workspaceState),
+    // 扉絵の形と連載名の覚え（作品ごと・この端末。設計書6.122）
+    noteCoverChoices: verifiedState(context.globalState),
     // **作品は登録簿で引く**（設計書6.68.2）。用語索引は設定資料が
     // 1件も無い作品では引けないので、作品を知りたいだけのところでは使わない
     workOf: (filePath) => workOfPath(registry, filePath),
