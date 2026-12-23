@@ -124,6 +124,8 @@ export interface DuplicateIdMember {
   readonly summary: string;
   /** 作った時刻。欄が無い・読めないときは null */
   readonly createdAt: number | null;
+  /** 記録に書いてある更新の時刻。欄が空・読めないときは null */
+  readonly updatedAt: number | null;
   /**
    * 前の直しが途中で止まり、**もう新しい番号の写しが置けている**ときの、その番号。
    * このファイルは写しを作り直さず、回復先へ移すだけでよい
@@ -207,7 +209,6 @@ function memberOf(record: RecordFile, others: readonly RecordFile[]): DuplicateI
     : typeof raw.plantedChapter === "number"
       ? [raw.plantedChapter]
       : [];
-  const created = typeof raw.createdAt === "string" ? Date.parse(raw.createdAt) : NaN;
   const copy = others.find(
     (other) =>
       withoutIds(record.file, [record.id, other.id]) === withoutIds(other.file, [record.id, other.id])
@@ -222,7 +223,8 @@ function memberOf(record: RecordFile, others: readonly RecordFile[]): DuplicateI
     firstChapter: chapters.length > 0 ? Math.min(...chapters) : null,
     summary:
       textOf(raw.summary) || textOf(raw.role) || textOf(raw.description) || textOf(raw.note),
-    createdAt: Number.isFinite(created) ? created : null,
+    createdAt: timeOf(raw.createdAt),
+    updatedAt: timeOf(raw.updatedAt),
     copiedAs: copy ? { id: copy.id, path: copy.file.path } : null,
   };
 }
@@ -237,6 +239,70 @@ function withoutIds(file: ParsedFile, ids: readonly string[]): string {
 
 function textOf(value: unknown): string {
   return typeof value === "string" ? value.trim() : "";
+}
+
+function timeOf(value: unknown): number | null {
+  const time = typeof value === "string" ? Date.parse(value) : NaN;
+  return Number.isFinite(time) ? time : null;
+}
+
+/** 書いてある字がこれより少ない資料は、重なりを見ない（短い決まり文句どうしが「同じ」に見える） */
+const MIN_PAIRS_TO_COMPARE = 20;
+/** 短いほうの字の並びの、これだけがもう片方にもあれば「重なっている」と見る */
+const SAME_TEXT_RATIO = 0.5;
+
+/**
+ * 1件の資料を2台で別々に改名したものらしいか（3件以上なら、そういう2件が入っているらしいか）。
+ *
+ * 1人を2台で別々に改名しても同じ番号のファイルが2つできる。番号を分けると1人が2人に
+ * なるので、分ける前に作者に訊く。**ここの答えは、答えを並べる順にだけ使う**（決めるのは作者）。
+ */
+export function likelySameRecord(
+  files: readonly DuplicateIdFile[],
+  group: DuplicateIdGroup
+): boolean {
+  const pairs = new Map(
+    parseFiles(
+      files.filter((file) => group.members.some((member) => member.path === file.path))
+    ).map((file) => [file.path, writtenPairs(file.json?.value)])
+  );
+  return group.members.some((left, index) =>
+    group.members.slice(index + 1).some((right) => {
+      // 作った時刻は改名でも変わらない。両方にあれば、いちばん確かな手がかりになる
+      if (left.createdAt !== null && right.createdAt !== null) {
+        return left.createdAt === right.createdAt;
+      }
+      return (
+        left.name === right.name ||
+        left.aliases.includes(right.name) ||
+        right.aliases.includes(left.name) ||
+        overlaps(pairs.get(left.path) ?? new Set(), pairs.get(right.path) ?? new Set())
+      );
+    })
+  );
+}
+
+function overlaps(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  const [small, large] = left.size <= right.size ? [left, right] : [right, left];
+  if (small.size < MIN_PAIRS_TO_COMPARE) return false;
+  let shared = 0;
+  for (const pair of small) if (large.has(pair)) shared++;
+  return shared / small.size >= SAME_TEXT_RATIO;
+}
+
+/** 資料に書いてある字を、隣どうしの2字ずつにしたもの。番号・時刻・決まった値（英数字）は数えない */
+function writtenPairs(value: unknown, found: Set<string> = new Set()): Set<string> {
+  if (typeof value === "string") {
+    if (/[^\x20-\x7e]/.test(value)) {
+      const letters = [...value];
+      for (let at = 1; at < letters.length; at++) found.add(letters[at - 1] + letters[at]);
+    }
+  } else if (Array.isArray(value)) {
+    for (const item of value) writtenPairs(item, found);
+  } else if (isRecord(value)) {
+    for (const item of Object.values(value)) writtenPairs(item, found);
+  }
+  return found;
 }
 
 /**

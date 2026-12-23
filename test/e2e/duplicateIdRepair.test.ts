@@ -6,7 +6,8 @@
  *
  * - 番号の重なった人物があると、設定資料パネルのタブの上に［番号の重なりの修正］が出る
  * - 途中の窓を Esc で閉じると、設定資料のファイルは1つも変わらない
- * - 先に作ったほう → 呼称の相手がどちらか → 確かめ、の順に答えると、2人とも一覧に並び、入口が消える
+ * - はじめに「同じ人物か」を訊く。別の人物 → 先に作ったほう → 呼称の相手がどちらか → 確かめ、の順に答えると、2人とも一覧に並び、入口が消える
+ * - 同じ人物と答えると、ファイルは1つも変わらず、2つを並べて開ける（1人を2台で別々に改名した場合）
  * - 選んだ記録だけが新しい番号を指し、元のファイルは回復用の場所に残る（ファイルで見る）
  *
  * **AI は呼ばない。未実行**（2026-12-23 に書いた。作者がいるあいだはこの PC で流さない決まりのため）。
@@ -30,11 +31,20 @@ import {
 } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
-import { pickQuickPickRow, quickPickRows, quickPickTitle, waitForQuickPick } from "./support/workbenchDom";
+import {
+  editorGroupTabs,
+  notificationTexts,
+  pickQuickPickRow,
+  pressNoticeButton,
+  quickPickRows,
+  quickPickTitle,
+  waitForQuickPick,
+} from "./support/workbenchDom";
 
 const OPEN_SETTINGS_KEY = "ctrl+alt+shift+f1";
 const OPEN_SETTINGS_PRESS = "Control+Alt+Shift+F1";
 
+const SAME_OR_NOT = "この2件は、同じ人物ですか";
 const FIRST_MADE = "先に作った人物はどれですか";
 const WHICH = "「呼称の相手」は、どちらのことですか（記録 1／1）";
 
@@ -49,13 +59,24 @@ function cast(): Character[] {
   ];
 }
 
-const launchOptions: LaunchOptions = {
-  keybindings: [{ key: OPEN_SETTINGS_KEY, command: "novelai.openSettingsPanel" }],
-  // 起こす前に置く（起きてから書くと「外で変更されました」の知らせが揺れて出る）
-  prepareWork: async ({ workFolder }) => {
-    await writeCharactersTo(defaultCharactersFolder(workFolder), cast());
-  },
-};
+/** 1人（灯）を2台で別々に改名した2つ。書いてあることはほとんど同じ */
+function renamedTwice(): Character[] {
+  const note = "港町の灯台守の娘。幼いころに父を海で亡くし、それからは夜ごとに灯をともしている。";
+  return [
+    { ...emptyCharacter("char_001", "あかり"), authorNotes: note, updatedAt: "2026-12-22T01:00:00.000Z" },
+    { ...emptyCharacter("char_001", "ともり"), authorNotes: `${note}左利き。`, updatedAt: "2026-12-23T01:00:00.000Z" },
+  ];
+}
+
+function launchWith(characters: readonly Character[]): LaunchOptions {
+  return {
+    keybindings: [{ key: OPEN_SETTINGS_KEY, command: "novelai.openSettingsPanel" }],
+    // 起こす前に置く（起きてから書くと「外で変更されました」の知らせが揺れて出る）
+    prepareWork: async ({ workFolder }) => {
+      await writeCharactersTo(defaultCharactersFolder(workFolder), characters);
+    },
+  };
+}
 
 async function openSettings(session: E2ESession): Promise<Frame> {
   await session.page.keyboard.press(OPEN_SETTINGS_PRESS);
@@ -89,8 +110,10 @@ test("番号の重なった人物を、設定資料パネルの［番号の重�
       const folder = await charactersFolder(session);
       const before = await filesOf(folder);
 
-      // ── 途中でやめる：2枚目の窓で Esc ──
+      // ── 途中でやめる：3枚目の窓で Esc ──
       await entrance.click();
+      await waitForQuickPick(page, SAME_OR_NOT);
+      await pickQuickPickRow(page, "別の人物");
       const rows = await waitForQuickPick(page, FIRST_MADE);
       expect(rows.map((row) => row.label)).toEqual(expect.arrayContaining(["蓮", "栞"]));
       await pickQuickPickRow(page, "蓮");
@@ -105,6 +128,8 @@ test("番号の重なった人物を、設定資料パネルの［番号の重�
 
       // ── 最後まで答える ──
       await entrance.click();
+      await waitForQuickPick(page, SAME_OR_NOT);
+      await pickQuickPickRow(page, "別の人物");
       await waitForQuickPick(page, FIRST_MADE);
       await pickQuickPickRow(page, "蓮");
       await waitForQuickPick(page, WHICH);
@@ -138,6 +163,57 @@ test("番号の重なった人物を、設定資料パネルの［番号の重�
         15_000
       );
     },
-    launchOptions
+    launchWith(cast())
+  );
+});
+
+test("同じ人物と答えると、ファイルは1つも変わらず、2つを並べて開ける", async () => {
+  await withVsCode(
+    "番号の重なり（同じ人物）",
+    [{ name: "001_はじまり.md", text: "あかりは海を見た。\n" }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openSettings(session);
+      const entrance = frame.locator("#duplicate-ids-open");
+      await waitUntil(() => entrance.isVisible(), "［番号の重なりの修正］が出る", 15_000);
+      const folder = await charactersFolder(session);
+      // 回復用の場所が増えないことも見るので、フォルダーの並びも控える
+      const state = async (): Promise<string> =>
+        JSON.stringify([(await readdir(folder)).sort(), await filesOf(folder)]);
+      const before = await state();
+
+      await entrance.click();
+      const rows = await waitForQuickPick(page, SAME_OR_NOT);
+      // 書いてあることが重なっているので「同じ人物」が先頭に来る
+      expect(rows[0]?.label).toContain("同じ人物");
+      await pickQuickPickRow(page, "同じ人物");
+
+      const shown = async (): Promise<string> => (await notificationTexts(page)).join("\n");
+      await waitUntil(
+        async () => (await shown()).includes("変えていません"),
+        "変えていないことの知らせが出る",
+        15_000
+      );
+      const text = await shown();
+      expect(text).toContain("char_001_あかり.json");
+      expect(text).toContain("char_001_ともり.json");
+      expect(text).toContain("2026-12-2");
+
+      await pressNoticeButton(page, "並べて表示");
+      await waitUntil(
+        async () =>
+          (await editorGroupTabs(page))
+            .flat()
+            .some((name) => name.includes("char_001_あかり") && name.includes("char_001_ともり")),
+        "2つのファイルを並べたタブが開く",
+        15_000
+      );
+      await holdsFor(
+        async () => (await state()) === before,
+        "同じ人物と答えたら、人物のファイルは1つも変わらない",
+        3_000
+      );
+    },
+    launchWith(renamedTwice())
   );
 });

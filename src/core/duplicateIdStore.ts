@@ -11,6 +11,7 @@ import {
   DUPLICATE_ID_SINGLE_FILES,
   mentionsId,
   type DuplicateIdFile,
+  type DuplicateIdMember,
   type DuplicateIdPlan,
   type PlannedChange,
 } from "./duplicateIds";
@@ -100,6 +101,44 @@ export async function readDuplicateIdSnapshot(work: WorkEntry): Promise<Duplicat
 function locate(roots: Readonly<Record<string, string>>, name: string): string {
   const [place, ...rest] = name.split("/");
   return path.join(roots[place], ...rest);
+}
+
+/** 作者に見比べてもらうための、資料1件の実際の場所と更新の時刻 */
+export interface RecordOnDisk {
+  readonly uri: vscode.Uri;
+  readonly fileName: string;
+  /** 分からなければ undefined */
+  readonly updatedAt: Date | undefined;
+}
+
+/**
+ * 重なった資料の場所と更新の時刻。**何も書かない。**
+ *
+ * 時刻は記録に書いてあるもの（`updatedAt`）を先に見る。ファイルの時刻は、同期で届いた
+ * ものでは「取り込んだ時刻」になり、届いたほうがいつも新しく見える。
+ */
+export async function recordsOnDisk(
+  snapshot: Pick<DuplicateIdSnapshot, "roots">,
+  members: readonly DuplicateIdMember[]
+): Promise<RecordOnDisk[]> {
+  return Promise.all(
+    members.map(async (member) => {
+      const uri = path.toUri(locate(snapshot.roots, member.path));
+      let time = member.updatedAt;
+      if (time === null) {
+        try {
+          time = (await vscode.workspace.fs.stat(uri)).mtime;
+        } catch {
+          // 時刻が分からなくても、名前は見せられる。見比べるときに開けなければそこで分かる
+        }
+      }
+      return {
+        uri,
+        fileName: member.fileName,
+        updatedAt: time === null ? undefined : new Date(time),
+      };
+    })
+  );
 }
 
 /** 作品の設定資料と作業用の記録のうち、作者がまだ保存していない JSON */

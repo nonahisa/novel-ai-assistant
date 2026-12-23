@@ -5,9 +5,12 @@ import {
   findDuplicateIds,
   findIdReferences,
   firstMadeMember,
+  groupKey,
+  likelySameRecord,
   memberByRecordedName,
   planDuplicateIdRepair,
   type DuplicateIdDecision,
+  type DuplicateIdFile,
   type DuplicateIdGroup,
   type DuplicateIdMember,
   type DuplicateIdPlan,
@@ -17,12 +20,15 @@ import {
   applyDuplicateIdPlan,
   DuplicateIdRepairError,
   readDuplicateIdSnapshot,
+  recordsOnDisk,
   unsavedRecordPaths,
+  type DuplicateIdSnapshot,
 } from "../core/duplicateIdStore";
 import { messageOf } from "../core/errorMessage";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import * as path from "../core/paths";
 import { hasDuplicateIdError, type DuplicateIdMark } from "../core/recordLoadError";
+import { formatDayTime } from "../core/timestampedFileName";
 import type { WorkEntry } from "../models/types";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import { confirmRun, whenNoticePicked } from "../views/notify";
@@ -34,11 +40,17 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
  * 2台で別々に足した資料が同じ番号になり、片方が一覧に出なくなったときの直し。
  * **どちらの人物を指す記録かは、作者だけが決める**（AI も名前の一致も決めない）。
  *
+ * 同じ番号のファイルは、1人を2台で別々に改名したときにもできる。番号を分けると1人が2人に
+ * なるので、**はじめに「同じか、別か」を訊き、同じと答えた資料には手を付けない。**
+ * 1つにまとめる機能は持たない（どちらの記述を残すかは、作者が見比べて決める）。
+ *
  * 答えは全部そろうまで手元に持ち、途中でやめたら何も書かずに終わる。
  */
 
 /** 知らせと設定資料パネルに出すボタンの名前 */
 export const DUPLICATE_ID_REPAIR_LABEL = "番号の重なりの修正";
+
+const COMPARE_LABEL = "並べて表示";
 
 /** `extension.ts` が起動時に入れる、この機能だけでは分からないこと */
 export interface DuplicateIdRepairHost {
@@ -161,9 +173,18 @@ async function repair(work: WorkEntry): Promise<void> {
   }
 
   const decisions: DuplicateIdDecision[] = [];
+  /** 作者が「同じ」と答えた組。ファイルに手を付けない */
+  const same: DuplicateIdGroup[] = [];
   let asked = 0;
   for (const [index, group] of groups.entries()) {
     const step = groups.length > 1 ? `（${index + 1}／${groups.length}）` : "";
+    const answer = await askSameOrDifferent(snapshot.files, group, step);
+    if (!answer) return cancelled(work);
+    if (answer === "same") {
+      // ここで全体を止めない。止めると、ほかの組がいつまでも直せない
+      same.push(group);
+      continue;
+    }
     const keep = firstMadeMember(group) ?? (await askFirstMade(group, step));
     if (!keep) return cancelled(work);
     const references = findIdReferences(snapshot.files, group);
@@ -173,7 +194,25 @@ async function repair(work: WorkEntry): Promise<void> {
     decisions.push({ group, keep: keep.path, references: answers });
   }
 
+  if (decisions.length === 0) {
+    logStep("番号の重なりの修正：同じ資料とのことなので、何も書いていません。");
+    return showSameRecords(work, snapshot, same);
+  }
+
   const plan = planDuplicateIdRepair(snapshot.files, decisions);
+  const untouchable = new Set(same.flatMap((group) => group.members.map((member) => member.path)));
+  if (
+    plan.changes.some((change) =>
+      untouchable.has(change.kind === "rewrite" ? change.path : change.from)
+    )
+  ) {
+    // 同じと答えたファイルが、直すほうの番号を指している
+    logStep("番号の重なりの修正：同じと答えたファイルも書き換わるので、何も書いていません。");
+    void vscode.window.showWarningMessage(
+      "番号の重なりは、まだ直していません。直すと、同じと答えたファイルも書き換わるためです。"
+    );
+    return showSameRecords(work, snapshot, same);
+  }
   // 指す記録を選んだときだけ、書く前にまとめて見せる（何も選んでいなければ、確かめるものが無い）
   if (asked > 0 && !(await confirmRun(describePlan(plan), "修正", { kind: "warning", work }))) {
     return cancelled(work);
@@ -195,7 +234,7 @@ async function repair(work: WorkEntry): Promise<void> {
   const newIds = new Map(plan.renumbered.map((record) => [record.from, record.newId]));
   await host?.afterRepair(
     work,
-    groups.flatMap((group) =>
+    decisions.flatMap(({ group }) =>
       group.members.map((member) => ({
         directory: group.kind.directory,
         name: member.name,
@@ -205,8 +244,12 @@ async function repair(work: WorkEntry): Promise<void> {
     )
   );
   void vscode.window.showInformationMessage(describeDone(plan));
-  // 直している間に、同期で別の重なりが届いていることがある
-  const rest = findDuplicateIds((await readDuplicateIdSnapshot(work)).files);
+  await showSameRecords(work, snapshot, same);
+  // 直している間に、同期で別の重なりが届いていることがある。同じと答えた組では催促しない
+  const answeredSame = new Set(same.map(groupKey));
+  const rest = findDuplicateIds((await readDuplicateIdSnapshot(work)).files).filter(
+    (group) => !answeredSame.has(groupKey(group))
+  );
   if (rest.length > 0) {
     whenNoticePicked(
       vscode.window.showWarningMessage(
@@ -224,7 +267,97 @@ function cancelled(work: WorkEntry): void {
   logStep("番号の重なりの修正：途中でやめたので、何も書いていません。");
 }
 
+/* ── 同じ資料だったとき ─────────────────────────────── */
+
+/**
+ * 「同じ」と答えたファイルの名前と更新の時刻を見せ、並べて開けるようにする。**何も書かない。**
+ *
+ * 要らないほうを消すようには書かない。知らせを読んだ時に片方がもう無ければ、残っている
+ * ただ1つの資料を消させてしまう。どちらが新しい・正しいとも言わない。
+ */
+async function showSameRecords(
+  work: WorkEntry,
+  snapshot: DuplicateIdSnapshot,
+  groups: readonly DuplicateIdGroup[]
+): Promise<void> {
+  for (const group of groups) {
+    const records = await recordsOnDisk(snapshot, group.members);
+    const names = records
+      .map(
+        ({ fileName, updatedAt }) =>
+          `${fileName}（${updatedAt ? `${formatDayTime(updatedAt)} 更新` : "更新の時刻は不明"}）`
+      )
+      .join("、");
+    const { label } = group.kind;
+    whenNoticePicked(
+      vscode.window.showInformationMessage(
+        `${records.length > 2 ? `同じ${label}が入っている` : `同じ${label}の`}` +
+          `${records.length}つのファイルは、変えていません。${names}。` +
+          `一覧に出るのは1つだけです。別の${label}だったときは、もう一度［${DUPLICATE_ID_REPAIR_LABEL}］を押してください。`,
+        COMPARE_LABEL
+      ),
+      async (picked) => {
+        if (picked !== COMPARE_LABEL) return;
+        // 3つ以上なら、1つ目とほかを1組ずつ。並べる窓は2つまでしか持てない
+        const [first, ...others] = records;
+        for (const other of others) {
+          await vscode.commands.executeCommand(
+            "vscode.diff",
+            first.uri,
+            other.uri,
+            `${first.fileName} ↔ ${other.fileName}`,
+            { preview: false }
+          );
+        }
+      },
+      { label: DUPLICATE_ID_REPAIR_LABEL, workFolder: work.folderPath }
+    );
+  }
+}
+
 /* ── 作者に訊く ───────────────────────────────────── */
+
+/**
+ * 同じ資料か、別の資料か。取りやめたら undefined。
+ *
+ * 3件以上のときは「どれも別か」を訊く。一部だけが同じなら、全部に手を付けない
+ * （どれとどれが同じかまで訊いて一部だけ分ける道は、まとめる機能が無いうちは作らない）。
+ */
+async function askSameOrDifferent(
+  files: readonly DuplicateIdFile[],
+  group: DuplicateIdGroup,
+  step: string
+): Promise<"same" | "different" | undefined> {
+  const members = group.members.filter((member) => member.copiedAs === null);
+  // 前の直しが途中で止まり、写しは置き終えている。別と答えてあるので、続きをするだけ
+  if (members.length === 1) return "different";
+  const { label } = group.kind;
+  const many = members.length > 2;
+  const choices = [
+    {
+      label: many ? `どれも別の${label}` : `別の${label}`,
+      detail: "番号を分けて、ファイルを書き換えます",
+      answer: "different" as const,
+    },
+    { label: many ? `同じ${label}が入っている` : `同じ${label}`, answer: "same" as const },
+  ];
+  // 似ていれば「同じ」を先頭に置く。**選んではおかない**（決めるのは作者）
+  if (likelySameRecord(files, { ...group, members })) choices.reverse();
+  const names = members
+    .map(
+      (member) =>
+        `「${member.name}」${member.firstChapter === null ? "" : `（第${member.firstChapter}話から）`}`
+    )
+    .join("・");
+  const picked = await showQuickPickKeepingFocus([...choices, cancelItem()], {
+    title: many
+      ? `この${members.length}件は、どれも別の${label}ですか${step}`
+      : `この2件は、同じ${label}ですか${step}`,
+    placeHolder: `${names}。いまは1件だけが一覧に出ています`,
+    ignoreFocusOut: true,
+  });
+  return picked && "answer" in picked && !isCancelItem(picked) ? picked.answer : undefined;
+}
 
 /** 先に作ったほうを選んでもらう。作った時刻が残っていない資料（人物など）で要る */
 async function askFirstMade(
@@ -399,7 +532,11 @@ function describeDone(plan: DuplicateIdPlan): string {
   const names = plan.renumbered.map((record) => `「${record.name}」は ${record.newId}`).join("、");
   const moved =
     plan.movedReferences > 0 ? `指していた記録${plan.movedReferences}件も付け替えました。` : "";
-  return `番号の重なりを直しました。${names} になりました。${moved}`;
+  // 番号を付け直したことが届く前にほかのパソコンでも直すと、違う番号が付いてまた重なる
+  return (
+    `番号の重なりを直しました。${names} になりました。${moved}` +
+    "ほかのパソコンでも使っている作品なら、ほかで直す前に、続けて保存・同期をしてください。"
+  );
 }
 
 export function describeRepairFailure(error: unknown): string {
