@@ -293,11 +293,12 @@ async function runSuite(
     const pickedIds = picked
       .map((item) => item.id)
       .filter((id) => id !== SAME_AS_LAST_ID);
+    const lastRow = picked.some((item) => item.id === SAME_AS_LAST_ID);
     sameAsLast =
-      lastIds !== undefined &&
-      picked.some((item) => item.id === SAME_AS_LAST_ID) &&
-      keepsPreviousSelection(pickedIds, lastIds);
-    checks = sortToRunOrder(sameAsLast && lastIds ? lastIds : pickedIds, pool);
+      lastIds !== undefined && lastRow && keepsPreviousSelection(pickedIds, lastIds);
+    // 機能を全部外して行だけを残した回は、前回の組を走らせる（実行の窓は省かない）
+    const onlyLastRow = lastRow && pickedIds.length === 0;
+    checks = sortToRunOrder(lastIds && (sameAsLast || onlyLastRow) ? lastIds : pickedIds, pool);
     if (checks.length === 0) {
       // 黙って終わると、押したのに何も起きなかったように見える
       void vscode.window.showInformationMessage(

@@ -8,6 +8,7 @@ import {
 } from "../../../src/features/proofreadingSuite";
 import {
   PROOFREADING_CONFIRMED_AI_KEY,
+  PROOFREADING_EPISODE_SELECTION_KEY,
   PROOFREADING_SUITE_SELECTION_KEY,
   aiSignature,
 } from "../../../src/core/proofreadingSuite";
@@ -195,11 +196,55 @@ describe("実行の窓を省くか", () => {
     expect(modals).toHaveLength(1);
   });
 
-  test("機能を全部外して行だけを残すと、前回の組が走る", async () => {
+  test("機能を全部外して行だけを残すと、前回の組を走らせるが確認の窓は出る", async () => {
     stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
     choose = (items) => items.filter((item) => item.id === "same");
     await run(free);
+    expect(modals).toHaveLength(1);
+    expect(calls).toEqual(RAN);
+  });
+
+  test("見積もりが取れない回は、同じ組でも窓が出る", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    await run(free, { estimate: async () => undefined });
+    expect(offered[0].detail).toContain("実行時に");
+    expect(modals).toHaveLength(1);
+  });
+
+  test("「この話」の道でも、同じ組・同じ AI なら窓を省き、AI が替われば出る", async () => {
+    stored.set(PROOFREADING_EPISODE_SELECTION_KEY, SELECTION);
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    const episode = { episodeFile: "C:/works/試しの作品/本文/001.txt" };
+    await run(free, episode);
+    expect(offered[0].id).toBe("same");
     expect(modals).toHaveLength(0);
+    await run(paid, episode);
+    expect(modals).toHaveLength(1);
+  });
+
+  test("AI が使えない窓のあと直して確かめ直しが通っても、実行の窓は省かない", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    let checked = 0;
+    // 使えない窓（ボタンは MessageItem）では直すボタンを、ふだんの確認（文字列）では［実行］を押す
+    window.showInformationMessage = (async (message: string, options?: unknown, ...buttons: unknown[]) => {
+      if (options && typeof options === "object" && "modal" in options) {
+        modals.push(message);
+        const first = buttons[0];
+        return typeof first === "string" ? "実行" : first;
+      }
+      return undefined;
+    }) as typeof window.showInformationMessage;
+    await run(free, {
+      ai: {
+        check: async () =>
+          checked++ === 0 ? [{ id: "typos", reason: "badKey", aiName: "Ollama" }] : [],
+        fix: async () => undefined,
+        stepScope: () => ({ features: [], providerIds: [] }),
+      } as unknown as ProofreadingSuiteDeps["ai"],
+    });
+    expect(checked).toBe(2);
+    // 使えない窓が1回、直ったあとの実行の窓が1回
+    expect(modals).toHaveLength(2);
     expect(calls).toEqual(RAN);
   });
 

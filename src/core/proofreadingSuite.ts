@@ -264,13 +264,13 @@ export function previousSelection(
 
 /**
  * 「前回と同じ組で実行」の行にチェックがあるまま決めたとき、前回の組を走らせるか。
- * 機能の側のチェックを触っていない（前回と同じ）か、全部外して行だけを残した場合
+ * 機能の側のチェックが前回のままのときだけ真。**全部外して行だけを残した回は偽**——
+ * 操作があいまいなので、走らせるのは前回の組でも実行の確認の窓は省かない
  */
 export function keepsPreviousSelection(
   pickedChecks: readonly string[],
   previous: readonly ProofreadingCheckId[]
 ): boolean {
-  if (pickedChecks.length === 0) return true;
   return (
     pickedChecks.length === previous.length &&
     previous.every((id) => pickedChecks.includes(id))

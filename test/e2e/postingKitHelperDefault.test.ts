@@ -56,7 +56,9 @@ async function waitGuide(page: Page, what: string): Promise<void> {
     },
     what,
     30_000
-  );
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（いまの題：${JSON.stringify(await quickPickTitle(page))}／行：${JSON.stringify((await quickPickRows(page).catch(() => [])).map((row) => row.label))}）`);
+  });
 }
 
 async function clipboard(session: E2ESession): Promise<string> {
