@@ -85,6 +85,8 @@ describe.each(PLACE_SHAPES)("印だけが本文に残った話（%s・本物の 
   });
 
   test("［記録してから取り込む］でも止める。書庫でほかの作品から押しても、ボタンは印のある作品を開く", async () => {
+    // 作者の設定で、git の答える道が「呼んだフォルダーから」になっていても見落とさない
+    two.here.git("config", "diff.relative", "true");
     two.sendFromThere({ [CHARACTER]: "{}\n" });
     two.here.write(EPISODE, marked());
     two.here.write(CHARACTER, "{ }\n");

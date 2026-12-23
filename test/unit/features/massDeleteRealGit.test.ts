@@ -118,6 +118,22 @@ describe("記録の前", () => {
     expect(asked[1].message).toContain("3話を、");
   });
 
+  test("作品のフォルダーから呼び、git の設定で道が「呼んだフォルダーから」になっていても、書庫ぜんぶを見る", async () => {
+    sent([...many(3, "作品A/本文"), ...many(3, "作品B/本文")]);
+    git(here, "config", "diff.relative", "true");
+    const inWorkA = nodePath.join(here, "作品A");
+    drop("作品B/本文");
+    answers = ["送らない"];
+    expect((await commitAllAsking(inWorkA, "記録", runGit, "send")).ok).toBe(false);
+    drop("作品A/本文");
+    answers = ["送らない"];
+    expect((await commitAllAsking(inWorkA, "記録", runGit, "send")).ok).toBe(false);
+    expect(asked.map((one) => one.message.slice(0, 2))).toEqual(["3話", "6話"]);
+    git(here, "add", "-A");
+    git(here, "commit", "--quiet", "-m", "ほかの道の記録");
+    expect((await checkDeletionBeforeSend(inWorkA, runGit, false))?.reason).toContain("（6話）");
+  });
+
   test("1話の削除・改名・並べ替え・章のフォルダーへの移動では訊かない", async () => {
     sent(many(8));
     drop(story(8));

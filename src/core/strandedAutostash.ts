@@ -1,6 +1,6 @@
 import * as path from "./paths";
 import { fileReader, isNotFound } from "./fileRead";
-import type { GitCommandRunner } from "./git";
+import { DIFF_WHOLE_REPO, type GitCommandRunner } from "./git";
 import { isStoryPath } from "./massDelete";
 
 /**
@@ -50,7 +50,7 @@ export async function storiesLeftInStash(
   id: string,
   run: GitCommandRunner
 ): Promise<string[] | undefined> {
-  const changed = await run(["diff", "--name-only", "--no-renames", "-z", `${id}^1`, id], cwd, TIMEOUT_MS);
+  const changed = await run([...DIFF_WHOLE_REPO, "--name-only", "--no-renames", "-z", `${id}^1`, id], cwd, TIMEOUT_MS);
   if (changed.code !== 0) return undefined;
   const left: string[] = [];
   for (const story of splitNul(changed.stdout).filter(isStoryPath)) {

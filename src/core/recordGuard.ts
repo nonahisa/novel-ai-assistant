@@ -2,7 +2,7 @@ import * as path from "./paths";
 import { isAuthoredFile, isConflictSideFile, parseConflicts } from "./conflictFile";
 import { toLf } from "./eolSpace";
 import { fileReader, isNotFound } from "./fileRead";
-import type { GitCommandRunner } from "./git";
+import { DIFF_WHOLE_REPO, type GitCommandRunner } from "./git";
 import { mapLimit } from "./mapLimit";
 import { massDeletion, withoutRewritten, type MassDeletion } from "./massDelete";
 
@@ -111,7 +111,7 @@ export async function findMassDeletion(
   accepted: ReadonlySet<string> = new Set()
 ): Promise<Checked<MassDeletion | undefined>> {
   const compared = range === "staged" ? ["--cached"] : ["@{u}...HEAD"];
-  const diff = await run(["diff", "--name-status", "-M", "-z", ...compared], cwd, TIMEOUT_MS);
+  const diff = await run([...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", ...compared], cwd, TIMEOUT_MS);
   if (diff.code !== 0) return { ok: false, detail: diff.stderr || diff.stdout };
   const { deleted, added } = parseNameStatus(diff.stdout);
   const gone = withoutRewritten(deleted, added).filter((one) => !accepted.has(one));
@@ -143,7 +143,7 @@ async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<S
   const found = new Set<string>();
   for (const side of ["MERGE_HEAD", "@{u}"]) {
     const diff = await run(
-      ["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", `HEAD...${side}`],
+      [...DIFF_WHOLE_REPO, "--name-only", "--no-renames", "--diff-filter=D", "-z", `HEAD...${side}`],
       cwd,
       TIMEOUT_MS
     );
@@ -162,7 +162,7 @@ async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<S
  */
 export async function findNewMarkers(cwd: string, run: GitCommandRunner): Promise<Checked<string[]>> {
   const diff = await run(
-    ["diff", "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<< "],
+    [...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<< "],
     cwd,
     TIMEOUT_MS
   );

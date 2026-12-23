@@ -6,10 +6,10 @@ export const FAKE_UPSTREAM = "0123456789abcdef0123456789abcdef01234567";
 /** 消えた物の確かめ */
 const NOTHING_GONE = new Set([
   "ls-files --deleted --full-name -z -- :/",
-  "diff --name-status -M -z --cached",
-  "diff --name-status -M -z @{u}...HEAD",
+  "-c diff.relative=false diff --name-status -M -z --cached",
+  "-c diff.relative=false diff --name-status -M -z @{u}...HEAD",
   // 印の組が増えた話は無い（`findNewMarkers`。`features/recordMarkersRealGit.test.ts` が本物の git で見る）
-  "diff --name-status -M -z --cached --no-textconv -G^<<<<<<< ",
+  "-c diff.relative=false diff --name-status -M -z --cached --no-textconv -G^<<<<<<< ",
 ]);
 
 /**
