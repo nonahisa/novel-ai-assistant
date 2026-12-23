@@ -34,7 +34,9 @@ import {
   type NoteFormatIncoming,
   type NoteTitleIncoming,
 } from "./noteSurfaceHost";
+import { answerNoteImage, isNoteImageMessage, type NoteImageIncoming } from "./noteImageHost";
 import {
+  confirmNoteCoverOverwrite,
   isNoteCoverMessage,
   noteCoverMemo,
   noteCoverViewUri,
@@ -2112,7 +2114,9 @@ type Incoming =
   /** note の面の題の欄（本文に題の行が無いときだけ送る。設計書6.69「書く面の題と扉絵の場所」） */
   | NoteTitleIncoming
   /** note の面の扉絵の窓だけが送る用件（設計書6.122。features/noteCoverHost.ts） */
-  | NoteCoverIncoming;
+  | NoteCoverIncoming
+  /** note の面へ作者の画像を入れる口（扉絵の枠と文中。設計書6.69「画像を入れる口」。features/noteImageHost.ts） */
+  | NoteImageIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -4396,6 +4400,29 @@ export class ManuscriptEditorProvider
           }
           break;
 
+        case "noteImagePick":
+        case "noteImageUris":
+        case "noteImageCover":
+        case "noteImageSave":
+          // 作者の画像を入れる口（設計書6.69）。note の面の入口で開いた画面にだけ答える
+          if (noteSurface && isNoteImageMessage(message)) {
+            await answerNoteImage(message, {
+              documentUri: document.uri,
+              work: this.deps.workOf(fromUri(document.uri)),
+              editorMode: isEditorMode(),
+              toWebview: (location) => panel.webview.asWebviewUri(location),
+              post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              log: (text) => void this.logForDocument(document, text),
+              onCoverSaved: () => {
+                noteCover.forget();
+                void send().catch(() => undefined);
+              },
+              // 「まだ無い」と覚えていると、足した行の画像がしばらく出ない
+              onImageSaved: (src) => void noteImageCache.delete(src),
+            });
+          }
+          break;
+
         case "notePreview":
           // **開いたその場で組んで返す**（次に打つまで空のままにしない）
           notePreviewWanted = message.on;
@@ -6340,12 +6367,7 @@ async function answerNoteCover(
     work,
     episodePath: filePath,
     dataUrl: message.dataUrl,
-    confirmOverwrite: async (relative) =>
-      (await vscode.window.showWarningMessage(
-        `扉絵 ${relative} はもうあります。上書きしますか`,
-        { modal: true, detail: "上書きすると、前の扉絵は残りません。" },
-        "上書き"
-      )) === "上書き",
+    confirmOverwrite: confirmNoteCoverOverwrite,
     log: ctx.log,
   });
   if (saved.kind === "saved") ctx.onSaved?.();

@@ -84,6 +84,17 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
+/** 今ある扉絵を替える前の確かめ（扉絵の窓の［保存］と、手持ちの画像を入れる口の両方が通る） */
+export async function confirmNoteCoverOverwrite(relative: string): Promise<boolean> {
+  return (
+    (await vscode.window.showWarningMessage(
+      `扉絵 ${relative} はもうあります。上書きしますか`,
+      { modal: true, detail: "上書きすると、前の扉絵は残りません。" },
+      "上書き"
+    )) === "上書き"
+  );
+}
+
 /**
  * 画面の canvas から届いた扉絵を保存する。
  *
@@ -96,9 +107,11 @@ export async function saveNoteCover(input: {
   episodePath: string;
   dataUrl: unknown;
   confirmOverwrite: (relative: string) => Promise<boolean>;
+  /** 失敗の知らせに添える、作者が次にすること。省けば扉絵の窓の［保存］のもの */
+  retry?: string;
   log: (text: string) => void;
 }): Promise<NoteCoverSaveResult> {
-  const retry = "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
+  const retry = input.retry ?? "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
   if (typeof input.dataUrl !== "string" || input.dataUrl.length > DATA_URL_MAX) {
     input.log("扉絵：画面から届いた画像の形か大きさが合わないので保存しませんでした");
     return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
@@ -141,7 +154,7 @@ export async function saveNoteCover(input: {
     input.log(`扉絵：保存できませんでした（${target}）：${error instanceof Error ? error.message : String(error)}`);
     return {
       kind: "failed",
-      message: `扉絵を ${relative} へ保存できませんでした。少し待ってから、もう一度［保存］を押してください。`,
+      message: `扉絵を ${relative} へ保存できませんでした。少し待ってから、${input.retry ?? "もう一度［保存］を押してください。"}`,
     };
   }
   return { kind: "saved", filePath: target, relative };

@@ -1,0 +1,237 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import * as nodePath from "node:path";
+import { Uri, window, workspace } from "../support/vscodeStub";
+import { memoryFs } from "../support/memoryDisk";
+import { absPath, fsPathOf } from "../support/osPath";
+import { bytesToBase64 } from "../../../src/core/noteEnvelope";
+import { NOTE_IMAGE_LIMITS } from "../../../src/core/noteImage";
+import type { WorkEntry } from "../../../src/models/types";
+
+/**
+ * 原稿（note）へ作者の画像を入れる口の、拡張機能の側（設計書6.69「画像を入れる口」）。
+ * どの用件にも必ず返事をすること・今ある絵を黙って上書きしないこと・届いた物を信用しないことを見る
+ */
+
+vi.mock("../../../src/core/workRegistry", async (original) => ({
+  ...(await original<typeof import("../../../src/core/workRegistry")>()),
+  readWorkConfig: async () => undefined,
+}));
+
+const { answerNoteImage, isNoteImageMessage } = await import("../../../src/features/noteImageHost");
+
+const work: WorkEntry = { id: "w", title: "作品", folderPath: absPath("作品"), registeredAt: "" };
+const imageKey = (name: string) => fsPathOf("作品", "本文", "画像", name);
+const coverKey = fsPathOf("作品", "設定", "note扉絵", "2026-12-13.png");
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52];
+
+function png(width = 3, height = 3, length = 33): Uint8Array {
+  const bytes = new Uint8Array(length);
+  bytes.set(PNG);
+  const view = new DataView(bytes.buffer);
+  view.setUint32(16, width);
+  view.setUint32(20, height);
+  return bytes;
+}
+const jpeg = () => Uint8Array.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+const svg = () => Uint8Array.from(Buffer.from("<svg><script/></svg>"));
+
+let disk: Map<string, Uint8Array>;
+let replies: Array<Record<string, unknown>>;
+let coverSaved = 0;
+
+beforeEach(() => {
+  disk = new Map();
+  replies = [];
+  coverSaved = 0;
+  const fs = memoryFs(disk, { readDirectory: "nested" }) as unknown as Record<string, (...args: never[]) => unknown>;
+  workspace.fs = {
+    ...fs,
+    // 作ったばかりの空のフォルダーは、空の一覧を返す（本物と同じ）
+    readDirectory: async (uri: { fsPath: string }) => {
+      try {
+        return await (fs.readDirectory as unknown as (uri: unknown) => Promise<unknown>)(uri);
+      } catch {
+        return [];
+      }
+    },
+  } as never;
+});
+
+async function ask(message: Record<string, unknown>, more: Record<string, unknown> = {}) {
+  await answerNoteImage(message as never, {
+    documentUri: Uri.file(absPath("作品", "本文", "2026-12-13.md")) as never,
+    work,
+    editorMode: false,
+    toWebview: (uri: { fsPath: string }) => ({ toString: () => "w:" + uri.fsPath }),
+    post: (reply: Record<string, unknown>) => replies.push(reply),
+    log: () => undefined,
+    onCoverSaved: () => void (coverSaved += 1),
+    onImageSaved: () => undefined,
+    ...more,
+  } as never);
+  expect(replies.length, "返事はちょうど1つ").toBe(1);
+  return replies[0];
+}
+
+describe("文中の画像の保存", () => {
+  test("記事と同じフォルダーの 画像/ へ、記事の名前と番号で置き、本文に書く道を返す", async () => {
+    const reply = await ask({
+      type: "noteImageSave",
+      seq: 7,
+      images: [
+        { name: "夕焼け.png", bytes: png() },
+        { name: "名前だけ.png", bytes: jpeg() },
+      ],
+    });
+    expect(reply).toMatchObject({
+      type: "noteImageSaved",
+      seq: 7,
+      message: "",
+      images: [
+        { src: "画像/2026-12-13-1.png", alt: "夕焼け", relative: "本文/画像/2026-12-13-1.png" },
+        // 拡張子は名乗りでなく中身から
+        { src: "画像/2026-12-13-2.jpg", alt: "名前だけ" },
+      ],
+    });
+    expect(disk.get(imageKey("2026-12-13-1.png"))).toEqual(png());
+    expect(disk.get(imageKey("2026-12-13-2.jpg"))).toEqual(jpeg());
+  });
+
+  test("同じ名前があれば別の名前にし、前の画像は1バイトも変えない", async () => {
+    const before = Uint8Array.from([1, 2, 3]);
+    disk.set(imageKey("2026-12-13-1.png"), before);
+    const reply = await ask({ type: "noteImageSave", seq: 1, images: [{ name: "a.png", bytes: png() }] });
+    expect(reply).toMatchObject({ images: [{ src: "画像/2026-12-13-2.png" }] });
+    expect(disk.get(imageKey("2026-12-13-1.png"))).toBe(before);
+  });
+
+  test("一覧を見たあとに同じ名前を置かれても、上書きせずに次の番号へ進む", async () => {
+    const fs = workspace.fs as unknown as Record<string, unknown>;
+    fs.readDirectory = async () => {
+      disk.set(imageKey("2026-12-13-1.png"), Uint8Array.of(9));
+      return [];
+    };
+    const reply = await ask({ type: "noteImageSave", seq: 1, images: [{ name: "a.png", bytes: png() }] });
+    expect(reply).toMatchObject({ images: [{ src: "画像/2026-12-13-2.png" }] });
+    expect(disk.get(imageKey("2026-12-13-1.png"))).toEqual(Uint8Array.of(9));
+  });
+
+  test.each([
+    ["SVG", [{ name: "絵.png", bytes: svg() }]],
+    ["1枚だけ SVG（ほかも書かない）", [{ name: "a.png", bytes: png() }, { name: "絵.svg", bytes: svg() }]],
+    ["大きすぎる", [{ name: "a.png", bytes: png(3, 3, NOTE_IMAGE_LIMITS.bodyBytes + 1) }]],
+    ["バイト列でない", [{ name: "a.png", bytes: "PNG" }]],
+    ["枚数が多すぎる", Array.from({ length: 21 }, () => ({ name: "a.png", bytes: png() }))],
+    ["空", []],
+    ["形が違う", null],
+  ])("%s は断り、1つも書かない", async (_name, images) => {
+    const reply = await ask({ type: "noteImageSave", seq: 1, images });
+    expect(reply.type).toBe("noteImageFailed");
+    expect(reply.message).toBeTruthy();
+    expect(disk.size).toBe(0);
+  });
+
+  test("編集者モード・作品の外の原稿では、理由を返して書かない", async () => {
+    const message = { type: "noteImageSave", seq: 1, images: [{ name: "a.png", bytes: png() }] };
+    expect((await ask(message, { editorMode: true })).message).toContain("編集者モード");
+    replies = [];
+    expect((await ask(message, { work: undefined })).message).toContain("作品フォルダーの外");
+    expect(disk.size).toBe(0);
+  });
+});
+
+describe("扉絵", () => {
+  const dataUrl = `data:image/png;base64,${bytesToBase64(png(1280, 670))}`;
+
+  test("無ければ確かめずに 設定/note扉絵/<記事の名前>.png へ置く", async () => {
+    expect(await ask({ type: "noteImageCover", seq: 1, dataUrl })).toMatchObject({
+      type: "noteImageCoverSaved",
+      kind: "saved",
+      relative: "設定/note扉絵/2026-12-13.png",
+    });
+    expect(disk.get(coverKey)).toEqual(png(1280, 670));
+    expect(coverSaved).toBe(1);
+  });
+
+  test("今ある扉絵は確かめ、断られたら1バイトも変えない", async () => {
+    const before = Uint8Array.of(1);
+    disk.set(coverKey, before);
+    const warn = vi.spyOn(window, "showWarningMessage").mockResolvedValue(undefined as never);
+    expect(await ask({ type: "noteImageCover", seq: 1, dataUrl })).toMatchObject({ kind: "cancelled" });
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(disk.get(coverKey)).toBe(before);
+    expect(coverSaved).toBe(0);
+    warn.mockRestore();
+  });
+
+  test("大きさの違う絵は断る（画面を信用しない）", async () => {
+    const reply = await ask({
+      type: "noteImageCover",
+      seq: 1,
+      dataUrl: `data:image/png;base64,${bytesToBase64(png(640, 335))}`,
+    });
+    expect(reply).toMatchObject({ kind: "failed" });
+    // 扉絵の窓の［保存］の案内は出さない（この口から頼んだ作者は窓を開いていない）
+    expect(reply.message).not.toContain("［保存］");
+    expect(disk.size).toBe(0);
+  });
+});
+
+describe("画像を読んで画面へ渡す", () => {
+  const outside = nodePath.resolve("/絵", "海.png");
+  const outsideKey = Uri.file(outside).fsPath;
+
+  test("選んだ画像の中身を渡す。元の画像は動かさない", async () => {
+    disk.set(outsideKey, png());
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => [Uri.file(outside)];
+    expect(await ask({ type: "noteImagePick", seq: 3, purpose: "cover" })).toEqual({
+      type: "noteImageRead",
+      seq: 3,
+      images: [{ name: "海.png", bytes: png() }],
+      message: "",
+    });
+    expect([...disk.keys()]).toEqual([outsideKey]);
+  });
+
+  test("選ばずに閉じたら、何も言わずに空を返す", async () => {
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => undefined;
+    expect(await ask({ type: "noteImagePick", seq: 3, purpose: "body" })).toMatchObject({ images: [], message: "" });
+  });
+
+  test("大きすぎる画像は、読む前に断る", async () => {
+    disk.set(outsideKey, png());
+    const readFile = vi.fn();
+    workspace.fs = {
+      ...memoryFs(disk, { fileStat: { type: 1, size: NOTE_IMAGE_LIMITS.bodyBytes + 1 } }),
+      readFile,
+    } as never;
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => [Uri.file(outside)];
+    const reply = await ask({ type: "noteImagePick", seq: 3, purpose: "body" });
+    expect(reply).toMatchObject({ images: [] });
+    expect(reply.message).toContain("10MBを超えている");
+    expect(readFile).not.toHaveBeenCalled();
+  });
+
+  test("落とされた場所が http・よその機械・形の違う物なら読みに行かない", async () => {
+    const readFile = vi.fn();
+    const stat = vi.fn();
+    workspace.fs = { ...memoryFs(disk), readFile, stat } as never;
+    const reply = await ask({
+      type: "noteImageUris",
+      seq: 4,
+      purpose: "body",
+      uris: ["https://example.com/a.png", "file://evil/share/a.png", 5],
+    });
+    expect(reply.type).toBe("noteImageFailed");
+    expect(readFile).not.toHaveBeenCalled();
+    expect(stat).not.toHaveBeenCalled();
+  });
+});
+
+test("自分の用件だけを見分ける", () => {
+  for (const type of ["noteImagePick", "noteImageUris", "noteImageCover", "noteImageSave"]) {
+    expect(isNoteImageMessage({ type })).toBe(true);
+  }
+  expect(isNoteImageMessage({ type: "noteCoverSave" })).toBe(false);
+  expect(isNoteImageMessage(null)).toBe(false);
+});
