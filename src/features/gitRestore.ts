@@ -145,7 +145,10 @@ export async function restoreFromHistory(
       commitAll(
         work.folderPath,
         `復元の前に自動保存（${new Date().toLocaleString("ja-JP")}）`,
-        run
+        run,
+        // 消えた話を取り戻しに来た作者を、「まとめて消えた」で止めない（設計書5.5.22）。読めないときは止まる。
+        // GitHub へは、送る前の確かめで止まる
+        { acceptDeleted: "all" }
       )
     );
     if (!saved.ok) {
@@ -160,7 +163,8 @@ export async function restoreFromHistory(
       whenNoticePicked(
         vscode.window.showErrorMessage(
           "いまの原稿を履歴へ残せなかったため、復元を中止しました。" +
-            "原稿には手を触れていません。",
+            "原稿には手を触れていません。" +
+            (saved.stopped && saved.detail ? `\n${saved.detail}` : ""),
           "ログを表示",
           "閉じる"
         ),
@@ -197,7 +201,9 @@ export async function restoreFromHistory(
   const recorded = await commitAll(
     work.folderPath,
     `${picked.date} の版に戻した（${picked.shortId}）`,
-    run
+    run,
+    // 消えるファイルは、戻す前の窓で名前を見せてある
+    { acceptDeleted: "all" }
   );
   if (!recorded.ok) {
     useLogFile(work.folderPath);

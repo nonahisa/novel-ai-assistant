@@ -1,0 +1,109 @@
+import * as vscode from "vscode";
+import type { GitCommandRunner } from "../core/git";
+import { commitAll, type GitSetupResult } from "../core/gitSetup";
+import { massDeletionPaths, type MassDeletion } from "../core/massDelete";
+import {
+  MASS_DELETION_UNKNOWN,
+  massDeletionDeclined,
+  massDeletionQuestion,
+  massDeletionStopped,
+  type MassDeletionStep,
+} from "../core/massDeleteText";
+import { normalizeForComparison } from "../core/paths";
+import { findMassDeletion, readRepoTop } from "../core/recordGuard";
+
+/**
+ * 消えた物が多すぎるときに作者へ確かめる窓と、その答えの持ち回り（設計書5.5.22）。
+ *
+ * 判定は `core/massDelete.ts`、文は `core/massDeleteText.ts`。ここは訊くことと、答えたあとの続け方だけを持つ。
+ */
+
+/**
+ * 作者が［消して送る］［消して記録］と答えた道（置き場の根ごと）。
+ *
+ * 記録で答えた直後の送信でもう一度訊かない・回線が無くて送れなかった分を自動の送り直しが止めないために要る。
+ * **起動し直すと忘れる**——そのときは自動では送らずに知らせ、［保存・同期］でもう一度訊く（安全な側）
+ */
+const accepted = new Map<string, Set<string>>();
+
+/** 確かめの窓。押さずに閉じたら「送らない」と同じ */
+async function askMassDeletion(found: MassDeletion, step: MassDeletionStep): Promise<boolean> {
+  const text = massDeletionQuestion(found, step);
+  // 先に並べたボタンが Enter の押し先になる。**消す側を先に置かない**
+  const picked = await vscode.window.showWarningMessage(
+    text.message,
+    { modal: true, detail: text.detail },
+    text.keep,
+    text.proceed
+  );
+  return picked === text.proceed;
+}
+
+/**
+ * 記録する。まとめて消えた形なら作者に訊き、**［消して送る］のあとは最初から集め直す**
+ * ——窓を出している間に話が戻る・別の話が消えることがあるため。見せていない物が消えていれば、もう一度訊く
+ */
+export async function commitAllAsking(
+  cwd: string,
+  message: string,
+  run: GitCommandRunner,
+  step: MassDeletionStep
+): Promise<GitSetupResult> {
+  let agreed: string[] = [];
+  for (;;) {
+    const result = await commitAll(cwd, message, run, { acceptDeleted: agreed });
+    if (!result.massDeletion) {
+      if (result.ok && agreed.length > 0) await remember(cwd, run, agreed);
+      return result;
+    }
+    if (!(await askMassDeletion(result.massDeletion, step))) {
+      return { ...result, detail: massDeletionDeclined(result.massDeletion, step) };
+    }
+    agreed = massDeletionPaths(result.massDeletion);
+  }
+}
+
+/** 送る前に止めたわけ */
+export interface SendStop {
+  /** 作者に見せる文 */
+  reason: string;
+  /**
+   * 同じ記録では何度試しても止まるか。真なら自動の道は覚えて、作者が押すまで試さない（`PushRejectionMemory`）。
+   * 偽は git が答えなかっただけなので、次の機会に試す
+   */
+  lasting: boolean;
+}
+
+/**
+ * 送る前に、記録済みで送っていない分にまとめて消えた形が無いかを見る。**止めるときだけ、そのわけ**を返す。
+ *
+ * 記録の前にも見ているが、ほかの道（VS Code のソース管理・前のバージョン・復元）で記録された分はここでしか止まらない。
+ * `ask` は、作者が押した道だけ真にする。自動の道では訊かずに送らない
+ */
+export async function checkDeletionBeforeSend(
+  cwd: string,
+  run: GitCommandRunner,
+  ask: boolean
+): Promise<SendStop | undefined> {
+  const first = await findMassDeletion(cwd, run, "unsent");
+  if (!first.ok) return { reason: MASS_DELETION_UNKNOWN, lasting: false };
+  if (!first.value) return undefined;
+  const key = normalizeForComparison(await readRepoTop(cwd, run));
+  const rest = await findMassDeletion(cwd, run, "unsent", accepted.get(key));
+  if (!rest.ok) return { reason: MASS_DELETION_UNKNOWN, lasting: false };
+  if (!rest.value) return undefined;
+  if (!ask) return { reason: massDeletionStopped(rest.value), lasting: true };
+  if (!(await askMassDeletion(rest.value, "send"))) {
+    return { reason: massDeletionDeclined(rest.value, "send"), lasting: true };
+  }
+  add(key, massDeletionPaths(rest.value));
+  return undefined;
+}
+
+async function remember(cwd: string, run: GitCommandRunner, paths: readonly string[]): Promise<void> {
+  add(normalizeForComparison(await readRepoTop(cwd, run)), paths);
+}
+
+function add(key: string, paths: readonly string[]): void {
+  accepted.set(key, new Set([...(accepted.get(key) ?? []), ...paths]));
+}

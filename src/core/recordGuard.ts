@@ -54,7 +54,7 @@ export async function findUnreadablePaths(
     if (listed.code !== 0) return { ok: false, detail: listed.stderr || listed.stdout };
     const deleted = [...new Set(splitNul(listed.stdout))];
     if (deleted.length === 0) return { ok: true, value: [] };
-    const root = await readRoot(cwd, run);
+    const root = await readRepoTop(cwd, run);
     const states = await mapLimit(deleted, STAT_CONCURRENCY, (one) => stateOf(path.join(root, one)));
     const doubtful = deleted.filter((_, index) => states[index] !== "gone");
     if (attempt > 0) return { ok: true, value: doubtful };
@@ -62,7 +62,8 @@ export async function findUnreadablePaths(
   }
 }
 
-async function readRoot(cwd: string, run: GitCommandRunner): Promise<string> {
+/** 置き場の根。読めなければ渡された場所のまま */
+export async function readRepoTop(cwd: string, run: GitCommandRunner): Promise<string> {
   const top = await run(["rev-parse", "--show-toplevel"], cwd, TIMEOUT_MS);
   return top.code === 0 && top.stdout.trim() !== "" ? top.stdout.trim() : cwd;
 }

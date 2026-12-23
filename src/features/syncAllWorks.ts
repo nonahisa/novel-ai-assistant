@@ -14,7 +14,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { describeSkippedDriveWorks } from "../core/driveDestination";
-import { commitAll, countBaselineOnlyStats, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
+import { countBaselineOnlyStats, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import * as paths from "../core/paths";
 import { buildSyncTarget } from "../core/syncTarget";
 import {
@@ -25,6 +25,7 @@ import {
 import { mapLimit } from "../core/mapLimit";
 import { canFetch, pullBeforeRecording } from "./gitSync";
 import { foldDivergence } from "./resolveDivergence";
+import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
 import {
   actionablePlans,
   afterCommit,
@@ -821,7 +822,8 @@ async function runPlan(
       return outcome;
     }
     const message = syncCommitMessage(trackable, new Date());
-    const committed = await commitAll(cwd, message, run);
+    // まとめて消えた形なら、ここで作者に訊く（設計書5.5.22）。断られたらこの置き場だけを止める
+    const committed = await commitAllAsking(cwd, message, run, plan.push ? "send" : "record");
     const next = afterCommit(committed);
     if (next.stop) {
       outcome.error = next.error;
@@ -914,6 +916,18 @@ async function runPlan(
       });
       return outcome;
     }
+    // 記録済みで送っていない分に、まとめて消えた形があれば訊く（設計書5.5.22）。いま記録で答えた分は訊かない
+    const stopped = await checkDeletionBeforeSend(cwd, run, true);
+    if (stopped) {
+      outcome.error = stopped.reason;
+      // 作者が送らないと決めた記録を、自動の送り直しが数分後にもう一度知らせない
+      if (stopped.lasting) globalPushRejections.remember(cwd, await headCommit(cwd, run), stopped.reason);
+      logFailure("すべて同期：消えた物が多いので送らなかった", { 置き場: name, 詳細: stopped.reason });
+      return outcome;
+    }
+    // 前に自動の道で止めた覚えを外す。残すと、［消して送る］と答えたあと回線が無くて送れなかった分を、
+    // 自動の送り直しが送らない（断られれば、下でまた覚える）
+    globalPushRejections.forget(cwd);
     const result = await push(cwd, deps.run);
     if (!result.ok && result.rejected) {
       /*

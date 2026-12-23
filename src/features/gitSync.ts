@@ -31,7 +31,6 @@ import {
 } from "../core/git";
 import { readDivergenceConflicts } from "../core/divergenceScan";
 import {
-  commitAll,
   countTrackableFiles,
   describeNetworkFailure,
   hasCommitIdentity,
@@ -55,6 +54,7 @@ import { isEditorMode } from "../core/actorContext";
 import { canRunProcesses } from "../core/runtime";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { globalPushRejections } from "./pushRejectionMemory";
+import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { noReasonText } from "../core/gitFailureReason";
 import {
@@ -1738,7 +1738,7 @@ ${reason}` : ""}`,
     }
     const pending = await countTrackableFiles(root, run);
     const committed = await withProgress("未記録の変更を記録しています…", () =>
-      commitAll(root, `取り込む前の自動保存（${pending}件）`, run)
+      commitAllAsking(root, `取り込む前の自動保存（${pending}件）`, run, "record")
     );
     if (!committed.ok) {
       useLogFile(work.folderPath);
@@ -1750,7 +1750,9 @@ ${reason}` : ""}`,
       // （`isOperating`）の中なので、待つと作者が閉じるまで送り直しが控え続ける
       whenNoticePicked(
         vscode.window.showErrorMessage(
-          `「${work.title}」の変更を記録できませんでした。`,
+          committed.stopped && committed.detail
+            ? `「${work.title}」：${committed.detail}`
+            : `「${work.title}」の変更を記録できませんでした。`,
           "ログを表示",
           "閉じる"
         ),
@@ -2011,6 +2013,20 @@ ${reason}` : ""}`,
     const unsendable = await findLargeFilesToSend(status.root, "@{u}", sendRun);
     const rejectedText =
       unsendable.length > 0 ? describeTooLargeToSend(unsendable) : undefined;
+    // 記録済みの分に、まとめて消えた形があれば訊く（設計書5.5.22。「すべて同期」と同じ）
+    const stopped = rejectedText ? undefined : await checkDeletionBeforeSend(status.root, sendRun, true);
+    if (stopped) {
+      useLogFile(work.folderPath);
+      logFailure("送信：消えた物が多いので送らなかった", { 作品: work.title, 詳細: stopped.reason });
+      if (stopped.lasting) {
+        globalPushRejections.remember(status.root, await headCommit(status.root, sendRun), stopped.reason);
+      }
+      void vscode.window.showWarningMessage(`「${work.title}」：${stopped.reason}`);
+      return false;
+    }
+    // 前に自動の道で止めた覚えを外す。残すと、［消して送る］と答えたあと回線が無くて送れなかった分を、
+    // 自動の送り直しが送らない（断られれば、下でまた覚える）
+    if (!rejectedText) globalPushRejections.forget(status.root);
     const result = rejectedText
       ? { ok: false as const, rejected: true, detail: rejectedText, reason: rejectedText }
       : await withProgress("この環境の変更を送信しています…", () =>

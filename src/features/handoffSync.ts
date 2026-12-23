@@ -42,6 +42,7 @@ import { whenNoticePicked } from "../views/notify";
 import { isEditorMode } from "../core/actorContext";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { globalPushRejections } from "./pushRejectionMemory";
+import { checkDeletionBeforeSend } from "./massDeletionAsk";
 import {
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
@@ -560,6 +561,7 @@ async function sendLocal(
  * - 送る記録に GitHub に送れない大きさ（100MB超）のファイルがある。開くたびに1GB 近くを
  *   送ろうとして時間切れになるのを防ぐ
  * - 同じ記録（HEAD）が前に GitHub に断られた（自動の送り直しと同じ覚え）
+ * - 記録済みの分に、まとめて消えた形がある（設計書5.5.22）
  *
  * 止めたときは報告に出す文を返す。止めないなら undefined
  */
@@ -572,7 +574,17 @@ async function blockedBeforePush(
   const remembered = globalPushRejections.rejectedReason(target.root, head);
   if (remembered) return remembered;
   const unsendable = await findLargeFilesToSend(target.root, "@{u}", run);
-  if (unsendable.length === 0) return undefined;
+  if (unsendable.length === 0) {
+    // 開いたときの点検では訊かない。まとめて消えた形なら送らずに知らせる（設計書5.5.22）
+    const stopped = await checkDeletionBeforeSend(target.root, run, false);
+    if (!stopped) return undefined;
+    if (stopped.lasting) globalPushRejections.remember(target.root, head, stopped.reason);
+    logFailure("開いたとき：消えた物が多いか確かめられないので、送らなかった", {
+      置き場: target.label,
+      詳細: stopped.reason,
+    });
+    return stopped.reason;
+  }
   const text = describeTooLargeToSend(unsendable);
   globalPushRejections.remember(target.root, head, text);
   logFailure("開いたとき：送る記録に GitHub に送れない大きさのファイルがあるので送らなかった", {

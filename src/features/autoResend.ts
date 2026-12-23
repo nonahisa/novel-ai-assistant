@@ -12,6 +12,7 @@ import {
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { noReasonText } from "../core/gitFailureReason";
 import { globalPushRejections, type PushRejectionMemory } from "./pushRejectionMemory";
+import { checkDeletionBeforeSend } from "./massDeletionAsk";
 import { whenNoticePicked } from "../views/notify";
 import {
   DEFAULT_RESEND_INTERVAL_MINUTES,
@@ -418,6 +419,25 @@ export class AutoResender implements vscode.Disposable {
         ファイル: unsendable.map((one) => `${one.path}（${one.size}バイト）`).join("、"),
       });
       this.noticeRejected(label, text, target.root);
+      return;
+    }
+
+    // **まとめて消えた形は、訊かずに送らない**（設計書5.5.22）。作者が見ていない所なので、知らせて［保存・同期］へ回す
+    const stopped = await checkDeletionBeforeSend(target.root, this.deps.run ?? runGit, false);
+    if (stopped) {
+      outcome.failed.push({ label, detail: stopped.reason });
+      if (stopped.lasting) rejections.remember(target.root, head, stopped.reason);
+      const known = this.failures.get(target.root);
+      this.failures.set(target.root, { count: (known?.count ?? 0) + 1, detail: stopped.reason });
+      if (known?.detail !== stopped.reason) {
+        await useSyncLog(target.root, target.works);
+        logFailure("自動の送り直し：消えた物が多いか確かめられないので、送らなかった", {
+          置き場: label,
+          きっかけ: trigger,
+          詳細: stopped.reason,
+        });
+      }
+      if (stopped.lasting) this.noticeRejected(label, stopped.reason, target.root);
       return;
     }
 

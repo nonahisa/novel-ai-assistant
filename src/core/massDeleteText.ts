@@ -71,9 +71,14 @@ export function massDeletionStopped(found: MassDeletion): string {
   );
 }
 
-/** 消えたものかを確かめられなかった（git が答えない）ので、送る前に止めた */
+/** 作者に訊けない道で、記録の前に止めた */
+export function massDeletionUnasked(found: MassDeletion): string {
+  return `消えた物が多いので、記録していません（${massDeletionCount(found)}）。\n${listed(found)}`;
+}
+
+/** 消えたものかを確かめられなかった（git が答えない）ので、記録・送信の前に止めた */
 export const MASS_DELETION_UNKNOWN =
-  "消えた話が無いかを確かめられなかったので、GitHub へ送っていません。少し待ってから、もう一度お試しください。";
+  "消えた話が無いかを確かめられなかったので、止めました。少し待ってから、もう一度お試しください。";
 
 /** 在るのに読めない物があるので、記録の前に止めた */
 export function unreadableStopped(paths: readonly string[]): string {

@@ -43,6 +43,7 @@ import { saveAndSyncLabel } from "../core/syncEntryNames";
 import { installGuideFor } from "../core/requirements";
 import { hostPlatform } from "../core/runtime";
 import { stopIfTooLargeToRecord } from "./largeFilesIgnore";
+import { commitAllAsking } from "./massDeletionAsk";
 import { pickGithubRepository } from "./githubRepoPicker";
 import { repositoryCloneUrl } from "../core/githubRepoList";
 
@@ -147,8 +148,14 @@ export async function recordChanges(
   });
   if (!message) return false;
 
-  const committed = await commitAll(target.folderPath, message.trim(), run);
+  const committed = await commitAllAsking(target.folderPath, message.trim(), run, "record");
   if (!committed.ok) {
+    if (committed.stopped && committed.detail) {
+      // こちらの守りで止めた文は、切らずにそのまま見せる（次の一手が後ろにある）
+      logFailure("変更の記録", { 内容: committed.detail });
+      void warnWithLog(`${target.label}：${committed.detail}`);
+      return false;
+    }
     reportFailure("変更の記録", committed.detail);
     return false;
   }

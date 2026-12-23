@@ -1,9 +1,10 @@
-import { afterEach, describe, expect, test } from "vitest";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { runGit } from "../../../src/core/git";
 import { commitAll } from "../../../src/core/gitSetup";
+import { setFileReaderForTests } from "../../../src/core/fileRead";
 import { configureTestRepo, git } from "../support/gitTemplate";
 import { denyListing } from "../support/unreadableFolder";
 
@@ -17,6 +18,8 @@ import { denyListing } from "../support/unreadableFolder";
 let base: string | undefined;
 let restoreAccess: (() => void) | undefined;
 
+// 下ごしらえ（`setup.ts`）が作り物に固定する読み口を、本物のディスクへ戻す
+beforeEach(() => setFileReaderForTests(undefined));
 afterEach(() => {
   restoreAccess?.();
   restoreAccess = undefined;

@@ -432,8 +432,11 @@ export function afterCommit(result: {
   ok: boolean;
   detail?: string;
   nothingToCommit?: boolean;
+  /** こちらの守りで止めた（`detail` は作者に見せる文そのもの。設計書5.5.22） */
+  stopped?: boolean;
   code?: number;
 }): { stop: true; error: string } | { stop: false; committed: boolean } {
+  if (!result.ok && result.stopped && result.detail) return { stop: true, error: result.detail };
   if (!result.ok) {
     // **warning の行を理由にしない**（設計書5.5.21。2026-11-14、LF→CRLF の warning が
     // 理由として並んだ）。エラーの行を前に出し、無ければ終了コードとログの在りかを言う。

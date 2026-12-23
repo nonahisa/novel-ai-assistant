@@ -18,6 +18,7 @@ vi.mock("../../../src/core/logger", () => ({
 import { runStartupHandoff } from "../../../src/features/handoffSync";
 import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import { window } from "../support/vscodeStub";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * 開いたときの点検が、置き場1つあたりで git を何本起こすか（2026-11-05）。
@@ -47,6 +48,8 @@ function makeGit(scenario: Scenario) {
   let behind = 0;
   let ahead = scenario.ahead;
   const runner: GitCommandRunner = async (args, cwd) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const joined = args.join(" ");
     calls.push(joined);
     const inside = cwd.startsWith(ROOT);

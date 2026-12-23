@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import type { GitCommandRunner } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 import { FileType, workspace } from "./vscodeStub";
+import { noConflictAnswer } from "./conflictCheck";
 
 /**
  * 同じ置き場（書庫）に、フォルダーが見つからない作品があるときの試験の部品
@@ -67,6 +68,8 @@ export function setUpMissingWork(): MissingWorkHarness {
     counts: { behind: 0, ahead: 1 },
     porcelain: " M いじめられっ子/a.txt\n D たゆたう鉛/b.txt\n",
     run: async (args, cwd) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       harness.calls.push(args);
       // 無いフォルダーでは子プロセスが起きない（作業場所が無い）
       if (!harness.folders.has(norm(cwd))) {

@@ -12,7 +12,8 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { mergeProposalJsonl } from "../core/editingRepo";
-import { commitAll, countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
+import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
+import { commitAllAsking } from "./massDeletionAsk";
 import {
   describeTooLargeToRecord,
   findLargeFilesToRecord,
@@ -600,15 +601,20 @@ export async function foldDivergence(
         ...(untracked.length > 0 ? { tooLarge: { root: large.root, files: untracked } } : {}),
       };
     }
-    const committed = await commitAll(
+    // ここへ来るのは作者が押した道だけ（自動の経路は上で記録を飛ばす）なので、まとめて消えた形は訊ける
+    const committed = await commitAllAsking(
       root,
       `合わせる前の自動保存（${pending}件）`,
-      run
+      run,
+      "record"
     );
     if (!committed.ok) {
       return {
         ok: false,
-        reason: `記録できませんでした: ${committed.detail ?? ""}`,
+        reason:
+          committed.stopped && committed.detail
+            ? committed.detail
+            : `記録できませんでした: ${committed.detail ?? ""}`,
       };
     }
   }

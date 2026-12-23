@@ -1,11 +1,12 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { hasLeftoverConflicts, parseStatusPorcelainPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import { hasLeftoverConflicts, parseStatusPorcelainPaths, runGitForPaths, type GitCommandResult, type GitCommandRunner } from "./git";
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
-import { unreadableStopped } from "./massDeleteText";
+import { findMassDeletion, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
+import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -38,6 +39,13 @@ export interface GitSetupResult {
    * 扱い、**後の手順（取り込み・送信）は続ける**こと。
    */
   nothingToCommit?: boolean;
+  /**
+   * 消えた物が多すぎるので、記録せずに止めた（`commitAll` のみ。設計書5.5.22）。作者に訊ける呼び手は
+   * `features/massDeletionAsk.ts` の `commitAllAsking` を使う
+   */
+  massDeletion?: MassDeletion;
+  /** git の失敗でなく、こちらの守りで止めた（`detail` は作者に見せる文そのもの） */
+  stopped?: boolean;
   /**
    * 失敗したときの git の終了コード（設計書5.5.21）。git の文に理由の行が無いとき
    * （warning しか出さずに止まった）に、空の理由の代わりに添える
@@ -170,6 +178,11 @@ export async function countTrackableFiles(
 export interface CommitAllOptions {
   /** ファイルが在るかの調べ方（試験で差し替える） */
   stateOf?: EntryStateOf;
+  /**
+   * 作者が「消してよい」と答えた道。**ここに無い物がまとめて消えていれば、記録せずに止める。**
+   * `"all"` は、消える物を別の窓で見せ終えた復元だけが使う
+   */
+  acceptDeleted?: readonly string[] | "all";
 }
 
 /**
@@ -199,20 +212,38 @@ export async function commitAll(
   // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
   // どの道から来ても、競合マーカーの残った原稿は記録しない
   if (await hasLeftoverConflicts(cwd, run)) {
-    return { ok: false, detail: "2台の直しが食い違ったままのファイルがあるので、記録していません。残す文を選んでから、もう一度お試しください。" };
+    return { ok: false, stopped: true, detail: "2台の直しが食い違ったままのファイルがあるので、記録していません。残す文を選んでから、もう一度お試しください。" };
   }
   // **「読めない」を「消した」と記録しない**（設計書5.5.22）。消えたという道を1つずつ調べ、無いと言い切れなければ、
   // 何も索引へ載せないうちに止める
   const unreadable = await findUnreadablePaths(cwd, run, options.stateOf);
   if (!unreadable.ok) return { ok: false, detail: unreadable.detail.trim() };
-  if (unreadable.value.length > 0) return { ok: false, detail: unreadableStopped(unreadable.value) };
+  if (unreadable.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value) };
 
   const added = await run(["add", "-A"], cwd, LOCAL_TIMEOUT_MS);
   if (added.code !== 0) return failure(added);
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
   if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
-  if (skipped.value.length > 0) return { ok: false, detail: unreadableStopped(skipped.value) };
+  if (skipped.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(skipped.value) };
+
+  // **まとめて消えた形は、理由が何であってもここで止まる**（読めない・一覧が空・本当に無い）。
+  // 改名を消えたと数えないために、索引へ載せたあとの差分で見る
+  if (options.acceptDeleted !== "all") {
+    const found = await findMassDeletion(cwd, run, "staged");
+    if (!found.ok) return { ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN };
+    if (found.value && hasUnseenDeletion(found.value, options.acceptDeleted ?? [])) {
+      // 「消した」を索引に残さない（ソース管理の画面の記録や、次の合流が拾う）。ほかの変更は載せたままでよい
+      await runGitForPaths(
+        run,
+        ["reset", "-q"],
+        massDeletionPaths(found.value).map((one) => `:(top,literal)${one}`),
+        cwd,
+        LOCAL_TIMEOUT_MS
+      );
+      return { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) };
+    }
+  }
 
   if (await nothingStaged(cwd, run)) return { ok: true, nothingToCommit: true };
 

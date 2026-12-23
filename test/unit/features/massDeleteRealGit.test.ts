@@ -1,0 +1,228 @@
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import * as fs from "node:fs";
+import * as os from "node:os";
+import * as nodePath from "node:path";
+import { runGit } from "../../../src/core/git";
+import { commitAll } from "../../../src/core/gitSetup";
+import { setFileReaderForTests } from "../../../src/core/fileRead";
+import { checkDeletionBeforeSend, commitAllAsking } from "../../../src/features/massDeletionAsk";
+import { configureTestRepo, git } from "../support/gitTemplate";
+import { window } from "../support/vscodeStub";
+
+/**
+ * まとめて消えた形を、記録・送信の前に作者へ確かめる（設計書5.5.22）。**本物の git** で見る。
+ *
+ * フォルダーが読めない・一覧が空・本当に無い、のどれでも、最後はここで止まる。ふつうの1話の削除・改名・
+ * 章のフォルダーへの移動では止めない。
+ */
+
+let base: string;
+let here: string;
+/** 窓に出た文（題・中身・ボタン）と、返す答え。関数なら窓を出している間に走らせる */
+let asked: { message: string; detail: string; buttons: string[] }[] = [];
+let answers: (string | (() => string | undefined))[] = [];
+
+beforeEach(() => {
+  // 下ごしらえ（`setup.ts`）が作り物に固定する読み口を、本物のディスクへ戻す
+  setFileReaderForTests(undefined);
+  asked = [];
+  answers = [];
+  Object.assign(window, {
+    showWarningMessage: async (message: string, options: { detail?: string }, ...buttons: string[]) => {
+      asked.push({ message, detail: options.detail ?? "", buttons });
+      const next = answers.shift();
+      return typeof next === "function" ? next() : next;
+    },
+  });
+  base = fs.mkdtempSync(nodePath.join(os.tmpdir(), "yomenai_"));
+  git(base, "init", "--quiet", "--bare", "-b", "main", "origin.git");
+  git(base, "clone", "--quiet", "origin.git", "here");
+  here = nodePath.join(base, "here");
+  configureTestRepo(here);
+  git(here, "checkout", "--quiet", "-B", "main");
+});
+afterEach(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+
+const write = (relative: string, text: string): void => {
+  const target = nodePath.join(here, ...relative.split("/"));
+  fs.mkdirSync(nodePath.dirname(target), { recursive: true });
+  fs.writeFileSync(target, text, "utf8");
+};
+const drop = (relative: string): void => fs.rmSync(nodePath.join(here, ...relative.split("/")), { recursive: true });
+const move = (from: string, to: string): void => {
+  fs.mkdirSync(nodePath.dirname(nodePath.join(here, to)), { recursive: true });
+  fs.renameSync(nodePath.join(here, from), nodePath.join(here, to));
+};
+const bodyOf = (number: number): string => `第${number}話の本文。\n${`${number}の場面が続く。\n`.repeat(20)}`;
+const story = (number: number, folder = "本文"): string => `${folder}/第${number}話.txt`;
+/** 話を書いて記録し、GitHub 役へ送っておく */
+function sent(paths: string[]): void {
+  paths.forEach((one, index) => write(one, bodyOf(index + 1)));
+  git(here, "add", "-A");
+  git(here, "commit", "--quiet", "-m", "最初の記録");
+  git(here, "push", "--quiet", "-u", "origin", "main");
+}
+const many = (n: number, folder?: string): string[] => Array.from({ length: n }, (_, i) => story(i + 1, folder));
+const head = (): string => git(here, "rev-parse", "HEAD").trim();
+const record = () => commitAllAsking(here, "記録", runGit, "send");
+
+describe("記録の前", () => {
+  test("全部の話が消えていたら訊く。［送らない］なら記録せず、消したことにした印も残さない", async () => {
+    sent(many(10));
+    const before = head();
+    drop("本文");
+    answers = ["送らない"];
+    const result = await record();
+    expect(asked).toHaveLength(1);
+    expect(asked[0].message).toBe("10話を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？");
+    expect(asked[0].detail).toContain("・第1話\n");
+    expect(asked[0].detail).toMatch(/ほか 2話$/);
+    expect(asked[0].buttons).toEqual(["送らない", "消して送る"]);
+    expect(result.ok).toBe(false);
+    expect(result.massDeletion?.stories).toHaveLength(10);
+    expect(head()).toBe(before);
+    expect(git(here, "diff", "--cached", "--name-only", "--diff-filter=D").trim()).toBe("");
+  });
+
+  test("窓を押さずに閉じても、記録しない", async () => {
+    sent(many(3));
+    drop("本文");
+    expect((await record()).ok).toBe(false);
+  });
+
+  test("［消して送る］なら記録し、そのまま送る前にもう一度は訊かない", async () => {
+    sent(many(4));
+    drop("本文");
+    answers = ["消して送る"];
+    expect(await record()).toMatchObject({ ok: true });
+    expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
+    expect(asked).toHaveLength(1);
+  });
+
+  test("書庫の1作品だけ・1つの章だけが丸ごと消えたときも訊く", async () => {
+    sent([...many(20, "作品A/本文"), ...many(2, "作品B/本文"), ...many(3, "作品A/本文/第二章")]);
+    drop("作品B/本文");
+    await record();
+    expect(asked[0].message).toContain("2話を、");
+    git(here, "checkout", "--", ".");
+    drop("作品A/本文/第二章");
+    await record();
+    expect(asked[1].message).toContain("3話を、");
+  });
+
+  test("1話の削除・改名・並べ替え・章のフォルダーへの移動では訊かない", async () => {
+    sent(many(8));
+    drop(story(8));
+    move(story(1), "本文/第1話 出会い.txt");
+    move(story(2), "本文/tmp.txt");
+    move(story(3), story(2));
+    move("本文/tmp.txt", story(3));
+    for (const number of [4, 5, 6]) move(story(number), story(number, "本文/第二章"));
+    expect(await record()).toMatchObject({ ok: true });
+    expect(asked).toEqual([]);
+  });
+
+  test("書き出しだけの1話に題を付けて書き進めても、消えたと数えない", async () => {
+    write(story(1), "あ\n");
+    git(here, "add", "-A");
+    git(here, "commit", "--quiet", "-m", "最初の記録");
+    drop(story(1));
+    write("本文/第1話 出会い.txt", bodyOf(1));
+    expect(await record()).toMatchObject({ ok: true });
+    expect(asked).toEqual([]);
+  });
+});
+
+describe("窓を出している間に、手元が変わったとき", () => {
+  test("話が戻ったら、戻った話は消さずに記録する", async () => {
+    sent(many(6));
+    for (const number of [1, 2, 3, 4]) drop(story(number));
+    answers = [
+      () => {
+        for (const number of [1, 2, 3]) write(story(number), bodyOf(number));
+        return "消して送る";
+      },
+    ];
+    expect(await record()).toMatchObject({ ok: true });
+    expect(asked).toHaveLength(1);
+    expect(git(here, "ls-files", "-z").split("\0").filter(Boolean)).toHaveLength(5);
+  });
+
+  test("別の話も消えていたら、もう一度訊く", async () => {
+    sent(many(6));
+    for (const number of [1, 2, 3]) drop(story(number));
+    answers = [
+      () => {
+        drop(story(4));
+        return "消して送る";
+      },
+      "送らない",
+    ];
+    expect((await record()).ok).toBe(false);
+    expect(asked.map((one) => one.message.slice(0, 2))).toEqual(["3話", "4話"]);
+  });
+});
+
+describe("送る前（記録済みで、まだ送っていない分）", () => {
+  /** ほかの道（VS Code のソース管理など）で、消えた形のまま記録された */
+  function recordedElsewhere(): void {
+    sent(many(5));
+    drop("本文");
+    git(here, "add", "-A");
+    git(here, "commit", "--quiet", "-m", "ほかの道の記録");
+  }
+
+  test("押した同期では訊き、［送らない］なら止める", async () => {
+    recordedElsewhere();
+    answers = ["送らない"];
+    expect((await checkDeletionBeforeSend(here, runGit, true))?.reason).toContain("5話が無くなっているので、送っていません");
+    answers = ["消して送る"];
+    expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
+    // 回線が無くて送れなかったあとの、自動の送り直しでは止めない
+    expect(await checkDeletionBeforeSend(here, runGit, false)).toBeUndefined();
+    expect(asked).toHaveLength(2);
+  });
+
+  test("自動の道では、訊かずに送らず、件数と題を言う", async () => {
+    recordedElsewhere();
+    const stop = await checkDeletionBeforeSend(here, runGit, false);
+    expect(stop?.reason).toContain("消えた物が多いので、GitHub へ送っていません（5話）");
+    expect(stop?.reason).toContain("・第1話");
+    expect(stop?.lasting).toBe(true);
+    expect(asked).toEqual([]);
+  });
+
+  test("消していなければ何も言わない。もう1台が足した話を、こちらが消したと数えない", async () => {
+    sent(many(2));
+    git(base, "clone", "--quiet", "origin.git", "there");
+    const there = nodePath.join(base, "there");
+    configureTestRepo(there);
+    for (const number of [3, 4, 5, 6]) fs.writeFileSync(nodePath.join(there, "本文", `第${number}話.txt`), bodyOf(number));
+    git(there, "add", "-A");
+    git(there, "commit", "--quiet", "-m", "もう1台");
+    git(there, "push", "--quiet");
+    write(story(1), "手元の直し\n");
+    git(here, "commit", "--quiet", "-am", "手元");
+    git(here, "fetch", "--quiet");
+    expect(await checkDeletionBeforeSend(here, runGit, false)).toBeUndefined();
+  });
+
+  test("調べられなければ、送らない", async () => {
+    write(story(1), "あ\n");
+    git(here, "add", "-A");
+    git(here, "commit", "--quiet", "-m", "送り先と比べられない");
+    expect(await checkDeletionBeforeSend(here, runGit, false)).toMatchObject({
+      reason: expect.stringContaining("確かめられなかった"),
+      lasting: false,
+    });
+  });
+});
+
+test("訊く口の無い記録は、訊かずに止めて、わけを言う", async () => {
+  sent(many(3));
+  drop("本文");
+  const result = await commitAll(here, "自動の記録", runGit);
+  expect(result).toMatchObject({ ok: false });
+  expect(result.detail).toContain("3話");
+  expect(asked).toEqual([]);
+});
