@@ -397,6 +397,9 @@ describe("置き換えが保存に間に合わなかった保存を、正しい�
         calls.push("保存");
         return true;
       },
+      onUnencodable: async (report) => {
+        calls.push(`控え ${report.text}`);
+      },
       warn: (message) => warnings.push(message),
       log: (_work, message) => logs.push(message),
       workFolderOf: () => WORK,
@@ -535,24 +538,99 @@ describe("置き換えが保存に間に合わなかった保存を、正しい�
     expect(h.warnings).toEqual([]);
   });
 
-  it("書き終わりの知らせが来なければ、もう1回だけ保存し、それもだめなら窓で知らせる", async () => {
-    for (const second of [true, false]) {
+  it("書き終わりを待つ間に閉じられた・save() が投げたときも、窓で知らせる", async () => {
+    for (const how of ["閉じる", "投げる"]) {
       const { document, state } = liveDocument("あ〜");
-      const answers = [false, second];
       const h = repairHarness({
         savedWaitMs: 5,
         save: async () => {
-          h.calls.push("保存");
-          return answers.shift() ?? false;
+          if (how === "投げる") throw new Error("Document has been closed");
+          state.isClosed = true;
+          return false;
         },
       });
       const repair = createLateSaveRepair(h.deps);
       fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
       state.isDirty = false;
       await repair.didSave(document);
-      expect(h.calls.filter((call) => call === "保存")).toHaveLength(2);
-      expect(h.warnings).toHaveLength(second ? 0 : 1);
+      expect(h.warnings).toHaveLength(1);
     }
+  });
+
+  it("きれいな本文で始まった保存の途中に「〜」が入って「?」で書かれたときも、置き換えて保存し直す", async () => {
+    const { document, state } = liveDocument("あ～");
+    const h = repairHarness();
+    const repair = createLateSaveRepair(h.deps);
+    // 受け口の時点では置き換える字が無い（計画は空）
+    fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
+    state.text = "あ～〜";
+    state.version += 1;
+    state.isDirty = false;
+    await repair.didSave(document);
+    expect(h.calls).toEqual(["当てる ～", "保存"]);
+    expect(h.logs.join("\n")).toContain("保存し直しました");
+  });
+
+  it("保存の途中に打たれた絵文字を〓にするときは、元の字の控えを残してから保存する", async () => {
+    const { document, state } = liveDocument("あ");
+    const h = repairHarness();
+    const repair = createLateSaveRepair(h.deps);
+    repair.willSave(document, 1, Promise.resolve([]));
+    state.text = "あ😀";
+    state.version += 1;
+    await repair.didSave(document);
+    expect(h.calls).toEqual(["当てる 〓", "控え あ😀", "保存"]);
+  });
+
+  it("計画が空で、Shift_JIS でない原稿なら、書けない字があっても何もしない", async () => {
+    const { document, state } = liveDocument("あ");
+    const h = repairHarness({ isShiftJis: async () => false });
+    const repair = createLateSaveRepair(h.deps);
+    repair.willSave(document, 1, Promise.resolve([]));
+    state.text = "あ〜";
+    state.version += 1;
+    await repair.didSave(document);
+    expect(h.calls).toEqual([]);
+  });
+
+  it("置き換える先の無い読めない字（U+FFFD）だけなら、保存し直しも窓も出さない", async () => {
+    const { document, state } = liveDocument("あ\uFFFD");
+    const h = repairHarness();
+    const repair = createLateSaveRepair(h.deps);
+    state.isDirty = false;
+    await repair.didSave(document);
+    repair.willSave(document, state.version, Promise.resolve([]));
+    await repair.didSave(document);
+    expect(h.calls).toEqual([]);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it("ほかの拡張機能が保存のたびに「〜」へ戻しても、回り続けずに窓で知らせて止まる", async () => {
+    const { document, state } = liveDocument("あ");
+    let saves = 0;
+    const h = repairHarness({
+      now: () => 0,
+      applyEdits: async () => {
+        state.text = state.text.replace(/〜/g, "～");
+        state.version += 1;
+        return true;
+      },
+      save: async () => {
+        saves += 1;
+        if (saves < 500) await round();
+        return true;
+      },
+    });
+    const repair = createLateSaveRepair(h.deps);
+    const round = async (): Promise<void> => {
+      repair.willSave(document, state.version, Promise.resolve([]));
+      state.text = "あ〜";
+      state.version += 1;
+      await repair.didSave(document);
+    };
+    await round();
+    expect(saves).toBeLessThan(100);
+    expect(h.warnings).toHaveLength(1);
   });
 
   it("保存と同時に打って書き換えが捨てられた保存は、続けて何回起きても直し、窓を出さない", async () => {

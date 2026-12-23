@@ -179,6 +179,8 @@ export interface LateSaveRepairDeps {
    * 書けたかでなく「いま未保存でないか」を返す（本体のコード）。書けたかは `saveAndConfirm` が見る
    */
   save(document: vscode.TextDocument): Promise<boolean>;
+  /** 〓にした字がある。返す約束は控えを残し終えたら済む（受け口の `ShiftJisSaveDeps` と同じ係） */
+  onUnencodable(report: UnencodableSave): Promise<void>;
   /** 直せなかったことを真ん中の窓で知らせる */
   warn(message: string, detail: string): void;
   log(workFolder: string | undefined, message: string): void;
@@ -198,6 +200,11 @@ const LATE_EDIT_WAIT_MS = 3_000;
 /** 同じ文書で続けて保存し直すのは、この間に2回まで（3回目は直さずに知らせる。保存し直しを繰り返さない） */
 const REPAIR_WINDOW_MS = 30_000;
 const REPAIR_LIMIT = 2;
+/**
+ * 作者が保存と同時に打ったための保存し直しの上限（`REPAIR_WINDOW_MS` の間）。人が打つ速さでは届かない。
+ * ほかの拡張機能が保存のたびに「〜」へ戻すと、保存し直しが終わらないため
+ */
+const TYPED_REPAIR_LIMIT = 60;
 /** 置き換えを当てる瞬間に作者が打つと断られる。今の本文で作り直して当てる回数の上限 */
 const REPAIR_APPLY_TRIES = 5;
 /** `save()` が false のとき、ほかの保存の書き終わりを待つ長さ */
@@ -227,7 +234,21 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
 } {
   const pending = new Map<string, { version: number; edits: Promise<readonly vscode.TextEdit[]> }>();
   const repairs = new Map<string, number[]>();
+  const typedRepairs = new Map<string, number[]>();
   const now = (): number => (deps.now ? deps.now() : Date.now());
+  /** 保存し直しを1回数える。上限に届いていれば数えずに false */
+  const countRepair = (counts: Map<string, number[]>, key: string, limit: number): boolean => {
+    const recent = (counts.get(key) ?? []).filter((at) => now() - at < REPAIR_WINDOW_MS);
+    const allowed = recent.length < limit;
+    counts.set(key, allowed ? [...recent, now()] : recent);
+    return allowed;
+  };
+  /**
+   * 置き換えの要る字が残っていないか。読めない字（U+FFFD）は書けないが、置き換える先も無い。
+   * 直す所が無いのに保存し直して窓を出さないよう、残っていないほうに数える
+   */
+  const needsNoRepair = (text: string): boolean =>
+    roundTripsInShiftJis(text) || planShiftJisSave(text).spans.length === 0;
   /** 文書ごとの、書き終わりを待っている人（`saveAndConfirm`） */
   const savedListeners = new Map<string, Set<() => void>>();
 
@@ -240,7 +261,8 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
    * 書いた中身に「?」が混じったかは、その知らせの `didSave` が自分で見る。
    *
    * 知らせも来ていないのは、ほかの保存の参加者を処理中で断られたか、本当に書けないとき。前者は
-   * その保存の書き終わりを待てば済む。来なければもう1回だけ保存する
+   * その保存の書き終わりを待てば済む（先に当てた置き換えはその保存に入る）。来なければ書けていない。
+   * 頼み直しても同じ失敗で、VS Code の知らせがもう一度出るだけになる（`runSaveRequest` と同じ考え）
    */
   const saveAndConfirm = async (document: vscode.TextDocument): Promise<boolean> => {
     const key = document.uri.toString();
@@ -253,7 +275,8 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
     const listeners = savedListeners.get(key) ?? new Set<() => void>();
     savedListeners.set(key, listeners.add(listener));
     try {
-      if ((await deps.save(document)) || written) return true;
+      // 閉じた文書では save() が投げる。黙らず、書けなかったと返して窓へ回す
+      if ((await deps.save(document).catch(() => false)) || written) return true;
       await new Promise<void>((resolve) => {
         const timer = setTimeout(resolve, deps.savedWaitMs ?? SAVED_WAIT_MS);
         wake = () => {
@@ -261,7 +284,7 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
           resolve();
         };
       });
-      return written || (await deps.save(document)) || written;
+      return written;
     } finally {
       listeners.delete(listener);
       if (listeners.size === 0) savedListeners.delete(key);
@@ -296,14 +319,20 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
       const dirtyAtSave = hasUnsavedEdits(document);
       const filePath = path.fromUri(document.uri);
       if (!deps.isTarget(filePath)) return;
-      const savedClean = roundTripsInShiftJis(textAtSave);
+      const savedClean = needsNoRepair(textAtSave);
 
       /** 「?」で書かれたのが確か（版が変わっていない・保存した本文に書けない字がある） */
       let certain: boolean;
       if (entry) {
         const planned = await entry.edits.catch(() => [] as readonly vscode.TextEdit[]);
-        // 書き換えを計画しなかった保存は、Shift_JIS でないか、置き換える字が無かった
-        if (planned.length === 0) return;
+        if (planned.length === 0) {
+          /*
+            受け口の時点では、Shift_JIS でないか、置き換える字が無かった。**保存した本文でもう一度見る**：
+            受け口のあと書くまでの間に作者が「〜」を打つと、「?」で書かれたまま未保存の印も立たず、
+            誰にも知らせずに残る（2026-12-23、レビューで見つけた）
+          */
+          if (savedClean || !(await deps.isShiftJis(document))) return;
+        }
         certain = versionAtSave === entry.version || !savedClean;
         if (!certain) {
           /*
@@ -332,17 +361,15 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
       /*
         受け口が答える前に**作者が続きを打つ**と、VS Code は書き換えを捨てて保存する（版が進み、書けない字が
         残る）。続けて打って保存すれば何度でも起き、機械の遅さでも保存し直しのくり返しでもないので、
-        回数に数えない。数えると、打っている最中に窓が出てキーを取る（2026-12-23、Mac で4回中4回）
+        `REPAIR_LIMIT` には数えない。数えると、打っている最中に窓が出てキーを取る（2026-12-23、Mac で4回中4回）
       */
       const typedWhileSaving = entry !== undefined && versionAtSave !== entry.version;
-      if (!typedWhileSaving) {
-        const recent = (repairs.get(key) ?? []).filter((at) => now() - at < REPAIR_WINDOW_MS);
-        if (recent.length >= REPAIR_LIMIT) {
-          repairs.set(key, recent);
-          warnBroken(document, workFolder, "保存し直しても置き換えが間に合いませんでした");
-          return;
-        }
-        repairs.set(key, [...recent, now()]);
+      const allowed = typedWhileSaving
+        ? countRepair(typedRepairs, key, TYPED_REPAIR_LIMIT)
+        : countRepair(repairs, key, REPAIR_LIMIT);
+      if (!allowed) {
+        warnBroken(document, workFolder, "保存し直しても置き換えが間に合いませんでした");
+        return;
       }
 
       if (entry && document.version === baseVersion) await deps.whenChanged(document, baseVersion, LATE_EDIT_WAIT_MS);
@@ -350,15 +377,25 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
         warnBroken(document, workFolder, "保存し直す前に原稿が閉じられました");
         return;
       }
-      for (let tries = 1; !roundTripsInShiftJis(document.getText()); tries += 1) {
-        const plan = planShiftJisSave(document.getText());
+      for (let tries = 1; !needsNoRepair(document.getText()); tries += 1) {
+        const text = document.getText();
+        const plan = planShiftJisSave(text);
         const edits = plan.spans.map((span) =>
           vscode.TextEdit.replace(
             new vscode.Range(document.positionAt(span.index), document.positionAt(span.index + span.length)),
             span.to
           )
         );
-        if (await deps.applyEdits(document, edits)) break;
+        if (await deps.applyEdits(document, edits)) {
+          /*
+            〓にした字は、元の字の控えを**保存の前に**残す（受け口と同じ。実装ルール1）。受け口のあとに
+            打たれた字は、受け口の控えに入っていない
+          */
+          if (plan.marks.length > 0) {
+            await deps.onUnencodable({ document, filePath, workFolder, text, savedText: plan.text, marks: plan.marks }).catch(() => undefined);
+          }
+          break;
+        }
         if (tries >= REPAIR_APPLY_TRIES || document.isClosed) {
           warnBroken(document, workFolder, "置き換えを原稿に当てられませんでした");
           return;
@@ -725,6 +762,7 @@ export function installShiftJisSaveGuard(registry: { list(): readonly WorkEntry[
       return vscode.workspace.applyEdit(edit);
     },
     save: async (document) => document.save(),
+    onUnencodable: (report) => warner.report(report),
     warn: (message, detail) => {
       void vscode.window.showWarningMessage(message, { modal: true, detail });
     },
