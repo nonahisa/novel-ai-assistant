@@ -882,14 +882,13 @@ async function applyChoice(
   action: "ours" | "theirs" | "both" | "asIs",
   context: ApplyContext
 ): Promise<boolean> {
-  // 「両方を残す」は、捨てる側を先に別ファイルへ逃がしてから確定する。
-  // 逆にすると、書き出しに失敗したときに版が失われる
-  if (action === "both") {
-    const saved = await writeSideFile(file, context);
-    if (!saved) return false;
+  let result = await keepTouchedText(file, context);
+  if (result.ok) {
+    // 「両方を残す」は、捨てる側を先に別ファイルへ逃がしてから確定する。
+    // 逆にすると、書き出しに失敗したときに版が失われる
+    if (action === "both" && !(await writeSideFile(file, context))) return false;
+    result = await settle(work, file, action === "both" ? "ours" : action, context);
   }
-
-  const result = await settle(work, file, action === "both" ? "ours" : action, context);
   const fileName = path.basename(file.relativePath);
   if (!result.ok) {
     logFailure("競合の解決に失敗", {
@@ -935,21 +934,22 @@ async function applyChoice(
 const RECOVERY_FAILED =
   "手で入れた文の控えを写せなかったので、何も変えずに止めました。ディスクの空きを確かめてから、もう一度お試しください。";
 
+/** 決めた結果。`shown` は画面に出すわけ */
+interface SettleResult {
+  ok: boolean;
+  detail?: string;
+  shown?: string;
+}
+
 /**
- * 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ。
+ * 確定の前の関所。**別ファイルを書くより先に通す**（止めたのに別ファイルだけができると、「何も変えずに」が嘘になる）。
  *
  * **作者の手が入った文は、何をするより先に控えへ写す**（2026-12-24）。片側の文を選べば置き換わり、
  * 「いまの原稿のまま」と決めても、あとで合わせるのをやめれば合わせる前へ戻る。どちらでも、その文は
  * どの記録にも残らない。どんな形の手直しかは見分けない——見分けに漏れた形で、文が消えていた。
- * 写せなければ進まない。
+ * 写せなければ進まない。いまのファイルを読めないときも、手が入ったかが分からないので進まない。
  */
-async function settle(
-  work: ConflictScope,
-  file: ConflictedFile,
-  side: "ours" | "theirs" | "asIs",
-  context: ApplyContext
-): Promise<{ ok: boolean; detail?: string; shown?: string }> {
-  const run = context.options.run;
+async function keepTouchedText(file: ConflictedFile, context: ApplyContext): Promise<SettleResult> {
   if (context.prepared.unreadable) {
     return {
       ok: false,
@@ -963,6 +963,17 @@ async function settle(
     if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     context.options.kept?.push(file.relativePath);
   }
+  return { ok: true };
+}
+
+/** 決めた中身を置き、git に「決まった」と伝える */
+async function settle(
+  work: ConflictScope,
+  file: ConflictedFile,
+  side: "ours" | "theirs" | "asIs",
+  context: ApplyContext
+): Promise<SettleResult> {
+  const run = context.options.run;
   if (side === "asIs") return settleAsIs(work.folderPath, file.relativePath, run);
 
   const chosen = context.prepared[side];

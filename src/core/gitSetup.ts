@@ -195,7 +195,7 @@ export interface CommitAllOptions {
   acceptDeleted?: readonly string[] | "all";
   /**
    * 競合の印の組が増えていても記録するか。**復元**（印の残った版へ戻す・印を消したくて戻しに来た）と、
-   * **編集者へ渡す写し**（元の作品の側で止めて訊く）だけが使う
+   * **編集者へ渡す写し**（元の作品のとおりに作るもので、直すのは元の作品の側）だけが使う
    */
   acceptMarkers?: boolean;
 }

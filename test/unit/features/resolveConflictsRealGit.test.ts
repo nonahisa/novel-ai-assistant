@@ -327,6 +327,17 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         expect(screen.text()).toContain("config.json を読めなかったので、何も変えずに止めました");
       });
 
+      test.each(["右の文を残す", "両方とも残す"])("読めない話で「%s」を選んでも、別ファイルも作らず、何も変えずに止める", async (choice) => {
+        mergeByHand({ [EPISODE]: episode(THERE) }, () => two.here.write(EPISODE, episode(HERE)));
+        const now = two.here.read(EPISODE);
+        refuseReading(nodePath.join(two.here.work, EPISODE));
+        screen.picks.push("第1話.txt", choice);
+        await choose();
+        expect(two.here.read(EPISODE)).toBe(now);
+        expect(fs.readdirSync(nodePath.join(two.here.work, "本文")).sort()).toEqual(["第1話.txt", "第2話.txt"]);
+        expect(screen.text()).toContain("第1話.txt を読めなかったので、何も変えずに止めました");
+      });
+
       test("履歴の台帳を読めないときは、git の持つ行だけで書き直さない（止まってから書き足した行が落ちる）", async () => {
         mergeByHand({ [LEDGER]: '{"at":"0"}\n{"at":"there"}\n' }, () => two.here.write(LEDGER, '{"at":"0"}\n{"at":"here"}\n'));
         fs.appendFileSync(nodePath.join(two.here.work, LEDGER), '{"at":"止まってから"}\n');

@@ -583,6 +583,25 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       });
     });
 
+    test("「両方とも残す」でも、控えを写せなければ別ファイルを作らずに止まる", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE) });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => {
+        two.here.write(EPISODE, byHand);
+        const write = workspace.fs.writeFile;
+        workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          if (uri.fsPath.includes(".novelai-recovery")) throw new Error("ディスクがいっぱい");
+          await write(uri as never, bytes as never);
+        }) as never;
+      });
+      screen.answers.push("もう一度選ぶ");
+      screen.picks.push("左の文を残す", "両方とも残す");
+      await sync();
+      expect(screen.text()).toContain("手で入れた文の控えを写せなかったので、何も変えずに止めました");
+      expect(two.here.read(EPISODE)).toBe(byHand);
+      expect(fs.readdirSync(nodePath.join(two.here.work, "本文")).filter((name) => name.includes(".conflict-"))).toEqual([]);
+    });
+
     test("控えを写せなければ、上書きにも取りやめにも進まない", async () => {
       threeConflicts();
       duringPick(1, () => {
@@ -718,9 +737,11 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     };
     await sync(cutOff);
     // `stash list` は退避の一覧を読むだけ（1.32.2 の「原稿に戻っていない書きかけ」の知らせ）
-    expect(
-      calls.filter((line) => /^(add|commit|push|branch|merge|pull|reset|checkout|stash(?! list))\b/.test(line))
-    ).toEqual([]);
+    // 頭に付けた設定（`-c 名前=値`）は外して見る。合わせる命令と早送りには付いている。早送りは、切れた1回だけ
+    const steps = calls.map((line) => line.replace(/^(-c \S+ )+/, ""));
+    expect(steps.filter((line) => /^(add|commit|push|branch|merge|pull|reset|checkout|stash(?! list))\b/.test(line))).toEqual([
+      expect.stringMatching(/^merge --ff-only /),
+    ]);
     expect(two.here.git("log", "--format=%s").trim()).toBe("最初の記録");
     expect(two.here.read(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
     expect(screen.text()).toContain("取り込みが途中で止まったので、記録も送信もしていません。");
