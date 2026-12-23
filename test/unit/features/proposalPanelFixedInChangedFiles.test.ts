@@ -43,7 +43,7 @@ vi.mock("vscode", () => {
       textDocuments: [],
       fs: {
         readFile: vi.fn(async () => {
-          throw new Error("FileNotFound");
+          throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
         }),
         writeFile: vi.fn(async () => undefined),
         createDirectory: vi.fn(async () => undefined),
@@ -70,7 +70,7 @@ vi.mock("../../../src/core/textFile", () => ({
     if (gate) await gate;
     if (failing.has(filePath)) throw new Error("EBUSY");
     const text = disk.get(filePath);
-    if (text === undefined) throw new Error("FileNotFound");
+    if (text === undefined) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
     return { text, hash: "h", encoding: "utf8", eol: "\n", bom: false };
   }),
   sameFilePath: () => false,

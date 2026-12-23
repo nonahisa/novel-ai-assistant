@@ -83,7 +83,7 @@ beforeEach(() => {
     fs: {
       createDirectory: async () => undefined,
       readFile: async () => {
-        throw new Error("まだ無い");
+        throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
       },
       writeFile: async (uri: { path?: string; fsPath?: string }, data: Uint8Array) => {
         written.push({

@@ -250,4 +250,37 @@ describe("編集部の提案を採る", () => {
 
     expect(await body()).toBe("　一行目。\r\n　2行目。\r\n");
   });
+
+  /*
+    **台帳を読めなかったときは、台帳を書き直さない**（2026-12-24）。そのとき、本文を書いたあとの採否の記録で
+    投げると、書けているのに「失敗」と出る。本文が書けたなら採れたことにし、記録が残らなかったことを言う
+  */
+  describe("提案の台帳を読めないとき", () => {
+    const LEDGER = nodePath.join(".aiwriter", "proposals", "proposals.jsonl");
+    const ledger = (): Promise<string> => fsp.readFile(nodePath.join(root, LEDGER), "utf8");
+    const change = { id: "p9", file: BODY, line: 1, original: "一行目。", target: "一", suggestion: "1" };
+
+    beforeEach(async () => {
+      await put(BODY, "　一行目。\r\n");
+      await put(LEDGER, '{"kind":"old"}\n');
+      const read = workspace.fs.readFile as unknown as (uri: { fsPath: string }) => Promise<Uint8Array>;
+      workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+        if (uri.fsPath.endsWith("proposals.jsonl")) throw new FileSystemError("使用中です", "Unavailable");
+        return read(uri);
+      }) as never;
+    });
+
+    test("本文は直り、採れたと答え、記録が残らなかったことを知らせる。台帳は変わらない", async () => {
+      expect(await acceptProposal(work(), change)).toEqual({ ok: true });
+      expect(await body()).toBe("　1行目。\r\n");
+      expect(await ledger()).toBe('{"kind":"old"}\n');
+      expect(vi.mocked(window.showWarningMessage).mock.calls.flat().join("")).toContain("本文は直しました");
+    });
+
+    test("意見を読んだだけ（本文に触らない）なら、できなかったと答える", async () => {
+      const result = await acceptProposal(work(), { ...change, suggestion: "" });
+      expect(result).toMatchObject({ ok: false, reason: expect.stringContaining("読めなかった") });
+      expect(await ledger()).toBe('{"kind":"old"}\n');
+    });
+  });
 });

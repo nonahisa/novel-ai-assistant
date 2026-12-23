@@ -108,7 +108,7 @@ describe("鍵は actions.log へ届かない", () => {
       fs: {
         createDirectory: async () => undefined,
         readFile: async () => {
-          throw new Error("まだ無い");
+          throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
         },
         writeFile: async (_uri: { fsPath: string }, data: Uint8Array) => {
           written.push(new TextDecoder().decode(data));

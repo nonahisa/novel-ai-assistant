@@ -1,5 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "./paths";
+import { readLedgerJson } from "./ledgerRead";
 import { AIWRITER_DIR, type WorkEntry } from "../models/types";
 import { atomicWriteFile } from "./atomicWrite";
 import type { PendingUpdateSource } from "./pendingUpdateFormat";
@@ -221,7 +222,7 @@ export class TravelDistanceDismissedHistory {
   /** 鍵を足す。**失敗したら投げる**（呼ぶ側は覚えられたときだけ案を片付ける） */
   async add(keys: readonly string[]): Promise<void> {
     if (keys.length === 0) return;
-    await this.write(mergeTravelDistanceDismissed(await this.load(), keys));
+    await this.write(mergeTravelDistanceDismissed(await this.loadBeforeWrite(), keys));
   }
 
   /**
@@ -231,7 +232,12 @@ export class TravelDistanceDismissedHistory {
   async remove(keys: readonly string[]): Promise<void> {
     if (keys.length === 0) return;
     const drop = new Set(keys);
-    await this.write([...(await this.load())].filter((key) => !drop.has(key)));
+    await this.write([...(await this.loadBeforeWrite())].filter((key) => !drop.has(key)));
+  }
+
+  /** 書く前の読み。読めないのを「まだ無い」とみなして書くと、これまでの見送りが全部消えるので投げる */
+  private async loadBeforeWrite(): Promise<Set<string>> {
+    return parseTravelDistanceDismissed(await readLedgerJson(this.filePath()));
   }
 
   private async write(merged: readonly string[]): Promise<void> {

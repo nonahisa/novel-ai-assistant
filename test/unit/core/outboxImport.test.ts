@@ -37,7 +37,7 @@ function memoryIo(files: Record<string, Uint8Array | string>): OutboxImportIo & 
     },
     async readBytes(relative) {
       const bytes = store.get(relative);
-      if (!bytes) throw new Error("無い");
+      if (!bytes) throw Object.assign(new Error("無い"), { code: "FileNotFound" });
       return bytes;
     },
     async writeBody(relative, newText, original) {

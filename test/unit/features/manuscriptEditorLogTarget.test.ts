@@ -64,7 +64,7 @@ beforeEach(() => {
       createDirectory: async () => undefined,
       readFile: async (uri: { fsPath: string }) => {
         const found = disk.get(norm(uri.fsPath));
-        if (found === undefined) throw new Error("まだ無い");
+        if (found === undefined) throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
         return new TextEncoder().encode(found);
       },
       writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {

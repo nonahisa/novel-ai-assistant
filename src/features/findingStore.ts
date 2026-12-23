@@ -9,6 +9,7 @@ import {
   visibleFindings,
 } from "../core/findingPanelState";
 import { runSerialized } from "../core/ledgerQueue";
+import { readLedgerBytes, readLedgerText } from "../core/ledgerRead";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import { editLineOf, neededEdits, resolveStoredFindings, type StoredLineEdit } from "../core/findingEdits";
 import {
@@ -103,7 +104,7 @@ export class FindingStore {
    */
   async noteLineEdit(change: StoredLineEdit): Promise<boolean> {
     return runSerialized(this.filePath, async () => {
-      const edit = editLineOf(await this.loadLines(), change);
+      const edit = editLineOf(await this.loadLinesOrThrow(), change);
       if (edit) await this.appendLinesNow([{ kind: "edit", ...edit }]);
       return edit !== undefined;
     });
@@ -226,7 +227,7 @@ export class FindingStore {
   }
 
   private async pruneNow(retentionDays: number, now: Date): Promise<number> {
-    const lines = await this.loadLines();
+    const lines = await this.loadLinesOrThrow();
     const doomed = expiredIdsOf(lines, retentionDays, now);
     const rest = lines.filter((line) => {
       if (line.kind === "edit") return true;
@@ -252,7 +253,12 @@ export class FindingStore {
     return expiredIdsOf(await this.loadLines(), retentionDays, now).size;
   }
 
-  /** 生の行をそのまま読む（畳む前）。**片づけだけが要る** */
+  /** 書く前の読み。無ければ空、読めなければ投げる（`core/ledgerRead.ts`） */
+  private async loadLinesOrThrow(): Promise<FindingLine[]> {
+    return parseAppended(this.filePath, await readLedgerText(this.filePath));
+  }
+
+  /** 生の行をそのまま読む（畳む前）。並べるだけの所のため、読めなければ空 */
   private async loadLines(): Promise<FindingLine[]> {
     try {
       const bytes = await vscode.workspace.fs.readFile(
@@ -294,12 +300,7 @@ export class FindingStore {
     const target = this.filePath;
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
-    let existing: Uint8Array;
-    try {
-      existing = await vscode.workspace.fs.readFile(uri);
-    } catch {
-      existing = new Uint8Array();
-    }
+    const existing = await readLedgerBytes(target);
     // 最後の行が途中で切れていたら、改行を先に足す。つなげて書くと、足した1行目まで読めなくなる
     const torn = existing.byteLength > 0 && existing[existing.byteLength - 1] !== 0x0a;
     const added = new TextEncoder().encode((torn ? "\n" : "") + lines.map(storedLineOf).join("\n") + "\n");

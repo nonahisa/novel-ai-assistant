@@ -52,7 +52,7 @@ vi.mock("vscode", () => {
       fs: {
         readFile: vi.fn(async (uri: { fsPath: string }) => {
           const bytes = files.get(uri.fsPath);
-          if (!bytes) throw new Error("FileNotFound");
+          if (!bytes) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
           return bytes;
         }),
         writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {

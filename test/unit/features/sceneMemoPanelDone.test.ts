@@ -57,7 +57,7 @@ vi.mock("vscode", () => {
       fs: {
         // 指摘の置き場は空（このテストは付箋だけを見る）
         readFile: vi.fn(async () => {
-          throw new Error("FileNotFound");
+          throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
         }),
         writeFile: vi.fn(async () => undefined),
         createDirectory: vi.fn(async () => undefined),

@@ -43,7 +43,7 @@ vi.mock("vscode", () => {
         readFile: vi.fn(async (uri: { fsPath: string }) => {
           await ticks(1);
           const bytes = files.get(uri.fsPath);
-          if (!bytes) throw new Error("FileNotFound");
+          if (!bytes) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
           return bytes;
         }),
         writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
@@ -58,6 +58,7 @@ vi.mock("vscode", () => {
       event = () => ({ dispose: noop });
       fire = noop;
     },
+    FileSystemError: class extends Error {},
     ThemeIcon: class {},
     ThemeColor: class {},
     MarkdownString: class {},

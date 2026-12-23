@@ -788,7 +788,11 @@ export async function acceptProposal(
     数えない。作者の決定 2026-11-01）、送り返しは直しの提案と同じ道を通す
   */
   if (isOpinionOnly(proposal)) {
-    await acknowledgeProposal(work, proposal);
+    try {
+      await acknowledgeProposal(work, proposal);
+    } catch (error) {
+      return { ok: false, reason: error instanceof Error ? error.message : String(error) };
+    }
     return { ok: true };
   }
   const absolute = path.join(work.folderPath, proposal.file);
@@ -797,16 +801,31 @@ export async function acceptProposal(
   const { line } = written;
 
   const { who, decidedByLogin, editorLogin } = await decisionNames(work, proposal.id);
-  await new ProposalStore(work).decide([
-    {
-      proposalId: proposal.id,
-      time: new Date().toISOString(),
-      decidedBy: who,
-      ...(decidedByLogin ? { decidedByLogin } : {}),
-      status: "accepted",
-      note: "",
-    },
-  ]);
+  let recorded = true;
+  try {
+    await new ProposalStore(work).decide([
+      {
+        proposalId: proposal.id,
+        time: new Date().toISOString(),
+        decidedBy: who,
+        ...(decidedByLogin ? { decidedByLogin } : {}),
+        status: "accepted",
+        note: "",
+      },
+    ]);
+  } catch (error) {
+    // **本文はもう書いてある。** ここで失敗と答えると、作者はもう一度採ろうとする。採れたことにし、残らなかったことを言う
+    recorded = false;
+    useLogFile(work.folderPath);
+    logFailure("提案を採ったことの記録", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    void vscode.window.showWarningMessage(
+      "提案を採ったことを記録できませんでした。本文は直しましたが、提案は未決のまま残ります。" +
+        "少し待ってから、その提案を見送ると片づきます。"
+    );
+  }
   await recordEdit(work, {
     actor: "author",
     action: editorLogin ? `編集者 ${editorLogin} の提案を採り入れた` : "編集者の提案を採り入れた",
@@ -817,7 +836,7 @@ export async function acceptProposal(
     file: editHistoryFile(work.folderPath, absolute),
     detail: `${line}行 「${proposal.target}」→「${proposal.suggestion}」`,
   });
-  startReturnIfFinished(work);
+  if (recorded) startReturnIfFinished(work);
   return { ok: true };
 }
 

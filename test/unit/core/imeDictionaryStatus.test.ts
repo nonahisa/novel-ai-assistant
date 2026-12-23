@@ -27,7 +27,7 @@ describe("IME辞書の新しさ", () => {
 
     workspace.fs.stat = (async (uri: { fsPath: string }) => {
       const mtime = files.get(uri.fsPath);
-      if (mtime === undefined) throw new Error("FileNotFound");
+      if (mtime === undefined) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
       return { mtime };
     }) as never;
 
@@ -40,7 +40,7 @@ describe("IME辞書の新しさ", () => {
         if (name.includes(SEP)) continue; // 直下だけ
         entries.push([name, FileType.File]);
       }
-      if (entries.length === 0) throw new Error("FileNotFound");
+      if (entries.length === 0) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
       return entries;
     }) as never;
   });

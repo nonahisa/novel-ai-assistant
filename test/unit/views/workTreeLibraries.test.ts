@@ -43,7 +43,7 @@ vi.mock("vscode", () => ({
       stat: async (uri: { fsPath: string }) => {
         const target = uri.fsPath.replace(/\\/g, "/").toLowerCase();
         if (gitPaths.some((p) => target === p.toLowerCase())) return {};
-        throw new Error("無い");
+        throw Object.assign(new Error("無い"), { code: "FileNotFound" });
       },
     },
   },

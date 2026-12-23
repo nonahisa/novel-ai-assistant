@@ -2,6 +2,7 @@ import * as path from "../core/paths";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "../core/workRegistry";
+import { readLedgerText } from "../core/ledgerRead";
 import { EDITING_SITE_FILE } from "../core/editingRepo";
 import { logFailure, useLogFile } from "../core/logger";
 import { ProposerLoginStore } from "../core/proposerLogins";
@@ -49,7 +50,12 @@ export async function readSite(work: WorkEntry): Promise<EditingSite> {
 
 /** 生の中身を読む。無ければ `{}`、読めない・形が違えば `undefined`（直さない。決まりは `parseEditingSiteRecord`） */
 async function readSiteRecord(work: WorkEntry): Promise<Record<string, unknown> | undefined> {
-  return parseEditingSiteRecord(await readTextIfAny(sitePath(work)));
+  try {
+    return parseEditingSiteRecord(await readLedgerText(sitePath(work)));
+  } catch {
+    // 在るのに読めない。「無い」とみなして書くと、送り先と、知らない項目が消える
+    return undefined;
+  }
 }
 
 async function writeSiteRecord(work: WorkEntry, record: Record<string, unknown>): Promise<void> {

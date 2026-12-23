@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
+import { readLedgerJson } from "./ledgerRead";
 import { atomicWriteFile } from "./atomicWrite";
 import {
   emptyExtractedIndex,
@@ -59,9 +60,10 @@ export async function writeExtractedIndex(
   work: WorkEntry,
   episodes: readonly EpisodeContent[]
 ): Promise<void> {
-  const current = (await readExtractedIndex(work)) ?? emptyExtractedIndex();
-  const next = recordExtracted(current, episodes);
   const p = filePath(work);
+  // 読めないのを「まだ無い」とみなして書くと、抽出済みの話が全部「まだ」に戻る。壊れているときは今までどおり作り直す
+  const current = parseExtractedIndex(await readLedgerJson(p)) ?? emptyExtractedIndex();
+  const next = recordExtracted(current, episodes);
   await vscode.workspace.fs.createDirectory(
     path.toUri(workPaths(work).aiwriter)
   );

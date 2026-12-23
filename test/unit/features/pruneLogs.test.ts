@@ -22,7 +22,7 @@ beforeEach(() => {
   workspace.fs = {
     readFile: async (uri: { fsPath: string }) => {
       const found = [...disk.entries()].find(([key]) => norm(key) === norm(uri.fsPath));
-      if (!found) throw new Error("FileNotFound");
+      if (!found) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
       return new TextEncoder().encode(found[1]);
     },
     writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {

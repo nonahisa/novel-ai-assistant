@@ -3,6 +3,7 @@ import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { runSerialized } from "./ledgerQueue";
 import { workPaths } from "./workRegistry";
+import { readLedgerBytes } from "./ledgerRead";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -58,12 +59,7 @@ export class ProposerLoginStore {
     const target = this.filePath;
     return runSerialized(target, async () => {
       const uri = path.toUri(target);
-      let existing: Uint8Array = new Uint8Array();
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        // まだ無い
-      }
+      const existing = await readLedgerBytes(target);
       const existingText = new TextDecoder().decode(existing);
       const known = loginsByProposal(parseProposerLoginLines(existingText));
       const time = new Date().toISOString();

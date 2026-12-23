@@ -322,7 +322,7 @@ describe("保存の直前の Shift_JIS の置き換え（onWillSaveTextDocument�
 
     it("まだディスクに無い（読めない）話は、設定 files.encoding に従う", async () => {
       const missing = async (): Promise<Uint8Array> => {
-        throw new Error("FileNotFound");
+        throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
       };
       const sjis = harness({ readBytes: missing, configuredEncoding: () => "shiftjis" });
       expect((await fire(fakeDocument({ text: "〜" }), sjis.deps))?.map((edit) => edit.newText)).toEqual(["～"]);

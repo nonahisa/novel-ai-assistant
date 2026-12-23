@@ -6034,11 +6034,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
 
     if (item.proposalId) {
       // **提案を見送ったことは、編集部にも伝わる必要がある**
-      await rejectProposal(
-        work,
-        item.proposalId,
-        editHistoryFile(work.folderPath, item.filePath)
-      );
+      try {
+        await rejectProposal(
+          work,
+          item.proposalId,
+          editHistoryFile(work.folderPath, item.filePath)
+        );
+      } catch (error) {
+        this.markStatus(item, "failed", error instanceof Error ? error.message : String(error));
+        return;
+      }
       this.markStatus(item, "dismissed");
       return;
     }

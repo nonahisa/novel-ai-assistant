@@ -66,7 +66,7 @@ vi.mock("vscode", () => {
       fs: {
         readFile: vi.fn(async (uri: { fsPath: string }) => {
           const bytes = files.get(uri.fsPath);
-          if (!bytes) throw new Error("FileNotFound");
+          if (!bytes) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
           return bytes;
         }),
         writeFile: vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
@@ -74,7 +74,7 @@ vi.mock("vscode", () => {
         }),
         createDirectory: vi.fn(async () => undefined),
         stat: vi.fn(async (uri: { fsPath: string }) => {
-          if (!files.has(uri.fsPath)) throw new Error("FileNotFound");
+          if (!files.has(uri.fsPath)) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
           return { type: 1, size: files.get(uri.fsPath)?.length ?? 0 };
         }),
       },
@@ -84,6 +84,7 @@ vi.mock("vscode", () => {
       event = () => ({ dispose: noop });
       fire = noop;
     },
+    FileSystemError: class extends Error {},
     ThemeIcon: class {},
     ThemeColor: class {},
     MarkdownString: class {},

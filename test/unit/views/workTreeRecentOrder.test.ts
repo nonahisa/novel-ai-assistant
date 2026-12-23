@@ -39,7 +39,7 @@ vi.mock("vscode", () => ({
     getConfiguration: () => ({ get: (_key: string, fallback?: unknown) => fallback }),
     fs: {
       stat: async () => {
-        throw new Error("無い");
+        throw Object.assign(new Error("無い"), { code: "FileNotFound" });
       },
     },
   },

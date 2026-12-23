@@ -94,7 +94,8 @@ export async function revokeEditorAccessFlow(
 
   const login = site.editorLogin ?? pointer?.editorLogin;
   const store = new FileLockStore(work);
-  const mine = [...(await store.load()).values()].filter(
+  // 読めないのを「鍵は無い」と読むと、校閲中のまま解除したことになる。読めなければここで止まる（まだ何もしていない）
+  const mine = [...(await store.loadOrThrow()).values()].filter(
     (lock) => lock.holderKind === "editor"
   );
   const range = mine.length > 0 ? describeLockRange(mine.map((lock) => lock.file)) : undefined;

@@ -175,7 +175,7 @@ beforeEach(() => {
   written = new Map();
   workspace.fs = {
     stat: async (uri: { fsPath: string }) => {
-      if (!written.has(uri.fsPath)) throw new Error("FileNotFound");
+      if (!written.has(uri.fsPath)) throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
       return { type: 1 };
     },
     createDirectory: async () => undefined,

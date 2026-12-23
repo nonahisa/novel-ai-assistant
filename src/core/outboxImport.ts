@@ -571,16 +571,28 @@ export async function importOutboxRecords(
     判断の記録 → 採否の数 → 入れ済みの id の順に残す（本文はもう書いてある）。
     置き場へは、自分で直した文の指摘の行・書き換えの控え・判断を、起きた順に足す
   */
-  await io.appendJsonLines(FINDINGS_PATH, stored.slice(storedBefore));
-  await io.appendJsonLines(VERDICTS_PATH, verdicts);
-  await io.appendJsonLines(
-    IMPORTED_PATH,
-    importedIds.map((item) =>
-      item.blobSha
-        ? { id: item.id, time: now.toISOString(), blobSha: item.blobSha }
-        : { id: item.id, time: now.toISOString() }
-    )
+  const imported = importedIds.map((item) =>
+    item.blobSha
+      ? { id: item.id, time: now.toISOString(), blobSha: item.blobSha }
+      : { id: item.id, time: now.toISOString() }
   );
+  /*
+    **1つ書けなくても、残りは書く。** 本文はもう書いてあるので、入れ済みの印まで抜けると、次の取り込みで
+    同じメモがもう一度本文に入る。書けなかったことは、全部試してから投げて知らせる
+  */
+  const failures: unknown[] = [];
+  for (const [relative, lines] of [
+    [FINDINGS_PATH, stored.slice(storedBefore)],
+    [VERDICTS_PATH, verdicts],
+    [IMPORTED_PATH, imported],
+  ] as const) {
+    try {
+      await io.appendJsonLines(relative, lines);
+    } catch (error) {
+      failures.push(error);
+    }
+  }
+  if (failures.length > 0) throw failures[0];
 
   const list = options.records
     .map((record) => results.get(outboxRecordKey(record)))

@@ -84,7 +84,8 @@ export function installMemoryFileSystem(): void {
   (workspace as { fs: unknown }).fs = {
     readFile: async (uri: { toString(): string }): Promise<Uint8Array> => {
       const bytes = files.get(keyOf(uri));
-      if (!bytes) throw new Error(`ありません: ${uri.toString()}`);
+      // 本物の workspace.fs と同じ印で断る（在るのに読めない、と見分けるため）
+      if (!bytes) throw Object.assign(new Error(`ありません: ${uri.toString()}`), { code: "FileNotFound" });
       return bytes;
     },
     writeFile: async (

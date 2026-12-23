@@ -13,6 +13,7 @@ import {
   type ProposalView,
 } from "../models/proposal";
 import { appendJsonlBytes } from "./jsonlAppend";
+import { readLedgerBytes, readLedgerText } from "./ledgerRead";
 import {
   PROPOSAL_DIRECTORY,
   PROPOSAL_FILE,
@@ -57,7 +58,7 @@ export class ProposalStore {
    */
   async propose(proposals: Proposal[]): Promise<void> {
     await runSerialized(this.filePath, async () => {
-      const known = await this.load();
+      const known = await this.loadOrThrow();
       const settled: Proposal[] = [];
       for (const proposal of proposals) {
         const next = withFreeId(known, proposal);
@@ -73,7 +74,12 @@ export class ProposalStore {
     await this.appendLines(decisionLinesOf(decisions));
   }
 
-  /** いまの状態。未決が先に並ぶ */
+  /** いまの状態。無ければ空、**読めなければ投げる**（「提案は無い」と読むと困る所のため） */
+  async loadOrThrow(): Promise<ProposalView[]> {
+    return resolveProposals(parseProposalLines(await readLedgerText(this.filePath)));
+  }
+
+  /** いまの状態。未決が先に並ぶ。**無い・読めないなら空**（並べるだけの所のため） */
   async load(): Promise<ProposalView[]> {
     try {
       const bytes = await vscode.workspace.fs.readFile(
@@ -101,12 +107,7 @@ export class ProposalStore {
     const target = this.filePath;
     return runSerialized(target, async () => {
       const uri = path.toUri(target);
-      let existing = "";
-      try {
-        existing = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-      } catch {
-        // まだ無い
-      }
+      const existing = await readLedgerText(target);
       const merged = mergeProposalJsonl(existing, incoming);
       if (merged.text.length === 0) return 0;
       if (merged.added === 0 && merged.text === existing) return 0;
@@ -128,12 +129,7 @@ export class ProposalStore {
       path.toUri(path.dirname(target))
     );
     const uri = path.toUri(target);
-    let existing: Uint8Array;
-    try {
-      existing = await vscode.workspace.fs.readFile(uri);
-    } catch {
-      existing = new Uint8Array();
-    }
+    const existing = await readLedgerBytes(target);
     await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, lines));
     // 提案や採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);

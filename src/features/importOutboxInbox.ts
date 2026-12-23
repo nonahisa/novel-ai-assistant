@@ -5,6 +5,7 @@ import { reviewLockEditorLogin } from "./manuscriptReviewLock";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
 import { atomicWriteFile } from "../core/atomicWrite";
+import { readLedgerBytes } from "../core/ledgerRead";
 import { UTF8_CONVERT_HINT, UTF8_CONVERT_WHERE, asSentence } from "../core/utf8ConvertHint";
 import {
   hasUnsavedChanges,
@@ -122,11 +123,10 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
   const at = (relative: string) => path.join(work.folderPath, ...relative.split("/"));
   return {
     async readText(relative) {
-      try {
-        return new TextDecoder().decode(await vscode.workspace.fs.readFile(path.toUri(at(relative))));
-      } catch {
-        return undefined;
-      }
+      // 在るのに読めなければ投げて、本文に触る前に取り込みを止める。「無い」と読むと、入れ済みの記録をもう一度
+      // 本文へ入れ、指摘への判断を「指摘が無い」と断って箱ごと片づける
+      const bytes = await readLedgerBytes(at(relative));
+      return bytes.byteLength > 0 ? new TextDecoder().decode(bytes) : undefined;
     },
     async listBodyFiles() {
       const { episodes } = await scanWork(work);
@@ -151,12 +151,7 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
       const target = at(relative);
       await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
       const uri = path.toUri(target);
-      let existing: Uint8Array;
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        existing = new Uint8Array();
-      }
+      const existing = await readLedgerBytes(target);
       // 追記だけ（`FindingStore` と同じ形。前の行は書き換えない）
       const added = new TextEncoder().encode(jsonLinesAddition(existing, values));
       const merged = new Uint8Array(existing.byteLength + added.byteLength);

@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { atomicWriteFile } from "./atomicWrite";
-import { fileReader } from "./fileRead";
+import { fileReader, isNotFound } from "./fileRead";
 import { logLine } from "./logger";
 import * as path from "./paths";
 import { TUNING_STORE_FILE } from "./tuningStoreNames";
@@ -204,7 +204,7 @@ export async function reloadTuningStore(): Promise<void> {
  * 台帳のファイルを読む。
  *
  * - 置き場が無い／ファイルが無い → `{}`（まだ何も測っていない、と同じ）
- * - 読めるが JSON として壊れている → `undefined`（**壊れている**）
+ * - 在るのに読めない・JSON として壊れている → `undefined`（**壊れている**扱い。書かせない）
  *
  * 壊れているときに `{}` を返さないのは、**そのまま書き戻して作者の実測を
  * 消さない**ため（実装ルール2）。
@@ -221,10 +221,10 @@ async function readTuningFile(): Promise<Record<string, unknown> | undefined> {
     // のまま**——退避と照合の道は速さのために迂回しない
     const bytes = await (await fileReader()).readFile(file);
     text = new TextDecoder().decode(bytes);
-  } catch {
-    // まだ無いだけ（初回）か、読めない置き場か。どちらも「空」として扱う
-    // ——ここで壊れている扱いにすると、初回から書き込みを断ってしまう
-    return {};
+  } catch (error) {
+    // まだ無いだけ（初回）なら「空」。**在るのに読めないのを空とみなすと、書き戻して作者の実測が全部消える**
+    if (isNotFound(error)) return {};
+    return noteBroken(file, error instanceof Error ? error.message : String(error));
   }
 
   if (text.trim().length === 0) return {};

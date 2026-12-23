@@ -3,6 +3,7 @@ import * as path from "./paths";
 import { AIWRITER_DIR, type WorkEntry } from "../models/types";
 import { atomicWriteFile } from "./atomicWrite";
 import { workPaths } from "./workRegistry";
+import { readLedgerJson } from "./ledgerRead";
 import {
   MAX_NARRATOR_MOVE_DISMISSED,
   NARRATOR_MOVE_DISMISSED_FILE,
@@ -97,6 +98,10 @@ export class PendingNarratorMoveStore {
   }
 }
 
+function stringsOf(value: unknown): Set<string> {
+  return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+}
+
 /**
  * 見送った移す案の鍵（`.aiwriter/cache/narrator_move_dismissed.json`）。
  *
@@ -115,9 +120,7 @@ export class NarratorMoveDismissedHistory {
   async load(): Promise<Set<string>> {
     try {
       const bytes = await vscode.workspace.fs.readFile(path.toUri(this.filePath()));
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      if (!Array.isArray(parsed)) return new Set();
-      return new Set(parsed.filter((item): item is string => typeof item === "string"));
+      return stringsOf(JSON.parse(new TextDecoder().decode(bytes)));
     } catch {
       return new Set();
     }
@@ -130,9 +133,10 @@ export class NarratorMoveDismissedHistory {
    */
   async add(keys: readonly string[]): Promise<void> {
     if (keys.length === 0) return;
-    const existing = await this.load();
-    const merged = [...new Set([...existing, ...keys])].slice(-MAX_NARRATOR_MOVE_DISMISSED);
     const target = this.filePath();
+    // 読めないのを「まだ無い」とみなして書くと、これまでの見送りが全部消える
+    const existing = stringsOf(await readLedgerJson(target));
+    const merged = [...new Set([...existing, ...keys])].slice(-MAX_NARRATOR_MOVE_DISMISSED);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     await atomicWriteFile(
       target,

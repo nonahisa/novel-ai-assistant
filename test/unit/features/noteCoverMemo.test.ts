@@ -41,7 +41,7 @@ beforeEach(() => {
     ...fs,
     stat: async (uri: { fsPath: string }) => {
       stats += 1;
-      if (!disk.has(uri.fsPath)) throw new Error("無い");
+      if (!disk.has(uri.fsPath)) throw Object.assign(new Error("無い"), { code: "FileNotFound" });
       return { type: 1, ctime: 0, mtime, size: 1 };
     },
   } as never;

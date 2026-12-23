@@ -298,7 +298,7 @@ describe("原稿エディターから呼んだときの範囲", () => {
     const originalFs = workspace.fs;
     workspace.fs = {
       readFile: async () => {
-        if (lastCheckedAt === undefined) throw new Error("無い");
+        if (lastCheckedAt === undefined) throw Object.assign(new Error("無い"), { code: "FileNotFound" });
         return new TextEncoder().encode(
           JSON.stringify({ checkedAt: lastCheckedAt })
         );

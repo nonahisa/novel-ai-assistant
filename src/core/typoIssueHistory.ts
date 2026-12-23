@@ -4,7 +4,8 @@ import { sha1Text } from "./hash";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { atomicWriteFile } from "./atomicWrite";
-import { formatLogTime } from "./logger";
+import { formatLogTime, workLog } from "./logger";
+import { readLedgerBytes, readLedgerJson } from "./ledgerRead";
 import type { AcceptedTypoIssue } from "./typoCheckValidation";
 import { isRecord } from "./isRecord";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
@@ -97,6 +98,10 @@ function fileNameOf(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
+function stringsOf(value: unknown): Set<string> {
+  return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
+}
+
 export class TypoDismissedHistory {
   constructor(private readonly work: WorkEntry) {}
 
@@ -110,11 +115,7 @@ export class TypoDismissedHistory {
       const bytes = await vscode.workspace.fs.readFile(
         path.toUri(this.filePath())
       );
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      if (!Array.isArray(parsed)) return new Set();
-      return new Set(
-        parsed.filter((item): item is string => typeof item === "string")
-      );
+      return stringsOf(JSON.parse(new TextDecoder().decode(bytes)));
     } catch {
       return new Set();
     }
@@ -123,11 +124,11 @@ export class TypoDismissedHistory {
   /** 無視した指摘のキーを足す。保存に失敗しても機能を止めない */
   async add(keys: string[]): Promise<void> {
     if (keys.length === 0) return;
-    const existing = await this.load();
-    const merged = [...new Set([...existing, ...keys])].slice(-MAX_DISMISSED);
-
     const target = this.filePath();
     try {
+      // 読めないのを「まだ無い」とみなして書くと、これまでの「無視」が全部消える
+      const existing = stringsOf(await readLedgerJson(target));
+      const merged = [...new Set([...existing, ...keys])].slice(-MAX_DISMISSED);
       await vscode.workspace.fs.createDirectory(
         path.toUri(path.dirname(target))
       );
@@ -135,8 +136,11 @@ export class TypoDismissedHistory {
         target,
         new TextEncoder().encode(`${JSON.stringify(merged, null, 2)}\n`)
       );
-    } catch {
+    } catch (error) {
       // 履歴が残らないだけで、次回の検知は動く（無視した指摘が再度出るだけ）
+      workLog(this.work.folderPath).failure("「無視」を覚えられなかった", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 }
@@ -284,12 +288,7 @@ export async function appendAiActionLog(
     await vscode.workspace.fs.createDirectory(
       path.toUri(path.dirname(target))
     );
-    let existing: Uint8Array;
-    try {
-      existing = await vscode.workspace.fs.readFile(uri);
-    } catch {
-      existing = new Uint8Array();
-    }
+    const existing = await readLedgerBytes(target);
     const addition = new TextEncoder().encode(`${line}\n`);
     const merged = new Uint8Array(existing.byteLength + addition.byteLength);
     merged.set(existing, 0);

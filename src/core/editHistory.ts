@@ -5,6 +5,8 @@ import { workPaths } from "./workRegistry";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
 import { runSerialized } from "./ledgerQueue";
 import { appendJsonlBytes } from "./jsonlAppend";
+import { readLedgerBytes } from "./ledgerRead";
+import { workLog } from "./logger";
 import {
   HISTORY_DIRECTORY,
   HISTORY_FILE,
@@ -81,12 +83,7 @@ export class EditHistory {
     const target = this.filePath;
     return runSerialized(target, async () => {
       const uri = path.toUri(target);
-      let existing: Uint8Array = new Uint8Array();
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        // まだ無い
-      }
+      const existing = await readLedgerBytes(target);
       const existingText = new TextDecoder().decode(existing);
       const lines = pickIncomingEditorLines(existingText, incoming, editorLogin);
       if (lines.length === 0) return 0;
@@ -110,17 +107,15 @@ export class EditHistory {
         path.toUri(path.dirname(target))
       );
       const uri = path.toUri(target);
-      let existing: Uint8Array;
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        existing = new Uint8Array();
-      }
+      const existing = await readLedgerBytes(target);
       await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, [entry]));
       // タイムラインの欄に、増えた1行をすぐ出させる（保存の知らせは来ない）
       notifyWorkRecordWritten(target);
-    } catch {
-      // 履歴が残らないことより、操作が止まるほうが困る
+    } catch (error) {
+      // 履歴が残らないことより、操作が止まるほうが困る。残らなかったことはログに書く
+      workLog(this.work.folderPath).failure("編集履歴を書けなかった", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 

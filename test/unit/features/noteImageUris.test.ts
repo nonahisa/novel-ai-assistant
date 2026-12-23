@@ -34,7 +34,7 @@ beforeEach(() => {
     stats.push(uri.fsPath);
     // 偽の Uri.file はドライブの字を小文字にするので、大小を区別せずに比べる
     const wanted = nodePath.normalize(uri.fsPath).toLowerCase();
-    if (![...existing].some((known) => known.toLowerCase() === wanted)) throw new Error("ENOENT");
+    if (![...existing].some((known) => known.toLowerCase() === wanted)) throw Object.assign(new Error("ENOENT"), { code: "ENOENT" });
     return { type: 1, ctime: 0, mtime: 0, size: 1 };
   };
   vi.useFakeTimers();

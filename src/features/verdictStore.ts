@@ -3,6 +3,7 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "../core/workRegistry";
 import { logFailure, useLogFile } from "../core/logger";
+import { readLedgerBytes } from "../core/ledgerRead";
 import {
   VERDICT_FILE_NAME,
   VERDICT_HISTORY_DIRECTORY,
@@ -61,12 +62,7 @@ export async function appendVerdict(
     const target = verdictFilePath(work);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
-    let existing: Uint8Array;
-    try {
-      existing = await vscode.workspace.fs.readFile(uri);
-    } catch {
-      existing = new Uint8Array();
-    }
+    const existing = await readLedgerBytes(target);
     const added = new TextEncoder().encode(`${JSON.stringify(line)}\n`);
     const merged = new Uint8Array(existing.byteLength + added.byteLength);
     merged.set(existing, 0);

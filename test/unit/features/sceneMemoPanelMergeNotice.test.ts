@@ -47,7 +47,7 @@ vi.mock("vscode", () => {
       getConfiguration: () => ({ get: (_k: string, d?: unknown) => d }),
       fs: {
         readFile: vi.fn(async () => {
-          throw new Error("FileNotFound");
+          throw Object.assign(new Error("FileNotFound"), { code: "FileNotFound" });
         }),
         writeFile: vi.fn(async () => undefined),
         createDirectory: vi.fn(async () => undefined),

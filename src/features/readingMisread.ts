@@ -338,9 +338,14 @@ export async function addMisreadToDictionary(
   } catch (error) {
     return { ok: false, reason: messageOf(error) };
   }
-  await new FindingStore(work).decide([
-    { findingId: finding.id, time: new Date().toISOString(), status: "accepted", note: "読みの辞書へ足した" },
-  ]);
+  try {
+    await new FindingStore(work).decide([
+      { findingId: finding.id, time: new Date().toISOString(), status: "accepted", note: "読みの辞書へ足した" },
+    ]);
+  } catch (error) {
+    // 辞書へは足してある。判断が残らなくても、次に並んだときにもう一度押せるだけなので、失敗とは言わない
+    logStep(`読みの辞書へ足したが、指摘の判断を記録できなかった：${messageOf(error)}`);
+  }
   logStep(`読み間違いの見込み：「${entry.word}」を「${entry.reading}」として読みの辞書へ足しました（${paths.basename(finding.filePath)}）`);
   return { ok: true, detail: `「${entry.word}」を「${entry.reading}」と読むように、読みの辞書へ足しました。` };
 }

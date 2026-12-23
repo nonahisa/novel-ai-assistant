@@ -130,7 +130,7 @@ export function setUpMissingWork(): MissingWorkHarness {
       },
       createDirectory: async () => undefined,
       readFile: async () => {
-        throw new Error("まだ無い");
+        throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
       },
       writeFile: async () => undefined,
     },

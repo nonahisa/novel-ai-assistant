@@ -47,7 +47,7 @@ beforeEach(() => {
       readFile: async (uri: { fsPath: string }) => {
         reads += 1;
         const text = written.get(uri.fsPath);
-        if (text === undefined) throw new Error("まだ無い");
+        if (text === undefined) throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
         return new TextEncoder().encode(text);
       },
       writeFile: async (uri: { fsPath: string }, data: Uint8Array) => {

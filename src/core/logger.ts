@@ -3,6 +3,7 @@ import * as path from "./paths";
 import { redactUrlCredentials } from "./redactUrl";
 import { concatBytes } from "./concatBytes";
 import { isWorkFolderPresent } from "./workFolderPresence";
+import { isNotFound } from "./fileRead";
 
 /**
  * 診断用のログ。
@@ -207,8 +208,10 @@ function appendToFile(text: string, targets: readonly string[]): void {
       for (const [target, lines] of batch) {
         try {
           await appendOne(lines.join("\n"), target);
-        } catch {
-          // 次の書き先へ
+        } catch (error) {
+          // 次の書き先へ。**在るのに読めなかったログは、空とみなして書き直さない**（前の行が全部消える）。
+          // 行は控えておき、次にその書き先へ書くときに一緒に書く
+          if (error instanceof LogUnreadableError) keepForLater(target, lines);
         }
       }
     })
@@ -259,13 +262,24 @@ async function divertMissingWorks(
   return result;
 }
 
+/** ログのファイルは在るのに、読めなかった */
+class LogUnreadableError extends Error {}
+
+/** 書けずに控えておく行の上限（書き先ごと）。読めないままなら、古いほうから捨てる */
+const MAX_KEPT_LINES = 500;
+
+function keepForLater(target: string, lines: readonly string[]): void {
+  pendingLines.set(target, [...lines, ...(pendingLines.get(target) ?? [])].slice(-MAX_KEPT_LINES));
+}
+
 async function appendOne(text: string, target: string): Promise<void> {
   const uri = path.toUri(target);
   await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
   let existing: Uint8Array;
   try {
     existing = await vscode.workspace.fs.readFile(uri);
-  } catch {
+  } catch (error) {
+    if (!isNotFound(error)) throw new LogUnreadableError();
     existing = new Uint8Array();
   }
   const addition = new TextEncoder().encode(`${text}\n`);

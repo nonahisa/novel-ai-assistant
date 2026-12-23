@@ -38,7 +38,7 @@ beforeEach(() => {
         created.push(norm(uri.fsPath));
       },
       readFile: async () => {
-        throw new Error("まだ無い");
+        throw Object.assign(new Error("まだ無い"), { code: "FileNotFound" });
       },
       writeFile: async (uri: { fsPath: string }, data: Uint8Array) => {
         written.push({ path: norm(uri.fsPath), text: new TextDecoder().decode(data) });

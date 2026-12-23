@@ -5,6 +5,7 @@ import { runSerialized } from "./ledgerQueue";
 import { mergeProposalJsonl } from "./editingRepo";
 import { workPaths } from "./workRegistry";
 import { appendJsonlBytes } from "./jsonlAppend";
+import { readLedgerBytes, readLedgerText } from "./ledgerRead";
 import {
   LOCK_DIRECTORY,
   LOCK_FILE,
@@ -67,7 +68,15 @@ export class FileLockStore {
     return path.join(workPaths(this.work).aiwriter, LOCK_DIRECTORY, LOCK_FILE);
   }
 
-  /** いまかかっているロック */
+  /**
+   * いまかかっているロック。**無ければ空、読めなければ投げる。** 鍵を外す側・「校閲を終えた」と言う側が使う
+   * ——読めないのを「鍵は無い」と読むと、校閲中のまま「返しました」と言う
+   */
+  async loadOrThrow(): Promise<Map<string, FileLock>> {
+    return resolveLocks(parseLockEvents(await readLedgerText(this.filePath)));
+  }
+
+  /** いまかかっているロック。無い・読めないなら空（作者の保存を、鍵の読みで止めないため） */
   async load(): Promise<Map<string, FileLock>> {
     try {
       const bytes = await vscode.workspace.fs.readFile(
@@ -107,7 +116,7 @@ export class FileLockStore {
     note = ""
   ): Promise<void> {
     // 解除の時刻は鍵より必ず新しくする（決まりは `releaseLockEvents`）
-    const held = await this.load();
+    const held = await this.loadOrThrow();
     await this.append(releaseLockEvents(files, holder, holderKind, note, held, Date.now()));
   }
 
@@ -125,12 +134,7 @@ export class FileLockStore {
     const target = this.filePath;
     return runSerialized(target, async () => {
       const uri = path.toUri(target);
-      let existing = "";
-      try {
-        existing = new TextDecoder().decode(await vscode.workspace.fs.readFile(uri));
-      } catch {
-        // まだ無い
-      }
+      const existing = await readLedgerText(target);
       const merged = mergeProposalJsonl(existing, incoming);
       if (merged.text.length === 0) return 0;
       if (merged.added === 0 && merged.text === existing) return 0;
@@ -152,12 +156,7 @@ export class FileLockStore {
       path.toUri(path.dirname(target))
     );
     const uri = path.toUri(target);
-    let existing: Uint8Array;
-    try {
-      existing = await vscode.workspace.fs.readFile(uri);
-    } catch {
-      existing = new Uint8Array();
-    }
+    const existing = await readLedgerBytes(target);
     await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, events));
     announceLockLedgerWritten(this.work);
   }

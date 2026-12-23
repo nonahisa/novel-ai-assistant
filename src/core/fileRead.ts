@@ -155,9 +155,6 @@ function byName(
  * （`workRegistry.ts` は「`.gitignore` がまだ無い」を見分けて新規作成する）。
  */
 export function isNotFound(error: unknown): boolean {
-  if (error instanceof vscode.FileSystemError) {
-    return error.code === "FileNotFound";
-  }
   const code = (error as { code?: unknown } | null | undefined)?.code;
   return code === "ENOENT" || code === "FileNotFound";
 }
