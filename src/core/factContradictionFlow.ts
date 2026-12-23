@@ -18,11 +18,13 @@ import {
 import {
   CONTRADICTION_VERIFY_DEATH_VERSION,
   CONTRADICTION_VERIFY_IDENTITY_VERSION,
+  CONTRADICTION_VERIFY_KNOWLEDGE_VERSION,
   CONTRADICTION_VERIFY_TRAVEL_BASE_VERSION,
   CONTRADICTION_VERIFY_TRAVEL_VERSION,
   CONTRADICTION_VERIFY_VERSION,
   type DeathVerifyMaterial,
   type IdentityVerifyMaterial,
+  type KnowledgeVerifyMaterial,
   type TravelVerifyMaterial,
 } from "../prompts/contradictionVerify";
 import type {
@@ -41,6 +43,8 @@ import {
   type SceneClockEpisode,
   type SceneTimeMarkers,
 } from "./sceneClock";
+import { mentionsAgeless } from "./ageArithmetic";
+import type { VerifyOutcome } from "./contradictionVerifyValidation";
 import { buildTravelTable, type PendingTravelDistance } from "./travelTable";
 import { buildWhereabouts } from "./whereabouts";
 
@@ -397,11 +401,46 @@ export function factVerifySourceOf(
   if (candidate.origin === "identity") return "identity";
   // 死亡後の登場から来た候補も専用の文面（death 1.0。2026-10-26 の実測 2回目）
   if (candidate.origin === "death") return "death";
+  // 知識の照合から来た候補も専用の文面（knowledge 1.0。2026-12-23）
+  if (candidate.origin === "knowledge") return "knowledge";
   return "settled";
 }
 
+/** 却下の説明が、時がたったことを言っているか */
+const TIME_PASSED = /経過|成長|歳月|月日|年(?:が|は|も)?(?:たっ|経っ|過ぎ)/u;
+
+/**
+ * 判定（P-12b）の答えに、コードで決まっていることを当てる。**拡張機能と MCP の両方が、
+ * 判定を読んだすぐあとに通す**（控えから返った答えにも効く。控えは生の応答を持つので、
+ * 判定の版も鍵も変えずに済む）。
+ *
+ * - 年齢の引き算が合わない候補（`ageConflict`）は、「時間の経過」での取り下げを受け取らない。
+ *   26b は「四十年たったので自然な変化」と、数を比べずに取り下げた（2026-12-23、jikei-10）。
+ *   嘘・引用違いなどの理由と、年を取らない理由を挙げた取り下げは受け取る
+ * - topic を寄せた候補（`needsVerify`）は、確かめられなければ出さない
+ */
+export function settleVerifyOutcome(
+  candidate: Pick<ContradictionCandidate, "ageConflict" | "needsVerify">,
+  outcome: VerifyOutcome
+): VerifyOutcome {
+  if (candidate.needsVerify && outcome.undecided) return { ...outcome, keep: false };
+  if (!candidate.ageConflict || outcome.keep || mentionsAgeless(outcome.explanation)) {
+    return outcome;
+  }
+  const byTime =
+    outcome.reason === "作中の変化" ||
+    (outcome.reason === "そもそも食い違っていない" && TIME_PASSED.test(outcome.explanation));
+  if (!byTime) return outcome;
+  return {
+    keep: true,
+    explanation: "確かめの段は時間の経過として取り下げたが、年齢の差が経った年数と合わないので残した",
+    confidence: outcome.confidence,
+    undecided: false,
+  };
+}
+
 /** 判定（P-12b）へ送る文面の種類 */
-export type FactVerifySource = "settled" | "travel" | "identity" | "death";
+export type FactVerifySource = "settled" | "travel" | "identity" | "death" | "knowledge";
 
 /**
  * 判定の答えの控えの鍵に入れる版。**移動の照合の候補だけ** travel の版と印を足す。
@@ -424,6 +463,10 @@ export function factVerifyPromptVersion(
   // 死亡後の登場の候補は death の版と印（`1.2:death1.1`）。本命の控えは作り直さない
   if (source === "death") {
     return `${CONTRADICTION_VERIFY_VERSION}:death${CONTRADICTION_VERIFY_DEATH_VERSION}`;
+  }
+  // 知識の照合の候補は knowledge の版と印（`1.2:knowledge1.0`）。本命の控えは作り直さない
+  if (source === "knowledge") {
+    return `${CONTRADICTION_VERIFY_VERSION}:knowledge${CONTRADICTION_VERIFY_KNOWLEDGE_VERSION}`;
   }
   if (source !== "travel") return CONTRADICTION_VERIFY_VERSION;
   const travel =
@@ -513,6 +556,34 @@ export function deathVerifyMaterialOf(input: {
       ? linesAround(input.leftSourceText, leftPlace.line, TRAVEL_LEFT_CONTEXT_LINES)
       : "";
   return { reading: input.candidate.reason, deathContext };
+}
+
+/**
+ * 知識の照合から来た候補の、判定へ渡す材料（knowledge 1.0）。ほかの候補なら undefined。
+ *
+ * 判定が見る ±5行は「知った」と書かれた所のもの。**知る手だて（立ち聞き）や当て推量の断りは、
+ * 口にした所の近くに書かれる**ので、そちらの前後も同じ ±5行を渡す。2つの窓が重なっても
+ * 省かない——口にした行だけが窓の端に入り、その手前の断りが切れることがある
+ */
+export function knowledgeVerifyMaterialOf(input: {
+  candidate: Pick<ContradictionCandidate, "origin" | "reason" | "subject">;
+  /** 口にした台詞の本文の場所 */
+  leftPlace?: FactPlace;
+  /** その台詞が書かれた本文（ファイルまるごと）。読めなければ省略 */
+  leftSourceText?: string;
+  /** 人物 id → 名前 */
+  names?: ReadonlyMap<string, string>;
+}): KnowledgeVerifyMaterial | undefined {
+  if (factVerifySourceOf(input.candidate) !== "knowledge") return undefined;
+  const { leftPlace } = input;
+  return {
+    speaker: input.names?.get(input.candidate.subject) ?? input.candidate.subject,
+    reading: input.candidate.reason,
+    spokenContext:
+      leftPlace && input.leftSourceText !== undefined
+        ? linesAround(input.leftSourceText, leftPlace.line, VERIFY_CONTEXT_LINES)
+        : "",
+  };
 }
 
 /** その行の本文。範囲の外なら undefined */

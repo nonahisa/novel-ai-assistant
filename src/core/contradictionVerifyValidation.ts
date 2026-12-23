@@ -3,6 +3,7 @@ import {
   VERIFY_SPEECH_KEEP_SENTENCES,
   VERIFY_DEATH_KEEP_SENTENCES,
   VERIFY_IDENTITY_KEEP_SENTENCES,
+  VERIFY_KNOWLEDGE_KEEP_SENTENCES,
   VERIFY_TRAVEL_KEEP_SENTENCES,
   type VerifyRejectReason,
 } from "../prompts/contradictionVerify";
@@ -82,12 +83,13 @@ export function parseVerifyOutcome(text: string): VerifyOutcome {
 function echoesSpeechKeep(explanation: string): boolean {
   const field = normalizeForComparison(explanation);
   if (!field) return false;
-  // 体と心の照合（identity 1.0）・死亡後の登場（death 1.0）の「残せ」の文も同じ扱い
+  // 体と心の照合（identity 1.0）・死亡後の登場（death 1.0）・知識の照合（knowledge 1.0）の「残せ」の文も同じ扱い
   return [
     ...VERIFY_SPEECH_KEEP_SENTENCES,
     ...VERIFY_TRAVEL_KEEP_SENTENCES,
     ...VERIFY_IDENTITY_KEEP_SENTENCES,
     ...VERIFY_DEATH_KEEP_SENTENCES,
+    ...VERIFY_KNOWLEDGE_KEEP_SENTENCES,
   ].some((sentence) =>
     field.includes(normalizeForComparison(sentence))
   );
@@ -156,9 +158,11 @@ function normalizeReason(value: string): VerifyRejectReason | undefined {
  */
 export function describeVerifyResults(
   rejected: ReadonlyArray<{ reason?: VerifyRejectReason }>,
-  undecided: number
+  undecided: number,
+  /** 検証できなかったので出さなかった件数（事実の照合の、見込みの低い候補だけ） */
+  withheld = 0
 ): string {
-  if (rejected.length === 0 && undecided === 0) return "";
+  if (rejected.length === 0 && undecided === 0 && withheld === 0) return "";
 
   const byReason = new Map<string, number>();
   for (const entry of rejected) {
@@ -177,6 +181,9 @@ export function describeVerifyResults(
   if (undecided > 0) {
     // 判断できなかったものは通してある。伏せない
     parts.push(`${undecided}件は検証できず、そのまま残しました`);
+  }
+  if (withheld > 0) {
+    parts.push(`${withheld}件は検証できず、出していません`);
   }
   return parts.join(" / ");
 }

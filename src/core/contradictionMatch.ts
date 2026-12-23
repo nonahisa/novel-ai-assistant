@@ -1,3 +1,4 @@
+import type { AgeVerdict } from "./ageArithmetic";
 import {
   transitionToPersona,
   type SceneIdentity,
@@ -21,6 +22,8 @@ import { canonicalPredicate, isExclusivePredicate } from "./predicateArity";
 import { formatRelativeTime } from "./relativeTime";
 import type { SceneClockReading } from "./sceneClock";
 import { statesBeforeEvents } from "./stateFromEvent";
+import { isForecastSpeech } from "./spokenForecast";
+import { isSameTopic } from "./topicSimilarity";
 
 /**
  * 矛盾の候補を機械だけで挙げる（設計書6.88.6。**LLMを使わない**）。
@@ -88,7 +91,7 @@ export const ALLOW_SCOPE_OF_MATCHER: Readonly<Record<MatcherKind, AllowScope>> =
 };
 
 /** 専用の確かめの文面を持つ照合器の印（`ContradictionCandidate.origin`） */
-export type CandidateOrigin = "travel" | "identity" | "death";
+export type CandidateOrigin = "travel" | "identity" | "death" | "knowledge";
 
 export interface ContradictionCandidate {
   type: CandidateType;
@@ -132,9 +135,10 @@ export interface ContradictionCandidate {
   /**
    * どの照合器から来たか。移動の照合（`findTravelImpossibilities`）は travel、
    * 体と心の照合（`findDwellingDrift`）は identity、死亡後の登場
-   * （`findPostDeathAppearances`）は death を付ける。
+   * （`findPostDeathAppearances`）は death、知識の照合（`findKnowledgeViolations`）は
+   * knowledge を付ける。
    * 判定（P-12b）は、それぞれ専用の文面を送る（travel 1.0、2026-10-25／identity 1.0・
-   * death 1.0、2026-10-26）。指紋には混ぜない
+   * death 1.0、2026-10-26／knowledge 1.0、2026-12-23）。指紋には混ぜない
    */
   origin?: CandidateOrigin;
   /**
@@ -143,6 +147,17 @@ export interface ContradictionCandidate {
    * 1文を送り、控えの版も分ける。指紋には混ぜない
    */
   pendingDistance?: true;
+  /**
+   * 年齢と経った年数が、本文の引き算で合わない（`core/ageArithmetic.ts`）。確かめの段が
+   * 「時間の経過」で取り下げても残す（`settleVerifyOutcome`）。**`origin` とは別の印にする**
+   * ——`origin` は専用の文面を選ぶ印で、確かめへ送る文は変えない。指紋には混ぜない
+   */
+  ageConflict?: true;
+  /**
+   * topic の言い方を寄せて挙げた候補か。当たりの見込みが低いので、**確かめを通らなければ
+   * 出さない**（ほかの候補は、確かめられないときはそのまま出す）。指紋には混ぜない
+   */
+  needsVerify?: true;
 }
 
 /**
@@ -234,6 +249,8 @@ export interface MatchInput {
   travelTimes?: readonly TravelTime[];
   /** 所在の時計（場所の id と、作中のいつか）。無ければ移動の照合はしない */
   whereabouts?: readonly WhereaboutsEntry[];
+  /** 年齢と経った年数の引き算の答え（`judgeAges`）。決まった組だけ。無ければ引き算はしない */
+  ageVerdicts?: readonly AgeVerdict[];
 }
 
 /** 指紋の材料。候補そのものは値を持たないので、作るときに渡す */
@@ -322,7 +339,11 @@ export function findCandidatesExceptAllowed(
   });
   const intervals = buildAttributeIntervals(facts);
   const all = [
-    ...findIntervalConflicts(intervals),
+    ...applyAgeVerdicts(
+      findIntervalConflicts(intervals),
+      facts,
+      input.ageVerdicts ?? []
+    ),
     ...findEventImpliedConflicts(facts, intervals),
     ...findPostDeathAppearances(
       facts,
@@ -330,7 +351,7 @@ export function findCandidatesExceptAllowed(
       input.afterlives ?? [],
       isAllowed
     ),
-    ...findKnowledgeViolations(facts),
+    ...findKnowledgeViolations(facts, input.names),
     ...findTravelImpossibilities(
       facts,
       input.travelTimes ?? [],
@@ -446,6 +467,76 @@ export function findIntervalConflicts(
     }
   }
   return candidates;
+}
+
+/**
+ * 年齢の候補に、引き算の答え（`judgeAges`）を当てる。
+ *
+ * - 合う組：候補から外す（AI に訊かない）
+ * - 合わない組：理由に引き算を書き添え、印を付ける
+ * - 決まらなかった組：そのまま（確かめの段が決める）
+ *
+ * **「十五歳になった」を出来事（event）で返されると、そこで区間が切れて候補にならない。**
+ * 引き算で合わないと決まった組なら、その形でも候補にする。設定資料の変化の記録で
+ * 切れているもの（作者が確定させた変化）には触らない
+ */
+function applyAgeVerdicts(
+  candidates: readonly ContradictionCandidate[],
+  facts: readonly StoryFact[],
+  verdicts: readonly AgeVerdict[]
+): ContradictionCandidate[] {
+  if (verdicts.length === 0) return [...candidates];
+  const pairKey = (left: string, right: string) => JSON.stringify([left, right]);
+  const byPair = new Map(
+    verdicts.map((verdict) => [pairKey(verdict.leftId, verdict.rightId), verdict])
+  );
+  const result: ContradictionCandidate[] = [];
+  const present = new Set<string>();
+  for (const candidate of candidates) {
+    const key = pairKey(candidate.left, candidate.right);
+    const verdict = byPair.get(key);
+    present.add(key);
+    if (!verdict) result.push(candidate);
+    else if (verdict.verdict === "conflict") {
+      result.push({
+        ...candidate,
+        reason: `${candidate.reason}。${verdict.reason}`,
+        ageConflict: true,
+      });
+    }
+  }
+
+  const factById = new Map(facts.map((fact) => [fact.id, fact]));
+  for (const verdict of verdicts) {
+    if (verdict.verdict !== "conflict") continue;
+    if (present.has(pairKey(verdict.leftId, verdict.rightId))) continue;
+    const left = factById.get(verdict.leftId);
+    const right = factById.get(verdict.rightId);
+    if (!left || !right) continue;
+    if (left.kind !== "event" && right.kind !== "event") continue;
+    result.push({
+      ...buildCandidate({
+        matcher: "interval",
+        at: [positionOf(left), positionOf(right)],
+        type: "時系列",
+        subject: left.subject,
+        predicate: left.predicate,
+        values: [left.value, right.value],
+        left: left.id,
+        right: right.id,
+        confidence: lowerConfidence(
+          confidenceFromModality(left.modality),
+          confidenceFromModality(right.modality)
+        ),
+        unknownOrder: false,
+        reason:
+          `${formatPosition(positionOf(left))}に『${left.value}』、` +
+          `${formatPosition(positionOf(right))}に『${right.value}』。${verdict.reason}`,
+      }),
+      ageConflict: true,
+    });
+  }
+  return result;
 }
 
 /**
@@ -798,16 +889,26 @@ export function postDeathStageStats(
  * **獲得の記録が無い `topic` は候補にしない。** 知り得たかどうかが
  * 分からないものを矛盾と言わない——ここを緩めると、作中で当然知っている
  * ことまで全部指摘されて使い物にならなくなる。
+ *
+ * **「知らなかった」は獲得の記録に数えない**（`isNotKnowing`）。知識の事実として返って
+ * くるが、数えると、知る前に口にした台詞が「もう知っていた」ことになる。
+ *
+ * **見立て（予言・占い・予想・推し量り・もしもの話）として口にした台詞も候補にしない**
+ * （`isSpokenAsForecast`）。
+ *
+ * 一字一句同じ topic のあとに、**言い方の違う topic** も見る（`findLooseKnowledgeViolations`）。
  */
 export function findKnowledgeViolations(
-  facts: readonly StoryFact[]
+  facts: readonly StoryFact[],
+  /** 人物 id → 作者が読む名前。理由の文にだけ使う（確かめの段と作者の画面に id を出さない） */
+  names: ReadonlyMap<string, string> = new Map()
 ): ContradictionCandidate[] {
   const ordered = orderFacts(facts);
 
   // (知った人, 何を) ごとに、いちばん早い獲得
   const acquired = new Map<string, StoryFact>();
   for (const fact of ordered) {
-    if (fact.kind !== "knowledge" || !fact.topic) continue;
+    if (fact.kind !== "knowledge" || !fact.topic || isNotKnowing(fact)) continue;
     const key = JSON.stringify([fact.subject, fact.topic]);
     if (!acquired.has(key)) acquired.set(key, fact);
   }
@@ -816,6 +917,7 @@ export function findKnowledgeViolations(
   const candidates: ContradictionCandidate[] = [];
   for (const fact of ordered) {
     if (fact.modality !== "dialogue" || !fact.speaker || !fact.topic) continue;
+    if (isSpokenAsForecast(fact, ordered)) continue;
     const got = acquired.get(JSON.stringify([fact.speaker, fact.topic]));
     if (!got) continue;
     if (compareFactPosition(positionOf(fact), positionOf(got)) >= 0) continue;
@@ -837,11 +939,144 @@ export function findKnowledgeViolations(
         ),
         unknownOrder,
         reason:
-          `${formatPosition(positionOf(fact))}で${fact.speaker}が` +
+          `${formatPosition(positionOf(fact))}で${names.get(fact.speaker) ?? fact.speaker}が` +
           `『${fact.topic}』に触れているが、知ったのは` +
           `${formatPosition(positionOf(got))}である`,
+        // 確かめの段（P-12b knowledge 1.0）は専用の文面を送る。本命の文面では、知る前に
+        // 口にしたという食い違いの中身が渡らず、26b が当たりを取り下げた（2026-12-23）
+        origin: "knowledge",
       })
     );
+  }
+  return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates, names)];
+}
+
+/**
+ * 見立てとして口にした台詞か（線の引き方は `spokenForecast.ts`）。
+ *
+ * **台詞の全体で見る。** 抽出は、台詞の全体と縮めた中身の2件を同じ行に返すことがある
+ * （「王が亡くなったのだから、都は…」と「王が亡くなった」。2026-12-23 の記録①）。縮めた側には
+ * 見立ての語が残らないので、同じ行・同じ話者の、その値を含む事実があればそちらを読む。
+ * 縮めた1件しか無ければ分からないので、見立てとしない
+ */
+function isSpokenAsForecast(fact: StoryFact, facts: readonly StoryFact[]): boolean {
+  const core = speechCore(fact.value).replace(/(?:こと|の)$/u, "");
+  const whole = facts
+    .filter(
+      (other) =>
+        other.modality === "dialogue" &&
+        other.speaker === fact.speaker &&
+        other.chapter === fact.chapter &&
+        other.lineRange[0] === fact.lineRange[0] &&
+        speechCore(other.value).includes(core)
+    )
+    .reduce((best, other) => (other.value.length > best.length ? other.value : best), fact.value);
+  return isForecastSpeech(whole, fact.topic ?? "");
+}
+
+/** 台詞の見比べに使う字だけ（かぎかっこ・句読点・空白を除く） */
+function speechCore(value: string): string {
+  return value.replace(/[「」『』、。\s]/gu, "");
+}
+
+/**
+ * 値が「知らなかった」と言っている知識の事実か（獲得の記録に数えない）。
+ *
+ * 26b は「誰も番号を知らなかった」「誰からも、何も聞かされていなかった」も knowledge で
+ * 返した（2026-12-23 の記録①、chishiki-04・chishiki-10）。**本文の行ではなく値と項目名で
+ * 見る**——「その日まで、船が沈んだことを知らなかった」（chishiki-06）の行にも打ち消しがあるが、
+ * 値は「船が沈んだこと」で、そこが知った所である。
+ *
+ * 次のものは打ち消しと読まない：知った側の語も入っている（「知らなかったが、いま知った」）、
+ * 「まで」で終わりが書かれている（「その日まで知らなかった」）、二重の打ち消し
+ * （「知らない者はいない」「知らないはずがない」）、「知らないふり」。
+ * 「誰にも話していない」は知っている側なので、語に入れない
+ */
+export function isNotKnowing(fact: Pick<StoryFact, "predicate" | "value">): boolean {
+  const text = `${fact.predicate}。${fact.value}`;
+  return NOT_KNOWING.test(text) && !KNOWING_AFTER_ALL.test(text);
+}
+
+const NOT_KNOWING =
+  /知ら(?:な|ず|ぬ|されて(?:い)?な|されて(?:い)?ませ|れて(?:い)?な)|聞かされて(?:い)?(?:な|ませ)|聞いて(?:い)?(?:な|ませ)|聞いたことが(?:な|無)|気づいて(?:い)?(?:な|ませ)|気付いて(?:い)?(?:な|ませ)|気(?:づ|付)かな/u;
+
+/** 知った所ではなく、もう知っている状態を書いた値 */
+const ALREADY_KNOWS = /知ってい(?:る|た)|承知してい|覚えてい/u;
+
+const KNOWING_AFTER_ALL =
+  /知った(?!こと(?:が|は)(?:な|無))|知って|聞いた(?!ことが(?:な|無))|聞かされた|気(?:づ|付)いた|分かった|わかった|悟った|まで[^。]*(?:知ら|聞か|聞い|気)|知ら(?:ない|ぬ)(?:者|人|もの)(?:は|が|など)|知らない(?:はず|わけ|ふり)|知らぬふり|知らなかったわけ/u;
+
+/**
+ * 言い方の違う topic の、知る前の発言（「王が亡くなった」と「王の死」）。
+ *
+ * AI は同じ事柄に同じ語を付けきれず、「知識」の10対のうち4対は語の違いだけで
+ * 当たらなかった（2026-12-23 の記録①）。同じ事柄かは `isSameTopic` が決める。
+ *
+ * 当たりの見込みは一字一句同じときより低いので、次の歯止めを置く：
+ *
+ * - 確信度を1段下げ、`needsVerify` の印を付ける（確かめを通らなければ出さない）
+ * - **似た topic の獲得が1つでも先にあれば出さない**（別の言い方で先に知っている）
+ * - 1つの獲得につき、最初の発言だけを出す（AI を呼ぶ回数を抑える）
+ * - いちばん早い知識の事実の値が「知っている」なら出さない（前から知っていて、知った所ではない）
+ *
+ * **本人の台詞は獲得に数えない。** 台詞を knowledge で返されると（10対のうち5対）、
+ * 早すぎた台詞そのものが「最初に知った所」になって黙る。同じ語の topic でも、
+ * それで黙っていた組はここが拾う
+ */
+function findLooseKnowledgeViolations(
+  ordered: readonly StoryFact[],
+  exact: readonly ContradictionCandidate[],
+  names: ReadonlyMap<string, string>
+): ContradictionCandidate[] {
+  const learned = ordered.filter(
+    (fact) =>
+      fact.kind === "knowledge" &&
+      fact.topic !== null &&
+      !isNotKnowing(fact) &&
+      !(fact.modality === "dialogue" && fact.speaker === fact.subject)
+  );
+  if (learned.length === 0) return [];
+
+  const reported = new Set(exact.map((candidate) => candidate.right));
+  const candidates: ContradictionCandidate[] = [];
+  for (const fact of ordered) {
+    if (fact.modality !== "dialogue" || !fact.speaker || !fact.topic) continue;
+    const topic = fact.topic;
+    // 並べた順のいちばん前＝いちばん早い獲得
+    const got = learned.find(
+      (item) => item.subject === fact.speaker && isSameTopic(topic, item.topic ?? "")
+    );
+    if (!got || reported.has(got.id) || ALREADY_KNOWS.test(got.value)) continue;
+    if (compareFactPosition(positionOf(fact), positionOf(got)) >= 0) continue;
+    // `reported` へ入れる前に飛ばす。見立てのあとで言い切った台詞を隠さないため
+    if (isSpokenAsForecast(fact, ordered)) continue;
+
+    reported.add(got.id);
+    const said = topic === got.topic ? `『${topic}』` : `『${topic}』（『${got.topic}』と同じ事柄と読んだ）`;
+    candidates.push({
+      ...buildCandidate({
+        matcher: "knowledge",
+        at: [positionOf(fact), positionOf(got)],
+        type: "知識",
+        subject: fact.speaker,
+        predicate: got.topic ?? topic,
+        values: [factLabel(fact), factLabel(got)],
+        left: fact.id,
+        right: got.id,
+        confidence: downgrade(
+          lowerConfidence(
+            confidenceFromModality(fact.modality),
+            confidenceFromModality(got.modality)
+          )
+        ),
+        unknownOrder: isFactOrderUnknown(positionOf(fact), positionOf(got)),
+        reason:
+          `${formatPosition(positionOf(fact))}で${names.get(fact.speaker) ?? fact.speaker}が${said}に触れているが、` +
+          `知ったのは${formatPosition(positionOf(got))}である`,
+        origin: "knowledge",
+      }),
+      needsVerify: true,
+    });
   }
   return candidates;
 }

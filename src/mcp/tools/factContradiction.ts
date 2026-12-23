@@ -3,6 +3,7 @@ import * as nodePath from "node:path";
 import type { StoryFact } from "../../models/storyFact";
 import { AIWRITER_DIR } from "../../models/types";
 import { parseCharacter } from "../../models/character";
+import { judgeAges } from "../../core/ageArithmetic";
 import {
   PENDING_SETTINGS_DIR,
   buildPendingSettingsPayload,
@@ -39,7 +40,9 @@ import {
   collectFactsFromChunk,
   factVerifyPromptVersion,
   factVerifySourceOf,
+  settleVerifyOutcome,
   deathVerifyMaterialOf,
+  knowledgeVerifyMaterialOf,
   identityVerifyMaterialOf,
   lineTextOf,
   parseFactJsonObject,
@@ -321,8 +324,8 @@ export function factContradictionPrompt(
   const context = loadFactWork(input);
   return {
     promptVersion: STORY_FACT_EXTRACT_VERSION,
-    // 移動の照合・体と心の照合・死亡後の登場の候補だけ文面が違う（travel・identity・death）。どの版も読める形で残す
-    verifyPromptVersion: `${factVerifyPromptVersion("travel")}|${factVerifyPromptVersion("identity")}|${factVerifyPromptVersion("death")}`,
+    // 移動の照合・体と心の照合・死亡後の登場・知識の候補だけ文面が違う（travel・identity・death・knowledge）。どの版も読める形で残す
+    verifyPromptVersion: `${factVerifyPromptVersion("travel")}|${factVerifyPromptVersion("identity")}|${factVerifyPromptVersion("death")}|${factVerifyPromptVersion("knowledge")}`,
     systemPrompt: STORY_FACT_EXTRACT_SYSTEM_PROMPT,
     schema: STORY_FACT_EXTRACT_SCHEMA,
     temperature: STORY_FACT_EXTRACT_TEMPERATURE,
@@ -581,15 +584,17 @@ export async function factContradictionRun(
     P-52 場面の頭の時の経過。設計書6.88.13）。**製品と同じ関数で回す**——ここがするのは
     AIの呼び方を渡すことと、距離の提案を承認待ちへ書くことだけ
   */
+  /** 時計・場面の読み・年齢の引き算が引く本文（事実の置き場所と同じファイル名） */
+  const episodes = context.files.map((filePath) => ({
+    filePath,
+    chapter: context.chapterByFile.get(filePath) ?? null,
+    text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
+  }));
   const cues = await runTravelCues({
     locations: context.locations,
     facts,
     places,
-    episodes: context.files.map((filePath) => ({
-      filePath,
-      chapter: context.chapterByFile.get(filePath) ?? null,
-      text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
-    })),
+    episodes,
     chunks: context.chunks.map((item) => item.chunk),
     // 作者が拡張機能の提案パネルで見送った距離は、ここでも提案も照合もしない（製品と同じ）
     dismissedKeys: readTravelDistanceDismissedFs(input.folder),
@@ -627,11 +632,7 @@ export async function factContradictionRun(
     characters: context.characters,
     facts,
     places,
-    episodes: context.files.map((filePath) => ({
-      filePath,
-      chapter: context.chapterByFile.get(filePath) ?? null,
-      text: readSourceCached(input.folder, filePath, sourceCache) ?? "",
-    })),
+    episodes,
     chunks: context.chunks.map((item) => item.chunk),
     ask: async (request) => {
       try {
@@ -657,24 +658,32 @@ export async function factContradictionRun(
   // 照合へ渡す本文の事実は、心の項目を付け替え・外したあとの写し（作者の判断⑥。製品と同じ）
   const matchFacts = [...identity.facts, ...context.recordFacts];
   // 作者が［これは意図的］とした食い違いは、判定へ送らず出さない（設計書6.88.8。製品と同じ）
+  /** 人物を名前で出すための表（候補の理由・内訳の `stages.death`・確かめへ渡す材料） */
+  const nameById = new Map(context.characters.map((character) => [character.id, character.name]));
   const { candidates, matchedKeys } = findCandidatesExceptAllowed(
     {
       facts: matchFacts,
       transitions: identity.transitions,
       scenes: identity.scenes,
       dwellings: identity.dwellings,
-      names: identity.names,
+      // 心と体の記録が無い作品では `identity.names` が空なので、人物の表を下に敷く（製品と同じ）
+      names: new Map([...nameById, ...identity.names]),
       // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
       afterlives: context.afterlives,
       travelTimes: travel.travelTimes,
       whereabouts: travel.whereabouts,
+      // 年齢と経った年数の引き算（6.88.6。製品と同じ関数）
+      ageVerdicts: judgeAges({
+        facts: identity.facts,
+        places,
+        episodes,
+        characters: context.characters,
+      }),
     },
     allowedKeys
   );
   const allowedSkipped = matchedKeys.length;
   const factById = new Map([...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact]));
-  /** 内訳（`stages.death`）で人物を名前で出すための表 */
-  const nameById = new Map(context.characters.map((character) => [character.id, character.name]));
 
   /* ── 第4段：候補を1件ずつ確かめる（P-12b）───────────── */
   const issuesByFile = new Map<string, FactContradictionIssue[]>();
@@ -684,6 +693,8 @@ export async function factContradictionRun(
   >();
   const verifyRejected: Array<{ reason?: VerifyRejectReason }> = [];
   let verifyUndecided = 0;
+  /** 確かめられなかったので出さなかった候補（topic を寄せたもの） */
+  let verifyWithheld = 0;
 
   for (const candidate of candidates) {
     const sides = candidateSidesOf({ candidate, factById, places });
@@ -746,6 +757,15 @@ export async function factContradictionRun(
               : undefined,
             rightPlace: sides.place,
           }),
+          // 知識の照合の候補だけ、口にした人物・コードの読み・口にした所の前後を添える（knowledge 1.0。製品と同じ関数）
+          knowledge: knowledgeVerifyMaterialOf({
+            candidate,
+            leftPlace,
+            leftSourceText: leftPlace
+              ? readSourceCached(input.folder, leftPlace.filePath, sourceCache)
+              : undefined,
+            names: nameById,
+          }),
         }),
         schema: CONTRADICTION_VERIFY_SCHEMA,
         temperature: temperatureFor(input, CONTRADICTION_VERIFY_TEMPERATURE),
@@ -757,6 +777,12 @@ export async function factContradictionRun(
       outcome = undecidedOutcome(`判定できませんでした（${describeError(error)}）`);
     }
 
+    // コードで決まっていること（年齢の引き算・確かめが要る候補）を当てる（製品と同じ関数）
+    outcome = settleVerifyOutcome(candidate, outcome);
+    if (outcome.undecided && !outcome.keep) {
+      verifyWithheld++;
+      continue;
+    }
     if (outcome.undecided) verifyUndecided++;
     if (!outcome.keep) {
       verifyRejected.push({ reason: outcome.reason });
@@ -786,7 +812,7 @@ export async function factContradictionRun(
     0
   );
   const rejectionNote = describeStoryFactRejections(rejected);
-  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided);
+  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided, verifyWithheld);
   const candidateNote = describeCandidateTypes(candidates);
 
   const files = new Set([...issuesByFile.keys(), ...rejectedByFile.keys()]);
