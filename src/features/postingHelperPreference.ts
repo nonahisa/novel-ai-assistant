@@ -1,3 +1,4 @@
+// ログの書き先：呼ぶ側が向ける（投稿キットが作品のログへ向けてから呼ぶ）
 import { logFailure } from "../core/logger";
 import { supportsPasteHelper } from "../core/postingEnvelope";
 import { POSTING_SITES, type PostingSiteId } from "../models/posting";
