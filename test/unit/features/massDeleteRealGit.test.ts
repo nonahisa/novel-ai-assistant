@@ -282,6 +282,23 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
     expect(storiesOnGithub()).toBe(0);
   });
 
+  test("写しにまだ記録していない形でも、渡すときの言い方で訊き、断ったら作品の側の戻し方を言う", async () => {
+    sent(many(5));
+    drop("本文");
+    answers = ["消していない（渡すのをやめる）"];
+    const result = await send(true);
+    expect(asked[0].detail).toContain("このまま渡すと、編集者の手元からも、次の受け取りで消えます。");
+    expect(asked[0].buttons).toEqual(["消していない（渡すのをやめる）", "自分で消した（渡す）"]);
+    expect(result).toMatchObject({
+      ok: false,
+      stopped: true,
+      detail:
+        "原稿が5話、この端末から無くなっているので、編集者へは渡していません。" +
+        "作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
+    });
+    expect(storiesOnGithub()).toBe(5);
+  });
+
   test("自動の送り返しでは、訊かずに送らず、押す所を言う", async () => {
     recordedElsewhere();
     const result = await send(false);

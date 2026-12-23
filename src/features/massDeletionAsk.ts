@@ -51,18 +51,22 @@ export async function commitAllAsking(
   message: string,
   run: GitCommandRunner,
   step: MassDeletionStep,
-  options: Pick<CommitAllOptions, "acceptMarkers"> = {}
+  options: Pick<CommitAllOptions, "acceptMarkers"> & {
+    /** どの操作の記録か。窓のボタンと、断ったあとの戻し方が変わる */
+    place?: SendPlace;
+  } = {}
 ): Promise<GitSetupResult> {
+  const { place, ...commitOptions } = options;
   await parkStrandedDraft(cwd, run);
   let agreed: string[] = [];
   for (;;) {
-    const result = await commitAll(cwd, message, run, { ...options, acceptDeleted: agreed });
+    const result = await commitAll(cwd, message, run, { ...commitOptions, acceptDeleted: agreed });
     if (!result.massDeletion) {
       if (result.ok && agreed.length > 0) await remember(cwd, run, agreed);
       return result;
     }
-    if (!(await askMassDeletion(result.massDeletion, step))) {
-      return { ...result, detail: massDeletionDeclined(result.massDeletion, step) };
+    if (!(await askMassDeletion(result.massDeletion, step, place))) {
+      return { ...result, detail: massDeletionDeclined(result.massDeletion, step, place) };
     }
     agreed = massDeletionPaths(result.massDeletion);
   }

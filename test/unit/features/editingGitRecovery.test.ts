@@ -423,6 +423,27 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
       rememberRegisteredWorks([]);
     });
 
+    test("受け渡しを途中で止めて、写しに記録していない変更が残っていても、編集者の新しい鍵と提案を受け取る", async () => {
+      const editingX = await cloneInto("editing");
+      const editor = await cloneInto("editor");
+      const workRoot = nodePath.join(base, "作品");
+      await put(workRoot, nodePath.join(".aiwriter", "cache", "editing.json"), JSON.stringify({ folderPath: editingX }));
+      const acquire =
+        '{"kind":"acquire","file":"本文/001.txt","holder":"編集部","holderKind":"editor","time":"2026-12-24T10:00:00.000Z","note":""}';
+      await put(editor, LOCKS, `${acquire}\n`);
+      await commitAll(editor, "編集部");
+      await git(editor, "push");
+      // まとめて消えた形の窓で［消していない］を選んだあと。写しは作り直した形のまま、記録していない
+      await put(editingX, "本文/003.txt", "作り直した写し");
+
+      const result = await importEditorProposalsQuietly(workIn(workRoot), runGit);
+
+      expect(result.status).toBe("done");
+      expect(await read(workRoot, LOCKS)).toContain('"kind":"acquire"');
+      // 写しの書きかけには触らない
+      expect(await read(editingX, "本文/003.txt")).toBe("作り直した写し");
+    });
+
     test("7：合わせ直せないとき（置き場が書庫を含む）も、上流の鍵を混ぜて読む", async () => {
       const editingX = await cloneInto("editing");
       const editor = await cloneInto("editor");

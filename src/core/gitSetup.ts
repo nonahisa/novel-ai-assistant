@@ -1,6 +1,13 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { parseStatusPorcelainPaths, readLeftoverConflicts, runGitForPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import {
+  parseStatusPorcelainPaths,
+  readLeftoverConflicts,
+  runGitForPaths,
+  WORKTREE_WRITE_TIMEOUT_MS,
+  type GitCommandResult,
+  type GitCommandRunner,
+} from "./git";
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
@@ -237,7 +244,9 @@ export async function commitAll(
   if (!unreadable.ok) return { ok: false, detail: unreadable.detail.trim() };
   if (unreadable.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value) };
 
-  const added = await run(["add", "-A"], cwd, LOCAL_TIMEOUT_MS);
+  // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
+  // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
+  const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
   if (added.code !== 0) return failure(added);
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
@@ -275,7 +284,7 @@ export async function commitAll(
   const committed = await run(
     ["commit", "-m", message],
     cwd,
-    LOCAL_TIMEOUT_MS
+    WORKTREE_WRITE_TIMEOUT_MS
   );
   if (committed.code !== 0) {
     // 上で見てから commit までの間に、別の窓が記録したかもしれない。

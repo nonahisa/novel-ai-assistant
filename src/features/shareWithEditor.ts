@@ -1743,7 +1743,7 @@ export async function setUpAndPush(
   // （gitの文言は環境の言語で変わるので、ここで正規表現を書かない）
   // 写しから話がまとめて消える形なら、作者が押した道では訊き、採否の自動の送り返しでは止めて知らせる（設計書5.5.22）
   const committed = deps.askDeletion
-    ? await commitAllAsking(destination, message, run, "send", { acceptMarkers: true })
+    ? await commitAllAsking(destination, message, run, "send", { acceptMarkers: true, place: "share" })
     : await commitAll(destination, message, run, { acceptMarkers: true });
   if (!committed.ok) {
     return {
@@ -1981,10 +1981,15 @@ export async function importEditorProposalsQuietly(
     */
     let behindUpstream = false;
     if (!pulled.ok) {
+      // 記録していない変更が写しに残っていると（受け渡しを途中で止めたあと）、取り込みは取り寄せる前に断る。
+      // 取り寄せないと遅れにも気づけず、手元の古い台帳だけを読む
+      const dirty = pulled.failure.kind === "dirty";
+      if (dirty) await fetchRemote(folder, runner);
       const status = await readSyncStatus(folder, runner);
       if (status.kind === "tracked" && status.behind > 0) {
         behindUpstream = true;
-        if (status.ahead > 0) {
+        // 合わせ直しは、記録していない変更があるときには走らせない（上流の台帳を混ぜて読むだけにする）
+        if (status.ahead > 0 && !dirty) {
           const reconciled = await reconcileDiverged(folder, runner, {
             registeredWorks: worksFor(work),
           });

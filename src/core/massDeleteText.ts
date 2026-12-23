@@ -97,24 +97,31 @@ function sendLabelOf(place: SendPlace): string {
  * 戻し方は押した場所で違う。写しは作品から作り直すので作品の側を戻し、編集者の手元には戻す道が無いので作者へ知らせる
  */
 export function massDeletionNotSent(found: MassDeletion, place: SendPlace): string {
-  const { stop, next } = {
-    sync: {
-      stop: "同期をやめました。GitHub からは消えていません",
-      next: `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版を選んでください。`,
-    },
-    share: {
-      stop: "編集者へは渡していません",
-      next: `作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`,
-    },
-    finishReview: { stop: "作者へは返していません", next: "このまま送らずに、作者へ知らせてください。" },
-  }[place];
-  return `${massDeletionCount(found)}、無くなった形で記録に入っているので、${stop}。${next}`;
+  return `${massDeletionCount(found)}、無くなった形で記録に入っているので、${notSentAt(place)}`;
+}
+
+/** 渡さず・返さず・送らずに止めたことと、戻し方 */
+function notSentAt(place: SendPlace): string {
+  switch (place) {
+    case "sync":
+      return (
+        "同期をやめました。GitHub からは消えていません。" +
+        `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版を選んでください。`
+      );
+    case "share":
+      return `編集者へは渡していません。作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`;
+    case "finishReview":
+      return "作者へは返していません。このまま送らずに、作者へ知らせてください。";
+  }
 }
 
 /** 記録の前に、作者が［消していない］を選んだあとの報告 */
-export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep): string {
+export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep, place: SendPlace = "sync"): string {
+  const gone = `${massDeletionCount(found)}、この端末から無くなっているので、`;
+  // 写しは作品から作り直すので、写しの側の「変更を破棄」では戻らない
+  if (place !== "sync") return `${gone}${notSentAt(place)}`;
   return (
-    `${massDeletionCount(found)}、この端末から無くなっているので、${step === "send" ? "同期" : "記録"}をやめました。` +
+    `${gone}${step === "send" ? "同期" : "記録"}をやめました。` +
     keysForHost("前の記録には残っています。戻すときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選んでください。")
   );
 }
