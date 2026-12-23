@@ -755,14 +755,29 @@ button.danger:hover {
   /**
    * 拡張側へ送る。開いている1件への操作には、**開いたときの名前**を添える
    * （設計書5.5.5.1。番号の持ち主が入れ替わっていたら、拡張側が断る）。
-   * 選び直し（select）は、いまの持ち主を開く操作なので添えない
+   * 選び直し（select）は、いまの持ち主を開く操作なので添えない。提案と下書きは、
+   * 作ったあとに別の資料を開いていることがあるので、作ったときの名前を自分で添えて来る
    */
   function post(type, payload) {
     const message = Object.assign({ type: type }, payload || {});
-    if (type !== "select" && detail && message.kind === detail.kind && message.id === detail.id) {
+    if (type !== "select" && message.openedName === undefined &&
+        detail && message.kind === detail.kind && message.id === detail.id) {
       message.openedName = detail.name;
     }
     vscode.postMessage(message);
+  }
+
+  /**
+   * 番号の重なりを直したあとの番号（設計書5.5.5.1）。直しに入っていなければそのまま。
+   * 同じ名前どうしで決まらなければ空にする（空の番号へは送らない）
+   */
+  function renumberedId(records, held) {
+    const same = records.filter(function (record) {
+      return record.kind === held.kind && record.oldId === held.id;
+    });
+    if (same.length === 0) return held.id;
+    const mine = same.filter(function (record) { return record.name === held.name; });
+    return mine.length === 1 ? mine[0].newId : "";
   }
 
   /**
@@ -2366,7 +2381,17 @@ button.danger:hover {
         setStatus("反映する項目が選ばれていません。", true);
         return;
       }
-      post("applyProposal", { kind: proposal.kind, id: proposal.id, values: values });
+      if (!proposal.id) {
+        setStatus("同じ名前が2件あり、どちらの提案か分からないので、反映していません。" +
+          "一覧で選び直してから、もう一度［AIで再読込］を押してください。", true);
+        return;
+      }
+      post("applyProposal", {
+        kind: proposal.kind,
+        id: proposal.id,
+        openedName: proposal.name,
+        values: values,
+      });
     });
     row.appendChild(apply);
 
@@ -2413,9 +2438,15 @@ button.danger:hover {
     approve.textContent = "追記する";
     approve.disabled = busy;
     approve.addEventListener("click", function () {
+      if (!draft.target.id) {
+        setStatus("同じ名前が2件あり、どちらに聞いた答えか分からないので、追記していません。" +
+          "書いた字を写してから、一覧で選び直してください。", true);
+        return;
+      }
       post("approveNote", {
-        kind: detail.kind,
-        id: detail.id,
+        kind: draft.target.kind,
+        id: draft.target.id,
+        openedName: draft.target.name,
         topic: draft.topic,
         text: body.value,
         source: draft.source,
@@ -2507,6 +2538,7 @@ button.danger:hover {
           text: turn.text,
           model: turn.model || "",
           source: "chat",
+          target: turn.target,
         };
         setStatus("下書きにしました。内容を確認して「追記する」を押してください。");
         renderDetail();
@@ -2555,16 +2587,23 @@ button.danger:hover {
         直す前に保存してもらうことはできない（重なっている間は保存も断られる）
       */
       case "renumbered": {
+        // 提案と相談の答えは、別の資料を開いていても番号を合わせる
+        if (proposal) proposal.id = renumberedId(message.records, proposal);
+        const targets = new Set(chatLog.map(function (turn) { return turn.target; }));
+        if (draft) targets.add(draft.target);
+        for (const target of targets) {
+          if (target) target.id = renumberedId(message.records, target);
+        }
         if (!detail) break;
-        const same = message.records.filter(function (record) {
+        const same = message.records.some(function (record) {
           return record.kind === detail.kind && record.oldId === detail.id;
         });
-        if (same.length === 0) break;
-        const mine = same.filter(function (record) { return record.name === detail.name; });
-        if (mine.length === 1) {
-          detail.id = mine[0].newId;
+        if (!same) break;
+        const nextId = renumberedId(message.records, detail);
+        if (nextId) {
+          detail.id = nextId;
           selected = { kind: detail.kind, id: detail.id };
-        } else if (draft || el.detail.querySelector(".row.saverow.dirty")) {
+        } else if (draft || proposal || el.detail.querySelector(".row.saverow.dirty")) {
           detail.id = "";
           selected = null;
           const note = document.createElement("div");
@@ -2676,7 +2715,13 @@ button.danger:hover {
         el.detail.scrollTop = 0;
         break;
       case "draft":
-        draft = { topic: message.topic, text: message.text, model: message.model, source: "deep_dive" };
+        draft = {
+          topic: message.topic,
+          text: message.text,
+          model: message.model,
+          source: "deep_dive",
+          target: { kind: detail.kind, id: detail.id, name: detail.name },
+        };
         setStatus("下書きができました。まだ保存していません。");
         renderDetail();
         break;
@@ -2718,6 +2763,7 @@ button.danger:hover {
           html: message.html,
           question: message.question,
           model: message.model,
+          target: { kind: message.kind, id: message.id, name: message.name },
         });
         renderDetail();
         break;
@@ -2734,6 +2780,14 @@ button.danger:hover {
           proposal && (proposal.misattributed || []).length > 0
             ? Object.assign({}, proposal, { proposals: [] })
             : null;
+        // 画面で名前を変えたら、持ち越す提案と相談の答えも新しい名前で覚え直す
+        if (message.detail) {
+          for (const held of [proposal].concat(chatLog.map(function (turn) { return turn.target; }))) {
+            if (held && held.kind === message.detail.kind && held.id === message.detail.id) {
+              held.name = message.detail.name;
+            }
+          }
+        }
         detail = message.detail;
         groups = message.groups;
         receiveMergeCandidates(message);

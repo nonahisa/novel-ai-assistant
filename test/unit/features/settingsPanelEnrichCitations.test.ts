@@ -71,6 +71,22 @@ describe("AIで再読込：作品に無い話を挙げた提案", () => {
     expect(String(proposal?.notice)).toContain("役割：第17話");
   });
 
+  test("AIを待つ間に番号の重なりが直されたら、提案は新しい番号で届く。決められなければ番号を空にする", async () => {
+    for (const [name, id] of [["甲", "char_003"], ["おばあさん", ""]]) {
+      const { inner, posted } = panelAnswering({ summary: "霊能者。", misattributed: [] }, [1, 2]);
+      const answer = inner.generate;
+      inner.generate = async () => {
+        (inner as unknown as SettingsPanel).followRenumbered([
+          { directory: "characters", name, oldId: "char_002", newId: "char_002" },
+          { directory: "characters", name: "おばあさん", oldId: "char_002", newId: "char_003" },
+        ]);
+        return answer();
+      };
+      await inner.handleEnrich("character", "char_002");
+      expect(posted.at(-1)).toMatchObject({ type: "proposal", id, name: "おばあさん" });
+    }
+  });
+
   test("全部落ちたときも、落としたことを言う", async () => {
     const { inner, posted } = panelAnswering(
       { role: "文佳の祖母（第17話）", misattributed: [] },

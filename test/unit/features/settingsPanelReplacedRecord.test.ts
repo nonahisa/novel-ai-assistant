@@ -195,6 +195,99 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
     expect(panel.posted.at(-1)?.type).toBe("saved");
   });
 
+  test("名前と中身を替えた保存のあと、画面が受け取る前にもう一度保存しても断らない", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await panel.send(save("乙", { name: "丙", authorNotes: "港で働く" }));
+    // 画面はまだ「乙」を開いているつもりで送る
+    await panel.send(save("乙", { name: "丙", authorNotes: "港で働く。夜は灯台" }));
+    expect(panel.posted.map((message) => message.type)).not.toContain("refused");
+    expect(records()).toMatchObject([{ id, name: "丙", authorNotes: "港で働く。夜は灯台" }]);
+  });
+
+  /** ふつうの作品での改名。どれも断らない */
+  const rename = async (
+    panel: Awaited<ReturnType<typeof opened>>,
+    after: object,
+    options: { seenTwice?: boolean } = {}
+  ) => {
+    const old = disk.get(at(`${id}_乙`));
+    disk.delete(at(`${id}_乙`));
+    put(`${id}_丙`, { ...make(id, "丙"), ...after });
+    if (options.seenTwice && old) {
+      disk.set(at(`${id}_乙`), old);
+      await panel.reload();
+      disk.delete(at(`${id}_乙`));
+    }
+    await panel.reload();
+  };
+
+  test.each<[string, object, object, { seenTwice?: boolean; twin?: boolean; added?: boolean }]>([
+    ["短いメモに書き足し", { authorNotes: "左利き" }, { authorNotes: "左利き。港育ち" }, {}],
+    ["短いメモに書き足し、ほかの資料も1件増えた", { authorNotes: "左利き" }, { authorNotes: "左利き。港育ち" }, { added: true }],
+    ["メモの中の名前も替わった", { authorNotes: "乙は左利き" }, { authorNotes: "丙は左利き" }, {}],
+    ["同期の途中で新旧が一瞬見えた", {}, {}, { seenTwice: true }],
+    ["一瞬見えて、短いメモに書き足し", { authorNotes: "左利き" }, { authorNotes: "左利き。港育ち" }, { seenTwice: true }],
+    ["前から同じ名前の別の資料がある", { authorNotes: "左利き" }, { authorNotes: "左利き" }, { twin: true }],
+    ["前から同じ名前の別の資料があり、一瞬見えた", { authorNotes: "左利き" }, { authorNotes: "左利き" }, { twin: true, seenTwice: true }],
+  ])("ほかの機械での改名を断らない：%s", async (_, before, after, options) => {
+    if (options.twin) put(`${prefix}_007_乙`, { ...make(`${prefix}_007`, "乙"), authorNotes: "北の出身" });
+    const panel = await opened(before);
+    if (options.added) put(`${prefix}_014_丁`, { ...make(`${prefix}_014`, "丁"), authorNotes: "北の出身" });
+    await rename(panel, after, options);
+    await panel.send(save("乙"));
+    expect(panel.posted.at(-1)?.type).toBe("saved");
+  });
+
+  test("一瞬だけ重なって見えた改名のあとは、次に書き足しつきで改名されても断らない", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await rename(panel, { authorNotes: "左利き" }, { seenTwice: true });
+    disk.delete(at(`${id}_丙`));
+    put(`${id}_戊`, { ...make(id, "戊"), authorNotes: "右利きになった" });
+    put(`${prefix}_020_己`, make(`${prefix}_020`, "己"));
+    await panel.reload();
+    await panel.send(save("乙"));
+    expect(panel.posted.at(-1)?.type).toBe("saved");
+  });
+
+  test.each<[string, object, object, object | undefined, boolean]>([
+    ["直した結果だけが届いた", { authorNotes: "左利き" }, { authorNotes: "北の出身" }, { name: "乙", authorNotes: "左利き" }, false],
+    ["直した結果だけが届いた（中身が空）", {}, {}, { name: "乙" }, false],
+    ["直したあとに乙も改名された", { authorNotes: "左利き" }, { authorNotes: "北の出身" }, { name: "丁", authorNotes: "左利き" }, false],
+    ["いちばん大きい番号が使い回された", { authorNotes: "左利き" }, { authorNotes: "北の出身" }, undefined, false],
+    ["重なって見えたあと、別人が残った", { authorNotes: "左利き" }, { authorNotes: "北の出身" }, undefined, true],
+  ])("別の資料には書かない：%s", async (_, before, first, moved, seenTwice) => {
+    const panel = await opened(before);
+    put(`${id}_甲`, { ...make(id, "甲"), ...first });
+    if (seenTwice) await panel.reload();
+    disk.delete(at(`${id}_乙`));
+    if (moved) {
+      const name = (moved as { name: string }).name;
+      put(`${prefix}_014_${name}`, { ...make(`${prefix}_014`, name), ...moved });
+    }
+    await panel.reload();
+    const kept = new Map(disk);
+    await panel.send(save("乙"));
+    expect(disk).toEqual(kept);
+    expect(panel.posted.at(-1)?.type).toBe("refused");
+    expect(panel.posted.at(-1)?.message).toContain("開いていた「乙」は、いまは「甲」になっています");
+    // 無い名前を「選び直して」と言わない
+    expect(panel.posted.at(-1)?.message?.includes("別の資料なら「乙」")).toBe(
+      moved !== undefined && (moved as { name: string }).name === "乙"
+    );
+  });
+
+  test("提案を作ったときの資料と番号の持ち主が違えば、反映しない", async () => {
+    const panel = await opened();
+    disk.delete(at(`${id}_乙`));
+    put(`${id}_甲`, make(id, "甲"));
+    put(`${prefix}_014_乙`, make(`${prefix}_014`, "乙"));
+    await panel.reload();
+    const kept = new Map(disk);
+    await panel.send({ type: "applyProposal", kind, id, openedName: "乙", values: { authorNotes: NOTES } });
+    expect(disk).toEqual(kept);
+    expect(panel.posted.at(-1)?.type).toBe("refused");
+  });
+
   test("読み直す前で、元のファイルがもう無いときも、保存せず、書きかけを消さない", async () => {
     const panel = await opened();
     disk.delete(at(`${id}_乙`));

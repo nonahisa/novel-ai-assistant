@@ -178,6 +178,25 @@ describe("「AIで再読込」から移したら、同じ人物の更新案を�
     );
   });
 
+  test("提案のあとに移し先の番号の持ち主が替わっていたら、どちらの資料にも書かずに断る", async () => {
+    const { inner, items, notices } = panel();
+    const posted: unknown[] = [];
+    const written: string[] = [];
+    inner.post = (message) => posted.push(message);
+    inner.characterStore = { saveOrUpdate: async (record) => void written.push(record.name) };
+    inner.persist = async (_kind, record) => void written.push(record.name);
+    inner.characters = [hero(), emptyCharacter("char_016", "甲"), emptyCharacter("char_021", "殿下")];
+    await inner.handleApplyProposal({
+      type: "applyProposal",
+      kind: "character",
+      id: "char_007",
+      values: { [appearedKey(items)]: "char_016" },
+    });
+    expect(written).toEqual([]);
+    expect(notices).toEqual([]);
+    expect(posted).toMatchObject([{ type: "refused", message: expect.stringContaining("「殿下」") }]);
+  });
+
   test("移す案を選ばなければ、更新案は片づけない", async () => {
     await stageUpdates();
     const { inner, notices } = panel();

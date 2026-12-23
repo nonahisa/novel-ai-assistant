@@ -164,6 +164,82 @@ describe("番号の持ち主が入れ替わったかを、拡張側が見分け�
   });
 });
 
+describe("直したあとの、提案と下書きの行き先", () => {
+  const proposal = (name = "乙", id = "char_013") => ({
+    type: "proposal", kind: "character", id, name, model: "m", misattributed: [], placeable: true, notice: "",
+    proposals: [{ key: "summary", label: "紹介", before: "", after: "案", multiline: false, selected: true }],
+  });
+  const other = { type: "detail", detail: { ...detail("丙").detail, id: "char_020" } };
+  const press = (panel: ReturnType<typeof runPanel>, label: string): void => {
+    // 描いたばかりの入り切りは checked が立っている（描画の部品がそのまま持つ）
+    panel.click([...panel.created].reverse().find((element) => element.textContent === label));
+  };
+
+  test("番号を直したら、提案も新しい番号へ送る", () => {
+    const panel = runPanel();
+    panel.deliver(detail("乙"));
+    panel.deliver(proposal());
+    panel.deliver(renumbered("甲", "乙"));
+    panel.posted.length = 0;
+    press(panel, "選んだ項目を反映");
+    expect(panel.posted).toMatchObject([{ type: "applyProposal", id: "char_014", openedName: "乙" }]);
+  });
+
+  test("ほかの資料を開いていても、提案の番号は替わり、提案を作った資料の名前で送る", () => {
+    const panel = runPanel();
+    panel.deliver(other);
+    panel.deliver(proposal());
+    panel.deliver(renumbered("甲", "乙"));
+    panel.posted.length = 0;
+    press(panel, "選んだ項目を反映");
+    expect(panel.posted).toMatchObject([{ type: "applyProposal", id: "char_014", openedName: "乙" }]);
+  });
+
+  test("番号が同じでも名前の違う資料を開いていれば、開いている名前でなく提案の名前を添える", () => {
+    const panel = runPanel();
+    panel.deliver(detail("甲"));
+    panel.deliver(proposal());
+    panel.posted.length = 0;
+    press(panel, "選んだ項目を反映");
+    expect(panel.posted).toMatchObject([{ type: "applyProposal", id: "char_013", openedName: "乙" }]);
+  });
+
+  test("同じ名前どうしで決まらなければ、提案を残したまま反映だけを止めて、わけを言う", () => {
+    const panel = runPanel();
+    panel.deliver(detail("甲"));
+    panel.deliver(proposal("甲"));
+    panel.deliver(renumbered("甲", "甲"));
+    expect(panel.created.some((element) => element.textContent === "左の一覧から選んでください。")).toBe(false);
+    panel.posted.length = 0;
+    press(panel, "選んだ項目を反映");
+    expect(panel.posted).toEqual([]);
+    expect(panel.byId.get("status")?.textContent).toContain("反映していません");
+  });
+
+  test("相談の答えを待つ間にほかの資料へ移っても、メモは相談した資料へ送る", () => {
+    const panel = runPanel();
+    panel.deliver(other);
+    panel.deliver({ type: "chatAnswer", kind: "character", id: "char_013", name: "乙", text: "答え", html: "答え", question: "問い", model: "m" });
+    press(panel, "この回答をメモにする");
+    panel.deliver(renumbered("甲", "乙"));
+    panel.posted.length = 0;
+    press(panel, "追記する");
+    expect(panel.posted).toMatchObject([{ type: "approveNote", id: "char_014", openedName: "乙", text: "答え" }]);
+  });
+
+  test("画面で名前を変えて保存したあとに番号を直しても、相談の答えは同じ資料に付いていく", () => {
+    const panel = runPanel();
+    panel.deliver(detail("丁"));
+    panel.deliver({ type: "chatAnswer", kind: "character", id: "char_013", name: "丁", text: "答え", html: "答え", question: "問い", model: "m" });
+    panel.deliver({ ...detail("乙"), type: "saved", groups: EMPTY_GROUPS });
+    panel.deliver(renumbered("甲", "乙"));
+    press(panel, "この回答をメモにする");
+    panel.posted.length = 0;
+    press(panel, "追記する");
+    expect(panel.posted).toMatchObject([{ type: "approveNote", id: "char_014", openedName: "乙" }]);
+  });
+});
+
 describe("直したあとの［保存］の行き先", () => {
   test.each([
     ["番号を替えたほう", "乙", "char_014"],
