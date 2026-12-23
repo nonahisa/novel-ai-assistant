@@ -5,6 +5,7 @@ import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   emptyKeepWordSet,
   KEEP_WORD_SCHEMA_VERSION,
+  KEEP_WORDS_FILE,
   parseKeepWordSet,
   validateKeepWord,
   type KeepWord,
@@ -27,8 +28,6 @@ import {
  * 同じ考えで、**作者が読んで手で直せる場所**に置く。件数はたかだか数十なので
  * 分割しない。
  */
-
-export const KEEP_WORDS_FILE = "keep_words.json";
 
 export class KeepWordStoreError extends Error {
   constructor(

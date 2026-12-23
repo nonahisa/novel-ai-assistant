@@ -1,0 +1,1348 @@
+{
+  "説明": "指摘対象外の記録（設定/keep_words.json）を同期で合わせるときの例。モバイル版と統合で共有する（同じ入力で同じ結果）。base・ours・theirs が字ならそのままのファイルの中身、物なら JSON.stringify(値, null, 2) に改行を1つ足した物。words は合わせたあとの words。swap が true なら、ours と theirs を入れ替えても、同じ側の決め（ours と theirs は入れ替わる）で、残る項目の集まりも同じ",
+  "cases": [
+    {
+      "name": "両側の足しは両方残す。並びは、分かれる前・こちら・あちら",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "片側だけが外した語は戻さない",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "あかん",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "あかん",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "両側が別々の語を外したら、どちらも外す",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "片側が外して、片側が書き換えたら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "姉の口癖",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "同じ語は、書き換えた側を採る（日付が古くても）",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "姉の口癖",
+            "addedAt": "2026-11-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "姉の口癖",
+          "addedAt": "2026-11-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "両側が違うように足した同じ語は、足した日の新しいほう",
+      "base": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "新しい",
+            "addedAt": "2026-12-03"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "古い",
+            "addedAt": "2026-12-02"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "新しい",
+          "addedAt": "2026-12-03"
+        },
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "同じ日に、違う理由で足した同じ語は訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "こちら",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "あちら",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "日付を読めないほうがあれば訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "こちら",
+            "addedAt": "きのう"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "あちら",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "合わせるとこちらと同じなら、こちらのまま",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "ours",
+      "swap": false
+    },
+    {
+      "name": "合わせるとあちらと同じなら、あちら",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "theirs",
+      "swap": false
+    },
+    {
+      "name": "並びだけの違いは、違いに数えない",
+      "base": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "ours",
+      "swap": true
+    },
+    {
+      "name": "字だけの語と、理由・日付が空の語は同じ",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          "はよ"
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          "はよ",
+          "ほな"
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": ""
+          },
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": ""
+          }
+        ]
+      },
+      "side": "ours",
+      "swap": true
+    },
+    {
+      "name": "片側が形だけを書き直した語は、外したほうが効く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          "はよ",
+          "ほな"
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          "ほな",
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": ""
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": ""
+          },
+          {
+            "word": "あかん",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        "ほな",
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "あかん",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": false
+    },
+    {
+      "name": "理由の前後の空白・字でない日付を落としただけの語も、外したほうが効く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": " 姉の口癖 ",
+            "addedAt": null
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": []
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "姉の口癖",
+            "addedAt": ""
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": false
+    },
+    {
+      "name": "分かれる前が無ければ（両方で初めて作った）、両方の語を残す",
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "分かれる前が壊れているなら訊く",
+      "base": "<<<<<<< ours",
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "分かれる前が形が違うなら訊く",
+      "base": {
+        "schemaVersion": 1
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "分かれる前が新しい形なら訊く",
+      "base": {
+        "schemaVersion": 2,
+        "words": []
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "分かれる前の中身を取り出せなければ訊く",
+      "baseUnreadable": true,
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "分かれる前を読めなくても、両側が同じなら訊くことが無い",
+      "base": "<<<<<<< ours",
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "ours",
+      "swap": true
+    },
+    {
+      "name": "片側が壊れているなら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": "{ こわれ",
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "片側が空なら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": "",
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "片側がwords が無いなら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "片側がwords が配列でないなら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": {}
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "片側が新しい形なら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 2,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "片側が形の番号が数でないなら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": "2",
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "語の無い項目・同じ語の2件目・知らない欄を残し、読み飛ばした項目は後ろに並べる",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "memo": "手書き"
+          },
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01",
+            "color": "red"
+          }
+        ],
+        "追記": "上"
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "はよ",
+            "note": "2件目",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01",
+          "color": "red"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "memo": "手書き"
+        },
+        {
+          "word": "はよ",
+          "note": "2件目",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "両側にある語の無い項目は、件数も変えない",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "memo": "同じ"
+          },
+          {
+            "memo": "同じ"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "memo": "同じ"
+          },
+          {
+            "memo": "同じ"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "memo": "同じ"
+          },
+          {
+            "memo": "同じ"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "はよ",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "memo": "同じ"
+        },
+        {
+          "memo": "同じ"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "外した語の2件目も一緒に外れる",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "はよ",
+            "note": "2件目",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "はよ",
+            "note": "2件目",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "せや",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "merged",
+      "words": [
+        {
+          "word": "ほな",
+          "note": "",
+          "addedAt": "2026-12-01"
+        },
+        {
+          "word": "せや",
+          "note": "",
+          "addedAt": "2026-12-01"
+        }
+      ],
+      "swap": true
+    },
+    {
+      "name": "外した語の2件目を、あちらが新しく足していたら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          },
+          {
+            "word": "はよ",
+            "note": "2件目",
+            "addedAt": "2026-12-01"
+          }
+        ]
+      },
+      "side": "conflict",
+      "swap": true
+    },
+    {
+      "name": "知らない欄を両側が違う値にしたら訊く",
+      "base": {
+        "schemaVersion": 1,
+        "words": [],
+        "追記": "元"
+      },
+      "ours": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "はよ",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ],
+        "追記": "こちら"
+      },
+      "theirs": {
+        "schemaVersion": 1,
+        "words": [
+          {
+            "word": "ほな",
+            "note": "",
+            "addedAt": "2026-12-01"
+          }
+        ],
+        "追記": "あちら"
+      },
+      "side": "conflict",
+      "swap": true
+    }
+  ]
+}

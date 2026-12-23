@@ -23,6 +23,9 @@
 
 export const KEEP_WORD_SCHEMA_VERSION = 1;
 
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const KEEP_WORDS_FILE = "keep_words.json";
+
 /**
  * 短すぎる語を受け付けない。
  *
@@ -65,6 +68,17 @@ export function validateKeepWord(word: string): string | null {
 }
 
 /**
+ * 一覧の1件が守る語。無ければ空文字（読み飛ばす件）。**2台の同期で合わせるときの鍵もこれ**
+ * （`core/settingsConflictRule.ts`）——読むときと鍵が違うと、同じ語が2件に増える。
+ *
+ * **文字列だけの並びも受け付ける。** 作者が手で書くなら ["はよ", "せやな"] と書くほうが自然である
+ */
+export function keepWordOf(entry: unknown): string {
+  if (typeof entry === "string") return entry.trim();
+  return isRecord(entry) ? asString(entry, "word") : "";
+}
+
+/**
  * 作者が手で書いたJSONを読む。
  *
  * **壊れていたら例外を投げる。** 空として扱って上書きすると、
@@ -81,14 +95,11 @@ export function parseKeepWordSet(raw: unknown): KeepWordSet {
   const words: KeepWord[] = [];
   const seen = new Set<string>();
   for (const entry of raw.words) {
-    // **文字列だけの並びも受け付ける。** 作者が手で書くなら
-    // ["はよ", "せやな"] と書くほうが自然である
-    const word = typeof entry === "string" ? entry : asString(entry, "word");
-    const body = word.trim();
-    if (!body || seen.has(body)) continue;
-    seen.add(body);
+    const word = keepWordOf(entry);
+    if (!word || seen.has(word)) continue;
+    seen.add(word);
     words.push({
-      word: body,
+      word,
       note: isRecord(entry) ? asString(entry, "note") : "",
       addedAt: isRecord(entry) ? asString(entry, "addedAt") : "",
     });
