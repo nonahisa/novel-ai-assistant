@@ -30,9 +30,7 @@ const TEXT = "　朝の駅は静かだった。\n　あの店は敷居が高い�
 
 /** 原稿にカーソルを置いて推敲のキーを押し、範囲の窓で「この話だけ」を選ぶ */
 async function proofreadThisEpisode(page: Page, frame: Frame): Promise<void> {
-  await clearNotifications(page);
-  await placeCaretAfter(frame, "静かだった。");
-  await page.keyboard.press(CHECK_PROOFREAD_PRESS);
+  await pressProofread(page, frame);
 
   // 範囲の窓の先頭は「この話だけ」
   await waitUntil(
@@ -43,6 +41,23 @@ async function proofreadThisEpisode(page: Page, frame: Frame): Promise<void> {
     20_000
   );
   await page.keyboard.press("Enter");
+}
+
+/** 前回から書き足していない作品の推敲。範囲の窓の代わりに「作品全体を見る」かを訊かれる */
+async function proofreadUnchangedWork(page: Page, frame: Frame): Promise<void> {
+  await pressProofread(page, frame);
+  await waitUntil(
+    async () => ((await quickPickRows(page))[0]?.label ?? "").includes("作品全体を見る"),
+    "書き足しが無いときの窓が出る",
+    20_000
+  );
+  await page.keyboard.press("Enter");
+}
+
+async function pressProofread(page: Page, frame: Frame): Promise<void> {
+  await clearNotifications(page);
+  await placeCaretAfter(frame, "静かだった。");
+  await page.keyboard.press(CHECK_PROOFREAD_PRESS);
 }
 
 /** 量の確認で［実行］を選ぶ（AI へ送る分があるときだけ出る窓） */
@@ -155,6 +170,11 @@ test("「敷居が高い」の指摘で「今後直さない」を押しても�
         const keepButton = (word: string) =>
           panel.locator("#list .issue", { hasText: word }).locator('button[data-action="keepWord"]');
 
+        const over = await panel.evaluate(
+          () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+        );
+        expect(over, "出典の URL が、提案パネルの横からはみ出している").toBeLessThanOrEqual(0);
+
         await keepButton(shikii.label).click();
         const keepFile = path.join(session.workFolder, "設定", "keep_words.json");
         const kept = async (): Promise<string> => readFile(keepFile, "utf8").catch(() => "");
@@ -167,7 +187,7 @@ test("「敷居が高い」の指摘で「今後直さない」を押しても�
         );
 
         // 2回目。本文は同じなので AI へは送らず（量の確認も出ない）、言葉の指摘はコードが拾い直す
-        await proofreadThisEpisode(page, frame);
+        await proofreadUnchangedWork(page, frame);
         await waitUntil(
           async () => {
             await passLocalAiGate(page);

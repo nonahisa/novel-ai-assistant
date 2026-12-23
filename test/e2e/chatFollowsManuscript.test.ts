@@ -12,14 +12,18 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
+import { MANUSCRIPT_EDITOR_VIEW_TYPE } from "../../src/core/manuscriptViewTypes";
 import { openEpisode } from "./support/manuscriptFrame";
-import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
+import { withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, focusTextEditor, quickOpen } from "./support/workbenchDom";
 
 const OTHER_TITLE = "作品B";
 const EPISODE = "001_はじまり.txt";
-const OTHER_EPISODE = "001_別の作品.txt";
+const OTHER_EPISODE = "005_別の作品.txt";
+/** 話を開いている間、対象の欄は作品の名前でなく話数で出る。話数を変えて、どちらの作品かを見分ける */
+const TARGET = "第1話";
+const OTHER_TARGET = "第5話";
 const REGISTER_OTHER_PRESS = "Control+Alt+Shift+KeyB";
 const OPEN_CHAT_PRESS = "Control+Alt+Shift+KeyC";
 
@@ -34,8 +38,8 @@ async function chatTarget(page: Page): Promise<string> {
   return "";
 }
 
-async function waitForTarget(page: Page, title: string, what: string): Promise<void> {
-  await waitUntil(async () => (await chatTarget(page)).includes(title), what, 30_000).catch(async (error: unknown) => {
+async function waitForTarget(page: Page, target: string, what: string): Promise<void> {
+  await waitUntil(async () => (await chatTarget(page)).includes(target), what, 30_000).catch(async (error: unknown) => {
     throw new Error(`${String(error)}（いまの対象：${JSON.stringify(await chatTarget(page))}）`);
   });
 }
@@ -61,18 +65,21 @@ test("素のエディターで別の作品を開いていても、原稿エデ�
       await quickOpen(page, OTHER_EPISODE);
       await focusTextEditor(page);
       await page.keyboard.press(OPEN_CHAT_PRESS);
-      await waitForTarget(page, OTHER_TITLE, "素のエディターで開いた作品Bが対象になる");
+      await waitForTarget(page, OTHER_TARGET, "素のエディターで開いた作品Bが対象になる");
 
       await openEpisode(page, EPISODE, "朝の駅");
-      await waitForTarget(page, E2E_WORK_TITLE, "原稿エディターで開いた作品Aが対象になる");
+      await waitForTarget(page, TARGET, "原稿エディターで開いた作品Aが対象になる");
 
       await page.locator(".tab", { hasText: OTHER_EPISODE }).first().click();
-      await waitForTarget(page, OTHER_TITLE, "素のエディターへ戻ると、作品Bが対象になる");
-      expect(await chatTarget(page)).not.toContain(E2E_WORK_TITLE);
+      await waitForTarget(page, OTHER_TARGET, "素のエディターへ戻ると、作品Bが対象になる");
+      expect(await chatTarget(page)).not.toContain(TARGET);
     },
     {
-      // 作品Bの話だけを素のエディターで開く（ほかの話は、いつもどおり原稿エディター）
-      settings: { "workbench.editorAssociations": { [OTHER_EPISODE]: "default" } },
+      // 作品Bの話だけを素のエディターで開く。この設定を書くと製品が入れる関連付けは効かないので、
+      // ほかの話を原稿エディターで開く指定も一緒に書く（長い名前の指定が先に効く）
+      settings: {
+        "workbench.editorAssociations": { "*.txt": MANUSCRIPT_EDITOR_VIEW_TYPE, [OTHER_EPISODE]: "default" },
+      },
       keybindings: [registerOther, { key: "ctrl+alt+shift+c", command: "novelai.openChat" }],
       // 置き場の道は起こす直前に決まる（keybindings.json はこのあとに書かれる）
       prepareWork: async ({ workFolder }) => {

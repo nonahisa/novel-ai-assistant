@@ -273,7 +273,8 @@ body.show-low .issue.low { display: flex; }
   cursor: pointer;
 }
 .entry button.drop:hover { color: var(--vscode-foreground); }
-.reason { color: var(--vscode-descriptionForeground); font-size: 12px; }
+/* 出典の長い URL は切れ目が無く、折り返さないとパネルの横へはみ出して読めない（2026-12-23） */
+.reason { color: var(--vscode-descriptionForeground); font-size: 12px; overflow-wrap: anywhere; }
 .actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 /* 移す案の移し先（設計書6.5.12）。選び口は本文の下、ボタンの上に置く */
 .move-choice { margin: 4px 0; }
