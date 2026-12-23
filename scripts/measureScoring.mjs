@@ -650,18 +650,24 @@ export const PAIR_UNSUPPORTED = {
     設定: null,
     時系列: null,
     状態: null,
-    知識: "観点なし",
-    忘却: "観点なし",
-    社会のきまり: "観点なし",
+    知識: "観点「既出情報」は全観点のときだけ",
+    忘却: "観点「既出情報」は全観点のときだけ",
+    社会のきまり: "観点「世界法則」の文言は魔法と技術だけ",
     視点: "観点なし",
     規則: "観点「世界法則」は全観点のときだけ",
   },
 };
 
+/** P-12 で、7つの観点を全部頼んだとき（大きいモデル）だけ見る型 */
+const PAIR_TYPES_NEEDING_ALL = ["知識", "忘却", "規則"];
+
 /** その道・観点で、型が未対応なら理由、対応していれば null */
 export function pairUnsupportedReason(feature, type, categories = "light") {
-  // P-12 の「世界法則」は、7つの観点を全部頼んだときだけ見る
-  if (feature === "contradiction" && type === "規則" && categories === "all") {
+  if (
+    feature === "contradiction" &&
+    categories === "all" &&
+    PAIR_TYPES_NEEDING_ALL.includes(type)
+  ) {
     return null;
   }
   const table = PAIR_UNSUPPORTED[feature];

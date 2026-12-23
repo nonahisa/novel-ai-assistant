@@ -170,9 +170,13 @@ describe("未対応の型", () => {
     expect(lines.find((line) => line.startsWith("知識"))).not.toContain("未対応");
   });
 
-  it("規則は、P-12 で全観点を頼んだときだけ対応", () => {
-    expect(pairUnsupportedReason("contradiction", "規則", "light")).not.toBeNull();
-    expect(pairUnsupportedReason("contradiction", "規則", "all")).toBeNull();
+  it("知識・忘却・規則は、P-12 で全観点を頼んだときだけ対応", () => {
+    for (const type of ["知識", "忘却", "規則"]) {
+      expect(pairUnsupportedReason("contradiction", type, "light")).not.toBeNull();
+      expect(pairUnsupportedReason("contradiction", type, "all")).toBeNull();
+    }
+    expect(pairUnsupportedReason("contradiction", "社会のきまり", "all")).not.toBeNull();
+    expect(pairUnsupportedReason("contradiction", "視点", "all")).toBe("観点なし");
     expect(pairUnsupportedReason("factContradiction", "規則", "all")).toBe("照合器なし");
   });
 
