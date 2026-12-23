@@ -33,6 +33,7 @@ import {
   proofreadRun,
   proofreadValidate,
   scanNarratorSlips,
+  scanWordMeanings,
 } from "./proofread";
 import {
   NOTATION_GROUP_SCHEMA,
@@ -624,7 +625,11 @@ const FEATURES: Record<FeatureName, FeatureEntry> = {
   proofread: {
     // 語り手の名前が地の文に出る所（設計書6.9.2）。AIを使わずに、作品
     // ぜんたいを数える（1話ぶんは novel.run の narratorSlips に同じものが載る）
-    detect: (input) => scanNarratorSlips(input.folder),
+    // 意味を取り違えやすい言葉（6.9.5）も、AIを使わずに拾うものなので一緒に返す
+    detect: (input) => ({
+      ...scanNarratorSlips(input.folder),
+      wordMeanings: scanWordMeanings(input.folder),
+    }),
     prompt: (input) => proofreadPrompt(chunkArgs(input)),
     validate: (input) =>
       proofreadValidate({

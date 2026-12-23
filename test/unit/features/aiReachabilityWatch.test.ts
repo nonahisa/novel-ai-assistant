@@ -210,7 +210,7 @@ describe("押したときの関所", () => {
     const registry = fakeRegistry(undefined);
     const warn = vi.fn(async () => undefined);
     window.showWarningMessage = warn as typeof window.showWarningMessage;
-    expect(await passAiCommandGate(registry, "novelai.runProofreadingSuite", "この話を校正")).toBe(true);
+    expect(await passAiCommandGate(registry, "novelai.runProofreadingSuite", "校正一括実行（この話）")).toBe(true);
     expect(warn).not.toHaveBeenCalled();
   });
 

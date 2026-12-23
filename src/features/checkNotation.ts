@@ -4,15 +4,22 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
-import { episodeBodySources } from "../core/episodeChunks";
 import {
   detectNotationVariants,
   dialogueOnlySurfaces,
   notationChoiceOf,
-  type NotationSource,
   type NotationVariantForm,
   type NotationVariantGroup,
 } from "../core/notationVariants";
+import {
+  buildNotationSources,
+  type NotationEpisodeText,
+} from "../core/notationSources";
+import {
+  createNotationShiftFinder,
+  describeNotationShifts,
+} from "../core/notationShift";
+import { readWorkFormat } from "../core/workFormatStore";
 import { describeKoyobunReference } from "../core/koyobunNotationTable";
 import { CharacterStore } from "../core/characterStore";
 import {
@@ -194,7 +201,7 @@ async function runNotationCheck(
   }
 
   const conflicted: string[] = [];
-  const sources: NotationSource[] = [];
+  const files: NotationEpisodeText[] = [];
 
   for (const episode of scan.episodes) {
     const file = await readTextFile(episode.filePath);
@@ -205,23 +212,9 @@ async function runNotationCheck(
     }
     tally.scanned++;
 
-    // 合本は話ごとに分かれているが、表記ゆれは作品全体で数えるため
-    // ここでは1つの本文として扱ってよい。ただし行番号の基準は
-    // 元ファイルに合わせる必要がある（ヘッダーの行数だけずれる）。
-    // **分け方は `core/episodeChunks.ts` に1つだけ置いてある**
-    for (const source of episodeBodySources(
-      episode.filePath,
-      file.text,
-      episode
-    )) {
-      sources.push({
-        filePath: source.filePath,
-        body: source.body,
-        // 表示・照合に使う行番号は1始まり
-        startLine: source.lineOffset + 1,
-      });
-    }
+    files.push({ episode, text: file.text });
   }
+  const sources = buildNotationSources(files, await readWorkFormat(work));
 
   if (conflicted.length > 0) {
     const proceed = await suggestAction({
@@ -460,10 +453,14 @@ export function readGroupSelection<T>(
 async function pickGroups(
   groups: NotationVariantGroup[]
 ): Promise<NotationVariantGroup[] | undefined> {
+  const shiftsOf = createNotationShiftFinder();
   const items = groups.map((group) => ({
     label: group.label,
     description: describeNotationForms(group),
-    detail: exampleOf(group),
+    detail: notationDetailLine(
+      describeNotationShifts(group, shiftsOf(group)),
+      exampleOf(group)
+    ),
     group,
   }));
 
@@ -672,6 +669,16 @@ function digitWidthItems(
       keep: DIGIT_WIDTH_HALF,
     },
   ];
+}
+
+/**
+ * 組の下に出す1行。書き方の替わった所が言えるときだけ、出現の例の前に置く。
+ *
+ * 選ぶ窓の1項目には説明の行を1つしか置けない。狭い窓では後ろが切れるので、
+ * 本文の抜粋より先に出す。言えない組の行は、これまでと1字も変わらない
+ */
+export function notationDetailLine(shiftLine: string, example: string): string {
+  return shiftLine ? `${shiftLine}　例：${example}` : example;
 }
 
 function exampleOf(group: NotationVariantGroup): string {

@@ -671,6 +671,8 @@ import {
   copySubtitle,
   renameWithSubtitle,
 } from "./features/episodeCopy";
+import { NoteTitleRenamer } from "./features/noteTitleRename";
+import { stopOldNameWatch } from "./features/oldNameWatch";
 import {
   removeChapter,
   renameChapter,
@@ -1343,7 +1345,7 @@ export async function activate(
 
     // 話の節点を受ける命令（この話の誤字脱字、［投稿］の「投稿ヘルパーへ渡す」＝この話を投稿する）。
     // 引数なしで呼ぶと、どちらも「どの行で押されたか」が無いと言って止まる（requireTreeNode）
-    // 「この話を校正」（作者の答え 2026-11-27）も話が要る。話として見つからないのに
+    // 「校正一括実行（この話）」（作者の答え 2026-11-27）も話が要る。話として見つからないのに
     // 作品を訊く道へ落とすと、押した話でなく作品全体で校正が走る
     const suite = command === PROOFREADING_SUITE_COMMAND;
     if (
@@ -2666,8 +2668,26 @@ export async function activate(
       .find((document) => path.isSamePath(fromUri(document.uri), filePath))
       ?.getText();
   };
+  // 原稿（note）の記事の題を、保存のあとに訊いてファイル名へ反映する（設計書6.69）
+  const noteTitleRenamer = new NoteTitleRenamer({
+    workOf: (filePath) => workOfPath(registry, filePath),
+    episodesOf: (work) => treeProvider.getEpisodes(work),
+    state: verifiedState(context.workspaceState),
+    refresh: (workId) => treeProvider.refresh(workId),
+  });
+  // 走っている保存の途中で名前を変えないための見張り（保存の中身には触らない）
+  context.subscriptions.push(
+    vscode.workspace.onWillSaveTextDocument((event) => noteTitleRenamer.saveStarted(event.document)),
+    vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document)),
+    vscode.workspace.onDidCloseTextDocument((document) => noteTitleRenamer.documentClosed(document)),
+    // エクスプローラーでの改名（F2 などは、古い名前の面を閉じる所で伝える）
+    vscode.workspace.onDidRenameFiles((event) => {
+      for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
+    })
+  );
   const manuscriptDeps = {
     highlighter,
+    noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
     // 再読み込みをまたいで「この行へ飛ぶ」を覚える（作業場ごと。設計書6.25.11）
     reloadJumps: verifiedState(context.workspaceState),
     // 読み取り専用の原稿に打った字の控え（作業場ごと。設計書6.25.9）
@@ -7877,7 +7897,7 @@ export async function activate(
     episodeFile: string | undefined,
     retryIds?: ProofreadingSuiteDeps["retryIds"]
   ): ProofreadingSuiteDeps => ({
-    presave: preparePresave(work, episodeFile ? "この話の校正" : "校正の一括実行"),
+    presave: preparePresave(work, episodeFile ? "校正一括実行（この話）" : "校正の一括実行"),
     memento: verifiedState(context.globalState),
     // 内訳は提案パネルの残り件数から数える（設計書6.37.3）。
     // 各機能の戻り値を覗くと、機能ごとに違う数え方を写すことになる
@@ -7975,7 +7995,7 @@ export async function activate(
           メニューから来ても同じ）
         */
         /*
-          **原稿エディターの「この話を校正」と Ctrl+Alt+A は、押した話だけで回す**
+          **原稿エディターの「校正一括実行（この話）」と Ctrl+Alt+A は、押した話だけで回す**
           （作者の答え 2026-11-27）。命令は作品全体と同じで、原稿から来た印
           （`manuscriptNodeFor` が控えた話）があるときだけ話の道になる。詳細メニュー・
           手順の案内などほかの入口は印を持たないので、今までどおり作品全体
@@ -8051,7 +8071,7 @@ export async function activate(
         const suiteHoldsRun = isSuiteHoldingRun(options);
         const scope = await resolveTypoScope(work, {
           suiteConfirmed,
-          // 「この話を校正」から来たら、その話だけ（作者の答え 2026-11-27）
+          // 「校正一括実行（この話）」から来たら、その話だけ（作者の答え 2026-11-27）
           suiteOnlyFile: suiteOnlyFileOf(options),
         });
         if (!scope) return CHECK_CANCELLED;

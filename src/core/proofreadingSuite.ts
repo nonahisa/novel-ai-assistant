@@ -62,7 +62,7 @@ export interface ProofreadingCheck {
    */
   readonly inSuite: boolean;
   /**
-   * 原稿エディターの「この話を校正」に並ぶか（作者の答え 2026-11-27。設計書6.25）。
+   * 原稿エディターの「校正一括実行（この話）」に並ぶか（作者の答え 2026-11-27。設計書6.25）。
    *
    * 話1つに範囲を絞っても意味が変わらないものだけが真。**表記ゆれは偽**——作品の
    * 中で表記をそろえる校正なので、話1つに絞ると「この話の中でそろえる」別物になる
@@ -79,7 +79,7 @@ export const PROOFREADING_SUITE_SELECTION_KEY =
   "novelai.proofreadingSuite.selection";
 
 /**
- * 「この話を校正」の前回の選択の控えの鍵（作者の答え 2026-11-27）。
+ * 「校正一括実行（この話）」の前回の選択の控えの鍵（作者の答え 2026-11-27）。
  *
  * **作品全体の控えと分ける。** 話の道には表記ゆれが並ばないので、同じ鍵に書くと
  * 話の道で走らせるたびに作品全体の控えから表記ゆれが落ちる
@@ -201,7 +201,7 @@ export const DEFAULT_PROOFREADING_CHECK_IDS: readonly ProofreadingCheckId[] = [
 ];
 
 /**
- * 原稿エディターの「この話を校正」で選べる機能（作者の答え 2026-11-27）。
+ * 原稿エディターの「校正一括実行（この話）」で選べる機能（作者の答え 2026-11-27）。
  *
  * まとめ実行の並びのうち、話1つに絞れるもの（`episodeScoped`）。並びの順は
  * 作品全体と同じ（軽いものから重いものへ）。
@@ -210,7 +210,7 @@ export const EPISODE_PROOFREADING_CHECKS: readonly ProofreadingCheck[] =
   PROOFREADING_CHECKS.filter((check) => check.episodeScoped);
 
 /**
- * 「この話を校正」をはじめて開いたときに選ばれているもの。
+ * 「校正一括実行（この話）」をはじめて開いたときに選ばれているもの。
  *
  * **作品全体の既定から、並ばないもの（表記ゆれ）を抜いただけにする。** 別の
  * 組を決めると、2つの道で「はじめに選ばれているもの」の理由が食い違う
@@ -225,7 +225,7 @@ export const DEFAULT_EPISODE_CHECK_IDS: readonly ProofreadingCheckId[] =
  *
  * 知らないid（古い控え）は捨て、同じidが2つあっても1度しか走らせない。
  *
- * @param pool 選べる機能の並び。既定は作品全体のまとめ実行。「この話を校正」は
+ * @param pool 選べる機能の並び。既定は作品全体のまとめ実行。「校正一括実行（この話）」は
  *   `EPISODE_PROOFREADING_CHECKS` を渡す（並ばないidは捨てる）
  */
 export function sortToRunOrder(
@@ -413,7 +413,7 @@ export interface SuiteFeatureContext {
    */
   readonly holdsRun?: true;
   /**
-   * 原稿エディターの「この話を校正」から来たときの、その話の場所（作者の答え
+   * 原稿エディターの「校正一括実行（この話）」から来たときの、その話の場所（作者の答え
    * 2026-11-27）。**作品の走査が返した話の場所**を入れる（範囲の絞りが厳密な
    * 一致で比べる所があるため。入口の `extension.ts` の `manuscriptNodeFor` で直す）。
    *
@@ -481,7 +481,7 @@ export function isSuiteHoldingRun(options: unknown): boolean {
 }
 
 /**
- * 「この話を校正」から来たなら、その話の場所（コマンドの第2引数を読む）。
+ * 「校正一括実行（この話）」から来たなら、その話の場所（コマンドの第2引数を読む）。
  * 作品全体のまとめ実行・単独の実行では undefined
  */
 export function suiteOnlyFileOf(options: unknown): string | undefined {
@@ -584,7 +584,7 @@ export interface SuiteConfirmInput {
   /** 見積もり。取れなければ省く（量の話をしない） */
   readonly estimate?: SuiteEstimate;
   /**
-   * 「この話を校正」のときの話の名前（ファイル名）。見出しでどの話を送るかを
+   * 「校正一括実行（この話）」のときの話の名前（ファイル名）。見出しでどの話を送るかを
    * 名乗る——作品の名前だけだと、全話ぶんを送ると読める
    */
   readonly episodeName?: string;
@@ -985,14 +985,14 @@ export function describeAiBlockedLog(
 export function describeSuiteResult(
   summary: SuiteRunSummary,
   /**
-   * 原稿エディターの「この話を校正」から来たときは、話の道の言い方にする
+   * 原稿エディターの「校正一括実行（この話）」から来たときは、話の道の言い方にする
    * （作者の答え 2026-11-27「分ける」。押した名前と知らせの言葉をそろえる）
    */
   scope: "work" | "episode" = "work"
 ): string {
   const wording =
     scope === "episode"
-      ? { prefix: "この話を校正", complete: "この話の校正が済みました。" }
+      ? { prefix: "校正一括実行（この話）", complete: "校正一括実行（この話）が済みました。" }
       : { prefix: "校正をまとめて実行", complete: "校正をまとめて実行しました。" };
   /*
     **AI が使えずに走らなかったものを、いちばん先に書く**（設計書6.120.7。

@@ -358,7 +358,7 @@ export async function resolveCheckScope(
     /** 原稿エディターのキーから呼んだときの、開いている話（設計書6.25.10） */
     currentFile?: string;
     /**
-     * まとめ実行が「この話を校正」から来たときの話（`suiteOnlyFileOf`。作者の答え
+     * まとめ実行が「校正一括実行（この話）」から来たときの話（`suiteOnlyFileOf`。作者の答え
      * 2026-11-27）。まとめ実行の中でだけ見る
      */
     suiteOnlyFile?: string;
@@ -373,7 +373,7 @@ export async function resolveCheckScope(
     // 「（この話）」の断りが完了の知らせに付くよう、種類は「この話だけ」にする
     useLogFile(work.folderPath);
     logStep(
-      `${FEATURES[feature].label}：この話を校正のため対象は ${path.basename(options.suiteOnlyFile)} だけ`
+      `${FEATURES[feature].label}：校正一括実行（この話）のため対象は ${path.basename(options.suiteOnlyFile)} だけ`
     );
     return { kind: "current", filePaths: [options.suiteOnlyFile] };
   }

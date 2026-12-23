@@ -14,6 +14,8 @@ export function noteLaunch(settings: Record<string, unknown> = {}): LaunchOption
   return {
     settings: {
       "workbench.editorAssociations": { "*.md": "novelai.manuscriptEditorNote" },
+      // 見本の題とファイル名は違うことが多い。保存のたびに訊く知らせが重ならないように切る（訊く試しは settings で上書き）
+      "novelai.noteEditor.titleToFileName": "off",
       ...settings,
     },
   };

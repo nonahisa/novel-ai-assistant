@@ -1,5 +1,5 @@
 import { parseEpisodeMetadata } from "./metadataParser";
-import { sanitizeFileName } from "./episodeParser";
+import { sanitizeFileName, toHalfWidthDigits } from "./episodeParser";
 import {
   collectedEpisodeIndexAt,
   collectedEpisodeStarts,
@@ -196,7 +196,11 @@ export function nameWithSubtitle(
 /** 末尾に付いているサブタイトルと、その手前の区切りを落とす */
 function stripSuffix(base: string, subtitle: string): string {
   const safe = sanitizeFileName(subtitle);
-  if (safe && base.endsWith(safe)) {
+  /*
+    ファイル名から読んだ題は、全角の数字が半角になっている（`parseEpisodeFileName`）。字のまま比べると
+    「…_全角１２」が剥がれず、付け直すたびに題が後ろへ積み重なる（字数は変わらないので、長さはそのまま使える）
+  */
+  if (safe && toHalfWidthDigits(base).endsWith(toHalfWidthDigits(safe))) {
     return base.slice(0, base.length - safe.length).replace(/[\s_.．・-]+$/u, "");
   }
   return base;

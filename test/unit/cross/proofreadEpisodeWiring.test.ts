@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 
 /**
- * 原稿エディターの「この話を校正」と Ctrl+Alt+A の配線（作者の答え 2026-11-27。
+ * 原稿エディターの「校正一括実行（この話）」と Ctrl+Alt+A の配線（作者の答え 2026-11-27。
  * 設計書6.25・6.80）。
  *
  * **命令は作品全体のまとめ実行と同じ（`novelai.runProofreadingSuite`）で、原稿から

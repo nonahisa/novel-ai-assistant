@@ -964,7 +964,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           "・実行する段と送る量は始める前に1回だけ確認\n\n" +
           "・終わったら結果を1枚の文書にまとめて開く\n\n" +
           "・途中で中止すると残りは実行しない\n\n" +
-          "本文は1文字も書き換えない（指摘は「提案」パネルへ）。",
+          "本文は1文字も書き換えない（指摘は校正・メモパネルへ）。",
       },
       /*
         **プロットの操作をこの束にまとめる**（作者の裁定、2026-09-23）。
@@ -1569,7 +1569,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               // 2026-11-08「冒頭分析と伏線の検知は校正ではない」）。それぞれの
               // 項目から1つずつ走らせる（`core/proofreadingSuite.ts` の `inSuite`）
               "校正・校閲の検知を、選んだものだけ順に実行\n\n" +
-              "・表記ゆれ・誤字脱字・推敲・プロット逸脱・矛盾\n\n" +
+              "・表記ゆれ・誤字脱字・推敲・異字同訓・プロット逸脱・矛盾\n\n" +
               "・実行するものは毎回選べる（前回の選択を覚えている）\n\n" +
               "・順番は軽いものから重いものへ固定\n\n" +
               "・結果は右の列の校正・メモパネルへ\n\n" +
@@ -1585,7 +1585,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             usesAI: true,
             detail:
               "誤変換・脱字・衍字など、明らかな入力ミスの検知\n\n" +
-              "・指摘は右の列の「提案」パネルへ\n\n" +
+              "・指摘は右の列の校正・メモパネルへ\n\n" +
               "・内容を確認してから1件ずつ適用・見送るを選ぶ\n\n" +
               "自動では書き換えない。",
           },
@@ -2630,7 +2630,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             requiresWork: false,
             detail:
               "使うAIとモデルの選択\n\n" +
-              "・Ollama・Gemini・ChatGPT・Claude から選ぶ",
+              "・手元で動く Ollama・LM Studio や、Gemini・さくらのAI・ChatGPT・Claude などから選ぶ",
           },
           {
             kind: "action",

@@ -453,7 +453,7 @@ export const PROCEDURES: readonly Procedure[] = [
       {
         command: "novelai.finishReviewAndReturn",
         why: "校閲中を外し、提案を作者へ届ける",
-        check: "保存していない変更があれば送らずに止まる",
+        check: "未記録の変更があれば送らずに止まる",
       },
       {
         command: "novelai.viewAuthorDecisions",

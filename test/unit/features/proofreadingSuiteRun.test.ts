@@ -512,10 +512,10 @@ describe("終わったときの知らせ", () => {
 });
 
 /*
-  原稿エディターの「この話を校正」から来たときは、実行中の題と終わりの知らせも話の道の言い方にする
-  （作者の答え 2026-11-27「分ける」。題は「この話を校正」、知らせは「この話の校正が済みました」）
+  原稿エディターの「校正一括実行（この話）」から来たときは、実行中の題と終わりの知らせも話の道の言い方にする
+  （作者の答え 2026-11-27「分ける」。題は「校正一括実行（この話）」、知らせは「校正一括実行（この話）が済みました」）
 */
-describe("この話を校正の題と知らせ", () => {
+describe("校正一括実行（この話）の題と知らせ", () => {
   async function runEpisode(): Promise<void> {
     await runProofreadingSuite(work, {
       memento: memento(),
@@ -525,15 +525,16 @@ describe("この話を校正の題と知らせ", () => {
     });
   }
 
-  test("走り終えたら「この話の校正が済みました」と知らせ、実行中の題は「この話を校正」", async () => {
+  test("走り終えたら「校正一括実行（この話）が済みました」と知らせ、実行中の題は「校正一括実行（この話）」", async () => {
     selection = ["typos", "proofread"];
     remaining = { 誤字脱字: 2, 推敲: 1 };
 
     await runEpisode();
 
-    expect(announced).toEqual(["この話の校正が済みました。誤字脱字2件・推敲1件。提案パネルで確認できます。"]);
-    expect(progressTitles.some((title) => title.includes("この話を校正"))).toBe(true);
-    expect(progressTitles.some((title) => title.includes("校正一括実行"))).toBe(false);
+    expect(announced).toEqual(["校正一括実行（この話）が済みました。誤字脱字2件・推敲1件。提案パネルで確認できます。"]);
+    expect(progressTitles.some((title) => title.includes("校正一括実行（この話）"))).toBe(true);
+    // 作品全体の「校正一括実行」と取り違えないよう、必ず（この話）が付く
+    expect(progressTitles.filter((title) => /校正一括実行(?!（この話）)/.test(title))).toEqual([]);
   });
 
   test("中止したら、話の道の言い方で残りを伝える", async () => {
@@ -543,7 +544,7 @@ describe("この話を校正の題と知らせ", () => {
 
     await runEpisode();
 
-    expect(announced).toEqual(["この話を校正：ここまで実行しました（残り：推敲）。誤字脱字1件。提案パネルで確認できます。"]);
+    expect(announced).toEqual(["校正一括実行（この話）：ここまで実行しました（残り：推敲）。誤字脱字1件。提案パネルで確認できます。"]);
   });
 
   test("作品全体の道は今までの題と知らせのまま", async () => {

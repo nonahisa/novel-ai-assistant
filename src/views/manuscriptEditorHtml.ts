@@ -3657,6 +3657,13 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   let saveFailKind = null;
 
   function askSave() {
+    // 名前を変えている間は保存を始めない。変えなかったら、戻したところで頼み直す。
+    // 変わったら、拡張機能が新しい名前の原稿を保存する（この面は閉じる）
+    if (typeof renameHeld !== "undefined" && renameHeld) {
+      renameSaveAsked = true;
+      vscode.postMessage({ type: "renameSave" });
+      return;
+    }
     /*
       **同じ本文を送り直すのは、返事の来ていない便があるときだけ**（force）。
       前の便が受け手の居ないところへ消えていても、ここで送った便が届けば入る。
@@ -3699,6 +3706,14 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
       if (event.key !== "s" && event.key !== "S") return;
       if (event.isComposing) return;
+      /*
+        名前を変えている間の保存は、本体へも渡さない。古い名前の保存があとから走ると、
+        消えたはずの古い名前のファイルが戻ってくる（本体の Ctrl+S は未変更でも書く）
+      */
+      if (typeof renameHeld !== "undefined" && renameHeld) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+      }
       askSave();
     },
     true
@@ -4286,6 +4301,26 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     viewAtFontPress = null;
     if (pressed && Date.now() - pressed.at <= VIEW_FONT_FRESH_MS) return pressed.anchor;
     return viewHold();
+  }
+  /**
+   * 名前が変わって開き直した面を、前の面で見ていた所へ戻す（設計書6.69「記事の題をファイル名へ」）。
+   * 開いた直後は面の大きさがあとで決まり直すので、カーソルがその場所にある間だけ合わせ直す（revealLine と同じ）
+   */
+  function takeRestorePlace(anchor) {
+    if (!anchor || typeof anchor !== "object") return;
+    viewRestore(anchor);
+    for (const wait of [150, 500]) {
+      setTimeout(function () {
+        try {
+          const now = viewSelection();
+          const want = anchor.selection;
+          if (want && (!now || now.start !== want.start || now.end !== want.end)) return;
+          viewScrollTo(anchor);
+        } catch (error) {
+          /* 面が閉じた・作り直されたあとは何もしない（本文には触らない） */
+        }
+      }, wait);
+    }
   }
   /* view-anchor:end */
   // 変換を始めたときのカーソルのうしろの字数を控える（viewNoteCompositionStart）。
@@ -5380,7 +5415,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
    * **命令はキー（Ctrl+Alt+T／P／H／A）と同じもの**を、拡張機能側が押した原稿の
    * 作品・話で呼ぶ（訊き直さない）。誤字脱字はこの話だけ、推敲は範囲を選ぶ窓の
    * 先頭（Enter）が「この話だけ」。表記ゆれは作品の中で揃えるものなので、
-   * キーと同じく作品全体を見る（名前でそう言う）。「この話を校正」は選んだ校正を
+   * キーと同じく作品全体を見る（名前でそう言う）。「校正一括実行（この話）」は選んだ校正を
    * この話だけで回す（作者の答え 2026-11-27。作品全体のまとめ実行は詳細メニューに残る）。
    * 右クリックの品書きと同じ箱を使う——見た目も閉じ方（外を押す・Esc）も揃う
    */
@@ -5410,7 +5445,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     add("誤字脱字（この話）", "この話の誤字脱字をAIが探します", run("typos"));
     add("推敲", "範囲を選ぶ窓が出ます。先頭（Enter）が「この話だけ」です", run("proofread"));
     add("表記ゆれ（作品全体）", "作品の中で表記が揺れている語を探します（揃えるのは作品全体なので、この話だけには絞りません）", run("notation"));
-    add("この話を校正", "選んだ校正を順にこの話で実行します", run("suite"));
+    add("校正一括実行（この話）", "選んだ校正を順にこの話で実行します", run("suite"));
     const r = document.createElement("div");
     r.className = "rule";
     menu.appendChild(r);
@@ -6004,7 +6039,51 @@ ${RESUME_WRITING_LABEL ? `
 
   function setReviewLocked(locked) {
     reviewLockWanted = null;
-    reviewLocked = locked;
+    // 名前を変えている間（renameHold）は、校閲の状態が変わっても止めたままにする
+    reviewLocked = locked || renameHeld;
+  }
+
+  /*
+    ── 名前を変える間だけ、打つのを止める（設計書6.69「記事の題をファイル名へ」） ──
+    名前を変えると面が新しい名前のものに替わる。その間に打った字は古い名前の文書へ入り、あとで
+    保存すると同じ話が2つのファイルに割れる。校閲中と同じ止め方（打鍵を止め、カーソルは残す）を
+    帯を出さずに使う。変換中は止めない（変換が壊れる）。拡張機能は少し待って頼み直す
+  */
+  let renameHeld = false;
+  let renameHoldTimer = null;
+  /** 止めている間に保存を押したか */
+  let renameSaveAsked = false;
+  /** 頼んだ拡張機能が返事をしないまま消えても、打てないままにしない */
+  const RENAME_HOLD_MAX_MS = 15000;
+
+  function takeRenameHold(message) {
+    if (message.on !== true) {
+      releaseRenameHold();
+      return;
+    }
+    if (composing) {
+      vscode.postMessage({ type: "renameHeld", id: message.id, ok: false });
+      return;
+    }
+    const anchor = viewHold();
+    flushUnsent("ファイル名を変える");
+    renameHeld = true;
+    setReviewLocked(reviewLockBand.classList.contains("open"));
+    if (renameHoldTimer !== null) clearTimeout(renameHoldTimer);
+    renameHoldTimer = setTimeout(releaseRenameHold, RENAME_HOLD_MAX_MS);
+    vscode.postMessage({ type: "renameHeld", id: message.id, ok: true, anchor: anchor });
+  }
+
+  function releaseRenameHold() {
+    if (renameHoldTimer !== null) clearTimeout(renameHoldTimer);
+    renameHoldTimer = null;
+    renameHeld = false;
+    setReviewLocked(reviewLockBand.classList.contains("open"));
+    // 押された保存を捨てない。上限で戻した道でも頼む——名前がもう変わっていれば、拡張機能が
+    // 新しい名前のほうを保存する。拡張機能が居なければ、保存できていないと下の欄に出る
+    if (!renameSaveAsked) return;
+    renameSaveAsked = false;
+    askSave();
   }
 
   /** 変換が終わったあとに、待たせていた状態を当てる（確定ぶんの input を待つため1周まわす） */
@@ -6339,6 +6418,10 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "saveAccepted" || message.type === "saveResult") {
       // ［保存］の受付と結果（設計書6.25.9）
       takeSaveMessage(message);
+    } else if (message.type === "renameHold") {
+      takeRenameHold(message);
+    } else if (message.type === "restorePlace") {
+      takeRestorePlace(message.anchor);
     } else if (message.type === "reopenAccepted" || message.type === "reopenResult") {
       // ［開き直す］の返事（設計書6.25.9）
       takeReopenReply(message);

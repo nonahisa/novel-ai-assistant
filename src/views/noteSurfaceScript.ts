@@ -700,7 +700,8 @@ const SURFACE_BODY = String.raw`
 
   /** 記法を入れてよいか。だめなら理由を出して false */
   function noteCanEdit() {
-    if (composing) return false;
+    // 名前を変えている間（renameHold。すぐ済む）は、ボタンでも本文を変えない
+    if (composing || (typeof renameHeld !== "undefined" && renameHeld)) return false;
     if (rlOn) {
       note.textContent = "右傍線の入力欄では、記法のボタンは使えません";
       return false;
