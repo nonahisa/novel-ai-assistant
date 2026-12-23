@@ -2533,7 +2533,9 @@ button.danger:hover {
       /*
         番号の重なりを直した（設計書5.5.5.1）。開いている1件が、直したあとのどれかを
         名前で決める。決まれば番号だけを合わせ、書きかけは残す。同じ名前どうしで
-        決まらなければ閉じる——別の人物へ保存するより、選び直してもらうほうがよい
+        決まらなければ閉じる——別の人物へ保存するより、選び直してもらうほうがよい。
+        書きかけがあれば閉じずに残し、番号だけを外して［保存］の行き先を無くす。
+        直す前に保存してもらうことはできない（重なっている間は保存も断られる）
       */
       case "renumbered": {
         if (!detail) break;
@@ -2545,6 +2547,15 @@ button.danger:hover {
         if (mine.length === 1) {
           detail.id = mine[0].newId;
           selected = { kind: detail.kind, id: detail.id };
+        } else if (draft || el.detail.querySelector(".row.saverow.dirty")) {
+          detail.id = "";
+          selected = null;
+          const note = document.createElement("div");
+          note.className = "note";
+          note.textContent = "同じ名前が2件あり、どちらを開いていたか分からないので、ここからは保存できません。" +
+            "書きかけは消していません。書いた字を写してから、一覧で選び直してください。";
+          el.reopen.after(note);
+          renderList();
         } else {
           detail = null;
           selected = null;

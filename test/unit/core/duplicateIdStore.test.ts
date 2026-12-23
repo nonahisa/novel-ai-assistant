@@ -5,13 +5,16 @@ import {
   findDuplicateIds,
   findIdReferences,
   firstMadeMember,
+  parseRepairNote,
   planDuplicateIdRepair,
+  resumeNotedRepair,
   type DuplicateIdPlan,
 } from "../../../src/core/duplicateIds";
 import {
   applyDuplicateIdPlan,
   DuplicateIdRepairError,
   readDuplicateIdSnapshot,
+  repairNoteText,
   type DuplicateIdSnapshot,
 } from "../../../src/core/duplicateIdStore";
 import { emptyAbility } from "../../../src/models/ability";
@@ -64,7 +67,11 @@ function seed(): void {
 /** 名前のとおりに答えた計画（使い手の欄は名前を持たないので乙のことにする） */
 async function planned(): Promise<{ snapshot: DuplicateIdSnapshot; plan: DuplicateIdPlan }> {
   const snapshot = await readDuplicateIdSnapshot(work);
-  const decisions = findDuplicateIds(snapshot.files).map((group) => {
+  const text = repairNoteText(snapshot);
+  const note = text === undefined ? undefined : parseRepairNote(text);
+  const found = findDuplicateIds(snapshot.files);
+  const groups = note ? resumeNotedRepair(snapshot.files, found, note).groups : found;
+  const decisions = groups.map((group) => {
     const pathOf = (name: string): string =>
       group.members.find((member) => member.name === name)?.path ?? "";
     return {
@@ -198,8 +205,12 @@ describe("途中で失敗したとき", () => {
     return count();
   }
 
-  function reset(): void {
+  function reopen(): void {
     workspace.fs = memoryFs(disk, { readDirectory: "nested", deleteRefusesMissing: true });
+  }
+
+  function reset(): void {
+    reopen();
     seed();
   }
 
@@ -235,6 +246,17 @@ describe("途中で失敗したとき", () => {
         continue;
       }
       expect(failure, `${step}段目`).toBeInstanceOf(DuplicateIdRepairError);
+      if (after && !(failure as DuplicateIdRepairError).unchanged) {
+        // 新しいファイルを置けたのに失敗が返ったとき。自分のものか、同期で届いたものかを
+        // 決められないので消さない。元は残っていて、もう一度押せば直る
+        expect((failure as DuplicateIdRepairError).paths.some((file) => /char_014/.test(file))).toBe(true);
+        expect(survives(before.get(OTSU) ?? ""), `${step}段目`).toBe(true);
+        reopen();
+        const again = await planned();
+        await applyDuplicateIdPlan(work, again.snapshot, again.plan);
+        expectRepaired();
+        continue;
+      }
       expect((failure as DuplicateIdRepairError).unchanged, `${step}段目`).toBe(true);
       expect(visible(), `${step}段目`).toEqual(before);
     }
@@ -253,7 +275,7 @@ describe("途中で失敗したとき", () => {
         expect(survives(original), `${step}段目で中身が消えた`).toBe(true);
       }
       // 電源を入れ直して、もう一度押す
-      workspace.fs = memoryFs(disk, { readDirectory: "nested", deleteRefusesMissing: true });
+      reopen();
       const again = await planned();
       await applyDuplicateIdPlan(work, again.snapshot, again.plan);
       const loaded = await new CharacterStore(work).loadAll();

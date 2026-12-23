@@ -17,6 +17,7 @@ import {
 } from "./duplicateIds";
 import { messageOf } from "./errorMessage";
 import { isNotFound } from "./fileRead";
+import { logStep } from "./logger";
 import * as path from "./paths";
 import { hashBytes } from "./textFile";
 import { readWorkConfig, workPaths } from "./workRegistry";
@@ -37,15 +38,23 @@ import { readWorkConfig, workPaths } from "./workRegistry";
  *
  * ## 書く順番（どこで止まっても中身が消えない順）
  *
- * 1. 書き換えるファイルの写しを回復先へ置く
- * 2. 新しい番号のファイルを**新しく作り**、読み直して確かめる
- * 3. その番号を指す記録を書き換える（このときには指す先がもう在る）
- * 4. 古いファイルを回復先へ**移す**（消さない）。重なっていた資料は最後——ここまで
+ * 1. 「どのファイルを何番にするか」の控えを置く（同期しない `.aiwriter/cache/`）
+ * 2. 書き換えるファイルの写しを回復先へ置く
+ * 3. 新しい番号のファイルを**新しく作り**、読み直して確かめる
+ * 4. その番号を指す記録を書き換える（このときには指す先がもう在る）
+ * 5. 古いファイルを回復先へ**移す**（消さない）。重なっていた資料は最後——ここまで
  *    済んで初めて重なりが消えるので、手前で落ちたら、もう一度押して続きができる
+ * 6. 控えを消す
  *
  * 途中で失敗したら、書いた分を逆の順に戻す。戻すときも、いまの中身が自分の書いたもので
- * なければ触らない。
+ * なければ触らない。新しく作ったファイルを消すのは、**自分で作れたと分かっていて、元の
+ * ファイルがまだ在るとき**だけ（同期が同じ直しを届けていることがある）。
  */
+
+/** 控えの置き場。続きの見分けにだけ使い、ほかのパソコンへは送らない */
+const NOTE_PATH = "aiwriter/cache/duplicate-id-repair.json";
+/** 作者に見せる控えの場所 */
+export const REPAIR_NOTE_PLACE = ".aiwriter/cache/duplicate-id-repair.json";
 
 export interface DuplicateIdSnapshot {
   readonly files: readonly DuplicateIdFile[];
@@ -53,6 +62,8 @@ export interface DuplicateIdSnapshot {
   readonly bytes: ReadonlyMap<string, Uint8Array>;
   /** 置き場の名前（`settings`・`aiwriter`）→ 実際のフォルダー */
   readonly roots: Readonly<Record<string, string>>;
+  /** 途中で止まった直しの控え。無ければ undefined */
+  readonly note: Uint8Array | undefined;
 }
 
 export class DuplicateIdRepairError extends Error {
@@ -94,7 +105,34 @@ export async function readDuplicateIdSnapshot(work: WorkEntry): Promise<Duplicat
     bytes.set(name, content);
     files.push({ path: name, text: decode(content) });
   }
-  return { files, bytes, roots };
+  return { files, bytes, roots, note: await readIfExists(locate(roots, NOTE_PATH)) };
+}
+
+/** 控えの文。無ければ undefined */
+export function repairNoteText(snapshot: DuplicateIdSnapshot): string | undefined {
+  return snapshot.note && decode(snapshot.note);
+}
+
+/** 要らなくなった控えを消す（重なりがもう無いのに残っていたとき） */
+export async function clearRepairNote(snapshot: DuplicateIdSnapshot): Promise<void> {
+  await putNoteBack(snapshot, undefined);
+}
+
+/**
+ * 控えを `previous`（無ければ「控えが無い」）へ戻す。**失敗しても投げない**——残った控えは、
+ * 次に押したときにファイルと突き合わせるので、直しを取り違えることは無い。
+ */
+async function putNoteBack(
+  snapshot: DuplicateIdSnapshot,
+  previous: Uint8Array | undefined
+): Promise<void> {
+  const file = locate(snapshot.roots, NOTE_PATH);
+  try {
+    if (previous) await atomicWriteFile(file, previous);
+    else if (await readIfExists(file)) await vscode.workspace.fs.delete(path.toUri(file));
+  } catch (error) {
+    logStep(`番号の重なりの修正：控えを片づけられませんでした（${messageOf(error)}）`);
+  }
 }
 
 /** 道の区切りは OS と場所しだいなので、名前の並びから組む */
@@ -174,8 +212,22 @@ export async function applyDuplicateIdPlan(
     if (!bytes) throw new Error(`「${name}」の読んだときの中身がありません。`);
     return bytes;
   };
+  /** 書いたあとの、いまの中身のはずのもの。写しを書き換えてから確かめる道があるので分けて持つ */
+  const written = new Map<string, Uint8Array>();
+  const expected = (name: string): Uint8Array => written.get(name) ?? original(name);
   const undo: Undo[] = [];
+  /** 自分が作ったのか、同時に届いたのかが決められないファイル。消さない */
+  const uncertain: string[] = [];
   const recoveryPaths: string[] = [];
+
+  try {
+    await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(at(NOTE_PATH))));
+    await atomicWriteFile(at(NOTE_PATH), encode(`${JSON.stringify(plan.note, null, 2)}\n`));
+  } catch (error) {
+    // 控えが無いまま書き始めると、途中で閉じたときに続きを見分けられない
+    await putNoteBack(snapshot, snapshot.note);
+    throw new DuplicateIdRepairError(messageOf(error), true);
+  }
 
   try {
     for (const change of plan.changes) {
@@ -192,9 +244,21 @@ export async function applyDuplicateIdPlan(
       .sort((left, right) => Number(isRecordPath(right.from)) - Number(isRecordPath(left.from)));
     for (const move of moves) {
       const bytes = encode(move.text);
-      undo.push({ kind: "created", target: at(move.to), written: bytes });
-      await atomicWriteFile(at(move.to), bytes, { mode: "create" });
-      await assertContent(at(move.to), bytes, "新しいファイル");
+      const target = at(move.to);
+      if (await readIfExists(target)) throw arrivedMeanwhile(target);
+      try {
+        await atomicWriteFile(target, bytes, { mode: "create" });
+      } catch (error) {
+        // 中身が同じでも自分のものとは限らない。同じ直しが同期で届くと、同じ中身になる
+        if (await readIfExists(target).catch(() => bytes)) {
+          uncertain.push(target);
+          throw arrivedMeanwhile(target);
+        }
+        throw error;
+      }
+      undo.push({ kind: "created", target, written: bytes, source: at(move.from) });
+      written.set(move.to, bytes);
+      await assertContent(target, bytes, "新しいファイル");
     }
 
     for (const change of plan.changes) {
@@ -205,6 +269,7 @@ export async function applyDuplicateIdPlan(
       await assertContent(target, original(change.path), "書き換えるファイル");
       undo.push({ kind: "rewritten", target, written: bytes, original: original(change.path) });
       await atomicWriteFile(target, bytes);
+      written.set(change.path, bytes);
       await assertContent(target, bytes, "書き換えたファイル");
     }
 
@@ -218,7 +283,8 @@ export async function applyDuplicateIdPlan(
       assertSaved(snapshot);
       if (change.kind === "retire") {
         // 前の直しで置いた写しが、いまも在ることを確かめてから移す
-        await assertContent(at(change.copy), original(change.copy), "新しい番号の写し");
+        // 写しの中の番号も、すぐ上で付け替えていることがある
+        await assertContent(at(change.copy), expected(change.copy), "新しい番号の写し");
       }
       await assertContent(source, original(change.from), "古いファイル");
       const recovery = await createManagedRecoveryPath(source);
@@ -230,17 +296,25 @@ export async function applyDuplicateIdPlan(
       recoveryPaths.push(recovery);
     }
   } catch (error) {
-    const left = await rollBack(undo);
+    const left = [...(await rollBack(undo)), ...uncertain];
     if (left.length === 0) {
+      await putNoteBack(snapshot, snapshot.note);
       throw new DuplicateIdRepairError(messageOf(error), true);
     }
     throw new DuplicateIdRepairError(messageOf(error), false, [...left, ...recoveryPaths]);
   }
 
+  await putNoteBack(snapshot, undefined);
   for (const change of plan.changes) {
     await pruneManagedRecoveries(at(change.kind === "rewrite" ? change.path : change.from));
   }
   return { recoveryPaths };
+}
+
+function arrivedMeanwhile(target: string): Error {
+  return new Error(
+    `「${path.basename(target)}」が、直している間にできていました。もう一度お試しください。`
+  );
 }
 
 function isRecordPath(name: string): boolean {
@@ -281,10 +355,13 @@ async function assertUnchanged(
     return found;
   };
   const before = involved(snapshot);
-  const now = involved(await readDuplicateIdSnapshot(work));
+  const latest = await readDuplicateIdSnapshot(work);
+  const now = involved(latest);
   const changed = [...new Set([...before.keys(), ...now.keys()])].filter(
     (name) => before.get(name) !== now.get(name)
   );
+  // 別の窓が、同じ作品の直しを始めている（または終えた）
+  if (repairNoteText(latest) !== repairNoteText(snapshot)) changed.push(NOTE_PATH);
   if (changed.length === 0) return;
   throw new DuplicateIdRepairError(
     `選んでいる間にファイルが変わりました（${changed.map((name) => name.slice(name.lastIndexOf("/") + 1)).join("、")}）。もう一度お試しください。`,
@@ -301,7 +378,7 @@ async function assertContent(file: string, expected: Uint8Array, what: string): 
 /* ── 元に戻す ─────────────────────────────────────── */
 
 type Undo =
-  | { kind: "created"; target: string; written: Uint8Array }
+  | { kind: "created"; target: string; written: Uint8Array; source: string }
   | { kind: "rewritten"; target: string; written: Uint8Array; original: Uint8Array }
   | { kind: "retired"; target: string; original: Uint8Array };
 
@@ -328,9 +405,11 @@ async function undoOne(step: Undo): Promise<void> {
     current !== undefined && hashBytes(current) === hashBytes(bytes);
   if (step.kind === "created") {
     if (current === undefined) return;
-    // 自分が置いたものだけを消す（元のファイルはまだ在る）。ほかの誰かが同じ名前で先に
-    // 置いていたなら触らない——ここへ来た時点で、参照はもう元の番号へ戻し終えている
+    // 自分が置いたものだけを消す。あとから変わっていたら触らない——ここへ来た時点で、
+    // 参照はもう元の番号へ戻し終えている
     if (!same(step.written)) return;
+    // 元のファイルが無ければ、これがただ1つの残りである（直している間に同期が消した）
+    if (!(await readIfExists(step.source))) throw new Error("元のファイルがありません");
     await vscode.workspace.fs.delete(path.toUri(step.target));
     return;
   }

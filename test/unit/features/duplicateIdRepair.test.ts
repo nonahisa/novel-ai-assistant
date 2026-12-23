@@ -87,7 +87,7 @@ describe("番号の重なりの修正", () => {
     expect(read(at("設定", "characters", "char_014_乙.json")).name).toBe("乙");
     expect(disk.has(character("乙"))).toBe(false);
     expect(infos.join()).toContain("「乙」は char_014");
-    // 2台で別々に直すと、また重なる
+    // 2台で別々に直すと、同じ人物が2件になる
     expect(infos.join()).toContain("ほかのパソコンでも使っている作品なら");
     expect(afterRepair).toHaveBeenCalledTimes(1);
     expect(errors).toEqual([]);
@@ -274,16 +274,6 @@ describe("番号の重なりの修正", () => {
       await repairDuplicateIds(work);
       expect(works()).toEqual(before);
       expect(String(warnings[0]?.[0])).toContain("まだ直していません");
-    });
-
-    test("前の直しが途中で止まっていれば、同じか別かを訊き直さずに続きをする", async () => {
-      put(at("設定", "characters", "char_014_乙.json"), emptyCharacter("char_014", "乙"));
-      put(at("設定", "abilities", "abil_001_火.json"), emptyAbility("abil_001", "火"));
-      answers();
-      await repairDuplicateIds(work);
-      expect(titles).toEqual([]);
-      expect(disk.has(character("乙"))).toBe(false);
-      expect(disk.has(character("甲"))).toBe(true);
     });
   });
 

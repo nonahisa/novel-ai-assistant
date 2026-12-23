@@ -4,6 +4,7 @@ import { parseForeshadow } from "../models/foreshadow";
 import { parseLocation } from "../models/location";
 import { parseOrganization } from "../models/organization";
 import { parseWorldItem } from "../models/world";
+import { hashText } from "./hash";
 import { isRecord } from "./isRecord";
 import { jsonStringTokens, type JsonStringToken } from "./jsonStringTokens";
 
@@ -128,15 +129,19 @@ export interface DuplicateIdMember {
   readonly updatedAt: number | null;
   /**
    * 前の直しが途中で止まり、**もう新しい番号の写しが置けている**ときの、その番号。
-   * このファイルは写しを作り直さず、回復先へ移すだけでよい
+   * このファイルは写しを作り直さず、回復先へ移すだけでよい。控え（`DuplicateIdRepairNote`）で決める
    */
   readonly copiedAs: { id: string; path: string } | null;
+  /** 前の直しで付けると決めた番号。まだ写しが置けていないので、続きでも同じ番号を付ける */
+  readonly reservedId: string | null;
 }
 
 export interface DuplicateIdGroup {
   readonly kind: DuplicateIdKind;
   readonly id: string;
   readonly members: readonly DuplicateIdMember[];
+  /** 前の直しの続きのとき、番号を保つと決めてあるファイル */
+  readonly keep?: string;
 }
 
 export function groupKey(group: { kind: DuplicateIdKind; id: string }): string {
@@ -186,22 +191,15 @@ function groupsOf(records: readonly RecordFile[]): DuplicateIdGroup[] {
   for (const same of byId.values()) {
     if (same.length < 2) continue;
     const { kind, id } = same[0];
-    const others = records.filter((record) => record.kind === kind && record.id !== id);
     const members = [...same]
       .sort((left, right) => (left.file.path < right.file.path ? -1 : 1))
-      .map((record) => memberOf(record, others));
-    // 全部に写しがあるなら、番号を保つものが居なくなる。写しは無かったことにして訊き直す
-    const everyoneCopied = members.every((member) => member.copiedAs !== null);
-    groups.push({
-      kind,
-      id,
-      members: everyoneCopied ? members.map((member) => ({ ...member, copiedAs: null })) : members,
-    });
+      .map(memberOf);
+    groups.push({ kind, id, members });
   }
   return groups.sort((left, right) => (groupKey(left) < groupKey(right) ? -1 : 1));
 }
 
-function memberOf(record: RecordFile, others: readonly RecordFile[]): DuplicateIdMember {
+function memberOf(record: RecordFile): DuplicateIdMember {
   const value = record.file.json?.value;
   const raw = isRecord(value) ? value : {};
   const chapters = Array.isArray(raw.appearedChapters)
@@ -209,10 +207,6 @@ function memberOf(record: RecordFile, others: readonly RecordFile[]): DuplicateI
     : typeof raw.plantedChapter === "number"
       ? [raw.plantedChapter]
       : [];
-  const copy = others.find(
-    (other) =>
-      withoutIds(record.file, [record.id, other.id]) === withoutIds(other.file, [record.id, other.id])
-  );
   return {
     path: record.file.path,
     fileName: record.file.name,
@@ -225,16 +219,9 @@ function memberOf(record: RecordFile, others: readonly RecordFile[]): DuplicateI
       textOf(raw.summary) || textOf(raw.role) || textOf(raw.description) || textOf(raw.note),
     createdAt: timeOf(raw.createdAt),
     updatedAt: timeOf(raw.updatedAt),
-    copiedAs: copy ? { id: copy.id, path: copy.file.path } : null,
+    copiedAs: null,
+    reservedId: null,
   };
-}
-
-/** 番号だけを伏せたテキスト。「番号のほかは同じ中身か」を比べるのに使う */
-function withoutIds(file: ParsedFile, ids: readonly string[]): string {
-  const edits = (file.json?.tokens ?? [])
-    .filter((token) => ids.includes(token.value))
-    .map((token) => ({ start: token.start, end: token.end, value: "" }));
-  return replaceTokens(file.text, edits);
 }
 
 function textOf(value: unknown): string {
@@ -313,12 +300,10 @@ function writtenPairs(value: unknown, found: Set<string> = new Set()): Set<strin
  * 作った順とは限らない。
  */
 export function firstMadeMember(group: DuplicateIdGroup): DuplicateIdMember | undefined {
-  const rest = group.members.filter((member) => member.copiedAs === null);
-  // ほかの全部に写しがあるなら、前の直しで番号を保つと決めたものが残っている
-  if (rest.length === 1) return rest[0];
+  if (group.keep !== undefined) return group.members.find((member) => member.path === group.keep);
   let first: DuplicateIdMember | undefined;
   let tied = false;
-  for (const member of rest) {
+  for (const member of group.members) {
     if (member.createdAt === null) return undefined;
     if (!first || first.createdAt === null || member.createdAt < first.createdAt) {
       first = member;
@@ -328,6 +313,155 @@ export function firstMadeMember(group: DuplicateIdGroup): DuplicateIdMember | un
     }
   }
   return tied ? undefined : first;
+}
+
+/**
+ * 番号の後ろの名前が同じで、**番号だけが違う**資料。
+ *
+ * 前の直しの控えが無いのにこれがあるなら、その番号はもう付け直してある（ほかのパソコンで
+ * 直した、控えが消えた）かもしれない。黙って進めると同じ資料がもう1件できるので、作者に訊く。
+ */
+export function sameNameElsewhere(
+  files: readonly DuplicateIdFile[],
+  group: DuplicateIdGroup,
+  member: DuplicateIdMember
+): DuplicateIdMember[] {
+  const tail = member.fileName.slice(group.id.length);
+  if (tail === ".json") return [];
+  return recordFilesOf(parseFiles(files))
+    .filter(
+      (record) =>
+        record.kind === group.kind &&
+        record.id !== group.id &&
+        record.file.name.slice(record.id.length) === tail
+    )
+    .map(memberOf);
+}
+
+/* ── 途中で止まった直しの続き ───────────────────────── */
+
+/**
+ * 書き始める前に置く控え。「どのファイルを何番にするか」。
+ *
+ * **続きは中身の一致で見分けない。** 写しの中では、ほかの重なりの番号も一緒に替わって
+ * いることがあり、作者が写しを直していることもある。中身で見分けると写しに気づけず、
+ * もう1つ番号を付けて同じ資料が2件になる（2026-12-23 に再現した）。
+ */
+export interface DuplicateIdRepairNote {
+  readonly version: 1;
+  readonly groups: readonly NotedGroup[];
+}
+
+export interface NotedGroup {
+  readonly directory: string;
+  readonly id: string;
+  /** 番号を保つファイル */
+  readonly keep: string;
+  readonly moves: readonly {
+    readonly from: string;
+    /** 書き始める前の `from` の中身 */
+    readonly hash: string;
+    readonly newId: string;
+    readonly to: string;
+  }[];
+}
+
+/** 読めない・知らない形なら undefined。**壊れた控えを「無い」と読み替えない**（呼び手が止める） */
+export function parseRepairNote(text: string): DuplicateIdRepairNote | undefined {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.groups)) return undefined;
+  const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+  const groups: NotedGroup[] = [];
+  for (const group of raw.groups as unknown[]) {
+    if (!isRecord(group) || !Array.isArray(group.moves)) return undefined;
+    const { directory, id, keep } = group;
+    if (!isText(directory) || !duplicateIdKindOf(directory) || !isText(id) || !isText(keep)) {
+      return undefined;
+    }
+    const moves: NotedGroup["moves"][number][] = [];
+    for (const move of group.moves as unknown[]) {
+      if (!isRecord(move)) return undefined;
+      const { from, hash, newId, to } = move;
+      if (!isText(from) || !isText(hash) || !isText(newId) || !isText(to)) return undefined;
+      moves.push({ from, hash, newId, to });
+    }
+    groups.push({ directory, id, keep, moves });
+  }
+  return { version: 1, groups };
+}
+
+/**
+ * 控えに合わせて、重なりに「写しが置けているか」「付けるはずの番号」を書き入れる。
+ *
+ * 控えといまのファイルが合わなければ `mismatched` に名前を返す。**そのときは直しを進めない**
+ * （どれが写しか決められないまま番号を付けると、同じ資料が2件になる）。
+ *
+ * `finished` は、控えがもう要らないか。読めない形になっている元のファイルは「まだ在る」に数える。
+ */
+export function resumeNotedRepair(
+  files: readonly DuplicateIdFile[],
+  groups: readonly DuplicateIdGroup[],
+  note: DuplicateIdRepairNote
+): { groups: DuplicateIdGroup[]; mismatched: string[]; finished: boolean } {
+  const records = recordFilesOf(parseFiles(files));
+  const mismatched = new Set<string>();
+  const resumed = new Map<string, DuplicateIdGroup>();
+  let finished = true;
+
+  for (const noted of note.groups) {
+    const kind = duplicateIdKindOf(noted.directory);
+    if (!kind) continue;
+    const group = groups.find((item) => item.kind === kind && item.id === noted.id);
+    const states = noted.moves.map((move) => {
+      const from = records.find((record) => record.file.path === move.from && record.id === noted.id);
+      const holders = records.filter((record) => record.kind === kind && record.id === move.newId);
+      const copied = holders.some((record) => record.file.path === move.to);
+      if (from) {
+        // 写しを置いたあとに元のほうが変わっていると、回復先へ移したときにその分が見えなくなる
+        if (hashText(from.file.text) !== move.hash) mismatched.add(from.file.name);
+        for (const holder of holders) {
+          if (holder.file.path !== move.to) mismatched.add(holder.file.name);
+        }
+        // 重なりの相手だけが消えた。番号の違う同じ資料が2件残っている
+        if (!group && copied) mismatched.add(from.file.name);
+      }
+      if ((group || !from || copied) && files.some((file) => file.path === move.from)) {
+        finished = false;
+      }
+      return { move, from, copied };
+    });
+    if (!group) continue;
+
+    const known = new Set([noted.keep, ...noted.moves.map((move) => move.from)]);
+    const kept = group.members.some((member) => member.path === noted.keep);
+    if (!kept || states.some((state) => !state.from)) {
+      // 居るはずのファイルが居ない。控えに無いファイルは、それが名前を替えたものかもしれない
+      for (const member of group.members) {
+        if (!kept || !known.has(member.path)) mismatched.add(member.fileName);
+      }
+    }
+    resumed.set(groupKey(group), {
+      ...group,
+      keep: noted.keep,
+      members: group.members.map((member) => {
+        const state = states.find((item) => item.move.from === member.path);
+        if (!state) return member;
+        return state.copied
+          ? { ...member, copiedAs: { id: state.move.newId, path: state.move.to } }
+          : { ...member, reservedId: state.move.newId };
+      }),
+    });
+  }
+  return {
+    groups: groups.map((group) => resumed.get(groupKey(group)) ?? group),
+    mismatched: [...mismatched],
+    finished,
+  };
 }
 
 /**
@@ -668,6 +802,8 @@ export interface DuplicateIdPlan {
   readonly changes: readonly PlannedChange[];
   /** 別の番号を指すようになった参照の数 */
   readonly movedReferences: number;
+  /** 書き始める前に置く控え */
+  readonly note: DuplicateIdRepairNote;
 }
 
 /**
@@ -689,6 +825,9 @@ export function planDuplicateIdRepair(
   /** 番号を替える資料のファイル → 新しい番号 */
   const newIds = new Map<string, string>();
   let movedReferences = 0;
+  const reserved = decisions.flatMap(({ group }) =>
+    group.members.flatMap((member) => member.reservedId ?? [])
+  );
 
   const addEdit = (path: string, edit: TokenEdit): void => {
     edits.set(path, [...(edits.get(path) ?? []), edit]);
@@ -699,11 +838,11 @@ export function planDuplicateIdRepair(
       throw new Error(`番号を保つファイル「${keep}」が、重なったファイルの中にありません。`);
     }
     const pool =
-      numbers.get(group.kind.directory) ?? numberPoolOf(parsed, references, group.kind);
+      numbers.get(group.kind.directory) ?? numberPoolOf(parsed, references, group.kind, reserved);
     numbers.set(group.kind.directory, pool);
     for (const member of group.members) {
       if (member.path === keep) continue;
-      const newId = member.copiedAs?.id ?? pool.next();
+      const newId = member.copiedAs?.id ?? member.reservedId ?? pool.next();
       const to = member.copiedAs?.path ?? renamedPath(member.path, group.id, newId);
       newIds.set(member.path, newId);
       renumbered.push({
@@ -789,7 +928,23 @@ export function planDuplicateIdRepair(
     taken.set(to, text);
     changes.push({ kind: "move", from: file.path, to, text });
   }
-  return { renumbered, changes, movedReferences };
+  const note: DuplicateIdRepairNote = {
+    version: 1,
+    groups: decisions.map(({ group, keep }) => ({
+      directory: group.kind.directory,
+      id: group.id,
+      keep,
+      moves: renumbered
+        .filter((record) => record.directory === group.kind.directory && record.oldId === group.id)
+        .map(({ from, newId, to }) => ({
+          from,
+          hash: hashText(parsed.find((file) => file.path === from)?.text ?? ""),
+          newId,
+          to,
+        })),
+    })),
+  };
+  return { renumbered, changes, movedReferences, note };
 }
 
 function joinedIdsOf(
@@ -845,7 +1000,9 @@ interface NumberPool {
 function numberPoolOf(
   files: readonly ParsedFile[],
   references: readonly LocatedReference[],
-  kind: DuplicateIdKind
+  kind: DuplicateIdKind,
+  /** 前の直しで付けると決めた番号。ほかの資料には付けない */
+  reserved: readonly string[] = []
 ): NumberPool {
   const pattern = new RegExp(`^${kind.prefix}_(\\d+)$`);
   const numberOf = (id: string): number | undefined => {
@@ -866,6 +1023,7 @@ function numberPoolOf(
     references
       .filter((reference) => reference.target === kind.directory)
       .map((reference) => numberOf(reference.id))
+      .concat(reserved.map(numberOf))
   );
   return {
     next: () => {

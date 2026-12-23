@@ -86,6 +86,7 @@ function runPanel() {
     /** いちばん新しく描かれた［保存］ */
     saveButton: () => [...created].reverse().find((element) => element.textContent === "保存"),
     created,
+    detailPane: () => document.getElementById("detail") as unknown as { querySelector: unknown },
   };
 }
 
@@ -131,7 +132,20 @@ describe("直したあとの［保存］の行き先", () => {
     expect(posted).toMatchObject([{ type: "save", kind: "character", id }]);
   });
 
-  test("同じ名前どうしで決まらなければ、開いている1件を閉じる", () => {
+  test("同じ名前どうしで決まらなくても、書きかけがあれば閉じない。別の人物へは保存させない", () => {
+    const { posted, click, created, deliver, saveButton, detailPane } = runPanel();
+    deliver(detail("甲"));
+    detailPane().querySelector = (selector: string) => (selector === ".row.saverow.dirty" ? {} : null);
+    const save = saveButton();
+    deliver(renumbered("甲", "甲"));
+    expect(created.some((element) => element.textContent === "左の一覧から選んでください。")).toBe(false);
+    expect(created.some((element) => element.textContent.includes("書きかけは消していません"))).toBe(true);
+    posted.length = 0;
+    click(save);
+    expect(posted.filter((message) => message.id === "char_013" || message.id === "char_014")).toEqual([]);
+  });
+
+  test("同じ名前どうしで決まらず、書きかけも無ければ、開いている1件を閉じる", () => {
     const { created, deliver } = runPanel();
     deliver(detail("甲"));
     deliver(renumbered("甲", "甲"));
