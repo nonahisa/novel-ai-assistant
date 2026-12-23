@@ -6,7 +6,7 @@ vi.mock("../../../src/core/workFolderPresence", () => ({
   isWorkFolderPresent: async () => true,
   findMissingWorks: async () => [],
 }));
-import { commands, window, workspace } from "../support/vscodeStub";
+import { FileSystemError, commands, window, workspace } from "../support/vscodeStub";
 import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -140,6 +140,12 @@ describe("校閲終了・返却：GitHub へ送れなかったとき", () => {
   const errors: string[] = [];
   beforeEach(() => {
     errors.length = 0;
+    // 台帳はまだ無い（鍵も提案も無い）
+    workspace.fs = {
+      readFile: async () => {
+        throw new FileSystemError("無い", "FileNotFound");
+      },
+    } as unknown as typeof workspace.fs;
     Object.assign(window, {
       showErrorMessage: async (message: string) => {
         errors.push(message);

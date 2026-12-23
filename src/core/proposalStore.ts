@@ -91,9 +91,11 @@ export class ProposalStore {
     }
   }
 
-  /** 未決の件数。通知や印に使う */
+  /**
+   * 未決の件数。**読めなければ投げる**——0件と読むと、採否を決め終えたことにして編集者へ送り返す
+   */
   async pendingCount(): Promise<number> {
-    return (await this.load()).filter((entry) => entry.status === "pending")
+    return (await this.loadOrThrow()).filter((entry) => entry.status === "pending")
       .length;
   }
 

@@ -55,11 +55,12 @@ export interface ReturnDeps {
   decisionCounts?: (work: WorkEntry) => Promise<DecisionCounts>;
 }
 
-const defaultReturnDeps: ReturnDeps = {
+/** 製品の口。外へ出してあるのは試験のため（数え方だけを本物で確かめる） */
+export const defaultReturnDeps: ReturnDeps = {
   hasPointer: async (work) => (await readPointer(work)) !== undefined,
   pendingCount: (work) => new ProposalStore(work).pendingCount(),
   decisionCounts: async (work) =>
-    summarizeDecisions(await new ProposalStore(work).load()),
+    summarizeDecisions(await new ProposalStore(work).loadOrThrow()),
   isEditorMode,
   resend: (work) => resendDecisionsQuietly(work),
   notifyDone: (text) => notifyDone(text),

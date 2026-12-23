@@ -14,6 +14,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { FileLockStore } from "../core/fileLockStore";
+import type { FileLock } from "../models/fileLock";
 import { ProposalStore } from "../core/proposalStore";
 import {
   changesOutsideLedger,
@@ -190,12 +191,17 @@ export async function finishReviewAndReturn(
     ? await deps.whoAmI(work)
     : ((await tryGitUserName(work.folderPath)) ?? "");
   const locks = new FileLockStore(work);
-  const mine = [...(await locks.load()).values()].filter(
-    (lock) => lock.holderKind === "editor" && lock.holder === who
-  );
-  const proposals = (await new ProposalStore(work).load()).filter(
-    (entry) => entry.status === "pending"
-  ).length;
+  let mine: FileLock[];
+  let proposals: number;
+  try {
+    // **読めないのを「無い」と読まない。** 鍵を外さないまま「返しました」と言うと、作者の側は校閲中のまま書けない
+    mine = [...(await locks.loadOrThrow()).values()].filter(
+      (lock) => lock.holderKind === "editor" && lock.holder === who
+    );
+    proposals = await new ProposalStore(work).pendingCount();
+  } catch (error) {
+    return fail(work, error instanceof Error ? error.message : String(error));
+  }
 
   const confirmed = deps.confirm
     ? await deps.confirm({ locks: mine.length, proposals })
