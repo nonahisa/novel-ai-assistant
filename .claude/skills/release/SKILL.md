@@ -118,7 +118,7 @@ Claude in Chrome（`mcp__claude-in-chrome__*`）を使う。管理画面は Micr
 
 ## 記録
 
-1. 引継ぎ書 8章の末尾に `### 【配布】<日付>：v<版> を GitHub Release に出した` を足す（ファイル名・バイト数・SHA-256・URL・何が入る版か・テスト件数・Marketplace へ出したかどうか）
+1. その月の記録（`docs/記録-YYYY-MM.md`）の末尾に `### 【配布】<日付>：v<版> を GitHub Release に出した` を足す（ファイル名・バイト数・SHA-256・URL・何が入る版か・テスト件数・Marketplace へ出したかどうか）
 2. 引継ぎ書「いまの状態」の版の行を `（VSIX＝GitHub Release は **v<版>**）` に直す
 3. `node scripts/handoverToc.mjs`
 4. `npm run test:unit` を通してから `docs: v<版> を配布した記録` でコミット・push
