@@ -21,6 +21,8 @@ const state = vi.hoisted(() => ({
   confirmAnswer: true,
   /** 控えに全部あるふりをする（処理済みばかり） */
   allCached: false,
+  /** 作者が「直さない」と決めた語 */
+  keepWords: [] as string[],
 }));
 
 /** 正しく読める「指摘なし」の応答（`parseProofreadResult` が受ける形） */
@@ -132,7 +134,7 @@ vi.mock("../../../src/core/characterStore", () => ({
 vi.mock("../../../src/core/keepWordStore", () => ({
   KeepWordStore: class {
     async loadWords() {
-      return [];
+      return state.keepWords.map((word) => ({ word, note: "", addedAt: "" }));
     }
   },
 }));
@@ -238,6 +240,7 @@ beforeEach(() => {
   state.confirms = [];
   state.confirmAnswer = true;
   state.allCached = false;
+  state.keepWords = [];
   state.sources = { [FILE]: `${"保存前の本文".repeat(40)}\n` };
   Object.assign(window, {
     showInformationMessage: vi.fn(async () => undefined),
@@ -292,5 +295,55 @@ describe("推敲：未保存は確認の窓で保存し、保存した本文で�
 
     expect(result).toBeUndefined();
     expect(state.sent).toHaveLength(0);
+  });
+});
+
+/**
+ * 意味を取り違えやすい言葉（設計書6.9.5）。AIの答え（偽物はいつも「指摘なし」）とは
+ * 別に、コードが拾って推敲の結果へ混ぜる。仕掛けが同じなのでここに置く
+ */
+describe("推敲：意味を取り違えやすい言葉をコードで拾って並べる", () => {
+  beforeEach(() => {
+    state.sources = { [FILE]: "朝だ。\n「あの店は敷居が高いわ」\n破天荒な男が来た。\n" };
+  });
+
+  test("ファイルの行・出典つきの説明で並び、修正案は空（本文を書き換える口を出さない）", async () => {
+    const result = await checkProofread(work, registry, {});
+    expect(result?.issues.map((issue) => [issue.line, issue.target, issue.reason])).toEqual([
+      [2, "敷居が高", "言葉の意味"],
+      [3, "破天荒", "言葉の意味"],
+    ]);
+    for (const issue of result!.issues) {
+      expect(issue.suggestion).toBe("");
+      // 「低」は提案パネルの既定で隠れる
+      expect(issue.confidence).toBe("medium");
+      expect(issue.explanation).toContain("出典：文化庁「国語に関する世論調査」");
+    }
+  });
+
+  test("処理済みの話でも、AIへ送らずに出る", async () => {
+    state.allCached = true;
+    const result = await checkProofread(work, registry, {});
+    expect(state.sent).toHaveLength(0);
+    expect(result?.issues).toHaveLength(2);
+  });
+
+  test("1000字あたりの上限には数えない", async () => {
+    state.sources = { [FILE]: "破天荒だ。\n".repeat(12) };
+    const result = await checkProofread(work, registry, {});
+    expect(result?.issues).toHaveLength(12);
+    expect(result?.overBudgetCount).toBe(0);
+  });
+
+  test("「直さない語」に入れた語は出さない", async () => {
+    state.keepWords = ["敷居が高"];
+    const result = await checkProofread(work, registry, {});
+    expect(result?.issues.map((issue) => issue.target)).toEqual(["破天荒"]);
+  });
+
+  test("AIへ送る頼み方には、この札も表の中身も入らない", async () => {
+    await checkProofread(work, registry, {});
+    expect(state.sent.join("\n")).not.toContain("言葉の意味");
+    expect(state.sent.join("\n")).not.toContain("世論調査");
   });
 });
