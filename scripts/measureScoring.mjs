@@ -20,6 +20,15 @@
  * @typedef {{ found: number, total: number, byKind: Record<string, FoundTotal> }} SeedTally
  * @typedef {{ count: number, byFile: Record<string, number> }} FalsePositiveByFile
  * @typedef {{ found: number, total: number, noSuggestion: number }} OpenWordTally
+ * @typedef {{ file: string, where: string, lines: { start: number, end: number } }} PairTarget
+ * @typedef {{ results: unknown[], failures?: Array<{ reason?: string }> }} PairSide
+ * @typedef {{ id: string, type: string, trap?: string | null,
+ *   targets: { seeded: PairTarget[], clean: PairTarget[] },
+ *   seeded?: PairSide, clean?: PairSide }} PairEntry
+ * @typedef {{ pairs: number, measured: number, found: number, flaggedClean: number,
+ *   flaggedCleanSameSpot: number, foundBothSides: number, traps: number,
+ *   flaggedTraps: number, elsewhere: number, detectionRate: number | null,
+ *   falsePositiveRate: number | null, difference: number | null }} PairTally
  */
 
 /** 漢字ひらきの札。**答え付きの台はこの理由だけを見る** */
@@ -604,6 +613,253 @@ export function scoreContradiction(answers, results) {
   }
 
   return { seeds, missed, falsePositives, kindMismatch, otherFlags };
+}
+
+/* ── 矛盾検知の「対」の答え合わせ（仕込み有り／仕込み無し） ───── */
+
+/** 対の台の型の並び（`test/fixtures/seeded/contradiction-pairs/`）。表もこの順で出す */
+export const PAIR_TYPES = [
+  "設定",
+  "時系列",
+  "状態",
+  "知識",
+  "忘却",
+  "社会のきまり",
+  "視点",
+  "規則",
+];
+
+/**
+ * 道ごとに、その型を見る仕組みがあるか。`null` は対応あり、文字は**未対応の理由**。
+ *
+ * 未対応の型も数は出すが、合計には入れない——仕組みの無い型の見逃しを混ぜると、
+ * ある仕組みの出来が悪く見える。仕組みを足したら、ここを `null` に直す。
+ */
+export const PAIR_UNSUPPORTED = {
+  factContradiction: {
+    設定: null,
+    時系列: null,
+    状態: null,
+    知識: null,
+    忘却: "照合器なし",
+    社会のきまり: "照合器なし",
+    視点: "照合器なし",
+    規則: "照合器なし",
+  },
+  contradiction: {
+    設定: null,
+    時系列: null,
+    状態: null,
+    知識: "観点なし",
+    忘却: "観点なし",
+    社会のきまり: "観点なし",
+    視点: "観点なし",
+    規則: "観点「世界法則」は全観点のときだけ",
+  },
+};
+
+/** その道・観点で、型が未対応なら理由、対応していれば null */
+export function pairUnsupportedReason(feature, type, categories = "light") {
+  // P-12 の「世界法則」は、7つの観点を全部頼んだときだけ見る
+  if (feature === "contradiction" && type === "規則" && categories === "all") {
+    return null;
+  }
+  const table = PAIR_UNSUPPORTED[feature];
+  if (!table) throw new Error(`対の台で測れない feature です: ${feature}`);
+  return table[type] ?? null;
+}
+
+/** 割合（0〜1）。分母が0なら null（0% と「測れていない」を取り違えない） */
+function rateOf(count, total) {
+  return total > 0 ? count / total : null;
+}
+
+/** @returns {PairTally} */
+function emptyPairTally() {
+  return {
+    pairs: 0,
+    measured: 0,
+    found: 0,
+    flaggedClean: 0,
+    flaggedCleanSameSpot: 0,
+    foundBothSides: 0,
+    traps: 0,
+    flaggedTraps: 0,
+    elsewhere: 0,
+    detectionRate: null,
+    falsePositiveRate: null,
+    difference: null,
+  };
+}
+
+/** @param {PairTally} tally */
+function withRates(tally) {
+  tally.detectionRate = rateOf(tally.found, tally.measured);
+  tally.falsePositiveRate = rateOf(tally.flaggedClean, tally.measured);
+  tally.difference =
+    tally.detectionRate === null || tally.falsePositiveRate === null
+      ? null
+      : tally.detectionRate - tally.falsePositiveRate;
+  return tally;
+}
+
+/**
+ * 同じ話の「仕込み有り／仕込み無し」の対の答え合わせ
+ * （`test/fixtures/seeded/contradiction-pairs/README.md` の数え方）。
+ *
+ * - **検出**：仕込み有りの側で、仕込みの所か、それと食い違う相手の所
+ *   （`against`）を指した指摘がある対。**両端のどちらでもよい**——事実の照合は
+ *   後ろ側の事実に指摘を付けるので、「知る前に口にした」の指摘は「知った」行に出る
+ * - **誤検知**：仕込み無しの側に、**どこであれ**指摘が1件でも出た対。
+ *   矛盾の無い話として作ってあるので、場所を問わない
+ * - 数えるのは**指摘の数ではなく対の数**（1つの対に何件出ても1）。割合が
+ *   1を超えず、検出率と引き算できる
+ * - **片側でも失敗した対は、分母から外す**（`unmeasured`）。数に入れると、
+ *   落ちてばかりのモデルが「誤検知0」で良く見える
+ *
+ * **差（検出率−誤検知率）が主役。** 何でも指摘する実装も、何も指摘しない実装も0になる。
+ *
+ * @param {PairEntry[]} entries
+ * @param {{ feature: string, categories?: string }} options
+ */
+export function scoreContradictionPairs(entries, { feature, categories = "light" }) {
+  /** @type {Record<string, PairTally & { unsupported: string | null }>} */
+  const byType = {};
+  /** @type {Array<{ id: string, type: string, reason: string }>} */
+  const unmeasured = [];
+  /** @type {Array<{ id: string, type: string }>} */
+  const missed = [];
+  /** @type {Array<{ id: string, type: string, trap: string | null, excerpt: string }>} */
+  const falsePositives = [];
+
+  for (const entry of entries ?? []) {
+    const type = entry.type;
+    const tally = (byType[type] ??= {
+      ...emptyPairTally(),
+      unsupported: pairUnsupportedReason(feature, type, categories),
+    });
+    tally.pairs += 1;
+
+    const reason = sideProblem(entry.seeded, "仕込み有り") ?? sideProblem(entry.clean, "仕込み無し");
+    if (reason) {
+      unmeasured.push({ id: entry.id, type, reason });
+      continue;
+    }
+    tally.measured += 1;
+
+    const seeded = issuesWithFile(entry.seeded.results);
+    const hits = seeded.filter((issue) => pointsAtEither(issue, entry.targets.seeded));
+    if (hits.length > 0) tally.found += 1;
+    else missed.push({ id: entry.id, type });
+    tally.elsewhere += seeded.length - hits.length;
+
+    const clean = issuesWithFile(entry.clean.results);
+    const sameSpot = clean.some((issue) => pointsAtEither(issue, entry.targets.clean));
+    const trap = entry.trap ?? null;
+    if (trap) tally.traps += 1;
+    if (clean.length > 0) {
+      tally.flaggedClean += 1;
+      if (sameSpot) tally.flaggedCleanSameSpot += 1;
+      if (sameSpot && hits.length > 0) tally.foundBothSides += 1;
+      if (trap) tally.flaggedTraps += 1;
+      falsePositives.push({ id: entry.id, type, trap, excerpt: textOf(clean[0].issue?.excerpt) });
+    }
+  }
+
+  const total = emptyPairTally();
+  for (const tally of Object.values(byType)) {
+    withRates(tally);
+    if (tally.unsupported) continue;
+    for (const key of PAIR_COUNT_KEYS) total[key] += tally[key];
+  }
+  return { byType, total: withRates(total), unmeasured, missed, falsePositives };
+}
+
+/** 足し合わせてよい数（割合は足さず、合計から引き直す） */
+const PAIR_COUNT_KEYS = /** @type {const} */ ([
+  "pairs",
+  "measured",
+  "found",
+  "flaggedClean",
+  "flaggedCleanSameSpot",
+  "foundBothSides",
+  "traps",
+  "flaggedTraps",
+  "elsewhere",
+]);
+
+/** その側が測れていなければ理由。測れていれば null */
+function sideProblem(side, label) {
+  if (!side) return `${label}：結果がありません`;
+  const failed = side.failures ?? [];
+  if (failed.length > 0) {
+    return `${label}：${textOf(failed[0]?.reason) || "失敗しました"}`;
+  }
+  return null;
+}
+
+function issuesWithFile(results) {
+  return [...acceptedByFile(results)].flatMap(([file, issues]) =>
+    issues.map((issue) => ({ file, issue }))
+  );
+}
+
+/** 仕込みの所か、食い違う相手の所を指しているか（**同じファイルの中だけ**で見る） */
+function pointsAtEither({ file, issue }, targets) {
+  return (targets ?? []).some(
+    (target) => normalizePath(target.file) === file && pointsAt(issue, target)
+  );
+}
+
+/** 割合を「70%」の形に。測れていなければ「—」 */
+function percent(rate) {
+  return rate === null ? "—" : `${Math.round(rate * 100)}%`;
+}
+
+/** 対の答え合わせを、型ごとの表（1型1行）にする */
+export function formatPairLines(scored) {
+  const row = (name, tally) =>
+    `${name}：検出率 ${percent(tally.detectionRate)}（${tally.found}/${tally.measured}）` +
+    `・誤検知率 ${percent(tally.falsePositiveRate)}（${tally.flaggedClean}/${tally.measured}、うち罠 ${tally.flaggedTraps}/${tally.traps}）` +
+    `・差 ${tally.difference === null ? "—" : `${Math.round(tally.difference * 100)}ポイント`}`;
+  const lines = [];
+  for (const type of PAIR_TYPES) {
+    const tally = scored.byType[type];
+    if (!tally) continue;
+    lines.push(
+      tally.unsupported
+        ? `${row(type, tally)}　※未対応（${tally.unsupported}。合計に入れない）`
+        : row(type, tally)
+    );
+  }
+  lines.push(row("合計（対応している型）", scored.total));
+  if (scored.unmeasured.length > 0) {
+    lines.push(`測れなかった対（分母から外した）：${scored.unmeasured.length}件`);
+  }
+  return lines;
+}
+
+/**
+ * 抽出した事実（検算を通ったもの）に、「知識」の照合の鍵（topic）が付いているか。
+ *
+ * 照合が働くには、**knowledge でない台詞**に topic が要る。台詞を knowledge として
+ * 返すと、その台詞自身が「最初に知った所」になって候補にならないので、分けて数える
+ * （`test/unit/core/knowledgeMatchFlow.test.ts`）。
+ *
+ * @param {Array<{ kind: string, modality: string, topic: string | null }>} facts
+ */
+export function topicCountsOf(facts) {
+  const dialogue = facts.filter((fact) => fact.modality === "dialogue");
+  const knowledge = facts.filter((fact) => fact.kind === "knowledge");
+  const withTopic = (list) => list.filter((fact) => Boolean(fact.topic));
+  return {
+    facts: facts.length,
+    dialogue: dialogue.length,
+    dialogueWithTopic: withTopic(dialogue).length,
+    dialogueKnowledgeWithTopic: withTopic(dialogue).filter((fact) => fact.kind === "knowledge").length,
+    knowledge: knowledge.length,
+    knowledgeWithTopic: withTopic(knowledge).length,
+  };
 }
 
 /* ── 誤字脱字（P-09）の答え合わせ ──────────────────────── */
