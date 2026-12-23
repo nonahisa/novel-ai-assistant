@@ -215,7 +215,7 @@ describe("分かれている置き場があるとき", () => {
       calls.push(args);
       return { code: 1, stdout: "", stderr: "not possible to fast-forward" };
     }
-    if (args[0] === "merge" || args[0] === "branch") {
+    if (args.includes("merge") || args[0] === "branch") {
       calls.push(args);
       return { code: 0, stdout: "", stderr: "" };
     }
@@ -242,7 +242,7 @@ describe("分かれている置き場があるとき", () => {
     expect(calls.some((args) => args[0] === "branch")).toBe(true);
     expect(
       calls.some(
-        (args) => args[0] === "merge" && args.includes("--no-commit")
+        (args) => args.includes("merge") && args.includes("--no-commit")
       )
     ).toBe(true);
   });

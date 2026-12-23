@@ -659,7 +659,8 @@ export async function foldDivergence(
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
-    ["merge", "--no-commit", "--no-ff", upstream],
+    // 作者の設定（merge.autoStash）で、合わせている間に保存した文が退避されないようにする（早送りと同じ）
+    ["-c", "merge.autoStash=false", "merge", "--no-commit", "--no-ff", upstream],
     root,
     WORKTREE_WRITE_TIMEOUT_MS
   );

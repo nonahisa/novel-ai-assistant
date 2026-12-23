@@ -214,7 +214,7 @@ describe("記録の前に、GitHub に送れない大きさのファイルを見
     expect(result.reason).toContain(BIG);
     expect(committed()).toBe(false);
     expect(calls.some((args) => args[0] === "branch")).toBe(false);
-    expect(calls.some((args) => args[0] === "merge")).toBe(false);
+    expect(calls.some((args) => args.includes("merge"))).toBe(false);
     expect(vi.mocked(logFailure)).toHaveBeenCalled();
     // まだ git に入っていないファイルは、失敗の窓の［.gitignore に足す］へ渡す
     expect(result.tooLarge?.root).toBe(root);

@@ -128,7 +128,8 @@ describe("分かれた分を合わせる", { timeout: 30_000 }, () => {
 
     const calls: string[] = [];
     const spy: GitCommandRunner = (args, cwd, timeoutMs, options) => {
-      calls.push(args[0]);
+      // 合わせる命令は、頭に設定（`-c merge.autoStash=false`）が付く
+      calls.push(args[0] === "-c" ? args[2] : args[0]);
       return runGit(args, cwd, timeoutMs, options);
     };
 

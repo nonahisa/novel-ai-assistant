@@ -116,6 +116,31 @@ describe.each(PLACE_SHAPES)("取り残された書きかけがある置き場（
     expect(screen.buttons).not.toContain("退避の文を見る");
   });
 
+  test("作者の git の設定で退避が入っていても、合わせる間に保存した別の話を、git に退避させない", async () => {
+    two.here.git("config", "merge.autoStash", "true");
+    two.sendFromThere({ [EPISODE]: episode("もう1台の二行目") });
+    two.here.write(EPISODE, episode("手元の二行目"));
+    const saved = "合わせている間に保存した文。\n";
+    let during = "";
+    const racing: typeof runGit = async (args, ...rest) => {
+      const merging = args.includes("merge") && args.includes("--no-commit");
+      if (merging) two.here.write(OTHER_EPISODE, saved);
+      const result = await runGit(args, ...rest);
+      if (merging) during = two.here.read(OTHER_EPISODE);
+      return result;
+    };
+    screen.picks.push("左の文を残す");
+    await syncAllWorks({
+      registry: { list: () => two.works } as unknown as WorkRegistry,
+      monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
+      run: racing,
+    });
+    // 退避されると、合わせ終わるまで（窓が出ている間ずっと）原稿が前の文に戻って見える
+    expect(during).toBe(saved);
+    expect(two.here.read(OTHER_EPISODE)).toBe(saved);
+    expect(two.here.git("stash", "list")).toBe("");
+  });
+
   /**
    * 退避（スタッシュ）の一覧に、製品の取り込みが作った退避が残っている置き場。1.32.0 までの［保存・同期］は、
    * 戻すときに食い違うと書きかけを退避に残し、残す文を選んだあともそのままにしていた
