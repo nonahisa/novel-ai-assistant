@@ -868,6 +868,15 @@ export type PullFailure =
   | { kind: "diverged" }
   | { kind: "failed"; detail: string };
 
+/** 退避つきの取り込みの失敗 */
+export type AutostashPullFailure =
+  | PullFailure
+  /**
+   * 取り込みは済んだが、退避した書きかけを戻すときに食い違い、本文に競合マーカーが入った。
+   * **記録・送信へ進まないこと**
+   */
+  | { kind: "conflicted" };
+
 /**
  * 取り込む。**必ず作者の操作を起点に呼ぶこと。**
  *
@@ -922,13 +931,22 @@ export async function pullFastForward(
 export async function pullFastForwardAutostash(
   cwd: string,
   run: GitCommandRunner = runGit
-): Promise<{ ok: true } | { ok: false; failure: PullFailure }> {
+): Promise<{ ok: true } | { ok: false; failure: AutostashPullFailure }> {
   const result = await run(
     ["pull", "--ff-only", "--autostash"],
     cwd,
     FETCH_TIMEOUT_MS
   );
-  if (result.code === 0) return { ok: true };
+  if (result.code === 0) {
+    /*
+      **終了コード0は「書きかけも戻せた」ではない。** 戻すときに食い違うと、git は本文に競合マーカーを
+      入れ、退避を残し、それでも0を返す（git 2.51 で確認、2026-12-23）。取り込めたと読んで記録すると、
+      マーカー入りの原稿が GitHub へ送られる。調べられないときも、取り込めたとは言わない
+    */
+    const left = await run(["ls-files", "-u", "-z"], cwd, LOCAL_TIMEOUT_MS);
+    if (left.code !== 0) return { ok: false, failure: { kind: "failed", detail: describeFailure(left) } };
+    return left.stdout === "" ? { ok: true } : { ok: false, failure: { kind: "conflicted" } };
+  }
 
   // 失敗の読み分けは `pullFastForward` と揃える。
   // 早送りできない＝分かれている、が最も多い
@@ -960,6 +978,27 @@ export async function unmergedPaths(
   );
   if (result.code !== 0) return [];
   return [...new Set(result.stdout.split("\0").filter((name) => name !== ""))];
+}
+
+/**
+ * マージ未解決で、**競合マーカーの行が残っている**ファイルがあるか。記録の直前に見る。
+ *
+ * 作者が手で合わせて印を消したファイルは、git ではまだ未解決でも記録してよいので、中身で見る。
+ * 調べられなければ「ある」とみなす（無いと決めつけると、マーカー入りの原稿を記録しうる）。
+ */
+export async function hasLeftoverConflicts(cwd: string, run: GitCommandRunner = runGit): Promise<boolean> {
+  const listed = await run(["diff", "--name-only", "--diff-filter=U", "-z"], cwd, LOCAL_TIMEOUT_MS);
+  if (listed.code !== 0) return true;
+  const paths = [...new Set(listed.stdout.split("\0").filter((name) => name !== ""))];
+  if (paths.length === 0) return false;
+  // `git diff --name-only` の道は置き場の根から。作品が書庫の下にあるときも合うよう `:/` で根から指す。
+  // 文字コードを問わず探す（-a）。終了コードは 0＝ある／1＝無い
+  const found = await run(
+    ["grep", "-a", "-l", "-E", "^(<<<<<<<|>>>>>>>) ", "--", ...paths.map((name) => `:(top,literal)${name}`)],
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  return found.code !== 1;
 }
 
 /**

@@ -27,6 +27,7 @@ import {
 } from "../../../src/features/gitSync";
 import { ACTION_TREE } from "../../../src/views/actionList";
 import { AI_INSTRUCTION_TARGETS } from "../../../src/core/aiInstructions";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -633,6 +634,8 @@ describe("記録の前の早送り", () => {
   } {
     const calls: string[] = [];
     const run: GitCommandRunner = async (args) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       const key = args.join(" ");
       const matched =

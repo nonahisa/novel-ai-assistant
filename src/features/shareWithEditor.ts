@@ -677,7 +677,9 @@ export async function prepareEditingFolder(
     detail:
       pulled.failure.kind === "failed"
         ? pulled.failure.detail
-        : "編集用フォルダーに記録していない変更が残っているため、取り寄せられませんでした",
+        : pulled.failure.kind === "conflicted"
+          ? "編集用フォルダーに残っていた変更が、GitHub の新しい内容と食い違ったため、取り寄せを止めました"
+          : "編集用フォルダーに記録していない変更が残っているため、取り寄せられませんでした",
   };
 }
 

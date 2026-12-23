@@ -7,6 +7,7 @@ import type { SyncPresave } from "../../../src/features/presaveBeforeSync";
 import type { WorkEntry } from "../../../src/models/types";
 import { window } from "../support/vscodeStub";
 import { cancelRunningTask } from "../../../src/views/progress";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 // 作品のフォルダーは在るものとして扱う（作り物の道はディスクに無い）。無いときの決まりは
 // `syncAllWorksMissingWork.test.ts`・`syncLog.test.ts` が見る（2026-11-14）
@@ -54,6 +55,8 @@ let calls: string[][] = [];
  * 記録・取り込み・送信の3つが全部立つので、**順番が見える。**
  */
 const busyRepo: GitCommandRunner = async (args) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   calls.push(args);
   const joined = args.join(" ");
   if (args[0] === "--version") {
@@ -206,6 +209,8 @@ describe("作品をすべて同期", () => {
 describe("分かれている置き場があるとき", () => {
   /** 記録も送信もできるが、`pull` だけ早送りできない置き場 */
   const divergedRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "pull") {
       calls.push(args);
       return { code: 1, stdout: "", stderr: "not possible to fast-forward" };
@@ -278,6 +283,8 @@ describe("分かれている置き場があるとき", () => {
 describe("記録の前の早送り", () => {
   /** 2件遅れているが、こちらは先へ進んでいない置き場 */
   const behindOnlyRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "rev-list") {
       calls.push(args);
       return { code: 0, stdout: "2\t0", stderr: "" };
@@ -337,6 +344,8 @@ describe("早送りで書きかけと食い違ったとき", () => {
   let conflictedInA = false;
 
   const twoLibraries: GitCommandRunner = async (args, cwd) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const inA = cwd.includes("書庫A");
     const root = inA ? "C:/書庫A" : "C:/書庫B";
     const joined = args.join(" ");
@@ -467,6 +476,8 @@ describe("編集者モードの保存・同期", () => {
 
   /** 作者が2件先へ進んでいて、手元には提案（台帳）の書きかけがある写し */
   const editorCopy: GitCommandRunner = async (args) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     calls.push(args);
     const joined = args.join(" ");
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -512,6 +523,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("取りに行けなければ、受け取れなかったことを理由の行に出す（「同期は取れています」で済ませない）", async () => {
     const offline: GitCommandRunner = async (args) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args);
       const joined = args.join(" ");
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -546,6 +559,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("置き場に届かないと分かったら、専用の知らせだけを出す。見分けは取りに行けなかった作品だけ", async () => {
     const unreachable: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "fetch") {
         calls.push(args);
         return { code: 128, stdout: "", stderr: "remote: Repository not found." };
@@ -577,6 +592,8 @@ describe("編集者モードの保存・同期", () => {
 
   test("見分けて分からなかったときは、今までの「受け取れませんでした」のまま", async () => {
     const offline: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "fetch") return { code: 128, stdout: "", stderr: "fatal: unable to access" };
       if (args[0] === "rev-list") return { code: 0, stdout: "0\t0", stderr: "" };
       return editorCopy(args, cwd, timeoutMs, options);
@@ -601,6 +618,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("作者の側と分かれていれば、受け取らずに済んだ知らせへ［校閲終了・返却］を付け、押すとその作品で開く", async () => {
     const divergedCopy: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "rev-list") {
         calls.push(args);
         return { code: 0, stdout: "1\t1", stderr: "" };
@@ -733,6 +752,8 @@ describe("記録の前の保存", () => {
   test("ディスクに変更が無くても、未保存があれば記録まで進む", async () => {
     /** 作業ツリーはきれいで、遅れも先行も無い置き場 */
     const cleanRepo: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args.join(" ") === "status --porcelain --untracked-files=all") {
         calls.push(args);
         return { code: 0, stdout: "", stderr: "" };
@@ -762,6 +783,8 @@ describe("記録の前の保存", () => {
     const twoRegistry = { list: () => libraries } as unknown as WorkRegistry;
     /** busyRepo と同じ答えで、どちらの置き場への呼び出しかを印にして残す */
     const twoLibraries: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       const tag = cwd.includes("書庫A") ? "A" : "B";
       if (args.join(" ") === "rev-parse --show-toplevel") {
         calls.push([tag, ...args]);
@@ -809,6 +832,8 @@ describe("記録の前の保存", () => {
 describe("送信が届かなかったとき", () => {
   /** 取りに行くのも送るのも通らない（回線が無い）。記録するものは「いじめられっ子」に2件 */
   const offlineRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "fetch" || args[0] === "push") {
       calls.push(args);
       return { code: 128, stdout: "", stderr: "fatal: unable to access 'https://github.com/'" };
@@ -875,6 +900,8 @@ describe("同期の途中で中止する", () => {
     ] as WorkEntry[];
     const twoRegistry = { list: () => libraries } as unknown as WorkRegistry;
     const twoLibraries: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       const tag = cwd.includes("書庫A") ? "A" : "B";
       if (args.join(" ") === "rev-parse --show-toplevel") {
         calls.push([tag, ...args]);

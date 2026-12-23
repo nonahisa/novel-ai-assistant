@@ -6,6 +6,7 @@ import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import { setFallbackLogRoot, settleLogWrites, useLogFile } from "../../../src/core/logger";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * 登録済みの作品のフォルダーが無い置き場は、「すべて同期」で記録も取り込みも送信もしない
@@ -102,6 +103,8 @@ const libraryRepo = busy(
 const singleRepo = busy(single, " M 本文/001.txt\u0000");
 
 const run: GitCommandRunner = async (args, cwd) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   calls.push({ args, cwd });
   // 無いフォルダーでは git が起動できない（本物の `runGit` は失敗の形で返す）
   if (!folders.has(norm(cwd))) {

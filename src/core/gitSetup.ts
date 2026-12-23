@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { parseStatusPorcelainPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import { hasLeftoverConflicts, parseStatusPorcelainPaths, type GitCommandResult, type GitCommandRunner } from "./git";
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
@@ -188,6 +188,11 @@ export async function commitAll(
   message: string,
   run: GitCommandRunner
 ): Promise<GitSetupResult> {
+  // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
+  // どの道から来ても、競合マーカーの残った原稿は記録しない
+  if (await hasLeftoverConflicts(cwd, run)) {
+    return { ok: false, detail: "2台の直しが食い違ったままのファイルがあるので、記録していません。残す文を選んでから、もう一度お試しください。" };
+  }
   const added = await run(["add", "-A"], cwd, LOCAL_TIMEOUT_MS);
   if (added.code !== 0) return failure(added);
 

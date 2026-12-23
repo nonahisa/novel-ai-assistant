@@ -203,6 +203,7 @@ export async function pullBeforeRecording(
 
   const result = await pullFastForwardAutostash(root, run);
   if (result.ok) return { kind: "pulled", behind: status.behind };
+  if (result.failure.kind === "conflicted") return { kind: "conflicted" };
 
   // **退避した書きかけを戻すときに食い違うと、本文に競合マーカーが残る。**
   // そのまま従来の道（記録 → 取り込み）へ落とすと、`git add -A` が

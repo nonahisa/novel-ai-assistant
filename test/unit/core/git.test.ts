@@ -28,6 +28,7 @@ import {
   describeSyncTooltip,
   isWarning,
 } from "../../../src/features/gitSync";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /** 応答を並べておくだけの偽git。引数の並びで返す値を決める */
 function fakeGit(
@@ -361,6 +362,8 @@ describe("同期状態の判定", () => {
       "rev-list --left-right --count": { stdout: "0\t3\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       return inner(args, cwd, timeout);
     };
@@ -379,6 +382,8 @@ describe("同期状態の判定", () => {
       "status --porcelain": { stdout: " M 本文/第1話.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       return inner(args, cwd, timeout);
     };
@@ -468,6 +473,8 @@ describe("取り込みの安全確認", () => {
       "status --porcelain": { stdout: " M 本文/019.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
@@ -495,6 +502,8 @@ describe("取り込みの安全確認", () => {
     const executed: string[] = [];
     const base = fakeGit(TRACKED_BASE);
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
@@ -514,6 +523,8 @@ describe("取り込みの安全確認", () => {
       "status --porcelain": { stdout: " M 本文/019.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
