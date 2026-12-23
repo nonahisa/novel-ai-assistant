@@ -31,6 +31,7 @@ import { CHOOSE_TEXT_TO_KEEP } from "../core/gitSyncMenuText";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { keysForHost } from "../core/keyLabels";
 import { findMissingWorksAt, noticeMissingWorksForEditor } from "./missingWorksNotice";
+import { indexLockedText } from "../core/gitFailureReason";
 
 /**
  * 校閲を終えて、作者へ返す（編集者モード専用。作者の裁定、2026-10-28）。
@@ -282,7 +283,9 @@ async function commitLedger(
     work.folderPath,
     15_000
   );
-  if (staged.code !== 0) return `記録の準備に失敗しました: ${staged.stderr.trim()}`;
+  if (staged.code !== 0) {
+    return `記録の準備に失敗しました: ${indexLockedText(staged.stderr) ?? staged.stderr.trim()}`;
+  }
 
   // 記録するものがあるときだけ記録する（`.aiwriter` に変わりが無いこともある）
   const quiet = await run(
@@ -299,7 +302,8 @@ async function commitLedger(
       15_000
     );
     if (committed.code !== 0) {
-      return `記録に失敗しました: ${(committed.stderr || committed.stdout).trim()}`;
+      const text = committed.stderr || committed.stdout;
+      return `記録に失敗しました: ${indexLockedText(text) ?? text.trim()}`;
     }
   }
   return undefined;

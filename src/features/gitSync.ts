@@ -73,7 +73,7 @@ import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
-import { noReasonText } from "../core/gitFailureReason";
+import { indexLockedText, noReasonText } from "../core/gitFailureReason";
 import {
   IGNORE_LARGE_FILES_LABEL,
   ignoreLargeFiles,
@@ -1792,7 +1792,7 @@ ${reason}` : ""}`,
         vscode.window.showErrorMessage(
           committed.stopped && committed.detail
             ? `「${work.title}」：${committed.detail}`
-            : `「${work.title}」の変更を記録できませんでした。`,
+            : `「${work.title}」の変更を記録できませんでした。${indexLockedText(committed.detail) ?? ""}`,
           "ログを表示",
           "閉じる"
         ),

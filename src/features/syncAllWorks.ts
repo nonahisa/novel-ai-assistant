@@ -75,7 +75,7 @@ import {
   findLargeFilesToRecord,
   findLargeFilesToSend,
 } from "../core/gitLargeFiles";
-import { noReasonText } from "../core/gitFailureReason";
+import { indexLockedText, noReasonText } from "../core/gitFailureReason";
 import { IGNORE_LARGE_FILES_LABEL, ignoreLargeFiles } from "./largeFilesIgnore";
 
 /**
@@ -929,10 +929,11 @@ async function runPlan(
             `／作者が選んだ ${folded.summary.manuscripts}件）`
         );
       } else {
-        outcome.error = describePullFailure(result.failure.kind);
+        const detail = result.failure.kind === "failed" ? result.failure.detail : undefined;
+        outcome.error = indexLockedText(detail) ?? describePullFailure(result.failure.kind);
         logFailure("すべて同期：取り込みに失敗", {
           置き場: name,
-          詳細: outcome.error,
+          詳細: detail ?? outcome.error,
         });
         return outcome;
       }

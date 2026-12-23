@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { readSyncStatus, runGit, type GitCommandRunner } from "../core/git";
 import { commitAll } from "../core/gitSetup";
 import { parkStrandedDraft } from "./strandedDraftNotice";
+import { indexLockedText } from "../core/gitFailureReason";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import {
   HISTORY_LIMIT,
@@ -167,7 +168,7 @@ export async function restoreFromHistory(
         vscode.window.showErrorMessage(
           "いまの原稿を履歴へ残せなかったため、復元を中止しました。" +
             "原稿には手を触れていません。" +
-            (saved.stopped && saved.detail ? `\n${saved.detail}` : ""),
+            (saved.stopped && saved.detail ? `\n${saved.detail}` : (indexLockedText(saved.detail) ?? "")),
           "ログを表示",
           "閉じる"
         ),
@@ -194,7 +195,7 @@ export async function restoreFromHistory(
       詳細: restored.detail ?? "",
     });
     vscode.window.showErrorMessage(
-      `復元できませんでした: ${restored.detail ?? "理由は不明です"}`
+      `復元できませんでした: ${indexLockedText(restored.detail) ?? restored.detail ?? "理由は不明です"}`
     );
     return;
   }

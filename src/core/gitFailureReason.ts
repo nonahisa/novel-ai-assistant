@@ -30,11 +30,29 @@ function isErrorLine(line: string): boolean {
 }
 
 /**
+ * git の作業中の印（`index.lock`）が残っていて断られたときの、作者に見せる文。その断りでなければ undefined。
+ *
+ * git の文（「fatal: Unable to create '…/index.lock': File exists.」）では、作者には何が起きたか分からない。
+ * 文の形は `LC_ALL=C` で決まっている（`isIndexLockContention` と同じ見分け）。ここへ来るのは、待ってやり直しても
+ * 解けなかったとき。**印を消してよいかは分からない**（別の git が本当に動いていることがある）ので、消させない
+ */
+export function indexLockedText(text: string | undefined): string | undefined {
+  if (!text || !/index\.lock['"]?: File exists/.test(text)) return undefined;
+  return (
+    "別の git がこの置き場を使っている途中か、前の操作が途中で止まったままになっているため、進めませんでした。" +
+    "書いた文は消えていません。少し待ってから、もう一度お試しください。" +
+    "何度試しても同じなら、この文を Discord の #不具合報告 か GitHub の Issue で知らせてください。"
+  );
+}
+
+/**
  * 画面に出す理由の行。warning と hint だけで理由の行が無ければ undefined
  * （呼び出し側が終了コードと「ログにあります」を出す。空の理由は出さない）。
  */
 export function pickGitFailureReason(text: string | undefined): string | undefined {
   if (!text) return undefined;
+  const locked = indexLockedText(text);
+  if (locked) return locked;
   const lines = text
     .split(/\r\n|\n|\r/)
     .map((line) => line.trim())

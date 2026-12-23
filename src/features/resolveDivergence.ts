@@ -19,6 +19,7 @@ import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
+import { indexLockedText } from "../core/gitFailureReason";
 import {
   describeTooLargeToRecord,
   findLargeFilesToRecord,
@@ -625,7 +626,7 @@ export async function foldDivergence(
         reason:
           committed.stopped && committed.detail
             ? committed.detail
-            : `記録できませんでした: ${committed.detail ?? ""}`,
+            : `記録できませんでした: ${indexLockedText(committed.detail) ?? committed.detail ?? ""}`,
       };
     }
   }
@@ -703,8 +704,9 @@ export async function foldDivergence(
     return await abort(
       root,
       run,
-      "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
-        "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
+      indexLockedText(merged.stderr) ??
+        "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
+          "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
   }
 

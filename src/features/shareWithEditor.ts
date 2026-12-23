@@ -80,6 +80,7 @@ import {
 import { defaultParentForNewFolder, pickNewFolderParent } from "./pickFolder";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLargeFiles";
+import { indexLockedText } from "../core/gitFailureReason";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import { commitAllAsking } from "./massDeletionAsk";
@@ -784,7 +785,9 @@ export async function reconcileDiverged(
   if (reset.code !== 0) {
     return {
       ok: false,
-      detail: `相手の最新に合わせられませんでした: ${(reset.stderr || reset.stdout).trim()}`,
+      detail: `相手の最新に合わせられませんでした: ${
+        indexLockedText(reset.stderr) ?? (reset.stderr || reset.stdout).trim()
+      }`,
     };
   }
   for (const [relative, text] of merged) {
@@ -1745,7 +1748,7 @@ export async function setUpAndPush(
   if (!committed.ok) {
     return {
       ok: false,
-      detail: committed.detail ?? "記録できませんでした",
+      detail: indexLockedText(committed.detail) ?? committed.detail ?? "記録できませんでした",
       ...(committed.stopped ? { stopped: true } : {}),
     };
   }

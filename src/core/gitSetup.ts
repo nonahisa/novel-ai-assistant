@@ -8,6 +8,7 @@ import { findMassDeletion, findUnreadableFolders, findUnreadablePaths, type Entr
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 import { describeUndecidedText } from "./conflictFile";
+import { indexLockedText } from "./gitFailureReason";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -796,6 +797,9 @@ export function describeNetworkFailure(
   detail: string | undefined
 ): string | undefined {
   if (!detail) return undefined;
+  // 言い換える所はどこもここを通るので、つながらない失敗ではないが一緒に見る
+  const locked = indexLockedText(detail);
+  if (locked) return locked;
   const text = detail.toLowerCase();
 
   const offline = [
