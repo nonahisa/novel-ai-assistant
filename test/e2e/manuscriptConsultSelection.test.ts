@@ -93,8 +93,8 @@ test("本文の字を選んで右クリック「AIに相談（選んだ所）」
         async () => {
           side = await sideChatFrame(page);
           what = side ? await side.evaluate(() => document.getElementById("context-what")?.textContent ?? "").catch(() => "") : "";
-          // 話の題が読めれば「第1話 の本文」、読めなければ「001_はじまり.txt（本文）」（`core/chatContext.ts`）
-          return what === "第1話 の本文" || what.includes(EPISODE);
+          // 話の題が読めれば「作品名・第1話 の本文」、読めなければ「作品名・001_はじまり.txt（本文）」（`core/chatContext.ts`）
+          return what.endsWith("第1話 の本文") || what.includes(EPISODE);
         },
         "横の相談パネルが開き、相談の対象にその話が出る",
         30_000
