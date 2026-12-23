@@ -3,6 +3,7 @@ import {
   buildExcerpt,
   classifyChatContext,
   describeChatContext,
+  describeChatTarget,
 } from "../../../src/core/chatContext";
 import { parseWorkChatAnswer } from "../../../src/prompts/workChat";
 
@@ -54,6 +55,19 @@ describe("画面の説明", () => {
     expect(describeChatContext("manuscript", "序章.txt", null)).toBe(
       "序章.txt（本文）"
     );
+  });
+});
+
+describe("画面の「相談の対象」", () => {
+  // 話を開くと「第1話 の本文」だけになり、別の作品のまま気づけなかった（2026-12-23）
+  test("話や資料を開いているときは、どの作品のものかも出す", () => {
+    expect(describeChatTarget("manuscript", "春の庭", "第7話 の本文")).toBe("春の庭・第7話 の本文");
+    expect(describeChatTarget("plot", "春の庭", "プロット")).toBe("春の庭・プロット");
+    expect(describeChatTarget("settingsDoc", "春の庭", "設定資料（人物.md）")).toBe("春の庭・設定資料（人物.md）");
+  });
+
+  test("作品全体のときは、作品の名前を二重に出さない", () => {
+    expect(describeChatTarget("workOnly", "春の庭", describeChatContext("workOnly", "春の庭"))).toBe("春の庭（作品全体）");
   });
 });
 

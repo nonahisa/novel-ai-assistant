@@ -106,6 +106,23 @@ describe("作品の番号を足す（ensureWorkUid）", () => {
     expect(/(?:^|[^\r])\n/.test(text)).toBe(false);
   });
 
+  test("作成日時の欄が無い設定ファイルには足さない（乱数になり、2台で番号が割れる）", async () => {
+    const original = JSON.stringify({ schemaVersion: "0.1", workTitle: "題だけ" });
+    await placeConfig(original);
+    for (const result of [
+      await ensureWorkUid(work, { allowAdd: true }),
+      (await ensureAllWorkUids([work], { allowAdd: true })).get(work.id),
+    ]) {
+      expect(result).toMatchObject({ kind: "stopped", reason: expect.stringContaining("作成日時") });
+    }
+    expect(await fsp.readFile(configPath(), "utf8")).toBe(original);
+
+    // 作者が設定を保存して作成日時が入れば、足せる
+    const config = await readWorkConfig(work);
+    await writeWorkConfig(work, { ...config!, workTitle: "新しい題" });
+    expect(await ensureWorkUid(work, { allowAdd: true })).toMatchObject({ kind: "ready", added: true });
+  });
+
   test("既にある番号は変えない", async () => {
     const original = JSON.stringify({ ...baseConfig, workUid: UID_A }, null, 2);
     await placeConfig(original);

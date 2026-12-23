@@ -152,8 +152,9 @@ describe("選び方", () => {
 
     await run(["typos", "contradictions"]);
 
+    // 先頭の「前回と同じ組で実行」の行（proofreadingSuiteSameAsLast.test.ts）は除いて見る
     const picked = offered
-      .filter((item) => item.picked)
+      .filter((item) => item.picked && item.id !== "same")
       .map((item) => item.id);
     expect(picked).toEqual(["typos", "contradictions"]);
   });

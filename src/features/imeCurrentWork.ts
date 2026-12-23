@@ -210,6 +210,18 @@ export async function ensureWorkUid(
     return { kind: "stopped", reason: `作品設定の形が違います（${errorText(error)}）` };
   }
 
+  /*
+    作成日時の欄が無い設定ファイルには足さない（モバイル版が番号と題だけで作ったもの。
+    2026-12-23）。番号は作成日時から作るので、無いと乱数になり、2台が別々の番号を書く。
+    作者が設定を保存すると5欄がそろい、次のきっかけで足せる
+  */
+  if ((raw as Record<string, unknown>).createdAt === undefined) {
+    return {
+      kind: "stopped",
+      reason: "作品設定に作成日時（createdAt）が無いので、番号を足しません（次に設定を保存すると入ります）",
+    };
+  }
+
   // 番号を決める道は1つ（`planWorkUids`）。ほかの作品との重なりまで見るときは
   // `ensureAllWorkUids` が決めた番号を `newUid` で渡す
   const workUid = (

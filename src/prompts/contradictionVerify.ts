@@ -130,6 +130,18 @@ export const CONTRADICTION_VERIFY_IDENTITY_VERSION = "1.0";
 // （docs/measurements/2026-10-26-death-verify.md）。ほかの文面は変えていない
 export const CONTRADICTION_VERIFY_DEATH_VERSION = "1.1";
 
+// knowledge 1.0（2026-12-23）：**知識の照合（事実の照合の `findKnowledgeViolations`）から
+// 来た指摘にだけ**、出どころの欄を置く。本命の文面では、「知ったと書かれた所より前に口に
+// している」という食い違いの中身も、誰の台詞かも、口にした所の前後も渡っていなかった。
+// 26b は当たっていた候補を「認識したのが第2話であれば矛盾しない」と、本文に無い事情を
+// 補って取り下げた（docs/measurements/2026-12-23-contradiction-pairs.md の chishiki-04）。
+// 問いを「この人物は、口にした時点でそれを知り得たか」に決め、取り下げてよい理由（本文に
+// 書いてある手だて・当て推量・別の事柄・確信に変わっただけ）と、いけない理由（書かれて
+// いない手だてを想像した）を分ける。「迷ったら却下」は残す。
+// **ほかの文面は1文字も変えていない**ので、知識の候補の控えの鍵だけにこの版と
+// `knowledge` の印を付ける（`factVerifyPromptVersion`）
+export const CONTRADICTION_VERIFY_KNOWLEDGE_VERSION = "1.0";
+
 /**
  * 送るときの温度。指摘が本当に矛盾かを確かめるだけなので揺らさない。
  *
@@ -196,7 +208,13 @@ export const VERIFY_SPEECH_NOTE = [
 ].join("");
 
 /** 指摘がどの突き合わせから来たか（文面の種類）。省けば本命（settled） */
-export type VerifySource = "settled" | "future" | "travel" | "identity" | "death";
+export type VerifySource =
+  | "settled"
+  | "future"
+  | "travel"
+  | "identity"
+  | "death"
+  | "knowledge";
 
 export interface ContradictionVerifyInput {
   /** その話の見出し */
@@ -239,6 +257,8 @@ export interface ContradictionVerifyInput {
    * **どれもコードが組んだもの**（AI の文ではない）
    */
   death?: DeathVerifyMaterial;
+  /** 知識の照合から来た指摘の材料（knowledge 1.0）。`source: "knowledge"` のときだけ使う */
+  knowledge?: KnowledgeVerifyMaterial;
   /**
    * 体と心の照合から来た指摘の材料（identity 1.0）。`source: "identity"` のときだけ使う。
    * **どれもコードが組んだもの**（AI の文ではない）
@@ -386,6 +406,13 @@ export function verifyRejectReasonsFor(input: {
   // **体と心の照合でも並べない**（identity 1.0）。両側とも本文の場面の読みと作者の記録で、
   // 明かされる・明かされないの話ではない
   // **死亡後の登場でも並べない**（death 1.0）。死亡もあとの登場も本文に書かれている
+  // **知識の照合では「設定が古い」も並べない**（knowledge 1.0）。両側とも本文で、設定資料の
+  // 話ではない。「まだ明かされていない」は、知る前に口にしたという前提そのものである
+  if (input.source === "knowledge") {
+    return VERIFY_REJECT_REASONS.filter(
+      (reason) => reason !== "まだ明かされていない" && reason !== "設定が古い"
+    );
+  }
   if (
     input.source === "future" ||
     input.source === "travel" ||
@@ -648,6 +675,82 @@ function deathSourceBlock(material: DeathVerifyMaterial | undefined): string {
   return lines.join("");
 }
 
+/** 知識の照合から来た指摘の材料（knowledge 1.0）。本文の抜き書きのほかは、コードが組んだ文 */
+export interface KnowledgeVerifyMaterial {
+  /** 口にした人物の名前 */
+  speaker: string;
+  /** コードの読み（候補の `reason`。「第1話 3行目で〇〇が『…』に触れているが、知ったのは…」） */
+  reading: string;
+  /**
+   * 口にした箇所の前後（行番号付き）。**知る手だて・当て推量の断りは、知った所ではなく
+   * 口にした所の近くに書かれる**ので、無いと取り下げてよいかを確かめられない。読めなければ空
+   */
+  spokenContext: string;
+}
+
+/**
+ * 知識の照合から来た指摘の、出どころの説明（knowledge 1.0）。
+ * **却下の理由の語を含めない**——指示の言葉はそのまま答えに返ってくる
+ * （CLAUDE.md「繰り返し起きた失敗」3番）
+ */
+export const VERIFY_KNOWLEDGE_SOURCE_NOTE =
+  "この指摘は、ある人物が知ったと書かれている箇所より前に、同じ人物がその事柄を台詞で口にしていることを、コードが本文から突き合わせて挙げたものです。";
+
+/**
+ * 知識の照合の「残せ」と言っている文（knowledge 1.0）。却下の説明にこれを丸ごと写してきたら、
+ * 却下として受け取らない（`parseVerifyOutcome`）
+ */
+export const VERIFY_KNOWLEDGE_KEEP_SENTENCES: readonly string[] = [
+  "知ったと書かれているのがあとの箇所であること自体は、この指摘の前提であって、両立の理由になりません。",
+  "本文に書かれていない手だて（どこかで聞いたのかもしれない、前から知っていたのかもしれない）を想像して補わないでください。",
+];
+
+/** 知識の照合で問うことの説明（knowledge 1.0） */
+const VERIFY_KNOWLEDGE_QUESTION =
+  "問うのは、この人物が、口にした時点でその事柄を知り得たかです。" +
+  VERIFY_KNOWLEDGE_KEEP_SENTENCES[0] +
+  "知る手だてや、知らずに言ったことが、本文に書かれていれば両立します。" +
+  VERIFY_KNOWLEDGE_KEEP_SENTENCES[1];
+
+/**
+ * 知識の照合の「発言者の誤り」の説明（knowledge 1.0）。本命の説明（「その人物が知らない・
+ * 思い違いをしている可能性がある場合」）は、知る前の台詞の全部に当てはまってしまう
+ */
+const KNOWLEDGE_SPEAKER_TEXT = `**発言者の誤り** … 知らずに言ったことが本文に書かれている場合だけ
+   （かまをかけた、推し量った、当てずっぽう、冗談、占いや予感など）。
+   そう書かれていないなら、これに当たりません。`;
+
+/** 知識の照合の「作中の変化」の説明（knowledge 1.0）。先に知っていたことが書かれている場合に使わせる */
+const KNOWLEDGE_CHANGE_TEXT = `**作中の変化** … 口にするより前に知る手だてがあったと本文に書かれている場合だけ
+   （立ち聞きした、手紙を見た、人から聞いていたなど）。
+   あとの箇所で知ったことだけでは、これに当たりません。`;
+
+/** 知識の照合の「そもそも食い違っていない」の説明（knowledge 1.0）。口調の但し書きは要らない */
+const KNOWLEDGE_NO_CONFLICT_TEXT = `**そもそも食い違っていない** … 次のどちらかの場合だけ。
+   口にした事柄と、あとで知った事柄が別のものである。
+   知ったと書かれた箇所が、前からの考えが確信に変わったこと、または改めて正式に聞いたことを書いている。`;
+
+/** 知識の照合の【採用すべき場合】に足す1文（knowledge 1.0） */
+const KNOWLEDGE_ADOPT_LINE =
+  "\n知識の指摘では、知ったと書かれた箇所より前に同じ事柄を口にしていて、知る手だても当て推量であることも本文に書かれていない場合も矛盾です。";
+
+/** 知識の照合の、出どころと材料の欄（knowledge 1.0） */
+function knowledgeSourceBlock(material: KnowledgeVerifyMaterial | undefined): string {
+  const lines = [
+    `\n【指摘の出どころ】\n${VERIFY_KNOWLEDGE_SOURCE_NOTE}\n${VERIFY_KNOWLEDGE_QUESTION}\n`,
+  ];
+  if (material?.speaker.trim()) {
+    lines.push(`\n【口にした人物】\n${material.speaker.trim()}\n`);
+  }
+  if (material?.reading.trim()) {
+    lines.push(`\n【コードの読み】\n${material.reading.trim()}\n`);
+  }
+  if (material?.spokenContext.trim()) {
+    lines.push(`\n【口にした箇所の前後】\n${material.spokenContext.trim()}\n`);
+  }
+  return lines.join("");
+}
+
 export function buildContradictionVerifyPrompt(
   input: ContradictionVerifyInput
 ): string {
@@ -656,6 +759,7 @@ export function buildContradictionVerifyPrompt(
   const travel = input.source === "travel";
   const identity = input.source === "identity";
   const death = input.source === "death";
+  const knowledge = input.source === "knowledge";
   const knownAt =
     input.settingKnownAt ||
     (future ? VERIFY_KNOWN_AT_NONE_FUTURE : small ? VERIFY_KNOWN_AT_NONE_SMALL : "（不明）");
@@ -668,6 +772,9 @@ export function buildContradictionVerifyPrompt(
     if (identity && reason === "そもそも食い違っていない") return IDENTITY_NO_CONFLICT_TEXT;
     if (death && reason === "作中の変化") return DEATH_CHANGE_TEXT;
     if (death && reason === "そもそも食い違っていない") return DEATH_NO_CONFLICT_TEXT;
+    if (knowledge && reason === "発言者の誤り") return KNOWLEDGE_SPEAKER_TEXT;
+    if (knowledge && reason === "作中の変化") return KNOWLEDGE_CHANGE_TEXT;
+    if (knowledge && reason === "そもそも食い違っていない") return KNOWLEDGE_NO_CONFLICT_TEXT;
     return REJECT_REASON_TEXTS[reason];
   };
   const reasonItems = reasons
@@ -682,14 +789,18 @@ export function buildContradictionVerifyPrompt(
         ? identitySourceBlock(input.identity)
         : death
           ? deathSourceBlock(input.death)
-          : "";
+          : knowledge
+            ? knowledgeSourceBlock(input.knowledge)
+            : "";
   const adoptExtra = travel
     ? TRAVEL_ADOPT_LINE
     : identity
       ? IDENTITY_ADOPT_LINE
       : death
         ? DEATH_ADOPT_LINE
-        : "";
+        : knowledge
+          ? KNOWLEDGE_ADOPT_LINE
+          : "";
   return `次の指摘が、本当に矛盾かどうかを判断してください。
 
 【対象の話】${input.chapterLabel}

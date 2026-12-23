@@ -65,6 +65,7 @@ import {
   buildPostingEnvelope,
   newPostRef,
   supportsPasteHelper,
+  supportsPasteHelperRevision,
 } from "../core/postingEnvelope";
 import { noteEnvelopeParts } from "./noteEnvelopeParts";
 import { noteCoverForEnvelope } from "./noteCoverHost";
@@ -78,6 +79,8 @@ import {
   rememberIssuedPostRef,
   type StoredPostingUpdate,
 } from "./postingKitSession";
+// ヘルパー用にコピーすると覚えたサイト（6.68.3）
+import { prefersPasteHelper, setPasteHelperPreference } from "./postingHelperPreference";
 import { settlePendingForWork } from "./postedPendingSettle";
 // 同じ数字を2度打たせない——投稿ページのURLから作品IDと作品ページを導く
 import {
@@ -527,8 +530,7 @@ async function walkSite(input: {
    */
   titleChanged?: boolean;
   /**
-   * 封筒へ入れる貼り込みの札（6.68.8）。封筒をコピーしたら `onCopied` を呼ぶ（題の欄へ入れた字を渡す）。
-   * 出し直しでは封筒を出さないので渡さない
+   * 封筒へ入れる貼り込みの札（6.68.8）。封筒をコピーしたら `onCopied` を呼ぶ（題の欄へ入れた字を渡す）
    */
   postRef?: PostRefSlot;
   /**
@@ -554,7 +556,138 @@ async function walkSite(input: {
     memoMarkers: input.memoMarkers,
   });
   const body = converted.text;
-  await vscode.env.clipboard.writeText(body);
+
+  // ヘルパーが受ける画面だけが対象。出し直し（話の編集画面）は受けるサイトが少ない
+  const helperAllowed = revise
+    ? supportsPasteHelperRevision(input.site)
+    : supportsPasteHelper(input.site);
+  const isNote = input.site === "note";
+  const helperName = "統合小説執筆環境ヘルパー（ブラウザ拡張）";
+
+  /*
+    **ヘルパーへ渡す形（封筒）をクリップボードへ入れる**（設計書6.79.3）。手で選んだときと、
+    覚えたサイトで画面を開く前とで、同じ道を通す。
+    @returns 画面に言う頭の一文。封筒を作れなければ undefined（理由は知らせと記録に出す）
+  */
+  const copyEnvelope = async (): Promise<string | undefined> => {
+    try {
+      return await writeEnvelope();
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : String(error);
+      logFailure("ヘルパーへ渡す形のコピー", { サイト: input.site, 話: input.label, 内容: detail });
+      void vscode.window.showWarningMessage(
+        `ヘルパーへ渡す形ではコピーできませんでした: ${detail}`
+      );
+      return undefined;
+    }
+  };
+  const writeEnvelope = async (): Promise<string> => {
+    /*
+      **渡すのは、いま作ったものと同じ変換済みの本文**（6.79.3）。
+      封筒に包むだけで、サイトごとの変換は上の `convertForPosting` が
+      通っている——ここで作り直すと、傍点の扱いが2か所に散る。
+
+      **題名の欄にはサブタイトルを入れる。** 「サブタイトルをコピー」で
+      案内しているのと同じ値で揃える（読み取れなければ話の見出し）。
+
+      作品IDは**入っていれば**添える（6.68.5）。貼り込み係が投稿画面の
+      URLと突き合わせて、別の作品の画面への貼り込みを止める（6.79.6 の貼り込み先の照合）。
+
+      章の題も**入っていれば**添える（作者の頼み 2026-11-01）。アルファポリスの
+      章を選ぶ欄をヘルパーが埋める。ほかのサイトのヘルパーは読まずに済ます。
+    */
+    const chapter = await input.chapterOf();
+    /*
+      note の記事で本文が `# 題名` で始まるときは、その字を題の欄へ（1.18.0）。字のコピーも
+      書式つきの本文もその行を本文から外すので（6.84）、ここで拾わないと題の字がどこにも入らない
+    */
+    const noteTitle = isNote ? converted.note?.title : undefined;
+    /*
+      決まりは扉絵の題字と同じ1か所（core/noteCover.ts の pickNoteArticleTitle）。
+      **出し直しで題が読めない話は、題を空にする**——見出し（「第3話」）を入れると、サイトに保存済みの
+      題を置き換えてしまう。ヘルパーは空の題の欄には触らない
+    */
+    const title = revise
+      ? (input.subtitle ?? "")
+      : pickNoteArticleTitle(noteTitle, input.subtitle, input.label);
+    /*
+      **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
+      画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
+      **作品IDは載せない**——ヘルパーの note の表には作品IDの取り出し方が無く、載せると
+      「ご自分で確かめてください」の一言が毎回出る（note には作品の考えが無い）
+    */
+    const noteParts = isNote
+      ? await noteEnvelopeParts({
+          body: input.body,
+          memoMarkers: input.memoMarkers,
+          episodePath: input.episodePath,
+          workFolder: input.workFolder,
+          onReadError: (location, error) =>
+            logLine(`note の封筒：画像を読めませんでした（${location}）：${String(error)}`),
+        })
+      : undefined;
+    /*
+      **note には、その話の扉絵があれば載せる**（設計書6.122。ヘルパー 1.3.0）。
+      大きすぎる・形が読めないときは載せずに理由を知らせる（本文の貼り込みは止めない）
+    */
+    const noteCover = isNote
+      ? await noteCoverForEnvelope({
+          workFolder: input.workFolder,
+          episodePath: input.episodePath,
+          work: input.work,
+          images: noteParts?.images ?? [],
+          onReadError: (location, error) =>
+            logLine(`note の封筒：扉絵を読めませんでした（${location}）：${String(error)}`),
+        })
+      : undefined;
+    await vscode.env.clipboard.writeText(
+      buildPostingEnvelope({
+        site: input.site,
+        workId: isNote ? undefined : siteProfile(input.ledger, input.site)?.workId,
+        title,
+        chapter,
+        body,
+        // 札（6.68.8）。ヘルパーが投稿のあとに送り返し、こちらはそれで話を決める
+        postRef: input.postRef?.value,
+        html: noteParts?.html,
+        images: noteParts?.images,
+        cover: noteCover?.cover,
+      })
+    );
+    input.postRef?.onCopied(title);
+    const imageCount = noteParts?.images.length ?? 0;
+    /*
+      **載せなかった画像があれば、それを先に言う**（届いていないことを先に。実装ルールの
+      「失敗を含む知らせ」）。どれを・なぜは右下の知らせに出す
+    */
+    const skippedImages = noteParts?.skippedImages ?? 0;
+    const coverSkipped = noteCover?.notice !== undefined;
+    const said =
+      (skippedImages > 0
+        ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
+        : coverSkipped
+          ? "扉絵は載せていません（なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。"
+          : noteParts?.notice
+            ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
+            : "ヘルパーへ渡す形でコピーしました。") +
+      (imageCount > 0 ? `画像${imageCount}枚を載せました。` : "") +
+      (noteCover?.cover ? "扉絵を載せました。" : "");
+    /*
+      **載せなかった画像は、黙って落とさずに知らせる**（どれを・なぜ）。答えは待たない
+      ——この画面は続けて選び直す場所で、知らせの返事で止めない
+    */
+    if (noteParts?.notice) void vscode.window.showWarningMessage(noteParts.notice);
+    if (noteCover?.notice) void vscode.window.showWarningMessage(noteCover.notice);
+    return said;
+  };
+
+  /*
+    **ヘルパー用にコピーすると覚えたサイトは、画面を開く前に封筒を入れておく**（6.68.3。
+    作者が戻って選び直す3手が消える）。覚えの無い人は、今までどおり本文だけ
+  */
+  const preferred = helperAllowed && prefersPasteHelper(input.site);
+  const autoCopied = preferred ? await copyEnvelope() : undefined;
+  if (autoCopied === undefined) await vscode.env.clipboard.writeText(body);
 
   /*
     **出し直しでは、新しい話の投稿ページを開かない**（6.68.7）。修正版をそこへ貼ると、
@@ -579,8 +712,36 @@ async function walkSite(input: {
   if (pageUrl) await openSiteLink(pageUrl);
 
   const copiedText = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーしました。`;
+  const failedText =
+    preferred && autoCopied === undefined
+      ? "ヘルパーへ渡す形ではコピーできませんでした（理由は右下の知らせ）。"
+      : "";
+  /*
+    出し直しを封筒で渡したときの案内。**番号の無い話は管理画面や一覧が開くので、そこから話の
+    編集画面へ移ってもらう**（ヘルパーは編集画面でだけ入れる）
+  */
+  const revisionHelperHint = (said: string): string => {
+    const where =
+      revisionPage?.kind === "episode"
+        ? `開いた${input.label}の編集画面で、`
+        : revisionPage?.kind === "work"
+          ? `開いた作品の管理画面から${input.label}の編集画面を開いて、そこで`
+          : revisionPage?.kind === "list"
+            ? `開いた作品の一覧からこの作品を選び、${input.label}の編集画面を開いて、そこで`
+            : `${info.label}で作品の管理画面を開き、${input.label}の編集画面を開いて、そこで`;
+    const titleNote =
+      input.titleChanged !== true
+        ? ""
+        : input.subtitle
+          ? "題（サブタイトル）も一緒に入ります。"
+          : "題は入らないので、サイトの題はご自分で直してください。";
+    return `${said}${where}${helperName}のボタンを押してください。置き換えの確認が出ます。${titleNote}保存したら「出し直しました」を選んでください`;
+  };
   let hint = revise
-    ? copiedText +
+    ? autoCopied !== undefined
+      ? revisionHelperHint(autoCopied)
+      : failedText +
+        copiedText +
       (revisionPage?.kind === "episode"
         ? `開いた${input.label}の編集画面で、本文を貼り替えてください。`
         : revisionPage?.kind === "work"
@@ -596,13 +757,17 @@ async function walkSite(input: {
         ? "題（サブタイトル）も貼り替えてください（「サブタイトルをコピー」でコピーできます）。"
         : "") +
       "保存したら「出し直しました」を選んでください"
-    : `${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
+    : autoCopied !== undefined
+      ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
+      : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
     hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
   }
 
   for (;;) {
+    // 覚えは選ぶたびに変わりうるので、並べるたびに読む
+    const helperDefault = helperAllowed && prefersPasteHelper(input.site);
     const picked = await showQuickPickKeepingFocus(
       [
         revise
@@ -624,27 +789,33 @@ async function walkSite(input: {
             : "この話からはサブタイトルを読み取れませんでした",
           answer: "subtitle" as const,
         },
-        {
-          label: "$(clippy) 本文をもう一度コピー",
-          detail: "クリップボードへ入れ直します",
-          answer: "body" as const,
-        },
+        helperDefault
+          ? {
+              // ヘルパー用が既定のサイトでは、本文だけに戻す道を名前で見せる
+              label: "$(clippy) 本文だけコピー",
+              detail: "本文だけを入れ、次からも本文だけのコピーにします",
+              answer: "body" as const,
+            }
+          : {
+              label: "$(clippy) 本文をもう一度コピー",
+              detail: "クリップボードへ入れ直します",
+              answer: "body" as const,
+            },
         /*
           貼り込み係へ渡す形（設計書6.79.3）。**対応していないサイトでは
           選択肢そのものを出さない**——押せる形で置いておくと、なろうの
           投稿画面で待っても何も起きない理由が作者に分からない（note は 1.18.0 から出す）。
-
-          **出し直しでも出さない**（6.68.7）。ヘルパーが欄を埋めるのは新しい話の
-          投稿画面だけで、話の編集画面ではボタンを押しても何も起きない。
-          編集画面へ貼り込めるようになったら（ヘルパー側の仕事）、ここで出す
+          出し直しは、話の編集画面で貼り込めるサイト（カクヨム・アルファポリス）だけ（6.68.7）
         */
-        ...(!revise && supportsPasteHelper(input.site)
+        ...(helperAllowed
           ? [
               {
                 label: "$(link-external) ヘルパーへ渡す形でコピー",
                 detail:
                   "題名と本文をまとめた形でコピーします。" +
-                  "投稿画面でブラウザ拡張のボタンを押すと、欄が埋まります",
+                  (revise
+                    ? "話の編集画面でブラウザ拡張のボタンを押すと、確認のあと欄が置き換わります"
+                    : "投稿画面でブラウザ拡張のボタンを押すと、欄が埋まります"),
                 answer: "envelope" as const,
               },
             ]
@@ -695,7 +866,7 @@ async function walkSite(input: {
         continue;
       }
       await vscode.env.clipboard.writeText(input.subtitle);
-      hint = `「${input.subtitle}」をコピーしました。次は「本文をもう一度コピー」で本文に戻れます`;
+      hint = `「${input.subtitle}」をコピーしました。次は「${helperDefault ? "ヘルパーへ渡す形でコピー" : "本文をもう一度コピー"}」で${helperDefault ? "" : "本文に"}戻れます`;
       continue;
     }
     if (picked.answer === "reopen") {
@@ -705,102 +876,29 @@ async function walkSite(input: {
     if (picked.answer === "body") {
       await vscode.env.clipboard.writeText(body);
       hint = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーし直しました`;
+      // 本文だけを選んだら、覚えを戻す（次からは今までどおり本文のコピー）
+      if (helperDefault) {
+        await setPasteHelperPreference(input.site, false);
+        hint += "。次からも本文だけをコピーします";
+      }
       continue;
     }
     if (picked.answer === "envelope") {
-      /*
-        **渡すのは、いま作ったものと同じ変換済みの本文**（6.79.3）。
-        封筒に包むだけで、サイトごとの変換は上の `convertForPosting` が
-        通っている——ここで作り直すと、傍点の扱いが2か所に散る。
-
-        **題名の欄にはサブタイトルを入れる。** 「サブタイトルをコピー」で
-        案内しているのと同じ値で揃える（読み取れなければ話の見出し）。
-
-        作品IDは**入っていれば**添える（6.68.5）。貼り込み係が投稿画面の
-        URLと突き合わせて、別の作品の画面への貼り込みを止める（6.79.6 の貼り込み先の照合）。
-
-        章の題も**入っていれば**添える（作者の頼み 2026-11-01）。アルファポリスの
-        章を選ぶ欄をヘルパーが埋める。ほかのサイトのヘルパーは読まずに済ます。
-      */
-      const chapter = await input.chapterOf();
-      const isNote = input.site === "note";
-      /*
-        note の記事で本文が `# 題名` で始まるときは、その字を題の欄へ（1.18.0）。字のコピーも
-        書式つきの本文もその行を本文から外すので（6.84）、ここで拾わないと題の字がどこにも入らない
-      */
-      const noteTitle = isNote ? converted.note?.title : undefined;
-      // 決まりは扉絵の題字と同じ1か所（core/noteCover.ts の pickNoteArticleTitle）
-      const title = pickNoteArticleTitle(noteTitle, input.subtitle, input.label);
-      /*
-        **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
-        画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
-        **作品IDは載せない**——ヘルパーの note の表には作品IDの取り出し方が無く、載せると
-        「ご自分で確かめてください」の一言が毎回出る（note には作品の考えが無い）
-      */
-      const noteParts = isNote
-        ? await noteEnvelopeParts({
-            body: input.body,
-            memoMarkers: input.memoMarkers,
-            episodePath: input.episodePath,
-            workFolder: input.workFolder,
-            onReadError: (location, error) =>
-              logLine(`note の封筒：画像を読めませんでした（${location}）：${String(error)}`),
-          })
-        : undefined;
-      /*
-        **note には、その話の扉絵があれば載せる**（設計書6.122。ヘルパー 1.3.0）。
-        大きすぎる・形が読めないときは載せずに理由を知らせる（本文の貼り込みは止めない）
-      */
-      const noteCover = isNote
-        ? await noteCoverForEnvelope({
-            workFolder: input.workFolder,
-            episodePath: input.episodePath,
-            work: input.work,
-            images: noteParts?.images ?? [],
-            onReadError: (location, error) =>
-              logLine(`note の封筒：扉絵を読めませんでした（${location}）：${String(error)}`),
-          })
-        : undefined;
-      await vscode.env.clipboard.writeText(
-        buildPostingEnvelope({
-          site: input.site,
-          workId: isNote ? undefined : siteProfile(input.ledger, input.site)?.workId,
-          title,
-          chapter,
-          body,
-          // 札（6.68.8）。ヘルパーが投稿のあとに送り返し、こちらはそれで話を決める
-          postRef: input.postRef?.value,
-          html: noteParts?.html,
-          images: noteParts?.images,
-          cover: noteCover?.cover,
-        })
-      );
-      input.postRef?.onCopied(title);
-      const imageCount = noteParts?.images.length ?? 0;
-      /*
-        **載せなかった画像があれば、それを先に言う**（届いていないことを先に。実装ルールの
-        「失敗を含む知らせ」）。どれを・なぜは右下の知らせに出す
-      */
-      const skippedImages = noteParts?.skippedImages ?? 0;
-      const coverSkipped = noteCover?.notice !== undefined;
+      const said = await copyEnvelope();
+      if (said === undefined) {
+        hint = "ヘルパーへ渡す形ではコピーできませんでした（理由は右下の知らせ）";
+        continue;
+      }
+      // 次からは、画面を開く前にこの形でコピーする
+      await setPasteHelperPreference(input.site, true);
+      if (revise) {
+        hint = revisionHelperHint(said);
+        continue;
+      }
       hint =
-        (skippedImages > 0
-          ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
-          : coverSkipped
-            ? "扉絵は載せていません（なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。"
-            : noteParts?.notice
-              ? "ヘルパーへ渡す形でコピーしました（注意を右下の知らせに出しました）。"
-              : "ヘルパーへ渡す形でコピーしました。") +
-        (imageCount > 0 ? `画像${imageCount}枚を載せました。` : "") +
-        (noteCover?.cover ? "扉絵を載せました。" : "") +
+        said +
         (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
-        "統合小説執筆環境ヘルパー（ブラウザ拡張）のボタンを押してください。送信はご自身で";
-      /*
-        **載せなかった画像は、黙って落とさずに知らせる**（どれを・なぜ）。答えは待たない
-        ——この画面は続けて選び直す場所で、知らせの返事で止めない
-      */
-      if (noteParts?.notice) void vscode.window.showWarningMessage(noteParts.notice);
-      if (noteCover?.notice) void vscode.window.showWarningMessage(noteCover.notice);
+        `${helperName}のボタンを押してください。送信はご自身で`;
       continue;
     }
     return picked.answer;
@@ -917,6 +1015,13 @@ async function reviseEpisode(input: {
   // 比べるときは、題を投稿サイトの書き方へ戻した写しも候補にする（.md 化でルビの書き方だけ変わった題）
   const titleCandidates = postingTitleHashCandidates(input.parts.subtitle);
   for (const site of sites) {
+    /*
+      **出し直しの封筒には、毎回新しい札を入れる**（6.68.7）。ヘルパーは話の編集画面で、最後に貼った
+      原稿と札が同じなら「もう貼った」と読んで、貼らずに話の番号を渡す。投稿のときの札を使い回すと
+      直した本文が入らない。札は案内の中だけで覚え（台帳の投稿の記録には書かない）、案内が閉じたあとに
+      番号が届いた場合は題と作品IDで話を照らす
+    */
+    const postRef = newPostRef();
     const answer = await walkSite({
       ledger,
       memoMarkers: await readMemoMarkers(input.work),
@@ -924,8 +1029,14 @@ async function reviseEpisode(input: {
       label: input.label,
       subtitle: input.parts.subtitle,
       body: input.parts.body,
-      // 出し直しでは封筒を出さないので、章の題は引かない
+      // 章は渡さない。編集画面の章は選び直さず、サイトのままにする
       chapterOf: async () => undefined,
+      work: input.work,
+      postRef: {
+        value: postRef,
+        onCopied: (title) =>
+          rememberIssuedPostRef(input.work.id, postRef, { site, target: input.postTarget, title }),
+      },
       revise: true,
       siteEpisodeId: siteEpisodeIdFor(ledger, input.postTarget, site),
       titleChanged: titleChangedSinceSent(ledger, input.postTarget, site, titleCandidates),

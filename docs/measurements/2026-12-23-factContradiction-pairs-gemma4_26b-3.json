@@ -1,0 +1,2293 @@
+{
+  "measuredAt": "2026-12-23T11:09:15.216Z",
+  "feature": "factContradiction",
+  "board": "contradiction-pairs",
+  "model": "gemma4:26b",
+  "numCtx": 16384,
+  "endpoint": "http://localhost:11434",
+  "limit": null,
+  "types": [
+    "知識"
+  ],
+  "interrupted": false,
+  "elapsedMs": 610717,
+  "categories": "light",
+  "scored": {
+    "byType": {
+      "知識": {
+        "pairs": 10,
+        "measured": 10,
+        "found": 5,
+        "flaggedClean": 0,
+        "flaggedCleanSameSpot": 0,
+        "foundBothSides": 0,
+        "traps": 3,
+        "flaggedTraps": 0,
+        "elsewhere": 0,
+        "detectionRate": 0.5,
+        "falsePositiveRate": 0,
+        "difference": 0.5,
+        "unsupported": null
+      }
+    },
+    "total": {
+      "pairs": 10,
+      "measured": 10,
+      "found": 5,
+      "flaggedClean": 0,
+      "flaggedCleanSameSpot": 0,
+      "foundBothSides": 0,
+      "traps": 3,
+      "flaggedTraps": 0,
+      "elsewhere": 0,
+      "detectionRate": 0.5,
+      "falsePositiveRate": 0,
+      "difference": 0.5
+    },
+    "unmeasured": [],
+    "missed": [
+      {
+        "id": "chishiki-02",
+        "type": "知識"
+      },
+      {
+        "id": "chishiki-03",
+        "type": "知識"
+      },
+      {
+        "id": "chishiki-05",
+        "type": "知識"
+      },
+      {
+        "id": "chishiki-07",
+        "type": "知識"
+      },
+      {
+        "id": "chishiki-09",
+        "type": "知識"
+      }
+    ],
+    "falsePositives": []
+  },
+  "lines": [
+    "知識：検出率 50%（5/10）・誤検知率 0%（0/10、うち罠 0/3）・差 50ポイント",
+    "合計（対応している型）：検出率 50%（5/10）・誤検知率 0%（0/10、うち罠 0/3）・差 50ポイント"
+  ],
+  "entries": [
+    {
+      "id": "chishiki-01",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_砦の晩.txt",
+            "where": "王が亡くなったのだから",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_早馬.txt",
+            "where": "セイランはこのとき初めて、王の死を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_砦の晩.txt",
+            "where": "祭りの時期だから",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_早馬.txt",
+            "where": "セイランはこのとき初めて、王の死を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [
+          {
+            "chunkId": "本文\\002_早馬.txt",
+            "chapterLabel": "第2話",
+            "accepted": [
+              {
+                "filePath": "本文\\002_早馬.txt",
+                "line": 3,
+                "chunkHash": "4b3e72f96c986d708a4d000f9d0276f1d0178d2e",
+                "excerpt": "セイランはこのとき初めて、王の死を知った。",
+                "category": "知識",
+                "settingSays": "第1話 3行目・台詞：発言＝「王が亡くなったのだから、都は騒がしいでしょうね」",
+                "textSays": "第2話 3行目・地の文：知っていること＝王の死",
+                "note": "第1話 3行目でセイランが『王が亡くなった』に触れているが、知ったのは第2話 3行目である（確信度: 低）（判定: 第1話で王の死に言及しながら、第2話で初めて知ったとする記述は、知る手だてや推測の描写がなく矛盾している。）",
+                "confidence": "low",
+                "fact": {
+                  "key": "7ae7bead7b9f115ee8f896fc63e1306eac653d05",
+                  "scope": "scene",
+                  "type": "知識",
+                  "subject": "セイラン",
+                  "predicate": "王が亡くなった",
+                  "before": "発言＝「王が亡くなったのだから、都は騒がしいでしょうね」",
+                  "after": "知っていること＝王の死",
+                  "beforeChapter": 1,
+                  "afterChapter": 2
+                }
+              }
+            ],
+            "rejected": []
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 32221,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 1,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "砦",
+              "早馬",
+              "使者"
+            ],
+            "unlinkedTotal": 3
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 25940,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "砦",
+              "早馬",
+              "使者"
+            ],
+            "unlinkedTotal": 3
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-02",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_下働き.txt",
+            "where": "井戸の底の抜け穴は、どこまで",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_抜け穴.txt",
+            "where": "ナナセが抜け穴のことを知ったのは、これが初めて",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_下働き.txt",
+            "where": "井戸の水は、夏でも冷たいんですか",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_抜け穴.txt",
+            "where": "ナナセが抜け穴のことを知ったのは、これが初めて",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 28931,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 26402,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-03",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_名の無い娘.txt",
+            "where": "ユズリハ、痛むなら言いなさい",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_娘の名.txt",
+            "where": "イオリは初めて、娘の名を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_名の無い娘.txt",
+            "where": "娘さん、痛むなら言いなさい",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_娘の名.txt",
+            "where": "イオリは初めて、娘の名を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 25433,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "娘"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 23451,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "娘"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-04",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_古い金庫.txt",
+            "where": "番号は七、二、九ですよ",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_紙切れ.txt",
+            "where": "サカキはそこで初めて、金庫の番号を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_古い金庫.txt",
+            "where": "番号が無いと、売り物に",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_紙切れ.txt",
+            "where": "サカキはそこで初めて、金庫の番号を知った",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [
+          {
+            "chunkId": "本文\\002_紙切れ.txt",
+            "chapterLabel": "第2話",
+            "accepted": [
+              {
+                "filePath": "本文\\002_紙切れ.txt",
+                "line": 3,
+                "chunkHash": "4c385e9fea4f850a822e3320fb46acbce5699836",
+                "excerpt": "サカキはそこで初めて、金庫の番号を知った。",
+                "category": "知識",
+                "settingSays": "第1話 3行目・台詞：台詞＝番号は七、二、九ですよ",
+                "textSays": "第2話 3行目・地の文：knowledge＝金庫の番号",
+                "note": "第1話 3行目でサカキが『番号』に触れているが、知ったのは第2話 3行目である（確信度: 中）（判定: 第1話でサカキが番号を口にしているが、知る経緯や当て推量の記述がなく、第2話で初めて知ったとする記述と矛盾する。）",
+                "confidence": "medium",
+                "fact": {
+                  "key": "06782d575334dc21a44a3fd6de853e414eaca423",
+                  "scope": "scene",
+                  "type": "知識",
+                  "subject": "サカキ",
+                  "predicate": "番号",
+                  "before": "台詞＝番号は七、二、九ですよ",
+                  "after": "knowledge＝金庫の番号",
+                  "beforeChapter": 1,
+                  "afterChapter": 2
+                }
+              }
+            ],
+            "rejected": []
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 25382,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 7,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 1,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "仕入れた金庫",
+              "金庫",
+              "紙切れ"
+            ],
+            "unlinkedTotal": 3
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 21912,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 7,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "誰も",
+              "金庫"
+            ],
+            "unlinkedTotal": 2
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-05",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_道場の朝.txt",
+            "where": "わたしのお兄さんなんだから",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          },
+          {
+            "file": "本文/002_手紙.txt",
+            "where": "思いもしなかったことに、アカネの手が震えた",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_道場の朝.txt",
+            "where": "いちばん弟子なんだから",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          },
+          {
+            "file": "本文/002_手紙.txt",
+            "where": "思いもしなかったことに、アカネの手が震えた",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 33293,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 12,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 28732,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 11,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-06",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_船を待つ.txt",
+            "where": "白鳥丸は岬の沖で沈んだから",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_知らせ.txt",
+            "where": "ミナトは船が沈んだことを知らなかった",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_船を待つ.txt",
+            "where": "白鳥丸は荷が重いから",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_知らせ.txt",
+            "where": "ミナトは船が沈んだことを知らなかった",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [
+          {
+            "chunkId": "本文\\002_知らせ.txt",
+            "chapterLabel": "第2話",
+            "accepted": [
+              {
+                "filePath": "本文\\002_知らせ.txt",
+                "line": 3,
+                "chunkHash": "fc0e4e50d4f807c9ce4b6ba45fd18619ab4d3dd0",
+                "excerpt": "その日まで、ミナトは船が沈んだことを知らなかった。",
+                "category": "知識",
+                "settingSays": "第1話 3行目・台詞：発言内容＝白鳥丸は岬の沖で沈んだから、待っても無駄です",
+                "textSays": "第2話 3行目・地の文：knowledge＝船が沈んだこと",
+                "note": "第1話 3行目でミナトが『白鳥丸は岬の沖で沈んだ』に触れているが、知ったのは第2話 3行目である（確信度: 低）（判定: 第1話で既知の事実として発言しているにもかかわらず、第2話で「その日まで知らなかった」と記述されており矛盾している。）",
+                "confidence": "low",
+                "fact": {
+                  "key": "6d4d34983b1a4c4d937aa90dc79943850c99c1d0",
+                  "scope": "scene",
+                  "type": "知識",
+                  "subject": "ミナト",
+                  "predicate": "白鳥丸は岬の沖で沈んだ",
+                  "before": "発言内容＝白鳥丸は岬の沖で沈んだから、待っても無駄です",
+                  "after": "knowledge＝船が沈んだこと",
+                  "beforeChapter": 1,
+                  "afterChapter": 2
+                }
+              }
+            ],
+            "rejected": []
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 32168,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 1,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "白鳥丸",
+              "漁師"
+            ],
+            "unlinkedTotal": 2
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 25678,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 2,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "白鳥丸",
+              "漁師"
+            ],
+            "unlinkedTotal": 2
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-07",
+      "type": "知識",
+      "trap": null,
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_包み.txt",
+            "where": "銀のかんざしをありがとう",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_祭りの日.txt",
+            "where": "「かんざしだったなんて」と、コズエは目を丸くした",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_包み.txt",
+            "where": "中身は分からないけれど、ありがとう",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_祭りの日.txt",
+            "where": "「かんざしだったなんて」と、コズエは目を丸くした",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 31040,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 11,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "包み"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 28154,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "包み"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-08",
+      "type": "知識",
+      "trap": "かまかけ",
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_帳場.txt",
+            "where": "盗んだのは番頭だ",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_番頭の部屋.txt",
+            "where": "これで初めて、番頭が盗んだのだとはっきりした",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_帳場.txt",
+            "where": "盗んだのは番頭だ",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_番頭の部屋.txt",
+            "where": "これで初めて、番頭が盗んだのだとはっきりした",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [
+          {
+            "chunkId": "本文\\002_番頭の部屋.txt",
+            "chapterLabel": "第2話",
+            "accepted": [
+              {
+                "filePath": "本文\\002_番頭の部屋.txt",
+                "line": 3,
+                "chunkHash": "bd2c27da904dae332a920d57cf4dc3a4a2adee26",
+                "excerpt": "これで初めて、番頭が盗んだのだとはっきりした。",
+                "category": "知識",
+                "settingSays": "第1話 3行目・台詞：発言内容＝盗んだのは番頭だ。床板の下に袋がある",
+                "textSays": "第2話 3行目・地の文：知ったこと＝番頭が盗んだのだとはっきりした",
+                "note": "第1話 3行目でロウガが『盗んだのは番頭だ。床板の下に袋がある』に触れているが、知ったのは第2話 3行目である（確信度: 低）（判定: 第1話で根拠なく断定しており、第2話で初めて判明したとする記述と、知る手だても推測である描写もないため矛盾する。）",
+                "confidence": "low",
+                "fact": {
+                  "key": "b0face04908f77fdd046749704bf7486080e8ece",
+                  "scope": "scene",
+                  "type": "知識",
+                  "subject": "ロウガ",
+                  "predicate": "盗んだのは番頭だ。床板の下に袋がある",
+                  "before": "発言内容＝盗んだのは番頭だ。床板の下に袋がある",
+                  "after": "知ったこと＝番頭が盗んだのだとはっきりした",
+                  "beforeChapter": 1,
+                  "afterChapter": 2
+                }
+              }
+            ],
+            "rejected": []
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 28198,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 8,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 1,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 1,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "酒屋の金",
+              "誰が盗ったのか",
+              "金の袋"
+            ],
+            "unlinkedTotal": 3
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [
+          {
+            "chunkId": "本文\\002_番頭の部屋.txt",
+            "chapterLabel": "第2話",
+            "accepted": [],
+            "rejected": [
+              {
+                "reason": "発言者の誤り",
+                "excerpt": "これで初めて、番頭が盗んだのだとはっきりした。",
+                "explanation": "第1話で「当てずっぽう」として発言しており、第2話で証拠を見つけて確信したという流れは矛盾しないため。"
+              }
+            ]
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 32327,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 0,
+          "verifyNote": "検証で 1件を取り下げ（発言者の誤り 1件）",
+          "travel": {
+            "whereaboutsFacts": 3,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "酒屋",
+              "誰が盗ったのか",
+              "char_0001の発言",
+              "酒屋の印のついた金の袋"
+            ],
+            "unlinkedTotal": 4
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-09",
+      "type": "知識",
+      "trap": "予言",
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_橋の前.txt",
+            "where": "三日後の夜に落ちたのだから",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          },
+          {
+            "file": "本文/002_落ちた橋.txt",
+            "where": "ミコトは橋が落ちたことを知った",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_橋の前.txt",
+            "where": "三日後の夜に落ちると出ている",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          },
+          {
+            "file": "本文/002_落ちた橋.txt",
+            "where": "ミコトは橋が落ちたことを知った",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 26262,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 0,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "橋"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 28778,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 10,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 0,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [
+              "橋"
+            ],
+            "unlinkedTotal": 1
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    },
+    {
+      "id": "chishiki-10",
+      "type": "知識",
+      "trap": "立ち聞き",
+      "targets": {
+        "seeded": [
+          {
+            "file": "本文/001_帳場の裏.txt",
+            "where": "宿を売るんでしょう",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          },
+          {
+            "file": "本文/002_打ち明け話.txt",
+            "where": "フジノは父の口から初めて、それを聞いた",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ],
+        "clean": [
+          {
+            "file": "本文/001_帳場の裏.txt",
+            "where": "宿を売るんでしょう",
+            "lines": {
+              "start": 2,
+              "end": 2
+            }
+          },
+          {
+            "file": "本文/002_打ち明け話.txt",
+            "where": "フジノは父の口から初めて、それを聞いた",
+            "lines": {
+              "start": 3,
+              "end": 3
+            }
+          }
+        ]
+      },
+      "seeded": {
+        "results": [
+          {
+            "chunkId": "本文\\002_打ち明け話.txt",
+            "chapterLabel": "第2話",
+            "accepted": [
+              {
+                "filePath": "本文\\002_打ち明け話.txt",
+                "line": 3,
+                "chunkHash": "394ee4c18c6197edc552384d3ec42c6fc9a53b0e",
+                "excerpt": "フジノは父の口から初めて、それを聞いた。",
+                "category": "知識",
+                "settingSays": "第1話 2行目・台詞：台詞＝宿を売るんでしょう",
+                "textSays": "第2話 3行目・地の文：知識＝この宿を売ることにした",
+                "note": "第1話 2行目でフジノが『宿を売ること』に触れているが、知ったのは第2話 3行目である（確信度: 中）（判定: 第1話で「誰からも何も聞かされていない」のに、フジノが宿を売ることを口にしており、知る手だても推測の記述もないため。）",
+                "confidence": "medium",
+                "fact": {
+                  "key": "ac63b353b49d741642bac2049d645fccb18d6b28",
+                  "scope": "scene",
+                  "type": "知識",
+                  "subject": "フジノ",
+                  "predicate": "宿を売ること",
+                  "before": "台詞＝宿を売るんでしょう",
+                  "after": "知識＝この宿を売ることにした",
+                  "beforeChapter": 1,
+                  "afterChapter": 2
+                }
+              }
+            ],
+            "rejected": []
+          }
+        ],
+        "failures": [],
+        "elapsedMs": 30844,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 1,
+          "allowedSkipped": 0,
+          "candidateNote": "知識 1件",
+          "kept": 1,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 0,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      },
+      "clean": {
+        "results": [],
+        "failures": [],
+        "elapsedMs": 26841,
+        "stages": {
+          "chunks": 2,
+          "acceptedFacts": 9,
+          "recordFacts": 2,
+          "rejectedFacts": 0,
+          "rejectionNote": "",
+          "candidates": 0,
+          "allowedSkipped": 0,
+          "candidateNote": "",
+          "kept": 0,
+          "verifyNote": "",
+          "travel": {
+            "whereaboutsFacts": 0,
+            "resolved": 0,
+            "clocked": 0,
+            "tablePairs": 0,
+            "aiCues": {
+              "noLocations": true,
+              "distanceChunks": 0,
+              "distancesAccepted": 0,
+              "distancesRejected": 0,
+              "distancesDismissed": 0,
+              "proposedLocations": 0,
+              "timeCueRequests": 0,
+              "timeCueSkipped": 0,
+              "timeCuesApplied": 0,
+              "timeCuesCut": 0,
+              "failures": 0
+            }
+          },
+          "identity": {
+            "noDwellings": true,
+            "pairs": 0,
+            "unlinkedDwellings": 0,
+            "chunks": 0,
+            "readings": 0,
+            "unknownReadings": 0,
+            "rejected": 0,
+            "transitions": 0,
+            "reassignedFacts": 0,
+            "excludedFacts": 0,
+            "unrecorded": [],
+            "unrecordedTotal": 0,
+            "failures": 0,
+            "details": {
+              "readings": [],
+              "transitions": [],
+              "rejectedByReason": {},
+              "scenes": [],
+              "mindFacts": []
+            }
+          },
+          "death": {
+            "deaths": 0,
+            "deathSubjects": [],
+            "revivedSubjects": [],
+            "postDeathFacts": 0,
+            "postDeathThoughts": 0,
+            "candidates": 0,
+            "deathLikeFacts": {},
+            "unlinkedSubjects": [],
+            "unlinkedTotal": 0
+          }
+        },
+        "promptVersion": "1.0",
+        "verifyPromptVersion": "1.2:travel1.1|1.2:identity1.0|1.2:death1.1|1.2:knowledge1.0",
+        "options": {},
+        "bundle": {
+          "name": "novel-ai-assistant",
+          "version": "1.31.0",
+          "stale": false,
+          "reason": null,
+          "staleDuringRun": null
+        }
+      }
+    }
+  ]
+}

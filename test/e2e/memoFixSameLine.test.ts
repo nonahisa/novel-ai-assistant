@@ -107,7 +107,8 @@ test("同じ行の AI の指摘2件を続けて［直す］と、2件目も外�
       await waitUntil(
         async () => {
           const text = await fileText(session);
-          return text !== TEXT;
+          // 空は「読めなかった」（fileText の決まり）。入れ替わったとは数えない
+          return text !== "" && text !== TEXT;
         },
         "1件目の直しが本文のファイルに入る",
         15_000

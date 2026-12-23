@@ -69,6 +69,52 @@ describe("作品設定", () => {
     );
   });
 
+  /*
+    モバイル版の［題の変更］が、設定ファイルの無い作品に2欄だけのファイルを作る（2026-12-23）。
+    置き場が書かれていないのは、設定ファイルが無いのと同じ「既定のまま」と読める
+  */
+  test("置き場と作成日時の欄が無ければ、既定で補って読む", () => {
+    expect(parseWorkConfig({ schemaVersion: "0.1", workTitle: "題だけ" })).toEqual({
+      schemaVersion: "0.1",
+      workTitle: "題だけ",
+      manuscriptDir: "本文",
+      settingsDir: "設定",
+      createdAt: "",
+    });
+    expect(parseWorkConfig({ ...validConfig, settingsDir: undefined }).settingsDir).toBe("設定");
+  });
+
+  test("欄があって値がおかしいときは、補わずに止める", () => {
+    for (const key of ["manuscriptDir", "settingsDir", "createdAt"]) {
+      for (const bad of ["", "  ", null, 3, [], {}]) {
+        expect(() => parseWorkConfig({ ...validConfig, [key]: bad })).toThrow(key);
+      }
+    }
+    for (const key of ["schemaVersion", "workTitle"]) {
+      expect(() => parseWorkConfig({ ...validConfig, [key]: undefined })).toThrow(key);
+    }
+  });
+
+  test("補って読んだだけでは書き直さず、次に設定を保存したときに5欄がそろう", async () => {
+    let bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: "0.1", workTitle: "題だけ" }));
+    let writes = 0;
+    workspace.fs = {
+      createDirectory: async () => undefined,
+      readFile: async () => bytes,
+      writeFile: async (_uri: unknown, next: Uint8Array) => {
+        writes += 1;
+        bytes = new Uint8Array(next);
+      },
+    } as never;
+    const config = await workRegistry.readWorkConfig(work);
+    expect(config).toBeDefined();
+    expect(writes).toBe(0);
+    await workRegistry.writeWorkConfig(work, { ...(config as WorkConfig), workTitle: "新しい題" });
+    const saved = JSON.parse(new TextDecoder().decode(bytes));
+    expect(saved).toMatchObject({ schemaVersion: "0.1", workTitle: "新しい題", manuscriptDir: "本文", settingsDir: "設定" });
+    expect(Number.isNaN(Date.parse(saved.createdAt))).toBe(false);
+  });
+
   test("告知の設定が無ければ、欄ごと持たない", () => {
     // 既にある config.json は announce を持たない。必須にすると全部読めなくなる
     expect(parseWorkConfig(validConfig).announce).toBeUndefined();

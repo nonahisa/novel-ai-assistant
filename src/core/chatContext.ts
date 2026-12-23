@@ -89,6 +89,16 @@ export function describeChatContext(
 }
 
 /**
+ * 画面の「相談の対象」に出す字。**どの作品のものかを必ず出す**（2026-12-23）。
+ *
+ * どの作品にも第1話はあるので、「第1話 の本文」だけでは、別の作品のまま相談しても気づけない。
+ * AI へ渡す文（`contextLabel`）には足さない——作品の名前は別に渡していて、変えると答えも変わりうる
+ */
+export function describeChatTarget(kind: ChatContextKind, workTitle: string, label: string): string {
+  return kind === "workOnly" ? label : `${workTitle}・${label}`;
+}
+
+/**
  * AIへ渡す抜粋を切り出す。
  *
  * **選択範囲があればそれを最優先にする。** 作者が範囲を選んで質問するのは

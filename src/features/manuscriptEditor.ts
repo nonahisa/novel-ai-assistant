@@ -139,6 +139,7 @@ import {
   textFingerprint,
   type ScreenEditLedger,
 } from "../core/screenEditRebase";
+import { applyWithRebase } from "../core/screenEditRetry";
 import {
   SAVE_APPLY_WAIT_MS,
   createAppliedTracker,
@@ -3764,8 +3765,25 @@ export class ManuscriptEditorProvider
       }
       // 読んでから当てるまで待ちを挟まない（間に本体の変更が入ると、判断が古くなる）
       // 当てる前の本文（読み取り専用と分かったときの控えの元にも使う。readonlyBase）
-      const before = toLf(document.getText());
-      const decision = ledger.decide(item, before);
+      let before = "";
+      /*
+        **断られたら、今の文書を読み直して当て直す**（2026-12-23）。保存の直前の置き換え
+        （Shift_JIS の「〜」）などと同じ瞬間に打つと、VS Code は文書が変わったとして断る。
+        そのまま裁いたことにすると、置き換えだけが入った本文で画面が組み直され、打った字が消えた
+      */
+      const { decision, result: attempted } = await applyWithRebase({
+        decide: () => {
+          before = toLf(document.getText());
+          return ledger.decide(item, before);
+        },
+        apply: (text) => this.applyEdit(document, text),
+        wait: async (ms) => {
+          // 待っている間の変更は、この便のものではない（外からの変更として扱う）
+          selfEditing = false;
+          await new Promise((resolve) => setTimeout(resolve, ms));
+          selfEditing = true;
+        },
+      });
       if (decision.kind === "conflict") {
         ledger.rememberRejected(item.text, decision.baseKey);
         void this.logForDocument(
@@ -3787,7 +3805,27 @@ export class ManuscriptEditorProvider
         sendNow();
         return "conflict";
       }
-      let result = await this.applyEdit(document, decision.text);
+      let result = attempted ?? "failed";
+      /*
+        判断したあと、当てている間に変わった分も見る（`before` は当てる直前の本文）。
+        最後の1回を断られたのがその変更のせいだと、`rebased` だけでは気づけない
+      */
+      const screenIsBehind = decision.rebased || toLf(document.getText()) !== before;
+      if (result === "failed" && screenIsBehind) {
+        /*
+          当て直しても入らず、文書には画面の知らない変更がある。このあと届く本文で画面は
+          組み直されるので、送り直しに任せると打った字が画面から消える。重なったときと
+          同じ道で、打った本文を画面の控え（［戻す］の帯）へ回す
+        */
+        ledger.rememberRejected(item.text, decision.baseKey);
+        void this.logForDocument(
+          document,
+          `原稿エディタ：打った字を当て直しても原稿へ入らなかったので、画面の控えへ回しました（${item.text.length}字。画面の［戻す］で打った字のほうへ戻せます）`
+        );
+        markHandled(item);
+        sendNow();
+        return "conflict";
+      }
       // 当て終えた（文書はもうこの便を含む）。ここで初めて進める
       markHandled(item);
       /*
@@ -5513,14 +5551,18 @@ export class ManuscriptEditorProvider
       measure = kind ? measureKindText(kind, text, counts, memoMarkers)?.short : undefined;
       this.lastCounts.set(panel, { input, value, measure });
     }
-    await panel.webview.postMessage({
-      type: "count",
-      ...(measure ? { measure } : {}),
-      // **下段の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
-      // 画面側で数え直すと、純／総の設定やルビの扱いが食い違う。
-      // 上の帯にも同じ字数を出していたが、重複なので消した（同日の指示）
-      value,
-    });
+    try {
+      await panel.webview.postMessage({
+        type: "count",
+        ...(measure ? { measure } : {}),
+        // **下段の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
+        // 画面側で数え直すと、純／総の設定やルビの扱いが食い違う。
+        // 上の帯にも同じ字数を出していたが、重複なので消した（同日の指示）
+        value,
+      });
+    } catch {
+      // 数えている間に閉じた画面。出す先が無いだけなので、呼び手へ投げない
+    }
   }
 
   /**

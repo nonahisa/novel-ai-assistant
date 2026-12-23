@@ -41,8 +41,16 @@ const ARTICLE = ["# 飛びの試し", ""]
   )
   .join("\n");
 
-/** 「見出しN番」の後ろの、その種類の初めの行を、書く面の上から top px の所へ置き、行の尻にカーソルを置く。戻り値は流れの位置 */
-async function settleIn(frame: Frame, chapter: number, kind: string, top: number): Promise<number> {
+/**
+ * 「見出しN番」の後ろの、その種類の初めの行を、書く面の上から top px の所へ置き、行の尻にカーソルを置く。
+ * 戻り値は流れの位置と、行の下端から書く面の下端までの空き
+ */
+async function settleIn(
+  frame: Frame,
+  chapter: number,
+  kind: string,
+  top: number
+): Promise<{ scroll: number; room: number }> {
   return frame.evaluate(async ([from, want, at]) => {
     const compose = document.getElementById("compose") as HTMLElement;
     compose.focus();
@@ -55,7 +63,8 @@ async function settleIn(frame: Frame, chapter: number, kind: string, top: number
     compose.scrollTop += row.getBoundingClientRect().top - compose.getBoundingClientRect().top - at;
     window.getSelection()?.collapse(row, row.childNodes.length);
     await new Promise((resolve) => setTimeout(resolve, 150));
-    return compose.scrollTop;
+    const bottom = compose.getBoundingClientRect().top + compose.clientHeight;
+    return { scroll: compose.scrollTop, room: bottom - row.getBoundingClientRect().bottom };
   }, [chapter, kind, top] as const);
 }
 
@@ -91,6 +100,13 @@ async function openArticle(page: Parameters<typeof openEpisode>[0]): Promise<Fra
   return frame;
 }
 
+/**
+ * 打つ行の下に要る空き。下の端にかかる行で打てば、打った字を見せるために送るのが正しい（下の端の試験が
+ * 求めている動き）。ノートPC（1920×1200・150%）は書く面が低く、「上から400px」の行がこれに当たって、
+ * 正しい送り（字27px・Enter34px）を飛びと数えていた（2026-12-23）。折り返しの1行と Enter の1行が入る広さ
+ */
+const ROOM_FOR_TYPING = 110;
+
 test("原稿（note）：見出しの多い記事で、字を打っても Enter を押しても画面が飛ばない", async () => {
   await withVsCode(
     "書く面の飛び：note",
@@ -100,12 +116,15 @@ test("原稿（note）：見出しの多い記事で、字を打っても Enter 
       // iframe へ焦点を移す（キーが WebView へ届くようにする）
       await frame.locator("#compose").click();
       const moved: string[] = [];
+      let checked = 0;
       // 飛ぶかどうかは、行の種類と画面の中の位置の組で決まる（直す前は、この形の60通り中16通り）。総当たりにする
       for (const top of [100, 250, 400]) {
         for (const chapter of [4, 7, 10]) {
           for (const kind of ["空行", "段落", "項目"]) {
             const label = `見出し${chapter}の${kind}（上から${top}px）`;
-            const before = await settleIn(frame, chapter, kind, top);
+            const { scroll: before, room } = await settleIn(frame, chapter, kind, top);
+            if (room < ROOM_FOR_TYPING) continue;
+            checked += 1;
             const chars = (await shown(frame)).length;
             await page.keyboard.press("a");
             await waitUntil(async () => (await shown(frame)).length === chars + 1, `${label}に a が入る`);
@@ -122,6 +141,8 @@ test("原稿（note）：見出しの多い記事で、字を打っても Enter 
           }
         }
       }
+      // 書く面が低い機械でも、総当たりと呼べる数を見ている（全部飛ばして通るのを防ぐ）
+      expect(checked, "書く面が低すぎて、見られた行が足りません").toBeGreaterThanOrEqual(12);
       expect(moved, "画面が飛んだ行があります").toEqual([]);
     },
     NOTE_LAUNCH

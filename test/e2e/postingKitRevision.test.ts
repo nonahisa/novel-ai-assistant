@@ -154,7 +154,8 @@ test("話の右クリック「この話の投稿」から修正版を出し直�
         ]);
         expect(await session.app.evaluate(({ clipboard }) => clipboard.readText()), "本文がクリップボードに入っていない").toContain("直したあとの一文。");
         const rows = (await quickPickRows(page)).map((row) => row.label);
-        expect(rows.some((label) => label.includes("ヘルパーへ渡す形でコピー")), `出し直しで封筒が出た（${JSON.stringify(rows)}）`).toBe(false);
+        // 出し直しにもヘルパーへ渡す形が並ぶ。覚えの無い回は本文のコピーから始まる（設計書6.68.7）
+        expect(rows.some((label) => label.includes("ヘルパーへ渡す形でコピー")), `出し直しに封筒の行が無い（${JSON.stringify(rows)}）`).toBe(true);
 
         await pickQuickPickRow(page, "出し直しました");
         await waitUntil(async () => ((await ledger(session)).revisions ?? []).length === 1, "台帳に出し直しの記録が1件入る", 20_000).catch(
@@ -223,5 +224,46 @@ test("作品の「新話投稿」で、投稿のあとに直した話があれ�
       }
     },
     LAUNCH
+  );
+}, 180_000);
+
+test("ヘルパーを覚えたサイトの出し直しは、案内が出た時点で封筒が入り、話の編集画面を開く", async () => {
+  const EPISODE_ID = "16818093000000000001";
+  const launch = {
+    ...SIDEBAR_LAUNCH,
+    globalState: { "novelai.siteLink.browserGuideShown": true, "novelai.postingHelperSites.v1": ["kakuyomu"] },
+    prepareWork: async ({ workFolder }: { workFolder: string }) => {
+      await mkdir(path.join(workFolder, "設定"), { recursive: true });
+      const data = { schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST_URL }], posts: [{ ...POSTED, siteEpisodeId: EPISODE_ID }] };
+      await writeFile(path.join(workFolder, "設定", "投稿状態.json"), `${JSON.stringify(data, null, 2)}\n`, "utf8");
+    },
+  };
+  await withVsCode(
+    "出し直しのヘルパー用コピー",
+    EPISODES,
+    async (session) => {
+      const { page } = session;
+      const before = await session.app.evaluate(({ clipboard }) => clipboard.readText()).catch(() => "");
+      try {
+        await blockBrowser(session);
+        await runCommand(page, "新話投稿");
+        await waitTitle(page, "投稿のあとに直した話があります", "出し直しの促しが出る");
+        await pickQuickPickRow(page, "を出し直す");
+        await waitTitle(page, "修正版を出し直すサイト", "出し直すサイトを選ぶ画面が出る");
+        await page.keyboard.press("Enter");
+        await waitTitle(page, "の修正版を カクヨム へ", "案内が出る");
+        const text = await session.app.evaluate(({ clipboard }) => clipboard.readText());
+        const envelope = JSON.parse(text) as { title?: string; body?: string; postRef?: string };
+        expect(envelope.title, "題も一緒に入る").toBe("はじまり");
+        expect(envelope.body).toContain("直したあとの一文。");
+        expect(envelope.postRef).toBeDefined();
+        await waitUntil(async () => (await openedUrls(session)).length > 0, "話の編集画面を開こうとする", 15_000);
+        expect(await openedUrls(session)).toEqual([`${KAKUYOMU_MANAGE_URL}/episodes/${EPISODE_ID}`]);
+        await pickQuickPickRow(page, "中止する");
+      } finally {
+        await session.app.evaluate(({ clipboard }, value) => clipboard.writeText(value), before).catch(() => undefined);
+      }
+    },
+    launch
   );
 }, 180_000);

@@ -40,22 +40,42 @@ describe("番号を進める時機", () => {
   const apply = between("const applyScreenEdit = async (item: SentEdit): Promise<ApplyOutcome> => {", "const queueEdit = createEditQueue");
 
   test("当てる便は、当て終えてから進める（先に進めると、番号は新しいのに本文は打つ前になる）", () => {
-    const applyAt = apply.indexOf("let result = await this.applyEdit(document, decision.text);");
+    // 当てるのは applyWithRebase の中（断られたら今の文書へ当て直す。core/screenEditRetry.ts）
+    const applyAt = apply.indexOf("await applyWithRebase({");
     expect(applyAt).toBeGreaterThan(-1);
-    const firstMark = apply.indexOf("markHandled(item);", apply.indexOf('if (decision.kind === "conflict") {') + 1);
-    // 当てる道で最初に出てくる markHandled は、重なった道のもの（当てる前に戻る）。
-    // 当てる道の markHandled は applyEdit の後にだけある
-    const afterApply = apply.indexOf("markHandled(item);", applyAt);
-    expect(afterApply).toBeGreaterThan(applyAt);
-    expect(firstMark).toBeLessThan(applyAt);
-    const conflictBranch = apply.slice(apply.indexOf('if (decision.kind === "conflict") {'), applyAt);
-    expect(conflictBranch).toContain("markHandled(item);");
+    expect(apply.indexOf("this.applyEdit(document, text)")).toBeGreaterThan(applyAt);
+    const settled = apply.indexOf('let result = attempted ?? "failed";');
+    expect(settled).toBeGreaterThan(applyAt);
+    expect(apply.indexOf("markHandled(item);", settled)).toBeGreaterThan(settled);
+    // 当てている間・当て直しを待っている間には進めない
+    const inFlight = apply.slice(applyAt, apply.indexOf('if (decision.kind === "conflict") {'));
+    expect(inFlight).not.toContain("markHandled(");
   });
 
   test("重なって控えへ回すときは、今の本文を送る前に進める（送った本文を画面が捨てない）", () => {
     const conflictBranch = between('if (decision.kind === "conflict") {', 'return "conflict";');
     expect(conflictBranch.indexOf("markHandled(item);")).toBeGreaterThan(-1);
     expect(conflictBranch.indexOf("markHandled(item);")).toBeLessThan(conflictBranch.indexOf("sendNow();"));
+  });
+
+  /*
+    断られ続けた便は、文書に画面の知らない変更があるなら控えへ回す（2026-12-23）。送り直しに
+    任せると、次に届く本文で画面が組み直され、打った字がどこにも残らない
+  */
+  test("当て直しても入らず、文書が変わっていたら、送る前に進めて控えへ回す", () => {
+    // 最後の1回を断られた間の変更も見る（decision は当てる前の本文での判断）
+    expect(apply).toContain("const screenIsBehind = decision.rebased || toLf(document.getText()) !== before;");
+    const branch = between('if (result === "failed" && screenIsBehind) {', 'return "conflict";');
+    expect(branch).toContain("ledger.rememberRejected(item.text, decision.baseKey);");
+    expect(branch.indexOf("markHandled(item);")).toBeGreaterThan(-1);
+    expect(branch.indexOf("markHandled(item);")).toBeLessThan(branch.indexOf("sendNow();"));
+  });
+
+  test("文書は、当てる直前に毎回読み直す（待ちを挟まない）", () => {
+    const decide = between("decide: () => {", "apply: (text) =>");
+    expect(decide).toContain("before = toLf(document.getText());");
+    expect(decide).toContain("return ledger.decide(item, before);");
+    expect(decide).not.toContain("await ");
   });
 
   test("編集部が校閲中で入れないときも、送る前に進める", () => {

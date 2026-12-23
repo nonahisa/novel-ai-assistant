@@ -52,8 +52,9 @@ describe("種類を変えたら、開いている原稿の下段を描き直す"
   });
 
   test("読み直した種類で、下段の字数と目安を送り直す", () => {
-    // 窓の幅は resolveCustomTextEditor の頭から「case "count":」まで届く長さ（1.20.0 の題の欄・扉絵の枠で 40000 を越えた）
-    const resolve = body(editor(), "async resolveCustomTextEditor(", 45000);
+    // 窓の幅は resolveCustomTextEditor の頭から「case "count":」まで届く長さ（1.20.0 の題の欄・扉絵の枠で 40000、
+    // 1.31.1 の打った字の当て直しで 45000 を越えた）
+    const resolve = body(editor(), "async resolveCustomTextEditor(", 50000);
     const entry = body(resolve, "refreshKind:", 900);
     expect(entry).toContain("this.kindOfDocument(document)");
     expect(entry).toContain("this.sendCount(");

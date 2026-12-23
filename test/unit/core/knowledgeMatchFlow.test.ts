@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findContradictionCandidates } from "../../../src/core/contradictionMatch";
+import { findContradictionCandidates, isNotKnowing } from "../../../src/core/contradictionMatch";
 import { buildKnownCharacterTable } from "../../../src/core/factContradiction";
 import {
   buildFactContradictionIssue,
@@ -169,16 +169,18 @@ describe("知識の照合が黙る形（今の動きの記録。望ましい動�
     ).toEqual([]);
   });
 
-  it("台詞を kind: knowledge で返すと、その台詞自身が「最初に知った所」になって0件", () => {
-    // topic を付けられるのが knowledge だけなら、台詞に topic が付くのはこの形。
-    // 照合器はいちばん早い knowledge を獲得とみなすので、自分と自分を比べて終わる
+  it("台詞を kind: knowledge で返しても、その台詞自身を「最初に知った所」にしない", () => {
+    // topic を付けられるのが knowledge だけなら、台詞に topic が付くのはこの形
+    //（2026-12-23 の記録①では、知識の10対のうち5対）。確かめを通らなければ出さない候補にする
     const spokenAsKnowledge: RawFact = { ...SPOKEN, kind: "knowledge" };
     const { facts, candidates } = run({ 1: [spokenAsKnowledge], 2: [LEARNED] });
     expect(facts.filter((fact) => fact.topic === "王の死")).toHaveLength(2);
-    expect(candidates).toEqual([]);
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({ confidence: "low", needsVerify: true });
   });
 
-  it("topic の言い方が少しでも違うと、候補は0件", () => {
+  it("topic の重なりが1つの言葉だけなら、候補は0件", () => {
+    // 「国王」と「王」は別の並びなので、重なるのは「死」だけ
     expect(
       run({ 1: [{ ...SPOKEN, topic: "国王の死" }], 2: [LEARNED] }).candidates
     ).toEqual([]);
@@ -192,5 +194,81 @@ describe("知識の照合が黙る形（今の動きの記録。望ましい動�
       value: "王の死を知っている",
     };
     expect(run({ 1: [SPOKEN], 2: [alreadyKnows] }).candidates).toHaveLength(1);
+  });
+});
+
+describe("言い方の違う topic（2026-12-23 の記録①の本物の語）", () => {
+  const loose: RawFact = {
+    ...SPOKEN,
+    kind: "knowledge",
+    topic: "王が亡くなった",
+  };
+
+  it("「王が亡くなった」と「王の死」をつなぎ、確信度を下げて確かめに回す", () => {
+    const { candidates } = run({ 1: [loose], 2: [LEARNED] });
+    expect(candidates).toHaveLength(1);
+    expect(candidates[0]).toMatchObject({ confidence: "low", needsVerify: true });
+    expect(candidates[0].reason).toContain("同じ事柄と読んだ");
+  });
+
+  it("一字一句同じ topic の候補には、確かめが要る印を付けない（今までどおり）", () => {
+    const { candidates } = run({ 1: [SPOKEN], 2: [LEARNED] });
+    expect(candidates.map((item) => item.needsVerify)).toEqual([undefined]);
+  });
+
+  it("似た topic で先に知っていれば出さない", () => {
+    const heard: RawFact = { ...LEARNED, line: 1, topic: "王が死んだこと" };
+    expect(run({ 1: [heard, loose], 2: [LEARNED] }).candidates).toEqual([]);
+  });
+
+  it("「知っている」だけの事実は、知った所として使わない", () => {
+    const knows: RawFact = { ...LEARNED, value: "王の死を知っている" };
+    expect(run({ 1: [loose], 2: [knows] }).candidates).toEqual([]);
+  });
+
+  it("同じことを何度口にしていても、1つの獲得につき1件だけ", () => {
+    const again: RawFact = { ...loose, line: 4 };
+    expect(run({ 1: [loose, again], 2: [LEARNED] }).candidates).toHaveLength(1);
+  });
+});
+
+describe("「知らなかった」を獲得の記録に数えない", () => {
+  it("知る前の「聞かされていなかった」のあとに口にしていれば候補にする", () => {
+    // 記録①の chishiki-10：台詞と同じ行の「聞かされていなかった」が獲得になっていた
+    const notTold: RawFact = {
+      ...LEARNED,
+      line: 1,
+      predicate: "王の死",
+      value: "誰からも、何も聞かされていなかった",
+    };
+    expect(run({ 1: [notTold, SPOKEN], 2: [LEARNED] }).candidates).toHaveLength(1);
+  });
+
+  it.each([
+    "誰も番号を知らなかった",
+    "誰からも、何も聞かされていなかった",
+    "王の死を知らない",
+    "何も知らされていない",
+    "知らずにいた",
+    "まだ気づいていない",
+    "聞いたことがない",
+  ])("打ち消しと読む：%s", (value) => {
+    expect(isNotKnowing({ predicate: "知識", value })).toBe(true);
+  });
+
+  it.each([
+    // 記録①の本物の値
+    "王の死",
+    "船が沈んだこと",
+    "この宿を売ることにした",
+    // 知っている側（chishiki-10 のテッサイ）
+    "宿を売ることを誰にも話していない",
+    "その日まで、船が沈んだことを知らなかった",
+    "知らなかったが、いま知った",
+    "知らない者はいない",
+    "知らないはずがない",
+    "知らないふりをした",
+  ])("打ち消しと読まない：%s", (value) => {
+    expect(isNotKnowing({ predicate: "知識", value })).toBe(false);
   });
 });

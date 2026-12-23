@@ -222,9 +222,36 @@ const UNSURE_DENIAL_PATTERN =
 const AFFIRMATION_PATTERN =
   /(矛盾してい(る|ます|た)(?![かの])|矛盾する(?![かの]|確証|根拠|証拠|可能性(?!が高))|食い違ってい(る|ます|た)(?![かの])|矛盾の可能性が高|乖離(が|は)?(あ|見|生じ|し)|(矛盾|食い違い|相違|齟齬)として(指摘|報告)(し(?!な|ませ)|いたし|する(?![のこ必べにまほ]))|(矛盾|食い違い|相違|齟齬)として挙げ(ます|る(?![のこ必べにまほ])))/;
 
-export function deniesContradiction(text: string): boolean {
+/**
+ * 一致を認めたうえで、続けて別の話・本文の側を述べる形
+ * （「田植えの時期として整合している**が、第2話では**真冬の風が吹いている」）。
+ *
+ * 2026-12-23 に足した。「対」の台の測り③で、gemma4:26b が jikei-02 の仕込み（六月の朝 →
+ * 真冬の風）を言い当てた指摘が、前半の「整合している」だけで落ちていた。
+ *
+ * **「〜が、」だけでは読み分けない。** 罠に付いた余計な指摘にも「整合しているが、
+ * 厳密な日数計算において微細なズレが…」「整合しているように見えるが、第2話の…」が
+ * ある（2026-09-24 の記録）。言い切りの直後に「第N話では」「本文では」と**別の所の中身**が
+ * 続くときだけにする
+ */
+const CONCEDED_AGREEMENT =
+  /(?:(?:一致|合致|整合)してい(?:る|ます)|整合(?:性)?(?:は|が)?(?:取|と)れてい(?:る|ます))(?:が|けど|けれども?|ものの)、(?:しかし、?)?(?=(?:第[0-9０-９一二三四五六七八九十百]+話|本文|この話|対象の話)(?:で|に)は([^。．\n]*))/gu;
+
+/** 続きが食い違いを述べていない（一致の続き・程度の話・見込みだけ）。このときは今までどおり落とす */
+const NO_CONTRAST_AFTER =
+  /整合|一致|合致|同じ|自然|妥当|適切|問題|沿って|通り|どおり|ずれ|ズレ|タイト|微|わずか|若干|可能性|かもしれ/u;
+
+/** 認めた一致の言葉だけを取り除く。残りに打ち消しがあれば、それで落ちる */
+function withoutConcededAgreement(text: string): string {
+  return text.replace(CONCEDED_AGREEMENT, (matched: string, after: string) =>
+    NO_CONTRAST_AFTER.test(after) ? matched : ""
+  );
+}
+
+export function deniesContradiction(source: string): boolean {
   // 打ち消しの言葉が混ざっていても、どこかで言い切っていれば本物の指摘
-  if (AFFIRMATION_PATTERN.test(text)) return false;
+  if (AFFIRMATION_PATTERN.test(source)) return false;
+  const text = withoutConcededAgreement(source);
   return (
     DENIAL_PATTERN.test(text) ||
     SELF_CLEARED_PATTERN.test(text) ||

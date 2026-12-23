@@ -24,6 +24,13 @@ import {
 
 afterAll(closeHarness, 60_000);
 
+/**
+ * 模した変換を使えるか。Mac の画面を出さない Edge には `Input.imeSetComposition` が無く
+ * （「wasn't found」で、製品の動きを見る前に落ちる。2026-12-23）、変換の件だけ飛ばす。
+ * 画面のある VS Code で同じ命令を使うほかの試験は、Mac でも通る。**Windows では必ず流す**
+ */
+const CAN_COMPOSE = process.platform !== "darwin";
+
 const LINES = ["# 雨の日", "上の段落です。", "頼んだ行の字です。", "下の段落です。", "いちばん下の行です。"];
 const DOC = LINES.join("\n");
 /** 頼む所の印。model の中だけで使い、原稿には入れない */
@@ -84,7 +91,7 @@ const outsideCut = (name: string, change: (text: string) => string, mayRefuse = 
   mayRefuse,
 });
 
-const CUTS: Cut[] = [
+const ALL_CUTS: Cut[] = [
   {
     name: "頼んだ所で打つ",
     typing: true,
@@ -153,6 +160,7 @@ const CUTS: Cut[] = [
     mayRefuse: true,
   },
 ];
+const CUTS = ALL_CUTS.filter((cut) => CAN_COMPOSE || cut.name !== "頼んだ所で変換する");
 
 const COUNTS = ["別の所", "文を割った", "二重", "字が消えた・増えた", "奪った焦点", "知らせなしで残った"] as const;
 type Count = (typeof COUNTS)[number];
@@ -351,7 +359,7 @@ describe("焦点を奪わない", () => {
 });
 
 describe("変換の途中に保存が済む", () => {
-  test("変換が終わるまで待ち、確定した字を割らずに入れる", async () => {
+  test.skipIf(!CAN_COMPOSE)("変換が終わるまで待ち、確定した字を割らずに入れる", async () => {
     const h = await openAt("行の終わり");
     try {
       const seq = await paste(h);

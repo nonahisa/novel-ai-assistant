@@ -12,6 +12,7 @@ import {
 import {
   AtomicWriteFileError,
   atomicWriteFile,
+  replaceFileIfStillSame,
   createManagedRecoveryPath,
   pruneManagedRecoveries,
 } from "./atomicWrite";
@@ -164,7 +165,7 @@ export async function writeTextFilePreservingFormat(
  * **文字コードを変えるので、`writeTextFilePreservingFormat` の「変わった所だけ置き換える」は
  * 使えない**（全部の字の符号が変わる）。バイト列は `sjisToUtf8.ts` が生のバイトから作り、
  * 本文の字と改行のバイトは1つも変えない。書き込みの手順と関所（校閲中・未保存・競合の印・
- * ハッシュの2回の照合・控え→削除→作り直し・控えの世代）は、本文の書き戻しと同じものを通る
+ * ハッシュの3回の照合・控え→削除→作り直し・控えの世代）は、本文の書き戻しと同じものを通る
  * （写しを作ると、片方だけ直る日が来る）。
  *
  * Shift_JIS でない・読めないバイトがある話は `encoding_error` で断る（呼ぶ側は先に
@@ -207,7 +208,7 @@ export async function convertTextFileToUtf8(
  *
  * それ以外の守りは本文の書き戻しと同じものを通る（写しを作ると、片方だけ直る日が来る）：
  * 校閲中の話は書かない・未保存の文書があれば書かない・受け取った中身にも今の中身にも
- * 競合の印があれば書かない・ハッシュを2回照らす・今の中身を回復先へ控えてから消して
+ * 競合の印があれば書かない・ハッシュを3回照らす・今の中身を回復先へ控えてから消して
  * 作り直す（5世代）。本文だけでなく設定資料・人物の JSON もこの道で書く——どれも控えが残る。
  */
 export async function replaceFileWithReceivedBytes(
@@ -316,11 +317,69 @@ async function replaceBodyBytes(
     };
   }
 
+  /*
+    書き換える直前に、もう一度だけ照らす。控えを写しているあいだに外（同期・別のアプリ）で
+    書かれた字は、控えにも新しい中身にも無いので、そのまま書き換えるとどこにも残らない。
+    打ち始めた字（未保存）は、読み直しを待つ間のぶんも拾えるよう最後に見る。
+    外で消された・動かされたときも止める（元の場所に作り直すと、同じ話が2つになりうる）
+  */
+  let refusal: "modified_externally" | "unsaved_changes" | undefined;
+  const stillSame = async (): Promise<boolean> => {
+    try {
+      const latest = await vscode.workspace.fs.readFile(uri);
+      refusal = hashBytes(latest) !== expectedHash ? "modified_externally" : undefined;
+    } catch {
+      refusal = "modified_externally";
+    }
+    if (!refusal && hasUnsavedChanges(filePath)) refusal = "unsaved_changes";
+    return refusal === undefined;
+  };
+  /**
+   * いま作った控えを片づける。**ディスクの原稿が照合したままと分かっているときだけ**呼ぶ
+   * （控えは同じ中身の写し）。残すと、止まるたびに1つ増え、次に書けたときの整理（5世代）で
+   * 前の版が押し出される。外で変わっていたときは、変わる前の唯一の写しになりうるので残す
+   */
+  const dropFreshRecovery = async (): Promise<void> => {
+    try {
+      await vscode.workspace.fs.delete(path.toUri(recoveryPath), { useTrash: false });
+    } catch {
+      // 片づけられなくても、同じ中身の控えが1つ余るだけ
+    }
+  };
+  const stopped = async (): Promise<WriteTextFileResult> => {
+    if (refusal === "unsaved_changes") await dropFreshRecovery();
+    return { ok: false, reason: refusal ?? "modified_externally" };
+  };
+  /** 書けない事情があって、原稿に触れずに止める */
+  const stoppedUntouched = async (detail: string): Promise<WriteTextFileResult> => {
+    if (!(await stillSame())) return stopped();
+    await dropFreshRecovery();
+    return { ok: false, reason: "path_conflict", detail };
+  };
+
+  /*
+    まず、1回の名前の変更で入れ替える（保存先が「無い」瞬間を作らない。2026-12-23）。
+    消してから作り直す道では、その間に VS Code や PC が落ちると本文の場所にファイルが無く、
+    読み手（同期・ほかのアプリ）からも一瞬「無い」と見えた
+  */
+  const placed = await replaceFileIfStillSame(filePath, bytes, stillSame);
+  if (placed === "refused") return stopped();
+  if (placed === "not_staged") {
+    return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
+  }
+  if (placed === "replaced") {
+    await pruneManagedRecoveries(filePath);
+    notifyWorkRecordWritten(filePath);
+    return { ok: true, recoveryPath };
+  }
+
+  // 1手の入れ替えが使えない場所（ブラウザ版・ほかのアプリが掴んでいる）だけ、消して作り直す
+  if (!(await stillSame())) return stopped();
   try {
     await vscode.workspace.fs.delete(uri, { useTrash: false });
   } catch {
-    // 削除できなければ原稿本体にはまだ触れていない。回復先のコピーだけ残るが実害はない
-    return { ok: false, reason: "modified_externally" };
+    // 削除できなければ、原稿にはまだ触れていない
+    return stoppedUntouched("ほかのアプリが原稿を開いているため、書き換えられませんでした。原稿は元のままです。");
   }
 
   try {

@@ -43,6 +43,7 @@ import {
   type TravelStageStats,
 } from "../core/factContradiction";
 import type { SceneClockEpisode } from "../core/sceneClock";
+import { judgeAges } from "../core/ageArithmetic";
 import {
   isTravelDistanceChunk,
   plannedTravelCueCalls,
@@ -97,8 +98,10 @@ import {
   collectFactsFromChunk,
   factVerifyPromptVersion,
   factVerifySourceOf,
+  settleVerifyOutcome,
   identityVerifyMaterialOf,
   deathVerifyMaterialOf,
+  knowledgeVerifyMaterialOf,
   travelVerifyMaterialOf,
   lineTextOf,
   type FactVerifySource,
@@ -122,6 +125,7 @@ import {
   CONTRADICTION_VERIFY_TEMPERATURE,
   type DeathVerifyMaterial,
   type IdentityVerifyMaterial,
+  type KnowledgeVerifyMaterial,
   type TravelVerifyMaterial,
   type VerifyRejectReason,
 } from "../prompts/contradictionVerify";
@@ -576,6 +580,8 @@ export async function checkFactContradictions(
   const issues: FactContradictionIssue[] = [];
   const verifyRejected: Array<{ reason?: VerifyRejectReason }> = [];
   let verifyUndecided = 0;
+  /** 確かめられなかったので出さなかった候補（topic を寄せたもの） */
+  let verifyWithheld = 0;
   let candidates: ContradictionCandidate[] = [];
   /** 作者が前に退けたので落とした候補の件数（`skipDismissed`） */
   let dismissedSkipped = 0;
@@ -916,10 +922,18 @@ export async function checkFactContradictions(
           transitions: identity.transitions,
           scenes: identity.scenes,
           dwellings: identity.dwellings,
-          names: identity.names,
+          // 心と体の記録が無い作品では `identity.names` が空なので、人物の表を下に敷く（MCP の口と同じ）
+          names: new Map([...nameById, ...identity.names]),
           afterlives,
           travelTimes: travel.travelTimes,
           whereabouts: travel.whereabouts,
+          // 年齢と経った年数の引き算（6.88.6。MCP の口と同じ関数）
+          ageVerdicts: judgeAges({
+            facts: identity.facts,
+            places: factPlaces,
+            episodes,
+            characters,
+          }),
         },
         allowed.map((entry) => entry.key)
       );
@@ -972,6 +986,11 @@ export async function checkFactContradictions(
         // 「確かめていない」と断る（検証できないことを、指摘を消す理由にしない）
         log.step("矛盾検知（事実の照合）：判定のAIが選べないため、候補をそのまま出します");
         for (const candidate of candidates) {
+          // 見込みの低い候補（topic を寄せたもの）だけは、確かめずに出さない
+          if (candidate.needsVerify) {
+            verifyWithheld++;
+            continue;
+          }
           const sides = await resolveSides(candidate, factById);
           if (sides) issues.push(toIssue(candidate, sides, undefined));
         }
@@ -1091,7 +1110,7 @@ export async function checkFactContradictions(
               rightLineText: sides.rightLineText,
               aiMarkers: travelMarkers,
             });
-            const outcome = await verify({
+            const answered = await verify({
               source: factVerifySourceOf(candidate),
               travel,
               // 体と心の照合の候補だけ、心と体の記録とコードの読みを添える（identity 1.0）
@@ -1102,6 +1121,13 @@ export async function checkFactContradictions(
                 leftPlace,
                 leftSourceText: leftPlace ? await readSource(leftPlace.filePath) : undefined,
                 rightPlace: sides.place,
+              }),
+              // 知識の照合の候補だけ、口にした人物・コードの読み・口にした所の前後を添える（knowledge 1.0）
+              knowledge: knowledgeVerifyMaterialOf({
+                candidate,
+                leftPlace,
+                leftSourceText: leftPlace ? await readSource(leftPlace.filePath) : undefined,
+                names: nameById,
               }),
               provider: verifier.provider,
               model: verifier.model,
@@ -1125,6 +1151,13 @@ export async function checkFactContradictions(
               }),
             });
 
+            // コードで決まっていること（年齢の引き算・確かめが要る候補）を当てる（MCP の口と同じ関数）
+            const outcome = settleVerifyOutcome(candidate, answered);
+            if (outcome.undecided && !outcome.keep) {
+              verifyWithheld++;
+              log.step(`判定できず出していません: ${issue.excerpt.slice(0, 20)}（${outcome.explanation}）`);
+              continue;
+            }
             if (outcome.undecided) verifyUndecided++;
             if (!outcome.keep) {
               verifyRejected.push({ reason: outcome.reason });
@@ -1167,7 +1200,7 @@ export async function checkFactContradictions(
   const allowedSkipped = allowedHits.size;
 
   const rejectionNote = describeStoryFactRejections(rejections);
-  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided);
+  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided, verifyWithheld);
   const candidateNote = describeCandidateTypes(candidates);
 
   if (unlocatable > 0) {
@@ -1471,7 +1504,7 @@ export async function checkFactContradictions(
     knownAt: string;
     /**
      * 文面の種類（`factVerifySourceOf`）。移動の照合なら travel、体と心の照合なら identity、
-     * 死亡後の登場なら death
+     * 死亡後の登場なら death、知識の照合なら knowledge
      */
     source: FactVerifySource;
     /** 移動の照合の材料（`travelVerifyMaterialOf`）。ほかの候補なら undefined */
@@ -1480,6 +1513,8 @@ export async function checkFactContradictions(
     identity: IdentityVerifyMaterial | undefined;
     /** 死亡後の登場の材料（`deathVerifyMaterialOf`）。ほかの候補なら undefined */
     death: DeathVerifyMaterial | undefined;
+    /** 知識の照合の材料（`knowledgeVerifyMaterialOf`）。ほかの候補なら undefined */
+    knowledge: KnowledgeVerifyMaterial | undefined;
     fingerprint: string;
     /** 判定の覚えの鍵（`verifyKeyFor`。判定のAIのもの） */
     cacheKey: ReturnType<typeof verifyKeyFor>;
@@ -1518,6 +1553,7 @@ export async function checkFactContradictions(
           travel: input.travel,
           identity: input.identity,
           death: input.death,
+          knowledge: input.knowledge,
         }),
         model: input.model,
         temperature: CONTRADICTION_VERIFY_TEMPERATURE,

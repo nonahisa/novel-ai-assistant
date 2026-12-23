@@ -2713,6 +2713,24 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     unsentTimer = setTimeout(checkUnsent, Math.max(0, ms));
   }
 
+  /* refusedEdit:start */
+  /** 断られて、画面にしか無い字があるか（送り直して入れば下りる） */
+  let editRefused = false;
+  /**
+   * 届いた本文で画面を描き直す前に、**断られて画面にしか無い字を帯へ控える**（設計書6.25.9。
+   * 2026-12-23）。断られた便は裁き終えた番号に入るので、次に届く本文は門（updateBehindTyping）を
+   * 通り、描き直すと打った字がどこにも残らない。
+   * 変換中は描き直さないので、控えない（確定前の字を拾わない）
+   */
+  function keepRefusedText(incoming) {
+    if (!editRefused || unconfirmed === null || composing) return;
+    editRefused = false;
+    const typed = screenText();
+    if (typed.replace(/\\r\\n?/g, "\\n") === incoming.replace(/\\r\\n?/g, "\\n")) return;
+    offerConflict(typed);
+  }
+  /* refusedEdit:end */
+
   /** 拡張機能から届いた「入った／入れられなかった」 */
   function takeEditApplied(message) {
     hearFromHost();
@@ -2750,6 +2768,8 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
           : "拡張機能が「入れられなかった」と返した（便" + message.seq + "）"
       );
       if (readonly) paintUnsent();
+      // 読み取り専用の字は、文書（メモリの上）と拡張機能の控えに在る。どこにも無いのは断られた字だけ
+      else editRefused = true;
       // 返事をくれた相手はいる。知らせを出した時刻より後に聞いたことにする
       // （同じ瞬間でも時計が1ms進むと「相手がいない」側に倒れるため）
       hearFromHost();
@@ -2760,6 +2780,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     if (unconfirmed === null) return;
     if (message.seq >= unconfirmed.seq) {
       unconfirmed = null;
+      editRefused = false;
       if (unsentTimer !== null) {
         clearTimeout(unsentTimer);
         unsentTimer = null;
@@ -6201,6 +6222,7 @@ ${RESUME_WRITING_LABEL ? `
     }
     if (message.type === "update") {
       updateTaken = true;
+      keepRefusedText(message.text);
       /*
         **開くときの見た目を当てる**（設計書6.25.5）。
         向き・大きさ・面の決め方は拡張機能側（core/manuscriptAppearance.ts）
