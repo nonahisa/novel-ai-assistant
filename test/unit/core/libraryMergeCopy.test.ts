@@ -7,7 +7,7 @@ import {
 import type { MergePlan } from "../../../src/core/libraryMerge";
 import type { WorkEntry } from "../../../src/models/types";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
-import { FileType, workspace } from "../support/vscodeStub";
+import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
 
 /**
  * 書庫へまとめ直すときの、**写す側と登録簿の側**（設計書5.7.10）。
@@ -68,21 +68,21 @@ beforeEach(() => {
     readDirectory: async (uri: { fsPath: string }) => {
       const found = childrenOf(uri.fsPath);
       // 実物は、無いフォルダーで例外を投げる（`collectFiles` はそれで止まる）
-      if (found.length === 0) throw new Error("見つかりません");
+      if (found.length === 0) throw new FileSystemError("見つかりません", "FileNotFound");
       return found;
     },
     stat: async (uri: { fsPath: string }) => {
       const target = key(uri.fsPath);
-      const exists =
-        files.has(target) ||
-        [...files.keys()].some((full) => full.startsWith(`${target}/`));
-      if (!exists) throw new Error("見つかりません");
-      return { type: FileType.File, ctime: 0, mtime: 0, size: 0 };
+      const file = files.get(target);
+      if (file) return { type: FileType.File, ctime: 0, mtime: 0, size: file.byteLength };
+      const exists = [...files.keys()].some((full) => full.startsWith(`${target}/`));
+      if (!exists) throw new FileSystemError("見つかりません", "FileNotFound");
+      return { type: FileType.Directory, ctime: 0, mtime: 0, size: 0 };
     },
     createDirectory: async () => undefined,
     readFile: async (uri: { fsPath: string }) => {
       const bytes = files.get(key(uri.fsPath));
-      if (!bytes) throw new Error("見つかりません");
+      if (!bytes) throw new FileSystemError("見つかりません", "FileNotFound");
       return bytes;
     },
     writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
@@ -207,6 +207,72 @@ describe("途中で取りやめたとき", () => {
     expect(outcome.ok).toBe(false);
     expect(outcome.detail).toContain("上書きしません");
     expect(has("C:/書庫/いじめられっ子/本文/001.txt")).toBe(false);
+  });
+});
+
+/**
+ * **読めなかったことを「無い」と読まない**（2026-12-24）。下のフォルダーの一覧だけが失敗すると、その章が
+ * 抜けたまま「できた」になり、「元のフォルダーはご自身で消してください」と案内していた。
+ */
+describe("読めないものがあるとき", () => {
+  /** `method` を、道が `suffix` で終わるときだけ権限の失敗にする */
+  function failOn(method: "readDirectory" | "stat", suffix: string): void {
+    const original = workspace.fs[method] as unknown as (uri: { fsPath: string }) => Promise<unknown>;
+    Object.assign(workspace.fs, {
+      [method]: async (uri: { fsPath: string }) => {
+        if (key(uri.fsPath).endsWith(suffix)) throw new FileSystemError("権限がありません", "NoPermissions");
+        return original(uri);
+      },
+    });
+  }
+
+  it("章のフォルダーの一覧が失敗したら、その作品を失敗にし、1つも写さない", async () => {
+    put("C:/小説/いじめられっ子/本文/001.txt", new Uint8Array([1]));
+    put("C:/小説/いじめられっ子/本文/第二章/002.txt", new Uint8Array([2]));
+    failOn("readDirectory", "/小説/いじめられっ子/本文/第二章");
+
+    const outcome = await mergeOne(plan, running);
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("本文/第二章");
+    expect([...files.keys()].some((one) => one.includes("/書庫/"))).toBe(false);
+  });
+
+  it("写す先が在るのかを調べられなければ、無いとみなして書かない", async () => {
+    put("C:/小説/いじめられっ子/本文/001.txt", new Uint8Array([1]));
+    failOn("stat", "/書庫/いじめられっ子");
+
+    const outcome = await mergeOne(plan, running);
+
+    expect(outcome.ok).toBe(false);
+    expect([...files.keys()].some((one) => one.includes("/書庫/"))).toBe(false);
+  });
+
+  it("写している間に元の話が増えたら、できたと言わない", async () => {
+    put("C:/小説/いじめられっ子/本文/001.txt", new Uint8Array([1]));
+    const write = workspace.fs.writeFile as unknown as (uri: { fsPath: string }, bytes: Uint8Array) => Promise<void>;
+    workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+      await write(uri, bytes);
+      put("C:/小説/いじめられっ子/本文/002.txt", new Uint8Array([2]));
+    }) as never;
+
+    const outcome = await mergeOne(plan, running);
+
+    expect(outcome.ok).toBe(false);
+    expect(outcome.detail).toContain("本文/002.txt");
+  });
+
+  it("写したあとで、写しの大きさが元と違っていたら、できたと言わない", async () => {
+    put("C:/小説/いじめられっ子/本文/001.txt", new Uint8Array([1, 2, 3]));
+    const read = workspace.fs.readFile as unknown as (uri: { fsPath: string }) => Promise<Uint8Array>;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      const bytes = await read(uri);
+      // 読み直しの照合が済んだ直後に、写しが切り詰められた
+      if (key(uri.fsPath).includes("/書庫/")) put(uri.fsPath, new Uint8Array([1]));
+      return bytes;
+    }) as never;
+
+    expect(await mergeOne(plan, running)).toMatchObject({ ok: false });
   });
 });
 

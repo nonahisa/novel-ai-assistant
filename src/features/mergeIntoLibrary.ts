@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
+import { isNotFound } from "../core/fileRead";
 import { sha256Bytes } from "../core/hash";
 import type { WorkRegistry } from "../core/workRegistry";
 import {
@@ -112,7 +113,8 @@ async function worksWithHistory(
 ): Promise<Set<string>> {
   const found = new Set<string>();
   for (const plan of plans) {
-    if (await exists(path.join(plan.work.folderPath, ".git"))) {
+    // 調べられなければ「持っている」とみなす。持っていないと読むと、元を消すと履歴も失うことを言わない
+    if (await exists(path.join(plan.work.folderPath, ".git")).catch(() => true)) {
       found.add(plan.work.id);
     }
   }
@@ -277,6 +279,21 @@ export async function mergeOne(
       }
     }
 
+    /*
+      **写し終えたあとで、元と写しを数え直して照らす**（2026-12-24）。1つずつの照合は、並べ損ねた
+      ファイルと、写している間に元へ増えたファイルに気づかない。このあと「元は消してよい」と言うので、
+      そろっていると確かめてから「できた」とする
+    */
+    const gap = await firstGap(plan.work.folderPath, plan.destination);
+    if (gap !== undefined) {
+      return {
+        workId,
+        title,
+        ok: false,
+        detail: `元と写しがそろっていません（${gap}）。元の作品はそのままです。途中まで写したものは「${plan.destination}」にあります`,
+      };
+    }
+
     // **記録の直前に書き先を向ける**（0.43.3 と同じ）。向けないと
     // 出力チャンネル止まりで、VS Code を閉じると消える。
     // **写す前の場所へ書く**——移した先はまだ登録されていない
@@ -291,19 +308,40 @@ export async function mergeOne(
   }
 }
 
+/** 在るか。**「無い」のほかの失敗は投げる**——無いとみなすと、在る写し先へ上書きする */
 async function exists(target: string): Promise<boolean> {
   try {
     await vscode.workspace.fs.stat(path.toUri(target));
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw error;
   }
+}
+
+/** 元と写しで、数か大きさの合わない最初のファイル。そろっていれば undefined */
+async function firstGap(source: string, copy: string): Promise<string | undefined> {
+  const [from, to] = [await collectFiles(source), await collectFiles(copy)];
+  const copied = new Set(to);
+  for (const relative of from) {
+    if (!copied.delete(relative)) return relative;
+    const [a, b] = [
+      await vscode.workspace.fs.stat(path.toUri(path.join(source, relative))),
+      await vscode.workspace.fs.stat(path.toUri(path.join(copy, relative))),
+    ];
+    if (a.size !== b.size) return relative;
+  }
+  // 写しにだけ在る＝写している間に元から消えた
+  return [...copied][0];
 }
 
 /**
  * 写すファイルを、作品フォルダーからの相対パスで並べる。
  *
  * `.git` とキャッシュは写さない（`core/libraryMerge.ts` の `shouldSkip`）。
+ *
+ * **並べられないものがあれば投げて、その作品を失敗にする。** 飛ばすと、その章が抜けたまま「できた」になり、
+ * 元を消すよう案内する（2026-12-24）
  */
 async function collectFiles(root: string): Promise<string[]> {
   const found: string[] = [];
@@ -313,16 +351,22 @@ async function collectFiles(root: string): Promise<string[]> {
     let entries: [string, vscode.FileType][];
     try {
       entries = await vscode.workspace.fs.readDirectory(path.toUri(current));
-    } catch {
-      return;
+    } catch (error) {
+      throw new Error(
+        `「${relative || path.basename(root)}」の中を読めませんでした（${error instanceof Error ? error.message : String(error)}）`
+      );
     }
     for (const [name, kind] of entries) {
       const next = relative ? `${relative}/${name}` : name;
       if (shouldSkip(next)) continue;
       if (kind === vscode.FileType.Directory) {
         await walk(next);
-      } else if (kind === vscode.FileType.File) {
+      } else if ((kind & vscode.FileType.File) !== 0) {
+        // リンクのファイルも、指す先の中身を写す（写しは手元だけでそろう）
         found.push(next);
+      } else {
+        // リンクのフォルダーは中をたどらない（輪になりうる）。黙って落とさず、写せないと言う
+        throw new Error(`「${next}」はほかの場所へのリンクなどのため、写せません`);
       }
     }
   }
