@@ -24,7 +24,7 @@ import {
   Chunk,
   MIN_CHUNK_CHARS,
 } from "../core/chunker";
-import { chunksOfEpisodeFile } from "../core/episodeChunks";
+import { chunksOfEpisodeFile, chunksOfSources } from "../core/episodeChunks";
 // 分け直しの手順は1か所に置く（設計書6.27.10）。ここに写しを持つと、
 // 逃げ道を直したときに片方だけが古いままになる
 import { isContextOverflow, retryOnOverflow, splitForRetry } from "./chunkRetry";
@@ -81,6 +81,16 @@ import {
 } from "../core/runLog";
 import { writeExtractedIndex } from "../core/extractedIndexStore";
 import { readEpisodeContents } from "./extractionFreshness";
+import {
+  EPISODE_EXTRACT_LABEL,
+  loadEpisodeMergeBase,
+  recordEpisodeExtracted,
+  resolveEpisodeTarget,
+  stageEpisodeUpdates,
+  warnNoBody,
+  type EpisodeExtractRequest,
+  type EpisodeMergeBase,
+} from "./extractThisEpisode";
 import {
   resolveMaxOutputTokens,
   resolveOutputLimitForSend,
@@ -349,6 +359,15 @@ export interface ExtractCharactersOptions {
    * 確認も競合の問いも出さない。**外から渡さない**——このファイルの中の読み直しだけが立てる
    */
   presaved?: boolean;
+  /**
+   * この話だけを読む（作者の頼み 2026-12-23。設計書6.17.2「この話だけの抽出」）。
+   * 省略すると作品全体（これまでどおり）。
+   *
+   * **新しい道は作らない。** 頼み方・検算・マージ・保存は作品全体とまったく同じで、
+   * 違うのは送る塊（この話の分だけ）と、全話を読んだ前提の後始末をしないことだけ。
+   * 作品の語り手は、これまでどおり**全話の本文から**決める（読むのは手元だけで、送らない）
+   */
+  episode?: EpisodeExtractRequest;
 }
 
 /**
@@ -364,6 +383,22 @@ export async function extractCharacters(
   options: ExtractCharactersOptions = {}
 ): Promise<FeatureRunResult> {
   const saveKinds = new Set<ExtractKind>(options.kinds ?? ALL_EXTRACT_KINDS);
+  // どの話かは、AI の設定より先に決める。話を開いていないだけなのに、AI の側の
+  // 失敗を先に見せない
+  const target = options.episode
+    ? await resolveEpisodeTarget(work, options.episode, {
+        unsaved: (options.presave?.count ?? 0) > 0,
+      })
+    : undefined;
+  if (options.episode && !target) return "failed";
+  /** 「（この話：第3話）」。作品全体なら空で、これまでの字と1文字も変わらない */
+  const scopeNote = target ? `（この話：${target.label}）` : "";
+  /**
+   * 確認・知らせ・操作の記録に出す名前。**範囲を必ず入れる**——作品全体の抽出と
+   * 同じ字だと、作者があとで記録を読んだときに、全話を読んだ回と取り違える
+   */
+  const runName = `設定資料の抽出${scopeNote}`;
+
   const resolved = await ensureConfigured(registry, "extract");
   if (!resolved) return "failed";
 
@@ -376,7 +411,7 @@ export async function extractCharacters(
     feature: "extract",
     provider: resolved.provider,
     model: resolved.model,
-    actionLabel: "設定資料の抽出",
+    actionLabel: runName,
   });
   if (!modelInfo) return "failed";
 
@@ -456,10 +491,20 @@ export async function extractCharacters(
 
   // 競合マーカーを含むファイルはAI処理をブロックする
   const conflicted: string[] = [];
+  /** この話だけの回で、読めなかったほかの話（語り手を決める本文から外す） */
+  const unreadable: string[] = [];
   const rawChunks: Chunk[] = [];
 
   for (const ep of scan.episodes) {
-    const file = await readTextFile(ep.filePath);
+    let file: Awaited<ReturnType<typeof readTextFile>>;
+    try {
+      file = await readTextFile(ep.filePath);
+    } catch (error) {
+      // この話は読めている。ほかの話が読めないだけで止めない
+      if (!target) throw error;
+      unreadable.push(ep.fileName);
+      continue;
+    }
     if (file.hasConflictMarkers) {
       conflicted.push(ep.fileName);
       continue;
@@ -487,12 +532,27 @@ export async function extractCharacters(
     );
   }
 
-  const chunks =
+  /** 作品全体の塊。この話だけの回でも、作品の語り手はこれから決める */
+  const workChunks =
     mergeChars > 0
       ? mergeAdjacentChunks(rawChunks, { maxChars: mergeChars })
       : rawChunks;
+  /*
+    **送る塊。** この話だけの回は、この話の本文だけを切り直す。作品全体の塊から
+    この話を含むものを選ぶと、まとめて送る設定のときに隣の話の本文まで送ってしまう。
+    1話が大きければ分かれるのは作品全体と同じ（切り方も同じ部品なので、その話だけで
+    1つの塊になる作品では、前に送った答えの控えがそのまま使える）
+  */
+  const chunks = target
+    ? chunksOfSources([target.source], { memoMarkers, maxChars: chunkChars, mergeChars }).filter(
+        (chunk) => chunk.text.trim() !== ""
+      )
+    : workChunks;
 
-  if (conflicted.length > 0 && options.presaved) {
+  if (target) {
+    // この話に競合があれば、もう止めてある。ほかの話の競合では止めず、訊きもしない
+    // （外したことは、始めたあとの記録に残す）
+  } else if (conflicted.length > 0 && options.presaved) {
     // 1回目（保存の前）に作者が「除外して続行」を選んである。同じことを2回訊かない
     logStep(`設定資料の抽出：未解決の競合 ${conflicted.length} 件を除外（保存のあとの読み直し）`);
   } else if (conflicted.length > 0) {
@@ -511,7 +571,8 @@ export async function extractCharacters(
   }
 
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("処理できる本文がありません。");
+    if (target) warnNoBody(target.label);
+    else vscode.window.showWarningMessage("処理できる本文がありません。");
     return "failed";
   }
 
@@ -582,7 +643,7 @@ export async function extractCharacters(
     // 入っていないので、一度どれかを抽出していれば、別の種別を選んでも
     // AIは呼ばれず、同じ応答から取り出して保存するだけになる
     vscode.window.showInformationMessage(
-      "すべてのチャンクが処理済みです。" +
+      (target ? `${runName}：この話は処理済みです。` : "すべてのチャンクが処理済みです。") +
         "AIは呼ばず、保存済みの応答から設定を取り出して反映します。"
     );
   } else {
@@ -592,7 +653,7 @@ export async function extractCharacters(
     if (
       !(await confirmProviderReachable(
         resolved.provider,
-        "設定資料の抽出",
+        runName,
         resolved.model
       ))
     ) {
@@ -641,6 +702,10 @@ export async function extractCharacters(
       configuredMaxOutputTokens
     );
     const message =
+      // 作品全体の確認には題が無い（文は変えない）。この話だけの回は、どの話かを1行目に出す
+      (target
+        ? `${runName}${target.label.includes(target.fileName) ? "" : ` ${target.fileName}`}\n`
+        : "") +
       `${chunks.length} チャンク中 ${pending.length} 件を処理します` +
       `（処理済み ${chunks.length - pending.length} 件はスキップ）。\n` +
       `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
@@ -652,11 +717,14 @@ export async function extractCharacters(
     if (options.presaved) {
       // 保存つきの確認でもう［実行］が選ばれた読み直し（2回目）。同じことを訊かない
       logStep(
-        `設定資料の抽出：保存つきの確認で実行が選ばれたので、保存した本文で読み直しました\n${message}`
+        `${runName}：保存つきの確認で実行が選ばれたので、保存した本文で読み直しました\n${message}`
       );
     } else {
       const confirmed = await confirmRun(message, "実行", {
-        remember: { id: "ai.run.extractCharacters", ai: confirmAiOf(resolved.provider, resolved.model) },
+        // **この話だけの回は、覚えも別にする**（`confirmMemory.ts`）
+        remember: target
+          ? { id: "ai.run.extractThisEpisode", ai: confirmAiOf(resolved.provider, resolved.model) }
+          : { id: "ai.run.extractCharacters", ai: confirmAiOf(resolved.provider, resolved.model) },
         // **どの作品かを確認画面に出す**（ノートPCの実機、2026-09-23）。
         // 詳細メニューの抽出は作品一覧の選択へ訊かずに進むので、一覧の
         // 行を誤ってクリックしていると、別の作品で確認まで進む
@@ -692,12 +760,24 @@ export async function extractCharacters(
   // 別の作品のログへ紛れた（2026-10-10 の実機、窓2つ）
   const log = workLog(work.folderPath);
   log.step(
-    `抽出を開始: ${work.title} / ${resolved.provider.displayName} / ` +
+    `抽出を開始${scopeNote}: ${work.title} / ${resolved.provider.displayName} / ` +
       `${resolved.model} / ${chunks.length}チャンク / ` +
       // **なぜこの大きさか**も残す。待ち時間に収めるために縮めた回
       // （2026-09-23）は、書かないと作者には設定が効いていないように見える
       `${describeChunkSettings(chunkSettings)} / v${CHARACTER_EXTRACT_VERSION}`
   );
+  if (target && conflicted.length + unreadable.length > 0) {
+    log.step(
+      `${runName}：作品の語り手を決める本文から、ほかの話を外しました（` +
+        [
+          conflicted.length > 0 ? `未解決の競合 ${conflicted.length}件：${conflicted.join("・")}` : "",
+          unreadable.length > 0 ? `読めない ${unreadable.length}件：${unreadable.join("・")}` : "",
+        ]
+          .filter(Boolean)
+          .join(" / ") +
+        "）"
+    );
+  }
 
   /**
    * AIの読みをコードで検算して直した分（設計書6.18）。
@@ -754,7 +834,7 @@ export async function extractCharacters(
     推敲と同じ（`detectNarrator`）。決まらない作品では今までと何も変わらない
   */
   const workNarrator = workNarratorContextOf(
-    chunks.map((chunk) => blankMemoLines(chunk.text, memoMarkers)).join("\n"),
+    workChunks.map((chunk) => blankMemoLines(chunk.text, memoMarkers)).join("\n"),
     loaded.characters
   );
   const replay = new ExtractionReplay(
@@ -775,8 +855,8 @@ export async function extractCharacters(
   // 関所（送信を1件ずつ）だけだと、機能どうしが交互に流れて
   // モデルの読み込み直しが往復する
   await withAiTurnProgress(
-    "設定資料を抽出しています",
-    { label: "設定資料の抽出", onCancelled: () => (cancelled = true) },
+    `設定資料を抽出しています${scopeNote}`,
+    { label: runName, onCancelled: () => (cancelled = true) },
     async (progress, token) => {
       const controller = new AbortController();
       token.onCancellationRequested(() => {
@@ -1078,9 +1158,9 @@ export async function extractCharacters(
     // **中止も記録に残す**（作者の裁定、2026-09-19）。知らせは消えるので、
     // 「押したのに資料が増えていない」の理由が後から追えなくなる
     useLogFile(work.folderPath);
-    log.step(describeExtractionCancelled());
+    log.step(describeExtractionCancelled(runName));
     notifyDone(
-      "設定資料の抽出を中止しました。完了済みの処理は次回再利用されます。"
+      `${runName}を中止しました。完了済みの処理は次回再利用されます。`
     );
     return "cancelled";
   }
@@ -1095,8 +1175,28 @@ export async function extractCharacters(
   //
   // **マージと新規・既存の振り分けは core にある**（`planCharacterSave`。
   // 2026-10-02）。外部AIの抽出を資料へ保存する道が同じものを通る
+  /*
+    **この話だけの回は、承認待ちの更新案の上に合わせる**（`core/pendingMergeBase.ts`）。
+    作品全体の回は毎回全話の答えを通すので台帳から作り直してよいが、1話ぶんで
+    作り直すと、承認していないほかの話の登場話数と値が更新案から消える。
+    頼み方・検算・控えの鍵に使った台帳（`loaded`）は差し替えない
+  */
+  let episodeBase: EpisodeMergeBase | undefined;
+  if (target && saveKinds.has("characters")) {
+    try {
+      episodeBase = await loadEpisodeMergeBase(work, store);
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : String(error);
+      log.step(`${runName}：合わせる相手を読めなかったので、保存しませんでした（${reason}）`);
+      void vscode.window.showErrorMessage(
+        `${EPISODE_EXTRACT_LABEL}の結果は保存していません。${reason}` +
+          "直してから、もう一度実行してください（AIの答えは控えてあるので、呼び直しません）。"
+      );
+      return "failed";
+    }
+  }
   const characterPlan = saveKinds.has("characters")
-    ? planCharacterSave(loaded.characters, extractedAll)
+    ? planCharacterSave(episodeBase?.characters ?? loaded.characters, extractedAll)
     : undefined;
   const merged = characterPlan?.merged;
   const baseCounts: ExtractionSummaryCounts = {
@@ -1135,8 +1235,19 @@ export async function extractCharacters(
 
   if (updatedCharacters.length > 0) {
     try {
-      await new PendingUpdateStore(work).stage(updatedCharacters);
-      pendingUpdateCount = updatedCharacters.length;
+      if (episodeBase) {
+        const { staged, held } = await stageEpisodeUpdates(work, updatedCharacters, episodeBase);
+        pendingUpdateCount = staged;
+        if (held.length > 0) {
+          settingsNoticePrefix =
+            `\n${held.join("・")} の変更は承認待ちにしていません。` +
+            "読めない更新案が残っているためです（.aiwriter/pending-characters の中のファイルを確かめてください）";
+          log.step(`${runName}：読めない更新案があるため、承認待ちにしなかった人物：${held.join("・")}`);
+        }
+      } else {
+        await new PendingUpdateStore(work).stage(updatedCharacters);
+        pendingUpdateCount = updatedCharacters.length;
+      }
       baseCounts.pendingUpdates = pendingUpdateCount;
     } catch (error) {
       settingsNoticePrefix =
@@ -1212,7 +1323,7 @@ export async function extractCharacters(
         selectNewNarratorNames(baseCounts.rejected, baseCounts.notifiedNarrators)
       );
       const action = await vscode.window.showErrorMessage(
-        `${classification}${protectionMessage}\n${reconciliationMessage}` +
+        `${target ? `${runName}：` : ""}${classification}${protectionMessage}\n${reconciliationMessage}` +
           failedSummary +
           (recovery ? `\n対応: ${recovery}` : ""),
         ...actions
@@ -1334,7 +1445,7 @@ export async function extractCharacters(
       pendingUpdates: baseCounts.pendingUpdates,
       cacheWarnings: baseCounts.cacheWarnings,
       heldChanges: baseCounts.heldChanges,
-    })
+    }, runName)
   );
   /*
     落とした指示文は、ここにだけ全文が残る。
@@ -1376,7 +1487,12 @@ export async function extractCharacters(
   ).trim();
   if (unnamedNarratorLog) log.step(unnamedNarratorLog);
 
-  const summary = buildExtractionSummary(baseCounts) + settingsNotice;
+  // 作品全体の要約には題が無い（文は変えない）。この話だけの回は、どの話の件数かを1行目に、
+  // 承認待ちにできなかった人物があれば、件数より先に出す
+  const summary =
+    (target ? `${runName}の結果${settingsNoticePrefix}\n` : "") +
+    buildExtractionSummary(baseCounts) +
+    settingsNotice;
   // いま画面へ出す断りに入った呼び名を覚える（次回から出さない）。
   // 先に文面を組んでから覚えるので、今回の断りには必ず載る
   await rememberNotifiedNarrators(
@@ -1423,6 +1539,7 @@ export async function extractCharacters(
     cacheWarnings > 0 ||
     connectivityLost ||
     rateLimit.gaveUp ||
+    (target && settingsNoticePrefix !== "") ||
     !merged
       ? vscode.window.showWarningMessage(message, ...actions)
       : vscode.window.showInformationMessage(message, ...actions);
@@ -1435,7 +1552,7 @@ export async function extractCharacters(
         providerId: resolved.provider.id,
         proposalPanel: options.proposalPanel,
       }),
-    { label: "設定資料の抽出", workFolder: work.folderPath }
+    { label: runName, workFolder: work.folderPath }
   );
 
   /*
@@ -1449,6 +1566,8 @@ export async function extractCharacters(
     確認の画面を開いておかない（2026-09-23 の実機と同じ理由）
   */
   if (
+    // この話だけでは、ほかの話に出ているかを確かめていない
+    !target &&
     characterPlan &&
     failures.length === 0 &&
     conflicted.length === 0 &&
@@ -1479,7 +1598,9 @@ export async function extractCharacters(
   // これは数えるためだけの記録である
   if (failures.length === 0) {
     try {
-      await writeExtractedIndex(work, await readEpisodeContents(work));
+      if (!target) await writeExtractedIndex(work, await readEpisodeContents(work));
+      // 承認待ちにできなかった人物があれば、取り込んだことにしない
+      else if (settingsNoticePrefix === "") await recordEpisodeExtracted(work, target);
     } catch (error) {
       log.line(
         `取り込んだ話の記録を書けませんでした: ${

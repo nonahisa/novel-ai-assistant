@@ -5,7 +5,11 @@ import {
   exclusiveBusyMessage,
   exclusiveLabelOf,
 } from "../../../src/core/exclusiveCommands";
-import { beginCommand, endCommand } from "../../../src/core/runningCommands";
+import {
+  beginCommand,
+  busyCommandFor,
+  endCommand,
+} from "../../../src/core/runningCommands";
 
 /**
  * 同じ操作の二重起動を塞ぐ一覧（作者の報告 2026-09-12。設計書6.17.4の末尾）。
@@ -141,6 +145,44 @@ describe("走っているものを覚える", () => {
     expect(await run("novelai.checkTypos", async () => "中止")).toBe("中止");
     expect(running.size).toBe(0);
     expect(beginCommand(running, "novelai.checkTypos")).toBe(true);
+  });
+});
+
+describe("組で塞ぐ（作品全体の一括抽出と、この話だけの抽出）", () => {
+  const WHOLE = "novelai.extractSettings";
+  const EPISODE = "novelai.extractSettingsEpisode";
+
+  test.each([
+    [WHOLE, EPISODE],
+    [EPISODE, WHOLE],
+  ])("%s が動いている間は、%s を始めない。終われば始められる", (first, second) => {
+    const running = new Set<string>();
+
+    expect(beginCommand(running, first)).toBe(true);
+    expect(beginCommand(running, second)).toBe(false);
+    // 断られたほうを覚えない（覚えると、終わったあとも押せなくなる）
+    expect([...running]).toEqual([first]);
+
+    endCommand(running, first);
+    expect(beginCommand(running, second)).toBe(true);
+  });
+
+  test("断りには、動いているほうの名前を出す", () => {
+    const running = new Set([WHOLE]);
+
+    const busy = busyCommandFor(running, EPISODE);
+
+    expect(busy).toBe(WHOLE);
+    expect(exclusiveBusyMessage(busy ?? "")).toBe(
+      "「一括抽出」はいま動いています。終わるまでお待ちください。"
+    );
+  });
+
+  test("組の外の操作とは、これまでどおり同時に走れる", () => {
+    const running = new Set([WHOLE]);
+
+    expect(busyCommandFor(running, "novelai.checkTypos")).toBeUndefined();
+    expect(beginCommand(running, "novelai.extractCharactersOnly")).toBe(true);
   });
 });
 

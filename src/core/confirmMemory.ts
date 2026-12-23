@@ -65,6 +65,12 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
   // ── AIを走らせてよいか（処理量と料金の確認）──
   { id: "ai.run.checkTypos", label: "誤字脱字の検知：処理量の確認" },
   { id: "ai.run.extractCharacters", label: "設定資料の抽出：処理量の確認" },
+  // この話だけの抽出（設計書6.17.2）。**作品全体と分ける**——1話ぶんの安い確認で
+  // 「以降は訊かない」を選んだ答えが、全話を送る回を黙って通さないように
+  {
+    id: "ai.run.extractThisEpisode",
+    label: "設定資料の抽出（この話）：処理量の確認",
+  },
   { id: "ai.run.generateAnnouncement", label: "更新告知文を作る：処理量の確認" },
   { id: "ai.run.generateBlurb", label: "作品紹介文を作る：処理量の確認" },
   {

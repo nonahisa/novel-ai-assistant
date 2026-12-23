@@ -2,6 +2,7 @@ import { describe, expect, test } from "vitest";
 import {
   chunksOfEpisodeFile,
   episodeBodySources,
+  pickEpisodeSource,
   shiftLines,
 } from "../../../src/core/episodeChunks";
 import {
@@ -65,6 +66,63 @@ const PATH = "C:/works/all.txt";
 const PLAIN = ["　ばらのファイルの本文である。", "", "　続きの段落。"].join(
   "\n"
 );
+
+describe("ファイルの中から「この話」を1つ取り出す", () => {
+  const range = { chapterStart: 1, chapterEnd: 3 };
+  const lineOf = (needle: string): number =>
+    COLLECTED.split("\r\n").findIndex((line) => line.includes(needle)) + 1;
+
+  test.each([
+    ["青い封筒", 1],
+    ["赤い切符", 2],
+    ["銀の懐中時計", 3],
+    // 後書きに居ても、その話
+    ["読んでいただき", 3],
+  ])("合本では、カーソル（%s の行）のある話", (needle, chapter) => {
+    const pick = pickEpisodeSource(PATH, COLLECTED, range, lineOf(needle));
+
+    expect(pick.kind).toBe("found");
+    if (pick.kind !== "found") return;
+    expect(pick.source.chapterStart).toBe(chapter);
+    expect(pick.insideNumber).toBe(chapter);
+    expect(pick.source.insideCollected).toBe(true);
+    // 切り方は、作品全体のときと同じ1か所
+    expect(pick.source).toEqual(episodeBodySources(PATH, COLLECTED, range)[chapter - 1]);
+  });
+
+  test.each([undefined, 0, -3, 1.5, Number.NaN])(
+    "合本で行が %s なら、1話目とみなさずに「決められない」と返す",
+    (line) => {
+      expect(pickEpisodeSource(PATH, COLLECTED, range, line)).toEqual({ kind: "needsLine" });
+    }
+  );
+
+  test("本文の無い話を挟んでも、番号がずれない", () => {
+    const withGap = COLLECTED.replace("　二話目の合言葉は赤い切符である。", "");
+    const at = (needle: string): number =>
+      withGap.split("\r\n").findIndex((line) => line.includes(needle)) + 1;
+
+    expect(pickEpisodeSource(PATH, withGap, range, at("２話　再会") + 3)).toEqual({
+      kind: "empty",
+      chapter: 2,
+    });
+    const third = pickEpisodeSource(PATH, withGap, range, at("銀の懐中時計"));
+    expect(third.kind === "found" && third.source.chapterStart).toBe(3);
+  });
+
+  test("合本でなければ、行が無くてもそのファイルの話", () => {
+    const pick = pickEpisodeSource("C:/works/005.txt", PLAIN, { chapterStart: 5, chapterEnd: 5 }, undefined);
+
+    expect(pick.kind === "found" && pick.source.body).toBe(PLAIN);
+    expect(pick.kind === "found" && pick.insideNumber).toBeUndefined();
+  });
+
+  test("中身の無いファイルは「本文が無い」", () => {
+    expect(
+      pickEpisodeSource("C:/works/005.txt", "\n\n", { chapterStart: 5, chapterEnd: 5 }, 1)
+    ).toEqual({ kind: "empty", chapter: 5 });
+  });
+});
 
 describe("話ごとのチャンク（合本）", () => {
   test("各チャンクの内訳に、中の話数が入る", () => {

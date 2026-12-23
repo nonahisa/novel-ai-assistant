@@ -70,6 +70,11 @@ import {
   extractCharacters,
   saveDirtyDocumentsBeforeExtraction,
 } from "./features/extractCharacters";
+import {
+  EPISODE_EXTRACT_LABEL,
+  EPISODE_NOT_FOUND_MESSAGE,
+} from "./features/extractThisEpisode";
+import { frontEpisodeRequest } from "./features/frontEpisode";
 import { preparePresave, settleManuscriptsOf, type Presave } from "./features/presave";
 // Node専用（node:child_process / node:path）。選ぶ操作の中で動的importする（設計書5.8.5）
 import {
@@ -287,7 +292,7 @@ import { installEditorLockGuard } from "./features/editorLockGuard";
 import { installShiftJisSaveGuard } from "./features/shiftJisSave";
 import { exclusiveBusyMessage, exclusiveLabelOf } from "./core/exclusiveCommands";
 import { characterNamesIn } from "./core/termIndex";
-import { beginCommand, endCommand } from "./core/runningCommands";
+import { beginCommand, busyCommandFor, endCommand } from "./core/runningCommands";
 import { isSyncBusyCommand } from "./core/autoResendPlan";
 import { handleStaleBundleFailure } from "./features/staleBundleNotice";
 // nextSetupStep, runSetupFlow も core/git.ts 経由。動的importする
@@ -1490,8 +1495,10 @@ export async function activate(
         return dropAsk();
       }
 
+      // 断りには**動いているほうの名前**を出す（同じ組の別の操作で止まることがある）
+      const busyWith = busyCommandFor(runningCommands, command);
       if (!beginCommand(runningCommands, command)) {
-        vscode.window.showInformationMessage(exclusiveBusyMessage(command));
+        vscode.window.showInformationMessage(exclusiveBusyMessage(busyWith ?? command));
         return dropAsk();
       }
       const syncBusy = isSyncBusyCommand(command);
@@ -7580,6 +7587,67 @@ export async function activate(
           と内訳に出ていた）。まとめ実行は失敗では止まらないので、残りの段は
           これまでどおり走る
         */
+        if (extracted === "cancelled") return CHECK_CANCELLED;
+        return CHECK_FAILED;
+      }
+    )
+  );
+
+  /*
+    設定一括抽出（この話）（作者の頼み 2026-12-23。設計書6.17.2「この話だけの抽出」）。
+
+    **作品を訊かない。** 前に出ている原稿の話だけを読むので、作品も話もそこから決まる。
+    決まらなければ、別の作品で走らせずに理由を言って止める。
+
+    **画面の置き場はまだ無い**（作者に訊いている）。いまの入口はコマンドパレットだけで、
+    話の節点（`EpisodeNode`）で呼ばれても動く形にしてある
+  */
+  context.subscriptions.push(
+    registerCommand(
+      "novelai.extractSettingsEpisode",
+      async (picked?: Partial<EpisodeNode>) => {
+        // パレットの項目は隠してあるが、キーや別の命令から呼ばれることがある（設計書5.6）
+        if (isEditorMode()) {
+          void vscode.window.showWarningMessage(
+            describeBlocked("novelai.extractSettingsEpisode")
+          );
+          return CHECK_CANCELLED;
+        }
+        const front = frontEpisodeRequest();
+        const pickedPath = picked?.episode?.filePath;
+        // 話を指して呼ばれたら、その話。カーソルの行は、同じ原稿が前に出ているときだけ使う
+        const request =
+          pickedPath === undefined || (front && path.isSamePath(front.filePath, pickedPath))
+            ? front
+            : { filePath: pickedPath };
+        const work = request
+          ? workForFile(registry.list(), request.filePath)
+          : undefined;
+        if (!request || !work) {
+          void vscode.window.showWarningMessage(EPISODE_NOT_FOUND_MESSAGE);
+          return CHECK_CANCELLED;
+        }
+        // 入口の関門は、前に出ている原稿と別の作品を見ていることがある。決まった作品で見直す
+        const ref: WorkRef = { type: "work", work };
+        if ((await guardWorkKind("novelai.extractSettingsEpisode", [ref])) === "stop") {
+          return CHECK_CANCELLED;
+        }
+        // 打った直後に押されることが多い。打った字を文書へ当て終えてから未保存を数える
+        if (!(await settleManuscriptsOf(work, EPISODE_EXTRACT_LABEL))) return CHECK_CANCELLED;
+
+        const extracted = await extractCharacters(work, aiRegistry, {
+          proposalPanel,
+          presave: preparePresave(work, EPISODE_EXTRACT_LABEL),
+          episode: request,
+        });
+        // ここから先は作品全体の一括抽出（上）と同じ後始末
+        treeProvider.refresh(work.id);
+        refreshActionBadges(work.id);
+        highlighter.invalidate();
+        if (extracted === "done") {
+          await generateSettingsDocs(work, { silent: true });
+          return CHECK_COMPLETED;
+        }
         if (extracted === "cancelled") return CHECK_CANCELLED;
         return CHECK_FAILED;
       }
