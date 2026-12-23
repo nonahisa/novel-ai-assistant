@@ -716,6 +716,85 @@ describe("本文形式を保持した保存", () => {
    * 競合の印の入った本文を、残すと決めた文へ置き換える（残す文を選ぶ画面。設計書5.5.4）。
    * 守りは本文の書き戻しと同じ。違うのは「今の中身に印があっても止めない」ことだけ。
    */
+  /**
+   * 控えは1つの原稿につき5世代。同じ中身の控えが増えると、そこにしか無い前の文が枠から押し出される（2026-12-24）
+   */
+  describe("いちばん新しい控えと中身が同じなら、もう1つは写さない", () => {
+    const at = (time: number, text: string): string => {
+      const key = [...files.keys()].find((one) => one.includes(".novelai-recovery"));
+      if (!key) throw new Error("控えの名前の形が分からない");
+      const name = key.replace(/-\d{13}-/, `-${String(time).padStart(13, "0")}-`);
+      files.set(name, utf8(text));
+      return name;
+    };
+    const kept = (): string[] =>
+      [...files].filter(([name]) => name.includes(".novelai-recovery")).map(([, bytes]) => new TextDecoder().decode(bytes));
+    const write = (text: string) => {
+      const now = decodeBytes(files.get(fileKey(path))!);
+      return writeTextFilePreservingFormat(path, text, now, now.hash);
+    };
+    const TOLD = "そこにしか無い文\n";
+
+    test("書き換えて元へ戻すのを何度くり返しても、前からあった控えを押し出さない", async () => {
+      files.set(fileKey(path), utf8(TOLD));
+      await write("いまの文\n");
+      for (let index = 0; index < 6; index += 1) {
+        const result = await write(`提案 ${index}\n`);
+        // 写さなかった回も、書き換える前の本文がある控えの場所を返す（「元に戻す」が使う）
+        expect(result.ok && files.get(fileKey(result.recoveryPath!))).toEqual(utf8("いまの文\n"));
+        files.set(fileKey(path), utf8("いまの文\n"));
+      }
+      expect(kept().sort()).toEqual([TOLD, "いまの文\n"].sort());
+    });
+
+    test("同じ中身の控えがあっても、それより新しい別の中身の控えがあれば写す", async () => {
+      files.set(fileKey(path), utf8("一\n"));
+      await write("二\n");
+      await write("一\n");
+      await write("三\n");
+      expect(kept().sort()).toEqual(["一\n", "一\n", "二\n"].sort());
+    });
+
+    test("いちばん新しい控えを読めなければ、今までどおり写す", async () => {
+      files.set(fileKey(path), utf8("いまの文\n"));
+      await write("提案\n");
+      const [before] = [...files.keys()].filter((name) => name.includes(".novelai-recovery"));
+      files.set(fileKey(path), utf8("いまの文\n"));
+      const read = workspace.fs.readFile as unknown as (uri: { fsPath: string }) => Promise<Uint8Array>;
+      workspace.fs.readFile = vi.fn(async (uri: { fsPath: string }) => {
+        if (fileKey(uri.fsPath) === before) throw new Error("使用中です");
+        return read(uri);
+      });
+      const result = await write("提案\n");
+      expect(result.ok && fileKey(result.recoveryPath!)).not.toBe(before);
+      expect(kept()).toEqual(["いまの文\n", "いまの文\n"]);
+    });
+
+    test("写さなかった回に書けずに止まっても、前からあった控えを片づけない", async () => {
+      files.set(fileKey(path), utf8("いまの文\n"));
+      await write("提案\n");
+      files.set(fileKey(path), utf8("いまの文\n"));
+      // 控えを確かめたあと、置き換える直前に作者が打ち始める
+      const read = workspace.fs.readFile as unknown as (uri: { fsPath: string }) => Promise<Uint8Array>;
+      workspace.fs.readFile = vi.fn(async (uri: { fsPath: string }) => {
+        if (uri.fsPath.includes(".novelai-recovery")) {
+          workspace.textDocuments = [{ isDirty: true, uri: { scheme: "file", fsPath: path }, getText: () => "打ちかけ" }] as never;
+        }
+        return read(uri);
+      });
+      expect(await write("提案\n")).toMatchObject({ ok: false, reason: "unsaved_changes" });
+      expect(kept()).toEqual(["いまの文\n"]);
+    });
+
+    test("パソコンの時計が戻っていても、いま写した控えを、世代の整理で消さない", async () => {
+      files.set(fileKey(path), utf8("古い文\n"));
+      await write("いまの文\n");
+      for (let index = 0; index < 5; index += 1) at(Date.now() + 86_400_000 + index, `時計が進んでいたころの控え ${index}\n`);
+      await write("提案\n");
+      expect(kept()).toContain("いまの文\n");
+    });
+  });
+
   describe("残すと決めた文へ置き換える", () => {
     const marked = "一行目\r\n<<<<<<< HEAD\r\n手元。\r\n=======\r\nもう1台。\r\n>>>>>>> origin/main\r\n三行目";
     const chosen = shiftJis("一行目\r\n手元。\r\n三行目");

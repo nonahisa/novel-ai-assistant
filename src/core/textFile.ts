@@ -14,6 +14,7 @@ import {
   atomicWriteFile,
   replaceFileIfStillSame,
   createManagedRecoveryPath,
+  newestRecoveryHolding,
   pruneManagedRecoveries,
 } from "./atomicWrite";
 import type { Eol } from "../models/types";
@@ -329,9 +330,12 @@ async function replaceBodyBytes(
     return { ok: false, reason: "modified_externally" };
   }
 
+  // いちばん新しい控えが同じ中身なら、それを今回の控えにする（同じものを増やすと、前の控えが5世代の枠から出る）
+  const already = await newestRecoveryHolding(filePath, recheck);
+  if (already) recoveryPath = already;
   try {
     // 今の原稿を回復先へコピーする（まだ元ファイルには触れない）
-    await atomicWriteFile(recoveryPath, recheck, { mode: "create" });
+    if (!already) await atomicWriteFile(recoveryPath, recheck, { mode: "create" });
   } catch (error) {
     const detail =
       error instanceof AtomicWriteFileError
@@ -364,9 +368,11 @@ async function replaceBodyBytes(
   /**
    * いま作った控えを片づける。**ディスクの原稿が照合したままと分かっているときだけ**呼ぶ
    * （控えは同じ中身の写し）。残すと、止まるたびに1つ増え、次に書けたときの整理（5世代）で
-   * 前の版が押し出される。外で変わっていたときは、変わる前の唯一の写しになりうるので残す
+   * 前の版が押し出される。外で変わっていたときは、変わる前の唯一の写しになりうるので残す。
+   * 前からあった控えを使った回は、作者のものなので消さない
    */
   const dropFreshRecovery = async (): Promise<void> => {
+    if (already) return;
     try {
       await vscode.workspace.fs.delete(path.toUri(recoveryPath), { useTrash: false });
     } catch {
@@ -395,7 +401,7 @@ async function replaceBodyBytes(
     return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
   }
   if (placed === "replaced") {
-    await pruneManagedRecoveries(filePath);
+    await pruneManagedRecoveries(filePath, recoveryPath);
     notifyWorkRecordWritten(filePath);
     return { ok: true, recoveryPath };
   }
@@ -425,7 +431,7 @@ async function replaceBodyBytes(
     };
   }
 
-  await pruneManagedRecoveries(filePath);
+  await pruneManagedRecoveries(filePath, recoveryPath);
   // 退避の写しが1つ増えた。タイムラインの欄に出させる（`workspace.fs` で書いたので保存の知らせは来ない）
   notifyWorkRecordWritten(filePath);
   // 退避先を呼び出し側へ返す。いま作ったものが最新なので、

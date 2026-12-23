@@ -427,11 +427,35 @@ export async function listManagedRecoveries(
     if (!match) continue;
     found.push({ path: path.join(directory, name), timestamp: Number(match[1]) });
   }
-  return found.sort((left, right) => right.timestamp - left.timestamp);
+  // 同じミリ秒に2つ作ることがあるので、時刻が同じなら連番まで見る（下の整理と同じ順）
+  return found.sort((left, right) => right.timestamp - left.timestamp || right.path.localeCompare(left.path));
+}
+
+/**
+ * いちばん新しい控えの中身が `bytes` と同じなら、その控えの場所。違う・無い・読めないなら undefined（写す側へ倒す）。
+ *
+ * **同じ中身の控えを増やさないため**（2026-12-24）。控えは1つの原稿につき5世代で、同じものが並ぶと、
+ * そこにしか無い前の文が枠から押し出されて消える。見るのはいちばん新しい1つだけ——古い控えに同じ中身が
+ * あっても、そちらは先に整理されるので、写したことにできない。
+ */
+export async function newestRecoveryHolding(
+  canonicalPath: string,
+  bytes: Uint8Array
+): Promise<string | undefined> {
+  const [newest] = await listManagedRecoveries(canonicalPath);
+  if (!newest) return undefined;
+  try {
+    const kept = await vscode.workspace.fs.readFile(path.toUri(newest.path));
+    return hashBytes(kept) === hashBytes(bytes) ? newest.path : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 export async function pruneManagedRecoveries(
-  canonicalPath: string
+  canonicalPath: string,
+  /** いま写した控え。パソコンの時計が戻っていて「古い」に並んでも、これは消さない */
+  justKept?: string
 ): Promise<void> {
   const directory = recoveryDirectoryFor(canonicalPath);
   const key = recoveryKey(canonicalPath);
@@ -449,7 +473,8 @@ export async function pruneManagedRecoveries(
     .filter(([name, type]) => type === vscode.FileType.File && pattern.test(name))
     .map(([name]) => name)
     .sort((left, right) => right.localeCompare(left))
-    .slice(RECOVERY_GENERATIONS_PER_FILE);
+    .slice(RECOVERY_GENERATIONS_PER_FILE)
+    .filter((name) => justKept === undefined || name !== path.basename(justKept));
   for (const name of obsolete) {
     try {
       await vscode.workspace.fs.delete(path.toUri(path.join(directory, name)));

@@ -12,7 +12,12 @@ import {
   settleConflictedText,
   type TextFileContent,
 } from "../core/textFile";
-import { atomicWriteFile, createManagedRecoveryPath, pruneManagedRecoveries } from "../core/atomicWrite";
+import {
+  atomicWriteFile,
+  createManagedRecoveryPath,
+  newestRecoveryHolding,
+  pruneManagedRecoveries,
+} from "../core/atomicWrite";
 import { sha256Bytes } from "../core/hash";
 import {
   checkoutSide,
@@ -807,12 +812,19 @@ async function changedSinceShown(
   return now === prepared.current?.hash ? undefined : "rewritten";
 }
 
-/** いまのファイルを、原稿の控えへ写す（`.novelai-recovery`。5世代）。写せなくても止めない（写せたかを返す） */
+/**
+ * いまのファイルを、原稿の控えへ写す（`.novelai-recovery`。5世代）。写せなくても止めない。
+ *
+ * 返すのは「その中身が控えに在るか」。いちばん新しい控えが同じ中身なら、写さずに true
+ * （選ぶ画面を開いて閉じるたびに同じ控えが増え、前の控えを押し出していた。2026-12-24）
+ */
 export async function keepRecoveryCopy(filePath: string): Promise<boolean> {
   try {
     const bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
-    await atomicWriteFile(await createManagedRecoveryPath(filePath), bytes, { mode: "create" });
-    await pruneManagedRecoveries(filePath);
+    if (await newestRecoveryHolding(filePath, bytes)) return true;
+    const copy = await createManagedRecoveryPath(filePath);
+    await atomicWriteFile(copy, bytes, { mode: "create" });
+    await pruneManagedRecoveries(filePath, copy);
     return true;
   } catch (error) {
     logFailure("残す文を選ぶ前の控えを写せなかった", {
