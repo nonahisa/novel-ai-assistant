@@ -68,14 +68,14 @@ describe("組み上がった面", () => {
   test("省略すると、いままでどおり両方にルビが付く", () => {
     const html = buildCharacterPageFragment(entries);
 
-    expect(html).toContain("<ruby>月島灯<rt>つきしまあかり</rt></ruby>");
+    expect(html).toContain('<ruby><span style="margin-inline-end:0.5em">月島灯</span><rt>つきしまあかり</rt></ruby>');
     expect(html).toContain("<ruby>イント<rt>いんと</rt></ruby>");
   });
 
   test("kanjiOnly なら、仮名だけの名前はルビが消えて名前だけになる", () => {
     const html = buildCharacterPageFragment(entries, undefined, "kanjiOnly");
 
-    expect(html).toContain("<ruby>月島灯<rt>つきしまあかり</rt></ruby>");
+    expect(html).toContain('<ruby><span style="margin-inline-end:0.5em">月島灯</span><rt>つきしまあかり</rt></ruby>');
     expect(html).not.toContain("いんと");
     expect(html).toContain('<p class="character-name">イント</p>');
   });
