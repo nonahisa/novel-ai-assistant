@@ -497,7 +497,7 @@ async function reviewOnce(
         ? removedNote(names.left)
         : `${formatCount(oursCount)}字` +
           (oursAuthor ? `／最後に触ったのは ${oursAuthor}` : ""),
-      detail: ours.removed ? "選ぶと、この話は原稿から消えます。もう1台の文は履歴に残ります。" : kept("left"),
+      detail: ours.removed ? REMOVED_DETAIL : kept("left"),
       action: "ours",
     },
     {
@@ -509,9 +509,7 @@ async function reviewOnce(
         ? removedNote(names.right)
         : `${formatCount(theirsCount)}字` +
           (theirsAuthor ? `／${theirsAuthor} の直しを採ります` : ""),
-      detail: theirs.removed
-        ? "選ぶと、この話は原稿から消えます。このパソコンの文は控えに残ります。"
-        : kept("right"),
+      detail: theirs.removed ? REMOVED_DETAIL : kept("right"),
       action: "theirs",
     },
   ];
@@ -601,6 +599,9 @@ async function reviewOnce(
 }
 
 type ConflictAction = "ours" | "theirs" | "both" | "manual" | "asIs";
+
+/** 消したほうを選ぶ行の説明。**取り消せる場所まで言う** */
+const REMOVED_DETAIL = "選ぶと、この話は原稿から消えます。もう一方の文は、履歴か控えに残ります。";
 
 /** 文字に直せなかったバイトの代わりに入る字（U+FFFD）。コードで作る（スキル shell-safety） */
 const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
