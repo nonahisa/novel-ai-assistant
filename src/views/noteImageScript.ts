@@ -274,7 +274,7 @@ const IMAGE_BODY = String.raw`
     ずらして持つ（決まりは core/noteImage.ts の notePicMove）。いまのカーソルの所へ入れる作りだと、
     続きを打っている文の途中に画像が割り込む
   */
-  /** 待っている頼みの所。{ text, start, end, at, typed, order }。at が負なら、もう分からない */
+  /** 待っている頼みの所。{ text, start, end, at, typed（頼んだあとに作者が打った）, order }。at が負なら、もう分からない */
   var notePicPlaces = [];
   var notePicOrder = 0;
 
@@ -306,6 +306,13 @@ const IMAGE_BODY = String.raw`
     if (notePicPlaces.length > 0) setTimeout(notePicFollow, 10);
   }).observe(compose, { childList: true, characterData: true, subtree: true });
   write.addEventListener("input", notePicFollow);
+  // どこを打っても「打った」とみなす。カーソルの位置だけで見ると、外からの書き換えのあとで
+  // たまたま頼んだ所と同じになり、打っている作者のカーソルを画像の下へ動かしてしまう
+  function notePicTouched() {
+    for (const place of notePicPlaces) place.typed = true;
+  }
+  compose.addEventListener("input", notePicTouched);
+  write.addEventListener("input", notePicTouched);
 
   /**
    * いま入れる所（本文の中の位置）。取れなければ null。

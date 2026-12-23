@@ -997,6 +997,8 @@ const SURFACE_BODY = String.raw`
    */
   function noteApplyText(text, start, end, quiet) {
     noteLeft = null;
+    // 改行・書式・貼り付けも作者の書き換え（input が来ない）。画像を待つ間のカーソルの扱いに使う
+    notePicTouched();
     if (composeOn) {
       composeWantSelect = quiet && start < 0 ? null : { start: start, end: end };
       composeWantSelectShown = null;

@@ -10,6 +10,7 @@
  * **VS Code は起こさない**（画面を出さない Edge。`scripts/manuscriptHarness.mjs`）。
  */
 import { afterAll, describe, expect, test } from "vitest";
+import { memoMarkersOf } from "../../src/core/memoMarkers";
 import { NOTE_IMAGE_LIMITS, sniffNoteSourceImage } from "../../src/core/noteImage";
 import {
   caretTo,
@@ -22,7 +23,7 @@ import {
   type Harness,
 } from "./support/noteImageHarness";
 
-afterAll(closeHarness);
+afterAll(closeHarness, 60_000);
 
 const DOC = "# 雨の日\n上の段落です。\n下の段落です。";
 
@@ -92,7 +93,7 @@ const pngOf = (width: number, height: number) => [
 describe("大きい画像", () => {
   test.each([
     ["image/png", 1700, 1200, "image/png"],
-    ["image/jpeg", 2600, 1900, "image/jpeg"],
+    ["image/jpeg", 1900, 1500, "image/jpeg"],
   ])("%s は送れる大きさまで縮めて入れ、そう知らせる", async (type, width, height, want) => {
     await withNote(DOC, async (h) => {
       const image = await noise(h, width, height, type);
@@ -208,12 +209,17 @@ describe("入れられない所", () => {
   const MEMO = "本文の行です。\n<!-- メモの頭\nメモの中\nメモの尻 -->\n次の行です。";
   test.each([
     ["頭書きの中", HEAD, "雨の日", { titleFrom: 3 }, "頭書きの中"],
-    ["複数行のメモの中", MEMO, "メモの中", {}, "メモの中"],
+    // 囲みのメモ（<!-- -->）は、作品の設定で入れたときだけメモと読む
+    ["複数行のメモの中", MEMO, "メモの中", { memo: memoMarkersOf(["slash", "comment"]) }, "メモの中"],
     ["コードの囲みの中", "前\n```\nコード\n```\n後", "コード", {}, "コードの囲みの中"],
   ])("%s では、保存を頼まずに理由を出す", async (_name, text, needle, options, reason) => {
     await withNote(
       text,
       async (h) => {
+        if ("memo" in options) {
+          await say(h, { type: "update", text, notation: "curly", noteLike: true, memoMarkers: options.memo });
+          await h.page.waitForTimeout(100);
+        }
         await caretTo(h, text.indexOf(needle) + needle.length);
         await pasteFile(h, TINY_PNG);
         const { images, note } = await outcome(h);

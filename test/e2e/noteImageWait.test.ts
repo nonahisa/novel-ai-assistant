@@ -20,7 +20,7 @@ import {
   type Harness,
 } from "./support/noteImageHarness";
 
-afterAll(closeHarness);
+afterAll(closeHarness, 60_000);
 
 const LINES = ["# 雨の日", "上の段落です。", "頼んだ行の字です。", "下の段落です。", "いちばん下の行です。"];
 const DOC = LINES.join("\n");
@@ -45,7 +45,13 @@ async function outside(h: Harness, change: (text: string) => string): Promise<vo
     w.HARNESS.doc = next;
     w.HARNESS_SAY({ type: "update", text: next, notation: "curly", noteLike: true, noteImages: {}, noteTitle: { from: 0, hint: "" } });
   }, text);
-  await h.page.waitForTimeout(30);
+  // 画面に当たるのを待つ（当たる前のカーソルを「奪われる前」と控えると、外の書き換えの動きを画像のせいと数える）
+  const end = Date.now() + 5_000;
+  while ((await shown(h)) !== text) {
+    if (Date.now() > end) throw new Error("外の書き換えが画面に当たりません");
+    await h.page.waitForTimeout(10);
+  }
+  await h.page.waitForTimeout(20);
 }
 
 interface Cut {
@@ -221,10 +227,13 @@ const tally = new Map<string, number>();
 const bump = (name: string) => tally.set(name, (tally.get(name) ?? 0) + 1);
 const failures: string[] = [];
 let cases = 0;
+/** 断ってよい割り込み（頼んだ行が書き換わる・消える・校閲に入る）を含む通りの数 */
+let mayRefuse = 0;
 
 async function runCase(place: Place, cuts: Cut[]): Promise<void> {
   const h = await openAt(place);
   cases += 1;
+  if (cuts.some((cut) => cut.mayRefuse)) mayRefuse += 1;
   try {
     const seq = await paste(h);
     let model = PLACES[place];
@@ -240,7 +249,9 @@ async function runCase(place: Place, cuts: Cut[]): Promise<void> {
     const got = await h.doc();
     const { found, refused } = judge(got, model, await h.note(), 1, [seq]);
     const after = await holding(h);
-    const kept = after.before === before.before || (before.before !== "" && after.before.endsWith(before.before));
+    // 行の途中へ頼んだときは、画像で行が分かれるので、カーソルの手前の字は短くなってよい
+    const cutShort = place === "行の途中" && after.before !== "" && before.before.endsWith(after.before);
+    const kept = after.before === before.before || (before.before !== "" && after.before.endsWith(before.before)) || cutShort;
     if (after.id !== before.id || (cuts.some((cut) => cut.typing) && !kept)) found.push("奪った焦点");
     for (const one of found) bump(one);
     if (refused > 0) {
@@ -272,9 +283,10 @@ describe("保存を待つ間の割り込み（総当たり）", () => {
       }
       console.log(
         `画像の保存を待つ間の割り込み ${cases}通り：` +
-          [...COUNTS, "断った", "決められるのに断った"].map((name) => `${name} ${tally.get(name) ?? 0}`).join("・")
+          [...COUNTS, "断った", "決められるのに断った"].map((name) => `${name} ${tally.get(name) ?? 0}`).join("・") +
+          `（断ってよいのは ${mayRefuse}通り）`
       );
-      expect(failures.slice(0, 12)).toEqual([]);
+      expect(failures).toEqual([]);
     },
     600_000
   );
@@ -294,6 +306,26 @@ describe("焦点を奪わない", () => {
       await h.page.keyboard.insertText("題");
       expect(await holding(h)).toMatchObject({ id: "noteTitleInput", value: "新しい題" });
       expect(await h.doc()).toBe(text.replace("字です。\n", `字です。\n![絵](画像/雨の日-${seq}.png)\n`));
+    } finally {
+      await h.page.close();
+    }
+  });
+
+  test("下の行で改行だけしたあと、外の書き換えでカーソルが頼んだ所と重なっても、画像の下へ送らない", async () => {
+    const h = await openAt("行の終わり");
+    try {
+      const seq = await paste(h);
+      await toEndOf(h, "下の段落です。");
+      await h.page.keyboard.press("Enter");
+      await h.page.waitForTimeout(60);
+      // カーソルは外の書き換えのあとも同じ位置（字の数）に残る。頼んだ所がちょうどそこへ来る長さを上に足す
+      const distance = "\n下の段落です。\n".length;
+      await outside(h, (text) => text.replace("上の段落です。", `${"外".repeat(distance - 1)}\n上の段落です。`));
+      expect((await holding(h)).before, "見本の組み方").toBe("頼んだ行の字です。");
+      await saved(h, seq);
+      await h.page.waitForTimeout(300);
+      await h.page.keyboard.insertText("続き");
+      expect(await h.doc()).toContain(`頼んだ行の字です。続き\n![絵](画像/雨の日-${seq}.png)\n下の段落です。`);
     } finally {
       await h.page.close();
     }
