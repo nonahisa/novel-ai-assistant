@@ -89,6 +89,8 @@ interface Rules {
   /** 変換中で止められない時刻まで（ms）。2枚のときは片方だけ */
   composingUntil?: number;
   oldTitle?: string;
+  /** 保存のあと、話の一覧が返るまでの時間（保存のたびに控えが捨てられ、作品全体を走査し直す） */
+  listDelay?: number;
 }
 
 /** 開いている文書1つ。保存の段は noteTitleRenameSaves.test.ts と同じ、VS Code の順番の写し */
@@ -153,6 +155,7 @@ class Doc {
       disk.set(this.uri.fsPath, bytes(text));
       this.base = text;
       if (this.version === running.version) this.isDirty = false;
+      this.world.listStale = true;
       target.saveFinished(this as never);
     }
     this.running = undefined;
@@ -177,6 +180,17 @@ class World {
   told = false;
   /** こちらの保存が書いている、まさにその途中で、外のファイルが動いた（直前の確かめでは防げない） */
   raced = false;
+  listStale = false;
+  private listing: Promise<void> | undefined;
+  /** 走査し直している間に頼んだものは、同じ走査を待つ（作品一覧の getEpisodes と同じ） */
+  async list(): Promise<string[]> {
+    if (this.listStale && !this.listing) {
+      this.listStale = false;
+      this.listing = sleep(this.rules.listDelay ?? 0).then(() => void (this.listing = undefined));
+    }
+    await this.listing;
+    return this.names();
+  }
   renamedAt: number | undefined;
   expected: string[] = [];
   constructor(readonly id: number, readonly rules: Rules) {
@@ -350,7 +364,7 @@ beforeEach(() => {
     workOf: (filePath) => ofFile(filePath)?.work,
     episodesOf: async (work) => {
       const world = worlds.find((one) => one.work === work)!;
-      return world.names().map((fileName) => ({
+      return (await world.list()).map((fileName) => ({
         ...parseEpisodeFileName(fileName), fileName, filePath: paths.join(world.folder, fileName),
       })) as unknown as EpisodeFile[];
     },
@@ -395,6 +409,19 @@ describe("書き続ける", () => {
     const busy = await run("手休め 0.3〜0.7秒", each([{}], [300, 700].map(keepsWriting)));
     expect(busy).toMatchObject(NONE);
     expect(busy.writes).toBeLessThanOrEqual(2);
+  }, 120_000);
+});
+
+describe("話数の多い作品（保存のたびに、話の一覧の返事が遅れる）", () => {
+  test.each([1000, 1500])("手休め %d ミリ秒で書き続けても、名前が変わる", async (rest) => {
+    for (const listDelay of [300, 1000, 3000]) {
+      const scenes = each([{ listDelay }], [keepsWriting(rest)]).filter(
+        ({ rules }) => rules.write + rules.participants <= 100
+      );
+      const tally = await run(`手休め ${rest}・一覧の遅れ ${listDelay}`, scenes);
+      expect.soft(tally, `一覧の遅れ ${listDelay}`).toMatchObject({ ...NONE, kept: 0, refusedKeys: 0 });
+      expect.soft(tally.writes).toBeLessThanOrEqual(2);
+    }
   }, 120_000);
 });
 
