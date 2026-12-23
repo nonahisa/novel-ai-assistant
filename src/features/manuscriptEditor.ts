@@ -35,11 +35,26 @@ import {
   type NoteTitleIncoming,
 } from "./noteSurfaceHost";
 import {
+  answerNoteImage,
+  isNoteImageMessage,
+  noteImageWritableIn,
+  NoteImagesLeft,
+  tellCoverLeft,
+  tellNoteImagesLeft,
+  type NoteImageIncoming,
+} from "./noteImageHost";
+import {
+  confirmNoteCoverOverwrite,
   isNoteCoverMessage,
+  noteCoverMemo,
+  noteCoverStartOf,
   noteCoverViewUri,
+  rememberNoteCoverChoice,
+  watchNoteCover,
   saveNoteCover,
   type NoteCoverAiOutcome,
   type NoteCoverIncoming,
+  type NoteCoverMemento,
 } from "./noteCoverHost";
 import { noteCoverTitle } from "../core/noteCover";
 import { noteTitleSlotOf } from "../core/noteTitle";
@@ -2268,7 +2283,9 @@ type Incoming =
   /** note の面の題の欄（本文に題の行が無いときだけ送る。設計書6.69「書く面の題と扉絵の場所」） */
   | NoteTitleIncoming
   /** note の面の扉絵の窓だけが送る用件（設計書6.122。features/noteCoverHost.ts） */
-  | NoteCoverIncoming;
+  | NoteCoverIncoming
+  /** note の面へ作者の画像を入れる口（扉絵の枠と文中。設計書6.69「画像を入れる口」。features/noteImageHost.ts） */
+  | NoteImageIncoming;
 
 /**
  * 人物の声で朗読する口（設計書6.42.3）。実体は `features/voiceReading.ts`。
@@ -2485,6 +2502,8 @@ export interface ManuscriptEditorDeps {
     filePath: string,
     input: { title: string; mood: unknown; fallbackIndex: number }
   ) => Promise<NoteCoverAiOutcome>;
+  /** 扉絵の形と連載名の覚え（作品ごと・この端末。設計書6.122）。無ければ毎回、初めの値で始める */
+  noteCoverChoices?: NoteCoverMemento;
   /**
    * ［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。設計書6.25.13）。
    * 選んだファイルを開いている話へ取り込む（空ならその話へ、入っていれば次の話・
@@ -2966,6 +2985,8 @@ export class ManuscriptEditorProvider
       **打つたびにファイルを確かめない**（在るものは覚えたまま、無かったものは少し置いて確かめ直す）
     */
     const noteImageCache = new Map<string, NoteImageSeen>();
+    // 保存したが本文に入ったと分からない画像（画面が閉じたら置き場所を知らせる。設計書6.69「画像を入れる口」）
+    const noteImagesLeft = new NoteImagesLeft(tellNoteImagesLeft);
     // 書く面の扉絵の枠の絵（設計書6.69。noteCoverMemo）
     const noteCover = noteCoverMemo(() =>
       noteCoverViewUri({
@@ -3400,6 +3421,20 @@ export class ManuscriptEditorProvider
     subscriptions.push(new vscode.Disposable(() => reviewLockWatch?.dispose()));
     // 閉じたら、待っていたカードの問い合わせも始めない
     if (noteCards) subscriptions.push(noteCards);
+    subscriptions.push(new vscode.Disposable(() => noteImagesLeft.close()));
+    // 製品の外で置き換えた・置いた・消した扉絵に気づいたら、枠の絵を出し直す（設計書6.69）
+    if (noteSurface) {
+      subscriptions.push(
+        watchNoteCover({
+          work: this.deps.workOf(fromUri(document.uri)),
+          episodePath: fromUri(document.uri),
+          log: (text) => void this.logForDocument(document, text),
+          recheck: async () => {
+            if (await noteCover.recheck()) await send();
+          },
+        })
+      );
+    }
 
     /**
      * 文書が変わるたびに送り直すが、**まとめてから送る**。
@@ -3584,6 +3619,8 @@ export class ManuscriptEditorProvider
     // 画面が取りこぼしていても、見えた瞬間に文書の中身へ揃う
     subscriptions.push(
       panel.onDidChangeViewState((event) => {
+        // 裏にいる間に扉絵が置き換わっていても、見えた瞬間に新しい絵で出す
+        if (event.webviewPanel.visible) noteCover.forget();
         if (event.webviewPanel.visible) {
           void send();
           /*
@@ -3863,6 +3900,7 @@ export class ManuscriptEditorProvider
         }
 
         case "ready":
+          noteImagesLeft.restarted();
           /*
             **編集者が校閲中の話なら、帯と赤い枠で知らせる**（設計書6.25.12。作者の裁定 2026-11-07）。
             0.138.0 までは右下の知らせだけで、面は書けるように見えた。帯が出るので、開いたときの
@@ -4630,6 +4668,8 @@ export class ManuscriptEditorProvider
               document,
               work: this.deps.workOf(fromUri(document.uri)),
               ask: this.deps.askNoteCoverDesign,
+              choices: this.deps.noteCoverChoices,
+              left: noteImagesLeft,
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),
               // 保存したら枠を新しい絵へ
@@ -4637,6 +4677,34 @@ export class ManuscriptEditorProvider
                 noteCover.forget();
                 void send().catch(() => undefined);
               },
+            });
+          }
+          break;
+
+        case "noteImagePick":
+        case "noteImageUris":
+        case "noteImageCover":
+        case "noteImageSave":
+        case "noteImagePlaced":
+          // 作者の画像を入れる口（設計書6.69）。note の面の入口で開いた画面にだけ答える
+          if (noteSurface && isNoteImageMessage(message)) {
+            await answerNoteImage(message, {
+              documentUri: document.uri,
+              work: this.deps.workOf(fromUri(document.uri)),
+              editorMode: isEditorMode(),
+              readOnly: readonlyBase !== undefined,
+              text: () => toLf(document.getText()),
+              writable: () => noteImageWritableIn(document),
+              left: noteImagesLeft,
+              toWebview: (location) => panel.webview.asWebviewUri(location),
+              post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
+              log: (text) => void this.logForDocument(document, text),
+              onCoverSaved: () => {
+                noteCover.forget();
+                void send().catch(() => undefined);
+              },
+              // 「まだ無い」と覚えていると、足した行の画像がしばらく出ない
+              onImageSaved: (src) => void noteImageCache.delete(src),
             });
           }
           break;
@@ -6579,21 +6647,6 @@ export async function noteImageUrisFor(
 }
 
 /**
- * 書く面の扉絵の枠に出す絵の場所の覚え（設計書6.69「書く面の題と扉絵の場所」）。
- * **確かめるのは開いたときと、扉絵を保存したあと（`forget`）だけ**（打つたびにファイルを見ない）。
- * `now` は絵が無ければ空文字（画面は「＋ 扉絵」の空の枠）
- */
-function noteCoverMemo(load: () => Promise<string | undefined>): { now(): Promise<string>; forget(): void } {
-  let seen: string | undefined;
-  return {
-    now: async () => (seen ??= (await load()) ?? ""),
-    forget: () => {
-      seen = undefined;
-    },
-  };
-}
-
-/**
  * 扉絵の窓の用件に答える（設計書6.122）。
  *
  * - 題は**ここで原稿から決める**（画面から届いた字は使わない。AI へ本文を送らない約束を画面しだいにしない）
@@ -6606,6 +6659,9 @@ async function answerNoteCover(
     document: vscode.TextDocument;
     work: WorkEntry | undefined;
     ask: ManuscriptEditorDeps["askNoteCoverDesign"];
+    choices: NoteCoverMemento | undefined;
+    /** 画面が閉じたか（上書きの確かめを待つ間に、名前を変えて閉じることがある） */
+    left: NoteImagesLeft;
     post: (reply: Record<string, unknown>) => void;
     log: (text: string) => void;
     onSaved?: () => void;
@@ -6618,7 +6674,7 @@ async function answerNoteCover(
     memoMarkers: memoMarkersOf(ctx.document),
   });
   if (message.type === "noteCoverOpen") {
-    ctx.post({ type: "noteCoverInit", title });
+    ctx.post({ type: "noteCoverInit", title, ...noteCoverStartOf(ctx.choices, ctx.work, title) });
     return;
   }
   if (isEditorMode()) {
@@ -6667,18 +6723,26 @@ async function answerNoteCover(
     work,
     episodePath: filePath,
     dataUrl: message.dataUrl,
-    confirmOverwrite: async (relative) =>
-      (await vscode.window.showWarningMessage(
-        `扉絵 ${relative} はもうあります。上書きしますか`,
-        { modal: true, detail: "上書きすると、前の扉絵は残りません。" },
-        "上書き"
-      )) === "上書き",
+    confirmOverwrite: confirmNoteCoverOverwrite,
     log: ctx.log,
   });
-  if (saved.kind === "saved") ctx.onSaved?.();
+  const left = tellCoverLeft(saved, ctx.left);
+  if (saved.kind === "saved" && !left) ctx.onSaved?.();
+  const { form, series } = message;
+  const remembered = await rememberNoteCoverChoice({
+    result: saved,
+    store: ctx.choices,
+    work,
+    title,
+    form,
+    series,
+    log: ctx.log,
+  });
+  // 閉じた画面へ送ると投げる
+  if (left) return;
   ctx.post(
     saved.kind === "saved"
-      ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative }
+      ? { type: "noteCoverSaved", kind: "saved", relative: saved.relative, remembered }
       : saved.kind === "failed"
         ? { type: "noteCoverSaved", kind: "failed", message: saved.message }
         : { type: "noteCoverSaved", kind: "cancelled" }

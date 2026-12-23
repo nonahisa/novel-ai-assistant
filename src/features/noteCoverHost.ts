@@ -7,11 +7,16 @@ import {
   NOTE_COVER_DIR,
   NOTE_COVER_MAX_BYTES,
   NOTE_COVER_SIZE,
+  noteCoverChoiceKey,
+  noteCoverChoiceOf,
+  noteCoverChoiceToKeep,
   noteCoverFileName,
   noteCoverPath,
   noteCoverSkipNotice,
+  noteCoverStart,
   pngSize,
   sniffNoteCoverMime,
+  type NoteCoverChoice,
   type NoteCoverDesign,
 } from "../core/noteCover";
 import {
@@ -23,6 +28,7 @@ import {
 } from "../core/postingEnvelope";
 import { bytesToBase64 } from "../core/noteEnvelope";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
+import { sharedFolderWatchHub, type FolderWatchHub } from "./folderWatchHub";
 
 /**
  * note の扉絵（案1。設計書6.122）の、拡張機能の側の受け答えと保存と、封筒へ載せる口。
@@ -40,7 +46,7 @@ import { readWorkConfig, workPaths } from "../core/workRegistry";
 export type NoteCoverIncoming =
   | { type: "noteCoverOpen" }
   | { type: "noteCoverAsk"; mood?: unknown; seq?: unknown }
-  | { type: "noteCoverSave"; dataUrl?: unknown };
+  | { type: "noteCoverSave"; dataUrl?: unknown; form?: unknown; series?: unknown };
 
 const NOTE_COVER_TYPES = new Set(["noteCoverOpen", "noteCoverAsk", "noteCoverSave"]);
 
@@ -70,6 +76,52 @@ export type NoteCoverSaveResult =
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
 
+/** 形と連載名の覚えを置く所（端末の `globalState` を `verifiedState` で包んだもの。設計書5.7.8） */
+export interface NoteCoverMemento {
+  get(key: string): unknown;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+/** 窓を開いたときの形と連載名（作品が無い原稿・覚えが無い・値が壊れているときは初めの値） */
+export function noteCoverStartOf(
+  store: NoteCoverMemento | undefined,
+  work: WorkEntry | undefined,
+  title: string
+): Required<NoteCoverChoice> {
+  const remembered = work && noteCoverChoiceOf(store?.get(noteCoverChoiceKey(work.id)));
+  return noteCoverStart(remembered, work?.title, title);
+}
+
+/**
+ * 保存できた扉絵の形と連載名を、作品ごとに覚える。**保存が済んだときだけ**（やめた・失敗したときは覚えない）。
+ * 覚えられなくても扉絵は保存できているので、失敗にせずログへ残す。返すのは覚えたかどうか
+ */
+export async function rememberNoteCoverChoice(input: {
+  result: NoteCoverSaveResult;
+  store: NoteCoverMemento | undefined;
+  work: WorkEntry;
+  title: string;
+  form: unknown;
+  series: unknown;
+  log: (text: string) => void;
+}): Promise<boolean> {
+  if (!input.store || input.result.kind !== "saved") return false;
+  const saved = noteCoverChoiceOf({ form: input.form, series: input.series });
+  if (!saved) {
+    input.log("扉絵：画面から届いた形か連載名が合わないので、覚えませんでした");
+    return false;
+  }
+  const remembered = noteCoverChoiceOf(input.store.get(noteCoverChoiceKey(input.work.id)));
+  const next = noteCoverChoiceToKeep(saved, remembered, input.work.title, input.title);
+  try {
+    await input.store.update(noteCoverChoiceKey(input.work.id), next);
+    return true;
+  } catch (error) {
+    input.log(`扉絵：形と連載名を覚えられませんでした：${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
+
 /** 作品の設定フォルダー（作品設定でフォルダー名を変えていればそれに従う） */
 async function settingsDirOf(work: WorkEntry): Promise<string> {
   return workPaths(work, await readWorkConfig(work)).settings;
@@ -84,6 +136,17 @@ async function exists(filePath: string): Promise<boolean> {
   }
 }
 
+/** 今ある扉絵を替える前の確かめ（扉絵の窓の［保存］と、手持ちの画像を入れる口の両方が通る） */
+export async function confirmNoteCoverOverwrite(relative: string): Promise<boolean> {
+  return (
+    (await vscode.window.showWarningMessage(
+      `扉絵 ${relative} はもうあります。上書きしますか`,
+      { modal: true, detail: "上書きすると、前の扉絵は残りません。" },
+      "上書き"
+    )) === "上書き"
+  );
+}
+
 /**
  * 画面の canvas から届いた扉絵を保存する。
  *
@@ -96,9 +159,11 @@ export async function saveNoteCover(input: {
   episodePath: string;
   dataUrl: unknown;
   confirmOverwrite: (relative: string) => Promise<boolean>;
+  /** 失敗の知らせに添える、作者が次にすること。省けば扉絵の窓の［保存］のもの */
+  retry?: string;
   log: (text: string) => void;
 }): Promise<NoteCoverSaveResult> {
-  const retry = "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
+  const retry = input.retry ?? "扉絵の窓を閉じて開き直してから、もう一度［保存］を押してください。";
   if (typeof input.dataUrl !== "string" || input.dataUrl.length > DATA_URL_MAX) {
     input.log("扉絵：画面から届いた画像の形か大きさが合わないので保存しませんでした");
     return { kind: "failed", message: `扉絵を保存できませんでした（画像を受け取れませんでした）。${retry}` };
@@ -141,7 +206,7 @@ export async function saveNoteCover(input: {
     input.log(`扉絵：保存できませんでした（${target}）：${error instanceof Error ? error.message : String(error)}`);
     return {
       kind: "failed",
-      message: `扉絵を ${relative} へ保存できませんでした。少し待ってから、もう一度［保存］を押してください。`,
+      message: `扉絵を ${relative} へ保存できませんでした。少し待ってから、${input.retry ?? "もう一度［保存］を押してください。"}`,
     };
   }
   return { kind: "saved", filePath: target, relative };
@@ -293,4 +358,107 @@ export async function noteCoverForEnvelope(input: {
   if (problem === "total-too-large") return { notice: noteCoverSkipNotice(fileName, "totalTooLarge") };
   if (problem) return { notice: noteCoverSkipNotice(fileName, "format") };
   return { cover };
+}
+
+/** 枠の絵を確かめ直すまでの間。打つたびにファイルを見ない（書く面の画像の行と同じ考え） */
+export const NOTE_COVER_RECHECK_MS = 3000;
+
+/** 書く面の扉絵の枠に出す絵の場所の覚え（`noteCoverMemo`） */
+export interface NoteCoverMemo {
+  /** いまの絵の場所。無ければ空文字（画面は「＋ 扉絵」の空の枠） */
+  now(): Promise<string>;
+  /** 忘れる（この窓で扉絵を保存したとき） */
+  forget(): void;
+  /** すぐ確かめ直す。前に答えた絵と変わっていれば true（呼ぶ側が画面へ送り直す） */
+  recheck(): Promise<boolean>;
+}
+
+/**
+ * 書く面の扉絵の枠に出す絵の場所の覚え（設計書6.69「書く面の題と扉絵の場所」）。
+ *
+ * **覚えたままにしない。** 扉絵は製品の外でも変わる（作者や母艦が直に置く・別の機械から git で届く）。
+ * 前は扉絵の窓で保存したときだけ忘れていたので、開き直すまで古い枠のままだった（2026-12-20）。
+ * 「無い」も同じに確かめ直す（無かった所へ置かれるのがいちばん多い）
+ */
+export function noteCoverMemo(
+  load: () => Promise<string | undefined>,
+  clock: () => number = Date.now
+): NoteCoverMemo {
+  let seen: { uri: string; at: number } | undefined;
+  // 確かめている間に忘れた・確かめ直したら、先に始めた方の（古い）答えを覚えない
+  let turn = 0;
+  const check = async (): Promise<string> => {
+    const mine = ++turn;
+    const uri = (await load()) ?? "";
+    if (mine === turn) seen = { uri, at: clock() };
+    return uri;
+  };
+  return {
+    now: async () => (seen && clock() - seen.at < NOTE_COVER_RECHECK_MS ? seen.uri : check()),
+    forget: () => {
+      turn += 1;
+      seen = undefined;
+    },
+    recheck: async () => {
+      const before = seen?.uri;
+      return (await check()) !== before;
+    },
+  };
+}
+
+/**
+ * その話の扉絵のファイルが変わったら `recheck` を呼ぶ。
+ *
+ * フォルダーの見張りだけに頼らない：開いているフォルダーの外やブラウザ版では鳴らないことが
+ * あるので、**窓が前に戻ったとき**にも確かめる（ほかのアプリで絵を置いて VS Code へ戻る、の順がふつう）
+ */
+export function watchNoteCover(input: {
+  work: WorkEntry | undefined;
+  episodePath: string;
+  recheck: () => Promise<void>;
+  log: (text: string) => void;
+  /** 省けば製品で共有する1つ */
+  hub?: FolderWatchHub;
+}): vscode.Disposable {
+  const items: Array<{ dispose(): unknown }> = [];
+  let closed = false;
+  const run = () => {
+    if (closed) return;
+    input.recheck().catch((error: unknown) => {
+      input.log(`扉絵：枠の絵を確かめ直せませんでした：${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+  const work = input.work;
+  if (work) {
+    void (async () => {
+      try {
+        const settingsDir = await settingsDirOf(work);
+        if (closed) return;
+        const key = paths.normalizeForComparison(noteCoverPath(settingsDir, input.episodePath));
+        // 自前では張らない（作品フォルダーごとに1本へ束ねてある。folderWatchHub.ts）
+        items.push(
+          (input.hub ?? sharedFolderWatchHub()).subscribe({
+            root: work.folderPath,
+            accepts: (filePath) => paths.normalizeForComparison(filePath) === key,
+            onEvent: run,
+          })
+        );
+      } catch {
+        // 作品設定が読めないときは、窓が戻ったときと、打ったときの確かめ直しに頼る
+      }
+    })();
+    try {
+      items.push(
+        vscode.window.onDidChangeWindowState((state) => {
+          if (state.focused) run();
+        })
+      );
+    } catch {
+      // 試験の代役などで窓の知らせが無いとき
+    }
+  }
+  return new vscode.Disposable(() => {
+    closed = true;
+    for (const item of items) item.dispose();
+  });
 }

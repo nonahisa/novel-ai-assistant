@@ -57,6 +57,13 @@ import {
   NOTE_COVER_PANEL_HTML,
   NOTE_COVER_SOURCE,
 } from "./noteCoverScript";
+import {
+  NOTE_COVER_PICK_HTML,
+  NOTE_IMAGE_BOX_HTML,
+  NOTE_IMAGE_BUTTON_HTML,
+  NOTE_IMAGE_CSS,
+  NOTE_IMAGE_SOURCE,
+} from "./noteImageScript";
 
 /** ボタンの名前（名詞の形。note の編集画面の呼び方に寄せる） */
 const ACTION_LABELS: Record<NoteFormatAction, string> = {
@@ -235,6 +242,8 @@ export const NOTE_SURFACE_CSS = [
   "#noteTitleHint { color: #999999; font-size: 0.84em; margin: 0 0 0.8em; }",
   // 扉絵の窓（設計書6.122。部品は views/noteCoverScript.ts）
   NOTE_COVER_CSS,
+  // 作者の画像を入れる口（設計書6.69。部品は views/noteImageScript.ts）
+  NOTE_IMAGE_CSS,
 ].join("\n");
 
 /**
@@ -645,6 +654,8 @@ export const NOTE_SURFACE_BAR_HTML = [
     `  <button class="note-format"${actionTitle(action)} data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
     ...(GROUP_ENDS.has(action) ? ['  <div class="sep"></div>'] : []),
   ]),
+  // 画像を選んで文中へ（設計書6.69「画像を入れる口」）
+  NOTE_IMAGE_BUTTON_HTML,
   '  <div class="sep"></div>',
   '  <button id="notePvMirror" aria-pressed="false">貼り付け後</button>',
   // 扉絵（設計書6.122）。押すと原稿エディターの中に窓が開く
@@ -657,9 +668,11 @@ export const NOTE_SURFACE_BAR_HTML = [
   */
   '<div id="noteHead">',
   '  <button id="noteCoverFrame" aria-label="扉絵"><img id="noteCoverImg" alt="扉絵" hidden><span id="noteCoverFrameEmpty">＋ 扉絵</span></button>',
+  NOTE_COVER_PICK_HTML,
   '  <div id="noteTitleSlot" hidden><input id="noteTitleInput" type="text" placeholder="題" aria-label="記事の題" spellcheck="false"></div>',
   '  <div id="noteTitleHint" hidden></div>',
   "</div>",
+  NOTE_IMAGE_BOX_HTML,
 ].join("\n");
 
 /**
@@ -978,13 +991,19 @@ const SURFACE_BODY = String.raw`
   });
   compose.addEventListener("blur", function () { noteLeft = null; });
 
-  /** 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ */
-  function noteApplyText(text, start, end) {
+  /**
+   * 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ。
+   * @param quiet 真なら焦点も画面の流れも動かさない（作者がほかの所を打っている間に、画像の行を足すとき）。
+   *   start が負なら、選択にも触らない
+   */
+  function noteApplyText(text, start, end, quiet) {
     noteLeft = null;
+    // 改行・書式・貼り付けも作者の書き換え（input が来ない）。画像を待つ間のカーソルの扱いに使う
+    notePicTouched();
     if (composeOn) {
-      composeWantSelect = { start: start, end: end };
+      composeWantSelect = quiet && start < 0 ? null : { start: start, end: end };
       composeWantSelectShown = null;
-      compose.focus();
+      if (!quiet) compose.focus();
       composeApplyText(text);
       if (composeOn) {
         composeSend();
@@ -995,13 +1014,13 @@ const SURFACE_BODY = String.raw`
         send();
       }
     } else {
-      write.focus();
+      if (!quiet) write.focus();
       write.value = text;
       try { write.setSelectionRange(start, end); } catch (error) { /* 範囲外 */ }
       send();
     }
     // 組み直すだけでは面が流れない（Enter・貼り付け・書式のあと、カーソルが画面の外に残る）
-    noteKeepTypedInView();
+    if (!quiet) noteKeepTypedInView();
   }
 
   /**
@@ -1234,6 +1253,32 @@ const SURFACE_BODY = String.raw`
     if (at) composeNudgeIntoView(at.end);
   }
 
+  /**
+   * change の前後で、見ている所の画面の上の高さを変えない：カーソルが見えていればその行、
+   * 見えていなければ、いちばん上に見えている行。
+   * @param moved 前の本文の中の位置を、変わったあとの位置へ直す関数（本文が変わらないなら null）
+   */
+  function noteKeepSteady(change, moved) {
+    const topAt = function (offset) {
+      const measure = viewMeasure(viewFace());
+      if (!measure) return null;
+      try {
+        const rect = measure.rectAt(offset);
+        return rect ? { top: rect.top, scrollBy: measure.scrollBy } : null;
+      } finally {
+        measure.done();
+      }
+    };
+    composeInvalidate();
+    const held = viewHold();
+    const before = held ? topAt(held.offset) : null;
+    change();
+    if (before === null) return;
+    composeInvalidate();
+    const after = topAt(moved === null ? held.offset : moved(held.offset));
+    if (after !== null && after.top !== before.top) after.scrollBy(0, after.top - before.top);
+  }
+
   /** いまのカーソルが隠した記号の中なら、外の境目へ移す */
   function noteKeepCaretVisible() {
     const selection = window.getSelection();
@@ -1374,7 +1419,8 @@ const SURFACE_BODY = String.raw`
     image.onload = function () {
       if (image.naturalWidth > 0 && image.naturalHeight > 0) {
         noteImageRatios[uri] = image.naturalWidth + " / " + image.naturalHeight;
-        noteImageRedress();
+        // 枠の高さが変わる。上のほうの画像で、打っている行・読んでいる行を動かさない
+        noteKeepSteady(noteImageRedress, null);
       }
     };
     image.src = uri;
@@ -1616,5 +1662,6 @@ const SURFACE_BODY = String.raw`
   }
 `;
 
-/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓の台本を末尾に足す） */
-export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;
+/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓と画像を入れる口の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE =
+  NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE + NOTE_IMAGE_SOURCE;

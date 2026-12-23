@@ -725,6 +725,11 @@ export const Uri = {
   },
 };
 
+/** ファイルの権限の印（本物と同じ値） */
+export enum FilePermission {
+  Readonly = 1,
+}
+
 export enum FileType {
   File = 1,
   Directory = 2,
