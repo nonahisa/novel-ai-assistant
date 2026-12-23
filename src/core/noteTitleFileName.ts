@@ -182,8 +182,8 @@ export interface NoteTitleSwapSteps {
   plan(text: string): NoteTitlePlan;
   /** 変えてよい条件（設定・作品の登録）が、待つ間に変わっていないか。**待ちを挟まずに答えること** */
   allowed(): boolean;
-  /** 変える元のファイルが、まだディスクと話の一覧にあるか */
-  present(): Promise<boolean>;
+  /** 変える元のファイルが、まだディスクにあるか（画面を止めている間に呼ぶので、一覧の走査は待たない） */
+  present(): Promise<FilePresence>;
   /** その名前のファイルがもうあるか */
   exists(fileName: string): Promise<boolean>;
   /** 名前を変える（`applyEpisodeRename`）。**呼ばれたその場で、待ちを挟まずに改名を始めること** */
@@ -194,9 +194,13 @@ export interface NoteTitleSwapSteps {
 
 /**
  * 保存を頼んだ結果。refused は保存できなかった、timeout は待つ上限を過ぎた、gone はファイルが
- * もう無いので頼まなかった（頼むと、VS Code が古い名前のファイルを作り直し、同じ話が2つに割れる）
+ * もう無いので頼まなかった（頼むと、VS Code が古い名前のファイルを作り直し、同じ話が2つに割れる）、
+ * unseen はあるかを見られなかったので頼まなかった
  */
-export type NoteTitleSaveOutcome = "saved" | "refused" | "timeout" | "gone";
+export type NoteTitleSaveOutcome = "saved" | "refused" | "timeout" | "gone" | "unseen";
+
+/** ファイルがあるか。unseen は「無い」ではなく「見られない」（つかまれている・つながらない など） */
+export type FilePresence = "there" | "gone" | "unseen";
 
 export type NoteTitleSwapResult =
   | { kind: "renamed"; fileName: string }
@@ -210,6 +214,7 @@ export type NoteTitleSwapResult =
 export const SAVE_REFUSED_REASON = "保存できなかったため";
 export const SAVE_STUCK_REASON = "保存が終わらないため";
 export const FILE_MOVED_REASON = "ファイルの場所が変わったため";
+export const FILE_UNSEEN_REASON = "ファイルを確かめられないため";
 
 /** 同じ名前のファイルがあるときの理由 */
 export function sameNameReason(fileName: string): string {
@@ -241,7 +246,7 @@ export async function runNoteTitleSwap(
     for (let round = 0; round < 2; round++) {
       const before = await steps.text();
       const saved = await steps.save();
-      if (saved === "timeout") return { kind: "busy" };
+      if (saved === "timeout" || saved === "unseen") return { kind: "busy" };
       if (saved === "gone") return { kind: "failed", reason: FILE_MOVED_REASON };
       if (saved === "refused") {
         // 保存を待つ間に続きが入ると、書けていても「できなかった」が返る。本文が同じなら本当に断られた
@@ -259,7 +264,9 @@ export async function runNoteTitleSwap(
     if (await steps.exists(plan.fileName)) {
       return { kind: "refused", title: plan.title, reason: sameNameReason(plan.fileName) };
     }
-    if (!(await steps.present())) return { kind: "failed", reason: FILE_MOVED_REASON };
+    const presence = await steps.present();
+    if (presence === "gone") return { kind: "failed", reason: FILE_MOVED_REASON };
+    if (presence === "unseen") return { kind: "busy" };
     // 上の待ちの間に、ほかの道（ほかの拡張機能など）で本文が変わっていないか
     if ((await steps.text()) !== text) return { kind: "busy" };
     if (steps.hasUnsaved() || !steps.quiet()) return { kind: "busy" };

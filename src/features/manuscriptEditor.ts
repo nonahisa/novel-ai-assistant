@@ -1065,7 +1065,7 @@ export function carryAppearanceToRenamed(from: string, to: string): void {
  * （変換の前に保存を通しているので、ここへ来るのは保存できなかった場合だけ）。
  */
 export function closeRenamedManuscript(from: string): void {
-  // 前の改名の見張りは、名前がまた変わったら的外れになる（改名の道はどれもここを通る）
+  // 前の改名の見張りは、名前がまた変わったら的外れになる（話数の付け替えはここを通らない。stopOldNameWatch）
   stopOldNameWatch(from);
   // **同じ原稿の面が2枚あれば、両方閉じる**（6.25.11）。1枚でも残すと、
   // そこから保存したときに消えたはずの .txt が復活する

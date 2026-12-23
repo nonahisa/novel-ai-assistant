@@ -2680,7 +2680,7 @@ export async function activate(
     vscode.workspace.onWillSaveTextDocument((event) => noteTitleRenamer.saveStarted(event.document)),
     vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document)),
     vscode.workspace.onDidCloseTextDocument((document) => noteTitleRenamer.documentClosed(document)),
-    // エクスプローラーでの改名（製品の中の改名は、面を閉じる所で見張りをやめる）
+    // エクスプローラーでの改名（F2 などは、古い名前の面を閉じる所で伝える）
     vscode.workspace.onDidRenameFiles((event) => {
       for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
     })

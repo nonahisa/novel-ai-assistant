@@ -211,7 +211,7 @@ class World {
       },
       quiet: () => this.running === undefined,
       allowed: () => this.allow,
-      present: async () => (await this.tick(), this.disk.has(FROM)),
+      present: async () => (await this.tick(), this.disk.has(FROM) ? "there" : "gone"),
       block: async () => {
         this.blocked = true;
         await this.tick();

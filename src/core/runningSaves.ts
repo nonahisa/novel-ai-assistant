@@ -90,8 +90,9 @@ export function trackOwnWrite(file: string, write: Promise<unknown>): void {
 }
 
 /**
- * この機能の保存が書いている途中なら、その書き終わり。**製品のほかの改名（F2 など）は、始める前に待つ**——
- * 途中で名前を変えると、書き終わりが古い名前のファイルを作り直し、同じ話が2つに割れる
+ * この機能の保存が書いている途中なら、その書き終わり。**F2 と右クリックの改名（`applyEpisodeRename`）は、始める前に
+ * 待つ**——途中で名前を変えると、書き終わりが古い名前のファイルを作り直し、同じ話が2つに割れる。
+ * ［前に話を挿入］などの付け替え・サブタイトル案・.md 化は待たない
  */
 export function ownWriteOf(file: string): Promise<unknown> | undefined {
   return ownWrites.get(file);

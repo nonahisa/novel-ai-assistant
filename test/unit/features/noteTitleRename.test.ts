@@ -18,11 +18,16 @@ const face = vi.hoisted(() => ({
   holdOk: true,
   onHold: undefined as (() => void) | undefined,
   onMoved: undefined as (() => void) | undefined,
+  onClose: undefined as ((from: string) => void) | undefined,
 }));
 
 vi.mock("../../../src/features/manuscriptEditor", () => ({
   carryAppearanceToRenamed: () => undefined,
-  closeRenamedManuscript: () => void face.calls.push("close"),
+  // 本物と同じく、名前が変わったことを見張りへ伝える
+  closeRenamedManuscript: (from: string) => {
+    face.calls.push("close");
+    face.onClose?.(from);
+  },
   settleOpenManuscripts: async () => (face.calls.push("settle"), []),
   manuscriptRenameFaces: () => ({
     count: 1,
@@ -67,6 +72,7 @@ vi.mock("../../../src/views/notify", async (original) => ({
 
 const { NoteTitleRenamer } = await import("../../../src/features/noteTitleRename");
 const { applyEpisodeRename } = await import("../../../src/features/episodeCopy");
+face.onClose = (await import("../../../src/features/oldNameWatch")).stopOldNameWatch;
 // 名前を変える途中で動的に読むので、偽の時計を回す前に読んでおく
 await import("../../../src/features/presave");
 
@@ -525,6 +531,66 @@ describe("待つ間に、変えてよい条件が変わる", () => {
     expect(await renaming).toBe(true);
     expect(names().filter((name) => name?.endsWith(".md"))).toEqual(["2026-12-13_F2.md"]);
     expect(new TextDecoder().decode(disk.get(onDisk("2026-12-13_F2.md")))).toContain("続き");
+  });
+});
+
+describe("ファイルを見られない・ほかの道の改名", () => {
+  /** 一時的に見られない（ネットワークの先・ほかの道具がつかんでいる など） */
+  const blindUntil = (until: number): void => {
+    const real = workspace.fs.stat;
+    const from = Date.now();
+    (workspace.fs as unknown as { stat: unknown }).stat = async (uri: { fsPath: string }) => {
+      if (Date.now() - from < until && uri.fsPath === onDisk(OLD)) throw new Error("EBUSY");
+      return real(uri as never);
+    };
+  };
+
+  test("一時的に見られないだけなら、待ち直して変える", async () => {
+    setting = "auto";
+    save(renamer());
+    blindUntil(6000);
+    await rest(5000);
+    expect(warned).toEqual([]);
+    await rest(5000);
+    expect(names()).toEqual([NEW]);
+  });
+
+  test("ずっと見られなければ、上限で断り、「場所が変わった」とは言わない", async () => {
+    setting = "auto";
+    document.isDirty = true;
+    save(renamer());
+    blindUntil(Infinity);
+    await rest(30_000);
+    expect(document.isDirty, "見られないまま保存を頼まない").toBe(true);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("ファイルを確かめられないため");
+  });
+
+  test("待つ間に作者が F2 で名前を変えたら、何も出さずにやめる", async () => {
+    setting = "auto";
+    save(renamer());
+    await rest(500);
+    const episode = { ...parseEpisodeFileName(OLD), fileName: OLD, filePath: at(OLD) } as unknown as EpisodeFile;
+    await applyEpisodeRename(work, episode, "2026-12-13_F2.md", "付け直した", "");
+    await rest(8000);
+    expect(names()).toEqual(["2026-12-13_F2.md"]);
+    expect(warned).toEqual([]);
+  });
+
+  test("上限を過ぎてから改名が済んだら、作品一覧を読み直す", async () => {
+    const real = workspace.fs.rename;
+    (workspace.fs as unknown as { rename: unknown }).rename = async (...args: Parameters<typeof real>) => {
+      await new Promise((resolve) => setTimeout(resolve, 40_000));
+      return real(...args);
+    };
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest(35_000);
+    expect(face.calls).not.toContain("refresh");
+    await rest(20_000);
+    expect(names()).toContain(NEW);
+    expect(face.calls).toContain("refresh");
   });
 });
 

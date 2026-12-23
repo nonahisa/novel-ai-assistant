@@ -20,13 +20,28 @@ const CHECKS_MS = [0, 1000, 4000];
 
 const watches = new Set<{ from: string; to: string; stopped: boolean }>();
 
-/** この原稿の名前がまた変わる・変わった。前の改名の見張りをやめる（どの道の改名でも呼ぶ） */
+/** 名前が変わったと伝えられた回数（元の場所の鍵ごと。時計に頼らずに前後を比べる） */
+const renames = new Map<string, number>();
+
+/**
+ * この原稿の名前が変わった。前の改名の見張りをやめ、変わったことを覚える。
+ *
+ * 呼ぶのは、古い名前の面を閉じる改名（F2・サブタイトル案・.md 化・取り込み・記事の題）と、エクスプローラーの
+ * 改名。**［前に話を挿入］などの話数の付け替えと、製品の外での改名は通らない**——それらで名前が変わっても、
+ * 見張りは両方のファイルがあると確かめてからしか知らせないので、誤った知らせにはならない
+ */
 export function stopOldNameWatch(filePath: string): void {
+  renames.set(paths.pathKeyForComparison(filePath), renameCountOf(filePath) + 1);
   for (const watch of watches) {
     if (paths.isSamePath(watch.to, filePath) || paths.isSamePath(watch.from, filePath)) {
       watch.stopped = true;
     }
   }
+}
+
+/** 名前が変わったと伝えられた回数。待つ前と比べて増えていれば、作者が自分で変えたと分かる */
+export function renameCountOf(filePath: string): number {
+  return renames.get(paths.pathKeyForComparison(filePath)) ?? 0;
 }
 
 export async function watchOldName(work: WorkEntry, from: string, to: string): Promise<void> {
@@ -92,7 +107,7 @@ function showTwoFiles(
 }
 
 /** 更新の時刻。無ければ undefined、見られなければ "unknown"（無いとは言えない） */
-async function timeOf(filePath: string): Promise<number | undefined | "unknown"> {
+export async function timeOf(filePath: string): Promise<number | undefined | "unknown"> {
   try {
     return (await vscode.workspace.fs.stat(toUri(filePath))).mtime;
   } catch (error) {
