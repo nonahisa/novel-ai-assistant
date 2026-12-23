@@ -65,7 +65,7 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
   },
   "novelai.openVertical": {
     place: IN_MANUSCRIPT_EDITOR,
-    text: keysForHost("原稿エディターの上の列の［表示］→［縦書きにする］か、本文の右クリックから"),
+    text: keysForHost("原稿エディターの上の列の［表示］→［縦書きにする］か、普通のエディターの右クリックから"),
   },
   "novelai.readManuscriptAloud": {
     place: IN_MANUSCRIPT_EDITOR,
