@@ -11,7 +11,7 @@ import {
 } from "../../../src/core/proofreadingSuite";
 
 /**
- * 原稿エディターの［校正］→「この話を校正」と Ctrl+Alt+A（作者の答え 2026-11-27
+ * 原稿エディターの［校正］→「校正一括実行（この話）」と Ctrl+Alt+A（作者の答え 2026-11-27
  * 「そう。この話だけにしたい」。設計書6.25・6.80）。
  *
  * **選んだ校正を、押した話の範囲だけで回す。** 作品全体のまとめ実行
@@ -136,7 +136,7 @@ describe("並べる校正", () => {
   test("選ぶ画面の題で、どの話かが分かる", async () => {
     selection = [];
     await runEpisode();
-    expect(pickTitle).toBe("この話を校正：003.txt");
+    expect(pickTitle).toBe("校正一括実行（この話）：003.txt");
   });
 });
 

@@ -120,7 +120,7 @@ export interface ProofreadingSuiteDeps {
    */
   presave?: ConfirmPresave;
   /**
-   * 原稿エディターの「この話を校正」・Ctrl+Alt+A から来たときの、その話の場所
+   * 原稿エディターの「校正一括実行（この話）」・Ctrl+Alt+A から来たときの、その話の場所
    * （作者の答え 2026-11-27。設計書6.25）。
    *
    * あれば、選べるのは話1つに絞れる校正だけになり、各校正へこの話だけを見るよう
@@ -187,11 +187,11 @@ interface CheckPick extends vscode.QuickPickItem {
  * 実行中の題（`withProgress` の見出し）と、記録の行の先頭に置く名前。
  *
  * **画面に出す題と記録の名前は同じ文字にする。** 別の言い回しにすると、
- * 作者が見た画面とログの行が結びつかない。原稿エディターの「この話を校正」から
- * 来たときは、押した名前のまま「この話を校正」にする（作者の答え 2026-11-27「分ける」）
+ * 作者が見た画面とログの行が結びつかない。原稿エディターの「校正一括実行（この話）」から
+ * 来たときは、押した名前のまま「校正一括実行（この話）」にする（作者の答え 2026-11-27「分ける」）
  */
 const SUITE_LOG_LABEL = "校正一括実行";
-const EPISODE_SUITE_LABEL = "この話を校正";
+const EPISODE_SUITE_LABEL = "校正一括実行（この話）";
 
 /**
  * コマンドへ「この作品で」と伝える最小の形（`extension.ts` の `WorkRef`）。
@@ -217,7 +217,7 @@ async function runSuite(
   work: WorkEntry,
   deps: ProofreadingSuiteDeps
 ): Promise<void> {
-  // 「この話を校正」なら、並べるもの・既定・控えの鍵を話の道のものに替える。
+  // 「校正一括実行（この話）」なら、並べるもの・既定・控えの鍵を話の道のものに替える。
   // 走らせ方（確認・札・内訳）は作品全体と同じものを通す（写しを作らない）
   const episodeFile = deps.episodeFile;
   const episodeName = episodeFile ? path.basename(episodeFile) : undefined;
@@ -252,7 +252,7 @@ async function runSuite(
     const picked = await showQuickPickKeepingFocus(items, {
       canPickMany: true,
       title: episodeName
-        ? `この話を校正：${episodeName}`
+        ? `校正一括実行（この話）：${episodeName}`
         : `校正をまとめて実行：${work.title}`,
       placeHolder: "実行するものを選んでください（上から順に実行します）",
     });
@@ -379,7 +379,7 @@ async function runSuite(
    * 何を確認したかは伝えない——機能ごとに文面が違うので、写すと必ずずれる
    */
   const runOptions: CheckRunOptions = {
-    // 「この話を校正」なら、範囲もこの話だけと伝える（各機能が範囲を訊かずに絞る）
+    // 「校正一括実行（この話）」なら、範囲もこの話だけと伝える（各機能が範囲を訊かずに絞る）
     suite: episodeFile
       ? { confirmed: true, holdsRun: true, onlyFile: episodeFile }
       : { confirmed: true, holdsRun: true },
@@ -677,7 +677,7 @@ export async function collectSuiteEstimate(
   work: WorkEntry,
   registry: AIRegistry,
   checks: readonly ProofreadingCheck[],
-  /** 「この話を校正」の話の場所。あれば、その話の字数で数える */
+  /** 「校正一括実行（この話）」の話の場所。あれば、その話の字数で数える */
   onlyFile?: string
 ): Promise<SuiteEstimate | undefined> {
   return await collectEstimateForFeatures(
@@ -699,7 +699,7 @@ export async function collectSuiteEstimate(
  * 開いてある。
  *
  * @param assigned 使う機能の割当（重複していてもよい）
- * @param onlyFile 「この話を校正」の話の場所。あれば作品全体でなくその話の字数で
+ * @param onlyFile 「校正一括実行（この話）」の話の場所。あれば作品全体でなくその話の字数で
  *   数える（作品全体のまま出すと、確認に全話ぶんの量と料金が出る）。見つからなければ
  *   見積もりを出さない（量の話を省いて確認だけ出す）
  */

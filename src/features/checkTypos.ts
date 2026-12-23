@@ -223,7 +223,7 @@ export interface CheckTyposOptions extends SuiteAwareOptions {
 export async function resolveTypoScope(
   work: WorkEntry,
   options: Pick<CheckTyposOptions, "suiteConfirmed"> & {
-    /** 「この話を校正」から来たときの話（`resolveCheckScope` へそのまま渡す） */
+    /** 「校正一括実行（この話）」から来たときの話（`resolveCheckScope` へそのまま渡す） */
     suiteOnlyFile?: string;
   } = {}
 ): Promise<ScopeChoice | undefined> {

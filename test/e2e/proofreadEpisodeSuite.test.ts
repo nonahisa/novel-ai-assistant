@@ -1,8 +1,8 @@
 /**
- * 原稿エディターの［校正］→「この話を校正」（画面の自動テスト、設計書6.25・6.80・6.113。
+ * 原稿エディターの［校正］→「校正一括実行（この話）」（画面の自動テスト、設計書6.25・6.80・6.113。
  * 作者の答え 2026-11-27「そう。この話だけにしたい」）。
  *
- * 1. 2話ある作品の2話目を開き、［校正］→「この話を校正」を押すと、選ぶ画面「この話を校正：002_雨の日.txt」が出る。
+ * 1. 2話ある作品の2話目を開き、［校正］→「校正一括実行（この話）」を押すと、選ぶ画面「校正一括実行（この話）：002_雨の日.txt」が出る。
  *    並ぶのは話1つに絞れる「誤字脱字・推敲・異字同訓・プロット逸脱・矛盾」で、表記ゆれは並ばない。
  *    異字同訓ははじめチェックなしで並ぶ（1.10.0。設計書6.9.4「はじめは選ばない」）
  * 2. 誤字脱字だけを選んで決めると、確認の窓（真ん中）が「「002_雨の日.txt」を校正します。」で出る。
@@ -65,9 +65,9 @@ async function pickProofItem(frame: Frame, label: string): Promise<void> {
   await frame.locator("#menu .item", { hasText: label }).first().click();
 }
 
-test("［校正］の「この話を校正」は、表記ゆれを除いた5つ（異字同訓はチェックなし）を並べ、誤字脱字だけを選んで走らせると開いている話の本文だけを AI へ送る", async () => {
+test("［校正］の「校正一括実行（この話）」は、表記ゆれを除いた5つ（異字同訓はチェックなし）を並べ、誤字脱字だけを選んで走らせると開いている話の本文だけを AI へ送る", async () => {
   await withVsCode(
-    "この話を校正",
+    "校正一括実行（この話）",
     [
       { name: FIRST, text: FIRST_TEXT },
       { name: SECOND, text: SECOND_TEXT },
@@ -79,8 +79,8 @@ test("［校正］の「この話を校正」は、表記ゆれを除いた5つ�
       const frame = await openEpisode(page, SECOND, SECOND_MARK);
 
       /* ── 1. 選ぶ画面：題に話の名前、表記ゆれは並ばない ── */
-      await pickProofItem(frame, "この話を校正");
-      const title = `この話を校正：${SECOND}`;
+      await pickProofItem(frame, "校正一括実行（この話）");
+      const title = `校正一括実行（この話）：${SECOND}`;
       const rows = await waitForQuickPick(page, title, 20_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}${await quickInputWaitContext(page)}`);
       });
@@ -94,7 +94,7 @@ test("［校正］の「この話を校正」は、表記ゆれを除いた5つ�
       }
       await acceptQuickPick(page);
       let confirm = "";
-      await waitUntil(async () => (confirm = (await dialogText(page)) ?? "").includes("実行するもの"), "この話を校正の確認の窓が出る", 30_000).catch(async (error: unknown) => {
+      await waitUntil(async () => (confirm = (await dialogText(page)) ?? "").includes("実行するもの"), "校正一括実行（この話）の確認の窓が出る", 30_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（いまの窓：${JSON.stringify(confirm)}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
       });
       expect(confirm, `確認がどの話かを名乗っていません：${confirm}`).toContain(`「${SECOND}」を校正します。`);
@@ -105,14 +105,14 @@ test("［校正］の「この話を校正」は、表記ゆれを除いた5つ�
       const finished = async (): Promise<boolean> => {
         const texts = [...(await notificationTexts(page)), ...(await statusBarTexts(page))];
         // 話の道の知らせ（作者の答え 2026-11-27「分ける」）。作品全体の言い方が出たら、話の道を通っていない
-        return texts.some((text) => text.includes("この話の校正が済みました"));
+        return texts.some((text) => text.includes("校正一括実行（この話）が済みました"));
       };
       await waitUntil(
         async () => {
           await passLocalAiGate(page);
           return finished();
         },
-        "この話を校正が走り終わる",
+        "校正一括実行（この話）が走り終わる",
         90_000
       ).catch(async (error: unknown) => {
         throw new Error(
@@ -128,7 +128,7 @@ test("［校正］の「この話を校正」は、表記ゆれを除いた5つ�
       expect(sent.some((text) => text.includes(SECOND_MARK)), `開いている話の本文が AI へ届いていません（${detail}）`).toBe(true);
       expect(sent.filter((text) => text.includes(FIRST_MARK)), `開いていない1話目の本文が AI へ届きました（作品全体で回っています。${detail}）`).toEqual([]);
       // 範囲を訊かずにこの話だけにしたことが記録に残る（`resolveCheckScope`）
-      expect(await actionLog(session)).toContain(`この話を校正のため対象は ${SECOND} だけ`);
+      expect(await actionLog(session)).toContain(`校正一括実行（この話）のため対象は ${SECOND} だけ`);
     },
     fakeOllamaLaunch(fake)
   );

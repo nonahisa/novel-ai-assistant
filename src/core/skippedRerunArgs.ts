@@ -28,7 +28,7 @@ export const SKIPPED_RERUN_KIND = "skippedAiRerun";
 export interface SkippedRerunArgs {
   readonly kind: typeof SKIPPED_RERUN_KIND;
   readonly ids: readonly string[];
-  /** 校正のまとめ実行の「この話を校正」から走らなかった分なら、その話の場所 */
+  /** 校正のまとめ実行の「校正一括実行（この話）」から走らなかった分なら、その話の場所 */
   readonly episodeFile?: string;
 }
 
