@@ -43,7 +43,7 @@ import { isEditorMode } from "../core/actorContext";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend } from "./massDeletionAsk";
-import { parkStrandedDraft } from "./strandedDraftNotice";
+import { noticeLeftDrafts, parkStrandedDraft } from "./strandedDraftNotice";
 import {
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
@@ -180,6 +180,8 @@ export async function runStartupHandoff(deps: HandoffDeps): Promise<void> {
   for (const target of live) {
     try {
       outcomes.push(await handleTarget(deps, target, await fetches.get(target)));
+      // 前のバージョンの取り込みが退避に残した文があれば、1度だけ知らせる（設計書5.5.18 ①）
+      await noticeLeftDrafts(target.root, deps.run ?? runGit);
     } catch (error) {
       // **1つ落ちても、残りは点検する**（この作品の一括処理と同じ考え方）
       await useSyncLog(target.root, target.works);

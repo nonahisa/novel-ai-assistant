@@ -27,6 +27,7 @@ export function noConflictAnswer(args: readonly string[]): GitCommandResult | un
   if (line === "rev-parse -q --verify @{upstream}^{commit}") return ok(`${FAKE_UPSTREAM}\n`);
   // 前のバージョンに取り残された書きかけは無い（`core/strandedAutostash.ts`）
   if (line === "rev-parse -q --verify MERGE_AUTOSTASH") return { code: 1, stdout: "", stderr: "" };
+  if (args[0] === "stash" && args[1] === "list") return ok("");
   if (args[0] === "diff-tree") return ok("");
   if (NOTHING_GONE.has(line)) return ok("");
   if (line === READ_UNMERGED || line === "diff --name-only --diff-filter=U -z") return ok("");

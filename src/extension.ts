@@ -240,6 +240,7 @@ import { connectionCheckLogLine } from "./features/aiConnectionLog";
 import { FETCH_CEILING_RECOVERY } from "./ai/types";
 import { setVerifiedStateReporter, verifiedState } from "./core/verifiedMemento";
 import { globalPushRejections } from "./features/pushRejectionMemory";
+import { leftDraftMemory } from "./features/strandedDraftNotice";
 import {
   SettingsWatcher,
   notifyExternalChange,
@@ -985,6 +986,8 @@ export async function activate(
       詳細: error instanceof Error ? error.message : String(error),
     })
   );
+  // 前のバージョンの取り込みが残した退避のうち、調べ終えたもの（設計書5.5.18 ①）
+  leftDraftMemory.attach(verifiedState(context.globalState));
   /**
    * 起動の所要時間（設計書6.107）。
    *

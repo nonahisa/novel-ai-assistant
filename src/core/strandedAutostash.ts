@@ -1,44 +1,83 @@
+import * as path from "./paths";
+import { fileReader, isNotFound } from "./fileRead";
 import type { GitCommandRunner } from "./git";
+import { isStoryPath } from "./massDelete";
 
 /**
- * 前のバージョンの取り込み（`git pull --autostash`）がプロセスごと止まり、書きかけが `.git/MERGE_AUTOSTASH` だけに
- * 取り残された置き場を、安全な形へ移す（設計書5.5.18 ①。2026-12-24）。
+ * 製品の取り込みが作った退避（札が「autostash」のもの）に残っている、作者の書きかけ（設計書5.5.18 ①。2026-12-24）。
  *
- * いまの取り込みは退避をしないので、新しくは作られない。だが残っていると、**git は次の早送りや、ただの記録
- * （commit）のあとに、それを勝手に原稿へ当て直す。** 食い違えば競合の印が入る（git 2.51 で再現）。
+ * いまの取り込みは退避をしないので、新しくは作られない。残っているのは前のバージョンの分で、2つの場所にある。
+ * - **退避（スタッシュ）の一覧**：戻すときに食い違って、原稿へ戻りきらなかったもの
+ * - **`.git/MERGE_AUTOSTASH` だけ**：取り込みがプロセスごと止まったもの。一覧には出ず、**git は次の早送りや、ただの
+ *   記録（commit）のあとに、それを勝手に原稿へ当て直す。** 食い違えば競合の印が入る（git 2.51 で再現）
  */
 
 const TIMEOUT_MS = 15_000;
+const AUTOSTASH_LABEL = "autostash";
 
-/** 移した書きかけ */
-export interface StrandedAutostash {
-  /** 退避の中身と、いまの原稿が違うファイル（置き場の根からの道） */
-  files: string[];
-}
+const splitNul = (stdout: string): string[] => stdout.split("\0").filter((one) => one !== "");
 
 /**
- * 取り残された書きかけがあれば、**退避（スタッシュ）の一覧へ移す**。原稿・索引・履歴は変えない。無ければ undefined。
+ * `MERGE_AUTOSTASH` だけに取り残された書きかけがあれば、**退避の一覧へ移す**。原稿・索引・履歴は変えない。
+ * 移したら真。
  *
  * 合流の途中（`MERGE_HEAD` がある）では触らない——作者が自分で始めた合流の退避は、git が終わりに戻すもの。
  */
-export async function parkStrandedAutostash(
-  cwd: string,
-  run: GitCommandRunner
-): Promise<StrandedAutostash | undefined> {
+export async function parkStrandedAutostash(cwd: string, run: GitCommandRunner): Promise<boolean> {
   const kept = await run(["rev-parse", "-q", "--verify", "MERGE_AUTOSTASH"], cwd, TIMEOUT_MS);
-  const id = kept.stdout.trim();
-  if (kept.code !== 0 || id === "") return undefined;
+  if (kept.code !== 0 || kept.stdout.trim() === "") return false;
   const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, TIMEOUT_MS);
-  if (merging.code !== 1) return undefined;
+  if (merging.code !== 1) return false;
+  return (await run(["merge", "--quit"], cwd, TIMEOUT_MS)).code === 0;
+}
 
-  const names = async (args: string[]): Promise<string[]> => {
-    const listed = await run(["diff", "--name-only", "-z", ...args], cwd, TIMEOUT_MS);
-    return listed.code === 0 ? listed.stdout.split("\0").filter((one) => one !== "") : [];
-  };
-  // 退避に入っている直しのうち、いまの原稿にもう同じ中身があるものは知らせない
-  const differs = new Set(await names([id]));
-  const files = (await names([`${id}^1`, id])).filter((one) => differs.has(one));
+/** 一覧にある、製品の取り込みが作った退避の番号（記録の名前）。作者やほかの道具が作った退避は入れない */
+export async function listAutostashes(cwd: string, run: GitCommandRunner): Promise<string[]> {
+  const listed = await run(["stash", "list", "-z", "--format=%H %gs"], cwd, TIMEOUT_MS);
+  if (listed.code !== 0) return [];
+  return splitNul(listed.stdout)
+    .filter((line) => line.slice(line.indexOf(" ") + 1) === AUTOSTASH_LABEL)
+    .map((line) => line.slice(0, line.indexOf(" ")));
+}
 
-  const parked = await run(["merge", "--quit"], cwd, TIMEOUT_MS);
-  return parked.code === 0 ? { files } : undefined;
+/**
+ * その退避で足された行のうち、今の本文に無いものが残っている話（置き場の根からの道）。**読むだけ。**
+ * 使い終わった退避・機械の記録だけの退避なら空。調べられなければ undefined（「無い」と決めない）
+ */
+export async function storiesLeftInStash(
+  cwd: string,
+  root: string,
+  id: string,
+  run: GitCommandRunner
+): Promise<string[] | undefined> {
+  const changed = await run(["diff", "--name-only", "--no-renames", "-z", `${id}^1`, id], cwd, TIMEOUT_MS);
+  if (changed.code !== 0) return undefined;
+  const left: string[] = [];
+  for (const story of splitNul(changed.stdout).filter(isStoryPath)) {
+    const diff = await run(
+      // `--text`：UTF-16 の原稿は、付けないと「違う」としか答えない
+      ["diff", "-U0", "--text", "--no-color", "--no-ext-diff", "--no-textconv", `${id}^1`, id, "--", `:(top,literal)${story}`],
+      cwd,
+      TIMEOUT_MS
+    );
+    if (diff.code !== 0) return undefined;
+    let now = "";
+    try {
+      // BOM は落とさない。git の答えには付いているので、落とすと1行目が「無い」に見える
+      now = new TextDecoder("utf-8", { ignoreBOM: true }).decode(await (await fileReader()).readFile(path.join(root, story)));
+    } catch (error) {
+      if (!isNotFound(error)) return undefined;
+    }
+    const present = new Set(linesOf(now));
+    // 頭の「+++ b/…」は足した行ではない（最初の「@@」より前にある）
+    const body = diff.stdout.slice(Math.max(0, diff.stdout.indexOf("\n@@")));
+    const added = linesOf(body).filter((line) => line.startsWith("+")).map((line) => line.slice(1));
+    if (added.some((line) => line.trim() !== "" && !present.has(line))) left.push(story);
+  }
+  return left;
+}
+
+/** 改行の形（CRLF・LF）の違いは、違う文とみなさない */
+function linesOf(text: string): string[] {
+  return text.split(/\r?\n/);
 }

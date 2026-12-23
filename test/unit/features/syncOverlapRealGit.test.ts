@@ -476,7 +476,10 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       return runGit(args, cwd, timeout, options);
     };
     await sync(cutOff);
-    expect(calls.filter((line) => /^(add|commit|push|branch|merge|pull|reset|checkout|stash)\b/.test(line))).toEqual([]);
+    // `stash list` は退避の一覧を読むだけ（1.32.2 の「原稿に戻っていない書きかけ」の知らせ）
+    expect(
+      calls.filter((line) => /^(add|commit|push|branch|merge|pull|reset|checkout|stash(?! list))\b/.test(line))
+    ).toEqual([]);
     expect(two.here.git("log", "--format=%s").trim()).toBe("最初の記録");
     expect(two.here.read(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
     expect(screen.text()).toContain("取り込みが途中で止まったので、記録も送信もしていません。");
