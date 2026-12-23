@@ -1,7 +1,7 @@
 import { OKURIGANA_GROUPS } from "./okuriganaVariants";
 import { tcyRuns } from "./tateChuYoko";
 import { FULLWIDTH_DIGITS } from "./digitWidth";
-import { quotedSpans } from "./quotedSpans";
+import { quotedSpans, type QuotedSpan } from "./quotedSpans";
 import {
   KOYOBUN_PAIRS,
   KOYOBUN_REFERENCES_FOR_EXISTING_PAIRS,
@@ -37,6 +37,19 @@ export interface NotationSource {
    * ここで戻す。誤字脱字検知で行番号がずれた事故と同じ落とし穴。
    */
   startLine: number;
+  /**
+   * 何話めの本文か（「何話あたりから変わったか」に使う。`notationShift.ts`）。
+   * **並びの分からない本文には付けない。** 付いていなくても、組の探し方は変わらない
+   */
+  episode?: NotationEpisode;
+}
+
+/** 作品の並びの中の1話 */
+export interface NotationEpisode {
+  /** 並びの中の何番目か（0始まり）。話数ではない——話数は抜けたり重なったりする */
+  order: number;
+  /** 画面に出す見出し（「第12話」）。1つに決まらないときは null */
+  label: string | null;
 }
 
 export interface NotationOccurrence {
@@ -46,6 +59,8 @@ export interface NotationOccurrence {
   lineText: string;
   /** 行内の開始位置（0始まり） */
   column: number;
+  /** 何話めの出現か。材料（`NotationSource`）に付いていたときだけ持つ */
+  episode?: NotationEpisode;
 }
 
 export interface NotationVariantForm {
@@ -489,6 +504,7 @@ function findPatternOccurrences(
         found.push({
           filePath: source.filePath,
           line: source.startLine + index,
+          ...(source.episode ? { episode: source.episode } : {}),
           lineText,
           column,
         });
@@ -654,6 +670,7 @@ function findSingleDigitOccurrences(
         found.push({
           filePath: source.filePath,
           line: source.startLine + index,
+          ...(source.episode ? { episode: source.episode } : {}),
           lineText,
           column: run.start,
         });
@@ -694,6 +711,7 @@ function findSingleFullWidthOccurrences(
         found.push({
           filePath: source.filePath,
           line: source.startLine + index,
+          ...(source.episode ? { episode: source.episode } : {}),
           lineText,
           column: at,
         });
@@ -796,11 +814,13 @@ function collectForms(
  * **行の中だけで見る。** 出現は行ごとに拾っており、行をまたぐ台詞の続きは
  * 分からない。閉じない台詞は行末までを台詞と見る（`quotedSpans` の既定）。
  */
-function isInsideDialogue(
+export function isInsideDialogue(
   occurrence: NotationOccurrence,
-  length: number
+  length: number,
+  /** その行の台詞の範囲。同じ行を何度も見る側が、数え直さずに渡せる */
+  spans: readonly QuotedSpan[] = quotedSpans(occurrence.lineText)
 ): boolean {
-  return quotedSpans(occurrence.lineText).some(
+  return spans.some(
     (span) =>
       span.start < occurrence.column &&
       occurrence.column + length <= span.end
@@ -857,6 +877,7 @@ export function findOccurrences(
         found.push({
           filePath: source.filePath,
           line: source.startLine + index,
+          ...(source.episode ? { episode: source.episode } : {}),
           lineText,
           column,
         });
