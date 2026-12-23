@@ -1,0 +1,1821 @@
+{
+  "measuredAt": "2026-12-23T06:05:20.266Z",
+  "feature": "factContradiction",
+  "board": "contradiction-pairs（topic だけ）",
+  "model": "gemma4:26b",
+  "numCtx": 16384,
+  "endpoint": "http://localhost:11434",
+  "limit": null,
+  "types": [
+    "知識"
+  ],
+  "interrupted": false,
+  "elapsedMs": 335991,
+  "total": {
+    "facts": 97,
+    "dialogue": 24,
+    "dialogueWithTopic": 9,
+    "dialogueKnowledgeWithTopic": 6,
+    "knowledge": 19,
+    "knowledgeWithTopic": 19
+  },
+  "lines": [
+    "台詞の事実：24件、うち topic あり 9件（その中で kind が knowledge のもの 6件）",
+    "知識（knowledge）の事実：19件、うち topic あり 19件",
+    "失敗した話：0件"
+  ],
+  "entries": [
+    {
+      "id": "chishiki-01",
+      "counts": {
+        "facts": 10,
+        "dialogue": 3,
+        "dialogueWithTopic": 2,
+        "dialogueKnowledgeWithTopic": 2,
+        "knowledge": 3,
+        "knowledgeWithTopic": 3
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "砦",
+          "predicate": "都の便り",
+          "value": "もう半月も都の便りが来ていない",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "行動",
+          "value": "固いパンをちぎった",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "発言",
+          "value": "「王が亡くなったのだから、都は騒がしいでしょうね」",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "王が亡くなった",
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知識",
+          "value": "王が亡くなった",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "王が亡くなった",
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "役割",
+          "value": "隊長",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "火に薪を足した",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "早馬",
+          "predicate": "所在",
+          "value": "都から",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "使者",
+          "predicate": "台詞",
+          "value": "「陛下が亡くなられた」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "使者",
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知っていること",
+          "value": "王の死",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "王の死",
+          "id": "fact:2:3:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "砦の旗を半分まで下ろした",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:4:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-02",
+      "counts": {
+        "facts": 10,
+        "dialogue": 3,
+        "dialogueWithTopic": 1,
+        "dialogueKnowledgeWithTopic": 1,
+        "knowledge": 2,
+        "knowledgeWithTopic": 2
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所在",
+          "value": "この屋敷",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "移動",
+          "value": "昨日、この屋敷に来た",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "役割",
+          "value": "女中",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "井戸の使い方を教えてくれる",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "井戸の底の抜け穴は、どこまで続いているんですか",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "桶を下ろし、井戸をのぞきこんだ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "声の大きさ",
+          "value": "声をひそめた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "発言",
+          "value": "この井戸の底には、抜け穴があるんだよ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "知識",
+          "value": "この井戸の底には、抜け穴がある",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": "この井戸の底には、抜け穴がある",
+          "id": "fact:2:2:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知識",
+          "value": "抜け穴",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "抜け穴",
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-03",
+      "counts": {
+        "facts": 9,
+        "dialogue": 2,
+        "dialogueWithTopic": 0,
+        "dialogueKnowledgeWithTopic": 0,
+        "knowledge": 1,
+        "knowledgeWithTopic": 1
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "娘",
+          "predicate": "所在",
+          "value": "道ばた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "娘",
+          "predicate": "生死",
+          "value": "倒れていた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "娘",
+          "predicate": "名",
+          "value": "名を言わなかった",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:3"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "行動",
+          "value": "傷を洗い、布を巻いた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "「ユズリハ、痛むなら言いなさい」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "娘",
+          "predicate": "行動",
+          "value": "黙って、焚き火を見つめていた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "娘",
+          "predicate": "所在",
+          "value": "口を開いた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "名前",
+          "value": "ユズリハ",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知っていること",
+          "value": "娘の名",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "娘の名",
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-04",
+      "counts": {
+        "facts": 8,
+        "dialogue": 1,
+        "dialogueWithTopic": 1,
+        "dialogueKnowledgeWithTopic": 0,
+        "knowledge": 2,
+        "knowledgeWithTopic": 2
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "仕入れた金庫",
+          "predicate": "番号",
+          "value": "誰も番号を知らなかった",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "番号",
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "動作",
+          "value": "つまみを回しては首をひねる",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "番号は七、二、九ですよ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "番号",
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "金庫",
+          "predicate": "所在",
+          "value": "店の隅に置かれたままになった",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所持品",
+          "value": "紙切れ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所在",
+          "value": "古い机の引き出し",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "紙切れ",
+          "predicate": "内容",
+          "value": "「七、二、九」",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "knowledge",
+          "value": "金庫の番号",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "金庫の番号",
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-05",
+      "counts": {
+        "facts": 12,
+        "dialogue": 3,
+        "dialogueWithTopic": 0,
+        "dialogueKnowledgeWithTopic": 0,
+        "knowledge": 1,
+        "knowledgeWithTopic": 1
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所在",
+          "value": "道場の床をふいた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "所在",
+          "value": "道場の床をふいた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "呼び方",
+          "value": "わたしのお兄さん",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "関係",
+          "value": "ゼンのお兄さん",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:2:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "発言",
+          "value": "「わたしのお兄さんなんだから、もっとていねいにふいてよ」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:2:3"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "所持品",
+          "value": "雑巾",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "動作",
+          "value": "雑巾をしぼりながら、目をそらした",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "時期",
+          "value": "秋の終わり",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": "char_0001",
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所持品",
+          "value": "母の残した手紙",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": "char_0001",
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "行動",
+          "value": "母の残した手紙を開いた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": "char_0001",
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:3"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "knowledge",
+          "value": "ゼンがアカネの兄",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": "char_0001",
+          "speaker": null,
+          "topic": "ゼンがアカネの兄",
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "状態",
+          "value": "手が震えた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": "char_0001",
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-06",
+      "counts": {
+        "facts": 10,
+        "dialogue": 3,
+        "dialogueWithTopic": 2,
+        "dialogueKnowledgeWithTopic": 1,
+        "knowledge": 2,
+        "knowledgeWithTopic": 2
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "白鳥丸",
+          "predicate": "所在",
+          "value": "まだ戻らない",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "所在",
+          "value": "桟橋の端",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "沖を見ている",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "発言内容",
+          "value": "白鳥丸は岬の沖で沈んだから、待っても無駄です",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "白鳥丸は岬の沖で沈んだ",
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "白鳥丸",
+          "predicate": "状況",
+          "value": "岬の沖で沈んだ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "所持品",
+          "value": "肩かけ",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "肩かけを、きつく合わせた",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "漁師",
+          "predicate": "移動",
+          "value": "港に駆けこんできた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "漁師",
+          "predicate": "台詞",
+          "value": "「白鳥丸が、岬の沖で沈んだ」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "漁師",
+          "topic": "白鳥丸が、岬の沖で沈んだ",
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知識",
+          "value": "船が沈んだこと",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "船が沈んだこと",
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-07",
+      "counts": {
+        "facts": 12,
+        "dialogue": 4,
+        "dialogueWithTopic": 1,
+        "dialogueKnowledgeWithTopic": 1,
+        "knowledge": 1,
+        "knowledgeWithTopic": 1
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "所持品",
+          "value": "固く結んだ包み",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "動作",
+          "value": "固く結んだ包みを、差し出した",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "台詞",
+          "value": "「祭りの日まで、開けないでくれ。中身も言わない」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "「銀のかんざしをありがとう。大事にする」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知識",
+          "value": "銀のかんざし",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "銀のかんざし",
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0001",
+          "predicate": "動作",
+          "value": "包みを、棚のいちばん上に置いた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0001",
+          "predicate": "所持品",
+          "value": "包み",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "所在",
+          "value": "祭りの朝",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "行動",
+          "value": "包みを開けた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "包み",
+          "predicate": "中身",
+          "value": "銀のかんざし",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "「かんざしだったなんて」",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:2:3:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "表情",
+          "value": "目を丸くした",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:3:2"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-08",
+      "counts": {
+        "facts": 9,
+        "dialogue": 1,
+        "dialogueWithTopic": 1,
+        "dialogueKnowledgeWithTopic": 1,
+        "knowledge": 2,
+        "knowledgeWithTopic": 2
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "酒屋の金",
+          "predicate": "状態",
+          "value": "なくなった",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "誰が盗ったのか",
+          "predicate": "状態",
+          "value": "まだ何も分かっていない",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "所在",
+          "value": "帳場の前に立った",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "発言内容",
+          "value": "盗んだのは番頭だ。床板の下に袋がある",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "盗んだのは番頭だ。床板の下に袋がある",
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            4,
+            4
+          ],
+          "subject": "char_0002",
+          "predicate": "動作",
+          "value": "筆が、帳面の上で止まった",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:4:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0001",
+          "predicate": "行動",
+          "value": "番頭の部屋の床板をはがした",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "金の袋",
+          "predicate": "特徴",
+          "value": "酒屋の印のついた",
+          "kind": "static",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "金の袋",
+          "predicate": "所在",
+          "value": "番頭の部屋の床板をはがしたところから出てきた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:2:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知ったこと",
+          "value": "番頭が盗んだのだ",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "番頭が盗んだのだ",
+          "id": "fact:2:3:1"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-09",
+      "counts": {
+        "facts": 9,
+        "dialogue": 2,
+        "dialogueWithTopic": 0,
+        "dialogueKnowledgeWithTopic": 0,
+        "knowledge": 2,
+        "knowledgeWithTopic": 2
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "直したばかりの橋を自慢げにたたいた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "この橋は三日後の夜に落ちたのだから、直しても仕方がないよ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": null,
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "笑って、道具箱を担いだ",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "所持品",
+          "value": "道具箱",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "橋",
+          "predicate": "状態",
+          "value": "落ちた",
+          "kind": "event",
+          "storyTime": {
+            "day": 3,
+            "part": "夜"
+          },
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "知っていること",
+          "value": "橋が落ちたこと",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "橋が落ちたこと",
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "台詞",
+          "value": "「怪我人はいないそうだ」",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": null,
+          "id": "fact:2:3:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "状態",
+          "value": "肩を落とした",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:3:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "知っていること",
+          "value": "怪我人はいないそうだ",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "rumor",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": "怪我人はいないそうだ",
+          "id": "fact:2:3:3"
+        }
+      ]
+    },
+    {
+      "id": "chishiki-10",
+      "counts": {
+        "facts": 8,
+        "dialogue": 2,
+        "dialogueWithTopic": 1,
+        "dialogueKnowledgeWithTopic": 0,
+        "knowledge": 3,
+        "knowledgeWithTopic": 3
+      },
+      "failures": [],
+      "facts": [
+        {
+          "chapter": 1,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "宿を売ること",
+          "value": "宿を売ることを誰にも話していない",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "宿を売ること",
+          "id": "fact:1:1:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "台詞",
+          "value": "宿を売るんでしょう",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0001",
+          "topic": "宿を売ること",
+          "id": "fact:1:2:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0001",
+          "predicate": "宿を売ること",
+          "value": "誰からも、何も聞かされていなかった",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "宿を売ること",
+          "id": "fact:1:2:2"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "所持品",
+          "value": "茶",
+          "kind": "state",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:1"
+        },
+        {
+          "chapter": 1,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0002",
+          "predicate": "動作",
+          "value": "手にした茶をこぼしそうになった",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:1:3:2"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            1,
+            1
+          ],
+          "subject": "char_0002",
+          "predicate": "行動",
+          "value": "家の者を集めた",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": null,
+          "id": "fact:2:1:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            2,
+            2
+          ],
+          "subject": "char_0002",
+          "predicate": "台詞",
+          "value": "この宿を売ることにした",
+          "kind": "event",
+          "storyTime": null,
+          "modality": "dialogue",
+          "pov": null,
+          "speaker": "char_0002",
+          "topic": null,
+          "id": "fact:2:2:1"
+        },
+        {
+          "chapter": 2,
+          "lineRange": [
+            3,
+            3
+          ],
+          "subject": "char_0001",
+          "predicate": "知識",
+          "value": "この宿を売ることにした",
+          "kind": "knowledge",
+          "storyTime": null,
+          "modality": "narration",
+          "pov": null,
+          "speaker": null,
+          "topic": "この宿を売ることにした",
+          "id": "fact:2:3:1"
+        }
+      ]
+    }
+  ]
+}
