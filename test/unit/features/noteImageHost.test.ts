@@ -226,8 +226,8 @@ describe("画面へ渡す画像の中身", () => {
     const picked = Uri.file(nodePath.resolve("/絵", "海.png"));
     disk.set(picked.fsPath, png());
     (window as { showOpenDialog?: unknown }).showOpenDialog = async () => [picked];
-    const real = workspace.fs.readFile;
-    workspace.fs = { ...workspace.fs, readFile: async (uri: never) => Buffer.from(Array.from(await real(uri))) } as never;
+    const real = workspace.fs.readFile as unknown as (uri: unknown) => Promise<Uint8Array>;
+    workspace.fs = { ...workspace.fs, readFile: async (uri: unknown) => Buffer.from(await real(uri)) } as never;
     const reply = (await ask({ type, seq: 3, ...more })) as { images: Array<{ bytes: Uint8Array }> };
     expect(reply.images).toHaveLength(1);
     expect(reply.images[0].bytes.constructor.name).toBe("Uint8Array");
