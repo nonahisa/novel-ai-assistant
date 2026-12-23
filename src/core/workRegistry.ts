@@ -1215,7 +1215,17 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
   if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
     throw new Error("作品設定はJSONオブジェクトである必要があります。");
   }
-  const value = raw as Record<string, unknown>;
+  const value: Record<string, unknown> = { ...(raw as Record<string, unknown>) };
+  /*
+    置き場の欄が**無い**ときは、設定ファイルが無いときと同じ既定で読む。モバイル版の
+    ［題の変更］が、設定ファイルの無い作品に番号と題だけのファイルを作り、作品ごと
+    開けなくなったため（2026-12-23）。値があって形が違うときは、補わずに下で止める。
+    作成日時は推し量れないので空のまま返し、次に保存するとき（`writeWorkConfig`）に入れる
+  */
+  if (value.manuscriptDir === undefined) value.manuscriptDir = DEFAULT_MANUSCRIPT_DIR;
+  if (value.settingsDir === undefined) value.settingsDir = DEFAULT_SETTINGS_DIR;
+  const createdAtMissing = value.createdAt === undefined;
+  if (createdAtMissing) value.createdAt = "";
   const required = [
     "schemaVersion",
     "workTitle",
@@ -1225,6 +1235,7 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
   ] as const;
 
   for (const key of required) {
+    if (key === "createdAt" && createdAtMissing) continue;
     if (typeof value[key] !== "string" || value[key].trim().length === 0) {
       throw new Error(`作品設定の ${key} は空でない文字列にしてください。`);
     }
@@ -1326,7 +1337,11 @@ export async function writeWorkConfig(
   work: WorkEntry,
   config: WorkConfig
 ): Promise<void> {
-  const validated = parseWorkConfig(config);
+  const validated = parseWorkConfig({
+    ...config,
+    // 欄の無いファイルから読んだ作品は、ここで初めて作成日時を持つ
+    createdAt: config.createdAt === "" ? new Date().toISOString() : config.createdAt,
+  });
   workPaths(work, validated);
   const p = workPaths(work);
   await vscode.workspace.fs.createDirectory(path.toUri(p.aiwriter));

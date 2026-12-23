@@ -467,8 +467,9 @@ describe("本文形式を保持した保存", () => {
   });
 
   test("退避後に何者かが同じ場所へ書き込んでいたら、外部の内容を上書きも削除もしない", async () => {
-    // 退避（原稿をrename）は成功したあと、新しい内容を配置する直前に
-    // 何者かが同じパスへ直接書き込んだ状況を再現する
+    // 控えを写して元を消したあと、新しい内容を配置する直前に
+    // 何者かが同じパスへ直接書き込んだ状況を再現する（控えを写している間の
+    // 書き込みは、消す直前の照らし直しが先に止める。下の「控えを写している間」）
     const originalBytes = utf8("灯\n澪\n");
     const changedByAuthor = utf8("灯\n碧\n");
     const original = decodeBytes(originalBytes);
@@ -476,6 +477,7 @@ describe("本文形式を保持した保存", () => {
     workspace.fs.writeFile = vi.fn(
       async (uri: { fsPath: string }, bytes: Uint8Array) => {
         files.set(fileKey(uri.fsPath), bytes);
+        if (uri.fsPath.includes(".novelai-recovery")) return;
         files.set(fileKey(path), changedByAuthor);
       }
     );
@@ -537,6 +539,57 @@ describe("本文形式を保持した保存", () => {
 
     expect(result).toEqual({ ok: false, reason: "modified_externally" });
     expect(rename).not.toHaveBeenCalled();
+  });
+
+  /*
+    控えを写しているあいだ（退避の直前の照合のあと、元を消すまで）に外で書かれた字は、
+    控えにも新しい中身にも無い。消す直前にもう一度照らさないと、どこにも残らない（設計書5.4）
+  */
+  test("控えを写している間に外で書き換わったら、消さずに止める", async () => {
+    const original = decodeBytes(utf8("灯\n澪\n"));
+    files.set(fileKey(path), utf8("灯\n澪\n"));
+    const outside = utf8("灯\n澪\n外で足した一行\n");
+    workspace.fs.writeFile = vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+      await writeFileBase(uri, bytes);
+      if (uri.fsPath.includes(".novelai-recovery")) files.set(fileKey(path), outside);
+    });
+
+    const result = await writeTextFilePreservingFormat(path, "灯\n翠\n", original, original.hash);
+
+    expect(result).toEqual({ ok: false, reason: "modified_externally" });
+    expect(files.get(fileKey(path))).toEqual(outside);
+  });
+
+  test("控えを写している間に作者が打ち始めたら、消さずに止める", async () => {
+    const bytes = utf8("灯\n澪\n");
+    const original = decodeBytes(bytes);
+    files.set(fileKey(path), bytes);
+    workspace.fs.writeFile = vi.fn(async (uri: { fsPath: string }, written: Uint8Array) => {
+      await writeFileBase(uri, written);
+      if (uri.fsPath.includes(".novelai-recovery")) {
+        workspace.textDocuments = [{ uri: Uri.file(path), isDirty: true, getText: () => "灯\n澪\nあ" }] as never;
+      }
+    });
+
+    const result = await writeTextFilePreservingFormat(path, "灯\n翠\n", original, original.hash);
+
+    expect(result).toEqual({ ok: false, reason: "unsaved_changes" });
+    expect(files.get(fileKey(path))).toEqual(bytes);
+  });
+
+  test("控えを写している間に元が読めなくなったら、作り直さずに止める", async () => {
+    const original = decodeBytes(utf8("灯\n澪\n"));
+    files.set(fileKey(path), utf8("灯\n澪\n"));
+    workspace.fs.writeFile = vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+      await writeFileBase(uri, bytes);
+      if (uri.fsPath.includes(".novelai-recovery")) files.delete(fileKey(path));
+    });
+
+    const result = await writeTextFilePreservingFormat(path, "灯\n翠\n", original, original.hash);
+
+    expect(result).toEqual({ ok: false, reason: "modified_externally" });
+    // 外で消された・動かされた原稿を、元の場所に作り直さない
+    expect(files.has(fileKey(path))).toBe(false);
   });
 
   test("新しい内容の配置で想定外のエラーが起きても、原稿は回復先で失われない", async () => {

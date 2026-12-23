@@ -164,7 +164,7 @@ export async function writeTextFilePreservingFormat(
  * **文字コードを変えるので、`writeTextFilePreservingFormat` の「変わった所だけ置き換える」は
  * 使えない**（全部の字の符号が変わる）。バイト列は `sjisToUtf8.ts` が生のバイトから作り、
  * 本文の字と改行のバイトは1つも変えない。書き込みの手順と関所（校閲中・未保存・競合の印・
- * ハッシュの2回の照合・控え→削除→作り直し・控えの世代）は、本文の書き戻しと同じものを通る
+ * ハッシュの3回の照合・控え→削除→作り直し・控えの世代）は、本文の書き戻しと同じものを通る
  * （写しを作ると、片方だけ直る日が来る）。
  *
  * Shift_JIS でない・読めないバイトがある話は `encoding_error` で断る（呼ぶ側は先に
@@ -207,7 +207,7 @@ export async function convertTextFileToUtf8(
  *
  * それ以外の守りは本文の書き戻しと同じものを通る（写しを作ると、片方だけ直る日が来る）：
  * 校閲中の話は書かない・未保存の文書があれば書かない・受け取った中身にも今の中身にも
- * 競合の印があれば書かない・ハッシュを2回照らす・今の中身を回復先へ控えてから消して
+ * 競合の印があれば書かない・ハッシュを3回照らす・今の中身を回復先へ控えてから消して
  * 作り直す（5世代）。本文だけでなく設定資料・人物の JSON もこの道で書く——どれも控えが残る。
  */
 export async function replaceFileWithReceivedBytes(
@@ -314,6 +314,24 @@ async function replaceBodyBytes(
       reason: "path_conflict",
       detail: `回復先へコピーできませんでした: ${detail}`,
     };
+  }
+
+  /*
+    消す直前に、もう一度だけ照らす。控えを写しているあいだに外（同期・別のアプリ）で
+    書かれた字は、控えにも新しい中身にも無いので、ここで消すとどこにも残らない。
+    打ち始めた字（未保存）も同じく見直す。止めたときに残る控えは、照合したときの原稿の写し
+  */
+  if (hasUnsavedChanges(filePath)) {
+    return { ok: false, reason: "unsaved_changes" };
+  }
+  try {
+    const latest = await vscode.workspace.fs.readFile(uri);
+    if (hashBytes(latest) !== expectedHash) {
+      return { ok: false, reason: "modified_externally" };
+    }
+  } catch {
+    // 外で消された・動かされた。元の場所に作り直すと、同じ話が2つになりうる
+    return { ok: false, reason: "modified_externally" };
   }
 
   try {

@@ -1,4 +1,4 @@
-import type { DeviceWritingStats } from "../models/writingStats";
+import { WRITING_STATS_SCHEMA_VERSION, type DeviceWritingStats } from "../models/writingStats";
 import { parseDeviceWritingStats } from "./writingStats";
 
 /**
@@ -31,6 +31,23 @@ export function parseWritingStatsFile(text: string): DeviceWritingStats | undefi
   } catch {
     return undefined;
   }
+}
+
+/**
+ * 先のバージョンが書いた、形の新しい記録か。`parseWritingStatsFile` は「壊れている」と同じ
+ * undefined を返すが、こちらは壊れていないので、空で書き直してはいけない。
+ */
+export function isNewerWritingStatsFile(text: string): boolean {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return false;
+  }
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const version = (value as Record<string, unknown>).schemaVersion;
+  if (typeof version !== "string" && typeof version !== "number") return false;
+  return Number.parseFloat(String(version)) > Number.parseFloat(WRITING_STATS_SCHEMA_VERSION);
 }
 
 /**

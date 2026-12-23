@@ -6,6 +6,7 @@ import type {
   WritingMeasurement,
 } from "../models/writingStats";
 import { atomicWriteFile } from "./atomicWrite";
+import { isNotFound } from "./fileRead";
 import { workPaths } from "./workRegistry";
 import {
   emptyDeviceStats,
@@ -18,6 +19,7 @@ import {
 } from "./writingStats";
 import {
   collectWritingStats,
+  isNewerWritingStatsFile,
   isWritingStatsFileName,
   parseWritingStatsFile,
   WRITING_STATS_DIR,
@@ -52,10 +54,28 @@ export class WritingStatsStore {
     return path.join(this.directory(), `${deviceId}.json`);
   }
 
-  /** この環境の記録。無ければ空の記録を返す */
+  /**
+   * この環境の記録。**無ければ・壊れていれば**空の記録を返す。
+   *
+   * 読めなかっただけのとき（別のアプリが掴んでいる など）と、形の版が新しいときは投げる。
+   * 空で返すと、次の保存がこの機械の日ごとの字数を全部消す（退避は無い）。書かずに
+   * おけば、基準が前のままなので、次に読めたときの差に今回の分も入る。
+   */
   async loadOwn(): Promise<DeviceWritingStats> {
-    const loaded = await this.readFile(this.fileFor(this.deviceId));
-    return loaded ?? emptyDeviceStats(this.deviceId);
+    const filePath = this.fileFor(this.deviceId);
+    let bytes: Uint8Array;
+    try {
+      bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
+    } catch (error) {
+      if (isNotFound(error)) return emptyDeviceStats(this.deviceId);
+      const detail = error instanceof Error ? error.message : String(error);
+      throw new Error(`字数の記録を読めませんでした（書き直していません）: ${detail}`);
+    }
+    const text = new TextDecoder().decode(bytes);
+    if (isNewerWritingStatsFile(text)) {
+      throw new Error("字数の記録が、新しいバージョンの形です（書き直していません）");
+    }
+    return parseWritingStatsFile(text) ?? emptyDeviceStats(this.deviceId);
   }
 
   /**
@@ -154,13 +174,6 @@ export class WritingStatsStore {
       this.fileFor(this.deviceId),
       new TextEncoder().encode(`${JSON.stringify(stats, null, 2)}\n`)
     );
-  }
-
-  private async readFile(
-    filePath: string
-  ): Promise<DeviceWritingStats | undefined> {
-    const text = await this.readText(filePath);
-    return text === undefined ? undefined : parseWritingStatsFile(text);
   }
 
   private async readText(filePath: string): Promise<string | undefined> {
