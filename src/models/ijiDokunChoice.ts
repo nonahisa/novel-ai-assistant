@@ -14,6 +14,9 @@
 
 export const IJI_DOKUN_CHOICE_SCHEMA_VERSION = 1;
 
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const IJI_DOKUN_CHOICES_FILE = "iji_dokun_choices.json";
+
 export interface IjiDokunChoice {
   /** 組の印（`ijiDokunTable.ts` の `id`。例：「kiku」） */
   group: string;
@@ -51,6 +54,17 @@ export function ijiDokunChoiceFileBody(set: IjiDokunChoiceSet): {
 }
 
 /**
+ * 1件の鍵（組と字）。組か字の欠けた件（読み飛ばす件）なら undefined。**2台の同期で合わせるときの
+ * 鍵もこれ**（`core/settingsConflictRule.ts`）
+ */
+export function ijiDokunChoiceKeyOf(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return undefined;
+  const group = asString(entry, "group");
+  const kanji = asString(entry, "kanji");
+  return group && [...kanji].length === 1 ? choiceKey(group, kanji) : undefined;
+}
+
+/**
  * 作者が手で書いた JSON を読む。**壊れていたら例外を投げる**（空として扱って書き足すと、
  * 作者が決めた字がまるごと消える。実装ルール2）。組か字の欠けた1件は読み飛ばす。
  */
@@ -65,21 +79,15 @@ export function parseIjiDokunChoiceSet(raw: unknown): IjiDokunChoiceSet {
   const skipped: unknown[] = [];
   const seen = new Set<string>();
   for (const entry of raw.choices) {
-    if (!isRecord(entry)) {
-      skipped.push(entry);
-      continue;
-    }
-    const group = asString(entry, "group");
-    const kanji = asString(entry, "kanji");
-    const key = choiceKey(group, kanji);
-    if (!group || [...kanji].length !== 1 || seen.has(key)) {
+    const key = ijiDokunChoiceKeyOf(entry);
+    if (key === undefined || !isRecord(entry) || seen.has(key)) {
       skipped.push(entry);
       continue;
     }
     seen.add(key);
     choices.push({
-      group,
-      kanji,
+      group: asString(entry, "group"),
+      kanji: asString(entry, "kanji"),
       reading: asString(entry, "reading"),
       decidedAt: asString(entry, "decidedAt"),
     });

@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   emptyIjiDokunChoiceSet,
+  IJI_DOKUN_CHOICES_FILE,
   ijiDokunChoiceFileBody,
   parseIjiDokunChoiceSet,
   withIjiDokunChoice,
@@ -27,7 +28,8 @@ import {
  * 上書きの道 `replaceGuarded` は使わない）。壊れた JSON は直さず止める。
  */
 
-export const IJI_DOKUN_CHOICES_FILE = "iji_dokun_choices.json";
+// 名前は読み書きしない側（同期の合わせ方）も見るので、モデルに置く
+export { IJI_DOKUN_CHOICES_FILE };
 
 export class IjiDokunChoiceStoreError extends Error {
   constructor(

@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   emptyNotationChoiceSet,
+  NOTATION_CHOICES_FILE,
   notationChoiceFileBody,
   parseNotationChoiceSet,
   withNotationChoice,
@@ -26,7 +27,8 @@ import {
  * 元のファイルを回復先へ退避してから新規作成する。壊れた JSON は直さず止める。
  */
 
-export const NOTATION_CHOICES_FILE = "notation_choices.json";
+// 名前は読み書きしない側（同期の合わせ方）も見るので、モデルに置く
+export { NOTATION_CHOICES_FILE };
 
 export class NotationChoiceStoreError extends Error {
   constructor(

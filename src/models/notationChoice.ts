@@ -13,6 +13,9 @@
 
 export const NOTATION_CHOICE_SCHEMA_VERSION = 1;
 
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const NOTATION_CHOICES_FILE = "notation_choices.json";
+
 export interface NotationChoice {
   /** 揃える先の表記（本文に書く形） */
   surface: string;
@@ -52,6 +55,16 @@ export function emptyNotationChoiceSet(): NotationChoiceSet {
 const READING = /^[ぁ-ゖー]+$/u;
 
 /**
+ * 1件の読み。表記か読みの欠けた件（読み飛ばす件）なら undefined。**2台の同期で合わせるときの鍵も
+ * これ**（`core/settingsConflictRule.ts`）
+ */
+export function notationReadingOf(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return undefined;
+  const reading = asString(entry, "reading");
+  return asString(entry, "surface") && READING.test(reading) ? reading : undefined;
+}
+
+/**
  * 作者が手で書いた JSON を読む。
  *
  * **壊れていたら例外を投げる。** 空として扱って書き足すと、作者が決めた表記が
@@ -69,18 +82,17 @@ export function parseNotationChoiceSet(raw: unknown): NotationChoiceSet {
   const skipped: unknown[] = [];
   const seen = new Set<string>();
   for (const entry of raw.choices) {
-    if (!isRecord(entry)) {
-      skipped.push(entry);
-      continue;
-    }
-    const surface = asString(entry, "surface");
-    const reading = asString(entry, "reading");
-    if (!surface || !READING.test(reading) || seen.has(reading)) {
+    const reading = notationReadingOf(entry);
+    if (reading === undefined || !isRecord(entry) || seen.has(reading)) {
       skipped.push(entry);
       continue;
     }
     seen.add(reading);
-    choices.push({ surface, reading, decidedAt: asString(entry, "decidedAt") });
+    choices.push({
+      surface: asString(entry, "surface"),
+      reading,
+      decidedAt: asString(entry, "decidedAt"),
+    });
   }
   return {
     schemaVersion:

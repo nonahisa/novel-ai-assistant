@@ -5,11 +5,23 @@ import {
   parseFactContradictionMark,
 } from "../models/allowedFactContradiction";
 import {
+  IJI_DOKUN_CHOICE_SCHEMA_VERSION,
+  IJI_DOKUN_CHOICES_FILE,
+  ijiDokunChoiceKeyOf,
+  parseIjiDokunChoiceSet,
+} from "../models/ijiDokunChoice";
+import {
   KEEP_WORD_SCHEMA_VERSION,
   KEEP_WORDS_FILE,
   keepWordOf,
   parseKeepWordSet,
 } from "../models/keepWord";
+import {
+  NOTATION_CHOICE_SCHEMA_VERSION,
+  NOTATION_CHOICES_FILE,
+  notationReadingOf,
+  parseNotationChoiceSet,
+} from "../models/notationChoice";
 import { DEFAULT_SETTINGS_DIR } from "../models/types";
 import { parseRecord, sameValue, stableText, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
@@ -570,6 +582,33 @@ const KEYED_LISTS: ReadonlyMap<string, KeyedListRule> = new Map<string, KeyedLis
           "note",
           "addedAt",
         ]),
+    },
+  ],
+  [
+    IJI_DOKUN_CHOICES_FILE,
+    {
+      label: "異字同訓の通す字",
+      listField: "choices",
+      schemaVersion: IJI_DOKUN_CHOICE_SCHEMA_VERSION,
+      parse: parseIjiDokunChoiceSet,
+      keyOf: ijiDokunChoiceKeyOf,
+      timeField: "decidedAt",
+      shapeOf: (entry) =>
+        textFieldsShape(entry, ["group", "kanji", "reading", "decidedAt"]),
+    },
+  ],
+  [
+    NOTATION_CHOICES_FILE,
+    {
+      label: "表記の決めごと",
+      listField: "choices",
+      schemaVersion: NOTATION_CHOICE_SCHEMA_VERSION,
+      parse: parseNotationChoiceSet,
+      keyOf: notationReadingOf,
+      timeField: "decidedAt",
+      shapeOf: (entry) => textFieldsShape(entry, ["surface", "reading", "decidedAt"]),
+      // 同じ読みを「分かる」と「わかる」に決めたなら、作者の決めが割れている。日付では決めない
+      effectOf: (entry) => (entry as { surface: string }).surface.trim(),
     },
   ],
   [
