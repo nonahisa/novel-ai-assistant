@@ -65,6 +65,7 @@ import {
   buildPostingEnvelope,
   newPostRef,
   supportsPasteHelper,
+  supportsPasteHelperRevision,
 } from "../core/postingEnvelope";
 import { noteEnvelopeParts } from "./noteEnvelopeParts";
 import { noteCoverForEnvelope } from "./noteCoverHost";
@@ -529,8 +530,7 @@ async function walkSite(input: {
    */
   titleChanged?: boolean;
   /**
-   * 封筒へ入れる貼り込みの札（6.68.8）。封筒をコピーしたら `onCopied` を呼ぶ（題の欄へ入れた字を渡す）。
-   * 出し直しでは封筒を出さないので渡さない
+   * 封筒へ入れる貼り込みの札（6.68.8）。封筒をコピーしたら `onCopied` を呼ぶ（題の欄へ入れた字を渡す）
    */
   postRef?: PostRefSlot;
   /**
@@ -557,8 +557,10 @@ async function walkSite(input: {
   });
   const body = converted.text;
 
-  // ヘルパーへ渡せる投稿画面だけが対象（出し直しの画面は別に扱う）
-  const helperAllowed = !revise && supportsPasteHelper(input.site);
+  // ヘルパーが受ける画面だけが対象。出し直し（話の編集画面）は受けるサイトが少ない
+  const helperAllowed = revise
+    ? supportsPasteHelperRevision(input.site)
+    : supportsPasteHelper(input.site);
   const isNote = input.site === "note";
   const helperName = "統合小説執筆環境ヘルパー（ブラウザ拡張）";
 
@@ -600,8 +602,14 @@ async function walkSite(input: {
       書式つきの本文もその行を本文から外すので（6.84）、ここで拾わないと題の字がどこにも入らない
     */
     const noteTitle = isNote ? converted.note?.title : undefined;
-    // 決まりは扉絵の題字と同じ1か所（core/noteCover.ts の pickNoteArticleTitle）
-    const title = pickNoteArticleTitle(noteTitle, input.subtitle, input.label);
+    /*
+      決まりは扉絵の題字と同じ1か所（core/noteCover.ts の pickNoteArticleTitle）。
+      **出し直しで題が読めない話は、題を空にする**——見出し（「第3話」）を入れると、サイトに保存済みの
+      題を置き換えてしまう。ヘルパーは空の題の欄には触らない
+    */
+    const title = revise
+      ? (input.subtitle ?? "")
+      : pickNoteArticleTitle(noteTitle, input.subtitle, input.label);
     /*
       **note には書式つきの本文と画像も載せる**（1.18.0。ヘルパー 1.2.0 との取り決め）。
       画像のファイルを読むのは、封筒を選んだときだけ（字のコピーだけの回に読ませない）。
@@ -704,8 +712,36 @@ async function walkSite(input: {
   if (pageUrl) await openSiteLink(pageUrl);
 
   const copiedText = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーしました。`;
+  const failedText =
+    preferred && autoCopied === undefined
+      ? "ヘルパーへ渡す形ではコピーできませんでした（理由は右下の知らせ）。"
+      : "";
+  /*
+    出し直しを封筒で渡したときの案内。**番号の無い話は管理画面や一覧が開くので、そこから話の
+    編集画面へ移ってもらう**（ヘルパーは編集画面でだけ入れる）
+  */
+  const revisionHelperHint = (said: string): string => {
+    const where =
+      revisionPage?.kind === "episode"
+        ? `開いた${input.label}の編集画面で、`
+        : revisionPage?.kind === "work"
+          ? `開いた作品の管理画面から${input.label}の編集画面を開いて、そこで`
+          : revisionPage?.kind === "list"
+            ? `開いた作品の一覧からこの作品を選び、${input.label}の編集画面を開いて、そこで`
+            : `${info.label}で作品の管理画面を開き、${input.label}の編集画面を開いて、そこで`;
+    const titleNote =
+      input.titleChanged !== true
+        ? ""
+        : input.subtitle
+          ? "題（サブタイトル）も一緒に入ります。"
+          : "題は入らないので、サイトの題はご自分で直してください。";
+    return `${said}${where}${helperName}のボタンを押してください。置き換えの確認が出ます。${titleNote}保存したら「出し直しました」を選んでください`;
+  };
   let hint = revise
-    ? copiedText +
+    ? autoCopied !== undefined
+      ? revisionHelperHint(autoCopied)
+      : failedText +
+        copiedText +
       (revisionPage?.kind === "episode"
         ? `開いた${input.label}の編集画面で、本文を貼り替えてください。`
         : revisionPage?.kind === "work"
@@ -723,7 +759,7 @@ async function walkSite(input: {
       "保存したら「出し直しました」を選んでください"
     : autoCopied !== undefined
       ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
-      : `${preferred ? "ヘルパーへ渡す形ではコピーできませんでした（理由は右下の知らせ）。" : ""}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
+      : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
     hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
@@ -769,10 +805,7 @@ async function walkSite(input: {
           貼り込み係へ渡す形（設計書6.79.3）。**対応していないサイトでは
           選択肢そのものを出さない**——押せる形で置いておくと、なろうの
           投稿画面で待っても何も起きない理由が作者に分からない（note は 1.18.0 から出す）。
-
-          **出し直しでも出さない**（6.68.7）。ヘルパーが欄を埋めるのは新しい話の
-          投稿画面だけで、話の編集画面ではボタンを押しても何も起きない。
-          編集画面へ貼り込めるようになったら（ヘルパー側の仕事）、ここで出す
+          出し直しは、話の編集画面で貼り込めるサイト（カクヨム・アルファポリス）だけ（6.68.7）
         */
         ...(helperAllowed
           ? [
@@ -780,7 +813,9 @@ async function walkSite(input: {
                 label: "$(link-external) ヘルパーへ渡す形でコピー",
                 detail:
                   "題名と本文をまとめた形でコピーします。" +
-                  "投稿画面でブラウザ拡張のボタンを押すと、欄が埋まります",
+                  (revise
+                    ? "話の編集画面でブラウザ拡張のボタンを押すと、確認のあと欄が置き換わります"
+                    : "投稿画面でブラウザ拡張のボタンを押すと、欄が埋まります"),
                 answer: "envelope" as const,
               },
             ]
@@ -856,6 +891,10 @@ async function walkSite(input: {
       }
       // 次からは、画面を開く前にこの形でコピーする
       await setPasteHelperPreference(input.site, true);
+      if (revise) {
+        hint = revisionHelperHint(said);
+        continue;
+      }
       hint =
         said +
         (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
@@ -976,6 +1015,13 @@ async function reviseEpisode(input: {
   // 比べるときは、題を投稿サイトの書き方へ戻した写しも候補にする（.md 化でルビの書き方だけ変わった題）
   const titleCandidates = postingTitleHashCandidates(input.parts.subtitle);
   for (const site of sites) {
+    /*
+      **出し直しの封筒には、毎回新しい札を入れる**（6.68.7）。ヘルパーは話の編集画面で、最後に貼った
+      原稿と札が同じなら「もう貼った」と読んで、貼らずに話の番号を渡す。投稿のときの札を使い回すと
+      直した本文が入らない。札は案内の中だけで覚え（台帳の投稿の記録には書かない）、案内が閉じたあとに
+      番号が届いた場合は題と作品IDで話を照らす
+    */
+    const postRef = newPostRef();
     const answer = await walkSite({
       ledger,
       memoMarkers: await readMemoMarkers(input.work),
@@ -983,8 +1029,14 @@ async function reviseEpisode(input: {
       label: input.label,
       subtitle: input.parts.subtitle,
       body: input.parts.body,
-      // 出し直しでは封筒を出さないので、章の題は引かない
+      // 章は渡さない。編集画面の章は選び直さず、サイトのままにする
       chapterOf: async () => undefined,
+      work: input.work,
+      postRef: {
+        value: postRef,
+        onCopied: (title) =>
+          rememberIssuedPostRef(input.work.id, postRef, { site, target: input.postTarget, title }),
+      },
       revise: true,
       siteEpisodeId: siteEpisodeIdFor(ledger, input.postTarget, site),
       titleChanged: titleChangedSinceSent(ledger, input.postTarget, site, titleCandidates),

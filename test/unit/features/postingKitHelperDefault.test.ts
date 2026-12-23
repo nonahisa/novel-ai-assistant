@@ -211,3 +211,149 @@ describe("ヘルパー用のコピーを覚える", () => {
     expect(clipboardAtOpen).toEqual([body, body]);
   });
 });
+
+/**
+ * 出し直しもヘルパーで貼る（設計書6.68.7）。ヘルパー 0.20.0 から、話の編集画面に貼り込める
+ * （カクヨム・アルファポリス。note の編集画面では入れない）。
+ */
+describe("出し直しのヘルパー用コピー", () => {
+  const relative = "本文/013_邂逅.txt";
+  const EPISODE_ID = "16818093000000000001";
+
+  function writePosted(sites: string[] = ["kakuyomu"]): void {
+    disk.set(
+      ledgerPath,
+      utf8(
+        JSON.stringify({
+          schemaVersion: "1",
+          // 投稿済みのサイトだけを登録する（未投稿が残ると「出し方」の問いが先に出る）
+          sites: sites.map((site) => ({
+            site,
+            newEpisodeUrl: site === "note" ? "https://note.com/notes/new" : kakuyomuUrl,
+          })),
+          siteProfiles: [{ site: "kakuyomu", workId: "16816927859" }],
+          posts: sites.map((site) => ({
+            episodePath: relative,
+            site,
+            postedAt: "2026-10-01T00:00:00.000Z",
+            ...(site === "kakuyomu" ? { siteEpisodeId: EPISODE_ID, postRef: "0123456789abcdef01234567" } : {}),
+          })),
+          rankings: [],
+        })
+      )
+    );
+  }
+
+  const reviseAnswers = (site: string, ...rest: Array<(items: PickItem[]) => unknown>) => [
+    (items: PickItem[]) => items.filter((item) => item.site === site),
+    ...rest,
+  ];
+
+  beforeEach(() => {
+    disk.clear();
+    stored.clear();
+    clipboardAtOpen = [];
+    env.clipboard.text = "";
+    env.opened.length = 0;
+    env.openExternal = async (uri: { toString(): string }) => {
+      clipboardAtOpen.push(env.clipboard.text);
+      return originalOpenExternal(uri);
+    };
+    workspace.textDocuments = [];
+    workspace.fs = memoryFs(disk);
+    Object.assign(window, {
+      showInformationMessage: async () => undefined,
+      showWarningMessage: async () => undefined,
+      showErrorMessage: async () => undefined,
+    });
+    usePostingHelperMemory({
+      get: <T,>(key: string, fallback: T): T => (stored.has(key) ? (stored.get(key) as T) : fallback),
+      update: async (key: string, value: unknown) => {
+        stored.set(key, value);
+      },
+    });
+    writePosted();
+    disk.set(Uri.file(episodePath).fsPath, utf8(body));
+  });
+
+  test("覚えたサイトは、編集画面を開く前に封筒が入る（題も本文も。札は投稿のときとは別）", async () => {
+    stored.set(HELPER_SITES_KEY, ["kakuyomu"]);
+    const shown = stubQuickPick(reviseAnswers("kakuyomu", pick("revised")));
+    await run();
+
+    expect(env.opened).toEqual([`https://kakuyomu.jp/my/works/16816927859/episodes/${EPISODE_ID}`]);
+    const envelope = parsePostingEnvelope(clipboardAtOpen[0]);
+    expect(envelope?.title).toBe("邂逅");
+    expect(envelope?.body).toBe(body);
+    expect(envelope?.workId).toBe("16816927859");
+    // 投稿のときの札を使い回すと、ヘルパーは「もう貼った」と読んで貼らない
+    expect(envelope?.postRef).toBeDefined();
+    expect(envelope?.postRef).not.toBe("0123456789abcdef01234567");
+    expect(shown[1].placeHolder).toContain("置き換えの確認");
+    expect(shown[1].placeHolder).toContain("編集画面");
+    // 投稿の記録は変えない（札も足さない）
+    const ledger = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath))) as {
+      posts: Array<{ postRef?: string }>;
+      revisions?: unknown[];
+    };
+    expect(ledger.posts[0].postRef).toBe("0123456789abcdef01234567");
+    expect(ledger.revisions).toHaveLength(1);
+  });
+
+  test("出し直すたびに札は新しくなる（同じ字数の直しでも貼られる）", async () => {
+    stored.set(HELPER_SITES_KEY, ["kakuyomu"]);
+    const refs: Array<string | undefined> = [];
+    for (let i = 0; i < 2; i++) {
+      stubQuickPick(reviseAnswers("kakuyomu", () => undefined));
+      await run();
+      refs.push(parsePostingEnvelope(env.clipboard.text)?.postRef);
+    }
+    expect(refs[0]).toBeDefined();
+    expect(refs[0]).not.toBe(refs[1]);
+  });
+
+  test("題が読めない話は、題を空で渡す（サイトの題を見出しで置き換えない）", async () => {
+    stored.set(HELPER_SITES_KEY, ["kakuyomu"]);
+    const untitled: EpisodeFile = { ...episode, subtitle: null, fileName: "013.txt", filePath: path.join(work.folderPath, "本文", "013.txt") };
+    disk.set(Uri.file(untitled.filePath).fsPath, utf8(body));
+    disk.set(
+      ledgerPath,
+      utf8(
+        JSON.stringify({
+          schemaVersion: "1",
+          sites: [{ site: "kakuyomu", newEpisodeUrl: kakuyomuUrl }],
+          posts: [{ episodePath: "本文/013.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z" }],
+          rankings: [],
+        })
+      )
+    );
+    stubQuickPick(reviseAnswers("kakuyomu", () => undefined));
+    await postNewEpisode(work, {} as unknown as AIRegistry, untitled);
+    const envelope = parsePostingEnvelope(env.clipboard.text);
+    expect(envelope?.site).toBe("kakuyomu");
+    expect(envelope?.title).toBe("");
+  });
+
+  test("手で選ぶと覚え、「本文だけコピー」で戻る", async () => {
+    stubQuickPick(reviseAnswers("kakuyomu", pick("envelope"), () => undefined));
+    await run();
+    expect(stored.get(HELPER_SITES_KEY)).toEqual(["kakuyomu"]);
+
+    stubQuickPick(reviseAnswers("kakuyomu", pick("body"), () => undefined));
+    await run();
+    expect(env.clipboard.text).toBe(body);
+    expect(stored.get(HELPER_SITES_KEY)).toEqual([]);
+  });
+
+  test("note の出し直しには、覚えていても出さない（ヘルパーは note の書きかけの記事へは入れない）", async () => {
+    writePosted(["note"]);
+    stored.set(HELPER_SITES_KEY, ["note"]);
+    const shown = stubQuickPick(reviseAnswers("note", pick("body"), () => undefined));
+    await run();
+    const rows = shown[1].items;
+    expect(rows.some((item) => item.answer === "envelope")).toBe(false);
+    expect(env.clipboard.text).toBe(body);
+    // 新しい話の覚えは、出し直しの本文コピーで消さない
+    expect(stored.get(HELPER_SITES_KEY)).toEqual(["note"]);
+  });
+});

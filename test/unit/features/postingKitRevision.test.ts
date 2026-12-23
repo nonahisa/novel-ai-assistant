@@ -1,6 +1,7 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { postNewEpisode } from "../../../src/features/postingKit";
+import { usePostingHelperMemory } from "../../../src/features/postingHelperPreference";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
 import { env, Uri, window, workspace } from "../support/vscodeStub";
@@ -127,6 +128,8 @@ const PARTLY_POSTED = {
 
 describe("修正版の出し直し", () => {
   beforeEach(() => {
+    // 覚えは件をまたがない（設計書6.68.3）
+    usePostingHelperMemory();
     disk.clear();
     informed.length = 0;
     warned.length = 0;
@@ -194,7 +197,7 @@ describe("修正版の出し直し", () => {
     expect(informed.join("\n")).toContain("修正版");
   });
 
-  test("出し直しでは「ヘルパーへ渡す形でコピー」を出さない（ヘルパーは新しい話の画面にしか貼らない）", async () => {
+  test("出し直しでも「ヘルパーへ渡す形でコピー」を出し、覚えの無い人は本文のコピーから始まる", async () => {
     writeLedger(PARTLY_POSTED);
     const picks = stubQuickPick([
       byKey("mode", "revise"),
@@ -202,7 +205,8 @@ describe("修正版の出し直し", () => {
       () => undefined,
     ]);
     await postNewEpisode(work, {} as unknown as AIRegistry, episode);
-    expect(picks[2].items.some((item) => item.answer === "envelope")).toBe(false);
+    expect(picks[2].items.some((item) => item.answer === "envelope")).toBe(true);
+    expect(env.clipboard.text).toBe(body);
     // サブタイトルのコピーは同じく出す
     expect(picks[2].items.some((item) => item.answer === "subtitle")).toBe(true);
   });

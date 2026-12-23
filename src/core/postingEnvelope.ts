@@ -295,6 +295,18 @@ export function supportsPasteHelper(site: PostingSiteId): boolean {
 }
 
 /**
+ * 話の**編集画面**でも貼り込めるサイト（出し直し用。ヘルパー 0.20.0 から）。
+ *
+ * **新しい話の表をそのまま使わない。** ヘルパーの note の表は編集画面の形を持たず、
+ * 本文に字のある記事には入れない（自動保存で元の原稿が戻らなくなるため）。
+ */
+const PASTE_HELPER_EDIT_SITES: readonly PostingSiteId[] = ["kakuyomu", "alphapolis"];
+
+export function supportsPasteHelperRevision(site: PostingSiteId): boolean {
+  return PASTE_HELPER_EDIT_SITES.includes(site);
+}
+
+/**
  * 封筒を組み立てる。返すのは**クリップボードへ入れる文字列**である。
  *
  * @param input.workId 空・空白だけなら欄ごと書かない
