@@ -641,6 +641,55 @@ describe("どちらの文を残すかの一覧", { timeout: 30_000 }, () => {
 });
 
 /**
+ * ［保存・同期］の取り込みで、退避した書きかけを戻すときに食い違った形（2026-12-23）。
+ *
+ * **git の側が、合流のときと逆になる。** 索引の2番が取り込んだ GitHub の文、3番が退避してあった
+ * このパソコンの文。合流と同じ決め方で並べると、「このパソコン」を選んだ作者の直しが捨てられる。
+ */
+describe("退避した書きかけを戻すときの食い違い", { timeout: 30_000 }, () => {
+  beforeEach(() => {
+    setUpConflict();
+    git(root, "merge", "--abort");
+    git(root, "checkout", "-q", "-B", "main", "別環境~1");
+    write(root, 原稿ファイル, "こちらの一行。\n");
+    git(root, "stash", "-q");
+    git(root, "merge", "-q", "--ff-only", "別環境");
+    try {
+      git(root, "stash", "pop");
+    } catch {
+      // 食い違うので 0 にならない
+    }
+    expect(git(root, "ls-files", "-u")).not.toBe("");
+  }, 30_000);
+
+  const walk = () =>
+    walkConflicts(scope(), [原稿ファイル], {
+      provider: new ConflictContentProvider(),
+      start: "manuscriptsOnly",
+      machineName: null,
+    });
+
+  test("「このパソコン」を選ぶと、このパソコンの文が残る", async () => {
+    picks.push("左の文を残す");
+    expect((await walk()).aborted).toBe(false);
+    expect(read(原稿ファイル)).toBe("こちらの一行。\n");
+  });
+
+  test("「もう1台」を選ぶと、もう1台の文が残る", async () => {
+    picks.push("右の文を残す");
+    await walk();
+    expect(read(原稿ファイル)).toBe("むこうの一行。\n");
+  });
+
+  test("両方とも残すと、本文はこのパソコンの文、別ファイルはもう1台の文になる", async () => {
+    picks.push("両方とも残す");
+    const [side] = (await walk()).sideFiles ?? [];
+    expect(read(side)).toBe("むこうの一行。\n");
+    expect(read(原稿ファイル)).toBe("こちらの一行。\n");
+  });
+});
+
+/**
  * 押す前に見せる中身。
  *
  * **ファイル名の羅列をやめた。** 13作品ぶんの分岐では、名前を8件並べても

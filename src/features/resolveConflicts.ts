@@ -29,7 +29,7 @@ import {
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
-import { lastAuthorOf } from "../core/git";
+import { lastAuthorOf, readOperationInProgress } from "../core/git";
 import type { ConflictWalkStart } from "../core/divergenceScan";
 import { cancelItem } from "../views/dialogs";
 import { openInDefaultEditor } from "../views/openDocument";
@@ -287,12 +287,23 @@ async function reviewConflict(
   }
 
   const original = await readTextFile(file.absolutePath);
-  const ours = options.sides
+  const gitOurs = options.sides
     ? options.sides.ours
     : buildResolvedText(original.text, "ours");
-  const theirs = options.sides
+  const gitTheirs = options.sides
     ? options.sides.theirs
     : buildResolvedText(original.text, "theirs");
+  /*
+    **git の「ours」がこのパソコンの文なのは、合流のときだけ**（2026-12-23）。［保存・同期］の取り込みで
+    退避した書きかけを戻すときに食い違うと、ours は取り込んだ GitHub の文、theirs が書きかけになる。
+    取り違えると、「このパソコン」を選んだ作者の直しが捨てられる。ここから先の ours・theirs は、
+    画面の言葉（このパソコン・もう1台）で持ち、git へ書き戻すところ（`applyChoice`）だけで戻す
+  */
+  const fromStash =
+    file.unmerged === true &&
+    (await readOperationInProgress(work.folderPath, options.run)) === undefined;
+  const ours = fromStash ? gitTheirs : gitOurs;
+  const theirs = fromStash ? gitOurs : gitTheirs;
   const fileName = path.basename(file.relativePath);
   // **左右は「このパソコン」と「もう1台」で呼ぶ**（作者の裁定、2026-10-11）。
   // それまでは git の印（`origin/main:本文/第9話.txt`）がそのまま見出しに出ており、
@@ -309,13 +320,12 @@ async function reviewConflict(
   const theirsAuthor = await lastAuthorOf(
     work.folderPath,
     file.relativePath,
-    "MERGE_HEAD"
+    fromStash ? "HEAD" : "MERGE_HEAD"
   ).catch(() => undefined);
-  const oursAuthor = await lastAuthorOf(
-    work.folderPath,
-    file.relativePath,
-    "HEAD"
-  ).catch(() => undefined);
+  // 退避してあった書きかけは、まだ誰の記録にもなっていない
+  const oursAuthor = fromStash
+    ? undefined
+    : await lastAuthorOf(work.folderPath, file.relativePath, "HEAD").catch(() => undefined);
   // 両方を並べて見せる。左がこのパソコン、右がもう1台
   const key = `${work.id}-${Date.now()}`;
   const leftUri = options.provider.register(key, here, ours);
@@ -411,6 +421,7 @@ async function reviewConflict(
     theirs,
     sideName,
     here,
+    fromStash,
     original,
     options,
   });
@@ -426,6 +437,8 @@ interface ApplyContext {
   sideName: string;
   /** 「このパソコン（名前）」 */
   here: string;
+  /** 退避した書きかけを戻すときの食い違いか（git の側が、画面の言葉と逆になる） */
+  fromStash: boolean;
   original: Awaited<ReturnType<typeof readTextFile>>;
   options: ReviewOptions;
 }
@@ -478,7 +491,7 @@ async function applyChoice(
   const result = await checkoutSide(
     work.folderPath,
     file.relativePath,
-    side,
+    context.fromStash ? (side === "ours" ? "theirs" : "ours") : side,
     context.options.run
   );
   if (!result.ok) {
@@ -792,7 +805,7 @@ async function keepNewestSide(
   // **黙って片方へ寄せたことにしない。** どちらを採ったかを1行ずつ残す
   logStep(
     `設定資料をまとめて確定：${relativePath} → ` +
-      `${decision.side === "ours" ? "こちら" : "別環境"}（${decision.reason}）`
+      `${decision.side === "ours" ? "取り込み先の版" : "合わせる側の版"}（${decision.reason}）`
   );
   return true;
 }
