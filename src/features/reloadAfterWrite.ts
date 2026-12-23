@@ -63,7 +63,7 @@ export async function reloadOpenDocumentAfterWrite(
     if (!hasTextEditorTab(filePath)) {
       const manuscript = existingManuscriptTab(manuscriptLedgerKey(filePath));
       if (manuscript) {
-        await revertManuscriptEditor(filePath, manuscript);
+        await revertManuscriptEditor(filePath, openDoc, manuscript);
         return;
       }
     }
@@ -76,6 +76,40 @@ export async function reloadOpenDocumentAfterWrite(
         error instanceof Error ? error.message : String(error)
       }）。タブを閉じて開き直すと最新の本文が出ます。`
     );
+  }
+}
+
+/**
+ * 前へ出したタブを読み直す。**命令を出す直前に、もう一度見てから。**
+ *
+ * タブを前へ出す間は待ちが入り、作者はその間も打てる。読み直しは打ちかけを黙って捨てるので、
+ * 打っていたら読み直さない（ファイルは書き換わっているので、保存のときに VS Code が
+ * 「内容が新しくなっています」と知らせ、作者が選べる）。命令は前のタブに掛かるので、
+ * 別のタブへ移っていたときも出さない（ほかの話の打ちかけを捨てる）。
+ *
+ * @returns 読み直したか
+ */
+async function revertFrontTab(filePath: string, openDoc: vscode.TextDocument): Promise<boolean> {
+  if (hasUnsavedEdits(openDoc)) {
+    logStep(`適用のあと、読み直す前に字が打たれたので、読み直しませんでした（${filePath}）。`);
+    return false;
+  }
+  if (!isFrontTab(filePath)) {
+    logStep(`適用のあと、読み直す前に別のタブへ移ったので、読み直しませんでした（${filePath}）。`);
+    return false;
+  }
+  await vscode.commands.executeCommand("workbench.action.files.revert");
+  return true;
+}
+
+/** 前面の列の前面のタブが、その本文か。タブを読めない環境では true（これまでどおりの道へ） */
+function isFrontTab(filePath: string): boolean {
+  try {
+    const input: unknown = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    if (!(input instanceof vscode.TabInputText || input instanceof vscode.TabInputCustom)) return false;
+    return paths.isSamePath(fromUri(input.uri), filePath);
+  } catch {
+    return true;
   }
 }
 
@@ -123,6 +157,7 @@ function hasTextEditorTab(filePath: string): boolean {
  */
 async function revertManuscriptEditor(
   filePath: string,
+  openDoc: vscode.TextDocument,
   tab: { viewType: string; column: vscode.ViewColumn }
 ): Promise<void> {
   await openManuscriptFile(filePath, tab.viewType, tab.column);
@@ -132,7 +167,7 @@ async function revertManuscriptEditor(
     ワークスペースの外の本文や裏に回ったタブでは VS Code が読み直さないことがあり
     （2026-08-12・09-07）、読み直しは文書が既に新しければ何も変えない
   */
-  await vscode.commands.executeCommand("workbench.action.files.revert");
+  if (!(await revertFrontTab(filePath, openDoc))) return;
   logStep(
     `適用のあと、原稿エディター（${tab.column}列目）の本文を読み直しました（${filePath}）。`
   );
@@ -183,7 +218,7 @@ async function revertTextEditor(
   });
   const selection = before.selection;
 
-  await vscode.commands.executeCommand("workbench.action.files.revert");
+  if (!(await revertFrontTab(filePath, openDoc))) return;
 
   const after =
     vscode.window.visibleTextEditors.find(

@@ -22,6 +22,8 @@ import { beforeEach, describe, expect, test, vi } from "vitest";
 const calls = vi.hoisted(() => ({
   executed: [] as Array<{ command: string; args: unknown[] }>,
   shown: [] as Array<{ options: unknown }>,
+  /** タブを前へ出している間に起こすこと（作者が打つ・別のタブへ移る） */
+  whileShowing: undefined as (() => void) | undefined,
 }));
 
 const layout = vi.hoisted(() => {
@@ -76,6 +78,7 @@ vi.mock("vscode", async (importOriginal) => {
     commands: {
       executeCommand: (command: string, ...args: unknown[]) => {
         calls.executed.push({ command, args });
+        if (command === "vscode.openWith") bringToFront(1);
         return Promise.resolve(undefined);
       },
     },
@@ -90,12 +93,16 @@ vi.mock("vscode", async (importOriginal) => {
       get tabGroups() {
         return {
           all: layout.groups,
-          activeTabGroup: layout.groups.find((group) => group.isActive),
+          get activeTabGroup() {
+            const group = layout.groups.find((candidate) => candidate.isActive);
+            return group && { ...group, activeTab: group.tabs.find((tab) => tab.isActive) };
+          },
         };
       },
       visibleTextEditors: [],
       showTextDocument: (_document: unknown, options: { viewColumn?: number }) => {
         calls.shown.push({ options });
+        bringToFront(options.viewColumn ?? 1);
         return Promise.resolve({
           selection: { start: 0, end: 0 },
           viewColumn: options.viewColumn ?? 1,
@@ -106,6 +113,12 @@ vi.mock("vscode", async (importOriginal) => {
   };
 });
 
+/** 本物と同じく、出した列が前面になる。その間に作者がしたことも起こす */
+function bringToFront(column: number): void {
+  for (const group of layout.groups) group.isActive = group.viewColumn === column;
+  calls.whileShowing?.();
+}
+
 import { reloadOpenDocumentAfterWrite } from "../../../src/features/reloadAfterWrite";
 import { MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE } from "../../../src/core/manuscriptViewTypes";
 
@@ -114,6 +127,7 @@ const episodePath = "C:/小説/雨の駅/本文/001_雨の駅.txt";
 beforeEach(() => {
   calls.executed.length = 0;
   calls.shown.length = 0;
+  calls.whileShowing = undefined;
   layout.groups = [];
   layout.documents = [];
 });
@@ -208,6 +222,59 @@ describe("素のエディターで開いているとき（これまでどおり�
 
     expect(calls.shown.length).toBeGreaterThan(0);
     expect(calls.executed.map((entry) => entry.command)).toEqual(["workbench.action.files.revert"]);
+  });
+});
+
+/*
+  確かめてから読み直すまでに、タブを前へ出す待ちが挟まる。その間に打った字は、読み直しで
+  黙って捨てられていた（2026-12-23。モバイル版の同じ形の不具合の知らせから見つけた）
+*/
+describe("タブを前へ出している間に作者が打ったとき", () => {
+  const type = (): void => {
+    layout.documents[0].isDirty = true;
+  };
+
+  test("原稿エディター：読み直さない（打った字を捨てない）", async () => {
+    openDocument();
+    manuscriptLeftProposalsRight();
+    calls.whileShowing = type;
+
+    await reloadOpenDocumentAfterWrite(episodePath);
+
+    expect(calls.executed.map((entry) => entry.command)).toEqual(["vscode.openWith"]);
+  });
+
+  test("素のエディター：読み直さない（打った字を捨てない）", async () => {
+    openDocument();
+    layout.groups = [
+      { viewColumn: 1, isActive: true, tabs: [{ input: new layout.TabInputText(episodePath), isActive: true }] },
+    ];
+    calls.whileShowing = type;
+
+    await reloadOpenDocumentAfterWrite(episodePath);
+
+    expect(calls.executed).toEqual([]);
+  });
+
+  test("別の話のタブへ移っていたら、読み直しの命令を出さない（命令は前のタブに掛かる）", async () => {
+    openDocument();
+    manuscriptLeftProposalsRight();
+    calls.whileShowing = () => {
+      layout.groups = [
+        {
+          viewColumn: 1,
+          isActive: true,
+          tabs: [
+            { input: new layout.TabInputCustom(episodePath, MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE), isActive: false },
+            { input: new layout.TabInputText("C:/小説/雨の駅/本文/002_次の話.txt"), isActive: true },
+          ],
+        },
+      ];
+    };
+
+    await reloadOpenDocumentAfterWrite(episodePath);
+
+    expect(calls.executed.map((entry) => entry.command)).toEqual(["vscode.openWith"]);
   });
 });
 
