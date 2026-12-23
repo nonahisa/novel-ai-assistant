@@ -1067,7 +1067,14 @@ async function decideForFile(
       reason: "片方の版がありません",
     };
   }
-  return decideSettingsConflict({ path: file, base, ours, theirs });
+  let baseUnreadable = false;
+  if (base === undefined) {
+    // 分かれる前の版が**無い**（両方で新しく作った）のと、**読めない**（時間切れ・大きすぎる）のは違う。
+    // 読めないのを「無い」と読むと、片方で外した件が、足した件として黙って戻る。言えないときも読めない側に置く
+    const known = (await readUnmergedStages(root, run))?.get(file);
+    baseUnreadable = known === undefined || known.has(1);
+  }
+  return decideSettingsConflict({ path: file, base, baseUnreadable, ours, theirs });
 }
 
 /**
