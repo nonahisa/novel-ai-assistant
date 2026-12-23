@@ -33,6 +33,7 @@ import {
   nextSetupStep,
 } from "../../../src/features/gitOnboarding";
 import type { GitCommandResult, GitCommandRunner } from "../../../src/core/git";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /** 呼ばれたコマンドを記録する差し替え口 */
 function runner(
@@ -40,6 +41,8 @@ function runner(
 ): GitCommandRunner & { calls: string[][] } {
   const calls: string[][] = [];
   const run: GitCommandRunner = async (args) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     calls.push(args);
     const next = responses.shift() ?? {};
     return { code: next.code ?? 0, stdout: next.stdout ?? "", stderr: next.stderr ?? "" };

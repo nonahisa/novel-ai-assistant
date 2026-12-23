@@ -69,7 +69,8 @@ export function gitTemplate(
       fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     }
     template = undefined;
-  });
+    // 1ファイルで100個近く作る試験があり、遅いノートPCでは既定の10秒で消し切れなかった（2026-12-24）
+  }, 120_000);
   return {
     copy() {
       if (!template) {

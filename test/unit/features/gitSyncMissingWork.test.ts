@@ -6,6 +6,7 @@ import { FileType, workspace } from "../support/vscodeStub";
 import { GitSyncMonitor } from "../../../src/features/gitSync";
 import { recordChanges } from "../../../src/features/gitOnboarding";
 import { buildSyncTarget } from "../../../src/core/syncTarget";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * 作品1つの同期でも、同じ置き場（書庫）にフォルダーが無い作品があれば記録しない
@@ -43,6 +44,8 @@ const registry = {
 
 /** 記録できるものがある書庫。どの問いにも答える */
 const run: GitCommandRunner = async (args) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   calls.push(args);
   const joined = args.join(" ");
   if (args[0] === "--version") return { code: 0, stdout: "git version 2.51", stderr: "" };

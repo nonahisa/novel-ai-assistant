@@ -7,6 +7,7 @@ import type { SyncPresave } from "../../../src/features/presaveBeforeSync";
 import type { WorkEntry } from "../../../src/models/types";
 import { window } from "../support/vscodeStub";
 import { cancelRunningTask } from "../../../src/views/progress";
+import { isFastForward, noConflictAnswer, READ_UNMERGED, syncStepOf } from "../support/conflictCheck";
 
 // 作品のフォルダーは在るものとして扱う（作り物の道はディスクに無い）。無いときの決まりは
 // `syncAllWorksMissingWork.test.ts`・`syncLog.test.ts` が見る（2026-11-14）
@@ -54,6 +55,8 @@ let calls: string[][] = [];
  * 記録・取り込み・送信の3つが全部立つので、**順番が見える。**
  */
 const busyRepo: GitCommandRunner = async (args) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   calls.push(args);
   const joined = args.join(" ");
   if (args[0] === "--version") {
@@ -163,8 +166,8 @@ describe("作品をすべて同期", () => {
     await syncAllWorks({ registry, monitor, run: busyRepo });
 
     const order = calls
-      .map((args) => args[0])
-      .filter((name) => name === "commit" || name === "pull" || name === "push");
+      .map(syncStepOf)
+      .filter((name) => name !== undefined);
     expect(order).toEqual(["commit", "pull", "push"]);
   });
 
@@ -181,7 +184,7 @@ describe("作品をすべて同期", () => {
     const wrote = calls.filter(
       (args) =>
         args[0] === "commit" ||
-        args[0] === "pull" ||
+        syncStepOf(args) === "pull" ||
         args[0] === "push" ||
         args[0] === "add"
     );
@@ -206,6 +209,8 @@ describe("作品をすべて同期", () => {
 describe("分かれている置き場があるとき", () => {
   /** 記録も送信もできるが、`pull` だけ早送りできない置き場 */
   const divergedRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "pull") {
       calls.push(args);
       return { code: 1, stdout: "", stderr: "not possible to fast-forward" };
@@ -248,8 +253,8 @@ describe("分かれている置き場があるとき", () => {
     await syncAllWorks({ registry, monitor, run: divergedRepo });
 
     const order = calls
-      .map((args) => args[0])
-      .filter((name) => name === "commit" || name === "pull" || name === "push");
+      .map(syncStepOf)
+      .filter((name) => name !== undefined);
     expect(order[order.length - 1]).toBe("push");
   });
 
@@ -278,6 +283,8 @@ describe("分かれている置き場があるとき", () => {
 describe("記録の前の早送り", () => {
   /** 2件遅れているが、こちらは先へ進んでいない置き場 */
   const behindOnlyRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "rev-list") {
       calls.push(args);
       return { code: 0, stdout: "2\t0", stderr: "" };
@@ -289,15 +296,15 @@ describe("記録の前の早送り", () => {
     await syncAllWorks({ registry, monitor, run: behindOnlyRepo });
 
     const order = calls
-      .map((args) => args[0])
-      .filter((name) => name === "commit" || name === "pull" || name === "push");
+      .map(syncStepOf)
+      .filter((name) => name !== undefined);
     // **取り込みが記録より前にある。** 逆だと、その1件で分岐が生まれる
     expect(order).toEqual(["pull", "commit", "push"]);
-    // 書きかけを巻き込まないよう、退避つきの早送りで取り込む
-    const pulls = calls.filter((args) => args[0] === "pull");
+    // 取り込みは1回だけ。書きかけを退避しない（戻すときに食い違うと、原稿に印が入る）
+    const pulls = calls.filter((args) => syncStepOf(args) === "pull");
     expect(pulls).toHaveLength(1);
     expect(pulls[0]).toContain("--ff-only");
-    expect(pulls[0]).toContain("--autostash");
+    expect(calls.some((args) => args[0] === "stash" || args.includes("--autostash"))).toBe(false);
   });
 
   test("報告に、先に取り込んだ置き場と件数が出る", async () => {
@@ -312,32 +319,37 @@ describe("記録の前の早送り", () => {
     await syncAllWorks({ registry, monitor, run: busyRepo });
 
     const order = calls
-      .map((args) => args[0])
-      .filter((name) => name === "commit" || name === "pull" || name === "push");
+      .map(syncStepOf)
+      .filter((name) => name !== undefined);
     expect(order).toEqual(["commit", "pull", "push"]);
-    expect(calls.some((args) => args.includes("--autostash"))).toBe(false);
+    expect(calls.some(isFastForward)).toBe(false);
   });
 });
 
 /**
- * 退避した書きかけを戻すときに食い違ったら、その置き場だけ止める。
+ * 取り込んだあとに食い違ったままのファイルがあったら、その置き場だけ止める。
  *
- * 取り込み自体は済んでおり、本文には競合マーカーが残っている。そのまま
+ * この製品の取り込みでは起きない形で、別の git が割り込んだときの最後の守り。そのまま
  * 記録へ進むと `git add -A` がマーカーごと履歴へ入れてしまう
  * （CLAUDE.md「作者の原稿を壊さない」）。**他の置き場は続ける。**
  */
-describe("早送りで書きかけと食い違ったとき", () => {
+describe("取り込んだあとに食い違ったままのファイルがあったとき", () => {
   const libraries: WorkEntry[] = [
     { id: "wa", title: "こじれた作品", folderPath: "C:/書庫A" },
     { id: "wb", title: "無事な作品", folderPath: "C:/書庫B" },
   ] as WorkEntry[];
   const twoRegistry = { list: () => libraries } as unknown as WorkRegistry;
 
-  /** 書庫Aで退避の戻しが食い違ったあとか（gitがマージ未解決として残す） */
+  /** 書庫Aで食い違ったあとか（gitがマージ未解決として残す） */
   let conflictedInA = false;
 
   const twoLibraries: GitCommandRunner = async (args, cwd) => {
     const inA = cwd.includes("書庫A");
+    if (args.join(" ") === READ_UNMERGED && inA && conflictedInA) {
+      return { code: 0, stdout: "100644 0123 2\t本文/001.txt\u0000100644 4567 3\t本文/001.txt\u0000", stderr: "" };
+    }
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const root = inA ? "C:/書庫A" : "C:/書庫B";
     const joined = args.join(" ");
     calls.push([inA ? "A" : "B", ...args]);
@@ -361,16 +373,7 @@ describe("早送りで書きかけと食い違ったとき", () => {
     if (args[0] === "rev-list") return ok("2\t0");
     if (args[0] === "config") return ok("作者");
     if (args[0] === "diff") return { code: 1, stdout: "", stderr: "" };
-    if (args[0] === "pull") {
-      if (!inA) return ok("");
-      // 取り込めたが、退避した書きかけを戻すときに食い違った
-      conflictedInA = true;
-      return {
-        code: 1,
-        stdout: "",
-        stderr: "could not restore untracked files from stash",
-      };
-    }
+    if (isFastForward(args) && inA) conflictedInA = true;
     return ok("");
   };
 
@@ -404,13 +407,15 @@ describe("早送りで書きかけと食い違ったとき", () => {
     expect(inB).toContain("push");
   });
 
-  test("報告に、止めた理由と退避の在り処が出る", async () => {
+  test("報告に、止めた理由と、まだ記録していないことが出る", async () => {
     await syncAllWorks({ registry: twoRegistry, monitor, run: twoLibraries });
 
     const text = shown.join("\n");
     expect(text).toContain("こじれた作品");
-    expect(text).toContain("書きかけと同じ箇所が食い違ったので止めました");
-    expect(text).toContain("退避（stash）に残っています");
+    expect(text).toContain("2台で同じ所を直したファイルがあり、どちらの文を残すか決まっていません");
+    expect(text).toContain("まだ記録していません");
+    // 開発の言葉（退避・stash）を画面に出さない
+    expect(text).not.toMatch(/stash|退避/);
   });
 
   /*
@@ -467,6 +472,8 @@ describe("編集者モードの保存・同期", () => {
 
   /** 作者が2件先へ進んでいて、手元には提案（台帳）の書きかけがある写し */
   const editorCopy: GitCommandRunner = async (args) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     calls.push(args);
     const joined = args.join(" ");
     const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -490,7 +497,7 @@ describe("編集者モードの保存・同期", () => {
     await syncAllWorks({ registry: copyRegistry, monitor, run: editorCopy, editor: true });
 
     const names = calls.map((args) => args[0]);
-    expect(names).toContain("pull");
+    expect(calls.some(isFastForward)).toBe(true);
     expect(names).not.toContain("commit");
     expect(names).not.toContain("push");
     expect(names).not.toContain("add");
@@ -512,6 +519,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("取りに行けなければ、受け取れなかったことを理由の行に出す（「同期は取れています」で済ませない）", async () => {
     const offline: GitCommandRunner = async (args) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args);
       const joined = args.join(" ");
       const ok = (stdout: string) => ({ code: 0, stdout, stderr: "" });
@@ -546,6 +555,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("置き場に届かないと分かったら、専用の知らせだけを出す。見分けは取りに行けなかった作品だけ", async () => {
     const unreachable: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "fetch") {
         calls.push(args);
         return { code: 128, stdout: "", stderr: "remote: Repository not found." };
@@ -577,6 +588,8 @@ describe("編集者モードの保存・同期", () => {
 
   test("見分けて分からなかったときは、今までの「受け取れませんでした」のまま", async () => {
     const offline: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "fetch") return { code: 128, stdout: "", stderr: "fatal: unable to access" };
       if (args[0] === "rev-list") return { code: 0, stdout: "0\t0", stderr: "" };
       return editorCopy(args, cwd, timeoutMs, options);
@@ -601,6 +614,8 @@ describe("編集者モードの保存・同期", () => {
    */
   test("作者の側と分かれていれば、受け取らずに済んだ知らせへ［校閲終了・返却］を付け、押すとその作品で開く", async () => {
     const divergedCopy: GitCommandRunner = async (args, cwd, timeoutMs, options) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "rev-list") {
         calls.push(args);
         return { code: 0, stdout: "1\t1", stderr: "" };
@@ -632,7 +647,7 @@ describe("編集者モードの保存・同期", () => {
     }
 
     const names = calls.map((args) => args[0]);
-    expect(names).not.toContain("pull");
+    expect(calls.some((args) => syncStepOf(args) === "pull")).toBe(false);
     expect(names).not.toContain("commit");
     expect(names).not.toContain("push");
     expect(shown.join("\n")).toContain("同期するものはありませんでした。");
@@ -701,7 +716,7 @@ describe("記録の前の保存", () => {
     expect(presaveCalls).toEqual([[works[0].folderPath, works[1].folderPath]]);
     // 保存は、記録（commit）・取り込み（pull）より前
     const firstWrite = calls.findIndex(
-      (args) => args[0] === "commit" || args[0] === "pull" || args[0] === "add"
+      (args) => args[0] === "commit" || syncStepOf(args) === "pull" || args[0] === "add"
     );
     expect(firstWrite).toBeGreaterThanOrEqual(0);
     expect(presaveAt[0]).toBeLessThanOrEqual(firstWrite);
@@ -733,6 +748,8 @@ describe("記録の前の保存", () => {
   test("ディスクに変更が無くても、未保存があれば記録まで進む", async () => {
     /** 作業ツリーはきれいで、遅れも先行も無い置き場 */
     const cleanRepo: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args.join(" ") === "status --porcelain --untracked-files=all") {
         calls.push(args);
         return { code: 0, stdout: "", stderr: "" };
@@ -762,6 +779,8 @@ describe("記録の前の保存", () => {
     const twoRegistry = { list: () => libraries } as unknown as WorkRegistry;
     /** busyRepo と同じ答えで、どちらの置き場への呼び出しかを印にして残す */
     const twoLibraries: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       const tag = cwd.includes("書庫A") ? "A" : "B";
       if (args.join(" ") === "rev-parse --show-toplevel") {
         calls.push([tag, ...args]);
@@ -787,6 +806,7 @@ describe("記録の前の保存", () => {
     const inA = calls.filter((args) => args[0] === "A").map((args) => args[1]);
     expect(inA).not.toContain("commit");
     expect(inA).not.toContain("pull");
+    expect(calls.some((args) => args[0] === "A" && isFastForward(args))).toBe(false);
     expect(inA).not.toContain("push");
     // 他の置き場は続ける
     const inB = calls.filter((args) => args[0] === "B").map((args) => args[1]);
@@ -809,6 +829,8 @@ describe("記録の前の保存", () => {
 describe("送信が届かなかったとき", () => {
   /** 取りに行くのも送るのも通らない（回線が無い）。記録するものは「いじめられっ子」に2件 */
   const offlineRepo: GitCommandRunner = async (args, cwd, timeout) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "fetch" || args[0] === "push") {
       calls.push(args);
       return { code: 128, stdout: "", stderr: "fatal: unable to access 'https://github.com/'" };
@@ -875,6 +897,8 @@ describe("同期の途中で中止する", () => {
     ] as WorkEntry[];
     const twoRegistry = { list: () => libraries } as unknown as WorkRegistry;
     const twoLibraries: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       const tag = cwd.includes("書庫A") ? "A" : "B";
       if (args.join(" ") === "rev-parse --show-toplevel") {
         calls.push([tag, ...args]);
@@ -901,7 +925,7 @@ describe("同期の途中で中止する", () => {
     const wroteB = calls.filter(
       (args) =>
         args[0] === "B" &&
-        (args[1] === "add" || args[1] === "commit" || args[1] === "pull" || args[1] === "push")
+        (args[1] === "add" || isFastForward(args) || args[1] === "commit" || args[1] === "pull" || args[1] === "push")
     );
     expect(wroteB).toEqual([]);
     // 済んだ分は報告し、同期の印も作り直す（何も起きなかった扱いにしない）

@@ -25,6 +25,7 @@ import {
 import { mapLimit } from "../core/mapLimit";
 import { canFetch, pullBeforeRecording } from "./gitSync";
 import { foldDivergence } from "./resolveDivergence";
+import { describeLeftMarkers, findLeftMarkers, type LeftMarkers } from "./leftMarkers";
 import {
   actionablePlans,
   afterCommit,
@@ -57,6 +58,7 @@ import {
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
+  PULL_INTERRUPTED,
   SETUP_GITHUB_COMMAND,
   setupGithubLabel,
 } from "../core/syncEntryNames";
@@ -194,19 +196,20 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
     // （届いていないことを先に書く。2026-11-03 の決まり）
     showFetchTroubles(deps, plans);
     const rest = plans.filter((plan) => !isFetchTroublePlan(plan));
-    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "") return;
+    const marked = await collectLeftMarkers(deps, plans);
+    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "" && marked.length === 0) return;
     // **止まっている所があれば、次の手をボタンで出す**（作者の判断 2026-11-01）。
     // 「競合が残っています」「送り先が未設定です」と言うだけでは、押す所が
     // メニューから消えた今は行き止まりになる。ボタンの答えは待たない
-    const next = nextSteps(rest, []);
+    const next = nextSteps(rest, [], marked);
     // **止めた置き場があるなら、「同期するものはありませんでした」で始めない**
     // （届いていないことを先に書く。2026-11-03 の決まり。2026-11-14 の作品のフォルダーが無い件）
     const skips = describeSyncSkips(rest, "after");
     whenNoticePicked(
       vscode.window.showInformationMessage(
-        hasMissingWorks(rest)
+        (hasMissingWorks(rest)
           ? skips.replace(/^\n+/, "")
-          : `同期するものはありませんでした。${skips}${skippedNote}`,
+          : `同期するものはありませんでした。${skips}${skippedNote}`) + describeLeftMarkers(marked),
         ...next.map((step) => step.label)
       ),
       (picked) => runNextStep(next, picked),
@@ -265,9 +268,33 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   // （2026-10-30、母艦のレビュー）
   deps.monitor.notifyRepositoryChanged?.();
 
-  await report(outcomes, plans, deps.autoResend ?? readAutoResendSettings().enabled !== false, skippedNote);
+  const marked = await collectLeftMarkers(deps, plans);
+  await report(
+    outcomes,
+    plans,
+    deps.autoResend ?? readAutoResendSettings().enabled !== false,
+    skippedNote,
+    marked
+  );
   // ほかの置き場を同期した回でも、届かなかった置き場には［この作品の編集終了］を出す
   showFetchTroubles(deps, plans);
+}
+
+/**
+ * 競合の印ごと記録されてしまった話（`leftMarkers.ts`）。食い違ったまま止まっている置き場は、
+ * 「決まっていない」とすでに言っているので見ない。編集者は本文を書けないので知らせない
+ */
+async function collectLeftMarkers(
+  deps: SyncAllDeps,
+  plans: readonly SyncTargetPlan[]
+): Promise<LeftMarkers[]> {
+  if (deps.editor) return [];
+  const marked: LeftMarkers[] = [];
+  for (const { target, skip } of plans) {
+    if (!("root" in target.status) || skip === "unmerged" || skip === "work_missing") continue;
+    marked.push(...(await findLeftMarkers(target.folderPath, target.works, deps.run ?? runGit)));
+  }
+  return marked;
 }
 
 /** 受け取れなかった理由が分かった（専用の知らせを出す）置き場か */
@@ -732,11 +759,11 @@ async function runPlan(
     **記録の前に、作品の中の未保存を保存する**（設計書5.5.19。作者の裁定
     2026-10-04「記録の前に自動で保存する」）。
 
-    **早送りの取り込みより前に置く。** 取り込みは書きかけを退避して戻す。
-    先に保存しておけば、新しい中身が退避に入って戻ってくる。取り込みの
-    あとに保存すると、取り込みで変わったファイルへ VS Code の古い下書きを
-    重ねることになり、保存が「ディスクの方が新しい」で通らないか、
-    取り込んだ中身を潰す。
+    **早送りの取り込みより前に置く。** 取り込みの前に、手元で直したファイルと
+    GitHub で変わったファイルを突き合わせる。保存していない話は、ここで
+    保存しないと突き合わせに入らない。取り込みのあとに保存すると、取り込みで
+    変わったファイルへ VS Code の古い下書きを重ねることになり、保存が
+    「ディスクの方が新しい」で通らないか、取り込んだ中身を潰す。
 
     **保存できなかった話があれば、この置き場は止める**（記録も取り込みも
     送信もしない）。黙って古い中身を記録しない。他の置き場は続ける。
@@ -765,19 +792,23 @@ async function runPlan(
   // 同じ関数を呼ぶ（`gitSync.ts` の `pullBeforeRecording`。写しを作らない）
   const early = await pullBeforeRecording(cwd, plan.target.status, run);
   if (early.kind === "conflicted") {
-    // 取り込みは済んでいるが、退避した書きかけを戻すときに食い違った。
+    // 食い違ったままのファイルがある（別の git が割り込んだとき）。
     // **この置き場は、記録も取り込みも進めない**——`git add -A` が
     // 競合マーカーごと記録してしまう。他の置き場はそのまま続ける
-    outcome.pulled = true;
     outcome.conflicted = true;
     // 直す画面へは報告のボタン（「残す文を選ぶ」）で進む（作者の判断 2026-11-01）
     outcome.error =
-      "GitHubの分を取り込みましたが、書きかけと同じ箇所が食い違ったので止めました。" +
-      "書きかけはgitの退避（stash）に残っています。" +
+      "2台で同じ所を直したファイルがあり、どちらの文を残すか決まっていません。まだ記録していません。" +
       `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください。`;
-    logFailure("すべて同期：記録の前の早送りで、書きかけと食い違った", {
+    logFailure("すべて同期：記録の前の早送りのあと、食い違ったままのファイルがある", {
       置き場: name,
     });
+    return outcome;
+  }
+  if (early.kind === "interrupted") {
+    // git がまだ書き換えているかもしれない。**記録も送信も合流もしない**（途中の中身が混ざる）
+    outcome.error = PULL_INTERRUPTED;
+    logFailure("すべて同期：記録の前の早送りが途中で切れた", { 置き場: name, 詳細: early.detail });
     return outcome;
   }
   if (early.kind === "pulled") {
@@ -792,9 +823,35 @@ async function runPlan(
       詳細: early.detail,
     });
   }
+  if (early.kind === "overlapped") {
+    /*
+      **GitHub で変わったファイルを、手元でも記録せずに直している**（2026-12-24）。まだ何も書き換えて
+      いない。書きかけを退避して取り込むと、戻すときに食い違って原稿に印が入るので、先に手元を記録して
+      から、分かれたときと同じ合流の道（`foldHere`）へ通す。残す文は、そこで訊く
+    */
+    if (plan.receiveOnly) {
+      // 編集者モードは記録しない決まり。分かれたときと同じく「校閲終了・返却」へ案内する
+      outcome.diverged = true;
+      outcome.error =
+        "作者が変えたファイルと、手元のまだ返していない提案の記録が重なっているので、受け取らずに止めました。" +
+        `手元の分はそのまま残っています。「${finishReviewLabel()}」を押すと、そろえて作者へ届けます。`;
+      logFailure("すべて同期：受け取る分と手元の記録していない変更が重なった", {
+        置き場: name,
+        ファイル: early.files.join("、") || "（調べられませんでした）",
+      });
+      return outcome;
+    }
+    outcome.overlapped = { files: early.files, ...(plan.commit ? {} : { statsOnly: true }) };
+    logStep(
+      `すべて同期：GitHub で変わったファイルを手元でも直しているので、記録してから合わせる（${name}／` +
+        `${early.files.join("、") || "調べられませんでした"}）`
+    );
+  }
   // `diverged`・`skipped` は、これまでどおり記録から始める
 
-  if (plan.commit) {
+  // 字数の記録の基準だけの変更は、ふだんは記録しない（作者の決定 2026-12-05）。重なったときだけは、
+  // 記録しないと取り込みが止まったままになるので記録する
+  if (plan.commit || early.kind === "overlapped") {
     // **名前とメールアドレスが無いと、gitはコミットを作れない。**
     // ここで訊くと一括処理が止まるので、案内だけ出して飛ばす
     if (!(await hasCommitIdentity(cwd, run))) {
@@ -1010,17 +1067,20 @@ async function report(
   plans: readonly SyncTargetPlan[],
   autoResend: boolean,
   /** 外した作品の一言（Google ドライブの作品。設計書5.10.9） */
-  skippedNote = ""
+  skippedNote = "",
+  /** 2台の文が両方入ったままの話 */
+  marked: readonly LeftMarkers[] = []
 ): Promise<void> {
   const failed = outcomes.filter((one) => one.error);
   // 作品のフォルダーが無くて止めた置き場は、済んだことより先に書く（届いていないことを先に。
   // 2026-11-03 の決まり）。ほかの飛ばした理由は今までどおり末尾に添える
   const done = describeOutcomes(outcomes, { autoResend });
   const skips = describeSyncSkips(plans, "after");
-  const summary = hasMissingWorks(plans)
-    ? `${skips.replace(/^\n+/, "")}\n\n${done}`
-    : done + skips + skippedNote;
-  const next = nextSteps(plans, outcomes);
+  const summary =
+    (hasMissingWorks(plans)
+      ? `${skips.replace(/^\n+/, "")}\n\n${done}`
+      : done + skips + skippedNote) + describeLeftMarkers(marked);
+  const next = nextSteps(plans, outcomes, marked);
 
   if (failed.length === 0) {
     // 通ったうえで、飛ばした所（送り先が無い・競合が残る）があれば次の手を添える。
@@ -1077,7 +1137,8 @@ const CHOOSE_SIDE_TO_KEEP = "どちらを残すか選ぶ";
  */
 function nextSteps(
   plans: readonly SyncTargetPlan[],
-  outcomes: readonly SyncTargetOutcome[]
+  outcomes: readonly SyncTargetOutcome[],
+  marked: readonly LeftMarkers[]
 ): NextStep[] {
   const workOf = (target: SyncTargetPlan["target"]) =>
     target.involved?.[0] ?? target.works[0];
@@ -1102,6 +1163,13 @@ function nextSteps(
       label: CHOOSE_TEXT_TO_KEEP,
       command: "novelai.resolveConflicts",
       work: workOf(conflicted),
+    });
+  } else if (marked.length > 0) {
+    // 先頭の1作品ぶん。ほかの作品は、次に押したときにまた出る
+    steps.push({
+      label: CHOOSE_TEXT_TO_KEEP,
+      command: "novelai.resolveConflicts",
+      work: marked[0].work,
     });
   }
 

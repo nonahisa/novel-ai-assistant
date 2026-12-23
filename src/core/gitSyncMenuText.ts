@@ -11,24 +11,22 @@ import { saveAndSyncLabel } from "./syncEntryNames";
 export const CHOOSE_TEXT_TO_KEEP = "残す文を選ぶ";
 
 /**
- * 記録の前に早送りで取り込んだあと、退避した書きかけを戻すときに食い違ったときの文。
+ * 2台の文が食い違ったままのファイルがあるので、記録しないで止めたときの文。
  *
  * 以前は「もう一度『GitHubと同期』の『GitHub の書き換えを受け取る』を押して」と
  * 言っていたが、食い違いが残っている間その項目は一覧に出ない（受け取るものが無い）。
  * **その場のボタンで、残す文を選ぶ画面を開く**（洗い出しの3）。
  */
-export function describePulledButConflicted(title: string): {
+export function describeStoppedByConflict(title: string): {
   message: string;
   detail: string;
 } {
   return {
-    message: `「${title}」にGitHubの分を取り込みましたが、書きかけと同じ箇所が食い違いました。`,
+    message: `「${title}」に、2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。`,
     detail:
-      "書きかけはgitの退避（stash）に残してあります。" +
-      `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください。` +
-      "選び終わったら、もう一度「" +
-      saveAndSyncLabel() +
-      "」を押すと、記録して送ります。",
+      "まだ記録していません。2台の文は、どちらも残っています。\n" +
+      `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください（迷ったら「両方とも残す」を選ぶと、どちらも消えません）。` +
+      `選び終わったら、もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
   };
 }
 

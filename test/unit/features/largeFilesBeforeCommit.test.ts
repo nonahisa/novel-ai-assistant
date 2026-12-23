@@ -25,6 +25,7 @@ import { IGNORE_LARGE_FILES_LABEL } from "../../../src/features/largeFilesIgnore
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import type { WorkEntry } from "../../../src/models/types";
 import { workspace } from "../support/vscodeStub";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * GitHub に送れない大きさのファイルがあれば、**どの記録の道でも**記録しない（設計書5.5.21）。
@@ -72,6 +73,8 @@ function record(message: string, rest: unknown[]): string | undefined {
 }
 
 const run: GitCommandRunner = async (args) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   calls.push(args);
   const joined = args.join(" ");
   if (joined === "status --porcelain -z --untracked-files=all") {

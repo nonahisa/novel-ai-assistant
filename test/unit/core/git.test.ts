@@ -14,7 +14,7 @@ import {
   parseStatusPorcelain,
   isAutoWrittenLine,
   pullFastForward,
-  pullFastForwardAutostash,
+  fastForwardKeepingEdits,
   readSyncStatus,
   runGit,
   unmergedPaths,
@@ -28,6 +28,7 @@ import {
   describeSyncTooltip,
   isWarning,
 } from "../../../src/features/gitSync";
+import { FAKE_UPSTREAM, noConflictAnswer } from "../support/conflictCheck";
 
 /** 応答を並べておくだけの偽git。引数の並びで返す値を決める */
 function fakeGit(
@@ -361,6 +362,8 @@ describe("同期状態の判定", () => {
       "rev-list --left-right --count": { stdout: "0\t3\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       return inner(args, cwd, timeout);
     };
@@ -379,6 +382,8 @@ describe("同期状態の判定", () => {
       "status --porcelain": { stdout: " M 本文/第1話.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       return inner(args, cwd, timeout);
     };
@@ -468,6 +473,8 @@ describe("取り込みの安全確認", () => {
       "status --porcelain": { stdout: " M 本文/019.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
@@ -495,6 +502,8 @@ describe("取り込みの安全確認", () => {
     const executed: string[] = [];
     const base = fakeGit(TRACKED_BASE);
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
@@ -505,7 +514,7 @@ describe("取り込みの安全確認", () => {
     expect(executed.join("\n")).not.toContain("--no-ff");
   });
 
-  test("退避つきの早送りは、書きかけがあっても止めない", async () => {
+  test("記録の前の早送りは、書きかけがあっても止めない。書きかけを退避もしない", async () => {
     // **記録より先に取り込めば、分岐そのものが生まれない**（2026-09-11）。
     // 未記録の変更で先に止めないこと、rebaseで作者の記録を作り直さないこと
     const executed: string[] = [];
@@ -514,14 +523,22 @@ describe("取り込みの安全確認", () => {
       "status --porcelain": { stdout: " M 本文/019.txt\n" },
     });
     const run: GitCommandRunner = async (args, cwd, timeout) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       executed.push(args.join(" "));
       return base(args, cwd, timeout);
     };
 
-    const result = await pullFastForwardAutostash("/work", run);
+    const result = await fastForwardKeepingEdits("/work", run);
 
     expect(result).toEqual({ ok: true });
-    expect(executed).toEqual(["pull --ff-only --autostash"]);
+    // 取り寄せてから、突き合わせた記録を名指しで早送りする。`pull` は中でもう一度取り寄せるので使わない。
+    // 退避（stash）は、戻すときに食い違うと原稿に印が入るので使わない（作者の設定でも走らせない）
+    expect(executed).toEqual([
+      "fetch --no-tags --quiet",
+      "status --porcelain -z --untracked-files=all",
+      `-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`,
+    ]);
     expect(executed.join("\n")).not.toContain("--rebase");
   });
 });

@@ -9,6 +9,10 @@
  * 2. 328 の前半：作品Aを「このPC」と「もう1台」の両方で同じ行を直した状態で「保存・同期」を押し、
  *    残す文を選ぶ画面を Esc で閉じると、止まった知らせに［どちらを残すか選ぶ］が出る。押すと、
  *    作品が2つあるのに作品を選ぶ画面（「どの作品の原稿をそろえますか」）を出さずに、作品Aの分岐合流が始まる
+ * 3. もう1台が送った行を、このPCでも**記録せずに**直していた形（2026-12-24）：［同期する］のあと、送る前に
+ *    「どちらの文を残しますか」が出て、「このパソコン」の文を残すと、押し直さずにそのまま送られる。
+ *    以前は、競合の印の入った本文がそのまま送られていた。作品が1つの置き場と、書庫（1つの置き場に
+ *    作品が2つ）の両方で見る
  *
  * **GitHub は呼ばない。** 送り先は同じ一時フォルダーの中の裸の置き場（`support/gitFixture.ts` の
  * `addLocalRemote`）。「もう1台」はその置き場を clone したフォルダー（`gitSyncMenuWording` と同じ形）。
@@ -16,7 +20,7 @@
  * ［GitHub初期設定］は押さない（押すと GitHub へつなぎに行く）。
  */
 import { existsSync } from "node:fs";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
@@ -29,6 +33,7 @@ import {
   clearNotifications,
   dialogText,
   notificationTexts,
+  pickQuickPickRow,
   pressDialogButton,
   quickInputWaitContext,
   quickPickTitle,
@@ -50,7 +55,7 @@ const REGISTER_OTHER_PRESS = "Control+Alt+Shift+KeyB";
  * 「もう1台」（送り先の clone）も用意する。直すのは起こしたあと（`gitSyncMenuWording` と同じ理由：
  * 起こした時点で GitHub だけが進んでいると、開いたときの点検が先に取り込んでしまう）
  */
-function launchOptions(): LaunchOptions {
+function launchOptions(shape: "作品ごとの置き場" | "書庫が1つの置き場" = "作品ごとの置き場"): LaunchOptions {
   const registerOther: Record<string, unknown> = { key: REGISTER_OTHER_KEY, command: "novelai.addWork", args: { folderPath: "", title: OTHER_TITLE } };
   return {
     settings: { "novelai.git.autoResend": false, "novelai.git.autoFetch": false },
@@ -58,19 +63,21 @@ function launchOptions(): LaunchOptions {
     prepareWork: async ({ workFolder }) => {
       const root = path.dirname(path.dirname(workFolder));
       const remote = path.join(root, "送り先.git");
-      await initRepoWithFirstCommit(workFolder);
-      await addLocalRemote(workFolder, remote);
-      const there = path.join(root, "もう1台");
-      await git(root, ["clone", "--quiet", remote, there]);
-      await git(there, ["config", "user.name", "もう1台"]);
-      await git(there, ["config", "user.email", "e2e-there@example.invalid"]);
-      await git(there, ["config", "core.autocrlf", "false"]);
-      // 作品B：同じ書庫の中に、送り先の無い別の置き場
       const other = path.join(path.dirname(workFolder), OTHER_TITLE);
       await mkdir(path.join(other, "本文"), { recursive: true });
       await writeFile(path.join(other, "本文", "001_別の話.txt"), "　別の作品の本文。\n", "utf8");
-      await initRepoWithFirstCommit(other);
       registerOther.args = { folderPath: other, title: OTHER_TITLE };
+      const library = shape === "書庫が1つの置き場";
+      const place = library ? path.dirname(workFolder) : workFolder;
+      await initRepoWithFirstCommit(place);
+      await addLocalRemote(place, remote);
+      const there = path.join(root, "もう1台");
+      await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, there]);
+      await git(there, ["config", "user.name", "もう1台"]);
+      await git(there, ["config", "user.email", "e2e-there@example.invalid"]);
+      await git(there, ["config", "core.autocrlf", "false"]);
+      // 作品B：同じ書庫の中に、送り先の無い別の置き場（書庫が1つの置き場なら、もう入っている）
+      if (!library) await initRepoWithFirstCommit(other);
     },
   };
 }
@@ -243,3 +250,61 @@ test("両方で同じ行を直した作品で「保存・同期」を押し、�
     launchOptions()
   );
 }, 300_000);
+
+/* ── 3. もう1台が送ったあと、このPCの記録していない直しが同じ行：送る前に訊き、選んだ文をそのまま送る ── */
+
+test.each(["作品ごとの置き場", "書庫が1つの置き場"] as const)(
+  "もう1台が送った行を、このPCでも記録せずに直していたら、「保存・同期」は送る前に「どちらの文を残しますか」と訊き、「このパソコン」を選ぶと、押し直さずにその文が送られる（%s）",
+  async (shape) => {
+    await withVsCode(
+      `保存・同期で書きかけと食い違う（${shape}）`,
+      [{ name: EPISODE, text: `${FIRST_LINE}\n` }],
+      async (session) => {
+        const { page, workFolder } = session;
+        await registerOtherAndSettle(session);
+
+        // 置き場の根からの道（書庫なら、作品のフォルダーの名前が頭に付く）
+        const inPlace = shape === "書庫が1つの置き場" ? `${path.basename(workFolder)}/本文/${EPISODE}` : `本文/${EPISODE}`;
+        const there = path.join(path.dirname(path.dirname(workFolder)), "もう1台");
+        await git(there, ["pull", "--quiet"]);
+        await writeFile(path.join(there, ...inPlace.split("/")), `${THERE_LINE}\n`, "utf8");
+        await git(there, ["commit", "--quiet", "-am", "もう1台で直した"]);
+        await git(there, ["push", "--quiet"]);
+        const sent = (await git(remoteFolder(session), ["rev-parse", "main"])).trim();
+        // このPCの直しは記録しない（2.は記録した形）
+        await writeFile(path.join(session.manuscriptFolder, EPISODE), `${HERE_LINE}\n`, "utf8");
+        await gitWhileRunning(workFolder, ["fetch", "--quiet"]);
+        await clearNotifications(page);
+
+        await runCommand(page, "保存・同期");
+        let confirm = "";
+        await waitUntil(async () => /\d+か所を同期します/.test((confirm = (await dialogText(page)) ?? "")), "「保存・同期」の確認の窓が出る", 60_000).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（いまの窓：${JSON.stringify(confirm)}）${await quickInputWaitContext(page)}`);
+        });
+        await pressDialogButton(page, "同期する");
+
+        // 送る前に訊く。原稿にも GitHub にも、まだ何も送られていない
+        await waitForQuickPick(page, `${EPISODE}：どちらの文を残しますか`, 60_000);
+        expect((await git(remoteFolder(session), ["rev-parse", "main"])).trim(), "選ぶ前に GitHub へ送っています").toBe(sent);
+        await pickQuickPickRow(page, "左の文を残す（このパソコン）");
+
+        // 押し直さずに、選んだ文が原稿に残り、そのまま GitHub へ届く
+        const text = async (): Promise<string> => (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
+        await waitUntil(async () => (await text()) === `${HERE_LINE}\n`, "このパソコンの文が残る", 30_000).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（いまの本文：${JSON.stringify(await text())}）`);
+        });
+        const remoteText = async (): Promise<string> => (await git(remoteFolder(session), ["show", `main:${inPlace}`])).replace(/\r\n/g, "\n");
+        await waitUntil(async () => (await remoteText()) === `${HERE_LINE}\n`, "選んだ文が GitHub に届く", 60_000).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（GitHub の本文：${JSON.stringify(await remoteText())}／窓：${JSON.stringify(await dialogText(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）`);
+        });
+
+        const history = await git(remoteFolder(session), ["log", "-p", "--format=%h", "main"]);
+        expect(history, "履歴に競合の印が入っています").not.toMatch(/^\+(<<<<<<<|>>>>>>>)/m);
+        expect(history, "残さなかったほうの文が、履歴にありません").toContain(THERE_LINE.trim());
+        expect((await gitWhileRunning(workFolder, ["stash", "list"])).trim(), "退避に書きかけが残っています").toBe("");
+      },
+      launchOptions(shape)
+    );
+  },
+  300_000
+);

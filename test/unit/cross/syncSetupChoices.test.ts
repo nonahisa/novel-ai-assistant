@@ -16,6 +16,7 @@ import {
 import type { GitCommandRunner } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 import { absPath } from "../support/osPath";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * 「まとめて1つの置き場にする」（設計書5.7.9）の**出るものの中身**。
@@ -106,6 +107,8 @@ afterAll(async () => {
 
 /** まだリポジトリになっていない、という返事だけをする git */
 const notARepo: GitCommandRunner = async (args) => {
+  const clean = noConflictAnswer(args);
+  if (clean) return clean;
   if (args[0] === "--version") return { code: 0, stdout: "git version 2.55", stderr: "" };
   if (args[0] === "rev-parse") return { code: 0, stdout: "false", stderr: "" };
   return { code: 0, stdout: "", stderr: "" };
@@ -213,6 +216,8 @@ describe("はじめての送信の確認", () => {
 describe("変更を記録する", () => {
   /** 記録の流れを一通り通す git（記録するものが2件ある） */
   const readyToCommit: GitCommandRunner = async (args) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     if (args[0] === "status" && args.includes("--untracked-files=all")) {
       return { code: 0, stdout: " M 本文/001.txt\n M 設定/characters/a.json\n", stderr: "" };
     }

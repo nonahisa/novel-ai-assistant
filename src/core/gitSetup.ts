@@ -1,9 +1,10 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { parseStatusPorcelainPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import { parseStatusPorcelainPaths, readLeftoverConflicts, type GitCommandResult, type GitCommandRunner } from "./git";
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
+import { describeUndecidedText } from "./conflictFile";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -41,6 +42,11 @@ export interface GitSetupResult {
    * （warning しか出さずに止まった）に、空の理由の代わりに添える
    */
   code?: number;
+  /**
+   * どちらの文を残すか決まっていないファイルがあるので記録しなかった（`commitAll` のみ。置き場の根からの道）。
+   * 知らせに「残す文を選ぶ」を出すための印
+   */
+  undecided?: string[];
 }
 
 /**
@@ -188,6 +194,18 @@ export async function commitAll(
   message: string,
   run: GitCommandRunner
 ): Promise<GitSetupResult> {
+  // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
+  // どの道から来ても、競合マーカーの残った原稿は記録しない
+  const leftover = await readLeftoverConflicts(cwd, run);
+  if (!leftover) {
+    return {
+      ok: false,
+      detail: "2台の文が食い違ったままのファイルが無いかを確かめられなかったので、まだ記録していません。もう一度お試しください。",
+    };
+  }
+  if (leftover.length > 0) {
+    return { ok: false, detail: describeUndecidedText(leftover), undecided: leftover };
+  }
   const added = await run(["add", "-A"], cwd, LOCAL_TIMEOUT_MS);
   if (added.code !== 0) return failure(added);
 

@@ -27,6 +27,7 @@ import {
 } from "../../../src/features/gitSync";
 import { ACTION_TREE } from "../../../src/views/actionList";
 import { AI_INSTRUCTION_TARGETS } from "../../../src/core/aiInstructions";
+import { FAKE_UPSTREAM, noConflictAnswer } from "../support/conflictCheck";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -633,6 +634,8 @@ describe("記録の前の早送り", () => {
   } {
     const calls: string[] = [];
     const run: GitCommandRunner = async (args) => {
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       calls.push(args.join(" "));
       const key = args.join(" ");
       const matched =
@@ -648,6 +651,9 @@ describe("記録の前の早送り", () => {
     };
     return { run, calls };
   }
+
+  /** 突き合わせた記録を名指しで早送りする命令 */
+  const FAST_FORWARD = `-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`;
 
   /** 21件遅れていて、書きかけもある状態（今夜のノートPC） */
   const behindOnly: GitSyncStatus = {
@@ -682,14 +688,15 @@ describe("記録の前の早送り", () => {
     const result = await pullBeforeRecording("/work", behindOnly, git.run);
 
     expect(result).toEqual({ kind: "pulled", behind: 21 });
-    // 書きかけは退避して取り込む。**未記録の変更で止めない**
-    expect(git.calls).toEqual(["pull --ff-only --autostash"]);
+    // 書きかけには触らずに取り込む。**未記録の変更で止めない**
+    expect(git.calls.at(-1)).toBe(FAST_FORWARD);
+    expect(git.calls.join("\n")).not.toContain("stash ");
   });
 
   test("早送りが通らなければ、従来の道（記録 → 取り込み）へ落ちる", async () => {
     const git = fakeGit({
       ...TRACKED_AFTER,
-      "pull --ff-only --autostash": {
+      "fetch --no-tags --quiet": {
         code: 1,
         stderr: "fatal: unable to access 'https://github.com/...'\n",
       },
@@ -703,14 +710,12 @@ describe("記録の前の早送り", () => {
     expect(result.detail).toContain("unable to access");
   });
 
-  test("退避を戻すときに食い違ったら、記録へ進ませない", async () => {
+  test("取り込めなかったあとに食い違ったままのファイルがあれば、記録へ進ませない", async () => {
     // ここで従来の道へ落とすと、`git add -A` が競合マーカーごと記録する
     const git = fakeGit({
       ...TRACKED_AFTER,
-      "pull --ff-only --autostash": {
-        code: 1,
-        stderr: "Applying autostash resulted in conflicts.\n",
-      },
+      [FAST_FORWARD]: { code: 1, stderr: "error: Merging is not possible\n" },
+      "status --porcelain -z": { stdout: "" },
       "status --porcelain": { stdout: "UU 本文/019.txt\n" },
     });
 

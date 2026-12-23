@@ -209,12 +209,16 @@ describe("相談の目次の入口は、モードで画面に出るかを見る�
 });
 
 describe("同期まわりの行き止まりを直す", () => {
-  test("早送りで取り込んだあと書きかけが食い違ったら、残す文を選ばせる（メニューに無い項目を指さない）", async () => {
-    const { describePulledButConflicted, CHOOSE_TEXT_TO_KEEP } = await import(
+  test("残す文が決まっていないので止めたら、残す文を選ばせる（メニューに無い項目を指さない）", async () => {
+    const { describeStoppedByConflict, CHOOSE_TEXT_TO_KEEP } = await import(
       "../../../src/core/gitSyncMenuText"
     );
-    const text = describePulledButConflicted("作品");
+    const text = describeStoppedByConflict("作品");
     expect(text.detail).toContain("残す文を選んでください");
+    // まだ記録していないこと・迷ったときの選び方まで言う。開発の言葉は出さない
+    expect(text.detail).toContain("まだ記録していません");
+    expect(text.detail).toContain("「両方とも残す」を選ぶと、どちらも消えません");
+    expect(text.message + text.detail).not.toMatch(/stash|退避|競合/);
     expect(text.detail).not.toContain("GitHub の書き換えを受け取る");
     expect(text.detail).not.toContain("GitHubと同期");
     expect(CHOOSE_TEXT_TO_KEEP).toBe("残す文を選ぶ");
