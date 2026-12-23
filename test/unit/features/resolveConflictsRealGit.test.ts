@@ -245,6 +245,84 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
     });
 
+    describe("止まっている間に作者が手を入れたファイルは、訊かずに片づける前に控えへ写し、控えの場所を言う", () => {
+      const recovered = (): string[] =>
+        fs
+          .readdirSync(two.here.work, { recursive: true, withFileTypes: true })
+          .filter((one) => one.isFile() && one.parentPath.includes(".novelai-recovery"))
+          .map((one) => fs.readFileSync(nodePath.join(one.parentPath, one.name), "utf8"));
+      const NOTE = "控え（同じフォルダーの .novelai-recovery）に残しました";
+
+      test("規則で決まる設定資料に、印を残したまま書き足した", async () => {
+        mergeByHand({ [CHARACTER]: character({ summary: "もう1台の紹介", updatedAt: "2026-12-03T00:00:00.000Z" }) }, () =>
+          two.here.write(CHARACTER, character({ summary: "手元の紹介", updatedAt: "2026-12-02T00:00:00.000Z" }))
+        );
+        const hand = two.here.read(CHARACTER).replace("手元の紹介", "手元の紹介。止まっている間に書いた覚え書き");
+        two.here.write(CHARACTER, hand);
+        await choose();
+        expect(two.here.git("ls-files", "-u").trim()).toBe("");
+        expect(recovered()).toContain(hand);
+        expect(screen.text()).toContain(NOTE);
+      });
+
+      test("作品の設定（config.json）を手で合わせた", async () => {
+        mergeByHand({ [CONFIG]: config("もう1台") }, () => two.here.write(CONFIG, config("手元")));
+        const hand = config("手で合わせた");
+        two.here.write(CONFIG, hand);
+        await choose();
+        expect(recovered()).toContain(hand);
+        expect(screen.text()).toContain(NOTE);
+      });
+
+      test("2台で別々の名前に変えた話の、元の名前のファイルを作り直して書いた", async () => {
+        mergeByHand({ [EPISODE]: undefined, "本文/第1話_もう1台の題.txt": episode("二行目") }, () => {
+          two.here.remove(EPISODE);
+          two.here.write("本文/第1話_手元の題.txt", episode("二行目"));
+        });
+        const hand = "元の名前で書き直した本文。\n";
+        two.here.write(EPISODE, hand);
+        await choose();
+        expect(recovered()).toContain(hand);
+        expect(screen.text()).toContain(NOTE);
+      });
+
+      test("控えを写せなければ、訊かずに片づけない（一覧で訊く）", async () => {
+        mergeByHand({ [CONFIG]: config("もう1台") }, () => two.here.write(CONFIG, config("手元")));
+        const hand = config("手で合わせた");
+        two.here.write(CONFIG, hand);
+        const write = workspace.fs.writeFile;
+        workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          if (uri.fsPath.includes(".novelai-recovery")) throw new Error("ディスクがいっぱい");
+          await write(uri as never, bytes as never);
+        }) as never;
+        screen.picks.push(undefined);
+        await choose();
+        expect(two.here.read(CONFIG)).toBe(hand);
+        expect(JSON.stringify(screen.quickPicks)).toContain("config.json");
+      });
+
+      test("同期の途中の「全部、新しいほうを採る」でも、入口の窓の間に手を入れた設定資料は控えに残る", async () => {
+        const note = (text: string, day: number): string =>
+          character({ summary: "紹介", authorNotes: text, updatedAt: `2026-12-0${day}T00:00:00.000Z` });
+        two.sendFromThere({ [CHARACTER]: note("もう1台のメモ", 3) });
+        two.here.write(CHARACTER, note("手元のメモ", 2));
+        const info = window.showInformationMessage;
+        let hand = "";
+        window.showInformationMessage = (async (message: string, ...rest: unknown[]) => {
+          if (rest.includes("全部、新しいほうを採る")) {
+            hand = two.here.read(CHARACTER).replace("手元のメモ", "手元のメモ。窓の間に書いた");
+            two.here.write(CHARACTER, hand);
+          }
+          return (info as (...args: unknown[]) => Promise<unknown>)(message, ...rest);
+        }) as never;
+        screen.answers.push("全部、新しいほうを採る");
+        await sync();
+        expect(hand).toContain("窓の間に書いた");
+        expect(recovered()).toContain(hand);
+        expect(screen.text()).toContain(NOTE);
+      });
+    });
+
     test("もう1台が新しく足した話へ、止まっている間に書き足していても、書き足した文を残す", async () => {
       two.sendFromThere({ "本文/旧章/第3話.txt": "三話。\n", "本文/旧章/第4話.txt": "四話。\n" });
       two.here.git("merge", "-q", "--ff-only", "origin/main");

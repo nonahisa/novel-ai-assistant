@@ -912,6 +912,14 @@ export async function settleRemovedByBoth(
   const left: string[] = [];
   for (const file of files) {
     if (isGone(file)) {
+      // もう無いはずの名前のファイルが在れば、止まっている間に作者が書いたもの。控えへ写してから外す
+      if (await readBytes(paths.join(root, file))) {
+        const { keepRecoveryCopy } = await import("./resolveConflicts.js");
+        if (!(await keepRecoveryCopy(paths.join(root, file)))) {
+          left.push(file);
+          continue;
+        }
+      }
       if (!(await settleAsRemoved(root, file, run)).ok) left.push(file);
       continue;
     }

@@ -27,6 +27,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { classifyConflicts } from "../core/divergenceScan";
+import { isAppendOnlyPath } from "../core/mergePreview";
 import { findLeftMarkers } from "./leftMarkers";
 import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
@@ -40,6 +41,7 @@ import {
   FIX_BY_HAND_GUIDE,
   keepBothExample,
   keepConflictSide,
+  listFileNames,
   parseConflicts,
   sideFileName,
   sideNames,
@@ -383,6 +385,8 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
   if (unresolved.length === 0) return 0;
   const { settleByRule, settleRemovedByBoth } = await import("./resolveDivergence.js");
   const fromStash = await isStashConflict(place.folderPath, run);
+  // 片づける前の中身。あとで、置き換わったものの控えの場所を言う
+  const before = await contentHashes(place.folderPath, unresolved);
   const present = await settleRemovedByBoth(place.folderPath, unresolved, run);
   let count = unresolved.length - present.length;
   // 1件ずつ片づける。1つがつまずいても、残り（とくに台帳）を作者の選ぶ一覧へ回さない
@@ -392,11 +396,26 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
       const file = await buildConflictedFile(place, relative);
       if (file.parsed.hunks.length === 0) continue;
     }
+    /*
+      **訊かずに置き換える前に、いまの中身を控えへ写す**（2026-12-24）。止まった置き場では、作者がもう手を
+      入れていることがあり、規則は git が持つ版だけを見て書き戻す。写せなければ規則に回さず、一覧で訊く。
+      追記型の記録は、いまのファイルの行も混ぜて残すので写さない
+    */
+    if (classified.manuscripts.length === 0 && before.has(relative) && !isAppendOnlyPath(relative)) {
+      if (!(await keepRecoveryCopy(path.join(place.folderPath, relative)))) continue;
+    }
     const settled = await settleByRule(place.folderPath, classified, run, { fromStash });
     if (settled.failed) {
       logFailure("食い違ったままのファイルを規則で片づけられなかった", { 置き場: place.folderPath, 詳細: settled.failed });
     }
     count += settled.resolved.length;
+  }
+  const after = await contentHashes(place.folderPath, [...before.keys()]);
+  const replaced = [...before].filter(([file, hash]) => !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
+  if (replaced.length > 0) {
+    vscode.window.showInformationMessage(
+      `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
   }
   return count;
 }
@@ -760,6 +779,19 @@ function isReadableJson(bytes: Uint8Array): boolean {
   }
 }
 
+/** いまの中身の指紋（道 → 指紋）。無いファイルは入らない */
+async function contentHashes(folder: string, files: readonly string[]): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  for (const relative of files) {
+    try {
+      hashes.set(relative, sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(path.join(folder, relative)))));
+    } catch {
+      // 無い（片方で消した話など）
+    }
+  }
+  return hashes;
+}
+
 /** 並べて見せてから、ファイルが変わったか。変わっていなければ undefined */
 async function changedSinceShown(
   file: ConflictedFile,
@@ -1081,14 +1113,8 @@ export async function walkConflicts(
   const bulkResolved: string[] = [];
   const sideFiles: string[] = [];
   const kept: string[] = [];
-  const asMerged = new Map<string, string>();
-  for (const relative of files) {
-    try {
-      asMerged.set(relative, sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(path.join(scope.folderPath, relative)))));
-    } catch {
-      // 無い（片方で消した話など）。あとで在れば、作者が書いたもの
-    }
-  }
+  // 無いファイル（片方で消した話など）は入らない。あとで在れば、作者が書いたもの
+  const asMerged = await contentHashes(scope.folderPath, files);
   const finish = (aborted: boolean, unavailable = false): WalkConflictsResult => ({
     resolved,
     bulkResolved,
@@ -1119,6 +1145,18 @@ export async function walkConflicts(
       ? await readMachineName()
       : options.machineName;
 
+  /** 入口の窓が出ている間に作者が手を入れた設定資料なら、控えへ写す。写せなければ false（1件ずつ訊く側へ） */
+  const keepTouchedSettings = async (relative: string): Promise<boolean> => {
+    const now = (await contentHashes(scope.folderPath, [relative])).get(relative);
+    if (now === undefined || now === asMerged.get(relative)) return true;
+    if (!(await keepRecoveryCopy(path.join(scope.folderPath, relative)))) return false;
+    kept.push(relative);
+    vscode.window.showInformationMessage(
+      `${path.basename(relative)} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
+    return true;
+  };
+
   let toReview: readonly string[] = files;
   if (start === KEEP_ALL_NEWEST) {
     // 決められなかったものは捨てずに見比べへ回す。**まとめて片づける道が、
@@ -1127,7 +1165,8 @@ export async function walkConflicts(
     for (const file of settingsFiles) {
       // 一括で寄せた分は `bulkResolved` へ。**作者は選んでいない**ので、
       // 1件ずつ選んだ `resolved` とは分けたまま呼び出し側へ渡す
-      if (await keepNewestSide(scope, file, options.run)) bulkResolved.push(file);
+      if (!(await keepTouchedSettings(file))) undecided.push(file);
+      else if (await keepNewestSide(scope, file, options.run)) bulkResolved.push(file);
       else undecided.push(file);
     }
     toReview = [
