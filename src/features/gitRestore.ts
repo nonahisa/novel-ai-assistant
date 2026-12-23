@@ -153,7 +153,7 @@ export async function restoreFromHistory(
         run,
         // 消えた話を取り戻しに来た作者を、「まとめて消えた」で止めない（設計書5.5.22）。読めないときは止まる。
         // GitHub へは、送る前の確かめで止まる
-        { acceptDeleted: "all" }
+        { acceptDeleted: "all", acceptMarkers: true }
       )
     );
     if (!saved.ok) {
@@ -208,7 +208,7 @@ export async function restoreFromHistory(
     `${picked.date} の版に戻した（${picked.shortId}）`,
     run,
     // 消えるファイルは、戻す前の窓で名前を見せてある
-    { acceptDeleted: "all" }
+    { acceptDeleted: "all", acceptMarkers: true }
   );
   if (!recorded.ok) {
     useLogFile(work.folderPath);

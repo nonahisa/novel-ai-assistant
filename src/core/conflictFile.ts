@@ -268,6 +268,15 @@ export function isConflictSideFile(fileName: string): boolean {
 }
 
 /**
+ * 印が残ると作者が困るファイルか：話・設定資料と、作品の設定（`.aiwriter/config.json`。印が残ると作品そのものが
+ * 開けない）。ほかの `.aiwriter` の下は、作り直せるか、読むときに印の行を落とす
+ */
+export function isAuthoredFile(file: string): boolean {
+  if (/(^|\/)\.aiwriter\/config\.json$/.test(file)) return true;
+  return /\.(txt|md|json)$/i.test(file) && !/(^|\/)(\.|_schema\/)/.test(file);
+}
+
+/**
  * 「両方とも残す」で作る別ファイルの名前（設計書5.5.4）。
  *
  * **形は「元の名前.conflict-年-月-日-時分.拡張子」**（作者の裁定、2026-10-11）。

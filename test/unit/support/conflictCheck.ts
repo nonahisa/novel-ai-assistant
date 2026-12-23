@@ -8,6 +8,8 @@ const NOTHING_GONE = new Set([
   "ls-files --deleted --full-name -z -- :/",
   "diff --name-status -M -z --cached",
   "diff --name-status -M -z @{u}...HEAD",
+  // 印の組が増えた話は無い（`findNewMarkers`。`features/recordMarkersRealGit.test.ts` が本物の git で見る）
+  "diff --name-status -M -z --cached --no-textconv -G^<<<<<<< ",
 ]);
 
 /**

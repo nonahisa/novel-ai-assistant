@@ -4,7 +4,7 @@ import { parseStatusPorcelainPaths, readLeftoverConflicts, runGitForPaths, type 
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findMassDeletion, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 import { describeUndecidedText } from "./conflictFile";
@@ -182,6 +182,9 @@ export async function countTrackableFiles(
     .length;
 }
 
+const CONFLICT_UNKNOWN =
+  "2台の文が食い違ったままのファイルが無いかを確かめられなかったので、まだ記録していません。もう一度お試しください。";
+
 export interface CommitAllOptions {
   /** ファイルが在るかの調べ方（試験で差し替える） */
   stateOf?: EntryStateOf;
@@ -190,6 +193,11 @@ export interface CommitAllOptions {
    * `"all"` は、消える物を別の窓で見せ終えた復元だけが使う
    */
   acceptDeleted?: readonly string[] | "all";
+  /**
+   * 競合の印の組が増えていても記録するか。**復元**（印の残った版へ戻す・印を消したくて戻しに来た）と、
+   * **編集者へ渡す写し**（元の作品の側で止めて訊く）だけが使う
+   */
+  acceptMarkers?: boolean;
 }
 
 /**
@@ -219,12 +227,7 @@ export async function commitAll(
   // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
   // どの道から来ても、競合マーカーの残った原稿は記録しない
   const leftover = await readLeftoverConflicts(cwd, run);
-  if (!leftover) {
-    return {
-      ok: false,
-      detail: "2台の文が食い違ったままのファイルが無いかを確かめられなかったので、まだ記録していません。もう一度お試しください。",
-    };
-  }
+  if (!leftover) return { ok: false, detail: CONFLICT_UNKNOWN };
   if (leftover.length > 0) {
     return { ok: false, detail: describeUndecidedText(leftover), undecided: leftover };
   }
@@ -255,6 +258,18 @@ export async function commitAll(
     }
   }
 
+  // 印だけが本文に残り、git は食い違いと言わない形。索引へ載せたあとの差分で見る
+  if (!options.acceptMarkers) {
+    const marked = await findNewMarkers(cwd, run);
+    if (!marked.ok || marked.value.length > 0) {
+      const files = marked.ok ? marked.value : [];
+      await unstage(cwd, run, files);
+      return marked.ok
+        ? { ok: false, detail: describeUndecidedText(files), undecided: files }
+        : { ok: false, detail: CONFLICT_UNKNOWN };
+    }
+  }
+
   if (await nothingStaged(cwd, run)) return { ok: true, nothingToCommit: true };
 
   const committed = await run(
@@ -274,11 +289,12 @@ export async function commitAll(
 /**
  * 止めたときに、`add -A` で載せた分を索引から下ろす。**「消した」を残すと、ソース管理の画面の記録や次の合流が拾う。**
  *
- * 合流の途中では、下ろすのは消えた分だけにする（全部を下ろすと、作者が合わせ終えたファイルの印まで消える）
+ * 合流の途中では、下ろすのは止めたわけの分（消えた・印が増えた）だけにする（全部を下ろすと、作者が合わせ終えた
+ * ファイルの印まで消える）
  */
-async function unstage(cwd: string, run: GitCommandRunner, deleted: readonly string[]): Promise<void> {
+async function unstage(cwd: string, run: GitCommandRunner, stoppedBy: readonly string[]): Promise<void> {
   const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
-  const targets = merging.code === 1 ? [":/"] : deleted.map((one) => `:(top,literal)${one}`);
+  const targets = merging.code === 1 ? [":/"] : stoppedBy.map((one) => `:(top,literal)${one}`);
   await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
 }
 

@@ -74,6 +74,7 @@ import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { indexLockedText, noReasonText } from "../core/gitFailureReason";
+import { worksTouchedByPaths } from "../core/syncAllPlan";
 import {
   IGNORE_LARGE_FILES_LABEL,
   ignoreLargeFiles,
@@ -1784,7 +1785,9 @@ ${reason}` : ""}`,
       });
       if (committed.undecided) {
         // 「記録できませんでした」だけでは、わけも次に押す所も分からない
-        await this.askToChooseText(work);
+        // 書庫では、残す文の決まっていない話が、押した作品とは別の作品にあることがある
+        const top = (await readRepoRoot(root, run)) ?? root;
+        await this.askToChooseText(worksTouchedByPaths(top, this.registry.list(), committed.undecided).at(-1) ?? work);
         return false;
       }
       // **ボタンを待たない**（2026-10-11、0.103.5）。ここは取り込みの旗

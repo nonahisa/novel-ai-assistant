@@ -1,4 +1,6 @@
 import * as path from "./paths";
+import { isAuthoredFile, isConflictSideFile, parseConflicts } from "./conflictFile";
+import { toLf } from "./eolSpace";
 import { fileReader, isNotFound } from "./fileRead";
 import type { GitCommandRunner } from "./git";
 import { mapLimit } from "./mapLimit";
@@ -151,20 +153,57 @@ async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<S
 }
 
 /**
- * `git diff --name-status -z` を読む。1件が「状態 NUL 道」、**改名・複写だけは「状態 NUL 元 NUL 先」**。
- * 改名は、消えた・増えたのどちらにも入れない
+ * これから記録する分で、**競合の印の組が、前の記録より増えている**ファイル（置き場の根からの道）。
+ *
+ * 合わせる途中で電源が落ちた・ほかの道具で「決まった」ことにした置き場では、印だけが本文に残り、git は
+ * 食い違いと言わない。そのまま記録すると、2台の文が両方入った原稿を送ってしまう（設計書5.5.18 ①）。
+ * **前から記録されている印では止めない**（止めると、その話を直すまで何も送れない）。もう1台から届いた印も同じ。
+ * 新しく足したファイルは比べる相手が無いので見ない。索引へ載せたあと（`add` のあと）に呼ぶ
  */
-export function parseNameStatus(stdout: string): { deleted: string[]; added: string[] } {
+export async function findNewMarkers(cwd: string, run: GitCommandRunner): Promise<Checked<string[]>> {
+  const diff = await run(
+    ["diff", "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<< "],
+    cwd,
+    TIMEOUT_MS
+  );
+  if (diff.code !== 0) return { ok: false, detail: diff.stderr || diff.stdout };
+  const pairs = async (version: string): Promise<number> => {
+    const shown = await run(["show", version], cwd, TIMEOUT_MS);
+    return shown.code === 0 ? parseConflicts(toLf(shown.stdout)).hunks.length : 0;
+  };
+  const found: string[] = [];
+  for (const { from, to } of parseNameStatus(diff.stdout).kept) {
+    if (!isAuthoredFile(to) || isConflictSideFile(to)) continue;
+    const now = await pairs(`:${to}`);
+    if (now === 0 || now <= (await pairs(`HEAD:${from}`)) || now <= (await pairs(`MERGE_HEAD:${from}`))) continue;
+    found.push(to);
+  }
+  return { ok: true, value: found };
+}
+
+/**
+ * `git diff --name-status -z` を読む。1件が「状態 NUL 道」、**改名・複写だけは「状態 NUL 元 NUL 先」**。
+ * 改名は、消えた・増えたのどちらにも入れない（`kept` に、前の道と今の道で入る）
+ */
+export function parseNameStatus(stdout: string): {
+  deleted: string[];
+  added: string[];
+  kept: { from: string; to: string }[];
+} {
   const fields = splitNul(stdout);
   const deleted: string[] = [];
   const added: string[] = [];
+  const kept: { from: string; to: string }[] = [];
   for (let index = 0; index < fields.length; index++) {
     const status = fields[index];
     const name = fields[++index];
     if (name === undefined) break;
-    if (/^[RC]/.test(status)) index++;
-    else if (status === "D") deleted.push(name);
+    if (/^[RC]/.test(status)) {
+      const to = fields[++index];
+      if (to !== undefined) kept.push({ from: name, to });
+    } else if (status === "D") deleted.push(name);
     else if (status === "A") added.push(name);
+    else kept.push({ from: name, to: name });
   }
-  return { deleted, added };
+  return { deleted, added, kept };
 }

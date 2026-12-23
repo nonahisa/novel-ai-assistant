@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import type { GitCommandRunner } from "../core/git";
-import { commitAll, type GitSetupResult } from "../core/gitSetup";
+import { commitAll, type CommitAllOptions, type GitSetupResult } from "../core/gitSetup";
 import { massDeletionPaths, type MassDeletion } from "../core/massDelete";
 import {
   MASS_DELETION_UNKNOWN,
@@ -50,12 +50,13 @@ export async function commitAllAsking(
   cwd: string,
   message: string,
   run: GitCommandRunner,
-  step: MassDeletionStep
+  step: MassDeletionStep,
+  options: Pick<CommitAllOptions, "acceptMarkers"> = {}
 ): Promise<GitSetupResult> {
   await parkStrandedDraft(cwd, run);
   let agreed: string[] = [];
   for (;;) {
-    const result = await commitAll(cwd, message, run, { acceptDeleted: agreed });
+    const result = await commitAll(cwd, message, run, { ...options, acceptDeleted: agreed });
     if (!result.massDeletion) {
       if (result.ok && agreed.length > 0) await remember(cwd, run, agreed);
       return result;

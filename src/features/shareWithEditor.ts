@@ -1743,8 +1743,8 @@ export async function setUpAndPush(
   // （gitの文言は環境の言語で変わるので、ここで正規表現を書かない）
   // 写しから話がまとめて消える形なら、作者が押した道では訊き、採否の自動の送り返しでは止めて知らせる（設計書5.5.22）
   const committed = deps.askDeletion
-    ? await commitAllAsking(destination, message, run, "send")
-    : await commitAll(destination, message, run);
+    ? await commitAllAsking(destination, message, run, "send", { acceptMarkers: true })
+    : await commitAll(destination, message, run, { acceptMarkers: true });
   if (!committed.ok) {
     return {
       ok: false,

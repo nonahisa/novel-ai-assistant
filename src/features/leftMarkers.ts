@@ -1,5 +1,5 @@
 import type { WorkEntry } from "../models/types";
-import { isConflictSideFile, listFileNames, parseConflicts } from "../core/conflictFile";
+import { isAuthoredFile, isConflictSideFile, listFileNames, parseConflicts } from "../core/conflictFile";
 import { type GitCommandRunner } from "../core/git";
 import { logFailure } from "../core/logger";
 import * as paths from "../core/paths";
@@ -50,15 +50,6 @@ export async function findLeftMarkers(
     else marked.push({ work, files: [file] });
   }
   return marked;
-}
-
-/**
- * 作者が困るファイルか：話・設定資料と、作品の設定（`.aiwriter/config.json`。印が残ると作品そのものが
- * 開けない）。ほかの `.aiwriter` の下は、作り直せるか、読むときに印の行を落とす
- */
-function isAuthoredFile(file: string): boolean {
-  if (/(^|\/)\.aiwriter\/config\.json$/.test(file)) return true;
-  return /\.(txt|md|json)$/i.test(file) && !/(^|\/)(\.|_schema\/)/.test(file);
 }
 
 async function hasBothTexts(filePath: string): Promise<boolean> {
