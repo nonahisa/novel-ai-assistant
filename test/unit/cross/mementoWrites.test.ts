@@ -194,6 +194,8 @@ const KEYS: KeyRow[] = [
   { key: "novelai.proofreadingSuite.selection", literalIn: "core/proofreadingSuite.ts", writtenIn: "features/proofreadingSuite.ts", write: /\.update\(\s*PROOFREADING_SUITE_SELECTION_KEY\b/g, guarded: true },
   // 原稿エディターの「校正一括実行（この話）」の前回の選択（作者の答え 2026-11-27。作品全体の控えと分ける）
   { key: "novelai.proofreadingSuite.episodeSelection", literalIn: "core/proofreadingSuite.ts", writtenIn: "features/proofreadingSuite.ts", write: /\.update\(\s*PROOFREADING_EPISODE_SELECTION_KEY\b/g, guarded: true },
+  // 投稿でヘルパー用にコピーすると覚えたサイト（設計書6.68.3。機械ごと）
+  { key: "novelai.postingHelperSites.v1", literalIn: "features/postingHelperPreference.ts", writtenIn: "features/postingHelperPreference.ts", write: /\.update\(HELPER_SITES_KEY\b/g, guarded: true },
   { key: "novelai.imeDictionary.excluded.", literalIn: "core/imeDictionary.ts", writtenIn: "features/exportImeDictionary.ts", write: /\.update\(imeExcludedKey\(work\.id\)/g, guarded: true },
   { key: "novelai.imeDictionary.frequentExcluded.", literalIn: "core/imeDictionary.ts", writtenIn: "features/chooseImeFrequentWords.ts", write: /\.update\(\s*imeFrequentExcludedKey\(work\.id\)/g, guarded: true },
   // note の扉絵の形と連載名（作者の答え 2026-12-23「作品ごとに覚える」）

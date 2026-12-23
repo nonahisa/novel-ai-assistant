@@ -1,6 +1,7 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { postNewEpisode } from "../../../src/features/postingKit";
+import { usePostingHelperMemory } from "../../../src/features/postingHelperPreference";
 import { parsePostingEnvelope } from "../../../src/core/postingEnvelope";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
@@ -130,6 +131,8 @@ function byAnswer(items: PickItem[], answer: string): PickItem | undefined {
 
 describe("貼り込み係へ渡す形でコピー", () => {
   beforeEach(() => {
+    // 覚えは件をまたがない（設計書6.68.3）
+    usePostingHelperMemory();
     disk.clear();
     informed.length = 0;
     env.clipboard.text = "";
@@ -294,6 +297,8 @@ describe("封筒の章の題", () => {
   }
 
   beforeEach(() => {
+    // 覚えは件をまたがない（設計書6.68.3）
+    usePostingHelperMemory();
     disk.clear();
     env.clipboard.text = "";
     workspace.textDocuments = [];
@@ -374,6 +379,8 @@ describe("note の封筒", () => {
   const warned: string[] = [];
 
   beforeEach(() => {
+    // 覚えは件をまたがない（設計書6.68.3）
+    usePostingHelperMemory();
     disk.clear();
     warned.length = 0;
     env.clipboard.text = "";
