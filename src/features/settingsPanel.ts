@@ -1613,6 +1613,13 @@ export class SettingsPanel {
    * ので、先に写すよう書く。元の名前の資料がもう無ければ、それを選ぶようには言わない
    */
   private describeReplaced(kind: SettingsKind, id: string, openedName: string, nowName: string): string {
+    if (this.isDuplicated(kind, id)) {
+      // 元の資料もまだ在る。選び直しても、番号を直すまではどちらも保存できない
+      return (
+        `「${openedName}」と「${nowName}」が同じ番号になっているので、何も変えていません。書いた字は残しています。` +
+        "一覧の上の［番号の重なりの修正］で直してください。"
+      );
+    }
     const remains = this.recordsOf(kind).some((item) => item.id !== id && item.name === openedName);
     return (
       `開いていた「${openedName}」は、いまは「${nowName}」になっています。何も変えていません。` +

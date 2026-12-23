@@ -60,6 +60,40 @@ describe("直した結果だけが届いたとき、別の資料に書く数", (
   });
 });
 
+/** 短い字だけの薄い資料。甲にもたまたま同じ字があると、中身では同じ資料に見えやすい */
+const THIN: Partial<Character> = { gender: "男" };
+const THIN_MORE: Partial<Character> = { gender: "男", summary: "王都の書記官。帳簿の数字を一度で覚える。" };
+
+describe("中身が薄くて似て見えるときも、別の資料に書かない", () => {
+  test("乙の短い字が甲にもあっても、新しい番号に乙らしい資料があれば通さない", () => {
+    expect(replaced(THIN, [make(13, "甲", THIN_MORE), make(14, "丁", THIN)])).toBe(true);
+    expect(replaced(THIN, [make(13, "甲", THIN_MORE), make(14, "乙", THIN)])).toBe(true);
+    expect(replaced(THIN, [make(13, "甲", THIN), make(14, "丁", THIN)])).toBe(true);
+  });
+  test("字のあった資料が、名前の違う字の無い資料になるのは改名ではない", () => {
+    for (const before of [SHORT, LONG]) {
+      expect(replaced(before, [make(13, "甲")])).toBe(true);
+      expect(replaced(before, [make(13, "甲"), make(14, "丁", OTHER_LONG)])).toBe(true);
+    }
+  });
+  test("改名で中身がそのままなら、新しい資料に同じ短い字があっても通す", () => {
+    expect(replaced(THIN, [make(13, "丙", THIN), make(14, "丁", THIN_MORE)])).toBe(false);
+  });
+});
+
+describe("別の資料に書くことが残る形（改名と見分ける手がかりが無い）", () => {
+  test("番号の使い回しで、乙の短い字が甲にも全部ある", () => {
+    expect(replaced(THIN, [make(13, "甲", THIN_MORE)])).toBe(false);
+  });
+  test("どちらも名前だけで、甲だけが残った", () => {
+    expect(replaced(NONE, [make(13, "甲")])).toBe(false);
+    expect(replaced(NONE, [make(13, "甲")], { seen: true })).toBe(false);
+  });
+  test("重なりを見ておらず、どちらも名前だけで、移った乙も改名された", () => {
+    expect(replaced(NONE, [make(13, "甲"), make(14, "丁")])).toBe(false);
+  });
+});
+
 describe("ほかの機械での改名を、誤って断る数", () => {
   const sets: Array<[Partial<Character>, Partial<Character>]> = [
     [NONE, NONE],

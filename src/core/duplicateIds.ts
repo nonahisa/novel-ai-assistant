@@ -591,9 +591,6 @@ export interface OpenedRecord {
   readonly sawDuplicate: boolean;
 }
 
-/** 書いてある字が短くて「重なっている」と言えないときに、これより似ていなければ別の資料と見る */
-const UNRELATED_RATIO = 0.25;
-
 /**
  * 開いたままの1件の番号が、**別の資料のものに替わったか**（設計書5.5.5.1）。
  * 設定資料パネルが、開いたままの欄を別の資料へ書かないために使う。
@@ -633,13 +630,21 @@ export function ownerReplaced(
   ) {
     return true;
   }
+  // 「男」「村人」のような短い字は別の資料にもある。増えた番号にも同じだけ似たものがあれば、
+  // 中身がそっくりそのまま残っているほうだけを信じる
+  if (
+    beforeHasText &&
+    added.some((record) => alike(before, record) && !(unchanged(before, now) && !unchanged(before, record)))
+  ) {
+    return true;
+  }
   if (surelySame || hasAlias(now, openedName)) return false;
-  if (beforeHasText && added.some((record) => alike(before, record))) return true;
   // 開いたときに在ったもっと大きい番号がまだ在れば、この番号は使い回されていない
   const reusable = !others.some(
     (record) => opened.names.has(record.id) && numberOfId(record.id) > numberOfId(id)
   );
-  return (reusable || added.length > 0) && hasText(now) && !related(before, now);
+  // 字のあった資料が字の無い資料になるのも改名ではない。どちらも名前だけなら手がかりが無い
+  return (reusable || added.length > 0) && (beforeHasText || hasText(now)) && !related(before, now);
 }
 
 function numberOfId(id: string): number {
@@ -689,11 +694,16 @@ function hasText(record: NamedRecord): boolean {
   return textsIn(contentOf(record)).length > 0;
 }
 
+/** 名前と読みのほかは何も替わっていないか */
+function unchanged(before: NamedRecord, now: NamedRecord): boolean {
+  return JSON.stringify(contentOf(before, now.name)) === JSON.stringify(contentOf(now));
+}
+
 /** 同じ資料と言えるほど似ているか：中身が同じ・前の字が全部残っている・字の並びが半分以上重なる */
 function alike(before: NamedRecord, now: NamedRecord): boolean {
+  if (unchanged(before, now)) return true;
   const left = contentOf(before, now.name);
   const right = contentOf(now);
-  if (JSON.stringify(left) === JSON.stringify(right)) return true;
   const kept = new Map(right);
   const texts = left.flatMap(([key, value]) => textsIn(value).map((text) => ({ key, text })));
   return (
@@ -703,11 +713,11 @@ function alike(before: NamedRecord, now: NamedRecord): boolean {
   );
 }
 
-/** 同じとまでは言えなくても、書いてある字にいくらか重なりがあるか */
+/** 字が短くて同じとまでは言えなくても、並びの半分以上が重なるか */
 function related(before: NamedRecord, now: NamedRecord): boolean {
   const left = writtenPairs(contentOf(before, now.name).map(([, value]) => value));
   const right = writtenPairs(contentOf(now).map(([, value]) => value));
-  return sharedRatio(left, right) >= UNRELATED_RATIO;
+  return sharedRatio(left, right) >= SAME_TEXT_RATIO;
 }
 
 /** 付けるはずの番号が、もうどこかで使われているか（読めない形のファイルの名前も見る） */

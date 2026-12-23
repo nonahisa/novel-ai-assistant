@@ -276,6 +276,20 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
     );
   });
 
+  test("番号が重なっている間は、選び直しでなく［番号の重なりの修正］へ案内する", async () => {
+    const panel = await opened();
+    // 届いたほうが先に読まれる並びにする
+    disk.delete(at(`${id}_乙`));
+    put(`${id}_甲`, make(id, "甲"));
+    put(`${id}_乙`, make(id, "乙"));
+    await panel.reload();
+    const kept = new Map(disk);
+    await panel.send(save("乙"));
+    expect(disk).toEqual(kept);
+    expect(panel.posted.at(-1)?.type).toBe("refused");
+    expect(panel.posted.at(-1)?.message).toContain("［番号の重なりの修正］");
+  });
+
   test("提案を作ったときの資料と番号の持ち主が違えば、反映しない", async () => {
     const panel = await opened();
     disk.delete(at(`${id}_乙`));
