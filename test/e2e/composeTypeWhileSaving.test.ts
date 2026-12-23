@@ -51,8 +51,11 @@ test("保存を押した直後に「〜」と字を打つのを20回くり返し
         },
         "打った字が全部、画面に残っている",
         10_000
-      ).catch((error: unknown) => {
-        throw new Error(`${String(error)}（画面：${JSON.stringify(shown)}）`);
+      ).catch(async (error: unknown) => {
+        // 作品は片づけで消えるので、落ちた時のファイルの中身もここで残す
+        const raw = await readFile(path.join(session.manuscriptFolder, EPISODE)).catch(() => undefined);
+        const onDisk = raw ? iconv.decode(raw, "shift_jis") : "読めません";
+        throw new Error(`${String(error)}（画面：${JSON.stringify(shown)}・ファイル：${JSON.stringify(onDisk)}）`);
       });
 
       await page.keyboard.press("ControlOrMeta+KeyS");

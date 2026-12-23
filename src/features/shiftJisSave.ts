@@ -174,7 +174,10 @@ export interface LateSaveRepairDeps {
   whenChanged(document: vscode.TextDocument, version: number, ms: number): Promise<boolean>;
   /** 書き換えを文書へ当てる。当たれば true */
   applyEdits(document: vscode.TextDocument, edits: readonly vscode.TextEdit[]): Promise<boolean>;
-  /** 文書を保存する（`TextDocument.save()`）。保存できれば true */
+  /**
+   * 文書を保存する（`TextDocument.save()`）。**false は「保存できなかった」とは限らない**：VS Code は
+   * 書けたかでなく「いま未保存でないか」を返す（本体のコード）。書けたかは `saveAndConfirm` が見る
+   */
   save(document: vscode.TextDocument): Promise<boolean>;
   /** 直せなかったことを真ん中の窓で知らせる */
   warn(message: string, detail: string): void;
@@ -186,6 +189,8 @@ export interface LateSaveRepairDeps {
   isShiftJis(document: vscode.TextDocument): Promise<boolean>;
   /** いまの時刻（ミリ秒）。単体テストで差し替える */
   now?(): number;
+  /** `save()` が false のとき、書き終わりの知らせを待つ長さ（ミリ秒）。単体テストで縮める */
+  savedWaitMs?: number;
 }
 
 /** 遅れて届く書き換えを待つ長さ。拡張機能の側の持ち時間（1.5秒）が過ぎれば、届くか捨てられるかが決まる */
@@ -193,6 +198,10 @@ const LATE_EDIT_WAIT_MS = 3_000;
 /** 同じ文書で続けて保存し直すのは、この間に2回まで（3回目は直さずに知らせる。保存し直しを繰り返さない） */
 const REPAIR_WINDOW_MS = 30_000;
 const REPAIR_LIMIT = 2;
+/** 置き換えを当てる瞬間に作者が打つと断られる。今の本文で作り直して当てる回数の上限 */
+const REPAIR_APPLY_TRIES = 5;
+/** `save()` が false のとき、ほかの保存の書き終わりを待つ長さ */
+const SAVED_WAIT_MS = 3_000;
 
 /**
  * 保存の直前の置き換えが、**その保存に間に合わなかった**ときに、正しい字で保存し直す（1.0.5）。
@@ -219,6 +228,45 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
   const pending = new Map<string, { version: number; edits: Promise<readonly vscode.TextEdit[]> }>();
   const repairs = new Map<string, number[]>();
   const now = (): number => (deps.now ? deps.now() : Date.now());
+  /** 文書ごとの、書き終わりを待っている人（`saveAndConfirm`） */
+  const savedListeners = new Map<string, Set<() => void>>();
+
+  /**
+   * 保存して、**ファイルに書けたか**を返す。
+   *
+   * `save()` は、書き込みが済んでいても、保存の間に作者が次の字を打っていれば false を返す。それを
+   * 失敗と読んで真ん中の窓を出すと、窓がキーを取り、打った字が原稿へ入らない（2026-12-23、Mac の
+   * E2E）。書き終わりの知らせ（`didSave`）は `save()` の答えより先に届くので、来ていれば書けている。
+   * 書いた中身に「?」が混じったかは、その知らせの `didSave` が自分で見る。
+   *
+   * 知らせも来ていないのは、ほかの保存の参加者を処理中で断られたか、本当に書けないとき。前者は
+   * その保存の書き終わりを待てば済む。来なければもう1回だけ保存する
+   */
+  const saveAndConfirm = async (document: vscode.TextDocument): Promise<boolean> => {
+    const key = document.uri.toString();
+    let written = false;
+    let wake: (() => void) | undefined;
+    const listener = (): void => {
+      written = true;
+      wake?.();
+    };
+    const listeners = savedListeners.get(key) ?? new Set<() => void>();
+    savedListeners.set(key, listeners.add(listener));
+    try {
+      if ((await deps.save(document)) || written) return true;
+      await new Promise<void>((resolve) => {
+        const timer = setTimeout(resolve, deps.savedWaitMs ?? SAVED_WAIT_MS);
+        wake = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+      });
+      return written || (await deps.save(document)) || written;
+    } finally {
+      listeners.delete(listener);
+      if (listeners.size === 0) savedListeners.delete(key);
+    }
+  };
 
   const warnBroken = (document: vscode.TextDocument, workFolder: string | undefined, reason: string): void => {
     const name = path.basename(path.fromUri(document.uri));
@@ -238,6 +286,7 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
     },
     async didSave(document) {
       const key = document.uri.toString();
+      for (const listener of [...(savedListeners.get(key) ?? [])]) listener();
       const entry = pending.get(key);
       pending.delete(key);
       // 保存の済んだ瞬間の様子を、待つ前に控える（待つあいだに遅れた書き換えが当たる）
@@ -262,7 +311,7 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
             作者が打ったか。見分けられないので保存し直すだけにし、回数にも数えず窓も出さない
             （自動保存では打つたびに起きうる。偽の窓を出さない）
           */
-          if (dirtyAtSave && !document.isClosed && !(await deps.save(document))) {
+          if (dirtyAtSave && !document.isClosed && !(await saveAndConfirm(document))) {
             deps.log(deps.workFolderOf(filePath), `保存の直後に未保存だった原稿を保存し直せませんでした（${path.basename(filePath)}）`);
           }
           return;
@@ -280,34 +329,42 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
       const workFolder = deps.workFolderOf(filePath);
       const name = path.basename(filePath);
       const baseVersion = entry?.version ?? versionAtSave;
-      const recent = (repairs.get(key) ?? []).filter((at) => now() - at < REPAIR_WINDOW_MS);
-      if (recent.length >= REPAIR_LIMIT) {
-        repairs.set(key, recent);
-        warnBroken(document, workFolder, "保存し直しても置き換えが間に合いませんでした");
-        return;
+      /*
+        受け口が答える前に**作者が続きを打つ**と、VS Code は書き換えを捨てて保存する（版が進み、書けない字が
+        残る）。続けて打って保存すれば何度でも起き、機械の遅さでも保存し直しのくり返しでもないので、
+        回数に数えない。数えると、打っている最中に窓が出てキーを取る（2026-12-23、Mac で4回中4回）
+      */
+      const typedWhileSaving = entry !== undefined && versionAtSave !== entry.version;
+      if (!typedWhileSaving) {
+        const recent = (repairs.get(key) ?? []).filter((at) => now() - at < REPAIR_WINDOW_MS);
+        if (recent.length >= REPAIR_LIMIT) {
+          repairs.set(key, recent);
+          warnBroken(document, workFolder, "保存し直しても置き換えが間に合いませんでした");
+          return;
+        }
+        repairs.set(key, [...recent, now()]);
       }
-      repairs.set(key, [...recent, now()]);
 
       if (entry && document.version === baseVersion) await deps.whenChanged(document, baseVersion, LATE_EDIT_WAIT_MS);
       if (document.isClosed) {
         warnBroken(document, workFolder, "保存し直す前に原稿が閉じられました");
         return;
       }
-      const text = document.getText();
-      if (!roundTripsInShiftJis(text)) {
-        const plan = planShiftJisSave(text);
+      for (let tries = 1; !roundTripsInShiftJis(document.getText()); tries += 1) {
+        const plan = planShiftJisSave(document.getText());
         const edits = plan.spans.map((span) =>
           vscode.TextEdit.replace(
             new vscode.Range(document.positionAt(span.index), document.positionAt(span.index + span.length)),
             span.to
           )
         );
-        if (!(await deps.applyEdits(document, edits))) {
+        if (await deps.applyEdits(document, edits)) break;
+        if (tries >= REPAIR_APPLY_TRIES || document.isClosed) {
           warnBroken(document, workFolder, "置き換えを原稿に当てられませんでした");
           return;
         }
       }
-      if (!(await deps.save(document))) {
+      if (!(await saveAndConfirm(document))) {
         warnBroken(document, workFolder, "保存し直せませんでした");
         return;
       }

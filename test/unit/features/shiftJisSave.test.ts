@@ -478,12 +478,139 @@ describe("置き換えが保存に間に合わなかった保存を、正しい�
 
   it("保存し直せなかったら、窓で知らせる", async () => {
     const { document, state } = liveDocument("あ〜");
-    const h = repairHarness({ save: async () => false });
+    const h = repairHarness({ save: async () => false, savedWaitMs: 5 });
     const repair = createLateSaveRepair(h.deps);
     fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
     state.isDirty = false;
     await repair.didSave(document);
     expect(h.warnings.join("\n")).toContain("「?」で書かれました");
+  });
+
+  /*
+    VS Code の `save()` は「いま未保存でないか」を返すので、書き込みが済んでいても、保存の間に次の字が
+    打たれていれば false になる。それを失敗と読んで真ん中の窓を出し、窓がキーを取って、打った字が
+    原稿へ入らなかった（2026-12-23、Mac の E2E composeTypeWhileSaving）
+  */
+  it("保存し直す間に次の字が打たれて save() が false でも、書き終わりの知らせが来ていれば窓を出さない", async () => {
+    const { document, state } = liveDocument("あ〜");
+    const inner: Promise<void>[] = [];
+    const h = repairHarness({
+      savedWaitMs: 5,
+      save: async () => {
+        h.calls.push("保存");
+        // 書き終わりの知らせは save() の答えより先に届く。そのとき、もう次の字が入っている
+        state.text = "あ～い";
+        state.version += 1;
+        state.isDirty = true;
+        inner.push(repair.didSave(document));
+        return false;
+      },
+    });
+    const repair = createLateSaveRepair(h.deps);
+    fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
+    state.isDirty = false;
+    await repair.didSave(document);
+    await Promise.all(inner);
+    expect(h.calls).toEqual(["待つ", "当てる ～", "保存"]);
+    expect(h.warnings).toEqual([]);
+    expect(h.logs.join("\n")).toContain("保存し直しました");
+  });
+
+  it("ほかの保存の途中で save() が断られても、その保存の書き終わりが来れば窓を出さない", async () => {
+    const { document, state } = liveDocument("あ〜");
+    const h = repairHarness({
+      savedWaitMs: 1_000,
+      save: async () => {
+        h.calls.push("保存");
+        state.text = "あ～";
+        setTimeout(() => void repair.didSave(document), 5);
+        return false;
+      },
+    });
+    const repair = createLateSaveRepair(h.deps);
+    fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
+    state.isDirty = false;
+    await repair.didSave(document);
+    expect(h.calls.filter((call) => call === "保存")).toHaveLength(1);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it("書き終わりの知らせが来なければ、もう1回だけ保存し、それもだめなら窓で知らせる", async () => {
+    for (const second of [true, false]) {
+      const { document, state } = liveDocument("あ〜");
+      const answers = [false, second];
+      const h = repairHarness({
+        savedWaitMs: 5,
+        save: async () => {
+          h.calls.push("保存");
+          return answers.shift() ?? false;
+        },
+      });
+      const repair = createLateSaveRepair(h.deps);
+      fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
+      state.isDirty = false;
+      await repair.didSave(document);
+      expect(h.calls.filter((call) => call === "保存")).toHaveLength(2);
+      expect(h.warnings).toHaveLength(second ? 0 : 1);
+    }
+  });
+
+  it("保存と同時に打って書き換えが捨てられた保存は、続けて何回起きても直し、窓を出さない", async () => {
+    const { document, state } = liveDocument("あ");
+    const h = repairHarness({
+      now: () => 0,
+      applyEdits: async (_document, edits) => {
+        h.calls.push(`当てる ${edits.map((edit) => edit.newText).join("")}`);
+        state.text = state.text.replace(/〜/g, "～");
+        state.version += 1;
+        return true;
+      },
+    });
+    const repair = createLateSaveRepair(h.deps);
+    const sjis = harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) });
+    for (let round = 0; round < 5; round += 1) {
+      state.text += "〜";
+      state.version += 1;
+      fireRaw(document, sjis.deps);
+      // 受け口が答える前に続きを打った。VS Code は書き換えを捨てて、この本文で保存する
+      state.text += "い";
+      state.version += 1;
+      await repair.didSave(document);
+    }
+    expect(state.text).toBe("あ～い～い～い～い～い");
+    expect(h.calls.filter((call) => call === "保存")).toHaveLength(5);
+    expect(h.warnings).toEqual([]);
+  });
+
+  it("置き換えを当てる瞬間に打たれて断られたら、今の本文で作り直して当てる。断られ続けたら窓で知らせる", async () => {
+    for (const refusals of [2, Infinity]) {
+      const { document, state } = liveDocument("あ〜");
+      let refused = 0;
+      const h = repairHarness({
+        applyEdits: async (_document, edits) => {
+          h.calls.push(`${edits.length}か所`);
+          if (refused < refusals) {
+            refused += 1;
+            state.text += "〜";
+            state.version += 1;
+            return false;
+          }
+          state.text = state.text.replace(/〜/g, "～");
+          return true;
+        },
+      });
+      const repair = createLateSaveRepair(h.deps);
+      fireRaw(document, harness({ onPlanned: (doc, version, edits) => repair.willSave(doc, version, edits) }).deps);
+      state.isDirty = false;
+      await repair.didSave(document);
+      if (refusals === 2) {
+        expect(h.calls).toEqual(["待つ", "1か所", "2か所", "3か所", "保存"]);
+        expect(h.warnings).toEqual([]);
+      } else {
+        expect(h.warnings).toHaveLength(1);
+        expect(h.calls).not.toContain("保存");
+      }
+    }
   });
 
   it("受け口が呼ばれなかった保存でも、保存した本文に書けない字が残っていれば、置き換えて保存し直す", async () => {
