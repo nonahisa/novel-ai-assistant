@@ -1,0 +1,204 @@
+// `./paths` ではなく `./pathText`（vscode を持ち込まない。noteTitle.ts と同じ理由）
+import * as path from "./pathText";
+import { collectedEpisodeStarts } from "./collectedFile";
+import { formatChapterLabel, stripChapterLabel } from "./episodeLabel";
+import { parseEpisodeFileName } from "./episodeParser";
+import { checkSubtitleRetitle, retitledFileName } from "./episodeRenameName";
+import type { MemoMarkers } from "./memoMarkers";
+import { episodeBodyFirstLine } from "./metadataParser";
+import { toNoteMarkdown } from "./noteMarkdown";
+
+/**
+ * 原稿（note）の記事の題（頭の `# 題`）を、ファイル名へ反映する決まりと順番
+ * （作者の頼みと答え 2026-12-20「保存のとき訊いて変える」。設計書6.69「記事の題をファイル名へ」）。
+ *
+ * 名前の組み立ては作品一覧の［ファイル名にサブタイトル付与］と同じ `checkSubtitleRetitle` を通す
+ * （写しを作らない）。画面・保存・改名そのものは features/noteTitleRename.ts が持ち、ここは
+ * VS Code に依存しない（割り込みの間合いを単体で総当たりするため）。
+ */
+
+export type NoteTitleMode = "ask" | "auto" | "off";
+
+/** 設定の値を読む（知らない値は既定の「訊く」。黙って変える側へは倒さない） */
+export function noteTitleModeOf(raw: unknown): NoteTitleMode {
+  return raw === "auto" || raw === "off" ? raw : "ask";
+}
+
+/**
+ * ファイル名へ反映する題。反映しない原稿なら undefined。
+ *
+ * - 頭書き（【タイトル】など）のある原稿：題の在り処が別にある
+ * - 合本：どの話の題でファイル名を決めるかが無い
+ * - 頭が `# 題` でない・題が空
+ *
+ * 題の読み方は、note へ貼るときの題と同じ `toNoteMarkdown`（記法は落ちる）。
+ */
+export function noteHeadTitle(text: string, memoMarkers?: MemoMarkers): string | undefined {
+  const body = text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  if (collectedEpisodeStarts(body).length > 0) return undefined;
+  if (episodeBodyFirstLine(body) > 0) return undefined;
+  return toNoteMarkdown(body, { memoMarkers }).title?.trim() || undefined;
+}
+
+/** 題から組み立てた、新しいファイル名（変えなくてよければ none） */
+export type NoteTitlePlan =
+  | { kind: "none" }
+  | { kind: "rename"; title: string; fileName: string }
+  | { kind: "refused"; title: string; reason: string };
+
+/** Windows の道の長さの上限（終わりの印を除いた字数）。越える名前は、保存や同期で開けなくなる */
+const WINDOWS_PATH_MAX = 259;
+/** 1つの名前の上限。Windows は字数、ほかの OS は UTF-8 のバイト数で数える */
+const NAME_MAX = 255;
+
+function isWindowsPath(filePath: string): boolean {
+  return /^[A-Za-z]:[\\/]/.test(filePath) || filePath.startsWith("\\\\");
+}
+
+function utf8Length(text: string): number {
+  let bytes = 0;
+  for (const ch of text) {
+    const code = ch.codePointAt(0) ?? 0;
+    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
+  }
+  return bytes;
+}
+
+/** ファイル名に収まる長さか。**題は切らない**（切った題を作者の題として残さない） */
+export function fitsFileNameLength(filePath: string, fileName: string): boolean {
+  if (!isWindowsPath(filePath)) return utf8Length(fileName) <= NAME_MAX;
+  const folder = filePath.slice(0, filePath.length - path.basename(filePath).length);
+  return fileName.length <= NAME_MAX && folder.length + fileName.length <= WINDOWS_PATH_MAX;
+}
+
+export function planNoteTitleRename(input: {
+  filePath: string;
+  text: string;
+  memoMarkers?: MemoMarkers;
+}): NoteTitlePlan {
+  const head = noteHeadTitle(input.text, input.memoMarkers);
+  if (!head) return { kind: "none" };
+  const fileName = path.basename(input.filePath);
+  // 題に「第3話」や日付から書いてあるときは落とす（足すと話数が二重になる。renameWithSubtitle と同じ）
+  const title = stripChapterLabel(head, formatChapterLabel(parseEpisodeFileName(fileName)));
+  if (!title) return { kind: "none" };
+  if (!retitledFileName(fileName, title)) return { kind: "none" };
+  const check = checkSubtitleRetitle(fileName, title);
+  if (!check.ok) return { kind: "refused", title: head, reason: check.reason };
+  if (!fitsFileNameLength(input.filePath, check.fileName)) {
+    return {
+      kind: "refused",
+      title: head,
+      reason: "題が長く、ファイル名の長さの上限を超えます。題を短くすると変えられます。",
+    };
+  }
+  return { kind: "rename", title: head, fileName: check.fileName };
+}
+
+/* ── ［今の名前のまま］の控え ─────────────────────── */
+
+/** 断った題の控え（ファイルの場所の鍵 → 断ったときの題）。古いものから落とす */
+export type NoteTitleKept = Array<{ file: string; title: string }>;
+
+export const NOTE_TITLE_KEPT_KEY = "novelai.noteTitleKept";
+const KEPT_MAX = 200;
+
+export function parseNoteTitleKept(raw: unknown): NoteTitleKept {
+  if (!Array.isArray(raw)) return [];
+  return raw.filter(
+    (one): one is { file: string; title: string } =>
+      typeof one === "object" &&
+      one !== null &&
+      typeof (one as { file?: unknown }).file === "string" &&
+      typeof (one as { title?: unknown }).title === "string"
+  );
+}
+
+export function keepNoteTitle(kept: NoteTitleKept, file: string, title: string): NoteTitleKept {
+  return [...kept.filter((one) => one.file !== file), { file, title }].slice(-KEPT_MAX);
+}
+
+/** 同じファイル・同じ題で断っているか（題を変えたら、また訊く） */
+export function isNoteTitleKept(kept: NoteTitleKept, file: string, title: string): boolean {
+  return kept.some((one) => one.file === file && one.title === title);
+}
+
+/* ── 名前を変える順番 ─────────────────────────── */
+
+/** 名前を変える手順で、呼び出し側（画面と VS Code の文書）に頼むこと */
+export interface NoteTitleSwapSteps {
+  /** 画面に、打つのを止めて手元の字を全部送ってもらう。変換中などで止められなければ false */
+  hold(): Promise<boolean>;
+  /** 画面から届いた字を、文書へ当て終わるまで待つ（`settleManuscriptsOf`） */
+  settle(): Promise<boolean>;
+  isDirty(): boolean;
+  save(): Promise<boolean>;
+  /**
+   * これから届く字を、古い名前の文書へ当てずに待たせる。もう届いている字が残っていたら false
+   */
+  block(): Promise<boolean>;
+  /** いまの文書の本文 */
+  text(): Promise<string>;
+  plan(text: string): NoteTitlePlan;
+  /** その名前のファイルがもうあるか */
+  exists(fileName: string): Promise<boolean>;
+  /** 名前を変える（`applyEpisodeRename`）。**呼ばれたその場で、待ちを挟まずに改名を始めること** */
+  rename(fileName: string): Promise<boolean>;
+  /** 終わり。変えられなかったときは、画面と待たせた字を元へ戻す */
+  finish(renamed: boolean): void;
+}
+
+export type NoteTitleSwapResult =
+  | { kind: "renamed"; fileName: string }
+  | { kind: "none" }
+  | { kind: "refused"; title: string; reason: string }
+  /** 手が動いている（変換中・待つ間に字が入った）。少し待てば変えられる */
+  | { kind: "busy" }
+  /** 保存できない・字が当たり終わらない・改名に失敗。理由は頼んだ先がもう出している */
+  | { kind: "failed" };
+
+/** 同じ名前のファイルがあるときの理由 */
+export function sameNameReason(fileName: string): string {
+  return `同じ名前のファイル「${fileName}」があります。`;
+}
+
+/**
+ * 題を読み直して、名前を変える。
+ *
+ * **同じ話を2つのファイルに割らない**のが、この順番の理由（設計書5.5.19）。打った字が古い名前の
+ * 文書に未保存で残ると、あとで保存したときに古い名前のファイルが戻ってくる。そこで、画面を止める →
+ * 届いた字を当て終える → 保存する → これから届く字を待たせる → 題を読む → 変える、の順にし、
+ * 最後の確かめから改名までは待ちを挟まない。
+ *
+ * @param onlyTitle この題のままのときだけ変える（自動のとき。保存のあとに打ちかけた題で変えない）
+ */
+export async function runNoteTitleSwap(
+  steps: NoteTitleSwapSteps,
+  onlyTitle?: string
+): Promise<NoteTitleSwapResult> {
+  let renamed = false;
+  try {
+    if (!(await steps.hold())) return { kind: "busy" };
+    if (!(await steps.settle())) return { kind: "failed" };
+    if (steps.isDirty() && !(await steps.save())) {
+      // 保存を待つ間に続きが入ると、保存できていても false が返る。未保存が残るなら出直す
+      return { kind: steps.isDirty() ? "busy" : "failed" };
+    }
+    if (!(await steps.block())) return { kind: "busy" };
+    const text = await steps.text();
+    if (steps.isDirty()) return { kind: "busy" };
+    const plan = steps.plan(text);
+    if (plan.kind !== "rename") return plan;
+    if (onlyTitle !== undefined && plan.title !== onlyTitle) return { kind: "none" };
+    if (await steps.exists(plan.fileName)) {
+      return { kind: "refused", title: plan.title, reason: sameNameReason(plan.fileName) };
+    }
+    // 上の待ちの間に、ほかの道（ほかの拡張機能など）で本文が変わっていないか
+    if ((await steps.text()) !== text) return { kind: "busy" };
+    if (steps.isDirty()) return { kind: "busy" };
+    renamed = await steps.rename(plan.fileName);
+    return renamed ? { kind: "renamed", fileName: plan.fileName } : { kind: "failed" };
+  } finally {
+    steps.finish(renamed);
+  }
+}
