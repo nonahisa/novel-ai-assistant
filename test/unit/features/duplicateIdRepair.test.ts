@@ -23,6 +23,7 @@ const work: WorkEntry = {
   registeredAt: "2026-12-23T00:00:00.000Z",
 };
 
+const deviceId = async (): Promise<string> => "desktop-aaaa";
 const disk = new Map<string, Uint8Array>();
 const at = (...parts: string[]): string => Uri.file(nodePath.join(work.folderPath, ...parts)).fsPath;
 const put = (file: string, value: unknown): void => {
@@ -80,7 +81,7 @@ beforeEach(() => {
 describe("番号の重なりの修正", () => {
   test("指す記録が無ければ、先に作ったほうだけを訊いて直す", async () => {
     const afterRepair = vi.fn(async () => undefined);
-    setDuplicateIdRepairHost({ pendingRenameCharacterId: () => undefined, afterRepair });
+    setDuplicateIdRepairHost({ pendingRenameCharacterId: () => undefined, deviceId, afterRepair });
     answers("別の人物", "甲");
     await repairDuplicateIds(work);
     expect(titles).toEqual(["この2件は、同じ人物ですか", "先に作った人物はどれですか"]);
@@ -180,7 +181,7 @@ describe("番号の重なりの修正", () => {
 
     test("全部のファイルが1バイトも変わらず、名前と更新の時刻を見せて、並べて開ける", async () => {
       const afterRepair = vi.fn(async () => undefined);
-      setDuplicateIdRepairHost({ pendingRenameCharacterId: () => undefined, afterRepair });
+      setDuplicateIdRepairHost({ pendingRenameCharacterId: () => undefined, deviceId, afterRepair });
       const when = new Date(2026, 11, 23, 18, 10);
       put(character("甲"), { ...emptyCharacter("char_013", "甲"), updatedAt: when.toISOString() });
       // 更新の時刻の欄が空なら、ファイルの時刻を見る
@@ -280,6 +281,7 @@ describe("番号の重なりの修正", () => {
   test("名前の変更の途中の人物は、直さずに止める", async () => {
     setDuplicateIdRepairHost({
       pendingRenameCharacterId: () => "char_013",
+      deviceId,
       afterRepair: async () => undefined,
     });
     const before = works();

@@ -125,7 +125,7 @@ describe("番号の重なりを直す", () => {
     const third = text(THIRD) ?? "";
 
     const { snapshot, plan } = await planned();
-    const { recoveryPaths } = await applyDuplicateIdPlan(work, snapshot, plan);
+    const { recoveryPaths } = await applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa");
 
     expectRepaired();
     expect(text(KOU)).toBe(kou);
@@ -143,21 +143,21 @@ describe("番号の重なりを直す", () => {
     // 同期で、同じ番号を指す新しい記録が届いた
     put(at("設定", "abilities", "abil_002_水.json"), { ...emptyAbility("abil_002", "水"), userIds: ["char_013"] });
     const before = new Map(disk);
-    await expect(applyDuplicateIdPlan(work, snapshot, plan)).rejects.toMatchObject({ unchanged: true });
+    await expect(applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa")).rejects.toMatchObject({ unchanged: true });
     expect(disk).toEqual(before);
   });
 
   test("空いているはずの番号を別の資料が先に取っていても止める", async () => {
     const { snapshot, plan } = await planned();
     put(at("設定", "characters", "char_014_丁.json"), emptyCharacter("char_014", "丁"));
-    await expect(applyDuplicateIdPlan(work, snapshot, plan)).rejects.toMatchObject({ unchanged: true });
+    await expect(applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa")).rejects.toMatchObject({ unchanged: true });
     expect(disk.has(NEW)).toBe(false);
   });
 
   test("関わらない資料が変わっただけなら止めない", async () => {
     const { snapshot, plan } = await planned();
     put(at("設定", "characters", "char_002_丁.json"), emptyCharacter("char_002", "丁"));
-    await applyDuplicateIdPlan(work, snapshot, plan);
+    await applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa");
     expectRepaired();
   });
 
@@ -168,7 +168,7 @@ describe("番号の重なりを直す", () => {
     const { snapshot, plan } = await planned();
     const before = new Map(disk);
     workspace.textDocuments = [{ uri: Uri.file(file), isDirty: true }] as never;
-    await expect(applyDuplicateIdPlan(work, snapshot, plan)).rejects.toThrow("保存していない");
+    await expect(applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa")).rejects.toThrow("保存していない");
     expect(disk).toEqual(before);
   });
 });
@@ -201,7 +201,7 @@ describe("途中で失敗したとき", () => {
   async function countSteps(): Promise<number> {
     const { snapshot, plan } = await planned();
     const count = failFrom(Number.MAX_SAFE_INTEGER);
-    await applyDuplicateIdPlan(work, snapshot, plan);
+    await applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa");
     return count();
   }
 
@@ -236,7 +236,7 @@ describe("途中で失敗したとき", () => {
       failFrom(step, { after });
       let failure: unknown;
       try {
-        await applyDuplicateIdPlan(work, snapshot, plan);
+        await applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa");
       } catch (error) {
         failure = error;
       }
@@ -253,7 +253,7 @@ describe("途中で失敗したとき", () => {
         expect(survives(before.get(OTSU) ?? ""), `${step}段目`).toBe(true);
         reopen();
         const again = await planned();
-        await applyDuplicateIdPlan(work, again.snapshot, again.plan);
+        await applyDuplicateIdPlan(work, again.snapshot, again.plan, "desktop-aaaa");
         expectRepaired();
         continue;
       }
@@ -269,7 +269,7 @@ describe("途中で失敗したとき", () => {
       const originals = [KOU, OTSU, THIRD, FIRE, VOICES, PENDING].map((file) => text(file) ?? "");
       const { snapshot, plan } = await planned();
       failFrom(step, { times: Number.MAX_SAFE_INTEGER });
-      await applyDuplicateIdPlan(work, snapshot, plan).catch(() => undefined);
+      await applyDuplicateIdPlan(work, snapshot, plan, "desktop-aaaa").catch(() => undefined);
 
       for (const original of originals) {
         expect(survives(original), `${step}段目で中身が消えた`).toBe(true);
@@ -277,7 +277,7 @@ describe("途中で失敗したとき", () => {
       // 電源を入れ直して、もう一度押す
       reopen();
       const again = await planned();
-      await applyDuplicateIdPlan(work, again.snapshot, again.plan);
+      await applyDuplicateIdPlan(work, again.snapshot, again.plan, "desktop-aaaa");
       const loaded = await new CharacterStore(work).loadAll();
       expect(loaded.errors, `${step}段目`).toEqual([]);
       expect(loaded.characters.map((person) => person.name).sort(), `${step}段目`).toEqual(["丙", "乙", "甲"]);

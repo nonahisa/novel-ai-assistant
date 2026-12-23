@@ -2535,6 +2535,7 @@ export async function activate(
   setDuplicateIdRepairHost({
     pendingRenameCharacterId: (workId) =>
       loadPendingRename(verifiedState(context.workspaceState), workId)?.characterId,
+    deviceId: async () => deviceId,
     afterRepair: async (work, settled) => {
       // **読み直しより先に、開いている1件の番号を合わせる**（別の人物へ保存させない）
       findOpenSettingsPanel(work.id)?.followRenumbered(settled);

@@ -321,7 +321,8 @@ describe("前の直しが途中で止まったあと", () => {
   test("控えの写しが置けていれば、もう1つ写しを作らず、古いほうを移すだけにする", () => {
     const [first] = findDuplicateIds(pair());
     const { note } = planDuplicateIdRepair(pair(), [{ group: first, keep: KOU, references: new Map() }]);
-    expect(parseRepairNote(JSON.stringify(note))).toEqual(note);
+    const written = { version: 1, device: "desktop-aaaa", ...note };
+    expect(parseRepairNote(JSON.stringify(written))).toEqual(written);
     const files = [
       ...pair(),
       // 写しは、中身が元と違っていてもよい（作者が直した・ほかの番号も替わった）
@@ -338,13 +339,29 @@ describe("前の直しが途中で止まったあと", () => {
     ]);
   });
 
-  test("写しがまだ無ければ、ほかの資料が増えていても、控えの番号を付ける", () => {
+  test("3件のうち1件だけ写しがあれば、残りには、ほかの資料が増えていても控えの番号を付ける", () => {
+    const three = [...pair(), file("settings/characters/char_013_丙.json", emptyCharacter("char_013", "丙"))];
+    const [first] = findDuplicateIds(three);
+    const { note } = planDuplicateIdRepair(three, [{ group: first, keep: KOU, references: new Map() }]);
+    const files = [
+      ...three,
+      file("settings/characters/char_014_丙.json", emptyCharacter("char_014", "丙")),
+      file("settings/characters/char_020_丁.json", emptyCharacter("char_020", "丁")),
+    ];
+    const { groups, mismatched } = resumeNotedRepair(files, findDuplicateIds(files), note);
+    expect(mismatched).toEqual([]);
+    const plan = planDuplicateIdRepair(files, [{ group: groups[0], keep: KOU, references: new Map() }]);
+    expect(plan.renumbered.map((record) => [record.name, record.newId]).sort()).toEqual([
+      ["丙", "char_014"],
+      ["乙", "char_015"],
+    ]);
+  });
+
+  test("写しも、付けるはずの番号を指す記録も無ければ、控えは無かったことにする", () => {
     const [first] = findDuplicateIds(pair());
     const { note } = planDuplicateIdRepair(pair(), [{ group: first, keep: KOU, references: new Map() }]);
-    const files = [...pair(), file("settings/characters/char_020_丁.json", emptyCharacter("char_020", "丁"))];
-    const { groups } = resumeNotedRepair(files, findDuplicateIds(files), note);
-    const plan = planDuplicateIdRepair(files, [{ group: groups[0], keep: KOU, references: new Map() }]);
-    expect(plan.renumbered.map((record) => record.newId)).toEqual(["char_014"]);
+    expect(resumeNotedRepair(pair(), findDuplicateIds(pair()), note)).toMatchObject({ mismatched: [], finished: true });
+    expect(resumeNotedRepair(pair(), findDuplicateIds(pair()), note).groups[0].keep).toBeUndefined();
   });
 
   test("番号を保つほうが消え、元と写しだけが残っていれば、合わないと知らせる", () => {

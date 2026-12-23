@@ -29,6 +29,7 @@ import {
   repairNoteText,
   unsavedRecordPaths,
   type DuplicateIdSnapshot,
+  type RecordOnDisk,
 } from "../core/duplicateIdStore";
 import { messageOf } from "../core/errorMessage";
 import { logFailure, logStep, useLogFile } from "../core/logger";
@@ -70,6 +71,8 @@ const SPLIT_DETAIL =
 export interface DuplicateIdRepairHost {
   /** 名前の付け替えの、資料への反映を待っている人物の番号（設計書6.38.5） */
   pendingRenameCharacterId(workId: string): string | undefined;
+  /** このパソコンの番号（`core/device.ts`）。途中で止まった直しが自分のものかを見分ける */
+  deviceId(): Promise<string>;
   /** 直したあとに、開いている画面と一覧を読み直す */
   afterRepair(work: WorkEntry, settled: readonly SettledId[]): Promise<void>;
 }
@@ -145,6 +148,15 @@ export async function repairDuplicateIds(work: WorkEntry): Promise<void> {
       理由: messageOf(error),
       ...(error instanceof DuplicateIdRepairError ? { 場所: error.paths.join("、") } : {}),
     });
+    if (error instanceof DuplicateIdRepairError && error.resumable) {
+      // 番号の重なりがもう無くなっていると、設定資料パネルには入口が出ない。続きの道をここに置く
+      whenNoticePicked(
+        vscode.window.showErrorMessage(describeRepairFailure(error), DUPLICATE_ID_REPAIR_LABEL),
+        (picked) => (picked === DUPLICATE_ID_REPAIR_LABEL ? repairDuplicateIds(work) : undefined),
+        { label: DUPLICATE_ID_REPAIR_LABEL, workFolder: work.folderPath }
+      );
+      return;
+    }
     void vscode.window.showErrorMessage(describeRepairFailure(error));
   }
 }
@@ -152,7 +164,8 @@ export async function repairDuplicateIds(work: WorkEntry): Promise<void> {
 async function repair(work: WorkEntry): Promise<void> {
   const snapshot = await readDuplicateIdSnapshot(work);
   const found = findDuplicateIds(snapshot.files);
-  const resumed = resume(snapshot, found);
+  const device = (await host?.deviceId()) ?? "unknown";
+  const resumed = resume(work, snapshot, found, device);
   if (!resumed) return;
   const { groups } = resumed;
   if (groups.length === 0) {
@@ -251,7 +264,7 @@ async function repair(work: WorkEntry): Promise<void> {
     for (const record of plan.renumbered) {
       logStep(`番号の重なりの修正：「${record.name}」 ${record.oldId} → ${record.newId}`);
     }
-    const { recoveryPaths } = await applyDuplicateIdPlan(work, snapshot, plan);
+    const { recoveryPaths } = await applyDuplicateIdPlan(work, snapshot, plan, device);
     logStep(`番号の重なりの修正：元のファイルの控え ${recoveryPaths.join("、")}`);
   } finally {
     writing.delete(work.folderPath);
@@ -306,24 +319,43 @@ async function repair(work: WorkEntry): Promise<void> {
  * 合わないときは、知らせて undefined を返す（**新しい番号を付けない**）。
  */
 function resume(
+  work: WorkEntry,
   snapshot: DuplicateIdSnapshot,
-  groups: readonly DuplicateIdGroup[]
+  groups: readonly DuplicateIdGroup[],
+  device: string
 ): { groups: readonly DuplicateIdGroup[]; finished: boolean } | undefined {
   const text = repairNoteText(snapshot);
   if (text === undefined) return { groups, finished: true };
-  const stop = (reason: string): undefined => {
+  const stop = (reason: string, compare: readonly DuplicateIdMember[] = []): undefined => {
     logStep(`番号の重なりの修正：続きができないので、何も書いていません。${reason}`);
-    void vscode.window.showWarningMessage(
-      `前の「${DUPLICATE_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}` +
-        `設定資料は変えていません。（控えの場所：${REPAIR_NOTE_PLACE}）`
+    whenNoticePicked(
+      vscode.window.showWarningMessage(
+        `前の「${DUPLICATE_ID_REPAIR_LABEL}」が途中で止まっていて、続きができません。${reason}` +
+          `設定資料は変えていません。（控えの場所：${REPAIR_NOTE_PLACE}）`,
+        ...(compare.length > 1 ? [COMPARE_LABEL] : [])
+      ),
+      async (picked) => {
+        if (picked === COMPARE_LABEL) await openSideBySide(await recordsOnDisk(snapshot, compare));
+      },
+      { label: DUPLICATE_ID_REPAIR_LABEL, workFolder: work.folderPath }
     );
     return undefined;
   };
   const note = parseRepairNote(text);
   if (!note) return stop("控えが読めないためです。");
+  if (note.device !== device) {
+    // 片づけるのも、直しているパソコンに任せる
+    if (groups.length === 0) return { groups, finished: false };
+    logStep(`番号の重なりの修正：ほかのパソコン（${note.device}）の控えがあるので、何も書いていません。`);
+    void vscode.window.showWarningMessage(
+      `この作品は、ほかのパソコンで直している途中です。そちらで［${DUPLICATE_ID_REPAIR_LABEL}］を終えて、` +
+        "保存・同期をしてから、もう一度お試しください。設定資料は変えていません。"
+    );
+    return undefined;
+  }
   const resumed = resumeNotedRepair(snapshot.files, groups, note);
   return resumed.mismatched.length > 0
-    ? stop(`止まったあとにファイルが変わったためです（${resumed.mismatched.join("、")}）。`)
+    ? stop(`止まったあとにファイルが変わったためです（${resumed.mismatched.join("、")}）。`, resumed.compare)
     : resumed;
 }
 
@@ -370,20 +402,22 @@ async function showSameRecords(
         COMPARE_LABEL
       ),
       async (picked) => {
-        if (picked !== COMPARE_LABEL) return;
-        // 3つ以上なら、1つ目とほかを1組ずつ。並べる窓は2つまでしか持てない
-        const [first, ...others] = records;
-        for (const other of others) {
-          await vscode.commands.executeCommand(
-            "vscode.diff",
-            first.uri,
-            other.uri,
-            `${first.fileName} ↔ ${other.fileName}`,
-            { preview: false }
-          );
-        }
+        if (picked === COMPARE_LABEL) await openSideBySide(records);
       },
       { label: DUPLICATE_ID_REPAIR_LABEL, workFolder: work.folderPath }
+    );
+  }
+}
+
+/** 並べて開く。3つ以上なら、1つ目とほかを1組ずつ（並べる窓は2つまでしか持てない） */
+async function openSideBySide([first, ...others]: readonly RecordOnDisk[]): Promise<void> {
+  for (const other of others) {
+    await vscode.commands.executeCommand(
+      "vscode.diff",
+      first.uri,
+      other.uri,
+      `${first.fileName} ↔ ${other.fileName}`,
+      { preview: false }
     );
   }
 }

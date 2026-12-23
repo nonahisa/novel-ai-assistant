@@ -349,6 +349,11 @@ export function sameNameElsewhere(
  */
 export interface DuplicateIdRepairNote {
   readonly version: 1;
+  /**
+   * 直しを始めたパソコン（`device.ts` の端末の番号）。控えの置き場まで同期する設定
+   * （`novelai.git.syncCache`）だと、ほかのパソコンの控えが届く。自分の続きと取り違えない
+   */
+  readonly device: string;
   readonly groups: readonly NotedGroup[];
 }
 
@@ -374,8 +379,10 @@ export function parseRepairNote(text: string): DuplicateIdRepairNote | undefined
   } catch {
     return undefined;
   }
-  if (!isRecord(raw) || raw.version !== 1 || !Array.isArray(raw.groups)) return undefined;
   const isText = (value: unknown): value is string => typeof value === "string" && value !== "";
+  if (!isRecord(raw) || raw.version !== 1 || !isText(raw.device) || !Array.isArray(raw.groups)) {
+    return undefined;
+  }
   const groups: NotedGroup[] = [];
   for (const group of raw.groups as unknown[]) {
     if (!isRecord(group) || !Array.isArray(group.moves)) return undefined;
@@ -392,7 +399,17 @@ export function parseRepairNote(text: string): DuplicateIdRepairNote | undefined
     }
     groups.push({ directory, id, keep, moves });
   }
-  return { version: 1, groups };
+  return { version: 1, device: raw.device, groups };
+}
+
+export interface ResumedRepair {
+  readonly groups: readonly DuplicateIdGroup[];
+  /** 控えと合わないファイルの名前。1つでもあれば進めない */
+  readonly mismatched: readonly string[];
+  /** 合わないときに見比べてもらう、元と写し */
+  readonly compare: readonly DuplicateIdMember[];
+  /** 控えがもう要らないか */
+  readonly finished: boolean;
 }
 
 /**
@@ -401,15 +418,28 @@ export function parseRepairNote(text: string): DuplicateIdRepairNote | undefined
  * 控えといまのファイルが合わなければ `mismatched` に名前を返す。**そのときは直しを進めない**
  * （どれが写しか決められないまま番号を付けると、同じ資料が2件になる）。
  *
- * `finished` は、控えがもう要らないか。読めない形になっている元のファイルは「まだ在る」に数える。
+ * 写しが1つも置けていないと確かめられたら、控えは無かったことにする（初めから訊き直しても、
+ * 同じ資料が2件になることは無い）。
+ *
+ * 元のファイルだけが消えて写しが残っているとき（直している間に、同じ直しが同期で届いた）は、
+ * 番号はもう重なっていない。それでも元の番号を指す記録が残っていれば、**重なりと同じ形にして
+ * 返し、どちらのことかを訊いてもらう。** 返さないと、別の人物を指したまま誰も気づかない。
  */
 export function resumeNotedRepair(
   files: readonly DuplicateIdFile[],
   groups: readonly DuplicateIdGroup[],
-  note: DuplicateIdRepairNote
-): { groups: DuplicateIdGroup[]; mismatched: string[]; finished: boolean } {
-  const records = recordFilesOf(parseFiles(files));
+  note: Pick<DuplicateIdRepairNote, "groups">
+): ResumedRepair {
+  const parsed = parseFiles(files);
+  const records = recordFilesOf(parsed);
+  const references = allReferences(parsed);
+  if (!note.groups.some((noted) => noted.moves.some((move) => leftTraces(files, records, references, noted, move)))) {
+    return { groups, mismatched: [], compare: [], finished: true };
+  }
+
   const mismatched = new Set<string>();
+  const compare = new Map<string, DuplicateIdMember>();
+  const orphaned: DuplicateIdGroup[] = [];
   const resumed = new Map<string, DuplicateIdGroup>();
   let finished = true;
 
@@ -417,6 +447,7 @@ export function resumeNotedRepair(
     const kind = duplicateIdKindOf(noted.directory);
     if (!kind) continue;
     const group = groups.find((item) => item.kind === kind && item.id === noted.id);
+    const before = mismatched.size;
     const states = noted.moves.map((move) => {
       const from = records.find((record) => record.file.path === move.from && record.id === noted.id);
       const holders = records.filter((record) => record.kind === kind && record.id === move.newId);
@@ -433,9 +464,35 @@ export function resumeNotedRepair(
       if ((group || !from || copied) && files.some((file) => file.path === move.from)) {
         finished = false;
       }
-      return { move, from, copied };
+      return { move, from, holders, copy: holders.find((record) => record.file.path === move.to) };
     });
-    if (!group) continue;
+    /** 元のファイルが先に消えて、写しだけが残ったもの。記録の行き先として選べるように並べる */
+    const goneMembers = states.flatMap(({ move, from, copy }) =>
+      !from && copy
+        ? [{ ...memberOf(copy), path: move.from, copiedAs: { id: move.newId, path: move.to } }]
+        : []
+    );
+    if (!group) {
+      const left = records.filter((record) => record.kind === kind && record.id === noted.id);
+      const pointed = references.some(
+        (reference) => reference.target === noted.directory && reference.id === noted.id
+      );
+      if (goneMembers.length > 0 && pointed) {
+        finished = false;
+        if (left.length === 1) {
+          orphaned.push({
+            kind,
+            id: noted.id,
+            keep: left[0].file.path,
+            members: [memberOf(left[0]), ...goneMembers],
+          });
+        } else {
+          for (const member of goneMembers) mismatched.add(member.fileName);
+        }
+      }
+      if (mismatched.size > before) collectPairs(states, [], compare);
+      continue;
+    }
 
     const known = new Set([noted.keep, ...noted.moves.map((move) => move.from)]);
     const kept = group.members.some((member) => member.path === noted.keep);
@@ -445,23 +502,59 @@ export function resumeNotedRepair(
         if (!kept || !known.has(member.path)) mismatched.add(member.fileName);
       }
     }
+    if (mismatched.size > before) {
+      collectPairs(states, group.members.filter((member) => !known.has(member.path)), compare);
+    }
     resumed.set(groupKey(group), {
       ...group,
       keep: noted.keep,
-      members: group.members.map((member) => {
-        const state = states.find((item) => item.move.from === member.path);
-        if (!state) return member;
-        return state.copied
-          ? { ...member, copiedAs: { id: state.move.newId, path: state.move.to } }
-          : { ...member, reservedId: state.move.newId };
-      }),
+      members: [
+        ...group.members.map((member) => {
+          const state = states.find((item) => item.move.from === member.path);
+          if (!state) return member;
+          return state.copy
+            ? { ...member, copiedAs: { id: state.move.newId, path: state.move.to } }
+            : { ...member, reservedId: state.move.newId };
+        }),
+        ...goneMembers,
+      ],
     });
   }
   return {
-    groups: groups.map((group) => resumed.get(groupKey(group)) ?? group),
+    groups: [...groups.map((group) => resumed.get(groupKey(group)) ?? group), ...orphaned],
     mismatched: [...mismatched],
+    compare: [...compare.values()],
     finished,
   };
+}
+
+/** 付けるはずの番号が、もうどこかで使われているか（読めない形のファイルの名前も見る） */
+function leftTraces(
+  files: readonly DuplicateIdFile[],
+  records: readonly RecordFile[],
+  references: readonly LocatedReference[],
+  noted: NotedGroup,
+  move: NotedGroup["moves"][number]
+): boolean {
+  const folder = `settings/${noted.directory}/`;
+  return (
+    files.some((file) => file.path.startsWith(folder) && mentionsId(file.path.slice(folder.length), move.newId)) ||
+    records.some((record) => record.kind.directory === noted.directory && record.id === move.newId) ||
+    references.some((reference) => reference.target === noted.directory && reference.id === move.newId)
+  );
+}
+
+function collectPairs(
+  states: ReadonlyArray<{ from: RecordFile | undefined; holders: readonly RecordFile[] }>,
+  unknown: readonly DuplicateIdMember[],
+  into: Map<string, DuplicateIdMember>
+): void {
+  for (const { from, holders } of states) {
+    if (holders.length === 0) continue;
+    for (const member of [...(from ? [memberOf(from)] : unknown), ...holders.map(memberOf)]) {
+      into.set(member.path, member);
+    }
+  }
 }
 
 /**
@@ -802,8 +895,8 @@ export interface DuplicateIdPlan {
   readonly changes: readonly PlannedChange[];
   /** 別の番号を指すようになった参照の数 */
   readonly movedReferences: number;
-  /** 書き始める前に置く控え */
-  readonly note: DuplicateIdRepairNote;
+  /** 書き始める前に置く控えの中身（どのパソコンかは、書く側が足す） */
+  readonly note: Pick<DuplicateIdRepairNote, "groups">;
 }
 
 /**
@@ -854,7 +947,10 @@ export function planDuplicateIdRepair(
         newId,
       });
       if (member.copiedAs) {
-        changes.push({ kind: "retire", from: member.path, copy: to });
+        // 元のファイルがもう無ければ、記録の付け替えだけが残っている
+        if (parsed.some((file) => file.path === member.path)) {
+          changes.push({ kind: "retire", from: member.path, copy: to });
+        }
         continue;
       }
       const own = parsed
@@ -928,8 +1024,7 @@ export function planDuplicateIdRepair(
     taken.set(to, text);
     changes.push({ kind: "move", from: file.path, to, text });
   }
-  const note: DuplicateIdRepairNote = {
-    version: 1,
+  const note = {
     groups: decisions.map(({ group, keep }) => ({
       directory: group.kind.directory,
       id: group.id,
