@@ -919,6 +919,9 @@ export class SettingsPanel {
    * 次の［保存］が、元の番号を保った**別の人物**へ書き込んでしまう
    */
   followRenumbered(settled: readonly SettledId[]): void {
+    // 開いている1件の番号はここで合う。重なっていた印を残すと、このあとほかの機械で
+    // 改名されただけのものまで「別の資料」と見て断ってしまう
+    for (const { directory, oldId } of settled) this.everDuplicated?.delete(`${directory}/${oldId}`);
     this.post({
       type: "renumbered",
       records: settled.flatMap(({ directory, name, oldId, newId }) => {

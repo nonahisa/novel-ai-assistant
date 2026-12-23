@@ -73,6 +73,7 @@ function openPanel() {
   return {
     posted,
     reload: () => panel.refreshFromDisk(),
+    settled: (records: Parameters<SettingsPanel["followRenumbered"]>[0]) => panel.followRenumbered(records),
     send: (message: Record<string, unknown>) =>
       (panel as unknown as { handleMessage(message: unknown): Promise<void> }).handleMessage(message),
   };
@@ -175,6 +176,36 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
     expect(panel.posted.at(-1)?.type).toBe("saved");
   });
 
+  test("重なりを直し終えたあとに、ほかの機械で改名されただけなら通る", async () => {
+    const panel = await opened();
+    put(`${id}_甲`, make(id, "甲"));
+    await panel.reload();
+    // 甲のほうが別の番号になり、乙が番号を保った
+    disk.delete(at(`${id}_甲`));
+    put(`${prefix}_014_甲`, make(`${prefix}_014`, "甲"));
+    panel.settled([
+      { directory: folder, name: "乙", oldId: id, newId: id },
+      { directory: folder, name: "甲", oldId: id, newId: `${prefix}_014` },
+    ]);
+    await panel.reload();
+    disk.delete(at(`${id}_乙`));
+    put(`${id}_丙`, make(id, "丙"));
+    await panel.reload();
+    await panel.send(save("乙"));
+    expect(panel.posted.at(-1)?.type).toBe("saved");
+  });
+
+  test("読み直す前で、元のファイルがもう無いときも、保存せず、書きかけを消さない", async () => {
+    const panel = await opened();
+    disk.delete(at(`${id}_乙`));
+    put(`${id}_甲`, make(id, "甲"));
+    put(`${prefix}_014_乙`, make(`${prefix}_014`, "乙"));
+    const before = new Map(disk);
+    await panel.send(save("乙"));
+    expect(disk).toEqual(before);
+    expect(panel.posted.at(-1)?.type).toBe("refused");
+  });
+
   test("取り下げなど、開いている1件に効くほかの操作も、別の資料へは当てない", async () => {
     const panel = await opened();
     disk.delete(at(`${id}_乙`));
@@ -186,28 +217,4 @@ describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
     expect(disk).toEqual(before);
     expect(panel.posted.at(-1)?.type).toBe("refused");
   });
-});
-
-test("読み直す前で、元のファイルがもう無いときも、保存せず、書きかけを消さない", async () => {
-  const file = (name: string): string =>
-    Uri.file(nodePath.join(work.folderPath, "設定", "characters", `${name}.json`)).fsPath;
-  const put = (name: string, value: object): void =>
-    void disk.set(file(name), new TextEncoder().encode(JSON.stringify(value, null, 2)));
-  put("char_013_乙", emptyCharacter("char_013", "乙"));
-  const panel = openPanel();
-  await panel.reload();
-  await panel.send({ type: "select", kind: "character", id: "char_013" });
-  disk.delete(file("char_013_乙"));
-  put("char_013_甲", emptyCharacter("char_013", "甲"));
-  put("char_014_乙", emptyCharacter("char_014", "乙"));
-  const before = new Map(disk);
-  await panel.send({
-    type: "save",
-    kind: "character",
-    id: "char_013",
-    openedName: "乙",
-    edits: { name: "乙", authorNotes: NOTES },
-  });
-  expect(disk).toEqual(before);
-  expect(panel.posted.at(-1)?.type).toBe("refused");
 });
