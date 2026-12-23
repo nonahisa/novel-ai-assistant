@@ -319,7 +319,12 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
       const dirtyAtSave = hasUnsavedEdits(document);
       const filePath = path.fromUri(document.uri);
       if (!deps.isTarget(filePath)) return;
-      const savedClean = needsNoRepair(textAtSave);
+      /*
+        保存した本文に、直す字が残っているか。**文字コードを見てから置き換えの計画を組む**：UTF-8 の原稿は
+        「〜」や絵文字があって普通で、先に組むと、300万字の合本で保存のたびに最大0.9秒ふさぐ（2026-12-23）
+      */
+      const leftUnwritable = async (): Promise<boolean> =>
+        !roundTripsInShiftJis(textAtSave) && (await deps.isShiftJis(document)) && !needsNoRepair(textAtSave);
 
       /** 「?」で書かれたのが確か（版が変わっていない・保存した本文に書けない字がある） */
       let certain: boolean;
@@ -331,9 +336,11 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
             受け口のあと書くまでの間に作者が「〜」を打つと、「?」で書かれたまま未保存の印も立たず、
             誰にも知らせずに残る（2026-12-23、レビューで見つけた）
           */
-          if (savedClean || !(await deps.isShiftJis(document))) return;
+          if (!(await leftUnwritable())) return;
+          certain = true;
+        } else {
+          certain = versionAtSave === entry.version || !needsNoRepair(textAtSave);
         }
-        certain = versionAtSave === entry.version || !savedClean;
         if (!certain) {
           /*
             版が進み本文も書ける字だけなのに未保存：書き換えが書き込みの最中に当たったか、保存の直後に
@@ -350,7 +357,7 @@ export function createLateSaveRepair(deps: LateSaveRepairDeps): {
           受け口が呼ばれなかった保存。前の拡張機能の受け口が持ち時間を使い切ると後ろは呼ばれず、遅れや
           失敗が重なった受け口は以後呼ばれなくなる（本体の決まり）。保存した本文で見る
         */
-        if (savedClean || !(await deps.isShiftJis(document))) return;
+        if (!(await leftUnwritable())) return;
         certain = true;
       }
       if (!certain) return;
