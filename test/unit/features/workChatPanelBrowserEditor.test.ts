@@ -130,3 +130,40 @@ describe("相談パネルが受け取る文書（ブラウザ版）", () => {
     expect(panel.currentWorkId()).toBeUndefined();
   });
 });
+
+describe("原稿エディターで前に出た話を、相談の対象にする（2026-12-23）", () => {
+  const manuscript = (...names: string[]): vscode.TextDocument =>
+    ({ uri: vscode.Uri.file(absPath(...names)), lineCount: 30, getText: () => "" }) as unknown as vscode.TextDocument;
+  /** 覚えた相手を見る口（問うたびに読む値を確かめるため） */
+  const sourceOf = (panel: unknown): { document: vscode.TextDocument; caret(): vscode.Position } =>
+    (panel as { lastSource: { document: vscode.TextDocument; caret(): vscode.Position } }).lastSource;
+
+  test("素のエディターで別の作品を開いていても、前に出た原稿の作品へ替わる", () => {
+    const panel = makePanel();
+    panel.trackEditor(editorAt(browserEpisodeUri));
+    panel.trackManuscript(manuscript("novels", "春の庭", "第1話.txt"), () => undefined);
+    expect(panel.currentWorkId()).toBe(DESKTOP_WORK.id);
+  });
+
+  test("カーソルの行は、覚えた時でなく問うた時のものを読む。行が減っていれば最後の行にする", () => {
+    const panel = makePanel();
+    let line: number | undefined = 3;
+    panel.trackManuscript(manuscript("novels", "春の庭", "第1話.txt"), () => line);
+    expect(sourceOf(panel).caret().line).toBe(2);
+    line = 12;
+    expect(sourceOf(panel).caret().line).toBe(11);
+    line = 99;
+    expect(sourceOf(panel).caret().line).toBe(29);
+  });
+
+  test("同じ話へ戻っただけなら、選んだ所を渡した相手を手放さない", () => {
+    const panel = makePanel();
+    const document = manuscript("novels", "春の庭", "第1話.txt");
+    panel.trackDocument(document, new vscode.Range(4, 0, 5, 0));
+    const before = sourceOf(panel);
+    panel.trackManuscript(document, () => 1);
+    expect(sourceOf(panel)).toBe(before);
+    panel.trackManuscript(manuscript("novels", "春の庭", "第2話.txt"), () => 1);
+    expect(sourceOf(panel)).not.toBe(before);
+  });
+});

@@ -2984,6 +2984,7 @@ export async function activate(
     },
     // 原稿で別の話へ移ったら、右に見えている単話プロットも追いつく（片方向）
     onManuscriptShown: (filePath, rawText, line) => {
+      followChatTarget?.(filePath);
       void followEpisodePlotOf(filePath, () => rawText, line);
     },
     // カーソルの追従は片方向。パネルが開いていなければ何も起きない。
@@ -4615,11 +4616,25 @@ export async function activate(
     };
   };
 
+  // 原稿エディターで前に出た話も、素のエディターと同じように相談の対象にする（設計書6.25.10）
+  followChatTarget = (filePath) => {
+    const document = vscode.workspace.textDocuments.find((one) => path.isSamePath(fromUri(one.uri), filePath));
+    if (!document) return;
+    workChatPanel.trackManuscript(document, () => {
+      const caret = lastManuscriptCaret();
+      return caret && path.isSamePath(caret.filePath, filePath) ? caret.line : undefined;
+    });
+  };
+  // 起動の途中で前に出た面の知らせは、上を預ける前に済んでいる
+  const manuscriptAtStart = vscode.window.activeTextEditor ? undefined : activeManuscriptTabUri();
+  if (manuscriptAtStart) followChatTarget(fromUri(manuscriptAtStart));
+
   context.subscriptions.push(
     workChatPanel,
     vscode.window.registerWebviewViewProvider(WORK_CHAT_VIEW_ID, workChatPanel, {
       webviewOptions: { retainContextWhenHidden: true },
     }),
+    { dispose: () => { followChatTarget = undefined; } },
     // パネルへフォーカスが移ると activeTextEditor は undefined になるので、
     // 最後に開いていた本文を覚えておく
     vscode.window.onDidChangeActiveTextEditor((editor) => {
@@ -4631,8 +4646,8 @@ export async function activate(
     registerCommand("novelai.openChat", async (node?: unknown) => {
       /*
         **原稿エディターのキー（Ctrl+Alt+C）からは、その原稿の作品で相談する**
-        （設計書6.25.10）。原稿エディターは `TextEditor` を持たないので、
-        下の `trackEditor` では前に開いていた素のエディターの作品のまま残る。
+        （設計書6.25.10）。前に出た話は `followChatTarget` が覚えるが、そのあとに
+        相談で別の作品を選んでいることがある。
         違う作品のときだけ切り替える（同じなら、覚えている本文を手放さない）
       */
       if (manuscriptKeyFileOf(node) !== undefined) {
@@ -11120,6 +11135,14 @@ let workTargetHints:
  * 見て選び直せる。預ける前（起動の途中）は並びを変えない。
  */
 let likelyWorkHints: (() => LikelyWorkHints) | undefined;
+
+/**
+ * 原稿エディターで前に出た話を、相談の対象へ伝える口（2026-12-23）。
+ *
+ * 原稿エディターは相談パネルより先に登録され、開き直しでは起動の途中に前へ出た知らせが届く。
+ * パネルを直に指すと、まだ作られていないものを触って落ちるので、作ったあとに預ける。
+ */
+let followChatTarget: ((filePath: string) => void) | undefined;
 
 /**
  * いま押された操作が、詳細メニューから作品を渡さずに押されたものか

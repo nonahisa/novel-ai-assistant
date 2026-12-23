@@ -1620,6 +1620,25 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     this.trackSource(sourceOfDocument(document, range, caret));
   }
 
+  /**
+   * 原稿エディターで前に出ている話を、相談の相手として覚える（2026-12-23）。
+   *
+   * 原稿エディターは `TextEditor` を持たないので `trackEditor` には届かず、開いている作品と
+   * 相談の対象が食い違ったまま、別の作品の材料で答えていた（有料のAIなら料金もかかる）。
+   *
+   * **いまの相手と同じファイルなら何もしない。** 「AIに相談（選んだ所）」で渡した範囲を、
+   * 原稿へ戻っただけで手放さないため。`caretLine`（1始まり）は問うたびに読む
+   */
+  trackManuscript(document: vscode.TextDocument, caretLine: () => number | undefined): void {
+    const current = this.documentPath(this.lastSource);
+    if (current !== undefined && path.isSamePath(current, fromUri(document.uri))) return;
+    const caret = (): vscode.Position => {
+      const line = Math.min(Math.max((caretLine() ?? 1) - 1, 0), Math.max(document.lineCount - 1, 0));
+      return new vscode.Position(line, 0);
+    };
+    this.trackSource({ document, selection: () => new vscode.Range(caret(), caret()), caret });
+  }
+
   private trackSource(source: ChatSource | undefined): void {
     if (!source) return;
     if (this.documentPath(source) === undefined) return;
