@@ -97,6 +97,7 @@ interface FakeDocument {
 }
 let document: FakeDocument;
 let episodeNames: string[];
+let registered = true;
 
 function open(name: string, text: string): FakeDocument {
   const uri = Uri.file(at(name));
@@ -117,7 +118,7 @@ function open(name: string, text: string): FakeDocument {
 
 function renamer(): InstanceType<typeof NoteTitleRenamer> {
   return new NoteTitleRenamer({
-    workOf: (filePath) => (filePath.includes("ほか") ? undefined : work),
+    workOf: (filePath) => (filePath.includes("ほか") || !registered ? undefined : work),
     episodesOf: async () =>
       episodeNames.map((name) => {
         const fileName = name.split("/").pop()!;
@@ -138,6 +139,7 @@ afterEach(() => void vi.useRealTimers());
 beforeEach(() => {
   vi.useFakeTimers();
   editorMode = false;
+  registered = true;
   lock = undefined;
   setting = "ask";
   updates = [];
@@ -407,12 +409,121 @@ describe("文字コード", () => {
     // 「題」と本文（Shift_JIS のバイト。UTF-8 としては読めない）
     disk.set(onDisk(OLD), Uint8Array.from([0x23, 0x20, 0x91, 0xe8, 0x0a, 0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4, 0x0a]));
     document.save = async () => true;
-    save(renamer());
+    const target = renamer();
+    save(target);
     await rest();
-    answer("変える");
+    save(target);
     await rest();
     expect(names()).toEqual([OLD]);
-    expect(warned.join()).toContain("Shift_JIS");
+    expect(asked, "変えられないものを訊かない").toEqual([]);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("Shift_JIS");
+  });
+});
+
+describe("待つ間に、変えてよい条件が変わる", () => {
+  const closed = (target: InstanceType<typeof NoteTitleRenamer>): void =>
+    (target as unknown as { documentClosed?(document: unknown): void }).documentClosed?.(document);
+
+  test("自動の設定を切ったら、待っていた変更もやめる", async () => {
+    setting = "auto";
+    save(renamer());
+    await rest(500);
+    setting = "off";
+    await rest(8000);
+    expect(names()).toEqual([OLD]);
+  });
+
+  test("作品の登録を外したら、待っていた変更もやめる", async () => {
+    setting = "auto";
+    save(renamer());
+    await rest(500);
+    registered = false;
+    await rest(8000);
+    expect(names()).toEqual([OLD]);
+  });
+
+  test("訊いている間に、ほかの道で名前が変わっていたら、そう言って何もしない", async () => {
+    save(renamer());
+    await rest();
+    disk.set(onDisk("ほかの道.md"), disk.get(onDisk(OLD))!);
+    disk.delete(onDisk(OLD));
+    document.isDirty = true;
+    answer("変える");
+    await rest(8000);
+    expect(names()).toEqual(["ほかの道.md"]);
+    expect(document.isDirty, "未保存の字は文書に残す").toBe(true);
+    expect(done.at(-1)).toContain("もう名前が変わっています");
+  });
+
+  test("自動で待つ間にファイルが動いたら、保存せずにやめて、理由を出す", async () => {
+    setting = "auto";
+    save(renamer());
+    document.text += "続き";
+    document.isDirty = true;
+    await rest(500);
+    disk.set(onDisk("ほかの道.md"), disk.get(onDisk(OLD))!);
+    disk.delete(onDisk(OLD));
+    await rest(8000);
+    expect(names()).toEqual(["ほかの道.md"]);
+    expect(document.isDirty).toBe(true);
+    expect(warned.join()).toContain("ファイルの場所が変わったため");
+  });
+
+  test("終わりの知らせが来なかった保存の印は、文書を閉じたら捨てる", async () => {
+    const target = renamer();
+    target.saveStarted(document as never);
+    closed(target);
+    save(target);
+    await rest(20_000);
+    expect(asked).toHaveLength(1);
+    answer("変える");
+    await rest();
+    expect(names()).toEqual([NEW]);
+  });
+
+  test("改名が返ってこなくても、その原稿がずっと「変えている最中」にならない", async () => {
+    const real = workspace.fs.rename;
+    (workspace.fs as unknown as { rename: unknown }).rename = () => new Promise(() => undefined);
+    const target = renamer();
+    save(target);
+    await rest();
+    answer("変える");
+    await rest(60_000);
+    expect(face.calls.at(-1), "打てるように戻す").toBe("release");
+    (workspace.fs as unknown as { rename: unknown }).rename = real;
+    save(target);
+    await rest();
+    expect(asked).toHaveLength(2);
+    answer("変える");
+    await rest();
+    expect(names().filter((name) => name?.endsWith(".md"))).toEqual([NEW]);
+  });
+
+  test("ほかの道（F2 など）の改名は、こちらの保存が書いている途中なら、書き終わりを待ってから始める", async () => {
+    let written = (): void => undefined;
+    document.text += "続き";
+    document.isDirty = true;
+    document.save = () =>
+      new Promise((resolve) => {
+        written = () => {
+          disk.set(onDisk(OLD), new TextEncoder().encode(document.text));
+          document.isDirty = false;
+          resolve(true);
+        };
+      });
+    setting = "auto";
+    save(renamer());
+    await rest();
+    const episode = { ...parseEpisodeFileName(OLD), fileName: OLD, filePath: at(OLD) } as unknown as EpisodeFile;
+    const renaming = applyEpisodeRename(work, episode, "2026-12-13_F2.md", "付け直した", "");
+    await rest(500);
+    expect(names(), "書いている途中で名前を変えない").toEqual([OLD]);
+    written();
+    await rest(8000);
+    expect(await renaming).toBe(true);
+    expect(names().filter((name) => name?.endsWith(".md"))).toEqual(["2026-12-13_F2.md"]);
+    expect(new TextDecoder().decode(disk.get(onDisk("2026-12-13_F2.md")))).toContain("続き");
   });
 });
 
@@ -426,8 +537,10 @@ describe("改名のあと", () => {
     await rest(8000);
     expect(names()).toEqual(expect.arrayContaining([OLD, NEW]));
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain(`古い名前のファイル「${OLD}」`);
+    expect(warned[0]).toContain("同じ話が2つのファイルにあります");
+    expect(warned[0]).toContain(OLD);
     expect(warned[0]).toContain(NEW);
+    expect(warned[0]).not.toContain("削除");
   });
 
   test("古い名前の画面に未保存の字が残っていたら、古い名前のファイルができたときの案内も書く", async () => {
@@ -457,7 +570,8 @@ describe("改名のあと", () => {
         const found = [...disk.keys()].find((key) => key.toLowerCase() === uri.fsPath.toLowerCase());
         return stat({ fsPath: found ?? uri.fsPath } as never);
       };
-      save(renamer());
+      const target = renamer();
+      save(target);
       await rest();
       answer("変える");
       await rest(200);
@@ -467,6 +581,12 @@ describe("改名のあと", () => {
       expect(face.calls, "打っていた面を閉じない").not.toContain("close");
       expect(face.calls.at(-2), "打てるように戻す").toBe("release");
       expect(warned).toEqual([]);
+      // 開いたままの文書は、古い字の並びの名前のまま。保存のたびに訊き直さない
+      document.isDirty = false;
+      save(target);
+      await rest();
+      expect(asked).toHaveLength(1);
+      expect(done).toHaveLength(1);
     }
   );
 });

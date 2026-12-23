@@ -39,6 +39,23 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
     expect(request.indexOf("lastSaveAskedAt = Date.now()")).toBeLessThan(request.indexOf("await this.saveFromButton("));
   });
 
+  test("名前が変わったあとに残った画面からの保存は、古い名前の文書へ書かずに、新しい名前へ回す", () => {
+    const request = source.slice(source.indexOf('case "saveRequest": {'));
+    const route = request.indexOf("await lateEdits.destination()");
+    expect(route).toBeGreaterThan(0);
+    expect(route).toBeLessThan(request.indexOf("await this.saveFromButton("));
+    expect(source).toMatch(/if \(saveHeld && to !== undefined\) void saveMoved\(to\);/);
+    const html = srcSource("views/manuscriptEditorHtml.ts");
+    const ask = html.slice(html.indexOf("function askSave() {"));
+    expect(ask.slice(0, 700)).toMatch(/renameSaveAsked = true;\s*vscode\.postMessage\(\{ type: "renameSave" \}\);\s*return;/);
+  });
+
+  test("名前がまた変わったら、前の改名の見張りをやめる（製品の中の改名と、エクスプローラーの改名）", () => {
+    const close = source.slice(source.indexOf("export function closeRenamedManuscript("));
+    expect(close.slice(0, 300)).toContain("stopOldNameWatch(from);");
+    expect(srcSource("extension.ts")).toMatch(/onDidRenameFiles\(\(event\) => \{\s*for \(const file of event\.files\) stopOldNameWatch\(fromUri\(file\.oldUri\)\);/);
+  });
+
   test("回せなかった字は捨てずに控える", () => {
     const carry = source.slice(source.indexOf("private async carryLateEdit("));
     expect(carry.slice(0, 2500)).toMatch(/makeReadonlyRescue\(manuscriptLedgerKey\(uri\), text, base/);

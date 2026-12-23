@@ -105,7 +105,7 @@ function runBlock(): {
     const viewHold = () => ({ offset: 3 });
     const flushUnsent = (reason) => env.flushed.push(reason);
     const askSave = () => {
-      if (renameHeld) { renameSaveAsked = true; return; }
+      if (renameHeld) { renameSaveAsked = true; vscode.postMessage({ type: "renameSave" }); return; }
       env.saveAgain.push("保存");
     };
     let composing = false;
@@ -331,11 +331,13 @@ describe("校閲中の帯と赤い枠", () => {
     screen.hold({ type: "renameHold", id: 2, on: true });
     screen.hold({ type: "renameHold", on: false });
     expect(screen.saveAgain, "押していない回は頼まない").toHaveLength(1);
-    // 返事が途絶えて自分から戻したとき：名前はもう変わっているかもしれない。頼むと古い名前へ書く
+    // 上限で自分から戻したとき：捨てずに頼む（名前が変わっていれば、拡張機能が新しい名前へ保存する）
+    screen.flushTimers();
     screen.hold({ type: "renameHold", id: 3, on: true });
     screen.pressSave();
+    expect(screen.posted.at(-1), "押されたことを、その場で拡張機能へ伝える").toEqual({ type: "renameSave" });
     screen.flushTimers();
-    expect(screen.saveAgain).toHaveLength(1);
+    expect(screen.saveAgain).toHaveLength(2);
   });
 
   it("校閲中に止めて戻しても、校閲の止めは外れない", () => {

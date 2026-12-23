@@ -37,4 +37,16 @@ describe("名前を変えている間に届いた字", () => {
     expect(await late.route("本文あい", carry)).toBe(false);
     expect(carried).toEqual([]);
   });
+
+  test("保存の行き先：止めていなければその場で、変わったら新しい名前、変えなければいつもどおり", async () => {
+    const late = new RenameLateEdits();
+    expect(await late.destination()).toBeUndefined();
+    late.hold("本文");
+    const kept = late.destination();
+    late.settle(undefined);
+    expect([await kept, late.movedTo]).toEqual([undefined, undefined]);
+    late.hold("本文");
+    late.settle("新.md");
+    expect([await late.destination(), late.movedTo]).toEqual(["新.md", "新.md"]);
+  });
 });

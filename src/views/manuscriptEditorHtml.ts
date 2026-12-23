@@ -3657,9 +3657,11 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   let saveFailKind = null;
 
   function askSave() {
-    // 名前を変えている間は保存を始めない。変えなかったら、戻したところで頼み直す
+    // 名前を変えている間は保存を始めない。変えなかったら、戻したところで頼み直す。
+    // 変わったら、拡張機能が新しい名前の原稿を保存する（この面は閉じる）
     if (typeof renameHeld !== "undefined" && renameHeld) {
       renameSaveAsked = true;
+      vscode.postMessage({ type: "renameSave" });
       return;
     }
     /*
@@ -6049,17 +6051,14 @@ ${RESUME_WRITING_LABEL ? `
   */
   let renameHeld = false;
   let renameHoldTimer = null;
-  /** 止めている間に保存を押したか（変えたときは、止める前の保存ですべて書けている） */
+  /** 止めている間に保存を押したか */
   let renameSaveAsked = false;
   /** 頼んだ拡張機能が返事をしないまま消えても、打てないままにしない */
   const RENAME_HOLD_MAX_MS = 15000;
 
   function takeRenameHold(message) {
     if (message.on !== true) {
-      const saveAsked = renameSaveAsked;
       releaseRenameHold();
-      // 頼み直すのは、変えなかったと分かったこの道だけ（上限で戻した道では、古い名前へ書きかねない）
-      if (saveAsked) askSave();
       return;
     }
     if (composing) {
@@ -6080,7 +6079,11 @@ ${RESUME_WRITING_LABEL ? `
     renameHoldTimer = null;
     renameHeld = false;
     setReviewLocked(reviewLockBand.classList.contains("open"));
+    // 押された保存を捨てない。上限で戻した道でも頼む——名前がもう変わっていれば、拡張機能が
+    // 新しい名前のほうを保存する。拡張機能が居なければ、保存できていないと下の欄に出る
+    if (!renameSaveAsked) return;
     renameSaveAsked = false;
+    askSave();
   }
 
   /** 変換が終わったあとに、待たせていた状態を当てる（確定ぶんの input を待つため1周まわす） */

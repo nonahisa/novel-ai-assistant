@@ -245,7 +245,7 @@ async function run(scenes: Scene[]): Promise<Tally> {
       const renamed = world.has(world.newName) && !other;
       if (renamed && world.has(OLD)) {
         tally.split += 1;
-        if (!warned.some((text) => text.includes(world.newName) && text.includes("古い名前"))) tally.untold += 1;
+        if (!warned.some((text) => text.includes(world.newName) && text.includes("同じ話が2つのファイルにあります"))) tally.untold += 1;
       }
       if (other) tally.sameName += 1;
       else if (!renamed && world.reached) tally.kept += 1;

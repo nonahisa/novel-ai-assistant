@@ -88,10 +88,13 @@ export function planNoteTitleRename(input: {
   const head = noteHeadTitle(input.text, input.memoMarkers);
   if (!head) return { kind: "none" };
   const fileName = path.basename(input.filePath);
-  // 題に「第3話」や日付から書いてあるときは落とす（足すと話数が二重になる。renameWithSubtitle と同じ）
-  const title = stripChapterLabel(head, formatChapterLabel(parseEpisodeFileName(fileName)));
+  const title = titleForName(head, fileName);
   if (!title) return { kind: "none" };
   if (!retitledFileName(fileName, title)) return { kind: "none" };
+  // 記号だけの題は、ファイル名から題として読み戻せず、保存のたびに後ろへ積み重なる
+  if (!/[\p{L}\p{N}]/u.test(title)) {
+    return { kind: "refused", title: head, reason: "題が記号だけなので、ファイル名にできません。" };
+  }
   const check = checkSubtitleRetitle(fileName, title);
   if (!check.ok) return { kind: "refused", title: head, reason: check.reason };
   if (isReservedFileName(check.fileName)) {
@@ -108,7 +111,21 @@ export function planNoteTitleRename(input: {
       reason: "題が長く、ファイル名の長さの上限を超えます。題を短くすると変えられます。",
     };
   }
+  // 変えたあとの名前からも、同じ題と読めること。読めないと、保存のたびに名前が変わり続ける
+  const again = titleForName(head, check.fileName);
+  if (again && retitledFileName(check.fileName, again)) {
+    return {
+      kind: "refused",
+      title: head,
+      reason: "この題は、ファイル名にすると題として読み取れなくなります。",
+    };
+  }
   return { kind: "rename", title: head, fileName: check.fileName };
+}
+
+/** 題に「第3話」や日付から書いてあるときは落とす（足すと話数が二重になる。renameWithSubtitle と同じ） */
+function titleForName(head: string, fileName: string): string | null {
+  return stripChapterLabel(head, formatChapterLabel(parseEpisodeFileName(fileName)));
 }
 
 /* ── ［今の名前のまま］の控え ─────────────────────── */
@@ -163,6 +180,10 @@ export interface NoteTitleSwapSteps {
   /** いまの文書の本文 */
   text(): Promise<string>;
   plan(text: string): NoteTitlePlan;
+  /** 変えてよい条件（設定・作品の登録）が、待つ間に変わっていないか。**待ちを挟まずに答えること** */
+  allowed(): boolean;
+  /** 変える元のファイルが、まだディスクと話の一覧にあるか */
+  present(): Promise<boolean>;
   /** その名前のファイルがもうあるか */
   exists(fileName: string): Promise<boolean>;
   /** 名前を変える（`applyEpisodeRename`）。**呼ばれたその場で、待ちを挟まずに改名を始めること** */
@@ -171,8 +192,11 @@ export interface NoteTitleSwapSteps {
   finish(renamed: boolean): void;
 }
 
-/** 保存を頼んだ結果。refused は保存できなかった、timeout は待つ上限を過ぎた */
-export type NoteTitleSaveOutcome = "saved" | "refused" | "timeout";
+/**
+ * 保存を頼んだ結果。refused は保存できなかった、timeout は待つ上限を過ぎた、gone はファイルが
+ * もう無いので頼まなかった（頼むと、VS Code が古い名前のファイルを作り直し、同じ話が2つに割れる）
+ */
+export type NoteTitleSaveOutcome = "saved" | "refused" | "timeout" | "gone";
 
 export type NoteTitleSwapResult =
   | { kind: "renamed"; fileName: string }
@@ -185,6 +209,7 @@ export type NoteTitleSwapResult =
 
 export const SAVE_REFUSED_REASON = "保存できなかったため";
 export const SAVE_STUCK_REASON = "保存が終わらないため";
+export const FILE_MOVED_REASON = "ファイルの場所が変わったため";
 
 /** 同じ名前のファイルがあるときの理由 */
 export function sameNameReason(fileName: string): string {
@@ -217,6 +242,7 @@ export async function runNoteTitleSwap(
       const before = await steps.text();
       const saved = await steps.save();
       if (saved === "timeout") return { kind: "busy" };
+      if (saved === "gone") return { kind: "failed", reason: FILE_MOVED_REASON };
       if (saved === "refused") {
         // 保存を待つ間に続きが入ると、書けていても「できなかった」が返る。本文が同じなら本当に断られた
         if ((await steps.text()) !== before) return { kind: "busy" };
@@ -233,9 +259,11 @@ export async function runNoteTitleSwap(
     if (await steps.exists(plan.fileName)) {
       return { kind: "refused", title: plan.title, reason: sameNameReason(plan.fileName) };
     }
+    if (!(await steps.present())) return { kind: "failed", reason: FILE_MOVED_REASON };
     // 上の待ちの間に、ほかの道（ほかの拡張機能など）で本文が変わっていないか
     if ((await steps.text()) !== text) return { kind: "busy" };
     if (steps.hasUnsaved() || !steps.quiet()) return { kind: "busy" };
+    if (!steps.allowed()) return { kind: "failed" };
     renamed = await steps.rename(plan.fileName);
     return renamed ? { kind: "renamed", fileName: plan.fileName } : { kind: "failed" };
   } finally {
@@ -245,46 +273,29 @@ export async function runNoteTitleSwap(
 
 /* ── 後ろの備え：古い名前が残った・戻ったときの知らせ ─────────── */
 
-/** 改名のあとに戻ってきた、古い名前のファイルの見立て */
-export type OldNameFile = "same" | "oldIsNewer" | "newIsNewer" | "unknown";
+/** 古い名前の画面にだけ、保存していない字が残っているとき */
+export function oldNameNotice(input: { oldName: string; newName: string }): string {
+  return (
+    `古い名前「${input.oldName}」の画面に、保存していない字が残っています。保存せずに、その字を「${input.newName}」へ写してください。` +
+    "古い名前のファイルができていたら、中を見比べて、残すほうを決めてください。"
+  );
+}
 
 /**
- * 古い名前の未保存の字と、戻ってきた古い名前のファイルを、作者に知らせる文。
- * **ファイルは消さない**ので、どちらが新しいかと、どう片づけるかまで書く。
+ * 古い名前と新しい名前のファイルが、両方あるとき。**片づけ方は言わない**——どちらを残すかを決められるのは
+ * 作者だけで、知らせを読むまでに名前がまた変わっていることもある。決める手がかりに更新の時刻を添える
  */
-export function oldNameNotice(input: {
+export function twoFilesNotice(input: {
   oldName: string;
   newName: string;
-  /** 古い名前の画面に、保存していない字が残っている */
+  oldTime: string;
+  newTime: string;
+  /** 古い名前の画面に、保存していない字も残っている */
   unsaved: boolean;
-  /** 古い名前のファイルが戻っていれば、その見立て */
-  back?: OldNameFile;
 }): string {
-  const { oldName, newName, unsaved, back } = input;
-  const parts: string[] = [];
-  if (unsaved) {
-    parts.push(
-      `古い名前「${oldName}」の画面に、保存していない字が残っています。保存せずに、その字を「${newName}」へ写してください。`
-    );
-  }
-  if (back === undefined) {
-    parts.push(
-      `古い名前のファイルができていたら、同じ話が2つになっています。中身を見比べて、「${newName}」のほうへまとめてください。`
-    );
-    return parts.join("");
-  }
-  parts.push(`名前を変えたあとに、古い名前のファイル「${oldName}」がもう一度できました。`);
-  if (back === "same") {
-    parts.push(`中身は「${newName}」と同じです。「${oldName}」のほうを削除してください。`);
-  } else {
-    parts.push(
-      back === "oldIsNewer"
-        ? `「${oldName}」のほうが新しいです。`
-        : back === "newIsNewer"
-          ? `「${newName}」のほうが新しいです。`
-          : "どちらが新しいかは分かりませんでした。",
-      `中身を見比べ、足りない字を「${newName}」へ写してから、「${oldName}」を削除してください。`
-    );
-  }
-  return parts.join("");
+  return (
+    `同じ話が2つのファイルにあります：「${input.newName}」（更新 ${input.newTime}）と「${input.oldName}」（更新 ${input.oldTime}）。` +
+    "中を見比べて、残すほうを決めてください。" +
+    (input.unsaved ? `「${input.oldName}」の画面には、保存していない字も残っています。` : "")
+  );
 }

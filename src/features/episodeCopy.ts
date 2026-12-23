@@ -24,6 +24,7 @@ import { notifyDone } from "../views/notify";
 import { askText } from "../views/dialogs";
 import { followEpisodeFileRenames, renameFollowNotice } from "./episodeLedgers";
 import { noteCoverFileName } from "../core/noteCover";
+import { ownWriteOf } from "../core/runningSaves";
 import { scanWork } from "../core/scanner";
 import {
   carryAppearanceToRenamed,
@@ -244,6 +245,9 @@ export async function applyEpisodeRename(
     閉じると開いたばかりの新しい面まで閉じる。閉じなくても、保存先は同じファイルのまま
   */
   const caseOnly = path.isSamePath(episode.filePath, target);
+  // 記事の題をファイル名へ反映する機能が書いている途中なら、書き終わりを待つ（無ければ待ちを挟まない）
+  const writing = ownWriteOf(path.pathKeyForComparison(episode.filePath));
+  if (writing) await writing.catch(() => undefined);
   try {
     // **開いている原稿エディターの見た目を新しい名前へ持って行く**
     // （.md 化と同じ手当て。名前を変える前に取る。設計書6.25.5）

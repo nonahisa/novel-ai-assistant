@@ -9,12 +9,12 @@ import { useLogFile, workLog } from "../core/logger";
 import { cachedMemoMarkersForPath } from "../core/memoMarkerStore";
 import {
   NOTE_TITLE_KEPT_KEY,
+  FILE_MOVED_REASON,
   SAVE_REFUSED_REASON,
   SAVE_STUCK_REASON,
   isNoteTitleKept,
   keepNoteTitle,
   noteTitleModeOf,
-  oldNameNotice,
   parseNoteTitleKept,
   planNoteTitleRename,
   runNoteTitleSwap,
@@ -23,13 +23,13 @@ import {
   type NoteTitlePlan,
   type NoteTitleSaveOutcome,
   type NoteTitleSwapResult,
-  type OldNameFile,
 } from "../core/noteTitleFileName";
-import { RunningSaves } from "../core/runningSaves";
+import { RunningSaves, trackOwnWrite } from "../core/runningSaves";
 import { readTextFile } from "../core/textFile";
 import { notifyDone, whenNoticePicked } from "../views/notify";
 import { applyEpisodeRename } from "./episodeCopy";
 import { manuscriptRenameFaces, type ManuscriptRenameFaces } from "./manuscriptEditor";
+import { tellTwoFiles, watchOldName } from "./oldNameWatch";
 import { settleManuscriptsOf } from "./presave";
 
 /**
@@ -54,7 +54,7 @@ const ACTION_LABEL = "ファイル名の変更";
 const IDLE_MS = 800;
 /** 手が止まるのを待つ上限。過ぎたら今回は変えない（次の保存でまた来る） */
 const IDLE_WAIT_MS = 60_000;
-const IDLE_POLL_MS = 200;
+const IDLE_POLL_MS = 100;
 /**
  * 最後に保存が動いてから、名前を変え始めるまでの静かな間。
  *
@@ -66,8 +66,13 @@ const SAVE_QUIET_MS = 2000;
 const SAVE_STUCK_MS = 10_000;
 /** 画面を止めておく上限。画面は15秒で自分から止めるのをやめるので、それより十分短くする */
 const HELD_MAX_MS = 6000;
-/** 改名のあと、古い名前のファイルが戻っていないかを見る時刻。参加者の上限を過ぎた所まで見る */
-const OLD_NAME_CHECKS_MS = [0, 1000, 4000];
+/**
+ * 1回の変更で、こちらから書く保存の上限。過ぎたら、作者かほかの道の保存を待つ
+ * （書き続けている間に、頼まれていない保存をくり返さない）
+ */
+const OWN_WRITES_MAX = 2;
+/** 改名が返ってこないのを待つ上限。過ぎたら、その原稿を「変えている最中」から外す */
+const RENAME_LIMIT_MS = 30_000;
 
 /** 見ている間に起きたこと（handle が、もう一度見るかを決める） */
 type LookResult = "asked" | "refused" | "other" | NoteTitleSwapResult["kind"];
@@ -91,7 +96,7 @@ export class NoteTitleRenamer {
    */
   private readonly busy = new Map<string, { again?: string }>();
   /** 訊いている問い（ファイルごとに1つ）。題か設定が変わったら無効にして、訊き直す */
-  private readonly asking = new Map<string, { id: number; title: string; fileName: string }>();
+  private readonly asking = new Map<string, { id: number; title: string }>();
   private askSeq = 0;
   /** もう出した「変えられない」理由（この起動中。同じ題の間は繰り返さない） */
   private readonly refusedShown = new Set<string>();
@@ -107,6 +112,11 @@ export class NoteTitleRenamer {
   /** VS Code が書き終えた（`onDidSaveTextDocument`） */
   saveFinished(document: vscode.TextDocument): void {
     this.saves.finished(keyOf(fromUri(document.uri)), Date.now());
+  }
+
+  /** 文書を閉じた（`onDidCloseTextDocument`） */
+  documentClosed(document: vscode.TextDocument): void {
+    this.saves.closed(keyOf(fromUri(document.uri)), Date.now());
   }
 
   /** 作者が note の面で保存した。待たせずに続きを走らせる */
@@ -153,10 +163,8 @@ export class NoteTitleRenamer {
       mode === "off" || isEditorMode() ? { kind: "none" } : planOf(filePath, text);
     const shown = this.asking.get(key);
     if (shown) {
-      const same =
-        plan.kind === "rename" && plan.title === shown.title && plan.fileName === shown.fileName;
       // 同じ題のままなら重ねて出さない
-      if (same && mode === "ask") return "asked";
+      if (plan.kind === "rename" && plan.title === shown.title && mode === "ask") return "asked";
       this.asking.delete(key);
     }
     if (plan.kind === "none") return "other";
@@ -164,19 +172,41 @@ export class NoteTitleRenamer {
     if (!work) return "other";
     // 断った題は、自動に切り替えたあとも変えない（作者がその名前を選んでいる）
     if (isNoteTitleKept(this.readKept(), key, plan.title)) return "other";
-    if (!(await this.findEpisode(work, filePath)) || (await isLocked(work, filePath))) return "other";
-    if (plan.kind === "refused") {
-      this.tellRefused(filePath, plan.title, plan.reason);
-      return "refused";
+    if (mode === "ask" && !forceAsk) {
+      /*
+        題を直しながら続けて保存している間は訊かない（保存のたびに知らせが積もる）。静かになってから、
+        最後に保存した題で1回だけ訊く。後の保存があれば、exclusive がそちらで見直す
+      */
+      await this.waitQuiet(filePath);
+      if (this.busy.get(key)?.again !== undefined) return "other";
+      // 保存のあとに題を打ちかけている。次の保存で見る
+      const now = planOf(filePath, await textNow(filePath));
+      if (now.kind === "none" || now.title !== plan.title) return "other";
     }
-    if (await sameNameExists(filePath, plan.fileName)) {
-      this.tellRefused(filePath, plan.title, sameNameReason(plan.fileName));
+    if (!(await this.findEpisode(work, filePath)) || (await isLocked(work, filePath))) return "other";
+    // 開いたままの文書は、大小だけを変える前の名前を持ち続ける。ディスクの字の並びで決める
+    const real = planOf(await actualPath(filePath), text);
+    if (real.kind === "none") return "other";
+    const refusal =
+      real.kind === "refused"
+        ? real.reason
+        : (await sameNameExists(filePath, real.fileName))
+          ? sameNameReason(real.fileName)
+          : await encodingRefusal(filePath);
+    if (real.kind === "refused" || refusal) {
+      this.tellRefused(filePath, real.title, refusal ?? "");
       return "refused";
     }
     // 待つ間に打ちかけた題では変えない（作者が保存した題のときだけ）
-    if (mode === "auto") return (await this.change(work, filePath, plan.title)).kind;
-    this.ask(work, filePath, plan);
+    if (mode === "auto") return (await this.change(work, filePath, real.title, true)).kind;
+    this.ask(work, filePath, real);
     return "asked";
+  }
+
+  /** 保存が静かになるまで待つ（長くても1分） */
+  private async waitQuiet(filePath: string): Promise<void> {
+    const deadline = Date.now() + IDLE_WAIT_MS;
+    while (!this.quiet(filePath) && Date.now() < deadline) await sleep(IDLE_POLL_MS);
   }
 
   private ask(
@@ -186,7 +216,7 @@ export class NoteTitleRenamer {
   ): void {
     const key = keyOf(filePath);
     const id = ++this.askSeq;
-    this.asking.set(key, { id, title: plan.title, fileName: plan.fileName });
+    this.asking.set(key, { id, title: plan.title });
     const shown = vscode.window.showInformationMessage(
       `記事の題に合わせて、ファイル名を変えますか？「${paths.basename(filePath)}」→「${plan.fileName}」`,
       RENAME_LABEL,
@@ -218,6 +248,11 @@ export class NoteTitleRenamer {
           await this.keep(key, plan.title);
           return;
         }
+        if (!(await isOnDisk(filePath))) {
+          useLogFile(work.folderPath);
+          notifyDone("もう名前が変わっています。この知らせでは何も変えていません。");
+          return;
+        }
         await this.exclusive(filePath, () => this.changeAsShown(work, filePath, plan.title, picked));
       },
       { label: "記事の題をファイル名へ", workFolder: work.folderPath }
@@ -231,7 +266,7 @@ export class NoteTitleRenamer {
     title: string,
     picked: string
   ): Promise<LookResult> {
-    const result = await this.change(work, filePath, title);
+    const result = await this.change(work, filePath, title, false);
     if (picked === AUTO_LABEL) await setAuto();
     if (result.kind === "busy") {
       void vscode.window.showWarningMessage(
@@ -251,11 +286,13 @@ export class NoteTitleRenamer {
    * 手が止まり、保存も静かになるのを待って、名前を変える。長く待つのは、画面を止める前だけ。
    *
    * @param title 作者に見せた題か、作者が保存した題。いまの題が違えば変えない
+   * @param auto 自動の道か（待つ間に自動の設定が切られたら、やめる）
    */
   private async change(
     work: WorkEntry,
     filePath: string,
-    title: string
+    title: string,
+    auto: boolean
   ): Promise<NoteTitleSwapResult> {
     const deadline = Date.now() + IDLE_WAIT_MS;
     const key = keyOf(filePath);
@@ -263,17 +300,26 @@ export class NoteTitleRenamer {
       if (result.kind === "refused") this.tellRefused(filePath, result.title, result.reason);
       if (result.kind === "failed" && result.reason) {
         void vscode.window.showWarningMessage(
-          `${result.reason}、「${paths.basename(filePath)}」の名前を変えませんでした。保存できると、もう一度確かめます。`
+          `${result.reason}、「${paths.basename(filePath)}」の名前を変えませんでした。` +
+            (result.reason === FILE_MOVED_REASON ? "" : "保存できると、もう一度確かめます。")
         );
       }
       return result;
     };
+    const allowed = (): boolean =>
+      this.deps.workOf(filePath)?.id === work.id &&
+      !isEditorMode() &&
+      (!auto || readMode(toUri(filePath)) === "auto");
+    const own = { writes: 0 };
     for (;;) {
       if ((this.saves.runningFor(key, Date.now()) ?? 0) > SAVE_STUCK_MS) {
         return finish({ kind: "failed", reason: SAVE_STUCK_REASON });
       }
-      if (manuscriptRenameFaces(filePath).idleMs() >= IDLE_MS && this.quiet(filePath)) {
-        const result = await this.saveThenSwap(work, filePath, title);
+      if (!allowed()) return { kind: "failed" };
+      // こちらの保存の回数を使い切ったら、ほかの道で保存されるまで画面を止めにいかない
+      const mayWrite = own.writes < OWN_WRITES_MAX || !hasUnsaved(filePath);
+      if (this.ready(filePath) && mayWrite) {
+        const result = await this.saveThenSwap({ work, filePath, title, allowed, own });
         // 変換中・待つ間に字や保存が入った。もう一度待つ
         if (result.kind !== "busy") return finish(result);
       }
@@ -285,7 +331,12 @@ export class NoteTitleRenamer {
     }
   }
 
-  /** 保存が走っておらず、最後の保存から十分に間が空いているか */
+  /** 手が止まり、保存も静かか */
+  private ready(filePath: string): boolean {
+    return manuscriptRenameFaces(filePath).idleMs() >= IDLE_MS && this.quiet(filePath);
+  }
+
+  /** 保存が走っておらず、最後の（こちらから頼んだもののほかの）保存から十分に間が空いているか */
   private quiet(filePath: string): boolean {
     return (
       this.saves.quietFor(keyOf(filePath), Date.now()) >= SAVE_QUIET_MS &&
@@ -294,49 +345,94 @@ export class NoteTitleRenamer {
     );
   }
 
-  /** 画面を止める前に、未保存の字と走っている保存を片づけておく（止めている時間を短くする） */
-  private async saveThenSwap(
-    work: WorkEntry,
-    filePath: string,
-    title: string
-  ): Promise<NoteTitleSwapResult> {
-    const before = await textNow(filePath);
-    const saved = await saveOpenDocuments(filePath, SAVE_STUCK_MS);
-    if (saved === "timeout") return { kind: "failed", reason: SAVE_STUCK_REASON };
-    if (saved === "refused") {
-      return (await textNow(filePath)) === before
-        ? { kind: "failed", reason: SAVE_REFUSED_REASON }
-        : { kind: "busy" };
+  /**
+   * 画面を止める前に、未保存の字を書いておく。**止めてからは書かない**——書き終わるまで打鍵を
+   * 受け取れず、作者の打った字が入らない。書いている間に続きを打たれたら、次の手休めを待つ
+   */
+  private async saveThenSwap(job: RenameJob): Promise<NoteTitleSwapResult> {
+    const { work, filePath } = job;
+    if (!(await this.stillThere(work, filePath))) return { kind: "failed", reason: FILE_MOVED_REASON };
+    if (hasUnsaved(filePath)) {
+      // 変換中なら止められず、いま書いても変えられない。書く前に確かめて、保存の回数を無駄にしない
+      const probe = manuscriptRenameFaces(filePath);
+      const free = await probe.hold();
+      probe.release();
+      if (!free) return { kind: "busy" };
+      const before = await textNow(filePath);
+      const names = await namesBeside(filePath);
+      const written = (await readTextFile(filePath)).text;
+      const saved = await this.saveOpenDocuments(job, SAVE_STUCK_MS);
+      // 書いている途中で外の名前が変わると、書き終わりが古い名前のファイルを作り直す。直前の確かめでは防げない
+      const twin = await movedWhileWriting(filePath, names, written);
+      if (twin !== undefined) {
+        await tellTwoFiles(work, filePath, twin);
+        return { kind: "failed" };
+      }
+      if (saved === "gone") return { kind: "failed", reason: FILE_MOVED_REASON };
+      if (saved === "timeout") return { kind: "failed", reason: SAVE_STUCK_REASON };
+      if (saved === "refused") {
+        return (await textNow(filePath)) === before && this.quiet(filePath)
+          ? { kind: "failed", reason: SAVE_REFUSED_REASON }
+          : { kind: "busy" };
+      }
+      // 書いている間に続きを打っていれば、止めない（手休めの長さは、書く前に見てある）
+      if (hasUnsaved(filePath) || !this.quiet(filePath)) return { kind: "busy" };
     }
-    if (!this.quiet(filePath)) return { kind: "busy" };
-    return this.swap(work, filePath, manuscriptRenameFaces(filePath), title);
+    return this.swap(job, manuscriptRenameFaces(filePath));
+  }
+
+  /**
+   * ファイルが、まだディスクと話の一覧にあるか。**保存を頼む直前に必ず見る**——VS Code は無くなった
+   * ファイルへも保存でき、外で名前が変わったあとに頼むと、古い名前のファイルを作り直して話を2つに割る
+   */
+  private async stillThere(work: WorkEntry, filePath: string): Promise<boolean> {
+    return (await this.findEpisode(work, filePath)) !== undefined && (await isOnDisk(filePath));
+  }
+
+  /**
+   * 開いている文書に保存を頼んで待つ。**未保存でなくても頼む**——VS Code は、同じ版の保存が走っていれば
+   * 未変更でもそれに合流するので、走っている書き込みを待てる（待てない間合いは RunningSaves が見る）
+   */
+  private async saveOpenDocuments(job: RenameJob, limitMs: number): Promise<NoteTitleSaveOutcome> {
+    const run = async (): Promise<NoteTitleSaveOutcome> => {
+      for (const document of openDocumentsOf(job.filePath)) {
+        if (!(await this.stillThere(job.work, job.filePath))) return "gone";
+        const writes = hasUnsavedEdits(document);
+        if (writes) job.own.writes += 1;
+        const settled = this.saves.own(keyOf(job.filePath), writes);
+        try {
+          const saving = Promise.resolve(document.save());
+          if (writes) trackOwnWrite(keyOf(job.filePath), saving);
+          if (!(await saving) && !document.isClosed) return "refused";
+        } catch {
+          // 待つ間に閉じた文書は、保存するものが無い
+          if (!document.isClosed) return "refused";
+        } finally {
+          settled(Date.now());
+        }
+      }
+      return "saved";
+    };
+    return within(run(), limitMs, "timeout" as const);
   }
 
   private async swap(
-    work: WorkEntry,
-    filePath: string,
-    faces: ManuscriptRenameFaces,
-    title: string
+    { work, filePath, title, allowed, ...job }: RenameJob,
+    faces: ManuscriptRenameFaces
   ): Promise<NoteTitleSwapResult> {
     const episodes = await this.deps.episodesOf(work);
     const episode = episodes.find((one) => paths.isSamePath(one.filePath, filePath));
-    if (!episode || (await isLocked(work, filePath))) return { kind: "failed" };
+    if (!episode) return { kind: "failed", reason: FILE_MOVED_REASON };
+    if (await isLocked(work, filePath)) return { kind: "failed" };
+    const refusal = await encodingRefusal(filePath);
+    if (refusal) return { kind: "refused", title, reason: refusal };
+    const realPath = await actualPath(filePath);
     const folder = paths.dirname(filePath);
-    const oldName = paths.basename(filePath);
+    const oldName = paths.basename(realPath);
     const caseOnly = (fileName: string): boolean =>
       paths.isSamePath(paths.join(folder, fileName), filePath);
     // 「エンコード付きで再度開く」で選んだ文字コードは、新しい名前へは引き継がれない
     const encoding = encodingOf(filePath);
-    if (encoding === undefined && openDocumentsOf(filePath).length > 0) {
-      // 古い VS Code は文字コードを教えず、指定して開く口も無い。化けて開いたものを保存させない
-      if ((await readTextFile(filePath)).encoding === "shift_jis") {
-        return {
-          kind: "refused",
-          title,
-          reason: "Shift_JIS の原稿は、この VS Code では文字コードを保って開き直せません。",
-        };
-      }
-    }
     const heldFrom = Date.now();
     const heldLeft = (): number => HELD_MAX_MS - (Date.now() - heldFrom);
     let reopened: Promise<void> | undefined;
@@ -344,17 +440,23 @@ export class NoteTitleRenamer {
       {
         hold: () => faces.hold(),
         settle: () => settleManuscriptsOf(work, ACTION_LABEL),
-        hasUnsaved: () => openDocumentsOf(filePath).some(hasUnsavedEdits),
-        save: () => saveOpenDocuments(filePath, Math.max(0, heldLeft())),
+        hasUnsaved: () => hasUnsaved(filePath),
+        // 止めている間は書かない。未保存が残っていたら、画面を戻して出直す
+        save: async () =>
+          hasUnsaved(filePath)
+            ? "timeout"
+            : this.saveOpenDocuments({ work, filePath, title, allowed, ...job }, Math.max(0, heldLeft())),
+        allowed,
+        present: () => this.stillThere(work, filePath),
         quiet: () => heldLeft() > 0 && this.quiet(filePath),
         block: () => faces.block(),
         text: () => textNow(filePath),
-        plan: (text) => planOf(filePath, text),
+        plan: (text) => planOf(realPath, text),
         exists: (fileName) => sameNameExists(filePath, fileName),
-        rename: (fileName) => {
+        rename: async (fileName) => {
           // 大小だけの違いでは面を開き直さない（控えると、次に開いたときに古い場所を当てる）
           if (!caseOnly(fileName)) faces.prepare(paths.join(folder, fileName));
-          return applyEpisodeRename(
+          const renaming = applyEpisodeRename(
             work,
             episode,
             fileName,
@@ -368,6 +470,15 @@ export class NoteTitleRenamer {
               },
             }
           );
+          const done = await within(renaming, RENAME_LIMIT_MS, "timeout" as const);
+          if (done !== "timeout") return done;
+          // 名前はもう変わっていて、記録の付け替えが長いだけなら、変わったとして進む
+          if (reopened) return true;
+          logRename(work, `「${oldName}」の名前の変更が返ってきません（${RENAME_LIMIT_MS / 1000}秒）。待つのをやめました。`);
+          void vscode.window.showWarningMessage(
+            `「${oldName}」の名前の変更が終わりません。作品一覧で、名前が変わっているかを確かめてください。`
+          );
+          return false;
         },
         finish: (renamed) => {
           if (!renamed && !reopened) faces.release();
@@ -406,6 +517,18 @@ export class NoteTitleRenamer {
   }
 }
 
+/** 名前を変える1回ぶんの頼み */
+interface RenameJob {
+  work: WorkEntry;
+  filePath: string;
+  /** 作者に見せた題か、作者が保存した題 */
+  title: string;
+  /** 変えてよい条件が、待つ間に変わっていないか */
+  allowed: () => boolean;
+  /** こちらから書いた保存の回数 */
+  own: { writes: number };
+}
+
 function readMode(uri: vscode.Uri): NoteTitleMode {
   return noteTitleModeOf(vscode.workspace.getConfiguration("novelai", uri).get(NOTE_TITLE_SETTING));
 }
@@ -431,31 +554,78 @@ async function textNow(filePath: string): Promise<string> {
   return openDocumentsOf(filePath)[0]?.getText() ?? (await readTextFile(filePath)).text;
 }
 
-/**
- * 開いている文書に保存を頼んで待つ。**未保存でなくても頼む**——VS Code は、同じ版の保存が走っていれば
- * 未変更でもそれに合流するので、走っている書き込みを待てる（待てない間合いは RunningSaves が見る）
- */
-async function saveOpenDocuments(filePath: string, limitMs: number): Promise<NoteTitleSaveOutcome> {
+/** 上限まで待つ。過ぎたら `late` を返す（待っていたものは止まらない） */
+async function within<T, L>(work: Promise<T>, limitMs: number, late: L): Promise<T | L> {
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const limit = new Promise<NoteTitleSaveOutcome>((resolve) => {
-    timer = setTimeout(() => resolve("timeout"), limitMs);
+  const limit = new Promise<L>((resolve) => {
+    timer = setTimeout(() => resolve(late), limitMs);
   });
-  const run = async (): Promise<NoteTitleSaveOutcome> => {
-    for (const document of openDocumentsOf(filePath)) {
-      try {
-        if (!(await document.save()) && !document.isClosed) return "refused";
-      } catch {
-        // 待つ間に閉じた文書は、保存するものが無い
-        if (!document.isClosed) return "refused";
-      }
-    }
-    return "saved";
-  };
   try {
-    return await Promise.race([run(), limit]);
+    return await Promise.race([work, limit]);
   } finally {
     clearTimeout(timer);
   }
+}
+
+function hasUnsaved(filePath: string): boolean {
+  return openDocumentsOf(filePath).some(hasUnsavedEdits);
+}
+
+/** ディスクにあるか。確かめられないときは「無い」とする（あると決めて保存を頼まない） */
+async function isOnDisk(filePath: string): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(toUri(filePath));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** ディスクにある、実際の字の並びの場所（Windows は大小の違う名前でも同じファイルを開ける） */
+async function actualPath(filePath: string): Promise<string> {
+  const folder = paths.dirname(filePath);
+  const names = await namesBeside(filePath);
+  if (names.includes(paths.basename(filePath))) return filePath;
+  const found = names.find((name) => paths.isSamePath(paths.join(folder, name), filePath));
+  return found === undefined ? filePath : paths.join(folder, found);
+}
+
+/** 同じフォルダーにある名前（読めなければ空） */
+async function namesBeside(filePath: string): Promise<string[]> {
+  try {
+    const entries = await vscode.workspace.fs.readDirectory(toUri(paths.dirname(filePath)));
+    return entries.map(([name]) => name);
+  } catch {
+    return [];
+  }
+}
+
+/** こちらが書いている間に、書く前と同じ中身の別の名前のファイルが現れたか（外で名前が変わった跡） */
+async function movedWhileWriting(
+  filePath: string,
+  before: readonly string[],
+  written: string
+): Promise<string | undefined> {
+  if (before.length === 0 || !(await isOnDisk(filePath))) return undefined;
+  for (const name of await namesBeside(filePath)) {
+    if (before.includes(name) || paths.extname(name) !== paths.extname(filePath)) continue;
+    const found = paths.join(paths.dirname(filePath), name);
+    try {
+      if ((await readTextFile(found)).text === written) return found;
+    } catch {
+      // 読めないものは、同じ話とは言えない
+    }
+  }
+  return undefined;
+}
+
+/** 文字コードを引き継いで開き直せない原稿なら、変えない理由 */
+async function encodingRefusal(filePath: string): Promise<string | undefined> {
+  if (encodingOf(filePath) !== undefined || openDocumentsOf(filePath).length === 0) return undefined;
+  // 古い VS Code は文字コードを教えず、指定して開く口も無い。化けて開いたものを保存させない
+  return (await readTextFile(filePath)).encoding === "shift_jis"
+    ? "Shift_JIS の原稿は、この VS Code では文字コードを保って開き直せません。"
+    : undefined;
 }
 
 /** 開いている文書の文字コード（VS Code の名前）。閉じている・古い VS Code なら undefined */
@@ -532,55 +702,6 @@ async function keepEncoding(work: WorkEntry, to: string, encoding: string | unde
   void vscode.window.showWarningMessage(
     `「${paths.basename(to)}」を、前と同じ文字コードで開き直せませんでした。字が化けていたら、保存せずに閉じてください。`
   );
-}
-
-/**
- * 改名のあと、古い名前のファイルが戻っていないかを見る（後ろの備え）。
- *
- * 静かな間を置いても、上限を越える参加者・メニューの［ファイル］→［保存］など、見えない保存は残る。
- * 戻っていても**消さない**——そちらにだけ新しい字があるかもしれない
- */
-async function watchOldName(work: WorkEntry, from: string, to: string): Promise<void> {
-  const tell = (unsaved: boolean, back?: OldNameFile): void =>
-    void vscode.window.showWarningMessage(
-      oldNameNotice({ oldName: paths.basename(from), newName: paths.basename(to), unsaved, back })
-    );
-  let waited = 0;
-  let toldUnsaved = false;
-  for (const at of OLD_NAME_CHECKS_MS) {
-    if (at > waited) await sleep(at - waited);
-    waited = at;
-    const unsaved = openDocumentsOf(from).some(hasUnsavedEdits);
-    const back = await oldNameFile(from, to);
-    if (back) {
-      logRename(work, `古い名前のファイル「${paths.basename(from)}」が戻っていました（消していません）。`);
-      tell(unsaved, back);
-      return;
-    }
-    if (unsaved && !toldUnsaved) {
-      toldUnsaved = true;
-      tell(true);
-    }
-  }
-}
-
-/** 戻ってきた古い名前のファイルの見立て。無ければ undefined */
-async function oldNameFile(from: string, to: string): Promise<OldNameFile | undefined> {
-  let fromTime: number;
-  try {
-    fromTime = (await vscode.workspace.fs.stat(toUri(from))).mtime;
-  } catch {
-    return undefined;
-  }
-  try {
-    const [old, now] = await Promise.all([readTextFile(from), readTextFile(to)]);
-    if (old.text === now.text) return "same";
-    const toTime = (await vscode.workspace.fs.stat(toUri(to))).mtime;
-    return fromTime === toTime ? "unknown" : fromTime > toTime ? "oldIsNewer" : "newIsNewer";
-  } catch {
-    // 読めなくても、戻っていることは知らせる
-    return "unknown";
-  }
 }
 
 function logRename(work: WorkEntry, text: string): void {

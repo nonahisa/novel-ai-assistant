@@ -9,6 +9,17 @@ export class RenameLateEdits {
     | { promise: Promise<string | undefined>; resolve: (to: string | undefined) => void; base: string }
     | undefined;
 
+  /** 変わった先の名前（変わっていなければ undefined） */
+  private movedPath: string | undefined;
+  get movedTo(): string | undefined {
+    return this.movedPath;
+  }
+
+  /** 行き先が決まるのを待つ。待たせていなければ、その場で undefined（いつもどおり） */
+  async destination(): Promise<string | undefined> {
+    return this.move?.promise;
+  }
+
   /** ここから届く字を待たせる。@param base 待たせ始めたときの文書の本文 */
   hold(base: string): void {
     if (this.move) return;
@@ -22,6 +33,7 @@ export class RenameLateEdits {
   /** 行き先を決める。変えなかったなら undefined */
   settle(to: string | undefined): void {
     this.move?.resolve(to);
+    if (this.move) this.movedPath = to;
     // 変わったあとは、この面から届く字をずっと新しい名前へ回す（面はもう閉じる）
     if (to === undefined) this.move = undefined;
   }

@@ -117,6 +117,7 @@ import {
   type SentEdit,
 } from "../core/editQueue";
 import { RenameLateEdits } from "../core/renameLateEdits";
+import { stopOldNameWatch } from "./oldNameWatch";
 import {
   createScreenEditLedger,
   rebaseScreenEdit,
@@ -1064,6 +1065,8 @@ export function carryAppearanceToRenamed(from: string, to: string): void {
  * （変換の前に保存を通しているので、ここへ来るのは保存できなかった場合だけ）。
  */
 export function closeRenamedManuscript(from: string): void {
+  // 前の改名の見張りは、名前がまた変わったら的外れになる（改名の道はどれもここを通る）
+  stopOldNameWatch(from);
   // **同じ原稿の面が2枚あれば、両方閉じる**（6.25.11）。1枚でも残すと、
   // そこから保存したときに消えたはずの .txt が復活する
   const faces = openManuscripts.all(manuscriptLedgerKey(from));
@@ -2086,6 +2089,8 @@ type Incoming =
   | { type: "appearance"; vertical: boolean; size: number; compose: boolean }
   /** 打つのを止めた返事（名前を変える前。設計書6.69「記事の題をファイル名へ」） */
   | { type: "renameHeld"; id?: unknown; ok?: unknown; anchor?: unknown }
+  /** 名前を変えるために止めている間に、保存を押した */
+  | { type: "renameSave" }
   /** 最新話を書く（設計書6.25.5） */
   | { type: "openLatest" }
   /**
@@ -3207,6 +3212,13 @@ export class ManuscriptEditorProvider
     let renameHoldSeq = 0;
     /** 名前を変えている間に届いた字を、行き先が決まるまで待たせる */
     const lateEdits = new RenameLateEdits();
+    /** 止めている間に保存を押したか。名前が変わったら、新しい名前の原稿を保存する */
+    let saveHeld = false;
+    const saveMoved = async (to: string): Promise<vscode.TextDocument | undefined> => {
+      // 待たせた字が新しい名前へ入ってから
+      await appliedTracker.waitFor(lastReceivedSeq, SAVE_APPLY_WAIT_MS);
+      return this.saveRenamed(to);
+    };
     const postRename = async (message: { type: "renameHold"; id?: number; on: boolean }): Promise<void> => {
       try {
         await panel.webview.postMessage(message);
@@ -3333,7 +3345,12 @@ export class ManuscriptEditorProvider
           lateEdits.hold(toLf(document.getText()));
           return (await entry.settle(RENAME_BLOCK_WAIT_MS)) === "applied";
         },
-        settleMove: (to: string | undefined): void => lateEdits.settle(to),
+        settleMove: (to: string | undefined): void => {
+          lateEdits.settle(to);
+          // 変えなかったときは、画面が戻したところで頼み直す
+          if (saveHeld && to !== undefined) void saveMoved(to);
+          saveHeld = false;
+        },
       },
     };
     /*
@@ -3988,8 +4005,32 @@ export class ManuscriptEditorProvider
           await this.sendCount(panel, message.text, document, measureKind);
           break;
 
-        case "saveRequest":
+        case "renameSave":
+          if (lateEdits.movedTo === undefined) saveHeld = true;
+          else await saveMoved(lateEdits.movedTo);
+          break;
+
+        case "saveRequest": {
           entry.rename.lastSaveAskedAt = Date.now();
+          /*
+            名前が変わったあとも残った画面（未保存で閉じられなかった面など）からの保存は、新しい名前へ。
+            古い名前の文書を保存すると、消えたはずのファイルが戻る
+          */
+          const to = await lateEdits.destination();
+          if (to !== undefined) {
+            const saved = await saveMoved(to);
+            await Promise.resolve(
+              panel.webview.postMessage({
+                type: "saveResult",
+                seq: message.seq,
+                ok: saved !== undefined,
+                ...(saved
+                  ? { chars: countForDisplay(saved.getText(), extensionOf(saved), memoMarkersOf(saved)) }
+                  : { reason: `名前が「${paths.basename(to)}」に変わっています。そちらの原稿を開いて保存してください` }),
+              })
+            ).catch(() => undefined);
+            break;
+          }
           await this.saveFromButton(
             document,
             panel,
@@ -3999,6 +4040,7 @@ export class ManuscriptEditorProvider
             () => savedCount
           );
           break;
+        }
 
         case "renameHeld":
           if (typeof message.id === "number") {
@@ -5256,6 +5298,25 @@ export class ManuscriptEditorProvider
     if (result.ok && this.viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE) {
       this.deps.noteSavedByAuthor?.(document);
     }
+  }
+
+  /** 名前を変えている間に押された保存を、新しい名前の原稿で済ませる。できなければ知らせる */
+  private async saveRenamed(to: string): Promise<vscode.TextDocument | undefined> {
+    try {
+      const document = await vscode.workspace.openTextDocument(paths.toUri(to));
+      if (!document.isDirty || (await document.save())) return document;
+    } catch (error) {
+      logForFile(
+        to,
+        `原稿エディタ：名前を変える間に頼まれた保存ができませんでした：${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+    void vscode.window.showWarningMessage(
+      `「${paths.basename(to)}」を保存できていません。もう一度、保存してください。`
+    );
+    return undefined;
   }
 
   /**

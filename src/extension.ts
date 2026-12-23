@@ -672,6 +672,7 @@ import {
   renameWithSubtitle,
 } from "./features/episodeCopy";
 import { NoteTitleRenamer } from "./features/noteTitleRename";
+import { stopOldNameWatch } from "./features/oldNameWatch";
 import {
   removeChapter,
   renameChapter,
@@ -2677,7 +2678,12 @@ export async function activate(
   // 走っている保存の途中で名前を変えないための見張り（保存の中身には触らない）
   context.subscriptions.push(
     vscode.workspace.onWillSaveTextDocument((event) => noteTitleRenamer.saveStarted(event.document)),
-    vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document))
+    vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document)),
+    vscode.workspace.onDidCloseTextDocument((document) => noteTitleRenamer.documentClosed(document)),
+    // エクスプローラーでの改名（製品の中の改名は、面を閉じる所で見張りをやめる）
+    vscode.workspace.onDidRenameFiles((event) => {
+      for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
+    })
   );
   const manuscriptDeps = {
     highlighter,
