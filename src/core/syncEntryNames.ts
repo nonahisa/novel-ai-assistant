@@ -58,8 +58,9 @@ export const PULL_INTERRUPTED =
  * 原稿に「どちらの文を残すか決まっていない」所があるときの直し方（1文）。
  *
  * 「『競合解決』で直して」と言っていたが、その項目は詳細メニューから外した
- * （作者の判断 2026-11-01）。手元では「保存・同期」を押せば、残す文を選ぶ画面へ
- * ボタンで進める。**ブラウザ版では残す文を選ぶ画面が使えない**（git を起動できない）
+ * （作者の判断 2026-11-01）。手元では「保存・同期」を押せば、終わりの知らせのボタンで
+ * 残す文を選ぶ画面へ進める（食い違ったまま止まっている置き場でも、競合の印ごと記録されて
+ * しまった話でも同じ。`syncAllWorks.ts` の `nextSteps`）。**ブラウザ版では残す文を選ぶ画面が使えない**（git を起動できない）
  * ので、VS Code のソース管理へ案内する（設計書5.8.9）。
  */
 export function conflictFixHint(canRunProcesses: boolean): string {
@@ -68,5 +69,5 @@ export function conflictFixHint(canRunProcesses: boolean): string {
       "VS Code のソース管理（左の枝分かれの印）で、どちらの文を残すか選んで直してください。"
     );
   }
-  return `「${saveAndSyncLabel()}」を押すと、残す文を選ぶ画面へ進めます。`;
+  return `「${saveAndSyncLabel()}」を押すと、終わりの知らせの「残す文を選ぶ」から、残す文を選べます。`;
 }

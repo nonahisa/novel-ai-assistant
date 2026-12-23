@@ -25,6 +25,7 @@ import {
 import { mapLimit } from "../core/mapLimit";
 import { canFetch, pullBeforeRecording } from "./gitSync";
 import { foldDivergence } from "./resolveDivergence";
+import { describeLeftMarkers, findLeftMarkers, type LeftMarkers } from "./leftMarkers";
 import {
   actionablePlans,
   afterCommit,
@@ -195,19 +196,20 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
     // （届いていないことを先に書く。2026-11-03 の決まり）
     showFetchTroubles(deps, plans);
     const rest = plans.filter((plan) => !isFetchTroublePlan(plan));
-    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "") return;
+    const marked = await collectLeftMarkers(deps, plans);
+    if (rest.length < plans.length && describeSyncSkips(rest, "after") === "" && marked.length === 0) return;
     // **止まっている所があれば、次の手をボタンで出す**（作者の判断 2026-11-01）。
     // 「競合が残っています」「送り先が未設定です」と言うだけでは、押す所が
     // メニューから消えた今は行き止まりになる。ボタンの答えは待たない
-    const next = nextSteps(rest, []);
+    const next = nextSteps(rest, [], marked);
     // **止めた置き場があるなら、「同期するものはありませんでした」で始めない**
     // （届いていないことを先に書く。2026-11-03 の決まり。2026-11-14 の作品のフォルダーが無い件）
     const skips = describeSyncSkips(rest, "after");
     whenNoticePicked(
       vscode.window.showInformationMessage(
-        hasMissingWorks(rest)
+        (hasMissingWorks(rest)
           ? skips.replace(/^\n+/, "")
-          : `同期するものはありませんでした。${skips}${skippedNote}`,
+          : `同期するものはありませんでした。${skips}${skippedNote}`) + describeLeftMarkers(marked),
         ...next.map((step) => step.label)
       ),
       (picked) => runNextStep(next, picked),
@@ -266,9 +268,33 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   // （2026-10-30、母艦のレビュー）
   deps.monitor.notifyRepositoryChanged?.();
 
-  await report(outcomes, plans, deps.autoResend ?? readAutoResendSettings().enabled !== false, skippedNote);
+  const marked = await collectLeftMarkers(deps, plans);
+  await report(
+    outcomes,
+    plans,
+    deps.autoResend ?? readAutoResendSettings().enabled !== false,
+    skippedNote,
+    marked
+  );
   // ほかの置き場を同期した回でも、届かなかった置き場には［この作品の編集終了］を出す
   showFetchTroubles(deps, plans);
+}
+
+/**
+ * 競合の印ごと記録されてしまった話（`leftMarkers.ts`）。食い違ったまま止まっている置き場は、
+ * 「決まっていない」とすでに言っているので見ない。編集者は本文を書けないので知らせない
+ */
+async function collectLeftMarkers(
+  deps: SyncAllDeps,
+  plans: readonly SyncTargetPlan[]
+): Promise<LeftMarkers[]> {
+  if (deps.editor) return [];
+  const marked: LeftMarkers[] = [];
+  for (const { target, skip } of plans) {
+    if (!("root" in target.status) || skip === "unmerged" || skip === "work_missing") continue;
+    marked.push(...(await findLeftMarkers(target.folderPath, target.works, deps.run ?? runGit)));
+  }
+  return marked;
 }
 
 /** 受け取れなかった理由が分かった（専用の知らせを出す）置き場か */
@@ -1041,17 +1067,20 @@ async function report(
   plans: readonly SyncTargetPlan[],
   autoResend: boolean,
   /** 外した作品の一言（Google ドライブの作品。設計書5.10.9） */
-  skippedNote = ""
+  skippedNote = "",
+  /** 2台の文が両方入ったままの話 */
+  marked: readonly LeftMarkers[] = []
 ): Promise<void> {
   const failed = outcomes.filter((one) => one.error);
   // 作品のフォルダーが無くて止めた置き場は、済んだことより先に書く（届いていないことを先に。
   // 2026-11-03 の決まり）。ほかの飛ばした理由は今までどおり末尾に添える
   const done = describeOutcomes(outcomes, { autoResend });
   const skips = describeSyncSkips(plans, "after");
-  const summary = hasMissingWorks(plans)
-    ? `${skips.replace(/^\n+/, "")}\n\n${done}`
-    : done + skips + skippedNote;
-  const next = nextSteps(plans, outcomes);
+  const summary =
+    (hasMissingWorks(plans)
+      ? `${skips.replace(/^\n+/, "")}\n\n${done}`
+      : done + skips + skippedNote) + describeLeftMarkers(marked);
+  const next = nextSteps(plans, outcomes, marked);
 
   if (failed.length === 0) {
     // 通ったうえで、飛ばした所（送り先が無い・競合が残る）があれば次の手を添える。
@@ -1108,7 +1137,8 @@ const CHOOSE_SIDE_TO_KEEP = "どちらを残すか選ぶ";
  */
 function nextSteps(
   plans: readonly SyncTargetPlan[],
-  outcomes: readonly SyncTargetOutcome[]
+  outcomes: readonly SyncTargetOutcome[],
+  marked: readonly LeftMarkers[]
 ): NextStep[] {
   const workOf = (target: SyncTargetPlan["target"]) =>
     target.involved?.[0] ?? target.works[0];
@@ -1133,6 +1163,13 @@ function nextSteps(
       label: CHOOSE_TEXT_TO_KEEP,
       command: "novelai.resolveConflicts",
       work: workOf(conflicted),
+    });
+  } else if (marked.length > 0) {
+    // 先頭の1作品ぶん。ほかの作品は、次に押したときにまた出る
+    steps.push({
+      label: CHOOSE_TEXT_TO_KEEP,
+      command: "novelai.resolveConflicts",
+      work: marked[0].work,
     });
   }
 
