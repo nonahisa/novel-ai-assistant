@@ -720,6 +720,7 @@ import {
 } from "./features/importChaptersFromBackup";
 import { importPostedFromHelper } from "./features/importPosted";
 import { usePostingPendingMemory } from "./features/postingKitSession";
+import { usePostingHelperMemory } from "./features/postingHelperPreference";
 import { settlePendingOnStartup } from "./features/postedPendingSettle";
 import { countUnextractedEpisodes } from "./features/extractionFreshness";
 import {
@@ -10103,6 +10104,8 @@ export async function activate(
     起動を待たせないよう、終わりを待たずに走らせる（失敗はログに残る）
   */
   usePostingPendingMemory(verifiedState(context.globalState));
+  // ヘルパー用にコピーすると覚えたサイト（機械ごと。設計書6.68.3）
+  usePostingHelperMemory(verifiedState(context.globalState));
   void settlePendingOnStartup({
     listWorks: () => registry.list(),
     afterChange: (work) => treeProvider.refresh(work.id),

@@ -30,7 +30,19 @@ import {
   PROOFREADING_EPISODE_SELECTION_KEY,
   SECONDS_PER_CHUNK,
   PROOFREADING_SUITE_SELECTION_KEY,
+  PROOFREADING_CONFIRMED_AI_KEY,
+  SAME_AS_LAST_ID,
+  aiSignature,
   buildSuiteConfirm,
+  confirmedAiAfterRun,
+  confirmedAiIn,
+  confirmedAiScope,
+  withConfirmedAi,
+  describeSameAsLast,
+  keepsPreviousSelection,
+  parseConfirmedAi,
+  previousSelection,
+  usesConfirmedAi,
   describeAiBlockedBeforeRun,
   describeAiBlockedLog,
   describeAiNotRunLog,
@@ -180,7 +192,7 @@ export async function offerSkippedSuiteRerun(
 }
 
 interface CheckPick extends vscode.QuickPickItem {
-  readonly id: ProofreadingCheckId;
+  readonly id: ProofreadingCheckId | typeof SAME_AS_LAST_ID;
 }
 
 /**
@@ -226,6 +238,8 @@ async function runSuite(
   const retry = deps.retryIds !== undefined;
 
   let checks: readonly ProofreadingCheck[];
+  /** 「前回と同じ組で実行」を選んだ。料金・量・AI は選ぶ画面に出したので、実行の窓を省ける */
+  let sameAsLast = false;
   if (deps.retryIds) {
     // 走らなかった分の走らせ直し。**選ぶ画面は出さない**（何を走らせるかは
     // もう決まっている）。控えも書き換えない（作者が選んだ組み合わせではない）
@@ -234,11 +248,14 @@ async function runSuite(
     const selectionKey = episodeFile
       ? PROOFREADING_EPISODE_SELECTION_KEY
       : PROOFREADING_SUITE_SELECTION_KEY;
+    const stored = deps.memento.get<unknown>(selectionKey, undefined);
     const previous = parseStoredSelection(
-      deps.memento.get<unknown>(selectionKey, undefined),
+      stored,
       pool,
       episodeFile ? DEFAULT_EPISODE_CHECK_IDS : DEFAULT_PROOFREADING_CHECK_IDS
     );
+    // 作者が前に選んだ組があるときだけ、先頭に「前回と同じ組で実行」を置く（はじめての回は今まで通り）
+    const lastIds = previousSelection(stored, pool);
 
     const items: CheckPick[] = pool.map((check) => ({
       id: check.id,
@@ -247,6 +264,23 @@ async function runSuite(
       description: check.usesAI ? "AI" : undefined,
       picked: previous.includes(check.id),
     }));
+
+    if (lastIds) {
+      const lastChecks = sortToRunOrder(lastIds, pool);
+      const lastAiChecks = lastChecks.filter((check) => check.usesAI);
+      const estimate =
+        lastAiChecks.length > 0
+          ? await deps.estimate?.(lastAiChecks).catch(() => undefined)
+          : undefined;
+      // はじめからチェックを付けておく。Enter 1回で前回と同じ組が走る
+      items.unshift({
+        id: SAME_AS_LAST_ID,
+        label: "前回と同じ組で実行",
+        description: lastChecks.map((check) => check.label).join("・"),
+        detail: describeSameAsLast(lastChecks, estimate),
+        picked: true,
+      });
+    }
 
     // 複数選択なので「取りやめる」は足さない。VS Code が自分でボタンを出す
     const picked = await showQuickPickKeepingFocus(items, {
@@ -259,10 +293,15 @@ async function runSuite(
     // Esc（取りやめ）。**控えも書き換えない**——選び直しの途中で閉じただけ
     if (!picked) return;
 
-    checks = sortToRunOrder(
-      picked.map((item) => item.id),
-      pool
-    );
+    const pickedIds = picked
+      .map((item) => item.id)
+      .filter((id) => id !== SAME_AS_LAST_ID);
+    const lastRow = picked.some((item) => item.id === SAME_AS_LAST_ID);
+    sameAsLast =
+      lastIds !== undefined && lastRow && keepsPreviousSelection(pickedIds, lastIds);
+    // 機能を全部外して行だけを残した回は、前回の組を走らせる（実行の窓は省かない）
+    const onlyLastRow = lastRow && pickedIds.length === 0;
+    checks = sortToRunOrder(lastIds && (sameAsLast || onlyLastRow) ? lastIds : pickedIds, pool);
     if (checks.length === 0) {
       // 黙って終わると、押したのに何も起きなかったように見える
       void vscode.window.showInformationMessage(
@@ -299,6 +338,12 @@ async function runSuite(
     同じ窓に「走りません」と書き、［鍵を直す］［使える分だけ走らせる］［やめる］
     から選ばせる。確かめはモデルの一覧を読むだけで、文章は送らない（料金は出ない）
   */
+  // 確かめた AI は作品ごと・範囲ごと（作品全体／この話）に控える
+  const aiScope = confirmedAiScope(work.id, episodeFile !== undefined);
+  const readConfirmedAi = () =>
+    parseConfirmedAi(deps.memento.get<unknown>(PROOFREADING_CONFIRMED_AI_KEY, undefined));
+  /** AI が使えない窓を一度でも出した。直したあとも、実行の窓は省かない */
+  let blockedOnce = false;
   for (;;) {
     const aiChecks = checks.filter((check) => check.usesAI);
     const blocks =
@@ -306,13 +351,26 @@ async function runSuite(
     const blockedIds = new Set(blocks.map((block) => block.id));
     const runnable = checks.filter((check) => !blockedIds.has(check.id));
     const runnableAi = runnable.filter((check) => check.usesAI);
+    const estimate =
+      runnableAi.length > 0 ? await deps.estimate?.(runnableAi) : undefined;
+    const rememberConfirmedAi = async (): Promise<void> => {
+      if (runnableAi.length === 0) return;
+      const entries = readConfirmedAi();
+      const before = confirmedAiIn(entries, aiScope);
+      const after = confirmedAiAfterRun(runnableAi, ASSIGNED_FEATURE, estimate, before);
+      // 変わらなければ書かない
+      if (JSON.stringify(after) === JSON.stringify(before)) return;
+      await deps.memento.update(
+        PROOFREADING_CONFIRMED_AI_KEY,
+        withConfirmedAi(entries, aiScope, after)
+      );
+    };
     const confirm = buildSuiteConfirm({
       workTitle: work.title,
       // **名前もAIの数も、この1つの配列から数えさせる。** 別々に渡していた
       // ころは、並べた名前（5つ）と「選んだ4機能」が食い違って見えていた
       checks: runnable,
-      estimate:
-        runnableAi.length > 0 ? await deps.estimate?.(runnableAi) : undefined,
+      estimate,
       episodeName,
     });
     const defaultTitle = episodeName
@@ -329,6 +387,29 @@ async function runSuite(
       presaveCount > 0 ? `${message}\n${presaveLine(presaveCount)}` : message;
 
     if (blocks.length === 0) {
+      /*
+        **「前回と同じ組で実行」は実行の窓を出さずに走る。** ただし、前に窓で確かめたのと
+        同じ AI で、未保存が無いときだけ（有料の断り・黙って保存しない決まりを守る）。
+        はじめての回・AI が替わった回・無料から有料に変わった回は、下の窓を出す
+      */
+      if (
+        confirm &&
+        sameAsLast &&
+        !blockedOnce &&
+        presaveCount === 0 &&
+        usesConfirmedAi(
+          runnableAi,
+          ASSIGNED_FEATURE,
+          estimate,
+          confirmedAiIn(readConfirmedAi(), aiScope)
+        )
+      ) {
+        useLogFile(work.folderPath);
+        logStep(
+          `${suiteLabel}：前回と同じ組のため実行の確認を省略（${estimate?.providerNames.join("・") ?? ""}）`
+        );
+        break;
+      }
       if (confirm) {
         const answer = await vscode.window.showInformationMessage(
           withPresave(title),
@@ -338,6 +419,7 @@ async function runSuite(
         // **控えは残したまま戻る。** 選び直したこと自体は作者の意思なので、
         // 次に開いたときも同じ組み合わせが選ばれている
         if (answer !== "実行") return;
+        await rememberConfirmedAi();
       } else if (presaveCount > 0) {
         // 量の確認が要らない組み合わせでも、黙って保存しない
         const run = await confirmRun(title, "実行", { work });
@@ -346,6 +428,7 @@ async function runSuite(
       break;
     }
 
+    blockedOnce = true;
     const blockedNotes: SuiteNotRun[] = blocks.flatMap((block) => {
       const check = checks.find((candidate) => candidate.id === block.id);
       return check
@@ -366,6 +449,7 @@ async function runSuite(
     // 直した・起こしたら確かめ直して、同じ窓を出し直す（直っていればふだんの確認になる）
     if (choice === "again") continue;
     if (choice === "cancel") return;
+    await rememberConfirmedAi();
     preBlocked = blockedNotes;
     checks = runnable;
     break;
@@ -713,6 +797,7 @@ export async function collectEstimateForFeatures(
   if (features.length === 0) return undefined;
 
   const providerNames: string[] = [];
+  const aiByFeature: Record<string, string> = {};
   let isPaid = false;
   for (const feature of features) {
     const resolved = registry.resolve(feature);
@@ -721,6 +806,12 @@ export async function collectEstimateForFeatures(
     const name = resolved.provider.displayName + localAiDestinationNotice(resolved.provider.id);
     if (!providerNames.includes(name)) providerNames.push(name);
     if (resolved.provider.isPaid) isPaid = true;
+    aiByFeature[feature] = aiSignature({
+      providerId: resolved.provider.id,
+      model: resolved.model,
+      isPaid: resolved.provider.isPaid,
+      name,
+    });
   }
 
   const scan = await scanWork(work);
@@ -754,6 +845,7 @@ export async function collectEstimateForFeatures(
     chunkCount: Math.max(1, Math.ceil(totalChars / perChunk)),
     providerNames,
     isPaid,
+    aiByFeature,
     chunkTime: averageChunkTime(registry, features, perChunk),
   };
 }

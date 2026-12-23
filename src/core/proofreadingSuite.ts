@@ -88,6 +88,17 @@ export const PROOFREADING_EPISODE_SELECTION_KEY =
   "novelai.proofreadingSuite.episodeSelection";
 
 /**
+ * 実行の確認の窓で［実行］を押したときの AI（`aiSignature`）の控え。**作品ごと・範囲ごと
+ * （作品全体／この話）・校正ごと**に持つ。「前回と同じ組で実行」で窓を省くとき、AI が
+ * 替わっていないかをこれと比べる
+ */
+export const PROOFREADING_CONFIRMED_AI_KEY =
+  "novelai.proofreadingSuite.confirmedAi";
+
+/** 選ぶ画面の先頭の行「前回と同じ組で実行」の印 */
+export const SAME_AS_LAST_ID = "same";
+
+/**
  * 検知の機能の全件と、その順番（まとめ実行に入らないものも含む）。
  *
  * **軽いものから重いものへ並べる**（設計書6.80）。表記ゆれは機械判定で
@@ -234,6 +245,166 @@ export function sortToRunOrder(
 ): readonly ProofreadingCheck[] {
   const chosen = new Set(ids);
   return pool.filter((check) => chosen.has(check.id));
+}
+
+/**
+ * 作者が前に選んだ組。控えが無い・読めるものが1つも無いときは undefined
+ * （`parseStoredSelection` は既定へ倒すので、「前回」の有無はこちらで見る）
+ */
+export function previousSelection(
+  stored: unknown,
+  pool: readonly ProofreadingCheck[] = PROOFREADING_CHECKS
+): readonly ProofreadingCheckId[] | undefined {
+  if (!Array.isArray(stored)) return undefined;
+  const known = sortToRunOrder(
+    stored.filter((value): value is string => typeof value === "string"),
+    pool
+  ).map((check) => check.id);
+  return known.length > 0 ? known : undefined;
+}
+
+/**
+ * 「前回と同じ組で実行」の行にチェックがあるまま決めたとき、前回の組を走らせるか。
+ * 機能の側のチェックが前回のままのときだけ真。**全部外して行だけを残した回は偽**——
+ * 操作があいまいなので、走らせるのは前回の組でも実行の確認の窓は省かない
+ */
+export function keepsPreviousSelection(
+  pickedChecks: readonly string[],
+  previous: readonly ProofreadingCheckId[]
+): boolean {
+  return (
+    pickedChecks.length === previous.length &&
+    previous.every((id) => pickedChecks.includes(id))
+  );
+}
+
+/**
+ * AI の印。**料金の有無と、本文の届く先（表示名に添える宛先）まで入れる**——プロバイダと
+ * モデルが同じでも、有料になった・別の機械へ送る形になったときは、確認の窓を出し直す
+ */
+export function aiSignature(input: {
+  providerId: string;
+  model: string;
+  isPaid: boolean;
+  name: string;
+}): string {
+  return JSON.stringify([input.providerId, input.model, input.isPaid, input.name]);
+}
+
+/**
+ * 控えに残す範囲の数の上限。登録を外した作品の分が溜まり続けないように、
+ * 古く書いたものから捨てる（捨てられた作品は、次に確認の窓が1回出るだけ）
+ */
+export const CONFIRMED_AI_MAX_SCOPES = 100;
+
+/** 控えの1件（作品と範囲ごと。`ai` は校正の id → `aiSignature`） */
+export interface ConfirmedAiEntry {
+  readonly scope: string;
+  readonly ai: Readonly<Record<string, string>>;
+}
+
+/**
+ * 控えの範囲の鍵。**作品全体と「この話」は分ける**——送る量が何十倍も違うので、
+ * 1話で確かめたことを作品全体に効かせると、料金の断りの意味が無くなる。
+ * 「この話」は話が替わっても同じ範囲として扱う
+ */
+export function confirmedAiScope(workId: string, episode: boolean): string {
+  return JSON.stringify([workId, episode ? "episode" : "work"]);
+}
+
+/**
+ * 控えを読む。形の合わないものは捨てる（捨てた分は窓を出し直す）。
+ * 作品と範囲を持たない前の形は、確かめていない扱いにする
+ */
+export function parseConfirmedAi(stored: unknown): ConfirmedAiEntry[] {
+  if (!Array.isArray(stored)) return [];
+  return stored.flatMap((entry: unknown): ConfirmedAiEntry[] => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { scope, ai } = entry as { scope?: unknown; ai?: unknown };
+    if (typeof scope !== "string" || typeof ai !== "object" || ai === null) return [];
+    const signatures = Object.fromEntries(
+      Object.entries(ai).filter(
+        (pair): pair is [string, string] => typeof pair[1] === "string"
+      )
+    );
+    return [{ scope, ai: signatures }];
+  });
+}
+
+/** その範囲で確かめた AI（校正の id → `aiSignature`）。無ければ空 */
+export function confirmedAiIn(
+  entries: readonly ConfirmedAiEntry[],
+  scope: string
+): Readonly<Record<string, string>> {
+  return entries.find((entry) => entry.scope === scope)?.ai ?? {};
+}
+
+/** その範囲の控えを書き換えて先頭へ置く。上限を超えた古いものは捨てる */
+export function withConfirmedAi(
+  entries: readonly ConfirmedAiEntry[],
+  scope: string,
+  ai: Readonly<Record<string, string>>
+): ConfirmedAiEntry[] {
+  return [{ scope, ai }, ...entries.filter((entry) => entry.scope !== scope)].slice(
+    0,
+    CONFIRMED_AI_MAX_SCOPES
+  );
+}
+
+/** AI を使う校正のすべてが、前に窓で確かめたのと同じ AI か。分からないものが1つでもあれば偽 */
+export function usesConfirmedAi(
+  checks: readonly ProofreadingCheck[],
+  featureOf: Readonly<Record<string, string>>,
+  estimate: SuiteEstimate | undefined,
+  confirmed: Readonly<Record<string, string>>
+): boolean {
+  return checks
+    .filter((check) => check.usesAI)
+    .every((check) => {
+      const now = estimate?.aiByFeature?.[featureOf[check.id]];
+      return now !== undefined && confirmed[check.id] === now;
+    });
+}
+
+/**
+ * 窓で［実行］されたあとの控え。AI が分からなかった校正の分は消す
+ * （分からないまま走った回をまたいで、古い AI の確認が生き残らないように）
+ */
+export function confirmedAiAfterRun(
+  checks: readonly ProofreadingCheck[],
+  featureOf: Readonly<Record<string, string>>,
+  estimate: SuiteEstimate | undefined,
+  confirmed: Readonly<Record<string, string>>
+): Record<string, string> {
+  const next = { ...confirmed };
+  for (const check of checks) {
+    if (!check.usesAI) continue;
+    const now = estimate?.aiByFeature?.[featureOf[check.id]];
+    if (now === undefined) delete next[check.id];
+    else next[check.id] = now;
+  }
+  return next;
+}
+
+/**
+ * 「前回と同じ組で実行」の行の下に出す、送る量・AI・料金（実行の窓を省くぶん、ここで見せる）。
+ * 1行で切れるので、**お金のことを頭に置く**
+ */
+export function describeSameAsLast(
+  checks: readonly ProofreadingCheck[],
+  estimate: SuiteEstimate | undefined
+): string {
+  const aiCount = checks.filter((check) => check.usesAI).length;
+  if (aiCount === 0) return "AIは使いません";
+  if (!estimate) return "送る量は、実行時にモデルの大きさから決まります";
+  const total = aiCount * estimate.chunkCount;
+  return [
+    estimate.isPaid
+      ? `有料。${paidPriceLine()}`
+      : `無料（${describeSuiteRunTime(total, estimate)}）`,
+    `使うAI：${estimate.providerNames.join("・")}`,
+    `本文 ${withCommas(estimate.totalChars)}字・およそ${total}チャンク`,
+  ].join("／");
 }
 
 /** 控えへ書く形（走らせる順のid配列） */
@@ -532,6 +703,11 @@ export interface SuiteEstimate {
   readonly providerNames: readonly string[];
   /** 1つでも有料なら真 */
   readonly isPaid: boolean;
+  /**
+   * 機能の割り当てごとの AI の印（`aiSignature`）。「前回と同じ組」で窓を省いてよいかを
+   * 比べる。割り当ての決まらない機能は載らない
+   */
+  readonly aiByFeature?: Readonly<Record<string, string>>;
   /**
    * 1チャンクぶんの所要時間の見積もり（設計書6.8.19）。**機能ごとの割当の
    * 速さを平均したもの**（`features/proofreadingSuite.ts` の

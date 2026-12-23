@@ -176,7 +176,8 @@ describe("前回の選択の控え", () => {
   test("作品全体の道とは別の鍵で読み書きする（表記ゆれが作品全体の控えから落ちない）", async () => {
     selection = ["typos"];
     await runEpisode();
-    expect(readKeys).toEqual([PROOFREADING_EPISODE_SELECTION_KEY]);
+    expect(readKeys).toContain(PROOFREADING_EPISODE_SELECTION_KEY);
+    expect(readKeys).not.toContain(PROOFREADING_SUITE_SELECTION_KEY);
     expect(savedKeys).toEqual([PROOFREADING_EPISODE_SELECTION_KEY]);
     expect(savedKeys).not.toContain(PROOFREADING_SUITE_SELECTION_KEY);
   });
