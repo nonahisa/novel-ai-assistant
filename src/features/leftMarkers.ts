@@ -5,6 +5,7 @@ import { logFailure } from "../core/logger";
 import * as paths from "../core/paths";
 import { worksTouchedByPaths } from "../core/syncAllPlan";
 import { readTextFile } from "../core/textFile";
+import { useSyncLog } from "./syncLog";
 
 /**
  * 競合の印ごと記録されてしまった話を見つける（設計書5.5.18 ①）。
@@ -34,6 +35,8 @@ export async function findLeftMarkers(
   // 1 は「無い」。調べられなかったときも同期の知らせは止めない（わけはログへ）
   if (found.code === 1) return [];
   if (found.code !== 0) {
+    // 何か所も同期したあとに呼ばれるので、向け先は最後の置き場のまま残っている。この置き場へ向け直す
+    await useSyncLog(root, works);
     logFailure("2台の文が両方入ったままの話を調べられなかった", { 置き場: root, 詳細: found.stderr.trim() });
     return [];
   }
