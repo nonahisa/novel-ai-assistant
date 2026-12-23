@@ -536,6 +536,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.manuscriptEditor.fontFamily` | （空） | 原稿の画面で使う書体。空ならゴシック（Windows はメイリオ、Mac はヒラギノ角ゴ） |
 | `novelai.manuscriptEditor.readAloudRate` | `1` | 読み上げの速さ（0.5〜2） |
 | `novelai.noteEditor.fetchCardInfo` | `true` | 原稿（note）の URL のカードに、題名と絵を出す。原稿（note）を開いているあいだ、カードの URL のサイト・その転送先・ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）へ問い合わせます。問い合わせるのは https の、家の外のサイトだけです（http・localhost・家の中の番地には問い合わせず、カードは URL の形のままです）。打っている途中の URL には問い合わせず、1つの URL は開いているあいだに1回だけです。送るのは URL を読み込む頼みだけで、原稿の本文は送りません。切にするとどこへも問い合わせません |
+| `novelai.noteEditor.titleToFileName` | `ask` | 原稿（note）で、記事の題（頭の `# 題`）をファイル名へ反映する。`ask` は、題とファイル名が違うまま Ctrl+S か［保存］で保存したとき、新しい名前を見せて確認します。`auto` は確認せずに変え、元の名前と新しい名前を知らせます。`off` は何もしません。日付や話数の部分は変わりません。自動保存では動きません |
 | `novelai.noteEditor.keyPriority` | `note` | 原稿（note）で、note の書式のキーと VS Code のキーが同じときに使うほう。`vscode` にすると書式のキーは効かず、VS Code の操作が動きます。書式は上の列のボタンで付けられます |
 | `novelai.compositionLine` | `left` | 縦書きで変換中の字に付く線を、行の左右どちらに出すか。右はテスト中 |
 | `novelai.googleDrive.syncImeLearning` | `false` | 送り先が Google ドライブの作品があるとき、Rittoku IME の学習も Google ドライブでそろえる。送るのは学習の写しだけ |

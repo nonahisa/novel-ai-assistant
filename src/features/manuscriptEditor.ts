@@ -118,6 +118,7 @@ import {
 } from "../core/editQueue";
 import {
   createScreenEditLedger,
+  rebaseScreenEdit,
   textFingerprint,
   type ScreenEditLedger,
 } from "../core/screenEditRebase";
@@ -408,6 +409,19 @@ interface OpenManuscript {
    * 保存しない**ために使う。［保存］と同じ見張り（`AppliedTracker`）で待つ。
    */
   settle(timeoutMs: number): Promise<ManuscriptSettle>;
+  /** 名前を変える間の受け口（設計書6.69「記事の題をファイル名へ」。manuscriptRenameFaces が使う） */
+  rename: {
+    /** 画面から最後に字が届いた時刻 */
+    lastEditAt: number;
+    /** 打つのを止めてもらう。止められなければ undefined（変換中・返事が無い） */
+    hold(): Promise<{ anchor: unknown } | undefined>;
+    /** 止めるのをやめる（名前を変えなかったとき） */
+    release(): void;
+    /** これから届く字を待たせる。もう届いている字が当たっていなければ false */
+    block(): Promise<boolean>;
+    /** 待たせた字の行き先を決める（新しい場所か、変えなかったなら undefined） */
+    settleMove(to: string | undefined): void;
+  };
 }
 
 /** 画面の便を待った結果（`settleOpenManuscripts`） */
@@ -1066,6 +1080,136 @@ export function closeRenamedManuscript(from: string): void {
 
   logForFile(from, `原稿エディタ：名前が変わったため ${from} の面を閉じます。`);
   for (const open of faces) open.panel.dispose();
+}
+
+/** 画面が打つのを止めた返事を待つ上限（隠れている画面でも、ふつうはすぐ返る） */
+const RENAME_HOLD_WAIT_MS = 2000;
+/** 届いている字が当たり終わっているかの確かめ。当たっていればその場で返る */
+const RENAME_BLOCK_WAIT_MS = 300;
+/** VS Code が面を新しい名前へ移し終えるのを待つ上限。長くすると、打っていた面が消えて見える */
+const RENAME_TAB_WAIT_MS = 300;
+/** 新しい面が立ち上がるまで、見ていた場所を預かる長さ（あとで開いたときに古い場所を当てない） */
+const RENAME_PLACE_FRESH_MS = 30_000;
+
+/** 名前が変わる原稿の、前の面で見ていた場所（新しい面の立ち上がりで1回だけ取り出す） */
+const pendingPlace = new Map<string, { anchor: unknown; at: number }>();
+
+function pendingPlaceKey(key: string, viewType: string): string {
+  return JSON.stringify([key, viewType]);
+}
+
+/** 名前を変える原稿の面をまとめて扱う口（設計書6.69「記事の題をファイル名へ」） */
+export interface ManuscriptRenameFaces {
+  /** 開いている面の数 */
+  count: number;
+  /** 最後に字が届いてからの長さ。面が無ければ Infinity */
+  idleMs(): number;
+  /** 全部の面に打つのを止めてもらう。1枚でも止められなければ false */
+  hold(): Promise<boolean>;
+  block(): Promise<boolean>;
+  /** 改名を始める直前に呼ぶ。見ていた場所と、面の居場所を控える */
+  prepare(to: string): void;
+  /** 名前が変わった。待たせた字を新しい名前へ回し、書いていた所で開き直す */
+  moved(to: string): Promise<void>;
+  /** 変えなかった。打てるように戻し、待たせた字をいつもどおり当てる */
+  release(): void;
+}
+
+export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
+  const faces = openManuscripts.all(manuscriptLedgerKey(from));
+  const anchors = new Map<OpenManuscript, unknown>();
+  let places: Array<{
+    viewType: string;
+    column: vscode.ViewColumn | undefined;
+    active: boolean;
+    visible: boolean;
+  }> = [];
+  return {
+    count: faces.length,
+    idleMs: () =>
+      Math.min(Infinity, ...faces.map((face) => Date.now() - face.rename.lastEditAt)),
+    hold: async () => {
+      const held = await Promise.all(faces.map((face) => face.rename.hold()));
+      held.forEach((one, index) => {
+        if (one) anchors.set(faces[index], one.anchor);
+      });
+      return held.every((one) => one !== undefined);
+    },
+    block: async () =>
+      (await Promise.all(faces.map((face) => face.rename.block()))).every(Boolean),
+    prepare: (to) => {
+      places = [];
+      for (const face of faces) {
+        try {
+          const { viewType, viewColumn, active, visible } = face.panel;
+          places.push({ viewType, column: viewColumn, active, visible });
+          const anchor = anchors.get(face);
+          if (anchor && typeof anchor === "object") {
+            pendingPlace.set(pendingPlaceKey(manuscriptLedgerKey(to), viewType), {
+              // 前に出ていなかった面には焦点を当てない（作者がいま居る所から奪わない）
+              anchor: { ...anchor, focus: active },
+              at: Date.now(),
+            });
+          }
+        } catch {
+          // 止めたあとに作者が閉じた面。開き直さない
+        }
+      }
+    },
+    moved: async (to) => {
+      if (lastCaret && paths.isSamePath(lastCaret.filePath, from)) {
+        lastCaret = { filePath: to, line: lastCaret.line };
+      }
+      for (const face of faces) face.rename.settleMove(to);
+      // 書いていた面を先に。あとの面は、もう開いていれば何もしない
+      places.sort((a, b) => Number(b.active) - Number(a.active));
+      for (const place of places) await reopenRenamedFace(to, place);
+    },
+    release: () => {
+      for (const face of faces) {
+        face.rename.settleMove(undefined);
+        face.rename.release();
+      }
+    },
+  };
+}
+
+/**
+ * 名前の変わった原稿を、書いていた面・列で開き直す。
+ *
+ * VS Code は、開いていた面を自分で新しい名前へ移すことがある（E2E の renameSubtitleAppearance で
+ * 見た）。移っていれば開かない。**裏にあったタブは裏のまま**——作者がいま見ている面を替えない。
+ */
+async function reopenRenamedFace(
+  to: string,
+  place: { viewType: string; column: vscode.ViewColumn | undefined; active: boolean; visible: boolean }
+): Promise<void> {
+  const uri = paths.toUri(to);
+  const key = manuscriptLedgerKey(uri);
+  const moved = await waitFor(
+    () =>
+      vscode.window.tabGroups.all.some((group) =>
+        group.tabs.some(
+          (tab) =>
+            tab.input instanceof vscode.TabInputCustom &&
+            tab.input.viewType === place.viewType &&
+            manuscriptLedgerKey(tab.input.uri) === key
+        )
+      )
+        ? true
+        : undefined,
+    RENAME_TAB_WAIT_MS
+  );
+  // 同じ原稿を2枚で開いていたときの、裏の1枚は開き直さない（開く口は同じ原稿の2枚目を作らない）
+  if (!place.active && (moved || manuscriptTabColumns(key).length > 0)) return;
+  // `background` は型の定義に無いが、VS Code の openWith は受け取る（開くだけで前に出さない）
+  const options: vscode.TextDocumentShowOptions & { background?: boolean } = {
+    ...(place.column === undefined ? {} : { viewColumn: place.column }),
+    preserveFocus: !place.active,
+    preview: false,
+    ...(place.visible ? {} : { background: true }),
+  };
+  await openManuscriptFile(uri, place.viewType, options);
 }
 
 /** 「← 前の話」「次の話 →」を押したときに、次に何をするか */
@@ -1933,6 +2077,8 @@ type Incoming =
    * 持っておく。書体は設定から読むので、ここには入らない。
    */
   | { type: "appearance"; vertical: boolean; size: number; compose: boolean }
+  /** 打つのを止めた返事（名前を変える前。設計書6.69「記事の題をファイル名へ」） */
+  | { type: "renameHeld"; id?: unknown; ok?: unknown; anchor?: unknown }
   /** 最新話を書く（設計書6.25.5） */
   | { type: "openLatest" }
   /**
@@ -2463,6 +2609,11 @@ export interface ManuscriptEditorDeps {
     get(key: string): unknown;
     update(key: string, value: unknown): PromiseLike<void>;
   };
+  /**
+   * 原稿（note）の面で、作者が自分で保存した（Ctrl+S・［保存］）。記事の題をファイル名へ
+   * 反映するかを訊く入口（設計書6.69）。待たせないように、受けた側で続きを走らせる
+   */
+  noteSavedByAuthor?(document: vscode.TextDocument): void;
 }
 
 /** 読み取り専用の原稿の控えを置く覚え（作業場の覚えを `verifiedState` で包んだもの） */
@@ -3044,8 +3195,25 @@ export class ManuscriptEditorProvider
     const applyAppearanceNow = (next: ManuscriptAppearance): void => {
       void panel.webview.postMessage({ type: "applyAppearance", appearance: next });
     };
+    /** 打つのを止めた返事を待っている頼み（番号 → 受け口） */
+    const renameHeldWaiters = new Map<number, (held: { anchor: unknown } | undefined) => void>();
+    let renameHoldSeq = 0;
+    /**
+     * 名前を変えている最中か。立っている間に届いた字は、行き先が決まるまで当てない
+     * （古い名前の文書へ当てると未保存で残り、保存したときに同じ話が2つに割れる）
+     */
+    let renameMove:
+      | { promise: Promise<string | undefined>; resolve: (to: string | undefined) => void; base: string }
+      | undefined;
+    const postRename = async (message: { type: "renameHold"; id?: number; on: boolean }): Promise<void> => {
+      try {
+        await panel.webview.postMessage(message);
+      } catch {
+        // 閉じた画面。返事は来ないので、待ちの上限で「止められなかった」になる
+      }
+    };
     const key = manuscriptLedgerKey(document.uri);
-    const entry = {
+    const entry: OpenManuscript = {
       panel,
       revealLine: (line: number, caret: RevealCaret = "head"): void => {
         /*
@@ -3139,6 +3307,40 @@ export class ManuscriptEditorProvider
           ——どちらを採るかは作者が帯で選ぶもので、同期では待たない
         */
         return appliedTracker.waitFor(lastReceivedSeq, timeoutMs);
+      },
+      rename: {
+        lastEditAt: 0,
+        hold: (): Promise<{ anchor: unknown } | undefined> => {
+          const id = ++renameHoldSeq;
+          return new Promise((resolve) => {
+            const timer = setTimeout(() => {
+              renameHeldWaiters.delete(id);
+              resolve(undefined);
+            }, RENAME_HOLD_WAIT_MS);
+            renameHeldWaiters.set(id, (held) => {
+              clearTimeout(timer);
+              renameHeldWaiters.delete(id);
+              resolve(held);
+            });
+            void postRename({ type: "renameHold", id, on: true });
+          });
+        },
+        release: (): void => void postRename({ type: "renameHold", on: false }),
+        block: async (): Promise<boolean> => {
+          if (!renameMove) {
+            let resolve: (to: string | undefined) => void = () => undefined;
+            const promise = new Promise<string | undefined>((done) => {
+              resolve = done;
+            });
+            renameMove = { promise, resolve, base: toLf(document.getText()) };
+          }
+          return (await entry.settle(RENAME_BLOCK_WAIT_MS)) === "applied";
+        },
+        settleMove: (to: string | undefined): void => {
+          renameMove?.resolve(to);
+          // 変わったあとは、この面から届く字をずっと新しい名前へ回す（面はもう閉じる）
+          if (to === undefined) renameMove = undefined;
+        },
       },
     };
     /*
@@ -3475,6 +3677,17 @@ export class ManuscriptEditorProvider
      * 今の文書へ当て直し、重なって当て直せなければ当てずに画面へ控えさせる。
      */
     const applyScreenEdit = async (item: SentEdit): Promise<ApplyOutcome> => {
+      if (renameMove) {
+        const move = renameMove;
+        const to = await move.promise;
+        if (to !== undefined) {
+          await this.carryLateEdit(to, move.base, item.text);
+          // 続けて届いた便は、いま回した本文との差だけを当てる
+          move.base = item.text;
+          markHandled(item);
+          return "conflict";
+        }
+      }
       /*
         **編集部が校閲中の話は、文書へ入れない**（作者の裁定、2026-10-28「書けなくする」）。
         打った字は画面の控えへ回し、画面へ本文を送り直して見た目を文書に合わせる。
@@ -3699,6 +3912,17 @@ export class ManuscriptEditorProvider
           noteCards?.forgetSent();
           await send();
           webviewReady = true;
+          {
+            // 名前が変わって開き直した面なら、前の面で見ていた所へ戻す
+            const placeKey = pendingPlaceKey(key, this.viewType);
+            const place = pendingPlace.get(placeKey);
+            pendingPlace.delete(placeKey);
+            if (place && Date.now() - place.at < RENAME_PLACE_FRESH_MS) {
+              void Promise.resolve(
+                panel.webview.postMessage({ type: "restorePlace", anchor: place.anchor })
+              ).catch(() => undefined);
+            }
+          }
           // 右クリックの AI の項目の状態（設計書6.120）。変わったときは見張りが送り直す
           void Promise.resolve(
             panel.webview.postMessage(manuscriptAiReachMessage())
@@ -3766,6 +3990,7 @@ export class ManuscriptEditorProvider
           if (typeof message.seq === "number" && message.seq > lastReceivedSeq) {
             lastReceivedSeq = message.seq;
           }
+          entry.rename.lastEditAt = Date.now();
           await queueEdit({
             text: message.text,
             ...(typeof message.seq === "number" ? { seq: message.seq } : {}),
@@ -3786,6 +4011,14 @@ export class ManuscriptEditorProvider
             () => editNotTaken,
             () => savedCount
           );
+          break;
+
+        case "renameHeld":
+          if (typeof message.id === "number") {
+            renameHeldWaiters.get(message.id)?.(
+              message.ok === true ? { anchor: message.anchor } : undefined
+            );
+          }
           break;
 
         case "ruby":
@@ -5028,6 +5261,54 @@ export class ManuscriptEditorProvider
     } catch {
       // 閉じた画面へは返せない。記録は上で残した
     }
+    /*
+      **作者が自分で保存したと言えるのは、この道だけ**（設計書6.69「記事の題をファイル名へ」）。
+      Ctrl+S も画面が拾ってここへ来る（askSave）。VS Code の保存の知らせの理由（Manual）では、
+      同期や検知の前にこちらが呼ぶ `document.save()` と見分けられない。答えは待たない
+    */
+    if (result.ok && this.viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE) {
+      this.deps.noteSavedByAuthor?.(document);
+    }
+  }
+
+  /**
+   * 名前を変えている間に届いた字を、新しい名前の原稿へ当てる（設計書6.69「記事の題をファイル名へ」）。
+   * 画面は止めてあるので、ここへ来るのは止める前に確定した変換など、わずかな字だけ。
+   * 重なって当てられなければ、新しい面の［戻す］で取り戻せるように控える
+   */
+  private async carryLateEdit(to: string, base: string, text: string): Promise<void> {
+    if (text === base) return;
+    const uri = paths.toUri(to);
+    let applied = false;
+    try {
+      const document = await vscode.workspace.openTextDocument(uri);
+      const rebased = rebaseScreenEdit(base, text, toLf(document.getText()));
+      if (rebased.kind === "apply") {
+        const result = await this.applyEdit(document, rebased.text);
+        applied = result === "applied" || result === "noop";
+      }
+    } catch (error) {
+      logForFile(
+        to,
+        `原稿エディタ：名前を変える間に打った字を当てられませんでした：${
+          error instanceof Error ? error.message : String(error)
+        }`
+      );
+    }
+    if (applied) {
+      logForFile(to, "原稿エディタ：名前を変える間に打った字を、新しい名前の原稿へ入れました。");
+      return;
+    }
+    await this.writeReadonlyRescues(
+      putReadonlyRescue(
+        this.readReadonlyRescues(),
+        makeReadonlyRescue(manuscriptLedgerKey(uri), text, base, Date.now()),
+        Date.now()
+      )
+    );
+    void vscode.window.showWarningMessage(
+      `「${paths.basename(to)}」の名前を変える間に打った字を、原稿へ入れられませんでした。この原稿を閉じて開き直すと、［戻す］で取り戻せます。`
+    );
   }
 
   private warnEditRejected(

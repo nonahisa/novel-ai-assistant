@@ -131,7 +131,8 @@ export interface NoteTitleSwapSteps {
   hold(): Promise<boolean>;
   /** 画面から届いた字を、文書へ当て終わるまで待つ（`settleManuscriptsOf`） */
   settle(): Promise<boolean>;
-  isDirty(): boolean;
+  /** 未保存の字があるか */
+  hasUnsaved(): boolean;
   save(): Promise<boolean>;
   /**
    * これから届く字を、古い名前の文書へ当てずに待たせる。もう届いている字が残っていたら false
@@ -180,13 +181,13 @@ export async function runNoteTitleSwap(
   try {
     if (!(await steps.hold())) return { kind: "busy" };
     if (!(await steps.settle())) return { kind: "failed" };
-    if (steps.isDirty() && !(await steps.save())) {
+    if (steps.hasUnsaved() && !(await steps.save())) {
       // 保存を待つ間に続きが入ると、保存できていても false が返る。未保存が残るなら出直す
-      return { kind: steps.isDirty() ? "busy" : "failed" };
+      return { kind: steps.hasUnsaved() ? "busy" : "failed" };
     }
     if (!(await steps.block())) return { kind: "busy" };
     const text = await steps.text();
-    if (steps.isDirty()) return { kind: "busy" };
+    if (steps.hasUnsaved()) return { kind: "busy" };
     const plan = steps.plan(text);
     if (plan.kind !== "rename") return plan;
     if (onlyTitle !== undefined && plan.title !== onlyTitle) return { kind: "none" };
@@ -195,7 +196,7 @@ export async function runNoteTitleSwap(
     }
     // 上の待ちの間に、ほかの道（ほかの拡張機能など）で本文が変わっていないか
     if ((await steps.text()) !== text) return { kind: "busy" };
-    if (steps.isDirty()) return { kind: "busy" };
+    if (steps.hasUnsaved()) return { kind: "busy" };
     renamed = await steps.rename(plan.fileName);
     return renamed ? { kind: "renamed", fileName: plan.fileName } : { kind: "failed" };
   } finally {

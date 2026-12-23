@@ -219,13 +219,19 @@ export async function renameWithSubtitle(
  * 編集の記録 → 記録の付け替え（章立て・本の設計図・年表・投稿状態・読みの辞書・
  * 話数の無い話の各話あらすじ） → 知らせ、の順。
  */
-async function applyEpisodeRename(
+export async function applyEpisodeRename(
   work: WorkEntry,
   episode: EpisodeFile,
   next: string,
   action: string,
   /** 編集の記録の詳細。サブタイトルを付けたときは元の名前が読めるので新しい名前だけ */
-  detail: string
+  detail: string,
+  options: {
+    /** 済んだ知らせの文（記事の題からの自動は、元の名前も書く）。省くと「○○ に変えました。」 */
+    doneText?: string;
+    /** 名前が変わったらすぐ呼ぶ（記録の付け替えは続くので、面の開き直しを待たせない） */
+    onRenamed?: (target: string) => void;
+  } = {}
 ): Promise<boolean> {
   const target = path.join(path.dirname(episode.filePath), next);
   try {
@@ -255,6 +261,8 @@ async function applyEpisodeRename(
     return false;
   }
 
+  options.onRenamed?.(target);
+
   await recordEdit(work, {
     actor: "author",
     action,
@@ -268,7 +276,7 @@ async function applyEpisodeRename(
   const summary = await followEpisodeFileRenames(work, [
     { fromPath: episode.filePath, toPath: target },
   ]);
-  const notice = renameFollowNotice(`${next} に変えました。`, summary);
+  const notice = renameFollowNotice(options.doneText ?? `${next} に変えました。`, summary);
   if (notice.warn) void vscode.window.showWarningMessage(notice.text);
   else notifyDone(notice.text);
   return true;

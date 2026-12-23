@@ -198,6 +198,8 @@ const KEYS: KeyRow[] = [
   { key: "novelai.imeDictionary.frequentExcluded.", literalIn: "core/imeDictionary.ts", writtenIn: "features/chooseImeFrequentWords.ts", write: /\.update\(\s*imeFrequentExcludedKey\(work\.id\)/g, guarded: true },
   { key: "novelai.pendingRename.", literalIn: "features/nameRename.ts", writtenIn: "features/nameRename.ts", write: /\.update\(pendingRenameKey\(workId\)/g, guarded: true },
   { key: "novelai.manuscriptReloadJump", literalIn: "core/manuscriptReloadJump.ts", writtenIn: "features/manuscriptEditor.ts", write: /\.update\(\s*MANUSCRIPT_RELOAD_JUMP_STATE_KEY\b/g, guarded: true },
+  // 原稿（note）の題をファイル名へ：［今の名前のまま］にした題（設計書6.69。作者の頼み 2026-12-20）
+  { key: "novelai.noteTitleKept", literalIn: "core/noteTitleFileName.ts", writtenIn: "features/noteTitleRename.ts", write: /\.update\(NOTE_TITLE_KEPT_KEY\b/g, guarded: true },
   { key: "novelai.lmAvailability", literalIn: "core/lmAvailability.ts", writtenIn: "extension.ts", write: /\.update\(\s*LM_AVAILABILITY_KEY\b/g, guarded: true },
   { key: "novelai.manuscriptReadonlyRescue", literalIn: "core/manuscriptReadonlyRescue.ts", writtenIn: "features/manuscriptEditor.ts", write: /\.update\(\s*MANUSCRIPT_READONLY_RESCUE_STATE_KEY\b/g, guarded: true },
   {

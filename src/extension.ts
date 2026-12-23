@@ -671,6 +671,7 @@ import {
   copySubtitle,
   renameWithSubtitle,
 } from "./features/episodeCopy";
+import { NoteTitleRenamer } from "./features/noteTitleRename";
 import {
   removeChapter,
   renameChapter,
@@ -2666,8 +2667,16 @@ export async function activate(
       .find((document) => path.isSamePath(fromUri(document.uri), filePath))
       ?.getText();
   };
+  // 原稿（note）の記事の題を、保存のあとに訊いてファイル名へ反映する（設計書6.69）
+  const noteTitleRenamer = new NoteTitleRenamer({
+    workOf: (filePath) => workOfPath(registry, filePath),
+    episodesOf: (work) => treeProvider.getEpisodes(work),
+    state: verifiedState(context.workspaceState),
+    refresh: (workId) => treeProvider.refresh(workId),
+  });
   const manuscriptDeps = {
     highlighter,
+    noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
     // 再読み込みをまたいで「この行へ飛ぶ」を覚える（作業場ごと。設計書6.25.11）
     reloadJumps: verifiedState(context.workspaceState),
     // 読み取り専用の原稿に打った字の控え（作業場ごと。設計書6.25.9）

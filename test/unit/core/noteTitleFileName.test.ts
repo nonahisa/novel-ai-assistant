@@ -172,7 +172,7 @@ class World {
         return true;
       },
       settle: async () => (await this.tick(), true),
-      isDirty: () => this.dirty,
+      hasUnsaved: () => this.dirty,
       save: async () => {
         const text = this.doc;
         await this.tick();
