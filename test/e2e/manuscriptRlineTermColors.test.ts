@@ -18,19 +18,23 @@
  *   資料が開かない」「両方出てないです」。小説の画面も原稿（脚本）の画面も。1.19.0 まで、欄にいる間の
  *   右クリックは打つ面の引き方へ行き、欄の字からは用語を引けなかった。**直す前は落ちる見込み**）
  *
- * 打つ手順は入れない（Playwright の insertText が EditContext に届くかを確かめていないため）。
- * 打ったあとに置き直すことは単体（manuscriptEditorRightLine.test.ts）が見張る。
+ * - 右の入力欄で人物の名前を途中まで変換して確定し、続きを変換して書き終えると、その名前にも
+ *   人物の色が付く。途中までの名前には付かない（実機確認リスト「1.15.7」の後半）。
+ *   変換は Chromium の変換の口（CDP の Input.imeSetComposition → Input.insertText）で作るので、
+ *   本物の日本語入力は見ていない
  *
  * **作者の原稿は使わない。AI は呼ばない。**
  */
-import type { Frame, Page } from "playwright-core";
+import { readFile } from "node:fs/promises";
+import path from "node:path";
+import type { CDPSession, Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { emptyCharacter } from "../../src/models/character";
 import { decodePng } from "./look/epubLookSupport";
 import { clickToolButton, openEpisode } from "./support/manuscriptFrame";
 import { charactersFolder, settingsPanelFrame, writeCharactersTo } from "./support/settingsFixture";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
-import { waitUntil } from "./support/wait";
+import { holdsFor, waitUntil } from "./support/wait";
 
 const EPISODE = "001_右傍線と用語の色.md";
 const NAMES = ["三門太志", "密倉文佳"];
@@ -345,5 +349,86 @@ test("原稿（脚本）の画面でも、右傍線の入力欄で人物の名�
       await expectRlineMenuOpensCharacter(session, "script");
     },
     SCRIPT_RLINE_LAUNCH
+  );
+}, 180_000);
+
+/** 途中の字を順に見せてから確定する（変換して確定する1回ぶん） */
+async function composeAndCommit(cdp: CDPSession, steps: string[], committed: string): Promise<void> {
+  for (const step of steps) {
+    await cdp.send("Input.imeSetComposition", { text: step, selectionStart: step.length, selectionEnd: step.length });
+    await new Promise((resolve) => setTimeout(resolve, 80));
+  }
+  await cdp.send("Input.insertText", { text: committed });
+}
+
+test("右傍線の入力欄で人物の名前を2回に分けて変換して書き終えると、その名前にも人物の色が付く", async () => {
+  await withVsCode(
+    "右傍線で打った名前の色",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      const { page } = session;
+      const frame = await enterRline(session);
+      const colored = async (): Promise<string[]> => (await coloredCharacterTerms(frame)).map((c) => c.text);
+      await waitUntil(
+        async () => (await colored()).length === EXPECTED.length,
+        "打つ前に人物の色が3か所に付く"
+      );
+
+      // 「三行目の」の後ろ（「文」の上の端）を押して、そこへ打つ。ほかの名前と隣り合わない所
+      const at = TEXT.indexOf("三行目の文") + "三行目の".length;
+      const box = await frame.locator(`#rline [data-i="${at}"]`).boundingBox();
+      if (!box) throw new Error("打つ所の字の場所が読めません");
+      await page.mouse.click(box.x + box.width / 2, box.y + 2);
+      const written = async (): Promise<{ at: number; value: string }> =>
+        frame.evaluate(() => {
+          const write = document.getElementById("write") as HTMLTextAreaElement | null;
+          return { at: write?.selectionStart ?? -1, value: write?.value ?? "" };
+        });
+      await waitUntil(async () => (await written()).at === at, "打つ所にカーソル");
+
+      const cdp = await page.context().newCDPSession(page);
+      // 名前の途中まで：色は増えない
+      await composeAndCommit(cdp, ["み", "みつ", "みつくら", "密倉"], "密倉");
+      await waitUntil(async () => (await written()).value.includes("三行目の密倉文。"), "名前の前半が本文に入る");
+      const three = JSON.stringify(EXPECTED);
+      await waitUntil(async () => JSON.stringify(await colored()) === three, "前半を打ったあと、人物の色は元の3か所");
+      await holdsFor(
+        async () => JSON.stringify(await colored()) === three,
+        "途中までの名前には人物の色が付かない",
+        3_000
+      );
+
+      // 続きを打って名前を書き終える
+      await composeAndCommit(cdp, ["ふ", "ふみ", "ふみか", "文佳"], "文佳");
+      await waitUntil(async () => (await written()).value.includes("三行目の密倉文佳文。"), "名前の後半が本文に入る");
+      const four = ["三門太志", "密倉文佳", "密倉文佳", "三門太志"];
+      await waitUntil(
+        async () => JSON.stringify(await colored()) === JSON.stringify(four),
+        "打った名前にも人物の色が付く",
+        20_000
+      ).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（色の範囲：${JSON.stringify(await coloredCharacterTerms(frame))}）`);
+      });
+      const runs = await coloredCharacterTerms(frame);
+      expect(runs.every((c) => c.inRline), `色の範囲が右の入力欄の字を指していません：${JSON.stringify(runs)}`).toBe(true);
+      // 色の付いた2つ目は、打った所の字そのもの
+      expect(
+        await frame.evaluate(
+          (from) =>
+            [0, 1, 2, 3].every((i) =>
+              document.querySelector(`#rline [data-i="${from + i}"]`)?.classList.contains("mark-character")
+            ),
+          at
+        ),
+        "打った名前の4字に人物の色が付いていません"
+      ).toBe(true);
+
+      await page.keyboard.press("ControlOrMeta+KeyS");
+      const saved = async (): Promise<string> =>
+        (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8").catch(() => "")).replace(/\r\n/g, "\n");
+      const want = TEXT.replace("三行目の文", "三行目の密倉文佳文");
+      await waitUntil(async () => (await saved()) === want, "原稿ファイルは打った名前だけが増える", 15_000);
+    },
+    { settings: { "novelai.compositionLine": "right" } }
   );
 }, 180_000);
