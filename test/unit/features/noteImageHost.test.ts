@@ -46,6 +46,7 @@ beforeEach(() => {
   const fs = memoryFs(disk, { readDirectory: "nested" }) as unknown as Record<string, (...args: never[]) => unknown>;
   workspace.fs = {
     ...fs,
+    isWritableFileSystem: () => true,
     // 作ったばかりの空のフォルダーは、空の一覧を返す（本物と同じ）
     readDirectory: async (uri: { fsPath: string }) => {
       try {
@@ -62,6 +63,7 @@ async function ask(message: Record<string, unknown>, more: Record<string, unknow
     documentUri: Uri.file(absPath("作品", "本文", "2026-12-13.md")) as never,
     work,
     editorMode: false,
+    readOnly: false,
     toWebview: (uri: { fsPath: string }) => ({ toString: () => "w:" + uri.fsPath }),
     post: (reply: Record<string, unknown>) => replies.push(reply),
     log: () => undefined,
@@ -140,6 +142,24 @@ describe("文中の画像の保存", () => {
   });
 });
 
+describe("読み取り専用の原稿", () => {
+  const save = { type: "noteImageSave", seq: 1, images: [{ name: "a.png", bytes: png() }] };
+
+  test("ファイルが読み取り専用・この画面で字が断られていたら、画像を書く前に断る", async () => {
+    (workspace.fs as unknown as Record<string, unknown>).stat = async () => ({ type: 1, size: 1, permissions: 1 });
+    expect((await ask(save)).message).toContain("読み取り専用");
+    replies = [];
+    (workspace.fs as unknown as Record<string, unknown>).stat = async () => ({ type: 1, size: 1 });
+    expect((await ask(save, { readOnly: true })).message).toContain("読み取り専用");
+    expect(disk.size).toBe(0);
+  });
+
+  test("扉絵は本文を書き換えないので入れてよい", async () => {
+    const dataUrl = `data:image/png;base64,${bytesToBase64(png(1280, 670))}`;
+    expect(await ask({ type: "noteImageCover", seq: 1, dataUrl }, { readOnly: true })).toMatchObject({ kind: "saved" });
+  });
+});
+
 describe("扉絵", () => {
   const dataUrl = `data:image/png;base64,${bytesToBase64(png(1280, 670))}`;
 
@@ -210,6 +230,13 @@ describe("画像を読んで画面へ渡す", () => {
     expect(reply).toMatchObject({ images: [] });
     expect(reply.message).toContain("10MBを超えている");
     expect(readFile).not.toHaveBeenCalled();
+  });
+
+  test("画像でない中身は、画面へ渡さない", async () => {
+    disk.set(outsideKey, svg());
+    const reply = await ask({ type: "noteImageUris", seq: 3, purpose: "body", uris: [Uri.file(outside).toString()] });
+    expect(reply).toMatchObject({ type: "noteImageRead", images: [] });
+    expect(reply.message).toContain("画像として読めない");
   });
 
   test("落とされた場所が http・よその機械・形の違う物なら読みに行かない", async () => {

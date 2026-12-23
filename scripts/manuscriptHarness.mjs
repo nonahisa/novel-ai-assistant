@@ -9,7 +9,7 @@
  * ここで通っても、E2E と作者の手の確かめは要る。
  *
  *   import { open, quit } from "<この作業場>/scripts/manuscriptHarness.mjs";
- *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き
+ *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -55,13 +55,13 @@ export async function open(text, opts = {}) {
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, opts.note ? { noteSurface: true } : {});
   const boot = `<script nonce="N">
-  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {} };
+  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
   function say(m) { setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: m })), 5); }
   function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: 0, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
   window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
     if (m.type === "ready") update(0);
-    else if (m.type === "edit") { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); update(m.seq); }
+    else if (m.type === "edit") setTimeout(() => { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); update(m.seq); }, HARNESS.editDelay);
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
@@ -70,7 +70,7 @@ export async function open(text, opts = {}) {
   window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
   </script>`;
   html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
-  html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeRound = () => composeDomToNotation(compose); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
+  html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
   await page.setContent(html);
   await page.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
   const cdp = await page.context().newCDPSession(page);

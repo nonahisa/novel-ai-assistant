@@ -4410,6 +4410,7 @@ export class ManuscriptEditorProvider
               documentUri: document.uri,
               work: this.deps.workOf(fromUri(document.uri)),
               editorMode: isEditorMode(),
+              readOnly: readonlyBase !== undefined,
               toWebview: (location) => panel.webview.asWebviewUri(location),
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),

@@ -387,6 +387,8 @@ const IMAGE_BODY = String.raw`
       return;
     }
     const images = Array.isArray(message.images) ? message.images : [];
+    // 型付き配列のまま届くはずだが、ArrayBuffer で届く環境でも読めるように揃える
+    for (const image of images) if (image.bytes instanceof ArrayBuffer) image.bytes = new Uint8Array(image.bytes);
     const problems = said === "" ? [] : [said];
     if (message.type === "noteImageRead") {
       if (ask.kind === "cover") void notePicCoverImage(images, problems);

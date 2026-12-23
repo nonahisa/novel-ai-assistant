@@ -10,6 +10,7 @@ import {
   noteImageDir,
   noteImageFileName,
   noteImageSrc,
+  sniffNoteSourceImage,
 } from "../core/noteImage";
 import { confirmNoteCoverOverwrite, saveNoteCover } from "./noteCoverHost";
 
@@ -40,6 +41,8 @@ export interface NoteImageContext {
   documentUri: vscode.Uri;
   work: WorkEntry | undefined;
   editorMode: boolean;
+  /** この画面で、打った字が読み取り専用で断られているか（設定で読み取り専用にした原稿は、当てるまで分からない） */
+  readOnly: boolean;
   toWebview: (uri: vscode.Uri) => { toString(): string };
   post: (reply: Record<string, unknown>) => void;
   log: (text: string) => void;
@@ -62,6 +65,11 @@ export async function answerNoteImage(message: NoteImageIncoming, ctx: NoteImage
     );
   }
   try {
+    // **保存の前に見る。** 行を足せない原稿だと、画像のファイルだけが残る（扉絵は本文を書き換えないので入れてよい）
+    const forBody = message.type === "noteImageSave" || (message.type !== "noteImageCover" && message.purpose !== "cover");
+    if (forBody && (ctx.readOnly || (await isReadOnlyFile(ctx.documentUri)))) {
+      return failed("この原稿は読み取り専用なので、画像を入れられません");
+    }
     switch (message.type) {
       case "noteImagePick":
         return await pick(message, ctx, ctx.work);
@@ -75,6 +83,17 @@ export async function answerNoteImage(message: NoteImageIncoming, ctx: NoteImage
   } catch (error) {
     ctx.log(`原稿（note）の画像：途中で失敗しました（${message.type}）：${textOf(error)}`);
     failed("画像を入れられませんでした。もう一度試してください");
+  }
+}
+
+/** ファイルか置き場そのものが読み取り専用か。確かめられなければ、読み取り専用とは言わない */
+async function isReadOnlyFile(uri: vscode.Uri): Promise<boolean> {
+  try {
+    if (vscode.workspace.fs.isWritableFileSystem(uri.scheme) === false) return true;
+    const stat = await vscode.workspace.fs.stat(uri);
+    return ((stat.permissions ?? 0) & vscode.FilePermission.Readonly) !== 0;
+  } catch {
+    return false;
   }
 }
 
@@ -152,7 +171,13 @@ async function readAndPost(
         problems.push(`「${name}」は${megabytes(limit)}を超えているので入れていません`);
         continue;
       }
-      images.push({ name, bytes: await vscode.workspace.fs.readFile(uri) });
+      const bytes = await vscode.workspace.fs.readFile(uri);
+      // 画像でない中身は画面へ渡さない（場所を名指しするのは画面なので、何でも読める口にしない）
+      if (!sniffNoteSourceImage(bytes)) {
+        problems.push(`「${name}」は PNG・JPEG・GIF・WebP の画像として読めないので入れていません`);
+        continue;
+      }
+      images.push({ name, bytes });
     } catch (error) {
       ctx.log(`原稿（note）の画像：「${name}」を読めませんでした：${textOf(error)}`);
       problems.push(`「${name}」を読めませんでした`);
