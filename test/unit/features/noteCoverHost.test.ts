@@ -72,6 +72,23 @@ describe("形と連載名を作品ごとに覚える", () => {
     expect(noteCoverStartOf(store, undefined, "次の記事")).toEqual({ form: "title", series: "" });
   });
 
+  test("連載名に触れずに保存したら形だけを覚え、連載名はそのときの作品の名前と題で決まる", async () => {
+    const store = storeOf();
+    const { series } = noteCoverStartOf(store, work, "雨の日");
+    await rememberNoteCoverChoice({ result, store, work, title: "雨の日", form: "series", series, log });
+    const renamed = { ...work, title: "新しい名前" };
+    expect(noteCoverStartOf(store, renamed, "次の記事")).toEqual({ form: "series", series: "新しい名前" });
+    expect(noteCoverStartOf(store, work, work.title)).toEqual({ form: "series", series: "" });
+  });
+
+  test("題が作品の名前と同じ記事でも、覚えていた連載名を空にして保存したら、次は空で始まる", async () => {
+    const store = storeOf();
+    const base = { result, store, work, form: "series", log };
+    await rememberNoteCoverChoice({ ...base, title: "雨の日", series: "だより" });
+    await rememberNoteCoverChoice({ ...base, title: work.title, series: "" });
+    expect(noteCoverStartOf(store, work, "次の記事")).toEqual({ form: "series", series: "" });
+  });
+
   test("空にして保存したら、次も空で始まる", async () => {
     const store = storeOf();
     await rememberNoteCoverChoice({ result, store, work, title: "雨の日", form: "series", series: "", log });

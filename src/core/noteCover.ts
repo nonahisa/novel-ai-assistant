@@ -379,8 +379,9 @@ export function noteCoverStart(
 
 /**
  * 保存した扉絵の形と連載名から、覚える値を作る。
- * 記事の題が作品の名前と同じで初めから空だった欄は、作者が空にしたのではないので連載名を覚えない
- * （覚えると、その作品の次の記事でも作品の名前が出なくなる）
+ * 連載名が初めの値（`noteCoverSeries`）のままなら、形だけを覚える。覚えると、作品の名前を変えても古い名前で始まり、
+ * 題が作品の名前と同じ記事では同じ字が2つ並ぶ。
+ * 初めの値が空でも、前に連載名を覚えていれば、欄に出ていた字を作者が空にしたので、空を覚える
  */
 export function noteCoverChoiceToKeep(
   saved: NoteCoverChoice,
@@ -388,8 +389,9 @@ export function noteCoverChoiceToKeep(
   workTitle: string,
   title: string
 ): NoteCoverChoice {
-  const emptyFromStart = remembered?.series === undefined && noteCoverSeries(workTitle, title) === "";
-  return saved.series === "" && emptyFromStart ? { form: saved.form } : saved;
+  const initial = noteCoverSeries(workTitle, title);
+  const clearedByAuthor = initial === "" && remembered?.series !== undefined;
+  return saved.series === initial && !clearedByAuthor ? { form: saved.form } : saved;
 }
 
 /* ── 題の折り返し ───────────────────────────── */

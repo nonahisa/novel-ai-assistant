@@ -117,6 +117,14 @@ describe("形と連載名の覚え", () => {
     expect(noteCoverStart({ form: "series" }, "作品", "雨の日")).toEqual({ form: "series", series: "作品" });
   });
 
+  test("連載名が初めの値のままなら形だけを覚える（前の連載名から作品の名前へ打ち直したときも）", () => {
+    const untouched = { form: "series", series: "作品" } as const;
+    expect(noteCoverChoiceToKeep(untouched, undefined, "作品", "雨の日")).toEqual({ form: "series" });
+    expect(noteCoverChoiceToKeep(untouched, { form: "series", series: "だより" }, "作品", "雨の日")).toEqual({ form: "series" });
+    const edited = { form: "series", series: "だより" } as const;
+    expect(noteCoverChoiceToKeep(edited, undefined, "作品", "雨の日")).toEqual(edited);
+  });
+
   test("空を覚えるのは作者が空にしたときだけ（題が作品の名前と同じで初めから空の欄は覚えない）", () => {
     const blank = { form: "series", series: "" } as const;
     expect(noteCoverChoiceToKeep(blank, undefined, "作品", "雨の日")).toEqual(blank);
