@@ -318,7 +318,8 @@ export class NoteTitleRenamer {
     faces: ManuscriptRenameFaces,
     title: string
   ): Promise<NoteTitleSwapResult> {
-    const episode = await this.findEpisode(work, filePath);
+    const episodes = await this.deps.episodesOf(work);
+    const episode = episodes.find((one) => paths.isSamePath(one.filePath, filePath));
     if (!episode || (await isLocked(work, filePath))) return { kind: "failed" };
     const folder = paths.dirname(filePath);
     const oldName = paths.basename(filePath);
@@ -360,6 +361,7 @@ export class NoteTitleRenamer {
             "記事の題をファイル名に反映した",
             `${oldName} → ${fileName}`,
             {
+              episodes,
               doneText: `「${oldName}」を「${fileName}」に変えました。`,
               onRenamed: (target) => {
                 reopened = afterRenamed(work, filePath, target, faces, encoding);

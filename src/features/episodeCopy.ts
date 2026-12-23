@@ -234,6 +234,8 @@ export async function applyEpisodeRename(
     doneText?: string;
     /** 名前が変わったらすぐ呼ぶ（記録の付け替えは続くので、面の開き直しを待たせない） */
     onRenamed?: (target: string) => void;
+    /** 呼ぶ側が持っている話の一覧。省くと、扉絵のある記事では作品を走査する */
+    episodes?: readonly EpisodeFile[];
   } = {}
 ): Promise<boolean> {
   const target = path.join(path.dirname(episode.filePath), next);
@@ -270,7 +272,7 @@ export async function applyEpisodeRename(
   }
 
   // 面を開き直す前に動かす（あとだと、枠が空のまま開く）。失敗しても改名は済んでいる
-  const coverProblem = await followNoteCover(work, episode.filePath, target);
+  const coverProblem = await followNoteCover(work, episode.filePath, target, options.episodes);
   options.onRenamed?.(target);
 
   await recordEdit(work, {
@@ -287,9 +289,9 @@ export async function applyEpisodeRename(
     { fromPath: episode.filePath, toPath: target },
   ]);
   const notice = renameFollowNotice(options.doneText ?? `${next} に変えました。`, summary);
-  // 扉絵の理由は同じ1枚に添える（知らせを何枚も重ねない）
+  // 扉絵の理由は同じ1枚に添える（知らせを何枚も重ねない）。済まなかったことを先に書く
   if (notice.warn || coverProblem) {
-    void vscode.window.showWarningMessage(`${notice.text}${coverProblem ?? ""}`);
+    void vscode.window.showWarningMessage(`${coverProblem ?? ""}${notice.text}`);
   } else notifyDone(notice.text);
   return true;
 }
@@ -298,16 +300,18 @@ export async function applyEpisodeRename(
 async function followNoteCover(
   work: WorkEntry,
   from: string,
-  to: string
+  to: string,
+  known: readonly EpisodeFile[] | undefined
 ): Promise<string | undefined> {
   try {
     return await moveNoteCover(work, from, to, async () => {
       // 扉絵の名前は、保存先が大小を分けないことがあるので小文字でそろえて比べる
       const cover = noteCoverFileName(from).toLowerCase();
       try {
-        const { episodes } = await scanWork(work);
+        const episodes = known ?? (await scanWork(work)).episodes;
         return episodes.some(
           (one) =>
+            !path.isSamePath(one.filePath, from) &&
             !path.isSamePath(one.filePath, to) &&
             noteCoverFileName(one.filePath).toLowerCase() === cover
         );

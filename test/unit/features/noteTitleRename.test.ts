@@ -119,7 +119,10 @@ function renamer(): InstanceType<typeof NoteTitleRenamer> {
   return new NoteTitleRenamer({
     workOf: (filePath) => (filePath.includes("ほか") ? undefined : work),
     episodesOf: async () =>
-      episodeNames.map((fileName) => ({ ...parseEpisodeFileName(fileName), fileName, filePath: at(fileName) })) as unknown as EpisodeFile[],
+      episodeNames.map((name) => {
+        const fileName = name.split("/").pop()!;
+        return { ...parseEpisodeFileName(fileName), fileName, filePath: absPath("note", "本文", ...name.split("/")) };
+      }) as unknown as EpisodeFile[],
     state: { get: (key) => state.get(key), update: async (key, value) => void state.set(key, value) },
     refresh: () => void face.calls.push("refresh"),
   });
@@ -525,7 +528,7 @@ describe("扉絵", () => {
 
   test("同じ幹の名前の話がほかにあれば、動かさずに写す（どちらの記事でも見えたまま）", async () => {
     disk.set(cover("2026-12-13.png"), Uint8Array.from([1]));
-    disk.set(fsPathOf("note", "本文", "二章", OLD), new TextEncoder().encode("# 別の話\n"));
+    episodeNames = [OLD, `二章/${OLD}`];
     save(renamer());
     await rest();
     answer("変える");
@@ -542,13 +545,20 @@ describe("扉絵", () => {
     expect(await applyEpisodeRename(work, episode, NEW, "付け直した", "")).toBe(true);
     expect(names()).toContain(NEW);
     expect(warned).toHaveLength(1);
-    expect(warned[0]).toContain("扉絵");
+    expect(warned[0], "済まなかったことを先に書く").toMatch(/^扉絵の名前を.*に変えました。$/);
     expect(done, "変えた知らせと2枚にしない").toEqual([]);
 
-    disk.delete(cover("2026-12-13_進捗報告7.png"));
+    // 話の一覧を渡さない道では、作品を走査して、同じ名前の話が無いことを見る
     const again = { ...parseEpisodeFileName(NEW), fileName: NEW, filePath: at(NEW) } as unknown as EpisodeFile;
     expect(await applyEpisodeRename(work, again, "2026-12-13_進捗報告7.md", "付け直した", "")).toBe(true);
     expect(disk.get(cover("2026-12-13_進捗報告7.png"))).toEqual(Uint8Array.from([2]));
     expect(disk.has(cover("2026-12-13_進捗報告6.png"))).toBe(false);
+
+    const last = "2026-12-13_進捗報告7.md";
+    disk.set(fsPathOf("note", "本文", "二章", last), new TextEncoder().encode("# 別の話\n"));
+    const third = { ...parseEpisodeFileName(last), fileName: last, filePath: at(last) } as unknown as EpisodeFile;
+    expect(await applyEpisodeRename(work, third, "2026-12-13_進捗報告8.md", "付け直した", "")).toBe(true);
+    expect(disk.has(cover("2026-12-13_進捗報告7.png")), "ほかの話も使う絵は残す").toBe(true);
+    expect(disk.has(cover("2026-12-13_進捗報告8.png"))).toBe(true);
   });
 });
