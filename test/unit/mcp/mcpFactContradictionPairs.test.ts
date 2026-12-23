@@ -154,8 +154,8 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       "joutai-08",
       "joutai-09",
       "joutai-10",
+      // 占いの chishiki-09 は、見立ての台詞なので候補にしない（`spokenForecast.ts`）
       "chishiki-08",
-      "chishiki-09",
     ]);
   });
 

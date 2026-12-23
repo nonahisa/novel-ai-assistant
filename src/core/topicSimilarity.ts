@@ -77,11 +77,14 @@ const WORD =
 
 const NEGATIVE = /ない|なかった|ません|ず(?:に|、|。|$)/u;
 
+/** 同じ意味の言い方を1つの語に寄せた文。`topicWords` の言葉を文の中で探すときに使う */
+export function normalizeTopicText(text: string): string {
+  return SAME_MEANING.reduce((done, rule) => done.replace(rule.pattern, rule.word), text);
+}
+
 /** topic に入っている言葉（重複なし） */
 export function topicWords(topic: string): string[] {
-  let text = topic;
-  for (const rule of SAME_MEANING) text = text.replace(rule.pattern, rule.word);
-  return [...new Set(text.match(WORD) ?? [])];
+  return [...new Set(normalizeTopicText(topic).match(WORD) ?? [])];
 }
 
 /** 言い方が違うだけの同じ事柄か。一字一句同じなら、言葉の数を問わず同じ */

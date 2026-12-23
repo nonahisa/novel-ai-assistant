@@ -22,6 +22,7 @@ import { canonicalPredicate, isExclusivePredicate } from "./predicateArity";
 import { formatRelativeTime } from "./relativeTime";
 import type { SceneClockReading } from "./sceneClock";
 import { statesBeforeEvents } from "./stateFromEvent";
+import { isForecastSpeech } from "./spokenForecast";
 import { isSameTopic } from "./topicSimilarity";
 
 /**
@@ -892,6 +893,9 @@ export function postDeathStageStats(
  * **「知らなかった」は獲得の記録に数えない**（`isNotKnowing`）。知識の事実として返って
  * くるが、数えると、知る前に口にした台詞が「もう知っていた」ことになる。
  *
+ * **見立て（予言・占い・予想・推し量り・もしもの話）として口にした台詞も候補にしない**
+ * （`isSpokenAsForecast`）。
+ *
  * 一字一句同じ topic のあとに、**言い方の違う topic** も見る（`findLooseKnowledgeViolations`）。
  */
 export function findKnowledgeViolations(
@@ -913,6 +917,7 @@ export function findKnowledgeViolations(
   const candidates: ContradictionCandidate[] = [];
   for (const fact of ordered) {
     if (fact.modality !== "dialogue" || !fact.speaker || !fact.topic) continue;
+    if (isSpokenAsForecast(fact, ordered)) continue;
     const got = acquired.get(JSON.stringify([fact.speaker, fact.topic]));
     if (!got) continue;
     if (compareFactPosition(positionOf(fact), positionOf(got)) >= 0) continue;
@@ -944,6 +949,34 @@ export function findKnowledgeViolations(
     );
   }
   return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates, names)];
+}
+
+/**
+ * 見立てとして口にした台詞か（線の引き方は `spokenForecast.ts`）。
+ *
+ * **台詞の全体で見る。** 抽出は、台詞の全体と縮めた中身の2件を同じ行に返すことがある
+ * （「王が亡くなったのだから、都は…」と「王が亡くなった」。2026-12-23 の記録①）。縮めた側には
+ * 見立ての語が残らないので、同じ行・同じ話者の、その値を含む事実があればそちらを読む。
+ * 縮めた1件しか無ければ分からないので、見立てとしない
+ */
+function isSpokenAsForecast(fact: StoryFact, facts: readonly StoryFact[]): boolean {
+  const core = speechCore(fact.value).replace(/(?:こと|の)$/u, "");
+  const whole = facts
+    .filter(
+      (other) =>
+        other.modality === "dialogue" &&
+        other.speaker === fact.speaker &&
+        other.chapter === fact.chapter &&
+        other.lineRange[0] === fact.lineRange[0] &&
+        speechCore(other.value).includes(core)
+    )
+    .reduce((best, other) => (other.value.length > best.length ? other.value : best), fact.value);
+  return isForecastSpeech(whole, fact.topic ?? "");
+}
+
+/** 台詞の見比べに使う字だけ（かぎかっこ・句読点・空白を除く） */
+function speechCore(value: string): string {
+  return value.replace(/[「」『』、。\s]/gu, "");
 }
 
 /**
@@ -1015,6 +1048,8 @@ function findLooseKnowledgeViolations(
     );
     if (!got || reported.has(got.id) || ALREADY_KNOWS.test(got.value)) continue;
     if (compareFactPosition(positionOf(fact), positionOf(got)) >= 0) continue;
+    // `reported` へ入れる前に飛ばす。見立てのあとで言い切った台詞を隠さないため
+    if (isSpokenAsForecast(fact, ordered)) continue;
 
     reported.add(got.id);
     const said = topic === got.topic ? `『${topic}』` : `『${topic}』（『${got.topic}』と同じ事柄と読んだ）`;
