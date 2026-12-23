@@ -126,7 +126,7 @@ const LAUNCH: LaunchOptions = {
     await writeFile(path.join(workFolder, LEDGER_RELATIVE), `${JSON.stringify(RETURNED)}\n`, "utf8");
     await initRepoWithFirstCommit(workFolder);
     await addLocalRemote(workFolder, remote);
-    await git(root, ["clone", "--quiet", remote, author]);
+    await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, author]);
     await git(author, ["config", "user.name", "作者"]);
     await git(author, ["config", "user.email", "e2e-author@example.invalid"]);
     await git(author, ["config", "core.autocrlf", "false"]);
