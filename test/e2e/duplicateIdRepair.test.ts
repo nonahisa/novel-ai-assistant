@@ -10,6 +10,8 @@
  * - 同じ人物と答えると、ファイルは1つも変わらず、2つを並べて開ける（1人を2台で別々に改名した場合）
  * - 直しが途中で止まったまま起こし直しても、入口が「途中で止まっています」と出て、続きから1件に直る
  *   （元のファイルが残っている形と、消えて番号はもう重なっていない形。控えと写しを先に置く）
+ * - 直しが途中で止まって番号の持ち主が替わったあと、開いたままの欄を保存しても、別の人物に入らない
+ *   （書きかけは欄に残る）
  * - 選んだ記録だけが新しい番号を指し、元のファイルは回復用の場所に残る（ファイルで見る）
  *
  * **AI は呼ばない。未実行**（2026-12-23 に書いた。作者がいるあいだはこの PC で流さない決まりのため）。
@@ -18,7 +20,7 @@
  *   npm run build
  *   npx vitest run --config vitest.e2e.config.mts test/e2e/duplicateIdRepair.test.ts
  */
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
@@ -306,5 +308,86 @@ test.each([
       expect(list.filter((row) => row.includes("栞"))).toHaveLength(1);
     },
     stoppedLaunch(originalLeft)
+  );
+});
+
+test("止まって番号の持ち主が替わったあと、開いたままの欄を保存しても、別の人物は変わらない", async () => {
+  await withVsCode(
+    "番号の重なり（開いたままの保存）",
+    [{ name: "001_はじまり.md", text: "灯は蓮を見た。\n" }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openSettings(session);
+      const folder = await charactersFolder(session);
+      // どちらが一覧に出るかは、フォルダーの並びしだい。出ているほうを開く
+      const rowOf = (name: string) => frame.locator("#list .item", { hasText: name });
+      await waitUntil(
+        async () => (await rowOf("栞").count()) + (await rowOf("蓮").count()) === 1,
+        "番号の重なった2人のうち、1人だけが一覧に出る",
+        15_000
+      );
+      const opened = (await rowOf("栞").count()) === 1 ? "栞" : "蓮";
+      const other = opened === "栞" ? "蓮" : "栞";
+      await rowOf(opened).click();
+      const notes = frame.locator('#detail [data-field="authorNotes"]');
+      await waitUntil(async () => (await notes.count()) === 1, "作者メモの欄が出る", 10_000);
+      await notes.fill("書きかけのメモ");
+
+      // ── 新しい番号の写しと控えができ、元のファイルだけが消えた形（外からの変更として届く） ──
+      const original = path.join(folder, `char_002_${opened}.json`);
+      const text = await readFile(original, "utf8");
+      await mkdir(path.dirname(noteFile(session.workFolder)), { recursive: true });
+      await writeFile(
+        noteFile(session.workFolder),
+        JSON.stringify({
+          version: 1,
+          device: DEVICE,
+          groups: [
+            {
+              directory: "characters",
+              id: "char_002",
+              keep: `settings/characters/char_002_${other}.json`,
+              moves: [
+                {
+                  from: `settings/characters/char_002_${opened}.json`,
+                  hash: hashText(text),
+                  newId: "char_003",
+                  to: `settings/characters/char_003_${opened}.json`,
+                },
+              ],
+            },
+          ],
+        }),
+        "utf8"
+      );
+      await writeFile(
+        path.join(folder, `char_003_${opened}.json`),
+        text.replace('"id": "char_002"', '"id": "char_003"'),
+        "utf8"
+      );
+      await rm(original);
+      await pressNoticeButton(page, "読み込み直すだけ");
+      await waitUntil(
+        async () => (await rowOf("栞").count()) === 1 && (await rowOf("蓮").count()) === 1,
+        "読み直して、2人とも一覧に出る",
+        15_000
+      );
+
+      const before = await filesOf(folder);
+      await frame.locator("#detail .saverow button").click();
+      await waitUntil(
+        async () => (await frame.locator("#status").innerText()).includes("何も変えていません"),
+        "保存を断った知らせが出る",
+        10_000
+      );
+      await holdsFor(
+        async () => JSON.stringify(await filesOf(folder)) === JSON.stringify(before),
+        "どの人物のファイルも変わらない",
+        2_000
+      );
+      expect(JSON.parse(before[`char_002_${other}.json`])).toMatchObject({ name: other, authorNotes: `${other}のメモ` });
+      expect(await notes.inputValue()).toBe("書きかけのメモ");
+    },
+    { ...launchWith(cast()), globalState: { [DEVICE_ID_KEY]: DEVICE } }
   );
 });

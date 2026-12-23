@@ -1,5 +1,6 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
+import { looksRenamed } from "../core/duplicateIds";
 import {
   canRepairDuplicateIds,
   hasStoppedRepair,
@@ -304,6 +305,18 @@ export function describeSettingsLoadErrors(
 /** パネルが扱う設定レコード。種別が増えるたびに union を書き足さないための別名 */
 type SettingsRecord = Character | Ability | Organization | Location | WorldItem;
 
+/** 種類 → 設定フォルダーの下の置き場（番号の重なりの印と突き合わせる） */
+const DIRECTORY_OF: Readonly<Record<SettingsKind, string>> = {
+  character: "characters",
+  ability: "abilities",
+  organization: "organizations",
+  location: "locations",
+  world: "world",
+};
+
+const openedKey = (kind: SettingsKind, id: string, name: string): string =>
+  JSON.stringify([kind, id, name]);
+
 /** 作品ごとに1枚だけ開く。同じ作品で何枚も開いても混乱するだけ */
 const openPanels = new Map<string, SettingsPanel>();
 
@@ -583,6 +596,10 @@ export class SettingsPanel {
   private loadErrors: RecordLoadError[] = [];
   /** 番号の重なりの直しが、途中で止まったままか（設計書5.5.5.1）。資料を読むたびに1回だけ見る */
   private repairStopped = false;
+  /** 開いた1件の、開いたときの記録（種類・番号・名前 → 記録）。いまの番号の持ち主と見比べる */
+  private openedRecords: Map<string, SettingsRecord> | undefined;
+  /** このパネルを開いてから、番号が重なっているのを見たもの（`置き場/番号`） */
+  private everDuplicated: Set<string> | undefined;
   /**
    * 人物のうち読み込めなかったファイル。重複の候補（設計書6.5.4）を出すかを決める。
    * ほかの種類の壊れたファイルでは止めない（詳細メニューの「重複をまとめる」と同じ）
@@ -941,6 +958,10 @@ export class SettingsPanel {
       ...loadedWorld.errors,
     ];
     this.repairStopped = await hasStoppedRepair(this.work);
+    for (const { duplicate } of this.loadErrors) {
+      if (!duplicate) continue;
+      (this.everDuplicated ??= new Set()).add(`${duplicate.directory}/${duplicate.id}`);
+    }
 
     // 能力体系が壊れていても、人物と場所は読めるので画面は出す
     try {
@@ -1181,6 +1202,7 @@ export class SettingsPanel {
   private detailOf(kind: SettingsKind, id: string): DetailView | undefined {
     const record = this.find(kind, id);
     if (!record) return undefined;
+    (this.openedRecords ??= new Map()).set(openedKey(kind, id, record.name), record);
 
     if (kind === "character") {
       const character = record as Character;
@@ -1477,8 +1499,55 @@ export class SettingsPanel {
     };
   }
 
-  private async handleMessage(message: PanelMessage): Promise<void> {
+  /**
+   * 画面で開いたままの1件の番号が、**いまは別の資料のもの**なら、その資料を返す（設計書5.5.5.1）。
+   *
+   * 番号の重なりの直しが途中で止まる・ほかのパソコンで直した結果が届くと、番号の持ち主が
+   * 入れ替わる。画面は番号で覚えているので、気づかずに書くと乙の欄の字が甲に入る。
+   *
+   * 名前が同じなら同じ資料と見る（`openedName` は開いたときの名前で、作者がいま欄に
+   * 打っている名前ではない。画面での改名はここに掛からない）。ほかの機械で改名されただけの
+   * ものは通す。決め手が無ければ別の資料と見る——書かずに止めても、作者の字は画面に残る。
+   */
+  private replacedRecord(
+    kind: SettingsKind,
+    id: string,
+    openedName: string
+  ): SettingsRecord | undefined {
+    const now = this.find(kind, id);
+    if (!now || now.name === openedName) return undefined;
+    const movedAway = this.recordsOf(kind).some(
+      (item) => item.id !== id && item.name === openedName
+    );
+    if (movedAway || this.everDuplicated?.has(`${DIRECTORY_OF[kind]}/${id}`)) return now;
+    const before = this.openedRecords?.get(openedKey(kind, id, openedName));
+    return !before || looksRenamed(before, now, openedName) ? undefined : now;
+  }
+
+  private recordsOf(kind: SettingsKind): readonly SettingsRecord[] {
+    if (kind === "character") return this.characters;
+    if (kind === "ability") return this.abilities;
+    if (kind === "organization") return this.organizations;
+    if (kind === "world") return this.worldItems;
+    return this.locations;
+  }
+
+  private async handleMessage(
+    message: PanelMessage & { openedName?: string }
+  ): Promise<void> {
     try {
+      if (message.openedName !== undefined && "kind" in message && "id" in message && message.kind && message.id) {
+        const now = this.replacedRecord(message.kind, message.id, message.openedName);
+        if (now) {
+          this.post({
+            type: "refused",
+            message:
+              `開いている「${message.openedName}」の番号は、いまは「${now.name}」のものです。何も変えていません。` +
+              `書いた字を写してから、一覧で「${message.openedName}」を選び直してください。`,
+          });
+          return;
+        }
+      }
       switch (message.type) {
         case "ready":
           this.markReady();
@@ -2153,14 +2222,20 @@ export class SettingsPanel {
     id: string,
     edits: Record<string, string>
   ): Promise<void> {
+    // **断るときは "refused" で送る。** "error" は詳細を描き直すので、作者の書きかけが消える
     const record = this.find(kind, id);
     if (!record) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.post({ type: "refused", message: "選択した設定が見つかりません。" });
       return;
     }
 
     const updated = this.applyEdits(kind, record, toRecordEdits(edits));
-    await this.persist(kind, updated);
+    try {
+      await this.persist(kind, updated);
+    } catch (error) {
+      this.post({ type: "refused", message: describeError(error) });
+      return;
+    }
     await this.reloadAfterSave(kind, id, "保存しました。");
   }
 
@@ -4744,6 +4819,8 @@ type OutgoingMessage =
       notice: string;
     }
   | { type: "detail"; detail: DetailView }
+  /** 押した操作を断った。画面は知らせだけを出し、詳細を描き直さない（書きかけを消さない） */
+  | { type: "refused"; message: string }
   /** 番号の重なりを直した（設計書5.5.5.1）。番号を保ったものも入る */
   | {
       type: "renumbered";

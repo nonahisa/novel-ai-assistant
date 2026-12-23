@@ -752,8 +752,17 @@ button.danger:hover {
     el.status.className = isError ? "error" : "";
   }
 
+  /**
+   * 拡張側へ送る。開いている1件への操作には、**開いたときの名前**を添える
+   * （設計書5.5.5.1。番号の持ち主が入れ替わっていたら、拡張側が断る）。
+   * 選び直し（select）は、いまの持ち主を開く操作なので添えない
+   */
   function post(type, payload) {
-    vscode.postMessage(Object.assign({ type: type }, payload || {}));
+    const message = Object.assign({ type: type }, payload || {});
+    if (type !== "select" && detail && message.kind === detail.kind && message.id === detail.id) {
+      message.openedName = detail.name;
+    }
+    vscode.postMessage(message);
   }
 
   /**
@@ -2780,6 +2789,10 @@ button.danger:hover {
         busy = message.busy;
         setStatus(message.label || "");
         renderDetail();
+        break;
+      // 断られた。詳細を描き直さない（書きかけを消さないため）
+      case "refused":
+        setStatus(message.message, true);
         break;
       case "error":
         setStatus(message.message, true);

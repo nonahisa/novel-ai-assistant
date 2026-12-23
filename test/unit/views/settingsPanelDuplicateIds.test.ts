@@ -134,6 +134,36 @@ describe("途中で止まった直しの入口", () => {
   });
 });
 
+describe("番号の持ち主が入れ替わったかを、拡張側が見分ける材料", () => {
+  test("開いている1件への操作には、開いたときの名前を添える。一覧で選ぶ操作には添えない", () => {
+    const { posted, click, created, deliver, saveButton } = runPanel();
+    deliver({
+      type: "init",
+      groups: { ...EMPTY_GROUPS, character: [{ id: "char_013", name: "甲", sub: "" }] },
+    });
+    deliver(detail("乙"));
+    posted.length = 0;
+    click(saveButton());
+    expect(posted).toMatchObject([{ type: "save", id: "char_013", openedName: "乙" }]);
+    posted.length = 0;
+    // 一覧の行（名前の入れ物の親）を押す
+    for (const element of [...created]) {
+      if (posted.length > 0) break;
+      if (element !== saveButton() && element.textContent === "") click(element);
+    }
+    expect(posted[0]).toEqual({ type: "select", kind: "character", id: "char_013" });
+  });
+
+  test("断られても詳細を描き直さない（書きかけを消さない）", () => {
+    const { byId, created, deliver } = runPanel();
+    deliver(detail("乙"));
+    const before = created.length;
+    deliver({ type: "refused", message: "いまは「甲」のものです" });
+    expect(byId.get("status")?.textContent).toBe("いまは「甲」のものです");
+    expect(created.length).toBe(before);
+  });
+});
+
 describe("直したあとの［保存］の行き先", () => {
   test.each([
     ["番号を替えたほう", "乙", "char_014"],

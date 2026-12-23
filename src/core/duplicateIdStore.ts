@@ -15,6 +15,7 @@ import {
   type DuplicateIdMember,
   type DuplicateIdPlan,
   type DuplicateIdRepairNote,
+  type NotedGroup,
   type PlannedChange,
 } from "./duplicateIds";
 import { messageOf } from "./errorMessage";
@@ -221,13 +222,15 @@ export function unsavedRecordPaths(snapshot: Pick<DuplicateIdSnapshot, "roots">)
  * 計画のとおりに書く。**作者が選んでいる間に変わっていたら、何も書かずに止める。**
  *
  * @param device このパソコンの番号（控えに書く）
+ * @param carried 前の控えのうち、今回は手を付けない組。直し終えても控えに残す
  * @returns 元のファイルを残した回復先
  */
 export async function applyDuplicateIdPlan(
   work: WorkEntry,
   snapshot: DuplicateIdSnapshot,
   plan: DuplicateIdPlan,
-  device: string
+  device: string,
+  carried: readonly NotedGroup[] = []
 ): Promise<{ recoveryPaths: string[] }> {
   assertSaved(snapshot);
   await assertUnchanged(work, snapshot, plan);
@@ -249,13 +252,16 @@ export async function applyDuplicateIdPlan(
   const placed: { source: string; target: string }[] = plan.changes.flatMap((change) =>
     change.kind === "retire" ? [{ source: at(change.from), target: at(change.copy) }] : []
   );
+  const noteOf = (groups: readonly NotedGroup[]): Uint8Array => {
+    const note: DuplicateIdRepairNote = { version: 1, device, groups };
+    return encode(`${JSON.stringify(note, null, 2)}\n`);
+  };
   /** 何も書けずに止まっても、続きを見分けるために控えを残すか */
   let keepNote = false;
 
   try {
-    const note: DuplicateIdRepairNote = { version: 1, device, ...plan.note };
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(at(NOTE_PATH))));
-    await atomicWriteFile(at(NOTE_PATH), encode(`${JSON.stringify(note, null, 2)}\n`));
+    await atomicWriteFile(at(NOTE_PATH), noteOf([...plan.note.groups, ...carried]));
   } catch (error) {
     // 控えが無いまま書き始めると、途中で閉じたときに続きを見分けられない
     await putNoteBack(snapshot, snapshot.note);
@@ -374,7 +380,7 @@ export async function applyDuplicateIdPlan(
     throw new DuplicateIdRepairError(messageOf(error), false, [...left, ...recoveryPaths]);
   }
 
-  await putNoteBack(snapshot, undefined);
+  await putNoteBack(snapshot, carried.length > 0 ? noteOf(carried) : undefined);
   for (const change of plan.changes) {
     await pruneManagedRecoveries(at(change.kind === "rewrite" ? change.path : change.from));
   }

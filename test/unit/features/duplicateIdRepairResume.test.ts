@@ -55,6 +55,8 @@ interface Item {
 }
 let titles: string[];
 let details: string[];
+/** 出た窓の中身の全部（確かめの窓の文を見る） */
+let confirms: string[];
 let notices: string[];
 let ran: unknown[][];
 /** 知らせに出たら押すボタン */
@@ -113,6 +115,7 @@ beforeEach(() => {
   disk.clear();
   titles = [];
   details = [];
+  confirms = [];
   notices = [];
   ran = [];
   press = undefined;
@@ -125,6 +128,7 @@ beforeEach(() => {
     const title = options?.title ?? "";
     titles.push(title);
     details.push(...items.map((item) => item.detail ?? ""));
+    confirms.push(JSON.stringify([options, items]));
     const wanted = answer(title);
     if (wanted === undefined) return undefined;
     const hit = items.find((item) => item.label.includes(wanted));
@@ -275,6 +279,172 @@ describe("控えが当てにならないとき", () => {
     put(person("char_013_丁"), { ...read(person("char_013_乙")), name: "丁" });
     disk.delete(person("char_013_乙"));
     await expectStopped("char_013_丁.json");
+  });
+});
+
+describe("止まっている間に、控えに無いファイルが同じ番号で増えた", () => {
+  /** 甲・乙が重なり、乙の写し（014）を置いた所で止まったあと、013_丁 が届く */
+  beforeEach(async () => {
+    disk.delete(ability("abil_001_氷"));
+    disk.delete(ability("abil_001_火"));
+    await dieRightAfter(person("char_014_乙"));
+    put(person("char_013_丁"), emptyCharacter("char_013", "丁"));
+  });
+
+  test("その1件についてだけ訊き、別と答えれば、空いた番号を付ける", async () => {
+    answer = (title) => (title.startsWith("「丁」は") ? "別の人物" : standard(title));
+    await repairDuplicateIds(work);
+    expect(titles).toEqual([expect.stringMatching(/^「丁」は/)]);
+    expect(records("characters")).toEqual(["甲:char_013", "乙:char_014", "丁:char_015"].sort());
+    expect(disk.has(NOTE)).toBe(false);
+  });
+
+  test("同じと答えれば、その組は1つも変えずに止め、続きの控えも残す", async () => {
+    const before = settings();
+    answer = (title) => (title.startsWith("「丁」は") ? "同じ人物" : standard(title));
+    press = "並べて表示";
+    await repairDuplicateIds(work);
+    expect(settings()).toEqual(before);
+    expect(disk.has(NOTE)).toBe(true);
+    expect(notices.join()).toContain("char_013_丁.json");
+    await vi.waitFor(() => expect(ran.length).toBeGreaterThan(0));
+  });
+
+  test("同じと答えた組の控えは、ほかの組を直し終えても残る", async () => {
+    put(ability("abil_003_火"), emptyAbility("abil_003", "火"));
+    put(ability("abil_003_氷"), emptyAbility("abil_003", "氷"));
+    answer = (title) => (title.startsWith("「丁」は") ? "同じ人物" : standard(title));
+    await repairDuplicateIds(work);
+    expect(records("abilities")).toEqual(["火:abil_003", "氷:abil_004"].sort());
+    expect(read(NOTE).groups.map((group: { id: string }) => group.id)).toEqual(["char_013"]);
+    // 次に押しても、乙に新しい番号を付けない
+    answer = (title) => (title.startsWith("「丁」は") ? "別の人物" : standard(title));
+    await repairDuplicateIds(work);
+    expect(records("characters")).toEqual(["甲:char_013", "乙:char_014", "丁:char_015"].sort());
+  });
+
+  test("その窓でやめれば、何も変わらない", async () => {
+    const before = settings();
+    answer = () => undefined;
+    await repairDuplicateIds(work);
+    expect(titles).toHaveLength(1);
+    expect(settings()).toEqual(before);
+  });
+});
+
+describe("番号を保つほうと同じ名前が、別の番号にもある", () => {
+  test.each(["初めから", "続きから"])("%sでも、同じ人物かを訊く。同じなら変えない", async (from) => {
+    disk.delete(ability("abil_001_氷"));
+    disk.delete(ability("abil_001_火"));
+    if (from === "続きから") await dieRightAfter(person("char_014_乙"));
+    put(person("char_020_甲"), emptyCharacter("char_020", "甲"));
+    const before = settings();
+    answer = (title) => (title.includes("別の番号") ? "同じ人物" : standard(title));
+    await repairDuplicateIds(work);
+    expect(titles.at(-1)).toBe("「甲」は、別の番号のファイルにもあります。同じ人物ですか");
+    expect(settings()).toEqual(before);
+  });
+});
+
+describe("初めからやり直す", () => {
+  const RESTART = "初めからやり直す";
+  const restarting = (title: string): string | undefined =>
+    title.includes("別の番号") ? "別の人物" : standard(title);
+
+  test("控えと合わなくても、確かめてから控えだけを捨て、初めの問いから始められる", async () => {
+    disk.delete(ability("abil_001_氷"));
+    disk.delete(ability("abil_001_火"));
+    await dieRightAfter(person("char_014_乙"));
+    put(person("char_013_乙"), { ...read(person("char_013_乙")), authorNotes: "あとから書いた" });
+    const before = settings();
+    let shown = "";
+    let atConfirm: Map<string, Uint8Array> | undefined;
+    const pick = window.showQuickPick as unknown as (items: Item[], options?: object) => Promise<unknown>;
+    window.showQuickPick = (async (items: Item[], options?: { title?: string }) => {
+      const all = JSON.stringify([options, items]);
+      if (all.includes(RESTART)) {
+        shown = all;
+        atConfirm = settings();
+        return items.find((item) => item.label.includes(RESTART));
+      }
+      return pick(items, options);
+    }) as never;
+    press = RESTART;
+    answer = restarting;
+    await repairDuplicateIds(work);
+    await vi.waitFor(() => expect(titles[0]).toBe("この2件は、同じ人物ですか"));
+    expect(atConfirm).toEqual(before);
+    expect(shown).toContain("char_013_乙.json");
+    expect(shown).toContain("char_014_乙.json");
+    expect(shown).toContain("途中までの分は、そのまま残ります");
+    expect(shown).not.toContain("ほかのパソコン");
+    // 残っていた写しに気づいて、同じ人物かを訊く
+    await vi.waitFor(() => expect(titles.some((title) => title.includes("別の番号"))).toBe(true));
+    await vi.waitFor(() => expect(disk.has(NOTE)).toBe(false));
+  });
+
+  test("確かめの窓でやめれば、控えも資料も変わらない", async () => {
+    await dieRightAfter(person("char_014_乙"));
+    put(person("char_013_乙"), { ...read(person("char_013_乙")), authorNotes: "あとから書いた" });
+    const before = settings();
+    const note = disk.get(NOTE);
+    press = RESTART;
+    answer = () => undefined;
+    await repairDuplicateIds(work);
+    await vi.waitFor(() => expect(titles).toHaveLength(1));
+    expect(settings()).toEqual(before);
+    expect(disk.get(NOTE)).toEqual(note);
+  });
+
+  test.each([
+    ["控えが読めないとき", false],
+    ["ほかのパソコンの控えのとき", true],
+  ])("%sも、同じ道で抜けられる", async (_, foreign) => {
+    await dieRightAfter(person("char_014_乙"));
+    if (foreign) put(NOTE, { ...read(NOTE), device: "laptop-bbbb" });
+    else disk.set(NOTE, new TextEncoder().encode("{"));
+    // 確かめの窓だけ進め、初めの問いで止める
+    answer = (title) => (title.startsWith("この2件は") ? undefined : RESTART);
+    press = RESTART;
+    confirms = [];
+    await repairDuplicateIds(work);
+    await vi.waitFor(() => expect(titles.some((title) => title.startsWith("この2件は"))).toBe(true));
+    expect(disk.has(NOTE)).toBe(false);
+    expect(confirms[0]).toContain("char_014_乙.json");
+    expect(confirms[0].includes("ほかのパソコンでは、続きをしないでください")).toBe(foreign);
+  });
+
+  test("番号がもう重なっていなければ、問いは出ないので自分で確かめるよう書く", async () => {
+    await dieRightAfter(person("char_014_乙"));
+    disk.delete(person("char_013_甲"));
+    disk.delete(ability("abil_001_氷"));
+    answer = () => RESTART;
+    press = RESTART;
+    confirms = [];
+    await repairDuplicateIds(work);
+    await vi.waitFor(() => expect(notices.join()).toContain("もうありません"));
+    expect(confirms[0]).toContain("問いは出ません");
+    expect(disk.has(NOTE)).toBe(false);
+  });
+});
+
+describe("元のファイルが壊れて読めない", () => {
+  test("「もうありません」と言わず、読めないファイルの名前を言う。控えも残す", async () => {
+    await dieRightAfter(person("char_014_乙"));
+    disk.set(person("char_013_乙"), new TextEncoder().encode('{"id": "char_013", '));
+    disk.delete(ability("abil_001_氷"));
+    await repairDuplicateIds(work);
+    expect(notices.join()).toContain("char_013_乙.json");
+    expect(notices.join()).not.toContain("もうありません");
+    expect(disk.has(NOTE)).toBe(true);
+  });
+
+  test("控えが無くても、同じ番号のもう1件が読めなければ、名前を言う", async () => {
+    disk.delete(ability("abil_001_氷"));
+    disk.set(person("char_013_乙"), new TextEncoder().encode("{"));
+    await repairDuplicateIds(work);
+    expect(notices.join()).toContain("char_013_乙.json");
+    expect(notices.join()).not.toContain("もうありません");
   });
 });
 
@@ -456,6 +626,16 @@ describe("直している間に、元のファイルだけが同期で消える"
     await repairDuplicateIds(work);
     await vi.waitFor(() => expect(users()).toEqual(["char_014", "char_014"]));
     expect(records("characters")).toEqual(REPAIRED_PEOPLE);
+  });
+
+  test("元のファイルが消えたあとに写しの名前を変えていても、残りの記録を訊いて直せる", async () => {
+    await dieRightAfter(person("char_014_乙"));
+    disk.delete(person("char_013_乙"));
+    put(person("char_014_丁"), { ...read(person("char_014_乙")), name: "丁" });
+    disk.delete(person("char_014_乙"));
+    answer = (title) => (title.includes("どちらのことですか") ? "丁" : standard(title));
+    await repairDuplicateIds(work);
+    expect(users()).toEqual(["char_014", "char_014"]);
   });
 
   test("控えが残っていても、指す記録がもう無ければ、訊かずに片づける", async () => {

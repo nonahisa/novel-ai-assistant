@@ -329,7 +329,7 @@ describe("前の直しが途中で止まったあと", () => {
       file("settings/characters/char_014_乙.json", { ...emptyCharacter("char_014", "乙"), aliases: ["乙様"] }),
     ];
     const resumed = resumeNotedRepair(files, findDuplicateIds(files), note);
-    expect(resumed).toMatchObject({ mismatched: [], finished: false });
+    expect(resumed).toMatchObject({ mismatched: [], pending: note.groups });
     const [group] = resumed.groups;
     expect(group.members.find((member) => member.name === "乙")?.copiedAs?.id).toBe("char_014");
     expect(firstMadeMember(group)?.name).toBe("甲");
@@ -360,7 +360,7 @@ describe("前の直しが途中で止まったあと", () => {
   test("写しも、付けるはずの番号を指す記録も無ければ、控えは無かったことにする", () => {
     const [first] = findDuplicateIds(pair());
     const { note } = planDuplicateIdRepair(pair(), [{ group: first, keep: KOU, references: new Map() }]);
-    expect(resumeNotedRepair(pair(), findDuplicateIds(pair()), note)).toMatchObject({ mismatched: [], finished: true });
+    expect(resumeNotedRepair(pair(), findDuplicateIds(pair()), note)).toMatchObject({ mismatched: [], pending: [] });
     expect(resumeNotedRepair(pair(), findDuplicateIds(pair()), note).groups[0].keep).toBeUndefined();
   });
 
