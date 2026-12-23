@@ -275,6 +275,53 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expectClean();
   });
 
+  test.each(["手元", "もう1台"] as const)("承認待ちの提案を%sで片づけて（消して）、もう一方が書き換えていても、訊かずに手元の側で1回で送れる", async (removedBy) => {
+    const pending = ".aiwriter/pending-characters/char_002.json";
+    two.sendFromThere({ [pending]: '{"v":0}\n' });
+    two.here.git("merge", "-q", "--ff-only", "origin/main");
+    const hereRemoves = removedBy === "手元";
+    two.sendFromThere({ [pending]: hereRemoves ? '{"v":"there"}\n' : undefined, [EPISODE]: episode(THERE) });
+    if (hereRemoves) two.here.remove(pending);
+    else two.here.write(pending, '{"v":"here"}\n');
+    await sync();
+    expect(screen.quickPicks).toEqual([]);
+    expect(two.here.exists(pending)).toBe(!hereRemoves);
+    expect(two.remoteText(EPISODE)).toBe(episode(THERE));
+    if (hereRemoves) expect(() => two.remoteText(pending)).toThrow();
+    else expect(two.remoteText(pending)).toBe('{"v":"here"}\n');
+    expectClean();
+  });
+
+  test("git の版を読めなかったとき（大きすぎる・時間切れ）は、消したことにしない", async () => {
+    const cover = "表紙.png";
+    const pending = ".aiwriter/pending-characters/char_002.json";
+    const png = (one: number): Uint8Array => Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0, one, 0xff]);
+    two.sendFromThere({ [cover]: png(1) as unknown as string, [pending]: '{"v":"there"}\n' });
+    two.here.write(cover, png(2));
+    two.here.write(pending, '{"v":"here"}\n');
+    screen.picks.push("左の文を残す");
+    await sync(async (args, cwd, timeout, options) =>
+      args[0] === "show" ? { code: -1, stdout: "", stderr: "" } : runGit(args, cwd, timeout, options)
+    );
+    expect(two.here.bytes(cover).equals(png(2))).toBe(true);
+    expect(two.here.read(pending)).toBe('{"v":"here"}\n');
+    expect(two.remoteText(pending)).toBe('{"v":"here"}\n');
+    expectClean();
+  });
+
+  test("同じ話を2台で別々の名前に変えていても止まらない。「このパソコン」を選べば、手元の名前の話が残る", async () => {
+    two.sendFromThere({ [EPISODE]: undefined, "本文/第1話_もう1台の題.txt": episode("二行目") });
+    two.here.remove(EPISODE);
+    two.here.write("本文/第1話_手元の題.txt", episode("二行目"));
+    screen.picks.push("左の文を残す", "左の文を残す");
+    await sync();
+    expect(two.here.exists(EPISODE)).toBe(false);
+    expect(two.here.exists("本文/第1話_もう1台の題.txt")).toBe(false);
+    expect(two.remoteText("本文/第1話_手元の題.txt")).toBe(episode("二行目"));
+    expect(screen.text()).toContain("を済ませました。");
+    expectClean();
+  });
+
   test("途中でやめたのに元の形へ戻せなかったら、「元のまま」と言わない", async () => {
     two.sendFromThere({ [EPISODE]: episode(THERE) });
     two.here.write(EPISODE, episode(HERE));

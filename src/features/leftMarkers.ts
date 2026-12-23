@@ -39,7 +39,7 @@ export async function findLeftMarkers(
   }
   const marked: LeftMarkers[] = [];
   for (const file of found.stdout.split(String.fromCharCode(0))) {
-    if (!/\.(txt|md)$/i.test(file) || /(^|\/)\./.test(file) || isConflictSideFile(file)) continue;
+    if (!isAuthoredFile(file) || isConflictSideFile(file)) continue;
     const work = worksTouchedByPaths(root, works, [file]).at(-1);
     if (!work || !(await hasBothTexts(paths.join(root, file)))) continue;
     const known = marked.find((one) => one.work.id === work.id);
@@ -47,6 +47,15 @@ export async function findLeftMarkers(
     else marked.push({ work, files: [file] });
   }
   return marked;
+}
+
+/**
+ * 作者が困るファイルか：話・設定資料と、作品の設定（`.aiwriter/config.json`。印が残ると作品そのものが
+ * 開けない）。ほかの `.aiwriter` の下は、作り直せるか、読むときに印の行を落とす
+ */
+function isAuthoredFile(file: string): boolean {
+  if (/(^|\/)\.aiwriter\/config\.json$/.test(file)) return true;
+  return /\.(txt|md|json)$/i.test(file) && !/(^|\/)(\.|_schema\/)/.test(file);
 }
 
 async function hasBothTexts(filePath: string): Promise<boolean> {

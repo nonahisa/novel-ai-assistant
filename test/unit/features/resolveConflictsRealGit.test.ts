@@ -248,6 +248,19 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
     });
 
+    test("版はあるのに中身を読めなかったファイル（大きな写真など）を、「消した」と読まない", async () => {
+      const cover = "表紙.png";
+      const png = (one: number): string => Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, one, 0xff]) as unknown as string;
+      mergeByHand({ [cover]: png(1) }, () => two.here.write(cover, png(2)));
+      const unreadable: typeof runGit = async (args, cwd, timeout, options) =>
+        args[0] === "show" ? { code: -1, stdout: "", stderr: "" } : runGit(args, cwd, timeout, options);
+      screen.picks.push(cover, "右の文を残す");
+      await resolveWorkConflicts(two.works[0], { provider, run: unreadable });
+      expect(screen.quickPicks.at(-1)?.items.map((one) => one.description).join()).not.toContain("消しています");
+      expect(two.here.bytes(cover).equals(png(1) as unknown as Buffer)).toBe(true);
+      expect(two.here.git("ls-files", "-u").trim()).toBe("");
+    });
+
     test("自分で直すを選ぶと、消す行と、そのあと押す所を言う", async () => {
       mergeByHand({ [EPISODE]: episode(THERE) }, () => two.here.write(EPISODE, episode(HERE)));
       screen.picks.push("第1話.txt", "自分で直す");
@@ -297,6 +310,27 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       screen.shown.length = 0;
       await sync();
       expect(screen.text()).toContain("第1話.txt に、2台の文が両方入ったままです。");
+    });
+
+    test("作品の設定（config.json）・設定資料に印ごと記録されていても、選んで直せる（作品が開けない形から抜ける）", async () => {
+      const both = (upper: string, lower: string): string =>
+        `<<<<<<< Updated upstream\n${upper}=======\n${lower}>>>>>>> Stashed changes\n`;
+      two.here.write(CONFIG, both(config("前の分"), config("書きかけ")));
+      two.here.write(
+        CHARACTER,
+        both(
+          character({ summary: "前の紹介", updatedAt: "2026-12-03T00:00:00.000Z" }),
+          character({ summary: "書きかけの紹介", updatedAt: "2026-12-04T00:00:00.000Z" })
+        )
+      );
+      two.here.git("commit", "-qam", "印ごと記録した");
+      await sync();
+      expect(screen.text()).toContain("2台の文が両方入ったままです。");
+      screen.picks.push("config.json", "右の文を残す", "char_001.json", "左の文を残す");
+      await choose(two.work);
+      expect(two.here.read(CONFIG)).toBe(config("書きかけ"));
+      expect(JSON.parse(two.here.read(CHARACTER))).toMatchObject({ summary: "前の紹介" });
+      expect(screen.text()).toContain(DONE);
     });
 
     test("本文の中の「=======」の飾りの行だけでは、知らせない", async () => {

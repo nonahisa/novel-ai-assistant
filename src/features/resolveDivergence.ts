@@ -7,7 +7,9 @@ import {
   isAutoWrittenLine,
   keepSideOfConflict,
   readSyncStatus,
+  readUnmergedStages,
   runGit,
+  settleAsRemoved,
   showStage,
   WORKTREE_WRITE_TIMEOUT_MS,
   type DivergenceConflicts,
@@ -699,7 +701,7 @@ export async function foldDivergence(
 
   if (unresolved.length > 0) {
     report("食い違いを片づけています…");
-    const classified = classifyConflicts(unresolved);
+    const classified = classifyConflicts(await settleRemovedByBoth(root, unresolved, run));
 
     // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
     const settled = await settleByRule(root, classified, run);
@@ -867,6 +869,26 @@ async function countAuthoredPending(
     .filter((line) => line.trim().length > 0 && !isAutoWrittenLine(line)).length;
 }
 
+/**
+ * どちらのパソコンにももう無い名前（2台で同じ話を別々の名前に変えたときの、元の名前）を片づけ、残りを返す。
+ * 選ぶ文がどちらの側にも無いので、訊いても答えられず、そこで止まり続ける
+ */
+export async function settleRemovedByBoth(
+  root: string,
+  files: readonly string[],
+  run: GitCommandRunner
+): Promise<string[]> {
+  const stages = await readUnmergedStages(root, run);
+  const left: string[] = [];
+  for (const file of files) {
+    // 祖先の版しか無いと**分かった**ときだけ片づける。調べられなければ、そのまま残す
+    const known = stages?.get(file);
+    const gone = known !== undefined && known.has(1) && !known.has(2) && !known.has(3);
+    if (!gone || !(await settleAsRemoved(root, file, run)).ok) left.push(file);
+  }
+  return left;
+}
+
 /** 規則で片づけた結果（`settleByRule`） */
 export interface RuleSettlement {
   /** 確定したファイル（途中で止まっても、そこまでの分） */
@@ -899,9 +921,16 @@ export async function settleByRule(
   const gitSide = (side: "ours" | "theirs"): "ours" | "theirs" =>
     options.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
 
-  // 1. 自動で書かれるもの。**作り直せるので、この端末の側を残す**
+  // 1. 自動で書かれるもの。**作り直せるので、この端末の側を残す**。この端末で消してあったなら、消したまま
+  // （書き戻す版が無いので `checkout` は断られ、毎回ここで止まって同期が進まなくなる）
+  const stages = classified.autoWritten.length > 0 ? await readUnmergedStages(root, run) : undefined;
   for (const file of classified.autoWritten) {
-    if (!(await keepSideOfConflict(root, file, gitSide("ours"), run))) {
+    const known = stages?.get(file);
+    const removedHere = known !== undefined && !known.has(options.fromStash ? 3 : 2);
+    const kept = removedHere
+      ? (await settleAsRemoved(root, file, run)).ok
+      : await keepSideOfConflict(root, file, gitSide("ours"), run);
+    if (!kept) {
       return { ...outcome, failed: `${file} を確定できませんでした` };
     }
     outcome.resolved.push(file);

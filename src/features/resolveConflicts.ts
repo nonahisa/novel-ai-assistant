@@ -19,6 +19,7 @@ import {
   keepSideOfConflict,
   readRepoRoot,
   readUnmergedFiles,
+  readUnmergedStages,
   settleAsIs,
   settleAsRemoved,
   showStage,
@@ -26,6 +27,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { classifyConflicts } from "../core/divergenceScan";
+import { findLeftMarkers } from "./leftMarkers";
 import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
   decideByUpdatedAt,
@@ -331,11 +333,34 @@ async function collectUndecided(
   for (const relative of unresolved) {
     found.push({ scope: place, file: await buildConflictedFile(place, relative) });
   }
-  // 印ごと記録された話。こちらはボタンが渡した作品の中を見る（［保存・同期］の知らせは、その作品を渡す）
-  for (const file of await findConflictedFiles(work, run)) {
-    if (!file.unmerged) found.push({ scope: work, file });
+  // 印ごと記録されたもの。こちらはボタンが渡した作品の中を見る（［保存・同期］の知らせは、その作品を渡す）
+  const recorded = inRepository ? await findLeftMarkers(place.folderPath, [work], run ?? runGit) : [];
+  for (const relative of recorded.flatMap((one) => one.files)) {
+    if (unresolved.includes(relative)) continue;
+    found.push({ scope: place, file: { ...(await buildConflictedFile(place, relative)), unmerged: false } });
+  }
+  // 印が途中まで消えている話は、話の走査でだけ見つかる
+  for (const file of await scanMarkedEpisodes(work, run)) {
+    if (file.unmerged || found.some((one) => path.isSamePath(one.file.absolutePath, file.absolutePath))) continue;
+    found.push({ scope: work, file });
   }
   return found;
+}
+
+/**
+ * 話の走査で、印の残っている話を集める。走査できなければ空（作品の設定ファイルに印が残っていると、
+ * 作品そのものが開けない。設定ファイルは上で一覧に出ているので、そこから直せる）
+ */
+async function scanMarkedEpisodes(work: WorkEntry, run: GitCommandRunner | undefined): Promise<ConflictedFile[]> {
+  try {
+    return await findConflictedFiles(work, run);
+  } catch (error) {
+    logFailure("印の残っている話を走査できなかった", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
 }
 
 /**
@@ -349,20 +374,24 @@ async function collectUndecided(
 async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = runGit): Promise<number> {
   const unresolved = (await readUnmergedFiles(place.folderPath, run)) ?? [];
   if (unresolved.length === 0) return 0;
-  const classified = classifyConflicts(unresolved);
-  const settings: string[] = [];
-  for (const relative of classified.settings) {
-    const file = await buildConflictedFile(place, relative);
-    if (file.parsed.hunks.length > 0) settings.push(relative);
+  const { settleByRule, settleRemovedByBoth } = await import("./resolveDivergence.js");
+  const fromStash = await isStashConflict(place.folderPath, run);
+  const present = await settleRemovedByBoth(place.folderPath, unresolved, run);
+  let count = unresolved.length - present.length;
+  // 1件ずつ片づける。1つがつまずいても、残り（とくに台帳）を作者の選ぶ一覧へ回さない
+  for (const relative of present) {
+    const classified = classifyConflicts([relative]);
+    if (classified.settings.length > 0) {
+      const file = await buildConflictedFile(place, relative);
+      if (file.parsed.hunks.length === 0) continue;
+    }
+    const settled = await settleByRule(place.folderPath, classified, run, { fromStash });
+    if (settled.failed) {
+      logFailure("食い違ったままのファイルを規則で片づけられなかった", { 置き場: place.folderPath, 詳細: settled.failed });
+    }
+    count += settled.resolved.length;
   }
-  const { settleByRule } = await import("./resolveDivergence.js");
-  const settled = await settleByRule(place.folderPath, { ...classified, settings }, run, {
-    fromStash: await isStashConflict(place.folderPath, run),
-  });
-  if (settled.failed) {
-    logFailure("食い違ったままのファイルを規則で片づけられなかった", { 置き場: place.folderPath, 詳細: settled.failed });
-  }
-  return settled.resolved.length;
+  return count;
 }
 
 /**
@@ -479,17 +508,21 @@ async function reviewOnce(
   // **選択肢の意味は変えない**（設計書5.5.4）。出す・出さないだけを場面で選ぶ
   const omitted = new Set(options.omit ?? []);
   // 片方で消した話は、別のファイルへ残す文が無い。読めない字のある版（git が文字に直せない）も写さない
-  if (ours.removed || theirs.removed || (!theirs.bytes && theirs.text.includes(REPLACEMENT_CHARACTER))) {
-    omitted.add("both");
-  }
+  const unreadable = !theirs.bytes && (theirs.text === UNREADABLE_SIDE || theirs.text.includes(REPLACEMENT_CHARACTER));
+  if (ours.removed || theirs.removed || unreadable) omitted.add("both");
+  const noun = isSettingsJsonPath(file.relativePath) ? "資料" : "話";
   const kept = (side: "left" | "right"): string => {
     if (!names.ofMachines) return "原稿は選んだ文になります。もう一方の文は、履歴と控えに残ります。";
     const [mine, other] = side === "left" ? ["このパソコン", "もう1台"] : ["もう1台", "このパソコン"];
     // detail は全角40字ほどに収める。画面の幅を超えると途中で切れる
     // （2026-10-11、ノートPCで「別の機械 の直しを採り…」と切れていた）
-    return `食い違った所は${mine}の文になり、${other}の文は原稿に残りません。`;
+    // 片側の版を丸ごと残す形（設定資料など）では、食い違っていない所も選んだ側の中身になる
+    return ours.bytes
+      ? `食い違った所は${mine}の文になり、${other}の文は原稿に残りません。`
+      : `全体が${mine}の中身になり、${other}の中身は残りません。`;
   };
-  const removedNote = (name: string): string => `${name}では、この話を消しています`;
+  const removedNote = (name: string): string => `${name}では、この${noun}を消しています`;
+  const removedDetail = `選ぶと、この${noun}は消えます。もう一方の文は、履歴か控えに残ります。`;
   const items: Array<vscode.QuickPickItem & { action: ConflictAction }> = [
     {
       label: `$(arrow-left) 左の文を残す（${names.left}）`,
@@ -497,7 +530,7 @@ async function reviewOnce(
         ? removedNote(names.left)
         : `${formatCount(oursCount)}字` +
           (oursAuthor ? `／最後に触ったのは ${oursAuthor}` : ""),
-      detail: ours.removed ? REMOVED_DETAIL : kept("left"),
+      detail: ours.removed ? removedDetail : kept("left"),
       action: "ours",
     },
     {
@@ -509,7 +542,7 @@ async function reviewOnce(
         ? removedNote(names.right)
         : `${formatCount(theirsCount)}字` +
           (theirsAuthor ? `／${theirsAuthor} の直しを採ります` : ""),
-      detail: theirs.removed ? REMOVED_DETAIL : kept("right"),
+      detail: theirs.removed ? removedDetail : kept("right"),
       action: "theirs",
     },
   ];
@@ -600,9 +633,6 @@ async function reviewOnce(
 
 type ConflictAction = "ours" | "theirs" | "both" | "manual" | "asIs";
 
-/** 消したほうを選ぶ行の説明。**取り消せる場所まで言う** */
-const REMOVED_DETAIL = "選ぶと、この話は原稿から消えます。もう一方の文は、履歴か控えに残ります。";
-
 /** 文字に直せなかったバイトの代わりに入る字（U+FFFD）。コードで作る（スキル shell-safety） */
 const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
 
@@ -631,28 +661,49 @@ async function prepareSides(
     theirs: fromStash ? git.ours : git.theirs,
     ...(current ? { current } : {}),
   });
-  const stages = file.unmerged
+  const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
+  const stages = known
     ? {
         ours: await showStage(work.folderPath, file.relativePath, 2, run),
         theirs: await showStage(work.folderPath, file.relativePath, 3, run),
       }
     : undefined;
 
-  if (bytes && file.parsed.hunks.length > 0 && !file.relativePath.toLowerCase().endsWith(".json")) {
+  const json = file.relativePath.toLowerCase().endsWith(".json");
+  // 食い違ったままの JSON は、git が持つ版を丸ごと使う（下）。印ごと記録された JSON には版が無いので、
+  // 印の行を除いた中身を使う（JSON として読めるときだけ）
+  if (bytes && file.parsed.hunks.length > 0 && (!json || !file.unmerged)) {
     const source = bytes;
     const side = (which: "ours" | "theirs"): ConflictSide | undefined => {
       const version = stages?.[which];
       const kept = keepConflictSide(source, which, version !== undefined && version !== "" && !version.endsWith("\n"));
-      return kept ? { text: decodeBytes(kept).text, bytes: kept, removed: false } : undefined;
+      if (!kept || (json && !isReadableJson(kept))) return undefined;
+      return { text: decodeBytes(kept).text, bytes: kept, removed: false };
     };
     const ours = side("ours");
     const theirs = side("theirs");
     if (ours && theirs) return swap({ ours, theirs });
   }
-  // 印ごと記録された話は、git に片側の版が無い
-  if (!stages || (stages.ours === undefined && stages.theirs === undefined)) return undefined;
-  const whole = (text: string | undefined): ConflictSide => ({ text: text ?? "", removed: text === undefined });
-  return swap({ ours: whole(stages.ours), theirs: whole(stages.theirs) });
+  // 印ごと記録された話は、git に片側の版が無い。どちらの側にも無いものは、選ぶものが無い
+  if (!stages || !known || (!known.has(2) && !known.has(3))) return undefined;
+  // **消したかどうかは、版の番号で見る。** 中身を読めなかったこと（大きすぎる など）を「消した」と読まない
+  const whole = (text: string | undefined, stage: 2 | 3): ConflictSide => ({
+    text: text ?? (known.has(stage) ? UNREADABLE_SIDE : ""),
+    removed: !known.has(stage),
+  });
+  return swap({ ours: whole(stages.ours, 2), theirs: whole(stages.theirs, 3) });
+}
+
+/** 版はあるのに、中身を文字で受け取れなかった側に出す文（写真など大きなファイル） */
+const UNREADABLE_SIDE = "（中身を文字で表示できません。選ぶと、この側のファイルがそのまま残ります）";
+
+function isReadableJson(bytes: Uint8Array): boolean {
+  try {
+    JSON.parse(decodeBytes(bytes).text);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** 並べて見せてから、ファイルが変わったか。変わっていなければ undefined */

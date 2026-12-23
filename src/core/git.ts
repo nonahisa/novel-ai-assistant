@@ -1047,10 +1047,32 @@ export async function readUnmergedFiles(
   cwd: string,
   run: GitCommandRunner = runGit
 ): Promise<string[] | undefined> {
+  const stages = await readUnmergedStages(cwd, run);
+  return stages && [...stages.keys()];
+}
+
+/**
+ * 食い違ったままのファイルごとに、git が持っている版の番号（1＝共通の祖先・2・3）。道は `readUnmergedFiles` と同じ。
+ *
+ * **「片方で消した」は、必ずここで見分ける。** `showStage` が undefined を返すのは、版が無いときだけではない
+ * （大きすぎて受け取れない・時間切れ）。それを「消した」と読むと、読めなかったファイルを消してしまう。
+ */
+export async function readUnmergedStages(
+  cwd: string,
+  run: GitCommandRunner = runGit
+): Promise<Map<string, ReadonlySet<number>> | undefined> {
   const listed = await run(["ls-files", "-u", "-z", "--full-name", "--", ":/"], cwd, LOCAL_TIMEOUT_MS);
   if (listed.code !== 0) return undefined;
-  // 1行は「権限 番号 版<タブ>道」。同じ道が版の数だけ並ぶ
-  return [...new Set(splitNulPaths(listed.stdout).map((line) => line.slice(line.indexOf("\t") + 1)))];
+  const stages = new Map<string, Set<number>>();
+  for (const line of splitNulPaths(listed.stdout)) {
+    // 1行は「権限 番号 版<タブ>道」。同じ道が版の数だけ並ぶ
+    const tab = line.indexOf("\t");
+    const name = line.slice(tab + 1);
+    const known = stages.get(name) ?? new Set<number>();
+    known.add(Number(line.slice(0, tab).split(" ").at(-1)));
+    stages.set(name, known);
+  }
+  return stages;
 }
 
 /**
