@@ -1079,4 +1079,21 @@ describe("コードで決まっていることを、確かめの答えに当て�
     expect(state.verifyCalls).toBe(calls);
     expect(second?.issues).toHaveLength(1);
   });
+
+  test("topic を寄せた候補は、判定が読めなければ出さず、件数を知らせる", async () => {
+    const said = { predicate: "発言", kind: "knowledge" };
+    state.extractResponse = JSON.stringify({
+      facts: [
+        fact(1, { ...said, value: "王が亡くなった", modality: "dialogue", speaker: "モモカ", topic: "王が亡くなった" }),
+        fact(3, { ...said, value: "王の死", topic: "王の死" }),
+      ],
+    });
+    state.verifyResponse = "読めない答え";
+
+    const result = await checkFactContradictions(work, registry());
+
+    expect(result?.candidateCount).toBe(1);
+    expect(result?.issues).toEqual([]);
+    expect(result?.verifyNote).toBe("1件は検証できず、出していません");
+  });
 });

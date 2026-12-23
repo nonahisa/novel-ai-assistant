@@ -413,11 +413,13 @@ const TIME_PASSED = /経過|成長|歳月|月日|年(?:が|は|も)?(?:たっ|�
  * - 年齢の引き算が合わない候補（`ageConflict`）は、「時間の経過」での取り下げを受け取らない。
  *   26b は「四十年たったので自然な変化」と、数を比べずに取り下げた（2026-12-23、jikei-10）。
  *   嘘・引用違いなどの理由と、年を取らない理由を挙げた取り下げは受け取る
+ * - topic を寄せた候補（`needsVerify`）は、確かめられなければ出さない
  */
 export function settleVerifyOutcome(
-  candidate: Pick<ContradictionCandidate, "ageConflict">,
+  candidate: Pick<ContradictionCandidate, "ageConflict" | "needsVerify">,
   outcome: VerifyOutcome
 ): VerifyOutcome {
+  if (candidate.needsVerify && outcome.undecided) return { ...outcome, keep: false };
   if (!candidate.ageConflict || outcome.keep || mentionsAgeless(outcome.explanation)) {
     return outcome;
   }

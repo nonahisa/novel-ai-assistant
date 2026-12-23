@@ -22,6 +22,7 @@ import { canonicalPredicate, isExclusivePredicate } from "./predicateArity";
 import { formatRelativeTime } from "./relativeTime";
 import type { SceneClockReading } from "./sceneClock";
 import { statesBeforeEvents } from "./stateFromEvent";
+import { isSameTopic } from "./topicSimilarity";
 
 /**
  * 矛盾の候補を機械だけで挙げる（設計書6.88.6。**LLMを使わない**）。
@@ -150,6 +151,11 @@ export interface ContradictionCandidate {
    * ——`origin` は専用の文面を選ぶ印で、確かめへ送る文は変えない。指紋には混ぜない
    */
   ageConflict?: true;
+  /**
+   * topic の言い方を寄せて挙げた候補か。当たりの見込みが低いので、**確かめを通らなければ
+   * 出さない**（ほかの候補は、確かめられないときはそのまま出す）。指紋には混ぜない
+   */
+  needsVerify?: true;
 }
 
 /**
@@ -881,6 +887,8 @@ export function postDeathStageStats(
  * **獲得の記録が無い `topic` は候補にしない。** 知り得たかどうかが
  * 分からないものを矛盾と言わない——ここを緩めると、作中で当然知っている
  * ことまで全部指摘されて使い物にならなくなる。
+ *
+ * 一字一句同じ topic のあとに、**言い方の違う topic** も見る（`findLooseKnowledgeViolations`）。
  */
 export function findKnowledgeViolations(
   facts: readonly StoryFact[]
@@ -925,6 +933,79 @@ export function findKnowledgeViolations(
           `${formatPosition(positionOf(got))}である`,
       })
     );
+  }
+  return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates)];
+}
+
+/** 知った所ではなく、もう知っている状態を書いた値 */
+const ALREADY_KNOWS = /知ってい(?:る|た)|承知してい|覚えてい/u;
+
+/**
+ * 言い方の違う topic の、知る前の発言（「王が亡くなった」と「王の死」）。
+ *
+ * AI は同じ事柄に同じ語を付けきれず、「知識」の10対のうち4対は語の違いだけで
+ * 当たらなかった（2026-12-23 の記録①）。同じ事柄かは `isSameTopic` が決める。
+ *
+ * 当たりの見込みは一字一句同じときより低いので、次の歯止めを置く：
+ *
+ * - 確信度を1段下げ、`needsVerify` の印を付ける（確かめを通らなければ出さない）
+ * - **似た topic の獲得が1つでも先にあれば出さない**（別の言い方で先に知っている）
+ * - 1つの獲得につき、最初の発言だけを出す（AI を呼ぶ回数を抑える）
+ * - いちばん早い知識の事実の値が「知っている」なら出さない（前から知っていて、知った所ではない）
+ *
+ * **本人の台詞は獲得に数えない。** 台詞を knowledge で返されると（10対のうち5対）、
+ * 早すぎた台詞そのものが「最初に知った所」になって黙る。同じ語の topic でも、
+ * それで黙っていた組はここが拾う
+ */
+function findLooseKnowledgeViolations(
+  ordered: readonly StoryFact[],
+  exact: readonly ContradictionCandidate[]
+): ContradictionCandidate[] {
+  const learned = ordered.filter(
+    (fact) =>
+      fact.kind === "knowledge" &&
+      fact.topic !== null &&
+      !(fact.modality === "dialogue" && fact.speaker === fact.subject)
+  );
+  if (learned.length === 0) return [];
+
+  const reported = new Set(exact.map((candidate) => candidate.right));
+  const candidates: ContradictionCandidate[] = [];
+  for (const fact of ordered) {
+    if (fact.modality !== "dialogue" || !fact.speaker || !fact.topic) continue;
+    const topic = fact.topic;
+    // 並べた順のいちばん前＝いちばん早い獲得
+    const got = learned.find(
+      (item) => item.subject === fact.speaker && isSameTopic(topic, item.topic ?? "")
+    );
+    if (!got || reported.has(got.id) || ALREADY_KNOWS.test(got.value)) continue;
+    if (compareFactPosition(positionOf(fact), positionOf(got)) >= 0) continue;
+
+    reported.add(got.id);
+    const said = topic === got.topic ? `『${topic}』` : `『${topic}』（『${got.topic}』と同じ事柄と読んだ）`;
+    candidates.push({
+      ...buildCandidate({
+        matcher: "knowledge",
+        at: [positionOf(fact), positionOf(got)],
+        type: "知識",
+        subject: fact.speaker,
+        predicate: got.topic ?? topic,
+        values: [factLabel(fact), factLabel(got)],
+        left: fact.id,
+        right: got.id,
+        confidence: downgrade(
+          lowerConfidence(
+            confidenceFromModality(fact.modality),
+            confidenceFromModality(got.modality)
+          )
+        ),
+        unknownOrder: isFactOrderUnknown(positionOf(fact), positionOf(got)),
+        reason:
+          `${formatPosition(positionOf(fact))}で${fact.speaker}が${said}に触れているが、` +
+          `知ったのは${formatPosition(positionOf(got))}である`,
+      }),
+      needsVerify: true,
+    });
   }
   return candidates;
 }

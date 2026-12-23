@@ -135,6 +135,8 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       "joutai-08",
       "joutai-09",
       "joutai-10",
+      "chishiki-01",
+      "chishiki-08",
     ]);
   });
 
@@ -147,6 +149,8 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       "joutai-08",
       "joutai-09",
       "joutai-10",
+      "chishiki-08",
+      "chishiki-09",
     ]);
   });
 
@@ -173,5 +177,20 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       confidence: "high",
     };
     expect((await run("jikei-10", "seeded", lie)).accepted).toEqual([]);
+  });
+
+  it("topic を寄せて出た候補は、確かめられなければ出さない。同じ語の候補は今までどおり残す", async () => {
+    for (const id of ["chishiki-01", "chishiki-08"]) {
+      const { accepted, stages } = await run(id, "seeded", "失敗");
+      expect(stages.candidates, id).toBe(1);
+      expect(accepted, id).toEqual([]);
+      expect(stages.verifyNote, id).toContain("1件は検証できず、出していません");
+    }
+    expect((await run("settei-01", "seeded", "失敗")).accepted).toHaveLength(1);
+  });
+
+  it("topic を寄せて出た候補の確信度は low", async () => {
+    const { accepted } = await run("chishiki-01", "seeded", KEEP);
+    expect(accepted.map((issue) => issue.confidence)).toEqual(["low"]);
   });
 });

@@ -691,6 +691,8 @@ export async function factContradictionRun(
   >();
   const verifyRejected: Array<{ reason?: VerifyRejectReason }> = [];
   let verifyUndecided = 0;
+  /** 確かめられなかったので出さなかった候補（topic を寄せたもの） */
+  let verifyWithheld = 0;
 
   for (const candidate of candidates) {
     const sides = candidateSidesOf({ candidate, factById, places });
@@ -764,8 +766,12 @@ export async function factContradictionRun(
       outcome = undecidedOutcome(`判定できませんでした（${describeError(error)}）`);
     }
 
-    // コードで決まっていること（年齢の引き算）を当てる（製品と同じ関数）
+    // コードで決まっていること（年齢の引き算・確かめが要る候補）を当てる（製品と同じ関数）
     outcome = settleVerifyOutcome(candidate, outcome);
+    if (outcome.undecided && !outcome.keep) {
+      verifyWithheld++;
+      continue;
+    }
     if (outcome.undecided) verifyUndecided++;
     if (!outcome.keep) {
       verifyRejected.push({ reason: outcome.reason });
@@ -795,7 +801,7 @@ export async function factContradictionRun(
     0
   );
   const rejectionNote = describeStoryFactRejections(rejected);
-  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided);
+  const verifyNote = describeVerifyResults(verifyRejected, verifyUndecided, verifyWithheld);
   const candidateNote = describeCandidateTypes(candidates);
 
   const files = new Set([...issuesByFile.keys(), ...rejectedByFile.keys()]);
