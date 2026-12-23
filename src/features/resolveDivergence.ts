@@ -1586,16 +1586,28 @@ function isMachineRecord(file: string): boolean {
 /** 1度に読むファイルの数。書庫には数千のファイルがあり、1つずつ読むと合わせるたびに何秒も待つ */
 const HASH_BATCH = 32;
 
+/**
+ * 前後で比べるだけの指紋。`sha256Bytes` は1バイトずつ計算するので、数千のファイルには遅い。
+ * 標準の計算（WebCrypto）はブラウザ版の束にも入れられる（`node:crypto` は入れられない）
+ */
+async function quickHash(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  return Array.from(digest, (one) => one.toString(16).padStart(2, "0")).join("");
+}
+
 /** いまの中身の指紋（置き場の根からの道 → 指紋）。無いファイルは入らない */
 async function hashesOf(root: string, files: readonly string[]): Promise<Map<string, string>> {
-  // git を呼べる所でしか動かないので、手元の速い計算を使う（ブラウザ版で読み込まれないよう動的に）
-  const { createHash } = await import("node:crypto");
   const map = new Map<string, string>();
   for (let from = 0; from < files.length; from += HASH_BATCH) {
     const batch = files.slice(from, from + HASH_BATCH);
-    const contents = await Promise.all(batch.map((file) => readBytes(paths.join(root, file))));
-    contents.forEach((bytes, index) => {
-      if (bytes) map.set(batch[index], createHash("sha256").update(bytes).digest("hex"));
+    const hashes = await Promise.all(
+      batch.map(async (file) => {
+        const bytes = await readBytes(paths.join(root, file));
+        return bytes && (await quickHash(bytes));
+      })
+    );
+    hashes.forEach((hash, index) => {
+      if (hash !== undefined) map.set(batch[index], hash);
     });
   }
   return map;
