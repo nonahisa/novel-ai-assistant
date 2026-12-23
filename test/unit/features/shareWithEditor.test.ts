@@ -2,7 +2,7 @@ import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { FileType, workspace } from "../support/vscodeStub";
+import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
 import { copyForEditor } from "../../../src/features/shareWithEditor";
 import { isNestedLocation, isSameLocation } from "../../../src/core/locationCompare";
 import { RECOVERY_DIRECTORY_NAME } from "../../../src/core/atomicWrite";
@@ -257,6 +257,88 @@ describe("copyForEditor", () => {
     await walk(dir, "");
     return out;
   };
+
+  /**
+   * **読めないものがあれば、写しを消す前に止める**（2026-12-24）。前は先に消してから写していたので、作品の側の
+   * 一覧や有無の調べだけが失敗すると、写しから話が消えたまま編集者へ送られた。
+   */
+  describe("作品の側に読めないものがあるとき", () => {
+    /** 道が `tail` で終わるときだけ、`method` を権限の失敗にする。`when` で始める時を選べる */
+    const failOn = (method: "readDirectory" | "stat" | "readFile", tail: string, when = () => true): void => {
+      const original = workspace.fs[method] as unknown as (uri: { fsPath: string }) => Promise<unknown>;
+      Object.assign(workspace.fs, {
+        [method]: async (uri: { fsPath: string }) => {
+          if (uri.fsPath.endsWith(tail) && when()) throw new FileSystemError("権限がありません", "NoPermissions");
+          return original(uri);
+        },
+      });
+    };
+    const chapter = nodePath.join("本文", "第二章");
+    const ledger = nodePath.join(".aiwriter", "locks", "locks.jsonl");
+    let before: Map<string, string>;
+
+    beforeEach(async () => {
+      await put(nodePath.join("本文", "001.txt"), "いち");
+      await put(nodePath.join(chapter, "002.txt"), "に");
+      await put(nodePath.join("設定", "plot.md"), "すじ");
+      await share();
+      await put(nodePath.join("本文", "001.txt"), "いち（直した）");
+      await put(ledger, '{"kind":"new"}\n');
+      before = await snapshot(destination);
+    });
+
+    test.each([
+      ["章のフォルダーの一覧", "readDirectory", nodePath.join("氷の街", chapter)],
+      ["本文フォルダーの一覧", "readDirectory", nodePath.join("氷の街", "本文")],
+      ["本文フォルダーの有無", "stat", nodePath.join("氷の街", "本文")],
+      ["設定フォルダーの有無", "stat", nodePath.join("氷の街", "設定")],
+      ["鍵の台帳", "readFile", nodePath.join("氷の街", ledger)],
+    ] as const)("%sを読めなければ、写しは1バイトも変えずに止める", async (_name, method, tail) => {
+      failOn(method, tail);
+      await expect(share()).rejects.toThrow(/読め/);
+      expect(await snapshot(destination)).toEqual(before);
+    });
+
+    test("写しの側の鍵の台帳を読めなければ、校閲中かが分からないので止める", async () => {
+      await share();
+      const now = await snapshot(destination);
+      failOn("readFile", nodePath.join("氷の街-編集用", ledger));
+      await expect(share()).rejects.toThrow(/読め/);
+      expect(await snapshot(destination)).toEqual(now);
+    });
+
+    test("消したあとで有無の調べだけが失敗しても、話を写さずに済ませない", async () => {
+      let deleted = false;
+      const remove = workspace.fs.delete as unknown as (uri: { fsPath: string }, options?: unknown) => Promise<void>;
+      Object.assign(workspace.fs, {
+        delete: async (uri: { fsPath: string }, options?: unknown) => {
+          deleted = true;
+          await remove(uri, options);
+        },
+      });
+      failOn("stat", nodePath.join("氷の街", "本文"), () => deleted);
+      await share();
+      expect(await copied(nodePath.join(chapter, "002.txt"))).toBe(true);
+      expect(await readCopied(nodePath.join("本文", "001.txt"))).toBe("いち（直した）");
+    });
+
+    test("写したはずの話が写しに無ければ、できたと言わない", async () => {
+      const copy = workspace.fs.copy as unknown as (from: { fsPath: string }, to: { fsPath: string }) => Promise<void>;
+      Object.assign(workspace.fs, {
+        copy: async (from: { fsPath: string }, to: { fsPath: string }) => {
+          await copy(from, to);
+          await fsp.rm(nodePath.join(destination, chapter), { recursive: true, force: true });
+        },
+      });
+      await expect(share()).rejects.toThrow(/そろって/);
+    });
+
+    test("本文が1話も無ければ、写しを消さずに止める", async () => {
+      await fsp.rm(nodePath.join(root, "本文"), { recursive: true });
+      await expect(share()).rejects.toThrow(/本文が1話も/);
+      expect(await snapshot(destination)).toEqual(before);
+    });
+  });
 
   test("**元の作品フォルダーは、写したあとも1バイトも変わらない**", async () => {
     // 写す側であって、書かれる側ではない。ここが崩れると、

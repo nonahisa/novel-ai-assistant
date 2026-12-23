@@ -12,6 +12,8 @@ import {
 } from "../core/git";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
 import { runSerialized } from "../core/ledgerQueue";
+import { readLedgerText } from "../core/ledgerRead";
+import { isNotFound } from "../core/fileRead";
 import { FileLockStore } from "../core/fileLockStore";
 import { ProposalStore } from "../core/proposalStore";
 import { ProposerLoginStore } from "../core/proposerLogins";
@@ -80,6 +82,7 @@ import { logFailure, logStep, useLogFile } from "../core/logger";
 import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLargeFiles";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
+import { commitAllAsking } from "./massDeletionAsk";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
@@ -200,22 +203,36 @@ export function sameRepository(left: string, right: string): boolean {
   );
 }
 
+/**
+ * 在るか。**「無い」のほかの失敗は投げる**（2026-12-24）。無いとみなすと、写しから話を消したまま送る・
+ * 渡してある作品を「まだ渡していない」と言う・送り先のリポジトリをもう1つ作る、へ流れる
+ */
 async function exists(target: string): Promise<boolean> {
   try {
     await vscode.workspace.fs.stat(path.toUri(target));
     return true;
-  } catch {
-    return false;
+  } catch (error) {
+    if (isNotFound(error)) return false;
+    throw unreadable(target, error);
   }
 }
 
+/** 在れば中身、無ければ空。**在るのに読めなければ投げる**（校閲中の印・相手の提案の行を「無い」と読まない） */
 async function readTextIfAny(target: string): Promise<string> {
-  try {
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(target));
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return "";
-  }
+  return readLedgerText(target);
+}
+
+/** 読めなかったので止めた。文は作者に見せられる形 */
+function unreadable(target: string, cause: unknown): Error {
+  return new Error(
+    `「${path.basename(target)}」を読めなかったので、止めました。写しは前のままです。` +
+      `外付けドライブやクラウドの接続と、フォルダーを開けるかを確かめてから、もう一度お試しください` +
+      `（${messageOf(cause)}）。`
+  );
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** 提案ファイルの、作品フォルダーからの相対パス */
@@ -469,7 +486,7 @@ export async function shareWithEditor(
         const cloned = await cloneEditingRepository(cloneFrom, target);
         if (!cloned.ok) return { ok: false, detail: cloned.detail };
       }
-      return sendToEditor(work, target, { run, pointer, site, works });
+      return sendToEditor(work, target, { run, pointer, site, works, askDeletion: true });
     })
   );
 
@@ -753,7 +770,13 @@ export async function reconcileDiverged(
   }
   const merged = new Map<string, string>();
   for (const relative of LEDGER_FILES) {
-    const local = await readTextIfAny(path.join(folder, ...relative.split("/")));
+    let local: string;
+    try {
+      local = await readTextIfAny(path.join(folder, ...relative.split("/")));
+    } catch (error) {
+      // このあとの reset は手元の台帳を捨てる。読めないまま進むと、まだ送っていない行が消える
+      return { ok: false, detail: messageOf(error) };
+    }
     const shown = await run(["show", `@{u}:${relative}`], folder, 15_000);
     const remote = shown.code === 0 ? shown.stdout : "";
     const mixed = mergeProposalJsonl(local, remote);
@@ -847,6 +870,8 @@ export interface SendContext {
   site: EditingSite;
   /** 記録の題 */
   message?: string;
+  /** 作者が押した道か。写しから話がまとめて消える形のとき、止めずに訊く */
+  askDeletion?: boolean;
   /** `false` ならリポジトリを作らない（自動の送り返し） */
   allowCreate?: boolean;
   /** 非公開の確認で使う口 */
@@ -908,6 +933,19 @@ export async function sendToEditor(
   destination: string,
   ctx: SendContext
 ): Promise<PushOutcome> {
+  try {
+    return await sendToEditorUnguarded(work, destination, ctx);
+  } catch (error) {
+    // 読めないものがあって止めた（`copyForEditor` など）。まだ記録も送信もしていない
+    return { ok: false, detail: messageOf(error), stopped: true };
+  }
+}
+
+async function sendToEditorUnguarded(
+  work: WorkEntry,
+  destination: string,
+  ctx: SendContext
+): Promise<PushOutcome> {
   const run = ctx.run;
 
   // **写す作品のフォルダーが無ければ、写さない**（2026-11-14。設計書5.5.14）。写しはまるごと
@@ -953,6 +991,7 @@ export async function sendToEditor(
     run,
     ...(ctx.message ? { message: ctx.message } : {}),
     ...(ctx.allowCreate === false ? { allowCreate: false } : {}),
+    ...(ctx.askDeletion ? { askDeletion: true } : {}),
     // 作って非公開と確かめたら、すぐ送り先を覚える（送信が止まっても、別の機械や次の回が
     // 2つ目のリポジトリを作らない）
     onCreated: async (info) => {
@@ -961,7 +1000,7 @@ export async function sendToEditor(
     ...ctx.setUp,
   };
   let result = await setUpAndPush(work, destination, setUp);
-  if (!result.ok && !result.tooLarge && (await pushWasRejected(destination, run))) {
+  if (!result.ok && !result.tooLarge && !result.stopped && (await pushWasRejected(destination, run))) {
     logStep(`編集用フォルダーへの送信が断られたので、台帳を混ぜて合わせ直して送り直す（${work.title}）`);
     const reconciled = await reconcileDiverged(destination, run, { registeredWorks: registered });
     if (!reconciled.ok) return { ok: false, detail: reconciled.detail };
@@ -1124,6 +1163,9 @@ export async function copyForEditor(
   manuscriptDir: string | undefined,
   settingsDir: string | undefined
 ): Promise<{ skippedLocked: string[] }> {
+  // **写しに触る前に、写す側を全部読めるか確かめる。** 下は「先に消してから写す」ので、途中で読めないと
+  // 話が消えた写しを編集者へ送ってしまう
+  const inspected = await inspectSource(paths);
   await vscode.workspace.fs.createDirectory(path.toUri(destination));
 
   /*
@@ -1132,11 +1174,14 @@ export async function copyForEditor(
     混ぜたあとの編集用フォルダーの鍵を見て、**編集部が校閲中の話は消さず・写さない**
     （校閲中に作者の版で上書きすると、編集部の読んでいる本文が足元から変わる）。
   */
+  const ledgers: { relative: string; incoming: string }[] = [];
   for (const relative of [PROPOSAL_RELATIVE, LOCK_RELATIVE]) {
-    await mergeProposalsInto(
-      path.join(destination, relative),
-      await readTextIfAny(path.join(paths.root, relative))
-    );
+    ledgers.push({ relative, incoming: await readTextIfAny(path.join(paths.root, relative)) });
+    // 写しの側も、書き始める前に読めると確かめる（1本目だけ書いて止まらないように）
+    await readTextIfAny(path.join(destination, relative));
+  }
+  for (const { relative, incoming } of ledgers) {
+    await mergeProposalsInto(path.join(destination, relative), incoming);
   }
   const locked = await editorLockedPaths(destination);
   // 校閲中かの見分け（綴りの大小を問わない突き合わせ）は core の決まり（モバイル版と同じ）
@@ -1156,8 +1201,7 @@ export async function copyForEditor(
     渡らなかった**（「現代ダンジョンのインフラ担当」）。走査と別の決め方を
     持つと、作者の一覧に出る話と編集部へ渡る話が食い違う。
   */
-  const manuscriptLocation = await resolveManuscriptDir(paths);
-  const manuscriptAtRoot = sameLocation(manuscriptLocation, paths.root);
+  const { manuscriptAtRoot, rootCopies } = inspected;
 
   const settingsName = settingsDir ?? path.basename(paths.settings);
   const replaced = replacedDirectories(
@@ -1203,9 +1247,6 @@ export async function copyForEditor(
   // 名前」で選んで消すと、作者が既存のフォルダーを渡し先に選んでいたとき、
   // そこにあった無関係の .txt/.md まで消える。控えが無い（初回・控えが
   // 読めない）ときは、直下からは何も消さない
-  const rootCopies = manuscriptAtRoot
-    ? await listRootManuscripts(paths.root, paths.settings)
-    : [];
   const previousManifest = await readShareManifest(destination);
   // 消すもの・校閲中で残すものの分け方は core の決まり（モバイル版と同じ）。
   // 2つは別のファイルなので、分けて回しても消す・確かめる結果は変わらない
@@ -1228,7 +1269,8 @@ export async function copyForEditor(
     // **直下で書く作品の本文フォルダーは写さない。** 中に原稿が無い
     // （だから直下と決まった）ので、写しても空のフォルダーが行くだけ
     if (manuscriptAtRoot && sameLocation(source, paths.manuscript)) continue;
-    if (!(await exists(source))) continue;
+    // 有無は**消す前に確かめた答え**を使う。ここで調べ直して「無い」と出ると、消したまま送る
+    if (!inspected.present.has(source)) continue;
     if (hasLockedUnder(name)) {
       // 範囲があるときは、本文を1件ずつ写す（校閲中の話は写さない）
       for (const file of await walkFiles(source)) {
@@ -1274,6 +1316,7 @@ export async function copyForEditor(
       { overwrite: true }
     );
   }
+  await assertCopied(inspected.stories, destination, isLocked);
   // **写し終えてから控える。** 途中で失敗したときに「写した」と控えると、
   // 次の回に写っていないものを消しにいく（存在を確かめるので害は無いが、
   // 控えと実物がずれる）
@@ -1315,13 +1358,76 @@ export async function editorLockedPaths(folder: string): Promise<Set<string>> {
   return editorLockedFiles(await readTextIfAny(path.join(folder, LOCK_RELATIVE)));
 }
 
-/** フォルダーの中のファイルを、フォルダーからの相対（`/` 区切り）で並べる */
+/** 写す側の下調べ（`copyForEditor`。写しに触る前に終える） */
+interface SourceInspection {
+  /** 在ると確かめた、置き換え対象のフォルダー（本文・設定）の絶対パス */
+  present: Set<string>;
+  manuscriptAtRoot: boolean;
+  /** 作品の直下から写す原稿（根からの相対パス） */
+  rootCopies: string[];
+  /** 編集者へ渡る話の全部（作品の根からの相対。`/` 区切り） */
+  stories: string[];
+}
+
+/**
+ * 写す側の一覧と有無を、**消す前に**全部確かめる。1つでも読めない・本文が1話も無いなら投げる。
+ */
+async function inspectSource(paths: ReturnType<typeof workPaths>): Promise<SourceInspection> {
+  const present = new Set<string>();
+  const inFolder = new Map<string, string[]>();
+  for (const folder of [paths.manuscript, paths.settings]) {
+    // 本文か設定のフォルダーを作品の根にした形（「.」）では、根ごとは歩かない（`.git` や書庫の中まで入る）
+    if (sameLocation(folder, paths.root) || !(await exists(folder))) continue;
+    present.add(folder);
+    inFolder.set(folder, await walkFiles(folder));
+  }
+  const manuscriptAtRoot = sameLocation(await resolveManuscriptDir(paths), paths.root);
+  const accept = acceptManuscriptEntry(paths.settings, paths.root);
+  const inside = (inFolder.get(paths.manuscript) ?? [])
+    .filter((file) => !file.split("/").some((part) => part.startsWith(".")))
+    .map((file) => path.join(paths.manuscript, ...file.split("/")))
+    .filter((full) => accept(path.basename(full), "file", full));
+  // 置き場の決め方は、一覧を読めないと「本文フォルダーは空」と読む。中に話があるのに直下と決まったら、
+  // 読みが揺れている。そのまま進むと本文フォルダーを写しから消す
+  if (manuscriptAtRoot && inside.length > 0 && !sameLocation(paths.manuscript, paths.root)) {
+    throw unreadable(paths.manuscript, "本文の置き場を決められませんでした");
+  }
+  const rootCopies = manuscriptAtRoot ? await listRootManuscripts(paths.root, paths.settings) : [];
+  const stories = manuscriptAtRoot
+    ? rootCopies.map(manifestKey)
+    : inside.map((full) => manifestKey(path.relative(paths.root, full)));
+  if (stories.length === 0) {
+    throw new Error("この作品には本文が1話もないので、編集者へ渡していません。写しは前のままです。");
+  }
+  return { present, manuscriptAtRoot, rootCopies, stories };
+}
+
+/**
+ * 写し終えた写しに、渡すはずの話が全部あるか。足りなければ投げて、記録も送信もさせない
+ * （校閲中で写さなかった話は数えない）
+ */
+async function assertCopied(
+  stories: readonly string[],
+  destination: string,
+  isLocked: (relative: string) => boolean
+): Promise<void> {
+  for (const story of stories) {
+    if (isLocked(story)) continue;
+    if (await exists(path.join(destination, ...story.split("/")))) continue;
+    throw new Error(
+      `写しの話が、作品とそろっていません（${story}）。編集者へは送っていません。もう一度お試しください。`
+    );
+  }
+}
+
+/** フォルダーの中のファイルを、フォルダーからの相対（`/` 区切り）で並べる。**読めないフォルダーがあれば投げる** */
 async function walkFiles(root: string, prefix = ""): Promise<string[]> {
+  const folder = path.join(root, ...(prefix ? prefix.split("/") : []));
   let entries: Array<[string, vscode.FileType]>;
   try {
-    entries = await vscode.workspace.fs.readDirectory(path.toUri(path.join(root, ...(prefix ? prefix.split("/") : []))));
-  } catch {
-    return [];
+    entries = await vscode.workspace.fs.readDirectory(path.toUri(folder));
+  } catch (error) {
+    throw unreadable(folder, error);
   }
   const files: string[] = [];
   for (const [name, type] of entries) {
@@ -1394,10 +1500,9 @@ async function listRootManuscripts(
     let entries: Array<[string, vscode.FileType]>;
     try {
       entries = await vscode.workspace.fs.readDirectory(path.toUri(current));
-    } catch {
-      // 編集用フォルダーがまだ無い（初回）・読めないフォルダーは「無い」とみなす。
-      // 一括読み（`readTextTree`）も同じく飛ばす
-      return;
+    } catch (error) {
+      // 一括読み（`readTextTree`）は読めないフォルダーを飛ばすが、ここで飛ばすとその章が抜けたまま渡る
+      throw unreadable(current, error);
     }
     for (const [name, type] of entries) {
       if (name.startsWith(".")) continue;
@@ -1504,6 +1609,11 @@ export interface PushOutcome {
    * **送り直しの合わせ直しへ回さない**——未記録の写しのまま `reset --hard` を走らせないため
    */
   tooLarge?: boolean;
+  /**
+   * こちらの守りで、記録の前に止めた（読めない・まとめて消えた形。設計書5.5.22）。`tooLarge` と同じく、
+   * 送り直しの合わせ直しへ回さない
+   */
+  stopped?: boolean;
 }
 
 /**
@@ -1536,6 +1646,8 @@ export interface SetUpAndPushDeps {
   allowCreate?: boolean;
   /** 記録の題 */
   message?: string;
+  /** 作者が押した道か。写しから話がまとめて消える形のとき、止めずに訊く */
+  askDeletion?: boolean;
   /**
    * リポジトリを作り、**非公開と確かめた直後**に呼ぶ。送り先を同期される場所へ覚えさせる
    * （送信が止まっても、別の機械や次の回が2つ目のリポジトリを作らないため）
@@ -1628,9 +1740,16 @@ export async function setUpAndPush(
   const message = deps.message ?? `${work.title} を編集部へ渡す`;
   // 変えるものが無いのは失敗ではない。**判定は `commitAll` が持っている**
   // （gitの文言は環境の言語で変わるので、ここで正規表現を書かない）
-  const committed = await commitAll(destination, message, run);
+  // 写しから話がまとめて消える形なら、作者が押した道では訊き、採否の自動の送り返しでは止めて知らせる（設計書5.5.22）
+  const committed = deps.askDeletion
+    ? await commitAllAsking(destination, message, run, "send")
+    : await commitAll(destination, message, run);
   if (!committed.ok) {
-    return { ok: false, detail: committed.detail ?? "記録できませんでした" };
+    return {
+      ok: false,
+      detail: committed.detail ?? "記録できませんでした",
+      ...(committed.stopped ? { stopped: true } : {}),
+    };
   }
 
   if (!(await hasCommits(destination, run))) {
@@ -1886,14 +2005,20 @@ export async function importEditorProposalsQuietly(
     */
     const editorLogin = (await readSite(work)).editorLogin ?? pointer.editorLogin;
     const proposals = new ProposalStore(work);
-    const idsBefore = new Set((await proposals.load()).map((view) => view.id));
+    const idsBefore = new Set((await proposals.loadOrThrow()).map((view) => view.id));
     const added =
       incoming.trim().length > 0 ? await proposals.mergeIncoming(incoming) : 0;
     if (added > 0 && editorLogin) {
       const fresh = (await proposals.load())
         .map((view) => view.id)
         .filter((id) => !idsBefore.has(id));
-      await new ProposerLoginStore(work).remember(fresh, editorLogin);
+      try {
+        await new ProposerLoginStore(work).remember(fresh, editorLogin);
+      } catch (error) {
+        // 名前の控えだけなので、鍵と履歴の取り込みは続ける
+        useLogFile(work.folderPath);
+        logFailure("提案を出した編集者の名前の控え", { 作品: work.title, 詳細: messageOf(error) });
+      }
     }
     // 編集者の行（▲）を作者の編集履歴へ。**同じ行は二度入れない**（`pickIncomingEditorLines`）
     if (incomingHistory.trim().length > 0) {

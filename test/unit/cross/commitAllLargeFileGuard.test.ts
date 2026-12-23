@@ -14,8 +14,8 @@ import * as path from "node:path";
  * 呼ぶ順や道までは見ない——そこは呼び出し元ごとのテスト（`largeFilesBeforeCommit.test.ts`）が見る。
  */
 const SRC = path.resolve(__dirname, "../../../src");
-/** 定義の所。ここは呼び出し元ではない */
-const DEFINITION = path.join("core", "gitSetup.ts");
+/** 定義の所と、訊いてから `commitAll` を呼び直す包み（`commitAllAsking`）。ここは呼び出し元ではない */
+const DEFINITIONS = [path.join("core", "gitSetup.ts"), path.join("features", "massDeletionAsk.ts")];
 const GUARDS = ["findLargeFilesToRecord", "stopIfTooLargeToRecord"];
 
 function sourceFiles(dir: string): string[] {
@@ -28,8 +28,8 @@ function sourceFiles(dir: string): string[] {
 
 describe("commitAll を呼ぶ所は、記録の前に大きさを見る", () => {
   const callers = sourceFiles(SRC)
-    .filter((file) => path.relative(SRC, file) !== DEFINITION)
-    .filter((file) => /\bcommitAll\(/.test(fs.readFileSync(file, "utf8")));
+    .filter((file) => !DEFINITIONS.includes(path.relative(SRC, file)))
+    .filter((file) => /\bcommitAll(Asking)?\(/.test(fs.readFileSync(file, "utf8")));
 
   test("呼び出し元が見つかる（見張りが空振りしていない）", () => {
     // 2026-11-16 の時点で6ファイル（gitOnboarding・gitRestore・gitSync・resolveDivergence・
@@ -49,4 +49,19 @@ describe("commitAll を呼ぶ所は、記録の前に大きさを見る", () => 
       "記録の前に findLargeFilesToRecord か stopIfTooLargeToRecord で、100MB を超えるファイルを見てください（設計書5.5.21）"
     ).toEqual([]);
   });
+});
+
+/**
+ * 送る前の2つの検査（送れない大きさ・まとめて消えた形。設計書5.5.21・5.5.22）は、同じ所に置く。
+ * **新しい送信の道が片方だけを写したら落ちる。**
+ */
+test("送れない大きさを見て送る所は、まとめて消えた形も見ている", () => {
+  const senders = sourceFiles(SRC).filter((file) => {
+    const text = fs.readFileSync(file, "utf8");
+    return /\bfindLargeFilesToSend\(/.test(text) && !/export async function findLargeFilesToSend/.test(text);
+  });
+  // すべて同期・単独の送信・自動の送り直し・開いたときの送信
+  expect(senders.length).toBeGreaterThanOrEqual(4);
+  const missing = senders.filter((file) => !/\bcheckDeletionBeforeSend\(/.test(fs.readFileSync(file, "utf8")));
+  expect(missing.map((file) => path.relative(SRC, file))).toEqual([]);
 });

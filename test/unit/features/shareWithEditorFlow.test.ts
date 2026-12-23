@@ -64,7 +64,7 @@ describe("編集用リポジトリの作り方と、送る前の非公開の確�
     // `.git` が無い＝初回の共有
     workspace.fs = {
       stat: async () => {
-        throw new Error("無い");
+        throw Object.assign(new Error("無い"), { code: "FileNotFound" });
       },
     } as unknown as typeof workspace.fs;
   });
