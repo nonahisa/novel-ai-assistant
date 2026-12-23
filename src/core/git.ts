@@ -54,6 +54,18 @@ const LOCAL_TIMEOUT_MS = 10_000;
 const FETCH_TIMEOUT_MS = 30_000;
 
 /**
+ * git for Windows の、フォルダーの一覧の覚え（`core.fscache`。既定で入）を切る指定を、記録する命令にだけ足す。
+ *
+ * 覚えが入っていると、一覧に失敗したフォルダーの中身が全部「無い」になり、`add -A` が警告だけ出して
+ * 全話を「消した」と記録する（設計書5.5.22）。切れば1つずつ調べ直すので、在る話は消えない。
+ * **読むだけの命令（`status` など）には足さない**——見張りが繰り返し呼ぶうえ、9,600ファイルの置き場で
+ * 27ミリ秒が80ミリ秒になる（2026-12-24 に測った。`add` は40が72）。ほかの OS の git は、この指定を読み飛ばす
+ */
+function withFreshListing(args: string[]): string[] {
+  return args[0] === "add" || args[0] === "commit" ? ["-c", "core.fscache=false", ...args] : args;
+}
+
+/**
  * gitを1回だけ起こす（やり直しはしない。`runGit` がこれを包む）。
  *
  * **シェルを介さない**（`execFile`）。作品フォルダーのパスには空白も
@@ -63,7 +75,7 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
   new Promise((resolve) => {
     const child = execFile(
       "git",
-      args,
+      withFreshListing(args),
       {
         cwd,
         timeout: timeoutMs,

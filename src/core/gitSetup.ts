@@ -4,6 +4,8 @@ import { hasLeftoverConflicts, parseStatusPorcelainPaths, type GitCommandResult,
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
+import { findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { unreadableStopped } from "./massDeleteText";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -165,6 +167,11 @@ export async function countTrackableFiles(
     .length;
 }
 
+export interface CommitAllOptions {
+  /** ファイルが在るかの調べ方（試験で差し替える） */
+  stateOf?: EntryStateOf;
+}
+
 /**
  * いま作品フォルダにあるものを、1つの履歴として記録する。
  *
@@ -186,15 +193,26 @@ export async function countTrackableFiles(
 export async function commitAll(
   cwd: string,
   message: string,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  options: CommitAllOptions = {}
 ): Promise<GitSetupResult> {
   // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
   // どの道から来ても、競合マーカーの残った原稿は記録しない
   if (await hasLeftoverConflicts(cwd, run)) {
     return { ok: false, detail: "2台の直しが食い違ったままのファイルがあるので、記録していません。残す文を選んでから、もう一度お試しください。" };
   }
+  // **「読めない」を「消した」と記録しない**（設計書5.5.22）。消えたという道を1つずつ調べ、無いと言い切れなければ、
+  // 何も索引へ載せないうちに止める
+  const unreadable = await findUnreadablePaths(cwd, run, options.stateOf);
+  if (!unreadable.ok) return { ok: false, detail: unreadable.detail.trim() };
+  if (unreadable.value.length > 0) return { ok: false, detail: unreadableStopped(unreadable.value) };
+
   const added = await run(["add", "-A"], cwd, LOCAL_TIMEOUT_MS);
   if (added.code !== 0) return failure(added);
+  // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
+  const skipped = await findUnreadableFolders(added.stderr, cwd, run);
+  if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
+  if (skipped.value.length > 0) return { ok: false, detail: unreadableStopped(skipped.value) };
 
   if (await nothingStaged(cwd, run)) return { ok: true, nothingToCommit: true };
 
