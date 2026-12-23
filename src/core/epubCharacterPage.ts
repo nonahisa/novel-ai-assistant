@@ -6,6 +6,7 @@ import {
   type CharacterRubyMode,
 } from "../models/book";
 import { escapeXml } from "./epubXhtml";
+import { DEFAULT_RUBY_LAYOUT, rubyElement, type RubyLayout } from "./rubyLayout";
 
 /**
  * 登場人物一覧の面（設計書6.65.11。第3段の後半）。
@@ -129,7 +130,9 @@ export function buildCharacterPageFragment(
   /** 面ごとの文字の体裁（作者の依頼、2026-09-13）。人物紹介のぶんを見る */
   pageLayouts?: BookPageLayouts,
   /** 名前のルビの範囲（作者の指定、2026-09-13）。**省略＝すべてに付ける** */
-  rubyMode?: CharacterRubyMode
+  rubyMode?: CharacterRubyMode,
+  /** ルビの組み方（設計書6.33.7）。本文と同じものを渡す */
+  rubyLayout: RubyLayout = DEFAULT_RUBY_LAYOUT
 ): string {
   return [
     // 面ごとの体裁を当てる手がかり。**選んでいなければクラスも付かない**
@@ -140,14 +143,15 @@ export function buildCharacterPageFragment(
     '<h1 class="characters-heading">登場人物</h1>',
     ...entries
       .filter((entry) => entry.name.trim() !== "")
-      .flatMap((entry) => characterFragment(entry, rubyMode)),
+      .flatMap((entry) => characterFragment(entry, rubyMode, rubyLayout)),
     "</section>",
   ].join("\n");
 }
 
 function characterFragment(
   entry: EpubCharacterEntry,
-  rubyMode: CharacterRubyMode | undefined
+  rubyMode: CharacterRubyMode | undefined,
+  rubyLayout: RubyLayout
 ): string[] {
   const summary = entry.summary.trim();
   return [
@@ -162,7 +166,7 @@ function characterFragment(
           "</div>",
         ]
       : []),
-    `<p class="character-name">${nameFragment(entry, rubyMode)}</p>`,
+    `<p class="character-name">${nameFragment(entry, rubyMode, rubyLayout)}</p>`,
     ...(summary
       ? [`<p class="character-summary">${escapeXml(summary)}</p>`]
       : []),
@@ -178,12 +182,13 @@ function characterFragment(
  */
 function nameFragment(
   entry: EpubCharacterEntry,
-  rubyMode: CharacterRubyMode | undefined
+  rubyMode: CharacterRubyMode | undefined,
+  rubyLayout: RubyLayout
 ): string {
   const name = escapeXml(entry.name);
   const reading = (entry.reading ?? "").trim();
   return reading && shouldRubyName(entry.name, rubyMode)
-    ? `<ruby>${name}<rt>${escapeXml(reading)}</rt></ruby>`
+    ? rubyElement(entry.name, reading, rubyLayout, escapeXml)
     : name;
 }
 

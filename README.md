@@ -560,6 +560,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.celebrations.enabled` | `true` | 目標に届いたら、執筆統計に風船（大きな目標は花火も）、原稿エディターの下の欄に一言 |
 | `novelai.readerStats.importOnFocus` | `true` | VS Code に戻ったとき、統合小説執筆環境ヘルパーがコピーした読者の反応を取り込むか訊く |
 | `novelai.ownWorks.downloadFolder` | `""`（ホームの「ダウンロード」〔Downloads〕） | 「未登録の自分の作品」の［バックアップ作成］のあと、届いたバックアップを探すフォルダー |
+| `novelai.export.rubyAlign` | `shoulder` | PDFとEPUBのルビの組み方。`shoulder` は漢字の頭にそろえ、長いルビは隣の字にかけない。`center` は漢字の真ん中にそろえる（1.27.0 までの形）。公募の納品用のPDFには効かない |
 | `novelai.epub.ornamentFolder` | `""`（指していない） | EPUBの飾り（`*.svg`）を追加で読み込むフォルダーの絶対パス |
 | `novelai.mode` | `author` | この環境を作者（`author`）と編集者（`editor`）のどちらとして使うか |
 

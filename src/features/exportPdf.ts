@@ -56,6 +56,7 @@ import {
   type GridPaper,
 } from "../core/printGridHtml";
 import { layoutGrid, type GridOptions } from "../core/manuscriptGrid";
+import { rubyLayoutSetting } from "./rubyLayoutSetting";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 import { revealFolder } from "../views/openDocument";
 import { openInDefaultApp } from "../core/openExternalFile";
@@ -416,6 +417,7 @@ async function composePdfExport(
           memoMarkers,
           headerFooter,
           author,
+          rubyLayout: rubyLayoutSetting(),
         });
   // 公募の規定は枚数で決まることが多い。刷る前に枚数が分かるよう知らせる
   const gridNote =

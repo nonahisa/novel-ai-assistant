@@ -9,6 +9,7 @@ import { kindLayoutCss, kindLineClass, kindLineCss, kindUsesScriptLayout } from 
 import type { WorkKindKey } from "./workKind";
 import { PRINT_PAGINATE_SCRIPT } from "./printPaginate";
 import { tcyRuns } from "./tateChuYoko";
+import { DEFAULT_RUBY_LAYOUT, rubyElement, rubyLayoutCss, type RubyLayout } from "./rubyLayout";
 import { dashRuns, MARK_FONT_GOTHIC, markFontFor, PRINT_DASH_CHARS } from "./markFont";
 import {
   SCRIPT_GOTHIC_FONT_FAMILY,
@@ -306,6 +307,8 @@ export interface PrintHtmlInput {
    * 省略・空なら、そこは何も刷らない。
    */
   author?: string;
+  /** ルビの組み方（設計書6.33.7）。省略なら既定（肩付き）。`buildEpub` にも同じものを渡す */
+  rubyLayout?: RubyLayout;
 }
 
 /**
@@ -320,6 +323,7 @@ export function buildPrintHtml(input: PrintHtmlInput): string {
   const title = escapeHtml(input.workTitle.trim() || "無題");
   const margins = input.headerFooter ?? preset.headerFooter;
   const author = escapeHtml((input.author ?? "").trim());
+  const rubyLayout = input.rubyLayout ?? DEFAULT_RUBY_LAYOUT;
 
   return [
     "<!DOCTYPE html>",
@@ -328,7 +332,7 @@ export function buildPrintHtml(input: PrintHtmlInput): string {
     '<meta charset="utf-8">',
     `<title>${title}</title>`,
     "<style>",
-    buildStyle(preset, input.kind),
+    buildStyle(preset, input.kind, rubyLayout),
     "</style>",
     "</head>",
     // 縦書きかどうかは、面に割るスクリプトが「どちらへはみ出したか」を
@@ -349,7 +353,7 @@ export function buildPrintHtml(input: PrintHtmlInput): string {
       preset.vertical
     )}</h1></section>`,
     ...input.episodes.map((episode) =>
-      renderEpisode(episode, input.kind, preset.vertical, input.memoMarkers)
+      renderEpisode(episode, input.kind, preset.vertical, input.memoMarkers, rubyLayout)
     ),
     "</div>",
     // 本文のあとに置く。先に置くと、割る相手がまだ読み込まれていない
@@ -542,7 +546,8 @@ function renderEpisode(
   episode: PrintEpisode,
   kind: WorkKindKey | undefined,
   vertical: boolean,
-  memoMarkers: MemoMarkers | undefined
+  memoMarkers: MemoMarkers | undefined,
+  rubyLayout: RubyLayout
 ): string {
   // 見出しの「第1話」の数字も、縦書きなら立てる（公募の升目と揃える）。
   // 面の頭と足に刷る話の見出しは、スクリプトが textContent で拾うので札は混ざらない
@@ -550,7 +555,7 @@ function renderEpisode(
   return [
     '<section class="episode">',
     ...(heading ? [`<h2 class="episode-heading">${heading}</h2>`] : []),
-    ...renderBody(episode.body, episode.notation, kind, vertical, memoMarkers),
+    ...renderBody(episode.body, episode.notation, kind, vertical, memoMarkers, rubyLayout),
     "</section>",
   ].join("\n");
 }
@@ -574,7 +579,8 @@ function renderBody(
   notation: NotationMode,
   kind: WorkKindKey | undefined,
   vertical: boolean,
-  memoMarkers: MemoMarkers | undefined
+  memoMarkers: MemoMarkers | undefined,
+  rubyLayout: RubyLayout
 ): string[] {
   const paragraphs: string[] = [];
   let afterBlank = false;
@@ -603,8 +609,8 @@ function renderBody(
     if (serifu) names.push(SCRIPT_NAMED_CLASS);
     const attr = names.length > 0 ? ` class="${names.join(" ")}"` : "";
     const inner = serifu
-      ? `<span class="script-role">${renderInline(serifu.role, notation, vertical)}</span>${renderInline(serifu.speech, notation, vertical)}`
-      : renderInline(line, notation, vertical);
+      ? `<span class="script-role">${renderInline(serifu.role, notation, vertical, rubyLayout)}</span>${renderInline(serifu.speech, notation, vertical, rubyLayout)}`
+      : renderInline(line, notation, vertical, rubyLayout);
     paragraphs.push(`<p${attr}>${inner}</p>`);
     afterBlank = false;
   }
@@ -620,16 +626,15 @@ function renderBody(
 function renderInline(
   line: string,
   notation: NotationMode,
-  vertical: boolean
+  vertical: boolean,
+  rubyLayout: RubyLayout
 ): string {
   return tokenizeLine(line, notation)
     .map((token) => {
       // **ルビには縦中横を当てない**（親文字も読みも）。読みを割ると
       // `<rt>` の中に札が混ざり、ルビの組み方が崩れる
       if (token.kind === "ruby") {
-        return `<ruby>${escapeHtml(token.base)}<rt>${escapeHtml(
-          token.reading
-        )}</rt></ruby>`;
+        return rubyElement(token.base, token.reading, rubyLayout, escapeHtml);
       }
       if (token.kind === "emphasis") {
         // 縦中横の区間だけ札を分ける（`emphasis tcy`）。1本の span の中に
@@ -717,7 +722,8 @@ function segmentsForTcy(
  */
 function buildStyle(
   preset: PrintPresetInfo,
-  kind: WorkKindKey | undefined
+  kind: WorkKindKey | undefined,
+  rubyLayout: RubyLayout
 ): string {
   /*
     **縦に組むのは本文だけ。** 以前は html・body ごと縦書きにしていたが、
@@ -796,7 +802,7 @@ function buildStyle(
     // 見出しと扉の題は letter-spacing を持っており、印の中で効くと線が割れる
     `.dash { font-family: ${PRINT_DASH_FONT_FAMILY}; letter-spacing: 0; line-height: 0; }`,
     ...script,
-    "ruby { ruby-align: center; }",
+    ...rubyLayoutCss(rubyLayout),
     "rt { font-size: 0.5em; letter-spacing: 0; }",
     // 傍点は圏点（ゴマ点）で出す。位置の指定は既定のまま
     // （縦書きなら右、横書きなら上へ、ブラウザが振り分ける）

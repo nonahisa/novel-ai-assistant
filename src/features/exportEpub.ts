@@ -48,6 +48,7 @@ import {
   resolveCharacterIconPath,
 } from "../core/characterIconLookup";
 import { collectMaterialImages } from "./materialImages";
+import { rubyLayoutSetting } from "./rubyLayoutSetting";
 import { CharacterStore } from "../core/characterStore";
 import {
   countParagraphs,
@@ -446,6 +447,7 @@ async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
       modified: isoSeconds(new Date()),
       // 本文の行の組み方は種類で決まる（設計書6.109。台本は柱・ト書き・台詞）
       kind: await readWorkKind(work),
+      rubyLayout: rubyLayoutSetting(),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

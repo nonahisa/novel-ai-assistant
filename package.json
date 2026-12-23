@@ -2919,6 +2919,23 @@
           "minimum": 10,
           "description": "Strataの1回の呼び出しのタイムアウト（秒）。既定は300秒。大きなモデルではさらに長く。"
         },
+        "novelai.export.rubyAlign": {
+          "type": "string",
+          "enum": [
+            "shoulder",
+            "center"
+          ],
+          "enumItemLabels": [
+            "肩付き",
+            "真ん中そろえ"
+          ],
+          "enumDescriptions": [
+            "ルビを漢字の頭にそろえる。2字の熟語に2字の読みは均等に振り、長いルビは隣の字にかけずに漢字の間を空ける",
+            "ルビを漢字の真ん中にそろえる（1.27.0 までの形）"
+          ],
+          "default": "shoulder",
+          "description": "PDFとEPUBのルビの組み方。公募の納品用のPDFには効かない。EPUBでの見え方は、読むアプリによって違う。"
+        },
         "novelai.epub.ornamentFolder": {
           "type": "string",
           "scope": "machine",
