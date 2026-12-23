@@ -4,10 +4,11 @@ import type { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   emptyKeepWordSet,
-  KEEP_WORD_SCHEMA_VERSION,
   KEEP_WORDS_FILE,
+  keepWordFileBody,
   parseKeepWordSet,
   validateKeepWord,
+  withoutKeepWord,
   type KeepWord,
   type KeepWordSet,
 } from "../models/keepWord";
@@ -126,11 +127,9 @@ export class KeepWordStore {
   /** 語を消す。無ければ何もしない */
   async remove(word: string): Promise<boolean> {
     return this.withOneReread(async () => {
-      const set = await this.load();
-      const before = set.words.length;
-      set.words = set.words.filter((entry) => entry.word !== word);
-      if (set.words.length === before) return false;
-      await this.save(set);
+      const next = withoutKeepWord(await this.load(), word);
+      if (!next) return false;
+      await this.save(next);
       return true;
     });
   }
@@ -160,11 +159,8 @@ export class KeepWordStore {
    */
   async save(set: KeepWordSet): Promise<void> {
     const target = await this.filePath();
-    const body = JSON.stringify(
-      { schemaVersion: KEEP_WORD_SCHEMA_VERSION, words: set.words },
-      null,
-      2
-    );
+    // 読み飛ばした件と知らない欄も書き戻す（作者が手で書いたものを黙って消さない）
+    const body = JSON.stringify(keepWordFileBody(set), null, 2);
     const bytes = new TextEncoder().encode(`${body}\n`);
 
     await vscode.workspace.fs.createDirectory(

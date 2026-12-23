@@ -12,12 +12,18 @@
  * 表記ゆれの3つに効き、1字は登録できない。「聞」だけを異字同訓から外す用には合わない。
  */
 
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
+
 export const IJI_DOKUN_CHOICE_SCHEMA_VERSION = 1;
 
 /** 置き場のファイル名（設定フォルダーの直下） */
 export const IJI_DOKUN_CHOICES_FILE = "iji_dokun_choices.json";
 
-export interface IjiDokunChoice {
+export interface IjiDokunChoice extends WithUnknownFields {
   /** 組の印（`ijiDokunTable.ts` の `id`。例：「kiku」） */
   group: string;
   /** 通す字（1字。例：「聞」） */
@@ -28,7 +34,7 @@ export interface IjiDokunChoice {
   decidedAt: string;
 }
 
-export interface IjiDokunChoiceSet {
+export interface IjiDokunChoiceSet extends WithUnknownFields {
   schemaVersion: number;
   choices: IjiDokunChoice[];
   /**
@@ -48,8 +54,10 @@ export function ijiDokunChoiceFileBody(set: IjiDokunChoiceSet): {
   choices: unknown[];
 } {
   return {
-    schemaVersion: IJI_DOKUN_CHOICE_SCHEMA_VERSION,
-    choices: [...set.choices, ...(set.skipped ?? [])],
+    // 新しい形の番号を、この版の番号へ書き下ろさない（書き下ろすと、2台の合わせが古い形だと読む）
+    schemaVersion: Math.max(set.schemaVersion, IJI_DOKUN_CHOICE_SCHEMA_VERSION),
+    choices: [...set.choices.map(withUnknownFieldsRestored), ...(set.skipped ?? [])],
+    ...set.unknownFields,
   };
 }
 
@@ -90,6 +98,7 @@ export function parseIjiDokunChoiceSet(raw: unknown): IjiDokunChoiceSet {
       kanji: asString(entry, "kanji"),
       reading: asString(entry, "reading"),
       decidedAt: asString(entry, "decidedAt"),
+      ...unknownFieldsOf(entry, ["group", "kanji", "reading", "decidedAt"]),
     });
   }
   return {
@@ -99,6 +108,7 @@ export function parseIjiDokunChoiceSet(raw: unknown): IjiDokunChoiceSet {
         : IJI_DOKUN_CHOICE_SCHEMA_VERSION,
     choices,
     ...(skipped.length > 0 ? { skipped } : {}),
+    ...unknownFieldsOf(raw, ["schemaVersion", "choices"]),
   };
 }
 

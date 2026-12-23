@@ -13,6 +13,12 @@
  * `vscode` に触らない（拡張機能の Store と MCP の口が同じ読み方を通す）。
  */
 
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
+
 export const ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION = 1;
 
 /** 置き場のファイル名（設定フォルダーの直下）。拡張機能と MCP が同じ名前を見る */
@@ -40,12 +46,26 @@ export interface FactContradictionMark {
   afterChapter: number | null;
 }
 
-export interface AllowedFactContradiction extends FactContradictionMark {
+export interface AllowedFactContradiction extends FactContradictionMark, WithUnknownFields {
   /** いつ決めたか（ISO 8601） */
   decidedAt: string;
 }
 
-export interface AllowedFactContradictionSet {
+/** 1件の、この版の知っている欄（ほかは持ち越す） */
+const ENTRY_FIELDS = [
+  "key",
+  "scope",
+  "type",
+  "subject",
+  "predicate",
+  "before",
+  "after",
+  "beforeChapter",
+  "afterChapter",
+  "decidedAt",
+];
+
+export interface AllowedFactContradictionSet extends WithUnknownFields {
   schemaVersion: number;
   entries: AllowedFactContradiction[];
   /** 読み飛ばした件（鍵の無い件・同じ鍵の2件目）。**書き戻すときに消さない** */
@@ -62,8 +82,10 @@ export function allowedFactContradictionFileBody(set: AllowedFactContradictionSe
   entries: unknown[];
 } {
   return {
-    schemaVersion: ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION,
-    entries: [...set.entries, ...(set.skipped ?? [])],
+    // 新しい形の番号を、この版の番号へ書き下ろさない（書き下ろすと、2台の合わせが古い形だと読む）
+    schemaVersion: Math.max(set.schemaVersion, ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION),
+    entries: [...set.entries.map(withUnknownFieldsRestored), ...(set.skipped ?? [])],
+    ...set.unknownFields,
   };
 }
 
@@ -91,6 +113,7 @@ export function parseAllowedFactContradictionSet(raw: unknown): AllowedFactContr
     entries.push({
       ...mark,
       decidedAt: isRecord(entry) ? asString(entry, "decidedAt") : "",
+      ...unknownFieldsOf(entry, ENTRY_FIELDS),
     });
   }
   return {
@@ -100,6 +123,7 @@ export function parseAllowedFactContradictionSet(raw: unknown): AllowedFactContr
         : ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION,
     entries,
     ...(skipped.length > 0 ? { skipped } : {}),
+    ...unknownFieldsOf(raw, ["schemaVersion", "entries"]),
   };
 }
 
