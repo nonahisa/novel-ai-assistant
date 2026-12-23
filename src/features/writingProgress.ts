@@ -93,6 +93,11 @@ export class WritingProgressTracker {
 
   /** 記録・基準の置き直し・開いたときの起点を、1列に並べて走らせる尾 */
   private tail: Promise<unknown> = Promise.resolve();
+  /**
+   * 取り込んだあとの基準の置き直しが済んでいない作品。**このまま記録すると、取り込んだ
+   * 字を「今日書いた字」に数える**ので、次の記録の代わりに置き直す
+   */
+  private readonly awaitingRebaseline = new Set<string>();
   /** その日にもう起点を置いた話（開き直しで置き直さない） */
   private readonly openGate = new OpenDayGate();
 
@@ -162,6 +167,11 @@ export class WritingProgressTracker {
   }
 
   private async recordNow(work: WorkEntry): Promise<RecordOutcome | undefined> {
+    if (this.awaitingRebaseline.has(work.id)) {
+      // この回に書いた字は数えない（取り込んだ字と見分けられない。水増しよりは軽い）
+      await this.rebaselineNow(work);
+      return undefined;
+    }
     try {
       const scan = await this.statsFor(work);
       const result = await this.store(work).record(toMeasurement(work, scan), {
@@ -198,9 +208,11 @@ export class WritingProgressTracker {
   }
 
   private async rebaselineNow(work: WorkEntry): Promise<void> {
+    this.awaitingRebaseline.add(work.id);
     try {
       const scan = await this.statsFor(work);
       await this.store(work).rebaseline(toMeasurement(work, scan));
+      this.awaitingRebaseline.delete(work.id);
       this.cache.delete(work.id);
     } catch (error) {
       useLogFile(work.folderPath);

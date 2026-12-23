@@ -12,6 +12,7 @@ import {
 import {
   AtomicWriteFileError,
   atomicWriteFile,
+  replaceFileIfStillSame,
   createManagedRecoveryPath,
   pruneManagedRecoveries,
 } from "./atomicWrite";
@@ -317,23 +318,53 @@ async function replaceBodyBytes(
   }
 
   /*
-    消す直前に、もう一度だけ照らす。控えを写しているあいだに外（同期・別のアプリ）で
-    書かれた字は、控えにも新しい中身にも無いので、ここで消すとどこにも残らない。
-    打ち始めた字（未保存）も同じく見直す。止めたときに残る控えは、照合したときの原稿の写し
+    書き換える直前に、もう一度だけ照らす。控えを写しているあいだに外（同期・別のアプリ）で
+    書かれた字は、控えにも新しい中身にも無いので、そのまま書き換えるとどこにも残らない。
+    打ち始めた字（未保存）は、読み直しを待つ間のぶんも拾えるよう最後に見る。
+    外で消された・動かされたときも止める（元の場所に作り直すと、同じ話が2つになりうる）
   */
-  if (hasUnsavedChanges(filePath)) {
-    return { ok: false, reason: "unsaved_changes" };
-  }
-  try {
-    const latest = await vscode.workspace.fs.readFile(uri);
-    if (hashBytes(latest) !== expectedHash) {
-      return { ok: false, reason: "modified_externally" };
+  let refusal: "modified_externally" | "unsaved_changes" | undefined;
+  const stillSame = async (): Promise<boolean> => {
+    try {
+      const latest = await vscode.workspace.fs.readFile(uri);
+      refusal = hashBytes(latest) !== expectedHash ? "modified_externally" : undefined;
+    } catch {
+      refusal = "modified_externally";
     }
-  } catch {
-    // 外で消された・動かされた。元の場所に作り直すと、同じ話が2つになりうる
-    return { ok: false, reason: "modified_externally" };
+    if (!refusal && hasUnsavedChanges(filePath)) refusal = "unsaved_changes";
+    return refusal === undefined;
+  };
+  const stopped = async (): Promise<WriteTextFileResult> => {
+    /*
+      未保存で止めたときは、ディスクの原稿が照合したままなので、いま作った控えは同じ中身の写し。
+      残すと、止まるたびに1つ増え、次に書けたときの整理（5世代）で前の版が押し出される。
+      外で変わっていたときは、変わる前の唯一の写しになりうるので残す
+    */
+    if (refusal === "unsaved_changes") {
+      try {
+        await vscode.workspace.fs.delete(path.toUri(recoveryPath), { useTrash: false });
+      } catch {
+        // 片づけられなくても、同じ中身の控えが1つ余るだけ
+      }
+    }
+    return { ok: false, reason: refusal ?? "modified_externally" };
+  };
+
+  /*
+    まず、1回の名前の変更で入れ替える（保存先が「無い」瞬間を作らない。2026-12-23）。
+    消してから作り直す道では、その間に VS Code や PC が落ちると本文の場所にファイルが無く、
+    読み手（同期・ほかのアプリ）からも一瞬「無い」と見えた
+  */
+  const placed = await replaceFileIfStillSame(filePath, bytes, stillSame);
+  if (placed === "refused") return stopped();
+  if (placed === "replaced") {
+    await pruneManagedRecoveries(filePath);
+    notifyWorkRecordWritten(filePath);
+    return { ok: true, recoveryPath };
   }
 
+  // 1手の入れ替えが使えない場所（ブラウザ版・ほかのアプリが掴んでいる）だけ、消して作り直す
+  if (!(await stillSame())) return stopped();
   try {
     await vscode.workspace.fs.delete(uri, { useTrash: false });
   } catch {

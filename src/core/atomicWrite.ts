@@ -123,10 +123,13 @@ export async function atomicWriteFile(
  * ——隙間はあっても、書き込みそのものを失敗にはしない（今までと同じ振る舞いに戻るだけ）。
  * それ以外の失敗はそのまま投げる。
  */
-async function replaceInOneStep(temporaryPath: string, destinationPath: string): Promise<boolean> {
-  if (oneStepOverride === false) return false;
-  if (!canRunProcesses()) return false;
-  if (path.isUriString(temporaryPath) || path.isUriString(destinationPath)) return false;
+async function replaceInOneStep(
+  temporaryPath: string,
+  destinationPath: string,
+  /** 入れ替える直前に毎回呼ぶ。偽なら入れ替えずに `StillSameRefused` を投げる */
+  stillSame?: () => Promise<boolean>
+): Promise<boolean> {
+  if (!canReplaceInOneStep(temporaryPath, destinationPath)) return false;
   let renameOnDisk: (from: string, to: string) => Promise<void>;
   try {
     ({ rename: renameOnDisk } = await import("node:fs/promises"));
@@ -136,6 +139,8 @@ async function replaceInOneStep(temporaryPath: string, destinationPath: string):
   const deadline = Date.now() + ONE_STEP_RETRY_MS;
   let pause = 2;
   for (;;) {
+    // 断られて待つ間（最長0.5秒）にも変わりうるので、試すたびに照らす
+    if (stillSame && !(await stillSame())) throw new StillSameRefused();
     try {
       await renameOnDisk(temporaryPath, destinationPath);
       return true;
@@ -147,6 +152,51 @@ async function replaceInOneStep(temporaryPath: string, destinationPath: string):
       pause = Math.min(pause * 2, 25);
     }
   }
+}
+
+/** 1手の入れ替えが使える場所か（手元のファイルで、試験が止めていない） */
+function canReplaceInOneStep(temporaryPath: string, destinationPath: string): boolean {
+  if (oneStepOverride === false) return false;
+  if (!canRunProcesses()) return false;
+  return !path.isUriString(temporaryPath) && !path.isUriString(destinationPath);
+}
+
+class StillSameRefused extends Error {}
+
+/**
+ * 既にあるファイルを、**直前に照らしてから1回の名前の変更で**入れ替える（本文の書き戻し。
+ * 設計書5.4）。入れ替えの間、保存先が「無い」瞬間が無い。
+ *
+ * VS Code の `rename` は使わない——開いているタブが名前の変更に付いていくため
+ * （`textFile.ts` の replaceBodyBytes）。ここで名前が変わるのは一時ファイルのほうで、
+ * VS Code から見ると元のファイルの中身が変わっただけになる。
+ *
+ * @returns `"replaced"`＝入れ替えた。`"refused"`＝照らしたら変わっていた（何も書いていない）。
+ *   `"unavailable"`＝この場所では使えない（保存先には触れていない。呼び手が今までの道へ進む）
+ */
+export async function replaceFileIfStillSame(
+  filePath: string,
+  bytes: Uint8Array,
+  stillSame: () => Promise<boolean>
+): Promise<"replaced" | "refused" | "unavailable"> {
+  const temporaryPath = `${filePath}.novelai-${hostTag()}-${randomUuid()}.tmp`;
+  if (!canReplaceInOneStep(temporaryPath, filePath)) return "unavailable";
+  const temporary = path.toUri(temporaryPath);
+  const stagedHash = hashBytes(bytes);
+  try {
+    await vscode.workspace.fs.writeFile(temporary, bytes);
+    // 書きかけの一時ファイル（容量不足など）を、原稿と入れ替えない
+    const staged = await readFileIfExists(temporary);
+    if (staged && hashBytes(staged) === stagedHash) {
+      writeObserver?.(filePath);
+      if (await replaceInOneStep(temporaryPath, filePath, stillSame)) return "replaced";
+    }
+  } catch (error) {
+    await deleteStagedFileBestEffort(temporary, stagedHash);
+    return error instanceof StillSameRefused ? "refused" : "unavailable";
+  }
+  await deleteStagedFileBestEffort(temporary, stagedHash);
+  return "unavailable";
 }
 
 /** 置き換えを断られたときに繰り返す長さ。読み手の1回の読みは数ミリ秒で終わる */
