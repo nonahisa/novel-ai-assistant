@@ -77,23 +77,59 @@ function rlEscape(ch) {
 }
 
 /**
+ * まとまり（runs：start・end。縦中横）の中へ来たカーソルを、外へ出す（モバイル版の snapOutOfRuns と同じ）。
+ * 立てた字の中は横組みなので、中に止まると矢印の向きが変わる。
+ * dir は動いた向き（前へなら負、うしろへなら正。0 は近い側、同じなら頭）。
+ * **字を書き換えたあとのカーソルには使わない**——書き換えの位置から動かすと、次に打つ字が別の所へ入る
+ */
+function rlSnapOutOfRuns(runs, at, dir) {
+  for (let k = 0; k < runs.length; k++) {
+    const run = runs[k];
+    if (at > run.start && at < run.end) {
+      if (dir < 0) return run.start;
+      if (dir > 0) return run.end;
+      return at - run.start <= run.end - at ? run.start : run.end;
+    }
+  }
+  return at;
+}
+
+/**
+ * このまとまりを1つの字として立ててよいか。
+ * - カーソルが中にあるときは立てない（2字の間の字を消したあとなど。立てるとカーソルを描く所が無い）
+ * - 線の付き方が途中で変わるときも立てない（確定した字の隣で変換中の字。どこまでが変換中か見えなくなる）
+ */
+function rlCanCombine(state, run) {
+  if (state.selection > run.start && state.selection < run.end) return false;
+  const cls = rlLineClassAt(state, run.start);
+  for (let i = run.start + 1; i < run.end; i++) if (rlLineClassAt(state, i) !== cls) return false;
+  return true;
+}
+
+/**
  * 1字ずつ span にした HTML。候補の窓の位置を日本語入力へ返すとき、字の場所が要る。
  * サロゲートペアは1つの span（data-i は頭の位置、data-n は単位の数）。
+ * runs は縦中横にする字の並び（前から順。縦書きのときだけ渡す）。**1つの字として** span.tcy で描き、
+ * data-n はその字数にする——押した所も隣の列へ渡る先も、箱を1つの字として数えるので、中には止まらない。
  * 組んで書く面のルビ・傍点の組みは持ち込まない（地の文の字のまま並べる。テスト中の制限）
  */
-function rlRenderHtml(state) {
+function rlRenderHtml(state, runs) {
   let html = '';
   let i = 0;
+  let r = 0;
   const text = state.text;
   while (i <= text.length) {
     if (i === state.selection) html += '<span class="rl-caret" aria-hidden="true">&#8203;</span>';
     if (i === text.length) break;
-    const n = rlNextLength(text, i);
+    while (r < runs.length && runs[r].end <= i) r++;
+    const run = r < runs.length && runs[r].start === i && rlCanCombine(state, runs[r]) ? runs[r] : null;
+    const n = run ? run.end - run.start : rlNextLength(text, i);
     const ch = text.slice(i, i + n);
     if (ch === '\\n') {
       html += '<span data-i="' + i + '" data-n="1">\\n</span>';
     } else {
-      const cls = rlLineClassAt(state, i);
+      const line = rlLineClassAt(state, i);
+      const cls = run ? (line ? line + ' tcy' : 'tcy') : line;
       html += '<span data-i="' + i + '" data-n="' + n + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + rlEscape(ch) + '</span>';
     }
     i += n;
@@ -225,6 +261,12 @@ function rlCaretAcross(chars, caret, textLength, vertical, step, goal) {
   const gap = function (col) { return middle < col.lo ? col.lo - middle : middle > col.hi ? middle - col.hi : 0; };
   let current = -1;
   for (let k = 0; k < columns.length; k++) if (current < 0 || gap(columns[k]) < gap(columns[current])) current = k;
+  /* 本文が改行で終わるとき、その先の空の列には字の箱が無い。カーソルがそこにいるのに
+     1つ手前の列にいると読むと、前の列へ戻るときに1列飛ばす */
+  if (current === columns.length - 1 && current >= 0 && gap(columns[current]) > 0.5) {
+    const past = vertical ? middle < columns[current].lo : middle > columns[current].hi;
+    if (past) current = columns.length;
+  }
   const next = current + step;
   if (current < 0 || next < 0) return { to: 0, goal: target };
   if (next >= columns.length) return { to: textLength, goal: target };
@@ -317,6 +359,11 @@ function rlShiftCaret(before, after, at) {
  * - defer(fn)：1周まわす（setTimeout 0）
  * - tellContext(start, end, text, selection)：ページが受け持った書き換えを EditContext へ伝える
  * - render()：描き直す
+ * - tcyRuns(text)：縦中横にする字の並び（縦書きのときだけ。規則は core/tateChuYoko.ts の1つ）
+ *
+ * **縦中横は描き方とカーソルの移動（moveCaret）だけの話**で、本文（text）・書き換えの位置・
+ * EditContext へ伝える位置は、いつも本文の字の位置のまま。打つ・消す・確定・入れ直しの
+ * あとのカーソルも動かさない
  */
 function rlCreateSession(initialText, hooks) {
   let state = { text: initialText, selection: initialText.length, composing: false, formats: [] };
@@ -428,7 +475,7 @@ function rlCreateSession(initialText, hooks) {
         const to = kind === 'back'
           ? at - (at > 0 ? rlPrevLength(text, at) : 0)
           : at + (at < text.length ? rlNextLength(text, at) : 0);
-        this.moveCaret(to);
+        this.moveCaret(to, kind === 'back' ? -1 : 1);
         return true;
       }
       return false;
@@ -438,8 +485,9 @@ function rlCreateSession(initialText, hooks) {
       if (!inserted) return;
       replace(state.selection, state.selection, inserted);
     },
-    moveCaret: function (to) {
-      const at = rlClamp(to, 0, state.text.length);
+    /** カーソルの移動。縦中横の中には止めない（dir は動いた向き。略すと近い側） */
+    moveCaret: function (to, dir) {
+      const at = rlSnapOutOfRuns(hooks.tcyRuns(state.text), rlClamp(to, 0, state.text.length), dir || 0);
       state = { text: state.text, selection: at, composing: state.composing, formats: state.formats };
       hooks.tellContext(at, at, '', at);
       hooks.render();

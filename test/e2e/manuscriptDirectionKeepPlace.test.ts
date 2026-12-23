@@ -78,7 +78,13 @@ async function rlineIndexOf(frame: Frame, needle: string): Promise<number> {
     const spans = Array.from(rline?.querySelectorAll("[data-i]") ?? []) as HTMLElement[];
     const joined = spans.map((span) => span.textContent ?? "").join("");
     const at = joined.indexOf(text);
-    return at < 0 ? -1 : Number(spans[at]?.dataset.i ?? -1);
+    if (at < 0) return -1;
+    // 縦中横（「12行目」の 12）は2字で1つの span なので、span の番号と字の位置は一致しない。位置で引く
+    const hit = spans.find((span) => {
+      const start = Number(span.dataset.i);
+      return at >= start && at < start + Number(span.dataset.n ?? "1");
+    });
+    return Number(hit?.dataset.i ?? -1);
   }, needle);
 }
 
@@ -90,7 +96,8 @@ async function rlineCaret(frame: Frame): Promise<number> {
     if (!caret) return -1;
     const next = caret.nextElementSibling as HTMLElement | null;
     if (next && next.dataset.i !== undefined) return Number(next.dataset.i);
-    return rline?.querySelectorAll("[data-i]").length ?? -1;
+    const spans = Array.from(rline?.querySelectorAll("[data-i]") ?? []) as HTMLElement[];
+    return spans.reduce((sum, span) => sum + (span.textContent ?? "").length, 0);
   });
 }
 
