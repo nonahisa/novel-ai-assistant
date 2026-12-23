@@ -1,4 +1,4 @@
-import { runGit, type GitCommandRunner } from "./git";
+import { runGit, runGitForPaths, WORKTREE_WRITE_TIMEOUT_MS, type GitCommandRunner } from "./git";
 
 /**
  * 過去の版から原稿を戻すための問い合わせ（設計書5.5.10）。
@@ -89,6 +89,12 @@ export function isEmptyPlan(plan: RestorePlan): boolean {
  * **「消える」ファイルがあることを、実行前に必ず作者へ見せる。**
  * 戻した版より後に書いた話は、戻すと無くなる。件数だけでも見えていれば、
  * 意図しない操作をその場で止められる。
+ *
+ * **その作品のファイルだけを、作品のフォルダーからの道で返す**（`--relative` と `-- .`）。付けないと、
+ * 書庫（1つの置き場に作品が複数）では全部の作品ぶんが置き場の根からの道で返り、窓の件数が違ううえ、
+ * `restoreToCommit` が消す所で止まる（2026-12-24 に再現）。改名は「消える」と「復活する」に分けて数える
+ *
+ * @throws 調べられなかったとき。空を返すと「今と同じ」と読まれる
  */
 export async function planRestore(
   cwd: string,
@@ -96,13 +102,11 @@ export async function planRestore(
   run: GitCommandRunner = runGit
 ): Promise<RestorePlan> {
   const result = await run(
-    ["diff", "--name-status", "-z", commit, "HEAD"],
+    ["diff", "--relative", "--no-renames", "--name-status", "-z", commit, "HEAD", "--", "."],
     cwd,
     LOCAL_TIMEOUT_MS
   );
-  if (result.code !== 0) {
-    return { changed: [], addedSince: [], removedSince: [] };
-  }
+  if (result.code !== 0) throw new Error(failureDetail(result.stderr, result.stdout));
   return parseNameStatus(result.stdout);
 }
 
@@ -148,6 +152,8 @@ export function parseNameStatus(stdout: string): RestorePlan {
 export interface RestoreResult {
   ok: boolean;
   detail?: string;
+  /** 本文は書き戻したが、あとで増えたファイルを消し切れていない */
+  partial?: true;
 }
 
 /**
@@ -163,36 +169,26 @@ export async function restoreToCommit(
   plan: RestorePlan,
   run: GitCommandRunner = runGit
 ): Promise<RestoreResult> {
-  const restored = await run(["checkout", commit, "--", "."], cwd, LOCAL_TIMEOUT_MS);
+  const restored = await run(["checkout", commit, "--", "."], cwd, WORKTREE_WRITE_TIMEOUT_MS);
   if (restored.code !== 0) {
     return { ok: false, detail: failureDetail(restored.stderr, restored.stdout) };
   }
 
   if (plan.addedSince.length > 0) {
-    // パスが多いとコマンドラインの上限に当たるので、小分けにする
-    for (const batch of chunk(plan.addedSince, 50)) {
-      const removed = await run(
-        ["rm", "--force", "--quiet", "--", ...batch],
-        cwd,
-        LOCAL_TIMEOUT_MS
-      );
-      if (removed.code !== 0) {
-        return {
-          ok: false,
-          detail: failureDetail(removed.stderr, removed.stdout),
-        };
-      }
+    // `:(literal)`：名前の [ ] や * を「似た名前ぜんぶ」と読ませない（別の話まで消える）。
+    // `--ignore-unmatch`：窓を見せたあとに作者が消していた話は、もう無いだけなので止めない
+    const removed = await runGitForPaths(
+      run,
+      ["rm", "--force", "--quiet", "--ignore-unmatch"],
+      plan.addedSince.map((file) => `:(literal)${file}`),
+      cwd,
+      WORKTREE_WRITE_TIMEOUT_MS
+    );
+    if (removed.code !== 0) {
+      return { ok: false, partial: true, detail: failureDetail(removed.stderr, removed.stdout) };
     }
   }
   return { ok: true };
-}
-
-function chunk<T>(values: T[], size: number): T[][] {
-  const batches: T[][] = [];
-  for (let index = 0; index < values.length; index += size) {
-    batches.push(values.slice(index, index + size));
-  }
-  return batches;
 }
 
 function failureDetail(stderr: string, stdout: string): string {

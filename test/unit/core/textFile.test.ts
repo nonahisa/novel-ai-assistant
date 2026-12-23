@@ -79,9 +79,11 @@ describe("本文形式を保持した保存", () => {
         if (!directories.has(directory)) {
           throw new FileSystemError("missing", "FileNotFound");
         }
+        // 控えの置き場への区切りは、流す機械の OS で変わる（Mac では `/`）。両方で切る
+        const cut = (filePath: string): number => Math.max(filePath.lastIndexOf("\\"), filePath.lastIndexOf("/"));
         return [...files.keys()]
-          .filter((filePath) => filePath.slice(0, filePath.lastIndexOf("\\")) === directory)
-          .map((filePath) => [filePath.slice(filePath.lastIndexOf("\\") + 1), 1]);
+          .filter((filePath) => filePath.slice(0, cut(filePath)) === directory)
+          .map((filePath) => [filePath.slice(cut(filePath) + 1), 1]);
       }),
       readFile: vi.fn(async (uri: { fsPath: string }) => {
         const bytes = files.get(fileKey(uri.fsPath));

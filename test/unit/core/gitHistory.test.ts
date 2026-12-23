@@ -116,8 +116,9 @@ describe("過去の版へ戻す", () => {
       "rm",
       "--force",
       "--quiet",
+      "--ignore-unmatch",
       "--",
-      "本文/012.txt",
+      ":(literal)本文/012.txt",
     ]);
   });
 

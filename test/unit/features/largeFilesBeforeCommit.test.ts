@@ -106,7 +106,7 @@ const run: GitCommandRunner = async (args) => {
       stderr: "",
     };
   }
-  if (joined.startsWith("diff --name-status")) {
+  if (args[0] === "diff" && args.includes("--name-status")) {
     return { code: 0, stdout: "M\u0000いじめられっ子/a.txt\u0000", stderr: "" };
   }
   // 差がある（記録するものがある）と答える

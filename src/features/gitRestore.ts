@@ -103,9 +103,23 @@ export async function restoreFromHistory(
   const picked = await pickCommit(work, commits);
   if (!picked) return;
 
-  const plan = await withProgress("戻すと何が変わるかを調べています…", () =>
-    planRestore(work.folderPath, picked.id, run)
-  );
+  let plan: RestorePlan;
+  try {
+    plan = await withProgress("戻すと何が変わるかを調べています…", () =>
+      planRestore(work.folderPath, picked.id, run)
+    );
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("復元で変わるものの調べ", {
+      作品: work.title,
+      版: picked.shortId,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    vscode.window.showErrorMessage(
+      "戻すと何が変わるかを調べられなかったので、復元をやめました。原稿には手を触れていません。少し待ってから、もう一度お試しください。"
+    );
+    return;
+  }
   if (isEmptyPlan(plan)) {
     vscode.window.showInformationMessage(
       "その版と今の内容は同じです。戻す必要はありません。"
@@ -196,7 +210,11 @@ export async function restoreFromHistory(
       詳細: restored.detail ?? "",
     });
     vscode.window.showErrorMessage(
-      `復元できませんでした: ${indexLockedText(restored.detail) ?? restored.detail ?? "理由は不明です"}`
+      restored.partial
+        ? "復元が途中で止まりました。本文はその版に戻りましたが、そのあとで書いた話が残っています。" +
+            "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ版を選ぶと、続きを済ませます。" +
+            (indexLockedText(restored.detail) ?? "")
+        : `復元できませんでした: ${indexLockedText(restored.detail) ?? restored.detail ?? "理由は不明です"}`
     );
     return;
   }

@@ -89,7 +89,7 @@ export const OPEN_SOURCE_CONTROL = "ソース管理を開く";
  */
 export const BODY_CHANGE_UNDO_HINT =
   keysForHost("［ソース管理を開く］で開く一覧で、戻す話を右クリックして「変更を破棄」を選ぶと元に戻せます。") +
-  "戻してから、もう一度押してください。";
+  "その話に書いた直しは消えるので、残したい直しは、先に提案にしてください。戻してから、もう一度押してください。";
 
 export async function finishReviewAndReturn(
   work: WorkEntry,

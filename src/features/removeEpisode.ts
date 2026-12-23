@@ -108,8 +108,16 @@ export async function removeEpisodeAndRenumber(
   }
 
   const plotDetail = plotPreview ? describeEpisodePlotShiftPreview(plotPreview) : "";
+  /*
+    詰めたあとは、次の話が消した話と同じ名前になる（題の無い名前のとき）。そのままごみ箱から戻すと、
+    OS が置き換えるかを訊き、置き換えると繰り上がった話のほうが消える
+  */
+  const takesName = plan.renames.some((rename) => rename.toFileName === episode.fileName);
   const detail =
     "ごみ箱に移動します。元に戻すことができます。\n" +
+    (takesName
+      ? `話数を詰めると、次の話が「${episode.fileName}」になります。ごみ箱から戻すときは、先に、その話の名前を変えてください（置き換えると、次の話が消えます）。\n`
+      : "") +
     describeRenumberTargets(work, plan) +
     (plotDetail ? `\n${plotDetail}` : "");
 

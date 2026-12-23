@@ -126,10 +126,15 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
     await sync();
 
     expect(screen.text()).toContain("読めないファイルかフォルダーがある");
-    expect(two.here.git("rev-parse", "HEAD")).toBe(before);
+    // Mac では、一覧を拒んでも git が中のファイルを書けるので、もう1台の直しを受け取る所までは進む。
+    // 見るのは、消した記録が無いこと・こちらの記録が増えていないこと・手元の直しが残っていること
+    expect(two.here.git("diff", "--name-only", "--diff-filter=D", before.trim(), "HEAD")).toBe("");
+    expect(two.here.git("rev-list", "--count", "@{u}..HEAD").trim()).toBe("0");
     expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");
     denied.restore();
     restoreAccess = undefined;
-    expect(two.here.read(EPISODE)).toBe(episode("二行目"));
+    expect(two.here.read(CHARACTER)).toBe(MINE);
+    expect(two.here.read(OTHER_EPISODE)).toBe("別の話。\n");
+    expect(two.here.read(EPISODE)).toBe(two.here.git("show", `HEAD:${two.inRepo(EPISODE)}`));
   });
 });
