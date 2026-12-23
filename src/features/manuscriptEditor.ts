@@ -41,7 +41,7 @@ import {
   type NoteCoverAiOutcome,
   type NoteCoverIncoming,
 } from "./noteCoverHost";
-import { noteCoverTitle } from "../core/noteCover";
+import { noteCoverSeries, noteCoverTitle } from "../core/noteCover";
 import { noteTitleSlotOf } from "../core/noteTitle";
 import { NOTE_CARD_FETCH_SETTING } from "./noteCardFetch";
 import { NoteCardHost } from "./noteCardHost";
@@ -6289,7 +6289,7 @@ async function answerNoteCover(
     memoMarkers: memoMarkersOf(ctx.document),
   });
   if (message.type === "noteCoverOpen") {
-    ctx.post({ type: "noteCoverInit", title });
+    ctx.post({ type: "noteCoverInit", title, series: noteCoverSeries(ctx.work?.title, title) });
     return;
   }
   if (isEditorMode()) {

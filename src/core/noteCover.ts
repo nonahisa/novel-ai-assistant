@@ -30,6 +30,71 @@ export type NoteCoverPattern = (typeof NOTE_COVER_PATTERNS)[number];
 export const NOTE_COVER_PLACEMENTS = ["center", "bottomLeft", "topLeft", "bottomRight"] as const;
 export type NoteCoverPlacement = (typeof NOTE_COVER_PLACEMENTS)[number];
 
+/**
+ * 扉絵の形（作者の頼み 2026-12-20）。`title` は題だけ（前からの形）、`series` は左の帯と連載名＋題。
+ * **置き場の鍵・`NoteCoverDesign` には足さない**：そこは AI に選ばせる一覧（P-56）で、足すと頼み方が変わる。
+ * 形と連載名は作者が窓で選ぶ
+ */
+export const NOTE_COVER_FORMS = [
+  { key: "title", label: "題だけ" },
+  { key: "series", label: "連載名と題" },
+] as const;
+
+/** 題字を組む枠（px）。`x` は揃える側の端（中央なら真ん中）、`anchor` は枠の中で行を寄せる側 */
+export interface NoteCoverBox {
+  x: number;
+  align: "left" | "center" | "right";
+  top: number;
+  bottom: number;
+  width: number;
+  anchor: "top" | "middle" | "bottom";
+}
+
+/**
+ * 字を置かない下の帯の高さ（全体の約2割）。
+ * X に貼ると、絵の左下に題の札が重なって、そこに置いた字が隠れる（作者の画面で確認 2026-12-20）
+ */
+export const NOTE_COVER_BOTTOM_CLEAR = Math.round(NOTE_COVER_SIZE.height * 0.2);
+
+const TEXT_BOTTOM = NOTE_COVER_SIZE.height - NOTE_COVER_BOTTOM_CLEAR;
+const MARGIN = 96;
+const CORNER_WIDTH = Math.round(NOTE_COVER_SIZE.width * 0.68) - MARGIN;
+/** 連載名と題の左右の余白。note のカードは絵の左右を切って見せるので、隅の置き場より広く空ける */
+const SERIES_MARGIN = 168;
+
+/** 置き場（と連載名の形）ごとの題字の枠。画面の台本はこれを JSON で埋めて使う */
+export const NOTE_COVER_BOXES: Readonly<Record<NoteCoverPlacement | "series", NoteCoverBox>> = {
+  center: {
+    x: NOTE_COVER_SIZE.width / 2,
+    align: "center",
+    top: NOTE_COVER_BOTTOM_CLEAR,
+    bottom: TEXT_BOTTOM,
+    width: NOTE_COVER_SIZE.width - MARGIN * 2,
+    anchor: "middle",
+  },
+  topLeft: { x: MARGIN, align: "left", top: MARGIN, bottom: TEXT_BOTTOM, width: CORNER_WIDTH, anchor: "top" },
+  bottomLeft: { x: MARGIN, align: "left", top: MARGIN, bottom: TEXT_BOTTOM, width: CORNER_WIDTH, anchor: "bottom" },
+  bottomRight: {
+    x: NOTE_COVER_SIZE.width - MARGIN,
+    align: "right",
+    top: MARGIN,
+    bottom: TEXT_BOTTOM,
+    width: CORNER_WIDTH,
+    anchor: "bottom",
+  },
+  series: {
+    x: SERIES_MARGIN,
+    align: "left",
+    top: 176,
+    bottom: TEXT_BOTTOM,
+    width: NOTE_COVER_SIZE.width - SERIES_MARGIN * 2,
+    anchor: "top",
+  },
+};
+
+/** 連載名の形の、左の帯の幅と、連載名の上端・字の大きさ（px） */
+export const NOTE_COVER_SERIES_STYLE = { band: 24, top: 88, size: 36 } as const;
+
 /** 扉絵の配色と図案と置き場（色は `#RRGGBB`） */
 export interface NoteCoverDesign {
   /** 背景の色 */
@@ -257,6 +322,52 @@ export function noteCoverTitle(input: { text: string; fileName: string; memoMark
     NOTE_COVER_TITLE_MAX
   );
 }
+
+/** 連載名の上限（字）。窓の欄も同じ上限で切る。1行に収まらない分は画面が「…」で切る */
+export const NOTE_COVER_SERIES_MAX = 60;
+
+/**
+ * 連載名の欄の初めの値。**作品の名前**を使う（note には作品の単位が無く、続き物の記事は1つの作品フォルダーに
+ * 入っている。作品設定の `series.name` は作品どうしをつなぐ名前で、記事の連載名ではない）。
+ * 記事の題と同じなら空（同じ字が2つ並ぶ）
+ */
+export function noteCoverSeries(workTitle: string | undefined, title: string): string {
+  const series = flattenText(workTitle ?? "", NOTE_COVER_SERIES_MAX);
+  return series === title ? "" : series;
+}
+
+/* ── 題の折り返し ───────────────────────────── */
+
+/*
+  画面の台本へは source を渡し、向こうで `new RegExp(…, "gu")` にする。台本へ正規表現を直に書くと、
+  後読みを知らないブラウザで台本ごと読めなくなるため（作れなければ、1字ずつの折り返しへ戻る）
+*/
+
+/** 行の頭に置かない字（句読点・閉じ括弧・長音）。前の行の末へぶら下げる */
+export const NOTE_COVER_NO_HEAD = "、。，．,.・：；？！?!ー」』）)】〉》〕…‥";
+
+/**
+ * 題を先に分ける所：読点・句点・！？…の後ろ／開きかぎの前／閉じかぎの後ろ。
+ * 閉じかぎの後ろは、次がひらがなのときは分けない（「…」と言われた、は続けて読む）
+ */
+export const NOTE_COVER_TITLE_BREAK =
+  "(?<=[、。！？…‥])(?![\\s、。，．,.・：；？！?!ー」』）)】〉》〕…‥])" +
+  "|(?<=[^\\s「『（(【〈《〔])(?=[「『（(【〈《〔])" +
+  "|(?<=[」』）)】〉》〕])(?=[^\\sぁ-ん、。，．,.・：；？！?!ー」』）)】〉》〕…‥])";
+
+/**
+ * 切らない所：漢字＋送り仮名1字＋漢字（食い違う・書き直す）。
+ * ブラウザの言葉の切れ目（auto-phrase）は「食い／違って」と切る（2026-12-20 作者の指摘。Edge 159 でも切れた）
+ */
+export const NOTE_COVER_TITLE_KEEP =
+  "(?<=\\p{Script=Han}[いきぎしじちみびりえけげせぜめべれ])(?=\\p{Script=Han})";
+
+/**
+ * 切らない所：閉じかぎとひらがなの間と、「…」と の後ろの「言われた」など（「…」と言われた、を1続きで見せる）。
+ * 長くて組めない題では、こちらだけあきらめる
+ */
+export const NOTE_COVER_TITLE_KEEP_QUOTE =
+  "(?<=[」』）)】〉》〕])(?=[ぁ-ん])|(?<=[」』）)】〉》〕]と)(?=[言思書聞呼答い])";
 
 /* ── 置き場 ─────────────────────────────────── */
 

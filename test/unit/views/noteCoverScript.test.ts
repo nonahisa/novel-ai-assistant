@@ -7,7 +7,13 @@ import {
   NOTE_COVER_SOURCE,
 } from "../../../src/views/noteCoverScript";
 import { NOTE_SURFACE_BAR_HTML, NOTE_SURFACE_CSS, NOTE_SURFACE_SOURCE } from "../../../src/views/noteSurfaceScript";
-import { NOTE_COVER_PRESETS, NOTE_COVER_SIZE } from "../../../src/core/noteCover";
+import {
+  NOTE_COVER_PRESETS,
+  NOTE_COVER_SIZE,
+  NOTE_COVER_TITLE_BREAK,
+  NOTE_COVER_TITLE_KEEP,
+  NOTE_COVER_TITLE_KEEP_QUOTE,
+} from "../../../src/core/noteCover";
 
 /**
  * 扉絵の窓（設計書6.122）の画面の部品。
@@ -61,6 +67,29 @@ describe("窓の作り", () => {
     expect(ask).toContain("mood:");
     expect(ask).toContain("fallbackIndex:");
     expect(ask).not.toMatch(/title|text/);
+  });
+
+  test("形の選び（既定は「題だけ」）と連載名の欄があり、連載名の欄は初めは隠れている", () => {
+    const options = [...NOTE_COVER_PANEL_HTML.matchAll(/<option value="(\w+)">([^<]+)</g)].map((m) => [m[1], m[2]]);
+    expect(options).toEqual([
+      ["title", "題だけ"],
+      ["series", "連載名と題"],
+    ]);
+    expect(NOTE_COVER_PANEL_HTML).toMatch(/<input id="noteCoverSeries"[^>]* hidden \/>/);
+  });
+
+  test("折り返しの決まりは core の1つを埋め、台本の中で壊れずに正規表現になる", () => {
+    const sources = [
+      ["noteCoverTitleBreak", NOTE_COVER_TITLE_BREAK],
+      ["noteCoverTitleKeep", NOTE_COVER_TITLE_KEEP],
+      ["noteCoverTitleKeepQuote", NOTE_COVER_TITLE_KEEP_QUOTE],
+    ];
+    const html = buildManuscriptEditorHtml("N", "C", undefined, { noteSurface: true });
+    for (const [name, source] of sources) {
+      const line = `var ${name} = ${JSON.stringify(source)};`;
+      expect(html).toContain(line);
+      expect(new Function(`${line} return new RegExp(${name}, "gu").source;`)()).toBe(new RegExp(source, "gu").source);
+    }
   });
 
   test("埋める先（テンプレートリテラル）を壊す字を含まない", () => {
