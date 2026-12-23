@@ -8,6 +8,7 @@ import {
 } from "../../../src/views/noteCoverScript";
 import { NOTE_SURFACE_BAR_HTML, NOTE_SURFACE_CSS, NOTE_SURFACE_SOURCE } from "../../../src/views/noteSurfaceScript";
 import {
+  NOTE_COVER_LOOSEN_GAIN,
   NOTE_COVER_PRESETS,
   NOTE_COVER_SIZE,
   NOTE_COVER_TITLE_BREAK,
@@ -90,6 +91,41 @@ describe("窓の作り", () => {
       expect(html).toContain(line);
       expect(new Function(`${line} return new RegExp(${name}, "gu").source;`)()).toBe(new RegExp(source, "gu").source);
     }
+  });
+
+  describe("題の組み方の選び方（noteCoverPickFit）", () => {
+    type Fit = { size: number; way: number } | null;
+    const source = /function noteCoverPickFit[\s\S]*?\n  \}\n/.exec(NOTE_COVER_SOURCE)?.[0] ?? "";
+    const pick = new Function(`${source} return noteCoverPickFit;`)() as (
+      ways: ((smallest: number) => Fit)[],
+      smallest: number,
+      gain: number
+    ) => Fit;
+    /** 組み方ごとの、枠に収まるいちばん大きい字（収まらなければ 0） */
+    const choose = (...sizes: number[]) =>
+      pick(
+        sizes.map((size, way) => (smallest: number) => (size >= smallest ? { size, way } : null)),
+        40,
+        NOTE_COVER_LOOSEN_GAIN
+      );
+
+    test.each([
+      ["隅の置き場（64 → 80）は、離してよい組み方へ移る", [64, 80, 80], { size: 80, way: 1 }],
+      ["連載名の形（76 → 88）は差が小さいので移らない", [76, 88, 88], { size: 76, way: 0 }],
+      ["中央（どれも 88）はきれいな組み方のまま", [88, 88, 88], { size: 88, way: 0 }],
+      ["3つ目だけがはっきり大きければ3つ目", [52, 56, 72], { size: 72, way: 2 }],
+      ["2つ目へ移ったあとは、2つ目と比べる", [48, 64, 72], { size: 64, way: 1 }],
+      ["きれいな組み方で収まらなければ、収まる組み方", [0, 0, 44], { size: 44, way: 2 }],
+      ["どれでも収まらなければ無し", [0, 0, 0], null],
+    ])("%s", (_label, sizes, want) => {
+      expect(choose(...sizes)).toEqual(want);
+    });
+  });
+
+  test("保存のときに形と連載名を送る", () => {
+    const save = /type: "noteCoverSave",([\s\S]*?)\}\);/.exec(NOTE_COVER_SOURCE)?.[1] ?? "";
+    expect(save).toContain("form:");
+    expect(save).toContain("series:");
   });
 
   test("埋める先（テンプレートリテラル）を壊す字を含まない", () => {

@@ -7,11 +7,16 @@ import {
   NOTE_COVER_DIR,
   NOTE_COVER_MAX_BYTES,
   NOTE_COVER_SIZE,
+  noteCoverChoiceKey,
+  noteCoverChoiceOf,
+  noteCoverChoiceToKeep,
   noteCoverFileName,
   noteCoverPath,
   noteCoverSkipNotice,
+  noteCoverStart,
   pngSize,
   sniffNoteCoverMime,
+  type NoteCoverChoice,
   type NoteCoverDesign,
 } from "../core/noteCover";
 import {
@@ -40,7 +45,7 @@ import { readWorkConfig, workPaths } from "../core/workRegistry";
 export type NoteCoverIncoming =
   | { type: "noteCoverOpen" }
   | { type: "noteCoverAsk"; mood?: unknown; seq?: unknown }
-  | { type: "noteCoverSave"; dataUrl?: unknown };
+  | { type: "noteCoverSave"; dataUrl?: unknown; form?: unknown; series?: unknown };
 
 const NOTE_COVER_TYPES = new Set(["noteCoverOpen", "noteCoverAsk", "noteCoverSave"]);
 
@@ -69,6 +74,52 @@ export type NoteCoverSaveResult =
   | { kind: "saved"; filePath: string; relative: string }
   | { kind: "cancelled" }
   | { kind: "failed"; message: string };
+
+/** 形と連載名の覚えを置く所（端末の `globalState` を `verifiedState` で包んだもの。設計書5.7.8） */
+export interface NoteCoverMemento {
+  get(key: string): unknown;
+  update(key: string, value: unknown): PromiseLike<void>;
+}
+
+/** 窓を開いたときの形と連載名（作品が無い原稿・覚えが無い・値が壊れているときは初めの値） */
+export function noteCoverStartOf(
+  store: NoteCoverMemento | undefined,
+  work: WorkEntry | undefined,
+  title: string
+): Required<NoteCoverChoice> {
+  const remembered = work && noteCoverChoiceOf(store?.get(noteCoverChoiceKey(work.id)));
+  return noteCoverStart(remembered, work?.title, title);
+}
+
+/**
+ * 保存できた扉絵の形と連載名を、作品ごとに覚える。**保存が済んだときだけ**（やめた・失敗したときは覚えない）。
+ * 覚えられなくても扉絵は保存できているので、失敗にせずログへ残す。返すのは覚えたかどうか
+ */
+export async function rememberNoteCoverChoice(input: {
+  result: NoteCoverSaveResult;
+  store: NoteCoverMemento | undefined;
+  work: WorkEntry;
+  title: string;
+  form: unknown;
+  series: unknown;
+  log: (text: string) => void;
+}): Promise<boolean> {
+  if (!input.store || input.result.kind !== "saved") return false;
+  const saved = noteCoverChoiceOf({ form: input.form, series: input.series });
+  if (!saved) {
+    input.log("扉絵：画面から届いた形か連載名が合わないので、覚えませんでした");
+    return false;
+  }
+  const remembered = noteCoverChoiceOf(input.store.get(noteCoverChoiceKey(input.work.id)));
+  const next = noteCoverChoiceToKeep(saved, remembered, input.work.title, input.title);
+  try {
+    await input.store.update(noteCoverChoiceKey(input.work.id), next);
+    return true;
+  } catch (error) {
+    input.log(`扉絵：形と連載名を覚えられませんでした：${error instanceof Error ? error.message : String(error)}`);
+    return false;
+  }
+}
 
 /** 作品の設定フォルダー（作品設定でフォルダー名を変えていればそれに従う） */
 async function settingsDirOf(work: WorkEntry): Promise<string> {

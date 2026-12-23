@@ -6,14 +6,18 @@
  *   読点もかぎも無い題は auto-phrase だけが頼りなので、効かなくなるとここで落ちる
  * - ［扉絵の形］を「連載名と題」にすると連載名の欄が出て、初めの値で連載名が描かれる。空にすると描かれない
  * - どの既定の配色でも、下の2割に字を描かない
+ * - ［保存］すると形と連載名を作品ごとに覚え、原稿エディターを開き直しても、同じ作品の別の記事でも残る
+ *   （空にした連載名も空のまま。保存せずに形を替えただけでは覚えない）
  *
  * 描いた字は canvas の `fillText` を聞いて読む（絵からは字を読めない）。AI は呼ばない。
  */
-import type { Frame } from "playwright-core";
+import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { openEpisode } from "./support/manuscriptFrame";
-import { withVsCode, type LaunchOptions } from "./support/vscodeApp";
+import { CLOSE_ACTIVE_EDITOR_PRESS } from "./support/keys";
+import { manuscriptFrames, openEpisode } from "./support/manuscriptFrame";
+import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
+import { pressWorkbenchKey } from "./support/workbenchDom";
 
 const NOTE_LAUNCH: LaunchOptions = {
   settings: { "workbench.editorAssociations": { "*.md": "novelai.manuscriptEditorNote" } },
@@ -108,3 +112,82 @@ test("扉絵の形を「連載名と題」にすると連載名が題の上に�
     NOTE_LAUNCH
   );
 }, 180_000);
+
+/** 前の原稿エディターを閉じる（面は裏へ回っても残るので、閉じないと「開き直し」にならない） */
+async function closeManuscript(page: Page): Promise<void> {
+  await pressWorkbenchKey(page, CLOSE_ACTIVE_EDITOR_PRESS);
+  await waitUntil(async () => (await manuscriptFrames(page)).length === 0, "原稿エディターが閉じる", 15_000);
+}
+
+/** 扉絵の窓を開き、連載名の欄と形が want になるのを待つ */
+async function openCover(frame: Frame, want: { form: string; series: string }, label: string): Promise<void> {
+  await frame.locator("#noteCoverOpen").click();
+  let last = {};
+  await waitUntil(
+    async () => {
+      last = {
+        form: await frame.locator("#noteCoverForm").inputValue(),
+        series: await frame.locator("#noteCoverSeries").inputValue(),
+      };
+      return JSON.stringify(last) === JSON.stringify(want);
+    },
+    label,
+    10_000
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}（窓の値：${JSON.stringify(last)}）`);
+  });
+}
+
+async function saveCover(frame: Frame): Promise<void> {
+  await frame.locator("#noteCoverSave").click();
+  await waitUntil(
+    async () => ((await frame.locator("#noteCoverStatus").textContent()) ?? "").includes("に保存しました"),
+    "扉絵が保存される",
+    15_000
+  );
+}
+
+test("扉絵を保存すると、形と連載名を作品ごとに覚える（開き直しても、同じ作品の別の記事でも残る。空は空のまま）", async () => {
+  await withVsCode(
+    "扉絵の形と連載名の覚え",
+    [
+      { name: "001_一つ目.md", text: "# 雨の日\n\n灯りの残る店もある。\n" },
+      { name: "002_二つ目.md", text: "# 晴れの日\n\n洗濯物がよく乾く。\n" },
+    ],
+    async ({ page }) => {
+      const first = { name: "001_一つ目.md", body: "灯りの残る店" };
+      const second = { name: "002_二つ目.md", body: "洗濯物がよく乾く" };
+      const initial = { form: "title", series: E2E_WORK_TITLE };
+
+      // 形を替えて見ただけでは覚えない
+      let frame = await openEpisode(page, first.name, first.body);
+      await openCover(frame, initial, "覚えの無い作品は、題だけと作品の名前で始まる");
+      await frame.locator("#noteCoverForm").selectOption("series");
+      await closeManuscript(page);
+
+      frame = await openEpisode(page, first.name, first.body);
+      await openCover(frame, initial, "保存していない形は残らない");
+      await frame.locator("#noteCoverForm").selectOption("series");
+      await frame.locator("#noteCoverSeries").fill("作業場だより");
+      await saveCover(frame);
+      await closeManuscript(page);
+
+      frame = await openEpisode(page, first.name, first.body);
+      const kept = { form: "series", series: "作業場だより" };
+      await openCover(frame, kept, "開き直しても、保存した形と連載名で始まる");
+      expect(await frame.locator("#noteCoverSeries").isVisible(), "連載名の欄").toBe(true);
+      await closeManuscript(page);
+
+      // 同じ作品の別の記事でも始まりの値になる。空にして保存すると、空を覚える
+      frame = await openEpisode(page, second.name, second.body);
+      await openCover(frame, kept, "同じ作品の別の記事でも、その形と連載名で始まる");
+      await frame.locator("#noteCoverSeries").fill("");
+      await saveCover(frame);
+      await closeManuscript(page);
+
+      frame = await openEpisode(page, second.name, second.body);
+      await openCover(frame, { form: "series", series: "" }, "空にした連載名は空のまま");
+    },
+    NOTE_LAUNCH
+  );
+}, 240_000);

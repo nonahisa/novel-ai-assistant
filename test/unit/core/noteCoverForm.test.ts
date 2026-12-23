@@ -9,7 +9,10 @@ import {
   NOTE_COVER_TITLE_BREAK,
   NOTE_COVER_TITLE_KEEP,
   NOTE_COVER_TITLE_KEEP_QUOTE,
+  noteCoverChoiceOf,
+  noteCoverChoiceToKeep,
   noteCoverSeries,
+  noteCoverStart,
 } from "../../../src/core/noteCover";
 
 /**
@@ -84,6 +87,42 @@ describe("題字の枠", () => {
   test("形は AI に選ばせる置き場の一覧（P-56）に混ぜない。既定は前からの形", () => {
     expect([...NOTE_COVER_PLACEMENTS]).toEqual(["center", "bottomLeft", "topLeft", "bottomRight"]);
     expect(NOTE_COVER_FORMS.map((form) => form.key)).toEqual(["title", "series"]);
+  });
+});
+
+describe("形と連載名の覚え", () => {
+  test("形の合う値だけを受ける。知らない形・長すぎる連載名・違う型は捨てる", () => {
+    expect(noteCoverChoiceOf({ form: "series", series: "作業場だより" })).toEqual({ form: "series", series: "作業場だより" });
+    expect(noteCoverChoiceOf({ form: "series", series: "" })).toEqual({ form: "series", series: "" });
+    expect(noteCoverChoiceOf({ form: "title" })).toEqual({ form: "title" });
+    const longest = "あ".repeat(NOTE_COVER_SERIES_MAX);
+    expect(noteCoverChoiceOf({ form: "series", series: longest })?.series).toBe(longest);
+    for (const bad of [
+      undefined,
+      null,
+      "series",
+      [],
+      {},
+      { form: "band", series: "x" },
+      { form: "series", series: 3 },
+      { form: "series", series: longest + "あ" },
+    ]) {
+      expect(noteCoverChoiceOf(bad), JSON.stringify(bad)).toBeUndefined();
+    }
+  });
+
+  test("覚えがあればそれで始め、空も空のまま。無ければ題だけと作品の名前", () => {
+    expect(noteCoverStart(undefined, "作品", "雨の日")).toEqual({ form: "title", series: "作品" });
+    expect(noteCoverStart({ form: "series", series: "" }, "作品", "雨の日")).toEqual({ form: "series", series: "" });
+    expect(noteCoverStart({ form: "series" }, "作品", "雨の日")).toEqual({ form: "series", series: "作品" });
+  });
+
+  test("空を覚えるのは作者が空にしたときだけ（題が作品の名前と同じで初めから空の欄は覚えない）", () => {
+    const blank = { form: "series", series: "" } as const;
+    expect(noteCoverChoiceToKeep(blank, undefined, "作品", "雨の日")).toEqual(blank);
+    expect(noteCoverChoiceToKeep(blank, undefined, "作品", "作品")).toEqual({ form: "series" });
+    expect(noteCoverChoiceToKeep(blank, { form: "series", series: "だより" }, "作品", "作品")).toEqual(blank);
+    expect(noteCoverChoiceToKeep(blank, blank, "作品", "作品")).toEqual(blank);
   });
 });
 

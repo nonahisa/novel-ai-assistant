@@ -24,6 +24,7 @@
 import {
   NOTE_COVER_BOXES,
   NOTE_COVER_FORMS,
+  NOTE_COVER_LOOSEN_GAIN,
   NOTE_COVER_MOOD_MAX,
   NOTE_COVER_NO_HEAD,
   NOTE_COVER_PATTERN_ALPHA,
@@ -112,8 +113,11 @@ const COVER_BODY = String.raw`
   const noteCoverCloseButton = document.getElementById("noteCoverClose");
   const noteCoverFormSelect = document.getElementById("noteCoverForm");
   const noteCoverSeriesInput = document.getElementById("noteCoverSeries");
-  /** 作者が連載名の欄を直したか（直したあとは、窓を開き直しても初めの値で上書きしない） */
+  /** 作者が形・連載名を直したか（保存して覚えるまでは、窓を開き直しても届いた値で上書きしない） */
+  var noteCoverFormTouched = false;
   var noteCoverSeriesTouched = false;
+  /** 保存に出した絵の形と連載名（待つあいだに直した分を、覚えた扱いにしないために比べる） */
+  var noteCoverSent = { form: "", series: "" };
   /** 題字（拡張機能が原稿から決めて送る） */
   var noteCoverTitle = "";
   /** いま出している既定の配色の番号（［別の配色］で進める） */
@@ -218,7 +222,8 @@ const COVER_BODY = String.raw`
 
   /**
    * 題を、同じ字・同じ幅の見えない要素に組ませて、行の変わり目を読む。
-   * way 0：読点・かぎで先に分け、「…」と言われた も離さない／way 1：長い題のために、その2つをやめて詰める。
+   * way 0：読点・かぎで先に分け、「…」と言われた も離さない／way 1：先に分けるが、「…」と言われた は離してよい／
+   * way 2：どちらもやめて詰める。どれも言葉の途中では切らない。
    * 言葉が1つでも幅に収まらない大きさ（はみ出し）と、読み取れないときは null
    */
   function noteCoverPhraseLines(ctx, rules, text, size, maxWidth, way) {
@@ -235,7 +240,7 @@ const COVER_BODY = String.raw`
       "text-spacing-trim: space-all; text-autospace: no-autospace;";
     probe.style.width = maxWidth + "px";
     probe.style.font = "bold " + size + "px/1.35 " + noteCoverFont;
-    const parts = way === 0 ? text.split(rules.breakAt) : [text];
+    const parts = way < 2 ? text.split(rules.breakAt) : [text];
     for (const part of parts) {
       const box = document.createElement("span");
       // かたまりは、1つで幅に収まらないときだけ中で折り返す。言葉が収まらなければ箱がはみ出すので分かる
@@ -294,31 +299,42 @@ const COVER_BODY = String.raw`
   }
 
   /**
-   * 題字の大きさと行を決める。大きい字から順に試し、3行以内で枠に収まる最初の大きさにする。
-   * 言葉の切れ目で組める大きさ → 1字ずつの折り返しで収まる大きさ、の順。
+   * 組み方（きれいな順）から1つ選ぶ。次の組み方へ移るのは、いま選んでいるものより字が gain 以上大きいときだけ。
+   * ways の1つは「この大きさ以上で収まる、いちばん大きい組み」を返す関数（無ければ null）
+   */
+  function noteCoverPickFit(ways, smallest, gain) {
+    let best = null;
+    for (const fitFrom of ways) {
+      best = fitFrom(best ? best.size + gain : smallest) || best;
+    }
+    return best;
+  }
+
+  /**
+   * 題字の大きさと行を決める。組み方ごとに、3行以内で枠に収まるいちばん大きい字を出し、noteCoverPickFit で選ぶ。
+   * 言葉の切れ目では組めないときだけ1字ずつの折り返しにし、
    * いちばん小さい字でも収まらなければ、3行目の末を「…」で切る
    */
   function noteCoverLayout(ctx, text, maxWidth, maxHeight) {
     const rules = noteCoverMakePhraseRules();
-    const wraps = [(size) => noteCoverWrap(ctx, text, maxWidth)];
-    if (rules) {
-      wraps.unshift(
-        (size) => noteCoverPhraseLines(ctx, rules, text, size, maxWidth, 0),
-        (size) => noteCoverPhraseLines(ctx, rules, text, size, maxWidth, 1)
-      );
-    }
-    for (const wrap of wraps) {
-      for (let size = 88; size >= 40; size -= 4) {
+    const fitBy = (wrap) => (smallest) => {
+      for (let size = 88; size >= smallest; size -= 4) {
         ctx.font = "bold " + size + "px " + noteCoverFont;
         const lines = wrap(size);
         if (lines && lines.length <= 3 && lines.length * size * 1.35 <= maxHeight) {
           return { size: size, lines: lines };
         }
       }
-    }
+      return null;
+    };
+    const phrase = (way) => fitBy((size) => noteCoverPhraseLines(ctx, rules, text, size, maxWidth, way));
+    const fit =
+      (rules && noteCoverPickFit([phrase(0), phrase(1), phrase(2)], 40, noteCoverLoosenGain)) ||
+      fitBy(() => noteCoverWrap(ctx, text, maxWidth))(40);
+    if (fit) return fit;
     ctx.font = "bold 40px " + noteCoverFont;
     const lines =
-      (rules && noteCoverPhraseLines(ctx, rules, text, 40, maxWidth, 1)) || noteCoverWrap(ctx, text, maxWidth);
+      (rules && noteCoverPhraseLines(ctx, rules, text, 40, maxWidth, 2)) || noteCoverWrap(ctx, text, maxWidth);
     return { size: 40, lines: noteCoverCut(ctx, lines, maxWidth) };
   }
 
@@ -399,6 +415,7 @@ const COVER_BODY = String.raw`
   });
 
   noteCoverFormSelect.addEventListener("change", function () {
+    noteCoverFormTouched = true;
     noteCoverSeriesInput.hidden = noteCoverFormSelect.value !== "series";
     noteCoverDraw();
   });
@@ -438,7 +455,13 @@ const COVER_BODY = String.raw`
     }
     noteCoverSetBusy("save");
     noteCoverSay("保存しています");
-    vscode.postMessage({ type: "noteCoverSave", dataUrl: dataUrl });
+    noteCoverSent = { form: noteCoverFormSelect.value, series: noteCoverSeriesInput.value };
+    vscode.postMessage({
+      type: "noteCoverSave",
+      dataUrl: dataUrl,
+      form: noteCoverSent.form,
+      series: noteCoverSent.series,
+    });
   });
 
   window.addEventListener("message", function (event) {
@@ -452,6 +475,10 @@ const COVER_BODY = String.raw`
     }
     if (message.type === "noteCoverInit") {
       if (typeof message.title === "string") noteCoverTitle = message.title;
+      if (!noteCoverFormTouched && typeof message.form === "string") {
+        noteCoverFormSelect.value = message.form;
+        noteCoverSeriesInput.hidden = message.form !== "series";
+      }
       if (!noteCoverSeriesTouched && typeof message.series === "string") noteCoverSeriesInput.value = message.series;
       noteCoverDraw();
       return;
@@ -481,6 +508,11 @@ const COVER_BODY = String.raw`
     }
     if (message.type === "noteCoverSaved") {
       noteCoverSetBusy("");
+      if (message.remembered === true) {
+        // 作品の覚えになったので、次に窓を開いたときは覚えの値で始めてよい
+        if (noteCoverFormSelect.value === noteCoverSent.form) noteCoverFormTouched = false;
+        if (noteCoverSeriesInput.value === noteCoverSent.series) noteCoverSeriesTouched = false;
+      }
       if (message.kind === "saved" && typeof message.relative === "string") {
         noteCoverSay(message.relative + " に保存しました");
       } else if (message.kind === "failed" && typeof message.message === "string") {
@@ -505,5 +537,6 @@ export const NOTE_COVER_SOURCE =
   `  var noteCoverTitleBreak = ${JSON.stringify(NOTE_COVER_TITLE_BREAK)};\n` +
   `  var noteCoverTitleKeep = ${JSON.stringify(NOTE_COVER_TITLE_KEEP)};\n` +
   `  var noteCoverTitleKeepQuote = ${JSON.stringify(NOTE_COVER_TITLE_KEEP_QUOTE)};\n` +
+  `  var noteCoverLoosenGain = ${NOTE_COVER_LOOSEN_GAIN};\n` +
   `  var noteCoverFont = ${JSON.stringify(NOTE_COVER_FONT)};\n` +
   COVER_BODY;

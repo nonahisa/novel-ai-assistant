@@ -19,9 +19,14 @@ vi.mock("../../../src/core/workRegistry", async (original) => ({
   readWorkConfig: async () => undefined,
 }));
 
-const { saveNoteCover, noteCoverForEnvelope, isNoteCoverMessage, noteCoverViewUri } = await import(
-  "../../../src/features/noteCoverHost"
-);
+const {
+  saveNoteCover,
+  noteCoverForEnvelope,
+  isNoteCoverMessage,
+  noteCoverViewUri,
+  noteCoverStartOf,
+  rememberNoteCoverChoice,
+} = await import("../../../src/features/noteCoverHost");
 
 const work: WorkEntry = { id: "w", title: "作品", folderPath: absPath("作品"), registeredAt: "" };
 const episodePath = absPath("作品", "本文", "001_雨の日.md");
@@ -46,6 +51,61 @@ beforeEach(() => {
   disk = new Map();
   logs.length = 0;
   workspace.fs = memoryFs(disk);
+});
+
+describe("形と連載名を作品ごとに覚える", () => {
+  const storeOf = (values = new Map<string, unknown>()) => ({
+    values,
+    get: (key: string) => values.get(key),
+    update: async (key: string, value: unknown) => void values.set(key, value),
+  });
+  const log = (text: string) => logs.push(text);
+  const result = { kind: "saved", filePath: "", relative: "" } as const;
+  const other: WorkEntry = { ...work, id: "w2", title: "別の作品" };
+
+  test("覚えた作品だけが覚えの値で始まり、ほかの作品と作品の外の原稿は初めの値", async () => {
+    const store = storeOf();
+    const saved = { result, store, work, title: "雨の日", form: "series", series: "作業場だより", log };
+    expect(await rememberNoteCoverChoice(saved)).toBe(true);
+    expect(noteCoverStartOf(store, work, "次の記事")).toEqual({ form: "series", series: "作業場だより" });
+    expect(noteCoverStartOf(store, other, "次の記事")).toEqual({ form: "title", series: "別の作品" });
+    expect(noteCoverStartOf(store, undefined, "次の記事")).toEqual({ form: "title", series: "" });
+  });
+
+  test("空にして保存したら、次も空で始まる", async () => {
+    const store = storeOf();
+    await rememberNoteCoverChoice({ result, store, work, title: "雨の日", form: "series", series: "", log });
+    expect(noteCoverStartOf(store, work, "次の記事")).toEqual({ form: "series", series: "" });
+  });
+
+  test("壊れた覚えは初めの値で始め、画面から届いた合わない値は書かずに前の覚えを残す", async () => {
+    const store = storeOf();
+    await rememberNoteCoverChoice({ result, store, work, title: "雨の日", form: "series", series: "だより", log });
+    const before = new Map(store.values);
+    for (const [form, series] of [["band", "x"], ["series", "あ".repeat(61)], [undefined, undefined]]) {
+      expect(await rememberNoteCoverChoice({ result, store, work, title: "雨の日", form, series, log })).toBe(false);
+    }
+    expect(store.values).toEqual(before);
+    for (const key of store.values.keys()) store.values.set(key, { form: "series", series: 5 });
+    expect(noteCoverStartOf(store, work, "雨の日")).toEqual({ form: "title", series: "作品" });
+  });
+
+  test("保存をやめた・失敗したときは覚えない", async () => {
+    const store = storeOf();
+    const base = { store, work, title: "雨の日", form: "series", series: "だより", log };
+    expect(await rememberNoteCoverChoice({ ...base, result: { kind: "cancelled" } })).toBe(false);
+    expect(await rememberNoteCoverChoice({ ...base, result: { kind: "failed", message: "" } })).toBe(false);
+    expect(store.values.size).toBe(0);
+  });
+
+  test("覚える口が無い・書けないときも投げない", async () => {
+    const base = { result, work, title: "雨の日", form: "series", series: "だより", log };
+    expect(await rememberNoteCoverChoice({ ...base, store: undefined })).toBe(false);
+    expect(noteCoverStartOf(undefined, work, "雨の日")).toEqual({ form: "title", series: "作品" });
+    const broken = { get: () => undefined, update: async () => Promise.reject(new Error("書けない")) };
+    expect(await rememberNoteCoverChoice({ ...base, store: broken })).toBe(false);
+    expect(logs.join()).toContain("書けない");
+  });
 });
 
 describe("扉絵を保存する", () => {

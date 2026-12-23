@@ -336,7 +336,70 @@ export function noteCoverSeries(workTitle: string | undefined, title: string): s
   return series === title ? "" : series;
 }
 
+/* ── 形と連載名の覚え（作品ごと。作者の答え 2026-12-23） ───── */
+
+export type NoteCoverForm = (typeof NOTE_COVER_FORMS)[number]["key"];
+
+/** 作品ごとに覚える、扉絵の形と連載名。`series` の空文字は「作者が空にした」、欄が無いのは「初めの値のまま」 */
+export interface NoteCoverChoice {
+  form: NoteCoverForm;
+  series?: string;
+}
+
+/** 覚えの鍵（この端末の globalState。設計書5.7.8） */
+export function noteCoverChoiceKey(workId: string): string {
+  return `novelai.noteCover.choice.${workId}`;
+}
+
+/**
+ * 画面・保管庫から来た値を確かめる。知らない形・長すぎる連載名・違う型は undefined（初めの値で始める）。
+ * 長い字を切って使わないのは、作者が打った覚えの無い字を絵に出さないため
+ */
+export function noteCoverChoiceOf(raw: unknown): NoteCoverChoice | undefined {
+  if (raw === null || typeof raw !== "object") return undefined;
+  const { form, series } = raw as { form?: unknown; series?: unknown };
+  const known = NOTE_COVER_FORMS.find((item) => item.key === form);
+  if (!known) return undefined;
+  if (series === undefined) return { form: known.key };
+  if (typeof series !== "string" || Array.from(series).length > NOTE_COVER_SERIES_MAX) return undefined;
+  return { form: known.key, series: flattenText(series, NOTE_COVER_SERIES_MAX) };
+}
+
+/** 窓を開いたときの形と連載名。覚えがあればそれ、無ければ「題だけ」と `noteCoverSeries` */
+export function noteCoverStart(
+  remembered: NoteCoverChoice | undefined,
+  workTitle: string | undefined,
+  title: string
+): Required<NoteCoverChoice> {
+  return {
+    form: remembered?.form ?? NOTE_COVER_FORMS[0].key,
+    series: remembered?.series ?? noteCoverSeries(workTitle, title),
+  };
+}
+
+/**
+ * 保存した扉絵の形と連載名から、覚える値を作る。
+ * 記事の題が作品の名前と同じで初めから空だった欄は、作者が空にしたのではないので連載名を覚えない
+ * （覚えると、その作品の次の記事でも作品の名前が出なくなる）
+ */
+export function noteCoverChoiceToKeep(
+  saved: NoteCoverChoice,
+  remembered: NoteCoverChoice | undefined,
+  workTitle: string,
+  title: string
+): NoteCoverChoice {
+  const emptyFromStart = remembered?.series === undefined && noteCoverSeries(workTitle, title) === "";
+  return saved.series === "" && emptyFromStart ? { form: saved.form } : saved;
+}
+
 /* ── 題の折り返し ───────────────────────────── */
+
+/**
+ * 題の組み方をゆるめる（先に分ける所・「…」と言われた をあきらめる）のに要る、字の大きさの差（px）。
+ * 絵を並べて決めた（2026-12-23）：「…」と言われた の題は、連載名の形では 76px の2行が 88px の3行より読みやすく
+ * （差 12px）、隅の置き場では 64px の2行は小さすぎて 80px の3行がよい（差 16px）
+ */
+export const NOTE_COVER_LOOSEN_GAIN = 16;
 
 /*
   画面の台本へは source を渡し、向こうで `new RegExp(…, "gu")` にする。台本へ正規表現を直に書くと、
