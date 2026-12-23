@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { findContradictionCandidates } from "../../../src/core/contradictionMatch";
+import { findContradictionCandidates, isNotKnowing } from "../../../src/core/contradictionMatch";
 import { buildKnownCharacterTable } from "../../../src/core/factContradiction";
 import {
   buildFactContradictionIssue,
@@ -229,5 +229,46 @@ describe("言い方の違う topic（2026-12-23 の記録①の本物の語）",
   it("同じことを何度口にしていても、1つの獲得につき1件だけ", () => {
     const again: RawFact = { ...loose, line: 4 };
     expect(run({ 1: [loose, again], 2: [LEARNED] }).candidates).toHaveLength(1);
+  });
+});
+
+describe("「知らなかった」を獲得の記録に数えない", () => {
+  it("知る前の「聞かされていなかった」のあとに口にしていれば候補にする", () => {
+    // 記録①の chishiki-10：台詞と同じ行の「聞かされていなかった」が獲得になっていた
+    const notTold: RawFact = {
+      ...LEARNED,
+      line: 1,
+      predicate: "王の死",
+      value: "誰からも、何も聞かされていなかった",
+    };
+    expect(run({ 1: [notTold, SPOKEN], 2: [LEARNED] }).candidates).toHaveLength(1);
+  });
+
+  it.each([
+    "誰も番号を知らなかった",
+    "誰からも、何も聞かされていなかった",
+    "王の死を知らない",
+    "何も知らされていない",
+    "知らずにいた",
+    "まだ気づいていない",
+    "聞いたことがない",
+  ])("打ち消しと読む：%s", (value) => {
+    expect(isNotKnowing({ predicate: "知識", value })).toBe(true);
+  });
+
+  it.each([
+    // 記録①の本物の値
+    "王の死",
+    "船が沈んだこと",
+    "この宿を売ることにした",
+    // 知っている側（chishiki-10 のテッサイ）
+    "宿を売ることを誰にも話していない",
+    "その日まで、船が沈んだことを知らなかった",
+    "知らなかったが、いま知った",
+    "知らない者はいない",
+    "知らないはずがない",
+    "知らないふりをした",
+  ])("打ち消しと読まない：%s", (value) => {
+    expect(isNotKnowing({ predicate: "知識", value })).toBe(false);
   });
 });

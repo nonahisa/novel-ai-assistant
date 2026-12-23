@@ -137,6 +137,7 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       "joutai-10",
       "chishiki-01",
       "chishiki-08",
+      "chishiki-10",
     ]);
   });
 
@@ -180,7 +181,7 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
   });
 
   it("topic を寄せて出た候補は、確かめられなければ出さない。同じ語の候補は今までどおり残す", async () => {
-    for (const id of ["chishiki-01", "chishiki-08"]) {
+    for (const id of ["chishiki-01", "chishiki-08", "chishiki-10"]) {
       const { accepted, stages } = await run(id, "seeded", "失敗");
       expect(stages.candidates, id).toBe(1);
       expect(accepted, id).toEqual([]);

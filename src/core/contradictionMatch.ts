@@ -888,6 +888,9 @@ export function postDeathStageStats(
  * 分からないものを矛盾と言わない——ここを緩めると、作中で当然知っている
  * ことまで全部指摘されて使い物にならなくなる。
  *
+ * **「知らなかった」は獲得の記録に数えない**（`isNotKnowing`）。知識の事実として返って
+ * くるが、数えると、知る前に口にした台詞が「もう知っていた」ことになる。
+ *
  * 一字一句同じ topic のあとに、**言い方の違う topic** も見る（`findLooseKnowledgeViolations`）。
  */
 export function findKnowledgeViolations(
@@ -898,7 +901,7 @@ export function findKnowledgeViolations(
   // (知った人, 何を) ごとに、いちばん早い獲得
   const acquired = new Map<string, StoryFact>();
   for (const fact of ordered) {
-    if (fact.kind !== "knowledge" || !fact.topic) continue;
+    if (fact.kind !== "knowledge" || !fact.topic || isNotKnowing(fact)) continue;
     const key = JSON.stringify([fact.subject, fact.topic]);
     if (!acquired.has(key)) acquired.set(key, fact);
   }
@@ -937,8 +940,32 @@ export function findKnowledgeViolations(
   return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates)];
 }
 
+/**
+ * 値が「知らなかった」と言っている知識の事実か（獲得の記録に数えない）。
+ *
+ * 26b は「誰も番号を知らなかった」「誰からも、何も聞かされていなかった」も knowledge で
+ * 返した（2026-12-23 の記録①、chishiki-04・chishiki-10）。**本文の行ではなく値と項目名で
+ * 見る**——「その日まで、船が沈んだことを知らなかった」（chishiki-06）の行にも打ち消しがあるが、
+ * 値は「船が沈んだこと」で、そこが知った所である。
+ *
+ * 次のものは打ち消しと読まない：知った側の語も入っている（「知らなかったが、いま知った」）、
+ * 「まで」で終わりが書かれている（「その日まで知らなかった」）、二重の打ち消し
+ * （「知らない者はいない」「知らないはずがない」）、「知らないふり」。
+ * 「誰にも話していない」は知っている側なので、語に入れない
+ */
+export function isNotKnowing(fact: Pick<StoryFact, "predicate" | "value">): boolean {
+  const text = `${fact.predicate}。${fact.value}`;
+  return NOT_KNOWING.test(text) && !KNOWING_AFTER_ALL.test(text);
+}
+
+const NOT_KNOWING =
+  /知ら(?:な|ず|ぬ|されて(?:い)?な|されて(?:い)?ませ|れて(?:い)?な)|聞かされて(?:い)?(?:な|ませ)|聞いて(?:い)?(?:な|ませ)|聞いたことが(?:な|無)|気づいて(?:い)?(?:な|ませ)|気付いて(?:い)?(?:な|ませ)|気(?:づ|付)かな/u;
+
 /** 知った所ではなく、もう知っている状態を書いた値 */
 const ALREADY_KNOWS = /知ってい(?:る|た)|承知してい|覚えてい/u;
+
+const KNOWING_AFTER_ALL =
+  /知った(?!こと(?:が|は)(?:な|無))|知って|聞いた(?!ことが(?:な|無))|聞かされた|気(?:づ|付)いた|分かった|わかった|悟った|まで[^。]*(?:知ら|聞か|聞い|気)|知ら(?:ない|ぬ)(?:者|人|もの)(?:は|が|など)|知らない(?:はず|わけ|ふり)|知らぬふり|知らなかったわけ/u;
 
 /**
  * 言い方の違う topic の、知る前の発言（「王が亡くなった」と「王の死」）。
@@ -965,6 +992,7 @@ function findLooseKnowledgeViolations(
     (fact) =>
       fact.kind === "knowledge" &&
       fact.topic !== null &&
+      !isNotKnowing(fact) &&
       !(fact.modality === "dialogue" && fact.speaker === fact.subject)
   );
   if (learned.length === 0) return [];
