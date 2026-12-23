@@ -10115,6 +10115,11 @@ ${RIGHT_IME_LINE_SOURCE}
     },
   });
 
+  /** 縦中横にする字の並び（縦書きのときだけ）。規則は組んで書く面と同じ composeTcyRuns を使い、写しを置かない */
+  function rlTcyRuns(text) {
+    return vertical !== false ? composeTcyRuns(text) : [];
+  }
+
   /** どの面を使うかを選び直す。左のまま（既定）なら何もしない */
   function rlRefresh() {
     if (!rline) return;
@@ -10167,7 +10172,8 @@ ${RIGHT_IME_LINE_SOURCE}
 
   function rlRender() {
     if (!rlSession) return;
-    rline.innerHTML = rlRenderHtml(rlSession.state());
+    const state = rlSession.state();
+    rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text));
     rlReportBounds();
     rlSyncWriteCaret();
     // 変換中は転がさない（確定の描き直しで送る）
@@ -10213,7 +10219,11 @@ ${RIGHT_IME_LINE_SOURCE}
         */
         const drawn = rline.querySelectorAll("[data-i]");
         for (let k = 0; k < drawn.length; k++) {
-          const name = classes[drawn[k].dataset.i];
+          // 縦中横は2字で1つの span なので、中のどの字に付く色でも拾う（用語がうしろの字から始まることがある）
+          const at = Number(drawn[k].dataset.i);
+          const count = Number(drawn[k].dataset.n || "1");
+          let name = classes[at];
+          for (let j = 1; name === undefined && j < count; j++) name = classes[at + j];
           if (name === undefined) continue;
           drawn[k].classList.add(name);
           rlMarkedSpans.push(drawn[k]);
@@ -10243,7 +10253,14 @@ ${RIGHT_IME_LINE_SOURCE}
     if (!rlOn || !rlSession) return null;
     const el = target && target.closest ? target.closest("[data-i]") : null;
     if (!el || !rline.contains(el)) return null;
-    return rlTermAt(rlSession.state().text, termsForText, termSpans, Number(el.dataset.i));
+    // 縦中横は2字で1つの span。色（rlApplyHighlights）と同じく、中のどの字に掛かる用語でも引く
+    const at = Number(el.dataset.i);
+    const count = Number(el.dataset.n || "1");
+    let found = null;
+    for (let j = 0; !found && j < count; j++) {
+      found = rlTermAt(rlSession.state().text, termsForText, termSpans, at + j);
+    }
+    return found;
   }
 
   /*
@@ -10311,6 +10328,7 @@ ${RIGHT_IME_LINE_SOURCE}
         context.updateSelection(selection, selection);
       },
       render: rlRender,
+      tcyRuns: rlTcyRuns,
     });
     context.addEventListener("textupdate", function (event) {
       if (rlContext !== context) return;
@@ -10343,7 +10361,10 @@ ${RIGHT_IME_LINE_SOURCE}
       if (rlContext !== context) return;
       const rects = [];
       for (let i = event.rangeStart; i < event.rangeEnd; i++) {
-        const span = rline.querySelector('[data-i="' + i + '"]');
+        // 縦中横のうしろの字は、頭の字の span が持つ。引けないと画面の左上の空の箱を返し、候補の窓が飛ぶ
+        const span =
+          rline.querySelector('[data-i="' + i + '"]') ||
+          rline.querySelector('[data-i="' + (i - 1) + '"][data-n="2"]');
         rects.push(span ? span.getBoundingClientRect() : new DOMRect());
       }
       context.updateCharacterBounds(event.rangeStart, rects);

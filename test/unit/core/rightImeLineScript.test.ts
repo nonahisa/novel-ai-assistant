@@ -46,11 +46,12 @@ interface Hooks {
   defer(fn: () => void): void;
   tellContext(start: number, end: number, text: string, selection: number): void;
   render(): void;
+  tcyRuns(text: string): Array<{ start: number; end: number }>;
 }
 
 interface Api {
   rlCreateSession(text: string, hooks: Hooks): Session;
-  rlRenderHtml(state: PaneState): string;
+  rlRenderHtml(state: PaneState, runs: Array<{ start: number; end: number }>): string;
   rlLineClassAt(state: PaneState, index: number): string;
   rlKeyKind(
     event: { key: string; isComposing?: boolean; keyCode?: number; ctrlKey?: boolean; metaKey?: boolean; altKey?: boolean },
@@ -157,6 +158,8 @@ function setup(text: string, onSend: (text: string) => void = () => undefined) {
       told.push([s, e, t, sel]);
     },
     render() {},
+    // 縦中横は rightImeLineTcy.test.ts が見る
+    tcyRuns: () => [],
   };
   const session = api.rlCreateSession(text, hooks);
   return {
@@ -393,7 +396,7 @@ describe("変換中の線（右に引くのは CSS。ここは線を付ける字
     };
     expect(api.rlLineClassAt(state, 1)).toBe("");
     expect(api.rlLineClassAt(state, 2)).toBe("rl-comp");
-    const html = api.rlRenderHtml(state);
+    const html = api.rlRenderHtml(state, []);
     expect(html).toContain('<span data-i="2" data-n="1" class="rl-comp">え</span>');
     expect(html).toContain('<span data-i="0" data-n="1">朝</span>');
   });
@@ -429,7 +432,7 @@ describe("変換中の線（右に引くのは CSS。ここは線を付ける字
   });
 
   it("本文の字は HTML として読まない（< と & を逃がす）", () => {
-    const html = api.rlRenderHtml({ text: "<b>&", selection: 0, composing: false, formats: [] });
+    const html = api.rlRenderHtml({ text: "<b>&", selection: 0, composing: false, formats: [] }, []);
     expect(html).toContain("&lt;");
     expect(html).toContain("&amp;");
     expect(html).not.toContain("<b>");
@@ -437,7 +440,7 @@ describe("変換中の線（右に引くのは CSS。ここは線を付ける字
 
   it("サロゲートペアは1つの字として並べ、削除で半分に割らない", () => {
     const t = setup("a𠮷");
-    const html = api.rlRenderHtml(t.session.state());
+    const html = api.rlRenderHtml(t.session.state(), []);
     expect(html).toContain('data-i="1" data-n="2"');
     t.session.key("backspace");
     expect(t.session.state().text).toBe("a");
@@ -596,7 +599,7 @@ describe("設定資料の用語の色を置く字（2026-12-09 作者の報告�
       { kind: "character", first: at, last: at + 1 },
     ]);
     // 描いた字の data-i と同じ位置か（rlRenderHtml の出力で確かめる）
-    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
+    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] }, []);
     expect(html).toContain('<span data-i="' + at + '" data-n="1">三</span>');
     expect(html).toContain('<span data-i="' + (at + 1) + '" data-n="1">門</span>');
   });
@@ -661,7 +664,7 @@ describe("用語の色のクラスを付ける字（縦書きの1字の Highligh
     const text = "一行目\n三門太志";
     const at = text.indexOf("三門太志");
     const map = api.rlTermClassMap(text, api.rlTermUnits(text, text, [{ start: at, end: at + 4, kind: "character" }], KINDS));
-    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] });
+    const html = api.rlRenderHtml({ text, selection: 0, composing: false, formats: [] }, []);
     for (const key of Object.keys(map)) expect(html).toContain('<span data-i="' + key + '" ');
     expect(Object.keys(map)).toHaveLength(4);
   });

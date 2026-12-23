@@ -15,6 +15,11 @@ import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHt
 const html = buildManuscriptEditorHtml("nonce", "csp");
 const code = html.slice(html.indexOf("<script"));
 const block = code.slice(code.indexOf("/* rline:start */"), code.indexOf("/* rline:end */"));
+/** 縦中横の並びを拾う本物（組んで書く面と同じもの。塊の外にある）。規則の埋め込みごと切り出す */
+const tcyBlock = [
+  /^ *const TCY_RUN_PATTERN = .*$/m.exec(code)?.[0] ?? "",
+  /^ {2}function composeTcyRuns\(value\) \{[\s\S]*?^ {2}\}$/m.exec(code)?.[0] ?? "",
+].join("\n");
 
 interface Harness {
   refresh(): void;
@@ -40,6 +45,10 @@ interface Harness {
   termClasses(): Record<string, string>;
   /** 押された要素から、右の入力欄の用語を引く（右クリックの品書き・ホバーのチップが使う） */
   termFromTarget(target: unknown): { id: string } | null;
+  /** 欄に描いた HTML */
+  drawnHtml(): string;
+  /** 日本語入力が字の場所を尋ねる。返した箱の左の端（作り物の箱は、左の端が data-i の10倍） */
+  characterBounds(start: number, end: number): number[];
 }
 
 /** 塊を作り物の画面の上で動かす */
@@ -61,7 +70,12 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       innerHTML: "",
       setAttribute() {},
       addEventListener(type, fn) { (listeners[type] = listeners[type] || []).push(fn); },
-      querySelector() { return null; },
+      // 位置で引く字だけに答える（カーソルの印などは無いことにする）
+      querySelector(selector) {
+        const m = /^\\[data-i="(-?\\d+)"\\](?:\\[data-n="(\\d+)"\\])?$/.exec(selector);
+        if (!m) return null;
+        return this.querySelectorAll("[data-i]").find((s) => s.dataset.i === m[1] && (!m[2] || s.dataset.n === m[2])) || null;
+      },
       // 描いた字（data-i の span）を innerHTML から読む（色を置く所を確かめるため）。
       // **innerHTML が替わるまで同じ字を返す**——描き直しなしで付け外したクラスが残るように
       querySelectorAll(selector) {
@@ -69,19 +83,19 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
         if (drawnFor !== this.innerHTML) {
           drawnFor = this.innerHTML;
           drawn = [];
-          const pattern = /<span data-i="(\\d+)"[^>]*?(?: class="([^"]*)")?>/g;
+          const pattern = /<span data-i="(\\d+)" data-n="(\\d+)"(?: class="([^"]*)")?>/g;
           let m;
           while ((m = pattern.exec(this.innerHTML)) !== null) {
-            const names = new Set((m[2] || "").split(" ").filter(Boolean));
+            const names = new Set((m[3] || "").split(" ").filter(Boolean));
             drawn.push({
-              dataset: { i: m[1] },
+              dataset: { i: m[1], n: m[2] },
               classList: {
                 names,
                 add(...cs) { for (const c of cs) names.add(c); },
                 remove(...cs) { for (const c of cs) names.delete(c); },
                 contains(c) { return names.has(c); },
               },
-              getBoundingClientRect() { return { left: 0, top: 0, right: 0, bottom: 0 }; },
+              getBoundingClientRect() { return { left: Number(this.dataset.i) * 10, top: 0, right: 0, bottom: 0 }; },
             });
           }
         }
@@ -115,8 +129,10 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       this.updateSelection = function () {};
       this.updateControlBounds = function () {};
       this.updateSelectionBounds = function () {};
-      this.updateCharacterBounds = function () {};
+      this.updateCharacterBounds = function (start, rects) { bounds = rects.map((r) => r.left); };
     }
+    let bounds = [];
+    function DOMRect() { this.left = -1; }
     const window = withEditContext ? { EditContext: FakeContext, addEventListener() {} } : { addEventListener() {} };
     const vscode = { postMessage(m) { calls.push("post:" + m.type); } };
     const note = { textContent: "" };
@@ -158,8 +174,14 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     const frames = [];
     function requestAnimationFrame(fn) { frames.push(fn); return frames.length; }
     function cancelAnimationFrame() {}
+    ${tcyBlock}
     ${block}
     return {
+      drawnHtml() { return element.innerHTML; },
+      characterBounds(start, end) {
+        for (const fn of listeners["ec:characterboundsupdate"] || []) fn({ rangeStart: start, rangeEnd: end });
+        return bounds;
+      },
       refresh: rlRefresh,
       setSetting(v) { rlSetting = v; },
       setVertical(v) { vertical = v; },
@@ -424,6 +446,35 @@ describe("右傍線の入力欄のつなぎ", () => {
   it("右の入力欄の塊は Custom Highlight の登録簿に触らない（縦書きの1字で字が欠けるため）", () => {
     expect(block).not.toContain("CSS.highlights");
     expect(block).not.toContain("new Highlight(");
+  });
+
+  it("半角の1〜2字は縦中横の印（tcy）で1つに描く。規則は組んで書く面と同じもの", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.setSetting("right");
+    h.refresh();
+    h.takeIncoming("第12話のD３と2026年");
+    expect([...h.drawnHtml().matchAll(/class="tcy">([^<]*)</g)].map((m) => m[1])).toEqual(["12", "D"]);
+  });
+
+  it("縦中横のうしろの字の場所を日本語入力に訊かれたら、まとまりの箱を返す（空の箱だと候補の窓が飛ぶ）", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.setSetting("right");
+    h.refresh();
+    h.takeIncoming("第12話");
+    expect(h.characterBounds(1, 4)).toEqual([10, 10, 30]);
+  });
+
+  it("用語が縦中横のうしろの字から始まっても、まとまりに色が付き、押せば引ける", () => {
+    const h = harness({ editContext: true, composeOn: false });
+    h.setSetting("right");
+    h.refresh();
+    const text = "第1D班";
+    h.takeIncoming(text);
+    h.deliverTerms(text, [{ start: 2, end: 4, kind: "organization" }]);
+    h.frame();
+    expect(h.termClasses()).toEqual({ 1: "mark-organization", 3: "mark-organization" });
+    const span = { dataset: { i: "1", n: "2" } };
+    expect(h.termFromTarget({ closest: () => span })).toMatchObject({ start: 2 });
   });
 
   it("用語の便を受ける所が、右の入力欄の色も予約する", () => {
