@@ -1107,12 +1107,6 @@ export async function unmergedPaths(
 }
 
 /**
- * 道を答えさせる `git diff` の頭。作者の設定（`diff.relative`）が入っていると、答えが呼んだフォルダーの中だけ・
- * そこからの道になり、書庫のほかの作品を見落とす。`--no-relative` は古い git が断るので、設定の側で切る
- */
-export const DIFF_WHOLE_REPO: readonly string[] = ["-c", "diff.relative=false", "diff"];
-
-/**
  * マージ未解決で、**競合マーカーの行が残っている**ファイル（置き場の根からの道）。記録の直前に見る。
  *
  * 作者が手で合わせて印を消したファイルは、git ではまだ未解決でも記録してよいので、中身で見る。

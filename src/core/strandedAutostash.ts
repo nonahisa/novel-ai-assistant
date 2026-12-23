@@ -1,6 +1,7 @@
 import * as path from "./paths";
 import { fileReader, isNotFound } from "./fileRead";
-import { DIFF_WHOLE_REPO, type GitCommandRunner } from "./git";
+import type { GitCommandRunner } from "./git";
+import { DIFF_WHOLE_REPO } from "./recordGuard";
 import { isStoryPath } from "./massDelete";
 
 /**

@@ -2,7 +2,8 @@ import * as path from "./paths";
 import { isAuthoredFile, isConflictSideFile, parseConflicts } from "./conflictFile";
 import { toLf } from "./eolSpace";
 import { fileReader, isNotFound } from "./fileRead";
-import { DIFF_WHOLE_REPO, type GitCommandRunner } from "./git";
+// git を起こす部品は型だけ借りる（`extension.ts` が起動時にここまで読むので、値を借りるとブラウザ版が落ちる）
+import type { GitCommandRunner } from "./git";
 import { mapLimit } from "./mapLimit";
 import { massDeletion, withoutRewritten, type MassDeletion } from "./massDelete";
 
@@ -14,6 +15,12 @@ import { massDeletion, withoutRewritten, type MassDeletion } from "./massDelete"
  */
 
 const TIMEOUT_MS = 30_000;
+/**
+ * 道を答えさせる `git diff` の頭。作者の設定（`diff.relative`）が入っていると、答えが呼んだフォルダーの中だけ・
+ * そこからの道になり、書庫のほかの作品を見落とす。`--no-relative` は古い git が断るので、設定の側で切る
+ */
+export const DIFF_WHOLE_REPO: readonly string[] = ["-c", "diff.relative=false", "diff"];
+
 /** 消えたと出た道を調べる stat を同時に走らせる数 */
 const STAT_CONCURRENCY = 8;
 /** 本文の書き戻しは、退避のあと作り直すあいだ一瞬だけファイルが無い。それが終わるまでの待ち */
