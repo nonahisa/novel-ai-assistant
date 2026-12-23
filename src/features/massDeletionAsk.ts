@@ -11,6 +11,7 @@ import {
 } from "../core/massDeleteText";
 import { normalizeForComparison } from "../core/paths";
 import { findMassDeletion, readRepoTop } from "../core/recordGuard";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 
 /**
  * 消えた物が多すぎるときに作者へ確かめる窓と、その答えの持ち回り（設計書5.5.22）。
@@ -49,6 +50,7 @@ export async function commitAllAsking(
   run: GitCommandRunner,
   step: MassDeletionStep
 ): Promise<GitSetupResult> {
+  await parkStrandedDraft(cwd, run);
   let agreed: string[] = [];
   for (;;) {
     const result = await commitAll(cwd, message, run, { acceptDeleted: agreed });

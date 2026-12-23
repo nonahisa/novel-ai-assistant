@@ -18,6 +18,7 @@ import {
 import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 import {
   describeTooLargeToRecord,
   findLargeFilesToRecord,
@@ -566,6 +567,8 @@ export async function foldDivergence(
   const { root, label, upstream } = target;
   useRootLog(deps, root);
   const report = (message: string) => options.progress?.report({ message });
+  // 残っていると、合わせた記録のあとに git が古い書きかけを原稿へ当て直す
+  await parkStrandedDraft(root, run);
 
   // **自動の経路では、統計のほかに未記録があれば合わせない。** 書きかけを
   // 履歴へ入れないため（6.15.1）。退避の枝を作る前に見る（断るなら枝は要らない）

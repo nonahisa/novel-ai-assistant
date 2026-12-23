@@ -43,6 +43,7 @@ import { isEditorMode } from "../core/actorContext";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend } from "./massDeletionAsk";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 import {
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
@@ -516,6 +517,7 @@ async function takeRemote(
   const resume = deps.pauseSettingsWatch?.();
   let result: Awaited<ReturnType<typeof pullFastForward>>;
   try {
+    await parkStrandedDraft(target.root, deps.run ?? runGit);
     result = await pullFastForward(target.root, deps.run);
   } finally {
     resume?.();

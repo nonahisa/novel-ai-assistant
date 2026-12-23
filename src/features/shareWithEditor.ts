@@ -83,6 +83,7 @@ import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLar
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import { commitAllAsking } from "./massDeletionAsk";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
@@ -689,6 +690,7 @@ export async function prepareEditingFolder(
   };
   // 食い違ったまま残っているフォルダー（前に止まったもの）も、早送りでは二度と進めない
   if (status.unmerged > 0) return reconcile();
+  await parkStrandedDraft(folder, run, { quiet: true });
   const pulled = await fastForwardKeepingEdits(folder, run);
   if (pulled.ok) return undefined;
   // 分かれている・残っていた変更が GitHub の新しい内容と重なる。**止めると、以後ずっと渡せなくなる**
@@ -1956,6 +1958,7 @@ export async function importEditorProposalsQuietly(
   const folder = pointer.folderPath;
   return runSerialized(editingQueueKey(folder), async (): Promise<ImportResult> => {
     const runner = run ?? runGit;
+    await parkStrandedDraft(folder, runner, { quiet: true });
     const pulled = await pullFastForward(folder, runner);
 
     /*

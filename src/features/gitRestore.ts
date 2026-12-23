@@ -3,6 +3,7 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import { readSyncStatus, runGit, type GitCommandRunner } from "../core/git";
 import { commitAll } from "../core/gitSetup";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import {
   HISTORY_LIMIT,
@@ -139,6 +140,8 @@ export async function restoreFromHistory(
   // 1. 今の状態を退避する。戻したあとで「やっぱり元に」ができるようにする。
   //    **残すものが無いときは、コミットは作られないが失敗でもない**
   //    （`commitAll` が `nothingToCommit` を返す）。そのまま先へ進む
+  // 前の取り込みに取り残された書きかけがあると、下の記録のあとに git が原稿へ当て直す
+  await parkStrandedDraft(work.folderPath, run);
   const dirty = status.kind === "tracked" ? status.dirty : 1;
   if (dirty > 0) {
     const saved = await withProgress("いまの原稿を履歴へ残しています…", () =>

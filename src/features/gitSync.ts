@@ -71,6 +71,7 @@ import { canRunProcesses } from "../core/runtime";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
+import { parkStrandedDraft } from "./strandedDraftNotice";
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { noReasonText } from "../core/gitFailureReason";
 import {
@@ -214,6 +215,8 @@ export async function pullBeforeRecording(
   status: GitSyncStatus,
   run: GitCommandRunner
 ): Promise<PreRecordPull> {
+  // 残っていると、この早送りのあとに git が古い書きかけを原稿へ当て直す
+  await parkStrandedDraft(root, run);
   if (status.kind !== "tracked" || status.behind === 0) {
     return { kind: "skipped" };
   }
@@ -1611,6 +1614,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     const resume = this.settingsPause?.(work);
     let result: Awaited<ReturnType<typeof pullFastForward>>;
     try {
+      await parkStrandedDraft(work.folderPath, this.options.run ?? runGit);
       result = await withProgress("別の環境の変更を取り込んでいます…", () =>
         pullFastForward(work.folderPath, this.options.run)
       );
