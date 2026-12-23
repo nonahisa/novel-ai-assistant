@@ -166,7 +166,7 @@ export function listFiles(root) {
   const rel = (p) => relative(root, p).split('\\').join('/');
   const docsSkip = (p) => {
     const r = rel(p);
-    return r === 'docs/下書き' || r === 'docs/superpowers';
+    return r === 'docs/下書き';
   };
   const out = [];
   out.push(...walk(join(root, 'docs'), (n) => n.endsWith('.md'), docsSkip, []).map(rel));

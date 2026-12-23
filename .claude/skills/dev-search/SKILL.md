@@ -30,7 +30,7 @@ node scripts/devSearch/search.mjs "ポートを握ったまま応答しない古
 
 ## 仕組み（直すときのために）
 
-- 探す範囲：`docs/**/*.md`（`docs/下書き/`・`docs/superpowers/` は除く）、`CLAUDE.md`、`.claude/skills/**/*.md`、`src/**/*.ts`
+- 探す範囲：`docs/**/*.md`（`docs/下書き/` は除く）、`CLAUDE.md`、`.claude/skills/**/*.md`、`src/**/*.ts`
 - 全文を2,000字の窓（重なり400字）に切り、頭に見出しの道（コードはファイルの道と export の名前）を付けて、`bge-m3`（手元の Ollama）で埋め込む。全件と内積（総当たり）で上位10件
 - 索引は `%LOCALAPPDATA%\novelai-dev-rag\<リポジトリ名>\`（リポジトリの外。ワークツリーでも本体と同じ名前）。ベクトルは Float32 の詰めた形、窓の目録は JSON。鍵は「モデル名＋埋め込む文の SHA-256」で、同じなら埋め直さない
 - 問うたびに、変わった窓だけ埋め直す（300を超えたら古い索引のまま答える）
