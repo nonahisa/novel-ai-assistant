@@ -229,6 +229,31 @@ export async function replaceFileWithReceivedBytes(
   return replaceBodyBytes(filePath, expectedHash, () => ({ ok: true, bytes }));
 }
 
+/**
+ * 競合の印の入った本文を、残すと決めた文へ置き換える（残す文を選ぶ画面。設計書5.5.4）。
+ *
+ * `bytes` は、いまのファイルから印の行と選ばなかった側の行を取り除いたもの（`keepConflictSide`）なので、
+ * 文字コード・改行は変わらない。守りは本文の書き戻しと同じものを通る：未保存の文書があれば書かない・
+ * ハッシュを3回照らす・今の中身（**2台の文が両方入ったまま**）を回復先へ控えてから置き換える（5世代）。
+ *
+ * 違うのは1つだけ——**今の中身に印があるのは当然**なので、それでは止めない。編集者が校閲中の話かは
+ * 呼び手が見る（git の合流の続きなら、git が書き戻すのと同じなので止めない）。
+ */
+export async function settleConflictedText(
+  filePath: string,
+  bytes: Uint8Array,
+  expectedHash: string
+): Promise<WriteTextFileResult> {
+  if (hasUnsavedChanges(filePath)) {
+    return { ok: false, reason: "unsaved_changes" };
+  }
+  // 「=======」だけの行は作者の飾りのことがあるので、見ない（印の始まりと終わりだけを見る）
+  if (/^(<{7}|>{7})(\s|$)/m.test(decodeBytes(bytes).text)) {
+    return { ok: false, reason: "conflict_markers" };
+  }
+  return replaceBodyBytes(filePath, expectedHash, () => ({ ok: true, bytes }), { settling: true });
+}
+
 type BytesBuildResult =
   | { ok: true; bytes: Uint8Array }
   | Extract<WriteTextFileResult, { ok: false }>;
@@ -242,7 +267,9 @@ type BytesBuildResult =
 async function replaceBodyBytes(
   filePath: string,
   expectedHash: string,
-  build: (current: Uint8Array) => BytesBuildResult
+  build: (current: Uint8Array) => BytesBuildResult,
+  /** 競合の印を片づけるところか（いまの中身に印があっても止めない） */
+  options: { settling?: boolean } = {}
 ): Promise<WriteTextFileResult> {
   const uri = path.toUri(filePath);
   let current: Uint8Array;
@@ -253,7 +280,7 @@ async function replaceBodyBytes(
     return { ok: false, reason: "modified_externally" };
   }
 
-  if (decodeBytes(current).hasConflictMarkers) {
+  if (!options.settling && decodeBytes(current).hasConflictMarkers) {
     return { ok: false, reason: "conflict_markers" };
   }
 

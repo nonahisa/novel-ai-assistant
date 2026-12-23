@@ -130,7 +130,7 @@ const AUTHOR_LAUNCH: LaunchOptions = {
     await addLocalRemote(editing, remote);
 
     // 編集者の側：送り先を clone して、3件目を送る（作者の側の写しはまだ受け取っていない）
-    await git(root, ["clone", "--quiet", remote, editorSide]);
+    await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, editorSide]);
     await git(editorSide, ["config", "user.name", PROPOSER]);
     await git(editorSide, ["config", "user.email", "e2e-editor@example.invalid"]);
     await git(editorSide, ["config", "core.autocrlf", "false"]);

@@ -3,6 +3,7 @@ import {
   describeChoicePlaceholder,
   describeConflict,
   isConflictSideFile,
+  keepConflictSide,
   parseConflicts,
   resolveConflicts,
   sideFileName,
@@ -225,5 +226,59 @@ describe("競合の説明", () => {
     const parsed = parseConflicts("<<<<<<< HEAD\n途中");
 
     expect(describeConflict(parsed)).toContain("手で確認");
+  });
+});
+
+/**
+ * 片側だけを残すバイト列（`keepConflictSide`）。原稿に置く中身なので、**残す行は1バイトも変えない**
+ */
+describe("印の入ったファイルから、片側の文だけを残す（バイトのまま）", () => {
+  const latin = (text: string): Uint8Array => Uint8Array.from(text, (one) => one.charCodeAt(0));
+  const keep = (text: string, side: "ours" | "theirs", withoutNewline = false): string | undefined => {
+    const kept = keepConflictSide(latin(text), side, withoutNewline);
+    return kept && String.fromCharCode(...kept);
+  };
+  const body = "a\r\n<<<<<<< HEAD\r\no1\r\no2\r\n=======\r\nt1\r\n>>>>>>> origin/main\r\nz";
+
+  test("改行（CRLF）と、末尾の改行の無い形を保つ", () => {
+    expect(keep(body, "ours")).toBe("a\r\no1\r\no2\r\nz");
+    expect(keep(body, "theirs")).toBe("a\r\nt1\r\nz");
+  });
+
+  test("2台で文字コードが違っても、選んだ側のバイトをそのまま残す（Shift_JIS と UTF-8）", () => {
+    const sjis = [0x82, 0xa0, 0x83, 0x5c, 0x0a];
+    const utf8 = [...new TextEncoder().encode("あソ\n")];
+    const mixed = Uint8Array.from([...latin("<<<<<<< HEAD\n"), ...sjis, ...latin("=======\n"), ...utf8, ...latin(">>>>>>> x\n")]);
+    expect([...(keepConflictSide(mixed, "ours") ?? [])]).toEqual(sjis);
+    expect([...(keepConflictSide(mixed, "theirs") ?? [])]).toEqual(utf8);
+  });
+
+  test("末尾の文がぶつかったとき、git が印のために足した改行を戻す", () => {
+    const text = "a\n<<<<<<< HEAD\no\n=======\nt\n>>>>>>> x\n";
+    expect(keep(text, "ours", true)).toBe("a\no");
+    expect(keep(text, "ours")).toBe("a\no\n");
+    // ぶつかった所のあとに文があるなら、足されていない
+    expect(keep(`${text}z\n`, "ours", true)).toBe("a\no\nz\n");
+  });
+
+  test("共通の祖先の入る形（diff3）でも、祖先の行を残さない", () => {
+    expect(keep("<<<<<<< a\no\n||||||| b\nbase\n=======\nt\n>>>>>>> c\n", "ours")).toBe("o\n");
+    expect(keep("<<<<<<< a\no\n||||||| b\nbase\n=======\nt\n>>>>>>> c\n", "theirs")).toBe("t\n");
+  });
+
+  test("本文の飾りの線（8つ・「=======」だけ・後ろに字の続く線）を印と取り違えない", () => {
+    const decorated = "=======\n<<<<<<<<\n<<<<<<< a\no\n=======あ\n=======\nt\n>>>>>>> c\n=======\n";
+    expect(keep(decorated.replace("あ", "x"), "ours")).toBe("=======\n<<<<<<<<\no\n=======x\n=======\n");
+  });
+
+  test("閉じていない印・印の無い本文は、想像で補わず undefined", () => {
+    expect(keep("<<<<<<< a\no\n=======\nt\n", "ours")).toBeUndefined();
+    expect(keep("<<<<<<< a\n<<<<<<< b\no\n=======\nt\n>>>>>>> c\n", "ours")).toBeUndefined();
+    expect(keep("ただの本文\n".replace(/[^\n]/g, "x"), "ours")).toBeUndefined();
+  });
+
+  test("文として組む `resolveConflicts` と、同じ文になる", () => {
+    const text = "a\n<<<<<<< a\no\n=======\nt\n>>>>>>> c\nb\n<<<<<<< a\n=======\nt2\n>>>>>>> c\nz\n";
+    for (const side of ["ours", "theirs"] as const) expect(keep(text, side)).toBe(resolveConflicts(text, side));
   });
 });

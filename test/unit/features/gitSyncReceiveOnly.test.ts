@@ -30,7 +30,8 @@ vi.mock("../../../src/core/logger", () => ({
   showLog: vi.fn(),
 }));
 
-const autostash = vi.fn(async () => ({ ok: true }) as const);
+type FastForward = Awaited<ReturnType<typeof import("../../../src/core/git").fastForwardKeepingEdits>>;
+const fastForward = vi.fn(async (): Promise<FastForward> => ({ ok: true }));
 /** 取りに行く口。既定は「取れた」——つながらない形を見る件だけ差し替える */
 const fetchRemote = vi.fn(async (): Promise<{ ok: boolean; detail?: string }> => ({ ok: true }));
 /** 手元の git の読み。`refresh` を差し替えない件だけが使う */
@@ -39,7 +40,7 @@ vi.mock("../../../src/core/git", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../../src/core/git")>();
   return {
     ...actual,
-    pullFastForwardAutostash: () => autostash(),
+    fastForwardKeepingEdits: () => fastForward(),
     fetchRemote: () => fetchRemote(),
     readSyncStatus: () => readSyncStatus(),
   };
@@ -86,7 +87,7 @@ afterEach(() => {
     showWarningMessage: originals.warning,
     showInformationMessage: originals.info,
   });
-  autostash.mockClear();
+  fastForward.mockClear();
   fetchRemote.mockReset();
   fetchRemote.mockImplementation(async () => ({ ok: true }));
   readSyncStatus.mockReset();
@@ -123,12 +124,12 @@ function monitorWith(status: GitSyncStatus) {
 }
 
 describe("受け取るだけの口", () => {
-  test("未記録の変更があっても問いを出さず、書きかけを退避して早送りで受け取る", async () => {
+  test("未記録の変更があっても問いを出さず、書きかけに触らずに早送りで受け取る", async () => {
     const { monitor, shown } = monitorWith(tracked({ behind: 2, dirty: 1 }));
     try {
       const outcome = await monitor.receive(target);
       expect(outcome).toEqual({ kind: "received", behind: 2 });
-      expect(autostash).toHaveBeenCalledTimes(1);
+      expect(fastForward).toHaveBeenCalledTimes(1);
       expect(shown).toEqual([]);
     } finally {
       monitor.dispose();
@@ -153,7 +154,29 @@ describe("受け取るだけの口", () => {
       const outcome = await monitor.receive(target);
       expect(outcome.kind).toBe("skipped");
       if (outcome.kind === "skipped") expect(outcome.reason).toContain("「保存・同期」");
-      expect(autostash).not.toHaveBeenCalled();
+      expect(fastForward).not.toHaveBeenCalled();
+      expect(shown).toEqual([]);
+    } finally {
+      monitor.dispose();
+    }
+  });
+
+  test("GitHub で変わったファイルを手元でも直していたら、記録を増やさずに止め、「保存・同期」へ案内する", async () => {
+    const { monitor, shown } = monitorWith(tracked({ behind: 1, dirty: 1 }));
+    fastForward.mockResolvedValueOnce({
+      ok: false,
+      failure: { kind: "overlapped", files: ["作品/.aiwriter/history/edits.jsonl", "作品/本文/第1話.txt"] },
+    });
+    try {
+      const outcome = await monitor.receive(target);
+      expect(outcome).toEqual({
+        kind: "skipped",
+        // 機械の記録（edits.jsonl）は、作者が直したファイルとしては出さない
+        reason:
+          "GitHub で変わったファイルを、このパソコンでも直しているため（第1話.txt）、GitHub からは受け取りませんでした。" +
+          "「保存・同期」を押すと、2台の直しを合わせます。",
+        next: "saveAndSync",
+      });
       expect(shown).toEqual([]);
     } finally {
       monitor.dispose();
@@ -164,7 +187,7 @@ describe("受け取るだけの口", () => {
     const { monitor } = monitorWith(tracked({ dirty: 3 }));
     try {
       expect(await monitor.receive(target)).toEqual({ kind: "nothing" });
-      expect(autostash).not.toHaveBeenCalled();
+      expect(fastForward).not.toHaveBeenCalled();
     } finally {
       monitor.dispose();
     }
@@ -206,7 +229,7 @@ describe("受け取るだけの口：取りに行けなかったとき", () => {
         expect(outcome.reason).not.toContain("fatal");
       }
       expect(fetchRemote).toHaveBeenCalledTimes(1);
-      expect(autostash).not.toHaveBeenCalled();
+      expect(fastForward).not.toHaveBeenCalled();
     } finally {
       monitor.dispose();
     }

@@ -68,7 +68,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：分岐合流", () => {
           await git(workFolder, ["remote", "add", "origin", remote]);
           await git(workFolder, ["push", "--quiet", "-u", "origin", "main"]);
           // 別の機械の代わり：同じ話の1行目を書き換えて送る
-          await git(root, ["clone", "--quiet", remote, clone]);
+          await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, clone]);
           await git(clone, ["config", "user.name", "別の機械"]);
           await git(clone, ["config", "user.email", "other@example.invalid"]);
           await git(clone, ["config", "core.autocrlf", "false"]);

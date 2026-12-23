@@ -124,7 +124,30 @@ export async function findMassDeletion(
   const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", base], cwd, TIMEOUT_MS);
   if (listed.code !== 0) return { ok: false, detail: listed.stderr || listed.stdout };
   const before = splitNul(listed.stdout).filter((one) => !accepted.has(one));
-  return { ok: true, value: massDeletion(before, gone) };
+  const found = massDeletion(before, gone);
+  if (!found || range === "unsent") return { ok: true, value: found };
+  // もう1台が消した分は、受け取っただけで「この PC で消した」ではない。除いてから数え直す
+  const theirs = await deletedOnOtherSide(cwd, run);
+  const mine = (paths: readonly string[]): string[] => paths.filter((one) => !theirs.has(one));
+  return { ok: true, value: massDeletion(mine(before), mine(gone)) };
+}
+
+/**
+ * 分かれ目のあとに**相手の側が消した**ファイル。合流の途中の記録・途中で切れた取り込みのあとの記録では、索引に
+ * 相手の消した分も「消した」と載る。相手がいない（送り先が無い・合流していない）ときは git が断るので空のまま
+ * ——数えすぎて訊く側へ倒れるだけ
+ */
+async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const side of ["MERGE_HEAD", "@{u}"]) {
+    const diff = await run(
+      ["diff", "--name-only", "--no-renames", "--diff-filter=D", "-z", `HEAD...${side}`],
+      cwd,
+      TIMEOUT_MS
+    );
+    if (diff.code === 0) for (const name of splitNul(diff.stdout)) found.add(name);
+  }
+  return found;
 }
 
 /**

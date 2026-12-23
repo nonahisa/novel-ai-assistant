@@ -41,7 +41,7 @@ const LAUNCH: LaunchOptions = {
     await initRepoWithFirstCommit(workFolder);
     await addLocalRemote(workFolder, path.join(root, "送り先.git"));
     const author = path.join(root, "作者の機械");
-    await git(root, ["clone", "--quiet", path.join(root, "送り先.git"), author]);
+    await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", path.join(root, "送り先.git"), author]);
     await git(author, ["config", "user.name", "作者"]);
     await git(author, ["config", "user.email", "e2e-author@example.invalid"]);
     await git(author, ["config", "core.autocrlf", "false"]);

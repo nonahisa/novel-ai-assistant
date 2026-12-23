@@ -1,8 +1,8 @@
 import * as vscode from "vscode";
 import type { GitCommandRunner } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
+import { isFastForward, noConflictAnswer } from "./conflictCheck";
 import { FileType, workspace } from "./vscodeStub";
-import { noConflictAnswer } from "./conflictCheck";
 
 /**
  * 同じ置き場（書庫）に、フォルダーが見つからない作品があるときの試験の部品
@@ -68,14 +68,14 @@ export function setUpMissingWork(): MissingWorkHarness {
     counts: { behind: 0, ahead: 1 },
     porcelain: " M いじめられっ子/a.txt\n D たゆたう鉛/b.txt\n",
     run: async (args, cwd) => {
-      const clean = noConflictAnswer(args);
-      if (clean) return clean;
       harness.calls.push(args);
       // 無いフォルダーでは子プロセスが起きない（作業場所が無い）
       if (!harness.folders.has(norm(cwd))) {
         return { code: -1, stdout: "", stderr: `spawn git ENOENT (cwd: ${cwd})` };
       }
       const joined = args.join(" ");
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "--version") return { code: 0, stdout: "git version 2.51", stderr: "" };
       if (joined === "rev-parse --show-toplevel") return { code: 0, stdout: library, stderr: "" };
       if (joined === "rev-parse --is-inside-work-tree --show-toplevel") {
@@ -110,7 +110,7 @@ export function setUpMissingWork(): MissingWorkHarness {
       harness.folders.add(norm(moved.folderPath));
     },
     writes() {
-      return harness.calls.filter((args) => WRITE_COMMANDS.includes(args[0]));
+      return harness.calls.filter((args) => WRITE_COMMANDS.includes(args[0]) || isFastForward(args));
     },
     missingNotices() {
       return harness.warned.filter((one) => one.message.includes("作品のフォルダーが見つからない"));

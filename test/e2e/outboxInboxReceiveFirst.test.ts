@@ -107,7 +107,7 @@ async function sendBoxFromPhone(session: E2ESession): Promise<string> {
   const root = path.dirname(path.dirname(session.workFolder));
   const remote = remoteOf(session);
   const there = path.join(root, "出先");
-  await git(root, ["clone", "--quiet", remote, there]);
+  await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, there]);
   await git(there, ["config", "user.name", "出先"]);
   await git(there, ["config", "user.email", "e2e-there@example.invalid"]);
   await git(there, ["config", "core.autocrlf", "false"]);

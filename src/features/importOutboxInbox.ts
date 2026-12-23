@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import * as path from "../core/paths";
-import { saveAndSyncLabel } from "../core/syncEntryNames";
+import { SAVE_AND_SYNC_COMMAND, saveAndSyncLabel } from "../core/syncEntryNames";
 import { reviewLockEditorLogin } from "./manuscriptReviewLock";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
@@ -311,7 +311,12 @@ function dirtyBodyDocuments(work: WorkEntry): vscode.TextDocument[] {
  */
 export type InboxReceiveOutcome =
   | { kind: "received" }
-  | { kind: "skipped"; reason: string }
+  | {
+      kind: "skipped";
+      reason: string;
+      /** 続けて押す所。あれば知らせに［保存・同期］のボタンを付ける（理由の文だけで行き止まりにしない） */
+      next?: "saveAndSync";
+    }
   | { kind: "failed" };
 
 export interface ImportOutboxInboxDeps {
@@ -332,6 +337,16 @@ function describeReceiveNote(outcome: InboxReceiveOutcome | undefined, imported:
   return imported
     ? "GitHub からは受け取れなかったため、手元に届いていた分だけを取り込みました。"
     : "GitHub からは受け取れなかったため、手元に届いている分だけを見ました。";
+}
+
+/** 受け取らなかったときのボタンが押されたら、「保存・同期」を開く */
+function runReceiveNext(picked: string | undefined): void {
+  if (picked === saveAndSyncLabel()) void vscode.commands.executeCommand(SAVE_AND_SYNC_COMMAND);
+}
+
+/** 受け取らなかったときに、続けて押す所のボタン（無ければ空） */
+function receiveNextButtons(outcome: InboxReceiveOutcome | undefined): string[] {
+  return outcome?.kind === "skipped" && outcome.next === "saveAndSync" ? [saveAndSyncLabel()] : [];
 }
 
 /** ［原稿箱取込］の本体（詳細メニュー・コマンドパレット・同期のあとの知らせから） */
@@ -362,15 +377,17 @@ export async function importOutboxInbox(
   const names = await listPendingInbox(work);
   if (names.length === 0) {
     const note = describeReceiveNote(received, false);
-    vscode.window.showInformationMessage(
+    const shown = vscode.window.showInformationMessage(
       `「${work.title}」の原稿箱に、取り込み待ちのものはありません。` +
         (received?.kind === "received"
           ? // 受け取ったあとなので「同期すると届きます」は言わない（もう同期した）
             "GitHub の最新も受け取りました。出先のページで［パソコンへ送る］を押してから、もう一度押してください。"
           : note ||
             // 同期の入口は「保存・同期」1つ（作者の判断 2026-11-01）
-            `出先のページで［パソコンへ送る］を押したあと、「${saveAndSyncLabel()}」を押すと届きます。`)
+            `出先のページで［パソコンへ送る］を押したあと、「${saveAndSyncLabel()}」を押すと届きます。`),
+      ...receiveNextButtons(received)
     );
+    void Promise.resolve(shown).then(runReceiveNext);
     return;
   }
 
@@ -419,12 +436,14 @@ export async function importOutboxInbox(
   const tail =
     (report.outcome.importedCount > 0 ? "提案パネル・校正メモパネルは、開き直すと反映されます。" : "") +
     describeReceiveNote(received, true);
+  const next = receiveNextButtons(received);
   const shown = trouble
-    ? vscode.window.showWarningMessage(`「${work.title}」：${summary}${tail}`, "理由を見る")
-    : vscode.window.showInformationMessage(`「${work.title}」：${summary}${tail}`);
+    ? vscode.window.showWarningMessage(`「${work.title}」：${summary}${tail}`, "理由を見る", ...next)
+    : vscode.window.showInformationMessage(`「${work.title}」：${summary}${tail}`, ...next);
   // 押されるのを待たない（取り込みはもう終わっている）
   void Promise.resolve(shown).then((picked) => {
     if (picked === "理由を見る") showLog();
+    else runReceiveNext(picked);
   });
 }
 

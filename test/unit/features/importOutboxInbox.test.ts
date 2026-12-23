@@ -1,9 +1,9 @@
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { execFileSync } from "node:child_process";
-import { FileSystemError, FileType, window, workspace } from "../support/vscodeStub";
+import { commands, FileSystemError, FileType, window, workspace } from "../support/vscodeStub";
 import {
   runInboxImport,
   countPendingInboxRecords,
@@ -432,5 +432,32 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
     });
 
     expect(messages[0]).toContain("この作品は GitHub と同期していません。");
+  });
+
+  it("2台の直しが重なって受け取らなかったら、理由と［保存・同期］のボタンを出し、押すと開く", async () => {
+    const work = makeWork("receive-overlap");
+    const buttons: unknown[] = [];
+    const executed: string[] = [];
+    const info = window.showInformationMessage;
+    const execute = commands.executeCommand;
+    Object.assign(window, {
+      showInformationMessage: async (message: string, ...items: unknown[]) => {
+        messages.push(message);
+        buttons.push(...items);
+        return "保存・同期";
+      },
+    });
+    Object.assign(commands, { executeCommand: async (command: string) => void executed.push(command) });
+    try {
+      await importOutboxInbox(work, {
+        receive: async () => ({ kind: "skipped", reason: "重なったわけ。", next: "saveAndSync" }),
+      });
+      await vi.waitFor(() => expect(executed).toEqual(["novelai.saveAndSync"]));
+    } finally {
+      Object.assign(window, { showInformationMessage: info });
+      Object.assign(commands, { executeCommand: execute });
+    }
+    expect(messages[0]).toContain("重なったわけ。");
+    expect(buttons).toEqual(["保存・同期"]);
   });
 });

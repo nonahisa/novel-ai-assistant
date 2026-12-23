@@ -2,11 +2,11 @@ import * as path from "../core/paths";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
 import {
+  fastForwardKeepingEdits,
   fetchRemote,
   readSyncStatus,
   runGit,
   pullFastForward,
-  pullFastForwardAutostash,
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
@@ -681,23 +681,19 @@ export async function prepareEditingFolder(
   // 取り寄せる先が無く、ここで失敗すると以後ずっと止まる。送信（push -u）に任せる
   if (status.kind !== "tracked") return undefined;
 
-  const pulled = await pullFastForwardAutostash(folder, run);
-  if (pulled.ok) return undefined;
-  if (pulled.failure.kind === "diverged") {
-    // 編集用フォルダーの中身は、提案・鍵の台帳以外すべて作者の側から作り直せる。
-    // 両方の台帳を混ぜて取っておき、相手の最新へ合わせてから台帳を戻す
+  // 編集用フォルダーの中身は、提案・鍵の台帳以外すべて作者の側から作り直せる。
+  // 両方の台帳を混ぜて取っておき、相手の最新へ合わせてから台帳を戻す
+  const reconcile = async (): Promise<PushOutcome | undefined> => {
     const reconciled = await reconcileDiverged(folder, run, { registeredWorks });
     return reconciled.ok ? undefined : { ok: false, detail: reconciled.detail };
-  }
-  return {
-    ok: false,
-    detail:
-      pulled.failure.kind === "failed"
-        ? pulled.failure.detail
-        : pulled.failure.kind === "conflicted"
-          ? "編集用フォルダーに残っていた変更が、GitHub の新しい内容と食い違ったため、取り寄せを止めました"
-          : "編集用フォルダーに記録していない変更が残っているため、取り寄せられませんでした",
   };
+  // 食い違ったまま残っているフォルダー（前に止まったもの）も、早送りでは二度と進めない
+  if (status.unmerged > 0) return reconcile();
+  const pulled = await fastForwardKeepingEdits(folder, run);
+  if (pulled.ok) return undefined;
+  // 分かれている・残っていた変更が GitHub の新しい内容と重なる。**止めると、以後ずっと渡せなくなる**
+  if (pulled.failure.kind !== "failed" && pulled.failure.kind !== "interrupted") return reconcile();
+  return { ok: false, detail: pulled.failure.detail };
 }
 
 /**

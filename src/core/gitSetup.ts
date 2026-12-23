@@ -1,12 +1,13 @@
 import { execFile } from "node:child_process";
 import * as vscode from "vscode";
-import { hasLeftoverConflicts, parseStatusPorcelainPaths, runGitForPaths, type GitCommandResult, type GitCommandRunner } from "./git";
+import { parseStatusPorcelainPaths, readLeftoverConflicts, runGitForPaths, type GitCommandResult, type GitCommandRunner } from "./git";
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
 import { findMassDeletion, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
+import { describeUndecidedText } from "./conflictFile";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -51,6 +52,11 @@ export interface GitSetupResult {
    * （warning しか出さずに止まった）に、空の理由の代わりに添える
    */
   code?: number;
+  /**
+   * どちらの文を残すか決まっていないファイルがあるので記録しなかった（`commitAll` のみ。置き場の根からの道）。
+   * 知らせに「残す文を選ぶ」を出すための印
+   */
+  undecided?: string[];
 }
 
 /**
@@ -211,8 +217,15 @@ export async function commitAll(
 ): Promise<GitSetupResult> {
   // **最後の関所。** `add -A` は、食い違ったままのファイルも「解決した」ことにして記録する。
   // どの道から来ても、競合マーカーの残った原稿は記録しない
-  if (await hasLeftoverConflicts(cwd, run)) {
-    return { ok: false, stopped: true, detail: "2台の直しが食い違ったままのファイルがあるので、記録していません。残す文を選んでから、もう一度お試しください。" };
+  const leftover = await readLeftoverConflicts(cwd, run);
+  if (!leftover) {
+    return {
+      ok: false,
+      detail: "2台の文が食い違ったままのファイルが無いかを確かめられなかったので、まだ記録していません。もう一度お試しください。",
+    };
+  }
+  if (leftover.length > 0) {
+    return { ok: false, detail: describeUndecidedText(leftover), undecided: leftover };
   }
   // **「読めない」を「消した」と記録しない**（設計書5.5.22）。消えたという道を1つずつ調べ、無いと言い切れなければ、
   // 何も索引へ載せないうちに止める
@@ -225,7 +238,10 @@ export async function commitAll(
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
   if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
-  if (skipped.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(skipped.value) };
+  if (skipped.value.length > 0) {
+    await unstage(cwd, run, []);
+    return { ok: false, stopped: true, detail: unreadableStopped(skipped.value) };
+  }
 
   // **まとめて消えた形は、理由が何であってもここで止まる**（読めない・一覧が空・本当に無い）。
   // 改名を消えたと数えないために、索引へ載せたあとの差分で見る
@@ -233,14 +249,7 @@ export async function commitAll(
     const found = await findMassDeletion(cwd, run, "staged");
     if (!found.ok) return { ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN };
     if (found.value && hasUnseenDeletion(found.value, options.acceptDeleted ?? [])) {
-      // 「消した」を索引に残さない（ソース管理の画面の記録や、次の合流が拾う）。ほかの変更は載せたままでよい
-      await runGitForPaths(
-        run,
-        ["reset", "-q"],
-        massDeletionPaths(found.value).map((one) => `:(top,literal)${one}`),
-        cwd,
-        LOCAL_TIMEOUT_MS
-      );
+      await unstage(cwd, run, massDeletionPaths(found.value));
       return { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) };
     }
   }
@@ -259,6 +268,17 @@ export async function commitAll(
     return failure(committed);
   }
   return { ok: true };
+}
+
+/**
+ * 止めたときに、`add -A` で載せた分を索引から下ろす。**「消した」を残すと、ソース管理の画面の記録や次の合流が拾う。**
+ *
+ * 合流の途中では、下ろすのは消えた分だけにする（全部を下ろすと、作者が合わせ終えたファイルの印まで消える）
+ */
+async function unstage(cwd: string, run: GitCommandRunner, deleted: readonly string[]): Promise<void> {
+  const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  const targets = merging.code === 1 ? [":/"] : deleted.map((one) => `:(top,literal)${one}`);
+  await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
 }
 
 /**

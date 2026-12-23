@@ -86,7 +86,7 @@ const LAUNCH: LaunchOptions = {
     await initRepoWithFirstCommit(workFolder);
     await addLocalRemote(workFolder, remote);
     const there = path.join(root, "もう1台");
-    await git(root, ["clone", "--quiet", remote, there]);
+    await git(root, ["clone", "--quiet", "-c", "core.autocrlf=false", remote, there]);
     await git(there, ["config", "user.name", "もう1台"]);
     await git(there, ["config", "user.email", "e2e-there@example.invalid"]);
     await git(there, ["config", "core.autocrlf", "false"]);

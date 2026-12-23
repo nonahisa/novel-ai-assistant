@@ -7263,13 +7263,18 @@ export async function activate(
               case "nothing":
                 return { kind: "received" };
               case "skipped":
-                return { kind: "skipped", reason: outcome.reason };
+                return {
+                  kind: "skipped",
+                  reason: outcome.reason,
+                  ...(outcome.next ? { next: outcome.next } : {}),
+                };
               case "conflicted":
                 return {
                   kind: "skipped",
                   reason:
-                    "GitHub の分は受け取りましたが、書きかけと同じ箇所が食い違いました。" +
+                    "2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。" +
                     conflictFixHint(true),
+                  next: "saveAndSync",
                 };
               case "failed":
                 // **`skipped` に畳まない**（2026-11-02）。畳むと原稿箱の知らせが「受け取らなかった」
