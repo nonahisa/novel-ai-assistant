@@ -3657,6 +3657,11 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   let saveFailKind = null;
 
   function askSave() {
+    // 名前を変えている間は保存を始めない。変えなかったら、戻したところで頼み直す
+    if (typeof renameHeld !== "undefined" && renameHeld) {
+      renameSaveAsked = true;
+      return;
+    }
     /*
       **同じ本文を送り直すのは、返事の来ていない便があるときだけ**（force）。
       前の便が受け手の居ないところへ消えていても、ここで送った便が届けば入る。
@@ -3706,7 +3711,6 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       if (typeof renameHeld !== "undefined" && renameHeld) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        return;
       }
       askSave();
     },
@@ -6045,12 +6049,17 @@ ${RESUME_WRITING_LABEL ? `
   */
   let renameHeld = false;
   let renameHoldTimer = null;
+  /** 止めている間に保存を押したか（変えたときは、止める前の保存ですべて書けている） */
+  let renameSaveAsked = false;
   /** 頼んだ拡張機能が返事をしないまま消えても、打てないままにしない */
   const RENAME_HOLD_MAX_MS = 15000;
 
   function takeRenameHold(message) {
     if (message.on !== true) {
+      const saveAsked = renameSaveAsked;
       releaseRenameHold();
+      // 頼み直すのは、変えなかったと分かったこの道だけ（上限で戻した道では、古い名前へ書きかねない）
+      if (saveAsked) askSave();
       return;
     }
     if (composing) {
@@ -6071,6 +6080,7 @@ ${RESUME_WRITING_LABEL ? `
     renameHoldTimer = null;
     renameHeld = false;
     setReviewLocked(reviewLockBand.classList.contains("open"));
+    renameSaveAsked = false;
   }
 
   /** 変換が終わったあとに、待たせていた状態を当てる（確定ぶんの input を待つため1周まわす） */

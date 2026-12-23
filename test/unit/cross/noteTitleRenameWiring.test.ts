@@ -22,12 +22,21 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
 
   test("名前を変えている間に届いた字は、文書へ当てる前に待たせ、変わったら新しい名前へ回す", () => {
     const apply = source.slice(source.indexOf("const applyScreenEdit = async"));
-    const wait = apply.indexOf("await move.promise");
+    // 待たせ方・回し方は動きで見る（core/renameLateEdits.test.ts）。ここは、当てる前に通ることだけ
+    const wait = apply.indexOf("await lateEdits.route(item.text,");
     expect(wait).toBeGreaterThan(0);
-    expect(apply.indexOf("this.carryLateEdit(to, move.base, item.text)")).toBeGreaterThan(wait);
     // 校閲中の確かめ・文書を読む所より先
     expect(apply.indexOf("this.lockedByEditor(document)")).toBeGreaterThan(wait);
     expect(apply.indexOf("const before = toLf(document.getText())")).toBeGreaterThan(wait);
+  });
+
+  test("走っている保存を、始まりと終わりの両方で見張る。画面の保存は、済む前に時刻を控える", () => {
+    const extension = srcSource("extension.ts");
+    expect(extension).toMatch(/onWillSaveTextDocument\(\(event\) => noteTitleRenamer\.saveStarted\(event\.document\)\)/);
+    expect(extension).toMatch(/onDidSaveTextDocument\(\(document\) => noteTitleRenamer\.saveFinished\(document\)\)/);
+    const request = source.slice(source.indexOf('case "saveRequest":'));
+    expect(request.indexOf("lastSaveAskedAt = Date.now()")).toBeGreaterThan(0);
+    expect(request.indexOf("lastSaveAskedAt = Date.now()")).toBeLessThan(request.indexOf("await this.saveFromButton("));
   });
 
   test("回せなかった字は捨てずに控える", () => {
@@ -39,7 +48,7 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
     const html = srcSource("views/manuscriptEditorHtml.ts");
     const at = html.lastIndexOf('if (event.key !== "s" && event.key !== "S") return;');
     const listener = html.slice(at, at + 900);
-    expect(listener).toMatch(/renameHeld\) \{\s*event\.preventDefault\(\);\s*event\.stopImmediatePropagation\(\);\s*return;/);
+    expect(listener).toMatch(/renameHeld\) \{\s*event\.preventDefault\(\);\s*event\.stopImmediatePropagation\(\);/);
     expect(listener.indexOf("askSave();")).toBeGreaterThan(listener.indexOf("stopImmediatePropagation"));
   });
 });

@@ -71,6 +71,15 @@ export function fitsFileNameLength(filePath: string, fileName: string): boolean 
   return fileName.length <= NAME_MAX && folder.length + fileName.length <= WINDOWS_PATH_MAX;
 }
 
+/**
+ * Windows が装置の名前として予約している名前か（`CON.md` も使えない。最初の「.」までで決まる）。
+ * ほかの OS では作れるが、作品は機械のあいだで同期するので、どこでも断る
+ */
+export function isReservedFileName(fileName: string): boolean {
+  const head = fileName.split(".")[0].trim();
+  return /^(?:CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(?:COM|LPT)[0-9\u00b9\u00b2\u00b3])$/i.test(head);
+}
+
 export function planNoteTitleRename(input: {
   filePath: string;
   text: string;
@@ -85,6 +94,13 @@ export function planNoteTitleRename(input: {
   if (!retitledFileName(fileName, title)) return { kind: "none" };
   const check = checkSubtitleRetitle(fileName, title);
   if (!check.ok) return { kind: "refused", title: head, reason: check.reason };
+  if (isReservedFileName(check.fileName)) {
+    return {
+      kind: "refused",
+      title: head,
+      reason: `「${check.fileName}」は、Windows が別の用途に使う名前です。`,
+    };
+  }
   if (!fitsFileNameLength(input.filePath, check.fileName)) {
     return {
       kind: "refused",
@@ -133,7 +149,13 @@ export interface NoteTitleSwapSteps {
   settle(): Promise<boolean>;
   /** 未保存の字があるか */
   hasUnsaved(): boolean;
-  save(): Promise<boolean>;
+  /** 保存を頼んで待つ。**未保存かどうかに関係なく頼む**（走っている本体の保存に合流するため） */
+  save(): Promise<NoteTitleSaveOutcome>;
+  /**
+   * 保存が走っておらず、最後の保存から十分に間が空いているか。画面を止めすぎていないかもここで見る。
+   * **待ちを挟まずに答えること**（改名を始める直前にも見る）
+   */
+  quiet(): boolean;
   /**
    * これから届く字を、古い名前の文書へ当てずに待たせる。もう届いている字が残っていたら false
    */
@@ -149,14 +171,20 @@ export interface NoteTitleSwapSteps {
   finish(renamed: boolean): void;
 }
 
+/** 保存を頼んだ結果。refused は保存できなかった、timeout は待つ上限を過ぎた */
+export type NoteTitleSaveOutcome = "saved" | "refused" | "timeout";
+
 export type NoteTitleSwapResult =
   | { kind: "renamed"; fileName: string }
   | { kind: "none" }
   | { kind: "refused"; title: string; reason: string }
   /** 手が動いている（変換中・待つ間に字が入った）。少し待てば変えられる */
   | { kind: "busy" }
-  /** 保存できない・字が当たり終わらない・改名に失敗。理由は頼んだ先がもう出している */
-  | { kind: "failed" };
+  /** 変えられなかった。`reason` が無ければ、理由は頼んだ先がもう出している */
+  | { kind: "failed"; reason?: string };
+
+export const SAVE_REFUSED_REASON = "保存できなかったため";
+export const SAVE_STUCK_REASON = "保存が終わらないため";
 
 /** 同じ名前のファイルがあるときの理由 */
 export function sameNameReason(fileName: string): string {
@@ -171,35 +199,92 @@ export function sameNameReason(fileName: string): string {
  * 届いた字を当て終える → 保存する → これから届く字を待たせる → 題を読む → 変える、の順にし、
  * 最後の確かめから改名までは待ちを挟まない。
  *
- * @param onlyTitle この題のままのときだけ変える（自動のとき。保存のあとに打ちかけた題で変えない）
+ * **走っている保存が改名のあとに書き終わっても、古い名前のファイルが戻る。** 保存は2回頼む（1回目が
+ * 参加者の処理中で合流できなくても、2回目が書き込みに合流できることがある）。それでも合流できない
+ * 間合いが残るので、最後は `quiet` で決める。保存が動いていたら、画面を戻して出直す（止めたまま待たない）。
+ *
+ * @param onlyTitle この題のままのときだけ変える（作者に見せた題・作者が保存した題）
  */
 export async function runNoteTitleSwap(
   steps: NoteTitleSwapSteps,
-  onlyTitle?: string
+  onlyTitle: string
 ): Promise<NoteTitleSwapResult> {
   let renamed = false;
   try {
     if (!(await steps.hold())) return { kind: "busy" };
     if (!(await steps.settle())) return { kind: "failed" };
-    if (steps.hasUnsaved() && !(await steps.save())) {
-      // 保存を待つ間に続きが入ると、保存できていても false が返る。未保存が残るなら出直す
-      return { kind: steps.hasUnsaved() ? "busy" : "failed" };
+    for (let round = 0; round < 2; round++) {
+      const before = await steps.text();
+      const saved = await steps.save();
+      if (saved === "timeout") return { kind: "busy" };
+      if (saved === "refused") {
+        // 保存を待つ間に続きが入ると、書けていても「できなかった」が返る。本文が同じなら本当に断られた
+        if ((await steps.text()) !== before) return { kind: "busy" };
+        return { kind: "failed", reason: SAVE_REFUSED_REASON };
+      }
+      if (!steps.quiet()) return { kind: "busy" };
     }
     if (!(await steps.block())) return { kind: "busy" };
     const text = await steps.text();
     if (steps.hasUnsaved()) return { kind: "busy" };
     const plan = steps.plan(text);
     if (plan.kind !== "rename") return plan;
-    if (onlyTitle !== undefined && plan.title !== onlyTitle) return { kind: "none" };
+    if (plan.title !== onlyTitle) return { kind: "none" };
     if (await steps.exists(plan.fileName)) {
       return { kind: "refused", title: plan.title, reason: sameNameReason(plan.fileName) };
     }
     // 上の待ちの間に、ほかの道（ほかの拡張機能など）で本文が変わっていないか
     if ((await steps.text()) !== text) return { kind: "busy" };
-    if (steps.hasUnsaved()) return { kind: "busy" };
+    if (steps.hasUnsaved() || !steps.quiet()) return { kind: "busy" };
     renamed = await steps.rename(plan.fileName);
     return renamed ? { kind: "renamed", fileName: plan.fileName } : { kind: "failed" };
   } finally {
     steps.finish(renamed);
   }
+}
+
+/* ── 後ろの備え：古い名前が残った・戻ったときの知らせ ─────────── */
+
+/** 改名のあとに戻ってきた、古い名前のファイルの見立て */
+export type OldNameFile = "same" | "oldIsNewer" | "newIsNewer" | "unknown";
+
+/**
+ * 古い名前の未保存の字と、戻ってきた古い名前のファイルを、作者に知らせる文。
+ * **ファイルは消さない**ので、どちらが新しいかと、どう片づけるかまで書く。
+ */
+export function oldNameNotice(input: {
+  oldName: string;
+  newName: string;
+  /** 古い名前の画面に、保存していない字が残っている */
+  unsaved: boolean;
+  /** 古い名前のファイルが戻っていれば、その見立て */
+  back?: OldNameFile;
+}): string {
+  const { oldName, newName, unsaved, back } = input;
+  const parts: string[] = [];
+  if (unsaved) {
+    parts.push(
+      `古い名前「${oldName}」の画面に、保存していない字が残っています。保存せずに、その字を「${newName}」へ写してください。`
+    );
+  }
+  if (back === undefined) {
+    parts.push(
+      `古い名前のファイルができていたら、同じ話が2つになっています。中身を見比べて、「${newName}」のほうへまとめてください。`
+    );
+    return parts.join("");
+  }
+  parts.push(`名前を変えたあとに、古い名前のファイル「${oldName}」がもう一度できました。`);
+  if (back === "same") {
+    parts.push(`中身は「${newName}」と同じです。「${oldName}」のほうを削除してください。`);
+  } else {
+    parts.push(
+      back === "oldIsNewer"
+        ? `「${oldName}」のほうが新しいです。`
+        : back === "newIsNewer"
+          ? `「${newName}」のほうが新しいです。`
+          : "どちらが新しいかは分かりませんでした。",
+      `中身を見比べ、足りない字を「${newName}」へ写してから、「${oldName}」を削除してください。`
+    );
+  }
+  return parts.join("");
 }

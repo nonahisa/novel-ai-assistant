@@ -2674,6 +2674,11 @@ export async function activate(
     state: verifiedState(context.workspaceState),
     refresh: (workId) => treeProvider.refresh(workId),
   });
+  // 走っている保存の途中で名前を変えないための見張り（保存の中身には触らない）
+  context.subscriptions.push(
+    vscode.workspace.onWillSaveTextDocument((event) => noteTitleRenamer.saveStarted(event.document)),
+    vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document))
+  );
   const manuscriptDeps = {
     highlighter,
     noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),

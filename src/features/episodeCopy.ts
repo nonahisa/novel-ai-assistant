@@ -23,10 +23,13 @@ import { formatChapterLabel, stripChapterLabel } from "../core/episodeLabel";
 import { notifyDone } from "../views/notify";
 import { askText } from "../views/dialogs";
 import { followEpisodeFileRenames, renameFollowNotice } from "./episodeLedgers";
+import { noteCoverFileName } from "../core/noteCover";
+import { scanWork } from "../core/scanner";
 import {
   carryAppearanceToRenamed,
   closeRenamedManuscript,
 } from "./manuscriptEditor";
+import { moveNoteCover } from "./noteCoverHost";
 
 /**
  * 話のサブタイトル・本文をコピーする／ファイル名にサブタイトルを付ける
@@ -216,7 +219,7 @@ export async function renameWithSubtitle(
  * 話のファイルの名前を変え、パスで話を指す記録を付け替える（名前を変える道はここを通す）。
  *
  * 開いている原稿エディターの見た目の持ち越し → 上書きしない改名 → 古い名前の面を閉じる →
- * 編集の記録 → 記録の付け替え（章立て・本の設計図・年表・投稿状態・読みの辞書・
+ * 扉絵 → 編集の記録 → 記録の付け替え（章立て・本の設計図・年表・投稿状態・読みの辞書・
  * 話数の無い話の各話あらすじ） → 知らせ、の順。
  */
 export async function applyEpisodeRename(
@@ -234,10 +237,15 @@ export async function applyEpisodeRename(
   } = {}
 ): Promise<boolean> {
   const target = path.join(path.dirname(episode.filePath), next);
+  /*
+    英字の大小だけの違いは、Windows では同じ1つのファイル。古い名前の面も新しい名前の面も同じ鍵なので、
+    閉じると開いたばかりの新しい面まで閉じる。閉じなくても、保存先は同じファイルのまま
+  */
+  const caseOnly = path.isSamePath(episode.filePath, target);
   try {
     // **開いている原稿エディターの見た目を新しい名前へ持って行く**
     // （.md 化と同じ手当て。名前を変える前に取る。設計書6.25.5）
-    carryAppearanceToRenamed(episode.filePath, target);
+    if (!caseOnly) carryAppearanceToRenamed(episode.filePath, target);
     // **上書きしない。** 同じ名前があれば失敗させる
     await vscode.workspace.fs.rename(
       path.toUri(episode.filePath),
@@ -245,7 +253,7 @@ export async function applyEpisodeRename(
       { overwrite: false }
     );
     // 古い名前の面を閉じる（残すと保存で消えたはずのファイルが復活する。6.12.1）
-    closeRenamedManuscript(episode.filePath);
+    if (!caseOnly) closeRenamedManuscript(episode.filePath);
   } catch (error) {
     void vscode.window.showErrorMessage(
       `名前を変えられませんでした: ${
@@ -261,6 +269,8 @@ export async function applyEpisodeRename(
     return false;
   }
 
+  // 面を開き直す前に動かす（あとだと、枠が空のまま開く）。失敗しても改名は済んでいる
+  const coverProblem = await followNoteCover(work, episode.filePath, target);
   options.onRenamed?.(target);
 
   await recordEdit(work, {
@@ -277,9 +287,43 @@ export async function applyEpisodeRename(
     { fromPath: episode.filePath, toPath: target },
   ]);
   const notice = renameFollowNotice(options.doneText ?? `${next} に変えました。`, summary);
-  if (notice.warn) void vscode.window.showWarningMessage(notice.text);
-  else notifyDone(notice.text);
+  // 扉絵の理由は同じ1枚に添える（知らせを何枚も重ねない）
+  if (notice.warn || coverProblem) {
+    void vscode.window.showWarningMessage(`${notice.text}${coverProblem ?? ""}`);
+  } else notifyDone(notice.text);
   return true;
+}
+
+/** 記事の扉絵を新しい名前へ連れて行く（設計書6.69）。作者に伝える理由があれば返す */
+async function followNoteCover(
+  work: WorkEntry,
+  from: string,
+  to: string
+): Promise<string | undefined> {
+  try {
+    return await moveNoteCover(work, from, to, async () => {
+      // 扉絵の名前は、保存先が大小を分けないことがあるので小文字でそろえて比べる
+      const cover = noteCoverFileName(from).toLowerCase();
+      try {
+        const { episodes } = await scanWork(work);
+        return episodes.some(
+          (one) =>
+            !path.isSamePath(one.filePath, to) &&
+            noteCoverFileName(one.filePath).toLowerCase() === cover
+        );
+      } catch {
+        // 分からないときは写す側へ倒す（余分な1枚は残るが、ほかの記事の扉絵は消えない）
+        return true;
+      }
+    });
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("扉絵の名前を合わせられませんでした", {
+      ファイル: path.basename(from),
+      理由: error instanceof Error ? error.message : String(error),
+    });
+    return undefined;
+  }
 }
 
 async function read(

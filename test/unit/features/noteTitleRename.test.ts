@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath, fsPathOf } from "../support/osPath";
@@ -17,6 +17,7 @@ const face = vi.hoisted(() => ({
   idle: Infinity,
   holdOk: true,
   onHold: undefined as (() => void) | undefined,
+  onMoved: undefined as (() => void) | undefined,
 }));
 
 vi.mock("../../../src/features/manuscriptEditor", () => ({
@@ -26,6 +27,7 @@ vi.mock("../../../src/features/manuscriptEditor", () => ({
   manuscriptRenameFaces: () => ({
     count: 1,
     idleMs: () => face.idle,
+    saveIdleMs: () => Infinity,
     hold: async () => {
       face.calls.push("hold");
       face.onHold?.();
@@ -33,7 +35,10 @@ vi.mock("../../../src/features/manuscriptEditor", () => ({
     },
     block: async () => (face.calls.push("block"), true),
     prepare: () => void face.calls.push("prepare"),
-    moved: async (to: string) => void face.calls.push(`moved ${to.split(/[\\/]/).pop()}`),
+    moved: async (to: string) => {
+      face.calls.push(`moved ${to.split(/[\\/]/).pop()}`);
+      face.onMoved?.();
+    },
     release: () => void face.calls.push("release"),
   }),
 }));
@@ -61,6 +66,9 @@ vi.mock("../../../src/views/notify", async (original) => ({
 }));
 
 const { NoteTitleRenamer } = await import("../../../src/features/noteTitleRename");
+const { applyEpisodeRename } = await import("../../../src/features/episodeCopy");
+// 名前を変える途中で動的に読むので、偽の時計を回す前に読んでおく
+await import("../../../src/features/presave");
 
 const work: WorkEntry = { id: "w", title: "note", folderPath: absPath("note"), registeredAt: "" };
 const OLD = "2026-12-13.md";
@@ -88,6 +96,7 @@ interface FakeDocument {
   save(): Promise<boolean>;
 }
 let document: FakeDocument;
+let episodeNames: string[];
 
 function open(name: string, text: string): FakeDocument {
   const uri = Uri.file(at(name));
@@ -110,7 +119,7 @@ function renamer(): InstanceType<typeof NoteTitleRenamer> {
   return new NoteTitleRenamer({
     workOf: (filePath) => (filePath.includes("ほか") ? undefined : work),
     episodesOf: async () =>
-      [OLD, NEW].map((fileName) => ({ ...parseEpisodeFileName(fileName), fileName, filePath: at(fileName) })) as unknown as EpisodeFile[],
+      episodeNames.map((fileName) => ({ ...parseEpisodeFileName(fileName), fileName, filePath: at(fileName) })) as unknown as EpisodeFile[],
     state: { get: (key) => state.get(key), update: async (key, value) => void state.set(key, value) },
     refresh: () => void face.calls.push("refresh"),
   });
@@ -118,10 +127,13 @@ function renamer(): InstanceType<typeof NoteTitleRenamer> {
 
 const save = (target: InstanceType<typeof NoteTitleRenamer>): void =>
   target.savedByAuthor(document as unknown as Parameters<typeof target.savedByAuthor>[0]);
-const rest = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+/** 保存のあとの静かな間（2秒）と、手が止まるのを待つ間を越えるまで進める */
+const rest = (ms = 3000) => vi.advanceTimersByTimeAsync(ms);
 const names = () => [...disk.keys()].map((key) => key.split(/[\\/]/).pop());
 
+afterEach(() => void vi.useRealTimers());
 beforeEach(() => {
+  vi.useFakeTimers();
   editorMode = false;
   lock = undefined;
   setting = "ask";
@@ -134,8 +146,14 @@ beforeEach(() => {
   face.idle = Infinity;
   face.holdOk = true;
   face.onHold = undefined;
+  face.onMoved = undefined;
+  episodeNames = [OLD, NEW];
   disk = new Map([[onDisk(OLD), new TextEncoder().encode(TEXT)]]);
-  workspace.fs = memoryFs(disk);
+  workspace.fs = memoryFs(disk, { readDirectory: "nested", folderStat: { type: 2, ctime: 0, mtime: 0, size: 0 } });
+  (workspace.fs as unknown as { copy: unknown }).copy = async (from: { fsPath: string }, to: { fsPath: string }) => {
+    if (disk.has(to.fsPath)) throw new Error("exists");
+    disk.set(to.fsPath, disk.get(from.fsPath)!);
+  };
   (workspace as unknown as { getConfiguration: unknown }).getConfiguration = () => ({
     get: (key: string, fallback?: unknown) => (key === "noteEditor.titleToFileName" ? setting : fallback),
     update: async (key: string, value: unknown) => void updates.push([key, value]),
@@ -202,15 +220,80 @@ describe("訊く（既定）", () => {
     expect(asked).toHaveLength(2);
   });
 
-  test("訊いている間に題と本文が変わっていたら、いまの題で変え、打った字は保存してから移す", async () => {
+  test("訊いている間に本文だけが変わっていたら、打った字は保存してから移す", async () => {
     save(renamer());
     await rest();
-    document.text = "# 新しい題\n\n本文と続き。\n";
+    document.text = "# 進捗報告6\n\n本文と続き。\n";
     document.isDirty = true;
     answer("変える");
     await rest();
-    expect(names()).toEqual(["2026-12-13_新しい題.md"]);
+    expect(names()).toEqual([NEW]);
     expect(new TextDecoder().decode([...disk.values()][0])).toContain("続き");
+  });
+
+  test.each(["変える", "次回からは自動で変える"])(
+    "見せた題と、いまの題が違うときの［%s］は、変えずに、いまの題で訊き直す",
+    async (button) => {
+      save(renamer());
+      await rest();
+      document.text = "# 新しい題\n\n本文。\n";
+      document.isDirty = true;
+      answer(button);
+      await rest();
+      expect(names(), "見せていない名前には変えない").toEqual([OLD]);
+      expect(asked).toHaveLength(2);
+      expect(asked[1]).toContain("2026-12-13_新しい題.md");
+      // 自動の設定は、押したとおり入れる
+      expect(updates).toEqual(button === "変える" ? [] : [["noteEditor.titleToFileName", "auto"]]);
+      answer("変える");
+      await rest();
+      expect(names()).toEqual(["2026-12-13_新しい題.md"]);
+    }
+  );
+
+  test("［今の名前のまま］が控えるのは、見せた題（いまの題ではない）", async () => {
+    const target = renamer();
+    save(target);
+    await rest();
+    document.text = "# 新しい題\n";
+    answer("今の名前のまま");
+    await rest();
+    save(target);
+    await rest();
+    expect(asked, "見せていない題は、断られていない").toHaveLength(2);
+    expect(asked[1]).toContain("新しい題");
+  });
+
+  test("知らせを放っておいて題を変えたら、次の保存で訊き直す。古い知らせのボタンでは何も変えない", async () => {
+    const target = renamer();
+    save(target);
+    await rest();
+    const old = answer;
+    document.text = "# 新しい題\n";
+    save(target);
+    await rest();
+    expect(asked).toHaveLength(2);
+    old("変える");
+    await rest();
+    expect(names()).toEqual([OLD]);
+    expect(done.at(-1)).toContain("新しい知らせで選んでください");
+    old(undefined);
+    answer("変える");
+    await rest();
+    expect(names()).toEqual(["2026-12-13_新しい題.md"]);
+  });
+
+  test("知らせを放っておいて設定を自動にしたら、次の保存で変わる", async () => {
+    const target = renamer();
+    save(target);
+    await rest();
+    setting = "auto";
+    save(target);
+    await rest(4000);
+    expect(names()).toEqual([NEW]);
+    answer("変える");
+    await rest();
+    expect(names(), "古い知らせを押しても、何も起きない").toEqual([NEW]);
   });
 
   test("訊いている間に別のタブへ替えても・原稿を閉じても、変えるのは訊いた原稿だけ", async () => {
@@ -251,7 +334,7 @@ describe("訊く（既定）", () => {
     save(renamer());
     await rest();
     answer("変える");
-    await rest(400);
+    await rest(3000);
     expect(face.calls.filter((one) => one === "hold")).toHaveLength(2);
     expect(names()).toEqual([NEW]);
   });
@@ -263,7 +346,7 @@ describe("自動", () => {
     save(renamer());
     await rest(300);
     expect(names(), "保存が走り終わるのを待つ").toEqual([OLD]);
-    await rest(900);
+    await rest(3000);
     expect(asked).toEqual([]);
     expect(names()).toEqual([NEW]);
     expect(done[0]).toContain(OLD);
@@ -275,10 +358,114 @@ describe("自動", () => {
     await rest(100);
     document.text = "# 進捗報告6の打ちか\n";
     document.isDirty = true;
-    await rest(1100);
+    await rest(3000);
     expect(names()).toEqual([OLD]);
     expect(face.calls.at(-1)).toBe("release");
   });
+
+  test("待つ間に題を変えて保存し直したら、あとの題で変わる（捨てない）", async () => {
+    setting = "auto";
+    const target = renamer();
+    save(target);
+    await rest(500);
+    document.text = "# 新しい題\n";
+    save(target);
+    await rest(8000);
+    expect(names()).toEqual(["2026-12-13_新しい題.md"]);
+  });
+});
+
+describe("文字コード", () => {
+  const opened: Array<[string, unknown]> = [];
+  beforeEach(() => {
+    opened.length = 0;
+    (workspace as unknown as { openTextDocument: unknown }).openTextDocument = async (
+      uri: { fsPath: string },
+      options: { encoding?: string }
+    ) => {
+      opened.push([uri.fsPath.split(/[\\/]/).pop()!, options.encoding]);
+      face.calls.push("open");
+      return { encoding: options.encoding };
+    };
+  });
+
+  test("「エンコード付きで再度開く」で開いていた原稿は、面を開き直す前に、同じ文字コードで開いておく", async () => {
+    (document as unknown as { encoding: string }).encoding = "shiftjis";
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest();
+    expect(opened).toEqual([[NEW, "shiftjis"]]);
+    expect(face.calls.indexOf("open")).toBeLessThan(face.calls.indexOf(`moved ${NEW}`));
+    expect(warned).toEqual([]);
+  });
+
+  test("文字コードを教えない古い VS Code では、Shift_JIS の原稿の名前を変えない", async () => {
+    // 「題」と本文（Shift_JIS のバイト。UTF-8 としては読めない）
+    disk.set(onDisk(OLD), Uint8Array.from([0x23, 0x20, 0x91, 0xe8, 0x0a, 0x82, 0xa0, 0x82, 0xa2, 0x82, 0xa4, 0x0a]));
+    document.save = async () => true;
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest();
+    expect(names()).toEqual([OLD]);
+    expect(warned.join()).toContain("Shift_JIS");
+  });
+});
+
+describe("改名のあと", () => {
+  test("古い名前のファイルが戻っていたら、消さずに、どちらが新しいかと片づけ方を知らせる", async () => {
+    face.onMoved = () =>
+      void setTimeout(() => disk.set(onDisk(OLD), new TextEncoder().encode("# 進捗報告6\n\n古い本文。\n")), 700);
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest(8000);
+    expect(names()).toEqual(expect.arrayContaining([OLD, NEW]));
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain(`古い名前のファイル「${OLD}」`);
+    expect(warned[0]).toContain(NEW);
+  });
+
+  test("古い名前の画面に未保存の字が残っていたら、古い名前のファイルができたときの案内も書く", async () => {
+    // 標準のエディターなど、閉じる口の無い画面が古い名前のまま残った
+    face.onMoved = () => void (document.isDirty = true);
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest(8000);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("保存していない字");
+    expect(warned[0]).toContain("古い名前のファイルができていたら");
+  });
+
+  test.runIf(process.platform === "win32")(
+    "英字の大小だけの改名は、面を閉じず、古い名前の警告も出さない",
+    async () => {
+      const lower = "2026-12-13_report.md";
+      const upper = "2026-12-13_Report.md";
+      episodeNames = [lower];
+      disk.clear();
+      disk.set(onDisk(lower), new TextEncoder().encode("# Report\n"));
+      document = open(lower, "# Report\n");
+      // Windows のファイルの場所は大小を分けない
+      const stat = workspace.fs.stat;
+      (workspace.fs as unknown as { stat: unknown }).stat = async (uri: { fsPath: string }) => {
+        const found = [...disk.keys()].find((key) => key.toLowerCase() === uri.fsPath.toLowerCase());
+        return stat({ fsPath: found ?? uri.fsPath } as never);
+      };
+      save(renamer());
+      await rest();
+      answer("変える");
+      await rest(200);
+      document.isDirty = true;
+      await rest(8000);
+      expect(names()).toEqual([upper]);
+      expect(face.calls, "打っていた面を閉じない").not.toContain("close");
+      expect(face.calls.at(-2), "打てるように戻す").toBe("release");
+      expect(warned).toEqual([]);
+    }
+  );
 });
 
 describe("訊かない・変えない", () => {
@@ -334,5 +521,34 @@ describe("扉絵", () => {
     expect(disk.get(cover("2026-12-13.png"))).toEqual(Uint8Array.from([1]));
     expect(disk.get(cover("2026-12-13_進捗報告6.png"))).toEqual(Uint8Array.from([2]));
     expect(warned[0]).toContain("扉絵");
+  });
+
+  test("同じ幹の名前の話がほかにあれば、動かさずに写す（どちらの記事でも見えたまま）", async () => {
+    disk.set(cover("2026-12-13.png"), Uint8Array.from([1]));
+    disk.set(fsPathOf("note", "本文", "二章", OLD), new TextEncoder().encode("# 別の話\n"));
+    save(renamer());
+    await rest();
+    answer("変える");
+    await rest();
+    expect(disk.get(cover("2026-12-13.png"))).toEqual(Uint8Array.from([1]));
+    expect(disk.get(cover("2026-12-13_進捗報告6.png"))).toEqual(Uint8Array.from([1]));
+    expect(warned).toEqual([]);
+  });
+
+  test("ほかの改名の道（F2・右クリック）でも付いてくる。扉絵で失敗しても改名は済み、知らせは1枚", async () => {
+    const episode = { ...parseEpisodeFileName(OLD), fileName: OLD, filePath: at(OLD) } as unknown as EpisodeFile;
+    disk.set(cover("2026-12-13.png"), Uint8Array.from([1]));
+    disk.set(cover("2026-12-13_進捗報告6.png"), Uint8Array.from([2]));
+    expect(await applyEpisodeRename(work, episode, NEW, "付け直した", "")).toBe(true);
+    expect(names()).toContain(NEW);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("扉絵");
+    expect(done, "変えた知らせと2枚にしない").toEqual([]);
+
+    disk.delete(cover("2026-12-13_進捗報告7.png"));
+    const again = { ...parseEpisodeFileName(NEW), fileName: NEW, filePath: at(NEW) } as unknown as EpisodeFile;
+    expect(await applyEpisodeRename(work, again, "2026-12-13_進捗報告7.md", "付け直した", "")).toBe(true);
+    expect(disk.get(cover("2026-12-13_進捗報告7.png"))).toEqual(Uint8Array.from([2]));
+    expect(disk.has(cover("2026-12-13_進捗報告6.png"))).toBe(false);
   });
 });

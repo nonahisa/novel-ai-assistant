@@ -2,9 +2,11 @@ import { describe, expect, test } from "vitest";
 import {
   fitsFileNameLength,
   isNoteTitleKept,
+  isReservedFileName,
   keepNoteTitle,
   noteHeadTitle,
   noteTitleModeOf,
+  oldNameNotice,
   parseNoteTitleKept,
   planNoteTitleRename,
   runNoteTitleSwap,
@@ -145,11 +147,30 @@ class World {
   typed = 0;
   at = 0;
   oldNameDirtyAfter = false;
+  /** 本体の保存（Ctrl+S）が走っている。未変更でも書き、ファイルが無ければ作り直す */
+  private running: { text: string; joinable: boolean; left: number } | undefined;
+  refuse = false;
+  /** Ctrl+S。joinable が false の間（保存の参加者の処理中）は、頼んだ保存が合流せずに返る */
+  forceSave(joinable: boolean): void {
+    if (this.held) return;
+    this.running = { text: this.doc, joinable, left: 3 };
+  }
+  private finishRunning(): void {
+    if (!this.running) return;
+    this.disk.set(FROM, this.running.text);
+    if (this.doc === this.running.text) this.dirty = false;
+    this.running = undefined;
+  }
+  /** 走ったままの保存が、手順の外で書き終わる */
+  settleDisk(): void {
+    this.finishRunning();
+  }
   constructor(private readonly when: number, private readonly what: (w: World) => void) {}
 
   /** 手順の境目。割り込みはここで起きる */
   async tick(): Promise<void> {
     if (this.at++ === this.when) this.what(this);
+    if (this.running && this.running.left-- === 0) this.finishRunning();
     await Promise.resolve();
   }
   /** 画面で打つ。止めている間は面が受け取らない（打鍵を止める） */
@@ -175,11 +196,16 @@ class World {
       hasUnsaved: () => this.dirty,
       save: async () => {
         const text = this.doc;
+        if (this.running?.joinable) this.finishRunning();
         await this.tick();
+        if (this.refuse) return "refused";
+        if (this.running) return this.dirty ? "refused" : "saved";
+        if (!this.dirty) return "saved";
         this.disk.set(FROM, text);
         if (this.doc === text) this.dirty = false;
-        return !this.dirty;
+        return this.dirty ? "refused" : "saved";
       },
+      quiet: () => this.running === undefined,
       block: async () => {
         this.blocked = true;
         await this.tick();
@@ -227,6 +253,9 @@ const INTERRUPTS: Array<[string, (w: World) => void]> = [
   ["本体の側で本文が変わる（提案の採用など）", (w) => w.apply((t) => t + "直")],
   ["同じ名前のファイルができる", (w) => { if (!w.disk.has("2026-12-13_題.md")) w.disk.set("2026-12-13_題.md", "別の話"); }],
   ["変換を始める", (w) => { w.composing = true; }],
+  ["Ctrl+S（合流できる）", (w) => w.forceSave(true)],
+  ["Ctrl+S（参加者の処理中で合流できない）", (w) => w.forceSave(false)],
+  ["保存が断られるようになる", (w) => { w.refuse = true; }],
 ];
 
 describe("名前を変える順番：どの間合いで割り込んでも割れない", () => {
@@ -244,7 +273,9 @@ describe("名前を変える順番：どの間合いで割り込んでも割れ�
           const w = new World(when, what);
           if (startDirty) w.apply((t) => t + "続き");
           const other = "別の話";
-          const result = await runNoteTitleSwap(w.steps());
+          const before = noteHeadTitle(w.doc)!;
+          const result = await runNoteTitleSwap(w.steps(), before);
+          w.settleDisk();
           kinds[result.kind] = (kinds[result.kind] ?? 0) + 1;
           const renamed = result.kind === "renamed";
           expect(w.held || w.blocked, `${label}@${when}：止めたままにしない`).toBe(false);
@@ -265,7 +296,7 @@ describe("名前を変える順番：どの間合いで割り込んでも割れ�
       }
     }
     expect({ oldDirty, lost, overwritten, split }).toEqual({ oldDirty: 0, lost: 0, overwritten: 0, split: 0 });
-    expect(runs).toBe(168);
+    expect(runs).toBe(240);
     // 断りすぎていないか（割り込みの多くは、変えられる間合いで起きる）
     expect(kinds.renamed).toBeGreaterThan(runs / 2);
   });
@@ -279,9 +310,55 @@ describe("名前を変える順番：どの間合いで割り込んでも割れ�
   test("同じ名前があれば、改名を頼まずに理由を返す", async () => {
     const w = new World(99, () => undefined);
     w.disk.set("2026-12-13_題.md", "別の話");
-    const result = await runNoteTitleSwap(w.steps());
+    const result = await runNoteTitleSwap(w.steps(), "題");
     expect(result).toMatchObject({ kind: "refused", title: "題" });
     expect(w.disk.get("2026-12-13_題.md")).toBe("別の話");
     expect(w.disk.has(FROM)).toBe(true);
+  });
+});
+
+describe("保存が断られたとき", () => {
+  test("本文が同じまま断られたら、出直さずに理由を返す", async () => {
+    const w = new World(99, () => undefined);
+    w.apply((text) => text + "続き");
+    w.refuse = true;
+    expect(await runNoteTitleSwap(w.steps(), "題")).toEqual({ kind: "failed", reason: "保存できなかったため" });
+    expect([...w.disk.keys()]).toEqual([FROM]);
+  });
+  test("待つ間の打ち足しで断られたように見えるだけなら、出直す", async () => {
+    const w = new World(3, (one) => one.type((text) => text + "字", true));
+    w.apply((text) => text + "続き");
+    expect(await runNoteTitleSwap(w.steps(), "題")).toEqual({ kind: "busy" });
+  });
+});
+
+describe("Windows の予約名", () => {
+  const plain = (title: string) =>
+    planNoteTitleRename({ filePath: DIR + "アイデア.md", text: `# ${title}\n\n本文。\n` });
+  test.each(["CON", "nul", "aux.txt"])("%s は断る", (title) => {
+    expect(plain(title)).toMatchObject({ kind: "refused", reason: expect.stringContaining("Windows") });
+  });
+  test.each(["CONTENTS", "COM", "コン"])("%s は変えられる", (title) => {
+    expect(plain(title)).toMatchObject({ kind: "rename" });
+  });
+  test("番号つきの装置の名前も予約名。日付の後ろなら、予約名にならない", () => {
+    expect(["Com1.md", "LPT9.md", "COM\u00b2.md"].every(isReservedFileName)).toBe(true);
+    expect(isReservedFileName("COM10.md")).toBe(false);
+    expect(isReservedFileName("2026-12-13_CON.md")).toBe(false);
+  });
+});
+
+describe("古い名前の知らせ", () => {
+  const base = { oldName: "古.md", newName: "新.md" };
+  test("どちらが新しいかと、片づけ方を書く", () => {
+    expect(oldNameNotice({ ...base, unsaved: false, back: "same" })).toContain("中身は「新.md」と同じです");
+    expect(oldNameNotice({ ...base, unsaved: false, back: "oldIsNewer" })).toContain("「古.md」のほうが新しいです");
+    expect(oldNameNotice({ ...base, unsaved: false, back: "newIsNewer" })).toContain("「新.md」のほうが新しいです");
+    expect(oldNameNotice({ ...base, unsaved: false, back: "unknown" })).toContain("中身を見比べ");
+  });
+  test("未保存の字と、戻ったファイルが重なったら、1つの文にまとめる", () => {
+    const text = oldNameNotice({ ...base, unsaved: true, back: "same" });
+    expect(text).toContain("保存していない字");
+    expect(text).toContain("もう一度できました");
   });
 });

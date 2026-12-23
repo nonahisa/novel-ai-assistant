@@ -65,6 +65,9 @@ function element(): FakeElement {
 function runBlock(): {
   hold: (message: unknown) => void;
   flushed: string[];
+  /** 名前を変えなかったあとの、保存の頼み直し */
+  saveAgain: string[];
+  pressSave: () => void;
   take: (message: unknown) => void;
   setComposing: (on: boolean) => void;
   write: FakeElement;
@@ -86,6 +89,7 @@ function runBlock(): {
   const compose = element();
   const posted: unknown[] = [];
   const flushed: string[] = [];
+  const saveAgain: string[] = [];
   const timers: Array<() => void> = [];
   const state = { composing: false };
   const body = markedBlock("review-lock");
@@ -100,18 +104,25 @@ function runBlock(): {
     const clearTimeout = () => undefined;
     const viewHold = () => ({ offset: 3 });
     const flushUnsent = (reason) => env.flushed.push(reason);
+    const askSave = () => {
+      if (renameHeld) { renameSaveAsked = true; return; }
+      env.saveAgain.push("保存");
+    };
     let composing = false;
     ${body}
     return {
       hold: takeRenameHold,
+      pressSave: askSave,
       take: takeReviewLock,
       setComposing: (on) => { composing = on; },
     };
     `
-  ) as (env: unknown) => { hold: (message: unknown) => void; take: (message: unknown) => void; setComposing: (on: boolean) => void };
-  const api = make({ ids, write, compose, posted, flushed, timers, state });
+  ) as (env: unknown) => { hold: (message: unknown) => void; pressSave: () => void; take: (message: unknown) => void; setComposing: (on: boolean) => void };
+  const api = make({ ids, write, compose, posted, flushed, saveAgain, timers, state });
   return {
     hold: api.hold,
+    saveAgain,
+    pressSave: api.pressSave,
     flushed,
     take: api.take,
     setComposing: api.setComposing,
@@ -307,6 +318,24 @@ describe("校閲中の帯と赤い枠", () => {
     screen.hold({ type: "renameHold", id: 9, on: true });
     screen.flushTimers();
     expect(refused(screen.write, "keydown", { key: "あ" })).toBe(false);
+  });
+
+  it("止めている間に保存を押したら、始めずに、変えなかったときだけ頼み直す", () => {
+    const screen = runBlock();
+    screen.hold({ type: "renameHold", id: 1, on: true });
+    screen.pressSave();
+    screen.pressSave();
+    expect(screen.saveAgain).toEqual([]);
+    screen.hold({ type: "renameHold", on: false });
+    expect(screen.saveAgain).toEqual(["保存"]);
+    screen.hold({ type: "renameHold", id: 2, on: true });
+    screen.hold({ type: "renameHold", on: false });
+    expect(screen.saveAgain, "押していない回は頼まない").toHaveLength(1);
+    // 返事が途絶えて自分から戻したとき：名前はもう変わっているかもしれない。頼むと古い名前へ書く
+    screen.hold({ type: "renameHold", id: 3, on: true });
+    screen.pressSave();
+    screen.flushTimers();
+    expect(screen.saveAgain).toHaveLength(1);
   });
 
   it("校閲中に止めて戻しても、校閲の止めは外れない", () => {

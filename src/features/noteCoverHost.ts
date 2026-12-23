@@ -191,25 +191,41 @@ export async function noteCoverViewUri(input: {
  * 合わせないと、記事の扉絵が画面からも封筒からも消えて見える（設計書6.69「記事の題をファイル名へ」）。
  * 新しい名前の絵が既にあれば、どちらにも触らない。
  *
+ * 扉絵は記事の名前（フォルダーを含まない）で引くので、別のフォルダーの同じ名前の話と1枚を分け合う。
+ * `sharedWithOthers` が true なら動かさずに写す（動かすと、もう一方の記事から扉絵が消える）。
+ *
  * @returns 作者に伝える理由（動かした・動かす絵が無いなら undefined）
  */
 export async function moveNoteCover(
   work: WorkEntry,
   from: string,
-  to: string
+  to: string,
+  /** 古い名前の扉絵を、ほかの話も使っているか（扉絵があるときだけ訊く。作品を走査するため） */
+  sharedWithOthers: () => Promise<boolean>
 ): Promise<string | undefined> {
   const settingsDir = await settingsDirOf(work);
-  const source = paths.toUri(noteCoverPath(settingsDir, from));
+  const sourcePath = noteCoverPath(settingsDir, from);
+  const source = paths.toUri(sourcePath);
   const target = noteCoverPath(settingsDir, to);
+  // 記事のフォルダーや拡張子だけが変わった
+  if (sourcePath === target) return undefined;
   try {
     await vscode.workspace.fs.stat(source);
   } catch {
     return undefined;
   }
+  // 英字の大小だけの違いは同じ1枚なので、写す相手が居ない
+  const sameFile = paths.isSamePath(sourcePath, target);
   try {
-    await vscode.workspace.fs.rename(source, paths.toUri(target), { overwrite: false });
+    if (!sameFile && (await sharedWithOthers())) {
+      await vscode.workspace.fs.copy(source, paths.toUri(target), { overwrite: false });
+    } else {
+      await vscode.workspace.fs.rename(source, paths.toUri(target), { overwrite: false });
+    }
     return undefined;
   } catch {
+    // 大小だけの違いなら、名前を直せなくても同じ絵が見つかる
+    if (sameFile) return undefined;
     return (
       `扉絵の名前を記事に合わせられませんでした。「${NOTE_COVER_DIR}」の「${noteCoverFileName(from)}」を、` +
       `「${noteCoverFileName(to)}」に変えてください（同じ名前の絵があれば、どちらを使うかを選んでください）。`

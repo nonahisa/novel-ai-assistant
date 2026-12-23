@@ -116,6 +116,7 @@ import {
   type EditAck,
   type SentEdit,
 } from "../core/editQueue";
+import { RenameLateEdits } from "../core/renameLateEdits";
 import {
   createScreenEditLedger,
   rebaseScreenEdit,
@@ -413,6 +414,8 @@ interface OpenManuscript {
   rename: {
     /** 画面から最後に字が届いた時刻 */
     lastEditAt: number;
+    /** 画面の Ctrl+S・［保存］の頼みが届いた時刻（保存が済む前） */
+    lastSaveAskedAt: number;
     /** 打つのを止めてもらう。止められなければ undefined（変換中・返事が無い） */
     hold(): Promise<{ anchor: unknown } | undefined>;
     /** 止めるのをやめる（名前を変えなかったとき） */
@@ -1104,6 +1107,8 @@ export interface ManuscriptRenameFaces {
   count: number;
   /** 最後に字が届いてからの長さ。面が無ければ Infinity */
   idleMs(): number;
+  /** 最後に画面で保存を押してからの長さ。面が無い・押していなければ Infinity */
+  saveIdleMs(): number;
   /** 全部の面に打つのを止めてもらう。1枚でも止められなければ false */
   hold(): Promise<boolean>;
   block(): Promise<boolean>;
@@ -1128,6 +1133,8 @@ export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
     count: faces.length,
     idleMs: () =>
       Math.min(Infinity, ...faces.map((face) => Date.now() - face.rename.lastEditAt)),
+    saveIdleMs: () =>
+      Math.min(Infinity, ...faces.map((face) => Date.now() - face.rename.lastSaveAskedAt)),
     hold: async () => {
       const held = await Promise.all(faces.map((face) => face.rename.hold()));
       held.forEach((one, index) => {
@@ -3198,13 +3205,8 @@ export class ManuscriptEditorProvider
     /** 打つのを止めた返事を待っている頼み（番号 → 受け口） */
     const renameHeldWaiters = new Map<number, (held: { anchor: unknown } | undefined) => void>();
     let renameHoldSeq = 0;
-    /**
-     * 名前を変えている最中か。立っている間に届いた字は、行き先が決まるまで当てない
-     * （古い名前の文書へ当てると未保存で残り、保存したときに同じ話が2つに割れる）
-     */
-    let renameMove:
-      | { promise: Promise<string | undefined>; resolve: (to: string | undefined) => void; base: string }
-      | undefined;
+    /** 名前を変えている間に届いた字を、行き先が決まるまで待たせる */
+    const lateEdits = new RenameLateEdits();
     const postRename = async (message: { type: "renameHold"; id?: number; on: boolean }): Promise<void> => {
       try {
         await panel.webview.postMessage(message);
@@ -3310,6 +3312,7 @@ export class ManuscriptEditorProvider
       },
       rename: {
         lastEditAt: 0,
+        lastSaveAskedAt: -Infinity,
         hold: (): Promise<{ anchor: unknown } | undefined> => {
           const id = ++renameHoldSeq;
           return new Promise((resolve) => {
@@ -3327,20 +3330,10 @@ export class ManuscriptEditorProvider
         },
         release: (): void => void postRename({ type: "renameHold", on: false }),
         block: async (): Promise<boolean> => {
-          if (!renameMove) {
-            let resolve: (to: string | undefined) => void = () => undefined;
-            const promise = new Promise<string | undefined>((done) => {
-              resolve = done;
-            });
-            renameMove = { promise, resolve, base: toLf(document.getText()) };
-          }
+          lateEdits.hold(toLf(document.getText()));
           return (await entry.settle(RENAME_BLOCK_WAIT_MS)) === "applied";
         },
-        settleMove: (to: string | undefined): void => {
-          renameMove?.resolve(to);
-          // 変わったあとは、この面から届く字をずっと新しい名前へ回す（面はもう閉じる）
-          if (to === undefined) renameMove = undefined;
-        },
+        settleMove: (to: string | undefined): void => lateEdits.settle(to),
       },
     };
     /*
@@ -3677,16 +3670,9 @@ export class ManuscriptEditorProvider
      * 今の文書へ当て直し、重なって当て直せなければ当てずに画面へ控えさせる。
      */
     const applyScreenEdit = async (item: SentEdit): Promise<ApplyOutcome> => {
-      if (renameMove) {
-        const move = renameMove;
-        const to = await move.promise;
-        if (to !== undefined) {
-          await this.carryLateEdit(to, move.base, item.text);
-          // 続けて届いた便は、いま回した本文との差だけを当てる
-          move.base = item.text;
-          markHandled(item);
-          return "conflict";
-        }
+      if (await lateEdits.route(item.text, (to, base, text) => this.carryLateEdit(to, base, text))) {
+        markHandled(item);
+        return "conflict";
       }
       /*
         **編集部が校閲中の話は、文書へ入れない**（作者の裁定、2026-10-28「書けなくする」）。
@@ -4003,6 +3989,7 @@ export class ManuscriptEditorProvider
           break;
 
         case "saveRequest":
+          entry.rename.lastSaveAskedAt = Date.now();
           await this.saveFromButton(
             document,
             panel,
