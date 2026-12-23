@@ -212,6 +212,29 @@ describe("待つ間に画面が閉じた", () => {
   });
 });
 
+describe("画面へ渡す画像の中身", () => {
+  /*
+    VS Code は、画面へ送る値の種類を **名前**（constructor.name）で見分ける。Node の Buffer は一覧に
+    無いので、そのまま渡すと { type: "Buffer", data: […] } に化け、画面が「読めない」と断る。
+    手元のファイルを `workspace.fs.readFile` で読むと Buffer が返る（2026-12-23、E2E `noteImageEntry` で分かった）
+  */
+  test.each([
+    ["noteImagePick", { purpose: "body" }],
+    ["noteImagePick", { purpose: "cover" }],
+    ["noteImageUris", { purpose: "body", uris: [Uri.file(nodePath.resolve("/絵", "海.png")).toString()] }],
+  ])("%s：Buffer で読めても、Uint8Array で渡す（%o）", async (type, more) => {
+    const picked = Uri.file(nodePath.resolve("/絵", "海.png"));
+    disk.set(picked.fsPath, png());
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => [picked];
+    const real = workspace.fs.readFile;
+    workspace.fs = { ...workspace.fs, readFile: async (uri: never) => Buffer.from(Array.from(await real(uri))) } as never;
+    const reply = (await ask({ type, seq: 3, ...more })) as { images: Array<{ bytes: Uint8Array }> };
+    expect(reply.images).toHaveLength(1);
+    expect(reply.images[0].bytes.constructor.name).toBe("Uint8Array");
+    expect(Array.from(reply.images[0].bytes)).toEqual(Array.from(png()));
+  });
+});
+
 describe("選ぶ窓・確かめの窓を出している間に画面が閉じた", () => {
   const picked = Uri.file(nodePath.resolve("/絵", "海.png"));
 

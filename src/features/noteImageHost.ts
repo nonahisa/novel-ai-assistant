@@ -273,7 +273,8 @@ async function readAndPost(
         problems.push(`「${name}」は PNG・JPEG・GIF・WebP の画像として読めないので入れていません`);
         continue;
       }
-      images.push({ name, bytes });
+      // **写して渡す。** VS Code は画面へ送る値を種類の名前で見分け、Node の Buffer（手元のファイルを読んだ結果）は化ける
+      images.push({ name, bytes: new Uint8Array(bytes) });
     } catch (error) {
       ctx.log(`原稿（note）の画像：「${name}」を読めませんでした：${textOf(error)}`);
       problems.push(`「${name}」を読めませんでした`);
