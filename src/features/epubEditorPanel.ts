@@ -127,6 +127,7 @@ import {
   resolveCharacterIconPath,
 } from "../core/characterIconLookup";
 import { collectMaterialImages } from "./materialImages";
+import { rubyLayoutSetting } from "./rubyLayoutSetting";
 import { CharacterStore } from "../core/characterStore";
 import {
   collectOrnamentCatalogue,
@@ -2038,7 +2039,9 @@ async function previewData(state: PanelState) {
         // 通す——ここで渡し忘れると、選んだ体裁が画面にだけ出ない
         state.current.pageLayouts ?? {},
         // 種類ごとの行の組み方（設計書6.109）。同じ理由で書き出しと揃える
-        state.source.kind
+        state.source.kind,
+        // 本文の札と同じ組み方を渡す（下の3つの面も）
+        rubyLayoutSetting()
       ),
       ".epub-page"
     ),
@@ -2849,7 +2852,8 @@ function charactersPage(state: PanelState, vertical: boolean): PreviewPage {
       // 面ごとの体裁（作者の依頼、2026-09-13）。書き出しと同じものを渡す
       config.pageLayouts,
       // ルビの範囲も書き出しと同じ（画面と本の見え方を揃える）
-      config.characterPage.rubyMode
+      config.characterPage.rubyMode,
+      rubyLayoutSetting()
     ),
     note:
       "設定資料から組んだ面です（名前と紹介文だけが入ります）。" +
@@ -2909,6 +2913,7 @@ function bodyPage(state: PanelState, vertical: boolean): PreviewPage | null {
       markPageBreaks: true,
       vertical,
       kind: source.kind,
+      rubyLayout: rubyLayoutSetting(),
     }),
     note:
       "1話目の冒頭だけを出しています（本には全話が入ります）。" +
@@ -2939,6 +2944,7 @@ function afterwordPage(
       memoMarkers: state.source.memoMarkers,
       vertical,
       pageLayouts: state.current.pageLayouts,
+      rubyLayout: rubyLayoutSetting(),
     }),
     note:
       `設定/${BOOK_DIR}/${AFTERWORD_FILE} を組んだ面です。` +

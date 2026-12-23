@@ -525,7 +525,7 @@ describe("人物紹介の面（イラストとルビ）", () => {
     await exportEpub(work);
     const page = characterPage();
 
-    expect(page).toContain("<ruby>月島灯<rt>つきしまあかり</rt></ruby>");
+    expect(page).toContain('<ruby><span style="margin-inline-end:0.5em">月島灯</span><rt>つきしまあかり</rt></ruby>');
     expect(page).not.toContain("いんと");
   });
 

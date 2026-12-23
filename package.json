@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.30.0",
+  "version": "1.31.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -2938,6 +2938,23 @@
           "default": 300,
           "minimum": 10,
           "description": "Strataの1回の呼び出しのタイムアウト（秒）。既定は300秒。大きなモデルではさらに長く。"
+        },
+        "novelai.export.rubyAlign": {
+          "type": "string",
+          "enum": [
+            "shoulder",
+            "center"
+          ],
+          "enumItemLabels": [
+            "肩付き",
+            "真ん中そろえ"
+          ],
+          "enumDescriptions": [
+            "ルビを漢字の頭にそろえる。2字の熟語に2字の読みは均等に振り、長いルビは隣の字にかけずに漢字の間を空ける",
+            "ルビを漢字の真ん中にそろえる（1.30.0 までの形）"
+          ],
+          "default": "shoulder",
+          "description": "PDFとEPUBのルビの組み方。公募の納品用のPDFには効かない。EPUBでの見え方は、読むアプリによって違う。"
         },
         "novelai.epub.ornamentFolder": {
           "type": "string",

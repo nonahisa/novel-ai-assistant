@@ -1,5 +1,6 @@
 import type { MemoMarkers } from "./memoMarkers";
 import { kindLineCss } from "./kindLines";
+import { DEFAULT_RUBY_LAYOUT, rubyLayoutCss, type RubyLayout } from "./rubyLayout";
 import type { WorkKindKey } from "./workKind";
 import { zipSync, type Zippable } from "fflate";
 import {
@@ -291,6 +292,8 @@ export interface EpubBook {
    * 省略・小説なら、いままでと1バイトも変わらない本になる。
    */
   kind?: WorkKindKey;
+  /** ルビの組み方（設計書6.33.7）。省略なら既定（肩付き）。`buildPrintHtml` にも同じものを渡す */
+  rubyLayout?: RubyLayout;
 }
 
 /**
@@ -442,7 +445,8 @@ export function buildEpub(book: EpubBook): Uint8Array {
         },
         // 面ごとの体裁（作者の依頼、2026-09-13）。選んでいなければ何も増えない
         config.pageLayouts ?? {},
-        book.kind
+        book.kind,
+        book.rubyLayout
       )
     ),
     // **`nav.xhtml` は並びに目次が無くても作る**（EPUB3で必須。第1段からの
@@ -480,7 +484,8 @@ export function buildEpub(book: EpubBook): Uint8Array {
           characters.map((item) => item.entry),
           config.pageLayouts,
           // 名前のルビの範囲（作者の指定、2026-09-13）。省略＝すべてに付ける
-          config.characterPage.rubyMode
+          config.characterPage.rubyMode,
+          book.rubyLayout
         ),
       })
     );
@@ -525,6 +530,7 @@ export function buildEpub(book: EpubBook): Uint8Array {
           memoMarkers: book.memoMarkers,
           vertical: afterwordVertical,
           pageLayouts: config.pageLayouts,
+          rubyLayout: book.rubyLayout,
         }),
       })
     );
@@ -570,6 +576,7 @@ export function buildEpub(book: EpubBook): Uint8Array {
         pageBreaks: chapter.pageBreaks,
         // 行の印（設計書6.109）。本文の話だけ——あとがきは作者の地の文
         kind: book.kind,
+        rubyLayout: book.rubyLayout,
       })
     );
   }
@@ -1503,6 +1510,7 @@ export function buildAfterwordFragment(
     vertical: boolean;
     /** 面ごとの文字の体裁（作者の依頼、2026-09-13）。あとがきのぶんを見る */
     pageLayouts?: BookPageLayouts;
+    rubyLayout?: RubyLayout;
   }
 ): string {
   return buildChapterFragment(
@@ -1515,6 +1523,7 @@ export function buildAfterwordFragment(
       collapseBlankLines: options.collapseBlankLines,
       memoMarkers: options.memoMarkers,
       vertical: options.vertical,
+      rubyLayout: options.rubyLayout,
       // **本文の話には付かない印**。あとがきの面だけに体裁を当てる
       // （選んでいなければ空文字＝いままでと同じ `<section class="chapter">`）
       sectionClass: pageLayoutClassFor("afterword", options.pageLayouts),
@@ -1685,7 +1694,9 @@ export function buildEpubCss(
    * 作品の種類（設計書6.109）。**値は原稿エディタ・PDFと同じ**
    * （`core/kindLines.ts`）。小説・省略なら1行も増えない
    */
-  kind?: WorkKindKey
+  kind?: WorkKindKey,
+  /** ルビの組み方（設計書6.33.7）。本文の XHTML と同じものを渡す */
+  rubyLayout: RubyLayout = DEFAULT_RUBY_LAYOUT
 ): string {
   const kindCss = kindLineCss(kind);
   const direction = vertical
@@ -1731,7 +1742,7 @@ export function buildEpubCss(
     "p { margin: 0; text-indent: 0; }",
     // 空きの段落は `<p class="blank"><br /></p>`（`epubXhtml.ts`）。
     // 中身が無いと高さ0に潰れるリーダーがあるので `<br />` を入れてある
-    "ruby { ruby-align: center; }",
+    ...rubyLayoutCss(rubyLayout),
     "rt { font-size: 0.5em; letter-spacing: 0; }",
     // 傍点は圏点（ゴマ点）。位置は既定のまま（縦なら右、横なら上へ寄る）
     ".emphasis {",

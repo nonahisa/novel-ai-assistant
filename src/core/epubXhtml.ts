@@ -7,6 +7,7 @@ import {
 } from "./manuscriptRender";
 import { stripMemoLines, type MemoMarkers } from "./sceneMemo";
 import { TCY_RUN_PATTERN } from "./tateChuYoko";
+import { closingAfterRuby, DEFAULT_RUBY_LAYOUT, rubyElement, type RubyLayout } from "./rubyLayout";
 
 /**
  * 話1つぶんの XHTML を組む（設計書6.65.4の第1段。挿絵とページ分割は6.65.10）。
@@ -188,6 +189,8 @@ export interface EpubBodyOptions {
    * 同じ種類を渡したときだけ効く。省略・小説なら、いままでと同じ本文が出る。
    */
   kind?: WorkKindKey;
+  /** ルビの組み方（設計書6.33.7）。省略なら既定（肩付き）。CSS（`buildEpubCss`）にも同じものを渡す */
+  rubyLayout?: RubyLayout;
 }
 
 /** 位置指定の種類。知らせの言い方をここで分ける */
@@ -618,7 +621,8 @@ function renderBody(
       `<p${names.length > 0 ? ` class="${names.join(" ")}"` : ""}>${renderInline(
         line,
         notation,
-        vertical
+        vertical,
+        options.rubyLayout ?? DEFAULT_RUBY_LAYOUT
       )}</p>`
     );
   }
@@ -711,15 +715,20 @@ const BLANK_PARAGRAPH = '<p class="blank"><br /></p>';
 function renderInline(
   line: string,
   notation: NotationMode,
-  vertical: boolean
+  vertical: boolean,
+  rubyLayout: RubyLayout
 ): string {
   return tokenizeLine(line, notation)
-    .map((token) => {
+    .map((token, index, tokens) => {
       if (token.kind === "ruby") {
-        return `<ruby>${escapeDisplayText(
+        const next = tokens[index + 1];
+        return rubyElement(
           token.base,
-          vertical
-        )}<rt>${escapeDisplayText(token.reading, vertical)}</rt></ruby>`;
+          token.reading,
+          rubyLayout,
+          (text) => escapeDisplayText(text, vertical),
+          next?.kind === "plain" ? next.text : ""
+        );
       }
       if (token.kind === "emphasis") {
         return `<span class="emphasis">${escapeDisplayText(
@@ -727,7 +736,12 @@ function renderInline(
           vertical
         )}</span>`;
       }
-      return escapeDisplayText(token.text, vertical);
+      const prev = tokens[index - 1];
+      if (prev?.kind !== "ruby") return escapeDisplayText(token.text, vertical);
+      const closing = closingAfterRuby(prev, token.text, rubyLayout, (text) =>
+        escapeDisplayText(text, vertical)
+      );
+      return closing.html + escapeDisplayText(closing.rest, vertical);
     })
     .join("");
 }

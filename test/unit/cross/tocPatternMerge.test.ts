@@ -291,34 +291,37 @@ describe("書き出し", () => {
  * 0.108.4：MuPDF 系のリーダー（EPUB+）でも文を添えた口絵が1面に収まる
  * よう、`figure, figcaption { display: block; }` と `.plate-captioned img`
  * の `height: 80%` などを足したので `css` を採り直した。目次は同じ値。
+ *
+ * 2026-12-23：ルビの既定を肩付きにした（作者の頼み。設計書6.33.7）ので `css` を
+ * 採り直した。目次は同じ値。真ん中そろえの設定なら、CSS も前と同じになる。
  */
 describe("既にある本は変わらない（回帰の固定）", () => {
   const BEFORE: Record<string, { nav: string; css: string }> = {
     "縦組みの本・目次だけ横組み": {
       nav: "4843ec691ada64f86573c4f54d0fd926daf7a04122839a9dcce0f257e64e299b",
-      css: "080ad8b25d6a3b1a8d0f4bba3c554458e325359adf0da92f5f5a1a063c8dce5c",
+      css: "7613f2de42d9c5d63bd9bd5e354c9980430da78b98a93cc88ae07c1fe2cd8576",
     },
     "縦組みの本・本文と同じ流れ": {
       nav: "0cd8292838f91c840262d49771872bc363e15097aa2ca6936525c25304e5c918",
-      css: "080ad8b25d6a3b1a8d0f4bba3c554458e325359adf0da92f5f5a1a063c8dce5c",
+      css: "7613f2de42d9c5d63bd9bd5e354c9980430da78b98a93cc88ae07c1fe2cd8576",
     },
     "縦組みの本・章ごと": {
       nav: "0cd8292838f91c840262d49771872bc363e15097aa2ca6936525c25304e5c918",
-      css: "080ad8b25d6a3b1a8d0f4bba3c554458e325359adf0da92f5f5a1a063c8dce5c",
+      css: "7613f2de42d9c5d63bd9bd5e354c9980430da78b98a93cc88ae07c1fe2cd8576",
     },
     // **横組みの本で「本文と同じ流れ」**が、いちばん壊しやすい組み合わせ
     // である。読み替えで向きを入れてしまうと、目次だけ横組みの印が付く
     "横組みの本・本文と同じ流れ": {
       nav: "0a38fcf0c5d6ad5f6256df1492425fea06a1cb411aa7e05a71d8bf9f1431c853",
-      css: "93eca565cf283faf35493ab58e063267966ef51a844baed2cc09d9835feddc63",
+      css: "14f265bec3445035a5dd3f918a30ca60de9cb0c9a984052a9149ec7ad7639a1c",
     },
     "横組みの本・目次だけ横組み": {
       nav: "340b1327e6be8cbcbd35debea0b4396d42845365ba3e9cfa34e6f5e72f789dbd",
-      css: "93eca565cf283faf35493ab58e063267966ef51a844baed2cc09d9835feddc63",
+      css: "14f265bec3445035a5dd3f918a30ca60de9cb0c9a984052a9149ec7ad7639a1c",
     },
     "何も書いていない設計図": {
       nav: "0cd8292838f91c840262d49771872bc363e15097aa2ca6936525c25304e5c918",
-      css: "080ad8b25d6a3b1a8d0f4bba3c554458e325359adf0da92f5f5a1a063c8dce5c",
+      css: "7613f2de42d9c5d63bd9bd5e354c9980430da78b98a93cc88ae07c1fe2cd8576",
     },
   };
 

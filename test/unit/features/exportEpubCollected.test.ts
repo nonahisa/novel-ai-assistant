@@ -311,7 +311,9 @@ const GOLDEN: Record<string, string> = {
     // 0.108.4：MuPDF 系のリーダー（EPUB+）向けに figure・figcaption を
     //   段落と明記し、文を添えた口絵の絵へ height: 80% を足した。ここでも
     //   **CSSだけが変わった**（標準どおりのリーダーでは figure はもとから段落）
-    "080ad8b25d6a3b1a8d0f4bba3c554458e325359adf0da92f5f5a1a063c8dce5c",
+    // 2026-12-23：ルビの既定を肩付きにした（作者の頼み。設計書6.33.7）。ここでも
+    //   **CSSだけが変わった**（この作り物の本文にルビは無い）
+    "7613f2de42d9c5d63bd9bd5e354c9980430da78b98a93cc88ae07c1fe2cd8576",
   "OEBPS/cover.xhtml":
     "57c976846884228c05723713693b3112cba591ce48021a884c7ad902cbdf15e5",
   "OEBPS/titlepage.xhtml":

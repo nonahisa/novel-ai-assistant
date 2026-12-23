@@ -123,7 +123,7 @@ describe("一覧の面の組み方", () => {
       { name: "月島灯", reading: "つきしまあかり", summary: "", iconHref: null },
     ]);
 
-    expect(html).toContain("<ruby>月島灯<rt>つきしまあかり</rt></ruby>");
+    expect(html).toContain('<ruby><span style="margin-inline-end:0.5em">月島灯</span><rt>つきしまあかり</rt></ruby>');
   });
 
   test("読み仮名が無ければ名前だけ（空のルビを作らない）", () => {

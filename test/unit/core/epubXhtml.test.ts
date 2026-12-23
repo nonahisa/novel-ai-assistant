@@ -75,7 +75,7 @@ describe("XMLとして閉じている", () => {
 
   test("ルビの中身も逃がされる", () => {
     expect(fragment("{A&B|えーあんどびー}")).toContain(
-      "<ruby>A&amp;B<rt>えーあんどびー</rt></ruby>"
+      '<ruby><span style="margin-inline-end:2em">A&amp;B</span><rt>えーあんどびー</rt></ruby>'
     );
   });
 

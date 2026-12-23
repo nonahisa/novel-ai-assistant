@@ -742,7 +742,10 @@ describe("読む紙の縦中横", () => {
 
   test("ルビの中は割らない", () => {
     const out = sourceOf(html("{12|じゅうに}時"));
-    expect(out).toContain("<ruby>12<rt>じゅうに</rt></ruby>時");
+    // 読みのほうが長いので、数字の後ろに空きが付く（設計書6.33.7）
+    expect(out).toContain(
+      '<ruby><span style="margin-inline-end:1em">12</span><rt>じゅうに</rt></ruby>時'
+    );
   });
 
   test("傍点の中の数字も立てる（傍点は付いたまま）", () => {
