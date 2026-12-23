@@ -15,6 +15,10 @@
 # その保証が崩れるので、テキストとして扱わせない。
 *.txt -text
 
+# 記録の目次は機械が作る行の一覧。複数のセッションが同じ日に足すので、
+# ぶつけずに両方の行を残す（並びは node scripts/recordsToc.mjs で直る）
+docs/記録の目次.md merge=union
+
 # バイナリ
 *.vsix binary
 *.png binary

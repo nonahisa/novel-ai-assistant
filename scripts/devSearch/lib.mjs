@@ -25,7 +25,6 @@ export const TOP_K = 10;
 export const REFRESH_LIMIT = 300;
 export const EMBED_BATCH = 16;
 export const LOCK_STALE_MS = 90 * 60 * 1000;
-export const QUERY_LOCK_WAIT_MS = 60 * 1000;
 export const REBUILD_LOCK_POLL_MS = 30 * 1000;
 
 export const sha256 = (s) => createHash('sha256').update(s).digest('hex');
@@ -39,14 +38,19 @@ export function repoRoot(fromDir) {
   return resolve(fromDir, '..', '..');
 }
 
-/** ワークツリーでも本体と同じ名前になるよう、共通の .git の親の名前を使う */
-export function repoName(root) {
+/** ワークツリーなら、その元の本体のフォルダーを返す（共通の .git の親）。git でなければそのまま */
+export function mainRoot(root) {
   try {
-    const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8' }).trim();
-    return basename(dirname(resolve(root, common)));
+    const common = execFileSync('git', ['rev-parse', '--git-common-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return dirname(resolve(root, common));
   } catch {
-    return basename(root);
+    return resolve(root);
   }
+}
+
+/** ワークツリーでも本体と同じ名前になるよう、本体のフォルダーの名前を使う */
+export function repoName(root) {
+  return basename(mainRoot(root));
 }
 
 export function indexDir(root, localAppData = process.env.LOCALAPPDATA) {
@@ -146,14 +150,19 @@ export function codeWindows(rel, rawText, size = WINDOW_SIZE, overlap = WINDOW_O
 
 // ---------- 探す範囲 ----------
 
-function walk(dir, accept, skipDir, acc) {
+// どの深さにあっても探さないフォルダー（下書きは作者の書きかけ、ワークツリーは同じ文書の写し）
+const SKIP_DIRS = new Set(['node_modules', 'worktrees', '下書き']);
+// 記録の見出しの写しなので、探す範囲に入れると本物の記録を上位から押し出す
+const SKIP_FILES = new Set(['docs/記録の目次.md']);
+
+function walk(dir, accept, acc) {
   if (!existsSync(dir)) return acc;
   for (const name of readdirSync(dir)) {
     const p = join(dir, name);
     const st = statSync(p);
     if (st.isDirectory()) {
-      if (name === 'node_modules' || skipDir(p)) continue;
-      walk(p, accept, skipDir, acc);
+      if (SKIP_DIRS.has(name)) continue;
+      walk(p, accept, acc);
     } else if (accept(name)) {
       acc.push(p);
     }
@@ -161,25 +170,21 @@ function walk(dir, accept, skipDir, acc) {
   return acc;
 }
 
-/** 探す範囲のファイル（最上位からの相対の道・/ 区切り）。並びは決まった順 */
-export function listFiles(root) {
+/** 探す範囲のファイル（最上位からの相対の道・/ 区切り）。並びは決まった順。src はコードも探すか */
+export function listFiles(root, { src = true } = {}) {
   const rel = (p) => relative(root, p).split('\\').join('/');
-  const docsSkip = (p) => {
-    const r = rel(p);
-    return r === 'docs/下書き';
-  };
   const out = [];
-  out.push(...walk(join(root, 'docs'), (n) => n.endsWith('.md'), docsSkip, []).map(rel));
+  out.push(...walk(join(root, 'docs'), (n) => n.endsWith('.md'), []).map(rel));
   if (existsSync(join(root, 'CLAUDE.md'))) out.push('CLAUDE.md');
-  out.push(...walk(join(root, '.claude', 'skills'), (n) => n.endsWith('.md'), () => false, []).map(rel));
-  out.push(...walk(join(root, 'src'), (n) => n.endsWith('.ts') && !n.endsWith('.d.ts'), () => false, []).map(rel));
-  return [...new Set(out)].sort();
+  out.push(...walk(join(root, '.claude', 'skills'), (n) => n.endsWith('.md'), []).map(rel));
+  if (src) out.push(...walk(join(root, 'src'), (n) => n.endsWith('.ts') && !n.endsWith('.d.ts'), []).map(rel));
+  return [...new Set(out)].filter((f) => !SKIP_FILES.has(f)).sort();
 }
 
 /** 全ファイルを読み、窓の一覧を作る（埋め込みはしない）。key は埋め込む文から決まる */
-export function collectWindows(root, model = MODEL) {
+export function collectWindows(root, model = MODEL, scope = {}) {
   const all = [];
-  for (const rel of listFiles(root)) {
+  for (const rel of listFiles(root, scope)) {
     const text = readFileSync(join(root, rel), 'utf8');
     const wins = rel.endsWith('.ts') ? codeWindows(rel, text) : docWindows(rel, text);
     for (const w of wins) all.push({ ...w, key: keyOf(model, w.embedText) });
@@ -288,23 +293,31 @@ export async function refreshIndex({ current, old, embed, model = MODEL, batch =
 /**
  * 節ごとに1行にまとめた上位 k 件。節は「文書＝見出しの道（#### まで）、コード＝ファイル」で、
  * その節でいちばん点の高い窓を節の代表にする（測りの retrieve.mjs と同じ。同じ節の窓が並んで種類が減るのを避ける）
+ * @param {any[]} scored 点（score）の付いた窓。repo は、製品をまたいで探すときの製品の名前
  */
-export function rankTop(windows, vectors, dim, qvec, k = TOP_K) {
+export function bestPerSection(scored, k = TOP_K) {
   const best = new Map();
-  for (let i = 0; i < windows.length; i++) {
-    let s = 0;
-    const o = i * dim;
-    for (let d = 0; d < dim; d++) s += vectors[o + d] * qvec[d];
-    const w = windows[i];
-    const g = JSON.stringify([w.path, w.hp]);
+  for (const w of scored) {
+    const g = JSON.stringify([w.repo ?? '', w.path, w.hp]);
     const cur = best.get(g);
-    if (!cur || s > cur.score) best.set(g, { ...w, score: s });
+    if (!cur || w.score > cur.score) best.set(g, w);
   }
   return [...best.values()].sort((x, y) => y.score - x.score).slice(0, k);
 }
 
+/** 意味の近さ（内積）で並べた上位 k 件 */
+export function rankTop(windows, vectors, dim, qvec, k = TOP_K) {
+  const scored = windows.map((w, i) => {
+    let s = 0;
+    const o = i * dim;
+    for (let d = 0; d < dim; d++) s += vectors[o + d] * qvec[d];
+    return { ...w, score: s };
+  });
+  return bestPerSection(scored, k);
+}
+
 export function formatResult(r) {
-  return `${r.path}:${r.startLine}-${r.endLine}｜${r.hp}｜${r.score.toFixed(3)}`;
+  return `${r.repo ? `［${r.repo}］` : ''}${r.path}:${r.startLine}-${r.endLine}｜${r.hp}｜${r.score.toFixed(3)}`;
 }
 
 // ---------- ロック（スキル ai-bench の共通の札と同じ形） ----------
