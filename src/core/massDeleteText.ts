@@ -6,8 +6,9 @@ import { finishReviewLabel, saveAndSyncLabel } from "./syncEntryNames";
 /**
  * 「消えた物が多すぎる」「読めない」で止めるときに、作者に見せる文（設計書5.5.22）。
  *
- * **文は仮。作者が決める。** 決まったら直す所はこのファイルだけになるよう、窓・知らせ・ボタンの字を
- * 全部ここへ集めてある。
+ * **送る前の窓の文は、作者が選んだもの**（2026-12-24。モバイル版も同じ文）。前の案の「12話を、消したものとして
+ * 送ります」は、何が起きているかが分からないと言われた。どの文も、**何が起きているか → 押すとどうなるか**の順に
+ * 言い、「消したものとして」とは言わない。ボタンは答え（自分で消したか）と、そのとき起きることを並べる。
  */
 
 /** 窓と知らせに並べる題の上限。残りは「ほか N話」 */
@@ -18,11 +19,11 @@ const SHOWN_IN_LINE = 3;
 /** 記録するだけか、続けて GitHub へ送るか。窓の文とボタンの字が変わる */
 export type MassDeletionStep = "send" | "record";
 
-/** 数の言い方（「12話」「12話と、ほかのファイル 3件」「ファイル 3件」） */
+/** 何がいくつ無いか（「原稿が12話」「原稿が12話と、ほかのファイルが3件」「設定資料などのファイルが3件」） */
 export function massDeletionCount({ stories, others }: MassDeletion): string {
   return [
-    ...(stories.length > 0 ? [`${stories.length}話`] : []),
-    ...(others.length > 0 ? [`${stories.length > 0 ? "ほかの" : ""}ファイル ${others.length}件`] : []),
+    ...(stories.length > 0 ? [`原稿が${stories.length}話`] : []),
+    ...(others.length > 0 ? [`${stories.length > 0 ? "ほかの" : "設定資料などの"}ファイルが${others.length}件`] : []),
   ].join("と、");
 }
 
@@ -40,20 +41,45 @@ function listed(found: MassDeletion): string {
   ].join("\n");
 }
 
-/** 確かめの窓。**送らない側のボタンが先**（Enter で決めても消えない） */
+/** 押すとどうなるかと、その操作の言い方。**ほかの端末で手を入れてある話は、消える前に訊かれる**（どちらの製品も） */
+function consequence(step: MassDeletionStep, place: SendPlace): { what: string; stop: string; go: string } {
+  if (step === "record") {
+    return {
+      what: "このまま記録すると、次の同期で GitHub からも消えます。ほかの端末でも、そのあとの同期で消えます。",
+      stop: "記録をやめる",
+      go: "記録する",
+    };
+  }
+  switch (place) {
+    case "share":
+      return { what: "このまま渡すと、編集者の手元からも、次の受け取りで消えます。", stop: "渡すのをやめる", go: "渡す" };
+    case "finishReview":
+      return {
+        what: "このまま返すと、GitHub からも消えます。作者の端末でも、次の同期で消えます。",
+        stop: "返すのをやめる",
+        go: "返す",
+      };
+    case "sync":
+      return {
+        what: "このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。",
+        stop: "同期をやめる",
+        go: "同期する",
+      };
+  }
+}
+
+/** 確かめの窓。**消さない側のボタンが先**（Enter で決めても消えない） */
 export function massDeletionQuestion(
   found: MassDeletion,
-  step: MassDeletionStep
+  step: MassDeletionStep,
+  place: SendPlace = "sync"
 ): { message: string; detail: string; keep: string; proceed: string } {
-  const count = massDeletionCount(found);
+  const { what, stop, go } = consequence(step, place);
   return {
-    message:
-      step === "send"
-        ? `${count}を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？`
-        : `${count}を、消したものとして記録します。このあと送ると、GitHub の側でも消えます。心当たりがありますか？`,
-    detail: listed(found),
-    keep: step === "send" ? "送らない" : "記録しない",
-    proceed: step === "send" ? "消して送る" : "消して記録",
+    message: `${massDeletionCount(found)}、この端末から無くなっています。`,
+    detail: `${what}\n自分で消しましたか？\n${listed(found)}`,
+    keep: `消していない（${stop}）`,
+    proceed: `自分で消した（${go}）`,
   };
 }
 
@@ -67,53 +93,56 @@ function sendLabelOf(place: SendPlace): string {
 }
 
 /**
- * 記録済みの分を送る前に、［送らない］を選んだあとの報告。**もう記録に入っているので、「変更を破棄」では戻らない。**
+ * 記録済みの分を送る前に、［消していない］を選んだあとの報告。**もう記録に入っているので、「変更を破棄」では戻らない。**
  * 戻し方は押した場所で違う。写しは作品から作り直すので作品の側を戻し、編集者の手元には戻す道が無いので作者へ知らせる
  */
 export function massDeletionNotSent(found: MassDeletion, place: SendPlace): string {
-  const next = {
-    sync: `「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版へ戻せます。`,
-    share: `作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`,
-    finishReview: "送らないまま、作者へ知らせてください。",
+  const { stop, next } = {
+    sync: {
+      stop: "同期をやめました。GitHub からは消えていません",
+      next: `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版を選んでください。`,
+    },
+    share: {
+      stop: "編集者へは渡していません",
+      next: `作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`,
+    },
+    finishReview: { stop: "作者へは返していません", next: "このまま送らずに、作者へ知らせてください。" },
   }[place];
-  return (
-    `${massDeletionCount(found)}が無くなった形で記録に入っているので、送っていません。` +
-    `消した覚えが無いときは、${next}`
-  );
+  return `${massDeletionCount(found)}、無くなった形で記録に入っているので、${stop}。${next}`;
 }
 
-/** 記録の前に、作者が［送らない］［記録しない］を選んだあとの報告 */
+/** 記録の前に、作者が［消していない］を選んだあとの報告 */
 export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep): string {
   return (
-    `${massDeletionCount(found)}が無くなっているので、${step === "send" ? "送っていません" : "記録していません"}。` +
-    keysForHost("消した覚えが無いときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選ぶと、前に記録した中身で戻ります。")
+    `${massDeletionCount(found)}、この端末から無くなっているので、${step === "send" ? "同期" : "記録"}をやめました。` +
+    keysForHost("前の記録には残っています。戻すときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選んでください。")
   );
 }
 
 /** 作者に訊けない道（開いたときの点検・自動の送り直し）で止めた知らせ */
 export function massDeletionStopped(found: MassDeletion, place: SendPlace = "sync"): string {
   return (
-    `消えた物が多いので、GitHub へ送っていません（${massDeletionCount(found)}）。` +
-    `「${sendLabelOf(place)}」を押すと、確かめてから送れます。\n${listed(found)}`
+    `${massDeletionCount(found)}、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました。GitHub からは消えていません。` +
+    `「${sendLabelOf(place)}」を押すと、確かめてから進めます。\n${listed(found)}`
   );
 }
 
 /** 作者に訊けない道で、記録の前に止めた */
 export function massDeletionUnasked(found: MassDeletion): string {
-  return `消えた物が多いので、記録していません（${massDeletionCount(found)}）。\n${listed(found)}`;
+  return `${massDeletionCount(found)}、この端末から無くなっているので、記録せずに止めました。前の記録には残っています。\n${listed(found)}`;
 }
 
 /** 消えたものかを確かめられなかった（git が答えない）ので、記録・送信の前に止めた */
 export const MASS_DELETION_UNKNOWN =
-  "消えた話が無いかを確かめられなかったので、止めました。少し待ってから、もう一度お試しください。";
+  "無くなった話が無いかを確かめられなかったので、止めました。少し待ってから、もう一度お試しください。";
 
 /** 在るのに読めない物があるので、記録の前に止めた */
 export function unreadableStopped(paths: readonly string[]): string {
   const rest = paths.length - SHOWN_IN_LINE;
   const names = paths.slice(0, SHOWN_IN_LINE).join("、") + (rest > 0 ? ` ほか${rest}件` : "");
   return (
-    `読めないファイルかフォルダーがあるので、記録していません（${names}）。` +
-    "消えたものとして記録しないためです。" +
+    `読めないファイルかフォルダーがあるので、記録せずに止めました（${names}）。` +
+    "このまま記録すると、中の話が消えたことになり、次の同期で GitHub からも消えます。" +
     "外付けドライブやクラウドの接続と、フォルダーを開けるかを確かめてから、もう一度お試しください。"
   );
 }

@@ -36,7 +36,7 @@ vi.mock("../../../src/core/logger", async (importOriginal) => {
 const screen = useRealFilesAndScreen();
 const NEWER = character({ summary: "もう1台の紹介", updatedAt: "2026-12-03T00:00:00.000Z" });
 const MINE = character({ summary: "手元の紹介", updatedAt: "2026-12-02T00:00:00.000Z" });
-const ASKED = "消したものとして";
+const ASKED = "自分で消しましたか？";
 
 describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s・本物の git）", { timeout: 60_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
@@ -68,17 +68,17 @@ describe.each(PLACE_SHAPES)("まとめて消えた形と、もう1台の分（%s
   ];
   const dropBody = (): void => fs.rmSync(nodePath.join(two.here.work, "本文"), { recursive: true });
 
-  test("重なったので先に記録する道でも訊く。［送らない］なら、手元も履歴も索引も始める前のまま止まる", async () => {
+  test("重なったので先に記録する道でも訊く。［消していない］なら、手元も履歴も索引も始める前のまま止まる", async () => {
     two.sendFromThere({ [EPISODE]: episode("もう1台が直した二行目") });
     dropBody();
     two.here.write(CHARACTER, MINE);
     const before = state();
-    screen.answers.push("送らない");
+    screen.answers.push("消していない（同期をやめる）");
 
     await sync();
 
     expect(screen.shown.filter((one) => one.includes(ASKED))).toHaveLength(1);
-    expect(screen.text()).toContain("2話が無くなっているので、送っていません");
+    expect(screen.text()).toContain("原稿が2話、この端末から無くなっているので、同期をやめました");
     expect(state()).toEqual(before);
     expect(two.remoteText(EPISODE)).toContain("もう1台が直した二行目");
     expect(two.remoteText(OTHER_EPISODE)).toBe("別の話。\n");

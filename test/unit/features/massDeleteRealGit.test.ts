@@ -75,17 +75,17 @@ const head = (): string => git(here, "rev-parse", "HEAD").trim();
 const record = () => commitAllAsking(here, "記録", runGit, "send");
 
 describe("記録の前", () => {
-  test("全部の話が消えていたら訊く。［送らない］なら記録せず、消したことにした印も残さない", async () => {
+  test("全部の話が消えていたら訊く。［消していない］なら記録せず、消したことにした印も残さない", async () => {
     sent(many(10));
     const before = head();
     drop("本文");
-    answers = ["送らない"];
+    answers = ["消していない（同期をやめる）"];
     const result = await record();
     expect(asked).toHaveLength(1);
-    expect(asked[0].message).toBe("10話を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？");
+    expect(asked[0].message).toBe("原稿が10話、この端末から無くなっています。");
     expect(asked[0].detail).toContain("・第1話\n");
     expect(asked[0].detail).toMatch(/ほか 2話$/);
-    expect(asked[0].buttons).toEqual(["送らない", "消して送る"]);
+    expect(asked[0].buttons).toEqual(["消していない（同期をやめる）", "自分で消した（同期する）"]);
     expect(result.ok).toBe(false);
     expect(result.massDeletion?.stories).toHaveLength(10);
     expect(head()).toBe(before);
@@ -98,10 +98,10 @@ describe("記録の前", () => {
     expect((await record()).ok).toBe(false);
   });
 
-  test("［消して送る］なら記録し、そのまま送る前にもう一度は訊かない", async () => {
+  test("［自分で消した］なら記録し、そのまま送る前にもう一度は訊かない", async () => {
     sent(many(4));
     drop("本文");
-    answers = ["消して送る"];
+    answers = ["自分で消した（同期する）"];
     expect(await record()).toMatchObject({ ok: true });
     expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
     expect(asked).toHaveLength(1);
@@ -111,11 +111,11 @@ describe("記録の前", () => {
     sent([...many(20, "作品A/本文"), ...many(2, "作品B/本文"), ...many(3, "作品A/本文/第二章")]);
     drop("作品B/本文");
     await record();
-    expect(asked[0].message).toContain("2話を、");
+    expect(asked[0].message).toContain("原稿が2話、");
     git(here, "checkout", "--", ".");
     drop("作品A/本文/第二章");
     await record();
-    expect(asked[1].message).toContain("3話を、");
+    expect(asked[1].message).toContain("原稿が3話、");
   });
 
   test("作品のフォルダーから呼び、git の設定で道が「呼んだフォルダーから」になっていても、書庫ぜんぶを見る", async () => {
@@ -123,12 +123,12 @@ describe("記録の前", () => {
     git(here, "config", "diff.relative", "true");
     const inWorkA = nodePath.join(here, "作品A");
     drop("作品B/本文");
-    answers = ["送らない"];
+    answers = ["消していない（同期をやめる）"];
     expect((await commitAllAsking(inWorkA, "記録", runGit, "send")).ok).toBe(false);
     drop("作品A/本文");
-    answers = ["送らない"];
+    answers = ["消していない（同期をやめる）"];
     expect((await commitAllAsking(inWorkA, "記録", runGit, "send")).ok).toBe(false);
-    expect(asked.map((one) => one.message.slice(0, 2))).toEqual(["3話", "6話"]);
+    expect(asked.map((one) => /\d+話/.exec(one.message)?.[0])).toEqual(["3話", "6話"]);
     git(here, "add", "-A");
     git(here, "commit", "--quiet", "-m", "ほかの道の記録");
     expect((await checkDeletionBeforeSend(inWorkA, runGit, false))?.reason).toContain("（6話）");
@@ -164,7 +164,7 @@ describe("窓を出している間に、手元が変わったとき", () => {
     answers = [
       () => {
         for (const number of [1, 2, 3]) write(story(number), bodyOf(number));
-        return "消して送る";
+        return "自分で消した（同期する）";
       },
     ];
     expect(await record()).toMatchObject({ ok: true });
@@ -178,12 +178,12 @@ describe("窓を出している間に、手元が変わったとき", () => {
     answers = [
       () => {
         drop(story(4));
-        return "消して送る";
+        return "自分で消した（同期する）";
       },
-      "送らない",
+      "消していない（同期をやめる）",
     ];
     expect((await record()).ok).toBe(false);
-    expect(asked.map((one) => one.message.slice(0, 2))).toEqual(["3話", "4話"]);
+    expect(asked.map((one) => /\d+話/.exec(one.message)?.[0])).toEqual(["3話", "4話"]);
   });
 });
 
@@ -203,15 +203,15 @@ const storiesOnGithub = (): number =>
         .filter((one) => one.startsWith("本文/")).length;
 
 describe("送る前（記録済みで、まだ送っていない分）", () => {
-  test("押した同期では訊き、［送らない］なら止める", async () => {
+  test("押した同期では訊き、［消していない］なら止める", async () => {
     recordedElsewhere();
-    answers = ["送らない"];
+    answers = ["消していない（同期をやめる）"];
     const reason = (await checkDeletionBeforeSend(here, runGit, true))?.reason;
-    expect(reason).toContain("5話が無くなった形で記録に入っているので、送っていません");
+    expect(reason).toContain("原稿が5話、無くなった形で記録に入っているので、同期をやめました。GitHub からは消えていません");
     // もう記録に入っているので「変更を破棄」では戻らない。言った「復元」で本当に戻ることも見る
-    expect(reason).toContain("「復元」で、無くなる前の版へ戻せます");
+    expect(reason).toContain("「復元」で、無くなる前の版を選んでください");
     expect(reason).not.toContain("変更を破棄");
-    answers = ["消して送る"];
+    answers = ["自分で消した（同期する）"];
     expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
     // 回線が無くて送れなかったあとの、自動の送り直しでは止めない
     expect(await checkDeletionBeforeSend(here, runGit, false)).toBeUndefined();
@@ -230,7 +230,7 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
   test("自動の道では、訊かずに送らず、件数と題を言う", async () => {
     recordedElsewhere();
     const stop = await checkDeletionBeforeSend(here, runGit, false);
-    expect(stop?.reason).toContain("消えた物が多いので、GitHub へ送っていません（5話）");
+    expect(stop?.reason).toContain("原稿が5話、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました");
     expect(stop?.reason).toContain("・第1話");
     expect(stop?.lasting).toBe(true);
     expect(asked).toEqual([]);
@@ -266,18 +266,18 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
   const work = { id: "w", title: "作品", folderPath: "使わない" } as WorkEntry;
   const send = (askDeletion: boolean) => setUpAndPush(work, here, { run: runGit, askDeletion });
 
-  test("押した受け渡しでは訊き、［送らない］なら送らない。［消して送る］なら送る", async () => {
+  test("押した受け渡しでは訊き、［消していない］なら送らない。［自分で消した］なら送る", async () => {
     recordedElsewhere();
-    answers = ["送らない"];
+    answers = ["消していない（渡すのをやめる）"];
     expect(await send(true)).toMatchObject({
       ok: false,
       stopped: true,
       detail:
-        "5話が無くなった形で記録に入っているので、送っていません。" +
-        "消した覚えが無いときは、作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
+        "原稿が5話、無くなった形で記録に入っているので、編集者へは渡していません。" +
+        "作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
     });
     expect(storiesOnGithub()).toBe(5);
-    answers = ["消して送る"];
+    answers = ["自分で消した（渡す）"];
     expect((await send(true)).ok).toBe(true);
     expect(storiesOnGithub()).toBe(0);
   });
@@ -286,7 +286,7 @@ describe("編集者へ渡す送信（記録済みで、まだ送っていない�
     recordedElsewhere();
     const result = await send(false);
     expect(result).toMatchObject({ ok: false, stopped: true });
-    expect(result.detail).toContain("「編集者へ受け渡し」を押すと、確かめてから送れます");
+    expect(result.detail).toContain("「編集者へ受け渡し」を押すと、確かめてから進めます");
     expect(asked).toEqual([]);
     expect(storiesOnGithub()).toBe(5);
   });
@@ -312,17 +312,17 @@ describe("編集者の返却の送信（記録済みで、まだ送っていな�
   });
   const copy = (): WorkEntry => ({ id: "e", title: "預かった作品", folderPath: here }) as WorkEntry;
 
-  test("「校閲終了・返却」では訊き、［送らない］なら送らずに作者へ知らせるよう言う", async () => {
+  test("「校閲終了・返却」では訊き、［消していない］なら送らずに作者へ知らせるよう言う", async () => {
     recordedElsewhere();
-    answers = ["返す", "送らない"];
+    answers = ["返す", "消していない（返すのをやめる）"];
     expect(await finishReviewAndReturn(copy(), { run: runGit })).toMatchObject({
       kind: "failed",
       detail:
-        "5話が無くなった形で記録に入っているので、送っていません。" +
-        "消した覚えが無いときは、送らないまま、作者へ知らせてください。",
+        "原稿が5話、無くなった形で記録に入っているので、作者へは返していません。" +
+        "このまま送らずに、作者へ知らせてください。",
     });
     expect(storiesOnGithub()).toBe(5);
-    answers = ["返す", "消して送る"];
+    answers = ["返す", "自分で消した（返す）"];
     expect(await finishReviewAndReturn(copy(), { run: runGit })).toMatchObject({ kind: "done" });
     expect(storiesOnGithub()).toBe(0);
   });
@@ -330,7 +330,7 @@ describe("編集者の返却の送信（記録済みで、まだ送っていな�
   test("静かな口（校閲の範囲を知らせる）では、訊かずに送らない", async () => {
     recordedElsewhere();
     const detail = await publishLedger(copy(), "校閲の範囲を知らせる", runGit);
-    expect(detail).toContain("「校閲終了・返却」を押すと、確かめてから送れます");
+    expect(detail).toContain("「校閲終了・返却」を押すと、確かめてから進めます");
     expect(asked).toEqual([]);
     expect(storiesOnGithub()).toBe(5);
   });

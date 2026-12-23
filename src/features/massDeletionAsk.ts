@@ -22,16 +22,16 @@ import { parkStrandedDraft } from "./strandedDraftNotice";
  */
 
 /**
- * 作者が［消して送る］［消して記録］と答えた道（置き場の根ごと）。
+ * 作者が［自分で消した］と答えた道（置き場の根ごと）。
  *
  * 記録で答えた直後の送信でもう一度訊かない・回線が無くて送れなかった分を自動の送り直しが止めないために要る。
  * **起動し直すと忘れる**——そのときは自動では送らずに知らせ、［保存・同期］でもう一度訊く（安全な側）
  */
 const accepted = new Map<string, Set<string>>();
 
-/** 確かめの窓。押さずに閉じたら「送らない」と同じ */
-async function askMassDeletion(found: MassDeletion, step: MassDeletionStep): Promise<boolean> {
-  const text = massDeletionQuestion(found, step);
+/** 確かめの窓。押さずに閉じたら「消していない」と同じ */
+async function askMassDeletion(found: MassDeletion, step: MassDeletionStep, place: SendPlace = "sync"): Promise<boolean> {
+  const text = massDeletionQuestion(found, step, place);
   // 先に並べたボタンが Enter の押し先になる。**消す側を先に置かない**
   const picked = await vscode.window.showWarningMessage(
     text.message,
@@ -43,7 +43,7 @@ async function askMassDeletion(found: MassDeletion, step: MassDeletionStep): Pro
 }
 
 /**
- * 記録する。まとめて消えた形なら作者に訊き、**［消して送る］のあとは最初から集め直す**
+ * 記録する。まとめて消えた形なら作者に訊き、**［自分で消した］のあとは最初から集め直す**
  * ——窓を出している間に話が戻る・別の話が消えることがあるため。見せていない物が消えていれば、もう一度訊く
  */
 export async function commitAllAsking(
@@ -100,7 +100,7 @@ export async function checkDeletionBeforeSend(
   if (!rest.ok) return { reason: MASS_DELETION_UNKNOWN, lasting: false };
   if (!rest.value) return undefined;
   if (!ask) return { reason: massDeletionStopped(rest.value, place), lasting: true };
-  if (!(await askMassDeletion(rest.value, "send"))) {
+  if (!(await askMassDeletion(rest.value, "send", place))) {
     return { reason: massDeletionNotSent(rest.value, place), lasting: true };
   }
   add(key, massDeletionPaths(rest.value));

@@ -243,7 +243,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
 
   test("手元で消した話をもう1台が直していたら、黙って戻さずに訊く", async () => {
     // 2話のうち1話を消した形なので、まとめて消えた形の確かめ（設計書5.5.22）が先に出る
-    screen.answers.push("消して送る");
+    screen.answers.push("自分で消した（同期する）");
     // git は、記録していない「消した」を、取り込みのときに断らず、もう1台の文で書き戻す
     two.sendFromThere({ [EPISODE]: episode(THERE) });
     two.here.remove(EPISODE);

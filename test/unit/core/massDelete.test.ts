@@ -102,18 +102,35 @@ describe("話の見分け・見せた組との照らし合わせ", () => {
 describe("窓の文", () => {
   test("件数と題を出す。多ければ8つまでと、残りの数", () => {
     const text = massDeletionQuestion({ stories: stories("本文", 12), others: [] }, "send");
-    expect(text.message).toBe("12話を、消したものとして送ります。GitHub の側でも消えます。心当たりがありますか？");
+    // 作者が選んだ文（2026-12-24）。何が起きているか → 押すとどうなるか → 答え、の順
+    expect(text.message).toBe("原稿が12話、この端末から無くなっています。");
+    expect(text.detail).toMatch(
+      /^このまま同期すると、GitHub からも消えます。ほかの端末でも、次の同期で消えます。\n自分で消しましたか？\n・第1話\n/
+    );
     expect(text.detail).toContain("・第1話\n");
     expect(text.detail.match(/^・/gm)).toHaveLength(8);
     expect(text.detail).toMatch(/\nほか 4話$/);
-    expect([text.keep, text.proceed]).toEqual(["送らない", "消して送る"]);
+    expect([text.keep, text.proceed]).toEqual(["消していない（同期をやめる）", "自分で消した（同期する）"]);
+  });
+
+  test("記録だけ・編集者へ渡す・作者へ返すときは、その操作で起きることを言う", () => {
+    const found = { stories: stories("本文", 5), others: [] };
+    const record = massDeletionQuestion(found, "record");
+    expect(record.detail).toContain("このまま記録すると、次の同期で GitHub からも消えます。");
+    expect([record.keep, record.proceed]).toEqual(["消していない（記録をやめる）", "自分で消した（記録する）"]);
+    const share = massDeletionQuestion(found, "send", "share");
+    expect(share.detail).toContain("このまま渡すと、編集者の手元からも、次の受け取りで消えます。");
+    expect([share.keep, share.proceed]).toEqual(["消していない（渡すのをやめる）", "自分で消した（渡す）"]);
+    const back = massDeletionQuestion(found, "send", "finishReview");
+    expect(back.detail).toContain("このまま返すと、GitHub からも消えます。作者の端末でも、次の同期で消えます。");
+    expect([back.keep, back.proceed]).toEqual(["消していない（返すのをやめる）", "自分で消した（返す）"]);
   });
 
   test("設定資料が混じれば、件数を分けて言う", () => {
     const found = { stories: stories("本文", 12), others: ["設定/plot.md"] };
-    expect(massDeletionCount(found)).toBe("12話と、ほかのファイル 1件");
+    expect(massDeletionCount(found)).toBe("原稿が12話と、ほかのファイルが1件");
     expect(massDeletionQuestion(found, "send").detail).toMatch(/\nほか 5件$/);
-    expect(massDeletionCount({ stories: [], others: ["設定/a.json", "設定/b.json"] })).toBe("ファイル 2件");
+    expect(massDeletionCount({ stories: [], others: ["設定/a.json", "設定/b.json"] })).toBe("設定資料などのファイルが2件");
   });
 });
 

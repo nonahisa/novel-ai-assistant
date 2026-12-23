@@ -50,7 +50,7 @@ beforeEach(() => {
     const detail = typeof options === "object" && options !== null ? (options as { detail?: string }).detail : undefined;
     shown.push([message, detail].filter(Boolean).join("\n"));
     const all = typeof options === "string" ? [options, ...buttons] : buttons;
-    return all.includes("同期する") ? "同期する" : all.includes("消して送る") ? answer : undefined;
+    return all.includes("同期する") ? "同期する" : all.includes("自分で消した（同期する）") ? answer : undefined;
   };
   Object.assign(window, {
     withProgress: async (_: unknown, task: (progress: unknown, token: unknown) => unknown) =>
@@ -70,22 +70,22 @@ const monitor = { refreshAll: async () => undefined } as unknown as GitSyncMonit
 const dropAll = (): void => fs.rmSync(nodePath.join(here, "本文"), { recursive: true });
 
 describe("［保存・同期］", () => {
-  test("まとめて消えた形で押したら訊き、［送らない］なら GitHub の話は残る。わけと戻し方を言う", async () => {
+  test("まとめて消えた形で押したら訊き、［消していない］なら GitHub の話は残る。わけと戻し方を言う", async () => {
     dropAll();
-    answer = "送らない";
+    answer = "消していない（同期をやめる）";
     await syncAllWorks({ registry: registry(), monitor, run: runGit });
-    expect(shown.some((one) => one.startsWith("6話を、消したものとして送ります。"))).toBe(true);
+    expect(shown.some((one) => one.startsWith("原稿が6話、この端末から無くなっています。"))).toBe(true);
     expect(onGithub()).toBe(6);
     const report = shown.at(-1) ?? "";
-    expect(report).toContain("6話が無くなっているので、送っていません");
+    expect(report).toContain("原稿が6話、この端末から無くなっているので、同期をやめました");
     expect(report).toContain("変更を破棄");
   });
 
-  test("［消して送る］なら、1回だけ訊いて送る", async () => {
+  test("［自分で消した］なら、1回だけ訊いて送る", async () => {
     dropAll();
-    answer = "消して送る";
+    answer = "自分で消した（同期する）";
     await syncAllWorks({ registry: registry(), monitor, run: runGit });
-    expect(shown.filter((one) => one.includes("消したものとして"))).toHaveLength(1);
+    expect(shown.filter((one) => one.includes("自分で消しましたか？"))).toHaveLength(1);
     expect(onGithub()).toBe(0);
   });
 });
@@ -112,12 +112,12 @@ describe("自動の送り直し", () => {
     expect((await attempt())?.sent).toEqual([]);
     await attempt();
     expect(onGithub()).toBe(6);
-    expect(shown.filter((one) => one.includes("消えた物が多いので、GitHub へ送っていません（6話）"))).toHaveLength(1);
+    expect(shown.filter((one) => one.includes("原稿が6話、無くなった形で記録に入っているので、自動では GitHub へ送らずに止めました"))).toHaveLength(1);
   });
 
-  test("［消して送る］と答えたあと送れなかった分は、自動で送る", async () => {
+  test("［自分で消した］と答えたあと送れなかった分は、自動で送る", async () => {
     dropAll();
-    answer = "消して送る";
+    answer = "自分で消した（同期する）";
     const offline: GitCommandRunner = async (args, cwd, timeoutMs, options) =>
       args[0] === "push" ? { code: 128, stdout: "", stderr: "fatal: unable to access" } : runGit(args, cwd, timeoutMs, options);
     await syncAllWorks({ registry: registry(), monitor, run: offline });
