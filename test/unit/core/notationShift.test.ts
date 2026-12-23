@@ -120,6 +120,96 @@ describe("言えないときは何も言わない", () => {
   });
 });
 
+/**
+ * 主な書き方は同じまま、混ざっていた片方が途中から出なくなった形。
+ * 「替わった」とは言えないときだけ見る
+ */
+describe("混ざっていた書き方が、ほとんど出なくなったと言う", () => {
+  const MIXED: EpisodeSpec = { narration: "KHH" };
+  const GONE = "あたりから「沢山」がほとんど出ない";
+
+  test("主な書き方が前も後ろも同じでも言う", () => {
+    const specs = [...times(20, MIXED), ...times(20, H2)];
+    expect(shiftLineOf(separateFiles(specs))).toBe(`第21話${GONE}`);
+    expect(shiftLineOf(collectedFile(specs))).toBe(`第21話${GONE}`);
+  });
+
+  test("前の話ごとに書き方がまとまっていても言う", () => {
+    const specs = Array.from({ length: 24 }, (_, index) => (index % 2 ? K2 : H2));
+    expect(shiftLineOf(separateFiles([...specs, ...times(24, H2)]))).toBe(`第25話${GONE}`);
+  });
+
+  test("散った戻りが少しあっても言う", () => {
+    const specs = [...times(20, MIXED), ...times(60, H2)];
+    for (const back of [34, 35, 60]) specs[back] = { narration: "KH" };
+    expect(shiftLineOf(separateFiles(specs))).toBe(`第21話${GONE}`);
+  });
+
+  test("地の文だけ・台詞だけなら、そう書く", () => {
+    const narrationOnly = [
+      ...times(20, { narration: "KHH", dialogue: "KH" }),
+      ...times(20, { narration: "HH", dialogue: "KH" }),
+    ];
+    expect(shiftLineOf(separateFiles(narrationOnly))).toBe(`地の文は第21話${GONE}`);
+    const both = [
+      ...times(20, { narration: "KHH", dialogue: "KH" }),
+      ...times(20, { narration: "HH", dialogue: "HH" }),
+    ];
+    expect(shiftLineOf(separateFiles(both))).toBe(`第21話${GONE}`);
+  });
+
+  test("替わったと言えるほうは、これまでの言い方のまま並べる", () => {
+    const specs = [
+      ...times(20, { narration: "KHH", dialogue: "KK" }),
+      ...times(20, { narration: "HH", dialogue: "HH" }),
+    ];
+    expect(shiftLineOf(separateFiles(specs))).toBe(
+      `地の文は第21話${GONE}、台詞は第21話あたりから「たくさん」`
+    );
+  });
+
+  test("境の話に番号が無ければ、想像で振らない", () => {
+    const specs = [...times(20, MIXED), ...times(20, H2)].map((spec, index) =>
+      index === 20 ? { ...spec, title: "幕間　夜の庭" } : spec
+    );
+    expect(shiftLineOf(collectedFile(specs))).toBe("");
+  });
+
+  const withBacks = (backs: number[], back: string): EpisodeSpec[] => {
+    const specs = [...times(20, MIXED), ...times(60, H2)];
+    for (const index of backs) specs[index] = { narration: back };
+    return specs;
+  };
+  const silent: Array<[string, EpisodeSpec[]]> = [
+    ["後ろの話が足りない（作品の終わり近く）", [...times(40, MIXED), ...times(9, H2)]],
+    ["前の話が足りない", [...times(9, MIXED), ...times(40, H2)]],
+    ["前の数話に固まっている", [...times(14, H2), ...times(6, { narration: "KKHH" }), ...times(30, H2)]],
+    ["3話続けて戻った", withBacks([40, 41, 42], "KHHHHHHH")],
+    ["作品の最後で2話続けて戻った", withBacks([78, 79], "KHHHHHHH")],
+    ["後ろにも少しずつ出続ける", withBacks([24, 29, 34, 39, 44, 49, 54, 59, 64, 69], "KH")],
+    [
+      "もともと少なく、後ろの長さでは偶然と見分けられない",
+      [...times(30, H2).map((spec, index) => (index % 4 === 3 ? { narration: "KHH" } : spec)), ...times(12, H2)],
+    ],
+    [
+      "語の出る回数が後ろで減っただけでも、起こりうる",
+      [...times(30, { narration: "KHHHHHHHH" }), ...times(30, { narration: "H" })],
+    ],
+    ["境の手前で、語の出ない話が長く続く", [...times(20, MIXED), ...times(6, {}), ...times(20, H2)]],
+    ["逆の形（途中から混ざり始めた）", [...times(20, H2), ...times(20, MIXED)]],
+  ];
+  test.each(silent)("言わない：%s", (_name, specs) => {
+    expect(shiftLineOf(separateFiles(specs))).toBe("");
+  });
+
+  test("前後10話ちょうどなら言う（上の「足りない」が、別の理由で黙っていない証拠）", () => {
+    expect(
+      shiftLineOf(separateFiles([...times(10, { narration: "KH" }), ...times(10, H2)]))
+    ).toBe(`第11話${GONE}`);
+    expect(shiftLineOf(separateFiles(withBacks([40, 41], "KHHHHHHH")))).toBe(`第21話${GONE}`);
+  });
+});
+
 describe("話の並びと見出し", () => {
   const shifted = [...times(6, K2), ...times(6, H2)];
 
@@ -276,6 +366,7 @@ describe("総当たり", () => {
       }, collected);
       let near = 0;
       let far = 0;
+      let faded = 0;
       const missed: Record<string, number> = {};
       lines.forEach(({ line, length, rate }, index) => {
         if (!line) {
@@ -283,11 +374,18 @@ describe("総当たり", () => {
           missed[key] = (missed[key] ?? 0) + 1;
           return;
         }
+        // 「替わった」の下限に届かず、「ほとんど出ない」のほうで言えたもの
+        if (line.endsWith("がほとんど出ない")) {
+          faded++;
+          return;
+        }
         const chapter = Number(/^第(\d+)話あたりから「たくさん」$/.exec(line)?.[1]);
         if (Math.abs(chapter - (boundaries[index] + 1)) <= 3) near++;
         else far++;
       });
-      expect(far).toBeLessThanOrEqual(1);
+      // 「ほとんど出ない」を足す前の数（設計書6.8.9）のまま。1件も変えない
+      expect({ near, far }).toEqual({ near: 96, far: 1 });
+      expect(faded).toBeLessThanOrEqual(2);
       // 19話以上で1話に平均2回以上出る語なら、ほぼ見つける（6通り×12作品のうち）。
       // 短い作品と、たまにしか出ない語は、下限に届かないので見逃す（わざと）
       const missedLong = Object.entries(missed)
@@ -295,5 +393,41 @@ describe("総当たり", () => {
         .reduce((sum, [, count]) => sum + count, 0);
       expect(missedLong).toBeLessThanOrEqual(3);
     }
+  });
+
+  /** 混ざりの割合10〜50%を、最初から最後まで同じにした作品。言えば余計 */
+  test("混ざり方が最後まで同じなら、消えたと言わない", { timeout: 60_000 }, () => {
+    let faded = 0;
+    for (const share of [0.2, 0.5]) {
+      for (const clumped of [false, true]) {
+        const lines = sweep(() => (_i, _n, r, rate) => ({
+          narration: marks(r, rate, clumped ? (r() < share ? 0 : 1) : 1 - share),
+        }));
+        faded += lines.filter(({ line }) => line.endsWith("がほとんど出ない")).length;
+      }
+    }
+    expect(faded).toBe(0);
+  });
+
+  test("途中で片方が消えた作品を見つける", { timeout: 60_000 }, () => {
+    const boundaries: number[] = [];
+    const lines = sweep((random, length) => {
+      const at = Math.round(length * (0.25 + random() * 0.5));
+      boundaries.push(at);
+      return (i, _n, r, rate) => ({ narration: marks(r, rate, i < at ? 0.6 : 1) });
+    });
+    let near = 0;
+    let far = 0;
+    let long = 0;
+    lines.forEach(({ line, length, rate }, index) => {
+      if (length === 100 && rate >= 2) long++;
+      const chapter = Number(/^第(\d+)話あたりから「沢山」がほとんど出ない$/.exec(line)?.[1]);
+      if (Number.isNaN(chapter)) return;
+      if (Math.abs(chapter - (boundaries[index] + 1)) <= 5) near++;
+      else far++;
+    });
+    expect(far).toBe(0);
+    // 100話で1話に平均2回以上出る語なら、ほぼ見つける。短い作品は見逃す（わざと）
+    expect(near).toBeGreaterThanOrEqual(long * 0.9);
   });
 });

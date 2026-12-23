@@ -23,6 +23,16 @@ test("替わった所が言えるときは、出現の例の前に出す", () =>
   expect(describeNotationForms(group)).toBe("沢山 12回 / たくさん 12回");
 });
 
+test("ほとんど出なくなった書き方も、同じ所に出す", () => {
+  const files = separateFiles([
+    ...times(20, { narration: "KHH" }),
+    ...times(20, { narration: "HH" }),
+  ]);
+  expect(notationDetailLine(shiftLineOf(files), EXAMPLE)).toBe(
+    `第21話あたりから「沢山」がほとんど出ない　例：${EXAMPLE}`
+  );
+});
+
 test("言えないときは、これまでの行のまま", () => {
   const files = separateFiles(times(12, { narration: "KH" }));
   expect(notationDetailLine(shiftLineOf(files), EXAMPLE)).toBe(EXAMPLE);
