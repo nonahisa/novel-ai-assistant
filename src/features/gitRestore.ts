@@ -142,6 +142,7 @@ export async function restoreFromHistory(
   //    **残すものが無いときは、コミットは作られないが失敗でもない**
   //    （`commitAll` が `nothingToCommit` を返す）。そのまま先へ進む
   // 前の取り込みに取り残された書きかけがあると、下の記録のあとに git が原稿へ当て直す
+  useLogFile(work.folderPath);
   await parkStrandedDraft(work.folderPath, run);
   const dirty = status.kind === "tracked" ? status.dirty : 1;
   if (dirty > 0) {

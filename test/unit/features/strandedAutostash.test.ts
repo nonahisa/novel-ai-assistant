@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
+import iconv from "iconv-lite";
 import { runGit } from "../../../src/core/git";
 import { setFileReaderForTests } from "../../../src/core/fileRead";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
@@ -170,6 +171,23 @@ describe.each(PLACE_SHAPES)("取り残された書きかけがある置き場（
       two.here.git("stash", "store", "-m", "autostash", kept);
       await startup();
       expect(noticed()).toBe(1);
+    });
+
+    test.each([
+      ["もう今の本文に入っているなら、知らせない", true, 0],
+      ["今の本文に無いなら、知らせる", false, 1],
+    ])("Shift_JIS の原稿でも、残っていた文が%s", async (_name, kept, count) => {
+      const sjis = (text: string): Buffer => iconv.encode(text, "Shift_JIS");
+      two.here.write(EPISODE, sjis("一行目\r\n二行目\r\n"));
+      two.here.git("commit", "-qam", "Shift_JIS の原稿");
+      const draft = sjis("一行目\r\n「ソ」と表示した書きかけの二行目\r\n");
+      two.here.write(EPISODE, draft);
+      const id = two.here.git("stash", "create", "autostash").trim();
+      two.here.git("checkout", "--", ":/");
+      two.here.git("stash", "store", "-m", "autostash", id);
+      if (kept) two.here.write(EPISODE, Buffer.concat([draft, sjis("三行目\r\n")]));
+      await startup();
+      expect(noticed()).toBe(count);
     });
 
     test("［保存・同期］のあとにも知らせる", async () => {

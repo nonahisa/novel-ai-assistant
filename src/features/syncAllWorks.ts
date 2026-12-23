@@ -257,7 +257,10 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   // 状態表示を作り直す。押したのに件数が古いままだと、通ったのか分からない
   await deps.monitor.refreshAll({ fetch: false });
   // 前のバージョンの取り込みが退避に残した文があれば、1度だけ知らせる（設計書5.5.18 ①）
-  for (const one of outcomes) await noticeLeftDrafts(one.plan.target.folderPath, deps.run ?? runGit);
+  for (const { plan } of outcomes) {
+    await useSyncLog(plan.target.folderPath, plan.target.works, plan.target.involved);
+    await noticeLeftDrafts(plan.target.folderPath, deps.run ?? runGit);
+  }
   // ためた「N件のファイルが更新されました」を、ここで1回だけ出す
   await flushNotices?.();
 

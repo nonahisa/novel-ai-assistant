@@ -1614,6 +1614,7 @@ export class GitSyncMonitor implements vscode.Disposable {
     const resume = this.settingsPause?.(work);
     let result: Awaited<ReturnType<typeof pullFastForward>>;
     try {
+      useLogFile(work.folderPath);
       await parkStrandedDraft(work.folderPath, this.options.run ?? runGit);
       result = await withProgress("別の環境の変更を取り込んでいます…", () =>
         pullFastForward(work.folderPath, this.options.run)

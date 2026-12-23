@@ -1,3 +1,4 @@
+// ログの書き先：呼ぶ側が向ける（同期・点検・復元が、置き場のログへ向けてから呼ぶ）
 import * as vscode from "vscode";
 import { isEditorMode } from "../core/actorContext";
 import type { GitCommandRunner } from "../core/git";
