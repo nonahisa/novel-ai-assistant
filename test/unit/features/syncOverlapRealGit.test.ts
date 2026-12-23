@@ -6,6 +6,7 @@ import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
+import { window } from "../support/vscodeStub";
 import {
   CHARACTER,
   CONFIG,
@@ -320,6 +321,80 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     expect(two.remoteText("本文/第1話_手元の題.txt")).toBe(episode("二行目"));
     expect(screen.text()).toContain("を済ませました。");
     expectClean();
+  });
+
+  describe("この PC でフォルダーの名前を変えて記録したあと、もう1台が旧い名前のフォルダーへ新しいファイルを足していた", () => {
+    /** 訊かれず、「消しています」とも言われず、GitHub にも残る */
+    const expectKept = (): void => {
+      expect(screen.quickPicks).toEqual([]);
+      expect(screen.text()).not.toContain("消しています");
+      expect(screen.text()).toContain("を済ませました。");
+      expectClean();
+    };
+
+    test("新しい話を「この PC で消した」と読まず、訊かずに残す", async () => {
+      two.sendFromThere({ "本文/旧章/第3話.txt": "三話。\n", "本文/旧章/第4話.txt": "四話。\n" });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      two.here.git("mv", two.inRepo("本文/旧章"), two.inRepo("本文/新章"));
+      two.here.git("commit", "-qm", "章の名前を変えた");
+      two.sendFromThere({ "本文/旧章/第5話.txt": "もう1台で書いた五話。\n" });
+      await sync();
+      expect(two.here.read("本文/新章/第5話.txt")).toBe("もう1台で書いた五話。\n");
+      expect(two.remoteText("本文/新章/第5話.txt")).toBe("もう1台で書いた五話。\n");
+      expectKept();
+    });
+
+    test("もう1台の字数の記録（作り直せない）を、黙って消さない", async () => {
+      if (shape !== "書庫") return; // 作品のフォルダーの名前を変えられるのは、書庫だけ
+      two.sendFromThere({ ".aiwriter/stats/この PC.json": '{"days":{}}\n' });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      two.here.git("mv", "作品B", "作品C");
+      two.here.git("commit", "-qm", "作品の名前を変えた");
+      two.works[1] = { ...two.works[1], folderPath: nodePath.join(two.here.root, "作品C") };
+      const stats = '{"days":{"2026-12-23":{"net":1200}}}\n';
+      two.sendFromThere({ ".aiwriter/stats/書斎のPC.json": stats });
+      await sync();
+      const at = ".aiwriter/stats/書斎のPC.json";
+      expect(fs.readFileSync(nodePath.join(two.here.root, "作品C", at), "utf8")).toBe(stats);
+      expect(two.here.git("show", `origin/main:作品C/${at}`)).toBe(stats);
+      expectKept();
+    });
+  });
+
+  test.each([1, 2])("選ぶ窓が出ている間に%s件目の話を手で直して保存し、やめても、直した文は控えに残る", async (which) => {
+    const edited = which === 1 ? EPISODE : OTHER_EPISODE;
+    two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の別の話。\n" });
+    two.here.write(EPISODE, episode(HERE));
+    two.here.write(OTHER_EPISODE, "手元の別の話。\n");
+    const byHand = "印を消して、手で合わせた文。\n";
+    const picker = window.showQuickPick;
+    window.showQuickPick = async (items: unknown, options?: unknown) => {
+      two.here.write(edited, byHand);
+      return picker(items, options);
+    };
+    screen.picks.push(undefined);
+    screen.answers.push("そろえるのをやめる");
+    await sync();
+
+    // 原稿は押す前へ戻る。手で直した文は控えにあり、そのことを言う
+    expect(two.here.read(EPISODE)).toBe(episode(HERE));
+    const kept = nodePath.join(two.here.work, "本文", ".novelai-recovery");
+    const texts = fs.existsSync(kept)
+      ? fs.readdirSync(kept, { recursive: true, withFileTypes: true }).filter((one) => one.isFile()).map((one) => fs.readFileSync(nodePath.join(one.parentPath, one.name), "utf8"))
+      : [];
+    expect(texts).toContain(byHand);
+    expect(screen.text()).toContain(`${edited.slice(3)}）は、控え`);
+  });
+
+  test("もう1台が印ごと送った話があっても、別の話の直しは送れる。印の残った話は知らせる", async () => {
+    const marked = `一行目\n<<<<<<< Updated upstream\n${THERE}\n=======\n${HERE}\n>>>>>>> Stashed changes\n三行目\n`;
+    two.sendFromThere({ [EPISODE]: marked, [LEDGER]: '{"at":"0"}\n{"at":"there"}\n' });
+    two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+    two.here.write(LEDGER, '{"at":"0"}\n{"at":"here"}\n');
+    await sync();
+    expect(two.remoteText(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
+    expect(two.here.read(EPISODE)).toBe(marked);
+    expect(screen.text()).toContain("第1話.txt に、2台の文が両方入ったままです。");
   });
 
   test("途中でやめたのに元の形へ戻せなかったら、「元のまま」と言わない", async () => {

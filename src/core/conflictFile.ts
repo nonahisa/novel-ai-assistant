@@ -149,7 +149,9 @@ export function resolveConflicts(text: string, choice: ConflictChoice): string {
  * 印はどの文字コードでも同じ並びなので、文字に直さずに見分けられる（Shift_JIS でも、行の頭に
  * 2バイト目は来ない）。
  *
- * マーカーが1つも読めない・閉じていないときは undefined（想像で補わない）。
+ * マーカーが1つも読めない・閉じていないときは undefined（想像で補わない）。**2台の文の境目が決められない
+ * ときも同じ**——作者の本文に「=======」だけの行（見出しの下線・飾り）があると、git の区切りと見分けが
+ * 付かない。1つ目を区切りと決めると、残すはずの段落がもう一方の文に混ざって消える（2026-12-24）。
  *
  * @param endsWithoutNewline 選んだ側の版が、もともと末尾に改行を持たないか。git は末尾の文がぶつかると
  *   印を置くために改行を足すので、足した分を戻す
@@ -166,8 +168,10 @@ export function keepConflictSide(
   let atEnd = false;
   let section: "outside" | "ours" | "base" | "theirs" = "outside";
   for (const line of lines) {
-    const mark = section === "outside" ? markOf(line, "<") : markOf(line, "<|=>");
+    const mark = section === "outside" ? markOf(line, "<>") : markOf(line, "<|=>");
     if (section === "outside") {
+      // 食い違いの外に閉じる印だけがある。前に印ごと記録された文が、もう一度食い違った形
+      if (mark === ">") return undefined;
       if (mark === "<") section = "ours";
       else {
         kept.push(line);
@@ -176,9 +180,13 @@ export function keepConflictSide(
       continue;
     }
     if (mark === "<") return undefined;
-    if (mark === "|") section = "base";
-    else if (mark === "=") section = "theirs";
-    else if (mark === ">") {
+    if (mark === "|") {
+      if (section !== "ours") return undefined;
+      section = "base";
+    } else if (mark === "=") {
+      if (section === "theirs") return undefined;
+      section = "theirs";
+    } else if (mark === ">") {
       section = "outside";
       hunks++;
       atEnd = true;

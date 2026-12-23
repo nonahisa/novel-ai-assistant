@@ -120,6 +120,24 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(two.here.bytes(EPISODE).equals(mine)).toBe(true);
     });
 
+    test.each([
+      ["左", "手元"],
+      ["右", "手元"],
+      ["左", "もう1台"],
+      ["右", "もう1台"],
+    ])("「=======」だけの行を含む文がぶつかっても、段落が消えない（%sを残す・飾りの行は%sの文）", async (side, owner) => {
+      const decorated = "第二章\n=======\n大事な段落";
+      const mine = episode(owner === "手元" ? decorated : HERE);
+      const other = episode(owner === "手元" ? THERE : decorated);
+      two.sendFromThere({ [EPISODE]: other });
+      two.here.write(EPISODE, mine);
+      screen.picks.push(`${side}の文を残す`);
+      await sync();
+      expect(shownSides(provider)).toEqual({ left: mine, right: other });
+      expect(two.here.read(EPISODE)).toBe(side === "左" ? mine : other);
+      expect(two.remoteText(EPISODE)).toBe(side === "左" ? mine : other);
+    });
+
     test("選んでいる間に原稿が書き換わっていたら、確定せずに、いまの文で並べ直す。書いた文は残る", async () => {
       mergeByHand({ [EPISODE]: episode(THERE) }, () => two.here.write(EPISODE, episode(HERE)));
       const picker = window.showQuickPick;
@@ -310,6 +328,40 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       screen.shown.length = 0;
       await sync();
       expect(screen.text()).toContain("第1話.txt に、2台の文が両方入ったままです。");
+    });
+
+    test.each([
+      ["左", "上"],
+      ["右", "上"],
+      ["両方", "上"],
+      ["左", "下"],
+      ["右", "下"],
+      ["両方", "下"],
+    ])("この PC で片づけた話を、もう1台が印を残したまま直していても、抜けられる（%s・もう1台が直したのは%sの文）", async (side, where) => {
+      two.sendFromThere({ [EPISODE]: marked(THERE, HERE) });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      two.here.write(EPISODE, episode(HERE));
+      const other = where === "上" ? marked(`${THERE}。もっと直した`, HERE) : marked(THERE, `${HERE}。もっと直した`);
+      two.sendFromThere({ [EPISODE]: other });
+      screen.picks.push(side === "両方" ? "両方とも残す" : `${side}の文を残す`);
+      await sync();
+      expect(screen.text()).not.toContain("決められませんでした");
+      expect(shownSides(provider)).toEqual({ left: episode(HERE), right: other });
+      expect(two.here.read(EPISODE)).toBe(side === "右" ? other : episode(HERE));
+      expect(two.remoteText(EPISODE)).toBe(side === "右" ? other : episode(HERE));
+      expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      // 印の残った側を選んだときは、そのことを知らせる
+      expect(screen.text().includes("2台の文が両方入ったままです。")).toBe(side === "右");
+    });
+
+    test("2台の文の境目が決められないとき（「=======」の行が2つ）は、分けずに手で直すよう案内する。原稿は変えない", async () => {
+      const text = marked("第二章\n=======\n大事な段落", HERE);
+      two.here.write(EPISODE, text);
+      two.here.git("commit", "-qam", "印ごと記録した");
+      screen.picks.push("第1話.txt", "左の文を残す");
+      await choose(two.work);
+      expect(two.here.read(EPISODE)).toBe(text);
+      expect(screen.text()).toContain("2台の文を分けられませんでした");
     });
 
     test("作品の設定（config.json）・設定資料に印ごと記録されていても、選んで直せる（作品が開けない形から抜ける）", async () => {

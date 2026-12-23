@@ -419,6 +419,11 @@ interface ConflictSide {
 interface PreparedConflict {
   ours: ConflictSide;
   theirs: ConflictSide;
+  /**
+   * 2台が分かれる前には無かった名前か（別々の名前に変えた・片方が新しく足した）。
+   * 片側に無いのは「消した」からではないので、そうは言わない
+   */
+  added: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
 }
@@ -452,7 +457,8 @@ async function reviewOnce(
   const prepared = await prepareSides(work, file, fromStash, options.run);
   if (!prepared) {
     await vscode.window.showWarningMessage(
-      `${fileName} の印（「<<<<<<<」など）が途中で欠けているため、2台の文を分けられませんでした。` + FIX_BY_HAND_GUIDE
+      `${fileName} の印（「<<<<<<<」や「=======」）から2台の文の境目を決められず、2台の文を分けられませんでした。` +
+        FIX_BY_HAND_GUIDE
     );
     await openFile(file.absolutePath);
     return "unreadable";
@@ -521,7 +527,8 @@ async function reviewOnce(
       ? `食い違った所は${mine}の文になり、${other}の文は原稿に残りません。`
       : `全体が${mine}の中身になり、${other}の中身は残りません。`;
   };
-  const removedNote = (name: string): string => `${name}では、この${noun}を消しています`;
+  const removedNote = (name: string): string =>
+    prepared.added ? `${name}には、この名前の${noun}がありません` : `${name}では、この${noun}を消しています`;
   const removedDetail = `選ぶと、この${noun}は消えます。もう一方の文は、履歴か控えに残ります。`;
   const items: Array<vscode.QuickPickItem & { action: ConflictAction }> = [
     {
@@ -640,7 +647,8 @@ const REPLACEMENT_CHARACTER = String.fromCharCode(0xfffd);
  * 並べて見せる左右の文を組む。印が欠けていて分けられなければ undefined。
  *
  * - 本文に印が残っている → いまのファイルから、片側の行だけを残した中身（見せた文＝残る文）
- * - 設定資料のJSON・印の無い食い違い（片方で消した話、手で印を消した話）→ git が持つ版
+ * - 設定資料のJSON・印の無い食い違い（片方で消した話、手で印を消した話）・印から境目を決められない話
+ *   → git が持つ版（丸ごと）
  */
 async function prepareSides(
   work: ConflictScope,
@@ -655,13 +663,14 @@ async function prepareSides(
     // 無いのは、片方で消した話など。git が持つ版で見比べる
   }
   const current = bytes ? { hash: sha256Bytes(bytes), content: decodeBytes(bytes) } : undefined;
+  const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
   const swap = (git: { ours: ConflictSide; theirs: ConflictSide }): PreparedConflict => ({
     // ここから先の ours・theirs は、画面の言葉（左・右）で持つ
     ours: fromStash ? git.theirs : git.ours,
     theirs: fromStash ? git.ours : git.theirs,
+    added: known !== undefined && !known.has(1),
     ...(current ? { current } : {}),
   });
-  const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
   const stages = known
     ? {
         ours: await showStage(work.folderPath, file.relativePath, 2, run),
@@ -721,17 +730,19 @@ async function changedSinceShown(
   return now === prepared.current?.hash ? undefined : "rewritten";
 }
 
-/** いまのファイルを、原稿の控えへ写す（`.novelai-recovery`。5世代）。写せなくても止めない */
-async function keepRecoveryCopy(filePath: string): Promise<void> {
+/** いまのファイルを、原稿の控えへ写す（`.novelai-recovery`。5世代）。写せなくても止めない（写せたかを返す） */
+export async function keepRecoveryCopy(filePath: string): Promise<boolean> {
   try {
     const bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
     await atomicWriteFile(await createManagedRecoveryPath(filePath), bytes, { mode: "create" });
     await pruneManagedRecoveries(filePath);
+    return true;
   } catch (error) {
     logFailure("残す文を選ぶ前の控えを写せなかった", {
       ファイル: path.basename(filePath),
       詳細: error instanceof Error ? error.message : String(error),
     });
+    return false;
   }
 }
 

@@ -725,6 +725,7 @@ export async function foldDivergence(
     }
     if (forAuthor.length > 0) {
       const walk = options.walk ?? defaultWalk;
+      const shown = await hashesOf(root, forAuthor);
       let walked: WalkConflictsResult;
       try {
         walked = await walk({
@@ -735,6 +736,7 @@ export async function foldDivergence(
           start: options.start,
         });
       } catch (error) {
+        await keepEditedWhileChoosing(root, shown, run);
         return await abort(
           root,
           run,
@@ -746,6 +748,7 @@ export async function foldDivergence(
       if (walked.aborted) {
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
+        const edited = await keepEditedWhileChoosing(root, shown, run);
         if (!(await undoMerge(root, run))) return notRestored(forAuthor);
         if (walked.unavailable) {
           return {
@@ -756,7 +759,7 @@ export async function foldDivergence(
         }
         return {
           ok: false,
-          reason: describeFoldStopped(forAuthor),
+          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing(edited),
           authored: forAuthor,
           stoppedByAuthor: true,
         };
@@ -796,7 +799,10 @@ export async function foldDivergence(
       `競合の印つきで届いた追記型の記録 ${cleaned.length}件は、印の行を落として両方の行を残しました`
     );
   }
-  const markers = await filesWithMarkers(root, incoming);
+  // 自動の道では、印つきの本文を作者の見ていない所で原稿へ入れない（前からの決まり）。押した道は、
+  // 前から GitHub にあった印では止めない（`markersFromThisMerge`）
+  const marked = await filesWithMarkers(root, incoming);
+  const markers = options.automatic ? marked : await markersFromThisMerge(root, upstream, marked, run);
   const after = await fingerprints(root, run);
   const guard = guardResult(
     markers,
@@ -870,8 +876,16 @@ async function countAuthoredPending(
 }
 
 /**
- * どちらのパソコンにももう無い名前（2台で同じ話を別々の名前に変えたときの、元の名前）を片づけ、残りを返す。
- * 選ぶ文がどちらの側にも無いので、訊いても答えられず、そこで止まり続ける
+ * 選ぶ文が2つ無いものを片づけ、残りを返す。
+ *
+ * - **どちらのパソコンにももう無い名前**（2台で同じ話を別々の名前に変えたときの、元の名前）は外す。
+ *   選ぶ文がどちらの側にも無いので、訊いても答えられず、そこで止まり続ける
+ * - **片方が新しく足したファイル**は、訊かずに残す。この PC でフォルダーの名前を変えたあと、もう1台が旧い
+ *   名前のフォルダーへ足すと、git は食い違いとして渡してくる。「この PC で消した」と読むと、新しい話や
+ *   字数の記録が消える（2026-12-24）。「消した」と言えるのは、分かれる前（1番の版）にあったときだけ
+ *
+ * 2台で別々の名前に変えた話があるときは、新しい名前どうしも「片方だけが足した」形になる。どちらも残すと
+ * 同じ話が2つになるので、作者に訊く側へ回す。
  */
 export async function settleRemovedByBoth(
   root: string,
@@ -879,12 +893,25 @@ export async function settleRemovedByBoth(
   run: GitCommandRunner
 ): Promise<string[]> {
   const stages = await readUnmergedStages(root, run);
+  // 祖先の版しか無い・片方の版しか無いと**分かった**ときだけ片づける。調べられなければ、そのまま残す
+  const isGone = (file: string): boolean => {
+    const known = stages?.get(file);
+    return known !== undefined && known.has(1) && !known.has(2) && !known.has(3);
+  };
+  const renamedApart = files.some(isGone);
   const left: string[] = [];
   for (const file of files) {
-    // 祖先の版しか無いと**分かった**ときだけ片づける。調べられなければ、そのまま残す
+    if (isGone(file)) {
+      if (!(await settleAsRemoved(root, file, run)).ok) left.push(file);
+      continue;
+    }
     const known = stages?.get(file);
-    const gone = known !== undefined && known.has(1) && !known.has(2) && !known.has(3);
-    if (!gone || !(await settleAsRemoved(root, file, run)).ok) left.push(file);
+    const added = known !== undefined && !known.has(1) && known.has(2) !== known.has(3);
+    if (!added || renamedApart || !(await keepSideOfConflict(root, file, known.has(2) ? "ours" : "theirs", run))) {
+      left.push(file);
+      continue;
+    }
+    logStep(`片方のパソコンで新しく足されたファイルを、そのまま残しました：${file}`);
   }
   return left;
 }
@@ -926,10 +953,12 @@ export async function settleByRule(
   const stages = classified.autoWritten.length > 0 ? await readUnmergedStages(root, run) : undefined;
   for (const file of classified.autoWritten) {
     const known = stages?.get(file);
-    const removedHere = known !== undefined && !known.has(options.fromStash ? 3 : 2);
-    const kept = removedHere
-      ? (await settleAsRemoved(root, file, run)).ok
-      : await keepSideOfConflict(root, file, gitSide("ours"), run);
+    const absentHere = known !== undefined && !known.has(options.fromStash ? 3 : 2);
+    // 「消した」と読むのは、2台が分かれる前にあったものだけ。無かったものは、もう1台が新しく足した
+    const kept =
+      absentHere && known.has(1)
+        ? (await settleAsRemoved(root, file, run)).ok
+        : await keepSideOfConflict(root, file, gitSide(absentHere ? "theirs" : "ours"), run);
     if (!kept) {
       return { ...outcome, failed: `${file} を確定できませんでした` };
     }
@@ -1521,6 +1550,70 @@ async function filesWithMarkers(
     if (containsConflictMarkers(new TextDecoder().decode(bytes))) found.push(file);
   }
   return found;
+}
+
+/**
+ * 印の残っているファイルから、**前から印ごと記録されていたもの**を除く。
+ *
+ * 2026-12-24 までの取り込みは、印の入った原稿を記録して送ることがあった。それが GitHub にあるだけで
+ * 止めると、この PC の別の話の直しまで、いつまでも送れない。印の行がどれも合わせる前の版（この PC か
+ * GitHub）にあれば、この合流が作った印ではないので通す。印の残った話は `leftMarkers.ts` が知らせる。
+ */
+async function markersFromThisMerge(
+  root: string,
+  upstream: string,
+  files: readonly string[],
+  run: GitCommandRunner
+): Promise<string[]> {
+  const markerLines = (text: string): string[] =>
+    text.split("\n").filter((line) => /^(<{7}|>{7})(\s|$)/.test(line)).map((line) => line.trimEnd());
+  const made: string[] = [];
+  for (const file of files) {
+    const known = new Set<string>();
+    for (const version of ["HEAD", upstream]) {
+      const found = await run(["show", `${version}:${file}`], root, 15_000);
+      if (found.code === 0) for (const line of markerLines(found.stdout)) known.add(line);
+    }
+    const bytes = await readBytes(paths.join(root, file));
+    if (!bytes || markerLines(new TextDecoder().decode(bytes)).some((line) => !known.has(line))) made.push(file);
+  }
+  return made;
+}
+
+/** いまの中身の指紋（置き場の根からの道 → 指紋）。無いファイルは入らない */
+async function hashesOf(root: string, files: readonly string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  for (const file of files) {
+    const bytes = await readBytes(paths.join(root, file));
+    if (bytes) map.set(file, sha256Bytes(bytes));
+  }
+  return map;
+}
+
+/**
+ * 残す文を選ぶ窓が出ている間に作者が直して保存した話を、控えへ写す。写せたファイルを返す。
+ *
+ * **合わせるのをやめると、まだ決まっていない話は合わせる前の中身へ戻る。** 印の入った原稿はエディターで
+ * 開けるので、窓を閉じて手で直すことがある。その文は、まだどの記録にも入っていない。
+ */
+async function keepEditedWhileChoosing(
+  root: string,
+  shown: ReadonlyMap<string, string>,
+  run: GitCommandRunner
+): Promise<string[]> {
+  const undecided = new Set(await unmergedFiles(root, run));
+  const now = await hashesOf(root, [...shown.keys()].filter((file) => undecided.has(file)));
+  const edited = [...now].filter(([file, hash]) => shown.get(file) !== hash).map(([file]) => file);
+  if (edited.length === 0) return [];
+  const { keepRecoveryCopy } = await import("./resolveConflicts.js");
+  const kept: string[] = [];
+  for (const file of edited) if (await keepRecoveryCopy(paths.join(root, file))) kept.push(file);
+  return kept;
+}
+
+function describeEditedWhileChoosing(files: readonly string[]): string {
+  if (files.length === 0) return "";
+  return `\n\n選んでいる間に直した文（${files.map(baseNameOf).join("、")}）は、控え（同じフォルダーの .novelai-recovery）に残しました。`;
 }
 
 async function readBytes(filePath: string): Promise<Uint8Array | undefined> {
