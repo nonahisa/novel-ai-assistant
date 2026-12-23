@@ -18,6 +18,7 @@ description: 母艦（製品のセッションをまとめるセッション）�
 | 製品：投稿ヘルパー | ヘルパーの実装・Chrome ウェブストア | novel-post-helper（リポジトリは nonahisa/novel-ai-helper） |
 | 製品：Discord | ボットとコミュニティ（製品のリポジトリは直さない） | novel-ai-community-bot |
 | 製品：モバイル版 | Android・iOS（novel-ai-mobile） | novel-ai-android |
+| 製品：Windows版 | Windows ネイティブ版の設計・実装（2026-12-23 開設。いまは設計） | novel-ai-Windows（リポジトリはまだ無い） |
 | 製品：Rittoku IME | IME の実装・設計書・測り・専用リポジトリ | rittoku-ime-dev（nonahisa/rittoku-ime-dev、非公開） |
 
 - 母艦と製品のセッションは、サイドバーのまとまり「統合小説執筆環境」に並べる。
