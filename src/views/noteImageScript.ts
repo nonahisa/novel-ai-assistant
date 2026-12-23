@@ -8,12 +8,14 @@
  *   PNG に描き直す → 拡張機能へ渡して保存（`features/noteImageHost.ts`）→ 文中なら行を足す
  * - 保存が済んでから本文に行を足す（逆だと、まだ無い画像の行になる）。行は打った字と同じ道
  *   （`noteApplyText`）で、1回の Ctrl+Z で戻る
+ * - 待つ間は作者が打ち続けてよい。頼んだ所を本文の変わりに合わせてずらして持ち（`notePicFollow`）、
+ *   **焦点もカーソルも動かさずに**足す。決められなくなったら入れずに、画像の置き場所を出す
  * - **黙って何も起きない、を作らない。** 受けないときは理由を下の帯に1行出す
  *
  * 文字列の決まりは `noteSurfaceScript.ts` と同じ（バッククォートも、ドル記号と波かっこの並びも置かない）。
  */
 
-import { NOTE_IMAGE_LIMITS, NOTE_IMAGE_SIGNATURES } from "../core/noteImage";
+import { NOTE_IMAGE_LIMITS, NOTE_IMAGE_RULES_SOURCE, NOTE_IMAGE_SIGNATURES } from "../core/noteImage";
 
 export const NOTE_IMAGE_CSS = [
   "",
@@ -61,6 +63,7 @@ const IMAGE_BODY = String.raw`
   function notePicAsk(message, ask) {
     notePicSeq += 1;
     notePicAsks[notePicSeq] = ask;
+    ask.seq = notePicSeq;
     message.seq = notePicSeq;
     vscode.postMessage(message);
   }
@@ -93,31 +96,82 @@ const IMAGE_BODY = String.raw`
     return "「" + name + "」は PNG・JPEG・GIF・WebP の画像として読めないので入れていません";
   }
 
-  /** 絵を PNG に描き直す。size があればその大きさへ、真ん中を残して端を切り落とす */
-  async function notePicToPng(bytes, mime, size) {
-    // blob: の絵は CSP が許していないので、場所を作らずに直に復元する
-    const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
+  /** 絵として開く。開けなければ理由を投げる（中身のおかしい絵を置くと、note に貼ったときに初めて分かる） */
+  async function notePicOpen(image, mime) {
+    const head = mime === "" ? null : notePicHead(image.bytes);
+    if (head === null) throw notePicUnreadable(image.name);
+    if (head.width * head.height > notePicMaxPixels) {
+      throw "「" + image.name + "」は縦横が大きすぎるので入れていません（" + head.width + "×" + head.height + "）";
+    }
     try {
-      const w = bitmap.width;
-      const h = bitmap.height;
-      if (w < 1 || h < 1 || w * h > notePicMaxPixels) throw new Error("大きさ " + w + "×" + h);
+      // blob: の絵は CSP が許していないので、場所を作らずに直に復元する
+      return { bitmap: await createImageBitmap(new Blob([image.bytes], { type: mime })), moving: head.moving };
+    } catch (error) {
+      vscode.postMessage({ type: "log", text: "画像：「" + image.name + "」を開けませんでした：" + String(error) });
+      throw notePicUnreadable(image.name);
+    }
+  }
+  /** 作者へ出す理由（notePicOpen などが投げた字）。ほかの失敗はログへ書き、読めない扱いにする */
+  function notePicReason(name, error) {
+    if (typeof error === "string") return error;
+    vscode.postMessage({ type: "log", text: "画像：「" + name + "」を描けませんでした：" + String(error) });
+    return notePicUnreadable(name);
+  }
+
+  /** 絵を 1280×670 に描く。真ん中を残して端を切り落とす */
+  function notePicDrawCover(bitmap) {
+    const w = bitmap.width;
+    const h = bitmap.height;
+    const canvas = document.createElement("canvas");
+    canvas.width = noteCoverW;
+    canvas.height = noteCoverH;
+    const ctx = canvas.getContext("2d");
+    // 透けた絵は、note で地の色が変わらないように白の上に置く
+    ctx.fillStyle = "#FFFFFF";
+    ctx.fillRect(0, 0, noteCoverW, noteCoverH);
+    ctx.imageSmoothingQuality = "high";
+    const scale = Math.max(noteCoverW / w, noteCoverH / h);
+    ctx.drawImage(bitmap, (noteCoverW - w * scale) / 2, (noteCoverH - h * scale) / 2, w * scale, h * scale);
+    return { canvas: canvas, cut: Math.abs(w * noteCoverH - h * noteCoverW) > Math.max(w, h) };
+  }
+
+  /** 絵を描き直したバイト列。置ける大きさに収まるまで縮める。{ bytes, small } */
+  async function notePicRedraw(bitmap, type, name) {
+    let scale = 1;
+    for (let tries = 0; tries < 12; tries++) {
       const canvas = document.createElement("canvas");
-      canvas.width = size ? size.width : w;
-      canvas.height = size ? size.height : h;
+      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
       const ctx = canvas.getContext("2d");
-      if (size) {
-        // 透けた絵は、note で地の色が変わらないように白の上に置く
-        ctx.fillStyle = "#FFFFFF";
-        ctx.fillRect(0, 0, size.width, size.height);
-      }
       ctx.imageSmoothingQuality = "high";
-      const scale = size ? Math.max(size.width / w, size.height / h) : 1;
-      const dw = w * scale;
-      const dh = h * scale;
-      ctx.drawImage(bitmap, (canvas.width - dw) / 2, (canvas.height - dh) / 2, dw, dh);
-      return { canvas: canvas, cut: !!size && Math.abs(w * size.height - h * size.width) > Math.max(w, h) };
+      ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise(function (resolve) { canvas.toBlob(resolve, type, 0.92); });
+      if (!blob) break;
+      if (blob.size <= notePicBodyMax) return { bytes: new Uint8Array(await blob.arrayBuffer()), small: scale < 1 };
+      // 大きさは画素の数にほぼ比例する。少し小さめを狙って、くり返しを減らす
+      scale *= Math.min(0.9, Math.sqrt(notePicBodyMax / blob.size) * 0.95);
+    }
+    throw "「" + name + "」は置ける大きさに縮められないので入れていません";
+  }
+
+  /** 文中に置ける形にする。{ bytes, notes }。置けなければ理由を投げる */
+  async function notePicFit(image) {
+    const mime = notePicSniff(image.bytes);
+    const opened = await notePicOpen(image, mime);
+    try {
+      const large = image.bytes.length > notePicBodyMax;
+      if (!large && mime !== "image/webp") return { bytes: image.bytes, notes: [] };
+      if (large && opened.moving && mime !== "image/webp") {
+        throw "「" + image.name + "」は動く絵なので縮められず、入れていません（動く絵は" + notePicMega(notePicBodyMax) + "まで）";
+      }
+      // 投稿ヘルパーは本文の WebP を受けないので、PNG に直して置く
+      const made = await notePicRedraw(opened.bitmap, mime === "image/jpeg" ? mime : "image/png", image.name);
+      const notes = [];
+      if (large || made.small) notes.push("「" + image.name + "」は大きいので縮めて入れました。元のファイルは変えていません");
+      if (opened.moving) notes.push("「" + image.name + "」は動く絵ですが、止めた絵で入れました");
+      return { bytes: made.bytes, notes: notes };
     } finally {
-      bitmap.close();
+      opened.bitmap.close();
     }
   }
 
@@ -148,18 +202,18 @@ const IMAGE_BODY = String.raw`
       return;
     }
     const image = images[0];
-    const mime = notePicSniff(image.bytes);
     let made = null;
-    if (mime !== "") {
+    try {
+      const opened = await notePicOpen(image, notePicSniff(image.bytes));
       try {
-        made = await notePicToPng(image.bytes, mime, { width: noteCoverW, height: noteCoverH });
-      } catch (error) {
-        vscode.postMessage({ type: "log", text: "扉絵：「" + image.name + "」を描けませんでした：" + String(error) });
+        made = notePicDrawCover(opened.bitmap);
+      } finally {
+        opened.bitmap.close();
       }
-    }
-    if (made === null) {
+      if (opened.moving) problems.push("動く絵なので、止めた絵にしています");
+    } catch (error) {
       notePicCoverDone();
-      notePicSay(notePicUnreadable(image.name));
+      notePicSay(notePicReason(image.name, error));
       return;
     }
     notePicSay("扉絵を保存しています");
@@ -213,6 +267,46 @@ const IMAGE_BODY = String.raw`
     return "";
   }
 
+  /*
+    ── 頼んだ所を覚えておく ──
+
+    画像を読む・選ぶ窓を待つ・保存する間も、作者は打ち続ける。頼んだ所（本文の中の位置）を、本文が変わるたびに
+    ずらして持つ（決まりは core/noteImage.ts の notePicMove）。いまのカーソルの所へ入れる作りだと、
+    続きを打っている文の途中に画像が割り込む
+  */
+  /** 待っている頼みの所。{ text, start, end, at, typed, order }。at が負なら、もう分からない */
+  var notePicPlaces = [];
+  var notePicOrder = 0;
+
+  function notePicText() { return composeOn ? composeDomToNotation(compose) : write.value; }
+
+  /** 本文の変わりに合わせて、待っている所をずらす。変換の途中の字は数えない（終わってから見る） */
+  function notePicFollow() {
+    if (notePicPlaces.length === 0 || composing) return;
+    if (composeOn) composeInvalidate();
+    const text = notePicText();
+    for (const place of notePicPlaces) {
+      if (place.text === text) continue;
+      const lineOf = function (all, at) { return all.slice(notePicRow(all, at)).split("\n", 1)[0]; };
+      const moved = place.at < 0 ? -1 : notePicMove(place.text, text, place.at);
+      // 頼んだ行に打ち足したら、カーソルは打っている所のまま残す（notePicInsert）
+      if (moved < 0 || lineOf(place.text, place.at) !== lineOf(text, moved)) place.typed = true;
+      place.start += moved - place.at;
+      place.end += moved - place.at;
+      place.at = moved;
+      place.text = text;
+    }
+  }
+  function notePicForget(place) {
+    notePicPlaces = notePicPlaces.filter(function (one) { return one !== place; });
+  }
+  // 打つ・組み直す・外から届く、のどれでも字の部品が変わる。打つ面（textarea）は input で見る
+  new MutationObserver(function () {
+    // 変換が終わった直後は、消えた記号を戻す直し（noteComposedMend）が先
+    if (notePicPlaces.length > 0) setTimeout(notePicFollow, 10);
+  }).observe(compose, { childList: true, characterData: true, subtree: true });
+  write.addEventListener("input", notePicFollow);
+
   /**
    * いま入れる所（本文の中の位置）。取れなければ null。
    * **選んである字は消さず、その後ろへ入れる**（画像と引き換えに字が消えると、気づきにくい）
@@ -222,13 +316,25 @@ const IMAGE_BODY = String.raw`
     if (now.start < 0) return null;
     // 太字から抜けたばかりなら、カーソルは閉じの記号の後ろ（noteFormatAsk と同じ）
     const at = noteLeftStays() && now.text === noteLeft.text ? noteLeft.to : now.end;
-    return { text: now.text, start: now.start, end: now.end, at: at };
+    return { text: now.text, start: now.start, end: now.end, at: at, typed: false, order: 0 };
   }
 
+  /**
+   * 入れる所の種類。"" はそのまま入れてよい所、"below" は行を割らずに下へ入れる所（題の行・1行のメモ）。
+   * ほかは、入れられない理由
+   */
   function notePicSpot(text, at) {
-    return notePasteSpot(text, at, at, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+    const lines = text.split("\n");
+    const row = text.slice(0, at).split("\n").length - 1;
+    if (row < noteTitleFrom) return "頭書きの中には画像を入れられません。本文にカーソルを置いてください";
+    const memo = memoScanLines(lines, MEMO_MARKERS).blocks.find(function (block) {
+      return block.start <= row && row <= block.end;
+    });
+    if (memo && memo.start < memo.end) return "メモの中には画像を入れられません。メモの外にカーソルを置いてください";
+    const spot = notePasteSpot(text, at, at, memoClassesOf, composeNotation, noteImageShown, noteTitleFrom);
+    if (spot === "code") return "コードの囲みの中には画像を入れられません。囲みの外にカーソルを置いてください";
+    return spot === "title" || memo ? "below" : "";
   }
-  const notePicInCode = "コードの囲みの中には画像を入れられません。囲みの外にカーソルを置いてください";
 
   /** 入れる所を控える。入れられなければ理由を出して null */
   function notePicStart() {
@@ -238,10 +344,14 @@ const IMAGE_BODY = String.raw`
       notePicSay("画像を入れる所にカーソルを置いてください");
       return null;
     }
-    if (notePicSpot(place.text, place.at) === "code") {
-      notePicSay(notePicInCode);
+    const spot = notePicSpot(place.text, place.at);
+    if (spot !== "" && spot !== "below") {
+      notePicSay(spot);
       return null;
     }
+    notePicOrder += 1;
+    place.order = notePicOrder;
+    notePicPlaces.push(place);
     return place;
   }
 
@@ -250,35 +360,23 @@ const IMAGE_BODY = String.raw`
     const ready = [];
     let total = 0;
     for (const image of images) {
-      const mime = notePicSniff(image.bytes);
-      let bytes = image.bytes;
-      if (mime === "") {
-        problems.push(notePicUnreadable(image.name));
+      let made;
+      try {
+        made = await notePicFit(image);
+      } catch (error) {
+        problems.push(notePicReason(image.name, error));
         continue;
       }
-      if (mime === "image/webp") {
-        // 投稿ヘルパーは本文の WebP を受けないので、PNG に直して置く
-        try {
-          const made = await notePicToPng(bytes, mime, null);
-          const blob = await new Promise(function (resolve) { made.canvas.toBlob(resolve, "image/png"); });
-          bytes = new Uint8Array(await blob.arrayBuffer());
-        } catch (error) {
-          problems.push(notePicUnreadable(image.name));
-          continue;
-        }
-      }
-      if (bytes.length > notePicBodyMax) {
-        problems.push("「" + image.name + "」は" + notePicMega(notePicBodyMax) + "を超えるので入れていません");
-        continue;
-      }
-      if (ready.length >= notePicBodyCount || total + bytes.length > notePicBodyTotal) {
+      if (ready.length >= notePicBodyCount || total + made.bytes.length > notePicBodyTotal) {
         problems.push("1回に入れられるのは" + notePicBodyCount + "枚・合計" + notePicMega(notePicBodyTotal) + "までです");
         break;
       }
-      total += bytes.length;
-      ready.push({ name: image.name, bytes: bytes });
+      total += made.bytes.length;
+      problems.push.apply(problems, made.notes);
+      ready.push({ name: image.name, bytes: made.bytes });
     }
     if (ready.length === 0) {
+      notePicForget(place);
       if (problems.length > 0) notePicSay(problems.join("。"));
       return;
     }
@@ -289,7 +387,7 @@ const IMAGE_BODY = String.raw`
   async function notePicBodyFiles(files) {
     const place = notePicStart();
     if (place === null) return;
-    const read = await notePicRead(files, notePicBodyMax);
+    const read = await notePicRead(files, notePicBodySource);
     await notePicBodyImages(read.images, read.problems, place);
   }
 
@@ -301,43 +399,90 @@ const IMAGE_BODY = String.raw`
     );
   }
 
-  /**
-   * 保存した画像の行を足す。待つ間に打った字は消さない：いまの本文の、いまのカーソルの所へ入れる。
-   * カーソルが本文に無ければ、本文が変わっていないときだけ、頼んだときの所へ
-   */
-  function notePicInsert(images, ask, tries) {
-    // 変換中は DOM に触れない。題の欄に打っている間も焦点を奪わない。終わるのを待つ（10秒まで）
-    const typing = composing || document.activeElement === noteTitleInput;
-    if (typing && tries < 100) {
-      setTimeout(function () { notePicInsert(images, ask, tries + 1); }, 100);
+  /** 行を足すのを待っている画像。変換が終わったときと、少しおきに試す */
+  var notePicWaiting = [];
+  /** 打っている間を待つ上限（ミリ秒）。過ぎたら、入れずに置き場所を出す */
+  const notePicPatience = 60000;
+  function notePicTry() {
+    const waiting = notePicWaiting;
+    notePicWaiting = [];
+    for (const one of waiting) notePicInsert(one.images, one.ask, one.since);
+  }
+  document.addEventListener("compositionend", function () { setTimeout(notePicTry, 20); }, true);
+
+  /** 保存した画像の行を、頼んだ所へ足す。作者がほかの所を打っていれば、焦点もカーソルもそのままにする */
+  function notePicInsert(images, ask, since) {
+    // 変換中は DOM に触れない。傍点の語を開いている間と、題を足す返事を待つ間も、本文を組み直さない
+    if ((composing || noteTitlePending || (composeOn && composeOpenChunks.length > 0)) && Date.now() - since < notePicPatience) {
+      if (notePicWaiting.length === 0) setTimeout(notePicTry, 100);
+      notePicWaiting.push({ images: images, ask: ask, since: since });
       return;
     }
-    if (typing) return notePicOrphan(images, "字を打っている途中でした");
-    const block = notePicBodyBlock();
-    if (block !== "") return notePicOrphan(images, block);
-    const now = noteCaretNow();
+    notePicFollow();
     const place = ask.place;
-    let at = -1;
-    if (now.text === place.text && (now.start < 0 || (now.start === place.start && now.end === place.end))) at = place.at;
-    else if (now.start >= 0) at = notePicPlace().at;
-    if (at < 0) return notePicOrphan(images, "待つ間に本文が変わり、入れる所が分からなくなりました");
-    const spot = notePicSpot(now.text, at);
-    if (spot === "code") return notePicOrphan(images, notePicInCode);
-    // 画面の場所を先に覚える（行を組んだ時点で絵が出る。次の update で同じ物が届く）
-    for (const image of images) noteImageUris[image.src] = image.uri;
+    notePicForget(place);
+    const reason = notePicAdd(images, place);
+    if (reason === "") notePicSay(["画像を入れました"].concat(ask.extra).join("。"));
+    else notePicOrphan(images, reason);
+    // 拡張機能は、この知らせが来ないまま画面が閉じたら、自分で置き場所を出す
+    vscode.postMessage({ type: "noteImagePlaced", seq: ask.seq });
+  }
+
+  /** 行を足す。足せなければ理由を返す */
+  function notePicAdd(images, place) {
+    const block = notePicBodyBlock();
+    if (block !== "") return block;
+    if (place.at < 0) return "待つ間に本文が変わり、入れる所が分からなくなりました";
+    const now = noteCaretNow();
+    const text = now.text;
+    const at = place.at;
+    const spot = notePicSpot(text, at);
+    if (spot !== "" && spot !== "below") return spot;
     const lines = images.map(function (image) { return "![" + image.alt + "](" + image.src + ")"; }).join("\n");
+    let from = at;
     let edit;
-    if (spot === "title") {
-      // 題の行は割らず、その下へ
-      let end = now.text.indexOf("\n", at);
-      if (end < 0) end = now.text.length;
-      edit = { text: now.text.slice(0, end) + "\n" + lines + now.text.slice(end), end: end + 1 + lines.length };
+    if (spot === "below") {
+      from = text.indexOf("\n", at);
+      if (from < 0) from = text.length;
+      edit = { text: text.slice(0, from) + "\n" + lines + text.slice(from), end: from + 1 + lines.length };
     } else {
-      edit = notePasteEdit(now.text, at, at, lines, false, memoClassesOf, composeNotation, noteImageShown);
+      edit = notePasteEdit(text, at, at, lines, false, memoClassesOf, composeNotation, noteImageShown);
     }
-    const next = notePicNextRow(edit.text, edit.end);
-    noteApplyText(next.text, next.at, next.at);
-    notePicSay(["画像を入れました"].concat(ask.extra).join("。"));
+    // 足した行が画像の行として読める所か（読めなければ、字だけが残って絵が出ない）
+    const after = edit.text.split("\n");
+    const last = edit.text.slice(0, edit.end).split("\n").length - 1;
+    const infos = noteLineInfos(after, memoClassesOf(after), function () { return true; });
+    for (let i = last - images.length + 1; i <= last; i++) {
+      if (!infos[i] || infos[i].kind !== "image") return "ここには画像の行を足せません";
+    }
+    const added = edit.text.length - text.length;
+    const lineStart = notePicRow(text, at);
+    const above = edit.text.slice(lineStart, lineStart + lines.length) === lines;
+    const shift = function (pos) {
+      return above ? (pos >= lineStart ? pos + added : pos) : pos > from ? pos + added : pos;
+    };
+    // 画面の場所を先に覚える（行を組んだ時点で絵が出る。次の update で同じ物が届く）
+    for (const image of images) if (image.uri) noteImageUris[image.src] = image.uri;
+
+    const active = document.activeElement;
+    // 頼んだときのまま待っていたら、続きを画像の下に打てるようにする
+    const still = !place.typed && now.start === place.start && now.end === place.end &&
+      (active === null || active === document.body || active === compose || active === write || active === notePicButton);
+    const next = still ? notePicNextRow(edit.text, edit.end) : { text: edit.text, at: -1 };
+    const quiet = !still || !document.hasFocus();
+    if (still) noteApplyText(next.text, next.at, next.at, quiet);
+    else noteApplyText(next.text, now.start < 0 ? -1 : shift(now.start), now.start < 0 ? -1 : shift(now.end), quiet);
+
+    // ほかに待っている頼みの所。同じ所へ頼んだ物は、頼んだ順に並べる
+    for (const other of notePicPlaces) {
+      if (other.at < 0) continue;
+      const to = other.at !== at ? shift(other.at) : other.order > place.order ? edit.end : at;
+      other.start += to - other.at;
+      other.end += to - other.at;
+      other.at = to;
+      other.text = next.text;
+    }
+    return "";
   }
 
   /**
@@ -379,6 +524,7 @@ const IMAGE_BODY = String.raw`
     const said = typeof message.message === "string" ? message.message : "";
     if (message.type === "noteImageFailed") {
       if (ask.kind === "cover") notePicCoverDone();
+      else notePicForget(ask.place);
       notePicSay([said].concat(ask.extra || []).join("。"));
       return;
     }
@@ -396,7 +542,7 @@ const IMAGE_BODY = String.raw`
       return;
     }
     ask.extra = ask.extra.concat(problems);
-    notePicInsert(images, ask, 0);
+    notePicInsert(images, ask, Date.now());
   });
 
   /* ── ボタン ── */
@@ -451,14 +597,20 @@ const IMAGE_BODY = String.raw`
   /*
     枠はボタンなので、そのままでは VS Code の Ctrl+V（中で execCommand("paste") を呼ぶ）が効かない
     ——貼れるのは、字を打てる所に焦点があるときだけ。押した瞬間に、見えない打てる所へ焦点を移して受ける。
-    扉絵の窓が開いているときも、雰囲気の欄の外なら同じ
+    扉絵の窓が開いているときも、字を打つ欄の外なら同じ
   */
+  /** 字を打てる欄か（焦点があれば、Ctrl+V はその欄のもの） */
+  function notePicTypes(element) {
+    return !!element && (element.isContentEditable || /^(?:INPUT|TEXTAREA|SELECT)$/.test(element.tagName));
+  }
   window.addEventListener("keydown", function (event) {
     if (event.key !== "v" && event.key !== "V" || !(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey) return;
     if (event.isComposing || event.repeat) return;
     const target = document.activeElement;
     const onFrame = target === noteCoverFrame || target === notePicCoverButton;
-    if (!onFrame && (noteCoverPanel.hidden || target === noteCoverMoodInput)) return;
+    // 窓の後ろに隠れた本文に焦点が残っているだけのときは、窓へ貼ったとみなす
+    const behind = target === write || compose.contains(target);
+    if (!onFrame && (noteCoverPanel.hidden || (notePicTypes(target) && !behind))) return;
     notePicDisarm();
     notePicArmed = {
       back: target,
@@ -580,9 +732,11 @@ const IMAGE_BODY = String.raw`
 export const NOTE_IMAGE_SOURCE =
   "\n  /* ══ 画像を入れる口（設計書6.69。部品は views/noteImageScript.ts） ══ */\n" +
   `  var notePicSignatures = ${JSON.stringify(NOTE_IMAGE_SIGNATURES)};\n` +
+  `  var notePicBodySource = ${NOTE_IMAGE_LIMITS.bodySourceBytes};\n` +
   `  var notePicBodyMax = ${NOTE_IMAGE_LIMITS.bodyBytes};\n` +
   `  var notePicBodyCount = ${NOTE_IMAGE_LIMITS.bodyCount};\n` +
   `  var notePicBodyTotal = ${NOTE_IMAGE_LIMITS.bodyTotal};\n` +
   `  var notePicCoverSource = ${NOTE_IMAGE_LIMITS.coverSourceBytes};\n` +
-  `  var notePicMaxPixels = ${NOTE_IMAGE_LIMITS.coverSourcePixels};\n` +
+  `  var notePicMaxPixels = ${NOTE_IMAGE_LIMITS.sourcePixels};\n` +
+  NOTE_IMAGE_RULES_SOURCE +
   IMAGE_BODY;

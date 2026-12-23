@@ -8,11 +8,11 @@ import {
   NOTE_IMAGE_SOURCE,
 } from "../../../src/views/noteImageScript";
 import { NOTE_SURFACE_BAR_HTML, NOTE_SURFACE_CSS, NOTE_SURFACE_SOURCE } from "../../../src/views/noteSurfaceScript";
-import { NOTE_IMAGE_LIMITS, NOTE_IMAGE_SIGNATURES } from "../../../src/core/noteImage";
+import { NOTE_IMAGE_LIMITS, NOTE_IMAGE_RULES_SOURCE, NOTE_IMAGE_SIGNATURES } from "../../../src/core/noteImage";
 
 /**
  * 原稿（note）へ作者の画像を入れる口の画面の部品（設計書6.69「画像を入れる口」）。
- * 貼る・落とす・待つ間の割り込みの動きは `scripts/manuscriptHarness.mjs` と E2E `noteImageEntry` で見る
+ * 待つ間の割り込みは E2E `noteImageWait`（VS Code は起こさない）、貼る・落とす動きは E2E `noteImageEntry` で見る
  */
 
 test("原稿（note）の画面にだけ入る", () => {
@@ -30,6 +30,8 @@ describe("画面の台本", () => {
   test("種類と大きさの決まりは core のものを埋める（写しを作らない）", () => {
     expect(NOTE_IMAGE_SOURCE).toContain(`var notePicSignatures = ${JSON.stringify(NOTE_IMAGE_SIGNATURES)};`);
     expect(NOTE_IMAGE_SOURCE).toContain(`var notePicBodyMax = ${NOTE_IMAGE_LIMITS.bodyBytes};`);
+    expect(NOTE_IMAGE_SOURCE).toContain(`var notePicBodySource = ${NOTE_IMAGE_LIMITS.bodySourceBytes};`);
+    expect(NOTE_IMAGE_SOURCE).toContain(NOTE_IMAGE_RULES_SOURCE);
     // SVG は台本を持てるので、表に入れない
     expect(JSON.stringify(NOTE_IMAGE_SIGNATURES)).not.toContain("svg");
   });
@@ -46,7 +48,9 @@ describe("画面の台本", () => {
   });
 
   test("本文は、打った字と同じ道で1回だけ書き換える（1回の Ctrl+Z で戻る）", () => {
-    expect(NOTE_IMAGE_SOURCE.match(/noteApplyText\(/g)).toHaveLength(1);
+    // 待っていた・打っていた、のどちらか片方だけが走る
+    expect(NOTE_IMAGE_SOURCE.match(/if \(still\) noteApplyText\(.*\n\s+else noteApplyText\(/g)).toHaveLength(1);
+    expect(NOTE_IMAGE_SOURCE.match(/noteApplyText\(/g)).toHaveLength(2);
     expect(NOTE_IMAGE_SOURCE).not.toMatch(/execCommand\("insert|write\.value =/);
   });
 });

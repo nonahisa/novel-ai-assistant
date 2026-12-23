@@ -990,13 +990,17 @@ const SURFACE_BODY = String.raw`
   });
   compose.addEventListener("blur", function () { noteLeft = null; });
 
-  /** 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ */
-  function noteApplyText(text, start, end) {
+  /**
+   * 組み直した本文を、打った字と同じ道で送る。選択は start〜end へ。
+   * @param quiet 真なら焦点も画面の流れも動かさない（作者がほかの所を打っている間に、画像の行を足すとき）。
+   *   start が負なら、選択にも触らない
+   */
+  function noteApplyText(text, start, end, quiet) {
     noteLeft = null;
     if (composeOn) {
-      composeWantSelect = { start: start, end: end };
+      composeWantSelect = quiet && start < 0 ? null : { start: start, end: end };
       composeWantSelectShown = null;
-      compose.focus();
+      if (!quiet) compose.focus();
       composeApplyText(text);
       if (composeOn) {
         composeSend();
@@ -1007,13 +1011,13 @@ const SURFACE_BODY = String.raw`
         send();
       }
     } else {
-      write.focus();
+      if (!quiet) write.focus();
       write.value = text;
       try { write.setSelectionRange(start, end); } catch (error) { /* 範囲外 */ }
       send();
     }
     // 組み直すだけでは面が流れない（Enter・貼り付け・書式のあと、カーソルが画面の外に残る）
-    noteKeepTypedInView();
+    if (!quiet) noteKeepTypedInView();
   }
 
   /**

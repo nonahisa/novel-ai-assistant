@@ -17,7 +17,10 @@ vi.mock("../../../src/core/workRegistry", async (original) => ({
   readWorkConfig: async () => undefined,
 }));
 
-const { answerNoteImage, isNoteImageMessage } = await import("../../../src/features/noteImageHost");
+const { answerNoteImage, isNoteImageMessage, NoteImagesLeft, noteImageWritableIn } = await import(
+  "../../../src/features/noteImageHost"
+);
+const { noteEnvelopeParts } = await import("../../../src/features/noteEnvelopeParts");
 
 const work: WorkEntry = { id: "w", title: "作品", folderPath: absPath("作品"), registeredAt: "" };
 const imageKey = (name: string) => fsPathOf("作品", "本文", "画像", name);
@@ -38,11 +41,15 @@ const svg = () => Uint8Array.from(Buffer.from("<svg><script/></svg>"));
 let disk: Map<string, Uint8Array>;
 let replies: Array<Record<string, unknown>>;
 let coverSaved = 0;
+let left: InstanceType<typeof NoteImagesLeft>;
+let told: string[][];
 
 beforeEach(() => {
   disk = new Map();
   replies = [];
   coverSaved = 0;
+  told = [];
+  left = new NoteImagesLeft((relatives) => void told.push(relatives));
   const fs = memoryFs(disk, { readDirectory: "nested" }) as unknown as Record<string, (...args: never[]) => unknown>;
   workspace.fs = {
     ...fs,
@@ -64,6 +71,9 @@ async function ask(message: Record<string, unknown>, more: Record<string, unknow
     work,
     editorMode: false,
     readOnly: false,
+    text: () => "",
+    writable: async () => undefined,
+    left,
     toWebview: (uri: { fsPath: string }) => ({ toString: () => "w:" + uri.fsPath }),
     post: (reply: Record<string, unknown>) => replies.push(reply),
     log: () => undefined,
@@ -139,6 +149,100 @@ describe("文中の画像の保存", () => {
     replies = [];
     expect((await ask(message, { work: undefined })).message).toContain("作品フォルダーの外");
     expect(disk.size).toBe(0);
+  });
+});
+
+describe("番号", () => {
+  test("フォルダーから消した画像でも、本文に行が残っていれば番号を使い回さない", async () => {
+    const reply = await ask(
+      { type: "noteImageSave", seq: 1, images: [{ name: "a.png", bytes: png() }] },
+      { text: () => "前\n![海](画像/2026-12-13-4.jpg)\n後" }
+    );
+    expect(reply).toMatchObject({ images: [{ src: "画像/2026-12-13-5.png" }] });
+  });
+});
+
+describe("待つ間に画面が閉じた", () => {
+  const save = { type: "noteImageSave", seq: 8, images: [{ name: "a.png", bytes: png() }] };
+  const where = ["本文/画像/2026-12-13-1.png"];
+  const closed = () => {
+    throw new Error("Webview is disposed");
+  };
+
+  test("保存の途中で閉じたら、投げずに置き場所を知らせる", async () => {
+    left.close();
+    await answerNoteImage(save as never, {
+      documentUri: Uri.file(absPath("作品", "本文", "2026-12-13.md")),
+      work,
+      editorMode: false,
+      readOnly: false,
+      text: () => "",
+      writable: async () => undefined,
+      left,
+      toWebview: closed,
+      post: closed,
+      log: () => undefined,
+      onCoverSaved: () => undefined,
+      onImageSaved: () => undefined,
+    } as never);
+    expect(disk.has(imageKey("2026-12-13-1.png"))).toBe(true);
+    expect(told).toEqual([where]);
+  });
+
+  test("返事のあと、行を足したと画面が言う前に閉じても知らせる。言ったあとなら知らせない", async () => {
+    await ask(save);
+    left.close();
+    expect(told).toEqual([where]);
+
+    told = [];
+    left = new NoteImagesLeft((relatives) => void told.push(relatives));
+    replies = [];
+    await ask({ ...save, seq: 9 });
+    await answerNoteImage({ type: "noteImagePlaced", seq: 9 }, { left } as never);
+    left.close();
+    expect(told).toEqual([]);
+  });
+
+  test("画面が読み込み直されても知らせる（頼みを覚えていた画面はもう無い）", async () => {
+    await ask(save);
+    left.restarted();
+    expect(told).toEqual([where]);
+    left.close();
+    expect(told, "2度は出さない").toEqual([where]);
+  });
+});
+
+describe("原稿の文字コード", () => {
+  const document = (encoding?: string) => ({ uri: Uri.file(absPath("作品", "本文", "雨♡.md")), encoding }) as never;
+
+  test("Shift_JIS の原稿では、書けない字を %XX にした道を返し、封筒の側もその画像を読める", async () => {
+    const writable = await noteImageWritableIn(document("shiftjis"));
+    const episodePath = absPath("作品", "本文", "雨♡.md");
+    const reply = await ask(
+      { type: "noteImageSave", seq: 1, images: [{ name: "海♡.png", bytes: png() }] },
+      { documentUri: Uri.file(episodePath), writable: async () => writable }
+    );
+    const [image] = reply.images as Array<{ src: string; alt: string }>;
+    expect(image).toMatchObject({ src: "画像/雨%E2%99%A1-1.png", alt: "海" });
+    expect(disk.has(imageKey("雨♡-1.png"))).toBe(true);
+    const parts = await noteEnvelopeParts({
+      body: `前\n![${image.alt}](${image.src})\n後`,
+      memoMarkers: { prefixes: [], comment: false } as never,
+      episodePath,
+      workFolder: work.folderPath,
+    });
+    expect(parts).toMatchObject({ skippedImages: 0, images: [{ mime: "image/png" }] });
+  });
+
+  test("文字コードの欄が無い VS Code では、ファイルの中身と設定で決める", async () => {
+    const key = fsPathOf("作品", "本文", "雨♡.md");
+    // 「雨」の Shift_JIS と UTF-8
+    disk.set(key, Uint8Array.from([0x89, 0x4a]));
+    expect((await noteImageWritableIn(document()))?.("♡")).toBe(false);
+    disk.set(key, Uint8Array.from([0xe9, 0x9b, 0xa8]));
+    expect(await noteImageWritableIn(document())).toBeUndefined();
+    expect(await noteImageWritableIn(document("utf8bom"))).toBeUndefined();
+    expect((await noteImageWritableIn(document("eucjp")))?.("雨")).toBe(false);
   });
 });
 
@@ -222,7 +326,7 @@ describe("画像を読んで画面へ渡す", () => {
     disk.set(outsideKey, png());
     const readFile = vi.fn();
     workspace.fs = {
-      ...memoryFs(disk, { fileStat: { type: 1, size: NOTE_IMAGE_LIMITS.bodyBytes + 1 } }),
+      ...memoryFs(disk, { fileStat: { type: 1, size: NOTE_IMAGE_LIMITS.bodySourceBytes + 1 } }),
       readFile,
     } as never;
     (window as { showOpenDialog?: unknown }).showOpenDialog = async () => [Uri.file(outside)];
@@ -256,7 +360,7 @@ describe("画像を読んで画面へ渡す", () => {
 });
 
 test("自分の用件だけを見分ける", () => {
-  for (const type of ["noteImagePick", "noteImageUris", "noteImageCover", "noteImageSave"]) {
+  for (const type of ["noteImagePick", "noteImageUris", "noteImageCover", "noteImageSave", "noteImagePlaced"]) {
     expect(isNoteImageMessage({ type })).toBe(true);
   }
   expect(isNoteImageMessage({ type: "noteCoverSave" })).toBe(false);

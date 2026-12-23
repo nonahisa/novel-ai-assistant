@@ -2,6 +2,8 @@ import * as vscode from "vscode";
 import * as paths from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { atomicWriteFile, AtomicWriteFileError } from "../core/atomicWrite";
+import { roundTripsInShiftJis } from "../core/sjisFallback";
+import { decodeBytes } from "../core/textDecode";
 import {
   nextNoteImageNumber,
   NOTE_IMAGE_LIMITS,
@@ -9,8 +11,10 @@ import {
   noteImageAlt,
   noteImageDir,
   noteImageFileName,
+  noteImageNamesIn,
   noteImageSrc,
   sniffNoteSourceImage,
+  type NoteImageWritable,
 } from "../core/noteImage";
 import { confirmNoteCoverOverwrite, saveNoteCover } from "./noteCoverHost";
 
@@ -21,6 +25,7 @@ import { confirmNoteCoverOverwrite, saveNoteCover } from "./noteCoverHost";
  * - `noteImageUris`：VS Code のエクスプローラーから落とされた（場所だけが届く）画像を読んで画面へ渡す
  * - `noteImageCover`：画面が 1280×670 の PNG に直した扉絵を保存する（道は扉絵の窓の［保存］と同じ）
  * - `noteImageSave`：文中の画像を `<記事のフォルダー>/画像/` へ保存し、本文に書く道を返す（行を足すのは画面）
+ * - `noteImagePlaced`：画面が行を足した（か、足せなかったと知らせた）。これには返事をしない
  *
  * **画面から届いた物は信用しない**（種類・大きさ・枚数をここでも確かめる）。どの用件にも必ず返事をする
  * （返さないと、画面は頼んだまま待ち続ける）。読み書きは `vscode.workspace.fs` だけ（設計書5.8）。
@@ -29,12 +34,74 @@ export type NoteImageIncoming =
   | { type: "noteImagePick"; seq?: unknown; purpose?: unknown }
   | { type: "noteImageUris"; seq?: unknown; purpose?: unknown; uris?: unknown }
   | { type: "noteImageCover"; seq?: unknown; dataUrl?: unknown }
-  | { type: "noteImageSave"; seq?: unknown; images?: unknown };
+  | { type: "noteImageSave"; seq?: unknown; images?: unknown }
+  | { type: "noteImagePlaced"; seq?: unknown };
 
-const TYPES = new Set(["noteImagePick", "noteImageUris", "noteImageCover", "noteImageSave"]);
+const TYPES = new Set(["noteImagePick", "noteImageUris", "noteImageCover", "noteImageSave", "noteImagePlaced"]);
 
 export function isNoteImageMessage(message: unknown): message is NoteImageIncoming {
   return typeof message === "object" && message !== null && TYPES.has(String((message as { type?: unknown }).type));
+}
+
+/**
+ * 保存は済んだが、画面が「本文に足した」とまだ言っていない画像。
+ * **画面が閉じたら、ここから置き場所を知らせる**（画面はもう何も出せず、画像だけが黙って残る）
+ */
+export class NoteImagesLeft {
+  private readonly waiting = new Map<unknown, string[]>();
+  private closed = false;
+
+  constructor(private readonly tell: (relatives: string[]) => void) {}
+
+  saved(seq: unknown, relatives: string[]): void {
+    if (this.closed) this.tell(relatives);
+    else this.waiting.set(seq, relatives);
+  }
+
+  placed(seq: unknown): void {
+    this.waiting.delete(seq);
+  }
+
+  /** 画面が読み込み直された（頼みを覚えていた画面はもう無い） */
+  restarted(): void {
+    const relatives = [...this.waiting.values()].flat();
+    this.waiting.clear();
+    if (relatives.length > 0) this.tell(relatives);
+  }
+
+  close(): void {
+    this.closed = true;
+    this.restarted();
+  }
+}
+
+/** 本文に入らずに残った画像の置き場所を、VS Code の知らせで出す */
+export function tellNoteImagesLeft(relatives: string[]): void {
+  void vscode.window.showWarningMessage(
+    `画像は ${relatives.join("・")} に保存しましたが、原稿の画面が閉じたので、本文には入れていません`
+  );
+}
+
+const VSCODE_SHIFT_JIS = "shiftjis";
+
+/**
+ * 原稿の文字コードで書ける字か（UTF-8 など、どの字も書けるなら undefined）。
+ * 文書の文字コードの欄は VS Code 1.90 には無いので、無ければディスクのバイト列と設定で決める（`shiftJisSave.ts` と同じ）
+ */
+export async function noteImageWritableIn(document: vscode.TextDocument): Promise<NoteImageWritable | undefined> {
+  const declared = (document as { encoding?: unknown }).encoding;
+  let encoding = typeof declared === "string" ? declared : undefined;
+  if (encoding === undefined) {
+    const bytes = await Promise.resolve(vscode.workspace.fs.readFile(document.uri)).catch(() => new Uint8Array());
+    encoding = bytes.some((byte) => byte >= 0x80)
+      ? decodeBytes(bytes).encoding === "shift_jis"
+        ? VSCODE_SHIFT_JIS
+        : "utf8"
+      : vscode.workspace.getConfiguration("files", document.uri).get<string>("encoding", "utf8");
+  }
+  if (encoding.startsWith("utf")) return undefined;
+  // ほかの文字コードは、書ける字の表を持たないので、英数字だけをそのまま書く
+  return encoding === VSCODE_SHIFT_JIS ? roundTripsInShiftJis : (ch) => ch.charCodeAt(0) < 0x80;
 }
 
 export interface NoteImageContext {
@@ -43,7 +110,13 @@ export interface NoteImageContext {
   editorMode: boolean;
   /** この画面で、打った字が読み取り専用で断られているか（設定で読み取り専用にした原稿は、当てるまで分からない） */
   readOnly: boolean;
+  /** いまの本文（画像の行にある番号を使い回さないため） */
+  text: () => string;
+  /** 原稿の文字コードで書ける字か。どの字も書けるなら undefined */
+  writable: () => Promise<NoteImageWritable | undefined>;
+  left: NoteImagesLeft;
   toWebview: (uri: vscode.Uri) => { toString(): string };
+  /** 画面へ送る。**閉じた画面へ送ると投げる**ので、守りはここで持つ */
   post: (reply: Record<string, unknown>) => void;
   log: (text: string) => void;
   /** 扉絵を保存したあと（枠を新しい絵へ） */
@@ -55,7 +128,18 @@ export interface NoteImageContext {
 const textOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const megabytes = (bytes: number) => `${Math.round(bytes / 1024 / 1024)}MB`;
 
-export async function answerNoteImage(message: NoteImageIncoming, ctx: NoteImageContext): Promise<void> {
+export async function answerNoteImage(message: NoteImageIncoming, given: NoteImageContext): Promise<void> {
+  if (message.type === "noteImagePlaced") return given.left.placed(message.seq);
+  const ctx: NoteImageContext = {
+    ...given,
+    post: (reply) => {
+      try {
+        given.post(reply);
+      } catch (error) {
+        given.log(`原稿（note）の画像：画面が閉じているので、返事を送れませんでした：${textOf(error)}`);
+      }
+    },
+  };
   const seq = message.seq;
   const failed = (text: string) => ctx.post({ type: "noteImageFailed", seq, message: text });
   if (ctx.editorMode) return failed("編集者モードでは画像を入れられません");
@@ -152,7 +236,7 @@ async function readAndPost(
   seq: unknown,
   ctx: NoteImageContext
 ): Promise<void> {
-  const limit = cover ? NOTE_IMAGE_LIMITS.coverSourceBytes : NOTE_IMAGE_LIMITS.bodyBytes;
+  const limit = cover ? NOTE_IMAGE_LIMITS.coverSourceBytes : NOTE_IMAGE_LIMITS.bodySourceBytes;
   const images: Array<{ name: string; bytes: Uint8Array }> = [];
   const problems: string[] = [];
   const wanted = uris.slice(0, cover ? 1 : NOTE_IMAGE_LIMITS.bodyCount);
@@ -216,6 +300,15 @@ function bytesOf(value: unknown): Uint8Array | undefined {
   return value instanceof ArrayBuffer ? new Uint8Array(value) : undefined;
 }
 
+/** 画面で読める場所。閉じた画面からは取れない（行はもう足せないので、空でよい） */
+function viewUri(target: string, ctx: NoteImageContext): string {
+  try {
+    return ctx.toWebview(paths.toUri(target)).toString();
+  } catch {
+    return "";
+  }
+}
+
 /** 名前がぶつかったときに次の番号を試す回数（同じ記事を2つの窓で開いているときなど） */
 const NAME_TRIES = 20;
 
@@ -235,6 +328,7 @@ async function saveBody(
   const items: Array<{ alt: string; bytes: Uint8Array; extension: string }> = [];
   let total = 0;
   const raw = Array.isArray(message.images) ? message.images : [];
+  const writable = await ctx.writable();
   for (const image of raw) {
     const { name, bytes: value } = (image ?? {}) as { name?: unknown; bytes?: unknown };
     const bytes = bytesOf(value);
@@ -244,7 +338,7 @@ async function saveBody(
       return failed(`${megabytes(NOTE_IMAGE_LIMITS.bodyBytes)}を超える画像があるので、入れていません`);
     }
     total += bytes.length;
-    items.push({ alt: noteImageAlt(name), bytes, extension });
+    items.push({ alt: noteImageAlt(name, writable), bytes, extension });
   }
   if (items.length === 0) return failed("入れられる画像がありません");
   if (items.length > NOTE_IMAGE_LIMITS.bodyCount || total > NOTE_IMAGE_LIMITS.bodyTotal) {
@@ -253,12 +347,12 @@ async function saveBody(
     );
   }
 
-  const images: Array<{ src: string; alt: string; uri: string; relative: string }> = [];
+  const written: Array<{ target: string; src: string; alt: string; relative: string }> = [];
   let problem = "";
   try {
     await vscode.workspace.fs.createDirectory(paths.toUri(dir));
     const existing = (await vscode.workspace.fs.readDirectory(paths.toUri(dir))).map(([name]) => name);
-    let number = nextNoteImageNumber(episodePath, existing);
+    let number = nextNoteImageNumber(episodePath, [...existing, ...noteImageNamesIn(ctx.text())]);
     for (const item of items) {
       let fileName = "";
       for (let tries = 0; ; tries++) {
@@ -273,19 +367,23 @@ async function saveBody(
         }
       }
       const target = paths.join(dir, fileName);
-      const src = noteImageSrc(fileName);
-      ctx.onImageSaved(src);
-      images.push({
-        src,
+      written.push({
+        target,
+        src: noteImageSrc(fileName, writable),
         alt: item.alt,
-        uri: ctx.toWebview(paths.toUri(target)).toString(),
         relative: paths.relative(work.folderPath, target).split("\\").join("/"),
       });
     }
   } catch (error) {
     ctx.log(`原稿（note）の画像：${dir} へ保存できませんでした：${textOf(error)}`);
-    problem = `${items.length - images.length}枚の画像を保存できませんでした。少し待ってから、もう一度入れてください`;
+    problem = `${items.length - written.length}枚の画像を保存できませんでした。少し待ってから、もう一度入れてください`;
   }
-  if (images.length === 0) return failed(problem);
+  if (written.length === 0) return failed(problem);
+  // 送る前に控える。画面が閉じていたら、ここで置き場所を知らせる
+  ctx.left.saved(message.seq, written.map((image) => image.relative));
+  const images = written.map(({ target, ...image }) => {
+    ctx.onImageSaved(image.src);
+    return { ...image, uri: viewUri(target, ctx) };
+  });
   ctx.post({ type: "noteImageSaved", seq: message.seq, images, message: problem });
 }

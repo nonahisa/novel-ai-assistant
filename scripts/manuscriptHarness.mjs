@@ -9,7 +9,8 @@
  * ここで通っても、E2E と作者の手の確かめは要る。
  *
  *   import { open, quit } from "<この作業場>/scripts/manuscriptHarness.mjs";
- *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる
+ *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる。
+ *                                                          titleFrom: 3 で頭書きの行の数。inFrame: true で、別の欄（#outside）のある頁の中の枠に開く（焦点を奪わないかを見る）
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -57,7 +58,7 @@ export async function open(text, opts = {}) {
   const boot = `<script nonce="N">
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
   function say(m) { setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: m })), 5); }
-  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: 0, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
   window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
     if (m.type === "ready") update(0);
@@ -71,21 +72,28 @@ export async function open(text, opts = {}) {
   </script>`;
   html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
   html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
-  await page.setContent(html);
-  await page.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
+  let view = page;
+  if (opts.inFrame) {
+    await page.setContent("<input id=outside><iframe id=inside style='width:880px;height:800px'></iframe>");
+    await page.evaluate((srcdoc) => { document.getElementById("inside").srcdoc = srcdoc; }, html);
+    view = await (await page.$("#inside")).contentFrame();
+  } else {
+    await page.setContent(html);
+  }
+  await view.waitForFunction(() => document.querySelectorAll("#compose p.line").length > 0, null, { timeout: 8000 }).catch((e) => { throw new Error(e + " " + errors.join("/")); });
   const cdp = await page.context().newCDPSession(page);
   const api = {
-    browser, page, errors, cdp,
-    doc: async () => { await page.waitForTimeout(120); return page.evaluate(() => HARNESS.doc); },
-    logs: () => page.evaluate(() => HARNESS.logs),
-    note: () => page.evaluate(() => document.getElementById("note").textContent),
-    html: () => page.evaluate(() => document.getElementById("compose").innerHTML),
-    caret: async (needle, after = true) => page.evaluate(([n, a]) => {
+    browser, page, view, errors, cdp,
+    doc: async () => { await page.waitForTimeout(120); return view.evaluate(() => HARNESS.doc); },
+    logs: () => view.evaluate(() => HARNESS.logs),
+    note: () => view.evaluate(() => document.getElementById("note").textContent),
+    html: () => view.evaluate(() => document.getElementById("compose").innerHTML),
+    caret: async (needle, after = true) => view.evaluate(([n, a]) => {
       const c = document.getElementById("compose"); c.focus();
       const w = document.createTreeWalker(c, NodeFilter.SHOW_TEXT);
       for (let x = w.nextNode(); x; x = w.nextNode()) { const i = x.nodeValue.indexOf(n); if (i >= 0) { getSelection().collapse(x, a ? i + n.length : i); return true; } }
       throw new Error("無い " + n); }, [needle, after]),
-    sel: () => page.evaluate(() => { const s = getSelection(); const f = (n) => n.nodeType === 3 ? JSON.stringify(n.nodeValue) : n.nodeName + "." + n.className; return s.rangeCount ? f(s.focusNode) + "@" + s.focusOffset + (s.isCollapsed ? "" : " 選択") : "無"; }),
+    sel: () => view.evaluate(() => { const s = getSelection(); const f = (n) => n.nodeType === 3 ? JSON.stringify(n.nodeValue) : n.nodeName + "." + n.className; return s.rangeCount ? f(s.focusNode) + "@" + s.focusOffset + (s.isCollapsed ? "" : " 選択") : "無"; }),
     ime: async (t) => { await cdp.send("Input.imeSetComposition", { text: t, selectionStart: t.length, selectionEnd: t.length }); await page.waitForTimeout(80); await cdp.send("Input.insertText", { text: t }); await page.waitForTimeout(150); },
   };
   return api;

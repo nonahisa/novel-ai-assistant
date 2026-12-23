@@ -8,7 +8,11 @@
  *   （枠はボタンなので、VS Code の貼り付けはそのままでは届かない）
  * - 製品の外で扉絵を置く・置き換えると、開き直さなくても枠の絵が替わる
  *
- * 選ぶ窓（OS の窓）とファイルのドラッグは押せないので、単体テスト `noteImageHost.test.ts` と作者の手で見る。
+ * - ［画像］のボタン → 選ぶ窓（VS Code の簡易の窓）で選んだ画像が、カーソルのある行の下に入る
+ * - 保存を待つ間に同じ行で打ち続けても、画像は打った字を割らずに入り、カーソルは打った字の後ろに残る
+ *
+ * ファイルのドラッグは押せないので、単体テスト `noteImageHost.test.ts` と作者の手で見る。
+ * 待つ間の割り込みの総当たりは `noteImageWait.test.ts`、受ける・断る・縮めるは `noteImageFit.test.ts`。
  * クリップボードを使う。終わったら前の中身へ戻す
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
@@ -16,10 +20,12 @@ import path from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
+import { FILE_DIALOG_SETTINGS, pickFileInDialog } from "./support/importFlow";
 import { placeCaretAfter } from "./support/manuscriptFrame";
 import { noteFile, noteLaunch, openNoteEpisode, saveNoteUntil } from "./support/noteSurface";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
+import { delayMessagesToHost } from "./support/webviewDrop";
 
 const EPISODE = "001_雨の日.md";
 const TEXT = ["# 雨の日", "雨の商店街を歩いた。", "灯りの残る店もある。", ""].join("\n");
@@ -170,6 +176,65 @@ test("製品の外で扉絵を置く・置き換えると、開き直さなく�
         },
         "外で置き換えた扉絵に枠が替わる",
         20_000
+      );
+    },
+    noteLaunch()
+  );
+}, 180_000);
+
+test("［画像］のボタンで選んだ画像が、カーソルのある行の下に入る。元の画像は動かさない", async () => {
+  await withVsCode(
+    "note の［画像］のボタン",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      const frame = await openNoteEpisode(session, EPISODE, "灯りの残る店");
+      const source = path.join(session.root, "夕焼け.png");
+      const image = png(40, 20, [200, 40, 40]);
+      await writeFile(source, image);
+      await placeCaretAfter(frame, "歩いた。");
+      await frame.locator("#noteImagePick").click();
+      await pickFileInDialog(session.page, "本文に入れる画像の選択", source);
+      const target = path.join(session.manuscriptFolder, "画像", "001_雨の日-1.png");
+      await waitUntil(async () => (await fileOf(target)).equals(image), `${target} に写しができる`, 15_000).catch(
+        async (error: unknown) => {
+          throw new Error(`${String(error)}（下の帯：${await noteText(frame)}）`);
+        }
+      );
+      await waitUntil(async () => (await frame.locator("#compose p.nl-image").count()) === 1, "画像の行ができる", 10_000);
+      expect((await fileOf(source)).equals(image), "元の画像").toBe(true);
+      await placeCaretAfter(frame, "残る店もある。");
+      await saveNoteUntil(
+        session,
+        EPISODE,
+        TEXT.replace("歩いた。\n", "歩いた。\n![夕焼け](画像/001_雨の日-1.png)\n"),
+        "カーソルのあった行の下に画像の行が入る"
+      );
+    },
+    noteLaunch({ ...FILE_DIALOG_SETTINGS })
+  );
+}, 180_000);
+
+test("保存を待つ間に打ち続けても、画像は打った字を割らずに入り、続きも同じ所へ打てる", async () => {
+  await withVsCode(
+    "note の画像を待つ間に打つ",
+    [{ name: EPISODE, text: TEXT }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openNoteEpisode(session, EPISODE, "灯りの残る店");
+      await delayMessagesToHost(frame, ["noteImageSave"], 2_000);
+      await withClipboardImage(session, png(40, 20, [200, 40, 40]), async () => {
+        await placeCaretAfter(frame, "歩いた。");
+        await page.keyboard.press("ControlOrMeta+KeyV");
+        await waitUntil(async () => (await noteText(frame)).includes("画像を保存しています"), "保存を頼む", 10_000);
+      });
+      await page.keyboard.insertText("傘は");
+      await waitUntil(async () => (await frame.locator("#compose p.nl-image").count()) === 1, "画像の行ができる", 15_000);
+      await page.keyboard.insertText("無い。");
+      await saveNoteUntil(
+        session,
+        EPISODE,
+        TEXT.replace("歩いた。\n", "歩いた。傘は無い。\n![画像](画像/001_雨の日-1.png)\n"),
+        "打った字の下に画像の行が入り、続きは同じ行に入る"
       );
     },
     noteLaunch()

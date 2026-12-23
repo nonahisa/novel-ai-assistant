@@ -34,7 +34,14 @@ import {
   type NoteFormatIncoming,
   type NoteTitleIncoming,
 } from "./noteSurfaceHost";
-import { answerNoteImage, isNoteImageMessage, type NoteImageIncoming } from "./noteImageHost";
+import {
+  answerNoteImage,
+  isNoteImageMessage,
+  noteImageWritableIn,
+  NoteImagesLeft,
+  tellNoteImagesLeft,
+  type NoteImageIncoming,
+} from "./noteImageHost";
 import {
   confirmNoteCoverOverwrite,
   isNoteCoverMessage,
@@ -2814,6 +2821,8 @@ export class ManuscriptEditorProvider
       **打つたびにファイルを確かめない**（在るものは覚えたまま、無かったものは少し置いて確かめ直す）
     */
     const noteImageCache = new Map<string, NoteImageSeen>();
+    // 保存したが本文に入ったと分からない画像（画面が閉じたら置き場所を知らせる。設計書6.69「画像を入れる口」）
+    const noteImagesLeft = new NoteImagesLeft(tellNoteImagesLeft);
     // 書く面の扉絵の枠の絵（設計書6.69。noteCoverMemo）
     const noteCover = noteCoverMemo(() =>
       noteCoverViewUri({
@@ -3199,6 +3208,7 @@ export class ManuscriptEditorProvider
     subscriptions.push(new vscode.Disposable(() => reviewLockWatch?.dispose()));
     // 閉じたら、待っていたカードの問い合わせも始めない
     if (noteCards) subscriptions.push(noteCards);
+    subscriptions.push(new vscode.Disposable(() => noteImagesLeft.close()));
     // 製品の外で置き換えた・置いた・消した扉絵に気づいたら、枠の絵を出し直す（設計書6.69）
     if (noteSurface) {
       subscriptions.push(
@@ -3673,6 +3683,7 @@ export class ManuscriptEditorProvider
         }
 
         case "ready":
+          noteImagesLeft.restarted();
           /*
             **編集者が校閲中の話なら、帯と赤い枠で知らせる**（設計書6.25.12。作者の裁定 2026-11-07）。
             0.138.0 までは右下の知らせだけで、面は書けるように見えた。帯が出るので、開いたときの
@@ -4410,6 +4421,7 @@ export class ManuscriptEditorProvider
         case "noteImageUris":
         case "noteImageCover":
         case "noteImageSave":
+        case "noteImagePlaced":
           // 作者の画像を入れる口（設計書6.69）。note の面の入口で開いた画面にだけ答える
           if (noteSurface && isNoteImageMessage(message)) {
             await answerNoteImage(message, {
@@ -4417,6 +4429,9 @@ export class ManuscriptEditorProvider
               work: this.deps.workOf(fromUri(document.uri)),
               editorMode: isEditorMode(),
               readOnly: readonlyBase !== undefined,
+              text: () => toLf(document.getText()),
+              writable: () => noteImageWritableIn(document),
+              left: noteImagesLeft,
               toWebview: (location) => panel.webview.asWebviewUri(location),
               post: (reply) => void Promise.resolve(panel.webview.postMessage(reply)).catch(() => undefined),
               log: (text) => void this.logForDocument(document, text),
