@@ -3,6 +3,7 @@ import { execFileSync } from "node:child_process";
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { docWindows, formatResult, listFiles } from "../../../scripts/devSearch/lib.mjs";
 import { queryGrams, rankByWords } from "../../../scripts/devSearch/words.mjs";
 import { OWN, PRODUCTS, parseArgs, selectRepos } from "../../../scripts/devSearch/repos.mjs";
@@ -141,4 +142,35 @@ describe("探す範囲の選び方", () => {
     expect(existsSync(join(lock, "owner.txt"))).toBe(true);
     expect(readdirSync(repo).sort()).toEqual(before);
   }, 30_000);
+
+  it("ロックが空いていれば意味で探し、変わった窓だけ埋め直す。Ollama に届かなければ言葉の一致へ替え、どちらもロックを返す", () => {
+    const temp = join(home, "temp2");
+    const local = join(home, "local2");
+    mkdirSync(temp);
+    const repo = join(home, "novel-post-helper");
+    // 本物の Ollama は呼ばない。文の字から決まるベクトルを返す偽の fetch を先に読み込ませる
+    const fake = join(home, "fake.mjs");
+    writeFileSync(fake, [
+      "globalThis.fetch = async (_url, o) => {",
+      "  if (process.env.DEVSEARCH_TEST_DOWN) throw new Error('down');",
+      "  const vec = (t) => { const v = new Array(32).fill(0.01); for (const c of t) v[c.codePointAt(0) % 32]++; return v; };",
+      "  return { ok: true, json: async () => ({ embeddings: JSON.parse(o.body).input.map(vec) }) };",
+      "};",
+    ].join("\n"));
+    const run = (args: string[], extra: NodeJS.ProcessEnv = {}) => {
+      const out = execFileSync(process.execPath, ["--import", pathToFileURL(fake).href, resolve("scripts/devSearch/search.mjs"), "--repo", repo, ...args], {
+        encoding: "utf8",
+        env: { ...process.env, TEMP: temp, LOCALAPPDATA: local, ...extra },
+      });
+      expect(readdirSync(temp)).toEqual([]);
+      return out;
+    };
+    expect(run(["--rebuild"])).toContain("索引を作りました：窓 3・");
+    expect(run(["更新の仕組み"])).not.toContain("言葉の一致");
+    writeFileSync(join(repo, "CLAUDE.md"), "## 替えた見出し\n替えた文\n");
+    expect(run(["替えた文"]).split("\n")[0]).toBe("窓 3・埋め直し 1");
+    const down = run(["替えた文"], { DEVSEARCH_TEST_DOWN: "1" });
+    expect(down).toMatch(/^言葉の一致で探しました（意味の検索は〈Ollama に届きません/);
+    expect(down).toContain("CLAUDE.md:1-2｜替えた見出し");
+  }, 60_000);
 });
