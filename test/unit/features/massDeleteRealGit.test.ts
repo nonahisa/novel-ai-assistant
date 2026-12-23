@@ -131,7 +131,7 @@ describe("記録の前", () => {
     expect(asked.map((one) => /\d+話/.exec(one.message)?.[0])).toEqual(["3話", "6話"]);
     git(here, "add", "-A");
     git(here, "commit", "--quiet", "-m", "ほかの道の記録");
-    expect((await checkDeletionBeforeSend(inWorkA, runGit, false))?.reason).toContain("（6話）");
+    expect((await checkDeletionBeforeSend(inWorkA, runGit, false))?.reason).toContain("原稿が6話、");
   });
 
   test("1話の削除・改名・並べ替え・章のフォルダーへの移動では訊かない", async () => {
