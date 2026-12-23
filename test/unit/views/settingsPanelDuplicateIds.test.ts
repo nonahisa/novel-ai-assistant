@@ -240,6 +240,47 @@ describe("直したあとの、提案と下書きの行き先", () => {
   });
 });
 
+describe("相談の答えを、別の資料へ追記しない", () => {
+  const answer = (name: string) => ({
+    type: "chatAnswer", kind: "character", id: "char_013", name, text: "答え", html: "答え", question: "問い", model: "m",
+  });
+  const press = (panel: ReturnType<typeof runPanel>, label: string): void =>
+    panel.click([...panel.created].reverse().find((element) => element.textContent === label));
+
+  test("同じ番号の別の資料を開いて保存しても、答えは相談した資料の名前のまま送る", () => {
+    const panel = runPanel();
+    // 乙に相談 → 同期で 013 が甲に替わる → 甲を開く → 乙への答えが届く → 甲を保存
+    panel.deliver(detail("甲"));
+    panel.deliver(answer("乙"));
+    panel.deliver({ ...detail("甲"), type: "saved", groups: EMPTY_GROUPS });
+    press(panel, "この回答をメモにする");
+    panel.posted.length = 0;
+    press(panel, "追記する");
+    expect(panel.posted).toMatchObject([{ type: "approveNote", id: "char_013", openedName: "乙" }]);
+  });
+
+  test("別の資料へ追記して画面がその資料に替わったら、一覧の選択もその資料に合わせる", () => {
+    const panel = runPanel();
+    const groups = {
+      ...EMPTY_GROUPS,
+      character: [
+        { id: "char_013", name: "乙", sub: "" },
+        { id: "char_020", name: "丙", sub: "" },
+      ],
+    };
+    panel.deliver({ type: "init", groups });
+    const rows = (): string[] =>
+      (panel.created as unknown as Array<{ className?: string; children?: unknown; textContent: string }>)
+        .map((element) => element.className ?? "")
+        .filter((name) => typeof name === "string" && name.startsWith("item"));
+    panel.deliver({ type: "detail", detail: { ...detail("丙").detail, id: "char_020" } });
+    const before = rows().length;
+    panel.deliver({ ...detail("乙"), type: "saved", groups });
+    // 並びは［乙, 丙］。描き直した2行のうち、選ばれているのは乙
+    expect(rows().slice(before)).toEqual(["item selected", "item"]);
+  });
+});
+
 describe("直したあとの［保存］の行き先", () => {
   test.each([
     ["番号を替えたほう", "乙", "char_014"],

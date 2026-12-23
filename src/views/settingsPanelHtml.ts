@@ -2780,13 +2780,23 @@ button.danger:hover {
           proposal && (proposal.misattributed || []).length > 0
             ? Object.assign({}, proposal, { proposals: [] })
             : null;
-        // 画面で名前を変えたら、持ち越す提案と相談の答えも新しい名前で覚え直す
-        if (message.detail) {
+        /*
+          画面で名前を変えたら、持ち越す提案と相談の答えも新しい名前で覚え直す。**保存の前に開いていた
+          名前と同じものだけ**——番号だけで合わせると、番号の持ち主が替わったあとの保存で、別の資料への
+          答えにいまの名前が付き、行き先の確かめを通ってしまう
+        */
+        if (message.detail && detail && detail.kind === message.detail.kind && detail.id === message.detail.id) {
           for (const held of [proposal].concat(chatLog.map(function (turn) { return turn.target; }))) {
-            if (held && held.kind === message.detail.kind && held.id === message.detail.id) {
+            if (held && held.kind === detail.kind && held.id === detail.id && held.name === detail.name) {
               held.name = message.detail.name;
             }
           }
+        }
+        // 別の資料へ追記・反映すると、画面はその資料に替わる。一覧の選択も合わせる（元の資料のつもりで
+        // 打たせない）
+        if (message.detail && (!selected || selected.id !== message.detail.id || selected.kind !== message.detail.kind)) {
+          activeKind = message.detail.kind;
+          selected = { kind: message.detail.kind, id: message.detail.id };
         }
         detail = message.detail;
         groups = message.groups;

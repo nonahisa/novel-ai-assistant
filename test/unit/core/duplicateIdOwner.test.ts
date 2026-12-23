@@ -119,20 +119,39 @@ describe("ほかの機械での改名を、誤って断る数", () => {
     expect(refused).toEqual(allowed);
   });
 
-  test("名前だけだった資料に、改名と一緒に初めて字が入っても、番号の使い回しが無ければ通す", () => {
-    const later = make(20, "己", OTHER);
-    expect(replaced(NONE, [make(13, "丙", OTHER), later], { with: [later] })).toBe(false);
+});
+
+/*
+  番号が増えたかでは見分けられない入れ替わり（2026-12-23、最後のレビューで再現）。前は「もっと大きい番号が
+  まだ在れば、使い回されていない」と見て通し、中身のまるで違う資料に上書きしていた
+*/
+describe("新しい番号が増えないまま、中身の違う資料に替わったとき", () => {
+  const later = make(14, "己", OTHER_LONG);
+
+  test.each([
+    ["短い字", SHORT],
+    ["長い字", LONG],
+  ])("乙（%s）のファイルだけが消え、重なっていた甲が残ったら通さない。大きい番号が前から在っても", (_, before) => {
+    expect(replaced(before, [make(13, "甲", OTHER), later], { with: [later] })).toBe(true);
+  });
+
+  test("ほかの機械の直しで乙が付いた番号が、こちらに前から在る番号と同じでも通さない", () => {
+    expect(replaced(LONG, [make(13, "甲", OTHER), later, make(14, "乙", LONG)], { with: [later] })).toBe(true);
   });
 });
 
 describe("断る側に残した形", () => {
+  test("名前だけだった資料に、改名と一緒に別の字が入った（通すと、画面の空の欄が新しい字を消す）", () => {
+    const later = make(20, "己", OTHER);
+    expect(replaced(NONE, [make(13, "丙", OTHER), later], { with: [later] })).toBe(true);
+  });
   test("いちばん大きい番号で、名前だけだった資料に別の字が入った（使い回しと見分けられない）", () => {
     expect(replaced(NONE, [make(13, "丙", OTHER)])).toBe(true);
   });
-  test("改名と一緒に中身も全部書き直され、ほかの資料も増えた", () => {
+  test("改名と一緒に中身も全部書き直された（通すと、画面の古い字が書き直された字を消す）", () => {
     const later = make(20, "己");
     expect(replaced(SHORT, [make(13, "丙", OTHER), make(21, "丁"), later], { with: [later] })).toBe(true);
-    expect(replaced(SHORT, [make(13, "丙", OTHER), later], { with: [later] })).toBe(false);
+    expect(replaced(SHORT, [make(13, "丙", OTHER), later], { with: [later] })).toBe(true);
   });
   test("改名と一緒に、元の名前の資料が新しく作られた。書いてある字で分かれば通す", () => {
     expect(replaced(NONE, [make(13, "丙"), make(14, "乙")])).toBe(true);

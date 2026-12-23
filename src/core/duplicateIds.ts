@@ -596,9 +596,9 @@ export interface OpenedRecord {
  * 設定資料パネルが、開いたままの欄を別の資料へ書かないために使う。
  *
  * 名前が違うだけでは替わったと見ない。ほかの機械での改名のほうがずっと多いため。
- * 頼りにするのは、番号の付け方。直しが付ける番号は「在るもの全部の最大＋1」なので、
- * 直した結果だけが届いたときは、開いたあとに**新しい番号の資料**が増えている。
- * 同じ番号が使い回されるのは、いちばん大きい番号を取り下げたあとだけである。
+ * 見るのは2つ。書いてある字が重なるか（まるで違えば替わったと見る）と、開いたあとに
+ * **新しい番号の資料**が増えたか（直しが付ける番号は「在るもの全部の最大＋1」なので、
+ * 字が似ていても、増えた番号のほうがもっと似ていれば、移った先と見る）。
  */
 export function ownerReplaced(
   opened: OpenedRecord,
@@ -639,16 +639,14 @@ export function ownerReplaced(
     return true;
   }
   if (surelySame || hasAlias(now, openedName)) return false;
-  // 開いたときに在ったもっと大きい番号がまだ在れば、この番号は使い回されていない
-  const reusable = !others.some(
-    (record) => opened.names.has(record.id) && numberOfId(record.id) > numberOfId(id)
-  );
-  // 字のあった資料が字の無い資料になるのも改名ではない。どちらも名前だけなら手がかりが無い
-  return (reusable || added.length > 0) && (beforeHasText || hasText(now)) && !related(before, now);
-}
-
-function numberOfId(id: string): number {
-  return Number(/\d+$/.exec(id)?.[0] ?? 0);
+  /*
+    ここまで来たら、中身で決める。新しい番号が増えていないことは、同じ資料の証拠にしない——重なった片方の
+    ファイルだけが消えたとき・直しが付けた番号がこちらに前から在る番号と同じだったときも、増えて見えない
+    （2026-12-23）。本当に改名と書き直しが一緒に届いたのなら、断っても失うものは無い。通すと、画面の古い
+    欄が書き直された字を消す。
+    字のあった資料が字の無い資料になるのも改名ではない。どちらも名前だけなら手がかりが無い
+  */
+  return (beforeHasText || hasText(now)) && !related(before, now);
 }
 
 function hasAlias(record: object, name: string): boolean {

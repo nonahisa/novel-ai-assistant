@@ -3105,7 +3105,8 @@ export class SettingsPanel {
       source: message.source,
     });
     await this.persist(message.kind, updated as SettingsRecord);
-    await this.reloadAfterSave(message.kind, message.id, "掘り下げを追記しました。");
+    // 別の資料を開いている間にも追記できるので、どれに入ったかを名前で言う
+    await this.reloadAfterSave(message.kind, message.id, `「${record.name}」に掘り下げを追記しました。`);
   }
 
   private async handleDeleteNote(
