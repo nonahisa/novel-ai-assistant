@@ -258,7 +258,15 @@ async function measurePairs(pairs, options, works, lock) {
     for (const side of PAIR_SIDES) entry[side] = measureSide(pair, side, options, works);
     entries.push(entry);
     const seconds = PAIR_SIDES.reduce((sum, side) => sum + (entry[side].elapsedMs ?? 0), 0) / 1000;
-    console.log(`  ${at + 1}/${pairs.length} ${pair.id}（${pair.type}）${seconds.toFixed(0)}秒`);
+    const failed = PAIR_SIDES.flatMap((side) => entry[side].failures ?? []);
+    console.log(
+      `  ${at + 1}/${pairs.length} ${pair.id}（${pair.type}）${seconds.toFixed(0)}秒` +
+        (failed.length > 0 ? ` 失敗 ${failed.length}件：${failed[0].reason ?? ""}` : "")
+    );
+    // 初めの3対が1つも測れなければ、支度の誤り。最後まで空回りさせない
+    if (entries.length === 3 && entries.every((one) => PAIR_SIDES.every((side) => (one[side].failures ?? []).length > 0 && (one[side].elapsedMs ?? 0) === 0))) {
+      throw new Error(`初めの3対が1つも測れませんでした：${failed[0]?.reason ?? "理由は不明"}`);
+    }
   }
 
   // 観点を打たなかった回は、製品がモデルの大きさから決めた値で採点の表を選ぶ
