@@ -10,7 +10,10 @@ import {
   PROOFREADING_CONFIRMED_AI_KEY,
   PROOFREADING_EPISODE_SELECTION_KEY,
   PROOFREADING_SUITE_SELECTION_KEY,
+  CONFIRMED_AI_MAX_SCOPES,
   aiSignature,
+  confirmedAiScope,
+  parseConfirmedAi,
 } from "../../../src/core/proofreadingSuite";
 
 /**
@@ -64,8 +67,12 @@ interface Now {
   isPaid: boolean;
 }
 
-async function run(now: Now, extra: Partial<ProofreadingSuiteDeps> = {}): Promise<void> {
-  await runProofreadingSuite(work, {
+async function run(
+  now: Now,
+  extra: Partial<ProofreadingSuiteDeps> = {},
+  target: WorkEntry = work
+): Promise<void> {
+  await runProofreadingSuite(target, {
     memento,
     remainingIn: () => 0,
     estimate: async () => ({
@@ -85,7 +92,13 @@ async function run(now: Now, extra: Partial<ProofreadingSuiteDeps> = {}): Promis
 const free: Now = { typo: sig("e4b", false), proofread: sig("e4b", false), isPaid: false };
 const paid: Now = { typo: sig("flash", true), proofread: sig("flash", true), isPaid: true };
 
-const confirmedOf = (now: Now) => ({ typos: now.typo, proofread: now.proofread });
+/** その作品・範囲で確かめ済みの控え */
+const confirmedOf = (now: Now, episode = false, workId = work.id) => [
+  {
+    scope: confirmedAiScope(workId, episode),
+    ai: { typos: now.typo, proofread: now.proofread } as Record<string, string | undefined>,
+  },
+];
 
 beforeEach(() => {
   stored = new Map<string, unknown>([[PROOFREADING_SUITE_SELECTION_KEY, SELECTION]]);
@@ -152,7 +165,7 @@ describe("選ぶ窓の先頭の行", () => {
 });
 
 describe("実行の窓を省くか", () => {
-  const cases: Array<[string, Record<string, string | undefined> | undefined, Now, number]> = [
+  const cases: Array<[string, ReturnType<typeof confirmedOf> | undefined, Now, number]> = [
     ["控えが無い（はじめて）：出す", undefined, free, 1],
     ["無料で同じ AI：省く", confirmedOf(free), free, 0],
     ["有料で同じ AI：省く", confirmedOf(paid), paid, 0],
@@ -179,6 +192,58 @@ describe("実行の窓を省くか", () => {
     await run(paid);
     expect(modals).toHaveLength(2);
     expect(calls).toEqual([...RAN, ...RAN]);
+  });
+
+  test("「この話」で確かめた有料の AI は、同じ作品の別の話にだけ効く。作品全体・別の作品では窓が出る", async () => {
+    stored.set(PROOFREADING_EPISODE_SELECTION_KEY, SELECTION);
+    const first = { episodeFile: "C:/works/試しの作品/本文/001.txt" };
+    const second = { episodeFile: "C:/works/試しの作品/本文/002.txt" };
+    const other: WorkEntry = { ...work, id: "w2", title: "別の作品" };
+
+    await run(paid, first);
+    expect(modals).toHaveLength(1);
+    await run(paid, second);
+    expect(modals).toHaveLength(1);
+    // 同じ作品の全体
+    modalAnswer = undefined;
+    await run(paid);
+    expect(modals).toHaveLength(2);
+    // 別の作品の「この話」
+    await run(paid, first, other);
+    expect(modals).toHaveLength(3);
+    // 別の作品の全体
+    await run(paid, {}, other);
+    expect(modals).toHaveLength(4);
+  });
+
+  test("作品全体で確かめた AI は、「この話」にも別の作品にも効かない", async () => {
+    stored.set(PROOFREADING_EPISODE_SELECTION_KEY, SELECTION);
+    await run(paid);
+    expect(modals).toHaveLength(1);
+    await run(paid);
+    expect(modals).toHaveLength(1);
+    modalAnswer = undefined;
+    await run(paid, { episodeFile: "C:/works/試しの作品/本文/001.txt" });
+    await run(paid, {}, { ...work, id: "w2" });
+    expect(modals).toHaveLength(3);
+  });
+
+  test("作品と範囲を持たない前の形の控えは、確かめていない扱いにする", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, { typos: free.typo, proofread: free.proofread });
+    await run(free);
+    expect(modals).toHaveLength(1);
+  });
+
+  test("控えは上限を超えて溜まらない（古いものから捨てる）", async () => {
+    stored.set(
+      PROOFREADING_CONFIRMED_AI_KEY,
+      Array.from({ length: CONFIRMED_AI_MAX_SCOPES }, (_, i) => confirmedOf(free, false, `old${i}`)[0])
+    );
+    await run(free);
+    const entries = parseConfirmedAi(stored.get(PROOFREADING_CONFIRMED_AI_KEY));
+    expect(entries).toHaveLength(CONFIRMED_AI_MAX_SCOPES);
+    expect(entries[0].scope).toBe(confirmedAiScope(work.id, false));
+    expect(entries.some((entry) => entry.scope === confirmedAiScope(`old${CONFIRMED_AI_MAX_SCOPES - 1}`, false))).toBe(false);
   });
 
   test("組を変えたら、今まで通り確認の窓が出る", async () => {
@@ -213,7 +278,7 @@ describe("実行の窓を省くか", () => {
 
   test("「この話」の道でも、同じ組・同じ AI なら窓を省き、AI が替われば出る", async () => {
     stored.set(PROOFREADING_EPISODE_SELECTION_KEY, SELECTION);
-    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free, true));
     const episode = { episodeFile: "C:/works/試しの作品/本文/001.txt" };
     await run(free, episode);
     expect(offered[0].id).toBe("same");

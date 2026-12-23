@@ -35,6 +35,9 @@ import {
   aiSignature,
   buildSuiteConfirm,
   confirmedAiAfterRun,
+  confirmedAiIn,
+  confirmedAiScope,
+  withConfirmedAi,
   describeSameAsLast,
   keepsPreviousSelection,
   parseConfirmedAi,
@@ -335,6 +338,10 @@ async function runSuite(
     同じ窓に「走りません」と書き、［鍵を直す］［使える分だけ走らせる］［やめる］
     から選ばせる。確かめはモデルの一覧を読むだけで、文章は送らない（料金は出ない）
   */
+  // 確かめた AI は作品ごと・範囲ごと（作品全体／この話）に控える
+  const aiScope = confirmedAiScope(work.id, episodeFile !== undefined);
+  const readConfirmedAi = () =>
+    parseConfirmedAi(deps.memento.get<unknown>(PROOFREADING_CONFIRMED_AI_KEY, undefined));
   /** AI が使えない窓を一度でも出した。直したあとも、実行の窓は省かない */
   let blockedOnce = false;
   for (;;) {
@@ -348,13 +355,15 @@ async function runSuite(
       runnableAi.length > 0 ? await deps.estimate?.(runnableAi) : undefined;
     const rememberConfirmedAi = async (): Promise<void> => {
       if (runnableAi.length === 0) return;
-      const before = parseConfirmedAi(
-        deps.memento.get<unknown>(PROOFREADING_CONFIRMED_AI_KEY, undefined)
-      );
+      const entries = readConfirmedAi();
+      const before = confirmedAiIn(entries, aiScope);
       const after = confirmedAiAfterRun(runnableAi, ASSIGNED_FEATURE, estimate, before);
       // 変わらなければ書かない
       if (JSON.stringify(after) === JSON.stringify(before)) return;
-      await deps.memento.update(PROOFREADING_CONFIRMED_AI_KEY, after);
+      await deps.memento.update(
+        PROOFREADING_CONFIRMED_AI_KEY,
+        withConfirmedAi(entries, aiScope, after)
+      );
     };
     const confirm = buildSuiteConfirm({
       workTitle: work.title,
@@ -392,7 +401,7 @@ async function runSuite(
           runnableAi,
           ASSIGNED_FEATURE,
           estimate,
-          parseConfirmedAi(deps.memento.get<unknown>(PROOFREADING_CONFIRMED_AI_KEY, undefined))
+          confirmedAiIn(readConfirmedAi(), aiScope)
         )
       ) {
         useLogFile(work.folderPath);

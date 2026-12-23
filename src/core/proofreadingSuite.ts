@@ -88,8 +88,9 @@ export const PROOFREADING_EPISODE_SELECTION_KEY =
   "novelai.proofreadingSuite.episodeSelection";
 
 /**
- * 校正ごとに、実行の確認の窓で［実行］を押したときの AI（`aiSignature`）の控え。
- * 「前回と同じ組で実行」で窓を省くとき、AI が替わっていないかをこれと比べる
+ * 実行の確認の窓で［実行］を押したときの AI（`aiSignature`）の控え。**作品ごと・範囲ごと
+ * （作品全体／この話）・校正ごと**に持つ。「前回と同じ組で実行」で窓を省くとき、AI が
+ * 替わっていないかをこれと比べる
  */
 export const PROOFREADING_CONFIRMED_AI_KEY =
   "novelai.proofreadingSuite.confirmedAi";
@@ -290,13 +291,63 @@ export function aiSignature(input: {
   return JSON.stringify([input.providerId, input.model, input.isPaid, input.name]);
 }
 
-/** 控えを読む。形の合わないものは捨てる（捨てた機能は窓を出し直す） */
-export function parseConfirmedAi(stored: unknown): Record<string, string> {
-  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
-  return Object.fromEntries(
-    Object.entries(stored).filter(
-      (entry): entry is [string, string] => typeof entry[1] === "string"
-    )
+/**
+ * 控えに残す範囲の数の上限。登録を外した作品の分が溜まり続けないように、
+ * 古く書いたものから捨てる（捨てられた作品は、次に確認の窓が1回出るだけ）
+ */
+export const CONFIRMED_AI_MAX_SCOPES = 100;
+
+/** 控えの1件（作品と範囲ごと。`ai` は校正の id → `aiSignature`） */
+export interface ConfirmedAiEntry {
+  readonly scope: string;
+  readonly ai: Readonly<Record<string, string>>;
+}
+
+/**
+ * 控えの範囲の鍵。**作品全体と「この話」は分ける**——送る量が何十倍も違うので、
+ * 1話で確かめたことを作品全体に効かせると、料金の断りの意味が無くなる。
+ * 「この話」は話が替わっても同じ範囲として扱う
+ */
+export function confirmedAiScope(workId: string, episode: boolean): string {
+  return JSON.stringify([workId, episode ? "episode" : "work"]);
+}
+
+/**
+ * 控えを読む。形の合わないものは捨てる（捨てた分は窓を出し直す）。
+ * 作品と範囲を持たない前の形は、確かめていない扱いにする
+ */
+export function parseConfirmedAi(stored: unknown): ConfirmedAiEntry[] {
+  if (!Array.isArray(stored)) return [];
+  return stored.flatMap((entry: unknown): ConfirmedAiEntry[] => {
+    if (typeof entry !== "object" || entry === null) return [];
+    const { scope, ai } = entry as { scope?: unknown; ai?: unknown };
+    if (typeof scope !== "string" || typeof ai !== "object" || ai === null) return [];
+    const signatures = Object.fromEntries(
+      Object.entries(ai).filter(
+        (pair): pair is [string, string] => typeof pair[1] === "string"
+      )
+    );
+    return [{ scope, ai: signatures }];
+  });
+}
+
+/** その範囲で確かめた AI（校正の id → `aiSignature`）。無ければ空 */
+export function confirmedAiIn(
+  entries: readonly ConfirmedAiEntry[],
+  scope: string
+): Readonly<Record<string, string>> {
+  return entries.find((entry) => entry.scope === scope)?.ai ?? {};
+}
+
+/** その範囲の控えを書き換えて先頭へ置く。上限を超えた古いものは捨てる */
+export function withConfirmedAi(
+  entries: readonly ConfirmedAiEntry[],
+  scope: string,
+  ai: Readonly<Record<string, string>>
+): ConfirmedAiEntry[] {
+  return [{ scope, ai }, ...entries.filter((entry) => entry.scope !== scope)].slice(
+    0,
+    CONFIRMED_AI_MAX_SCOPES
   );
 }
 
