@@ -8,6 +8,8 @@
  * - 途中の窓を Esc で閉じると、設定資料のファイルは1つも変わらない
  * - はじめに「同じ人物か」を訊く。別の人物 → 先に作ったほう → 呼称の相手がどちらか → 確かめ、の順に答えると、2人とも一覧に並び、入口が消える
  * - 同じ人物と答えると、ファイルは1つも変わらず、2つを並べて開ける（1人を2台で別々に改名した場合）
+ * - 直しが途中で止まったまま起こし直しても、入口が「途中で止まっています」と出て、続きから1件に直る
+ *   （元のファイルが残っている形と、消えて番号はもう重なっていない形。控えと写しを先に置く）
  * - 選んだ記録だけが新しい番号を指し、元のファイルは回復用の場所に残る（ファイルで見る）
  *
  * **AI は呼ばない。未実行**（2026-12-23 に書いた。作者がいるあいだはこの PC で流さない決まりのため）。
@@ -16,10 +18,12 @@
  *   npm run build
  *   npx vitest run --config vitest.e2e.config.mts test/e2e/duplicateIdRepair.test.ts
  */
-import { readdir, readFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
+import { DEVICE_ID_KEY } from "../../src/core/device";
+import { hashText } from "../../src/core/hash";
 import { emptyCharacter, type Character } from "../../src/models/character";
 import { readJsonWhenPresent } from "./support/fileSettle";
 import {
@@ -215,5 +219,92 @@ test("同じ人物と答えると、ファイルは1つも変わらず、2つを
       );
     },
     launchWith(renamedTwice())
+  );
+});
+
+const DEVICE = "e2e-device";
+const noteFile = (workFolder: string): string =>
+  path.join(workFolder, ".aiwriter", "cache", "duplicate-id-repair.json");
+
+/**
+ * 栞を char_002 → char_003 へ替える直しが、写しを置いた所で止まった作品。
+ * `originalLeft` が false なら、そのあと元のファイルだけが同期で消えた形（番号は重なっていない）
+ */
+function stoppedLaunch(originalLeft: boolean): LaunchOptions {
+  return {
+    ...launchWith([]),
+    globalState: { [DEVICE_ID_KEY]: DEVICE },
+    prepareWork: async ({ workFolder }) => {
+      const [akari, ren, shiori] = cast();
+      const copy = { ...shiori, id: "char_003" };
+      const folder = defaultCharactersFolder(workFolder);
+      await writeCharactersTo(folder, [akari, ren, copy, ...(originalLeft ? [shiori] : [])]);
+      const note = {
+        version: 1,
+        device: DEVICE,
+        groups: [
+          {
+            directory: "characters",
+            id: "char_002",
+            keep: "settings/characters/char_002_蓮.json",
+            moves: [
+              {
+                from: "settings/characters/char_002_栞.json",
+                // `writeCharactersTo` が書く字と同じもの
+                hash: hashText(JSON.stringify(shiori, null, 2)),
+                newId: "char_003",
+                to: "settings/characters/char_003_栞.json",
+              },
+            ],
+          },
+        ],
+      };
+      await mkdir(path.dirname(noteFile(workFolder)), { recursive: true });
+      await writeFile(noteFile(workFolder), `${JSON.stringify(note, null, 2)}\n`, "utf8");
+    },
+  };
+}
+
+test.each([
+  ["元のファイルが残っている", true],
+  ["元のファイルが消え、番号はもう重なっていない", false],
+])("途中で止まった直しを、起こし直したあとに入口から続けられる（%s）", async (name, originalLeft) => {
+  await withVsCode(
+    `番号の重なりの続き（${name}）`,
+    [{ name: "001_はじまり.md", text: "灯は蓮を見た。\n" }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openSettings(session);
+      const entrance = frame.locator("#duplicate-ids-open");
+      await waitUntil(() => entrance.isVisible(), "［番号の重なりの修正］が出る", 15_000);
+      expect(await frame.locator("#duplicate-ids-text").innerText()).toContain("途中で止まっています");
+      const folder = await charactersFolder(session);
+
+      // 「同じ人物か」「先に作ったのは」は訊き直さず、残った記録だけを訊く
+      await entrance.click();
+      await waitForQuickPick(page, WHICH);
+      await pickQuickPickRow(page, "栞");
+      await waitUntil(
+        async () => (await quickPickRows(page)).some((row) => row.label.includes("修正")),
+        "書く前の確かめが出る",
+        10_000
+      );
+      await pickQuickPickRow(page, "修正");
+
+      await waitUntil(
+        async () => !(await entrance.isVisible()),
+        "直し終えて、入口が消える",
+        15_000
+      );
+      const after = await filesOf(folder);
+      // 栞は1件だけ。止まる前に置いた写しがそのまま残る
+      expect(Object.keys(after)).toEqual(["char_001_月島灯.json", "char_002_蓮.json", "char_003_栞.json"]);
+      expect(JSON.parse(after["char_003_栞.json"])).toMatchObject({ id: "char_003", authorNotes: "栞のメモ" });
+      expect(JSON.parse(after["char_001_月島灯.json"]).addressTerms[0].targetId).toBe("char_003");
+      expect(await readdir(path.dirname(noteFile(session.workFolder)))).not.toContain("duplicate-id-repair.json");
+      const list = await settingsListRows(frame);
+      expect(list.filter((row) => row.includes("栞"))).toHaveLength(1);
+    },
+    stoppedLaunch(originalLeft)
   );
 });

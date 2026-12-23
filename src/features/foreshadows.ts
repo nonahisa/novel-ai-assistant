@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { showLoadErrorNotice } from "./duplicateIdRepair";
+import { noticeStoppedRepair, showLoadErrorNotice } from "./duplicateIdRepair";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import {
@@ -56,6 +56,9 @@ export async function openForeshadows(work: WorkEntry): Promise<void> {
         .join("、")}）。残りだけを並べます。`,
       loaded.errors
     );
+  } else {
+    // 番号がもう重なっていなくても、直しの残りがあることがある（設計書5.5.5.1）
+    void noticeStoppedRepair(work);
   }
 
   const content =
@@ -171,6 +174,9 @@ export async function setForeshadowStatus(work: WorkEntry): Promise<void> {
         .join("、")}）。残りだけを並べます。`,
       loaded.errors
     );
+  } else {
+    // 番号がもう重なっていなくても、直しの残りがあることがある（設計書5.5.5.1）
+    void noticeStoppedRepair(work);
   }
   if (loaded.records.length === 0) {
     void vscode.window.showInformationMessage(

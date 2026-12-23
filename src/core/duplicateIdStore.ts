@@ -10,6 +10,7 @@ import {
   DUPLICATE_ID_FOLDERS,
   DUPLICATE_ID_SINGLE_FILES,
   mentionsId,
+  parseRepairNote,
   type DuplicateIdFile,
   type DuplicateIdMember,
   type DuplicateIdPlan,
@@ -79,7 +80,9 @@ export class DuplicateIdRepairError extends Error {
     /** 作者に見てもらう場所。元に戻せなかったときに入る */
     readonly paths: readonly string[] = [],
     /** 控えが残っていて、もう一度押せば続きになるか */
-    readonly resumable: boolean = !unchanged
+    readonly resumable: boolean = !unchanged,
+    /** 戻せなかったのではなく、済んだ分を**わざと戻さずに**止めたか */
+    readonly keptProgress: boolean = false
   ) {
     super(message);
     this.name = "DuplicateIdRepairError";
@@ -118,6 +121,20 @@ export async function readDuplicateIdSnapshot(work: WorkEntry): Promise<Duplicat
 /** 控えの文。無ければ undefined */
 export function repairNoteText(snapshot: DuplicateIdSnapshot): string | undefined {
   return snapshot.note && decode(snapshot.note);
+}
+
+/**
+ * 控えだけを読む。画面に入口を出すかを決めるためのもので、**資料は読まない**（1ファイルだけ）。
+ * 読めなければ undefined——入口が出ないだけで、資料の読み込みは止めない。
+ */
+export async function readRepairNote(work: WorkEntry): Promise<DuplicateIdRepairNote | undefined> {
+  try {
+    const bytes = await readIfExists(locate({ aiwriter: workPaths(work).aiwriter }, NOTE_PATH));
+    return bytes && parseRepairNote(decode(bytes));
+  } catch (error) {
+    logStep(`番号の重なりの修正：控えを読めませんでした（${messageOf(error)}）`);
+    return undefined;
+  }
 }
 
 /** 要らなくなった控えを消す（重なりがもう無いのに残っていたとき） */
@@ -346,10 +363,8 @@ export async function applyDuplicateIdPlan(
     }
   } catch (error) {
     if (await sourceVanished(placed, undo)) {
-      throw new DuplicateIdRepairError(messageOf(error), false, [
-        ...undo.map((step) => step.target),
-        ...recoveryPaths,
-      ]);
+      const paths = [...undo.map((step) => step.target), ...recoveryPaths];
+      throw new DuplicateIdRepairError(messageOf(error), false, paths, true, true);
     }
     const left = [...(await rollBack(undo)), ...uncertain];
     if (left.length === 0) {

@@ -1,6 +1,11 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
-import { canRepairDuplicateIds, repairDuplicateIds, type SettledId } from "./duplicateIdRepair";
+import {
+  canRepairDuplicateIds,
+  hasStoppedRepair,
+  repairDuplicateIds,
+  type SettledId,
+} from "./duplicateIdRepair";
 import { kindOfSettingsFile } from "../core/externalChanges";
 import type { RecordLoadError } from "../core/recordLoadError";
 import { listenForFocusWithoutPointer, showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -576,6 +581,8 @@ export class SettingsPanel {
   /** 「反映待ちの更新が N 件あります」。0件なら空で、画面は入口を隠す */
   private pendingUpdatesText = "";
   private loadErrors: RecordLoadError[] = [];
+  /** 番号の重なりの直しが、途中で止まったままか（設計書5.5.5.1）。資料を読むたびに1回だけ見る */
+  private repairStopped = false;
   /**
    * 人物のうち読み込めなかったファイル。重複の候補（設計書6.5.4）を出すかを決める。
    * ほかの種類の壊れたファイルでは止めない（詳細メニューの「重複をまとめる」と同じ）
@@ -933,6 +940,7 @@ export class SettingsPanel {
       ...loadedOrganizations.errors,
       ...loadedWorld.errors,
     ];
+    this.repairStopped = await hasStoppedRepair(this.work);
 
     // 能力体系が壊れていても、人物と場所は読めるので画面は出す
     try {
@@ -3856,6 +3864,7 @@ export class SettingsPanel {
         mergeBlocked: this.mergeBlockedNotice(),
         // 番号の重なり（設計書5.5.5.1）。読み込みの失敗と同じ時に増減する
         duplicateIds: canRepairDuplicateIds(this.loadErrors),
+        repairStopped: this.repairStopped,
       });
       return;
     }

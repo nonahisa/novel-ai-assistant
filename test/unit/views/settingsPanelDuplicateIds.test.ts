@@ -119,6 +119,21 @@ describe("番号の重なりの入口", () => {
   });
 });
 
+describe("途中で止まった直しの入口", () => {
+  test("番号が重なっていなくても出る。文は止まっていることを言う。済めば消える", () => {
+    const { byId, deliver } = runPanel();
+    const text = (): string | undefined => byId.get("duplicate-ids-text")?.textContent;
+    deliver({ type: "init", groups: EMPTY_GROUPS, duplicateIds: false, repairStopped: true });
+    expect(byId.get("duplicate-ids")?.hidden).toBe(false);
+    expect(text()).toBe("番号の重なりの修正が、途中で止まっています");
+    deliver({ type: "init", groups: EMPTY_GROUPS, duplicateIds: true, repairStopped: false });
+    expect(byId.get("duplicate-ids")?.hidden).toBe(false);
+    expect(text()).toBe("同じ番号の資料が2つ以上あります");
+    deliver({ type: "init", groups: EMPTY_GROUPS, duplicateIds: false, repairStopped: false });
+    expect(byId.get("duplicate-ids")?.hidden).toBe(true);
+  });
+});
+
 describe("直したあとの［保存］の行き先", () => {
   test.each([
     ["番号を替えたほう", "乙", "char_014"],

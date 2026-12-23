@@ -556,9 +556,12 @@ button.danger:hover {
       <button id="pending-updates-open" type="button"
         title="提案パネルで1件ずつ確かめて反映します">確かめて反映</button>
     </div>
-    <!-- 同じ番号の資料が2つあるときだけ出す（設計書5.5.5.1）。どのタブの資料でも出すのでタブの上 -->
+    <!--
+      同じ番号の資料が2つあるときと、その直しが途中で止まったままのときに出す
+      （設計書5.5.5.1）。どのタブの資料でも出すのでタブの上
+    -->
     <div id="duplicate-ids" hidden>
-      <span>同じ番号の資料が2つ以上あります</span>
+      <span id="duplicate-ids-text"></span>
       <button id="duplicate-ids-open" type="button">番号の重なりの修正</button>
     </div>
     <div id="tabs"></div>
@@ -687,6 +690,7 @@ button.danger:hover {
     pendingUpdatesText: document.getElementById("pending-updates-text"),
     pendingUpdatesOpen: document.getElementById("pending-updates-open"),
     duplicateIds: document.getElementById("duplicate-ids"),
+    duplicateIdsText: document.getElementById("duplicate-ids-text"),
     duplicateIdsOpen: document.getElementById("duplicate-ids-open"),
   };
 
@@ -705,8 +709,12 @@ button.danger:hover {
   });
 
   /** 番号の重なりの入口を出し入れする。知らせに印が無いときは触らない */
-  function renderDuplicateIds(has) {
-    if (typeof has === "boolean") el.duplicateIds.hidden = !has;
+  function renderDuplicateIds(has, stopped) {
+    if (typeof has !== "boolean") return;
+    el.duplicateIds.hidden = !has && !stopped;
+    el.duplicateIdsText.textContent = stopped
+      ? "番号の重なりの修正が、途中で止まっています"
+      : "同じ番号の資料が2つ以上あります";
   }
 
   el.duplicateIdsOpen.addEventListener("click", function () {
@@ -2523,7 +2531,7 @@ button.danger:hover {
         renderTabs();
         renderList();
         renderPendingUpdates(message.pendingUpdates);
-        renderDuplicateIds(message.duplicateIds);
+        renderDuplicateIds(message.duplicateIds, message.repairStopped);
         setStatus(message.notice || "");
         break;
       case "detail":
@@ -2725,7 +2733,7 @@ button.danger:hover {
         renderList();
         renderDetail();
         renderPendingUpdates(message.pendingUpdates);
-        renderDuplicateIds(message.duplicateIds);
+        renderDuplicateIds(message.duplicateIds, message.repairStopped);
         setStatus(message.notice || "保存しました。");
         break;
       /*
@@ -2753,7 +2761,7 @@ button.danger:hover {
         renderTabs();
         renderList();
         renderPendingUpdates(message.pendingUpdates);
-        renderDuplicateIds(message.duplicateIds);
+        renderDuplicateIds(message.duplicateIds, message.repairStopped);
         setStatus(message.notice || "");
         break;
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる

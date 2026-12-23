@@ -24,6 +24,7 @@ import {
   clearRepairNote,
   DuplicateIdRepairError,
   readDuplicateIdSnapshot,
+  readRepairNote,
   recordsOnDisk,
   REPAIR_NOTE_PLACE,
   repairNoteText,
@@ -124,10 +125,39 @@ export function showLoadErrorNotice(
     (picked) => all.find((button) => button.label === picked)?.act?.(),
     { label: "設定資料の読み込み", workFolder: work.folderPath }
   );
+  // 番号の重なりの知らせなら、もう同じボタンが付いている
+  if (!hasDuplicateIdError(errors)) void noticeStoppedRepair(work);
 }
 
 /** 書いている最中の作品。**作者が選んでいる間は入れない**（窓を放っておくと押せなくなる） */
 const writing = new Set<string>();
+
+const thisDevice = async (): Promise<string> => (await host?.deviceId()) ?? "unknown";
+
+/**
+ * このパソコンで始めた直しが、途中で止まったままか。
+ *
+ * **番号がもう重なっていなくても止まっていることがある**（元のファイルだけが同期で消えたとき）。
+ * 重なりだけを見て入口を出すと、残りの記録が別の人物を指したまま、続きをする道が無くなる。
+ */
+export async function hasStoppedRepair(work: WorkEntry): Promise<boolean> {
+  if (isEditorMode() || writing.has(work.folderPath)) return false;
+  const note = await readRepairNote(work);
+  return note !== undefined && note.device === (await thisDevice());
+}
+
+/** 直しが途中で止まったままなら、続きのボタンを付けて知らせる。答えは待たない */
+export async function noticeStoppedRepair(work: WorkEntry): Promise<void> {
+  if (!(await hasStoppedRepair(work))) return;
+  whenNoticePicked(
+    vscode.window.showWarningMessage(
+      "番号の重なりの修正が、途中で止まっています。",
+      DUPLICATE_ID_REPAIR_LABEL
+    ),
+    (picked) => (picked === DUPLICATE_ID_REPAIR_LABEL ? repairDuplicateIds(work) : undefined),
+    { label: DUPLICATE_ID_REPAIR_LABEL, workFolder: work.folderPath }
+  );
+}
 
 export async function repairDuplicateIds(work: WorkEntry): Promise<void> {
   useLogFile(work.folderPath);
@@ -149,7 +179,8 @@ export async function repairDuplicateIds(work: WorkEntry): Promise<void> {
       ...(error instanceof DuplicateIdRepairError ? { 場所: error.paths.join("、") } : {}),
     });
     if (error instanceof DuplicateIdRepairError && error.resumable) {
-      // 番号の重なりがもう無くなっていると、設定資料パネルには入口が出ない。続きの道をここに置く
+      // 設定資料パネルの入口は、次に読み直すまで出ない。ここでは読み直さない——番号が替わった
+      // 資料を開いたままだと、次の［保存］が、番号を保った別の人物へ入ることがあるため
       whenNoticePicked(
         vscode.window.showErrorMessage(describeRepairFailure(error), DUPLICATE_ID_REPAIR_LABEL),
         (picked) => (picked === DUPLICATE_ID_REPAIR_LABEL ? repairDuplicateIds(work) : undefined),
@@ -164,7 +195,7 @@ export async function repairDuplicateIds(work: WorkEntry): Promise<void> {
 async function repair(work: WorkEntry): Promise<void> {
   const snapshot = await readDuplicateIdSnapshot(work);
   const found = findDuplicateIds(snapshot.files);
-  const device = (await host?.deviceId()) ?? "unknown";
+  const device = await thisDevice();
   const resumed = resume(work, snapshot, found, device);
   if (!resumed) return;
   const { groups } = resumed;
@@ -684,6 +715,10 @@ function describeDone(plan: DuplicateIdPlan): string {
 }
 
 export function describeRepairFailure(error: unknown): string {
+  if (error instanceof DuplicateIdRepairError && error.keptProgress) {
+    // 戻せなかったのではない。確かめてもらうファイルも無いので、続きの押し方だけを言う
+    return `番号の重なりの修正が、途中で止まりました。もう一度［${DUPLICATE_ID_REPAIR_LABEL}］を押すと、続きができます。`;
+  }
   if (error instanceof DuplicateIdRepairError && !error.unchanged) {
     return (
       "番号の重なりの修正が途中で止まり、一部を元に戻せませんでした。元の中身は消えていません。" +

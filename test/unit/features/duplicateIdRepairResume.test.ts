@@ -1,6 +1,13 @@
 import * as nodePath from "node:path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { repairDuplicateIds, setDuplicateIdRepairHost } from "../../../src/features/duplicateIdRepair";
+import {
+  hasStoppedRepair,
+  repairDuplicateIds,
+  setDuplicateIdRepairHost,
+  showLoadErrorNotice,
+} from "../../../src/features/duplicateIdRepair";
+import { openForeshadows } from "../../../src/features/foreshadows";
+import { SettingsPanel } from "../../../src/features/settingsPanel";
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
@@ -410,9 +417,11 @@ describe("直している間に、元のファイルだけが同期で消える"
     expect(users()).toEqual(["char_014", "char_013"]);
     expect(records("characters")).toEqual(REPAIRED_PEOPLE);
     expect(disk.has(NOTE)).toBe(true);
-    expect(notices[0]).toContain("途中で止まり");
+    // わざと戻さなかったので「戻せませんでした」とは言わない。ファイル名も並べない
+    expect(notices).toEqual([
+      "番号の重なりの修正が、途中で止まりました。もう一度［番号の重なりの修正］を押すと、続きができます。",
+    ]);
 
-    // 重なりはもう無いので、直す入口は設定資料パネルに出ない。知らせのボタンが道になる
     healthyFs();
     titles = [];
     await repairDuplicateIds(work);
@@ -457,6 +466,121 @@ describe("直している間に、元のファイルだけが同期で消える"
     await repairDuplicateIds(work);
     expect(titles).toEqual([]);
     expect(disk.has(NOTE)).toBe(false);
+  });
+});
+
+describe("止まった知らせを閉じて、VS Code を起こし直したあと", () => {
+  const LABEL = "番号の重なりの修正";
+  const STOPPED = "番号の重なりの修正が、途中で止まっています。";
+  const useDevice = (id: string): void =>
+    setDuplicateIdRepairHost({
+      pendingRenameCharacterId: () => undefined,
+      deviceId: async () => id,
+      afterRepair: async () => undefined,
+    });
+  const waterUsers = (): string[] => read(ability("abil_002_水")).userIds;
+
+  /** 重なりはもう無く、乙のことと答えるはずの記録が1件、甲を指したまま止まった形 */
+  beforeEach(async () => {
+    useDevice("desktop-aaaa");
+    disk.delete(ability("abil_001_氷"));
+    put(ability("abil_002_水"), { ...emptyAbility("abil_002", "水"), userIds: ["char_013"] });
+    answer = (title) => (title.includes("どちらのことですか") ? "乙" : standard(title));
+    await dieRightAfter(person("char_014_乙"));
+    disk.delete(person("char_013_乙"));
+    expect(disk.has(NOTE)).toBe(true);
+    expect(waterUsers()).toEqual(["char_013"]);
+  });
+
+  test("伏線の一覧を開くと知らせが出て、ボタンから続きができる。済んだら出ない", async () => {
+    press = LABEL;
+    await openForeshadows(work).catch(() => undefined);
+    await vi.waitFor(() => expect(waterUsers()).toEqual(["char_014"]));
+    expect(notices[0]).toBe(STOPPED);
+    await vi.waitFor(() => expect(disk.has(NOTE)).toBe(false));
+
+    press = undefined;
+    notices = [];
+    await openForeshadows(work).catch(() => undefined);
+    expect(notices).not.toContain(STOPPED);
+    expect(await hasStoppedRepair(work)).toBe(false);
+  });
+
+  test("読めない資料の知らせのときも出す。番号の重なりの知らせには、もうボタンがあるので重ねない", async () => {
+    showLoadErrorNotice(work, "warning", "壊れています", [{}]);
+    await vi.waitFor(() => expect(notices).toEqual(["壊れています", STOPPED]));
+
+    notices = [];
+    showLoadErrorNotice(work, "warning", "重なっています", [
+      { duplicate: { directory: "characters", id: "char_013", files: [] } },
+    ]);
+    await hasStoppedRepair(work);
+    await Promise.resolve();
+    expect(notices).toEqual(["重なっています"]);
+  });
+
+  test("ほかのパソコンの控え・読めない控え・編集者モードでは出さない", async () => {
+    expect(await hasStoppedRepair(work)).toBe(true);
+    useDevice("laptop-bbbb");
+    expect(await hasStoppedRepair(work)).toBe(false);
+    useDevice("desktop-aaaa");
+
+    const original = workspace.getConfiguration;
+    workspace.getConfiguration = (() => ({
+      get: (key: string, fallback?: unknown) => (key === "mode" ? "editor" : fallback),
+    })) as never;
+    try {
+      expect(await hasStoppedRepair(work)).toBe(false);
+    } finally {
+      workspace.getConfiguration = original;
+    }
+
+    disk.set(NOTE, new TextEncoder().encode("{"));
+    expect(await hasStoppedRepair(work)).toBe(false);
+  });
+
+  test("設定資料パネルは、読み込むたびに控えを1回だけ読み、画面へ伝える", async () => {
+    const posted: Array<Record<string, unknown>> = [];
+    const empty = { loadAll: async () => ({ records: [], characters: [], errors: [] }) };
+    const panel = Object.create(SettingsPanel.prototype) as SettingsPanel;
+    Object.assign(panel as unknown as Record<string, unknown>, {
+      work,
+      characterStore: empty,
+      abilityStore: empty,
+      locationStore: empty,
+      organizationStore: empty,
+      worldStore: empty,
+      systemStore: { load: async () => undefined },
+      customFieldStore: { loadOrEmpty: async () => ({ fields: [] }) },
+      loadWorkInfo: async () => ({ blurb: "", catchphrase: "", episodes: [] }),
+      countPendingUpdates: async () => "",
+      decideFirstPersonWork: async () => undefined,
+      groups: () => ({}),
+      workInfoView: () => ({}),
+      notice: () => "",
+      mergeCandidateViews: () => [],
+      mergeBlockedNotice: () => "",
+      panel: { webview: { postMessage: async (message: Record<string, unknown>) => posted.push(message) } },
+    });
+    let reads = 0;
+    const target = workspace.fs as unknown as Record<string, (...args: unknown[]) => Promise<unknown>>;
+    const real = target.readFile.bind(target);
+    target.readFile = async (...args) => {
+      if ((args[0] as { fsPath: string }).fsPath === NOTE) reads++;
+      return real(...args);
+    };
+    await panel.refreshFromDisk();
+    expect(posted.find((message) => message.type === "init")).toMatchObject({
+      duplicateIds: false,
+      repairStopped: true,
+    });
+    expect(reads).toBe(1);
+
+    await repairDuplicateIds(work);
+    expect(waterUsers()).toEqual(["char_014"]);
+    posted.length = 0;
+    await panel.refreshFromDisk();
+    expect(posted.find((message) => message.type === "init")).toMatchObject({ repairStopped: false });
   });
 });
 
