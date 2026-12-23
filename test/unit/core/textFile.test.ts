@@ -7,6 +7,7 @@ import {
   getOpenDocumentText,
   hashText,
   readTextFile,
+  settleConflictedText,
   writeTextFilePreservingFormat,
 } from "../../../src/core/textFile";
 import { FileSystemError, Uri, workspace } from "../support/vscodeStub";
@@ -709,6 +710,80 @@ describe("本文形式を保持した保存", () => {
     expect(files.get(fileKey(recoveryPath!))).toEqual(originalBytes);
     // 正規の場所には新しい本文が入っている
     expect(new TextDecoder().decode(files.get(fileKey(path))!)).toBe("灯\n翠\n");
+  });
+
+  /**
+   * 競合の印の入った本文を、残すと決めた文へ置き換える（残す文を選ぶ画面。設計書5.5.4）。
+   * 守りは本文の書き戻しと同じ。違うのは「今の中身に印があっても止めない」ことだけ。
+   */
+  describe("残すと決めた文へ置き換える", () => {
+    const marked = "一行目\r\n<<<<<<< HEAD\r\n手元。\r\n=======\r\nもう1台。\r\n>>>>>>> origin/main\r\n三行目";
+    const chosen = shiftJis("一行目\r\n手元。\r\n三行目");
+
+    test("渡したバイトのまま置き、2台の文が両方入った前の中身は控えに残す", async () => {
+      const before = shiftJis(marked);
+      files.set(fileKey(path), before);
+
+      const result = await settleConflictedText(path, chosen, currentHashOf(before));
+
+      expectSaved(result);
+      expect(files.get(fileKey(path))).toEqual(chosen);
+      const recoveryPath = result.ok ? result.recoveryPath : undefined;
+      expect(files.get(fileKey(recoveryPath!))).toEqual(before);
+    });
+
+    test.each(["<<<<<<< HEAD", ">>>>>>> origin/main"])("残す文に印の行（%s）が残っていたら書かない", async (line) => {
+      const before = utf8(marked);
+      files.set(fileKey(path), before);
+
+      const result = await settleConflictedText(path, utf8(`一行目\n${line}\n三行目`), currentHashOf(before));
+
+      expect(result).toEqual({ ok: false, reason: "conflict_markers" });
+      expect(files.get(fileKey(path))).toEqual(before);
+    });
+
+    test("「=======」だけの行は作者の飾りのことがあるので、残っていても書く", async () => {
+      const before = utf8(marked);
+      files.set(fileKey(path), before);
+      const text = utf8("第二章\n=======\n本文。\n");
+
+      expectSaved(await settleConflictedText(path, text, currentHashOf(before)));
+      expect(files.get(fileKey(path))).toEqual(text);
+    });
+
+    test("並べたあとに外で書き換わっていたら書かない。無くなっていても書かない", async () => {
+      const shown = currentHashOf(utf8(marked));
+      const now = utf8(`${marked}\r\n選んでいる間に書いた。`);
+      files.set(fileKey(path), now);
+      expect(await settleConflictedText(path, chosen, shown)).toEqual({ ok: false, reason: "modified_externally" });
+      expect(files.get(fileKey(path))).toEqual(now);
+
+      files.delete(fileKey(path));
+      expect(await settleConflictedText(path, chosen, shown)).toEqual({ ok: false, reason: "modified_externally" });
+      expect(files.has(fileKey(path))).toBe(false);
+    });
+
+    test("エディターに保存していない書き換えがあれば書かない", async () => {
+      const before = utf8(marked);
+      files.set(fileKey(path), before);
+      workspace.textDocuments = [{ uri: Uri.file(path), isDirty: true, getText: () => "書きかけ" }];
+
+      expect(await settleConflictedText(path, chosen, currentHashOf(before))).toEqual({ ok: false, reason: "unsaved_changes" });
+      expect(files.get(fileKey(path))).toEqual(before);
+    });
+
+    test("控えを写せなければ、原稿に触らない", async () => {
+      const before = utf8(marked);
+      files.set(fileKey(path), before);
+      writeFileBase.mockRejectedValue(new Error("ディスクがいっぱい"));
+
+      expect(await settleConflictedText(path, chosen, currentHashOf(before))).toMatchObject({ ok: false, reason: "path_conflict" });
+      expect(files.get(fileKey(path))).toEqual(before);
+    });
+
+    function currentHashOf(bytes: Uint8Array): string {
+      return decodeBytes(bytes).hash;
+    }
   });
 
   function expectSaved(
