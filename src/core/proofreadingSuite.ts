@@ -88,6 +88,16 @@ export const PROOFREADING_EPISODE_SELECTION_KEY =
   "novelai.proofreadingSuite.episodeSelection";
 
 /**
+ * 校正ごとに、実行の確認の窓で［実行］を押したときの AI（`aiSignature`）の控え。
+ * 「前回と同じ組で実行」で窓を省くとき、AI が替わっていないかをこれと比べる
+ */
+export const PROOFREADING_CONFIRMED_AI_KEY =
+  "novelai.proofreadingSuite.confirmedAi";
+
+/** 選ぶ画面の先頭の行「前回と同じ組で実行」の印 */
+export const SAME_AS_LAST_ID = "same";
+
+/**
  * 検知の機能の全件と、その順番（まとめ実行に入らないものも含む）。
  *
  * **軽いものから重いものへ並べる**（設計書6.80）。表記ゆれは機械判定で
@@ -234,6 +244,116 @@ export function sortToRunOrder(
 ): readonly ProofreadingCheck[] {
   const chosen = new Set(ids);
   return pool.filter((check) => chosen.has(check.id));
+}
+
+/**
+ * 作者が前に選んだ組。控えが無い・読めるものが1つも無いときは undefined
+ * （`parseStoredSelection` は既定へ倒すので、「前回」の有無はこちらで見る）
+ */
+export function previousSelection(
+  stored: unknown,
+  pool: readonly ProofreadingCheck[] = PROOFREADING_CHECKS
+): readonly ProofreadingCheckId[] | undefined {
+  if (!Array.isArray(stored)) return undefined;
+  const known = sortToRunOrder(
+    stored.filter((value): value is string => typeof value === "string"),
+    pool
+  ).map((check) => check.id);
+  return known.length > 0 ? known : undefined;
+}
+
+/**
+ * 「前回と同じ組で実行」の行にチェックがあるまま決めたとき、前回の組を走らせるか。
+ * 機能の側のチェックを触っていない（前回と同じ）か、全部外して行だけを残した場合
+ */
+export function keepsPreviousSelection(
+  pickedChecks: readonly string[],
+  previous: readonly ProofreadingCheckId[]
+): boolean {
+  if (pickedChecks.length === 0) return true;
+  return (
+    pickedChecks.length === previous.length &&
+    previous.every((id) => pickedChecks.includes(id))
+  );
+}
+
+/**
+ * AI の印。**料金の有無と、本文の届く先（表示名に添える宛先）まで入れる**——プロバイダと
+ * モデルが同じでも、有料になった・別の機械へ送る形になったときは、確認の窓を出し直す
+ */
+export function aiSignature(input: {
+  providerId: string;
+  model: string;
+  isPaid: boolean;
+  name: string;
+}): string {
+  return JSON.stringify([input.providerId, input.model, input.isPaid, input.name]);
+}
+
+/** 控えを読む。形の合わないものは捨てる（捨てた機能は窓を出し直す） */
+export function parseConfirmedAi(stored: unknown): Record<string, string> {
+  if (typeof stored !== "object" || stored === null || Array.isArray(stored)) return {};
+  return Object.fromEntries(
+    Object.entries(stored).filter(
+      (entry): entry is [string, string] => typeof entry[1] === "string"
+    )
+  );
+}
+
+/** AI を使う校正のすべてが、前に窓で確かめたのと同じ AI か。分からないものが1つでもあれば偽 */
+export function usesConfirmedAi(
+  checks: readonly ProofreadingCheck[],
+  featureOf: Readonly<Record<string, string>>,
+  estimate: SuiteEstimate | undefined,
+  confirmed: Readonly<Record<string, string>>
+): boolean {
+  return checks
+    .filter((check) => check.usesAI)
+    .every((check) => {
+      const now = estimate?.aiByFeature?.[featureOf[check.id]];
+      return now !== undefined && confirmed[check.id] === now;
+    });
+}
+
+/**
+ * 窓で［実行］されたあとの控え。AI が分からなかった校正の分は消す
+ * （分からないまま走った回をまたいで、古い AI の確認が生き残らないように）
+ */
+export function confirmedAiAfterRun(
+  checks: readonly ProofreadingCheck[],
+  featureOf: Readonly<Record<string, string>>,
+  estimate: SuiteEstimate | undefined,
+  confirmed: Readonly<Record<string, string>>
+): Record<string, string> {
+  const next = { ...confirmed };
+  for (const check of checks) {
+    if (!check.usesAI) continue;
+    const now = estimate?.aiByFeature?.[featureOf[check.id]];
+    if (now === undefined) delete next[check.id];
+    else next[check.id] = now;
+  }
+  return next;
+}
+
+/**
+ * 「前回と同じ組で実行」の行の下に出す、送る量・AI・料金（実行の窓を省くぶん、ここで見せる）。
+ * 1行で切れるので、**お金のことを頭に置く**
+ */
+export function describeSameAsLast(
+  checks: readonly ProofreadingCheck[],
+  estimate: SuiteEstimate | undefined
+): string {
+  const aiCount = checks.filter((check) => check.usesAI).length;
+  if (aiCount === 0) return "AIは使いません";
+  if (!estimate) return "送る量は、実行時にモデルの大きさから決まります";
+  const total = aiCount * estimate.chunkCount;
+  return [
+    estimate.isPaid
+      ? `有料。${paidPriceLine()}`
+      : `無料（${describeSuiteRunTime(total, estimate)}）`,
+    `使うAI：${estimate.providerNames.join("・")}`,
+    `本文 ${withCommas(estimate.totalChars)}字・およそ${total}チャンク`,
+  ].join("／");
 }
 
 /** 控えへ書く形（走らせる順のid配列） */
@@ -532,6 +652,11 @@ export interface SuiteEstimate {
   readonly providerNames: readonly string[];
   /** 1つでも有料なら真 */
   readonly isPaid: boolean;
+  /**
+   * 機能の割り当てごとの AI の印（`aiSignature`）。「前回と同じ組」で窓を省いてよいかを
+   * 比べる。割り当ての決まらない機能は載らない
+   */
+  readonly aiByFeature?: Readonly<Record<string, string>>;
   /**
    * 1チャンクぶんの所要時間の見積もり（設計書6.8.19）。**機能ごとの割当の
    * 速さを平均したもの**（`features/proofreadingSuite.ts` の

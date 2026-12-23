@@ -1,0 +1,234 @@
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { commands, window } from "../support/vscodeStub";
+import type { WorkEntry } from "../../../src/models/types";
+import {
+  runProofreadingSuite,
+  type ProofreadingSuiteDeps,
+  type SelectionMemento,
+} from "../../../src/features/proofreadingSuite";
+import {
+  PROOFREADING_CONFIRMED_AI_KEY,
+  PROOFREADING_SUITE_SELECTION_KEY,
+  aiSignature,
+} from "../../../src/core/proofreadingSuite";
+
+/**
+ * 「前回と同じ組で実行」（設計書6.80）。選ぶ窓の先頭の行にチェックがあるまま決めると、
+ * 実行の窓を出さずに走る。**いちばん見張るのは、有料の断りが抜けないこと**——
+ * AI が替わった・無料から有料になった・はじめて・未保存がある・AI が使えない、は窓を出す。
+ */
+
+const work: WorkEntry = {
+  id: "w1",
+  title: "試しの作品",
+  folderPath: "C:/works/試しの作品",
+  registeredAt: "2026-09-05T00:00:00.000Z",
+};
+
+const SELECTION = ["typos", "proofread"];
+
+const sig = (model: string, isPaid: boolean, name = "AI") =>
+  aiSignature({ providerId: isPaid ? "gemini" : "ollama", model, isPaid, name });
+
+interface Item {
+  id: string;
+  label: string;
+  description?: string;
+  detail?: string;
+  picked?: boolean;
+}
+
+let stored: Map<string, unknown>;
+let calls: string[];
+let modals: string[];
+let offered: Item[];
+let modalAnswer: string | undefined;
+/** 選ぶ画面で決めるもの。`undefined` なら、はじめからチェックのあるものをそのまま決める */
+let choose: ((items: Item[]) => Item[]) | undefined;
+
+const stub = window as unknown as Record<string, unknown>;
+const originalWithProgress = stub.withProgress;
+const originalShowQuickPick = stub.showQuickPick;
+
+const memento: SelectionMemento = {
+  get: <T,>(key: string, fallback: T): T => (stored.has(key) ? (stored.get(key) as T) : fallback),
+  update: async (key: string, value: unknown) => {
+    stored.set(key, value);
+  },
+};
+
+interface Now {
+  typo: string | undefined;
+  proofread: string | undefined;
+  isPaid: boolean;
+}
+
+async function run(now: Now, extra: Partial<ProofreadingSuiteDeps> = {}): Promise<void> {
+  await runProofreadingSuite(work, {
+    memento,
+    remainingIn: () => 0,
+    estimate: async () => ({
+      totalChars: 41000,
+      chunkCount: 12,
+      providerNames: [now.isPaid ? "Gemini" : "Ollama"],
+      isPaid: now.isPaid,
+      aiByFeature: {
+        ...(now.typo ? { typo: now.typo } : {}),
+        ...(now.proofread ? { proofread: now.proofread } : {}),
+      },
+    }),
+    ...extra,
+  });
+}
+
+const free: Now = { typo: sig("e4b", false), proofread: sig("e4b", false), isPaid: false };
+const paid: Now = { typo: sig("flash", true), proofread: sig("flash", true), isPaid: true };
+
+const confirmedOf = (now: Now) => ({ typos: now.typo, proofread: now.proofread });
+
+beforeEach(() => {
+  stored = new Map<string, unknown>([[PROOFREADING_SUITE_SELECTION_KEY, SELECTION]]);
+  calls = [];
+  modals = [];
+  offered = [];
+  modalAnswer = "実行";
+  choose = undefined;
+  stub.withProgress = async (
+    _options: unknown,
+    task: (progress: unknown, token: unknown) => Promise<unknown>
+  ) => task({ report: () => undefined }, undefined);
+  stub.showQuickPick = async (items: Item[]) => {
+    offered = items;
+    return choose ? choose(items) : items.filter((item) => item.picked);
+  };
+  Object.assign(commands, {
+    executeCommand: async (command: string) => {
+      calls.push(command);
+      return undefined;
+    },
+  });
+  window.showInformationMessage = (async (message: string, options?: unknown) => {
+    if (options && typeof options === "object" && "modal" in options) {
+      modals.push(`${message}\n${(options as { detail?: string }).detail ?? ""}`);
+      return modalAnswer;
+    }
+    return undefined;
+  }) as typeof window.showInformationMessage;
+});
+
+afterEach(() => {
+  stub.withProgress = originalWithProgress;
+  stub.showQuickPick = originalShowQuickPick;
+});
+
+const RAN = ["novelai.checkTypos", "novelai.checkProofread"];
+
+describe("選ぶ窓の先頭の行", () => {
+  test("前回の組が無いときは行が無く、今まで通り確認の窓が出る", async () => {
+    stored.clear();
+    await run(free);
+    expect(offered.some((item) => item.id === "same")).toBe(false);
+    expect(modals).toHaveLength(1);
+  });
+
+  test("先頭に「前回と同じ組で実行」が出て、量・AI・料金を同じ行に見せる（有料）", async () => {
+    await run(paid);
+    expect(offered[0]).toMatchObject({ id: "same", label: "前回と同じ組で実行", picked: true });
+    expect(offered[0].description).toBe("誤字脱字・推敲");
+    expect(offered[0].detail).toContain("有料");
+    expect(offered[0].detail).toContain("使った量だけかかります");
+    expect(offered[0].detail).toContain("Gemini");
+    expect(offered[0].detail).toContain("41,000字");
+    expect(offered[0].detail).toContain("24チャンク");
+    expect(offered.slice(1).filter((item) => item.picked).map((item) => item.id)).toEqual(SELECTION);
+  });
+
+  test("無料の AI では料金の話をせず、目安の時間を出す", async () => {
+    await run(free);
+    expect(offered[0].detail).toContain("無料");
+    expect(offered[0].detail).toContain("目安");
+  });
+});
+
+describe("実行の窓を省くか", () => {
+  const cases: Array<[string, Record<string, string | undefined> | undefined, Now, number]> = [
+    ["控えが無い（はじめて）：出す", undefined, free, 1],
+    ["無料で同じ AI：省く", confirmedOf(free), free, 0],
+    ["有料で同じ AI：省く", confirmedOf(paid), paid, 0],
+    ["前回は無料、いまは有料：出す", confirmedOf(free), paid, 1],
+    ["モデルが違う：出す", confirmedOf(paid), { ...paid, typo: sig("pro", true), proofread: sig("pro", true) }, 1],
+    ["片方の校正だけ AI が違う：出す", confirmedOf(paid), { ...paid, proofread: sig("pro", true) }, 1],
+    ["宛先が変わった（表示名が違う）：出す", confirmedOf(free), { ...free, typo: sig("e4b", false, "AI（宛先: mypc）") }, 1],
+    ["いまの AI が分からない：出す", confirmedOf(free), { ...free, typo: undefined }, 1],
+  ];
+  test.each(cases)("%s", async (_name, confirmed, now, expected) => {
+    if (confirmed) stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmed);
+    await run(now);
+    expect(modals).toHaveLength(expected);
+    expect(calls).toEqual(RAN);
+  });
+
+  test("一度［実行］した AI は覚え、次の回は省く。取りやめた回は覚えない", async () => {
+    modalAnswer = undefined;
+    await run(paid);
+    expect(calls).toEqual([]);
+    modalAnswer = "実行";
+    await run(paid);
+    expect(modals).toHaveLength(2);
+    await run(paid);
+    expect(modals).toHaveLength(2);
+    expect(calls).toEqual([...RAN, ...RAN]);
+  });
+
+  test("組を変えたら、今まで通り確認の窓が出る", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    choose = (items) => items.filter((item) => item.id === "same" || item.id === "typos");
+    await run(free);
+    expect(modals).toHaveLength(1);
+    expect(calls).toEqual(["novelai.checkTypos"]);
+  });
+
+  test("行のチェックを外して同じ組を決めたら、確認の窓が出る", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    choose = (items) => items.filter((item) => SELECTION.includes(item.id));
+    await run(free);
+    expect(modals).toHaveLength(1);
+  });
+
+  test("機能を全部外して行だけを残すと、前回の組が走る", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    choose = (items) => items.filter((item) => item.id === "same");
+    await run(free);
+    expect(modals).toHaveLength(0);
+    expect(calls).toEqual(RAN);
+  });
+
+  test("未保存があるときは、同じ組でも今まで通り窓で保存を断る。保存できなければ走らせない", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    let saved = 0;
+    await run(free, {
+      presave: {
+        count: 1,
+        save: async () => {
+          saved++;
+          return false;
+        },
+      },
+    });
+    expect(modals).toHaveLength(1);
+    expect(modals[0]).toContain("未保存");
+    expect(saved).toBe(1);
+    expect(calls).toEqual([]);
+  });
+
+  test("AI が使えないときは、同じ組でも窓が出る", async () => {
+    stored.set(PROOFREADING_CONFIRMED_AI_KEY, confirmedOf(free));
+    modalAnswer = undefined;
+    await run(free, {
+      ai: {
+        check: async () => [{ id: "typos", reason: "unreachable", aiName: "Ollama" }],
+      } as unknown as ProofreadingSuiteDeps["ai"],
+    });
+    expect(calls).toEqual([]);
+  });
+});
