@@ -169,6 +169,7 @@ import {
   buildExcerpt,
   classifyChatContext,
   describeChatContext,
+  describeChatTarget,
   type ChatContextKind,
 } from "../core/chatContext";
 import {
@@ -2045,7 +2046,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     });
     this.postAll({
       type: "context",
-      label: context ? context.label : "作品のファイルを開いてください",
+      label: context
+        ? describeChatTarget(context.kind, context.work.title, context.label)
+        : "作品のファイルを開いてください",
       provider: resolved
         ? `${resolved.provider.displayName}（${resolved.model}）`
         : "AI未設定",

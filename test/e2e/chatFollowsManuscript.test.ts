@@ -14,16 +14,16 @@ import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { MANUSCRIPT_EDITOR_VIEW_TYPE } from "../../src/core/manuscriptViewTypes";
 import { openEpisode } from "./support/manuscriptFrame";
-import { withVsCode } from "./support/vscodeApp";
+import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, focusTextEditor, quickOpen } from "./support/workbenchDom";
 
 const OTHER_TITLE = "作品B";
 const EPISODE = "001_はじまり.txt";
 const OTHER_EPISODE = "005_別の作品.txt";
-/** 話を開いている間、対象の欄は作品の名前でなく話数で出る。話数を変えて、どちらの作品かを見分ける */
-const TARGET = "第1話";
-const OTHER_TARGET = "第5話";
+/** 対象の欄には「作品の名前・話数」が出る（`core/chatContext.ts` の `describeChatTarget`） */
+const TARGET = `${E2E_WORK_TITLE}・第1話`;
+const OTHER_TARGET = `${OTHER_TITLE}・第5話`;
 const REGISTER_OTHER_PRESS = "Control+Alt+Shift+KeyB";
 const OPEN_CHAT_PRESS = "Control+Alt+Shift+KeyC";
 
