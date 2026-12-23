@@ -6,7 +6,7 @@ import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
-import { window } from "../support/vscodeStub";
+import { window, workspace } from "../support/vscodeStub";
 import {
   CHARACTER,
   CONFIG,
@@ -386,6 +386,233 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       : [];
     expect(texts).toContain(byHand);
     expect(screen.text()).toContain(`${edited.slice(3)}）は、控え`);
+  });
+
+  describe("選ぶ窓が出ている間に、手で合わせて保存した話", () => {
+    const byHand = episode("2台の文を手で合わせた二行目");
+    /** 控え（どのフォルダーの `.novelai-recovery` でも）にある文 */
+    const recovered = (): string[] =>
+      fs
+        .readdirSync(two.here.work, { recursive: true, withFileTypes: true })
+        .filter((one) => one.isFile() && one.parentPath.includes(".novelai-recovery"))
+        .map((one) => fs.readFileSync(nodePath.join(one.parentPath, one.name), "utf8"));
+    /** 選ぶ窓が `at` 回目に出たとき、答えを返す前に `act` をする */
+    const duringPick = (at: number, act: () => void): void => {
+      const picker = window.showQuickPick;
+      let count = 0;
+      window.showQuickPick = async (items: unknown, options?: unknown) => {
+        const picked = await picker(items, options);
+        if (++count === at) act();
+        if (count > 10) throw new Error("選ぶ窓が終わりません");
+        return picked;
+      };
+    };
+    const lastChoices = (): string[] => screen.quickPicks.at(-1)?.items.map((one) => one.label) ?? [];
+
+    test("未保存と言われて保存し直したら、「いまの原稿のまま確定」を先頭に出し、選ぶとその文が残って送られる", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE) });
+      two.here.write(EPISODE, episode(HERE));
+      const open = { isDirty: true, isUntitled: false, uri: { scheme: "file", fsPath: nodePath.join(two.here.work, EPISODE) }, getText: () => byHand };
+      duringPick(1, () => {
+        workspace.textDocuments.push(open as never);
+        // ［もう一度選ぶ］を押す前に、作者が保存する
+        const warn = window.showWarningMessage;
+        window.showWarningMessage = (async (message: string, ...rest: unknown[]) => {
+          if (message.includes("まだ保存していない書き換えがあります")) {
+            two.here.write(EPISODE, byHand);
+            workspace.textDocuments.length = 0;
+          }
+          return (warn as (...args: unknown[]) => Promise<unknown>)(message, ...rest);
+        }) as never;
+      });
+      screen.answers.push("もう一度選ぶ");
+      screen.picks.push("左の文を残す", "いまの原稿のまま確定");
+      await sync();
+      expect(lastChoices()[0]).toContain("いまの原稿のまま確定");
+      expect(two.here.read(EPISODE)).toBe(byHand);
+      expect(two.remoteText(EPISODE)).toBe(byHand);
+      expectClean();
+    });
+
+    test("1件目を選んでいる間に2件目を合わせても同じ。片側の文を選んだときは、合わせた文を控えに残す", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の別の話。\n" });
+      two.here.write(EPISODE, episode(HERE));
+      two.here.write(OTHER_EPISODE, "手元の別の話。\n");
+      duringPick(1, () => two.here.write(OTHER_EPISODE, "手で合わせた別の話。\n"));
+      screen.picks.push("左の文を残す", "左の文を残す");
+      await sync();
+      expect(lastChoices()[0]).toContain("いまの原稿のまま確定");
+      expect(two.remoteText(OTHER_EPISODE)).toBe("手元の別の話。\n");
+      expect(recovered()).toContain("手で合わせた別の話。\n");
+      expectClean();
+    });
+
+    const THIRD = "本文/第3話.txt";
+    const UNRELATED = "本文/第4話.txt";
+    /** 3件の食い違い（1話・2話・3話）と、関係ない話（4話） */
+    const threeConflicts = (): void => {
+      two.sendFromThere({ [THIRD]: "三話。\n", [UNRELATED]: "四話。\n" });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の二話。\n", [THIRD]: "もう1台の三話。\n" });
+      two.here.write(EPISODE, episode(HERE));
+      two.here.write(OTHER_EPISODE, "手元の二話。\n");
+      two.here.write(THIRD, "手元の三話。\n");
+    };
+    const SECOND_BY_HAND = "手で合わせた二話。\n";
+
+    test("「いまの原稿のまま確定」にした文は、そのあとでやめても控えに残り、控えの場所を言う", async () => {
+      threeConflicts();
+      duringPick(1, () => two.here.write(OTHER_EPISODE, SECOND_BY_HAND));
+      screen.picks.push("左の文を残す", "いまの原稿のまま確定", undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expect(two.here.read(OTHER_EPISODE)).toBe("手元の二話。\n");
+      expect(recovered()).toContain(SECOND_BY_HAND);
+      expect(screen.text()).toContain("第2話.txt）は、控え");
+    });
+
+    test("そのあと、関係ない話を保存して検査に落ちても、確定した文は控えに残り、控えの場所を言う", async () => {
+      threeConflicts();
+      duringPick(1, () => two.here.write(OTHER_EPISODE, SECOND_BY_HAND));
+      duringPick(3, () => two.here.write(UNRELATED, "窓の間に書いた四話。\n"));
+      screen.picks.push("左の文を残す", "いまの原稿のまま確定", "左の文を残す");
+      await sync();
+      expect(screen.text()).toContain("検査に通らなかった");
+      expect(two.here.read(UNRELATED)).toBe("窓の間に書いた四話。\n");
+      expect(recovered()).toContain(SECOND_BY_HAND);
+      expect(screen.text()).toContain("第2話.txt）は、控え");
+    });
+
+    test("印の行がまだ残っているのに「いまの原稿のまま確定」を選んだら、確定せずに、消して選び直すよう言う", async () => {
+      threeConflicts();
+      const half = `${SECOND_BY_HAND}>>>>>>> origin/main\n`;
+      duringPick(1, () => two.here.write(OTHER_EPISODE, half));
+      duringPick(2, () => {
+        const warn = window.showWarningMessage;
+        window.showWarningMessage = (async (message: string, ...rest: unknown[]) => {
+          if (message.includes("印の行")) two.here.write(OTHER_EPISODE, SECOND_BY_HAND);
+          return (warn as (...args: unknown[]) => Promise<unknown>)(message, ...rest);
+        }) as never;
+      });
+      screen.answers.push("もう一度選ぶ");
+      screen.picks.push("左の文を残す", "いまの原稿のまま確定", "いまの原稿のまま確定", "左の文を残す");
+      await sync();
+      expect(screen.text()).toContain("第2話.txt に、印の行");
+      expect(two.remoteText(OTHER_EPISODE)).toBe(SECOND_BY_HAND);
+      expectClean();
+    });
+
+    /** 1件目の窓の間に2件目へ手を入れ、2件目で片側を選ぶ。**手を入れた文は、どの形でも控えに残る** */
+    describe("手を入れた話で片側の文を選んでも、手を入れた文は控えに残る", () => {
+      const old = (sixth: string): string =>
+        `一行目\n<<<<<<< Updated upstream\n前に取り込んだ文\n=======\n書きかけだった文\n>>>>>>> Stashed changes\n三行目\n四行目\n五行目\n${sixth}\n`;
+      const added = "窓の間に書き足した。\n";
+      const shapes: Array<[string, { base?: string; theirs: string | undefined; mine: string; hand?: string; pick?: string }]> = [
+        ["前の印の残った話に、印を残したまま書き足した", { base: old("六行目"), theirs: old("もう1台の六行目"), mine: old("手元の六行目") }],
+        ["もう1台が消した話に書き足した（左を選ぶ）", { theirs: undefined, mine: "手元の二話。\n" }],
+        ["もう1台が消した話に書き足した（右＝消すほうを選ぶ）", { theirs: undefined, mine: "手元の二話。\n", pick: "右の文を残す" }],
+        ["始まりの印の行だけが残った", { theirs: "もう1台の二話。\n", mine: "手元の二話。\n", hand: "<<<<<<< HEAD\n手で合わせた二話。\n" }],
+        ["「=======」の飾りがある話に書き足した", { theirs: "もう1台\n=======\n二話。\n", mine: "手元\n=======\n二話。\n" }],
+      ];
+      test.each(shapes)("%s", async (_name, shape) => {
+        const file = OTHER_EPISODE;
+        if (shape.base !== undefined) {
+          two.sendFromThere({ [file]: shape.base });
+          two.here.git("merge", "-q", "--ff-only", "origin/main");
+        }
+        two.sendFromThere({ [EPISODE]: episode(THERE), [file]: shape.theirs });
+        two.here.write(EPISODE, episode(HERE));
+        two.here.write(file, shape.mine);
+        let hand = "";
+        duringPick(1, () => {
+          hand = shape.hand ?? two.here.read(file) + added;
+          two.here.write(file, hand);
+        });
+        screen.picks.push("左の文を残す", shape.pick ?? "左の文を残す");
+        await sync();
+        expect(hand).not.toBe("");
+        expect(recovered()).toContain(hand);
+        expect(screen.text()).toContain("控え（同じフォルダーの .novelai-recovery）に残しました");
+      });
+
+      test("設定資料に、印を残したまま書き足した", async () => {
+        const second = "設定/characters/char_002.json";
+        const note = (text: string): string =>
+          character({ summary: "紹介", authorNotes: text, updatedAt: "2026-12-02T00:00:00.000Z" });
+        two.sendFromThere({ [second]: note("") });
+        two.here.git("merge", "-q", "--ff-only", "origin/main");
+        two.sendFromThere({ [CHARACTER]: note("もう1台のメモ"), [second]: note("もう1台のメモ") });
+        two.here.write(CHARACTER, note("手元のメモ"));
+        two.here.write(second, note("手元のメモ"));
+        let hand = "";
+        duringPick(1, () => {
+          hand = two.here.read(second) + added;
+          two.here.write(second, hand);
+        });
+        screen.answers.unshift("1件ずつ選ぶ");
+        screen.picks.push("左の文を残す", "左の文を残す");
+        await sync();
+        expect(hand).toContain("手元のメモ");
+        expect(recovered()).toContain(hand);
+      });
+
+      test("2台で別々の名前に変えた話に書き足した", async () => {
+        two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: undefined, "本文/第2話_もう1台の題.txt": "別の話。\n" });
+        two.here.write(EPISODE, episode(HERE));
+        two.here.remove(OTHER_EPISODE);
+        two.here.write("本文/第2話_手元の題.txt", "別の話。\n");
+        const hand = `別の話。\n${added}`;
+        duringPick(1, () => two.here.write("本文/第2話_手元の題.txt", hand));
+        screen.picks.push("左の文を残す", "右の文を残す", "右の文を残す");
+        await sync();
+        expect(recovered()).toContain(hand);
+      });
+    });
+
+    test("控えを写せなければ、上書きにも取りやめにも進まない", async () => {
+      threeConflicts();
+      duringPick(1, () => {
+        two.here.write(OTHER_EPISODE, SECOND_BY_HAND);
+        const write = workspace.fs.writeFile;
+        workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          if (uri.fsPath.includes(".novelai-recovery")) throw new Error("ディスクがいっぱい");
+          await write(uri as never, bytes as never);
+        }) as never;
+      });
+      screen.picks.push("左の文を残す", "左の文を残す");
+      await sync();
+      expect(two.here.read(OTHER_EPISODE)).toBe(SECOND_BY_HAND);
+      expect(two.remoteText(OTHER_EPISODE)).toBe("もう1台の二話。\n");
+      expect(screen.text()).toContain("控えを写せなかった");
+    });
+
+    test("手を付けていない話には「いまの原稿のまま確定」を出さない（もう1台が消した話でも）", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: undefined });
+      two.here.write(EPISODE, episode(HERE));
+      two.here.write(OTHER_EPISODE, "手元で直した別の話。\n");
+      screen.picks.push("左の文を残す", "左の文を残す");
+      await sync();
+      expect(screen.quickPicks).toHaveLength(2);
+      expect(JSON.stringify(screen.quickPicks)).not.toContain("いまの原稿のまま確定");
+      expect(two.remoteText(OTHER_EPISODE)).toBe("手元で直した別の話。\n");
+    });
+
+    test("その間に製品が機械の記録（セッション・履歴）を書き足しても、選んだ分は戻らない", async () => {
+      const session = ".aiwriter/sessions/書斎のPC.json";
+      two.sendFromThere({ [session]: '{"at":"0"}\n' });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      two.sendFromThere({ [EPISODE]: episode(THERE) });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => {
+        two.here.write(session, '{"at":"1"}\n');
+        two.here.write(LEDGER, '{"at":"0"}\n{"at":"選んでいる間"}\n');
+      });
+      screen.picks.push("左の文を残す");
+      await sync();
+      expect(screen.text()).not.toContain("検査に通らなかった");
+      expect(two.remoteText(EPISODE)).toBe(episode(HERE));
+      expect(two.here.read(LEDGER)).toContain("選んでいる間");
+    });
   });
 
   test("もう1台が印ごと送った話があっても、別の話の直しは送れる。印の残った話は知らせる", async () => {

@@ -27,6 +27,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { classifyConflicts } from "../core/divergenceScan";
+import { isAppendOnlyPath } from "../core/mergePreview";
 import { findLeftMarkers } from "./leftMarkers";
 import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
@@ -40,6 +41,7 @@ import {
   FIX_BY_HAND_GUIDE,
   keepBothExample,
   keepConflictSide,
+  listFileNames,
   parseConflicts,
   sideFileName,
   sideNames,
@@ -211,6 +213,13 @@ interface ReviewOptions extends ResolveConflictsOptions {
    */
   sideFiles?: string[];
   /**
+   * 合わせた直後の中身の指紋（合流の途中だけ）。**これと違うファイルには、作者の手が入っている**
+   * （選ぶ窓が出ている間も、原稿はエディターで開ける）。その文はどの記録にも無い
+   */
+  asMerged?: ReadonlyMap<string, string>;
+  /** 作者が手を入れた文を控えへ写したファイル（置き場からの道）を足す先 */
+  kept?: string[];
+  /**
    * 一覧を選ばずに閉じたとき、もう一度出すか（作者の裁定、2026-10-11「閉じない＋訊き直す」）。
    * true を返したら同じ一覧をもう一度出す。省けば、閉じたら「選ばずに閉じた」で終わる
    */
@@ -376,6 +385,8 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
   if (unresolved.length === 0) return 0;
   const { settleByRule, settleRemovedByBoth } = await import("./resolveDivergence.js");
   const fromStash = await isStashConflict(place.folderPath, run);
+  // 片づける前の中身。あとで、置き換わったものの控えの場所を言う
+  const before = await contentHashes(place.folderPath, unresolved);
   const present = await settleRemovedByBoth(place.folderPath, unresolved, run);
   let count = unresolved.length - present.length;
   // 1件ずつ片づける。1つがつまずいても、残り（とくに台帳）を作者の選ぶ一覧へ回さない
@@ -385,11 +396,26 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
       const file = await buildConflictedFile(place, relative);
       if (file.parsed.hunks.length === 0) continue;
     }
+    /*
+      **訊かずに置き換える前に、いまの中身を控えへ写す**（2026-12-24）。止まった置き場では、作者がもう手を
+      入れていることがあり、規則は git が持つ版だけを見て書き戻す。写せなければ規則に回さず、一覧で訊く。
+      追記型の記録は、いまのファイルの行も混ぜて残すので写さない
+    */
+    if (classified.manuscripts.length === 0 && before.has(relative) && !isAppendOnlyPath(relative)) {
+      if (!(await keepRecoveryCopy(path.join(place.folderPath, relative)))) continue;
+    }
     const settled = await settleByRule(place.folderPath, classified, run, { fromStash });
     if (settled.failed) {
       logFailure("食い違ったままのファイルを規則で片づけられなかった", { 置き場: place.folderPath, 詳細: settled.failed });
     }
     count += settled.resolved.length;
+  }
+  const after = await contentHashes(place.folderPath, [...before.keys()]);
+  const replaced = [...before].filter(([file, hash]) => !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
+  if (replaced.length > 0) {
+    vscode.window.showInformationMessage(
+      `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
   }
   return count;
 }
@@ -424,6 +450,11 @@ interface PreparedConflict {
    * 片側に無いのは「消した」からではないので、そうは言わない
    */
   added: boolean;
+  /**
+   * いまのファイルが、作者が手で合わせて保存したものか（印は無く、git が持つどちらの版とも違う）。
+   * **この文は、まだどの記録にも入っていない。** 選ぶ窓が出ている間にも起きるので、並べるたびに見る
+   */
+  handMade: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
 }
@@ -553,7 +584,7 @@ async function reviewOnce(
       action: "theirs",
     },
   ];
-  if (options.asIs && prepared.current) {
+  if ((options.asIs || prepared.handMade) && prepared.current) {
     // 手で印を消して保存した形。**書いた文をそのまま残す**のがいちばん多い答えなので、先頭に置く
     items.unshift({
       label: file.relativePath.toLowerCase().endsWith(".json")
@@ -615,13 +646,20 @@ async function reviewOnce(
 
   const moved = await changedSinceShown(file, prepared);
   if (moved) {
-    // 合流の途中でやめると、置き場は合わせる前へ戻る。選んでいる間に書いた文は、控えへ写しておく
-    if (moved === "rewritten" && file.unmerged) await keepRecoveryCopy(file.absolutePath);
     const again = await vscode.window.showWarningMessage(
       moved === "rewritten"
-        ? `選んでいる間に、${fileName} が書き換わりました。いまの文で並べ直します。`
+        ? `選んでいる間に、${fileName} が書き換わりました。いまの中身で選び直します。`
         : `${fileName} に、まだ保存していない書き換えがあります。保存してから、選び直してください。`,
       { modal: true, detail: "原稿は、まだ何も変えていません。" },
+      PICK_AGAIN
+    );
+    return again === PICK_AGAIN ? "changed" : "cancelled";
+  }
+  if (choice.action === "asIs" && prepared.current && /^(<{7}|>{7})(\s|$)/m.test(prepared.current.content.text)) {
+    // このまま確定すると、合わせた中身の検査で選んだ分が全部戻る（合流の外では、印ごと記録される）
+    const again = await vscode.window.showWarningMessage(
+      `${fileName} に、印の行（「<<<<<<<」や「>>>>>>>」）がまだ残っています。`,
+      { modal: true, detail: "その行を消して保存してから、選び直してください。原稿は、まだ何も変えていません。" },
       PICK_AGAIN
     );
     return again === PICK_AGAIN ? "changed" : "cancelled";
@@ -664,11 +702,19 @@ async function prepareSides(
   }
   const current = bytes ? { hash: sha256Bytes(bytes), content: decodeBytes(bytes) } : undefined;
   const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
+  const handMade =
+    bytes !== undefined &&
+    file.parsed.hunks.length === 0 &&
+    known !== undefined &&
+    known.has(2) &&
+    known.has(3) &&
+    (await differsFromBothSides(work.folderPath, file.relativePath, run));
   const swap = (git: { ours: ConflictSide; theirs: ConflictSide }): PreparedConflict => ({
     // ここから先の ours・theirs は、画面の言葉（左・右）で持つ
     ours: fromStash ? git.theirs : git.ours,
     theirs: fromStash ? git.ours : git.theirs,
     added: known !== undefined && !known.has(1),
+    handMade,
     ...(current ? { current } : {}),
   });
   const stages = known
@@ -679,9 +725,16 @@ async function prepareSides(
     : undefined;
 
   const json = file.relativePath.toLowerCase().endsWith(".json");
+  /*
+    **片側の版そのものに、前に記録された印が残っていることがある**（12-23 までの版が印ごと送った話を、
+    2台で直した形）。前の印の上下は、このパソコン・もう1台と同じ向きとは限らない（取り込んだ文が上）。
+    いまの食い違いと一緒に片側へ決めると、違う側の文が残る。版を丸ごと使い、前の印には触らない——
+    印の残った話は `leftMarkers.ts` の知らせから、別に選べる
+  */
+  const oldMarkers = [stages?.ours, stages?.theirs].some((text) => text !== undefined && /^(<{7}|>{7})(\s|$)/m.test(text));
   // 食い違ったままの JSON は、git が持つ版を丸ごと使う（下）。印ごと記録された JSON には版が無いので、
   // 印の行を除いた中身を使う（JSON として読めるときだけ）
-  if (bytes && file.parsed.hunks.length > 0 && (!json || !file.unmerged)) {
+  if (bytes && file.parsed.hunks.length > 0 && !oldMarkers && (!json || !file.unmerged)) {
     const source = bytes;
     const side = (which: "ours" | "theirs"): ConflictSide | undefined => {
       const version = stages?.[which];
@@ -703,6 +756,17 @@ async function prepareSides(
   return swap({ ours: whole(stages.ours, 2), theirs: whole(stages.theirs, 3) });
 }
 
+/**
+ * いまのファイルが、git の持つ2つの版のどちらとも違うか。**改行の自動変換を通した中身で比べる**
+ * （`hash-object --path`）。調べられなければ「違う」（控えを写し、作者に選んでもらう側へ倒す）
+ */
+async function differsFromBothSides(folder: string, relativePath: string, run: GitCommandRunner = runGit): Promise<boolean> {
+  const sides = await run(["rev-parse", `:2:${relativePath}`, `:3:${relativePath}`], folder, 15_000);
+  const now = await run(["hash-object", `--path=${relativePath}`, "--", relativePath], folder, 15_000);
+  if (sides.code !== 0 || now.code !== 0) return true;
+  return !sides.stdout.split(/\r?\n/).includes(now.stdout.trim());
+}
+
 /** 版はあるのに、中身を文字で受け取れなかった側に出す文（写真など大きなファイル） */
 const UNREADABLE_SIDE = "（中身を文字で表示できません。選ぶと、この側のファイルがそのまま残ります）";
 
@@ -713,6 +777,19 @@ function isReadableJson(bytes: Uint8Array): boolean {
   } catch {
     return false;
   }
+}
+
+/** いまの中身の指紋（道 → 指紋）。無いファイルは入らない */
+async function contentHashes(folder: string, files: readonly string[]): Promise<Map<string, string>> {
+  const hashes = new Map<string, string>();
+  for (const relative of files) {
+    try {
+      hashes.set(relative, sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(path.join(folder, relative)))));
+    } catch {
+      // 無い（片方で消した話など）
+    }
+  }
+  return hashes;
 }
 
 /** 並べて見せてから、ファイルが変わったか。変わっていなければ undefined */
@@ -824,11 +901,26 @@ async function applyChoice(
           ? `${fileName} を${context.keptName}の文で確定しました。`
           : `${fileName} の印を消して、「${context.keptName}」を残しました。`
     );
+  } else if (action !== "asIs" && isTouchedByAuthor(file, context)) {
+    vscode.window.showInformationMessage(
+      `${fileName} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
   }
   return true;
 }
 
-/** 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ */
+/** 控えを写せなかったので、何も変えずに止めた、と伝える文 */
+const RECOVERY_FAILED =
+  "手で入れた文の控えを写せなかったので、何も変えずに止めました。ディスクの空きを確かめてから、もう一度お試しください。";
+
+/**
+ * 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ。
+ *
+ * **作者の手が入った文は、何をするより先に控えへ写す**（2026-12-24）。片側の文を選べば置き換わり、
+ * 「いまの原稿のまま」と決めても、あとで合わせるのをやめれば合わせる前へ戻る。どちらでも、その文は
+ * どの記録にも残らない。どんな形の手直しかは見分けない——見分けに漏れた形で、文が消えていた。
+ * 写せなければ進まない。
+ */
 async function settle(
   work: ConflictScope,
   file: ConflictedFile,
@@ -836,16 +928,20 @@ async function settle(
   context: ApplyContext
 ): Promise<{ ok: boolean; detail?: string; shown?: string }> {
   const run = context.options.run;
+  if (isTouchedByAuthor(file, context)) {
+    if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
+    context.options.kept?.push(file.relativePath);
+  }
   if (side === "asIs") return settleAsIs(work.folderPath, file.relativePath, run);
 
   const chosen = context.prepared[side];
   if (chosen.removed) {
-    await keepUnrecordedText(file, context);
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     return settleAsRemoved(work.folderPath, file.relativePath, run);
   }
   if (!chosen.bytes || !context.prepared.current) {
     const gitSide = context.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
-    await keepUnrecordedText(file, context);
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     return checkoutSide(work.folderPath, file.relativePath, gitSide, run);
   }
 
@@ -861,12 +957,21 @@ async function settle(
   return file.unmerged ? settleAsIs(work.folderPath, file.relativePath, run) : { ok: true };
 }
 
+/** 合流の途中で、合わせた直後から中身が変わったか（＝作者の手が入った文か） */
+function isTouchedByAuthor(file: ConflictedFile, context: ApplyContext): boolean {
+  const { quiet, asMerged } = context.options;
+  const now = context.prepared.current?.hash;
+  return quiet === true && now !== undefined && now !== asMerged?.get(file.relativePath);
+}
+
 /**
  * git に中身を置き換えさせる前に、いまのファイルを控えへ写す。手で git を使って止まった置き場では、
- * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあるので写さない
+ * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあり、
+ * そのあとの手直しは `isTouchedByAuthor` で見ているので写さない。写せなければ false
  */
-async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<void> {
-  if (!context.options.quiet) await keepRecoveryCopy(file.absolutePath);
+async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<boolean> {
+  if (context.options.quiet || !context.prepared.current) return true;
+  return keepRecoveryCopy(file.absolutePath);
 }
 
 /**
@@ -940,6 +1045,8 @@ export interface WalkConflictsResult {
    * `walkConflicts` は必ず入れる（省けるのは、差し替えの見比べのため）
    */
   sideFiles?: string[];
+  /** 選ぶ窓が出ている間に作者が手を入れ、その文を控えへ写したファイル（置き場からの道） */
+  kept?: string[];
   /** 途中でやめたか。**やめたら呼び出し側が `merge --abort` で全部戻す** */
   aborted: boolean;
   /**
@@ -1005,10 +1112,14 @@ export async function walkConflicts(
   const resolved: string[] = [];
   const bulkResolved: string[] = [];
   const sideFiles: string[] = [];
+  const kept: string[] = [];
+  // 無いファイル（片方で消した話など）は入らない。あとで在れば、作者が書いたもの
+  const asMerged = await contentHashes(scope.folderPath, files);
   const finish = (aborted: boolean, unavailable = false): WalkConflictsResult => ({
     resolved,
     bulkResolved,
     sideFiles,
+    kept,
     aborted,
     ...(unavailable ? { unavailable: true } : {}),
   });
@@ -1034,6 +1145,18 @@ export async function walkConflicts(
       ? await readMachineName()
       : options.machineName;
 
+  /** 入口の窓が出ている間に作者が手を入れた設定資料なら、控えへ写す。写せなければ false（1件ずつ訊く側へ） */
+  const keepTouchedSettings = async (relative: string): Promise<boolean> => {
+    const now = (await contentHashes(scope.folderPath, [relative])).get(relative);
+    if (now === undefined || now === asMerged.get(relative)) return true;
+    if (!(await keepRecoveryCopy(path.join(scope.folderPath, relative)))) return false;
+    kept.push(relative);
+    vscode.window.showInformationMessage(
+      `${path.basename(relative)} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
+    return true;
+  };
+
   let toReview: readonly string[] = files;
   if (start === KEEP_ALL_NEWEST) {
     // 決められなかったものは捨てずに見比べへ回す。**まとめて片づける道が、
@@ -1042,7 +1165,8 @@ export async function walkConflicts(
     for (const file of settingsFiles) {
       // 一括で寄せた分は `bulkResolved` へ。**作者は選んでいない**ので、
       // 1件ずつ選んだ `resolved` とは分けたまま呼び出し側へ渡す
-      if (await keepNewestSide(scope, file, options.run)) bulkResolved.push(file);
+      if (!(await keepTouchedSettings(file))) undecided.push(file);
+      else if (await keepNewestSide(scope, file, options.run)) bulkResolved.push(file);
       else undecided.push(file);
     }
     toReview = [
@@ -1064,6 +1188,8 @@ export async function walkConflicts(
       quiet: true,
       machineName,
       sideFiles,
+      asMerged,
+      kept,
       onClosed: askAfterClosed,
     });
     // 選ばずに閉じた（cancelled）のは作者。書き戻せなかった・読めなかったのは

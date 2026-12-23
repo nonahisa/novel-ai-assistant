@@ -9,6 +9,7 @@ import {
   readSyncStatus,
   readUnmergedStages,
   runGit,
+  settleAsIs,
   settleAsRemoved,
   showStage,
   WORKTREE_WRITE_TIMEOUT_MS,
@@ -30,6 +31,7 @@ import { buildSyncTarget, worksInside } from "../core/syncTarget";
 import {
   describeMergePreview,
   isAppendOnlyPath,
+  isAutoWrittenPath,
   mergeTreeArgs,
   parseMergeTree,
   type MergePreview,
@@ -49,7 +51,6 @@ import {
   guardResult,
   unexpectedChanges,
 } from "../core/mergeGuard";
-import { sha256Bytes } from "../core/hash";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
@@ -696,6 +697,8 @@ export async function foldDivergence(
   let settingsBulkResolved = 0;
   // 「両方とも残す」で作った別ファイル。**記録の直前まで git へ足さない**（下）
   let sideFiles: string[] = [];
+  /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
+  let kept: string[] = [];
 
   const unresolved = await unmergedFiles(root, run);
   if (unresolved.length === 0 && merged.code !== 0) {
@@ -747,19 +750,22 @@ export async function foldDivergence(
           start: options.start,
         });
       } catch (error) {
-        await keepEditedWhileChoosing(root, shown, run);
+        const edited = await keepEditedWhileChoosing(root, shown, []);
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
         return await abort(
           root,
           run,
           `見比べの途中で問題が起きました: ${
             error instanceof Error ? error.message : String(error)
-          }`
+          }`,
+          edited.kept
         );
       }
       if (walked.aborted) {
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
-        const edited = await keepEditedWhileChoosing(root, shown, run);
+        const edited = await keepEditedWhileChoosing(root, shown, [...walked.resolved, ...walked.bulkResolved]);
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
         if (!(await undoMerge(root, run))) return notRestored(forAuthor);
         if (walked.unavailable) {
           return {
@@ -770,7 +776,7 @@ export async function foldDivergence(
         }
         return {
           ok: false,
-          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing(edited),
+          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing([...(walked.kept ?? []), ...edited.kept]),
           authored: forAuthor,
           stoppedByAuthor: true,
         };
@@ -781,6 +787,7 @@ export async function foldDivergence(
       manuscriptConflicts = [...walked.resolved];
       settingsBulkResolved = walked.bulkResolved.length;
       sideFiles = [...(walked.sideFiles ?? [])];
+      kept = [...(walked.kept ?? [])];
     }
 
     // 選び終わっても未解決が残っているなら、こちらの読み違いである。
@@ -790,7 +797,8 @@ export async function foldDivergence(
       return await abort(
         root,
         run,
-        `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}`
+        `まだ解決できていないファイルが残っています：${left.slice(0, 3).join("、")}`,
+        kept
       );
     }
   }
@@ -802,7 +810,7 @@ export async function foldDivergence(
   // 追記型に限るので、原稿や設定資料の印はこれまでどおり下の検査が止める
   const cleaned = await cleanAppendOnlyMarkers(root, incoming, run);
   if (cleaned === undefined) {
-    return await abort(root, run, "競合の印が残った記録を片づけられませんでした");
+    return await abort(root, run, "競合の印が残った記録を片づけられませんでした", kept);
   }
   if (cleaned.length > 0) {
     resolved.push(...cleaned);
@@ -826,7 +834,8 @@ export async function foldDivergence(
       ok: false,
       reason:
         "合わせた中身が検査に通らなかったため、元に戻しました。\n" +
-        describeGuardFailure(guard),
+        describeGuardFailure(guard) +
+        describeEditedWhileChoosing(kept),
     };
   }
 
@@ -844,7 +853,8 @@ export async function foldDivergence(
         run,
         `両方とも残した別ファイルを記録に入れられませんでした: ${(
           added.stderr || added.stdout
-        ).trim()}`
+        ).trim()}`,
+        kept
       );
     }
     logStep(`両方とも残した別ファイル ${sideFiles.length}件を記録に入れます：${sideFiles.join("、")}`);
@@ -913,12 +923,29 @@ export async function settleRemovedByBoth(
   const left: string[] = [];
   for (const file of files) {
     if (isGone(file)) {
+      // もう無いはずの名前のファイルが在れば、止まっている間に作者が書いたもの。控えへ写してから外す
+      if (await readBytes(paths.join(root, file))) {
+        const { keepRecoveryCopy } = await import("./resolveConflicts.js");
+        if (!(await keepRecoveryCopy(paths.join(root, file)))) {
+          left.push(file);
+          continue;
+        }
+      }
       if (!(await settleAsRemoved(root, file, run)).ok) left.push(file);
       continue;
     }
     const known = stages?.get(file);
     const added = known !== undefined && !known.has(1) && known.has(2) !== known.has(3);
-    if (!added || renamedApart || !(await keepSideOfConflict(root, file, known.has(2) ? "ours" : "theirs", run))) {
+    if (!added || renamedApart) {
+      left.push(file);
+      continue;
+    }
+    // 途中で止まった置き場では、作者がもう書き足していることがある（印の無い、ふつうの話に見える）。
+    // ファイルがあれば版を書き戻さず、いまの中身のまま決める
+    const settled = (await readBytes(paths.join(root, file)))
+      ? (await settleAsIs(root, file, run)).ok
+      : await keepSideOfConflict(root, file, known.has(2) ? "ours" : "theirs", run);
+    if (!settled) {
       left.push(file);
       continue;
     }
@@ -1220,10 +1247,12 @@ async function dropUnusedBackup(
 async function abort(
   root: string,
   run: GitCommandRunner,
-  reason: string
+  reason: string,
+  /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
+  kept: readonly string[] = []
 ): Promise<Extract<FoldOutcome, { ok: false }>> {
   if (!(await undoMerge(root, run))) return notRestored();
-  return { ok: false, reason: `${reason}。元に戻しました。` };
+  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing(kept)}` };
 }
 
 /**
@@ -1271,6 +1300,19 @@ function notRecorded(
     reason:
       "2台の直しは合わせましたが、まだ記録していません（詳しくはログにあります）。" +
       `もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
+    notRestored: true,
+  };
+}
+
+/** 手で入れた文の控えを写せなかったときの答え。**戻すとその文が消えるので、戻さずに止める** */
+function notRestoredToKeep(failed: readonly string[], authored: string[]): Extract<FoldOutcome, { ok: false }> {
+  return {
+    ok: false,
+    reason:
+      `選んでいる間に手で入れた文（${failed.map(baseNameOf).join("、")}）の控えを写せなかったので、元の形へ戻さずに止めました。` +
+      "その文は、いまの原稿に入ったままです。GitHub へは送っていません。\n" +
+      `ディスクの空きを確かめてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+    authored,
     notRestored: true,
   };
 }
@@ -1538,14 +1580,12 @@ async function fingerprints(
       WATCHED_EXTENSIONS.some((extension) =>
         name.toLowerCase().endsWith(extension)
       )
-    );
+    )
+    // 製品が書き足す機械の記録は見ない。選ぶ窓が出ている間に作者が保存すると、製品が記録を書き足す。
+    // それで検査に落ちると、選んだ分まで全部戻ってしまう（2026-12-24）
+    .filter((name) => !isMachineRecord(name));
 
-  const map = new Map<string, string>();
-  for (const file of files) {
-    const bytes = await readBytes(paths.join(root, file));
-    if (bytes) map.set(file, sha256Bytes(bytes));
-  }
-  return map;
+  return hashesOf(root, files);
 }
 
 /** 競合マーカーが残っているファイル */
@@ -1591,40 +1631,67 @@ async function markersFromThisMerge(
   return made;
 }
 
+/** 作者の原稿・設定資料ではなく、製品が自分で書き足す記録か */
+function isMachineRecord(file: string): boolean {
+  return isAutoWrittenPath(file) || isAppendOnlyPath(file) || /(^|\/)\.aiwriter\/sessions\//.test(file);
+}
+
+/** 1度に読むファイルの数。書庫には数千のファイルがあり、1つずつ読むと合わせるたびに何秒も待つ */
+const HASH_BATCH = 32;
+
+/**
+ * 前後で比べるだけの指紋。`sha256Bytes` は1バイトずつ計算するので、数千のファイルには遅い。
+ * 標準の計算（WebCrypto）はブラウザ版の束にも入れられる（`node:crypto` は入れられない）
+ */
+async function quickHash(bytes: Uint8Array): Promise<string> {
+  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", new Uint8Array(bytes)));
+  return Array.from(digest, (one) => one.toString(16).padStart(2, "0")).join("");
+}
+
 /** いまの中身の指紋（置き場の根からの道 → 指紋）。無いファイルは入らない */
 async function hashesOf(root: string, files: readonly string[]): Promise<Map<string, string>> {
   const map = new Map<string, string>();
-  for (const file of files) {
-    const bytes = await readBytes(paths.join(root, file));
-    if (bytes) map.set(file, sha256Bytes(bytes));
+  for (let from = 0; from < files.length; from += HASH_BATCH) {
+    const batch = files.slice(from, from + HASH_BATCH);
+    const hashes = await Promise.all(
+      batch.map(async (file) => {
+        const bytes = await readBytes(paths.join(root, file));
+        return bytes && (await quickHash(bytes));
+      })
+    );
+    hashes.forEach((hash, index) => {
+      if (hash !== undefined) map.set(batch[index], hash);
+    });
   }
   return map;
 }
 
 /**
- * 残す文を選ぶ窓が出ている間に作者が直して保存した話を、控えへ写す。写せたファイルを返す。
+ * 残す文を選ぶ窓が出ている間に作者が直して保存した話を、控えへ写す。写せたファイルと、写せなかったファイルを返す。
  *
  * **合わせるのをやめると、まだ決まっていない話は合わせる前の中身へ戻る。** 印の入った原稿はエディターで
  * 開けるので、窓を閉じて手で直すことがある。その文は、まだどの記録にも入っていない。
+ * もう決めた話（`decided`）の手直しは、決めたときに選ぶ画面が控えている。
  */
 async function keepEditedWhileChoosing(
   root: string,
   shown: ReadonlyMap<string, string>,
-  run: GitCommandRunner
-): Promise<string[]> {
-  const undecided = new Set(await unmergedFiles(root, run));
-  const now = await hashesOf(root, [...shown.keys()].filter((file) => undecided.has(file)));
+  decided: readonly string[]
+): Promise<{ kept: string[]; failed: string[] }> {
+  const now = await hashesOf(root, [...shown.keys()].filter((file) => !decided.includes(file)));
   const edited = [...now].filter(([file, hash]) => shown.get(file) !== hash).map(([file]) => file);
-  if (edited.length === 0) return [];
+  const outcome: { kept: string[]; failed: string[] } = { kept: [], failed: [] };
+  if (edited.length === 0) return outcome;
   const { keepRecoveryCopy } = await import("./resolveConflicts.js");
-  const kept: string[] = [];
-  for (const file of edited) if (await keepRecoveryCopy(paths.join(root, file))) kept.push(file);
-  return kept;
+  for (const file of edited) {
+    ((await keepRecoveryCopy(paths.join(root, file))) ? outcome.kept : outcome.failed).push(file);
+  }
+  return outcome;
 }
 
 function describeEditedWhileChoosing(files: readonly string[]): string {
   if (files.length === 0) return "";
-  return `\n\n選んでいる間に直した文（${files.map(baseNameOf).join("、")}）は、控え（同じフォルダーの .novelai-recovery）に残しました。`;
+  return `\n\n選んでいる間に直した文（${[...new Set(files.map(baseNameOf))].join("、")}）は、控え（同じフォルダーの .novelai-recovery）に残しました。`;
 }
 
 async function readBytes(filePath: string): Promise<Uint8Array | undefined> {
