@@ -1,0 +1,331 @@
+import * as vscode from "vscode";
+import type { WorkEntry } from "../models/types";
+import {
+  atomicWriteFile,
+  createManagedRecoveryPath,
+  pruneManagedRecoveries,
+} from "./atomicWrite";
+import { hasUnsavedEdits } from "./documentDirty";
+import {
+  DUPLICATE_ID_FOLDERS,
+  DUPLICATE_ID_SINGLE_FILES,
+  mentionsId,
+  type DuplicateIdFile,
+  type DuplicateIdPlan,
+  type PlannedChange,
+} from "./duplicateIds";
+import { messageOf } from "./errorMessage";
+import { isNotFound } from "./fileRead";
+import * as path from "./paths";
+import { hashBytes } from "./textFile";
+import { readWorkConfig, workPaths } from "./workRegistry";
+
+/**
+ * 番号の重なりの直しの、読み書きの側（設計書5.5.5.1）。決め方は `duplicateIds.ts`。
+ *
+ * ## なぜ `CharacterStore`・`SettingsStore` の保存の道を通さないのか
+ *
+ * 1. 重なった番号は、どちらのストアも保存先を決められず断る（控えを持たない・
+ *    「同じIDのファイルが別に存在します」）
+ * 2. あちらは記録を読み直して組み直すので、`updatedAt` や知らない欄の形が動く。
+ *    この直しは「番号と、作者が選んだ参照だけを変える」ので、元のテキストの
+ *    その文字列だけを差し替える
+ *
+ * 守りは同じものを自前で掛ける：未保存なら止める・読んだときのハッシュと照らす・
+ * 書き換える前の中身を回復先（`.novelai-recovery`）に残す。
+ *
+ * ## 書く順番（どこで止まっても中身が消えない順）
+ *
+ * 1. 書き換えるファイルの写しを回復先へ置く
+ * 2. 新しい番号のファイルを**新しく作り**、読み直して確かめる
+ * 3. その番号を指す記録を書き換える（このときには指す先がもう在る）
+ * 4. 古いファイルを回復先へ**移す**（消さない）。重なっていた資料は最後——ここまで
+ *    済んで初めて重なりが消えるので、手前で落ちたら、もう一度押して続きができる
+ *
+ * 途中で失敗したら、書いた分を逆の順に戻す。戻すときも、いまの中身が自分の書いたもので
+ * なければ触らない。
+ */
+
+export interface DuplicateIdSnapshot {
+  readonly files: readonly DuplicateIdFile[];
+  /** `DuplicateIdFile.path` → 読んだときのバイト */
+  readonly bytes: ReadonlyMap<string, Uint8Array>;
+  /** 置き場の名前（`settings`・`aiwriter`）→ 実際のフォルダー */
+  readonly roots: Readonly<Record<string, string>>;
+}
+
+export class DuplicateIdRepairError extends Error {
+  constructor(
+    message: string,
+    /** 何も変わっていない（始める前に止めた・元に戻せた）か */
+    readonly unchanged: boolean,
+    /** 作者に見てもらう場所。元に戻せなかったときに入る */
+    readonly paths: readonly string[] = []
+  ) {
+    super(message);
+    this.name = "DuplicateIdRepairError";
+  }
+}
+
+export async function readDuplicateIdSnapshot(work: WorkEntry): Promise<DuplicateIdSnapshot> {
+  const paths = workPaths(work, await readWorkConfig(work));
+  const roots = { settings: paths.settings, aiwriter: paths.aiwriter };
+  const names: string[] = [];
+  for (const folder of DUPLICATE_ID_FOLDERS) {
+    let entries: [string, vscode.FileType][];
+    try {
+      entries = await vscode.workspace.fs.readDirectory(path.toUri(locate(roots, folder)));
+    } catch (error) {
+      if (isNotFound(error)) continue;
+      throw error;
+    }
+    for (const [name, type] of entries) {
+      if (type === vscode.FileType.File && name.endsWith(".json")) names.push(`${folder}/${name}`);
+    }
+  }
+  names.push(...DUPLICATE_ID_SINGLE_FILES);
+
+  const files: DuplicateIdFile[] = [];
+  const bytes = new Map<string, Uint8Array>();
+  for (const name of names) {
+    const content = await readIfExists(locate(roots, name));
+    if (!content) continue;
+    bytes.set(name, content);
+    files.push({ path: name, text: decode(content) });
+  }
+  return { files, bytes, roots };
+}
+
+/** 道の区切りは OS と場所しだいなので、名前の並びから組む */
+function locate(roots: Readonly<Record<string, string>>, name: string): string {
+  const [place, ...rest] = name.split("/");
+  return path.join(roots[place], ...rest);
+}
+
+/** 作品の設定資料と作業用の記録のうち、作者がまだ保存していない JSON */
+export function unsavedRecordPaths(snapshot: Pick<DuplicateIdSnapshot, "roots">): string[] {
+  return vscode.workspace.textDocuments
+    .filter((document) => {
+      const filePath = path.fromUri(document.uri);
+      return (
+        path.extname(filePath).toLowerCase() === ".json" &&
+        Object.values(snapshot.roots).some((root) => path.isPathInside(root, filePath)) &&
+        hasUnsavedEdits(document)
+      );
+    })
+    .map((document) => path.fromUri(document.uri));
+}
+
+/**
+ * 計画のとおりに書く。**作者が選んでいる間に変わっていたら、何も書かずに止める。**
+ *
+ * @returns 元のファイルを残した回復先
+ */
+export async function applyDuplicateIdPlan(
+  work: WorkEntry,
+  snapshot: DuplicateIdSnapshot,
+  plan: DuplicateIdPlan
+): Promise<{ recoveryPaths: string[] }> {
+  assertSaved(snapshot);
+  await assertUnchanged(work, snapshot, plan);
+
+  const at = (name: string): string => locate(snapshot.roots, name);
+  const original = (name: string): Uint8Array => {
+    const bytes = snapshot.bytes.get(name);
+    if (!bytes) throw new Error(`「${name}」の読んだときの中身がありません。`);
+    return bytes;
+  };
+  const undo: Undo[] = [];
+  const recoveryPaths: string[] = [];
+
+  try {
+    for (const change of plan.changes) {
+      if (change.kind !== "rewrite") continue;
+      const copy = await createManagedRecoveryPath(at(change.path));
+      await vscode.workspace.fs.writeFile(path.toUri(copy), original(change.path));
+      await assertContent(copy, original(change.path), "回復先の写し");
+      recoveryPaths.push(copy);
+    }
+
+    // 資料を先に、それを指す案（承認待ち）をあとに置く。指す先の無い案を作らない
+    const moves = plan.changes
+      .filter((change): change is Extract<PlannedChange, { kind: "move" }> => change.kind === "move")
+      .sort((left, right) => Number(isRecordPath(right.from)) - Number(isRecordPath(left.from)));
+    for (const move of moves) {
+      const bytes = encode(move.text);
+      undo.push({ kind: "created", target: at(move.to), written: bytes });
+      await atomicWriteFile(at(move.to), bytes, { mode: "create" });
+      await assertContent(at(move.to), bytes, "新しいファイル");
+    }
+
+    for (const change of plan.changes) {
+      if (change.kind !== "rewrite") continue;
+      const target = at(change.path);
+      const bytes = encode(change.text);
+      assertSaved(snapshot);
+      await assertContent(target, original(change.path), "書き換えるファイル");
+      undo.push({ kind: "rewritten", target, written: bytes, original: original(change.path) });
+      await atomicWriteFile(target, bytes);
+      await assertContent(target, bytes, "書き換えたファイル");
+    }
+
+    // **資料は最後に移す。** 資料を先に移してから落ちると、重なりは無くなって見えるのに、
+    // 承認待ちの古い案が元の番号（別の人物）を指したまま残り、直す入口も出なくなる
+    const retiring = plan.changes
+      .filter((change): change is Exclude<PlannedChange, { kind: "rewrite" }> => change.kind !== "rewrite")
+      .sort((left, right) => Number(isRecordPath(left.from)) - Number(isRecordPath(right.from)));
+    for (const change of retiring) {
+      const source = at(change.from);
+      assertSaved(snapshot);
+      if (change.kind === "retire") {
+        // 前の直しで置いた写しが、いまも在ることを確かめてから移す
+        await assertContent(at(change.copy), original(change.copy), "新しい番号の写し");
+      }
+      await assertContent(source, original(change.from), "古いファイル");
+      const recovery = await createManagedRecoveryPath(source);
+      undo.push({ kind: "retired", target: source, original: original(change.from) });
+      await vscode.workspace.fs.rename(path.toUri(source), path.toUri(recovery), {
+        overwrite: false,
+      });
+      await assertContent(recovery, original(change.from), "回復先のファイル");
+      recoveryPaths.push(recovery);
+    }
+  } catch (error) {
+    const left = await rollBack(undo);
+    if (left.length === 0) {
+      throw new DuplicateIdRepairError(messageOf(error), true);
+    }
+    throw new DuplicateIdRepairError(messageOf(error), false, [...left, ...recoveryPaths]);
+  }
+
+  for (const change of plan.changes) {
+    await pruneManagedRecoveries(at(change.kind === "rewrite" ? change.path : change.from));
+  }
+  return { recoveryPaths };
+}
+
+function isRecordPath(name: string): boolean {
+  return name.startsWith("settings/");
+}
+
+/* ── 書く前の確かめ ───────────────────────────────── */
+
+function assertSaved(snapshot: DuplicateIdSnapshot): void {
+  const unsaved = unsavedRecordPaths(snapshot);
+  if (unsaved.length === 0) return;
+  throw new DuplicateIdRepairError(
+    `保存していない設定ファイルがあります（${unsaved.map((file) => path.basename(file)).join("、")}）。保存してから、もう一度お試しください。`,
+    true
+  );
+}
+
+/**
+ * 関わるファイルが、読んだときのままか。
+ *
+ * 見るのは「重なった番号か、これから付ける番号が書いてあるファイル」の全部。書き換える
+ * ファイルだけを見ると、選んでいる間に同期で届いた**新しい参照**や、同じ番号を先に取った
+ * 別の資料に気づけない。関わらないファイルの動きでは止めない。
+ */
+async function assertUnchanged(
+  work: WorkEntry,
+  snapshot: DuplicateIdSnapshot,
+  plan: DuplicateIdPlan
+): Promise<void> {
+  const ids = plan.renumbered.flatMap((record) => [record.oldId, record.newId]);
+  const involved = (from: DuplicateIdSnapshot): Map<string, string> => {
+    const found = new Map<string, string>();
+    for (const file of from.files) {
+      const body = `${file.path}\n${file.text}`;
+      if (!ids.some((id) => mentionsId(body, id))) continue;
+      found.set(file.path, hashBytes(from.bytes.get(file.path) ?? new Uint8Array()));
+    }
+    return found;
+  };
+  const before = involved(snapshot);
+  const now = involved(await readDuplicateIdSnapshot(work));
+  const changed = [...new Set([...before.keys(), ...now.keys()])].filter(
+    (name) => before.get(name) !== now.get(name)
+  );
+  if (changed.length === 0) return;
+  throw new DuplicateIdRepairError(
+    `選んでいる間にファイルが変わりました（${changed.map((name) => name.slice(name.lastIndexOf("/") + 1)).join("、")}）。もう一度お試しください。`,
+    true
+  );
+}
+
+async function assertContent(file: string, expected: Uint8Array, what: string): Promise<void> {
+  const current = await readIfExists(file);
+  if (current && hashBytes(current) === hashBytes(expected)) return;
+  throw new Error(`${what}（${path.basename(file)}）の中身が、思っていたものと違います。`);
+}
+
+/* ── 元に戻す ─────────────────────────────────────── */
+
+type Undo =
+  | { kind: "created"; target: string; written: Uint8Array }
+  | { kind: "rewritten"; target: string; written: Uint8Array; original: Uint8Array }
+  | { kind: "retired"; target: string; original: Uint8Array };
+
+/**
+ * 書いた分を逆の順に戻す。戻せなかった場所を返す（全部戻せたら空）。
+ *
+ * **1つでも戻せなければ、そこで止める。** 先へ進むと、参照が新しい番号を指したままなのに
+ * 新しい番号のファイルを消す、ということが起きる。
+ */
+async function rollBack(steps: readonly Undo[]): Promise<string[]> {
+  for (let index = steps.length - 1; index >= 0; index--) {
+    try {
+      await undoOne(steps[index]);
+    } catch {
+      return steps.slice(0, index + 1).map((step) => step.target);
+    }
+  }
+  return [];
+}
+
+async function undoOne(step: Undo): Promise<void> {
+  const current = await readIfExists(step.target);
+  const same = (bytes: Uint8Array): boolean =>
+    current !== undefined && hashBytes(current) === hashBytes(bytes);
+  if (step.kind === "created") {
+    if (current === undefined) return;
+    // 自分が置いたものだけを消す（元のファイルはまだ在る）。ほかの誰かが同じ名前で先に
+    // 置いていたなら触らない——ここへ来た時点で、参照はもう元の番号へ戻し終えている
+    if (!same(step.written)) return;
+    await vscode.workspace.fs.delete(path.toUri(step.target));
+    return;
+  }
+  if (same(step.original)) return;
+  if (current === undefined) {
+    await atomicWriteFile(step.target, step.original, { mode: "create" });
+  } else if (step.kind === "rewritten" && same(step.written)) {
+    await atomicWriteFile(step.target, step.original);
+  } else {
+    throw new Error("書いたあとに変わっています");
+  }
+  await assertContent(step.target, step.original, "戻したファイル");
+}
+
+/* ── 読み書きの小道具 ─────────────────────────────── */
+
+async function readIfExists(file: string): Promise<Uint8Array | undefined> {
+  try {
+    return await vscode.workspace.fs.readFile(path.toUri(file));
+  } catch (error) {
+    if (isNotFound(error)) return undefined;
+    throw error;
+  }
+}
+
+/**
+ * BOM を残して読む（書き戻したときに消さない）。UTF-8 として読めない字があるファイルは、
+ * 書き戻すと中身が変わるので、JSON として読めない形にして「壊れたファイル」の道へ回す
+ */
+function decode(bytes: Uint8Array): string {
+  const loose = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
+  return hashBytes(encode(loose)) === hashBytes(bytes) ? loose : `読めない文字があります\n${loose}`;
+}
+
+function encode(text: string): Uint8Array {
+  return new TextEncoder().encode(text);
+}
