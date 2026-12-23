@@ -247,3 +247,107 @@ export async function noteCoverForEnvelope(input: {
   if (problem) return { notice: noteCoverSkipNotice(fileName, "format") };
   return { cover };
 }
+
+/** 枠の絵を確かめ直すまでの間。打つたびにファイルを見ない（書く面の画像の行と同じ考え） */
+export const NOTE_COVER_RECHECK_MS = 3000;
+
+/** 書く面の扉絵の枠に出す絵の場所の覚え（`noteCoverMemo`） */
+export interface NoteCoverMemo {
+  /** いまの絵の場所。無ければ空文字（画面は「＋ 扉絵」の空の枠） */
+  now(): Promise<string>;
+  /** 忘れる（この窓で扉絵を保存したとき） */
+  forget(): void;
+  /** すぐ確かめ直す。前に答えた絵と変わっていれば true（呼ぶ側が画面へ送り直す） */
+  recheck(): Promise<boolean>;
+}
+
+/**
+ * 書く面の扉絵の枠に出す絵の場所の覚え（設計書6.69「書く面の題と扉絵の場所」）。
+ *
+ * **覚えたままにしない。** 扉絵は製品の外でも変わる（作者や母艦が直に置く・別の機械から git で届く）。
+ * 前は扉絵の窓で保存したときだけ忘れていたので、開き直すまで古い枠のままだった（2026-12-20）。
+ * 「無い」も同じに確かめ直す（無かった所へ置かれるのがいちばん多い）
+ */
+export function noteCoverMemo(
+  load: () => Promise<string | undefined>,
+  clock: () => number = Date.now
+): NoteCoverMemo {
+  let seen: { uri: string; at: number } | undefined;
+  // 確かめている間に忘れた・確かめ直したら、先に始めた方の（古い）答えを覚えない
+  let turn = 0;
+  const check = async (): Promise<string> => {
+    const mine = ++turn;
+    const uri = (await load()) ?? "";
+    if (mine === turn) seen = { uri, at: clock() };
+    return uri;
+  };
+  return {
+    now: async () => (seen && clock() - seen.at < NOTE_COVER_RECHECK_MS ? seen.uri : check()),
+    forget: () => {
+      turn += 1;
+      seen = undefined;
+    },
+    recheck: async () => {
+      const before = seen?.uri;
+      return (await check()) !== before;
+    },
+  };
+}
+
+/**
+ * その話の扉絵のファイルが変わったら `recheck` を呼ぶ。
+ *
+ * 見張り（`createFileSystemWatcher`）だけに頼らない：開いているフォルダーの外やブラウザ版では鳴らないことが
+ * あるので、**窓が前に戻ったとき**にも確かめる（ほかのアプリで絵を置いて VS Code へ戻る、の順がふつう）
+ */
+export function watchNoteCover(input: {
+  work: WorkEntry | undefined;
+  episodePath: string;
+  recheck: () => Promise<void>;
+  log: (text: string) => void;
+}): vscode.Disposable {
+  const items: vscode.Disposable[] = [];
+  let closed = false;
+  const run = () => {
+    if (closed) return;
+    input.recheck().catch((error: unknown) => {
+      input.log(`扉絵：枠の絵を確かめ直せませんでした：${error instanceof Error ? error.message : String(error)}`);
+    });
+  };
+  const work = input.work;
+  if (work) {
+    void (async () => {
+      try {
+        const settingsDir = await settingsDirOf(work);
+        if (closed) return;
+        const target = paths.toUri(noteCoverPath(settingsDir, input.episodePath)).toString();
+        // 記事の名前には [ ] など、型の字が入りうるので、型はフォルダーごとにして名前は自分で見る
+        const watcher = vscode.workspace.createFileSystemWatcher(
+          new vscode.RelativePattern(paths.toUri(settingsDir), `${NOTE_COVER_DIR}/*.png`)
+        );
+        const changed = (uri: vscode.Uri) => {
+          if (uri.toString() === target) run();
+        };
+        watcher.onDidChange(changed);
+        watcher.onDidCreate(changed);
+        watcher.onDidDelete(changed);
+        items.push(watcher);
+      } catch {
+        // 作品設定が読めない・見張りを張れない環境では、窓が戻ったときと、打ったときの確かめ直しに頼る
+      }
+    })();
+    try {
+      items.push(
+        vscode.window.onDidChangeWindowState((state) => {
+          if (state.focused) run();
+        })
+      );
+    } catch {
+      // 試験の代役などで窓の知らせが無いとき
+    }
+  }
+  return new vscode.Disposable(() => {
+    closed = true;
+    for (const item of items) item.dispose();
+  });
+}

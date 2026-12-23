@@ -36,7 +36,9 @@ import {
 } from "./noteSurfaceHost";
 import {
   isNoteCoverMessage,
+  noteCoverMemo,
   noteCoverViewUri,
+  watchNoteCover,
   saveNoteCover,
   type NoteCoverAiOutcome,
   type NoteCoverIncoming,
@@ -3188,6 +3190,19 @@ export class ManuscriptEditorProvider
     subscriptions.push(new vscode.Disposable(() => reviewLockWatch?.dispose()));
     // 閉じたら、待っていたカードの問い合わせも始めない
     if (noteCards) subscriptions.push(noteCards);
+    // 製品の外で置き換えた・置いた・消した扉絵に気づいたら、枠の絵を出し直す（設計書6.69）
+    if (noteSurface) {
+      subscriptions.push(
+        watchNoteCover({
+          work: this.deps.workOf(fromUri(document.uri)),
+          episodePath: fromUri(document.uri),
+          log: (text) => void this.logForDocument(document, text),
+          recheck: async () => {
+            if (await noteCover.recheck()) await send();
+          },
+        })
+      );
+    }
 
     /**
      * 文書が変わるたびに送り直すが、**まとめてから送る**。
@@ -3373,6 +3388,8 @@ export class ManuscriptEditorProvider
     subscriptions.push(
       panel.onDidChangeViewState((event) => {
         if (event.webviewPanel.visible) {
+          // 裏にいる間に扉絵が置き換わっていても、見えた瞬間に新しい絵で出す
+          noteCover.forget();
           void send();
           /*
             **下段（作品の合計・今日・一言）も測り直す**（2026-09-25）。
@@ -6247,21 +6264,6 @@ export async function noteImageUrisFor(
     if (uri !== undefined) out[src] = uri;
   }
   return out;
-}
-
-/**
- * 書く面の扉絵の枠に出す絵の場所の覚え（設計書6.69「書く面の題と扉絵の場所」）。
- * **確かめるのは開いたときと、扉絵を保存したあと（`forget`）だけ**（打つたびにファイルを見ない）。
- * `now` は絵が無ければ空文字（画面は「＋ 扉絵」の空の枠）
- */
-function noteCoverMemo(load: () => Promise<string | undefined>): { now(): Promise<string>; forget(): void } {
-  let seen: string | undefined;
-  return {
-    now: async () => (seen ??= (await load()) ?? ""),
-    forget: () => {
-      seen = undefined;
-    },
-  };
 }
 
 /**
