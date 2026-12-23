@@ -3,11 +3,16 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { runGit } from "../../../src/core/git";
+import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
 import { commitAll } from "../../../src/core/gitSetup";
+import type { WorkEntry } from "../../../src/models/types";
 import { setFileReaderForTests } from "../../../src/core/fileRead";
+import { finishReviewAndReturn, publishLedger } from "../../../src/features/finishReview";
 import { checkDeletionBeforeSend, commitAllAsking } from "../../../src/features/massDeletionAsk";
+import { setUpAndPush } from "../../../src/features/shareWithEditor";
 import { configureTestRepo, git } from "../support/gitTemplate";
-import { window } from "../support/vscodeStub";
+import { useRealFilesAndScreen } from "../support/twoMachines";
+import { window, workspace } from "../support/vscodeStub";
 
 /**
  * まとめて消えた形を、記録・送信の前に作者へ確かめる（設計書5.5.22）。**本物の git** で見る。
@@ -15,6 +20,9 @@ import { window } from "../support/vscodeStub";
  * フォルダーが読めない・一覧が空・本当に無い、のどれでも、最後はここで止まる。ふつうの1話の削除・改名・
  * 章のフォルダーへの移動では止めない。
  */
+
+// 編集者へ渡す・返却は VS Code の口からもファイルを見るので、そちらも本物のディスクへ向ける
+useRealFilesAndScreen();
 
 let base: string;
 let here: string;
@@ -163,24 +171,44 @@ describe("窓を出している間に、手元が変わったとき", () => {
   });
 });
 
-describe("送る前（記録済みで、まだ送っていない分）", () => {
-  /** ほかの道（VS Code のソース管理など）で、消えた形のまま記録された */
-  function recordedElsewhere(): void {
-    sent(many(5));
-    drop("本文");
-    git(here, "add", "-A");
-    git(here, "commit", "--quiet", "-m", "ほかの道の記録");
-  }
+/** ほかの道（VS Code のソース管理など）で、消えた形のまま記録された */
+function recordedElsewhere(): void {
+  sent(many(5));
+  drop("本文");
+  git(here, "add", "-A");
+  git(here, "commit", "--quiet", "-m", "ほかの道の記録");
+}
+/** GitHub 役にある話の数 */
+const storiesOnGithub = (): number =>
+  git(here, "ls-remote", "origin", "main") === ""
+    ? 0
+    : git(nodePath.join(base, "origin.git"), "ls-tree", "-r", "-z", "--name-only", "main")
+        .split("\0")
+        .filter((one) => one.startsWith("本文/")).length;
 
+describe("送る前（記録済みで、まだ送っていない分）", () => {
   test("押した同期では訊き、［送らない］なら止める", async () => {
     recordedElsewhere();
     answers = ["送らない"];
-    expect((await checkDeletionBeforeSend(here, runGit, true))?.reason).toContain("5話が無くなっているので、送っていません");
+    const reason = (await checkDeletionBeforeSend(here, runGit, true))?.reason;
+    expect(reason).toContain("5話が無くなった形で記録に入っているので、送っていません");
+    // もう記録に入っているので「変更を破棄」では戻らない。言った「復元」で本当に戻ることも見る
+    expect(reason).toContain("「復元」で、無くなる前の版へ戻せます");
+    expect(reason).not.toContain("変更を破棄");
     answers = ["消して送る"];
     expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();
     // 回線が無くて送れなかったあとの、自動の送り直しでは止めない
     expect(await checkDeletionBeforeSend(here, runGit, false)).toBeUndefined();
     expect(asked).toHaveLength(2);
+  });
+
+  test("止めたあとの知らせのとおり「復元」で戻せば、話が戻り、次は止めずに送れる", async () => {
+    recordedElsewhere();
+    const [, before] = await listCommits(here, 10, runGit);
+    expect(await restoreToCommit(here, before.id, await planRestore(here, before.id, runGit), runGit)).toEqual({ ok: true });
+    expect((await commitAll(here, "戻した", runGit)).ok).toBe(true);
+    expect(fs.readdirSync(nodePath.join(here, "本文"))).toHaveLength(5);
+    expect(await checkDeletionBeforeSend(here, runGit, false)).toBeUndefined();
   });
 
   test("自動の道では、訊かずに送らず、件数と題を言う", async () => {
@@ -215,6 +243,80 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
       reason: expect.stringContaining("確かめられなかった"),
       lasting: false,
     });
+  });
+});
+
+describe("編集者へ渡す送信（記録済みで、まだ送っていない分）", () => {
+  const work = { id: "w", title: "作品", folderPath: "使わない" } as WorkEntry;
+  const send = (askDeletion: boolean) => setUpAndPush(work, here, { run: runGit, askDeletion });
+
+  test("押した受け渡しでは訊き、［送らない］なら送らない。［消して送る］なら送る", async () => {
+    recordedElsewhere();
+    answers = ["送らない"];
+    expect(await send(true)).toMatchObject({
+      ok: false,
+      stopped: true,
+      detail:
+        "5話が無くなった形で記録に入っているので、送っていません。" +
+        "消した覚えが無いときは、作品の話を戻してから、もう一度「編集者へ受け渡し」を押してください。",
+    });
+    expect(storiesOnGithub()).toBe(5);
+    answers = ["消して送る"];
+    expect((await send(true)).ok).toBe(true);
+    expect(storiesOnGithub()).toBe(0);
+  });
+
+  test("自動の送り返しでは、訊かずに送らず、押す所を言う", async () => {
+    recordedElsewhere();
+    const result = await send(false);
+    expect(result).toMatchObject({ ok: false, stopped: true });
+    expect(result.detail).toContain("「編集者へ受け渡し」を押すと、確かめてから送れます");
+    expect(asked).toEqual([]);
+    expect(storiesOnGithub()).toBe(5);
+  });
+
+  test("初めて送るとき（向こうにまだ何も無い）は、比べる相手が無いことを理由に止めない", async () => {
+    many(3).forEach((one, index) => write(one, bodyOf(index + 1)));
+    expect((await send(true)).ok).toBe(true);
+    expect(asked).toEqual([]);
+    expect(storiesOnGithub()).toBe(3);
+  });
+});
+
+describe("編集者の返却の送信（記録済みで、まだ送っていない分）", () => {
+  const original = workspace.getConfiguration;
+  beforeEach(() => {
+    workspace.getConfiguration = (() => ({
+      get: <T>(key: string, fallback: T): T => (key === "mode" ? ("editor" as T) : fallback),
+    })) as typeof workspace.getConfiguration;
+    write(".aiwriter/history/edits.jsonl", '{"at":"0"}\n');
+  });
+  afterEach(() => {
+    workspace.getConfiguration = original;
+  });
+  const copy = (): WorkEntry => ({ id: "e", title: "預かった作品", folderPath: here }) as WorkEntry;
+
+  test("「校閲終了・返却」では訊き、［送らない］なら送らずに作者へ知らせるよう言う", async () => {
+    recordedElsewhere();
+    answers = ["返す", "送らない"];
+    expect(await finishReviewAndReturn(copy(), { run: runGit })).toMatchObject({
+      kind: "failed",
+      detail:
+        "5話が無くなった形で記録に入っているので、送っていません。" +
+        "消した覚えが無いときは、送らないまま、作者へ知らせてください。",
+    });
+    expect(storiesOnGithub()).toBe(5);
+    answers = ["返す", "消して送る"];
+    expect(await finishReviewAndReturn(copy(), { run: runGit })).toMatchObject({ kind: "done" });
+    expect(storiesOnGithub()).toBe(0);
+  });
+
+  test("静かな口（校閲の範囲を知らせる）では、訊かずに送らない", async () => {
+    recordedElsewhere();
+    const detail = await publishLedger(copy(), "校閲の範囲を知らせる", runGit);
+    expect(detail).toContain("「校閲終了・返却」を押すと、確かめてから送れます");
+    expect(asked).toEqual([]);
+    expect(storiesOnGithub()).toBe(5);
   });
 });
 

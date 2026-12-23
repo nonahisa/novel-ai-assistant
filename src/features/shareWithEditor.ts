@@ -83,7 +83,7 @@ import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLar
 import { indexLockedText } from "../core/gitFailureReason";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
-import { commitAllAsking } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
@@ -1824,6 +1824,13 @@ export async function setUpAndPush(
     }
   }
 
+  // 送る直前の関所（設計書5.5.22）。前の回に記録だけ済んで送れていない分も、ここで見る。
+  // 初めて送るときは、向こうにまだ何も無いので見ない（比べる相手が無く、「確かめられない」で止まってしまう）
+  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], destination, 15_000);
+  if (upstream.code === 0) {
+    const stopped = await checkDeletionBeforeSend(destination, run, deps.askDeletion === true, "share");
+    if (stopped) return { ok: false, detail: stopped.reason, stopped: true };
+  }
   const pushed = await pushSetUpstream(destination, branch, run);
   if (!pushed.ok) {
     return { ok: false, detail: pushed.detail ?? "送信できませんでした" };

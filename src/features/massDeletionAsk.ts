@@ -5,9 +5,11 @@ import { massDeletionPaths, type MassDeletion } from "../core/massDelete";
 import {
   MASS_DELETION_UNKNOWN,
   massDeletionDeclined,
+  massDeletionNotSent,
   massDeletionQuestion,
   massDeletionStopped,
   type MassDeletionStep,
+  type SendPlace,
 } from "../core/massDeleteText";
 import { normalizeForComparison } from "../core/paths";
 import { findMassDeletion, readRepoTop } from "../core/recordGuard";
@@ -85,7 +87,9 @@ export interface SendStop {
 export async function checkDeletionBeforeSend(
   cwd: string,
   run: GitCommandRunner,
-  ask: boolean
+  ask: boolean,
+  /** どの操作の送信か。知らせの「次に押す所」が変わる */
+  place: SendPlace = "sync"
 ): Promise<SendStop | undefined> {
   const first = await findMassDeletion(cwd, run, "unsent");
   if (!first.ok) return { reason: MASS_DELETION_UNKNOWN, lasting: false };
@@ -94,9 +98,9 @@ export async function checkDeletionBeforeSend(
   const rest = await findMassDeletion(cwd, run, "unsent", accepted.get(key));
   if (!rest.ok) return { reason: MASS_DELETION_UNKNOWN, lasting: false };
   if (!rest.value) return undefined;
-  if (!ask) return { reason: massDeletionStopped(rest.value), lasting: true };
+  if (!ask) return { reason: massDeletionStopped(rest.value, place), lasting: true };
   if (!(await askMassDeletion(rest.value, "send"))) {
-    return { reason: massDeletionDeclined(rest.value, "send"), lasting: true };
+    return { reason: massDeletionNotSent(rest.value, place), lasting: true };
   }
   add(key, massDeletionPaths(rest.value));
   return undefined;

@@ -31,6 +31,7 @@ import { CHOOSE_TEXT_TO_KEEP } from "../core/gitSyncMenuText";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { keysForHost } from "../core/keyLabels";
 import { findMissingWorksAt, noticeMissingWorksForEditor } from "./missingWorksNotice";
+import { checkDeletionBeforeSend } from "./massDeletionAsk";
 import { indexLockedText } from "../core/gitFailureReason";
 
 /**
@@ -232,7 +233,7 @@ export async function finishReviewAndReturn(
     }
 
     return runSerialized(editingQueueKey(work.folderPath), () =>
-      publishLedgerResult(work, "校閲終了・返却", run)
+      publishLedgerResult(work, "校閲終了・返却", run, true)
     );
   });
   if (done) {
@@ -336,7 +337,9 @@ interface PublishFailure {
 async function publishLedgerResult(
   work: WorkEntry,
   message: string,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  /** 編集者が押した道か。静かな口（校閲の範囲を知らせる）では訊かずに、送らないだけにする */
+  ask = false
 ): Promise<PublishFailure | undefined> {
   const local = (detail: string): PublishFailure => ({ detail, remote: false });
   // **頭で、本文などの未記録の変更が無いか確かめる**（「返す」の確認と同じ検査）。
@@ -357,6 +360,13 @@ async function publishLedgerResult(
   const committed = await commitLedger(work, message, run);
   if (committed) return local(committed);
 
+  // 送る直前の関所（設計書5.5.22）。合わせ直したあとの送り直しでも、もう一度見る
+  const blocked = async (): Promise<PublishFailure | undefined> => {
+    const stopped = await checkDeletionBeforeSend(work.folderPath, run, ask, "finishReview");
+    return stopped && local(stopped.reason);
+  };
+  const before = await blocked();
+  if (before) return before;
   let sent = await push(work.folderPath, run);
   if (!sent.ok && (await pushWasRejected(work.folderPath, run))) {
     logStep(`送信が断られたので、台帳を混ぜて合わせ直して送り直す（${work.title}）`);
@@ -365,6 +375,8 @@ async function publishLedgerResult(
     if (!reconciled.ok) return { detail: reconciled.detail, remote: true };
     const again = await commitLedger(work, message, run);
     if (again) return local(again);
+    const beforeAgain = await blocked();
+    if (beforeAgain) return beforeAgain;
     sent = await push(work.folderPath, run);
   }
   if (!sent.ok) {

@@ -1,5 +1,7 @@
 import type { MassDeletion } from "./massDelete";
-import { saveAndSyncLabel } from "./syncEntryNames";
+import { findAction } from "./actionTree";
+import { keysForHost } from "./keyLabels";
+import { finishReviewLabel, saveAndSyncLabel } from "./syncEntryNames";
 
 /**
  * 「消えた物が多すぎる」「読めない」で止めるときに、作者に見せる文（設計書5.5.22）。
@@ -55,19 +57,44 @@ export function massDeletionQuestion(
   };
 }
 
-/** 作者が［送らない］［記録しない］を選んだあとの報告 */
+/** どの操作の送信か：ふつうの同期・編集者へ受け渡し・校閲終了・返却 */
+export type SendPlace = "sync" | "share" | "finishReview";
+
+/** その送信をやり直すときに押す所の名前 */
+function sendLabelOf(place: SendPlace): string {
+  if (place === "share") return findAction("novelai.shareWithEditor")?.label ?? "編集者へ受け渡し";
+  return place === "finishReview" ? finishReviewLabel() : saveAndSyncLabel();
+}
+
+/**
+ * 記録済みの分を送る前に、［送らない］を選んだあとの報告。**もう記録に入っているので、「変更を破棄」では戻らない。**
+ * 戻し方は押した場所で違う。写しは作品から作り直すので作品の側を戻し、編集者の手元には戻す道が無いので作者へ知らせる
+ */
+export function massDeletionNotSent(found: MassDeletion, place: SendPlace): string {
+  const next = {
+    sync: `「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版へ戻せます。`,
+    share: `作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`,
+    finishReview: "送らないまま、作者へ知らせてください。",
+  }[place];
+  return (
+    `${massDeletionCount(found)}が無くなった形で記録に入っているので、送っていません。` +
+    `消した覚えが無いときは、${next}`
+  );
+}
+
+/** 記録の前に、作者が［送らない］［記録しない］を選んだあとの報告 */
 export function massDeletionDeclined(found: MassDeletion, step: MassDeletionStep): string {
   return (
     `${massDeletionCount(found)}が無くなっているので、${step === "send" ? "送っていません" : "記録していません"}。` +
-    "消した覚えが無いときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選ぶと、前に記録した中身で戻ります。"
+    keysForHost("消した覚えが無いときは、左の端の「ソース管理」で、その話を右クリックして「変更を破棄」を選ぶと、前に記録した中身で戻ります。")
   );
 }
 
 /** 作者に訊けない道（開いたときの点検・自動の送り直し）で止めた知らせ */
-export function massDeletionStopped(found: MassDeletion): string {
+export function massDeletionStopped(found: MassDeletion, place: SendPlace = "sync"): string {
   return (
     `消えた物が多いので、GitHub へ送っていません（${massDeletionCount(found)}）。` +
-    `「${saveAndSyncLabel()}」を押すと、確かめてから送れます。\n${listed(found)}`
+    `「${sendLabelOf(place)}」を押すと、確かめてから送れます。\n${listed(found)}`
   );
 }
 
