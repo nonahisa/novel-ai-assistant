@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import {
@@ -47,10 +48,13 @@ export async function openForeshadows(work: WorkEntry): Promise<void> {
   // **読めなかったファイルは黙って落とさない。** 勝手に直しはしないが、
   // 一覧に出ていないものがあることは伝える
   if (loaded.errors.length > 0) {
-    void vscode.window.showWarningMessage(
+    showLoadErrorNotice(
+      work,
+      "warning",
       `読み込めない伏線が ${loaded.errors.length} 件あります（${loaded.errors
         .map((error) => error.file)
-        .join("、")}）。残りだけを並べます。`
+        .join("、")}）。残りだけを並べます。`,
+      loaded.errors
     );
   }
 
@@ -159,10 +163,13 @@ export async function setForeshadowStatus(work: WorkEntry): Promise<void> {
     return;
   }
   if (loaded.errors.length > 0) {
-    void vscode.window.showWarningMessage(
+    showLoadErrorNotice(
+      work,
+      "warning",
       `読み込めない伏線が ${loaded.errors.length} 件あります（${loaded.errors
         .map((error) => error.file)
-        .join("、")}）。残りだけを並べます。`
+        .join("、")}）。残りだけを並べます。`,
+      loaded.errors
     );
   }
   if (loaded.records.length === 0) {

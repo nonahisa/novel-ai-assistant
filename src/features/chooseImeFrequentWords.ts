@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import type { WorkEntry } from "../models/types";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { imeExcludedKey, imeFrequentExcludedKey } from "../core/imeDictionary";
@@ -28,9 +29,12 @@ export async function chooseImeFrequentWords(
   if (!state) return false;
   const loaded = await loadDictionaryForWork(work);
   if (!loaded.ok) {
-    await vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       "読み込めない設定ファイルがあるため、よく使う語を選べませんでした。" +
-        `（${loaded.errorFiles.join("、")}）`
+        `（${loaded.errorFiles.join("、")}）`,
+      loaded.errors
     );
     return false;
   }

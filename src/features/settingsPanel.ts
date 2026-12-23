@@ -1,5 +1,8 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
+import { canRepairDuplicateIds, repairDuplicateIds, type SettledId } from "./duplicateIdRepair";
+import { kindOfSettingsFile } from "../core/externalChanges";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { listenForFocusWithoutPointer, showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { WorkEntry } from "../models/types";
 import {
@@ -572,7 +575,7 @@ export class SettingsPanel {
   private customFieldSet: CustomFieldSet = emptyCustomFieldSet();
   /** 「反映待ちの更新が N 件あります」。0件なら空で、画面は入口を隠す */
   private pendingUpdatesText = "";
-  private loadErrors: Array<{ file: string; message: string }> = [];
+  private loadErrors: RecordLoadError[] = [];
   /**
    * 人物のうち読み込めなかったファイル。重複の候補（設計書6.5.4）を出すかを決める。
    * ほかの種類の壊れたファイルでは止めない（詳細メニューの「重複をまとめる」と同じ）
@@ -883,6 +886,22 @@ export class SettingsPanel {
     alias?: string
   ): void {
     this.post({ type: "readingFilled", kind, id, reading, ...(alias ? { alias } : {}) });
+  }
+
+  /**
+   * 番号の重なりを直したことを画面へ伝える（設計書5.5.5.1）。
+   *
+   * 画面は開いている1件を番号で覚えている。番号を替えた人物を開いたままにすると、
+   * 次の［保存］が、元の番号を保った**別の人物**へ書き込んでしまう
+   */
+  followRenumbered(settled: readonly SettledId[]): void {
+    this.post({
+      type: "renumbered",
+      records: settled.flatMap(({ directory, name, oldId, newId }) => {
+        const kind = kindOfSettingsFile(`/${directory}/${oldId}.json`);
+        return kind && kind !== "customFields" ? [{ kind, name, oldId, newId }] : [];
+      }),
+    });
   }
 
   async initialize(): Promise<void> {
@@ -1566,6 +1585,10 @@ export class SettingsPanel {
           return;
         case "openPendingUpdates":
           await this.handleOpenPendingUpdates();
+          return;
+        case "repairDuplicateIds":
+          // 選ぶ窓を待たない。放っておかれても、パネルのほかの操作を止めない
+          void repairDuplicateIds(this.work);
           return;
       }
     } catch (error) {
@@ -3831,6 +3854,8 @@ export class SettingsPanel {
         pendingUpdates: this.pendingUpdatesText,
         mergeCandidates: this.mergeCandidateViews(),
         mergeBlocked: this.mergeBlockedNotice(),
+        // 番号の重なり（設計書5.5.5.1）。読み込みの失敗と同じ時に増減する
+        duplicateIds: canRepairDuplicateIds(this.loadErrors),
       });
       return;
     }
@@ -4594,6 +4619,8 @@ type PanelMessage =
   | { type: "applyRuby" }
   /** 反映待ちの更新を確かめる（「更新分を反映」を開く。2026-09-23） */
   | { type: "openPendingUpdates" }
+  /** 同じ番号の資料が2つあるのを直す（設計書5.5.5.1） */
+  | { type: "repairDuplicateIds" }
   /** その人物を中心にした人物相関図を開く（設計書6.38.3） */
   | { type: "relationGraph"; kind: SettingsKind; id: string }
   | { type: "locationSketch"; kind: SettingsKind; id: string }
@@ -4708,6 +4735,11 @@ type OutgoingMessage =
       notice: string;
     }
   | { type: "detail"; detail: DetailView }
+  /** 番号の重なりを直した（設計書5.5.5.1）。番号を保ったものも入る */
+  | {
+      type: "renumbered";
+      records: Array<{ kind: SettingsKind; name: string; oldId: string; newId: string }>;
+    }
   /**
    * 一人称の作品と分かったので、地の文の語り手の欄を後から足す（2026-12-06）。
    * 人物の id ごとの欄。画面は開いている人物の分だけを、描き直さずに足す

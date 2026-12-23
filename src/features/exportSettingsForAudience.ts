@@ -1,5 +1,6 @@
 import { keysForHost } from "../core/keyLabels";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
 import { atomicWriteFile } from "../core/atomicWrite";
@@ -706,11 +707,14 @@ async function loadExportData(
     ...loadedWorld.errors,
   ];
   if (errors.length > 0) {
-    await vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       "読み込めない設定ファイルがあるため、書き出しませんでした。" +
         "欠けたまま渡すと、足りないことに相手が気づけないためです。（" +
         errors.map((error) => error.file).join("・") +
-        "）"
+        "）",
+      errors
     );
     return undefined;
   }

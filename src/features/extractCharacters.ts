@@ -2,6 +2,7 @@ import { confirmAiOf } from "../core/confirmMemory";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import type { FeatureRunResult } from "../core/proofreadingSuite";
 import * as path from "../core/paths";
 import { WorkEntry } from "../models/types";
@@ -536,18 +537,25 @@ export async function extractCharacters(
     const msg = loaded.errors
       .map((e) => `${e.file}: ${e.message}`)
       .join("\n");
-    const answer = await vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       `読み込めない設定ファイルがあります。上書きを避けるため処理を中止します。\n${msg}`,
-      "詳細を表示",
-      "閉じる"
+      loaded.errors,
+      [
+        {
+          label: "詳細を表示",
+          act: async () => {
+            const doc = await vscode.workspace.openTextDocument({
+              content: msg,
+              language: "text",
+            });
+            await vscode.window.showTextDocument(doc);
+          },
+        },
+        { label: "閉じる" },
+      ]
     );
-    if (answer === "詳細を表示") {
-      const doc = await vscode.workspace.openTextDocument({
-        content: msg,
-        language: "text",
-      });
-      await vscode.window.showTextDocument(doc);
-    }
     return "failed";
   }
 

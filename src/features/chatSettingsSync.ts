@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import type { WorkEntry } from "../models/types";
 import type { AIRegistry } from "../ai/registry";
 import { AIError, recoveryForAIError, type GenerateResult } from "../ai/types";
@@ -207,9 +208,12 @@ export async function applyChatToSettings(
   const characterStore = new CharacterStore(work);
   const loaded = await characterStore.loadAll();
   if (loaded.errors.length > 0) {
-    void vscode.window.showWarningMessage(
+    showLoadErrorNotice(
+      work,
+      "warning",
       `読み込めない人物設定が ${loaded.errors.length} 件あるため、` +
-        "相談からの反映を見送りました。"
+        "相談からの反映を見送りました。",
+      loaded.errors
     );
     return { ...EMPTY, failed: true };
   }

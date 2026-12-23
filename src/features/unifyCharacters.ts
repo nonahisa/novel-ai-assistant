@@ -1,5 +1,6 @@
 import { revealFolder } from "../views/openDocument";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { WorkEntry } from "../models/types";
 import type { Character } from "../models/character";
@@ -39,7 +40,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
   const blocked = describeDecisionBlockedByLoadErrors(loaded.errors);
   if (blocked) {
     // 壊れたJSONがあるまま統合すると、読めていない人物を見落とす
-    await vscode.window.showErrorMessage(blocked);
+    showLoadErrorNotice(work, "error", blocked, loaded.errors);
     return;
   }
 

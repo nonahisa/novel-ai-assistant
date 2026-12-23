@@ -737,6 +737,7 @@ import { GENERATED_DIR } from "./core/generatedFiles";
 import { setTuningStoreRoot } from "./core/modelTuningStore";
 import { formatDayTime } from "./core/timestampedFileName";
 import { notifyDone, whenNoticePicked } from "./views/notify";
+import { setDuplicateIdRepairHost } from "./features/duplicateIdRepair";
 import { initBackupPickFolder } from "./features/backupPickFolder";
 import { keysForHost } from "./core/keyLabels";
 
@@ -2529,6 +2530,18 @@ export async function activate(
     // 開いていなければ何もしない（勝手に画面を開かない）
     await findOpenSettingsPanel(work.id)?.refreshFromDisk();
   };
+
+  // 番号の重なりの修正（設計書5.5.5.1）。読み直しは外の変更と同じ道を通す
+  setDuplicateIdRepairHost({
+    pendingRenameCharacterId: (workId) =>
+      loadPendingRename(verifiedState(context.workspaceState), workId)?.characterId,
+    afterRepair: async (work, settled) => {
+      // **読み直しより先に、開いている1件の番号を合わせる**（別の人物へ保存させない）
+      findOpenSettingsPanel(work.id)?.followRenumbered(settled);
+      await reloadAfterExternalChange(work);
+      refreshActionBadges();
+    },
+  });
 
   const settingsWatcher = new SettingsWatcher(
     registry,

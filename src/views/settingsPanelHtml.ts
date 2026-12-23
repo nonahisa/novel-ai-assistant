@@ -189,6 +189,7 @@ textarea { resize: vertical; min-height: 32px; }
 }
 #apply-ruby:hover { background: var(--vscode-button-secondaryHoverBackground); }
 /* 反映待ちの更新の入口。hidden 属性を display で打ち消さないよう、出すときだけ flex にする */
+#duplicate-ids:not([hidden]),
 #pending-updates:not([hidden]) {
   display: flex;
   flex-wrap: wrap;
@@ -200,6 +201,7 @@ textarea { resize: vertical; min-height: 32px; }
   background: var(--vscode-inputValidation-infoBackground, var(--vscode-editorWidget-background));
   border: 1px solid var(--vscode-inputValidation-infoBorder, var(--vscode-focusBorder));
 }
+#duplicate-ids-open,
 #pending-updates-open {
   padding: 2px 8px;
   border: none;
@@ -209,6 +211,7 @@ textarea { resize: vertical; min-height: 32px; }
   color: var(--vscode-button-foreground);
   font-size: inherit;
 }
+#duplicate-ids-open:hover,
 #pending-updates-open:hover { background: var(--vscode-button-hoverBackground); }
 /*
   重複の候補（設計書6.5.4。作者の依頼 2026-10-19 夜）。登場人物の一覧の上に置く。
@@ -553,6 +556,11 @@ button.danger:hover {
       <button id="pending-updates-open" type="button"
         title="提案パネルで1件ずつ確かめて反映します">確かめて反映</button>
     </div>
+    <!-- 同じ番号の資料が2つあるときだけ出す（設計書5.5.5.1）。どのタブの資料でも出すのでタブの上 -->
+    <div id="duplicate-ids" hidden>
+      <span>同じ番号の資料が2つ以上あります</span>
+      <button id="duplicate-ids-open" type="button">番号の重なりの修正</button>
+    </div>
     <div id="tabs"></div>
     <input id="search" type="text" placeholder="名前で絞り込む">
     <div id="list"></div>
@@ -678,6 +686,8 @@ button.danger:hover {
     pendingUpdates: document.getElementById("pending-updates"),
     pendingUpdatesText: document.getElementById("pending-updates-text"),
     pendingUpdatesOpen: document.getElementById("pending-updates-open"),
+    duplicateIds: document.getElementById("duplicate-ids"),
+    duplicateIdsOpen: document.getElementById("duplicate-ids-open"),
   };
 
   /**
@@ -692,6 +702,15 @@ button.danger:hover {
 
   el.pendingUpdatesOpen.addEventListener("click", function () {
     vscode.postMessage({ type: "openPendingUpdates" });
+  });
+
+  /** 番号の重なりの入口を出し入れする。知らせに印が無いときは触らない */
+  function renderDuplicateIds(has) {
+    if (typeof has === "boolean") el.duplicateIds.hidden = !has;
+  }
+
+  el.duplicateIdsOpen.addEventListener("click", function () {
+    vscode.postMessage({ type: "repairDuplicateIds" });
   });
 
   /**
@@ -2504,12 +2523,35 @@ button.danger:hover {
         renderTabs();
         renderList();
         renderPendingUpdates(message.pendingUpdates);
+        renderDuplicateIds(message.duplicateIds);
         setStatus(message.notice || "");
         break;
       case "detail":
         detail = message.detail;
         renderDetail();
         break;
+      /*
+        番号の重なりを直した（設計書5.5.5.1）。開いている1件が、直したあとのどれかを
+        名前で決める。決まれば番号だけを合わせ、書きかけは残す。同じ名前どうしで
+        決まらなければ閉じる——別の人物へ保存するより、選び直してもらうほうがよい
+      */
+      case "renumbered": {
+        if (!detail) break;
+        const same = message.records.filter(function (record) {
+          return record.kind === detail.kind && record.oldId === detail.id;
+        });
+        if (same.length === 0) break;
+        const mine = same.filter(function (record) { return record.name === detail.name; });
+        if (mine.length === 1) {
+          detail.id = mine[0].newId;
+          selected = { kind: detail.kind, id: detail.id };
+        } else {
+          detail = null;
+          selected = null;
+          renderDetail();
+        }
+        break;
+      }
       /*
         原稿でIMEの読みを拾い、空だった読みを裏で埋めた（設計書6.42.2）。
         **開いている項目の読みの欄だけを書き換え、描き直さない**——描き直すと
@@ -2672,6 +2714,7 @@ button.danger:hover {
         renderList();
         renderDetail();
         renderPendingUpdates(message.pendingUpdates);
+        renderDuplicateIds(message.duplicateIds);
         setStatus(message.notice || "保存しました。");
         break;
       /*
@@ -2699,6 +2742,7 @@ button.danger:hover {
         renderTabs();
         renderList();
         renderPendingUpdates(message.pendingUpdates);
+        renderDuplicateIds(message.duplicateIds);
         setStatus(message.notice || "");
         break;
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる
