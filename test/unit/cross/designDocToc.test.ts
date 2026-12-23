@@ -65,13 +65,6 @@ function anchors(lines: string[]): Set<string> {
 interface DocSpec {
   name: string;
   path: string;
-  /**
-   * 目次に載せなくてよい見出し。
-   *
-   * 引継ぎ書の「8. 作業の記録」は日付順の記録が94節あり、
-   * 並べると目次が目次でなくなる。**章そのものは目次に載せる。**
-   */
-  skipSectionsAfter?: string;
 }
 
 const DOCS: DocSpec[] = [
@@ -79,7 +72,6 @@ const DOCS: DocSpec[] = [
   {
     name: "引継ぎ書",
     path: "docs/進捗と引継ぎ.md",
-    skipSectionsAfter: "8. 作業の記録（日付順・読み飛ばして構いません）",
   },
 ];
 
@@ -88,16 +80,12 @@ for (const doc of DOCS) {
   const lines = text.split(/\r?\n/);
   const all = headings(lines);
 
-  const skipFrom = doc.skipSectionsAfter
-    ? (all.find((h) => h.text === doc.skipSectionsAfter)?.line ?? Infinity)
-    : Infinity;
-
   /** 目次に載っているべき見出し */
   const expected = all.filter(
     (h) =>
       h.text !== "目次" &&
       h.text !== "いまの状態" &&
-      (h.level === 2 || (h.level === 3 && h.line < skipFrom))
+      (h.level === 2 || h.level === 3)
   );
 
   describe(`${doc.name}の節番号`, () => {

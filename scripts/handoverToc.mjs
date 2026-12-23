@@ -38,13 +38,11 @@ function slugify(heading) {
     .replace(/-+$/, "");
 }
 
-// 目次は章（##）と、8章より前の節（###）だけにする。
-// 8章（作業の記録）は節が90以上あり、並べると目次が目次でなくなる
-const journalAt = lines.findIndex((line) => /^## 8\. 作業の記録/.test(line));
+// 目次は章（##）と節（###）。日付つきの記録は月ごとのファイル（docs/記録-YYYY-MM.md）にあり、ここには無い
 const seen = new Map();
 const toc = [];
 let inFence = false;
-lines.forEach((line, index) => {
+lines.forEach((line) => {
   if (/^```/.test(line)) {
     inFence = !inFence;
     return;
@@ -53,7 +51,6 @@ lines.forEach((line, index) => {
   const matched = /^(#{2,3})\s+(.+?)\s*$/.exec(line);
   if (!matched) return;
   const level = matched[1].length;
-  if (level === 3 && index > journalAt) return;
   // 目次そのものを目次へ入れない
   if (matched[2] === "目次") return;
 
@@ -66,8 +63,6 @@ lines.forEach((line, index) => {
 
 const section = [
   "## 目次",
-  "",
-  "8章（作業の記録）の中の節は、数が多いため目次に載せていません。",
   "",
   ...toc,
   "",

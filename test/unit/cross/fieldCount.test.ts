@@ -12,7 +12,7 @@ import { countField, formatCount, readMarker } from "../../../scripts/fieldCount
 */
 
 const LIST = "docs/実機確認リスト.md";
-const HANDOVER = "docs/進捗と引継ぎ.md";
+const HANDOVER = "docs/記録-2026-10.md";
 const START = "<!-- field-moved-done-section: start -->";
 const END = "<!-- field-moved-done-section: end -->";
 
@@ -34,10 +34,6 @@ describe("実機確認リストと引継ぎ書2章の写し", () => {
     const e = handover.indexOf(END);
     expect(s, "引継ぎ書に写しの節の始まりの印がありません").toBeGreaterThanOrEqual(0);
     expect(e, "写しの節の終わりの印が始まりより前か、ありません").toBeGreaterThan(s);
-    // 写しの節は2章の中（8章より前）に置く
-    const journal = handover.search(/^## 8\. 作業の記録/m);
-    expect(e).toBeLessThan(journal);
-
     const copied = countLines(handover.slice(s, e), /^\s*- \[[xX]\]/);
     expect(copied).toBe(readMarker(list, "field-moved-done"));
   });
