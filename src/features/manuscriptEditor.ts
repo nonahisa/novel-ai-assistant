@@ -5551,14 +5551,18 @@ export class ManuscriptEditorProvider
       measure = kind ? measureKindText(kind, text, counts, memoMarkers)?.short : undefined;
       this.lastCounts.set(panel, { input, value, measure });
     }
-    await panel.webview.postMessage({
-      type: "count",
-      ...(measure ? { measure } : {}),
-      // **下段の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
-      // 画面側で数え直すと、純／総の設定やルビの扱いが食い違う。
-      // 上の帯にも同じ字数を出していたが、重複なので消した（同日の指示）
-      value,
-    });
+    try {
+      await panel.webview.postMessage({
+        type: "count",
+        ...(measure ? { measure } : {}),
+        // **下段の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
+        // 画面側で数え直すと、純／総の設定やルビの扱いが食い違う。
+        // 上の帯にも同じ字数を出していたが、重複なので消した（同日の指示）
+        value,
+      });
+    } catch {
+      // 数えている間に閉じた画面。出す先が無いだけなので、呼び手へ投げない
+    }
   }
 
   /**

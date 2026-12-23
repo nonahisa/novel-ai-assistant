@@ -57,8 +57,10 @@ describe("原稿エディタが外の変更に追いつく", () => {
     expect(code).toMatch(
       /selfEditing = true;[\s\S]*?\(\) => applyScreenEdit\(item\)[\s\S]*?selfEditing = false;/
     );
+    // 断られたら当て直す（core/screenEditRetry.ts）。待っている間の変更は自分のものではないので、
+    // 待つ間だけ印を下ろし、当てる前に立て直す（2026-12-23）
     expect(code).toMatch(
-      /const applyScreenEdit = async[\s\S]*?await this\.applyEdit\(document, decision\.text\)/
+      /const applyScreenEdit = async[\s\S]*?applyWithRebase\(\{[\s\S]*?this\.applyEdit\(document, text\)[\s\S]*?selfEditing = false;\s*await [^;]*;\s*selfEditing = true;/
     );
   });
 

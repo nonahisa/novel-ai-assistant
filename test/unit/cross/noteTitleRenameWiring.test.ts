@@ -27,7 +27,7 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
     expect(wait).toBeGreaterThan(0);
     // 校閲中の確かめ・文書を読む所より先
     expect(apply.indexOf("this.lockedByEditor(document)")).toBeGreaterThan(wait);
-    expect(apply.indexOf("const before = toLf(document.getText())")).toBeGreaterThan(wait);
+    expect(apply.indexOf("before = toLf(document.getText())")).toBeGreaterThan(wait);
   });
 
   test("走っている保存を、始まりと終わりの両方で見張る。画面の保存は、済む前に時刻を控える", () => {
