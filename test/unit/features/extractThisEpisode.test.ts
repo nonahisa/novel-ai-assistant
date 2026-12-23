@@ -929,6 +929,39 @@ describe("範囲が分かる字を出す", () => {
   });
 });
 
+describe("「以降は訊かない」の覚えは、作品全体と分ける", () => {
+  const AI = { providerId: "ollama", model: "test-model", paid: false };
+  const remember = (id: string): void => {
+    harness.settings["confirm.remembered"] = { [id]: { answer: "実行", ai: [AI] } };
+  };
+
+  beforeEach(async () => {
+    for (let chapter = 1; chapter <= 3; chapter++) {
+      await harness.put(episodeFile(chapter), episodeText(chapter));
+    }
+  });
+
+  test("この話で覚えた答えは、この話の回だけ素通りする。全話を送る回は必ず訊く", async () => {
+    remember("ai.run.extractThisEpisode");
+
+    await runEpisode(episodeFile(3));
+    expect(confirms.shown).toHaveLength(0);
+
+    await runWhole();
+    expect(confirms.shown).toHaveLength(1);
+  });
+
+  test("作品全体で覚えた答えでは、この話の回を素通りさせない", async () => {
+    remember("ai.run.extractCharacters");
+
+    await runEpisode(episodeFile(3));
+    expect(confirms.shown).toHaveLength(1);
+
+    await runWhole();
+    expect(confirms.shown).toHaveLength(1);
+  });
+});
+
 describe("全話を読んだことにしない", () => {
   beforeEach(async () => {
     for (let chapter = 1; chapter <= 3; chapter++) {

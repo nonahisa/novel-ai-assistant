@@ -220,7 +220,8 @@ export async function createExtractHarness(): Promise<ExtractHarness> {
         .sort();
     },
     async dispose() {
-      await fsp.rm(base, { recursive: true, force: true });
+      // 遅い PC では、書き終わったばかりのファイルがまだ離れていないことがある
+      await fsp.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     },
   };
   return harness;
