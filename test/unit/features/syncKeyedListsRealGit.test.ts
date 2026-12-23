@@ -33,6 +33,8 @@ vi.mock("../../../src/core/logger", async (importOriginal) => {
 
 const screen = useRealFilesAndScreen();
 const KEEP = "設定/keep_words.json";
+const NOTATION = "設定/notation_choices.json";
+const IJI = "設定/iji_dokun_choices.json";
 
 type Item = Record<string, unknown>;
 /**
@@ -42,6 +44,10 @@ type Item = Record<string, unknown>;
 const DAYS: Record<string, string> = { はよ: "2026-12-01", あかん: "2026-12-02", せや: "2026-12-03", ほな: "2026-12-04" };
 const word = (text: string, extra: Item = {}): Item => ({ word: text, note: "", addedAt: DAYS[text], ...extra });
 const words = (...items: Item[]): string => `${JSON.stringify({ schemaVersion: 1, words: items }, null, 2)}\n`;
+/** 表記の決めごと・異字同訓の1件。決めた日も件ごとに変える（上と同じわけ） */
+const notation = (surface: string, reading: string, day: number): Item => ({ surface, reading, decidedAt: `2026-12-0${day}` });
+const iji = (group: string, kanji: string, day: number): Item => ({ group, kanji, reading: group, decidedAt: `2026-12-0${day}` });
+const choices = (...items: Item[]): string => `${JSON.stringify({ schemaVersion: 1, choices: items }, null, 2)}\n`;
 
 describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直したとき（%s・本物の git）", { timeout: 60_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
@@ -66,7 +72,8 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
     two.sendFromThere({ [file]: text }, "一覧のはじめ");
     two.here.git("merge", "-q", "--ff-only", "origin/main");
   };
-  const listOf = (text: string): unknown[] => (JSON.parse(text) as { words: unknown[] }).words;
+  const listOf = (text: string, field: "words" | "choices" = "words"): unknown[] =>
+    (JSON.parse(text) as Record<typeof field, unknown[]>)[field];
   /** 訊かれず、送り終えて、手元と GitHub が同じ */
   const expectSettled = (file: string): void => {
     expect(screen.quickPicks, "選ぶ窓が出ました").toEqual([]);
@@ -125,6 +132,53 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
     );
     expect(screen.quickPicks.map((one) => one.title)).toEqual(["keep_words.json：どちらの文を残しますか"]);
     expect(listOf(two.here.read(KEEP))).toEqual([word("はよ"), word("ほな")]);
+  });
+
+  test("表記の決めごと・異字同訓の通す字も、1回の同期で両方の足しが残り、外した件は戻らない", async () => {
+    startFrom(NOTATION, choices(notation("出来る", "できる", 1), notation("事", "こと", 2)));
+    startFrom(IJI, choices(iji("kiku", "聞", 1)));
+    two.sendFromThere({
+      [NOTATION]: choices(notation("出来る", "できる", 1), notation("綺麗", "きれい", 3)),
+      [IJI]: choices(iji("kiku", "聞", 1), iji("au", "逢", 3)),
+    });
+    two.here.write(
+      NOTATION,
+      choices(notation("出来る", "できる", 1), notation("事", "こと", 2), notation("分かる", "わかる", 4))
+    );
+    two.here.write(IJI, choices(iji("kiku", "聞", 1), iji("kiku", "聴", 4)));
+    await sync();
+    expect(listOf(two.here.read(NOTATION), "choices")).toEqual([
+      notation("出来る", "できる", 1),
+      notation("分かる", "わかる", 4),
+      notation("綺麗", "きれい", 3),
+    ]);
+    expect(listOf(two.here.read(IJI), "choices")).toEqual([iji("kiku", "聞", 1), iji("kiku", "聴", 4), iji("au", "逢", 3)]);
+    expectSettled(NOTATION);
+    expectSettled(IJI);
+  });
+
+  test("同じ読みを2台で違う表記に決めていたら、決めずに訊き、選んだほうが送られる", async () => {
+    startFrom(NOTATION, choices(notation("出来る", "できる", 1)));
+    two.sendFromThere({ [NOTATION]: choices(notation("出来る", "できる", 1), notation("解る", "わかる", 3)) });
+    const mine = choices(notation("出来る", "できる", 1), notation("分かる", "わかる", 4));
+    two.here.write(NOTATION, mine);
+    screen.answers.unshift("1件ずつ選ぶ");
+    screen.picks.push("左の文を残す");
+    await sync();
+    expect(screen.quickPicks.map((one) => one.title)).toEqual(["notation_choices.json：どちらの文を残しますか"]);
+    expect(two.remoteText(NOTATION)).toBe(mine);
+  });
+
+  test("合わせて残した知らない欄は、そのあと1語足しても消えない", async () => {
+    startFrom(KEEP, words(word("はよ")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("せや", { 色: "赤" })) });
+    two.here.write(KEEP, words(word("はよ"), word("ほな")));
+    await sync();
+    await new KeepWordStore(two.work).add("あかん");
+    await sync();
+    expect(listOf(two.here.read(KEEP))).toContainEqual(word("せや", { 色: "赤" }));
+    expect(listOf(two.here.read(KEEP))).toHaveLength(4);
+    expectSettled(KEEP);
   });
 
   test("2台で3往復しても書き換えが行き来せず、足し終えたら記録が増えない", async () => {
