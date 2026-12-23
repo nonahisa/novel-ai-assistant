@@ -7,14 +7,14 @@ import type { GitSyncStatus } from "../core/git";
  *
  * - `received`：早送りで取り込んだ
  * - `nothing`：受け取るものが無かった（取り寄せたうえで遅れていない）
- * - `skipped`：受け取らなかった。理由は作者に見せる1文
- * - `conflicted`：取り込んだが、退避した書きかけを戻すときに食い違った（残す文を選ぶ要がある）
+ * - `skipped`：受け取らなかった。理由は作者に見せる1文。`next` があれば、押す所を知らせに出す
+ * - `conflicted`：食い違ったままのファイルがある（残す文を選ぶ要がある）
  * - `failed`：受け取れなかった。理由は作者に見せる1文（詳しくはログ）
  */
 export type ReceiveOutcome =
   | { kind: "received"; behind: number }
   | { kind: "nothing" }
-  | { kind: "skipped"; reason: string }
+  | { kind: "skipped"; reason: string; next?: "saveAndSync" }
   | { kind: "conflicted" }
   | { kind: "failed"; reason: string };
 

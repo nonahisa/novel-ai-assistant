@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { GitCommandRunner } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
+import { isFastForward, noConflictAnswer } from "./conflictCheck";
 import { FileType, workspace } from "./vscodeStub";
 
 /**
@@ -73,6 +74,8 @@ export function setUpMissingWork(): MissingWorkHarness {
         return { code: -1, stdout: "", stderr: `spawn git ENOENT (cwd: ${cwd})` };
       }
       const joined = args.join(" ");
+      const clean = noConflictAnswer(args);
+      if (clean) return clean;
       if (args[0] === "--version") return { code: 0, stdout: "git version 2.51", stderr: "" };
       if (joined === "rev-parse --show-toplevel") return { code: 0, stdout: library, stderr: "" };
       if (joined === "rev-parse --is-inside-work-tree --show-toplevel") {
@@ -107,7 +110,7 @@ export function setUpMissingWork(): MissingWorkHarness {
       harness.folders.add(norm(moved.folderPath));
     },
     writes() {
-      return harness.calls.filter((args) => WRITE_COMMANDS.includes(args[0]));
+      return harness.calls.filter((args) => WRITE_COMMANDS.includes(args[0]) || isFastForward(args));
     },
     missingNotices() {
       return harness.warned.filter((one) => one.message.includes("作品のフォルダーが見つからない"));

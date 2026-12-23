@@ -1,15 +1,36 @@
 import type { GitCommandResult } from "../../../src/core/git";
 
+/** 作り物の git が答える、GitHub 側の先頭の記録 */
+export const FAKE_UPSTREAM = "0123456789abcdef0123456789abcdef01234567";
+
 /**
- * 食い違いの確かめ（`pullFastForwardAutostash` のあとと、`commitAll` の直前。2026-12-23）で
- * 走る読むだけの命令。作り物の git に「食い違いは無い」と答えさせ、命令の並びにも数えない。
+ * 食い違いの確かめ（記録の前の取り込みと、`commitAll` の直前。設計書5.5.18 ①）で走る、読むだけの命令。
+ * 作り物の git に「GitHub で変わったファイルと手元の直しは重なっていない・食い違ったままのファイルは無い」と
+ * 答えさせ、命令の並びにも数えない。
  *
- * **食い違ったときの動きは、本物の git で見る**（`features/gitSyncRealConflict.test.ts`）。
- * 終了コードを作り物で決めていたために、本物と違う形のまま試験が通っていた。
+ * **重なったとき・食い違ったときの動きは、本物の git で見る**（`features/syncOverlapRealGit.test.ts`・
+ * `features/gitSyncRealConflict.test.ts`）。終了コードを作り物で決めていたために、本物と違う形のまま
+ * 試験が通っていた。
  */
 export function noConflictAnswer(args: readonly string[]): GitCommandResult | undefined {
+  const ok = (stdout: string): GitCommandResult => ({ code: 0, stdout, stderr: "" });
   const line = args.join(" ");
-  return line === "ls-files -u -z" || line === "diff --name-only --diff-filter=U -z"
-    ? { code: 0, stdout: "", stderr: "" }
-    : undefined;
+  if (line === "rev-parse -q --verify @{upstream}^{commit}") return ok(`${FAKE_UPSTREAM}\n`);
+  if (args[0] === "diff-tree") return ok("");
+  if (line === READ_UNMERGED || line === "diff --name-only --diff-filter=U -z") return ok("");
+  return undefined;
+}
+
+/** 食い違ったままのファイルを訊く命令（`readUnmergedFiles`） */
+export const READ_UNMERGED = "ls-files -u -z --full-name -- :/";
+
+/** 記録の前の早送り（`fastForwardKeepingEdits` の3つ目の手） */
+export function isFastForward(args: readonly string[]): boolean {
+  return args.includes("merge") && args.includes("--ff-only");
+}
+
+/** 記録・取り込み・送信の順番を見るための名前。記録の前の早送りも「取り込み」に数える */
+export function syncStepOf(args: readonly string[]): "commit" | "pull" | "push" | undefined {
+  if (isFastForward(args)) return "pull";
+  return args[0] === "commit" || args[0] === "pull" || args[0] === "push" ? args[0] : undefined;
 }

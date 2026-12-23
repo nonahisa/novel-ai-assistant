@@ -242,6 +242,23 @@ export function keepBothExample(
   return sideFileName(name, when);
 }
 
+/**
+ * 2台の文が食い違ったままのファイルがあるので、記録しなかったときの文（1行。改行を入れない——
+ * 「すべて同期」の報告は、git の文と同じく行で絞る）。
+ */
+export function describeUndecidedText(files: readonly string[]): string {
+  return (
+    `2台で同じ所を直したファイルがあり（${listFileNames(files)}）、どちらの文を残すか決まっていません。` +
+    "まだ記録していません。"
+  );
+}
+
+/** 道の並びを、ファイルの名前で3件まで。残りは「ほか N件」 */
+export function listFileNames(files: readonly string[]): string {
+  const names = files.slice(0, 3).map((file) => file.slice(file.lastIndexOf("/") + 1));
+  return names.join("、") + (files.length > 3 ? `、ほか${files.length - 3}件` : "");
+}
+
 /** 競合の規模を1文で伝える */
 export function describeConflict(parsed: ConflictParseResult): string {
   if (parsed.hunks.length === 0) {

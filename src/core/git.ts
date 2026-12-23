@@ -868,12 +868,28 @@ export type PullFailure =
   | { kind: "diverged" }
   | { kind: "failed"; detail: string };
 
-/** 退避つきの取り込みの失敗 */
-export type AutostashPullFailure =
-  | PullFailure
+/**
+ * 作業ツリーを書き換える git の上限。通信をしないので長くてよい——途中で切るほうが危ない
+ * （外側の git だけが止まり、中の git が書き換えを続ける）
+ */
+export const WORKTREE_WRITE_TIMEOUT_MS = 10 * 60_000;
+
+/** 書きかけを抱えたままの取り込み（`fastForwardKeepingEdits`）が進めなかったわけ */
+export type FastForwardFailure =
+  | Exclude<PullFailure, { kind: "dirty" }>
   /**
-   * 取り込みは済んだが、退避した書きかけを戻すときに食い違い、本文に競合マーカーが入った。
-   * **記録・送信へ進まないこと**
+   * GitHub の側で変わったファイルを、手元でも記録せずに直している（調べられなかったときも含む）。
+   * **何も書き換えていない。** 手元を記録してから、合流の道（`resolveDivergence.ts`）へ通す
+   */
+  | { kind: "overlapped"; files: string[] }
+  /**
+   * 早送りの git が時間切れ・異常終了で切れた。止まったのは外側の git だけで、中の git が作業ツリーを
+   * 書き換え続けていることがある。**記録・送信・合流のどれへも進まないこと**（途中の中身が記録に混ざる）
+   */
+  | { kind: "interrupted"; detail: string }
+  /**
+   * 取り込みは済んだが、食い違ったままのファイルがある。**記録・送信へ進まないこと。**
+   * この製品の取り込みでは起きない形で、別の git が割り込んだときの最後の守り
    */
   | { kind: "conflicted" };
 
@@ -910,7 +926,7 @@ export async function pullFastForward(
 }
 
 /**
- * 書きかけを抱えたまま、**早送りだけで**取り込む（設計書5.5.18）。
+ * 書きかけを抱えたまま、**早送りだけで**取り込む（設計書5.5.18 ①）。
  *
  * **分岐は、遅れている側が先にコミットした瞬間に生まれる。** 21件遅れた
  * 手元で「取り込む前の自動保存」をすると、その1件で ahead が立ち、
@@ -919,33 +935,57 @@ export async function pullFastForward(
  * **早送りできるうちに取り込めば、分岐そのものが生まれない。**
  *
  * そのため `pullFastForward` と違い、**未コミットの変更があっても止めない。**
- * `--autostash` は、書きかけをgitがいったん退避し、取り込んだあとで戻す
- * 指定である。早送りは手元の履歴を動かさないので、作者のコミットは
- * 1つも書き換わらない。戻しに失敗した場合もgitは退避（stash）を残すため、
- * 書きかけが消えることはない（**呼び出し側は、戻しが食い違ったまま
- * 記録へ進まないこと**——競合マーカーごとコミットしてしまう）。
+ * ただし、書きかけを退避（stash）して戻すことはしない（2026-12-24）。戻すときに食い違うと
+ * 本文に競合マーカーが入り、しかも git は終了コード0を返す。戻しが断られると、書きかけは
+ * 退避にだけ残る。代わりに、次の順にする。
  *
- * **`--rebase` は使わない。** 作者のコミットを作り直すことになり、
- * 「履歴は消さない」（設計書5.5.4）に反する。
+ * 1. 取り寄せる（作業中のファイルには触らない）
+ * 2. GitHub の側で変わったファイルと、手元で記録していないファイルを突き合わせる。1つでも
+ *    重なれば `overlapped` で返す（何も書き換えていない）
+ * 3. 突き合わせた記録を**名指しで**早送りする。`git pull` は中でもう一度取り寄せるので、
+ *    突き合わせていない記録が入りうる
+ *
+ * 突き合わせのあとに作者が同じ話を保存しても、git は手元の直しを上書きする早送りを断る（何も
+ * 書き換えない）。そのときは突き合わせからもう一度だけやり直す。早送りは手元の履歴を動かさないので、
+ * 作者のコミットは1つも書き換わらない。**`--rebase` は使わない**（作者のコミットを作り直すことになる）。
  */
-export async function pullFastForwardAutostash(
+export async function fastForwardKeepingEdits(
   cwd: string,
   run: GitCommandRunner = runGit
-): Promise<{ ok: true } | { ok: false; failure: AutostashPullFailure }> {
-  const result = await run(
-    ["pull", "--ff-only", "--autostash"],
-    cwd,
-    FETCH_TIMEOUT_MS
-  );
-  if (result.code === 0) {
-    /*
-      **終了コード0は「書きかけも戻せた」ではない。** 戻すときに食い違うと、git は本文に競合マーカーを
-      入れ、退避を残し、それでも0を返す（git 2.51 で確認、2026-12-23）。取り込めたと読んで記録すると、
-      マーカー入りの原稿が GitHub へ送られる。調べられないときも、取り込めたとは言わない
-    */
-    const left = await run(["ls-files", "-u", "-z"], cwd, LOCAL_TIMEOUT_MS);
-    if (left.code !== 0) return { ok: false, failure: { kind: "failed", detail: describeFailure(left) } };
-    return left.stdout === "" ? { ok: true } : { ok: false, failure: { kind: "conflicted" } };
+): Promise<{ ok: true } | { ok: false; failure: FastForwardFailure }> {
+  const failed = (detail: string): { ok: false; failure: FastForwardFailure } => ({
+    ok: false,
+    failure: { kind: "failed", detail },
+  });
+
+  const fetched = await fetchRemote(cwd, run);
+  if (!fetched.ok) return failed(fetched.detail ?? "GitHub から取り寄せられませんでした");
+  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
+  const target = upstream.stdout.trim();
+  if (upstream.code !== 0 || target === "") return failed(describeFailure(upstream));
+
+  let merged: GitCommandResult | undefined;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const overlap = await readIncomingOverlap(cwd, target, run);
+    if (overlap === undefined || overlap.length > 0) {
+      return { ok: false, failure: { kind: "overlapped", files: overlap ?? [] } };
+    }
+    merged = await run(
+      // **作者の設定（merge.autoStash）で退避が走らないようにする。** `--no-autostash` は古い git が
+      // 知らずに断るので、設定の側で切る（知らない設定は読み飛ばされる）
+      ["-c", "merge.autoStash=false", "merge", "--ff-only", target],
+      cwd,
+      WORKTREE_WRITE_TIMEOUT_MS
+    );
+    if (merged.code === 0) break;
+    if (merged.code < 0) return { ok: false, failure: { kind: "interrupted", detail: describeFailure(merged) } };
+  }
+
+  if (merged?.code === 0) {
+    // 最後の守り。**終了コード0だけで「取り込めた」と言わない**（2026-12-23）
+    const left = await readUnmergedFiles(cwd, run);
+    if (!left) return failed("取り込んだあとの状態を読めませんでした");
+    return left.length === 0 ? { ok: true } : { ok: false, failure: { kind: "conflicted" } };
   }
 
   // 失敗の読み分けは `pullFastForward` と揃える。
@@ -954,51 +994,108 @@ export async function pullFastForwardAutostash(
   if (after.kind === "tracked" && after.ahead > 0 && after.behind > 0) {
     return { ok: false, failure: { kind: "diverged" } };
   }
-  return {
-    ok: false,
-    failure: { kind: "failed", detail: describeFailure(result) },
-  };
+  return failed(merged ? describeFailure(merged) : "取り込めませんでした");
 }
 
 /**
- * gitがマージ未解決としているファイル（リポジトリ相対）。
+ * `target` を早送りで取り込むと変わるファイルのうち、**手元でも記録せずに変えているもの**（置き場の根からの道）。
+ *
+ * **読むだけで、何も書き換えない。** 調べられなければ undefined（重なりがあるものとして扱うこと）。
+ *
+ * 重なりは git 自身も断るが、1つだけ断らない形がある——手元で消した（記録していない）話を、もう1台が
+ * 直していたとき、git は黙ってもう1台の文で書き戻す。そのため、先に突き合わせる。
+ */
+export async function readIncomingOverlap(
+  cwd: string,
+  target: string,
+  run: GitCommandRunner = runGit
+): Promise<string[] | undefined> {
+  // 名前の変更は、元の名前と新しい名前の両方を数える（`--no-renames` で「消した」と「足した」に分かれる）。
+  // `git diff` は作者の設定（diff.relative）で道の形が変わるので、設定に左右されない `diff-tree` で訊く
+  const incoming = await run(
+    ["diff-tree", "-r", "-z", "--name-only", "--no-renames", "HEAD", target],
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  if (incoming.code !== 0) return undefined;
+  const working = await run(
+    ["status", "--porcelain", "-z", "--untracked-files=all"],
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  if (working.code !== 0) return undefined;
+  const mine = new Set(parseStatusPorcelainPaths(working.stdout).map(overlapKey));
+  return splitNulPaths(incoming.stdout).filter((name) => mine.has(overlapKey(name)));
+}
+
+/**
+ * 道の突き合わせの鍵。**同じファイルを別のファイルと読まない側へ倒す**——大文字と小文字だけの違い
+ * （Windows・Mac では同じファイル）と、Mac の濁点の書き方（NFD）の違いを揃える。
+ * 揃えすぎても、重なりとして扱う道（記録してから合流）へ回るだけで、文は失われない
+ */
+function overlapKey(name: string): string {
+  return name.normalize("NFC").toLowerCase();
+}
+
+/**
+ * git が食い違ったままとしているファイル。**置き場ぜんぶを、置き場の根からの道で**返す。
+ *
+ * 書庫では1つの置き場に複数の作品が入る。`git ls-files -u` をそのまま打つと、いま居る作品の下しか
+ * 見ず、別の作品の食い違いを見落とす。読めなければ undefined（「無い」と決めつけない）。
+ */
+export async function readUnmergedFiles(
+  cwd: string,
+  run: GitCommandRunner = runGit
+): Promise<string[] | undefined> {
+  const listed = await run(["ls-files", "-u", "-z", "--full-name", "--", ":/"], cwd, LOCAL_TIMEOUT_MS);
+  if (listed.code !== 0) return undefined;
+  // 1行は「権限 番号 版<タブ>道」。同じ道が版の数だけ並ぶ
+  return [...new Set(splitNulPaths(listed.stdout).map((line) => line.slice(line.indexOf("\t") + 1)))];
+}
+
+/**
+ * gitがマージ未解決としているファイル（**訊ねたフォルダーの中だけ・そこからの道**）。
  *
  * 本文に競合マーカーが残っているだけの状態とは区別する。
  * こちらは「マージの途中」なので、`checkout --ours` でgitに
  * 版を書き戻させることができる。
+ *
+ * 置き場ぜんぶを根からの道で訊くのは `readUnmergedFiles`。ここで `git diff --name-only` を使うと、
+ * 書庫では道が置き場の根からになり、作品からの道と突き合わせても1件も当たらない（2026-12-24）。
  */
 export async function unmergedPaths(
   cwd: string,
   run: GitCommandRunner = runGit
 ): Promise<string[]> {
-  const result = await run(
-    ["diff", "--name-only", "--diff-filter=U", "-z"],
-    cwd,
-    LOCAL_TIMEOUT_MS
-  );
+  const result = await run(["ls-files", "-u", "-z"], cwd, LOCAL_TIMEOUT_MS);
   if (result.code !== 0) return [];
-  return [...new Set(result.stdout.split("\0").filter((name) => name !== ""))];
+  return [...new Set(splitNulPaths(result.stdout).map((line) => line.slice(line.indexOf("\t") + 1)))];
 }
 
 /**
- * マージ未解決で、**競合マーカーの行が残っている**ファイルがあるか。記録の直前に見る。
+ * マージ未解決で、**競合マーカーの行が残っている**ファイル（置き場の根からの道）。記録の直前に見る。
  *
  * 作者が手で合わせて印を消したファイルは、git ではまだ未解決でも記録してよいので、中身で見る。
- * 調べられなければ「ある」とみなす（無いと決めつけると、マーカー入りの原稿を記録しうる）。
+ * 調べられなければ undefined（無いと決めつけると、マーカー入りの原稿を記録しうる）。
  */
-export async function hasLeftoverConflicts(cwd: string, run: GitCommandRunner = runGit): Promise<boolean> {
-  const listed = await run(["diff", "--name-only", "--diff-filter=U", "-z"], cwd, LOCAL_TIMEOUT_MS);
-  if (listed.code !== 0) return true;
-  const paths = [...new Set(listed.stdout.split("\0").filter((name) => name !== ""))];
-  if (paths.length === 0) return false;
-  // `git diff --name-only` の道は置き場の根から。作品が書庫の下にあるときも合うよう `:/` で根から指す。
+export async function readLeftoverConflicts(
+  cwd: string,
+  run: GitCommandRunner = runGit
+): Promise<string[] | undefined> {
+  const unmerged = await readUnmergedFiles(cwd, run);
+  if (!unmerged) return undefined;
+  if (unmerged.length === 0) return [];
+  // 道を並べて訊かない（多いと Windows の命令の長さを越えて git が起きない）。置き場ぜんぶを探して突き合わせる。
   // 文字コードを問わず探す（-a）。終了コードは 0＝ある／1＝無い
   const found = await run(
-    ["grep", "-a", "-l", "-E", "^(<<<<<<<|>>>>>>>) ", "--", ...paths.map((name) => `:(top,literal)${name}`)],
+    ["grep", "--full-name", "-a", "-l", "-z", "-E", "^(<<<<<<<|>>>>>>>) ", "--", ":/"],
     cwd,
     LOCAL_TIMEOUT_MS
   );
-  return found.code !== 1;
+  if (found.code === 1) return [];
+  if (found.code !== 0) return undefined;
+  const marked = new Set(splitNulPaths(found.stdout));
+  return unmerged.filter((name) => marked.has(name));
 }
 
 /**

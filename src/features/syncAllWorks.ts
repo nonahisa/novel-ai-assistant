@@ -57,6 +57,7 @@ import {
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
+  PULL_INTERRUPTED,
   SETUP_GITHUB_COMMAND,
   setupGithubLabel,
 } from "../core/syncEntryNames";
@@ -732,11 +733,11 @@ async function runPlan(
     **記録の前に、作品の中の未保存を保存する**（設計書5.5.19。作者の裁定
     2026-10-04「記録の前に自動で保存する」）。
 
-    **早送りの取り込みより前に置く。** 取り込みは書きかけを退避して戻す。
-    先に保存しておけば、新しい中身が退避に入って戻ってくる。取り込みの
-    あとに保存すると、取り込みで変わったファイルへ VS Code の古い下書きを
-    重ねることになり、保存が「ディスクの方が新しい」で通らないか、
-    取り込んだ中身を潰す。
+    **早送りの取り込みより前に置く。** 取り込みの前に、手元で直したファイルと
+    GitHub で変わったファイルを突き合わせる。保存していない話は、ここで
+    保存しないと突き合わせに入らない。取り込みのあとに保存すると、取り込みで
+    変わったファイルへ VS Code の古い下書きを重ねることになり、保存が
+    「ディスクの方が新しい」で通らないか、取り込んだ中身を潰す。
 
     **保存できなかった話があれば、この置き場は止める**（記録も取り込みも
     送信もしない）。黙って古い中身を記録しない。他の置き場は続ける。
@@ -765,19 +766,23 @@ async function runPlan(
   // 同じ関数を呼ぶ（`gitSync.ts` の `pullBeforeRecording`。写しを作らない）
   const early = await pullBeforeRecording(cwd, plan.target.status, run);
   if (early.kind === "conflicted") {
-    // 取り込みは済んでいるが、退避した書きかけを戻すときに食い違った。
+    // 食い違ったままのファイルがある（別の git が割り込んだとき）。
     // **この置き場は、記録も取り込みも進めない**——`git add -A` が
     // 競合マーカーごと記録してしまう。他の置き場はそのまま続ける
-    outcome.pulled = true;
     outcome.conflicted = true;
     // 直す画面へは報告のボタン（「残す文を選ぶ」）で進む（作者の判断 2026-11-01）
     outcome.error =
-      "GitHubの分を取り込みましたが、書きかけと同じ箇所が食い違ったので止めました。" +
-      "書きかけはgitの退避（stash）に残っています。" +
+      "2台で同じ所を直したファイルがあり、どちらの文を残すか決まっていません。まだ記録していません。" +
       `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください。`;
-    logFailure("すべて同期：記録の前の早送りで、書きかけと食い違った", {
+    logFailure("すべて同期：記録の前の早送りのあと、食い違ったままのファイルがある", {
       置き場: name,
     });
+    return outcome;
+  }
+  if (early.kind === "interrupted") {
+    // git がまだ書き換えているかもしれない。**記録も送信も合流もしない**（途中の中身が混ざる）
+    outcome.error = PULL_INTERRUPTED;
+    logFailure("すべて同期：記録の前の早送りが途中で切れた", { 置き場: name, 詳細: early.detail });
     return outcome;
   }
   if (early.kind === "pulled") {
@@ -792,9 +797,35 @@ async function runPlan(
       詳細: early.detail,
     });
   }
+  if (early.kind === "overlapped") {
+    /*
+      **GitHub で変わったファイルを、手元でも記録せずに直している**（2026-12-24）。まだ何も書き換えて
+      いない。書きかけを退避して取り込むと、戻すときに食い違って原稿に印が入るので、先に手元を記録して
+      から、分かれたときと同じ合流の道（`foldHere`）へ通す。残す文は、そこで訊く
+    */
+    if (plan.receiveOnly) {
+      // 編集者モードは記録しない決まり。分かれたときと同じく「校閲終了・返却」へ案内する
+      outcome.diverged = true;
+      outcome.error =
+        "作者が変えたファイルと、手元のまだ返していない提案の記録が重なっているので、受け取らずに止めました。" +
+        `手元の分はそのまま残っています。「${finishReviewLabel()}」を押すと、そろえて作者へ届けます。`;
+      logFailure("すべて同期：受け取る分と手元の記録していない変更が重なった", {
+        置き場: name,
+        ファイル: early.files.join("、") || "（調べられませんでした）",
+      });
+      return outcome;
+    }
+    outcome.overlapped = { files: early.files, ...(plan.commit ? {} : { statsOnly: true }) };
+    logStep(
+      `すべて同期：GitHub で変わったファイルを手元でも直しているので、記録してから合わせる（${name}／` +
+        `${early.files.join("、") || "調べられませんでした"}）`
+    );
+  }
   // `diverged`・`skipped` は、これまでどおり記録から始める
 
-  if (plan.commit) {
+  // 字数の記録の基準だけの変更は、ふだんは記録しない（作者の決定 2026-12-05）。重なったときだけは、
+  // 記録しないと取り込みが止まったままになるので記録する
+  if (plan.commit || early.kind === "overlapped") {
     // **名前とメールアドレスが無いと、gitはコミットを作れない。**
     // ここで訊くと一括処理が止まるので、案内だけ出して飛ばす
     if (!(await hasCommitIdentity(cwd, run))) {

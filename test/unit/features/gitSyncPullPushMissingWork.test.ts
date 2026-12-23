@@ -7,6 +7,7 @@ import {
   setUpMissingWork,
   type MissingWorkHarness,
 } from "../support/missingWorkHarness";
+import { isFastForward } from "../support/conflictCheck";
 import { window } from "../support/vscodeStub";
 
 /**
@@ -115,7 +116,7 @@ describe("作品が全部そろっていれば、今までどおり", () => {
     const one = monitor();
     try {
       await one.receive(present);
-      expect(harness.calls.some((args) => args[0] === "pull")).toBe(true);
+      expect(harness.calls.some(isFastForward)).toBe(true);
       expect(harness.missingNotices()).toEqual([]);
     } finally {
       one.dispose();

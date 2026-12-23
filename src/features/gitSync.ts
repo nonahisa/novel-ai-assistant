@@ -12,11 +12,11 @@ import { isPendingInboxPath } from "../core/outboxInbox";
 import { countPendingInboxRecords } from "./importOutboxInbox";
 import {
   changedFilesBetween,
+  fastForwardKeepingEdits,
   fetchRemote,
   headCommit,
   describeAutoCrlfRisk,
   pullFastForward,
-  pullFastForwardAutostash,
   readAutoCrlf,
   rewritesLineEndings,
   push,
@@ -29,7 +29,8 @@ import {
   type GitSyncStatus,
   type SyncStatusBatch,
 } from "../core/git";
-import { readDivergenceConflicts } from "../core/divergenceScan";
+import { classifyConflicts, readDivergenceConflicts } from "../core/divergenceScan";
+import { listFileNames } from "../core/conflictFile";
 import {
   commitAll,
   countTrackableFiles,
@@ -45,6 +46,21 @@ import {
 import { buildSyncTarget, describeCompanions } from "../core/syncTarget";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
+
+/**
+ * 受け取るだけの口で、GitHub で変わったファイルを手元でも直していたときの答え（受け取りの呼び出し側が出す）。
+ * 記録を増やさない口なので、合わせるのは「保存・同期」に任せる。機械の記録だけが重なったときは、
+ * 作者が直したファイルの名前としては出さない
+ */
+export function describeReceiveOverlap(files: readonly string[]): string {
+  const classified = classifyConflicts(files);
+  const authored = [...classified.manuscripts, ...classified.settings];
+  return (
+    "GitHub で変わったファイルを、このパソコンでも直しているため" +
+    (authored.length > 0 ? `（${listFileNames(authored)}）` : "") +
+    `、GitHub からは受け取りませんでした。「${saveAndSyncLabel()}」を押すと、2台の直しを合わせます。`
+  );
+}
 
 /** 作品のフォルダーが見つからず、受け取らなかったときの答え（受け取りの呼び出し側が出す） */
 const MISSING_WORKS_RECEIVE_SKIP =
@@ -84,7 +100,7 @@ export { isWarning } from "../core/gitSyncStatusText";
 import {
   buildGitSyncMenuEntries,
   CHOOSE_TEXT_TO_KEEP,
-  describePulledButConflicted,
+  describeStoppedByConflict,
   describeSyncMenuChecking,
   describeSyncMenuStatus,
   gitSyncLogEntry,
@@ -94,6 +110,7 @@ import { showLoadingPicker } from "../views/loadingPicker";
 import {
   conflictFixHint,
   IDENTITY_MISSING_HINT,
+  PULL_INTERRUPTED,
   SAVE_AND_SYNC_COMMAND,
   saveAndSyncLabel,
 } from "../core/syncEntryNames";
@@ -163,8 +180,12 @@ export function describeDirtyPull(title: string, autoResend: boolean): string {
 export type PreRecordPull =
   /** 早送りで取り込めた。分岐は生まれていない */
   | { kind: "pulled"; behind: number }
-  /** 取り込めたが、退避した書きかけを戻すときに食い違った */
+  /** GitHub で変わったファイルを、手元でも記録せずに直している。**何も書き換えていない** */
+  | { kind: "overlapped"; files: string[] }
+  /** 取り込んだら、食い違ったままのファイルがあった（別の git が割り込んだときの最後の守り） */
   | { kind: "conflicted" }
+  /** 早送りが途中で切れた。git がまだ書き換えているかもしれないので、**記録へも合流へも進まない** */
+  | { kind: "interrupted"; detail: string }
   /** 早送りを試したが通らなかった。従来の道（記録 → 取り込み）へ落とす */
   | { kind: "fast_forward_failed"; detail: string }
   /** 既に分かれている。記録してもしなくても合流になる */
@@ -201,14 +222,13 @@ export async function pullBeforeRecording(
     return { kind: "diverged", behind: status.behind, ahead: status.ahead };
   }
 
-  const result = await pullFastForwardAutostash(root, run);
+  const result = await fastForwardKeepingEdits(root, run);
   if (result.ok) return { kind: "pulled", behind: status.behind };
   if (result.failure.kind === "conflicted") return { kind: "conflicted" };
+  if (result.failure.kind === "overlapped" || result.failure.kind === "interrupted") return result.failure;
 
-  // **退避した書きかけを戻すときに食い違うと、本文に競合マーカーが残る。**
-  // そのまま従来の道（記録 → 取り込み）へ落とすと、`git add -A` が
-  // マーカーごと記録してしまう（CLAUDE.md「作者の原稿を壊さない」）。
-  // ここで見分けて、呼び出し側に手を止めさせる
+  // 食い違ったままのファイルがあるなら、従来の道（記録 → 取り込み）へ落とさない。
+  // `git add -A` が競合マーカーごと記録してしまう（CLAUDE.md「作者の原稿を壊さない」）
   const after = await readSyncStatus(root, run);
   if (after.kind === "tracked" && after.unmerged > 0) {
     return { kind: "conflicted" };
@@ -219,9 +239,7 @@ export async function pullBeforeRecording(
     detail:
       result.failure.kind === "failed"
         ? result.failure.detail
-        : result.failure.kind === "diverged"
-          ? "早送りできませんでした（取り込む間に分かれました）"
-          : "未記録の変更があります",
+        : "早送りできませんでした（取り込む間に分かれました）",
   };
 }
 
@@ -1345,7 +1363,8 @@ export class GitSyncMonitor implements vscode.Disposable {
    *
    * - **問いを出さない。** `pull` は未記録の変更があると［記録してから取り込む］を訊いて
    *   すぐ戻るので、呼び出し側の「受け取れなかった」と問いが並んでいた。ここは記録の前の
-   *   早送り（`pullBeforeRecording`。書きかけは git が退避して戻す）で受け取り、記録はしない
+   *   早送り（`pullBeforeRecording`。書きかけには触らない）で受け取り、記録はしない。
+   *   GitHub で変わったファイルを手元でも直していたら、受け取らずに「保存・同期」へ案内する
    * - **分かれている・残す文が決まっていない置き場には触らない。** 合わせるのは「保存・同期」
    * - **受け取りの最中は「原稿箱に N件届いています」を出さない**（`quietInbox`）。原稿箱の
    *   取り込みがこのあと箱を読むので、出すと押しても「取り込み待ちはありません」になる
@@ -1451,10 +1470,22 @@ export class GitSyncMonitor implements vscode.Disposable {
           useLogFile(work.folderPath);
           logStep(`受け取った（${work.title}／${result.behind}件）`);
           return { kind: "received", behind: result.behind };
+        case "overlapped":
+          // 受け取るだけの口なので、記録を増やして合わせることはしない（まだ何も書き換えていない）
+          useLogFile(work.folderPath);
+          logStep(
+            `受け取らなかった：GitHub で変わったファイルを手元でも直している（${work.title}／` +
+              `${result.files.join("、") || "調べられませんでした"}）`
+          );
+          return { kind: "skipped", reason: describeReceiveOverlap(result.files), next: "saveAndSync" };
         case "conflicted":
           useLogFile(work.folderPath);
-          logFailure("受け取りの早送りで、書きかけと食い違った", { 作品: work.title });
+          logFailure("受け取ったあと、食い違ったままのファイルがある", { 作品: work.title });
           return { kind: "conflicted" };
+        case "interrupted":
+          useLogFile(work.folderPath);
+          logFailure("受け取りの早送りが途中で切れた", { 作品: work.title, 詳細: result.detail });
+          return { kind: "failed", reason: PULL_INTERRUPTED };
         case "fast_forward_failed":
           useLogFile(work.folderPath);
           logFailure("受け取りの早送りに失敗", { 作品: work.title, 詳細: result.detail });
@@ -1746,6 +1777,11 @@ ${reason}` : ""}`,
         作品: work.title,
         詳細: committed.detail ?? "",
       });
+      if (committed.undecided) {
+        // 「記録できませんでした」だけでは、わけも次に押す所も分からない
+        await this.askToChooseText(work);
+        return false;
+      }
       // **ボタンを待たない**（2026-10-11、0.103.5）。ここは取り込みの旗
       // （`isOperating`）の中なので、待つと作者が閉じるまで送り直しが控え続ける
       whenNoticePicked(
@@ -1762,6 +1798,27 @@ ${reason}` : ""}`,
       return false;
     }
     return true;
+  }
+
+  /** 残す文が決まっていないので止めたと知らせ、その場のボタンで選ぶ画面を開く */
+  private async askToChooseText(work: WorkEntry): Promise<void> {
+    // **押す所をその場に出す**（作者の判断 2026-11-01、洗い出しの3）。以前の文は
+    // 一覧に出ない項目（「GitHub の書き換えを受け取る」）を指していた
+    const text = describeStoppedByConflict(work.title);
+    const answer = await vscode.window.showWarningMessage(
+      text.message,
+      { modal: true, detail: text.detail },
+      CHOOSE_TEXT_TO_KEEP,
+      "ログを表示"
+    );
+    if (answer === CHOOSE_TEXT_TO_KEEP) {
+      await vscode.commands.executeCommand("novelai.resolveConflicts", {
+        type: "work",
+        work,
+      });
+    } else if (answer === "ログを表示") {
+      showLog();
+    }
   }
 
   /**
@@ -1807,31 +1864,34 @@ ${reason}` : ""}`,
         return true;
 
       case "conflicted":
-        // 取り込みは済んでいるが、書きかけを戻すときに食い違った。
+        // 食い違ったままのファイルがある（別の git が割り込んだとき）。
         // **ここで記録へ進ませない**——競合マーカーごとコミットしてしまう
         useLogFile(work.folderPath);
-        logFailure("記録の前の早送りで、書きかけと食い違った", {
+        logFailure("記録の前の早送りのあと、食い違ったままのファイルがある", {
           作品: work.title,
         });
-        {
-          // **押す所をその場に出す**（作者の判断 2026-11-01、洗い出しの3）。以前の文は
-          // 一覧に出ない項目（「GitHub の書き換えを受け取る」）を指していた
-          const text = describePulledButConflicted(work.title);
-          const answer = await vscode.window.showWarningMessage(
-            text.message,
-            { modal: true, detail: text.detail },
-            CHOOSE_TEXT_TO_KEEP,
-            "ログを表示"
-          );
-          if (answer === CHOOSE_TEXT_TO_KEEP) {
-            await vscode.commands.executeCommand("novelai.resolveConflicts", {
-              type: "work",
-              work,
-            });
-          } else if (answer === "ログを表示") {
-            showLog();
-          }
-        }
+        await this.askToChooseText(work);
+        return false;
+
+      case "overlapped":
+        // GitHub で変わったファイルを手元でも直している。まだ何も書き換えていない。
+        // **記録してから、分かれたときと同じ合流の道で合わせる**（残す文はそこで訊く。設計書5.5.18 ①）
+        useLogFile(work.folderPath);
+        logStep(
+          `記録の前の取り込み：GitHub で変わったファイルを手元でも直しているので、記録してから合わせる` +
+            `（${work.title}／${result.files.join("、") || "調べられませんでした"}）`
+        );
+        vscode.window.setStatusBarMessage(
+          "もう1台で直したファイルを、このパソコンでも直しています。記録してから合わせます",
+          5000
+        );
+        return true;
+
+      case "interrupted":
+        // git がまだ書き換えているかもしれない。**ここで記録すると、途中の中身が混ざる**
+        useLogFile(work.folderPath);
+        logFailure("記録の前の早送りが途中で切れた", { 作品: work.title, 詳細: result.detail });
+        void vscode.window.showWarningMessage(PULL_INTERRUPTED);
         return false;
 
       case "fast_forward_failed":

@@ -2,7 +2,8 @@ import type { GitSyncStatus } from "./git";
 import type { WorkEntry } from "../models/types";
 import { divergenceLine } from "./gitSyncStatusText";
 import { isPathInside, isSameFolder, join } from "./pathText";
-import { settingsToChooseCount, type ConflictWalkStart } from "./divergenceScan";
+import { classifyConflicts, settingsToChooseCount, type ConflictWalkStart } from "./divergenceScan";
+import { listFileNames } from "./conflictFile";
 import { finishReviewLabel, saveAndSyncLabel, setupGithubLabel } from "./syncEntryNames";
 import { noReasonText, pickGitFailureReason } from "./gitFailureReason";
 import type { LargeFile } from "./gitLargeFiles";
@@ -311,8 +312,8 @@ export function planSyncTarget(
  * 編集者が作者へ送るのは「校閲終了・返却」だけにする。ここで記録すると
  * `git add -A` が本文の書きかけまで履歴に入れ、送れば作者の原稿の履歴へ流れる。
  *
- * - 作者が先へ進んでいれば受け取る（書きかけの提案は git が退避して戻す。
- *   `syncAllWorks.ts` の記録の前の早送り）
+ * - 作者が先へ進んでいれば受け取る（`syncAllWorks.ts` の記録の前の早送り。書きかけの提案には触らない。
+ *   作者が変えたファイルと重なっていれば、受け取らずに「校閲終了・返却」へ案内する）
  * - 手元に送っていない提案の記録があって分かれているなら、合わせにいかない。
  *   合わせて送るのは「校閲終了・返却」（台帳だけを混ぜ、本文は作者の側を使う）
  * - 送り先が無い・競合が残るなどは、作者モードと同じ理由で飛ばす
@@ -691,11 +692,17 @@ export interface SyncTargetOutcome {
    */
   diverged?: boolean;
   /**
-   * 早送りで取り込んだあと、退避した書きかけを戻すときに食い違って止めたか
+   * 食い違ったままのファイルがあって止めたか
    * （作者の判断 2026-11-01、洗い出しの3）。報告から残す文を選ぶ画面へ直に
    * 行けるようにするための印。`diverged` と同じく、**理由の文言で見分けない**
    */
   conflicted?: boolean;
+  /**
+   * GitHub で変わったファイルを手元でも記録せずに直していたので、**先に記録してから合わせた**
+   * （設計書5.5.18 ①）。`files` は置き場の根からの道（調べられなかったら空）。`statsOnly` は、
+   * 手元の変更が字数の記録だけで、ふだんなら記録しないところを記録したとき
+   */
+  overlapped?: { files: string[]; statsOnly?: boolean };
   /**
    * 送信だけが GitHub へ届かなかったか（作者の裁定 2026-11-03）。それより前の段
    * （記録・取り込み）は済んでいる。報告で「届いていない」ことと作品の数を言うための印。
@@ -783,9 +790,36 @@ export function describeOutcomes(
   // 実機では「記録 1か所・…を済ませました。1か所は最後まで通りませんでした」で始まり、
   // 止まった置き場が読み飛ばされた。送信だけ届かなかった文（`unsent`）の並びは、作者の
   // 裁定（2026-11-03 夜）どおり済んだ数のあとのまま
-  return `${tail}${head}${unsent}${describePreRecordPulls(outcomes)}${describeFolds(
+  return `${tail}${head}${unsent}${describePreRecordPulls(outcomes)}${describeOverlaps(
     outcomes
-  )}`;
+  )}${describeFolds(outcomes)}`;
+}
+
+/**
+ * もう1台が直したファイルを手元でも直していたので、記録してから合わせた置き場を書き添える（設計書5.5.18 ①）。
+ *
+ * **何が起きたかを、作者に分かる条件で言う。** 機械の記録（編集履歴など）だけが重なったときは、作者が
+ * 直したファイルではないので出さない。
+ */
+export function describeOverlaps(outcomes: readonly SyncTargetOutcome[]): string {
+  const lines: string[] = [];
+  for (const one of outcomes) {
+    // 合わせ終わっていない（途中でやめた・止まった）なら、わけは `error` が言う
+    if (!one.overlapped || !one.folded) continue;
+    const name = describeTargetWorks(one.plan.target);
+    if (one.overlapped.statsOnly) {
+      lines.push(`\n${name}：もう1台で変わった字数の記録が、このパソコンでも変わっていたので、記録してから合わせました。`);
+      continue;
+    }
+    const classified = classifyConflicts(one.overlapped.files);
+    const authored = [...classified.manuscripts, ...classified.settings];
+    if (authored.length === 0) continue;
+    lines.push(
+      `\n${name}：もう1台で直したファイルを、このパソコンでも直していたので（${listFileNames(authored)}）、` +
+        "先に記録してから合わせました。"
+    );
+  }
+  return lines.join("");
 }
 
 /**
