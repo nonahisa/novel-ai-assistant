@@ -245,6 +245,20 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(two.here.git("ls-files", "-u").trim()).toBe("");
     });
 
+    test("もう1台が新しく足した話へ、止まっている間に書き足していても、書き足した文を残す", async () => {
+      two.sendFromThere({ "本文/旧章/第3話.txt": "三話。\n", "本文/旧章/第4話.txt": "四話。\n" });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      mergeByHand({ "本文/旧章/第5話.txt": "もう1台の五話。\n" }, () =>
+        two.here.git("mv", two.inRepo("本文/旧章"), two.inRepo("本文/新章"))
+      );
+      const written = "もう1台の五話。\n止まっている間に書き足した。\n";
+      two.here.write("本文/新章/第5話.txt", written);
+      await choose();
+      expect(two.here.read("本文/新章/第5話.txt")).toBe(written);
+      expect(two.here.git("ls-files", "-u").trim()).toBe("");
+      expect(two.here.git("show", `:${two.inRepo("本文/新章/第5話.txt")}`)).toBe(written);
+    });
+
     test("もう1台が消した話：残すほうも、消すほうも選べる", async () => {
       const setUp = (): void =>
         mergeByHand({ [EPISODE]: undefined }, () => two.here.write(EPISODE, episode(HERE)));

@@ -211,6 +211,13 @@ interface ReviewOptions extends ResolveConflictsOptions {
    */
   sideFiles?: string[];
   /**
+   * 合わせた直後の中身の指紋（合流の途中だけ）。**これと違うファイルには、作者の手が入っている**
+   * （選ぶ窓が出ている間も、原稿はエディターで開ける）。その文はどの記録にも無い
+   */
+  asMerged?: ReadonlyMap<string, string>;
+  /** 作者が手を入れた文を控えへ写したファイル（置き場からの道）を足す先 */
+  kept?: string[];
+  /**
    * 一覧を選ばずに閉じたとき、もう一度出すか（作者の裁定、2026-10-11「閉じない＋訊き直す」）。
    * true を返したら同じ一覧をもう一度出す。省けば、閉じたら「選ばずに閉じた」で終わる
    */
@@ -620,13 +627,20 @@ async function reviewOnce(
 
   const moved = await changedSinceShown(file, prepared);
   if (moved) {
-    // 合流の途中でやめると、置き場は合わせる前へ戻る。選んでいる間に書いた文は、控えへ写しておく
-    if (moved === "rewritten" && file.unmerged) await keepRecoveryCopy(file.absolutePath);
     const again = await vscode.window.showWarningMessage(
       moved === "rewritten"
         ? `選んでいる間に、${fileName} が書き換わりました。いまの中身で選び直します。`
         : `${fileName} に、まだ保存していない書き換えがあります。保存してから、選び直してください。`,
       { modal: true, detail: "原稿は、まだ何も変えていません。" },
+      PICK_AGAIN
+    );
+    return again === PICK_AGAIN ? "changed" : "cancelled";
+  }
+  if (choice.action === "asIs" && prepared.current && /^(<{7}|>{7})(\s|$)/m.test(prepared.current.content.text)) {
+    // このまま確定すると、合わせた中身の検査で選んだ分が全部戻る（合流の外では、印ごと記録される）
+    const again = await vscode.window.showWarningMessage(
+      `${fileName} に、印の行（「<<<<<<<」や「>>>>>>>」）がまだ残っています。`,
+      { modal: true, detail: "その行を消して保存してから、選び直してください。原稿は、まだ何も変えていません。" },
       PICK_AGAIN
     );
     return again === PICK_AGAIN ? "changed" : "cancelled";
@@ -672,7 +686,6 @@ async function prepareSides(
   const handMade =
     bytes !== undefined &&
     file.parsed.hunks.length === 0 &&
-    !file.parsed.malformed &&
     known !== undefined &&
     known.has(2) &&
     known.has(3) &&
@@ -856,11 +869,26 @@ async function applyChoice(
           ? `${fileName} を${context.keptName}の文で確定しました。`
           : `${fileName} の印を消して、「${context.keptName}」を残しました。`
     );
+  } else if (action !== "asIs" && isTouchedByAuthor(file, context)) {
+    vscode.window.showInformationMessage(
+      `${fileName} に手で入れた文は、控え（同じフォルダーの .novelai-recovery）に残しました。`
+    );
   }
   return true;
 }
 
-/** 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ */
+/** 控えを写せなかったので、何も変えずに止めた、と伝える文 */
+const RECOVERY_FAILED =
+  "手で入れた文の控えを写せなかったので、何も変えずに止めました。ディスクの空きを確かめてから、もう一度お試しください。";
+
+/**
+ * 決めた中身を置き、git に「決まった」と伝える。`shown` は画面に出すわけ。
+ *
+ * **作者の手が入った文は、何をするより先に控えへ写す**（2026-12-24）。片側の文を選べば置き換わり、
+ * 「いまの原稿のまま」と決めても、あとで合わせるのをやめれば合わせる前へ戻る。どちらでも、その文は
+ * どの記録にも残らない。どんな形の手直しかは見分けない——見分けに漏れた形で、文が消えていた。
+ * 写せなければ進まない。
+ */
 async function settle(
   work: ConflictScope,
   file: ConflictedFile,
@@ -868,16 +896,20 @@ async function settle(
   context: ApplyContext
 ): Promise<{ ok: boolean; detail?: string; shown?: string }> {
   const run = context.options.run;
+  if (isTouchedByAuthor(file, context)) {
+    if (!(await keepRecoveryCopy(file.absolutePath))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
+    context.options.kept?.push(file.relativePath);
+  }
   if (side === "asIs") return settleAsIs(work.folderPath, file.relativePath, run);
 
   const chosen = context.prepared[side];
   if (chosen.removed) {
-    await keepUnrecordedText(file, context);
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     return settleAsRemoved(work.folderPath, file.relativePath, run);
   }
   if (!chosen.bytes || !context.prepared.current) {
     const gitSide = context.fromStash ? (side === "ours" ? "theirs" : "ours") : side;
-    await keepUnrecordedText(file, context);
+    if (!(await keepUnrecordedText(file, context))) return { ok: false, detail: "控えを写せない", shown: RECOVERY_FAILED };
     return checkoutSide(work.folderPath, file.relativePath, gitSide, run);
   }
 
@@ -893,13 +925,21 @@ async function settle(
   return file.unmerged ? settleAsIs(work.folderPath, file.relativePath, run) : { ok: true };
 }
 
+/** 合流の途中で、合わせた直後から中身が変わったか（＝作者の手が入った文か） */
+function isTouchedByAuthor(file: ConflictedFile, context: ApplyContext): boolean {
+  const { quiet, asMerged } = context.options;
+  const now = context.prepared.current?.hash;
+  return quiet === true && now !== undefined && now !== asMerged?.get(file.relativePath);
+}
+
 /**
  * git に中身を置き換えさせる前に、いまのファイルを控えへ写す。手で git を使って止まった置き場では、
- * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあるので写さない
- * ——ただし、選ぶ窓が出ている間に作者が手で合わせた文は、どこにも記録が無いので必ず写す
+ * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあり、
+ * そのあとの手直しは `isTouchedByAuthor` で見ているので写さない。写せなければ false
  */
-async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<void> {
-  if (!context.options.quiet || context.prepared.handMade) await keepRecoveryCopy(file.absolutePath);
+async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<boolean> {
+  if (context.options.quiet || !context.prepared.current) return true;
+  return keepRecoveryCopy(file.absolutePath);
 }
 
 /**
@@ -973,6 +1013,8 @@ export interface WalkConflictsResult {
    * `walkConflicts` は必ず入れる（省けるのは、差し替えの見比べのため）
    */
   sideFiles?: string[];
+  /** 選ぶ窓が出ている間に作者が手を入れ、その文を控えへ写したファイル（置き場からの道） */
+  kept?: string[];
   /** 途中でやめたか。**やめたら呼び出し側が `merge --abort` で全部戻す** */
   aborted: boolean;
   /**
@@ -1038,10 +1080,20 @@ export async function walkConflicts(
   const resolved: string[] = [];
   const bulkResolved: string[] = [];
   const sideFiles: string[] = [];
+  const kept: string[] = [];
+  const asMerged = new Map<string, string>();
+  for (const relative of files) {
+    try {
+      asMerged.set(relative, sha256Bytes(await vscode.workspace.fs.readFile(path.toUri(path.join(scope.folderPath, relative)))));
+    } catch {
+      // 無い（片方で消した話など）。あとで在れば、作者が書いたもの
+    }
+  }
   const finish = (aborted: boolean, unavailable = false): WalkConflictsResult => ({
     resolved,
     bulkResolved,
     sideFiles,
+    kept,
     aborted,
     ...(unavailable ? { unavailable: true } : {}),
   });
@@ -1097,6 +1149,8 @@ export async function walkConflicts(
       quiet: true,
       machineName,
       sideFiles,
+      asMerged,
+      kept,
       onClosed: askAfterClosed,
     });
     // 選ばずに閉じた（cancelled）のは作者。書き戻せなかった・読めなかったのは
