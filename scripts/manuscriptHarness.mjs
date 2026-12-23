@@ -55,14 +55,17 @@ export async function open(text, opts = {}) {
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, opts.note ? { noteSurface: true } : {});
   const boot = `<script nonce="N">
-  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [] };
+  window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {} };
   function say(m) { setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: m })), 5); }
-  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, noteCover: "", noteTitle: { from: 0, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: 0, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
+  window.HARNESS_SAY = say;
   window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
     if (m.type === "ready") update(0);
     else if (m.type === "edit") { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); update(m.seq); }
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
+    // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
+    else HARNESS.sent.push(m);
   } });
   window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
   </script>`;

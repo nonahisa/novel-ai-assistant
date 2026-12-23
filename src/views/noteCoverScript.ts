@@ -73,6 +73,7 @@ export const NOTE_COVER_PANEL_HTML = [
   '      <button id="noteCoverAi">AI 配色</button>',
   '      <button id="noteCoverNext">別の配色</button>',
   '      <button id="noteCoverSave">保存</button>',
+  '      <button id="noteCoverFile">画像の選択</button>',
   '      <button id="noteCoverClose">閉じる</button>',
   "    </div>",
   '    <div id="noteCoverStatus" aria-live="polite"></div>',

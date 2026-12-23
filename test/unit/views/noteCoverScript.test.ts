@@ -22,7 +22,7 @@ describe("扉絵の窓は原稿（note）の画面にだけ入る", () => {
     expect(NOTE_SURFACE_BAR_HTML).toContain(NOTE_COVER_BUTTON_HTML);
     expect(NOTE_SURFACE_BAR_HTML).toContain(NOTE_COVER_PANEL_HTML);
     expect(NOTE_SURFACE_CSS).toContain(NOTE_COVER_CSS);
-    expect(NOTE_SURFACE_SOURCE.endsWith(NOTE_COVER_SOURCE)).toBe(true);
+    expect(NOTE_SURFACE_SOURCE).toContain(NOTE_COVER_SOURCE);
   });
 
   test("ほかの入口の画面には出ない", () => {
@@ -48,6 +48,7 @@ describe("窓の作り", () => {
       ["noteCoverAi", "AI 配色"],
       ["noteCoverNext", "別の配色"],
       ["noteCoverSave", "保存"],
+      ["noteCoverFile", "画像の選択"],
       ["noteCoverClose", "閉じる"],
     ]);
   });

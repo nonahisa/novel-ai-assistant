@@ -3391,9 +3391,9 @@ export class ManuscriptEditorProvider
     // 画面が取りこぼしていても、見えた瞬間に文書の中身へ揃う
     subscriptions.push(
       panel.onDidChangeViewState((event) => {
+        // 裏にいる間に扉絵が置き換わっていても、見えた瞬間に新しい絵で出す
+        if (event.webviewPanel.visible) noteCover.forget();
         if (event.webviewPanel.visible) {
-          // 裏にいる間に扉絵が置き換わっていても、見えた瞬間に新しい絵で出す
-          noteCover.forget();
           void send();
           /*
             **下段（作品の合計・今日・一言）も測り直す**（2026-09-25）。

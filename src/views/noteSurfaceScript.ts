@@ -57,6 +57,13 @@ import {
   NOTE_COVER_PANEL_HTML,
   NOTE_COVER_SOURCE,
 } from "./noteCoverScript";
+import {
+  NOTE_COVER_PICK_HTML,
+  NOTE_IMAGE_BOX_HTML,
+  NOTE_IMAGE_BUTTON_HTML,
+  NOTE_IMAGE_CSS,
+  NOTE_IMAGE_SOURCE,
+} from "./noteImageScript";
 
 /** ボタンの名前（名詞の形。note の編集画面の呼び方に寄せる） */
 const ACTION_LABELS: Record<NoteFormatAction, string> = {
@@ -235,6 +242,8 @@ export const NOTE_SURFACE_CSS = [
   "#noteTitleHint { color: #999999; font-size: 0.84em; margin: 0 0 0.8em; }",
   // 扉絵の窓（設計書6.122。部品は views/noteCoverScript.ts）
   NOTE_COVER_CSS,
+  // 作者の画像を入れる口（設計書6.69。部品は views/noteImageScript.ts）
+  NOTE_IMAGE_CSS,
 ].join("\n");
 
 /**
@@ -645,6 +654,8 @@ export const NOTE_SURFACE_BAR_HTML = [
     `  <button class="note-format"${actionTitle(action)} data-note-format="${action}">${ACTION_LABELS[action]}</button>`,
     ...(GROUP_ENDS.has(action) ? ['  <div class="sep"></div>'] : []),
   ]),
+  // 画像を選んで文中へ（設計書6.69「画像を入れる口」）
+  NOTE_IMAGE_BUTTON_HTML,
   '  <div class="sep"></div>',
   '  <button id="notePvMirror" aria-pressed="false">貼り付け後</button>',
   // 扉絵（設計書6.122）。押すと原稿エディターの中に窓が開く
@@ -657,9 +668,11 @@ export const NOTE_SURFACE_BAR_HTML = [
   */
   '<div id="noteHead">',
   '  <button id="noteCoverFrame" aria-label="扉絵"><img id="noteCoverImg" alt="扉絵" hidden><span id="noteCoverFrameEmpty">＋ 扉絵</span></button>',
+  NOTE_COVER_PICK_HTML,
   '  <div id="noteTitleSlot" hidden><input id="noteTitleInput" type="text" placeholder="題" aria-label="記事の題" spellcheck="false"></div>',
   '  <div id="noteTitleHint" hidden></div>',
   "</div>",
+  NOTE_IMAGE_BOX_HTML,
 ].join("\n");
 
 /**
@@ -1615,5 +1628,6 @@ const SURFACE_BODY = String.raw`
   }
 `;
 
-/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓の台本を末尾に足す） */
-export const NOTE_SURFACE_SOURCE = NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE;
+/** 画面の台本（書式のキーの表と貼り付けの直しを頭に、扉絵の窓と画像を入れる口の台本を末尾に足す） */
+export const NOTE_SURFACE_SOURCE =
+  NOTE_KEYS_SOURCE + NOTE_HTML_SOURCE + SURFACE_BODY + NOTE_COVER_SOURCE + NOTE_IMAGE_SOURCE;

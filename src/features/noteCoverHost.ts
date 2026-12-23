@@ -23,6 +23,7 @@ import {
 } from "../core/postingEnvelope";
 import { bytesToBase64 } from "../core/noteEnvelope";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
+import { sharedFolderWatchHub, type FolderWatchHub } from "./folderWatchHub";
 
 /**
  * note の扉絵（案1。設計書6.122）の、拡張機能の側の受け答えと保存と、封筒へ載せる口。
@@ -310,7 +311,7 @@ export function noteCoverMemo(
 /**
  * その話の扉絵のファイルが変わったら `recheck` を呼ぶ。
  *
- * 見張り（`createFileSystemWatcher`）だけに頼らない：開いているフォルダーの外やブラウザ版では鳴らないことが
+ * フォルダーの見張りだけに頼らない：開いているフォルダーの外やブラウザ版では鳴らないことが
  * あるので、**窓が前に戻ったとき**にも確かめる（ほかのアプリで絵を置いて VS Code へ戻る、の順がふつう）
  */
 export function watchNoteCover(input: {
@@ -318,8 +319,10 @@ export function watchNoteCover(input: {
   episodePath: string;
   recheck: () => Promise<void>;
   log: (text: string) => void;
+  /** 省けば製品で共有する1つ */
+  hub?: FolderWatchHub;
 }): vscode.Disposable {
-  const items: vscode.Disposable[] = [];
+  const items: Array<{ dispose(): unknown }> = [];
   let closed = false;
   const run = () => {
     if (closed) return;
@@ -333,20 +336,17 @@ export function watchNoteCover(input: {
       try {
         const settingsDir = await settingsDirOf(work);
         if (closed) return;
-        const target = paths.toUri(noteCoverPath(settingsDir, input.episodePath)).toString();
-        // 記事の名前には [ ] など、型の字が入りうるので、型はフォルダーごとにして名前は自分で見る
-        const watcher = vscode.workspace.createFileSystemWatcher(
-          new vscode.RelativePattern(paths.toUri(settingsDir), `${NOTE_COVER_DIR}/*.png`)
+        const key = paths.normalizeForComparison(noteCoverPath(settingsDir, input.episodePath));
+        // 自前では張らない（作品フォルダーごとに1本へ束ねてある。folderWatchHub.ts）
+        items.push(
+          (input.hub ?? sharedFolderWatchHub()).subscribe({
+            root: work.folderPath,
+            accepts: (filePath) => paths.normalizeForComparison(filePath) === key,
+            onEvent: run,
+          })
         );
-        const changed = (uri: vscode.Uri) => {
-          if (uri.toString() === target) run();
-        };
-        watcher.onDidChange(changed);
-        watcher.onDidCreate(changed);
-        watcher.onDidDelete(changed);
-        items.push(watcher);
       } catch {
-        // 作品設定が読めない・見張りを張れない環境では、窓が戻ったときと、打ったときの確かめ直しに頼る
+        // 作品設定が読めないときは、窓が戻ったときと、打ったときの確かめ直しに頼る
       }
     })();
     try {
