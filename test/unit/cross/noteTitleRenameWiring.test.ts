@@ -1,0 +1,45 @@
+import { describe, expect, test } from "vitest";
+import { srcSource } from "../support/srcSources";
+
+/**
+ * 記事の題をファイル名へ反映する機能（作者の頼み 2026-12-20。設計書6.69）の、原稿エディターの側の繋ぎ。
+ *
+ * `resolveCustomTextEditor` は代役で組むには依存が多すぎるので、源の形で見張る
+ * （manuscriptFollowsDisk.test.ts と同じ）。本物の動きは E2E の noteTitleFileName.test.ts。
+ */
+const source = srcSource("features/manuscriptEditor.ts");
+
+describe("記事の題をファイル名へ：原稿エディターの繋ぎ", () => {
+  test("呼ぶのは、画面からの保存（Ctrl+S・［保存］）が通ったあとの1か所だけ。note の面だけ", () => {
+    expect(source.split("noteSavedByAuthor?.(").length - 1).toBe(1);
+    const button = source.slice(source.indexOf("private async saveFromButton("));
+    expect(button.slice(0, button.indexOf("private async carryLateEdit("))).toMatch(
+      /if \(result\.ok && this\.viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE\) \{\s*this\.deps\.noteSavedByAuthor\?\.\(document\);/
+    );
+    // 本体の保存の知らせ（同期や検知の前の保存・自動保存でも鳴る）からは呼ばない
+    expect(srcSource("extension.ts").split("savedByAuthor(").length - 1).toBe(1);
+  });
+
+  test("名前を変えている間に届いた字は、文書へ当てる前に待たせ、変わったら新しい名前へ回す", () => {
+    const apply = source.slice(source.indexOf("const applyScreenEdit = async"));
+    const wait = apply.indexOf("await move.promise");
+    expect(wait).toBeGreaterThan(0);
+    expect(apply.indexOf("this.carryLateEdit(to, move.base, item.text)")).toBeGreaterThan(wait);
+    // 校閲中の確かめ・文書を読む所より先
+    expect(apply.indexOf("this.lockedByEditor(document)")).toBeGreaterThan(wait);
+    expect(apply.indexOf("const before = toLf(document.getText())")).toBeGreaterThan(wait);
+  });
+
+  test("回せなかった字は捨てずに控える", () => {
+    const carry = source.slice(source.indexOf("private async carryLateEdit("));
+    expect(carry.slice(0, 2500)).toMatch(/makeReadonlyRescue\(manuscriptLedgerKey\(uri\), text, base/);
+  });
+
+  test("名前を変えている間の Ctrl+S は、本体へも渡さない（古い名前のファイルを戻さない）", () => {
+    const html = srcSource("views/manuscriptEditorHtml.ts");
+    const at = html.lastIndexOf('if (event.key !== "s" && event.key !== "S") return;');
+    const listener = html.slice(at, at + 900);
+    expect(listener).toMatch(/renameHeld\) \{\s*event\.preventDefault\(\);\s*event\.stopImmediatePropagation\(\);\s*return;/);
+    expect(listener.indexOf("askSave();")).toBeGreaterThan(listener.indexOf("stopImmediatePropagation"));
+  });
+});
