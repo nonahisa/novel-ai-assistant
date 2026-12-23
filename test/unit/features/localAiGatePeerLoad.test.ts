@@ -119,7 +119,9 @@ afterEach(() => {
   setLocalFetchForTests(undefined);
   dispose?.();
   resetAiSequence();
-  fs.rmSync(storage, { recursive: true, force: true });
+  // 札の台帳やログが、試験の終わりと同じ頃に書かれることがある。消している間に増えたら、待ってやり直す
+  // （単体の全件を並べて流したとき、ENOTEMPTY で2回落ちた。2026-12-24）
+  fs.rmSync(storage, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
 describe("もう一方の手元AIが載せているときの窓", () => {
