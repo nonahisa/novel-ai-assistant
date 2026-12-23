@@ -7,12 +7,14 @@
  * 断った（入れずに置き場所を知らせた）数は、決められない割り込みのほかでは 0 にする。
  *
  * **VS Code は起こさない。** 製品の画面を、画面を出さない Edge で開く（`scripts/manuscriptHarness.mjs`）。
- * 原稿エディターを閉じたときの知らせは、単体テスト `noteImageHost.test.ts` が見る。
+ * ファイル名を変えている間（`renameHold`）に保存が済む場合は、拡張機能の側の控え（`NoteImagesLeft`）と合わせて見る。
+ * 閉じたときの知らせそのものは、単体テスト `noteImageHost.test.ts` が見る。
  */
 import { afterAll, describe, expect, test } from "vitest";
 import {
   caretTo,
   closeHarness,
+  NoteImagesLeft,
   openNote,
   pasteFile,
   say,
@@ -362,6 +364,129 @@ describe("変換の途中に保存が済む", () => {
       expect(await h.doc()).toBe(DOC.replace("字です。\n", `字です。変換\n![絵](画像/雨の日-${seq}.png)\n`));
       await h.page.keyboard.insertText("後");
       expect(await h.doc()).toContain("字です。変換後\n![絵]");
+    } finally {
+      await h.page.close();
+    }
+  });
+});
+
+describe("ファイル名を変えている間に保存が済む", () => {
+  const placed = (h: Harness) =>
+    h.view.evaluate(() =>
+      (window as unknown as { HARNESS: { sent: { type: string; seq: number }[] } }).HARNESS.sent
+        .filter((m) => m.type === "noteImagePlaced")
+        .map((m) => m.seq)
+    );
+  const hold = async (h: Harness, on: boolean) => {
+    await say(h, { type: "renameHold", id: 1, on });
+    await h.page.waitForTimeout(40);
+  };
+  const wanted = (seqs: number[]) =>
+    DOC.replace("字です。\n", `字です。\n${seqs.map((seq) => `![絵](画像/雨の日-${seq}.png)\n`).join("")}`);
+
+  // 失敗したときも、拡張機能が画面へ送るのは「止めを戻す」で同じ。止めの間に校閲の鍵が届いた場合も見る
+  test.each([
+    ["変える", "1枚", 1, false],
+    ["変える", "2枚", 2, false],
+    ["変えない・失敗する", "1枚", 1, false],
+    ["変えない・失敗する", "2枚", 2, false],
+    ["変えない・失敗する", "止めの間に校閲に入った1枚", 1, true],
+  ])("%s（%s）：黙って残る画像が無い", async (end, _what, count, review) => {
+    const h = await openAt("行の終わり");
+    try {
+      const told: string[] = [];
+      const left = new NoteImagesLeft((relatives: string[]) => void told.push(...relatives));
+      const seqs: number[] = [];
+      for (let i = 0; i < count; i++) seqs.push(await paste(h));
+      await hold(h, true);
+      for (const seq of seqs) {
+        left.saved(seq, [`本文/画像/雨の日-${seq}.png`]);
+        await saved(h, seq);
+      }
+      await h.page.waitForTimeout(400);
+      expect(await shown(h), "止めの間は本文を変えない").toBe(DOC);
+      expect(await placed(h), "止めの間は、済んだと言わない").toEqual([]);
+      expect(await h.note()).not.toContain("校閲");
+      if (review) await say(h, { type: "reviewLock", locked: true, text: "校閲中" });
+      if (end === "変える") {
+        // 古い名前の画面は閉じる。拡張機能が、入らなかった画像の置き場所を全部知らせる
+        left.close();
+        expect(told).toEqual(seqs.map((seq) => `本文/画像/雨の日-${seq}.png`));
+        return;
+      }
+      await hold(h, false);
+      await h.page.waitForTimeout(400);
+      for (const seq of await placed(h)) left.placed(seq);
+      left.close();
+      expect(told, "画面が片づけたあとに、もう一度知らせない").toEqual([]);
+      if (review) {
+        expect(await h.doc()).toBe(DOC);
+        expect(await h.note()).toContain(`本文/画像/雨の日-${seqs[0]}.png`);
+      } else {
+        expect(await h.doc()).toBe(wanted(seqs));
+      }
+    } finally {
+      await h.page.close();
+    }
+  });
+
+  test("止めの間に画像を頼むと、名前を変えている途中だと言う（校閲のせいにしない）", async () => {
+    const h = await openAt("行の終わり");
+    try {
+      await hold(h, true);
+      await pasteFile(h, PNG);
+      await h.page.waitForTimeout(100);
+      expect(await h.note()).toContain("ファイル名を変えている途中");
+    } finally {
+      await h.page.close();
+    }
+  });
+});
+
+describe("打っている行を画面の上で動かさない", () => {
+  const rows = Array.from({ length: 80 }, (_, i) => `${i + 1}行目の文です。`);
+  const text = rows.join("\n");
+  /** 縦に長い絵（読み込まれると、枠の高さが変わる） */
+  const tall = (h: Harness) =>
+    h.view.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 100;
+      canvas.height = 90;
+      return canvas.toDataURL("image/png");
+    });
+  /** 行の上端の、画面の上での高さ */
+  const topOf = (h: Harness, line: string) =>
+    h.view.evaluate((needle) => {
+      const row = [...document.querySelectorAll("#compose p.line")].find((p) => (p.textContent ?? "").startsWith(needle));
+      return row ? Math.round(row.getBoundingClientRect().top) : Number.NaN;
+    }, line);
+
+  test.each([
+    ["上へ離れた行", 9, 60],
+    ["すぐ上の行", 57, 60],
+  ])("%s へ画像が入っても、打っている行の高さが変わらない（読み込んで枠の形が変わったあとも）", async (_name, at, typing) => {
+    const h = await openNote(text);
+    try {
+      await caretTo(h, text.indexOf(rows[at]) + rows[at].length);
+      const seq = await paste(h);
+      await toEndOf(h, rows[typing]);
+      await h.page.keyboard.insertText("続き");
+      await h.view.evaluate((needle) => {
+        [...document.querySelectorAll("#compose p.line")]
+          .find((p) => (p.textContent ?? "").startsWith(needle))
+          ?.scrollIntoView({ block: "center" });
+      }, rows[typing]);
+      await h.page.waitForTimeout(100);
+      const before = await topOf(h, rows[typing]);
+      await say(h, {
+        type: "noteImageSaved",
+        seq,
+        message: "",
+        images: [{ src: "画像/x-1.png", alt: "絵", uri: await tall(h), relative: "本文/画像/x-1.png" }],
+      });
+      await h.page.waitForTimeout(400);
+      expect(await h.doc()).toContain(`${rows[at]}\n![絵](画像/x-1.png)`);
+      expect(Math.abs((await topOf(h, rows[typing])) - before), "打っている行の動き（px）").toBeLessThanOrEqual(2);
     } finally {
       await h.page.close();
     }

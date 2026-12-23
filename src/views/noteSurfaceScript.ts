@@ -1253,6 +1253,32 @@ const SURFACE_BODY = String.raw`
     if (at) composeNudgeIntoView(at.end);
   }
 
+  /**
+   * change の前後で、見ている所の画面の上の高さを変えない：カーソルが見えていればその行、
+   * 見えていなければ、いちばん上に見えている行。
+   * @param moved 前の本文の中の位置を、変わったあとの位置へ直す関数（本文が変わらないなら null）
+   */
+  function noteKeepSteady(change, moved) {
+    const topAt = function (offset) {
+      const measure = viewMeasure(viewFace());
+      if (!measure) return null;
+      try {
+        const rect = measure.rectAt(offset);
+        return rect ? { top: rect.top, scrollBy: measure.scrollBy } : null;
+      } finally {
+        measure.done();
+      }
+    };
+    composeInvalidate();
+    const held = viewHold();
+    const before = held ? topAt(held.offset) : null;
+    change();
+    if (before === null) return;
+    composeInvalidate();
+    const after = topAt(moved === null ? held.offset : moved(held.offset));
+    if (after !== null && after.top !== before.top) after.scrollBy(0, after.top - before.top);
+  }
+
   /** いまのカーソルが隠した記号の中なら、外の境目へ移す */
   function noteKeepCaretVisible() {
     const selection = window.getSelection();
@@ -1393,7 +1419,8 @@ const SURFACE_BODY = String.raw`
     image.onload = function () {
       if (image.naturalWidth > 0 && image.naturalHeight > 0) {
         noteImageRatios[uri] = image.naturalWidth + " / " + image.naturalHeight;
-        noteImageRedress();
+        // 枠の高さが変わる。上のほうの画像で、打っている行・読んでいる行を動かさない
+        noteKeepSteady(noteImageRedress, null);
       }
     };
     image.src = uri;

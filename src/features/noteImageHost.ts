@@ -53,6 +53,11 @@ export class NoteImagesLeft {
 
   constructor(private readonly tell: (relatives: string[]) => void) {}
 
+  /** 画面がもう閉じているか（返事を送っても、作者には見えない） */
+  get gone(): boolean {
+    return this.closed;
+  }
+
   saved(seq: unknown, relatives: string[]): void {
     if (this.closed) this.tell(relatives);
     else this.waiting.set(seq, relatives);
@@ -195,6 +200,13 @@ async function pick(
     filters: { 画像: ["png", "jpg", "jpeg", "gif", "webp"] },
     defaultUri: paths.toUri(work.folderPath),
   });
+  // 選ぶ窓を出している間に、名前を変えた・閉じたなどで画面が無くなると、選んでも何も起きない
+  if (ctx.left.gone && picked && picked.length > 0) {
+    void vscode.window.showWarningMessage(
+      "原稿の画面が閉じたので、選んだ画像は入れていません。原稿を開き直してから、もう一度選んでください"
+    );
+    return;
+  }
   await readAndPost(picked ?? [], cover, message.seq, ctx);
 }
 
@@ -284,6 +296,13 @@ async function saveCover(
     retry: "もう一度、画像を入れ直してください。",
     log: ctx.log,
   });
+  if (saved.kind === "saved" && ctx.left.gone) {
+    // 確かめの窓を出している間に名前を変えると、扉絵は前の名前で置かれ、いまの記事には付かない
+    void vscode.window.showWarningMessage(
+      `扉絵は ${saved.relative} に保存しましたが、その間に原稿の画面が閉じました。記事の名前を変えたときは、扉絵を入れ直してください`
+    );
+    return;
+  }
   if (saved.kind === "saved") ctx.onCoverSaved();
   ctx.post({
     type: "noteImageCoverSaved",

@@ -262,6 +262,8 @@ const IMAGE_BODY = String.raw`
     if (notePicEditorMode) return "編集者モードでは画像を入れられません";
     if (composing) return "変換の途中なので、画像を入れていません";
     if (rlOn) return "右傍線の入力欄では、画像を入れられません";
+    // 名前を変える間も校閲と同じ止め方をするので、先に見る（校閲のせいにしない）
+    if (renameHeld) return "ファイル名を変えている途中なので、画像を入れていません。少し待ってから、もう一度入れてください";
     if (refuseWhileReviewLocked()) return "編集者が校閲中のため、画像を入れられません";
     if (composeOn && composeOpenChunks.length > 0) return "傍点の語の中には画像を入れられません。語の外にカーソルを置いてください";
     return "";
@@ -419,8 +421,13 @@ const IMAGE_BODY = String.raw`
 
   /** 保存した画像の行を、頼んだ所へ足す。作者がほかの所を打っていれば、焦点もカーソルもそのままにする */
   function notePicInsert(images, ask, since) {
-    // 変換中は DOM に触れない。傍点の語を開いている間と、題を足す返事を待つ間も、本文を組み直さない
-    if ((composing || noteTitlePending || (composeOn && composeOpenChunks.length > 0)) && Date.now() - since < notePicPatience) {
+    /*
+      変換中は DOM に触れない。傍点の語を開いている間と、題を足す返事を待つ間も、本文を組み直さない。
+      名前を変えている間は、済むまで待つ：変われば画面ごと閉じて拡張機能が置き場所を知らせ、
+      変わらなければ止めが戻る（上限つき）ので、そこで入れる
+    */
+    const busy = composing || noteTitlePending || (composeOn && composeOpenChunks.length > 0);
+    if (renameHeld || (busy && Date.now() - since < notePicPatience)) {
       if (notePicWaiting.length === 0) setTimeout(notePicTry, 100);
       notePicWaiting.push({ images: images, ask: ask, since: since });
       return;
@@ -477,8 +484,12 @@ const IMAGE_BODY = String.raw`
       (active === null || active === document.body || active === compose || active === write || active === notePicButton);
     const next = still ? notePicNextRow(edit.text, edit.end) : { text: edit.text, at: -1 };
     const quiet = !still || !document.hasFocus();
-    if (still) noteApplyText(next.text, next.at, next.at, quiet);
-    else noteApplyText(next.text, now.start < 0 ? -1 : shift(now.start), now.start < 0 ? -1 : shift(now.end), quiet);
+    const apply = function () {
+      if (still) noteApplyText(next.text, next.at, next.at, quiet);
+      else noteApplyText(next.text, now.start < 0 ? -1 : shift(now.start), now.start < 0 ? -1 : shift(now.end), quiet);
+    };
+    if (quiet) noteKeepSteady(apply, shift);
+    else apply();
 
     // ほかに待っている頼みの所。同じ所へ頼んだ物は、頼んだ順に並べる
     for (const other of notePicPlaces) {

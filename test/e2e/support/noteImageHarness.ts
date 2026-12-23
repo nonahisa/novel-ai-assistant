@@ -3,7 +3,9 @@
  * （`noteImageWait.test.ts`・`noteImageFit.test.ts`）。VS Code は起こさない（`scripts/manuscriptHarness.mjs`）。
  */
 import type { Frame, Page } from "playwright-core";
-import { open, quit } from "../../../scripts/manuscriptHarness.mjs";
+import { NoteImagesLeft, open, quit } from "../../../scripts/manuscriptHarness.mjs";
+
+export { NoteImagesLeft };
 
 export interface Harness {
   page: Page;

@@ -81,7 +81,7 @@ async function ask(message: Record<string, unknown>, more: Record<string, unknow
     onImageSaved: () => undefined,
     ...more,
   } as never);
-  expect(replies.length, "返事はちょうど1つ").toBe(1);
+  if (!left.gone) expect(replies.length, "返事はちょうど1つ").toBe(1);
   return replies[0];
 }
 
@@ -209,6 +209,48 @@ describe("待つ間に画面が閉じた", () => {
     expect(told).toEqual([where]);
     left.close();
     expect(told, "2度は出さない").toEqual([where]);
+  });
+});
+
+describe("選ぶ窓・確かめの窓を出している間に画面が閉じた", () => {
+  const picked = Uri.file(nodePath.resolve("/絵", "海.png"));
+
+  test.each(["body", "cover"])("画像を選んだあとで閉じていたら、入れていないと知らせる（%s）", async (purpose) => {
+    disk.set(picked.fsPath, png());
+    const warn = vi.spyOn(window, "showWarningMessage").mockResolvedValue(undefined as never);
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => {
+      left.close();
+      return [picked];
+    };
+    await ask({ type: "noteImagePick", seq: 3, purpose });
+    expect(warn.mock.calls.map(([text]) => text)).toEqual([expect.stringContaining("選んだ画像は入れていません")]);
+    warn.mockRestore();
+  });
+
+  test("選ばずに閉じたときは、何も知らせない", async () => {
+    const warn = vi.spyOn(window, "showWarningMessage").mockResolvedValue(undefined as never);
+    (window as { showOpenDialog?: unknown }).showOpenDialog = async () => {
+      left.close();
+      return undefined;
+    };
+    await ask({ type: "noteImagePick", seq: 3, purpose: "body" });
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  test("扉絵の上書きを確かめている間に閉じたら、置いた場所を知らせる", async () => {
+    disk.set(coverKey, Uint8Array.of(1));
+    const said: string[] = [];
+    const warn = vi.spyOn(window, "showWarningMessage").mockImplementation((async (text: string) => {
+      said.push(text);
+      left.close();
+      return "上書き";
+    }) as never);
+    const dataUrl = `data:image/png;base64,${bytesToBase64(png(1280, 670))}`;
+    await ask({ type: "noteImageCover", seq: 1, dataUrl });
+    expect(said).toHaveLength(2);
+    expect(said[1]).toContain("設定/note扉絵/2026-12-13.png");
+    warn.mockRestore();
   });
 });
 

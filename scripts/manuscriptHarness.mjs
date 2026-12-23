@@ -38,9 +38,11 @@ async function bundle(contents, platform, format, out, globalName) {
   await esbuild.build({ stdin: { contents, resolveDir: ROOT, loader: "ts" }, bundle: true, platform, format, outfile: out, globalName, plugins: [stub], logLevel: "error" });
 }
 await bundle(`export { buildManuscriptEditorHtml } from "./src/views/manuscriptEditorHtml";`, "node", "cjs", HERE + "/html.cjs");
-await bundle(`export { answerNoteFormat } from "./src/features/noteSurfaceHost";`, "node", "cjs", HERE + "/host.cjs");
+await bundle(`export { answerNoteFormat } from "./src/features/noteSurfaceHost"; export { NoteImagesLeft } from "./src/features/noteImageHost";`, "node", "cjs", HERE + "/host.cjs");
 const { buildManuscriptEditorHtml } = require(HERE + "/html.cjs");
-const { answerNoteFormat } = require(HERE + "/host.cjs");
+const { answerNoteFormat, NoteImagesLeft } = require(HERE + "/host.cjs");
+/** 画面と合わせて試す、拡張機能の側の部品（保存したが本文に入ったと分からない画像の控え） */
+export { NoteImagesLeft };
 let shared = null; 
 /** Edge を閉じ、組んだ写しを消す */
 export async function quit() {
