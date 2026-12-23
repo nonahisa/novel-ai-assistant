@@ -354,6 +354,22 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
       expect(screen.text().includes("2台の文が両方入ったままです。")).toBe(side === "右");
     });
 
+    test.each(["左", "右"])("印の残った話の別の行を2台で直したら、前の印には触らずに、選んだ側の版を丸ごと残す（%s）", async (side) => {
+      two.sendFromThere({ [EPISODE]: marked(THERE, HERE) });
+      two.here.git("merge", "-q", "--ff-only", "origin/main");
+      const mine = marked(THERE, HERE).replace("六行目", "手元で直した六行目");
+      const other = marked(THERE, HERE).replace("六行目", "もう1台が直した六行目");
+      two.sendFromThere({ [EPISODE]: other });
+      two.here.write(EPISODE, mine);
+      screen.picks.push(`${side}の文を残す`);
+      await sync();
+      // 前の印の左右は、このパソコン・もう1台と同じ向きとは限らない。一緒に片側へ決めない
+      expect(shownSides(provider)).toEqual({ left: mine, right: other });
+      expect(two.here.read(EPISODE)).toBe(side === "左" ? mine : other);
+      expect(two.remoteText(EPISODE)).toBe(side === "左" ? mine : other);
+      expect(screen.text()).toContain("第1話.txt に、2台の文が両方入ったままです。");
+    });
+
     test("2台の文の境目が決められないとき（「=======」の行が2つ）は、分けずに手で直すよう案内する。原稿は変えない", async () => {
       const text = marked("第二章\n=======\n大事な段落", HERE);
       two.here.write(EPISODE, text);

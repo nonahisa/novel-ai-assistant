@@ -27,6 +27,7 @@ import { buildSyncTarget, worksInside } from "../core/syncTarget";
 import {
   describeMergePreview,
   isAppendOnlyPath,
+  isAutoWrittenPath,
   mergeTreeArgs,
   parseMergeTree,
   type MergePreview,
@@ -46,7 +47,6 @@ import {
   guardResult,
   unexpectedChanges,
 } from "../core/mergeGuard";
-import { sha256Bytes } from "../core/hash";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
@@ -1527,14 +1527,12 @@ async function fingerprints(
       WATCHED_EXTENSIONS.some((extension) =>
         name.toLowerCase().endsWith(extension)
       )
-    );
+    )
+    // 製品が書き足す機械の記録は見ない。選ぶ窓が出ている間に作者が保存すると、製品が記録を書き足す。
+    // それで検査に落ちると、選んだ分まで全部戻ってしまう（2026-12-24）
+    .filter((name) => !isMachineRecord(name));
 
-  const map = new Map<string, string>();
-  for (const file of files) {
-    const bytes = await readBytes(paths.join(root, file));
-    if (bytes) map.set(file, sha256Bytes(bytes));
-  }
-  return map;
+  return hashesOf(root, files);
 }
 
 /** 競合マーカーが残っているファイル */
@@ -1580,12 +1578,25 @@ async function markersFromThisMerge(
   return made;
 }
 
+/** 作者の原稿・設定資料ではなく、製品が自分で書き足す記録か */
+function isMachineRecord(file: string): boolean {
+  return isAutoWrittenPath(file) || isAppendOnlyPath(file) || /(^|\/)\.aiwriter\/sessions\//.test(file);
+}
+
+/** 1度に読むファイルの数。書庫には数千のファイルがあり、1つずつ読むと合わせるたびに何秒も待つ */
+const HASH_BATCH = 32;
+
 /** いまの中身の指紋（置き場の根からの道 → 指紋）。無いファイルは入らない */
 async function hashesOf(root: string, files: readonly string[]): Promise<Map<string, string>> {
+  // git を呼べる所でしか動かないので、手元の速い計算を使う（ブラウザ版で読み込まれないよう動的に）
+  const { createHash } = await import("node:crypto");
   const map = new Map<string, string>();
-  for (const file of files) {
-    const bytes = await readBytes(paths.join(root, file));
-    if (bytes) map.set(file, sha256Bytes(bytes));
+  for (let from = 0; from < files.length; from += HASH_BATCH) {
+    const batch = files.slice(from, from + HASH_BATCH);
+    const contents = await Promise.all(batch.map((file) => readBytes(paths.join(root, file))));
+    contents.forEach((bytes, index) => {
+      if (bytes) map.set(batch[index], createHash("sha256").update(bytes).digest("hex"));
+    });
   }
   return map;
 }

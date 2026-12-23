@@ -424,6 +424,11 @@ interface PreparedConflict {
    * 片側に無いのは「消した」からではないので、そうは言わない
    */
   added: boolean;
+  /**
+   * いまのファイルが、作者が手で合わせて保存したものか（印は無く、git が持つどちらの版とも違う）。
+   * **この文は、まだどの記録にも入っていない。** 選ぶ窓が出ている間にも起きるので、並べるたびに見る
+   */
+  handMade: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
 }
@@ -553,7 +558,7 @@ async function reviewOnce(
       action: "theirs",
     },
   ];
-  if (options.asIs && prepared.current) {
+  if ((options.asIs || prepared.handMade) && prepared.current) {
     // 手で印を消して保存した形。**書いた文をそのまま残す**のがいちばん多い答えなので、先頭に置く
     items.unshift({
       label: file.relativePath.toLowerCase().endsWith(".json")
@@ -619,7 +624,7 @@ async function reviewOnce(
     if (moved === "rewritten" && file.unmerged) await keepRecoveryCopy(file.absolutePath);
     const again = await vscode.window.showWarningMessage(
       moved === "rewritten"
-        ? `選んでいる間に、${fileName} が書き換わりました。いまの文で並べ直します。`
+        ? `選んでいる間に、${fileName} が書き換わりました。いまの中身で選び直します。`
         : `${fileName} に、まだ保存していない書き換えがあります。保存してから、選び直してください。`,
       { modal: true, detail: "原稿は、まだ何も変えていません。" },
       PICK_AGAIN
@@ -664,11 +669,20 @@ async function prepareSides(
   }
   const current = bytes ? { hash: sha256Bytes(bytes), content: decodeBytes(bytes) } : undefined;
   const known = file.unmerged ? (await readUnmergedStages(work.folderPath, run))?.get(file.relativePath) : undefined;
+  const handMade =
+    bytes !== undefined &&
+    file.parsed.hunks.length === 0 &&
+    !file.parsed.malformed &&
+    known !== undefined &&
+    known.has(2) &&
+    known.has(3) &&
+    (await differsFromBothSides(work.folderPath, file.relativePath, run));
   const swap = (git: { ours: ConflictSide; theirs: ConflictSide }): PreparedConflict => ({
     // ここから先の ours・theirs は、画面の言葉（左・右）で持つ
     ours: fromStash ? git.theirs : git.ours,
     theirs: fromStash ? git.ours : git.theirs,
     added: known !== undefined && !known.has(1),
+    handMade,
     ...(current ? { current } : {}),
   });
   const stages = known
@@ -679,9 +693,16 @@ async function prepareSides(
     : undefined;
 
   const json = file.relativePath.toLowerCase().endsWith(".json");
+  /*
+    **片側の版そのものに、前に記録された印が残っていることがある**（12-23 までの版が印ごと送った話を、
+    2台で直した形）。前の印の上下は、このパソコン・もう1台と同じ向きとは限らない（取り込んだ文が上）。
+    いまの食い違いと一緒に片側へ決めると、違う側の文が残る。版を丸ごと使い、前の印には触らない——
+    印の残った話は `leftMarkers.ts` の知らせから、別に選べる
+  */
+  const oldMarkers = [stages?.ours, stages?.theirs].some((text) => text !== undefined && /^(<{7}|>{7})(\s|$)/m.test(text));
   // 食い違ったままの JSON は、git が持つ版を丸ごと使う（下）。印ごと記録された JSON には版が無いので、
   // 印の行を除いた中身を使う（JSON として読めるときだけ）
-  if (bytes && file.parsed.hunks.length > 0 && (!json || !file.unmerged)) {
+  if (bytes && file.parsed.hunks.length > 0 && !oldMarkers && (!json || !file.unmerged)) {
     const source = bytes;
     const side = (which: "ours" | "theirs"): ConflictSide | undefined => {
       const version = stages?.[which];
@@ -701,6 +722,17 @@ async function prepareSides(
     removed: !known.has(stage),
   });
   return swap({ ours: whole(stages.ours, 2), theirs: whole(stages.theirs, 3) });
+}
+
+/**
+ * いまのファイルが、git の持つ2つの版のどちらとも違うか。**改行の自動変換を通した中身で比べる**
+ * （`hash-object --path`）。調べられなければ「違う」（控えを写し、作者に選んでもらう側へ倒す）
+ */
+async function differsFromBothSides(folder: string, relativePath: string, run: GitCommandRunner = runGit): Promise<boolean> {
+  const sides = await run(["rev-parse", `:2:${relativePath}`, `:3:${relativePath}`], folder, 15_000);
+  const now = await run(["hash-object", `--path=${relativePath}`, "--", relativePath], folder, 15_000);
+  if (sides.code !== 0 || now.code !== 0) return true;
+  return !sides.stdout.split(/\r?\n/).includes(now.stdout.trim());
 }
 
 /** 版はあるのに、中身を文字で受け取れなかった側に出す文（写真など大きなファイル） */
@@ -864,9 +896,10 @@ async function settle(
 /**
  * git に中身を置き換えさせる前に、いまのファイルを控えへ写す。手で git を使って止まった置き場では、
  * 手元の文をまだ記録していないことがある。同期の合流の途中（`quiet`）は、始める前に記録してあるので写さない
+ * ——ただし、選ぶ窓が出ている間に作者が手で合わせた文は、どこにも記録が無いので必ず写す
  */
 async function keepUnrecordedText(file: ConflictedFile, context: ApplyContext): Promise<void> {
-  if (!context.options.quiet) await keepRecoveryCopy(file.absolutePath);
+  if (!context.options.quiet || context.prepared.handMade) await keepRecoveryCopy(file.absolutePath);
 }
 
 /**
