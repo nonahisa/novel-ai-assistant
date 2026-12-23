@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { setOneStepReplaceForTests } from "../../../src/core/atomicWrite";
+import { setOneStepReplaceForTests, setWriteObserver } from "../../../src/core/atomicWrite";
 import { readTextFile, writeTextFilePreservingFormat } from "../../../src/core/textFile";
 import { FileSystemError, FileType, Uri, workspace } from "../support/vscodeStub";
 
@@ -118,6 +118,53 @@ describe("本文の書き戻し（本物のディスク）", () => {
     expect(deleted).toContain(episode.toLowerCase());
     expect(await keeps()).toHaveLength(1);
     expect(await temporaries()).toEqual([]);
+  });
+
+  test("新しい中身を書けないとき（空き不足など）は、原稿を消さずに止め、控えも一時ファイルも残さない", async () => {
+    const base = workspace.fs.writeFile as unknown as (uri: { fsPath: string }, bytes: Uint8Array) => Promise<void>;
+    for (const broken of ["throws", "short"] as const) {
+      workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+        if (uri.fsPath.includes(".novelai-recovery")) return base(uri, bytes);
+        if (broken === "throws") throw new Error("ENOSPC");
+        return base(uri, bytes.slice(0, 3));
+      }) as never;
+      expect(await writeAfter()).toMatchObject({ ok: false, reason: "path_conflict", detail: expect.stringContaining("元のまま") });
+      expect(await readFile(episode, "utf8")).toBe(BEFORE);
+      expect(await keeps()).toEqual([]);
+      expect(await temporaries()).toEqual([]);
+    }
+  });
+
+  test("ほかのアプリが掴んでいて消せないときをくり返しても、控えが増えない", async () => {
+    setOneStepReplaceForTests(false);
+    const base = workspace.fs.delete as unknown as (uri: { fsPath: string }) => Promise<void>;
+    workspace.fs.delete = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath.toLowerCase() === episode.toLowerCase()) throw new Error("EBUSY");
+      return base(uri);
+    }) as never;
+    for (let i = 0; i < 4; i += 1) {
+      expect(await writeAfter()).toMatchObject({ ok: false, reason: "path_conflict", detail: expect.stringContaining("ほかのアプリ") });
+    }
+    expect(await readFile(episode, "utf8")).toBe(BEFORE);
+    expect(await keeps()).toEqual([]);
+  });
+
+  test("外で変わっていて断ったときは「自分の書き込み」の印を付けない。書いたときは付ける", async () => {
+    const marked: string[] = [];
+    setWriteObserver((filePath) => marked.push(filePath));
+    try {
+      const own = () => marked.filter((filePath) => filePath === episode).length;
+      onWrite = async () => {
+        onWrite = undefined;
+        await writeFile(episode, `${BEFORE}外\n`);
+      };
+      expect(await writeAfter()).toMatchObject({ ok: false });
+      expect(own()).toBe(0);
+      expect(await writeAfter()).toMatchObject({ ok: true });
+      expect(own()).toBeGreaterThan(0);
+    } finally {
+      setWriteObserver(undefined);
+    }
   });
 
   for (const oneStep of [undefined, false] as const) {

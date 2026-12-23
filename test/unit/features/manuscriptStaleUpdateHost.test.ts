@@ -63,7 +63,9 @@ describe("番号を進める時機", () => {
     任せると、次に届く本文で画面が組み直され、打った字がどこにも残らない
   */
   test("当て直しても入らず、文書が変わっていたら、送る前に進めて控えへ回す", () => {
-    const branch = between('if (result === "failed" && decision.rebased) {', 'return "conflict";');
+    // 最後の1回を断られた間の変更も見る（decision は当てる前の本文での判断）
+    expect(apply).toContain("const screenIsBehind = decision.rebased || toLf(document.getText()) !== before;");
+    const branch = between('if (result === "failed" && screenIsBehind) {', 'return "conflict";');
     expect(branch).toContain("ledger.rememberRejected(item.text, decision.baseKey);");
     expect(branch.indexOf("markHandled(item);")).toBeGreaterThan(-1);
     expect(branch.indexOf("markHandled(item);")).toBeLessThan(branch.indexOf("sendNow();"));

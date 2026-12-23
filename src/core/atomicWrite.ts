@@ -172,25 +172,42 @@ class StillSameRefused extends Error {}
  * VS Code から見ると元のファイルの中身が変わっただけになる。
  *
  * @returns `"replaced"`＝入れ替えた。`"refused"`＝照らしたら変わっていた（何も書いていない）。
- *   `"unavailable"`＝この場所では使えない（保存先には触れていない。呼び手が今までの道へ進む）
+ *   `"unavailable"`＝この場所では使えない（保存先には触れていない。呼び手が今までの道へ進む）。
+ *   `"not_staged"`＝新しい中身を一時ファイルに書けない（容量不足など）。**呼び手は元のファイルを
+ *   消してはいけない**——作り直しも同じ理由で失敗し、その場所からファイルが無くなる
  */
 export async function replaceFileIfStillSame(
   filePath: string,
   bytes: Uint8Array,
   stillSame: () => Promise<boolean>
-): Promise<"replaced" | "refused" | "unavailable"> {
+): Promise<"replaced" | "refused" | "unavailable" | "not_staged"> {
   const temporaryPath = `${filePath}.novelai-${hostTag()}-${randomUuid()}.tmp`;
   if (!canReplaceInOneStep(temporaryPath, filePath)) return "unavailable";
   const temporary = path.toUri(temporaryPath);
   const stagedHash = hashBytes(bytes);
   try {
     await vscode.workspace.fs.writeFile(temporary, bytes);
-    // 書きかけの一時ファイル（容量不足など）を、原稿と入れ替えない
     const staged = await readFileIfExists(temporary);
-    if (staged && hashBytes(staged) === stagedHash) {
-      writeObserver?.(filePath);
-      if (await replaceInOneStep(temporaryPath, filePath, stillSame)) return "replaced";
+    if (!staged || hashBytes(staged) !== stagedHash) {
+      // 書きかけ（容量不足など）。自分で作った名前なので、中身が違っても片づけてよい
+      await deleteOwnTemporary(temporary);
+      return "not_staged";
     }
+  } catch {
+    await deleteOwnTemporary(temporary);
+    return "not_staged";
+  }
+  /*
+    「自分の書き込み」の印は、照らし終えて入れ替えると決まってから付ける。先に付けると、
+    断ったときに、外で変わった知らせまで自分の書き込みと見なされて出なくなる
+  */
+  const checkedJustBefore = async (): Promise<boolean> => {
+    if (!(await stillSame())) return false;
+    writeObserver?.(filePath);
+    return true;
+  };
+  try {
+    if (await replaceInOneStep(temporaryPath, filePath, checkedJustBefore)) return "replaced";
   } catch (error) {
     await deleteStagedFileBestEffort(temporary, stagedHash);
     return error instanceof StillSameRefused ? "refused" : "unavailable";
@@ -332,6 +349,15 @@ async function replaceGuarded(
     "not_saved",
     [fromUri(destination), fromUri(proposal)]
   );
+}
+
+/** この呼び出しが作った一時ファイル（名前が乱数で、ほかの誰のものでもない）を片づける */
+async function deleteOwnTemporary(file: vscode.Uri): Promise<void> {
+  try {
+    await vscode.workspace.fs.delete(file);
+  } catch {
+    // 作れてもいないか、消せない。残っても原稿には触れない
+  }
 }
 
 async function deleteStagedFileBestEffort(

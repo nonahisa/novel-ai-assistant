@@ -3806,7 +3806,12 @@ export class ManuscriptEditorProvider
         return "conflict";
       }
       let result = attempted ?? "failed";
-      if (result === "failed" && decision.rebased) {
+      /*
+        判断したあと、当てている間に変わった分も見る（`before` は当てる直前の本文）。
+        最後の1回を断られたのがその変更のせいだと、`rebased` だけでは気づけない
+      */
+      const screenIsBehind = decision.rebased || toLf(document.getText()) !== before;
+      if (result === "failed" && screenIsBehind) {
         /*
           当て直しても入らず、文書には画面の知らない変更がある。このあと届く本文で画面は
           組み直されるので、送り直しに任せると打った字が画面から消える。重なったときと

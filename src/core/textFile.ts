@@ -334,20 +334,27 @@ async function replaceBodyBytes(
     if (!refusal && hasUnsavedChanges(filePath)) refusal = "unsaved_changes";
     return refusal === undefined;
   };
-  const stopped = async (): Promise<WriteTextFileResult> => {
-    /*
-      未保存で止めたときは、ディスクの原稿が照合したままなので、いま作った控えは同じ中身の写し。
-      残すと、止まるたびに1つ増え、次に書けたときの整理（5世代）で前の版が押し出される。
-      外で変わっていたときは、変わる前の唯一の写しになりうるので残す
-    */
-    if (refusal === "unsaved_changes") {
-      try {
-        await vscode.workspace.fs.delete(path.toUri(recoveryPath), { useTrash: false });
-      } catch {
-        // 片づけられなくても、同じ中身の控えが1つ余るだけ
-      }
+  /**
+   * いま作った控えを片づける。**ディスクの原稿が照合したままと分かっているときだけ**呼ぶ
+   * （控えは同じ中身の写し）。残すと、止まるたびに1つ増え、次に書けたときの整理（5世代）で
+   * 前の版が押し出される。外で変わっていたときは、変わる前の唯一の写しになりうるので残す
+   */
+  const dropFreshRecovery = async (): Promise<void> => {
+    try {
+      await vscode.workspace.fs.delete(path.toUri(recoveryPath), { useTrash: false });
+    } catch {
+      // 片づけられなくても、同じ中身の控えが1つ余るだけ
     }
+  };
+  const stopped = async (): Promise<WriteTextFileResult> => {
+    if (refusal === "unsaved_changes") await dropFreshRecovery();
     return { ok: false, reason: refusal ?? "modified_externally" };
+  };
+  /** 書けない事情があって、原稿に触れずに止める */
+  const stoppedUntouched = async (detail: string): Promise<WriteTextFileResult> => {
+    if (!(await stillSame())) return stopped();
+    await dropFreshRecovery();
+    return { ok: false, reason: "path_conflict", detail };
   };
 
   /*
@@ -357,6 +364,9 @@ async function replaceBodyBytes(
   */
   const placed = await replaceFileIfStillSame(filePath, bytes, stillSame);
   if (placed === "refused") return stopped();
+  if (placed === "not_staged") {
+    return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
+  }
   if (placed === "replaced") {
     await pruneManagedRecoveries(filePath);
     notifyWorkRecordWritten(filePath);
@@ -368,8 +378,8 @@ async function replaceBodyBytes(
   try {
     await vscode.workspace.fs.delete(uri, { useTrash: false });
   } catch {
-    // 削除できなければ原稿本体にはまだ触れていない。回復先のコピーだけ残るが実害はない
-    return { ok: false, reason: "modified_externally" };
+    // 削除できなければ、原稿にはまだ触れていない
+    return stoppedUntouched("ほかのアプリが原稿を開いているため、書き換えられませんでした。原稿は元のままです。");
   }
 
   try {
