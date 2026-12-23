@@ -743,6 +743,21 @@ export class AIRefusalError extends AIError {
   }
 }
 
+/**
+ * AI が、送ったスキーマの形で答えられなかった（Claude 5.6 からの止まり方
+ * `schema_enforcement_failed`。公式の文書では、まれに起き、送り直すと通ることがある）。
+ *
+ * **種別は `bad_response` のまま変えない**（失敗の数え方は同じ）。型を分けたのは、
+ * `bad_response` の案内「出力上限とモデル設定」がこの止まり方には当たらないため。
+ * `AIRefusalError` と同じく、文面からは見分けない（実装ルール5）。
+ */
+export class AISchemaMismatchError extends AIError {
+  constructor(message: string, detail?: string) {
+    super(message, "bad_response", detail);
+    this.name = "AISchemaMismatchError";
+  }
+}
+
 /** 安全装置に止められた失敗か */
 export function isRefusalError(error: unknown): error is AIRefusalError {
   return error instanceof AIRefusalError;
@@ -865,6 +880,9 @@ export function recoveryForAIError(error: AIError): string {
         "（AIを呼ぶので、有料のAIでは料金がかかります）。"
       );
     case "bad_response":
+      if (error instanceof AISchemaMismatchError) {
+        return "もう一度実行してください。続くときは、ほかのモデルでお試しください。";
+      }
       return "出力上限とモデル設定を確認してください。";
     // どのプロバイダーでも出る案内なので、特定のサービス名を書かない。
     // 実際に使っているのがGeminiのときに「Claudeの…」と出て混乱させた

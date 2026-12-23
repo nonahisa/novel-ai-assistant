@@ -9,7 +9,7 @@ import {
 import { OpenAIProvider } from "../../../src/ai/openaiProvider";
 import { GeminiProvider } from "../../../src/ai/geminiProvider";
 import { LmStudioProvider } from "../../../src/ai/lmstudioProvider";
-import { AIError, isRefusalError } from "../../../src/ai/types";
+import { AIError, isRefusalError, recoveryForAIError } from "../../../src/ai/types";
 import { setStreamingSettingReader } from "../../../src/ai/ollamaStream";
 import { workspace } from "../support/vscodeStub";
 import { jsonResponse } from "../support/aiResponses";
@@ -92,7 +92,7 @@ const claudeModel = {
 
 function claudeMessage(
   content: string,
-  stopReason: "end_turn" | "refusal" | null = "end_turn"
+  stopReason: "end_turn" | "refusal" | "schema_enforcement_failed" | null = "end_turn"
 ) {
   return {
     id: "msg_test",
@@ -739,6 +739,50 @@ describe("AIプロバイダ境界", () => {
 
     await expect(new ClaudeProvider(claudeContext()).generate(ollamaParams)).rejects.toMatchObject({
       kind: "bad_response",
+    });
+  });
+
+  // Claude 5.6 から、決めた形で答えられなかったときの止まり方が増えた（2026-12-22 に公開）。
+  // 知らない止まり方として「形式が不正な応答」になり、出力上限を確かめるよう案内していた。
+  // 答えは空のことも、JSON の途中までのこともある（公式の文書）。どちらも答えとして渡さない
+  test.each([
+    ["空の答え", ""],
+    ["途中までの答え", '{"items":[{"name":"灯"'],
+  ])("Claudeが決めた形で答えられなかったとき（%s）、もう一度の実行を案内する", async (_label, text) => {
+    let messages = 0;
+    vi.stubGlobal("fetch", vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/v1/models/")) return jsonResponse(claudeModel);
+      messages++;
+      return jsonResponse(claudeMessage(text, "schema_enforcement_failed"));
+    }));
+
+    const error = await new ClaudeProvider(claudeContext())
+      .generate(ollamaParams)
+      .catch((caught: unknown) => caught);
+    expect(error).toBeInstanceOf(AIError);
+    if (!(error instanceof AIError)) return;
+    expect(error.kind).toBe("bad_response");
+    expect(error.message).toContain("決めた形");
+    expect(error.message).not.toContain("形式が不正");
+    expect(error.detail).toContain("schema_enforcement_failed");
+    // 案内の文にサービスの名前を書かない・出力上限のせいにしない
+    expect(recoveryForAIError(error)).toContain("もう一度");
+    expect(recoveryForAIError(error)).not.toMatch(/Claude|出力上限/);
+    expect(isRefusalError(error)).toBe(false);
+    // 失敗にも料金がかかるので、黙って送り直さない
+    expect(messages).toBe(1);
+  });
+
+  test("Claudeの知らない止まり方は、その名前を記録に残す", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: Parameters<typeof fetch>[0]) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/v1/models/")) return jsonResponse(claudeModel);
+      return jsonResponse({ ...claudeMessage("ok"), stop_reason: "brand_new_reason" });
+    }));
+    await expect(new ClaudeProvider(claudeContext()).generate(ollamaParams)).rejects.toMatchObject({
+      kind: "bad_response",
+      detail: expect.stringContaining("brand_new_reason") as unknown,
     });
   });
 

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import { AIError, AIRefusalError, ApiKeyHelp, ApiKeyProvider, ConnectionTestResult, GenerateParams, GenerateResult, ModelInfo, inferTier, validateApiKeyFormat } from "./types";
+import { AIError, AIRefusalError, AISchemaMismatchError, ApiKeyHelp, ApiKeyProvider, ConnectionTestResult, GenerateParams, GenerateResult, ModelInfo, inferTier, validateApiKeyFormat } from "./types";
 import { fetchJson } from "./httpClient";
 import { clampToModelLimit, resolveMaxOutputTokens } from "./outputLimit";
 import { buildAttemptPlan, type OptionAttempt } from "./optionFallback";
@@ -42,6 +42,7 @@ const CLAUDE_STOP_REASONS = new Set<string>([
   "tool_use",
   "pause_turn",
   "refusal",
+  "schema_enforcement_failed",
 ]);
 
 /** `/v1/models/{id}` の応答（使う項目だけ） */
@@ -399,7 +400,13 @@ export class ClaudeProvider implements ApiKeyProvider {
     this.rememberSupport(params.model, accepted, schemaFingerprint);
 
     if (!isClaudeMessage(res)) {
-      throw new AIError("Claudeから形式が不正な応答が返りました。", "bad_response");
+      // 知らない止まり方が増えたときに、名前が分からないと直しようがない
+      const reason: unknown = (res as Partial<ClaudeMessage> | null)?.stop_reason;
+      throw new AIError(
+        "Claudeから形式が不正な応答が返りました。",
+        "bad_response",
+        `stop_reason=${typeof reason === "string" ? reason : JSON.stringify(reason)}`
+      );
     }
 
     // 安全側の判定を先に行う。refusal のとき content は空か途中までしかない
@@ -413,6 +420,16 @@ export class ClaudeProvider implements ApiKeyProvider {
             ? `（${res.stop_details.explanation}）`
             : ""),
         JSON.stringify(res.stop_details ?? {})
+      );
+    }
+
+    // 答えが決めた形に収まらなかった（Claude 5.6 から）。content は空か、JSON の途中まで。
+    // **途中までの答えを使わない。** 送り直すと通ることはあるが、失敗の分にも料金がかかるので、
+    // 黙って送り直さず作者に任せる
+    if (res.stop_reason === "schema_enforcement_failed") {
+      throw new AISchemaMismatchError(
+        "AIが、決めた形で答えられませんでした。",
+        `stop_reason=${res.stop_reason} / 出力 ${res.usage.output_tokens}トークン`
       );
     }
 
