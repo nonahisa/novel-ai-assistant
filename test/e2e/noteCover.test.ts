@@ -29,6 +29,8 @@ const ORIGINAL = ["# 雨の日の取材メモ", "", "雨の商店街を歩いた
 /** 原稿を「原稿（note）」の入口で開く（関連付けを note の入口へ） */
 const NOTE_LAUNCH: LaunchOptions = {
   settings: {
+    // 題を足して保存する試しで、ファイル名を変えるかの知らせが重ならないように切る
+    "novelai.noteEditor.titleToFileName": "off",
     "workbench.editorAssociations": {
       "*.md": "novelai.manuscriptEditorNote",
     },

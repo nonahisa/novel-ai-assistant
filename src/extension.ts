@@ -671,6 +671,8 @@ import {
   copySubtitle,
   renameWithSubtitle,
 } from "./features/episodeCopy";
+import { NoteTitleRenamer } from "./features/noteTitleRename";
+import { stopOldNameWatch } from "./features/oldNameWatch";
 import {
   removeChapter,
   renameChapter,
@@ -2666,8 +2668,26 @@ export async function activate(
       .find((document) => path.isSamePath(fromUri(document.uri), filePath))
       ?.getText();
   };
+  // 原稿（note）の記事の題を、保存のあとに訊いてファイル名へ反映する（設計書6.69）
+  const noteTitleRenamer = new NoteTitleRenamer({
+    workOf: (filePath) => workOfPath(registry, filePath),
+    episodesOf: (work) => treeProvider.getEpisodes(work),
+    state: verifiedState(context.workspaceState),
+    refresh: (workId) => treeProvider.refresh(workId),
+  });
+  // 走っている保存の途中で名前を変えないための見張り（保存の中身には触らない）
+  context.subscriptions.push(
+    vscode.workspace.onWillSaveTextDocument((event) => noteTitleRenamer.saveStarted(event.document)),
+    vscode.workspace.onDidSaveTextDocument((document) => noteTitleRenamer.saveFinished(document)),
+    vscode.workspace.onDidCloseTextDocument((document) => noteTitleRenamer.documentClosed(document)),
+    // エクスプローラーでの改名（F2 などは、古い名前の面を閉じる所で伝える）
+    vscode.workspace.onDidRenameFiles((event) => {
+      for (const file of event.files) stopOldNameWatch(fromUri(file.oldUri));
+    })
+  );
   const manuscriptDeps = {
     highlighter,
+    noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
     // 再読み込みをまたいで「この行へ飛ぶ」を覚える（作業場ごと。設計書6.25.11）
     reloadJumps: verifiedState(context.workspaceState),
     // 読み取り専用の原稿に打った字の控え（作業場ごと。設計書6.25.9）

@@ -2,7 +2,7 @@
   "name": "novel-ai-assistant",
   "displayName": "統合小説執筆環境",
   "description": "書くこと以外、引き受けます。プロットづくり・設定資料の抽出・校正・投稿の準備・EPUB／PDFでの出版までを扱うVS Code拡張機能です。AIは提案するだけで、原稿は書き換えません。無料の手元AIだけでも使えます。",
-  "version": "1.28.0",
+  "version": "1.29.0",
   "publisher": "nonahisa",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -2516,6 +2516,26 @@
           "type": "boolean",
           "default": true,
           "description": "原稿（note）の URL のカードに、題名と絵を出す\n\n・問い合わせるのは、原稿（note）を開いているあいだ（打っている途中の URL には問い合わせず、打つ手が止まって2秒たってから。1つの URL は、開いているあいだに1回だけ）\n・問い合わせる先：カードの URL のサイト、その転送先、ページが指す絵の置き場とその転送先（カードの URL と別のサイトのことが多い）\n・問い合わせるのは https の、家の外のサイトだけ（http・localhost・家の中の番地には問い合わせず、カードは URL の形のまま）\n・送るのは URL を読み込む頼みだけ（原稿の本文は送らない）\n・ブラウザ版では問い合わせない\n・切にすると、どこへも問い合わせず、カードは URL の形だけで出す（もう出ている題名と絵は、原稿を開き直すと消える）"
+        },
+        "novelai.noteEditor.titleToFileName": {
+          "type": "string",
+          "enum": [
+            "ask",
+            "auto",
+            "off"
+          ],
+          "enumItemLabels": [
+            "保存のあとに確認",
+            "自動",
+            "しない"
+          ],
+          "enumDescriptions": [
+            "記事の題とファイル名が違うとき、新しい名前を見せて確認",
+            "確認せずに変更（変えたあとに、元の名前と新しい名前を表示）",
+            "ファイル名はそのまま"
+          ],
+          "default": "ask",
+          "description": "記事の題をファイル名へ反映（原稿（note）で、頭の「# 題」がファイル名の題と違うとき）\n\n・Ctrl+S か［保存］で保存したときだけ（自動保存や同期の前の保存では変えない）\n・日付や話数の部分はそのまま\n・頭書き（【タイトル】）のある原稿と、1つのファイルに何話も入った原稿は対象外"
         },
         "novelai.noteEditor.keyPriority": {
           "type": "string",

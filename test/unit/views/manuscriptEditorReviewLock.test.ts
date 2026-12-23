@@ -63,6 +63,11 @@ function element(): FakeElement {
 
 /** 帯の区間を、偽の DOM の上で動かす */
 function runBlock(): {
+  hold: (message: unknown) => void;
+  flushed: string[];
+  /** 名前を変えなかったあとの、保存の頼み直し */
+  saveAgain: string[];
+  pressSave: () => void;
   take: (message: unknown) => void;
   setComposing: (on: boolean) => void;
   write: FakeElement;
@@ -83,6 +88,8 @@ function runBlock(): {
   const write = element();
   const compose = element();
   const posted: unknown[] = [];
+  const flushed: string[] = [];
+  const saveAgain: string[] = [];
   const timers: Array<() => void> = [];
   const state = { composing: false };
   const body = markedBlock("review-lock");
@@ -94,16 +101,29 @@ function runBlock(): {
     const compose = env.compose;
     const vscode = { postMessage: (message) => env.posted.push(message) };
     const setTimeout = (fn) => env.timers.push(fn);
+    const clearTimeout = () => undefined;
+    const viewHold = () => ({ offset: 3 });
+    const flushUnsent = (reason) => env.flushed.push(reason);
+    const askSave = () => {
+      if (renameHeld) { renameSaveAsked = true; vscode.postMessage({ type: "renameSave" }); return; }
+      env.saveAgain.push("保存");
+    };
     let composing = false;
     ${body}
     return {
+      hold: takeRenameHold,
+      pressSave: askSave,
       take: takeReviewLock,
       setComposing: (on) => { composing = on; },
     };
     `
-  ) as (env: unknown) => { take: (message: unknown) => void; setComposing: (on: boolean) => void };
-  const api = make({ ids, write, compose, posted, timers, state });
+  ) as (env: unknown) => { hold: (message: unknown) => void; pressSave: () => void; take: (message: unknown) => void; setComposing: (on: boolean) => void };
+  const api = make({ ids, write, compose, posted, flushed, saveAgain, timers, state });
   return {
+    hold: api.hold,
+    saveAgain,
+    pressSave: api.pressSave,
+    flushed,
     take: api.take,
     setComposing: api.setComposing,
     write,
@@ -271,6 +291,61 @@ describe("校閲中の帯と赤い枠", () => {
     expect(screen.band.classes.has("flash")).toBe(false);
     refused(screen.write, "keydown", { key: "あ" });
     expect(screen.band.classes.has("flash")).toBe(true);
+  });
+
+  /* ── 名前を変える間だけ打つのを止める（記事の題をファイル名へ。設計書6.69。作者の頼み 2026-12-20） ── */
+  it("名前を変える前：手元の字を送ってから止め、見ていた場所を返す。帯と枠は出さない", () => {
+    const screen = runBlock();
+    screen.hold({ type: "renameHold", id: 7, on: true });
+    expect(screen.flushed).toHaveLength(1);
+    expect(screen.posted).toEqual([{ type: "renameHeld", id: 7, ok: true, anchor: { offset: 3 } }]);
+    expect(refused(screen.write, "keydown", { key: "あ" })).toBe(true);
+    expect(refused(screen.compose, "beforeinput", { inputType: "insertText" })).toBe(true);
+    expect(screen.band.classes.size).toBe(0);
+    expect(screen.surface.classes.has("review-locked")).toBe(false);
+    screen.hold({ type: "renameHold", on: false });
+    expect(refused(screen.write, "keydown", { key: "あ" })).toBe(false);
+  });
+
+  it("変換中は止めずに断る（変換を壊さない）。返事が途絶えても、打てないままにしない", () => {
+    const screen = runBlock();
+    screen.setComposing(true);
+    screen.hold({ type: "renameHold", id: 8, on: true });
+    expect(screen.posted).toEqual([{ type: "renameHeld", id: 8, ok: false }]);
+    expect(screen.flushed).toEqual([]);
+    screen.setComposing(false);
+    expect(refused(screen.write, "keydown", { key: "あ" })).toBe(false);
+    screen.hold({ type: "renameHold", id: 9, on: true });
+    screen.flushTimers();
+    expect(refused(screen.write, "keydown", { key: "あ" })).toBe(false);
+  });
+
+  it("止めている間に保存を押したら、始めずに、変えなかったときだけ頼み直す", () => {
+    const screen = runBlock();
+    screen.hold({ type: "renameHold", id: 1, on: true });
+    screen.pressSave();
+    screen.pressSave();
+    expect(screen.saveAgain).toEqual([]);
+    screen.hold({ type: "renameHold", on: false });
+    expect(screen.saveAgain).toEqual(["保存"]);
+    screen.hold({ type: "renameHold", id: 2, on: true });
+    screen.hold({ type: "renameHold", on: false });
+    expect(screen.saveAgain, "押していない回は頼まない").toHaveLength(1);
+    // 上限で自分から戻したとき：捨てずに頼む（名前が変わっていれば、拡張機能が新しい名前へ保存する）
+    screen.flushTimers();
+    screen.hold({ type: "renameHold", id: 3, on: true });
+    screen.pressSave();
+    expect(screen.posted.at(-1), "押されたことを、その場で拡張機能へ伝える").toEqual({ type: "renameSave" });
+    screen.flushTimers();
+    expect(screen.saveAgain).toHaveLength(2);
+  });
+
+  it("校閲中に止めて戻しても、校閲の止めは外れない", () => {
+    const screen = runBlock();
+    screen.take({ type: "reviewLock", locked: true, text: LOCKED_TEXT });
+    screen.hold({ type: "renameHold", id: 1, on: true });
+    screen.hold({ type: "renameHold", on: false });
+    expect(refused(screen.write, "keydown", { key: "あ" })).toBe(true);
   });
 
   it("［連携を解除…］で拡張機能へ頼む", () => {
