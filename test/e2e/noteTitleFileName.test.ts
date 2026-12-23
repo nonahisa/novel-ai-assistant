@@ -206,7 +206,7 @@ test("自動（auto）で Ctrl+S を 0.79秒あけて2回押しても、話は�
       await page.keyboard.press("ControlOrMeta+KeyS");
       await waitRenamed(session);
       await expectOneFile(session);
-      expect((await notificationTexts(page)).join("\n")).not.toContain("古い名前");
+      expect((await notificationTexts(page)).join("\n")).not.toContain("同じ話が2つ");
     },
     noteLaunch({ [SETTING]: "auto" })
   );
