@@ -42,6 +42,7 @@ import {
   factVerifySourceOf,
   settleVerifyOutcome,
   deathVerifyMaterialOf,
+  knowledgeVerifyMaterialOf,
   identityVerifyMaterialOf,
   lineTextOf,
   parseFactJsonObject,
@@ -323,8 +324,8 @@ export function factContradictionPrompt(
   const context = loadFactWork(input);
   return {
     promptVersion: STORY_FACT_EXTRACT_VERSION,
-    // 移動の照合・体と心の照合・死亡後の登場の候補だけ文面が違う（travel・identity・death）。どの版も読める形で残す
-    verifyPromptVersion: `${factVerifyPromptVersion("travel")}|${factVerifyPromptVersion("identity")}|${factVerifyPromptVersion("death")}`,
+    // 移動の照合・体と心の照合・死亡後の登場・知識の候補だけ文面が違う（travel・identity・death・knowledge）。どの版も読める形で残す
+    verifyPromptVersion: `${factVerifyPromptVersion("travel")}|${factVerifyPromptVersion("identity")}|${factVerifyPromptVersion("death")}|${factVerifyPromptVersion("knowledge")}`,
     systemPrompt: STORY_FACT_EXTRACT_SYSTEM_PROMPT,
     schema: STORY_FACT_EXTRACT_SCHEMA,
     temperature: STORY_FACT_EXTRACT_TEMPERATURE,
@@ -657,13 +658,16 @@ export async function factContradictionRun(
   // 照合へ渡す本文の事実は、心の項目を付け替え・外したあとの写し（作者の判断⑥。製品と同じ）
   const matchFacts = [...identity.facts, ...context.recordFacts];
   // 作者が［これは意図的］とした食い違いは、判定へ送らず出さない（設計書6.88.8。製品と同じ）
+  /** 人物を名前で出すための表（候補の理由・内訳の `stages.death`・確かめへ渡す材料） */
+  const nameById = new Map(context.characters.map((character) => [character.id, character.name]));
   const { candidates, matchedKeys } = findCandidatesExceptAllowed(
     {
       facts: matchFacts,
       transitions: identity.transitions,
       scenes: identity.scenes,
       dwellings: identity.dwellings,
-      names: identity.names,
+      // 心と体の記録が無い作品では `identity.names` が空なので、人物の表を下に敷く（製品と同じ）
+      names: new Map([...nameById, ...identity.names]),
       // 設定資料の宿りの印でも幽霊・転生・憑依を外す（製品と同じ）
       afterlives: context.afterlives,
       travelTimes: travel.travelTimes,
@@ -680,8 +684,6 @@ export async function factContradictionRun(
   );
   const allowedSkipped = matchedKeys.length;
   const factById = new Map([...matchFacts, ...identity.sceneFacts].map((fact) => [fact.id, fact]));
-  /** 内訳（`stages.death`）で人物を名前で出すための表 */
-  const nameById = new Map(context.characters.map((character) => [character.id, character.name]));
 
   /* ── 第4段：候補を1件ずつ確かめる（P-12b）───────────── */
   const issuesByFile = new Map<string, FactContradictionIssue[]>();
@@ -754,6 +756,15 @@ export async function factContradictionRun(
               ? readSourceCached(input.folder, leftPlace.filePath, sourceCache)
               : undefined,
             rightPlace: sides.place,
+          }),
+          // 知識の照合の候補だけ、口にした人物・コードの読み・口にした所の前後を添える（knowledge 1.0。製品と同じ関数）
+          knowledge: knowledgeVerifyMaterialOf({
+            candidate,
+            leftPlace,
+            leftSourceText: leftPlace
+              ? readSourceCached(input.folder, leftPlace.filePath, sourceCache)
+              : undefined,
+            names: nameById,
           }),
         }),
         schema: CONTRADICTION_VERIFY_SCHEMA,

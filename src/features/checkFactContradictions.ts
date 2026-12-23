@@ -101,6 +101,7 @@ import {
   settleVerifyOutcome,
   identityVerifyMaterialOf,
   deathVerifyMaterialOf,
+  knowledgeVerifyMaterialOf,
   travelVerifyMaterialOf,
   lineTextOf,
   type FactVerifySource,
@@ -124,6 +125,7 @@ import {
   CONTRADICTION_VERIFY_TEMPERATURE,
   type DeathVerifyMaterial,
   type IdentityVerifyMaterial,
+  type KnowledgeVerifyMaterial,
   type TravelVerifyMaterial,
   type VerifyRejectReason,
 } from "../prompts/contradictionVerify";
@@ -920,7 +922,8 @@ export async function checkFactContradictions(
           transitions: identity.transitions,
           scenes: identity.scenes,
           dwellings: identity.dwellings,
-          names: identity.names,
+          // 心と体の記録が無い作品では `identity.names` が空なので、人物の表を下に敷く（MCP の口と同じ）
+          names: new Map([...nameById, ...identity.names]),
           afterlives,
           travelTimes: travel.travelTimes,
           whereabouts: travel.whereabouts,
@@ -1118,6 +1121,13 @@ export async function checkFactContradictions(
                 leftPlace,
                 leftSourceText: leftPlace ? await readSource(leftPlace.filePath) : undefined,
                 rightPlace: sides.place,
+              }),
+              // 知識の照合の候補だけ、口にした人物・コードの読み・口にした所の前後を添える（knowledge 1.0）
+              knowledge: knowledgeVerifyMaterialOf({
+                candidate,
+                leftPlace,
+                leftSourceText: leftPlace ? await readSource(leftPlace.filePath) : undefined,
+                names: nameById,
               }),
               provider: verifier.provider,
               model: verifier.model,
@@ -1494,7 +1504,7 @@ export async function checkFactContradictions(
     knownAt: string;
     /**
      * 文面の種類（`factVerifySourceOf`）。移動の照合なら travel、体と心の照合なら identity、
-     * 死亡後の登場なら death
+     * 死亡後の登場なら death、知識の照合なら knowledge
      */
     source: FactVerifySource;
     /** 移動の照合の材料（`travelVerifyMaterialOf`）。ほかの候補なら undefined */
@@ -1503,6 +1513,8 @@ export async function checkFactContradictions(
     identity: IdentityVerifyMaterial | undefined;
     /** 死亡後の登場の材料（`deathVerifyMaterialOf`）。ほかの候補なら undefined */
     death: DeathVerifyMaterial | undefined;
+    /** 知識の照合の材料（`knowledgeVerifyMaterialOf`）。ほかの候補なら undefined */
+    knowledge: KnowledgeVerifyMaterial | undefined;
     fingerprint: string;
     /** 判定の覚えの鍵（`verifyKeyFor`。判定のAIのもの） */
     cacheKey: ReturnType<typeof verifyKeyFor>;
@@ -1541,6 +1553,7 @@ export async function checkFactContradictions(
           travel: input.travel,
           identity: input.identity,
           death: input.death,
+          knowledge: input.knowledge,
         }),
         model: input.model,
         temperature: CONTRADICTION_VERIFY_TEMPERATURE,

@@ -90,7 +90,7 @@ export const ALLOW_SCOPE_OF_MATCHER: Readonly<Record<MatcherKind, AllowScope>> =
 };
 
 /** 専用の確かめの文面を持つ照合器の印（`ContradictionCandidate.origin`） */
-export type CandidateOrigin = "travel" | "identity" | "death";
+export type CandidateOrigin = "travel" | "identity" | "death" | "knowledge";
 
 export interface ContradictionCandidate {
   type: CandidateType;
@@ -134,9 +134,10 @@ export interface ContradictionCandidate {
   /**
    * どの照合器から来たか。移動の照合（`findTravelImpossibilities`）は travel、
    * 体と心の照合（`findDwellingDrift`）は identity、死亡後の登場
-   * （`findPostDeathAppearances`）は death を付ける。
+   * （`findPostDeathAppearances`）は death、知識の照合（`findKnowledgeViolations`）は
+   * knowledge を付ける。
    * 判定（P-12b）は、それぞれ専用の文面を送る（travel 1.0、2026-10-25／identity 1.0・
-   * death 1.0、2026-10-26）。指紋には混ぜない
+   * death 1.0、2026-10-26／knowledge 1.0、2026-12-23）。指紋には混ぜない
    */
   origin?: CandidateOrigin;
   /**
@@ -349,7 +350,7 @@ export function findCandidatesExceptAllowed(
       input.afterlives ?? [],
       isAllowed
     ),
-    ...findKnowledgeViolations(facts),
+    ...findKnowledgeViolations(facts, input.names),
     ...findTravelImpossibilities(
       facts,
       input.travelTimes ?? [],
@@ -894,7 +895,9 @@ export function postDeathStageStats(
  * 一字一句同じ topic のあとに、**言い方の違う topic** も見る（`findLooseKnowledgeViolations`）。
  */
 export function findKnowledgeViolations(
-  facts: readonly StoryFact[]
+  facts: readonly StoryFact[],
+  /** 人物 id → 作者が読む名前。理由の文にだけ使う（確かめの段と作者の画面に id を出さない） */
+  names: ReadonlyMap<string, string> = new Map()
 ): ContradictionCandidate[] {
   const ordered = orderFacts(facts);
 
@@ -931,13 +934,16 @@ export function findKnowledgeViolations(
         ),
         unknownOrder,
         reason:
-          `${formatPosition(positionOf(fact))}で${fact.speaker}が` +
+          `${formatPosition(positionOf(fact))}で${names.get(fact.speaker) ?? fact.speaker}が` +
           `『${fact.topic}』に触れているが、知ったのは` +
           `${formatPosition(positionOf(got))}である`,
+        // 確かめの段（P-12b knowledge 1.0）は専用の文面を送る。本命の文面では、知る前に
+        // 口にしたという食い違いの中身が渡らず、26b が当たりを取り下げた（2026-12-23）
+        origin: "knowledge",
       })
     );
   }
-  return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates)];
+  return [...candidates, ...findLooseKnowledgeViolations(ordered, candidates, names)];
 }
 
 /**
@@ -986,7 +992,8 @@ const KNOWING_AFTER_ALL =
  */
 function findLooseKnowledgeViolations(
   ordered: readonly StoryFact[],
-  exact: readonly ContradictionCandidate[]
+  exact: readonly ContradictionCandidate[],
+  names: ReadonlyMap<string, string>
 ): ContradictionCandidate[] {
   const learned = ordered.filter(
     (fact) =>
@@ -1029,8 +1036,9 @@ function findLooseKnowledgeViolations(
         ),
         unknownOrder: isFactOrderUnknown(positionOf(fact), positionOf(got)),
         reason:
-          `${formatPosition(positionOf(fact))}で${fact.speaker}が${said}に触れているが、` +
+          `${formatPosition(positionOf(fact))}で${names.get(fact.speaker) ?? fact.speaker}が${said}に触れているが、` +
           `知ったのは${formatPosition(positionOf(got))}である`,
+        origin: "knowledge",
       }),
       needsVerify: true,
     });

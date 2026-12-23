@@ -1095,5 +1095,8 @@ describe("コードで決まっていることを、確かめの答えに当て�
     expect(result?.candidateCount).toBe(1);
     expect(result?.issues).toEqual([]);
     expect(result?.verifyNote).toBe("1件は検証できず、出していません");
+    // 知識の候補には、口にした所（1行目）の前後を渡す（knowledge 1.0。MCP の口と同じ）
+    const sent = state.sent.find((item) => item.feature === "fact_contradiction_verify");
+    expect(sent?.userPrompt).toContain("【口にした箇所の前後】\n1: 銀髪が揺れた。");
   });
 });

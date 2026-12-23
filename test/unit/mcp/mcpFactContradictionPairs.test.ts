@@ -21,11 +21,14 @@ const state = vi.hoisted(() => ({
   facts: [] as unknown[],
   /** 確かめの答え。`"失敗"` なら通信の失敗 */
   verdict: {} as object | "失敗",
+  /** 確かめへ送った文 */
+  verifyPrompts: [] as string[],
 }));
 
 vi.mock("../../../src/mcp/tools/ollama", () => ({
   ollamaGenerate: vi.fn(async (input: { systemPrompt: string; userPrompt: string }) => {
     if (input.systemPrompt !== STORY_FACT_EXTRACT_SYSTEM_PROMPT) {
+      state.verifyPrompts.push(input.userPrompt);
       if (state.verdict === "失敗") throw new Error("つながりません");
       return { text: JSON.stringify(state.verdict), model: "fake" };
     }
@@ -91,6 +94,7 @@ async function run(id: string, side: Side, verdict: object | "失敗") {
     pair.seeded.lines
   );
   state.verdict = verdict;
+  state.verifyPrompts = [];
   const outcome = await factContradictionRun({
     folder,
     runner: "ollama",
@@ -188,6 +192,22 @@ describe("対の台：候補と、確かめのあとに残る指摘", () => {
       expect(stages.verifyNote, id).toContain("1件は検証できず、出していません");
     }
     expect((await run("settei-01", "seeded", "失敗")).accepted).toHaveLength(1);
+  });
+
+  it("知識の候補の確かめには、口にした人物の名前と、口にした所の前後を渡す", async () => {
+    // 罠（かまかけ）の断りは、口にした第1話にだけ書かれている
+    const { stages } = await run("chishiki-08", "clean", KEEP);
+    expect(stages.candidates).toBe(1);
+    expect(state.verifyPrompts).toHaveLength(1);
+    const [prompt] = state.verifyPrompts;
+    expect(prompt).toContain("【口にした人物】\nロウガ");
+    expect(prompt).toContain("相手の顔色を見るための、当てずっぽうだった");
+    // 人物の id は、AI にも作者（候補の理由）にも出さない
+    expect(prompt).not.toContain("char_0001");
+
+    // ほかの候補には、知識の欄を足さない
+    await run("settei-01", "seeded", KEEP);
+    expect(state.verifyPrompts[0]).not.toContain("【口にした人物】");
   });
 
   it("topic を寄せて出た候補の確信度は low", async () => {
