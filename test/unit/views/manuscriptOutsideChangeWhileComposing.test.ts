@@ -153,7 +153,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     function watchImeEnter() { return () => false; }
     const noop = () => {};
     // ── 送受の状態（本物の宣言と同じ初めの値） ──
-    let current = "", lastSent = null, pending = null, composePending = null, composing = false, updateTaken = false;
+    let current = "", lastSent = null, pending = null, composePending = null, composing = false, settling = false, updateTaken = false;
     const sentHistory = [];
     let editSeq = 0, unconfirmed = null, unsentTimer = null, unsentStage = 0, lastAckedSeq = 0, editBase = null, editBaseKey = null, editRefused = false;
     let unsentReadonly = false, unsentCopied = false;
@@ -259,7 +259,7 @@ const TRIP_MS = 5;
 const SEND_WAIT_MS = 120;
 
 /** 拡張機能の側。文書を持ち、届いた便を本物の部品で当て、変わったら本文を送り返す */
-function open(face: Face): { screen: Screen; doc: () => string; changeOutside(change: (text: string) => string): void; settle(ms: number): Promise<void> } {
+function open(face: Face): { screen: Screen; doc: () => string; changeOutside(change: (text: string) => string): void; deliverNow(): void; settle(ms: number): Promise<void> } {
   let doc = TEXT;
   let handledSeq = 0;
   let sendWaiting = false;
@@ -312,6 +312,11 @@ function open(face: Face): { screen: Screen; doc: () => string; changeOutside(ch
     changeOutside(change) {
       doc = change(doc);
       changed();
+    },
+    /** いまの文書を、待たせずに画面へ渡す（送ったことは控える） */
+    deliverNow() {
+      ledger.rememberSent(doc);
+      screen.receive({ type: "update", text: doc, handledSeq });
     },
     /** 時計を1ミリ秒ずつ進める。便を当てるのは非同期なので、間で待ちを吐き出す */
     async settle(ms) {
@@ -407,6 +412,49 @@ for (const face of ["rline", "write", "compose"] as const) {
     }
   });
 }
+
+/**
+ * 確定の合図（compositionend）から送るまでは1周まわす（字が合図のあとに来ることがあるため）。
+ * その間に外の本文が届くと、まだ送っていない確定した語が、黙って消えていた（2026-12-24）
+ */
+describe.each(["rline", "write", "compose"] as const)("%s：確定の合図から送るまでの1周に、外の本文が届く", (face) => {
+  it.each(Object.entries(OUTSIDE))("%s でも、確定した語と外の変更が両方残る", async (_shape, change) => {
+    const opened = open(face);
+    const { screen } = opened;
+    await opened.settle(100);
+    screen.place(PLACE);
+    screen.compose(TYPED);
+    opened.changeOutside(change);
+    screen.confirm();
+    // 送る番（setTimeout 0）より先に届いた
+    opened.deliverNow();
+    await opened.settle(20);
+    screen.type(NEXT);
+    await opened.settle(1000);
+    const doc = opened.doc();
+    expect([TYPED, NEXT].map((part) => times(doc, part))).toEqual([1, 1]);
+    expect([TYPED, NEXT].reduce((text, part) => text.split(part).join(""), doc)).toBe(change(TEXT));
+    expect(screen.shown()).toBe(doc);
+    expect(screen.conflicts).toEqual([]);
+  });
+});
+
+it.each(["rline", "write", "compose"] as const)("%s：その1周に届いた外の本文が、確定した字とちょうど同じなら、二重にせず、続けて打った字も残る", async (face) => {
+  const opened = open(face);
+  const { screen } = opened;
+  await opened.settle(100);
+  screen.place(PLACE);
+  screen.compose(TYPED);
+  opened.changeOutside((text) => text.replace(READ, TYPED + READ));
+  screen.confirm();
+  opened.deliverNow();
+  await opened.settle(20);
+  screen.type(NEXT);
+  await opened.settle(1000);
+  expect(opened.doc()).toBe(TEXT.replace(READ, TYPED + NEXT + READ));
+  expect(screen.shown()).toBe(opened.doc());
+  expect(screen.conflicts).toEqual([]);
+});
 
 /** 溜めた本文が、確定した字とちょうど同じなら送る字は無い。それでも次の便の元にしないと、続けて打った字が重なったことになる */
 it.each(["rline", "write"] as const)("%s：外でも同じ語が同じ所へ入っていたら、二重にせず、続けて打った字も残る", async (face) => {

@@ -1481,8 +1481,8 @@ describe("画面の約束", () => {
     // 組み直して確定した語が消える（作者の報告、2026-09-06）
     const head = take.slice(0, 600);
     expect(head).toContain("if (isOwnEcho(text)) return;");
-    expect(head).toContain("if (composing)");
-    expect(head.indexOf("isOwnEcho(text)")).toBeLessThan(head.indexOf("if (composing)"));
+    expect(head).toContain("if (composing || settling)");
+    expect(head.indexOf("isOwnEcho(text)")).toBeLessThan(head.indexOf("if (composing || settling)"));
   });
 
   /**

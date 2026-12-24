@@ -466,6 +466,13 @@ function rlCreateSession(initialText, hooks) {
       return 'held';
     }
     if (text === state.text) { hooks.setEditBase(text); return 'same'; }
+    /*
+      **確定の合図から送るまでの1周は、まだ送っていない字がある。** ここで入れると、確定した語が
+      黙って消える（2026-12-24）。変換中と同じに溜め、送る番（commitNow・flushPending）に任せる
+    */
+    if (state.text !== synced) { pending = text; return 'held'; }
+    /* 前に溜めた本文は、いま届いたほうより古い */
+    pending = null;
     hooks.forgetSent();
     const before = state.text;
     const at = typeof undoCaret === 'number'

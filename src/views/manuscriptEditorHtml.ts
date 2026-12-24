@@ -2330,6 +2330,13 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   }
 
   let composing = false;
+  /**
+   * 確定の合図（compositionend）から、確定した字を送るまでの1周の間か。
+   *
+   * 変換中ではないが、まだ送っていない字がある。この間に外の本文を入れると、確定した語が
+   * 黙って消える（2026-12-24。打つ面・組んで書く面・右の面の3つとも起きた）ので、変換中と同じに溜める
+   */
+  let settling = false;
   /* composing-heal:start */
   /**
    * 打鍵を「変換中」として待たせるか。**印が立ったまま戻らないときは下ろす**
@@ -2369,6 +2376,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   write.addEventListener("compositionstart", function () { composing = true; });
   write.addEventListener("compositionend", function () {
     composing = false;
+    settling = true;
     /*
       **確定した文字が入るのは、この直後のことがある。**
       compositionend が先に起き、確定ぶんの input があとから来る組み合わせ
@@ -2376,6 +2384,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
       1周まわしてから読む。
     */
     setTimeout(function () {
+      settling = false;
       send();
       // 変換中に外から届いていた書き換えは、ここで片づける
       flushPending();
@@ -3927,9 +3936,11 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   function takeIncoming(text, undoCaret) {
     // 自分の書き換えの返事は、いつ届いても触らない（変換中なら溜めもしない）
     if (isOwnEcho(text)) return;
-    if (composing) {
-      // 確定するまで覚えておく。**いま入れると変換が壊れる**
+    if (composing || settling) {
+      // 確定するまで覚えておく。**いま入れると変換が壊れる**（確定した字を送るまでも同じ）
       if (text !== write.value) pending = text;
+      // 確定した字と同じ本文が届いた＝もう取り込んである。次の便の元にする（しないと、続けて打った字が重なったことになる）
+      else if (settling) setEditBase(text);
       return;
     }
     // 画面の字が届いた本文と同じ＝取り込んだ。次の便の元にする（設計書6.25.9）
@@ -8290,9 +8301,10 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     // 自分の書き換えの返事は、いつ届いても触らない（打つ面と同じ理由。
     // 変換中に溜めると、確定のあとに古い本文で組み直して確定した語が消える）
     if (isOwnEcho(text)) return;
-    if (composing) {
-      // 確定するまで覚えておく。**いま組み直すと変換が壊れる**
+    if (composing || settling) {
+      // 確定するまで覚えておく。**いま組み直すと変換が壊れる**（確定した字を送るまでも同じ）
       composePending = text;
+      if (settling && composeNormalizeNewlines(text) === composeDomToNotation(compose)) setEditBase(text);
       return;
     }
     const shown = composeDomToNotation(compose);
@@ -8539,8 +8551,10 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   }
   compose.addEventListener("compositionend", function () {
     composing = false;
+    settling = true;
     // 確定ぶんが入るのは、この直後のことがある（打つ面と同じ理由）
     setTimeout(function () {
+      settling = false;
       /*
         **この面から出たあとなら何もしない**（2026-11-30）。変換中にボタンを押して面を
         替えると、終わりの合図は出る前に来るが、この1周あとは出たあとに走る。出るときに

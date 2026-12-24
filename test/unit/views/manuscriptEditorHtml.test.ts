@@ -254,9 +254,9 @@ describe("日本語入力を壊さない", () => {
 
   it("外からの本文を受け入れるときは、返事の照合をやり直す（forgetSent）", () => {
     const take = code.slice(code.indexOf("function takeIncoming("));
-    expect(take.slice(0, 500)).toContain("forgetSent();");
+    expect(take.slice(0, 800)).toContain("forgetSent();");
     const composeTake = code.slice(code.indexOf("function composeTakeIncoming("));
-    expect(composeTake.slice(0, 700)).toContain("forgetSent();");
+    expect(composeTake.slice(0, 900)).toContain("forgetSent();");
   });
 
   it("変換中に届いた自分の返事は、待たせもしない（確定後に古い本文で戻さない）", () => {
@@ -264,7 +264,7 @@ describe("日本語入力を壊さない", () => {
     const head = take.slice(0, 400);
     // 返事の見分けが composing の判定より前にある
     expect(head.indexOf("isOwnEcho(text)")).toBeGreaterThan(0);
-    expect(head.indexOf("isOwnEcho(text)")).toBeLessThan(head.indexOf("if (composing)"));
+    expect(head.indexOf("isOwnEcho(text)")).toBeLessThan(head.indexOf("if (composing || settling)"));
   });
 
   it("変換が確定したら、待たせていた書き換えを片づける", () => {
