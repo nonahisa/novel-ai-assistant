@@ -365,6 +365,11 @@ interface Context {
   /** 入れた body 記録の鍵 → 書いたあとの blob SHA（前の回の分と、この回の分） */
   bodyShas: Map<string, string>;
   /**
+   * この回で、読み書きできずに残した本文の話（`toSlash` した道）。同じ話への続きの本文も残す——
+   * 先の分が入っていないので「本文が変わっています」と断ると、次の回に古いほうだけが入る
+   */
+  heldBodies: Set<string>;
+  /**
    * 作品のメモの印（設計書6.40.8）。メモを本文へ入れる行の頭に使う。設定が読めなければ
    * その理由（メモだけを断り、本文の取り込みは続ける）
    */
@@ -494,6 +499,7 @@ export async function importOutboxRecords(
     now,
     io,
     bodyShas,
+    heldBodies: new Set(),
     lockWho: reviewLockWho(options.editorLogin),
     stored,
     sentViews: new Map(views),
@@ -721,6 +727,16 @@ type BodyOutcome =
  * - 競合の印を含む本文（いまの本文・送った本文のどちらでも）には書かない
  */
 async function importBody(record: OutboxRecord, context: Context): Promise<BodyOutcome> {
+  const episode = toSlash(record.episode ?? "");
+  if (context.heldBodies.has(episode)) {
+    return { ok: false, retry: true, reason: "同じ話の、先に送られた本文がまだ入っていないので、一緒に残しました。" };
+  }
+  const outcome = await importBodyNow(record, context);
+  if (!outcome.ok && outcome.retry) context.heldBodies.add(episode);
+  return outcome;
+}
+
+async function importBodyNow(record: OutboxRecord, context: Context): Promise<BodyOutcome> {
   if (!context.isOwner(record.writer)) {
     return { ok: false, reason: "持ち主でない人の本文は入れません。" };
   }

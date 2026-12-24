@@ -505,6 +505,27 @@ describe("本文形式を保持した保存", () => {
     expect(files.get(fileKey(recoveryPath as string))).toEqual(originalBytes);
   });
 
+  test("消したあとに新しい中身を作れなければ、前の原稿を元の場所へ戻す", async () => {
+    // 1手の入れ替えが使えない場所（ブラウザ版など）で、作るほうだけが失敗した形
+    const originalBytes = utf8("灯\n澪\n");
+    const original = decodeBytes(originalBytes);
+    files.set(fileKey(path), originalBytes);
+    let failed = false;
+    workspace.fs.writeFile = vi.fn(async (uri: { fsPath: string }, bytes: Uint8Array) => {
+      if (!files.has(fileKey(path)) && !failed && !uri.fsPath.includes(".novelai-recovery")) {
+        failed = true;
+        throw new Error("空きがありません");
+      }
+      files.set(fileKey(uri.fsPath), bytes);
+    });
+
+    const result = await writeTextFilePreservingFormat(path, "灯\n翠\n", original, original.hash);
+
+    expect(failed).toBe(true);
+    expect(result).toMatchObject({ ok: false, reason: "path_conflict", detail: expect.stringContaining("原稿は元のままです") });
+    expect(files.get(fileKey(path))).toEqual(originalBytes);
+  });
+
   test("回復先ディレクトリを準備できなければ、原稿へは触れずに理由を返す", async () => {
     const originalBytes = utf8("灯\n澪\n");
     const original = decodeBytes(originalBytes);
