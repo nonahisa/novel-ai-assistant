@@ -55,7 +55,7 @@ import { ChapterStore } from "../core/chapterStore";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { PostingStore } from "../core/postingStore";
 import { scanWork } from "../core/scanner";
-import { unreadableFolderStop } from "../core/unreadableFolders";
+import { unreadableFileStop, unreadableFolderStop } from "../core/unreadableFolders";
 import {
   inspectWorkBackup,
   WorkZipError,
@@ -564,7 +564,14 @@ async function mergeIntoWork(
     () => readLocalSources(work)
   );
   // **「手元に無い話」に数えて二重に足さない**（設計書5.4.1）。足すものを決める前に止める
-  const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+  const blocked =
+    unreadableFolderStop("取り込んでいません", work, scan) ??
+    unreadableFileStop(
+      "取り込んでいません",
+      work,
+      local.filter((source) => source.text === null).map((source) => path.basename(source.relPath)),
+      "バックアップの話が手元にあるかを決められない"
+    );
   if (blocked) return { message: blocked };
 
   const plan = planBackupMerge({
@@ -597,7 +604,9 @@ async function mergeIntoWork(
     void vscode.window.showInformationMessage(told, {
       modal: true,
       detail: [
-        "足すものはありませんでした。",
+        plan.undecidedEpisodes > 0
+          ? "いま足せるものはありませんでした。"
+          : "足すものはありませんでした。",
         "",
         ...describeMergePlan(plan, describeOptions),
       ].join("\n"),
@@ -682,7 +691,7 @@ function listNames(names: readonly string[]): string {
 }
 
 /**
- * 手元の原稿を読む。**読めないファイルがあっても止めない**（その話だけ比べない）。
+ * 手元の原稿を読む。読めないファイルは `text: null` で返す（止めるかは呼ぶ側が決める）。
  */
 async function readLocalSources(
   work: WorkEntry

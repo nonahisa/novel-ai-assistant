@@ -22,7 +22,7 @@ interface WorkPlace {
   readonly folderPath: string;
 }
 
-/** 次に作者がすること。原因は決めつけない（分かるのは「一覧を読めなかった」ことだけ） */
+/** 次に作者がすること。原因は決めつけない（分かるのは「読めなかった」ことだけ） */
 export const UNREADABLE_FOLDER_NEXT =
   "同期やウイルス対策のソフトが一時的に使っていることがあります。少し待ってから、もう一度お試しください。";
 
@@ -51,6 +51,22 @@ export function unreadableFolderStop(
     `${notDone}。「${work.title}」の${describeUnreadableFolders(work, folders)}を読めず、` +
     `中にどの話があるか分からないためです。${UNREADABLE_FOLDER_NEXT}`
   );
+}
+
+/**
+ * 話のファイルを読めないので、始める前に止める知らせ。
+ *
+ * @param why 読めないと何が決められないか（「手元に無い話かどうかを決められない」）
+ */
+export function unreadableFileStop(
+  notDone: string,
+  work: Pick<WorkPlace, "title">,
+  fileNames: readonly string[],
+  why: string
+): string | undefined {
+  if (fileNames.length === 0) return undefined;
+  const names = `「${fileNames[0]}」${fileNames.length > 1 ? `ほか${fileNames.length - 1}つ` : ""}`;
+  return `${notDone}。「${work.title}」の${names}を読めず、${why}ためです。${UNREADABLE_FOLDER_NEXT}`;
 }
 
 /**

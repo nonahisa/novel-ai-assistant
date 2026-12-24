@@ -191,6 +191,12 @@ export interface BackupMergePlan {
    * ファイルとして足す）。中身の用意は `backupMissingEpisodes.ts`
    */
   readonly missingEpisodes: readonly MissingBackupEpisode[];
+  /**
+   * 手元に見当たらないが、**比べられない手元のファイルの中にあるかもしれない**話の数。
+   * 足さない（足すと同じ話が2つになる）。読めない・競合の印があるファイルが1つでもあれば、
+   * どの話がその中かは分からないので、見当たらない話を全部こちらへ数える
+   */
+  readonly undecidedEpisodes: number;
   /** 手元の同じ番号の話が2つ以上あって、どれと比べるか決められなかった数 */
   readonly ambiguousLocal: number;
   /** 競合マーカーがあって比べなかった手元のファイル */
@@ -377,6 +383,9 @@ export function planBackupMerge(input: {
   const bodyDiffs: EpisodeBodyDiff[] = [];
   let sameBodies = 0;
   const missingEpisodes: MissingBackupEpisode[] = [];
+  /** 比べられない手元のファイルがある間は、「手元に無い」と言い切れない */
+  const cannotTellMissing = local.unreadable.length + local.conflicted.length > 0;
+  let undecidedEpisodes = 0;
   let ambiguousLocal = 0;
   for (const { episode, local: found } of matches) {
     if (found === "missing") {
@@ -389,6 +398,10 @@ export function planBackupMerge(input: {
       */
       if (hasSameBodyElsewhere(episode.body, local.episodes)) {
         sameBodies++;
+        continue;
+      }
+      if (cannotTellMissing) {
+        undecidedEpisodes++;
         continue;
       }
       missingEpisodes.push({
@@ -436,6 +449,7 @@ export function planBackupMerge(input: {
     sameBodies,
     unmatched: missingEpisodes.length,
     missingEpisodes,
+    undecidedEpisodes,
     ambiguousLocal,
     conflicted: local.conflicted,
     unreadable: local.unreadable,
@@ -810,6 +824,11 @@ export function describeMergePlan(
   }
   if (plan.unreadable.length > 0) {
     notes.push(`読めなかったファイルが${plan.unreadable.length}件あります。`);
+  }
+  if (plan.undecidedEpisodes > 0) {
+    notes.push(
+      `手元に見当たらない${plan.undecidedEpisodes}話は足しません。比べられなかったファイルの中にあるかもしれず、足すと同じ話が2つになるためです。`
+    );
   }
   return notes.length > 0 ? [...lines, "", ...notes] : lines;
 }

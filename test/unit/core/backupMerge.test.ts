@@ -407,6 +407,26 @@ describe("本文の違い", () => {
     expect(countProposableHunks(result.bodyDiffs)).toBe(0);
   });
 
+  /**
+   * 比べられない手元のファイルがある間は、「手元に無い」と言い切れない（2026-12-24 の点検）。
+   * 直す前は、読めない第2話が「手元に無い話」に数えられ、同じ話をもう1つ足した
+   */
+  it("**読めない・競合の印があるファイルの話を、「手元に無い話」に数えない**（二重に足さない）", () => {
+    const unreadable = splitSources(EPISODES);
+    unreadable[1] = { ...unreadable[1], text: null };
+    const conflicted = splitSources(EPISODES);
+    conflicted[1] = { ...conflicted[1], text: "<<<<<<< HEAD\n　あ\n=======\n　い\n>>>>>>> theirs\n" };
+
+    for (const sources of [unreadable, conflicted]) {
+      const result = plan(sources);
+      expect(result.missingEpisodes).toEqual([]);
+      expect(result.undecidedEpisodes).toBe(1);
+      const text = describeMergePlan(result).join("\n");
+      expect(text).not.toContain("新しい話のファイルとして足します");
+      expect(text).toContain("手元に見当たらない1話は足しません");
+    }
+  });
+
   it("同じ番号の話が手元に2つあれば、どちらとも比べない", () => {
     const result = plan([...splitSources(EPISODES), ...collectedSource(EPISODES)]);
 

@@ -457,6 +457,32 @@ describe("既にある作品に当たったとき", () => {
     expect(result?.message).toContain("新しい話1話");
   });
 
+  it("**手元の話を読めないときは、始める前に止める**（読めない第2話を「手元に無い」と数えて二重に足さない）", async () => {
+    putSplitManuscript();
+    putNcodeLedger();
+    // 第2話は在るのに読めない（ほかのアプリがつかんでいる）。作者が題を付けた名前なので、足す名前とぶつからない
+    const held = paths.join(MANUSCRIPT, "0002_検査.txt");
+    disk.set(held, disk.get(scanned[1].filePath) ?? new Uint8Array());
+    disk.delete(scanned[1].filePath);
+    scanned[1] = { ...scanned[1], filePath: held, fileName: "0002_検査.txt" };
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath === held) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    const before = manuscriptSnapshot();
+
+    const result = await receiveBackup(
+      { fileName: "N5078JI.zip", bytes: narouZip() },
+      { works: [WORK] }
+    );
+
+    expect(manuscriptSnapshot()).toEqual(before);
+    expect(modals).toEqual([]);
+    expect(result?.message).toContain("取り込んでいません");
+    expect(result?.message).toContain("0002_検査.txt");
+  });
+
   it("「話は足さずに取り込む」なら、話のファイルは作らない（ほかは足す）", async () => {
     putSplitManuscript(SPECS.slice(0, 2));
     putNcodeLedger();
