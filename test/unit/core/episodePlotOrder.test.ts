@@ -307,6 +307,10 @@ describe("原稿のその行は何話か", () => {
     expect(chapterAtManuscriptLine(collected, 12)).toBe(2);
   });
 
+  test("区切りの行と題の行は、その下の話", () => {
+    expect([7, 8, 9].map((line) => chapterAtManuscriptLine(collected, line))).toEqual([2, 2, 2]);
+  });
+
   test("合本でなければ undefined（ファイル名で決める）", () => {
     expect(chapterAtManuscriptLine("ただの本文", 1)).toBeUndefined();
   });

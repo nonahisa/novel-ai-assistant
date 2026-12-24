@@ -231,7 +231,9 @@ describe("合本の中の行から、その話の見出しを引く（設計書6
     const index = collectedLabelIndex(collected, "全話.txt");
 
     expect(index.labelAt(1)).toBe("第1話");
-    expect(index.labelAt(12)).toBe("第1話");
+    expect(index.labelAt(10)).toBe("第1話");
+    // 11行目が2話目の区切り、13行目が題
+    expect([11, 12, 13].map((line) => index.labelAt(line))).toEqual(["第2話", "第2話", "第2話"]);
   });
 
   it("作品の数え方を通す", () => {

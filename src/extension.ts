@@ -445,6 +445,7 @@ import {
   clearPendingRename,
   describeRenameRecordsResult,
   loadPendingRename,
+  pendingForRetry,
   renameCharacter,
   savePendingRename,
 } from "./features/nameRename";
@@ -8444,10 +8445,16 @@ export async function activate(
         const result = await applyRenameToRecords(work, pending);
         // **直せなかったものが残っているうちは、待ちを消さない。** 消すと
         // 対応表ごと失われ、作者は同じ入力をやり直すしかなくなる。
-        // 済んだ資料は二度目に当たらない（旧い名前がもう無い）ので、
-        // 直してからもう一度実行すれば、残りだけが直る
+        // もう一度実行すれば、残りだけが直る
         if (result.failures.length === 0) {
           await clearPendingRename(verifiedState(context.workspaceState), work.id);
+        } else if (result.done) {
+          // 姓と名の入れ替えは、直した資料へもう一度当てると元の名前へ戻る。済んだものも預かる
+          await savePendingRename(
+            verifiedState(context.workspaceState),
+            work.id,
+            pendingForRetry(pending, result)
+          );
         }
 
         highlighter.invalidate();

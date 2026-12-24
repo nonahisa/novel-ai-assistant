@@ -49,9 +49,9 @@ const sample = [
 describe("合本の中の、話の入口", () => {
   test("話の数だけ返し、飛び先は【本文】の次の行", () => {
     expect(collectedEpisodeStarts(sample)).toEqual([
-      { order: 1, line: 9 },
-      { order: 2, line: 19 },
-      { order: 3, line: 26 },
+      { order: 1, head: 4, line: 9 },
+      { order: 2, head: 14, line: 19 },
+      { order: 3, head: 21, line: 26 },
     ]);
   });
 
@@ -64,8 +64,8 @@ describe("合本の中の、話の入口", () => {
     ].join("\n");
 
     expect(collectedEpisodeStarts(text)).toEqual([
-      { order: 1, line: 2 },
-      { order: 2, line: 4 },
+      { order: 1, head: 1, line: 2 },
+      { order: 2, head: 3, line: 4 },
     ]);
   });
 
@@ -127,6 +127,18 @@ describe("合本の中で、前後の話へ移る", () => {
     expect(
       planCollectedStep({ starts, caretLine: 5, direction: "prev" })
     ).toEqual({ kind: "leave" });
+  });
+
+  /**
+   * 前は、2話目の題の行から「前の話」を押すと、1話目に居るものと読んで
+   * 合本の外（前のファイル）へ出ていた（2026-12-24）
+   */
+  test("2話目の区切り・題の行に居るときは、2話目に居るものとして扱う", () => {
+    for (const caretLine of [14, 15, 16, 18]) {
+      expect(planCollectedStep({ starts, caretLine, direction: "prev" })).toEqual({ kind: "reveal", line: 9 });
+      expect(planCollectedStep({ starts, caretLine, direction: "next" })).toEqual({ kind: "reveal", line: 26 });
+    }
+    expect(planCollectedStep({ starts, caretLine: 13, direction: "next" })).toEqual({ kind: "reveal", line: 19 });
   });
 
   /** 組んで書く面では、選択が取れずカーソル行が0で届くことがある */

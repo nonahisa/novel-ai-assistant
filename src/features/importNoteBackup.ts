@@ -19,7 +19,7 @@ import { readBytesIfExists } from "../core/ledgerRead";
 import { findLibraries } from "../core/libraryHome";
 import { logFailure, logLine, useLogFile, workLog } from "../core/logger";
 import { resolveManuscriptDir } from "../core/manuscriptFolder";
-import { resolveMemoMarkers, type MemoMarkers } from "../core/memoMarkers";
+import { memoMarkerLabels, resolveMemoMarkers, type MemoMarkers } from "../core/memoMarkers";
 import {
   parseNoteBackupClipboard,
   type NoteBackupArticle,
@@ -50,6 +50,7 @@ import {
   updateNoteArticles,
   updateNoteMagazines,
 } from "../core/noteLibraryStore";
+import { countNoteMemoLines } from "../core/noteMarkdown";
 import * as path from "../core/paths";
 import { writePlotSections } from "../core/plotFile";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
@@ -564,7 +565,7 @@ async function reconcileHeld(
   if (answer === "side") {
     await placeBeside(work, filePath, arrived, kept, lead, deps);
   } else if (answer === "replace") {
-    await replaceArticle(work, filePath, title || name, local, arrived, { problems: [kept, ...body.problems], lead }, deps);
+    await replaceArticle(work, filePath, title || name, local, arrived, { problems: [kept, ...body.problems, memoLinesNote(body, memoMarkers)], lead }, deps);
   } else {
     logLine(`記事 ${envelope.id} は、手元のままにしました（${record.episodePath}）。`);
     if (bound) await changed(deps, work, { manuscripts: false });
@@ -778,9 +779,16 @@ async function bindArticle(
       `手元の「${local.name}」に、同期の食い違いの印（<<<<<<<）が残っているため、結んでいません。印を片づけてから、もう一度お試しください。`
     );
   }
+  // 窓を見ている間に名前が変わっていれば、番号を書く前に止める。書くと、無いファイルに番号が付く
+  if (!(await readManuscript(local.filePath, local.name))) {
+    throw new ImportStopped(
+      `手元の「${local.name}」が見つからなくなったため、結んでいません（窓を見ている間に、名前が変わったか移されました）。もう一度アイコンを押すと、探し直します。`
+    );
+  }
   const store = new PostingStore(work);
   const ledger = await store.load();
   const episodePath = episodePathFor(work.folderPath, local.filePath);
+  await stopIfArrived(work, ledger, envelope.id, "結んでいません", episodePath);
   const other = ledger.posts.find((post) => post.site === SITE && post.episodePath === episodePath && post.siteEpisodeId);
   if (other && other.siteEpisodeId !== envelope.id) {
     throw new ImportStopped(`手元の「${local.name}」には、別の記事の番号が付きました。結んでいません。もう一度アイコンを押してください。`);
@@ -793,7 +801,44 @@ async function bindArticle(
   }
   logLine(`記事 ${envelope.id} を、手元の ${episodePath} と結びました。`);
   const record = next.posts.find((post) => post.site === SITE && post.siteEpisodeId === envelope.id);
-  if (record) await reconcileHeld(envelope, body, work, record, deps, true);
+  // 番号を書いた直後に無くなり、「新しいファイルで追加」を選んだとき
+  if (record && !(await reconcileHeld(envelope, body, work, record, deps, true))) {
+    await placeArticle(envelope, body, work, "", deps);
+  }
+}
+
+/**
+ * 読み直した投稿の記録に、同じ番号の別の記事が届いていれば止める（窓を見ている間に、ほかの機械の取り込みが
+ * 同期で届いたとき）。そのまま進むと、同じ記事のファイルが2つでき、番号もこちらへ移る。
+ *
+ * 指しているファイルが無い記録は、入れ直しの道なので止めない
+ */
+async function stopIfArrived(
+  work: WorkEntry,
+  ledger: PostingLedger,
+  id: string,
+  notDone: string,
+  /** いまから番号を付けるファイル（もう付いているのは、同じ結び方なので構わない） */
+  episodePath?: string
+): Promise<void> {
+  const arrived = ledger.posts.find(
+    (post) => post.site === SITE && post.siteEpisodeId === id && post.episodePath !== episodePath
+  );
+  if (!arrived) return;
+  const filePath = path.join(work.folderPath, arrived.episodePath);
+  const name = path.basename(filePath);
+  if (!path.isPathInside(work.folderPath, filePath) || !(await readManuscript(filePath, name))) return;
+  throw new ImportStopped(
+    `窓を見ている間に、同じ番号の記事「${name}」が「${work.title}」に届いたため、${notDone}。もう一度アイコンを押すと、届いた記事と比べます。`
+  );
+}
+
+/** 「// 」で始まる段落などは、手元ではメモの行になる。無ければ空 */
+function memoLinesNote(body: NoteBackupBody, markers: MemoMarkers): string {
+  const count = countNoteMemoLines(body.text, markers);
+  return count === 0
+    ? ""
+    : `メモの印（${memoMarkerLabels(markers)}）で始まる行が${count}行あります。手元ではメモになり、もう一度 note へ出すと抜けます。本文にするなら、行の頭の印を替えてください。`;
 }
 
 /** 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる */
@@ -816,6 +861,8 @@ async function placeArticle(
   stopWhilePostingKitOpen(work);
   const store = new PostingStore(work);
   const ledger = await store.load();
+  await stopIfArrived(work, ledger, envelope.id, "取り込んでいません");
+  const memoLines = memoLinesNote(body, resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers));
   const folder = await articleFolder(work);
   const names = await namesIn(folder);
   const fileName = noteArticleFileName({
@@ -851,6 +898,7 @@ async function placeArticle(
     problems: [
       kept,
       ...body.problems,
+      memoLines,
       ...(envelope.title === "" ? ["題を読めなかったので、題の行は入れていません。"] : []),
       note,
     ],

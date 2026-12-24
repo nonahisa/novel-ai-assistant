@@ -3,6 +3,7 @@ import {
   announceRenameProposals,
   announceRenameSettled,
   confirmScope,
+  describeRenameDetail,
 } from "../../../src/features/nameRename";
 import { findAction } from "../../../src/views/actionList";
 import type { WorkEntry } from "../../../src/models/types";
@@ -126,6 +127,27 @@ describe("置き換えを決め終えたときの、資料への反映の問い"
   });
 });
 
+describe("提案パネルに出す前の確認の文", () => {
+  const entry = (from: string, to: string) => ({ from, to, kind: "full" as const, enabled: true });
+
+  test("ふつうの付け替えでは、これまでと同じ", () => {
+    expect(describeRenameDetail([{ confidence: "high" }], [entry("春野ユイ", "春野ユイカ")])).toBe(
+      "提案パネルに並べます。ここではまだ本文は書き換わりません。\n" +
+        "1件ずつ「適用」するか、「まとめて適用」で一括にできます。\n" +
+        "取り消しは Git の「復元」から行えます。"
+    );
+  });
+
+  test("字だけで決められない所の数と、並べなかった所を言う", () => {
+    const detail = describeRenameDetail(
+      [{ confidence: "high" }, { confidence: "low" }, { confidence: "low" }],
+      [entry("ゆき", "ゆきの")]
+    );
+    expect(detail).toContain("確信度「低」の2件は、もう新しい名前で書いてある所かもしれません。");
+    expect(detail).toContain("「ゆきの」のあとに助詞・敬称・記号が続く所は、もう新しい名前とみなして並べていません。");
+  });
+});
+
 describe("本文に当たりが無いときの知らせ（0.81.4）", () => {
   /**
    * 0.76.7 の報告：本文に当たりが0件だと、ボタンの無い「見つかりませんでした…
@@ -137,7 +159,8 @@ describe("本文に当たりが無いときの知らせ（0.81.4）", () => {
     const proceed = await confirmScope(
       { issues: [], fileCount: 0, conflicted: [] },
       "真田",
-      "源"
+      "源",
+      []
     );
     announceRenameProposals(work, 0, "真田");
     expect(proceed).toBe(true);

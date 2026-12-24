@@ -65,9 +65,11 @@ beforeEach(() => {
   put("本文/第2章/003.txt", "　三話目。\n");
 });
 
-/** 知らせの全部に、済んでいないことと、読めなかった場所が書いてある */
+/** 知らせの全部に、済んでいないことと、読めなかった場所と、ずっと読めないときの抜け方が書いてある */
 function expectStopped(text: string, notDone: string): void {
   expect(text).toContain(notDone);
+  expect(text).toContain("少し待ってから、もう一度お試しください。");
+  expect(text).toContain("続くときは、そのフォルダーの権限を直すか、");
   expect(text).toContain("本文/第2章");
 }
 
@@ -160,4 +162,17 @@ describe("走査の結果", () => {
     expect(scan.manuscriptDir).toBe(path.join(work.folderPath, "本文"));
     expect(scan.unreadableFolders).toEqual([path.join(work.folderPath, "本文")]);
   });
+
+  test.each(["System Volume Information", "$RECYCLE.BIN", "$Recycle.Bin"])(
+    "ドライブの直下を作品にしていても、Windows の「%s」で止まり続けない",
+    async (name) => {
+      disk.clear();
+      put("001.txt", "　一話目。\n");
+      put(`${name}/S-1-5-18/002.txt`, "　捨てた写し。\n");
+      refuseListing((folder) => folder === at(name));
+      const scan = await scanWork(work);
+      expect(scan.episodes.map((episode) => episode.fileName)).toEqual(["001.txt"]);
+      expect(scan.unreadableFolders).toEqual([]);
+    }
+  );
 });

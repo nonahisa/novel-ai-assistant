@@ -147,6 +147,11 @@ export interface RenamePlanItem {
   /** 置き換え後（`suggestion`） */
   suggestion: string;
   reason: string;
+  /**
+   * もう新しい名前で書いてある所かもしれない（字だけでは決められない）。
+   * **まとめて適用には入れない**——当てると作者の原稿で名前が二重になりうる
+   */
+  unsure?: true;
 }
 
 /** 実際に当てる対応だけを取り出す。空の付け替え先と、外された対応は動かさない */
@@ -162,6 +167,14 @@ export function activeMapping(
  * **長い名前を先に当てる**（`findNameOccurrences` が `termIndex` の
  * 重なり解消を通す）。「ミナ」と「ミナモト」が両方対象のとき、
  * 「ミナモト」を「ミナ」＋「モト」に割らない。
+ *
+ * **もう新しい名前で書いてある所は並べない**（2026-12-24）。並べると、まとめて適用で
+ * 「春野ユイカ」が「春野ユイカカ」になる。新しい名前か旧い名前かを字だけで決められない所は、
+ * 次の3つだけ `unsure` を付けて並べ、1件ずつ確かめてもらう。
+ *
+ * - 組の新しい名前でもある名前（姓と名の入れ替え・玉突き）
+ * - 「ゆき」→「ゆきの」の「ゆきの手」（「ゆき」＋「の」かもしれない）
+ * - 「ゆきの」→「ゆき」の「ゆきの兄」（もう直した「ゆき」＋「の」かもしれない）
  */
 export function planTextReplacements(
   text: string,
@@ -171,25 +184,62 @@ export function planTextReplacements(
   if (active.length === 0) return [];
 
   const toByFrom = new Map(active.map((item) => [item.from, item.to]));
+  const newNames = new Set(active.map((item) => item.to));
+  const grown = ambiguousRenames(mapping);
+  const shrunk = new Set(
+    active
+      .filter(({ from }) => active.some(({ to }) => continuesWithParticle(to, from)))
+      .map(({ from }) => from)
+  );
   const lines = text.split("\n");
 
   return findNameOccurrences(
     text,
-    active.map((item) => item.from)
+    active.flatMap((item) => [item.from, item.to])
   ).flatMap((occurrence) => {
-    const to = toByFrom.get(occurrence.name);
-    if (!to) return [];
+    const after = text.slice(occurrence.end, occurrence.end + 4);
+    let from = occurrence.name;
+    let to = toByFrom.get(from);
+    let unsure = newNames.has(from) || (shrunk.has(from) && !AFTER_OLD_NAME.test(after));
+    if (!to) {
+      // 新しい名前に当たった。旧い名前に助詞が付いた形とも読めるときだけ、確かめてもらう
+      const entry = grown.find((item) => item.to === occurrence.name);
+      if (!entry || AFTER_NEW_NAME.test(after)) return [];
+      from = entry.from;
+      to = entry.to;
+      unsure = true;
+    }
     const lineText = lines[occurrence.line - 1] ?? "";
     return [
       {
         line: occurrence.line,
-        ...uniqueTargetOf(lineText, occurrence.column, occurrence.name.length, undefined, to),
-        target: occurrence.name,
+        ...uniqueTargetOf(lineText, occurrence.column, from.length, undefined, to),
+        target: from,
         suggestion: to,
-        reason: `名前の付け替え：${occurrence.name} → ${to}`,
+        reason:
+          `名前の付け替え：${from} → ${to}` +
+          (unsure ? "（もう新しい名前で書いてある所かもしれません。前後を見て決めてください）" : ""),
+        ...(unsure ? { unsure: true as const } : {}),
       },
     ];
   });
+}
+
+/** 名前の後ろに続くもの：字でないもの（記号・行の終わり）か敬称。どれも、そこで名前が終わっている */
+const NAME_ENDS = "$|[^\\p{L}\\p{N}]|さん|さま|ちゃん|くん|様(?!子)|君";
+const PARTICLES = "のとがはもにをへやでかな";
+/** 「ゆきの」の後ろがこれなら、「ゆきの」までが名前とみなす（並べない側なので、ゆるく取る） */
+const AFTER_NEW_NAME = new RegExp(`^(?:${NAME_ENDS}|[${PARTICLES}])`, "u");
+/**
+ * 「ゆきの」→「ゆき」で、「ゆきの」までが旧い名前だと言い切れる続き方。書き換える側なので厳しく取る
+ * ——「ゆきのはなし」は「ゆき」＋「の話」かもしれないので、助詞の後ろがひらがななら言い切らない
+ */
+const AFTER_OLD_NAME = new RegExp(`^(?:${NAME_ENDS}|の|[${PARTICLES}](?!\\p{Script=Hiragana}))`, "u");
+const STARTS_WITH_PARTICLE = new RegExp(`^[${PARTICLES}]`, "u");
+
+/** `longer` が、`name` に助詞の付いた形とも読めるか（「ゆき」と「ゆきの」） */
+function continuesWithParticle(name: string, longer: string): boolean {
+  return longer.startsWith(name) && STARTS_WITH_PARTICLE.test(longer.slice(name.length));
 }
 
 /**
@@ -198,6 +248,13 @@ export function planTextReplacements(
  * **一度置き換えたところは、もう一度見ない。** 「アリア」→「ミナ」と
  * 「ミナ」→「サラ」が同じ表にあると、順に当てれば「アリア」が「サラ」まで
  * 流れてしまう。1回の走査で当てて、当てた先は触らない。
+ *
+ * **もう新しい名前で書いてある所も触らない**（2026-12-24）。「春野ユイ」→「春野ユイカ」では、
+ * 作者が手で直していた所と、資料反映をもう一度押したときの前の回の分が「春野ユイカカ」に
+ * なっていた。新しい名前も一緒に探し、そちらに当たった所は変えずに残す。
+ *
+ * 新しい名前が別の組の旧い名前でもあるとき（入れ替え・玉突き）は、ここでは見分けられない。
+ * 旧い名前として当てる。2度当ててよいかは `mappingMayChangeAgain` で確かめる
  */
 export function applyMappingToText(
   text: string,
@@ -209,7 +266,7 @@ export function applyMappingToText(
   const toByFrom = new Map(active.map((item) => [item.from, item.to]));
   const occurrences = findNameOccurrences(
     text,
-    active.map((item) => item.from)
+    active.flatMap((item) => [item.from, item.to])
   );
   if (occurrences.length === 0) return text;
 
@@ -217,11 +274,51 @@ export function applyMappingToText(
   let cursor = 0;
   for (const occurrence of occurrences) {
     const to = toByFrom.get(occurrence.name);
+    // 新しい名前に当たった所は、そのまま残す
     if (to === undefined || !to) continue;
     result += text.slice(cursor, occurrence.start) + to;
     cursor = occurrence.end;
   }
   return result + text.slice(cursor);
+}
+
+/**
+ * 当て終えたものへもう一度当てると、字がまた変わりうる組か。
+ *
+ * - 姓と名の入れ替え・玉突き：「マルキオ・イークェス」→「イークェス・マルキオ」は、2度目で元へ戻る
+ * - 縮める：「ゆきの」→「ゆき」で「ゆきのの兄」は「ゆきの兄」になり、2度目で「ゆき兄」になる
+ *
+ * どちらも、字だけからは旧い名前か直し終えた名前かを決められない。呼ぶ側が済んだものを控えて飛ばす。
+ *
+ * **新しい名前と前後の字がつながって、組にある名前ができうるなら真**にする（広めに取る）。偽と言った
+ * 組は何度当てても同じ、と言い切るため。真でも、控えて飛ばすだけで害は小さい
+ */
+export function mappingMayChangeAgain(mapping: readonly RenameMappingEntry[]): boolean {
+  const active = activeMapping(mapping);
+  const names = active.flatMap((item) => [item.from, item.to]);
+  return active.some(
+    ({ to }) =>
+      active.some(({ from }) => from.includes(to)) ||
+      names.some((name) => overlapsAtEnd(to, name) || overlapsAtEnd(name, to))
+  );
+}
+
+/** `left` の終わりの字が、`right` の頭の字と重なるか（まるごと入っているものは数えない） */
+function overlapsAtEnd(left: string, right: string): boolean {
+  for (let size = 1; size < Math.min(left.length, right.length); size++) {
+    if (left.endsWith(right.slice(0, size))) return true;
+  }
+  return false;
+}
+
+/**
+ * 新しい名前と、旧い名前に助詞の付いた形とを見分けられない組。
+ *
+ * 「ゆき」→「ゆきの」では、「ゆきの手」が新しい名前なのか「ゆき」＋「の」なのかを決められない。
+ * 二重にしないよう残すので、残したことを作者に言うために使う
+ */
+export function ambiguousRenames(mapping: readonly RenameMappingEntry[]): RenameMappingEntry[] {
+  return activeMapping(mapping).filter((item) => continuesWithParticle(item.from, item.to));
 }
 
 /**

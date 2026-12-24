@@ -82,6 +82,7 @@ describe("資料へ反映した結果の伝え方", () => {
     chapterSynopsesUpdated: 0,
     foreshadowsUpdated: 0,
     failures: [],
+    kept: 0,
   };
 
   test("直したところを並べる", () => {
@@ -103,6 +104,22 @@ describe("資料へ反映した結果の伝え方", () => {
     // パネルが空のままだと、作者は壊れていると受け取る
     const text = describeRenameRecordsResult(pending, empty);
     expect(text).toContain("直すところがありませんでした");
+  });
+
+  test("わざと残した所があれば言い、「旧い名前は残っていません」と言い切らない", () => {
+    expect(describeRenameRecordsResult(pending, { ...empty, kept: 3 })).toBe(
+      "直すところがありませんでした。前の回に直した3件はそのままです。"
+    );
+    const particle: PendingRename = {
+      ...pending,
+      oldName: "ゆき",
+      newName: "ゆきの",
+      mapping: [{ from: "ゆき", to: "ゆきの", kind: "full", enabled: true }],
+    };
+    expect(describeRenameRecordsResult(particle, { ...empty, plotUpdated: true })).toBe(
+      "資料を直しました：プロット。「ゆきの」と書いてあった所は、新しい名前とみなして変えていません" +
+        "（「ゆき」に「の」が付いた所があれば、手で直してください）。"
+    );
   });
 
   test("直せなかったものを黙って飲み込まない", () => {
