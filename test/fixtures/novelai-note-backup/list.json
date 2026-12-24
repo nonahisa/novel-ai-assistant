@@ -1,0 +1,17 @@
+{
+  "novelai-note-backup": 1,
+  "kind": "list",
+  "readAt": "2026-12-23T14:30:00.000Z",
+  "account": "sample_writer",
+  "articles": [
+    {
+      "id": "n1a2b3c4d5e6f",
+      "title": "第1話 春の雨",
+      "date": "2026年11月28日 16:16"
+    },
+    {
+      "id": "n2b3c4d5e6f7a",
+      "title": "第2話 晴れ間"
+    }
+  ]
+}

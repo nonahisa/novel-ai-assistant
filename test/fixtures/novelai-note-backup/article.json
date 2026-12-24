@@ -1,0 +1,17 @@
+{
+  "novelai-note-backup": 1,
+  "kind": "article",
+  "readAt": "2026-12-23T14:30:00.000Z",
+  "account": "sample_writer",
+  "id": "n1a2b3c4d5e6f",
+  "title": "第1話 春の雨",
+  "html": "<h2>雨の朝</h2><p>傘を<strong>忘れた</strong>、<s>置いてきた</s>。<br>段落の中の改行。</p><p>潮（しお）の匂い &amp; &lt;記号&gt;</p><h3>小見出し</h3><ul><li><p>一つめ<br>続き</p></li></ul><ol><li><p>番号つき</p></li></ol><figure><blockquote><p>引用の文</p></blockquote><figcaption>出典</figcaption></figure><pre><code>コードの1行目\n2行目</code></pre><hr><p><a href=\"https://example.com/page\">リンク</a></p><figure><img data-ref=\"1\"><figcaption>絵の説明</figcaption></figure>",
+  "images": [
+    {
+      "ref": "1",
+      "url": "https://assets.st-note.com/production/uploads/images/1/sample_a.png?width=800"
+    }
+  ],
+  "cover": "https://assets.st-note.com/production/uploads/images/9/cover_sample.png",
+  "date": "2026-11-28T16:16:35.000+09:00"
+}

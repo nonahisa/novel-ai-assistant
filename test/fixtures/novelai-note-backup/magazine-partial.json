@@ -1,0 +1,22 @@
+{
+  "novelai-note-backup": 1,
+  "kind": "magazine",
+  "readAt": "2026-12-23T14:30:00.000Z",
+  "account": "sample_writer",
+  "id": "m0a1b2c3d4e5f",
+  "title": "短編集",
+  "total": 3,
+  "articles": [
+    {
+      "id": "n1a2b3c4d5e6f",
+      "title": "第1話 春の雨",
+      "own": true
+    },
+    {
+      "id": "n9f8e7d6c5b4a",
+      "title": "よその記事",
+      "own": false,
+      "account": "other_writer"
+    }
+  ]
+}

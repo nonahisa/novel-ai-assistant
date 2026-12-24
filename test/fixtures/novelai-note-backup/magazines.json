@@ -1,0 +1,17 @@
+{
+  "novelai-note-backup": 1,
+  "kind": "magazines",
+  "readAt": "2026-12-23T14:30:00.000Z",
+  "account": "sample_writer",
+  "magazines": [
+    {
+      "id": "m0a1b2c3d4e5f",
+      "title": "短編集",
+      "count": 3
+    },
+    {
+      "id": "m1b2c3d4e5f6a",
+      "title": "日記"
+    }
+  ]
+}
