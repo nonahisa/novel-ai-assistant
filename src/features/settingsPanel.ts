@@ -2133,9 +2133,11 @@ export class SettingsPanel {
     });
     // 何も選ばずに閉じたなら、何もしない（取り消しと同じ）
     if (!chosen || chosen.length === 0) return;
+    const current = this.characterAfterAsking(character);
+    if (!current) return;
 
     const { changes, dropped } = dropChanges(
-      character.changes,
+      current.changes,
       chosen.map((pick) => pick.key)
     );
     if (dropped === 0) {
@@ -2147,7 +2149,7 @@ export class SettingsPanel {
       return;
     }
 
-    await this.persist("character", { ...character, changes });
+    await this.persist("character", { ...current, changes });
 
     // **設定JSONを書くだけでは、編集部へ渡す資料は直らない。**
     // `設定/characters.md` は「設定資料集を出力」で作られる生成物で、
@@ -2252,8 +2254,10 @@ export class SettingsPanel {
       }
     );
     if (!after || !("value" in after)) return;
+    const current = this.characterAfterAsking(character);
+    if (!current) return;
 
-    const outcome = markPersonalityChange(character, before.value, after.value);
+    const outcome = markPersonalityChange(current, before.value, after.value);
     if (!outcome) {
       await this.reloadAfterSave(
         "character",
@@ -2301,8 +2305,10 @@ export class SettingsPanel {
       }
     );
     if (!chosen || !("value" in chosen)) return;
+    const current = this.characterAfterAsking(character);
+    if (!current) return;
 
-    const outcome = restorePersonalityFacet(character, chosen.value);
+    const outcome = restorePersonalityFacet(current, chosen.value);
     if (!outcome) {
       await this.reloadAfterSave(
         "character",
@@ -2357,8 +2363,10 @@ export class SettingsPanel {
         text.trim() ? undefined : "口調を入れてください",
     });
     if (value === undefined) return;
+    const current = this.characterAfterAsking(character);
+    if (!current) return;
 
-    const updated = recordSpeechStyleChange(character, chapter, value);
+    const updated = recordSpeechStyleChange(current, chapter, value);
     if (!updated) {
       await this.reloadAfterSave(
         "character",
@@ -2375,6 +2383,34 @@ export class SettingsPanel {
       `${character.name}の口調が第${chapter}話から「${value.trim()}」に変わったと記録しました。` +
         `矛盾検知は第${chapter}話から、この口調で台詞を照らします（前の口調との違いは指摘させません）。`
     );
+  }
+
+  /**
+   * 窓（選ぶ・打つ）の答えのあとに書く相手。**窓を出す前に読んだ記録を書かない**——出している間に
+   * 同期などで届いた直しが、古い内容に戻ってしまう。番号の持ち主が替わっていれば知らせて undefined
+   */
+  private characterAfterAsking(asked: Character): Character | undefined {
+    const now = this.characters.find((entry) => entry.id === asked.id);
+    if (now?.name === asked.name) return now;
+    this.refuseAfterAsking(asked.name);
+    return undefined;
+  }
+
+  /** 見せた内容について「はい」をもらう操作の、答えのあとの確かめ。変わっていれば知らせて false */
+  private unchangedAfterAsking(kind: SettingsKind, asked: SettingsRecord): boolean {
+    // 読み直すと同じ中身でも別の物になるので、中身で比べる
+    if (JSON.stringify(this.find(kind, asked.id)) === JSON.stringify(asked)) return true;
+    this.refuseAfterAsking(asked.name);
+    return false;
+  }
+
+  private refuseAfterAsking(name: string): void {
+    this.post({
+      type: "refused",
+      message:
+        `何も変えていません。確かめている間に「${name}」の資料が別の所で変わりました。` +
+        "一覧で選び直して、内容を見てから、もう一度押してください。",
+    });
   }
 
   private async handleSave(
@@ -3300,7 +3336,7 @@ export class SettingsPanel {
       },
       "取り下げる"
     );
-    if (answer !== "取り下げる") return;
+    if (answer !== "取り下げる" || !this.unchangedAfterAsking(kind, record)) return;
 
     const recoveryPath = await this.retireFromStore(kind, id);
 
@@ -3377,7 +3413,7 @@ export class SettingsPanel {
       KEEP,
       PLAIN
     );
-    if (answer !== KEEP && answer !== PLAIN) return;
+    if ((answer !== KEEP && answer !== PLAIN) || !this.unchangedAfterAsking(kind, record)) return;
 
     // 作者がその場で選ぶ。立てると、以後の抽出は登場話数しか足さなくなる
     const original =
