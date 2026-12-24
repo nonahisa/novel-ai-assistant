@@ -62,6 +62,28 @@ export function protectRecords<T extends ProtectableRecord>(
   return { protectedRecords, alreadyProtected };
 }
 
+/** 名前を並べる上限。超えたら「ほか」 */
+const LISTED_NAMES = 5;
+
+/**
+ * 守れなかった資料があるときの報告文。**守れていないことを先に言う**（2026-12-24）。
+ *
+ * 印の付かなかった資料は、次の抽出で外からの直しごと書き換わる。守れた件数だけを言うと、
+ * 作者は全部守れたと受け取る。
+ */
+export function describeProtectShortfall(
+  left: readonly string[],
+  protectedCount: number
+): string {
+  const names = left.slice(0, LISTED_NAMES).join("、");
+  const rest = left.length > LISTED_NAMES ? ` ほか${left.length - LISTED_NAMES}件` : "";
+  return (
+    `守れていない資料が${left.length}件あります：${names}${rest}。ファイルを読めないか、書けないためです（理由は操作ログにあります）。` +
+    "このまま「設定資料を抽出」すると、AIの読みで書き換わることがあります。抽出の前に、設定資料パネルで開いて保存すると守れます。" +
+    (protectedCount > 0 ? `守れた分は${protectedCount}件です。` : "")
+  );
+}
+
 /** 作者への報告文。何件を守り、何件はもともと守られていたか */
 export function describeProtectResult<T extends ProtectableRecord>(
   result: ProtectResult<T>

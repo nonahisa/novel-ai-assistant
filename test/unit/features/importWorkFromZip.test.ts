@@ -481,6 +481,41 @@ describe("ZIPから作品を取り込む", () => {
     作品ID を引き継ぐ——カクヨムのバックアップには作品ID が入っていないので、書かないと
     取り込んだあとも枠が消えず、読者の反応も入らない
   */
+  /** 置けなかったものをログにだけ残し、「下ごしらえしました」と言っていた（2026-12-24 の点検） */
+  describe("作品情報の下ごしらえに失敗したとき", () => {
+    /** 名前に part を含むファイルだけ、書けない・読めない */
+    async function importRefusing(part: string): Promise<{ fs: MemoryFs; notice: string; record: string }> {
+      const fs = new MemoryFs({ [ZIP_PATH]: KAKUYOMU_ZIP_BYTES });
+      fs.install();
+      const busy = (): never => {
+        throw new FileSystemError("つかまれています", "Unavailable");
+      };
+      const { readFile, writeFile } = workspace.fs;
+      workspace.fs.readFile = (async (uri: { fsPath: string }) =>
+        uri.fsPath.includes(part) ? busy() : (readFile as (one: unknown) => Promise<Uint8Array>)(uri)) as typeof readFile;
+      workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) =>
+        uri.fsPath.includes(part) ? busy() : (writeFile as (one: unknown, body: Uint8Array) => Promise<void>)(uri, bytes)) as typeof writeFile;
+      stubWindow();
+      await importWorkFromZip(WORKS, async () => workEntry());
+      return { fs, notice: notices[notices.length - 1].message, record: importRecord(fs, WORK_FOLDER) };
+    }
+
+    it("紹介文の下書きを置けなければ、知らせと記録で言う（原稿は入っている）", async () => {
+      const { fs, notice, record } = await importRefusing("synopsis.md");
+      expect(fs.placed().some((file) => file.startsWith(MANUSCRIPT))).toBe(true);
+      expect(notice).toContain("置けなかった下書き");
+      expect(record).toContain("紹介文の下書きを置けませんでした");
+    });
+
+    it("投稿の記録を作れなければ、「カクヨムの作品として下ごしらえしました」と言わない", async () => {
+      const { notice, record } = await importRefusing("投稿状態.json");
+      expect(notice).not.toContain("下ごしらえしました");
+      expect(notice).toContain("投稿の記録");
+      expect(record).not.toContain("下ごしらえしました");
+      expect(record).toContain("カクヨムの投稿の記録を作れませんでした");
+    });
+  });
+
   it("枠から取り込むと、枠の作品ID を台帳へ書き、登録した作品を返す", async () => {
     const fs = new MemoryFs({ [ZIP_PATH]: KAKUYOMU_ZIP_BYTES });
     fs.install();

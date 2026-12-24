@@ -42,6 +42,8 @@ export interface ImportRecordInput {
   readonly placed: readonly string[];
   /** 原稿ではないので入れなかったファイルの名前 */
   readonly skipped: readonly string[];
+  /** 置けなかった下書き・作れなかった記録。いちばん先に出す */
+  readonly missedNotes?: readonly string[];
   /** 話番号の点検の文面。**1行ずつが別の話題**なので、箇条書きに分ける */
   readonly episodeNotes: readonly string[];
   /** 文字コードの助言。**数行で1つの話**なので、繋げて1件として出す */
@@ -72,6 +74,7 @@ export function buildImportRecord(
   ];
 
   const concerns = [
+    ...(input.missedNotes ?? []),
     ...input.episodeNotes,
     ...(input.encodingNotes.length > 0 ? [input.encodingNotes.join("")] : []),
   ];

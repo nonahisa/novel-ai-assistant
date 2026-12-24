@@ -58,8 +58,8 @@ import { sessionLineEdits } from "../core/lineEditJournal";
 export interface InboxImportReport {
   /** 読んだ箱の名前 */
   boxes: string[];
-  /** 読めなかった箱と理由（受け取り箱に残した） */
-  broken: Array<{ name: string; reason: string }>;
+  /** 読めなかった箱と理由（受け取り箱に残した）。`held`＝形が違うのではなく、いま読めなかっただけ */
+  broken: Array<{ name: string; reason: string; held?: true }>;
   outcome: OutboxImportOutcome;
   /** `done/` へ移せなかった箱と理由 */
   unmoved: Array<{ name: string; reason: string }>;
@@ -214,7 +214,11 @@ export async function runInboxImport(
         await vscode.workspace.fs.readFile(path.toUri(path.join(inboxDir(work), name)))
       );
     } catch (error) {
-      broken.push({ name, reason: `読めませんでした（${error instanceof Error ? error.message : String(error)}）` });
+      broken.push({
+        name,
+        reason: `読めませんでした（${error instanceof Error ? error.message : String(error)}）`,
+        held: true,
+      });
       continue;
     }
     const parsed = parseInboxFile(text);
@@ -287,7 +291,13 @@ async function moveToDone(
   const unmoved: Array<{ name: string; reason: string }> = [];
   if (boxes.length === 0) return unmoved;
   const doneDir = path.join(inboxDir(work), OUTBOX_INBOX_DONE);
-  await vscode.workspace.fs.createDirectory(path.toUri(doneDir));
+  try {
+    await vscode.workspace.fs.createDirectory(path.toUri(doneDir));
+  } catch (error) {
+    // **取り込みはもう済んでいる。** ここで投げると「取り込めませんでした」と言ってしまう
+    const reason = error instanceof Error ? error.message : String(error);
+    return boxes.map(({ name }) => ({ name, reason }));
+  }
   const taken = new Set<string>();
   try {
     for (const [name] of await vscode.workspace.fs.readDirectory(path.toUri(doneDir))) taken.add(name);
@@ -485,8 +495,9 @@ export async function importOutboxInbox(
   logInboxReport(work, report);
   const summary = describeInboxImport(
     report.outcome,
-    report.broken.length,
-    report.outcome.results.filter((item) => item.retry).length
+    report.broken.filter((box) => !box.held).length,
+    report.outcome.results.filter((item) => item.retry).length,
+    report.broken.filter((box) => box.held).length
   );
   const trouble =
     report.outcome.refusedCount > 0 || report.broken.length > 0 || report.unmoved.length > 0;

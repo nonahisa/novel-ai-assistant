@@ -429,6 +429,39 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
     expect(messages.join("\n")).toContain("届いているものがあるかどうかは分かりません");
   });
 
+  it("箱を一時的に読めなければ、壊れた箱と言わず、まだ入れていないことと次の手を先に言う", async () => {
+    const work = makeWork("box-held");
+    const bytes = fs.readFileSync(nodePath.join(work.folderPath, FILE));
+    putBox(work, "20261101T050000Z-tablet.json", [recordsFor(bytes)[2]]);
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath.endsWith("tablet.json")) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+
+    await importOutboxInbox(work);
+
+    expect(messages[0]).toMatch(/：箱を1つ読めなかったので、中の記録はまだ入れていません/);
+    expect(messages[0]).toContain("もう一度押してください");
+  });
+
+  it("片づけのフォルダーを作れなくても、取り込んだことは取り込んだと言う", async () => {
+    const work = freshWork("done-denied");
+    const bytes = fs.readFileSync(nodePath.join(work.folderPath, FILE));
+    putBox(work, "20261101T050000Z-tablet.json", [recordsFor(bytes)[2]]);
+    const real = workspace.fs.createDirectory;
+    workspace.fs.createDirectory = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath.endsWith("done")) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      return real(uri as never);
+    }) as typeof workspace.fs.createDirectory;
+
+    await importOutboxInbox(work);
+
+    expect(read(work, FILE)).toContain("ゆっくり");
+    expect(messages[0]).not.toContain("取り込めませんでした");
+    expect(messages[0]).toContain("1件を入れました");
+  });
+
   it("本文の章のフォルダーを読めないときは、箱を残したまま、理由を画面で言う", async () => {
     const work = makeWork("body-denied");
     fs.mkdirSync(nodePath.join(work.folderPath, "本文", "第2章"));

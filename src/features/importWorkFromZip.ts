@@ -241,9 +241,9 @@ export async function importWorkFromZip(
   const entry = await register(folderPath, title, { knownSingleWork: true });
   if (!entry) return undefined;
 
-  const placed = inspection.info
+  const { placed, missed } = inspection.info
     ? await applyWorkInfo(entry, inspection.info)
-    : [];
+    : { placed: [], missed: [] };
 
   // **訊かずに下ごしらえする。** 出どころが分かったときだけ、投稿状態の
   // 台帳へ「このサイトに載っている」ことを書き留める（6.99の「打鍵ゼロ」）。
@@ -263,7 +263,7 @@ export async function importWorkFromZip(
   // 控えておいた読者の反応は、台帳に作品ID を書いたここで移す（知らせが結果を言う）
   const held = await takeHeldStats(entry, known);
 
-  await reportResult(entry, zipPath, inspection, placed, recorded, chapters, quiet, held);
+  await reportResult(entry, zipPath, inspection, { placed, missed }, recorded, chapters, quiet, held);
   return entry;
 }
 
@@ -546,19 +546,21 @@ async function extractInto(
  * という一番間違えやすい決まりを試験にかけられるようにするため）。
  * ここがするのは、いまの中身を読んで渡すことと、書くことだけである。
  *
- * @returns 実際に置いたものの名前（作者への報告に使う）
+ * @returns 実際に置いたものと、**置けなかったもの**の名前（どちらも作者への報告に使う）
  */
 async function applyWorkInfo(
   work: WorkEntry,
   info: WorkInfo
-): Promise<string[]> {
+): Promise<WorkInfoDrafts> {
   const placed: string[] = [];
+  const missed: string[] = [];
 
   try {
     placed.push(...(await writeSynopsisIfAbsent(work, info)));
   } catch (error) {
     // **設定資料を置けなくても、取り込みそのものは成り立っている。**
-    // ここで止めると、登録済みの作品が中途半端に見える
+    // ここで止めると、登録済みの作品が中途半端に見える（置けなかったことは終わりに言う）
+    missed.push("紹介文");
     logFailure("作品情報からの紹介文の下書き", {
       作品: work.title,
       詳細: error instanceof Error ? error.message : String(error),
@@ -569,13 +571,20 @@ async function applyWorkInfo(
     const filled = await writePlotFromInfo(work, info);
     placed.push(...filled);
   } catch (error) {
+    missed.push("プロット");
     logFailure("作品情報からのプロットの下書き", {
       作品: work.title,
       詳細: error instanceof Error ? error.message : String(error),
     });
   }
 
-  return placed;
+  return { placed, missed };
+}
+
+/** 作品情報からの下書きのうち、置いたものと置けなかったもの */
+interface WorkInfoDrafts {
+  readonly placed: readonly string[];
+  readonly missed: readonly string[];
 }
 
 /**
@@ -695,13 +704,13 @@ async function notePostingSite(
     };
   } catch (error) {
     // **書けなくても、取り込みそのものは成り立っている**（下書きと同じ扱い）。
-    // ここで止めると、原稿は入っているのに失敗したように見える
+    // ここで止めると、原稿は入っているのに失敗したように見える。**できなかったことは終わりに言う**
     logFailure("投稿状態の下ごしらえ", {
       作品: work.title,
       サイト: site,
       詳細: error instanceof Error ? error.message : String(error),
     });
-    return NOTHING_RECORDED;
+    return { ...NOTHING_RECORDED, failedSite: site };
   }
 }
 
@@ -718,6 +727,8 @@ interface RecordedReaderStats {
   readonly work: boolean;
   /** 話ごとの数字（【リアクション】）を積んだ話数 */
   readonly episodes: number;
+  /** 台帳を読めない・書けないで、下ごしらえできなかったサイト */
+  readonly failedSite?: PostingSiteId;
 }
 
 const NOTHING_RECORDED: RecordedReaderStats = { work: false, episodes: 0 };
@@ -830,7 +841,7 @@ async function reportResult(
   /** 取り込んだ元。記録に残す（あとから「どれを入れたか」を辿れるように） */
   zipPath: string,
   inspection: WorkZipInspection,
-  placed: readonly string[],
+  drafts: WorkInfoDrafts,
   /** 台帳へ積んだ読者の反応の内訳（バックアップに入っていたぶん） */
   recorded: RecordedReaderStats,
   /** 章立てをどうしたか（章の見出しが無ければ undefined） */
@@ -853,7 +864,26 @@ async function reportResult(
     inspection.encodingNotice,
     "after"
   );
-  const concerns = [...episodeNotes, ...encodingNotes];
+  // 置けなかったものは、いちばん先に言う（原稿は入っているので、取り込みの失敗とは言わない）
+  const missedNotes = [
+    ...(drafts.missed.length > 0
+      ? [
+          `${drafts.missed.join("・")}の下書きを置けませんでした（原稿は取り込めています）。` +
+            "バックアップの作品情報に中身が残っているので、要るものは手で写してください。",
+        ]
+      : []),
+    ...(recorded.failedSite
+      ? [
+          `${postingSiteInfo(recorded.failedSite).label}の投稿の記録を作れませんでした。` +
+            "作品の「投稿サイト設定」で、サイトと作品IDを登録してください。",
+        ]
+      : []),
+  ];
+  const missedTopics = [
+    drafts.missed.length > 0 ? "置けなかった下書き" : "",
+    recorded.failedSite ? "作れなかった投稿の記録" : "",
+  ].filter((topic) => topic !== "");
+  const concerns = [...missedNotes, ...episodeNotes, ...encodingNotes];
 
   const recordPath = await saveGeneratedMarkdown(
     IMPORT_RECORD_KIND,
@@ -863,8 +893,9 @@ async function reportResult(
       episodeCount: inspection.episodeCount,
       collected: inspection.collected,
       totalChars: inspection.totalChars,
-      placed,
+      placed: drafts.placed,
       skipped: inspection.skipped,
+      missedNotes,
       episodeNotes,
       encodingNotes,
       noted: invite?.noted,
@@ -874,7 +905,7 @@ async function reportResult(
   );
 
   const message = recordPath
-    ? shortSummary(inspection, concerns, invite, chapters)
+    ? shortSummary(inspection, missedTopics, concerns, invite, chapters)
     : // 記録を置けなかった（権限・容量・ブラウザ版の保管庫）。
       // **黙って落とさない**——読みにくくても、この場で全部言う
       [
@@ -981,11 +1012,12 @@ function reportUnattended(
  */
 function shortSummary(
   inspection: WorkZipInspection,
+  missedTopics: readonly string[],
   concerns: readonly string[],
   invite: ReaderStatsInvite | undefined,
   chapters?: { readonly created: number; readonly note: string }
 ): string {
-  const topics = concernTopics(inspection);
+  const topics = [...missedTopics, ...concernTopics(inspection)];
   // 章を立てられなかったとき（合本のまま等）は、記録に理由と次の一歩がある。
   // 通知では見出しだけにする（中身まで書くと1行に収まらない）
   if (chapters && chapters.created === 0) topics.push("章立て");
@@ -1081,7 +1113,8 @@ function readerStatsInvite(
   ]
     .filter((part) => part !== "")
     .join("と");
-  const short = `${label}の作品として下ごしらえしました。`;
+  // 台帳を作れなかったら「下ごしらえしました」と言わない（わけは気をつけたいことの先頭にある）
+  const short = recorded.failedSite ? "" : `${label}の作品として下ごしらえしました。`;
   const noted = scope
     ? `${label}の作品として下ごしらえし、バックアップにあった${scope}の読者の反応を記録しました。`
     : short;

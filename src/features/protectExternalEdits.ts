@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
-import { CharacterStore } from "../core/characterStore";
+import { CharacterStore, CharacterStoreError } from "../core/characterStore";
+import type { RecordLoadError } from "../core/recordLoadError";
 import {
   createAbilityStore,
   createLocationStore,
@@ -8,10 +9,12 @@ import {
 } from "../core/abilityStore";
 import {
   describeProtectResult,
+  describeProtectShortfall,
   protectRecords,
+  type ProtectResult,
   type ProtectableRecord,
 } from "../core/protectExternalEdits";
-import { logLine, useLogFile } from "../core/logger";
+import { logFailure, logLine, useLogFile } from "../core/logger";
 
 /**
  * 拡張機能の外で直された設定資料に、「人が確定させた」印を付ける。
@@ -36,48 +39,74 @@ export async function protectExternalEdits(work: WorkEntry): Promise<void> {
   const locationStore = createLocationStore(work);
   const organizationStore = createOrganizationStore(work);
 
-  try {
-    const [characters, abilities, locations, organizations] = await Promise.all([
-      characterStore.loadAll(),
-      abilityStore.loadAll(),
-      locationStore.loadAll(),
-      organizationStore.loadAll(),
-    ]);
+  const result: ProtectResult<ProtectableRecord> = { protectedRecords: [], alreadyProtected: [] };
+  /** 印を付けられなかった資料（読めないファイルは名前が分からないので、ファイル名） */
+  const left: string[] = [];
+  // 作品のログファイルへ残す（49 の指摘、2026-09-08。書き先を向けないと出力チャンネル止まり）
+  useLogFile(work.folderPath);
+  const note = (name: string, detail: string): void => {
+    left.push(name);
+    logFailure("外部で直された設定資料を守る", { 作品: work.title, 対象: name, 詳細: detail });
+  };
 
-    const all: ProtectableRecord[] = [
-      ...characters.characters,
-      ...abilities.records,
-      ...locations.records,
-      ...organizations.records,
-    ];
-    const result = protectRecords(all);
-
-    if (result.protectedRecords.length === 0) {
-      void vscode.window.showInformationMessage(describeProtectResult(result));
+  /**
+   * 1種類ぶん。**1件の失敗でほかを止めない**——途中で投げると、守れた分があるのに
+   * 「守れませんでした」と言い、残りには手も付けないまま終わる
+   */
+  const protectKind = async <T extends ProtectableRecord>(
+    kindLabel: string,
+    load: () => Promise<{ records: T[]; errors: RecordLoadError[] }>,
+    save: (record: T) => Promise<void>
+  ): Promise<void> => {
+    let loaded: { records: T[]; errors: RecordLoadError[] };
+    try {
+      loaded = await load();
+    } catch (error) {
+      note(`${kindLabel}のフォルダー`, messageOf(error));
       return;
     }
-
-    // **人物は1人1ファイル。** 既存ファイルは上書きできないので
-    // `saveOrUpdate()` を通す（`save()` を直接呼ぶと必ず失敗する）
-    for (const character of characters.characters) {
-      await characterStore.saveOrUpdate(character);
+    for (const unreadable of loaded.errors) note(unreadable.file, unreadable.message);
+    const marked = protectRecords(loaded.records);
+    result.alreadyProtected.push(...marked.alreadyProtected);
+    // 書くのは、いま印を付けたものだけ（もともと守られているものは書き直さない）
+    for (const record of marked.protectedRecords) {
+      try {
+        await save(record);
+        result.protectedRecords.push(record);
+      } catch (error) {
+        note(record.name, messageOf(error));
+        // 元の中身が控えにしか無い回は、作者が手で戻さないと資料が一覧から消えたままになる
+        if (error instanceof CharacterStoreError && error.recoveryPaths.length > 0) {
+          void vscode.window.showErrorMessage(error.message, { modal: true });
+        }
+      }
     }
-    await abilityStore.saveAll(abilities.records);
-    await locationStore.saveAll(locations.records);
-    await organizationStore.saveAll(organizations.records);
+  };
 
-    // 作品のログファイルへ残す（49 の指摘、2026-09-08。書き先を向けないと出力チャンネル止まり）
-    useLogFile(work.folderPath);
-    logLine(
-      `外部で直された設定資料を守った: ${work.title} / ` +
-        `${result.protectedRecords.length}件`
-    );
-    void vscode.window.showInformationMessage(describeProtectResult(result));
-  } catch (error) {
-    void vscode.window.showErrorMessage(
-      `設定資料を守れませんでした: ${
-        error instanceof Error ? error.message : String(error)
-      }`
-    );
+  // **人物は1人1ファイル。** 既存ファイルは上書きできないので
+  // `saveOrUpdate()` を通す（`save()` を直接呼ぶと必ず失敗する）
+  await protectKind(
+    "人物",
+    async () => {
+      const { characters, errors } = await characterStore.loadAll();
+      return { records: characters, errors };
+    },
+    (character) => characterStore.saveOrUpdate(character)
+  );
+  await protectKind("能力", () => abilityStore.loadAll(), (record) => abilityStore.saveAll([record]));
+  await protectKind("場所", () => locationStore.loadAll(), (record) => locationStore.saveAll([record]));
+  await protectKind("組織", () => organizationStore.loadAll(), (record) => organizationStore.saveAll([record]));
+
+  if (result.protectedRecords.length > 0) {
+    logLine(`外部で直された設定資料を守った: ${work.title} / ${result.protectedRecords.length}件`);
   }
+  if (left.length > 0) {
+    void vscode.window.showWarningMessage(describeProtectShortfall(left, result.protectedRecords.length));
+    return;
+  }
+  void vscode.window.showInformationMessage(describeProtectResult(result));
+}
+
+function messageOf(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
