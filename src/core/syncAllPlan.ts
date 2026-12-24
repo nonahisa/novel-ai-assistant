@@ -622,7 +622,8 @@ export function describeSyncConfirm(
     );
     if (settings > 0) {
       choosing.push(
-        "設定資料は、押したボタンで決めます（新しいほうへまとめて／1件ずつ）。"
+        "設定資料は、押したボタンで決めます（新しいほうへまとめて／1件ずつ）。" +
+          "更新時刻の無いものは、どちらを押しても1件ずつです。"
       );
     }
     if (manuscripts > 0) choosing.push("本文は1件ずつお選びいただきます。");
@@ -744,8 +745,12 @@ export interface SyncTargetOutcome {
 export interface FoldSummary {
   /** 取り込んだファイル数 */
   incoming: number;
-  /** 規則で新しいほうへ揃えた設定資料の件数 */
+  /** 規則で自動に合わせた設定資料（作品の設定を含む）の件数 */
   settings: number;
+  /** 作者が「全部、新しいほうを採る」で寄せた設定資料の件数 */
+  settingsNewest?: number;
+  /** 訊かずに片づけた機械の記録（字数・履歴・承認待ちなど）の件数 */
+  records?: number;
   /** 作者が1件ずつ選んだ件数 */
   manuscripts: number;
   /** 戻すための枝 */
@@ -900,12 +905,23 @@ export function describeFolds(
     (sum, one) => sum + one.folded.manuscripts,
     0
   );
+  const newest = folded.reduce((sum, one) => sum + (one.folded.settingsNewest ?? 0), 0);
+  const records = folded.reduce((sum, one) => sum + (one.folded.records ?? 0), 0);
   const detail: string[] = [];
-  if (settings > 0) detail.push(`設定資料 ${settings}件は新しいほうに揃えました`);
+  // 規則は項目ごとに合わせる。「新しいほうに揃えた」と言うのは、作者がそれを押した分だけ
+  if (settings > 0) detail.push(`設定資料など ${settings}件は自動で合わせました`);
+  if (newest > 0) detail.push(`設定資料 ${newest}件は新しいほうに揃えました`);
   if (manuscripts > 0) {
     detail.push(`本文など ${manuscripts}件はお選びいただきました`);
   }
-  if (detail.length === 0) detail.push("同じ箇所の衝突はありませんでした");
+  if (detail.length === 0) {
+    // 機械の記録はぶつかっていて、訊かずに片づけた。無かったとは言わない
+    detail.push(
+      records > 0
+        ? "本文と設定資料に、同じ箇所の衝突はありませんでした"
+        : "同じ箇所の衝突はありませんでした"
+    );
+  }
 
   return (
     `\n別の環境の変更を ${folded.length}か所で合わせました` +

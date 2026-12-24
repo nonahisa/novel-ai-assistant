@@ -53,6 +53,7 @@ import {
 } from "../core/mergeGuard";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
+import { isWorkConfigPath } from "../core/workConfigMerge";
 import { isNotFound } from "../core/fileRead";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
 import {
@@ -190,6 +191,11 @@ export type FoldOutcome =
        * 13件を一括で寄せただけなのに「お選びいただきました」と知らせてしまう
        */
       settingsBulkResolved: number;
+      /**
+       * 訊かずに片づけた機械の記録（字数・履歴・承認待ちなど）の件数。これがあるときに
+       * 「衝突はありませんでした」と言い切らないための数
+       */
+      machineRecords?: number;
       /** 作者が1件ずつ選んだファイル */
       manuscriptConflicts: string[];
       /**
@@ -697,6 +703,7 @@ export async function foldDivergence(
   const settingsAutoResolved: SettingsResolution[] = [];
   let manuscriptConflicts: string[] = [];
   let settingsBulkResolved = 0;
+  let machineRecords = 0;
   // 「両方とも残す」で作った別ファイル。**記録の直前まで git へ足さない**（下）
   let sideFiles: string[] = [];
   /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
@@ -717,12 +724,14 @@ export async function foldDivergence(
 
   if (unresolved.length > 0) {
     report("食い違いを片づけています…");
+    await keepWorkConfigReadable(root, unresolved, run);
     const classified = classifyConflicts(await settleRemovedByBoth(root, unresolved, run));
 
     // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
     const settled = await settleByRule(root, classified, run);
     resolved.push(...settled.resolved);
     settingsAutoResolved.push(...settled.settings);
+    machineRecords = settled.resolved.length - settled.settings.length;
     if (settled.failed) return await abort(root, run, settled.failed);
     const undecided = settled.undecided;
 
@@ -873,6 +882,7 @@ export async function foldDivergence(
     incoming: incoming.length,
     settingsAutoResolved,
     settingsBulkResolved,
+    machineRecords,
     manuscriptConflicts,
     sideFiles,
   };
@@ -1051,6 +1061,38 @@ export async function settleByRule(
     );
   }
   return outcome;
+}
+
+/**
+ * 食い違った作品の設定のファイルを、**食い違いの印が入った形のまま置かない**。このパソコンの中身を置き、
+ * git の索引は食い違ったままにする（見比べも確定も、索引の版を使う）。
+ *
+ * 作者に訊いている間は、何分も続くことがある。印が入ったままだと、その間は作品の設定を読めず、本文の置き場を
+ * 変えてある作品でも既定の置き場を見に行く機能があり、作品の種類は「決めていない」と覚えられて同期のあとも
+ * 戻らない（2026-12-24）。やめたときは `merge --abort` が、置いた中身ごと合わせる前へ戻す。
+ *
+ * 置けなくても止めない（前と同じく、印の入った形で訊くだけ）。食い違ったまま止まった置き場から抜けるときは
+ * 呼ばない——作者が手で直した中身かもしれない
+ */
+async function keepWorkConfigReadable(
+  root: string,
+  unresolved: readonly string[],
+  run: GitCommandRunner
+): Promise<void> {
+  const configs = unresolved.filter(isWorkConfigPath);
+  if (configs.length === 0) return;
+  const stages = await readUnmergedStages(root, run);
+  for (const file of configs) {
+    // 片方で消した・片方にしか無い形には、印が入らない
+    if (!stages?.get(file)?.has(2) || !stages.get(file)?.has(3)) continue;
+    const placed = await run(["checkout", "--ours", "--", file], root, 15_000);
+    if (placed.code !== 0) {
+      logFailure("訊く間の作品の設定を、読める形で置けなかった", {
+        ファイル: file,
+        詳細: (placed.stderr || placed.stdout).trim(),
+      });
+    }
+  }
 }
 
 /** 既定の見比べ。**画面が要るので、使うときだけ読み込む** */
@@ -1443,7 +1485,7 @@ export function describeFoldSuccess(
       (one) => one.side === "merged"
     ).length;
     parts.push(
-      `設定資料 ${result.settingsAutoResolved.length}件は新しいほうにそろえました` +
+      `設定資料など ${result.settingsAutoResolved.length}件は自動で合わせました` +
         (merged > 0 ? `（うち両方の変更を合わせた ${merged}件）` : "")
     );
   }

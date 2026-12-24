@@ -182,6 +182,28 @@ function sameSide(rule: KeyedListRule, left: ListSide, right: ListSide): boolean
   return sameValue(shape(left), shape(right));
 }
 
+/** 1件の決めた答え。`value` が undefined なら、外したまま */
+export type PickedEntry = { kind: "value"; value: unknown } | { kind: "conflict"; reason: string };
+
+/**
+ * 鍵ごとに決めて並べる。並びは 分かれる前の順 → この端末で足した分 → 相手が足した分。
+ * 決められない件が1つでもあれば、全体を決めない。設定資料の中の並び（`recordFieldMerge.ts`）も使う
+ */
+export function mergeByKey(
+  base: ReadonlyMap<string, unknown> | undefined,
+  ours: ReadonlyMap<string, unknown>,
+  theirs: ReadonlyMap<string, unknown>,
+  pick: (one: { b: unknown; o: unknown; t: unknown }) => PickedEntry
+): { kind: "merged"; entries: Map<string, unknown> } | { kind: "conflict"; reason: string } {
+  const entries = new Map<string, unknown>();
+  for (const key of new Set([...(base?.keys() ?? []), ...ours.keys(), ...theirs.keys()])) {
+    const settled = pick({ b: base?.get(key), o: ours.get(key), t: theirs.get(key) });
+    if (settled.kind === "conflict") return settled;
+    if (settled.value !== undefined) entries.set(key, settled.value);
+  }
+  return { kind: "merged", entries };
+}
+
 /** 分かれる前から両側がそれぞれ何を変えたかを、鍵ごとに見て合わせる。分かれる前が無ければ和 */
 function mergeSides(
   rule: KeyedListRule,
@@ -189,22 +211,9 @@ function mergeSides(
   ours: ListSide,
   theirs: ListSide
 ): { kind: "merged"; side: ListSide } | { kind: "conflict"; reason: string } {
-  const entries = new Map<string, unknown>();
-  // 並びは 分かれる前の順 → この端末で足した分 → 相手が足した分
-  const keys = new Set([
-    ...(base?.entries.keys() ?? []),
-    ...ours.entries.keys(),
-    ...theirs.entries.keys(),
-  ]);
-  for (const key of keys) {
-    const picked = pickEntry(rule, {
-      b: base?.entries.get(key),
-      o: ours.entries.get(key),
-      t: theirs.entries.get(key),
-    });
-    if (picked.kind === "conflict") return picked;
-    if (picked.value !== undefined) entries.set(key, picked.value);
-  }
+  const byKey = mergeByKey(base?.entries, ours.entries, theirs.entries, (one) => pickEntry(rule, one));
+  if (byKey.kind === "conflict") return byKey;
+  const { entries } = byKey;
 
   const skipped = mergeSkipped(base?.skipped ?? [], ours.skipped, theirs.skipped);
   // 外した件の2件目が残ると、次に読んだとき1件目として効き直す。分かれる前からあった
@@ -240,11 +249,11 @@ function mergeSides(
 const removedAndChanged = (rule: KeyedListRule): string =>
   `${rule.label}の同じ登録を、片方では外し、もう片方では書き換えています`;
 
-/** 同じ鍵の1件の決め方。`value` が undefined なら、外したまま */
+/** 同じ鍵の1件の決め方 */
 function pickEntry(
   rule: KeyedListRule,
   { b, o, t }: { b: unknown; o: unknown; t: unknown }
-): { kind: "value"; value: unknown } | { kind: "conflict"; reason: string } {
+): PickedEntry {
   if (sameEntry(rule, o, t) || sameEntry(rule, b, t)) return { kind: "value", value: o };
   if (sameEntry(rule, b, o)) return { kind: "value", value: t };
   if (o === undefined || t === undefined) {
