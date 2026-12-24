@@ -22,26 +22,43 @@ import {
   optionalString,
   requireNonEmptyString,
 } from "./jsonValidation";
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
 
 /** 保存先のファイル名。`設定/` の直下に置く */
 export const CHAPTERS_FILE = "章立て.json";
 
 export const CHAPTERS_SCHEMA_VERSION = "1";
 
-export interface Chapter {
+export interface Chapter extends WithUnknownFields {
   /** 章の名前（「第一章　出立」など）。空は許さない */
   name: string;
   /** 開始の話。作品フォルダからの相対パス（区切りは `/`） */
   startEpisodePath: string;
 }
 
-export interface ChapterSet {
+export interface ChapterSet extends WithUnknownFields {
   schemaVersion: string;
   chapters: Chapter[];
 }
 
 export function emptyChapterSet(): ChapterSet {
   return { schemaVersion: CHAPTERS_SCHEMA_VERSION, chapters: [] };
+}
+
+/**
+ * ファイルへ書く中身。知らない欄を元の高さへ戻し、新しい形の番号をこの版の番号へ書き下ろさない
+ * （設計書5.5.18。2台のバージョンが違うあいだは、古いほうの保存で新しい欄が消える）
+ */
+export function chapterFileBody(set: ChapterSet): Record<string, unknown> {
+  return {
+    schemaVersion: set.schemaVersion || CHAPTERS_SCHEMA_VERSION,
+    chapters: set.chapters.map(withUnknownFieldsRestored),
+    ...set.unknownFields,
+  };
 }
 
 /**
@@ -76,6 +93,7 @@ export function parseChapterSet(raw: unknown): ChapterSet {
       return {
         name: (entry.name as string).trim(),
         startEpisodePath: normalizeEpisodePath(entry.startEpisodePath as string),
+        ...unknownFieldsOf(entry, ["name", "startEpisodePath"]),
       };
     }) ?? [];
 
@@ -85,6 +103,7 @@ export function parseChapterSet(raw: unknown): ChapterSet {
     schemaVersion:
       (value.schemaVersion as string | undefined) ?? CHAPTERS_SCHEMA_VERSION,
     chapters,
+    ...unknownFieldsOf(value, ["schemaVersion", "chapters"]),
   };
 }
 
@@ -141,7 +160,7 @@ export function withChapterStartingAt(
   if (found) {
     return chapters.map((chapter) =>
       chapter.startEpisodePath === start
-        ? { name: trimmed, startEpisodePath: start }
+        ? { ...chapter, name: trimmed, startEpisodePath: start }
         : chapter
     );
   }

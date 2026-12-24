@@ -6,8 +6,8 @@ import { fromUri } from "./paths";
 import type { WorkEntry } from "../models/types";
 import {
   assertUniqueStarts,
+  chapterFileBody,
   CHAPTERS_FILE,
-  CHAPTERS_SCHEMA_VERSION,
   emptyChapterSet,
   parseChapterSet,
   type ChapterSet,
@@ -152,11 +152,7 @@ export class ChapterStore {
     const target = await this.filePath();
     await this.assertSaveAllowed(target);
 
-    const body = JSON.stringify(
-      { schemaVersion: set.schemaVersion || CHAPTERS_SCHEMA_VERSION, chapters: set.chapters },
-      null,
-      2
-    );
+    const body = JSON.stringify(chapterFileBody(set), null, 2);
     const bytes = new TextEncoder().encode(`${body}\n`);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     await atomicWriteFile(target, bytes);

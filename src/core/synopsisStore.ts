@@ -4,9 +4,9 @@ import type { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   dedupeSynopsisEpisodes,
-  SYNOPSIS_SCHEMA_VERSION,
   emptySynopsisSet,
   parseSynopsisSet,
+  synopsisFileBody,
   type ChapterSynopsisSet,
 } from "../models/synopsis";
 import {
@@ -134,11 +134,7 @@ export class SynopsisStore {
 
   private async write(set: ChapterSynopsisSet, keepCopy: boolean): Promise<void> {
     const target = await this.filePath();
-    const body = JSON.stringify(
-      { schemaVersion: SYNOPSIS_SCHEMA_VERSION, episodes: set.episodes },
-      null,
-      2
-    );
+    const body = JSON.stringify(synopsisFileBody(set), null, 2);
     const bytes = new TextEncoder().encode(`${body}\n`);
 
     await vscode.workspace.fs.createDirectory(

@@ -270,7 +270,8 @@ function movedChapters(
   // 名前と開始の検査は `withChapterStartingAt` に任せる（空を弾く）
   const [placed] = withChapterStartingAt([], toPath, name);
   return chapters.map((chapter) =>
-    chapter.startEpisodePath === fromPath ? placed : chapter
+    // 動かすのは名前と開始だけ。この版の知らない欄は、章と一緒に付いていく
+    chapter.startEpisodePath === fromPath ? { ...chapter, ...placed } : chapter
   );
 }
 

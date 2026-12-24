@@ -5,6 +5,7 @@ import {
   nextTimepointId,
   normalizeEpisodePath,
   parseTimeline,
+  timelineFileBody,
   type Timeline,
   type TimelineLine,
   type TimelineLineKind,
@@ -32,7 +33,8 @@ import {
  * 壊れた状態のまま書き込んで**次に開けなくなる**のを防げる。
  */
 export function validateTimeline(timeline: Timeline): Timeline {
-  return parseTimeline(timeline);
+  // ファイルへ書く形にしてから読む（組み立てたまま読ませると、知らない欄が一段深く入る）
+  return parseTimeline(timelineFileBody(timeline));
 }
 
 /**
@@ -185,8 +187,8 @@ export function assignEpisode(
     return { ...timeline, episodes: [...timeline.episodes, entry] };
   }
   const episodes = [...timeline.episodes];
-  // メモは作者が書いたもの。時期を付け替えただけで消さない
-  episodes[index] = { ...entry, note: note || episodes[index].note };
+  // メモは作者が書いたもの。時期を付け替えただけで消さない（この版の知らない欄も）
+  episodes[index] = { ...episodes[index], ...entry, note: note || episodes[index].note };
   return { ...timeline, episodes };
 }
 

@@ -5,7 +5,7 @@ import { readWorkConfig, workPaths } from "./workRegistry";
 import {
   emptyTimeline,
   parseTimeline,
-  TIMELINE_SCHEMA_VERSION,
+  timelineFileBody,
   type Timeline,
 } from "../models/timeline";
 import {
@@ -124,16 +124,7 @@ export class TimelineStore {
    */
   async save(timeline: Timeline): Promise<void> {
     const target = await this.filePath();
-    const body = JSON.stringify(
-      {
-        schemaVersion: TIMELINE_SCHEMA_VERSION,
-        lines: timeline.lines,
-        timepoints: timeline.timepoints,
-        episodes: timeline.episodes,
-      },
-      null,
-      2
-    );
+    const body = JSON.stringify(timelineFileBody(timeline), null, 2);
     const bytes = new TextEncoder().encode(`${body}\n`);
 
     await vscode.workspace.fs.createDirectory(

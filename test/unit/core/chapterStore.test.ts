@@ -1,7 +1,7 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { ChapterStore, ChapterStoreError } from "../../../src/core/chapterStore";
-import { emptyChapterSet } from "../../../src/models/chapter";
+import { emptyChapterSet, withChapterStartingAt, withoutChapterStartingAt } from "../../../src/models/chapter";
 import type { WorkEntry } from "../../../src/models/types";
 import { Uri, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
@@ -75,6 +75,46 @@ describe("章の台帳の読み書き", () => {
       ],
     });
     expect(written().chapters).toHaveLength(2);
+  });
+
+  /**
+   * 新しいバージョンやモバイル版が足した欄・作者が手で書き添えた欄を、古いバージョンの保存で落とさない
+   * （2台のバージョンが違うあいだは、ふつうに使って起きる。設計書5.5.18）
+   */
+  test("知らない欄と、新しい形の番号を残して書く（追加・改名・外す）", async () => {
+    disk.set(
+      chaptersPath,
+      utf8(
+        JSON.stringify({
+          schemaVersion: "2",
+          kind: "部のある章立て",
+          chapters: [
+            { name: "第一章", startEpisodePath: "本文/001.txt", note: "作者のメモ", color: { r: 1 } },
+            { name: "第二章", startEpisodePath: "本文/006.txt", note: "消さない" },
+            { name: "第三章", startEpisodePath: "本文/009.txt", note: "外す章" },
+          ],
+        })
+      )
+    );
+    const store = new ChapterStore(work);
+    const set = await store.load();
+    const renamed = withChapterStartingAt(set.chapters, "本文/001.txt", "第一章　出立");
+    const added = withChapterStartingAt(renamed, "本文/012.txt", "第四章");
+    await store.save({ ...set, chapters: withoutChapterStartingAt(added, "本文/009.txt") });
+    expect(written()).toEqual({
+      schemaVersion: "2",
+      kind: "部のある章立て",
+      chapters: [
+        { name: "第一章　出立", startEpisodePath: "本文/001.txt", note: "作者のメモ", color: { r: 1 } },
+        { name: "第二章", startEpisodePath: "本文/006.txt", note: "消さない" },
+        { name: "第四章", startEpisodePath: "本文/012.txt" },
+      ],
+    });
+    // 読み直しても、もう一度書いても同じ
+    const again = new ChapterStore(work);
+    const before = written();
+    await again.save(await again.load());
+    expect(written()).toEqual(before);
   });
 
   test("読み込んだあとに外で変わっていたら、上書きせずに止める", async () => {

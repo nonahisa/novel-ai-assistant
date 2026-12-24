@@ -6,7 +6,9 @@ import { TimelineStore } from "../../../src/core/timelineStore";
 import {
   addTimepoint,
   assignEpisode,
+  moveTimepoint,
   toTimelineEpisodePath,
+  validateTimeline,
 } from "../../../src/core/timelineEdit";
 import { emptyTimeline } from "../../../src/models/timeline";
 import type { WorkEntry } from "../../../src/models/types";
@@ -49,6 +51,35 @@ describe("時期を作り、話へ結んで保存する", () => {
   test("まだ無ければ、系統なしとして読める（ファイルは作らない）", async () => {
     expect(await new TimelineStore(work).load()).toEqual(emptyTimeline());
     expect(disk.has(timelinePath)).toBe(false);
+  });
+
+  /** 2台のバージョンが違うあいだ、古いほうの保存で新しい欄を落とさない（設計書5.5.18） */
+  test("知らない欄と、新しい形の番号を残して書く（足す・付け替える・並べ替える・確かめを通す）", async () => {
+    const raw = {
+      schemaVersion: "0.2",
+      calendar: { name: "王暦" },
+      lines: [{ id: "ln_001", label: "本編", kind: "main", canonical: true, branchFrom: null, note: "", color: "青" }],
+      timepoints: [
+        { id: "tp_001", lineId: "ln_001", label: "冬", absolute: null, note: "", season: 4 },
+        { id: "tp_002", lineId: "ln_001", label: "春", absolute: null, note: "", season: 1 },
+      ],
+      episodes: [{ filePath: "本文/003.txt", timepointId: "tp_001", note: "メモ", hour: "夜明け" }],
+    };
+    disk.set(timelinePath, new TextEncoder().encode(JSON.stringify(raw)));
+    const store = new TimelineStore(work);
+    const moved = moveTimepoint(await store.load(), "tp_002", "up");
+    const assigned = assignEpisode(moved, "本文/003.txt", "tp_002");
+    const made = addTimepoint(assigned, { label: "夏" });
+    await store.save(validateTimeline(made.timeline));
+    expect(JSON.parse(new TextDecoder().decode(disk.get(timelinePath)))).toEqual({
+      ...raw,
+      timepoints: [
+        raw.timepoints[1],
+        raw.timepoints[0],
+        { id: "tp_003", lineId: "ln_001", label: "夏", absolute: null, note: "" },
+      ],
+      episodes: [{ ...raw.episodes[0], timepointId: "tp_002" }],
+    });
   });
 
   test("保存すると timeline.json ができ、開き直しても時期と結びつきが残る", async () => {

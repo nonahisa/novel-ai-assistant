@@ -8,6 +8,11 @@ import {
   optionalString,
   requireNonEmptyString,
 } from "./jsonValidation";
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
 
 /**
  * 作中の時間の記録。
@@ -87,7 +92,7 @@ const CANONICAL_BY_KIND: Record<TimelineLineKind, boolean> = {
   inner: false,
 };
 
-export interface TimelineLine {
+export interface TimelineLine extends WithUnknownFields {
   /** `ln_001` の形式 */
   id: string;
   /** 作者が付ける名前（「本編」「IF・もし文佳が生きていたら」「太志の夢」） */
@@ -125,7 +130,7 @@ export interface TimelineLine {
  * 並び順は `timepoints` 配列の順そのものとする。番号を振ると、
  * 間に1つ挿し込むたびに振り直しになり、手で直すときに面倒になる。
  */
-export interface Timepoint {
+export interface Timepoint extends WithUnknownFields {
   /** `tp_001` の形式 */
   id: string;
   /** どの系統に属するか */
@@ -142,7 +147,7 @@ export interface Timepoint {
 }
 
 /** 話（ファイル）と時期の対応 */
-export interface TimelineEpisode {
+export interface TimelineEpisode extends WithUnknownFields {
   /**
    * 作品フォルダからの相対パス。
    *
@@ -156,7 +161,7 @@ export interface TimelineEpisode {
   note: string;
 }
 
-export interface Timeline {
+export interface Timeline extends WithUnknownFields {
   schemaVersion: string;
   lines: TimelineLine[];
   timepoints: Timepoint[];
@@ -287,6 +292,20 @@ export function isCanonicalEpisode(
 }
 
 /**
+ * ファイルへ書く中身。知らない欄を元の高さへ戻し、新しい形の番号をこの版の番号へ書き下ろさない
+ * （設計書5.5.18。2台のバージョンが違うあいだは、古いほうの保存で新しい欄が消える）
+ */
+export function timelineFileBody(timeline: Timeline): Record<string, unknown> {
+  return {
+    schemaVersion: timeline.schemaVersion || TIMELINE_SCHEMA_VERSION,
+    lines: timeline.lines.map(withUnknownFieldsRestored),
+    timepoints: timeline.timepoints.map(withUnknownFieldsRestored),
+    episodes: timeline.episodes.map(withUnknownFieldsRestored),
+    ...timeline.unknownFields,
+  };
+}
+
+/**
  * 作者が編集できるJSONを検証する。
  * 壊れていれば例外を投げ、勝手に直さない（設計書の方針）。
  */
@@ -319,6 +338,7 @@ export function parseTimeline(raw: unknown): Timeline {
         canonical: (entry.canonical as boolean | undefined) ?? defaultCanonical(kind),
         branchFrom,
         note: (entry.note as string | undefined) ?? "",
+        ...unknownFieldsOf(entry, ["id", "label", "kind", "canonical", "branchFrom", "note"]),
       };
     }) ?? [];
 
@@ -336,6 +356,7 @@ export function parseTimeline(raw: unknown): Timeline {
         label: entry.label as string,
         absolute: (entry.absolute as string | null | undefined) ?? null,
         note: (entry.note as string | undefined) ?? "",
+        ...unknownFieldsOf(entry, ["id", "lineId", "label", "absolute", "note"]),
       };
     }) ?? [];
 
@@ -348,14 +369,16 @@ export function parseTimeline(raw: unknown): Timeline {
         filePath: normalizeEpisodePath(entry.filePath as string),
         timepointId: entry.timepointId as string,
         note: (entry.note as string | undefined) ?? "",
+        ...unknownFieldsOf(entry, ["filePath", "timepointId", "note"]),
       };
     }) ?? [];
 
   const timeline: Timeline = {
-    schemaVersion: TIMELINE_SCHEMA_VERSION,
+    schemaVersion: (value.schemaVersion as string | undefined) || TIMELINE_SCHEMA_VERSION,
     lines,
     timepoints,
     episodes,
+    ...unknownFieldsOf(value, ["schemaVersion", "lines", "timepoints", "episodes"]),
   };
   validateReferences(timeline);
   return timeline;

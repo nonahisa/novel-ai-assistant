@@ -199,7 +199,8 @@ describe("提案の承認と台帳への書き込み", () => {
           schemaVersion: "1",
           chapters: [
             { name: "第一章", startEpisodePath: "本文/001.txt" },
-            { name: "第三章", startEpisodePath: "本文/102.txt" },
+            // 新しいバージョンが足した欄（この版は知らない）も、章と一緒に動く
+            { name: "第三章", startEpisodePath: "本文/102.txt", note: "作者のメモ" },
           ],
         })
       )
@@ -217,7 +218,7 @@ describe("提案の承認と台帳への書き込み", () => {
     // **元の区切りを残さない。** 残すと第100話・第101話だけの章ができる
     expect(saved()).toEqual([
       { name: "第一章", startEpisodePath: "本文/001.txt" },
-      { name: "第三章　嵐", startEpisodePath: "本文/100.txt" },
+      { name: "第三章　嵐", startEpisodePath: "本文/100.txt", note: "作者のメモ" },
     ]);
   });
 
