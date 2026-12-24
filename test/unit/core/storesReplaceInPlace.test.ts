@@ -282,18 +282,18 @@ describe("人物の名前を変える書き換え", () => {
       throw new Error("ENOSPC");
     };
     const error = await failure(rename(s.work));
-    expect(error.message).toContain("元のファイルはそのままです");
+    expect(error.message).toContain("元のまま");
     expect(s.now()).toBe(s.before);
     expect(await listed(s.work)).toEqual(["灯"]);
   });
 
-  test("元を回復先へ移せないとき（掴まれている）、作ったほうを片づけて元のまま止める", async () => {
+  test("ファイルの名前を変えられないとき（掴まれている）、元のまま止める", async () => {
     const s = stage(PERSON);
     hooks.rename = (from) => {
       if (s.isTarget(from)) throw heldByOtherApp(from);
     };
     const error = await failure(rename(s.work));
-    expect(error.message).toContain("退避できませんでした");
+    expect(error.message).toContain("名前を変えられませんでした");
     expect(s.now()).toBe(s.before);
     expect(await listed(s.work)).toEqual(["灯"]);
   });

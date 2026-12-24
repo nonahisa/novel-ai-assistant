@@ -23,7 +23,7 @@ import type { WorkEntry } from "../../../src/models/types";
  */
 
 /** 本物のファイルシステムを `workspace.fs` に見せる */
-function nodeBackedFs(): typeof workspace.fs {
+export function nodeBackedFs(): typeof workspace.fs {
   const asMissing = async <T>(run: () => Promise<T>): Promise<T> => {
     try {
       return await run();

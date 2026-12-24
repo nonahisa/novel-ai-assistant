@@ -1,5 +1,7 @@
 import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
+import { messageOf } from "./errorMessage";
+import { isNotFound } from "./fileRead";
 import { fromUri } from "./paths";
 import * as path from "./paths";
 import { WorkEntry } from "../models/types";
@@ -113,10 +115,27 @@ export class SettingsStore<T extends StorableRecord> {
   }
 
   /** 全件を読み込む。壊れたJSONは読み飛ばし、エラーとして返す */
+  /**
+   * 全部読む。**一覧を取ってから読むまでに名前が変わった・消えたファイルがあれば、一覧を取り直す**
+   * （2026-12-25）。別の手（名前の変更・同期）と重なっただけなのに「読めない資料がある」と言わない
+   */
   async loadAll(): Promise<{
     records: T[];
     errors: RecordLoadError[];
   }> {
+    for (let attempt = 1; ; attempt++) {
+      const { vanished, ...loaded } = await this.loadOnce();
+      if (!vanished || attempt >= 3) return loaded;
+    }
+  }
+
+  private async loadOnce(): Promise<{
+    records: T[];
+    errors: RecordLoadError[];
+    /** 一覧に在ったのに、読むときには無かったファイルがあるか */
+    vanished: boolean;
+  }> {
+    let vanished = false;
     this.snapshots.clear();
     const directory = await this.dir();
     const records: T[] = [];
@@ -134,7 +153,7 @@ export class SettingsStore<T extends StorableRecord> {
         error instanceof vscode.FileSystemError &&
         error.code === "FileNotFound"
       ) {
-        return { records, errors };
+        return { records, errors, vanished };
       }
       throw error;
     }
@@ -171,6 +190,7 @@ export class SettingsStore<T extends StorableRecord> {
       } catch (e) {
         // 作者が手で編集して壊れた可能性がある。
         // 勝手に修復・上書きせず、エラーとして報告する。
+        if (isNotFound(e)) vanished = true;
         errors.push(recordLoadErrorOf(name, e));
       }
     }
@@ -179,7 +199,7 @@ export class SettingsStore<T extends StorableRecord> {
       this.snapshots.set(id, snapshot);
     }
     records.sort((a, b) => a.id.localeCompare(b.id));
-    return { records, errors };
+    return { records, errors, vanished };
   }
 
   /** このディレクトリ内で、作者がまだ保存していないJSONを返す */
@@ -235,9 +255,38 @@ export class SettingsStore<T extends StorableRecord> {
         formats.get(record.id) ?? NEW_JSON_FILE_FORMAT
       );
 
+      // 名前が変わったときは、**先にファイルの名前を変えてから中身を書く**（2026-12-25。
+      // `CharacterStore.rewriteUnderNewName` と同じ）。新しいほうを作ってから古いほうを消すと、
+      // そのあいだに一覧を読んだ所が「重複しています」と読む。
+      // **同じファイルかどうかは文字列比較では決まらない。**
+      // Windowsは大文字小文字を区別しないので、`Fire`→`fire` の改名では
+      // 移す先と「古いファイル」が同じ1つのファイルになる
+      const previous = this.snapshots.get(record.id);
+      const renamedFrom =
+        previous && !isSamePath(previous.filePath, target) ? previous.filePath : undefined;
+      if (renamedFrom) {
+        try {
+          await vscode.workspace.fs.rename(path.toUri(renamedFrom), path.toUri(target), {
+            overwrite: false,
+          });
+        } catch (error) {
+          throw new SettingsStoreError(
+            `「${this.options.displayName(record)}」のファイルの名前を変えられませんでした（元のファイルはそのままです）。${messageOf(error)}`,
+            "io_error",
+            []
+          );
+        }
+      }
+
       try {
         await atomicWriteFile(target, new TextEncoder().encode(body));
       } catch (error) {
+        if (renamedFrom) {
+          // 戻せなくても、前の中身が新しい名前で1つだけ在る（次に読める）
+          await Promise.resolve(
+            vscode.workspace.fs.rename(path.toUri(target), path.toUri(renamedFrom), { overwrite: false })
+          ).catch(() => undefined);
+        }
         if (error instanceof AtomicWriteFileError) {
           throw new SettingsStoreError(
             `「${this.options.displayName(record)}」の保存に失敗しました。${
@@ -250,19 +299,6 @@ export class SettingsStore<T extends StorableRecord> {
         throw error;
       }
 
-      // 名前が変わった場合、古いファイルが残らないよう削除する。
-      // **同じファイルかどうかは文字列比較では決まらない。**
-      // Windowsは大文字小文字を区別しないので、`Fire`→`fire` の改名では
-      // 書き込み先と「古いファイル」が同じ1つのファイルになる。
-      // 文字列で比べると別物に見えて、今書いたものを消してしまう
-      const previous = this.snapshots.get(record.id);
-      if (previous && !isSamePath(previous.filePath, target)) {
-        try {
-          await vscode.workspace.fs.delete(path.toUri(previous.filePath));
-        } catch {
-          // 消せなくても新規保存は済んでいる。次回の読み込みで重複IDとして検出される
-        }
-      }
       this.snapshots.set(record.id, {
         filePath: target,
         hash: hashBytes(new TextEncoder().encode(body)),
