@@ -127,6 +127,9 @@ function harness(options: { composeOn?: boolean; text?: string } = {}) {
       env.timers = env.timers.filter((timer) => timer.id !== id);
     }
     let composeOn = env.composeOn;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
+    function rlClearMark() {}
     function composeRestoreCaret(at) { env.composeCarets.push({ start: at.start, end: at.end }); }
     function composeNudgeIntoView() { return true; }
     function composeHighlightsUsable() { return true; }

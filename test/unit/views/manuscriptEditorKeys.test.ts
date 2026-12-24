@@ -105,6 +105,9 @@ function harness(
     `
     let composing = false;
     let composeOn = env.composeOn;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
+    function rlClearMark() {}
     let size = env.size;
     let aloudOn = false;
     const vscode = {

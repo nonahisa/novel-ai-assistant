@@ -1,0 +1,315 @@
+/**
+ * 設定「変換中の線」が右の面（右傍線の入力欄 #rline）で、本文の場所へ移る（設計書6.25.2・6.25.11）。
+ *
+ * 作者のふだんの面。「飛ぶ」（提案・校正メモ・F8・相談の［見せて］。届く便はどれも revealLine）と
+ * 「探す」が、隠れている打つ面にカーソルを置くだけで、出ている欄は動かなかった（2026-12-24）。
+ *
+ * 画面へ渡る本物の台本から、飛ぶ・探す・右の入力欄の3つの塊を切り出し、一緒に動かす。
+ * 欄は1行＝1列（幅30）で右から並べ、窓には10列だけ入る作り物にする——見える所まで送ったかを数で見る。
+ */
+import { describe, expect, it } from "vitest";
+import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
+
+const html = buildManuscriptEditorHtml("nonce", "csp");
+const code = html.slice(html.indexOf("<script"));
+const block = (name: string): string => {
+  const start = code.indexOf(`/* ${name}:start */`);
+  const end = code.indexOf(`/* ${name}:end */`);
+  expect(start, name).toBeGreaterThan(0);
+  expect(end, name).toBeGreaterThan(start);
+  return code.slice(start, end);
+};
+
+const LINES = Array.from({ length: 40 }, (_, index) => `${index + 1}行目の文`);
+const TEXT = `${LINES.join("\n")}\n`;
+const headOf = (line: number): number => LINES.slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
+
+interface Screen {
+  revealLine(line: number, caret?: string): void;
+  /** 探す欄を開き、語を入れる */
+  find(word: string): void;
+  findPress(id: "findNext" | "findPrev" | "findClose"): void;
+  findCount(): string;
+  caret(): number;
+  text(): string;
+  focused(): string;
+  /** 欄の印（クラス）の付いた字 */
+  marked(name: string): string;
+  /** その行の列が、窓（幅300）の中に入っているか */
+  lineInView(line: number): boolean;
+  typed(text: string): void;
+  compositionStart(): void;
+  composing(text: string): void;
+  sent: string[];
+  note(): string;
+  notified(): number;
+  /** 置いたタイマーを、その時刻まで進める */
+  advance(ms: number): void;
+}
+
+function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
+  const run = new Function(
+    "env",
+    `
+    const timers = [];
+    let now = 0;
+    function setTimeout(fn, ms) { const t = { fn, at: now + (ms || 0) }; timers.push(t); return t; }
+    function clearTimeout(t) { const k = timers.indexOf(t); if (k >= 0) timers.splice(k, 1); }
+    function advance(ms) {
+      const until = now + ms;
+      for (;;) {
+        const due = timers.filter((t) => t.at <= until).sort((a, b) => a.at - b.at)[0];
+        if (!due) break;
+        timers.splice(timers.indexOf(due), 1);
+        now = Math.max(now, due.at);
+        due.fn();
+      }
+      now = until;
+    }
+    const sent = [];
+    const elements = {};
+    let active = "rline";
+    function makeElement(id) {
+      return {
+        id, listeners: {}, value: "", textContent: "", innerHTML: "", style: {}, dataset: {},
+        scrollLeft: 0, scrollTop: 0, disabled: false,
+        classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
+        setAttribute() {},
+        addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
+        fire(type, event) { for (const fn of this.listeners[type] || []) fn(Object.assign({ preventDefault() {}, stopPropagation() {} }, event)); },
+        select() {}, contains() { return true; },
+        // 隠れている面（打つ面・組んで書く面）は、本物と同じく焦点を受け取らない
+        focus() { if (id !== "write" && id !== "compose") { active = id; this.fire("focus"); } },
+        blur() { if (active === id) { active = ""; if (id === "rline" && env.blurEndsComposition) fireContext("compositionend"); } },
+        querySelector() { return null; }, querySelectorAll() { return []; },
+        getBoundingClientRect() { return { left: 0, top: 0, right: 300, bottom: 400, width: 300, height: 400 }; },
+      };
+    }
+    function byId(id) { return elements[id] || (elements[id] = makeElement(id)); }
+    const rlineElement = byId("rline");
+    // 描いた字。innerHTML が替わるまで同じ箱を返す（付けたクラスが残るように）
+    let drawnFor = null, drawn = [], caretBox = null;
+    function rect(column, row) {
+      const right = 300 - column * 30 - rlineElement.scrollLeft;
+      return { left: right - 20, right, top: row * 10, bottom: row * 10 + 10, width: 20, height: 10 };
+    }
+    function draw() {
+      if (drawnFor === rlineElement.innerHTML) return;
+      drawnFor = rlineElement.innerHTML;
+      drawn = [];
+      let column = 0, row = 0;
+      caretBox = null;
+      const pattern = /<span class="rl-caret"[^>]*>[^<]*<\\/span>|<span data-i="(\\d+)" data-n="(\\d+)"(?: class="([^"]*)")?>([^<]*)<\\/span>/g;
+      let m;
+      while ((m = pattern.exec(drawnFor)) !== null) {
+        const newline = m[4] === "\\n";
+        if (m[1] === undefined) { const c = column, r = row; caretBox = { getBoundingClientRect: () => rect(c, r) }; continue; }
+        const c = column, r = row, names = new Set((m[3] || "").split(" ").filter(Boolean));
+        drawn.push({
+          dataset: { i: m[1], n: m[2] }, textContent: m[4],
+          classList: { names, add(...x) { x.forEach((v) => names.add(v)); }, remove(...x) { x.forEach((v) => names.delete(v)); }, contains: (v) => names.has(v) },
+          // 改行の字は大きさの無い箱で返る環境がある
+          getBoundingClientRect: () => newline ? { left: 0, right: 0, top: 0, bottom: 0, width: 0, height: 0 } : rect(c, r),
+        });
+        if (newline) { column++; row = 0; } else row++;
+      }
+    }
+    rlineElement.querySelectorAll = (selector) => { draw(); return selector === "[data-i]" ? drawn : []; };
+    rlineElement.querySelector = (selector) => {
+      draw();
+      if (selector === ".rl-caret") return caretBox;
+      const m = /^\\[data-i="(-?\\d+)"\\]/.exec(selector);
+      return m ? drawn.find((s) => s.dataset.i === m[1]) || null : null;
+    };
+    const write = byId("write");
+    Object.assign(write, {
+      value: env.text, selectionStart: 0, selectionEnd: 0,
+      setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
+    });
+    const compose = byId("compose");
+    const aloudMarks = Object.assign(byId("aloudmarks"), { firstChild: null, appendChild() {}, removeChild() {} });
+    const bodyClasses = new Set(["rline"]);
+    const document = {
+      getElementById: byId,
+      get activeElement() { return elements[active] || null; },
+      body: { classList: { add: (c) => bodyClasses.add(c), remove: (c) => bodyClasses.delete(c), contains: (c) => bodyClasses.has(c) } },
+      createElement: () => makeElement("new"), createTextNode: (t) => ({ textContent: t }), createRange: () => ({ setStart() {}, setEnd() {} }),
+      addEventListener() {}, execCommand: undefined,
+    };
+    const contextListeners = {};
+    function fireContext(type, event) { for (const fn of contextListeners[type] || []) fn(event || {}); }
+    function FakeContext(init) {
+      this.text = init.text;
+      this.addEventListener = (type, fn) => { (contextListeners[type] = contextListeners[type] || []).push(fn); };
+      this.updateText = () => {}; this.updateSelection = () => {}; this.updateControlBounds = () => {};
+      this.updateSelectionBounds = () => {}; this.updateCharacterBounds = () => {};
+    }
+    const window = { EditContext: FakeContext, addEventListener() {} };
+    const vscode = { postMessage() {} };
+    const note = byId("note"), tip = byId("tip"), menu = byId("menu");
+    function DOMRect() {}
+    function watchImeEnter() { return () => false; }
+    let vertical = true, updateTaken = true, composeOn = false, composeWanted = false, composing = false;
+    let current = env.text, aloudOn = false, notified = 0;
+    let termSpans = [], termsForText = null;
+    const COMPOSE_HIGHLIGHTS = ["character"], CSS = { highlights: new Map() };
+    function Highlight() {}
+    function requestAnimationFrame(fn) { return setTimeout(fn, 16); }
+    function cancelAnimationFrame(t) { clearTimeout(t); }
+    const noop = () => {};
+    const alignMarksBox = noop, syncMarksScroll = noop, aloudNudgeWriteIntoView = noop, aloudClearWriteMark = noop, aloudFinish = noop;
+    const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;
+    const composeRestoreCaret = noop, composeNudgeIntoView = noop, composeTextNow = () => "", composeTcyRuns = () => [], composeLeave = noop, composeEnter = noop;
+    const composeUnwrapStaleMarks = noop, composeSend = noop, selectionText = () => write.value.slice(write.selectionStart, write.selectionEnd);
+    const refuseWhileReviewLocked = () => false, viewNoteCompositionStart = noop, attachVerticalWheel = noop;
+    const isOwnEcho = () => false, forgetSent = noop, setEditBase = noop, logRebuildFromIncoming = noop, fillTip = noop, placeTip = noop;
+    function notifyCaret() { notified++; }
+    function send() { if (write.value === current) return; current = write.value; sent.push(current); }
+    \${revealBlock}
+    \${findBlock}
+    \${rlineBlock}
+    rlSetting = "right";
+    rlRefresh();
+    advance(1000);
+    notified = 0;
+    rlSession.moveCaret(0);
+    rlineElement.scrollLeft = 0;
+    return {
+      revealLine,
+      find(word) { findOpen(); byId("findInput").value = word; byId("findInput").fire("input", { isComposing: false }); },
+      findPress(id) { byId(id).fire("click"); },
+      findCount: () => byId("findCount").textContent,
+      caret: () => rlSession.state().selection,
+      text: () => rlSession.state().text,
+      focused: () => active,
+      marked: (name) => { draw(); return drawn.filter((s) => s.classList.contains(name)).map((s) => s.textContent).join(""); },
+      lineInView(line) { const box = rect(line - 1, 0); return box.left >= 0 && box.right <= 300; },
+      typed(text) {
+        const at = rlSession.state().selection;
+        fireContext("textupdate", { updateRangeStart: at, updateRangeEnd: at, text, selectionStart: at + text.length });
+      },
+      compositionStart() { fireContext("compositionstart"); },
+      composing(text) {
+        const at = rlSession.state().selection;
+        fireContext("textupdate", { updateRangeStart: at, updateRangeEnd: at, text, selectionStart: at + text.length });
+      },
+      sent,
+      note: () => note.textContent,
+      notified: () => notified,
+      advance,
+    };
+    `
+      .replace("${revealBlock}", () => block("revealLine"))
+      .replace("${findBlock}", () => block("find"))
+      .replace("${rlineBlock}", () => block("rline"))
+  );
+  return run({ text: TEXT, blurEndsComposition: options.blurEndsComposition ?? true }) as Screen;
+}
+
+describe("右の面で「飛ぶ」", () => {
+  it("行の頭にカーソルが移り、見える所まで送られ、続けて打てる", () => {
+    const s = screen();
+    expect(s.lineInView(30)).toBe(false);
+    s.revealLine(30);
+    expect(s.caret()).toBe(headOf(30));
+    expect(s.lineInView(30)).toBe(true);
+    expect(s.focused()).toBe("rline");
+    s.typed("【字】");
+    expect(s.text()).toContain("\n【字】30行目の文\n");
+    expect(s.sent.at(-1)).toBe(s.text());
+  });
+
+  it("メモを足した直後（end）は、行の終わりにカーソルを置く", () => {
+    const s = screen();
+    s.revealLine(30, "end");
+    expect(s.caret()).toBe(headOf(30) + "30行目の文".length);
+  });
+
+  it("飛んだ行にしばらく印が付き、時間が過ぎるか、打ち始めたら消える", () => {
+    const s = screen();
+    s.revealLine(30);
+    expect(s.marked("rl-reveal")).toBe("30行目の文");
+    s.advance(3000);
+    expect(s.marked("rl-reveal")).toBe("");
+    s.revealLine(20);
+    expect(s.marked("rl-reveal")).toBe("20行目の文");
+    s.typed("字");
+    expect(s.marked("rl-reveal")).toBe("");
+  });
+
+  it("変換中に飛んだら、変換中の字を確定して送ってから移る。字は消えない（作者の決め 2026-11-30）", () => {
+    const s = screen();
+    s.compositionStart();
+    s.composing("雨音");
+    expect(s.sent).toEqual([]);
+    s.revealLine(30);
+    s.advance(100);
+    expect(s.text()).toBe(`雨音${TEXT}`);
+    expect(s.sent).toEqual([`雨音${TEXT}`]);
+    expect(s.caret()).toBe(headOf(30) + 2);
+    expect(s.lineInView(30)).toBe(true);
+  });
+
+  it("変換が終わったと分からなければ、字に触らずにそう言う", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.revealLine(30);
+    s.advance(2000);
+    expect(s.text()).toBe(`雨音${TEXT}`);
+    expect(s.caret()).toBe(2);
+    expect(s.note()).toContain("変換を確定してから");
+  });
+});
+
+describe("右の面で「探す」", () => {
+  it("見つけた所に印が付き、見える所まで送る。カーソルは閉じるまで動かさない", () => {
+    const s = screen();
+    s.find("30行目");
+    expect(s.findCount()).toBe("1／1");
+    expect(s.marked("rl-find")).toBe("30行目");
+    expect(s.lineInView(30)).toBe(true);
+    expect(s.caret()).toBe(0);
+    expect(s.focused()).toBe("findInput");
+  });
+
+  it("次・前で移り、閉じるとそこにカーソルが来て、続けて打てる", () => {
+    const s = screen();
+    s.find("行目");
+    expect(s.findCount()).toBe("1／40");
+    for (let i = 0; i < 24; i++) s.findPress("findNext");
+    expect(s.lineInView(25)).toBe(true);
+    s.findPress("findPrev");
+    s.findPress("findClose");
+    expect(s.caret()).toBe(headOf(24) + 2);
+    expect(s.focused()).toBe("rline");
+    expect(s.lineInView(24)).toBe(true);
+    expect(s.marked("rl-find")).toBe("");
+    // 範囲を選べない面なので、短い間の印で見つけた語を見せる
+    expect(s.marked("rl-reveal")).toBe("行目");
+    s.typed("字");
+    expect(s.text()).toContain("\n24字行目の文\n");
+  });
+
+  it("欄を開いたまま本文を打つと、印と見つけた所を捨てる（古い所へ戻らない）", () => {
+    const s = screen();
+    s.find("30行目");
+    s.typed("字");
+    expect(s.marked("rl-find")).toBe("");
+    s.findPress("findClose");
+    expect(s.caret()).toBe(1);
+  });
+});
+
+describe("カーソルの行を、校正・メモパネルへ知らせる", () => {
+  it("カーソルが動いたら知らせ、変換中は知らせない", () => {
+    const s = screen();
+    const before = s.notified();
+    s.revealLine(30);
+    expect(s.notified()).toBeGreaterThan(before);
+    const settled = s.notified();
+    s.compositionStart();
+    s.composing("雨");
+    expect(s.notified()).toBe(settled);
+  });
+});

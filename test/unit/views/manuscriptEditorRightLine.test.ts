@@ -162,6 +162,10 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function composeSend() { calls.push("composeSend"); }
     function composeEnter() { calls.push("composeEnter"); composeOn = true; }
     function aloudFinish() {}
+    // 飛ぶ・探すの塊は、この台には無い（欄での動きは manuscriptRlineJump.test.ts が見る）
+    function notifyCaret() {}
+    function revealFlashClear() {}
+    function findOnEdit() {}
     function send() { if (write.value === current) return; current = write.value; calls.push("send:" + write.value); }
     function isOwnEcho() { return false; }
     function forgetSent() { calls.push("forgetSent"); }

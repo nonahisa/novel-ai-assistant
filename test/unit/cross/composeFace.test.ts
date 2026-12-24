@@ -2583,7 +2583,8 @@ describe("変換中の字に色を置かない（作者の依頼、2026-09-24）
   it("カーソルの行を知らせる処理は、変換中は数えずに見送る", () => {
     const notify = html.slice(html.indexOf("function notifyCaret("));
     const body = notify.slice(0, notify.indexOf("caretLine()"));
-    expect(body).toContain("if (composing) return;");
+    // 右傍線の入力欄の変換中も数えない（この欄の変換は composing に立たない）
+    expect(body).toContain("if (composing || (rlOn && rlSession.isComposing())) return;");
   });
 });
 

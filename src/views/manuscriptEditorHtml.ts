@@ -358,6 +358,14 @@ body.revealmark:not(.compose):not(.notepv) #aloudmarks { display: block; }
   background-color: rgba(0, 120, 215, 0.25);
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 25%, transparent);
 }
+/* 右傍線の入力欄（1字ずつの箱）。箱ごとに枠を引くと格子になるので、列の両脇に線を引いて
+   行の枠の代わりにする（この欄は縦書きだけ）。影は組みを動かさない */
+#rline .rl-find { background-color: rgba(255, 140, 0, 0.4); }
+#rline .rl-reveal {
+  background-color: rgba(0, 120, 215, 0.25);
+  background-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 25%, transparent);
+  box-shadow: 2px 0 0 0 var(--vscode-focusBorder, #0078d4), -2px 0 0 0 var(--vscode-focusBorder, #0078d4);
+}
 #compose p.reveal-line, #compose div.reveal-line {
   outline: 2px solid var(--vscode-focusBorder, #0078d4);
   outline-offset: 1px;
@@ -4904,9 +4912,20 @@ ${EDITOR_RESCUE_RULES_SOURCE}
    * 足し引きすると記法への直列化がずれる（composeRepaintMemos と同じ決まり）
    */
   let revealFlashLine = null;
+  /** 右傍線の入力欄で光らせているか（印は rlShowMark） */
+  let revealFlashRline = false;
+
+  /** 右傍線の入力欄で、start〜end をしばらく光らせる */
+  function revealFlashRlineOn(start, end) {
+    revealFlashClear();
+    rlShowMark("rl-reveal", start, end);
+    revealFlashRline = true;
+    revealFlashTimer = setTimeout(revealFlashClear, REVEAL_FLASH_MS);
+  }
 
   function revealFlashClear() {
     if (
+      !revealFlashRline &&
       revealFlashTimer === null &&
       revealFlashSpan === null &&
       !revealFlashLit &&
@@ -4915,6 +4934,10 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (revealFlashTimer !== null) {
       clearTimeout(revealFlashTimer);
       revealFlashTimer = null;
+    }
+    if (revealFlashRline) {
+      revealFlashRline = false;
+      rlClearMark("rl-reveal");
     }
     if (revealFlashSpan !== null) {
       // **層が別の塗り（読み上げ・探す）に替わっていたら消さない。**
@@ -5113,21 +5136,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     face.addEventListener("input", revealFlashClear);
   });
 
-  /**
-   * その行を示す（提案パネル・校正・メモパネル・F8 の「飛ぶ」。作者の依頼、2026-08-28）。
-   *
-   * **カーソルを置くだけで、選ばない**（作者の裁定、2026-10-03）。行の頭に置く。
-   * caret が "end" のときだけ行の末尾に置く——メモの行を足した直後
-   * （Ctrl+/）は、印のあとから打ち始めるため。どこへ来たかは光りで見せる。
-   *
-   * 打つ面は**焦点を当て直す**。Chromium は焦点を受け取るときに、カーソルの
-   * あるところまで面を転がす。光りを置けたときは、塗った span を測って
-   * はみ出しぶんも動かす（探すの findPaint と同じ。縦書き・横書きで式を
-   * 分けずに済む）。
-   */
-  function revealLine(line, caret) {
-    const text = write.value;
-    // 行番号は1始まり（拡張機能側の指摘と同じ数え方）
+  /** その行（1始まり。拡張機能側の指摘と同じ数え方）の、頭と末尾の位置 */
+  function revealLineRange(text, line) {
     const wanted = Math.max(0, (typeof line === "number" ? line : 1) - 1);
     let start = 0;
     for (let seen = 0; seen < wanted; seen++) {
@@ -5141,6 +5151,37 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     }
     let end = text.indexOf("\\n", start);
     if (end < 0) end = text.length;
+    return { start: start, end: end };
+  }
+
+  /**
+   * その行を示す（提案パネル・校正・メモパネル・F8 の「飛ぶ」。作者の依頼、2026-08-28）。
+   *
+   * **カーソルを置くだけで、選ばない**（作者の裁定、2026-10-03）。行の頭に置く。
+   * caret が "end" のときだけ行の末尾に置く——メモの行を足した直後
+   * （Ctrl+/）は、印のあとから打ち始めるため。どこへ来たかは光りで見せる。
+   *
+   * 打つ面は**焦点を当て直す**。Chromium は焦点を受け取るときに、カーソルの
+   * あるところまで面を転がす。光りを置けたときは、塗った span を測って
+   * はみ出しぶんも動かす（探すの findPaint と同じ。縦書き・横書きで式を
+   * 分けずに済む）。
+   */
+  function revealLine(line, caret) {
+    /*
+      **右傍線の入力欄が出ていれば、その欄で動かす**（設計書6.25.2。2026-12-24）。打つ面は隠れて
+      いるので、下の道では焦点もカーソルも移らず、押しても何も起きなかった。位置は、変換中の字を
+      確定したあとの本文で数える
+    */
+    if (rlOn) {
+      rlMoveWhenSettled(function () {
+        const range = revealLineRange(rlSession.state().text, line);
+        rlLandOn(range.start, range.end, caret === "end" ? range.end : range.start);
+      });
+      return;
+    }
+    const range = revealLineRange(write.value, line);
+    const start = range.start;
+    const end = range.end;
     const at = caret === "end" ? end : start;
 
     revealFlashClear();
@@ -5941,7 +5982,7 @@ ${RESUME_WRITING_LABEL ? `
     caretTimer = setTimeout(function () {
       caretTimer = null;
       // 変換中は数えない（全文を数え直すと打つ手に効く。設計書6.34.5）
-      if (composing) return;
+      if (composing || (rlOn && rlSession.isComposing())) return;
       const line = caretLine();
       // 同じ行に居るあいだは送らない（パネルの光る行は変わらない）
       if (line <= 0 || line === lastCaretLine) return;
@@ -6552,6 +6593,12 @@ ${RESUME_WRITING_LABEL ? `
       composeRestoreCaret(composeWantSelect);
       // 当てた直後の選択を覚える（組み直すまでに作者が動かしたかを見分ける。composeApplyText）
       composeWantSelectShown = composeSelectionNow();
+    } else if (message.type === "select" && rlOn) {
+      /*
+        **右傍線の入力欄は範囲を選べないので、何もしない**（カーソルは本文が届いたときに増減分だけ
+        ずれて、入れた記法のうしろに来る）。隠れている打つ面だけを選ぶと、右クリックの［切り取り］が
+        押せるようになり、見えていない選択を消してしまう
+      */
     } else if (message.type === "select") {
       // ルビを入れたあと、入れた場所を選び直す
       write.focus();
@@ -9967,10 +10014,12 @@ ${LAST_LINE_NEWLINE_SOURCE}
 
   /** いま面が持っている本文（記法） */
   function findTextNow() {
+    if (rlOn) return rlSession.state().text;
     return composeOn ? composeTextNow() : write.value;
   }
 
   function findCaretNow() {
+    if (rlOn) return rlSession.state().selection;
     if (composeOn) {
       const at = composeSelectionNow();
       return at ? at.start : 0;
@@ -10003,6 +10052,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
   }
 
   function findClearMark() {
+    rlClearMark("rl-find");
     aloudClearWriteMark();
     if (composeHighlightsUsable()) {
       try {
@@ -10016,6 +10066,11 @@ ${LAST_LINE_NEWLINE_SOURCE}
   /** 見つけた所を塗って、見えるところまで転がす。選択と焦点には触らない */
   function findPaint(start, end) {
     findClearMark();
+    if (rlOn) {
+      rlShowMark("rl-find", start, end);
+      rlScrollToRange(start, end);
+      return;
+    }
     if (composeOn) {
       if (composeHighlightsUsable()) {
         try {
@@ -10127,6 +10182,15 @@ ${LAST_LINE_NEWLINE_SOURCE}
       そこで、選んだあとに**もう一度塗って測り、そこまで転がしてから塗りを外す**
       （塗りの層は findmark の間だけ出ている）
     */
+    if (rlOn) {
+      document.body.classList.remove("findmark");
+      // この欄は範囲を選べないので、見つけた語の頭にカーソルを置き、語をしばらく光らせる
+      rlMoveWhenSettled(function () {
+        if (hit) rlLandOn(hit.start, hit.end, hit.start);
+        else rline.focus();
+      });
+      return;
+    }
     if (composeOn) {
       compose.focus();
       if (hit) {
@@ -10299,12 +10363,164 @@ ${RIGHT_IME_LINE_SOURCE}
     if (!rlSession) return;
     const state = rlSession.state();
     rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text));
+    rlRepaintMark();
     rlReportBounds();
     rlSyncWriteCaret();
+    /*
+      **カーソルの行を校正・メモパネルへ知らせる**（設計書6.40.4）。ほかの2面は、選択の知らせ
+      （selectionchange）と click・keyup で知らせる。この欄の選択は EditContext のもので、画面の
+      選択は動かないので、描き直したここから頼む（200ミリ秒まとめ、同じ行なら送らない）
+    */
+    if (!rlSession.isComposing()) notifyCaret();
     // 変換中は転がさない（確定の描き直しで送る）
     if (document.activeElement === rline && !rlSession.isComposing()) rlRevealCaret();
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
+  }
+
+  /* ── 印（探す・飛んだ行。設計書6.25.2） ──
+     打つ面の重ね敷き（#aloudmarks）も組んで書く面の Custom Highlight も、この欄には届かない。
+     用語の色と同じく、描いた字の箱にクラスを付ける。**組みも本文も動かさない** */
+  /** いま付けている印：クラス・範囲・そのときの本文。無ければ null */
+  let rlMark = null;
+  let rlMarkSpans = [];
+
+  /** start〜end に掛かる字の箱（縦中横は2字で1つの箱） */
+  function rlSpansIn(start, end) {
+    return Array.prototype.filter.call(rline.querySelectorAll("[data-i]"), function (span) {
+      const at = Number(span.dataset.i);
+      return at < end && at + Number(span.dataset.n || "1") > start;
+    });
+  }
+
+  function rlPaintMark() {
+    rlMarkSpans = rlSpansIn(rlMark.start, rlMark.end);
+    for (const span of rlMarkSpans) span.classList.add(rlMark.name);
+  }
+
+  function rlShowMark(name, start, end) {
+    if (!rlOn || !rlSession) return;
+    if (rlMark !== null) rlClearMark(rlMark.name);
+    rlMark = { name: name, start: start, end: end, text: rlSession.state().text };
+    rlPaintMark();
+  }
+
+  /** その名前の印が付いていれば外す（探すと飛んだ行の光りが、互いの印を消さない） */
+  function rlClearMark(name) {
+    if (rlMark === null || rlMark.name !== name) return;
+    for (const span of rlMarkSpans) span.classList.remove(name);
+    rlMark = null;
+    rlMarkSpans = [];
+  }
+
+  /** 描き直しで字の箱が作り直されたあと。**本文が変わっていたら付け直さない**（別の字に付く） */
+  function rlRepaintMark() {
+    if (rlMark === null) return;
+    rlMarkSpans = [];
+    if (rlSession.state().text === rlMark.text) rlPaintMark();
+    else rlMark = null;
+  }
+
+  /** start〜end をまるごと見える所へ送る（入りきらなければ頭を。revealScroll の但し書き）。測れなければ false */
+  function rlScrollToRange(start, end) {
+    const rects = rlSpansIn(start, end)
+      .map(function (span) { return span.getBoundingClientRect(); })
+      .filter(function (r) { return r.right > r.left && r.bottom > r.top; });
+    if (rects.length === 0) return false;
+    const whole = { left: Infinity, top: Infinity, right: -Infinity, bottom: -Infinity };
+    for (const r of rects) {
+      whole.left = Math.min(whole.left, r.left);
+      whole.top = Math.min(whole.top, r.top);
+      whole.right = Math.max(whole.right, r.right);
+      whole.bottom = Math.max(whole.bottom, r.bottom);
+    }
+    whole.width = whole.right - whole.left;
+    whole.height = whole.bottom - whole.top;
+    return revealScrollTo(rline, whole, rects[0]);
+  }
+
+  /** 焦点を入れてカーソルを at に置き、start〜end を見せて、しばらく光らせる（飛ぶ・探すを閉じたとき） */
+  function rlLandOn(start, end, at) {
+    revealFlashClear();
+    rline.focus();
+    rlSession.moveCaret(at);
+    // 読み上げ・探すの印を出しているあいだは借りない（打つ面と同じ）
+    if (!aloudOn && !findIsOpen) revealFlashRlineOn(start, end);
+    const text = rlSession.state().text;
+    const placed = rlSession.state().selection;
+    const show = function () {
+      // 空の行など、箱を測れなければカーソルを見せる。長い段落の終わりに置いたときもカーソルを優先する
+      if (!rlScrollToRange(start, end) || at !== start) rlRevealCaret();
+    };
+    show();
+    // **開いた直後は、あとでもう一度送る**（面の大きさが決まり直す。revealLine の但し書き）。
+    // 作者がカーソルを動かした・打ったあとは触らない
+    for (const wait of [150, 500]) {
+      setTimeout(function () {
+        if (!rlOn || !rlSession || rlSession.isComposing()) return;
+        const now = rlSession.state();
+        if (now.text === text && now.selection === placed) show();
+      }, wait);
+    }
+  }
+
+  /** 変換の終わりを待っている移動（飛ぶ・探すを閉じたとき）。無ければ null */
+  let rlMoveWaiting = null;
+  /** 変換の終わりの合図を待つ長さ（ミリ秒） */
+  const RL_MOVE_WAIT_MS = 1000;
+
+  /** 欄の字を、打つ面の値へ揃えて送る（まだ送っていない字があるときだけ送る） */
+  function rlSendShown() {
+    // **先に打つ面の値へ揃える。** 欄の外の操作（品書きなど）が打つ面の値を変えて送った
+    // あとなら、そちらが新しい。揃えは変換中・未送信の字があるときは触らないので、
+    // このあと食い違いが残るのは、欄に送っていない字があるときだけ
+    rlAdoptWrite();
+    const shown = rlSession.state().text;
+    if (shown === write.value) return;
+    write.value = shown;
+    send();
+  }
+
+  /**
+   * カーソルを離れた所へ移す前に、**変換中の字をその場で確定して送る**（作者の決め 2026-11-30
+   * 「変換中に切り替えたら、その場で確定して切り替える」に合わせる）。変換の途中で EditContext の
+   * カーソルを動かすと、日本語入力の持っている範囲とずれて、字が別の所へ入る。
+   * 焦点を外すと確定するので、合図（compositionend）と確定ぶんの字を待ってから動かす。
+   * 合図が来なければ動かさない（字には触らない）
+   */
+  function rlMoveWhenSettled(move) {
+    if (!rlOn || !rlSession) return;
+    if (!rlSession.isComposing()) {
+      rlMoveWaiting = null;
+      rlSendShown();
+      move();
+      return;
+    }
+    rlMoveWaiting = move;
+    rline.blur();
+    setTimeout(function () {
+      if (rlMoveWaiting !== move) return;
+      rlMoveWaiting = null;
+      note.textContent = "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
+    }, RL_MOVE_WAIT_MS);
+  }
+
+  /** 変換の終わりの合図のあと。確定ぶんの字を受けて送る1周のあとで、待たせた移動をする */
+  function rlRunWaitingMove() {
+    const move = rlMoveWaiting;
+    if (move === null) return;
+    setTimeout(function () {
+      if (rlMoveWaiting !== move || !rlOn || !rlSession || rlSession.isComposing()) return;
+      rlMoveWaiting = null;
+      rlSendShown();
+      move();
+    }, 0);
+  }
+
+  /** 欄で本文が打たれた。古い本文の印と、探すで見つけた所を捨てる（打つ面・組んで書く面の input と同じ） */
+  function rlNoteEdit() {
+    revealFlashClear();
+    findOnEdit();
   }
 
   /*
@@ -10438,7 +10654,10 @@ ${RIGHT_IME_LINE_SOURCE}
         // 欄から出たあとに遅れて届いた送り（確定の1周あと）は捨てる。出るときに送り済み
         // （rlLeave）で、そのあとの打つ面・組んで書く面の値を古い欄の字で上書きしない
         if (rlContext !== context) return;
-        if (write.value !== next) write.value = next;
+        if (write.value !== next) {
+          write.value = next;
+          rlNoteEdit();
+        }
         rlSyncWriteCaret();
         send();
       },
@@ -10457,6 +10676,7 @@ ${RIGHT_IME_LINE_SOURCE}
     });
     context.addEventListener("textupdate", function (event) {
       if (rlContext !== context) return;
+      rlNoteEdit();
       rlSession.textUpdate({
         start: event.updateRangeStart,
         end: event.updateRangeEnd,
@@ -10480,6 +10700,7 @@ ${RIGHT_IME_LINE_SOURCE}
       if (rlContext !== context) return;
       rlSession.compositionEnd();
       rlCompositionWatchers.compositionend.forEach(function (listener) { listener(event); });
+      rlRunWaitingMove();
     });
     // 候補の窓を変換中の字の横に出すため、字の場所を返す
     context.addEventListener("characterboundsupdate", function (event) {
@@ -10546,17 +10767,10 @@ ${RIGHT_IME_LINE_SOURCE}
       テストで踏んだ）。欄の字は打つ面と同じ本文に打った字なので、打った内容を優先して送る
       （flushPending と同じ考え）
     */
-    if (rlSession) {
-      // **先に打つ面の値へ揃える。** 欄の外の操作（品書きなど）が打つ面の値を変えて送った
-      // あとなら、そちらが新しい。揃えは変換中・未送信の字があるときは触らないので、
-      // このあと食い違いが残るのは、欄に送っていない字があるときだけ
-      rlAdoptWrite();
-      const shown = rlSession.state().text;
-      if (shown !== write.value) {
-        write.value = shown;
-        send();
-      }
-    }
+    if (rlSession) rlSendShown();
+    rlMoveWaiting = null;
+    rlMark = null;
+    rlMarkSpans = [];
     const at = rlSession ? Math.min(rlSession.state().selection, write.value.length) : write.selectionStart;
     rline.editContext = null;
     rlContext = null;
