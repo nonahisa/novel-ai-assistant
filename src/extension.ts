@@ -8457,13 +8457,15 @@ export async function activate(
         // 開きっぱなしの相関図は、旧名のノードを出したままになる（6.38）
         await refreshRelationGraph(work.id);
 
-        vscode.window.showInformationMessage(
-          describeRenameRecordsResult(pending, result) +
-            (result.failures.length > 0
-              ? " 直してから、もう一度「人物名変更の資料反映」を" +
-                "実行してください（対応表は預かったままにしてあります）。"
-              : "")
-        );
+        const told = describeRenameRecordsResult(pending, result);
+        if (result.failures.length > 0) {
+          void vscode.window.showWarningMessage(
+            `${told}読める形にしてから、もう一度「人物名変更の資料反映」を実行してください` +
+              "（変える名前の組は預かったままなので、残りだけが直ります）。"
+          );
+        } else {
+          void vscode.window.showInformationMessage(told);
+        }
       }
     )
   );

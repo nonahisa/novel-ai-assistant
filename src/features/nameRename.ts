@@ -15,6 +15,7 @@ import {
 } from "../core/abilityStore";
 import { createForeshadowStore } from "../core/foreshadowStore";
 import type { SettingsStore, StorableRecord } from "../core/settingsStore";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { SynopsisStore } from "../core/synopsisStore";
 import { plotPath, rewriteMarkdownFile, rewritePlotFile } from "../core/plotFile";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
@@ -565,7 +566,14 @@ async function applyToCharacters(
   result: RenameRecordsResult
 ): Promise<void> {
   const store = new CharacterStore(work);
-  const loaded = await store.loadAll();
+  let loaded: Awaited<ReturnType<CharacterStore["loadAll"]>>;
+  try {
+    loaded = await store.loadAll();
+  } catch (error) {
+    noteUnreadableStore("人物", error, result);
+    return;
+  }
+  noteUnreadableRecords("人物", loaded.errors, result);
 
   for (const character of loaded.characters) {
     const self = character.id === pending.characterId;
@@ -609,6 +617,31 @@ async function applyToSettings(
   await applyToStore("世界観", createWorldStore(work), pending, result);
 }
 
+/**
+ * 読めなかった資料を「直せなかったもの」に数える（2026-12-24）。
+ *
+ * **数えないと「旧い名前は残っていません」と言い、対応表まで消す**——読めるようになっても
+ * 残りを直す道が無い。理由の生の文はログへ（画面には場所だけを出す）。
+ */
+function noteUnreadableRecords(
+  label: string,
+  errors: readonly RecordLoadError[],
+  result: RenameRecordsResult
+): void {
+  for (const entry of errors) {
+    logFailure("名前の付け替え（資料を読めなかった）", { ファイル: entry.file, 内容: entry.message });
+    result.failures.push(
+      `${label}「${path.basename(entry.file)}」（${entry.duplicate ? "番号がほかと重なっています" : "読めません"}）`
+    );
+  }
+}
+
+/** フォルダーごと読めなかったとき。残りの種別は続ける */
+function noteUnreadableStore(label: string, error: unknown, result: RenameRecordsResult): void {
+  messageOf(error);
+  result.failures.push(`${label}の資料ぜんぶ（フォルダーを読めません）`);
+}
+
 /** 1つの設定資料ストアへ当てる。書き換えのあったレコードだけを保存する */
 async function applyToStore<T extends StorableRecord>(
   label: string,
@@ -616,7 +649,14 @@ async function applyToStore<T extends StorableRecord>(
   pending: PendingRename,
   result: RenameRecordsResult
 ): Promise<void> {
-  const loaded = await store.loadAll();
+  let loaded: Awaited<ReturnType<typeof store.loadAll>>;
+  try {
+    loaded = await store.loadAll();
+  } catch (error) {
+    noteUnreadableStore(label, error, result);
+    return;
+  }
+  noteUnreadableRecords(label, loaded.errors, result);
   const changed = loaded.records
     .map((record) => ({
       record,
@@ -722,6 +762,7 @@ async function applyToForeshadows(
   try {
     const store = createForeshadowStore(work);
     const loaded = await store.loadAll();
+    noteUnreadableRecords("伏線", loaded.errors, result);
     const changed = loaded.records
       .map((record) => ({
         record,
@@ -770,14 +811,14 @@ export function describeRenameRecordsResult(
     parts.push(`伏線 ${result.foreshadowsUpdated}件`);
   }
 
-  const head =
-    parts.length > 0
+  if (result.failures.length === 0) {
+    return parts.length > 0
       ? `資料を直しました：${parts.join(" / ")}。`
       : "直すところがありませんでした（資料に旧い名前は残っていません）。";
-
-  if (result.failures.length === 0) return head;
+  }
+  // **済んでいないことを先に言う。** 作者は最初の1文で成否を読む
   return (
-    `${head} ただし ${result.failures.length}件は直せませんでした：` +
-    result.failures.join(" / ")
+    `名前の変更が済んでいない資料が${result.failures.length}件あります：${result.failures.join(" / ")}。` +
+    (parts.length > 0 ? `直した分：${parts.join(" / ")}。` : "")
   );
 }

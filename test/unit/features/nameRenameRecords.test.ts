@@ -4,6 +4,7 @@ import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
 import {
   applyRenameToRecords,
+  describeRenameRecordsResult,
   type PendingRename,
 } from "../../../src/features/nameRename";
 import { buildRenameMapping } from "../../../src/core/nameRename";
@@ -159,6 +160,52 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
     const [worldAfter] = (await createWorldStore(work).loadAll()).records;
     expect(worldAfter.description).toBe(`${NEW}の家では、名乗りを先にする`);
     expect(worldAfter.authorNotes).toBe(NOTE);
+  });
+
+  /**
+   * 読めない資料があるのに「旧い名前は残っていません」と言わない（2026-12-24 の点検）。
+   * 直す前は、待っている付け替えの対応表まで消え、残りを直す道が無くなった
+   */
+  describe("読めない資料があるとき", () => {
+    const describeOf = (result: Awaited<ReturnType<typeof applyRenameToRecords>>): string =>
+      describeRenameRecordsResult(pending("char_001"), result);
+
+    test("壊れた能力の資料：直せなかったものに名前を挙げ、「残っていません」と言わない", async () => {
+      await createAbilityStore(work).saveAll([emptyAbility("abil_001", "六文銭の守り")]);
+      const file = [...disk.keys()].find((name) => path.basename(name).startsWith("abil_001"));
+      disk.set(file as string, new TextEncoder().encode("{ 壊れている"));
+
+      const result = await applyRenameToRecords(work, pending("char_001"));
+
+      expect(result.failures).toHaveLength(1);
+      expect(result.failures[0]).toContain(path.basename(file as string));
+      expect(describeOf(result)).not.toContain("残っていません");
+      expect(describeOf(result)).toMatch(/^名前の変更が済んでいない資料が1件あります/);
+    });
+
+    test.each([
+      ["人物", "characters"],
+      ["場所", "locations"],
+      ["伏線", "foreshadows"],
+    ])("%sのフォルダーごと読めない：そこで止めず、残りを直してから言う", async (label, folder) => {
+      await new CharacterStore(work).save(emptyCharacter("char_001", OLD));
+      const world = emptyWorldItem("world_001", "戦の作法");
+      world.description = `${OLD}の家では、名乗りを先にする`;
+      await createWorldStore(work).saveAll([world]);
+      const real = workspace.fs.readDirectory;
+      workspace.fs.readDirectory = (async (uri: { fsPath: string }) => {
+        if (path.basename(uri.fsPath) === folder) throw new FileSystemError("つかまれています", "Unavailable");
+        return real(uri as never);
+      }) as typeof workspace.fs.readDirectory;
+
+      const result = await applyRenameToRecords(work, pending("char_001"));
+
+      expect(result.failures.join("\n")).toContain(label);
+      const [after] = (await createWorldStore(work).loadAll()).records;
+      expect(after.description).toBe(`${NEW}の家では、名乗りを先にする`);
+      expect(describeOf(result)).toMatch(/^名前の変更が済んでいない資料が1件あります/);
+      expect(describeOf(result)).toContain("直した分");
+    });
   });
 
   test("各話あらすじの旧名が新しくなり、ファイル名と作者メモは変えない", async () => {
