@@ -12,6 +12,7 @@ import {
   episodePlotOrder,
   neighborEpisodeChapter,
 } from "../core/episodePlotOrder";
+import { isNotFound } from "../core/fileRead";
 import { pathExists } from "../core/fileSystem";
 import { createForeshadowStore } from "../core/foreshadowStore";
 import {
@@ -45,13 +46,18 @@ export async function episodePlotsDirOf(work: WorkEntry): Promise<string> {
   return paths.join(workPaths(work, config).settings, EPISODE_PLOTS_DIR);
 }
 
-/** 置き場にある単話プロットの話数（予定の話を含む）。置き場が無ければ空 */
+/**
+ * 置き場にある単話プロットの話数（予定の話を含む）。置き場が無ければ空。
+ * **読めなければ投げる**——空と返すと、話を挿入・削除したとき単話プロットだけ古い話数で残り、
+ * 「付け替えました」とだけ言う（2026-12-24）
+ */
 export async function listEpisodePlotChapters(directory: string): Promise<number[]> {
   let entries: Array<[string, vscode.FileType]>;
   try {
     entries = await vscode.workspace.fs.readDirectory(paths.toUri(directory));
-  } catch {
-    return [];
+  } catch (error) {
+    if (isNotFound(error)) return [];
+    throw error;
   }
   const found = new Set<number>();
   for (const [name] of entries) {
@@ -156,7 +162,17 @@ export async function openNeighborEpisodePlot(
     );
     return;
   }
-  const plotChapters = await listEpisodePlotChapters(paths.dirname(plotPath));
+  let plotChapters: number[];
+  try {
+    plotChapters = await listEpisodePlotChapters(paths.dirname(plotPath));
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("単話プロットの一覧の読み込み", { 作品: work.title, 内容: messageOf(error) });
+    void vscode.window.showWarningMessage(
+      "単話プロットのフォルダーを読めず、前後の話を決められませんでした。少し待ってから、もう一度お試しください。"
+    );
+    return;
+  }
   const order = episodePlotOrder(episodes, plotChapters);
   const target = neighborEpisodeChapter(order, current, direction);
   if (target === null) {

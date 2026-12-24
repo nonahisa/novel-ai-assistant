@@ -11,6 +11,7 @@ import {
   type RenumberPlan,
 } from "../core/episodeRenumber";
 import { followEpisodeLedgers } from "./episodeLedgers";
+import { renumberBlockedByLedgers } from "./renumberPrecheck";
 import {
   describeEpisodePlotShiftPreview,
   followEpisodePlots,
@@ -182,6 +183,9 @@ export async function prepareInsertion(
     いれば始めない**——名前を変えたあとに保存されると、元の話数の名前で
     作り直され、同じ話のプロットが2つになる（本文と同じ理由）。
   */
+  // 話数で話を指す資料を読めないまま始めると、そこだけ古い話数で残る（設計書6.67.3）
+  const blocked = await renumberBlockedByLedgers(work, "話を挿入していません");
+  if (blocked) return { ok: false, message: blocked };
   const plotPreview = await previewPlotShift(work, episodes, plan, pivot, plan.delta);
   const unsavedPlots = plotPreview
     ? findUnsavedEpisodes(plotPreview.touchedPaths)

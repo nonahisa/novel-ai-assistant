@@ -31,6 +31,7 @@ import {
   type EpisodeShift,
 } from "../core/episodeRenumber";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { normalizeEpisodePath } from "../models/chapter";
 import { logFailure, useLogFile } from "../core/logger";
 import * as paths from "../core/paths";
@@ -149,6 +150,21 @@ export interface RemovedEpisode {
    * undefined。開始の話を消された章を、どこへ移すかに使う（6.67.3）。
    */
   next?: { filePath: string; number: number | null };
+}
+
+/**
+ * 読めなかった資料を「追従できなかったもの」に数える。始める前の確かめ（`renumberPrecheck.ts`）のあとに
+ * 読めなくなった分で、ここへ来るのはまれだが、黙って飛ばすと「付け替えました」とだけ言う
+ */
+function noteLoadErrors(
+  label: string,
+  errors: readonly Pick<RecordLoadError, "file" | "message">[],
+  summary: LedgerFollowSummary
+): void {
+  for (const entry of errors) {
+    logFailure(`${label}の話数の追従`, { 資料: entry.file, 内容: entry.message });
+    summary.failures.push(`${label}「${paths.basename(entry.file)}」：読めないので、話数は古いままです`);
+  }
 }
 
 /**
@@ -296,7 +312,8 @@ async function followCharacters(
 ): Promise<void> {
   try {
     const store = new CharacterStore(work);
-    const { characters } = await store.loadAll();
+    const { characters, errors } = await store.loadAll();
+    noteLoadErrors("人物", errors, summary);
     let changed = 0;
     for (const character of characters) {
       const result = renumberCharacter(character, shift);
@@ -363,7 +380,8 @@ async function followSettingsStore<T extends ChapteredStorable>(
   key: "abilities" | "locations" | "organizations" | "world"
 ): Promise<void> {
   try {
-    const { records } = await store.loadAll();
+    const { records, errors } = await store.loadAll();
+    noteLoadErrors(label, errors, summary);
     summary[key] = await saveEachRecord(
       records.map((record) => ({
         display: `${label}「${record.name}」`,
@@ -385,7 +403,8 @@ async function followForeshadows(
 ): Promise<void> {
   try {
     const store = createForeshadowStore(work);
-    const { records } = await store.loadAll();
+    const { records, errors } = await store.loadAll();
+    noteLoadErrors("伏線", errors, summary);
     summary.foreshadows = await saveEachRecord(
       records.map((record) => ({
         display: `伏線「${record.label}」`,
@@ -483,7 +502,8 @@ async function followPendingCharacterUpdates(
 ): Promise<void> {
   try {
     const store = new PendingUpdateStore(work);
-    const { updates } = await store.loadAll();
+    const { updates, errors } = await store.loadAll();
+    noteLoadErrors("承認待ちの人物の更新", errors, summary);
     const changed = updates
       .map((update) => ({ update, result: renumberCharacter(update.character, shift) }))
       .filter((pair) => pair.result.changed > 0);

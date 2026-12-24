@@ -193,6 +193,78 @@ describe("話の挿入・削除", () => {
     expect(disk.has(diskPath("本文", "005.txt"))).toBe(false);
   });
 
+  /**
+   * 話数や場所で話を指す資料を読めないまま付け替えると、**そこだけ古い話数で残り、あとから見分けられない**
+   * （2026-12-24 の点検）。直す前は、読めない人物・設定資料を黙って飛ばし「付け替えました」と言った
+   */
+  describe("読めない資料があれば、始める前に止める", () => {
+    const episodes = [1, 2, 3, 4, 5].map((n) => episode(`${String(n).padStart(3, "0")}.txt`));
+    const put = (text: string, ...parts: string[]) => disk.set(diskPath(...parts), new TextEncoder().encode(text));
+    let shown: string[];
+    let asked: number;
+    beforeEach(() => {
+      shown = [];
+      asked = 0;
+      window.showErrorMessage = async (message: string) => {
+        shown.push(message);
+        return undefined;
+      };
+      window.showWarningMessage = async (message: string) => {
+        asked += 1;
+        return message.includes("削除し") ? "削除する" : "付け替える";
+      };
+    });
+
+    /** 在るのに読めない（ほかのアプリがつかんでいる） */
+    function hold(isHeld: (name: string) => boolean): void {
+      const readFile = workspace.fs.readFile;
+      workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+        if (isHeld(path.basename(uri.fsPath))) throw new FileSystemError("つかまれています", "Unavailable");
+        return readFile(uri as never);
+      }) as typeof workspace.fs.readFile;
+      const readDirectory = workspace.fs.readDirectory;
+      workspace.fs.readDirectory = (async (uri: { fsPath: string }) => {
+        if (isHeld(path.basename(uri.fsPath))) throw new FileSystemError("つかまれています", "Unavailable");
+        return readDirectory(uri as never);
+      }) as typeof workspace.fs.readDirectory;
+    }
+
+    test.each([
+      ["人物の1件", "char_001_真田.json", "人物「char_001_真田.json」"],
+      ["人物のフォルダー", "characters", "人物"],
+      ["能力の1件", "abil_001_守り.json", "能力「abil_001_守り.json」"],
+      ["場所のフォルダー", "locations", "場所"],
+      ["伏線の1件", "foreshadow_1_銭.json", "伏線「foreshadow_1_銭.json」"],
+      ["各話あらすじ", "chapter_synopses.json", "各話あらすじ"],
+      ["年表", "timeline.json", "年表"],
+      ["章立て", "章立て.json", "章立て"],
+      ["投稿状態", "投稿状態.json", "投稿の記録"],
+      ["単話プロットの置き場", "episode-plots", "単話プロット"],
+    ])("%s：挿入も削除も始めない", async (_name, held, label) => {
+      put("{}", "設定", "characters", "char_001_真田.json");
+      put("{}", "設定", "abilities", "abil_001_守り.json");
+      put("{}", "設定", "locations", "loc_001_城.json");
+      put("{}", "設定", "foreshadows", "foreshadow_1_銭.json");
+      // 確かめたい1つだけを読めなくする。ほかの壊れた見本は消しておく
+      for (const name of [...disk.keys()]) {
+        const own = path.basename(name) === held || path.basename(path.dirname(name)) === held;
+        if (name.endsWith(".json") && !own) disk.delete(name);
+      }
+      hold((name) => name === held);
+      const before = [...disk.keys()].sort();
+
+      expect(await insertEpisodeBefore(work, episode("003.txt"), episodes)).toEqual({ changed: false });
+      expect(await removeEpisodeAndRenumber(work, episode("003.txt"), episodes)).toEqual({ changed: false });
+
+      expect([...disk.keys()].sort()).toEqual(before);
+      expect(asked).toBe(0);
+      expect(shown).toHaveLength(2);
+      expect(shown[0]).toMatch(/^話を挿入していません。/);
+      expect(shown[1]).toMatch(/^話を削除していません。/);
+      for (const message of shown) expect(message).toContain(label);
+    });
+  });
+
   test("挿入：競合マーカーが範囲に含まれると、確認すら出さずに断る", async () => {
     let asked = false;
     window.showWarningMessage = async () => {

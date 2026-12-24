@@ -8,6 +8,7 @@ import {
   type RenumberPlan,
 } from "../core/episodeRenumber";
 import { followEpisodeLedgers, type RemovedEpisode } from "./episodeLedgers";
+import { renumberBlockedByLedgers } from "./renumberPrecheck";
 import {
   describeEpisodePlotShiftPreview,
   followEpisodePlots,
@@ -95,6 +96,12 @@ export async function removeEpisodeAndRenumber(
     いれば始めない**（本文と同じ理由。名前を変えたあとに保存されると、
     元の話数の名前で作り直される）。
   */
+  // 話数で話を指す資料を読めないまま始めると、そこだけ古い話数で残る（設計書6.67.3）
+  const blocked = await renumberBlockedByLedgers(work, "話を削除していません");
+  if (blocked) {
+    void vscode.window.showErrorMessage(blocked);
+    return { changed: false };
+  }
   const plotPreview = await previewPlotShift(work, episodes, plan);
   const unsavedPlots = plotPreview
     ? findUnsavedEpisodes(plotPreview.touchedPaths)
