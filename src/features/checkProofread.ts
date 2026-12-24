@@ -80,7 +80,7 @@ import {
   useLogFile,
   workLog,
 } from "../core/logger";
-import { UNREADABLE_FOLDER_NEXT } from "../core/unreadableFolders";
+import { noBodyNotice } from "../core/unreadableFolders";
 // 落とした理由の内訳は、通知ではなく操作ログへ残す（設計書6.8）
 import { summarizeReasons } from "../core/checkRunCounts";
 import { KeepWordStore } from "../core/keepWordStore";
@@ -231,10 +231,7 @@ export async function checkProofread(
   } = prepared;
   if (chunks.length === 0) {
     vscode.window.showWarningMessage(
-      // 「無い」と「読めない」を分ける（読めないだけなら、原稿はそのまま残っている）
-      unreadableEpisodes > 0
-        ? `推敲していません。本文を読めなかった話が${unreadableEpisodes}話あります（消えたわけではありません）。${UNREADABLE_FOLDER_NEXT}`
-        : "推敲できる本文がありませんでした。"
+      noBodyNotice("推敲していません", unreadableEpisodes, "推敲できる本文がありませんでした。")
     );
     return undefined;
   }

@@ -361,6 +361,15 @@ describe("端から端まで", () => {
     expect(state.calls).toBe(1);
   });
 
+  test("1話も読めなければ、「本文がありませんでした」と言わない", async () => {
+    state.sources = {};
+    expect(await checkDeviations(work, registry())).toBeUndefined();
+    expect(state.calls).toBe(0);
+    const told = vi.mocked(window.showWarningMessage).mock.calls.map(([message]) => String(message)).join("\n");
+    expect(told).not.toContain("本文がありませんでした");
+    expect(told).toContain("本文を読めなかった話が");
+  });
+
   test("見る本文が1つも無ければ、AIを呼ばずに断る", async () => {
     state.episodes = [];
 

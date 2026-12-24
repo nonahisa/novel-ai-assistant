@@ -7927,7 +7927,7 @@ export async function activate(
         notifyRunCompletion({
           headline: `伏線の検知${describeChosenScope(scope.kind)}`,
           parts,
-          failedCount: result.failedChunks,
+          failedCount: result.failedChunks + result.unreadableEpisodes,
           tail:
             result.candidates.length > 0
               ? "伏線の記録へはまだ入れていません。 「提案」パネルで登録するものを選んでください。"
@@ -7983,7 +7983,7 @@ export async function activate(
         notifyRunCompletion({
           headline: "伏線の回収の確認",
           parts,
-          failedCount: result.failedChunks,
+          failedCount: result.failedChunks + result.unreadableEpisodes,
           tail:
             result.proposals.length > 0
               ? "伏線の記録はまだ変えていません。 「提案」パネルで確かめてから決めてください。"
@@ -8541,7 +8541,7 @@ export async function activate(
         notifyRunCompletion({
           headline: `プロット逸脱の検知${describeChosenScope(scope.kind)}`,
           parts,
-          failedCount: result.failedChunks,
+          failedCount: result.failedChunks + result.unreadableEpisodes,
           tail:
             result.issues.length > 0
               ? "本文は書き換えていません。 プロットのほうが古いこともあります。"
@@ -9124,7 +9124,7 @@ export async function activate(
     notifyRunCompletion({
       headline: `矛盾検知${describeChosenScope(scope.kind)}`,
       parts,
-      failedCount: result.failedChunks,
+      failedCount: result.failedChunks + result.unreadableEpisodes,
       // **突き合わせなかった人物があることを黙らない**（設計書6.10.6）。
       // 結果は「矛盾なし」と出るので、これが無いと作者には
       // 「見て問題が無かった」と区別が付かない。落ちた話が0なら空文字
@@ -9288,7 +9288,7 @@ export async function activate(
         notifyRunCompletion({
           headline: "矛盾検知（事実の照合）",
           parts,
-          failedCount: result.failedChunks,
+          failedCount: result.failedChunks + result.unreadableEpisodes,
           tail:
             result.issues.length > 0
               ? "本文は書き換えていません。 どちらを直すかは作者が決めてください。"

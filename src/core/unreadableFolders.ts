@@ -70,6 +70,18 @@ export function unreadableFileStop(
 }
 
 /**
+ * 読む本文が1つも無かったときの知らせ。**「無い」と「読めない」を分ける**——読めないだけなら、
+ * 原稿はそのまま残っている。
+ *
+ * @param notDone 済んでいないこと（「推敲していません」）
+ * @param empty 本当に本文が無かったときの文
+ */
+export function noBodyNotice(notDone: string, unreadableEpisodes: number, empty: string): string {
+  if (unreadableEpisodes === 0) return empty;
+  return `${notDone}。本文を読めなかった話が${unreadableEpisodes}話あります（消えたわけではありません）。${UNREADABLE_FOLDER_NEXT}`;
+}
+
+/**
  * 投稿の記録を読めない作品があって、**どの作品のものか決められない**ときのわけ（文の後ろ半分）。
  *
  * 「登録した作品が見つからない」と言うと、作者は別の作品に登録し直す。読めない作品が無ければ undefined。

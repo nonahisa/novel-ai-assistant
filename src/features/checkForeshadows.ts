@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { noBodyNotice } from "../core/unreadableFolders";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import { targetsFor, toBrief } from "../core/foreshadowTargets";
@@ -241,7 +242,7 @@ export async function checkForeshadows(
     options.filePaths ? { filePaths: options.filePaths } : {}
   );
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("検知できる本文がありませんでした。");
+    vscode.window.showWarningMessage(noBodyNotice("伏線を検知していません", unreadableEpisodes, "検知できる本文がありませんでした。"));
     return undefined;
   }
 
@@ -742,7 +743,7 @@ export async function checkForeshadowResolution(
     { merge: false }
   );
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("確かめられる本文がありませんでした。");
+    vscode.window.showWarningMessage(noBodyNotice("伏線の回収を確かめていません", unreadableEpisodes, "確かめられる本文がありませんでした。"));
     return undefined;
   }
 
@@ -787,8 +788,11 @@ export async function checkForeshadowResolution(
     }));
   if (targeted.length === 0) {
     vscode.window.showInformationMessage(
-      "未回収の伏線より後の本文がありません。" +
-        "（伏線を張った話より後の話でしか、回収は確かめられません）"
+      noBodyNotice(
+        "伏線の回収を確かめていません",
+        unreadableEpisodes,
+        "未回収の伏線より後の本文がありません。（伏線を張った話より後の話でしか、回収は確かめられません）"
+      )
     );
     return undefined;
   }

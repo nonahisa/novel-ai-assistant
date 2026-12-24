@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { noBodyNotice } from "../core/unreadableFolders";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
@@ -573,7 +574,7 @@ export async function checkContradictions(
   });
   const { chunks, chapterLabelByFile, chunkNote, unreadableEpisodes } = tasks;
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("検知できる本文がありませんでした。");
+    vscode.window.showWarningMessage(noBodyNotice("矛盾を検知していません", unreadableEpisodes, "検知できる本文がありませんでした。"));
     return undefined;
   }
 

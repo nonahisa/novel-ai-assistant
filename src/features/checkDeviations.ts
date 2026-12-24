@@ -1,4 +1,5 @@
 import { confirmAiOf } from "../core/confirmMemory";
+import { noBodyNotice } from "../core/unreadableFolders";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
@@ -191,7 +192,7 @@ export async function checkDeviations(
     options.filePaths
   );
   if (episodes.length === 0) {
-    vscode.window.showWarningMessage("検知できる本文がありませんでした。");
+    vscode.window.showWarningMessage(noBodyNotice("プロット逸脱を検知していません", unreadableEpisodes, "検知できる本文がありませんでした。"));
     return undefined;
   }
 

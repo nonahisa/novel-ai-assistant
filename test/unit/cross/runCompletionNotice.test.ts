@@ -65,12 +65,25 @@ describe("一部が失敗したら「完了」と言わない", () => {
   });
 
   /** 本文を読めなかった話も「見ていない部分」である（2026-12-24 の点検） */
-  test.each(["推敲", "異字同訓"])("%sの知らせは、読めなかった話を失敗に数える", (name) => {
+  test("読めなかった話を並べる知らせは、どれもその数を失敗に数える", () => {
     const code = source();
-    const start = code.indexOf(`headline: \`${name}\${describeChosenScope(`);
-    expect(start).toBeGreaterThan(0);
-    const call = code.slice(start, code.indexOf("});", start));
-    expect(call).toMatch(/failedCount: result\.failed(Chunks|Batches) \+ result\.unreadableEpisodes/);
+    const listed = [...code.matchAll(/parts\.push\(`読めなかった話 /g)].map((match) => match.index);
+    // 推敲・異字同訓・伏線の検知と回収・逸脱・矛盾・事実の照合
+    expect(listed).toHaveLength(7);
+    const missing = listed
+      .map((at) => code.slice(at, code.indexOf("tail", at)))
+      .filter((call) => !/failedCount: result\.failed(Chunks|Batches) \+ result\.unreadableEpisodes/.test(call))
+      .map((call) => /headline: (.*),/.exec(call)?.[1]);
+    expect(missing).toEqual([]);
+  });
+
+  test("読む本文が1つも無かったとき、「無い」と「読めない」を分けて言う", () => {
+    for (const file of ["checkProofread", "checkForeshadows", "checkDeviations", "checkContradictions", "checkFactContradictions"]) {
+      const code = fs.readFileSync(path.join(__dirname, "..", "..", "..", "src", "features", `${file}.ts`), "utf8");
+      const plain = [...code.matchAll(/showWarningMessage\("[^"]*本文がありませんでした。"\)/g)].map((match) => match[0]);
+      expect(plain, file).toEqual([]);
+      expect(code, file).toContain("noBodyNotice(");
+    }
   });
 
   test("共通の入口は、失敗があれば警告にして「見ていない」と伝える", () => {

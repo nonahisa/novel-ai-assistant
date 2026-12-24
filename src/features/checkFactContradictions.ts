@@ -1,4 +1,5 @@
 import { confirmAiOf, type ConfirmAi } from "../core/confirmMemory";
+import { noBodyNotice } from "../core/unreadableFolders";
 import { reportStepStopped } from "../core/suiteAiSignals";
 import * as vscode from "vscode";
 import type { WorkEntry } from "../models/types";
@@ -366,7 +367,7 @@ export async function checkFactContradictions(
   });
   const { chunks, chapterLabelByFile, chapterByFile, chunkNote } = tasks;
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("検知できる本文がありませんでした。");
+    vscode.window.showWarningMessage(noBodyNotice("事実を照らしていません", tasks.unreadableEpisodes, "検知できる本文がありませんでした。"));
     return undefined;
   }
 
