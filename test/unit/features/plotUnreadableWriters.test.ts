@@ -40,6 +40,7 @@ vi.mock("../../../src/ai/registry", () => ({
   }),
 }));
 
+const { setOneStepReplaceForTests } = await import("../../../src/core/atomicWrite");
 const { generatePlot } = await import("../../../src/features/generatePlot");
 const { WorkChatPanel } = await import("../../../src/features/workChatPanel");
 const { openPlotMode } = await import("../../../src/features/plotModePanel");
@@ -68,6 +69,8 @@ beforeEach(async () => {
   work = { id: `w-${basename(folder)}`, title: "鉛の海", folderPath: folder, registeredAt: "2026-12-24T00:00:00.000Z" };
   hooks = {};
   workspace.fs = realDiskFs(hooks);
+  // 製品と同じ1手の置き換えで流す（下ごしらえは2手に固定している）
+  setOneStepReplaceForTests(undefined);
   workspace.textDocuments.length = 0;
   notices = [];
   const keep = (async (message: string) => {
@@ -80,6 +83,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
+  setOneStepReplaceForTests(false);
   workspace.fs = original.fs;
   window.showWarningMessage = original.warning;
   window.showErrorMessage = original.error;
@@ -192,7 +196,8 @@ describe("プロットモードで見出しを足す", () => {
       // 書き終わりを待つ（見出しが入るか、断りが出るまで）
       for (let i = 0; i < 100; i += 1) {
         await new Promise((resolve) => setTimeout(resolve, 20));
-        if (notices.length > 0 || (await readFile(plotFile, "utf8").catch(() => "")) !== PLOT) return;
+        // 1手の置き換えなので、書いている間も「無い」瞬間は無い（在れば、ここで落ちる）
+        if (notices.length > 0 || (await readFile(plotFile, "utf8")) !== PLOT) return;
       }
     };
   }
