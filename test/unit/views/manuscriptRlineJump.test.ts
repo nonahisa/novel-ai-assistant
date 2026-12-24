@@ -46,6 +46,8 @@ interface Screen {
   caret(): number;
   text(): string;
   focused(): string;
+  /** 描いた字を全部なめた回数 */
+  looked(): number;
   /** 欄の印（クラス）の付いた字 */
   marked(name: string): string;
   /** その行の列が、窓（幅300）の中に入っているか */
@@ -147,7 +149,8 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
         if (newline) { column++; row = 0; } else row++;
       }
     }
-    rlineElement.querySelectorAll = (selector) => { draw(); return selector === "[data-i]" ? drawn : []; };
+    let looked = 0;
+    rlineElement.querySelectorAll = (selector) => { looked++; draw(); return selector === "[data-i]" ? drawn : []; };
     rlineElement.querySelector = (selector) => {
       draw();
       if (selector === ".rl-caret") return caretBox;
@@ -227,6 +230,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       find(word) { findOpen(); byId("findInput").value = word; byId("findInput").fire("input", { isComposing: false }); },
       findPress(id) { byId(id).fire("click"); },
       findCount: () => byId("findCount").textContent,
+      looked: () => looked,
       caret: () => rlSession.state().selection,
       text: () => rlSession.state().text,
       focused: () => active,
@@ -436,6 +440,20 @@ describe("右の面でも、ほかの面と同じになる物", () => {
     s.typed("前の字");
     s.advance(100);
     expect(s.marked("rl-memo")).toBe("");
+  });
+
+  it("付箋の印は字と一緒に描く（描いたあとに話の字をなめ直さない）。変換中も消えない", () => {
+    const s = screen({ text: "一の行\n// 駅の付箋\n三の行\n" });
+    s.advance(100);
+    s.typed("字");
+    // 時計を進めずに見る：次のフレームを待たずに付いている
+    expect(s.marked("rl-memo")).toBe("// 駅の付箋");
+    s.compositionStart();
+    s.composing("雨");
+    expect(s.marked("rl-memo")).toBe("// 駅の付箋");
+    const looked = s.looked();
+    s.advance(100);
+    expect(s.looked() - looked, "用語も付箋の動きも無いのに、描いた字をなめた").toBe(0);
   });
 
   it("変換中に画面を離れても、変換中の字を送る（送らずに閉じると消える）", () => {

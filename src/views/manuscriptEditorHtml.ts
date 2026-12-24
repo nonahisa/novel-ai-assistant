@@ -6337,7 +6337,7 @@ ${RESUME_WRITING_LABEL ? `
         const changedMarkers = JSON.stringify(message.memoMarkers) !== JSON.stringify(MEMO_MARKERS);
         MEMO_MARKERS = message.memoMarkers;
         if (changedMarkers && composeOn) composeRepaintMemos();
-        if (changedMarkers) rlScheduleHighlight();
+        if (changedMarkers && rlOn) rlRender();
       }
       /*
         **記法は、組み立てるより先に受け取る**（設計書6.12）。
@@ -10391,7 +10391,7 @@ ${RIGHT_IME_LINE_SOURCE}
   function rlRender() {
     if (!rlSession) return;
     const state = rlSession.state();
-    rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text));
+    rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text));
     rlRepaintMark();
     rlReportBounds();
     rlSyncWriteCaret();
@@ -10628,39 +10628,25 @@ ${RIGHT_IME_LINE_SOURCE}
     rlHighlightTimer = requestAnimationFrame(function () {
       rlHighlightTimer = null;
       rlApplyHighlights();
-      rlApplyMemos();
     });
   }
 
-  /** 付箋の行のクラスを付けた字（印の決まりが変わったとき、描き直しなしで外すため） */
-  let rlMemoSpans = [];
   /**
-   * 付箋（シーンメモ）の行を、打つ面と同じ黄色で塗る（設計書6.40.3）。行の見分けはほかの面と同じ
-   * memoScanLines。組んで書く面の小さい字・タグの色の帯は持ち込まない（字の大きさを変えない）
+   * 付箋（シーンメモ）の行の範囲（前から順）。打つ面と同じ黄色で塗る（設計書6.40.3）。行の見分けは
+   * ほかの面と同じ memoScanLines。組んで書く面の小さい字・タグの色の帯は持ち込まない（字の大きさを変えない）。
+   * **クラスは字と一緒に描く**（rlRenderHtml）。描いたあとで付けていたときは、1字打つたびに話の字を
+   * もう一度なめ、塗り直しも2度になって、付箋のある3万字の話で打つのが遅くなった（2026-12-24）
    */
-  function rlApplyMemos() {
-    for (const span of rlMemoSpans) span.classList.remove("rl-memo");
-    rlMemoSpans = [];
-    if (!rlOn || !rlSession) return;
-    const lines = rlSession.state().text.split("\\n");
+  function rlMemoRanges(text) {
+    const lines = text.split("\\n");
     const memo = memoScanLines(lines, MEMO_MARKERS).memo;
-    if (memo.indexOf(true) < 0) return;
-    /** 付箋の行の範囲（前から順） */
     const ranges = [];
     let at = 0;
     for (let k = 0; k < lines.length; k++) {
       if (memo[k] && lines[k].length > 0) ranges.push({ start: at, end: at + lines[k].length });
       at += lines[k].length + 1;
     }
-    let r = 0;
-    for (const span of rline.querySelectorAll("[data-i]")) {
-      const i = Number(span.dataset.i);
-      while (r < ranges.length && ranges[r].end <= i) r++;
-      if (r === ranges.length) return;
-      if (i < ranges[r].start) continue;
-      span.classList.add("rl-memo");
-      rlMemoSpans.push(span);
-    }
+    return ranges;
   }
 
   /**

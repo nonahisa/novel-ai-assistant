@@ -111,12 +111,15 @@ function rlCanCombine(state, run) {
  * サロゲートペアは1つの span（data-i は頭の位置、data-n は単位の数）。
  * runs は縦中横にする字の並び（前から順。縦書きのときだけ渡す）。**1つの字として** span.tcy で描き、
  * data-n はその字数にする——押した所も隣の列へ渡る先も、箱を1つの字として数えるので、中には止まらない。
+ * memos は付箋の行の範囲（前から順。省けば無し）。中の字に rl-memo を付ける。
  * 組んで書く面のルビ・傍点の組みは持ち込まない（地の文の字のまま並べる。テスト中の制限）
  */
-function rlRenderHtml(state, runs) {
+function rlRenderHtml(state, runs, memos) {
   let html = '';
   let i = 0;
   let r = 0;
+  let m = 0;
+  const notes = memos || [];
   const text = state.text;
   while (i <= text.length) {
     if (i === state.selection) html += '<span class="rl-caret" aria-hidden="true">&#8203;</span>';
@@ -129,7 +132,11 @@ function rlRenderHtml(state, runs) {
       html += '<span data-i="' + i + '" data-n="1">\\n</span>';
     } else {
       const line = rlLineClassAt(state, i);
-      const cls = run ? (line ? line + ' tcy' : 'tcy') : line;
+      while (m < notes.length && notes[m].end <= i) m++;
+      /* 1字ごとに通る所なので、配列を作らずに足す */
+      let cls = line;
+      if (run) cls += cls ? ' tcy' : 'tcy';
+      if (m < notes.length && notes[m].start <= i) cls += cls ? ' rl-memo' : 'rl-memo';
       html += '<span data-i="' + i + '" data-n="' + n + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + rlEscape(ch) + '</span>';
     }
     i += n;
