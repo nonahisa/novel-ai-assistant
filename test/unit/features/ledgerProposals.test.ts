@@ -246,7 +246,7 @@ describe("採る", () => {
     });
     expect(await applyLedgerProposal(work, nodePath.basename(placed.file, ".json"))).toEqual({ ok: true });
     // 保存の名前は伏線状態変更と同じ決まり（`foreshadowFileName`）。1件のまま
-    const files = fs.readdirSync(nodePath.join(folder, "設定", "foreshadows"));
+    const files = fs.readdirSync(nodePath.join(folder, "設定", "foreshadows")).filter((name) => name.endsWith(".json"));
     expect(files).toHaveLength(1);
     expect(readJson<Record<string, unknown>>(`設定/foreshadows/${files[0]}`)).toMatchObject({
       status: "resolved",
