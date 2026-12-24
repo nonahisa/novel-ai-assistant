@@ -233,7 +233,7 @@ async function writeLedger(
       const current = loaded.records.find((record) => record.id === proposal.foreshadowId);
       const refused = checkForeshadowStatus(current, proposal);
       if (refused || !current) return { ok: false, reason: refused };
-      await saveOrUpdateForeshadow(work, current.id, {
+      await saveOrUpdateForeshadow(work, current, {
         status: proposal.status,
         resolvedChapter: proposal.resolvedChapter,
         // 引用の無い案で、既にある回収の引用を消さない（伏線状態変更と同じ）

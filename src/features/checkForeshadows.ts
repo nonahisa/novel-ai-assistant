@@ -1176,7 +1176,7 @@ export function showForeshadowResolutions(
       if (!proposal) return { ok: false, reason: "対象が見つかりません。" };
       try {
         // **更新も台帳の口を通す**（読んでから書く／退避してから作り直す）
-        await saveOrUpdateForeshadow(work, proposal.foreshadow.id, {
+        await saveOrUpdateForeshadow(work, proposal.foreshadow, {
           status: "resolved",
           resolvedChapter: proposal.resolution.chapter,
           resolvedQuote: proposal.resolution.quote,

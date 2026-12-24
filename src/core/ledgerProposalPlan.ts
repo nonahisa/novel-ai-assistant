@@ -92,13 +92,17 @@ export function checkForeshadowAdd(
     : undefined;
 }
 
-/** 伏線の状態を変える案を採ってよいか。置いたときの状態と違えば断る */
+/** 伏線の状態を変える案を採ってよいか。置いたときの名前・状態と違えば断る */
 export function checkForeshadowStatus(
   current: Foreshadow | undefined,
   proposal: Extract<LedgerProposal, { type: "foreshadowStatus" }>
 ): string | undefined {
   if (!current) {
     return `伏線「${proposal.label || proposal.foreshadowId}」が台帳にありません（消されたか、読めないファイルの中にあります）。`;
+  }
+  // 番号の重なりを直すと、同じ番号が別の伏線のものになる。案は番号と、置いたときの名前だけを持つ
+  if (proposal.label && current.label.trim() !== proposal.label.trim()) {
+    return changedSince("伏線の名前", `置いたとき：「${proposal.label}」、いま：「${current.label}」`);
   }
   if (current.status !== proposal.fromStatus) {
     return changedSince(

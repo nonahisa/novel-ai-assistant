@@ -298,6 +298,20 @@ describe("採る", () => {
     expect(readJson<Record<string, unknown>>("設定/foreshadows/foreshadow_0001.json").status).toBe("resolved");
   });
 
+  test("置いたあとに番号が別の伏線のものになっていたら、採っても書かない", async () => {
+    const placed = ledgerPropose({
+      folder,
+      kind: "foreshadow",
+      ledger: { foreshadowId: "foreshadow_0001", status: "intentional" },
+      reason: "r",
+    });
+    const record = readJson<Record<string, unknown>>("設定/foreshadows/foreshadow_0001.json");
+    write("設定/foreshadows/foreshadow_0001.json", { ...record, label: "錠前" });
+    const outcome = await applyLedgerProposal(work, nodePath.basename(placed.file, ".json"));
+    expect(outcome.ok).toBe(false);
+    expect(readJson<Record<string, unknown>>("設定/foreshadows/foreshadow_0001.json").status).toBe("open");
+  });
+
   test("案のファイルが無ければ断る", async () => {
     expect((await applyLedgerProposal(work, "chapter-0123456789abcdef")).ok).toBe(false);
   });

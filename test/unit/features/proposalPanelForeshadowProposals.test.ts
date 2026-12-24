@@ -303,7 +303,8 @@ describe("回収の候補（伏線の回収）", () => {
     await press(panel, "apply", shownItem().id);
 
     expect(saveOrUpdateForeshadow).toHaveBeenCalledTimes(1);
-    expect(saveOrUpdateForeshadow.mock.calls[0][1]).toBe("foreshadow_001");
+    // 番号だけを渡さない（番号の持ち主が替わっていれば、台帳の口が断る）
+    expect(saveOrUpdateForeshadow.mock.calls[0][1]).toMatchObject({ id: "foreshadow_001" });
     expect(saveOrUpdateForeshadow.mock.calls[0][2]).toEqual({
       status: "resolved",
       resolvedChapter: 7,

@@ -118,6 +118,43 @@ export function addForeshadow(
   });
 }
 
+/**
+ * 書く相手。**番号だけでは渡さない**——案や窓を出している間に番号の重なりが直ると、
+ * 同じ番号が別の伏線のものになる。作者に見せた伏線と同じ物かを、書く直前に照らす
+ */
+export type ForeshadowTarget = Pick<Foreshadow, "id" | "label" | "plantedQuote" | "createdAt">;
+
+/**
+ * 見せた伏線と同じ物か。作った時刻は書き換えない決まりなので、それが第一の手がかり。
+ * まとめて作ると同じ時刻になりうるので、名前か張った箇所の引用のどちらかも見る
+ * （名前だけ・引用だけの手直しは、同じ伏線として通す）
+ */
+function isSameForeshadow(now: ForeshadowTarget, shown: ForeshadowTarget): boolean {
+  const sameLabel = now.label.trim() === shown.label.trim();
+  // 時刻の無い古い記録は、名前で見る
+  if (!now.createdAt || !shown.createdAt) return sameLabel;
+  if (now.createdAt !== shown.createdAt) return false;
+  return sameLabel || (shown.plantedQuote !== "" && now.plantedQuote === shown.plantedQuote);
+}
+
+/** 台帳から書く相手を引く。無い・別の伏線になっているなら止める（**作り直さない**） */
+function requireTarget(records: readonly Foreshadow[], shown: ForeshadowTarget): Foreshadow {
+  const current = records.find((record) => record.id === shown.id);
+  if (!current) {
+    // 読めなかったファイルの中にいる可能性がある
+    throw new Error(
+      `伏線「${shown.label}」が見つかりません。伏線の一覧を開いて確かめてください。`
+    );
+  }
+  if (!isSameForeshadow(current, shown)) {
+    throw new Error(
+      `伏線「${shown.label}」の番号が、いまは別の伏線「${current.label}」のものになっています。` +
+        "何も変えていません。伏線の一覧を開き直して、もう一度選んでください。"
+    );
+  }
+  return current;
+}
+
 /** 状態を変えるときに、呼び出し側が決められるところ */
 export interface ForeshadowStatusChange {
   status: ForeshadowStatus;
@@ -154,19 +191,13 @@ export interface ForeshadowStatusChange {
  */
 export function saveOrUpdateForeshadow(
   work: WorkEntry,
-  id: string,
+  target: ForeshadowTarget,
   change: ForeshadowStatusChange
 ): Promise<Foreshadow> {
   return enqueue(work, async () => {
     const store = createForeshadowStore(work);
     const loaded = await store.loadAll();
-    const current = loaded.records.find((record) => record.id === id);
-    if (!current) {
-      // 読めなかったファイルの中にいる可能性がある。**作り直さない**
-      throw new Error(
-        `伏線「${id}」が見つかりません。伏線の一覧を開いて確かめてください。`
-      );
-    }
+    const current = requireTarget(loaded.records, target);
 
     const resolved = change.status === "resolved";
     const record: Foreshadow = {
@@ -200,18 +231,13 @@ export function saveOrUpdateForeshadow(
  */
 export function setForeshadowPlannedResolve(
   work: WorkEntry,
-  id: string,
+  target: ForeshadowTarget,
   chapter: number | null
 ): Promise<Foreshadow> {
   return enqueue(work, async () => {
     const store = createForeshadowStore(work);
     const loaded = await store.loadAll();
-    const current = loaded.records.find((record) => record.id === id);
-    if (!current) {
-      throw new Error(
-        `伏線「${id}」が見つかりません。伏線の一覧を開いて確かめてください。`
-      );
-    }
+    const current = requireTarget(loaded.records, target);
     const record: Foreshadow = {
       ...current,
       plannedResolveChapter: chapter,

@@ -258,7 +258,7 @@ export async function setForeshadowStatus(work: WorkEntry): Promise<void> {
   }
 
   try {
-    await saveOrUpdateForeshadow(work, target.id, {
+    await saveOrUpdateForeshadow(work, target, {
       status: statusPick.status,
       resolvedChapter,
       // 作者が手で回収済みにしたときは、引用を持っていない。
@@ -321,7 +321,7 @@ async function askPlannedResolve(
   const chapter = chapterText.trim() ? parseInt(chapterText.trim(), 10) : null;
 
   try {
-    await setForeshadowPlannedResolve(work, target.id, chapter);
+    await setForeshadowPlannedResolve(work, target, chapter);
     // 済んだ記録も、この作品のログへ（直前に触った作品へ流さない。0.81.4）
     useLogFile(work.folderPath);
     notifyDone(

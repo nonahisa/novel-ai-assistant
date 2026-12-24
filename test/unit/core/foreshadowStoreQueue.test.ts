@@ -74,6 +74,7 @@ import {
   addForeshadow,
   saveOrUpdateForeshadow,
 } from "../../../src/core/foreshadowStore";
+import { emptyForeshadow } from "../../../src/models/foreshadow";
 import type { WorkEntry } from "../../../src/models/types";
 
 const work: WorkEntry = {
@@ -122,7 +123,7 @@ describe("同時に登録しても、idが重ならない", () => {
    * 「登録」が永久に効かなくなるのが、いちばん困る形である。
    */
   test("1件が失敗しても、次の登録は通る", async () => {
-    const failing = saveOrUpdateForeshadow(work, "foreshadow_999", {
+    const failing = saveOrUpdateForeshadow(work, emptyForeshadow("foreshadow_999", "無い伏線"), {
       status: "resolved",
     });
 
