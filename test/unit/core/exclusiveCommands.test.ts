@@ -148,14 +148,31 @@ describe("走っているものを覚える", () => {
   });
 });
 
-describe("組で塞ぐ（作品全体の一括抽出と、この話だけの抽出）", () => {
+describe("組で塞ぐ（作品全体の一括抽出・この話だけの抽出・種別ごとの抽出）", () => {
   const WHOLE = "novelai.extractSettings";
   const EPISODE = "novelai.extractSettingsEpisode";
 
-  test.each([
-    [WHOLE, EPISODE],
-    [EPISODE, WHOLE],
-  ])("%s が動いている間は、%s を始めない。終われば始められる", (first, second) => {
+  /** 設定資料と承認待ちへ書く抽出の全部。どれも同じ `extractCharacters` を通る */
+  const EXTRACTIONS = [
+    WHOLE,
+    EPISODE,
+    "novelai.extractCharactersOnly",
+    "novelai.extractLocationsOnly",
+    "novelai.extractAbilitiesOnly",
+    "novelai.extractOrganizationsOnly",
+    "novelai.extractWorldOnly",
+  ];
+  const ORDERS = EXTRACTIONS.flatMap((first) =>
+    EXTRACTIONS.filter((second) => second !== first).map((second) => [first, second] as const)
+  );
+
+  test("抽出の命令が増えたら、組にも足す", () => {
+    const manifest = readFileSync(new URL("../../../package.json", import.meta.url), "utf8");
+    const declared = [...new Set(manifest.match(/novelai\.extract[A-Za-z]+/gu))].sort();
+    expect(declared).toEqual([...EXTRACTIONS].sort());
+  });
+
+  test.each(ORDERS)("%s が動いている間は、%s を始めない。終われば始められる", (first, second) => {
     const running = new Set<string>();
 
     expect(beginCommand(running, first)).toBe(true);
@@ -182,7 +199,8 @@ describe("組で塞ぐ（作品全体の一括抽出と、この話だけの抽�
     const running = new Set([WHOLE]);
 
     expect(busyCommandFor(running, "novelai.checkTypos")).toBeUndefined();
-    expect(beginCommand(running, "novelai.extractCharactersOnly")).toBe(true);
+    expect(beginCommand(running, "novelai.checkTypos")).toBe(true);
+    expect(beginCommand(running, "novelai.generateSynopses")).toBe(true);
   });
 });
 

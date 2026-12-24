@@ -39,7 +39,8 @@ export interface ExclusiveCommand {
    *
    * IDごとの塞ぎだけでは、作品全体の一括抽出とこの話だけの抽出が同時に走る。
    * どちらも同じ台帳を読んでから同じ台帳へ書くので、同じ人物が2人できたり、
-   * 承認待ちの更新案を互いに上書きしたりする（2026-12-23）
+   * 承認待ちの更新案を互いに上書きしたりする（2026-12-23）。種別ごとの抽出も同じ道を通り、
+   * 種別が違っても同じ答えを使い回すので、待っても損は無い（2026-12-24）
    */
   group?: "extractAll";
 }
@@ -74,11 +75,11 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
   { id: "novelai.checkOpening", label: "冒頭診断" },
   // 指示の `novelai.extractCharacters` は実在しない。人物の抽出は
   // 種別ごとに分かれており（6.17.2）、その人物のぶんがこれである
-  { id: "novelai.extractCharactersOnly", label: "人物抽出" },
-  { id: "novelai.extractLocationsOnly", label: "場所抽出" },
-  { id: "novelai.extractAbilitiesOnly", label: "能力抽出" },
-  { id: "novelai.extractOrganizationsOnly", label: "組織抽出" },
-  { id: "novelai.extractWorldOnly", label: "世界観抽出" },
+  { id: "novelai.extractCharactersOnly", label: "人物抽出", group: "extractAll" },
+  { id: "novelai.extractLocationsOnly", label: "場所抽出", group: "extractAll" },
+  { id: "novelai.extractAbilitiesOnly", label: "能力抽出", group: "extractAll" },
+  { id: "novelai.extractOrganizationsOnly", label: "組織抽出", group: "extractAll" },
+  { id: "novelai.extractWorldOnly", label: "世界観抽出", group: "extractAll" },
   { id: "novelai.extractSettings", label: "一括抽出", group: "extractAll" },
   {
     id: "novelai.extractSettingsEpisode",
