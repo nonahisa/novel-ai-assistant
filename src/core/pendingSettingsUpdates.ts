@@ -3,6 +3,7 @@ import * as path from "./paths";
 import { readLedgerJson } from "./ledgerRead";
 import { AIWRITER_DIR, type WorkEntry } from "../models/types";
 import { atomicWriteFile } from "./atomicWrite";
+import { discardPendingFile } from "./discardPendingFile";
 import type { PendingUpdateSource } from "./pendingUpdateFormat";
 import type { Location } from "../models/location";
 import {
@@ -166,21 +167,17 @@ export class PendingSettingsUpdateStore {
    * 同じ距離がまた提案される（移す案の見送り `dismissPendingNarratorMove` と同じ順）。
    * 古くなった案の片付けはここを通さない（作者が見送ったのではない）。
    */
-  async dismiss(update: PendingSettingsUpdate): Promise<void> {
+  async dismiss(update: PendingSettingsUpdate): Promise<boolean> {
     if (update.recordKind === "location") {
       await new TravelDistanceDismissedHistory(this.work).add(
         travelDistanceDismissKeysOf(update.record as Location)
       );
     }
-    await this.discard(update.filePath);
+    return this.discard(update.filePath);
   }
 
-  async discard(filePath: string): Promise<void> {
-    try {
-      await vscode.workspace.fs.delete(path.toUri(filePath));
-    } catch {
-      // 消せなくても実害はない。次回の一覧に残るだけ
-    }
+  async discard(filePath: string): Promise<boolean> {
+    return discardPendingFile(filePath);
   }
 
   async count(): Promise<number> {

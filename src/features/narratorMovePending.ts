@@ -1,3 +1,4 @@
+import * as vscode from "vscode";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import type { WorkEntry } from "../models/types";
 import type { Character } from "../models/character";
@@ -6,7 +7,7 @@ import { CharacterStore } from "../core/characterStore";
 import { PendingUpdateStore } from "../core/pendingUpdates";
 import { loadExcerptSources } from "../core/manuscriptSources";
 import { applyNarratorMoves, findNarratorMoves } from "../core/narratorMoves";
-import { staleCharacterUpdates } from "../core/narratorMoveChoices";
+import { describeLeftUpdatesNotice, staleCharacterUpdates } from "../core/narratorMoveChoices";
 import {
   NarratorMoveDismissedHistory,
   PendingNarratorMoveStore,
@@ -263,8 +264,10 @@ export async function discardStaleCharacterUpdates(
     // 1人ずつ消してから名前を足す（途中で失敗したら、消し終えた人だけを知らせる）
     for (const person of people) {
       const stale = staleCharacterUpdates(updates, [person]);
-      for (const filePath of stale.filePaths) await store.discard(filePath);
-      names.push(...stale.names);
+      let left = false;
+      for (const filePath of stale.filePaths) if (!(await store.discard(filePath))) left = true;
+      if (left) void vscode.window.showWarningMessage(describeLeftUpdatesNotice(stale.names));
+      else names.push(...stale.names);
     }
   } catch {
     // 承認待ちの置き場が読めないだけ。移した結果はもう台帳にある
@@ -281,7 +284,7 @@ export async function dismissPendingNarratorMove(
   work: WorkEntry,
   item: NarratorMoveReviewItem,
   store: PendingNarratorMoveStore
-): Promise<void> {
+): Promise<boolean> {
   await new NarratorMoveDismissedHistory(work).add([item.move.key]);
-  await store.discard(item.move.filePath);
+  return store.discard(item.move.filePath);
 }

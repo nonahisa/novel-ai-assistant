@@ -135,7 +135,7 @@ export function memoryPendingStore(initial: PendingUpdate[] = []) {
       }
     },
     async discard(filePath: string) {
-      files.delete(filePath);
+      return files.delete(filePath);
     },
   };
 }

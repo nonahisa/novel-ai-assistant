@@ -3,6 +3,7 @@ import * as path from "./paths";
 import { AIWRITER_DIR, WorkEntry } from "../models/types";
 import type { Character } from "../models/character";
 import { atomicWriteFile } from "./atomicWrite";
+import { discardPendingFile } from "./discardPendingFile";
 import {
   PENDING_DIR,
   buildPendingPayload,
@@ -178,13 +179,9 @@ export class PendingUpdateStore {
     return { updates, errors };
   }
 
-  /** 反映済み・破棄した更新案を片付ける */
-  async discard(filePath: string): Promise<void> {
-    try {
-      await vscode.workspace.fs.delete(path.toUri(filePath));
-    } catch {
-      // 消せなくても実害はない。次回の一覧に残るだけ
-    }
+  /** 反映済み・破棄した更新案を片付ける。**片づいたか**を返す（`discardPendingFile`） */
+  async discard(filePath: string): Promise<boolean> {
+    return discardPendingFile(filePath);
   }
 
   /**

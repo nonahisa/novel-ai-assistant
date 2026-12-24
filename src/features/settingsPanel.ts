@@ -251,6 +251,7 @@ import { discardStaleCharacterUpdates } from "./narratorMovePending";
 import {
   NARRATOR_MOVE_PREFIX,
   describeDiscardedUpdatesNotice,
+  describeLeftUpdatesNotice,
   describeMoveOutcome,
   narratorMoveChoicesOf,
 } from "../core/narratorMoveChoices";
@@ -3617,8 +3618,8 @@ export class SettingsPanel {
       for (const update of updates) {
         // 新規案は id が仮（`char_000`）なので、id の一致で結ばない
         if (update.kind !== "creation" && update.character.id === characterId) {
-          await store.discard(update.filePath);
-          discarded.push(update);
+          if (await store.discard(update.filePath)) discarded.push(update);
+          else void vscode.window.showWarningMessage(describeLeftUpdatesNotice([update.character.name]));
         }
       }
     } catch {

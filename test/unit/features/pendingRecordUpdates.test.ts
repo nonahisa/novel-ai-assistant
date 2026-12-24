@@ -1,12 +1,16 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
 import {
+  applyPendingCharacterUpdates,
   recordUpdateViewItems,
   reviewPendingCharacterUpdates,
 } from "../../../src/features/applyPendingUpdates";
 import { emptyCharacter, type Character } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
-import { FileSystemError, FileType, Uri, workspace } from "../support/vscodeStub";
+import { FileSystemError, FileType, Uri, window, workspace } from "../support/vscodeStub";
+import { discardStaleCharacterUpdates } from "../../../src/features/narratorMovePending";
+import { PendingSettingsUpdateStore } from "../../../src/core/pendingSettingsUpdates";
+import { emptyLocation } from "../../../src/models/location";
 import { absPath } from "../support/osPath";
 
 /**
@@ -199,5 +203,86 @@ describe("出どころの印（まとめて承認。設計書6.87.18）", () => 
 
     expect(byName.get("人物1")?.origin).toBe("external");
     expect(byName.get("人物2")?.origin).toBeUndefined();
+  });
+});
+
+/** 片づけていないのに「片付けました」、見合わせたのに「更新はありませんでした」と言わない（2026-12-24 の点検） */
+describe("「更新分を反映」の終わりの知らせ", () => {
+  let told: string[];
+  const pendingSettingsDir = Uri.file(path.join(work.folderPath, ".aiwriter", "pending-settings")).fsPath;
+  const locationDir = Uri.file(path.join(work.folderPath, "設定", "locations")).fsPath;
+  const said = (): string => told.join("\n");
+  /** パネルの代わり。並んだ案と、見送りの口を受け取る */
+  const panel = {
+    dismiss: undefined as ((id: string) => Promise<{ ok: boolean; reason?: string }>) | undefined,
+    ids: [] as string[],
+    showRecordUpdates(_work: unknown, items: Array<{ id: string }>, _apply: unknown, dismiss: never) {
+      this.ids = items.map((item) => item.id);
+      this.dismiss = dismiss;
+    },
+  };
+
+  beforeEach(() => {
+    told = [];
+    const record = async (message: string): Promise<undefined> => {
+      told.push(message);
+      return undefined;
+    };
+    Object.assign(window, { showInformationMessage: record, showWarningMessage: record, showErrorMessage: record });
+    workspace.fs.rename = async (from: { fsPath: string }, to: { fsPath: string }) => {
+      const bytes = disk.get(from.fsPath);
+      if (bytes) disk.set(to.fsPath, bytes);
+      disk.delete(from.fsPath);
+    };
+  });
+  const refuseDelete = (): void => {
+    workspace.fs.delete = async () => {
+      throw new FileSystemError("つかまれています", "Unavailable");
+    };
+  };
+
+  test("古い案を消せなければ、「片付けました」と言わない", async () => {
+    seedCharacters(1);
+    put(pendingDir, "char_900.json", { ...emptyCharacter("char_900", "居ない人"), summary: "新しい紹介" });
+    refuseDelete();
+    await applyPendingCharacterUpdates(work, panel as never);
+    expect(said()).not.toContain("古い更新案は片付けました");
+    expect(said()).toContain("古い更新案が1件残っています");
+  });
+
+  test("読めない場所の資料があって見合わせたのに、「反映が必要な更新はありませんでした」と言わない", async () => {
+    await new PendingSettingsUpdateStore(work).stage("location", [{ ...emptyLocation("loc_001", "氷の橋"), summary: "新しい紹介" }]);
+    expect([...disk.keys()].some((file) => file.startsWith(pendingSettingsDir))).toBe(true);
+    disk.set(path.join(locationDir, "loc_001_氷の橋.json"), new TextEncoder().encode("{ 壊れている"));
+    await applyPendingCharacterUpdates(work, panel as never);
+    expect(said()).toContain("更新は見合わせました");
+    expect(said()).toContain("読めた分には、反映が必要な更新はありませんでした。読めなかった分の更新案は残しています。");
+    expect(said()).not.toContain("片付けました");
+  });
+
+  test("読めない更新案だけなら、「反映待ちの更新はありません」と言い切らない", async () => {
+    disk.set(path.join(pendingDir, "char_001.json"), new TextEncoder().encode("{ 壊れている"));
+    await applyPendingCharacterUpdates(work, panel as never);
+    expect(told[0]).toContain("読み込めない更新案が 1 件");
+    expect(told[1]).toContain("読めた分には");
+  });
+
+  test("見送った案を消せなければ、見送れていないと言う", async () => {
+    seedCharacters(1);
+    put(pendingDir, "char_001.json", { ...emptyCharacter("char_001", "人物1"), summary: "新しい紹介" });
+    await applyPendingCharacterUpdates(work, panel as never);
+    refuseDelete();
+    const result = await panel.dismiss?.(panel.ids[0]);
+    expect(result?.ok).toBe(false);
+    expect(result?.reason).toContain("見送れませんでした");
+  });
+
+  test("移したあとの古い更新案を消せなければ、片づけた人に数えず、反映しないように言う", async () => {
+    const [person] = seedCharacters(1);
+    put(pendingDir, "char_001.json", { ...person, summary: "新しい紹介" });
+    refuseDelete();
+    expect(await discardStaleCharacterUpdates(work, [person])).toEqual([]);
+    expect(said()).toContain("「人物1」");
+    expect(said()).toContain("反映せずに見送ってください");
   });
 });

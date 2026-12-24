@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
     async () => undefined
   ),
   save: vi.fn<(character: Character) => Promise<void>>(async () => undefined),
-  discard: vi.fn<(filePath: string) => Promise<void>>(async () => undefined),
+  discard: vi.fn<(filePath: string) => Promise<boolean>>(async () => true),
 }));
 
 vi.mock("../../../src/core/characterStore", () => ({

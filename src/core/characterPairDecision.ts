@@ -51,7 +51,8 @@ export interface PendingCharacterWriter {
       reason?: string;
     }
   ): Promise<void>;
-  discard(filePath: string): Promise<void>;
+  /** 片づいたか（消せなければ false） */
+  discard(filePath: string): Promise<boolean>;
 }
 
 /** まとめたあとに、反映待ちをどう扱ったか（設計書6.5.4「まとめたあとの反映待ち」） */
@@ -160,8 +161,7 @@ async function settlePendingAfterUnify(
     const plan = planPendingAfterUnify(loaded.updates, keep, absorb, everyone);
     result.before = [...plan.discard, ...plan.restage.map((entry) => entry.from)];
     for (const update of plan.discard) {
-      await pending.discard(update.filePath);
-      result.discarded++;
+      if (await pending.discard(update.filePath)) result.discarded++;
     }
     for (const entry of plan.restage) {
       await restagePendingUpdate(pending, entry.from, entry.character);

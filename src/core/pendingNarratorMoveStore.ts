@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "./paths";
 import { AIWRITER_DIR, type WorkEntry } from "../models/types";
 import { atomicWriteFile } from "./atomicWrite";
+import { discardPendingFile } from "./discardPendingFile";
 import { workPaths } from "./workRegistry";
 import { readLedgerJson } from "./ledgerRead";
 import {
@@ -85,12 +86,8 @@ export class PendingNarratorMoveStore {
   }
 
   /** 反映済み・見送った案を片付ける */
-  async discard(filePath: string): Promise<void> {
-    try {
-      await vscode.workspace.fs.delete(path.toUri(filePath));
-    } catch {
-      // 消せなくても実害はない。次回の一覧で古い案として片付く
-    }
+  async discard(filePath: string): Promise<boolean> {
+    return discardPendingFile(filePath);
   }
 
   async count(): Promise<number> {

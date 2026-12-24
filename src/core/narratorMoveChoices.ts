@@ -114,6 +114,14 @@ export function staleCharacterUpdates(
   return { filePaths, names };
 }
 
+/** 片づけられずに残った更新案の知らせ。**反映すると、いま直した値が戻る**ので、そうならない操作を言う */
+export function describeLeftUpdatesNotice(names: readonly string[]): string {
+  return (
+    `${names.map((name) => `「${name}」`).join("")}の古い更新案を片づけられませんでした。` +
+    "提案パネルに並んでいたら、反映せずに見送ってください（反映すると、いま直した値が前へ戻ります）。"
+  );
+}
+
 /**
  * 片づけたことの知らせ（反映の知らせに1行。黙って消したことにしない）。
  * 片づけが無ければ null。

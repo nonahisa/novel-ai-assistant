@@ -439,7 +439,8 @@ interface ApplyTarget {
   /** 反映する。落とした葉の数を返す（人物だけ。ほかは常に0） */
   apply: (dropKeys: string[]) => Promise<number>;
   /** 見送る（承認待ちから片付ける。レコードには触らない） */
-  discard: () => Promise<void>;
+  /** 見送って承認待ちから片づける。**片づいたか**を返す */
+  discard: () => Promise<boolean>;
   /**
    * ログの1行を自分で組む（移す案だけ。差分を持たないので
    * `describeRecordUpdateLog` を通せない。`describeNarratorMoveLog`）
@@ -700,7 +701,12 @@ function showInPanel(
       const target = find(id);
       if (!target) return { ok: false, reason: "対象が見つかりません。" };
       try {
-        await target.discard();
+        // 消せなければ、次に開いたときまた並ぶ。見送れたことにしない
+        if (!(await target.discard())) {
+          throw new Error(
+            "見送れませんでした。更新案のファイルを消せないためです（設定資料は変えていません）。少し待ってから、もう一度押してください。"
+          );
+        }
         logVerdict(work, target, "dismissed", "提案パネル");
         return { ok: true };
       } catch (error) {
@@ -807,7 +813,12 @@ export async function applyPendingCharacterUpdates(
   ) {
     // 人物・設定資料・移す案が無くても、台帳の案があればそれを前へ出す
     if (panel && primeLedger && (await primeLedger({ quiet: false })) > 0) return;
-    vscode.window.showInformationMessage("反映待ちの更新はありません。");
+    vscode.window.showInformationMessage(
+      // 読めない案は残っている（わけは上の知らせで言ってある）
+      pendingErrors.length > 0
+        ? "読めた分には、反映待ちの更新はありません。読めなかった更新案は残しています。"
+        : "反映待ちの更新はありません。"
+    );
     return;
   }
 
@@ -854,16 +865,17 @@ export async function applyPendingCharacterUpdates(
     );
   }
 
+  let left = 0;
   for (const stale of review.stale) {
-    await pendingStore.discard(stale.filePath);
+    if (!(await pendingStore.discard(stale.filePath))) left++;
   }
   for (const stale of settingsReview.stale) {
-    await settingsReview.pendingStore.discard(stale.filePath);
+    if (!(await settingsReview.pendingStore.discard(stale.filePath))) left++;
   }
   // 主人公が居ない・値がもう無い移す案。**見送りとしては覚えない**
   // （作者が判断したのではない。値がまた入れば、また積まれてよい）
   for (const stale of moveReview.stale) {
-    await moveReview.store.discard(stale.filePath);
+    if (!(await moveReview.store.discard(stale.filePath))) left++;
   }
 
   const targets = [
@@ -874,8 +886,21 @@ export async function applyPendingCharacterUpdates(
   if (targets.length === 0) {
     // 古い案を片付けた結果が0件でも、台帳の案は別にある
     if (panel) await primeLedger?.({ quiet: false });
+    /*
+      **見合わせた・読めなかった案があれば「ありませんでした」と言い切らない**（2026-12-24）。
+      わけは上の知らせで言ってある。片づけも、消せた回にだけ言う
+    */
+    const partial = characterBlocked || settingsReview.ledgerErrors.length > 0 || pendingErrors.length > 0;
+    const leftNote =
+      left > 0
+        ? `古い更新案が${left}件残っています（消せませんでした。もう一度押すと片付け直します）。`
+        : partial
+          ? ""
+          : "古い更新案は片付けました。";
     vscode.window.showInformationMessage(
-      "反映が必要な更新はありませんでした。古い更新案は片付けました。"
+      (partial
+        ? "読めた分には、反映が必要な更新はありませんでした。読めなかった分の更新案は残しています。"
+        : "反映が必要な更新はありませんでした。") + leftNote
     );
     return;
   }

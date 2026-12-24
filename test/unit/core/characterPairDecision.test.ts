@@ -190,7 +190,7 @@ describe("まとめたあとの反映待ち（作者の裁定 2026-10-22。巻�
         }
       },
       async discard(filePath: string) {
-        files.delete(filePath);
+        return files.delete(filePath);
       },
     };
   }
@@ -251,7 +251,9 @@ describe("まとめたあとの反映待ち（作者の裁定 2026-10-22。巻�
         return { updates: [], errors: [{ file: "char_001.json", message: "壊れています" }] };
       },
       async stage() {},
-      async discard() {},
+      async discard() {
+        return true;
+      },
     };
 
     const applied = await applyCharacterUnify(store, keep, absorb, [keep, absorb], { pending });
