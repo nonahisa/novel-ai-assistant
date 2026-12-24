@@ -320,8 +320,9 @@ function mergeFixedItems(rule: ItemRule, b: unknown, confirmed: unknown, reading
  *
  * - 性格・口調の本体の文は、面をつないだもの。面だけ足すと、本体が「外で書き換えられた」形になる
  * - 変化の記録を足したら、本体の値は後ろの話のもの（設計書6.18。時刻の新しいほうではない）
- * - 作者が誤りとして落とした値・退けた関係は、もう片側の抽出が拾っていても戻さない（もう片側で作者が
- *   正しいと決めていたら訊く）
+ * - 作者が誤りとして落とした値・退けた関係は、もう片側の抽出が拾っていても戻さない
+ *
+ * 作者の2つの決めが食い違う形（片側で確定した値を、もう片側で落とした）は、手直しの印によらず訊く
  */
 function settleTogether(
   base: Fields,
@@ -380,15 +381,26 @@ function settleTogether(
     }
   }
 
+  /** 合わせた中身で初めてできた矛盾（片側だけでもうそうなっていたものは、作者がそう書いた形なので訊かない） */
+  const onlyInMerged = (find: (record: Fields) => Map<string, string>, record: Fields): string[] => {
+    const known = [ours, theirs].map((side) => find(side));
+    const made = [...find(record)].filter(([at]) => !known.some((side) => side.has(at)));
+    return [...new Set(made.map(([, key]) => key))];
+  };
+  // 外す前に見る。外してからでは、確定した変化がもう無い
+  const refused = onlyInMerged(confirmedYetRejected, value);
+  if (refused.length > 0) return { kind: "conflict", keys: refused };
+
   for (const [holder, other, otherConfirmed] of [
     [ours, theirs, sides.confirmedTheirs],
     [theirs, ours, sides.confirmedOurs],
   ] as const) {
     // もう片側が手直しした資料なら、そこにある値は作者が書いたものなので外さない
     if (otherConfirmed) continue;
-    const refused = keepRejectedOut(holder, other, value, put);
-    if (refused.length > 0) return { kind: "conflict", keys: refused };
+    keepRejectedOut(holder, other, value, put);
   }
+  const stranded = onlyInMerged(strandedFields, value);
+  if (stranded.length > 0) return { kind: "conflict", keys: stranded };
   return { kind: "merged", value, touched };
 }
 
@@ -413,26 +425,58 @@ function numberNotes(base: unknown, merged: unknown): unknown {
   return numbered;
 }
 
+const recordsIn = (record: Fields, key: string): Fields[] =>
+  Array.isArray(record[key]) ? (record[key] as unknown[]).filter(isRecord) : [];
+
+/** 項目と値の組。値は前後の空白だけを揃える（`isRejectedValue` と同じ） */
+const valueAt = (field: unknown, value: unknown): string =>
+  JSON.stringify([field, typeof value === "string" ? value.trim() : value ?? null]);
+const rejectedIn = (record: Fields): Set<string> =>
+  new Set(recordsIn(record, "rejectedValues").map((one) => valueAt(one.field, one.value)));
+
 /**
- * 作者が `holder` の側で落とした値・退けた関係を、合わせた中身から外す。
+ * 作者が確定した変化なのに、同じ値が「誤り」として落とされているもの（件 → 欄の名前）。
  *
- * **もう片側で作者が確定・固定した件を外すことになるなら、外さずにその欄の名前を返す**（訊く）。
- * 同じ食い違いを片側で「作中の変化」と決め、もう片側で同じ値を「誤り」とした形は、どちらも作者が
- * 決めたことで、外すと決めた変化が話数ごと知らせなく消える（2026-12-24）
+ * 同じ食い違いを、片側で「作中の変化」と決め、もう片側で「誤り」とした形。どちらも作者が決めたことで、
+ * 変化の記録と落とした値は別の欄なので、欄ごとに見ると気づけない。落とした値を外す決まりを当てると、
+ * 確定した変化が話数ごと消える（2026-12-24）
  */
+function confirmedYetRejected(record: Fields): Map<string, string> {
+  const rejected = rejectedIn(record);
+  const rule = RECORD_FIELDS.changes;
+  return new Map(
+    recordsIn(record, "changes")
+      .filter((one) => rule.kind === "list" && isFixed(rule.item, one) && rejected.has(valueAt(one.field, one.value)))
+      .map((one) => [valueAt(one.field, one.value), "changes"])
+  );
+}
+
+/**
+ * 値が残っていない食い違い（欄 → 欄の名前）。
+ *
+ * - 本体の値が「誤り」なのに、選び直す食い違いが無い（片側で一方を、もう片側で他方を落とした）
+ * - 食い違いの値が1つしか無い（3つのうち別々の1つを落とした）。画面では選べない
+ */
+function strandedFields(record: Fields): Map<string, string> {
+  const rejected = rejectedIn(record);
+  const values = new Map(
+    recordsIn(record, "conflicts").map((one) => [one.field, new Set(Array.isArray(one.values) ? one.values : []).size])
+  );
+  const found = new Map<string, string>();
+  for (const [field, count] of values) if (count < 2) found.set(JSON.stringify(["conflicts", field]), "conflicts");
+  for (const field of CHARACTER_TEXT_FIELDS) {
+    if (rejected.has(valueAt(field, record[field])) && (values.get(field) ?? 0) < 2) found.set(field, field);
+  }
+  return found;
+}
+
+/** 作者が `holder` の側で落とした値・退けた関係を、合わせた中身から外す */
 function keepRejectedOut(
   holder: Fields,
   other: Fields,
   value: Fields,
   put: (key: string, next: unknown) => void
-): string[] {
-  /** `before` から `after` で外れる件に、作者が確定・固定した件があるか */
-  const dropsFixed = (key: string, before: unknown, after: unknown): boolean => {
-    const rule = RECORD_FIELDS[key];
-    if (rule.kind !== "list") return false;
-    const left = new Set(itemsByKey(rule.item, after).keys());
-    return [...itemsByKey(rule.item, before)].some(([at, item]) => !left.has(at) && isFixed(rule.item, item));
-  };
+): void {
   // もう片側で取り消した（一覧から外した）分は、合わせた一覧にも無いので効かせない
   const list = (side: Fields, key: string): unknown[] =>
     Array.isArray(side[key]) ? (side[key] as unknown[]) : [];
@@ -448,21 +492,20 @@ function keepRejectedOut(
       { ...holder, rejectedValues } as unknown as Character,
       { ...value, conflicts: list(value, "conflicts"), changes: list(value, "changes") } as unknown as Character
     );
-    if (dropsFixed("changes", value.changes, character.changes)) return ["changes"];
     for (const key of [...CHARACTER_TEXT_FIELDS, "conflicts", "changes"] as const) {
       if (value[key] !== undefined) put(key, character[key]);
     }
   }
   if (Array.isArray(value.relations)) {
     const rejected = new Set(still("rejectedRelations").map((item) => relationText(item, "target")));
-    const kept = (value.relations as unknown[]).filter((item) => {
-      const text = relationText(item, "name");
-      return text === undefined || !rejected.has(text);
-    });
-    if (dropsFixed("relations", value.relations, kept)) return ["relations"];
-    put("relations", kept);
+    put(
+      "relations",
+      (value.relations as unknown[]).filter((item) => {
+        const text = relationText(item, "name");
+        return text === undefined || !rejected.has(text);
+      })
+    );
   }
-  return [];
 }
 
 /** 関係1件の、比べるための形（相手の呼び方と関係の言葉）。人物の引き当ては、ほかの資料が要るのでしない */
