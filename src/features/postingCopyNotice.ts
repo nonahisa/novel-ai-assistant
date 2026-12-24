@@ -7,7 +7,14 @@ import { postingSiteInfo, type PostingSiteId } from "../models/posting";
 import type { WorkEntry } from "../models/types";
 import { revealFolder } from "../views/openDocument";
 import { notifyDone } from "../views/notify";
-import { postingPageUrlFor } from "./postingCopyRegistered";
+import { cancelItem, isCancelItem } from "../views/dialogs";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import {
+  postingPageFor,
+  revisionPageFor,
+  type CopiedEpisode,
+  type PostingPage,
+} from "./postingCopyRegistered";
 import { openSiteLink } from "./openSiteLink";
 
 /**
@@ -19,8 +26,8 @@ import { openSiteLink } from "./openSiteLink";
  *
  * **投稿ページを開くボタンを添える**（作者の依頼、2026-09-23）。コピーの
  * 次にすることは、そのサイトの投稿欄を開いて貼ることだからである。
- * URLの決め方は `core/postingSiteUrls.ts` の `postingPageUrl`（台帳の値、
- * 無ければ形の確かなサイトだけ組み立てる）。**押したときだけ開く**——
+ * もう出した話では、新しい話のページではなく編集画面か管理画面を開く
+ * （決め方は `postingCopyRegistered.ts` の `postingPageFor`）。**押したときだけ開く**——
  * 勝手に開かないし、投稿サイトへは何も書き込まない（6.68.1）。
  *
  * 件数と次の操作（ボタン）を伴うので、**ボタンがあるときは通知**で出す
@@ -47,6 +54,8 @@ export async function showPostingCopyNotice(input: {
    * （本文に書いてあるのは、たいてい相対パス）。分からなければ渡さない
    */
   sourcePath?: string;
+  /** 合本から1話を写したときの、その話。投稿済みかを話ごとに引くため */
+  collected?: CopiedEpisode["collected"];
   /** 貼り付け先のサイト。記法だけで決まる書き出し先（別記法・HTML）には無い */
   site?: PostingSiteId;
   /** 台帳を読むための作品。引けなければ渡さない（ボタンが出ないだけ） */
@@ -55,11 +64,13 @@ export async function showPostingCopyNotice(input: {
   // **済んだ記録（`notifyDone`）を、コピーした作品のログへ**（0.81.4）。
   // 作品が引けないときは向け直さない（呼ぶ側が向けた先を残す）
   if (input.work) useLogFile(input.work.folderPath);
-  const pageUrl = await postingPageUrlFor(input.work, input.site);
-  const openPage =
-    pageUrl && input.site
-      ? `${postingSiteInfo(input.site).label}の投稿ページを開く`
-      : undefined;
+  const { work, site } = input;
+  const copied: CopiedEpisode = { sourcePath: input.sourcePath, collected: input.collected };
+  const page = await postingPageFor(work, site, copied);
+  const openPage = page && site ? openPageLabel(site, page) : undefined;
+  const openPicked = async (): Promise<void> => {
+    if (work && site) await openPageFor(work, site, copied);
+  };
 
   const note = input.conversion.note;
   if (!note) {
@@ -75,7 +86,7 @@ export async function showPostingCopyNotice(input: {
       input.work,
       vscode.window.showInformationMessage(input.summary, openPage),
       async (picked) => {
-        if (picked === openPage && pageUrl) await openPostingPage(pageUrl);
+        if (picked === openPage) await openPicked();
       }
     );
     return;
@@ -116,7 +127,7 @@ export async function showPostingCopyNotice(input: {
         await revealFolder(imagePath);
         return;
       }
-      if (picked === openPage && pageUrl) await openPostingPage(pageUrl);
+      if (picked && picked === openPage) await openPicked();
     }
   );
 }
@@ -148,8 +159,56 @@ function whenPicked(
     });
 }
 
+/** ボタンの名前。押すと開く画面を言う */
+function openPageLabel(site: PostingSiteId, page: PostingPage): string {
+  const { label } = postingSiteInfo(site);
+  if (page.kind === "new") return `${label}の投稿ページを開く`;
+  if (page.page.kind === "episode") return `${label}の編集画面を開く`;
+  return page.page.kind === "work" ? `${label}の管理画面を開く` : `${label}の作品一覧を開く`;
+}
+
 /**
- * 投稿ページを開く。**既定のブラウザ**で開く（特定のブラウザを決め打ちしない）。
+ * ボタンが押されたときに開く。**どこを開くかは、押された時点の台帳で決め直す**——知らせは沈んだまま
+ * 残るので、押すまでの間に「投稿しました」が記録されていることがある。
+ *
+ * 出したかどうかを記録から言えないときは、先に訊く。答えなければ何も開かない（公開済みの話を新しい話の
+ * ページへ貼ると、同じ話が2本公開される。作者の実機 2026-12-24）。ここでは台帳に書かない——コピーは
+ * 投稿の記録を付ける入口ではないため
+ */
+async function openPageFor(
+  work: WorkEntry,
+  site: PostingSiteId,
+  copied: CopiedEpisode
+): Promise<void> {
+  const { label } = postingSiteInfo(site);
+  const page = await postingPageFor(work, site, copied);
+  if (page?.kind === "revise") return openPostingPage(page.page.url);
+  if (page && !page.askFirst) return openPostingPage(page.url);
+  if (page) {
+    const picked = await showQuickPickKeepingFocus(
+      [
+        { label: "$(edit) もう出している", detail: "編集画面か管理画面を開きます", posted: true },
+        { label: "$(rocket) まだ出していない", detail: "新しい話の投稿ページを開きます", posted: false },
+        cancelItem(),
+      ],
+      {
+        title: `コピーした話を、${label}へもう出していますか`,
+        placeHolder: "投稿の記録からは分かりませんでした",
+        ignoreFocusOut: true,
+      }
+    );
+    if (!picked || isCancelItem(picked) || !("posted" in picked)) return;
+    if (!picked.posted) return openPostingPage(page.url);
+    const revision = await revisionPageFor(work, site, copied);
+    if (revision) return openPostingPage(revision.url);
+  }
+  void vscode.window.showInformationMessage(
+    `${label}の、この話の編集画面を開いて貼り替えてください（こちらからは開けませんでした）。`
+  );
+}
+
+/**
+ * 投稿サイトの画面を開く。**既定のブラウザ**で開く（特定のブラウザを決め打ちしない）。
  *
  * **開くだけ。** ページの中身は読まないし、貼り付けも投稿も作者がする（6.68.1）。
  */

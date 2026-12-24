@@ -127,6 +127,7 @@ export async function copyBodyForPosting(
   await showPostingCopyNotice({
     conversion,
     sourcePath: episode.filePath,
+    collected: picked ?? undefined,
     site: target.site,
     work,
     summary:

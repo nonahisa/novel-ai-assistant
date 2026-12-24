@@ -92,7 +92,8 @@ function writeLedger(): void {
           { site: "note", newEpisodeUrl: noteUrl },
         ],
         siteProfiles: [{ site: "kakuyomu", workId: "16816927859" }],
-        posts: [],
+        // 前の話は出してある（記録が1件も無いと、先に「どの話まで」を訊く。`postingFirstRecord.test.ts`）
+        posts: [{ episodePath: "本文/前の話.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }],
         rankings: [],
       })
     )
@@ -192,7 +193,7 @@ describe("貼り込み係へ渡す形でコピー", () => {
     expect(picks[2].placeHolder).toContain("送信はご自身で");
 
     // 記録は残る（貼り込み係へ渡しても、投稿したのは作者である）
-    expect(readLedger().posts).toHaveLength(1);
+    expect(readLedger().posts.filter((post) => !post.importedBaseline)).toHaveLength(1);
   });
 
   test("封筒には、変換済みの本文・題名・台帳の作品IDが入る", async () => {
@@ -228,7 +229,8 @@ describe("貼り込み係へ渡す形でコピー", () => {
         JSON.stringify({
           schemaVersion: "1",
           sites: [{ site: "kakuyomu", newEpisodeUrl: kakuyomuUrl }],
-          posts: [],
+          // 前の話は出してある（記録が1件も無いと、先に「どの話まで」を訊く。`postingFirstRecord.test.ts`）
+        posts: [{ episodePath: "本文/前の話.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }],
           rankings: [],
         })
       )
@@ -319,7 +321,8 @@ describe("封筒の章の題", () => {
         JSON.stringify({
           schemaVersion: "1",
           sites: [{ site: "alphapolis", newEpisodeUrl: alphapolisUrl }],
-          posts: [],
+          // 前の話は出してある（記録が1件も無いと、先に「どの話まで」を訊く。`postingFirstRecord.test.ts`）
+        posts: [{ episodePath: "本文/前の話.txt", site: "alphapolis", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }],
           rankings: [],
         })
       )
@@ -402,7 +405,8 @@ describe("note の封筒", () => {
           sites: [{ site: "note", newEpisodeUrl: noteUrl }],
           // note に作品IDを入れていても、封筒には載せない
           siteProfiles: [{ site: "note", workId: "n0123456789ab" }],
-          posts: [],
+          // 前の話は出してある（記録が1件も無いと、先に「どの話まで」を訊く。`postingFirstRecord.test.ts`）
+        posts: [{ episodePath: "本文/前の話.txt", site: "note", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }],
           rankings: [],
         })
       )

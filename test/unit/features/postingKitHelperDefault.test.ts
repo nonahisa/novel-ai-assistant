@@ -84,7 +84,8 @@ function writeLedger(): void {
           { site: "kakuyomu", newEpisodeUrl: kakuyomuUrl },
         ],
         siteProfiles: [{ site: "kakuyomu", workId: "16816927859" }],
-        posts: [],
+        // 前の話は出してある（記録が1件も無いと、先に「どの話まで」を訊く。`postingFirstRecord.test.ts`）
+        posts: [{ episodePath: "本文/前の話.txt", site: "narou", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }],
         rankings: [],
       })
     )
@@ -180,8 +181,8 @@ describe("ヘルパー用のコピーを覚える", () => {
     const ledger = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath))) as {
       posts: Array<{ site: string; postRef?: string }>;
     };
-    expect(ledger.posts.map((post) => post.site)).toEqual(["kakuyomu"]);
-    expect(ledger.posts[0].postRef).toBe(envelope?.postRef);
+    expect(ledger.posts.map((post) => post.site)).toEqual(["narou", "kakuyomu"]);
+    expect(ledger.posts[1].postRef).toBe(envelope?.postRef);
   });
 
   test("「本文だけコピー」を選ぶと覚えが消え、次の回は本文のコピーに戻る", async () => {

@@ -6556,6 +6556,7 @@ export class ManuscriptEditorProvider
     await showPostingCopyNotice({
       conversion,
       sourcePath: fromUri(document.uri),
+      collected: selected ? undefined : collected,
       site: target.site,
       work,
       summary:

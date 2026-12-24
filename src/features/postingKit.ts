@@ -20,6 +20,7 @@ import {
   siteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
+  hasPostingRecord,
   sitesNeedingRevision,
   siteProfile,
   titleChangedSinceSent,
@@ -223,7 +224,7 @@ async function postNewEpisodeInSession(
     **話が決まっているなら走査しない。** 走査は作品の本文を全部読んで
     文字数まで数えるので、200話の作品では体感で分かるほど待たされる。
     右クリックから始めた回は、どの話かが既に分かっている。
-    ——ただし初回の設定（基準線）には話の一覧が要るので、そのときは読む。
+    ——ただし基準線（どの話まで出したか）を訊く回には話の一覧が要るので、そのときは読む。
   */
   let scanned: Awaited<ReturnType<typeof scanWork>> | undefined;
   const scanOnce = async (): Promise<Awaited<ReturnType<typeof scanWork>>> =>
@@ -235,7 +236,7 @@ async function postNewEpisodeInSession(
     未投稿の話がその中にあると「未投稿の話はありません」と言い、手前の話を飛ばして先の話を出す。
     初回の設定も「どの話まで出したか」を一覧から選ぶので同じ
   */
-  if (!episode || ledger.sites.length === 0) {
+  if (!episode || !hasPostingRecord(ledger)) {
     const blocked = unreadableFolderStop("投稿を始めていません", work, await scanOnce());
     if (blocked) {
       void vscode.window.showWarningMessage(blocked);
@@ -249,13 +250,35 @@ async function postNewEpisodeInSession(
     const configured = await setUpPosting(
       store,
       work,
-      ledger,
-      await episodesOf(),
-      format
+      ledger
     );
     if (!configured) return { changed: false, postedNew: false };
-    ledger = configured.ledger;
-    changed = configured.changed;
+    ledger = configured;
+    changed = true;
+  }
+
+  /*
+    **記録が1件も無い作品では、新しい話のページを開く前に、どの話まで出したかを必ず訊く**
+    （作者の実機 2026-12-24）。投稿先が登録済みでも同じ——「読者の反応」の作品IDの登録が足した
+    投稿先は、初回の設定を通っていない。答えないうちは進めない。公開済みの話を新しい話として
+    もう1本出すと取り消せないが、進めないだけなら、もう一度始めれば済む
+  */
+  if (!hasPostingRecord(ledger)) {
+    const baseline = await applyBaseline(store, work, ledger, await episodesOf(), format, {
+      posting: episode ?? "oldest",
+    });
+    if (baseline.kind === "failed") return { changed, postedNew: false };
+    if (baseline.kind === "undecided") {
+      void vscode.window.showInformationMessage(
+        "投稿を始めていません。どの話まで出したかが決まらないと、公開済みの話を新しい話としてもう1本出してしまうことがあるためです。" +
+          "もう一度投稿を始めて、一覧から選んでください。"
+      );
+      return { changed, postedNew: false };
+    }
+    if (baseline.kind === "saved") {
+      ledger = baseline.ledger;
+      changed = true;
+    }
   }
 
   /*
@@ -1355,19 +1378,18 @@ async function offerRevisionOfEditedEpisodes(input: {
 }
 
 /**
- * 初回の設定（6.68.3の2・3）。**サイト → 投稿済みの基準線**の順に訊く。
+ * 初回の設定（6.68.3の2）。出すサイトを訊いて登録する。
  *
- * 基準線をここで訊くのは、**導入前に出した話まで「未投稿」と数えない**
- * ためである。19話まで書いた作品でこの機能を使い始めると、印を付けた
- * 途端に全話へ「未投稿2」が並ぶ——それでは印が何も伝えない。
+ * 続けて「どの話まで投稿済みか」（基準線）を訊くのは呼ぶ側——投稿先がもうあって記録だけが
+ * 無い作品でも同じ問いが要るため、ここには置かない。
+ *
+ * @returns 登録したあとの台帳。取りやめた・保存できなかったら undefined
  */
 async function setUpPosting(
   store: PostingStore,
   work: WorkEntry,
-  ledger: PostingLedger,
-  episodes: readonly EpisodeFile[],
-  format: WorkFormatKey | undefined
-): Promise<{ ledger: PostingLedger; changed: boolean } | undefined> {
+  ledger: PostingLedger
+): Promise<PostingLedger | undefined> {
   const entries = await askSites(work, ledger);
   if (!entries || entries.length === 0) return undefined;
 
@@ -1375,9 +1397,7 @@ async function setUpPosting(
   if (!(await save(store, work, withNewSites, "投稿先の登録（投稿キットの初回）"))) {
     return undefined;
   }
-
-  const next = await applyBaseline(store, work, withNewSites, episodes, format);
-  return { ledger: next ?? withNewSites, changed: true };
+  return withNewSites;
 }
 
 /**
@@ -2006,32 +2026,56 @@ async function askRankingBoard(
  * 実際の投稿の記録と見分けられるようにする（`models/posting.ts`）。
  * 既にある記録は1つも書き換えない。
  *
- * @returns 記録を足したら新しい台帳。足さなかった・取りやめたら undefined
+ * **「まだ1話も出していない」と「決めなかった」は分けて返す**（2026-12-24）。前者は新しい話として
+ * 進めてよいが、後者は公開済みかもしれないので、呼ぶ側は投稿ページを開かない。
  */
+type BaselineOutcome =
+  | { kind: "saved"; ledger: PostingLedger }
+  /** まだ1話も出していない（足す記録が無い）。話が1つも無い作品も同じ */
+  | { kind: "none" }
+  | { kind: "undecided" }
+  /** 保存できなかった（知らせは出してある） */
+  | { kind: "failed" };
+
 async function applyBaseline(
   store: PostingStore,
   work: WorkEntry,
   ledger: PostingLedger,
   episodes: readonly EpisodeFile[],
-  format: WorkFormatKey | undefined
-): Promise<PostingLedger | undefined> {
-  if (episodes.length === 0) return undefined;
+  format: WorkFormatKey | undefined,
+  /** 投稿を始めた回だけ渡す。名指しした話か、作品から始めた回（いちばん古い未投稿の話） */
+  start?: { posting: EpisodeFile | "oldest" }
+): Promise<BaselineOutcome> {
+  if (episodes.length === 0) return { kind: "none" };
+
+  /*
+    **名指しした話が、選ぶとどう扱われるかを行に書く。** 線をその話の手前に引くか、その話まで
+    引くかで、新しい話のページと出し直しに分かれる。取り違えると未公開の話が「投稿済み」になる
+  */
+  const posting = start && start.posting !== "oldest" ? start.posting : undefined;
+  const postingAt = posting
+    ? episodes.findIndex((episode) => episode.filePath === posting.filePath)
+    : -1;
+  const fateOf = (upto: number): string => {
+    if (!posting || postingAt < 0) return "";
+    return `　→ ${episodeLabelOf(posting, format)}は${upto > postingAt ? "修正版の出し直し" : "新しい話"}として進みます`;
+  };
 
   const picked = await showQuickPickKeepingFocus(
     [
       // **新しい話を上に置く**（たいてい「最新話まで出した」が答えになる）
       ...[...episodes].reverse().map((episode, index) => ({
         label: `$(check) ${episodeLabelOf(episode, format)} まで投稿済み`,
-        detail: episode.fileName,
+        detail: episode.fileName + fateOf(episodes.length - index),
         // 逆順にしたので、元の並びでの位置に直す
         upto: episodes.length - index,
       })),
       {
         label: "$(circle-outline) 最初から（まだ1話も出していない）",
-        detail: "記録を1件も入れません",
+        detail: "記録を1件も入れません" + fateOf(0),
         upto: 0,
       },
-      cancelItem("いま決めない"),
+      cancelItem(start ? undefined : "いま決めない"),
     ],
     {
       title: `${work.title} は、どの話まで投稿済みですか`,
@@ -2048,9 +2092,8 @@ async function applyBaseline(
       ignoreFocusOut: true,
     }
   );
-  // **決めないまま進める。** ここで止めると、サイトの登録までやり直しになる
-  if (!picked || isCancelItem(picked) || !("upto" in picked)) return undefined;
-  if (picked.upto === 0) return undefined;
+  if (!picked || isCancelItem(picked) || !("upto" in picked)) return { kind: "undecided" };
+  if (picked.upto === 0) return { kind: "none" };
 
   const next = withBaselinePosts(
     ledger,
@@ -2061,8 +2104,8 @@ async function applyBaseline(
     new Date().toISOString()
   );
   const added = next.posts.length - ledger.posts.length;
-  if (added === 0) return undefined;
-  if (!(await save(store, work, next, "投稿済みの基準線"))) return undefined;
+  if (added === 0) return { kind: "none" };
+  if (!(await save(store, work, next, "投稿済みの基準線"))) return { kind: "failed" };
 
   void vscode.window.showInformationMessage(
     `${episodeLabelOf(episodes[picked.upto - 1], format)} までを、` +
@@ -2071,7 +2114,7 @@ async function applyBaseline(
       )}へ投稿済みとして記録しました（${added}件）。` +
       "実際に投稿した記録とは分けて残しています。"
   );
-  return next;
+  return { kind: "saved", ledger: next };
 }
 
 /** 話の呼び名。話数が読めない話はファイル名で呼ぶ */

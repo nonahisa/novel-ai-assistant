@@ -14,7 +14,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { runCommand } from "./support/quickInput";
+import { startPostingWithoutRecords } from "./support/postingStart";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { dialogText, pickQuickPickRow, pressDialogButton, quickPickRows, quickPickTitle } from "./support/workbenchDom";
@@ -81,7 +81,7 @@ test("［ヘルパーへ渡す形でコピー］を選ぶと覚えて次はは�
         await blockBrowser(session);
 
         /* ── 1. 覚えの無い回は本文だけ ── */
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitGuide(page, "案内が出る");
         expect(await clipboard(session)).toContain(BODY);
         expect((await clipboard(session)).startsWith("{")).toBe(false);
@@ -91,7 +91,7 @@ test("［ヘルパーへ渡す形でコピー］を選ぶと覚えて次はは�
 
         /* ── 2. 次の回は、案内が出た時点で封筒 ── */
         await session.app.evaluate(({ clipboard: c }) => c.writeText("前の中身"));
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitGuide(page, "2回目の案内が出る");
         expect((await clipboard(session)).startsWith("{"), "案内が出た時点で封筒になっていない").toBe(true);
         const rows = (await quickPickRows(page)).map((row) => row.label);
@@ -102,7 +102,7 @@ test("［ヘルパーへ渡す形でコピー］を選ぶと覚えて次はは�
 
         /* ── 3. 覚えが消えて本文だけに戻る ── */
         await session.app.evaluate(({ clipboard: c }) => c.writeText("前の中身"));
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitGuide(page, "3回目の案内が出る");
         expect(await clipboard(session)).toContain(BODY);
         expect((await clipboard(session)).startsWith("{")).toBe(false);

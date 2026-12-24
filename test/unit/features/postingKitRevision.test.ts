@@ -232,7 +232,7 @@ describe("修正版の出し直し", () => {
   });
 
   test("まだどこにも出していない話では、出し直しを訊かずに今までどおり案内する", async () => {
-    writeLedger({ ...PARTLY_POSTED, posts: [] });
+    writeLedger({ ...PARTLY_POSTED, posts: [{ episodePath: "本文/前の話.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", importedBaseline: true }] });
     const picks = stubQuickPick([() => undefined]);
     await postNewEpisode(work, {} as unknown as AIRegistry, episode);
     expect(picks[0].items.some((item) => "mode" in item)).toBe(false);

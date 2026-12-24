@@ -144,6 +144,9 @@ function stubQuickPick(
   let index = 0;
   Object.assign(window, {
     showQuickPick: async (items: PickItem[], options?: { title?: string }) => {
+      // 投稿の記録が1件も無い作品では、先に「どの話まで投稿済みですか」が出る。まだ1話も出していない、と答える
+      const nothingYet = items.find((item) => item.upto === 0);
+      if (nothingYet) return nothingYet;
       captured.push({ items, title: options?.title ?? "" });
       const answer = answers[index++];
       return answer ? await answer(items) : undefined;

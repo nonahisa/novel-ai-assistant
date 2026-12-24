@@ -2163,6 +2163,18 @@ export function withBaselinePosts(
 }
 
 /**
+ * 登録したサイトのどれかに、投稿の記録（基準線を含む）が1件でもあるか。
+ *
+ * **無いうちは、どの話も「まだ出していない」とは言えない**（作者の実機 2026-12-24）。「読者の反応」の
+ * 作品IDの登録は投稿先だけを足すので、何十話も公開済みの作品でも、記録が0件のまま投稿先がある。
+ * そこで `unpostedSites` を信じると、公開済みの話を新しい話としてもう1本出させる
+ */
+export function hasPostingRecord(ledger: PostingLedger): boolean {
+  const registered = new Set(ledger.sites.map((entry) => entry.site));
+  return ledger.posts.some((post) => registered.has(post.site));
+}
+
+/**
  * その話で、まだ出していないサイト。
  *
  * **登録したサイトの中だけを見る。** noteに出していない作品で note を

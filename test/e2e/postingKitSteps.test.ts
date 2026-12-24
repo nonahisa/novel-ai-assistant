@@ -23,7 +23,7 @@ import path from "node:path";
 import { readJsonWhenPresent } from "./support/fileSettle";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { runCommand } from "./support/quickInput";
+import { startPostingWithoutRecords } from "./support/postingStart";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { dialogText, pickQuickPickRow, quickPickRows, quickPickTitle, pressDialogButton } from "./support/workbenchDom";
@@ -111,7 +111,7 @@ test("新話投稿：本文をコピーして投稿ページを開こうとし�
       const { page } = session;
       await withClipboardRestored(session, async () => {
         await blockBrowser(session);
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         const title = await waitWalk(page, "投稿の選ぶ画面「… を カクヨム へ」が出る");
 
         // 本文がクリップボードに入り、投稿ページを開こうとした（外には開かせていない）
@@ -161,7 +161,7 @@ test("新話投稿：［中止する］で「途中で中止しました」が�
       const { page } = session;
       await withClipboardRestored(session, async () => {
         await blockBrowser(session);
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitWalk(page, "投稿の選ぶ画面が出る");
         await pickQuickPickRow(page, "中止する");
         await waitUntil(async () => (await quickPickTitle(page)) === undefined, "選ぶ画面が閉じる", 10_000);
@@ -187,7 +187,7 @@ test("新話投稿：［投稿しました］で記録が1件入り、告知の�
       const { page } = session;
       await withClipboardRestored(session, async () => {
         await blockBrowser(session);
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitWalk(page, "投稿の選ぶ画面が出る");
         await pickQuickPickRow(page, "投稿しました");
 

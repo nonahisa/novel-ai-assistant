@@ -21,6 +21,7 @@ import { readJsonWhenPresent } from "./support/fileSettle";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { runCommand } from "./support/quickInput";
+import { startPostingWithoutRecords } from "./support/postingStart";
 import { SIDEBAR_LAUNCH, collapseSidebarPane, showSidebar, treeContextMenu, treeRowLabels, waitTreeSettled } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -116,7 +117,7 @@ test("ルビ・傍点の入った .txt を投稿キットで投稿したと記�
         await blockBrowser(session);
 
         /* ── 1. 製品の道で、第1話をカクヨムへ投稿したと記録する ── */
-        await runCommand(page, "新話投稿");
+        await startPostingWithoutRecords(page);
         await waitTitle(page, (title) => title.includes("カクヨム"), "第1話の投稿の案内が出る");
         await pickQuickPickRow(page, "投稿しました");
         await waitUntil(async () => ((await ledger(session)).posts ?? []).length === 1, "投稿の記録が1件入る", 20_000).catch(async (error: unknown) => {

@@ -376,6 +376,7 @@ export async function copyForPosting(
   await showPostingCopyNotice({
     conversion,
     sourcePath: fromUri(editor.document.uri),
+    collected,
     site: target.site,
     work,
     summary:

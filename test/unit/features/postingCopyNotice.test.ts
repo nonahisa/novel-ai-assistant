@@ -186,7 +186,21 @@ describe("投稿ページを開くボタン", () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
   }
 
+  /** 「もう出していますか」への答え。undefined は閉じた。訊かれた回数も数える */
+  let posted: boolean | undefined;
+  let asked = 0;
+  const originalPick = window.showQuickPick;
+  afterEach(() => {
+    window.showQuickPick = originalPick;
+  });
+
   beforeEach(() => {
+    posted = undefined;
+    asked = 0;
+    window.showQuickPick = (async (items: { posted?: boolean }[]) => {
+      asked += 1;
+      return posted === undefined ? undefined : items.find((item) => item.posted === posted);
+    }) as never;
     disk.clear();
     env.opened.length = 0;
     statusBarMessages.length = 0;
@@ -195,6 +209,7 @@ describe("投稿ページを開くボタン", () => {
   });
 
   it("台帳に投稿ページがあれば、ボタンを出し、押すとそのURLを開く", async () => {
+    posted = false;
     ledger({
       sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST }],
       posts: [],
@@ -211,6 +226,98 @@ describe("投稿ページを開くボタン", () => {
 
     expect(captured.items).toEqual(["カクヨムの投稿ページを開く"]);
     expect(env.opened).toEqual([KAKUYOMU_POST]);
+  });
+
+  describe("もう出した話に、新しい話のページを開かない（作者の実機 2026-12-24）", () => {
+    const MANAGE = "https://kakuyomu.jp/my/works/1177354054934574437";
+    const post = (episodePath: string, more: object = {}) => ({
+      episodePath,
+      site: "kakuyomu",
+      postedAt: "2026-10-01T00:00:00.000Z",
+      ...more,
+    });
+    const seed = (posts: object[]) =>
+      ledger({
+        sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST }],
+        siteProfiles: [{ site: "kakuyomu", workId: "1177354054934574437" }],
+        posts,
+      });
+    const copy = async (press: string, more: object = {}) => {
+      const captured = pressing(press);
+      await showPostingCopyNotice({
+        conversion: { text: "本文" },
+        summary: "コピーしました",
+        site: "kakuyomu",
+        work,
+        sourcePath: nodePath.join(work.folderPath, "本文", "第2話.txt"),
+        ...more,
+      });
+      await settle();
+      return captured;
+    };
+
+    it("投稿済みの話は、管理画面を開く", async () => {
+      seed([post("本文/第2話.txt")]);
+      const captured = await copy("カクヨムの管理画面を開く");
+      expect(captured.items).toEqual(["カクヨムの管理画面を開く"]);
+      expect(env.opened).toEqual([MANAGE]);
+      expect(asked).toBe(0);
+    });
+
+    it("話の番号が分かっていれば、編集画面を開く", async () => {
+      seed([post("本文/第2話.txt", { siteEpisodeId: "16816927860" })]);
+      const captured = await copy("カクヨムの編集画面を開く");
+      expect(captured.items).toEqual(["カクヨムの編集画面を開く"]);
+      expect(env.opened[0]).toContain("16816927860");
+    });
+
+    it("ほかの話の記録があり、この話には無ければ、訊かずに新しい話のページを開く", async () => {
+      seed([post("本文/第1話.txt")]);
+      await copy("カクヨムの投稿ページを開く");
+      expect(asked).toBe(0);
+      expect(env.opened).toEqual([KAKUYOMU_POST]);
+    });
+
+    it.each([
+      ["閉じたら何も開かない", undefined, []],
+      ["もう出していれば管理画面", true, [MANAGE]],
+      ["まだなら新しい話のページ", false, [KAKUYOMU_POST]],
+    ] as const)("記録が1件も無ければ、開く前に訊く：%s", async (_label, answer, opened) => {
+      seed([]);
+      posted = answer;
+      await copy("カクヨムの投稿ページを開く");
+      expect(asked).toBe(1);
+      expect(env.opened).toEqual(opened);
+    });
+
+    it("合本は話ごとに見る。範囲を選んで写したときは、どの話か分からないので訊く", async () => {
+      const sourcePath = nodePath.join(work.folderPath, "本文", "全話.txt");
+      seed([post("本文/全話.txt", { chapter: 1, order: 1 })]);
+      await copy("カクヨムの管理画面を開く", { sourcePath, collected: { chapter: 1, order: 1 } });
+      await copy("カクヨムの投稿ページを開く", { sourcePath, collected: { chapter: 2, order: 2 } });
+      expect(env.opened).toEqual([MANAGE, KAKUYOMU_POST]);
+      expect(asked).toBe(0);
+      await copy("カクヨムの投稿ページを開く", { sourcePath });
+      expect(asked).toBe(1);
+      expect(env.opened).toHaveLength(2);
+    });
+
+    it("知らせを出したあとで投稿済みになった話も、押した時点の記録で決める", async () => {
+      seed([post("本文/第1話.txt")]);
+      let press: (label: string) => void = () => undefined;
+      window.showInformationMessage = (() => new Promise((resolve) => (press = resolve))) as never;
+      await showPostingCopyNotice({
+        conversion: { text: "本文" },
+        summary: "コピーしました",
+        site: "kakuyomu",
+        work,
+        sourcePath: nodePath.join(work.folderPath, "本文", "第2話.txt"),
+      });
+      seed([post("本文/第1話.txt"), post("本文/第2話.txt")]);
+      press("カクヨムの投稿ページを開く");
+      await settle();
+      expect(env.opened).toEqual([MANAGE]);
+    });
   });
 
   it("押さなければ開かない（勝手に開かない）", async () => {
@@ -233,6 +340,7 @@ describe("投稿ページを開くボタン", () => {
   });
 
   it("カクヨムは、投稿ページが無くても作品IDから開ける", async () => {
+    posted = false;
     // 投稿先から外しても、作品情報（siteProfiles）は残る
     ledger({
       sites: [],
@@ -341,6 +449,7 @@ describe("投稿ページを開くボタン", () => {
   });
 
   it("noteでは、題名・画像のボタンを残したまま、投稿ページのボタンを並べる", async () => {
+    posted = false;
     ledger({
       sites: [{ site: "note", newEpisodeUrl: NOTE_POST }],
       posts: [],
