@@ -56,6 +56,7 @@ import {
   type TextFileContent,
   type WriteTextFailureReason,
 } from "../core/textFile";
+import { hasConflictMarkers } from "../core/textDecode";
 import { WORK_FORMATS } from "../core/workFormat";
 import { invalidateWorkFormat } from "../core/workFormatStore";
 import { readWorkConfig, scaffoldWorkFolder, updateWorkConfig, workPaths } from "../core/workRegistry";
@@ -420,6 +421,17 @@ async function importArticle(
       (body.broken
         ? "note の記事の本文が途中で切れているため、取り込んでいません。"
         : "note の記事の本文に、入れられる字も画像もありませんでした。取り込んでいません。") + PRESS_AGAIN
+    );
+  }
+  /*
+    区切りに「=======」と打った記事などは、入れると「同期の食い違いが残ったファイル」と読まれ、AI の操作も
+    次の取り込みも止まる（`textDecode.ts` の hasConflictMarkers。原稿ぜんぶに共通の決まり）。字を変えて
+    入れると note と違う文になるので、入れずに、わけと次にすることを言う
+  */
+  if (hasConflictMarkers(body.text)) {
+    throw new ImportStopped(
+      "note の記事に、同期の食い違いの印と同じ行（「=======」「<<<<<<<」「>>>>>>>」のどれか）があるため、取り込んでいません。" +
+        "note でその行を区切り線などに替えて公開し直してから、もう一度アイコンを押してください。"
     );
   }
 

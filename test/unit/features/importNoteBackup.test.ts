@@ -525,6 +525,27 @@ describe("入らなかったものを言う", () => {
     expect(warned[0]).toContain("本文でないもの（script）は入れていません。");
   });
 
+  test.each([
+    ["区切りの記号の行", "<p>前</p><p>=======</p><p>後</p>"],
+    ["コードの例", "<pre><code>&lt;&lt;&lt;&lt;&lt;&lt;&lt; HEAD\nA\n=======\nB\n&gt;&gt;&gt;&gt;&gt;&gt;&gt; x</code></pre>"],
+  ])("同期の食い違いの印と同じ行のある本文は、1度目から取り込まずにわけを言う：%s", async (_name, html) => {
+    // 入れてしまうと、その記事が「食い違いの残ったファイル」と読まれ、次の取り込みも同期も止まる
+    const text = noteBackupVariant("article", { images: undefined, html });
+    answers = ["新規作成"];
+    await receive(text);
+    expect([...disk.keys()]).toEqual([]);
+    expect(warned[0]).toContain("=======");
+
+    // 手元に同じ番号の記事があっても同じ（置き換えを選んでから断らない）
+    warned.length = 0;
+    await withArticle();
+    const before = snapshot();
+    await receive(text);
+    expect(snapshot()).toEqual(before);
+    expect(picks).toEqual([]);
+    expect(warned[0]).toContain("=======");
+  });
+
   test("字も画像も残らない本文は、取り込まない", async () => {
     await receive(noteBackupVariant("article", { images: undefined, html: "<p></p><script>x</script>" }));
     expect([...disk.keys()]).toEqual([]);
