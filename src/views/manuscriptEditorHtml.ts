@@ -10450,6 +10450,32 @@ ${RIGHT_IME_LINE_SOURCE}
     else rlMark = null;
   }
 
+  /** 飛んだ先の前後に、少なくとも何行ぶん見せるか（これに REVEAL_SLACK が足されて2〜3行になる） */
+  const RL_LANDING_LINES = 2;
+
+  /**
+   * その箱を、前後の行も見える所へ送る。端ぎりぎりだと次の行が半分隠れ、どこへ来たのか分かりにくい
+   * （2026-12-24 の写真）。打つ面は焦点を入れ直すときに Chromium が余裕を取って送るが、この欄は
+   * 自分で送る。長い段落で余裕が入りきらなければ、段落が入る所まで余裕を減らす。話の端はブラウザが止める
+   */
+  function rlScrollToBox(whole, head) {
+    const pane = rline.getBoundingClientRect();
+    const upright = vertical !== false;
+    const free = upright
+      ? pane.right - pane.left - (whole.right - whole.left)
+      : pane.bottom - pane.top - (whole.bottom - whole.top);
+    const room = Math.max(0, Math.min(wheelStep(rline, 1) * RL_LANDING_LINES, free / 2));
+    const inner = {
+      left: pane.left + (upright ? room : 0),
+      right: pane.right - (upright ? room : 0),
+      top: pane.top + (upright ? 0 : room),
+      bottom: pane.bottom - (upright ? 0 : room),
+    };
+    const delta = revealScrollDelta(inner, whole, head, upright);
+    if (delta.left !== 0) rline.scrollLeft += delta.left;
+    if (delta.top !== 0) rline.scrollTop += delta.top;
+  }
+
   /** start〜end をまるごと見える所へ送る（入りきらなければ頭を。revealScroll の但し書き）。測れなければ false */
   function rlScrollToRange(start, end) {
     const rects = rlSpansIn(start, end)
@@ -10463,9 +10489,8 @@ ${RIGHT_IME_LINE_SOURCE}
       whole.right = Math.max(whole.right, r.right);
       whole.bottom = Math.max(whole.bottom, r.bottom);
     }
-    whole.width = whole.right - whole.left;
-    whole.height = whole.bottom - whole.top;
-    return revealScrollTo(rline, whole, rects[0]);
+    rlScrollToBox(whole, rects[0]);
+    return true;
   }
 
   /** 焦点を入れてカーソルを at に置き、start〜end を見せて、しばらく光らせる（飛ぶ・探すを閉じたとき） */
@@ -10478,8 +10503,13 @@ ${RIGHT_IME_LINE_SOURCE}
     const text = rlSession.state().text;
     const placed = rlSession.state().selection;
     const show = function () {
-      // 空の行など、箱を測れなければカーソルを見せる。長い段落の終わりに置いたときもカーソルを優先する
-      if (!rlScrollToRange(start, end) || at !== start) rlRevealCaret();
+      // 空の行など、字の箱が無ければカーソルの箱で送る
+      if (!rlScrollToRange(start, end)) {
+        const caret = rline.querySelector(".rl-caret");
+        if (caret) rlScrollToBox(caret.getBoundingClientRect(), caret.getBoundingClientRect());
+      }
+      // 長い段落の終わりに置いたときは、カーソルを優先する
+      if (at !== start) rlRevealCaret();
     };
     show();
     // **開いた直後は、あとでもう一度送る**（面の大きさが決まり直す。revealLine の但し書き）。

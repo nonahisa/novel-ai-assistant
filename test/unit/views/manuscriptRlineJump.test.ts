@@ -289,6 +289,28 @@ describe("右の面で「飛ぶ」", () => {
     expect(s.sent.at(-1)).toBe(s.text());
   });
 
+  it.each([
+    ["先の行へ", [30]],
+    ["前の行へ戻る", [30, 12]],
+    ["もう窓の端に見えている行へ", [30, 33]],
+  ] as Array<[string, number[]]>)("前後の2行も見える所まで送る：%s（端に寄ると、次の行が半分隠れる）", (_label, jumps) => {
+    const s = screen();
+    for (const line of jumps) s.revealLine(line);
+    const last = jumps.at(-1) as number;
+    expect([-2, -1, 0, 1, 2].map((d) => s.lineInView(last + d))).toEqual([true, true, true, true, true]);
+    // 面が落ち着いてからの送り直しで、もう動かない
+    s.advance(1000);
+    expect([-2, -1, 0, 1, 2].map((d) => s.lineInView(last + d))).toEqual([true, true, true, true, true]);
+  });
+
+  it("空の行へ飛んでも、前後の行が見える", () => {
+    const lines = [...LINES];
+    lines[29] = "";
+    const s = screen({ text: lines.join("\n") });
+    s.revealLine(30);
+    expect([28, 29, 30, 31, 32].map((line) => s.lineInView(line))).toEqual([true, true, true, true, true]);
+  });
+
   it("メモを足した直後（end）は、行の終わりにカーソルを置く", () => {
     const s = screen();
     s.revealLine(30, "end");

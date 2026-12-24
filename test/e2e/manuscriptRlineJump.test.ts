@@ -141,6 +141,19 @@ test("右の面で、F8 とメモパネルの行から付箋の行へ飛び、�
       expect(far.scrollLeft, "画面の外の行なのに、送られていない").toBeLessThan(-100);
       // 飛ぶと光る印は 2.5 秒で消える。出ていた・消えたの両方を見る
       expect(far.reveal, "飛んだ行に印が付いていない").toBe(FAR_MEMO);
+      // 端に寄ると、次の行が半分隠れる（2026-12-24 の写真）。前後2行の頭の字が丸ごと見えるか
+      const near = [-2, -1, 1, 2].map((step) => headOf(LINES[LINES.indexOf(FAR_MEMO) + step] as string));
+      const hidden = async (): Promise<number[]> =>
+        frame.evaluate((places) => {
+          const pane = (document.getElementById("rline") as HTMLElement).getBoundingClientRect();
+          return places.filter((at) => {
+            const box = document.querySelector(`#rline [data-i="${at}"]`)?.getBoundingClientRect();
+            return !box || box.left < pane.left || box.right > pane.right;
+          });
+        }, near);
+      await waitUntil(async () => (await hidden()).length === 0, "飛んだ行の前後2行が見える", 3_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（見えていない行の頭：${(await hidden()).join("、")}字目）`);
+      });
       await waitRline(frame, "飛んだ行の印が消える", (state) => state.reveal === "", 8_000);
 
       /* ── F8 で端を回って手前の付箋へ（パネルが焦点を持っていても、欄へ戻っている） ── */
