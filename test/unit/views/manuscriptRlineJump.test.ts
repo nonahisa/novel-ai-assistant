@@ -70,6 +70,8 @@ interface Screen {
   writeCaret(): number;
   /** 右クリックの［貼り付け］（拡張機能がクリップボードを読んで返す） */
   menuPaste(text: string): void;
+  /** Ctrl+V で頼んだクリップボードの字が、拡張機能から届いた */
+  pasteReply(text: string): void;
   /** 道具箱のボタンを押して、焦点が欄から外れた */
   pressButton(): void;
   dictationRefocus(at: number): void;
@@ -250,7 +252,8 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       compositionEnd() { fireContext("compositionend"); },
       writeCaret: () => write.selectionStart,
       menuPaste(text) { menuPaste(); active = ""; takeClipboardText({ text }); },
-      pressButton() { active = "button"; },
+      pressButton() { byId("button"); active = "button"; },
+      pasteReply(text) { rlPasteWanted = true; takeClipboardText({ text }); },
       dictationRefocus,
       key(key, modifiers) {
         let taken = false;
@@ -322,6 +325,42 @@ describe("右の面で「飛ぶ」", () => {
     expect(s.text()).toBe(`雨音${TEXT}`);
     expect(s.caret()).toBe(2);
     expect(s.note()).toContain("変換を確定してから");
+  });
+
+  it("変換が終わったと分からなければ、焦点を欄へ戻す（打つ先が無くならない）。ほかへ移っていたら取り返さない", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.revealLine(30);
+    expect(s.focused()).toBe("");
+    s.advance(2000);
+    expect(s.focused()).toBe("rline");
+    s.revealLine(30);
+    s.pressButton();
+    s.advance(2000);
+    expect(s.focused()).toBe("button");
+  });
+
+  it("Ctrl+V の字が届くまでの間に変換を始めていたら、確定してから入れる（黙って捨てない）", () => {
+    const s = screen();
+    s.compositionStart();
+    s.composing("雨音");
+    s.pasteReply("貼る字");
+    s.advance(100);
+    expect(s.text()).toBe(`雨音貼る字${TEXT}`);
+    expect(s.sent.at(-1)).toBe(s.text());
+  });
+
+  it("貼り付けで変換が終わったと分からなければ、貼っていないことと、もう一度の貼り方を言う", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.menuPaste("貼る字");
+    s.advance(2000);
+    expect(s.text()).toBe(`雨音${TEXT}`);
+    expect(s.note()).toContain("貼り付けていません");
+    expect(s.note()).toContain("もう一度貼り付けて");
+    expect(s.focused()).toBe("rline");
   });
 });
 

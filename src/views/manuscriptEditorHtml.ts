@@ -5489,10 +5489,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     const plain = text.split("\\r\\n").join("\\n").split("\\r").join("\\n");
     if (rlOn) {
       // 右傍線の入力欄：Ctrl+V と同じく、欄のカーソルの所へ入れる（範囲は選べない）
-      rlMoveWhenSettled(function () {
-        rline.focus();
-        rlSession.insert(plain);
-      });
+      rlPasteWhenSettled(plain);
       return;
     }
     menuRefocus(at);
@@ -10520,9 +10517,12 @@ ${RIGHT_IME_LINE_SOURCE}
    * 「変換中に切り替えたら、その場で確定して切り替える」に合わせる）。変換の途中で EditContext の
    * カーソルを動かすと、日本語入力の持っている範囲とずれて、字が別の所へ入る。
    * 焦点を外すと確定するので、合図（compositionend）と確定ぶんの字を待ってから動かす。
-   * 合図が来なければ動かさない（字には触らない）
+   * 合図が来なければ動かさない（字には触らない）。外した焦点は欄へ戻す——どこにも無いままだと、
+   * 続けて打った字の入る先が無い。待つ間に作者がほかへ移っていれば取り返さない
+   *
+   * @param notDone 合図が来なかったときに出す文（省けば「移っていません」）
    */
-  function rlMoveWhenSettled(move) {
+  function rlMoveWhenSettled(move, notDone) {
     if (!rlOn || !rlSession) return;
     if (!rlSession.isComposing()) {
       rlMoveWaiting = null;
@@ -10535,8 +10535,19 @@ ${RIGHT_IME_LINE_SOURCE}
     setTimeout(function () {
       if (rlMoveWaiting !== move) return;
       rlMoveWaiting = null;
-      note.textContent = "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
+      note.textContent =
+        notDone || "変換の途中なので、その場所へ移っていません。変換を確定してから、もう一度お試しください";
+      const focused = document.activeElement;
+      if (rlOn && (!focused || focused === document.body)) rline.focus();
     }, RL_MOVE_WAIT_MS);
+  }
+
+  /** 拡張機能が読んだクリップボードの字を、欄のカーソルの所へ入れる。入れられなければ黙って捨てずに言う */
+  function rlPasteWhenSettled(plain) {
+    rlMoveWhenSettled(function () {
+      rline.focus();
+      rlSession.insert(plain);
+    }, "変換の途中なので、貼り付けていません。変換を確定してから、もう一度貼り付けてください");
   }
 
   /** 変換の終わりの合図のあと。確定ぶんの字を受けて送る1周のあとで、待たせた移動をする */
@@ -11020,13 +11031,14 @@ ${RIGHT_IME_LINE_SOURCE}
   function rlTakeClipboardPaste(message) {
     if (!rlPasteWanted) return false;
     rlPasteWanted = false;
-    if (!rlOn || !rlSession || rlSession.isComposing() || refuseWhileReviewLocked()) return true;
+    if (!rlOn || !rlSession || refuseWhileReviewLocked()) return true;
     const text = message && typeof message.text === "string" ? message.text : "";
     if (!text) {
       note.textContent = "クリップボードに貼れる字がありません";
       return true;
     }
-    rlSession.insert(text.replace(/\\r\\n?/g, "\\n"));
+    // 頼んでから届くまでの間に変換を始めていたら、確定してから入れる
+    rlPasteWhenSettled(text.replace(/\\r\\n?/g, "\\n"));
     return true;
   }
 
