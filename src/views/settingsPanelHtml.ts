@@ -2380,10 +2380,14 @@ button.danger:hover {
     apply.disabled = busy;
     apply.addEventListener("click", function () {
       const values = {};
+      // 案を作ったときの値。いまの資料と違えば、拡張側が訊いてから書く
+      const bases = {};
       let count = 0;
       for (const control of controls) {
         if (!control.check.checked) continue;
         values[control.key] = control.editor.value;
+        const made = proposal.proposals.find(function (item) { return item.key === control.key; });
+        if (made) bases[control.key] = made.before;
         count++;
       }
       if (count === 0) {
@@ -2400,6 +2404,7 @@ button.danger:hover {
         id: proposal.id,
         openedName: proposal.name,
         values: values,
+        bases: bases,
       });
     });
     row.appendChild(apply);

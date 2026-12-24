@@ -96,6 +96,18 @@ const detail = (name: string) => ({
 });
 
 
+test("［選んだ項目を反映］は、案を作ったときの値を添える", () => {
+  const panel = runPanel();
+  panel.deliver(detail("乙"));
+  panel.deliver({
+    type: "proposal", kind: "character", id: "char_013", name: "乙", model: "m", misattributed: [], placeable: true, notice: "",
+    proposals: [{ key: "reading", label: "読み", before: "おつ", after: "いつ", multiline: false, selected: true }],
+  });
+  panel.posted.length = 0;
+  panel.click([...panel.created].reverse().find((element) => element.textContent === "選んだ項目を反映"));
+  expect(panel.posted).toMatchObject([{ type: "applyProposal", values: { reading: "いつ" }, bases: { reading: "おつ" } }]);
+});
+
 describe("［保存］で送る欄", () => {
   const FIELDS = [
     { key: "name", label: "名前", value: "乙", multiline: false },

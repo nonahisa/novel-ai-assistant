@@ -366,8 +366,28 @@ export function hasOpenSettingsPanel(): boolean {
   return openPanels.size > 0;
 }
 
-/** 開いたあとに外でも変わっていた欄を、作者の書いた内容で保存する答え */
-const SAVE_MINE = "書いた内容で保存";
+/** 開いた（案を作った）あとに外でも変わっていた欄を、どうするか訊く文 */
+interface StaleWords {
+  question: string;
+  accept: string;
+  /** 書こうとしている内容の呼び名 */
+  mine: string;
+  refused: (labels: string) => string;
+}
+const SAVE_WORDS: StaleWords = {
+  question: "開いたあとに別の所で変わっています。書いた内容で保存しますか？",
+  accept: "書いた内容で保存",
+  mine: "あなたが書いた内容",
+  refused: (labels) =>
+    `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、` +
+    "書いた字を写してから、一覧で選び直してください。",
+};
+const PROPOSAL_WORDS: StaleWords = {
+  question: "提案を作ったあとに別の所で変わっています。提案の内容を反映しますか？",
+  accept: "提案の内容を反映",
+  mine: "提案の内容",
+  refused: (labels) => `何も反映していません。提案は残しています。${labels}の選択を外すと、ほかの項目だけを反映できます。`,
+};
 
 interface StaleField {
   key: string;
@@ -375,7 +395,7 @@ interface StaleField {
   check: boolean;
   /** いまの記録の内容 */
   now: string;
-  /** 作者が画面に書いた内容 */
+  /** 書こうとしている内容 */
   mine: string;
 }
 
@@ -401,7 +421,7 @@ function staleFields(
 }
 
 /** 確かめの窓に並べる、欄ごとの両方の内容。長い欄で窓が画面からはみ出さないように切る */
-function describeStaleFields(entries: readonly StaleField[]): string {
+function describeStaleFields(entries: readonly StaleField[], words: StaleWords): string {
   const LIMIT = 200;
   const show = (entry: StaleField, text: string): string => {
     if (entry.check) return text === "1" ? "入" : "切";
@@ -412,9 +432,9 @@ function describeStaleFields(entries: readonly StaleField[]): string {
   return entries
     .map(
       (entry) =>
-        `■ ${entry.label}\nいまの内容：${show(entry, entry.now)}\nあなたが書いた内容：${show(entry, entry.mine)}`
+        `■ ${entry.label}\nいまの内容：${show(entry, entry.now)}\n${words.mine}：${show(entry, entry.mine)}`
     )
-    .concat("保存すると、上の欄の「いまの内容」は消えます。")
+    .concat(`［${words.accept}］を押すと、上の欄の「いまの内容」は消えます。`)
     .join("\n\n");
 }
 
@@ -2450,7 +2470,8 @@ export class SettingsPanel {
     id: string,
     edits: Record<string, string>,
     openedName: string | undefined,
-    bases: Record<string, string>
+    bases: Record<string, string>,
+    words: StaleWords = SAVE_WORDS
   ): Promise<{ record: SettingsRecord; edits: Record<string, string> } | undefined> {
     /** 作者が見たうえで「書いた内容で保存」と答えた、外の内容 */
     const agreed = new Map<string, string>();
@@ -2473,17 +2494,12 @@ export class SettingsPanel {
 
       const labels = conflicts.map((entry) => `「${entry.label}」`).join("");
       const answer = await vscode.window.showWarningMessage(
-        `「${record.name}」の${labels}は、開いたあとに別の所で変わっています。書いた内容で保存しますか？`,
-        { modal: true, detail: describeStaleFields(conflicts) },
-        SAVE_MINE
+        `「${record.name}」の${labels}は、${words.question}`,
+        { modal: true, detail: describeStaleFields(conflicts, words) },
+        words.accept
       );
-      if (answer !== SAVE_MINE) {
-        this.post({
-          type: "refused",
-          message:
-            `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、` +
-            "書いた字を写してから、一覧で選び直してください。",
-        });
+      if (answer !== words.accept) {
+        this.post({ type: "refused", message: words.refused(labels) });
         return undefined;
       }
       for (const entry of conflicts) agreed.set(entry.key, entry.now);
@@ -3072,15 +3088,20 @@ export class SettingsPanel {
 
   /** 作者が選んだ項目だけを書き込む */
   private async handleApplyProposal(
-    message: ApplyProposalMessage
+    message: ApplyProposalMessage & { openedName?: string }
   ): Promise<void> {
-    const record = this.find(message.kind, message.id);
-    if (!record) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
-      return;
-    }
-
     const fieldValues = withoutNarratorMoves(message.values);
+    // 案を作るのには時間がかかり、出したまま置くこともある。そのあいだに外で変わった項目は訊く
+    const settled = await this.settleSave(
+      message.kind,
+      message.id,
+      fieldValues,
+      message.openedName,
+      message.bases ?? {},
+      PROPOSAL_WORDS
+    );
+    if (!settled) return;
+    const { record } = settled;
     const edits = toRecordEdits(fieldValues);
 
     /*
@@ -4910,6 +4931,8 @@ interface ApplyProposalMessage {
   id: string;
   /** 作者が選んだ項目だけ */
   values: Record<string, string>;
+  /** 選んだ項目の、案を作ったときの値 */
+  bases?: Record<string, string>;
 }
 
 /**
