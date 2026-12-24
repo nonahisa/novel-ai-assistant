@@ -17,15 +17,20 @@ import { episodePathFor } from "./episodePath";
  * 「読者の反応」の登録で足された投稿先は、公開済みでも記録が無い。公開済みの話を新しい話として出すと
  * 取り消せないので、言えないときは呼ぶ側が訊く。
  *
- * **前後は話数で比べる。** 一覧の並びでは、話数の読めない話（登場人物紹介・エピローグ）が最後に来る。
- * 並びで比べると、それを1つ公開しただけで、ふつうの次の話を出すたびに訊くことになる
+ * **言えるのは1つの形だけ：すぐ前の話を確かに出していて、この話より後ろに記録が無い。** 言えない形を
+ * 並べて塞ぐ作りは、足すたびに別の形（紹介だけ公開・上中下・わざと出していない話）で外れた。
+ *
+ * - 「確かに」は、［投稿しました］の記録と「どの話まで」で引いた線。「もう出している」と答えて付けた記録
+ *   （`answeredAlone`）は、その話のことしか言っていないので、次の話の根拠にしない
+ * - 最後の記録より手前の抜けは見ない（わざと出していない話が1つあるだけで、毎話訊くことになる）
+ * - 話数の読めない話（登場人物紹介・エピローグ）は一覧の最後に来るので、話数のある話の前後には入れない
  */
 export type PostingDoubt =
   /** 言える（記録済みの話の次）。もう記録がある話も同じ */
   | "none"
   /** そのサイトの記録が1件も無く、「まだ1話も出していない」とも答えていない */
   | "noRecord"
-  /** 言えない（後ろの話が記録済み・手前に記録の無い話が残る・話数や一覧から決められない） */
+  /** 言えない */
   | "unsure";
 
 /** 話のファイル（一覧の並びのまま） */
@@ -70,52 +75,85 @@ export function postingDoubt(
 
   const at = places.findIndex((place) => place.path === target.episodePath);
   if (at < 0) return "unsure";
-  const sameFile = posts.filter((post) => post.episodePath === target.episodePath);
+  const proven = posts.filter((post) => !post.answeredAlone);
   const isPart = typeof target.chapter === "number" || typeof target.order === "number";
-  // 合本から範囲を選んで写した回。同じファイルの話が出してあれば、それかもしれない
-  if (!isPart && sameFile.length > 0) return "unsure";
-
-  const chapters = posts.map((post) => chapterOfPost(post, places));
-  if (chapters.includes(undefined)) return "unsure";
-  const numbered = chapters.filter((chapter): chapter is number => typeof chapter === "number");
-  const chapter = isPart ? (target.chapter ?? null) : places[at].chapter;
-
-  if (chapter !== null) {
-    // 紹介やプロローグの記録だけでは、話数のある話を出したかは分からない
-    if (numbered.length === 0) return "unsure";
-    const last = Math.max(...numbered);
-    if (chapter <= last) return "unsure";
-    // 合本は話の一覧をここに持たないので、記録済みの最後の話の次かどうかだけを見る
-    if (isPart) return chapter <= last + 1 ? "none" : "unsure";
-    return hasUnrecordedBefore(ledger, site, places, (place) => place.chapter !== null && place.chapter < chapter)
-      ? "unsure"
-      : "none";
-  }
-
-  // 話数の無い話（プロローグ・番外）と、話数のある記録は、どちらが先か決められない
-  if (numbered.length > 0) return "unsure";
-  if (isPart) {
-    return sameFile.every((post) => typeof post.order === "number" && post.order < (target.order ?? 0))
-      ? "none"
-      : "unsure";
-  }
-  // 話数をまったく使わない作品は、一覧の並びで比べる
-  if (posts.some((post) => places.findIndex((place) => place.path === post.episodePath) > at)) return "unsure";
-  return hasUnrecordedBefore(ledger, site, places.slice(0, at), () => true) ? "unsure" : "none";
+  const known = isPart
+    ? partIsNext(target, posts, proven, places)
+    : fileIsNext(at, posts, proven, places);
+  return known ? "none" : "unsure";
 }
 
-function hasUnrecordedBefore(
-  ledger: PostingLedger,
-  site: PostingSiteId,
-  places: readonly PostingPlace[],
-  before: (place: PostingPlace) => boolean
+/** 話ごとのファイル（か、話を特定できない合本）が、確かに出した話の次か */
+function fileIsNext(
+  at: number,
+  posts: readonly PostingRecord[],
+  proven: readonly PostingRecord[],
+  places: readonly PostingPlace[]
 ): boolean {
-  return places.some((place) => !place.collected && before(place) && !isPosted(ledger, place.path, site));
+  const { path, chapter, collected } = places[at];
+  // 合本から範囲を選んで写した回。どの話か分からない
+  if (collected && posts.some((post) => post.episodePath === path)) return false;
+  const numbered = chapter !== null;
+  // 話数の無い話と、話数のある記録は、どちらが先か決められない
+  if (!numbered && posts.some((post) => typeof chapterOfPost(post, places) === "number")) return false;
+
+  const isAfter = (post: PostingRecord): boolean => {
+    const index = places.findIndex((place) => place.path === post.episodePath);
+    const held = chapterOfPost(post, places);
+    // 話数が同じ話（上・中・下）は、一覧の並びで決める
+    if (index >= 0 && !hasPart(post)) return index > at && (!numbered || typeof held === "number");
+    // 合本の1話・名前が変わった話。話数でしか比べられない
+    return numbered && typeof held === "number" && held >= chapter;
+  };
+  if (posts.some(isAfter)) return false;
+
+  const before = places.slice(0, at).filter((place) => (place.chapter !== null) === numbered).at(-1);
+  return proven.some((post) => {
+    if (before && post.episodePath === before.path && (!hasPart(post) || post.chapter === before.chapter)) return true;
+    // 合本の記録と、名前が変わって一覧に無い記録だけは、話数で「すぐ前」とみる。一覧に在る話は、上の
+    // 並びで決める（上・中・下の「下」を、第2話の記録で「次」と読まない）
+    const offList = hasPart(post) || !places.some((place) => place.path === post.episodePath);
+    return numbered && offList && before?.chapter !== chapter && chapterOfPost(post, places) === chapter - 1;
+  });
+}
+
+/** 合本の1話が、確かに出した話の次か */
+function partIsNext(
+  target: PostingEpisodeTarget,
+  posts: readonly PostingRecord[],
+  proven: readonly PostingRecord[],
+  places: readonly PostingPlace[]
+): boolean {
+  const chapter = target.chapter ?? null;
+  const { order } = target;
+  const orderOf = (post: PostingRecord): number | undefined =>
+    post.episodePath === target.episodePath && typeof post.order === "number" ? post.order : undefined;
+  const isAfter = (post: PostingRecord): boolean => {
+    const held = chapterOfPost(post, places);
+    const heldOrder = orderOf(post);
+    return (
+      (chapter !== null && typeof held === "number" && held >= chapter) ||
+      (order !== undefined && heldOrder !== undefined && heldOrder >= order)
+    );
+  };
+  if (posts.some(isAfter)) return false;
+  return proven.some(
+    (post) =>
+      (chapter !== null && chapterOfPost(post, places) === chapter - 1) ||
+      (order !== undefined && orderOf(post) === order - 1)
+  );
+}
+
+function hasPart(post: PostingRecord): boolean {
+  return typeof post.chapter === "number" || typeof post.order === "number";
 }
 
 /**
  * 「もう出している」と答えたときに、まとめて投稿済みにできる記録漏れ。記録済みの最後の話か、
- * いま訊いている話の、後ろのほうまで。**それより後ろ（まだ出していない話）は入れない**
+ * いま訊いている話の、後ろのほうまで。**それより後ろ（まだ出していない話）は入れない**。
+ *
+ * 話数の重なる作品（章ごとに第1話へ戻る・上中下）では出さない。一覧の並びが出した順とは限らず、
+ * まだ出していない話が混ざる
  */
 export function postingGaps(
   ledger: PostingLedger,
@@ -125,14 +163,11 @@ export function postingGaps(
 ): string[] {
   const at = places.findIndex((place) => place.path === target.episodePath);
   if (at < 0 || places[at].collected) return [];
-  const posts = ledger.posts.filter((post) => post.site === site);
-  const chapter = places[at].chapter;
-  const open = places.filter((place) => !place.collected && !isPosted(ledger, place.path, site));
-  if (chapter !== null) {
-    const last = Math.max(chapter, ...posts.map((post) => chapterOfPost(post, places) ?? 0));
-    return open.filter((place) => place.chapter !== null && place.chapter <= last).map((place) => place.path);
-  }
-  if (posts.some((post) => typeof chapterOfPost(post, places) === "number")) return [];
-  const last = Math.max(at, ...posts.map((post) => places.findIndex((place) => place.path === post.episodePath)));
-  return open.filter((place) => places.indexOf(place) <= last).map((place) => place.path);
+  const numbered = places[at].chapter !== null;
+  const chapters = places.flatMap((place) => (place.chapter === null ? [] : [place.chapter]));
+  if (numbered && new Set(chapters).size < chapters.length) return [];
+  const same = places.filter((place) => (place.chapter !== null) === numbered);
+  const posted = same.map((place) => isPosted(ledger, place.path, site));
+  const last = Math.max(same.indexOf(places[at]), posted.lastIndexOf(true));
+  return same.filter((place, index) => index <= last && !posted[index] && !place.collected).map((place) => place.path);
 }

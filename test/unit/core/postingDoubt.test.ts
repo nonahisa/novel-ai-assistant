@@ -19,13 +19,35 @@ const doubt = (held: PostingLedger, path: string, places = PLACES) =>
   postingDoubt(held, { episodePath: `本文/${path}` }, "kakuyomu", places);
 
 describe("話ごとのファイル", () => {
+  test("「もう出している」と答えて付けた記録は、次の話が未公開だという根拠にしない", () => {
+    const held = ledger("第1話.txt", { episodePath: "本文/第2話.txt", answeredAlone: true });
+    expect(doubt(held, "第3話.txt")).toBe("unsure");
+    expect(doubt(ledger("第1話.txt", "第2話.txt"), "第3話.txt")).toBe("none");
+  });
+
+  test("上・中・下は、一覧の並びで決める。まとめて投稿済みにはしない", () => {
+    const places = [place("2.txt", 2), place("3上.txt", 3), place("3中.txt", 3), place("3下.txt", 3), place("4.txt", 4)];
+    const held = ledger("2.txt", "3上.txt");
+    expect(doubt(held, "3中.txt", places)).toBe("none");
+    expect(doubt(held, "3下.txt", places)).toBe("unsure");
+    expect(doubt(ledger("3下.txt"), "3上.txt", places)).toBe("unsure");
+    expect(postingGaps(held, { episodePath: "本文/3中.txt" }, "kakuyomu", places)).toEqual([]);
+  });
+
+  test("合本と個別が混ざっていても、合本の最後の話を出していれば、次の個別の話は言える", () => {
+    const places = [place("全話.txt", 3, true), place("第4話.txt", 4)];
+    expect(doubt(ledger({ chapter: 1 }, { chapter: 2 }, { chapter: 3 }), "第4話.txt", places)).toBe("none");
+    expect(doubt(ledger({ chapter: 1 }), "第4話.txt", places)).toBe("unsure");
+  });
+
   test.each([
     ["記録済みの最後の話の次は、言える", ["第1話.txt", "第2話.txt"], "第3話.txt", "none"],
     ["話数の無い話が公開済みでも、次の話は言える", ["第1話.txt", "第2話.txt", "登場人物紹介.txt"], "第3話.txt", "none"],
     ["後ろの話だけ記録がある", ["第3話.txt"], "第1話.txt", "unsure"],
     ["手前に記録の無い話が残る（先の話を名指しした）", ["第1話.txt", "第2話.txt"], "第5話.txt", "unsure"],
     ["名前が変わった話の記録も、古い名前の話数で比べる", ["第3話_旧名.txt"], "第1話.txt", "unsure"],
-    ["どの話か分からない記録があれば、言わない", ["第1話.txt", "消えた話.txt"], "第2話.txt", "unsure"],
+    ["どの話か分からない記録が残っていても、すぐ前を出していれば言える", ["第1話.txt", "消えた話.txt"], "第2話.txt", "none"],
+    ["わざと出していない話が手前にあっても、すぐ前を出していれば言える", ["第1話.txt", "第3話.txt"], "第4話.txt", "none"],
     ["話数の無い話だけの記録では、話数のある話は分からない", ["登場人物紹介.txt"], "第1話.txt", "unsure"],
     ["話数の無い話は、話数のある記録と前後を決められない", ["第1話.txt"], "エピローグ.txt", "unsure"],
     ["一覧に無い話", ["第1話.txt"], "第9話.txt", "unsure"],

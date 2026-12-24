@@ -214,7 +214,7 @@ async function postNewEpisodeInSession(
    * 「もう出している」と分かって、出し直しか次の話へ選び直す回（`settleDoubts` のあと）。
    * 答えたこと・促したこと・合本から選んだ話を持ち越し、同じことを2度訊かない
    */
-  resume?: { confirmed: Set<string>; parts?: NonNullable<Awaited<ReturnType<typeof readEpisode>>> }
+  resume?: { confirmed: Set<string>; pickedPost: boolean; parts?: NonNullable<Awaited<ReturnType<typeof readEpisode>>> }
 ): Promise<PostNewEpisodeResult> {
   // **この先の記録は、その作品のログファイルへ残す**（0.43.3 と同じ）。
   // 本文を読む処理は話しか受け取らないので、入口で向ける
@@ -359,6 +359,7 @@ async function postNewEpisodeInSession(
     促す（`offerRevisionOfEditedEpisodes`）。直した話が無ければ1手も増えない。
   */
   const alreadyPosted = postedSites(ledger, postTarget);
+  let pickedPost = false;
   if (episode && alreadyPosted.length > 0) {
     const edited = sitesNeedingRevision(ledger, postTarget, hashes);
     /*
@@ -369,11 +370,12 @@ async function postNewEpisodeInSession(
     const mode =
       sites.length === 0
         ? "revise"
-        : // 「未投稿のサイトへ出す」を選んだあとの選び直し。まだと答えたサイトが残るなら、もう訊かない
-          sites.some((site) => resume?.confirmed.has(`${site}:${postingEpisodeKey(postTarget)}`))
+        : // 「未投稿のサイトへ出す」を選んだあとの選び直しでは、もう訊かない
+          resume?.pickedPost
           ? "post"
           : await askPostingMode(label, sites, alreadyPosted, edited);
     if (!mode) return { changed, postedNew: posted.length > 0 };
+    pickedPost = mode === "post";
     if (mode === "revise") {
       const result = await reviseEpisode({
         store,
@@ -414,6 +416,7 @@ async function postNewEpisodeInSession(
     // もう出している話だった。名指しした回は出し直しへ、作品から始めた回は次の未投稿の話へ
     const again = await postNewEpisodeInSession(work, registry, store, episode, {
       confirmed,
+      pickedPost,
       ...(episode ? { parts } : {}),
     });
     return { changed: true, postedNew: again.postedNew };
@@ -643,7 +646,8 @@ async function settleDoubts(input: {
       ledger,
       answer === "allGaps" ? gaps : [postTarget],
       [site],
-      new Date().toISOString()
+      new Date().toISOString(),
+      true
     );
     if (!(await save(store, work, next, "投稿済みの基準線（投稿の前の確かめ）"))) return stop();
     ledger = next;

@@ -279,6 +279,24 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(env.opened).toEqual([ALPHA.newEpisodeUrl]);
   });
 
+  test("直しに来た話が片方のサイトで公開済みと分かったら、出し方を訊く（黙って別のサイトの新しい話へ進まない）", async () => {
+    patch((ledger) => void ledger.sites.push(ALPHA));
+    choose = (items) => items.find((item) => item.upto === (baselinePicks().at(-1)!.title.includes("カクヨム") ? 2 : 0));
+    await run(episodes[0]);
+    expect(picks.filter((pick) => pick.items.some((item) => "mode" in item))).toHaveLength(1);
+    expect(env.opened).toEqual([]);
+  });
+
+  test("「もう出している」と答えた話の次も、訊かずに開かない", async () => {
+    patch((ledger) => void (ledger.posts = [{ ...record(1), episodePath: "本文/紹介.txt" }]));
+    answerOne = "posted";
+    await run(episodes[0]);
+    env.opened.length = 0;
+    answerOne = undefined;
+    await run(episodes[1]);
+    expect(env.opened).toEqual([]);
+  });
+
   test("連載の次の話（記録済みの最後の話の次）では、何も訊かない", async () => {
     patch((ledger) => void (ledger.posts = [record(1)]));
     await run(episodes[1]);

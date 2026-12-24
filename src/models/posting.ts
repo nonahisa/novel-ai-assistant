@@ -615,6 +615,11 @@ export interface PostingRecord {
    */
   importedBaseline?: boolean;
   /**
+   * 投稿の前の確かめ（6.68.3 の7）で「もう出している」と答えて付けた記録か。その話を出したことは
+   * 言えるが、「ここまでしか出していない」とは言えないので、次の話が未公開だという根拠に使わない
+   */
+  answeredAlone?: boolean;
+  /**
    * 合本（1ファイルに複数話）の中の**1話だけ**を指す記録のときの話数。
    *
    * **ファイルまるごとの記録には入らない**（合本でないファイル、基準線、
@@ -1394,6 +1399,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       const site = requireSiteId(entry.site, `${entryPath}.site`);
       requireNonEmptyString(entry.postedAt, `${entryPath}.postedAt`);
       optionalBoolean(entry.importedBaseline, `${entryPath}.importedBaseline`);
+      optionalBoolean(entry.answeredAlone, `${entryPath}.answeredAlone`);
       /*
         合本の中の1話を指す記録（設計書6.68.2）。**壊れた値は直さずに
         止める**——3.5話や -1話が入ると、引く鍵が静かにずれる。
@@ -1418,6 +1424,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         // **無い印は書き足さない。** `false` を入れると、既存の台帳を
         // 読んで書き戻すだけで中身が増える
         ...(entry.importedBaseline === true ? { importedBaseline: true } : {}),
+        ...(entry.answeredAlone === true ? { answeredAlone: true } : {}),
         // 話数と並び順も同じ。**話数が読めた記録に並び順は持ち歩かない**
         ...(chapter !== null
           ? { chapter }
@@ -2160,7 +2167,9 @@ export function withBaselinePosts(
   ledger: PostingLedger,
   episodePaths: readonly PostingEpisodeTargetLike[],
   sites: readonly PostingSiteId[],
-  postedAt: string
+  postedAt: string,
+  /** 「もう出している」という答えで付けるか（`answeredAlone`） */
+  answeredAlone = false
 ): PostingLedger {
   const added: PostingRecord[] = [];
   for (const episodePath of episodePaths) {
@@ -2173,6 +2182,7 @@ export function withBaselinePosts(
         postedAt,
         ...episodeRefFields(wanted),
         importedBaseline: true,
+        ...(answeredAlone ? { answeredAlone: true } : {}),
       });
     }
   }
