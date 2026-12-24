@@ -283,6 +283,8 @@ export async function generateSynopses(
     suggestions: SubtitleSuggestion[];
   }> = [];
   let done = 0;
+  /** あらすじを作れて、保存する組に入れた話の数。**頼んだ数から引いて出さない**（中止した先まで数えてしまう） */
+  let made = 0;
   let cancelled = false;
 
   // **ほかの一括処理と重ならないよう、実行の札を取る**（設計書6.76）。
@@ -372,6 +374,7 @@ export async function generateSynopses(
             updatedAt: new Date().toISOString(),
           });
           set = result.set;
+          made++;
 
           for (const dropped of validated.rejectedSubtitles) {
             log.step(
@@ -386,6 +389,11 @@ export async function generateSynopses(
             });
           }
         } catch (error) {
+          // 止めたのは作者なので、途中で切れたこの話を失敗に数えない（ループの頭で抜ける）
+          if (token.isCancellationRequested && error instanceof AIError && error.kind === "aborted") {
+            log.step(`あらすじ生成（${episodeBodyLabel(episode)}）：中止で途中までになったので、作っていません`);
+            continue;
+          }
           /*
             全工程実行の段なら、止まった理由を渡す（設計書6.120.7）。この機能は
             失敗した話を飛ばして次の話へ進むので、1話でも残高切れ・回数の上限・
@@ -425,13 +433,14 @@ export async function generateSynopses(
 
   reportResult({
     total: pending.length,
+    made,
     failures,
     cancelled,
   });
   // 途中で止めた回は、作れたぶんを保存したうえで「取りやめ」と返す
   // （精査 R15。済んだと言うと、まとめ実行も案内も先へ進んでしまう）
   if (cancelled) return "cancelled";
-  return failures.length < pending.length ? "done" : "failed";
+  return made > 0 ? "done" : "failed";
 }
 
 /**
@@ -604,15 +613,36 @@ async function reviewSubtitles(
   }
 }
 
+/** 終わりの知らせの1文目。**作れなかったことを先に言う**（作者は最初の1文で成否を読む） */
+function describeSynopsisOutcome(result: {
+  total: number;
+  made: number;
+  failures: readonly unknown[];
+  cancelled: boolean;
+}): string {
+  const { total, made, failures } = result;
+  if (result.cancelled) {
+    if (made === 0) return "中止しました。あらすじは1話も作っていません。";
+    const rest = total - made;
+    return (
+      `中止しました。${total}話のうち、あらすじを作れたのは${made}話で、その分は保存しています。` +
+      (rest > 0 ? `残りの${rest}話は、もう一度「各話あらすじ」を押すと続きから作ります。` : "")
+    );
+  }
+  if (failures.length === 0) return `${made} 話のあらすじを作りました。`;
+  return (
+    `あらすじを作れなかった話が${failures.length}話あります。` +
+    (made > 0 ? `作れた${made}話は保存しました。` : "")
+  );
+}
+
 function reportResult(result: {
   total: number;
+  made: number;
   failures: Array<{ label: string; message: string }>;
   cancelled: boolean;
 }): void {
-  const succeeded = result.total - result.failures.length;
-  const head = result.cancelled
-    ? `中止しました。${succeeded} 話ぶんは保存しています。`
-    : `${succeeded} 話のあらすじを作りました。`;
+  const head = describeSynopsisOutcome(result);
 
   if (result.failures.length === 0) {
     vscode.window.showInformationMessage(head);
@@ -623,7 +653,10 @@ function reportResult(result: {
     .slice(0, 3)
     .map((failure) => `${failure.label}: ${failure.message}`)
     .join("\n");
-  void warnWithLog(`${head}\n失敗 ${result.failures.length} 話\n${shown}`);
+  void warnWithLog(
+    `${head}\n${result.cancelled ? `中止する前に作れなかった話：\n` : ""}${shown}` +
+      (result.failures.length > 3 ? `\nほか${result.failures.length - 3}話` : "")
+  );
 }
 
 function reportStoreError(error: unknown): void {
