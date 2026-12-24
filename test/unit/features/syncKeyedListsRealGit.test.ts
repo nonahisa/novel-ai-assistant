@@ -1,10 +1,12 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import { KeepWordStore } from "../../../src/core/keepWordStore";
+import { applyCharacterEdits, type RecordEdits } from "../../../src/core/settingsEdit";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
+import { parseCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 import {
   PLACE_SHAPES,
@@ -203,6 +205,29 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
       targetId: null,
       forms: [{ term: `${targetName}さん`, category: null, context: null, firstChapter: 1, lastChapter: 1, status: "current", evidence: null }],
       authorLocked: false,
+    });
+
+    /** 設定資料パネルで直して保存した形 */
+    const panel = (from: Item, edits: RecordEdits, updatedAt: string): Item => ({
+      ...applyCharacterEdits(parseCharacter(from), edits),
+      updatedAt,
+    });
+
+    // 「すべての話」の印は中身の無い `{}` で書く。欄が無いのと同じと読むと、付けても外しても知らせなく元へ戻る
+    test.each<[string, RecordEdits, RecordEdits, unknown]>([
+      ["付けた「すべての話」の語り手の印は、もう片方でメモを直しても消えない", {}, { narrates: "1", narratesChapters: "" }, {}],
+      ["外した「すべての話」の語り手の印は、もう片方でメモを直しても戻らない", { narrates: "1", narratesChapters: "" }, { narrates: "" }, undefined],
+    ])("片方で%s", async (_name, first, decided, narrates) => {
+      const from = panel(person(), first, "2026-12-01T00:00:00.000Z");
+      startFrom(PERSON, text(from));
+      // メモを直したほうを後にする。前は、合わせた結果が後の側と同じに見えて、印の無い側がそのまま残った
+      two.sendFromThere({ [PERSON]: text(panel(from, decided, "2026-12-04T00:00:00.000Z")) });
+      two.here.write(PERSON, text(panel(from, { authorNotes: "第3話で明かす" }, "2026-12-05T00:00:00.000Z")));
+      await sync();
+      const merged = parseCharacter(JSON.parse(two.here.read(PERSON)));
+      expect(merged.narrates).toEqual(narrates);
+      expect(merged.authorNotes).toBe("第3話で明かす");
+      expectSettled(PERSON);
     });
 
     test("片方で承認した掘り下げメモは、もう片方で紹介を手直ししても消えない", async () => {

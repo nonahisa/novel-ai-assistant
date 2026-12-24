@@ -6,6 +6,11 @@ import { isRecord } from "./isRecord";
  *
  * **表に無い欄は「作者が決める」として扱う**（片側だけの変更は残し、両側で違えば訊く）。新しい欄を
  * 足して表へ書き忘れても、訊く回数が増えるだけで、作者の決めた値が知らせなく消えることは無い。
+ *
+ * **空の欄は、ふつうは欄が無いのと同じに見る**（古い形の資料を保存し直しただけの側を、変えたと数えない）。
+ * 空の形に意味がある欄には `emptyIsValue` の印を付ける。付け忘れると、付けた・外したが知らせなく消える
+ * （語り手の印の「すべての話」は `{}`。2026-12-24）。表に無い欄は、意味を知らないので印つきとして扱う。
+ * 印の無い欄は、型と書く側を見て、空なら「無い」と同じに読まれると確かめてある（同日）。
  */
 
 /** 並びの1件の見方 */
@@ -29,8 +34,11 @@ export type FieldRule =
   | { kind: "value" }
   /** 本人を表す1つの値（名前・伏線の短い名）。両側で違えば、別の資料かもしれないので訊く */
   | { kind: "identity" }
-  /** 作者が決める。片側だけの変更は必ず残し、両側で違えば訊く */
-  | { kind: "author" }
+  /**
+   * 作者が決める。片側だけの変更は必ず残し、両側で違えば訊く。`emptyIsValue` は、空の形（`{}`・`[]`・
+   * 空の字）が「欄が無い」とは違う意味を持つ印
+   */
+  | { kind: "author"; emptyIsValue?: true }
   /** 作者が決める項目の集まり（鍵 → 値）。鍵ごとに `author` と同じ */
   | { kind: "authorMap" }
   /**
@@ -53,6 +61,8 @@ export type FieldRule =
 
 const VALUE: FieldRule = { kind: "value" };
 export const AUTHOR: FieldRule = { kind: "author" };
+/** 空の形にも意味がある欄と、この表に無い欄（意味を知らないので、空の形も落とさない） */
+export const AUTHOR_OR_UNKNOWN: FieldRule = { kind: "author", emptyIsValue: true };
 const CHAPTERS: FieldRule = { kind: "chapters" };
 const MEMO: FieldRule = { kind: "memo" };
 
@@ -130,7 +140,8 @@ export const RECORD_FIELDS: Readonly<Record<string, FieldRule>> = {
   },
   isProtagonist: AUTHOR,
   dwellings: AUTHOR,
-  narrates: AUTHOR,
+  // 地の文の語り手の印。`{}` が「すべての話」で、欄が無いのが「印なし」
+  narrates: AUTHOR_OR_UNKNOWN,
   // 承認した掘り下げメモ。番号（note_001）は2台が別々に振るので、同じ番号が同じメモとは限らない。
   // 承認した時刻（ミリ秒まで）で見分ける。重なった番号は、合わせたあとに振り直す
   aiNotes: {

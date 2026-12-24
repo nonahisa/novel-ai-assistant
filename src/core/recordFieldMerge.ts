@@ -22,6 +22,7 @@ import {
 } from "./recordChanges";
 import {
   AUTHOR,
+  AUTHOR_OR_UNKNOWN,
   FACET_PAIRS,
   FORESHADOW_STATUS_FIELDS,
   RECORD_FIELDS,
@@ -143,10 +144,13 @@ export function sameRecord(left: Fields, right: Fields): boolean {
   return [...keys].every((key) => sameBy(ruleOf(key), left[key], right[key]));
 }
 
-/** 欄の決まり。`id` の無い台帳は、欄の名前が同じでも中身が違うので表を当てない */
+/**
+ * 欄の決まり。`id` の無い台帳（年表・投稿状態など）は、欄の名前が同じでも中身が違うので表を当てない。
+ * 台帳には、空の形だけが変わって意味が変わる欄は無い（投稿状態のタグは、読んだ時刻が一緒に変わる）
+ */
 function ruleFinder(record: Fields): (key: string) => FieldRule {
   if (typeof record.id !== "string") return () => AUTHOR;
-  return (key) => (Object.hasOwn(RECORD_FIELDS, key) ? RECORD_FIELDS[key] : AUTHOR);
+  return (key) => (Object.hasOwn(RECORD_FIELDS, key) ? RECORD_FIELDS[key] : AUTHOR_OR_UNKNOWN);
 }
 
 const isForeshadow = (record: Fields): boolean =>
@@ -173,7 +177,7 @@ function mergeField(rule: FieldRule, b: unknown, o: unknown, t: unknown, sides: 
   if (rule.kind === "author") return both || sides.baseUnknown ? ASK : picked(moved);
   if (rule.kind === "authorMap") return mergeInside(() => AUTHOR, b, o, t, sides);
   if (rule.kind === "parts") {
-    return mergeInside((key) => rule.parts[key] ?? AUTHOR, b, o, t, sides);
+    return mergeInside((key) => rule.parts[key] ?? AUTHOR_OR_UNKNOWN, b, o, t, sides);
   }
 
   // 並びのはずの欄に、並びでないものが入っている（手で書き換えた資料）。無いものとして混ぜると、それが消える
@@ -515,7 +519,9 @@ function lostChanges(
 /** 作者が決める欄の持ち方。手直しした資料へも、片側だけの変更が必ず入る */
 const AUTHOR_KINDS: ReadonlySet<FieldRule["kind"]> = new Set(["author", "authorMap", "authorList"]);
 
-/** 空の欄は、欄が無いのと同じ。古い形の資料を保存し直しただけの側を、変えたと数えない */
+const emptyIsValue = (rule: FieldRule): boolean => rule.kind === "author" && rule.emptyIsValue === true;
+
+/** 空の欄は、欄が無いのと同じ（空の形に意味がある欄は `shapeBy` が見る） */
 function isBlank(value: unknown): boolean {
   if (value === undefined || value === null) return true;
   if (typeof value === "string") return value.trim() === "";
@@ -530,15 +536,19 @@ function sameBy(rule: FieldRule, left: unknown, right: unknown): boolean {
 const sameItem = (rule: ItemRule, left: unknown, right: unknown): boolean =>
   stableText(itemShape(rule, left)) === stableText(itemShape(rule, right));
 
-/** 比べるための形。空の欄を落とし、順に意味の無い並びは並べ直す */
+/** 比べるための形。空の欄を落とし（空の形に意味がある欄は残す）、順に意味の無い並びは並べ直す */
 function shapeBy(rule: FieldRule, value: unknown): unknown {
+  if (emptyIsValue(rule)) {
+    if (value === undefined || value === null) return undefined;
+    return withoutBlanks(value) ?? {};
+  }
   if (isBlank(value) || rule.kind === "memo") return undefined;
   if (rule.kind === "chapters" && Array.isArray(value)) return sortedNumbers(value);
   if ((rule.kind === "list" || rule.kind === "authorList") && Array.isArray(value)) {
     return (value as unknown[]).map((item) => stableText(itemShape(rule.item, item))).sort();
   }
   if (rule.kind === "parts" && isRecord(value)) {
-    return shapeFields(value, (key) => rule.parts[key] ?? AUTHOR);
+    return shapeFields(value, (key) => rule.parts[key] ?? AUTHOR_OR_UNKNOWN);
   }
   return withoutBlanks(value);
 }

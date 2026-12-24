@@ -107,15 +107,24 @@ export function decideWorkConfig(input: {
   };
 }
 
-/** 空の欄は、欄が無いのと同じ。片側が欄を作っただけ（ハッシュタグ無しでURLだけ入れた）を、変えたと数えない */
-function isBlank(value: unknown): boolean {
-  return (
-    value === undefined || value === null || value === "" || (Array.isArray(value) && value.length === 0)
-  );
+/**
+ * 空の形を「欄が無い」と同じに読む欄（読む側の `parseWorkConfig` で確かめてある）。中の欄もここに並べる。
+ * 片側が欄を作っただけ（ハッシュタグ無しでURLだけ入れた）を、変えたと数えない。**ここに無い欄は、空の形も
+ * 値とみなす**——この製品の知らない欄で空に意味があると、消した・付けたが知らせなく戻る（2026-12-24）
+ */
+const EMPTY_IS_NONE: ReadonlySet<string> = new Set([
+  ...["announce", "hashtags", "workUrl"],
+  ...["series", "name", "related"],
+  ...["kind", "nameOrigin", "pdfExport", "workUid", "createdAt"],
+]);
+
+function isNone(key: string, value: unknown): boolean {
+  if (value === undefined || value === null) return true;
+  return EMPTY_IS_NONE.has(key) && (value === "" || (Array.isArray(value) && value.length === 0));
 }
 
-function sameField(left: unknown, right: unknown): boolean {
-  return (isBlank(left) && isBlank(right)) || sameValue(left, right);
+function sameField(key: string, left: unknown, right: unknown): boolean {
+  return (isNone(key, left) && isNone(key, right)) || sameValue(left, right);
 }
 
 /**
@@ -135,14 +144,14 @@ function mergeConfigFields(
     const t = theirs[key];
     const machine = parent === undefined ? MACHINE_FIELDS.get(key) : undefined;
     let picked: unknown;
-    if (sameField(o, t)) picked = o ?? t;
-    else if (sameField(b, t)) picked = o;
-    else if (sameField(b, o)) picked = t;
+    if (sameField(key, o, t)) picked = o ?? t;
+    else if (sameField(key, b, t)) picked = o;
+    else if (sameField(key, b, o)) picked = t;
     else if (parent === undefined && NESTED_FIELDS.has(key) && isRecord(o) && isRecord(t)) {
       const inner = mergeConfigFields(isRecord(b) ? b : {}, o, t, key);
       if (inner.conflicts.length > 0) conflicts.push(key);
       picked = inner.value;
-    } else if (machine && !isBlank(o) && !isBlank(t)) picked = machine(o, t);
+    } else if (machine && !isNone(key, o) && !isNone(key, t)) picked = machine(o, t);
     else conflicts.push(key);
     // 片側で消した欄は、消えたままにする
     if (picked !== undefined) value[key] = picked;
