@@ -93,7 +93,16 @@ describe("設定一括抽出（この話）のコマンド", () => {
     expect(commands.indexOf(COMMAND)).toBe(commands.indexOf("novelai.extractSettings") + 1);
     const runs = runnableFeatures().map((run) => run.kind);
     expect(runs.indexOf("extractThisEpisode")).toBe(runs.indexOf("extractSettings") + 1);
-    expect(buildFeatureIndex("author")).toContain("設定一括抽出（この話）");
+    // 並ぶ「一括抽出」と見分けるため、メニューの名前は「単話プロット」と同じ言い方（作者の答え 2026-12-24）。
+    // 相談がボタンの名前で訊かれても引けるよう、目次には原稿エディターのボタンの名前も添える
+    expect(allActions().find((item) => item.command === COMMAND)?.label).toBe("単話設定抽出");
+    expect(buildFeatureIndex("author")).toContain("単話設定抽出（原稿エディターでは［設定一括抽出］）");
+  });
+
+  test("説明の束に、ほかの入口の名前（ボタンとコマンドパレット）が載っている", () => {
+    const detail = allActions().find((item) => item.command === COMMAND)?.detail ?? "";
+    expect(detail).toContain("原稿エディターの［補助］→［設定一括抽出］");
+    expect(detail).toContain("コマンドパレットの「設定一括抽出（この話）」");
   });
 
   test("後始末は作品全体の一括抽出と同じ（資料の作り直し・一覧・印・用語の色）", () => {
