@@ -220,6 +220,7 @@ caffeinate -dis npm run test:e2e:real
   - 品書きは開いて 100ms は押しても効かない（`runOnceToEnableMouseUp`）。押したあと品書きが閉じなければ1度だけ押し直す（`menuNoticeFollowUps`）。右クリックの品書きの部品（`support/sidebar.ts`）は Enter で選び直す形で、もとから避けている
 - 全件が同じ形で落ちたら、先に古いバージョンで同じテストを回す。古いバージョンでも落ちれば機械の側。ワークツリー（`git worktree add --detach <道> <コミット>`、`npm ci`、`npm run build`）で組み、落ちたテストを1〜2本回す。`repositoryRoot` はテストのファイルの場所から決まるので、そのワークツリーの dist で走る。
 - 「環境のせい」と書く前に、土台の作りを読む。前面の窓が Claude アプリのままでも、`keepOutOfTheWay` の作りどおりで正しい。落ちた瞬間の `document.activeElement`・`document.hasFocus()`・選ぶ画面の display を書き出し、`HTMLElement.prototype.focus` を包んで呼び元の stack を取ると、どこで焦点が動いたかが分かる。
+- **小分けで全件を流すときの一覧は `git ls-files 'test/e2e/*.test.ts'` で作る**（下のフォルダーも入る）。`ls test/e2e/*.test.ts` は直下だけで、写真を撮る台 `look/` が抜ける。「全件」と報告する前に、流したファイルの数をこの一覧の数と照らす（2026-12-24、246 と 267 が合わずに訂正した）
 
 ## 「同期の15ファイル」の並び
 
