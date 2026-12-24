@@ -87,6 +87,11 @@ test("設定資料の一括抽出の広報素材を撮る", async () => {
       );
       // 処理量の確認が出たら［実行］で進む（出なければ、そのまま走っている）
       await page.waitForTimeout(2_500);
+      // 読み方を選ぶ窓（1.34.0。話が複数あると先に出る）
+      if ((await quickPickRows(page)).some((row) => row.label === "ていねいに")) {
+        await pickQuickPickRow(page, "ていねいに");
+        await page.waitForTimeout(2_500);
+      }
       const rows = await quickPickRows(page);
       if (rows.some((row) => row.label === "実行")) await pickQuickPickRow(page, "実行");
       await caption("AIが読んで、設定資料にまとめていく");

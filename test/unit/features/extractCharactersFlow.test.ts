@@ -856,7 +856,8 @@ describe("人物抽出フロー", () => {
       .mockResolvedValueOnce({ text: "", truncated: true, elapsedMs: 1 })
       .mockResolvedValue(successfulResult("灯"));
 
-    await extractCharacters(work, testRegistry());
+    // まとめて送る形で見る（「ていねいに」には、まとめた塊が無い）
+    await extractCharacters(work, testRegistry(), { pace: "fast" });
 
     const prompts = state.generate.mock.calls.map(
       (call) => (call[0] as { userPrompt: string }).userPrompt

@@ -347,7 +347,7 @@ async function checkDroppedValueSurvivesReextraction(): Promise<void> {
     Object.defineProperty(vscode.window, "showInformationMessage", { configurable: true, value: record });
     Object.defineProperty(vscode.window, "showWarningMessage", { configurable: true, value: record });
     try {
-      await extractCharacters(work, registry);
+      await extractCharacters(work, registry, { pace: "fast" });
     } finally {
       Object.defineProperty(vscode.window, "showInformationMessage", informationDescriptor);
       Object.defineProperty(vscode.window, "showWarningMessage", warningDescriptor);

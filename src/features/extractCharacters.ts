@@ -16,6 +16,8 @@ import {
   type ProviderId,
 } from "../ai/types";
 import { confirmProviderReachable } from "./aiConnectivity";
+import { askExtractPace, describeExtractPace, type ExtractPace } from "./extractPace";
+import { isLocalProviderId } from "../core/localProviders";
 import { localAiDestinationNotice } from "./localAiDestination";
 import { scanWork } from "../core/scanner";
 import { readTextFile } from "../core/textFile";
@@ -370,6 +372,11 @@ export interface ExtractCharactersOptions {
    * 作品の語り手は、これまでどおり**全話の本文から**決める（読むのは手元だけで、送らない）
    */
   episode?: EpisodeExtractRequest;
+  /**
+   * 送り方（`extractPace.ts`）。省略すると、選んで違いが出るときに作者へ訊く。
+   * 渡すのは、このファイルの中の読み直し（保存つきの確認のあと）と、窓を出せない試験だけ
+   */
+  pace?: ExtractPace;
 }
 
 /**
@@ -496,6 +503,8 @@ export async function extractCharacters(
   /** この話だけの回で、読めなかったほかの話（語り手を決める本文から外す） */
   const unreadable: string[] = [];
   const rawChunks: Chunk[] = [];
+  /** 「ていねいに」の塊。隣の話とまとめない（長い話が分かれるのは同じ） */
+  const carefulChunks: Chunk[] = [];
 
   for (const ep of scan.episodes) {
     let file: Awaited<ReturnType<typeof readTextFile>>;
@@ -532,6 +541,13 @@ export async function extractCharacters(
         mergeChars,
       })
     );
+    if (!target) {
+      carefulChunks.push(
+        ...chunksOfEpisodeFile(ep.filePath, file.text, ep, { memoMarkers, maxChars: chunkChars, mergeChars: 0 }).filter(
+          (chunk) => chunk.text.trim() !== ""
+        )
+      );
+    }
   }
 
   /** 作品全体の塊。この話だけの回でも、作品の語り手はこれから決める */
@@ -545,7 +561,7 @@ export async function extractCharacters(
     1話が大きければ分かれるのは作品全体と同じ（切り方も同じ部品なので、その話だけで
     1つの塊になる作品では、前に送った答えの控えがそのまま使える）
   */
-  const chunks = target
+  let chunks = target
     ? chunksOfSources([target.source], { memoMarkers, maxChars: chunkChars, mergeChars }).filter(
         (chunk) => chunk.text.trim() !== ""
       )
@@ -639,10 +655,71 @@ export async function extractCharacters(
     loaded.characters
   );
 
-  // 未処理チャンクの件数を先に出して確認を取る
-  const pending = chunks.filter(
-    (c) => !cache.get(c.hash, cacheKeyBase)
+  const pendingOf = (list: readonly Chunk[]): Chunk[] =>
+    list.filter((c) => !cache.get(c.hash, cacheKeyBase));
+
+  /*
+    **目安は送る量と速さから出す**（設計書6.8.19。ノートPCの実機、
+    2026-09-23）。「1チャンク20秒」の決め打ちだけだった頃、CPUだけの
+    Ollama で5チャンクが「目安 2 分」と出て、実際は約31分かかった。
+    CPUだけの機械では本文の読み込みが時間の大半になる。
+
+    送る字数は料金の目安（`buildExtractionCostNotice`）と同じ組み方で
+    数える——指示・本文・既知の人物名。速さを測っていなければ、
+    これまでの20秒へ落ちる（遅い値を勝手に仮定しない）。
+  */
+  const knownNamesForEstimate = buildKnownCharacterNamesForPrompt(
+    loaded.characters,
+    []
   );
+  const estimateOf = (list: readonly Chunk[]): string | undefined => {
+    const estimate = estimateCallsTimeFor({
+      providerId: resolved.provider.id,
+      model: resolved.model,
+      feature: "character_extract",
+      inputChars: list.map(
+        (chunk) =>
+          BASE_SYSTEM_PROMPT.length +
+          buildCharacterExtractPrompt({
+            chunkText: chunk.text,
+            chapterLabel: describeChunk(chunk),
+            knownCharacterNames: knownNamesForEstimate,
+          }).length
+      ),
+      fallbackSecondsPerCall: EXTRACT_FALLBACK_SECONDS_PER_CHUNK,
+    });
+    return estimate && describeCallTimeEstimate(estimate);
+  };
+
+  /*
+    **作品全体の回は、送り方をそのつど選ぶ**（作者の答え 2026-12-24。`extractPace.ts`）。
+    まとめると塊は必ず減るので、数が同じなら2つは同じ塊で、訊いても変わらない
+    （まとめない設定のときも同じ）。
+    種別ごとの抽出は、どちらかで全話を読んであれば、その答えから取り出すだけにする
+    （訊いて違うほうを選ぶと、済んだはずの全話を送り直す）
+  */
+  let pace: ExtractPace | undefined;
+  if (!target && mergeChars > 0 && carefulChunks.length !== chunks.length) {
+    const pendingBy = { fast: pendingOf(chunks), careful: pendingOf(carefulChunks) };
+    pace = options.pace;
+    if (!pace && options.kinds) {
+      if (pendingBy.careful.length === 0) pace = "careful";
+      else if (pendingBy.fast.length === 0) pace = "fast";
+    }
+    pace ??= await askExtractPace(
+      work,
+      {
+        fast: { pending: pendingBy.fast.length, time: estimateOf(pendingBy.fast) },
+        careful: { pending: pendingBy.careful.length, time: estimateOf(pendingBy.careful) },
+      },
+      { showCalls: !isLocalProviderId(resolved.provider.id) }
+    );
+    if (!pace) return "cancelled";
+    if (pace === "careful") chunks = carefulChunks;
+  }
+
+  // 未処理チャンクの件数を先に出して確認を取る
+  const pending = pendingOf(chunks);
 
   // **未保存があるときは、処理済みばかりでも確認を出す**（作者の判断 2026-11-02）。
   // ここで読んだのは保存前のファイルなので「処理済み」は当てにならない
@@ -671,35 +748,7 @@ export async function extractCharacters(
       return "failed";
     }
 
-    /*
-      **目安は送る量と速さから出す**（設計書6.8.19。ノートPCの実機、
-      2026-09-23）。「1チャンク20秒」の決め打ちだけだった頃、CPUだけの
-      Ollama で5チャンクが「目安 2 分」と出て、実際は約31分かかった。
-      CPUだけの機械では本文の読み込みが時間の大半になる。
-
-      送る字数は料金の目安（`buildExtractionCostNotice`）と同じ組み方で
-      数える——指示・本文・既知の人物名。速さを測っていなければ、
-      これまでの20秒へ落ちる（遅い値を勝手に仮定しない）。
-    */
-    const knownNamesForEstimate = buildKnownCharacterNamesForPrompt(
-      loaded.characters,
-      []
-    );
-    const timeEstimate = estimateCallsTimeFor({
-      providerId: resolved.provider.id,
-      model: resolved.model,
-      feature: "character_extract",
-      inputChars: pending.map(
-        (chunk) =>
-          BASE_SYSTEM_PROMPT.length +
-          buildCharacterExtractPrompt({
-            chunkText: chunk.text,
-            chapterLabel: describeChunk(chunk),
-            knownCharacterNames: knownNamesForEstimate,
-          }).length
-      ),
-      fallbackSecondsPerCall: EXTRACT_FALLBACK_SECONDS_PER_CHUNK,
-    });
+    const timeEstimate = estimateOf(pending);
     // 表示する上限と、実際に送る上限を同じ値にする。
     // 金額に関わる表示なので、送っていない上限を目安として出さない
     const configuredMaxOutputTokens = resolveMaxOutputTokens();
@@ -717,12 +766,11 @@ export async function extractCharacters(
       (target
         ? `${runName}${target.label.includes(target.fileName) ? "" : ` ${target.fileName}`}\n`
         : "") +
+      (pace ? `読み方: ${describeExtractPace(pace)}\n` : "") +
       `${chunks.length} チャンク中 ${pending.length} 件を処理します` +
       `（処理済み ${chunks.length - pending.length} 件はスキップ）。\n` +
       `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
-      (timeEstimate
-        ? describeCallTimeEstimate(timeEstimate)
-        : "目安は出せません") +
+      (timeEstimate ?? "目安は出せません") +
       "\n" +
       costNotice;
     if (options.presaved) {
@@ -750,6 +798,8 @@ export async function extractCharacters(
         ...options,
         presave: undefined,
         presaved: true,
+        // 選んだ送り方のまま読み直す（同じことを2回訊かない）
+        pace,
       });
     }
   }
@@ -773,6 +823,7 @@ export async function extractCharacters(
   log.step(
     `抽出を開始: ${work.title}${scopeNote} / ${resolved.provider.displayName} / ` +
       `${resolved.model} / ${chunks.length}チャンク / ` +
+      (pace ? `${describeExtractPace(pace)} / ` : "") +
       // **なぜこの大きさか**も残す。待ち時間に収めるために縮めた回
       // （2026-09-23）は、書かないと作者には設定が効いていないように見える
       `${describeChunkSettings(chunkSettings)} / v${CHARACTER_EXTRACT_VERSION}`

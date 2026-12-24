@@ -126,7 +126,8 @@ const runEpisode = (relative: string, line?: number, options: object = {}) =>
     episode: { filePath: pathOf(relative), line },
   });
 
-const runWhole = () => extractCharacters(harness.work, harness.registry());
+/** 作品全体。送り方は「速く」（まとめて送る、前からの形）。選ぶ窓は `extractPace.test.ts` が見る */
+const runWhole = () => extractCharacters(harness.work, harness.registry(), { pace: "fast" });
 
 const messages = (): string => harness.notices.map((notice) => notice.message).join("\n");
 

@@ -563,7 +563,7 @@ export async function run(): Promise<void> {
         value: async () => undefined,
       });
       try {
-        await extractCharacters(work, configuredRegistry);
+        await extractCharacters(work, configuredRegistry, { pace: "fast" });
       } finally {
         Object.defineProperty(
           vscode.window,
