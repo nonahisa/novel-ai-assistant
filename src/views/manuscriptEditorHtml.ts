@@ -1198,7 +1198,8 @@ body.clipped #cheer { white-space: normal; }
   100% { background: transparent; }
 }
 #surface.review-locked #write,
-#surface.review-locked #compose {
+#surface.review-locked #compose,
+#surface.review-locked #rline {
   outline: 2px solid var(--vscode-errorForeground, #f14c4c);
   outline-offset: -2px;
 }
@@ -2239,9 +2240,12 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
      **回しても何も起きなかった**（作者の報告、2026-09-10）。
 
      ここで縦回転を横の送りへ写す。付ける先は、すでに scrollLeft を
-     動かしている面そのもの（打つ面と組んで書く面）——重ね敷き
-     （#marks・#aloudmarks）は pointer-events:none で、転がすのは
+     動かしている面そのもの（打つ面・組んで書く面・右傍線の入力欄）——
+     重ね敷き（#marks・#aloudmarks）は pointer-events:none で、転がすのは
      打つ面の scroll の知らせ（syncMarksScroll）なので、触らなくてよい。
+     **縦書きの面を足したら、ここにも足す**（右傍線の入力欄を忘れて、設定
+     「変換中の線」が右の作者の画面が動かなかった。2026-12-24）。右傍線の
+     入力欄は後ろで作るので、付けるのは rline の塊の中。
   */
 
   /**
@@ -10702,6 +10706,8 @@ ${RIGHT_IME_LINE_SOURCE}
     return true;
   }
 
+  // 縦書きのホイール（設計書6.25.4）。打つ面・組んで書く面と同じ受け口を付ける
+  attachVerticalWheel(rline);
   rline.addEventListener("focus", rlAdoptWrite);
   rline.addEventListener("scroll", rlReportBounds);
   window.addEventListener("resize", rlReportBounds);
@@ -11844,6 +11850,7 @@ ${RIGHT_IME_LINE_SOURCE}
   }
   write.addEventListener("click", aloudJumpToClick);
   compose.addEventListener("click", aloudJumpToClick);
+  rline.addEventListener("click", aloudJumpToClick);
 
   if (aloudUsable()) {
     /*

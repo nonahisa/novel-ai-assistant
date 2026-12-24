@@ -169,6 +169,8 @@ describe("校閲中の帯と赤い枠", () => {
     // 赤い枠は縦書き・横書きどちらの面にも付く
     expect(html).toContain("#surface.review-locked #write");
     expect(html).toContain("#surface.review-locked #compose");
+    // 設定「変換中の線」が右のときの面にも付ける（無いと、書けない理由が枠から分からない。2026-12-24）
+    expect(html).toContain("#surface.review-locked #rline");
   });
 
   it("校閲中を受けたら、帯を出し、枠を赤くし、打つ面の打鍵を止める（面は読み取り専用にしない）", () => {

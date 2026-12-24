@@ -13,7 +13,7 @@ import { pressWorkbenchKey } from "./workbenchDom";
 
 /** 縦書きにするキー（`findingJumpVertical.test.ts` と同じ組。起こすたびに別の keybindings.json） */
 const OPEN_VERTICAL_KEY = "ctrl+alt+shift+v";
-const OPEN_VERTICAL_PRESS = "Control+Alt+Shift+KeyV";
+export const OPEN_VERTICAL_PRESS = "Control+Alt+Shift+KeyV";
 
 export const VERTICAL_LAUNCH = {
   keybindings: [{ key: OPEN_VERTICAL_KEY, command: "novelai.openVertical" }],

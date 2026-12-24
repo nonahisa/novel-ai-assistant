@@ -21,7 +21,14 @@ const tcyBlock = [
   /^ {2}function composeTcyRuns\(value\) \{[\s\S]*?^ {2}\}$/m.exec(code)?.[0] ?? "",
 ].join("\n");
 
+/** ホイールの縦回転を横の送りへ写す本物（打つ面・組んで書く面と同じもの。塊の外にある） */
+const wheelBlock = ["wheelStep", "attachVerticalWheel"]
+  .map((name) => new RegExp(`^ {2}function ${name}\\([\\s\\S]*?^ {2}\\}$`, "m").exec(code)?.[0] ?? "")
+  .join("\n");
+
 interface Harness {
+  /** 欄の上でホイールを回す。戻り値は、欄の横の送りと、既定の動きを止めたか */
+  wheel(event: Record<string, unknown>): { scrollLeft: number; prevented: boolean };
   refresh(): void;
   setSetting(value: string): void;
   setVertical(value: boolean): void;
@@ -175,8 +182,19 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function requestAnimationFrame(fn) { frames.push(fn); return frames.length; }
     function cancelAnimationFrame() {}
     ${tcyBlock}
+    ${wheelBlock}
     ${block}
     return {
+      wheel(event) {
+        let prevented = false;
+        const sent = Object.assign(
+          { deltaX: 0, deltaY: 0, deltaMode: 0, shiftKey: false, ctrlKey: false, altKey: false, metaKey: false },
+          event,
+          { preventDefault() { prevented = true; } }
+        );
+        for (const fn of listeners.wheel || []) fn(sent);
+        return { scrollLeft: element.scrollLeft, prevented };
+      },
       drawnHtml() { return element.innerHTML; },
       characterBounds(start, end) {
         for (const fn of listeners["ec:characterboundsupdate"] || []) fn({ rangeStart: start, rangeEnd: end });
@@ -281,6 +299,52 @@ describe("右傍線の入力欄のつなぎ", () => {
     expect(h.bodyClasses.has("rline")).toBe(false);
     expect(h.calls.at(-1)).toBe("composeEnter");
     expect(h.composeWanted()).toBe(false);
+  });
+
+  /** 作者の報告 2026-12-24「統合縦書きでマウスのローラー動かしてもスクロールしなかった」（設計書6.25.4） */
+  describe("マウスのホイール", () => {
+    function right(): Harness {
+      const h = harness({ editContext: true, composeOn: true });
+      h.setSetting("right");
+      h.refresh();
+      expect(h.isOn()).toBe(true);
+      return h;
+    }
+
+    it("手前へ回すと読み進む向き（左）へ送り、戻すと戻る", () => {
+      const h = right();
+      expect(h.wheel({ deltaY: 120 })).toEqual({ scrollLeft: -120, prevented: true });
+      expect(h.wheel({ deltaY: -120 })).toEqual({ scrollLeft: 0, prevented: true });
+    });
+
+    it("縦横を切り替えて入り直したあとも、1回の回転で1回ぶんだけ送る", () => {
+      const h = right();
+      h.setVertical(false);
+      h.refresh();
+      h.setVertical(true);
+      h.refresh();
+      expect(h.wheel({ deltaY: 100 })).toEqual({ scrollLeft: -100, prevented: true });
+    });
+
+    it("修飾キー付き・横なぞりは、ほかの面と同じく既定にまかせる", () => {
+      const h = right();
+      for (const event of [
+        { deltaY: 120, ctrlKey: true },
+        { deltaY: 120, shiftKey: true },
+        { deltaY: 120, altKey: true },
+        { deltaY: 120, metaKey: true },
+        { deltaX: 120, deltaY: 30 },
+      ]) {
+        expect(h.wheel(event), JSON.stringify(event)).toEqual({ scrollLeft: 0, prevented: false });
+      }
+    });
+  });
+
+  /** 押した所のカーソルは打つ面の値にも置く（rlSyncWriteCaret）ので、読み直す所の決め方は同じでよい */
+  it("読み上げ中に本文を押すと、ほかの面と同じくそこから読み直す受け口が付いている", () => {
+    for (const face of ["write", "compose", "rline"]) {
+      expect(code, face).toContain(`${face}.addEventListener("click", aloudJumpToClick);`);
+    }
   });
 
   it("打った字は打つ面の値を揃えて send で送る（同じ道）", () => {

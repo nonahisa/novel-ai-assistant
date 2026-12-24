@@ -1272,9 +1272,24 @@ describe("脚本の組み方", () => {
 describe("縦書きのホイール", () => {
   it("面にwheelのリスナーが付いている", () => {
     expect(html).toMatch(/face\.addEventListener\(\s+"wheel",/);
-    // 付ける先は、すでに scrollLeft を動かしている2つの面
+    // 付ける先は、すでに scrollLeft を動かしている面
     expect(html).toContain("attachVerticalWheel(write);");
     expect(html).toContain("attachVerticalWheel(compose);");
+  });
+
+  /**
+   * **縦書きになる面の全部に付ける**（作者の報告 2026-12-24「統合縦書きでマウスのローラー
+   * 動かしてもスクロールしなかった」）。設定「変換中の線」が右だと本文は #rline に出るのに、
+   * 付け先が上の2つだけだった。面を足したときの付け忘れも拾えるよう、付け先は字で写さず
+   * 見た目の決まり（vertical-rl）から引く
+   */
+  it("縦書きに組む面のうち、押して転がせるものの全部に付いている", () => {
+    const vertical = [...html.matchAll(/((?:body\.vertical #\w+[,\s]*)+)\{\s*writing-mode: vertical-rl;/g)]
+      .flatMap((rule) => [...rule[1].matchAll(/#(\w+)/g)].map((id) => id[1]));
+    // 重ね敷きの2枚は押しも転がしも受けない（pointer-events: none）。打つ面に合わせて動く
+    const faces = vertical.filter((id) => id !== "marks" && id !== "aloudmarks");
+    expect(faces.sort()).toEqual(["compose", "rline", "write"]);
+    for (const id of faces) expect(html, id).toContain(`attachVerticalWheel(${id});`);
   });
 
   it("縦回転を、横の送り（scrollLeft）へ写す", () => {
