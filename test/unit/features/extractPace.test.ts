@@ -171,6 +171,27 @@ describe("送り方を替えて回し直したとき", () => {
     expect(after?.appearedChapters).toEqual(expect.arrayContaining(before?.appearedChapters as number[]));
   });
 
+  test("同じ答えで回し直しても、残っている承認待ちを知らせ、「提案を見る」を出す", async () => {
+    const shown: unknown[][] = [];
+    const original = window.showInformationMessage;
+    window.showInformationMessage = (async (...args: unknown[]) => {
+      shown.push(args);
+      return undefined;
+    }) as never;
+    try {
+      harness.answer = () => ({ characters: [{ name: "灯", appearance: "赤い外套", evidence: wave }] });
+      await run();
+      expect(shown.at(-1)?.[0]).toContain("既存人物への更新 1名は承認待ちです");
+      const before = await pendingOf();
+      await run();
+      expect(await pendingOf()).toEqual(before);
+      expect(shown.at(-1)?.[0]).toContain("前からの承認待ちが1名");
+      expect(shown.at(-1)).toContain("提案を見る");
+    } finally {
+      window.showInformationMessage = original;
+    }
+  });
+
   test("片方で済んだ話を送り直すなら、そのことが行に出る", async () => {
     await run();
     await run();

@@ -270,6 +270,8 @@ interface ExtractionSummaryCounts {
   mobs: number;
   /** 既存人物への更新のうち、承認待ちに回した人数 */
   pendingUpdates: number;
+  /** 前の回からの承認待ちのうち、この回では変わらなかった人数（重ねる回だけ） */
+  waitingUpdates?: number;
   /**
    * 語り手を捨てた断りを、すでに画面に出した呼び名（作者の裁定、2026-10-01）。
    * 同じ呼び名は2回目から画面の断りへ並べない（操作ログには毎回残る）
@@ -1241,6 +1243,8 @@ export async function extractCharacters(
 
   /** 承認待ちに回した更新の件数。要約で作者へ知らせる */
   let pendingUpdateCount = 0;
+  /** そのうち、前からの更新案の上に積み直した件数 */
+  let restagedCount = 0;
   /** 保留に失敗した場合の説明。要約の先頭へ足す */
   let settingsNoticePrefix = "";
 
@@ -1315,6 +1319,7 @@ export async function extractCharacters(
       if (episodeBase) {
         const { staged, held } = await stageEpisodeUpdates(work, updatedCharacters, episodeBase);
         pendingUpdateCount = staged;
+        restagedCount = updatedCharacters.filter((character) => episodeBase?.overlaid.has(character.id)).length;
         if (held.length > 0) {
           settingsNoticePrefix =
             `\n${held.join("・")} の変更は承認待ちにしていません。` +
@@ -1332,6 +1337,13 @@ export async function extractCharacters(
         (error instanceof Error ? error.message : String(error));
     }
   }
+
+  /*
+    **承認待ちに重ねる回は、同じ答えなら「更新 0名」になる**（2026-12-24）。前からの分が
+    残っていることを言わないと、作者は承認するものが無いと思う
+  */
+  const waitingUpdateCount = Math.max(0, (episodeBase?.overlaid.size ?? 0) - restagedCount);
+  baseCounts.waitingUpdates = waitingUpdateCount;
 
   if (newCharacters.length > 0) {
     if ((await store.dirtyDocumentPaths()).length > 0) {
@@ -1596,7 +1608,7 @@ export async function extractCharacters(
     // **承認待ちがあるなら、いちばん上に置く**（作者の指摘、2026-09-01）。
     // 抽出のあとに作者が決めるのは「全部反映するか、1件ずつ選ぶか」で、
     // それを引き受けるのは提案パネルである（設計書5.6・6.57.1）
-    ...(pendingUpdateCount > 0 || narratorMoveCount > 0 ? ["提案を見る"] : []),
+    ...(pendingUpdateCount > 0 || waitingUpdateCount > 0 || narratorMoveCount > 0 ? ["提案を見る"] : []),
     ...(failures.length > 0 ? ["詳細を表示", "ログを表示"] : []),
     ...(hasSettingsFailure ? ["設定を開く"] : []),
     ...(merged ? ["設定資料を見る"] : []),
@@ -1907,6 +1919,10 @@ function buildExtractionSummary(counts: ExtractionSummaryCounts): string {
     // 作者は「更新0名」を見て何も増えなかったと思ってしまう
     (counts.pendingUpdates > 0
       ? `\n既存人物への更新 ${counts.pendingUpdates}名は承認待ちです（「設定資料更新分反映」から確認できます）`
+      : "") +
+    ((counts.waitingUpdates ?? 0) > 0
+      ? `\n${counts.pendingUpdates > 0 ? "ほかに、" : ""}前からの承認待ちが${counts.waitingUpdates}名残っています` +
+        (counts.pendingUpdates > 0 ? "" : "（「設定資料更新分反映」から確認できます）")
       : "")
   );
 }

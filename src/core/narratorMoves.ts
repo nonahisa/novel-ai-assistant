@@ -183,7 +183,7 @@ export function findNarratorMoves(
       evidence &&
       chapters.some((chapter) =>
         sourcesOf(chapter).some((source) =>
-          evidenceInNarratorScene(source.text, narratorFirstPerson, evidence)
+          evidenceInNarratorScene(source.text, narratorFirstPerson, evidence, [character.name, ...character.aliases])
         )
       )
     );

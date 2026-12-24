@@ -293,6 +293,21 @@ describe("抽出の検算（主人公でない語り手の場面）", () => {
     ]);
   });
 
+  test.each([
+    ["台詞と地の文を1つにまとめた引用", "『因！』　小声ながら俺の声は部屋じゅうに響いた"],
+    ["名前を呼ぶだけの短い引用", "「因！」"],
+  ])("検算を通る形の根拠（%s）が主人公の場面にあれば、記録ごとは落とさない", (_label, evidence) => {
+    const said = "「因！」\n　小声ながら俺の声は部屋じゅうに響いた。\n";
+    const result = validateCharacterExtractResult(
+      answerOf({ evidence, firstPerson: "余", aliases: ["因"] }),
+      chunkOf(`${HERO_SCENE}${said}\n◇◆◇◆\n\n${PRINCE_SCENE}`),
+      options
+    );
+    expect(result.rejected).toEqual([]);
+    expect(result.accepted).toHaveLength(1);
+    expect(result.accepted[0].data.firstPerson).toBeUndefined();
+  });
+
   test("根拠が同じ話の一人称の無い場面にあり、一人称がその場面の形なら記録ごと落とす（実データの第12話の形）", () => {
     const twelfth = `${PRINCE_SCENE}\n◇◆◇◆\n\n　執務室で若い皇帝に声をかけたのは、宰相の側近だった。\n「はい、皇子殿下は、どの教科も優秀でございます」\n`;
     const result = validateCharacterExtractResult(

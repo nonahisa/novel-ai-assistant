@@ -1,6 +1,6 @@
 import type { Character, FirstPersonVariant } from "../models/character";
 import { segmentsOf, type Chunk } from "./chunker";
-import { evidenceSegments, groundingFragments, groundingText, normalizeForComparison } from "./groundedEvidence";
+import { groundingFragments, groundingText, normalizeForComparison } from "./groundedEvidence";
 import { detectNarrator, firstPersonOwners, type NarratorHint } from "./narrator";
 import {
   chunkChapters,
@@ -260,17 +260,17 @@ export function appearsInScenes(
   firstPerson: string | null,
   sceneTexts: readonly string[]
 ): boolean {
-  const joined = normalizeForComparison(sceneTexts.join("\n"));
+  const joined = groundingText(sceneTexts.join("\n"));
   if (!joined) return false;
   const names = [person.name, ...person.aliases]
-    .map((name) => normalizeForComparison(name ?? ""))
+    .map((name) => groundingText(name ?? ""))
     .filter((name) => name.length >= SCENE_NAME_MIN_LENGTH);
   if (names.some((name) => joined.includes(name))) return true;
   if (!firstPerson) return false;
   return person.firstPerson.variants.some(
     (variant) =>
       variant.form.trim() === firstPerson &&
-      evidenceSegments(variant.evidence).some((fragment) => joined.includes(fragment))
+      groundingFragments(variant.evidence, [person.name, ...person.aliases]).some((fragment) => joined.includes(fragment))
   );
 }
 
@@ -538,7 +538,10 @@ export function suspectForeignFirstPersonVariants(
       if (same.length === 0) continue;
       if (
         variant.evidence &&
-        evidenceInNarratorScene(source.text, context.narrator.firstPerson, variant.evidence)
+        evidenceInNarratorScene(source.text, context.narrator.firstPerson, variant.evidence, [
+          character.name,
+          ...character.aliases,
+        ])
       ) {
         groundedInNarratorScene = true;
       }
@@ -578,21 +581,26 @@ export function describeSuspectVariant(suspect: SuspectFirstPersonVariant): {
  * 「主人公でない場面の外」では足りない（実データ、2026-10-10）。第12話の
  * 根拠「皇子殿下は、どの教科も優秀でございます」は、皇子の章の後半——
  * 一人称の無い、皇帝と側近の場面——の台詞で、そこを主人公の側と数えると
- * 取り違えの言い分けを疑えなかった
+ * 取り違えの言い分けを疑えなかった。
+ *
+ * 断片は抽出の検算と同じもの（`groundingFragments`）。切り方が違うと、検算を通った引用が
+ * ここだけ「見つからない」になり、主人公の答えを記録ごと落とす（2026-12-24）
  */
 export function evidenceInNarratorScene(
   text: string,
   narratorFirstPerson: string,
-  evidence: string
+  evidence: string,
+  /** その人物の名前と別名（`foreignSceneOfEvidence` と同じ） */
+  names: readonly string[] = []
 ): boolean {
-  const fragments = evidenceSegments(evidence);
+  const fragments = groundingFragments(evidence, names);
   if (fragments.length === 0) return false;
   const lines = text.split("\n");
   return sceneRanges(lines).some((range) => {
     const body = lines.slice(range.start, range.end).join("\n");
     const found = narrationFirstPersonOf(body, FOREIGN_SCENE_MIN_FIRST_PERSON);
     if (found?.word !== narratorFirstPerson) return false;
-    const normalized = normalizeForComparison(body);
+    const normalized = groundingText(body);
     return fragments.some((fragment) => normalized.includes(fragment));
   });
 }
