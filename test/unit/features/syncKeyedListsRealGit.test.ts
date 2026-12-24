@@ -1,12 +1,13 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import { KeepWordStore } from "../../../src/core/keepWordStore";
+import { applyMappingToRecord, buildRenameMapping } from "../../../src/core/nameRename";
 import { applyCharacterEdits, type RecordEdits } from "../../../src/core/settingsEdit";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
-import { parseCharacter } from "../../../src/models/character";
+import { characterFileName, parseCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 import {
   PLACE_SHAPES,
@@ -228,6 +229,22 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
       expect(merged.narrates).toEqual(narrates);
       expect(merged.authorNotes).toBe("第3話で明かす");
       expectSettled(PERSON);
+    });
+
+    test("片方で一括で付け替えた名前は、もう片方でメモを書いていても、ファイルの名前と中の名前の両方に残る", async () => {
+      const from = parseCharacter(person());
+      const [before, after] = [from, { ...from, name: "蒼太" }].map((one) => `設定/characters/${characterFileName(one)}`);
+      startFrom(before, text({ ...from }));
+      const memo = text(panel(person(), { authorNotes: "第3話で明かす" }, "2026-12-05T00:00:00.000Z"));
+      two.sendFromThere({ [before]: memo });
+      const renamed = applyMappingToRecord(from, buildRenameMapping(from, "蒼太"), { newName: "蒼太", dropAliases: [from.name], applyCharacterLinks: true });
+      two.here.remove(before);
+      two.here.write(after, text({ ...renamed, updatedAt: "2026-12-04T00:00:00.000Z" }));
+      await sync();
+      expect(two.here.exists(before)).toBe(false);
+      const merged = parseCharacter(JSON.parse(two.here.read(after)));
+      expect([merged.name, merged.authorNotes]).toEqual(["蒼太", "第3話で明かす"]);
+      expectSettled(after);
     });
 
     test("片方で承認した掘り下げメモは、もう片方で紹介を手直ししても消えない", async () => {

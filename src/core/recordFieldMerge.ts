@@ -185,8 +185,9 @@ function mergeField(rule: FieldRule, b: unknown, o: unknown, t: unknown, sides: 
     return ASK;
   }
 
-  // 名前を両側で別のものにした（分かれる前が無ければ、別々に作った別の資料）
-  if (both && rule.kind === "identity") return ASK;
+  // 名前は、片側だけの変更なら相手が手直しした資料でも残す（作者の一括置き換え。落とすと、ファイルの名前と
+  // 中の名前が食い違う）。両側で別のものにしたら訊く（分かれる前が無ければ、別々に作った別の資料）
+  if (rule.kind === "identity") return both ? ASK : picked(moved);
 
   if (rule.kind === "authorList") return both ? mergeAuthorItems(rule.item, b, o, t) : picked(moved);
 
@@ -213,7 +214,6 @@ function mergeField(rule: FieldRule, b: unknown, o: unknown, t: unknown, sides: 
     case "list":
       return mergeItems(rule.item, b, o, t, sides);
     case "value":
-    case "identity":
     case "memo":
       return picked(sides.newerIsTheirs ? t : o);
   }
@@ -530,14 +530,14 @@ function lostChanges(
     const intoConfirmed = oursMoved
       ? sides.confirmedTheirs && !sides.confirmedOurs
       : sides.confirmedOurs && !sides.confirmedTheirs;
-    if (intoConfirmed && !AUTHOR_KINDS.has(rule.kind)) continue;
+    if (intoConfirmed && !ALWAYS_KEPT.has(rule.kind)) continue;
     lost.push(key);
   }
   return lost;
 }
 
-/** 作者が決める欄の持ち方。手直しした資料へも、片側だけの変更が必ず入る */
-const AUTHOR_KINDS: ReadonlySet<FieldRule["kind"]> = new Set(["author", "authorMap", "authorList"]);
+/** 手直しした資料へも、片側だけの変更が必ず入る欄の持ち方（作者が決める欄と、名前） */
+const ALWAYS_KEPT: ReadonlySet<FieldRule["kind"]> = new Set(["identity", "author", "authorMap", "authorList"]);
 
 const emptyIsValue = (rule: FieldRule): boolean => rule.kind === "author" && rule.emptyIsValue === true;
 
