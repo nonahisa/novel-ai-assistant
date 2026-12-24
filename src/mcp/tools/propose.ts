@@ -381,7 +381,7 @@ export function settingsPropose(
     );
   }
 
-  const { records } = readSettingsRecords(
+  const { records, unreadableFiles } = readSettingsRecords(
     input.folder,
     SETTINGS_SUBDIRS.characters,
     parseCharacter
@@ -392,6 +392,14 @@ export function settingsPropose(
     書き換わる——「迷ったら断る」の側に倒す。
   */
   const existing = records.find((record) => record.name === name);
+  // **「居ない」と「読めない」を分ける**（2026-12-24）。読めないファイルの中の人を居ないとみなすと、
+  // 同じ人の新規の案になり、作者が採ると人物が2人になる
+  if (!existing && unreadableFiles.length > 0) {
+    throw new McpToolError(
+      `提案を置いていません。「${name}」は読めた台帳に見当たりませんが、読めない人物ファイル（${unreadableFiles.join("、")}）の中の人かもしれないため、` +
+        "新しい人物の案にはしませんでした。作者にそのファイルを直してもらってから、もう一度呼んでください。"
+    );
+  }
 
   const base: Character = existing
     ? { ...existing }

@@ -31,6 +31,7 @@ import {
   McpToolError,
   SYNOPSES_FILE,
   describeError,
+  stashLeftNote,
   workTitleOf,
 } from "./shared";
 import {
@@ -38,6 +39,7 @@ import {
   resolveEpisodeForSynopsis,
   writeSynopsisStash,
   type EpisodeSynopsisStashEntry,
+  type SynopsisStash,
 } from "./synopsisStash";
 import { relativeToRoot } from "./relativeTo";
 
@@ -288,8 +290,8 @@ function commitEpisodes(folder: string, root: string, dryRun: boolean): Episodes
     捨てた件は、もう一度保存しても同じ結果になるだけなので消してよい。
     **書けなかったら残す**（直してからもう一度保存できるように）。紹介文の貯めは残す
   */
-  const stashCleared = !dryRun && failed.length === 0;
-  if (stashCleared) writeSynopsisStash(folder, { ...stash, episodes: [] });
+  const cleared = dryRun || failed.length > 0 ? null : clearStash(folder, { ...stash, episodes: [] });
+  const stashCleared = cleared?.ok === true;
 
   return {
     kind: "episodes",
@@ -302,13 +304,13 @@ function commitEpisodes(folder: string, root: string, dryRun: boolean): Episodes
     file: wrote ? relativeTarget : null,
     recoveryPath: recoveryPath ? relativeToRoot(root, recoveryPath) : null,
     stashCleared,
-    nextStep: dryRun
+    nextStep: (dryRun
       ? "dryRun です。何も書いていません。dryRun を外すと、この内訳で保存します。"
       : failed.length > 0
         ? "保存できませんでした。理由を作者に伝えてください（貯めた答えは残しています）。"
         : created.length > 0
           ? "各話あらすじを保存しました。VS Code の［各話あらすじ］の資料で確かめられます。設定/synopsis.md の各話あらすじの欄は、拡張機能で設定資料集を出力したときに組み直されます。"
-          : "足せる話がありませんでした（refused・discarded に理由があります）。",
+          : "足せる話がありませんでした（refused・discarded に理由があります）。") + (cleared?.note ?? ""),
     note:
       "拡張機能の［各話あらすじ］と同じ検算を通した答えを、同じ形（設定/chapter_synopses.json）で保存しました。" +
       "まだあらすじの無い話だけを足し、既にある話は変えていません（拡張機能は本文の変わった話を作り直します）。" +
@@ -483,8 +485,8 @@ function commitBlurb(folder: string, root: string, dryRun: boolean): BlurbCommit
     }
   }
 
-  const stashCleared = !dryRun && failed.length === 0;
-  if (stashCleared) writeSynopsisStash(folder, { ...stash, blurb: null });
+  const cleared = dryRun || failed.length > 0 ? null : clearStash(folder, { ...stash, blurb: null });
+  const stashCleared = cleared?.ok === true;
 
   return {
     kind: "blurb",
@@ -499,13 +501,13 @@ function commitBlurb(folder: string, root: string, dryRun: boolean): BlurbCommit
     tooLong: measured.tooLong,
     blurb: created ? null : entry.blurb,
     stashCleared,
-    nextStep: dryRun
+    nextStep: (dryRun
       ? "dryRun です。何も書いていません。dryRun を外すと作ります。"
       : created
         ? `作品紹介文を ${file} に作りました。作者に確かめてもらってください。`
         : failed.length > 0
           ? "保存できませんでした。理由を作者に伝えてください（貯めた答えは残しています）。"
-          : "作りませんでした。紹介文（blurb）を作者に見せ、使うかどうかを決めてもらってください。",
+          : "作りませんでした。紹介文（blurb）を作者に見せ、使うかどうかを決めてもらってください。") + (cleared?.note ?? ""),
     note:
       "拡張機能の［作品紹介文］と同じ組み立て（題・紹介文・感情曲線・各話あらすじ）で、" +
       "設定/synopsis.md が無いときだけ作ります。キャッチコピーは入れていません。" +
@@ -544,6 +546,19 @@ function episodeSectionsOf(
 }
 
 /* ── 小物 ───────────────────────────────────────────────── */
+
+/**
+ * 貯め場所の後片づけ。**資料はもう書けている**ので、消せなくても投げない——投げると、
+ * 呼んだ側は保存できなかったと読む（2026-12-24）
+ */
+function clearStash(folder: string, rest: SynopsisStash): { ok: boolean; note: string } {
+  try {
+    writeSynopsisStash(folder, rest);
+    return { ok: true, note: "" };
+  } catch (error) {
+    return { ok: false, note: stashLeftNote(describeError(error)) };
+  }
+}
 
 /** 版の本体（`2.2|reader:none` の `2.2`） */
 function baseVersionOf(version: string): string {

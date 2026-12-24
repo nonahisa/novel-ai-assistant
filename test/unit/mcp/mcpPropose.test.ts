@@ -199,6 +199,18 @@ describe("novel.propose——断りどころ", () => {
     expect(fs.existsSync(pendingDir(folder))).toBe(false);
   });
 
+  /** 読めない人物を「居ない」とみなすと、同じ人の新規の案を置く（2026-12-24 の点検） */
+  it("名前が見当たらず、読めない人物ファイルがあれば、新しい人物の案にせず断る", () => {
+    const folder = workCopy();
+    const characters = nodePath.join(folder, "設定", "characters");
+    const held = fs.readdirSync(characters).filter((name) => name.endsWith(".json"))[0];
+    fs.writeFileSync(nodePath.join(characters, held), "{ 壊れている", "utf8");
+    expect(() =>
+      settingsPropose({ folder, name: "見当たらない人", changes: { summary: "港の人。" }, reason: "第4話に出るため。" })
+    ).toThrow(held);
+    expect(fs.existsSync(pendingDir(folder))).toBe(false);
+  });
+
   it("reason が空なら断る", () => {
     const folder = workCopy();
     expect(() =>

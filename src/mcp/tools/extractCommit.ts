@@ -66,6 +66,7 @@ import {
   chunkFromId,
   describeError,
   parseChunkId,
+  stashLeftNote,
 } from "./shared";
 import {
   clearExtractStash,
@@ -320,12 +321,19 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
     ないので消してよい——もう一度保存しても同じ件が断られるだけである。
     **書けなかった件があれば残す**（直してからもう一度保存できるように）。
   */
-  const stashCleared = !dryRun && failed.length === 0;
-  if (stashCleared) {
-    clearExtractStash(input.folder);
-    // まとめは抽出の貯めに結びついている（指紋）。抽出の貯めだけ消すと、
-    // 次の抽出で別のレコードに古いまとめが残るので、一緒に消す
-    clearExtractEnrichStash(input.folder);
+  let stashCleared = false;
+  let stashProblem: string | null = null;
+  if (!dryRun && failed.length === 0) {
+    try {
+      clearExtractStash(input.folder);
+      // まとめは抽出の貯めに結びついている（指紋）。抽出の貯めだけ消すと、
+      // 次の抽出で別のレコードに古いまとめが残るので、一緒に消す
+      clearExtractEnrichStash(input.folder);
+      stashCleared = true;
+    } catch (error) {
+      // **資料はもう書けている。** 後片づけの失敗を投げると、呼んだ側は保存できなかったと読む
+      stashProblem = describeError(error);
+    }
   }
 
   /*
@@ -381,14 +389,25 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
       skipped: summaryPlan.skipped,
     },
     ...(materials ? { materials } : {}),
-    nextStep:
-      (pendingCount > 0 || movesStaged > 0) && !dryRun
-        ? "既存の記録への変更" +
-          (movesStaged > 0 ? "と、語り手の取り違えの移す案" : "") +
-          "は承認待ちです。VS Code の詳細メニュー「設定資料更新分反映」（提案パネル）で採否を決めます。"
-        : dryRun
-          ? "dryRun です。何も書いていません。dryRun を外すと、この内訳で保存します。"
-          : "新しい資料を保存しました。VS Code の設定資料パネルで確かめられます。",
+    nextStep: dryRun
+      ? "dryRun です。何も書いていません。dryRun を外すと、この内訳で保存します。"
+      : [
+          // **書けていないことを先に言う**（「保存しました」だけを読んで作者へ伝えられないように）
+          failed.length > 0
+            ? `保存できなかった記録が${failed.length}件あります。failed の理由を作者に伝えてください（貯めた答えは残しているので、直してからもう一度呼べます）。`
+            : "",
+          createdCount > 0
+            ? `新しい資料${createdCount}件を保存しました。VS Code の設定資料パネルで確かめられます。`
+            : failed.length === 0 && pendingCount === 0 && movesStaged === 0
+              ? "新しく書いたものはありません（断ったものは refused に理由があります）。"
+              : "",
+          pendingCount > 0 || movesStaged > 0
+            ? "既存の記録への変更" +
+              (movesStaged > 0 ? "と、語り手の取り違えの移す案" : "") +
+              "は承認待ちです。VS Code の詳細メニュー「設定資料更新分反映」（提案パネル）で採否を決めます。"
+            : "",
+          stashProblem ? stashLeftNote(stashProblem) : "",
+        ].join(""),
     note:
       "拡張機能の［設定資料を抽出］と同じ検算とマージを通しました。" +
       "新しい記録は保存し、既存の記録への変更は承認待ちへ置きます（既存のファイルは書き換えません）。" +

@@ -685,3 +685,11 @@ export function chapterLabelOf(chunk: Chunk): string {
 export function describeError(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+/** 保存のあと、貯めた答えを消せなかったときに `nextStep` へ足す1文。**保存の成否とは別のこと**として言う */
+export function stashLeftNote(detail: string): string {
+  return (
+    `貯めた答えを消せませんでした（${detail}）。保存の結果は上のとおりで、やり直しは要りません。` +
+    "もう一度呼んでも、既にある記録は断るだけで上書きしません。"
+  );
+}
