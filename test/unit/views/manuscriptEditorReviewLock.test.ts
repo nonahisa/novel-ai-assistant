@@ -109,6 +109,8 @@ function runBlock(): {
       env.saveAgain.push("保存");
     };
     let composing = false;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
     ${body}
     return {
       hold: takeRenameHold,

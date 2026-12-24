@@ -81,6 +81,8 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     let pending = null;
     let composePending = null;
     let composeOn = env.composeOn;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
     const vscode = {
       postMessage: (message) => env.posted.push(JSON.parse(JSON.stringify(message))),
       getState: () =>

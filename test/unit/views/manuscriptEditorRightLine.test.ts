@@ -166,6 +166,8 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     function notifyCaret() {}
     function revealFlashClear() {}
     function findOnEdit() {}
+    const MEMO_MARKERS = null;
+    function memoScanLines() { return { memo: [] }; }
     function send() { if (write.value === current) return; current = write.value; calls.push("send:" + write.value); }
     function isOwnEcho() { return false; }
     function forgetSent() { calls.push("forgetSent"); }

@@ -215,6 +215,8 @@ function unsentHarness(
     let pending = null;
     let composePending = null;
     let composeOn = env.composeOn;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
     // 画面の状態は JSON で写して持つ（VS Code も直列化して持つ）
     const vscode = {
       postMessage: (message) => env.posted.push(message),

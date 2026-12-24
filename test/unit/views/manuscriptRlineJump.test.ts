@@ -20,6 +20,18 @@ const block = (name: string): string => {
   return code.slice(start, end);
 };
 
+/** 塊の外にある関数を、本物のまま1つずつ切り出す */
+const fn = (name: string): string => {
+  const found = new RegExp(`^ {2}function ${name}\\([\\s\\S]*?^ {2}\\}$`, "m").exec(code)?.[0];
+  expect(found, name).toBeTruthy();
+  return found as string;
+};
+/** 右の面で効くかを見る、塊の外の本物 */
+const SHARED = [
+  "flushUnsent", "screenText", "dictationRefocus", "takeRenameHold", "aloudShow", "aloudPaintWriteMark", "aloudClearWriteMark",
+  "memoLeadLength", "memoCommentEnd", "memoScanLines",
+];
+
 const LINES = Array.from({ length: 40 }, (_, index) => `${index + 1}行目の文`);
 const TEXT = `${LINES.join("\n")}\n`;
 const headOf = (line: number): number => LINES.slice(0, line - 1).join("\n").length + (line > 1 ? 1 : 0);
@@ -45,9 +57,22 @@ interface Screen {
   notified(): number;
   /** 置いたタイマーを、その時刻まで進める */
   advance(ms: number): void;
+  /** 読み上げが、その範囲を読み始めた・読み終えた */
+  readAloud(start: number, end: number): void;
+  readDone(): void;
+  /** 画面を離れる前の送り（焦点が外へ・閉じる・保存） */
+  leave(): void;
+  /** 右クリックの［貼り付け］（拡張機能がクリップボードを読んで返す） */
+  menuPaste(text: string): void;
+  /** 道具箱のボタンを押して、焦点が欄から外れた */
+  pressButton(): void;
+  dictationRefocus(at: number): void;
+  renameHold(): { ok: boolean };
+  /** 欄でキーを押す。戻り値は、欄が受け持ったか（既定の動きを止めたか） */
+  key(key: string, modifiers?: Record<string, boolean>): boolean;
 }
 
-function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
+function screen(options: { blurEndsComposition?: boolean; text?: string } = {}): Screen {
   const run = new Function(
     "env",
     `
@@ -72,7 +97,7 @@ function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
     function makeElement(id) {
       return {
         id, listeners: {}, value: "", textContent: "", innerHTML: "", style: {}, dataset: {},
-        scrollLeft: 0, scrollTop: 0, disabled: false,
+        scrollLeft: 0, scrollTop: 0, clientWidth: 300, disabled: false,
         classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
         setAttribute() {},
         addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
@@ -145,7 +170,8 @@ function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
       this.updateSelectionBounds = () => {}; this.updateCharacterBounds = () => {};
     }
     const window = { EditContext: FakeContext, addEventListener() {} };
-    const vscode = { postMessage() {} };
+    const posted = [];
+    const vscode = { postMessage(m) { posted.push(m); } };
     const note = byId("note"), tip = byId("tip"), menu = byId("menu");
     function DOMRect() {}
     function watchImeEnter() { return () => false; }
@@ -157,14 +183,20 @@ function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
     function requestAnimationFrame(fn) { return setTimeout(fn, 16); }
     function cancelAnimationFrame(t) { clearTimeout(t); }
     const noop = () => {};
-    const alignMarksBox = noop, syncMarksScroll = noop, aloudNudgeWriteIntoView = noop, aloudClearWriteMark = noop, aloudFinish = noop;
+    const alignMarksBox = noop, syncMarksScroll = noop, aloudNudgeWriteIntoView = noop, aloudFinish = noop;
+    const noteQuietSend = noop, viewHold = () => null, setReviewLocked = noop, releaseRenameHold = noop, composeInsertPlain = noop, composeTryDelete = noop;
+    let pending = null, composePending = null, dictationCaretAtPress = null, composeMenuAt = null, renameHeld = false, renameHoldTimer = null;
+    const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
+    write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
     const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;
     const composeRestoreCaret = noop, composeNudgeIntoView = noop, composeTextNow = () => "", composeTcyRuns = () => [], composeLeave = noop, composeEnter = noop;
     const composeUnwrapStaleMarks = noop, composeSend = noop, selectionText = () => write.value.slice(write.selectionStart, write.selectionEnd);
-    const refuseWhileReviewLocked = () => false, viewNoteCompositionStart = noop, attachVerticalWheel = noop;
+    const refuseWhileReviewLocked = () => false, viewNoteCompositionStart = noop, attachVerticalWheel = noop, wheelStep = () => 30;
     const isOwnEcho = () => false, forgetSent = noop, setEditBase = noop, logRebuildFromIncoming = noop, fillTip = noop, placeTip = noop;
     function notifyCaret() { notified++; }
     function send() { if (write.value === current) return; current = write.value; sent.push(current); }
+    \${shared}
+    \${menuBlock}
     \${revealBlock}
     \${findBlock}
     \${rlineBlock}
@@ -197,13 +229,27 @@ function screen(options: { blurEndsComposition?: boolean } = {}): Screen {
       note: () => note.textContent,
       notified: () => notified,
       advance,
+      readAloud(start, end) { aloudOn = true; aloudShow({ start, end }); },
+      readDone() { aloudOn = false; aloudClearWriteMark(); },
+      leave() { flushUnsent("閉じる"); },
+      menuPaste(text) { menuPaste(); active = ""; takeClipboardText({ text }); },
+      pressButton() { active = "button"; },
+      dictationRefocus,
+      key(key, modifiers) {
+        let taken = false;
+        rlineElement.fire("keydown", Object.assign({ key, preventDefault() { taken = true; } }, modifiers));
+        return taken;
+      },
+      renameHold() { takeRenameHold({ on: true, id: 1 }); return posted[posted.length - 1]; },
     };
     `
+      .replace("${shared}", () => SHARED.map(fn).join("\n"))
+      .replace("${menuBlock}", () => block("menu-clipboard"))
       .replace("${revealBlock}", () => block("revealLine"))
       .replace("${findBlock}", () => block("find"))
       .replace("${rlineBlock}", () => block("rline"))
   );
-  return run({ text: TEXT, blurEndsComposition: options.blurEndsComposition ?? true }) as Screen;
+  return run({ text: options.text ?? TEXT, blurEndsComposition: options.blurEndsComposition ?? true }) as Screen;
 }
 
 describe("右の面で「飛ぶ」", () => {
@@ -311,5 +357,119 @@ describe("カーソルの行を、校正・メモパネルへ知らせる", () =
     s.compositionStart();
     s.composing("雨");
     expect(s.notified()).toBe(settled);
+  });
+});
+
+/** ほかの面にはあって右の面に無かった物（設計書6.25.2 の表。2026-12-24） */
+describe("右の面でも、ほかの面と同じになる物", () => {
+  it("読み上げている文に印が付き、画面の外なら送る。読み終えたら消える", () => {
+    const s = screen();
+    s.readAloud(headOf(30), headOf(30) + "30行目の文".length);
+    expect(s.marked("rl-reading")).toBe("30行目の文");
+    expect(s.lineInView(30)).toBe(true);
+    expect(s.caret(), "読み上げはカーソルに触らない").toBe(0);
+    s.readDone();
+    expect(s.marked("rl-reading")).toBe("");
+  });
+
+  it("付箋の行に印が付き、打って付箋でなくなったら外れる", () => {
+    const s = screen({ text: "一の行\n// 駅の付箋\n三の行\n" });
+    s.advance(100);
+    expect(s.marked("rl-memo")).toBe("// 駅の付箋");
+    s.revealLine(2);
+    s.typed("前の字");
+    s.advance(100);
+    expect(s.marked("rl-memo")).toBe("");
+  });
+
+  it("変換中に画面を離れても、変換中の字を送る（送らずに閉じると消える）", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.leave();
+    expect(s.sent).toEqual([`雨音${TEXT}`]);
+  });
+
+  it("右クリックの［貼り付け］は、カーソルの所へ1回だけ入り、欄へ焦点が戻る", () => {
+    const s = screen();
+    s.revealLine(3);
+    s.menuPaste("貼る\r\n字");
+    s.advance(100);
+    expect(s.text().split("貼る\n字")).toHaveLength(2);
+    expect(s.text()).toContain("\n貼る\n字3行目の文\n");
+    expect(s.sent).toHaveLength(1);
+    expect(s.focused()).toBe("rline");
+  });
+
+  it("［口述］を押したあと、欄へ焦点が戻る（声の字が入る先が無くならない）", () => {
+    const s = screen();
+    s.pressButton();
+    s.dictationRefocus(0);
+    expect(s.focused()).toBe("rline");
+  });
+
+  it("変換中は、名前を変えるために打つのを止めない（ほかの面と同じく断る）", () => {
+    const s = screen();
+    s.compositionStart();
+    s.composing("雨");
+    expect(s.renameHold().ok).toBe(false);
+  });
+});
+
+/** 矢印しか受けておらず、ブラウザもこの欄のカーソルは動かさないので、押しても何も起きなかった（2026-12-24） */
+describe("右の面で、行と話の端・1画面ぶんの移動", () => {
+  const middleOf = (line: number): number => headOf(line) + 3;
+  const endOf = (line: number): number => headOf(line) + (LINES[line - 1] as string).length;
+
+  it("Home・End で列の頭・末、Ctrl と一緒なら話の頭・末", () => {
+    const s = screen();
+    s.revealLine(30);
+    s.key("ArrowDown");
+    s.key("ArrowDown");
+    s.key("ArrowDown");
+    expect(s.caret()).toBe(middleOf(30));
+    expect(s.key("End")).toBe(true);
+    expect(s.caret()).toBe(endOf(30));
+    expect(s.key("Home")).toBe(true);
+    expect(s.caret()).toBe(headOf(30));
+    expect(s.key("End", { ctrlKey: true })).toBe(true);
+    expect(s.caret()).toBe(TEXT.length);
+    expect(s.key("Home", { ctrlKey: true })).toBe(true);
+    expect(s.caret()).toBe(0);
+    expect(s.lineInView(1)).toBe(true);
+  });
+
+  it("PageDown・PageUp で1画面ぶん（10列入る窓なら9列）進む・戻る。端では話の末・頭で止まる", () => {
+    const s = screen();
+    s.revealLine(5);
+    expect(s.key("PageDown")).toBe(true);
+    expect(s.caret()).toBe(headOf(14));
+    expect(s.lineInView(14)).toBe(true);
+    expect(s.key("PageUp")).toBe(true);
+    expect(s.caret()).toBe(headOf(5));
+    s.key("PageUp");
+    expect(s.caret()).toBe(0);
+    for (let i = 0; i < 6; i++) s.key("PageDown");
+    expect(s.caret()).toBe(TEXT.length);
+  });
+
+  it("空の列と、話の終わりの空の列では動かない", () => {
+    const s = screen({ text: "一の行\n\n三の行\n" });
+    s.revealLine(2);
+    s.key("End");
+    expect(s.caret()).toBe(4);
+    s.key("Home");
+    expect(s.caret()).toBe(4);
+    s.key("End", { ctrlKey: true });
+    s.key("Home");
+    expect(s.caret()).toBe(9);
+  });
+
+  it("変換中の Home・End は日本語入力に任せる", () => {
+    const s = screen();
+    s.compositionStart();
+    s.composing("雨音");
+    expect(s.key("Home", { isComposing: true })).toBe(false);
+    expect(s.caret()).toBe(2);
   });
 });

@@ -220,6 +220,15 @@ function rlTermAt(text, forText, spans, at) {
  */
 function rlKeyKind(event, vertical, isImeEnter) {
   if (event.isComposing || event.keyCode === 229) return null;
+  /*
+    行と話の端・1画面ぶんの移動（2026-12-24）。字をこの欄が描くので、ブラウザは動かしてくれない。
+    Ctrl・Command と一緒の Home・End は話の端
+  */
+  if (!event.altKey && (event.key === 'Home' || event.key === 'End')) {
+    const whole = event.ctrlKey || event.metaKey;
+    if (event.key === 'Home') return whole ? 'textStart' : 'lineStart';
+    return whole ? 'textEnd' : 'lineEnd';
+  }
   if (event.ctrlKey || event.metaKey || event.altKey) return null;
   const key = event.key;
   if (key === 'Enter') return isImeEnter(event) ? null : 'newline';
@@ -230,7 +239,49 @@ function rlKeyKind(event, vertical, isImeEnter) {
   /* 隣の列（横書きは行）へ。縦書きは右から左へ読むので、← が次の列（打つ面・組んで書く面と同じ） */
   if (key === (vertical ? 'ArrowLeft' : 'ArrowDown')) return 'nextLine';
   if (key === (vertical ? 'ArrowRight' : 'ArrowUp')) return 'prevLine';
+  if (key === 'PageDown') return 'nextPage';
+  if (key === 'PageUp') return 'prevPage';
   return null;
+}
+
+/** カーソルを動かすだけのキーか（校閲中でも通す） */
+function rlIsMoveKind(kind) {
+  return ['back', 'forward', 'nextLine', 'prevLine', 'nextPage', 'prevPage',
+    'lineStart', 'lineEnd', 'textStart', 'textEnd'].indexOf(kind) >= 0;
+}
+
+/**
+ * Home・End で移る所：カーソルのある列（横書きは行）の頭・末。折り返した段落では、段落ではなく
+ * 見えている列の端（打つ面・組んで書く面と同じ）。空の行なら動かさない。
+ * 折り返しの列の末は、末の字の前に置く（うしろは次の列の頭に描かれる。rlCaretAcross と同じ）
+ */
+function rlColumnEdge(chars, caret, text, at, vertical, toEnd) {
+  const lineStart = at === 0 ? 0 : text.lastIndexOf('\\n', at - 1) + 1;
+  const newline = text.indexOf('\\n', at);
+  const lineEnd = newline < 0 ? text.length : newline;
+  const across = function (c) { return vertical ? [c.left, c.right] : [c.top, c.bottom]; };
+  const inLine = chars.filter(function (c) {
+    const r = across(c);
+    return c.i >= lineStart && c.i < lineEnd && r[1] > r[0];
+  });
+  if (inLine.length === 0) return at;
+  const c0 = across(caret);
+  const caretMiddle = (c0[0] + c0[1]) / 2;
+  const gap = function (c) {
+    const r = across(c);
+    return caretMiddle < r[0] ? r[0] - caretMiddle : caretMiddle > r[1] ? caretMiddle - r[1] : 0;
+  };
+  let nearest = inLine[0];
+  for (let k = 0; k < inLine.length; k++) if (gap(inLine[k]) < gap(nearest)) nearest = inLine[k];
+  const n = across(nearest);
+  const middle = (n[0] + n[1]) / 2;
+  const column = inLine.filter(function (c) {
+    const r = across(c);
+    return middle >= r[0] - 0.5 && middle <= r[1] + 0.5;
+  });
+  if (!toEnd) return column[0].i;
+  const last = column[column.length - 1];
+  return last.i + last.n >= lineEnd ? lineEnd : last.i;
 }
 
 /**

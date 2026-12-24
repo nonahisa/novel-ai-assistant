@@ -361,6 +361,9 @@ body.revealmark:not(.compose):not(.notepv) #aloudmarks { display: block; }
 /* 右傍線の入力欄（1字ずつの箱）。箱ごとに枠を引くと格子になるので、列の両脇に線を引いて
    行の枠の代わりにする（この欄は縦書きだけ）。影は組みを動かさない */
 #rline .rl-find { background-color: rgba(255, 140, 0, 0.4); }
+/* 読み上げている文・付箋の行。色はほかの面と同じ（#aloudmarks .mark-reading、#marks .memo-line） */
+#rline .rl-reading { background-color: rgba(64, 160, 255, 0.28); }
+#rline .rl-memo { background-color: var(--novelai-memo-marker, rgba(255, 235, 59, 0.45)); }
 #rline .rl-reveal {
   background-color: rgba(0, 120, 215, 0.25);
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 25%, transparent);
@@ -1893,6 +1896,9 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     if (composeOn) {
       compose.focus();
       if (typeof at === "number") composeRestoreCaret({ start: at, end: at });
+    } else if (rlOn) {
+      // カーソルは欄が覚えている。焦点を戻さないと、声の字の入る先が無い
+      rline.focus();
     } else {
       write.focus();
     }
@@ -3045,7 +3051,12 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
       });
     }
     if (composeOn) composeSend();
-    else send();
+    else {
+      // 右傍線の入力欄は、変換中の字と確定の直後の字を、まだ打つ面の値へ揃えていない。
+      // 送らずに閉じると消えるので、欄に見えている字を送る（変換中でも。上の但し書きと同じ）
+      if (rlOn) rlSendShown();
+      send();
+    }
   }
 
   window.addEventListener("blur", function () {
@@ -3190,6 +3201,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
 
   /** いま画面にある本文（記法のまま。組んで書く面でも打つ面でも） */
   function screenText() {
+    if (rlOn) return rlSession.state().text;
     return composeOn ? composeDomToNotation(compose) : write.value;
   }
 
@@ -3615,6 +3627,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (lastDocText !== null) setEditBase(lastDocText);
     write.value = text;
     if (composeOn) composeApplyText(text);
+    // 右傍線の入力欄は、返事を待たずにここで揃える
+    if (rlOn) rlAdoptWrite();
     if (composeOn) composeSend(true);
     else send(true);
     note.textContent = conflict ? "打った字のほうへ戻しました" : "前回入らなかった字を戻しました";
@@ -5462,9 +5476,17 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       composeInsertPlain(text);
       return;
     }
-    menuRefocus(at);
     // textarea の本文はLF空間。CRLF のまま入れると、送る本文の位置がずれる
     const plain = text.split("\\r\\n").join("\\n").split("\\r").join("\\n");
+    if (rlOn) {
+      // 右傍線の入力欄：Ctrl+V と同じく、欄のカーソルの所へ入れる（範囲は選べない）
+      rlMoveWhenSettled(function () {
+        rline.focus();
+        rlSession.insert(plain);
+      });
+      return;
+    }
+    menuRefocus(at);
     let inserted = false;
     try {
       inserted = document.execCommand("insertText", false, plain) === true;
@@ -6140,7 +6162,7 @@ ${RESUME_WRITING_LABEL ? `
       releaseRenameHold();
       return;
     }
-    if (composing) {
+    if (composing || (rlOn && rlSession.isComposing())) {
       vscode.postMessage({ type: "renameHeld", id: message.id, ok: false });
       return;
     }
@@ -6309,6 +6331,7 @@ ${RESUME_WRITING_LABEL ? `
         const changedMarkers = JSON.stringify(message.memoMarkers) !== JSON.stringify(MEMO_MARKERS);
         MEMO_MARKERS = message.memoMarkers;
         if (changedMarkers && composeOn) composeRepaintMemos();
+        if (changedMarkers) rlScheduleHighlight();
       }
       /*
         **記法は、組み立てるより先に受け取る**（設計書6.12）。
@@ -10583,7 +10606,39 @@ ${RIGHT_IME_LINE_SOURCE}
     rlHighlightTimer = requestAnimationFrame(function () {
       rlHighlightTimer = null;
       rlApplyHighlights();
+      rlApplyMemos();
     });
+  }
+
+  /** 付箋の行のクラスを付けた字（印の決まりが変わったとき、描き直しなしで外すため） */
+  let rlMemoSpans = [];
+  /**
+   * 付箋（シーンメモ）の行を、打つ面と同じ黄色で塗る（設計書6.40.3）。行の見分けはほかの面と同じ
+   * memoScanLines。組んで書く面の小さい字・タグの色の帯は持ち込まない（字の大きさを変えない）
+   */
+  function rlApplyMemos() {
+    for (const span of rlMemoSpans) span.classList.remove("rl-memo");
+    rlMemoSpans = [];
+    if (!rlOn || !rlSession) return;
+    const lines = rlSession.state().text.split("\\n");
+    const memo = memoScanLines(lines, MEMO_MARKERS).memo;
+    if (memo.indexOf(true) < 0) return;
+    /** 付箋の行の範囲（前から順） */
+    const ranges = [];
+    let at = 0;
+    for (let k = 0; k < lines.length; k++) {
+      if (memo[k] && lines[k].length > 0) ranges.push({ start: at, end: at + lines[k].length });
+      at += lines[k].length + 1;
+    }
+    let r = 0;
+    for (const span of rline.querySelectorAll("[data-i]")) {
+      const i = Number(span.dataset.i);
+      while (r < ranges.length && ranges[r].end <= i) r++;
+      if (r === ranges.length) return;
+      if (i < ranges[r].start) continue;
+      span.classList.add("rl-memo");
+      rlMemoSpans.push(span);
+    }
   }
 
   /**
@@ -10824,12 +10879,29 @@ ${RIGHT_IME_LINE_SOURCE}
       打った字（EditContext の textupdate）は止められないが、拡張機能が文書へ入れずに本文を
       送り直すので、欄は元へ戻る（最後の守り）
     */
-    const moving = kind === "back" || kind === "forward" || kind === "nextLine" || kind === "prevLine";
-    if (!moving && refuseWhileReviewLocked()) {
+    if (!rlIsMoveKind(kind) && refuseWhileReviewLocked()) {
       event.preventDefault();
       return;
     }
-    if (kind === "nextLine" || kind === "prevLine") {
+    if (kind === "textStart" || kind === "textEnd") {
+      rlSession.moveCaret(kind === "textStart" ? 0 : rlSession.state().text.length);
+      event.preventDefault();
+      return;
+    }
+    if (kind === "lineStart" || kind === "lineEnd") {
+      const caretMark = rline.querySelector(".rl-caret");
+      if (caretMark) {
+        const now = rlSession.state();
+        rlSession.moveCaret(
+          rlColumnEdge(
+            rlReadBoxes(), caretMark.getBoundingClientRect(), now.text, now.selection, vertical !== false, kind === "lineEnd"
+          )
+        );
+      }
+      event.preventDefault();
+      return;
+    }
+    if (kind === "nextLine" || kind === "prevLine" || kind === "nextPage" || kind === "prevPage") {
       /*
         **隣の列へ**（縦書きの ←→。作者の答え 2026-12-05：ほかの面と同じ動き）。字をこの欄が
         描くので、描いた字の場所から列を選ぶ。続けて押したときは最初の高さを覚えておく
@@ -10837,13 +10909,17 @@ ${RIGHT_IME_LINE_SOURCE}
       */
       const caretMark = rline.querySelector(".rl-caret");
       if (caretMark) {
+        // 1画面ぶんは、窓に入る列の数より1つ少なく進む（端の列を見失わない）
+        const paged = kind === "nextPage" || kind === "prevPage";
+        const page = Math.max(1, Math.floor(rline.clientWidth / wheelStep(rline, 1)) - 1);
+        const step = (kind === "nextLine" || kind === "nextPage" ? 1 : -1) * (paged ? page : 1);
         const at = rlSession.state().selection;
         const moved = rlCaretAcross(
           rlReadBoxes(),
           caretMark.getBoundingClientRect(),
           rlSession.state().text.length,
           vertical !== false,
-          kind === "nextLine" ? 1 : -1,
+          step,
           rlGoal && rlGoal.at === at ? rlGoal.along : null
         );
         rlSession.moveCaret(moved.to);
@@ -11326,6 +11402,11 @@ ${RIGHT_IME_LINE_SOURCE}
       composeNudgeIntoView(sentence.start);
       return;
     }
+    if (rlOn) {
+      rlShowMark("rl-reading", sentence.start, sentence.end);
+      rlScrollToRange(sentence.start, sentence.end);
+      return;
+    }
     aloudPaintWriteMark(sentence);
   }
 
@@ -11387,6 +11468,7 @@ ${RIGHT_IME_LINE_SOURCE}
 
   /** 打つ面の塗りを消す（読み終えたとき・面を変えたとき） */
   function aloudClearWriteMark() {
+    rlClearMark("rl-reading");
     while (aloudMarks.firstChild) {
       aloudMarks.removeChild(aloudMarks.firstChild);
     }

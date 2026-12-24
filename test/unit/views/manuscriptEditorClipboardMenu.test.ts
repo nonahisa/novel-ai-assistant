@@ -257,6 +257,8 @@ function harness(options: {
     "env",
     `
     const composeOn = env.composeOn;
+    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = false;
     function setTimeout(fn, ms) {
       const id = env.nextTimer++;
       env.timers.push({ at: env.now + (ms || 0), fn, id });
