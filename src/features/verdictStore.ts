@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { workPaths } from "../core/workRegistry";
 import { logFailure, useLogFile } from "../core/logger";
 import { readLedgerBytes } from "../core/ledgerRead";
+import { appendJsonlBytes } from "../core/jsonlAppend";
 import {
   VERDICT_FILE_NAME,
   VERDICT_HISTORY_DIRECTORY,
@@ -63,11 +64,7 @@ export async function appendVerdict(
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
     const existing = await readLedgerBytes(target);
-    const added = new TextEncoder().encode(`${JSON.stringify(line)}\n`);
-    const merged = new Uint8Array(existing.byteLength + added.byteLength);
-    merged.set(existing, 0);
-    merged.set(added, existing.byteLength);
-    await vscode.workspace.fs.writeFile(uri, merged);
+    await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, [line]));
   } catch (error) {
     try {
       useLogFile(work.folderPath);

@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import nodePath from "node:path";
 import { AIWRITER_DIR } from "../../models/types";
+import { appendLinesToFile } from "./appendLines";
 import {
   EXTERNAL_ACCESS_DIRECTORY,
   EXTERNAL_ACCESS_DENIED_DETAIL,
@@ -568,7 +569,7 @@ export function recordExternalAccess(input: RecordAccessInput): boolean {
       追記どうしなら行が並ぶだけで、両方残れば正しい履歴になる。
       書き換えると、そこで履歴の意味が消える。
     */
-    fs.appendFileSync(target, `${formatExternalAccessLine(entry)}\n`, "utf8");
+    appendLinesToFile(target, `${formatExternalAccessLine(entry)}\n`);
     return true;
   } catch {
     // **止めない。** 記録が残らないことより、測定を失敗させるほうが害が大きい

@@ -6,6 +6,7 @@ import { workPaths } from "./workRegistry";
 import { atomicWriteFile } from "./atomicWrite";
 import { formatLogTime, workLog } from "./logger";
 import { readLedgerBytes, readLedgerJson } from "./ledgerRead";
+import { appendLinesBytes } from "./jsonlAppend";
 import type { AcceptedTypoIssue } from "./typoCheckValidation";
 import { isRecord } from "./isRecord";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
@@ -289,11 +290,7 @@ export async function appendAiActionLog(
       path.toUri(path.dirname(target))
     );
     const existing = await readLedgerBytes(target);
-    const addition = new TextEncoder().encode(`${line}\n`);
-    const merged = new Uint8Array(existing.byteLength + addition.byteLength);
-    merged.set(existing, 0);
-    merged.set(addition, existing.byteLength);
-    await vscode.workspace.fs.writeFile(uri, merged);
+    await vscode.workspace.fs.writeFile(uri, appendLinesBytes(existing, `${line}\n`));
     // タイムラインの欄に、増えた1行をすぐ出させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   } catch {

@@ -153,6 +153,52 @@ describe("読めない台帳を、空とみなして書き直さない", () => {
   });
 });
 
+/**
+ * 前の書き込みが途中で切れる（電源・同期の途中・空きが足りない）と、最後の行に改行が無い。そこへそのまま足すと、
+ * 切れた行と新しい行がつながり、**新しい1件まで読めなくなる**（2026-12-24。Windows版の設計の見直しから）
+ */
+describe("前の行が途中で切れていても、足した行は読める", () => {
+  const TORN = '{"kind":"proposal","id":"途中で切';
+  for (const { name, file, before, write } of ledgers.filter((one) => /\.jsonl$|ai_actions\.log$/u.test(one.file))) {
+    test(`${name}：改行から始める。前の中身は1字も変えない`, async () => {
+      disk.set(at(file), new TextEncoder().encode(before + TORN));
+      await write();
+      const after = text(file);
+      expect(after.startsWith(`${before}${TORN}\n`)).toBe(true);
+      const added = after.slice(before.length + TORN.length + 1);
+      expect(added.endsWith("\n")).toBe(true);
+      const lines = added.slice(0, -1).split("\n");
+      expect(lines.length).toBeGreaterThan(0);
+      for (const line of lines) expect(() => JSON.parse(line) as unknown, line).not.toThrow();
+    });
+
+    test(`${name}：改行で終わっていれば、空の行を作らない`, async () => {
+      disk.set(at(file), new TextEncoder().encode(before));
+      await write();
+      expect(text(file)).not.toContain("\n\n");
+    });
+  }
+
+  test.each([
+    { name: "相談の記録", file: ".aiwriter/logs/chat.md" },
+    { name: "送信量の記録", file: ".aiwriter/logs/usage.md" },
+  ])("$name も、切れた行につなげない", async ({ name, file }) => {
+    disk.set(at(file), new TextEncoder().encode("# 前の分\n| 途中で切"));
+    await ledgers.find((one) => one.name === name)!.write();
+    expect(text(file).startsWith("# 前の分\n| 途中で切\n")).toBe(true);
+  });
+
+  test("操作のログも、切れた行につなげない", async () => {
+    const file = ".aiwriter/logs/actions.log";
+    disk.set(at(file), new TextEncoder().encode("前の行\n途中で切"));
+    useLogFile(work.folderPath);
+    logLine("新しい行");
+    await settleLogWrites();
+    useLogFile(undefined);
+    expect(text(file)).toMatch(/^前の行\n途中で切\n.*新しい行\n$/u);
+  });
+});
+
 describe("一度だけ読めなかったのなら、読み直して前の分のうしろへ足す（JSON と Markdown の控え）", () => {
   const kept: { name: string; file: string; before: string; old: string; added: string }[] = [
     { name: "前に出した告知", file: ".aiwriter/cache/announcements.json", before: '["old"]\n', old: "old", added: "new" },

@@ -10,6 +10,7 @@ import {
 import { findMenuCommandByLabel } from "../../core/menuMentions";
 import { guideMenuEntries, renderMenuPathText } from "../../core/menuPath";
 import { getExternalClientName } from "./accessLog";
+import { appendLinesToFile } from "./appendLines";
 import { readWorkFolderMode } from "./editorGuard";
 import { FOLDER_INPUT, McpToolError } from "./shared";
 
@@ -121,7 +122,7 @@ export function guideSpotlight(
   try {
     fs.mkdirSync(nodePath.dirname(target), { recursive: true });
     // **追記だけ（`a`）。** 同時に書かれても行が並ぶだけで、両方残る
-    fs.appendFileSync(target, `${formatSpotlightRequestLine(entry)}\n`, "utf8");
+    appendLinesToFile(target, `${formatSpotlightRequestLine(entry)}\n`);
   } catch (error) {
     /*
       **ここは握りつぶさない。** 記録（`accessLog.ts`）は書けなくても

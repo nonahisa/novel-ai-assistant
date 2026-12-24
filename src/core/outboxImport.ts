@@ -18,6 +18,7 @@ import {
 } from "../models/fileLock";
 import { decodeBytes, hasConflictMarkers, type TextFileContent } from "./textDecode";
 import { sha1Bytes } from "./hash";
+import { endsMidLine, jsonlText } from "./jsonlAppend";
 import { reviewLockWho } from "./reviewLockMessages";
 import {
   DEFAULT_FINDINGS_RETENTION_DAYS,
@@ -1259,7 +1260,5 @@ function toSlash(file: string): string {
 
 /** JSON の追記の中身（前の中身が改行で終わっていなければ、先に改行を足す） */
 export function jsonLinesAddition(existing: Uint8Array, values: readonly object[]): string {
-  const needsBreak = existing.length > 0 && existing[existing.length - 1] !== 0x0a;
-  const lines = values.map((value) => JSON.stringify(value)).join("\n");
-  return `${needsBreak ? "\n" : ""}${lines}\n`;
+  return `${endsMidLine(existing) ? "\n" : ""}${jsonlText(values)}`;
 }

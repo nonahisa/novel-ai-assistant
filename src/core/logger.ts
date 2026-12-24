@@ -1,7 +1,7 @@
 import * as vscode from "vscode";
 import * as path from "./paths";
 import { redactUrlCredentials } from "./redactUrl";
-import { concatBytes } from "./concatBytes";
+import { appendLinesBytes } from "./jsonlAppend";
 import { isWorkFolderPresent } from "./workFolderPresence";
 import { isNotFound } from "./fileRead";
 
@@ -282,13 +282,12 @@ async function appendOne(text: string, target: string): Promise<void> {
     if (!isNotFound(error)) throw new LogUnreadableError();
     existing = new Uint8Array();
   }
-  const addition = new TextEncoder().encode(`${text}\n`);
+  const merged = appendLinesBytes(existing, `${text}\n`);
   // 上限を超えたら古いほうから捨てる。直近が読めることを優先する
-  const merged =
-    existing.byteLength + addition.byteLength > MAX_ACTION_LOG_BYTES
-      ? addition
-      : concatBytes(existing, addition);
-  await vscode.workspace.fs.writeFile(uri, merged);
+  await vscode.workspace.fs.writeFile(
+    uri,
+    merged.byteLength > MAX_ACTION_LOG_BYTES ? new TextEncoder().encode(`${text}\n`) : merged
+  );
 }
 
 export function outputChannel(): vscode.OutputChannel {

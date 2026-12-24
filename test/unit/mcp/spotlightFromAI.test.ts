@@ -146,6 +146,15 @@ describe("外部（MCP guide.spotlight）", () => {
     expect(entries).toHaveLength(2);
   });
 
+  test("前の行が途中で切れていても、新しい頼みは届く", () => {
+    fs.mkdirSync(nodePath.dirname(logPath()), { recursive: true });
+    fs.writeFileSync(logPath(), '{"at":"途中で切', "utf8");
+    guideSpotlight({ folder, command: REAL_COMMAND });
+    const text = fs.readFileSync(logPath(), "utf8");
+    expect(text.startsWith('{"at":"途中で切\n')).toBe(true);
+    expect(parseSpotlightRequestLog(text)).toHaveLength(1);
+  });
+
   test("原稿も設定資料も作らない・触らない", () => {
     fs.mkdirSync(nodePath.join(folder, "本文"));
     const episode = nodePath.join(folder, "本文", "episode_0001.md");

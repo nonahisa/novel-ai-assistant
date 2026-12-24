@@ -4,6 +4,7 @@ import type { WorkEntry } from "../models/types";
 import { runSerialized } from "./ledgerQueue";
 import { workPaths } from "./workRegistry";
 import { readLedgerBytes } from "./ledgerRead";
+import { appendLinesBytes } from "./jsonlAppend";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -67,13 +68,8 @@ export class ProposerLoginStore {
         .filter((id) => id !== "" && !known.has(id))
         .map((proposalId) => JSON.stringify({ proposalId, editorLogin, time }));
       if (lines.length === 0) return 0;
-      const lead = existingText.length > 0 && !existingText.endsWith("\n") ? "\n" : "";
-      const added = new TextEncoder().encode(lead + lines.join("\n") + "\n");
-      const merged = new Uint8Array(existing.byteLength + added.byteLength);
-      merged.set(existing, 0);
-      merged.set(added, existing.byteLength);
       await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      await vscode.workspace.fs.writeFile(uri, merged);
+      await vscode.workspace.fs.writeFile(uri, appendLinesBytes(existing, lines.join("\n") + "\n"));
       return lines.length;
     });
   }

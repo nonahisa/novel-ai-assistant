@@ -9,6 +9,7 @@ import {
   visibleFindings,
 } from "../core/findingPanelState";
 import { runSerialized } from "../core/ledgerQueue";
+import { appendLinesBytes } from "../core/jsonlAppend";
 import { readLedgerBytes, readLedgerText } from "../core/ledgerRead";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import { editLineOf, neededEdits, resolveStoredFindings, type StoredLineEdit } from "../core/findingEdits";
@@ -301,13 +302,7 @@ export class FindingStore {
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     const uri = path.toUri(target);
     const existing = await readLedgerBytes(target);
-    // 最後の行が途中で切れていたら、改行を先に足す。つなげて書くと、足した1行目まで読めなくなる
-    const torn = existing.byteLength > 0 && existing[existing.byteLength - 1] !== 0x0a;
-    const added = new TextEncoder().encode((torn ? "\n" : "") + lines.map(storedLineOf).join("\n") + "\n");
-    const merged = new Uint8Array(existing.byteLength + added.byteLength);
-    merged.set(existing, 0);
-    merged.set(added, existing.byteLength);
-    await vscode.workspace.fs.writeFile(uri, merged);
+    await vscode.workspace.fs.writeFile(uri, appendLinesBytes(existing, lines.map(storedLineOf).join("\n") + "\n"));
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }

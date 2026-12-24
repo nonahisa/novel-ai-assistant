@@ -23,9 +23,16 @@ describe("台帳へ足す中身", () => {
     expect(new TextDecoder("utf-8", { ignoreBOM: true }).decode(merged)).toBe('﻿{"a":1}\n{"b":2}\n');
   });
 
-  test("今ある中身が改行で終わっていなくても補わない（もとからの作り）", () => {
-    const merged = appendJsonlBytes(new TextEncoder().encode('{"a":1}'), [{ b: 2 }]);
-    expect(new TextDecoder().decode(merged)).toBe('{"a":1}{"b":2}\n');
+  test("今ある中身が行の途中で切れていたら、改行から始める（切れた行は消さない）", () => {
+    const torn = new TextEncoder().encode('{"a":1}\n{"b":"途中').slice(0, -1);
+    const merged = appendJsonlBytes(torn, [{ c: 3 }]);
+    expect(merged.slice(0, torn.length)).toEqual(torn);
+    expect(new TextDecoder().decode(merged.slice(torn.length))).toBe('\n{"c":3}\n');
+  });
+
+  test("足すものが無ければ、切れていても触らない", () => {
+    const torn = new TextEncoder().encode('{"a":1');
+    expect(appendJsonlBytes(torn, [])).toEqual(torn);
   });
 
   test("まだ何も無い台帳へ足す", () => {

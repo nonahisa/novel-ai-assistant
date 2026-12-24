@@ -27,6 +27,7 @@ import { typoValidate } from "./typo";
 import { proofreadValidate } from "./proofread";
 import { contradictionValidate } from "./contradiction";
 import { getExternalClientName } from "./accessLog";
+import { appendLinesToFile } from "./appendLines";
 import {
   McpToolError,
   chunkFromId,
@@ -533,8 +534,7 @@ function appendFindings(target: string, findings: readonly Finding[]): void {
     .join("\n");
   try {
     fs.mkdirSync(nodePath.dirname(target), { recursive: true });
-    const needsBreak = endsWithoutNewline(target);
-    fs.appendFileSync(target, `${needsBreak ? "\n" : ""}${lines}\n`, "utf8");
+    appendLinesToFile(target, `${lines}\n`);
   } catch (error) {
     throw new McpToolError(
       `提案の置き場へ書けませんでした: ${error instanceof Error ? error.message : String(error)}`
@@ -542,11 +542,3 @@ function appendFindings(target: string, findings: readonly Finding[]): void {
   }
 }
 
-function endsWithoutNewline(target: string): boolean {
-  try {
-    const bytes = fs.readFileSync(target);
-    return bytes.length > 0 && bytes[bytes.length - 1] !== 0x0a;
-  } catch {
-    return false;
-  }
-}

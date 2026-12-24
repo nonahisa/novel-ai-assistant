@@ -260,6 +260,19 @@ describe("recordExternalAccess——実際に書く", () => {
     ]);
   });
 
+  it("前の行が途中で切れていても、新しい記録は読める。切れた行は消さない", () => {
+    const target = nodePath.join(folder, ".aiwriter", "history", "external.jsonl");
+    fs.mkdirSync(nodePath.dirname(target), { recursive: true });
+    fs.writeFileSync(target, '{"tool":"途中で切', "utf8");
+    recordExternalAccess({ tool: "work.scan", args: { folder }, ok: true });
+    expect(readLog().map((entry) => entry.tool)).toEqual(["work.scan"]);
+    expect(fs.readFileSync(target, "utf8").startsWith('{"tool":"途中で切\n')).toBe(true);
+    // 改行で終わっていれば、空の行を作らない
+    recordExternalAccess({ tool: "novel.read", args: { folder }, ok: true });
+    expect(fs.readFileSync(target, "utf8")).not.toContain("\n\n");
+    expect(readLog()).toHaveLength(2);
+  });
+
   it("失敗した試みも残す", () => {
     recordExternalAccess({
       tool: "episode.deviationPrompt",
