@@ -1,0 +1,64 @@
+import { describe, expect, test } from "vitest";
+import { postingDoubt, postingGaps, type PostingPlace } from "../../../src/core/postingDoubt";
+import { emptyPostingLedger, type PostingLedger, type PostingRecord } from "../../../src/models/posting";
+
+/** 記録に無い話を「まだ出していない」と読んでよいか（設計書6.68.3 の7。作者の実機 2026-12-24） */
+const place = (path: string, chapter: number | null, collected = false): PostingPlace => ({ path: `本文/${path}`, chapter, collected });
+/** 一覧の並び。話数の読めない話は最後に来る */
+const PLACES = [1, 2, 3, 4, 5].map((n) => place(`第${n}話.txt`, n)).concat(place("登場人物紹介.txt", null), place("エピローグ.txt", null));
+const ledger = (...posts: (string | Partial<PostingRecord>)[]): PostingLedger => ({
+  ...emptyPostingLedger(),
+  sites: [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1/episodes/new" }],
+  posts: posts.map((post) => ({
+    site: "kakuyomu" as const,
+    postedAt: "2026-10-01T00:00:00.000Z",
+    ...(typeof post === "string" ? { episodePath: `本文/${post}` } : { episodePath: "本文/全話.txt", ...post }),
+  })),
+});
+const doubt = (held: PostingLedger, path: string, places = PLACES) =>
+  postingDoubt(held, { episodePath: `本文/${path}` }, "kakuyomu", places);
+
+describe("話ごとのファイル", () => {
+  test.each([
+    ["記録済みの最後の話の次は、言える", ["第1話.txt", "第2話.txt"], "第3話.txt", "none"],
+    ["話数の無い話が公開済みでも、次の話は言える", ["第1話.txt", "第2話.txt", "登場人物紹介.txt"], "第3話.txt", "none"],
+    ["後ろの話だけ記録がある", ["第3話.txt"], "第1話.txt", "unsure"],
+    ["手前に記録の無い話が残る（先の話を名指しした）", ["第1話.txt", "第2話.txt"], "第5話.txt", "unsure"],
+    ["名前が変わった話の記録も、古い名前の話数で比べる", ["第3話_旧名.txt"], "第1話.txt", "unsure"],
+    ["どの話か分からない記録があれば、言わない", ["第1話.txt", "消えた話.txt"], "第2話.txt", "unsure"],
+    ["話数の無い話だけの記録では、話数のある話は分からない", ["登場人物紹介.txt"], "第1話.txt", "unsure"],
+    ["話数の無い話は、話数のある記録と前後を決められない", ["第1話.txt"], "エピローグ.txt", "unsure"],
+    ["一覧に無い話", ["第1話.txt"], "第9話.txt", "unsure"],
+    ["記録が1件も無い", [], "第1話.txt", "noRecord"],
+  ])("%s", (_label, posts, path, expected) => {
+    expect(doubt(ledger(...posts), path)).toBe(expected);
+  });
+
+  test("話数を使わない作品は、一覧の並びで比べる", () => {
+    const places = ["朝.txt", "昼.txt", "夜.txt"].map((name) => place(name, null));
+    expect(doubt(ledger("朝.txt"), "昼.txt", places)).toBe("none");
+    expect(doubt(ledger("昼.txt"), "朝.txt", places)).toBe("unsure");
+    expect(doubt(ledger("朝.txt"), "夜.txt", places)).toBe("unsure");
+  });
+});
+
+test("1ファイルに全話：話数か並び順で比べ、比べられなければ言わない", () => {
+  const places = [place("全話.txt", null, true)];
+  const at = (held: PostingLedger, target: object) =>
+    postingDoubt(held, { episodePath: "本文/全話.txt", ...target }, "kakuyomu", places);
+  const upto2 = ledger({ order: 1 }, { chapter: 1 }, { chapter: 2 });
+  // 話数の無いプロローグが記録済みでも、次の話は言える
+  expect(at(upto2, { chapter: 3, order: 4 })).toBe("none");
+  expect(at(upto2, { chapter: 4, order: 5 })).toBe("unsure");
+  expect(at(ledger({ chapter: 3 }), { chapter: 1, order: 1 })).toBe("unsure");
+  expect(at(upto2, { chapter: null, order: 6 })).toBe("unsure");
+  expect(at(upto2, {})).toBe("unsure");
+  expect(at(ledger({ order: 1 }), { chapter: null, order: 2 })).toBe("none");
+  expect(at(ledger({ order: 3 }), { chapter: null, order: 2 })).toBe("unsure");
+});
+
+test("まとめて投稿済みにするのは、記録済みの最後の話か、いま訊いている話まで。まだ出していない話を入れない", () => {
+  const gaps = (held: PostingLedger, path: string) => postingGaps(held, { episodePath: `本文/${path}` }, "kakuyomu", PLACES);
+  expect(gaps(ledger("第3話.txt", "登場人物紹介.txt"), "第1話.txt")).toEqual(["本文/第1話.txt", "本文/第2話.txt"]);
+  expect(gaps(ledger("第1話.txt"), "第4話.txt")).toEqual(["本文/第2話.txt", "本文/第3話.txt", "本文/第4話.txt"]);
+});

@@ -46,7 +46,7 @@ vi.mock("../../../src/core/scanner", async (original) => ({
 
 const { postNewEpisode } = await import("../../../src/features/postingKit");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
-const { emptyPostingLedger, postingDoubt, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
+const { emptyPostingLedger, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
 
 const NEW_PAGE = "https://kakuyomu.jp/my/works/16816927859/episodes/new";
 const MANAGE_PAGE = "https://kakuyomu.jp/my/works/16816927859";
@@ -63,6 +63,8 @@ interface PickItem {
 const picks: { items: PickItem[]; title: string; placeHolder: string }[] = [];
 /** 「もう出していますか」への答え（undefined は閉じる） */
 let answerOne: string | undefined;
+/** 「出し方」で選ぶもの */
+let chooseMode: string | undefined;
 /** 投稿の案内で［投稿しました］を選ぶか（選ばなければ中止） */
 let pressPosted = false;
 /** 投稿の案内（1サイトずつ）の文 */
@@ -81,6 +83,7 @@ beforeEach(() => {
   picks.length = 0;
   pressPosted = false;
   answerOne = undefined;
+  chooseMode = undefined;
   informed.length = 0;
   env.opened.length = 0;
   for (const episode of episodes) {
@@ -116,6 +119,7 @@ beforeEach(() => {
         if (posted) return posted;
       }
       if (items.some((item) => "upto" in item)) return choose(items);
+      if (items.some((item) => "mode" in item)) return items.find((item) => item.mode === chooseMode);
       if (items.some((item) => item.answer === "notYet")) return items.find((item) => item.answer === answerOne);
       // 出し直すサイトを選ぶ窓
       if (options?.canPickMany) return items.filter((item) => "site" in item);
@@ -262,6 +266,19 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     });
   });
 
+  test("サイトが3つあっても、「出し方」を2度訊かない", async () => {
+    patch((ledger) => {
+      ledger.sites.push(ALPHA, { site: "narou", newEpisodeUrl: "https://syosetu.com/usernovelmanage/isnoveluploadmenu/ncode/n1234ab/" });
+      ledger.posts = [record(1)];
+    });
+    choose = (items) => items.find((item) => item.upto === (baselinePicks().length === 1 ? 1 : 0));
+    chooseMode = "post";
+    await run(episodes[0]);
+    expect(baselinePicks()).toHaveLength(2);
+    expect(picks.filter((pick) => pick.items.some((item) => "mode" in item))).toHaveLength(1);
+    expect(env.opened).toEqual([ALPHA.newEpisodeUrl]);
+  });
+
   test("連載の次の話（記録済みの最後の話の次）では、何も訊かない", async () => {
     patch((ledger) => void (ledger.posts = [record(1)]));
     await run(episodes[1]);
@@ -296,15 +313,6 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(saidNothingPosted(base, "alphapolis")).toBe(true);
     expect(saidNothingPosted(withSites(withSites(base, []), [ALPHA as never]), "alphapolis")).toBe(false);
     expect(saidNothingPosted({ ...base, readerStats: [{ site: "alphapolis" } as never] }, "alphapolis")).toBe(false);
-  });
-
-  test("合本の中の前後は、話数どうしで比べる", () => {
-    const base = { ...emptyPostingLedger(), posts: [{ ...record(1), chapter: 3 }] as never };
-    const doubt = (target: object) => postingDoubt(base, { episodePath: "本文/001.txt", ...target }, "kakuyomu", ["本文/001.txt"]);
-    expect(doubt({ chapter: 4, order: 4 })).toBe("none");
-    expect(doubt({ chapter: 1, order: 1 })).toBe("skipped");
-    expect(doubt({ chapter: null, order: 1 })).toBe("unknown");
-    expect(doubt({})).toBe("unknown");
   });
 
   test("選ぶと、いま出そうとしている話がどう扱われるかが、行に出る", async () => {

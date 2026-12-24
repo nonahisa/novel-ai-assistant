@@ -2190,7 +2190,10 @@ export function saidNothingPosted(ledger: PostingLedger, site: PostingSiteId): b
   if (!ledger.nothingPostedYet?.sites.includes(site)) return false;
   return (
     !ledger.readerStats.some((entry) => entry.site === site) &&
-    !(ledger.siteFacts ?? []).some((entry) => entry.site === site)
+    // 小説番号だけの行は数えない（1話も公開していない作品にも付きうる）
+    !(ledger.siteFacts ?? []).some(
+      (entry) => entry.site === site && (entry.tags !== undefined || entry.completion !== undefined)
+    )
   );
 }
 
@@ -2209,52 +2212,6 @@ export function nothingPostedToSave(ledger: PostingLedger): PostingLedger["nothi
   const held = ledger.nothingPostedYet;
   const sites = held?.sites.filter((site) => !ledger.posts.some((post) => post.site === site)) ?? [];
   return held && sites.length > 0 ? { ...held, sites } : undefined;
-}
-
-/**
- * 記録に無い話を「まだ出していない」と読んでよいか（1.34.1。設計書6.68.3 の7）。
- *
- * **記録が無いことは、出していない証拠にならない。** この機能より前に出した話・キットを通さずに出した話・
- * 「読者の反応」の登録で足された投稿先は、公開済みでも記録が無い。サイトごと・話ごとに見る：
- *
- * - `"none"`：言える（記録済みの最後の話より後ろ。連載の次の話はここへ来る）か、もう記録がある
- * - `"noRecord"`：そのサイトの記録が1件も無く、「まだ1話も出していない」とも答えていない
- * - `"skipped"`：後ろの話が記録済みなのに、この話だけ記録が無い
- * - `"unknown"`：話の並びや、合本のどの話かが分からない
- *
- * @param order 話のファイルの並び（作品フォルダーからの相対）
- */
-export type PostingDoubt = "none" | "noRecord" | "skipped" | "unknown";
-
-export function postingDoubt(
-  ledger: PostingLedger,
-  target: PostingEpisodeTargetLike,
-  site: PostingSiteId,
-  order: readonly string[]
-): PostingDoubt {
-  if (isPosted(ledger, target, site)) return "none";
-  const onSite = ledger.posts.filter((post) => post.site === site);
-  if (onSite.length === 0) return saidNothingPosted(ledger, site) ? "none" : "noRecord";
-
-  const wanted = toTarget(target);
-  const wantedPath = normalizeEpisodePath(wanted.episodePath);
-  const ref: { chapter?: number; order?: number } = episodeRefFields(wanted);
-  for (const post of onSite) {
-    if (normalizeEpisodePath(post.episodePath) !== wantedPath) continue;
-    // 合本の中の前後。話数どうし・並び順どうしでしか比べられない
-    if (ref.chapter !== undefined && typeof post.chapter === "number") {
-      if (post.chapter > ref.chapter) return "skipped";
-    } else if (ref.order !== undefined && typeof post.order === "number") {
-      if (post.order > ref.order) return "skipped";
-    } else return "unknown";
-  }
-
-  const paths = order.map(normalizeEpisodePath);
-  const at = paths.indexOf(wantedPath);
-  if (at < 0) return "unknown";
-  return onSite.some((post) => paths.indexOf(normalizeEpisodePath(post.episodePath)) > at)
-    ? "skipped"
-    : "none";
 }
 
 /** 読めない覚えは、無いものとして扱う（もう一度訊くだけで済む。台帳ごと止めない） */

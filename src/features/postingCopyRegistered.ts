@@ -1,11 +1,11 @@
 import { episodePathFor } from "../core/episodePath";
+import { postingDoubt, postingPlacesOf } from "../core/postingDoubt";
 import { scanWork } from "../core/scanner";
 import { PostingStore } from "../core/postingStore";
 import { logFailure, useLogFile } from "../core/logger";
 import { postingPageUrl, revisionPageUrl, type RevisionPage } from "../core/postingSiteUrls";
 import {
   isPosted,
-  postingDoubt,
   siteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
@@ -124,12 +124,12 @@ export async function copiedEpisodeDoubt(
   if (!ledger || !target) return true;
   // 記録が1件も無いサイトは、並びを読まなくても決まる
   const quick = postingDoubt(ledger, target, site, []);
-  if (quick !== "unknown") return quick !== "none";
+  if (quick !== "unsure") return quick !== "none";
   try {
     const scan = await scanWork(work);
     if ((scan.unreadableFolders ?? []).length > 0) return true;
-    const order = scan.episodes.map((episode) => episodePathFor(work.folderPath, episode.filePath));
-    return postingDoubt(ledger, target, site, order) !== "none";
+    const places = postingPlacesOf(work.folderPath, scan.episodes);
+    return postingDoubt(ledger, target, site, places) !== "none";
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });

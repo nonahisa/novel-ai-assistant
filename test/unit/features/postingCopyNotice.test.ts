@@ -13,8 +13,11 @@ import {
 vi.mock("../../../src/core/scanner", () => ({
   scanWork: async (work: WorkEntry) => ({
     unreadableFolders: [],
-    episodes: ["第1話.txt", "第2話.txt", "第3話.txt", "全話.txt"].map((name) => ({
+    episodes: ["第1話.txt", "第2話.txt", "第3話.txt", "全話.txt"].map((name, index) => ({
       filePath: nodePath.join(work.folderPath, "本文", name),
+      chapterStart: index < 3 ? index + 1 : null,
+      chapterEnd: index < 3 ? index + 1 : null,
+      collectedCount: index < 3 ? null : 4,
     })),
   }),
 }));

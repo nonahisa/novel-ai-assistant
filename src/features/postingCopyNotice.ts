@@ -186,7 +186,7 @@ async function openPageFor(
   if (page?.kind === "revise") return openPostingPage(page.page.url);
   if (!page) {
     void vscode.window.showInformationMessage(
-      `投稿の記録を読めなかったので、${label}の画面を開いていません。`
+      `${label}の、開く画面を決められませんでした。もう投稿した話なら、${label}で編集画面を開いて貼り替えてください。`
     );
     return;
   }

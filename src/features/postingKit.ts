@@ -20,7 +20,6 @@ import {
   siteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
-  postingDoubt,
   isPosted,
   postingEpisodeKey,
   saidNothingPosted,
@@ -56,6 +55,7 @@ import {
   type PostingUnknownValues,
 } from "../core/postingStore";
 import { episodePathFor } from "../core/bookStore";
+import { postingDoubt, postingGaps, postingPlacesOf } from "../core/postingDoubt";
 // 章の題は作品一覧と同じ源（章立ての台帳を話の並びで束ねたもの）から引く
 import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
@@ -367,7 +367,12 @@ async function postNewEpisodeInSession(
       2本公開する道になっていた）。選べることが1つしか無いので、出し方は訊かずにサイト選びへ進む
     */
     const mode =
-      sites.length === 0 ? "revise" : await askPostingMode(label, sites, alreadyPosted, edited);
+      sites.length === 0
+        ? "revise"
+        : // 「未投稿のサイトへ出す」を選んだあとの選び直し。まだと答えたサイトが残るなら、もう訊かない
+          sites.some((site) => resume?.confirmed.has(`${site}:${postingEpisodeKey(postTarget)}`))
+          ? "post"
+          : await askPostingMode(label, sites, alreadyPosted, edited);
     if (!mode) return { changed, postedNew: posted.length > 0 };
     if (mode === "revise") {
       const result = await reviseEpisode({
@@ -568,7 +573,7 @@ function pickOldestUnposted(
  * 新しい話として出す前に、「まだ出していない」と言えないサイトを訊いて確かめる（1.34.1）。
  *
  * - そのサイトの記録が1件も無い：「どの話まで投稿済みですか」（基準線）。1度で済む
- * - 後ろの話だけ記録がある・合本・並びが分からない：この話だけを訊く。合本に基準線を引かないのは、
+ * - 記録はあるが、この話の分だけ言えない（`unsure`）・合本：この話だけを訊く。合本に基準線を引かないのは、
  *   線がファイルごとで、まだ出していない話まで「投稿済み」になるため
  *
  * 「まだ出していない」の答えは `confirmed` に入れ、同じ回では訊き直さない。
@@ -599,9 +604,8 @@ async function settleDoubts(input: {
     const key = `${site}:${postingEpisodeKey(postTarget)}`;
     if (confirmed.has(key)) continue;
     const scan = await input.scan();
-    const pathOf = (episode: EpisodeFile) => episodePathFor(work.folderPath, episode.filePath);
-    const order = scan.episodes.map(pathOf);
-    const doubt = postingDoubt(ledger, postTarget, site, order);
+    const places = postingPlacesOf(work.folderPath, scan.episodes);
+    const doubt = postingDoubt(ledger, postTarget, site, places);
     if (doubt === "none") continue;
 
     const single = scan.episodes.filter((episode) => episode.collectedCount === null);
@@ -624,16 +628,12 @@ async function settleDoubts(input: {
       continue;
     }
 
-    // 後ろに記録済みの話があるとき、手前の記録漏れをまとめて片づけられるようにする（1話ずつ訊き続けない）
-    const last = Math.max(...ledger.posts.filter((post) => post.site === site).map((post) => order.indexOf(post.episodePath)));
-    const gaps =
-      doubt === "skipped" && inList
-        ? single.filter((episode) => {
-            const at = order.indexOf(pathOf(episode));
-            return at < last && !isPosted(ledger, pathOf(episode), site);
-          })
-        : [];
-    const answer = await askPostedOnSite(label, site, gaps.length);
+    // 記録漏れが続いているとき、まとめて片づけられるようにする（1話ずつ訊き続けない）
+    const gaps = postingGaps(ledger, postTarget, site, places);
+    const gapNames = scan.episodes
+      .filter((episode) => gaps.includes(episodePathFor(work.folderPath, episode.filePath)))
+      .map((episode) => episodeLabelOf(episode, format));
+    const answer = await askPostedOnSite(label, site, gapNames);
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
       confirmed.add(key);
@@ -641,7 +641,7 @@ async function settleDoubts(input: {
     }
     const next = withBaselinePosts(
       ledger,
-      answer === "allGaps" ? gaps.map(pathOf) : [postTarget],
+      answer === "allGaps" ? gaps : [postTarget],
       [site],
       new Date().toISOString()
     );
@@ -656,7 +656,8 @@ async function settleDoubts(input: {
 async function askPostedOnSite(
   label: string,
   site: PostingSiteId,
-  gaps: number
+  /** まとめて投稿済みにできる話の名前 */
+  gaps: readonly string[]
 ): Promise<"posted" | "allGaps" | "notYet" | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const items = [
@@ -665,11 +666,11 @@ async function askPostedOnSite(
       detail: "この話を投稿済みとして記録します",
       answer: "posted" as const,
     },
-    ...(gaps > 1
+    ...(gaps.length > 1
       ? [
           {
-            label: `$(history) もう出している（記録の無い手前の${gaps}話も、まとめて投稿済みにする）`,
-            detail: "投稿の記録がある最後の話より前で、記録の無い話をぜんぶ記録します",
+            label: `$(history) もう出している（記録の無い${gaps.length}話を、まとめて投稿済みにする）`,
+            detail: gaps.length <= 3 ? gaps.join("、") : `${gaps[0]} から ${gaps[gaps.length - 1]} まで`,
             answer: "allGaps" as const,
           },
         ]
@@ -963,7 +964,7 @@ async function walkSite(input: {
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
-    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選び、「投稿サイト設定」でどの話まで出したかを選んでください。${hint}`;
+    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
   }
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
@@ -2222,7 +2223,7 @@ async function applyBaseline(
       })),
       {
         label: "$(circle-outline) 最初から（まだ1話も出していない）",
-        detail: "記録を入れません（投稿先を足すまで、次からは訊きません）" + fateOf(0),
+        detail: "記録を入れません（この答えは覚えます）" + fateOf(0),
         upto: 0,
       },
       cancelItem(start ? undefined : "いま決めない"),
