@@ -2,7 +2,7 @@ import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
 import { openEpubEditorPanel } from "../../../src/features/epubEditorPanel";
 import type { WorkEntry } from "../../../src/models/types";
-import { commands, Uri, window, workspace } from "../support/vscodeStub";
+import { commands, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
 
@@ -416,5 +416,115 @@ describe("退避したあとに設計図が外で変わっていたら、復元�
       "下書きで上書きする",
       "捨てる",
     ]);
+  });
+});
+
+/**
+ * 閉じたときの控えを**一時的に読めない**とき、作者に見せないまま消さない（共通設計書2.8、2026-12-24）。
+ *
+ * 読めないのを「控えは無い」と扱い、次の［保存］が控えのファイルを消していた。
+ * 「今の設計図を使う（下書きは残す）」を選んだ控えも、同じ［保存］で消えていた。
+ */
+describe("閉じたときの控えを、見せないまま消さない", () => {
+  const draft = "設定/書籍/.novelai-recovery/book.json.draft";
+  const recovery = (): string[] =>
+    [...disk.keys()]
+      .filter((file) => file.includes(".novelai-recovery"))
+      .map((file) => path.basename(file));
+
+  /** 控えの読みを、あと何回断るか */
+  let refusals = 0;
+
+  async function closeWithEdit(author: string): Promise<void> {
+    await send({ type: "change", config: { ...formOf(shownConfig()), author } });
+    onDispose?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    posted.length = 0;
+    toExtension = null;
+  }
+
+  beforeEach(() => {
+    refusals = 0;
+    const fs = workspace.fs as unknown as {
+      readFile: (uri: { fsPath: string }) => Promise<Uint8Array>;
+    };
+    const read = fs.readFile;
+    fs.readFile = async (uri) => {
+      if (uri.fsPath.endsWith("book.json.draft") && refusals > 0) {
+        refusals -= 1;
+        throw new FileSystemError("ほかのアプリが使っています", "Unavailable");
+      }
+      return read(uri);
+    };
+  });
+
+  test("一瞬だけ読めなくても、読み直して「復元する」を訊く", async () => {
+    await open();
+    await closeWithEdit("月島灯");
+    refusals = 1;
+    answer = "復元する";
+    await open();
+    expect(shownConfig().author).toBe("月島灯");
+  });
+
+  test("読めないままなら知らせて開き、保存しても控えを消さない。読めるようになれば、次に開いたとき訊く", async () => {
+    await open();
+    await closeWithEdit("月島灯");
+    const before = disk.get(diskPath(path.join(work.folderPath, draft)));
+
+    refusals = Infinity;
+    await open();
+    expect(asked.join("\n")).toContain("控えを読めませんでした");
+    expect(asked.join("\n")).toContain("控えは残してあります");
+    await send({ type: "save", config: { ...formOf(shownConfig()), label: "○○文庫" } });
+    expect(disk.get(diskPath(path.join(work.folderPath, draft)))).toEqual(before);
+
+    // 保存してあるので、閉じても新しい控えは書かれない
+    onDispose?.();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    refusals = 0;
+    posted.length = 0;
+    toExtension = null;
+    answer = "下書きで上書きする";
+    await open();
+    expect(shownConfig().author).toBe("月島灯");
+  });
+
+  test("「今の設計図を使う（下書きは残す）」のあとに保存しても、下書きは残る", async () => {
+    await open();
+    await closeWithEdit("月島灯");
+    put("設定/書籍/book.json", JSON.stringify({ title: "氷の街", label: "○○文庫" }));
+    answer = "今の設計図を使う（下書きは残す）";
+    await open();
+    await send({ type: "save", config: { ...formOf(shownConfig()), illustrator: "絵の人" } });
+    expect(has(draft)).toBe(true);
+  });
+
+  test("見せていない控えがあるうちに、また保存せずに閉じたら、前の控えは別の名前で残す", async () => {
+    await open();
+    await closeWithEdit("月島灯");
+    const before = disk.get(diskPath(path.join(work.folderPath, draft)));
+    refusals = Infinity;
+    await open();
+    refusals = 0;
+    await closeWithEdit("新しい名前");
+
+    const text = (name: string): string =>
+      new TextDecoder().decode(
+        disk.get(diskPath(path.join(work.folderPath, "設定/書籍/.novelai-recovery", name)))
+      );
+    expect(text("book.json.draft")).toContain("新しい名前");
+    const older = recovery().filter((name) => name !== "book.json.draft");
+    expect(older).toHaveLength(1);
+    expect(text(older[0])).toBe(new TextDecoder().decode(before));
+  });
+
+  test("答えた控え（復元する・捨てる）は、今までどおり残さない", async () => {
+    await open();
+    await closeWithEdit("月島灯");
+    answer = "復元する";
+    await open();
+    await send({ type: "save", config: formOf(shownConfig()) });
+    expect(recovery()).toEqual([]);
   });
 });
