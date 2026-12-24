@@ -349,6 +349,22 @@ export function collectedEpisodeIndexAt(
 }
 
 /**
+ * その行のある話は何番目か。**区切りの行と題の行は、その下の話とみなす**（2026-12-24）。
+ *
+ * AI へ送る話を決めるため（`pickEpisodeSource`）。`collectedEpisodeIndexAt` は本文の先頭行で区切るので、
+ * 話の題にカーソルを置くと前の話になる。前後の話への移動では、行き先が本文の頭なのでそれでよいが、
+ * 題を見て「この話」と押した作者の話とは違う話を送ってしまう。
+ *
+ * 1話目の区切りより上は1話目。合本でなければ 0
+ *
+ * @param line カーソルの行（1始まり）
+ */
+export function collectedEpisodeIndexFromHead(rawText: string, line: number): number {
+  const heads = findSeparators(toLines(rawText)).filter((head) => head.line + 1 <= line);
+  return Math.max(0, heads.length - 1);
+}
+
+/**
  * 合本の中で「← 前の話」「次の話 →」を押したときの行き先を決める。
  *
  * いま居る話の決め方は `collectedEpisodeIndexAt` が持つ。

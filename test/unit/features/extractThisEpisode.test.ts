@@ -736,6 +736,32 @@ describe("全話が1ファイルの原稿は、カーソルのある話だけ", 
     expect(messages()).toContain("第2話");
   });
 
+  test.each(["エピソード2開始", "【エピソードタイトル】\n第2話", "第2話　題", "【本文】\n俺は長い坂を歩いた。しるし弐の石"])(
+    "話の頭（%j）にカーソルがあれば、前の話ではなくその下の話を送る",
+    async (needle) => {
+      const text = collected([1, 2, 3]);
+      expect(text).toContain(needle);
+      await harness.put(FILE, text);
+
+      expect(await runEpisode(FILE, lineOf(text, needle))).toBe("done");
+
+      expect(harness.sent).toHaveLength(1);
+      expect(harness.sent[0].userPrompt).toContain(mark(2));
+      expect(harness.sent[0].userPrompt).not.toContain(mark(1));
+      expect(messages()).toContain("第2話");
+    }
+  );
+
+  test("前の話の終わりの行（区切りの1つ上）は、前の話のまま。1話目の頭より上は1話目", async () => {
+    const text = `【タイトル】\n見本の作品\n\n${collected([1, 2, 3])}`;
+    await harness.put(FILE, text);
+
+    expect(await runEpisode(FILE, lineOf(text, "エピソード2開始") - 1)).toBe("done");
+    expect(harness.sent[0].userPrompt).toContain(mark(1));
+    expect(await runEpisode(FILE, 1)).toBe("done");
+    expect(messages()).not.toContain("第2話");
+  });
+
   test.each([undefined, 0, -1])("カーソルの行が %s なら、送らずに理由を言って止める", async (line) => {
     await harness.put(FILE, collected([1, 2, 3]));
 

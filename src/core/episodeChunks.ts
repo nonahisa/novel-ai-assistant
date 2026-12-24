@@ -1,7 +1,6 @@
 import type { MemoMarkers } from "./memoMarkers";
 import {
-  collectedEpisodeIndexAt,
-  collectedEpisodeStarts,
+  collectedEpisodeIndexFromHead,
   parseCollectedFile,
   type CollectedEpisode,
 } from "./collectedFile";
@@ -161,8 +160,9 @@ export type EpisodeSourcePick =
 /**
  * ファイルの中から「この話」の本文を1つ取り出す（設計書6.17.2「この話だけの抽出」）。
  *
- * 合本ではカーソルのある話。**いま居る話の決め方は、前後の話への移動・投稿用の
- * コピー・この話の PDF と同じ1か所**（`collectedEpisodeIndexAt`）。
+ * 合本ではカーソルのある話。**区切りの行と題の行は、その下の話とみなす**
+ * （`collectedEpisodeIndexFromHead`）。前後の話への移動・投稿用のコピー・この話の PDF
+ * （`collectedEpisodeIndexAt`）は本文の先頭行で区切るので、題の行では答えが違う。
  *
  * **行が分からない合本で、1話目とみなさない。** コピーや PDF は1話目とみなすが、
  * こちらは AI へ送って資料に書くので、取り違えの害が大きい。決められないときは
@@ -181,7 +181,7 @@ export function pickEpisodeSource(
     if (line === undefined || !Number.isInteger(line) || line < 1) {
       return { kind: "needsLine" };
     }
-    const at = collectedEpisodeIndexAt(collectedEpisodeStarts(rawText), line);
+    const at = collectedEpisodeIndexFromHead(rawText, line);
     const source = collectedBodySources(filePath, rawText, collected)[at];
     return source
       ? { kind: "found", source, insideNumber: at + 1 }
