@@ -279,6 +279,8 @@ describe("編集部との連携を解除", () => {
       expect(told()).not.toContain("編集者との連携を解除しました");
       expect(told()).toContain("権利は GitHub から外していません");
       expect(told()).toContain("もう一度");
+      // 記録が壊れているなら、押し直しても外せない。手で外す場所まで言う
+      expect(told()).toContain("外せないときは、GitHub の「Settings」");
       expect(offered).toEqual([]);
       // 読めなかっただけの記録を、書き換えていない
       workspace.fs.readFile = real;

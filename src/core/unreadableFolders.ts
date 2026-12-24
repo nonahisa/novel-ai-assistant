@@ -77,7 +77,11 @@ export function unreadableFileStop(
 export function unreadableLedgerReason(works: readonly Pick<WorkPlace, "title">[]): string | undefined {
   if (works.length === 0) return undefined;
   const names = works.slice(0, 3).map((work) => `「${work.title}」`).join("") + (works.length > 3 ? `ほか${works.length - 3}作品` : "");
-  return `${names}の投稿の記録を読めず、その作品のものかどうか分からないためです。${UNREADABLE_FOLDER_NEXT}`;
+  return (
+    `${names}の投稿の記録を読めず、その作品のものかどうか分からないためです。${UNREADABLE_FOLDER_NEXT}` +
+    // 中身が壊れていれば、待っても読めない
+    "続くときは、その作品の「設定」フォルダーの「投稿状態.json」が壊れていないかを確かめてください。"
+  );
 }
 
 /**

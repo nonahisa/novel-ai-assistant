@@ -102,6 +102,8 @@ const logged = vi.hoisted(() => ({ events: [] as string[] }));
 vi.mock("../../../src/core/logger", () => ({
   logFailure: vi.fn(),
   logLine: vi.fn((message: string) => logged.events.push(`line:${message}`)),
+  // 読めない資料の知らせが、番号の直しの控えを見るときに使う（無いと、通っても終わりに失敗が残る）
+  logStep: vi.fn(),
   useLogFile: vi.fn((folder: string) => logged.events.push(`use:${folder}`)),
 }));
 

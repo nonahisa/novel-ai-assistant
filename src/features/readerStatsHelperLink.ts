@@ -284,7 +284,12 @@ export class ReaderStatsHelperLink {
       ［作品に登録する］を出すと、同じ作品IDを別の作品に登録させる
     */
     const reason = unreadableLedgerReason(unreadable);
-    if (reason && routeReaderStatsBundleItem(envelope, candidates).kind === "none") {
+    // 作品IDの合う作品が2つ以上読めているときは、今までどおり訊く（どちらかのものと分かっている）
+    const workId = envelope.workId;
+    const known =
+      workId !== undefined &&
+      candidates.some((candidate) => planReaderStatsSiteId(candidate.ledger, envelope.site, workId).kind === "same");
+    if (reason && !known && routeReaderStatsBundleItem(envelope, candidates).kind === "none") {
       // 窓が前に出ただけのときは黙る（次に押したときに言う）
       if (trigger === "uri") {
         void vscode.window.showWarningMessage(`${siteLabel}の読者の反応を取り込んでいません。${reason}`);

@@ -176,7 +176,7 @@ export async function revokeEditorAccessFlow(
       github = "failed";
       reportNotRevoked(
         work,
-        "だれの権利を外すかの記録（.aiwriter/editing.json）を読めないためです。少し待ってから、もう一度押すと外せます。急ぐときは、"
+        "だれの権利を外すかの記録（.aiwriter/editing.json）を読めないためです。ほかのソフトが使っているだけなら、少し待ってからもう一度押すと外せます。外せないときは、"
       );
     }
 

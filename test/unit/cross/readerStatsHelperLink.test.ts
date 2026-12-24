@@ -706,6 +706,26 @@ describe("投稿の記録を読めない作品があるとき（2026-12-24 の�
     expect(warned.join("\n")).not.toContain("登録した作品が見つからない");
     expect(warned.join("\n")).toContain("取り込んでいません");
     expect(warned.join("\n")).toContain("「氷の街」");
+    // 待っても直らない（中身が壊れている）こともある。次に見る所まで言う
+    expect(warned.join("\n")).toContain("投稿状態.json");
     expect(buttons).toEqual([]);
+  });
+
+  test("作品IDの合う作品が2つ読めていれば、読めない作品があっても、今までどおりどちらかを訊く", async () => {
+    works = [work("a", "氷の街"), work("b", "本編"), work("c", "本編の写し")];
+    writeLedger(works[0], onKakuyomu());
+    writeLedger(works[1], onKakuyomu("1177354054892"));
+    writeLedger(works[2], onKakuyomu("1177354054892"));
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath === ledgerPath(works[0])) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    env.clipboard.text = envelopeText("1177354054892");
+
+    await link().handleUri({ path: "/import-reader-stats" });
+
+    expect(picks).toHaveLength(1);
+    expect(warned).toEqual([]);
   });
 });
