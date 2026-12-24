@@ -9,7 +9,9 @@ import {
 } from "../models/posting";
 import { isEditorMode } from "../core/actorContext";
 import { atomicWriteFile } from "../core/atomicWrite";
-import { countChars, formatCount } from "../core/charCount";
+import { formatCount } from "../core/charCount";
+import { countEpisodeChars } from "../core/episodeCharCount";
+import { currentCountMode, excludeRubyFromCount, pickCount } from "../core/countSettings";
 import { isConflictSideFile, sideFileName } from "../core/conflictFile";
 import { episodePathFor } from "../core/episodePath";
 import { isNotFound } from "../core/fileRead";
@@ -17,7 +19,7 @@ import { readBytesIfExists } from "../core/ledgerRead";
 import { findLibraries } from "../core/libraryHome";
 import { logFailure, logLine, useLogFile, workLog } from "../core/logger";
 import { resolveManuscriptDir } from "../core/manuscriptFolder";
-import { resolveMemoMarkers } from "../core/memoMarkers";
+import { resolveMemoMarkers, type MemoMarkers } from "../core/memoMarkers";
 import {
   parseNoteBackupClipboard,
   type NoteBackupArticle,
@@ -549,6 +551,8 @@ async function reconcileHeld(
 
   const answer = await askDifference({
     title: title || name,
+    name,
+    memoMarkers,
     local: getOpenDocumentText(filePath) ?? local.text,
     arrived,
     /*
@@ -582,6 +586,8 @@ interface LocalArticle {
   readonly filePath: string;
   readonly name: string;
   readonly text: string;
+  /** その作品の付箋の印（字数を作品一覧と同じに数えるため） */
+  readonly memoMarkers: MemoMarkers;
   readonly match: NoteArticleMatch;
   /** 題も本文も、取り込んだときに置くものと1字も違わない */
   readonly identical: boolean;
@@ -676,6 +682,7 @@ async function findLocalArticles(
         filePath: episode.filePath,
         name: episode.fileName,
         text,
+        memoMarkers,
         match: match ?? { sameTitle: false, near: true, nearness: 1 },
         identical,
       });
@@ -701,7 +708,7 @@ async function askLocalArticle(
         ...(found.length === 1 ? [one.name] : []),
         `「${one.entry.work.title}」`,
         await modifiedText(one.filePath),
-        `${formatCount(countChars(one.text).net)}字`,
+        articleChars(one.text, one.name, one.memoMarkers),
       ]
         .filter((part) => part !== "")
         .join("・"),
@@ -718,11 +725,28 @@ async function askLocalArticle(
     placeHolder: [
       `届いた記事：${envelope.title || "（題は読めませんでした）"}`,
       ...(envelope.date ? [`${noteDateKey(envelope.date)} 公開`] : []),
-      `${formatCount(countChars(body.text).net)}字`,
+      articleChars(body.text),
     ].join("・"),
     ignoreFocusOut: true,
   });
   return picked && !isCancelItem(picked) && "answer" in picked ? picked.answer : "stop";
+}
+
+/**
+ * 窓に出す字数「1,234字」。**数え方は作品一覧とまったく同じ**（`core/episodeCharCount.ts`）。
+ * 違う数だと、一覧のどの記事のことか見分けられない。届いた本文は note の記法なので `.md` として数える
+ */
+function articleChars(text: string, fileName = "届いた記事.md", memoMarkers?: MemoMarkers): string {
+  return `${formatCount(countArticle(text, fileName, memoMarkers))}字`;
+}
+
+function countArticle(text: string, fileName: string, memoMarkers?: MemoMarkers): number {
+  const counts = countEpisodeChars(text, {
+    ext: path.extname(fileName).toLowerCase(),
+    excludeRuby: excludeRubyFromCount(),
+    memoMarkers,
+  });
+  return pickCount(counts, currentCountMode());
 }
 
 /** 「更新 2026-12-01 10:20」。読めなければ空（見分けの手がかりなので、無くても訊ける） */
@@ -921,12 +945,16 @@ let diffSequence = 0;
  */
 async function askDifference(input: {
   title: string;
+  /** 手元のファイルの名前と、その作品の付箋の印（字数を数えるため） */
+  name: string;
+  memoMarkers: MemoMarkers;
   local: string;
   arrived: string;
   canReplace: boolean;
 }): Promise<Difference> {
-  const localCount = countChars(input.local).net;
-  const arrivedCount = countChars(input.arrived).net;
+  // 比べる数なので、届いた本文も手元と同じ決まりで数える
+  const localCount = countArticle(input.local, input.name, input.memoMarkers);
+  const arrivedCount = countArticle(input.arrived, input.name, input.memoMarkers);
   diffSequence += 1;
   const uriOf = (label: string) => vscode.Uri.from({ scheme: DIFF_SCHEME, path: `/${diffSequence}/${label}` });
   const left = uriOf("手元");

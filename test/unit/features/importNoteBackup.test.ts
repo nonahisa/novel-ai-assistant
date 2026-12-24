@@ -570,6 +570,20 @@ describe("手元で書いてから note に出した記事", () => {
     expect(snapshot()).toEqual(before);
   });
 
+  /** 作品一覧の字数と違うと、どちらの記事か見分けられない（`core/episodeCharCount.ts`。設計書6.4） */
+  test("手元の記事の字数は、作品一覧と同じ数え方（その作品の付箋の印で数える）", async () => {
+    placeWork(MINE, { kind: "essay", memoMarkers: ["slash", "comment"] });
+    const text = `# ${TITLE}\n\n<!-- 直しの覚え書き -->\n{漢字|かんじ}の本文。\n`;
+    disk.set(DRAFT, enc(text));
+    answers = [];
+    await receive(sentToNote(local));
+    const { countEpisodeChars } = await import("../../../src/core/episodeCharCount");
+    const { resolveMemoMarkers } = await import("../../../src/core/memoMarkers");
+    const memoMarkers = resolveMemoMarkers(["slash", "comment"]);
+    const listed = countEpisodeChars(text, { ext: ".md", excludeRuby: true, memoMarkers }).net;
+    expect(picks[0].items[0].detail).toMatch(new RegExp(`・${listed}字$`, "u"));
+  });
+
   test("結んだ記事の中身が違えば、続けて違いの窓。閉じても、結んだことは残り、本文は手元のまま", async () => {
     placeWork(MINE);
     const rewritten = `# ${TITLE}\n\n${ESSAYS.雨の駅}\n`;
