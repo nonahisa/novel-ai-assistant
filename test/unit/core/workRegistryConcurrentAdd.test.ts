@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { window, workspace } from "../support/vscodeStub";
 import { WorkRegistry } from "../../../src/core/workRegistry";
 import { EchoingMemento } from "../support/echoingMemento";
+import { realDiskFs } from "../support/realDiskFs";
 
 /**
  * 同じフォルダーの登録を、ほぼ同時に2回呼んでも1件しか入らない（2026-10-04）。
@@ -38,16 +39,7 @@ beforeEach(async () => {
     return undefined;
   }) as typeof window.showWarningMessage;
   // 本物のファイルを読み書きする（待ちが本物の I/O になる）
-  workspace.fs = {
-    readFile: async (uri: { fsPath: string }) => new Uint8Array(await readFile(uri.fsPath)),
-    createDirectory: async (uri: { fsPath: string }) => {
-      await mkdir(uri.fsPath, { recursive: true });
-    },
-    writeFile: async (uri: { fsPath: string }, content: Uint8Array) => {
-      await mkdir(path.dirname(uri.fsPath), { recursive: true });
-      await writeFile(uri.fsPath, content);
-    },
-  };
+  workspace.fs = realDiskFs({});
 });
 
 afterEach(async () => {

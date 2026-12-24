@@ -245,10 +245,9 @@ export async function ensureWorkUid(
       return { kind: "stopped", reason: "作品設定が読んでいる間に変わったので、今回は足しません" };
     }
     /*
-      **読んだ生の中身に番号だけを足して書く**（`writeWorkConfig` を通さない）。あちらは
-      知っている欄だけで作り直すので、新しい版が足した欄や、形の悪い任意の欄（`announce`
-      など）を落とす。作者が操作したときなら作者の書き直しだが、ここは起動のたびに全作品へ
-      自動で走るので、番号以外の1字も変えない（実装ルール2）。改行の形は読んだまま
+      **読んだ生の中身に番号だけを足して書く**。ここは起動のたびに全作品へ自動で走るので、
+      番号以外の1字も変えない（実装ルール2）。欠けた欄を補う `updateWorkConfig` は通さない。
+      改行の形は読んだまま
     */
     const next = { ...(raw as Record<string, unknown>), workUid };
     await atomicWriteFile(

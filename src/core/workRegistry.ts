@@ -13,7 +13,14 @@ import {
   WorkKindKey,
 } from "../models/types";
 import { parseAnnounceConfig } from "./announceConfig";
-import { atomicWriteFile } from "./atomicWrite";
+import {
+  atomicWriteFile,
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
+import { hashBytes } from "./hash";
+import { readBytesIfExists } from "./ledgerRead";
 import { buildPlotTemplate } from "./plotTemplate";
 import { parseWorkKind } from "./workKind";
 import { parseNameOrigin } from "./nameOriginFit";
@@ -533,12 +540,15 @@ export class WorkRegistry {
 
     const existing = await readWorkConfig(entry);
     if (!existing) {
-      await writeWorkConfig(entry, {
-        schemaVersion: CONFIG_SCHEMA_VERSION,
-        workTitle: entry.title,
-        manuscriptDir: DEFAULT_MANUSCRIPT_DIR,
-        settingsDir: DEFAULT_SETTINGS_DIR,
-        createdAt: entry.registeredAt,
+      // 無ければ作るだけ。確かめたあとに同期などで届いていれば、そちらを使う（何も変えない）
+      await updateWorkConfig(entry, () => undefined, {
+        createIfMissing: () => ({
+          schemaVersion: CONFIG_SCHEMA_VERSION,
+          workTitle: entry.title,
+          manuscriptDir: DEFAULT_MANUSCRIPT_DIR,
+          settingsDir: DEFAULT_SETTINGS_DIR,
+          createdAt: entry.registeredAt,
+        }),
       });
     }
 
@@ -1220,7 +1230,7 @@ export function parseWorkConfig(raw: unknown): WorkConfig {
     置き場の欄が**無い**ときは、設定ファイルが無いときと同じ既定で読む。モバイル版の
     ［題の変更］が、設定ファイルの無い作品に番号と題だけのファイルを作り、作品ごと
     開けなくなったため（2026-12-23）。値があって形が違うときは、補わずに下で止める。
-    作成日時は推し量れないので空のまま返し、次に保存するとき（`writeWorkConfig`）に入れる
+    作成日時は推し量れないので空のまま返し、次に保存するとき（`updateWorkConfig`）に入れる
   */
   if (value.manuscriptDir === undefined) value.manuscriptDir = DEFAULT_MANUSCRIPT_DIR;
   if (value.settingsDir === undefined) value.settingsDir = DEFAULT_SETTINGS_DIR;
@@ -1332,56 +1342,142 @@ export async function readWorkConfig(
   }
 }
 
-/** .aiwriter/config.json を書き込む */
-export async function writeWorkConfig(
+/** 変える欄だけ。`undefined` を渡した欄は外す（シリーズのつながりを解くとき） */
+export type WorkConfigChange = { readonly [K in keyof WorkConfig]?: WorkConfig[K] | undefined };
+
+/** 作品の設定の、読んだものから変える欄を決める関数。何も変えないなら `undefined` を返す */
+export type WorkConfigChanger = (current: WorkConfig) => WorkConfigChange | undefined;
+
+/**
+ * `.aiwriter/config.json` の、**変える欄だけを書く**（作品の設定を書く、ただ1つの口）。
+ *
+ * 書く直前に読み直し、いまの中身へ `change` の欄だけを重ねる（2026-12-24）。以前は、読んだ設定の
+ * 全部を受け取って書き戻していたので、
+ * - 窓の答えを待っている間に同期や別の窓で変わった欄が、読んだときの値へ黙って戻った
+ * - 知っている欄だけで作り直すので、新しいバージョンが足した欄や、形の合わない欄が落ちた
+ *
+ * 置くのは置き場に共通の口（`replaceKeepingRecovery`）。その間にも外で変わっていたら、
+ * 1回だけ読み直してやり直す（変える欄は今の中身に依らないので、外の変更も残る）。
+ *
+ * @returns `written`＝書いた、`unchanged`＝変えるものが無かった、`missing`＝設定ファイルが無い
+ *   （`createIfMissing` を渡したときは、それを元に新しく作る）
+ * @throws 在るのに読めない・壊れている（直さずに止める）・書けない。文は作者に見せられる形
+ */
+export async function updateWorkConfig(
   work: WorkEntry,
-  config: WorkConfig
-): Promise<void> {
-  const validated = parseWorkConfig({
-    ...config,
-    // 欄の無いファイルから読んだ作品は、ここで初めて作成日時を持つ
-    createdAt: config.createdAt === "" ? new Date().toISOString() : config.createdAt,
-  });
-  workPaths(work, validated);
-  const p = workPaths(work);
-  await vscode.workspace.fs.createDirectory(path.toUri(p.aiwriter));
-  const format = await existingConfigFormat(p.configFile);
-  await vscode.workspace.fs.writeFile(
-    path.toUri(p.configFile),
-    new TextEncoder().encode(formatJsonForFile(validated, format))
-  );
+  change: WorkConfigChange | WorkConfigChanger,
+  options: { createIfMissing?: () => WorkConfig } = {}
+): Promise<"written" | "unchanged" | "missing"> {
+  const { aiwriter, configFile } = workPaths(work);
+  for (let attempt = 0; ; attempt += 1) {
+    const bytes = await readConfigBytes(configFile);
+    if (!bytes && !options.createIfMissing) return "missing";
+    const { raw, current } = bytes
+      ? parseConfigBytes(bytes)
+      : { raw: {}, current: withCreatedAt(options.createIfMissing!()) };
+    const changed = typeof change === "function" ? change(current) : change;
+    if (bytes && !changed) return "unchanged";
+
+    const next = overlayConfig(bytes ? raw : { ...current }, current, changed ?? {});
+    workPaths(work, parseWorkConfig(next));
+    const encoded = new TextEncoder().encode(
+      formatJsonForFile(next, bytes ? detectJsonFileFormat(bytes) : NEW_CONFIG_FORMAT)
+    );
+    if (bytes && sameBytes(encoded, bytes)) return "unchanged";
+
+    await vscode.workspace.fs.createDirectory(path.toUri(aiwriter));
+    const label = `作品の設定（${AIWRITER_DIR}/${CONFIG_FILE}）`;
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(configFile, encoded, bytes ? hashBytes(bytes) : null);
+    } catch (error) {
+      throw error instanceof KeepingReplaceError ? new Error(error.messageFor(label)) : error;
+    }
+    if (written.kind === "placed") return "written";
+    if (attempt > 0) {
+      throw new Error(
+        `${label}は保存していません。ほかの操作（同期・別の窓など）が同時に書き換えているためです。` +
+          "少し待ってから、もう一度お試しください。"
+      );
+    }
+  }
+}
+
+/** 設定ファイルのいまの中身。**無いと分かったときだけ undefined**、読めなければ投げる */
+async function readConfigBytes(configFile: string): Promise<Uint8Array | undefined> {
+  try {
+    return await readBytesIfExists(configFile);
+  } catch (error) {
+    throw new Error(`作品設定を読み込めません: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+function parseConfigBytes(bytes: Uint8Array): { raw: Record<string, unknown>; current: WorkConfig } {
+  try {
+    const raw: unknown = JSON.parse(new TextDecoder().decode(bytes));
+    return { current: parseWorkConfig(raw), raw: raw as Record<string, unknown> };
+  } catch (error) {
+    throw new Error(`作品設定を読み込めません: ${error instanceof Error ? error.message : String(error)}`);
+  }
+}
+
+/** 欄の無いファイルから読んだ作品は、ここで初めて作成日時を持つ */
+function withCreatedAt(config: WorkConfig): WorkConfig {
+  return config.createdAt === "" ? { ...config, createdAt: new Date().toISOString() } : config;
+}
+
+/**
+ * ファイルの生の中身へ、変える欄だけを重ねる。
+ *
+ * - 触らない欄は、知らない欄も形の合わない欄も、読んだまま残す
+ * - 変える欄は、整えた値（`parseWorkConfig` を通したもの。ハッシュタグの「#」など）で書く。その欄の
+ *   中に知らない項目（新しいバージョンが足したもの）があれば、それも残す
+ * - 必ず要る欄が無いファイル（モバイル版が題だけで作ったもの）は、既定で補う
+ */
+function overlayConfig(
+  raw: Record<string, unknown>,
+  current: WorkConfig,
+  change: WorkConfigChange
+): Record<string, unknown> {
+  const filled = withCreatedAt(current);
+  const next: Record<string, unknown> = { ...raw };
+  for (const key of ["schemaVersion", "workTitle", "manuscriptDir", "settingsDir", "createdAt"] as const) {
+    if (next[key] === undefined) next[key] = filled[key];
+  }
+  const tidy = parseWorkConfig({ ...filled, ...change }) as unknown as Record<string, unknown>;
+  const known = current as unknown as Record<string, unknown>;
+  for (const key of Object.keys(change)) {
+    const value = tidy[key];
+    if (value === undefined) {
+      delete next[key];
+      continue;
+    }
+    next[key] = value;
+    const before = raw[key];
+    if (!isPlainObject(value) || !isPlainObject(before) || !isPlainObject(known[key])) continue;
+    const read = known[key];
+    const unknownItems = Object.entries(before).filter(([name]) => !(name in read) && !(name in value));
+    if (unknownItems.length > 0) next[key] = { ...value, ...Object.fromEntries(unknownItems) };
+  }
+  return next;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
  * 設定ファイルを新しく作るときの形。**これまでと1バイトも変えない**
  * （LF・末尾に改行なし）。登録で作る設定ファイルは長くこの形で、
  * 作品のリポジトリにもこの形で入っている。
+ *
+ * 在るファイルは、読んだままの改行の形（`detectJsonFileFormat`）で書く。Windows で git が CRLF に
+ * して取り出したファイルを LF で書き直すと、1項目の変更で全行が差分になる（2026-09-25、ノートPCの実機）
  */
 const NEW_CONFIG_FORMAT: JsonFileFormat = {
   useCrlf: false,
   finalNewline: false,
 };
-
-/**
- * 既にある設定ファイルの改行の形（2026-09-25、ノートPCの実機確認）。
- *
- * 種類を変える・作品名を変えるなどで1項目を書き足すたびに、Windows で
- * git が CRLF にして取り出したファイルを LF・末尾改行なしで書き直していた。
- * **1項目の変更で全行が差分になる**——設定資料で直した件（0.81.1）と同じ
- * なので、同じ部品（`jsonFileFormat.ts`）で読んだままの形に戻して書く。
- *
- * 読めなければ（無い・読み取りの失敗）新しく作るときの形にする。
- * 形が分からないだけで、書くこと自体はこれまでどおり続ける。
- */
-async function existingConfigFormat(configFile: string): Promise<JsonFileFormat> {
-  try {
-    return detectJsonFileFormat(
-      await vscode.workspace.fs.readFile(path.toUri(configFile))
-    );
-  } catch {
-    return NEW_CONFIG_FORMAT;
-  }
-}
 
 /**
  * 作品フォルダの初期構造を作成する。

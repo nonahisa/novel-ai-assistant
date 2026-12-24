@@ -17,6 +17,7 @@ import {
   window,
   workspace,
 } from "../support/vscodeStub";
+import { memoryFs } from "../support/memoryDisk";
 import { absPath, isWindowsHost } from "../support/osPath";
 
 const parseWorkConfig = (
@@ -96,21 +97,15 @@ describe("作品設定", () => {
   });
 
   test("補って読んだだけでは書き直さず、次に設定を保存したときに5欄がそろう", async () => {
-    let bytes = new TextEncoder().encode(JSON.stringify({ schemaVersion: "0.1", workTitle: "題だけ" }));
-    let writes = 0;
-    workspace.fs = {
-      createDirectory: async () => undefined,
-      readFile: async () => bytes,
-      writeFile: async (_uri: unknown, next: Uint8Array) => {
-        writes += 1;
-        bytes = new Uint8Array(next);
-      },
-    } as never;
-    const config = await workRegistry.readWorkConfig(work);
-    expect(config).toBeDefined();
-    expect(writes).toBe(0);
-    await workRegistry.writeWorkConfig(work, { ...(config as WorkConfig), workTitle: "新しい題" });
-    const saved = JSON.parse(new TextDecoder().decode(bytes));
+    const disk = new Map<string, Uint8Array>();
+    const file = Uri.file(path.join(work.folderPath, ".aiwriter", "config.json")).fsPath;
+    const before = new TextEncoder().encode(JSON.stringify({ schemaVersion: "0.1", workTitle: "題だけ" }));
+    disk.set(file, before);
+    workspace.fs = memoryFs(disk);
+    expect(await workRegistry.readWorkConfig(work)).toBeDefined();
+    expect([...disk]).toEqual([[file, before]]);
+    await workRegistry.updateWorkConfig(work, { workTitle: "新しい題" });
+    const saved = JSON.parse(new TextDecoder().decode(disk.get(file)));
     expect(saved).toMatchObject({ schemaVersion: "0.1", workTitle: "新しい題", manuscriptDir: "本文", settingsDir: "設定" });
     expect(Number.isNaN(Date.parse(saved.createdAt))).toBe(false);
   });

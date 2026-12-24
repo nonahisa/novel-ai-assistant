@@ -27,7 +27,7 @@ const configPath = Uri.file(path.join(work.folderPath, ".aiwriter", "config.json
 
 beforeEach(() => {
   disk.clear();
-  workspace.fs = memoryFs(disk, { methods: ["createDirectory", "readFile", "writeFile"] });
+  workspace.fs = memoryFs(disk);
   const answers = ["創作 小説", "https://example.com/works/1"];
   (window as unknown as Record<string, unknown>).showInputBox = async () => answers.shift();
   window.showWarningMessage = async () => undefined;

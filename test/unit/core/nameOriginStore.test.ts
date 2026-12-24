@@ -2,7 +2,8 @@ import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
+import { workspace } from "../support/vscodeStub";
+import { realDiskFs } from "../support/realDiskFs";
 import {
   readRememberedNameOrigin,
   rememberNameOrigin,
@@ -21,34 +22,7 @@ let base: string;
 let work: WorkEntry;
 
 function installDiskFileSystem(): void {
-  workspace.fs = {
-    createDirectory: async (uri: { fsPath: string }) => {
-      await fsp.mkdir(uri.fsPath, { recursive: true });
-    },
-    stat: async (uri: { fsPath: string }) => {
-      try {
-        const stat = await fsp.stat(uri.fsPath);
-        return {
-          type: stat.isDirectory() ? FileType.Directory : FileType.File,
-          size: stat.size,
-          mtime: stat.mtimeMs,
-        };
-      } catch {
-        throw new FileSystemError(uri.fsPath, "FileNotFound");
-      }
-    },
-    readFile: async (uri: { fsPath: string }) => {
-      try {
-        return new Uint8Array(await fsp.readFile(uri.fsPath));
-      } catch {
-        throw new FileSystemError(uri.fsPath, "FileNotFound");
-      }
-    },
-    writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
-      await fsp.mkdir(nodePath.dirname(uri.fsPath), { recursive: true });
-      await fsp.writeFile(uri.fsPath, bytes);
-    },
-  } as unknown as typeof workspace.fs;
+  workspace.fs = realDiskFs({});
 }
 
 const configPath = (): string =>

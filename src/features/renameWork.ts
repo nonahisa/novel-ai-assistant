@@ -7,11 +7,7 @@ import { messageOf } from "../core/errorMessage";
 import { plotPath } from "../core/plotFile";
 import { readTextFile, type WriteTextFileResult } from "../core/textFile";
 import { writeTextFilePreferringOpenDocument } from "../core/openDocumentEdit";
-import {
-  readWorkConfig,
-  writeWorkConfig,
-  type WorkRegistry,
-} from "../core/workRegistry";
+import { updateWorkConfig, type WorkRegistry } from "../core/workRegistry";
 import { askText } from "../views/dialogs";
 import { notifyDone } from "../views/notify";
 
@@ -92,9 +88,7 @@ async function updateConfigTitle(
   newTitle: string
 ): Promise<string[]> {
   try {
-    const config = await readWorkConfig(work);
-    if (!config) return [];
-    await writeWorkConfig(work, { ...config, workTitle: newTitle });
+    await updateWorkConfig(work, { workTitle: newTitle });
     return [];
   } catch (error) {
     useLogFile(work.folderPath);

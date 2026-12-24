@@ -9,7 +9,7 @@ import {
   imeTsvFile,
   writeImeTsv,
 } from "../../../src/features/imeCurrentWork";
-import { writeWorkConfig, readWorkConfig } from "../../../src/core/workRegistry";
+import { readWorkConfig, updateWorkConfig } from "../../../src/core/workRegistry";
 import { IME_TSV_HEADER, deriveWorkUid } from "../../../src/core/imeCurrentWork";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -118,8 +118,7 @@ describe("作品の番号を足す（ensureWorkUid）", () => {
     expect(await fsp.readFile(configPath(), "utf8")).toBe(original);
 
     // 作者が設定を保存して作成日時が入れば、足せる
-    const config = await readWorkConfig(work);
-    await writeWorkConfig(work, { ...config!, workTitle: "新しい題" });
+    await updateWorkConfig(work, { workTitle: "新しい題" });
     expect(await ensureWorkUid(work, { allowAdd: true })).toMatchObject({ kind: "ready", added: true });
   });
 
@@ -166,7 +165,7 @@ describe("作品の番号を足す（ensureWorkUid）", () => {
     await ensureWorkUid(work, { allowAdd: true, newUid: () => UID_A });
     const config = await readWorkConfig(work);
     expect(config?.workUid).toBe(UID_A);
-    await writeWorkConfig(work, { ...config!, workTitle: "改題" });
+    await updateWorkConfig(work, { workTitle: "改題" });
     const parsed = JSON.parse(await fsp.readFile(configPath(), "utf8"));
     expect(parsed.workTitle).toBe("改題");
     expect(parsed.workUid).toBe(UID_A);

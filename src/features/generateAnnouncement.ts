@@ -48,7 +48,7 @@ import {
   siteProfile,
   type PostingSiteId,
 } from "../models/posting";
-import { readWorkConfig, writeWorkConfig } from "../core/workRegistry";
+import { readWorkConfig, updateWorkConfig } from "../core/workRegistry";
 import {
   ANNOUNCE_SCHEMA,
   ANNOUNCE_SYSTEM_PROMPT,
@@ -546,20 +546,22 @@ export async function configureAnnouncement(
   };
 
   try {
-    // **他の欄を落とさない。** 読んだ設定へ `announce` だけを重ねる。
-    // 設定ファイルがまだ無い作品もあるので、そのときは既定で作る。
-    // 先に読んだ設定をまるごと広げる——以前は欄を名指しで組み直しており、
-    // あとから足した種類・シリーズ・名前の系統・PDFの前回の設定を黙って消していた
-    // （2026-10-16 夜に `pdfExport` を足したときに発見）
-    await writeWorkConfig(work, {
-      ...config,
-      schemaVersion: config?.schemaVersion ?? CONFIG_SCHEMA_VERSION,
-      workTitle: config?.workTitle ?? work.title,
-      manuscriptDir: config?.manuscriptDir ?? DEFAULT_MANUSCRIPT_DIR,
-      settingsDir: config?.settingsDir ?? DEFAULT_SETTINGS_DIR,
-      createdAt: config?.createdAt ?? work.registeredAt,
-      announce: next,
-    });
+    // **他の欄を落とさない・戻さない。** 書く直前に読み直した設定へ `announce` だけを重ねる
+    // （2つの窓を待っている間に、同期や別の窓でほかの欄が変わることがある）。
+    // 設定ファイルがまだ無い作品もあるので、そのときは既定で作る
+    await updateWorkConfig(
+      work,
+      { announce: next },
+      {
+        createIfMissing: () => ({
+          schemaVersion: CONFIG_SCHEMA_VERSION,
+          workTitle: work.title,
+          manuscriptDir: DEFAULT_MANUSCRIPT_DIR,
+          settingsDir: DEFAULT_SETTINGS_DIR,
+          createdAt: work.registeredAt,
+        }),
+      }
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error);
     logFailure("告知の設定の保存", { 詳細: detail });

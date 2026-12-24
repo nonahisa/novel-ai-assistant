@@ -1,6 +1,6 @@
-import type { WorkConfig, WorkEntry } from "../models/types";
+import type { WorkEntry } from "../models/types";
 
-import { findWorkForFile, readWorkConfig, writeWorkConfig } from "./workRegistry";
+import { findWorkForFile, readWorkConfig, updateWorkConfig } from "./workRegistry";
 import {
   DEFAULT_MEMO_MARKERS,
   MEMO_MARKER_IDS,
@@ -86,15 +86,15 @@ export function onDidChangeMemoMarkers(listener: MemoMarkersListener): { dispose
  * 失敗をそのまま投げる。**知らない名前（新しい版の印）は書かれたまま残す。**
  */
 export async function writeMemoMarkers(work: WorkEntry, ids: readonly MemoMarkerId[]): Promise<MemoMarkers> {
-  const config = await readWorkConfig(work);
-  if (!config) throw new WorkConfigMissingError();
   const markers = memoMarkersOf(ids);
-  if (markers.ids.length === 0) throw new Error("メモの印を1つ以上選んでください。");
-  const unknown = (config.memoMarkers ?? []).filter(
-    (id) => !(MEMO_MARKER_IDS as readonly string[]).includes(id)
-  );
-  const next: WorkConfig = { ...config, memoMarkers: [...markers.ids, ...unknown] };
-  await writeWorkConfig(work, next);
+  const written = await updateWorkConfig(work, (config) => {
+    if (markers.ids.length === 0) throw new Error("メモの印を1つ以上選んでください。");
+    const unknown = (config.memoMarkers ?? []).filter(
+      (id) => !(MEMO_MARKER_IDS as readonly string[]).includes(id)
+    );
+    return { memoMarkers: [...markers.ids, ...unknown] };
+  });
+  if (written === "missing") throw new WorkConfigMissingError();
   lastRead.set(work.folderPath, markers);
   for (const listener of listeners) {
     try {
