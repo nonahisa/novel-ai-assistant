@@ -4,7 +4,8 @@ import { SAVE_AND_SYNC_COMMAND, saveAndSyncLabel } from "../core/syncEntryNames"
 import { reviewLockEditorLogin } from "./manuscriptReviewLock";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
-import { unreadableFolderStop } from "../core/unreadableFolders";
+import { UNREADABLE_FOLDER_NEXT, unreadableFolderStop } from "../core/unreadableFolders";
+import { isNotFound } from "../core/fileRead";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { readBytesIfExists, readLedgerBytes } from "../core/ledgerRead";
 import { UTF8_CONVERT_HINT, UTF8_CONVERT_WHERE, asSentence } from "../core/utf8ConvertHint";
@@ -73,13 +74,24 @@ function inboxDir(work: WorkEntry): string {
   return path.join(work.folderPath, ...OUTBOX_INBOX_DIR.split("/"));
 }
 
-/** 受け取り箱の中の、取り込み待ちの箱の名前。箱が無ければ空 */
+/** 取り込みを始める前に止めた。文は作者に見せられる形（済んでいないことから書いてある） */
+class InboxStoppedError extends Error {}
+
+/** 受け取り箱の中の、取り込み待ちの箱の名前。箱が無ければ空。**読めなければ投げる**（「無い」と言わないため） */
 export async function listPendingInbox(work: WorkEntry): Promise<string[]> {
   let entries: [string, vscode.FileType][];
   try {
     entries = await vscode.workspace.fs.readDirectory(path.toUri(inboxDir(work)));
-  } catch {
-    return [];
+  } catch (error) {
+    if (isNotFound(error)) return [];
+    useLogFile(work.folderPath);
+    logFailure("原稿箱の一覧を読めなかった", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    throw new InboxStoppedError(
+      `取り込んでいません。「${work.title}」の原稿箱を読めず、届いているものがあるかどうかは分かりません。${UNREADABLE_FOLDER_NEXT}`
+    );
   }
   return pendingInboxNames(
     entries.filter(([, type]) => type === vscode.FileType.File).map(([name]) => name)
@@ -87,11 +99,12 @@ export async function listPendingInbox(work: WorkEntry): Promise<string[]> {
 }
 
 /**
- * 届いている記録の数（同期のあとの知らせに使う）。読めない箱は数えない
+ * 届いている記録の数（同期のあとの知らせに使う）。読めない箱は数えない。一覧を読めなければ 0
+ * ——作者が押した操作ではないので知らせない（理由はログに残る。［原稿箱取込］を押せば言う）
  */
 export async function countPendingInboxRecords(work: WorkEntry): Promise<number> {
   let total = 0;
-  for (const name of await listPendingInbox(work)) {
+  for (const name of await listPendingInbox(work).catch(() => [])) {
     try {
       const bytes = await vscode.workspace.fs.readFile(path.toUri(path.join(inboxDir(work), name)));
       const parsed = parseInboxFile(new TextDecoder().decode(bytes));
@@ -140,7 +153,7 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
       // 読めないフォルダーの話を「本文のファイルではありません」と断ると、箱ごと片づけられて
       // 出先で書いた本文が消える。投げて、本文にも箱にも触る前に止める（設計書5.4.1）
       const blocked = unreadableFolderStop("取り込んでいません", work, scan);
-      if (blocked) throw new Error(blocked);
+      if (blocked) throw new InboxStoppedError(blocked);
       return scan.episodes.map((episode) =>
         path.relative(work.folderPath, episode.filePath).split("\\").join("/")
       );
@@ -405,7 +418,13 @@ export async function importOutboxInbox(
     }
   }
 
-  const names = await listPendingInbox(work);
+  let names: string[];
+  try {
+    names = await listPendingInbox(work);
+  } catch (error) {
+    void vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error));
+    return;
+  }
   if (names.length === 0) {
     const note = describeReceiveNote(received, false);
     const shown = vscode.window.showInformationMessage(
@@ -453,7 +472,10 @@ export async function importOutboxInbox(
       詳細: error instanceof Error ? error.message : String(error),
     });
     const action = await vscode.window.showErrorMessage(
-      `「${work.title}」の原稿箱を取り込めませんでした。`,
+      // 始める前に止めた回は、わけと次の手をそのまま出す（ほかの失敗は英語の生の文なのでログだけ）
+      error instanceof InboxStoppedError
+        ? error.message
+        : `「${work.title}」の原稿箱を取り込めませんでした。`,
       "ログを表示"
     );
     if (action === "ログを表示") showLog();

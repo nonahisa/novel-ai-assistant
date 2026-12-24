@@ -216,7 +216,22 @@ export async function showEditorProposals(
     }
   }
 
-  const all = await new ProposalStore(work).load();
+  let all: Awaited<ReturnType<ProposalStore["loadOrThrow"]>>;
+  try {
+    all = await new ProposalStore(work).loadOrThrow();
+  } catch (error) {
+    // 「無い」と「読めない」を分ける。空と読むと、届いている提案に作者が気づけない
+    useLogFile(work.folderPath);
+    logFailure("編集者の提案の台帳を読めなかった", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    void vscode.window.showWarningMessage(
+      `「${work.title}」の編集者の提案を読めませんでした。未決の提案があるかどうかは分かりません（消えたわけではありません）。` +
+        "同期やウイルス対策のソフトが一時的に使っていることがあります。少し待ってから、もう一度お試しください。"
+    );
+    return { pending: 0 };
+  }
   const pending = all.filter((entry) => entry.status === "pending");
   const trouble = describeReceiveTrouble(outcome);
 

@@ -14,6 +14,7 @@ import { OUTBOX_INBOX_FORMAT, parseInboxResult } from "../../../src/core/outboxI
 import { BODY_CHANGED_REASON, gitBlobSha, type OutboxRecord } from "../../../src/core/outboxImport";
 import { commitAll } from "../../../src/core/gitSetup";
 import { runGit } from "../../../src/core/git";
+import { refuseListing } from "../support/unreadableFolder";
 import type { WorkEntry } from "../../../src/models/types";
 
 /**
@@ -414,6 +415,33 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
 
     expect(read(work, FILE)).toContain("ゆっくり");
     expect(messages[0]).toContain("GitHub からは受け取れなかった");
+  });
+
+  it("箱のフォルダーを読めないときに、「取り込み待ちのものはありません」と言わない（2026-12-24 の点検）", async () => {
+    const work = makeWork("inbox-denied");
+    putBox(work, "20261101T050000Z-tablet.json", [{}]);
+    refuseListing((folder) => folder.endsWith("inbox"));
+
+    await importOutboxInbox(work);
+
+    expect(messages.join("\n")).not.toContain("取り込み待ちのものはありません");
+    expect(messages.join("\n")).toContain("取り込んでいません");
+    expect(messages.join("\n")).toContain("届いているものがあるかどうかは分かりません");
+  });
+
+  it("本文の章のフォルダーを読めないときは、箱を残したまま、理由を画面で言う", async () => {
+    const work = makeWork("body-denied");
+    fs.mkdirSync(nodePath.join(work.folderPath, "本文", "第2章"));
+    const bytes = fs.readFileSync(nodePath.join(work.folderPath, FILE));
+    putBox(work, "20261101T050000Z-tablet.json", [recordsFor(bytes)[2]]);
+    refuseListing((folder) => folder.endsWith("第2章"));
+
+    await importOutboxInbox(work);
+
+    expect(read(work, FILE)).toBe(BODY);
+    expect(await countPendingInboxRecords(work)).toBe(1);
+    expect(messages.join("\n")).toContain("取り込んでいません");
+    expect(messages.join("\n")).toContain("本文/第2章");
   });
 
   it("受け取ったあとで空なら、「同期すると届きます」とは言わない", async () => {
