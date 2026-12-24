@@ -22,6 +22,7 @@ import { PostingStore, PostingStoreError } from "../core/postingStore";
 import { episodePathFor } from "../core/episodePath";
 import { collectedChapterLabel, formatChapterLabel } from "../core/episodeLabel";
 import { scanWork } from "../core/scanner";
+import { unreadableLedgerReason } from "../core/unreadableFolders";
 import { readWorkFormat } from "../core/workFormatStore";
 import type { WorkFormatKey } from "../core/workFormat";
 import { logFailure, logLine, useLogFile } from "../core/logger";
@@ -134,19 +135,33 @@ export async function importPostedFromHelper(deps: PostedImportDeps): Promise<vo
     );
     return;
   }
-  const loaded = await loadWorks(works);
+  const { loaded, unreadable } = await loadWorks(works);
   if (envelope.site === "narou") {
-    await importNarou(envelope, loaded, deps);
+    await importNarou(envelope, loaded, unreadable, deps);
   } else {
-    await importSiteEpisode(envelope, loaded, deps);
+    await importSiteEpisode(envelope, loaded, unreadable, deps);
   }
 }
 
 /* ── カクヨム・アルファポリス ─────────────────────────── */
 
+/**
+ * どの作品のものか決められず、読めない作品があるなら、そう言って true。**登録し直すよう案内しない**
+ * ——もう登録してある作品が、いま読めないだけかもしれない
+ */
+function stoppedByUnreadable(unreadable: readonly WorkEntry[]): boolean {
+  const reason = unreadableLedgerReason(unreadable);
+  if (!reason) return false;
+  useLogFile(undefined);
+  logLine("投稿の記録を読めない作品があり、どの作品の番号か決められなかったので、記録しませんでした。");
+  void vscode.window.showWarningMessage(`届いた話の番号を記録していません。${reason}`);
+  return true;
+}
+
 async function importSiteEpisode(
   envelope: PostedEnvelope,
   loaded: readonly LoadedWork[],
+  unreadable: readonly WorkEntry[],
   deps: PostedImportDeps
 ): Promise<void> {
   const site: PostingSiteId = envelope.site;
@@ -188,6 +203,7 @@ async function importSiteEpisode(
     ));
   if (!entry) {
     if (!picked && !loaded.some((candidate) => siteProfile(candidate.ledger, site)?.workId?.trim() === workId)) {
+      if (stoppedByUnreadable(unreadable)) return;
       useLogFile(undefined);
       logLine(`${siteLabel}の作品ID ${workId} を登録した作品が無かったので、記録しませんでした。`);
       void vscode.window.showWarningMessage(
@@ -250,6 +266,7 @@ function findByPostRef(
 async function importNarou(
   envelope: PostedEnvelope,
   loaded: readonly LoadedWork[],
+  unreadable: readonly WorkEntry[],
   deps: PostedImportDeps
 ): Promise<void> {
   const site: PostingSiteId = "narou";
@@ -263,6 +280,8 @@ async function importNarou(
         ? known[0]
         : await pickWork(known, `なろうの小説番号 ${novelNo} を覚えている作品が2つ以上あります。選んでください`);
   } else {
+    // 番号を覚えた作品が読めないだけなら、ほかの作品に同じ番号を覚えさせる（訊く前に止める）
+    if (stoppedByUnreadable(unreadable)) return;
     /*
       **番号を持つ作品が無ければ、なろうの作品が1つでも必ず訊く**（ヘルパーとの取り決め）。
       別の小説番号を覚えた作品は候補にしない（なろうの小説番号は作品ごとに変わらない）
@@ -468,21 +487,28 @@ async function commit(
 
 /* ── 候補と画面 ─────────────────────────────────────── */
 
-/** 各作品の投稿の記録を読む。**読めない作品は候補から外し、記録に残す** */
-async function loadWorks(works: readonly WorkEntry[]): Promise<LoadedWork[]> {
+/**
+ * 各作品の投稿の記録を読む。**読めない作品は候補から外し、別に返す**——作品が見つからなかったとき、
+ * 「無い」と「読めない」を分けて言うため
+ */
+async function loadWorks(
+  works: readonly WorkEntry[]
+): Promise<{ loaded: LoadedWork[]; unreadable: WorkEntry[] }> {
   const loaded: LoadedWork[] = [];
+  const unreadable: WorkEntry[] = [];
   for (const work of works) {
     const store = new PostingStore(work);
     try {
       loaded.push({ work, store, ledger: await store.load() });
     } catch (error) {
+      unreadable.push(work);
       useLogFile(work.folderPath);
       logLine(
         `投稿した話の番号の記録先を探す途中で、${work.title} の投稿状態を読めませんでした：${messageOf(error)}`
       );
     }
   }
-  return loaded;
+  return { loaded, unreadable };
 }
 
 /**

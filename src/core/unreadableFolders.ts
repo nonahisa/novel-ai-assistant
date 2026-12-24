@@ -70,6 +70,17 @@ export function unreadableFileStop(
 }
 
 /**
+ * 投稿の記録を読めない作品があって、**どの作品のものか決められない**ときのわけ（文の後ろ半分）。
+ *
+ * 「登録した作品が見つからない」と言うと、作者は別の作品に登録し直す。読めない作品が無ければ undefined。
+ */
+export function unreadableLedgerReason(works: readonly Pick<WorkPlace, "title">[]): string | undefined {
+  if (works.length === 0) return undefined;
+  const names = works.slice(0, 3).map((work) => `「${work.title}」`).join("") + (works.length > 3 ? `ほか${works.length - 3}作品` : "");
+  return `${names}の投稿の記録を読めず、その作品のものかどうか分からないためです。${UNREADABLE_FOLDER_NEXT}`;
+}
+
+/**
  * 止めずに進めるときの知らせ。
  *
  * @param running 作者が押した操作の途中か。画面の裏の走査なら false（操作が欠けたとは言わない）

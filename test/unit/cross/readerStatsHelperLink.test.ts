@@ -28,7 +28,7 @@ import {
 } from "../../../src/models/posting";
 import type { WorkEntry } from "../../../src/models/types";
 import { importChaptersFromHelper } from "../../../src/features/importChaptersFromBackup";
-import { env, Uri, window, workspace } from "../support/vscodeStub";
+import { env, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
 
@@ -678,5 +678,34 @@ describe("章立ての封筒は、読者の反応の取り込みに読ませな�
     expect(informed[0]).toContain("クリップボードに章立てがありませんでした");
     expect(logged.some((line) => line.includes("章立てが入っていませんでした"))).toBe(true);
     expect(logged.join("\n")).not.toContain("卵");
+  });
+});
+
+describe("投稿の記録を読めない作品があるとき（2026-12-24 の点検）", () => {
+  test("「登録した作品が見つからない」と言わず、［作品に登録する］も出さない（別の作品に登録させない）", async () => {
+    works = [work("a", "氷の街"), work("b", "別の作品")];
+    writeLedger(works[0], onKakuyomu("1177354054892"));
+    writeLedger(works[1], onKakuyomu());
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath === ledgerPath(works[0])) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    const buttons: string[] = [];
+    Object.assign(window, {
+      showWarningMessage: async (message: string, ...items: string[]) => {
+        warned.push(message);
+        buttons.push(...items);
+        return undefined;
+      },
+    });
+    env.clipboard.text = envelopeText("1177354054892");
+
+    await link().handleUri({ path: "/import-reader-stats" });
+
+    expect(warned.join("\n")).not.toContain("登録した作品が見つからない");
+    expect(warned.join("\n")).toContain("取り込んでいません");
+    expect(warned.join("\n")).toContain("「氷の街」");
+    expect(buttons).toEqual([]);
   });
 });

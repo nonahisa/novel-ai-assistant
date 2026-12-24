@@ -2,7 +2,7 @@ import * as path from "path";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import type { AIRegistry } from "../../../src/ai/registry";
 import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
-import { env, Uri, window, workspace } from "../support/vscodeStub";
+import { env, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
 
@@ -610,5 +610,42 @@ describe("なろう", () => {
     stubQuickPick([() => undefined]);
     await importPostedFromHelper(deps);
     expect(disk.get(ledgerPath)).toBe(before);
+  });
+});
+
+/**
+ * 投稿の記録を読めない作品があるとき（2026-12-24 の点検）。直す前は「登録した作品が見つからない」と言い、
+ * 登録し直すよう案内した（なろうは、ほかの作品に小説番号を覚えさせる窓まで出した）
+ */
+describe("投稿の記録を読めない作品があるとき", () => {
+  beforeEach(() => {
+    const real = workspace.fs.readFile;
+    writeLedger({ sites: [{ site: "narou", newEpisodeUrl: narouUrl }, { site: "kakuyomu", newEpisodeUrl: kakuyomuUrl }] });
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath === ledgerPath) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+  });
+
+  test("カクヨム：「登録した作品が見つからない」「登録してから」と言わず、読めない作品の名前を言う", async () => {
+    env.clipboard.text = posted({ title: "邂逅" });
+    await importPostedFromHelper(deps);
+    expect(warned.join("\n")).not.toContain("登録してから");
+    expect(warned.join("\n")).toContain("記録していません");
+    expect(warned.join("\n")).toContain("「氷の街」");
+  });
+
+  test("なろう：ほかの作品に小説番号を覚えさせる窓を出さない", async () => {
+    const other: WorkEntry = { ...work, id: "work_other", title: "別の作品", folderPath: absPath("novels", "other") };
+    disk.set(
+      Uri.file(path.join(other.folderPath, "設定", "投稿状態.json")).fsPath,
+      utf8(JSON.stringify({ schemaVersion: "1", sites: [{ site: "narou", newEpisodeUrl: narouUrl }], posts: [], rankings: [] }))
+    );
+    const picks = stubQuickPick([]);
+    env.clipboard.text = JSON.stringify({ "novelai-posted": 1, site: "narou", novelNo: "2345678", readAt: "2026-11-03T21:40:00.000+09:00" });
+    await importPostedFromHelper({ ...deps, listWorks: () => [work, other] });
+    expect(picks).toEqual([]);
+    expect(warned.join("\n")).toContain("記録していません");
+    expect(warned.join("\n")).toContain("「氷の街」");
   });
 });

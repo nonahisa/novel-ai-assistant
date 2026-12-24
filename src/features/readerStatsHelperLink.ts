@@ -25,6 +25,7 @@ import {
 import { ownWorkCandidates, ownWorkLabel } from "../core/unregisteredOwnWorks";
 import { isWebRuntime } from "../core/runtime";
 import { logLine, useLogFile } from "../core/logger";
+import { unreadableLedgerReason } from "../core/unreadableFolders";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import { importReaderStats, importReaderStatsBundle, type NoteOwnRankings } from "./readerStats";
 import {
@@ -274,11 +275,20 @@ export class ReaderStatsHelperLink {
       }
       return;
     }
-    const candidates = await loadCandidates(works);
+    const { candidates, unreadable } = await loadCandidates(works);
     const pick = pickReaderStatsWork(envelope, candidates);
 
     if (pick.kind === "none") {
       if (trigger === "uri") {
+        /*
+          **読めない作品があれば「見つからない」と言わない**（2026-12-24）。その作品のものかもしれず、
+          ［作品に登録する］を出すと、同じ作品IDを別の作品に登録させる
+        */
+        const reason = unreadableLedgerReason(unreadable);
+        if (reason) {
+          void vscode.window.showWarningMessage(`${siteLabel}の読者の反応を取り込んでいません。${reason}`);
+          return;
+        }
         await this.explainOrOfferRegister(text, envelope, works, candidates);
       }
       return;
@@ -352,7 +362,7 @@ export class ReaderStatsHelperLink {
     }
 
     if (trigger === "focus") {
-      const pending = readerStatsBundlePending(bundle, await loadCandidates(works));
+      const pending = readerStatsBundlePending(bundle, (await loadCandidates(works)).candidates);
       if (pending.length === 0) return;
       const summary = pending
         .map((entry) => {
@@ -459,7 +469,9 @@ export class ReaderStatsHelperLink {
     if (!note) return;
     const owned = ownWorkCandidates(envelopes);
     if (owned.length === 0) return;
-    const candidates = await loadCandidates(this.deps.listWorks());
+    const { candidates, unreadable } = await loadCandidates(this.deps.listWorks());
+    // 登録してある作品が読めないだけかもしれない。未登録の作品として枠に載せない（次に届いたときに見る）
+    if (unreadable.length > 0) return;
     const unrouted = owned.filter((envelope) => {
       const route = routeReaderStatsBundleItem(envelope, candidates);
       return route.kind === "none" && route.registrable === true;
@@ -510,19 +522,22 @@ async function readClipboard(trigger: Trigger): Promise<string | undefined> {
 }
 
 /**
- * 各作品の投稿状態を読む。**読めない作品は候補から外す**——壊れた
+ * 各作品の投稿状態を読む。**読めない作品は候補から外し、別に返す**——壊れた
  * 投稿状態を直さずに止めるのは、その作品を選んで取り込むとき
- * （`importReaderStats` が理由を出す）の役目である。
+ * （`importReaderStats` が理由を出す）の役目だが、作品が見つからなかったときに
+ * 「無い」と「読めない」を分けて言うのは、ここから先の役目である。
  */
 async function loadCandidates(
   works: readonly WorkEntry[]
-): Promise<ReaderStatsWorkCandidate[]> {
+): Promise<{ candidates: ReaderStatsWorkCandidate[]; unreadable: WorkEntry[] }> {
   const candidates: ReaderStatsWorkCandidate[] = [];
+  const unreadable: WorkEntry[] = [];
   for (const work of works) {
     let ledger: PostingLedger;
     try {
       ledger = await new PostingStore(work).load();
     } catch (error) {
+      unreadable.push(work);
       const message = error instanceof Error ? error.message : String(error);
       useLogFile(work.folderPath);
       logLine(
@@ -532,7 +547,7 @@ async function loadCandidates(
     }
     candidates.push({ id: work.id, ledger });
   }
-  return candidates;
+  return { candidates, unreadable };
 }
 
 /**
