@@ -290,6 +290,9 @@ function unordered(value: unknown): unknown {
   );
 }
 
+/** 数千通りを試す。手元では数秒だが、網羅率を取る CI の機械では20秒（既定の上限）を越えた（2026-12-24） */
+const SLOW_MS = 180_000;
+
 describe.each([
   ["抽出の読みのままの資料", readBefore],
   ["作者が手直しした資料", fixedBefore],
@@ -325,7 +328,7 @@ describe.each([
     expect(lost).toEqual([]);
     // 全部訊いてしまえば何も消えない。訊かずに合わせた組が十分にあることも見る
     expect(settled).toBeGreaterThan(pairs.length);
-  });
+  }, SLOW_MS);
 
   test("こちらとあちらを入れ替えても、同じ答えになる", () => {
     const differ: string[] = [];
@@ -335,5 +338,5 @@ describe.each([
       if (JSON.stringify(unordered(straight)) !== JSON.stringify(unordered(swapped))) differ.push(label(one, two));
     }
     expect(differ).toEqual([]);
-  });
+  }, SLOW_MS);
 });
