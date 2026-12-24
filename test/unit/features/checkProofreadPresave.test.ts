@@ -15,6 +15,8 @@ const state = vi.hoisted(() => ({
   logged: [] as string[],
   failures: [] as string[],
   sources: {} as Record<string, string>,
+  /** 一覧にはあるのに、開けない話 */
+  unreadable: new Set<string>(),
   /** 確認が呼ばれたときの選択肢 */
   confirms: [] as Array<{ presave?: { count: number; save(): Promise<boolean> } }>,
   /** 確認で［実行］を押すか */
@@ -114,10 +116,10 @@ vi.mock("../../../src/core/scanner", () => ({
 }));
 
 vi.mock("../../../src/core/textFile", () => ({
-  readTextFile: vi.fn(async (filePath: string) => ({
-    text: state.sources[filePath] ?? "",
-    hasConflictMarkers: false,
-  })),
+  readTextFile: vi.fn(async (filePath: string) => {
+    if (state.unreadable.has(filePath)) throw new Error("EBUSY");
+    return { text: state.sources[filePath] ?? "", hasConflictMarkers: false };
+  }),
   // 分け直しでハッシュを取り直す。中身が違えば違う値になることだけ守る
   hashText: (text: string) => `hash-${text.length}-${text.slice(0, 1)}`,
 }));
@@ -241,6 +243,7 @@ beforeEach(() => {
   state.confirmAnswer = true;
   state.allCached = false;
   state.keepWords = [];
+  state.unreadable = new Set();
   state.sources = { [FILE]: `${"保存前の本文".repeat(40)}\n` };
   Object.assign(window, {
     showInformationMessage: vi.fn(async () => undefined),
@@ -345,5 +348,34 @@ describe("推敲：意味を取り違えやすい言葉をコードで拾って�
     await checkProofread(work, registry, {});
     expect(state.sent.join("\n")).not.toContain("言葉の意味");
     expect(state.sent.join("\n")).not.toContain("世論調査");
+  });
+});
+
+/** 黙ると、作者には「その話には何も無かった」と見える（2026-12-24 の点検） */
+describe("推敲：本文を読めなかった話", () => {
+  const OTHER = "C:/works/w/002.txt";
+  const warned = (): string =>
+    vi.mocked(window.showWarningMessage).mock.calls.map(([message]) => String(message)).join("\n");
+
+  test("飛ばした数を返し、読めた話は見る", async () => {
+    state.sources[OTHER] = "敷居が高い。\n";
+    state.unreadable = new Set([OTHER]);
+    const result = await checkProofread(work, registry, {});
+    expect(result?.unreadableEpisodes).toBe(1);
+    expect(state.sent).toHaveLength(1);
+  });
+
+  test("絞った対象でない話は、数えない", async () => {
+    state.sources[OTHER] = "敷居が高い。\n";
+    state.unreadable = new Set([OTHER]);
+    const result = await checkProofread(work, registry, { filePaths: [FILE] });
+    expect(result?.unreadableEpisodes).toBe(0);
+  });
+
+  test("1話も読めなければ、「本文がありませんでした」と言わない", async () => {
+    state.unreadable = new Set([FILE]);
+    expect(await checkProofread(work, registry, {})).toBeUndefined();
+    expect(warned()).not.toContain("推敲できる本文がありませんでした");
+    expect(warned()).toContain("推敲していません");
   });
 });

@@ -64,6 +64,15 @@ describe("一部が失敗したら「完了」と言わない", () => {
     expect(directCompletionNotices()).toEqual([]);
   });
 
+  /** 本文を読めなかった話も「見ていない部分」である（2026-12-24 の点検） */
+  test.each(["推敲", "異字同訓"])("%sの知らせは、読めなかった話を失敗に数える", (name) => {
+    const code = source();
+    const start = code.indexOf(`headline: \`${name}\${describeChosenScope(`);
+    expect(start).toBeGreaterThan(0);
+    const call = code.slice(start, code.indexOf("});", start));
+    expect(call).toMatch(/failedCount: result\.failed(Chunks|Batches) \+ result\.unreadableEpisodes/);
+  });
+
   test("共通の入口は、失敗があれば警告にして「見ていない」と伝える", () => {
     expect(source().indexOf("function notifyRunCompletion")).toBeGreaterThan(0);
     const body = notifyRunCompletionBody();

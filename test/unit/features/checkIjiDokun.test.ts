@@ -17,6 +17,8 @@ const state = vi.hoisted(() => ({
   replies: [] as Array<string | Error>,
   sources: {} as Record<string, string>,
   conflicts: new Set<string>(),
+  /** 一覧にはあるのに、開けない話 */
+  unreadable: new Set<string>(),
   keepWords: [] as string[],
   /** 作者が［この字で通す］と決めた字（設計書6.9.4） */
   choices: [] as Array<{ group: string; kanji: string }>,
@@ -75,10 +77,10 @@ vi.mock("../../../src/core/scanner", () => ({
 }));
 
 vi.mock("../../../src/core/textFile", () => ({
-  readTextFile: vi.fn(async (filePath: string) => ({
-    text: state.sources[filePath] ?? "",
-    hasConflictMarkers: false,
-  })),
+  readTextFile: vi.fn(async (filePath: string) => {
+    if (state.unreadable.has(filePath)) throw new Error("EBUSY");
+    return { text: state.sources[filePath] ?? "", hasConflictMarkers: false };
+  }),
 }));
 
 vi.mock("../../../src/core/keepWordStore", () => ({
@@ -169,6 +171,7 @@ beforeEach(() => {
   state.sources = { [OTHER]: OTHER_BODY, [FILE]: BODY };
   state.choices = [];
   state.conflicts = new Set();
+  state.unreadable = new Set();
   state.keepWords = [];
   state.cache = new Map();
   state.confirms = 0;
@@ -338,5 +341,19 @@ describe("異字同訓：拾った文だけを送り、検算を通った答え�
     const result = await checkIjiDokun(work, registry, ONLY_FILE);
     expect(result?.failedBatches).toBe(1);
     expect(state.cache.size).toBe(0);
+  });
+});
+
+describe("本文を読めなかった話（2026-12-24 の点検）", () => {
+  test("飛ばした数を返す（黙ると「指摘 0件」と区別できない）", async () => {
+    state.unreadable = new Set([FILE]);
+    const result = await checkIjiDokun(work, registry);
+    expect(result?.unreadableEpisodes).toBe(1);
+  });
+
+  test("字の混ざりを数えるためだけに読む話は、見ていない話に数えない", async () => {
+    state.unreadable = new Set([OTHER]);
+    const result = await checkIjiDokun(work, registry, ONLY_FILE);
+    expect(result?.unreadableEpisodes).toBe(0);
   });
 });

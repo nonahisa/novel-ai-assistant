@@ -8776,6 +8776,9 @@ export async function activate(
         if (result.failedChunks > 0) {
           parts.push(`読み取れなかった ${result.failedChunks}件`);
         }
+        if (result.unreadableEpisodes > 0) {
+          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+        }
         /*
           **ひらいた語は、作品の中でゆらぐ**（作者の裁定、2026-09-17）。
 
@@ -8793,7 +8796,8 @@ export async function activate(
         notifyRunCompletion({
           headline: `推敲${describeChosenScope(scope.kind)}`,
           parts,
-          failedCount: result.failedChunks,
+          // 本文を読めなかった話も「見ていない部分」なので、完了と言わない
+          failedCount: result.failedChunks + result.unreadableEpisodes,
           tail: openedKanji
             ? "ひらいた語は、表記ゆれ検知で作品全体を揃えられます。"
             : "",
@@ -8847,10 +8851,13 @@ export async function activate(
         if (result.failedBatches > 0) {
           parts.push(`読み取れなかった ${result.failedBatches}回`);
         }
+        if (result.unreadableEpisodes > 0) {
+          parts.push(`読めなかった話 ${result.unreadableEpisodes}件（ログ参照）`);
+        }
         notifyRunCompletion({
           headline: `異字同訓${describeChosenScope(scope.kind)}`,
           parts,
-          failedCount: result.failedBatches,
+          failedCount: result.failedBatches + result.unreadableEpisodes,
           tail: "",
         });
         return CHECK_COMPLETED;

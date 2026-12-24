@@ -74,11 +74,13 @@ import { concurrentChunksFor, runOrderedQueue } from "../core/parallelChunks";
 import { confirmProviderReachable } from "./aiConnectivity";
 import { paidCostLines } from "../core/paidUsageNotice";
 import {
+  logFailure,
   logStep,
   responseExcerptForLog,
   useLogFile,
   workLog,
 } from "../core/logger";
+import { UNREADABLE_FOLDER_NEXT } from "../core/unreadableFolders";
 // 落とした理由の内訳は、通知ではなく操作ログへ残す（設計書6.8）
 import { summarizeReasons } from "../core/checkRunCounts";
 import { KeepWordStore } from "../core/keepWordStore";
@@ -147,6 +149,8 @@ export interface ProofreadRunResult {
    */
   monotonyMergedCount: number;
   failedChunks: number;
+  /** **本文そのものを読めなかった話の数**（見ていない。ログに詳細。`checkDeviations.ts` と同じ） */
+  unreadableEpisodes: number;
   cancelled: boolean;
 }
 
@@ -223,9 +227,15 @@ export async function checkProofread(
     narratorSlips,
     wordMeanings,
     viewpointNarrator,
+    unreadableEpisodes,
   } = prepared;
   if (chunks.length === 0) {
-    vscode.window.showWarningMessage("推敲できる本文がありませんでした。");
+    vscode.window.showWarningMessage(
+      // 「無い」と「読めない」を分ける（読めないだけなら、原稿はそのまま残っている）
+      unreadableEpisodes > 0
+        ? `推敲していません。本文を読めなかった話が${unreadableEpisodes}話あります（消えたわけではありません）。${UNREADABLE_FOLDER_NEXT}`
+        : "推敲できる本文がありませんでした。"
+    );
     return undefined;
   }
 
@@ -685,6 +695,7 @@ export async function checkProofread(
     monotonyDroppedCount,
     monotonyMergedCount,
     failedChunks,
+    unreadableEpisodes,
     cancelled,
   };
 }
@@ -728,6 +739,8 @@ async function collectChunks(
        * 代名詞の無い一人称の場面を語り手の場面と見なすのに使う（設計書6.9.2）
        */
       viewpointNarrator: ViewpointNarrator | null;
+      /** 見る対象なのに、本文を読めなかった話の数 */
+      unreadableEpisodes: number;
     }
   | undefined
 > {
@@ -750,6 +763,7 @@ async function collectChunks(
     読むだけで、AIへは送らない。
   */
   const narrationBodies: string[] = [];
+  let unreadableEpisodes = 0;
 
   for (const episode of scan.episodes) {
     // 競合マーカーのあるファイルはAI処理をブロックする
@@ -757,7 +771,14 @@ async function collectChunks(
     let text: string;
     try {
       text = (await readTextFile(episode.filePath)).text;
-    } catch {
+    } catch (error) {
+      // **記録して数える。** 黙って落とすと、作者には「その話には何も無かった」と見える。
+      // 語り手を決めるためだけに読む話（対象の外）は、見ていない話に数えない
+      if (isTarget(episode.filePath)) unreadableEpisodes++;
+      logFailure("推敲：本文の読み込み", {
+        ファイル: episode.filePath,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
       continue;
     }
     // **合本は話ごとに分ける**（`core/episodeChunks.ts`）。丸ごと1つに
@@ -841,6 +862,7 @@ async function collectChunks(
     narratorSlips,
     wordMeanings,
     viewpointNarrator,
+    unreadableEpisodes,
   };
 }
 

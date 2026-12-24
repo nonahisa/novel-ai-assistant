@@ -565,7 +565,15 @@ async function runFeature(
             `同じ連続を指していたのでまとめた ${result.monotonyMergedCount}件`,
           ],
         },
-        failures: { count: result.failedChunks, notes: failureNotes(result.failedChunks) },
+        failures: {
+          count: result.failedChunks + result.unreadableEpisodes,
+          notes: [
+            ...failureNotes(result.failedChunks),
+            ...(result.unreadableEpisodes > 0
+              ? [`本文を読めなかった話 ${result.unreadableEpisodes}話`]
+              : []),
+          ],
+        },
         cancelled: result.cancelled,
       };
     }

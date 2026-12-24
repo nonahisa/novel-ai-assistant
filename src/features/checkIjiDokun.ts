@@ -18,7 +18,7 @@ import { KeepWordStore } from "../core/keepWordStore";
 import { isKeptWord } from "../models/keepWord";
 import { confirmAiOf } from "../core/confirmMemory";
 import { paidCostLines } from "../core/paidUsageNotice";
-import { responseExcerptForLog, useLogFile, workLog } from "../core/logger";
+import { logFailure, responseExcerptForLog, useLogFile, workLog } from "../core/logger";
 import { summarizeReasons } from "../core/checkRunCounts";
 import type { SuiteAwareOptions } from "../core/proofreadingSuite";
 import {
@@ -90,6 +90,8 @@ export interface IjiDokunRunResult {
   rejectedCount: number;
   /** 読み取れなかった・失敗した問い合わせの回数 */
   failedBatches: number;
+  /** **本文そのものを読めなかった話の数**（見ていない。ログに詳細） */
+  unreadableEpisodes: number;
   cancelled: boolean;
 }
 
@@ -136,6 +138,8 @@ interface CollectedCandidates {
   unmixed: number;
   /** 作者が［この字で通す］と決めた字だったので訊かなかった数（B） */
   fixed: number;
+  /** 見る対象なのに、本文を読めなかった話の数 */
+  unreadableEpisodes: number;
 }
 
 async function collectCandidates(
@@ -157,13 +161,21 @@ async function collectCandidates(
   // **字が混ざっているかは作品全体で数える**（範囲を1話に絞っても同じ答えにする）。
   // 手がかりの語の絞り（見る）の前で数える（`mixedIjiDokunGroups`）
   const usages: IjiDokunCandidate[] = [];
+  let unreadableEpisodes = 0;
   for (const episode of scan.episodes) {
     // 競合マーカーのあるファイルは AI 処理を止める（実装ルール1）
     if (episode.hasConflictMarkers) continue;
     let text: string;
     try {
       text = (await readTextFile(episode.filePath)).text;
-    } catch {
+    } catch (error) {
+      // **記録して数える。** 黙って落とすと「指摘 0件」と区別が付かない。
+      // 字の混ざりを数えるためだけに読む話（対象の外）は、見ていない話に数えない
+      if (isTarget(episode.filePath)) unreadableEpisodes++;
+      logFailure("異字同訓：本文の読み込み", {
+        ファイル: episode.filePath,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
       continue;
     }
     usages.push(...findIjiDokunCandidatesInFile(text, memoMarkers, { ignoreQuiet: true }));
@@ -181,7 +193,12 @@ async function collectCandidates(
     onlyMixedIjiDokun() ? mixedIjiDokunGroups(usages) : null,
     fixedChoices
   );
-  return { located: narrowed.kept, unmixed: narrowed.unmixed, fixed: narrowed.fixed };
+  return {
+    located: narrowed.kept,
+    unmixed: narrowed.unmixed,
+    fixed: narrowed.fixed,
+    unreadableEpisodes,
+  };
 }
 
 function questionsOf(batch: readonly LocatedCandidate[]): IjiDokunQuestion[] {
@@ -240,6 +257,7 @@ export async function checkIjiDokun(
       candidateCount: 0,
       rejectedCount: 0,
       failedBatches: 0,
+      unreadableEpisodes: collected.unreadableEpisodes,
       cancelled: false,
     };
   }
@@ -451,6 +469,7 @@ export async function checkIjiDokun(
     candidateCount: located.length,
     rejectedCount: rejectedReasons.length,
     failedBatches,
+    unreadableEpisodes: collected.unreadableEpisodes,
     cancelled,
   };
 }
