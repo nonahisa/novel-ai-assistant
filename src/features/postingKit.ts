@@ -20,7 +20,10 @@ import {
   siteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
-  canTellUnposted,
+  postingDoubt,
+  isPosted,
+  postingEpisodeKey,
+  saidNothingPosted,
   withNothingPosted,
   sitesNeedingRevision,
   siteProfile,
@@ -206,7 +209,12 @@ async function postNewEpisodeInSession(
   work: WorkEntry,
   registry: AIRegistry,
   store: PostingStore,
-  episode?: EpisodeFile
+  episode?: EpisodeFile,
+  /**
+   * 「もう出している」と分かって、出し直しか次の話へ選び直す回（`settleDoubts` のあと）。
+   * 答えたこと・促したこと・合本から選んだ話を持ち越し、同じことを2度訊かない
+   */
+  resume?: { confirmed: Set<string>; parts?: NonNullable<Awaited<ReturnType<typeof readEpisode>>> }
 ): Promise<PostNewEpisodeResult> {
   // **この先の記録は、その作品のログファイルへ残す**（0.43.3 と同じ）。
   // 本文を読む処理は話しか受け取らないので、入口で向ける
@@ -225,7 +233,8 @@ async function postNewEpisodeInSession(
     **話が決まっているなら走査しない。** 走査は作品の本文を全部読んで
     文字数まで数えるので、200話の作品では体感で分かるほど待たされる。
     右クリックから始めた回は、どの話かが既に分かっている。
-    ——ただし基準線（どの話まで出したか）を訊く回には話の一覧が要るので、そのときは読む。
+    ——ただし「まだ出していない」と言えるかを確かめるには話の並びが要るので、新しい話として
+    出す前には読む（`settleDoubts`）。
   */
   let scanned: Awaited<ReturnType<typeof scanWork>> | undefined;
   const scanOnce = async (): Promise<Awaited<ReturnType<typeof scanWork>>> =>
@@ -237,7 +246,7 @@ async function postNewEpisodeInSession(
     未投稿の話がその中にあると「未投稿の話はありません」と言い、手前の話を飛ばして先の話を出す。
     初回の設定も「どの話まで出したか」を一覧から選ぶので同じ
   */
-  if (!episode || !canTellUnposted(ledger)) {
+  if (!episode || ledger.sites.length === 0) {
     const blocked = unreadableFolderStop("投稿を始めていません", work, await scanOnce());
     if (blocked) {
       void vscode.window.showWarningMessage(blocked);
@@ -259,37 +268,12 @@ async function postNewEpisodeInSession(
   }
 
   /*
-    **記録が1件も無い作品では、新しい話のページを開く前に、どの話まで出したかを必ず訊く**
-    （作者の実機 2026-12-24）。投稿先が登録済みでも同じ——「読者の反応」の作品IDの登録が足した
-    投稿先は、初回の設定を通っていない。答えないうちは進めない。公開済みの話を新しい話として
-    もう1本出すと取り消せないが、進めないだけなら、もう一度始めれば済む
-  */
-  const askBaseline = !canTellUnposted(ledger);
-  if (askBaseline) {
-    const baseline = await applyBaseline(store, work, ledger, await episodesOf(), format, {
-      posting: episode ?? "oldest",
-    });
-    if (baseline.kind === "failed") return { changed, postedNew: false };
-    if (baseline.kind === "undecided") {
-      void vscode.window.showInformationMessage(
-        "投稿を始めていません。どの話まで出したかが決まらないと、公開済みの話を新しい話としてもう1本出してしまうことがあるためです。" +
-          "もう一度投稿を始めて、一覧から選んでください。"
-      );
-      return { changed, postedNew: false };
-    }
-    if (baseline.kind === "saved") {
-      ledger = baseline.ledger;
-      changed = true;
-    }
-  }
-
-  /*
     **作品から始めた回は、投稿のあとに本文を直した話があれば先に出し直しを促す**（設計書6.68.7。
     作者の裁定 2026-11-03 昼「『投稿』ボタンを押した時に再投稿を促すように」）。新しい入口は
     足さない。**未投稿の話を選ぶ前に置く**——あとに置くと、全話を出し終えた作品では
     「未投稿の話はありません」で帰ってしまい、促しが出ない。
   */
-  if (!episode) {
+  if (!episode && !resume) {
     const offered = await offerRevisionOfEditedEpisodes({
       store,
       work,
@@ -334,7 +318,7 @@ async function postNewEpisodeInSession(
     return { changed, postedNew: posted.length > 0 };
   }
 
-  const parts = await readEpisode(target, format);
+  const parts = resume?.parts ?? (await readEpisode(target, format));
   if (!parts) return { changed, postedNew: posted.length > 0 };
 
   /*
@@ -404,6 +388,33 @@ async function postNewEpisodeInSession(
   if (sites.length === 0) return { changed, postedNew: posted.length > 0 };
 
   /*
+    **新しい話のページを開く前に、「まだ出していない」と言えるかをサイトごとに確かめる**
+    （作者の実機 2026-12-24。`postingDoubt`）。答えないうちは進めない。公開済みの話を新しい話として
+    もう1本出すと取り消せないが、進めないだけなら、もう一度始めれば済む
+  */
+  const before = ledger;
+  const remembered = sites.filter(
+    (site) => !before.posts.some((post) => post.site === site) && saidNothingPosted(before, site)
+  );
+  const confirmed = resume?.confirmed ?? new Set<string>();
+  const settled = await settleDoubts({
+    store, work, ledger, target, postTarget, label, sites, format, confirmed,
+    named: episode !== undefined,
+    scan: scanOnce,
+  });
+  changed = changed || settled.changed;
+  if (!settled.go) return { changed, postedNew: false };
+  ledger = settled.ledger;
+  if (sites.some((site) => isPosted(settled.ledger, postTarget, site))) {
+    // もう出している話だった。名指しした回は出し直しへ、作品から始めた回は次の未投稿の話へ
+    const again = await postNewEpisodeInSession(work, registry, store, episode, {
+      confirmed,
+      ...(episode ? { parts } : {}),
+    });
+    return { changed: true, postedNew: again.postedNew };
+  }
+
+  /*
     **章の題は、封筒を選んだときに1度だけ引く**（作者の頼み 2026-11-01）。
     章の切れ目は話の並びで決まるので、章立てのある作品では走査が要る——
     封筒を使わない回や章の無い作品まで、200話を読ませない。
@@ -434,7 +445,7 @@ async function postNewEpisodeInSession(
       episodePath: target.filePath,
       workFolder: work.folderPath,
       work,
-      firstOnSite: !askBaseline && !ledger.posts.some((post) => post.site === site),
+      firstOnSite: remembered.includes(site),
       postRef: {
         value: postRef,
         onCopied: (title) => {
@@ -554,6 +565,131 @@ function pickOldestUnposted(
 }
 
 /**
+ * 新しい話として出す前に、「まだ出していない」と言えないサイトを訊いて確かめる（1.34.1）。
+ *
+ * - そのサイトの記録が1件も無い：「どの話まで投稿済みですか」（基準線）。1度で済む
+ * - 後ろの話だけ記録がある・合本・並びが分からない：この話だけを訊く。合本に基準線を引かないのは、
+ *   線がファイルごとで、まだ出していない話まで「投稿済み」になるため
+ *
+ * 「まだ出していない」の答えは `confirmed` に入れ、同じ回では訊き直さない。
+ */
+async function settleDoubts(input: {
+  store: PostingStore;
+  work: WorkEntry;
+  ledger: PostingLedger;
+  target: EpisodeFile;
+  postTarget: PostingEpisodeTarget;
+  label: string;
+  sites: readonly PostingSiteId[];
+  format: WorkFormatKey | undefined;
+  confirmed: Set<string>;
+  named: boolean;
+  scan: () => ReturnType<typeof scanWork>;
+}): Promise<{ go: boolean; ledger: PostingLedger; changed: boolean }> {
+  const { store, work, target, postTarget, label, format, confirmed } = input;
+  let { ledger } = input;
+  let changed = false;
+  const stop = (message?: string) => {
+    if (message) void vscode.window.showInformationMessage(message);
+    return { go: false, ledger, changed };
+  };
+  const undecided = `投稿を始めていません。${label}をもう出しているかが決まらないと、公開済みの話を新しい話としてもう1本出してしまうことがあるためです。`;
+
+  for (const site of input.sites) {
+    const key = `${site}:${postingEpisodeKey(postTarget)}`;
+    if (confirmed.has(key)) continue;
+    const scan = await input.scan();
+    const pathOf = (episode: EpisodeFile) => episodePathFor(work.folderPath, episode.filePath);
+    const order = scan.episodes.map(pathOf);
+    const doubt = postingDoubt(ledger, postTarget, site, order);
+    if (doubt === "none") continue;
+
+    const single = scan.episodes.filter((episode) => episode.collectedCount === null);
+    const inList = single.some((episode) => episode.filePath === target.filePath);
+    if (doubt === "noRecord" && inList) {
+      const blocked = unreadableFolderStop("投稿を始めていません", work, scan);
+      if (blocked) {
+        void vscode.window.showWarningMessage(blocked);
+        return stop();
+      }
+      const baseline = await applyBaseline(store, work, ledger, single, format, {
+        posting: input.named ? target : "oldest",
+        site,
+      });
+      if (baseline.kind === "undecided") return stop(`${undecided}もう一度投稿を始めて、一覧から選んでください。`);
+      if (baseline.kind !== "saved") return stop();
+      ledger = baseline.ledger;
+      changed = true;
+      confirmed.add(key);
+      continue;
+    }
+
+    // 後ろに記録済みの話があるとき、手前の記録漏れをまとめて片づけられるようにする（1話ずつ訊き続けない）
+    const last = Math.max(...ledger.posts.filter((post) => post.site === site).map((post) => order.indexOf(post.episodePath)));
+    const gaps =
+      doubt === "skipped" && inList
+        ? single.filter((episode) => {
+            const at = order.indexOf(pathOf(episode));
+            return at < last && !isPosted(ledger, pathOf(episode), site);
+          })
+        : [];
+    const answer = await askPostedOnSite(label, site, gaps.length);
+    if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
+    if (answer === "notYet") {
+      confirmed.add(key);
+      continue;
+    }
+    const next = withBaselinePosts(
+      ledger,
+      answer === "allGaps" ? gaps.map(pathOf) : [postTarget],
+      [site],
+      new Date().toISOString()
+    );
+    if (!(await save(store, work, next, "投稿済みの基準線（投稿の前の確かめ）"))) return stop();
+    ledger = next;
+    changed = true;
+  }
+  return { go: true, ledger, changed };
+}
+
+/** その話を、そのサイトへもう出しているかを訊く。閉じたら undefined */
+async function askPostedOnSite(
+  label: string,
+  site: PostingSiteId,
+  gaps: number
+): Promise<"posted" | "allGaps" | "notYet" | undefined> {
+  const siteLabel = postingSiteInfo(site).label;
+  const items = [
+    {
+      label: "$(edit) もう出している",
+      detail: "この話を投稿済みとして記録します",
+      answer: "posted" as const,
+    },
+    ...(gaps > 1
+      ? [
+          {
+            label: `$(history) もう出している（記録の無い手前の${gaps}話も、まとめて投稿済みにする）`,
+            detail: "投稿の記録がある最後の話より前で、記録の無い話をぜんぶ記録します",
+            answer: "allGaps" as const,
+          },
+        ]
+      : []),
+    {
+      label: "$(rocket) まだ出していない",
+      detail: "新しい話の投稿ページを開きます",
+      answer: "notYet" as const,
+    },
+  ];
+  const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
+    title: `${label} を、${siteLabel}へもう出していますか`,
+    placeHolder: "投稿の記録からは分かりませんでした",
+    ignoreFocusOut: true,
+  });
+  if (!picked || isCancelItem(picked) || !("answer" in picked)) return undefined;
+  return picked.answer;
+}
+
+/**
  * 1つのサイトぶんの案内（6.68.3の2）。
  *
  * 変換 → クリップボード → 投稿ページを開く → 「投稿しましたか？」の順。
@@ -580,8 +716,8 @@ async function walkSite(input: {
    */
   revise?: boolean;
   /**
-   * そのサイトへの投稿の記録が1件も無いか（この回で「どの話まで」に答えたばかりなら偽）。真なら、
-   * もう公開した話でないかを案内に添える。止めはしない（2つ目のサイトへ出し始めるのは、ふつうのこと）
+   * 「まだ1話も出していない」の覚えで、訊かずに進んだサイトか。真なら、
+   * もう公開した話でないかを案内に添える。止めはしない（［投稿しました］を押し忘れたときに気づくため）
    */
   firstOnSite?: boolean;
   /**
@@ -827,7 +963,7 @@ async function walkSite(input: {
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
-    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
+    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選び、「投稿サイト設定」でどの話まで出したかを選んでください。${hint}`;
   }
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
@@ -2056,9 +2192,11 @@ async function applyBaseline(
   episodes: readonly EpisodeFile[],
   format: WorkFormatKey | undefined,
   /** 投稿を始めた回だけ渡す。名指しした話か、作品から始めた回（いちばん古い未投稿の話） */
-  start?: { posting: EpisodeFile | "oldest" }
+  start?: { posting: EpisodeFile | "oldest"; site: PostingSiteId }
 ): Promise<BaselineOutcome> {
   if (episodes.length === 0) return { kind: "none" };
+  /** 線を引くサイト。投稿を始めた回は、これから出す1つだけ（出していないサイトに「投稿済み」を付けない） */
+  const sites = start ? [start.site] : ledger.sites.map((entry) => entry.site);
 
   /*
     **名指しした話が、選ぶとどう扱われるかを行に書く。** 線をその話の手前に引くか、その話まで
@@ -2090,7 +2228,7 @@ async function applyBaseline(
       cancelItem(start ? undefined : "いま決めない"),
     ],
     {
-      title: `${work.title} は、どの話まで投稿済みですか`,
+      title: `${work.title} は、${start ? `${postingSiteInfo(start.site).label}へ` : ""}どの話まで投稿済みですか`,
       /*
         **数字を打つ欄ではないことを、先に言う**（作者の実機の指摘、
         2026-09-22。話数を打つ欄だと読んで「219」と入れられた）。
@@ -2100,14 +2238,16 @@ async function applyBaseline(
       */
       placeHolder:
         "一覧から選んでください（数字を打つと絞り込めます）。" +
-        "選んだ話までを、登録したサイトすべてへ投稿済みとして記録します",
+        (start
+          ? `選んだ話までを、${postingSiteInfo(start.site).label}へ投稿済みとして記録します`
+          : "選んだ話までを、登録したサイトすべてへ投稿済みとして記録します"),
       ignoreFocusOut: true,
     }
   );
   if (!picked || isCancelItem(picked) || !("upto" in picked)) return { kind: "undecided" };
   if (picked.upto === 0) {
     // 1話目を出すまで毎回訊かないように覚える。投稿先が増えたら、また訊く
-    const answered = withNothingPosted(ledger, new Date().toISOString());
+    const answered = withNothingPosted(ledger, sites, new Date().toISOString());
     if (!(await save(store, work, answered, "まだ1話も出していないという答え"))) return { kind: "failed" };
     return { kind: "saved", ledger: answered };
   }
@@ -2117,7 +2257,7 @@ async function applyBaseline(
     episodes
       .slice(0, picked.upto)
       .map((episode) => episodePathFor(work.folderPath, episode.filePath)),
-    ledger.sites.map((entry) => entry.site),
+    sites,
     new Date().toISOString()
   );
   const added = next.posts.length - ledger.posts.length;
@@ -2126,9 +2266,7 @@ async function applyBaseline(
 
   void vscode.window.showInformationMessage(
     `${episodeLabelOf(episodes[picked.upto - 1], format)} までを、` +
-      `${postingSiteLabels(
-        ledger.sites.map((entry) => entry.site)
-      )}へ投稿済みとして記録しました（${added}件）。` +
+      `${postingSiteLabels(sites)}へ投稿済みとして記録しました（${added}件）。` +
       "実際に投稿した記録とは分けて残しています。"
   );
   return { kind: "saved", ledger: next };

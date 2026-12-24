@@ -8,6 +8,7 @@ import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
 import { env, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
+import { answerNotPostedYet } from "../support/postingDoubtAnswer";
 
 /**
  * 「貼り込み係へ渡す形でコピー」（設計書6.79.3）の配線。
@@ -117,6 +118,8 @@ function stubQuickPick(
       items: PickItem[],
       options?: { placeHolder?: string }
     ) => {
+      const notYet = answerNotPostedYet(items);
+      if (notYet) return notYet;
       captured.push({ items, placeHolder: options?.placeHolder ?? "" });
       const answer = answers[index++];
       return answer ? answer(items) : undefined;

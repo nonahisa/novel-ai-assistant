@@ -1,5 +1,5 @@
 import * as nodePath from "path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FileSystemError,
   Uri,
@@ -8,6 +8,17 @@ import {
   window,
   workspace,
 } from "../support/vscodeStub";
+
+/** 作品の話の並び。コピーした話が、記録済みの話より前か後ろかを決める */
+vi.mock("../../../src/core/scanner", () => ({
+  scanWork: async (work: WorkEntry) => ({
+    unreadableFolders: [],
+    episodes: ["第1話.txt", "第2話.txt", "第3話.txt", "全話.txt"].map((name) => ({
+      filePath: nodePath.join(work.folderPath, "本文", name),
+    })),
+  }),
+}));
+
 import { showPostingCopyNotice } from "../../../src/features/postingCopyNotice";
 import type { NoteMarkdownResult } from "../../../src/core/noteMarkdown";
 import type { WorkEntry } from "../../../src/models/types";
@@ -288,6 +299,13 @@ describe("投稿ページを開くボタン", () => {
       await copy("カクヨムの投稿ページを開く");
       expect(asked).toBe(1);
       expect(env.opened).toEqual(opened);
+    });
+
+    it("後ろの話だけ記録があり、この話に無ければ、開く前に訊く", async () => {
+      seed([post("本文/第3話.txt")]);
+      await copy("カクヨムの投稿ページを開く");
+      expect(asked).toBe(1);
+      expect(env.opened).toEqual([]);
     });
 
     it("「まだ1話も出していない」と答えてある作品では、訊かずに新しい話のページを開く", async () => {

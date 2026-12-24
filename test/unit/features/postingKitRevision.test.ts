@@ -12,6 +12,7 @@ import {
   postingTitleHash,
 } from "../../../src/core/postingBodyHash";
 import { absPath } from "../support/osPath";
+import { answerNotPostedYet } from "../support/postingDoubtAnswer";
 
 /**
  * 修正版の出し直し（作者の依頼 2026-11-03「修正後再投稿に対応してください」。設計書6.68.7）。
@@ -100,6 +101,8 @@ function stubQuickPick(answers: Array<(items: PickItem[]) => unknown>): Captured
       items: PickItem[],
       options?: { placeHolder?: string; title?: string; canPickMany?: boolean }
     ) => {
+      const notYet = answerNotPostedYet(items);
+      if (notYet) return notYet;
       captured.push({
         items,
         title: options?.title ?? "",

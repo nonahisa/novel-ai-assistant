@@ -10,6 +10,7 @@ import { notifyDone } from "../views/notify";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import {
+  copiedEpisodeDoubt,
   postingPageFor,
   revisionPageFor,
   type CopiedEpisode,
@@ -183,25 +184,30 @@ async function openPageFor(
   const { label } = postingSiteInfo(site);
   const page = await postingPageFor(work, site, copied);
   if (page?.kind === "revise") return openPostingPage(page.page.url);
-  if (page && !page.askFirst) return openPostingPage(page.url);
-  if (page) {
-    const picked = await showQuickPickKeepingFocus(
-      [
-        { label: "$(edit) もう出している", detail: "編集画面か管理画面を開きます", posted: true },
-        { label: "$(rocket) まだ出していない", detail: "新しい話の投稿ページを開きます", posted: false },
-        cancelItem(),
-      ],
-      {
-        title: `コピーした話を、${label}へもう出していますか`,
-        placeHolder: "投稿の記録からは分かりませんでした",
-        ignoreFocusOut: true,
-      }
+  if (!page) {
+    void vscode.window.showInformationMessage(
+      `投稿の記録を読めなかったので、${label}の画面を開いていません。`
     );
-    if (!picked || isCancelItem(picked) || !("posted" in picked)) return;
-    if (!picked.posted) return openPostingPage(page.url);
-    const revision = await revisionPageFor(work, site, copied);
-    if (revision) return openPostingPage(revision.url);
+    return;
   }
+  if (!(await copiedEpisodeDoubt(work, site, copied))) return openPostingPage(page.url);
+
+  const picked = await showQuickPickKeepingFocus(
+    [
+      { label: "$(edit) もう出している", detail: "この話を直す画面を開きます", posted: true },
+      { label: "$(rocket) まだ出していない", detail: "新しい話の投稿ページを開きます", posted: false },
+      cancelItem(),
+    ],
+    {
+      title: `コピーした話を、${label}へもう出していますか`,
+      placeHolder: "投稿の記録からは分かりませんでした",
+      ignoreFocusOut: true,
+    }
+  );
+  if (!picked || isCancelItem(picked) || !("posted" in picked)) return;
+  if (!picked.posted) return openPostingPage(page.url);
+  const revision = await revisionPageFor(work, site, copied);
+  if (revision) return openPostingPage(revision.url);
   void vscode.window.showInformationMessage(
     `${label}の、この話の編集画面を開いて貼り替えてください（こちらからは開けませんでした）。`
   );

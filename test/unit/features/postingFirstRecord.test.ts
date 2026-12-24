@@ -46,7 +46,7 @@ vi.mock("../../../src/core/scanner", async (original) => ({
 
 const { postNewEpisode } = await import("../../../src/features/postingKit");
 const { planReaderStatsPostingSite } = await import("../../../src/core/readerStatsHelperLink");
-const { emptyPostingLedger, withSites } = await import("../../../src/models/posting");
+const { emptyPostingLedger, postingDoubt, saidNothingPosted, withNothingPosted, withSites } = await import("../../../src/models/posting");
 
 const NEW_PAGE = "https://kakuyomu.jp/my/works/16816927859/episodes/new";
 const MANAGE_PAGE = "https://kakuyomu.jp/my/works/16816927859";
@@ -61,6 +61,8 @@ interface PickItem {
   [key: string]: unknown;
 }
 const picks: { items: PickItem[]; title: string; placeHolder: string }[] = [];
+/** 「もう出していますか」への答え（undefined は閉じる） */
+let answerOne: string | undefined;
 /** 投稿の案内で［投稿しました］を選ぶか（選ばなければ中止） */
 let pressPosted = false;
 /** 投稿の案内（1サイトずつ）の文 */
@@ -78,6 +80,7 @@ beforeEach(() => {
   disk.clear();
   picks.length = 0;
   pressPosted = false;
+  answerOne = undefined;
   informed.length = 0;
   env.opened.length = 0;
   for (const episode of episodes) {
@@ -113,6 +116,7 @@ beforeEach(() => {
         if (posted) return posted;
       }
       if (items.some((item) => "upto" in item)) return choose(items);
+      if (items.some((item) => item.answer === "notYet")) return items.find((item) => item.answer === answerOne);
       // 出し直すサイトを選ぶ窓
       if (options?.canPickMany) return items.filter((item) => "site" in item);
       return undefined;
@@ -193,17 +197,114 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     expect(baselinePicks()).toHaveLength(2);
   });
 
-  test("片方のサイトだけ記録が無ければ、訊かずに進み、そのサイトの案内にだけ一言添える", async () => {
+  const ALPHA = { site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" };
+  const patch = (change: (ledger: Record<string, unknown[]>) => void): void => {
     const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
-    saved.sites.push({ site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" });
-    saved.posts = [{ episodePath: "本文/001.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z" }];
+    change(saved);
     disk.set(ledgerPath, utf8(JSON.stringify(saved)));
-    pressPosted = true;
+  };
+  const record = (chapter: number, site = "kakuyomu") => ({
+    episodePath: `本文/00${chapter}.txt`,
+    site,
+    postedAt: "2026-10-01T00:00:00.000Z",
+  });
+  const onePicks = () => picks.filter((pick) => pick.items.some((item) => item.answer === "notYet"));
+
+  test("片方のサイトだけ記録が無ければ、そのサイトのページを開く前に、そのサイトについて訊く", async () => {
+    patch((ledger) => {
+      ledger.sites.push(ALPHA);
+      ledger.posts = [record(1)];
+    });
     await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(1);
+    expect(baselinePicks()[0].title).toContain("アルファポリスへどの話まで投稿済みですか");
+    expect(env.opened).toEqual([]);
+  });
+
+  test("線は、訊いたサイトにだけ引く（出していないサイトに「投稿済み」を付けない）", async () => {
+    patch((ledger) => void ledger.sites.push(ALPHA));
+    choose = (items) => items.find((item) => item.upto === (baselinePicks().length === 1 ? 2 : 0));
+    await run(episodes[1]);
+    const sites = (postsOf() as unknown as { site: string }[]).map((post) => post.site);
+    expect(new Set(sites).size).toBe(1);
+  });
+
+  describe("後ろの話だけ記録がある作品", () => {
+    beforeEach(() => patch((ledger) => void (ledger.posts = [record(3)])));
+
+    test("名指しした話を、訊く前に新しい話のページで開かない", async () => {
+      await run(episodes[0]);
+      expect(onePicks()).toHaveLength(1);
+      expect(env.opened).toEqual([]);
+      expect(postsOf()).toHaveLength(1);
+    });
+
+    test("もう出していると答えたら、その話だけを記録して出し直しへ進む", async () => {
+      answerOne = "posted";
+      await run(episodes[0]);
+      expect(postsOf().map((post) => post.episodePath)).toEqual(["本文/003.txt", "本文/001.txt"]);
+      expect(env.opened).toEqual([MANAGE_PAGE]);
+    });
+
+    test("まだと答えたら、新しい話として進む", async () => {
+      answerOne = "notYet";
+      await run(episodes[0]);
+      expect(env.opened).toEqual([NEW_PAGE]);
+    });
+
+    test("作品から始めた回は、記録の無い手前の話をまとめて片づけられ、1話ずつ訊き続けない", async () => {
+      answerOne = "allGaps";
+      await run();
+      expect(onePicks()).toHaveLength(1);
+      expect(postsOf()).toHaveLength(3);
+      expect(env.opened).toEqual([]);
+      expect(informed.join()).toContain("未投稿の話はありません");
+    });
+  });
+
+  test("連載の次の話（記録済みの最後の話の次）では、何も訊かない", async () => {
+    patch((ledger) => void (ledger.posts = [record(1)]));
+    await run(episodes[1]);
+    expect(onePicks()).toHaveLength(0);
     expect(baselinePicks()).toHaveLength(0);
-    expect(guides()).toHaveLength(2);
-    expect(guides().filter((guide) => guide.startsWith("アルファポリスへの投稿の記録は、まだありません"))).toHaveLength(1);
-    expect(guides().filter((guide) => guide.startsWith("カクヨムへの投稿の記録は、まだありません"))).toHaveLength(0);
+    expect(env.opened).toEqual([NEW_PAGE]);
+  });
+
+  test("全話が1ファイルの原稿では、ファイルごとの線を引かず、この話だけを訊く", async () => {
+    episodes[1].collectedCount = 4;
+    try {
+      await run(episodes[1]);
+      expect(baselinePicks()).toHaveLength(0);
+      expect(onePicks()).toHaveLength(1);
+    } finally {
+      episodes[1].collectedCount = null;
+    }
+  });
+
+  test("話の一覧に無い話でも、訊く前に開かない", async () => {
+    await run({ ...file(2), filePath: path.join(work.folderPath, "本文", "001.txt"), fileName: "別.txt", collectedCount: null });
+    expect(env.opened).toEqual([]);
+    const lost = file(9);
+    disk.set(Uri.file(lost.filePath).fsPath, utf8("本文。\n"));
+    await run(lost);
+    expect(onePicks()).toHaveLength(1);
+    expect(env.opened).toEqual([]);
+  });
+
+  test("「まだ」の覚えは、読者の反応が届いたサイトと、外して入れ直したサイトでは信じない", () => {
+    const base = withNothingPosted(withSites(emptyPostingLedger(), [ALPHA as never]), ["alphapolis"], "2026-12-24T00:00:00.000Z");
+    expect(saidNothingPosted(base, "alphapolis")).toBe(true);
+    expect(saidNothingPosted(withSites(withSites(base, []), [ALPHA as never]), "alphapolis")).toBe(false);
+    expect(saidNothingPosted({ ...base, readerStats: [{ site: "alphapolis" } as never] }, "alphapolis")).toBe(false);
+  });
+
+  test("合本の中の前後は、話数どうしで比べる", () => {
+    const base = { ...emptyPostingLedger(), posts: [{ ...record(1), chapter: 3 }] as never };
+    const doubt = (target: object) => postingDoubt(base, { episodePath: "本文/001.txt", ...target }, "kakuyomu", ["本文/001.txt"]);
+    expect(doubt({ chapter: 4, order: 4 })).toBe("none");
+    expect(doubt({ chapter: 1, order: 1 })).toBe("skipped");
+    expect(doubt({ chapter: null, order: 1 })).toBe("unknown");
+    expect(doubt({})).toBe("unknown");
   });
 
   test("選ぶと、いま出そうとしている話がどう扱われるかが、行に出る", async () => {

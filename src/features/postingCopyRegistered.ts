@@ -1,10 +1,11 @@
 import { episodePathFor } from "../core/episodePath";
+import { scanWork } from "../core/scanner";
 import { PostingStore } from "../core/postingStore";
 import { logFailure, useLogFile } from "../core/logger";
 import { postingPageUrl, revisionPageUrl, type RevisionPage } from "../core/postingSiteUrls";
 import {
   isPosted,
-  saidNothingPosted,
+  postingDoubt,
   siteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
@@ -50,8 +51,8 @@ export async function registeredPostingSites(
 
 /** コピーのあとに開く画面 */
 export type PostingPage =
-  /** 新しい話を投稿するページ。`askFirst` なら、開く前に「もう出していますか」と訊く */
-  | { kind: "new"; url: string; askFirst: boolean }
+  /** 新しい話を投稿するページ。開く前に `copiedEpisodeDoubt` で確かめる */
+  | { kind: "new"; url: string }
   /** もう出した話。編集画面・作品の管理画面・作品の一覧のどれか */
   | { kind: "revise"; page: RevisionPage };
 
@@ -69,8 +70,8 @@ export interface CopiedEpisode {
  * 同じ理由。
  *
  * **もう出した話では、新しい話のページを開かない**（作者の実機 2026-12-24）。直した文をそこへ貼ると、
- * 同じ話が2本公開される。出したかどうかを記録から言えないとき（そのサイトの記録が1件も無い・
- * どの話か分からない）は、`askFirst` を立てて、開く前に訊かせる。
+ * 同じ話が2本公開される。記録に無いだけでは「まだ」と言えないので、呼ぶ側が
+ * 開く前に `copiedEpisodeDoubt` で確かめる。
  *
  * @returns 作品・サイトが分からない、台帳が読めない、組み立てられないときは undefined（ボタンを出さない）
  */
@@ -93,7 +94,7 @@ export async function postingPageFor(
     siteProfile(ledger, site)
   );
   if (!url) return undefined;
-  return { kind: "new", url, askFirst: !target || !canTellUnpostedOn(ledger, target, site) };
+  return { kind: "new", url };
 }
 
 /** 「もう出している」と答えた話の画面。組み立てられないサイト（note）では undefined */
@@ -108,20 +109,32 @@ export async function revisionPageFor(
 }
 
 /**
- * 記録に無いことを「まだ出していない」と読んでよいか。
+ * コピーした話を「まだ出していない」と言えるか（`postingDoubt`）。言えなければ真——開く前に訊く。
  *
- * そのサイトの記録が1件も無ければ、「まだ1話も出していない」と答えてあるときしか言えない。合本から範囲を選んで写したときも、同じファイルの話が
- * 出してあれば、写したのがその話かもしれないので言えない
+ * 話の並びが要るので作品を走査する。**ボタンが押されたときだけ呼ぶ**（コピーのたびに全話を読まない）。
+ * 読めないフォルダーがあれば並びを信じず、訊く側へ倒す
  */
-function canTellUnpostedOn(
-  ledger: PostingLedger,
-  target: PostingEpisodeTarget,
-  site: PostingSiteId
-): boolean {
-  const onSite = ledger.posts.filter((post) => post.site === site);
-  if (onSite.length === 0) return saidNothingPosted(ledger, site);
-  if (target.order !== undefined) return true;
-  return !onSite.some((post) => post.episodePath === target.episodePath);
+export async function copiedEpisodeDoubt(
+  work: WorkEntry,
+  site: PostingSiteId,
+  copied: CopiedEpisode
+): Promise<boolean> {
+  const ledger = await readLedger(work);
+  const target = targetOf(work, copied);
+  if (!ledger || !target) return true;
+  // 記録が1件も無いサイトは、並びを読まなくても決まる
+  const quick = postingDoubt(ledger, target, site, []);
+  if (quick !== "unknown") return quick !== "none";
+  try {
+    const scan = await scanWork(work);
+    if ((scan.unreadableFolders ?? []).length > 0) return true;
+    const order = scan.episodes.map((episode) => episodePathFor(work.folderPath, episode.filePath));
+    return postingDoubt(ledger, target, site, order) !== "none";
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });
+    return true;
+  }
 }
 
 function targetOf(work: WorkEntry, copied: CopiedEpisode): PostingEpisodeTarget | undefined {

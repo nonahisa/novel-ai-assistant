@@ -11,6 +11,7 @@ import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
 import { env, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
+import { answerNotPostedYet } from "../support/postingDoubtAnswer";
 
 /**
  * ヘルパー用にコピーすると覚えたサイトは、はじめからその形にする（設計書6.68.3）。
@@ -97,6 +98,8 @@ function stubQuickPick(answers: Array<(items: PickItem[]) => unknown>): Shown[] 
   let index = 0;
   Object.assign(window, {
     showQuickPick: async (items: PickItem[], options?: { placeHolder?: string }) => {
+      const notYet = answerNotPostedYet(items);
+      if (notYet) return notYet;
       shown.push({ items, placeHolder: options?.placeHolder ?? "", clipboard: env.clipboard.text });
       const answer = answers[index++];
       return answer ? answer(items) : undefined;
@@ -151,7 +154,7 @@ describe("ヘルパー用のコピーを覚える", () => {
       "$(debug-step-over) このサイトは飛ばす",
       expect.stringContaining("中止する"),
     ]);
-    expect(kakuyomu.placeHolder).toBe(`カクヨムへの投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。本文（${body.length}字）をコピーしました。貼り付けて公開したら「投稿しました」を選んでください`
+    expect(kakuyomu.placeHolder).toBe(`本文（${body.length}字）をコピーしました。貼り付けて公開したら「投稿しました」を選んでください`
     );
     expect(stored.size).toBe(0);
   });

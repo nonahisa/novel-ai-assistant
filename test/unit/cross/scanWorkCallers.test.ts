@@ -39,6 +39,7 @@ const LOOKS = [
   "src/features/targetSheetWritten.ts",
   // 話数の照合をしない
   "src/features/settingsPanel.ts",
+  "src/features/postingCopyRegistered.ts",
 ];
 const ANNOUNCES = [
   "src/features/applySettingsRuby.ts",
