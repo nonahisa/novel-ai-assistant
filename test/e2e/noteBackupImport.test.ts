@@ -9,6 +9,12 @@
  * 3. 手元で書き直した記事に同じ封筒が届くと、違いの画面と選ぶ窓が出る。先頭は「手元のまま」。閉じれば手元のまま
  * 4. 「届いた本文へ置換」を選ぶと届いた本文に戻り、書き直した文が控え（`.novelai-recovery`）に残る。違いの画面は閉じる
  * 5. 記事の一覧の封筒では、まだ手元に無い記事の数を言う
+ * 6. 手元で書いた、番号の無い同じ題の記事があるところへ別の番号の記事が届くと、「この記事ですか？」と訊き、
+ *    ［この記事と結ぶ］で番号だけが入る。中身が違うので続けて違いの窓が出て、閉じれば本文は手元のまま
+ *
+ * **目で見るための写真**：環境変数 `NOVELAI_LOOK=1` を付けて流すと、`NOVELAI_LOOK_DIR`（必ず指定する。既定は古い日付の
+ * フォルダー）へ3枚残す：違いの画面と選ぶ窓（窓が差分の頭を隠していないか）・「この記事ですか？」の窓・
+ * 詳細メニューの［note記事取込］の場所。付けなければ写真は撮らず、見張ることは同じ。
  *
  * **ヘルパーは本物を使わない。** 封筒は、投稿ヘルパーのリポジトリから写した見本
  * （`test/unit/support/noteBackupSamples.ts` に写し元を書いた）。合図はテスト用の VS Code の主プロセスへ `open-url` として
@@ -21,11 +27,12 @@ import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { NOTE_IMPORT_URI_PATH } from "../../src/core/readerStatsHelperLink";
 import { EXTENSION_URI_AUTHORITY } from "../../src/core/setupRequest";
-import { noteBackupSample } from "../unit/support/noteBackupSamples";
+import { noteBackupSample, noteBackupVariant } from "../unit/support/noteBackupSamples";
 import { readFileWhenPresent, readJsonWhenPresent } from "./support/fileSettle";
 import { HELPER_LINK_LAUNCH, keepClipboard, writeClipboard } from "./support/helperRankingFixture";
+import { lookEnabled, revealRow, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
-import { showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
+import { showSidebar, SIDEBAR_LAUNCH, treeRow, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, waitForQuickPick } from "./support/workbenchDom";
@@ -34,6 +41,7 @@ const NOTE_URI = `vscode://${EXTENSION_URI_AUTHORITY}${NOTE_IMPORT_URI_PATH}`;
 const NOTE_WORK = "note_sample_writer";
 const ARTICLE_TITLE = "第1話 春の雨";
 const PLACE_TITLE = "note の記事の置き場";
+const SAME_ARTICLE_TITLE = "同じ題の記事が手元にあります。この記事ですか？";
 const DIFFERENCE_TITLE = `「${ARTICLE_TITLE}」は、手元と中身が違います`;
 /** 違いの画面のタブの名前の頭（`features/importNoteBackup.ts` の askDifference） */
 const DIFFERENCE_TAB = `${ARTICLE_TITLE}：手元`;
@@ -130,6 +138,11 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         await waitUntil(() => differenceTabOpen(page), "違いの画面のタブが出る", 10_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（タブ：${JSON.stringify(await readTabState(page))}）`);
         });
+        if (lookEnabled) {
+          // 差分の色が付くまで待ってから、窓に触らずに撮る（触ると選ぶ窓が閉じうる）
+          await page.waitForTimeout(1_500);
+          await shootNow(page, "note記事取込-1-違いの画面と選ぶ窓");
+        }
         await closeQuickPick(page);
         await holdsFor(async () => (await readFile(articleOf(session), "utf8")) === rewritten, "窓を閉じただけでは、手元の記事が変わらない", 3_000);
         await waitUntil(async () => !(await differenceTabOpen(page)), "違いの画面のタブが閉じる", 10_000);
@@ -155,6 +168,44 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
           timeoutMs: 30_000,
         });
         expect(notice).toContain("まだ手元に無い記事が1件あります");
+
+        /* ── 6. 手元で書いた同じ題の記事：訊いてから結ぶ。本文は変えない ── */
+        const draft = path.join(path.dirname(articleOf(session)), "2026-12-05.md");
+        const draftText = `# ${ARTICLE_TITLE}\n\n手元で先に書いた、まだ番号の付いていない記事。\n`;
+        await writeFile(draft, draftText, "utf8");
+        const sixth = await handOver(session, noteBackupVariant("article", { id: "n2b3c4d5e6f7a" }));
+        const same = await waitForQuickPick(page, SAME_ARTICLE_TITLE, 30_000).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（${await describeNotices(session, sixth)}）`);
+        });
+        expect(same.map((row) => row.label)).toEqual(["この記事と結ぶ", "別の記事として追加", "取り込まずに終わる"]);
+        if (lookEnabled) await shootNow(page, "note記事取込-2-この記事ですか");
+        await pickQuickPickRow(page, "この記事と結ぶ");
+        await waitForQuickPick(page, DIFFERENCE_TITLE, 30_000);
+        await closeQuickPick(page);
+        await waitForNotice(session, (message) => message.includes("と結びました。本文は手元のままです。"), "結んだと知らせる", {
+          since: sixth,
+          timeoutMs: 30_000,
+        });
+        expect(await readFile(draft, "utf8")).toBe(draftText);
+        const bound = await readJsonWhenPresent<{ posts?: Array<Record<string, unknown>> }>(
+          path.join(noteWorkOf(session), "設定", "投稿状態.json"),
+          10_000
+        );
+        expect(bound.posts, JSON.stringify(bound)).toContainEqual(
+          expect.objectContaining({ episodePath: "記事/2026-12-05.md", site: "note", siteEpisodeId: "n2b3c4d5e6f7a" })
+        );
+        expect(await manuscriptsIn(path.dirname(draft))).toHaveLength(2);
+
+        /* ── 写真だけ：詳細メニューの場所 ── */
+        if (lookEnabled) {
+          await showSidebar(page, E2E_WORK_TITLE);
+          for (const pane of ["作品一覧", "簡単ステップメニュー", "AIに相談"]) await setPane(page, pane, false);
+          await setRow(page, "作品管理", true);
+          await setRow(page, "既存原稿登録", true);
+          await revealRow(page, "note記事取込");
+          expect(await treeRow(page, "note記事取込").count()).toBe(1);
+          await shootPage(page, "note記事取込-3-詳細メニューの場所");
+        }
       });
     },
     LAUNCH
