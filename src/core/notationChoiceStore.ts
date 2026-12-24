@@ -11,9 +11,12 @@ import {
   type NotationChoice,
   type NotationChoiceSet,
 } from "../models/notationChoice";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
 import {
-  detectExternalChange,
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
+import {
   externalChangeMessage,
   isExternalChangeError,
   snapshotOf,
@@ -24,7 +27,7 @@ import {
  * 表記ゆれで選んだ「揃える先」の保存先（`設定/notation_choices.json`。設計書6.8.9）。
  *
  * 守り方は `keepWordStore.ts` と同じ：読んだときの控えと書く直前に照合し、
- * 元のファイルを回復先へ退避してから新規作成する。壊れた JSON は直さず止める。
+ * 前の中身を回復先へ写してから置き換える。壊れた JSON は直さず止める。
  */
 
 // 名前は読み書きしない側（同期の合わせ方）も見るので、モデルに置く
@@ -118,56 +121,24 @@ export class NotationChoiceStore {
     const bytes = new TextEncoder().encode(`${body}\n`);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
 
-    const change = await detectExternalChange(target, this.snapshot);
-    if (change) {
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(target, bytes, this.snapshot);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw error;
+      throw new NotationChoiceStoreError(error.messageFor(NOTATION_CHOICES_FILE), error.pathsFor(target));
+    }
+    if (written.kind === "changed") {
       throw new NotationChoiceStoreError(
         externalChangeMessage({
           label: "表記の決めごと",
           fileLabel: `設定/${NOTATION_CHOICES_FILE}`,
-          change,
+          change: written.change,
         }),
         [target],
         "modified_externally"
       );
     }
-
-    let recoveryPath: string | undefined;
-    if (await exists(target)) {
-      try {
-        recoveryPath = await createManagedRecoveryPath(target);
-        await vscode.workspace.fs.rename(path.toUri(target), path.toUri(recoveryPath), {
-          overwrite: false,
-        });
-      } catch (error) {
-        throw new NotationChoiceStoreError(
-          `${NOTATION_CHOICES_FILE} を退避できませんでした: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          [target]
-        );
-      }
-    }
-
-    try {
-      await atomicWriteFile(target, bytes, { mode: "create" });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new NotationChoiceStoreError(
-        recoveryPath
-          ? `${NOTATION_CHOICES_FILE} を保存できませんでした: ${detail} 元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-          : `${NOTATION_CHOICES_FILE} を保存できませんでした: ${detail}`,
-        recoveryPath ? [recoveryPath] : []
-      );
-    }
     this.snapshot = snapshotOf(bytes);
-  }
-}
-
-async function exists(target: string): Promise<boolean> {
-  try {
-    await vscode.workspace.fs.stat(path.toUri(target));
-    return true;
-  } catch {
-    return false;
   }
 }

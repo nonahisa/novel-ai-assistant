@@ -12,9 +12,12 @@ import {
   type AllowedFactContradiction,
   type AllowedFactContradictionSet,
 } from "../models/allowedFactContradiction";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
 import {
-  detectExternalChange,
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
+import {
   externalChangeMessage,
   isExternalChangeError,
   snapshotOf,
@@ -26,8 +29,7 @@ import {
  * （`設定/allowed_fact_contradictions.json`。設計書6.88.8）。
  *
  * 守り方は `ijiDokunChoiceStore.ts`・`keepWordStore.ts` と同じ：読んだときの控えと
- * 書く直前に照合し、元のファイルを回復先へ退避してから新規作成する（既存ファイルの
- * 上書きの道 `replaceGuarded` は使わない）。壊れた JSON は直さず止める。
+ * 書く直前に照合し、前の中身を回復先へ写してから置き換える。壊れた JSON は直さず止める。
  */
 
 export class AllowedFactContradictionStoreError extends Error {
@@ -100,8 +102,8 @@ export class AllowedFactContradictionStore {
    * 1件の出し入れ。外で書き換わっていたら1回だけ読み直してやり直す（出し入れする件は
    * 今の中身に依らないので、読み直せば外で足された件も残る）。
    *
-   * **同じ作品の出し入れは、押した順に1つずつ流す。** 2行を続けて押すと、退避して
-   * から新しく作る間に相手が割り込み、後の1件が「保存できませんでした」になる
+   * **同じ作品の出し入れは、押した順に1つずつ流す。** 2行を続けて押すと、読んで
+   * から置くまでに相手が割り込み、後の1件が「保存していません」になる
    */
   private change(
     edit: (set: AllowedFactContradictionSet) => AllowedFactContradictionSet | undefined
@@ -144,57 +146,27 @@ export class AllowedFactContradictionStore {
     const bytes = new TextEncoder().encode(`${body}\n`);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
 
-    const change = await detectExternalChange(target, this.snapshot);
-    if (change) {
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(target, bytes, this.snapshot);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw error;
+      throw new AllowedFactContradictionStoreError(
+        error.messageFor(`設定/${ALLOWED_FACT_CONTRADICTIONS_FILE}`),
+        error.pathsFor(target)
+      );
+    }
+    if (written.kind === "changed") {
       throw new AllowedFactContradictionStoreError(
         externalChangeMessage({
           label: "意図的とした食い違い",
           fileLabel: `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE}`,
-          change,
+          change: written.change,
         }),
         [target],
         "modified_externally"
       );
     }
-
-    let recoveryPath: string | undefined;
-    if (await exists(target)) {
-      try {
-        recoveryPath = await createManagedRecoveryPath(target);
-        await vscode.workspace.fs.rename(path.toUri(target), path.toUri(recoveryPath), {
-          overwrite: false,
-        });
-      } catch (error) {
-        throw new AllowedFactContradictionStoreError(
-          `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を退避できませんでした: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          [target]
-        );
-      }
-    }
-
-    try {
-      await atomicWriteFile(target, bytes, { mode: "create" });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new AllowedFactContradictionStoreError(
-        `設定/${ALLOWED_FACT_CONTRADICTIONS_FILE} を保存できませんでした: ${detail}` +
-          (recoveryPath
-            ? ` 元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-            : ""),
-        recoveryPath ? [recoveryPath] : []
-      );
-    }
     this.snapshot = snapshotOf(bytes);
-  }
-}
-
-async function exists(target: string): Promise<boolean> {
-  try {
-    await vscode.workspace.fs.stat(path.toUri(target));
-    return true;
-  } catch {
-    return false;
   }
 }

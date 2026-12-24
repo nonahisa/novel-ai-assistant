@@ -12,7 +12,7 @@ import { resolve } from "node:path";
  *
  * | 書き方 | 何が起きるか | 守り |
  * |---|---|---|
- * | `mode: "create"` | 既にあれば**失敗する** | 呼ぶ側が「退避 → 削除 → 作り直し」をする |
+ * | `mode: "create"` | 既にあれば**失敗する** | 在るものの置き換えは `replaceKeepingRecovery`（本文は `textFile.ts`）に任せる |
  * | 指定なし | **上書きする**（退避は無い） | 呼ぶ側のハッシュ照合、または作り直せること |
  *
  * **どちらも正しい。** 危ないのは、**指定なしを、守りの無いまま新しく足す**
@@ -145,6 +145,33 @@ describe("設定と台帳を書く経路", () => {
     ]) {
       const source = readFileSync(resolve(CORE, name), "utf8");
       expect(source, name).toContain("hashBytes");
+    }
+  });
+
+  test("**在るファイルを回復先へ「動かしてから作り直す」置き場を増やさない**（2026-12-24）", () => {
+    /*
+      動かしてから作る2手は、作るほうが失敗する・間で落ちると、ファイルが場所から無くなる。
+      書き換えは `atomicWrite.ts` の `replaceKeepingRecovery` を通す。回復先へ動かしてよいのは、
+      作者が取り下げた人物・資料（作り直さない）と、名前を変えた人物の元のファイルだけ
+    */
+    const movers = readdirSync(CORE)
+      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => readFileSync(resolve(CORE, name), "utf8").includes("createManagedRecoveryPath("))
+      .sort();
+    expect(movers).toEqual(["atomicWrite.ts", "characterStore.ts", "settingsStore.ts", "textFile.ts"]);
+
+    for (const name of [
+      "allowedFactContradictionStore.ts",
+      "characterStore.ts",
+      "customFieldStore.ts",
+      "ijiDokunChoiceStore.ts",
+      "keepWordStore.ts",
+      "notationChoiceStore.ts",
+      "synopsisStore.ts",
+      "timelineStore.ts",
+      "workGoalsStore.ts",
+    ]) {
+      expect(readFileSync(resolve(CORE, name), "utf8"), name).toContain("await replaceKeepingRecovery(");
     }
   });
 

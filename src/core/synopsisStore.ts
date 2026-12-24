@@ -9,10 +9,13 @@ import {
   parseSynopsisSet,
   type ChapterSynopsisSet,
 } from "../models/synopsis";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
+import {
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
 import { decodeByteFallback } from "./byteFallback";
 import {
-  detectExternalChange,
   externalChangeMessage,
   keepUnsavedCopy,
   snapshotOf,
@@ -117,10 +120,10 @@ export class SynopsisStore {
   /**
    * 保存する。
    *
-   * 既存ファイルは上書きできない（`atomicWrite` を参照）ので、
-   * **元ファイルを回復先へ退避してから新規作成する。**
+   * 在るファイルの置き換えは、置き場に共通の口（`atomicWrite.ts` の `replaceKeepingRecovery`）を通す：
+   * 読んだときのままかを照合し、前の中身を回復先へ**写して**から、1回の名前の変更で置く
+   * （動かしてから作り直さない。間で止まると、ファイルが場所から無くなる）。
    *
-   * **退避の前に、読んだときから外で変わっていないかを照合する**（`readWriteGuard.ts`）。
    * 各話あらすじはAIを呼んで作るので（数分かかることもある）、その間に同期や手で
    * 書き換わることがある。違えば書かずに止め、作った中身を回復先へ控える
    * （AIの呼び出しを無駄にしない）。
@@ -142,62 +145,28 @@ export class SynopsisStore {
       path.toUri(path.dirname(target))
     );
 
-    const change = await detectExternalChange(target, this.snapshot);
-    if (change) {
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(target, bytes, this.snapshot);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw error;
+      throw new SynopsisStoreError(error.messageFor(CHAPTER_SYNOPSES_FILE), error.pathsFor(target));
+    }
+    if (written.kind === "changed") {
       const unsavedCopy = keepCopy ? await keepUnsavedCopy(target, bytes) : undefined;
       throw new SynopsisStoreError(
         externalChangeMessage({
           label: "各話あらすじ",
           fileLabel: `設定/${CHAPTER_SYNOPSES_FILE}`,
-          change,
+          change: written.change,
           unsavedCopy,
         }),
         unsavedCopy ? [target, unsavedCopy] : [target],
         "modified_externally"
       );
     }
-
-    let recoveryPath: string | undefined;
-    if (await this.exists(target)) {
-      try {
-        recoveryPath = await createManagedRecoveryPath(target);
-        await vscode.workspace.fs.rename(
-          path.toUri(target),
-          path.toUri(recoveryPath),
-          { overwrite: false }
-        );
-      } catch (error) {
-        throw new SynopsisStoreError(
-          `${CHAPTER_SYNOPSES_FILE} を退避できませんでした: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          [target]
-        );
-      }
-    }
-
-    try {
-      await atomicWriteFile(target, bytes, { mode: "create" });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new SynopsisStoreError(
-        recoveryPath
-          ? `${CHAPTER_SYNOPSES_FILE} を保存できませんでした: ${detail} 元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-          : `${CHAPTER_SYNOPSES_FILE} を保存できませんでした: ${detail}`,
-        recoveryPath ? [recoveryPath] : []
-      );
-    }
     // 自分で書いた中身で覚え直す。名前の追随→AIのあとの保存のように、同じ口で続けて
     // 保存する呼び手がある（`generateSynopses.ts`）
     this.snapshot = snapshotOf(bytes);
-  }
-
-  private async exists(filePath: string): Promise<boolean> {
-    try {
-      await vscode.workspace.fs.stat(path.toUri(filePath));
-      return true;
-    } catch {
-      return false;
-    }
   }
 }
