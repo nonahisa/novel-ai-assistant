@@ -216,6 +216,23 @@ describe("「バックアップから章立て」", () => {
     ]);
   });
 
+  test("置き換えても、同じ話から始まる章の、この版の知らない欄は残る", async () => {
+    putSplitWork();
+    putLedger([
+      { name: "第一章『岬』", startEpisodePath: "episode_0001.txt", note: "作者のメモ" },
+      { name: "第二章", startEpisodePath: "episode_0003.txt", color: "青" },
+      { name: "幕間", startEpisodePath: "episode_0004.txt", note: "外れる章" },
+    ] as never);
+    answer = "バックアップの章立てに置き換える";
+
+    expect(await applyChapterOutline(work, outline(), "N0000ZZ.zip")).toBe(true);
+
+    expect(ledger()?.chapters).toEqual([
+      { name: "第一章『岬』", startEpisodePath: "episode_0001.txt", note: "作者のメモ" },
+      { name: "第二章『灯』", startEpisodePath: "episode_0003.txt", color: "青" },
+    ]);
+  });
+
   test("話が合わなければ、台帳を作らずに止まり、合わない話を見せる", async () => {
     putSplitWork();
     scanned.splice(1, 1); // 2話が手元に無い

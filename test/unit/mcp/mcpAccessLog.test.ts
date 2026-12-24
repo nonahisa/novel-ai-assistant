@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach, afterEach } from "vitest";
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
@@ -270,6 +270,20 @@ describe("recordExternalAccess——実際に書く", () => {
     // 改行で終わっていれば、空の行を作らない
     recordExternalAccess({ tool: "novel.read", args: { folder }, ok: true });
     expect(fs.readFileSync(target, "utf8")).not.toContain("\n\n");
+    expect(readLog()).toHaveLength(2);
+  });
+
+  it("読みを断られても、足すのはやめない（改行から始める。空の行は読む側が飛ばす）", () => {
+    recordExternalAccess({ tool: "work.scan", args: { folder }, ok: true });
+    const open = vi.spyOn(fs, "openSync").mockImplementation(() => {
+      throw Object.assign(new Error("ほかのアプリが使っています"), { code: "EBUSY" });
+    });
+    try {
+      expect(recordExternalAccess({ tool: "novel.read", args: { folder }, ok: true })).toBe(true);
+      expect(open).toHaveBeenCalled();
+    } finally {
+      open.mockRestore();
+    }
     expect(readLog()).toHaveLength(2);
   });
 

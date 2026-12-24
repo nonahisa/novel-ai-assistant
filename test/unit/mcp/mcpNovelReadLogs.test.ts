@@ -197,6 +197,20 @@ describe("kind: editHistory", () => {
     expect(result.total).toBe(2);
   });
 
+  test("字の途中のバイトで切れた行が1つあっても、ほかの行は化けない", () => {
+    const folder = makeWork("切れた行");
+    const line = (action: string) =>
+      JSON.stringify({ time: `2026-10-0${action.length}T00:00:00.000Z`, actor: "author", actorName: "作者", action, file: "本文/001_灯.txt", detail: "" });
+    write(folder, ".aiwriter/history/edits.jsonl", "");
+    const file = nodePath.join(folder, ".aiwriter", "history", "edits.jsonl");
+    const torn = Buffer.from('{"actorName":"作', "utf8").subarray(0, -1);
+    fs.writeFileSync(file, Buffer.concat([Buffer.from(`${line("直した")}\n`), torn, Buffer.from(`\n${line("推敲した")}\n`)]));
+    const result = novelRead({ folder, kind: "editHistory" });
+    if (result.kind !== "editHistory") throw new Error(result.kind);
+    expect(result.entries.map((entry) => entry.action)).toEqual(["推敲した", "直した"]);
+    expect(result.entries.map((entry) => entry.actorName)).toEqual(["作者", "作者"]);
+  });
+
   test("3つとも作品フォルダーに何も書かない", () => {
     const folder = makeWork("書かない");
     write(folder, ".aiwriter/logs/chat.md", chatLogOf(2));

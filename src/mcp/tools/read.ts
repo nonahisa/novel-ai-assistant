@@ -1485,7 +1485,9 @@ function readLog(
   let text = "";
   if (fs.existsSync(file)) {
     try {
-      text = decodeBytes(fs.readFileSync(file)).text;
+      // 製品が UTF-8 で書く記録なので、文字コードは推し量らない。前の書き込みが字の途中のバイトで切れた行が
+      // 1つあるだけで、全体を Shift_JIS と読み違えて化けていた（2026-12-24）
+      text = new TextDecoder().decode(fs.readFileSync(file));
     } catch (error) {
       throw new McpToolError(`${relative} を読めませんでした：${describeError(error)}`);
     }

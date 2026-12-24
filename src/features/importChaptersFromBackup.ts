@@ -15,6 +15,7 @@ import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { episodePathFor } from "../core/bookStore";
 import {
   addMissingChapters,
+  replaceChapters,
   describeChapterImportPlan,
   localOutlineOf,
   matchOutlineEpisodes,
@@ -646,8 +647,9 @@ async function chooseChapters(
         }
       );
       if (!answer) return undefined;
-      if (answer.kind === "run") return canAdd ? added : plan.proposed;
-      return answer.label === replaceLabel ? plan.proposed : undefined;
+      const replaced = replaceChapters(plan.existing, plan.proposed);
+      if (answer.kind === "run") return canAdd ? added : replaced;
+      return answer.label === replaceLabel ? replaced : undefined;
     }
   }
 }

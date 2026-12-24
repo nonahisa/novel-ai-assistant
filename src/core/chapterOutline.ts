@@ -340,6 +340,20 @@ function planMatched(
 }
 
 /**
+ * 章立てを、バックアップのものに入れ替える。**同じ話から始まる章は、この版の知らない欄を持ち越す**
+ * （バックアップには名前と開始しか無いので、組み直すと、変わらない章の欄まで消える。設計書5.5.18）
+ */
+export function replaceChapters(
+  existing: readonly Chapter[],
+  proposed: readonly Chapter[]
+): Chapter[] {
+  return proposed.map((chapter) => ({
+    ...existing.find((one) => one.startEpisodePath === chapter.startEpisodePath),
+    ...chapter,
+  }));
+}
+
+/**
  * いまの章立てに、バックアップにだけある章を足す。**いまの章は名前も含めて1つも変えない。**
  *
  * 並びは話の並びが決める（`chapterGrouping.ts`）ので、台帳の中の順は問わない。
