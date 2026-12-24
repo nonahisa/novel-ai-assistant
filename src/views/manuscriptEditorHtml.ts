@@ -10883,6 +10883,18 @@ ${RIGHT_IME_LINE_SOURCE}
       event.preventDefault();
       return;
     }
+    /*
+      **話の終わりで次の列へのキーを押したら、改行を1つ足す**（作者の依頼 2026-11-15。上の
+      lastLineNewline と同じ決まり）。改行は、この欄の Enter と同じ道で入れる
+    */
+    if (kind === "nextLine" && !event.shiftKey && !reviewLocked) {
+      const now = rlSession.state();
+      if (lastLineNewlineAllowed(now.text, now.selection, now.selection)) {
+        rlSession.key("newline");
+        event.preventDefault();
+        return;
+      }
+    }
     if (kind === "textStart" || kind === "textEnd") {
       rlSession.moveCaret(kind === "textStart" ? 0 : rlSession.state().text.length);
       event.preventDefault();

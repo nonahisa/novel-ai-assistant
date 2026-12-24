@@ -9,6 +9,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
+import { LAST_LINE_NEWLINE_SOURCE } from "../../../src/views/lastLineNewlineScript";
 
 const html = buildManuscriptEditorHtml("nonce", "csp");
 const code = html.slice(html.indexOf("<script"));
@@ -175,7 +176,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const note = byId("note"), tip = byId("tip"), menu = byId("menu");
     function DOMRect() {}
     function watchImeEnter() { return () => false; }
-    let vertical = true, updateTaken = true, composeOn = false, composeWanted = false, composing = false;
+    let vertical = true, updateTaken = true, composeOn = false, composeWanted = false, composing = false, reviewLocked = false;
     let current = env.text, aloudOn = false, notified = 0;
     let termSpans = [], termsForText = null;
     const COMPOSE_HIGHLIGHTS = ["character"], CSS = { highlights: new Map() };
@@ -243,7 +244,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       renameHold() { takeRenameHold({ on: true, id: 1 }); return posted[posted.length - 1]; },
     };
     `
-      .replace("${shared}", () => SHARED.map(fn).join("\n"))
+      .replace("${shared}", () => [LAST_LINE_NEWLINE_SOURCE, ...SHARED.map(fn)].join("\n"))
       .replace("${menuBlock}", () => block("menu-clipboard"))
       .replace("${revealBlock}", () => block("revealLine"))
       .replace("${findBlock}", () => block("find"))
@@ -471,5 +472,26 @@ describe("右の面で、行と話の端・1画面ぶんの移動", () => {
     s.composing("雨音");
     expect(s.key("Home", { isComposing: true })).toBe(false);
     expect(s.caret()).toBe(2);
+  });
+});
+
+/** 作者の依頼 2026-11-15（設計書6.25）。ほかの2面にはある */
+describe("右の面でも、話の終わりで次の行へ進むキー（縦書きは ←）を押すと改行が1つ足る", () => {
+  it("末尾の空行が2行になったら、それ以上は足さない。途中の行では足さない", () => {
+    const s = screen({ text: "一の行\n二の行" });
+    s.key("End", { ctrlKey: true });
+    s.key("ArrowLeft");
+    expect(s.text()).toBe("一の行\n二の行\n");
+    s.key("ArrowLeft");
+    const grown = s.text();
+    s.key("ArrowLeft");
+    s.key("ArrowLeft");
+    expect(s.text().length).toBeLessThanOrEqual(grown.length + 1);
+    const settled = s.text();
+    s.key("ArrowLeft");
+    expect(s.text()).toBe(settled);
+    s.key("Home", { ctrlKey: true });
+    s.key("ArrowLeft");
+    expect(s.text()).toBe(settled);
   });
 });
