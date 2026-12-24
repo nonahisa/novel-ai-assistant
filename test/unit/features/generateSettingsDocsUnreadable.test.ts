@@ -100,6 +100,27 @@ describe("設定資料集の作り直しと、作者の書いた文書", () => {
     expect(await readFile(docFile, "utf8")).toBe(AUTHOR_TEXT);
   });
 
+  test("各話あらすじの書き出し先（synopsis.md）を読めないときも、書かずに、同じ知らせを繰り返さない", async () => {
+    const synopsis = join(folder, "設定", "synopsis.md");
+    const mine = "# 鉛の海\n\n## 作品紹介文\n\n作者が書いた紹介文。\n";
+    await writeFile(synopsis, mine);
+    await writeFile(
+      join(folder, "設定", "chapter_synopses.json"),
+      JSON.stringify({ schemaVersion: "0.1", episodes: [{ chapter: 1, fileName: "001.txt", synopsis: "灯が来る" }] })
+    );
+    hooks.readFile = (file) => {
+      if (basename(file) === "synopsis.md") throw heldByOtherApp(file);
+    };
+    await generateSettingsDocs(work, { silent: true });
+    await generateSettingsDocs(work, { silent: true });
+    expect(await readFile(synopsis, "utf8")).toBe(mine);
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("synopsis.md");
+    // 押して作ったときは、毎回知らせる
+    await generateSettingsDocs(work, { kinds: ["synopses"] });
+    expect(warnings).toHaveLength(2);
+  });
+
   test("まだ無ければ、今までどおり作る。生成したものは作り直す", async () => {
     await generateSettingsDocs(work, { silent: true });
     expect(await readFile(docFile, "utf8")).toContain(GENERATED_MARKER);

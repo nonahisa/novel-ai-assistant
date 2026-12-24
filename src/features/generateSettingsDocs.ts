@@ -110,6 +110,8 @@ async function docOwnership(target: string): Promise<"writable" | "author" | "un
  * 同じ知らせを繰り返さない。読めたら外し、次に読めなくなったときはまた知らせる
  */
 const unreadableNotified = new Set<string>();
+/** synopsis.md へ書けなかったと知らせた訳（設定フォルダーごと）。書けたら外す */
+const synopsisRefusals = new Map<string, string>();
 
 async function fileExists(target: string): Promise<boolean> {
   try {
@@ -295,6 +297,7 @@ export async function generateSettingsDocs(
   if (wantsSynopses && synopses.episodes.length > 0) {
     try {
       await refreshSynopsisDoc(work, work.title);
+      synopsisRefusals.delete(settingsDir);
       written.push("各話あらすじ");
       // **開く対象にも入れる。** 案内文（written）にだけ足して
       // こちら（writtenFiles）へ入れ忘れると、「各話あらすじを
@@ -310,9 +313,13 @@ export async function generateSettingsDocs(
       */
       const detail = error instanceof Error ? error.message : String(error);
       logFailure("各話あらすじの書き出し", { 詳細: detail });
-      void vscode.window.showWarningMessage(
-        `各話あらすじを ${SYNOPSIS_FILE} へ書けませんでした。${detail}`
-      );
+      // 自動（silent）で続けて走っても、同じ訳は1回だけ知らせる
+      if (!options.silent || synopsisRefusals.get(settingsDir) !== detail) {
+        synopsisRefusals.set(settingsDir, detail);
+        void vscode.window.showWarningMessage(
+          `各話あらすじを ${SYNOPSIS_FILE} へ書けませんでした。${detail}`
+        );
+      }
     }
 
     // 統合前に作られた synopses.md が残っていると、古い内容を最新だと
