@@ -5,7 +5,7 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
-  { version: "未定", items: [
+  { version: "1.34.0", items: [
     "作品全体の「一括抽出」を始めるときに、読み方を「速く」と「ていねいに」から選べるようになりました。「速く」は今までの形で、短い話を数話ずつまとめて読みます。「ていねいに」は1話ずつ読むので、時間はかかりますが、人物や場所の拾い漏れが減ります",
   ] },
   { version: "1.33.0", items: [
