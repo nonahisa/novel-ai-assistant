@@ -377,8 +377,8 @@ const WAYS: Record<string, (it: ReturnType<typeof open>, gap: number) => Promise
 /** その字が本文に何回あるか */
 const times = (text: string, part: string): number => text.split(part).length - 1;
 
-for (const face of ["rline", "compose"] as const) {
-  const name = { rline: "右の面", compose: "組んで書く面" }[face];
+for (const face of ["rline", "write", "compose"] as const) {
+  const name = { rline: "右の面", write: "打つ面", compose: "組んで書く面" }[face];
   describe(`${name}：変換中に外から本文が変わっても、外の変更と打った字が両方残る`, () => {
     for (const [way, act] of Object.entries(WAYS)) {
       for (const gap of [0, 1, 20, 400]) {
@@ -409,7 +409,7 @@ for (const face of ["rline", "compose"] as const) {
 }
 
 /** 溜めた本文が、確定した字とちょうど同じなら送る字は無い。それでも次の便の元にしないと、続けて打った字が重なったことになる */
-it.each(["rline"] as const)("%s：外でも同じ語が同じ所へ入っていたら、二重にせず、続けて打った字も残る", async (face) => {
+it.each(["rline", "write"] as const)("%s：外でも同じ語が同じ所へ入っていたら、二重にせず、続けて打った字も残る", async (face) => {
   const opened = open(face);
   await opened.settle(100);
   opened.screen.place(PLACE);

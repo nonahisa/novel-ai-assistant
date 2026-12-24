@@ -2574,6 +2574,13 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   function send(force) {
     // force：同じ本文でも送り直す（返事の来ない便の送り直し。設計書6.25.9）
     if (!force && write.value === current) return;
+    /*
+      **打った字を送るなら、変換中に溜めた本文は使わない**（組んで書く面と同じ決まり）。いま打った字を
+      知らない本文なので、それで入れ直すと字が画面から一度消え、返事が届く前に次を打つと同じ所へ
+      2つの字が入ったことになって、次の字が原稿に入らずに帯へ回った（2026-12-24）。拡張機能は、打った所を
+      外の変更のあとの本文へ当て直し、両方の入った本文を送り返してくる
+    */
+    pending = null;
     current = write.value;
     rememberSent(current);
     postEdit(current);
