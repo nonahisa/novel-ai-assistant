@@ -725,7 +725,8 @@ async function askLocalArticle(
     placeHolder: [
       `届いた記事：${envelope.title || "（題は読めませんでした）"}`,
       ...(envelope.date ? [`${noteDateKey(envelope.date)} 公開`] : []),
-      articleChars(body.text),
+      // 手元の字数は題の行を含むので、届いたほうも同じ形（題＋本文）にして数える
+      articleChars(noteArticleText(envelope.title, body.text)),
     ].join("・"),
     ignoreFocusOut: true,
   });

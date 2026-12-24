@@ -584,6 +584,18 @@ describe("手元で書いてから note に出した記事", () => {
     expect(picks[0].items[0].detail).toMatch(new RegExp(`・${listed}字$`, "u"));
   });
 
+  test("届いた記事の字数も、手元と同じく題を含めて数える（字の数が同じ記事なら、2つの字数が同じになる）", async () => {
+    placeWork(MINE);
+    const text = `# ${TITLE}\n\n雨の駅で、始発を待っていた。\n`;
+    disk.set(DRAFT, enc(text));
+    answers = [];
+    // まったく同じ中身なら訊かずに結ぶので、字の数を変えずに2字だけ替える
+    await receive(sentToNote(text.replace("始発", "終電")));
+    const shown = (line: string | undefined) => /・([\d,]+字)$/u.exec(line ?? "")?.[1];
+    expect(shown(picks[0].placeHolder)).toBeTruthy();
+    expect(shown(picks[0].placeHolder)).toBe(shown(picks[0].items[0].detail));
+  });
+
   test("結んだ記事の中身が違えば、続けて違いの窓。閉じても、結んだことは残り、本文は手元のまま", async () => {
     placeWork(MINE);
     const rewritten = `# ${TITLE}\n\n${ESSAYS.雨の駅}\n`;
