@@ -7,6 +7,7 @@ import { window } from "../support/vscodeStub";
 import { cancelItem } from "../../../src/views/dialogs";
 import { settleLogWrites } from "../../../src/core/logger";
 import { CHUNK_SIZE_MODE_MANUAL } from "../../../src/core/chunker";
+import { emptyCharacter } from "../../../src/models/character";
 
 /**
  * 作品全体の設定一括抽出を、始めるときに「速く」（短い話をまとめて送る）と「ていねいに」（1話ずつ送る）から
@@ -139,6 +140,62 @@ describe("作品全体の抽出を始めるときに、送り方を選ぶ", () =
     await harness.put("本文/全話.txt", collected);
     await run();
     expect(sentEpisodes()).toEqual(EACH);
+  });
+});
+
+describe("送り方を替えて回し直したとき", () => {
+  /** 既にいる人物「灯」の、承認待ちの更新案 */
+  const pendingOf = () => harness.readJson<Record<string, unknown>>(".aiwriter/pending-characters/char_001.json");
+  const wave = "灯が手を振った。";
+
+  beforeEach(async () => {
+    const person = { ...emptyCharacter("char_001", "灯"), appearedChapters: [1] };
+    await harness.put("設定/characters/char_001_灯.json", `${JSON.stringify(person, null, 2)}\n`);
+  });
+
+  test.each([
+    ["ていねいに", "速く"],
+    ["速く", "ていねいに"],
+  ])("「%s」で承認待ちになった値と登場話数が、「%s」で消えない", async (first, second) => {
+    pace = first;
+    harness.answer = () => ({ characters: [{ name: "灯", appearance: "赤い外套", evidence: wave }] });
+    await run();
+    const before = await pendingOf();
+    expect(before).toMatchObject({ appearance: "赤い外套" });
+
+    pace = second;
+    harness.answer = () => ({ characters: [{ name: "灯", affiliation: "坂の町", evidence: wave }] });
+    await run();
+    const after = await pendingOf();
+    expect(after).toMatchObject({ appearance: "赤い外套", affiliation: "坂の町" });
+    expect(after?.appearedChapters).toEqual(expect.arrayContaining(before?.appearedChapters as number[]));
+  });
+
+  test("片方で済んだ話を送り直すなら、そのことが行に出る", async () => {
+    await run();
+    await run();
+    expect(asked[1][0].description).toContain("済んだ話も読み直します");
+    expect(asked[1][1].description).not.toContain("済んだ話も読み直します");
+    // はじめての回には出さない
+    expect(asked[0].map((item) => item.description).join()).not.toContain("済んだ話");
+  });
+
+  test("未保存があるときは、「AIは呼びません」と言わない（保存した話は送り直す）", async () => {
+    await run();
+    await run({ presave: { count: 1, save: async () => true } });
+    expect(asked[1][1].description).toContain("処理済み");
+    expect(asked[1][1].description).not.toContain("AIは呼びません");
+  });
+
+  test("「速く」で覚えた「以降は訊かない」は、「ていねいに」の処理量の確認を素通りさせない", async () => {
+    const ai = [{ providerId: "ollama", model: "test-model", paid: false }];
+    harness.settings["confirm.remembered"] = { "ai.run.extractCharacters": { answer: "実行", ai } };
+    pace = "速く";
+    await run();
+    expect(confirms.shown).toHaveLength(0);
+    pace = "ていねいに";
+    await run();
+    expect(confirms.shown).toHaveLength(1);
   });
 });
 

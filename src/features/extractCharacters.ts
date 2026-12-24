@@ -709,10 +709,18 @@ export async function extractCharacters(
     pace ??= await askExtractPace(
       work,
       {
-        fast: { pending: pendingBy.fast.length, time: estimateOf(pendingBy.fast) },
-        careful: { pending: pendingBy.careful.length, time: estimateOf(pendingBy.careful) },
+        fast: {
+          pending: pendingBy.fast.length,
+          done: chunks.length - pendingBy.fast.length,
+          time: estimateOf(pendingBy.fast),
+        },
+        careful: {
+          pending: pendingBy.careful.length,
+          done: carefulChunks.length - pendingBy.careful.length,
+          time: estimateOf(pendingBy.careful),
+        },
       },
-      { showCalls: !isLocalProviderId(resolved.provider.id) }
+      { showCalls: !isLocalProviderId(resolved.provider.id), unsaved: presaveCount > 0 }
     );
     if (!pace) return "cancelled";
     if (pace === "careful") chunks = carefulChunks;
@@ -783,7 +791,11 @@ export async function extractCharacters(
         // **この話だけの回は、覚えも別にする**（`confirmMemory.ts`）
         remember: target
           ? { id: "ai.run.extractThisEpisode", ai: confirmAiOf(resolved.provider, resolved.model) }
-          : { id: "ai.run.extractCharacters", ai: confirmAiOf(resolved.provider, resolved.model) },
+          : {
+              // 「ていねいに」は回数が何倍にもなる。「速く」で覚えた答えで、料金の目安を見せずに通さない
+              id: pace === "careful" ? "ai.run.extractCharactersCareful" : "ai.run.extractCharacters",
+              ai: confirmAiOf(resolved.provider, resolved.model),
+            },
         // **どの作品かを確認画面に出す**（ノートPCの実機、2026-09-23）。
         // 詳細メニューの抽出は作品一覧の選択へ訊かずに進むので、一覧の
         // 行を誤ってクリックしていると、別の作品で確認まで進む
@@ -1242,16 +1254,19 @@ export async function extractCharacters(
     作品全体の回は毎回全話の答えを通すので台帳から作り直してよいが、1話ぶんで
     作り直すと、承認していないほかの話の登場話数と値が更新案から消える。
     頼み方・検算・控えの鍵に使った台帳（`loaded`）は差し替えない
+
+    **送り方を選べる作品の、作品全体の回も同じ**（2026-12-24）。「ていねいに」で承認待ちになった値は、
+    「速く」の答えには無いことがある。台帳から作り直すと、送り方を替えて回しただけで黙って消える
   */
   let episodeBase: EpisodeMergeBase | undefined;
-  if (target && saveKinds.has("characters")) {
+  if ((target || pace) && saveKinds.has("characters")) {
     try {
       episodeBase = await loadEpisodeMergeBase(work, store);
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error);
       log.step(`${runName}：合わせる相手を読めなかったので、保存しませんでした（${reason}）`);
       void vscode.window.showErrorMessage(
-        `${EPISODE_EXTRACT_LABEL}の結果は保存していません。${reason}` +
+        `${target ? EPISODE_EXTRACT_LABEL : runName}の結果は保存していません。${reason}` +
           "直してから、もう一度実行してください（AIの答えは控えてあるので、呼び直しません）。"
       );
       return "failed";

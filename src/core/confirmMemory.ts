@@ -65,6 +65,8 @@ export const REMEMBERABLE_CONFIRMS: readonly RememberableConfirm[] = [
   // ── AIを走らせてよいか（処理量と料金の確認）──
   { id: "ai.run.checkTypos", label: "誤字脱字の検知：処理量の確認" },
   { id: "ai.run.extractCharacters", label: "設定資料の抽出：処理量の確認" },
+  // 1話ずつ送るので、同じ作品でも回数と料金が何倍にもなる（設計書6.17.2「速く／ていねいに」）
+  { id: "ai.run.extractCharactersCareful", label: "設定資料の抽出（ていねいに）：処理量の確認" },
   // この話だけの抽出（設計書6.17.2）。**作品全体と分ける**——1話ぶんの安い確認で
   // 「以降は訊かない」を選んだ答えが、全話を送る回を黙って通さないように
   {
