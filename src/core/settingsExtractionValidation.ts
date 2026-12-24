@@ -23,7 +23,8 @@ import {
 import {
   isGroundedInChunk,
   chaptersForCandidate,
-  evidenceSegments,
+  groundingFragments,
+  groundingText,
   normalizeForComparison,
 } from "./groundedEvidence";
 import { WORLD_CATEGORIES, type WorldCategory } from "../models/world";
@@ -517,7 +518,7 @@ export function validateExtractedWorldItems(
   const rejected: RejectedSettingCandidate[] = [];
   if (!Array.isArray(raw)) return { accepted, rejected };
 
-  const normalizedChunk = normalizeForComparison(chunk.text);
+  const groundingChunk = groundingText(chunk.text);
 
   for (const entry of raw) {
     if (!isRecord(entry) || typeof entry.name !== "string") {
@@ -544,9 +545,7 @@ export function validateExtractedWorldItems(
       continue;
     }
     if (
-      !evidenceSegments(item.evidence).some((segment) =>
-        normalizedChunk.includes(segment)
-      )
+      !groundingFragments(item.evidence).some((fragment) => groundingChunk.includes(fragment))
     ) {
       rejected.push({ name: item.name, reason: "ungrounded" });
       continue;

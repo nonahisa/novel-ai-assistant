@@ -1,6 +1,6 @@
 import type { Character, FirstPersonVariant } from "../models/character";
 import { segmentsOf, type Chunk } from "./chunker";
-import { evidenceSegments, normalizeForComparison } from "./groundedEvidence";
+import { evidenceSegments, groundingFragments, groundingText, normalizeForComparison } from "./groundedEvidence";
 import { detectNarrator, firstPersonOwners, type NarratorHint } from "./narrator";
 import {
   chunkChapters,
@@ -185,7 +185,7 @@ function lineIndexAt(lineStarts: readonly number[], offset: number): number {
 /**
  * 根拠の引用が、主人公でない語り手の場面に**だけ**あるか。あればその場面。
  *
- * 引用の断片（`evidenceSegments`。照合と同じ切り方）のうち、本文に見つかった
+ * 引用の断片（`groundingFragments`。照合と同じ切り方）のうち、本文に見つかった
  * ものが1つ以上あり、それがすべて主人公でない場面の中にあるときだけ返す。
  * 主人公の場面にも同じ断片があるなら決めない（null）——どちらの場面の
  * 引用か分からないものを落とさない。見つからない引用も null。
@@ -193,10 +193,12 @@ function lineIndexAt(lineStarts: readonly number[], offset: number): number {
 export function foreignSceneOfEvidence(
   text: string,
   scenes: readonly ForeignNarrationScene[],
-  evidence: string | null | undefined
+  evidence: string | null | undefined,
+  /** その人物の名前と別名。短い呼びかけの引用を、照合と同じに扱うため */
+  names: readonly string[] = []
 ): ForeignNarrationScene | null {
   if (scenes.length === 0) return null;
-  const fragments = evidenceSegments(evidence);
+  const fragments = groundingFragments(evidence, names);
   if (fragments.length === 0) return null;
 
   // 主人公の側（主人公でない場面を除いた残り）。場面の継ぎ目で断片が
@@ -209,13 +211,13 @@ export function foreignSceneOfEvidence(
     cursor = scene.end;
   }
   outside.push(text.slice(cursor));
-  const outsideText = normalizeForComparison(outside.join("\n"));
+  const outsideText = groundingText(outside.join("\n"));
 
   let hit: ForeignNarrationScene | null = null;
   for (const fragment of fragments) {
     if (outsideText.includes(fragment)) return null;
     const scene = sorted.find((candidate) =>
-      normalizeForComparison(text.slice(candidate.start, candidate.end)).includes(fragment)
+      groundingText(text.slice(candidate.start, candidate.end)).includes(fragment)
     );
     if (scene && !hit) hit = scene;
   }

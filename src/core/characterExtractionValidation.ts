@@ -711,7 +711,9 @@ function checkForeignNarration(
   if (!isNarratorRecord([character.name, ...(character.aliases ?? [])], context)) {
     return undefined;
   }
-  if (foreignSceneOfEvidence(chunkText, scenes, character.evidence)) return "reject";
+  if (foreignSceneOfEvidence(chunkText, scenes, character.evidence, [character.name, ...(character.aliases ?? [])])) {
+    return "reject";
+  }
 
   const firstPerson = character.firstPerson?.trim();
   if (

@@ -39,7 +39,7 @@ export function isGroundedInChunk(
     .filter((appellation) => appellation.length > 0);
   if (normalizedAppellations.length === 0) return false;
 
-  const normalizedChunk = normalizeForComparison(chunkText);
+  const normalizedChunk = groundingText(chunkText);
 
   const nameIsKnown = isKnownName(appellations[0], knownNames);
   if (
@@ -51,28 +51,41 @@ export function isGroundedInChunk(
     return false;
   }
 
-  if (evidenceSegments(evidence).some((segment) => normalizedChunk.includes(segment))) {
-    return true;
-  }
-  return isShortQuoteOfName(normalizedAppellations, evidence, normalizedChunk);
+  return groundingFragments(evidence, appellations).some((fragment) => normalizedChunk.includes(fragment));
 }
 
 /**
- * 技の名前を叫ぶだけの台詞（「一閃！」）を引いた根拠。文の断片にすると短すぎて照合に使えないので、
- * **かっこと記号ごと、引用の全体がそのまま本文にあるか**を見る（2026-12-24。本文にある技が落ちていた）。
- * 名前を含むものだけ——「はい」のような返事は、本文にあっても裏付けにならない
+ * 抽出の根拠と照らす本文。台詞のかっこを「」に揃える——AI は、台詞と地の文を1つの引用にまとめるとき、
+ * 中の「」を『』に替えて返す（2026-12-24）。**`groundingFragments` と組で使う**（片側だけ揃えると合わない）
  */
-function isShortQuoteOfName(
-  normalizedAppellations: readonly string[],
+export function groundingText(text: string): string {
+  return unifyQuoteMarks(normalizeForComparison(text));
+}
+
+function unifyQuoteMarks(text: string): string {
+  return text.replace(/[『｢]/gu, "「").replace(/[』｣]/gu, "」");
+}
+
+/**
+ * 抽出の根拠を、本文と照らす断片にする。**通すか・どの話か・だれの場面かは、同じ断片で決める**
+ * ——通した断片を下流が使えないと、名前の字だけで話数が付く（技「因」が「原因」のある話の全部に付いた）。
+ *
+ * 断片が1つも無いとき（「一閃！」のような短い叫び）は、名前を含む引用の全体を、かっこと記号ごと1つの
+ * 断片にする。「はい」のような返事は、本文にあっても裏付けにならないので使わない。
+ *
+ * 照合を緩めるのは抽出だけ。作者の発言との照らし合わせ（`chatSettingsSync.ts`）などは、
+ * 今までどおり `evidenceSegments` を使う
+ */
+export function groundingFragments(
   evidence: string | null | undefined,
-  normalizedChunk: string
-): boolean {
-  const quote = normalizeForComparison(evidence ?? "");
-  return (
-    quote.length >= MIN_SEGMENT_CHARS &&
-    normalizedAppellations.some((appellation) => quote.includes(appellation)) &&
-    normalizedChunk.includes(quote)
-  );
+  appellations: ReadonlyArray<string | null | undefined> = []
+): string[] {
+  const segments = evidenceSegments(unifyQuoteMarks(evidence ?? ""));
+  if (segments.length > 0) return segments;
+  const whole = groundingText(evidence ?? "");
+  if (whole.length < MIN_SEGMENT_CHARS) return [];
+  const names = appellations.map((name) => groundingText(name ?? "")).filter((name) => name !== "");
+  return names.some((name) => whole.includes(name)) ? [whole] : [];
 }
 
 /**
@@ -111,9 +124,7 @@ export function evidenceSegments(
   return evidence
     .split(/[\r\n。！？!?]+/u)
     .map((segment) =>
-      // 頭の閉じかっこも外す。台詞と地の文を1つの引用にまとめた答え（『…！』　声が…）を「！」で切ると、
-      // 地の文の断片の頭に「』」が残り、本文にあるのに合わなくなる
-      segment.replace(/^[「『」』"'“”‘’（()）\s…]+|[「『」』"'“”‘’（()）\s…]+$/gu, "")
+      segment.replace(/^[「『"'“”‘’（(\s…]+|[」』"'“”‘’）)\s…]+$/gu, "")
     )
     .filter((segment) => segment.length >= MIN_SEGMENT_CHARS)
     .map(normalizeForComparison)
@@ -171,8 +182,9 @@ export function chaptersForCandidate(
   const whole = chaptersForChunk(chunk);
   if (segmentsOf(chunk).length <= 1) return whole;
 
+  const fragments = groundingFragments(evidence, appellations);
   const byEvidence = segmentsContaining(chunk, (text) =>
-    evidenceSegments(evidence).some((fragment) => text.includes(fragment))
+    fragments.some((fragment) => unifyQuoteMarks(text).includes(fragment))
   );
   if (byEvidence.length > 0) return byEvidence;
 

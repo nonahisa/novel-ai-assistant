@@ -157,6 +157,14 @@ describe("主人公でない語り手の場面を見分ける", () => {
     expect(foreignSceneOfEvidence(MIXED, scenes, "俺はもう一本頼むことにした")).toBeNull();
     expect(foreignSceneOfEvidence(MIXED, scenes, "本文に無い引用です")).toBeNull();
   });
+
+  test("名前を呼ぶだけの短い引用も、照合と同じに扱う（主人公でない場面にだけあれば、その場面）", () => {
+    const text = "俺は坂を登った。\n僕は振り返った。\n「湊！」\n";
+    const start = text.indexOf("僕は");
+    const scenes = [{ ...foreignNarrationScenes(MIXED, "俺")[0], start, end: text.length }];
+    expect(foreignSceneOfEvidence(text, scenes, "「湊！」", ["湊"])).not.toBeNull();
+    expect(foreignSceneOfEvidence(`「湊！」\n${text}`, scenes.map((scene) => ({ ...scene, start: scene.start + 5, end: scene.end + 5 })), "「湊！」", ["湊"])).toBeNull();
+  });
 });
 
 describe("断り書きの名指し", () => {
