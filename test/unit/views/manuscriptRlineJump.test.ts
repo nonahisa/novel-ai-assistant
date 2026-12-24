@@ -29,7 +29,7 @@ const fn = (name: string): string => {
 };
 /** 右の面で効くかを見る、塊の外の本物 */
 const SHARED = [
-  "flushUnsent", "screenText", "dictationRefocus", "takeRenameHold", "aloudShow", "aloudPaintWriteMark", "aloudClearWriteMark",
+  "flushUnsent", "screenText", "askSave", "dictationRefocus", "takeRenameHold", "aloudShow", "aloudPaintWriteMark", "aloudClearWriteMark",
   "memoLeadLength", "memoCommentEnd", "memoScanLines",
 ];
 
@@ -63,6 +63,11 @@ interface Screen {
   readDone(): void;
   /** 画面を離れる前の送り（焦点が外へ・閉じる・保存） */
   leave(): void;
+  /** 下の［保存］を押した */
+  save(): void;
+  compositionEnd(): void;
+  /** 隠れている打つ面のカーソル（カーソルの行・品書きが読む） */
+  writeCaret(): number;
   /** 右クリックの［貼り付け］（拡張機能がクリップボードを読んで返す） */
   menuPaste(text: string): void;
   /** 道具箱のボタンを押して、焦点が欄から外れた */
@@ -148,8 +153,14 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       return m ? drawn.find((s) => s.dataset.i === m[1]) || null : null;
     };
     const write = byId("write");
+    // 本物の textarea と同じく、値を入れるとカーソルが末尾へ飛ぶ
+    let writeText = env.text;
+    Object.defineProperty(write, "value", {
+      get() { return writeText; },
+      set(next) { if (next === writeText) return; writeText = next; this.selectionStart = this.selectionEnd = next.length; },
+    });
     Object.assign(write, {
-      value: env.text, selectionStart: 0, selectionEnd: 0,
+      selectionStart: 0, selectionEnd: 0,
       setSelectionRange(a, b) { this.selectionStart = a; this.selectionEnd = b; },
     });
     const compose = byId("compose");
@@ -187,6 +198,8 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const alignMarksBox = noop, syncMarksScroll = noop, aloudNudgeWriteIntoView = noop, aloudFinish = noop;
     const noteQuietSend = noop, viewHold = () => null, setReviewLocked = noop, releaseRenameHold = noop, composeInsertPlain = noop, composeTryDelete = noop;
     let pending = null, composePending = null, dictationCaretAtPress = null, composeMenuAt = null, renameHeld = false, renameHoldTimer = null;
+    let renameSaveAsked = false, unconfirmed = null, editSeq = 0, saveAskedSeq = 0, saveTimer = null;
+    const keepRescue = noop, saveNoAnswer = noop, SAVE_ACCEPT_WAIT_MS = 5000;
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
     const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;
@@ -233,6 +246,9 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       readAloud(start, end) { aloudOn = true; aloudShow({ start, end }); },
       readDone() { aloudOn = false; aloudClearWriteMark(); },
       leave() { flushUnsent("閉じる"); },
+      save() { askSave(); },
+      compositionEnd() { fireContext("compositionend"); },
+      writeCaret: () => write.selectionStart,
       menuPaste(text) { menuPaste(); active = ""; takeClipboardText({ text }); },
       pressButton() { active = "button"; },
       dictationRefocus,
@@ -388,6 +404,23 @@ describe("右の面でも、ほかの面と同じになる物", () => {
     s.compositionStart();
     s.composing("雨音");
     s.leave();
+    expect(s.sent).toEqual([`雨音${TEXT}`]);
+  });
+
+  it("変換中の字を送ったあとも、カーソルの行は動かない（メモを足す行・飛ぶ起点が話の最後にならない）", () => {
+    const s = screen({ blurEndsComposition: false });
+    s.compositionStart();
+    s.composing("雨音");
+    s.leave();
+    expect(s.writeCaret()).toBe(2);
+  });
+
+  it("確定の直後に［保存］を押しても、確定した字を送ってから保存を頼む", () => {
+    const s = screen();
+    s.compositionStart();
+    s.composing("雨音");
+    s.compositionEnd();
+    s.save();
     expect(s.sent).toEqual([`雨音${TEXT}`]);
   });
 

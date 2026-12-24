@@ -3742,6 +3742,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (!composing) {
       noteQuietSend("保存を頼んだ");
       const resend = unconfirmed !== null;
+      // 右傍線の入力欄：確定の直後で、まだ打つ面の値へ揃えていない字も入れてから保存する
+      if (rlOn && !rlSession.isComposing()) rlSendShown();
       if (composeOn) composeSend(resend);
       else send(resend);
     }
@@ -10501,6 +10503,8 @@ ${RIGHT_IME_LINE_SOURCE}
     const shown = rlSession.state().text;
     if (shown === write.value) return;
     write.value = shown;
+    // 値を入れると打つ面のカーソルは末尾へ飛ぶ。すぐあとでカーソルの行を読む所がある（keyHandOver）
+    rlSyncWriteCaret();
     send();
   }
 
