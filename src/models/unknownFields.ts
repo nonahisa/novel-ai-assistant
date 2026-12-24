@@ -1,0 +1,26 @@
+/**
+ * 読んだ JSON の、この版の知らない欄を持ち越す（設計書5.5.18）。
+ *
+ * 作者の一覧（指摘対象外の語など）は、1件の出し入れでファイル全体を書き直す。読むときに知っている欄
+ * だけを拾うと、新しい版の製品やモバイル版が足した欄・作者が手で書き添えた欄が、次の保存で黙って
+ * 消える（実装ルール2）。**使わなくても、持っていて書き戻す。**
+ *
+ * `vscode` に触らない（MCP の口も同じ読み方を通す）。
+ */
+export interface WithUnknownFields {
+  /** この版の知らない欄。無ければ欄ごと持たない */
+  unknownFields?: Record<string, unknown>;
+}
+
+/** 知らない欄を取り出す。返す形は、そのまま広げて混ぜられるようにしてある */
+export function unknownFieldsOf(raw: unknown, known: readonly string[]): WithUnknownFields {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return {};
+  const rest = Object.entries(raw).filter(([key]) => !known.includes(key));
+  return rest.length > 0 ? { unknownFields: Object.fromEntries(rest) } : {};
+}
+
+/** ファイルへ書く形。知らない欄を元の高さへ戻す */
+export function withUnknownFieldsRestored(entry: WithUnknownFields): Record<string, unknown> {
+  const { unknownFields, ...rest } = entry;
+  return { ...rest, ...unknownFields };
+}

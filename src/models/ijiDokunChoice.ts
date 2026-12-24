@@ -12,9 +12,18 @@
  * 表記ゆれの3つに効き、1字は登録できない。「聞」だけを異字同訓から外す用には合わない。
  */
 
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
+
 export const IJI_DOKUN_CHOICE_SCHEMA_VERSION = 1;
 
-export interface IjiDokunChoice {
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const IJI_DOKUN_CHOICES_FILE = "iji_dokun_choices.json";
+
+export interface IjiDokunChoice extends WithUnknownFields {
   /** 組の印（`ijiDokunTable.ts` の `id`。例：「kiku」） */
   group: string;
   /** 通す字（1字。例：「聞」） */
@@ -25,7 +34,7 @@ export interface IjiDokunChoice {
   decidedAt: string;
 }
 
-export interface IjiDokunChoiceSet {
+export interface IjiDokunChoiceSet extends WithUnknownFields {
   schemaVersion: number;
   choices: IjiDokunChoice[];
   /**
@@ -45,9 +54,22 @@ export function ijiDokunChoiceFileBody(set: IjiDokunChoiceSet): {
   choices: unknown[];
 } {
   return {
-    schemaVersion: IJI_DOKUN_CHOICE_SCHEMA_VERSION,
-    choices: [...set.choices, ...(set.skipped ?? [])],
+    // 新しい形の番号を、この版の番号へ書き下ろさない（書き下ろすと、2台の合わせが古い形だと読む）
+    schemaVersion: Math.max(set.schemaVersion, IJI_DOKUN_CHOICE_SCHEMA_VERSION),
+    choices: [...set.choices.map(withUnknownFieldsRestored), ...(set.skipped ?? [])],
+    ...set.unknownFields,
   };
+}
+
+/**
+ * 1件の鍵（組と字）。組か字の欠けた件（読み飛ばす件）なら undefined。**2台の同期で合わせるときの
+ * 鍵もこれ**（`core/settingsConflictRule.ts`）
+ */
+export function ijiDokunChoiceKeyOf(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return undefined;
+  const group = asString(entry, "group");
+  const kanji = asString(entry, "kanji");
+  return group && [...kanji].length === 1 ? choiceKey(group, kanji) : undefined;
 }
 
 /**
@@ -65,23 +87,18 @@ export function parseIjiDokunChoiceSet(raw: unknown): IjiDokunChoiceSet {
   const skipped: unknown[] = [];
   const seen = new Set<string>();
   for (const entry of raw.choices) {
-    if (!isRecord(entry)) {
-      skipped.push(entry);
-      continue;
-    }
-    const group = asString(entry, "group");
-    const kanji = asString(entry, "kanji");
-    const key = choiceKey(group, kanji);
-    if (!group || [...kanji].length !== 1 || seen.has(key)) {
+    const key = ijiDokunChoiceKeyOf(entry);
+    if (key === undefined || !isRecord(entry) || seen.has(key)) {
       skipped.push(entry);
       continue;
     }
     seen.add(key);
     choices.push({
-      group,
-      kanji,
+      group: asString(entry, "group"),
+      kanji: asString(entry, "kanji"),
       reading: asString(entry, "reading"),
       decidedAt: asString(entry, "decidedAt"),
+      ...unknownFieldsOf(entry, ["group", "kanji", "reading", "decidedAt"]),
     });
   }
   return {
@@ -91,6 +108,7 @@ export function parseIjiDokunChoiceSet(raw: unknown): IjiDokunChoiceSet {
         : IJI_DOKUN_CHOICE_SCHEMA_VERSION,
     choices,
     ...(skipped.length > 0 ? { skipped } : {}),
+    ...unknownFieldsOf(raw, ["schemaVersion", "choices"]),
   };
 }
 

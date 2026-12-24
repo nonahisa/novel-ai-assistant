@@ -21,7 +21,16 @@
  * 共同作業者にも渡したい情報だからである（`custom_fields.json` と同じ考え）。
  */
 
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
+
 export const KEEP_WORD_SCHEMA_VERSION = 1;
+
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const KEEP_WORDS_FILE = "keep_words.json";
 
 /**
  * 短すぎる語を受け付けない。
@@ -31,7 +40,7 @@ export const KEEP_WORD_SCHEMA_VERSION = 1;
  */
 export const MIN_KEEP_WORD_LENGTH = 2;
 
-export interface KeepWord {
+export interface KeepWord extends WithUnknownFields {
   /** 守る語。本文に出てくる形で書く */
   word: string;
   /** なぜ直さないか。作者のためのメモで、AIには渡さない */
@@ -40,9 +49,38 @@ export interface KeepWord {
   addedAt: string;
 }
 
-export interface KeepWordSet {
+export interface KeepWordSet extends WithUnknownFields {
   schemaVersion: number;
   words: KeepWord[];
+  /**
+   * 読み飛ばした件（語の無い件・同じ語の2件目）。**書き戻すときに消さない**
+   * （作者が手で書いたもので、捨てると次の保存で黙って消える）
+   */
+  skipped?: unknown[];
+}
+
+/** ファイルへ書く中身。使う語のあとに、読み飛ばした件を元の形のまま並べる */
+export function keepWordFileBody(set: KeepWordSet): { schemaVersion: number; words: unknown[] } {
+  return {
+    // 新しい形の番号を、この版の番号へ書き下ろさない（書き下ろすと、2台の合わせが古い形だと読む）
+    schemaVersion: Math.max(set.schemaVersion, KEEP_WORD_SCHEMA_VERSION),
+    words: [...set.words.map(withUnknownFieldsRestored), ...(set.skipped ?? [])],
+    ...set.unknownFields,
+  };
+}
+
+/**
+ * 1語外す。無ければ何もしない（undefined。書かない）。
+ *
+ * **読み飛ばした件に同じ語があれば、それも外す**——残すと、外したはずの語が
+ * 次に読んだとき1件目として効き直す
+ */
+export function withoutKeepWord(set: KeepWordSet, word: string): KeepWordSet | undefined {
+  const words = set.words.filter((entry) => entry.word !== word);
+  if (words.length === set.words.length) return undefined;
+  const { skipped, ...rest } = set;
+  const kept = (skipped ?? []).filter((entry) => keepWordOf(entry) !== word);
+  return { ...rest, words, ...(kept.length > 0 ? { skipped: kept } : {}) };
 }
 
 export function emptyKeepWordSet(): KeepWordSet {
@@ -65,6 +103,17 @@ export function validateKeepWord(word: string): string | null {
 }
 
 /**
+ * 一覧の1件が守る語。無ければ空文字（読み飛ばす件）。**2台の同期で合わせるときの鍵もこれ**
+ * （`core/settingsConflictRule.ts`）——読むときと鍵が違うと、同じ語が2件に増える。
+ *
+ * **文字列だけの並びも受け付ける。** 作者が手で書くなら ["はよ", "せやな"] と書くほうが自然である
+ */
+export function keepWordOf(entry: unknown): string {
+  if (typeof entry === "string") return entry.trim();
+  return isRecord(entry) ? asString(entry, "word") : "";
+}
+
+/**
  * 作者が手で書いたJSONを読む。
  *
  * **壊れていたら例外を投げる。** 空として扱って上書きすると、
@@ -79,18 +128,20 @@ export function parseKeepWordSet(raw: unknown): KeepWordSet {
   }
 
   const words: KeepWord[] = [];
+  const skipped: unknown[] = [];
   const seen = new Set<string>();
   for (const entry of raw.words) {
-    // **文字列だけの並びも受け付ける。** 作者が手で書くなら
-    // ["はよ", "せやな"] と書くほうが自然である
-    const word = typeof entry === "string" ? entry : asString(entry, "word");
-    const body = word.trim();
-    if (!body || seen.has(body)) continue;
-    seen.add(body);
+    const word = keepWordOf(entry);
+    if (!word || seen.has(word)) {
+      skipped.push(entry);
+      continue;
+    }
+    seen.add(word);
     words.push({
-      word: body,
+      word,
       note: isRecord(entry) ? asString(entry, "note") : "",
       addedAt: isRecord(entry) ? asString(entry, "addedAt") : "",
+      ...unknownFieldsOf(entry, ["word", "note", "addedAt"]),
     });
   }
 
@@ -100,6 +151,8 @@ export function parseKeepWordSet(raw: unknown): KeepWordSet {
         ? raw.schemaVersion
         : KEEP_WORD_SCHEMA_VERSION,
     words,
+    ...(skipped.length > 0 ? { skipped } : {}),
+    ...unknownFieldsOf(raw, ["schemaVersion", "words"]),
   };
 }
 

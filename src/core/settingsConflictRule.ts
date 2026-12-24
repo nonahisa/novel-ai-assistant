@@ -4,8 +4,28 @@ import {
   parseAllowedFactContradictionSet,
   parseFactContradictionMark,
 } from "../models/allowedFactContradiction";
+import {
+  IJI_DOKUN_CHOICE_SCHEMA_VERSION,
+  IJI_DOKUN_CHOICES_FILE,
+  ijiDokunChoiceKeyOf,
+  parseIjiDokunChoiceSet,
+} from "../models/ijiDokunChoice";
+import {
+  KEEP_WORD_SCHEMA_VERSION,
+  KEEP_WORDS_FILE,
+  keepWordOf,
+  parseKeepWordSet,
+} from "../models/keepWord";
+import {
+  NOTATION_CHOICE_SCHEMA_VERSION,
+  NOTATION_CHOICES_FILE,
+  notationReadingOf,
+  parseNotationChoiceSet,
+} from "../models/notationChoice";
 import { DEFAULT_SETTINGS_DIR } from "../models/types";
+import { parseRecord, sameValue, stableText, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
+import { decideKeyedList, textFieldsShape, type KeyedListRule } from "./keyedListMerge";
 
 /**
  * 設定資料のJSONが両方で書き換えられたとき、どちらを残すかを決める（設計書5.5.18）。
@@ -133,9 +153,9 @@ export function isSettingsJsonPath(filePath: string): boolean {
  *
  * ## ファイルで決まりが変わるもの
  *
- * `path`（ファイルの道）が矛盾検知の［これは意図的］の控えを指すときだけ、登録の鍵で
- * 足し合わせる（`decideAllowedFacts`）。`baseUnreadable` はそのときだけ見る——共通の
- * 祖先が**あると分かっているのに**中身を取り出せなかった印（`base` は渡さない）
+ * `path`（ファイルの道）が、件どうしの独立した一覧（`KEYED_LISTS`。指摘対象外の語など）を
+ * 指すときだけ、件の鍵で足し合わせる（`keyedListMerge.ts`）。`baseUnreadable` はそのときだけ
+ * 見る——共通の祖先が**あると分かっているのに**中身を取り出せなかった印（`base` は渡さない）
  */
 export function decideSettingsConflict(input: {
   path?: string;
@@ -144,7 +164,8 @@ export function decideSettingsConflict(input: {
   ours: string;
   theirs: string;
 }): SettingsConflictDecision {
-  if (isAllowedFactsPath(input.path)) return decideAllowedFacts(input);
+  const keyedList = keyedListRuleOf(input.path);
+  if (keyedList) return decideKeyedList(keyedList, input);
 
   const ours = parseRecord(input.ours);
   const theirs = parseRecord(input.theirs);
@@ -498,7 +519,7 @@ function authorParts(record: Record<string, unknown>): unknown {
   // 伏線は出どころを持つ。作者が入れたものは全体が作者のもの（設計書6.35.1）
   if (record.source === "author") return withoutVolatile(record);
 
-  // 1件1ファイルのレコードでないもの（`custom_fields.json`・`keep_words.json`・
+  // 1件1ファイルのレコードでないもの（`custom_fields.json`・`章立て.json`・
   // `ability_system.json` のような台帳）は、**作者が直に書く場所**である。
   // 形を決め打ちできないので、更新時刻を除いた全体を作者のものとみなす
   if (typeof record.id !== "string") return withoutVolatile(record);
@@ -535,277 +556,77 @@ function lockedAddressTerms(value: unknown): unknown {
   return locked.map((entry) => stableText(entry)).sort();
 }
 
-/** 容認リストの1つの版。件は**生のまま**持つ（知らない欄を落とさないため） */
-interface AllowedFactsSide {
-  raw: Record<string, unknown>;
-  /** 効いている件（登録の鍵 → 生の件） */
-  entries: Map<string, unknown>;
-  /** 読み飛ばした件（鍵の無い件・同じ鍵の2件目）。生のまま */
-  skipped: unknown[];
-}
+/**
+ * 鍵で足し合わせてよい一覧（ファイル名 → 合わせ方）。**作者の設定でも、この並びだけは機械が決める。**
+ * 件どうしが独立していて、効くかどうかが鍵だけで決まるので、両側で別々に足しても外しても、
+ * ぶつかるものが無い。
+ *
+ * **載せていない一覧は、今までどおり作者が選ぶ。** 追加項目の定義は鍵が連番で、2台で別々に足すと
+ * 同じ鍵が別の項目を指す。章立ては並びに意味があり、年表・予定・投稿の記録・各話あらすじは件どうしが
+ * 関わる（設計書5.5.18）。
+ */
+const KEYED_LISTS: ReadonlyMap<string, KeyedListRule> = new Map<string, KeyedListRule>([
+  [
+    KEEP_WORDS_FILE,
+    {
+      label: "指摘対象外の語",
+      listField: "words",
+      schemaVersion: KEEP_WORD_SCHEMA_VERSION,
+      parse: parseKeepWordSet,
+      keyOf: (entry) => keepWordOf(entry) || undefined,
+      timeField: "addedAt",
+      // 字だけの語（作者の手書き）と、理由・日付の無い語は同じ
+      shapeOf: (entry) =>
+        textFieldsShape(typeof entry === "string" ? { word: entry } : entry, [
+          "word",
+          "note",
+          "addedAt",
+        ]),
+    },
+  ],
+  [
+    IJI_DOKUN_CHOICES_FILE,
+    {
+      label: "異字同訓の通す字",
+      listField: "choices",
+      schemaVersion: IJI_DOKUN_CHOICE_SCHEMA_VERSION,
+      parse: parseIjiDokunChoiceSet,
+      keyOf: ijiDokunChoiceKeyOf,
+      timeField: "decidedAt",
+      shapeOf: (entry) =>
+        textFieldsShape(entry, ["group", "kanji", "reading", "decidedAt"]),
+    },
+  ],
+  [
+    NOTATION_CHOICES_FILE,
+    {
+      label: "表記の決めごと",
+      listField: "choices",
+      schemaVersion: NOTATION_CHOICE_SCHEMA_VERSION,
+      parse: parseNotationChoiceSet,
+      keyOf: notationReadingOf,
+      timeField: "decidedAt",
+      shapeOf: (entry) => textFieldsShape(entry, ["surface", "reading", "decidedAt"]),
+      // 同じ読みを「分かる」と「わかる」に決めたなら、作者の決めが割れている。日付では決めない
+      effectOf: (entry) => (entry as { surface: string }).surface.trim(),
+    },
+  ],
+  [
+    ALLOWED_FACT_CONTRADICTIONS_FILE,
+    {
+      label: "意図的とした食い違い",
+      listField: "entries",
+      schemaVersion: ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION,
+      parse: parseAllowedFactContradictionSet,
+      keyOf: (entry) => parseFactContradictionMark(entry)?.key,
+      timeField: "decidedAt",
+    },
+  ],
+]);
 
-/** 道が、矛盾検知の［これは意図的］の控えを指すか。区切りの揃え方は `isSettingsJsonPath` と同じ */
-function isAllowedFactsPath(filePath: string | undefined): boolean {
-  if (filePath === undefined) return false;
+/** 道の指すファイルの合わせ方。区切りの揃え方は `isSettingsJsonPath` と同じ */
+function keyedListRuleOf(filePath: string | undefined): KeyedListRule | undefined {
+  if (filePath === undefined) return undefined;
   const name = filePath.split(String.fromCharCode(92)).join("/").split("/").pop();
-  return name === ALLOWED_FACT_CONTRADICTIONS_FILE;
-}
-
-/**
- * 矛盾検知の［これは意図的］の控え（`設定/allowed_fact_contradictions.json`）を、
- * 登録の鍵で足し合わせる（設計書6.88.8・5.5.18）。**純粋関数。**
- *
- * **この台帳だけ、ほかの台帳と違って機械が決めてよい。** 件どうしが独立していて、
- * 効くのは鍵だけなので、両側で別々に登録・取り消しをしても、ぶつかるものが無い。
- *
- * 守ることは2つ。**作者が外した登録を黙って戻さない**ことと、**足した登録を黙って
- * 消さない**こと。どちらになるかを言えないものは、決めずに作者へ回す。
- */
-function decideAllowedFacts(input: {
-  base?: string;
-  baseUnreadable?: boolean;
-  ours: string;
-  theirs: string;
-}): SettingsConflictDecision {
-  const ours = readAllowedFacts(input.ours);
-  const theirs = readAllowedFacts(input.theirs);
-  if (!ours || !theirs) {
-    // 新しい版の製品が書いた形も、ここへ来る。書き直すと古い形へ戻してしまう
-    return {
-      side: "conflict",
-      reason:
-        "意図的とした食い違いの控えを読めない（形が違うか、新しい版で書かれている）ため、" +
-        "足し合わせられません",
-    };
-  }
-  // 並びだけの違いは、書き直さない。2台が別々に合わせると足した分の並びが逆になり、
-  // それを違いと読むと、書き直した中身が端末の間で行き来する
-  if (sameAllowedFacts(ours, theirs)) {
-    return { side: "ours", reason: "意図的とした食い違いの控えは、両方とも同じ中身です" };
-  }
-
-  const base = input.base === undefined ? undefined : readAllowedFacts(input.base);
-  if (input.baseUnreadable === true || (input.base !== undefined && !base)) {
-    // 祖先が**無い**のとは違う。和を取ると、片側で外した登録が黙って戻りうる
-    return {
-      side: "conflict",
-      reason:
-        "分かれる前の控えを読めないため、片方にしか無い登録が、" +
-        "足したものか外したものかを決められません",
-    };
-  }
-
-  const merged = mergeAllowedFacts(base, ours, theirs);
-  if (merged.kind === "conflict") return { side: "conflict", reason: merged.reason };
-  if (sameAllowedFacts(merged.side, ours)) {
-    return {
-      side: "ours",
-      reason: "意図的とした食い違いの登録を足し合わせると、この端末の側と同じになります",
-    };
-  }
-  if (sameAllowedFacts(merged.side, theirs)) {
-    return {
-      side: "theirs",
-      reason: "意図的とした食い違いの登録を足し合わせると、別の環境の側と同じになります",
-    };
-  }
-  return {
-    side: "merged",
-    text: formatJsonForFile(
-      merged.side.raw,
-      detectJsonFileFormat(new TextEncoder().encode(input.ours))
-    ),
-    reason: "意図的とした食い違いの登録を、両方の分とも合わせました",
-  };
-}
-
-/** 読む。読めない・形が違う・この製品の知らない新しい形なら undefined（直さない） */
-function readAllowedFacts(text: string): AllowedFactsSide | undefined {
-  const raw = parseRecord(text);
-  if (!raw) return undefined;
-  const version = raw.schemaVersion;
-  if (
-    version !== undefined &&
-    (typeof version !== "number" || version > ALLOWED_FACT_CONTRADICTION_SCHEMA_VERSION)
-  ) {
-    return undefined;
-  }
-  try {
-    // 読めるかどうかの線引きは、製品が読むときと同じ関数に任せる
-    parseAllowedFactContradictionSet(raw);
-  } catch {
-    return undefined;
-  }
-  // 中身は**生の件**から取る。上の関数の答えは、知らない欄を落としている
-  const entries = new Map<string, unknown>();
-  const skipped: unknown[] = [];
-  for (const entry of raw.entries as unknown[]) {
-    const key = parseFactContradictionMark(entry)?.key;
-    if (key === undefined || entries.has(key)) skipped.push(entry);
-    else entries.set(key, entry);
-  }
-  return { raw, entries, skipped };
-}
-
-/** 件の並びを問わず、同じ中身か（効いている件と読み飛ばした件の別は見る） */
-function sameAllowedFacts(left: AllowedFactsSide, right: AllowedFactsSide): boolean {
-  const shape = (side: AllowedFactsSide) => [
-    { ...side.raw, entries: null },
-    [...side.entries.values()].map(stableText).sort(),
-    side.skipped.map(stableText).sort(),
-  ];
-  return sameValue(shape(left), shape(right));
-}
-
-const REMOVED_AND_CHANGED =
-  "意図的とした食い違いの同じ登録を、片方では外し、もう片方では書き換えています";
-
-/** 祖先から両側がそれぞれ何を変えたかを、鍵ごとに見て合わせる。祖先が無ければ和 */
-function mergeAllowedFacts(
-  base: AllowedFactsSide | undefined,
-  ours: AllowedFactsSide,
-  theirs: AllowedFactsSide
-): { kind: "merged"; side: AllowedFactsSide } | { kind: "conflict"; reason: string } {
-  const entries = new Map<string, unknown>();
-  // 並びは 祖先の順 → この端末で足した分 → 相手が足した分
-  const keys = new Set([
-    ...(base?.entries.keys() ?? []),
-    ...ours.entries.keys(),
-    ...theirs.entries.keys(),
-  ]);
-  for (const key of keys) {
-    const picked = pickAllowedFact(
-      base?.entries.get(key),
-      ours.entries.get(key),
-      theirs.entries.get(key)
-    );
-    if (picked.kind === "conflict") return picked;
-    if (picked.value !== undefined) entries.set(key, picked.value);
-  }
-
-  const skipped = mergeSkipped(base?.skipped ?? [], ours.skipped, theirs.skipped);
-  // 外した登録の2件目が残ると、次に読んだとき1件目として効き直す。祖先からあった
-  // 2件目は登録と一緒に外れているので、ここに来るのは外さなかった側が足し引きしたもの
-  const revived = skipped.some((entry) => {
-    const key = parseFactContradictionMark(entry)?.key;
-    return key !== undefined && !entries.has(key);
-  });
-  if (revived) return { kind: "conflict", reason: REMOVED_AND_CHANGED };
-
-  const raw: Record<string, unknown> = {};
-  for (const key of new Set([...Object.keys(ours.raw), ...Object.keys(theirs.raw)])) {
-    if (key === "entries") {
-      raw[key] = [...entries.values(), ...skipped];
-      continue;
-    }
-    const b = base?.raw[key];
-    const o = ours.raw[key];
-    const t = theirs.raw[key];
-    let value: unknown;
-    // 祖先が無いときは b が undefined なので、片方にしか無い欄はある側が残る
-    if (sameValue(o, t) || sameValue(b, t)) value = o;
-    else if (sameValue(b, o)) value = t;
-    else {
-      return {
-        kind: "conflict",
-        reason: `意図的とした食い違いの控えの「${key}」が両方で違います`,
-      };
-    }
-    // 片側で消した欄は、消えたままにする
-    if (value !== undefined) raw[key] = value;
-  }
-  return { kind: "merged", side: { raw, entries, skipped } };
-}
-
-/** 同じ鍵の1件の決め方。`value` が undefined なら、外したまま */
-function pickAllowedFact(
-  b: unknown,
-  o: unknown,
-  t: unknown
-): { kind: "value"; value: unknown } | { kind: "conflict"; reason: string } {
-  if (sameValue(o, t) || sameValue(b, t)) return { kind: "value", value: o };
-  if (sameValue(b, o)) return { kind: "value", value: t };
-  if (o === undefined || t === undefined) {
-    return { kind: "conflict", reason: REMOVED_AND_CHANGED };
-  }
-  // 両側が違う中身にした。鍵が同じなら効き方は同じで、ほかは作者が読むための写しなので、
-  // 決めた時刻の新しいほうでよい。手で直した跡などで時刻を比べられなければ訊く
-  const oursAt = timeOf((o as Record<string, unknown>).decidedAt);
-  const theirsAt = timeOf((t as Record<string, unknown>).decidedAt);
-  if (oursAt === undefined || theirsAt === undefined || oursAt === theirsAt) {
-    return {
-      kind: "conflict",
-      reason:
-        "意図的とした食い違いの同じ登録の中身が両方で違い、どちらが新しいか決められません",
-    };
-  }
-  return { kind: "value", value: oursAt > theirsAt ? o : t };
-}
-
-/**
- * 読み飛ばした件を合わせる。鍵で見分けられないので、**同じ中身の件数**で見る。
- * 片側だけが増減したならその件数、両側とも変えたなら多いほう（消さない側）
- */
-function mergeSkipped(
-  base: readonly unknown[],
-  ours: readonly unknown[],
-  theirs: readonly unknown[]
-): unknown[] {
-  const count = (items: readonly unknown[], text: string) =>
-    items.filter((item) => stableText(item) === text).length;
-  const merged: unknown[] = [];
-  const seen = new Set<string>();
-  for (const item of [...base, ...ours, ...theirs]) {
-    const text = stableText(item);
-    if (seen.has(text)) continue;
-    seen.add(text);
-    const b = count(base, text);
-    const o = count(ours, text);
-    const t = count(theirs, text);
-    const keep = b === o ? t : b === t ? o : Math.max(o, t);
-    for (let i = 0; i < keep; i++) merged.push(item);
-  }
-  return merged;
-}
-
-function parseRecord(text: string): Record<string, unknown> | undefined {
-  try {
-    const value: unknown = JSON.parse(text);
-    if (typeof value !== "object" || value === null || Array.isArray(value)) {
-      return undefined;
-    }
-    return value as Record<string, unknown>;
-  } catch {
-    return undefined;
-  }
-}
-
-/** 更新時刻を比べられる数にする。読めなければ undefined */
-function timeOf(value: unknown): number | undefined {
-  if (typeof value !== "string" || value.trim() === "") return undefined;
-  const at = Date.parse(value);
-  return Number.isNaN(at) ? undefined : at;
-}
-
-/** 中身が同じか。**項目の並び順の違いを、値の違いと読まない** */
-function sameValue(left: unknown, right: unknown): boolean {
-  return stableText(left) === stableText(right);
-}
-
-/** 項目名で並べ直したJSON。比較のためだけに使う */
-function stableText(value: unknown): string {
-  return JSON.stringify(value, (_key, inner: unknown) => {
-    if (
-      typeof inner !== "object" ||
-      inner === null ||
-      Array.isArray(inner)
-    ) {
-      return inner;
-    }
-    const sorted: Record<string, unknown> = {};
-    for (const key of Object.keys(inner as Record<string, unknown>).sort()) {
-      sorted[key] = (inner as Record<string, unknown>)[key];
-    }
-    return sorted;
-  });
+  return name === undefined ? undefined : KEYED_LISTS.get(name);
 }

@@ -1,0 +1,207 @@
+import { beforeEach, describe, expect, test, vi } from "vitest";
+import { runGit, type GitCommandRunner } from "../../../src/core/git";
+import { KeepWordStore } from "../../../src/core/keepWordStore";
+import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
+import { syncAllWorks } from "../../../src/features/syncAllWorks";
+import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
+import type { WorkEntry } from "../../../src/models/types";
+import {
+  PLACE_SHAPES,
+  twoMachinesTemplate,
+  useRealFilesAndScreen,
+  type Machine,
+  type TwoMachines,
+} from "../support/twoMachines";
+
+// ログは書かない（作品の `.aiwriter/logs/` に書くと、git の状態が試験の見たい形からずれる）
+vi.mock("../../../src/core/logger", async (importOriginal) => {
+  const actual = await importOriginal<Record<string, unknown>>();
+  return Object.fromEntries(
+    Object.entries(actual).map(([name, one]) => [name, typeof one === "function" ? vi.fn() : one])
+  );
+});
+
+/**
+ * 1ファイルに一覧を持つ作者の設定（指摘対象外の語など）を2台で別々に直したあとの［保存・同期］を、
+ * **本物の git で**終わりの状態まで見る（設計書5.5.18）。
+ *
+ * 決まりそのものは `core/settingsConflictRuleKeyedLists.test.ts` が見る。ここで見るのは、git が
+ * ぶつかったと言ってから、訊かずに合わせて GitHub へ届くまで——と、2台で何度やり取りしても
+ * 書き換えが行き来しないことである。
+ */
+
+const screen = useRealFilesAndScreen();
+const KEEP = "設定/keep_words.json";
+const NOTATION = "設定/notation_choices.json";
+const IJI = "設定/iji_dokun_choices.json";
+
+type Item = Record<string, unknown>;
+/**
+ * 1語。**足した日を語ごとに変えて、件のどの行も語ごとに違う形にする**——同じ行が残ると、git が行だけで
+ * 合わせてしまい、確かめたい決まりまで来ない
+ */
+const DAYS: Record<string, string> = { はよ: "2026-12-01", あかん: "2026-12-02", せや: "2026-12-03", ほな: "2026-12-04" };
+const word = (text: string, extra: Item = {}): Item => ({ word: text, note: "", addedAt: DAYS[text], ...extra });
+const words = (...items: Item[]): string => `${JSON.stringify({ schemaVersion: 1, words: items }, null, 2)}\n`;
+/** 表記の決めごと・異字同訓の1件。決めた日も件ごとに変える（上と同じわけ） */
+const notation = (surface: string, reading: string, day: number): Item => ({ surface, reading, decidedAt: `2026-12-0${day}` });
+const iji = (group: string, kanji: string, day: number): Item => ({ group, kanji, reading: group, decidedAt: `2026-12-0${day}` });
+const choices = (...items: Item[]): string => `${JSON.stringify({ schemaVersion: 1, choices: items }, null, 2)}\n`;
+
+describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直したとき（%s・本物の git）", { timeout: 60_000 }, (shape) => {
+  const template = twoMachinesTemplate(shape);
+  let two: TwoMachines;
+
+  beforeEach(() => {
+    screen.reset();
+    screen.answers.push("同期する", "次へ");
+    useConflictProvider(new ConflictContentProvider());
+    two = template.copy();
+  }, 60_000);
+
+  const sync = (works: readonly WorkEntry[] = two.works, run: GitCommandRunner = runGit): Promise<void> =>
+    syncAllWorks({
+      registry: { list: () => works } as unknown as WorkRegistry,
+      monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
+      run,
+    });
+
+  /** 2台に同じ一覧がある状態から始める */
+  const startFrom = (file: string, text: string): void => {
+    two.sendFromThere({ [file]: text }, "一覧のはじめ");
+    two.here.git("merge", "-q", "--ff-only", "origin/main");
+  };
+  const listOf = (text: string, field: "words" | "choices" = "words"): unknown[] =>
+    (JSON.parse(text) as Record<typeof field, unknown[]>)[field];
+  /** 訊かれず、送り終えて、手元と GitHub が同じ */
+  const expectSettled = (file: string): void => {
+    expect(screen.quickPicks, "選ぶ窓が出ました").toEqual([]);
+    expect(two.here.git("ls-files", "-u").trim()).toBe("");
+    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    expect(two.remoteText(file)).toBe(two.here.read(file));
+  };
+
+  test("両方で足した語が、訊かれずにどちらも残って送られる", async () => {
+    startFrom(KEEP, words(word("はよ")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("せや")) });
+    two.here.write(KEEP, words(word("はよ"), word("ほな")));
+    await sync();
+    expect(listOf(two.here.read(KEEP))).toEqual([word("はよ"), word("ほな"), word("せや")]);
+    expectSettled(KEEP);
+  });
+
+  test("片方のパソコンで外した語は、もう片方で別の語を足していても戻らない", async () => {
+    startFrom(KEEP, words(word("はよ"), word("あかん")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("せや")) });
+    two.here.write(KEEP, words(word("はよ"), word("あかん"), word("ほな")));
+    await sync();
+    expect(listOf(two.here.read(KEEP))).toEqual([word("はよ"), word("ほな"), word("せや")]);
+    expectSettled(KEEP);
+  });
+
+  test("一覧の無い作品へ2台で別々に初めて足しても、両方の語が残る", async () => {
+    two.sendFromThere({ [KEEP]: words(word("せや")) });
+    two.here.write(KEEP, words(word("ほな")));
+    await sync();
+    expect(listOf(two.here.read(KEEP))).toEqual([word("ほな"), word("せや")]);
+    expectSettled(KEEP);
+  });
+
+  test("片方で外した語を、もう片方で書き換えていたら、決めずに訊く", async () => {
+    startFrom(KEEP, words(word("はよ"), word("あかん")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("あかん", { note: "姉の口癖" })) });
+    two.here.write(KEEP, words(word("はよ")));
+    screen.answers.unshift("1件ずつ選ぶ");
+    screen.picks.push("右の文を残す");
+    await sync();
+    expect(screen.quickPicks.map((one) => one.title)).toEqual(["keep_words.json：どちらの文を残しますか"]);
+    expect(two.remoteText(KEEP)).toBe(words(word("はよ"), word("あかん", { note: "姉の口癖" })));
+  });
+
+  test("分かれる前の版を取り出せなかったら（時間切れなど）、外した語を戻さずに訊く", async () => {
+    startFrom(KEEP, words(word("はよ"), word("あかん")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("あかん"), word("せや")) });
+    two.here.write(KEEP, words(word("はよ"), word("ほな")));
+    screen.answers.unshift("1件ずつ選ぶ");
+    screen.picks.push("左の文を残す");
+    await sync(two.works, async (args, cwd, timeout, options) =>
+      args[0] === "show" && args[1]?.startsWith(":1:")
+        ? { code: -1, stdout: "", stderr: "" }
+        : runGit(args, cwd, timeout, options)
+    );
+    expect(screen.quickPicks.map((one) => one.title)).toEqual(["keep_words.json：どちらの文を残しますか"]);
+    expect(listOf(two.here.read(KEEP))).toEqual([word("はよ"), word("ほな")]);
+  });
+
+  test("表記の決めごと・異字同訓の通す字も、1回の同期で両方の足しが残り、外した件は戻らない", async () => {
+    startFrom(NOTATION, choices(notation("出来る", "できる", 1), notation("事", "こと", 2)));
+    startFrom(IJI, choices(iji("kiku", "聞", 1)));
+    two.sendFromThere({
+      [NOTATION]: choices(notation("出来る", "できる", 1), notation("綺麗", "きれい", 3)),
+      [IJI]: choices(iji("kiku", "聞", 1), iji("au", "逢", 3)),
+    });
+    two.here.write(
+      NOTATION,
+      choices(notation("出来る", "できる", 1), notation("事", "こと", 2), notation("分かる", "わかる", 4))
+    );
+    two.here.write(IJI, choices(iji("kiku", "聞", 1), iji("kiku", "聴", 4)));
+    await sync();
+    expect(listOf(two.here.read(NOTATION), "choices")).toEqual([
+      notation("出来る", "できる", 1),
+      notation("分かる", "わかる", 4),
+      notation("綺麗", "きれい", 3),
+    ]);
+    expect(listOf(two.here.read(IJI), "choices")).toEqual([iji("kiku", "聞", 1), iji("kiku", "聴", 4), iji("au", "逢", 3)]);
+    expectSettled(NOTATION);
+    expectSettled(IJI);
+  });
+
+  test("同じ読みを2台で違う表記に決めていたら、決めずに訊き、選んだほうが送られる", async () => {
+    startFrom(NOTATION, choices(notation("出来る", "できる", 1)));
+    two.sendFromThere({ [NOTATION]: choices(notation("出来る", "できる", 1), notation("解る", "わかる", 3)) });
+    const mine = choices(notation("出来る", "できる", 1), notation("分かる", "わかる", 4));
+    two.here.write(NOTATION, mine);
+    screen.answers.unshift("1件ずつ選ぶ");
+    screen.picks.push("左の文を残す");
+    await sync();
+    expect(screen.quickPicks.map((one) => one.title)).toEqual(["notation_choices.json：どちらの文を残しますか"]);
+    expect(two.remoteText(NOTATION)).toBe(mine);
+  });
+
+  test("合わせて残した知らない欄は、そのあと1語足しても消えない", async () => {
+    startFrom(KEEP, words(word("はよ")));
+    two.sendFromThere({ [KEEP]: words(word("はよ"), word("せや", { 色: "赤" })) });
+    two.here.write(KEEP, words(word("はよ"), word("ほな")));
+    await sync();
+    await new KeepWordStore(two.work).add("あかん");
+    await sync();
+    expect(listOf(two.here.read(KEEP))).toContainEqual(word("せや", { 色: "赤" }));
+    expect(listOf(two.here.read(KEEP))).toHaveLength(4);
+    expectSettled(KEEP);
+  });
+
+  test("2台で3往復しても書き換えが行き来せず、足し終えたら記録が増えない", async () => {
+    const entryOf = (one: Machine): WorkEntry[] => [{ ...two.work, id: "w-one", folderPath: one.work }];
+    const here = entryOf(two.here);
+    const there = entryOf(two.there);
+    for (const round of [1, 2, 3]) {
+      await new KeepWordStore(here[0]).add(`手元の語${round}`);
+      await new KeepWordStore(there[0]).add(`もう1台の語${round}`);
+      await sync(here);
+      await sync(there);
+      await sync(here);
+    }
+    const heads = (): string[] => [two.here, two.there].map((one) => one.git("rev-parse", "HEAD").trim());
+    const settled = heads();
+    expect(new Set(settled).size, "2台の記録がそろっていません").toBe(1);
+    for (const works of [there, here, there, here]) await sync(works);
+    expect(heads(), "何も足していないのに記録が増えました").toEqual(settled);
+
+    expect(two.there.read(KEEP)).toBe(two.here.read(KEEP));
+    expect(listOf(two.here.read(KEEP)).map((one) => (one as Item).word).sort()).toEqual(
+      [1, 2, 3].flatMap((round) => [`手元の語${round}`, `もう1台の語${round}`]).sort()
+    );
+    expect(screen.quickPicks).toEqual([]);
+  });
+});

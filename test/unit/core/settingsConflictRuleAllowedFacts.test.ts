@@ -296,9 +296,9 @@ describe("ほかのファイルの扱いは変えない", () => {
   };
   test.each([
     undefined,
-    "短編/設定/keep_words.json",
-    "短編/設定/iji_dokun_choices.json",
-    "短編/設定/notation_choices.json",
+    "短編/設定/章立て.json",
+    "短編/設定/スケジュール.json",
+    "短編/設定/timeline.json",
     "短編/設定/custom_fields.json",
     "短編/設定/my_allowed_fact_contradictions.json",
   ])("%s は今までどおり訊く", (path) => {

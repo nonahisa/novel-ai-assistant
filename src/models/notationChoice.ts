@@ -11,9 +11,18 @@
  * 作者が読んで手で直せる。
  */
 
+import {
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
+
 export const NOTATION_CHOICE_SCHEMA_VERSION = 1;
 
-export interface NotationChoice {
+/** 置き場のファイル名（設定フォルダーの直下） */
+export const NOTATION_CHOICES_FILE = "notation_choices.json";
+
+export interface NotationChoice extends WithUnknownFields {
   /** 揃える先の表記（本文に書く形） */
   surface: string;
   /** 読み（ひらがな）。IME の作品辞書の読みの列になる。1つの読みに1件 */
@@ -22,7 +31,7 @@ export interface NotationChoice {
   decidedAt: string;
 }
 
-export interface NotationChoiceSet {
+export interface NotationChoiceSet extends WithUnknownFields {
   schemaVersion: number;
   choices: NotationChoice[];
   /**
@@ -39,8 +48,10 @@ export function notationChoiceFileBody(set: NotationChoiceSet): {
   choices: unknown[];
 } {
   return {
-    schemaVersion: NOTATION_CHOICE_SCHEMA_VERSION,
-    choices: [...set.choices, ...(set.skipped ?? [])],
+    // 新しい形の番号を、この版の番号へ書き下ろさない（書き下ろすと、2台の合わせが古い形だと読む）
+    schemaVersion: Math.max(set.schemaVersion, NOTATION_CHOICE_SCHEMA_VERSION),
+    choices: [...set.choices.map(withUnknownFieldsRestored), ...(set.skipped ?? [])],
+    ...set.unknownFields,
   };
 }
 
@@ -50,6 +61,16 @@ export function emptyNotationChoiceSet(): NotationChoiceSet {
 
 /** 読みとして受け付ける形（ひらがなと長音だけ） */
 const READING = /^[ぁ-ゖー]+$/u;
+
+/**
+ * 1件の読み。表記か読みの欠けた件（読み飛ばす件）なら undefined。**2台の同期で合わせるときの鍵も
+ * これ**（`core/settingsConflictRule.ts`）
+ */
+export function notationReadingOf(entry: unknown): string | undefined {
+  if (!isRecord(entry)) return undefined;
+  const reading = asString(entry, "reading");
+  return asString(entry, "surface") && READING.test(reading) ? reading : undefined;
+}
 
 /**
  * 作者が手で書いた JSON を読む。
@@ -69,18 +90,18 @@ export function parseNotationChoiceSet(raw: unknown): NotationChoiceSet {
   const skipped: unknown[] = [];
   const seen = new Set<string>();
   for (const entry of raw.choices) {
-    if (!isRecord(entry)) {
-      skipped.push(entry);
-      continue;
-    }
-    const surface = asString(entry, "surface");
-    const reading = asString(entry, "reading");
-    if (!surface || !READING.test(reading) || seen.has(reading)) {
+    const reading = notationReadingOf(entry);
+    if (reading === undefined || !isRecord(entry) || seen.has(reading)) {
       skipped.push(entry);
       continue;
     }
     seen.add(reading);
-    choices.push({ surface, reading, decidedAt: asString(entry, "decidedAt") });
+    choices.push({
+      surface: asString(entry, "surface"),
+      reading,
+      decidedAt: asString(entry, "decidedAt"),
+      ...unknownFieldsOf(entry, ["surface", "reading", "decidedAt"]),
+    });
   }
   return {
     schemaVersion:
@@ -89,6 +110,7 @@ export function parseNotationChoiceSet(raw: unknown): NotationChoiceSet {
         : NOTATION_CHOICE_SCHEMA_VERSION,
     choices,
     ...(skipped.length > 0 ? { skipped } : {}),
+    ...unknownFieldsOf(raw, ["schemaVersion", "choices"]),
   };
 }
 
@@ -105,7 +127,11 @@ export function withNotationChoice(
   const index = set.choices.findIndex((entry) => entry.reading === choice.reading);
   if (index >= 0 && set.choices[index].surface === choice.surface) return undefined;
   const choices = [...set.choices];
-  if (index >= 0) choices[index] = choice;
+  if (index >= 0) {
+    // 替えるのは作者が選び直した所だけ。その読みに付いていた知らない欄は残す
+    const { unknownFields } = choices[index];
+    choices[index] = { ...(unknownFields ? { unknownFields } : {}), ...choice };
+  }
   else choices.push(choice);
   return { ...set, choices };
 }
