@@ -1,5 +1,6 @@
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import { disposeLog } from "../../../src/core/logger";
 import type { WorkEntry } from "../../../src/models/types";
 import { importNoteBackup, type NoteBackupImportDeps } from "../../../src/features/importNoteBackup";
 import { beginPostingKitSession, endPostingKitSession } from "../../../src/features/postingKitSession";
@@ -298,6 +299,21 @@ describe("はじめての記事", () => {
     expect(opened).toEqual([ARTICLE]);
   });
 
+  test("書庫が2つ以上あれば、作る場所を同じ1つの窓で選べる（作品の多い順）", async () => {
+    const other = { ...NOVEL, id: "work_other", title: "別の話", folderPath: path.join(fsPathOf("second"), "別の話") };
+    works = [other, NOVEL, { ...NOVEL, id: "work_novel2", title: "火の街", folderPath: path.join(LIBRARY, "火の街") }];
+    answers = ["新規作成"];
+    await receive(noteBackupSample("article"));
+    expect(picks).toHaveLength(1);
+    expect(picks[0].items.map((item) => item.detail)).toEqual([
+      NOTE_FOLDER,
+      path.join(fsPathOf("second"), "note_sample_writer"),
+      undefined,
+      undefined,
+    ]);
+    expect(manuscripts()).toEqual([ARTICLE]);
+  });
+
   test("置き場を決めなければ、何も書かない", async () => {
     await receive(noteBackupSample("article"));
     expect([...disk.keys()]).toEqual([]);
@@ -517,6 +533,25 @@ describe("入らなかったものを言う", () => {
 });
 
 describe("封筒でないもの・壊れた封筒", () => {
+  test("クリップボードの中身は、動作の記録にも残さない（封筒でないもの・約束に外れた封筒とも）", async () => {
+    const logged: string[] = [];
+    const original = window.createOutputChannel;
+    disposeLog();
+    Object.assign(window, {
+      createOutputChannel: () => ({ appendLine: (line: string) => logged.push(line), show() {}, dispose() {} }),
+    });
+    try {
+      await receive("ひみつの覚え書き");
+      await receive(noteBackupVariant("article", { account: "ひみつの名前", title: "ひみつの題" }));
+      expect(logged.length).toBeGreaterThan(0);
+      expect(logged.join("\n")).not.toContain("ひみつ");
+      expect([...informed, ...warned].join("\n")).not.toContain("ひみつ");
+    } finally {
+      disposeLog();
+      window.createOutputChannel = original;
+    }
+  });
+
   test.each([
     ["ふつうの文", "昨日の夕飯は鍋だった。", "ありませんでした"],
     ["空", "", "ありませんでした"],

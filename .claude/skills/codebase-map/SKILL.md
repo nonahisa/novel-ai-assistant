@@ -102,6 +102,9 @@ src/
 │  ├─ ruby.ts            ルビと傍点の変換（投稿サイト↔{漢字|かんじ}・{{強調}}）
 │  ├─ markdownItRuby.ts  標準のMarkdownプレビューへルビを差し込む
 │  └─ markdownConversion.ts .txt を .md へ（名前だけ変える）
+│  【note に出した記事を手元へ】（設計書6.121。受け口は features/importNoteBackup.ts）
+│  ├─ noteBackupEnvelope.ts / noteBackupHtml.ts  ヘルパーの封筒の検査と、本文の組み直し（画像の札→アドレス→記法）
+│  └─ noteLibrary.ts / noteLibraryStore.ts  記事の名前と中の形・記事の一覧の控え・マガジンの並び（純関数／読み書き）
 │  【AIの出力から原稿を守る】
 │  ├─ placeholderText.ts 「空文字」など、中身の無い言葉を修正案にしない
 │  ├─ keepWordStore.ts   直さない語の永続化
