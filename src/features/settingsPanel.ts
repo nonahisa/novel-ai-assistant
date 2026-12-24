@@ -366,6 +366,58 @@ export function hasOpenSettingsPanel(): boolean {
   return openPanels.size > 0;
 }
 
+/** 開いたあとに外でも変わっていた欄を、作者の書いた内容で保存する答え */
+const SAVE_MINE = "書いた内容で保存";
+
+interface StaleField {
+  key: string;
+  label: string;
+  check: boolean;
+  /** いまの記録の内容 */
+  now: string;
+  /** 作者が画面に書いた内容 */
+  mine: string;
+}
+
+/**
+ * 作者が変えた欄のうち、開いたあとに外でも変わっていたもの。両方が同じ内容になっていれば入れない。
+ * 開いたときの値が無い欄と、いまは出ていない欄（項目の定義を消したなど）は比べようがないので入れない
+ */
+function staleFields(
+  edits: Record<string, string>,
+  bases: Record<string, string>,
+  fields: ReadonlyMap<string, DetailField>
+): StaleField[] {
+  // 複数行の欄は、画面を通ると改行が LF にそろう
+  const plain = (text: string): string => text.replace(/\r\n?/g, "\n").trim();
+  return Object.entries(edits).flatMap(([key, mine]) => {
+    const field = fields.get(key);
+    const base = bases[key];
+    if (!field || base === undefined) return [];
+    const now = plain(field.value);
+    if (now === plain(base) || now === plain(mine)) return [];
+    return [{ key, label: field.label, check: field.check === true, now, mine: plain(mine) }];
+  });
+}
+
+/** 確かめの窓に並べる、欄ごとの両方の内容。長い欄で窓が画面からはみ出さないように切る */
+function describeStaleFields(entries: readonly StaleField[]): string {
+  const LIMIT = 200;
+  const show = (entry: StaleField, text: string): string => {
+    if (entry.check) return text === "1" ? "入" : "切";
+    if (!text) return "（空欄）";
+    const chars = [...text];
+    return chars.length > LIMIT ? `${chars.slice(0, LIMIT).join("")}…（全${chars.length}字）` : text;
+  };
+  return entries
+    .map(
+      (entry) =>
+        `■ ${entry.label}\nいまの内容：${show(entry, entry.now)}\nあなたが書いた内容：${show(entry, entry.mine)}`
+    )
+    .concat("保存すると、上の欄の「いまの内容」は消えます。")
+    .join("\n\n");
+}
+
 interface DetailField {
   /** 作者が足した項目は `custom:` を付けて区別する */
   key: string;
@@ -1270,7 +1322,11 @@ export class SettingsPanel {
     const record = this.find(kind, id);
     if (!record) return undefined;
     this.rememberOpened(kind, record, record.name);
+    return this.detailViewOf(kind, id, record);
+  }
 
+  /** いまの記録を画面の形にする。**控えは動かさない**（保存の前の見比べにも使う） */
+  private detailViewOf(kind: SettingsKind, id: string, record: SettingsRecord): DetailView {
     if (kind === "character") {
       const character = record as Character;
       return {
@@ -1666,7 +1722,7 @@ export class SettingsPanel {
           this.postDetail(message.kind, message.id);
           return;
         case "save":
-          await this.handleSave(message.kind, message.id, message.edits, message.openedName);
+          await this.handleSave(message.kind, message.id, message.edits, message.openedName, message.bases);
           return;
         case "enrich":
           await this.handleEnrich(message.kind, message.id, message.notes);
@@ -2325,16 +2381,15 @@ export class SettingsPanel {
     kind: SettingsKind,
     id: string,
     edits: Record<string, string>,
-    openedName?: string
+    openedName?: string,
+    bases?: Record<string, string>
   ): Promise<void> {
     // **断るときは "refused" で送る。** "error" は詳細を描き直すので、作者の書きかけが消える
-    const record = this.find(kind, id);
-    if (!record) {
-      this.post({ type: "refused", message: "選択した設定が見つかりません。" });
-      return;
-    }
+    const settled = await this.settleSave(kind, id, edits, openedName, bases ?? {});
+    if (!settled) return;
+    const { record } = settled;
 
-    const updated = this.applyEdits(kind, record, toRecordEdits(edits));
+    const updated = this.applyEdits(kind, record, toRecordEdits(settled.edits));
     try {
       await this.persist(kind, updated);
     } catch (error) {
@@ -2345,6 +2400,58 @@ export class SettingsPanel {
     // 開いたときの記録とは似ていないので、保存したものを控え直しておく
     this.rememberOpened(kind, updated, openedName ?? record.name);
     await this.reloadAfterSave(kind, id, "保存しました。");
+  }
+
+  /**
+   * 書く欄を決める。画面は変えた欄だけを、開いたときの値（`bases`）を添えて送ってくる。
+   *
+   * 開いたあとに同じ欄が外（同期・別の窓・抽出）で変わっていたら、**両方の内容を見せて作者に訊く**。
+   * 黙って書くと、受け取った直しが消える。訊いている間にも変わりうるので、答えのあとにもう一度見て、
+   * まだ見せていない内容になっていれば訊き直す。書かないと決まったら undefined
+   */
+  private async settleSave(
+    kind: SettingsKind,
+    id: string,
+    edits: Record<string, string>,
+    openedName: string | undefined,
+    bases: Record<string, string>
+  ): Promise<{ record: SettingsRecord; edits: Record<string, string> } | undefined> {
+    /** 作者が見たうえで「書いた内容で保存」と答えた、外の内容 */
+    const agreed = new Map<string, string>();
+    for (;;) {
+      const replaced = openedName === undefined ? undefined : this.replacedRecord(kind, id, openedName);
+      if (replaced) {
+        this.post({ type: "refused", message: this.describeReplaced(kind, id, openedName ?? "", replaced.name) });
+        return undefined;
+      }
+      const record = this.find(kind, id);
+      if (!record) {
+        this.post({ type: "refused", message: "選択した設定が見つかりません。" });
+        return undefined;
+      }
+      const fields = new Map(this.detailViewOf(kind, id, record).fields.map((field) => [field.key, field]));
+      const conflicts = staleFields(edits, bases, fields).filter(
+        (entry) => agreed.get(entry.key) !== entry.now
+      );
+      if (conflicts.length === 0) return { record, edits };
+
+      const labels = conflicts.map((entry) => `「${entry.label}」`).join("");
+      const answer = await vscode.window.showWarningMessage(
+        `「${record.name}」の${labels}は、開いたあとに別の所で変わっています。書いた内容で保存しますか？`,
+        { modal: true, detail: describeStaleFields(conflicts) },
+        SAVE_MINE
+      );
+      if (answer !== SAVE_MINE) {
+        this.post({
+          type: "refused",
+          message:
+            `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、` +
+            "書いた字を写してから、一覧で選び直してください。",
+        });
+        return undefined;
+      }
+      for (const entry of conflicts) agreed.set(entry.key, entry.now);
+    }
   }
 
   private applyEdits(
@@ -4812,8 +4919,10 @@ type PanelMessage =
       type: "save";
       kind: SettingsKind;
       id: string;
-      /** 画面から来る生のキー。`custom:` 付きが混ざる */
+      /** 画面から来る生のキー。`custom:` 付きが混ざる。**作者が変えた欄だけ** */
       edits: Record<string, string>;
+      /** 変えた欄の、開いたときの値。いまの記録と違えば、外でも変わっている */
+      bases?: Record<string, string>;
     }
   | ApproveNoteMessage
   | { type: "deleteNote"; kind: SettingsKind; id: string; noteId: string }

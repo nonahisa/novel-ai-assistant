@@ -1,0 +1,210 @@
+import * as nodePath from "node:path";
+import { beforeEach, describe, expect, test } from "vitest";
+import {
+  createAbilityStore,
+  createLocationStore,
+  createOrganizationStore,
+  createWorldStore,
+} from "../../../src/core/abilityStore";
+import { CharacterStore } from "../../../src/core/characterStore";
+import { SettingsPanel } from "../../../src/features/settingsPanel";
+import { emptyAbility } from "../../../src/models/ability";
+import { emptyCharacter } from "../../../src/models/character";
+import { emptyCustomFieldSet } from "../../../src/models/customField";
+import { emptyLocation } from "../../../src/models/location";
+import { emptyOrganization } from "../../../src/models/organization";
+import type { WorkEntry } from "../../../src/models/types";
+import { emptyWorldItem } from "../../../src/models/world";
+import { memoryFs } from "../support/memoryDisk";
+import { absPath } from "../support/osPath";
+import { Uri, window, workspace } from "../support/vscodeStub";
+
+/**
+ * 設定資料を開いたまま別のパソコンの直しを受け取り、そのあと［保存］したとき（設計書6.5）。
+ * 画面には開いたときの値が残っているので、**作者が変えていない欄まで書くと、受け取った直しが
+ * 古い内容に戻る**。変えた欄だけを書き、同じ欄が両方で変わっていたら作者に訊く。
+ */
+
+const work: WorkEntry = {
+  id: "work_stale",
+  title: "作品",
+  folderPath: absPath("novels", "stale"),
+  registeredAt: "2026-12-23T00:00:00.000Z",
+};
+const disk = new Map<string, Uint8Array>();
+
+type Make = (id: string, name: string) => object;
+const KINDS: Array<[kind: string, folder: string, prefix: string, make: Make]> = [
+  ["character", "characters", "char", emptyCharacter],
+  ["ability", "abilities", "abil", emptyAbility],
+  ["organization", "organizations", "org", emptyOrganization],
+  ["location", "locations", "loc", emptyLocation],
+  ["world", "world", "world", emptyWorldItem],
+];
+
+interface Posted {
+  type: string;
+  message?: string;
+  detail?: { id: string; name: string };
+}
+
+function openPanel() {
+  const posted: Posted[] = [];
+  const panel = Object.create(SettingsPanel.prototype) as SettingsPanel;
+  Object.assign(panel as unknown as Record<string, unknown>, {
+    work,
+    characterStore: new CharacterStore(work),
+    abilityStore: createAbilityStore(work),
+    locationStore: createLocationStore(work),
+    organizationStore: createOrganizationStore(work),
+    worldStore: createWorldStore(work),
+    systemStore: { load: async () => undefined },
+    customFieldStore: { loadOrEmpty: async () => emptyCustomFieldSet() },
+    loadWorkInfo: async () => ({ blurb: "", catchphrase: "", episodes: [] }),
+    countPendingUpdates: async () => "",
+    decideFirstPersonWork: async () => undefined,
+    workInfoView: () => ({}),
+    groups: () => ({}),
+    mergeCandidateViews: () => [],
+    mergeBlockedNotice: () => "",
+    panel: { webview: { postMessage: async (message: Posted) => posted.push(message) } },
+  });
+  return {
+    posted,
+    reload: () => panel.refreshFromDisk(),
+    settled: (records: Parameters<SettingsPanel["followRenumbered"]>[0]) => panel.followRenumbered(records),
+    send: (message: Record<string, unknown>) =>
+      (panel as unknown as { handleMessage(message: unknown): Promise<void> }).handleMessage(message),
+  };
+}
+
+/** 画面が［保存］で送る形。変えた欄だけに、開いたときの値を添える */
+const changed = (base: string, value: string) => ({ base, value });
+
+const asked: Array<{ message: string; detail: string }> = [];
+/** 確かめの窓の答え。`during` は窓を出している間に起きること */
+function answerWith(answer: string | undefined, during?: () => Promise<void>): void {
+  window.showWarningMessage = (async (message: string, options?: { detail?: string }) => {
+    asked.push({ message, detail: options?.detail ?? "" });
+    const run = during;
+    during = undefined;
+    await run?.();
+    return answer;
+  }) as typeof window.showWarningMessage;
+}
+const OVERWRITE = "書いた内容で保存";
+
+beforeEach(() => {
+  disk.clear();
+  asked.length = 0;
+  answerWith(undefined);
+  workspace.textDocuments = [];
+  workspace.fs = memoryFs(disk, { readDirectory: "nested" });
+});
+
+describe.each(KINDS)("%s", (kind, folder, prefix, make) => {
+  const id = `${prefix}_013`;
+  const file = Uri.file(nodePath.join(work.folderPath, "設定", folder, `${id}_乙.json`)).fsPath;
+  const put = (extra: object): void => {
+    disk.set(file, new TextEncoder().encode(`${JSON.stringify({ ...make(id, "乙"), ...extra }, null, 2)}\n`));
+  };
+  const saved = () => JSON.parse(new TextDecoder().decode(disk.get(file)!)) as Record<string, unknown>;
+
+  async function opened(extra: object) {
+    put(extra);
+    const panel = openPanel();
+    await panel.reload();
+    await panel.send({ type: "select", kind, id });
+    return {
+      ...panel,
+      /** ほかのパソコンの直しが届く（画面の欄は描き直されない） */
+      receive: async (next: object) => {
+        put(next);
+        await panel.reload();
+        panel.posted.length = 0;
+      },
+      save: (edits: Record<string, { base: string; value: string }>) =>
+        panel.send({
+          type: "save",
+          kind,
+          id,
+          openedName: "乙",
+          edits: Object.fromEntries(Object.entries(edits).map(([key, entry]) => [key, entry.value])),
+          bases: Object.fromEntries(Object.entries(edits).map(([key, entry]) => [key, entry.base])),
+        }),
+    };
+  }
+
+  test("開いたときの値を画面に渡し、変えた欄だけを書く。受け取った直しは残る", async () => {
+    const panel = await opened({ authorNotes: "左利き", reading: "おつ" });
+    await panel.receive({ authorNotes: "左利き", reading: "きのと" });
+    await panel.save({ authorNotes: changed("左利き", "左利き。港育ち") });
+    expect(panel.posted.at(-1)?.type).toBe("saved");
+    expect(saved()).toMatchObject({ authorNotes: "左利き。港育ち", reading: "きのと", autoGenerated: false });
+    expect(asked).toEqual([]);
+  });
+
+  test("同じ欄が両方で変わっていたら、両方の内容を見せて訊く。やめれば何も書かず、書きかけも消さない", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await panel.receive({ authorNotes: "右利き" });
+    const before = new Map(disk);
+    await panel.save({ authorNotes: changed("左利き", "左利き。港育ち") });
+    expect(asked).toHaveLength(1);
+    expect(asked[0].detail).toContain("右利き");
+    expect(asked[0].detail).toContain("左利き。港育ち");
+    expect(disk).toEqual(before);
+    expect(panel.posted.map((message) => message.type)).toEqual(["refused"]);
+  });
+
+  test("書いた内容を選べば、その欄だけを書く", async () => {
+    const panel = await opened({ authorNotes: "左利き", reading: "おつ" });
+    await panel.receive({ authorNotes: "右利き", reading: "きのと" });
+    answerWith(OVERWRITE);
+    await panel.save({ authorNotes: changed("左利き", "左利き。港育ち") });
+    expect(asked).toHaveLength(1);
+    expect(saved()).toMatchObject({ authorNotes: "左利き。港育ち", reading: "きのと" });
+  });
+
+  test("両方で同じ内容に直していたら、訊かずに保存する", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await panel.receive({ authorNotes: "右利き" });
+    await panel.save({ authorNotes: changed("左利き", "右利き") });
+    expect(asked).toEqual([]);
+    expect(panel.posted.at(-1)?.type).toBe("saved");
+    expect(saved()).toMatchObject({ authorNotes: "右利き" });
+  });
+
+  test("訊いている間にさらに変わったら、見せていない内容を消さずにもう一度訊く", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await panel.receive({ authorNotes: "右利き" });
+    answerWith(OVERWRITE, () => panel.receive({ authorNotes: "両利き" }));
+    await panel.save({ authorNotes: changed("左利き", "左利き。港育ち") });
+    expect(asked).toHaveLength(2);
+    expect(asked[1].detail).toContain("両利き");
+    expect(saved()).toMatchObject({ authorNotes: "左利き。港育ち" });
+  });
+
+  test("訊いている間に番号が別の資料のものになったら、保存しない", async () => {
+    const panel = await opened({ authorNotes: "左利き" });
+    await panel.receive({ authorNotes: "右利き" });
+    answerWith(OVERWRITE, async () => {
+      const bytes = disk.get(file)!;
+      disk.delete(file);
+      const at = (name: string) => file.replace(`${id}_乙`, name);
+      const moved = new TextDecoder().decode(bytes).replace(id, `${prefix}_014`);
+      disk.set(at(`${prefix}_014_乙`), new TextEncoder().encode(moved));
+      disk.set(at(`${id}_甲`), new TextEncoder().encode(JSON.stringify({ ...make(id, "甲"), authorNotes: "北の出身" })));
+      await panel.reload();
+    });
+    await panel.save({ authorNotes: changed("左利き", "左利き。港育ち") });
+    expect(panel.posted.at(-1)?.type).toBe("refused");
+    expect([...disk.values()].map((bytes) => new TextDecoder().decode(bytes)).join("")).not.toContain("港育ち");
+  });
+
+  test("何も変えずに保存しても、作者が確定した資料になる（値は変わらない）", async () => {
+    const panel = await opened({ authorNotes: "左利き", autoGenerated: true });
+    await panel.receive({ authorNotes: "右利き", autoGenerated: true });
+    await panel.save({});
+    expect(saved()).toMatchObject({ authorNotes: "右利き", autoGenerated: false });
+  });
+});

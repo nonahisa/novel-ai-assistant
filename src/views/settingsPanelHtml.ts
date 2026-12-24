@@ -1844,14 +1844,23 @@ button.danger:hover {
     saveButton.textContent = "保存";
     saveButton.disabled = busy;
     saveButton.addEventListener("click", function () {
+      /*
+        **変えた欄だけを、開いたときの値を添えて送る。** 開いている間に同期などで届いた直しは
+        この画面に出ていないので、全部の欄を送ると、触っていない欄まで古い内容に戻してしまう
+      */
       const edits = {};
-      for (const key of Object.keys(inputs)) {
-        const control = inputs[key];
+      const bases = {};
+      for (const field of detail.fields) {
+        const control = inputs[field.key];
+        if (!control) continue;
         // チェックは value ではなく入・切の状態を送る
-        edits[key] =
+        const now =
           control.type === "checkbox" ? (control.checked ? "1" : "") : control.value;
+        if (now === control.dataset.initial) continue;
+        edits[field.key] = now;
+        bases[field.key] = field.value;
       }
-      post("save", { kind: detail.kind, id: detail.id, edits: edits });
+      post("save", { kind: detail.kind, id: detail.id, edits: edits, bases: bases });
     });
     saveRow.appendChild(saveButton);
     saveHint = document.createElement("span");
