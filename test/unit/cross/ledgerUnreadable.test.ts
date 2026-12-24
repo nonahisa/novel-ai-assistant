@@ -1,5 +1,9 @@
 import { beforeEach, describe, expect, test } from "vitest";
 import * as nodePath from "node:path";
+import { AnnouncementHistory } from "../../../src/core/announcementHistory";
+import { CatchphraseHistory } from "../../../src/core/catchphraseHistory";
+import { appendChatLog, settleChatLog } from "../../../src/core/chatLog";
+import { appendUsageLog, settleUsageLog } from "../../../src/core/usageLog";
 import { EditHistory, editHistoryEntry } from "../../../src/core/editHistory";
 import { writeExtractedIndex } from "../../../src/core/extractedIndexStore";
 import { FileLockStore } from "../../../src/core/fileLockStore";
@@ -12,6 +16,7 @@ import { appendAiActionLog, TypoDismissedHistory } from "../../../src/core/typoI
 import { writeSite } from "../../../src/features/editingSite";
 import { FindingStore } from "../../../src/features/findingStore";
 import { vscodeOutboxIo } from "../../../src/features/importOutboxInbox";
+import { recordRoleRenameOffers } from "../../../src/features/roleRenameOffers";
 import { appendVerdict } from "../../../src/features/verdictStore";
 import type { WorkEntry } from "../../../src/models/types";
 import { memoryFs } from "../support/memoryDisk";
@@ -71,6 +76,11 @@ const proposal = {
 const decision = { proposalId: "p-old", time: "2026-12-24T00:00:00.000Z", decidedBy: "作者", status: "accepted" as const, note: "" };
 const incoming = `${JSON.stringify({ kind: "proposal", ...proposal })}\n`;
 
+const chat = (question: string) =>
+  appendChatLog(work, { panel: "相談パネル", provider: "Ollama", model: "gemma4:26b", paid: false, question, reply: "答え" });
+const usage = (feature: string) =>
+  appendUsageLog(work.folderPath, { feature, provider: "ollama", model: "gemma4:26b", paid: false, systemChars: 1, userChars: 1 });
+
 /** 台帳の名前・置き場・書く操作。`before` を先に置いておき、書いたあとも残ることを見る */
 const ledgers: { name: string; file: string; before: string; write: () => Promise<unknown> }[] = [
   { name: "提案", file: ".aiwriter/proposals/proposals.jsonl", before: '{"kind":"old"}\n', write: () => new ProposalStore(work).propose([proposal]) },
@@ -98,6 +108,16 @@ const ledgers: { name: string; file: string; before: string; write: () => Promis
   { name: "原稿箱の控え", file: ".aiwriter/history/outbox-imported.jsonl", before: '{"id":"old"}\n', write: () => vscodeOutboxIo(work).appendJsonLines(".aiwriter/history/outbox-imported.jsonl", [{ id: "new" }]) },
   { name: "編集者の送り先", file: ".aiwriter/editing.json", before: '{"remoteUrl":"https://github.com/a/old.git","memo":"old"}\n', write: () => writeSite(work, { editorLogin: "kmizu" }) },
   { name: "抽出した話", file: ".aiwriter/extracted.json", before: '{"old":1}\n', write: () => writeExtractedIndex(work, []) },
+  { name: "前に出した告知", file: ".aiwriter/cache/announcements.json", before: '["old"]\n', write: () => new AnnouncementHistory(work).add(["new"]) },
+  { name: "見送ったキャッチコピー", file: ".aiwriter/cache/catchphrases.json", before: '["old"]\n', write: () => new CatchphraseHistory(work).add(["new"]) },
+  {
+    name: "名前を直す案を置いた控え",
+    file: ".aiwriter/role-rename-offers.json",
+    before: '{"offers":[{"id":"char_001","from":"主人公","to":"灯","at":""}]}\n',
+    write: () => recordRoleRenameOffers(work, [{ id: "char_002", from: "友人", to: "月島" }]),
+  },
+  { name: "相談の記録", file: ".aiwriter/logs/chat.md", before: "# 前の相談\n", write: async () => { chat("新しい問い"); await settleChatLog(); } },
+  { name: "送信量の記録", file: ".aiwriter/logs/usage.md", before: "# 前の表\n", write: async () => { usage("typo"); await settleUsageLog(); } },
 ];
 
 describe("読めない台帳を、空とみなして書き直さない", () => {
@@ -131,6 +151,39 @@ describe("読めない台帳を、空とみなして書き直さない", () => {
     await expect(new TravelDistanceDismissedHistory(work).remove(["a"])).rejects.toThrow();
     expect(text(file)).toBe('["a","b"]\n');
   });
+});
+
+describe("一度だけ読めなかったのなら、読み直して前の分のうしろへ足す（JSON と Markdown の控え）", () => {
+  const kept: { name: string; file: string; before: string; old: string; added: string }[] = [
+    { name: "前に出した告知", file: ".aiwriter/cache/announcements.json", before: '["old"]\n', old: "old", added: "new" },
+    { name: "見送ったキャッチコピー", file: ".aiwriter/cache/catchphrases.json", before: '["old"]\n', old: "old", added: "new" },
+    { name: "名前を直す案を置いた控え", file: ".aiwriter/role-rename-offers.json", before: '{"offers":[{"id":"char_001","from":"主人公","to":"灯","at":""}]}\n', old: "char_001", added: "char_002" },
+    { name: "相談の記録", file: ".aiwriter/logs/chat.md", before: "# 前の相談\n", old: "# 前の相談", added: "新しい問い" },
+    { name: "送信量の記録", file: ".aiwriter/logs/usage.md", before: "# 前の表\n", old: "# 前の表", added: "typo" },
+  ];
+  test.each(kept)("$name", async ({ name, file, before, old, added }) => {
+    disk.set(at(file), new TextEncoder().encode(before));
+    failures.set(at(file), 1);
+    await ledgers.find((one) => one.name === name)!.write();
+    expect(text(file)).toContain(old);
+    expect(text(file)).toContain(added);
+  });
+});
+
+test("相談の記録は、読めない間の分を控え、読めるようになったら前の分のうしろへ順に足す", async () => {
+  const file = ".aiwriter/logs/chat.md";
+  disk.set(at(file), new TextEncoder().encode("# 前の相談\n"));
+  failures.set(at(file), Infinity);
+  chat("読めない間の問い");
+  await settleChatLog();
+  expect(text(file)).toBe("# 前の相談\n");
+  failures.clear();
+  chat("読めるようになった問い");
+  await settleChatLog();
+  const after = text(file);
+  expect(after.startsWith("# 前の相談\n")).toBe(true);
+  expect(after.indexOf("読めない間の問い")).toBeGreaterThan(0);
+  expect(after.indexOf("読めるようになった問い")).toBeGreaterThan(after.indexOf("読めない間の問い"));
 });
 
 test("操作のログは、読めなければ書かずに控え、読めるようになったら前の行のうしろへ足す", async () => {

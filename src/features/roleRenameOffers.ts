@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { AIWRITER_DIR, type WorkEntry } from "../models/types";
 import { atomicWriteFile } from "../core/atomicWrite";
+import { readLedgerJson } from "../core/ledgerRead";
 import { logFailure, useLogFile } from "../core/logger";
 import {
   roleRenameOfferKey,
@@ -53,35 +54,35 @@ function statePath(work: WorkEntry): string {
   return path.join(work.folderPath, AIWRITER_DIR, STATE_FILE);
 }
 
+/**
+ * 覚え書きを読む。無い・壊れているときは「まだ置いていない」と読む（次の書き込みで作り直る）。
+ * **在るのに読めなければ投げる**——書く前に空とみなすと、これまで置いた記録が新しい分だけになり、
+ * 見送った案がもう一度並ぶ
+ */
 async function readStored(work: WorkEntry): Promise<StoredOffer[]> {
-  try {
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(statePath(work)));
-    const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-    const offers =
-      typeof parsed === "object" && parsed !== null
-        ? (parsed as Record<string, unknown>).offers
-        : undefined;
-    if (!Array.isArray(offers)) return [];
-    return offers.filter(
-      (offer): offer is StoredOffer =>
-        typeof offer === "object" &&
-        offer !== null &&
-        typeof (offer as Record<string, unknown>).id === "string" &&
-        typeof (offer as Record<string, unknown>).from === "string" &&
-        typeof (offer as Record<string, unknown>).to === "string"
-    );
-  } catch {
-    // 覚え書きなので、無い・壊れているときは「まだ置いていない」と読む。
-    // 壊れていても直さない（次の書き込みで作り直る）
-    return [];
-  }
+  const parsed = await readLedgerJson(statePath(work));
+  const offers =
+    typeof parsed === "object" && parsed !== null
+      ? (parsed as Record<string, unknown>).offers
+      : undefined;
+  if (!Array.isArray(offers)) return [];
+  return offers.filter(
+    (offer): offer is StoredOffer =>
+      typeof offer === "object" &&
+      offer !== null &&
+      typeof (offer as Record<string, unknown>).id === "string" &&
+      typeof (offer as Record<string, unknown>).from === "string" &&
+      typeof (offer as Record<string, unknown>).to === "string"
+  );
 }
 
 /** 前に置いた組か、を引く道具（`buildPlotCharacterUpdates` の `renameOffered` に渡す） */
 export async function readRoleRenameOffers(
   work: WorkEntry
 ): Promise<(offer: RoleRenameOffer) => boolean> {
-  const keys = new Set((await readStored(work)).map(roleRenameOfferKey));
+  // 引くだけなら、読めないときは「まだ置いていない」でよい（案がもう一度並ぶだけ）
+  const stored = await readStored(work).catch(() => []);
+  const keys = new Set(stored.map(roleRenameOfferKey));
   return (offer) => keys.has(roleRenameOfferKey(offer));
 }
 

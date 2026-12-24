@@ -3,6 +3,8 @@ import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { atomicWriteFile } from "./atomicWrite";
+import { readLedgerJson } from "./ledgerRead";
+import { workLog } from "./logger";
 
 /**
  * 出したが採用されなかったキャッチコピーの履歴。
@@ -31,9 +33,7 @@ export class CatchphraseHistory {
       const bytes = await vscode.workspace.fs.readFile(
         path.toUri(this.filePath())
       );
-      const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
-      if (!Array.isArray(parsed)) return [];
-      return parsed.filter((item): item is string => typeof item === "string");
+      return stringsOf(JSON.parse(new TextDecoder().decode(bytes)));
     } catch {
       return [];
     }
@@ -41,13 +41,13 @@ export class CatchphraseHistory {
 
   /** 却下した案を足す。保存に失敗しても機能を止めない */
   async add(texts: string[]): Promise<void> {
-    const existing = await this.load();
-    const merged = [...new Set([...existing, ...texts.map((t) => t.trim())])]
-      .filter(Boolean)
-      .slice(-MAX_HISTORY);
-
     const target = this.filePath();
     try {
+      // 読めないのを「まだ無い」とみなして書くと、これまで見送った案が全部消える
+      const existing = stringsOf(await readLedgerJson(target));
+      const merged = [...new Set([...existing, ...texts.map((t) => t.trim())])]
+        .filter(Boolean)
+        .slice(-MAX_HISTORY);
       await vscode.workspace.fs.createDirectory(
         path.toUri(path.dirname(target))
       );
@@ -55,8 +55,15 @@ export class CatchphraseHistory {
         target,
         new TextEncoder().encode(`${JSON.stringify(merged, null, 2)}\n`)
       );
-    } catch {
+    } catch (error) {
       // 履歴が残らないだけで、次の生成は動く
+      workLog(this.work.folderPath).failure("見送ったキャッチコピーを覚えられなかった", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
     }
   }
+}
+
+function stringsOf(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : [];
 }
