@@ -432,8 +432,8 @@
       "side": "conflict"
     },
     {
-      "swap": true,
-      "name": "PDF 出力の前回の設定を両側が違うように変えたら訊く",
+      "swap": false,
+      "name": "PDF 出力の前回の設定（機械が書く）は、両側で違えばこの端末の側。訊かない",
       "base": {
         "schemaVersion": "0.1",
         "workTitle": "坂の局",
@@ -473,7 +473,76 @@
           }
         }
       },
-      "side": "conflict"
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "pdfExport": {
+          "paper": {
+            "kind": "preset",
+            "preset": "bunko-vertical"
+          },
+          "range": {
+            "scope": "all"
+          }
+        }
+      }
+    },
+    {
+      "swap": true,
+      "name": "PDF 出力の前回の設定を片側だけが変えたなら、その側",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "pdfExport": {
+          "paper": {
+            "kind": "preset",
+            "preset": "a5-vertical"
+          },
+          "range": {
+            "scope": "all"
+          }
+        }
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "pdfExport": {
+          "paper": {
+            "kind": "preset",
+            "preset": "a5-vertical"
+          },
+          "range": {
+            "scope": "all"
+          }
+        },
+        "kind": "script"
+      }
     },
     {
       "swap": false,

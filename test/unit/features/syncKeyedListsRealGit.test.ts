@@ -217,6 +217,22 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
       expectSettled(PERSON);
     });
 
+    test("2台で別々に承認した掘り下げメモは、訊かれずにどちらも残り、番号も重ならない", async () => {
+      startFrom(PERSON, text(person()));
+      const note = (body: string, createdAt: string): Item => ({ id: "note_001", createdAt, topic: "弟", text: body, model: "m", source: "deep_dive" });
+      two.sendFromThere({
+        [PERSON]: text(person({ aiNotes: [note("海を怖がっている", "2026-12-05T00:00:00.000Z")], updatedAt: "2026-12-05T00:00:00.000Z" })),
+      });
+      two.here.write(PERSON, text(person({ aiNotes: [note("兄を待っている", "2026-12-04T00:00:00.000Z")], updatedAt: "2026-12-04T00:00:00.000Z" })));
+      await sync();
+      const merged = JSON.parse(two.here.read(PERSON)) as { aiNotes: Item[] };
+      expect(merged.aiNotes.map((one) => [one.id, one.text])).toEqual([
+        ["note_001", "兄を待っている"],
+        ["note_002", "海を怖がっている"],
+      ]);
+      expectSettled(PERSON);
+    });
+
     test("2台が別々の話から拾った呼び名は、3往復してもどちらも残り、書き直しが行き来しない", async () => {
       startFrom(PERSON, text(person()));
       const entryOf = (one: Machine): WorkEntry[] => [{ ...two.work, id: "w-one", folderPath: one.work }];

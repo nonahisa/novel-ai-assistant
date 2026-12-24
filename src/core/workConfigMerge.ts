@@ -11,7 +11,7 @@ import type { KeyedListDecision } from "./keyedListMerge";
  * 作品名と置き場だけだったころの決まりで、いまは告知のハッシュタグ・シリーズ・種類・名前の系統・メモの印と、
  * **作者が決めた値が入っている**（2026-12-24）。
  *
- * 片側だけが変えた欄はその側を採り、両側が違う値に変えた欄は作者に訊く。機械が書く2つの欄だけは
+ * 片側だけが変えた欄はその側を採り、両側が違う値に変えた欄は作者に訊く。機械が書く欄だけは
  * （`MACHINE_FIELDS`）、訊いても作者に選ぶ手がかりが無いので決めておく。
  */
 
@@ -19,15 +19,18 @@ import type { KeyedListDecision } from "./keyedListMerge";
 const NESTED_FIELDS: ReadonlySet<string> = new Set(["announce", "series"]);
 
 /**
- * 機械が書く欄と、両側で違うときの決め方（この端末の側・もう1台の側 → 残す値）。どちらも「一度書いたら
- * 変えない」値で、時刻の新しいほうが正しいとは言えない。
+ * 機械が書く欄と、両側で違うときの決め方（この端末の側・もう1台の側 → 残す値）。**訊かない。**
+ * 欄ごとの時刻は無いので、「新しいほう」は言えない。
  *
  * - `workUid`（Rittoku IME とドライブが作品を見分ける番号）：もう1台の側。先に GitHub かドライブへ届いて
  *   いるので、ほかの機械がもうそれで見分けている
  * - `createdAt`：古いほう（作った日時なので）。読めなければこの端末の側
+ * - `pdfExport`（［PDF出力］で前回選んだ紙と範囲）：この端末の側。書き出すたびに製品が書く控えで、作品の
+ *   中身ではない。訊くと、2台で書き出すたびに同期が止まる
  */
 const MACHINE_FIELDS: ReadonlyMap<string, (ours: unknown, theirs: unknown) => unknown> = new Map([
   ["workUid", (_ours: unknown, theirs: unknown) => theirs],
+  ["pdfExport", (ours: unknown) => ours],
   [
     "createdAt",
     (ours: unknown, theirs: unknown) => {

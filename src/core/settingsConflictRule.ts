@@ -26,7 +26,7 @@ import { DEFAULT_SETTINGS_DIR } from "../models/types";
 import { parseRecord, sameValue, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { decideKeyedList, textFieldsShape, type KeyedListRule } from "./keyedListMerge";
-import { mergeRecordFields, sameRecord } from "./recordFieldMerge";
+import { mergeRecordFields, sameRecord, type RecordMerge } from "./recordFieldMerge";
 import { isReadableSettings } from "./settingsReaders";
 import { decideWorkConfig, isWorkConfigPath } from "./workConfigMerge";
 
@@ -178,7 +178,13 @@ export function decideSettingsConflict(input: {
   const base = input.base === undefined ? undefined : parseRecord(input.base);
   // 分かれる前が在るのに読めない。無い（両方で別々に作った）のとは違う
   const baseUnknown = input.baseUnreadable === true || (input.base !== undefined && !base);
-  const merged = mergeRecordFields(base, ours, theirs, { baseUnknown });
+  let merged: RecordMerge;
+  try {
+    merged = mergeRecordFields(base, ours, theirs, { baseUnknown });
+  } catch {
+    // 件の形が崩れている（手で書き換えた資料の、番号の無いメモなど）。**落とすと同期ごと止まる**
+    return { side: "conflict", reason: "資料の形が違うところがあるため、合わせられません" };
+  }
   if (merged.kind === "conflict") {
     const names = merged.keys.filter((key) => key === "name" || key === "label");
     return {

@@ -1,3 +1,4 @@
+import { nextAiNoteId, type AiNote } from "../models/aiNote";
 import {
   CHARACTER_TEXT_FIELDS,
   type Character,
@@ -175,8 +176,15 @@ function mergeField(rule: FieldRule, b: unknown, o: unknown, t: unknown, sides: 
     return mergeInside((key) => rule.parts[key] ?? AUTHOR, b, o, t, sides);
   }
 
+  // 並びのはずの欄に、並びでないものが入っている（手で書き換えた資料）。無いものとして混ぜると、それが消える
+  if ((rule.kind === "list" || rule.kind === "authorList") && both && ![o, t].every((side) => isBlank(side) || Array.isArray(side))) {
+    return ASK;
+  }
+
   // 名前を両側で別のものにした（分かれる前が無ければ、別々に作った別の資料）
   if (both && rule.kind === "identity") return ASK;
+
+  if (rule.kind === "authorList") return both ? mergeAuthorItems(rule.item, b, o, t) : picked(moved);
 
   // 作者が手直しした資料と、抽出の読みのままの資料
   if (sides.confirmedOurs !== sides.confirmedTheirs) {
@@ -202,6 +210,7 @@ function mergeField(rule: FieldRule, b: unknown, o: unknown, t: unknown, sides: 
       return mergeItems(rule.item, b, o, t, sides);
     case "value":
     case "identity":
+    case "memo":
       return picked(sides.newerIsTheirs ? t : o);
   }
 }
@@ -262,6 +271,19 @@ function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: S
   return merged.kind === "conflict" ? merged : picked([...merged.entries.values()]);
 }
 
+/** 作者が決める件の並びを足し合わせる。同じ件の中身が両側で違う・片側で消して片側で直したときだけ訊く */
+function mergeAuthorItems(rule: ItemRule, b: unknown, o: unknown, t: unknown): PickedEntry {
+  // どちらの側の資料が手直し済みかは問わない（件そのものを作者が決めている）
+  const alike: Sides = { confirmedOurs: false, confirmedTheirs: false, newerIsTheirs: false, baseUnknown: false };
+  const merged = mergeByKey(itemsByKey(rule, b), itemsByKey(rule, o), itemsByKey(rule, t), (one) => {
+    if (sameItem(rule, one.o, one.t) || sameItem(rule, one.b, one.t)) return picked(one.o);
+    if (sameItem(rule, one.b, one.o)) return picked(one.t);
+    if (!isRecord(one.o) || !isRecord(one.t)) return ASK;
+    return mergeInside((key) => rule.parts?.[key] ?? AUTHOR, one.b, one.o, one.t, alike);
+  });
+  return merged.kind === "conflict" ? merged : picked([...merged.entries.values()]);
+}
+
 /**
  * 作者が手直しした資料の並びへ、もう片側で**固定した件だけ**を移す。抽出が拾った件は、分かれる前の
  * ままだったものとして見る（足さない・消さない・書き換えない）
@@ -308,6 +330,8 @@ function settleTogether(
   };
   const bothMoved = (key: string): boolean =>
     [ours, theirs].every((side) => !sameBy(ruleFinder(ours)(key), base[key], side[key]));
+
+  if (bothMoved("aiNotes")) put("aiNotes", numberNotes(base.aiNotes, value.aiNotes));
 
   if (!sides.confirmedOurs && !sides.confirmedTheirs) {
     for (const { body, facets } of FACET_PAIRS) {
@@ -358,6 +382,27 @@ function settleTogether(
   return { kind: "merged", value, touched };
 }
 
+/**
+ * 足し合わせた掘り下げメモの、重なった番号を振り直す。**番号で消すので、同じ番号が2つ並ぶと、1つ消した
+ * つもりで両方消える。** 分かれる前からあるメモの番号は変えず、足したメモは承認した順に並べて、あとから
+ * 承認したほうを振り直す（どちらの機械で合わせても同じ番号になる）
+ */
+function numberNotes(base: unknown, merged: unknown): unknown {
+  if (!Array.isArray(merged) || !merged.every(isRecord)) return merged;
+  const text = (note: Fields, key: string): string => (typeof note[key] === "string" ? (note[key] as string) : "");
+  const before = new Set((Array.isArray(base) ? base : []).filter(isRecord).map((note) => text(note, "createdAt")));
+  const isOld = (note: Fields): boolean => before.has(text(note, "createdAt"));
+  const added = merged
+    .filter((note) => !isOld(note))
+    .sort((left, right) => (text(left, "createdAt") < text(right, "createdAt") ? -1 : 1));
+  const numbered: Fields[] = merged.filter(isOld);
+  for (const note of added) {
+    const taken = numbered.some((one) => one.id === note.id);
+    numbered.push(taken ? { ...note, id: nextAiNoteId(numbered as unknown as AiNote[]) } : note);
+  }
+  return numbered;
+}
+
 /** 作者が `holder` の側で落とした値・退けた関係を、合わせた中身から外す */
 function keepRejectedOut(
   holder: Fields,
@@ -365,21 +410,27 @@ function keepRejectedOut(
   value: Fields,
   put: (key: string, next: unknown) => void
 ): void {
-  if (!isBlank(holder.rejectedValues) && !sameValue(holder.rejectedValues, other.rejectedValues)) {
-    const list = (side: Fields, key: string): unknown[] =>
-      Array.isArray(side[key]) ? (side[key] as unknown[]) : [];
+  // もう片側で取り消した（一覧から外した）分は、合わせた一覧にも無いので効かせない
+  const list = (side: Fields, key: string): unknown[] =>
+    Array.isArray(side[key]) ? (side[key] as unknown[]) : [];
+  const still = (key: string): unknown[] => {
+    const rule = RECORD_FIELDS[key];
+    if (rule.kind !== "authorList") return [];
+    const left = new Set(itemsByKey(rule.item, value[key]).keys());
+    return [...itemsByKey(rule.item, holder[key])].filter(([at]) => left.has(at)).map(([, item]) => item);
+  };
+  const rejectedValues = still("rejectedValues");
+  if (rejectedValues.length > 0 && !sameValue(holder.rejectedValues, other.rejectedValues)) {
     const { character } = settlePendingRejectedValues(
-      holder as unknown as Character,
+      { ...holder, rejectedValues } as unknown as Character,
       { ...value, conflicts: list(value, "conflicts"), changes: list(value, "changes") } as unknown as Character
     );
     for (const key of [...CHARACTER_TEXT_FIELDS, "conflicts", "changes"] as const) {
       if (value[key] !== undefined) put(key, character[key]);
     }
   }
-  if (Array.isArray(holder.rejectedRelations) && Array.isArray(value.relations)) {
-    const rejected = new Set(
-      (holder.rejectedRelations as unknown[]).map((item) => relationText(item, "target"))
-    );
+  if (Array.isArray(value.relations)) {
+    const rejected = new Set(still("rejectedRelations").map((item) => relationText(item, "target")));
     put(
       "relations",
       (value.relations as unknown[]).filter((item) => {
@@ -455,11 +506,14 @@ function lostChanges(
     const intoConfirmed = oursMoved
       ? sides.confirmedTheirs && !sides.confirmedOurs
       : sides.confirmedOurs && !sides.confirmedTheirs;
-    if (intoConfirmed && rule.kind !== "author" && rule.kind !== "authorMap") continue;
+    if (intoConfirmed && !AUTHOR_KINDS.has(rule.kind)) continue;
     lost.push(key);
   }
   return lost;
 }
+
+/** 作者が決める欄の持ち方。手直しした資料へも、片側だけの変更が必ず入る */
+const AUTHOR_KINDS: ReadonlySet<FieldRule["kind"]> = new Set(["author", "authorMap", "authorList"]);
 
 /** 空の欄は、欄が無いのと同じ。古い形の資料を保存し直しただけの側を、変えたと数えない */
 function isBlank(value: unknown): boolean {
@@ -478,9 +532,9 @@ const sameItem = (rule: ItemRule, left: unknown, right: unknown): boolean =>
 
 /** 比べるための形。空の欄を落とし、順に意味の無い並びは並べ直す */
 function shapeBy(rule: FieldRule, value: unknown): unknown {
-  if (isBlank(value)) return undefined;
+  if (isBlank(value) || rule.kind === "memo") return undefined;
   if (rule.kind === "chapters" && Array.isArray(value)) return sortedNumbers(value);
-  if (rule.kind === "list" && Array.isArray(value)) {
+  if ((rule.kind === "list" || rule.kind === "authorList") && Array.isArray(value)) {
     return (value as unknown[]).map((item) => stableText(itemShape(rule.item, item))).sort();
   }
   if (rule.kind === "parts" && isRecord(value)) {
