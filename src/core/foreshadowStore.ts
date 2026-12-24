@@ -1,5 +1,6 @@
 import { WorkEntry } from "../models/types";
 import { SettingsStore } from "./settingsStore";
+import { RecordsUnreadableError } from "./recordLoadError";
 import {
   emptyForeshadow,
   foreshadowFileName,
@@ -96,9 +97,9 @@ export function addForeshadow(
     const store = createForeshadowStore(work);
     const loaded = await store.loadAll();
 
-    // **読めないファイルがあっても止めない。** 1件壊れているだけで
-    // 新しい伏線を足せなくなるより、採番を既読のぶんから続けるほうがよい
-    // （IDが重なれば読み込みのときに重複として気づける）
+    // **読めないファイルがあれば足さない**（人物の抽出と同じ。2026-12-24）。前は「重なれば読み込みの
+    // ときに気づける」として続けていたが、重なると片方が一覧から消え、直すのに作者の手が要る
+    if (loaded.errors.length > 0) throw new RecordsUnreadableError("伏線", loaded.errors);
     const now = new Date().toISOString();
     const record: Foreshadow = {
       ...emptyForeshadow(nextForeshadowId(loaded.records), draft.label),

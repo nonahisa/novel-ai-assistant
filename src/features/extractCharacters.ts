@@ -124,6 +124,7 @@ import {
 } from "../core/abilityStore";
 import {
   SettingsExtractionAccumulator,
+  settingsLoadErrors,
   type SettingsPersistResult,
 } from "./extractSettings";
 import {
@@ -593,16 +594,18 @@ export async function extractCharacters(
     return "failed";
   }
   const loaded = await store.loadAll();
+  // 能力・場所・組織・世界観も同じ（読めない1件の番号をもう一度使うと、同じ番号が2つできる）
+  const loadErrors = [...loaded.errors, ...(await settingsLoadErrors(work, saveKinds))];
 
-  if (loaded.errors.length > 0) {
-    const msg = loaded.errors
+  if (loadErrors.length > 0) {
+    const msg = loadErrors
       .map((e) => `${e.file}: ${e.message}`)
       .join("\n");
     showLoadErrorNotice(
       work,
       "error",
       `読み込めない設定ファイルがあります。上書きを避けるため処理を中止します。\n${msg}`,
-      loaded.errors,
+      loadErrors,
       [
         {
           label: "詳細を表示",

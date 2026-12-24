@@ -13,6 +13,8 @@ import {
   createWorldStore,
 } from "../core/abilityStore";
 import type { AbilitySystem } from "../models/ability";
+import { messageOf } from "../core/errorMessage";
+import { RecordsUnreadableError, type RecordLoadError } from "../core/recordLoadError";
 import { SettingsExtractionCollector } from "../core/settingsExtractionCollect";
 
 /**
@@ -74,6 +76,40 @@ export interface SettingsPersistResult {
 */
 export { SettingsExtractionCollector };
 
+/** 種別の呼び名（作者に見せる） */
+const SETTINGS_KIND_LABELS: Record<SettingsPersistKind, string> = {
+  abilities: "能力",
+  locations: "場所",
+  organizations: "組織",
+  world: "世界観",
+};
+
+/**
+ * 保存する種別の資料に、読めないものがあるか。**AI を呼ぶ前に確かめる**（人物と同じ止め方）——
+ * 待って料金をかけたあとに「保存できませんでした」と言わないため。
+ */
+export async function settingsLoadErrors(
+  work: WorkEntry,
+  kinds: ReadonlySet<string>
+): Promise<RecordLoadError[]> {
+  const stores: Array<[SettingsPersistKind, () => Promise<{ errors: RecordLoadError[] }>]> = [
+    ["abilities", () => createAbilityStore(work).loadAll()],
+    ["locations", () => createLocationStore(work).loadAll()],
+    ["organizations", () => createOrganizationStore(work).loadAll()],
+    ["world", () => createWorldStore(work).loadAll()],
+  ];
+  const errors: RecordLoadError[] = [];
+  for (const [kind, load] of stores) {
+    if (!kinds.has(kind)) continue;
+    try {
+      errors.push(...(await load()).errors);
+    } catch (error) {
+      errors.push({ file: `${SETTINGS_KIND_LABELS[kind]}のフォルダー`, message: messageOf(error) });
+    }
+  }
+  return errors;
+}
+
 export class SettingsExtractionAccumulator extends SettingsExtractionCollector {
   /**
    * 抽出結果を保存する。
@@ -100,22 +136,36 @@ export class SettingsExtractionAccumulator extends SettingsExtractionCollector {
     const organizationStore = createOrganizationStore(work);
     const worldStore = createWorldStore(work);
 
+    /*
+      **読めない資料のある種別には足さない**（人物と同じ。2026-12-24）。始めに確かめてある
+      （`settingsLoadErrors`）が、AI の答えを待つ間に読めなくなることがある。**1件も書かないうちに**
+      全部の種別を見る——途中で投げると、能力だけ書けた回が「保存できませんでした」になる
+    */
+    const recordsOf = <T>(
+      kind: SettingsPersistKind,
+      loaded: { records: T[]; errors: readonly RecordLoadError[] }
+    ): T[] => {
+      if (saves(kind) && loaded.errors.length > 0) {
+        throw new RecordsUnreadableError(SETTINGS_KIND_LABELS[kind], loaded.errors);
+      }
+      return loaded.records;
+    };
     const existingAbilities =
       this.abilities.length > 0
-        ? (await abilityStore.loadAll()).records
+        ? recordsOf("abilities", await abilityStore.loadAll())
         : [];
     const existingLocations =
       this.locations.length > 0
-        ? (await locationStore.loadAll()).records
+        ? recordsOf("locations", await locationStore.loadAll())
         : [];
     const hasOrganizations =
       this.organizations.length > 0 || this.affiliations.size > 0;
     const existingOrganizations = hasOrganizations
-      ? (await organizationStore.loadAll()).records
+      ? recordsOf("organizations", await organizationStore.loadAll())
       : [];
 
     const existingWorld =
-      this.worldItems.length > 0 ? (await worldStore.loadAll()).records : [];
+      this.worldItems.length > 0 ? recordsOf("world", await worldStore.loadAll()) : [];
 
     /*
       **マージの並びは core にある**（`planSettingsMerge`。2026-10-02）。

@@ -61,6 +61,28 @@ export function recordLoadErrorOf(file: string, error: unknown): RecordLoadError
   };
 }
 
+/**
+ * 読めない資料があるので、新しい資料を足さずに止めた（2026-12-24）。文は作者に見せられる形で、
+ * 「登録できませんでした：」などの後ろに続く。
+ *
+ * **番号は「読めた資料のいちばん大きい番号の次」で決まる。** 読めない1件を飛ばして足すと、
+ * その番号をもう一度使い、読めるようになったあとに片方が「重複しています」で一覧から消える。
+ */
+export class RecordsUnreadableError extends Error {
+  constructor(
+    label: string,
+    readonly errors: readonly RecordLoadError[]
+  ) {
+    const names = errors.slice(0, 3).map((error) => error.file).join("、");
+    const rest = errors.length > 3 ? ` ほか${errors.length - 3}件` : "";
+    super(
+      `${label}の資料に読めないファイル（${names}${rest}）があり、このまま足すと同じ番号の資料が2つできるためです。` +
+        "中身が壊れていれば直してから、ほかのソフトが使っているだけなら少し待ってから、もう一度お試しください。"
+    );
+    this.name = "RecordsUnreadableError";
+  }
+}
+
 /** その失敗の中に、番号の重なりがあるか */
 export function hasDuplicateIdError(
   errors: ReadonlyArray<{ duplicate?: DuplicateIdMark }>
