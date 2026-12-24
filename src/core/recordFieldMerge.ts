@@ -320,7 +320,8 @@ function mergeFixedItems(rule: ItemRule, b: unknown, confirmed: unknown, reading
  *
  * - 性格・口調の本体の文は、面をつないだもの。面だけ足すと、本体が「外で書き換えられた」形になる
  * - 変化の記録を足したら、本体の値は後ろの話のもの（設計書6.18。時刻の新しいほうではない）
- * - 作者が誤りとして落とした値・退けた関係は、もう片側が拾っていても戻さない
+ * - 作者が誤りとして落とした値・退けた関係は、もう片側の抽出が拾っていても戻さない（もう片側で作者が
+ *   正しいと決めていたら訊く）
  */
 function settleTogether(
   base: Fields,
@@ -385,7 +386,8 @@ function settleTogether(
   ] as const) {
     // もう片側が手直しした資料なら、そこにある値は作者が書いたものなので外さない
     if (otherConfirmed) continue;
-    keepRejectedOut(holder, other, value, put);
+    const refused = keepRejectedOut(holder, other, value, put);
+    if (refused.length > 0) return { kind: "conflict", keys: refused };
   }
   return { kind: "merged", value, touched };
 }
@@ -411,13 +413,26 @@ function numberNotes(base: unknown, merged: unknown): unknown {
   return numbered;
 }
 
-/** 作者が `holder` の側で落とした値・退けた関係を、合わせた中身から外す */
+/**
+ * 作者が `holder` の側で落とした値・退けた関係を、合わせた中身から外す。
+ *
+ * **もう片側で作者が確定・固定した件を外すことになるなら、外さずにその欄の名前を返す**（訊く）。
+ * 同じ食い違いを片側で「作中の変化」と決め、もう片側で同じ値を「誤り」とした形は、どちらも作者が
+ * 決めたことで、外すと決めた変化が話数ごと知らせなく消える（2026-12-24）
+ */
 function keepRejectedOut(
   holder: Fields,
   other: Fields,
   value: Fields,
   put: (key: string, next: unknown) => void
-): void {
+): string[] {
+  /** `before` から `after` で外れる件に、作者が確定・固定した件があるか */
+  const dropsFixed = (key: string, before: unknown, after: unknown): boolean => {
+    const rule = RECORD_FIELDS[key];
+    if (rule.kind !== "list") return false;
+    const left = new Set(itemsByKey(rule.item, after).keys());
+    return [...itemsByKey(rule.item, before)].some(([at, item]) => !left.has(at) && isFixed(rule.item, item));
+  };
   // もう片側で取り消した（一覧から外した）分は、合わせた一覧にも無いので効かせない
   const list = (side: Fields, key: string): unknown[] =>
     Array.isArray(side[key]) ? (side[key] as unknown[]) : [];
@@ -433,20 +448,21 @@ function keepRejectedOut(
       { ...holder, rejectedValues } as unknown as Character,
       { ...value, conflicts: list(value, "conflicts"), changes: list(value, "changes") } as unknown as Character
     );
+    if (dropsFixed("changes", value.changes, character.changes)) return ["changes"];
     for (const key of [...CHARACTER_TEXT_FIELDS, "conflicts", "changes"] as const) {
       if (value[key] !== undefined) put(key, character[key]);
     }
   }
   if (Array.isArray(value.relations)) {
     const rejected = new Set(still("rejectedRelations").map((item) => relationText(item, "target")));
-    put(
-      "relations",
-      (value.relations as unknown[]).filter((item) => {
-        const text = relationText(item, "name");
-        return text === undefined || !rejected.has(text);
-      })
-    );
+    const kept = (value.relations as unknown[]).filter((item) => {
+      const text = relationText(item, "name");
+      return text === undefined || !rejected.has(text);
+    });
+    if (dropsFixed("relations", value.relations, kept)) return ["relations"];
+    put("relations", kept);
   }
+  return [];
 }
 
 /** 関係1件の、比べるための形（相手の呼び方と関係の言葉）。人物の引き当ては、ほかの資料が要るのでしない */
