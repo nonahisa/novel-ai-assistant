@@ -421,6 +421,30 @@ describe.each(STORES)("$name の書き換え", (store) => {
     expect(s.strays()).toEqual([]);
   });
 
+  test("1手の置き換えが使えない場所で、新しい中身だけが作れなかったときは、前の中身を元の場所へ戻す", async () => {
+    const s = stage(store);
+    setOneStepReplaceForTests(false);
+    let deleted = false;
+    let failed = false;
+    hooks.delete = (file) => {
+      if (s.isTarget(file)) deleted = true;
+    };
+    hooks.writeFile = (file) => {
+      if (deleted && !failed && !inRecovery(file)) {
+        failed = true;
+        throw new Error("書けません");
+      }
+    };
+
+    const error = await failure(store.write(s.work));
+
+    expect(failed).toBe(true);
+    expect(s.now()).toBe(s.before);
+    expect(error.message).toContain("元のままです");
+    expect(error.message).not.toContain("手動で戻してください");
+    expect(s.strays()).toEqual([]);
+  });
+
   test("1手の置き換えが使えない場所（ブラウザ版）で作れなかったときは、控えの場所を知らせる", async () => {
     const s = stage(store);
     setOneStepReplaceForTests(false);

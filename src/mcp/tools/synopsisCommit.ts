@@ -392,7 +392,9 @@ function writeSynopses(
     ——作るほうが失敗すると、あらすじがその場所から無くなり、次に「無い」と読まれて新しい分だけで
     作り直される（`replaceFile.ts`）
   */
-  const placed = replaceFileKeepingRecovery(target, new TextEncoder().encode(body), hashBytes(existing.bytes));
+  const placed = replaceFileKeepingRecovery(target, new TextEncoder().encode(body), hashBytes(existing.bytes), {
+    pruneOldRecoveries: false,
+  });
   if (!placed.ok) {
     throw new McpToolError(
       placed.reason === "modified_externally"

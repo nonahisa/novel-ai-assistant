@@ -29,6 +29,8 @@ vi.mock("node:fs", async (importOriginal) => {
 });
 const fs = await vi.importActual<typeof import("node:fs")>("node:fs");
 const { writeBodyPreservingFormat } = await import("../../../src/mcp/tools/bodyWrite");
+const { replaceFileKeepingRecovery } = await import("../../../src/mcp/tools/replaceFile");
+const { hashBytes } = await import("../../../src/core/hash");
 
 const BEFORE = "灯は言った。\r\n二行目。\r\n";
 const AFTER = "灯は叫んだ。\n二行目。\n";
@@ -126,5 +128,26 @@ describe("外部AIからの本文の書き戻し", () => {
     fs.writeFileSync(file, BEFORE);
     expect(write().ok).toBe(true);
     expect(recoveries()).toEqual([BEFORE]);
+  });
+
+  test("読み取り専用の話にも書ける（拡張機能と同じ）", () => {
+    fs.chmodSync(file, 0o444);
+    expect(write().ok).toBe(true);
+    expect(body()).toBe("灯は叫んだ。\r\n二行目。\r\n");
+    expectTidy();
+  });
+
+  test("本文の控えは5世代に整える。設定資料の控えは、溜まっていた前の版を消さない", () => {
+    const put = (text: string, prune: boolean): void => {
+      const now = fs.readFileSync(file);
+      const placed = replaceFileKeepingRecovery(file, new TextEncoder().encode(text), hashBytes(now), {
+        pruneOldRecoveries: prune,
+      });
+      expect(placed.ok).toBe(true);
+    };
+    for (let index = 0; index < 8; index += 1) put(`版${index}\n`, false);
+    expect(recoveries()).toHaveLength(8);
+    put("本文の書き方\n", true);
+    expect(recoveries()).toHaveLength(5);
   });
 });

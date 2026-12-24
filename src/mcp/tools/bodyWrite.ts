@@ -80,7 +80,7 @@ export function writeBodyPreservingFormat(
     );
   }
 
-  const placed = replaceFileKeepingRecovery(absolutePath, bytes, expectedHash);
+  const placed = replaceFileKeepingRecovery(absolutePath, bytes, expectedHash, { pruneOldRecoveries: true });
   if (!placed.ok) return placed;
   return { ok: true, recoveryPath: placed.recoveryPath, hash: hashBytes(bytes) };
 }

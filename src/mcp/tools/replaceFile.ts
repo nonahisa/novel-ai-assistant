@@ -27,7 +27,20 @@ export type ReplaceResult =
 const RETRY_MS = 500;
 const RETRY_STEP_MS = 50;
 
-export function replaceFileKeepingRecovery(target: string, bytes: Uint8Array, expectedHash: string): ReplaceResult {
+export interface ReplaceOptions {
+  /**
+   * 古い控えを5世代に整えるか。本文だけ true。**設定資料の置き場は、拡張機能の側も控えを整理しない**ので、
+   * ここで始めると、溜まっていた作者の前の版をまとめて消す（`core/atomicWrite.ts` の `replaceKeepingRecovery`）
+   */
+  pruneOldRecoveries: boolean;
+}
+
+export function replaceFileKeepingRecovery(
+  target: string,
+  bytes: Uint8Array,
+  expectedHash: string,
+  options: ReplaceOptions
+): ReplaceResult {
   const stillSame = (): boolean => {
     try {
       return hashBytes(fs.readFileSync(target)) === expectedHash;
@@ -64,6 +77,8 @@ export function replaceFileKeepingRecovery(target: string, bytes: Uint8Array, ex
       fs.renameSync(temporary, target);
       break;
     } catch (error) {
+      // Windows は読み取り専用のファイルの上へ置けない。拡張機能の側は書けるので、合わせる
+      if (allowWriting(target)) continue;
       if (waited < RETRY_MS) {
         pause(RETRY_STEP_MS);
         continue;
@@ -74,7 +89,7 @@ export function replaceFileKeepingRecovery(target: string, bytes: Uint8Array, ex
       return stopped(`ほかのアプリが開いているため、書き換えられませんでした。元のままです。${describe(error)}`);
     }
   }
-  pruneRecoveries(target, recovery.path);
+  if (options.pruneOldRecoveries) pruneRecoveries(target, recovery.path);
   return { ok: true, recoveryPath: recovery.path };
 }
 
@@ -110,6 +125,18 @@ function removeQuietly(path: string): void {
     fs.unlinkSync(path);
   } catch {
     // 自分で作った名前。片づけられなくても、元のファイルには触れていない
+  }
+}
+
+/** 読み取り専用なら外す。外したときだけ true（もう一度置いてみる） */
+function allowWriting(target: string): boolean {
+  try {
+    const mode = fs.statSync(target).mode;
+    if ((mode & 0o200) !== 0) return false;
+    fs.chmodSync(target, mode | 0o200);
+    return (fs.statSync(target).mode & 0o200) !== 0;
+  } catch {
+    return false;
   }
 }
 

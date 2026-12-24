@@ -348,9 +348,30 @@ export async function replaceKeepingRecovery(
   try {
     await atomicWriteFile(filePath, bytes, { mode: "create" });
   } catch (error) {
+    if (await putBackAfterFailedCreate(filePath, current)) {
+      return stopUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。");
+    }
     throw new KeepingReplaceError(errorMessage(error), "placing", kept.path);
   }
   return { kind: "placed" };
+}
+
+/**
+ * 消したあとに新しい中身を作れなかったとき、前の中身を元の場所へ戻す。戻せたら true。
+ *
+ * 1手の置き換えが使えない場所（ブラウザ版・NTFS でない置き場で掴まれたとき）だけで通る。戻さないと、
+ * 控えには在っても、その場所からは無くなる。作品の設定（`config.json`）が無くなると、次から
+ * 「設定なし」と読まれ、既定の置き場で動く（2026-12-24 に再現）
+ */
+export async function putBackAfterFailedCreate(filePath: string, previous: Uint8Array): Promise<boolean> {
+  try {
+    await atomicWriteFile(filePath, previous, { mode: "create" });
+    return true;
+  } catch {
+    // 作りかけたのは前の中身なので、同じ中身で在れば戻っている。違えば、外で書かれたもの
+    const now = await readFileIfExists(path.toUri(filePath)).catch(() => undefined);
+    return now !== undefined && hashBytes(now) === hashBytes(previous);
+  }
 }
 
 /** いまの中身を控えへ写す。いちばん新しい控えが同じ中身なら、それを使う */

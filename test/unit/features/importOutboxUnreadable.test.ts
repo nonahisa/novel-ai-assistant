@@ -112,6 +112,32 @@ describe("パソコンの話を一時的に読めない・書けないときの�
     expect(text(FIRST)).toBe(WRITTEN);
   });
 
+  test("同じ話の本文が続けて届いていて、先の分を書けなかったら、続きの分も残す。次に両方入る", async () => {
+    const LATER = `${WRITTEN}続きの四行目\n`;
+    putBox("a.json", [body("b1", FIRST)]);
+    putBox("b.json", [{ id: "b2", kind: "body", episode: FIRST, text: LATER, basedOn: "b1" }]);
+    let held = true;
+    // 読めるが、置き換えられない（ほかのアプリが掴んでいる）
+    hooks.rename = (_from, to) => {
+      if (held && isFile(to, FIRST)) throw heldByOtherApp(to);
+    };
+    hooks.delete = (file) => {
+      if (held && isFile(file, FIRST)) throw heldByOtherApp(file);
+    };
+    setOneStepReplaceForTests(false);
+
+    await runInboxImport(work);
+    expect(text(FIRST)).toBe(BODY);
+    expect(waiting().sort()).toEqual(["a.json", "b.json"]);
+    expect(done()).toEqual([]);
+
+    held = false;
+    const again = await runInboxImport(work);
+    expect(again.outcome).toMatchObject({ importedCount: 2, refusedCount: 0 });
+    expect(text(FIRST)).toBe(LATER);
+    expect(waiting()).toEqual([]);
+  });
+
   test("ほかの話の分は入れ、その箱も残す。次の取り込みで、入れた分を2度入れない", async () => {
     putBox("a.json", [memo("m1", SECOND), body("b1", FIRST)]);
     putBox("b.json", [body("b2", SECOND)]);

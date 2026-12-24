@@ -10,12 +10,13 @@ import {
   encodeTextFragment,
 } from "./textEncodePreserving";
 import {
-  AtomicWriteFileError,
   atomicWriteFile,
-  replaceFileIfStillSame,
+  AtomicWriteFileError,
   createManagedRecoveryPath,
   newestRecoveryHolding,
   pruneManagedRecoveries,
+  putBackAfterFailedCreate,
+  replaceFileIfStillSame,
 } from "./atomicWrite";
 import type { Eol } from "../models/types";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
@@ -418,6 +419,9 @@ async function replaceBodyBytes(
   try {
     await atomicWriteFile(filePath, bytes, { mode: "create" });
   } catch (error) {
+    if (await putBackAfterFailedCreate(filePath, recheck)) {
+      return stoppedUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。原稿は元のままです。");
+    }
     // 新しい内容の配置に失敗しても、元の原稿は退避先にそのまま残っている
     const detail =
       error instanceof AtomicWriteFileError
