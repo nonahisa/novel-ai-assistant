@@ -736,6 +736,15 @@ export interface PostingLedger {
   siteProfiles: PostingSiteProfileEntry[];
   posts: PostingRecord[];
   /**
+   * 「まだ1話も出していない」という作者の答え（1.34.1。設計書6.68.3 の7）。投稿の記録が1件でも
+   * 入れば要らなくなるので、そのときは書かない。
+   *
+   * **答えたときに登録してあったサイトにだけ効く。** あとから足した投稿先（「読者の反応」の登録など）は
+   * 公開済みの作品のことがあるので、もう一度訊く。この欄を知らないバージョンが保存すると消えるが、
+   * もう一度訊くだけで済む
+   */
+  nothingPostedYet?: { answeredAt: string; sites: PostingSiteId[] };
+  /**
    * 修正版を出し直した記録（6.68.7）。**未投稿の数には効かない**（`posts` だけを見る）。
    *
    * この欄が無い台帳（これより前のもの）は、出し直しが1件も無いとして読む。
@@ -1627,6 +1636,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       seen.add(entry.site);
     });
   }
+  const nothingPostedYet = parseNothingPosted(value.nothingPostedYet);
   const tagChanges = optionalObjectArray(value.tagChanges, "tagChanges", (entry, entryPath) => {
     const site = requireSiteId(entry.site, `${entryPath}.site`);
     requireNonEmptyString(entry.changedAt, `${entryPath}.changedAt`);
@@ -1656,6 +1666,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
       sites,
       siteProfiles,
       posts,
+      ...(nothingPostedYet ? { nothingPostedYet } : {}),
       // 空の入れ物は持ち歩かない（下の3つと同じ）
       ...(revisions?.length ? { revisions } : {}),
       rankings,
@@ -2172,6 +2183,39 @@ export function withBaselinePosts(
 export function hasPostingRecord(ledger: PostingLedger): boolean {
   const registered = new Set(ledger.sites.map((entry) => entry.site));
   return ledger.posts.some((post) => registered.has(post.site));
+}
+
+/** そのサイトへまだ1話も出していないと、作者が答えているか（`nothingPostedYet`） */
+export function saidNothingPosted(ledger: PostingLedger, site: PostingSiteId): boolean {
+  return ledger.nothingPostedYet?.sites.includes(site) === true;
+}
+
+/**
+ * 記録に無い話を「まだ出していない」と読んでよいか。記録が1件でもあるか、登録したサイトの全部について
+ * 「まだ1話も出していない」と答えているとき
+ */
+export function canTellUnposted(ledger: PostingLedger): boolean {
+  return (
+    hasPostingRecord(ledger) ||
+    (ledger.sites.length > 0 && ledger.sites.every((entry) => saidNothingPosted(ledger, entry.site)))
+  );
+}
+
+/** 「まだ1話も出していない」を、いま登録してあるサイトについて覚える。元の台帳は書き換えない */
+export function withNothingPosted(ledger: PostingLedger, answeredAt: string): PostingLedger {
+  return {
+    ...ledger,
+    nothingPostedYet: { answeredAt, sites: ledger.sites.map((entry) => entry.site) },
+  };
+}
+
+/** 読めない覚えは、無いものとして扱う（もう一度訊くだけで済む。台帳ごと止めない） */
+function parseNothingPosted(raw: unknown): PostingLedger["nothingPostedYet"] {
+  if (typeof raw !== "object" || raw === null) return undefined;
+  const { answeredAt, sites } = raw as { answeredAt?: unknown; sites?: unknown };
+  if (typeof answeredAt !== "string" || !Array.isArray(sites)) return undefined;
+  const known = POSTING_SITES.map((site) => site.id).filter((id) => sites.includes(id));
+  return known.length > 0 ? { answeredAt, sites: known } : undefined;
 }
 
 /**

@@ -4,6 +4,7 @@ import { logFailure, useLogFile } from "../core/logger";
 import { postingPageUrl, revisionPageUrl, type RevisionPage } from "../core/postingSiteUrls";
 import {
   isPosted,
+  saidNothingPosted,
   siteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
@@ -92,7 +93,7 @@ export async function postingPageFor(
     siteProfile(ledger, site)
   );
   if (!url) return undefined;
-  return { kind: "new", url, askFirst: !target || !canTellUnposted(ledger, target, site) };
+  return { kind: "new", url, askFirst: !target || !canTellUnpostedOn(ledger, target, site) };
 }
 
 /** 「もう出している」と答えた話の画面。組み立てられないサイト（note）では undefined */
@@ -109,16 +110,16 @@ export async function revisionPageFor(
 /**
  * 記録に無いことを「まだ出していない」と読んでよいか。
  *
- * そのサイトの記録が1件も無ければ言えない。合本から範囲を選んで写したときも、同じファイルの話が
+ * そのサイトの記録が1件も無ければ、「まだ1話も出していない」と答えてあるときしか言えない。合本から範囲を選んで写したときも、同じファイルの話が
  * 出してあれば、写したのがその話かもしれないので言えない
  */
-function canTellUnposted(
+function canTellUnpostedOn(
   ledger: PostingLedger,
   target: PostingEpisodeTarget,
   site: PostingSiteId
 ): boolean {
   const onSite = ledger.posts.filter((post) => post.site === site);
-  if (onSite.length === 0) return false;
+  if (onSite.length === 0) return saidNothingPosted(ledger, site);
   if (target.order !== undefined) return true;
   return !onSite.some((post) => post.episodePath === target.episodePath);
 }

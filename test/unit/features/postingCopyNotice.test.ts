@@ -290,6 +290,17 @@ describe("投稿ページを開くボタン", () => {
       expect(env.opened).toEqual(opened);
     });
 
+    it("「まだ1話も出していない」と答えてある作品では、訊かずに新しい話のページを開く", async () => {
+      ledger({
+        sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST }],
+        posts: [],
+        nothingPostedYet: { answeredAt: "2026-12-24T00:00:00.000Z", sites: ["kakuyomu"] },
+      });
+      await copy("カクヨムの投稿ページを開く");
+      expect(asked).toBe(0);
+      expect(env.opened).toEqual([KAKUYOMU_POST]);
+    });
+
     it("合本は話ごとに見る。範囲を選んで写したときは、どの話か分からないので訊く", async () => {
       const sourcePath = nodePath.join(work.folderPath, "本文", "全話.txt");
       seed([post("本文/全話.txt", { chapter: 1, order: 1 })]);

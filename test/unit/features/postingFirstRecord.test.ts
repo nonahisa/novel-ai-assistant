@@ -60,7 +60,11 @@ interface PickItem {
   detail?: string;
   [key: string]: unknown;
 }
-const picks: { items: PickItem[]; title: string }[] = [];
+const picks: { items: PickItem[]; title: string; placeHolder: string }[] = [];
+/** 投稿の案内で［投稿しました］を選ぶか（選ばなければ中止） */
+let pressPosted = false;
+/** 投稿の案内（1サイトずつ）の文 */
+const guides = () => picks.filter((pick) => pick.items.some((item) => item.answer === "posted")).map((pick) => pick.placeHolder);
 /** 「どの話まで」の一覧で選ぶ項目 */
 let choose: (items: PickItem[]) => PickItem | undefined;
 
@@ -73,6 +77,7 @@ const run = (episode?: EpisodeFile) =>
 beforeEach(() => {
   disk.clear();
   picks.length = 0;
+  pressPosted = false;
   informed.length = 0;
   env.opened.length = 0;
   for (const episode of episodes) {
@@ -101,8 +106,12 @@ beforeEach(() => {
     showInformationMessage: notice,
     showWarningMessage: notice,
     showErrorMessage: notice,
-    showQuickPick: async (items: PickItem[], options?: { title?: string; canPickMany?: boolean }) => {
-      picks.push({ items, title: options?.title ?? "" });
+    showQuickPick: async (items: PickItem[], options?: { title?: string; placeHolder?: string; canPickMany?: boolean }) => {
+      picks.push({ items, title: options?.title ?? "", placeHolder: options?.placeHolder ?? "" });
+      if (pressPosted) {
+        const posted = items.find((item) => item.answer === "posted");
+        if (posted) return posted;
+      }
       if (items.some((item) => "upto" in item)) return choose(items);
       // 出し直すサイトを選ぶ窓
       if (options?.canPickMany) return items.filter((item) => "site" in item);
@@ -139,6 +148,62 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
     await run(episodes[1]);
     expect(env.opened).toEqual([NEW_PAGE]);
     expect(postsOf()).toEqual([]);
+  });
+
+  test("「まだ1話も出していない」は覚え、次からは訊かない。代わりに、案内の先頭に一言添える", async () => {
+    choose = (items) => items.find((item) => item.upto === 0);
+    await run(episodes[1]);
+    expect(guides().at(-1)).not.toContain("投稿の記録は、まだありません");
+    await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(1);
+    expect(env.opened).toEqual([NEW_PAGE, NEW_PAGE]);
+    expect(guides().at(-1)).toMatch(/^カクヨムへの投稿の記録は、まだありません/u);
+  });
+
+  test("投稿先から外したサイトの記録だけが残っていても、答えを覚える", async () => {
+    const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+    saved.posts = [{ episodePath: "本文/001.txt", site: "narou", postedAt: "2026-10-01T00:00:00.000Z" }];
+    disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    choose = (items) => items.find((item) => item.upto === 0);
+    await run(episodes[1]);
+    await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(1);
+  });
+
+  test("覚えたあとで投稿先が増えたら、もう一度訊く", async () => {
+    choose = (items) => items.find((item) => item.upto === 0);
+    await run(episodes[1]);
+    const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+    saved.sites.push({ site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" });
+    disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(2);
+  });
+
+  test("覚えは、投稿の記録が入ったら台帳から消える。読めない覚えは、無いものとして訊く", async () => {
+    choose = (items) => items.find((item) => item.upto === 0);
+    pressPosted = true;
+    await run(episodes[1]);
+    const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+    expect(saved.posts).toHaveLength(1);
+    expect(saved.nothingPostedYet).toBeUndefined();
+
+    disk.set(ledgerPath, utf8(JSON.stringify({ ...saved, posts: [], nothingPostedYet: { sites: "kakuyomu" } })));
+    await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(2);
+  });
+
+  test("片方のサイトだけ記録が無ければ、訊かずに進み、そのサイトの案内にだけ一言添える", async () => {
+    const saved = JSON.parse(new TextDecoder().decode(disk.get(ledgerPath)));
+    saved.sites.push({ site: "alphapolis", newEpisodeUrl: "https://www.alphapolis.co.jp/mypage/novel/save_episode/123456789" });
+    saved.posts = [{ episodePath: "本文/001.txt", site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z" }];
+    disk.set(ledgerPath, utf8(JSON.stringify(saved)));
+    pressPosted = true;
+    await run(episodes[1]);
+    expect(baselinePicks()).toHaveLength(0);
+    expect(guides()).toHaveLength(2);
+    expect(guides().filter((guide) => guide.startsWith("アルファポリスへの投稿の記録は、まだありません"))).toHaveLength(1);
+    expect(guides().filter((guide) => guide.startsWith("カクヨムへの投稿の記録は、まだありません"))).toHaveLength(0);
   });
 
   test("選ぶと、いま出そうとしている話がどう扱われるかが、行に出る", async () => {

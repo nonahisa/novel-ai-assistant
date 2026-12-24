@@ -20,7 +20,8 @@ import {
   siteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
-  hasPostingRecord,
+  canTellUnposted,
+  withNothingPosted,
   sitesNeedingRevision,
   siteProfile,
   titleChangedSinceSent,
@@ -236,7 +237,7 @@ async function postNewEpisodeInSession(
     未投稿の話がその中にあると「未投稿の話はありません」と言い、手前の話を飛ばして先の話を出す。
     初回の設定も「どの話まで出したか」を一覧から選ぶので同じ
   */
-  if (!episode || !hasPostingRecord(ledger)) {
+  if (!episode || !canTellUnposted(ledger)) {
     const blocked = unreadableFolderStop("投稿を始めていません", work, await scanOnce());
     if (blocked) {
       void vscode.window.showWarningMessage(blocked);
@@ -263,7 +264,8 @@ async function postNewEpisodeInSession(
     投稿先は、初回の設定を通っていない。答えないうちは進めない。公開済みの話を新しい話として
     もう1本出すと取り消せないが、進めないだけなら、もう一度始めれば済む
   */
-  if (!hasPostingRecord(ledger)) {
+  const askBaseline = !canTellUnposted(ledger);
+  if (askBaseline) {
     const baseline = await applyBaseline(store, work, ledger, await episodesOf(), format, {
       posting: episode ?? "oldest",
     });
@@ -432,6 +434,7 @@ async function postNewEpisodeInSession(
       episodePath: target.filePath,
       workFolder: work.folderPath,
       work,
+      firstOnSite: !askBaseline && !ledger.posts.some((post) => post.site === site),
       postRef: {
         value: postRef,
         onCopied: (title) => {
@@ -576,6 +579,11 @@ async function walkSite(input: {
    * **変換とコピーは同じ道を通す**——案内を2つ書くと、片方だけ変換が古くなる
    */
   revise?: boolean;
+  /**
+   * そのサイトへの投稿の記録が1件も無いか（この回で「どの話まで」に答えたばかりなら偽）。真なら、
+   * もう公開した話でないかを案内に添える。止めはしない（2つ目のサイトへ出し始めるのは、ふつうのこと）
+   */
+  firstOnSite?: boolean;
   /**
    * 出し直す話の、サイトの話の番号（投稿の記録の `siteEpisodeId`）。
    * あれば話の編集画面を直に開く（6.68.7）。無ければ作品の管理画面
@@ -817,6 +825,10 @@ async function walkSite(input: {
     : autoCopied !== undefined
       ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
+  // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
+  if (input.firstOnSite) {
+    hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
+  }
   // **黙って落とさない**（6.68.3）。noteには傍点の記法が無いので印を外す
   if (info.notation === "paren" && hasEmphasis(input.body)) {
     hint += `／${info.label}には傍点の記法が無いため、傍点の印は外しました`;
@@ -2031,7 +2043,7 @@ async function askRankingBoard(
  */
 type BaselineOutcome =
   | { kind: "saved"; ledger: PostingLedger }
-  /** まだ1話も出していない（足す記録が無い）。話が1つも無い作品も同じ */
+  /** 足す記録が無い（話が1つも無い作品） */
   | { kind: "none" }
   | { kind: "undecided" }
   /** 保存できなかった（知らせは出してある） */
@@ -2072,7 +2084,7 @@ async function applyBaseline(
       })),
       {
         label: "$(circle-outline) 最初から（まだ1話も出していない）",
-        detail: "記録を1件も入れません" + fateOf(0),
+        detail: "記録を入れません（投稿先を足すまで、次からは訊きません）" + fateOf(0),
         upto: 0,
       },
       cancelItem(start ? undefined : "いま決めない"),
@@ -2093,7 +2105,12 @@ async function applyBaseline(
     }
   );
   if (!picked || isCancelItem(picked) || !("upto" in picked)) return { kind: "undecided" };
-  if (picked.upto === 0) return { kind: "none" };
+  if (picked.upto === 0) {
+    // 1話目を出すまで毎回訊かないように覚える。投稿先が増えたら、また訊く
+    const answered = withNothingPosted(ledger, new Date().toISOString());
+    if (!(await save(store, work, answered, "まだ1話も出していないという答え"))) return { kind: "failed" };
+    return { kind: "saved", ledger: answered };
+  }
 
   const next = withBaselinePosts(
     ledger,

@@ -5,6 +5,7 @@ import * as path from "./paths";
 import { fromUri } from "./paths";
 import type { WorkEntry } from "../models/types";
 import {
+  hasPostingRecord,
   assertReaderStatsRecords,
   assertUniqueSiteProfiles,
   assertUniqueSites,
@@ -333,6 +334,10 @@ export class PostingStore {
           ? { siteProfiles: ledger.siteProfiles }
           : {}),
         posts: ledger.posts,
+        // 「まだ1話も出していない」の答え（6.68.3 の7）。記録が入ったら要らない
+        ...(ledger.nothingPostedYet && !hasPostingRecord(ledger)
+          ? { nothingPostedYet: ledger.nothingPostedYet }
+          : {}),
         /*
           修正版の出し直し（6.68.7）。**名指しして書かないと、記録しても保存で消える。**
           1件も無ければ欄ごと書かない。この欄を知らない古い版が保存すると消える

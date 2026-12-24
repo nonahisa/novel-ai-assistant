@@ -151,8 +151,7 @@ describe("ヘルパー用のコピーを覚える", () => {
       "$(debug-step-over) このサイトは飛ばす",
       expect.stringContaining("中止する"),
     ]);
-    expect(kakuyomu.placeHolder).toBe(
-      `本文（${body.length}字）をコピーしました。貼り付けて公開したら「投稿しました」を選んでください`
+    expect(kakuyomu.placeHolder).toBe(`カクヨムへの投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。本文（${body.length}字）をコピーしました。貼り付けて公開したら「投稿しました」を選んでください`
     );
     expect(stored.size).toBe(0);
   });

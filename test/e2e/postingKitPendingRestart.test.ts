@@ -34,6 +34,7 @@ import { EXTENSION_URI_AUTHORITY } from "../../src/core/setupRequest";
 import { HELPER_LINK_LAUNCH } from "./support/helperRankingFixture";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { startPostingWithoutRecords } from "./support/postingStart";
+import { runCommand } from "./support/quickInput";
 import { restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { dialogText, pickQuickPickRow, pressDialogButton, quickPickPlaceholder, quickPickRows, quickPickTitle } from "./support/workbenchDom";
@@ -182,7 +183,7 @@ test("投稿キットの案内の途中で届いた話の番号は、「投稿�
         });
 
         /* ── 3. もう一度案内を開いて「投稿しました」→ 預かった番号が入る ── */
-        await startPostingWithoutRecords(session.page);
+        await runCommand(session.page, "新話投稿");
         await waitGuide(session.page, "開き直したあと、第1話の案内がもう一度出る");
         await pickQuickPickRow(session.page, "投稿しました");
         await waitUntil(async () => (await ledgerPosts(session)).length === 1, "投稿の記録が1件入る", 20_000).catch(async (error: unknown) => {
