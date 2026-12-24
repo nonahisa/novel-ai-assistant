@@ -104,6 +104,7 @@ src/
 │  └─ markdownConversion.ts .txt を .md へ（名前だけ変える）
 │  【note に出した記事を手元へ】（設計書6.121。受け口は features/importNoteBackup.ts）
 │  ├─ noteBackupEnvelope.ts / noteBackupHtml.ts  ヘルパーの封筒の検査と、本文の組み直し（画像の札→アドレス→記法）
+│  ├─ noteArticleMatch.ts 届いた記事と、手元で書いた記事が同じかの見当（線は測って決めた）
 │  └─ noteLibrary.ts / noteLibraryStore.ts  記事の名前と中の形・記事の一覧の控え・マガジンの並び（純関数／読み書き）
 │  【AIの出力から原稿を守る】
 │  ├─ placeholderText.ts 「空文字」など、中身の無い言葉を修正案にしない
