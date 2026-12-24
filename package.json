@@ -839,6 +839,12 @@
         "icon": "$(sparkle)"
       },
       {
+        "command": "novelai.extractSettingsEpisode",
+        "title": "設定一括抽出（この話）",
+        "category": "統合小説執筆環境",
+        "icon": "$(sparkle)"
+      },
+      {
         "command": "novelai.extractCharactersOnly",
         "title": "人物抽出",
         "category": "統合小説執筆環境",
@@ -2113,6 +2119,10 @@
         },
         {
           "command": "novelai.convertToScriptFormat",
+          "when": "!novelai.editorMode"
+        },
+        {
+          "command": "novelai.extractSettingsEpisode",
           "when": "!novelai.editorMode"
         },
         {

@@ -278,8 +278,14 @@ export interface ExtractionLogCounts {
  * **「新規0名・更新0名」で終わった回こそ、この行が要る。** 通知だけだと
  * 消えたあとに「何も増えなかった」しか残らず、除外や失敗のせいなのか、
  * 本当に増えるものが無かったのかを区別できない。
+ *
+ * @param runName 行の頭の名前。この話だけを読んだ回は「設定資料の抽出（この話：第3話）」を
+ *   渡す——作品全体の回と同じ字だと、あとで読んだときに件数の少なさを読み違える
  */
-export function describeExtractionLog(counts: ExtractionLogCounts): string {
+export function describeExtractionLog(
+  counts: ExtractionLogCounts,
+  runName = "設定資料の抽出"
+): string {
   const parts = [
     `新規 ${formatCount(counts.added)}名`,
     `更新 ${formatCount(counts.updated)}名`,
@@ -317,13 +323,13 @@ export function describeExtractionLog(counts: ExtractionLogCounts): string {
       ? `\n  → 資料は増えていません（${causes.join(" / ")}）`
       : "\n  → 資料は増えていません（本文から新しく取れるものがありませんでした）";
 
-  return `設定資料の抽出 → ${parts.join(" / ")}${tail}`;
+  return `${runName} → ${parts.join(" / ")}${tail}`;
 }
 
-/** 設定資料の抽出を、作者が途中で止めたときの行 */
-export function describeExtractionCancelled(): string {
+/** 設定資料の抽出を、作者が途中で止めたときの行（`runName` は上と同じ） */
+export function describeExtractionCancelled(runName = "設定資料の抽出"): string {
   return (
-    "設定資料の抽出 → 中止しました" +
+    `${runName} → 中止しました` +
     "（完了済みの処理は次回再利用されます。資料は書き換えていません）"
   );
 }

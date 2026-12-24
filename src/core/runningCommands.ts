@@ -10,7 +10,27 @@
  * VS Code APIに依存しない。
  */
 
-import { exclusiveLabelOf } from "./exclusiveCommands";
+import { exclusiveGroupOf, exclusiveLabelOf } from "./exclusiveCommands";
+
+/**
+ * 始めるのを妨げている操作のID（自分自身か、同じ組の別の操作）。無ければ `undefined`。
+ *
+ * 断りの文に**実際に動いているほうの名前**を出すために、真偽ではなくIDを返す。
+ * 押したほうの名前で「いま動いています」と言うと、作者は押していない操作を探す。
+ */
+export function busyCommandFor(
+  running: ReadonlySet<string>,
+  id: string
+): string | undefined {
+  if (exclusiveLabelOf(id) === undefined) return undefined;
+  if (running.has(id)) return id;
+  const group = exclusiveGroupOf(id);
+  if (group === undefined) return undefined;
+  for (const other of running) {
+    if (exclusiveGroupOf(other) === group) return other;
+  }
+  return undefined;
+}
 
 /**
  * 走らせてよいかを決め、よければ「走っている」と記録する。
@@ -22,7 +42,7 @@ import { exclusiveLabelOf } from "./exclusiveCommands";
  */
 export function beginCommand(running: Set<string>, id: string): boolean {
   if (exclusiveLabelOf(id) === undefined) return true;
-  if (running.has(id)) return false;
+  if (busyCommandFor(running, id) !== undefined) return false;
   running.add(id);
   return true;
 }

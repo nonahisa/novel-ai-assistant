@@ -167,6 +167,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.generateWorldDocs": { class: "C2", label: "世界観一覧を生成" },
   // ── 設定資料
   "novelai.extractSettings": { class: "A", label: "一括抽出", via: "run.request feature: settings" },
+  // 外からは novel.run（settings）が話のファイルを1つずつ受ける
+  "novelai.extractSettingsEpisode": { class: "A", label: "設定一括抽出（この話）" },
   "novelai.extractCharactersOnly": { class: "A", label: "人物抽出" },
   "novelai.extractLocationsOnly": { class: "A", label: "場所抽出" },
   "novelai.extractAbilitiesOnly": { class: "A", label: "能力抽出" },

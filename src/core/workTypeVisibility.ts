@@ -400,6 +400,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
 
   // ── 設定資料（登場人物・場所・能力・組織・世界観） ──
   "novelai.extractSettings": "story",
+  "novelai.extractSettingsEpisode": "story",
   "novelai.extractCharactersOnly": "story",
   "novelai.extractLocationsOnly": "story",
   "novelai.extractAbilitiesOnly": "story",
@@ -633,6 +634,7 @@ export const COMMAND_KIND_FEATURES: Readonly<Record<string, KindFeature>> = {
 
   // ── 設定資料（登場人物・場所・能力・組織・世界観） ──
   "novelai.extractSettings": "narrative",
+  "novelai.extractSettingsEpisode": "narrative",
   "novelai.extractCharactersOnly": "narrative",
   "novelai.extractLocationsOnly": "narrative",
   "novelai.extractAbilitiesOnly": "narrative",

@@ -1,5 +1,10 @@
 import type { MemoMarkers } from "./memoMarkers";
-import { parseCollectedFile } from "./collectedFile";
+import {
+  collectedEpisodeIndexAt,
+  collectedEpisodeStarts,
+  parseCollectedFile,
+  type CollectedEpisode,
+} from "./collectedFile";
 import { parseEpisodeMetadata } from "./metadataParser";
 import { mergeAdjacentChunks, splitIntoChunks, type Chunk } from "./chunker";
 
@@ -84,27 +89,47 @@ export function episodeBodySources(
 ): EpisodeBodySource[] {
   const collected = parseCollectedFile(rawText);
   if (collected) {
-    const sources: EpisodeBodySource[] = [];
-    // **前から順に探す。** 同じ本文が二度出てくる合本でも、2話目の位置を
-    // 1話目の位置と取り違えない
-    let searchFrom = 0;
-    for (const inner of collected) {
-      if (!inner.body.trim()) continue;
-      const located = locateBody(rawText, inner.body, searchFrom);
-      searchFrom = located.nextSearchIndex;
-      sources.push({
-        filePath,
-        body: inner.body,
-        // 合本の中の1話は、始まりも終わりも同じ話数である
-        chapterStart: inner.chapter,
-        chapterEnd: inner.chapter,
-        lineOffset: located.line,
-        insideCollected: true,
-      });
-    }
-    return sources;
+    return collectedBodySources(filePath, rawText, collected).filter(
+      (source): source is EpisodeBodySource => source !== undefined
+    );
   }
+  return singleBodySource(filePath, rawText, episode);
+}
 
+/**
+ * 合本の中の話ごとの本文。**並びは `collected` と同じ**で、本文の無い話は
+ * undefined を置く（カーソルから引いた「何番目の話か」と添字を合わせるため）
+ */
+function collectedBodySources(
+  filePath: string,
+  rawText: string,
+  collected: readonly CollectedEpisode[]
+): Array<EpisodeBodySource | undefined> {
+  // **前から順に探す。** 同じ本文が二度出てくる合本でも、2話目の位置を
+  // 1話目の位置と取り違えない
+  let searchFrom = 0;
+  return collected.map((inner) => {
+    if (!inner.body.trim()) return undefined;
+    const located = locateBody(rawText, inner.body, searchFrom);
+    searchFrom = located.nextSearchIndex;
+    return {
+      filePath,
+      body: inner.body,
+      // 合本の中の1話は、始まりも終わりも同じ話数である
+      chapterStart: inner.chapter,
+      chapterEnd: inner.chapter,
+      lineOffset: located.line,
+      insideCollected: true,
+    };
+  });
+}
+
+/** 合本でないファイルの本文。中身が無ければ空 */
+function singleBodySource(
+  filePath: string,
+  rawText: string,
+  episode: EpisodeChapterRange
+): EpisodeBodySource[] {
   const body = parseEpisodeMetadata(rawText).body;
   if (!body.trim()) return [];
   const located = locateBody(rawText, body, 0);
@@ -118,6 +143,52 @@ export function episodeBodySources(
       insideCollected: false,
     },
   ];
+}
+
+/** ファイルの中の「この話」を決めた結果 */
+export type EpisodeSourcePick =
+  | {
+      kind: "found";
+      source: EpisodeBodySource;
+      /** 合本の中の何番目の話か（1始まり）。合本でなければ無い */
+      insideNumber?: number;
+    }
+  /** 合本なのに、カーソルの行が分からない。どの話かを決められない */
+  | { kind: "needsLine" }
+  /** 本文が無い話 */
+  | { kind: "empty"; chapter: number | null };
+
+/**
+ * ファイルの中から「この話」の本文を1つ取り出す（設計書6.17.2「この話だけの抽出」）。
+ *
+ * 合本ではカーソルのある話。**いま居る話の決め方は、前後の話への移動・投稿用の
+ * コピー・この話の PDF と同じ1か所**（`collectedEpisodeIndexAt`）。
+ *
+ * **行が分からない合本で、1話目とみなさない。** コピーや PDF は1話目とみなすが、
+ * こちらは AI へ送って資料に書くので、取り違えの害が大きい。決められないときは
+ * そう返し、呼んだ側が送らずに止める。
+ *
+ * @param line カーソルの行（1始まり。ファイル全体での行）
+ */
+export function pickEpisodeSource(
+  filePath: string,
+  rawText: string,
+  episode: EpisodeChapterRange,
+  line: number | undefined
+): EpisodeSourcePick {
+  const collected = parseCollectedFile(rawText);
+  if (collected && collected.length > 1) {
+    if (line === undefined || !Number.isInteger(line) || line < 1) {
+      return { kind: "needsLine" };
+    }
+    const at = collectedEpisodeIndexAt(collectedEpisodeStarts(rawText), line);
+    const source = collectedBodySources(filePath, rawText, collected)[at];
+    return source
+      ? { kind: "found", source, insideNumber: at + 1 }
+      : { kind: "empty", chapter: collected[at]?.chapter ?? null };
+  }
+  const [source] = episodeBodySources(filePath, rawText, episode);
+  return source ? { kind: "found", source } : { kind: "empty", chapter: episode.chapterStart };
 }
 
 /**

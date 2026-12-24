@@ -88,6 +88,7 @@ describe("コマンドの登録が、取りやめを名乗る", () => {
 
   for (const [command, variable] of [
     ["novelai.extractSettings", "extracted"],
+    ["novelai.extractSettingsEpisode", "extracted"],
     ["novelai.generateSynopses", "generated"],
   ] as const) {
     test(`${command}：関数が取りやめと返したら CHECK_CANCELLED`, () => {

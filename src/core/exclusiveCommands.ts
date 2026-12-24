@@ -34,6 +34,14 @@ export interface ExclusiveCommand {
    * 止まっている操作だけ**に置く——待っていても終わらないので、抜け方を言う
    */
   busyHint?: string;
+  /**
+   * 同時に走らせない相手の組。**同じ組の操作は、IDが違っても片方が動いている間は断る。**
+   *
+   * IDごとの塞ぎだけでは、作品全体の一括抽出とこの話だけの抽出が同時に走る。
+   * どちらも同じ台帳を読んでから同じ台帳へ書くので、同じ人物が2人できたり、
+   * 承認待ちの更新案を互いに上書きしたりする（2026-12-23）
+   */
+  group?: "extractAll";
 }
 
 export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
@@ -71,7 +79,12 @@ export const EXCLUSIVE_COMMANDS: readonly ExclusiveCommand[] = [
   { id: "novelai.extractAbilitiesOnly", label: "能力抽出" },
   { id: "novelai.extractOrganizationsOnly", label: "組織抽出" },
   { id: "novelai.extractWorldOnly", label: "世界観抽出" },
-  { id: "novelai.extractSettings", label: "一括抽出" },
+  { id: "novelai.extractSettings", label: "一括抽出", group: "extractAll" },
+  {
+    id: "novelai.extractSettingsEpisode",
+    label: "設定一括抽出（この話）",
+    group: "extractAll",
+  },
   { id: "novelai.runProofreadingSuite", label: "校正一括実行" },
   { id: "novelai.generateSynopses", label: "各話あらすじ" },
   { id: "novelai.proposeChapters", label: "章立て提案" },
@@ -125,7 +138,12 @@ export function exclusiveLabelOf(id: string): string | undefined {
   return BY_ID.get(id)?.label;
 }
 
-/** 2度目の実行を断る文 */
+/** 同時に走らせない相手の組。組を持たない操作なら `undefined` */
+export function exclusiveGroupOf(id: string): string | undefined {
+  return BY_ID.get(id)?.group;
+}
+
+/** 2度目の実行を断る文。**いま動いているほうのID**を渡す（組で断るときは押したIDと違う） */
 export function exclusiveBusyMessage(id: string): string {
   const entry = BY_ID.get(id);
   return `「${entry?.label ?? id}」はいま動いています。${entry?.busyHint ?? "終わるまでお待ちください。"}`;

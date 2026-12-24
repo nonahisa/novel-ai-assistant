@@ -320,6 +320,25 @@ describe("設定資料の抽出の1行", () => {
   test("中止した回は、資料を書き換えていないことまで書く", () => {
     expect(describeExtractionCancelled()).toContain("資料は書き換えていません");
   });
+
+  test("この話だけの回は、行の頭で分かる（省けばこれまでの字）", () => {
+    const counts = {
+      added: 1,
+      updated: 0,
+      rejected: 0,
+      conflicts: 0,
+      folded: 0,
+      failedChunks: 0,
+      saved: 1,
+      pendingUpdates: 0,
+      cacheWarnings: 0,
+    };
+    const name = "設定資料の抽出（この話：第3話）";
+
+    expect(describeExtractionLog(counts, name)).toMatch(/^設定資料の抽出（この話：第3話） → 新規 1名/);
+    expect(describeExtractionCancelled(name)).toMatch(/^設定資料の抽出（この話：第3話） → 中止しました/);
+    expect(describeExtractionCancelled()).toMatch(/^設定資料の抽出 → 中止しました/);
+  });
 });
 
 /**

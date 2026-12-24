@@ -114,7 +114,15 @@ describe("実行の札の配り先", () => {
     */
     const direct = source.includes(`label: "${label}"`);
     const viaSuiteLabel = source.includes("label: suiteLabel") && source.includes(`"${label}"`);
-    expect(direct || viaSuiteLabel, `label: "${label}" で札を取っていません`).toBe(true);
+    // 設定資料の抽出は、この話だけの回に範囲を足した名前（runName）で取る（設計書6.17.2）。
+    // 作品全体の回は範囲が空で、名前はこれまでどおり
+    const viaRunName =
+      source.includes("label: runName") &&
+      source.includes(`const runName = \`${label}\${scopeNote}\``);
+    expect(
+      direct || viaSuiteLabel || viaRunName,
+      `label: "${label}" で札を取っていません`
+    ).toBe(true);
   });
 
   test("チャンクを繰り返す機能が、素の進捗のまま残っていない", () => {
