@@ -3,7 +3,6 @@ import type { WorkEntry } from "../models/types";
 import {
   atomicWriteFile,
   createManagedRecoveryPath,
-  pruneManagedRecoveries,
 } from "./atomicWrite";
 import { hasUnsavedEdits } from "./documentDirty";
 import {
@@ -381,9 +380,8 @@ export async function applyDuplicateIdPlan(
   }
 
   await putNoteBack(snapshot, carried.length > 0 ? noteOf(carried) : undefined);
-  for (const change of plan.changes) {
-    await pruneManagedRecoveries(at(change.kind === "rewrite" ? change.path : change.from));
-  }
+  // 古い控えは整理しない。設定資料の置き場は、どこも控えを消していない（`atomicWrite.ts` の
+  // `replaceKeepingRecovery`）。ここで5世代に減らすと、溜まっていた作者の前の版をまとめて消す
   return { recoveryPaths };
 }
 

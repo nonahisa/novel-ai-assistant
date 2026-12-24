@@ -940,7 +940,8 @@ async function askDifference(input: {
     await vscode.commands.executeCommand("vscode.diff", left, right, `${input.title}：手元 ↔ 届いた本文`, { preview: false });
     const picked = await showQuickPickKeepingFocus(
       [
-        { label: "$(check) 手元のまま", action: "keep" as const },
+        // 閉じる道を兼ねる（閉じても「手元のまま」。同じ意味の行を2つ並べない）
+        cancelItem("手元のまま"),
         { label: "$(files) 別のファイルで追加", action: "side" as const },
         ...(input.canReplace
           ? [
@@ -961,7 +962,7 @@ async function askDifference(input: {
         ignoreFocusOut: true,
       }
     );
-    return picked?.action ?? "keep";
+    return picked && "action" in picked ? picked.action : "keep";
   } finally {
     await closeDiff(left);
     provider.dispose();

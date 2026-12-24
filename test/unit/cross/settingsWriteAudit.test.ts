@@ -152,13 +152,15 @@ describe("設定と台帳を書く経路", () => {
     /*
       動かしてから作る2手は、作るほうが失敗する・間で落ちると、ファイルが場所から無くなる。
       書き換えは `atomicWrite.ts` の `replaceKeepingRecovery` を通す。回復先へ動かしてよいのは、
-      作者が取り下げた人物・資料（作り直さない）と、名前を変えた人物の元のファイルだけ
+      作者が取り下げた人物・資料（作り直さない）と、名前を変えた人物の元のファイルだけ。
+      番号の重なりの直し（`duplicateIdStore.ts`）は、新しい番号のファイルを作って照らしたあとで、
+      元のファイルを移す（順は `duplicateIdStore.test.ts` が見る）
     */
     const movers = readdirSync(CORE)
       .filter((name) => name.endsWith(".ts"))
       .filter((name) => readFileSync(resolve(CORE, name), "utf8").includes("createManagedRecoveryPath("))
       .sort();
-    expect(movers).toEqual(["atomicWrite.ts", "characterStore.ts", "settingsStore.ts", "textFile.ts"]);
+    expect(movers).toEqual(["atomicWrite.ts", "characterStore.ts", "duplicateIdStore.ts", "settingsStore.ts", "textFile.ts"]);
 
     for (const name of [
       "allowedFactContradictionStore.ts",
