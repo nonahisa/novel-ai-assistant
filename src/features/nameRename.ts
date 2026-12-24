@@ -340,7 +340,7 @@ async function collectIssues(
   character: Character,
   mapping: RenameMappingEntry[]
 ): Promise<Omit<RenameCharacterResult, "pending"> | undefined> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");
     return undefined;

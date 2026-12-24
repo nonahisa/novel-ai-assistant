@@ -2,6 +2,7 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import type { EpisodeFile, WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
+import { describeUnreadableFolders } from "../core/unreadableFolders";
 import { readWorkFormat } from "../core/workFormatStore";
 import { readWorkGoalsOrEmpty } from "../core/workGoalsStore";
 import { buildEpisodeCountTable } from "../core/episodeCharTable";
@@ -56,7 +57,11 @@ export async function collectTargetSheetWritten(
 ): Promise<TargetSheetWrittenRecord> {
   let facts: TargetSheetWritten = {};
   try {
-    const { episodes } = await scanWork(work);
+    const { episodes, unreadableFolders } = await scanWork(work);
+    // 少ない数字が「書けた実績」としてシートに残るので、抜けがあることも一緒に残す
+    if (unreadableFolders?.length) {
+      notices.push(`${describeUnreadableFolders(work, unreadableFolders)}を読めず、中の話は数えていません`);
+    }
     facts = await collectWritten(work, episodes, deviceId, notices);
   } catch (error) {
     // 話の一覧そのものが取れない（作品フォルダーが読めない等）。

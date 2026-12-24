@@ -320,8 +320,10 @@ async function followNoteCover(
       // 扉絵の名前は、保存先が大小を分けないことがあるので小文字でそろえて比べる
       const cover = noteCoverFileName(from).toLowerCase();
       try {
-        const episodes = known ?? (await scanWork(work)).episodes;
-        return episodes.some(
+        const scan = known ? undefined : await scanWork(work);
+        // 読めないフォルダーの記事が使っているかもしれない。下の「分からないとき」と同じ側へ倒す
+        if (scan?.unreadableFolders?.length) return true;
+        return (known ?? scan?.episodes ?? []).some(
           (one) =>
             !path.isSamePath(one.filePath, from) &&
             !path.isSamePath(one.filePath, to) &&

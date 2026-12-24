@@ -13,6 +13,7 @@ import { readMemoMarkers, writeMemoMarkers } from "../core/memoMarkerStore";
 import { WorkConfigMissingError } from "../core/workKindStore";
 import { linesStartingWithMarkers } from "../core/sceneMemo";
 import { scanWork } from "../core/scanner";
+import { describeUnreadableFolders } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { formatChapterLabel } from "../core/episodeLabel";
 import { readWorkFormat } from "../core/workFormatStore";
@@ -107,6 +108,8 @@ export interface MarkedLines {
   places: string[];
   /** 読めなかった話（競合の跡・読み取りの失敗）。数えられなかったことを隠さない */
   unreadable: number;
+  /** 中を読めなかったフォルダーの呼び名。無ければ空 */
+  skippedFolders?: string;
 }
 
 /**
@@ -123,6 +126,7 @@ export async function findMarkedLines(work: WorkEntry, added: MemoMarkers): Prom
   }
   const places: string[] = [];
   let unreadable = 0;
+  const skippedFolders = describeUnreadableFolders(work, scan.unreadableFolders ?? []);
   for (const episode of scan.episodes) {
     if (episode.hasConflictMarkers) {
       unreadable += 1;
@@ -139,7 +143,7 @@ export async function findMarkedLines(work: WorkEntry, added: MemoMarkers): Prom
       places.push(`${episodeLabel(episode, format)} ${line}行目`);
     }
   }
-  return { places, unreadable };
+  return { places, unreadable, skippedFolders };
 }
 
 function episodeLabel(episode: EpisodeFile, format: WorkFormatKey | undefined): string {
@@ -155,7 +159,8 @@ async function confirmSwitch(
   const shown = found.places.slice(0, 5).join("、");
   const rest = found.places.length > 5 ? ` ほか${found.places.length - 5}か所` : "";
   const unreadable =
-    found.unreadable > 0 ? `（読めなかった話が${found.unreadable}話あり、そこは数えていません）` : "";
+    (found.unreadable > 0 ? `（読めなかった話が${found.unreadable}話あり、そこは数えていません）` : "") +
+    (found.skippedFolders ? `（${found.skippedFolders}を読めず、中の話は数えていません）` : "");
   const detail =
     found.places.length > 0
       ? `「${work.title}」の本文に、${memoMarkerLabels(added)} で始まる行が${found.places.length}か所あります` +

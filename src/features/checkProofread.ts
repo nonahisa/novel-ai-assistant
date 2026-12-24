@@ -731,7 +731,7 @@ async function collectChunks(
     }
   | undefined
 > {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !options.filePaths });
   const memoMarkers = await readMemoMarkers(work);
   const isTarget = (filePath: string): boolean =>
     !options.filePaths ||

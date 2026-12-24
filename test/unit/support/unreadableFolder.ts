@@ -1,6 +1,7 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as os from "node:os";
+import { FileSystemError, workspace } from "./vscodeStub";
 
 /**
  * フォルダーの**一覧だけ**を読めなくする（中のファイルは名指しなら在ると分かる）。「読めない」を「消した」と
@@ -29,4 +30,19 @@ export function denyListing(folder: string): { denied: boolean; restore: () => v
   } catch {
     return { denied: true, restore };
   }
+}
+
+/**
+ * `workspace.fs` の作り物で、指定したフォルダーの一覧だけを断る（中のファイルは名指しなら読める）。
+ * 権限に頼らないので、どの機械・CI でも同じに起きる。`workspace.fs` を入れ替えたあとに呼ぶ。
+ */
+export function refuseListing(isRefused: (folder: string) => boolean): void {
+  const fs = workspace.fs as unknown as {
+    readDirectory(uri: { fsPath: string }): Promise<unknown>;
+  };
+  const real = fs.readDirectory.bind(fs);
+  fs.readDirectory = async (uri) => {
+    if (isRefused(uri.fsPath)) throw new FileSystemError("アクセスが拒否されました", "NoPermissions");
+    return real(uri);
+  };
 }

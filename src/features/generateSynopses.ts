@@ -108,7 +108,7 @@ export async function generateSynopses(
   const resolved = await ensureConfigured(registry, "generate");
   if (!resolved) return "failed";
 
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");
     return "failed";

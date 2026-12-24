@@ -142,7 +142,7 @@ async function collectCandidates(
   work: WorkEntry,
   filePaths: string[] | undefined
 ): Promise<CollectedCandidates> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !filePaths });
   const memoMarkers = await readMemoMarkers(work);
   const keepWords = await new KeepWordStore(work).loadWords();
   // 壊れていれば例外のまま上へ返す（直さず止める。実装ルール2）

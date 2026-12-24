@@ -10,6 +10,7 @@ import {
 } from "../core/collectedSections";
 import { formatChapterLabel } from "../core/episodeLabel";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { readWorkFormat } from "../core/workFormatStore";
 import type { Chapter, ChapterSet } from "../models/chapter";
@@ -67,6 +68,12 @@ export async function chaptersFromHeadings(work: WorkEntry): Promise<boolean> {
   }
 
   const scan = await scanWork(work);
+  // 抜けた話のある章立てを保存すると、次に押しても「既に章があります」で残りの章が立たない
+  const blocked = unreadableFolderStop("章を立てていません", work, scan);
+  if (blocked) {
+    void vscode.window.showWarningMessage(blocked);
+    return false;
+  }
   if (scan.episodes.length === 0) {
     void vscode.window.showWarningMessage("本文ファイルが見つかりません。");
     return false;

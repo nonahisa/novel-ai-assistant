@@ -57,7 +57,7 @@ import { cancelItem, isCancelItem } from "../views/dialogs";
 async function pickScope(
   work: WorkEntry
 ): Promise<{ files: string[]; label: string } | undefined> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   // **.txt にも振る**（作者の裁定、2026-10-24 夜）。0.111.4 までは内部記法で
   // しか書けなかったので .md に限っていたが、いまは書き方をファイルの種類で
   // 選ぶ（`rubyNotationFor`。手で振るルビと同じ）

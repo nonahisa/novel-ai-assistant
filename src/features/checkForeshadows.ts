@@ -1392,7 +1392,7 @@ async function collectChunks(
   chunkSettings: ReturnType<typeof readChunkSettings>,
   options: { merge?: boolean; filePaths?: string[] } = {}
 ): Promise<CollectedChunks> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !options.filePaths });
   const memoMarkers = await readMemoMarkers(work);
   const format = await readWorkFormat(work);
   const chunks: Chunk[] = [];

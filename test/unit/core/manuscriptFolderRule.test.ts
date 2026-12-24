@@ -110,6 +110,18 @@ describe("本文の置き場の決め方", () => {
     expect(await decide(tree(["本文", "001.txt"]))).toBe(ROOT);
   });
 
+  test("本文フォルダーの中を読めなければ、直下に原稿があっても切り替えない（空と読まない）", async () => {
+    const io = tree(["本文/001.txt", "001.txt"]);
+    const list = io.list;
+    expect(await decide({ ...io, list: (at) => (at === P.manuscript ? undefined : list(at)) })).toBe(P.manuscript);
+  });
+
+  test("本文フォルダーの下の章だけ読めないときも同じ", async () => {
+    const io = tree(["本文/第1章/001.txt", "001.txt"]);
+    const list = io.list;
+    expect(await decide({ ...io, list: (at) => (at.endsWith("第1章") ? undefined : list(at)) })).toBe(P.manuscript);
+  });
+
   test("「見つからない」以外の失敗は投げる（直下へ黙って切り替えない）", async () => {
     const denied = new Error("権限がありません");
     const io = {

@@ -592,7 +592,7 @@ interface PickedEpisode {
 async function pickEpisode(
   work: WorkEntry
 ): Promise<PickedEpisode | undefined> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");
     return undefined;

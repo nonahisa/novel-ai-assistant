@@ -178,7 +178,7 @@ export async function runSettingsExtraction(
   ).chunk.chars;
 
   // 切る。**競合マーカーのあるファイルはAIに掛けない**（規則1）
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   const memoMarkers = await readMemoMarkers(work);
   const episodes =
     filePaths.length > 0

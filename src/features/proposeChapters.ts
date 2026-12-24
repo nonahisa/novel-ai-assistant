@@ -18,6 +18,7 @@ import {
   type ChapterGroup,
 } from "../core/chapterGrouping";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readWorkFormat } from "../core/workFormatStore";
 import type { WorkFormatKey } from "../core/workFormat";
 import {
@@ -1045,6 +1046,12 @@ async function collectMaterial(
   }
 
   const scan = await scanWork(work);
+  // 章の切れ目は全部の話の並びで決まる。抜けたまま AI に頼むと、料金をかけて違う切れ目を出す
+  const blocked = unreadableFolderStop("章立ての提案を頼んでいません", work, scan);
+  if (blocked) {
+    void vscode.window.showWarningMessage(blocked);
+    return undefined;
+  }
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");
     return undefined;

@@ -14,6 +14,7 @@ import { editorLockOf } from "../core/fileLockStore";
 import { reviewLockDetailFor, watchReviewLock } from "./manuscriptReviewLock";
 import { refreshEditorLocksOnOpen } from "./editorLockRefresh";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { pathExists } from "../core/fileSystem";
 import { nextEpisodeFileNameLike } from "../core/episodeRenumber";
 import {
@@ -6076,7 +6077,14 @@ export class ManuscriptEditorProvider
       return;
     }
 
-    const { episodes, manuscriptDir } = await scanWork(found.work);
+    const scan = await scanWork(found.work);
+    const { episodes, manuscriptDir } = scan;
+    // 最新話が読めないフォルダーの中にあると、手前の話を最新と取り違え、同じ番号の話をもう1つ作る
+    const blocked = unreadableFolderStop("最新話を決められませんでした", found.work, scan);
+    if (blocked) {
+      void vscode.window.showWarningMessage(blocked);
+      return;
+    }
 
     // **白紙かどうかは、いま開いている本文で判断できることがある。**
     // 同じファイルなら読み直さない（保存前の状態が正しい）
@@ -6177,7 +6185,8 @@ export class ManuscriptEditorProvider
       return;
     }
 
-    const { episodes, manuscriptDir } = await scanWork(found.work);
+    const scan = await scanWork(found.work);
+    const { episodes, manuscriptDir } = scan;
     const at = episodes.findIndex((episode) =>
       samePath(episode.filePath, current)
     );
@@ -6207,6 +6216,14 @@ export class ManuscriptEditorProvider
       // 設計書6.25.5）。話を行き来するたびに縦横や大きさが戻ると、
       // 移るたびに指定し直すことになる
       await this.openAsManuscript(episodes[step.index].filePath, document);
+      return;
+    }
+
+    // 後ろの話が読めないフォルダーの中にあると、最終話と取り違えて同じ番号の話を作る。
+    // 在る話へ移るのは止めない（上で済んでいる）
+    const blocked = unreadableFolderStop("次の話を作っていません", found.work, scan);
+    if (blocked) {
+      void vscode.window.showWarningMessage(blocked);
       return;
     }
 

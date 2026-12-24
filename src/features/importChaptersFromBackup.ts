@@ -28,6 +28,7 @@ import { formatChapterLabel } from "../core/episodeLabel";
 import { logFailure, logLine, useLogFile } from "../core/logger";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { readWorkFormat } from "../core/workFormatStore";
 import {
@@ -405,7 +406,8 @@ async function recordOutlineEpisodeIds(
     return false;
   }
 
-  const locals = await readLocalOutline(work);
+  const locals = await readLocalOutlineOrWarn(work);
+  if (!locals) return false;
   const plan = planOutlineEpisodeIds(outline, matchOutlineEpisodes(outline, locals), ledger, site);
   const updates: QueuedPostingUpdate[] = plan.add.map((entry) => ({
     kind: "episode",
@@ -534,7 +536,8 @@ export async function applyChapterOutline(
     set = null;
   }
 
-  const locals = await readLocalOutline(work);
+  const locals = await readLocalOutlineOrWarn(work);
+  if (!locals) return false;
   const plan = planChapterImport({
     outline,
     locals,
@@ -651,10 +654,14 @@ async function chooseChapters(
 
 /**
  * 手元の話を、作品一覧に出る順で読む。**読めなかったファイルは、ファイル名の話数と題だけで照らす**
- * （1話読めないだけで全体を止めない）。
+ * （1話読めないだけで全体を止めない）。フォルダーごと読めないときは、どの話があるかも
+ * 分からないので投げる（文は作者に見せられる形）。
  */
 async function readLocalOutline(work: WorkEntry) {
   const scan = await scanWork(work);
+  // 抜けた話のある並びで章を当てると、章の始まりが隣の話にずれる（番号の記録も同じ）
+  const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+  if (blocked) throw new Error(blocked);
   const format = await readWorkFormat(work);
   const sources = await withProgress("この作品の話を読んでいます…", async () => {
     const read: LocalOutlineSource[] = [];
@@ -670,6 +677,18 @@ async function readLocalOutline(work: WorkEntry) {
     return read;
   });
   return localOutlineOf(sources);
+}
+
+async function readLocalOutlineOrWarn(
+  work: WorkEntry
+): Promise<Awaited<ReturnType<typeof readLocalOutline>> | undefined> {
+  try {
+    return await readLocalOutline(work);
+  } catch (error) {
+    report("章立ての取り込み：手元の話を読めなかった", work, error);
+    void vscode.window.showErrorMessage(error instanceof Error ? error.message : String(error));
+    return undefined;
+  }
 }
 
 async function readOrNull(work: WorkEntry, filePath: string): Promise<string | null> {

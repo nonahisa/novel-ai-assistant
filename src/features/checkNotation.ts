@@ -193,7 +193,7 @@ async function runNotationCheck(
   work: WorkEntry,
   tally: NotationTally
 ): Promise<NotationCheckRunResult | undefined> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   tally.total = scan.episodes.length;
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");

@@ -1,0 +1,70 @@
+import * as path from "./pathText";
+
+/**
+ * 本文の下に読めないフォルダーがあったとき（設計書5.4.1「読めないフォルダーを、無いとみなさない」）。
+ *
+ * 走査（`scanner.ts`）は、読めないフォルダーがあっても残りの話を返す。1つ読めないだけで作品一覧ごと
+ * 空にしないためである。そのかわり、読めなかった場所を必ず結果に持たせ（`unreadableFolders`）、使う側が選ぶ。
+ *
+ * - **止める**：抜けたまま形になるもの（書き出し・新話投稿）と、「無い」をもとに番号を振る・足す・片づけるもの
+ * - **知らせる**：残りで進めて害の無いもの（検知・抽出・画面）。知らせは走査の側から1か所で出す
+ *
+ * 文の組み立てだけを持つ（`vscode` を使わない）。
+ */
+
+/** 走査の結果のうち、ここで見る分。**作り物の走査（試験・古い控え）では欄が無いことがある** */
+export interface ScanReach {
+  readonly unreadableFolders?: readonly string[];
+}
+
+interface WorkPlace {
+  readonly title: string;
+  readonly folderPath: string;
+}
+
+/** 次に作者がすること。原因は決めつけない（分かるのは「一覧を読めなかった」ことだけ） */
+export const UNREADABLE_FOLDER_NEXT =
+  "同期やウイルス対策のソフトが一時的に使っていることがあります。少し待ってから、もう一度お試しください。";
+
+/** 「本文/第2章」のフォルダー。2つ以上なら残りを数で言う。作品フォルダーからの道で書く */
+export function describeUnreadableFolders(work: WorkPlace, folders: readonly string[]): string {
+  const names = folders.map((folder) => {
+    const relative = path.relative(work.folderPath, folder).replace(/\\/g, "/");
+    return relative === "" ? "作品のフォルダー" : `「${relative}」のフォルダー`;
+  });
+  return names.length > 1 ? `${names[0]}ほか${names.length - 1}つ` : (names[0] ?? "");
+}
+
+/**
+ * 始める前に止める知らせ。読めないフォルダーが無ければ undefined（そのまま進む）。
+ *
+ * @param notDone 済んでいないこと（「書き出していません」）。**文の頭に置く**——作者は最初の1文で成否を読む
+ */
+export function unreadableFolderStop(
+  notDone: string,
+  work: WorkPlace,
+  scan: ScanReach
+): string | undefined {
+  const folders = scan.unreadableFolders ?? [];
+  if (folders.length === 0) return undefined;
+  return (
+    `${notDone}。「${work.title}」の${describeUnreadableFolders(work, folders)}を読めず、` +
+    `中にどの話があるか分からないためです。${UNREADABLE_FOLDER_NEXT}`
+  );
+}
+
+/**
+ * 止めずに進めるときの知らせ。
+ *
+ * @param running 作者が押した操作の途中か。画面の裏の走査なら false（操作が欠けたとは言わない）
+ */
+export function unreadableFolderNotice(
+  work: WorkPlace,
+  folders: readonly string[],
+  running: boolean
+): string {
+  const where = `「${work.title}」の${describeUnreadableFolders(work, folders)}を読めません。`;
+  return running
+    ? `${where}中の話を除いて進めています。${UNREADABLE_FOLDER_NEXT}`
+    : `${where}中の話は、作品一覧にも字数にも入っていません（消したわけではありません）。${UNREADABLE_FOLDER_NEXT}`;
+}

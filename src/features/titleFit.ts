@@ -257,7 +257,7 @@ export async function measureTitleFit(
 
 /** 測る題を集める（作品タイトルと、題のある話） */
 async function collectTargets(work: WorkEntry) {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   const format = await readWorkFormat(work);
   const episodes = scan.episodes
     // 合本はファイルの題が中の話の題ではない。中の話ごとの題は

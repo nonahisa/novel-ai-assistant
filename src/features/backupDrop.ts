@@ -55,6 +55,7 @@ import { ChapterStore } from "../core/chapterStore";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { PostingStore } from "../core/postingStore";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import {
   inspectWorkBackup,
   WorkZipError,
@@ -344,6 +345,11 @@ async function localHeadOf(work: WorkEntry): Promise<string | null> {
     );
     return null;
   }
+  // 頭の話が抜けていると、別の作品と同じように低い率になる。比べない側へ倒す
+  if (scan.unreadableFolders?.length) {
+    logStep(`相談パネル：「${work.title}」に読めないフォルダーがあるため、本文の一致率では比べませんでした`);
+    return null;
+  }
   const files: { text: string | null }[] = [];
   let head = "";
   for (const episode of scan.episodes) {
@@ -557,6 +563,9 @@ async function mergeIntoWork(
     "手元の原稿と比べています…",
     () => readLocalSources(work)
   );
+  // **「手元に無い話」に数えて二重に足さない**（設計書5.4.1）。足すものを決める前に止める
+  const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+  if (blocked) return { message: blocked };
 
   const plan = planBackupMerge({
     inspection: picked.inspection,

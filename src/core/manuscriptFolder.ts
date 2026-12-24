@@ -37,7 +37,7 @@ export async function resolveManuscriptDir(
       try {
         return await r.readDirectory(location);
       } catch {
-        // 読めないフォルダーは一括読みでも飛ばされる。同じく「無い」とみなす
+        // 「空」とは分けて返す（どうみなすかは `manuscriptDirSteps` が決める）
         return undefined;
       }
     },

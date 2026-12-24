@@ -83,7 +83,7 @@ export async function collectManuscriptChunks(params: {
   wholeRead?: boolean;
 }): Promise<ManuscriptChunks> {
   const { work, info, options, fixedCost, outputTuning, logLabel } = params;
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !options.filePaths });
   const memoMarkers = await readMemoMarkers(work);
   const format = await readWorkFormat(work);
   const targets = options.filePaths

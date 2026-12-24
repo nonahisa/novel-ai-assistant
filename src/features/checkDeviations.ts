@@ -642,7 +642,7 @@ async function collectEpisodes(
   work: WorkEntry,
   filePaths?: string[]
 ): Promise<{ episodes: Episode[]; unreadableEpisodes: number }> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !filePaths });
   const memoMarkers = await readMemoMarkers(work);
   const format = await readWorkFormat(work);
   const out: Episode[] = [];

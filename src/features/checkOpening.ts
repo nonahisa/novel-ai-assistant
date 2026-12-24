@@ -336,7 +336,7 @@ export interface OpeningMaterial {
 export async function collectOpening(
   work: WorkEntry
 ): Promise<{ ok: true; material: OpeningMaterial } | { ok: false; reason: string }> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   if (scan.episodes.length === 0) {
     return { ok: false, reason: "本文ファイルが見つかりません。" };
   }

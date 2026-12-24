@@ -2729,6 +2729,8 @@ export class SettingsPanel {
   private async knownChapters(): Promise<Set<number>> {
     try {
       const scan = await scanWork(this.work);
+      // 読めない話を「作品に無い話」と読むと、正しい提案まで落とす。下の失敗と同じく照合しない
+      if (scan.unreadableFolders?.length) return new Set();
       return knownChaptersOf(scan.episodes);
     } catch (error) {
       useLogFile(this.work.folderPath);

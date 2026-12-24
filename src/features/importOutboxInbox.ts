@@ -4,6 +4,7 @@ import { SAVE_AND_SYNC_COMMAND, saveAndSyncLabel } from "../core/syncEntryNames"
 import { reviewLockEditorLogin } from "./manuscriptReviewLock";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { readBytesIfExists, readLedgerBytes } from "../core/ledgerRead";
 import { UTF8_CONVERT_HINT, UTF8_CONVERT_WHERE, asSentence } from "../core/utf8ConvertHint";
@@ -135,8 +136,12 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
       return bytes.byteLength > 0 ? new TextDecoder().decode(bytes) : undefined;
     },
     async listBodyFiles() {
-      const { episodes } = await scanWork(work);
-      return episodes.map((episode) =>
+      const scan = await scanWork(work);
+      // 読めないフォルダーの話を「本文のファイルではありません」と断ると、箱ごと片づけられて
+      // 出先で書いた本文が消える。投げて、本文にも箱にも触る前に止める（設計書5.4.1）
+      const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+      if (blocked) throw new Error(blocked);
+      return scan.episodes.map((episode) =>
         path.relative(work.folderPath, episode.filePath).split("\\").join("/")
       );
     },

@@ -124,13 +124,20 @@ export interface FileReader {
    * - `.` で始まる名前は飛ばす（`.git`・`.aiwriter`。両方の経路で同じ）
    * - **並びは名前順**。経路や OS で一覧の順が変わらないようにする
    * - 読めなかったファイルは `unreadable` を立てて残す（捨てない）
+   * - **読めなかったフォルダーは `onUnreadable` へ渡し、残りを読み続ける**（2026-12-24）。
+   *   黙って飛ばすと、中の話が「無い」ことになり、1話だけの本を「できた」と言う。
+   *   「無い」（歩いている間に消えた）は渡さない
    */
   readTextTree(
     dirPath: string,
     accept: TreeAccept,
-    maxDepth?: number
+    maxDepth?: number,
+    onUnreadable?: UnreadableFolderReport
   ): Promise<TreeFile[]>;
 }
+
+/** 一括読みが読めなかったフォルダーの受け手 */
+export type UnreadableFolderReport = (dirPath: string, error: unknown) => void;
 
 /**
  * 名前順にそろえる。
@@ -198,15 +205,16 @@ const vscodeReader: FileReader = {
       return [name, kind] as [string, FileKind];
     });
   },
-  async readTextTree(dirPath, accept, maxDepth = defaultTreeDepth()) {
+  async readTextTree(dirPath, accept, maxDepth = defaultTreeDepth(), onUnreadable) {
     const result: TreeFile[] = [];
     const walk = async (current: string, depth: number): Promise<void> => {
       if (depth > maxDepth) return;
       let entries: Array<[string, FileKind]>;
       try {
         entries = await vscodeReader.readDirectory(current);
-      } catch {
-        // 読めないフォルダーで走査を止めない（元の `collectTextFiles` と同じ）
+      } catch (error) {
+        // 読めないフォルダーで走査を止めない。どこを読めなかったかは呼び手へ渡す
+        if (!isNotFound(error)) onUnreadable?.(current, error);
         return;
       }
       for (const [name, kind] of byName(entries)) {
@@ -270,7 +278,7 @@ async function createNodeReader(): Promise<FileReader> {
      * 混んだ拡張機能ホストでは `await` から戻るまでが待ち時間なので、
      * 回数そのものを減らすことに意味がある（1作品＝1回）。
      */
-    async readTextTree(dirPath, accept, maxDepth = defaultTreeDepth()) {
+    async readTextTree(dirPath, accept, maxDepth = defaultTreeDepth(), onUnreadable) {
       const result: TreeFile[] = [];
       const walk = (current: string, depth: number): void => {
         if (depth > maxDepth) return;
@@ -284,8 +292,9 @@ async function createNodeReader(): Promise<FileReader> {
                 : "other";
             return [entry.name, kind] as [string, FileKind];
           });
-        } catch {
-          // 読めないフォルダーで走査を止めない（元の `collectTextFiles` と同じ）
+        } catch (error) {
+          // 読めないフォルダーで走査を止めない。どこを読めなかったかは呼び手へ渡す
+          if (!isNotFound(error)) onUnreadable?.(current, error);
           return;
         }
         for (const [name, kind] of byName(entries)) {
@@ -334,8 +343,8 @@ function createDispatchingReader(node: FileReader): FileReader {
     readFile: (filePath) => pick(filePath).readFile(filePath),
     stat: (filePath) => pick(filePath).stat(filePath),
     readDirectory: (dirPath) => pick(dirPath).readDirectory(dirPath),
-    readTextTree: (dirPath, accept, maxDepth) =>
-      pick(dirPath).readTextTree(dirPath, accept, maxDepth),
+    readTextTree: (dirPath, accept, maxDepth, onUnreadable) =>
+      pick(dirPath).readTextTree(dirPath, accept, maxDepth, onUnreadable),
   };
 }
 

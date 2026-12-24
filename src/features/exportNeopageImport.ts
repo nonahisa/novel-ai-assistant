@@ -2,6 +2,7 @@ import * as vscode from "vscode";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { bookChaptersOf } from "../core/bookChapters";
 import { extractEpisodeParts } from "../core/episodeCopy";
@@ -29,7 +30,7 @@ import {
  *
  * ## 止める場合（どれも、何も書かずに理由を出す）
  *
- * - 読めない話・未解決の競合を含む話がある：作品まるごとを取り込む用途なので、
+ * - 読めないフォルダー・読めない話・未解決の競合を含む話がある：作品まるごとを取り込む用途なので、
  *   1話でも抜けると、ネオページ側の話の並びがずれる。PDF のように外して続けない
  * - 1話が10万字を超える：勝手に分けない。どの話が何字かを出す
  * - 保存先が作品フォルダーの中（`.aiwriter/` の下を除く）：原稿と同じ場所に置くと、
@@ -43,6 +44,11 @@ export async function exportNeopageImport(
   workFolders: readonly string[]
 ): Promise<void> {
   const scan = await scanWork(work);
+  const blocked = unreadableFolderStop("書き出していません", work, scan);
+  if (blocked) {
+    await vscode.window.showErrorMessage(blocked);
+    return;
+  }
   if (scan.episodes.length === 0) {
     void vscode.window.showInformationMessage(`「${work.title}」に本文のファイルが見つかりません。`);
     return;

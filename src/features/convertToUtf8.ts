@@ -124,7 +124,7 @@ async function readCandidates(
   work: WorkEntry,
   focusPath: string | undefined
 ): Promise<{ candidates: Utf8Candidate[]; focusIsEpisode: boolean } | undefined> {
-  const { episodes } = await scanWork(work);
+  const { episodes } = await scanWork(work, { announce: true });
   const filePaths = episodes.map((episode) => episode.filePath);
   // 知らせから名指しされたファイル（plot.md など、話でないもの）も「この原稿」として扱う
   const focusIsEpisode =

@@ -54,6 +54,8 @@ import {
   scanWork,
   type ScanTiming,
 } from "./core/scanner";
+import { unreadableFolderStop } from "./core/unreadableFolders";
+import { registerUnreadableFolderNotice } from "./features/unreadableFolderNotice";
 import { createMaintenanceTrigger } from "./core/maintenanceTrigger";
 import { SUPPORTED_EXTENSIONS, WorkEntry } from "./models/types";
 import {
@@ -1659,6 +1661,8 @@ export async function activate(
     作品を開いたときに訊く（`renameDriftChecker`。合図は下の2か所）
   */
   context.subscriptions.push(
+    // 走査が読めなかったフォルダーを知らせる（設計書5.4.1）
+    registerUnreadableFolderNotice(),
     registerExplorerRenameFollow((filePath) => findWorkForPath(registry, filePath))
   );
   const renameDriftChecker = new RenameDriftChecker({
@@ -2930,6 +2934,12 @@ export async function activate(
         return undefined;
       }
       const scan = await scanWork(work);
+      // 次の話の番号も、割り込ませる場所も、全部の話の並びで決まる（設計書5.4.1）
+      const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+      if (blocked) {
+        void vscode.window.showErrorMessage(blocked);
+        return undefined;
+      }
       // 1行目（バックアップでは話の題）を題にしてファイル名に付けるときは、サブタイトルの
       // 案と同じ手当て（見た目を新しい名前へ持って行き、古い面を閉じる。設計書6.25.5）
       const renameHooks = {
@@ -6637,7 +6647,13 @@ export async function activate(
         // いても、原稿が直下にあれば直下へ足す（一覧に出る場所と揃える）
         const manuscriptDir = await resolveManuscriptDir(p);
 
-        const episodes = await treeProvider.getEpisodes(work);
+        const known = await treeProvider.getEpisodesForNumbering(work);
+        const blocked = unreadableFolderStop("新しい話を作っていません", work, known);
+        if (blocked) {
+          void vscode.window.showErrorMessage(blocked);
+          return;
+        }
+        const { episodes } = known;
         const parsed = episodes.map((e) =>
           parseEpisodeFileName(e.fileName)
         );
@@ -10516,9 +10532,14 @@ export async function activate(
     registerCommand("novelai.insertEpisodeBefore", async (picked?: EpisodeNode) => {
       const node = requireTreeNode(picked, "この話の前に挿入");
       if (!node) return;
-      const episodes = await treeProvider.getEpisodes(node.work);
+      const known = await treeProvider.getEpisodesForNumbering(node.work);
+      const blocked = unreadableFolderStop("話を挿入していません", node.work, known);
+      if (blocked) {
+        void vscode.window.showErrorMessage(blocked);
+        return;
+      }
       const { insertEpisodeBefore } = await import("./features/insertEpisode.js");
-      const result = await insertEpisodeBefore(node.work, node.episode, episodes);
+      const result = await insertEpisodeBefore(node.work, node.episode, known.episodes);
       if (result.changed) treeProvider.refresh(node.work.id);
       if (result.newFilePath) {
         // 新規作成した回は「保存でファイル数が変わった回」に当たるため、
@@ -10538,14 +10559,19 @@ export async function activate(
       async (picked?: EpisodeNode) => {
         const node = requireTreeNode(picked, "この話を削除（話数を詰める）");
         if (!node) return;
-        const episodes = await treeProvider.getEpisodes(node.work);
+        const known = await treeProvider.getEpisodesForNumbering(node.work);
+        const blocked = unreadableFolderStop("話を削除していません", node.work, known);
+        if (blocked) {
+          void vscode.window.showErrorMessage(blocked);
+          return;
+        }
         const { removeEpisodeAndRenumber } = await import(
           "./features/removeEpisode.js"
         );
         const result = await removeEpisodeAndRenumber(
           node.work,
           node.episode,
-          episodes
+          known.episodes
         );
         if (result.changed) treeProvider.refresh(node.work.id);
       }

@@ -7,6 +7,7 @@ import { conflictFixHint } from "../core/syncEntryNames";
 import * as path from "../core/paths";
 import type { EpisodeFile, WorkEntry, WorkPdfExportConfig } from "../models/types";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile, type TextFileContent } from "../core/textFile";
 import { bookChaptersOf } from "../core/bookChapters";
 import { collectedEpisodeAt } from "../core/episodeCopy";
@@ -83,6 +84,12 @@ import { logFailure, useLogFile } from "../core/logger";
  */
 export async function exportPdf(work: WorkEntry): Promise<void> {
   const scan = await scanWork(work);
+  // 抜けた話のある PDF を作らない（設計書5.4.1）。紙や範囲を選ばせる前に止める
+  const blocked = unreadableFolderStop("書き出していません", work, scan);
+  if (blocked) {
+    await vscode.window.showErrorMessage(blocked);
+    return;
+  }
   if (scan.episodes.length === 0) {
     void vscode.window.showInformationMessage(
       `「${work.title}」に本文のファイルが見つかりません。`
@@ -540,6 +547,8 @@ export async function planPdfExportForRequest(
   | { ok: false; reason: string; nextAction?: string }
 > {
   const scan = await scanWork(work);
+  const blocked = unreadableFolderStop("書き出していません", work, scan);
+  if (blocked) return { ok: false, reason: blocked };
   if (scan.episodes.length === 0) {
     return {
       ok: false,

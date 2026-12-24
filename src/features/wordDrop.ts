@@ -7,6 +7,7 @@ import { episodePathFor } from "../core/bookStore";
 import { nextChapterNumber, parseEpisodeFileName } from "../core/episodeParser";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { NOTATION_CLASH_ADVICE, describeNotationClashLines } from "../core/docxToMarkdown";
 import { readTextFile } from "../core/textFile";
 import {
@@ -275,6 +276,10 @@ async function addToWork(
   logStep(
     `相談パネル：Word 原稿「${fileName}」→ 足す先「${work.title}」${note ? `（${note}）` : "（作者が選んだ）"}`
   );
+
+  // 読めないフォルダーの中に、これから付ける番号の話があるかもしれない（同じ話数が2つになる）
+  const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+  if (blocked) return { message: blocked };
 
   const number = nextChapterNumber(
     scan.episodes.map((episode) => parseEpisodeFileName(episode.fileName))

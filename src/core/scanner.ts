@@ -106,6 +106,32 @@ export interface ScanWorkOptions {
    * バイトを抱え続けることになる。
    */
   readonly keepBytes?: boolean;
+  /**
+   * 作者が押した操作の走査か（検知・抽出など、残りの話で進めるもの）。読めないフォルダーが
+   * あれば、そのつど知らせる。付けなければ、同じ場所では1度だけ（`setUnreadableFolderListener`）
+   */
+  readonly announce?: boolean;
+}
+
+/** 走査が読めなかったフォルダー */
+export interface UnreadableFolderEvent {
+  readonly work: WorkEntry;
+  /** 読めなかった場所。**空のときも呼ぶ**——読めるようになったことを受け手が知るため */
+  readonly folders: ReadonlyArray<{ readonly path: string; readonly reason: string }>;
+  readonly announce: boolean;
+}
+
+/*
+  **画面へ知らせる口**（`setAiGrayResolver` と同じ、モジュールに1つの値）。走査を呼ぶ所は90か所ほど
+  あり、1つずつに知らせを書くと必ず書き漏らす。core から画面は触らないので、起動時に受け手を置いてもらう
+  （`features/unreadableFolderNotice.ts`）。置かれる前は何も知らせない。
+*/
+let unreadableFolderListener: ((event: UnreadableFolderEvent) => void) | undefined;
+
+export function setUnreadableFolderListener(
+  listener: ((event: UnreadableFolderEvent) => void) | undefined
+): void {
+  unreadableFolderListener = listener;
 }
 
 export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): Promise<{
@@ -127,6 +153,14 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
    * 作品情報と同じく、落としたことが分かるように返す（登録の知らせに出す）。
    */
   nonEpisodeFiles: string[];
+  /**
+   * 中を読めなかったフォルダー（絶対パス）。ふつうは空（設計書5.4.1）。
+   *
+   * **中の話は `episodes` にも `stats` にも入っていない。** 空でないときに `episodes` に無い話を
+   * 「無い」とみなさない——書き出し・新しい話の番号・片づけは、始める前に止める
+   * （`core/unreadableFolders.ts` の `unreadableFolderStop`）
+   */
+  unreadableFolders: string[];
   /** 何にどれだけかかったか（設計書6.107）。**使わなくてよい** */
   timing: ScanTiming;
   /**
@@ -202,10 +236,18 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
     読む中身も順番も前と同じで、変わるのは `await` の回数だけである。
   */
   const bulkStartedAt = performance.now();
+  const unreadable: Array<{ path: string; reason: string }> = [];
   const files = await reader.readTextTree(
     targetDir,
-    acceptManuscriptEntry(p.settings, p.root)
+    acceptManuscriptEntry(p.settings, p.root),
+    undefined,
+    (dirPath, error) =>
+      unreadable.push({
+        path: dirPath,
+        reason: error instanceof Error ? error.message : String(error),
+      })
   );
+  unreadableFolderListener?.({ work, folders: unreadable, announce: options.announce === true });
   const bulkMs = performance.now() - bulkStartedAt;
   /*
     **1ファイルも読まなければ「読み」は0のまま**（0.74.11 で割った境目）。
@@ -456,6 +498,7 @@ export async function scanWork(work: WorkEntry, options: ScanWorkOptions = {}): 
     manuscriptDir: targetDir,
     workInfoFiles,
     nonEpisodeFiles,
+    unreadableFolders: unreadable.map((entry) => entry.path),
     ...(config?.kind ? { configuredKind: config.kind } : {}),
     ...(options.keepBytes
       ? {

@@ -107,6 +107,8 @@ interface LoadedWork {
   stats: WorkStats;
   /** 設定ファイルに書かれた種類（設計書6.109。走査が読んだものを借りる） */
   configuredKind?: WorkKindKey;
+  /** 走査が中を読めなかったフォルダー（設計書5.4.1）。ふつうは空 */
+  unreadableFolders: readonly string[];
 }
 
 /** 前回の一覧の控え（設計書6.107）を使うための口 */
@@ -2281,6 +2283,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
       episodes: result.episodes,
       stats: result.stats,
       configuredKind: result.configuredKind,
+      unreadableFolders: result.unreadableFolders ?? [],
     };
     /*
       **走っているあいだに捨てられた走査は、控えに書き戻さない**（0.105.2）。
@@ -2315,6 +2318,21 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
   /** 走査済みの話数情報を返す（コマンド側から利用） */
   async getEpisodes(work: WorkEntry): Promise<EpisodeFile[]> {
     return (await this.load(work)).episodes;
+  }
+
+  /**
+   * 話の番号を振る・付け替える操作が使う一覧（読めなかったフォルダーつき。設計書5.4.1）。
+   *
+   * 控えに読めなかったフォルダーがあれば、読み直してから返す。控えのままだと、読めるように
+   * なったあとに押し直しても止まり続ける
+   */
+  async getEpisodesForNumbering(
+    work: WorkEntry
+  ): Promise<{ episodes: EpisodeFile[]; unreadableFolders: readonly string[] }> {
+    const known = await this.load(work);
+    if (known.unreadableFolders.length === 0) return known;
+    this.refresh(work.id);
+    return this.load(work);
   }
 
   /**

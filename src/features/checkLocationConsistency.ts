@@ -88,7 +88,7 @@ export async function collectLocationContradictions(
 
   // 置き場所を探すのは、食い違いが見つかったときだけ（全話を読むので）
   const episodes: EpisodeText[] = [];
-  for (const episode of (await scanWork(work)).episodes) {
+  for (const episode of (await scanWork(work, { announce: true })).episodes) {
     try {
       const file = await readTextFile(episode.filePath);
       // 競合マーカーのある話は、どちらが本文か決められないので探さない

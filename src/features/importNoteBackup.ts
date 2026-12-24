@@ -52,6 +52,7 @@ import * as path from "../core/paths";
 import { writePlotSections } from "../core/plotFile";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import {
   decodeBytes,
   getOpenDocumentText,
@@ -659,6 +660,8 @@ async function findLocalArticles(
         `「${work.title}」の中を読めず、手元に同じ記事があるかを確かめられないため、取り込んでいません（${messageOf(error)}）。`
       );
     }
+    const blocked = unreadableFolderStop("取り込んでいません", work, scan);
+    if (blocked) throw new ImportStopped(blocked);
     for (const episode of scan.episodes) {
       // 合本は、どの話のことかをファイルで指せない
       if (episode.collectedCount !== null || numbered.has(episodePathFor(work.folderPath, episode.filePath))) continue;

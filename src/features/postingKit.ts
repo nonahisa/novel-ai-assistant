@@ -56,6 +56,7 @@ import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
 import type { Chapter } from "../models/chapter";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { extractEpisodeParts } from "../core/episodeCopy";
 // 貼り付け先ごとの分岐は、入口ではなく変換の側に置く（設計書6.84）
@@ -221,9 +222,23 @@ async function postNewEpisodeInSession(
     右クリックから始めた回は、どの話かが既に分かっている。
     ——ただし初回の設定（基準線）には話の一覧が要るので、そのときは読む。
   */
-  let scanned: EpisodeFile[] | undefined;
-  const episodesOf = async (): Promise<EpisodeFile[]> =>
-    (scanned ??= (await scanWork(work)).episodes);
+  let scanned: Awaited<ReturnType<typeof scanWork>> | undefined;
+  const scanOnce = async (): Promise<Awaited<ReturnType<typeof scanWork>>> =>
+    (scanned ??= await scanWork(work));
+  const episodesOf = async (): Promise<EpisodeFile[]> => (await scanOnce()).episodes;
+
+  /*
+    **話の一覧をもとに決める回は、読めないフォルダーがあれば始めない**（設計書5.4.1）。
+    未投稿の話がその中にあると「未投稿の話はありません」と言い、手前の話を飛ばして先の話を出す。
+    初回の設定も「どの話まで出したか」を一覧から選ぶので同じ
+  */
+  if (!episode || ledger.sites.length === 0) {
+    const blocked = unreadableFolderStop("投稿を始めていません", work, await scanOnce());
+    if (blocked) {
+      void vscode.window.showWarningMessage(blocked);
+      return { changed: false, postedNew: false };
+    }
+  }
 
   // **対象サイトは作品ごとに選ぶ**（6.68.3の3）。noteに出していない作品で
   // noteを訊かないための設定で、初回の1度だけ答えてもらう
@@ -354,7 +369,7 @@ async function postNewEpisodeInSession(
   */
   let chapterName: Promise<string | undefined> | undefined;
   const chapterOf = () =>
-    (chapterName ??= chapterNameOf(work, target, episodesOf));
+    (chapterName ??= chapterNameOf(work, target, scanOnce));
 
   const skipped: PostingSiteId[] = [];
   let aborted = false;
@@ -445,7 +460,7 @@ async function postNewEpisodeInSession(
 async function chapterNameOf(
   work: WorkEntry,
   target: EpisodeFile,
-  episodesOf: () => Promise<EpisodeFile[]>
+  scanOnce: () => Promise<Awaited<ReturnType<typeof scanWork>>>
 ): Promise<string | undefined> {
   let chapters: Chapter[];
   try {
@@ -464,8 +479,15 @@ async function chapterNameOf(
   }
   // 章の無い作品では走査しない（話が決まっている回は走査しない約束を守る）
   if (chapters.length === 0) return undefined;
+  const scan = await scanOnce();
+  // 章の始まりの話が読めないフォルダーの中だと、手前の章の題になる（設計書5.4.1）
+  const blocked = unreadableFolderStop("章の題は入れずにコピーします", work, scan);
+  if (blocked) {
+    void vscode.window.showWarningMessage(blocked);
+    return undefined;
+  }
   return chapterNameOfEpisode(
-    await episodesOf(),
+    scan.episodes,
     chapters,
     work.folderPath,
     target.filePath
@@ -1455,8 +1477,14 @@ export async function configurePostingSites(
     }
     if (goAhead) {
       const format = await readWorkFormat(work);
-      const { episodes } = await scanWork(work);
-      await applyBaseline(store, work, withNewSites, episodes, format);
+      const scan = await scanWork(work);
+      // 並ばない話があると、その話より後ろの線を引けない。投稿先の設定は上で保存できている
+      const blocked = unreadableFolderStop("投稿済みの基準線は引いていません", work, scan);
+      if (blocked) {
+        void vscode.window.showWarningMessage(blocked);
+        return { changed: true };
+      }
+      await applyBaseline(store, work, withNewSites, scan.episodes, format);
     }
   }
 

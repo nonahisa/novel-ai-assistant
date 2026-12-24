@@ -239,7 +239,7 @@ export async function findConflictedFiles(
   run?: GitCommandRunner
 ): Promise<ConflictedFile[]> {
   const unmerged = new Set(await unmergedPaths(work.folderPath, run));
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   const files: ConflictedFile[] = [];
 
   for (const episode of scan.episodes) {

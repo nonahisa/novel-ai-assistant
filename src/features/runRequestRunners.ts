@@ -469,7 +469,7 @@ async function readText(filePath: string): Promise<string | undefined> {
  * （独自に数えると、確認に出す量と実際が食い違う）。
  */
 async function measureTarget(work: WorkEntry, file: string | undefined): Promise<RunMeasure> {
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: file === undefined });
   if (scan.episodes.length === 0) {
     return { ok: false, reason: "本文ファイルが見つかりません。" };
   }
@@ -857,7 +857,7 @@ async function runSynopses(
       nextAction: "AI設定（または機能別AI割当）で使うAIを選んでください",
     };
   }
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: filePaths.length === 0 });
   const episodes =
     filePaths.length > 0
       ? scan.episodes.filter((episode) =>

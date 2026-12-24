@@ -790,7 +790,7 @@ async function findEpisode(
   work: WorkEntry,
   chapter: number
 ): Promise<LoadedEpisode | undefined> {
-  const { episodes } = await scanWork(work);
+  const { episodes } = await scanWork(work, { announce: true });
   const episode = episodes.find(
     (entry) => episodePlotChapterOf(entry) === chapter
   );

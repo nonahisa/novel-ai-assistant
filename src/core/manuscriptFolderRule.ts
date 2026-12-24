@@ -39,8 +39,8 @@ export type Listing = ReadonlyArray<readonly [name: string, kind: EntryKind]>;
  *
  * - `kind`：その場所の種類。**見つからなければ `missing`**。それ以外の
  *   失敗は呼び手が投げる（読めない事情を握りつぶして直下へ切り替えない）
- * - `list`：フォルダーの中身。**読めなければ `undefined`**（一括読みでも
- *   飛ばされるので、同じく「無い」とみなす）
+ * - `list`：フォルダーの中身。**読めなければ `undefined`**。「空」とは分ける
+ *   （`manuscriptDirSteps`）
  */
 export type ManuscriptDirStep =
   | { readonly op: "kind"; readonly path: string }
@@ -117,6 +117,10 @@ export async function resolveManuscriptDirAsync(
  * 「0話」と「全話」に分かれると、同期そのものを信用できなくなる。
  * 空のフォルダーを「無いのと同じ」と扱えば、どの機械でも同じ結果になる。
  *
+ * **本文フォルダーの中を読めないときは、原稿が「ある」とみなす**（2026-12-24）。
+ * 空と読むと直下へ切り替わり、新しい話が本文フォルダーの外へ置かれる。読めなかった
+ * ことは走査の一括読みが見つけて知らせる。直下の側は今までどおり「無い」とみなす
+ *
  * **空のフォルダーを消したり作ったりはしない**（作者のファイルに触らない）。
  *
  * 下見は名前だけを見て、**原稿を1件見つけたところでやめる**。本文を
@@ -131,7 +135,7 @@ function* manuscriptDirSteps(p: ManuscriptPaths): Steps<string> {
   if (sameFolder(p.manuscript, p.root)) return p.manuscript;
 
   const accept = acceptManuscriptEntry(p.settings, p.root);
-  if (yield* containsManuscript(p.manuscript, accept, () => true)) {
+  if (yield* containsManuscript(p.manuscript, accept, () => true, true)) {
     return p.manuscript;
   }
   // **直下の README や AI への指示書は原稿に数えない**（走査と同じ外し方）。
@@ -140,7 +144,8 @@ function* manuscriptDirSteps(p: ManuscriptPaths): Steps<string> {
   const rootHasManuscript = yield* containsManuscript(
     p.root,
     accept,
-    (filePath) => !isKnownNonManuscript(filePath, p.root, p.settings)
+    (filePath) => !isKnownNonManuscript(filePath, p.root, p.settings),
+    false
   );
   return rootHasManuscript ? p.root : p.manuscript;
 }
@@ -167,11 +172,13 @@ function* containsManuscript(
   dir: string,
   accept: ManuscriptAccept,
   countsAsManuscript: (filePath: string) => boolean,
+  /** 中を読めないフォルダーに当たったときの答え */
+  whenUnreadable: boolean,
   depth = 0
 ): Steps<boolean> {
   if (depth > MANUSCRIPT_TREE_DEPTH) return false;
   const entries = yield* listOf(dir);
-  if (entries === undefined) return false;
+  if (entries === undefined) return whenUnreadable;
   const visible = entries.filter(([name]) => !name.startsWith("."));
   for (const [name, kind] of visible) {
     if (kind !== "file") continue;
@@ -182,7 +189,7 @@ function* containsManuscript(
     if (kind !== "directory") continue;
     const full = path.join(dir, name);
     if (!accept(name, "directory", full)) continue;
-    if (yield* containsManuscript(full, accept, countsAsManuscript, depth + 1)) {
+    if (yield* containsManuscript(full, accept, countsAsManuscript, whenUnreadable, depth + 1)) {
       return true;
     }
   }

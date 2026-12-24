@@ -640,7 +640,7 @@ async function startRangeReview(
   work: WorkEntry,
   activeUri: vscode.Uri | undefined
 ): Promise<void> {
-  const { episodes } = await scanWork(work);
+  const { episodes } = await scanWork(work, { announce: true });
   if (episodes.length === 0) {
     void vscode.window.showWarningMessage("この作品には、校閲できる話がありません。");
     return;

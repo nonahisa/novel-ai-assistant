@@ -289,7 +289,7 @@ export async function checkTypos(
   // 育つと足りなくなった。組み上がったプロンプトの実測から決める道
   // （`contextSizeForPrompt`）へ揃え、出力の見込みだけを渡す。
 
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: !options.filePaths });
   const memoMarkers = await readMemoMarkers(work);
   if (scan.episodes.length === 0) {
     vscode.window.showWarningMessage("本文ファイルが見つかりません。");

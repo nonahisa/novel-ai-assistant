@@ -16,6 +16,7 @@ import {
   type BookConfig,
 } from "../models/book";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile, type TextFileContent } from "../core/textFile";
 import { bookChaptersOf } from "../core/bookChapters";
 import { atomicWriteFile } from "../core/atomicWrite";
@@ -194,6 +195,9 @@ type EpubExportOutcome =
  */
 async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
   const scan = await scanWork(work);
+  // **抜けた話のある本を「書き出しました」と言わない**（設計書5.4.1）。組んだあとでは見分けられない
+  const blocked = unreadableFolderStop("書き出していません", work, scan);
+  if (blocked) return { ok: false, level: "error", message: blocked };
   // 作品のメモの印（設計書6.40.8）。本へ入れない行を決める。壊れた設定では投げる
   const memoMarkers = await readMemoMarkers(work);
   if (scan.episodes.length === 0) {

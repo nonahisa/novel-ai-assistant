@@ -36,6 +36,7 @@ import {
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { fromLfText } from "../core/eolSpace";
 import { scanWork } from "../core/scanner";
+import { unreadableFolderStop } from "../core/unreadableFolders";
 import { nextChapterNumber, parseEpisodeFileName } from "../core/episodeParser";
 import type { MissingEpisodeFile } from "../core/backupMissingEpisodes";
 import type { WorkEntry } from "../models/types";
@@ -735,6 +736,11 @@ async function saveAsNewEpisode(
     void vscode.window.showErrorMessage(
       `「${work.title}」の原稿を読めませんでした：${error instanceof Error ? error.message : String(error)}`
     );
+    return;
+  }
+  const blocked = unreadableFolderStop("新しい話を作っていません", work, scan);
+  if (blocked) {
+    void vscode.window.showErrorMessage(blocked);
     return;
   }
   const number = nextChapterNumber(

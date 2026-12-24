@@ -291,7 +291,7 @@ async function collectOccurrences(
   const result = new Map<string, PlaceView[]>();
   if (owners.size === 0) return result;
 
-  const scan = await scanWork(work);
+  const scan = await scanWork(work, { announce: true });
   for (const episode of scan.episodes) {
     let text: string;
     try {

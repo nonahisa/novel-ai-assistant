@@ -54,7 +54,7 @@ interface Skipped {
 }
 
 export async function unifyEol(work: WorkEntry): Promise<void> {
-  const { episodes } = await scanWork(work);
+  const { episodes } = await scanWork(work, { announce: true });
   const entries: EolAuditEntry[] = episodes.map((episode) => ({
     filePath: episode.filePath,
     eol: episode.eol ?? null,
