@@ -126,3 +126,173 @@ describe("名前を変えるあいだに一覧を読む", () => {
     expect((await new CharacterStore(work).loadAll()).characters[0].name).toBe("主人公");
   });
 });
+
+/**
+ * 名前を変えたあとに失敗したとき（2026-12-25 のレビュー）。人物とそのほかの置き場で同じ口を通すので、
+ * 同じ形で両方を見る。**どの失敗でも、前の中身がどこかに在る**こと、知らせの文が本当のことだけを言うこと。
+ */
+const STORES = [
+  {
+    label: "人物",
+    folder: "characters",
+    before: "char_001_主人公.json",
+    after: "char_001_相馬誠.json",
+    make: () => {
+      const store = new CharacterStore(work);
+      return {
+        load: async () => void (await store.loadAll()),
+        save: (name: string) => store.saveOrUpdate(emptyCharacter("char_001", name)),
+      };
+    },
+    names: ["主人公", "相馬 誠"],
+  },
+  {
+    label: "能力（場所・組織・世界観・伏線も同じ置き場）",
+    folder: "abilities",
+    before: "abil_001_火の術.json",
+    after: "abil_001_炎の術.json",
+    make: () => {
+      const store = createAbilityStore(work);
+      return {
+        load: async () => void (await store.loadAll()),
+        save: (name: string) => store.saveAll([emptyAbility("abil_001", name)]),
+      };
+    },
+    names: ["火の術", "炎の術"],
+  },
+];
+
+describe.each(STORES)("名前を変えたあとの失敗：$label", ({ folder, before, after, make, names }) => {
+  const dir = () => path.join(work.folderPath, "設定", folder);
+  const nameOf = (uri: unknown) => path.basename((uri as { fsPath: string }).fsPath);
+  /** 前の名前で1件置き、読み込んだ置き場を返す */
+  async function ready() {
+    const first = make();
+    await first.save(names[0]);
+    const store = make();
+    await store.load();
+    const old = await fsp.readFile(path.join(dir(), before), "utf8");
+    return { store, old };
+  }
+  /** 失敗を差し込む。`undefined` を返した手はふつうに通す */
+  function failing(when: (step: string, args: never[]) => Error | undefined | Promise<undefined>) {
+    const base = workspace.fs as unknown as Fs;
+    const wrapped: Fs = { ...base };
+    for (const step of ["readFile", "writeFile", "rename", "delete", "copy"]) {
+      if (!base[step]) continue;
+      wrapped[step] = async (...args: never[]) => {
+        const error = await when(step, args);
+        if (error) throw error;
+        return base[step](...args);
+      };
+    }
+    workspace.fs = wrapped as never;
+    return () => (workspace.fs = base as never);
+  }
+  const stopped = async (work: Promise<unknown>): Promise<Error & { recoveryPaths?: readonly string[] }> => {
+    try {
+      await work;
+    } catch (error) {
+      return error as Error;
+    }
+    throw new Error("止まるはずの保存が通った");
+  };
+  const everything = async (): Promise<string[]> => {
+    const all = (await fsp.readdir(dir(), { recursive: true, withFileTypes: true })).filter((entry) => entry.isFile());
+    return Promise.all(all.map((entry) => fsp.readFile(path.join(entry.parentPath, entry.name), "utf8")));
+  };
+
+  test("消してから置く道で、消したあとに全部失敗しても、前の中身は控えに残る", async () => {
+    setOneStepReplaceForTests(false);
+    const { store, old } = await ready();
+    let gone = false;
+    const restore = failing((step, args) => {
+      if (step === "delete" && nameOf(args[0]) === after) {
+        gone = true;
+        return undefined;
+      }
+      return gone && (step === "rename" || step === "writeFile" || step === "copy") ? new Error("回線が切れました") : undefined;
+    });
+    const error = await stopped(store.save(names[1]));
+    restore();
+    expect(gone).toBe(true);
+    expect(await everything()).toContain(old);
+    // 無いファイルを「残した」と言わない。控えの場所は言う
+    for (const file of error.recoveryPaths ?? []) await expect(fsp.stat(file)).resolves.toBeDefined();
+    expect(error.recoveryPaths?.length).toBeGreaterThan(0);
+  });
+
+  test("照合のあと、名前を変える前に外で書き換えられたら、その中身を残して止める", async () => {
+    const { store, old } = await ready();
+    const outside = old.replace(names[0], `${names[0]}の書き足し`);
+    let first = true;
+    const restore = failing(async (step, args) => {
+      if (step === "rename" && first && nameOf(args[0]) === before) {
+        first = false;
+        await fsp.writeFile(path.join(dir(), before), outside);
+      }
+      return undefined;
+    });
+    await stopped(store.save(names[1]));
+    restore();
+    expect(await files(folder)).toEqual([before]);
+    expect(await fsp.readFile(path.join(dir(), before), "utf8")).toBe(outside);
+  });
+
+  test("書き終えたあと、前の名前を確かめる読みだけが失敗しても、保存できたものを失敗と言わない", async () => {
+    const { store } = await ready();
+    let moved = false;
+    const restore = failing((step, args) => {
+      if (step === "rename" && nameOf(args[0]) === before) moved = true;
+      return moved && step === "readFile" && nameOf(args[0]) === before ? new Error("EPERM") : undefined;
+    });
+    await store.save(names[1]);
+    restore();
+    expect(await files(folder)).toEqual([after]);
+  });
+
+  test("前の名前で外から書き直されたら、外の中身を残し、自分の分を片づける", async () => {
+    const { store, old } = await ready();
+    let done = false;
+    let moved = false;
+    const restore = failing(async (step, args) => {
+      if (step === "rename" && nameOf(args[0]) === before) moved = true;
+      if (moved && !done && step === "readFile" && nameOf(args[0]) === after) {
+        done = true;
+        await fsp.writeFile(path.join(dir(), before), old);
+      }
+      return undefined;
+    });
+    await stopped(store.save(names[1]));
+    restore();
+    expect(await files(folder)).toEqual([before]);
+  });
+
+  test("書けず、名前も戻せなければ、新しい名前に在ると言い、そのまま押し直せる", async () => {
+    const { store, old } = await ready();
+    const restore = failing((step, args) => {
+      if (step === "writeFile") return new Error("ディスクの空きがありません");
+      return step === "rename" && nameOf(args[0]) === after ? new Error("掴まれています") : undefined;
+    });
+    const error = await stopped(store.save(names[1]));
+    restore();
+    expect(await files(folder)).toEqual([after]);
+    expect(await fsp.readFile(path.join(dir(), after), "utf8")).toBe(old);
+    expect(error.message).toContain(after);
+    // 動かしたのは自分なので、「外で変更された」と言わずに保存できる
+    await store.save(names[1]);
+    expect((await fsp.readFile(path.join(dir(), after), "utf8")).includes(names[1])).toBe(true);
+  });
+});
+
+test("まとめて保存の途中で止まったら、残りの件数も言う", async () => {
+  const store = createAbilityStore(work);
+  await store.saveAll([emptyAbility("abil_001", "火の術"), emptyAbility("abil_002", "水の術"), emptyAbility("abil_003", "風の術")]);
+  await store.loadAll();
+  const base = workspace.fs as unknown as Fs;
+  workspace.fs = { ...base, rename: async () => { throw new Error("掴まれています"); } } as never;
+  await expect(
+    store.saveAll([emptyAbility("abil_001", "炎の術"), emptyAbility("abil_002", "氷の術"), emptyAbility("abil_003", "嵐の術")])
+  ).rejects.toThrow(/あとの2件も保存していません/);
+  workspace.fs = base as never;
+});

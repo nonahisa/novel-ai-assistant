@@ -356,6 +356,116 @@ export async function replaceKeepingRecovery(
   return { kind: "placed" };
 }
 
+/** 名前も変わる置き換えが止まったとき */
+export interface RenamedReplaceFailure {
+  /** `rename`＝名前を変えられない（元のまま）、`changed`＝外で変わっていた、`write`＝中身を書けない */
+  reason: "rename" | "changed" | "write";
+  /** 作者に見せる文。`label` は「人物「…」のファイル」の形 */
+  messageFor(label: string): string;
+  /** 前の中身が、新しい名前のまま残っている（戻せなかった）。呼び手は控えの場所をここへ直す */
+  stayedAt?: string;
+  /** 作者が見に行く場所。**いま在るものだけ** */
+  paths: string[];
+}
+
+/**
+ * 設定資料の名前が変わり、ファイルの名前も変わる置き換えの**ただ1つの口**（人物・能力・場所・組織・
+ * 世界観・伏線。設計書5.4.1）。**先にファイルの名前を変え、それから中身を `replaceKeepingRecovery` で書く**
+ * （2026-12-25）。前は新しいほうを作ってから元を消していて、そのあいだに一覧を読んだ所が
+ * 「重複しています」と読んだ。
+ *
+ * - 途中で落ちても、前の中身が新しい名前で1つ読める（読む側はファイル名の頭の番号だけを見る）
+ * - 中身を書けなければ名前を戻す。戻せなければ、新しい名前に在ることを `stayedAt` で返す
+ * - 中身を書いたあと、外（同期・別のアプリ）が前の名前で書き直していたら、外の中身を残し、自分の分を
+ *   片づけて止める。残すと同じ番号の資料が2つになる
+ *
+ * 1手の置き換えが使えない場所（ブラウザ版）では、中身を書くあいだ一瞬だけファイルが無い。
+ * 失敗しても前の中身は控えに残る。
+ *
+ * @returns 書けたら undefined
+ */
+export async function renameAndReplace(
+  from: string,
+  to: string,
+  bytes: Uint8Array,
+  snapshot: string
+): Promise<RenamedReplaceFailure | undefined> {
+  const fromUri = path.toUri(from);
+  const toUri = path.toUri(to);
+  // 名前を変えるだけでも「作られた」と知らせが来る。自分の分と分かるようにしておく
+  writeObserver?.(to);
+  try {
+    await vscode.workspace.fs.rename(fromUri, toUri, { overwrite: false });
+  } catch (error) {
+    return {
+      reason: "rename",
+      messageFor: (label) => `${label}の名前を変えられませんでした（元のファイルはそのままです）: ${errorMessage(error)}`,
+      paths: [],
+    };
+  }
+
+  const changedMessage = (label: string): string => `${label}は読み込み後に変更されています。`;
+  let failure: RenamedReplaceFailure;
+  try {
+    const written = await replaceKeepingRecovery(to, bytes, snapshot);
+    if (written.kind === "placed") {
+      // 確かめる読みが失敗しただけなら、保存は済んでいる。前の名前のファイルが本当に在れば、
+      // 次に読むときに番号の重なりとして見つかる
+      const cameBack = await readFileIfExists(fromUri).catch(() => undefined);
+      if (!cameBack) return undefined;
+      const cleaned = await deleteIfOwn(toUri, bytes);
+      return {
+        reason: "changed",
+        messageFor: (label) =>
+          cleaned ? changedMessage(label) : `${changedMessage(label)} 新しい名前のファイルも残っています。`,
+        paths: cleaned ? [] : [from, to],
+      };
+    }
+    failure = { reason: "changed", messageFor: changedMessage, paths: [] };
+  } catch (error) {
+    failure = {
+      reason: "write",
+      messageFor: (label) =>
+        error instanceof KeepingReplaceError
+          ? error.messageFor(label)
+          : `${label}を保存できませんでした: ${errorMessage(error)}`,
+      // 控えの段で止まったときの「触れなかったファイル」は、名前を戻せば要らない
+      paths: error instanceof KeepingReplaceError && error.recoveryPath ? [error.recoveryPath] : [],
+    };
+  }
+
+  // 戻すほうも自分の操作だが、外で変わっていたときは知らせを消さない
+  if (failure.reason === "write") writeObserver?.(from);
+  try {
+    await vscode.workspace.fs.rename(toUri, fromUri, { overwrite: false });
+    return failure;
+  } catch (error) {
+    const left = await readFileIfExists(toUri).catch(() => undefined);
+    // 外で消された・作り直しまで失敗した。新しい名前には無いので、在るとは言わない
+    if (!left) return failure;
+    return {
+      ...failure,
+      messageFor: (label) =>
+        `${failure.messageFor(label)} ファイルの名前も元へ戻せませんでした。いまは「${to}」にあります（${errorMessage(error)}）。`,
+      ...(hashBytes(left) === snapshot ? { stayedAt: to } : {}),
+      paths: [...failure.paths, to],
+    };
+  }
+}
+
+/** 自分の書いたファイルを、**その中身のままなら**消す。消せた（もう無い）なら true */
+async function deleteIfOwn(uri: vscode.Uri, bytes: Uint8Array): Promise<boolean> {
+  try {
+    const current = await readFileIfExists(uri);
+    if (!current) return true;
+    if (hashBytes(current) !== hashBytes(bytes)) return false;
+    await vscode.workspace.fs.delete(uri, { useTrash: false });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * 消したあとに新しい中身を作れなかったとき、前の中身を元の場所へ戻す。戻せたら true。
  *

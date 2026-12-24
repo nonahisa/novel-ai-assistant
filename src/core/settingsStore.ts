@@ -1,6 +1,5 @@
 import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
-import { messageOf } from "./errorMessage";
 import { isNotFound } from "./fileRead";
 import { fromUri } from "./paths";
 import * as path from "./paths";
@@ -18,6 +17,7 @@ import {
   atomicWriteFile,
   AtomicWriteFileError,
   createManagedRecoveryPath,
+  renameAndReplace,
 } from "./atomicWrite";
 
 /**
@@ -247,7 +247,10 @@ export class SettingsStore<T extends StorableRecord> {
     }
 
     const directory = await this.ensureDir();
-    for (const record of records) {
+    for (const [index, record] of records.entries()) {
+      // 途中で止まると、ここまでの分だけが保存されている。残りも済んだと思わせない
+      const left = records.length - index - 1;
+      const rest = left > 0 ? ` このあとの${left}件も保存していません。` : "";
       const fileName = this.options.fileName(record);
       const target = path.join(directory, fileName);
       const body = formatJsonForFile(
@@ -255,53 +258,41 @@ export class SettingsStore<T extends StorableRecord> {
         formats.get(record.id) ?? NEW_JSON_FILE_FORMAT
       );
 
-      // 名前が変わったときは、**先にファイルの名前を変えてから中身を書く**（2026-12-25。
-      // `CharacterStore.rewriteUnderNewName` と同じ）。新しいほうを作ってから古いほうを消すと、
-      // そのあいだに一覧を読んだ所が「重複しています」と読む。
+      const bytes = new TextEncoder().encode(body);
+      // 名前が変わったときは、人物と同じ共通の口を通す（`renameAndReplace`。ここだけは前の中身を控えに残す）。
       // **同じファイルかどうかは文字列比較では決まらない。**
       // Windowsは大文字小文字を区別しないので、`Fire`→`fire` の改名では
       // 移す先と「古いファイル」が同じ1つのファイルになる
       const previous = this.snapshots.get(record.id);
-      const renamedFrom =
-        previous && !isSamePath(previous.filePath, target) ? previous.filePath : undefined;
-      if (renamedFrom) {
+      if (previous && !isSamePath(previous.filePath, target)) {
+        const failure = await renameAndReplace(previous.filePath, target, bytes, previous.hash);
+        if (failure) {
+          // 名前を変えたのは自分なので、控えも付いていく
+          if (failure.stayedAt) this.snapshots.set(record.id, { ...previous, filePath: failure.stayedAt });
+          throw new SettingsStoreError(
+            failure.messageFor(`「${this.options.displayName(record)}」のファイル`) + rest,
+            failure.reason === "changed" ? "modified_externally" : "io_error",
+            failure.paths
+          );
+        }
+      } else {
         try {
-          await vscode.workspace.fs.rename(path.toUri(renamedFrom), path.toUri(target), {
-            overwrite: false,
-          });
+          await atomicWriteFile(target, bytes);
         } catch (error) {
-          throw new SettingsStoreError(
-            `「${this.options.displayName(record)}」のファイルの名前を変えられませんでした（元のファイルはそのままです）。${messageOf(error)}`,
-            "io_error",
-            []
-          );
+          if (error instanceof AtomicWriteFileError) {
+            throw new SettingsStoreError(
+              `「${this.options.displayName(record)}」の保存に失敗しました。${error.message}${rest}`,
+              "io_error",
+              error.recoveryPaths ?? []
+            );
+          }
+          throw error;
         }
-      }
-
-      try {
-        await atomicWriteFile(target, new TextEncoder().encode(body));
-      } catch (error) {
-        if (renamedFrom) {
-          // 戻せなくても、前の中身が新しい名前で1つだけ在る（次に読める）
-          await Promise.resolve(
-            vscode.workspace.fs.rename(path.toUri(target), path.toUri(renamedFrom), { overwrite: false })
-          ).catch(() => undefined);
-        }
-        if (error instanceof AtomicWriteFileError) {
-          throw new SettingsStoreError(
-            `「${this.options.displayName(record)}」の保存に失敗しました。${
-              error.message
-            }`,
-            "io_error",
-            error.recoveryPaths ?? []
-          );
-        }
-        throw error;
       }
 
       this.snapshots.set(record.id, {
         filePath: target,
-        hash: hashBytes(new TextEncoder().encode(body)),
+        hash: hashBytes(bytes),
       });
     }
   }

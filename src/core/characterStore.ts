@@ -16,6 +16,7 @@ import {
   createManagedRecoveryPath,
   KeepingReplaceError,
   pruneManagedRecoveries,
+  renameAndReplace,
   replaceKeepingRecovery,
   type KeepingReplaceResult,
 } from "./atomicWrite";
@@ -107,7 +108,6 @@ export class CharacterStore {
     return d;
   }
 
-  /** 全人物を読み込む。壊れたJSONは読み飛ばし、エラーとして返す */
   /**
    * 全部読む。**一覧を取ってから読むまでに名前が変わった・消えたファイルがあれば、一覧を取り直す**
    * （2026-12-25）。別の手（名前の変更・同期）と重なっただけなのに「読めない資料がある」と言わない
@@ -439,7 +439,7 @@ export class CharacterStore {
    * **人物のファイルが、その場所から無くなる瞬間を作らない**（2026-12-24。以前は元を回復先へ
    * 動かしてから作り直しており、作るほうが失敗すると人物が一覧から消えた）。
    * - ファイル名が同じ：置き場に共通の口（`replaceKeepingRecovery`）。前の中身は回復先に残る
-   * - 名前が変わる：新しい名前で作り、それから元を回復先へ移す（`rewriteUnderNewName`）
+   * - 名前が変わる：先にファイルの名前を変え、それから中身を書く（`rewriteUnderNewName`）
    */
   async update(character: Character): Promise<void> {
     const validated = parseCharacter(character);
@@ -477,92 +477,28 @@ export class CharacterStore {
     this.snapshots.set(id, { filePath: destinationPath, hash: hashBytes(bytes) });
   }
 
-  /**
-   * 名前が変わってファイル名も変わる書き換え。**先にファイルの名前を変え、それから中身を書き換える**
-   * （2026-12-25）。前は新しいほうを作ってから元を移していて、そのあいだに一覧を読んだ所
-   * （設定資料パネル・抽出・別の窓）が「重複しています」と読んだ。
-   *
-   * この順なら、ファイルはどの瞬間も1つだけ在る。途中で落ちても、前の中身が新しい名前で読める
-   * （読む側はファイル名の頭の番号だけを見る）。中身を書けなければ、名前を元へ戻す。
-   */
+  /** 名前が変わってファイル名も変わる書き換え。手順は置き場に共通の口（`renameAndReplace`） */
   private async rewriteUnderNewName(
     id: string,
     snapshot: CharacterSnapshot,
     destinationPath: string,
     bytes: Uint8Array
   ): Promise<void> {
-    try {
-      await vscode.workspace.fs.rename(path.toUri(snapshot.filePath), path.toUri(destinationPath), {
-        overwrite: false,
-      });
-    } catch (error) {
-      throw new CharacterStoreError(
-        `人物「${id}」のファイルの名前を変えられませんでした（元のファイルはそのままです）: ${messageOf(error)}`,
-        "io_error"
-      );
+    const failure = await renameAndReplace(snapshot.filePath, destinationPath, bytes, snapshot.hash);
+    if (!failure) {
+      this.snapshots.set(id, { filePath: destinationPath, hash: hashBytes(bytes) });
+      return;
     }
-
-    let failure: CharacterStoreError;
-    try {
-      const written = await replaceKeepingRecovery(destinationPath, bytes, snapshot.hash);
-      // そのあいだに、外（同期・別のアプリ）が前の名前で書き直していないか。残すと同じ番号の人物が
-      // 2つになる。外の中身を残し、いま書いたほうを片づけて止める（前の中身は回復先にある）
-      const cameBack =
-        written.kind === "placed" && (await this.readFileIfExists(snapshot.filePath)) !== undefined;
-      if (written.kind === "placed" && !cameBack) {
-        this.snapshots.set(id, { filePath: destinationPath, hash: hashBytes(bytes) });
-        return;
+    // 名前を変えたのは自分なので、控えも付いていく。押し直しで「外で変更された」と言わせない
+    if (failure.stayedAt) this.snapshots.set(id, { ...snapshot, filePath: failure.stayedAt });
+    throw new CharacterStoreError(
+      failure.messageFor(`人物「${id}」のファイル`),
+      failure.reason === "changed" ? "modified_externally" : "io_error",
+      {
+        persistenceState: failure.paths.length > 0 ? "ambiguous" : "not_saved",
+        recoveryPaths: failure.paths,
       }
-      if (cameBack) {
-        const message = `人物「${id}」は読み込み後に変更されています。`;
-        if (await this.removeOwn(destinationPath, bytes)) {
-          throw new CharacterStoreError(message, "modified_externally");
-        }
-        throw this.manualRecoveryError(`${message} 新しい名前のファイルも片づけられませんでした。`, [
-          snapshot.filePath,
-          destinationPath,
-        ]);
-      }
-      failure = new CharacterStoreError(
-        `人物「${id}」は読み込み後に変更されています。`,
-        "modified_externally"
-      );
-    } catch (error) {
-      // 外の書き直しで止めた回は、名前を戻さない（戻す先に外のファイルが在る）
-      if (error instanceof CharacterStoreError) throw error;
-      failure =
-        error instanceof KeepingReplaceError
-          ? new CharacterStoreError(error.messageFor(`人物「${id}」のファイル`), "io_error", {
-              persistenceState: error.recoveryPath ? "ambiguous" : "not_saved",
-              recoveryPaths: error.pathsFor(destinationPath),
-            })
-          : asCharacterStoreError(error);
-    }
-    try {
-      await vscode.workspace.fs.rename(path.toUri(destinationPath), path.toUri(snapshot.filePath), {
-        overwrite: false,
-      });
-    } catch (error) {
-      // 名前だけ新しいまま残る。中身は前のままで、1つしか無いので読める
-      throw this.manualRecoveryError(
-        `${failure.message} ファイルの名前も元へ戻せませんでした（${messageOf(error)}）。`,
-        [destinationPath]
-      );
-    }
-    throw failure;
-  }
-
-  /** 自分の書いたファイルを、**その中身のままなら**消す。消せた（もう無い）なら true */
-  private async removeOwn(filePath: string, bytes: Uint8Array): Promise<boolean> {
-    try {
-      const current = await this.readFileIfExists(filePath);
-      if (!current) return true;
-      if (hashBytes(current) !== hashBytes(bytes)) return false;
-      await vscode.workspace.fs.delete(path.toUri(filePath), { useTrash: false });
-      return true;
-    } catch {
-      return false;
-    }
+    );
   }
 
   private async prepareSave(character: Character): Promise<PreparedCharacterSave> {
