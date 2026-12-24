@@ -729,7 +729,7 @@ describe("見比べを始める前に出す中身", () => {
     const detail = describeWalkStartDetail([いじめ設定, いじめ原稿]);
 
     expect(detail).toContain("全部、新しいほうを採る");
-    expect(detail).toContain("原稿だけ1件ずつ");
+    expect(detail).toContain("原稿と、更新時刻の無い設定資料は、1件ずつ");
   });
 
   test("設定資料が0件なら、一括の案内を出さない", () => {

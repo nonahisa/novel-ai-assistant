@@ -932,6 +932,7 @@ async function runPlan(
         logStep(
           `すべて同期：分かれた分を合わせた（${name}／取り込み ${folded.summary.incoming}件` +
             `／設定資料 ${folded.summary.settings}件` +
+            `／一括で新しいほう ${folded.summary.settingsNewest ?? 0}件` +
             `／作者が選んだ ${folded.summary.manuscripts}件）`
         );
       } else {
@@ -1067,8 +1068,10 @@ async function foldHere(
     ok: true,
     summary: {
       incoming: result.incoming,
-      // 規則で揃えた分と、作者が「全部、新しいほうを採る」で寄せた分の両方（0.47.0）
-      settings: result.settingsAutoResolved.length + result.settingsBulkResolved,
+      // 規則で合わせた分と、作者が「全部、新しいほうを採る」で寄せた分。知らせる言葉が違うので分けて渡す
+      settings: result.settingsAutoResolved.length,
+      settingsNewest: result.settingsBulkResolved,
+      records: result.machineRecords ?? 0,
       manuscripts: result.manuscriptConflicts.length,
       backup: result.backup,
     },

@@ -267,13 +267,14 @@ describe.each(PLACE_SHAPES)("残す文を選ぶ画面（%s・本物の git）", 
         expect(screen.text()).toContain(NOTE);
       });
 
-      test("作品の設定（config.json）を手で合わせた", async () => {
+      test("手で合わせた作品の設定（config.json）は、上書きせずに訊く（ほかの設定資料と同じ）", async () => {
         mergeByHand({ [CONFIG]: config("もう1台") }, () => two.here.write(CONFIG, config("手元")));
         const hand = config("手で合わせた");
         two.here.write(CONFIG, hand);
+        screen.picks.push("config.json", "いまの中身のまま確定");
         await choose();
-        expect(recovered()).toContain(hand);
-        expect(screen.text()).toContain(NOTE);
+        expect(two.here.read(CONFIG)).toBe(hand);
+        expect(two.here.git("ls-files", "-u").trim()).toBe("");
       });
 
       test("2台で別々の名前に変えた話の、元の名前のファイルを作り直して書いた", async () => {

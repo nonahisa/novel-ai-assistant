@@ -190,6 +190,11 @@ export type FoldOutcome =
        * 13件を一括で寄せただけなのに「お選びいただきました」と知らせてしまう
        */
       settingsBulkResolved: number;
+      /**
+       * 訊かずに片づけた機械の記録（字数・履歴・承認待ちなど）の件数。これがあるときに
+       * 「衝突はありませんでした」と言い切らないための数
+       */
+      machineRecords?: number;
       /** 作者が1件ずつ選んだファイル */
       manuscriptConflicts: string[];
       /**
@@ -697,6 +702,7 @@ export async function foldDivergence(
   const settingsAutoResolved: SettingsResolution[] = [];
   let manuscriptConflicts: string[] = [];
   let settingsBulkResolved = 0;
+  let machineRecords = 0;
   // 「両方とも残す」で作った別ファイル。**記録の直前まで git へ足さない**（下）
   let sideFiles: string[] = [];
   /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
@@ -723,6 +729,7 @@ export async function foldDivergence(
     const settled = await settleByRule(root, classified, run);
     resolved.push(...settled.resolved);
     settingsAutoResolved.push(...settled.settings);
+    machineRecords = settled.resolved.length - settled.settings.length;
     if (settled.failed) return await abort(root, run, settled.failed);
     const undecided = settled.undecided;
 
@@ -873,6 +880,7 @@ export async function foldDivergence(
     incoming: incoming.length,
     settingsAutoResolved,
     settingsBulkResolved,
+    machineRecords,
     manuscriptConflicts,
     sideFiles,
   };
@@ -1443,7 +1451,7 @@ export function describeFoldSuccess(
       (one) => one.side === "merged"
     ).length;
     parts.push(
-      `設定資料 ${result.settingsAutoResolved.length}件は新しいほうにそろえました` +
+      `設定資料など ${result.settingsAutoResolved.length}件は自動で合わせました` +
         (merged > 0 ? `（うち両方の変更を合わせた ${merged}件）` : "")
     );
   }

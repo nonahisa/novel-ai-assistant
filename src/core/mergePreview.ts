@@ -58,7 +58,7 @@ export function mergeTreeArgs(ours: string, theirs: string): string[] {
  * |---|---|---|
  * | `.aiwriter/stats/` | 畳める | 端末ごとのファイル。読み込むときに合算する（5.5.6） |
  * | `.aiwriter/cache/` | 畳める | 作り直せる |
- * | `.aiwriter/config.json` | 畳める | 作品名と置き場の名前。食い違うのは登録した時刻や、［PDF出力］で前回選んだ紙・範囲（`pdfExport`）ぐらいである |
+ * | `.aiwriter/config.json` | **畳めない** | 告知のハッシュタグ・シリーズ・種類・メモの印など、作者が決めた値が入っている。欄ごとに合わせる（`workConfigMerge.ts`。2026-12-24） |
  * | `.aiwriter/history/`・提案・ロック | **両方の行を残す** | 追記型なので、両方の行を残せば正しい記録になる（`editHistory.ts`）。見分けるのは `isAppendOnlyPath` |
  * | `.aiwriter/pending-characters/`・`pending-settings/` | 畳める | **AIの提案で、まだ資料になっていない。** 再抽出で作り直せる（5.5.18。`pending-settings/` は人物以外の承認待ち、2026-09-23〜） |
  * | `.aiwriter/pending-ledger/` | **畳めない** | 外部AIの台帳の案（章立て・伏線・予定の段。6.87.24）。**再抽出では戻らない**ので、片側を黙って残すと、もう片方の機械で置かれた案（作者がまだ見ていない）が消える。作者に訊く（作者の裁定 2026-10-16 夜の6） |
@@ -100,7 +100,6 @@ export function isAutoWrittenPath(filePath: string): boolean {
       片側を黙って残すと、もう片方の機械で外部AIが置いた案が作者の目に触れずに消える。
       作者が1件ずつ選ぶ側（`classifyConflicts` の manuscripts）へ回す
     */
-    /(^|\/)\.aiwriter\/config\.json$/.test(normalized) ||
     // 設定資料の生成物（0.45.1）。設定フォルダーの名前は変えられるので
     // フォルダー名では縛らず、生成物の側の名前で見る
     /(^|\/)_schema\//.test(normalized) ||

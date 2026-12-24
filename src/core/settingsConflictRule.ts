@@ -26,6 +26,7 @@ import { DEFAULT_SETTINGS_DIR } from "../models/types";
 import { parseRecord, sameValue, stableText, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { decideKeyedList, textFieldsShape, type KeyedListRule } from "./keyedListMerge";
+import { decideWorkConfig, isWorkConfigPath } from "./workConfigMerge";
 
 /**
  * 設定資料のJSONが両方で書き換えられたとき、どちらを残すかを決める（設計書5.5.18）。
@@ -112,8 +113,12 @@ export type SettingsConflictDecision =
  * 変えられるが（`settingsDir`）、gitのパスからは作品の設定を引けない。
  * 既定の名前に当たらないものは規則の対象にせず、作者へ回す——
  * **決められないものを決めたことにしないほうが安全である。**
+ *
+ * 作品の設定（`.aiwriter/config.json`）も入る。置き場は拡張機能の作業場所だが、中身は作者が決めた値で、
+ * 欄ごとに合わせられる（`workConfigMerge.ts`。2026-12-24）
  */
 export function isSettingsJsonPath(filePath: string): boolean {
+  if (isWorkConfigPath(filePath)) return true;
   // Windowsの区切り（\）を / に揃える。符号で書くのは、正規表現の中の
   // 円記号が読みにくいためである
   const normalized = filePath.replace(/[\u005C]/g, "/");
@@ -155,7 +160,8 @@ export function isSettingsJsonPath(filePath: string): boolean {
  *
  * `path`（ファイルの道）が、件どうしの独立した一覧（`KEYED_LISTS`。指摘対象外の語など）を
  * 指すときだけ、件の鍵で足し合わせる（`keyedListMerge.ts`）。`baseUnreadable` はそのときだけ
- * 見る——共通の祖先が**あると分かっているのに**中身を取り出せなかった印（`base` は渡さない）
+ * 見る——共通の祖先が**あると分かっているのに**中身を取り出せなかった印（`base` は渡さない）。
+ * 作品の設定（`.aiwriter/config.json`）は、資料と違う決まりで欄ごとに合わせる（`workConfigMerge.ts`）
  */
 export function decideSettingsConflict(input: {
   path?: string;
@@ -164,6 +170,7 @@ export function decideSettingsConflict(input: {
   ours: string;
   theirs: string;
 }): SettingsConflictDecision {
+  if (input.path !== undefined && isWorkConfigPath(input.path)) return decideWorkConfig(input);
   const keyedList = keyedListRuleOf(input.path);
   if (keyedList) return decideKeyedList(keyedList, input);
 
@@ -252,23 +259,20 @@ export function decideSettingsConflict(input: {
  * 「全部、新しいほうを採る」と決めたときだけ通る道であり、
  * **決めるのは機械ではなく作者である。**
  *
- * 読めないJSONでもここでは止めない。押した作者の意図は「まとめて片づける」
- * なので、**書き換えずにこの端末の側を残す**——`decideSettingsConflict` が
- * 作者へ回すのとは、置かれている場面が違う。
+ * **新しいほうを言えないものは undefined**（更新時刻の無い一覧・時刻が同じ・JSONとして読めない）。
+ * 前はこの端末の側を残していたが、押した作者には「新しいほうに揃えました」と伝わるので、もう1台で
+ * あとから直した分が知らせなく消えていた（2026-12-24）。呼び出し側が1件ずつの見比べへ回す。
  */
 export function decideByUpdatedAt(
   ours: string,
   theirs: string
-): SettingsSideDecision {
-  const oursRecord = parseRecord(ours);
-  const theirsRecord = parseRecord(theirs);
-  if (!oursRecord || !theirsRecord) {
-    return {
-      side: "ours",
-      reason: "JSONとして読めないため、この端末の側を残しました",
-    };
-  }
-  return byUpdatedAt(oursRecord, theirsRecord);
+): SettingsSideDecision | undefined {
+  const oursAt = timeOf(parseRecord(ours)?.updatedAt);
+  const theirsAt = timeOf(parseRecord(theirs)?.updatedAt);
+  if (oursAt === undefined || theirsAt === undefined || oursAt === theirsAt) return undefined;
+  return oursAt > theirsAt
+    ? { side: "ours", reason: "この端末の側が新しいためです" }
+    : { side: "theirs", reason: "別の環境の側が新しいためです" };
 }
 
 /** 更新時刻の新しいほう。取れないときは、この端末の側を残す */

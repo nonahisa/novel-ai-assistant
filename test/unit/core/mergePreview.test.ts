@@ -111,10 +111,14 @@ describe("畳めるかの判定", () => {
 });
 
 describe("自動で書かれるファイルの見分け", () => {
-  test("執筆量・キャッシュ・作品の設定は畳める", () => {
+  test("執筆量・キャッシュは畳める", () => {
     expect(isAutoWrittenPath("短編/.aiwriter/stats/gamingpc-16cd.json")).toBe(true);
     expect(isAutoWrittenPath("短編/.aiwriter/cache/abc.json")).toBe(true);
-    expect(isAutoWrittenPath("短編/.aiwriter/config.json")).toBe(true);
+  });
+
+  test("作品の設定は畳めない（告知のハッシュタグ・シリーズなど、作者の決めが入っている）", () => {
+    // 前は畳んでいて、訊かずにこの端末の側だけになっていた（2026-12-24）。欄ごとに合わせる
+    expect(isAutoWrittenPath("短編/.aiwriter/config.json")).toBe(false);
   });
 
   test("追記型の記録は「この端末の側を残す」ほうには入れない", () => {

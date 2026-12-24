@@ -1,0 +1,740 @@
+{
+  "説明": "作品の設定（.aiwriter/config.json）を同期で合わせるときの例。欄ごとに見て、片側だけの変更はその側・両側で同じなら同じ・違うなら訊く。base・ours・theirs が字ならそのままのファイルの中身、物なら JSON.stringify(値, null, 2) に改行を1つ足した物。base が無ければ、分かれる前の版は無い。value は合わせたあとの中身。swap が false の例のほかは、ours と theirs を入れ替えても、訊く・訊かないと、残る中身は同じ",
+  "cases": [
+    {
+      "swap": true,
+      "name": "違う欄を変えたなら、両方とも残す",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "memoMarkers": [
+          "slash"
+        ]
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "創作"
+          ],
+          "workUrl": ""
+        }
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "memoMarkers": [
+          "slash"
+        ],
+        "announce": {
+          "hashtags": [
+            "創作"
+          ],
+          "workUrl": ""
+        }
+      }
+    },
+    {
+      "swap": true,
+      "name": "片側だけが変えた欄は、その側を採る（作品名・種類）",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "novel"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の上の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "novel"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の上の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      }
+    },
+    {
+      "swap": true,
+      "name": "片側で消した欄は、消えたままにする",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂",
+          "related": [
+            "前編"
+          ]
+        }
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂",
+          "related": [
+            "前編"
+          ]
+        },
+        "nameOrigin": "ドイツ"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "nameOrigin": "ドイツ"
+      }
+    },
+    {
+      "swap": true,
+      "name": "同じ欄を同じに変えたなら、訊かない",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script",
+        "memoMarkers": [
+          "slash"
+        ]
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script",
+        "memoMarkers": [
+          "slash"
+        ]
+      }
+    },
+    {
+      "swap": true,
+      "name": "告知の設定は中の欄ごとに見る。空の欄は、無いのと同じ",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [],
+          "workUrl": "https://example.com/work"
+        }
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "創作"
+          ],
+          "workUrl": ""
+        }
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "創作"
+          ],
+          "workUrl": "https://example.com/work"
+        }
+      }
+    },
+    {
+      "swap": true,
+      "name": "シリーズも中の欄ごとに見る",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂",
+          "related": [
+            "前編"
+          ]
+        }
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂の三部作",
+          "related": [
+            "前編"
+          ]
+        }
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂",
+          "related": [
+            "前編",
+            "後編"
+          ]
+        }
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂の三部作",
+          "related": [
+            "前編",
+            "後編"
+          ]
+        }
+      }
+    },
+    {
+      "swap": true,
+      "name": "ハッシュタグを両側が違うように変えたら訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "創作"
+          ],
+          "workUrl": ""
+        }
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "創作",
+            "短編"
+          ],
+          "workUrl": ""
+        }
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "announce": {
+          "hashtags": [
+            "小説"
+          ],
+          "workUrl": ""
+        }
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "作品名を両側が違うように変えたら訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の上の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の下の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "メモの印を両側が違うように変えたら訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "memoMarkers": [
+          "slash"
+        ]
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "memoMarkers": [
+          "slash",
+          "percent"
+        ]
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "memoMarkers": [
+          "comment"
+        ]
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "片側が消し、片側が変えた欄は訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂",
+          "related": [
+            "前編"
+          ]
+        }
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "series": {
+          "name": "坂の三部作",
+          "related": [
+            "前編"
+          ]
+        }
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "PDF 出力の前回の設定を両側が違うように変えたら訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "pdfExport": {
+          "paper": {
+            "kind": "preset",
+            "preset": "bunko-vertical"
+          },
+          "range": {
+            "scope": "all"
+          }
+        }
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "pdfExport": {
+          "paper": {
+            "kind": "preset",
+            "preset": "a5-vertical"
+          },
+          "range": {
+            "scope": "all"
+          }
+        }
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": false,
+      "name": "作品の番号（機械が書く）は、GitHub にある側。作った日時は古いほう",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-03T00:00:00.000Z",
+        "workUid": "saka-1111",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-02T00:00:00.000Z",
+        "workUid": "saka-2222"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-02T00:00:00.000Z",
+        "workUid": "saka-2222",
+        "kind": "script"
+      }
+    },
+    {
+      "swap": true,
+      "name": "知らない欄も、欄ごとに合わせて落とさない",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "並べ方": "話数"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "色": "赤"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "並べ方": "話数",
+        "色": "赤"
+      }
+    },
+    {
+      "swap": true,
+      "name": "知らない欄を両側が違う値にしたら訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "色": "青"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "色": "赤"
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "分かれる前が無ければ、片側にだけある欄を残す",
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "nameOrigin": "ドイツ"
+      },
+      "side": "merged",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script",
+        "nameOrigin": "ドイツ"
+      }
+    },
+    {
+      "swap": true,
+      "name": "分かれる前が無く、同じ欄が違うなら訊く",
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "essay"
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "分かれる前を読めなければ訊く",
+      "baseUnreadable": true,
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "形の番号が両側で違えば訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": {
+        "schemaVersion": "0.2",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "片側が壊れていれば訊く",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "theirs": "{ こわれ",
+      "side": "conflict"
+    },
+    {
+      "swap": true,
+      "name": "中身が同じ（欄の並びだけ違う）なら、いまの側のまま",
+      "base": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z"
+      },
+      "ours": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script",
+        "nameOrigin": "ドイツ"
+      },
+      "theirs": {
+        "nameOrigin": "ドイツ",
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script"
+      },
+      "side": "ours",
+      "value": {
+        "schemaVersion": "0.1",
+        "workTitle": "坂の局",
+        "manuscriptDir": "本文",
+        "settingsDir": "設定",
+        "createdAt": "2026-12-01T00:00:00.000Z",
+        "kind": "script",
+        "nameOrigin": "ドイツ"
+      }
+    }
+  ]
+}

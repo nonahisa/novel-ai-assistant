@@ -318,7 +318,7 @@ describe("更新時刻だけで決める", () => {
       人物({ summary: "むこう", updatedAt: "2026-09-03T00:00:00.000Z" })
     );
 
-    expect(decision.side).toBe("ours");
+    expect(decision?.side).toBe("ours");
   });
 
   test("別の環境の側が新しければ、そちらを採る", () => {
@@ -335,15 +335,16 @@ describe("更新時刻だけで決める", () => {
       })
     );
 
-    expect(decision.side).toBe("theirs");
+    expect(decision?.side).toBe("theirs");
   });
 
-  test("JSONとして読めなければ、この端末の側を残す", () => {
-    // **壊れたJSONを勝手に直さない**（CLAUDE.md）
-    const decision = decideByUpdatedAt("{壊れている", 人物({}));
-
-    expect(decision.side).toBe("ours");
-    expect(decision.reason).toContain("読めない");
+  test("新しいほうを言えなければ決めない（この端末の側を「新しい」と言わない）", () => {
+    const old = 人物({ summary: "こちら", updatedAt: "2026-09-03T00:00:00.000Z" });
+    // 壊れたJSON・時刻の無い一覧・時刻が同じ
+    for (const other of ["{壊れている", '{"schemaVersion":"0.1","fields":[]}', 人物({ summary: "むこう", updatedAt: "2026-09-03T00:00:00.000Z" })]) {
+      expect(decideByUpdatedAt(old, other)).toBeUndefined();
+      expect(decideByUpdatedAt(other, old)).toBeUndefined();
+    }
   });
 });
 

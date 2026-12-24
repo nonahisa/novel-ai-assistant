@@ -350,6 +350,25 @@ describe("2台で同じ話を直した → 片方で選んで送り返す", () =
     });
   });
 
+  test("作品の設定（config.json）も欄ごとに合わせる（違う欄なら訊かない）", async () => {
+    const drive = createFakeDrive();
+    const FILE = ".aiwriter/config.json";
+    const base = { schemaVersion: "0.1", workTitle: "坂の局", manuscriptDir: "本文", settingsDir: "設定", createdAt: "2026-11-01T00:00:00.000Z" };
+    const json = (value: unknown) => `${JSON.stringify(value, null, 2)}\n`;
+    const a = makeDevice(drive, "desk-a1b2", "母艦", { [FILE]: json(base) });
+    const b = makeDevice(drive, "note-c3d4", "ノートPC");
+    await a.send();
+    received(await b.receive());
+    await b.send();
+    received(await a.receive());
+    a.work.write(FILE, json({ ...base, memoMarkers: ["slash"] }));
+    b.work.write(FILE, json({ ...base, kind: "script" }));
+    await b.send();
+    const atA = received(await a.receive());
+    countConflicts("作品の設定の重ならない変更", atA, []);
+    expect(JSON.parse(a.work.text(FILE) ?? "{}")).toEqual({ ...base, memoMarkers: ["slash"], kind: "script" });
+  });
+
   test("設定資料でも作者の項目が両方で違えば訊く", async () => {
     const drive = createFakeDrive();
     const FILE = "設定/人物/char_001.json";

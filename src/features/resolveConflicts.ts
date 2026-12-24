@@ -40,6 +40,7 @@ import {
   decideByUpdatedAt,
   isSettingsJsonPath,
 } from "../core/settingsConflictRule";
+import { isWorkConfigPath } from "../core/workConfigMerge";
 import {
   describeChoicePlaceholder,
   describeConflict,
@@ -555,7 +556,11 @@ async function reviewOnce(
   // 片方で消した話は、別のファイルへ残す文が無い。読めない字のある版（git が文字に直せない）も写さない
   const unreadable = !theirs.bytes && (theirs.text === UNREADABLE_SIDE || theirs.text.includes(REPLACEMENT_CHARACTER));
   if (ours.removed || theirs.removed || unreadable) omitted.add("both");
-  const noun = isSettingsJsonPath(file.relativePath) ? "資料" : "話";
+  const noun = isWorkConfigPath(file.relativePath)
+    ? "設定"
+    : isSettingsJsonPath(file.relativePath)
+      ? "資料"
+      : "話";
   const kept = (side: "left" | "right"): string => {
     if (!names.ofMachines) return "原稿は選んだ文になります。もう一方の文は、履歴と控えに残ります。";
     const [mine, other] = side === "left" ? ["このパソコン", "もう1台"] : ["もう1台", "このパソコン"];
@@ -1204,12 +1209,26 @@ export async function walkConflicts(
     // 決められなかったものは捨てずに見比べへ回す。**まとめて片づける道が、
     // 決められないものを黙って捨てる道になってはならない**
     const undecided: string[] = [];
+    /** 更新時刻が無いなどで、新しいほうを言えなかった件数 */
+    let noNewest = 0;
     for (const file of settingsFiles) {
       // 一括で寄せた分は `bulkResolved` へ。**作者は選んでいない**ので、
       // 1件ずつ選んだ `resolved` とは分けたまま呼び出し側へ渡す
-      if (!(await keepTouchedSettings(file))) undecided.push(file);
-      else if (await keepNewestSide(scope, file, options.run)) bulkResolved.push(file);
+      if (!(await keepTouchedSettings(file))) {
+        undecided.push(file);
+        continue;
+      }
+      const outcome = await keepNewestSide(scope, file, options.run);
+      if (outcome === "kept") bulkResolved.push(file);
       else undecided.push(file);
+      if (outcome === "no_newest") noNewest++;
+    }
+    if (noNewest > 0) {
+      // 押したのに片づかなかったわけを言う。いつもこのパソコンの側を残して「新しいほうに揃えました」と
+      // 言うと、もう1台であとから直した分が知らせなく消える（2026-12-24）
+      vscode.window.showInformationMessage(
+        `設定資料 ${noNewest}件は、更新時刻が無く新しいほうを決められないので、1件ずつ選んでください。`
+      );
     }
     toReview = [
       ...undecided,
@@ -1288,27 +1307,27 @@ async function chooseStart(
 /**
  * 設定資料の1件を、**更新時刻の新しいほう**で確定させる。
  *
- * **確定できたときだけ true。** 片方の版が無い（追加と削除がぶつかった）
- * ものや、書き戻せなかったものは false を返し、呼び出し側が1件ずつの
- * 見比べへ回す。
+ * **確定できたときだけ `kept`。** 片方の版が無い（追加と削除がぶつかった）ものや、書き戻せなかった
+ * ものは `failed`、更新時刻では新しいほうを言えないもの（更新時刻の無い一覧など）は `no_newest` を返し、
+ * 呼び出し側が1件ずつの見比べへ回す。
  */
 async function keepNewestSide(
   scope: ConflictScope,
   relativePath: string,
   run: GitCommandRunner | undefined
-): Promise<boolean> {
+): Promise<"kept" | "no_newest" | "failed"> {
   const ours = await showStage(scope.folderPath, relativePath, 2, run);
   const theirs = await showStage(scope.folderPath, relativePath, 3, run);
-  if (ours === undefined || theirs === undefined) return false;
+  if (ours === undefined || theirs === undefined) return "failed";
 
-  // 更新時刻だけで決めるので、必ずどちらかの側になる（決めないことは無い）
   const decision = decideByUpdatedAt(ours, theirs);
+  if (!decision) return "no_newest";
   if (!(await keepSideOfConflict(scope.folderPath, relativePath, decision.side, run))) {
     logFailure("設定資料をまとめて確定できなかった", {
       ファイル: relativePath,
       理由: decision.reason,
     });
-    return false;
+    return "failed";
   }
 
   // **黙って片方へ寄せたことにしない。** どちらを採ったかを1行ずつ残す
@@ -1316,7 +1335,7 @@ async function keepNewestSide(
     `設定資料をまとめて確定：${relativePath} → ` +
       `${decision.side === "ours" ? "取り込み先の版" : "合わせる側の版"}（${decision.reason}）`
   );
-  return true;
+  return "kept";
 }
 
 /** 見比べを始める前に出す一言。**画面から切り離して試験できるようにする** */
@@ -1349,7 +1368,7 @@ export function describeWalkStartDetail(
   const guidance =
     settings > 0
       ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます。` +
-        "原稿だけ1件ずつ見ていただきます。"
+        "原稿と、更新時刻の無い設定資料は、1件ずつ見ていただきます。"
       : "どちらを残すかは、書いたご本人にしか分かりません。" +
         "1件ずつ両方を並べますので、お選びください。";
 
