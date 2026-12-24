@@ -1,7 +1,11 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { describe, expect, test } from "vitest";
+import { mergeExtractedCharacters } from "../../../src/core/characterMerge";
+import { isBodyComposedOfFacets } from "../../../src/core/personalityFacets";
 import { decideSettingsConflict } from "../../../src/core/settingsConflictRule";
+import { emptyCharacter, parseCharacter, type Character } from "../../../src/models/character";
+import type { ExtractedCharacter } from "../../../src/prompts/characterExtract";
 
 /**
  * 設定資料を2台が別々に書き換えたときの、欄ごとの合わせ方（設計書5.5.18「欄の持ち方」）。
@@ -180,6 +184,74 @@ describe("総当たり：変更の組み合わせ", () => {
       for (const other of pairs(reading("あちら"))) {
         const label = `${mine.map((e) => e.name).join("＋")}／${other.map((e) => e.name).join("＋")}`;
         expect(decide(apply(mine, "2026-12-02"), apply(other, "2026-12-09")), label).toBeDefined();
+      }
+    }
+  });
+});
+
+/**
+ * 製品の抽出のマージ（`mergeExtractedCharacters`）が実際に書く形で見る。手で書いた小さい例は、性格の面と
+ * 本体の文・変化の記録と本体の値・食い違いの結びつきが、製品の書く形と違っていても通ってしまう
+ */
+describe("2台が別々の話を抽出した形（製品のマージが書いたもの）", () => {
+  const PATH = "短編/設定/characters/char_001_ミナト.json";
+  const extract = (from: Character, data: Partial<ExtractedCharacter>, chapter: number, updatedAt: string): Character => {
+    const { characters } = mergeExtractedCharacters([from], [{ data: { name: "ミナト", ...data }, chapters: [chapter] }]);
+    return { ...characters[0], updatedAt };
+  };
+  const first = extract(
+    emptyCharacter("char_001", "ミナト"),
+    {
+      summary: "灯台守の弟",
+      personality: "おとなしい",
+      speechStyle: "語尾が短い",
+      appearance: "黒髪",
+      relations: [{ name: "カイ", relation: "兄" }],
+      addressTerms: [{ targetName: "カイ", term: "兄さん", evidence: "「兄さん」" }],
+      evidence: "ミナトは灯台守の弟だ",
+    },
+    1,
+    "2026-12-01T00:00:00.000Z"
+  );
+  const variants = (side: string): Array<Partial<ExtractedCharacter>> => [
+    { personality: `${side}を怖がる`, evidence: "震えていた" },
+    { speechStyle: `${side}の前では丁寧`, speechEvidence: "「はい」" },
+    { personality: "おとなしいが芯が強い", speechStyle: "語尾が短く、早口" },
+    { appearance: `${side}で切った髪`, evidence: `${side}で髪を切った` },
+    { appearance: `${side}の外套` },
+    { reading: side === "港" ? "みなと" : "そうと", gender: "男性" },
+    { summary: `${side}で働く弟`, aliases: [`${side}の子`] },
+    { relations: [{ name: `${side}の親方`, relation: "師匠" }], addressTerms: [{ targetName: "カイ", term: `${side}の兄貴` }] },
+    { firstPerson: side === "港" ? "俺" : "僕", defaultSecondPerson: "あんた", affiliation: `${side}の組合` },
+  ];
+
+  test("どの組でも訊かずに合わせ、製品が読めて、性格と口調の文は面をつないだもののまま", () => {
+    const [ports, woods] = [variants("港"), variants("森")];
+    for (const [i, one] of ports.entries()) {
+      for (const [j, other] of woods.entries()) {
+        // それぞれ2つの話を続けて抽出した形も見る
+        const ours = extract(extract(first, one, 2, ""), ports[(i + 1) % ports.length], 4, "2026-12-02T00:00:00.000Z");
+        const theirs = extract(extract(first, other, 3, ""), woods[(j + 2) % woods.length], 5, "2026-12-09T00:00:00.000Z");
+        const texts = { ours: fileText(ours), theirs: fileText(theirs) };
+        const decided = decideSettingsConflict({ path: PATH, base: fileText(first), ...texts });
+        const label = `港${i}×森${j}：${decided.reason}`;
+        if (decided.side === "conflict") throw new Error(`訊いてしまいました（${label}）`);
+        const merged = parseCharacter(JSON.parse(decided.side === "merged" ? decided.text : texts[decided.side]));
+        expect(isBodyComposedOfFacets(merged), label).toBe(true);
+        expect(
+          isBodyComposedOfFacets({ personality: merged.speechStyle, personalityFacets: merged.speechStyleFacets }),
+          label
+        ).toBe(true);
+        // 両方が拾った呼び名・関係・別名が、どれも在る
+        for (const side of [ours, theirs]) {
+          expect(merged.aliases, label).toEqual(expect.arrayContaining(side.aliases));
+          expect(merged.relations.map((item) => item.name), label).toEqual(
+            expect.arrayContaining(side.relations.map((item) => item.name))
+          );
+          const forms = (from: Character): string[] => from.addressTerms.flatMap((item) => item.forms.map((form) => form.term));
+          expect(forms(merged), label).toEqual(expect.arrayContaining(forms(side)));
+          expect(merged.appearedChapters, label).toEqual(expect.arrayContaining(side.appearedChapters));
+        }
       }
     }
   });

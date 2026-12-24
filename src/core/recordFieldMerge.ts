@@ -8,7 +8,12 @@ import { firstChapter } from "./firstChapter";
 import { isRecord } from "./isRecord";
 import { sameValue, stableText, timeOf } from "./jsonCompare";
 import { mergeByKey, type PickedEntry } from "./keyedListMerge";
-import { composePersonality, isBodyComposedOfFacets } from "./personalityFacets";
+import {
+  activeFacets,
+  addFacetTo,
+  composePersonality,
+  isBodyComposedOfFacets,
+} from "./personalityFacets";
 import {
   adoptableValueOfField,
   settlePendingRejectedValues,
@@ -313,7 +318,11 @@ function settleTogether(
         // 話の順に並べてからつなぐ。足した順のままだと、合わせる向きで文が変わる
         put(facets, sortFacets(value[facets] as PersonalityFacet[]));
         put(body, composePersonality(value[facets] as PersonalityFacet[]));
-      } else return { kind: "conflict", keys: [body] };
+      } else {
+        // 本体の文が面の外で書き換えられている。組み立て直すとその文が消えるので、抽出のマージと同じく、
+        // 新しいほうの文へ、まだ無い面だけを書き足す
+        put(body, appendFacets(sides.newerIsTheirs ? theirs : ours, body, facets, value[facets]));
+      }
     }
     if (bothMoved("changes")) {
       let changes;
@@ -387,6 +396,19 @@ function relationText(item: unknown, who: "target" | "name"): string | undefined
   const [name, relation] = [item[who], item.relation];
   if (typeof name !== "string" || typeof relation !== "string") return undefined;
   return JSON.stringify([foldRelationText(name), foldRelationText(relation)]);
+}
+
+/** `side` の本体の文へ、合わせた面のうちまだ無いものを書き足した文 */
+function appendFacets(side: Fields, body: string, facets: string, merged: unknown): string | null {
+  const text = side[body];
+  const holder = {
+    body: typeof text === "string" ? text : null,
+    facets: structuredClone((side[facets] ?? []) as PersonalityFacet[]),
+  };
+  for (const facet of activeFacets(merged as PersonalityFacet[])) {
+    addFacetTo(holder, facet.value, facet.chapters ?? [], facet.evidence ?? null);
+  }
+  return holder.body;
 }
 
 /** 面を、始まった話の順に並べる（話の無い面が先。`sortChanges` と同じ並べ方）。同じ話なら字の順 */
