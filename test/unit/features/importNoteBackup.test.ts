@@ -702,7 +702,136 @@ describe("手元で書いてから note に出した記事", () => {
   });
 });
 
+/**
+ * 窓に答えるまでの間に、手元が変わる（2026-12-24 のレビュー）。読み直しはしていたのに、読み直したあとの
+ * 食い違いを見ていなかった
+ */
+describe("窓を見ている間に、手元が変わったとき", () => {
+  const OTHER_ID = "n0f0f0f0f0f0f";
+  const DRAFT = path.join(NOTE_FOLDER, "記事", "下書き.md");
+  const MOVED = path.join(NOTE_FOLDER, "記事", "改名した下書き.md");
+  const SYNCED = path.join(NOTE_FOLDER, "記事", "2026-11-28_別の機械で置いた記事.md");
+  const local = `# 冬の支度\n\n${ESSAYS.雨の駅}\n`;
+  const arrived = (): string =>
+    noteBackupVariant("article", { id: OTHER_ID, title: "冬の支度", html: buildNoteHtml(local).html, images: undefined });
+  const postOf = (id: string) =>
+    json<{ posts: Array<{ episodePath: string; siteEpisodeId?: string }> }>(LEDGER).posts.filter((post) => post.siteEpisodeId === id);
+  /** ほかの機械で取り込んだ同じ記事が、同期で届く */
+  const sync = (): void => {
+    const ledger = json<{ posts: unknown[] }>(LEDGER);
+    ledger.posts.push({
+      episodePath: "記事/2026-11-28_別の機械で置いた記事.md",
+      site: "note",
+      siteEpisodeId: OTHER_ID,
+      postedAt: "2026-11-28T07:16:35.000Z",
+    });
+    disk.set(LEDGER, enc(JSON.stringify(ledger)));
+    disk.set(SYNCED, enc("# 冬の支度\n\n別の機械で直した本文。\n"));
+  };
+
+  beforeEach(async () => {
+    await withArticle();
+    disk.set(DRAFT, enc(`${local}\n手元で書き足した行。\n`));
+  });
+
+  test("結ぶ相手の名前が変わっていたら、番号を書かずにわけを言う。もう一度押せば結べる", async () => {
+    whilePicking = () => {
+      const bytes = disk.get(DRAFT);
+      if (!bytes) return;
+      disk.delete(DRAFT);
+      disk.set(MOVED, bytes);
+    };
+    const ledger = dec(LEDGER);
+    answers = ["この記事と結ぶ", "新しいファイル"];
+    await receive(arrived());
+    expect(dec(LEDGER)).toBe(ledger);
+    expect(manuscripts().sort()).toEqual([ARTICLE, MOVED].sort());
+    expect(picks).toHaveLength(1);
+    expect(warned[0]).toContain("「下書き.md」が見つからなくなったため、結んでいません");
+
+    whilePicking = undefined;
+    answers = ["この記事と結ぶ"];
+    await receive(arrived());
+    expect(postOf(OTHER_ID)).toMatchObject([{ episodePath: "記事/改名した下書き.md" }]);
+  });
+
+  test("番号を書いた直後にファイルが無くなり、「新しいファイルで追加」を選んだら、そのとおりに置く", async () => {
+    refuseWrites = (fsPath) => {
+      if (fsPath.includes("投稿状態.json")) disk.delete(DRAFT);
+      return false;
+    };
+    answers = ["この記事と結ぶ", "新しいファイル"];
+    await receive(arrived());
+    expect(picks.at(-1)?.placeHolder).toContain("見つかりません");
+    // 同じ日の記事がもうあるので、名前は _2 になる
+    const placed = path.join(NOTE_FOLDER, "記事", "2026-11-28_2_冬の支度.md");
+    expect(manuscripts().sort()).toEqual([ARTICLE, placed].sort());
+    expect(postOf(OTHER_ID)).toMatchObject([{ episodePath: "記事/2026-11-28_2_冬の支度.md" }]);
+    expect(informed.at(-1)).toContain("取り込みました");
+  });
+
+  test.each(["この記事と結ぶ", "別の記事として追加"])(
+    "同じ番号の記事が同期で届いていたら、2つ目を作らず、番号も移さない：%s",
+    async (answer) => {
+      let after = new Map<string, string>();
+      whilePicking = () => {
+        sync();
+        after = snapshot();
+      };
+      answers = [answer];
+      await receive(arrived());
+      expect(snapshot()).toEqual(after);
+      expect(postOf(OTHER_ID)).toMatchObject([{ episodePath: "記事/2026-11-28_別の機械で置いた記事.md" }]);
+      expect(warned[0]).toContain("「2026-11-28_別の機械で置いた記事.md」");
+      expect(warned[0]).toContain("もう一度アイコンを押す");
+
+      // 言われたとおりにすると、届いた記事と比べる
+      whilePicking = undefined;
+      await receive(arrived());
+      expect(diffs).toHaveLength(1);
+      expect(diffs[0].left).toContain("別の機械で直した本文。");
+    }
+  );
+
+  test("届いた記録のファイルを読めないときも、「無い」とみなして足さない", async () => {
+    let after = new Map<string, string>();
+    whilePicking = () => {
+      sync();
+      locked.add(SYNCED);
+      after = snapshot();
+    };
+    answers = ["別の記事として追加"];
+    await receive(arrived());
+    expect(snapshot()).toEqual(after);
+    expect(warned[0]).toContain("読めないため、取り込んでいません");
+  });
+});
+
 describe("入らなかったものを言う", () => {
+  test("メモの印で始まる段落は、手元ではメモになり、note へ出すと抜けることを言う（コードの中は数えない）", async () => {
+    const html = "<p>朝。</p><p>// 続きは明日</p><p>／／ ここまで</p><pre><code>// 説明\nrun()</code></pre>";
+    answers = ["新規作成"];
+    await receive(noteBackupVariant("article", { images: undefined, html }));
+    expect(dec(ARTICLE)).toContain("// 続きは明日");
+    expect(warned[0].startsWith("メモの印（// と ／／）で始まる行が2行あります。")).toBe(true);
+    expect(warned[0]).toContain("取り込みました");
+
+    // 書いてあるとおりにすれば、次からは言わない
+    warned.length = 0;
+    await receive(noteBackupVariant("article", { images: undefined, html }));
+    expect(warned).toEqual([]);
+  });
+
+  test("コードの中の印だけなら、何も言わない。置換で入れたときは言う", async () => {
+    await withArticle();
+    answers = ["届いた本文へ置換"];
+    await receive(noteBackupVariant("article", { images: undefined, html: "<p>朝。</p><pre><code>// 説明</code></pre>" }));
+    expect(warned).toEqual([]);
+    answers = ["届いた本文へ置換"];
+    await receive(noteBackupVariant("article", { images: undefined, html: "<p>朝。</p><p>// 続きは明日</p>" }));
+    expect(warned[0]).toContain("メモの印（// と ／／）で始まる行が1行あります。");
+  });
+
   test("画像のアドレスが足りないときは、先にそのことを言う", async () => {
     answers = ["新規作成"];
     await receive(noteBackupVariant("article", { images: [] }));

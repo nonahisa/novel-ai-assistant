@@ -397,6 +397,17 @@ function maskCodeFences(lines: readonly string[]): string[] {
   return out;
 }
 
+/**
+ * メモとして読まれる行の数（コードの囲みの中は数えない。`parseNoteBlocks` が落とす行と同じ）。
+ *
+ * note の記事を取り込むとき、「// 」で始まる段落は手元ではメモの行になる。本文のまま残す書き方が
+ * 原稿に無いので、呼ぶ側が作者に言う
+ */
+export function countNoteMemoLines(text: string, markers?: MemoMarkers): number {
+  const lines = text.replace(/\r\n?/g, "\n").split("\n");
+  return memoLineMask(maskCodeFences(lines), markers).filter(Boolean).length;
+}
+
 export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[] {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   const blocks: NoteBlock[] = [];
