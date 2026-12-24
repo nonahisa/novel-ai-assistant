@@ -237,7 +237,11 @@ function mergeInside(
     if (settled.kind === "conflict") return settled;
     if (settled.value !== undefined) value[key] = settled.value;
   }
-  if (Object.values(value).every(isBlank)) return picked(isBlank(o) ? o : t);
+  // 全部空になったら、空の側の書き方（null・欄なし）に揃える。どちらも空でなければ、合わせた形のまま返す
+  // ——片側をそのまま返すと、両側が別々に消した項目や、手直しした側へ入れなかった読みが戻る
+  if (Object.entries(value).every(([key, inner]) => shapeBy(ruleOf(key), inner) === undefined)) {
+    return picked(isBlank(o) ? o : isBlank(t) ? t : value);
+  }
   return picked(value);
 }
 
