@@ -121,7 +121,7 @@ describe("編集用リポジトリを消す", () => {
     const { ProposalStore } = await import("../../../src/core/proposalStore");
     // 提案の台帳が未決の1件を返す（台帳の行の形は提案の試験が見ている。ここは守りだけを見る）
     const remove = vi.fn();
-    const pendingCount = vi.spyOn(ProposalStore.prototype, "load").mockResolvedValue([
+    const pendingCount = vi.spyOn(ProposalStore.prototype, "loadOrThrow").mockResolvedValue([
       { status: "pending" } as never,
     ]);
     try {
@@ -133,6 +133,27 @@ describe("編集用リポジトリを消す", () => {
     expect(remove).not.toHaveBeenCalled();
     expect(warnings.join("\n")).toContain("まだ決めていない編集者の提案が 1 件");
     expect((await readSite(work())).remoteUrl).toBe("https://github.com/hisa/ice-editing.git");
+  });
+
+  /** 消すと戻せない。**守りの確かめを読めなければ、「残っていない」とみなさない**（2026-12-24 の点検） */
+  test.each([
+    ["提案の台帳", "proposals.jsonl"],
+    ["校閲中の印", "locks.jsonl"],
+    ["送り先の記録", nodePath.join(".aiwriter", "editing.json")],
+  ])("%sを読めなければ、消さずに理由を出す", async (_name, held) => {
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath.endsWith(held)) throw Object.assign(new Error("EBUSY"), { code: "EBUSY" });
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    const run = async () => ({ code: 0, stdout: "https://github.com/hisa/ice-editing.git\n", stderr: "" });
+    const remove = vi.fn(async () => ({ ok: true as const }));
+
+    const result = await deleteEditingRepositoryFlow(work(), {}, { ...allow, run, remove });
+
+    expect(result).toEqual({ kind: "blocked", reason: "unreadable" });
+    expect(remove).not.toHaveBeenCalled();
+    expect(warnings.join("\n")).toContain("編集用リポジトリは消していません");
   });
 
   test("編集者の校閲中の印が残っていれば、消さない", async () => {

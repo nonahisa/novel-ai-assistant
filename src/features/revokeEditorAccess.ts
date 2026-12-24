@@ -12,6 +12,7 @@ import {
   type RevokeResult,
 } from "../core/githubCollaboration";
 import { parseGithubRepoRef, type GithubRepoRef } from "../core/githubRepoRef";
+import { readSiteIfReadable } from "./editingSite";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { withProgress } from "../views/progress";
 import { notifyDone } from "../views/notify";
@@ -20,7 +21,6 @@ import {
   forgetEditorLogin,
   hasOrigin,
   readPointer,
-  readSite,
   sendToEditor,
   writePointer,
   type EditingPointer,
@@ -84,8 +84,10 @@ export async function revokeEditorAccessFlow(
   }
   const run = deps.run ?? runGit;
   const pointer = await readPointer(work);
-  const site = await readSite(work);
-  if (!pointer && !site.remoteUrl && !site.editorLogin) {
+  // 読めないときも、鍵は外せる（決裂したときの解除なので止めない）。権利を外せないことは、終わりに必ず言う
+  const readable = await readSiteIfReadable(work);
+  const site = readable ?? {};
+  if (readable && !pointer && !site.remoteUrl && !site.editorLogin) {
     void vscode.window.showInformationMessage(
       `「${work.title}」はまだ編集者へ渡していません。解除するものがありません。`
     );
@@ -170,6 +172,12 @@ export async function revokeEditorAccessFlow(
     } else if (login) {
       reportRevokeFailure(work, undefined, login, "送り先のリポジトリが分かりません");
       github = "failed";
+    } else if (!readable) {
+      github = "failed";
+      reportNotRevoked(
+        work,
+        "だれの権利を外すかの記録（.aiwriter/editing.json）を読めないためです。少し待ってから、もう一度押すと外せます。急ぐときは、"
+      );
     }
 
     // 4. 相手の名前を忘れる（次に渡すとき訊き直す）。**読み直してから外す**——送りの途中で
@@ -184,6 +192,13 @@ export async function revokeEditorAccessFlow(
         作品: work.title,
         詳細: error instanceof Error ? error.message : String(error),
       });
+      // 読めなかった回は、上でもう言ってある。ここは「権利は外せたが、名前が残った」回
+      if (readable) {
+        void vscode.window.showWarningMessage(
+          "編集者の名前の記録を消せませんでした。次に「編集者へ受け渡し」を押すと、同じ人へ渡す形で始まります。" +
+            "別の人へ渡すときは、先に、もう一度「編集者連携を解除」を押してください。"
+        );
+      }
     }
     // 古い版はこの端末の場所の覚えにも名前を書いていた。残すと次の「渡す」が名前を訊かず、
     // 招待も送らない（`site.editorLogin ?? pointer?.editorLogin`）ので、ここでも外す
@@ -202,10 +217,20 @@ export async function revokeEditorAccessFlow(
 
   useLogFile(work.folderPath);
   if (result.kind === "done" && result.github !== "failed") {
-    notifyDone(
-      "編集者との連携を解除しました。" +
-        (range ? `${range}の校閲中の印を外しました。` : "")
-    );
+    if (result.github === "skipped") {
+      // **権利を外したとは言わない。** 名前の記録が無ければ、製品からは招待していない見込みだが、
+      // 作者が GitHub で直に招いた人がいるかもしれない
+      void vscode.window.showWarningMessage(
+        (range ? `${range}の校閲中の印を外しました。` : "") +
+          "GitHub の権利には触っていません。編集者の名前の記録が無いためです。" +
+          "招待した人がいれば、GitHub の「Settings」→「Collaborators」で手で外してください。"
+      );
+    } else {
+      notifyDone(
+        "編集者との連携を解除しました。" +
+          (range ? `${range}の校閲中の印を外しました。` : "")
+      );
+    }
     // **解除の終わりに、編集用リポジトリも消すかを訊く**（作者の決定 2026-11-07）。権利を
     // 外せなかったときは訊かない（手で外す案内が先に出ており、窓を重ねると読み落とす。
     // 消すのは「編集者連携」のメニューの「リポジトリを消す」からいつでもできる）
@@ -268,6 +293,16 @@ function reportRevokeFailure(
         );
       }
     });
+}
+
+/** 権利を外していないことを、わけと一緒に言う。`why` は「GitHub の…」の前まで */
+function reportNotRevoked(work: WorkEntry, why: string): void {
+  useLogFile(work.folderPath);
+  logFailure("編集者の権利を外す", { 作品: work.title, 詳細: "送り先と相手の記録を読めない" });
+  void vscode.window.showWarningMessage(
+    `編集者の権利は GitHub から外していません（校閲中の印は外しました）。${why}` +
+      "GitHub の「Settings」→「Collaborators」で手で外してください。"
+  );
 }
 
 async function confirmWithModal(

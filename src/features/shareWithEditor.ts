@@ -175,7 +175,7 @@ export {
   writeSite,
   type EditingSite,
 } from "./editingSite";
-import { readSite, writeSite, type EditingSite } from "./editingSite";
+import { readSite, readSiteIfReadable, writeSite, type EditingSite } from "./editingSite";
 import { keysForHost } from "../core/keyLabels";
 
 /**
@@ -384,7 +384,20 @@ export async function shareWithEditor(
   rememberRegisteredWorks(works);
 
   const pointer = await readPointer(work);
-  const site = await readSite(work);
+  /*
+    **送り先の記録を読めなければ、始めない**（2026-12-24）。「無い」と読むと、もう渡してある作品に
+    2つ目のリポジトリを作り、相手の名前も訊き直す
+  */
+  const site = await readSiteIfReadable(work);
+  if (!site) {
+    useLogFile(work.folderPath);
+    logFailure("編集者へ渡す：送り先の記録を読めない", { 作品: work.title });
+    void vscode.window.showErrorMessage(
+      "編集者へ渡していません。送り先の記録（.aiwriter/editing.json）を読めず、前に渡したリポジトリが分からないためです。" +
+        "少し待ってから、もう一度お試しください。続くときは、そのファイルの中身が壊れていないかを確かめてください。"
+    );
+    return;
+  }
   let destination = pointer?.folderPath;
   // **別の機械で渡した作品**：送り先の URL は同期される `.aiwriter/editing.json` にある。
   // この機械に編集用フォルダーが無ければ、新しく作らずにそのリポジトリを取り寄せて使う

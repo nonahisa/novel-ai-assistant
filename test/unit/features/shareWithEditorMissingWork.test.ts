@@ -7,7 +7,7 @@ import {
   setUpMissingWork,
   type MissingWorkHarness,
 } from "../support/missingWorkHarness";
-import { window } from "../support/vscodeStub";
+import { FileSystemError, window, workspace } from "../support/vscodeStub";
 
 /**
  * 「編集者へ受け渡し」も、作品（または同じ置き場の登録済みの作品）のフォルダーが見つからなければ、
@@ -83,6 +83,29 @@ describe("編集者へ受け渡し：フォルダーが見つからない作品�
     } as never);
     expect(outcome.ok).toBe(false);
     expect(harness.calls).toEqual([]);
+  });
+
+  test("送り先の記録を読めなければ、始めない（「無い」と読んで、2つ目のリポジトリを作らない。2026-12-24）", async () => {
+    harness.bringBack();
+    const errors: string[] = [];
+    window.showErrorMessage = (async (message: string) => {
+      errors.push(message);
+      return undefined;
+    }) as typeof window.showErrorMessage;
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      const name = uri.fsPath.replace(/\\/g, "/");
+      if (name.endsWith(".aiwriter/editing.json")) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    try {
+      await shareWithEditor(present, harness.registry.list(), { run: harness.run });
+    } finally {
+      workspace.fs.readFile = real;
+    }
+    expect(asked).toBe(0);
+    expect(harness.writes()).toEqual([]);
+    expect(errors.join("\n")).toContain("編集者へ渡していません");
   });
 
   test("作品が全部そろっていれば、今までどおり置き場を選ぶ・名前を訊く窓へ進む", async () => {

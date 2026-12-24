@@ -16,7 +16,9 @@ import { findAction } from "../core/actionTree";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
-import { forgetPointer, forgetRemoteUrl, readPointer, readSite } from "./shareWithEditor";
+import { forgetPointer, forgetRemoteUrl, readPointer } from "./shareWithEditor";
+import { readSiteIfReadable } from "./editingSite";
+import type { FileLock } from "../models/fileLock";
 import { remoteRef } from "./revokeEditorAccess";
 
 /**
@@ -41,7 +43,7 @@ const DELETE = "消す";
 const OPEN_ON_GITHUB = "GitHubで開く";
 
 /** 消す前の守りに当たった理由 */
-export type DeleteBlockReason = "noRemote" | "notRevoked" | "locks" | "pending";
+export type DeleteBlockReason = "noRemote" | "notRevoked" | "locks" | "pending" | "unreadable";
 
 export interface DeleteRepoDeps {
   run?: GitCommandRunner;
@@ -85,7 +87,31 @@ export async function deleteEditingRepositoryFlow(
   }
   const run = deps.run ?? runGit;
   const pointer = await readPointer(work);
-  const site = await readSite(work);
+  /*
+    **守りの材料を、先に全部読む**（2026-12-24）。消すと戻せない。読めないのを「解除済み」「印は無い」
+    「提案は無い」と読むと、決めていない提案ごと消す
+  */
+  const site = await readSiteIfReadable(work);
+  let editorLocks: FileLock[];
+  let pending: number;
+  try {
+    if (!site) throw new Error("`.aiwriter/editing.json` を読めません");
+    editorLocks = [...(await new FileLockStore(work).loadOrThrow()).values()].filter(
+      (lock) => lock.holderKind === "editor"
+    );
+    pending = await new ProposalStore(work).pendingCount();
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("編集用リポジトリを消す前の確かめ", {
+      作品: work.title,
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    void vscode.window.showWarningMessage(
+      "編集用リポジトリは消していません。編集者との連携の記録（送り先・校閲中の印・提案）を読めず、残っているものがあるか分からないためです。" +
+        "少し待ってから、もう一度お試しください。"
+    );
+    return { kind: "blocked", reason: "unreadable" };
+  }
 
   // **守り**（どちらの入口でも同じ）。当たったら消さずに理由を出す
   const ref = await remoteRef(site, pointer?.folderPath, run);
@@ -107,20 +133,14 @@ export async function deleteEditingRepositoryFlow(
     );
     return { kind: "blocked", reason: "notRevoked" };
   }
-  const locks = [...(await new FileLockStore(work).load()).values()].filter(
-    (lock) => lock.holderKind === "editor"
-  );
-  if (locks.length > 0) {
-    const range = describeLockRange(locks.map((lock) => lock.file));
+  if (editorLocks.length > 0) {
+    const range = describeLockRange(editorLocks.map((lock) => lock.file));
     void vscode.window.showWarningMessage(
       `編集者の校閲中の印が残っています（${range}）。` +
         `先に「${revokeLabel}」で外してから、もう一度押してください。`
     );
     return { kind: "blocked", reason: "locks" };
   }
-  const pending = (await new ProposalStore(work).load()).filter(
-    (entry) => entry.status === "pending"
-  ).length;
   if (pending > 0) {
     const viewLabel = findAction("novelai.viewEditorProposals")?.label ?? "編集者の提案一覧";
     void vscode.window.showWarningMessage(

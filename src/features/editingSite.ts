@@ -44,6 +44,18 @@ async function readTextIfAny(target: string): Promise<string> {
   }
 }
 
+/**
+ * 送り先と相手を、**それで何かを決める前に**読む。無ければ空、**読めない・形が違えば undefined**。
+ *
+ * `readSite` は読めなければ空を返すので、表示にしか使わない。空と読むと、権利を外せていないのに
+ * 「解除しました」と言い、もう渡してある作品に2つ目のリポジトリを作る（2026-12-24）。
+ */
+export async function readSiteIfReadable(work: WorkEntry): Promise<EditingSite | undefined> {
+  const record = await readSiteRecord(work);
+  return record && parseEditingSite(JSON.stringify(record));
+}
+
+/** 送り先と相手。**読めなければ空**（表示など、空でも害の無い所だけで使う） */
 export async function readSite(work: WorkEntry): Promise<EditingSite> {
   return parseEditingSite(await readTextIfAny(sitePath(work)));
 }
@@ -115,7 +127,15 @@ export async function forgetEditorLogin(work: WorkEntry, login?: string): Promis
  * @returns 外したら `true`。初めから無ければ `false`
  */
 export async function forgetRemoteUrl(work: WorkEntry): Promise<boolean> {
-  const text = await readTextIfAny(sitePath(work));
+  let text: string;
+  try {
+    // 在るのに読めないのを「初めから無い」とみなすと、消したリポジトリの場所を覚えたままになる
+    text = await readLedgerText(sitePath(work));
+  } catch {
+    throw new Error(
+      "`.aiwriter/editing.json` が読めないため、送り先の記録を外せませんでした（ファイルは直していません）。"
+    );
+  }
   if (text.trim().length === 0) return false;
   let parsed: unknown;
   try {
