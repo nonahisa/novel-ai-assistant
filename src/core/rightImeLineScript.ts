@@ -427,6 +427,14 @@ function rlCreateSession(initialText, hooks) {
   let synced = initialText;
 
   function commitNow() {
+    /*
+      **打った字を送るなら、溜めた本文は使わない**（組んで書く面と同じ決まり）。溜めた本文は、いま
+      打った字を知らない。それで入れ直すと、打った字が欄から一度消え、返事が届く前に次を打つと
+      同じ所へ2つの字が入ったことになり、次の字が原稿に入らない（2026-12-24）。拡張機能は、送った字を
+      外の変更のあとの本文へ当て直して、両方の入った本文を送り返してくる。
+      何も打っていない（取り消した）ときと、溜めた本文が欄の字と同じときは、下の flushPending で入れる
+    */
+    if (state.text !== synced && pending !== state.text) pending = null;
     hooks.commit(state.text);
     synced = state.text;
   }

@@ -178,7 +178,7 @@ function setup(text: string, onSend: (text: string) => void = () => undefined) {
 }
 
 describe("変換中に外から届いた本文（設計書6.25.1）", () => {
-  it("変換中は入れ直さずに溜め、確定してから片づける", () => {
+  it("変換中は入れ直さない。確定したら打った字を優先し、当て直された本文が届いて両方そろう", () => {
     const t = setup("朝の");
     t.session.compositionStart();
     t.session.textUpdate({ start: 2, end: 2, text: "えき", selection: 4 });
@@ -196,10 +196,25 @@ describe("変換中に外から届いた本文（設計書6.25.1）", () => {
     // 合図の時点ではまだ送らない（1周あと）
     expect(t.sent).toEqual([]);
     t.tick();
-    // 確定した語を送り、そのあと溜めていた本文を片づける（打つ面の flushPending と同じ順）
+    // 確定した語を送る。溜めていた本文はその語を知らないので、欄へ入れない（語が一度消える）
     expect(t.sent).toEqual(["朝の駅"]);
-    expect(t.session.state().text).toBe("夜。朝の");
+    expect(t.session.state().text).toBe("朝の駅");
     expect(t.session.isComposing()).toBe(false);
+    // 拡張機能が、外の変更のあとの本文へ当て直して返してくる
+    expect(t.session.incoming("夜。朝の駅")).toBe("applied");
+    expect(t.session.state().selection).toBe(5);
+  });
+
+  it("変換を取り消したら、溜めた本文をその場で入れる（打った字が無い）", () => {
+    const t = setup("朝の");
+    t.session.compositionStart();
+    t.session.textUpdate({ start: 2, end: 2, text: "えき", selection: 4 });
+    expect(t.session.incoming("夜。朝の")).toBe("held");
+    t.session.textUpdate({ start: 2, end: 4, text: "", selection: 2 });
+    t.session.compositionEnd();
+    t.tick();
+    expect(t.session.state().text).toBe("夜。朝の");
+    expect(t.base()).toBe("夜。朝の");
   });
 
   it("溜めた本文が自分の送った本文の返事なら、確定のあとも入れ直さない", () => {

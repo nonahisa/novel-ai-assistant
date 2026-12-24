@@ -10722,7 +10722,18 @@ ${RIGHT_IME_LINE_SOURCE}
       },
       isOwnEcho: isOwnEcho,
       forgetSent: forgetSent,
-      setEditBase: setEditBase,
+      /*
+        **欄へ入れた本文は、打つ面の値にも入れる。** 変換中に溜めた本文は、欄の中で確定のあとに
+        入る（rlTakeIncoming を通らない）。打つ面の値を古いまま残すと、次のキー・焦点の揃え
+        （rlAdoptWrite）が古い本文を欄へ戻し、しかも元（editBase）は新しいほうなので、
+        **外の変更が黙って元に戻った**（2026-12-24）
+      */
+      setEditBase: function (text) {
+        if (rlContext !== context) return;
+        if (write.value !== text) write.value = text;
+        rlSyncWriteCaret();
+        setEditBase(text);
+      },
       current: function () { return current; },
       defer: function (fn) { setTimeout(fn, 0); },
       tellContext: function (start, end, inserted, selection) {
