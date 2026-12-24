@@ -329,6 +329,34 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
     });
   });
 
+  test("反映を押し直しても、間に作者が書いた読み・足した別名・変え直した名前を戻さない", async () => {
+    await new CharacterStore(work).save(emptyCharacter("char_001", OLD));
+    await applyRenameToRecords(work, pending("char_001"));
+    const edit = async (change: (one: ReturnType<typeof emptyCharacter>) => void): Promise<void> => {
+      const store = new CharacterStore(work);
+      const [one] = (await store.loadAll()).characters;
+      change(one);
+      await store.saveOrUpdate(one);
+    };
+    const now = async () => (await new CharacterStore(work).loadAll()).characters[0];
+    expect((await now()).name).toBe(NEW);
+
+    // 読みを書き、昔の名前をわざと別名に足した
+    await edit((one) => {
+      one.reading = "みなもとのよしつね";
+      one.aliases = [OLD];
+    });
+    await applyRenameToRecords(work, pending("char_001"));
+    expect(await now()).toMatchObject({ name: NEW, reading: "みなもとのよしつね", aliases: [OLD] });
+
+    // さらに別の名前へ変えた
+    await edit((one) => {
+      one.name = "九郎判官";
+    });
+    await applyRenameToRecords(work, pending("char_001"));
+    expect(await now()).toMatchObject({ name: "九郎判官", reading: "みなもとのよしつね" });
+  });
+
   test("各話あらすじの旧名が新しくなり、ファイル名と作者メモは変えない", async () => {
     const person = emptyCharacter("char_001", OLD);
     await new CharacterStore(work).save(person);

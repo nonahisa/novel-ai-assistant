@@ -631,11 +631,17 @@ async function applyToCharacters(
   for (const character of loaded.characters) {
     if (alreadyDone(result, doneKey("人物", character.id))) continue;
     const self = character.id === pending.characterId;
-    const next = applyMappingToRecord(character, pending.mapping, {
+    /*
+      本人の名前がもう旧い名前でなければ、前の回に直し終えている（か、作者が別の名前へ変えた）。押し直しは
+      読めなかった資料の残りを直すためなので、間に作者が書いた読み・足した別名・変え直した名前へは戻さない
+      （2026-12-24。文の中の旧い名前だけを直す）
+    */
+    const renamed = self && character.name !== pending.oldName;
+    const mapped = applyMappingToRecord(character, pending.mapping, {
       // **他人物が持つ「相手の名前」まで直す。** ここを残すと、付け替えた
       // はずの旧名が人物相関図に点線のノードとして現れる（設計書6.38.5）
       applyCharacterLinks: true,
-      ...(self
+      ...(self && !renamed
         ? {
             newName: pending.newName,
             newReading: pending.newReading,
@@ -644,6 +650,15 @@ async function applyToCharacters(
           }
         : {}),
     });
+    const next = renamed
+      ? {
+          ...mapped,
+          name: character.name,
+          reading: character.reading,
+          aliases: character.aliases,
+          aliasReadings: character.aliasReadings,
+        }
+      : mapped;
     if (JSON.stringify(next) === JSON.stringify(character)) continue;
 
     try {
