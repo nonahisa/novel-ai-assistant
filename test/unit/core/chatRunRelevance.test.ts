@@ -54,6 +54,7 @@ describe("質問と関係のある実行ボタンは残す", () => {
     ["設定と本文の矛盾を見つけて", "checkContradictions"],
     ["プロットから外れていないか見て", "checkDeviations"],
     ["設定資料をまとめて作って", "extractSettings"],
+    ["この話の設定を抽出して", "extractThisEpisode"],
     ["登場人物を抽出して", "extractCharacters"],
     ["登場人物を抽出して", "extractSettings"],
     ["場所を洗い出して", "extractLocations"],

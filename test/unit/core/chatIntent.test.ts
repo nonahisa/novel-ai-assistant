@@ -23,6 +23,25 @@ describe("実機で run が落ちた質問", () => {
   });
 });
 
+describe("この話だけの抽出（設計書6.17.2。作者の答え 2026-12-24）", () => {
+  test.each([
+    "この話の設定を抽出してください",
+    "この話だけ抽出して",
+    "この話の設定資料を洗い出して",
+  ])("「%s」は、作品全体でなくこの話だけ", (question) => {
+    expect(detectRunIntent(question)).toBe("extractThisEpisode");
+  });
+
+  test("「この話」と言われなければ、今までどおり作品全体", () => {
+    expect(detectRunIntent("設定を抽出してください")).toBe("extractSettings");
+    expect(detectRunIntent("全話の設定を抽出してください")).toBe("extractSettings");
+  });
+
+  test("種別を言われたら、種別のほうを勧める（この話だけの種別ごとは無い）", () => {
+    expect(detectRunIntent("この話の登場人物を抽出して")).toBe("extractCharacters");
+  });
+});
+
 describe("種別を絞った頼み方", () => {
   test("人物だけなら人物の抽出を勧める", () => {
     // まとめて抽出すると、要らない待ち時間と料金がかかる

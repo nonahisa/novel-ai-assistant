@@ -378,6 +378,9 @@ describe("相談へ渡す目次", () => {
       編集者モードの目次が Windows で 2,999字・Mac で 3,019字になった（**名前だけ**）。
       Mac は「右クリック」に「（Mac は control＋クリック）」が添わるぶん長い。
       Mac の形は `featureGuideMac.test.ts` が、どの機械でも見る。
+
+      3,100→3,200：設定一括抽出（この話）（設計書6.17.2、1.33.0）で操作が1つ増え、
+      編集者モードの目次が Mac で 3,114字になった（**名前だけ**。説明は混ざっていない）。
     */
     expect(index.length).toBeLessThan(INDEX_CHAR_LIMIT);
   });

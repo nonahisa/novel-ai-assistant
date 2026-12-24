@@ -77,6 +77,9 @@ const RULES: Rule[] = [
   { kind: "extractOrganizations", match: /(組織|勢力|ギルド).{0,6}(抽出|洗い出|拾)/, priority: 80 },
   { kind: "extractWorld", match: /(世界観|設定用語).{0,6}(抽出|洗い出|拾)/, priority: 80 },
 
+  // いま開いている話だけのまとめて抽出。「この話」と言われたときだけ当てる
+  { kind: "extractThisEpisode", match: /この(話|回).{0,12}(抽出|洗い出|拾)/, priority: 70 },
+
   // まとめて抽出
   { kind: "extractSettings", match: /設定.{0,8}(抽出|洗い出|拾)|抽出/, priority: 60 },
 
@@ -205,6 +208,7 @@ const RUN_TOPIC_WORDS: Readonly<Record<ChatRunKind, RegExp>> = {
   checkContradictions: /矛盾|食い違|整合|辻褄|つじつま|設定.{0,6}(違|合)/,
   checkDeviations: /逸脱|間延び|プロット.{0,8}(外れ|ずれ|ズレ|離れ|沿)|脱線/,
   extractSettings: /抽出|洗い出|設定資料|資料|拾/,
+  extractThisEpisode: /抽出|洗い出|設定資料|資料|拾/,
   extractCharacters: /登場人物|人物|キャラ/,
   extractLocations: /場所|地名|舞台|土地/,
   extractAbilities: /能力|スキル|魔法|技/,

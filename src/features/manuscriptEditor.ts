@@ -1439,6 +1439,13 @@ export function openManuscriptCaret():
   return { document: open.document, line: caret.line };
 }
 
+/** 画面から届いた行（1始まり）。数でない・0 以下は「分からない」とし、1話目とみなさない */
+export function manuscriptLineOf(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) && value >= 1
+    ? Math.floor(value)
+    : undefined;
+}
+
 /**
  * 前面の原稿エディターに、選んでいる所で「直しを提案する」を頼ませる
  * （コマンドの受け口。編集者モード）。
@@ -2190,6 +2197,11 @@ type Incoming =
    */
   | { type: "openEpisodePlot"; line?: number }
   /**
+   * ［補助］→［設定一括抽出］（この話だけの抽出。設計書6.17.2）。
+   * 合本ではどの話かを行で知る（1始まり。0 は分からない）
+   */
+  | { type: "extractThisEpisode"; line?: unknown }
+  /**
    * カーソルが動いた（設計書6.40.4）。
    *
    * **画面側で200ミリ秒まとめてから届く。** 打鍵のたびに来ると、
@@ -2537,6 +2549,15 @@ export interface ManuscriptEditorDeps {
    * （シーンメモと同じ理由。ここから単話プロットの機能を直に読むと輪になる）。
    */
   openEpisodePlot?: (filePath: string, rawText: string, line: number) => Promise<void>;
+  /**
+   * ［補助］→［設定一括抽出］（この話だけの抽出。設計書6.17.2）。
+   *
+   * **渡すのは原稿の場所とカーソルの行だけ。** 作品と話は繋ぎの側がこの原稿から引く
+   * （前面のタブから推し量らない。別の列の面を押した直後は、まだ前のタブが前面のことがある）。
+   * 行が分からなければ undefined——1話目とみなすと、合本で違う話を AI へ送る。
+   * **繋ぐのは `extension.ts` だけ**——命令はあちらにしか無い。
+   */
+  extractThisEpisode?: (filePath: string, line: number | undefined) => Promise<void>;
   /**
    * 原稿の画面が前面に来た（別の話へ移った）ことを外へ知らせる（設計書6.36）。
    *
@@ -4372,6 +4393,10 @@ export class ManuscriptEditorProvider
             document.getText(),
             message.line ?? 0
           );
+          break;
+
+        case "extractThisEpisode":
+          await this.deps.extractThisEpisode?.(fromUri(document.uri), manuscriptLineOf(message.line));
           break;
 
         case "readingPlan": {

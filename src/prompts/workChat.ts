@@ -177,7 +177,9 @@ import { closeTruncatedJson } from "../core/truncatedResponse";
 //       ほかの人の使い方の行き先は Discord（［Discord を開く］）であることを足した（作者の答え
 //       2026-12-09）。止めたい言い回しの例は書かない。答えに資料の名前が出たときは、コードが
 //       末尾に案内を足す（`core/helpCommunityGuide.ts`）。創作の相談の文は1字も変わらない
-export const WORK_CHAT_VERSION = "3.42";
+// 3.43: 起動できる機能の札（`runnableFeatureList`）に「この話の設定資料をまとめて抽出する」を
+//       足した（設計書6.17.2。作者の答え 2026-12-24）。指示の中身は変えていないが、送る本文が変わる
+export const WORK_CHAT_VERSION = "3.43";
 
 /**
  * 作者自身の読者タイプを推し量るための頼み（設計書6.101。作者の裁定

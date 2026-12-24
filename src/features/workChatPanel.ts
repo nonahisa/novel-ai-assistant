@@ -187,10 +187,12 @@ import {
 import { isEditorMode } from "../core/actorContext";
 import {
   chatRunDoneMessage,
+  chatRunForContext,
   chatRunNowMessage,
   describeChatEditButton,
   describeChatEditDestination,
   describeChatEditRejection,
+  isThisEpisodeRun,
   parseChatEdit,
   parseChatLocate,
   parseChatRun,
@@ -2907,20 +2909,14 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const parsed = parseChatRun(raw);
     if (!parsed) return undefined;
 
-    // 「この話だけ」は本文を開いているときにしか意味がない。
-    // 開いていなければ作品全体の検知に読み替える
-    let kind = parsed.kind;
-    let label = parsed.label;
-    if (kind === "checkTyposForFile" && context.kind !== "manuscript") {
-      kind = "checkTypos";
-      label = "誤字脱字を検知する";
-    }
+    // 「この話だけ」は本文を開いているときにしか意味がない（読み替えは `chatRunForContext`）
+    const { kind, label } = chatRunForContext(parsed, context.kind === "manuscript");
 
     const id = `run-${++this.editSeq}`;
     this.pendingRuns.set(id, {
       kind,
       work: context.work,
-      filePath: kind === "checkTyposForFile" ? context.filePath : undefined,
+      filePath: isThisEpisodeRun(kind) ? context.filePath : undefined,
     });
     return { id, label, usesAI: parsed.usesAI };
   }
@@ -3741,20 +3737,14 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       return;
     }
 
-    // 「この話だけ」は本文を開いているときにしか意味がない。
-    // 開いていなければ作品全体の検知に読み替える（`stageRun` と同じ規則）
-    let kind = parsed.kind;
-    let label = parsed.label;
-    if (kind === "checkTyposForFile" && context.kind !== "manuscript") {
-      kind = "checkTypos";
-      label = "誤字脱字を検知する";
-    }
+    // 「この話だけ」は本文を開いているときにしか意味がない（`stageRun` と同じ規則）
+    const { kind, label } = chatRunForContext(parsed, context.kind === "manuscript");
 
     try {
       await this.runner.run(
         context.work,
         kind,
-        kind === "checkTyposForFile" ? context.filePath : undefined
+        isThisEpisodeRun(kind) ? context.filePath : undefined
       );
       this.postAll({
         type: "note",
@@ -4057,7 +4047,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.pendingRuns.set(id, {
         kind: parsed.kind,
         work,
-        filePath: parsed.kind === "checkTyposForFile" ? filePath : undefined,
+        filePath: isThisEpisodeRun(parsed.kind) ? filePath : undefined,
       });
       run = { id, label: parsed.label, usesAI: parsed.usesAI };
     }

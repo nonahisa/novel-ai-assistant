@@ -6,4 +6,4 @@
  * 2か所に数字を書いていたら、目次だけ 2,700 へ上げて片方が 2,600 のまま残った。
  * Mac の書き方で見る検査（`featureGuideMac.test.ts`）も、この数字を読む。
  */
-export const INDEX_CHAR_LIMIT = 3100;
+export const INDEX_CHAR_LIMIT = 3200;

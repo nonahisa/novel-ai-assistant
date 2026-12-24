@@ -431,6 +431,8 @@ describe("AIの印", () => {
         // だが、そのあと本文の形へ整えるところでAIを1回呼ぶ
         "novelai.dictationClean",
         "novelai.extractSettings",
+        // 開いている話だけの一括抽出（設計書6.17.2）
+        "novelai.extractSettingsEpisode",
         "novelai.extractCharactersOnly",
         "novelai.extractLocationsOnly",
         "novelai.extractAbilitiesOnly",

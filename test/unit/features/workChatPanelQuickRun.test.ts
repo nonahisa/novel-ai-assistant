@@ -44,7 +44,7 @@ interface Posted {
   [key: string]: unknown;
 }
 
-function harness() {
+function harness(context: Record<string, unknown> = {}) {
   const posted: Posted[] = [];
   let handler: ((message: unknown) => void) | undefined;
   const webview = {
@@ -89,6 +89,7 @@ function harness() {
     truncated: false,
     fromSelection: false,
     reference: [],
+    ...context,
   });
   return {
     panel,
@@ -145,6 +146,34 @@ describe("「できること」から機能を起動する", () => {
     expect(String(notes.at(-1)?.message)).toBe(
       "「推敲する」を実行しました。結果は提案パネルに出ます。"
     );
+  });
+});
+
+describe("「この話だけ」の操作（誤字脱字・設定の一括抽出）", () => {
+  const EPISODE = "C:\\novels\\w_run\\本文\\003.txt";
+
+  test.each(["checkTyposForFile", "extractThisEpisode"])(
+    "%s：本文を開いていれば、その話の場所を渡す",
+    async (kind) => {
+      const h = harness({ kind: "manuscript", filePath: EPISODE });
+
+      await h.send({ type: "quickRun", kind });
+
+      expect(h.run).toHaveBeenCalledWith(WORK, kind, EPISODE);
+    }
+  );
+
+  test.each([
+    ["checkTyposForFile", "checkTypos", "誤字脱字を検知する"],
+    ["extractThisEpisode", "extractSettings", "設定資料をまとめて抽出する"],
+  ])("%s：本文を開いていなければ作品全体に読み替え、名前も替える", async (kind, whole, label) => {
+    const h = harness();
+
+    await h.send({ type: "quickRun", kind });
+
+    expect(h.run).toHaveBeenCalledWith(WORK, whole, undefined);
+    const notes = h.posted.filter((message) => message.type === "note");
+    expect(String(notes.at(-1)?.message)).toContain(`「${label}」を実行しました。`);
   });
 });
 

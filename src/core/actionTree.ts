@@ -2377,6 +2377,19 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "・続けて設定資料集も作る\n\n" +
               "・種別ごとに実行するより一度で済む。最初はこれ",
           },
+          {
+            kind: "action",
+            command: "novelai.extractSettingsEpisode",
+            label: "設定一括抽出",
+            note: "この話",
+            icon: "sparkle",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "開いている話だけをAIに読ませて、人物・場所・能力・組織・世界観をまとめて抽出\n\n" +
+              "・話を開いてから押す。全話が1ファイルの原稿では、カーソルのある話だけ\n\n" +
+              "・原稿エディターの［補助］→［設定一括抽出］と同じ",
+          },
           // 種別ごとの抽出。AIへの問い合わせは絞らない（1回の応答に全種別が
           // 入っている）が、応答はチャンク単位でキャッシュされるため、
           // 2種類目からはAIを呼ばずに保存だけを行う。料金も待ち時間も増えない

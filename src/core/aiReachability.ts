@@ -139,6 +139,7 @@ export const AI_COMMAND_FEATURES: Readonly<
   "novelai.generateWorkBlurb": ["generate"],
   "novelai.generateAnnouncement": ["generate"],
   "novelai.extractSettings": ["extract"],
+  "novelai.extractSettingsEpisode": ["extract"],
   "novelai.extractCharactersOnly": ["extract"],
   "novelai.extractLocationsOnly": ["extract"],
   "novelai.extractAbilitiesOnly": ["extract"],

@@ -74,7 +74,12 @@ import {
   EPISODE_EXTRACT_LABEL,
   EPISODE_NOT_FOUND_MESSAGE,
 } from "./features/extractThisEpisode";
-import { frontEpisodeRequest } from "./features/frontEpisode";
+import {
+  episodeRequestFor,
+  frontEpisodeRequest,
+  lastCaretLineIn,
+  type EpisodeExtractPick,
+} from "./features/frontEpisode";
 import { preparePresave, settleManuscriptsOf, type Presave } from "./features/presave";
 // Node専用（node:child_process / node:path）。選ぶ操作の中で動的importする（設計書5.8.5）
 import {
@@ -125,7 +130,7 @@ import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
 import { findMergeCandidates } from "./core/characterMerge";
 import { CharacterStore } from "./core/characterStore";
-import type { ChatRunKind } from "./core/chatEdit";
+import { isThisEpisodeRun, type ChatRunKind } from "./core/chatEdit";
 import {
   applyPendingCharacterUpdates,
   primePendingRecordUpdates,
@@ -1364,6 +1369,7 @@ export async function activate(
       command === "novelai.postThisEpisode" ||
       command === "novelai.renameWithSubtitle" ||
       command === "novelai.convertToScriptFormat" ||
+      command === "novelai.extractSettingsEpisode" ||
       suite
     ) {
       const episode =
@@ -3007,6 +3013,14 @@ export async function activate(
         manuscriptEpisodePlotChapter(filePath, rawText, line, episodes)
       );
     },
+    // ［補助］→［設定一括抽出］（設計書6.17.2「この話だけの抽出」。作者の答え 2026-12-24）。
+    // **命令を通す**ので、関門（種類・AI・2度押し）と後始末がほかの入口と揃う
+    extractThisEpisode: async (filePath, line) => {
+      const command = "novelai.extractSettingsEpisode";
+      const node = await manuscriptNodeFor(command, filePath);
+      if (node === STOP_MANUSCRIPT_COMMAND) return;
+      await vscode.commands.executeCommand(command, node, { line });
+    },
     // 原稿で別の話へ移ったら、右に見えている単話プロットも追いつく（片方向）
     onManuscriptShown: (filePath, rawText, line) => {
       followChatTarget?.(filePath);
@@ -4451,6 +4465,13 @@ export async function activate(
         // 名指ししたのではなく、相談パネルが対象にしていた作品で走るので、
         // 「以降は訊かない」を覚えていても確認を出す
         const ref: WorkRef = { type: "work", work: markInferredWork(work, "chat") };
+        // この話だけの抽出（設計書6.17.2）は、どの話かも渡す。相談の画面が前にあると、
+        // 命令の側は前に出ている原稿から話を決められない
+        if (isThisEpisodeRun(kind) && filePath) {
+          const pick: EpisodeExtractPick = { work: ref.work, episode: { filePath } };
+          await vscode.commands.executeCommand(command, pick, { line: lastCaretLineIn(filePath) });
+          return;
+        }
         await vscode.commands.executeCommand(command, ref);
         return;
       }
@@ -7622,13 +7643,14 @@ export async function activate(
     **作品を訊かない。** 前に出ている原稿の話だけを読むので、作品も話もそこから決まる。
     決まらなければ、別の作品で走らせずに理由を言って止める。
 
-    **画面の置き場はまだ無い**（作者に訊いている）。いまの入口はコマンドパレットだけで、
-    話の節点（`EpisodeNode`）で呼ばれても動く形にしてある
+    入口は、原稿エディターの［補助］→［設定一括抽出］・詳細メニュー・相談・
+    コマンドパレット。原稿エディターと相談は**話を指して**呼ぶ（前面のタブから推し量ると、
+    別の列の面を押した直後や、相談の画面が前にあるときに外れる）
   */
   context.subscriptions.push(
     registerCommand(
       "novelai.extractSettingsEpisode",
-      async (picked?: Partial<EpisodeNode>) => {
+      async (picked?: EpisodeExtractPick, at?: { line?: number }) => {
         // パレットの項目は隠してあるが、キーや別の命令から呼ばれることがある（設計書5.6）
         if (isEditorMode()) {
           void vscode.window.showWarningMessage(
@@ -7636,16 +7658,12 @@ export async function activate(
           );
           return CHECK_CANCELLED;
         }
-        const front = frontEpisodeRequest();
-        const pickedPath = picked?.episode?.filePath;
-        // 話を指して呼ばれたら、その話。カーソルの行は、同じ原稿が前に出ているときだけ使う
-        const request =
-          pickedPath === undefined || (front && path.isSamePath(front.filePath, pickedPath))
-            ? front
-            : { filePath: pickedPath };
-        const work = request
+        const request = episodeRequestFor(picked?.episode?.filePath, at?.line, frontEpisodeRequest());
+        const found = request
           ? workForFile(registry.list(), request.filePath)
           : undefined;
+        // 相談から来た作品の印（`markInferredWork`）を落とさない。落とすと「以降は訊かない」が確認を飛ばす
+        const work = found && picked?.work?.id === found.id ? picked.work : found;
         if (!request || !work) {
           void vscode.window.showWarningMessage(EPISODE_NOT_FOUND_MESSAGE);
           return CHECK_CANCELLED;
@@ -11358,6 +11376,7 @@ const CHAT_RUN_COMMANDS: Partial<Record<ChatRunKind, string>> = {
   checkDeviations: "novelai.checkDeviations",
   checkContradictions: "novelai.checkContradictions",
   extractSettings: "novelai.extractSettings",
+  extractThisEpisode: "novelai.extractSettingsEpisode",
   extractCharacters: "novelai.extractCharactersOnly",
   extractLocations: "novelai.extractLocationsOnly",
   extractAbilities: "novelai.extractAbilitiesOnly",

@@ -1232,6 +1232,7 @@ body.clipped #cheer { white-space: normal; }
 <div id="rowAssist" class="tray" data-tray="assist">
   <button id="proof" aria-haspopup="menu">校正</button>
   <button id="episodePlot">単話プロット</button>
+  <button id="extractEpisode">設定一括抽出</button>
   <div class="sep"></div>
   <button id="ruby" title="選んだ文字にルビを振ります">ルビ</button>
   <button id="emph">傍点</button>
@@ -2002,6 +2003,18 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   document.getElementById("episodePlot").addEventListener("click", function () {
     vscode.postMessage({ type: "openEpisodePlot", line: caretLine() });
   });
+  /*
+    開いている話だけの設定一括抽出（設計書6.17.2。作者の答え 2026-12-24）。
+    打ちかけの字を先に渡す（保存してから読むので、渡しておかないと最後の数文字が
+    抽出に入らない）。**カーソルの行を添える**——合本ではどの話かが位置でしか分からない。
+    範囲と料金は、押したあとの確認の窓が言う
+  */
+  /* extractButton:start */
+  document.getElementById("extractEpisode").addEventListener("click", function () {
+    keyHandOver();
+    vscode.postMessage({ type: "extractThisEpisode", line: caretLine() });
+  });
+  /* extractButton:end */
   /*
     上の列の［校正］（作者の判断 2026-11-02「校正ボタンで校正パネルがひらけるように」）。
     押すと右クリックと同じ品書きの箱（#menu）に、校正の4つと校正・メモパネルを出す。
@@ -6374,6 +6387,9 @@ ${RESUME_WRITING_LABEL ? `
       document.body.classList.toggle("plain", message.hasTerms === false);
       // 編集者モードか（右クリックの出し分けだけに使う。設計書5.6.1.1）
       if (typeof message.editorMode === "boolean") reviewMode = message.editorMode;
+      // 設定資料を書き換えるのは作者の操作（設計書5.6）。編集者モードでは出さない（命令の側でも断る）
+      const extractEpisodeButton = document.getElementById("extractEpisode");
+      if (extractEpisodeButton) extractEpisodeButton.hidden = reviewMode;
       // 音声に書き出すのは作者の機能（設計書6.42.4）。編集者モードでは出さない（拡張機能の側でも断る）
       const voiceExportButton = document.getElementById("aloudVoiceExport");
       if (voiceExportButton) voiceExportButton.hidden = reviewMode;

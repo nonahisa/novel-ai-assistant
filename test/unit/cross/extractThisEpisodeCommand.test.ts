@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { allActions } from "../../../src/core/actionTree";
+import { runnableFeatures } from "../../../src/core/chatEdit";
 import { COMMAND_COVERAGE } from "../../../src/core/commandCoverage";
+import { buildFeatureIndex } from "../../../src/core/featureGuide";
 import { describeBlocked, isCommandAllowed } from "../../../src/core/editorMode";
 import { exclusiveLabelOf } from "../../../src/core/exclusiveCommands";
 import {
@@ -66,6 +69,31 @@ describe("設定一括抽出（この話）のコマンド", () => {
     expect(body.indexOf("settleManuscriptsOf(")).toBeLessThan(body.indexOf("preparePresave("));
     expect(body).toMatch(/episode: request/);
     expect(body).not.toContain("resolveWork(");
+  });
+
+  test("原稿エディターの［設定一括抽出］は、押した原稿と行を渡して、この命令を呼ぶ", () => {
+    const at = extension.indexOf("extractThisEpisode: async (filePath, line) => {");
+    expect(at, "原稿エディターからの繋ぎが無い").toBeGreaterThan(-1);
+    const wiring = extension.slice(at, extension.indexOf("onManuscriptShown:", at));
+    expect(wiring).toContain(`"${COMMAND}"`);
+    expect(wiring).toContain("manuscriptNodeFor(command, filePath)");
+    expect(wiring).toContain("executeCommand(command, node, { line })");
+    // 話として見つからなければ、作品全体へ落とさずに止める
+    expect(wiring).toContain("STOP_MANUSCRIPT_COMMAND");
+    const node = extension.slice(extension.indexOf("const manuscriptNodeFor = async ("));
+    expect(node.slice(0, node.indexOf("new EpisodeNode("))).toContain(`command === "${COMMAND}"`);
+  });
+
+  test("相談から来た作品の印を落とさない（落とすと「以降は訊かない」が確認を飛ばす）", () => {
+    expect(registration()).toContain("picked?.work?.id === found.id ? picked.work : found");
+  });
+
+  test("詳細メニューと相談の目次に、作品全体の「一括抽出」の隣で載る", () => {
+    const commands = allActions().map((item) => item.command);
+    expect(commands.indexOf(COMMAND)).toBe(commands.indexOf("novelai.extractSettings") + 1);
+    const runs = runnableFeatures().map((run) => run.kind);
+    expect(runs.indexOf("extractThisEpisode")).toBe(runs.indexOf("extractSettings") + 1);
+    expect(buildFeatureIndex("author")).toContain("設定一括抽出（この話）");
   });
 
   test("後始末は作品全体の一括抽出と同じ（資料の作り直し・一覧・印・用語の色）", () => {

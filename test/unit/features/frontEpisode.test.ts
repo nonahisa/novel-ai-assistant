@@ -49,7 +49,9 @@ vi.mock("../../../src/features/manuscriptEditor", () => ({
   openManuscriptCaret: () => stub.caret,
 }));
 
-const { frontEpisodeRequest } = await import("../../../src/features/frontEpisode");
+const { episodeRequestFor, frontEpisodeRequest, lastCaretLineIn } = await import(
+  "../../../src/features/frontEpisode"
+);
 
 const file = (name: string) => ({ scheme: "file", fsPath: absPath("novels", "氷の街", "本文", name) });
 const textEditor = (name: string, zeroBasedLine: number) => ({
@@ -106,5 +108,38 @@ describe("前に出ている話とカーソルの行", () => {
     stub.activeTextEditor = textEditor("001.txt", 5);
 
     expect(frontEpisodeRequest()).toBeUndefined();
+  });
+});
+
+/** 原稿エディターの［補助］→［設定一括抽出］と相談は、話を指して呼ぶ（作者の答え 2026-12-24） */
+describe("指された話とカーソルの行", () => {
+  const here = file("003.txt").fsPath;
+  const other = file("001.txt").fsPath;
+
+  test("指された話を返し、呼び手が言った行を使う（前面のタブが別の話でも引きずられない）", () => {
+    expect(episodeRequestFor(here, 12, { filePath: other, line: 900 })).toEqual({ filePath: here, line: 12 });
+  });
+
+  test("行を言わなければ、同じ原稿が前に出ているときだけ、そのカーソルの行", () => {
+    expect(episodeRequestFor(here, undefined, { filePath: here, line: 5 })).toEqual({ filePath: here, line: 5 });
+    // 別の話の行を使うと、合本で違う話を AI へ送る
+    expect(episodeRequestFor(here, undefined, { filePath: other, line: 900 })).toEqual({
+      filePath: here,
+      line: undefined,
+    });
+  });
+
+  test("指されていなければ、前に出ている原稿（コマンドパレット・詳細メニュー）", () => {
+    expect(episodeRequestFor(undefined, undefined, { filePath: other, line: 3 })).toEqual({
+      filePath: other,
+      line: 3,
+    });
+    expect(episodeRequestFor(undefined, undefined, undefined)).toBeUndefined();
+  });
+
+  test("相談が前にあるときの行は、最後のカーソルがその原稿のものだったときだけ", () => {
+    stub.caret = { document: { uri: file("003.txt") }, line: 12 };
+    expect(lastCaretLineIn(here)).toBe(12);
+    expect(lastCaretLineIn(other)).toBeUndefined();
   });
 });

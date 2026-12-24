@@ -95,8 +95,16 @@ describe("2段目の中身", () => {
     expect(block("aloud")).toContain('id="aloudVoiceExport"');
   });
 
-  it("補助：校正・単話プロット・ルビ・傍点", () => {
-    expect(buttons(block("rowAssist")).map(([id]) => id)).toEqual(["proof", "episodePlot", "ruby", "emph"]);
+  it("補助：校正・単話プロット・設定一括抽出・ルビ・傍点", () => {
+    expect(buttons(block("rowAssist"))).toEqual([
+      ["proof", "校正"],
+      ["episodePlot", "単話プロット"],
+      // 開いている話だけの抽出（設計書6.17.2。作者の答え 2026-12-24）。並びの2つと同じで説明は付けない
+      ["extractEpisode", "設定一括抽出"],
+      ["ruby", "ルビ"],
+      ["emph", "傍点"],
+    ]);
+    expect(new RegExp('<button id="extractEpisode"[^>]*>').exec(markup)?.[0]).not.toContain("title=");
   });
 
   it("表示：縦書き／横書き・書体・ー・＋・note風・貼り付け後（note の2つは note の作品のときだけ）", () => {
@@ -115,7 +123,7 @@ describe("2段目の中身", () => {
   it("今ある操作のボタンは、どれか1つの段に1回だけある（なくしても、2つにもしない）", () => {
     const rows = ["rowInput", "rowOutput", "rowAssist", "rowView"].map(block).join("\n");
     for (const id of [
-      "dir", "ruby", "emph", "aloudToggle", "episodePlot", "proof", "noteStyle", "notePv",
+      "dir", "ruby", "emph", "aloudToggle", "episodePlot", "extractEpisode", "proof", "noteStyle", "notePv",
       "font", "smaller", "bigger", "dictate", "dictateClean", "dictateCancel",
     ]) {
       expect(markup.split(`<button id="${id}"`).length - 1, id).toBe(1);
@@ -273,6 +281,60 @@ describe("バックアップから・PDF（この話）（0.150.0）", () => {
       canRunProcesses: true,
     });
     expect(desktop).toBe(html);
+  });
+});
+
+/**
+ * ［補助］→［設定一括抽出］（作者の答え 2026-12-24。設計書6.17.2「この話だけの抽出」）。
+ * 右クリックには置かない。
+ */
+describe("［設定一括抽出］（この話だけの抽出）", () => {
+  function pressWith(caret: number): unknown[] {
+    const env = { posted: [] as unknown[], clicks: {} as Record<string, () => void> };
+    new Function(
+      "env",
+      "caret",
+      `
+      const vscode = { postMessage(message) { env.posted.push(message); } };
+      function keyHandOver() { env.posted.push("handOver"); }
+      function caretLine() { return caret; }
+      const document = {
+        getElementById(id) {
+          return { addEventListener(type, fn) { if (type === "click") env.clicks[id] = fn; } };
+        },
+      };
+      ${markedBlock("extractButton")}
+      `
+    )(env, caret);
+    env.clicks.extractEpisode?.();
+    return env.posted;
+  }
+
+  it("打ちかけの字を送ってから、カーソルの行を添えて頼む（合本ではどの話かを行で知る）", () => {
+    expect(pressWith(12)).toEqual(["handOver", { type: "extractThisEpisode", line: 12 }]);
+  });
+
+  it("行が分からないとき（0）も、そのまま送る。1話目とみなすのは画面の仕事ではない", () => {
+    expect(pressWith(0)).toEqual(["handOver", { type: "extractThisEpisode", line: 0 }]);
+  });
+
+  it("ブラウザ版でも隠さない（［校正］［単話プロット］と同じ）", () => {
+    const browser = buildManuscriptEditorHtml("NONCE123", "vscode-resource:", undefined, {
+      canRunProcesses: false,
+    });
+    for (const id of ["proof", "episodePlot", "extractEpisode"]) {
+      expect(new RegExp(`<button id="${id}"[^>]*>`).exec(browser)?.[0], id).not.toMatch(/ hidden\b/);
+    }
+  });
+
+  it("編集者モードでは隠す（資料を書き換えるのは作者の操作。設計書5.6）", () => {
+    expect(code).toMatch(/getElementById\("extractEpisode"\);[\s\S]{0,120}\.hidden = reviewMode;/);
+  });
+
+  it("右クリックには置かない", () => {
+    const menu = functionSource("openMenu", "\n  }\n");
+    expect(menu).not.toContain("extractThisEpisode");
+    expect(menu).not.toContain("設定一括抽出");
   });
 });
 

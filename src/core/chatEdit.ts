@@ -213,6 +213,8 @@ export type ChatRunKind =
   | "checkContradictions"
   /** 設定資料をまとめて抽出 */
   | "extractSettings"
+  /** 設定資料をまとめて抽出（いま開いている話だけ。設計書6.17.2） */
+  | "extractThisEpisode"
   /** 種別を絞った抽出 */
   | "extractCharacters"
   | "extractLocations"
@@ -272,6 +274,7 @@ const RUNNABLE: ReadonlyMap<string, { kind: ChatRunKind } & Omit<ChatRun, "kind"
         ["checkDeviations", "プロットからの逸脱を検知する", true],
         // 資料をためる
         ["extractSettings", "設定資料をまとめて抽出する", true],
+        ["extractThisEpisode", "この話の設定資料をまとめて抽出する", true],
         ["extractCharacters", "登場人物を抽出する", true],
         ["extractLocations", "場所を抽出する", true],
         ["extractAbilities", "能力を抽出する", true],
@@ -309,6 +312,27 @@ const RUNNABLE: ReadonlyMap<string, { kind: ChatRunKind } & Omit<ChatRun, "kind"
  */
 export function runnableFeatures(): ChatRun[] {
   return [...RUNNABLE.values()].map((item) => ({ ...item }));
+}
+
+/** 「この話だけ」の操作と、本文を開いていないときに読み替える作品全体の操作 */
+const THIS_EPISODE_RUNS: ReadonlyMap<ChatRunKind, ChatRunKind> = new Map<ChatRunKind, ChatRunKind>([
+  ["checkTyposForFile", "checkTypos"],
+  ["extractThisEpisode", "extractSettings"],
+]);
+
+/** いま開いている話だけに効く操作か（呼ぶときに、その話の場所を渡す） */
+export function isThisEpisodeRun(kind: ChatRunKind): boolean {
+  return THIS_EPISODE_RUNS.has(kind);
+}
+
+/**
+ * 「この話だけ」は、本文を開いているときにしか意味がない。開いていなければ作品全体の操作に
+ * 読み替え、**ボタンの名前も替える**（名前が「この話」のままだと、全話を送ることが分からない）。
+ */
+export function chatRunForContext(run: ChatRun, manuscriptOpen: boolean): ChatRun {
+  if (manuscriptOpen) return run;
+  const whole = THIS_EPISODE_RUNS.get(run.kind);
+  return (whole && parseChatRun(whole)) ?? run;
 }
 
 /** AIに見せる、起動できる機能の一覧。プロンプトと実装を食い違わせないため */
