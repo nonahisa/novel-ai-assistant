@@ -8,9 +8,12 @@ import {
   TIMELINE_SCHEMA_VERSION,
   type Timeline,
 } from "../models/timeline";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
 import {
-  detectExternalChange,
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
+import {
   externalChangeMessage,
   keepUnsavedCopy,
   snapshotOf,
@@ -113,12 +116,11 @@ export class TimelineStore {
   /**
    * 保存する。
    *
-   * 既存ファイルは上書きできない（`atomicWrite` を参照）ので、
-   * **元ファイルを回復先へ退避してから新規作成する。**
-   * `CustomFieldStore.save()` と同じ手順。
+   * 在るファイルの置き換えは、置き場に共通の口（`atomicWrite.ts` の `replaceKeepingRecovery`）を通す：
+   * 読んだときのままかを照合し、前の中身を回復先へ**写して**から、1回の名前の変更で置く
+   * （動かしてから作り直さない。間で止まると、ファイルが場所から無くなる）。
    *
-   * **退避の前に、読んだときから外で変わっていないかを照合する**（`readWriteGuard.ts`）。
-   * 違えば書かずに止め、組んだ年表を回復先へ控える。
+   * 外で変わっていれば書かずに止め、組んだ年表を回復先へ控える。
    */
   async save(timeline: Timeline): Promise<void> {
     const target = await this.filePath();
@@ -138,70 +140,27 @@ export class TimelineStore {
       path.toUri(path.dirname(target))
     );
 
-    const change = await detectExternalChange(target, this.snapshot);
-    if (change) {
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(target, bytes, this.snapshot);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw error;
+      throw new TimelineStoreError(error.messageFor(TIMELINE_FILE), error.pathsFor(target));
+    }
+    if (written.kind === "changed") {
       const unsavedCopy = await keepUnsavedCopy(target, bytes);
       throw new TimelineStoreError(
         externalChangeMessage({
           label: "年表（時期・系統）",
           fileLabel: `設定/${TIMELINE_FILE}`,
-          change,
+          change: written.change,
           unsavedCopy,
         }),
         unsavedCopy ? [target, unsavedCopy] : [target],
         "modified_externally"
       );
     }
-
-    const existed = await this.exists(target);
-    let recoveryPath: string | undefined;
-    if (existed) {
-      try {
-        recoveryPath = await createManagedRecoveryPath(target);
-        await vscode.workspace.fs.rename(
-          path.toUri(target),
-          path.toUri(recoveryPath),
-          { overwrite: false }
-        );
-      } catch (error) {
-        throw new TimelineStoreError(
-          `${TIMELINE_FILE} を退避できませんでした: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          [target]
-        );
-      }
-    }
-
-    try {
-      await atomicWriteFile(target, bytes, { mode: "create" });
-    } catch (error) {
-      // 退避したのに作成に失敗すると、正規パスにファイルが無い状態になる。
-      // 中身は回復先にあるので、その場所を必ず伝える
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new TimelineStoreError(
-        recoveryPath
-          ? `${TIMELINE_FILE} を保存できませんでした: ${detail} 元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-          : `${TIMELINE_FILE} を保存できませんでした: ${detail}`,
-        recoveryPath ? [recoveryPath] : []
-      );
-    }
     // 自分で書いた中身で覚え直す。覚え直さないと、続けての保存を外部変更と取り違える
     this.snapshot = snapshotOf(bytes);
-  }
-
-  private async exists(filePath: string): Promise<boolean> {
-    try {
-      await vscode.workspace.fs.stat(path.toUri(filePath));
-      return true;
-    } catch (error) {
-      if (
-        error instanceof vscode.FileSystemError &&
-        error.code === "FileNotFound"
-      ) {
-        return false;
-      }
-      throw error;
-    }
   }
 }

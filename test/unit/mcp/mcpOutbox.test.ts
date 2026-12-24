@@ -561,6 +561,52 @@ describe("outbox.import——採否", () => {
   });
 });
 
+/*
+  校閲中かどうか・入れ済みかどうかを確かめられないうちは、本文を書かない（設計書6.115、
+  共通設計書2.8）。読めないのを「誰も校閲していない」「まだ何も入れていない」と読んでいた。
+  読めない形は、同じ名前のフォルダーを置いて起こす（どの OS でも「無い」とは別の失敗になる）
+*/
+describe("outbox.import——確かめのファイルを読めないとき", () => {
+  const full = "一行目\n出先で書いた二行目\n";
+  const wholeBody = (): OutboxRecord =>
+    ({ id: "b1", kind: "body", writer: OWNER, episode: FILE, text: full, baseHash: hashOf() }) as OutboxRecord;
+
+  it.each([
+    ["校閲中の印", ".aiwriter/locks/locks.jsonl"],
+    ["入れ済みの記録", ".aiwriter/history/outbox-imported.jsonl"],
+    ["指摘の置き場", ".aiwriter/findings.jsonl"],
+  ])("%s を読めなければ、本文を書かずに止めて、訳を返す", async (_name, relative) => {
+    writeBody("一行目\n二行目\n");
+    fs.rmSync(nodePath.join(root, relative), { recursive: true, force: true });
+    fs.mkdirSync(nodePath.join(root, relative), { recursive: true });
+    const before = readBytes();
+
+    await expect(
+      outboxImport({ folder: root, ownerId: OWNER, records: [wholeBody(), memo({ id: "m1" })] })
+    ).rejects.toThrow(new RegExp(`${relative.replaceAll(".", "\\.")} を読めないので、何も入れていません`));
+    expect(readBytes().equals(before)).toBe(true);
+  });
+
+  it("作品の設定を読めなければ、メモは入れずに残す印を付ける（本文の取り込みは続ける）", async () => {
+    writeBody("一行目\n二行目\n");
+    const config = nodePath.join(root, ".aiwriter", "config.json");
+    fs.rmSync(config, { force: true });
+    fs.mkdirSync(config);
+    const result = await outboxImport({ folder: root, ownerId: OWNER, records: [memo({ id: "m1" }), wholeBody()] });
+    expect(result.results.map((item) => [item.id, item.status, item.retry])).toEqual([
+      ["m1", "refused", true],
+      ["b1", "imported", undefined],
+    ]);
+  });
+
+  it("どれもまだ無ければ、今までどおり入れる", async () => {
+    writeBody("一行目\n二行目\n");
+    const result = await outboxImport({ folder: root, ownerId: OWNER, records: [wholeBody()] });
+    expect(result.importedCount).toBe(1);
+    expect(readBytes().toString("utf8")).toBe(full);
+  });
+});
+
 describe("outbox.pack——自分で直せるか", () => {
   it("長い原文は切って送り、originalClipped で知らせる（切れた文は自分で直せない）", async () => {
     const long = "あ".repeat(130) + "。";

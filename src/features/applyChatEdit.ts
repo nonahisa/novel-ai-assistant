@@ -20,7 +20,12 @@ import { buildSynopsisListMarkdown } from "../core/synopsisMarkdown";
 import { loadSynopsisChapterMarks } from "../core/synopsisChapters";
 import { buildEmotionCurveMarkdown } from "../core/emotionCurve";
 import { SynopsisStore } from "../core/synopsisStore";
-import { rewriteMarkdownFile, rewritePlotFile } from "../core/plotFile";
+import {
+  PLOT_LABEL,
+  readMarkdownToWrite,
+  rewriteMarkdownFile,
+  rewritePlotFile,
+} from "../core/plotFile";
 import type { ChatEdit, ChatEditTarget } from "../core/chatEdit";
 
 /**
@@ -84,8 +89,9 @@ export async function applyChatEdit(
  * その場に出す**必要がある。控えが無ければ、書いたあとに「元は何だったか」を
  * 誰も知らない。
  *
- * 読めない・まだ書かれていないときは空文字を返す。「書かれていなかった」
- * ことも、戻すべき状態である。
+ * まだ書かれていないときは空文字を返す。「書かれていなかった」ことも、
+ * 戻すべき状態である。**在るのに読めないときは投げる**——空と控えると、
+ * ［元に戻す］が作者の節を空にする（空への書き戻しは許してある）。
  */
 export async function readChatEditTarget(
   work: WorkEntry,
@@ -93,12 +99,12 @@ export async function readChatEditTarget(
 ): Promise<string> {
   switch (target.kind) {
     case "plot": {
-      const text = await readText(await settingsFile(work, "plot.md"));
+      const text = await readText(await settingsFile(work, "plot.md"), PLOT_LABEL);
       return text ? (parsePlotMarkdown(text).sections[target.section] ?? "") : "";
     }
     case "blurb":
     case "catchphrase": {
-      const text = await readText(await settingsFile(work, "synopsis.md"));
+      const text = await readText(await settingsFile(work, "synopsis.md"), SYNOPSIS_LABEL);
       if (!text) return "";
       const doc = parseSynopsisMarkdown(text);
       return target.kind === "blurb" ? doc.blurb : (doc.catchphrase ?? "");
@@ -290,11 +296,8 @@ async function settingsFile(
   return path.join(workPaths(work, config).settings, fileName);
 }
 
-async function readText(target: string): Promise<string | undefined> {
-  try {
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(target));
-    return new TextDecoder().decode(bytes);
-  } catch {
-    return undefined;
-  }
+/** 無ければ undefined、在るのに読めなければ投げる（`readMarkdownToWrite`） */
+async function readText(target: string, label: string): Promise<string | undefined> {
+  const bytes = await readMarkdownToWrite(target, label);
+  return bytes && new TextDecoder().decode(bytes);
 }

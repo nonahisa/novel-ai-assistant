@@ -1,6 +1,6 @@
 import * as path from "path";
 import { beforeEach, describe, expect, test } from "vitest";
-import { BookStore, BookStoreError } from "../../../src/core/bookStore";
+import { BookStore, BookStoreError, UNREADABLE_DRAFT } from "../../../src/core/bookStore";
 import { defaultBookConfig } from "../../../src/models/book";
 import type { WorkEntry } from "../../../src/models/types";
 import { Uri, workspace } from "../support/vscodeStub";
@@ -159,6 +159,12 @@ describe("本の設計図の読み書き", () => {
    * 開き直したあとの復元は素通りする。
    */
   describe("下書きの控えと、その基準", () => {
+    /** 読める控え（読めない形は、この組では起こさない） */
+    const readable = async (store: BookStore) => {
+      const stashed = await store.readStashedDraft();
+      if (stashed === UNREADABLE_DRAFT) throw new Error("控えを読めなかった");
+      return stashed;
+    };
     const draftPath = diskPath(
       path.join(
         work.folderPath,
@@ -176,7 +182,7 @@ describe("本の設計図の読み書き", () => {
 
       expect(await store.stashDraft({ ...config, author: "月島灯" })).toBe(true);
 
-      const stashed = await store.readStashedDraft();
+      const stashed = await readable(store);
       expect(stashed?.config.author).toBe("月島灯");
       // 読んだ中身から書き始めたので、基準は「いま読んだもの」と一致する
       expect(stashed && store.draftBaseMatchesLoaded(stashed.base)).toBe(true);
@@ -196,7 +202,7 @@ describe("本の設計図の読み書き", () => {
 
       const reopened = new BookStore(work);
       await reopened.load();
-      const stashed = await reopened.readStashedDraft();
+      const stashed = await readable(reopened);
       expect(stashed?.config.author).toBe("月島灯");
       expect(stashed && reopened.draftBaseMatchesLoaded(stashed.base)).toBe(
         false
@@ -210,7 +216,7 @@ describe("本の設計図の読み書き", () => {
 
       const reopened = new BookStore(work);
       await reopened.load();
-      const stashed = await reopened.readStashedDraft();
+      const stashed = await readable(reopened);
       expect(stashed && reopened.draftBaseMatchesLoaded(stashed.base)).toBe(
         true
       );
@@ -226,7 +232,7 @@ describe("本の設計図の読み書き", () => {
 
       const store = new BookStore(work);
       await store.load();
-      const stashed = await store.readStashedDraft();
+      const stashed = await readable(store);
 
       // 中身は読めるが、どこから書き始めたかは分からない
       expect(stashed?.config.author).toBe("月島灯");

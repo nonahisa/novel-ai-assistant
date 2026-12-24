@@ -1,5 +1,5 @@
 import type { WorkEntry } from "../models/types";
-import { readWorkConfig, writeWorkConfig } from "./workRegistry";
+import { readWorkConfig, updateWorkConfig } from "./workRegistry";
 import { readWorkFormat } from "./workFormatStore";
 import { resolveWorkKind, type WorkKindKey } from "./workKind";
 
@@ -90,11 +90,9 @@ export async function writeWorkKind(
   work: WorkEntry,
   kind: WorkKindKey
 ): Promise<void> {
-  const config = await readWorkConfig(work);
-  if (!config) {
+  if ((await updateWorkConfig(work, { kind })) === "missing") {
     throw new WorkConfigMissingError();
   }
-  await writeWorkConfig(work, { ...config, kind });
   invalidateWorkKind(work.id);
 }
 

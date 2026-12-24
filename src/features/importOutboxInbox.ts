@@ -5,7 +5,7 @@ import { reviewLockEditorLogin } from "./manuscriptReviewLock";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
 import { atomicWriteFile } from "../core/atomicWrite";
-import { readLedgerBytes } from "../core/ledgerRead";
+import { readBytesIfExists, readLedgerBytes } from "../core/ledgerRead";
 import { UTF8_CONVERT_HINT, UTF8_CONVERT_WHERE, asSentence } from "../core/utf8ConvertHint";
 import {
   hasUnsavedChanges,
@@ -15,6 +15,7 @@ import {
 import {
   importOutboxRecords,
   jsonLinesAddition,
+  outboxRecordKey,
   type OutboxImportIo,
   type OutboxImportOutcome,
   type OutboxRecord,
@@ -60,6 +61,11 @@ export interface InboxImportReport {
   outcome: OutboxImportOutcome;
   /** `done/` へ移せなかった箱と理由 */
   unmoved: Array<{ name: string; reason: string }>;
+  /**
+   * パソコンの話を一時的に読み書きできず、受け取り箱に残した箱と理由（2026-12-24）。
+   * 中の記録のうち入ったものは、次の取り込みで「入れ済み」になる（2度は入らない）
+   */
+  kept: Array<{ name: string; reason: string }>;
 }
 
 function inboxDir(work: WorkEntry): string {
@@ -135,7 +141,10 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
       );
     },
     async readBytes(relative) {
-      return vscode.workspace.fs.readFile(path.toUri(at(relative)));
+      // ほかのアプリが一瞬つかんでいるだけなら、少し待って読み直す
+      const bytes = await readBytesIfExists(at(relative));
+      if (!bytes) throw new Error("ファイルが見つかりません");
+      return bytes;
     },
     async writeBody(relative, newText, original) {
       const written = await writeTextFilePreservingFormat(at(relative), newText, original, original.hash);
@@ -143,6 +152,8 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
       return {
         ok: false,
         changed: written.reason === "modified_externally",
+        // 掴まれている・空きが足りない・打ちかけがある。中身を見て断ったのではないので、箱を残す
+        temporary: written.reason === "path_conflict" || written.reason === "unsaved_changes",
         reason: describeWriteFailure(written.reason, written.detail),
       };
     },
@@ -217,18 +228,33 @@ export async function runInboxImport(
           },
         });
 
+  /*
+    **一時的に読み書きできなかった話の記録を含む箱は、片づけない。** `done/` へ移すと、出先で書いた
+    文が、原稿にも受け取り箱にも無い所へ行く。結果のファイルも、全部が決まってから置く
+  */
+  const waiting = new Map(
+    outcome.results.filter((item) => item.retry).map((item) => [outboxRecordKey(item), item.reason])
+  );
+  const kept: InboxImportReport["kept"] = [];
+  for (const name of readable) {
+    const reasons = (boxRecords.get(name) ?? []).flatMap((record) => waiting.get(outboxRecordKey(record)) ?? []);
+    if (reasons.length > 0) kept.push({ name, reason: [...new Set(reasons)].join(" ") });
+  }
   const unmoved = await moveToDone(
     work,
-    readable.map((name) => ({
-      name,
-      result: buildInboxResult(name, boxRecords.get(name) ?? [], outcome.results, options.now ?? new Date()),
-    }))
+    readable
+      .filter((name) => !kept.some((box) => box.name === name))
+      .map((name) => ({
+        name,
+        result: buildInboxResult(name, boxRecords.get(name) ?? [], outcome.results, options.now ?? new Date()),
+      }))
   );
-  return { boxes: readable, broken, outcome, unmoved };
+  return { boxes: readable, broken, outcome, unmoved, kept };
 }
 
 /**
  * 読めた箱を `inbox/done/` へ移し、隣に結果のファイル（`<箱の名前>.result.json`）を置く。
+ * まだ入れていない記録のある箱（`kept`）は、ここへ渡さない。
  * **移し先に同じ名前があれば別の名前にする**（既存のファイルを上書きしない）。
  * 移せなくても取り込みは済んでいる——次に押したときは「入れ済み」で返るだけなので、
  * 理由を知らせて残す（結果のファイルは、移せた箱にだけ置く）
@@ -430,7 +456,11 @@ export async function importOutboxInbox(
   }
 
   logInboxReport(work, report);
-  const summary = describeInboxImport(report.outcome, report.broken.length);
+  const summary = describeInboxImport(
+    report.outcome,
+    report.broken.length,
+    report.outcome.results.filter((item) => item.retry).length
+  );
   const trouble =
     report.outcome.refusedCount > 0 || report.broken.length > 0 || report.unmoved.length > 0;
   const tail =
@@ -455,7 +485,8 @@ function logInboxReport(work: WorkEntry, report: InboxImportReport): void {
       `断った ${report.outcome.refusedCount}件`
   );
   for (const item of report.outcome.results) {
-    if (item.status === "refused") logLine(`  断った：${item.id}　${item.reason}`);
+    if (item.retry) logLine(`  まだ入れていない（受け取り箱に残した）：${item.id}　${item.reason}`);
+    else if (item.status === "refused") logLine(`  断った：${item.id}　${item.reason}`);
     else if (item.status === "imported") logLine(`  入れた：${item.id}　${item.reason}`);
   }
   for (const box of report.broken) {

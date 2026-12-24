@@ -65,6 +65,11 @@ vi.mock("../../../src/core/atomicWrite", async (importOriginal) => {
       if (broken.rename) throw new Error("書き込めません");
       return original.atomicWriteFile(...args);
     },
+    // 在るファイルの書き換えは、置き場に共通のこちらの口を通る
+    replaceKeepingRecovery: async (...args: Parameters<typeof original.replaceKeepingRecovery>) => {
+      if (broken.rename) throw new original.KeepingReplaceError("書き込めません", "placing");
+      return original.replaceKeepingRecovery(...args);
+    },
   };
 });
 

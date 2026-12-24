@@ -40,6 +40,7 @@ import {
   BookStore,
   BookStoreError,
   episodePathFor,
+  UNREADABLE_DRAFT,
   type DraftBase,
 } from "../core/bookStore";
 import { ChapterStore } from "../core/chapterStore";
@@ -1884,8 +1885,8 @@ async function stashOnClose(state: PanelState): Promise<void> {
  * **黙って戻さない。** 外で book.json を直したあとに開いたとき、
  * 古い下書きが勝手にかぶさると、直したはずの値が消えたように見える。
  *
- * 答えたら控えは捨てる。**Escで閉じたときだけ残す**——答えていないので、
- * 次に開いたときにもう一度聞く。
+ * 答えたら控えは捨てる。**Escで閉じたときは残す**——答えていないので、
+ * 次に開いたときにもう一度聞く（そのあいだに保存しても消さない）。
  *
  * **退避したあとに設計図が外で変わっていたら訊き方を変える**
  * （`askAfterExternalChange`、設計書6.65.7）。
@@ -1896,6 +1897,14 @@ async function restoreStashedDraft(
 ): Promise<BookConfig> {
   const stashed = await store.readStashedDraft();
   if (!stashed) return saved;
+  if (stashed === UNREADABLE_DRAFT) {
+    // 「無い」とは分けて言う。待たせない（読めなくても、今の設計図では書き始められる）
+    void vscode.window.showWarningMessage(
+      "前回、保存せずに閉じたEPUBエディターの控えを読めませんでした（控えは残してあります）。" +
+        "ほかのアプリで開いていれば閉じてから、EPUBエディターを開き直してください。"
+    );
+    return saved;
+  }
 
   // **控えたときの設計図と、いま読んだ設計図を比べる**（設計書6.65.7）。
   // 閉じているあいだに外で直されていたら、訊き方を変える
@@ -1985,9 +1994,8 @@ async function saveDraft(work: WorkEntry, state: PanelState): Promise<boolean> {
     return false;
   }
   state.saved = state.current;
-  // 保存できた時点で、閉じたときの控えは用済みである
-  // （残しておくと、次に開いたときに古い下書きを聞かれる）
-  await state.store.clearStashedDraft();
+  // **閉じたときの控えは、ここでは消さない**（2026-12-24）。答えをもらった控えは、答えたときに
+  // もう消してある。ここに残っているのは、読めなかった控えか、作者が「下書きは残す」と答えた控え
   state.panel.webview.postMessage({
     type: "preview",
     data: await previewData(state),

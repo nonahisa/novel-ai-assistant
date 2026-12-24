@@ -12,10 +12,13 @@ import {
   type KeepWord,
   type KeepWordSet,
 } from "../models/keepWord";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
+import {
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
 import { localDateKey } from "./localDate";
 import {
-  detectExternalChange,
   externalChangeMessage,
   isExternalChangeError,
   snapshotOf,
@@ -151,11 +154,9 @@ export class KeepWordStore {
   /**
    * 保存する。
    *
-   * **既存ファイルは上書きできない**（`atomicWrite` を参照）ので、
-   * 元ファイルを回復先へ退避してから新規作成する。
-   *
-   * **退避の前に、読んだときから外で変わっていないかを照合する**（`readWriteGuard.ts`）。
-   * 退避のあとでは、外の変更をもう動かしてしまっている。
+   * 在るファイルの置き換えは、置き場に共通の口（`atomicWrite.ts` の `replaceKeepingRecovery`）を通す：
+   * 読んだときのままかを照合し、前の中身を回復先へ**写して**から、1回の名前の変更で置く
+   * （動かしてから作り直さない。間で止まると、ファイルが場所から無くなる）。
    */
   async save(set: KeepWordSet): Promise<void> {
     const target = await this.filePath();
@@ -167,60 +168,26 @@ export class KeepWordStore {
       path.toUri(path.dirname(target))
     );
 
-    const change = await detectExternalChange(target, this.snapshot);
-    if (change) {
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(target, bytes, this.snapshot);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw error;
+      throw new KeepWordStoreError(error.messageFor(KEEP_WORDS_FILE), error.pathsFor(target));
+    }
+    if (written.kind === "changed") {
       // 足す語は1語なので回復先へは控えない。作者がもう一度押せば足し直せる
       throw new KeepWordStoreError(
         externalChangeMessage({
           label: "指摘対象外の語",
           fileLabel: `設定/${KEEP_WORDS_FILE}`,
-          change,
+          change: written.change,
         }),
         [target],
         "modified_externally"
       );
     }
-
-    let recoveryPath: string | undefined;
-    if (await this.exists(target)) {
-      try {
-        recoveryPath = await createManagedRecoveryPath(target);
-        await vscode.workspace.fs.rename(
-          path.toUri(target),
-          path.toUri(recoveryPath),
-          { overwrite: false }
-        );
-      } catch (error) {
-        throw new KeepWordStoreError(
-          `${KEEP_WORDS_FILE} を退避できませんでした: ${
-            error instanceof Error ? error.message : String(error)
-          }`,
-          [target]
-        );
-      }
-    }
-
-    try {
-      await atomicWriteFile(target, bytes, { mode: "create" });
-    } catch (error) {
-      const detail = error instanceof Error ? error.message : String(error);
-      throw new KeepWordStoreError(
-        recoveryPath
-          ? `${KEEP_WORDS_FILE} を保存できませんでした: ${detail} 元の内容は「${recoveryPath}」にあります。手動で戻してください。`
-          : `${KEEP_WORDS_FILE} を保存できませんでした: ${detail}`,
-        recoveryPath ? [recoveryPath] : []
-      );
-    }
     // 自分で書いた中身で覚え直す。覚え直さないと、続けての保存を外部変更と取り違える
     this.snapshot = snapshotOf(bytes);
-  }
-
-  private async exists(target: string): Promise<boolean> {
-    try {
-      await vscode.workspace.fs.stat(path.toUri(target));
-      return true;
-    } catch {
-      return false;
-    }
   }
 }

@@ -1,13 +1,14 @@
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
-import type { SeriesConfig, WorkConfig, WorkEntry } from "../models/types";
-import { readWorkConfig, writeWorkConfig } from "../core/workRegistry";
+import type { SeriesConfig, WorkEntry } from "../models/types";
+import { readWorkConfig, updateWorkConfig } from "../core/workRegistry";
 import { clearSeriesCache } from "../core/seriesSettings";
 import { isPlainFolderName } from "../core/seriesLink";
 import { askText } from "../views/dialogs";
 import { notifyDone } from "../views/notify";
-import { useLogFile } from "../core/logger";
+import { logFailure, useLogFile } from "../core/logger";
+import { messageOf } from "../core/errorMessage";
 
 /**
  * シリーズ作品を、設定資料でゆるくつなぐ（設計書6.95）。
@@ -71,7 +72,7 @@ export async function setSeries(work: WorkEntry): Promise<boolean> {
 
   if (picked.length === 0) {
     if (!config.series) return false;
-    await writeSeries(work, config, undefined);
+    if (!(await writeSeries(work, undefined))) return false;
     // 済んだ記録も、この作品のログへ（直前に触った作品へ流さない。0.81.4）
     useLogFile(work.folderPath);
     notifyDone(`「${work.title}」のシリーズのつながりを解きました。`);
@@ -89,10 +90,11 @@ export async function setSeries(work: WorkEntry): Promise<boolean> {
   const trimmed = name.trim();
   if (!trimmed) return false;
 
-  await writeSeries(work, config, {
+  const connected = await writeSeries(work, {
     name: trimmed,
     related: picked.map((item) => item.label),
   });
+  if (!connected) return false;
 
   // 済んだ記録も、この作品のログへ（直前に触った作品へ流さない。0.81.4）
   useLogFile(work.folderPath);
@@ -113,18 +115,31 @@ export async function setSeries(work: WorkEntry): Promise<boolean> {
  *
  * **片方向である**（設計書6.95.3）。相手の `config.json` は触らない。
  * 双方向にしたければ、作者が相手側でもこの操作を行う。
+ *
+ * **つながりの欄だけを重ねる**（`updateWorkConfig`）。選ぶ窓と呼び名の窓を待っている間に
+ * 同期・別の窓で変わったほかの欄を、始めに読んだ値へ戻さない。
+ *
+ * @returns 書けたか（書けなければ、ここで理由を知らせる）
  */
-async function writeSeries(
-  work: WorkEntry,
-  config: WorkConfig,
-  series: SeriesConfig | undefined
-): Promise<void> {
-  const next = { ...config };
-  if (series) next.series = series;
-  else delete next.series;
-  await writeWorkConfig(work, next);
+async function writeSeries(work: WorkEntry, series: SeriesConfig | undefined): Promise<boolean> {
+  const refuse = (reason: string): false => {
+    useLogFile(work.folderPath);
+    logFailure("シリーズのつながりの保存", { 作品: work.title, 理由: reason });
+    void vscode.window.showWarningMessage(
+      `「${work.title}」のシリーズのつながりは保存できませんでした。${reason}`
+    );
+    return false;
+  };
+  try {
+    if ((await updateWorkConfig(work, { series })) === "missing") {
+      return refuse("作品の設定ファイル（.aiwriter/config.json）が見つかりません。");
+    }
+  } catch (error) {
+    return refuse(messageOf(error));
+  }
   // 借りた語は控えてあるので、つなぎ直したら捨てる
   clearSeriesCache();
+  return true;
 }
 
 /**

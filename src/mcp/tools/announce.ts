@@ -48,6 +48,7 @@ import {
   workTitleOf,
 } from "./shared";
 import { readEpisodeFiles } from "./episodeFiles";
+import { readBytesIfExists } from "./readIfExists";
 import { runOnce, validateWith, type RunnerInput } from "./run";
 
 /**
@@ -163,7 +164,7 @@ function announcementHistoryFileOf(folder: string): string {
   return nodePath.join(nodePath.resolve(folder), AIWRITER_DIR, ...ANNOUNCEMENT_HISTORY_SUBPATH);
 }
 
-/** 前に出した告知（`.aiwriter/cache/announcements.json`）。読めなければ空（製品と同じ） */
+/** 前に出した告知（`.aiwriter/cache/announcements.json`）。材料にするだけなので、読めなければ空（製品と同じ） */
 function readPastAnnouncements(folder: string): string[] {
   try {
     return parseAnnouncementHistory(decodeBytes(fs.readFileSync(announcementHistoryFileOf(folder))).text);
@@ -185,7 +186,10 @@ function readPastAnnouncements(folder: string): string[] {
 function addToAnnouncementHistory(folder: string, text: string): boolean {
   const file = announcementHistoryFileOf(folder);
   try {
-    const merged = mergeAnnouncementHistory(readPastAnnouncements(folder), [text]);
+    // **読めないのを「まだ無い」とみなして書かない**（前に出した分が、新しい1件だけになる）
+    const existing = readBytesIfExists(file);
+    const past = existing ? parseAnnouncementHistory(decodeBytes(existing).text) : [];
+    const merged = mergeAnnouncementHistory(past, [text]);
     fs.mkdirSync(nodePath.dirname(file), { recursive: true });
     const temporary = `${file}.${process.pid}.tmp`;
     fs.writeFileSync(temporary, formatAnnouncementHistory(merged), "utf8");

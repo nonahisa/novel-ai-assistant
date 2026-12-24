@@ -27,16 +27,30 @@ export class LedgerUnreadableError extends Error {
   }
 }
 
-/** 台帳の今の中身。**無ければ空、読めなければ投げる**（`LedgerUnreadableError`） */
-export async function readLedgerBytes(target: string): Promise<Uint8Array> {
+/**
+ * 今の中身。**無いと分かったときだけ undefined**（空のファイルとは分ける）。ほかの失敗は、少し待って
+ * 読み直しても続けば**元の失敗をそのまま投げる**（作者への文は、何を書こうとしていたかを知る呼び手が付ける）。
+ *
+ * 「在れば書き換え、無ければ作る」口が、書く前に使う。
+ */
+export async function readBytesIfExists(target: string): Promise<Uint8Array | undefined> {
   for (let attempt = 0; ; attempt++) {
     try {
       return await vscode.workspace.fs.readFile(path.toUri(target));
     } catch (error) {
-      if (isNotFound(error)) return new Uint8Array();
-      if (attempt >= RETRY_DELAYS_MS.length) throw new LedgerUnreadableError(target, error);
+      if (isNotFound(error)) return undefined;
+      if (attempt >= RETRY_DELAYS_MS.length) throw error;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[attempt]));
     }
+  }
+}
+
+/** 台帳の今の中身。**無ければ空、読めなければ投げる**（`LedgerUnreadableError`） */
+export async function readLedgerBytes(target: string): Promise<Uint8Array> {
+  try {
+    return (await readBytesIfExists(target)) ?? new Uint8Array();
+  } catch (error) {
+    throw new LedgerUnreadableError(target, error);
   }
 }
 

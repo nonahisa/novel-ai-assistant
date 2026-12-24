@@ -22,7 +22,7 @@ import {
   type PlotSectionKey,
   type PlotSections,
 } from "../core/plotDoc";
-import { PLOT_LABEL, plotPath, readPlotText, writePlotSections } from "../core/plotFile";
+import { PLOT_LABEL, plotPath, readPlotTextToWrite, writePlotSections } from "../core/plotFile";
 import { hasUnsavedOpenDocument } from "../core/openDocumentEdit";
 import {
   parsePlotReverseResult,
@@ -95,7 +95,8 @@ export async function generatePlot(
   const material = await collectMaterial(work);
   if (!material) return;
 
-  const current = await readPlot(work);
+  // **読めないなら、AIを呼ぶ前に止める。** 空とみなすと、作者の書いた項目を「空いている」と数えて置き換える
+  if (!(await readPlot(work))) return;
 
   const confirmed = await confirmRun(
     `${work.title} のプロットを、書いた本文から組み立て直します。`,
@@ -222,6 +223,12 @@ export async function generatePlot(
     validated.sections.title = work.title;
   }
 
+  // AIの答えを待つ間（数分かかることもある）に作者が書いた項目を、空いていると数えないよう読み直す
+  const current = await readPlot(work);
+  if (!current) {
+    logFailure("プロット逆算", { 応答: responseExcerptForLog(responseText) });
+    return;
+  }
   await applyPlot(work, current, validated.sections, {
     overLimit: validated.overLimit,
     notes: validated.notes,
@@ -425,10 +432,18 @@ async function stopIfPlotUnsaved(work: WorkEntry): Promise<boolean> {
   return true;
 }
 
+/** いまの plot.md（無ければ空）。在るのに読めなければ、知らせて undefined */
 async function readPlot(
   work: WorkEntry
-): Promise<{ sections: PlotSections; extra: string }> {
-  return parsePlotMarkdown(await readPlotText(work));
+): Promise<{ sections: PlotSections; extra: string } | undefined> {
+  try {
+    return parsePlotMarkdown(await readPlotTextToWrite(work));
+  } catch (error) {
+    void vscode.window.showWarningMessage(
+      error instanceof Error ? error.message : String(error)
+    );
+    return undefined;
+  }
 }
 
 

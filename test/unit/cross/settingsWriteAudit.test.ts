@@ -12,7 +12,7 @@ import { resolve } from "node:path";
  *
  * | 書き方 | 何が起きるか | 守り |
  * |---|---|---|
- * | `mode: "create"` | 既にあれば**失敗する** | 呼ぶ側が「退避 → 削除 → 作り直し」をする |
+ * | `mode: "create"` | 既にあれば**失敗する** | 在るものの置き換えは `replaceKeepingRecovery`（本文は `textFile.ts`）に任せる |
  * | 指定なし | **上書きする**（退避は無い） | 呼ぶ側のハッシュ照合、または作り直せること |
  *
  * **どちらも正しい。** 危ないのは、**指定なしを、守りの無いまま新しく足す**
@@ -148,14 +148,40 @@ describe("設定と台帳を書く経路", () => {
     }
   });
 
-  test("**退避してから作り直す型は、退避を取ってから消している**", () => {
-    // `mode: "create"` は既にあれば失敗する。だから呼ぶ側は
-    // 「控えを取る → 消す → 作り直す」の順で通す。順を違えると、
-    // 消したあとに書けなくて原稿も控えも無い状態になる
+  test("**在るファイルを回復先へ「動かしてから作り直す」置き場を増やさない**（2026-12-24）", () => {
+    /*
+      動かしてから作る2手は、作るほうが失敗する・間で落ちると、ファイルが場所から無くなる。
+      書き換えは `atomicWrite.ts` の `replaceKeepingRecovery` を通す。回復先へ動かしてよいのは、
+      作者が取り下げた人物・資料（作り直さない）と、名前を変えた人物の元のファイルだけ
+    */
+    const movers = readdirSync(CORE)
+      .filter((name) => name.endsWith(".ts"))
+      .filter((name) => readFileSync(resolve(CORE, name), "utf8").includes("createManagedRecoveryPath("))
+      .sort();
+    expect(movers).toEqual(["atomicWrite.ts", "characterStore.ts", "settingsStore.ts", "textFile.ts"]);
+
+    for (const name of [
+      "allowedFactContradictionStore.ts",
+      "characterStore.ts",
+      "customFieldStore.ts",
+      "ijiDokunChoiceStore.ts",
+      "keepWordStore.ts",
+      "notationChoiceStore.ts",
+      "synopsisStore.ts",
+      "timelineStore.ts",
+      "workGoalsStore.ts",
+    ]) {
+      expect(readFileSync(resolve(CORE, name), "utf8"), name).toContain("await replaceKeepingRecovery(");
+    }
+  });
+
+  test("**plot.md を書く部品は、自分で消して作り直さない**", () => {
+    // 在るものの書き換えは本文と同じ口（照合・控え・1回の名前の変更）に任せ、
+    // ここが自分で書くのは「無い」と分かったときの新規作成だけ（2026-12-24）
     const source = readFileSync(resolve(CORE, "plotFile.ts"), "utf8");
-    const backup = source.indexOf("createManagedRecoveryPath(target)");
-    const remove = source.indexOf("workspace.fs.delete(path.toUri(target)");
-    expect(backup).toBeGreaterThan(0);
-    expect(remove).toBeGreaterThan(backup);
+    expect(source).not.toContain("workspace.fs.delete(");
+    expect(source).not.toContain("workspace.fs.stat(");
+    expect(source).toContain("writeTextFilePreferringOpenDocument(");
+    expect(source).toContain("readBytesIfExists(");
   });
 });

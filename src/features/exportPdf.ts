@@ -12,7 +12,7 @@ import { bookChaptersOf } from "../core/bookChapters";
 import { collectedEpisodeAt } from "../core/episodeCopy";
 import { sanitizeFileName } from "../core/episodeParser";
 import { atomicWriteFile } from "../core/atomicWrite";
-import { readWorkConfig, workPaths, writeWorkConfig } from "../core/workRegistry";
+import { readWorkConfig, updateWorkConfig, workPaths } from "../core/workRegistry";
 import {
   defaultHeaderFooterFor,
   describePdfExportPlan,
@@ -606,7 +606,7 @@ function paperConfigOf(paper: PaperChoice): WorkPdfExportConfig["paper"] {
  * 作者が画面で選んだ紙・向き・範囲を、作品の設定（`config.json` の `pdfExport`）に覚える
  * （作者の裁定 2026-10-16 夜の3）。`selected` が undefined なら「すべての話」。
  *
- * - 書くのは `writeWorkConfig`（ほかの欄を落とさず、読んだままの改行の形で書き戻す）
+ * - 書くのは `updateWorkConfig`（この1欄だけを、読んだままの改行の形で重ねる）
  * - **同じ設定なら書かない**（書き出すたびに設定ファイルを触ると、同期の差分が濁る）
  * - 設定ファイルが無い・読めない（壊れている）ときは書かない。壊れたJSONは直さない（規則2）
  * - 覚えられなくても書き出しは済んでいるので、作者には知らせずログにだけ残す
@@ -627,10 +627,9 @@ async function rememberPdfExport(
     headerFooter: mapHeaderFooter(headerFooter, (content) => content),
   };
   try {
-    const config = await readWorkConfig(work);
-    if (!config) return;
-    if (JSON.stringify(config.pdfExport) === JSON.stringify(next)) return;
-    await writeWorkConfig(work, { ...config, pdfExport: next });
+    await updateWorkConfig(work, (config) =>
+      JSON.stringify(config.pdfExport) === JSON.stringify(next) ? undefined : { pdfExport: next }
+    );
   } catch (error) {
     useLogFile(work.folderPath);
     logFailure("PDF出力の設定を覚える", {

@@ -66,6 +66,10 @@ describe("あらすじの読み込み時の自己修復（重複の統合）", (
           files.delete(from.fsPath);
         }
       ),
+      // 1手の置き換えが使えない場所（単体の既定）では、控えへ写してから消して作り直す
+      delete: vi.fn(async (uri: { fsPath: string }) => {
+        if (!files.delete(uri.fsPath)) throw new FileSystemError("missing", "FileNotFound");
+      }),
       stat: vi.fn(async (uri: { fsPath: string }) => {
         if (!files.has(uri.fsPath)) {
           throw new FileSystemError("missing", "FileNotFound");

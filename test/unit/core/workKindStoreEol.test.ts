@@ -2,9 +2,10 @@ import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
-import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
+import { workspace } from "../support/vscodeStub";
+import { realDiskFs } from "../support/realDiskFs";
 import { writeWorkKind, invalidateWorkKind } from "../../../src/core/workKindStore";
-import { writeWorkConfig } from "../../../src/core/workRegistry";
+import { updateWorkConfig } from "../../../src/core/workRegistry";
 import type { WorkEntry } from "../../../src/models/types";
 
 /**
@@ -14,7 +15,7 @@ import type { WorkEntry } from "../../../src/models/types";
  * 「作品の種類」を変えると `.aiwriter/config.json` が CRLF から LF に、
  * 末尾の改行も無くなっていた。**1項目を書き足しただけで全行が差分になる**
  * ——設定資料の保存で直した件（0.81.1、`jsonFileFormat.ts`）と同じ種類の
- * 問題で、設定ファイルを書く `writeWorkConfig` だけが取り残されていた。
+ * 問題で、設定ファイルを書く口だけが取り残されていた。
  *
  * 本物のディスクの上で確かめる（`addCollectionConfig.test.ts` と同じ形）。
  * 読む側（`readWorkConfig`）は手元では Node の `fs` を直に使うので、
@@ -25,34 +26,7 @@ let base: string;
 let work: WorkEntry;
 
 function installDiskFileSystem(): void {
-  workspace.fs = {
-    createDirectory: async (uri: { fsPath: string }) => {
-      await fsp.mkdir(uri.fsPath, { recursive: true });
-    },
-    stat: async (uri: { fsPath: string }) => {
-      try {
-        const stat = await fsp.stat(uri.fsPath);
-        return {
-          type: stat.isDirectory() ? FileType.Directory : FileType.File,
-          size: stat.size,
-          mtime: stat.mtimeMs,
-        };
-      } catch {
-        throw new FileSystemError(uri.fsPath, "FileNotFound");
-      }
-    },
-    readFile: async (uri: { fsPath: string }) => {
-      try {
-        return new Uint8Array(await fsp.readFile(uri.fsPath));
-      } catch {
-        throw new FileSystemError(uri.fsPath, "FileNotFound");
-      }
-    },
-    writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
-      await fsp.mkdir(nodePath.dirname(uri.fsPath), { recursive: true });
-      await fsp.writeFile(uri.fsPath, bytes);
-    },
-  } as unknown as typeof workspace.fs;
+  workspace.fs = realDiskFs({});
 }
 
 const configPath = (): string =>
@@ -184,7 +158,7 @@ describe("種類を変えたときの差分は kind の行だけ", () => {
 
 describe("設定ファイルが無いときは、これまでと同じ形で作る", () => {
   test("LF・末尾に改行なし（登録で作る設定ファイルを1バイトも変えない）", async () => {
-    await writeWorkConfig(work, baseConfig);
+    await updateWorkConfig(work, () => undefined, { createIfMissing: () => baseConfig });
 
     const written = await readConfigText();
     expect(written).toBe(JSON.stringify(baseConfig, null, 2));

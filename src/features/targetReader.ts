@@ -18,7 +18,6 @@ import {
 import type { ReaderProfile } from "../models/readerProfile";
 import type { AuthorReaderProfile } from "../core/authorReaderType";
 import {
-  applyAimToAuthorBlock,
   readAimReason,
   readAimTypes,
   TARGET_SHEET_AIM_LIMIT,
@@ -39,7 +38,12 @@ import {
   readTargetSheetState,
   refuseAuthorOwnedSheet,
   TARGET_READER_TITLE,
+  TARGET_SHEET_LABEL,
+  type OpenTargetSheetOptions,
+  type TargetSheetState,
 } from "./targetSheet";
+import { hasUnsavedOpenDocument } from "../core/openDocumentEdit";
+import { messageOf } from "../core/errorMessage";
 import { measureTitleFit } from "./titleFit";
 import { makeTargetSheetAdvice } from "./targetSheetAdvice";
 
@@ -118,10 +122,24 @@ export async function runTargetReader(
     throw error;
   }
 
-  const state = await readTargetSheetState(work);
+  let state: TargetSheetState;
+  try {
+    state = await readTargetSheetState(work);
+  } catch (error) {
+    // 選んでもらってから「書けません」と言わない
+    await warnWithLog(messageOf(error));
+    return CHECK_FAILED;
+  }
   // 作者が自分で置いた同名のファイルには、狙いも書き込まない
   if (state.authorOwned) {
     await refuseAuthorOwnedSheet(state);
+    return CHECK_FAILED;
+  }
+  // 作者の欄を書きかけていれば、先に保存してもらう（書く口も止めるが、そこまで選んだ手間が無駄になる）
+  if (hasUnsavedOpenDocument(state.sheetPath)) {
+    await warnWithLog(
+      `${TARGET_SHEET_LABEL}に保存していない変更があります。保存してから、もう一度やり直してください。`
+    );
     return CHECK_FAILED;
   }
 
@@ -158,16 +176,16 @@ export async function runTargetReader(
     return opened ? CHECK_COMPLETED : CHECK_FAILED;
   }
 
-  let authorBlock = state.authorBlock;
+  let aim: OpenTargetSheetOptions["aim"];
   let next: ReaderProfile = { ...profile };
   let unmeasured: readonly string[] = [];
   let done = 0;
 
   for (const stage of STAGES_OF[plan]) {
     if (stage === "aim") {
-      const result = await askAim(authorBlock);
-      if (result.block !== undefined) {
-        authorBlock = result.block;
+      const result = await askAim(state.authorBlock);
+      if (result.aim) {
+        aim = result.aim;
         done += 1;
       }
       if (result.stopped) break;
@@ -234,7 +252,7 @@ export async function runTargetReader(
 
   logStep(`${TARGET_READER_TITLE}：${plan}（済んだ段 ${done}）`);
   const opened = await openTargetSheet(work, {
-    authorBlock,
+    aim,
     authorReader: sources.authorReader,
     deviceId: sources.deviceId,
     unmeasured,
@@ -335,12 +353,12 @@ async function choosePlan(
  * - 3つ以上選んだら、選び直してもらう（黙って2つに削らない）
  * - 理由の窓を閉じたら、理由は変えずにここでやめる（狙いは残す）
  *
- * `block` は書き換えた作者の欄（最初の選択で閉じたら `undefined`＝
+ * `aim` は作者の欄で変える行（最初の選択で閉じたら `undefined`＝
  * この段は済んでいない）、`stopped` はこの先の段へ進まないこと。
  */
 async function askAim(
   authorBlock: string
-): Promise<{ block?: string; stopped: boolean }> {
+): Promise<{ aim?: OpenTargetSheetOptions["aim"]; stopped: boolean }> {
   const current = readAimTypes(authorBlock);
   let aims: ReaderTypeId[] | undefined;
 
@@ -385,7 +403,7 @@ async function askAim(
 
   // 狙いを選び終えた時点で、この段は済んだと数える（理由は任意の欄）
   return {
-    block: applyAimToAuthorBlock(authorBlock, { aims, reason }),
+    aim: { aims, reason },
     stopped: reason === undefined,
   };
 }

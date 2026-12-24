@@ -216,6 +216,155 @@ export async function replaceFileIfStillSame(
   return "unavailable";
 }
 
+/** `replaceKeepingRecovery` の答え。`changed` のときは何も書いていない */
+export type KeepingReplaceResult =
+  | { kind: "placed" }
+  | { kind: "changed"; change: "changed" | "deleted" | "created" };
+
+/**
+ * `replaceKeepingRecovery` が書けなかった。作者への文は、ファイルの呼び名を知る置き場が
+ * `messageFor` で付ける（言い方をここ1か所に持つ）。
+ */
+export class KeepingReplaceError extends Error {
+  constructor(
+    /** 起きたこと（「ほかのアプリが…」など） */
+    readonly detail: string,
+    /** `recovery`＝控えへ写せなかった、`placing`＝置けなかった */
+    readonly stage: "recovery" | "placing",
+    /** 元のファイルがその場所に**無いときだけ**入る、元の中身の控え */
+    readonly recoveryPath?: string
+  ) {
+    super(detail);
+    this.name = "KeepingReplaceError";
+  }
+
+  /** 作者に見せる文。元がその場に在るのに「手動で戻してください」とは言わない */
+  messageFor(label: string): string {
+    // ファイル名（英字）で終わる呼び名のあとだけ、字の間を空ける
+    const what = /[A-Za-z0-9]$/.test(label) ? `${label} を` : `${label}を`;
+    if (this.stage === "recovery") return `${what}退避できませんでした: ${this.detail}`;
+    return this.recoveryPath
+      ? `${what}保存できませんでした: ${this.detail} 元の内容は「${this.recoveryPath}」にあります。手動で戻してください。`
+      : `${what}保存できませんでした: ${this.detail}`;
+  }
+
+  /** 置き場の誤りに載せる場所。控えの場所か、触れなかったファイルそのもの */
+  pathsFor(target: string): string[] {
+    if (this.stage === "recovery") return [target];
+    return this.recoveryPath ? [this.recoveryPath] : [];
+  }
+}
+
+/**
+ * 読んで・足して・書き戻す置き場（人物・あらすじ・年表・一覧の設定・作品の設定）が、在るファイルを
+ * 新しい中身へ置き換える**ただ1つの口**（設計書5.4.1、共通設計書2.8）。無ければ新しく作る。
+ *
+ * 順は本文（`textFile.ts` の `replaceBodyBytes`）と同じ：
+ * 1. 読んだときのまま（`snapshot`）かを照らす。違えば何も書かずに `changed`
+ * 2. いまの中身を控えへ**写す**（いちばん新しい控えと同じ中身なら写さない）
+ * 3. 置く直前にもう一度照らして、1回の名前の変更で置き換える
+ * 4. それが使えない場所（ブラウザ版・ほかのアプリが掴んでいる）だけ、照らしてから消して作り直す。
+ *    消せなければ、元のまま止める
+ *
+ * 以前は置き場ごとに「元を控えへ**動かしてから**作る」2手を写していた。作るほうが失敗する・間で
+ * 落ちると、そのファイルが場所から無くなった（2026-12-24 に9つとも再現）。
+ *
+ * **古い控えの整理（5世代）はしない。** 前からこれらの置き場は控えを消しておらず、ここで始めると、
+ * 入れ替えた日の最初の保存で、作者の前の版をまとめて消すことになる。
+ *
+ * @param snapshot 読んだときの中身のハッシュ。`null`＝無かった、`undefined`＝読んでいない
+ *   （`readWriteGuard.ts` の `ReadSnapshot`）
+ * @throws 書けなかったら `KeepingReplaceError`。いまの中身を読めなければ、その失敗をそのまま
+ */
+export async function replaceKeepingRecovery(
+  filePath: string,
+  bytes: Uint8Array,
+  snapshot: string | null | undefined
+): Promise<KeepingReplaceResult> {
+  const uri = path.toUri(filePath);
+  const current = await readFileIfExists(uri);
+  if (!current) {
+    if (typeof snapshot === "string") return { kind: "changed", change: "deleted" };
+    try {
+      await atomicWriteFile(filePath, bytes, { mode: "create" });
+    } catch (error) {
+      if (await readFileIfExists(uri)) return { kind: "changed", change: "created" };
+      throw new KeepingReplaceError(errorMessage(error), "placing");
+    }
+    return { kind: "placed" };
+  }
+  if (typeof snapshot !== "string") return { kind: "changed", change: "created" };
+  if (hashBytes(current) !== snapshot) return { kind: "changed", change: "changed" };
+
+  let change: "changed" | "deleted" | "unreadable" | undefined;
+  const stillSame = async (): Promise<boolean> => {
+    try {
+      const latest = await readFileIfExists(uri);
+      change = !latest ? "deleted" : hashBytes(latest) !== snapshot ? "changed" : undefined;
+    } catch {
+      change = "unreadable";
+    }
+    return change === undefined;
+  };
+  /** 照らしたら違った。読めなかっただけのときは「書き換えられた」と言わない */
+  const outsideChange = (): KeepingReplaceResult => {
+    if (change === "unreadable") {
+      throw new KeepingReplaceError(
+        "いまの中身を確かめられないので、書き換えていません。ほかのアプリで開いていれば閉じてください。",
+        "placing"
+      );
+    }
+    return { kind: "changed", change: change ?? "changed" };
+  };
+
+  let kept: { path: string; fresh: boolean };
+  try {
+    kept = await keepRecoveryCopy(filePath, current);
+  } catch (error) {
+    if (!(await stillSame())) return outsideChange();
+    throw new KeepingReplaceError(`${errorMessage(error)} 元のままです。`, "recovery");
+  }
+  /** 元に触れずに止める。いま作った控えは同じ中身の写しなので片づける（前からあった控えは消さない） */
+  const stopUntouched = async (detail: string): Promise<KeepingReplaceResult> => {
+    // 外で変わっていたら、控えは残す（変わる前の、ただ1つの写しになりうる）
+    if (!(await stillSame())) return outsideChange();
+    if (kept.fresh) await deleteOwnTemporary(path.toUri(kept.path));
+    throw new KeepingReplaceError(detail, "placing");
+  };
+
+  const placed = await replaceFileIfStillSame(filePath, bytes, stillSame);
+  if (placed === "replaced") return { kind: "placed" };
+  if (placed === "refused") return outsideChange();
+  if (placed === "not_staged") {
+    return stopUntouched("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。");
+  }
+
+  if (!(await stillSame())) return outsideChange();
+  try {
+    await vscode.workspace.fs.delete(uri, { useTrash: false });
+  } catch {
+    return stopUntouched("ほかのアプリがこのファイルを開いているため、書き換えられませんでした。元のままです。");
+  }
+  try {
+    await atomicWriteFile(filePath, bytes, { mode: "create" });
+  } catch (error) {
+    throw new KeepingReplaceError(errorMessage(error), "placing", kept.path);
+  }
+  return { kind: "placed" };
+}
+
+/** いまの中身を控えへ写す。いちばん新しい控えが同じ中身なら、それを使う */
+async function keepRecoveryCopy(
+  filePath: string,
+  current: Uint8Array
+): Promise<{ path: string; fresh: boolean }> {
+  const already = await newestRecoveryHolding(filePath, current);
+  if (already) return { path: already, fresh: false };
+  const recoveryPath = await createManagedRecoveryPath(filePath);
+  await atomicWriteFile(recoveryPath, current, { mode: "create" });
+  return { path: recoveryPath, fresh: true };
+}
+
 /** 置き換えを断られたときに繰り返す長さ。読み手の1回の読みは数ミリ秒で終わる */
 const ONE_STEP_RETRY_MS = 500;
 

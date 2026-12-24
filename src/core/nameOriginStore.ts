@@ -1,7 +1,7 @@
 import type { WorkEntry } from "../models/types";
 import type { NameOrigin } from "../prompts/nameSuggest";
 import { parseNameOrigin } from "./nameOriginFit";
-import { readWorkConfig, writeWorkConfig } from "./workRegistry";
+import { readWorkConfig, updateWorkConfig } from "./workRegistry";
 
 /**
  * 作品の名前の系統を覚える・読む（設計書6.37.2。作者の裁定、2026-09-25 昼）。
@@ -13,8 +13,8 @@ import { readWorkConfig, writeWorkConfig } from "./workRegistry";
  *   揃ってほしい。`.aiwriter/cache/`（同期しない）には置かない
  * - 設定資料（`設定/`）には置かない。資料は作者が読む物語の中身で、
  *   系統は機械が名前の候補を揃えるための設定である（作品の種類 `kind` と同じ判断）
- * - 書くときは `writeWorkConfig` を通す——読んだままの改行の形
- *   （`jsonFileFormat.ts`）で書き戻すので、1項目の追記で全行が差分にならない
+ * - 書くときは `updateWorkConfig` を通す——この1欄だけを、読んだままの改行の形
+ *   （`jsonFileFormat.ts`）で重ねるので、1項目の追記で全行が差分にならない
  *
  * **読めなくても名前の候補は止めない**（覚えていないのと同じに扱う）。
  * 設定ファイルが壊れていれば書かない——壊れたJSONは直さず止める（規則2）。
@@ -44,11 +44,10 @@ export async function rememberNameOrigin(
   origin: NameOrigin
 ): Promise<RememberNameOriginResult> {
   try {
-    const config = await readWorkConfig(work);
-    if (!config) return { ok: false, reason: "missing" };
-    if (parseNameOrigin(config.nameOrigin) === origin) return { ok: true };
-    await writeWorkConfig(work, { ...config, nameOrigin: origin });
-    return { ok: true };
+    const written = await updateWorkConfig(work, (config) =>
+      parseNameOrigin(config.nameOrigin) === origin ? undefined : { nameOrigin: origin }
+    );
+    return written === "missing" ? { ok: false, reason: "missing" } : { ok: true };
   } catch (error) {
     return {
       ok: false,

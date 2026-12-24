@@ -9,9 +9,12 @@ import {
   type WorkGoals,
 } from "../models/workGoals";
 import { workPaths } from "./workRegistry";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
 import {
-  detectExternalChange,
+  KeepingReplaceError,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
+} from "./atomicWrite";
+import {
   externalChangeMessage,
   keepUnsavedCopy,
   snapshotOf,
@@ -99,8 +102,8 @@ export async function readWorkGoalsOrEmpty(
 /**
  * 目標を書く。
  *
- * **退避の前に、読んだときから外で変わっていないかを照合する**（`readWriteGuard.ts`）。
- * 違えば書かずに止め、直そうとした目標を回復先へ控える。**覚えていた目標も捨てる**
+ * **読んだときから外で変わっていないかを照合してから置き換える**（`atomicWrite.ts` の
+ * `replaceKeepingRecovery`。前の中身は回復先に残る）。違えば書かずに止め、直そうとした目標を回復先へ控える。**覚えていた目標も捨てる**
  * ——捨てないと次も古い目標を読み、何度やり直しても断り続ける。
  *
  * 読めなかった目標（壊れたJSON。`readWorkGoalsOrEmpty` は空として返す）は覚えて
@@ -124,11 +127,21 @@ export async function writeWorkGoals(
     path.toUri(path.dirname(target))
   );
 
-  const change = await detectExternalChange(target, cache.get(work.id)?.snapshot);
-  if (change) {
+  const fileLabel = `.aiwriter/${WORK_GOALS_FILE}`;
+  let written: KeepingReplaceResult;
+  try {
+    written = await replaceKeepingRecovery(target, encoded, cache.get(work.id)?.snapshot);
+  } catch (error) {
+    if (!(error instanceof KeepingReplaceError)) throw error;
+    throw new WorkGoalsStoreError(
+      error.messageFor(`作品の目標（${fileLabel}）`),
+      error.pathsFor(target)
+    );
+  }
+  if (written.kind === "changed") {
+    const change = written.change;
     cache.delete(work.id);
     const unsavedCopy = await keepUnsavedCopy(target, encoded);
-    const fileLabel = `.aiwriter/${WORK_GOALS_FILE}`;
     // 「読んでいない」のにファイルがある枝は、壊れていて読めなかった目標でも通る
     // （画面は `readWorkGoalsOrEmpty` の空の目標で開ける）。そのときに「もう一度操作すると
     // 読み直して保存します」と出すと、何度やっても同じ所で止まる。直してもらう文に分ける
@@ -145,20 +158,6 @@ export async function writeWorkGoals(
     );
   }
 
-  // 既存ファイルは上書きできない（`atomicWrite.ts`）。
-  // 退避してから作り直す
-  if (await exists(target)) {
-    const recoveryPath = await createManagedRecoveryPath(target);
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(target));
-    await atomicWriteFile(recoveryPath, bytes, { mode: "create" });
-    await vscode.workspace.fs.delete(path.toUri(target), {
-      useTrash: false,
-    });
-  }
-
-  await atomicWriteFile(target, encoded, {
-    mode: "create",
-  });
   // 自分で書いた中身で覚え直す。覚え直さないと、続けての保存を外部変更と取り違える
   cache.set(work.id, { goals, snapshot: snapshotOf(encoded) });
 }
@@ -176,15 +175,6 @@ async function isReadableGoals(filePath: string): Promise<boolean> {
   try {
     const bytes = await vscode.workspace.fs.readFile(path.toUri(filePath));
     parseWorkGoals(JSON.parse(new TextDecoder().decode(bytes)));
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await vscode.workspace.fs.stat(path.toUri(filePath));
     return true;
   } catch {
     return false;

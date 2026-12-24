@@ -3,6 +3,8 @@ import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { atomicWriteFile } from "./atomicWrite";
+import { readLedgerText } from "./ledgerRead";
+import { workLog } from "./logger";
 import {
   ANNOUNCEMENT_HISTORY_SUBPATH,
   formatAnnouncementHistory,
@@ -46,12 +48,12 @@ export class AnnouncementHistory {
 
   /** 出した告知を足す。保存に失敗しても機能を止めない */
   async add(texts: string[]): Promise<void> {
-    const existing = await this.load();
-    // 足し方（重ね落とし・件数）は MCP の告知文と同じ関数を通す（`announceConfig.ts`）
-    const merged = mergeAnnouncementHistory(existing, texts);
-
     const target = this.filePath();
     try {
+      // 読めないのを「まだ無い」とみなして書くと、前に出した分が全部消える
+      const existing = parseAnnouncementHistory(await readLedgerText(target));
+      // 足し方（重ね落とし・件数）は MCP の告知文と同じ関数を通す（`announceConfig.ts`）
+      const merged = mergeAnnouncementHistory(existing, texts);
       await vscode.workspace.fs.createDirectory(
         path.toUri(path.dirname(target))
       );
@@ -59,8 +61,11 @@ export class AnnouncementHistory {
         target,
         new TextEncoder().encode(formatAnnouncementHistory(merged))
       );
-    } catch {
+    } catch (error) {
       // 履歴が残らないだけで、次の生成は動く
+      workLog(this.work.folderPath).failure("更新告知の控えを足せなかった", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
     }
   }
 }

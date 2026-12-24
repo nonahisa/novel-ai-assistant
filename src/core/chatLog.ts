@@ -3,7 +3,7 @@ import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { formatLogTime, redactSecrets } from "./logger";
-import { concatBytes } from "./concatBytes";
+import { createReadableLog } from "./readableLog";
 
 /**
  * 相談のやり取りを、読める形で残す。
@@ -47,7 +47,7 @@ const MAX_CHAT_LOG_BYTES = 2_000_000;
 const MATERIAL_HEAD_CHARS = 60;
 
 /** 書き込みは順番に行う。並行して呼ばれると記録が混ざる */
-let writeQueue: Promise<void> = Promise.resolve();
+const log = createReadableLog({ label: "相談の記録", maxBytes: MAX_CHAT_LOG_BYTES });
 
 export interface ChatLogMaterial {
   /** 「本文・第105話」など、どこから採ったか */
@@ -119,33 +119,17 @@ export function chatLogPath(work: WorkEntry): string {
  */
 export function appendChatLog(work: WorkEntry, entry: ChatLogEntry): void {
   if (!isChatLogEnabled()) return;
+  log.append({
+    target: chatLogPath(work),
+    workFolder: work.folderPath,
+    header: header(work),
+    text: renderChatLogEntry(entry),
+  });
+}
 
-  const target = chatLogPath(work);
-  const text = renderChatLogEntry(entry);
-
-  writeQueue = writeQueue
-    .then(async () => {
-      const uri = path.toUri(target);
-      await vscode.workspace.fs.createDirectory(
-        path.toUri(path.dirname(target))
-      );
-      let existing: Uint8Array;
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        existing = new TextEncoder().encode(header(work));
-      }
-      const addition = new TextEncoder().encode(text);
-      const merged =
-        existing.byteLength + addition.byteLength > MAX_CHAT_LOG_BYTES
-          ? new Uint8Array([
-              ...new TextEncoder().encode(header(work)),
-              ...addition,
-            ])
-          : concatBytes(existing, addition);
-      await vscode.workspace.fs.writeFile(uri, merged);
-    })
-    .catch(() => undefined);
+/** 書き終わるのを待つ（試験のため） */
+export function settleChatLog(): Promise<void> {
+  return log.settled();
 }
 
 function header(work: WorkEntry): string {

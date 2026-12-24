@@ -13,7 +13,10 @@ import {
   AtomicWriteFileError,
   atomicWriteFile,
   createManagedRecoveryPath,
+  KeepingReplaceError,
   pruneManagedRecoveries,
+  replaceKeepingRecovery,
+  type KeepingReplaceResult,
 } from "./atomicWrite";
 import { hashBytes } from "./textFile";
 import {
@@ -180,24 +183,9 @@ export class CharacterStore {
   }
 
   async save(character: Character): Promise<void> {
-    return this.saveInFormat(character, undefined);
-  }
-
-  /**
-   * 保存する。`inherited` は、書き換え（退避→作り直し）で退避した元の
-   * ファイルの改行の形（0.81.1）。
-   *
-   * **作り直す時点では、元のファイルはもう正規の場所に無い。** 保存前の
-   * 照合からは形を拾えないので、退避したときに読んだバイトから持ち越す。
-   * 渡さなければ新規作成と同じ形（LF・末尾に改行）になる。
-   */
-  private async saveInFormat(
-    character: Character,
-    inherited: JsonFileFormat | undefined
-  ): Promise<void> {
     const validated = parseCharacter(character);
     try {
-      const prepared = await this.prepareSave(validated, inherited);
+      const prepared = await this.prepareSave(validated);
       await this.ensureDir();
       await this.persist(prepared);
     } catch (error) {
@@ -282,18 +270,14 @@ export class CharacterStore {
    * 読み込み後に外部で変更されていないことだけ確認する。
    */
   async retire(id: string): Promise<string> {
-    return (await this.retireKeepingFormat(id)).recoveryPath;
+    const snapshot = await this.verifiedSnapshot(id);
+    const recoveryPath = await this.moveToRecovery(id, snapshot.filePath);
+    this.snapshots.delete(id);
+    return recoveryPath;
   }
 
-  /**
-   * 取り下げて、退避した元のファイルの改行の形も返す（0.81.1）。
-   *
-   * 書き換え（`update`）が作り直すときに、元と同じ改行で書くために使う。
-   * 形は**照合に通ったバイト**から読むので、読み込んだときの形と同じである。
-   */
-  private async retireKeepingFormat(
-    id: string
-  ): Promise<{ recoveryPath: string; format: JsonFileFormat }> {
+  /** 読み込んだときの控え。読み込んでいない・未保存の変更がある・外で変わっているなら投げる */
+  private async verifiedSnapshot(id: string): Promise<CharacterSnapshot> {
     const snapshot = this.snapshots.get(id);
     if (!snapshot) {
       throw new CharacterStoreError(
@@ -318,25 +302,23 @@ export class CharacterStore {
         "modified_externally"
       );
     }
+    return snapshot;
+  }
 
-    let recoveryPath: string;
+  private async moveToRecovery(id: string, filePath: string): Promise<string> {
     try {
-      recoveryPath = await createManagedRecoveryPath(snapshot.filePath);
-      await vscode.workspace.fs.rename(
-        path.toUri(snapshot.filePath),
-        path.toUri(recoveryPath),
-        { overwrite: false }
-      );
+      const recoveryPath = await createManagedRecoveryPath(filePath);
+      await vscode.workspace.fs.rename(path.toUri(filePath), path.toUri(recoveryPath), {
+        overwrite: false,
+      });
+      return recoveryPath;
     } catch (error) {
       throw new CharacterStoreError(
         `人物「${id}」のファイルを退避できませんでした: ${messageOf(error)}`,
         "io_error",
-        { recoveryPaths: [snapshot.filePath] }
+        { recoveryPaths: [filePath] }
       );
     }
-
-    this.snapshots.delete(id);
-    return { recoveryPath, format: detectJsonFileFormat(current) };
   }
 
   /**
@@ -436,38 +418,112 @@ export class CharacterStore {
   /**
    * 既存の人物を書き換える。
    *
-   * このプロジェクトは正規ファイルを上書きしない（`atomicWrite` を参照）ので、
-   * **元ファイルを回復先へ退避してから、新しい内容を新規作成する。**
-   * 名前変更のときに既に使っている手順と同じ。
-   *
-   * 退避に成功して作成に失敗した場合、正規パスにファイルが無い状態になる。
-   * データは回復先に残るので、その場所を必ず例外に載せて作者へ伝える。
+   * **人物のファイルが、その場所から無くなる瞬間を作らない**（2026-12-24。以前は元を回復先へ
+   * 動かしてから作り直しており、作るほうが失敗すると人物が一覧から消えた）。
+   * - ファイル名が同じ：置き場に共通の口（`replaceKeepingRecovery`）。前の中身は回復先に残る
+   * - 名前が変わる：新しい名前で作り、それから元を回復先へ移す（`rewriteUnderNewName`）
    */
   async update(character: Character): Promise<void> {
     const validated = parseCharacter(character);
-    const { recoveryPath, format } = await this.retireKeepingFormat(
-      validated.id
-    );
+    const id = validated.id;
+    const snapshot = await this.verifiedSnapshot(id);
+    let prepared: PreparedCharacterSave;
     try {
-      // **元のファイルの改行で作り直す**（CRLF のファイルを LF にしない）
-      await this.saveInFormat(validated, format);
+      // 元のファイルの改行で書く（CRLF のファイルを LF にしない）
+      prepared = await this.prepareSave(validated);
     } catch (error) {
-      const detail = asCharacterStoreError(error);
+      throw asCharacterStoreError(error);
+    }
+    const { destinationPath, bytes } = prepared;
+    if (!samePath(snapshot.filePath, destinationPath)) {
+      await this.rewriteUnderNewName(id, snapshot, destinationPath, bytes);
+      return;
+    }
+
+    let written: KeepingReplaceResult;
+    try {
+      written = await replaceKeepingRecovery(destinationPath, bytes, snapshot.hash);
+    } catch (error) {
+      if (!(error instanceof KeepingReplaceError)) throw asCharacterStoreError(error);
+      throw new CharacterStoreError(error.messageFor(`人物「${id}」のファイル`), "io_error", {
+        persistenceState: error.recoveryPath ? "ambiguous" : "not_saved",
+        recoveryPaths: error.pathsFor(destinationPath),
+      });
+    }
+    if (written.kind === "changed") {
       throw new CharacterStoreError(
-        `${detail.message} 元の内容は「${recoveryPath}」にあります。手動で戻してください。`,
-        detail.kind,
-        {
-          persistenceState: "ambiguous",
-          recoveryPaths: [recoveryPath, ...detail.recoveryPaths],
-        }
+        `人物「${id}」は読み込み後に変更されています。`,
+        "modified_externally"
       );
+    }
+    this.snapshots.set(id, { filePath: destinationPath, hash: hashBytes(bytes) });
+  }
+
+  /**
+   * 名前が変わってファイル名も変わる書き換え。**新しいほうを作ってから、元を回復先へ移す。**
+   *
+   * 元を移せなければ（ほかのアプリが掴んでいる・外で変わった）、いま作ったほうを片づけて元のまま
+   * 止める——残すと同じ番号の人物が2つになり、次に開いたとき「重複しています」で読めなくなる。
+   */
+  private async rewriteUnderNewName(
+    id: string,
+    snapshot: CharacterSnapshot,
+    destinationPath: string,
+    bytes: Uint8Array
+  ): Promise<void> {
+    try {
+      await atomicWriteFile(destinationPath, bytes, { mode: "create" });
+    } catch (error) {
+      if (error instanceof AtomicWriteFileError) {
+        throw new CharacterStoreError(error.message, error.kind, {
+          persistenceState: error.persistenceState,
+          recoveryPaths: error.recoveryPaths,
+        });
+      }
+      throw new CharacterStoreError(
+        `人物「${id}」を新しい名前のファイルへ書けませんでした（元のファイルはそのままです）: ${messageOf(error)}`,
+        "io_error"
+      );
+    }
+
+    let failure: CharacterStoreError | undefined;
+    try {
+      const current = await this.readFileIfExists(snapshot.filePath);
+      if (!current || hashBytes(current) !== snapshot.hash) {
+        failure = new CharacterStoreError(
+          `人物「${id}」は読み込み後に変更されています。`,
+          "modified_externally"
+        );
+      } else {
+        await this.moveToRecovery(id, snapshot.filePath);
+      }
+    } catch (error) {
+      failure = asCharacterStoreError(error);
+    }
+    if (failure) {
+      if (await this.removeOwn(destinationPath, bytes)) throw failure;
+      throw this.manualRecoveryError(
+        `${failure.message} 新しい名前のファイルも片づけられませんでした。`,
+        [snapshot.filePath, destinationPath]
+      );
+    }
+    this.snapshots.set(id, { filePath: destinationPath, hash: hashBytes(bytes) });
+  }
+
+  /** いま作ったファイルを、**自分の書いた中身のままなら**消す。消せた（もう無い）なら true */
+  private async removeOwn(filePath: string, bytes: Uint8Array): Promise<boolean> {
+    try {
+      const current = await this.readFileIfExists(filePath);
+      if (!current) return true;
+      if (hashBytes(current) !== hashBytes(bytes)) return false;
+      await vscode.workspace.fs.delete(path.toUri(filePath), { useTrash: false });
+      return true;
+    } catch {
+      return false;
     }
   }
 
-  private async prepareSave(
-    character: Character,
-    inherited?: JsonFileFormat
-  ): Promise<PreparedCharacterSave> {
+  private async prepareSave(character: Character): Promise<PreparedCharacterSave> {
     const d = await this.dir();
     const destinationPath = path.join(d, characterFileName(character));
     const snapshot = this.snapshots.get(character.id);
@@ -482,7 +538,7 @@ export class CharacterStore {
     // 控え（snapshots の hash）は `persist` がこの bytes から取る
     const body = formatJsonForFile(
       { ...character, updatedAt: new Date().toISOString() },
-      existing ?? inherited ?? NEW_JSON_FILE_FORMAT
+      existing ?? NEW_JSON_FILE_FORMAT
     );
     return {
       character,

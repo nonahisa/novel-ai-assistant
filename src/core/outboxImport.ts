@@ -115,6 +115,11 @@ export type OutboxBodyWriteOutcome =
       ok: false;
       /** 読んだあとに外で書き換えられた（理由は「本文が変わった」に揃える） */
       changed: boolean;
+      /**
+       * 時間をおけば書けるかもしれない（ほかのアプリが掴んでいる・空きが足りない・保存していない
+       * 変更がある）。呼び手は、この記録を片づけない（`OutboxImportItem.retry`）
+       */
+      temporary?: boolean;
       /** 作者に読める理由 */
       reason: string;
     };
@@ -123,11 +128,15 @@ export type OutboxBodyWriteOutcome =
  * 取り込みの読み書き。**道はすべて作品フォルダーからの相対で、区切りは `/`。**
  */
 export interface OutboxImportIo {
-  /** `.aiwriter/` の下のテキスト（置き場・ロック・入れ済み）を読む。無ければ undefined */
+  /**
+   * `.aiwriter/` の下のテキスト（置き場・ロック・入れ済み）を読む。**無いと分かったときだけ
+   * undefined**、在るのに読めなければ投げる（本文に触る前に、取り込みが止まる）。「無い」と読むと、
+   * 校閲中の話の本文を書き換え、入れ済みの記録をもう一度本文へ入れる
+   */
   readText(relative: string): Promise<string | undefined>;
   /** 本文のファイルの一覧。**書いてよいのはここに在るものだけ** */
   listBodyFiles(): Promise<string[]>;
-  /** 本文のバイト列を読む。読めなければ投げる */
+  /** 本文のバイト列を読む。読めなければ投げる（その話の記録は、入れずに残す） */
   readBytes(relative: string): Promise<Uint8Array>;
   /**
    * 本文を書き戻す。**`original.hash`（読み込み時のハッシュ）と違えば書かない**こと。
@@ -180,6 +189,12 @@ export interface OutboxImportItem {
   /** 入れた・断った理由（作者に読める日本語） */
   reason: string;
   /**
+   * `refused` のうち、**パソコンの話を一時的に読み書きできなかっただけ**のもの（2026-12-24）。
+   * 中身を見て断ったのではないので、呼び手は記録を片づけずに残し、次の取り込みでもう一度渡す。
+   * ここを `refused` とだけ返していたころは、出先で書いた本文が箱ごと片づけられていた
+   */
+  retry?: true;
+  /**
    * body を「本文が変わった」で断ったときの、パソコンのいまの本文の blob SHA。
    * ページは GitHub から読み直した本文がこの値と同じかを見て、送った本文との
    * 違いを並べる（同期の前なら、まだ古い本文しか読めない）
@@ -196,6 +211,26 @@ export interface OutboxImportOutcome {
 
 /** 入れた記録の鍵（書き手/文書の id）を残す場所（`.aiwriter/history/`。同期される・追記だけ） */
 export const OUTBOX_IMPORTED_FILE = "outbox-imported.jsonl";
+
+/** 話（または、入れるのに要る設定）を読めなかった。中身は見ていないので、記録は断らずに残す */
+class BodyUnreadableError extends Error {}
+
+/** 本文を持てなかったので入れない。読めなかっただけなら、残す印を付ける */
+function refusedBy(state: Error): { ok: false; reason: string; retry?: true } {
+  return state instanceof BodyUnreadableError
+    ? { ok: false, reason: state.message, retry: true }
+    : { ok: false, reason: state.message };
+}
+
+/** 本文を書けなかったので入れない。時間をおけば書けるかもしれないなら、残す印を付ける */
+function notWritten(
+  written: Extract<OutboxBodyWriteOutcome, { ok: false }>
+): { ok: false; reason: string; retry?: true } {
+  if (written.changed) return { ok: false, reason: BODY_CHANGED_REASON };
+  return written.temporary
+    ? { ok: false, reason: written.reason, retry: true }
+    : { ok: false, reason: written.reason };
+}
 
 /** 断る理由。**本文のハッシュが送ったときと違う**（6.115 の決まり） */
 export const BODY_CHANGED_REASON =
@@ -312,7 +347,8 @@ interface FileState {
 }
 
 type StateOf = (file: string) => Promise<FileState | Error>;
-type Reread = (state: FileState) => Promise<void>;
+/** 読み直せたか */
+type Reread = (state: FileState) => Promise<boolean>;
 type Locks = Map<string, FileLock>;
 
 interface Context {
@@ -389,6 +425,10 @@ export async function importOutboxRecords(
   const views = new Map(resolveStoredFindings(stored).map((view) => [view.id, view]));
   const locks = readLocks(await io.readText(LOCKS_PATH));
   const files = new Map<string, FileState | Error>();
+  const unreadable = (key: string, error: unknown): BodyUnreadableError =>
+    new BodyUnreadableError(
+      `本文を読めませんでした: ${key}（${error instanceof Error ? error.message : String(error)}）`
+    );
 
   /*
     **書いてよいのは本文のファイルだけ。** 記録の `episode` は外から来るので、
@@ -420,20 +460,28 @@ export async function importOutboxRecords(
             content,
           };
     } catch (error) {
-      state = new Error(
-        `本文を読めませんでした: ${key}（${error instanceof Error ? error.message : String(error)}）`
-      );
+      state = unreadable(key, error);
     }
     files.set(key, state);
     return state;
   };
 
-  /** 書いたあと、次の記録のために読み直す（ハッシュを持ち越す） */
+  /**
+   * 書いたあと、次の記録のために読み直す（ハッシュを持ち越す）。読めなければ、同じ話の残りの
+   * 記録は入れずに残す——**投げない。** ここで投げると、いま書いた記録に「入れ済み」の印が
+   * 付かず、次の取り込みで同じ文をもう一度入れるか、「本文が変わった」と断ることになる
+   */
   const reread: Reread = async (state) => {
-    const bytes = await io.readBytes(state.relative);
-    state.content = decodeBytes(bytes);
-    state.currentBlobShas = blobShaCandidates(bytes);
-    state.currentBlobSha = gitBlobSha(bytes);
+    try {
+      const bytes = await io.readBytes(state.relative);
+      state.content = decodeBytes(bytes);
+      state.currentBlobShas = blobShaCandidates(bytes);
+      state.currentBlobSha = gitBlobSha(bytes);
+      return true;
+    } catch (error) {
+      files.set(state.relative, unreadable(state.relative, error));
+      return false;
+    }
   };
 
   const context: Context = {
@@ -450,10 +498,7 @@ export async function importOutboxRecords(
     stored,
     sentViews: new Map(views),
     lineEdits: options.lineEdits ?? { journal: new LineEditJournal(), fileOf: (relative) => relative },
-    memoMarkers: await io
-      .readText(`${AIWRITER_DIR}/${CONFIG_FILE}`)
-      .then(memoMarkersOfConfigText)
-      .catch((error: unknown) => (error instanceof Error ? error : new Error(String(error)))),
+    memoMarkers: await readMemoMarkersOf(io),
   };
 
   const results = new Map<string, OutboxImportItem>();
@@ -485,11 +530,12 @@ export async function importOutboxRecords(
     record: OutboxRecord,
     status: OutboxImportStatus,
     reason: string,
-    extra: { blobSha?: string; currentBlobSha?: string } = {}
+    extra: { blobSha?: string; currentBlobSha?: string; retry?: true } = {}
   ) => {
     const key = outboxRecordKey(record);
     const item: OutboxImportItem = { id: record.id, writer: record.writer, status, reason };
     if (extra.currentBlobSha) item.currentBlobSha = extra.currentBlobSha;
+    if (extra.retry) item.retry = true;
     results.set(key, item);
     if (status === "imported") {
       done.add(key);
@@ -529,12 +575,15 @@ export async function importOutboxRecords(
       finish(record, outcome.ok ? "imported" : "refused", outcome.reason, {
         blobSha: outcome.ok ? outcome.blobSha : undefined,
         currentBlobSha: outcome.ok ? undefined : outcome.currentBlobSha,
+        retry: outcome.ok ? undefined : outcome.retry,
       });
       continue;
     }
     if (record.kind === "memo") {
       const outcome = await importMemo(record, context);
-      finish(record, outcome.ok ? "imported" : "refused", outcome.reason);
+      finish(record, outcome.ok ? "imported" : "refused", outcome.reason, {
+        retry: outcome.ok ? undefined : outcome.retry,
+      });
       continue;
     }
     const latest = record.findingId ? latestDecision.get(record.findingId) : undefined;
@@ -564,7 +613,9 @@ export async function importOutboxRecords(
       }
       refreshViews(context);
     }
-    finish(record, outcome.ok ? "imported" : "refused", outcome.reason);
+    finish(record, outcome.ok ? "imported" : "refused", outcome.reason, {
+      retry: outcome.ok ? undefined : outcome.retry,
+    });
   }
 
   /*
@@ -607,7 +658,28 @@ export async function importOutboxRecords(
   };
 }
 
-type Outcome = { ok: true; reason: string } | { ok: false; reason: string };
+/**
+ * 作品のメモの印。読めなければ、メモだけを入れない。**設定を一時的に読めなかっただけなら、残す印の
+ * 付く誤り**にする——片づけると、出先で書いたメモが無くなる（壊れているときは、直すまで入らない）
+ */
+async function readMemoMarkersOf(io: OutboxImportIo): Promise<MemoMarkers | Error> {
+  let text: string | undefined;
+  try {
+    text = await io.readText(`${AIWRITER_DIR}/${CONFIG_FILE}`);
+  } catch (error) {
+    return new BodyUnreadableError(
+      `作品の設定（${AIWRITER_DIR}/${CONFIG_FILE}）を読めないので、メモの印が分かりません。` +
+        `（${error instanceof Error ? error.message : String(error)}）`
+    );
+  }
+  try {
+    return memoMarkersOfConfigText(text);
+  } catch (error) {
+    return error instanceof Error ? error : new Error(String(error));
+  }
+}
+
+type Outcome = { ok: true; reason: string } | { ok: false; reason: string; retry?: true };
 
 /** 採否・自分で直した文の結果（`authorFinding` は自分で直した文のときだけ） */
 type DecisionOutcome =
@@ -618,7 +690,7 @@ type DecisionOutcome =
       verdict?: VerdictLine;
       authorFinding?: Finding;
     }
-  | { ok: false; reason: string };
+  | { ok: false; reason: string; retry?: true };
 
 /**
  * 送ったときの本文と同じか。比べる相手は**取り込みを始めたときの**値——同じ話へ
@@ -632,8 +704,9 @@ function sameBaseAsSent(record: OutboxRecord, state: FileState): boolean {
 }
 
 type BodyOutcome =
-  | { ok: true; reason: string; blobSha: string }
-  | { ok: false; reason: string; currentBlobSha?: string };
+  /** `blobSha` は、書いたあとの本文を読み直せなかったときだけ無い */
+  | { ok: true; reason: string; blobSha?: string }
+  | { ok: false; reason: string; currentBlobSha?: string; retry?: true };
 
 /**
  * 原稿エディターのページ（設計書6.116）で書いた、話の本文の全体を入れる。
@@ -660,7 +733,7 @@ async function importBody(record: OutboxRecord, context: Context): Promise<BodyO
   }
 
   const state = await context.stateOf(record.episode);
-  if (state instanceof Error) return { ok: false, reason: state.message };
+  if (state instanceof Error) return refusedBy(state);
   const lock = lockOf(context.locks, state.relative);
   if (lock && lock.holderKind === "editor") {
     return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから送り直してください。` };
@@ -691,17 +764,13 @@ async function importBody(record: OutboxRecord, context: Context): Promise<BodyO
   }
   const written = await context.io.writeBody(state.relative, text, state.content);
   if (!written.ok) {
-    return {
-      ok: false,
-      reason: written.changed ? BODY_CHANGED_REASON : written.reason,
-      currentBlobSha: state.currentBlobSha,
-    };
+    return { ...notWritten(written), currentBlobSha: state.currentBlobSha };
   }
-  await context.reread(state);
+  const known = await context.reread(state);
   return {
     ok: true,
     reason: `${toSlash(state.relative)} を、出先で書いた本文にしました（${describeBodyChange(text)}）。`,
-    blobSha: state.currentBlobSha,
+    ...(known ? { blobSha: state.currentBlobSha } : {}),
   };
 }
 
@@ -740,13 +809,13 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
   if (!file) return { ok: false, reason: "どの話のメモか分かりません（episode がありません）。" };
 
   const state = await context.stateOf(file);
-  if (state instanceof Error) return { ok: false, reason: state.message };
+  if (state instanceof Error) return refusedBy(state);
   // **送ったときの本文と違えば入れない**（6.115）
   if (!sameBaseAsSent(record, state)) {
     return { ok: false, reason: BODY_CHANGED_REASON };
   }
 
-  if (context.memoMarkers instanceof Error) return { ok: false, reason: context.memoMarkers.message };
+  if (context.memoMarkers instanceof Error) return refusedBy(context.memoMarkers);
   /*
     **作品の印で入れる**（設計書6.40.8）。`//` を外した作品では、オンの印のうち最初のもので書く。
     囲み（`<!-- … -->`）で入れるとき、中身に `-->` があると囲みがそこで閉じ、残りが本文へ出る
@@ -775,9 +844,7 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
   lines.splice(at, 0, memoLine);
 
   const written = await context.io.writeBody(state.relative, lines.join("\n"), state.content);
-  if (!written.ok) {
-    return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
-  }
+  if (!written.ok) return notWritten(written);
   await context.reread(state);
   return { ok: true, reason: `メモを ${toSlash(file)} の${where}へ入れました。` };
 }
@@ -797,6 +864,8 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   if (!view) return { ok: false, reason: "その指摘が、パソコンの置き場に見つかりません。" };
 
   const state = await context.stateOf(view.file);
+  // 話を読めないうちは、指摘がまだ並んでいるかも分からない。判断を捨てずに残す
+  if (state instanceof BodyUnreadableError) return refusedBy(state);
   const text = state instanceof Error ? undefined : state.content.text;
   /*
     **同じ行の控えをたどる**（設計書6.96.5）。置き場の原文は書き換えない（手元の写し
@@ -906,7 +975,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   const textBefore = state.content.text;
   const lineBefore = textBefore.split("\n")[line - 1];
   const written = await context.io.writeBody(state.relative, applied.text, state.content);
-  if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
+  if (!written.ok) return notWritten(written);
   const edit = { at: applied.at, removed: view.target, inserted: view.suggestion };
   journal.record(journalFile, line, lineBefore, edit);
   noteLineEdit(context, view.file, { textBefore, line, edit, by: { id: view.id, act: "applied" } });
@@ -987,7 +1056,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
 
   const what = block ? "範囲の文" : "原文の一文";
   const state = await context.stateOf(view.file);
-  if (state instanceof Error) return { ok: false, reason: state.message };
+  if (state instanceof Error) return refusedBy(state);
   const before = state.content.text;
   const found = occurrences(before, original);
   if (found.length === 0) {
@@ -1046,7 +1115,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     next = applied.text;
   }
   const written = await context.io.writeBody(state.relative, next, state.content);
-  if (!written.ok) return { ok: false, reason: written.changed ? BODY_CHANGED_REASON : written.reason };
+  if (!written.ok) return notWritten(written);
   await context.reread(state);
 
   const lines = before.split("\n");
@@ -1132,13 +1201,9 @@ function producerVerdict(view: FindingView, status: VerdictStatus, now: Date): V
     : undefined;
 }
 
+/** 校閲中の話。読み取れない形なら投げる——「誰も校閲していない」とみなして本文を書かない */
 function readLocks(text: string | undefined): Locks {
-  if (!text) return new Map();
-  try {
-    return resolveLocks(parseLockEvents(text));
-  } catch {
-    return new Map();
-  }
+  return text ? resolveLocks(parseLockEvents(text)) : new Map();
 }
 
 /** 本文の中の出現位置をすべて拾う（重なる並びも取りこぼさない） */

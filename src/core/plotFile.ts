@@ -2,9 +2,11 @@ import * as vscode from "vscode";
 import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { PLOT_FILE, readWorkConfig, workPaths } from "./workRegistry";
-import { atomicWriteFile, createManagedRecoveryPath } from "./atomicWrite";
+import { atomicWriteFile } from "./atomicWrite";
+import { readBytesIfExists } from "./ledgerRead";
+import { logFailure } from "./logger";
 import { updatePlotMarkdown, type PlotSections } from "./plotDoc";
-import { readTextFile } from "./textFile";
+import { decodeBytes } from "./textDecode";
 import {
   describePreferOpenDocumentFailure,
   writeTextFilePreferringOpenDocument,
@@ -23,7 +25,11 @@ export async function plotPath(work: WorkEntry): Promise<string> {
   return path.join(workPaths(work, config).settings, PLOT_FILE);
 }
 
-/** ファイルの中身をそのまま読む。無ければ空文字 */
+/**
+ * ファイルの中身をそのまま読む。無ければ空文字。**見せる・材料にするだけの読みのためのもの**で、
+ * 読めないときも空文字を返す。読んだ中身で「どの節が空いているか」を決めて書くときは、
+ * `readPlotTextToWrite` を使う
+ */
 export async function readPlotText(work: WorkEntry): Promise<string> {
   try {
     const bytes = await vscode.workspace.fs.readFile(
@@ -32,6 +38,36 @@ export async function readPlotText(work: WorkEntry): Promise<string> {
     return new TextDecoder().decode(bytes);
   } catch {
     return "";
+  }
+}
+
+/**
+ * **書く前に**読む。無ければ空文字、在るのに読めなければ投げる（文は作者に見せられる形）。
+ * 読めないのを空とみなすと、作者の書いた節を「空いている節」と数えて置き換えてしまう
+ */
+export async function readPlotTextToWrite(work: WorkEntry): Promise<string> {
+  const bytes = await readMarkdownToWrite(await plotPath(work), PLOT_LABEL);
+  return bytes ? new TextDecoder().decode(bytes) : "";
+}
+
+/**
+ * 作者の Markdown（plot.md・synopsis.md）を、**書く前に**読む。**無いと分かったときだけ undefined。**
+ * 読めなければ投げる（文は作者に見せられる形。もとの失敗はログへ）。
+ */
+export async function readMarkdownToWrite(
+  target: string,
+  label: string
+): Promise<Uint8Array | undefined> {
+  try {
+    return await readBytesIfExists(target);
+  } catch (error) {
+    logFailure(`${label}を読めなかったので、書かずに止めた`, {
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    throw new Error(
+      `${label}を読めないので、書くのを止めました（元のままです）。` +
+        "ほかのアプリで開いていれば閉じてから、もう一度やり直してください。"
+    );
   }
 }
 
@@ -92,52 +128,22 @@ export async function rewriteMarkdownFile(
   update: (current: string) => string,
   label: string
 ): Promise<boolean> {
-  if (!(await exists(target))) {
+  /*
+    **「無い」と分かったときだけ作る**（2026-12-24）。在るかを stat で見て、失敗をすべて「無い」と
+    読んでいたので、確かめが1回失敗しただけで、書きたい節だけの新しい文書に作り直していた
+  */
+  const bytes = await readMarkdownToWrite(target, label);
+  if (!bytes) {
     const body = update("");
     if (body === "") return false;
-    await writePlotText(target, body);
+    await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
+    // 新規作成だけ。読んだあとに作られていれば、ここで止まる
+    await atomicWriteFile(target, new TextEncoder().encode(body), { mode: "create" });
     return true;
   }
-  const file = await readTextFile(target);
+  const file = decodeBytes(bytes);
   const result = await writeTextFilePreferringOpenDocument(target, file, update(file.text));
   const failure = describePreferOpenDocumentFailure(result, label);
   if (failure) throw new Error(failure);
   return result.ok && result.via !== "unchanged";
-}
-
-/**
- * 退避してから作り直す（無ければ作る）。**こちらはハッシュ照合も未保存の確かめも、開いている
- * 文書への当て込みもしない。** 既にある plot.md を書き換えるときは `rewritePlotFile` を通す。
- * 残っている呼び手は、新しく作るとき（`rewriteMarkdownFile`）と、開いていないと確かめたあと
- * （プロットモードの見出しを足す口）だけ
- */
-export async function writePlotText(
-  target: string,
-  body: string
-): Promise<void> {
-  await vscode.workspace.fs.createDirectory(
-    path.toUri(path.dirname(target))
-  );
-
-  if (await exists(target)) {
-    const recoveryPath = await createManagedRecoveryPath(target);
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(target));
-    await atomicWriteFile(recoveryPath, bytes, { mode: "create" });
-    await vscode.workspace.fs.delete(path.toUri(target), {
-      useTrash: false,
-    });
-  }
-
-  await atomicWriteFile(target, new TextEncoder().encode(body), {
-    mode: "create",
-  });
-}
-
-async function exists(filePath: string): Promise<boolean> {
-  try {
-    await vscode.workspace.fs.stat(path.toUri(filePath));
-    return true;
-  } catch {
-    return false;
-  }
 }

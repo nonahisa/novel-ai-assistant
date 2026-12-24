@@ -14,6 +14,8 @@ import {
 import { readWorkConfig, workPaths } from "./workRegistry";
 import { hashBytes } from "./textFile";
 import { atomicWriteFile, RECOVERY_DIRECTORY_NAME } from "./atomicWrite";
+import { readBytesIfExists } from "./ledgerRead";
+import { workLog } from "./logger";
 
 /**
  * 本の設計図（`設定/書籍/book.json`）の読み書き（設計書6.65.6）。
@@ -82,6 +84,9 @@ export interface StashedDraft {
   base: DraftBase;
 }
 
+/** 控えは在るのに、いまは読めない（ほかのアプリが掴んでいるなど）。無いのとは違う */
+export const UNREADABLE_DRAFT = "unreadable";
+
 export class BookStore {
   private target: string | null = null;
   /**
@@ -92,6 +97,11 @@ export class BookStore {
    */
   private snapshot: string | null = null;
   private loaded = false;
+  /**
+   * 作者の答え（復元する・捨てる）をまだもらっていない控えが在る。読めなかった控えと、
+   * 「下書きは残す」・Esc で残した控え。**保存でも、次の退避でも、黙って消さない**
+   */
+  private draftAwaitingAnswer = false;
 
   constructor(private readonly work: WorkEntry) {}
 
@@ -235,7 +245,8 @@ export class BookStore {
    *
    * **1つしか持たない**（世代を積まない）。ここに入るのは「まだ
    * book.json になっていない下書き」であって、正規のファイルの控えでは
-   * ないので、いちばん新しいものだけが意味を持つ。
+   * ないので、いちばん新しいものだけが意味を持つ。ただし、答えをもらって
+   * いない控えの上には書かない（`setAsideOlderDraft`）。
    */
   private async draftPath(): Promise<string> {
     const target = await this.filePath();
@@ -255,10 +266,15 @@ export class BookStore {
    */
   async stashDraft(config: BookConfig): Promise<boolean> {
     try {
-      const target = await this.draftPath();
+      let target = await this.draftPath();
       await vscode.workspace.fs.createDirectory(
         path.toUri(path.dirname(target))
       );
+      if (this.draftAwaitingAnswer && !(await this.setAsideOlderDraft(target))) {
+        // 前の控えを動かせない（掴まれている）。上書きせず、今回の分を別の名前で残す
+        target = asideName(target);
+        workLog(this.work.folderPath).line(`EPUBエディターの保存していない編集を控えました：${target}`);
+      }
       // **控えは `{ baseHash, draft }` の形で書く**（2026-09-06）。
       // `baseHash` は退避した時点の book.json のハッシュで、null は
       // 「そのときファイルが無かった」。読み込めていないときは項目ごと
@@ -277,22 +293,35 @@ export class BookStore {
     }
   }
 
-  /**
-   * 退避してある下書き。無ければ null。
-   *
-   * **読めない控えは無かったことにする。** 下書きは作者が書いた資産では
-   * あるが、正規のファイルではない。ここで止めると、控えが壊れている
-   * だけでEPUBエディターが開けなくなる。
-   */
-  async readStashedDraft(): Promise<StashedDraft | null> {
-    let bytes: Uint8Array;
+  /** 答えをもらっていない前の控えを、別の名前へ移す。元の名前が空いたら true */
+  private async setAsideOlderDraft(target: string): Promise<boolean> {
+    const older = asideName(target);
     try {
-      bytes = await vscode.workspace.fs.readFile(
-        path.toUri(await this.draftPath())
-      );
-    } catch {
-      return null;
+      await vscode.workspace.fs.rename(path.toUri(target), path.toUri(older), { overwrite: false });
+      workLog(this.work.folderPath).line(`EPUBエディターの前の控えを、別の名前で残しました：${older}`);
+      return true;
+    } catch (error) {
+      return isFileNotFound(error);
     }
+  }
+
+  /**
+   * 退避してある下書き。無ければ null、在るのに読めなければ `UNREADABLE_DRAFT`。
+   *
+   * **ここで投げない。** 控えが読めない・壊れているだけで、EPUBエディターが
+   * 開けなくなるのは困る。壊れている（JSON として読めない）控えは null を返すが、
+   * ファイルは消さずに残す。
+   */
+  async readStashedDraft(): Promise<StashedDraft | typeof UNREADABLE_DRAFT | null> {
+    let bytes: Uint8Array | undefined;
+    try {
+      bytes = await readBytesIfExists(await this.draftPath());
+    } catch {
+      this.draftAwaitingAnswer = true;
+      return UNREADABLE_DRAFT;
+    }
+    if (!bytes) return null;
+    this.draftAwaitingAnswer = true;
     try {
       const envelope = unwrapDraft(JSON.parse(new TextDecoder().decode(bytes)));
       return {
@@ -318,8 +347,13 @@ export class BookStore {
     return false;
   }
 
-  /** 退避を捨てる（復元しても、捨てると答えても、答えたら消す） */
+  /**
+   * 退避を捨てる（復元しても、捨てると答えても、答えたら消す）。
+   * **答えをもらったときだけ呼ぶ。** 保存できたときには呼ばない——そこに残っているのは、
+   * 読めなかった控えか、作者が「残す」と答えた控えである
+   */
   async clearStashedDraft(): Promise<void> {
+    this.draftAwaitingAnswer = false;
     try {
       await vscode.workspace.fs.delete(path.toUri(await this.draftPath()));
     } catch {
@@ -347,6 +381,11 @@ export class BookStore {
   ここから引く呼び出し側はそのままでよいように、名前は通しておく。
 */
 export { episodePathFor } from "./episodePath";
+
+/** 前の控えと並べて残すときの名前（時刻つき。`.draft` で終わらないので、次に開いても訊かない） */
+function asideName(draftPath: string): string {
+  return `${draftPath}.${Date.now()}`;
+}
 
 /** 外部変更で止めたときの言い方。作者が次に何をすればよいかまで書く */
 function externalChangeMessage(reason: string): string {

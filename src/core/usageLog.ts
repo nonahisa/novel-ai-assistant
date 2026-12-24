@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as path from "./paths";
 import { AIWRITER_DIR } from "../models/types";
 import { formatLogTime, redactSecrets } from "./logger";
-import { concatBytes } from "./concatBytes";
+import { createReadableLog } from "./readableLog";
 
 /**
  * AIへ1回送るごとに、送った量を1行だけ残す。
@@ -123,8 +123,7 @@ export function usageLogPath(workFolder: string): string {
   return path.join(workFolder, AIWRITER_DIR, "logs", "usage.md");
 }
 
-/** 書き込みは順番に行う。並行して呼ばれると行が混ざる */
-let writeQueue: Promise<void> = Promise.resolve();
+const log = createReadableLog({ label: "送信量の記録", maxBytes: MAX_USAGE_LOG_BYTES });
 
 /**
  * 1回ぶんを書き足す。
@@ -135,34 +134,17 @@ let writeQueue: Promise<void> = Promise.resolve();
 export function appendUsageLog(workFolder: string, entry: UsageLogEntry): void {
   if (!isUsageLogEnabled()) return;
 
-  const target = usageLogPath(workFolder);
-  const row = renderUsageRow(entry);
+  log.append({
+    target: usageLogPath(workFolder),
+    workFolder,
+    header: usageLogHeader(workFolder),
+    text: renderUsageRow(entry),
+  });
+}
 
-  writeQueue = writeQueue
-    .then(async () => {
-      const uri = path.toUri(target);
-      await vscode.workspace.fs.createDirectory(
-        path.toUri(path.dirname(target))
-      );
-      let existing: Uint8Array;
-      try {
-        existing = await vscode.workspace.fs.readFile(uri);
-      } catch {
-        existing = new TextEncoder().encode(usageLogHeader(workFolder));
-      }
-      const addition = new TextEncoder().encode(row);
-      // 上限を超えたら、見出しを作り直して直近のぶんだけ残す。
-      // 途中で切ると表の途中から始まって読めなくなる
-      const merged =
-        existing.byteLength + addition.byteLength > MAX_USAGE_LOG_BYTES
-          ? new Uint8Array([
-              ...new TextEncoder().encode(usageLogHeader(workFolder)),
-              ...addition,
-            ])
-          : concatBytes(existing, addition);
-      await vscode.workspace.fs.writeFile(uri, merged);
-    })
-    .catch(() => undefined);
+/** 書き終わるのを待つ（試験のため） */
+export function settleUsageLog(): Promise<void> {
+  return log.settled();
 }
 
 /**

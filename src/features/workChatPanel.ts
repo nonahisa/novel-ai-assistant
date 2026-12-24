@@ -1,11 +1,13 @@
 import {
   emptyPlotSections,
   parsePlotMarkdown,
+  PLOT_SECTIONS,
   type ParsedPlot,
   type PlotSectionKey,
+  type PlotSections,
 } from "../core/plotDoc";
 import { fromUri } from "../core/paths";
-import { readPlotText } from "../core/plotFile";
+import { readPlotText, readPlotTextToWrite } from "../core/plotFile";
 import { revealTextLocation, type RevealInManuscript } from "./revealLocation";
 import {
   composeSectionContents,
@@ -4873,12 +4875,27 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.postAll({ type: "note", message: describeMovedNarrators(settled.moved) });
     }
     contents = settled.contents;
-    const plot = await this.readPlot(dialogue.work);
-    const plan = planSectionWrite(
-      contents,
-      plot?.sections ?? emptyPlotSections(),
-      dialogue.written
-    );
+    /*
+      **読めないなら書かない**（2026-12-24）。空とみなすと、作者の書いた項目が全部「空いている」
+      ことになり、下の「上書きしない」の見分けが効かずに置き換えていた
+    */
+    let sections: PlotSections;
+    try {
+      sections = parsePlotMarkdown(await readPlotTextToWrite(dialogue.work)).sections;
+    } catch (error) {
+      this.postError(
+        `${error instanceof Error ? error.message : String(error)}\n` +
+          "決まったことは次のとおりです。手で書き足すこともできます。\n" +
+          [...contents]
+            .map(([section, content]) => {
+              const heading = PLOT_SECTIONS.find((item) => item.key === section)?.heading;
+              return `【${heading ?? section}】${content}`;
+            })
+            .join("\n")
+      );
+      return;
+    }
+    const plan = planSectionWrite(contents, sections, dialogue.written);
 
     if (plan.write.length === 0 && plan.kept.length === 0) {
       this.postAll({

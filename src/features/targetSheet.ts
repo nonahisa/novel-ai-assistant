@@ -4,12 +4,13 @@ import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
 import { atomicWriteFile } from "../core/atomicWrite";
+import { readMarkdownToWrite, rewriteMarkdownFile } from "../core/plotFile";
 import {
   ReaderTargetStore,
   ReaderTargetStoreError,
 } from "../core/readerTargetStore";
 import type { ReaderProfile } from "../models/readerProfile";
-import type { ReaderChatSource } from "../core/readerTarget";
+import type { ReaderChatSource, ReaderTypeId } from "../core/readerTarget";
 import { targetSheetFor, type TargetSheet } from "../core/targetSheet";
 import {
   buildTargetSheetAdviceMaterial,
@@ -19,6 +20,7 @@ import {
   type TargetSheetAdviceRecord,
 } from "../core/targetSheetAdvice";
 import {
+  applyAimToAuthorBlock,
   buildTargetSheetDoc,
   DEFAULT_AUTHOR_BLOCK,
   extractAuthorBlock,
@@ -58,6 +60,9 @@ import { messageOf } from "../core/errorMessage";
  */
 export const TARGET_READER_TITLE = TARGET_READER_ENTRY_TITLE;
 
+/** 断りの文で使う、紙の呼び名（読めないとき・保存していない変更があるとき） */
+export const TARGET_SHEET_LABEL = `${TARGET_SHEET_TITLE}（設定/${TARGET_SHEET_FILE}）`;
+
 /** シートの置き場と、いまの中身 */
 export interface TargetSheetState {
   readonly settings: string;
@@ -73,14 +78,21 @@ export interface TargetSheetState {
   readonly authorBlock: string;
 }
 
-/** シートの置き場と作者の欄を読む（書かない） */
+/**
+ * シートの置き場と作者の欄を読む（書かない）。
+ *
+ * **在るのに読めなければ投げる**（文は作者に見せられる形。2026-12-24）。「紙が無い」と
+ * 同じに扱うと、作者の欄（狙いと理由）を初期値にした紙で上書きする。材料にするだけの
+ * 呼び手（紹介文・相談）は、受け止めて「狙い無し」で進む。
+ */
 export async function readTargetSheetState(
   work: WorkEntry
 ): Promise<TargetSheetState> {
   const config = await readWorkConfig(work);
   const settings = workPaths(work, config).settings;
   const sheetPath = path.join(settings, TARGET_SHEET_FILE);
-  const existing = await readTextIfExists(sheetPath);
+  const bytes = await readMarkdownToWrite(sheetPath, TARGET_SHEET_LABEL);
+  const existing = bytes && new TextDecoder().decode(bytes);
   const authorOwned = existing !== undefined && !isTargetSheetDoc(existing);
   const authorBlock =
     existing === undefined || authorOwned
@@ -97,19 +109,21 @@ export async function readTargetSheetState(
 export async function refuseAuthorOwnedSheet(
   state: TargetSheetState
 ): Promise<void> {
-  await warnWithLog(
-    `設定/${TARGET_SHEET_FILE} は作者が書いたファイルのようです。上書きを避けるため作り直しませんでした。` +
-      "　名前を変えて避けてから、もう一度お試しください。"
-  );
+  await warnWithLog(AUTHOR_OWNED_NOTICE);
   await openInDefaultEditor(state.sheetPath, { preview: false });
 }
 
+const AUTHOR_OWNED_NOTICE =
+  `設定/${TARGET_SHEET_FILE} は作者が書いたファイルのようです。上書きを避けるため作り直しませんでした。` +
+  "　名前を変えて避けてから、もう一度お試しください。";
+
 export interface OpenTargetSheetOptions {
   /**
-   * 作者の欄をこれに差し替えて作る（「ターゲット読者」の1段目で狙いを
-   * 選んだとき）。渡さなければ、いまの紙から運び直す。
+   * 「ターゲット読者」の1段目で選んだ狙いと理由。渡さなければ、作者の欄は
+   * そのまま運び直す。**欄の全文ではなく、変える行だけを受け取る**——選んでいる
+   * 間に作者が欄へ書き足した行を、選ぶ前に読んだ欄で押し戻さないため
    */
-  readonly authorBlock?: string;
+  readonly aim?: { readonly aims?: readonly ReaderTypeId[]; readonly reason?: string };
   /** 作者自身の読者タイプ（3つの輪の1つ）。**未診断なら渡さない** */
   readonly authorReader?: AuthorReaderProfile;
   /**
@@ -158,13 +172,21 @@ export async function openTargetSheet(
   const profile = options.profile ?? (await loadProfile(work));
   if (!profile) return false;
 
-  const state = await readTargetSheetState(work);
+  let state: TargetSheetState;
+  try {
+    state = await readTargetSheetState(work);
+  } catch (error) {
+    await warnWithLog(messageOf(error));
+    return false;
+  }
   if (state.authorOwned) {
     await refuseAuthorOwnedSheet(state);
     return false;
   }
   const { settings, sheetPath } = state;
-  const authorBlock = options.authorBlock ?? state.authorBlock;
+  const withChosenAim = (block: string): string =>
+    options.aim ? applyAimToAuthorBlock(block, options.aim) : block;
+  const authorBlock = withChosenAim(state.authorBlock);
   const aim = readAimTypes(authorBlock);
 
   const basis = targetSheetBasis(profile);
@@ -208,40 +230,57 @@ export async function openTargetSheet(
     () => collectTargetSheetWritten(work, options.deviceId, notices)
   );
 
-  const doc = buildTargetSheetDoc({
-    workTitle: work.title,
-    sheet,
-    authorBlock,
-    source: basis?.source,
-    history,
-    notices,
-    profile,
-    unmeasured: options.unmeasured,
-    circles: targetSheetCircles({
-      authorReader: options.authorReader,
-      aim,
-      actual: profile.actual,
-    }),
-    written,
-    titleFit,
-    advice: {
-      record: adviceRecord,
-      ...("material" in adviceMaterial
-        ? { currentMark: adviceMaterial.material.mark }
-        : {}),
-    },
-    generatedAt: at,
-  });
+  const docWith = (block: string): string => {
+    const aimNow = readAimTypes(block);
+    return buildTargetSheetDoc({
+      workTitle: work.title,
+      sheet: targetSheetFor({ aim: aimNow, scores: basis?.scores }),
+      authorBlock: block,
+      source: basis?.source,
+      history,
+      notices,
+      profile,
+      unmeasured: options.unmeasured,
+      circles: targetSheetCircles({
+        authorReader: options.authorReader,
+        aim: aimNow,
+        actual: profile.actual,
+      }),
+      written,
+      titleFit,
+      advice: {
+        record: adviceRecord,
+        ...("material" in adviceMaterial
+          ? { currentMark: adviceMaterial.material.mark }
+          : {}),
+      },
+      generatedAt: at,
+    });
+  };
 
   try {
-    await vscode.workspace.fs.createDirectory(path.toUri(settings));
-    // **①の経路（指定なし・上書き）**。生成物なので世代退避は持たない
-    // ——作者の欄は上で運び直してあり、`設定/` はGit管理下で戻せる
-    await atomicWriteFile(sheetPath, new TextEncoder().encode(doc));
+    /*
+      **作者の欄は、書く直前に読み直したものを運ぶ**（2026-12-24）。実績を集めている間
+      （200話なら数秒）に作者が書き足した行を、始めに読んだ欄で押し戻さない。
+      書く口は plot.md と同じ（`rewriteMarkdownFile`）——未保存の変更があれば止め、
+      置き換える前の紙は回復先に残る
+    */
+    await rewriteMarkdownFile(
+      sheetPath,
+      (current) => {
+        if (current === "") return docWith(withChosenAim(DEFAULT_AUTHOR_BLOCK));
+        if (!isTargetSheetDoc(current)) throw new Error(AUTHOR_OWNED_NOTICE);
+        return docWith(withChosenAim(extractAuthorBlock(current) ?? DEFAULT_AUTHOR_BLOCK));
+      },
+      TARGET_SHEET_LABEL
+    );
   } catch (error) {
     logFailure(TARGET_SHEET_TITLE, { 理由: messageOf(error) });
+    const detail = messageOf(error);
+    // 書く口の断りは、もう紙の名前と次にすることを言っている（二重に言わない）
+    const complete = detail.startsWith(TARGET_SHEET_LABEL) || detail === AUTHOR_OWNED_NOTICE;
     await warnWithLog(
-      `設定/${TARGET_SHEET_FILE} を書けませんでした。${messageOf(error)}`
+      complete ? detail : `設定/${TARGET_SHEET_FILE} を書けませんでした。${detail}`
     );
     return false;
   }
