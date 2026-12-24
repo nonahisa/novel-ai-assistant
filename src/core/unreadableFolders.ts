@@ -26,6 +26,15 @@ interface WorkPlace {
 export const UNREADABLE_FOLDER_NEXT =
   "同期やウイルス対策のソフトが一時的に使っていることがあります。少し待ってから、もう一度お試しください。";
 
+/**
+ * ずっと読めないときの抜け方。**止める知らせにだけ足す**——待っても読めないフォルダーが1つあると、
+ * 書き出し・投稿・話の挿入と削除が止まり続け、次にできることが無かった。
+ *
+ * 話の入ったフォルダーは移させない（作品から話が消える）
+ */
+const UNREADABLE_FOLDER_STUCK =
+  "続くときは、そのフォルダーの権限を直すか、話の入っていないフォルダーなら作品の外へ移してください。";
+
 /** 「本文/第2章」のフォルダー。2つ以上なら残りを数で言う。作品フォルダーからの道で書く */
 export function describeUnreadableFolders(work: WorkPlace, folders: readonly string[]): string {
   const names = folders.map((folder) => {
@@ -49,7 +58,7 @@ export function unreadableFolderStop(
   if (folders.length === 0) return undefined;
   return (
     `${notDone}。「${work.title}」の${describeUnreadableFolders(work, folders)}を読めず、` +
-    `中にどの話があるか分からないためです。${UNREADABLE_FOLDER_NEXT}`
+    `中にどの話があるか分からないためです。${UNREADABLE_FOLDER_NEXT}${UNREADABLE_FOLDER_STUCK}`
   );
 }
 

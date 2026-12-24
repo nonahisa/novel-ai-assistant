@@ -229,6 +229,14 @@ const SKIP_DIRS = new Set([
 ]);
 
 /**
+ * Windows がドライブの直下に置くフォルダー（小文字で持つ。ドライブによって大文字小文字が違う）。
+ *
+ * 中を読む権限が無いので、ドライブの直下を作品にしていると「読めないフォルダー」になり、
+ * 書き出しも投稿も止まり続ける
+ */
+const WINDOWS_SYSTEM_DIRS = new Set(["system volume information", "$recycle.bin"]);
+
+/**
  * 原稿として拾う選り分けを、作品の設定フォルダーの場所から作る。
  *
  * **設定フォルダーは場所で外す**（0.81.1）。`config.json` の `settingsDir` で
@@ -240,7 +248,7 @@ export function acceptManuscriptEntry(settingsDir: string, workFolder: string): 
   const settingsKey = path.normalizeForComparison(settingsDir);
   return (name, kind, fullPath) => {
     if (kind === "directory") {
-      if (SKIP_DIRS.has(name)) return false;
+      if (SKIP_DIRS.has(name) || WINDOWS_SYSTEM_DIRS.has(name.toLowerCase())) return false;
       // 台本の書式へ変換する前の写し（設計書6.70.4。作品フォルダーの直下だけ）。名前から話数が
       // 読めるので、拾うと同じ話が2つになる
       if (isPreviousVersionsFolder(workFolder, fullPath)) return false;
