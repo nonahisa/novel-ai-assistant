@@ -234,6 +234,8 @@ function firstLine(value: string | undefined): string | null {
 export interface CollectedEpisodeStart {
   /** 区切り行の「エピソードN開始」のN */
   order: number;
+  /** 区切り行（1始まり）。ここからがこの話（`collectedEpisodeIndexAt`） */
+  head: number;
   /** 本文の先頭行（1始まり）。原稿エディタはこの行へ飛ぶ */
   line: number;
 }
@@ -266,7 +268,7 @@ export function collectedEpisodeStarts(
     const bodyLabelAt = findBodyLabelLine(lines, start.line + 1, to);
     const at = bodyLabelAt === null ? start.line + 1 : bodyLabelAt + 1;
     // 1始まりへ直す。末尾が見出しで終わっていても、ファイルの外は指さない
-    return { order: start.order, line: Math.min(at + 1, lines.length) };
+    return { order: start.order, head: start.line + 1, line: Math.min(at + 1, lines.length) };
   });
 }
 
@@ -321,12 +323,13 @@ export type CollectedStep =
 /**
  * いま居る話は何番目か（`starts` の添字）。
  *
- * **「カーソル行以下でいちばん後ろの先頭行」で決める。** 話の途中から
+ * **「カーソル行以下でいちばん後ろの区切り行」で決める。** 話の途中から
  * 「前の話」を押したときに、いまの話の頭ではなく前の話へ行くのは作者の
  * 指定である（頭へ戻りたいときはスクロールで足りる）。
  *
- * カーソルが1話目の頭書き（区切り行と【本文】のあいだ）に居ることがある。
- * そこは1話目の中なので、**先頭行より前でも1話目とみなす**。
+ * **区切りの行と題の行は、その下の話とみなす**（2026-12-24）。本文の先頭行で
+ * 区切っていたころは、題にカーソルを置くと前の話になり、投稿用のコピーが前の話を
+ * 渡し、「前の話」が合本の外へ出ていた。1話目の区切りより上は、1話目とみなす。
  *
  * **前後の話への移動（`planCollectedStep`）と、合本から1話を取り出す
  * 投稿用コピー（`core/episodeCopy.ts`）が、この1か所を共に使う**
@@ -343,25 +346,9 @@ export function collectedEpisodeIndexAt(
   const caret = caretLine > 0 ? caretLine : 1;
   let at = 0;
   for (let index = 0; index < starts.length; index++) {
-    if (starts[index].line <= caret) at = index;
+    if (starts[index].head <= caret) at = index;
   }
   return at;
-}
-
-/**
- * その行のある話は何番目か。**区切りの行と題の行は、その下の話とみなす**（2026-12-24）。
- *
- * AI へ送る話を決めるため（`pickEpisodeSource`）。`collectedEpisodeIndexAt` は本文の先頭行で区切るので、
- * 話の題にカーソルを置くと前の話になる。前後の話への移動では、行き先が本文の頭なのでそれでよいが、
- * 題を見て「この話」と押した作者の話とは違う話を送ってしまう。
- *
- * 1話目の区切りより上は1話目。合本でなければ 0
- *
- * @param line カーソルの行（1始まり）
- */
-export function collectedEpisodeIndexFromHead(rawText: string, line: number): number {
-  const heads = findSeparators(toLines(rawText)).filter((head) => head.line + 1 <= line);
-  return Math.max(0, heads.length - 1);
 }
 
 /**

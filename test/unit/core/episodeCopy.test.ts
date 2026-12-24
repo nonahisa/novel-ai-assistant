@@ -327,6 +327,17 @@ describe("合本は1話ぶんだけコピーする", () => {
     expect(copySource(0)).toBe("　気がつくと森の中だった。");
   });
 
+  test("2話目からの頭（区切り・題の行）に居ても、前の話ではなくその下の話が返る", () => {
+    // 題を見て「コピー」を押した作者に、前の話を渡していた（2026-12-24）
+    const head = COLLECTED_LINES.findIndex((line) => line.includes("エピソード2開始")) + 1;
+    const body = lineOf("　湖のほとりで誓いを立てた。");
+    for (let line = head; line <= body; line++) {
+      expect(copySource(line), `${line}行目`).toBe("　湖のほとりで誓いを立てた。");
+    }
+    // 区切りの1つ上（前の話の後書きやリアクション）は、前の話のまま
+    expect(copySource(head - 1)).toBe("　気がつくと森の中だった。");
+  });
+
   test("サブタイトルは合本の中の題から取る", () => {
     const found = collectedEpisodeAt(
       COLLECTED,
