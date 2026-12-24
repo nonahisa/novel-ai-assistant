@@ -53,6 +53,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.addWork": { class: "B", label: "フォルダー登録" },
   "novelai.collectUnregisteredWorks": { class: "C2", label: "未登録作品検索" },
   "novelai.importWorkFromZip": { class: "C4", label: "バックアップ取込", reason: "作者の判断" },
+  // 作者が note の画面で写したクリップボードの中身を入れる。違えば作者が選ぶ（設計書6.121）
+  "novelai.importNoteBackup": { class: "C4", label: "note記事取込（バックアップから）", reason: "作者の判断" },
   // 「未登録の自分の作品」の枠の操作（2026-11-01）。サイトの画面を開いて作者が落とすもの・
   // 取り込むかを作者が決めるもの・一覧に出すかを作者が決めるもの
   "novelai.fetchOwnWorkBackup": { class: "C3", label: "バックアップ作成" },

@@ -402,6 +402,12 @@
         "icon": "$(library)"
       },
       {
+        "command": "novelai.importNoteBackup",
+        "title": "note記事取込（バックアップから）",
+        "icon": "$(note)",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.importWorkFromZip",
         "title": "バックアップ取込",
         "category": "統合小説執筆環境",

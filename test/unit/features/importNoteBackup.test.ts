@@ -1,0 +1,731 @@
+import * as path from "node:path";
+import { afterEach, beforeEach, describe, expect, test } from "vitest";
+import type { WorkEntry } from "../../../src/models/types";
+import { importNoteBackup, type NoteBackupImportDeps } from "../../../src/features/importNoteBackup";
+import { beginPostingKitSession, endPostingKitSession } from "../../../src/features/postingKitSession";
+import { commands, env, FileSystemError, FileType, TabInputTextDiff, Uri, window, workspace } from "../support/vscodeStub";
+import { memoryFs } from "../support/memoryDisk";
+import { fsPathOf } from "../support/osPath";
+import { noteBackupSample, noteBackupVariant } from "../support/noteBackupSamples";
+
+/**
+ * note の記事のバックアップの取り込み（`/import-note`・「note記事取込」。設計書6.121）。
+ *
+ * 封筒の見本は投稿ヘルパーのリポジトリから写したもの（`support/noteBackupSamples.ts` に写し元を書いた）。
+ *
+ * 確かめること：
+ * - 作品が無ければ1度だけ訊いて作り、記事は1記事1ファイル、番号は投稿の記録、扉絵と公開日時は控えに入る
+ * - **同じ封筒を2度受けても、ディスクが1バイトも変わらない**
+ * - 手元と違えば上書きせず、違いを見せて選んでもらう。置き換えは先頭に置かず、前の文が控えに残る
+ * - 読めないファイルを「無い」とみなさない
+ */
+
+const LIBRARY = fsPathOf("novels");
+const NOVEL: WorkEntry = {
+  id: "work_novel",
+  title: "氷の街",
+  folderPath: path.join(LIBRARY, "氷の街"),
+  registeredAt: "2026-11-03T00:00:00.000Z",
+};
+const NOTE_FOLDER = path.join(LIBRARY, "note_sample_writer");
+const ARTICLE = path.join(NOTE_FOLDER, "記事", "2026-11-28_第1話 春の雨.md");
+const LEDGER = path.join(NOTE_FOLDER, "設定", "投稿状態.json");
+const RECORDS = path.join(NOTE_FOLDER, "設定", "note記事一覧.json");
+const MAGAZINE = path.join(NOTE_FOLDER, "マガジン", "短編集.json");
+const ID = "n1a2b3c4d5e6f";
+
+const disk = new Map<string, Uint8Array>();
+const folders = new Set<string>();
+/** 読もうとすると失敗するファイル（在るのに読めない） */
+const locked = new Set<string>();
+/** 書こうとすると失敗する道の一部 */
+let refuseWrites: ((fsPath: string) => boolean) | undefined;
+
+let works: WorkEntry[] = [];
+const informed: string[] = [];
+const warned: string[] = [];
+const failed: string[] = [];
+let opened: string[] = [];
+let changes: Array<{ id: string; manuscripts: boolean }> = [];
+let diffs: Array<{ left: string; right: string; title: string }> = [];
+let picks: Array<{ items: Array<{ label: string; detail?: string }>; title: string; placeHolder: string }> = [];
+/** 窓の答え（項目の字の一部）。無ければ閉じる */
+let answers: string[] = [];
+let whilePicking: (() => void | Promise<void>) | undefined;
+/** 終わりの知らせのボタンを押すか */
+let pressOpen = false;
+
+const enc = (text: string) => new TextEncoder().encode(text);
+const dec = (fsPath: string): string => {
+  const bytes = disk.get(fsPath);
+  if (!bytes) throw new Error(`ありません：${fsPath}\n${[...disk.keys()].join("\n")}`);
+  return new TextDecoder().decode(bytes);
+};
+const json = <T = Record<string, unknown>>(fsPath: string): T => JSON.parse(dec(fsPath)) as T;
+/** 動作の記録（ログ）のほかの全部のファイル */
+const snapshot = () =>
+  new Map([...disk].filter(([key]) => !key.endsWith(".log")).map(([key, bytes]) => [key, new TextDecoder().decode(bytes)]));
+const manuscripts = () => [...disk.keys()].filter((key) => /\.(?:md|txt)$/u.test(key) && !key.includes("plot.md"));
+
+const deps: NoteBackupImportDeps = {
+  listWorks: () => works,
+  registerNewWork: async (folderPath, title) => {
+    const work = { id: `work_${title}`, title, folderPath, registeredAt: "2026-12-24T00:00:00.000Z" };
+    works = [...works, work];
+    return work;
+  },
+  registerExistingWork: async (folderPath, title) => deps.registerNewWork(folderPath, title),
+  afterChange: (work, change) => {
+    changes.push({ id: work.id, ...change });
+  },
+  openArticle: async (filePath) => {
+    opened.push(filePath);
+  },
+};
+
+const originals = {
+  showQuickPick: window.showQuickPick,
+  info: window.showInformationMessage,
+  warn: window.showWarningMessage,
+  error: window.showErrorMessage,
+  execute: commands.executeCommand,
+  configuration: workspace.getConfiguration,
+};
+
+beforeEach(() => {
+  disk.clear();
+  folders.clear();
+  locked.clear();
+  refuseWrites = undefined;
+  works = [NOVEL];
+  informed.length = 0;
+  warned.length = 0;
+  failed.length = 0;
+  opened = [];
+  changes = [];
+  diffs = [];
+  picks = [];
+  answers = [];
+  whilePicking = undefined;
+  pressOpen = false;
+  env.clipboard.text = "";
+  workspace.textDocuments = [];
+
+  const memory = memoryFs(disk, { readDirectory: "nested", folderStat: { type: FileType.Directory, ctime: 0, mtime: 0, size: 0 } });
+  // 空のフォルダーも在ると答える（作ったばかりの「記事」を見失わないように）
+  workspace.fs = {
+    ...memory,
+    createDirectory: async (uri: { fsPath: string }) => {
+      folders.add(uri.fsPath);
+    },
+    stat: async (uri: { fsPath: string }) => {
+      if (folders.has(uri.fsPath)) return { type: FileType.Directory, ctime: 0, mtime: 0, size: 0 };
+      return memory.stat(uri as never);
+    },
+    readDirectory: async (uri: { fsPath: string }) => {
+      try {
+        return await memory.readDirectory(uri as never);
+      } catch (error) {
+        if (folders.has(uri.fsPath)) return [];
+        throw error;
+      }
+    },
+    readFile: async (uri: { fsPath: string }) => {
+      if (locked.has(uri.fsPath)) throw new FileSystemError("locked", "Unavailable");
+      return memory.readFile(uri as never);
+    },
+    writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
+      if (refuseWrites?.(uri.fsPath)) throw new FileSystemError("disk full", "Unknown");
+      return memory.writeFile(uri as never, bytes as never);
+    },
+  } as unknown as typeof workspace.fs;
+
+  const notice = (into: string[]) =>
+    (async (message: string, ...buttons: unknown[]) => {
+      into.push(message);
+      return pressOpen && buttons.includes("開く") ? "開く" : undefined;
+    }) as unknown as typeof window.showInformationMessage;
+  window.showInformationMessage = notice(informed);
+  window.showWarningMessage = notice(warned) as unknown as typeof window.showWarningMessage;
+  window.showErrorMessage = notice(failed) as unknown as typeof window.showErrorMessage;
+  window.showQuickPick = (async (
+    items: Array<{ label: string; detail?: string }>,
+    options: { title?: string; placeHolder?: string }
+  ) => {
+    picks.push({ items, title: options.title ?? "", placeHolder: options.placeHolder ?? "" });
+    await whilePicking?.();
+    const answer = answers.shift();
+    if (answer === undefined) return undefined;
+    const found = items.find((item) => item.label.includes(answer));
+    if (!found) throw new Error(`「${answer}」がありません：${items.map((item) => item.label).join("／")}`);
+    return found;
+  }) as unknown as typeof window.showQuickPick;
+
+  let provide: (uri: unknown) => string = () => "";
+  let tabs: Array<{ input: unknown }> = [];
+  (window as unknown as Record<string, unknown>).tabGroups = {
+    get all() {
+      return [{ tabs }];
+    },
+    close: async (closing: Array<{ input: unknown }>) => {
+      tabs = tabs.filter((tab) => !closing.includes(tab));
+      return true;
+    },
+  };
+  (workspace as unknown as Record<string, unknown>).registerTextDocumentContentProvider = (
+    _scheme: string,
+    provider: { provideTextDocumentContent(uri: unknown): string }
+  ) => {
+    provide = (uri) => provider.provideTextDocumentContent(uri);
+    return { dispose: () => undefined };
+  };
+  commands.executeCommand = (async (command: string, ...args: unknown[]) => {
+    if (command !== "vscode.diff") return undefined;
+    tabs.push({ input: new TabInputTextDiff(args[0], args[1]) });
+    diffs.push({ left: provide(args[0]), right: provide(args[1]), title: String(args[2]) });
+    return undefined;
+  }) as typeof commands.executeCommand;
+});
+
+afterEach(() => {
+  window.showQuickPick = originals.showQuickPick;
+  window.showInformationMessage = originals.info;
+  window.showWarningMessage = originals.warn;
+  window.showErrorMessage = originals.error;
+  commands.executeCommand = originals.execute;
+  workspace.getConfiguration = originals.configuration;
+  delete (window as unknown as Record<string, unknown>).tabGroups;
+  delete (workspace as unknown as Record<string, unknown>).registerTextDocumentContentProvider;
+});
+
+async function receive(text: string): Promise<void> {
+  env.clipboard.text = text;
+  await importNoteBackup(deps);
+}
+
+/** アカウントの作品を作り終えて、見本の記事が1つ入ったところから始める */
+async function withArticle(): Promise<void> {
+  answers = ["新規作成"];
+  await receive(noteBackupSample("article"));
+  picks = [];
+  informed.length = 0;
+  warned.length = 0;
+  changes = [];
+}
+
+const longer = (html: string) => noteBackupVariant("article", { html, images: undefined, readAt: "2026-12-24T00:00:00.000Z" });
+const LONG_HTML = `<p>${"書き足した長い段落。".repeat(80)}</p>`;
+
+describe("はじめての記事", () => {
+  test("1度訊いて note_<アカウント名> を作り、記事・番号・扉絵・公開日時が入る", async () => {
+    answers = ["新規作成"];
+    await receive(noteBackupSample("article"));
+
+    expect(picks).toHaveLength(1);
+    expect(picks[0].placeHolder).toContain("sample_writer");
+    expect(picks[0].items[0].detail).toBe(NOTE_FOLDER);
+
+    // 記事：頭の # 題、公開日と題のファイル名
+    const text = dec(ARTICLE);
+    expect(text.startsWith("# 第1話 春の雨\n\n## 雨の朝\n\n傘を**忘れた**、~~置いてきた~~。\n段落の中の改行。\n")).toBe(true);
+    expect(text).toContain("![](https://assets.st-note.com/production/uploads/images/1/sample_a.png?width=800)");
+    expect(text.endsWith("絵の説明\n")).toBe(true);
+
+    // 作品：種類はエッセイ・記事、本文のフォルダーは「記事」、形式はSNS記事
+    expect(json(path.join(NOTE_FOLDER, ".aiwriter", "config.json"))).toMatchObject({
+      kind: "essay",
+      manuscriptDir: "記事",
+      settingsDir: "設定",
+      workTitle: "note_sample_writer",
+    });
+    expect(dec(path.join(NOTE_FOLDER, "設定", "plot.md"))).toContain("SNS記事");
+
+    // 投稿の記録：番号と公開日時だけ。知らない欄を足さない（古いバージョンも読める形）
+    expect(json<{ posts: unknown[]; sites: unknown[] }>(LEDGER)).toMatchObject({
+      sites: [],
+      posts: [
+        {
+          episodePath: "記事/2026-11-28_第1話 春の雨.md",
+          site: "note",
+          postedAt: "2026-11-28T07:16:35.000Z",
+          siteEpisodeId: ID,
+        },
+      ],
+    });
+    expect(Object.keys((json<{ posts: object[] }>(LEDGER).posts)[0]).sort()).toEqual([
+      "episodePath",
+      "postedAt",
+      "site",
+      "siteEpisodeId",
+    ]);
+
+    // 控え：アカウント名・公開日時の字・扉絵のアドレス
+    expect(json(RECORDS)).toMatchObject({
+      account: "sample_writer",
+      articles: [
+        {
+          id: ID,
+          publishedAt: "2026-11-28T16:16:35.000+09:00",
+          cover: "https://assets.st-note.com/production/uploads/images/9/cover_sample.png",
+        },
+      ],
+    });
+    expect(warned).toEqual([]);
+    expect(informed).toEqual([
+      "「第1話 春の雨」を「note_sample_writer」へ取り込みました（2026-11-28_第1話 春の雨.md）。" +
+        "画像1枚は note のアドレスのままで、手元には保存していません。",
+    ]);
+    // 執筆量の基準を置き直してもらう（取り込んだ字を「今日書いた字」にしない）
+    expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: true }]);
+    // 小説の作品には1つも書いていない
+    expect([...disk.keys()].filter((key) => key.startsWith(NOVEL.folderPath + path.sep))).toEqual([]);
+  });
+
+  test("同じ封筒を2度受けても、1バイトも変わらず、訊かれもしない", async () => {
+    await withArticle();
+    const before = snapshot();
+    await receive(noteBackupSample("article"));
+    await receive(noteBackupSample("article"));
+    expect(snapshot()).toEqual(before);
+    expect(picks).toEqual([]);
+    expect(informed[0]).toBe("「第1話 春の雨」は取り込み済みで、中身も同じでした。");
+  });
+
+  test("［開く］を押すと、置いた記事を開く", async () => {
+    pressOpen = true;
+    answers = ["新規作成"];
+    await receive(noteBackupSample("article"));
+    expect(opened).toEqual([ARTICLE]);
+  });
+
+  test("置き場を決めなければ、何も書かない", async () => {
+    await receive(noteBackupSample("article"));
+    expect([...disk.keys()]).toEqual([]);
+    expect(works).toEqual([NOVEL]);
+  });
+
+  test("ほかの作品へ入れることもでき、次からは訊かない", async () => {
+    answers = ["ほかの作品", "氷の街"];
+    await receive(noteBackupSample("article"));
+    const placed = path.join(NOVEL.folderPath, "2026-11-28_第1話 春の雨.md");
+    expect(manuscripts()).toEqual([placed]);
+    picks = [];
+    await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", title: "晴れ間" }));
+    expect(picks).toEqual([]);
+    expect(manuscripts()).toEqual([placed, path.join(NOVEL.folderPath, "2026-11-28_2_晴れ間.md")]);
+  });
+
+  test("別の機械から届いた、まだ登録していないフォルダーは、作らずに登録する", async () => {
+    disk.set(
+      path.join(NOTE_FOLDER, ".aiwriter", "config.json"),
+      enc(JSON.stringify({ schemaVersion: "0.1", workTitle: "私のnote", manuscriptDir: "記事", settingsDir: "設定", createdAt: "2026-12-01T00:00:00.000Z", kind: "essay" }))
+    );
+    const config = dec(path.join(NOTE_FOLDER, ".aiwriter", "config.json"));
+    answers = ["登録"];
+    await receive(noteBackupSample("article"));
+    expect(picks[0].items[0].label).toContain("「note_sample_writer」の登録");
+    // git は空のフォルダーを運ばないので「記事」は無い。それでも作品の直下でなく「記事」へ置く
+    expect(dec(ARTICLE)).toContain("第1話 春の雨");
+    expect(dec(path.join(NOTE_FOLDER, ".aiwriter", "config.json"))).toBe(config);
+  });
+
+  test("アカウント名も公開日時も題も読めない記事：作品を選んでもらい、日時を知らない記録として足す", async () => {
+    answers = ["氷の街"];
+    await receive(noteBackupSample("article-minimal"));
+    expect(picks[0].placeHolder).toContain("アカウント名を読めませんでした");
+    expect(dec(path.join(NOVEL.folderPath, `${ID}.md`))).toBe("本文だけ\n");
+    expect(json<{ posts: unknown[] }>(path.join(NOVEL.folderPath, "設定", "投稿状態.json")).posts).toEqual([
+      { episodePath: `${ID}.md`, site: "note", postedAt: "2026-12-23T14:30:00.000Z", importedBaseline: true, siteEpisodeId: ID },
+    ]);
+    // 選んでもらっただけの作品を、どのアカウントのものとも決めない
+    expect("account" in json(path.join(NOVEL.folderPath, "設定", "note記事一覧.json"))).toBe(false);
+    expect(warned[0]).toContain("題を読めなかったので、題の行は入れていません。");
+  });
+});
+
+describe("手元に同じ番号の記事があって、中身が違う", () => {
+  test("手元で書き直してあれば、違いを見せて選んでもらう。閉じたら手元のまま", async () => {
+    await withArticle();
+    disk.set(ARTICLE, enc(`${dec(ARTICLE)}\n手元で書き足した一文。\n`));
+    const before = snapshot();
+    await receive(noteBackupSample("article"));
+    expect(diffs).toHaveLength(1);
+    expect(diffs[0].left).toContain("手元で書き足した一文。");
+    expect(diffs[0].right).not.toContain("手元で書き足した一文。");
+    expect(picks[0].items.map((item) => item.label.replace(/^\$\([^)]+\) /u, ""))).toEqual([
+      "手元のまま",
+      "別のファイルで追加",
+      "届いた本文へ置換",
+    ]);
+    expect(snapshot()).toEqual(before);
+    expect(informed).toEqual(["「第1話 春の雨」は手元のままにしました。"]);
+  });
+
+  test("届いたほうが短ければ、そのことと有料の記事のことを言う（置き換えは先頭に置かない）", async () => {
+    await withArticle();
+    disk.set(ARTICLE, enc(`${dec(ARTICLE)}\n${"有料の部分。".repeat(200)}\n`));
+    await receive(noteBackupSample("article"));
+    const replace = picks[0].items[2];
+    expect(replace.detail).toContain("短い");
+    expect(replace.detail).toContain("有料");
+    expect(picks[0].placeHolder).toMatch(/左が手元（[\d,]+字）、右が届いた本文（[\d,]+字）/u);
+  });
+
+  test("別のファイルで追加：手元は変えず、同じ封筒をもう一度受けても増えない", async () => {
+    await withArticle();
+    const local = dec(ARTICLE);
+    answers = ["別のファイル"];
+    await receive(longer(LONG_HTML));
+    const sides = () => [...disk.keys()].filter((key) => key.includes(".conflict-"));
+    expect(sides()).toHaveLength(1);
+    expect(path.dirname(sides()[0])).toBe(path.dirname(ARTICLE));
+    expect(dec(sides()[0])).toContain("書き足した長い段落。");
+    expect(dec(ARTICLE)).toBe(local);
+
+    const before = snapshot();
+    answers = ["別のファイル"];
+    await receive(longer(LONG_HTML));
+    expect(snapshot()).toEqual(before);
+    expect(informed.at(-1)).toContain("もう");
+    // 番号は手元の記事のもののまま
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toHaveLength(1);
+  });
+
+  test("置換：届いた本文になり、前の文が控えに残る", async () => {
+    await withArticle();
+    const local = dec(ARTICLE);
+    answers = ["届いた本文へ置換"];
+    await receive(longer(LONG_HTML));
+    expect(dec(ARTICLE)).toBe(`# 第1話 春の雨\n\n${"書き足した長い段落。".repeat(80)}\n`);
+    const kept = [...disk.keys()].filter((key) => key.includes(".novelai-recovery") && key.startsWith(path.dirname(ARTICLE)));
+    expect(kept.map(dec)).toEqual([local]);
+    expect(changes.at(-1)).toEqual({ id: "work_note_sample_writer", manuscripts: true });
+    expect(informed.at(-1)).toContain("前の文は控えに残っています");
+  });
+
+  test("題が空の封筒では、手元の題を消さない", async () => {
+    await withArticle();
+    const before = snapshot();
+    await receive(noteBackupVariant("article", { title: "" }));
+    expect(picks).toEqual([]);
+    expect(snapshot()).toEqual(before);
+
+    answers = ["届いた本文へ置換"];
+    await receive(noteBackupVariant("article", { title: "", html: LONG_HTML, images: undefined }));
+    expect(dec(ARTICLE).startsWith("# 第1話 春の雨\n\n書き足した長い段落。")).toBe(true);
+    expect(json<{ articles: Array<{ title: string }> }>(RECORDS).articles[0].title).toBe("第1話 春の雨");
+  });
+
+  test("違いを見ている間に手元が変わったら、置き換えない", async () => {
+    await withArticle();
+    const typed = enc("# 第1話 春の雨\n\n見ている間に保存した文。\n");
+    whilePicking = () => void disk.set(ARTICLE, typed);
+    answers = ["届いた本文へ置換"];
+    await receive(longer(LONG_HTML));
+    expect(disk.get(ARTICLE)).toEqual(typed);
+    expect(warned[0]).toContain("置き換えていません");
+    expect(warned[0]).toContain("手元の記事が変わりました");
+  });
+
+  test("手元に保存していない変更があれば、置き換えない", async () => {
+    await withArticle();
+    const local = dec(ARTICLE);
+    workspace.textDocuments = [
+      { uri: Uri.file(ARTICLE), isDirty: true, getText: () => `${local}打ちかけ` },
+    ] as unknown as typeof workspace.textDocuments;
+    answers = ["届いた本文へ置換"];
+    await receive(longer(LONG_HTML));
+    expect(diffs[0].left).toContain("打ちかけ");
+    expect(dec(ARTICLE)).toBe(local);
+    expect(warned[0]).toContain("保存していない変更");
+  });
+
+  test("合本の1話・.txt の話に付いた番号なら、丸ごとの置換を出さない。小説の作品をアカウントのものにもしない", async () => {
+    const novelLedger = path.join(NOVEL.folderPath, "設定", "投稿状態.json");
+    const episode = path.join(NOVEL.folderPath, "本文", "第1話.txt");
+    disk.set(episode, enc("　潮の匂いがした。\r\n"));
+    disk.set(
+      novelLedger,
+      enc(JSON.stringify({ schemaVersion: "1", sites: [], posts: [{ episodePath: "本文/第1話.txt", site: "note", postedAt: "2026-12-01T00:00:00.000Z", siteEpisodeId: ID }] }))
+    );
+    const local = dec(episode);
+    await receive(noteBackupSample("article"));
+    expect(picks[0].items.map((item) => item.label).join()).not.toContain("置換");
+    expect(dec(episode)).toBe(local);
+    expect("account" in json(path.join(NOVEL.folderPath, "設定", "note記事一覧.json"))).toBe(false);
+  });
+
+  test("競合の印が残っている記事には触らない", async () => {
+    await withArticle();
+    const conflicted = "<<<<<<< HEAD\nA\n=======\nB\n>>>>>>> x\n";
+    disk.set(ARTICLE, enc(conflicted));
+    await receive(noteBackupSample("article"));
+    expect(dec(ARTICLE)).toBe(conflicted);
+    expect(warned[0]).toContain("食い違いの印");
+  });
+
+  test("在るのに読めない記事を、「無い」とみなして作り直さない", async () => {
+    await withArticle();
+    const before = snapshot();
+    locked.add(ARTICLE);
+    await receive(noteBackupSample("article"));
+    expect(warned[0]).toContain("読めないため");
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("ファイルが無くなっていたら、入れ直すかを訊く。入れ直しても記録は1件", async () => {
+    await withArticle();
+    disk.delete(ARTICLE);
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([]);
+    answers = ["新しいファイル"];
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toHaveLength(1);
+  });
+});
+
+describe("入らなかったものを言う", () => {
+  test("画像のアドレスが足りないときは、先にそのことを言う", async () => {
+    answers = ["新規作成"];
+    await receive(noteBackupVariant("article", { images: [] }));
+    expect(warned[0].startsWith("画像が1枚足りません（アドレスが届いていません）。")).toBe(true);
+    expect(warned[0]).toContain("取り込みました");
+  });
+
+  test("スクリプトや javascript: のリンクは入らず、落としたことを言う", async () => {
+    answers = ["新規作成"];
+    await receive(
+      noteBackupVariant("article", {
+        images: undefined,
+        html: '<p onclick="x()">朝<a href="javascript:alert(1)">ここ</a></p><script>alert("悪い字")</script><table><tr><td>表</td></tr></table>',
+      })
+    );
+    const text = dec(ARTICLE);
+    expect(text).not.toMatch(/javascript|alert|onclick|悪い字/u);
+    expect(text).toContain("朝ここ");
+    expect(warned[0]).toContain("リンクは字だけにしました。");
+    expect(warned[0]).toContain("読めない書式（table・tr・td）は字だけにしました。");
+    expect(warned[0]).toContain("本文でないもの（script）は入れていません。");
+  });
+
+  test("字も画像も残らない本文は、取り込まない", async () => {
+    await receive(noteBackupVariant("article", { images: undefined, html: "<p></p><script>x</script>" }));
+    expect([...disk.keys()]).toEqual([]);
+    expect(warned[0]).toContain("取り込んでいません");
+  });
+});
+
+describe("封筒でないもの・壊れた封筒", () => {
+  test.each([
+    ["ふつうの文", "昨日の夕飯は鍋だった。", "ありませんでした"],
+    ["空", "", "ありませんでした"],
+  ])("%s：何も書かず、短く言う", async (_name, text, word) => {
+    await receive(text);
+    expect([...disk.keys()]).toEqual([]);
+    expect(informed[0]).toContain(word);
+    expect(informed[0]).not.toContain("鍋");
+  });
+
+  test("1つでも約束に外れていれば、取り込まずに理由を言う", async () => {
+    await receive(noteBackupVariant("article", { cover: "http://example.com/x.png" }));
+    expect([...disk.keys()]).toEqual([]);
+    expect(picks).toEqual([]);
+    expect(warned[0]).toContain("扉絵");
+  });
+
+  test("作品が1つも無ければ、次にすることを言う", async () => {
+    works = [];
+    await receive(noteBackupSample("article"));
+    expect(warned[0]).toContain("登録");
+    expect([...disk.keys()]).toEqual([]);
+  });
+
+  test("編集者モードでは取り込まない", async () => {
+    workspace.getConfiguration = (() => ({
+      get: <T,>(key: string, defaultValue: T): T => (key === "mode" ? ("editor" as T) : defaultValue),
+    })) as typeof workspace.getConfiguration;
+    await receive(noteBackupSample("article"));
+    expect([...disk.keys()]).toEqual([]);
+    expect(warned[0]).toContain("編集者モード");
+  });
+});
+
+describe("途中で書けない・読めない", () => {
+  test("番号を記録できなくても、もう一度受ければ、2つ目を作らずに番号だけが入る", async () => {
+    refuseWrites = (fsPath) => fsPath.includes("投稿状態.json");
+    answers = ["新規作成"];
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(warned[0]).toContain("番号を、投稿の記録に書けませんでした");
+
+    refuseWrites = undefined;
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toMatchObject([{ siteEpisodeId: ID }]);
+    expect(informed.at(-1)).toContain("番号だけを記録しました");
+  });
+
+  test("投稿キットで出した記録がある同じ中身の記事には、番号だけを足す（日時を塗り替えない）", async () => {
+    await withArticle();
+    const ledger = json<{ posts: Array<Record<string, unknown>> }>(LEDGER);
+    delete ledger.posts[0].siteEpisodeId;
+    ledger.posts[0].postedAt = "2026-11-28T08:00:00.000Z";
+    disk.set(LEDGER, enc(JSON.stringify(ledger)));
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toEqual([
+      { episodePath: "記事/2026-11-28_第1話 春の雨.md", site: "note", postedAt: "2026-11-28T08:00:00.000Z", siteEpisodeId: ID },
+    ]);
+  });
+
+  test("扉絵の控えだけ書けなかったら、記事は入れて、書けなかったことを先に言う", async () => {
+    refuseWrites = (fsPath) => fsPath.includes("note記事一覧.json");
+    answers = ["新規作成"];
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(warned[0].startsWith("公開日時と扉絵のアドレスを控えられませんでした")).toBe(true);
+  });
+
+  test("入れる先の投稿の記録が壊れていたら、直さずに止める", async () => {
+    await withArticle();
+    disk.set(LEDGER, enc("{ 壊れた"));
+    const before = snapshot();
+    await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", title: "晴れ間" }));
+    expect(snapshot()).toEqual(before);
+    expect(warned[0]).toContain("取り込んでいません");
+  });
+
+  test("ほかの作品の投稿の記録が読めないだけなら入れて、確かめていないことを言う", async () => {
+    await withArticle();
+    disk.set(path.join(NOVEL.folderPath, "設定", "投稿状態.json"), enc("{ 壊れた"));
+    await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", title: "晴れ間" }));
+    expect(manuscripts()).toHaveLength(2);
+    expect(warned[0]).toContain("「氷の街」の投稿の記録を読めなかった");
+  });
+
+  test("控えを読めない作品があるうちは、「まだ無い」と言って作品を作らない", async () => {
+    await withArticle();
+    disk.set(RECORDS, enc("{ 壊れた"));
+    const before = snapshot();
+    // 別のアカウントの記事。どの作品がそのアカウントかを決められない
+    await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", account: "other_writer" }));
+    expect(snapshot()).toEqual(before);
+    expect(picks).toEqual([]);
+    expect(warned[0]).toContain("決められませんでした");
+  });
+
+  test("投稿キットの案内が開いている作品には入れない（案内の保存を止めない）", async () => {
+    await withArticle();
+    const before = snapshot();
+    beginPostingKitSession("work_note_sample_writer");
+    try {
+      await receive(noteBackupVariant("article", { id: "n2b3c4d5e6f7a", title: "晴れ間" }));
+    } finally {
+      endPostingKitSession("work_note_sample_writer");
+    }
+    expect(snapshot()).toEqual(before);
+    expect(warned[0]).toContain("投稿キット");
+  });
+
+  test("窓に答える前に次の封筒が届いたら断り、記事を2つ作らない", async () => {
+    answers = ["新規作成"];
+    whilePicking = async () => {
+      whilePicking = undefined;
+      await importNoteBackup(deps);
+    };
+    await receive(noteBackupSample("article"));
+    expect(manuscripts()).toEqual([ARTICLE]);
+    expect(informed[0]).toContain("終わっていません");
+  });
+});
+
+describe("一覧とマガジン", () => {
+  test("一覧：控えに入れ、まだ手元に無い記事の数と取り込み方を言う。2度目は1バイトも変わらない", async () => {
+    await withArticle();
+    await receive(noteBackupSample("list"));
+    expect(json<{ articles: Array<{ id: string; listDate?: string }> }>(RECORDS).articles.map((one) => [one.id, one.listDate])).toEqual([
+      [ID, "2026年11月28日 16:16"],
+      ["n2b3c4d5e6f7a", undefined],
+    ]);
+    expect(informed[0]).toBe(
+      "note の記事の一覧（2件）を「note_sample_writer」に控えました。" +
+        "まだ手元に無い記事が1件あります。その記事の画面でアイコンを押すと取り込めます。"
+    );
+    const before = snapshot();
+    await receive(noteBackupSample("list"));
+    expect(snapshot()).toEqual(before);
+    expect(informed[1]).toContain("前に控えたものと同じでした");
+  });
+
+  test("マガジンの並び：途中までなら途中と言い、よその記事は番号と題だけ・数にも入れない", async () => {
+    await withArticle();
+    await receive(noteBackupSample("magazine-partial"));
+    expect(json(MAGAZINE)).toEqual({
+      schemaVersion: "1",
+      id: "m0a1b2c3d4e5f",
+      title: "短編集",
+      total: 3,
+      readAt: "2026-12-23T14:30:00.000Z",
+      items: [
+        { kind: "note", id: ID, title: "第1話 春の雨", own: true },
+        { kind: "note", id: "n9f8e7d6c5b4a", title: "よその記事", own: false },
+      ],
+    });
+    expect(informed[0].startsWith("マガジン「短編集」は、3件のうち2件まで届きました。")).toBe(true);
+    expect(informed[0]).toContain("本人の記事は、どれも手元にあります。");
+    const before = snapshot();
+    await receive(noteBackupSample("magazine-partial"));
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("並びに無くなった記事を外さず、知らない項目（小説の話）も残す。前の並びは控えに残る", async () => {
+    await withArticle();
+    await receive(noteBackupSample("magazine-partial"));
+    const edited = json<{ items: unknown[] }>(MAGAZINE);
+    edited.items.push({ kind: "episode", work: "氷の街", path: "本文/第1話.txt" });
+    disk.set(MAGAZINE, enc(JSON.stringify(edited)));
+    await receive(
+      noteBackupVariant("magazine-partial", {
+        title: "短編集（改）",
+        readAt: "2026-12-25T00:00:00.000Z",
+        articles: [{ id: "n2b3c4d5e6f7a", title: "晴れ間", own: true }],
+      })
+    );
+    // 名前は初めの題のまま（番号で照らす）
+    const value = json<{ title: string; items: Array<{ id?: string; kind: string }> }>(MAGAZINE);
+    expect(value.title).toBe("短編集（改）");
+    expect(value.items.map((item) => item.id ?? item.kind)).toEqual([ID, "n9f8e7d6c5b4a", "episode", "n2b3c4d5e6f7a"]);
+    expect([...disk.keys()].some((key) => key.includes(".novelai-recovery") && key.startsWith(path.dirname(MAGAZINE)))).toBe(true);
+  });
+
+  test("マガジンの一覧：マガジンごとに題と件数を控える。並びはまだ無い", async () => {
+    answers = ["新規作成"];
+    await receive(noteBackupSample("magazines"));
+    expect(json(MAGAZINE)).toMatchObject({ id: "m0a1b2c3d4e5f", title: "短編集", total: 3, items: [] });
+    expect(json(path.join(NOTE_FOLDER, "マガジン", "日記.json"))).toMatchObject({ id: "m1b2c3d4e5f6a", title: "日記", items: [] });
+    expect(informed[0]).toContain("マガジン2つの題");
+    // アカウント名を控えたので、次の記事は訊かずに入る
+    picks = [];
+    await receive(noteBackupSample("article"));
+    expect(picks).toEqual([]);
+    expect(manuscripts()).toEqual([ARTICLE]);
+  });
+
+  test("読めないマガジンのファイルがあるうちは、新しいマガジンのファイルを作らない（同じマガジンが2つになる）", async () => {
+    await withArticle();
+    const broken = path.join(NOTE_FOLDER, "マガジン", "たんぺん.json");
+    disk.set(broken, enc("{ 壊れた"));
+    const before = snapshot();
+    await receive(noteBackupSample("magazine-partial"));
+    expect(snapshot()).toEqual(before);
+    expect(failed[0]).toContain("たんぺん.json");
+
+    // 壊れてはいないが読めない（つかまれている）ときも同じ
+    disk.set(broken, enc("{}"));
+    locked.add(broken);
+    failed.length = 0;
+    await receive(noteBackupSample("magazine-partial"));
+    expect(disk.has(MAGAZINE)).toBe(false);
+  });
+});

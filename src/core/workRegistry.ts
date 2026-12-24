@@ -1497,9 +1497,12 @@ export async function scaffoldWorkFolder(
      * ——**これまでと1バイトも変わらない設定ファイル**になる。
      */
     kind?: WorkKindKey;
+    /** 本文のフォルダーの名前（note のアカウントの作品の「記事」。設計書6.121）。省略すれば「本文」 */
+    manuscriptDir?: string;
   } = {}
 ): Promise<void> {
   const fs = vscode.workspace.fs;
+  const manuscriptDir = options.manuscriptDir ?? DEFAULT_MANUSCRIPT_DIR;
   try {
     await fs.stat(path.toUri(folderPath));
     throw new Error(
@@ -1513,7 +1516,7 @@ export async function scaffoldWorkFolder(
 
   const dirs = [
     folderPath,
-    path.join(folderPath, DEFAULT_MANUSCRIPT_DIR),
+    path.join(folderPath, manuscriptDir),
     path.join(folderPath, DEFAULT_SETTINGS_DIR),
     path.join(folderPath, DEFAULT_SETTINGS_DIR, "icons"),
     path.join(folderPath, AIWRITER_DIR),
@@ -1525,7 +1528,7 @@ export async function scaffoldWorkFolder(
   const config: WorkConfig = {
     schemaVersion: CONFIG_SCHEMA_VERSION,
     workTitle: title,
-    manuscriptDir: DEFAULT_MANUSCRIPT_DIR,
+    manuscriptDir,
     settingsDir: DEFAULT_SETTINGS_DIR,
     createdAt: new Date().toISOString(),
     // 小説は書かない。書かなくても小説として読まれるので、これまでの

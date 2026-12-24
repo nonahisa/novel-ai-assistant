@@ -279,6 +279,20 @@ describe("作品設定", () => {
     ).toBe(true);
   });
 
+  test("本文のフォルダーの名前を渡せる。渡さなければ、設定も作るフォルダーもこれまでと同じ（設計書6.121）", async () => {
+    const config = (files: Map<string, Uint8Array>, root: string) =>
+      JSON.parse(new TextDecoder().decode(files.get(Uri.file(path.join(root, ".aiwriter", "config.json")).fsPath)));
+    for (const [given, expected] of [[undefined, "本文"], ["記事", "記事"]] as const) {
+      const root = absPath("novels", `manuscript-dir-${expected}`);
+      const files = scaffoldStub();
+      const folders: string[] = [];
+      workspace.fs = { ...workspace.fs, createDirectory: async (uri: { fsPath: string }) => void folders.push(path.basename(uri.fsPath)) };
+      await workRegistry.scaffoldWorkFolder(root, "新作", { withPlot: false, ...(given ? { manuscriptDir: given } : {}) });
+      expect(config(files, root)).toMatchObject({ manuscriptDir: expected, settingsDir: "設定" });
+      expect(folders).toEqual([path.basename(root), expected, "設定", "icons", ".aiwriter"]);
+    }
+  });
+
   test("既存作品のgitignoreへ作者記述を保ったまま回復ルールを一度だけ追加する", async () => {
     const root = await mkdtemp(path.join(os.tmpdir(), "novelai-existing-work-"));
     try {

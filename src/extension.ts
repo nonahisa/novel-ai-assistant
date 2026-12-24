@@ -720,6 +720,7 @@ import {
   importChaptersFromHelper,
 } from "./features/importChaptersFromBackup";
 import { importPostedFromHelper } from "./features/importPosted";
+import { importNoteBackup } from "./features/importNoteBackup";
 import { usePostingPendingMemory } from "./features/postingKitSession";
 import { usePostingHelperMemory } from "./features/postingHelperPreference";
 import { settlePendingOnStartup } from "./features/postedPendingSettle";
@@ -10135,6 +10136,29 @@ export async function activate(
   });
 
   /*
+    note の記事のバックアップの取り込み（設計書6.121）。ヘルパーの合図（下の受け口）と、合図を切っている
+    作者がメニューから押す道の2つ。どちらもクリップボードの封筒を読む
+  */
+  const runNoteBackupImport = () =>
+    importNoteBackup({
+      listWorks: () => registry.list(),
+      registerNewWork: (folderPath, title) => registry.add(folderPath, title),
+      registerExistingWork: (folderPath, title) => registry.addExisting(folderPath, title),
+      afterChange: async (work, change) => {
+        treeProvider.refresh(work.id);
+        // **執筆量の基準を置き直す**（設計書6.3.2）。置き直さないと、取り込んだ字が「今日書いた字」になる
+        if (change.manuscripts) await progress.rebaseline(work);
+      },
+      openArticle: (filePath) =>
+        openManuscriptFile(
+          filePath,
+          // 原稿（note）は .md だけを受ける。.txt の話に付いた番号のときは、ふだんの入口で開く
+          /\.md$/iu.test(filePath) ? MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE : manuscriptViewTypeFor(undefined)
+        ),
+    });
+  context.subscriptions.push(registerCommand("novelai.importNoteBackup", runNoteBackupImport));
+
+  /*
     ヘルパーからの受け口（設計書6.79.7「ヘルパーからの受け口」）。ヘルパーが読者の反応を
     クリップボードへ置いて `vscode://…/import-reader-stats` を開く呼び出しと、
     VS Code に戻ったときの「取り込みますか」。**取り込み自体は上の
@@ -10164,6 +10188,8 @@ export async function activate(
             listWorks: () => registry.list(),
             afterChange: (work) => treeProvider.refresh(work.id),
           }),
+        // note の記事のバックアップ（ヘルパー 1.4.0。設計書6.121）。同じ受け口でパスを見分ける
+        importNote: runNoteBackupImport,
         // Claude Code からのセットアップの依頼（設計書6.87.18）。同じ受け口で見分ける
         handleSetupRequest: (query) =>
           handleSetupRequest(query, {

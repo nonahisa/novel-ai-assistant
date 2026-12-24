@@ -227,6 +227,30 @@ describe("URI のパスの判定", () => {
     expect(readLedger(works[0])?.readerStats ?? []).toHaveLength(0);
   });
 
+  test("note の記事の合図は、note の取り込みへ渡す。クエリに何が書いてあっても渡さない（設計書6.121）", async () => {
+    works = [work("w1", "星を継ぐ者たち")];
+    writeLedger(works[0], onKakuyomu());
+    env.clipboard.text = envelopeText();
+    const calls: unknown[][] = [];
+    const helper = new ReaderStatsHelperLink({
+      listWorks: () => works,
+      memory,
+      afterImport: async () => undefined,
+      importNote: async (...args: unknown[]) => {
+        calls.push(args);
+      },
+    });
+
+    await helper.handleUri({ path: "/import-note", query: "account=evil&html=%3Cscript%3E" });
+    await helper.handleUri({ path: "/import-note/" });
+
+    expect(calls).toEqual([[], []]);
+    expect(clipboardReads).toBe(0);
+    expect(readLedger(works[0])?.readerStats ?? []).toHaveLength(0);
+    expect(readerStatsUriAction("/Import-Note")).toBeUndefined();
+    expect(readerStatsUriAction("/import-note/extra")).toBeUndefined();
+  });
+
   test("知らないパス・似た綴りは合図と読まない", () => {
     expect(readerStatsUriAction("")).toBeUndefined();
     expect(readerStatsUriAction("/")).toBeUndefined();

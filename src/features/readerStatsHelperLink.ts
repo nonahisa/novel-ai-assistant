@@ -104,6 +104,11 @@ export interface ReaderStatsHelperLinkDeps {
    */
   importPosted?(): Promise<void>;
   /**
+   * note の記事のバックアップの合図を受けたとき（ヘルパー 1.4.0。設計書6.121）。同じ受け口でパスを
+   * 見分ける。無ければ知らないパスと同じ扱い
+   */
+  importNote?(): Promise<void>;
+  /**
    * Claude Code からのセットアップの依頼を受けたとき（設計書6.87.18）。
    * クエリをそのまま渡す（確かめるのは受けた側）。無ければ知らないパスと同じ扱い
    */
@@ -159,6 +164,10 @@ export class ReaderStatsHelperLink {
     }
     if (action === "posted" && this.deps.importPosted) {
       await this.deps.importPosted();
+      return;
+    }
+    if (action === "note" && this.deps.importNote) {
+      await this.deps.importNote();
       return;
     }
     if (action === "setup" && this.deps.handleSetupRequest) {

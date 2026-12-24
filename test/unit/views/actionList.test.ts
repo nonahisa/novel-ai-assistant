@@ -372,6 +372,8 @@ describe("操作メニューの構成", () => {
       "novelai.collectUnregisteredWorks",
       "novelai.addWork",
       "novelai.importWorkFromZip",
+      // note の記事のバックアップ（設計書6.121）。渡され方が違うだけで、これも原稿を外から入れる
+      "novelai.importNoteBackup",
       "novelai.convertDocxToMarkdown",
     ]);
     expect(commandsIn("クラウド取得")).toEqual([
