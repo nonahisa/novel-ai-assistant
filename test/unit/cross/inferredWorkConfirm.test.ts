@@ -238,6 +238,7 @@ describe("作品を推し量る所は、どれも印を付けて返す", () => {
 const FEATURES = join(__dirname, "..", "..", "..", "src", "features");
 const WORK_CONFIRMS: ReadonlyArray<readonly [string, string]> = [
   ["extractCharacters.ts", "ai.run.extractCharacters"],
+  ["extractCharacters.ts", "ai.run.extractCharactersCareful"],
   ["checkTypos.ts", "ai.run.checkTypos"],
   ["checkContradictions.ts", "ai.run.checkContradictions"],
   ["checkFactContradictions.ts", "ai.run.checkFactContradictions"],
@@ -295,16 +296,15 @@ describe("作品に対する確認は、作品そのものを渡す", () => {
   test.each(WORK_CONFIRMS)("%s（%s）", (file, id) => {
     const text = readFileSync(join(FEATURES, file), "utf8");
     // 大きいモデルの案内を並べる確認（A3④）は confirmRunOrChoose を通る。
-    // まるごと読むときは覚えない（`remember: wholeRead ? undefined : { id }`）ので、
-    // id の書き方は `{ id: "…" }` の部分で拾う
     const calls = [
       ...text.matchAll(/\b(confirmRun|confirmRunOrChoose|confirmPaidUsage)\(/g),
     ]
       .map((match) =>
         callArguments(text, (match.index ?? 0) + match[0].length - 1)
       )
-      // AIを送る確認は、id のすぐあとに送る先のAI（`ai:`）が続くことがある
-      .filter((args) => args.includes(`{ id: "${id}" }`) || args.includes(`{ id: "${id}", ai:`));
+      // id のあとには送る先のAI（`ai:`）が続くことも、送り方で id を選び分ける（`id: … ? "A" : "B"`）
+      // こともある。書き方は決め打ちせず、確認の引数の中に id がそのまま在るかで拾う
+      .filter((args) => args.includes(`"${id}"`));
     expect(calls.length, `${file} に ${id} の確認が無い`).toBeGreaterThanOrEqual(1);
     // 同じ id の確認が2か所にあることがある（事実の照合は、取り出しから始まる
     // 回と、判定だけが残っている回の2つ。2026-09-23）。**どれも**作品を渡す
