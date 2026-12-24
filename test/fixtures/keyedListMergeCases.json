@@ -1,0 +1,500 @@
+{
+  "説明": "表記の決めごと（設定/notation_choices.json）と異字同訓の通す字（設定/iji_dokun_choices.json）を同期で合わせるときの例。形は keepWordMergeCases.json と同じ（base・ours・theirs が字ならそのままのファイルの中身、物なら JSON.stringify(値, null, 2) に改行を1つ足した物。base が無ければ、分かれる前の版は無い）。entries は合わせたあとの一覧（listField の欄）。swap が true なら、ours と theirs を入れ替えると、side の ours と theirs も入れ替わり、残る項目の集まりは同じ。指摘対象外の語と違うのは、表記の決めごとの同じ読みを両側が違う表記に決めたとき、日付の新しいほうを採らずに訊くことだけ（作者の決めが割れているため）",
+  "lists": [
+    {
+      "file": "notation_choices.json",
+      "listField": "choices",
+      "key": "読み（reading）",
+      "cases": [
+        {
+          "name": "別々の読みを足したなら両方残し、片側で外した読みは戻さない",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "事",
+                "reading": "こと",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "分かる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "事",
+                "reading": "こと",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "綺麗",
+                "reading": "きれい",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "side": "merged",
+          "entries": [
+            {
+              "surface": "出来る",
+              "reading": "できる",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "surface": "分かる",
+              "reading": "わかる",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "surface": "綺麗",
+              "reading": "きれい",
+              "decidedAt": "2026-12-01"
+            }
+          ],
+          "swap": true
+        },
+        {
+          "name": "分かれる前が無く、同じ読みを違う表記に決めていたら、日付が違っても訊く",
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "分かる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-02"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "解る",
+                "reading": "わかる",
+                "decidedAt": "2026-12-05"
+              }
+            ]
+          },
+          "side": "conflict",
+          "swap": true
+        },
+        {
+          "name": "分かれる前に無い読みを、違う表記で足していたら、日付が違っても訊く",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "分かる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-02"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "解る",
+                "reading": "わかる",
+                "decidedAt": "2026-12-05"
+              }
+            ]
+          },
+          "side": "conflict",
+          "swap": true
+        },
+        {
+          "name": "分かれる前からある読みを、両側が違う表記に決め直したら、日付が違っても訊く",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "わかる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "分かる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-02"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "解る",
+                "reading": "わかる",
+                "decidedAt": "2026-12-05"
+              }
+            ]
+          },
+          "side": "conflict",
+          "swap": true
+        },
+        {
+          "name": "片側だけが決め直したなら、その側を採る",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "surface": "分かる",
+                "reading": "わかる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "できる",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "side": "merged",
+          "entries": [
+            {
+              "surface": "できる",
+              "reading": "できる",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "surface": "分かる",
+              "reading": "わかる",
+              "decidedAt": "2026-12-01"
+            }
+          ],
+          "swap": true
+        },
+        {
+          "name": "同じ読みを同じ表記に決めたなら、日付は新しいほう",
+          "base": {
+            "schemaVersion": 1,
+            "choices": []
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": "2026-12-03"
+              }
+            ]
+          },
+          "side": "theirs",
+          "entries": [
+            {
+              "surface": "出来る",
+              "reading": "できる",
+              "decidedAt": "2026-12-03"
+            }
+          ],
+          "swap": true
+        },
+        {
+          "name": "製品が書き直しただけの件（日付の欄を足した・空白を落とした）は、外したほうが効く",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る ",
+                "reading": "できる"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": []
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "surface": "出来る",
+                "reading": "できる",
+                "decidedAt": ""
+              },
+              {
+                "surface": "綺麗",
+                "reading": "きれい",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "side": "merged",
+          "entries": [
+            {
+              "surface": "綺麗",
+              "reading": "きれい",
+              "decidedAt": "2026-12-01"
+            }
+          ],
+          "swap": true
+        }
+      ]
+    },
+    {
+      "file": "iji_dokun_choices.json",
+      "listField": "choices",
+      "key": "組と字（group と kanji）",
+      "cases": [
+        {
+          "name": "同じ組の別の字は別の件。両側の足しを両方残し、片側で外した字は戻さない",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "group": "miru",
+                "kanji": "観",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "group": "kiku",
+                "kanji": "聴",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "group": "miru",
+                "kanji": "観",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              },
+              {
+                "group": "au",
+                "kanji": "逢",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "side": "merged",
+          "entries": [
+            {
+              "group": "kiku",
+              "kanji": "聞",
+              "reading": "",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "group": "kiku",
+              "kanji": "聴",
+              "reading": "",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "group": "au",
+              "kanji": "逢",
+              "reading": "",
+              "decidedAt": "2026-12-01"
+            }
+          ],
+          "swap": true
+        },
+        {
+          "name": "片側で外し、もう片側で書き換えた字は訊く",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": []
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01",
+                "memo": "台詞だけ"
+              }
+            ]
+          },
+          "side": "conflict",
+          "swap": true
+        },
+        {
+          "name": "字の無い件（製品が読み飛ばす件）も、消さずに後ろへ並べる",
+          "base": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "memo": "書きかけ"
+              }
+            ]
+          },
+          "ours": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "memo": "書きかけ"
+              },
+              {
+                "group": "kiku",
+                "kanji": "聞",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "theirs": {
+            "schemaVersion": 1,
+            "choices": [
+              {
+                "group": "kiku",
+                "memo": "書きかけ"
+              },
+              {
+                "group": "au",
+                "kanji": "逢",
+                "reading": "",
+                "decidedAt": "2026-12-01"
+              }
+            ]
+          },
+          "side": "merged",
+          "entries": [
+            {
+              "group": "kiku",
+              "kanji": "聞",
+              "reading": "",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "group": "au",
+              "kanji": "逢",
+              "reading": "",
+              "decidedAt": "2026-12-01"
+            },
+            {
+              "group": "kiku",
+              "memo": "書きかけ"
+            }
+          ],
+          "swap": true
+        }
+      ]
+    }
+  ]
+}

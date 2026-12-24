@@ -77,113 +77,25 @@ describe("指摘対象外の語（設定/keep_words.json）——モバイル版
   });
 });
 
-/** 決めた答えを、入れ替えた答えと一緒に返す（どちらの機械で合わせても同じか） */
-function bothWays(path: string, input: Pick<Case, "base" | "baseUnreadable" | "ours" | "theirs">) {
-  return [settle(path, input), settle(path, { ...input, ours: input.theirs, theirs: input.ours })] as const;
-}
+describe("表記の決めごと・異字同訓の通す字——モバイル版へ渡せる例", () => {
+  const { lists } = JSON.parse(
+    fs.readFileSync(nodePath.join(__dirname, "../../fixtures/keyedListMergeCases.json"), "utf8")
+  ) as { lists: Array<{ file: string; listField: string; cases: Array<Case & { entries?: unknown[] }> }> };
+  const OTHER_SIDE = { ours: "theirs", theirs: "ours", merged: "merged", conflict: "conflict" } as const;
 
-describe("表記の決めごと（設定/notation_choices.json）——鍵は読み", () => {
-  const FILE = "短編/設定/notation_choices.json";
-  const choice = (surface: string, reading: string, extra: Fields = {}): Fields => ({
-    surface,
-    reading,
-    decidedAt: "2026-12-01",
-    ...extra,
-  });
-  const file = (...choices: unknown[]): Fields => ({ schemaVersion: 1, choices });
-  const dekiru = choice("出来る", "できる");
-
-  test("別々の読みを足したなら両方残し、片側で外した読みは戻さない", () => {
-    const [decided, swapped] = bothWays(FILE, {
-      base: file(dekiru, choice("事", "こと")),
-      ours: file(dekiru, choice("分かる", "わかる")),
-      theirs: file(dekiru, choice("事", "こと"), choice("綺麗", "きれい")),
-    });
-    expect(decided.side).toBe("merged");
-    expect(decided.value?.choices).toEqual([dekiru, choice("分かる", "わかる"), choice("綺麗", "きれい")]);
-    expect(asSet(swapped.value?.choices)).toEqual(asSet(decided.value?.choices));
-  });
-
-  test("同じ読みを違う表記に決めていたら、決めた日が違っても訊く（作者の決めが割れている）", () => {
-    for (const base of [undefined, file(), file(choice("わかる", "わかる"))]) {
-      const answers = bothWays(FILE, {
-        base,
-        ours: file(choice("分かる", "わかる", { decidedAt: "2026-12-02" })),
-        theirs: file(choice("解る", "わかる", { decidedAt: "2026-12-05" })),
-      });
-      expect(answers.map((one) => one.side)).toEqual(["conflict", "conflict"]);
-      expect(answers[0].reason).toContain("表記の決めごと");
+  test.each(lists.flatMap((list) => list.cases.map((one) => [list.file, one.name, list, one] as const)))(
+    "%s：%s",
+    (_file, _name, list, one) => {
+      const path = `短編/設定/${list.file}`;
+      const decided = settle(path, one);
+      expect(decided.side).toBe(one.side);
+      if (one.entries) expect(decided.value?.[list.listField]).toEqual(one.entries);
+      if (!one.swap) return;
+      const swapped = settle(path, { ...one, ours: one.theirs, theirs: one.ours });
+      expect(swapped.side).toBe(OTHER_SIDE[one.side]);
+      if (one.entries) expect(asSet(swapped.value?.[list.listField])).toEqual(asSet(one.entries));
     }
-  });
-
-  test("片側だけが決め直したなら、その側を採る", () => {
-    const [decided] = bothWays(FILE, {
-      base: file(dekiru),
-      ours: file(dekiru, choice("分かる", "わかる")),
-      theirs: file(choice("できる", "できる")),
-    });
-    expect(decided.value?.choices).toEqual([choice("できる", "できる"), choice("分かる", "わかる")]);
-  });
-
-  test("同じ読みを同じ表記に決めたなら、日付は新しいほう", () => {
-    const [decided, swapped] = bothWays(FILE, {
-      base: file(),
-      ours: file(dekiru),
-      theirs: file({ ...dekiru, decidedAt: "2026-12-03" }),
-    });
-    expect([decided.side, swapped.side]).toEqual(["theirs", "ours"]);
-  });
-
-  test("製品が書き直しただけの件（日付の欄を足した・空白を落とした）は、外したほうが効く", () => {
-    const [decided] = bothWays(FILE, {
-      base: file({ surface: "出来る ", reading: "できる" }),
-      ours: file(),
-      theirs: file({ surface: "出来る", reading: "できる", decidedAt: "" }, choice("綺麗", "きれい")),
-    });
-    expect(decided.value?.choices).toEqual([choice("綺麗", "きれい")]);
-  });
-});
-
-describe("異字同訓の通す字（設定/iji_dokun_choices.json）——鍵は組と字", () => {
-  const FILE = "短編/設定/iji_dokun_choices.json";
-  const choice = (group: string, kanji: string, extra: Fields = {}): Fields => ({
-    group,
-    kanji,
-    reading: "",
-    decidedAt: "2026-12-01",
-    ...extra,
-  });
-  const file = (...choices: unknown[]): Fields => ({ schemaVersion: 1, choices });
-
-  test("同じ組の別の字は別の件。両側の足しを両方残し、片側で外した字は戻さない", () => {
-    const [decided, swapped] = bothWays(FILE, {
-      base: file(choice("kiku", "聞"), choice("miru", "観")),
-      ours: file(choice("kiku", "聞"), choice("kiku", "聴")),
-      theirs: file(choice("kiku", "聞"), choice("miru", "観"), choice("au", "逢")),
-    });
-    expect(decided.side).toBe("merged");
-    expect(decided.value?.choices).toEqual([choice("kiku", "聞"), choice("kiku", "聴"), choice("au", "逢")]);
-    expect(asSet(swapped.value?.choices)).toEqual(asSet(decided.value?.choices));
-  });
-
-  test("片側で外し、もう片側で書き換えた字は訊く", () => {
-    const answers = bothWays(FILE, {
-      base: file(choice("kiku", "聞")),
-      ours: file(),
-      theirs: file(choice("kiku", "聞", { memo: "台詞だけ" })),
-    });
-    expect(answers.map((one) => one.side)).toEqual(["conflict", "conflict"]);
-  });
-
-  test("字の無い件（製品が読み飛ばす件）も、消さずに後ろへ並べる", () => {
-    const broken = { group: "kiku", memo: "書きかけ" };
-    const [decided] = bothWays(FILE, {
-      base: file(broken),
-      ours: file(broken, choice("kiku", "聞")),
-      theirs: file(broken, choice("au", "逢")),
-    });
-    expect(decided.value?.choices).toEqual([choice("kiku", "聞"), choice("au", "逢"), broken]);
-  });
+  );
 });
 
 describe("どの一覧でも守ること", () => {

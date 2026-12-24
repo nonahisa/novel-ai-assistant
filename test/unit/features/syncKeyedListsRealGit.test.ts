@@ -188,9 +188,11 @@ describe.each(PLACE_SHAPES)("一覧の形の設定を2台で別々に直した�
     for (const round of [1, 2, 3]) {
       await new KeepWordStore(here[0]).add(`手元の語${round}`);
       await new KeepWordStore(there[0]).add(`もう1台の語${round}`);
-      await sync(here);
-      await sync(there);
-      await sync(here);
+      // 先に送る側を入れ替える。合わせる役は後から送る側なので、どちらの機械も合わせる
+      const [first, second] = round % 2 === 1 ? [here, there] : [there, here];
+      await sync(first);
+      await sync(second);
+      await sync(first);
     }
     const heads = (): string[] => [two.here, two.there].map((one) => one.git("rev-parse", "HEAD").trim());
     const settled = heads();
