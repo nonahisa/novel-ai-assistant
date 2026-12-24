@@ -198,6 +198,13 @@ export function planTextReplacements(
  * **一度置き換えたところは、もう一度見ない。** 「アリア」→「ミナ」と
  * 「ミナ」→「サラ」が同じ表にあると、順に当てれば「アリア」が「サラ」まで
  * 流れてしまう。1回の走査で当てて、当てた先は触らない。
+ *
+ * **もう新しい名前で書いてある所も触らない**（2026-12-24）。「春野ユイ」→「春野ユイカ」では、
+ * 作者が手で直していた所と、資料反映をもう一度押したときの前の回の分が「春野ユイカカ」に
+ * なっていた。新しい名前も一緒に探し、そちらに当たった所は変えずに残す。
+ *
+ * 新しい名前が別の組の旧い名前でもあるとき（入れ替え・玉突き）は、ここでは見分けられない。
+ * 旧い名前として当てる。2度当ててよいかは `mappingMayChangeAgain` で確かめる
  */
 export function applyMappingToText(
   text: string,
@@ -209,7 +216,7 @@ export function applyMappingToText(
   const toByFrom = new Map(active.map((item) => [item.from, item.to]));
   const occurrences = findNameOccurrences(
     text,
-    active.map((item) => item.from)
+    active.flatMap((item) => [item.from, item.to])
   );
   if (occurrences.length === 0) return text;
 
@@ -217,11 +224,55 @@ export function applyMappingToText(
   let cursor = 0;
   for (const occurrence of occurrences) {
     const to = toByFrom.get(occurrence.name);
+    // 新しい名前に当たった所は、そのまま残す
     if (to === undefined || !to) continue;
     result += text.slice(cursor, occurrence.start) + to;
     cursor = occurrence.end;
   }
   return result + text.slice(cursor);
+}
+
+/**
+ * 当て終えたものへもう一度当てると、字がまた変わりうる組か。
+ *
+ * - 姓と名の入れ替え・玉突き：「マルキオ・イークェス」→「イークェス・マルキオ」は、2度目で元へ戻る
+ * - 縮める：「ゆきの」→「ゆき」で「ゆきのの兄」は「ゆきの兄」になり、2度目で「ゆき兄」になる
+ *
+ * どちらも、字だけからは旧い名前か直し終えた名前かを決められない。呼ぶ側が済んだものを控えて飛ばす。
+ *
+ * **新しい名前と前後の字がつながって、組にある名前ができうるなら真**にする（広めに取る）。偽と言った
+ * 組は何度当てても同じ、と言い切るため。真でも、控えて飛ばすだけで害は小さい
+ */
+export function mappingMayChangeAgain(mapping: readonly RenameMappingEntry[]): boolean {
+  const active = activeMapping(mapping);
+  const names = active.flatMap((item) => [item.from, item.to]);
+  return active.some(
+    ({ to }) =>
+      active.some(({ from }) => from.includes(to)) ||
+      names.some((name) => overlapsAtEnd(to, name) || overlapsAtEnd(name, to))
+  );
+}
+
+/** `left` の終わりの字が、`right` の頭の字と重なるか（まるごと入っているものは数えない） */
+function overlapsAtEnd(left: string, right: string): boolean {
+  for (let size = 1; size < Math.min(left.length, right.length); size++) {
+    if (left.endsWith(right.slice(0, size))) return true;
+  }
+  return false;
+}
+
+/**
+ * 新しい名前と、旧い名前に助詞の付いた形とを見分けられない組。
+ *
+ * 「ゆき」→「ゆきの」では、「ゆきの手」が新しい名前なのか「ゆき」＋「の」なのかを決められない。
+ * 二重にしないよう残すので、残したことを作者に言うために使う
+ */
+export function ambiguousRenames(mapping: readonly RenameMappingEntry[]): RenameMappingEntry[] {
+  return activeMapping(mapping).filter(
+    (item) =>
+      item.to.startsWith(item.from) &&
+      /^[のとがはもにをへやでかな]/u.test(item.to.slice(item.from.length))
+  );
 }
 
 /**
