@@ -53,6 +53,7 @@ import {
 } from "../core/mergeGuard";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
+import { isWorkConfigPath } from "../core/workConfigMerge";
 import { isNotFound } from "../core/fileRead";
 import { detectJsonFileFormat } from "../core/jsonFileFormat";
 import {
@@ -723,6 +724,7 @@ export async function foldDivergence(
 
   if (unresolved.length > 0) {
     report("食い違いを片づけています…");
+    await keepWorkConfigReadable(root, unresolved, run);
     const classified = classifyConflicts(await settleRemovedByBoth(root, unresolved, run));
 
     // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
@@ -1059,6 +1061,38 @@ export async function settleByRule(
     );
   }
   return outcome;
+}
+
+/**
+ * 食い違った作品の設定のファイルを、**食い違いの印が入った形のまま置かない**。このパソコンの中身を置き、
+ * git の索引は食い違ったままにする（見比べも確定も、索引の版を使う）。
+ *
+ * 作者に訊いている間は、何分も続くことがある。印が入ったままだと、その間は作品の設定を読めず、本文の置き場を
+ * 変えてある作品でも既定の置き場を見に行く機能があり、作品の種類は「決めていない」と覚えられて同期のあとも
+ * 戻らない（2026-12-24）。やめたときは `merge --abort` が、置いた中身ごと合わせる前へ戻す。
+ *
+ * 置けなくても止めない（前と同じく、印の入った形で訊くだけ）。食い違ったまま止まった置き場から抜けるときは
+ * 呼ばない——作者が手で直した中身かもしれない
+ */
+async function keepWorkConfigReadable(
+  root: string,
+  unresolved: readonly string[],
+  run: GitCommandRunner
+): Promise<void> {
+  const configs = unresolved.filter(isWorkConfigPath);
+  if (configs.length === 0) return;
+  const stages = await readUnmergedStages(root, run);
+  for (const file of configs) {
+    // 片方で消した・片方にしか無い形には、印が入らない
+    if (!stages?.get(file)?.has(2) || !stages.get(file)?.has(3)) continue;
+    const placed = await run(["checkout", "--ours", "--", file], root, 15_000);
+    if (placed.code !== 0) {
+      logFailure("訊く間の作品の設定を、読める形で置けなかった", {
+        ファイル: file,
+        詳細: (placed.stderr || placed.stdout).trim(),
+      });
+    }
+  }
 }
 
 /** 既定の見比べ。**画面が要るので、使うときだけ読み込む** */

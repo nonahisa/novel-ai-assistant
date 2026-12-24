@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { runGit } from "../../../src/core/git";
-import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { readWorkConfig, type WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
@@ -13,6 +13,7 @@ import {
   useRealFilesAndScreen,
   type TwoMachines,
 } from "../support/twoMachines";
+import { window } from "../support/vscodeStub";
 
 // ログは書かない（作品の `.aiwriter/logs/` に書くと、git の状態が試験の見たい形からずれる）
 vi.mock("../../../src/core/logger", async (importOriginal) => {
@@ -85,6 +86,60 @@ describe.each(PLACE_SHAPES)("作品の設定と、更新時刻の無い一覧（
 
     expect(screen.quickPicks.map((one) => one.title)).toEqual(["config.json：どちらの文を残しますか"]);
     expect(fields(two.remoteText(CONFIG)).announce).toEqual({ hashtags: ["創作"], workUrl: "" });
+  });
+
+  /*
+    前は、訊いている間ずっと設定ファイルに食い違いの印が入っていた。その間は作品の設定を読めず、
+    本文の置き場を変えてある作品でも既定の「本文」を見に行く機能があり、作品の種類は「決めていない」と
+    覚えられて、同期のあとも戻らなかった（2026-12-24）
+  */
+  describe("訊いている間と、途中でやめたあと", () => {
+    /** 選ぶ窓が出ている間に設定を読んでみて、読めた置き場（読めなければ、わけ）を控える */
+    const readWhileAsking = (): string[] => {
+      const seen: string[] = [];
+      const show = window.showQuickPick;
+      window.showQuickPick = (async (...args: Parameters<typeof show>) => {
+        seen.push(
+          await readWorkConfig(two.work).then(
+            (config) => config?.manuscriptDir ?? "（設定が無い）",
+            (error: unknown) => String(error)
+          )
+        );
+        return show(...args);
+      }) as typeof show;
+      return seen;
+    };
+    const bothChanged = (): string => {
+      startFrom(CONFIG, configWith({ manuscriptDir: "原稿" }));
+      two.sendFromThere({ [CONFIG]: configWith({ workTitle: "もう1台の題" }) });
+      const mine = configWith({ workTitle: "手元の題" });
+      two.here.write(CONFIG, mine);
+      return mine;
+    };
+
+    test("訊いている間も、作品の設定はこのパソコンの中身で読める", async () => {
+      bothChanged();
+      screen.answers.unshift("1件ずつ選ぶ");
+      screen.picks.push("右の文を残す");
+      const seen = readWhileAsking();
+      await sync();
+      expect(seen).toEqual(["原稿"]);
+      expect(fields(two.remoteText(CONFIG)).workTitle).toBe("もう1台の題");
+      expect(screen.text()).not.toContain("手で入れた文");
+    });
+
+    test("選ばずにやめたら、作品の設定は前とまったく同じ中身に戻る", async () => {
+      const mine = bothChanged();
+      screen.answers.unshift("1件ずつ選ぶ");
+      screen.picks.push(undefined);
+      const seen = readWhileAsking();
+      await sync();
+      expect(seen).toEqual(["原稿"]);
+      expect(two.here.read(CONFIG)).toBe(mine);
+      expect(two.here.git("ls-files", "-u").trim()).toBe("");
+      expect(() => two.here.git("rev-parse", "-q", "--verify", "MERGE_HEAD")).toThrow();
+      expect(screen.text()).not.toContain("手で入れた文");
+    });
   });
 
   test("機械の記録だけがぶつかったときは、「衝突はありませんでした」と言い切らない", async () => {
