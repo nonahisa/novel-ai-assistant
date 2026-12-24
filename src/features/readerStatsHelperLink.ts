@@ -278,17 +278,22 @@ export class ReaderStatsHelperLink {
     const { candidates, unreadable } = await loadCandidates(works);
     const pick = pickReaderStatsWork(envelope, candidates);
 
+    /*
+      **作品IDで1つに決まらず、読めない作品があれば、取り込まない**（2026-12-24）。その作品のものかも
+      しれない。作品IDを登録していない作品が1つだけだと、関所を通って**別の作品へ数字が入る**。
+      ［作品に登録する］を出すと、同じ作品IDを別の作品に登録させる
+    */
+    const reason = unreadableLedgerReason(unreadable);
+    if (reason && routeReaderStatsBundleItem(envelope, candidates).kind === "none") {
+      // 窓が前に出ただけのときは黙る（次に押したときに言う）
+      if (trigger === "uri") {
+        void vscode.window.showWarningMessage(`${siteLabel}の読者の反応を取り込んでいません。${reason}`);
+      }
+      return;
+    }
+
     if (pick.kind === "none") {
       if (trigger === "uri") {
-        /*
-          **読めない作品があれば「見つからない」と言わない**（2026-12-24）。その作品のものかもしれず、
-          ［作品に登録する］を出すと、同じ作品IDを別の作品に登録させる
-        */
-        const reason = unreadableLedgerReason(unreadable);
-        if (reason) {
-          void vscode.window.showWarningMessage(`${siteLabel}の読者の反応を取り込んでいません。${reason}`);
-          return;
-        }
         await this.explainOrOfferRegister(text, envelope, works, candidates);
       }
       return;

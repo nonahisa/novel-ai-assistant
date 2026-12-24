@@ -407,6 +407,8 @@ export async function importReaderStatsBundle(
   */
   const framed: string[] = [];
   let declinedElsewhere = 0;
+  /** 読めない作品のものかもしれず、行き先を決めなかった画面があるか */
+  let undecided = false;
   // どの作品の作品IDにも当たらなかった画面（未登録の自分の作品を覚えるため。2026-11-01）
   const unrouted: ReaderStatsEnvelope[] = [];
   // 作品ごとの画面。**束に最初に出てきた順**（Map は入れた順を保つ）で、中は溜めた順
@@ -423,6 +425,19 @@ export async function importReaderStatsBundle(
     const envelope = item.result.envelope;
     const route = routeReaderStatsBundleItem(envelope, candidates);
     if (route.kind === "none") {
+      /*
+        **読めない作品があれば「見つからない」とも「登録する」とも言わない**（2026-12-24）。その作品のもの
+        かもしれず、登録の道を出すと、同じ作品IDを別の作品に付けさせる。未登録の枠にも載せない
+      */
+      if (route.registrable && unreadable.length > 0) {
+        undecided = true;
+        failures.push({
+          label: readerStatsBundleItemLabel(envelope),
+          reason: "どの作品のものか決められませんでした（投稿状態を読めない作品があります）。",
+          fixByWorkId: false,
+        });
+        continue;
+      }
       if (route.registrable) unrouted.push(envelope);
       if (register && route.registrable && envelope.workId) {
         if (
@@ -465,7 +480,7 @@ export async function importReaderStatsBundle(
     const ranking = item.result.ranking;
     const route = routeReaderStatsRanking(ranking, candidates);
     if (route.kind === "none") {
-      if (route.registrable) {
+      if (route.registrable && unreadable.length === 0) {
         unroutedRankings.push(ranking);
       } else {
         droppedRankings.push(`${readerStatsRankingLabel(ranking)}：${route.reason}`);
@@ -482,7 +497,7 @@ export async function importReaderStatsBundle(
     「作品が見つかりません」で落ちているかもしれないので、**そちらの失敗があるとき
     だけ**読めなかった作品の名前も並べる（関係の無いときは知らせを長くしない）。
   */
-  if (unreadable.length > 0 && failures.some((failure) => failure.fixByWorkId)) {
+  if (unreadable.length > 0 && (undecided || failures.some((failure) => failure.fixByWorkId))) {
     for (const work of unreadable) {
       failures.push({
         label: `「${work.title}」`,

@@ -23,7 +23,7 @@ import {
   type PostingLedger,
 } from "../../../src/models/posting";
 import type { WorkEntry } from "../../../src/models/types";
-import { env, Uri, window, workspace } from "../support/vscodeStub";
+import { env, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
 
@@ -507,5 +507,26 @@ describe("1件の封筒（URI）", () => {
     await vi.waitFor(() => expect(rows(cheat)).toHaveLength(1));
     expect(siteProfile(ledgerOf(cheat), "kakuyomu")?.workId).toBe(KAKUYOMU_ID);
     await vi.waitFor(() => expect(refreshed).toEqual(["cheat"]));
+  });
+});
+
+describe("投稿の記録を読めない作品があるとき（2026-12-24 の点検）", () => {
+  test("まとめて渡された画面でも、［作品に登録する］を出さない（同じ作品IDを別の作品に付けさせない）", async () => {
+    writeLedger(cheat, withSiteProfile(withSites(emptyPostingLedger(), [{ site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/my/works/1/episodes/new" }]), "kakuyomu", { workId: KAKUYOMU_ID }));
+    works = [cheat, other];
+    const real = workspace.fs.readFile;
+    workspace.fs.readFile = (async (uri: { fsPath: string }) => {
+      if (uri.fsPath === ledgerPath(cheat)) throw new FileSystemError("つかまれています", "Unavailable");
+      return real(uri as never);
+    }) as typeof workspace.fs.readFile;
+    env.clipboard.text = bundleText([kakuyomuItem(KAKUYOMU_ID)]);
+
+    await link().handleUri({ path: "/import-reader-stats" });
+
+    const told = [...informed, ...warned].join("\n");
+    expect(warnButtons.flat()).not.toContain(REGISTER_WORK_ID_LABEL);
+    expect(told).not.toContain("登録した作品が見つかりません");
+    expect(told).toContain(cheat.title);
+    expect(rows(other)).toEqual([]);
   });
 });
