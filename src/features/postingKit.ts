@@ -56,6 +56,9 @@ import { ChapterStore, ChapterStoreError } from "../core/chapterStore";
 import { chapterNameOfEpisode } from "../core/chapterGrouping";
 import type { Chapter } from "../models/chapter";
 import { scanWork } from "../core/scanner";
+import { keysForHost } from "../core/keyLabels";
+import { canRunProcesses } from "../core/runtime";
+import { conflictFixHint } from "../core/syncEntryNames";
 import { unreadableFolderStop } from "../core/unreadableFolders";
 import { readTextFile } from "../core/textFile";
 import { extractEpisodeParts } from "../core/episodeCopy";
@@ -292,6 +295,19 @@ async function postNewEpisodeInSession(
     );
     return { changed, postedNew: posted.length > 0 };
   }
+  /*
+    **次に出す話が、どちらの文を残すか決まっていない話なら、飛ばさずに言う**（2026-12-24）。前は候補から
+    外していたので、その話だけが残ると「未投稿の話はありません」と言い、後ろに話があれば順番を飛ばして
+    そちらを出した
+  */
+  if (!episode && target.hasConflictMarkers) {
+    void vscode.window.showWarningMessage(
+      `次に投稿する${episodeLabelOf(target, format)}は、2台で直した文が両方入っていて、どちらの文を残すか決まっていないため、投稿できません。` +
+        `${conflictFixHint(canRunProcesses())}` +
+        keysForHost("ほかの話を先に出すときは、作品一覧でその話を右クリックして「この話の投稿」を選んでください。")
+    );
+    return { changed, postedNew: posted.length > 0 };
+  }
 
   const parts = await readEpisode(target, format);
   if (!parts) return { changed, postedNew: posted.length > 0 };
@@ -498,21 +514,17 @@ async function chapterNameOf(
  * 未投稿のいちばん古い話（6.68.3の1）。
  *
  * **走査の並びをそのまま使う**（話数順・日付順は走査のほうが正しく知って
- * いる）。競合マーカーのある話は**そもそも候補にしない**——本文を読めない
- * ものを「次に出す話」として案内しても、その先で断ることになる。
+ * いる）。競合マーカーのある話も返す——外すと、手前の話を黙って飛ばす。
+ * 出せないことは呼ぶ側が言う。
  */
 function pickOldestUnposted(
   ledger: PostingLedger,
   episodes: readonly EpisodeFile[],
   relativePathOf: (file: EpisodeFile) => string
 ): EpisodeFile | undefined {
-  const candidates = episodes.filter((file) => !file.hasConflictMarkers);
-  const found = firstUnpostedEpisodePath(
-    ledger,
-    candidates.map(relativePathOf)
-  );
+  const found = firstUnpostedEpisodePath(ledger, episodes.map(relativePathOf));
   if (!found) return undefined;
-  return candidates.find((file) => relativePathOf(file) === found);
+  return episodes.find((file) => relativePathOf(file) === found);
 }
 
 /**
@@ -1225,7 +1237,7 @@ async function findEditedEpisodes(input: {
   return found;
 }
 
-/** 未投稿の話が残っているか（競合の印がある話は数えない。`pickOldestUnposted` と同じ線） */
+/** いま出せる未投稿の話が残っているか（競合の印がある話は、続けて出せないので数えない） */
 function hasUnpostedEpisode(
   ledger: PostingLedger,
   episodes: readonly EpisodeFile[],

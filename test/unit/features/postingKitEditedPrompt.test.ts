@@ -136,6 +136,57 @@ const posted = (episodePath: string, site: string, text?: string) => ({
   ...(text !== undefined ? { bodyHash: postingTextHash(null, text) } : {}),
 });
 
+/**
+ * 2台で直した文が両方残っている（競合の印のある）未投稿の話を、飛ばして黙っていた（2026-12-24 の点検）。
+ * その話だけが残っていると「未投稿の話はありません」と言い、後ろに話があればそちらを先に出した
+ */
+describe("未投稿の話に、どちらの文を残すか決まっていないものがあるとき", () => {
+  const conflicted = { ...ep2, hasConflictMarkers: true };
+  beforeEach(() => {
+    disk.clear();
+    informed.length = 0;
+    env.opened.length = 0;
+    workspace.textDocuments = [];
+    workspace.fs = memoryFs(disk);
+    const record = async (message: string) => {
+      informed.push(message);
+      return undefined;
+    };
+    Object.assign(window, { showInformationMessage: record, showWarningMessage: record, showErrorMessage: record });
+    writeFile(ep1, "　一話目。");
+    writeFile(ep3, "　三話目。");
+    writeLedger({ sites: SITES, posts: [posted("本文/001.txt", "narou", "　一話目。"), posted("本文/001.txt", "kakuyomu", "　一話目。")] });
+  });
+
+  test("その話だけが残っていれば、「未投稿の話はありません」と言わず、どの話かと次にすることを言う", async () => {
+    episodes.list = [ep1, conflicted];
+    const result = await postNewEpisode(work, {} as unknown as AIRegistry);
+    expect(result.postedNew).toBe(false);
+    expect(informed.join("\n")).not.toContain("未投稿の話はありません");
+    expect(informed.join("\n")).toContain("第2話");
+    expect(informed.join("\n")).toContain("どちらの文を残すか決まっていない");
+  });
+
+  test("後ろに出せる話があっても、手前を黙って飛ばさない", async () => {
+    episodes.list = [ep1, conflicted, ep3];
+    const picks = stubQuickPick([]);
+    await postNewEpisode(work, {} as unknown as AIRegistry);
+    expect(picks).toEqual([]);
+    expect(env.opened).toEqual([]);
+    expect(informed.join("\n")).toContain("第2話");
+    // 後ろの話を先に出す道は残っている
+    expect(informed.join("\n")).toContain("この話の投稿");
+  });
+
+  test("もう投稿した話に印が残っているだけなら、今までどおり次の話へ進む", async () => {
+    episodes.list = [{ ...ep1, hasConflictMarkers: true }, ep2];
+    writeFile(ep2, "　二話目。");
+    const picks = stubQuickPick([]);
+    await postNewEpisode(work, {} as unknown as AIRegistry);
+    expect(picks.length).toBeGreaterThan(0);
+  });
+});
+
 describe("作品から投稿を始めたときの、出し直しの促し", () => {
   beforeEach(() => {
     disk.clear();
