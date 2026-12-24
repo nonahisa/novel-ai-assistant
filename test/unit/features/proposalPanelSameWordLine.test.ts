@@ -299,6 +299,42 @@ describe.each(cases)("$name：同じ語が1行に3つ", ({ category, body, issue
   });
 });
 
+describe("名前の付け替え：もう新しい名前で書いてある所（2026-12-24）", () => {
+  const show = (panel: ProposalPanel, from: string, to: string): ProposalViewItem[] => {
+    panel.showResults(work, renameIssuesOf(FILE_PATH, "c1", text, [{ from, to, kind: "full", enabled: true }]), RENAME);
+    return itemsOf(panel).filter((item) => item.status === "pending");
+  };
+  beforeEach(() => {
+    vi.mocked(vscode.window.showWarningMessage).mockImplementation(
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (() => Promise.resolve("適用する")) as any
+    );
+  });
+
+  test("まとめて適用しても「春野ユイカカ」にならず、出し直しても並ばない", async () => {
+    text = "春野ユイカは笑う。春野ユイも笑う。\n春野ユイカの兄。\n";
+    const after = "春野ユイカは笑う。春野ユイカも笑う。\n春野ユイカの兄。\n";
+    const panel = newPanel();
+    expect(show(panel, "春野ユイ", "春野ユイカ")).toHaveLength(1);
+    await press(panel, "applyAll");
+    expect(text).toBe(after);
+    expect(show(newPanel(), "春野ユイ", "春野ユイカ")).toEqual([]);
+  });
+
+  test("字だけで決められない所は、まとめて適用に入らず、1件ずつなら当たる", async () => {
+    text = "ゆきの手。\nゆきは笑う。\n";
+    const panel = newPanel();
+    const [hand] = show(panel, "ゆき", "ゆきの");
+    expect(hand.confidence).toBe("low");
+    expect(hand.reason).toContain("もう新しい名前で書いてある所かもしれません");
+    await press(panel, "applyAll");
+    expect(text).toBe("ゆきの手。\nゆきのは笑う。\n");
+    await press(panel, "apply", hand.id);
+    expect(text).toBe("ゆきのの手。\nゆきのは笑う。\n");
+    expect(show(newPanel(), "ゆき", "ゆきの")).toEqual([]);
+  });
+});
+
 test("当てたあとに同じ行の前の語を当てて位置がずれても、［戻す］は自分が入れた所だけを戻す", async () => {
   // 1つ替えるごとに3字（「ミナ、」と同じ長さ）縮むので、古い位置に次の「ミナ」が来る
   text = "アリアスタ、アリアスタ、アリアスタ、アリアスタ";

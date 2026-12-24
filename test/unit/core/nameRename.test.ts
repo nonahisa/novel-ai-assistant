@@ -459,6 +459,105 @@ describe("何度当てても同じ結果になる", () => {
   });
 });
 
+/**
+ * 本文の提案にも、もう新しい名前で書いてある所を並べない（2026-12-24）。並べると［まとめて適用］で
+ * 作者の原稿に「春野ユイカカ」が入る。
+ */
+describe("本文の提案：もう新しい名前で書いてある所", () => {
+  const NAMES = [
+    "春野ユイ", "春野ユイカ", "春野ユリカ", "ユイカ", "ユイ", "春野", "春野 ユイ", "春野 ユイカ", "ユイ 春野",
+    "マルキオ・イークェス", "イークェス・マルキオ", "イークェス・ユイカ", "雪", "小雪", "雪村", "ゆき", "ゆきの", "はる", "はると",
+  ];
+  const PAIRS = NAMES.flatMap((from) => NAMES.filter((to) => to !== from).map((to) => [from, to] as const));
+  const mappingOf = (from: string, to: string): RenameMappingEntry[] =>
+    buildRenameMapping({ name: from, aliases: [] }, to).map((entry) => ({ ...entry, enabled: Boolean(entry.to) }));
+  /** まとめて適用（確かなものだけ）をした本文 */
+  const applySure = (text: string, mapping: RenameMappingEntry[]): string =>
+    applyLikeProposalPanel(text, planTextReplacements(text, mapping).filter((item) => !item.unsure)).text;
+  const scene = (name: string): string =>
+    [
+      `${name}は笑う。`,
+      `「${name}！」と${name}さまを呼ぶ。`,
+      `${name}の兄と、${name}くん。`,
+      `{${name}|よみ}と｜${name}《よみ》、${name}先生。`,
+      name.split(/[ ・]/u).join("、それから"),
+    ].join("\n");
+
+  test("新しい名前が旧い名前を含むとき、手で直してあった所を並べない", () => {
+    for (const [from, to] of [["春野ユイ", "春野ユイカ"], ["ユイカ", "春野ユイカ"]] as const) {
+      const plan = planTextReplacements(`${to}は笑う。\n${from}も笑う。`, mappingOf(from, to));
+      expect(plan.map((item) => [item.line, item.target, item.suggestion])).toEqual([[2, from, to]]);
+      expect(plan[0].unsure).toBeUndefined();
+    }
+  });
+
+  test("総当たり：まとめて適用したあとに出し直しても、まとめて適用できるものが並ばない", () => {
+    const again: string[] = [];
+    let sure = 0;
+    for (const [from, to] of PAIRS) {
+      const mapping = mappingOf(from, to);
+      const text = `${scene(from)}\n${scene(to)}`;
+      sure += planTextReplacements(text, mapping).filter((item) => !item.unsure).length;
+      const once = applySure(text, mapping);
+      if (applySure(once, mapping) !== once) again.push(`${from}→${to}`);
+    }
+    expect(again).toEqual([]);
+    expect(sure).toBeGreaterThan(PAIRS.length * 5);
+  });
+
+  test("総当たり：字で決められる組では、当て終えた所は「低」でも並ばない", () => {
+    const listed: string[] = [];
+    let unsure = 0;
+    for (const [from, to] of PAIRS) {
+      const mapping = mappingOf(from, to);
+      // 前から新しい名前で書いてあった所は変えず、旧い名前の所だけが確かなものとして並ぶ
+      const plan = planTextReplacements(scene(from), mapping);
+      if (mappingMayChangeAgain(mapping) || ambiguousRenames(mapping).length > 0) {
+        unsure++;
+        continue;
+      }
+      expect(plan.filter((item) => item.unsure), `${from}→${to}`).toEqual([]);
+      if (planTextReplacements(applySure(scene(from), mapping), mapping).length > 0) listed.push(`${from}→${to}`);
+    }
+    expect(listed).toEqual([]);
+    expect(unsure).toBeLessThan(PAIRS.length / 2);
+  });
+
+  test("「ゆき」→「ゆきの」の「ゆきの手」は、確かめる側へ。名前のあとに助詞・敬称・記号が続けば新しい名前とみなす", () => {
+    const mapping = mappingOf("ゆき", "ゆきの");
+    const plan = planTextReplacements("ゆきの手\nゆきのは笑う\nゆきのさん\n「ゆきの」\nゆきのの手\nゆきが来た", mapping);
+    expect(plan.map((item) => [item.line, item.target, item.suggestion, item.unsure ?? false])).toEqual([
+      [1, "ゆき", "ゆきの", true],
+      [6, "ゆき", "ゆきの", false],
+    ]);
+    // 1件ずつ確かめて当てれば、その所はもう並ばない
+    const { text } = applyLikeProposalPanel("ゆきの手", plan.slice(0, 1));
+    expect(text).toBe("ゆきのの手");
+    expect(planTextReplacements(text, mapping)).toEqual([]);
+  });
+
+  test("「ゆきの」→「ゆき」の「ゆきの兄」も、確かめる側へ", () => {
+    const mapping = mappingOf("ゆきの", "ゆき");
+    const plan = planTextReplacements("ゆきの兄\nゆきのの兄\nゆきのは笑う\nゆきのはなし\nゆきのさん", mapping);
+    expect(plan.map((item) => [item.line, item.unsure ?? false])).toEqual([
+      [1, true],
+      [2, false],
+      [3, false],
+      [4, true],
+      [5, false],
+    ]);
+  });
+
+  test("姓と名の入れ替え：フルネームは確かなもの、姓だけ・名だけは確かめる側へ", () => {
+    const mapping = mappingOf("マルキオ・イークェス", "イークェス・マルキオ");
+    const plan = planTextReplacements("マルキオ・イークェス\nマルキオ\nイークェス・マルキオ", mapping);
+    expect(plan.map((item) => [item.line, item.suggestion, item.unsure ?? false])).toEqual([
+      [1, "イークェス・マルキオ", false],
+      [2, "イークェス", true],
+    ]);
+  });
+});
+
 describe("レコードへの当てはめ", () => {
   const mapping: RenameMappingEntry[] = [
     { from: "マルキオ", to: "レオン", kind: "full", enabled: true },

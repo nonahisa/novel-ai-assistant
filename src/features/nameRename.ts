@@ -203,7 +203,7 @@ export async function renameCharacter(
     createdAt: new Date().toISOString(),
   };
 
-  const proceed = await confirmScope(scanned, character.name, nextName);
+  const proceed = await confirmScope(scanned, character.name, nextName, mapping);
   if (!proceed) return undefined;
 
   return { ...scanned, pending };
@@ -337,8 +337,9 @@ export function renameIssuesOf(
     lineAtDetection: item.lineAtDetection,
     suggestion: item.suggestion,
     reason: item.reason,
-    // 対応表は作者が確かめている。機械的な置き換えなので迷いはない
-    confidence: "high",
+    // 対応表は作者が確かめているので、迷いは無い。もう新しい名前かもしれない所だけは「低」にする
+    // ——まとめて適用に入らず、1件ずつ確かめることになる
+    confidence: item.unsure ? "low" : "high",
   }));
 }
 
@@ -484,6 +485,25 @@ export function describeRenameScope(
   );
 }
 
+/** 確認の窓の下の文。1件ずつ確かめる所と、並べなかった所を黙らない */
+export function describeRenameDetail(
+  issues: ReadonlyArray<Pick<TypoCheckIssue, "confidence">>,
+  mapping: readonly RenameMappingEntry[]
+): string {
+  const unsure = issues.filter((issue) => issue.confidence === "low").length;
+  return [
+    "提案パネルに並べます。ここではまだ本文は書き換わりません。",
+    "1件ずつ「適用」するか、「まとめて適用」で一括にできます。",
+    ...(unsure > 0
+      ? [`確信度「低」の${unsure}件は、もう新しい名前で書いてある所かもしれません。まとめて適用には入らないので、1件ずつ確かめてください。`]
+      : []),
+    ...ambiguousRenames(mapping).map(
+      ({ to }) => `「${to}」のあとに助詞・敬称・記号が続く所は、もう新しい名前とみなして並べていません。`
+    ),
+    "取り消しは Git の「復元」から行えます。",
+  ].join("\n");
+}
+
 /**
  * 件数と対象ファイル数を見せてから進む（設計書6.37.3）。
  *
@@ -493,7 +513,8 @@ export function describeRenameScope(
 export async function confirmScope(
   scanned: Omit<RenameCharacterResult, "pending">,
   oldName: string,
-  newName: string
+  newName: string,
+  mapping: readonly RenameMappingEntry[]
 ): Promise<boolean> {
   if (scanned.issues.length === 0) {
     // 本文が0件でも資料は直せる。待ちは残したいので、進んだことにする。
@@ -508,10 +529,7 @@ export async function confirmScope(
     describeRenameScope(scanned.issues, oldName, newName),
     {
       modal: true,
-      detail:
-        "提案パネルに並べます。ここではまだ本文は書き換わりません。\n" +
-        "1件ずつ「適用」するか、「まとめて適用」で一括にできます。\n" +
-        "取り消しは Git の「復元」から行えます。",
+      detail: describeRenameDetail(scanned.issues, mapping),
     },
     "提案パネルに出す"
   );
