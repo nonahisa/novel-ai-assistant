@@ -96,9 +96,12 @@ description: コードを書く・直す前に読む（implementer は必ず、�
   - ①指定なし：一時ファイルへ書いてから、正規の場所へ上書きで置き換える。**回復先への退避は無い。** `SettingsStore` 系（能力・場所・組織・世界観・伏線）、承認待ち、チャンクキャッシュ、各種履歴が使う。外部変更の防御は呼び出し側のハッシュ照合（`SettingsStore.assertSaveAllowed`）が担う。`設定/` はGit管理下なので、送信済みの版は「復元」で戻せる
   - ②`mode: "create"`：新規作成だけ。既にあれば失敗
   - ③`mode: "replace"`＋`expectedHash`（`replaceGuarded`）：必ず失敗する（正規ファイルへ触れずに提案を回復パスへ残す設計）。**③を直接呼ぶ処理を新設しない。** 「上書きの経路」と思って書いた保存処理が、3か所とも失敗したため
-- 「回復先へ退避（`.novelai-recovery`、5世代）→ 新規作成」をしているのは、人物と本文だけ。
+- 在るファイルの書き換えは、**一時ファイルへ書き切る → いまの中身を `.novelai-recovery` へ写す → 置く直前にもう一度照らす → 1回の名前の変更で置く**（1.32.3。共通設計書 2.8）。消してから・動かしてから作り直さない（間で落ちる・書けないと、その場所から無くなる）。口は、本文が `writeTextFilePreservingFormat`、設定資料と一覧の置き場が `atomicWrite.ts` の `replaceKeepingRecovery`、MCP が `mcp/tools/replaceFile.ts`。作品の設定は、変える欄だけの `updateWorkConfig`
   - 人物は `CharacterStore.saveOrUpdate()` を使う（`save()` を直接呼ばない）
   - **本文（.txt/.md）を書き換える処理は、必ず `writeTextFilePreservingFormat` 経由にする**（関数の中で退避→新規作成を行う）
+- 「無い」と分かったときだけ空とみなす（`core/ledgerRead.ts`）。読めないときは、書かずに止めて知らせる
+- 2台の合わせ（`core/recordFieldTable.ts`）に欄を足したら、表にも足す。**空の形（`{}`・空の並び・false・0）に意味がある欄**は、印を付ける（語り手の印「すべての話」＝`{}` が、訊かれずに消えた。2026-12-24）
+- 同じ直しは、写し（MCP の側・モバイル版）にも在るかを探す。拡張機能の側だけ直して、MCP の本文の書き戻しが1日残った（2026-12-24）
 - `BookStore`（EPUBの設計図）は世代退避を持たず、未保存の下書きだけ `.novelai-recovery/book.json.draft` に1件控える（WebView は閉じる前の確認が出せないため。設計書6.65.7）。
 - 新しい台帳を作るときは `SettingsStore` に載せる（①＋ハッシュ照合。退避が要るなら人物と同じ形で足す）。
 

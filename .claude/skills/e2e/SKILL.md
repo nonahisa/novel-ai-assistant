@@ -220,3 +220,12 @@ caffeinate -dis npm run test:e2e:real
   - 品書きは開いて 100ms は押しても効かない（`runOnceToEnableMouseUp`）。押したあと品書きが閉じなければ1度だけ押し直す（`menuNoticeFollowUps`）。右クリックの品書きの部品（`support/sidebar.ts`）は Enter で選び直す形で、もとから避けている
 - 全件が同じ形で落ちたら、先に古いバージョンで同じテストを回す。古いバージョンでも落ちれば機械の側。ワークツリー（`git worktree add --detach <道> <コミット>`、`npm ci`、`npm run build`）で組み、落ちたテストを1〜2本回す。`repositoryRoot` はテストのファイルの場所から決まるので、そのワークツリーの dist で走る。
 - 「環境のせい」と書く前に、土台の作りを読む。前面の窓が Claude アプリのままでも、`keepOutOfTheWay` の作りどおりで正しい。落ちた瞬間の `document.activeElement`・`document.hasFocus()`・選ぶ画面の display を書き出し、`HTMLElement.prototype.focus` を包んで呼び元の stack を取ると、どこで焦点が動いたかが分かる。
+
+## 「同期の15ファイル」の並び
+
+［保存・同期］・編集者とのやり取りを触ったら、この組を先に流す（この PC で約10分）。**記憶から書かず、ここから写す**（2026-12-24、最後の1つを落として14ファイルで流した）。
+
+```bash
+SYNC=$(ls test/e2e/saveAndSync*.test.ts test/e2e/editorMode*.test.ts test/e2e/editorProposals*.test.ts test/e2e/editorDecisionsArrival.test.ts test/e2e/gitSyncMenuWording.test.ts test/e2e/librarySyncRecord.test.ts test/e2e/syncConfirmSpeed.test.ts test/e2e/outboxInboxReceiveFirst.test.ts)
+npx vitest run --config vitest.e2e.config.mts $SYNC   # 15ファイル・29件
+```
