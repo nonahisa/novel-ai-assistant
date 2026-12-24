@@ -1,5 +1,8 @@
 import { segmentsOf, type Chunk } from "./chunker";
 
+/** 照合に使う断片の、いちばん短い字数。これより短いと、どこにでもある字と合ってしまう */
+const MIN_SEGMENT_CHARS = 4;
+
 /**
  * AIが捏造していないかを本文と照合する共通処理。
  * 人物・能力・場所で同じ判定を使う。
@@ -48,8 +51,27 @@ export function isGroundedInChunk(
     return false;
   }
 
-  return evidenceSegments(evidence).some((segment) =>
-    normalizedChunk.includes(segment)
+  if (evidenceSegments(evidence).some((segment) => normalizedChunk.includes(segment))) {
+    return true;
+  }
+  return isShortQuoteOfName(normalizedAppellations, evidence, normalizedChunk);
+}
+
+/**
+ * 技の名前を叫ぶだけの台詞（「一閃！」）を引いた根拠。文の断片にすると短すぎて照合に使えないので、
+ * **かっこと記号ごと、引用の全体がそのまま本文にあるか**を見る（2026-12-24。本文にある技が落ちていた）。
+ * 名前を含むものだけ——「はい」のような返事は、本文にあっても裏付けにならない
+ */
+function isShortQuoteOfName(
+  normalizedAppellations: readonly string[],
+  evidence: string | null | undefined,
+  normalizedChunk: string
+): boolean {
+  const quote = normalizeForComparison(evidence ?? "");
+  return (
+    quote.length >= MIN_SEGMENT_CHARS &&
+    normalizedAppellations.some((appellation) => quote.includes(appellation)) &&
+    normalizedChunk.includes(quote)
   );
 }
 
@@ -89,12 +111,14 @@ export function evidenceSegments(
   return evidence
     .split(/[\r\n。！？!?]+/u)
     .map((segment) =>
-      segment.replace(/^[「『"'“”‘’（(\s…]+|[」』"'“”‘’）)\s…]+$/gu, "")
+      // 頭の閉じかっこも外す。台詞と地の文を1つの引用にまとめた答え（『…！』　声が…）を「！」で切ると、
+      // 地の文の断片の頭に「』」が残り、本文にあるのに合わなくなる
+      segment.replace(/^[「『」』"'“”‘’（()）\s…]+|[「『」』"'“”‘’（()）\s…]+$/gu, "")
     )
-    .filter((segment) => segment.length >= 4)
+    .filter((segment) => segment.length >= MIN_SEGMENT_CHARS)
     .map(normalizeForComparison)
     // 空白や記号だけの断片は、正規化後に短くなり誤一致の元になる
-    .filter((segment) => segment.length >= 4);
+    .filter((segment) => segment.length >= MIN_SEGMENT_CHARS);
 }
 
 /**
