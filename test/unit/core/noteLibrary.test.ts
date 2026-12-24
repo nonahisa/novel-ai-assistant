@@ -63,7 +63,7 @@ describe("記事のファイル", () => {
 
 describe("記事のファイル名", () => {
   test("公開日と題。原稿（note）として扱われる名前になる", () => {
-    const { fileName } = name("春の雨");
+    const fileName = name("春の雨");
     expect(fileName).toBe("2026-11-28_春の雨.md");
     expect(isNoteStyleTarget(fileName)).toBe(true);
   });
@@ -71,7 +71,7 @@ describe("記事のファイル名", () => {
   test.each(["春の雨", "第1話 春の雨", "a/b:c?", "3日坊主", "2026", "！？", "CON", "あ".repeat(300)])(
     "取り込んだ記事をそのまま保存しても、名前の変更を訊かれない：%s",
     (title) => {
-      const { fileName } = name(title);
+      const fileName = name(title);
       const plan = planNoteTitleRename({
         filePath: path.join(FOLDER, fileName),
         text: noteArticleText(title, "本文"),
@@ -81,28 +81,21 @@ describe("記事のファイル名", () => {
   );
 
   test("同じ日の2本目には、新規投稿と同じく番号が付く", () => {
-    expect(name("晴れ間", { existing: ["2026-11-28_春の雨.md", "2026-11-27.md"] }).fileName).toBe("2026-11-28_2_晴れ間.md");
+    expect(name("晴れ間", { existing: ["2026-11-28_春の雨.md", "2026-11-27.md"] })).toBe("2026-11-28_2_晴れ間.md");
   });
 
   test("公開日時が読めなければ題、題もファイル名にできなければ記事の番号", () => {
-    expect(name("春の雨", { dateKey: undefined }).fileName).toBe("春の雨.md");
-    expect(name("", { dateKey: undefined }).fileName).toBe(`${ID}.md`);
-    expect(name("", {}).fileName).toBe("2026-11-28.md");
+    expect(name("春の雨", { dateKey: undefined })).toBe("春の雨.md");
+    expect(name("", { dateKey: undefined })).toBe(`${ID}.md`);
+    expect(name("", {})).toBe("2026-11-28.md");
   });
 
   test("公開日時が無く、同じ題の別の記事があれば番号を足す（大小の違いだけの名前も同じとみなす）", () => {
-    expect(name("Rain", { dateKey: undefined, existing: ["rain.md"] })).toEqual({ fileName: "Rain_2.md", twins: ["rain.md"] });
+    expect(name("Rain", { dateKey: undefined, existing: ["rain.md"] })).toBe("Rain_2.md");
   });
 
-  test("同じ記事がもう在るかを見る相手は、同じ日の記事だけ（横に置いた写しは入れない）", () => {
-    const existing = [
-      "2026-11-28_春の雨.md",
-      "2026-11-28_2_晴れ間.txt",
-      "2026-11-27_前の日.md",
-      "2026-11-28_春の雨.conflict-2026-12-24-0915.md",
-      "読んでください.md",
-    ];
-    expect(name("雪", { existing }).twins).toEqual(["2026-11-28_春の雨.md", "2026-11-28_2_晴れ間.txt"]);
+  test("横に置いた写し（.conflict-）は、その日の本数に数えない", () => {
+    expect(name("雪", { existing: ["2026-11-28_春の雨.conflict-2026-12-24-0915.md"] })).toBe("2026-11-28_雪.md");
   });
 
   test("公開日は、時差が書いてあればその日付のまま（画面に出る日付と同じ）", () => {

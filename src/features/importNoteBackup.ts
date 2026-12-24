@@ -17,6 +17,7 @@ import { readBytesIfExists } from "../core/ledgerRead";
 import { findLibraries } from "../core/libraryHome";
 import { logFailure, logLine, useLogFile, workLog } from "../core/logger";
 import { resolveManuscriptDir } from "../core/manuscriptFolder";
+import { resolveMemoMarkers } from "../core/memoMarkers";
 import {
   parseNoteBackupClipboard,
   type NoteBackupArticle,
@@ -24,6 +25,7 @@ import {
   type NoteBackupMagazine,
   type NoteBackupMagazines,
 } from "../core/noteBackupEnvelope";
+import { matchNoteArticle, noteBodyPlain, sameAsSentToNote, type NoteArticleMatch } from "../core/noteArticleMatch";
 import { noteBackupBody, type NoteBackupBody } from "../core/noteBackupHtml";
 import {
   missingNoteArticles,
@@ -49,6 +51,7 @@ import {
 import * as path from "../core/paths";
 import { writePlotSections } from "../core/plotFile";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
+import { scanWork } from "../core/scanner";
 import {
   decodeBytes,
   getOpenDocumentText,
@@ -57,8 +60,10 @@ import {
   type WriteTextFailureReason,
 } from "../core/textFile";
 import { hasConflictMarkers } from "../core/textDecode";
+import { formatDayTime } from "../core/timestampedFileName";
 import { WORK_FORMATS } from "../core/workFormat";
-import { invalidateWorkFormat } from "../core/workFormatStore";
+import { invalidateWorkFormat, readWorkFormat } from "../core/workFormatStore";
+import { readConfiguredWorkKind } from "../core/workKindStore";
 import { readWorkConfig, scaffoldWorkFolder, updateWorkConfig, workPaths } from "../core/workRegistry";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import { whenNoticePicked } from "../views/notify";
@@ -255,12 +260,7 @@ async function resolveAccountWork(
   if (account === undefined) {
     return pickWork(loaded, "note のアカウント名を読めませんでした。どの作品に入れるかを選んでください");
   }
-  const folderName = noteAccountFolderName(account);
-  const known = loaded.filter((entry) => entry.account === account);
-  const named = loaded.filter(
-    (entry) => entry.account === undefined && path.basename(entry.work.folderPath).toLowerCase() === folderName.toLowerCase()
-  );
-  const hits = known.length > 0 ? known : named;
+  const hits = accountWorks(account, loaded);
   if (hits.length === 1) return readable(hits[0]);
   if (hits.length > 1) return pickWork(hits, `アカウント「${account}」の作品が2つ以上あります。入れる作品を選んでください`);
 
@@ -272,7 +272,18 @@ async function resolveAccountWork(
         `取り込んでいません。${unknown.problem ?? ""}`
     );
   }
-  return askNewAccountWork(account, folderName, loaded, deps);
+  return askNewAccountWork(account, noteAccountFolderName(account), loaded, deps);
+}
+
+/** 控えのアカウント名か、フォルダーの名前で決まる作品（ふつうは0か1つ） */
+function accountWorks(account: string | undefined, loaded: readonly LoadedWork[]): readonly LoadedWork[] {
+  if (account === undefined) return [];
+  const known = loaded.filter((entry) => entry.account === account);
+  if (known.length > 0) return known;
+  const folderName = noteAccountFolderName(account).toLowerCase();
+  return loaded.filter(
+    (entry) => entry.account === undefined && path.basename(entry.work.folderPath).toLowerCase() === folderName
+  );
 }
 
 /** 入れる先に決まった作品。記録を読めないなら、書き換えずに止める */
@@ -453,11 +464,24 @@ async function importArticle(
     const { account: _account, ...unnamed } = envelope;
     const record = recordOf(holder, envelope.id);
     if (record && (await reconcileHeld(unnamed, body, holder.work, record, deps))) return;
+    // 前のファイルが無い。VS Code の外で名前を変えただけかもしれないので、置く前にその作品の中を探す
+    if ((await settleLocalArticle(unnamed, body, [holder], holder, deps)) === "done") return;
     await placeArticle(unnamed, body, holder.work, unreadableNote(loaded), deps);
     return;
   }
-  const entry = await resolveAccountWork(envelope.account, loaded, deps);
+  /*
+    置き場を訊く前に、手元で書いた同じ記事を探す。見つかって結べば置き場は要らないので、手元に原稿のある
+    記事で、空の作品だけができることが無い
+  */
+  const hits = accountWorks(envelope.account, loaded);
+  const known = hits.length === 1 ? readable(hits[0]) : undefined;
+  const searched = await worksToSearch(known, loaded);
+  if ((await settleLocalArticle(envelope, body, searched, known, deps)) === "done") return;
+  const entry = known ?? (await resolveAccountWork(envelope.account, loaded, deps));
   if (!entry) return;
+  if (!searched.some((one) => one.work.id === entry.work.id)) {
+    if ((await settleLocalArticle(envelope, body, [entry], entry, deps)) === "done") return;
+  }
   await placeArticle(envelope, body, entry.work, unreadableNote(loaded), deps);
 }
 
@@ -471,7 +495,9 @@ async function reconcileHeld(
   body: NoteBackupBody,
   work: WorkEntry,
   record: PostingRecord,
-  deps: NoteBackupImportDeps
+  deps: NoteBackupImportDeps,
+  /** いま結んだばかり（番号をいま記録した） */
+  bound = false
 ): Promise<boolean> {
   useLogFile(work.folderPath);
   const filePath = path.join(work.folderPath, record.episodePath);
@@ -503,10 +529,20 @@ async function reconcileHeld(
   const title = envelope.title || noteLocalTitle(local.text);
   const arrived = noteArticleText(title, body.text);
   const kept = await keepArticleDetails(work, envelope);
-  if (sameNoteText(local.text, arrived)) {
-    logLine(`記事 ${envelope.id} は取り込み済みで、中身も同じでした（${record.episodePath}）。`);
+  const lead = bound ? `手元の「${name}」と結びました。` : "";
+  const memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
+  if (
+    sameNoteText(local.text, arrived) ||
+    sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: envelope.title, body: body.text })
+  ) {
+    logLine(`記事 ${envelope.id} は手元の ${record.episodePath} と同じ中身でした${bound ? "（番号だけを記録しました）" : ""}。`);
     await changed(deps, work, { manuscripts: false });
-    notify(work, filePath, deps, { problems: [kept], done: `「${title || name}」は取り込み済みで、中身も同じでした。` });
+    notify(work, filePath, deps, {
+      problems: [kept],
+      done: bound
+        ? `「${title || name}」を手元の「${name}」と結びました（記事の番号だけを記録しました）。本文は変えていません。`
+        : `「${title || name}」は取り込み済みで、中身も同じでした。`,
+    });
     return true;
   }
 
@@ -521,14 +557,223 @@ async function reconcileHeld(
     canReplace: record.chapter === undefined && record.order === undefined && /\.md$/iu.test(name),
   });
   if (answer === "side") {
-    await placeBeside(work, filePath, arrived, kept, deps);
+    await placeBeside(work, filePath, arrived, kept, lead, deps);
   } else if (answer === "replace") {
-    await replaceArticle(work, filePath, title || name, local, arrived, [kept, ...body.problems], deps);
+    await replaceArticle(work, filePath, title || name, local, arrived, { problems: [kept, ...body.problems], lead }, deps);
   } else {
     logLine(`記事 ${envelope.id} は、手元のままにしました（${record.episodePath}）。`);
-    void vscode.window.showInformationMessage(`${kept}「${title || name}」は手元のままにしました。`);
+    if (bound) await changed(deps, work, { manuscripts: false });
+    void vscode.window.showInformationMessage(
+      kept +
+        (bound
+          ? `「${title || name}」を手元の「${name}」と結びました。本文は手元のままです。`
+          : `「${title || name}」は手元のままにしました。`)
+    );
   }
   return true;
+}
+
+/* ── 手元で書いた同じ記事 ──────────────────────────── */
+
+/** 手元の、番号の付いていない原稿1つ */
+interface LocalArticle {
+  readonly entry: LoadedWork;
+  readonly filePath: string;
+  readonly name: string;
+  readonly text: string;
+  readonly match: NoteArticleMatch;
+  /** 題も本文も、取り込んだときに置くものと1字も違わない */
+  readonly identical: boolean;
+}
+
+/**
+ * 同じ記事を探す作品：入れる先と、同じ書庫の note の記事の作品（種類が「エッセイ・記事」か、形式が「SNS記事」。
+ * 前からある SNS記事 の作品は種類が書かれていない。設計書6.109.1）。
+ *
+ * **小説の作品は、入れる先でなければ見ない**——話の数が多く、題の同じ話に当たっても別物のため。入れる先が
+ * まだ決まっていなければ、どの書庫にも置かれうるので、全部の書庫の note の記事の作品を見る
+ */
+async function worksToSearch(target: LoadedWork | undefined, loaded: readonly LoadedWork[]): Promise<LoadedWork[]> {
+  const found: LoadedWork[] = target ? [target] : [];
+  for (const entry of loaded) {
+    if (entry === target) continue;
+    if (target && !path.isSameFolder(path.dirname(entry.work.folderPath), path.dirname(target.work.folderPath))) continue;
+    const isNote =
+      (await readConfiguredWorkKind(entry.work)) === "essay" || (await readWorkFormat(entry.work)) === "sns";
+    if (isNote) found.push(entry);
+  }
+  return found;
+}
+
+/**
+ * 手元で書いた同じ記事があれば、それと結ぶ（母艦の決め 2026-12-24）。`done`＝結んだ・取り込まずに終わる、
+ * `none`＝同じ記事は無い・別の記事として足す。
+ *
+ * **1字も違わないものが1つだけなら訊かない**（番号を書けずに終わった回のやり直しで、2つ目ができないように）。
+ * ほかは、題が同じか、中身がほぼ同じものを見せて訊く。作者は手元で書いてから note に出すので、黙って別の
+ * ファイルを足すと、同じ記事が2つ並び、どちらが本物か分からなくなる
+ */
+async function settleLocalArticle(
+  envelope: NoteBackupArticle,
+  body: NoteBackupBody,
+  scope: readonly LoadedWork[],
+  /** アカウントの作品と決まっているもの（控えにアカウント名を書いてよいのはここだけ） */
+  accountWork: LoadedWork | undefined,
+  deps: NoteBackupImportDeps
+): Promise<"done" | "none"> {
+  const found = await findLocalArticles(envelope, body, scope);
+  if (found.length === 0) return "none";
+  const identical = found.filter((one) => one.identical);
+  const picked = identical.length === 1 ? identical[0] : await askLocalArticle(envelope, body, found);
+  if (picked === "stop") {
+    logLine(`記事 ${envelope.id} は、手元の同じ題か中身の記事を見て、取り込まずに終えました。`);
+    return "done";
+  }
+  if (picked === "separate") return "none";
+  const { account: _account, ...unnamed } = envelope;
+  await bindArticle(picked.entry === accountWork ? envelope : unnamed, body, picked, deps);
+  return "done";
+}
+
+async function findLocalArticles(
+  envelope: NoteBackupArticle,
+  body: NoteBackupBody,
+  scope: readonly LoadedWork[]
+): Promise<LocalArticle[]> {
+  const arrived = { title: envelope.title, plain: noteBodyPlain(body.text) };
+  const found: LocalArticle[] = [];
+  for (const entry of scope) {
+    // 投稿の記録を読めない作品は、番号の付いた記事かどうかが分からない（読めないことは、置いたあとの知らせで言う）
+    if (!entry.ledger) continue;
+    const { work } = entry;
+    const numbered = new Set(
+      entry.ledger.posts.filter((post) => post.site === SITE && post.siteEpisodeId).map((post) => post.episodePath)
+    );
+    let scan: Awaited<ReturnType<typeof scanWork>>;
+    let memoMarkers: ReturnType<typeof resolveMemoMarkers>;
+    try {
+      scan = await scanWork(work, { keepBytes: true });
+      memoMarkers = resolveMemoMarkers((await readWorkConfig(work))?.memoMarkers);
+    } catch (error) {
+      throw new ImportStopped(
+        `「${work.title}」の中を読めず、手元に同じ記事があるかを確かめられないため、取り込んでいません（${messageOf(error)}）。`
+      );
+    }
+    for (const episode of scan.episodes) {
+      // 合本は、どの話のことかをファイルで指せない
+      if (episode.collectedCount !== null || numbered.has(episodePathFor(work.folderPath, episode.filePath))) continue;
+      const bytes = scan.bytes?.get(episode.filePath) ?? (await readManuscript(episode.filePath, episode.fileName));
+      if (!bytes) continue;
+      const { text } = decodeBytes(bytes);
+      const match = matchNoteArticle(arrived, { text, fileName: episode.fileName, memoMarkers });
+      const identical = sameNoteText(text, noteArticleText(envelope.title || noteLocalTitle(text), body.text));
+      if (!match && !identical) continue;
+      found.push({
+        entry,
+        filePath: episode.filePath,
+        name: episode.fileName,
+        text,
+        match: match ?? { sameTitle: false, near: true, nearness: 1 },
+        identical,
+      });
+    }
+  }
+  // 題も中身も近いものを先に
+  const rank = (one: LocalArticle) => (one.match.sameTitle ? 1 : 0) + one.match.nearness;
+  return found.sort((a, b) => rank(b) - rank(a));
+}
+
+type LocalItem = vscode.QuickPickItem & { answer: LocalArticle | "separate" };
+
+async function askLocalArticle(
+  envelope: NoteBackupArticle,
+  body: NoteBackupBody,
+  found: readonly LocalArticle[]
+): Promise<LocalArticle | "separate" | "stop"> {
+  const items: LocalItem[] = [];
+  for (const one of found) {
+    items.push({
+      label: found.length === 1 ? "$(link) この記事と結ぶ" : `$(link) 「${one.name}」と結ぶ`,
+      detail: [
+        ...(found.length === 1 ? [one.name] : []),
+        `「${one.entry.work.title}」`,
+        await modifiedText(one.filePath),
+        `${formatCount(countChars(one.text).net)}字`,
+      ]
+        .filter((part) => part !== "")
+        .join("・"),
+      answer: one,
+    });
+  }
+  items.push({ label: "$(new-file) 別の記事として追加", answer: "separate" });
+  const what = found.some((one) => one.match.sameTitle) ? "同じ題の記事" : "ほぼ同じ中身の記事";
+  const picked = await showQuickPickKeepingFocus([...items, cancelItem("取り込まずに終わる")], {
+    title:
+      found.length === 1
+        ? `${what}が手元にあります。この記事ですか？`
+        : `${what}が手元に${found.length}つあります。どの記事ですか？`,
+    placeHolder: [
+      `届いた記事：${envelope.title || "（題は読めませんでした）"}`,
+      ...(envelope.date ? [`${noteDateKey(envelope.date)} 公開`] : []),
+      `${formatCount(countChars(body.text).net)}字`,
+    ].join("・"),
+    ignoreFocusOut: true,
+  });
+  return picked && !isCancelItem(picked) && "answer" in picked ? picked.answer : "stop";
+}
+
+/** 「更新 2026-12-01 10:20」。読めなければ空（見分けの手がかりなので、無くても訊ける） */
+async function modifiedText(filePath: string): Promise<string> {
+  try {
+    const { mtime } = await vscode.workspace.fs.stat(path.toUri(filePath));
+    return mtime > 0 ? `更新 ${formatDayTime(new Date(mtime))}` : "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * 手元の記事と結ぶ：番号を投稿の記録へ足し、公開日時と扉絵のアドレスを控える。**本文は変えない。**
+ * 中身が違えば、そのまま違いを見せて選んでもらう（閉じても、結んだことは残る）
+ */
+async function bindArticle(
+  envelope: NoteBackupArticle,
+  body: NoteBackupBody,
+  local: LocalArticle,
+  deps: NoteBackupImportDeps
+): Promise<void> {
+  const { work } = local.entry;
+  useLogFile(work.folderPath);
+  stopWhilePostingKitOpen(work);
+  if (hasConflictMarkers(local.text)) {
+    throw new ImportStopped(
+      `手元の「${local.name}」に、同期の食い違いの印（<<<<<<<）が残っているため、結んでいません。印を片づけてから、もう一度お試しください。`
+    );
+  }
+  const store = new PostingStore(work);
+  const ledger = await store.load();
+  const episodePath = episodePathFor(work.folderPath, local.filePath);
+  const other = ledger.posts.find((post) => post.site === SITE && post.episodePath === episodePath && post.siteEpisodeId);
+  if (other && other.siteEpisodeId !== envelope.id) {
+    throw new ImportStopped(`手元の「${local.name}」には、別の記事の番号が付きました。結んでいません。もう一度アイコンを押してください。`);
+  }
+  const next = withArticleNumber(ledger, episodePath, envelope, false);
+  try {
+    await store.save(next);
+  } catch (error) {
+    throw new ImportStopped(`手元の「${local.name}」と結べませんでした（${messageOf(error)}）。何も変えていません。`);
+  }
+  logLine(`記事 ${envelope.id} を、手元の ${episodePath} と結びました。`);
+  const record = next.posts.find((post) => post.site === SITE && post.siteEpisodeId === envelope.id);
+  if (record) await reconcileHeld(envelope, body, work, record, deps, true);
+}
+
+/** 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる */
+function stopWhilePostingKitOpen(work: WorkEntry): void {
+  if (!isPostingKitActive(work.id)) return;
+  throw new ImportStopped(
+    `「${work.title}」の投稿キットの案内が開いているため、取り込んでいません。案内を終えてから、もう一度アイコンを押してください。`
+  );
 }
 
 /** まだ手元に無い記事を置き、番号を投稿の記録へ足す */
@@ -540,17 +785,12 @@ async function placeArticle(
   deps: NoteBackupImportDeps
 ): Promise<void> {
   useLogFile(work.folderPath);
-  if (isPostingKitActive(work.id)) {
-    // 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる
-    throw new ImportStopped(
-      `「${work.title}」の投稿キットの案内が開いているため、取り込んでいません。案内を終えてから、もう一度アイコンを押してください。`
-    );
-  }
+  stopWhilePostingKitOpen(work);
   const store = new PostingStore(work);
   const ledger = await store.load();
   const folder = await articleFolder(work);
   const names = await namesIn(folder);
-  const { fileName, twins } = noteArticleFileName({
+  const fileName = noteArticleFileName({
     folder,
     id: envelope.id,
     text: noteArticleText(envelope.title, body.text),
@@ -558,56 +798,37 @@ async function placeArticle(
     ...(envelope.date ? { dateKey: noteDateKey(envelope.date) } : {}),
   });
 
-  // 同じ日の、まだ番号の無い記事が同じ中身なら、それがこの記事。2つ目を作らず番号だけを足す
-  const numbered = new Set(
-    ledger.posts.filter((post) => post.site === SITE && post.siteEpisodeId && post.siteEpisodeId !== envelope.id).map((post) => post.episodePath)
-  );
-  let filePath = path.join(folder, fileName);
-  let created = true;
-  for (const twin of twins) {
-    const candidate = path.join(folder, twin);
-    if (numbered.has(episodePathFor(work.folderPath, candidate))) continue;
-    const bytes = await readManuscript(candidate, twin);
-    if (!bytes) continue;
-    const { text } = decodeBytes(bytes);
-    if (!sameNoteText(text, noteArticleText(envelope.title || noteLocalTitle(text), body.text))) continue;
-    filePath = candidate;
-    created = false;
-    break;
-  }
-  if (created) {
-    try {
-      await atomicWriteFile(filePath, utf8(noteArticleText(envelope.title, body.text)), { mode: "create" });
-    } catch (error) {
-      logFailure("note の記事の書き込み", { ファイル: filePath, 内容: messageOf(error) });
-      throw new ImportStopped(`「${path.basename(filePath)}」を書けなかったため、取り込んでいません。詳しくはログを見てください。`);
-    }
+  const filePath = path.join(folder, fileName);
+  try {
+    await atomicWriteFile(filePath, utf8(noteArticleText(envelope.title, body.text)), { mode: "create" });
+  } catch (error) {
+    logFailure("note の記事の書き込み", { ファイル: filePath, 内容: messageOf(error) });
+    throw new ImportStopped(`「${fileName}」を書けなかったため、取り込んでいません。詳しくはログを見てください。`);
   }
 
-  const label = envelope.title || path.basename(filePath);
+  const label = envelope.title || fileName;
   try {
-    await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, created));
+    await store.save(withArticleNumber(ledger, episodePathFor(work.folderPath, filePath), envelope, true));
   } catch (error) {
-    await changed(deps, work, { manuscripts: created });
+    await changed(deps, work, { manuscripts: true });
     throw new ImportStopped(
       `「${label}」の記事の番号を、投稿の記録に書けませんでした（${messageOf(error)}）。` +
-        `記事は「${path.basename(filePath)}」に置いてあります。もう一度アイコンを押すと、番号だけを記録します。`
+        `記事は「${fileName}」に置いてあります。もう一度アイコンを押すと、番号だけを記録します。`
     );
   }
   const kept = await keepArticleDetails(work, envelope);
-  await changed(deps, work, { manuscripts: created });
-  logLine(`記事 ${envelope.id} を ${episodePathFor(work.folderPath, filePath)} に${created ? "置きました" : "結びました（中身が同じ）"}。`);
+  await changed(deps, work, { manuscripts: true });
+  logLine(`記事 ${envelope.id} を ${episodePathFor(work.folderPath, filePath)} に置きました。`);
   notify(work, filePath, deps, {
     problems: [
       kept,
-      ...(created ? body.problems : []),
-      ...(created && envelope.title === "" ? ["題を読めなかったので、題の行は入れていません。"] : []),
+      ...body.problems,
+      ...(envelope.title === "" ? ["題を読めなかったので、題の行は入れていません。"] : []),
       note,
     ],
-    done: created
-      ? `「${label}」を「${work.title}」へ取り込みました（${path.basename(filePath)}）。` +
-        (body.images > 0 ? `画像${body.images}枚は note のアドレスのままで、手元には保存していません。` : "")
-      : `「${label}」は手元の「${path.basename(filePath)}」と同じ中身だったので、記事の番号だけを記録しました。`,
+    done:
+      `「${label}」を「${work.title}」へ取り込みました（${fileName}）。` +
+      (body.images > 0 ? `画像${body.images}枚は note のアドレスのままで、手元には保存していません。` : ""),
   });
 }
 
@@ -765,6 +986,7 @@ async function placeBeside(
   filePath: string,
   arrived: string,
   kept: string,
+  lead: string,
   deps: NoteBackupImportDeps
 ): Promise<void> {
   const folder = path.dirname(filePath);
@@ -776,7 +998,7 @@ async function placeBeside(
     if (!bytes || !sameNoteText(decodeBytes(bytes).text, arrived)) continue;
     notify(work, path.join(folder, other), deps, {
       problems: [kept],
-      done: `届いた本文は、もう「${other}」に置いてあります。手元の「${name}」は変えていません。`,
+      done: `${lead}届いた本文は、もう「${other}」に置いてあります。手元の「${name}」は変えていません。`,
     });
     return;
   }
@@ -792,7 +1014,7 @@ async function placeBeside(
   notify(work, side, deps, {
     problems: [kept],
     // 話が2つに数えられないよう、作品一覧には並ばない名前。黙っていると、どこへ行ったかを探すことになる
-    done: `届いた本文を「${path.basename(side)}」に置きました（作品一覧には並びません）。手元の「${name}」は変えていません。`,
+    done: `${lead}届いた本文を「${path.basename(side)}」に置きました（作品一覧には並びません）。手元の「${name}」は変えていません。`,
   });
 }
 
@@ -803,17 +1025,17 @@ async function replaceArticle(
   label: string,
   local: TextFileContent,
   arrived: string,
-  problems: readonly string[],
+  say: { problems: readonly string[]; lead: string },
   deps: NoteBackupImportDeps
 ): Promise<void> {
   const result = await writeTextFilePreservingFormat(filePath, arrived, local, local.hash);
   if (!result.ok) {
     logFailure("届いた note の本文への置き換え", { ファイル: filePath, 理由: result.reason, 内容: result.detail ?? "" });
-    throw new ImportStopped(`「${label}」は置き換えていません。${REPLACE_FAILURE[result.reason]}`);
+    throw new ImportStopped(`${say.lead}「${label}」は置き換えていません。${REPLACE_FAILURE[result.reason]}`);
   }
   logLine(`${path.basename(filePath)} を、届いた note の本文に置き換えました（前の文は控えに残しました）。`);
   await changed(deps, work, { manuscripts: true });
-  notify(work, filePath, deps, { problems, done: `「${label}」を届いた本文に置き換えました。前の文は控えに残っています。` });
+  notify(work, filePath, deps, { problems: say.problems, done: `${say.lead}「${label}」を届いた本文に置き換えました。前の文は控えに残っています。` });
 }
 
 const REPLACE_FAILURE: Readonly<Record<WriteTextFailureReason, string>> = {

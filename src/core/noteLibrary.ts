@@ -80,16 +80,6 @@ export function noteDateKey(date: string): string {
   return `${at.getFullYear()}-${two(at.getMonth() + 1)}-${two(at.getDate())}`;
 }
 
-export interface NoteArticleName {
-  /** 新しく作るときの名前 */
-  fileName: string;
-  /**
-   * 同じ記事がもう在るなら、この中にある名前。前の取り込みが投稿の記録を書けずに終わったときや、作者が先に
-   * 手元へ置いていたときに、中身が同じ2つ目を作らないために見る
-   */
-  twins: string[];
-}
-
 /**
  * 記事のファイル名（`2026-11-28_春の雨.md`）。
  *
@@ -105,25 +95,12 @@ export function noteArticleFileName(input: {
   text: string;
   /** そのフォルダーに今ある名前 */
   existing: readonly string[];
-}): NoteArticleName {
+}): string {
   const manuscripts = input.existing.filter((name) => /\.(?:md|txt)$/iu.test(name) && !isConflictSideFile(name));
-  const parsed = manuscripts.map((name) => ({ name, file: parseEpisodeFileName(name) }));
-  const base = input.dateKey ? nextDatedName(parsed.map((one) => one.file), input.dateKey) : input.id;
+  const base = input.dateKey ? nextDatedName(manuscripts.map(parseEpisodeFileName), input.dateKey) : input.id;
   const plan = planNoteTitleRename({ filePath: path.join(input.folder, `${base}.md`), text: input.text });
   const wanted = plan.kind === "rename" ? plan.fileName : `${base}.md`;
-  const stem = wanted.slice(0, -".md".length);
-  return {
-    fileName: freeName(stem, ".md", input.existing),
-    twins: input.dateKey
-      ? parsed.filter((one) => one.file.date === input.dateKey).map((one) => one.name)
-      : manuscripts.filter((name) => numberedFrom(stem, name)),
-  };
-}
-
-/** `題.md`・`題_2.md` のように、その名前から番号を足しただけの名前か */
-function numberedFrom(stem: string, name: string): boolean {
-  const base = name.slice(0, name.lastIndexOf("."));
-  return sameName(base, stem) || (sameName(base.slice(0, stem.length), stem) && /^_\d+$/u.test(base.slice(stem.length)));
+  return freeName(wanted.slice(0, -".md".length), ".md", input.existing);
 }
 
 /** 空いている名前。大小の違いだけの名前は、Windows と Mac では同じファイルになるので空いていないとみなす */

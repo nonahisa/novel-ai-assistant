@@ -310,17 +310,19 @@ export function pickNoteArticleTitle(
 }
 
 /**
- * 扉絵の題字にする記事の題（原稿のファイルの中身とファイル名から）。
+ * 記事の題（原稿のファイルの中身とファイル名から）。
  * 頭書き（【タイトル】）があればそれをサブタイトルに、本文は頭書きを除いた所で `# 題` を見る
  */
-export function noteCoverTitle(input: { text: string; fileName: string; memoMarkers?: MemoMarkers }): string {
+export function noteArticleTitleOf(input: { text: string; fileName: string; memoMarkers?: MemoMarkers }): string {
   const base = path.basename(input.fileName);
   const parts = extractEpisodeParts(input.text, parseEpisodeFileName(base).subtitle);
   const markdownTitle = toNoteMarkdown(parts.body, { memoMarkers: input.memoMarkers }).title;
-  return flattenText(
-    pickNoteArticleTitle(markdownTitle, parts.subtitle, path.basename(base, path.extname(base))),
-    NOTE_COVER_TITLE_MAX
-  );
+  return pickNoteArticleTitle(markdownTitle, parts.subtitle, path.basename(base, path.extname(base)));
+}
+
+/** 扉絵の題字にする記事の題 */
+export function noteCoverTitle(input: { text: string; fileName: string; memoMarkers?: MemoMarkers }): string {
+  return flattenText(noteArticleTitleOf(input), NOTE_COVER_TITLE_MAX);
 }
 
 /** 連載名の上限（字）。窓の欄も同じ上限で切る。1行に収まらない分は画面が「…」で切る */

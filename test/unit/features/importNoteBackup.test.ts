@@ -1,6 +1,9 @@
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { disposeLog } from "../../../src/core/logger";
+import { buildNoteHtml, noteImageCandidates } from "../../../src/core/noteEnvelope";
+import { invalidateWorkFormat } from "../../../src/core/workFormatStore";
+import { invalidateWorkKind } from "../../../src/core/workKindStore";
 import type { WorkEntry } from "../../../src/models/types";
 import { importNoteBackup, type NoteBackupImportDeps } from "../../../src/features/importNoteBackup";
 import { beginPostingKitSession, endPostingKitSession } from "../../../src/features/postingKitSession";
@@ -8,6 +11,7 @@ import { commands, env, FileSystemError, FileType, TabInputTextDiff, Uri, window
 import { memoryFs } from "../support/memoryDisk";
 import { fsPathOf } from "../support/osPath";
 import { noteBackupSample, noteBackupVariant } from "../support/noteBackupSamples";
+import { ESSAYS, REPORTS } from "../support/noteArticleSamples";
 
 /**
  * note の記事のバックアップの取り込み（`/import-note`・「note記事取込」。設計書6.121）。
@@ -111,8 +115,14 @@ beforeEach(() => {
   pressOpen = false;
   env.clipboard.text = "";
   workspace.textDocuments = [];
+  invalidateWorkFormat();
+  invalidateWorkKind();
 
-  const memory = memoryFs(disk, { readDirectory: "nested", folderStat: { type: FileType.Directory, ctime: 0, mtime: 0, size: 0 } });
+  const memory = memoryFs(disk, {
+    readDirectory: "nested",
+    folderStat: { type: FileType.Directory, ctime: 0, mtime: 0, size: 0 },
+    fileStat: { type: FileType.File, ctime: 0, mtime: new Date(2026, 11, 1, 10, 20).getTime(), size: 0 },
+  });
   // 空のフォルダーも在ると答える（作ったばかりの「記事」を見失わないように）
   workspace.fs = {
     ...memory,
@@ -498,6 +508,197 @@ describe("手元に同じ番号の記事があって、中身が違う", () => {
     await receive(noteBackupSample("article"));
     expect(manuscripts()).toEqual([ARTICLE]);
     expect(json<{ posts: unknown[] }>(LEDGER).posts).toHaveLength(1);
+  });
+});
+
+describe("手元で書いてから note に出した記事", () => {
+  const TITLE = "進みぐあいの報告（3）";
+  /** 前から note の記事を書いている作品（同じ書庫） */
+  const MINE: WorkEntry = { ...NOVEL, id: "work_mine", title: "noteの下書き", folderPath: path.join(LIBRARY, "noteの下書き") };
+  const DRAFT = path.join(MINE.folderPath, "本文", "2026-11-28.md");
+  const MINE_LEDGER = path.join(MINE.folderPath, "設定", "投稿状態.json");
+  const local = `# ${TITLE}\n\n${REPORTS.縦書き}\n`;
+
+  /** その原稿を note へ出し、ヘルパーで写した封筒 */
+  function sentToNote(markdown: string, change: Record<string, unknown> = {}): string {
+    const refs = noteImageCandidates(markdown).map((_image, index) => String(index + 1));
+    return noteBackupVariant("article", {
+      title: TITLE,
+      html: buildNoteHtml(markdown, { refs }).html,
+      images: refs.map((ref) => ({ ref, url: `https://assets.st-note.com/${ref}.png` })),
+      ...change,
+    });
+  }
+
+  function placeWork(work: WorkEntry, config: Record<string, unknown> = { kind: "essay" }): void {
+    works = [...works, work];
+    disk.set(
+      path.join(work.folderPath, ".aiwriter", "config.json"),
+      enc(JSON.stringify({ schemaVersion: "0.1", workTitle: work.title, manuscriptDir: "本文", settingsDir: "設定", createdAt: "2026-10-01T00:00:00.000Z", ...config }))
+    );
+  }
+  const labels = (at: number) => picks[at].items.map((item) => item.label.replace(/^\$\([^)]+\) /u, ""));
+
+  test("題が同じなら訊き、名前・更新の日時・字数を見せる。結んでも本文は1字も変わらず、置き場も訊かない", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(local));
+    answers = ["この記事と結ぶ"];
+    await receive(sentToNote(local));
+    expect(picks).toHaveLength(1);
+    expect(picks[0].title).toBe("同じ題の記事が手元にあります。この記事ですか？");
+    expect(labels(0)).toEqual(["この記事と結ぶ", "別の記事として追加", "取り込まずに終わる"]);
+    expect(picks[0].items[0].detail).toMatch(/^2026-11-28\.md・「noteの下書き」・更新 2026-12-01 10:20・\d+字$/u);
+    expect(picks[0].placeHolder).toMatch(/^届いた記事：進みぐあいの報告（3）・2026-11-28 公開・\d+字$/u);
+    // ルビ・メモ・画像の置き場が違うだけなので、違いの窓は出さない
+    expect(diffs).toEqual([]);
+    expect(dec(DRAFT)).toBe(local);
+    expect(manuscripts()).toEqual([DRAFT]);
+    expect(json<{ posts: unknown[] }>(MINE_LEDGER).posts).toMatchObject([
+      { episodePath: "本文/2026-11-28.md", site: "note", siteEpisodeId: ID, postedAt: "2026-11-28T07:16:35.000Z" },
+    ]);
+    // 公開日時と扉絵は控えるが、どのアカウントの作品とも決めない。空の作品も作らない
+    const records = json<{ articles: unknown[] }>(path.join(MINE.folderPath, "設定", "note記事一覧.json"));
+    expect(records.articles).toMatchObject([{ id: ID, cover: expect.stringContaining("https://"), publishedAt: "2026-11-28T16:16:35.000+09:00" }]);
+    expect("account" in records).toBe(false);
+    expect(works).toEqual([NOVEL, MINE]);
+    expect(informed[0]).toContain("手元の「2026-11-28.md」と結びました（記事の番号だけを記録しました）。本文は変えていません。");
+
+    // 2度目からは番号で決まる。訊かれず、1バイトも変わらない
+    const before = snapshot();
+    await receive(sentToNote(local));
+    expect(picks).toHaveLength(1);
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("結んだ記事の中身が違えば、続けて違いの窓。閉じても、結んだことは残り、本文は手元のまま", async () => {
+    placeWork(MINE);
+    const rewritten = `# ${TITLE}\n\n${ESSAYS.雨の駅}\n`;
+    disk.set(DRAFT, enc(rewritten));
+    answers = ["この記事と結ぶ"];
+    await receive(sentToNote(local));
+    expect(labels(1)).toEqual(["手元のまま", "別のファイルで追加", "届いた本文へ置換"]);
+    expect(diffs[0].left).toContain("雨の日の駅");
+    expect(dec(DRAFT)).toBe(rewritten);
+    expect(json<{ posts: unknown[] }>(MINE_LEDGER).posts).toHaveLength(1);
+    expect(informed.at(-1)).toContain("と結びました。本文は手元のままです。");
+  });
+
+  test("題を変えて出した記事は、中身がほぼ同じなら訊く", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(`# 下書き\n\n${REPORTS.縦書き}\n`));
+    await receive(sentToNote(local));
+    expect(picks[0].title).toBe("ほぼ同じ中身の記事が手元にあります。この記事ですか？");
+  });
+
+  test("同じ書き手の別の記事（書き出しの決まり文句が同じ）だけなら、訊かずに今までどおり置き場を訊く", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(`# 進みぐあいの報告（4）\n\n${REPORTS.辞書}\n`));
+    await receive(sentToNote(local));
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+  });
+
+  test("別の記事として追加：置き場を訊いて足し、次からは訊かない", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(local));
+    answers = ["別の記事", "新規作成"];
+    await receive(sentToNote(local));
+    expect(manuscripts()).toEqual([DRAFT, path.join(NOTE_FOLDER, "記事", `2026-11-28_${TITLE}.md`)]);
+    expect(disk.has(MINE_LEDGER)).toBe(false);
+    picks = [];
+    await receive(sentToNote(local));
+    expect(picks).toEqual([]);
+  });
+
+  test("取り込まずに終わる（窓を閉じても同じ）なら、何も書かない", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(local));
+    const before = snapshot();
+    answers = ["取り込まずに終わる"];
+    await receive(sentToNote(local));
+    await receive(sentToNote(local));
+    expect(snapshot()).toEqual(before);
+    expect(picks.map((pick) => pick.title)).toEqual(Array(2).fill("同じ題の記事が手元にあります。この記事ですか？"));
+  });
+
+  test("2つ以上当たれば、近いものから並べて選んでもらう", async () => {
+    placeWork(MINE);
+    const other = path.join(MINE.folderPath, "本文", "2026-11-20.md");
+    disk.set(other, enc(`# ${TITLE}\n\n${ESSAYS.冬の駅}\n`));
+    disk.set(DRAFT, enc(local));
+    answers = ["2026-11-20.md"];
+    await receive(sentToNote(local));
+    expect(picks[0].title).toBe("同じ題の記事が手元に2つあります。どの記事ですか？");
+    expect(labels(0)).toEqual(["「2026-11-28.md」と結ぶ", "「2026-11-20.md」と結ぶ", "別の記事として追加", "取り込まずに終わる"]);
+    expect(json<{ posts: unknown[] }>(MINE_LEDGER).posts).toMatchObject([{ episodePath: "本文/2026-11-20.md" }]);
+  });
+
+  test("種類の書かれていない SNS記事 の作品も探す。小説の作品の同じ題の話は見ない", async () => {
+    disk.set(path.join(NOVEL.folderPath, "本文", "第1話.txt"), enc(`【タイトル】\n${TITLE}\n\n【本文】\n潮の匂い。\n`));
+    await receive(sentToNote(local));
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+
+    placeWork(MINE, {});
+    disk.set(path.join(MINE.folderPath, "設定", "plot.md"), enc("# プロット\n\n## 形式\n\nSNS記事\n"));
+    disk.set(DRAFT, enc(local));
+    picks = [];
+    await receive(sentToNote(local));
+    expect(picks[0].title).toContain("同じ題の記事が手元にあります");
+    expect(picks[0].items[0].detail).toContain("noteの下書き");
+  });
+
+  test("入れる作品が決まっていれば、その作品と同じ書庫だけを探す", async () => {
+    await withArticle();
+    const far = { ...MINE, id: "work_far", folderPath: path.join(fsPathOf("second"), "noteの下書き") };
+    placeWork(far);
+    disk.set(path.join(far.folderPath, "本文", "2026-11-28.md"), enc(local));
+    await receive(sentToNote(local, { id: "n2b3c4d5e6f7a" }));
+    expect(picks).toEqual([]);
+    expect(manuscripts().some((key) => key.endsWith(`2026-11-28_2_${TITLE}.md`))).toBe(true);
+
+    // アカウントの作品の中で書いた、まだ番号の無い記事には当たる（番号の付いた記事には当たらない）
+    disk.set(path.join(NOTE_FOLDER, "記事", "2026-12-05.md"), enc(local));
+    await receive(sentToNote(local, { id: "n3c4d5e6f7a8b" }));
+    expect(picks).toHaveLength(1);
+    expect(picks[0].items[0].detail).toContain("2026-12-05.md");
+  });
+
+  test("入れる作品を選んでもらったあとも、その作品の中を探す（小説の作品を選んだとき）", async () => {
+    const episode = path.join(NOVEL.folderPath, "本文", "お知らせ.md");
+    disk.set(episode, enc(local));
+    answers = ["氷の街", "この記事と結ぶ"];
+    await receive(sentToNote(local, { account: undefined }));
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事を入れる作品", "同じ題の記事が手元にあります。この記事ですか？"]);
+    expect(manuscripts()).toEqual([episode]);
+  });
+
+  test("投稿キットの案内が開いている・番号を書けないときは、結ばずにわけを言う", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(local));
+    const before = snapshot();
+    beginPostingKitSession(MINE.id);
+    try {
+      answers = ["この記事と結ぶ"];
+      await receive(sentToNote(local));
+    } finally {
+      endPostingKitSession(MINE.id);
+    }
+    expect(warned[0]).toContain("投稿キットの案内");
+    refuseWrites = (fsPath) => fsPath.includes("投稿状態.json");
+    answers = ["この記事と結ぶ"];
+    await receive(sentToNote(local));
+    expect(warned[1]).toContain("結べませんでした");
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("在るのに読めない原稿があるうちは、「同じ記事は無い」とみなして足さない", async () => {
+    placeWork(MINE);
+    disk.set(DRAFT, enc(local));
+    const before = snapshot();
+    locked.add(DRAFT);
+    await receive(sentToNote(local));
+    expect(snapshot()).toEqual(before);
+    expect(picks).toEqual([]);
+    expect(warned[0]).toContain("読めないため");
   });
 });
 
