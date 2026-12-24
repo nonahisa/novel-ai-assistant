@@ -270,14 +270,24 @@ export function parseInboxResult(
   };
 }
 
-/** 取り込みの結果を、知らせの一文にする */
+/**
+ * 取り込みの結果を、知らせの一文にする。`retryCount` は `refusedCount` のうち、パソコンの話を
+ * 一時的に読み書きできなかっただけのもの——まだ入っていないので、次にすることと一緒に先に言う
+ */
 export function describeInboxImport(
   outcome: Pick<OutboxImportOutcome, "importedCount" | "alreadyCount" | "refusedCount">,
-  brokenCount: number
+  brokenCount: number,
+  retryCount = 0
 ): string {
+  const refused = outcome.refusedCount - retryCount;
   const parts = [`${outcome.importedCount}件を入れました`];
-  if (outcome.refusedCount > 0) parts.push(`${outcome.refusedCount}件は入れませんでした`);
+  if (refused > 0) parts.push(`${refused}件は入れませんでした`);
   if (outcome.alreadyCount > 0) parts.push(`${outcome.alreadyCount}件は前に入れ済みでした`);
   if (brokenCount > 0) parts.push(`読めない箱が${brokenCount}つあります（受け取り箱に残しました）`);
-  return `原稿箱から${parts.join("。")}。`;
+  const waiting =
+    retryCount > 0
+      ? `原稿箱の${retryCount}件は、パソコンの話を読み書きできないので、まだ入れていません（受け取り箱に残してあります）。` +
+        "ほかのアプリで開いていれば閉じて、保存していない話は保存してから、「原稿箱取込」をもう一度押してください。"
+      : "";
+  return `${waiting}原稿箱から${parts.join("。")}。`;
 }

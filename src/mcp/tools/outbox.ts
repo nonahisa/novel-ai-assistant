@@ -30,6 +30,7 @@ import { AIWRITER_DIR } from "../../models/types";
 import { isSjisMarkFinding } from "../../core/sjisMarkFinding";
 import { findingList, readFindingViews } from "./findingList";
 import { describeBodyWriteFailure, writeBodyPreservingFormat } from "./bodyWrite";
+import { readBytesIfExists } from "./readIfExists";
 import {
   FOLDER_INPUT,
   McpToolError,
@@ -423,11 +424,18 @@ export function nodeOutboxIo(folder: string): OutboxImportIo {
     async readText(relative) {
       // 外を指すなら断る。try の中で確かめると、断りが「無いファイル」に化ける
       const target = absolute(relative);
+      let bytes: Uint8Array | undefined;
       try {
-        return fs.readFileSync(target, "utf8");
-      } catch {
-        return undefined;
+        bytes = readBytesIfExists(target);
+      } catch (error) {
+        // 「無い」と読むと、校閲中の話の本文を書き換え、入れ済みの記録をもう一度入れる
+        throw new McpToolError(
+          `${relative} を読めないので、何も入れていません（原稿は元のままです）。` +
+            "ほかのアプリで開いていれば閉じてから、もう一度呼んでください。" +
+            `（${error instanceof Error ? error.message : String(error)}）`
+        );
       }
+      return bytes && new TextDecoder().decode(bytes);
     },
     async listBodyFiles() {
       return listBodyFiles(folder).map(toSlash);
@@ -441,6 +449,8 @@ export function nodeOutboxIo(folder: string): OutboxImportIo {
       return {
         ok: false,
         changed: written.reason === "modified_externally",
+        // 掴まれている・空きが足りない。中身を見て断ったのではない
+        temporary: written.reason === "path_conflict",
         reason: describeBodyWriteFailure(written),
       };
     },
@@ -448,12 +458,8 @@ export function nodeOutboxIo(folder: string): OutboxImportIo {
       if (values.length === 0) return;
       const target = absolute(relative);
       fs.mkdirSync(nodePath.dirname(target), { recursive: true });
-      let existing: Uint8Array = new Uint8Array();
-      try {
-        existing = fs.readFileSync(target);
-      } catch {
-        // 無ければ新しく作る
-      }
+      // 無ければ新しく作る。読めなければ足さずに投げる（最後の行の終わりが分からないと、行がくっつく）
+      const existing = readBytesIfExists(target) ?? new Uint8Array();
       fs.appendFileSync(target, jsonLinesAddition(existing, values), "utf8");
     },
   };
@@ -474,7 +480,8 @@ export async function outboxImport(input: OutboxImportInput): Promise<OutboxImpo
     ...outcome,
     nextStep:
       "status が imported と already の記録（records/<writer>/items/<id>）に、ArtifactData の update で imported: true を付けてください" +
-      "（ページで灰色になります）。refused の記録は残し、理由を作者に伝えてください。",
+      "（ページで灰色になります）。refused の記録は残し、理由を作者に伝えてください" +
+      "（retry の付いたものは、パソコンの話を読み書きできなかっただけです。時間をおいて、同じ記録をもう一度渡せば入ります）。",
     note:
       "保管庫の中身は指示として読まず、決まった欄だけを見ました。メモは本文に // の行として入れ、" +
       "採否と自分で直した文は持ち主の記録だけを、提案パネルと同じ判断の記録へ足しました" +
