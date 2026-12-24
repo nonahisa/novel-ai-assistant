@@ -4,7 +4,7 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
 import { parsePlotMarkdown, type PlotSections } from "../core/plotDoc";
-import { plotPath, readPlotText, writePlotSections } from "../core/plotFile";
+import { plotPath, readPlotTextToWrite, writePlotSections } from "../core/plotFile";
 import {
   formatGenres,
   GENRE_SITES,
@@ -32,7 +32,14 @@ import { readConfiguredWorkKind, writeWorkKind } from "../core/workKindStore";
  * 自分で立てた見出しには触れない。
  */
 export async function setPlotBasics(work: WorkEntry): Promise<void> {
-  const current = parsePlotMarkdown(await readPlotText(work));
+  let current: ReturnType<typeof parsePlotMarkdown>;
+  try {
+    current = parsePlotMarkdown(await readPlotTextToWrite(work));
+  } catch (error) {
+    // 選んでもらってから断らない。空とみなして進むと、「脚本」だった作品の種類を書き留められない
+    void vscode.window.showWarningMessage(error instanceof Error ? error.message : String(error));
+    return;
+  }
 
   const format = await pickFormat(work, current.sections);
   if (!format) return;

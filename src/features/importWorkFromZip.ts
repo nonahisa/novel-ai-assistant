@@ -5,7 +5,7 @@ import { pathExists } from "../core/fileSystem";
 import { logFailure, logStep, useLogFile } from "../core/logger";
 import { messageOf } from "../core/errorMessage";
 import { parsePlotMarkdown } from "../core/plotDoc";
-import { readPlotText, writePlotSections } from "../core/plotFile";
+import { readPlotTextToWrite, writePlotSections } from "../core/plotFile";
 import {
   buildSynopsisMarkdown,
   SYNOPSIS_FILE,
@@ -620,7 +620,8 @@ async function writePlotFromInfo(
   work: WorkEntry,
   info: WorkInfo
 ): Promise<readonly string[]> {
-  const current = parsePlotMarkdown(await readPlotText(work));
+  // 読めないのを「空いている」と数えない（読めなければ投げ、呼び手がログへ残す）
+  const current = parsePlotMarkdown(await readPlotTextToWrite(work));
   const draft = plotDraftFromWorkInfo(info, current.sections);
   if (draft.labels.length === 0) return [];
 

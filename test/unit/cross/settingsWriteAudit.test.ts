@@ -148,14 +148,13 @@ describe("設定と台帳を書く経路", () => {
     }
   });
 
-  test("**退避してから作り直す型は、退避を取ってから消している**", () => {
-    // `mode: "create"` は既にあれば失敗する。だから呼ぶ側は
-    // 「控えを取る → 消す → 作り直す」の順で通す。順を違えると、
-    // 消したあとに書けなくて原稿も控えも無い状態になる
+  test("**plot.md を書く部品は、自分で消して作り直さない**", () => {
+    // 在るものの書き換えは本文と同じ口（照合・控え・1回の名前の変更）に任せ、
+    // ここが自分で書くのは「無い」と分かったときの新規作成だけ（2026-12-24）
     const source = readFileSync(resolve(CORE, "plotFile.ts"), "utf8");
-    const backup = source.indexOf("createManagedRecoveryPath(target)");
-    const remove = source.indexOf("workspace.fs.delete(path.toUri(target)");
-    expect(backup).toBeGreaterThan(0);
-    expect(remove).toBeGreaterThan(backup);
+    expect(source).not.toContain("workspace.fs.delete(");
+    expect(source).not.toContain("workspace.fs.stat(");
+    expect(source).toContain("writeTextFilePreferringOpenDocument(");
+    expect(source).toContain("readBytesIfExists(");
   });
 });

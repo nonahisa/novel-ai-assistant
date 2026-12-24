@@ -26,6 +26,7 @@ import { emptySynopsisSet } from "../models/synopsis";
 import { refreshSynopsisDoc } from "./generateBlurb";
 import { buildSchemaFiles, SCHEMA_DIR } from "../core/settingsSchema";
 import { logFailure, useLogFile } from "../core/logger";
+import { readBytesIfExists } from "../core/ledgerRead";
 import { whenNoticePicked } from "../views/notify";
 
 /**
@@ -81,23 +82,34 @@ export function isGeneratedDoc(existing: string): boolean {
   return existing.includes(GENERATED_MARKER);
 }
 
-/** 既存ファイルが作者の手書きなら true（＝書き込んではいけない） */
-async function isAuthorWritten(target: string): Promise<boolean> {
+/**
+ * 書き込んでよいか。
+ *
+ * - `writable`：まだ無いか、この機能が作ったもの
+ * - `author`：作者の手書き（書き込んではいけない）
+ * - `unreadable`：在るのに読めない。**作者のものかもしれないので書かない。** 書き込みはこの読みと
+ *   別に通ってしまうので、「書き込み側で失敗する」は当てにならない（2026-12-24 に再現）
+ */
+async function docOwnership(target: string): Promise<"writable" | "author" | "unreadable"> {
+  let bytes: Uint8Array | undefined;
   try {
-    const bytes = await vscode.workspace.fs.readFile(path.toUri(target));
-    return !isGeneratedDoc(new TextDecoder().decode(bytes));
+    bytes = await readBytesIfExists(target);
   } catch (error) {
-    // 読めない理由が「まだ無い」なら書いてよい。
-    // 権限などの他の失敗は、書き込み側で改めて失敗させる
-    if (
-      error instanceof vscode.FileSystemError &&
-      error.code === "FileNotFound"
-    ) {
-      return false;
-    }
-    return false;
+    logFailure("設定資料集：いまの文書を読めなかったので書かなかった", {
+      ファイル: path.basename(target),
+      詳細: error instanceof Error ? error.message : String(error),
+    });
+    return "unreadable";
   }
+  if (!bytes) return "writable";
+  return isGeneratedDoc(new TextDecoder().decode(bytes)) ? "writable" : "author";
 }
+
+/**
+ * 読めなかったと知らせてある文書（場所）。抽出のあとの自動の作り直しは何度も走るので、
+ * 同じ知らせを繰り返さない。読めたら外し、次に読めなくなったときはまた知らせる
+ */
+const unreadableNotified = new Set<string>();
 
 async function fileExists(target: string): Promise<boolean> {
   try {
@@ -317,6 +329,8 @@ export async function generateSettingsDocs(
   const skipped: string[] = [];
   /** 作者が書いたと判断して触らなかったファイル */
   const protectedFiles: string[] = [];
+  /** 在るのに読めず、触らなかったファイル（場所） */
+  const unreadableFiles: string[] = [];
 
   for (const doc of docs) {
     if (!doc.hasContent) {
@@ -324,7 +338,13 @@ export async function generateSettingsDocs(
       continue;
     }
     const target = path.join(settingsDir, doc.fileName);
-    if (await isAuthorWritten(target)) {
+    const ownership = await docOwnership(target);
+    if (ownership === "unreadable") {
+      unreadableFiles.push(target);
+      continue;
+    }
+    unreadableNotified.delete(target);
+    if (ownership === "author") {
       protectedFiles.push(doc.fileName);
       continue;
     }
@@ -358,9 +378,22 @@ export async function generateSettingsDocs(
     );
   }
 
+  // 自動（silent）では、もう知らせてある文書は繰り返さない。押して作ったときは毎回知らせる
+  const toNotify = options.silent
+    ? unreadableFiles.filter((target) => !unreadableNotified.has(target))
+    : unreadableFiles;
+  if (toNotify.length > 0) {
+    for (const target of toNotify) unreadableNotified.add(target);
+    void vscode.window.showWarningMessage(
+      `${toNotify.map((target) => `設定/${path.basename(target)}`).join("・")} を読めないので、` +
+        "作り直していません（元のままです）。ほかのアプリで開いていれば閉じてから、" +
+        "「設定資料集出力」をもう一度押してください。"
+    );
+  }
+
   if (written.length === 0) {
     if (options.silent) return;
-    if (protectedFiles.length > 0) return;
+    if (protectedFiles.length > 0 || unreadableFiles.length > 0) return;
     // 種別を絞って呼ばれたときに「資料が無い」とだけ言うと、
     // 何の資料が無いのか分からない
     const target = options.kinds

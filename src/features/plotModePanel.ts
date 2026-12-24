@@ -7,7 +7,7 @@ import type { Chapter } from "../models/chapter";
 import type { ChapterSynopsis } from "../models/synopsis";
 import type { WorkFormatKey } from "../core/workFormat";
 import { PLOT_SECTIONS } from "../core/plotDoc";
-import { readPlotText, writePlotText } from "../core/plotFile";
+import { readPlotText, rewritePlotFile } from "../core/plotFile";
 import {
   EPISODE_PLOT_CHECK_LABELS,
   PLOT_MODE_AI_COMMANDS,
@@ -501,21 +501,27 @@ class PlotModePanel {
    *    だけ。`computeMinimalEdit`）。作者が書きかけの内容を持ったまま
    *    ディスクへ書くと、その未保存の分が消える。Ctrl+Z で戻せるのも
    *    こちらだけである
-   * 2. 開いていなければ、既存の書き込み経路（`writePlotText`。
-   *    退避→新規作成）でディスクへ書く
+   * 2. 開いていなければ、plot.md を書き換える口（`rewritePlotFile`）で
+   *    ディスクへ書く。**その場で読み直した中身へ足す**——在るのに読めない
+   *    ときは書かずに投げる（空とみなすと、見出し1つだけの文書に置き換わる）
    */
   private async addSection(key: string): Promise<void> {
     const def = PLOT_SECTIONS.find((section) => section.key === key);
     if (!def) return;
 
     const document = this.openPlotDocument();
-    const before = document
-      ? document.getText()
-      : await readPlotText(this.work);
-    const after = appendPlotSection(before, def.key, {
-      workTitle: this.work.title,
-    });
-    if (after === before) {
+    const append = (text: string): string =>
+      appendPlotSection(text, def.key, { workTitle: this.work.title });
+    let after = "";
+    let added: boolean;
+    const before = document?.getText() ?? "";
+    if (document) {
+      after = append(before);
+      added = after !== before;
+    } else {
+      added = await rewritePlotFile(this.plotFile, (current) => (after = append(current)));
+    }
+    if (!added) {
       // 候補は「まだ無い見出し」を指す言葉なので、ここへ来るのは
       // 画面が古かったときだけ。**作者の文章は塗り潰さない**
       void vscode.window.showInformationMessage(
@@ -544,17 +550,15 @@ class PlotModePanel {
           return;
         }
       }
-    } else {
-      await writePlotText(this.plotFile, after);
     }
 
     await this.load();
     // 足した見出しの場所を見せる。押したのに画面が動かないと、
     // どこへ入ったのか探すことになる
-    const added = listPlotHeadings(after).find(
+    const place = listPlotHeadings(after).find(
       (entry) => entry.heading === def.heading
     );
-    if (added) await showPlotDocument(this.plotFile, added.line);
+    if (place) await showPlotDocument(this.plotFile, place.line);
   }
 
   /**
