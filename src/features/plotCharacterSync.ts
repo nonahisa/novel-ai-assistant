@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import type { WorkEntry } from "../models/types";
 import { CharacterStore } from "../core/characterStore";
 import { PendingUpdateStore, type PendingUpdate } from "../core/pendingUpdates";
@@ -110,9 +111,12 @@ export async function syncPlotCharacters(
     // 読めない人物設定があるまま突き合わせると、「資料に居ない」と
     // 判断して同じ人物の新規案を出してしまう。覚え書きも残さない
     // （直したあとの保存で、もう一度やり直せるようにする）
-    void vscode.window.showWarningMessage(
+    showLoadErrorNotice(
+      work,
+      "warning",
       `読み込めない人物設定が ${loaded.errors.length} 件あるため、` +
-        "プロットからの反映を見送りました。"
+        "プロットからの反映を見送りました。",
+      loaded.errors
     );
     return { ...EMPTY };
   }

@@ -1,5 +1,7 @@
 import { openGeneratedMarkdown, revealFolder } from "../views/openDocument";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import * as path from "../core/paths";
 import { WorkEntry } from "../models/types";
@@ -51,9 +53,12 @@ export async function exportImeDictionary(
   const loaded = await loadDictionaryForWork(work);
   if (!loaded.ok) {
     // 読めない設定があるまま書き出すと、欠けた辞書が正しく見えてしまう
-    await vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       "読み込めない設定ファイルがあるため、辞書を書き出しませんでした。" +
-        `（${loaded.errorFiles.join("、")}）`
+        `（${loaded.errorFiles.join("、")}）`,
+      loaded.errors
     );
     return;
   }
@@ -71,7 +76,7 @@ export async function loadDictionaryForWork(
   work: WorkEntry
 ): Promise<
   | { ok: true; built: ReturnType<typeof buildDictionary> }
-  | { ok: false; errorFiles: string[] }
+  | { ok: false; errorFiles: string[]; errors: RecordLoadError[] }
 > {
   const loadedCharacters = await new CharacterStore(work).loadAll();
   const loadedAbilities = await createAbilityStore(work).loadAll();
@@ -87,7 +92,7 @@ export async function loadDictionaryForWork(
     ...loadedWorld.errors,
   ];
   if (errors.length > 0) {
-    return { ok: false, errorFiles: errors.map((error) => error.file) };
+    return { ok: false, errorFiles: errors.map((error) => error.file), errors };
   }
 
   const built = buildDictionary({

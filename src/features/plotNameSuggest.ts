@@ -1,5 +1,6 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { UTF8_CONVERT_HINT, asSentence } from "../core/utf8ConvertHint";
 import { offerUtf8Conversion } from "./utf8ConvertOffer";
@@ -180,8 +181,11 @@ export async function suggestPlotNames(
   if (loaded.errors.length > 0) {
     // 読めない人物があるまま突き合わせると、名前のある人を「役名だけ」と
     // 見てしまう（プロットからの反映 6.4.9 と同じ判断）
-    void vscode.window.showWarningMessage(
-      `読み込めない人物設定が ${loaded.errors.length} 件あるため、名前の候補を出せません。`
+    showLoadErrorNotice(
+      work,
+      "warning",
+      `読み込めない人物設定が ${loaded.errors.length} 件あるため、名前の候補を出せません。`,
+      loaded.errors
     );
     return undefined;
   }

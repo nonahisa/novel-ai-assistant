@@ -5,6 +5,7 @@ import * as path from "./paths";
 import { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import { hashBytes } from "./textFile";
+import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 import {
   detectJsonFileFormat,
   formatJsonForFile,
@@ -114,13 +115,13 @@ export class SettingsStore<T extends StorableRecord> {
   /** 全件を読み込む。壊れたJSONは読み飛ばし、エラーとして返す */
   async loadAll(): Promise<{
     records: T[];
-    errors: Array<{ file: string; message: string }>;
+    errors: RecordLoadError[];
   }> {
     this.snapshots.clear();
     const directory = await this.dir();
     const records: T[] = [];
-    const errors: Array<{ file: string; message: string }> = [];
-    const loadedIds = new Set<string>();
+    const errors: RecordLoadError[] = [];
+    const loadedIds = new LoadedIds(this.options.directoryName);
     const loadedSnapshots = new Map<string, Snapshot>();
 
     let entries: [string, vscode.FileType][];
@@ -156,11 +157,12 @@ export class SettingsStore<T extends StorableRecord> {
         ) {
           throw new Error(`ファイル名とID「${record.id}」が一致しません。`);
         }
-        if (loadedIds.has(record.id)) {
+        try {
+          loadedIds.add(record.id, name, `ID「${record.id}」が重複しています。`);
+        } catch (error) {
           loadedSnapshots.delete(record.id);
-          throw new Error(`ID「${record.id}」が重複しています。`);
+          throw error;
         }
-        loadedIds.add(record.id);
         records.push(record);
         loadedSnapshots.set(record.id, {
           filePath: full,
@@ -169,10 +171,7 @@ export class SettingsStore<T extends StorableRecord> {
       } catch (e) {
         // 作者が手で編集して壊れた可能性がある。
         // 勝手に修復・上書きせず、エラーとして報告する。
-        errors.push({
-          file: name,
-          message: e instanceof Error ? e.message : String(e),
-        });
+        errors.push(recordLoadErrorOf(name, e));
       }
     }
 

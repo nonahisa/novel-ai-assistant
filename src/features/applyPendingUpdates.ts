@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { WorkEntry } from "../models/types";
 import {
@@ -198,7 +200,7 @@ export interface PendingUpdateReview {
    * **1件でもあれば組み立てない。** 差分の相手が欠けたまま並べると、
    * 更新のはずの案が「新しく作る」に見える
    */
-  characterErrors: Array<{ file: string; message: string }>;
+  characterErrors: RecordLoadError[];
   characterStore: CharacterStore;
   pendingStore: PendingUpdateStore;
   /** 新規案の採番に使う顔ぶれ。**承認するたびに増やす** */
@@ -340,7 +342,7 @@ export interface PendingSettingsReview {
    * 並べると、居るはずの場所が「消えた」と読まれて案が捨てられる
    * （人物で「1件でもあれば組み立てない」としているのと同じ理由）
    */
-  ledgerErrors: Array<{ kind: PendingSettingsKind; file: string; message: string }>;
+  ledgerErrors: Array<{ kind: PendingSettingsKind } & RecordLoadError>;
   ledgers: Partial<Record<PendingSettingsKind, SettingsLedger>>;
   pendingStore: PendingSettingsUpdateStore;
 }
@@ -819,13 +821,19 @@ export async function applyPendingCharacterUpdates(
     if (settingsReview.totalPending === 0) {
       // 台帳の案は人物設定を読まずに採れるので、止めずに出す
       if (panel) await primeLedger?.({ quiet: false });
-      await vscode.window.showErrorMessage(
-        "読み込めない人物設定があるため、反映を中止しました。" + `（${files}）`
+      showLoadErrorNotice(
+        work,
+        "error",
+        "読み込めない人物設定があるため、反映を中止しました。" + `（${files}）`,
+        review.characterErrors
       );
       return;
     }
-    await vscode.window.showErrorMessage(
-      "読み込めない人物設定があるため、人物の更新は見合わせました。" + `（${files}）`
+    showLoadErrorNotice(
+      work,
+      "error",
+      "読み込めない人物設定があるため、人物の更新は見合わせました。" + `（${files}）`,
+      review.characterErrors
     );
   }
   if (settingsReview.ledgerErrors.length > 0) {
@@ -836,10 +844,13 @@ export async function applyPendingCharacterUpdates(
         )
       ),
     ].join("・");
-    await vscode.window.showWarningMessage(
+    showLoadErrorNotice(
+      work,
+      "warning",
       `読み込めない設定資料があるため、${kinds}の更新は見合わせました。` +
         `（${settingsReview.ledgerErrors.map((error) => error.file).join("、")}）` +
-        "ファイルを直してから、もう一度お試しください。"
+        "ファイルを直してから、もう一度お試しください。",
+      settingsReview.ledgerErrors
     );
   }
 

@@ -1,4 +1,6 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import {
@@ -254,9 +256,12 @@ async function collectUsedKeys(
       work: work.title,
       errors: loaded.errors,
     });
-    void vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       `${choice.label}の資料に読めないファイルがあるため、項目を足せません（${files}）。` +
-        "外した項目の値と新しい項目が混ざらないよう、ファイルを直してから、もう一度お試しください。"
+        "外した項目の値と新しい項目が混ざらないよう、ファイルを直してから、もう一度お試しください。",
+      loaded.errors
     );
     return undefined;
   }
@@ -269,7 +274,7 @@ async function collectUsedKeys(
 
 interface LoadedRecords {
   records: Array<{ customFields?: Record<string, string> }>;
-  errors: Array<{ file: string; message: string }>;
+  errors: RecordLoadError[];
 }
 
 async function loadRecordsOf(

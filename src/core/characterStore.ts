@@ -26,6 +26,7 @@ import {
   type JsonFileFormat,
 } from "./jsonFileFormat";
 import { messageOf } from "./errorMessage";
+import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 
 interface CharacterSnapshot {
   filePath: string;
@@ -108,13 +109,13 @@ export class CharacterStore {
   /** 全人物を読み込む。壊れたJSONは読み飛ばし、エラーとして返す */
   async loadAll(): Promise<{
     characters: Character[];
-    errors: Array<{ file: string; message: string }>;
+    errors: RecordLoadError[];
   }> {
     this.snapshots.clear();
     const d = await this.dir();
     const characters: Character[] = [];
-    const errors: Array<{ file: string; message: string }> = [];
-    const loadedIds = new Set<string>();
+    const errors: RecordLoadError[] = [];
+    const loadedIds = new LoadedIds("characters");
     const loadedSnapshots = new Map<string, CharacterSnapshot>();
 
     let entries: [string, vscode.FileType][];
@@ -142,11 +143,12 @@ export class CharacterStore {
         if (name !== `${character.id}.json` && !name.startsWith(`${character.id}_`)) {
           throw new Error(`ファイル名と人物ID「${character.id}」が一致しません。`);
         }
-        if (loadedIds.has(character.id)) {
+        try {
+          loadedIds.add(character.id, name, `人物ID「${character.id}」が重複しています。`);
+        } catch (error) {
           loadedSnapshots.delete(character.id);
-          throw new Error(`人物ID「${character.id}」が重複しています。`);
+          throw error;
         }
-        loadedIds.add(character.id);
         characters.push(character);
         loadedSnapshots.set(character.id, {
           filePath: full,
@@ -155,10 +157,7 @@ export class CharacterStore {
       } catch (e) {
         // 作者が手で編集して壊れた可能性がある。
         // 勝手に修復・上書きせず、エラーとして報告する。
-        errors.push({
-          file: name,
-          message: e instanceof Error ? e.message : String(e),
-        });
+        errors.push(recordLoadErrorOf(name, e));
       }
     }
 

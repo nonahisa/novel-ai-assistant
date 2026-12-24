@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import * as path from "../core/paths";
 import { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
@@ -167,19 +168,26 @@ export async function generateSettingsDocs(
   ];
   if (errors.length > 0) {
     const detail = errors.map((e) => `${e.file}: ${e.message}`).join("\n");
-    const action = await vscode.window.showErrorMessage(
+    showLoadErrorNotice(
+      work,
+      "error",
       "読み込めない設定ファイルがあるため、資料を生成しませんでした。" +
         "欠けたまま資料を作ると、不足に気づけないためです。",
-      "詳細を表示",
-      "閉じる"
+      errors,
+      [
+        {
+          label: "詳細を表示",
+          act: async () => {
+            const doc = await vscode.workspace.openTextDocument({
+              content: detail,
+              language: "text",
+            });
+            await vscode.window.showTextDocument(doc);
+          },
+        },
+        { label: "閉じる" },
+      ]
     );
-    if (action === "詳細を表示") {
-      const doc = await vscode.workspace.openTextDocument({
-        content: detail,
-        language: "text",
-      });
-      await vscode.window.showTextDocument(doc);
-    }
     return;
   }
 

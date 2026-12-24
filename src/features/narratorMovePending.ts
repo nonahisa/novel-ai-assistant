@@ -1,6 +1,7 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import type { WorkEntry } from "../models/types";
 import type { Character } from "../models/character";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { CharacterStore } from "../core/characterStore";
 import { PendingUpdateStore } from "../core/pendingUpdates";
 import { loadExcerptSources } from "../core/manuscriptSources";
@@ -94,7 +95,7 @@ export interface PendingNarratorMoveReview {
   totalPending: number;
   pendingErrors: Array<{ file: string; message: string }>;
   /** 読めなかった人物設定。1件でもあれば組み立てない（片付けもしない） */
-  characterErrors: Array<{ file: string; message: string }>;
+  characterErrors: RecordLoadError[];
   store: PendingNarratorMoveStore;
 }
 

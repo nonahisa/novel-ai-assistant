@@ -3,6 +3,7 @@ import { reportStepStopped } from "../core/suiteAiSignals";
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import { targetsFor, toBrief } from "../core/foreshadowTargets";
 import * as vscode from "vscode";
+import { showLoadErrorNotice } from "./duplicateIdRepair";
 import * as path from "../core/paths";
 import type { WorkEntry } from "../models/types";
 import type { Foreshadow } from "../models/foreshadow";
@@ -1335,10 +1336,13 @@ async function loadLedger(
   try {
     const loaded = await createForeshadowStore(work).loadAll();
     if (loaded.errors.length > 0) {
-      void vscode.window.showWarningMessage(
+      showLoadErrorNotice(
+        work,
+        "warning",
         `読み込めない伏線が ${loaded.errors.length} 件あります（${loaded.errors
           .map((error) => error.file)
-          .join("、")}）。残りだけを見ます。`
+          .join("、")}）。残りだけを見ます。`,
+        loaded.errors
       );
     }
     return { records: loaded.records };

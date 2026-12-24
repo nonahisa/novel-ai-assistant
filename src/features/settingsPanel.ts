@@ -1,5 +1,14 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
 import * as vscode from "vscode";
+import { ownerReplaced, type OpenedRecord } from "../core/duplicateIds";
+import {
+  canRepairDuplicateIds,
+  hasStoppedRepair,
+  repairDuplicateIds,
+  type SettledId,
+} from "./duplicateIdRepair";
+import { kindOfSettingsFile } from "../core/externalChanges";
+import type { RecordLoadError } from "../core/recordLoadError";
 import { listenForFocusWithoutPointer, showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { WorkEntry } from "../models/types";
 import {
@@ -296,6 +305,29 @@ export function describeSettingsLoadErrors(
 /** パネルが扱う設定レコード。種別が増えるたびに union を書き足さないための別名 */
 type SettingsRecord = Character | Ability | Organization | Location | WorldItem;
 
+/** 種類 → 設定フォルダーの下の置き場（番号の重なりの印と突き合わせる） */
+const DIRECTORY_OF: Readonly<Record<SettingsKind, string>> = {
+  character: "characters",
+  ability: "abilities",
+  organization: "organizations",
+  location: "locations",
+  world: "world",
+};
+
+const openedKey = (kind: SettingsKind, id: string, name: string): string =>
+  JSON.stringify([kind, id, name]);
+
+/** 画面で開いた1件の控えと、それがどの資料のものか */
+interface OpenedEntry extends OpenedRecord {
+  readonly kind: SettingsKind;
+  readonly id: string;
+  /** 開いたときの名前。画面はこの名前で送ってくる（保存で改名しても、届くまでは古い名前） */
+  readonly openedName: string;
+}
+
+/** 番号の重なりを直した1件（画面へ送る形） */
+type RenumberedItem = { kind: SettingsKind; name: string; oldId: string; newId: string };
+
 /** 作品ごとに1枚だけ開く。同じ作品で何枚も開いても混乱するだけ */
 const openPanels = new Map<string, SettingsPanel>();
 
@@ -572,7 +604,15 @@ export class SettingsPanel {
   private customFieldSet: CustomFieldSet = emptyCustomFieldSet();
   /** 「反映待ちの更新が N 件あります」。0件なら空で、画面は入口を隠す */
   private pendingUpdatesText = "";
-  private loadErrors: Array<{ file: string; message: string }> = [];
+  private loadErrors: RecordLoadError[] = [];
+  /** 番号の重なりの直しが、途中で止まったままか（設計書5.5.5.1）。資料を読むたびに1回だけ見る */
+  private repairStopped = false;
+  /** いま番号が重なっているもの（`置き場/番号`）。資料を読むたびに作り直す */
+  private duplicatedIds: ReadonlySet<string> | undefined;
+  /** 開いた1件の控え（種類・番号・名前 → 控え）。いまの番号の持ち主と見比べる */
+  private openedRecords: Map<string, OpenedEntry> | undefined;
+  /** このパネルを開いてから直した番号の重なり。AIの答えを待つ間に直されたものを後から追う */
+  private renumberings: RenumberedItem[][] | undefined;
   /**
    * 人物のうち読み込めなかったファイル。重複の候補（設計書6.5.4）を出すかを決める。
    * ほかの種類の壊れたファイルでは止めない（詳細メニューの「重複をまとめる」と同じ）
@@ -650,7 +690,7 @@ export class SettingsPanel {
    * こちらの控えで引く（画面から返った文字列で資料を動かさない）。
    * `recordId` はその案を出した人物
    */
-  private narratorMoves: { recordId: string; items: NarratorMoveItem[] } | undefined;
+  private narratorMoves: { recordId: string; name: string; items: NarratorMoveItem[] } | undefined;
   /** 画面が「ready」を返したか。開いた直後に送っても届かないため見張る */
   private ready = false;
   private readyWaiters: Array<() => void> = [];
@@ -885,6 +925,62 @@ export class SettingsPanel {
     this.post({ type: "readingFilled", kind, id, reading, ...(alias ? { alias } : {}) });
   }
 
+  /**
+   * 番号の重なりを直したことを画面へ伝える（設計書5.5.5.1）。
+   *
+   * 画面は開いている1件を番号で覚えている。番号を替えた人物を開いたままにすると、
+   * 次の［保存］が、元の番号を保った**別の人物**へ書き込んでしまう
+   */
+  followRenumbered(settled: readonly SettledId[]): void {
+    const records = settled.flatMap(({ directory, name, oldId, newId }): RenumberedItem[] => {
+      const kind = kindOfSettingsFile(`/${directory}/${oldId}.json`);
+      return kind && kind !== "customFields" ? [{ kind, name, oldId, newId }] : [];
+    });
+    const from = (this.renumberings ??= []).length;
+    this.renumberings.push(records);
+    for (const entry of [...(this.openedRecords?.values() ?? [])]) {
+      if (!records.some((record) => record.kind === entry.kind && record.oldId === entry.id)) continue;
+      const newId = this.renumberedSince(from, entry.kind, entry.id, entry.openedName);
+      if (!newId) continue;
+      // 開いている1件の番号はここで合う。重なっていた印を残すと、このあとほかの機械で
+      // 改名されただけのものまで「別の資料」と見て断ってしまう
+      const names = new Map(entry.names);
+      for (const record of records) if (record.kind === entry.kind) names.set(record.newId, record.name);
+      this.openedRecords?.set(openedKey(entry.kind, newId, entry.openedName), {
+        ...entry,
+        id: newId,
+        names,
+        sawDuplicate: false,
+      });
+    }
+    if (this.narratorMoves) {
+      const { recordId, name } = this.narratorMoves;
+      this.narratorMoves.recordId = this.renumberedSince(from, "character", recordId, name) ?? "";
+    }
+    this.post({ type: "renumbered", records });
+  }
+
+  /**
+   * `from` 回目より後の直しで、この資料が何番になったか。直しに入っていなければ元の番号。
+   * 同じ名前どうしで決められなければ undefined（どちらかへ当てずっぽうで書かない）
+   */
+  private renumberedSince(
+    from: number,
+    kind: SettingsKind,
+    id: string,
+    name: string
+  ): string | undefined {
+    let current = id;
+    for (const records of (this.renumberings ?? []).slice(from)) {
+      const same = records.filter((record) => record.kind === kind && record.oldId === current);
+      if (same.length === 0) continue;
+      const mine = same.filter((record) => record.name === name);
+      if (mine.length !== 1) return undefined;
+      current = mine[0].newId;
+    }
+    return current;
+  }
+
   async initialize(): Promise<void> {
     const nonce = createNonce();
     this.panel.webview.html = buildSettingsPanelHtml(
@@ -914,6 +1010,24 @@ export class SettingsPanel {
       ...loadedOrganizations.errors,
       ...loadedWorld.errors,
     ];
+    this.repairStopped = await hasStoppedRepair(this.work);
+    this.duplicatedIds = new Set(
+      this.loadErrors.flatMap(({ duplicate }) =>
+        duplicate ? [`${duplicate.directory}/${duplicate.id}`] : []
+      )
+    );
+    for (const [key, entry] of this.openedRecords ?? []) {
+      if (this.isDuplicated(entry.kind, entry.id)) {
+        if (!entry.sawDuplicate) this.openedRecords?.set(key, { ...entry, sawDuplicate: true });
+      } else if (
+        entry.sawDuplicate &&
+        this.find(entry.kind, entry.id) &&
+        !ownerReplaced(entry, entry.openedName, entry.id, this.recordsOf(entry.kind))
+      ) {
+        // 同期の途中で、改名の前と後のファイルが一瞬2つ見えただけだった
+        this.openedRecords?.set(key, { ...entry, sawDuplicate: false });
+      }
+    }
 
     // 能力体系が壊れていても、人物と場所は読めるので画面は出す
     try {
@@ -1154,6 +1268,7 @@ export class SettingsPanel {
   private detailOf(kind: SettingsKind, id: string): DetailView | undefined {
     const record = this.find(kind, id);
     if (!record) return undefined;
+    this.rememberOpened(kind, record, record.name);
 
     if (kind === "character") {
       const character = record as Character;
@@ -1450,8 +1565,92 @@ export class SettingsPanel {
     };
   }
 
-  private async handleMessage(message: PanelMessage): Promise<void> {
+  /**
+   * 画面で開いたままの1件の番号が、**いまは別の資料のもの**なら、その資料を返す（設計書5.5.5.1）。
+   *
+   * 番号の重なりの直しが途中で止まる・ほかのパソコンで直した結果が届くと、番号の持ち主が
+   * 入れ替わる。画面は番号で覚えているので、気づかずに書くと乙の欄の字が甲に入る。
+   *
+   * 名前が同じなら同じ資料と見る（`openedName` は開いたときの名前で、作者がいま欄に
+   * 打っている名前ではない。画面での改名はここに掛からない）。ほかの機械で改名されただけの
+   * ものは通す。見分け方は `ownerReplaced`。
+   */
+  private replacedRecord(
+    kind: SettingsKind,
+    id: string,
+    openedName: string
+  ): SettingsRecord | undefined {
+    const now = this.find(kind, id);
+    if (!now || now.name === openedName) return undefined;
+    // 重なっているあいだは、どちらのファイルが読めているかが一覧の順しだいで替わる
+    if (this.isDuplicated(kind, id)) return now;
+    const opened = this.openedRecords?.get(openedKey(kind, id, openedName));
+    // 控えが無いのは、番号を直したあとに古い番号で届いた便だけ
+    if (!opened) return now;
+    return ownerReplaced(opened, openedName, id, this.recordsOf(kind)) ? now : undefined;
+  }
+
+  /** 開いた（または保存した）1件を控える。`openedName` は画面が送ってくる名前 */
+  private rememberOpened(kind: SettingsKind, record: SettingsRecord, openedName: string): void {
+    (this.openedRecords ??= new Map()).set(openedKey(kind, record.id, openedName), {
+      kind,
+      id: record.id,
+      openedName,
+      record,
+      names: new Map(this.recordsOf(kind).map((item) => [item.id, item.name])),
+      sawDuplicate: this.isDuplicated(kind, record.id),
+    });
+  }
+
+  /** いま、同じ番号のファイルが2つ以上あるか */
+  private isDuplicated(kind: SettingsKind, id: string): boolean {
+    return this.duplicatedIds?.has(`${DIRECTORY_OF[kind]}/${id}`) === true;
+  }
+
+  /**
+   * 持ち主が替わっていたときの断り。**名前が変わっただけのときと、別の資料になったときの
+   * どちらでも正しい案内にする**（見分けられないので断っている）。選び直すと欄が描き直される
+   * ので、先に写すよう書く。元の名前の資料がもう無ければ、それを選ぶようには言わない
+   */
+  private describeReplaced(kind: SettingsKind, id: string, openedName: string, nowName: string): string {
+    if (this.isDuplicated(kind, id)) {
+      // 元の資料もまだ在る。選び直しても、番号を直すまではどちらも保存できない
+      return (
+        `「${openedName}」と「${nowName}」が同じ番号になっているので、何も変えていません。書いた字は残しています。` +
+        "一覧の上の［番号の重なりの修正］で直してください。"
+      );
+    }
+    const remains = this.recordsOf(kind).some((item) => item.id !== id && item.name === openedName);
+    return (
+      `開いていた「${openedName}」は、いまは「${nowName}」になっています。何も変えていません。` +
+      (remains
+        ? `書いた字を写してから、名前が変わっただけなら「${nowName}」を、別の資料なら「${openedName}」を、一覧で選び直してください。`
+        : `書いた字を写してから、一覧で「${nowName}」を選び直し、同じ資料かを確かめてください。`)
+    );
+  }
+
+  private recordsOf(kind: SettingsKind): readonly SettingsRecord[] {
+    if (kind === "character") return this.characters;
+    if (kind === "ability") return this.abilities;
+    if (kind === "organization") return this.organizations;
+    if (kind === "world") return this.worldItems;
+    return this.locations;
+  }
+
+  private async handleMessage(
+    message: PanelMessage & { openedName?: string }
+  ): Promise<void> {
     try {
+      if (message.openedName !== undefined && "kind" in message && "id" in message && message.kind && message.id) {
+        const now = this.replacedRecord(message.kind, message.id, message.openedName);
+        if (now) {
+          this.post({
+            type: "refused",
+            message: this.describeReplaced(message.kind, message.id, message.openedName, now.name),
+          });
+          return;
+        }
+      }
       switch (message.type) {
         case "ready":
           this.markReady();
@@ -1466,7 +1665,7 @@ export class SettingsPanel {
           this.postDetail(message.kind, message.id);
           return;
         case "save":
-          await this.handleSave(message.kind, message.id, message.edits);
+          await this.handleSave(message.kind, message.id, message.edits, message.openedName);
           return;
         case "enrich":
           await this.handleEnrich(message.kind, message.id, message.notes);
@@ -1566,6 +1765,10 @@ export class SettingsPanel {
           return;
         case "openPendingUpdates":
           await this.handleOpenPendingUpdates();
+          return;
+        case "repairDuplicateIds":
+          // 選ぶ窓を待たない。放っておかれても、パネルのほかの操作を止めない
+          void repairDuplicateIds(this.work);
           return;
       }
     } catch (error) {
@@ -2120,16 +2323,26 @@ export class SettingsPanel {
   private async handleSave(
     kind: SettingsKind,
     id: string,
-    edits: Record<string, string>
+    edits: Record<string, string>,
+    openedName?: string
   ): Promise<void> {
+    // **断るときは "refused" で送る。** "error" は詳細を描き直すので、作者の書きかけが消える
     const record = this.find(kind, id);
     if (!record) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.post({ type: "refused", message: "選択した設定が見つかりません。" });
       return;
     }
 
     const updated = this.applyEdits(kind, record, toRecordEdits(edits));
-    await this.persist(kind, updated);
+    try {
+      await this.persist(kind, updated);
+    } catch (error) {
+      this.post({ type: "refused", message: describeError(error) });
+      return;
+    }
+    // 画面へ届くまでに、もう一度［保存］が押されることがある。名前と中身を替えた保存だと
+    // 開いたときの記録とは似ていないので、保存したものを控え直しておく
+    this.rememberOpened(kind, updated, openedName ?? record.name);
     await this.reloadAfterSave(kind, id, "保存しました。");
   }
 
@@ -2235,6 +2448,10 @@ export class SettingsPanel {
       return;
     }
 
+    // 反映のときに、提案を作ったときの資料と番号の持ち主を見比べる
+    this.rememberOpened(kind, record, record.name);
+    const settledBefore = this.renumberings?.length ?? 0;
+
     // AIで再読込は設定資料の抽出と同じ仕事なので、割当も抽出に揃える
     const resolved = await ensureConfigured(this.registry, "extract");
     if (!resolved) return;
@@ -2326,7 +2543,11 @@ export class SettingsPanel {
     const moves = narration
       ? findNarratorMoves(record as Character, narration.context, narration.sources)
       : [];
-    this.narratorMoves = moves.length > 0 ? { recordId: record.id, items: moves } : undefined;
+    // 待つ間に番号の重なりが直されていれば、いまの番号で渡す。決められなければ空にして、
+    // 画面に反映だけを止めさせる（提案は読めるまま残す）
+    const nowId = this.renumberedSince(settledBefore, kind, id, record.name) ?? "";
+    this.narratorMoves =
+      moves.length > 0 ? { recordId: nowId, name: record.name, items: moves } : undefined;
     proposals.push(...moves.map(narratorMoveProposal));
 
     const misattributed = this.buildMisattributed(
@@ -2423,7 +2644,8 @@ export class SettingsPanel {
     this.post({
       type: "proposal",
       kind,
-      id,
+      id: nowId,
+      name: record.name,
       proposals,
       model: resolved.model,
       misattributed: this.misattributedViews(kind, misattributed.items),
@@ -2729,6 +2951,18 @@ export class SettingsPanel {
         ? this.narratorMoves.items
         : [];
     const choices = narratorMoveChoicesOf(message.values, moveItems);
+    // 移し先も番号で覚えている。提案のあとに番号の持ち主が替わっていれば、別の人物へ移さない
+    for (const { item, destinationId } of choices) {
+      const wanted = item.destination.candidates.find((candidate) => candidate.id === destinationId);
+      if (!wanted || this.characters.find((person) => person.id === wanted.id)?.name === wanted.name) continue;
+      this.post({
+        type: "refused",
+        message:
+          `移し先の「${wanted.name}」の番号か名前が、提案のあとに変わっています。何も反映していません。` +
+          "もう一度［AIで再読込］を押してください。",
+      });
+      return;
+    }
     if (choices.length > 0) {
       const outcome = applyNarratorMoves(
         record as Character,
@@ -2790,6 +3024,10 @@ export class SettingsPanel {
       return;
     }
 
+    // 答えをメモにするとき、相談した資料と番号の持ち主を見比べる
+    this.rememberOpened(kind, record, record.name);
+    const settledBefore = this.renumberings?.length ?? 0;
+
     const resolved = await ensureConfigured(this.registry, "chat");
     if (!resolved) return;
 
@@ -2841,6 +3079,9 @@ export class SettingsPanel {
     // AIはMarkdownで返してくる。記号のまま見せないよう整形して渡す
     this.post({
       type: "chatAnswer",
+      kind,
+      id: this.renumberedSince(settledBefore, kind, id, record.name) ?? "",
+      name: record.name,
       text,
       html: renderMarkdownLite(text),
       question,
@@ -2864,7 +3105,8 @@ export class SettingsPanel {
       source: message.source,
     });
     await this.persist(message.kind, updated as SettingsRecord);
-    await this.reloadAfterSave(message.kind, message.id, "掘り下げを追記しました。");
+    // 別の資料を開いている間にも追記できるので、どれに入ったかを名前で言う
+    await this.reloadAfterSave(message.kind, message.id, `「${record.name}」に掘り下げを追記しました。`);
   }
 
   private async handleDeleteNote(
@@ -3831,6 +4073,9 @@ export class SettingsPanel {
         pendingUpdates: this.pendingUpdatesText,
         mergeCandidates: this.mergeCandidateViews(),
         mergeBlocked: this.mergeBlockedNotice(),
+        // 番号の重なり（設計書5.5.5.1）。読み込みの失敗と同じ時に増減する
+        duplicateIds: canRepairDuplicateIds(this.loadErrors),
+        repairStopped: this.repairStopped,
       });
       return;
     }
@@ -4594,6 +4839,8 @@ type PanelMessage =
   | { type: "applyRuby" }
   /** 反映待ちの更新を確かめる（「更新分を反映」を開く。2026-09-23） */
   | { type: "openPendingUpdates" }
+  /** 同じ番号の資料が2つあるのを直す（設計書5.5.5.1） */
+  | { type: "repairDuplicateIds" }
   /** その人物を中心にした人物相関図を開く（設計書6.38.3） */
   | { type: "relationGraph"; kind: SettingsKind; id: string }
   | { type: "locationSketch"; kind: SettingsKind; id: string }
@@ -4708,6 +4955,13 @@ type OutgoingMessage =
       notice: string;
     }
   | { type: "detail"; detail: DetailView }
+  /** 押した操作を断った。画面は知らせだけを出し、詳細を描き直さない（書きかけを消さない） */
+  | { type: "refused"; message: string }
+  /** 番号の重なりを直した（設計書5.5.5.1）。番号を保ったものも入る */
+  | {
+      type: "renumbered";
+      records: RenumberedItem[];
+    }
   /**
    * 一人称の作品と分かったので、地の文の語り手の欄を後から足す（2026-12-06）。
    * 人物の id ごとの欄。画面は開いている人物の分だけを、描き直さずに足す
@@ -4759,7 +5013,10 @@ type OutgoingMessage =
   | {
       type: "proposal";
       kind: SettingsKind;
+      /** 番号の重なりの直しで、どの資料の提案か決められなくなっていれば空 */
       id: string;
+      /** 提案を作ったときの資料の名前 */
+      name: string;
       proposals: FieldProposal[];
       model: string;
       /** はじいた記述。無ければ空配列 */
@@ -4781,6 +5038,10 @@ type OutgoingMessage =
     }
   | {
       type: "chatAnswer";
+      /** 相談した資料。待つ間に別の資料へ移っても、答えのメモはこちらへ入れる */
+      kind: SettingsKind;
+      id: string;
+      name: string;
       text: string;
       html: string;
       question: string;
