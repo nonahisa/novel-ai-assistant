@@ -297,8 +297,30 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
               ])
           );
 
-        const first = await applyRenameToRecords(work, waiting);
+        const start = new Map(disk);
+        /** 1件を書く直前ごとの、預けた待ちと、そのときの作品の中身 */
+        const stops: Array<{ kept: PendingRename; files: Map<string, Uint8Array> }> = [];
+        const first = await applyRenameToRecords(work, waiting, async (kept) => {
+          stops.push({ kept: structuredClone(kept), files: new Map(disk) });
+        });
         expect(first.failures).toHaveLength(1);
+        const finished = contents();
+        const ended = new Map(disk);
+        // 途中で落ちて押し直す：1件を書く前に落ちた形と、書いたあと次を預ける前に落ちた形
+        expect(stops.length > 0).toBe(first.done !== undefined);
+        for (const [at, { kept, files }] of stops.entries()) {
+          for (const left of [files, stops[at + 1]?.files ?? ended]) {
+            disk.clear();
+            for (const [name, bytes] of left) disk.set(name, bytes);
+            await applyRenameToRecords(work, kept);
+            expect(contents()).toEqual(finished);
+          }
+        }
+        // 1件も預ける前に落ちた形
+        disk.clear();
+        for (const [name, bytes] of start) disk.set(name, bytes);
+        await applyRenameToRecords(work, waiting);
+        expect(contents()).toEqual(finished);
         // コマンド（`novelai.applyRenameToRecords`）と同じく、直せなかったものがあれば待ちを預け直す
         waiting = pendingForRetry(waiting, first);
         const once = contents();
