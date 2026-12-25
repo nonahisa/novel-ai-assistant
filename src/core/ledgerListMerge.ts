@@ -1,4 +1,5 @@
-import { parsePostingLedger, POSTING_FILE, postingEpisodeKey } from "../models/posting";
+import { parsePostingLedger, POSTING_FILE, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
+import { parseEpisodeFileName } from "./episodeParser";
 import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, stableText, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
@@ -6,6 +7,7 @@ import { mergeByKey, mergeSameCounts, type PickedEntry } from "./keyedListMerge"
 import {
   mergeOrdered,
   NOTE_ARTICLES_FILE,
+  NOTE_LIBRARY_SCHEMA_VERSION,
   NOTE_MAGAZINE_DIR,
   readNoteArticles,
   readNoteMagazine,
@@ -29,23 +31,39 @@ export type LedgerMergeDecision =
 
 type Json = Record<string, unknown>;
 
-/** 両側が違う値にした欄の決め方。undefined なら言い切れない（作者へ） */
+/**
+ * 両側で違う欄の決め方。**片側だけが変えた欄でも、先にこれへ訊く**——読んだ値と読んだ時刻は組なので、
+ * 値は片側・時刻はもう片側、とばらばらに採らない。undefined なら、ふつうの見方（片側だけの変更はその側、
+ * 両側の変更は作者へ）に任せる
+ */
 type Settle = (field: string, ours: Json, theirs: Json) => { value: unknown } | undefined;
 
 type ListRule =
   /** 鍵で1件に決まる一覧。両側が同じ件を変えていれば、欄ごとに合わせる */
-  | { kind: "keyed"; label: string; keyOf: (item: Json) => string | undefined; settle?: Settle; ordered?: true }
+  | {
+      kind: "keyed";
+      label: string;
+      keyOf: (item: Json) => string | undefined;
+      settle?: Settle;
+      /** 件を丸ごと決める（両側が変えた件だけに訊く） */
+      whole?: (ours: Json, theirs: Json) => Json | undefined;
+      ordered?: true;
+    }
   /** 足すだけの履歴。同じ中身の件は1件とみなす */
   | { kind: "history" };
 
 interface LedgerRule {
   label: string;
+  /** この製品の知っている形の番号。違う形は、書き直すと欄の意味を取り違えるので合わせない */
+  schemaVersion: string;
   parse(raw: unknown): unknown;
   lists: Readonly<Record<string, ListRule>>;
   /** 一覧のほかの欄 */
   settle?: Settle;
+  /** 合わせてはいけない形なら、そのわけを返す（分かれる前の版が在るときだけ訊く） */
+  refuse?(base: Json, ours: Json, theirs: Json): string | undefined;
   /** 合わせたあとの始末（一覧と一覧の関わり） */
-  finish?(merged: Json): Json;
+  finish?(merged: Json, sides: { base: Json | undefined; ours: Json; theirs: Json }): Json;
 }
 
 const text = (value: unknown): string | undefined => (typeof value === "string" && value !== "" ? value : undefined);
@@ -63,7 +81,8 @@ const newer = (a: unknown, b: unknown): "a" | "b" | undefined => {
 const byReadAt =
   (fields: readonly string[]): Settle =>
   (field, ours, theirs) => {
-    if (!fields.includes(field)) return undefined;
+    // 片側にしか無い欄（一覧の画面だけに出る日付など）は、ふつうの見方で残す
+    if (!fields.includes(field) || ours[field] === undefined || theirs[field] === undefined) return undefined;
     if (ours[field] === "") return { value: theirs[field] };
     if (theirs[field] === "") return { value: ours[field] };
     const which = newer(ours.readAt, theirs.readAt);
@@ -72,19 +91,29 @@ const byReadAt =
 
 /** サイトから届いた事柄は、欄ごとに日時（`tagsAt` など）を持つ */
 const byOwnTime: Settle = (field, ours, theirs) => {
+  if (ours[field] === undefined || theirs[field] === undefined) return undefined;
   const stamp = field.endsWith("At") ? field : `${field}At`;
   const which = newer(ours[stamp], theirs[stamp]);
   return which && { value: (which === "a" ? ours : theirs)[field] };
 };
 
 /**
- * 投稿の記録。「使い始める前に出していた話」の印（`importedBaseline`）どうしなら、日時は導入した時刻で
- * しかないので早いほうでよい。実際に投稿した日時や番号が両側で違えば、決めない
+ * 同じ話の記録が両側に在るとき。「使い始める前に出していた話」「もう出している」の印
+ * （`importedBaseline`）の日時は、答えた時刻でしかない。印どうしは早いほう、片方が実際の投稿なら
+ * そちらを採り、印の側だけが持つ欄（番号など）を足す。実際の投稿どうしで日時や番号が違えば決めない
  */
-const settlePost: Settle = (field, ours, theirs) => {
-  if (field !== "postedAt" || ours.importedBaseline !== true || theirs.importedBaseline !== true) return undefined;
-  const which = newer(ours.postedAt, theirs.postedAt);
-  return which && { value: (which === "a" ? theirs : ours).postedAt };
+const wholePost = (ours: Json, theirs: Json): Json | undefined => {
+  const marked = [ours, theirs].filter((post) => post.importedBaseline === true);
+  if (marked.length === 0) return undefined;
+  const real = [ours, theirs].find((post) => post.importedBaseline !== true);
+  const { importedBaseline: _mark, answeredAlone: _alone, ...held } = real === ours ? theirs : ours;
+  const [main, other] = real ? [real, held] : newer(ours.postedAt, theirs.postedAt) === "a" ? [theirs, ours] : [ours, theirs];
+  for (const field of Object.keys(main)) {
+    if (field === "postedAt" || other[field] === undefined || sameValue(other[field], main[field])) continue;
+    return undefined;
+  }
+  // 「ここまで出した」の印と「この話は出した」の答えが並んだら、弱いほう（次の話の根拠にしない）
+  return { ...other, ...main };
 };
 
 const bySite = (item: Json): string | undefined => text(item.site);
@@ -92,6 +121,7 @@ const byId = (item: Json): string | undefined => text(item.id);
 
 const POSTING_RULE: LedgerRule = {
   label: "投稿の記録",
+  schemaVersion: POSTING_SCHEMA_VERSION,
   parse: parsePostingLedger,
   lists: {
     sites: { kind: "keyed", label: "投稿先", keyOf: bySite },
@@ -109,7 +139,7 @@ const POSTING_RULE: LedgerRule = {
           chapter === undefined && order === undefined ? episodePath : { episodePath, chapter: chapter ?? null, order }
         )}`;
       },
-      settle: settlePost,
+      whole: wholePost,
     },
     revisions: { kind: "history" },
     rankings: { kind: "history" },
@@ -120,34 +150,79 @@ const POSTING_RULE: LedgerRule = {
   settle: (field, ours, theirs) => {
     const o = ours[field];
     const t = theirs[field];
+    // 一覧と見比べて決めるので、ここでは決めない（`finish` の `nothingPosted`）
+    if (field === "nothingPostedYet") return { value: undefined };
     if (!isRecord(o) || !isRecord(t)) return undefined;
     if (field === "completion") {
       const which = newer(o.setAt, t.setAt);
       return which && { value: which === "a" ? o : t };
     }
-    // 「まだ1話も出していない」は答えたサイトにだけ効く。両側の答えを足す
-    if (field === "nothingPostedYet" && Array.isArray(o.sites) && Array.isArray(t.sites)) {
-      return {
-        value: {
-          ...(newer(o.answeredAt, t.answeredAt) === "b" ? t : o),
-          sites: [...new Set<unknown>([...(o.sites as unknown[]), ...(t.sites as unknown[])])].sort(),
-        },
-      };
-    }
     return undefined;
   },
-  // 片側の「まだ出していない」と、もう片側の投稿の記録が並ぶと、出した話を未公開と読む。記録が勝つ
-  finish: (merged) => {
-    const { nothingPostedYet: answered, ...rest } = merged;
-    if (!isRecord(answered) || !Array.isArray(answered.sites) || !Array.isArray(merged.posts)) return merged;
-    const posted = new Set((merged.posts as unknown[]).map((post) => (isRecord(post) ? post.site : undefined)));
-    const sites = (answered.sites as unknown[]).filter((site) => !posted.has(site));
-    return sites.length === 0 ? rest : { ...merged, nothingPostedYet: { ...answered, sites } };
+  refuse: (base, ours, theirs) => {
+    const touched = (side: Json): boolean =>
+      ["posts", "revisions"].some((field) => !sameValue(sortedList(base[field]), sortedList(side[field])));
+    // 話の差し込み・削除・入れ替えでは、同じファイル名が別の話を指すようになる。片側がそうしていて、もう
+    // 片側も記録を変えていると、番号や日時が別の話に付く。出していない話まで「出した」になる
+    return (renumbered(base, ours) && touched(theirs)) || (renumbered(base, theirs) && touched(ours))
+      ? "片方で話の並びか投稿の記録を付け替えていて、同じ話かどうかを決められません"
+      : undefined;
+  },
+  finish: (merged, sides) => {
+    const { nothingPostedYet: _answered, ...rest } = merged;
+    const answered = nothingPosted(merged, sides);
+    return answered ? { ...rest, nothingPostedYet: answered } : rest;
   },
 };
 
+const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
+const sortedList = (value: unknown): string[] => listOf(value).map(stableText).sort();
+
+/** 話数で呼ぶ話の記録が、無くなったか、別の投稿を指すようになったか */
+function renumbered(base: Json, side: Json): boolean {
+  const list = POSTING_RULE.lists.posts;
+  if (list.kind !== "keyed") return false;
+  const now = byKeyOf(list, listOf(side.posts));
+  return listOf(base.posts).some((post) => {
+    if (!isRecord(post)) return false;
+    const name = segmentsOf(text(post.episodePath) ?? "").at(-1) ?? "";
+    const counted =
+      typeof post.chapter === "number" || typeof post.order === "number" || parseEpisodeFileName(name).chapterStart !== null;
+    if (!counted) return false;
+    const held = now?.get(list.keyOf(post) ?? "");
+    return (
+      !isRecord(held) ||
+      held.postedAt !== post.postedAt ||
+      held.importedBaseline !== post.importedBaseline ||
+      // 受け取っていた番号が替わった・無くなった
+      (post.siteEpisodeId !== undefined && held.siteEpisodeId !== post.siteEpisodeId)
+    );
+  });
+}
+
+/**
+ * 「まだ1話も出していない」の答え。**これが残ると、訊かずに新しい話として出す**ので、サイトごとに
+ * 分かれる前から見て合わせ、記録の在るサイトと投稿先に無いサイトの分は落とす（`withSites` と同じ）
+ */
+function nothingPosted(merged: Json, sides: { base: Json | undefined; ours: Json; theirs: Json }): Json | undefined {
+  const answerOf = (raw: Json | undefined): Json => (isRecord(raw?.nothingPostedYet) ? raw.nothingPostedYet : {});
+  const [base, ours, theirs] = [answerOf(sides.base), answerOf(sides.ours), answerOf(sides.theirs)];
+  const sitesOf = (list: unknown) => new Set(listOf(list).map((item) => (isRecord(item) ? item.site : undefined)));
+  const posted = sitesOf(merged.posts);
+  const registered = sitesOf(merged.sites);
+  const [before, o, t] = [base, ours, theirs].map((answer) => new Set(listOf(answer.sites)));
+  const sites = [...new Set([...o, ...t])].filter(
+    (site) => (before.has(site) ? o.has(site) && t.has(site) : true) && !posted.has(site) && registered.has(site)
+  );
+  if (sites.length === 0) return undefined;
+  const latest = newer(ours.answeredAt, theirs.answeredAt) === "b" || ours.answeredAt === undefined ? theirs : ours;
+  // 並びで行き来しないように、決まった順にする
+  return { ...latest, sites: sites.sort() };
+}
+
 const NOTE_ARTICLES_RULE: LedgerRule = {
   label: "note の記事の一覧",
+  schemaVersion: NOTE_LIBRARY_SCHEMA_VERSION,
   parse: readNoteArticles,
   lists: {
     articles: {
@@ -162,6 +237,7 @@ const NOTE_ARTICLES_RULE: LedgerRule = {
 
 const NOTE_MAGAZINE_RULE: LedgerRule = {
   label: "マガジンの並び",
+  schemaVersion: NOTE_LIBRARY_SCHEMA_VERSION,
   parse: readNoteMagazine,
   lists: {
     items: {
@@ -184,6 +260,16 @@ export function isNoteMagazinePath(filePath: string): boolean {
   return segments.at(-2) === NOTE_MAGAZINE_DIR && (segments.at(-1) ?? "").toLowerCase().endsWith(".json");
 }
 
+/** マガジンの並びとして読めるか。作者が別の用で置いた `マガジン/*.json` を、機械の決まりで片づけない */
+export function isNoteMagazineText(source: string): boolean {
+  try {
+    readNoteMagazine(parseRecord(source));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /** そのファイルの合わせ方。無ければ undefined（ほかの決まりで見る） */
 export function ledgerRuleOf(filePath: string | undefined): LedgerRule | undefined {
   if (filePath === undefined) return undefined;
@@ -202,7 +288,7 @@ export function decideLedger(
     const raw = parseRecord(source);
     if (!raw) return undefined;
     try {
-      // 読めるかの線引きは、製品が読むときと同じ関数に任せる。新しい形の番号もここで止まる
+      // 読めるかの線引きは、製品が読むときと同じ関数に任せる
       rule.parse(raw);
     } catch {
       return undefined;
@@ -211,7 +297,7 @@ export function decideLedger(
   };
   const ours = read(input.ours);
   const theirs = read(input.theirs);
-  if (!ours || !theirs || !sameValue(ours.schemaVersion, theirs.schemaVersion)) {
+  if (!ours || !theirs || ours.schemaVersion !== rule.schemaVersion || theirs.schemaVersion !== rule.schemaVersion) {
     return { side: "conflict", reason: `${label}を読めない（形が違うか、新しい版で書かれている）ため、足し合わせられません` };
   }
   if (same(rule, ours, theirs)) return { side: "ours", reason: `${label}は、両方とも同じ中身です` };
@@ -223,6 +309,9 @@ export function decideLedger(
     };
   }
 
+  const refused = base && rule.refuse?.(base, ours, theirs);
+  if (refused) return { side: "conflict", reason: refused };
+
   const merged: Json = {};
   for (const field of new Set([...Object.keys(ours), ...Object.keys(theirs)])) {
     const list = Object.prototype.hasOwnProperty.call(rule.lists, field) ? rule.lists[field] : undefined;
@@ -232,7 +321,7 @@ export function decideLedger(
     if (picked.kind === "conflict") return { side: "conflict", reason: picked.reason };
     if (picked.value !== undefined) merged[field] = picked.value;
   }
-  const value = rule.finish ? rule.finish(merged) : merged;
+  const value = rule.finish ? rule.finish(merged, { base, ours, theirs }) : merged;
   try {
     rule.parse(value);
   } catch {
@@ -259,12 +348,12 @@ function pickField(
   const b = base?.[field];
   const o = ours[field];
   const t = theirs[field];
-  if (sameValue(o, t) || sameValue(b, t)) return { kind: "value", value: o };
-  if (sameValue(b, o)) return { kind: "value", value: t };
-  // 片側が消して片側が変えた欄は、どちらの意図か言えない
-  if (o === undefined || t === undefined) return { kind: "conflict", reason };
+  if (sameValue(o, t)) return { kind: "value", value: o };
   const settled = settle?.(field, ours, theirs);
-  return settled ? { kind: "value", value: settled.value } : { kind: "conflict", reason };
+  if (settled) return { kind: "value", value: settled.value };
+  if (sameValue(b, t)) return { kind: "value", value: o };
+  if (sameValue(b, o)) return { kind: "value", value: t };
+  return { kind: "conflict", reason };
 }
 
 function mergeList(
@@ -329,6 +418,8 @@ function pickItem(
   if (!isRecord(o) || !isRecord(t)) {
     return { kind: "conflict", reason: `${rule.label}の同じ${list.label}を、片方では外し、もう片方では書き換えています` };
   }
+  const whole = list.whole?.(o, t);
+  if (whole) return { kind: "value", value: whole };
   // 件に読んだ時刻が無い一覧（マガジンの並び）は、ファイルの読んだ時刻で見る
   const settle: Settle | undefined =
     list.settle &&

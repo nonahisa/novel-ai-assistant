@@ -3478,12 +3478,9 @@ export class SettingsPanel {
       await this.characterStore.save(plan.created);
       await this.characterStore.saveOrUpdate(original);
     } catch (error) {
-      this.post({
-        type: "error",
-        message: `分けられませんでした: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
-      });
+      // 新しい人物だけが書けていることがある。読み直さないと、押し直したときに同じ番号で作ろうとして断られ続ける
+      await this.loadAll();
+      this.post({ type: "error", message: `分けられませんでした: ${describeError(error)}` });
       return;
     }
 

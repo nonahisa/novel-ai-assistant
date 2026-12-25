@@ -37,7 +37,8 @@ export const NOTE_ARTICLE_DIR = "記事";
 export const NOTE_MAGAZINE_DIR = "マガジン";
 /** `設定/` の直下に置く（Git で同期する） */
 export const NOTE_ARTICLES_FILE = "note記事一覧.json";
-const SCHEMA_VERSION = "1";
+export const NOTE_LIBRARY_SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = NOTE_LIBRARY_SCHEMA_VERSION;
 
 /** アカウントの作品のフォルダーの名前 */
 export function noteAccountFolderName(account: string): string {

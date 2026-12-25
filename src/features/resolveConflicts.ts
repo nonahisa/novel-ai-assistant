@@ -3,6 +3,7 @@ import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import type { WorkEntry } from "../models/types";
 import { scanWork } from "../core/scanner";
+import { isNoteMagazinePath, isNoteMagazineText } from "../core/ledgerListMerge";
 import {
   bodyWriteRefusal,
   decodeBytes,
@@ -1319,6 +1320,9 @@ async function keepNewestSide(
   const ours = await showStage(scope.folderPath, relativePath, 2, run);
   const theirs = await showStage(scope.folderPath, relativePath, 3, run);
   if (ours === undefined || theirs === undefined) return "failed";
+
+  // `マガジン/` の JSON は、note の並びとして読めるときだけ設定資料とみなす。作者が別の用で置いた物は選んでもらう
+  if (isNoteMagazinePath(relativePath) && !(isNoteMagazineText(ours) && isNoteMagazineText(theirs))) return "no_newest";
 
   const decision = decideByUpdatedAt(ours, theirs);
   if (!decision) return "no_newest";
