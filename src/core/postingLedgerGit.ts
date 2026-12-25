@@ -1,6 +1,6 @@
 import { runGit, type GitCommandRunner } from "./git";
 import { canMergePosting, EMPTY_POSTING_TEXT, mergePostingLedgers, needsStoryMerge, samePostingLedger, type PostingTexts, type PostingTrees } from "./postingLedgerMerge";
-import { isPostingLedgerPath } from "./postingStoryShift";
+import { isPostingLedgerPath, workFolderOf } from "./postingStoryShift";
 
 /**
  * 投稿の記録を、話の並びに合わせて合わせる仕事を、git の合流へつなぐ（設計書5.5.18）。
@@ -18,6 +18,9 @@ export interface PostingJob {
 }
 
 const TIMEOUT_MS = 30_000;
+
+/** 受け取る上限。並びの一覧（数万ファイル）と、全話を1つにまとめた文が、既定の4MBを越える */
+const MAX_OUTPUT = 32 * 1024 * 1024;
 
 /** 同時に起こす git の数。話の多い作品で、何百も一度に起こさない */
 const READING = 8;
@@ -51,18 +54,8 @@ function readTree(stdout: string, oidAt: number): Map<string, string> {
 }
 
 async function treeOf(root: string, revision: string, run: GitCommandRunner): Promise<Map<string, string> | undefined> {
-  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", revision], root, TIMEOUT_MS);
+  const listed = await run(["ls-tree", "-r", "-z", "--full-tree", revision], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
   return listed.code === 0 ? readTree(listed.stdout, 2) : undefined;
-}
-
-/** 台帳から上へたどって、作品の設定が在る所。無ければ、台帳の2つ上（`設定/投稿状態.json`） */
-function workPrefix(file: string, trees: ReadonlyArray<ReadonlyMap<string, string>>): string {
-  const parts = file.split("/").slice(0, -1);
-  const at = (count: number): string => parts.slice(0, count).map((part) => `${part}/`).join("");
-  for (let count = parts.length; count >= 0; count--) {
-    if (trees.some((tree) => tree.has(`${at(count)}.aiwriter/config.json`))) return at(count);
-  }
-  return at(Math.max(parts.length - 1, 0));
 }
 
 const inWork = (tree: ReadonlyMap<string, string>, prefix: string): Map<string, string> =>
@@ -93,11 +86,21 @@ export async function planPostings(
     const shown = await run(["cat-file", "blob", oid], root, TIMEOUT_MS);
     return shown.code === 0 ? shown.stdout : undefined;
   };
-  const readStory = limited(READING, async (oid: string): Promise<string> => {
-    const text = await read(oid);
-    if (text === undefined) throw new Error(`git から中身を読めませんでした（${oid}）`);
-    return text;
+  const stories = new Map<string, Promise<string>>();
+  const fetchStory = limited(READING, async (oid: string): Promise<string> => {
+    const shown = await run(["cat-file", "blob", oid], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT, asManuscript: true });
+    if (shown.code === 0) return shown.stdout;
+    // 大きすぎて受け取れない物は、何度やり直しても同じ。話ではないとみて、中身の無い物として比べない
+    const size = await run(["cat-file", "-s", oid], root, TIMEOUT_MS);
+    if (size.code === 0 && Number(size.stdout.trim()) > MAX_OUTPUT) return "";
+    throw new Error(`git から中身を読めませんでした（${oid}）`);
   });
+  // 同じ中身を何度も訊かない（話の多い作品で、比べる口ごとに読み直すと git を何千回も起こす）
+  const readStory = (oid: string): Promise<string> => {
+    const made = stories.get(oid) ?? fetchStory(oid);
+    stories.set(oid, made);
+    return made;
+  };
   const jobs: PostingJob[] = [];
   for (const file of ledgers) {
     const [baseOid, oursOid, theirsOid] = [base.get(file), head.get(file), theirs.get(file)];
@@ -112,7 +115,7 @@ export async function planPostings(
       theirsOid === undefined ? EMPTY_POSTING_TEXT : await read(theirsOid),
     ];
     if (ours === undefined || theirsText === undefined || (baseOid !== undefined && baseText === undefined)) return undefined;
-    const prefix = workPrefix(file, [head, theirs]);
+    const prefix = workFolderOf(file, (name) => head.has(name) || theirs.has(name));
     const texts: PostingTexts = {
       path: file.slice(prefix.length),
       ...(baseText === undefined ? {} : { base: baseText }),
@@ -152,7 +155,7 @@ export async function settlePostings(
 ): Promise<PostingSettlement> {
   const changed: string[] = [];
   if (jobs.length === 0) return { changed };
-  const listed = await run(["ls-files", "-s", "-z", "--full-name", "--", ":/"], root, TIMEOUT_MS);
+  const listed = await run(["ls-files", "-s", "-z", "--full-name", "--", ":/"], root, TIMEOUT_MS, { maxOutput: MAX_OUTPUT });
   if (listed.code !== 0) return { changed, failed: jobs[0].file };
   const waiting = new Set((await unmergedOf(root, run)) ?? jobs.map((job) => job.file));
   const merged = readTree(listed.stdout, 1);

@@ -1,4 +1,5 @@
-import { isPostingLedgerPath, postingsAcrossStories, touchesPostingMarks, type ChangedFile } from "./postingStoryShift";
+import { isPostingLedgerPath, postingsAcrossStories, touchesPostingMarks, workFolderOf, type ChangedFile } from "./postingStoryShift";
+import { decodeBytes } from "./textDecode";
 import { execFile } from "node:child_process";
 // 同じ場所かの判定は `locationCompare` が持つ。**写しを作らない**——
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
@@ -40,6 +41,10 @@ export interface GitRunOptions {
    * （`--pathspec-from-file=-`。`runGitForPaths` の下の説明）。
    */
   input?: string;
+  /** 受け取る出力の上限（バイト）。越えると、時間切れと同じ -1 が返る。既定は4MB */
+  maxOutput?: number;
+  /** 出力を原稿の文として読む（Shift_JIS も見分ける）。無ければ UTF-8 */
+  asManuscript?: boolean;
 }
 
 /** テストで差し替えるための実行口 */
@@ -103,19 +108,22 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
           GIT_OPTIONAL_LOCKS: "0",
         },
         // 巨大な出力でメモリを食わないよう上限を置く
-        maxBuffer: 4 * 1024 * 1024,
+        maxBuffer: options?.maxOutput ?? 4 * 1024 * 1024,
         windowsHide: true,
+        encoding: "buffer",
       },
-      (error, stdout, stderr) => {
+      (error, rawOut, rawErr) => {
+        const stdout = options?.asManuscript ? decodeBytes(rawOut).text : rawOut.toString("utf8");
+        const stderr = rawErr.toString("utf8");
         if (error) {
           const code =
             typeof (error as { code?: unknown }).code === "number"
               ? (error as { code: number }).code
               : -1;
-          resolve({ code, stdout: stdout ?? "", stderr: stderr ?? "" });
+          resolve({ code, stdout, stderr });
           return;
         }
-        resolve({ code: 0, stdout: stdout ?? "", stderr: stderr ?? "" });
+        resolve({ code: 0, stdout, stderr });
       }
     );
     // **書き込みの失敗は拾って捨てる。** git が入力を読み終える前に終わると
@@ -1121,9 +1129,14 @@ export async function readIncomingOverlap(
   const changedHere = readRawDiff(localKinds.stdout);
   const listed = new Set(changedHere.map(({ file }) => file));
   // まだ git が知らない新しいファイルは、差分には出ない
-  const untracked = local.filter((file) => !listed.has(file)).map((file) => ({ file, edited: false }));
+  const untracked = local.filter((file) => !listed.has(file)).map((file): ChangedFile => ({ file, how: "added" }));
+  // 作品の場所は、作品の設定が在る所で決める（設定の置き場は、作品ごとに深さが違う）
+  const configs = await run(["ls-files", "-z", "--full-name", "--", ":(top,glob)**/.aiwriter/config.json"], cwd, LOCAL_TIMEOUT_MS);
+  if (configs.code !== 0) return undefined;
+  const known = new Set([...splitNulPaths(configs.stdout), ...arriving, ...local].map((name) => name.normalize("NFC")));
+  const workOf = (file: string): string => workFolderOf(file, (name) => known.has(name));
   const crossed: string[] = [];
-  for (const file of postingsAcrossStories([...changedHere, ...untracked], readRawDiff(kinds.stdout))) {
+  for (const file of postingsAcrossStories([...changedHere, ...untracked], readRawDiff(kinds.stdout), workOf)) {
     // 順位や読者の反応を書いただけなら、印は動かない
     const lines = await run(["diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", `:(top,literal)${file}`], cwd, LOCAL_TIMEOUT_MS);
     const arrivingLines = await run(["diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", target, "--", `:(top,literal)${file}`], cwd, LOCAL_TIMEOUT_MS);
@@ -1442,7 +1455,7 @@ export function parseStatusPorcelainPaths(stdout: string): string[] {
 const REWRITTEN_PAIR = "-B40%/40%";
 
 /**
- * `--raw -z` の差分。同じ文を直しただけ（`edited`）と言うのは、書き換わっておらず、中身がほかの変わった
+ * `--raw -z` の差分。同じ文を直しただけ（`how` が edited）と言うのは、書き換わっておらず、中身がほかの変わった
  * ファイルから来たのでもないとき（短い話を入れ替えると、git は書き換わったと言わない）
  */
 function readRawDiff(stdout: string): ChangedFile[] {
@@ -1454,7 +1467,11 @@ function readRawDiff(stdout: string): ChangedFile[] {
     return [{ file, before, after, kind }];
   });
   const old = new Set(rows.map(({ before }) => before));
-  return rows.map(({ file, after, kind }) => ({ file, edited: kind === "M" && !old.has(after) }));
+  return rows.map(({ file, after, kind }) => ({
+    file,
+    // 足した話の中身が、前から在る話の物なら、並びが動いている
+    how: old.has(after) ? "other" : kind === "M" ? "edited" : kind === "A" ? "added" : "other",
+  }));
 }
 
 /** NUL区切りのパス一覧をほどく。**区切りはエスケープで書く**（生の制御文字を置かない） */

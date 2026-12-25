@@ -62,11 +62,20 @@ function run(side: Side, op: Op, who: string, day: number): Side | undefined {
   return next;
 }
 
-/** 話の中身。直すと1行だけ替わる。`alike`：ひな形だけの話・`near`：ひな形に2行だけ足した話 */
-type Look = "" | "alike" | "near";
+/**
+ * 話の中身。直すと1行だけ替わる。`alike`：ひな形だけの話・`near`：ひな形に2行だけ足した話・
+ * `most`：直すと5行のうち4行が別の文になる・`every`：直すと全部の行が少しずつ変わる・`single`：1段落だけの話
+ */
+type Look = "" | "alike" | "near" | "most" | "every" | "single";
+const HEAVY: readonly Look[] = ["most", "every", "single"];
+const heavyBody = ({ name, edit }: Story, look: Look): string => {
+  const line = (n: number): string => `${name}の${n}番目の出来事を、${name}${n}の口から聞いた${edit !== "" && look !== "most" ? edit : ""}。`;
+  if (look === "most" && edit !== "") return [line(1), ...[2, 3, 4, 5].map((n) => `${name}${edit}の${n}番目をまるごと書き直して、${name}${edit}${n}の話にした。`)].join("\n");
+  return [1, 2, 3, 4, 5].map(line).join(look === "single" ? "" : "\n");
+};
 const TEMPLATE = "# 題\n\n登場人物を書く所です。\n\n出来事を書く所です。ここに書き始めてください。\n終わりの一文を書く所です。\n";
 const bodyOf = ({ name, edit }: Story, look: Look): string =>
-  look !== "" && ["乙", "丙"].includes(name)
+  HEAVY.includes(look) ? heavyBody({ name, edit }, look) : look !== "" && ["乙", "丙"].includes(name)
     ? `${TEMPLATE}${look === "near" ? `${name}だけの一行。\n${name}だけのもう一行。\n` : ""}${edit === "" ? "" : `書き足し${name}${edit}`}`
     : [1, 2, 3, 4, 5].map((n) => `${name}の${n}行目に書いてある文。${n === 3 ? `直し${edit}` : ""}`).join("\n");
 const treeOf = (stories: readonly Story[], look: Look): Map<string, string> =>
@@ -86,12 +95,12 @@ function mergeTree(base: ReadonlyMap<string, string>, ours: ReadonlyMap<string, 
   return out;
 }
 
-interface Found { checked: number; merged: number; undecided: number; silent: string[]; attached: string[]; numbers: string[]; wrongMark: string[] }
+interface Found { checked: number; merged: number; undecided: number; silent: string[]; attached: string[]; numbers: string[]; wrongMark: string[]; worse: string[] }
 
 /** `ourOps`・`theirOps`：それぞれの PC で続けてする操作 */
 async function sweep(input: { gaps: string[][]; ours: [Kind[], number]; theirs: [Kind[], number]; look?: Look; bulk?: boolean }): Promise<Found> {
   const look = input.look ?? "";
-  const found: Found = { checked: 0, merged: 0, undecided: 0, silent: [], attached: [], numbers: [], wrongMark: [] };
+  const found: Found = { checked: 0, merged: 0, undecided: 0, silent: [], attached: [], numbers: [], wrongMark: [], worse: [] };
   const sides = (from: Side, [kinds, depth]: [Kind[], number], who: string, day: number): Array<[string, Side]> => {
     let layer: Array<[string, Side]> = [["", from]];
     const out = [...layer];
@@ -152,6 +161,13 @@ async function sweep(input: { gaps: string[][]; ours: [Kind[], number]; theirs: 
           const book = parsePostingLedger(JSON.parse(text));
           const label = `済み${gap.join("")}｜こちら${ourName}｜もう1台${theirName}｜${same ? "食い違い無し" : choice}`;
           const places = [...tree.keys()].map((path) => ({ path, chapter: Number(/\d+/.exec(path)?.[0]), collected: false })).sort((a, b) => a.chapter - b.chapter);
+          // 投稿と直しだけなら、並びは動いていない。今までの決まりが決められる回は、結果もそれと同じ（印も番号も減らず、弱くならない）
+          const asBefore = plain();
+          // （ひな形ばかりの話は、入れ替えて直した物と見分けられないので比べない）
+          if (look !== "alike" && look !== "near" && !/insert|swap|remove/.test(ourName + theirName) && asBefore !== undefined) {
+            const marksIn = (posts: readonly object[]): string => JSON.stringify(posts.map((one) => JSON.stringify(Object.entries(one).sort())).sort());
+            if (marksIn(book.posts) !== marksIn(parsePostingLedger(JSON.parse(asBefore)).posts)) found.worse.push(label);
+          }
           // 投稿したあとで話ごと消した物は、どちらの記録にも残っていない（合わせようが無い）
           const recorded = new Set([ours, theirs].flatMap((side) => side.posts.map((one) => side.stories[Number(/\d+/.exec(one.episodePath)?.[0]) - 1]?.name)));
           const published = new Set([...ours.published, ...theirs.published].filter((name) => recorded.has(name)));
@@ -186,8 +202,9 @@ const summary = (found: Found) => ({
   attached: [found.attached.length, found.attached.slice(0, 4)],
   numbers: [found.numbers.length, found.numbers.slice(0, 4)],
   wrongMark: [found.wrongMark.length, found.wrongMark.slice(0, 4)],
+  worse: [found.worse.length, found.worse.slice(0, 4)],
 });
-const CLEAN = { undecided: 0, silent: [0, []], attached: [0, []], numbers: [0, []], wrongMark: [0, []] };
+const CLEAN = { undecided: 0, silent: [0, []], attached: [0, []], numbers: [0, []], wrongMark: [0, []], worse: [0, []] };
 const GAPS = [[], ["甲"], ["甲", "乙"], ["甲", "丙"], ["甲", "乙", "丙"]];
 const EVERY: Kind[] = ["post", "insert", "swap", "remove", "edit"];
 
@@ -249,6 +266,9 @@ describe("1つずつの形", () => {
     expect(kept).toEqual([part(1, "甲", 1), part(2, "乙", 2), part(3, "丙", 3)]);
     const shifted = await merge(input(book(["甲", ""], ["乙", ""], ["新", ""], ["丙", ""]), book(["甲", "直した。"], ["乙", ""], ["新", ""], ["丙", ""])));
     expect(shifted.find((one) => (one as { chapter?: number }).chapter === 3)?.siteEpisodeId).toBeUndefined();
+    // 出した話を、もう1台が大きく直しただけ
+    const heavy = book(["甲", ""], ["乙", ""], ["丙", ""]).replace(/丙の[2-5]行目に書いてある文。/gu, "まるで違う文に書き直した。");
+    expect(await merge(input(heavy, heavy.replace("甲の3行目に書いてある文。", "甲の3行目に書いてある文。直した。")))).toEqual([part(1, "甲", 1), part(2, "乙", 2), part(3, "丙", 3)]);
   });
 });
 
@@ -287,4 +307,11 @@ describe("総当たり：公開済みの話を訊かずに新しい話として�
       expect([look, summary(found)]).toEqual([look, CLEAN]);
     }
   }, 300_000);
+  test.each(HEAVY)("話を大きく直した（%s）：投稿と直しだけなら番号は減らない・並びが動けば別の話に付かない", async (look) => {
+    const calm = await sweep({ gaps: GAPS, ours: [["post", "edit"], 2], theirs: [["post", "edit"], 2], look });
+    expect(calm.merged).toBeGreaterThan(5_000);
+    expect(summary(calm)).toEqual(CLEAN);
+    const moved = await sweep({ gaps: [["甲", "乙"], ["甲", "丙"]], ours: [["post"], 2], theirs: [EVERY, 3], look });
+    expect(summary(moved)).toEqual(CLEAN);
+  }, 600_000);
 });

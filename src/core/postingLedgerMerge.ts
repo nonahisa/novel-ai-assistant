@@ -3,7 +3,7 @@ import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, stableText } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { parseCollectedFile } from "./collectedFile";
-import { compareFolders, isGrownFrom, isSamePart, sharesNoLine, storyFollower, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
+import { compareFolders, isGrownFrom, partStayed, storyFollower, storyLeaver, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { decideSettingsConflict } from "./settingsConflictRule";
 import { parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
@@ -160,18 +160,21 @@ const isTwin = (base: StoryTree, oid: string | undefined): boolean =>
 function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (record: Json) => Promise<StoryPlace> {
   const { base, merged, read } = trees;
   const otherAt = compareFolders(base, other);
-  const toMerged = storyFollower(side, merged, read);
-  const toOther = storyFollower(base, other, read);
-  const otherStayed = storyStayer(base, other, read);
-  const sideStayed = storyStayer(base, side, read);
+  const settledView = { base: side, other: merged, read, root: base };
+  const toMerged = storyFollower(settledView);
+  const toOther = storyFollower({ base, other, read });
+  const otherStayed = storyStayer({ base, other, read });
+  const sideStayed = storyStayer({ base, other: side, read });
+  const mergedStayed = storyStayer(settledView);
+  const mergedLeft = storyLeaver(settledView);
   const known = new Map<string, Promise<StoryPlace>>();
 
   const find = async (path: string): Promise<StoryPlace> => {
     const place = await follow(path);
     const [own, now] = [side.get(path), merged.get(path)];
     if (place !== undefined || own === undefined || now === undefined || own === now) return place;
-    // 行き先は分からないが、その名前に在るのは、1行も重ならない別の話
-    return sharesNoLine(await read(own), await read(now)) ? null : undefined;
+    // 行き先は決められないが、その名前に在るのは別の話（消した所へ別の話を書いた・隣の話が来た）
+    return (await mergedLeft(path)) ? null : undefined;
   };
   const follow = async (path: string): Promise<StoryPlace> => {
     const own = side.get(path);
@@ -185,7 +188,7 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
       const untouchedHere = own === base.get(path) && !isTwin(base, own);
       if (now !== undefined && (untouchedHere || (await sideStayed(path))) && (await otherStayed(path))) {
         // 残ったのが、もう片側の直しか、両方の直しを合わせた文か（合流の途中で差し込まれた別の話ではないか）
-        if (now === other.get(path) || isSamePart(await read(own), await read(now))) return path;
+        if (now === other.get(path) || (await mergedStayed(path))) return path;
       }
       // 同じ名前の話を両方で別々に足し、もう片側の話が残った
       if (now !== undefined && !base.has(path) && now === other.get(path)) {
@@ -214,14 +217,13 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     const [own, now] = [side.get(path), merged.get(path)];
     if (own === now) return path;
     if (own === undefined || now === undefined) return undefined;
-    const partIn = async (oid: string): Promise<string | undefined> => {
-      const parts = (parseCollectedFile(await read(oid)) ?? []).filter((one) =>
-        typeof record.chapter === "number" ? one.chapter === record.chapter : one.order === record.order
-      );
-      return parts.length === 1 ? parts[0].body : undefined;
+    const field = typeof record.chapter === "number" ? "chapter" : "order";
+    const partsIn = async (oid: string): Promise<Map<number, string>> => {
+      const parts = (parseCollectedFile(await read(oid)) ?? []).flatMap((one) => (typeof one[field] === "number" ? [[one[field], one.body] as const] : []));
+      // 同じ番号の話が2つ在れば、どちらか言えない
+      return new Map(parts.filter(([key]) => parts.filter(([other]) => other === key).length === 1));
     };
-    const [before, after] = [await partIn(own), await partIn(now)];
-    return before !== undefined && after !== undefined && isSamePart(before, after) ? path : undefined;
+    return partStayed(record[field] as number, await partsIn(own), await partsIn(now)) ? path : undefined;
   };
 
   return (record) => {
@@ -314,8 +316,8 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   const heldBy = (marks: readonly PlacedMark[], post: Json): boolean => marks.some((one) => sameEvent(one.post, post));
 
   const [oursToTheirs, theirsToOurs] = [
-    storyFollower(trees.ours, trees.theirs, trees.read),
-    storyFollower(trees.theirs, trees.ours, trees.read),
+    storyFollower({ base: trees.ours, other: trees.theirs, read: trees.read, root: trees.base }),
+    storyFollower({ base: trees.theirs, other: trees.ours, read: trees.read, root: trees.base }),
   ];
   /**
    * もう片側が、話は残したまま投稿の印だけを外したか。**話ごと消しただけなら false**——作者がその話を残すと
@@ -368,13 +370,15 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   // 3. 合流の途中で付けた印
   const known = [...was, ...listOf(ours.posts), ...listOf(theirs.posts)];
   for (const post of listOf(now?.posts)) {
-    const key = keyOf(post);
-    const held = settled.get(key);
-    if (!known.some((one) => sameEvent(one, post))) settled.set(key, post);
-    // 前からの印に、合流の途中で番号が届いた
-    else if (held && held.siteEpisodeId === undefined && post.siteEpisodeId !== undefined && sameEvent(held, post) && !known.some((one) => one.site === post.site && one.siteEpisodeId === post.siteEpisodeId)) {
-      settled.set(key, { ...post, ...held });
+    if (!known.some((one) => sameEvent(one, post))) {
+      settled.set(keyOf(post), post);
+      continue;
     }
+    // 前からの印に、合流の途中で番号が届いた。その印の話の名前は、もう動いているかもしれないので、同じ1回の
+    // 投稿で探す。まとめて付けた印（日時が同じ）が並んでいれば、どれの番号か決めない
+    if (post.siteEpisodeId === undefined || known.some((one) => one.site === post.site && one.siteEpisodeId === post.siteEpisodeId)) continue;
+    const same = [...settled].filter(([, one]) => one.siteEpisodeId === undefined && sameEvent(one, post));
+    if (same.length === 1) settled.set(same[0][0], { ...same[0][1], siteEpisodeId: post.siteEpisodeId });
   }
   const posts = placed().map((post) => (doubtful.has(post.site) ? alone(post) : post));
 
@@ -384,7 +388,7 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     for (const record of records) {
       const to = await place(record);
       if (to === null) continue;
-      const { bodyHash: _body, ...bare } = record;
+      const { bodyHash: _body, titleHash: _title, ...bare } = record;
       const one = to === undefined ? bare : moved(record, to);
       if (!revisions.some((held) => sameValue(held, one))) revisions.push(one);
     }
