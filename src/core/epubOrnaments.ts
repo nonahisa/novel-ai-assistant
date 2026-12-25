@@ -590,10 +590,10 @@ function scanXml(source: string): XmlScan {
 
     if (source.startsWith("</", next)) {
       const end = source.indexOf(">", next + 2);
-      if (end < 0) return fail("閉じ札が閉じていません");
+      if (end < 0) return fail("閉じタグが途中で切れています");
       const name = source.slice(next + 2, end).trim();
       const open = stack.pop();
-      if (open === undefined) return fail(`閉じ札 </${name}> が余っています`);
+      if (open === undefined) return fail(`閉じタグ </${name}> が余っています`);
       if (open !== name) {
         return fail(`<${open}> が </${name}> で閉じられています`);
       }

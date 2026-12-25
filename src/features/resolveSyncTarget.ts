@@ -100,15 +100,15 @@ async function askHowToGroup(
   const picked = await showQuickPickKeepingFocus(
     [
       {
-        label: `$(repo) 「${parentName}」をまとめて1つの置き場にする`,
+        label: `$(repo) 「${parentName}」をまとめて1つのリポジトリにする`,
         description: `${total}作品`,
         detail:
-          "隣に並んでいる作品も同じ置き場に入ります。" +
+          "隣に並んでいる作品も同じリポジトリに入ります。" +
           "別の環境へ移るとき、1回の取り寄せで全部そろいます。",
         choice: "together" as const,
       },
       {
-        label: `$(book) 「${work.title}」だけを置き場にする`,
+        label: `$(book) 「${work.title}」だけで1つのリポジトリにする`,
         description: "1作品",
         detail:
           "この作品だけを別のリポジトリにします。" +

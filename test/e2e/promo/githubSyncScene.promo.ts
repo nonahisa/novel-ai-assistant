@@ -48,9 +48,9 @@ test("GitHubで持ち運ぶの広報素材を撮る", async () => {
       await git(workFolder, ["commit", "--quiet", "-am", "1話を書き足した"]);
     },
     play: async ({ page }, caption) => {
-      await caption("「過去の版に戻す」を選ぶ");
+      await caption("「復元（以前の状態）」を選ぶ");
       await page.waitForTimeout(800);
-      await runCommand(page, "復元（過去の版）");
+      await runCommand(page, "復元（以前の状態）");
       await waitUntil(
         async () => {
           const title = (await quickPickTitle(page)) ?? "";
@@ -58,7 +58,7 @@ test("GitHubで持ち運ぶの広報素材を撮る", async () => {
             await pickQuickPickRow(page, E2E_WORK_TITLE);
             return false;
           }
-          return title.includes("どの版に戻しますか");
+          return title.includes("いつの状態に戻しますか");
         },
         "戻す版の一覧が出る",
         30_000

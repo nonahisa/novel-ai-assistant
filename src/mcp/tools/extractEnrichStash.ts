@@ -165,10 +165,10 @@ export function staleReasonOf(
   record: { updatedAt?: string }
 ): string | undefined {
   if (entry.extractVersion !== CHARACTER_EXTRACT_VERSION) {
-    return `抽出のプロンプトの版が違います（まとめたとき ${entry.extractVersion}・いま ${CHARACTER_EXTRACT_VERSION}）`;
+    return `抽出のプロンプトのバージョンが違います（まとめたとき ${entry.extractVersion}・いま ${CHARACTER_EXTRACT_VERSION}）`;
   }
   if (entry.enrichVersion !== SETTINGS_ENRICH_VERSION) {
-    return `まとめ直しのプロンプトの版が違います（まとめたとき ${entry.enrichVersion}・いま ${SETTINGS_ENRICH_VERSION}）`;
+    return `まとめ直しのプロンプトのバージョンが違います（まとめたとき ${entry.enrichVersion}・いま ${SETTINGS_ENRICH_VERSION}）`;
   }
   if (entry.recordHash !== recordFingerprint(record)) {
     return "まとめたあとで抽出の貯めが変わり、この記録の中身も変わりました（まとめ直してください）";

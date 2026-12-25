@@ -170,7 +170,7 @@ export function describeProcessesBlocked(command: string): string {
   // ここには説明を持たない（2026-11-01）
   if (command === "novelai.gitRestore") {
     return (
-      "ブラウザ版では、過去の版に戻せません（gitコマンドを起動できないためです）。" +
+      "ブラウザ版では、以前の状態に戻せません（gitコマンドを起動できないためです）。" +
       "GitHubのサイトでファイルの履歴を開くと、過去の中身を見て写せます。"
     );
   }

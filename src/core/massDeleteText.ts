@@ -106,7 +106,7 @@ function notSentAt(place: SendPlace): string {
     case "sync":
       return (
         "同期をやめました。GitHub からは消えていません。" +
-        `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の版を選んでください。`
+        `戻すときは、「${findAction("novelai.gitRestore")?.label ?? "復元"}」で、無くなる前の日時を選んでください。`
       );
     case "share":
       return `編集者へは渡していません。作品の話を戻してから、もう一度「${sendLabelOf("share")}」を押してください。`;

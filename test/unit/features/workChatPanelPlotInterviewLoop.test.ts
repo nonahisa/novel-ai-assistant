@@ -662,7 +662,7 @@ describe("対話式プロット作成（型）", () => {
     await h.reply("起承転結で");
 
     expect(h.prompts).toHaveLength(0);
-    expect(lastChatter(h)?.text).toContain("型を下の札から選んでください");
+    expect(lastChatter(h)?.text).toContain("型を下のボタンから選んでください");
   });
 
   test("型に当てはめる：問いを出せなかった枠は、飛ばすことも、自分で書いて答えにすることもできる", async () => {

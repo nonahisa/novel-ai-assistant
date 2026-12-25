@@ -97,7 +97,7 @@ describe("型の枠", () => {
     ]);
     const text = describePlotFrameChoice();
     for (const frame of PLOT_FRAMES) expect(text).toContain(`・${frame.label}：`);
-    expect(describePlotFrameChoice(true)).toContain("下の札から選んでください");
+    expect(describePlotFrameChoice(true)).toContain("下のボタンから選んでください");
   });
 
   it("枠の名前は短く、「：」を含まず、重ならない（決まったことの名前に使うため）", () => {

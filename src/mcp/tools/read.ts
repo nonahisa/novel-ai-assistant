@@ -172,7 +172,7 @@ export const NOVEL_READ_INPUT = {
         "posting＝投稿サイトの入力欄へ貼る形にした1話の本文と題（site・file が要る。投稿はしない）／" +
         "schedule＝予定（スケジュールと段の id・名前・日数・期日・状態。novel.propose kind: schedule で段を指す id）／" +
         "chatLog＝相談ログ／log＝動作のログ／editHistory＝編集履歴（この3つは新しいものが先。" +
-        "全部の道具の許可では読めず、作者が名指しで許したときだけ読める）"
+        "全部の機能の許可では読めず、作者が名指しで許したときだけ読める）"
     ),
   site: z
     .enum(POSTING_READ_SITES)

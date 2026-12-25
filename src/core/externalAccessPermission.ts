@@ -384,7 +384,7 @@ export function externalAccessDeniedMessage(options: {
   const who = clientKeyOf(options.client);
   const head =
     `この作品では、${who} からの「${options.tool}」がまだ許可されていません` +
-    "（既定では拒否しています。許可は接続元ごと・道具ごとです）。";
+    "（既定では拒否しています。許可は接続元ごと・機能ごとです）。";
   /*
     **道順は、実際に在る場所を書く**（0.66.2）。作者が探して見つけられず
     （2026-09-16）、メニューの置き場所を移した——**断り文句のほうも直さないと、
@@ -392,15 +392,15 @@ export function externalAccessDeniedMessage(options: {
   */
   const how =
     "VS Code でこの作品を開くと、いまのノックが画面に出ます。" +
-    "そこで「この道具だけ許可」を選んでください" +
+    "そこで「この機能だけ許可」を選んでください" +
     "（詳細メニューの「作品管理 → 作品別設定 → 外部AI許可／取消」" +
     "からも決められます）。";
   const why =
-    "ほかの道具を許可していても、この道具は別に許可が要ります" +
-    "——どこまで原稿が外へ出るかが、道具ごとに違うためです。";
+    "ほかの機能を許可していても、この機能は別に許可が要ります" +
+    "——どこまで原稿が外へ出るかが、機能ごとに違うためです。";
   const migrate = options.legacy
     ? "この作品には古い形の許可（作品ぜんたいを一括で許可するもの）が残っています。" +
-      "接続元ごと・道具ごとに決め直してください。"
+      "接続元ごと・機能ごとに決め直してください。"
     : "";
   return [head, how, why, migrate].filter(Boolean).join("");
 }
@@ -415,7 +415,7 @@ export function samplingNotPermittedMessage(client: string | undefined): string 
   return (
     `この作品では、${clientKeyOf(client)} に考えさせること（sampling）を` +
     "まだ許可していません（既定では拒否しています）。" +
-    "道具を許可していても、こちらは別に許可が要ります" +
+    "機能を許可していても、こちらは別に許可が要ります" +
     "——考えさせると、本文が呼び出し元の選んだAIへ渡るためです。" +
     "許可するには、VS Code でこの作品を開き、詳細メニューの" +
     "「作品管理 → 作品別設定 → 外部AI許可／取消」から、" +
@@ -488,8 +488,8 @@ export function formatExternalAccessPermission(
     {
       _説明:
         "外部AI（MCPサーバー）にこの作品を触らせてよいかの印です。" +
-        "接続元（名乗り）ごと・道具ごとに許可します。" +
-        "clients から接続元を消すか、tools から道具名を消せば拒否に戻ります。" +
+        "接続元（名乗り）ごと・機能ごとに許可します。" +
+        "clients から接続元を消すか、tools から機能の名前を消せば拒否に戻ります。" +
         "tools に \"*\" が入っていると、その接続元には全部を許した状態です。" +
         "sampling は、呼び出し元のAIに考えさせてよいかです" +
         "（本文が、呼び出し元の選んだAIへ渡ります）。" +
@@ -513,15 +513,15 @@ export function describeExternalAccessPermission(
   }
   const parts = permission.clients.map((client) => {
     const scope = client.tools.includes(ALL_TOOLS)
-      ? "全部の道具"
-      : `${client.tools.length}個の道具`;
+      ? "全部の機能"
+      : `${client.tools.length}個の機能`;
     const thinking = client.sampling ? "・考えさせることも許可" : "";
     return `${client.name}（${scope}${thinking}）`;
   });
   // 「全部」で通らない鍵があることを、全部を許した接続元がいるときに言う
   // （言わないと、全部を許したのに相談ログが読めないのを不具合と読む）
   const separateNote = permission.clients.some((client) => client.tools.includes(ALL_TOOLS))
-    ? "相談ログ・ログ・編集履歴は別に許可が要ります（全部の道具には含みません）。"
+    ? "相談ログ・ログ・編集履歴は別に許可が要ります（全部の機能には含みません）。"
     : "";
-  return `外部AI（MCP）の利用：${parts.join("、")}。ほかの接続元・道具は拒否です。${separateNote}`;
+  return `外部AI（MCP）の利用：${parts.join("、")}。ほかの接続元・機能は拒否です。${separateNote}`;
 }

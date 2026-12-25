@@ -320,7 +320,7 @@ const MINUTE = 60_000;
 
 /*
   **ふだんの全件でも走る短い1件**（設定の下限10秒）。上限より短い待ち時間で切れたときの文と札
-  （「下の札を押すと延ばせます」「タイムアウトを20秒にする」）を見る。長い4件と同じ道
+  （「下のボタンを押すと延ばせます」「タイムアウトを20秒にする」）を見る。長い4件と同じ道
   （偽の Gemini・課金の確認・赤字の組み立て）を通るので、長い4件を回す前の下見にもなる
 */
 test("待ち時間10秒（上限より短い）で時間切れになると、延ばせる案内と「タイムアウトを20秒にする」の札が出る", async () => {
@@ -334,7 +334,7 @@ test("待ち時間10秒（上限より短い）で時間切れになると、延
         const result = await askUntilError(session, fake, 2 * MINUTE);
         await report("trickle 10秒", result, (await shootMain(session.page, result.frame, "timeout_10_below_ceiling")).file);
         expect(result.turn.text).toContain("Geminiの応答がタイムアウトしました（10秒）");
-        expect(result.turn.text).toContain("下の札を押すと延ばせます");
+        expect(result.turn.text).toContain("下のボタンを押すと延ばせます");
         expect(result.turn.actions.some((label) => label.includes("タイムアウトを20秒にする"))).toBe(true);
       },
       launchOptions(fake, { "novelai.gemini.timeoutSeconds": 10 })
@@ -438,7 +438,7 @@ test.skipIf(!LONG)("上限を1200秒に延ばして600秒で時間切れにな�
         const shot = await shootMain(page, result.frame, "timeout_600_ceiling_1200");
         await report("trickle 600秒・上限1200秒", result, shot.file);
         expect(result.turn.actions.some((label) => label.includes("タイムアウトを1200秒にする"))).toBe(true);
-        expect(result.turn.text).toContain("下の札を押すと延ばせます");
+        expect(result.turn.text).toContain("下のボタンを押すと延ばせます");
 
         // 押すのは大きい相談画面の札（横のパネルと同じ札。押したあとの知らせは両方の面に出る）
         await shot.large.locator("#log .turn.error button.option", { hasText: "タイムアウトを1200秒にする" }).last().click();

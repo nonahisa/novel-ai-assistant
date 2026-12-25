@@ -109,7 +109,7 @@ export function noticesRecent(
       matched: 0,
       unreadable: [],
       note:
-        "保管庫の場所が分かりませんでした（束の居場所が読めず、" +
+        "保管庫の場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
         "NOVELAI_GLOBAL_STORAGE も指定されていません）。" +
         NOTE,
     };
@@ -129,7 +129,7 @@ export function noticesRecent(
       unreadable: [],
       note:
         "記録が1つもありません（この機械で拡張機能がまだ起動していないか、" +
-        "知らせを記録しない古い版が動いています）。" +
+        "知らせを記録しない古いバージョンが動いています）。" +
         NOTE,
     };
   }

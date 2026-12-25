@@ -525,7 +525,7 @@ export class ProcessLease {
       try {
         created = await this.env.ops.tryCreate(text);
       } catch (error) {
-        return { kind: "unavailable", reason: `札を作れません（${messageOf(error)}）` };
+        return { kind: "unavailable", reason: `順番待ちの記録を作れません（${messageOf(error)}）` };
       }
 
       if (created) {
@@ -534,7 +534,7 @@ export class ProcessLease {
         try {
           back = await this.env.ops.read();
         } catch (error) {
-          return { kind: "unavailable", reason: `札を読めません（${messageOf(error)}）` };
+          return { kind: "unavailable", reason: `順番待ちの記録を読めません（${messageOf(error)}）` };
         }
         if (back?.text === text) {
           this.heldText = text;
@@ -552,7 +552,7 @@ export class ProcessLease {
       try {
         current = await this.env.ops.read();
       } catch (error) {
-        return { kind: "unavailable", reason: `札を読めません（${messageOf(error)}）` };
+        return { kind: "unavailable", reason: `順番待ちの記録を読めません（${messageOf(error)}）` };
       }
       if (!current) {
         // 作ろうとした瞬間にはあり、読もうとしたら消えていた。少し置いて取り直す
@@ -590,7 +590,7 @@ export class ProcessLease {
         try {
           await this.env.ops.removeIfSame(current.text);
         } catch (error) {
-          return { kind: "unavailable", reason: `古い札を消せません（${messageOf(error)}）` };
+          return { kind: "unavailable", reason: `古い順番待ちの記録を消せません（${messageOf(error)}）` };
         }
         continue;
       }

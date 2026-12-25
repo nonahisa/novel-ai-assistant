@@ -127,7 +127,7 @@ export function describeUtf8Confirm(plan: Utf8ConvertPlanResult): { message: str
     "本文の字と改行はそのままです。変える前の原稿は控え（.novelai-recovery）に残ります。"
   );
   lines.push(
-    "Shift_JIS でしか読めない道具で開いている場合は、その道具の設定も変えてください。" +
+    "Shift_JIS でしか読めないアプリで開いている場合は、そのアプリの設定も変えてください。" +
       "投稿サイトから Shift_JIS のファイルを落とし直して上書きすると、Shift_JIS に戻ります。"
   );
   return { message, detail: lines.join("\n\n") };

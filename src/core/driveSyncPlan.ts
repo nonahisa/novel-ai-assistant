@@ -290,7 +290,7 @@ export function parseDriveManifest(text: string): DriveManifestRead {
 
   if (value.formatVersion !== DRIVE_MANIFEST_FORMAT) {
     // 新しい版の製品が書いた目録を、古い読み方で読まない
-    return unreadable(`目録の版が違います（${String(value.formatVersion)}）`);
+    return unreadable(`目録のバージョンが違います（${String(value.formatVersion)}）`);
   }
   const { sentAt, round, deviceId, deviceName } = value;
   if (typeof sentAt !== "string" || Number.isNaN(Date.parse(sentAt))) {

@@ -100,7 +100,7 @@ export function measureKindText(
       short: `${formatCount(stanzas)}連・${formatCount(lines)}行`,
       detail:
         `歌詞・詩: ${formatCount(stanzas)}連・${formatCount(lines)}行` +
-        "（【】の札と空行で区切った塊を1連として数えています）",
+        "（【】の見出しと空行で区切ったまとまりを1連として数えています）",
     };
   }
   return measureKindCounts(kind, counts);

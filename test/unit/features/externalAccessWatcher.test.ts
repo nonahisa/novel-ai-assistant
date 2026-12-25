@@ -19,7 +19,7 @@ import { memoryFs } from "../support/memoryDisk";
  * 処理済みのノックを、別の窓が拾い直さない（設計書6.87.14）。
  *
  * **実機で起きた（2026-09-24）。** 開発ホストの窓Aで `schedule.milestones` の
- * ノックに「この道具だけ許可」（07:14）→「全部の道具を許可」（07:16）と
+ * ノックに「この機能だけ許可」（07:14）→「全部の道具を許可」（07:16）と
  * 答えたのに、10:48 に開いた窓Bの起動時に、**同じノックが「断りました」の
  * モーダルとしてもう一度出た。**
  *
@@ -149,11 +149,11 @@ beforeEach(() => {
 });
 
 describe("処理済みのノックを、別の窓が拾い直さない", () => {
-  it("**窓Aで「この道具だけ許可」と答えたら、あとで開いた窓Bには出ない**（許可のあとの知らせを放っておいても）", async () => {
+  it("**窓Aで「この機能だけ許可」と答えたら、あとで開いた窓Bには出ない**（許可のあとの知らせを放っておいても）", async () => {
     writeLog([knock()]);
     window.showWarningMessage = (async (message: string) => {
       knockModals.push(message);
-      return "この道具だけ許可";
+      return "この機能だけ許可";
     }) as typeof window.showWarningMessage;
 
     const globalState = sharedGlobalState();

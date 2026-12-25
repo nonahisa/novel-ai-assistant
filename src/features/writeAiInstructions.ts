@@ -229,7 +229,7 @@ async function pickUsage(): Promise<AiInstructionUsage | undefined> {
         description: "原稿を黙って読ませない",
         detail:
           "AIには別のフォルダーを開かせ、手引きに作品の場所を書きます。" +
-          "原稿は道具（MCP）を通してしか読めないので、読むたびに許可をお尋ねし、編集履歴に残ります。",
+          "原稿はこの拡張機能（MCP）を通してしか読めないので、読むたびに許可をお尋ねし、編集履歴に残ります。",
         usage: "keep-closed" as const,
       },
       // Escでも閉じられるが、それを知らない人には出口が無いように見える
@@ -347,16 +347,16 @@ async function resolveRegistration(
   // 登録ファイルを書かないなら、ここで静かに諦める（②の理由）
   if (!needsFile) return undefined;
 
-  const choose = "束の場所を選ぶ";
+  const choose = "ファイルの場所を選ぶ";
   const skip = "登録は書かずに、指示書だけ置く";
   const answer = await vscode.window.showInformationMessage(
-    "MCPサーバーの束（dist/mcp-server.mjs）が見つかりませんでした。",
+    "MCPサーバーのファイル（dist/mcp-server.mjs）が見つかりませんでした。",
     {
       modal: true,
       detail:
         "ふだんは拡張機能に同梱されているものを使います。見つからないのは、" +
         "拡張機能の中の「dist/mcp-server.mjs」が失われているか、" +
-        "リポジトリから直接動かしていて束をまだ作っていない場合です" +
+        "リポジトリから直接動かしていて、このファイルをまだ作っていない場合です" +
         "（その場合は `npm run build` で作れます）。\n\n" +
         "場所を選ぶと、次からはそれを使います。",
     },
@@ -366,9 +366,9 @@ async function resolveRegistration(
   if (answer !== choose) return undefined;
 
   const selected = await vscode.window.showOpenDialog({
-    title: "MCPサーバーの束（mcp-server.mjs）を選んでください",
+    title: "MCPサーバーのファイル（mcp-server.mjs）を選んでください",
     canSelectMany: false,
-    filters: { "MCPサーバーの束": ["mjs", "js"] },
+    filters: { "MCPサーバーのファイル": ["mjs", "js"] },
   });
   if (!selected || selected.length === 0) return undefined;
 
@@ -603,7 +603,7 @@ async function placeRegistration(
   if (!registration) {
     return {
       registration: target.registrationPath,
-      registrationNote: "束の場所が決まらなかったので、書いていません",
+      registrationNote: "MCPサーバーのファイルの場所が決まらなかったので、書いていません",
       registrationPresent: false,
     };
   }
@@ -708,7 +708,7 @@ function report(
       ? "この作品は「作品フォルダーを開いて使う」設定にしました。開いたAIは原稿を直接読めます——" +
         "そのぶんは許可をお尋ねできず、編集履歴にも残りません（編集履歴の画面にも同じ断りが出ます）。"
       : `この作品は「作品を開かずに使う」設定にしました。手引きは「${root}」へ置き、` +
-        "作品の場所を書き添えてあります。原稿は道具を通してだけ読まれ、すべて編集履歴に残ります。",
+        "作品の場所を書き添えてあります。原稿はこの拡張機能を通してだけ読まれ、すべて編集履歴に残ります。",
     "許可は、外部AIが実際に使おうとしたときに画面でお尋ねします（既定は拒否です）。",
     clients.length > 1
       ? `許可は接続元ごとに分かれます（${clients.join("・")}）。` +
@@ -721,7 +721,7 @@ function report(
   }
   if (!registration) {
     notes.push(
-      "MCPサーバーの登録は書いていません。指示書だけでは道具を呼べないので、登録は後から足してください。"
+      "MCPサーバーの登録は書いていません。指示書だけでは機能を呼べないので、登録は後から足してください。"
     );
   }
   if (failures.length > 0) {

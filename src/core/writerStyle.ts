@@ -250,7 +250,7 @@ export const WRITER_PLAN_TYPES: Record<WriterPlanType, WriterPlanInfo> = {
   improviser: {
     label: "即興派",
     summary:
-      "書いてみて分かる人です。先に決めさせる道具は邪魔になるので、" +
+      "書いてみて分かる人です。先に決めさせる機能は邪魔になるので、" +
       "書いたあとから設定資料や年表を起こす使い方が向きます。",
   },
 };

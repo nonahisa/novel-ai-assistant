@@ -152,7 +152,7 @@ export function describeNarouApiFailure(
     case "shape":
       return (
         `${api}の返事が、思っていた形と違いました（APIの仕様が変わった可能性があります）。` +
-        "拡張機能を最新の版にしてから、もう一度押してください。"
+        "拡張機能を最新版にしてから、もう一度押してください。"
       );
   }
 }

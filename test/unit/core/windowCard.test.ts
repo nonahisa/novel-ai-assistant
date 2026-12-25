@@ -227,7 +227,7 @@ describe("MCP の道具 windows.list", () => {
     const result = windowsList(NOW);
     expect(result.windows.map((view) => view.pid)).toEqual([100]);
     expect(result.unreadable).toEqual([
-      { file: "300.json", reason: "札の形になっていません" },
+      { file: "300.json", reason: "窓の記録の形になっていません" },
     ]);
   });
 
@@ -242,7 +242,7 @@ describe("MCP の道具 windows.list", () => {
   it("札が1枚も無くても失敗にしない", () => {
     const result = windowsList(NOW);
     expect(result.windows).toEqual([]);
-    expect(result.note).toContain("札が1枚もありません");
+    expect(result.note).toContain("窓の記録が1つもありません");
   });
 
   it("札を1バイトも書き換えない（読むだけ）", () => {

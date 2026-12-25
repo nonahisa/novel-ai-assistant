@@ -268,7 +268,7 @@ describe("6か所の版を読む", () => {
       "package-lock.json":
         '{\n  "name": "n",\n  "version": "0.103.5",\n  "packages": {\n    "": {\n      "name": "n",\n      "version": "0.103.5",\n',
       "CHANGELOG.md": "# Change Log\n\n## 0.103.5 - 2026-10-11\n",
-      "README.md": "このリポジトリの版：**0.103.5**（Marketplace に出ている版は **0.103.0**）",
+      "README.md": "このリポジトリのバージョン：**0.103.5**（Marketplace に出ているバージョンは **0.103.0**）",
       "docs/設計書.md": "# x\n\nversion 0.103.5 / 2026-10-11\n",
       "docs/プロンプト設計書.md": "# x\n\nversion 0.103.5 / 2026-10-11\n（対象：`docs/設計書.md` version 0.103.5）\n",
       "src/mcp/version.ts": 'export const SERVER_VERSION = "0.103.5";',

@@ -342,8 +342,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         requiresWork: true,
         detail:
           "この作品のためのメモを1つ作る\n\n" +
-          "・置き場は `設定/メモ/題名.md`\n\n" +
-          "・作品一覧の「メモ」の枝から開ける\n\n" +
+          "・保存先は `設定/メモ/題名.md`\n\n" +
+          "・作品一覧の「メモ」から開ける\n\n" +
           keysForHost("・創作メモ集からは右クリックの「このメモを作品へ移管」で移せる\n\n") +
           "話数・文字数・あらすじ・投稿・校正のどれにも入らない。",
       },
@@ -527,7 +527,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             requiresWork: true,
             detail:
               "リポジトリの作成から最初の送信までの案内\n\n" +
-              "・同じフォルダーに並んでいる作品はまとめて1つの置き場へ\n\n" +
+              "・同じフォルダーに並んでいる作品はまとめて1つのリポジトリへ\n\n" +
               "・この作品だけを分けることもできる\n\n" +
               "新しく作るリポジトリは非公開に固定。",
           },
@@ -548,7 +548,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             detail:
               "開いている原稿を保存して、GitHub か Google ドライブとそろえる\n\n" +
               "・いまの状態を見て、記録・受け取り・送信のうち要るものだけを進める\n\n" +
-              "・同じ置き場に入っている作品も、まとめて1回の確認でそろえる\n\n" +
+              "・同じリポジトリに入っている作品も、まとめて1回の確認でそろえる\n\n" +
               "・2台で同じ所を書き換えていたら、残す文を選ぶ画面へその場で進む\n\n" +
               "編集者モードでは受け取るだけ（送るのは「校閲終了・返却」）。",
           },
@@ -589,7 +589,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             icon: "history",
             requiresWork: true,
             detail:
-              "GitHubに送った過去の版から原稿を今の場所へ戻す\n\n" +
+              "GitHubに送った記録から、原稿を以前の状態へ戻す\n\n" +
               "・戻す前に今の内容を退避するので、やり直せる",
           },
         ],
@@ -638,7 +638,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             requiresWork: true,
             detail:
               "この作品だけの非公開リポジトリを作って送り、編集者を招く\n\n" +
-              "・置き場と名前は自動。初回だけ編集者の GitHub 名を訊く\n\n" +
+              "・リポジトリの場所と名前は自動。初回だけ編集者の GitHub 名を訊く\n\n" +
               "・送るのは本文と設定資料\n\n" +
               "・ほかの作品は渡らない\n\n" +
               "編集者が書けるのは提案だけ。本文は書き換わらない。",
@@ -888,7 +888,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
               "外部のAIにこの作品を読ませるかの設定\n\n" +
               "・相手は Claude Code など\n\n" +
               "・既定は拒否。許可するまで外からは1文字も読めない\n\n" +
-              "・許可は接続元ごと・道具ごと。使おうとしたときに画面で訊く\n\n" +
+              "・許可は接続元ごと・機能ごと。使おうとしたときに画面で訊く\n\n" +
               "・いま許可しているものを見て取り消せる\n\n" +
               "・読まれた記録は「編集履歴」で確認",
           },
@@ -1059,7 +1059,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         requiresWork: true,
         detail:
           "その話の「視点・目標・展開」を書く雛形\n\n" +
-          "・置き場は 設定/episode-plots/第N話.md\n\n" +
+          "・保存先は 設定/episode-plots/第N話.md\n\n" +
           "・既にあるものは上書きせず、そのまま開く\n\n" +
           "筋書きはAIに作らせない。書くのは作者。",
       },
@@ -1893,7 +1893,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             icon: "trash",
             requiresWork: true,
             detail:
-              "保存日数（既定3日）を過ぎたAIの指摘を置き場から消す\n\n" +
+              "保存日数（既定3日）を過ぎたAIの指摘を消す\n\n" +
               "・期限を過ぎた指摘は一覧から隠れているだけで、消えていない\n\n" +
               "・何件消えるかを見せて、確認してから消す\n\n" +
               "・消すと元に戻せない\n\n" +
@@ -2952,7 +2952,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         detail:
           "この拡張機能でできることを1つの文書にまとめて開く\n\n" +
           "・作品づくりの流れ・全部の操作・画面の説明\n\n" +
-          "・いま入っている版から作る\n\n" +
+          "・いま入っているバージョンに合わせて作る\n\n" +
           // **はじめての人の入口を、ここにも残す**（作者の裁定、2026-09-23
           // 問3 A）。作家タイプ診断をヘルプから移したので、ヘルプを開いた
           // はじめての人が「何から始めるか」の道を見失わないようにする
@@ -3057,8 +3057,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         icon: "info",
         requiresWork: false,
         detail:
-          "この拡張機能の版と、いまの環境の表示\n\n" +
-          "・VS Codeの版・選んでいるAI・意味検索の入切\n\n" +
+          "この拡張機能のバージョンと、いまの環境の表示\n\n" +
+          "・VS Codeのバージョン・選んでいるAI・意味検索の入切\n\n" +
           "・そのまま貼り付けられる形でコピーできる\n\n" +
           "・変更履歴もここから開ける",
       },

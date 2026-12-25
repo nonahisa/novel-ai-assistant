@@ -52,7 +52,7 @@ export function worksList(now: Date = new Date()): WorksListResult {
       snapshot: null,
       minutesSinceWritten: null,
       note:
-        "保管庫の場所が分かりませんでした（束の居場所が読めず、" +
+        "保管庫の場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
         "NOVELAI_GLOBAL_STORAGE も指定されていません）。" +
         NOTE,
     };
@@ -70,7 +70,7 @@ export function worksList(now: Date = new Date()): WorksListResult {
       minutesSinceWritten: null,
       note:
         "写しがありません（この機械で拡張機能がまだ起動していないか、" +
-        "写しを書かない古い版が動いています）。" +
+        "写しを書かない古いバージョンが動いています）。" +
         NOTE,
     };
   }

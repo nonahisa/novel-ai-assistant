@@ -158,9 +158,9 @@ describe("どこを1つの置き場にするか", () => {
     await resolveSyncTarget(inLibrary, [inLibrary], notARepo);
 
     // **まとめる側が1行目。** 既定はそちらで、分けるのは事情があるとき
-    expect(offered[0].label).toContain("「書庫」をまとめて1つの置き場にする");
+    expect(offered[0].label).toContain("「書庫」をまとめて1つのリポジトリにする");
     expect(offered[0].description).toBe("2作品");
-    expect(offered[1].label).toContain("「いじめられっ子」だけを置き場にする");
+    expect(offered[1].label).toContain("「いじめられっ子」だけで1つのリポジトリにする");
     expect(offered[1].description).toBe("1作品");
   });
 

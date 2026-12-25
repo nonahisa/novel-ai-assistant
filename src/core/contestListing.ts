@@ -437,7 +437,7 @@ function parseEnvelope(envelope: Record<string, unknown>): ContestsClipboardResu
       ok: false,
       kind: "invalid",
       reason:
-        `公募の一覧の形式の版（${String(version)}）が、この拡張機能の読める版（${CONTESTS_ENVELOPE_VERSION}）と違います。` +
+        `公募の一覧の形式のバージョン（${String(version)}）が、この拡張機能で読めるもの（${CONTESTS_ENVELOPE_VERSION}）と違います。` +
         "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。",
     };
   }

@@ -620,7 +620,7 @@ export async function readSyncStatus(
   if (inside !== "true") return { kind: "not_a_repo" };
   const root = rootLine.trim();
   if (!root) {
-    return { kind: "failed", detail: "置き場の根を読めませんでした" };
+    return { kind: "failed", detail: "リポジトリの場所を読めませんでした" };
   }
 
   // **作業ツリーの状態は、どの分かれ道でも要る。** リモートが無くても

@@ -80,7 +80,7 @@ export function describeSyncMenuStatus(status: GitSyncStatus): string {
       return "送り先（GitHub）がまだ決まっていません";
     case "detached":
       // 作者が自分でこの形にすることはまず無い。何をすればよいかは記録を見て決める
-      return "いまは過去の版を開いているため、そろえられません";
+      return "いまは以前の状態を開いているため、そろえられません";
     case "no_upstream":
       return "この作品は、まだ一度も GitHub へ送っていません";
     case "failed":

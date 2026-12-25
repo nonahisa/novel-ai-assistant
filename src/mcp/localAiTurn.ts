@@ -290,7 +290,7 @@ async function enterCrossTurn(
 
   if (entry.kind === "unavailable") {
     if (!session.notedUnavailable) {
-      const note = `ほかの窓との順番待ちの札を使えないため、そのまま送りました（${entry.reason}）。`;
+      const note = `ほかの窓との順番待ちの記録を使えないため、そのまま送りました（${entry.reason}）。`;
       session.notes.push(note);
       logToStderr(note);
     }

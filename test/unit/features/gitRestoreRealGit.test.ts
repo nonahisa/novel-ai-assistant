@@ -52,7 +52,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
 
     await restoreFirst();
 
-    expect(screen.text()).toContain("の版に戻しました。");
+    expect(screen.text()).toContain("の状態に戻しました。");
     expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     expect(one.here.exists(THIRD)).toBe(false);
     expect(one.here.exists(OTHER_EPISODE)).toBe(true);
@@ -83,7 +83,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
     save("あとの直し");
     one.here.remove(THIRD);
     await restoreFirst();
-    expect(screen.text()).toContain("の版に戻しました。");
+    expect(screen.text()).toContain("の状態に戻しました。");
     expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     expect(one.here.git("status", "--porcelain")).toBe("");
   });
@@ -109,7 +109,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
     expect(screen.text()).toContain("復元が途中で止まりました。");
     expect(screen.text()).not.toContain("fatal");
     await restoreFirst();
-    expect(screen.text()).toContain("の版に戻しました。");
+    expect(screen.text()).toContain("の状態に戻しました。");
     expect(one.here.exists(THIRD)).toBe(false);
   });
 

@@ -74,7 +74,7 @@ describe("判定：API の返事から理由へ", () => {
 
   test("知らせの文：解除は題を入れ、回線はもう一度押すよう言う。分からないときは今までの文へ任せる", () => {
     expect(fetchTroubleMessage("revoked", "氷の街")).toBe(
-      "「氷の街」の置き場に届きませんでした。作者が連携を解除したか、置き場が無くなった見込みです。"
+      "「氷の街」のリポジトリに届きませんでした。作者が連携を解除したか、リポジトリが無くなった見込みです。"
     );
     expect(fetchTroubleMessage("offline", "氷の街")).toBe(OFFLINE_RECEIVE_MESSAGE);
     expect(OFFLINE_RECEIVE_MESSAGE).toContain("もう一度押してください");

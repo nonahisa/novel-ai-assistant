@@ -738,7 +738,7 @@ export function checkRunToken(
     return {
       ok: false,
       kind: "mismatch",
-      reason: "合言葉が依頼の札と合いません（出どころの分からない依頼です）。",
+      reason: "合言葉が依頼の記録と合いません（出どころの分からない依頼です）。",
     };
   }
   const created = Date.parse(ticket.createdAt);
@@ -889,7 +889,7 @@ export function isTestVsCodeAppRoot(appRoot: string): boolean {
 export const RUN_TEST_HOST_NOTE =
   "試験用の VS Code で受けました（開発の試験が取り寄せた .vscode-test の下の VS Code）。" +
   "作者がふだん使う VS Code ではないので、確認の窓が作者に見えていないかもしれません。" +
-  "作者に、試験用の VS Code の窓が開いていないか見てもらってください（handledBy に受けた版と場所があります）。";
+  "作者に、試験用の VS Code の窓が開いていないか見てもらってください（handledBy に、受けた拡張機能のバージョンと場所があります）。";
 
 export function formatRunState(state: RunStateRecord): string {
   return `${JSON.stringify(state, null, 2)}\n`;

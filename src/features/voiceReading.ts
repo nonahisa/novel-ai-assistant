@@ -1574,7 +1574,7 @@ export async function assignVoices(
       const tuned = describeVoiceAdjust(ref.adjust);
       const tail = tuned === "" ? "" : `（${tuned}）`;
       // 混ぜて読めるので、エンジンの名前として添える（注意ではない）。印の無い声は［声］のエンジンで探す
-      if (ref.engine === undefined) return `${name}（感情に合わせて自動・前の版で選んだ声）${tail}`;
+      if (ref.engine === undefined) return `${name}（感情に合わせて自動・前のバージョンで選んだ声）${tail}`;
       return `${name}（感情に合わせて自動・${VOICE_ENGINE_LABEL[ref.engine]}）${tail}`;
     };
     const targets: Array<vscode.QuickPickItem & { slot: "narrator" | "dialogueDefault" | Character }> = [

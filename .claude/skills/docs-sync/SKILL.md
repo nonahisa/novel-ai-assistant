@@ -42,7 +42,7 @@ description: 設計書・引継ぎ書・CHANGELOG を直すとき、設計書の
 | 文書 | 直す場所 | 見張っているテスト |
 |---|---|---|
 | `CHANGELOG.md` | 先頭の見出し | `showVersion.test.ts` |
-| `README.md` | 「このリポジトリの版」（1か所。VSIX手順は動的取得なので触らない） | 同上 |
+| `README.md` | 「このリポジトリのバージョン」（1か所。VSIX手順は動的取得なので触らない） | 同上 |
 | `docs/設計書.md` | 冒頭の `version` 行 | 同上 |
 | `docs/進捗と引継ぎ.md` | 「いまの状態」の表 | 同上 |
 | **`docs/プロンプト設計書.md`** | 冒頭の `version` 行と**「（対象：…）」の行** | **`promptDocShape.test.ts`**（別のテスト） |

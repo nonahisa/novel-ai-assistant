@@ -348,7 +348,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   // **知らない版数は読まない。** 欄の意味が変わったものを読むと、数字が化ける
   if (value[MARKER] !== READER_STATS_ENVELOPE_VERSION) {
     return reject(
-      "読者の反応のデータの形式が違います（ヘルパーと拡張機能の版が" +
+      "読者の反応のデータの形式が違います（ヘルパーと拡張機能のバージョンが" +
         "食い違っています）。どちらかを更新してからお試しください。"
     );
   }
@@ -369,7 +369,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   const rawSource = absent(value.source) ? undefined : value.source;
   if (rawSource !== undefined && !isReaderStatsEnvelopeSource(rawSource)) {
     return reject(
-      "コピーしたデータに書かれた読み取り元が分かりませんでした（ヘルパーと拡張機能の版が" +
+      "コピーしたデータに書かれた読み取り元が分かりませんでした（ヘルパーと拡張機能のバージョンが" +
         "食い違っているかもしれません）。どちらかを更新してからお試しください。"
     );
   }
@@ -404,7 +404,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   const readAtBasis = absent(value.readAtBasis) ? undefined : value.readAtBasis;
   if (readAtBasis !== undefined && !isReaderStatsReadAtBasis(readAtBasis)) {
     return reject(
-      "コピーしたデータの読み取った日時の種類が分かりませんでした（ヘルパーと拡張機能の版が" +
+      "コピーしたデータの読み取った日時の種類が分かりませんでした（ヘルパーと拡張機能のバージョンが" +
         "食い違っているかもしれません）。どちらかを更新してからお試しください。"
     );
   }
@@ -417,7 +417,7 @@ function readEnvelopeValue(value: Record<string, unknown>): ReaderStatsEnvelopeR
   const rawTitle = absent(value.title) ? undefined : value.title;
   if (rawTitle !== undefined && typeof rawTitle !== "string") {
     return reject(
-      "コピーしたデータの作品名を読めませんでした（ヘルパーと拡張機能の版が" +
+      "コピーしたデータの作品名を読めませんでした（ヘルパーと拡張機能のバージョンが" +
         "食い違っているかもしれません）。どちらかを更新してからお試しください。"
     );
   }

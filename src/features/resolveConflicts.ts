@@ -1463,7 +1463,7 @@ function groupByWork(files: readonly string[]): WorkConflictCount[] {
     // gitは `/` 区切りで返すが、呼び出し側が組んだ道が混ざることもある
     const normalized = file.split(path.sep).join("/");
     const cut = normalized.indexOf("/");
-    const name = cut > 0 ? normalized.slice(0, cut) : "（置き場の直下）";
+    const name = cut > 0 ? normalized.slice(0, cut) : "（リポジトリの直下）";
     const group = groups.get(name) ?? { name, settings: 0, manuscripts: 0 };
     if (isSettingsJsonPath(file)) group.settings++;
     else group.manuscripts++;

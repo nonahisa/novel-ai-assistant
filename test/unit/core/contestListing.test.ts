@@ -246,7 +246,7 @@ describe("A：ヘルパーが渡した一覧（novelai-contests v1）", () => {
   test("版が違えば読まない（理由を言う）", () => {
     const result = parseContestsClipboard(envelope({ "novelai-contests": 2 }));
     expect(result).toMatchObject({ ok: false, kind: "invalid" });
-    if (!result.ok && result.kind === "invalid") expect(result.reason).toContain("版");
+    if (!result.ok && result.kind === "invalid") expect(result.reason).toContain("バージョン");
   });
 
   test("知らない出どころは読まない", () => {

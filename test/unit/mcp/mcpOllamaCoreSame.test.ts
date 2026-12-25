@@ -114,7 +114,7 @@ const EXPECTED: Record<string, Expected> = {
   "HTTP 500": { error: "Ollama がエラーを返しました（HTTP 500）: boom" },
   "道具の往復（2回目に本文）": { text: '{"issues":[]}', truncated: false },
   "道具の往復（2回目も本文なし）": {
-    error: "道具に返事をして投げ直しましたが、本文が返りませんでした。",
+    error: "AIが答えの代わりに機能の呼び出しを返したので、もう一度頼みましたが、本文が返りませんでした。",
   },
   "道具だけが返ったが受けが無い": { error: "Ollama の応答に本文がありません。" },
   "改行の無い JSON 1つ（流さない形の答え）": { text: "{}", truncated: false },

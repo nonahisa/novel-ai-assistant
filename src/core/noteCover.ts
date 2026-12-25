@@ -252,7 +252,7 @@ export function checkNoteCoverDesign(raw: unknown, fallbackIndex = 0): NoteCover
     ? (value.placement as NoteCoverPlacement)
     : undefined;
   if (!placement) {
-    notes.push(`題字の置き場の鍵が一覧にありません（${JSON.stringify(value.placement)}）。既定の置き場にしました`);
+    notes.push(`題字の位置の名前が一覧にありません（${JSON.stringify(value.placement)}）。既定の位置にしました`);
   }
   const design: NoteCoverDesign = {
     background: (value.background as string).toUpperCase(),

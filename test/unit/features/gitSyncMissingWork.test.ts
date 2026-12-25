@@ -116,7 +116,7 @@ describe("作品1つの同期で、同じ置き場にフォルダーが無い作
         expect(wrote).toEqual([]);
         const notice = warned.find((one) => one.message.includes("作品のフォルダーが見つからない"));
         expect(notice?.message).toContain(
-          "作品のフォルダーが見つからないので、この置き場は同期を止めました：たゆたう鉛。"
+          "作品のフォルダーが見つからないので、このリポジトリは同期を止めました：たゆたう鉛。"
         );
         expect(notice?.buttons).toEqual(["「たゆたう鉛」の登録を解除"]);
       } finally {
@@ -131,7 +131,7 @@ describe("作品1つの同期で、同じ置き場にフォルダーが無い作
     expect(calls.filter((args) => ["add", "commit"].includes(args[0]))).toEqual([]);
     const notice = warned.find((one) => one.message.includes("作品のフォルダーが見つからない"));
     expect(notice?.message).toContain(
-      "作品のフォルダーが見つからないので、この置き場は同期を止めました：たゆたう鉛。"
+      "作品のフォルダーが見つからないので、このリポジトリは同期を止めました：たゆたう鉛。"
     );
     expect(notice?.buttons).toEqual(["「たゆたう鉛」の登録を解除"]);
   });

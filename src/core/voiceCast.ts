@@ -908,7 +908,7 @@ export function parseCastFile(text: string): CastFile {
   const json: unknown = JSON.parse(text);
   if (typeof json !== "object" || json === null) throw new Error("形が違います");
   const record = json as Record<string, unknown>;
-  if (record.version !== 1) throw new Error("版が違います");
+  if (record.version !== 1) throw new Error("バージョンが違います");
   if (typeof record.episode !== "string") throw new Error("episode がありません");
   if (!Array.isArray(record.entries)) throw new Error("entries がありません");
   const entries: CastEntry[] = record.entries.map((raw, i) => {
@@ -1112,7 +1112,7 @@ export function parseVoiceAssignment(text: string): VoiceAssignmentFile {
   const json: unknown = JSON.parse(text);
   if (typeof json !== "object" || json === null) throw new Error("形が違います");
   const record = json as Record<string, unknown>;
-  if (record.version !== 1) throw new Error("版が違います");
+  if (record.version !== 1) throw new Error("バージョンが違います");
   const out: VoiceAssignmentFile = { version: 1, characters: {} };
   if (record.narrator !== undefined) out.narrator = parseVoiceRef(record.narrator, "narrator");
   if (record.dialogueDefault !== undefined) {
@@ -1388,7 +1388,7 @@ export function unresolvedVoiceNotice(unresolved: readonly string[], engineLabel
   if (unresolved.length === 0) return undefined;
   return (
     `割り当てた声のうち ${unresolved.join("・")} の声が ${engineLabel} に見つからないので、代わりの声（台詞の既定か語りの声）で読みます` +
-    `（入れ直して消えた声か、前の版で選んだ声です）。［声の割り当て］で ${engineLabel} の声を選び直してください。`
+    `（入れ直して消えた声か、前のバージョンで選んだ声です）。［声の割り当て］で ${engineLabel} の声を選び直してください。`
   );
 }
 

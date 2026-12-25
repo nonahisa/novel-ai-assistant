@@ -135,7 +135,7 @@ export const PROCEDURES: readonly Procedure[] = [
         // 0.86.2 で問答に作り直した（設計書6.4.7）。AIは候補を出し、決めるのは作者
         why: "着想を書くと、AIが1点ずつ候補を添えて尋ねる。決めるのは作者",
         // 「」はメニュー名を引くときだけに使う（`sceneGuide.test.ts`）。問答の札は括弧で
-        check: "問答の札（ここまでをプロットに書く）で plot.md に入る。問いは飛ばしてよい",
+        check: "問答のボタン（ここまでをプロットに書く）で plot.md に入る。問いは飛ばしてよい",
       },
       {
         command: "novelai.checkNames",
@@ -392,7 +392,7 @@ export const PROCEDURES: readonly Procedure[] = [
     steps: [
       {
         command: "novelai.shareWithEditor",
-        why: "この作品だけの非公開の置き場を作り、編集者を招く",
+        why: "この作品だけの非公開リポジトリを作り、編集者を招く",
         check: "初回は編集者の GitHub 名を訊かれる。編集者は本文を書き換えられない",
       },
       {

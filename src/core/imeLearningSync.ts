@@ -102,7 +102,7 @@ export function parseImeSyncInfo(stdout: string): ImeSyncInfo | string {
   if (typeof value !== "object" || value === null || Array.isArray(value)) return "sync-info の出力の形が違います";
   const { machine, dir } = value as Record<string, unknown>;
   if (typeof machine !== "string" || !isImeMachineId(machine)) return "sync-info の機械ID の形が違います";
-  if (typeof dir !== "string" || dir.trim() === "") return "sync-info に記録の置き場がありません";
+  if (typeof dir !== "string" || dir.trim() === "") return "sync-info に記録の保存先がありません";
   return { machineId: machine, dir };
 }
 

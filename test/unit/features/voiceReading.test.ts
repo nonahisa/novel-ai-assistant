@@ -450,7 +450,7 @@ describe("エンジンを選んだ声の割り当てと、戻したときの代�
     expect(row?.description).toBe(`まい（感情に合わせて自動・${VOICE_ENGINE_LABEL.voicevox}）`);
     // 同じエンジンの印が無い前の版の声（蓮）は、前の版の声として添える
     expect(pick.shown[0].items.find((item) => item.label === "蓮")?.description).toBe(
-      "花音（感情に合わせて自動・前の版で選んだ声）"
+      "花音（感情に合わせて自動・前のバージョンで選んだ声）"
     );
   });
 
@@ -643,7 +643,7 @@ describe("声を選ぶ窓の区切りと、人物ごとの声の調整（作者�
       again.restore();
     }
     expect(again.shown[0].items.find((item) => item.label === "灯")?.description).toBe(
-      "まい（感情に合わせて自動・前の版で選んだ声）（高さ −0.06・速さ 0.85・抑揚 0.8）"
+      "まい（感情に合わせて自動・前のバージョンで選んだ声）（高さ −0.06・速さ 0.85・抑揚 0.8）"
     );
     expect(state.savedAssignments[0].characters["c-akari"]).toMatchObject({
       speakerUuid: "uuid-kanon",

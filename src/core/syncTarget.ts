@@ -111,7 +111,7 @@ export function describeCompanions(
 ): string | undefined {
   const others = target.works.filter((work) => work.id !== current.id);
   if (others.length === 0) return undefined;
-  return `同じ置き場の「${others
+  return `同じリポジトリの「${others
     .map((work) => work.title)
     .join("」「")}」も一緒に扱われます。`;
 }

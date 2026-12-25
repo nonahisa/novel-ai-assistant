@@ -150,5 +150,5 @@ export function setUpMissingWork(): MissingWorkHarness {
 
 /** 知らせの文（「すべて同期」の `work_missing` と同じ） */
 export const STOPPED_LINE =
-  "作品のフォルダーが見つからないので、この置き場は同期を止めました：たゆたう鉛。";
+  "作品のフォルダーが見つからないので、このリポジトリは同期を止めました：たゆたう鉛。";
 export const UNREGISTER_BUTTON = "「たゆたう鉛」の登録を解除";

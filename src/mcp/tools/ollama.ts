@@ -499,7 +499,7 @@ async function answerToolCalls(
   if (!second.content) {
     // 道具を外してなお本文が無いのは道具とは別の不調。そうと分かる言い方で残す
     throw new McpToolError(
-      "道具に返事をして投げ直しましたが、本文が返りませんでした。"
+      "AIが答えの代わりに機能の呼び出しを返したので、もう一度頼みましたが、本文が返りませんでした。"
     );
   }
   return second;
@@ -696,7 +696,7 @@ async function showModel(endpoint: string, model: string): Promise<ShowDetail> {
 }
 
 const MODELS_NOTE = [
-  "読める長さの台帳（作者の実測。もとの設定名は `novelai.modelTuning`、0.66.6 からは拡張機能の保管庫のファイル）は、この束からは読めません。ここに出る実測は同梱の値（bundled）だけです。",
+  "読める長さの台帳（作者の実測。もとの設定名は `novelai.modelTuning`、0.66.6 からは拡張機能の保管庫のファイル）は、このMCPサーバーからは読めません。ここに出る実測は同梱の値（bundled）だけです。",
   "`capabilities` に `completion` が無いモデル（埋め込み用など）は `run` に使えません。",
   "`numCtx` は `contextLength` 以下にしてください。実際に VRAM へ載る範囲は、測るまで分かりません。",
 ].join("\n");

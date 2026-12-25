@@ -79,7 +79,7 @@ export const EDITOR_FEATURE_RULES: Readonly<
 export const EDITOR_RUN_REQUEST_RULES: Readonly<
   Record<RunFeature, { readonly allow: boolean; readonly why: string }>
 > = {
-  typo: { allow: true, why: "校正。結果は保管庫の札にだけ置く" },
+  typo: { allow: true, why: "校正。結果は保管庫にだけ置く" },
   proofread: { allow: true, why: "推敲の指摘。結果を返すだけ" },
   contradiction: { allow: true, why: "矛盾の指摘。結果を返すだけ" },
   foreshadow: { allow: true, why: "伏線の指摘。結果を返すだけ" },
@@ -182,8 +182,8 @@ export const MCP_EDITOR_POLICY: Readonly<Record<string, McpEditorRule>> = {
     },
     why: "結果を返すだけの機能は許す。作品へ書く機能（抽出・事実の照合・索引・表紙・書き出し）は断る",
   },
-  "novel.extract.commit": { allow: false, why: "新しい記録を 設定/ へ保存し、承認待ちへも置く（dryRun も道具ごと断る）" },
-  "novel.synopsis.commit": { allow: false, why: "設定/chapter_synopses.json・synopsis.md を書く（dryRun も道具ごと断る）" },
+  "novel.extract.commit": { allow: false, why: "新しい記録を 設定/ へ保存し、承認待ちへも置く（dryRun も機能ごと断る）" },
+  "novel.synopsis.commit": { allow: false, why: "設定/chapter_synopses.json・synopsis.md を書く（dryRun も機能ごと断る）" },
   "outbox.import": { allow: false, why: "本文・メモ・採否を作品へ書き込む" },
 };
 

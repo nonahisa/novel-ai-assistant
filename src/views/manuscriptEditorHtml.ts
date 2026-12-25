@@ -2137,7 +2137,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   /* soonButtons:start */
   for (const button of Array.prototype.slice.call(document.querySelectorAll("button.soon"))) {
     button.addEventListener("click", function () {
-      note.textContent = "この機能は次の版で入ります（" + button.textContent + "）。";
+      note.textContent = "この機能は次のバージョンで入ります（" + button.textContent + "）。";
     });
   }
   /* soonButtons:end */

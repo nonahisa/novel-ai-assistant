@@ -65,11 +65,11 @@ export function windowsList(now: Date = new Date()): WindowsListResult {
   const machineName = mcpMachineName();
   const staleMinutes = Math.round(WINDOW_CARD_STALE_AFTER_MS / 60_000);
   const note =
-    `probablyClosed は、札が ${staleMinutes} 分より長く打ち直されていない窓です` +
-    "（閉じたときに札を消し損ねたもの。眠っていた窓は起きれば戻ります）。" +
-    "札はこの機械の保管庫にあるので、別の機械の窓は出ません（machineName がこの機械）。" +
+    `probablyClosed は、記録が ${staleMinutes} 分より長く書き直されていない窓です` +
+    "（閉じたときに記録を消し損ねたもの。眠っていた窓は起きれば戻ります）。" +
+    "窓の記録はこの機械の保管庫にあるので、別の機械の窓は出ません（machineName がこの機械）。" +
     "manuscripts は原稿エディターの未送信の状態です（unsent・stage・unsentSeconds・" +
-    "pendingEdits・lengthGap・rescueKept。本文は載りません）。札は状態が変わったときと" +
+    "pendingEdits・lengthGap・rescueKept。本文は載りません）。記録は状態が変わったときと" +
     "5分ごとにしか書き直さないので、silentSeconds（最後に画面から何か届いてからの秒数）は" +
     "実際より最大5分ほど長く出ることがあります。stateUnknown が true なら、この拡張機能ホストが" +
     "受け持っていない原稿エディターがあり（orphanTabs）、その状態は分かりません。";
@@ -81,7 +81,7 @@ export function windowsList(now: Date = new Date()): WindowsListResult {
       windows: [],
       unreadable: [],
       note:
-        "保管庫の場所が分かりませんでした（束の居場所が読めず、" +
+        "保管庫の場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
         "NOVELAI_GLOBAL_STORAGE も指定されていません）。" +
         note,
     };
@@ -99,8 +99,8 @@ export function windowsList(now: Date = new Date()): WindowsListResult {
       windows: [],
       unreadable: [],
       note:
-        "札が1枚もありません（この機械で拡張機能がまだ起動していないか、" +
-        "札を書かない古い版が動いています）。" +
+        "窓の記録が1つもありません（この機械で拡張機能がまだ起動していないか、" +
+        "窓の記録を書かない古いバージョンが動いています）。" +
         note,
     };
   }
@@ -122,7 +122,7 @@ export function windowsList(now: Date = new Date()): WindowsListResult {
     }
     const card = parseWindowCard(text);
     if (!card) {
-      unreadable.push({ file: name, reason: "札の形になっていません" });
+      unreadable.push({ file: name, reason: "窓の記録の形になっていません" });
       continue;
     }
     cards.push(card);

@@ -92,7 +92,7 @@ export function parseChaptersClipboard(text: string): ChaptersClipboardResult {
   const version = envelope[CHAPTERS_MARKER];
   if (version !== CHAPTERS_ENVELOPE_VERSION) {
     return invalid(
-      `章立ての形式の版（${String(version)}）が、この拡張機能の読める版（${CHAPTERS_ENVELOPE_VERSION}）と違います。` +
+      `章立ての形式のバージョン（${String(version)}）が、この拡張機能で読めるもの（${CHAPTERS_ENVELOPE_VERSION}）と違います。` +
         "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
     );
   }

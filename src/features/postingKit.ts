@@ -2015,9 +2015,9 @@ export function notifyPostingUnknownValuesOnce(info: PostingUnknownValues): void
   if (toldUnknownValues.has(key)) return;
   toldUnknownValues.add(key);
   void vscode.window.showWarningMessage(
-    `投稿状態（${info.filePath}）に、この版が知らない値がありました：${info.notes.join("、")}。` +
+    `投稿状態（${info.filePath}）に、このバージョンでは読めない値がありました：${info.notes.join("、")}。` +
       "その欄だけを読まずに、ほかの記録はそのまま使います（台帳からは消しません）。" +
-      "拡張機能を新しい版にすると読めるようになります。"
+      "拡張機能を更新すると読めるようになります。"
   );
 }
 

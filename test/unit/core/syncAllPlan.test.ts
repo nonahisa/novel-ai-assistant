@@ -605,7 +605,7 @@ describe("同期の確認の窓", () => {
     expect(syncChoiceOf(text.buttons[1])).toBe("oneByOne");
     // 入口の窓が言っていたことは、こちらへ移す（件数・戻し方）
     expect(text.detail).toContain("設定資料 1件");
-    expect(text.detail).toContain("退避の枝");
+    expect(text.detail).toContain("合わせる前の状態を残しておく");
   });
 
   test("設定資料の衝突が規則で決まる見込みなら、ボタンは「同期する」1つ", () => {
@@ -707,7 +707,7 @@ describe("取りに行けなかった置き場", () => {
   test("置き場に届かない（404）と分かったら、解除か置き場が無い見込みと言う", () => {
     const plans = planSyncAll([state({ fetchFailed: true, fetchTrouble: "revoked" })], { editor: true });
     expect(plans[0]?.skip).toBe("fetch_revoked");
-    expect(describeSyncSkips(plans)).toContain("作者が連携を解除したか、置き場が無くなった見込み");
+    expect(describeSyncSkips(plans)).toContain("作者が連携を解除したか、リポジトリが無くなった見込み");
   });
 
   test("通信そのものが失敗したと分かったら、つながってから押し直すよう言う", () => {

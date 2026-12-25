@@ -102,7 +102,7 @@ describe("withStaleNote——返事に断り書きを足す", () => {
     expect(result.bundleStale).toBe(true);
     expect(result.count).toBe(3);
     const note = String(result.note);
-    expect(note.startsWith("【束が古い】")).toBe(true);
+    expect(note.startsWith("【MCPサーバーが古い】")).toBe(true);
     // **消さない。** 道具が書いた注意書きのほうが大事なことがある
     expect(note).toContain("台帳は書き換えていません。");
     expect(note).toContain("0.66.5");

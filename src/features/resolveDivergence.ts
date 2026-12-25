@@ -1279,7 +1279,7 @@ async function decideForFile(
     // 片方にしか無い（追加と削除がぶつかった）。**中身を比べられない**
     return {
       side: "conflict",
-      reason: "片方の版がありません",
+      reason: "片方の内容がありません",
     };
   }
   let baseUnreadable = false;

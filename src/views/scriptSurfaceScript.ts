@@ -202,7 +202,7 @@ export const SCRIPT_SURFACE_BAR_HTML = [
       `  <button class="script-kind" data-kind="${kind}">${KIND_LABELS[kind]}<span class="key" data-keys>Alt+${key}</span></button>`
   ),
   '  <div class="sep"></div>',
-  '  <button id="scriptCardsToggle" class="on" aria-pressed="true">場面の札</button>',
+  '  <button id="scriptCardsToggle" class="on" aria-pressed="true">場面カード</button>',
   '  <span id="scriptUnsure"></span>',
   "</div>",
 ].join("\n");
@@ -225,7 +225,7 @@ export function scriptSurfaceBarHtml(convert: boolean): string {
 export const SCRIPT_SURFACE_CARDS_HTML = [
   "",
   "",
-  '<div id="scriptCards" aria-label="場面の札"></div>',
+  '<div id="scriptCards" aria-label="場面カード"></div>',
   '<div id="scriptPick" role="dialog" aria-label="役名">',
   '  <input id="scriptPickInput" type="text" placeholder="役名" autocomplete="off" spellcheck="false" />',
   '  <div id="scriptPickList" role="listbox"></div>',

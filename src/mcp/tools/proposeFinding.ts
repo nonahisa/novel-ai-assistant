@@ -286,7 +286,7 @@ export function findingPropose(input: FindingProposeInput): FindingProposeResult
       notPlaced.push({
         stage: "place",
         reason: "already_placed",
-        detail: "同じ指摘が、もう提案の置き場にあります",
+        detail: "同じ指摘が、もう提案の記録にあります",
         line: candidate.line,
         quote: candidate.quote,
       });
@@ -537,7 +537,7 @@ function appendFindings(target: string, findings: readonly Finding[]): void {
     appendLinesToFile(target, `${lines}\n`);
   } catch (error) {
     throw new McpToolError(
-      `提案の置き場へ書けませんでした: ${error instanceof Error ? error.message : String(error)}`
+      `提案の記録へ書けませんでした: ${error instanceof Error ? error.message : String(error)}`
     );
   }
 }

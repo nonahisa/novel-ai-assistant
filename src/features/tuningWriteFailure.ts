@@ -26,7 +26,7 @@ export function describeTuningWriteFailure(outcome: TuningWriteOutcome): string 
       );
     case "no_store":
       return (
-        "AIチューニングの記録の置き場が使えないため、書けませんでした。" +
+        "AIチューニングの記録の保存先が使えないため、書けませんでした。" +
         "拡張機能を入れ直すか、VS Code を開き直してから測り直してください。"
       );
     case "lost":

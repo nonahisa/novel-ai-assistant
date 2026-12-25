@@ -771,7 +771,7 @@ export class OllamaProvider implements AIProvider {
         "Ollama：道具を外して投げ直しても、本文が返りませんでした"
       );
       throw new AIError(
-        "道具に返事をして投げ直しましたが、本文が返りませんでした。",
+        "AIが答えの代わりに機能の呼び出しを返したので、もう一度頼みましたが、本文が返りませんでした。",
         "bad_response",
         JSON.stringify(second.message).slice(0, 500)
       );

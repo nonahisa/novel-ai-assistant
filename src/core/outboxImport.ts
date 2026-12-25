@@ -820,7 +820,7 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
 
   const view = record.findingId ? context.views.get(record.findingId) : undefined;
   if (record.findingId && !view) {
-    return { ok: false, reason: "メモを付けた指摘が、パソコンの置き場に見つかりません。" };
+    return { ok: false, reason: "メモを付けた指摘が、パソコンの記録に見つかりません。" };
   }
   const file = view?.file ?? record.episode;
   if (!file) return { ok: false, reason: "どの話のメモか分かりません（episode がありません）。" };
@@ -878,7 +878,7 @@ async function importVerdict(record: OutboxRecord, context: Context): Promise<De
   if (!record.verdict) return { ok: false, reason: "採否（fix・done・reject）がありません。" };
   if (!record.findingId) return { ok: false, reason: "どの指摘への採否か分かりません（findingId がありません）。" };
   const view = context.views.get(record.findingId);
-  if (!view) return { ok: false, reason: "その指摘が、パソコンの置き場に見つかりません。" };
+  if (!view) return { ok: false, reason: "その指摘が、パソコンの記録に見つかりません。" };
 
   const state = await context.stateOf(view.file);
   // 話を読めないうちは、指摘がまだ並んでいるかも分からない。判断を捨てずに残す
@@ -1045,7 +1045,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     return { ok: false, reason: "直した文に改行が入っています。1行の中の直しだけを入れられます。" };
   }
   const view = context.views.get(record.findingId);
-  if (!view) return { ok: false, reason: "その指摘が、パソコンの置き場に見つかりません。" };
+  if (!view) return { ok: false, reason: "その指摘が、パソコンの記録に見つかりません。" };
   // 出先に出ていた原文と比べるのは、この取り込みで隣を当てる前の形
   const sent = context.sentViews.get(record.findingId) ?? view;
   if (block) {
@@ -1066,7 +1066,7 @@ async function importEdit(record: OutboxRecord, context: Context): Promise<Decis
     */
     return {
       ok: false,
-      reason: "出先に出ていた原文が、パソコンの置き場の原文と違います（長い原文は切って送るため、出先では直せません）。",
+      reason: "出先に出ていた原文が、パソコンの記録の原文と違います（長い原文は切って送るため、出先では直せません）。",
     };
   }
   if (text === original) return { ok: false, reason: "直した文が元の文と同じです。" };

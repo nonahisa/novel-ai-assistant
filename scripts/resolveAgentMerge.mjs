@@ -134,7 +134,7 @@ export function isVersionLine(file, line, lineNo) {
       // 自分の版は先頭（3行目と9行目）にだけある。下は依存の版なので触らない
       return lineNo <= 20 && /^\s*"version": "[^"]+",?\s*$/.test(body);
     case "README.md":
-      return body.includes("このリポジトリの版");
+      return /このリポジトリの(?:版|バージョン)：/.test(body);
     case "docs/設計書.md":
       return /^version \S+ \/ \d{4}-\d{2}-\d{2}\s*$/.test(body);
     case "docs/プロンプト設計書.md":
@@ -383,7 +383,7 @@ export function readSixVersions(read) {
       /"": \{\s*"name": "[^"]*",\s*"version": "([^"]+)"/
     ),
     CHANGELOG: pick("CHANGELOG.md", /^## (\d+\.\d+\.\d+)/m),
-    README: pick("README.md", /このリポジトリの版：\*\*(\d+\.\d+\.\d+)\*\*/),
+    README: pick("README.md", /このリポジトリの(?:版|バージョン)：\*\*(\d+\.\d+\.\d+)\*\*/),
     設計書: pick("docs/設計書.md", /^version (\d+\.\d+\.\d+)/m),
     プロンプト設計書: pick("docs/プロンプト設計書.md", /^version (\d+\.\d+\.\d+)/m),
     "プロンプト設計書（対象）": pick(

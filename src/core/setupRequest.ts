@@ -115,7 +115,7 @@ export const SETUP_STEPS: readonly SetupStepDef[] = [
     command: "novelai.createWork",
     accepts: ["title", "kind", "format", "start"],
     requires: [],
-    purpose: "新しい作品のフォルダーを作って登録する。置き場（書庫）は拡張機能が決め、要れば作者に訊く",
+    purpose: "新しい作品のフォルダーを作って登録する。置く場所（書庫）は拡張機能が決め、要れば作者に訊く",
   },
   {
     step: "register",
