@@ -18,7 +18,7 @@ import { startPostingWithoutRecords } from "./support/postingStart";
 import { runCommand } from "./support/quickInput";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
-import { dialogText, pickQuickPickRow, pressDialogButton, quickPickRows, quickPickTitle } from "./support/workbenchDom";
+import { dialogText, pickQuickPickRow, pressDialogButton, quickPickPlaceholder, quickPickRows, quickPickTitle } from "./support/workbenchDom";
 
 const EPISODES = [{ name: "第1話_はじまり.txt", text: "　朝の駅は静かだった。\n" }];
 const BODY = "朝の駅は静かだった。";
@@ -66,6 +66,14 @@ async function clipboard(session: E2ESession): Promise<string> {
   return session.app.evaluate(({ clipboard }) => clipboard.readText());
 }
 
+/**
+ * コピーのあとは案内がいったん閉じて出し直されるので、出し直された案内の薄い字を待つ。
+ * 待たずに Esc を押すと、閉じている間に当たってエディターへ届き、案内が残った（2026-12-25、ノートPC）
+ */
+async function waitGuideAgain(page: Page, said: string): Promise<void> {
+  await waitUntil(async () => (await quickPickPlaceholder(page))?.includes(said) === true, `「${said}」の案内が出直す`, 10_000);
+}
+
 async function closeGuide(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
   await waitUntil(async () => (await quickPickTitle(page)) === undefined, "案内が閉じる", 10_000);
@@ -88,6 +96,7 @@ test("［ヘルパーへ渡す形でコピー］を選ぶと覚えて次はは�
         expect((await clipboard(session)).startsWith("{")).toBe(false);
         await pickQuickPickRow(page, "ヘルパーへ渡す形でコピー");
         await waitUntil(async () => (await clipboard(session)).startsWith("{"), "封筒が入る", 10_000);
+        await waitGuideAgain(page, "ヘルパーへ渡す形でコピーしました");
         await closeGuide(page);
 
         /* ── 2. 次の回は、案内が出た時点で封筒 ── */
@@ -99,6 +108,7 @@ test("［ヘルパーへ渡す形でコピー］を選ぶと覚えて次はは�
         expect(rows.some((label) => label.includes("本文だけコピー")), `行：${JSON.stringify(rows)}`).toBe(true);
         await pickQuickPickRow(page, "本文だけコピー");
         await waitUntil(async () => !(await clipboard(session)).startsWith("{"), "本文だけが入る", 10_000);
+        await waitGuideAgain(page, "コピーし直しました");
         await closeGuide(page);
 
         /* ── 3. 覚えが消えて本文だけに戻る ── */
