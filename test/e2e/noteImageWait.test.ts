@@ -328,14 +328,13 @@ describe("焦点を奪わない", () => {
       await toEndOf(h, "下の段落です。");
       await h.page.keyboard.press("Enter");
       await h.page.waitForTimeout(60);
-      // カーソルは外の書き換えのあとも同じ位置（字の数）に残る。頼んだ所がちょうどそこへ来る長さを上に足す
-      const distance = "\n下の段落です。\n".length;
-      await outside(h, (text) => text.replace("上の段落です。", `${"外".repeat(distance - 1)}\n上の段落です。`));
+      // カーソルのある行（改行だけした空の行）が外で消えると、カーソルは前の行の終わりへ移る。下の段落ごと消して、頼んだ所と重ねる
+      await outside(h, (text) => text.replace("\n下の段落です。\n", ""));
       expect((await holding(h)).before, "見本の組み方").toBe("頼んだ行の字です。");
       await saved(h, seq);
       await h.page.waitForTimeout(300);
       await h.page.keyboard.insertText("続き");
-      expect(await h.doc()).toContain(`頼んだ行の字です。続き\n![絵](画像/雨の日-${seq}.png)\n下の段落です。`);
+      expect(await h.doc()).toContain(`頼んだ行の字です。続き\n![絵](画像/雨の日-${seq}.png)`);
     } finally {
       await h.page.close();
     }

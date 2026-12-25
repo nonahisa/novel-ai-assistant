@@ -546,7 +546,7 @@ async function faceLook(frame: Frame): Promise<{ vertical: boolean; size: number
 
 // 2026-10-12 ノートPC（89d8c269）で落ちた（閉じた第2話を開き直すと30秒たっても描かれない）のは、quickOpen が候補の先頭を
 // 確かめずに Enter を押し、前に出ていた第1話を選んでいたため。2026-10-15 に部品を直して skip を外した（実機確認リスト 200）
-test("第1話と第2話を横書きで開いたまま VS Code を開き直し、第1話で縦書き・字の大きさを変えて［次の話 →］を押すと第2話が同じ見た目で出て、閉じて開き直すと元の見た目に戻る", async () => {
+test("第1話と第2話を横書きで開いたまま VS Code を開き直し、第1話で縦書き・字の大きさを変えて［次の話 →］を押すと第2話が同じ見た目で出て、閉じて開き直しても同じ見た目で開く", async () => {
   await withVsCode(
     "開き直しをまたぐ：次の話へ見た目を引き継ぐ",
     [
@@ -608,7 +608,7 @@ test("第1話と第2話を横書きで開いたまま VS Code を開き直し、
       });
       expect(countTabsNamed((await editorGroupTabs(page)).flat(), EP2), "第2話は2枚目を作らず、背景のタブを前に出す").toBe(1);
 
-      // 第2話のタブを閉じ、開き直す：覚えていた見た目（横書き・元の大きさ）で開き、さっきの見た目は当たらない
+      // 第2話のタブを閉じ、開き直す：向きと字の大きさは作品の種類ごとに覚えるので（設計書6.25）、同じ見た目で開く
       await activateTab(page, EP2);
       await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
       await waitUntil(async () => !tabNamesInclude((await editorGroupTabs(page)).flat(), EP2), "第2話のタブが閉じる", 10_000).catch(
@@ -622,12 +622,12 @@ test("第1話と第2話を横書きで開いたまま VS Code を開き直し、
       await holdsFor(
         async () => {
           const look = await faceLook(reopened);
-          return !look.vertical && look.size === original.size;
+          return look.vertical && look.size === changed.size;
         },
-        "閉じて開き直した第2話が、横書き・元の字の大きさのまま",
+        "閉じて開き直した第2話が、縦書き・変えた字の大きさのまま",
         3_000
       ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（開き直した第2話の見た目：${JSON.stringify(await faceLook(reopened))}／元：${JSON.stringify(original)}）`);
+        throw new Error(`${String(error)}（開き直した第2話の見た目：${JSON.stringify(await faceLook(reopened))}／第1話で変えた見た目：${JSON.stringify(changed)}）`);
       });
       const logs = await readActionLogs(session);
       expect(logs, "前に出したのに画面が立ち上がらなかった記録は出ない（立ち上がって見た目を取り出した）").not.toContain("前の話の見た目は引き継がずに捨てました");

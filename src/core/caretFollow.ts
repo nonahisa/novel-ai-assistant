@@ -15,6 +15,8 @@ const CARET_LINES_MAX = 9000000;
 /** 本文 before の中の位置 at が、本文 after のどこか */
 function caretAcross(before, after, at) {
   if (before === after) return at;
+  /* 話を開いたとき、画面は空で、そこへ本文が届く。本文の頭のままにする（終わりへ移すと、開いた話が途中から見え、読み上げも途中から始まる） */
+  if (before === "") return 0;
   const olds = before.split("\n");
   const news = after.split("\n");
   let row = 0;
