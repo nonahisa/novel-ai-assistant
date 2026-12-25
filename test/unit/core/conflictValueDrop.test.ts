@@ -136,6 +136,10 @@ describe("食い違いの値を誤りとして落とす", () => {
     expect(outcome!.character.appearance).toBe("黒髪");
     expect(outcome!.bodyReplaced).toBe(false);
     expect(outcome!.bodyStillDropped).toBe(true);
+
+    // もう1つも落として残りが1つに決まれば、本体はその値になる（誤りの値のまま食い違いだけが消えない）
+    const last = dropConflictValue(outcome!.character, "appearance", "銀髪", AT);
+    expect(last).toMatchObject({ resolved: true, bodyReplaced: true, character: { appearance: "赤髪", conflicts: [] } });
   });
 
   test("話数の記録が無い古いデータの値も落とせる", () => {

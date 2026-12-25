@@ -654,7 +654,10 @@ export function dropConflictValue(
 
   let bodyReplaced = false;
   let bodyStillDropped = false;
-  if (isCharacterTextField(field) && character[field] === value) {
+  const body = isCharacterTextField(field) ? character[field] : null;
+  // 3つ以上の食い違いで、先に本体の値を落としていたときも、残りが1つに決まったら本体を直す
+  const droppedBefore = resolved && !!body && isRejectedValue(updated, field, body);
+  if (isCharacterTextField(field) && (body === value || droppedBefore)) {
     if (resolved) {
       updated = { ...updated, [field]: remaining[0].value };
       bodyReplaced = true;

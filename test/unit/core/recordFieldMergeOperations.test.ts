@@ -355,12 +355,103 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     }
   });
 
+  /** 分かれる前の資料を差し替えて、向きを入れ替えた2通りを合わせる */
+  const bothFrom = (before: Character, operated: Character, fixed: Character): Array<Character | undefined> => [
+    decide(before, { ...operated, updatedAt: AT.こちら }, { ...fixed, updatedAt: AT.あちら }),
+    decide(before, { ...fixed, updatedAt: AT.こちら }, { ...operated, updatedAt: AT.あちら }),
+  ];
+
   test("置き換えたあとに抽出も走っていれば、名前だけが入り、抽出の読みは入らない", () => {
-    const operated = extract(rename(readBefore), 7, "こちら");
-    for (const result of both({ ...operated, summary: "ソウタは灯台守の弟で、泳げない" }, panel(readBefore, { role: "船大工" }, "あちら"))) {
-      expect(result?.summary).toBe("ソウタは灯台守の弟");
+    const before = { ...readBefore, affiliation: "ミナトの船" };
+    const operated = extract(rename(before), 7, "こちら");
+    for (const result of bothFrom(before, { ...operated, summary: "ソウタは灯台守の弟で、泳げない" }, panel(before, { role: "船大工" }, "あちら"))) {
+      expect(result).toMatchObject({ summary: "ソウタは灯台守の弟", affiliation: "ソウタの船" });
       expect(result?.aliases).not.toContain("こちらの子");
     }
+  });
+
+  test("作者が選ばなかった組は当てない（姓だけを置き換えたとき、「灯の番」の灯を書き換えない）", () => {
+    const before = { ...readBefore, name: "真田 灯", summary: "真田は灯の番をする", affiliation: "真田家の長男", aliases: [], aliasReadings: {} };
+    const mapping = buildRenameMapping(before, "源 光").map((one) => ({ ...one, enabled: one.from === "真田" }));
+    const operated = applyMappingToRecord(before, mapping, { newName: "源 光", dropAliases: ["真田 灯"], applyCharacterLinks: true });
+    // 抽出が紹介を読み直していても、証拠のある組だけを当てる
+    for (const summary of [operated.summary, "源は灯の番をする男"]) {
+      for (const result of bothFrom(before, { ...operated, summary }, panel(before, { authorNotes: "メモ" }, "あちら"))) {
+        expect(result).toMatchObject({ name: "源 光", summary: "源は灯の番をする", affiliation: "源家の長男" });
+      }
+    }
+  });
+
+  test("名前だけを替えた（文は置き換えていない）なら、文には触らない", () => {
+    const before = { ...readBefore, name: "門番の男", summary: "門番の男は無口だ" };
+    for (const summary of [before.summary, "ソウタは無口な男だ"]) {
+      const operated = { ...before, name: RENAMED, summary };
+      for (const result of bothFrom(before, operated, panel(before, { authorNotes: "メモ" }, "あちら"))) {
+        expect(result).toMatchObject({ name: RENAMED, summary: "門番の男は無口だ" });
+      }
+    }
+  });
+
+  test("変化と決めたあとに抽出が進んでいても、本体は作者が決めた最後の値になる", () => {
+    const promoted = applyPromotion(readBefore, "appearance", promoteConflictToChanges(readBefore, "appearance", { confirmedByAuthor: true })!);
+    for (const appearance of ["短く切った白髪", "赤毛"]) {
+      const operated = mergeExtractedCharacters([promoted], [{ data: { name: "ミナト", appearance, evidence: "根拠" }, chapters: [9] }]).characters[0];
+      expect(operated.appearance).toBe(appearance);
+      for (const result of both(operated, panel(readBefore, { role: "船大工" }, "あちら"))) {
+        expect(result?.appearance).toBe(appearance === "赤毛" ? "白髪" : appearance);
+        expect(result?.conflicts.some((one) => one.field === "appearance")).toBe(false);
+      }
+    }
+  });
+
+  test("片方を誤りとして落としたあとに、残りの言い方が詳しくなっていても、残りの値になる", () => {
+    const dropped = dropConflictValue(readBefore, "appearance", "黒髪", AT.こちら)!.character;
+    const operated = mergeExtractedCharacters([dropped], [{ data: { name: "ミナト", appearance: "短く切った白髪", evidence: "根拠" }, chapters: [9] }]).characters[0];
+    for (const result of both(operated, panel(readBefore, { role: "船大工" }, "あちら"))) expect(result?.appearance).toBe("白髪");
+  });
+
+  test("手直しした側に抽出も入っていても、落とした値を訊かずに外す", () => {
+    const read = { field: "appearance", value: "白髪", chapters: [9], timepointId: null, note: null, evidence: "白い髪", source: "extracted" as const };
+    const fixed = panel({ ...readBefore, changes: [...readBefore.changes, read] }, { authorNotes: "メモ" }, "あちら");
+    for (const result of both(dropConflictValue(readBefore, "appearance", "白髪", AT.こちら)!.character, fixed)) {
+      expect(result).toMatchObject({ appearance: "黒髪", authorNotes: "メモ" });
+      expect(has(result!.changes, "白髪")).toBe(false);
+    }
+  });
+
+  describe("過去の面", () => {
+    const facet = (value: string, chapter: number, supersededBy?: string) => ({ value, chapters: [chapter], evidence: null, ...(supersededBy ? { supersededBy } : {}) });
+    const marks = (one: Character | undefined): Array<string | undefined>[] => (one?.personalityFacets ?? []).map((item) => [item.value, item.supersededBy]).sort();
+    const memo = (from: Character): Character => panel(from, { authorNotes: "メモ" }, "あちら");
+    const mark = (from: Character, before: string, after: string): Character => markPersonalityChange(from, before, after)!.character;
+
+    test("向きの直しも、2回続けた変化も、そろって移る", () => {
+      const turned = { ...readBefore, personalityFacets: [facet("勇敢", 1, "臆病"), facet("臆病", 2)], personality: "臆病" };
+      const back = mark(restorePersonalityFacet(turned, "勇敢")!.character, "臆病", "勇敢");
+      for (const result of bothFrom(turned, back, memo(turned))) {
+        expect(marks(result)).toEqual(marks(back));
+        expect(result?.personality).toBe("勇敢");
+      }
+      const three = { ...readBefore, personalityFacets: [facet("勇敢", 2), facet("臆病", 1), facet("無謀", 3)], personality: "勇敢／臆病／無謀" };
+      const twice = mark(mark(three, "臆病", "勇敢"), "勇敢", "無謀");
+      for (const result of bothFrom(three, twice, memo(three))) {
+        expect(marks(result)).toEqual(marks(twice));
+        expect(result?.personality).toBe("無謀");
+      }
+    });
+
+    test("変わった先が抽出の新しい面なら、作者が選んだその面も移る。過去の面が詳しくなっていても印が残る", () => {
+      const before = { ...readBefore, personalityFacets: [facet("臆病", 1)], personality: "臆病" };
+      const read = (from: Character, personality: string, chapter: number): Character =>
+        mergeExtractedCharacters([from], [{ data: { name: "ミナト", personality, evidence: "根拠" }, chapters: [chapter] }]).characters[0];
+      const added = mark(read(read(before, "勇敢", 5), "寡黙", 6), "臆病", "勇敢");
+      for (const result of bothFrom(before, added, memo(before))) {
+        expect(marks(result)).toEqual([["勇敢", undefined], ["臆病", "勇敢"]].sort());
+        expect(result?.personality).toBe("勇敢");
+      }
+      const refined = read(added, "臆病で人見知り", 7);
+      for (const result of bothFrom(before, refined, memo(before))) expect(marks(result)).toEqual([["勇敢", undefined], ["臆病", "勇敢"]].sort());
+    });
   });
 
   test("もう片側で書き直した紹介は、名前の置き換えで書き換えない", () => {
@@ -418,6 +509,24 @@ describe("抽出が言い方を詳しくした項目（「黒髪」→「短く�
     }
   });
 
+  test("もう1台が詳しい言い方の件も持っていれば、同じ値の件を2つにしない", () => {
+    const one = read(first, 3, { appearance: "短く切った黒髪" });
+    const two = read(read(first, 4, { appearance: "赤毛" }), 5, { appearance: "短く切った黒髪" });
+    for (const result of decideBoth(one, two)) {
+      const values = result!.changes.map((item) => item.value);
+      expect(values).toEqual([...new Set(values)]);
+      expect(result!.changes.find((item) => item.value === "短く切った黒髪")?.chapters).toEqual(expect.arrayContaining([3, 5]));
+    }
+  });
+
+  test("作者が誤りとして落としたあとの、字の似た別の値は、詳しくなった件とみなさない", () => {
+    const drop = (from: Character): Character => ({ ...from, changes: from.changes.filter((one) => one.value !== "黒髪") });
+    const one = { ...drop(first), appearance: "白髪まじりの黒髪", changes: [{ ...first.changes[0], value: "白髪まじりの黒髪", chapters: [7] }] };
+    const two = { ...first, changes: first.changes.map((item) => ({ ...item, confirmed: true })) };
+    // 片側で落とし、もう片側で認めた。作者の2つの決めが食い違うので訊く
+    for (const result of decideBoth(one, two)) expect(result).toBeUndefined();
+  });
+
   test("2台が別々に詳しくしたら、どちらの言い方も残る", () => {
     const one = read(first, 3, { appearance: "短く切った黒髪" });
     const two = read(first, 5, { appearance: "黒髪で癖がある" });
@@ -458,6 +567,12 @@ describe("場所の方角・距離が、2台の抽出で違うとき", () => {
     locked.relations![0].authorLocked = true;
     const kept = settle(base, locked, read(base, "direction", "南", 5));
     expect([kept.relations?.[0].value, kept.conflicts]).toEqual(["北", []]);
+  });
+
+  test("片側が両方の値を読んでいても、もう片側が読んだ話数が残る", () => {
+    const result = settle(base, read(read(base, "direction", "北", 3), "direction", "南", 4), read(base, "direction", "南", 5));
+    const chapters = Object.fromEntries((result.conflicts[0].observations ?? []).map((one) => [one.value, one.chapters]));
+    expect(chapters).toEqual({ 北: [3], 南: [4, 5] });
   });
 
   test("分かれる前からある食い違いへは、無い値だけを足す", () => {

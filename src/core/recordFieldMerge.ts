@@ -20,7 +20,7 @@ import {
   settlePendingRejectedValues,
   sortChanges,
 } from "./recordChanges";
-import { carryDecisions, relationDisagreements } from "./recordFieldCarry";
+import { carryDecisions, isReworded, relationDisagreements } from "./recordFieldCarry";
 import {
   AUTHOR,
   AUTHOR_OR_UNKNOWN,
@@ -129,15 +129,16 @@ export function mergeRecordFields(
   }
   if (conflicts.length > 0) return { kind: "conflict", keys: conflicts };
 
+  let carried: ReadonlySet<string> = new Set();
   if (sides.confirmedOurs !== sides.confirmedTheirs) {
     const [confirmed, reading] = sides.confirmedOurs ? [ours, theirs] : [theirs, ours];
-    carryDecisions(before, confirmed, reading, value, (key, left, right) => sameBy(ruleOf(key), left, right));
+    carried = carryDecisions(before, confirmed, reading, value, (key, left, right) => sameBy(ruleOf(key), left, right));
   }
 
   const adjusted = settleTogether(before, ours, theirs, value, sides);
   if (adjusted.kind === "conflict") return adjusted;
 
-  const lost = lostChanges(before, ours, theirs, adjusted.value, sides, adjusted.touched);
+  const lost = lostChanges(before, ours, theirs, adjusted.value, sides, new Set([...adjusted.touched, ...carried]));
   return lost.length > 0
     ? { kind: "conflict", keys: lost }
     : { kind: "merged", value: adjusted.value };
@@ -294,7 +295,8 @@ function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: S
 /**
  * 片側（`side`）の抽出が言い方を詳しくした件を、分かれる前の件の鍵へ寄せる（`side` を書き換える）。寄せた件を返す。
  *
- * もう片側がその件をまだ持っているときだけ寄せる。両側が別々に詳しくしたなら、どちらの言い方も残す
+ * もう片側がその件をまだ持ち、詳しい言い方の件は持っていないときだけ寄せる（寄せると、同じ値の件が2つに
+ * なる）。両側が別々に詳しくしたなら、どちらの言い方も残す
  */
 function alignRefined(
   rule: ItemRule,
@@ -304,18 +306,16 @@ function alignRefined(
 ): unknown[] {
   const refined = rule.refined;
   if (!refined) return [];
-  const textOf = (item: unknown): string => (isRecord(item) && typeof item[refined.text] === "string" ? (item[refined.text] as string).replace(/\s+/g, "") : "");
   const aligned: unknown[] = [];
   for (const [key, before] of base) {
-    const text = textOf(before);
-    if (text === "" || side.has(key) || !other.has(key)) continue;
+    if (!isRecord(before) || side.has(key) || !other.has(key)) continue;
     const found = [...side].find(
       ([at, item]) =>
         !base.has(at) &&
+        !other.has(at) &&
         isRecord(item) &&
-        isRecord(before) &&
         (refined.within === undefined || item[refined.within] === before[refined.within]) &&
-        textOf(item).includes(text)
+        isReworded(before, item, refined.text)
     );
     if (!found) continue;
     side.delete(found[0]);
