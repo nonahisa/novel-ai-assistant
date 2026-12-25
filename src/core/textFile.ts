@@ -1,4 +1,4 @@
-import { hasMarkerLines } from "./conflictFile";
+import { hasMarkerLines } from "./conflictMarkers";
 import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";

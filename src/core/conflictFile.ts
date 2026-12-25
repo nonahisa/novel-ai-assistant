@@ -11,6 +11,8 @@
  * 不変条件を崩さないためである。
  */
 
+import { readStartMarker } from "./conflictMarkers";
+
 /** 競合している1か所 */
 export interface ConflictHunk {
   /** 本文（LF区切り）の何行目から始まるか（0始まり） */
@@ -33,26 +35,9 @@ export interface ConflictParseResult {
   malformed: boolean;
 }
 
-/**
- * 始まりの印。**git は、名前の変更が絡むと印を7文字より長く書く**（2台で別々の名前に変えた・同じ名前に変えた。
- * 札は必ず「版:道」になる）。7文字だけを探していて、印ごと原稿が記録・送信されていた（2026-12-25）。
- * 作者の飾りの線と取り違えないよう、長いものは札の形まで見る
- */
-const START = /^(?:<{7}(?:\s(.*))?|<{8,10} (\S+?:\S.*))$/;
-
-/** 印の行の目印（始まりと終わりだけ。「=======」は作者の飾りのことがあるので見ない） */
-const MARKER_LINE = /^(?:(?:<{7}|>{7})(?:\s|$)|(?:<{8,10}|>{8,10}) \S+?:\S)/m;
-
-/** 競合の始まりか終わりの印の行があるか（長い印も） */
-export function hasMarkerLines(text: string): boolean {
-  return MARKER_LINE.test(text);
-}
-
 /** 1つの食い違いの中の印は、始まりの印と同じ長さ */
-function marksOf(startLine: string): { size: number; base: RegExp; separator: RegExp; end: RegExp } {
-  const size = /^<*/.exec(startLine)?.[0].length ?? 7;
+function marksOf(size: number): { base: RegExp; separator: RegExp; end: RegExp } {
   return {
-    size,
     base: new RegExp(`^\\|{${size}}(?:\\s(.*))?$`),
     separator: new RegExp(`^={${size}}\\s*$`),
     end: new RegExp(`^>{${size}}(?:\\s(.*))?$`),
@@ -72,15 +57,15 @@ export function parseConflicts(text: string): ConflictParseResult {
 
   let index = 0;
   while (index < lines.length) {
-    const startMatch = START.exec(lines[index]);
-    if (!startMatch) {
+    const start = readStartMarker(lines[index]);
+    if (!start) {
       index++;
       continue;
     }
 
     const startLine = index;
-    const oursLabel = (startMatch[1] ?? startMatch[2] ?? "").trim();
-    const marks = marksOf(lines[index]);
+    const oursLabel = start.label;
+    const marks = marksOf(start.size);
     const ours: string[] = [];
     const theirs: string[] = [];
     let base: string[] | undefined;
@@ -94,7 +79,7 @@ export function parseConflicts(text: string): ConflictParseResult {
 
       // マーカーの入れ子は解釈しない。手で編集途中の可能性が高く、
       // 想像で読み解くと誤った版を採用させてしまう
-      if (START.test(line) && marksOf(line).size === marks.size) break;
+      if (readStartMarker(line)?.size === start.size) break;
 
       if (marks.base.test(line)) {
         section = "base";
@@ -281,7 +266,7 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 
 /** そのhunkを閉じている `>>>>>>>` の行番号 */
 function endLineOf(lines: string[], startLine: number): number {
-  const { end } = marksOf(lines[startLine]);
+  const { end } = marksOf(readStartMarker(lines[startLine])?.size ?? 7);
   for (let line = startLine + 1; line < lines.length; line++) {
     if (end.test(lines[line])) return line;
   }

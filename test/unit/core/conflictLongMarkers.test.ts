@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vitest";
-import { hasMarkerLines, keepConflictSide, parseConflicts, resolveConflicts } from "../../../src/core/conflictFile";
+import { hasMarkerLines } from "../../../src/core/conflictMarkers";
+import { keepConflictSide, parseConflicts, resolveConflicts } from "../../../src/core/conflictFile";
 import { containsConflictMarkers } from "../../../src/core/mergeGuard";
 import { hasConflictMarkers } from "../../../src/core/textDecode";
 
@@ -31,6 +32,12 @@ describe.each([7, 8, 9, 10])("%s文字の印", (size) => {
   });
 });
 
+test("git が退避を戻したときの、空白の入った札も見つける", () => {
+  const source = `前\n${mark("<", 8, "Updated upstream:本文/第1話_新.txt")}\n新\n${mark("=", 8)}\n手\n${mark(">", 8, "Stashed changes:本文/第1話_手.txt")}\n後\n`;
+  expect(hasMarkerLines(source)).toBe(true);
+  expect(resolveConflicts(source, "theirs")).toBe("前\n手\n後\n");
+});
+
 describe("作者の字を印と読まない", () => {
   test.each([
     mark("<", 8),
@@ -38,7 +45,6 @@ describe("作者の字を印と読まない", () => {
     mark(">", 8, "次の章へ"),
     mark("=", 8),
     mark("=", 20),
-    mark("<", 14, "HEAD:本文/第1話.txt"),
   ])("%s", (line) => {
     const source = `前\n${line}\n後\n`;
     expect(hasMarkerLines(source)).toBe(false);

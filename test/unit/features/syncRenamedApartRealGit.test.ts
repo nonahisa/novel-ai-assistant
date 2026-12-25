@@ -7,9 +7,11 @@ import { ConflictContentProvider, resolveWorkConflicts, useConflictProvider } fr
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import {
+  CHARACTER,
   EPISODE,
   OTHER_EPISODE,
   PLACE_SHAPES,
+  character,
   episode,
   twoMachinesTemplate,
   useRealFilesAndScreen,
@@ -180,6 +182,291 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     for (const name of two.here.git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "@{u}").split("\n").filter(Boolean)) {
       expect(two.here.git("show", `@{u}:${name}`), name).not.toMatch(ANY_MARKER);
     }
+  });
+
+  describe.each([
+    ["中身が同じ", episode("二行目"), episode("二行目")],
+    ["同じ行も直している", episode(HERE), episode(THERE)],
+  ])("片方がフォルダーごと、もう片方が1話だけ名前を変えたとき（%s）", (_label, mine, theirs) => {
+    const MOVED = "原稿/第1話.txt";
+    const PLACED = "原稿/第1話_もう1台の題.txt";
+    const THIRD = "本文/第3話.txt";
+    const setUp = (): void => {
+      two.sendFromThere({ [THIRD]: "三つ目の話。\n" });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: theirs });
+      two.here.git("mv", two.inRepo("本文"), two.inRepo("原稿"));
+      two.here.write(MOVED, mine);
+    };
+
+    test("1組で1回だけ訊き、どれを選んでも話が残る", async () => {
+      for (const [pick, kept] of [["左", { [MOVED]: mine }], ["右", { [PLACED]: theirs }], ["両方とも残す", { [MOVED]: mine, [PLACED]: theirs }]] as const) {
+        two = template.copy();
+        screen.reset();
+        screen.answers.push("同期する", "次へ");
+        setUp();
+        screen.picks.push(pick, "左", "右");
+        await sync();
+        expect(screen.quickPicks, pick).toHaveLength(1);
+        for (const name of [EPISODE, THERE_NAME, MOVED, PLACED]) {
+          expect(two.here.exists(name), `${pick} ${name}`).toBe(name in kept);
+        }
+        for (const [name, body] of Object.entries(kept)) expect(two.remoteText(name)).toBe(body);
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      }
+    });
+  });
+
+  test("止まった置き場で選ばずに閉じ、開き直しても、印ごと決まったことにしない", async () => {
+    two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: episode(THERE) });
+    two.here.git("mv", two.inRepo(EPISODE), two.inRepo(HERE_NAME));
+    two.here.write(HERE_NAME, episode(HERE));
+    two.here.git("commit", "-qam", "手元の名前");
+    expect(() => two.here.git("merge", "--no-commit", "--no-ff", "@{u}")).toThrow();
+    const open = (): Promise<void> =>
+      resolveWorkConflicts(two.work, { run: runGit, provider: new ConflictContentProvider() });
+    screen.picks.push(undefined);
+    await open();
+    expect(two.here.git("ls-files", "-u").trim()).not.toBe("");
+    screen.picks.push("第1話", "左");
+    await open();
+    expect(two.here.git("ls-files", "-u").trim()).toBe("");
+    expect(two.here.read(HERE_NAME)).toBe(episode(HERE));
+    expect(two.here.exists(THERE_NAME)).toBe(false);
+  });
+
+  test("印の残った新しい名前のファイルを git が「決まった」としていても、記録して送らない", async () => {
+    two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: episode(THERE) });
+    two.here.git("mv", two.inRepo(EPISODE), two.inRepo(HERE_NAME));
+    two.here.write(HERE_NAME, episode(HERE));
+    two.here.git("commit", "-qam", "手元の名前");
+    expect(() => two.here.git("merge", "--no-commit", "--no-ff", "@{u}")).toThrow();
+    // ほかの道具や、前の版の［残す文を選ぶ］が、印ごと「決まった」ことにした形
+    two.here.git("rm", "-q", "--cached", two.inRepo(EPISODE));
+    two.here.git("add", "-A");
+    const before = two.here.git("rev-parse", "@{u}");
+    await sync();
+    expect(two.here.git("ls-remote", "origin", "main").split("\t")[0]).toBe(before.trim());
+    expect(screen.text()).toContain("2台の文が両方");
+  });
+
+  describe.each([
+    ["話", EPISODE, "本文/第1話A.txt", "本文/第1話a.txt"],
+    ["設定資料", CHARACTER, "設定/characters/Hana.json", "設定/characters/hana.json"],
+  ])("大文字と小文字だけ違う名前に変えたとき（%s）", (_label, from, mine, theirs) => {
+    test("どちらを選んでも、選んだ名前でファイルが残り、次の同期でも消えない", async () => {
+      for (const [pick, name] of [["左", mine], ["右", theirs]] as const) {
+        two = template.copy();
+        screen.reset();
+        screen.answers.push("同期する", "次へ", "1件ずつ選ぶ");
+        const body = two.here.read(from);
+        two.sendFromThere({ [from]: undefined, [theirs]: body });
+        two.here.remove(from);
+        two.here.write(mine, body);
+        screen.picks.push(pick);
+        await sync();
+        if (!fs.existsSync(two.here.root.toUpperCase())) return; // 大小を区別するディスクでは起きない
+        expect(screen.quickPicks, pick).toHaveLength(1);
+        expect(screen.quickPicks[0].items.some((one) => one.label.includes("両方"))).toBe(false);
+        const folder = nodePath.dirname(nodePath.join(two.here.work, name));
+        expect(fs.readdirSync(folder)).toContain(nodePath.basename(name));
+        expect(two.here.read(name)).toBe(body);
+        await sync();
+        expect(two.remoteText(name)).toBe(body);
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      }
+    });
+
+    test("同じ行も直していれば、選んだ側の文で残る", async () => {
+      if (from !== EPISODE) return;
+      for (const [pick, name, text] of [["左", mine, HERE], ["右", theirs, THERE]] as const) {
+        two = template.copy();
+        screen.reset();
+        screen.answers.push("同期する", "次へ");
+        two.sendFromThere({ [from]: undefined, [theirs]: episode(THERE) });
+        two.here.remove(from);
+        two.here.write(mine, episode(HERE));
+        screen.picks.push(pick);
+        await sync();
+        if (!fs.existsSync(two.here.root.toUpperCase())) return;
+        expect(two.here.read(name), pick).toBe(episode(text));
+        expect(two.remoteText(name)).toBe(episode(text));
+        expect(two.here.git("status", "--porcelain").trim()).toBe("");
+      }
+    });
+  });
+
+  test("全角の英字の大小だけ違う名前は、git が置けないので止める。文は消えず、送られない", async () => {
+    const [mine, theirs] = ["本文/第1話Ａ.txt", "本文/第1話ａ.txt"];
+    two.sendFromThere({ [EPISODE]: undefined, [theirs]: episode(THERE) });
+    two.here.remove(EPISODE);
+    two.here.write(mine, episode(HERE));
+    screen.picks.push("左");
+    await sync();
+    if (!fs.existsSync(two.here.root.toUpperCase())) return;
+    expect(two.here.read(mine)).toBe(episode(HERE));
+    expect(two.remoteText(theirs)).toBe(episode(THERE));
+    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+  });
+
+  test("フォルダーごと名前を変えた側へ置き直された JSON も、選んだ側の中身を丸ごと残す", async () => {
+    const [at, moved, renamed, placed] = ["本文/並び.json", "原稿/並び.json", "本文/並び_新.json", "原稿/並び_新.json"];
+    const body = (second: string): string => `{\n  "一": 1,\n  "二": "${second}",\n  "三": 3,\n  "四": 4,\n  "五": 5\n}\n`;
+    for (const [pick, name, text] of [["左", moved, body("手元")], ["右", placed, body("もう1台")]] as const) {
+      two = template.copy();
+      screen.reset();
+      screen.answers.push("同期する", "次へ");
+      two.sendFromThere({ [at]: body("もと") });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [at]: undefined, [renamed]: body("もう1台") });
+      two.here.git("mv", two.inRepo("本文"), two.inRepo("原稿"));
+      two.here.write(moved, body("手元"));
+      screen.picks.push(pick);
+      await sync();
+      expect(screen.quickPicks, pick).toHaveLength(1);
+      expect(two.here.read(name), pick).toBe(text);
+      expect(two.remoteText(name)).toBe(text);
+      expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    }
+  });
+
+  test.each(["訊くことが無い", "別の話が食い違う"])("もう1台が名前を変えただけの話があっても、分かれた分を合わせて送る（%s）", async (kind) => {
+    const clash = kind === "別の話が食い違う";
+    two.sendFromThere({
+      [OTHER_EPISODE]: undefined,
+      "本文/第2話_新しい題.txt": "別の話。\n",
+      ...(clash ? { [EPISODE]: episode(THERE) } : {}),
+    });
+    two.here.write(EPISODE, episode(HERE));
+    two.here.git("commit", "-qam", "手元");
+    screen.picks.push("左");
+    await sync();
+    expect(screen.quickPicks).toHaveLength(clash ? 1 : 0);
+    expect(two.here.exists(OTHER_EPISODE)).toBe(false);
+    expect(two.remoteText("本文/第2話_新しい題.txt")).toBe("別の話。\n");
+    expect(two.remoteText(EPISODE)).toBe(episode(HERE));
+  });
+
+  test("中身の似た人物カードを git が取り違えても、別の人物の中身で上書きしない・消さない", async () => {
+    const at = (name: string): string => `設定/characters/${name}.json`;
+    const card = (id: string, name: string, notes: string): string =>
+      character({ summary: `${name}の紹介`, authorNotes: notes, updatedAt: "2026-12-20T00:00:00.000Z" })
+        .replace("char_001", id)
+        .replace("太志", name);
+    const taro = card("char_010", "太郎", "手元の太郎のメモ");
+    const hanako = card("char_020", "花子", "手元の花子の、とても長い作者のメモ。".repeat(3));
+    const hanakoThere = card("char_020", "花子", "もう1台のメモ");
+    for (const pick of ["左", "右", "両方とも残す", "改行を変える設定"]) {
+      two = template.copy();
+      screen.reset();
+      screen.answers.push("同期する", "次へ", "1件ずつ選ぶ");
+      if (pick === "改行を変える設定") two.here.git("config", "core.autocrlf", "true");
+      two.sendFromThere({ [at("char_010")]: card("char_010", "太郎", ""), [at("char_020")]: card("char_020", "花子", "") });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [at("char_020")]: undefined, [at("花子")]: hanakoThere });
+      two.here.remove(at("char_010"));
+      two.here.remove(at("char_020"));
+      two.here.write(at("char_011"), taro);
+      two.here.write(at("char_021"), hanako);
+      screen.picks.push(pick, pick, pick);
+      await sync();
+      expect(two.remoteText(at("char_011")), pick).toBe(taro);
+      expect(two.remoteText(at("char_021")), pick).toBe(hanako);
+      expect(two.remoteText(at("花子")), pick).toBe(hanakoThere);
+      expect(two.here.git("status", "--porcelain").trim()).toBe("");
+    }
+  });
+
+  test("番号のずらし方が2台で違っても、どれを選んだときも第1話が消えない", async () => {
+    const [one, three] = [episode("二行目"), "丙の一行目\n丙の二行目\n丙の三行目\n丙の四行目\n"];
+    const [THIRD, FIFTH, SIXTH] = ["本文/第3話.txt", "本文/第5話.txt", "本文/第6話.txt"];
+    for (const picks of [["左", "左"], ["右", "右"], ["左", "右"], ["右", "左"]]) {
+      two = template.copy();
+      screen.reset();
+      screen.answers.push("同期する", "次へ");
+      two.sendFromThere({ [EPISODE]: one, [THIRD]: three });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [EPISODE]: undefined, [THIRD]: undefined, [SIXTH]: episode(THERE), [FIFTH]: three });
+      two.here.remove(EPISODE);
+      two.here.write(FIFTH, episode(HERE));
+      screen.picks.push(...picks);
+      await sync();
+      const bodies = [FIFTH, SIXTH, EPISODE].filter((name) => two.here.exists(name)).map((name) => two.here.read(name));
+      expect(bodies.some((body) => body === episode(HERE) || body === episode(THERE)), picks.join()).toBe(true);
+      for (const name of two.here.git("-c", "core.quotePath=false", "ls-tree", "-r", "--name-only", "@{u}").split("\n").filter(Boolean)) {
+        expect(two.here.git("show", `@{u}:${name}`), name).not.toMatch(ANY_MARKER);
+      }
+    }
+  });
+
+  test.each(["rebase", "cherry-pick"])("%s で止まった置き場でも、両方とも消す道は無い", async (how) => {
+    two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: episode(THERE) });
+    two.here.git("mv", two.inRepo(EPISODE), two.inRepo(HERE_NAME));
+    two.here.write(HERE_NAME, episode(HERE));
+    two.here.git("commit", "-qam", "手元の名前");
+    expect(() => (how === "rebase" ? two.here.git("rebase", "@{u}") : two.here.git("cherry-pick", "@{u}"))).toThrow();
+    screen.picks.push("第1話", "右", "第1話", "左");
+    await resolveWorkConflicts(two.work, { run: runGit, provider: new ConflictContentProvider() });
+    expect(two.here.read(HERE_NAME)).toBe(episode(HERE));
+    expect(two.here.read(THERE_NAME)).toBe(episode(THERE));
+  });
+
+  test("番号のずらし方が2台で違っても、離れた行の直しは2台とも残る", async () => {
+    const three = "丙の一行目\n丙の二行目\n丙の三行目\n丙の四行目\n";
+    const [THIRD, FIFTH, SIXTH] = ["本文/第3話.txt", "本文/第5話.txt", "本文/第6話.txt"];
+    two.sendFromThere({ [THIRD]: three });
+    two.here.git("merge", "-q", "--ff-only", "@{u}");
+    two.sendFromThere({ [EPISODE]: undefined, [THIRD]: undefined, [SIXTH]: episode("二行目", "もう1台の六行目"), [FIFTH]: three });
+    two.here.remove(EPISODE);
+    two.here.write(FIFTH, episode(HERE));
+    screen.picks.push("右", "右");
+    await sync();
+    expect(two.remoteText(SIXTH)).toBe(episode(HERE, "もう1台の六行目"));
+  });
+
+  test.each(["rebase", "cherry-pick"])("%s で止まった置き場の Shift_JIS の話へ手を入れていれば、開いただけでは戻さない", async (how) => {
+    // 「あ」= 82 A0。2文字目だけを変えて、2台の直しと手直しを作る
+    const sjis = (second: number): Uint8Array =>
+      Uint8Array.from([...Array<number[]>(6).fill([0x82, 0xa0, 0x82, 0xa0, 0x0a]).flat(), 0x82, second, 0x0a, ...Array<number[]>(6).fill([0x82, 0xa0, 0x0a]).flat()]);
+    two.sendFromThere({ [EPISODE]: sjis(0xa0) as unknown as string });
+    two.here.git("merge", "-q", "--ff-only", "@{u}");
+    two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: sjis(0xa2) as unknown as string });
+    two.here.git("mv", two.inRepo(EPISODE), two.inRepo(HERE_NAME));
+    two.here.write(HERE_NAME, sjis(0xa4));
+    two.here.git("commit", "-qam", "手元の名前");
+    expect(() => (how === "rebase" ? two.here.git("rebase", "@{u}") : two.here.git("cherry-pick", "@{u}"))).toThrow();
+    const edited = two.here.bytes(HERE_NAME);
+    edited[1] = 0xa8;
+    two.here.write(HERE_NAME, edited);
+    screen.picks.push(undefined);
+    await resolveWorkConflicts(two.work, { run: runGit, provider: new ConflictContentProvider() });
+    expect(two.here.bytes(HERE_NAME).equals(edited)).toBe(true);
+    // 控えを写していないのに「控えに残しました」と言わない
+    expect(screen.text()).not.toContain("控え");
+  });
+
+  test("rebase で止まった置き場の、大小だけ違う名前は、訊かずに片方の文へそろえない", async () => {
+    const [mine, theirs] = ["本文/EP1.txt", "本文/ep1.txt"];
+    two.sendFromThere({ [EPISODE]: undefined, [theirs]: episode(THERE) });
+    two.here.git("mv", two.inRepo(EPISODE), two.inRepo(mine));
+    two.here.write(mine, episode(HERE));
+    two.here.git("commit", "-qam", "手元の名前");
+    expect(() => two.here.git("rebase", "@{u}")).toThrow();
+    if (!fs.existsSync(two.here.root.toUpperCase())) return;
+    screen.picks.push(undefined);
+    await resolveWorkConflicts(two.work, { run: runGit, provider: new ConflictContentProvider() });
+    expect(two.here.git("ls-files", "-u").trim()).not.toBe("");
+    expect(screen.text()).not.toContain("すべて決まりました");
+  });
+
+  test("2台で別々の名前に変えた話があっても、もう1台がただ足した話は訊かずに残す", async () => {
+    two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: episode(THERE), "本文/第4話.txt": "足した話。\n" });
+    two.here.git("mv", two.inRepo("本文"), two.inRepo("原稿"));
+    two.here.write("原稿/第1話.txt", episode(HERE));
+    screen.picks.push("左", "左");
+    await sync();
+    expect(screen.quickPicks).toHaveLength(1);
+    expect(two.remoteText("原稿/第4話.txt")).toBe("足した話。\n");
   });
 
   test("選ばずにやめれば、手元の名前と文のまま", async () => {

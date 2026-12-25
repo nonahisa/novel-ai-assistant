@@ -58,6 +58,8 @@ describe("数え方の源は1つ", () => {
       "src/features/charCountStatusBar.ts",
       // 競合の解決。どちらの版が長いかを見せるだけで、進捗には足さない
       "src/features/resolveConflicts.ts",
+      // 2台で別々の名前に変えた話の見比べ。左右の長さを見せるだけで、進捗には足さない
+      "src/features/renamedApart.ts",
       // 脚本の面の場面の札（設計書6.70.3）。話の中の1場面の字数を札に出すだけで、進捗には足さない
       "src/core/scriptSurface.ts",
     ]);

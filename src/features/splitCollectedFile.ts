@@ -7,6 +7,7 @@ import {
   unnumberedCount,
   type SplitPlan,
 } from "../core/splitCollected";
+import { hasMarkerLines } from "../core/conflictMarkers";
 import { encodeForNewFile, readTextFile } from "../core/textFile";
 import { atomicWriteFile, createManagedRecoveryPath } from "../core/atomicWrite";
 import { logFailure, useLogFile } from "../core/logger";
@@ -51,7 +52,7 @@ export async function splitCollectedFile(
     return;
   }
 
-  if (file.text.includes("<<<<<<<")) {
+  if (hasMarkerLines(file.text)) {
     void vscode.window.showWarningMessage(
       "競合の印（<<<<<<<）が残っているファイルは分けられません。" +
         "先に競合を解決してください。"

@@ -3,6 +3,7 @@ import { execFile } from "node:child_process";
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
 // そろえていた（`locationCompare.ts` の冒頭に経緯がある）
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
+import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
@@ -1192,7 +1193,7 @@ export async function readLeftoverConflicts(
   // 道を並べて訊かない（多いと Windows の命令の長さを越えて git が起きない）。置き場ぜんぶを探して突き合わせる。
   // 文字コードを問わず探す（-a）。終了コードは 0＝ある／1＝無い
   const found = await run(
-    ["grep", "--full-name", "-a", "-l", "-z", "-E", "^(<<<<<<<+|>>>>>>>+) ", "--", ":/"],
+    ["grep", "--full-name", "-a", "-l", "-z", "-E", `${GIT_START_PATTERN}|${GIT_END_PATTERN}`, "--", ":/"],
     cwd,
     LOCAL_TIMEOUT_MS
   );

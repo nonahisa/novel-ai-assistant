@@ -1,6 +1,8 @@
+// ログの書き先：呼ぶ側が向ける——残す文を選ぶ画面（`resolveConflicts.ts`）と、合流の側が先に作品のログへ向けている
 import * as path from "../core/paths";
 import * as vscode from "vscode";
-import { hasMarkerLines, keepConflictSide, parseConflicts } from "../core/conflictFile";
+import { keepConflictSide, parseConflicts } from "../core/conflictFile";
+import { hasMarkerLines } from "../core/conflictMarkers";
 import { countChars, formatCount } from "../core/charCount";
 import { isNotFound } from "../core/fileRead";
 import {
@@ -11,6 +13,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { sha256Bytes } from "../core/hash";
+import { isSameFile, isUnsupported } from "../core/ignoredCollisions";
 import { logFailure, showLog } from "../core/logger";
 import { parseNameStatus } from "../core/recordGuard";
 import { decodeBytes, hasUnsavedChanges, settleConflictedText } from "../core/textFile";
@@ -38,6 +41,8 @@ export interface RenamedApart {
 }
 
 const TIMEOUT_MS = 15_000;
+/** 合流の結果を作らせる上限（通信はしない） */
+const MERGE_TREE_TIMEOUT_MS = 60_000;
 
 /**
  * 決まっていないファイルから、1組になるものを探す。合流の途中でなければ空。
@@ -49,32 +54,125 @@ export async function findRenamedApart(
   run: GitCommandRunner = runGit
 ): Promise<RenamedApart[]> {
   if (files.length < 2) return [];
-  const base = await run(["merge-base", "HEAD", "MERGE_HEAD"], folder, TIMEOUT_MS);
-  if (base.code !== 0) return [];
-  const renames = async (side: string): Promise<Map<string, string> | undefined> => {
-    const diff = await run(
-      ["diff-tree", "-r", "-M", "-z", "--name-status", "--diff-filter=R", base.stdout.trim(), side],
-      folder,
-      TIMEOUT_MS
-    );
-    if (diff.code !== 0) return undefined;
-    return new Map(parseNameStatus(diff.stdout).kept.map(({ from, to }) => [from, to]));
-  };
-  const [mine, theirs] = [await renames("HEAD"), await renames("MERGE_HEAD")];
   const stages = await readUnmergedStages(folder, run);
-  if (!mine || !theirs || !stages) return [];
+  if (!stages) return [];
   const waiting = new Set(files);
   const onlyIn = (file: string, stage: 2 | 3): boolean => {
     const known = stages.get(file);
-    return known !== undefined && known.size === 1 && known.has(stage);
+    return waiting.has(file) && known !== undefined && known.size === 1 && known.has(stage);
   };
+  const pairs = (await readRenamedApart(folder, run)).filter((one) => onlyIn(one.here, 2) && onlyIn(one.there, 3));
+  if (pairs.length === 0) return [];
+  const renames = { here: await readRenames(folder, "HEAD", run), there: await readRenames(folder, "MERGE_HEAD", run) };
   const found: RenamedApart[] = [];
-  for (const [from, here] of mine) {
-    const there = theirs.get(from);
-    if (there === undefined || there === here || !waiting.has(here) || !waiting.has(there)) continue;
-    if (onlyIn(here, 2) && onlyIn(there, 3)) found.push({ from, here, there });
+  for (const pair of pairs) if (await isSameStory(folder, pair, renames, run)) found.push(pair);
+  return found;
+}
+
+/**
+ * 本当に同じ話（資料）の2つの名前か。**git は、中身の似た別の物を1組と答えることがある**（項目のほとんどが同じ
+ * 人物の資料など）。信じて片方の中身を置くと、別の人物で上書きして送ってしまう（2026-12-25）。疑わしければ組に
+ * しない。組にしなかった物は、どちらも元の中身のまま残る（`settleRemovedByBoth`）
+ */
+async function isSameStory(
+  folder: string,
+  pair: RenamedApart,
+  renames: Record<"here" | "there", ReadonlyMap<string, string> | undefined>,
+  run: GitCommandRunner
+): Promise<boolean> {
+  // 大文字と小文字だけの違いは、どちらも残すことができない。1つに決めてもらう
+  if (pair.here.toLowerCase() === pair.there.toLowerCase()) return true;
+  const ids: unknown[] = [];
+  for (const which of ["here", "there"] as const) {
+    const version = await findVersion(folder, pair, which, renames[which], run);
+    if (!version) return false;
+    // 名前の変更を片側だけで調べ直した答えと違えば、取り違えのおそれがある
+    if (version.asPlaced && renames[which]?.get(pair.from) !== pair[which]) return false;
+    if (pair[which].toLowerCase().endsWith(".json")) ids.push(readId(version.text));
+  }
+  return ids.length < 2 || ids[0] === ids[1];
+}
+
+function readId(text: string): unknown {
+  try {
+    const parsed: unknown = JSON.parse(text);
+    return typeof parsed === "object" && parsed !== null && "id" in parsed ? parsed.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * その側で記録した版。置かれた名前のまま在ればそれ（`asPlaced`）。無いのは、もう片方がフォルダーごと名前を変えて
+ * いて git が置き直したときで、変えたとおりの道に在る。**フォルダーが違うだけのときに限る**（別の話を拾わない）
+ */
+async function findVersion(
+  folder: string,
+  pair: RenamedApart,
+  which: "here" | "there",
+  renames: ReadonlyMap<string, string> | undefined,
+  run: GitCommandRunner
+): Promise<{ version: string; text: string; asPlaced: boolean } | undefined> {
+  const ref = which === "here" ? "HEAD" : "MERGE_HEAD";
+  const placed = await run(["show", `${ref}:${pair[which]}`], folder, TIMEOUT_MS);
+  if (placed.code === 0) return { version: `${ref}:${pair[which]}`, text: placed.stdout, asPlaced: true };
+  const before = renames?.get(pair.from);
+  if (before === undefined || path.basename(before) !== path.basename(pair[which])) return undefined;
+  const moved = await run(["show", `${ref}:${before}`], folder, TIMEOUT_MS);
+  return moved.code === 0 ? { version: `${ref}:${before}`, text: moved.stdout, asPlaced: false } : undefined;
+}
+
+/**
+ * 2台で別々の名前になった話を、git に訊く。**名前の変更を1つずつ突き合わせて推し量らない。** 片方がフォルダーごと
+ * 名前を変えていると、git はもう片方の話も新しいフォルダーへ置くので、変えたとおりの道には無い（2026-12-25）
+ */
+async function readRenamedApart(folder: string, run: GitCommandRunner): Promise<RenamedApart[]> {
+  const merged = await run(
+    ["merge-tree", "--write-tree", "--messages", "-z", "HEAD", "MERGE_HEAD"],
+    folder,
+    MERGE_TREE_TIMEOUT_MS
+  );
+  if (merged.code === 0) return [];
+  if (merged.code !== 1) return isUnsupported(merged) ? readRenamesOneByOne(folder, run) : [];
+  // 食い違った版の一覧のあと、空の1つをはさんで、知らせが「道の数・道…・種類・文」の並びで続く
+  const fields = merged.stdout.split("\0");
+  const found: RenamedApart[] = [];
+  for (let at = fields.indexOf("") + 1; at > 0 && at < fields.length; ) {
+    const count = Number(fields[at]);
+    if (!Number.isInteger(count) || count < 1) break;
+    const [from, here, there] = fields.slice(at + 1, at + 1 + count);
+    if (fields[at + 1 + count] === "CONFLICT (rename/rename)" && count === 3) found.push({ from, here, there });
+    at += count + 3;
   }
   return found;
+}
+
+/** 古い git（2.38 より前）は合流の結果を答えられない。分かれる前からの名前の変更を、両側で突き合わせる */
+async function readRenamesOneByOne(folder: string, run: GitCommandRunner): Promise<RenamedApart[]> {
+  const [mine, theirs] = [await readRenames(folder, "HEAD", run), await readRenames(folder, "MERGE_HEAD", run)];
+  const found: RenamedApart[] = [];
+  for (const [from, here] of mine ?? []) {
+    const there = theirs?.get(from);
+    if (there !== undefined && there !== here) found.push({ from, here, there });
+  }
+  return found;
+}
+
+/** 分かれる前から、その側で名前の変わったもの（元の名前 → 新しい名前）。調べられなければ undefined */
+async function readRenames(
+  folder: string,
+  side: "HEAD" | "MERGE_HEAD",
+  run: GitCommandRunner
+): Promise<Map<string, string> | undefined> {
+  const base = await run(["merge-base", "HEAD", "MERGE_HEAD"], folder, TIMEOUT_MS);
+  if (base.code !== 0) return undefined;
+  const diff = await run(
+    ["diff-tree", "-r", "-M", "-z", "--name-status", "--diff-filter=R", base.stdout.trim(), side],
+    folder,
+    TIMEOUT_MS
+  );
+  if (diff.code !== 0) return undefined;
+  return new Map(parseNameStatus(diff.stdout).kept.map(({ from, to }) => [from, to]));
 }
 
 export interface ReviewApartOptions {
@@ -98,7 +196,7 @@ interface ApartSide {
   text: string;
   /** 置く中身（印の行と、もう片側の行を除いたもの）。いまのファイルのままでよければ無い */
   bytes?: Uint8Array;
-  /** 印から文を分けられないので、合わせる前の版を丸ごと戻す（どの記録から戻すか） */
+  /** 印から文を分けられないので、合わせる前の版を丸ごと戻す（`HEAD:道` の形） */
   restoreFrom?: string;
   hash?: string;
 }
@@ -116,12 +214,14 @@ export async function reviewRenamedApart(
     let here: ApartSide;
     let there: ApartSide;
     try {
-      here = await readSide(folder, pair.here, "HEAD", "ours", run);
-      there = await readSide(folder, pair.there, "MERGE_HEAD", "theirs", run);
+      here = await readSide(folder, pair, "here", run);
+      there = await readSide(folder, pair, "there", run);
     } catch (error) {
       return failed(folder, pair, error instanceof Error ? error.message : String(error));
     }
-    const choice = await ask(pair, here, there, options);
+    // 大文字と小文字だけ違う名前は、ディスクの上では1つのファイル。両方は残せず、片方を消すと残すほうも消える
+    const oneFile = here.hash !== undefined && (await isSameFile(here.absolute, there.absolute));
+    const choice = await ask(pair, here, there, oneFile, options);
     if (!choice) return "cancelled";
 
     const moved = await movedSinceShown([here, there]);
@@ -142,15 +242,20 @@ export async function reviewRenamedApart(
       if (side.hash === undefined || (options.asMerged && options.asMerged.get(side.relative) === side.hash)) continue;
       if (!(await options.keepCopy(side.absolute))) return failed(folder, pair, "控えを写せない");
       options.kept?.push(side.relative);
+      if (oneFile) break;
     }
     // 残すほうを先に置く。途中で失敗しても、両方とも無い形を作らない
     const keep = choice === "here" ? [here] : choice === "there" ? [there] : [here, there];
     const drop = choice === "here" ? [there] : choice === "there" ? [here] : [];
+    if (oneFile) {
+      const named = await leaveOneName(folder, keep[0], drop[0], run);
+      if (!named.ok) return failed(folder, pair, named.detail ?? "");
+    }
     for (const side of keep) {
       const placed = await place(folder, side, run);
       if (!placed.ok) return failed(folder, pair, placed.detail ?? "");
     }
-    for (const side of drop) {
+    for (const side of oneFile ? [] : drop) {
       const removed = await settleAsRemoved(folder, side.relative, run);
       if (!removed.ok) return failed(folder, pair, removed.detail ?? "");
     }
@@ -158,48 +263,88 @@ export async function reviewRenamedApart(
   }
 }
 
+/** 大文字と小文字だけ違う2つの名前のうち、残すほうだけにする。**ファイルは消さない**（名前と、git の控えだけを直す） */
+async function leaveOneName(
+  folder: string,
+  keep: ApartSide,
+  drop: ApartSide,
+  run: GitCommandRunner
+): Promise<{ ok: boolean; detail?: string }> {
+  try {
+    const names = await vscode.workspace.fs.readDirectory(path.toUri(path.dirname(keep.absolute)));
+    if (!names.some(([name]) => name === keep.name)) {
+      // VS Code の口は、全角の英字の大小だけの違いを別のファイルと見て断る
+      const { rename } = await import("node:fs/promises");
+      await rename(drop.absolute, keep.absolute);
+    }
+  } catch (error) {
+    return { ok: false, detail: error instanceof Error ? error.message : String(error) };
+  }
+  const removed = await run(["rm", "-q", "--cached", "--", drop.relative], folder, TIMEOUT_MS);
+  return removed.code === 0 ? { ok: true } : { ok: false, detail: (removed.stderr || removed.stdout).trim() };
+}
+
 async function readSide(
   folder: string,
-  relative: string,
-  ref: string,
-  which: "ours" | "theirs",
+  pair: RenamedApart,
+  which: "here" | "there",
   run: GitCommandRunner
 ): Promise<ApartSide> {
+  const relative = pair[which];
+  const ref = which === "here" ? "HEAD" : "MERGE_HEAD";
   const side = { relative, absolute: path.join(folder, relative), name: path.basename(relative) };
-  const shown = await run(["show", `${ref}:${relative}`], folder, TIMEOUT_MS);
-  if (shown.code !== 0) throw new Error(`${relative} の合わせる前の版を読めない`);
-  const version = shown.stdout;
+  const known = await findVersion(folder, pair, which, await readRenames(folder, ref, run), run);
+  if (!known) throw new Error(`${relative} の合わせる前の版を読めない`);
+  const { version, text: recorded } = known;
   let current: Uint8Array;
   try {
     current = await vscode.workspace.fs.readFile(path.toUri(side.absolute));
   } catch (error) {
     if (!isNotFound(error)) throw error;
-    return { ...side, text: version, restoreFrom: ref };
+    return { ...side, text: recorded, restoreFrom: version };
   }
   const hash = sha256Bytes(current);
   const text = decodeBytes(current).text;
   const parsed = parseConflicts(text);
   if (parsed.hunks.length === 0 && !parsed.malformed) return { ...side, text, hash };
   // 前から印ごと記録されていた話は、いまの印と境目を取り違える。JSON は行で混ぜると壊れる
-  const divisible = !parsed.malformed && !hasMarkerLines(version) && !relative.toLowerCase().endsWith(".json");
+  const divisible = !parsed.malformed && !hasMarkerLines(recorded) && !relative.toLowerCase().endsWith(".json");
   const bytes = divisible
-    ? keepConflictSide(current, which, version !== "" && !version.endsWith("\n"))
+    ? keepConflictSide(current, which === "here" ? "ours" : "theirs", recorded !== "" && !recorded.endsWith("\n"))
     : undefined;
   return bytes
     ? { ...side, text: decodeBytes(bytes).text, bytes, hash }
-    : { ...side, text: version, restoreFrom: ref, hash };
+    : { ...side, text: recorded, restoreFrom: version, hash };
 }
 
 async function place(folder: string, side: ApartSide, run: GitCommandRunner): Promise<{ ok: boolean; detail?: string }> {
   if (side.restoreFrom) {
-    const restored = await run(["checkout", side.restoreFrom, "--", side.relative], folder, TIMEOUT_MS);
-    return restored.code === 0 ? { ok: true } : { ok: false, detail: (restored.stderr || restored.stdout).trim() };
+    return restoreVersion(folder, side.restoreFrom, side.relative, run);
   }
   if (side.bytes && side.hash !== undefined) {
     const written = await settleConflictedText(side.absolute, side.bytes, side.hash);
     if (!written.ok) return { ok: false, detail: `${written.reason} ${written.detail ?? ""}`.trim() };
   }
   return settleAsIs(folder, side.relative, run);
+}
+
+/** 記録の中の版を、その名前で置く。元の道と置く道が違うことがあるので、`checkout` では戻せない */
+export async function restoreVersion(
+  folder: string,
+  version: string,
+  relative: string,
+  run: GitCommandRunner
+): Promise<{ ok: boolean; detail?: string }> {
+  const id = await run(["rev-parse", "--verify", "-q", version], folder, TIMEOUT_MS);
+  if (id.code !== 0) return { ok: false, detail: `${version} を読めない` };
+  for (const args of [
+    ["update-index", "--add", "--cacheinfo", `100644,${id.stdout.trim()},${relative}`],
+    ["checkout-index", "-f", "-u", "--", relative],
+  ]) {
+    const done = await run(args, folder, TIMEOUT_MS);
+    if (done.code !== 0) return { ok: false, detail: (done.stderr || done.stdout).trim() };
+  }
+  return { ok: true };
 }
 
 async function movedSinceShown(
@@ -222,6 +367,7 @@ async function ask(
   pair: RenamedApart,
   here: ApartSide,
   there: ApartSide,
+  oneFile: boolean,
   options: ReviewApartOptions
 ): Promise<Choice | undefined> {
   const sameText = here.text === there.text;
@@ -248,12 +394,14 @@ async function ask(
       detail: sameText ? "このパソコンの名前のファイルは残りません。" : "このパソコンの名前と文は残りません（履歴には残ります）。",
       choice: "there",
     },
-    {
-      label: "$(files) 両方とも残す",
-      description: sameText ? "同じ話が、2つの名前で並びます" : "2つの話として並びます（迷ったらこれ）",
-      choice: "both",
-    },
   ];
+  if (!oneFile) {
+    items.push({
+      label: "$(files) 両方とも残す",
+      description: sameText ? "同じ中身が、2つの名前で並びます" : "別々のファイルとして並びます（迷ったらこれ）",
+      choice: "both",
+    });
+  }
   for (;;) {
     const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
       title: `${path.basename(pair.from)}：2台で別々の名前に変えています。どちらを残しますか`,
@@ -269,7 +417,7 @@ function failed(folder: string, pair: RenamedApart, detail: string): "failed" {
   logFailure("別々の名前に変えた話を決められなかった", { このパソコン: pair.here, もう1台: pair.there, 詳細: detail });
   whenNoticePicked(
     vscode.window.showErrorMessage(
-      `${path.basename(pair.here)} の残す名前と文を決められませんでした。2台の文は、どちらも履歴に残っています。`,
+      `${path.basename(pair.here)} の残す名前と文を決められませんでした。それぞれのパソコンで記録した文は、どちらも履歴に残っています。`,
       "ログを表示",
       "閉じる"
     ),

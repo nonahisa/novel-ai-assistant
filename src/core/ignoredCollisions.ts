@@ -167,7 +167,8 @@ async function readMergeResult(
   };
 }
 
-function isUnsupported(result: GitCommandResult): boolean {
+/** その書き方を知らない古い git か */
+export function isUnsupported(result: GitCommandResult): boolean {
   return result.code > 1 && /unknown option|usage: git merge-tree|not a git command/i.test(result.stderr);
 }
 
@@ -246,7 +247,8 @@ async function readKind(path: string): Promise<Kind> {
   }
 }
 
-async function isSameFile(one: string, other: string): Promise<boolean> {
+/** 2つの道が、ディスクの上で同じ1つのファイルか（大小だけ違う名前など） */
+export async function isSameFile(one: string, other: string): Promise<boolean> {
   try {
     const [a, b] = await Promise.all([lstat(one, { bigint: true }), lstat(other, { bigint: true })]);
     return a.dev === b.dev && a.ino === b.ino;

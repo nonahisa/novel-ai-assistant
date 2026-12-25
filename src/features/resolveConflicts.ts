@@ -47,7 +47,6 @@ import {
   describeConflict,
   describeKeepBoth,
   FIX_BY_HAND_GUIDE,
-  hasMarkerLines,
   keepBothExample,
   keepConflictSide,
   listFileNames,
@@ -56,6 +55,7 @@ import {
   sideNames,
   type ConflictParseResult,
 } from "../core/conflictFile";
+import { hasMarkerLines } from "../core/conflictMarkers";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
@@ -410,6 +410,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
   const before = await contentHashes(place.folderPath, unresolved);
   const present = await settleRemovedByBoth(place.folderPath, unresolved, run);
   let count = unresolved.length - present.length;
+  const copied = new Set<string>();
   // 1件ずつ片づける。1つがつまずいても、残り（とくに台帳）を作者の選ぶ一覧へ回さない
   for (const relative of present) {
     const classified = classifyConflicts([relative]);
@@ -424,6 +425,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     */
     if (classified.manuscripts.length === 0 && before.has(relative) && !isAppendOnlyPath(relative)) {
       if (!(await keepRecoveryCopy(path.join(place.folderPath, relative)))) continue;
+      copied.add(relative);
     }
     const settled = await settleByRule(place.folderPath, classified, run, { fromStash });
     if (settled.failed) {
@@ -432,7 +434,12 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     count += settled.resolved.length;
   }
   const after = await contentHashes(place.folderPath, [...before.keys()]);
-  const replaced = [...before].filter(([file, hash]) => hash !== UNREADABLE && !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
+  // 控えを写したものだけを言う（上で写した分と、もう無い名前を外した分）。git が合わせたままの中身を戻しただけの
+  // ものは写していない
+  const replaced = [...before]
+    .filter(([file, hash]) => hash !== UNREADABLE && !isAppendOnlyPath(file) && after.get(file) !== hash)
+    .filter(([file]) => copied.has(file) || !after.has(file))
+    .map(([file]) => file);
   if (replaced.length > 0) {
     vscode.window.showInformationMessage(
       `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
