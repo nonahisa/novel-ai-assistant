@@ -7,7 +7,7 @@
  * ここ1か所に置いて**画面へは決まった結果だけを渡す**。
  */
 
-/** 原稿ごとに覚える見た目 */
+/** 画面の見た目。向きと大きさは作品の種類ごと（`kindAppearance.ts`）、組んで書くは原稿ごとに覚える */
 export interface ManuscriptAppearance {
   /** 縦書きか */
   vertical: boolean;
@@ -33,14 +33,18 @@ export interface SavedAppearance {
 export const MANUSCRIPT_SIZE_DEFAULT = 16;
 
 /** 画面の「＋」「ー」が動ける範囲。ここから外れた値は畳む */
-const SIZE_MIN = 9;
-const SIZE_MAX = 40;
+export const MANUSCRIPT_SIZE_MIN = 9;
+export const MANUSCRIPT_SIZE_MAX = 40;
 
 /**
  * この原稿を、どの見た目で開くかを決める。
  *
- * 向きの優先順位は **引き継ぎ ＞ 入口 ＞ 覚えていた値 ＞ 設定の既定**。
- * 大きさと組んで書くには入口が無いので、**引き継ぎ ＞ 覚えていた値 ＞ 既定**。
+ * 向きの優先順位は **「縦書きで開く」 ＞ 引き継ぎ ＞ 作品の種類の覚え ＞ 入口 ＞ この原稿の覚え ＞ 設定の既定**。
+ * 大きさは **引き継ぎ ＞ 種類の覚え ＞ この原稿の覚え ＞ 既定**、組んで書くは **引き継ぎ ＞ この原稿の覚え ＞ 既定**。
+ *
+ * **種類の覚えは、原稿の覚えと入口より強い**（作者の決定 2026-12-25、台帳 D0028「先に原稿ごとに覚えた設定が
+ * あっても、種類の設定にそろえる」）。本文をふつうに開くときの入口は横書きなので、入口のほうを強くすると、
+ * 縦書きにした種類が毎回横書きへ戻る。
  *
  * **0.63.1 まで、入口が引き継ぎより強かった**（2026-09-15に直した）。
  * 入口を強くしたのは「メニューで『縦書きで開く』『横書きで開く』と選んだのに
@@ -61,6 +65,8 @@ const SIZE_MAX = 40;
  * どちらの道も `pendingAppearance` には触れない。だから「引き継ぎがあるなら、
  * それが作者のいま見ている向きだ」と読んでよい。
  *
+ * @param chosenVertical 作者が「縦書きで開く」を選んで開いた（この1回だけ）
+ * @param kind この作品の種類が覚えている見た目。まだ変えたことの無い欄は無い
  * @param carry 前の話から持って来た見た目（設計書6.25.5）。
  *   前後の話・最新話・MD化で開き直したときだけ入る
  * @param forceVertical 入口で向きが決まっているなら、その向き
@@ -68,21 +74,19 @@ const SIZE_MAX = 40;
 export function resolveInitialAppearance(input: {
   saved?: SavedAppearance;
   carry?: ManuscriptAppearance;
+  kind?: { vertical?: boolean; size?: number };
+  chosenVertical?: boolean;
   forceVertical?: boolean;
   verticalDefault: boolean;
   sizeDefault?: number;
 }): ManuscriptAppearance {
-  const { saved, carry, forceVertical, verticalDefault } = input;
+  const { saved, carry, kind, chosenVertical, forceVertical, verticalDefault } = input;
   const sizeDefault = clampSize(input.sizeDefault, MANUSCRIPT_SIZE_DEFAULT);
   return {
-    vertical: carry
-      ? carry.vertical
-      : typeof forceVertical === "boolean"
-        ? forceVertical
-        : typeof saved?.vertical === "boolean"
-          ? saved.vertical
-          : verticalDefault,
-    size: clampSize(carry ? carry.size : saved?.size, sizeDefault),
+    vertical: chosenVertical
+      ? true
+      : (carry?.vertical ?? kind?.vertical ?? forceVertical ?? saved?.vertical ?? verticalDefault),
+    size: clampSize(carry?.size ?? kind?.size ?? saved?.size, sizeDefault),
     /*
       **組んで書くが標準**（作者の指定、2026-08-29）。覚えていないなら
       組んで書くから始め、覚えた値が false の原稿だけ打つ面で開く
@@ -150,5 +154,5 @@ export function settleCarriedAppearance(
  */
 function clampSize(value: number | undefined, fallback: number): number {
   if (typeof value !== "number" || !Number.isFinite(value)) return fallback;
-  return Math.min(SIZE_MAX, Math.max(SIZE_MIN, Math.round(value)));
+  return Math.min(MANUSCRIPT_SIZE_MAX, Math.max(MANUSCRIPT_SIZE_MIN, Math.round(value)));
 }

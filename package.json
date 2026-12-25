@@ -2521,12 +2521,12 @@
         "novelai.manuscriptEditor.vertical": {
           "type": "boolean",
           "default": true,
-          "description": "「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする（上の列の［表示］で切り替え。原稿ごとに覚える）。"
+          "description": "「原稿エディターで開く」で開いた原稿を、はじめから縦書きにする。\n\n・上の列の［表示］で切り替えると、作品の種類（小説・台本など）ごとに、この PC に覚える\n・覚えたあとは、ここよりそちらを優先"
         },
         "novelai.manuscriptEditor.fontFamily": {
           "type": "string",
           "default": "",
-          "markdownDescription": "原稿の画面で使う書体。\n\n・原稿エディターの上の列の［表示］→［書体］から選べる（この端末に入っているものだけ並ぶ）\n・空ならゴシック（メイリオ→ヒラギノ角ゴの順）\n・ここへ直接書ける（例：`\"Noto Serif JP\", serif`）"
+          "markdownDescription": "原稿の画面で使う書体。\n\n・原稿エディターの上の列の［表示］→［書体］から選べる（この端末に入っているものだけ並ぶ）。選ぶと作品の種類（小説・台本など）ごとに、この PC に覚え、ここより優先\n・空ならゴシック（メイリオ→ヒラギノ角ゴの順）\n・ここへ直接書ける（例：`\"Noto Serif JP\", serif`）"
         },
         "novelai.noteEditor.fetchCardInfo": {
           "type": "boolean",

@@ -1656,7 +1656,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    */
   let notePv = false;
 
-  function remember() {
+  /** chosen は、作者が変えた欄（"vertical"・"size"）。作品の種類の覚えになる。開いた・当てただけなら無し */
+  function remember(chosen) {
     // **まだ開いていないだけの状態を、閉じたことにしない**（composeWanted）。
     // 消した面（reading・split）は書かない——古い state に残っていても読まない
     // 名前は composeState（compose は組んで書く面の要素。隠さない）
@@ -1683,6 +1684,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       vertical: vertical !== false,
       size: size,
       compose: composeState,
+      chosen: chosen,
     });
   }
 
@@ -1744,7 +1746,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     // カーソルの所へ送るので、そのあとで控えた字へ送り直す（右傍線でも同じ規則にする）
     rlRefresh();
     viewRestore(anchor, true);
-    remember();
+    remember("vertical");
   });
 
   /* ── SNS記事のnote風の切り替え（設計書6.69） ──
@@ -9825,7 +9827,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
 
   /**
    * 字の大きさを変える。**ボタン（＋／ー）もキーもホイールも、ここを通る。**
-   * 字で見ていた場所を控えてから組み直し（view-anchor）、原稿ごとに覚えて
+   * 字で見ていた場所を控えてから組み直し（view-anchor）、作品の種類ごとに覚えて
    * 次の話へも持って行く（remember。設計書6.25.5）
    */
   function sizeSet(next) {
@@ -9835,7 +9837,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     size = clamped;
     paint();
     viewRestore(anchor);
-    remember();
+    remember("size");
   }
 
   function keyStop(event) {

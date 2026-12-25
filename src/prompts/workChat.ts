@@ -179,7 +179,9 @@ import { closeTruncatedJson } from "../core/truncatedResponse";
 //       末尾に案内を足す（`core/helpCommunityGuide.ts`）。創作の相談の文は1字も変わらない
 // 3.43: 起動できる機能の札（`runnableFeatureList`）に「この話の設定資料をまとめて抽出する」を
 //       足した（設計書6.17.2。作者の答え 2026-12-24）。指示の中身は変えていないが、送る本文が変わる
-export const WORK_CHAT_VERSION = "3.43";
+// 3.44: 使い方の案内のキーの説明で、字の大きさを覚える単位を「原稿ごと」から「作品の種類ごと」へ
+//       （設計書6.25.5。作者の決定 2026-12-25）。指示の中身は変えていない
+export const WORK_CHAT_VERSION = "3.44";
 
 /**
  * 作者自身の読者タイプを推し量るための頼み（設計書6.101。作者の裁定

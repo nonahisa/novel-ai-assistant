@@ -41,6 +41,7 @@ import {
   newEpisodeExtension,
   newEpisodeTemplate,
 } from "./core/episodeTemplate";
+import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
 import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
 import { WorkFolderWatchers } from "./features/workFolderWatch";
@@ -3049,6 +3050,7 @@ export async function activate(
     // 「最後のカーソル」（［次へ］［戻る］の起点・メモを挿す所）も同じ決まりで守る
     isFromFrontText: isCaretFromFrontText,
     // 読み上げの声（設計書6.42）。**端末ごと**に覚える
+    kindAppearance: new KindAppearanceStore(verifiedState(context.globalState)),
     readAloudVoice: () => context.globalState.get<string>(READ_ALOUD_VOICE_KEY),
     saveReadAloudVoice: async (name) => {
       await verifiedState(context.globalState).update(READ_ALOUD_VOICE_KEY, name);
