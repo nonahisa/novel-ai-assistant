@@ -410,6 +410,37 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     for (const result of both(operated, panel(readBefore, { role: "船大工" }, "あちら"))) expect(result?.appearance).toBe("白髪");
   });
 
+  test("前に認めた別の値があっても、誤りを落としたら残りの値になる", () => {
+    const gold = { ...readBefore.changes[0], field: "appearance", value: "金髪", chapters: [1], confirmed: true };
+    const before = { ...readBefore, changes: [...readBefore.changes, gold] };
+    const dropped = dropConflictValue(before, "appearance", "黒髪", AT.こちら)!.character;
+    const operated = mergeExtractedCharacters([dropped], [{ data: { name: "ミナト", appearance: "短く切った白髪", evidence: "根拠" }, chapters: [9] }]).characters[0];
+    for (const result of bothFrom(before, operated, panel(before, { role: "船大工" }, "あちら"))) expect(result?.appearance).toBe("白髪");
+  });
+
+  test("別名に新しい名前があるだけでは、文を置き換えた証拠にしない", () => {
+    const before = { ...readBefore, name: "門番の男", aliases: [RENAMED], aliasReadings: {}, summary: "門番の男は無口だ" };
+    const operated = { ...before, name: RENAMED, aliases: [], summary: "無口な男" };
+    for (const result of bothFrom(before, operated, panel(before, { authorNotes: "メモ" }, "あちら"))) {
+      expect(result).toMatchObject({ name: RENAMED, aliases: [], summary: "門番の男は無口だ" });
+    }
+  });
+
+  test("食い違いを片づけたあとに名前を置き換えても、新しい名前と読みが残る", () => {
+    const clash = (field: string, values: string[]) => ({ field, values, chapters: [1], note: null, observations: values.map((value) => ({ value, chapters: [1] })) });
+    const before = { ...readBefore, reading: "かなと", affiliation: "灯台局", conflicts: [clash("reading", ["かなと", "みなと"]), clash("affiliation", ["灯台局", "ミナトの船"])] };
+    const settled = dropConflictValue(dropConflictValue(before, "reading", "かなと", AT.こちら)!.character, "affiliation", "灯台局", AT.こちら)!.character;
+    for (const result of bothFrom(before, rename(settled), panel(before, { authorNotes: "メモ" }, "あちら"))) {
+      expect(result).toMatchObject({ name: RENAMED, reading: "そうた", affiliation: "ソウタの船", conflicts: [] });
+    }
+  });
+
+  test("手で書いた変化（作者の印だけの件）を、もう片側が誤りとして落としていたら訊く", () => {
+    const written = { field: "appearance", value: "白髪", chapters: [9], timepointId: null, note: null, evidence: null, source: "author" as const };
+    const fixed = panel({ ...readBefore, changes: [...readBefore.changes.filter((one) => one.value !== "白髪"), written] }, { authorNotes: "メモ" }, "あちら");
+    for (const result of both(dropConflictValue(readBefore, "appearance", "白髪", AT.こちら)!.character, fixed)) expect(result).toBeUndefined();
+  });
+
   test("手直しした側に抽出も入っていても、落とした値を訊かずに外す", () => {
     const read = { field: "appearance", value: "白髪", chapters: [9], timepointId: null, note: null, evidence: "白い髪", source: "extracted" as const };
     const fixed = panel({ ...readBefore, changes: [...readBefore.changes, read] }, { authorNotes: "メモ" }, "あちら");
@@ -449,6 +480,13 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
         expect(marks(result)).toEqual([["勇敢", undefined], ["臆病", "勇敢"]].sort());
         expect(result?.personality).toBe("勇敢");
       }
+      const twice = mark(added, "勇敢", "寡黙");
+      for (const result of bothFrom(before, twice, memo(before))) {
+        expect(marks(result)).toEqual([["勇敢", "寡黙"], ["寡黙", undefined], ["臆病", "勇敢"]].sort());
+        expect(result?.personality).toBe("寡黙");
+      }
+      // 変わった先がさらに詳しくなっていても、作者が選んだ言い方で移る
+      for (const result of bothFrom(before, read(added, "勇敢で無謀", 8), memo(before))) expect(marks(result)).toEqual([["勇敢", undefined], ["臆病", "勇敢"]].sort());
       const refined = read(added, "臆病で人見知り", 7);
       for (const result of bothFrom(before, refined, memo(before))) expect(marks(result)).toEqual([["勇敢", undefined], ["臆病", "勇敢"]].sort());
     });
@@ -525,6 +563,15 @@ describe("抽出が言い方を詳しくした項目（「黒髪」→「短く�
     const two = { ...first, changes: first.changes.map((item) => ({ ...item, confirmed: true })) };
     // 片側で落とし、もう片側で認めた。作者の2つの決めが食い違うので訊く
     for (const result of decideBoth(one, two)) expect(result).toBeUndefined();
+  });
+
+  test("落とした値と同じ話を読み直していても、認めた印を別の値へ移さない", () => {
+    const clash = { ...first, conflicts: [{ field: "appearance", values: ["黒髪", "白髪"], chapters: [1], note: null, observations: [{ value: "黒髪", chapters: [1] }, { value: "白髪", chapters: [1] }] }] };
+    const again = read(dropConflictValue(clash, "appearance", "黒髪", AT.こちら)!.character, 1, { appearance: "黒髪まじりの白髪" });
+    const approved = { ...clash, changes: clash.changes.map((item) => ({ ...item, confirmed: true })) };
+    expect(again.changes.some((item) => item.value === "黒髪まじりの白髪")).toBe(true);
+    expect(decide(clash, { ...again, updatedAt: AT.こちら }, { ...approved, updatedAt: AT.あちら })).toBeUndefined();
+    expect(decide(clash, { ...approved, updatedAt: AT.こちら }, { ...again, updatedAt: AT.あちら })).toBeUndefined();
   });
 
   test("2台が別々に詳しくしたら、どちらの言い方も残る", () => {

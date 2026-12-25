@@ -57,6 +57,8 @@ interface Sides {
   newerIsTheirs: boolean;
   /** 分かれる前が在るのに読めない。片側にだけある作者の値を、足したとも消したとも言えない */
   baseUnknown: boolean;
+  /** どちらかの側で、作者が誤りとして落とした値（`valueAt` の形） */
+  rejected: ReadonlySet<string>;
 }
 
 export type RecordMerge =
@@ -97,6 +99,7 @@ export function mergeRecordFields(
     confirmedTheirs: isAuthorOwned(theirs),
     newerIsTheirs: isTheirsNewer(ours, theirs),
     baseUnknown: options.baseUnknown === true,
+    rejected: new Set([...rejectedIn(ours), ...rejectedIn(theirs)]),
   };
   const ruleOf = ruleFinder(ours);
   const foreshadow = isForeshadow(ours);
@@ -132,7 +135,9 @@ export function mergeRecordFields(
   let carried: ReadonlySet<string> = new Set();
   if (sides.confirmedOurs !== sides.confirmedTheirs) {
     const [confirmed, reading] = sides.confirmedOurs ? [ours, theirs] : [theirs, ours];
-    carried = carryDecisions(before, confirmed, reading, value, (key, left, right) => sameBy(ruleOf(key), left, right));
+    const moved = carryDecisions(before, confirmed, reading, value, (key, left, right) => sameBy(ruleOf(key), left, right));
+    if (moved.stuck.length > 0) return { kind: "conflict", keys: moved.stuck };
+    carried = moved.touched;
   }
 
   const adjusted = settleTogether(before, ours, theirs, value, sides);
@@ -270,7 +275,7 @@ const isFixed = (rule: ItemRule, item: unknown): boolean =>
 /** 両側とも抽出の読みの並びを、件ごとに足し合わせる */
 function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: Sides): PickedEntry {
   const [base, ours, theirs] = [b, o, t].map((side) => itemsByKey(rule, side));
-  const reworded = new Set([...alignRefined(rule, base, ours, theirs), ...alignRefined(rule, base, theirs, ours)]);
+  const reworded = new Set([...alignRefined(rule, base, ours, theirs, sides), ...alignRefined(rule, base, theirs, ours, sides)]);
   const merged = mergeByKey(base, ours, theirs, (one) => {
     if (sameItem(rule, one.o, one.t) || sameItem(rule, one.b, one.t)) return picked(one.o);
     if (sameItem(rule, one.b, one.o)) return picked(one.t);
@@ -302,13 +307,16 @@ function alignRefined(
   rule: ItemRule,
   base: ReadonlyMap<string, unknown>,
   side: Map<string, unknown>,
-  other: ReadonlyMap<string, unknown>
+  other: ReadonlyMap<string, unknown>,
+  sides: Sides
 ): unknown[] {
   const refined = rule.refined;
   if (!refined) return [];
   const aligned: unknown[] = [];
   for (const [key, before] of base) {
     if (!isRecord(before) || side.has(key) || !other.has(key)) continue;
+    // 作者が誤りとして落とした値なら、字の似た件は別の値（同じ話を読み直すと、話数まで同じになる）
+    if (refined.within !== undefined && sides.rejected.has(valueAt(before[refined.within], before[refined.text]))) continue;
     const found = [...side].find(
       ([at, item]) =>
         !base.has(at) &&
@@ -328,7 +336,7 @@ function alignRefined(
 /** 作者が決める件の並びを足し合わせる。同じ件の中身が両側で違う・片側で消して片側で直したときだけ訊く */
 function mergeAuthorItems(rule: ItemRule, b: unknown, o: unknown, t: unknown): PickedEntry {
   // どちらの側の資料が手直し済みかは問わない（件そのものを作者が決めている）
-  const alike: Sides = { confirmedOurs: false, confirmedTheirs: false, newerIsTheirs: false, baseUnknown: false };
+  const alike: Sides = { confirmedOurs: false, confirmedTheirs: false, newerIsTheirs: false, baseUnknown: false, rejected: new Set() };
   const merged = mergeByKey(itemsByKey(rule, b), itemsByKey(rule, o), itemsByKey(rule, t), (one) => {
     if (sameItem(rule, one.o, one.t) || sameItem(rule, one.b, one.t)) return picked(one.o);
     if (sameItem(rule, one.b, one.o)) return picked(one.t);

@@ -6,7 +6,7 @@ import {
   type LocationRelationKind,
 } from "../models/location";
 import { isRecord } from "./isRecord";
-import { applyMappingToRecord, buildRenameMapping } from "./nameRename";
+import { applyMappingToRecord, applyMappingToText, buildRenameMapping } from "./nameRename";
 import { markPersonalityChange, PERSONALITY_SEPARATOR, restorePersonalityFacet } from "./personalityFacets";
 import { relationConflictField } from "./settingsMerge";
 
@@ -37,7 +37,7 @@ const at = (one: Fields): string => JSON.stringify([one.field, one.value]);
  * 同じ操作だけを当てる。証拠の無い違いは抽出の読みとみなし、入れない（CLAUDE.md）。作者が手直しした側で
  * 書き換えた値は、どの操作でも書き換えない
  *
- * @returns 書き換えた欄
+ * @returns 書き換えた欄と、作者の操作があったのに移せなかった欄（呼ぶ側が作者に訊く）
  */
 export function carryDecisions(
   base: Fields,
@@ -45,14 +45,18 @@ export function carryDecisions(
   reading: Fields,
   value: Fields,
   same: SameField
-): ReadonlySet<string> {
-  if (typeof base.id !== "string" || !base.id.startsWith("char_")) return new Set();
+): { touched: ReadonlySet<string>; stuck: string[] } {
+  if (typeof base.id !== "string" || !base.id.startsWith("char_")) return { touched: new Set(), stuck: [] };
   const start = { ...value };
   const untouched = (key: string): boolean => same(key, base[key], confirmed[key]);
-  carryRename(base, reading, value, same, untouched);
-  carrySettledConflicts(base, reading, value, untouched);
-  carryPastFacets(base, reading, value, untouched);
-  return new Set(Object.keys(value).filter((key) => value[key] !== start[key]));
+  const renamed = carryRename(base, reading, value, same, untouched);
+  carrySettledConflicts(base, reading, value, untouched, renamed);
+  // 面を手直しした側の並びが、もう片側の操作と合わないのは当たり前なので、そのときは手直しした側のまま
+  const moved = carryPastFacets(base, reading, value, untouched) || !untouched("personalityFacets");
+  return {
+    touched: new Set(Object.keys(value).filter((key) => value[key] !== start[key])),
+    stuck: moved ? [] : ["personalityFacets"],
+  };
 }
 
 /** 食い違いを「作中の変化」と決めた・「誤り」として落とした */
@@ -60,7 +64,8 @@ function carrySettledConflicts(
   base: Fields,
   reading: Fields,
   value: Fields,
-  untouched: (key: string) => boolean
+  untouched: (key: string) => boolean,
+  renamed: (text: string) => string
 ): void {
   const confirmedIn = (record: Fields): Set<string> =>
     new Set(itemsOf(record, "changes").filter((one) => one.confirmed === true).map(at));
@@ -80,10 +85,15 @@ function carrySettledConflicts(
     // なっているので、そのときは確定した変化の最後の値か、落とさなかった残りの1つから決める
     const written = reading[String(field)];
     const rest = choices.filter((text) => !nowRejected.has(at({ field, value: text })));
+    // 誤りを落として1つに決まったのなら、その1つ。前に認めた別の値を先に見ると、選んでいない値が本体に入る。
+    // 食い違いと変化の記録の値は名前の置き換えで変わらないので、本体へ入れる形に直して比べる
+    const decided = rest.length === 1 ? rest[0] : lastConfirmed(reading, field);
     const chosen =
-      typeof written === "string" && rest.includes(written)
+      typeof written === "string" && rest.some((text) => text === written || renamed(text) === written)
         ? written
-        : (lastConfirmed(reading, field) ?? (rest.length === 1 ? rest[0] : undefined));
+        : decided === undefined
+          ? undefined
+          : renamed(decided);
     const settledAsChange =
       !stillOpen &&
       choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) &&
@@ -107,11 +117,21 @@ function carrySettledConflicts(
     }
     if (dropped.length > 0 && Array.isArray(value.changes)) {
       const kept = (value.changes as unknown[]).filter(
-        (one) => !isRecord(one) || one.confirmed === true || one.field !== field || !dropped.includes(String(one.value))
+        // 作者が認めた・作者が書いた変化は外さない（落とした値と食い違うので、あとで訊く）
+        (one) =>
+          !isRecord(one) ||
+          one.confirmed === true ||
+          one.source === "author" ||
+          one.field !== field ||
+          !dropped.includes(String(one.value))
       );
       if (kept.length < value.changes.length) value.changes = kept;
     }
-    if (isText && untouched(String(field)) && chosen !== undefined && !stillOpen) value[String(field)] = chosen;
+    // 読みは名前に付くもの。名前も置き換えたなら、新しい名前の読みがもう入っている
+    const ofOldName = field === "reading" && base.name !== value.name;
+    if (isText && !ofOldName && untouched(String(field)) && chosen !== undefined && !stillOpen) {
+      value[String(field)] = chosen;
+    }
   }
 }
 
@@ -143,15 +163,18 @@ export function isReworded(before: Fields, after: Fields, text: string): boolean
  * 性格の面を過去の面にした・戻した。変化の記録は、欄の決まり（`changes`）が先に移している。
  *
  * **そろって移せるときだけ移す。** 半分だけ移すと、過去の面と今の面がどちらも今の面になる
+ *
+ * @returns 移すものが無いか、移せたか
  */
 function carryPastFacets(
   base: Fields,
   reading: Fields,
   value: Fields,
   untouched: (key: string) => boolean
-): void {
+): boolean {
   const now = itemsOf(reading, "personalityFacets");
-  const moved = itemsOf(base, "personalityFacets").flatMap((before) => {
+  const known = itemsOf(base, "personalityFacets");
+  const moved = known.flatMap((before) => {
     const after = now.find((one) => one.value === before.value) ?? now.find((one) => isReworded(before, one, "value"));
     return after && after.supersededBy !== before.supersededBy && typeof before.value === "string"
       ? [{ facet: before.value, was: before.supersededBy, next: after.supersededBy }]
@@ -160,22 +183,29 @@ function carryPastFacets(
   // 手で書いた資料の、形の違う面には触らない（操作の関数が投げる）
   const wellFormed = (list: unknown): boolean =>
     Array.isArray(list) && (list as unknown[]).every((one) => isRecord(one) && typeof one.value === "string" && Array.isArray(one.chapters));
-  if (moved.length === 0 || !wellFormed(value.personalityFacets) || !wellFormed(reading.personalityFacets)) return;
+  if (moved.length === 0) return true;
+  if (!wellFormed(value.personalityFacets) || !wellFormed(reading.personalityFacets)) return false;
 
   let holder = { ...value, changes: [] } as unknown as Character;
   for (const { facet, was } of moved) {
     if (was === undefined) continue;
     const restored = restorePersonalityFacet(holder, facet);
-    if (!restored) return;
+    if (!restored) return false;
     holder = restored.character;
   }
-  const waiting = moved.filter(({ next }) => typeof next === "string");
+  const waiting = moved.filter(({ next }) => typeof next === "string").map(({ facet, next }) => ({ facet, next: String(next) }));
+  // 回しながら後ろへ足す（新しい面が、さらに別の面へ変わっていることがある）
   for (const { next } of waiting) {
     // 変わった先が抽出の新しい面なら、作者が選んだ面なので一緒に移す
     if (holder.personalityFacets.some((one) => one.value === next)) continue;
-    const chosen = now.find((one) => one.value === next);
-    if (!chosen) return;
-    const { supersededBy: _later, ...plain } = chosen;
+    // あとの抽出が言い方を詳しくしていても、作者が選んだ言い方で移す
+    const chosen =
+      now.find((one) => one.value === next) ??
+      now.find((one) => String(one.value).includes(next) && !known.some((old) => old.value === one.value));
+    if (!chosen) return false;
+    const { supersededBy: later, ...found } = chosen;
+    const plain = { ...found, value: next };
+    if (typeof later === "string") waiting.push({ facet: next, next: later });
     holder = {
       ...holder,
       personalityFacets: [...holder.personalityFacets, plain as unknown as Character["personalityFacets"][number]],
@@ -185,14 +215,15 @@ function carryPastFacets(
   // 続けて変わった面（臆病 → 勇敢 → 無謀）は、変わった先が今の面であるうちに、前から順に付ける
   while (waiting.length > 0) {
     const first = waiting.findIndex(({ facet }) => !waiting.some(({ next }) => next === facet));
-    if (first < 0) return;
+    if (first < 0) return false;
     const [{ facet, next }] = waiting.splice(first, 1);
-    const marked = markPersonalityChange(holder, facet, String(next));
-    if (!marked) return;
+    const marked = markPersonalityChange(holder, facet, next);
+    if (!marked) return false;
     holder = marked.character;
   }
   value.personalityFacets = holder.personalityFacets;
   if (untouched("personality")) value.personality = holder.personality;
+  return true;
 }
 
 /**
@@ -202,6 +233,8 @@ function carryPastFacets(
  * もう片側の欄には抽出の読みが混ざっているため。どの組を当てたか（姓だけ、など）は作者が選び、資料には残らない。
  * **もう片側の欄を言い当てるのに要る組だけを当てる。** 選ばなかった組を当てると、「灯の番」の灯まで名前とみなして
  * 書き換える。1つも言い当てなければ、名前だけを替えた操作かもしれないので、文には触らない
+ *
+ * @returns 選んだ組を文へ当てる関数
  */
 function carryRename(
   base: Fields,
@@ -209,10 +242,11 @@ function carryRename(
   value: Fields,
   same: SameField,
   untouched: (key: string) => boolean
-): void {
+): (text: string) => string {
+  const asIs = (text: string): string => text;
   const [before, after] = [base.name, reading.name];
-  if (typeof before !== "string" || typeof after !== "string" || before.trim() === "" || after.trim() === "") return;
-  if (before === after || value.name !== after) return;
+  if (typeof before !== "string" || typeof after !== "string" || before.trim() === "" || after.trim() === "") return asIs;
+  if (before === after || value.name !== after) return asIs;
   const newReading = typeof reading.reading === "string" ? reading.reading : null;
   // 読みは名前に付くもの。前の名前の読みを、新しい名前に残さない
   if (untouched("reading") && ("reading" in value || newReading !== null)) value.reading = newReading;
@@ -225,26 +259,28 @@ function carryRename(
       newReading
     );
   } catch {
-    return;
+    return asIs;
   }
   const options = { newName: after, newReading, dropAliases: [before], applyCharacterLinks: true };
   const keys = Object.keys(base).filter((key) => key !== "name" && key !== "reading" && untouched(key));
   const choices = mapping.filter((one) => one.to !== "").slice(0, MAX_RENAME_PAIRS);
-  let best: { renamed: Fields; hits: number; size: number } | undefined;
+  // 組を1つも当てない形と比べる。別名から新しい名前が外れるのは、どの組を選んでも起きるので証拠にならない
+  const plain = applyMappingToRecord(base, [], options);
+  let best = { renamed: plain, hits: 0, size: 0, tried: [] as typeof choices };
   for (let bits = 1; bits < 1 << choices.length; bits++) {
     const tried = choices.map((one, index) => ({ ...one, enabled: (bits & (1 << index)) !== 0 }));
     const size = tried.filter((one) => one.enabled).length;
     const renamed = applyMappingToRecord(base, tried, options);
-    const hits = keys.filter((key) => !same(key, base[key], renamed[key]) && same(key, renamed[key], reading[key])).length;
-    if (hits > (best?.hits ?? 0) || (best && hits === best.hits && size < best.size)) best = { renamed, hits, size };
+    const hits = keys.filter((key) => !same(key, plain[key], renamed[key]) && same(key, renamed[key], reading[key])).length;
+    if (hits > best.hits || (hits === best.hits && size < best.size)) best = { renamed, hits, size, tried };
   }
-  if (!best) return;
   for (const key of keys) {
     // もう片側が触っていない欄は、置き換えの対象から外した欄かもしれない
     if (same(key, base[key], reading[key]) || same(key, base[key], best.renamed[key])) continue;
     // 作者が決める欄（退けた関係など）は、欄の決まりがもう片側の分を移している
     if (same(key, value[key], base[key])) value[key] = best.renamed[key];
   }
+  return (text) => applyMappingToText(text, best.tried);
 }
 
 /**
