@@ -10,7 +10,7 @@
  */
 export const CARET_FOLLOW_SOURCE = String.raw`
 /** 行の組を総当たりで見比べる大きさの上限（前の行数×後の行数）。越えたら、1つしか無い行を目印に縮める */
-const CARET_LINES_MAX = 1000000;
+const CARET_LINES_MAX = 9000000;
 
 /** 本文 before の中の位置 at が、本文 after のどこか */
 function caretAcross(before, after, at) {
@@ -62,8 +62,10 @@ function caretAcross(before, after, at) {
   const line = olds[row];
   /* 空の行で打とうとしていたなら、すぐ近くの空の行へ。ほかの文の終わりに置くと、続きの字がその文に混ざる */
   if (line.trim() === "") {
+    /* 行を見比べられなかった所では、範囲の頭ではなく、同じ順番の行から探す */
+    const start = place.wide ? place.from + place.nth : place.from;
     for (const step of [0, 1, -1, 2, -2]) {
-      const near = place.from + step;
+      const near = start + step;
       if (near >= range.newFrom && near < range.newTo && news[near].trim() === "") {
         return startOf(near) + Math.min(col, news[near].length);
       }
@@ -162,7 +164,21 @@ function caretByAlign(olds, news, place, row, col, likely) {
   const foot = col < line.length ? streak(at, 1) : 0;
   let own = head + foot;
   let p = head > 0 ? pair[at - 1] + 1 : foot > 0 ? pair[at] : -1;
-  if (own < 2 && own * 2 < line.length) return null;
+  if (own < 2 && own * 2 <= line.length) {
+    /* すぐ隣の字だけが変わった（「た。」→「て。」）。行の字の半分以上がそろっていれば、いちばん近いそろった字の隣 */
+    let kept = 0;
+    let near = -1;
+    for (let k = start; k < start + line.length; k++) {
+      if (pair[k] < 0) continue;
+      kept++;
+      if (k < at || near < 0) near = k;
+    }
+    if (kept === 0 || kept * 2 < line.length) return null;
+    own = kept;
+    if (foot === 0) p = near < at ? pair[near] + 1 : pair[near];
+    /* 行の終わりにいたなら、行の終わり */
+    if (col === line.length) while (now[p] !== "\n") p++;
+  }
   /* 前の字は離れた切れ端で、後ろのほうがずっと長く続くなら、後ろの字の前 */
   if (head > 0 && foot > 0 && head < 2 && foot > 3) p = pair[at];
   let rowNow = from;
@@ -267,14 +283,14 @@ function caretNarrow(olds, news, range, row) {
 
 /**
  * 行 row の相手。same なら同じ字の行 row。無ければ、変わらない行に挟まれた範囲 from〜to（to は含まない）と、
- * その範囲の何行目か nth、向かい合う前の本文の範囲 oldFrom〜oldTo
+ * その範囲の何行目か nth、向かい合う前の本文の範囲 oldFrom〜oldTo。wide なら、大きすぎて行を見比べていない
  */
 function caretMatchLine(olds, news, range, row) {
   const height = range.oldTo - range.oldFrom;
   const width = range.newTo - range.newFrom;
   if (height * width > CARET_LINES_MAX) {
     return {
-      same: false, from: range.newFrom, to: range.newTo, nth: row - range.oldFrom,
+      same: false, wide: true, from: range.newFrom, to: range.newTo, nth: row - range.oldFrom,
       oldFrom: range.oldFrom, oldTo: range.oldTo,
     };
   }
@@ -295,14 +311,18 @@ function caretMatchLine(olds, news, range, row) {
   let lastOld = -1;
   let lastNew = -1;
   const target = row - range.oldFrom;
+  /* 文の行を探すとき、空の行は目印にしない（段落を空の行ではさむ原稿では、どの空の行とも組める） */
+  const weak = function (line) { return line.trim() === "" && olds[row].trim() !== ""; };
   while (i < height && j < width) {
     const here = best[i * across + j];
     const old = olds[range.oldFrom + i];
     if (old === news[range.newFrom + j] && here === best[(i + 1) * across + j + 1] + weigh(old)) {
       if (i === target) return { same: true, row: range.newFrom + j };
-      if (i > target) break;
-      lastOld = i;
-      lastNew = j;
+      if (!weak(old)) {
+        if (i > target) break;
+        lastOld = i;
+        lastNew = j;
+      }
       i++;
       j++;
     } else if (best[(i + 1) * across + j] === here) i++;

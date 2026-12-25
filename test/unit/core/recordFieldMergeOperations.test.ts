@@ -612,12 +612,14 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
       for (const result of bothFrom(before, promoted, panel(before, { authorNotes: "メモ" }, "あちら"))) expect(result).toMatchObject({ appearance: "金髪", conflicts: [] });
     });
 
-    test("1つを誤りとして落とし、残った、前から認めていた値どうしを変化と決めたら、選んだ値が入る", () => {
+    test("1つを誤りとして落としたあと、前から認めていた値だけが残ったら、作者が変化と決めたとは読まず、食い違いを残す", () => {
+      // 落としたあとの片づけは、作者が［変化］を押した形と、抽出が畳んだ形とが、記録から見分けられない
       const before = { ...readBefore, appearance: "茶髪", changes: [change("赤毛", [4]), change("金髪", [6])], conflicts: [clash([["黒髪", [3]], ["赤毛", [4]], ["金髪", [6]]])] };
       const dropped = dropConflictValue(before, "appearance", "黒髪", AT.こちら)!.character;
       const promoted = applyPromotion(dropped, "appearance", promoteConflictToChanges(dropped, "appearance", { confirmedByAuthor: true })!);
-      expect(promoted.appearance).toBe("金髪");
-      for (const result of bothFrom(before, promoted, panel(before, { authorNotes: "メモ" }, "あちら"))) expect(result).toMatchObject({ appearance: "金髪", conflicts: [] });
+      for (const result of bothFrom(before, promoted, panel(before, { authorNotes: "メモ" }, "あちら"))) {
+        expect(result).toMatchObject({ appearance: "茶髪", conflicts: [{ values: ["赤毛", "金髪"] }] });
+      }
     });
 
     test("本体の前後に空白があっても、落とした値とみなす", () => {

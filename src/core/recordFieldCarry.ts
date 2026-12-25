@@ -118,9 +118,9 @@ function carrySettledConflicts(
           : decided;
     const settledAsChange =
       !stillOpen &&
-      (choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) ||
-        // 誤りを落としても2つ以上残るのに片づいているなら、残りを「変化」と決めている（前から認めていた値どうし）
-        (dropped.length > 0 && rest.length > 1 && rest.every((text) => nowConfirmed.has(at({ field, value: text }))))) &&
+      // 誤りを落としたあと、前から認めていた値だけが残って片づいた形は、ここに入れない。作者が［変化］を押したのか、
+      // あとの抽出が畳んだのかを、記録から見分けられない
+      choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) &&
       // 本体を決められないなら、食い違いを残して作者に選んでもらう
       (!isText || !untouched(String(field)) || chosen !== undefined);
     if (!settledAsChange && dropped.length === 0) continue;
