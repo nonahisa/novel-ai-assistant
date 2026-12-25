@@ -20,6 +20,7 @@ import {
   settlePendingRejectedValues,
   sortChanges,
 } from "./recordChanges";
+import { carryDecisions, relationDisagreements } from "./recordFieldCarry";
 import {
   AUTHOR,
   AUTHOR_OR_UNKNOWN,
@@ -127,6 +128,11 @@ export function mergeRecordFields(
     if (settled.value !== undefined) value[key] = settled.value;
   }
   if (conflicts.length > 0) return { kind: "conflict", keys: conflicts };
+
+  if (sides.confirmedOurs !== sides.confirmedTheirs) {
+    const [confirmed, reading] = sides.confirmedOurs ? [ours, theirs] : [theirs, ours];
+    carryDecisions(before, confirmed, reading, value, (key, left, right) => sameBy(ruleOf(key), left, right));
+  }
 
   const adjusted = settleTogether(before, ours, theirs, value, sides);
   if (adjusted.kind === "conflict") return adjusted;
@@ -262,9 +268,15 @@ const isFixed = (rule: ItemRule, item: unknown): boolean =>
 
 /** 両側とも抽出の読みの並びを、件ごとに足し合わせる */
 function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: Sides): PickedEntry {
-  const merged = mergeByKey(itemsByKey(rule, b), itemsByKey(rule, o), itemsByKey(rule, t), (one) => {
+  const [base, ours, theirs] = [b, o, t].map((side) => itemsByKey(rule, side));
+  const reworded = new Set([...alignRefined(rule, base, ours, theirs), ...alignRefined(rule, base, theirs, ours)]);
+  const merged = mergeByKey(base, ours, theirs, (one) => {
     if (sameItem(rule, one.o, one.t) || sameItem(rule, one.b, one.t)) return picked(one.o);
     if (sameItem(rule, one.b, one.o)) return picked(one.t);
+    // 言い方が詳しくなっただけの件は、1台で続けて読んだときと同じく、作者の印を残して言い方と話数を足す
+    if (reworded.has(one.o) || reworded.has(one.t)) {
+      return mergeInside((key) => rule.parts?.[key] ?? { kind: "value" }, one.b, one.o, one.t, sides);
+    }
     const fixed = [isFixed(rule, one.o), isFixed(rule, one.t)];
     if (one.o === undefined || one.t === undefined) {
       if (fixed[0] || fixed[1]) return ASK;
@@ -277,6 +289,40 @@ function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: S
     return mergeInside((key) => rule.parts?.[key] ?? { kind: "value" }, one.b, one.o, one.t, sides);
   });
   return merged.kind === "conflict" ? merged : picked([...merged.entries.values()]);
+}
+
+/**
+ * 片側（`side`）の抽出が言い方を詳しくした件を、分かれる前の件の鍵へ寄せる（`side` を書き換える）。寄せた件を返す。
+ *
+ * もう片側がその件をまだ持っているときだけ寄せる。両側が別々に詳しくしたなら、どちらの言い方も残す
+ */
+function alignRefined(
+  rule: ItemRule,
+  base: ReadonlyMap<string, unknown>,
+  side: Map<string, unknown>,
+  other: ReadonlyMap<string, unknown>
+): unknown[] {
+  const refined = rule.refined;
+  if (!refined) return [];
+  const textOf = (item: unknown): string => (isRecord(item) && typeof item[refined.text] === "string" ? (item[refined.text] as string).replace(/\s+/g, "") : "");
+  const aligned: unknown[] = [];
+  for (const [key, before] of base) {
+    const text = textOf(before);
+    if (text === "" || side.has(key) || !other.has(key)) continue;
+    const found = [...side].find(
+      ([at, item]) =>
+        !base.has(at) &&
+        isRecord(item) &&
+        isRecord(before) &&
+        (refined.within === undefined || item[refined.within] === before[refined.within]) &&
+        textOf(item).includes(text)
+    );
+    if (!found) continue;
+    side.delete(found[0]);
+    side.set(key, found[1]);
+    aligned.push(found[1]);
+  }
+  return aligned;
 }
 
 /** 作者が決める件の並びを足し合わせる。同じ件の中身が両側で違う・片側で消して片側で直したときだけ訊く */
@@ -356,6 +402,14 @@ function settleTogether(
         // 本体の文が面の外で書き換えられている。組み立て直すとその文が消えるので、抽出のマージと同じく、
         // 新しいほうの文へ、まだ無い面だけを書き足す
         put(body, appendFacets(sides.newerIsTheirs ? theirs : ours, body, facets, value[facets]));
+      }
+    }
+    if (bothMoved("relations")) {
+      const [newer, older] = sides.newerIsTheirs ? [theirs, ours] : [ours, theirs];
+      const both = relationDisagreements(base, newer, older, value);
+      if (both) {
+        put("relations", both.relations);
+        put("conflicts", both.conflicts);
       }
     }
     if (bothMoved("changes")) {
