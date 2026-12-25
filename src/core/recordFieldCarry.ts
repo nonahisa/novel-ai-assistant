@@ -8,7 +8,6 @@ import {
 import { isRecord } from "./isRecord";
 import { applyMappingToRecord, applyMappingToText, buildRenameMapping } from "./nameRename";
 import {
-  isBodyComposedOfFacets,
   markPersonalityChange,
   PERSONALITY_SEPARATOR,
   restorePersonalityFacet,
@@ -90,15 +89,18 @@ function carrySettledConflicts(
     // なっているので、そのときは確定した変化の最後の値か、落とさなかった残りの1つから決める
     const written = reading[String(field)];
     const rest = choices.filter((text) => !nowRejected.has(at({ field, value: text })));
-    // 分かれたあとに認めた変化があれば、その中の後ろの話の値。無ければ、誤りを落として残った1つ。前に認めた値は
-    // （あとの抽出が言い方を詳しくしたものも）、作者がいま選んだ値ではないので見ない
-    const earlier = itemsOf(base, "changes").filter((one) => one.field === field && one.confirmed === true);
+    // 認めた変化のうち、後ろの話の値。無ければ、誤りを落として残った1つ。前に認めただけの、食い違いに無い値は
+    // （あとの抽出が言い方を詳しくしたものも）、作者がいま選んだ値ではないので見ない。食い違いに在る値は、
+    // 前から認めていても見る（いまの操作で選んだ値かもしれない）
+    const outside = itemsOf(base, "changes").filter(
+      (one) => one.field === field && one.confirmed === true && !rest.includes(String(one.value))
+    );
     const approved = itemsOf(reading, "changes").filter(
       (one) =>
         one.field === field &&
-        nowConfirmed.has(at(one)) &&
-        !wasConfirmed.has(at(one)) &&
-        !earlier.some((old) => isReworded(old, one, "value"))
+        one.confirmed === true &&
+        (rest.includes(String(one.value)) ||
+          !outside.some((old) => old.value === one.value || isReworded(old, one, "value")))
     );
     const decided = lastValue(approved) ?? (rest.length === 1 ? rest[0] : undefined);
     // 食い違いの値は名前の置き換えで変わらない。置き換えた形で本体に入っているときだけ、その形を採る
@@ -261,10 +263,20 @@ function carryPastFacets(
   }
   // 本体の文が面をつないだだけのものなら、面と一緒に直す。作者が書いた文には触らない。分かれる前が手で書いた
   // 文なら、いまの形がつないだ形と同じでも、作者が書き直したもの
-  const composed = [base, value].every((one) => isBodyComposedOfFacets(one as unknown as Character));
+  const composed = [base, value].every(isBodyOfFacets);
   value.personalityFacets = holder.personalityFacets;
   if (composed || untouched("personality")) value.personality = holder.personality;
   return true;
+}
+
+/** 本体の文が、いまの面をつないだだけのものか。**順は問わない**（過去の面を戻すと、本体では末尾に付く） */
+function isBodyOfFacets(record: Fields): boolean {
+  if (typeof record.personality !== "string") return false;
+  const written = record.personality.split(PERSONALITY_SEPARATOR).map((one) => one.trim());
+  const facets = itemsOf(record, "personalityFacets")
+    .filter((one) => !one.supersededBy)
+    .map((one) => String(one.value).trim());
+  return written.length === facets.length && JSON.stringify(written.sort()) === JSON.stringify(facets.sort());
 }
 
 /**

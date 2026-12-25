@@ -570,6 +570,48 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     }
   });
 
+  describe("前から認めていた値が、食い違いの値と重なるとき", () => {
+    const change = (value: string, chapters: number[]) => ({ ...readBefore.changes[0], field: "appearance", value, chapters, confirmed: true });
+    const clash = (values: Array<[string, number[]]>) => ({
+      field: "appearance",
+      values: values.map(([value]) => value),
+      chapters: [...new Set(values.flatMap(([, chapters]) => chapters))],
+      note: null,
+      observations: values.map(([value, chapters]) => ({ value, chapters })),
+    });
+    const settle = (before: Character, chosen: string, appearance: string): Array<[unknown, unknown]> => {
+      const promoted = applyPromotion(before, "appearance", promoteConflictToChanges(before, "appearance", { confirmedByAuthor: true, currentValue: chosen })!);
+      const operated = mergeExtractedCharacters([promoted], [{ data: { name: "ミナト", appearance, evidence: "根拠" }, chapters: [10] }]).characters[0];
+      return bothFrom(before, operated, panel(before, { authorNotes: "メモ" }, "あちら")).map((one) => [one?.appearance, one?.conflicts.length]);
+    };
+
+    test("選んだ値を前にも認めていたら、選ばなかった値にしない", () => {
+      const before = { ...readBefore, appearance: "黒髪", changes: [change("黒髪", [5, 8]), change("赤毛", [5])], conflicts: [clash([["黒髪", [5, 8]], ["白髪", [5]]])] };
+      expect(settle(before, "黒髪", "金髪")).toEqual([["黒髪", 0], ["黒髪", 0]]);
+      expect(settle(before, "黒髪", "短く切った黒髪")).toEqual([["短く切った黒髪", 0], ["短く切った黒髪", 0]]);
+    });
+
+    test("選んだ値が、前に認めた別の値の字を含んでいても、食い違いを片づける", () => {
+      const before = {
+        ...readBefore,
+        appearance: "赤毛",
+        changes: [change("黒髪", [2]), change("赤毛", [2, 5])],
+        conflicts: [clash([["赤毛", [2, 5]], ["白髪まじりの黒髪", [2, 7]]])],
+      };
+      expect(settle(before, "白髪まじりの黒髪", "金髪")).toEqual([["白髪まじりの黒髪", 0], ["白髪まじりの黒髪", 0]]);
+    });
+  });
+
+  test("過去の面を戻して、本体の文と面の並び順がずれていても、過去の面にした性格を本体から外す", () => {
+    const facet = (value: string, chapter: number) => ({ value, chapters: [chapter], evidence: null });
+    const mark = (from: Character, before: string, after: string): Character => markPersonalityChange(from, before, after)!.character;
+    const first = { ...readBefore, personalityFacets: [facet("優しい", 1), facet("勇敢", 2), facet("寡黙", 3)], personality: "優しい／勇敢／寡黙" };
+    const before = restorePersonalityFacet(mark(first, "優しい", "勇敢"), "優しい")!.character;
+    expect(before.personality).toBe("勇敢／寡黙／優しい");
+    const other = panel(mark(before, "優しい", "勇敢"), { authorNotes: "メモ" }, "あちら");
+    for (const result of bothFrom(before, mark(before, "勇敢", "寡黙"), other)) expect(result?.personality).toBe("寡黙");
+  });
+
   test("もう片側で書き直した紹介は、名前の置き換えで書き換えない", () => {
     for (const result of both(rename(readBefore), panel(readBefore, { summary: "ミナトは泳げない" }, "あちら"))) {
       expect(result).toMatchObject({ name: RENAMED, summary: "ミナトは泳げない" });
