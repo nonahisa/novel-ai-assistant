@@ -156,9 +156,12 @@ async function replaceInOneStep(
 
 /** 1手の入れ替えが使える場所か（手元のファイルで、試験が止めていない） */
 function canReplaceInOneStep(temporaryPath: string, destinationPath: string): boolean {
-  if (oneStepOverride === false) return false;
-  if (!canRunProcesses()) return false;
-  return !path.isUriString(temporaryPath) && !path.isUriString(destinationPath);
+  return canWriteOnDisk(temporaryPath) && canWriteOnDisk(destinationPath);
+}
+
+/** Node で直に書ける場所か（手元のファイル。ブラウザ版と URI の場所は違う） */
+export function canWriteOnDisk(filePath: string): boolean {
+  return oneStepOverride !== false && canRunProcesses() && !path.isUriString(filePath);
 }
 
 class StillSameRefused extends Error {}

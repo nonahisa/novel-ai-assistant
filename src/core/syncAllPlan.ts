@@ -1,3 +1,4 @@
+import { isPostingLedgerPath } from "./postingStoryShift";
 import type { GitSyncStatus } from "./git";
 import type { WorkEntry } from "../models/types";
 import { divergenceLine } from "./gitSyncStatusText";
@@ -822,6 +823,10 @@ export function describeOverlaps(outcomes: readonly SyncTargetOutcome[]): string
     const classified = classifyConflicts(one.overlapped.files);
     const authored = [...classified.manuscripts, ...classified.settings];
     if (authored.length === 0) continue;
+    if (authored.every(isPostingLedgerPath)) {
+      lines.push(`\n${name}：投稿の記録を、2台の話の並びに合わせました。`);
+      continue;
+    }
     lines.push(
       `\n${name}：もう1台で直したファイルを、このパソコンでも直していたので（${listFileNames(authored)}）、` +
         "先に記録してから合わせました。"

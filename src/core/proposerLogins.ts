@@ -3,8 +3,8 @@ import * as path from "./paths";
 import type { WorkEntry } from "../models/types";
 import { runSerialized } from "./ledgerQueue";
 import { workPaths } from "./workRegistry";
-import { readLedgerBytes } from "./ledgerRead";
-import { appendLinesBytes } from "./jsonlAppend";
+import { readLedgerText } from "./ledgerRead";
+import { appendToLedger } from "./ledgerWrite";
 import { stringOrEmpty } from "./stringOrEmpty";
 
 /**
@@ -59,17 +59,13 @@ export class ProposerLoginStore {
     if (!editorLogin || proposalIds.length === 0) return 0;
     const target = this.filePath;
     return runSerialized(target, async () => {
-      const uri = path.toUri(target);
-      const existing = await readLedgerBytes(target);
-      const existingText = new TextDecoder().decode(existing);
-      const known = loginsByProposal(parseProposerLoginLines(existingText));
+      const known = loginsByProposal(parseProposerLoginLines(await readLedgerText(target)));
       const time = new Date().toISOString();
       const lines = [...new Set(proposalIds)]
         .filter((id) => id !== "" && !known.has(id))
         .map((proposalId) => JSON.stringify({ proposalId, editorLogin, time }));
       if (lines.length === 0) return 0;
-      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      await vscode.workspace.fs.writeFile(uri, appendLinesBytes(existing, lines.join("\n") + "\n"));
+      await appendToLedger(target, lines.join("\n") + "\n");
       return lines.length;
     });
   }

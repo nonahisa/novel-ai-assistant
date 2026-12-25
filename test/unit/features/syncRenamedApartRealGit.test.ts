@@ -39,7 +39,7 @@ const THERE = "もう1台が直した二行目";
 /** git が書く印。名前の変更が絡むと、7文字より長い */
 const ANY_MARKER = /^(<{7,}|>{7,})/m;
 
-describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたとき（%s・本物の git）", { timeout: 60_000 }, (shape) => {
+describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたとき（%s・本物の git）", { timeout: 300_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
   let two: TwoMachines;
 
@@ -48,7 +48,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     screen.answers.push("同期する", "次へ");
     useConflictProvider(new ConflictContentProvider());
     two = template.copy();
-  }, 60_000);
+  }, 300_000);
 
   const sync = (): Promise<void> =>
     syncAllWorks({

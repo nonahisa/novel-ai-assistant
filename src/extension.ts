@@ -8442,7 +8442,10 @@ export async function activate(
         );
         if (answer !== "資料も直す") return;
 
-        const result = await applyRenameToRecords(work, pending);
+        // 途中で落ちても、押し直したときに直した資料を元の名前へ戻さないように、1件ごとに預け直す
+        const result = await applyRenameToRecords(work, pending, (next) =>
+          savePendingRename(verifiedState(context.workspaceState), work.id, next)
+        );
         // **直せなかったものが残っているうちは、待ちを消さない。** 消すと
         // 対応表ごと失われ、作者は同じ入力をやり直すしかなくなる。
         // もう一度実行すれば、残りだけが直る

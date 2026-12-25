@@ -5,6 +5,7 @@ import { fromUri } from "./paths";
 import * as path from "./paths";
 import { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
+import { readBytesIfExists } from "./ledgerRead";
 import { hashBytes } from "./textFile";
 import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 import {
@@ -15,6 +16,7 @@ import {
 } from "./jsonFileFormat";
 import {
   atomicWriteFile,
+  replaceFileIfStillSame,
   AtomicWriteFileError,
   createManagedRecoveryPath,
   renameAndReplace,
@@ -277,7 +279,7 @@ export class SettingsStore<T extends StorableRecord> {
         }
       } else {
         try {
-          await atomicWriteFile(target, bytes);
+          await this.placeRecord(record, target, bytes, previous?.hash, rest);
         } catch (error) {
           if (error instanceof AtomicWriteFileError) {
             throw new SettingsStoreError(
@@ -374,6 +376,35 @@ export class SettingsStore<T extends StorableRecord> {
 
     this.snapshots.delete(id);
     return recoveryPath;
+  }
+
+  /**
+   * 1件を置く。**置く直前にもう一度照らす**——全件を照らしてから順に書くので、件数が多いと、後ろの資料は
+   * 照らしてから何秒もたってから書かれる。その間に別の窓・外部のAI・同期が書いた中身を上書きしない
+   */
+  private async placeRecord(record: T, target: string, bytes: Uint8Array, expected: string | undefined, rest: string): Promise<void> {
+    const changed = (): SettingsStoreError =>
+      new SettingsStoreError(
+        `「${this.options.displayName(record)}」は、保存している間に別の所で書き換えられました。その変更を守るため保存しませんでした。${rest}`,
+        "modified_externally",
+        [target]
+      );
+    const stillSame = async (): Promise<boolean> => {
+      const now = await readBytesIfExists(target);
+      return expected === undefined ? now === undefined : now !== undefined && hashBytes(now) === expected;
+    };
+    if (expected === undefined) {
+      if (!(await stillSame())) throw changed();
+    } else {
+      const placed = await replaceFileIfStillSame(target, bytes, stillSame);
+      if (placed === "replaced") return;
+      if (placed === "refused") throw changed();
+      if (placed === "not_staged") {
+        throw new AtomicWriteFileError("新しい内容を書けませんでした（ディスクの空きが足りないなど）。元のままです。", "path_conflict", "not_saved");
+      }
+      if (!(await stillSame())) throw changed();
+    }
+    await atomicWriteFile(target, bytes);
   }
 
   /**

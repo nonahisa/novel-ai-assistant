@@ -4,8 +4,9 @@ import type { WorkEntry } from "../models/types";
 import { runSerialized } from "./ledgerQueue";
 import { mergeProposalJsonl } from "./editingRepo";
 import { workPaths } from "./workRegistry";
-import { appendJsonlBytes } from "./jsonlAppend";
-import { readLedgerBytes, readLedgerText } from "./ledgerRead";
+import { jsonlText } from "./jsonlAppend";
+import { readLedgerText } from "./ledgerRead";
+import { appendToLedger, updateLedger } from "./ledgerWrite";
 import {
   LOCK_DIRECTORY,
   LOCK_FILE,
@@ -133,15 +134,17 @@ export class FileLockStore {
   async mergeIncoming(incoming: string): Promise<number> {
     const target = this.filePath;
     return runSerialized(target, async () => {
-      const uri = path.toUri(target);
-      const existing = await readLedgerText(target);
-      const merged = mergeProposalJsonl(existing, incoming);
-      if (merged.text.length === 0) return 0;
-      if (merged.added === 0 && merged.text === existing) return 0;
-      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(merged.text));
+      let added = 0;
+      const written = await updateLedger(target, (bytes) => {
+        const existing = new TextDecoder().decode(bytes);
+        const merged = mergeProposalJsonl(existing, incoming);
+        added = merged.added;
+        if (merged.text.length === 0 || (merged.added === 0 && merged.text === existing)) return undefined;
+        return new TextEncoder().encode(merged.text);
+      });
+      if (!written) return 0;
       announceLockLedgerWritten(this.work);
-      return merged.added;
+      return added;
     });
   }
 
@@ -152,12 +155,7 @@ export class FileLockStore {
   private async appendNow(events: LockEvent[]): Promise<void> {
     if (events.length === 0) return;
     const target = this.filePath;
-    await vscode.workspace.fs.createDirectory(
-      path.toUri(path.dirname(target))
-    );
-    const uri = path.toUri(target);
-    const existing = await readLedgerBytes(target);
-    await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, events));
+    await appendToLedger(target, jsonlText(events));
     announceLockLedgerWritten(this.work);
   }
 }

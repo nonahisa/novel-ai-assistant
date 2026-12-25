@@ -5,6 +5,7 @@ import {
   parseMergeTree,
 } from "./mergePreview";
 import { decideSettingsConflict, isSettingsJsonPath } from "./settingsConflictRule";
+import { settlesWithStories } from "./postingLedgerMerge";
 import type { DivergenceConflicts, GitCommandRunner } from "./git";
 
 /**
@@ -121,7 +122,10 @@ export async function readUndecidedSettings(
       continue;
     }
     const base = await show(baseCommit, file);
-    if (decideSettingsConflict({ path: file, base, ours, theirs }).side === "conflict") {
+    if (
+      decideSettingsConflict({ path: file, base, ours, theirs }).side === "conflict" &&
+      !settlesWithStories({ path: file, base, ours, theirs })
+    ) {
       undecided.push(file);
     }
   }

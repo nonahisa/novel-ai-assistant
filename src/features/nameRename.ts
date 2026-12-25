@@ -17,6 +17,8 @@ import { createForeshadowStore } from "../core/foreshadowStore";
 import type { SettingsStore, StorableRecord } from "../core/settingsStore";
 import type { RecordLoadError } from "../core/recordLoadError";
 import { SynopsisStore } from "../core/synopsisStore";
+import { sha256Text } from "../core/hash";
+import { readBytesIfExists } from "../core/ledgerRead";
 import { plotPath, rewriteMarkdownFile, rewritePlotFile } from "../core/plotFile";
 import { readWorkConfig, workPaths } from "../core/workRegistry";
 import { SYNOPSIS_FILE, SYNOPSIS_LABEL } from "../core/synopsisDoc";
@@ -78,6 +80,11 @@ export interface PendingRename {
    * 変わりうる組（姓と名の入れ替えなど）のときだけ入る。** ほかの組は何度当てても同じなので控えない
    */
   done?: string[];
+  /**
+   * 書き始めた資料と、書く前の中身の指紋（`done` と同じ組のときだけ）。書いている途中で落ちると、書けたかが
+   * 分からない。次の回に、指紋が違えば書けていた、同じなら書けていなかったとみる
+   */
+  writing?: Array<[key: string, before: string]>;
 }
 
 export function loadPendingRename(
@@ -549,6 +556,8 @@ export interface RenameRecordsResult {
   failures: string[];
   /** 直し終えた資料。もう一度当てると字がまた変わりうる組のときだけ持つ（`mappingMayChangeAgain`） */
   done?: Set<string>;
+  /** 書き始めた資料と、書く前の中身の指紋（`PendingRename.writing`） */
+  writing?: Map<string, string>;
   /** 前の回に直し終えていて、今回は触らなかった資料の数 */
   kept: number;
 }
@@ -559,11 +568,55 @@ const PLOT_KEY = doneKey("プロット");
 const SYNOPSIS_KEY = doneKey(SYNOPSIS_FILE);
 const CHAPTER_SYNOPSES_KEY = doneKey("各話あらすじ");
 
-/** この資料は前の回に直し終えたか。直し終えていれば数えて、触らせない */
-function alreadyDone(result: RenameRecordsResult, key: string): boolean {
+/**
+ * この資料は前の回に直し終えたか。直し終えていれば数えて、触らせない
+ *
+ * @param before いまの中身
+ */
+function alreadyDone(result: RenameRecordsResult, key: string, before: string): boolean {
+  const started = result.writing?.get(key);
+  if (started !== undefined && started !== sha256Text(before)) result.done?.add(key);
   if (!result.done?.has(key)) return false;
   result.kept++;
   return true;
+}
+
+/** 待ちを預け直す口。1件書くごとに呼ぶ */
+type KeepPending = (pending: PendingRename) => Promise<void>;
+
+/** 1回の反映で持ち回る物 */
+interface Keep {
+  pending: PendingRename;
+  result: RenameRecordsResult;
+  save?: KeepPending;
+}
+
+/**
+ * 1件を書く。**書く前に「これから書く」を預ける**——全部終わってから預けると、途中で落ちて押し直したときに、
+ * 直した資料へもう一度当てて元の名前へ戻す（2026-12-25）。何度当ててもよい組では預けない
+ */
+async function writeOnce<T>(
+  keep: Keep,
+  items: ReadonlyArray<{ key: string; before: string }>,
+  write: () => Promise<T>
+): Promise<T> {
+  const { pending, result } = keep;
+  if (!result.done) return write();
+  for (const { key, before } of items) result.writing?.set(key, sha256Text(before));
+  await keep.save?.(pendingForRetry(pending, result));
+  let answer: T;
+  try {
+    answer = await write();
+  } catch (error) {
+    // 書けていないと分かった。残すと、このあと作者が直した資料を「もう書けていた」と読んで飛ばす
+    for (const { key } of items) result.writing?.delete(key);
+    throw error;
+  }
+  for (const { key } of items) {
+    result.done.add(key);
+    result.writing?.delete(key);
+  }
+  return answer;
 }
 
 /**
@@ -572,7 +625,7 @@ function alreadyDone(result: RenameRecordsResult, key: string): boolean {
  * 直し終えたものを控えないと、姓と名を入れ替えた回にもう一度押したとき、直した資料が元の名前へ戻る
  */
 export function pendingForRetry(pending: PendingRename, result: RenameRecordsResult): PendingRename {
-  return result.done ? { ...pending, done: [...result.done] } : pending;
+  return result.done ? { ...pending, done: [...result.done], writing: [...(result.writing ?? [])] } : pending;
 }
 
 /**
@@ -586,7 +639,9 @@ export function pendingForRetry(pending: PendingRename, result: RenameRecordsRes
  */
 export async function applyRenameToRecords(
   work: WorkEntry,
-  pending: PendingRename
+  pending: PendingRename,
+  /** 途中で落ちても押し直せるように、待ちを預け直す口（コマンドが渡す） */
+  save?: KeepPending
 ): Promise<RenameRecordsResult> {
   // **この先の記録は、その作品のログファイルへ残す**（0.43.3 と同じ）。
   // 失敗をまとめる `messageOf` は作品を受け取らないので、入口で向ける
@@ -600,24 +655,25 @@ export async function applyRenameToRecords(
     foreshadowsUpdated: 0,
     failures: [],
     kept: 0,
-    ...(mappingMayChangeAgain(pending.mapping) ? { done: new Set(pending.done) } : {}),
+    ...(mappingMayChangeAgain(pending.mapping) ? { done: new Set(pending.done), writing: new Map(pending.writing) } : {}),
   };
 
-  await applyToCharacters(work, pending, result);
-  await applyToSettings(work, pending, result);
-  await applyToPlot(work, pending, result);
-  await applyToSynopsisDoc(work, pending, result);
-  await applyToChapterSynopses(work, pending, result);
-  await applyToForeshadows(work, pending, result);
+  const keep: Keep = { pending, result, ...(save ? { save } : {}) };
+  await applyToCharacters(work, keep);
+  await applyToSettings(work, keep);
+  await applyToPlot(work, keep);
+  await applyToSynopsisDoc(work, keep);
+  await applyToChapterSynopses(work, keep);
+  await applyToForeshadows(work, keep);
 
   return result;
 }
 
 async function applyToCharacters(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
+  const { pending, result } = keep;
   const store = new CharacterStore(work);
   let loaded: Awaited<ReturnType<CharacterStore["loadAll"]>>;
   try {
@@ -629,7 +685,7 @@ async function applyToCharacters(
   noteUnreadableRecords("人物", loaded.errors, result);
 
   for (const character of loaded.characters) {
-    if (alreadyDone(result, doneKey("人物", character.id))) continue;
+    if (alreadyDone(result, doneKey("人物", character.id), JSON.stringify(character))) continue;
     const self = character.id === pending.characterId;
     /*
       本人の名前がもう旧い名前でなければ、前の回に直し終えている（か、作者が別の名前へ変えた）。押し直しは
@@ -664,8 +720,7 @@ async function applyToCharacters(
     try {
       // **`save()` を直接呼ばない。** 既存ファイルは上書きできないので、
       // 退避→新規作成の呼び分けはストアに任せる
-      await store.saveOrUpdate(next);
-      result.done?.add(doneKey("人物", character.id));
+      await writeOnce(keep, [{ key: doneKey("人物", character.id), before: JSON.stringify(character) }], () => store.saveOrUpdate(next));
       if (self) result.characterUpdated = true;
       else result.settingsUpdated++;
     } catch (error) {
@@ -676,15 +731,14 @@ async function applyToCharacters(
 
 async function applyToSettings(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
   // **1つずつ型を保ったまま渡す。** 4つを1つの配列にまとめると、
   // `saveAll` の引数が4つの型の交わりになって受け取れなくなる
-  await applyToStore("能力", createAbilityStore(work), pending, result);
-  await applyToStore("場所", createLocationStore(work), pending, result);
-  await applyToStore("組織", createOrganizationStore(work), pending, result);
-  await applyToStore("世界観", createWorldStore(work), pending, result);
+  await applyToStore("能力", createAbilityStore(work), keep);
+  await applyToStore("場所", createLocationStore(work), keep);
+  await applyToStore("組織", createOrganizationStore(work), keep);
+  await applyToStore("世界観", createWorldStore(work), keep);
 }
 
 /**
@@ -716,9 +770,9 @@ function noteUnreadableStore(label: string, error: unknown, result: RenameRecord
 async function applyToStore<T extends StorableRecord>(
   label: string,
   store: SettingsStore<T>,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
+  const { result } = keep;
   let loaded: Awaited<ReturnType<typeof store.loadAll>>;
   try {
     loaded = await store.loadAll();
@@ -728,7 +782,7 @@ async function applyToStore<T extends StorableRecord>(
   }
   noteUnreadableRecords(label, loaded.errors, result);
   try {
-    await saveRenamed(label, store, loaded.records, pending, result, (count) => (result.settingsUpdated += count));
+    await saveRenamed(label, store, loaded.records, keep, (count) => (result.settingsUpdated += count));
   } catch (error) {
     result.failures.push(`${label}の資料：${messageOf(error)}`);
   }
@@ -739,40 +793,43 @@ async function saveRenamed<T extends StorableRecord>(
   label: string,
   store: SettingsStore<T>,
   records: readonly T[],
-  pending: PendingRename,
-  result: RenameRecordsResult,
+  keep: Keep,
   count: (saved: number) => void
 ): Promise<void> {
+  const { pending, result } = keep;
   const changed = records
-    .filter((record) => !alreadyDone(result, doneKey(label, record.id)))
+    .filter((record) => !alreadyDone(result, doneKey(label, record.id), JSON.stringify(record)))
     .map((record) => ({ record, next: applyMappingToRecord(record, pending.mapping) }))
-    .filter((pair) => JSON.stringify(pair.next) !== JSON.stringify(pair.record))
-    .map((pair) => pair.next);
+    .filter((pair) => JSON.stringify(pair.next) !== JSON.stringify(pair.record));
   if (changed.length === 0) return;
   // 直し終えたものを控える組では1件ずつ書く。まとめて書いて途中で止まると、どこまで書けたかが分からない
-  for (const group of result.done ? changed.map((record) => [record]) : [changed]) {
-    await store.saveAll(group);
+  for (const group of result.done ? changed.map((pair) => [pair]) : [changed]) {
+    const items = group.map(({ record }) => ({ key: doneKey(label, record.id), before: JSON.stringify(record) }));
+    await writeOnce(keep, items, () => store.saveAll(group.map(({ next }) => next)));
     count(group.length);
-    for (const record of group) result.done?.add(doneKey(label, record.id));
   }
+}
+
+/** 文のファイルの、いまの中身（無ければ空） */
+async function textBefore(target: string): Promise<string> {
+  return new TextDecoder().decode((await readBytesIfExists(target)) ?? new Uint8Array());
 }
 
 async function applyToPlot(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
-  if (alreadyDone(result, PLOT_KEY)) return;
+  const { pending, result } = keep;
   try {
+    const target = await plotPath(work);
+    const before = await textBefore(target);
+    if (alreadyDone(result, PLOT_KEY, before)) return;
     // **開いていれば文書へ当てて保存する**（`rewritePlotFile`。ディスクを消して作り直すと、
     // 開いたままのエディターで Ctrl+S が「ファイルのほうが新しい」で断られた。0.107.8）。
     // 無いプロットは作らない（空の中身から作るものは無い）
-    if (await rewritePlotFile(await plotPath(work), (current) =>
-      current ? applyMappingToText(current, pending.mapping) : current
-    )) {
-      result.plotUpdated = true;
-      result.done?.add(PLOT_KEY);
-    }
+    const rewrite = (): Promise<boolean> =>
+      rewritePlotFile(target, (current) => (current ? applyMappingToText(current, pending.mapping) : current));
+    if (await writeOnce(keep, [{ key: PLOT_KEY, before }], rewrite)) result.plotUpdated = true;
   } catch (error) {
     result.failures.push(`プロット：${messageOf(error)}`);
   }
@@ -788,24 +845,22 @@ async function applyToPlot(
  */
 async function applyToSynopsisDoc(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
-  if (alreadyDone(result, SYNOPSIS_KEY)) return;
+  const { pending, result } = keep;
   try {
     const config = await readWorkConfig(work);
     const target = path.join(workPaths(work, config).settings, SYNOPSIS_FILE);
+    const before = await textBefore(target);
+    if (alreadyDone(result, SYNOPSIS_KEY, before)) return;
     // まだ作られていなければ作らない（空の中身からは空を返す）
-    if (
-      await rewriteMarkdownFile(
+    const rewrite = (): Promise<boolean> =>
+      rewriteMarkdownFile(
         target,
         (current) => (current ? applyMappingToText(current, pending.mapping) : current),
         SYNOPSIS_LABEL
-      )
-    ) {
-      result.synopsisDocUpdated = true;
-      result.done?.add(SYNOPSIS_KEY);
-    }
+      );
+    if (await writeOnce(keep, [{ key: SYNOPSIS_KEY, before }], rewrite)) result.synopsisDocUpdated = true;
   } catch (error) {
     result.failures.push(`${SYNOPSIS_FILE}：${messageOf(error)}`);
   }
@@ -813,14 +868,15 @@ async function applyToSynopsisDoc(
 
 async function applyToChapterSynopses(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
-  if (alreadyDone(result, CHAPTER_SYNOPSES_KEY)) return;
+  const { pending, result } = keep;
   try {
     const store = new SynopsisStore(work);
     const set = await store.load();
     if (set.episodes.length === 0) return;
+    const before = JSON.stringify(set.episodes);
+    if (alreadyDone(result, CHAPTER_SYNOPSES_KEY, before)) return;
 
     let changed = 0;
     const episodes = set.episodes.map((episode) => {
@@ -830,9 +886,8 @@ async function applyToChapterSynopses(
     });
     if (changed === 0) return;
 
-    await store.save({ ...set, episodes });
+    await writeOnce(keep, [{ key: CHAPTER_SYNOPSES_KEY, before }], () => store.save({ ...set, episodes }));
     result.chapterSynopsesUpdated = changed;
-    result.done?.add(CHAPTER_SYNOPSES_KEY);
   } catch (error) {
     result.failures.push(`各話あらすじ：${messageOf(error)}`);
   }
@@ -846,14 +901,14 @@ async function applyToChapterSynopses(
  */
 async function applyToForeshadows(
   work: WorkEntry,
-  pending: PendingRename,
-  result: RenameRecordsResult
+  keep: Keep
 ): Promise<void> {
+  const { result } = keep;
   try {
     const store = createForeshadowStore(work);
     const loaded = await store.loadAll();
     noteUnreadableRecords("伏線", loaded.errors, result);
-    await saveRenamed("伏線", store, loaded.records, pending, result, (count) => (result.foreshadowsUpdated += count));
+    await saveRenamed("伏線", store, loaded.records, keep, (count) => (result.foreshadowsUpdated += count));
   } catch (error) {
     result.failures.push(`伏線の記録：${messageOf(error)}`);
   }

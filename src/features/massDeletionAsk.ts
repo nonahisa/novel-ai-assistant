@@ -13,6 +13,7 @@ import {
 } from "../core/massDeleteText";
 import { normalizeForComparison } from "../core/paths";
 import { findMassDeletion, readRepoTop } from "../core/recordGuard";
+import { POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 
 /**
@@ -58,6 +59,8 @@ export async function commitAllAsking(
 ): Promise<GitSetupResult> {
   const { place, ...commitOptions } = options;
   await parkStrandedDraft(cwd, run);
+  const root = await readRepoTop(cwd, run);
+  if (root && !(await settlePostingsBeforeRecord(root, run))) return { ok: false, stopped: true, detail: POSTINGS_NOT_SETTLED };
   let agreed: string[] = [];
   for (;;) {
     const result = await commitAll(cwd, message, run, { ...commitOptions, acceptDeleted: agreed });

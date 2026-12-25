@@ -9,8 +9,8 @@ import {
   visibleFindings,
 } from "../core/findingPanelState";
 import { runSerialized } from "../core/ledgerQueue";
-import { appendLinesBytes } from "../core/jsonlAppend";
-import { readLedgerBytes, readLedgerText } from "../core/ledgerRead";
+import { readLedgerText } from "../core/ledgerRead";
+import { appendToLedger, updateLedger } from "../core/ledgerWrite";
 import { isSjisMarkFinding } from "../core/sjisMarkFinding";
 import { editLineOf, neededEdits, resolveStoredFindings, type StoredLineEdit } from "../core/findingEdits";
 import {
@@ -227,19 +227,32 @@ export class FindingStore {
     return runSerialized(this.filePath, () => this.pruneNow(retentionDays, now));
   }
 
+  /**
+   * 置き場を書き直す、ただ1つの所。書き直す間に別の窓が足した行は残る（`updateLedger`）。
+   *
+   * 壊れた行・競合マーカーの行は `parseFindingLines` が落とすので、ここを通ると一緒に消える。
+   * **それでよい**——どちらも読めない行であり、作者が「片づける」と決めたときにだけ通る道である
+   */
   private async pruneNow(retentionDays: number, now: Date): Promise<number> {
-    const lines = await this.loadLinesOrThrow();
-    const doomed = expiredIdsOf(lines, retentionDays, now);
-    const rest = lines.filter((line) => {
-      if (line.kind === "edit") return true;
-      return !doomed.has(line.kind === "finding" ? line.id : line.findingId);
+    const target = this.filePath;
+    let removed = 0;
+    const written = await updateLedger(target, (current) => {
+      const lines = parseAppended(target, new TextDecoder().decode(current));
+      const doomed = expiredIdsOf(lines, retentionDays, now);
+      const rest = lines.filter((line) => {
+        if (line.kind === "edit") return true;
+        return !doomed.has(line.kind === "finding" ? line.id : line.findingId);
+      });
+      // 消した指摘のためだけの控えは、一緒に消す
+      const needed = neededEdits(rest);
+      const kept = rest.filter((line) => line.kind !== "edit" || needed.has(line));
+      if (kept.length === lines.length) return undefined;
+      removed = doomed.size;
+      return new TextEncoder().encode(kept.map((line) => `${storedLineOf(line)}\n`).join(""));
     });
-    // 消した指摘のためだけの控えは、一緒に消す
-    const needed = neededEdits(rest);
-    const kept = rest.filter((line) => line.kind !== "edit" || needed.has(line));
-    if (kept.length === lines.length) return 0;
-    await this.rewrite(kept);
-    return doomed.size;
+    if (!written) return 0;
+    notifyWorkRecordWritten(target);
+    return removed;
   }
 
   /**
@@ -271,26 +284,6 @@ export class FindingStore {
     }
   }
 
-  /**
-   * 置き場を丸ごと書き直す。**`prune` からしか呼ばない。**
-   *
-   * 壊れた行・競合マーカーの行は `parseFindingLines` が落とすので、
-   * ここを通ると一緒に消える。**それでよい**——どちらも読めない行であり、
-   * 作者が「片づける」と決めたときにだけ通る道である。
-   */
-  private async rewrite(lines: readonly FindingLine[]): Promise<void> {
-    const uri = path.toUri(this.filePath);
-    await vscode.workspace.fs.createDirectory(
-      path.toUri(path.dirname(this.filePath))
-    );
-    const text =
-      lines.length === 0
-        ? ""
-        : lines.map(storedLineOf).join("\n") + "\n";
-    await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(text));
-    notifyWorkRecordWritten(this.filePath);
-  }
-
   /** 足す。**順番待ちの鎖に通す**——続けて押した判断が重なると、後から書いたほうが先の行を消す */
   private async appendLines(lines: readonly FindingLine[]): Promise<void> {
     if (lines.length === 0) return;
@@ -299,10 +292,7 @@ export class FindingStore {
 
   private async appendLinesNow(lines: readonly FindingLine[]): Promise<void> {
     const target = this.filePath;
-    await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-    const uri = path.toUri(target);
-    const existing = await readLedgerBytes(target);
-    await vscode.workspace.fs.writeFile(uri, appendLinesBytes(existing, lines.map(storedLineOf).join("\n") + "\n"));
+    await appendToLedger(target, lines.map(storedLineOf).join("\n") + "\n");
     // 採否の行が増えたら、タイムラインの欄をすぐ読み直させる（保存の知らせは来ない）
     notifyWorkRecordWritten(target);
   }

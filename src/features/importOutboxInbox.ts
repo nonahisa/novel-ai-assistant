@@ -8,6 +8,8 @@ import { UNREADABLE_FOLDER_NEXT, unreadableFolderStop } from "../core/unreadable
 import { isNotFound } from "../core/fileRead";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { readBytesIfExists, readLedgerBytes } from "../core/ledgerRead";
+import { appendToLedger } from "../core/ledgerWrite";
+import { jsonlText } from "../core/jsonlAppend";
 import { UTF8_CONVERT_HINT, UTF8_CONVERT_WHERE, asSentence } from "../core/utf8ConvertHint";
 import {
   hasUnsavedChanges,
@@ -16,7 +18,6 @@ import {
 } from "../core/textFile";
 import {
   importOutboxRecords,
-  jsonLinesAddition,
   outboxRecordKey,
   type OutboxImportIo,
   type OutboxImportOutcome,
@@ -178,15 +179,8 @@ export function vscodeOutboxIo(work: WorkEntry): OutboxImportIo {
     async appendJsonLines(relative, values) {
       if (values.length === 0) return;
       const target = at(relative);
-      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      const uri = path.toUri(target);
-      const existing = await readLedgerBytes(target);
-      // 追記だけ（`FindingStore` と同じ形。前の行は書き換えない）
-      const added = new TextEncoder().encode(jsonLinesAddition(existing, values));
-      const merged = new Uint8Array(existing.byteLength + added.byteLength);
-      merged.set(existing, 0);
-      merged.set(added, existing.byteLength);
-      await vscode.workspace.fs.writeFile(uri, merged);
+      // 追記だけ（前の行は書き換えない）
+      await appendToLedger(target, jsonlText(values));
     },
   };
 }
