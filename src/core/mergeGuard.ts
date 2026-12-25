@@ -9,12 +9,7 @@
  * （ブラウザ版でも同じ判定が使えるようにするため。5.8）。
  */
 
-/** 競合マーカーの検出。`textFile.ts` と同じ形を使う */
-const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)/m;
-
-export function containsConflictMarkers(text: string): boolean {
-  return CONFLICT_PATTERN.test(text);
-}
+export { hasConflictMarkers as containsConflictMarkers } from "./conflictMarkers";
 
 /**
  * 指紋を見比べて、**変わるはずのなかったもの**を返す。

@@ -7,6 +7,7 @@ import {
   WorkStats,
 } from "../models/types";
 import { addCounts, emptyCounts } from "./charCount";
+import { hasConflictMarkers as containsConflictMarkers } from "./conflictMarkers";
 import { countEpisodeChars, episodeBodyForCount } from "./episodeCharCount";
 import { parseEpisodeFileName } from "./episodeParser";
 import {
@@ -590,17 +591,6 @@ export function summarizeScanTimings(
     slowestFile,
     slowestMs,
   };
-}
-
-/**
- * Gitの未解決な競合マーカーを含むか。
- *
- * `textFile.ts` にも同じ判定があるが、あちらは読み書きの安全確認用で
- * 文字コードの復元まで行う。走査は全ファイルを毎回読むため、
- * 復元を伴わない軽い判定をここに置く。
- */
-function containsConflictMarkers(text: string): boolean {
-  return /^(?:<{7}|={7}|>{7})(?: |$)/m.test(text);
 }
 
 /**

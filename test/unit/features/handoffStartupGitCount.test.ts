@@ -18,7 +18,7 @@ vi.mock("../../../src/core/logger", () => ({
 import { runStartupHandoff } from "../../../src/features/handoffSync";
 import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import { window } from "../support/vscodeStub";
-import { noConflictAnswer } from "../support/conflictCheck";
+import { FAKE_UPSTREAM, isFastForward, noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * 開いたときの点検が、置き場1つあたりで git を何本起こすか（2026-11-05）。
@@ -70,7 +70,7 @@ function makeGit(scenario: Scenario) {
       behind = scenario.behindAfterFetch;
       return { code: 0, stdout: "", stderr: "" };
     }
-    if (args[0] === "pull") {
+    if (isFastForward(args)) {
       behind = 0;
       return { code: 0, stdout: "", stderr: "" };
     }
@@ -162,10 +162,11 @@ describe("開いたときの点検：結果は変えずに git の本数を数�
     await runStartupHandoff(deps(works, runner, monitor));
     expect(shown.join("\n")).toContain("取り込み 1か所");
     expect([...refreshed].sort()).toEqual(["w0", "w1"]);
-    expect(calls.filter((c) => c === "pull --ff-only")).toHaveLength(1);
+    expect(calls.filter((c) => c === `-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`)).toHaveLength(1);
     // 直す前は 24 本。取り込み前の未記録の確認（`pullFastForward` の丸ごと読み）6 本は安全のために残す。
     // 最後の記録の日時（`log -1`。書庫の見出し、設計書6.97.7）が丸ごとの読み1回につき1本足される（最初の読みと取り込み前の読みで2本。2026-11-30）
-    expect(calls).toHaveLength(21);
+    // 取り寄せと早送りを分けたので1本足される（`git pull` は中で両方していた。2026-12-25）
+    expect(calls).toHaveLength(22);
   });
 
   test("何もない：知らせなし。見張りが同じ状態を持っていなければ作り直す", async () => {

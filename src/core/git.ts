@@ -3,11 +3,13 @@ import { execFile } from "node:child_process";
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
 // そろえていた（`locationCompare.ts` の冒頭に経緯がある）
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
+import { GIT_END_PATTERN, GIT_START_PATTERN } from "./conflictMarkers";
 import { isSameLocation } from "./locationCompare";
 // 一巡の使い回し（`SyncStatusBatch`）の鍵。見張り側（`rootKey`）と同じ正規化で
 // そろえ、区切りや大小文字の違いで同じ置き場を割らない
 import { folderKeyForComparison } from "./pathText";
 import { isPushRejected, pickGitFailureReason } from "./gitFailureReason";
+import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "./ignoredCollisions";
 
 /**
  * gitコマンドの薄い層。
@@ -878,6 +880,11 @@ export type PullFailure =
   | { kind: "dirty" }
   /** 早送りできない（両方で別々に進んでいる） */
   | { kind: "diverged" }
+  /**
+   * 手元で同期から外してあるファイルと同じ名前で、中身の違うものが届く（`readIgnoredCollisions`）。
+   * **何も書き換えていない。** 記録・合流へ進んでも上書きされるので、作者に名前を見せて止める
+   */
+  | { kind: "ignored_files"; files: string[] }
   | { kind: "failed"; detail: string };
 
 /**
@@ -911,6 +918,9 @@ export type FastForwardFailure =
  * `--ff-only` にするのは、マージコミットを勝手に作らないため。
  * 早送りできない＝両方の環境で別々に書いた状態であり、
  * それは機械が解決してよい話ではない（設計書5.5.4）。
+ *
+ * `git pull` は使わず、取り寄せ → 確かめ → **名指しの**早送りに分ける。`git pull` は中でもう一度取り寄せるので、
+ * 確かめていない記録が入りうる（`fastForwardKeepingEdits` と同じ）。
  */
 export async function pullFastForward(
   cwd: string,
@@ -924,7 +934,12 @@ export async function pullFastForward(
     return { ok: false, failure: { kind: "dirty" } };
   }
 
-  const result = await run(["pull", "--ff-only"], cwd, FETCH_TIMEOUT_MS);
+  const incoming = await fetchTarget(cwd, run);
+  if (!incoming.ok) return { ok: false, failure: { kind: "failed", detail: incoming.detail } };
+  const checked = await checkIgnoredFiles(cwd, incoming.target, run);
+  if (!checked.ok) return checked;
+
+  const result = await mergeFastForward(cwd, incoming.target, checked, run);
   if (result.code === 0) return { ok: true };
 
   const after = await readSyncStatus(cwd, run);
@@ -970,11 +985,12 @@ export async function fastForwardKeepingEdits(
     failure: { kind: "failed", detail },
   });
 
-  const fetched = await fetchRemote(cwd, run);
-  if (!fetched.ok) return failed(fetched.detail ?? "GitHub から取り寄せられませんでした");
-  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
-  const target = upstream.stdout.trim();
-  if (upstream.code !== 0 || target === "") return failed(describeFailure(upstream));
+  const incoming = await fetchTarget(cwd, run);
+  if (!incoming.ok) return failed(incoming.detail);
+  const target = incoming.target;
+  // 重なりより先に見る。重なりは「記録してから合流」へ回るが、こちらは合流でも上書きされる
+  const checked = await checkIgnoredFiles(cwd, target, run);
+  if (!checked.ok) return checked;
 
   let merged: GitCommandResult | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -982,13 +998,7 @@ export async function fastForwardKeepingEdits(
     if (overlap === undefined || overlap.length > 0) {
       return { ok: false, failure: { kind: "overlapped", files: overlap ?? [] } };
     }
-    merged = await run(
-      // **作者の設定（merge.autoStash）で退避が走らないようにする。** `--no-autostash` は古い git が
-      // 知らずに断るので、設定の側で切る（知らない設定は読み飛ばされる）
-      ["-c", "merge.autoStash=false", "merge", "--ff-only", target],
-      cwd,
-      WORKTREE_WRITE_TIMEOUT_MS
-    );
+    merged = await mergeFastForward(cwd, target, checked, run);
     if (merged.code === 0) break;
     if (merged.code < 0) return { ok: false, failure: { kind: "interrupted", detail: describeFailure(merged) } };
   }
@@ -1007,6 +1017,67 @@ export async function fastForwardKeepingEdits(
     return { ok: false, failure: { kind: "diverged" } };
   }
   return failed(merged ? describeFailure(merged) : "取り込めませんでした");
+}
+
+/** 取り寄せて、GitHub の側の先頭の記録を返す（作業中のファイルには触らない） */
+async function fetchTarget(
+  cwd: string,
+  run: GitCommandRunner
+): Promise<{ ok: true; target: string } | { ok: false; detail: string }> {
+  const fetched = await fetchRemote(cwd, run);
+  if (!fetched.ok) return { ok: false, detail: fetched.detail ?? "GitHub から取り寄せられませんでした" };
+  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
+  const target = upstream.stdout.trim();
+  if (upstream.code !== 0 || target === "") return { ok: false, detail: describeFailure(upstream) };
+  return { ok: true, target };
+}
+
+/** 名指しした記録へ早送りする */
+function mergeFastForward(
+  cwd: string,
+  target: string,
+  guard: { keepIgnored: boolean },
+  run: GitCommandRunner
+): Promise<GitCommandResult> {
+  return run(
+    [
+      // **作者の設定（merge.autoStash）で退避が走らないようにする。** `--no-autostash` は古い git が
+      // 知らずに断るので、設定の側で切る（知らない設定は読み飛ばされる）
+      "-c",
+      "merge.autoStash=false",
+      "merge",
+      "--ff-only",
+      // 確かめのあとにできたファイルは、git に断らせる
+      ...(guard.keepIgnored ? ["--no-overwrite-ignore"] : []),
+      target,
+    ],
+    cwd,
+    WORKTREE_WRITE_TIMEOUT_MS
+  );
+}
+
+/**
+ * 早送りの前に、同期から外してあるファイルが上書きされないかを見る。調べられなかったときも止める。
+ * 上書きされてよいものが在るときは、git に断らせない（中身が同じでも断るため）
+ */
+async function checkIgnoredFiles(
+  cwd: string,
+  target: string,
+  run: GitCommandRunner
+): Promise<
+  | { ok: true; keepIgnored: boolean }
+  | { ok: false; failure: Extract<PullFailure, { kind: "ignored_files" | "failed" }> }
+> {
+  const found = await readIgnoredCollisions(cwd, target, "replace", run);
+  if (found === undefined) return { ok: false, failure: { kind: "failed", detail: IGNORED_CHECK_FAILED } };
+  if (found.stop.length > 0) {
+    // 2台で分かれていれば、早送りは git が断る（何も書き換えない）。ここで止めず、合流の道に確かめさせる。
+    // 合流なら上書きされない形（手元でだけ外し、もう1台は触っていない）で、毎回止まらないようにする
+    const straight = await run(["merge-base", "--is-ancestor", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+    if (straight.code === 1) return { ok: true, keepIgnored: true };
+    return { ok: false, failure: { kind: "ignored_files", files: found.stop } };
+  }
+  return { ok: true, keepIgnored: found.passed.length === 0 };
 }
 
 /**
@@ -1122,7 +1193,7 @@ export async function readLeftoverConflicts(
   // 道を並べて訊かない（多いと Windows の命令の長さを越えて git が起きない）。置き場ぜんぶを探して突き合わせる。
   // 文字コードを問わず探す（-a）。終了コードは 0＝ある／1＝無い
   const found = await run(
-    ["grep", "--full-name", "-a", "-l", "-z", "-E", "^(<<<<<<<|>>>>>>>) ", "--", ":/"],
+    ["grep", "--full-name", "-a", "-l", "-z", "-E", `${GIT_START_PATTERN}|${GIT_END_PATTERN}`, "--", ":/"],
     cwd,
     LOCAL_TIMEOUT_MS
   );

@@ -207,11 +207,11 @@ describe("作品をすべて同期", () => {
  * 「競合がぜんぜん消えません」。**いまは同期の中で合わせにいく。**
  */
 describe("分かれている置き場があるとき", () => {
-  /** 記録も送信もできるが、`pull` だけ早送りできない置き場 */
+  /** 記録も送信もできるが、早送りだけできない置き場 */
   const divergedRepo: GitCommandRunner = async (args, cwd, timeout) => {
     const clean = noConflictAnswer(args);
     if (clean) return clean;
-    if (args[0] === "pull") {
+    if (isFastForward(args)) {
       calls.push(args);
       return { code: 1, stdout: "", stderr: "not possible to fast-forward" };
     }
@@ -315,14 +315,13 @@ describe("記録の前の早送り", () => {
   });
 
   test("分かれている置き場では、早送りを試さない（従来どおり記録から）", async () => {
-    // busyRepo は 1件先・1件遅れ。早送りは必ず失敗するので、回線を使わない
+    // busyRepo は 1件先・1件遅れ。記録の前の早送りは必ず失敗するので、試すのは記録のあとの1回だけ
     await syncAllWorks({ registry, monitor, run: busyRepo });
 
     const order = calls
       .map(syncStepOf)
       .filter((name) => name !== undefined);
     expect(order).toEqual(["commit", "pull", "push"]);
-    expect(calls.some(isFastForward)).toBe(false);
   });
 });
 

@@ -111,6 +111,7 @@ import {
 import { showLoadingPicker } from "../views/loadingPicker";
 import {
   conflictFixHint,
+  describeIgnoredCollision,
   IDENTITY_MISSING_HINT,
   PULL_INTERRUPTED,
   SAVE_AND_SYNC_COMMAND,
@@ -184,6 +185,8 @@ export type PreRecordPull =
   | { kind: "pulled"; behind: number }
   /** GitHub で変わったファイルを、手元でも記録せずに直している。**何も書き換えていない** */
   | { kind: "overlapped"; files: string[] }
+  /** 手元で同期から外してあるファイルが上書きされる。**何も書き換えていない。記録へも合流へも進まない** */
+  | { kind: "ignored_files"; files: string[] }
   /** 取り込んだら、食い違ったままのファイルがあった（別の git が割り込んだときの最後の守り） */
   | { kind: "conflicted" }
   /** 早送りが途中で切れた。git がまだ書き換えているかもしれないので、**記録へも合流へも進まない** */
@@ -229,7 +232,13 @@ export async function pullBeforeRecording(
   const result = await fastForwardKeepingEdits(root, run);
   if (result.ok) return { kind: "pulled", behind: status.behind };
   if (result.failure.kind === "conflicted") return { kind: "conflicted" };
-  if (result.failure.kind === "overlapped" || result.failure.kind === "interrupted") return result.failure;
+  if (
+    result.failure.kind === "overlapped" ||
+    result.failure.kind === "interrupted" ||
+    result.failure.kind === "ignored_files"
+  ) {
+    return result.failure;
+  }
 
   // 食い違ったままのファイルがあるなら、従来の道（記録 → 取り込み）へ落とさない。
   // `git add -A` が競合マーカーごと記録してしまう（CLAUDE.md「作者の原稿を壊さない」）
@@ -1486,6 +1495,13 @@ export class GitSyncMonitor implements vscode.Disposable {
           useLogFile(work.folderPath);
           logFailure("受け取ったあと、食い違ったままのファイルがある", { 作品: work.title });
           return { kind: "conflicted" };
+        case "ignored_files":
+          useLogFile(work.folderPath);
+          logFailure("受け取らなかった：同期から外してあるファイルが上書きされる", {
+            作品: work.title,
+            ファイル: result.files.join("、"),
+          });
+          return { kind: "failed", reason: describeIgnoredCollision(result.files) };
         case "interrupted":
           useLogFile(work.folderPath);
           logFailure("受け取りの早送りが途中で切れた", { 作品: work.title, 詳細: result.detail });
@@ -1667,6 +1683,11 @@ export class GitSyncMonitor implements vscode.Disposable {
       // 「競合がぜんぜん消えません」——別のコマンドへ案内するだけでは、
       // そこが行き止まりになっていた。**その場で合わせにいく**
       return await this.foldDiverged(work);
+    }
+
+    if (result.failure.kind === "ignored_files") {
+      this.noticeIgnoredCollision(work, result.failure.files);
+      return false;
     }
 
     useLogFile(work.folderPath);
@@ -1897,6 +1918,10 @@ ${reason}` : ""}`,
         );
         return true;
 
+      case "ignored_files":
+        this.noticeIgnoredCollision(work, result.files);
+        return false;
+
       case "interrupted":
         // git がまだ書き換えているかもしれない。**ここで記録すると、途中の中身が混ざる**
         useLogFile(work.folderPath);
@@ -1925,6 +1950,16 @@ ${reason}` : ""}`,
       case "skipped":
         return true;
     }
+  }
+
+  /** 同期から外してあるファイルが上書きされるので止めたと知らせる。答えは待たない（取り込みの旗の中） */
+  private noticeIgnoredCollision(work: WorkEntry, files: readonly string[]): void {
+    useLogFile(work.folderPath);
+    logFailure("取り込まなかった：同期から外してあるファイルが上書きされる", {
+      作品: work.title,
+      ファイル: files.join("、"),
+    });
+    void vscode.window.showWarningMessage(`「${work.title}」：${describeIgnoredCollision(files)}`);
   }
 
   /**

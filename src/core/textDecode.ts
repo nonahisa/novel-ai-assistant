@@ -1,3 +1,4 @@
+import { hasConflictMarkers } from "./conflictMarkers";
 import { hashBytes } from "./hash";
 import { detectEol } from "./eolAudit";
 import type { Eol } from "../models/types";
@@ -48,18 +49,7 @@ export interface TextFileContent {
   hasMixedEol: boolean;
 }
 
-/** 競合マーカーの検出パターン */
-const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)/m;
-
-/**
- * Gitの競合マーカーを含むか。
- *
- * **書き込む前の本文にも掛ける**（`textFile.ts`）ので、パターンを
- * 写さずに済むよう関数にして出しておく。
- */
-export function hasConflictMarkers(text: string): boolean {
-  return CONFLICT_PATTERN.test(text);
-}
+export { hasConflictMarkers };
 
 export function decodeBytes(bytes: Uint8Array): TextFileContent {
   const hash = hashBytes(bytes);
@@ -78,7 +68,7 @@ export function decodeBytes(bytes: Uint8Array): TextFileContent {
     eol,
     hasTrailingNewline,
     hash,
-    hasConflictMarkers: CONFLICT_PATTERN.test(text),
+    hasConflictMarkers: hasConflictMarkers(text),
     hasMixedEol,
   };
 }

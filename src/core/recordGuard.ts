@@ -1,5 +1,6 @@
 import * as path from "./paths";
 import { isAuthoredFile, isConflictSideFile, parseConflicts } from "./conflictFile";
+import { GIT_START_PATTERN, hasLongMarkerLines } from "./conflictMarkers";
 import { toLf } from "./eolSpace";
 import { fileReader, isNotFound } from "./fileRead";
 // git を起こす部品は型だけ借りる（`extension.ts` が起動時にここまで読むので、値を借りるとブラウザ版が落ちる）
@@ -165,11 +166,12 @@ async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<S
  * 合わせる途中で電源が落ちた・ほかの道具で「決まった」ことにした置き場では、印だけが本文に残り、git は
  * 食い違いと言わない。そのまま記録すると、2台の文が両方入った原稿を送ってしまう（設計書5.5.18 ①）。
  * **前から記録されている印では止めない**（止めると、その話を直すまで何も送れない）。もう1台から届いた印も同じ。
- * 新しく足したファイルは比べる相手が無いので見ない。索引へ載せたあと（`add` のあと）に呼ぶ
+ * 新しく足したファイルは比べる相手が無いので、名前の変更が絡んだときの長い印だけを見る（2台で別々の名前に
+ * 変えた話は、git には新しいファイルに見える。2026-12-25）。索引へ載せたあと（`add` のあと）に呼ぶ
  */
 export async function findNewMarkers(cwd: string, run: GitCommandRunner): Promise<Checked<string[]>> {
   const diff = await run(
-    [...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<< "],
+    [...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", "--cached", "--no-textconv", `-G${GIT_START_PATTERN}`],
     cwd,
     TIMEOUT_MS
   );
@@ -179,7 +181,15 @@ export async function findNewMarkers(cwd: string, run: GitCommandRunner): Promis
     return shown.code === 0 ? parseConflicts(toLf(shown.stdout)).hunks.length : 0;
   };
   const found: string[] = [];
-  for (const { from, to } of parseNameStatus(diff.stdout).kept) {
+  const { added, kept } = parseNameStatus(diff.stdout);
+  for (const name of added) {
+    if (!isAuthoredFile(name) || isConflictSideFile(name)) continue;
+    const shown = await run(["show", `:${name}`], cwd, TIMEOUT_MS);
+    if (shown.code !== 0 || !hasLongMarkerLines(toLf(shown.stdout))) continue;
+    const now = parseConflicts(toLf(shown.stdout)).hunks.length;
+    if (now > 0 && now > (await pairs(`MERGE_HEAD:${name}`))) found.push(name);
+  }
+  for (const { from, to } of kept) {
     if (!isAuthoredFile(to) || isConflictSideFile(to)) continue;
     const now = await pairs(`:${to}`);
     if (now === 0 || now <= (await pairs(`HEAD:${from}`)) || now <= (await pairs(`MERGE_HEAD:${from}`))) continue;

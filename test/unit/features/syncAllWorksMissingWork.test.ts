@@ -6,7 +6,7 @@ import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import { setFallbackLogRoot, settleLogWrites, useLogFile } from "../../../src/core/logger";
-import { noConflictAnswer } from "../support/conflictCheck";
+import { noConflictAnswer, syncStepOf } from "../support/conflictCheck";
 
 /**
  * 登録済みの作品のフォルダーが無い置き場は、「すべて同期」で記録も取り込みも送信もしない
@@ -119,7 +119,7 @@ const run: GitCommandRunner = async (args, cwd) => {
 function wroteIn(root: string): string[] {
   return calls
     .filter(({ cwd }) => inside(cwd, root))
-    .map(({ args }) => args[0])
+    .map(({ args }) => syncStepOf(args) ?? args[0])
     .filter((name) => ["add", "commit", "pull", "push", "merge", "stash"].includes(name));
 }
 

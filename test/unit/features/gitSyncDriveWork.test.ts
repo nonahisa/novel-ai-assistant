@@ -5,6 +5,7 @@ import { GitSyncMonitor } from "../../../src/features/gitSync";
 import { present, setUpMissingWork, type MissingWorkHarness } from "../support/missingWorkHarness";
 import { window } from "../support/vscodeStub";
 import { blockAfter } from "../support/sourceBlock";
+import { isFastForward } from "../support/conflictCheck";
 
 /**
  * 送り先が Google ドライブの作品では、git の記録・取り込み・送信をしない（設計書5.10.9。
@@ -41,7 +42,7 @@ type Private = {
 const monitor = () =>
   new GitSyncMonitor(harness.registry as never, { run: harness.run, isGitDisabled: () => true });
 
-const wrote = () => harness.calls.filter((args) => ["pull", "push", "add", "commit", "merge", "stash"].includes(args[0]));
+const wrote = () => harness.calls.filter((args) => isFastForward(args) || ["push", "add", "commit", "merge", "stash"].includes(args[0]));
 
 describe("見張り（GitSyncMonitor）", () => {
   test("取り込み：git を呼ばずに理由を出す", async () => {

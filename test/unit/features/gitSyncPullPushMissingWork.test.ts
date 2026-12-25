@@ -102,7 +102,7 @@ describe("作品が全部そろっていれば、今までどおり", () => {
     const one = monitor();
     try {
       await (one as unknown as Private).runPull(present, false);
-      expect(harness.calls.some((args) => args[0] === "pull")).toBe(true);
+      expect(harness.calls.some(isFastForward)).toBe(true);
       expect(harness.missingNotices()).toEqual([]);
     } finally {
       one.dispose();

@@ -653,7 +653,7 @@ describe("記録の前の早送り", () => {
   }
 
   /** 突き合わせた記録を名指しで早送りする命令 */
-  const FAST_FORWARD = `-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`;
+  const FAST_FORWARD = `-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`;
 
   /** 21件遅れていて、書きかけもある状態（今夜のノートPC） */
   const behindOnly: GitSyncStatus = {

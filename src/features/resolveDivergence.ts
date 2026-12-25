@@ -16,6 +16,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
+import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
@@ -52,6 +53,7 @@ import {
   unexpectedChanges,
 } from "../core/mergeGuard";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
+import { GIT_END_PATTERN, GIT_START_PATTERN, hasMarkerLines } from "../core/conflictMarkers";
 import { fromLfText, toLf } from "../core/eolSpace";
 import { isWorkConfigPath } from "../core/workConfigMerge";
 import { isNotFound } from "../core/fileRead";
@@ -69,6 +71,7 @@ import { findMissingWorks } from "../core/workFolderPresence";
 import { readAutoResendSettings } from "./autoResend";
 import { isEditorMode } from "../core/actorContext";
 import {
+  describeIgnoredCollision,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
   saveAndSyncLabel,
@@ -223,6 +226,8 @@ export type FoldOutcome =
        * （設計書5.5.21）。あれば失敗の窓に［.gitignore に足す］を出す
        */
       tooLarge?: { root: string; files: LargeFile[] };
+      /** 手元で同期から外してあるファイルが上書きされるので止めた（`reason` に名前と直し方がある） */
+      ignoredFiles?: string[];
     };
 
 /**
@@ -572,6 +577,40 @@ export async function foldDivergence(
   target: FoldTarget,
   options: FoldOptions = {}
 ): Promise<FoldOutcome> {
+  const overwritten = new Map<string, Uint8Array>();
+  const outcome = await foldChecked(deps, target, options, overwritten);
+  // 合流の途中で戻しきれなかった所へは書かない
+  if (!outcome.ok && !outcome.notRestored) await putBackIgnored(target.root, overwritten);
+  return outcome;
+}
+
+/**
+ * 合わせるのをやめたとき、同期から外してあるファイルを元の中身へ戻す。`merge --abort` は、合流が置いた
+ * ファイルを消すので、「上書きされてよい」と通したもの（中身が同じ・作り直せる）が手元から無くなる
+ */
+async function putBackIgnored(root: string, before: ReadonlyMap<string, Uint8Array>): Promise<void> {
+  for (const [file, bytes] of before) {
+    const at = paths.join(root, file);
+    try {
+      if (await isPresent(at)) continue;
+      await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(at)));
+      await vscode.workspace.fs.writeFile(paths.toUri(at), bytes);
+    } catch (error) {
+      logFailure("合わせるのをやめたあと、同期から外してあるファイルを戻せなかった", {
+        ファイル: file,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+async function foldChecked(
+  deps: ResolveDivergenceDeps,
+  target: FoldTarget,
+  options: FoldOptions,
+  /** 上書きされてよいと通したファイルの、合わせる前の中身（控える先） */
+  overwritten: Map<string, Uint8Array>
+): Promise<FoldOutcome> {
   const run = deps.run ?? runGit;
   const { root, label, upstream } = target;
   useRootLog(deps, root);
@@ -662,11 +701,42 @@ export async function foldDivergence(
   report("原稿の指紋を控えています…");
   const before = await fingerprints(root, run);
 
+  // 外してあるファイルの確かめは、合流のすぐ前に置く（間にできたファイルは、git が断らずに上書きする）。
+  // **ここで先頭の記録を1回だけ決め、確かめと合流の両方に使う。** 名前（origin/main）で渡すと、
+  // 間に取り寄せが入ったとき、確かめていない記録が入る
+  const resolvedTarget = await run(["rev-parse", "-q", "--verify", `${upstream}^{commit}`], root, 15_000);
+  const incomingCommit = resolvedTarget.stdout.trim();
+  // git は、同期から外してあるファイルを合流で黙って上書きする
+  const ignored =
+    resolvedTarget.code === 0 && incomingCommit !== ""
+      ? await readIgnoredCollisions(root, incomingCommit, "merge", run)
+      : undefined;
+  if (ignored === undefined || ignored.stop.length > 0) {
+    await dropUnusedBackup(root, backup, run);
+    return ignored === undefined
+      ? { ok: false, reason: `${IGNORED_CHECK_FAILED}。もう一度お試しください。` }
+      : { ok: false, reason: describeIgnoredCollision(ignored.stop), ignoredFiles: ignored.stop };
+  }
+  for (const file of ignored.passed) {
+    const bytes = await readBytes(paths.join(root, file));
+    if (bytes) overwritten.set(file, bytes);
+  }
+
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
     // 作者の設定（merge.autoStash）で、合わせている間に保存した文が退避されないようにする（早送りと同じ）
-    ["-c", "merge.autoStash=false", "merge", "--no-commit", "--no-ff", upstream],
+    [
+      "-c",
+      "merge.autoStash=false",
+      "merge",
+      "--no-commit",
+      "--no-ff",
+      // 番号で渡すので、履歴の件名は名前で書く
+      "-m",
+      `Merge remote-tracking branch '${upstream}'`,
+      incomingCommit,
+    ],
     root,
     WORKTREE_WRITE_TIMEOUT_MS
   );
@@ -725,7 +795,10 @@ export async function foldDivergence(
   if (unresolved.length > 0) {
     report("食い違いを片づけています…");
     await keepWorkConfigReadable(root, unresolved, run);
-    const classified = classifyConflicts(await settleRemovedByBoth(root, unresolved, run));
+    const waiting = await settleRemovedByBoth(root, unresolved, run);
+    // ここで片づけた分も、合流が触ってよいもの（改行を変える設定の git は、置き直すと改行が変わる）
+    resolved.push(...unresolved.filter((file) => !waiting.includes(file)));
+    const classified = classifyConflicts(waiting);
 
     // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
     const settled = await settleByRule(root, classified, run);
@@ -832,7 +905,7 @@ export async function foldDivergence(
   // 自動の道では、印つきの本文を作者の見ていない所で原稿へ入れない（前からの決まり）。押した道は、
   // 前から GitHub にあった印では止めない（`markersFromThisMerge`）
   const marked = await filesWithMarkers(root, incoming);
-  const markers = options.automatic ? marked : await markersFromThisMerge(root, upstream, marked, run);
+  const markers = options.automatic ? marked : await markersFromThisMerge(root, incomingCommit, marked, run);
   const after = await fingerprints(root, run);
   const guard = guardResult(
     markers,
@@ -917,8 +990,9 @@ async function countAuthoredPending(
  *   名前のフォルダーへ足すと、git は食い違いとして渡してくる。「この PC で消した」と読むと、新しい話や
  *   字数の記録が消える（2026-12-24）。「消した」と言えるのは、分かれる前（1番の版）にあったときだけ
  *
- * 2台で別々の名前に変えた話があるときは、新しい名前どうしも「片方だけが足した」形になる。どちらも残すと
- * 同じ話が2つになるので、作者に訊く側へ回す。
+ * 2台で別々の名前に変えた話は、新しい名前どうしも「片方だけが足した」形になる。1組と分かったものは作者に訊く
+ * 側へ回す。**1組と言えないものは、「片方を消す」を選べる形で訊かずに、それぞれが記録した中身へ戻して両方残す**
+ * ——同じ話が2つ並ぶほうが、消えるよりよい（2026-12-25。番号のずらし方が2台で違うと、第1話が消えて送られた）。
  */
 export async function settleRemovedByBoth(
   root: string,
@@ -931,7 +1005,14 @@ export async function settleRemovedByBoth(
     const known = stages?.get(file);
     return known !== undefined && known.has(1) && !known.has(2) && !known.has(3);
   };
-  const renamedApart = files.some(isGone);
+  const isAdded = (file: string): boolean => {
+    const known = stages?.get(file);
+    return known !== undefined && !known.has(1) && known.has(2) !== known.has(3);
+  };
+  const { findRenamedApart } = await import("./renamedApart.js");
+  const pairs = await findRenamedApart(root, files.filter(isAdded), run);
+  const isPaired = (file: string): boolean => pairs.some((one) => one.here === file || one.there === file);
+  const incoming = await readIncomingRef(root, run);
   const left: string[] = [];
   for (const file of files) {
     if (isGone(file)) {
@@ -947,23 +1028,87 @@ export async function settleRemovedByBoth(
       continue;
     }
     const known = stages?.get(file);
-    const added = known !== undefined && !known.has(1) && known.has(2) !== known.has(3);
-    if (!added || renamedApart) {
+    if (!known || !isAdded(file) || isPaired(file) || (await sharesFile(root, file, files))) {
       left.push(file);
       continue;
     }
-    // 途中で止まった置き場では、作者がもう書き足していることがある（印の無い、ふつうの話に見える）。
-    // ファイルがあれば版を書き戻さず、いまの中身のまま決める
-    const settled = (await isPresent(paths.join(root, file)))
-      ? (await settleAsIs(root, file, run)).ok
-      : await keepSideOfConflict(root, file, known.has(2) ? "ours" : "theirs", run);
-    if (!settled) {
+    if (!(await settleAdded(root, file, known.has(2) ? 2 : 3, incoming, run))) {
       left.push(file);
       continue;
     }
     logStep(`片方のパソコンで新しく足されたファイルを、そのまま残しました：${file}`);
   }
   return left;
+}
+
+/** 取り込んでいる途中の、もう片方の記録。合流でなければ、付け替え（rebase）・写し（cherry-pick）の相手 */
+async function readIncomingRef(root: string, run: GitCommandRunner): Promise<string | undefined> {
+  for (const ref of ["MERGE_HEAD", "REBASE_HEAD", "CHERRY_PICK_HEAD"]) {
+    if ((await run(["rev-parse", "--verify", "-q", ref], root, 15_000)).code === 0) return ref;
+  }
+  return undefined;
+}
+
+/**
+ * 片方だけにあるファイルを、訊かずに残す。残せなければ false（作者に訊く側へ）。
+ *
+ * git がここへ別の話の中身を混ぜていることがある（名前の変更の取り違え・番号のずらし方の違い）。混ざっていて、作者が
+ * 手を入れていなければ、その側で記録した中身へ戻す。**2台の文が印つきで入ったままのものは、どんなわけでも残さない。**
+ */
+async function settleAdded(
+  root: string,
+  file: string,
+  stage: 2 | 3,
+  incoming: string | undefined,
+  run: GitCommandRunner
+): Promise<boolean> {
+  const at = paths.join(root, file);
+  const present = await isPresent(at);
+  const idOf = async (version: string): Promise<string | undefined> => {
+    const found = await run(["rev-parse", "--verify", "-q", version], root, 15_000);
+    return found.code === 0 ? found.stdout.trim() : undefined;
+  };
+  const merged = await idOf(`:${stage}:${file}`);
+  // **文字にして比べない。** 文字コードを読み違えると、どの全角も同じ「読めない字」になり、手直しを見落とす。
+  // git の番号で比べる（改行の変換は git が揃える）。調べられなければ、手が入っているとみなす
+  const hashed = present ? await run(["hash-object", "--", file], root, 15_000) : undefined;
+  const untouched = merged !== undefined && (!present || (hashed?.code === 0 && hashed.stdout.trim() === merged));
+  const version = stage === 2 ? `HEAD:${file}` : incoming && `${incoming}:${file}`;
+  const recorded = version ? await idOf(version) : undefined;
+  const isMarked = async (): Promise<boolean> => {
+    const args = ["grep", "-q", "-a", "-E", `${GIT_START_PATTERN}|${GIT_END_PATTERN}`];
+    const where = `:(top,literal)${file}`;
+    // こちらから読めないファイルでも、git に探させれば分かる。無いと分かったときだけ「無い」とする
+    if (present) return (await run([...args, "--", where], root, 15_000)).code !== 1;
+    const text = await showStage(root, file, stage, run);
+    return text === undefined || hasMarkerLines(text);
+  };
+
+  if (untouched && version && recorded !== undefined && recorded !== merged) {
+    // 印が無く合わさった話は戻さない。2台の離れた直しが、ここにだけ両方入っていることがある。資料の JSON は、
+    // 別の人物の欄が混ざっていても印が付かないので、いつも戻す
+    if (file.toLowerCase().endsWith(".json") || (await isMarked())) {
+      const { restoreVersion } = await import("./renamedApart.js");
+      return (await restoreVersion(root, version, file, run)).ok;
+    }
+  }
+  // その側の記録のとおりなら、印が入っていても、前からそう記録されていたもの
+  if (!(untouched && recorded === merged) && (await isMarked())) return false;
+  // 途中で止まった置き場では、作者がもう書き足していることがある（印の無い、ふつうの話に見える）。
+  // ファイルがあれば版を書き戻さず、いまの中身のまま決める
+  return present
+    ? (await settleAsIs(root, file, run)).ok
+    : keepSideOfConflict(root, file, stage === 2 ? "ours" : "theirs", run);
+}
+
+/** 大文字と小文字だけ違う名前で、ディスクの上では1つのファイルを指しているもの。別々に決めると、片方の文が消える */
+async function sharesFile(root: string, file: string, others: readonly string[]): Promise<boolean> {
+  const { isSameFile } = await import("../core/ignoredCollisions.js");
+  for (const other of others) {
+    if (other === file || other.toLowerCase() !== file.toLowerCase()) continue;
+    if (await isSameFile(paths.join(root, file), paths.join(root, other))) return true;
+  }
+  return false;
 }
 
 /** 規則で片づけた結果（`settleByRule`） */
@@ -1600,13 +1745,13 @@ async function unmergedFiles(
   ];
 }
 
-/** 畳んだ結果として入ったファイル */
+/** 畳んだ結果として入ったファイル。名前が変わったものは、元の名前も入れる（無くなったのも合流の結果） */
 async function stagedFiles(
   root: string,
   run: GitCommandRunner
 ): Promise<string[]> {
   const result = await run(
-    ["diff", "--cached", "--name-only", "-z"],
+    ["diff", "--cached", "--name-only", "--no-renames", "-z"],
     root,
     30_000
   );
@@ -1669,7 +1814,7 @@ async function markersFromThisMerge(
   run: GitCommandRunner
 ): Promise<string[]> {
   const markerLines = (text: string): string[] =>
-    text.split("\n").filter((line) => /^(<{7}|>{7})(\s|$)/.test(line)).map((line) => line.trimEnd());
+    text.split("\n").filter((line) => hasMarkerLines(line)).map((line) => line.trimEnd());
   const made: string[] = [];
   for (const file of files) {
     const known = new Set<string>();

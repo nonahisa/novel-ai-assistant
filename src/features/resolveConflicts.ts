@@ -55,6 +55,7 @@ import {
   sideNames,
   type ConflictParseResult,
 } from "../core/conflictFile";
+import { hasMarkerLines } from "../core/conflictMarkers";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
@@ -318,6 +319,18 @@ export async function resolveWorkConflicts(
     if (!picked || !("one" in picked)) return;
 
     const { file, scope } = picked.one;
+    // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く
+    const provider = options.provider;
+    const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
+    const pair = (
+      await findRenamedApart(scope.folderPath, files.filter((one) => one.scope === scope).map((one) => one.file.relativePath), options.run)
+    ).find((one) => one.here === file.relativePath || one.there === file.relativePath);
+    if (pair) {
+      const outcome = await reviewRenamedApart(scope.folderPath, pair, { run: options.run, provider, keepCopy: keepRecoveryCopy });
+      if (outcome !== "resolved") return;
+      settled++;
+      continue;
+    }
     const json = file.relativePath.toLowerCase().endsWith(".json");
     const outcome = await reviewConflict(scope, file, {
       ...options,
@@ -397,6 +410,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
   const before = await contentHashes(place.folderPath, unresolved);
   const present = await settleRemovedByBoth(place.folderPath, unresolved, run);
   let count = unresolved.length - present.length;
+  const copied = new Set<string>();
   // 1件ずつ片づける。1つがつまずいても、残り（とくに台帳）を作者の選ぶ一覧へ回さない
   for (const relative of present) {
     const classified = classifyConflicts([relative]);
@@ -411,6 +425,7 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     */
     if (classified.manuscripts.length === 0 && before.has(relative) && !isAppendOnlyPath(relative)) {
       if (!(await keepRecoveryCopy(path.join(place.folderPath, relative)))) continue;
+      copied.add(relative);
     }
     const settled = await settleByRule(place.folderPath, classified, run, { fromStash });
     if (settled.failed) {
@@ -419,7 +434,12 @@ async function settleRuledFiles(place: ConflictScope, run: GitCommandRunner = ru
     count += settled.resolved.length;
   }
   const after = await contentHashes(place.folderPath, [...before.keys()]);
-  const replaced = [...before].filter(([file, hash]) => hash !== UNREADABLE && !isAppendOnlyPath(file) && after.get(file) !== hash).map(([file]) => file);
+  // 控えを写したものだけを言う（上で写した分と、もう無い名前を外した分）。git が合わせたままの中身を戻しただけの
+  // ものは写していない
+  const replaced = [...before]
+    .filter(([file, hash]) => hash !== UNREADABLE && !isAppendOnlyPath(file) && after.get(file) !== hash)
+    .filter(([file]) => copied.has(file) || !after.has(file))
+    .map(([file]) => file);
   if (replaced.length > 0) {
     vscode.window.showInformationMessage(
       `訊かずに片づけたファイル（${listFileNames(replaced)}）の前の中身は、控え（同じフォルダーの .novelai-recovery）に残しました。`
@@ -669,7 +689,7 @@ async function reviewOnce(
     );
     return again === PICK_AGAIN ? "changed" : "cancelled";
   }
-  if (choice.action === "asIs" && prepared.current && /^(<{7}|>{7})(\s|$)/m.test(prepared.current.content.text)) {
+  if (choice.action === "asIs" && prepared.current && hasMarkerLines(prepared.current.content.text)) {
     // このまま確定すると、合わせた中身の検査で選んだ分が全部戻る（合流の外では、印ごと記録される）
     const again = await vscode.window.showWarningMessage(
       `${fileName} に、印の行（「<<<<<<<」や「>>>>>>>」）がまだ残っています。`,
@@ -748,7 +768,7 @@ async function prepareSides(
     いまの食い違いと一緒に片側へ決めると、違う側の文が残る。版を丸ごと使い、前の印には触らない——
     印の残った話は `leftMarkers.ts` の知らせから、別に選べる
   */
-  const oldMarkers = [stages?.ours, stages?.theirs].some((text) => text !== undefined && /^(<{7}|>{7})(\s|$)/m.test(text));
+  const oldMarkers = [stages?.ours, stages?.theirs].some((text) => text !== undefined && hasMarkerLines(text));
   // 食い違ったままの JSON は、git が持つ版を丸ごと使う（下）。印ごと記録された JSON には版が無いので、
   // 印の行を除いた中身を使う（JSON として読めるときだけ）
   if (bytes && file.parsed.hunks.length > 0 && !oldMarkers && (!json || !file.unmerged)) {
@@ -1205,6 +1225,11 @@ export async function walkConflicts(
     return true;
   };
 
+  // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
+  const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
+  const pairs = await findRenamedApart(scope.folderPath, files, options.run);
+  const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
+
   let toReview: readonly string[] = files;
   if (start === KEEP_ALL_NEWEST) {
     // 決められなかったものは捨てずに見比べへ回す。**まとめて片づける道が、
@@ -1213,6 +1238,10 @@ export async function walkConflicts(
     /** 更新時刻が無いなどで、新しいほうを言えなかった件数 */
     let noNewest = 0;
     for (const file of settingsFiles) {
+      if (pairOf(file)) {
+        undecided.push(file);
+        continue;
+      }
       // 一括で寄せた分は `bulkResolved` へ。**作者は選んでいない**ので、
       // 1件ずつ選んだ `resolved` とは分けたまま呼び出し側へ渡す
       if (!(await keepTouchedSettings(file))) {
@@ -1238,7 +1267,27 @@ export async function walkConflicts(
     if (toReview.length === 0) return finish(false);
   }
 
+  // 1組は、先に来たほうの番で1回だけ訊く
+  toReview = toReview.filter((file, index) => {
+    const pair = pairOf(file);
+    return !pair || toReview.indexOf(file === pair.here ? pair.there : pair.here) > index;
+  });
   for (const [index, relative] of toReview.entries()) {
+    const pair = pairOf(relative);
+    if (pair) {
+      const outcome = await reviewRenamedApart(scope.folderPath, pair, {
+        run: options.run,
+        provider,
+        asMerged,
+        kept,
+        keepCopy: keepRecoveryCopy,
+        onClosed: askAfterClosed,
+      });
+      if (outcome !== "resolved") return finish(true, outcome !== "cancelled");
+      resolved.push(pair.here, pair.there);
+      if (!(await askNext(relative, toReview.length - index - 1))) return finish(true);
+      continue;
+    }
     const file = await buildConflictedFile(scope, relative);
     const outcome = await reviewConflict(scope, file, {
       run: options.run,
@@ -1259,23 +1308,27 @@ export async function walkConflicts(
     if (outcome !== "resolved") return finish(true, outcome !== "cancelled");
     resolved.push(relative);
 
-    const remaining = toReview.length - index - 1;
-    if (remaining === 0) break;
-    const next = await vscode.window.showInformationMessage(
-      `${path.basename(relative)} を確定しました。`,
-      {
-        modal: true,
-        detail:
-          `残り ${remaining} 件です。\n\n` +
-          "途中でやめると、ここまで選んだ分もふくめて元へ戻します" +
-          "（原稿が半分だけ入れ替わった状態を作らないためです）。",
-      },
-      "次へ"
-    );
-    if (next !== "次へ") return finish(true);
+    if (!(await askNext(relative, toReview.length - index - 1))) return finish(true);
   }
 
   return finish(false);
+}
+
+/** 1件決まったあと、残りへ進むか。残りが無ければ訊かずに true */
+async function askNext(relative: string, remaining: number): Promise<boolean> {
+  if (remaining === 0) return true;
+  const next = await vscode.window.showInformationMessage(
+    `${path.basename(relative)} を確定しました。`,
+    {
+      modal: true,
+      detail:
+        `残り ${remaining} 件です。\n\n` +
+        "途中でやめると、ここまで選んだ分もふくめて元へ戻します" +
+        "（原稿が半分だけ入れ替わった状態を作らないためです）。",
+    },
+    "次へ"
+  );
+  return next === "次へ";
 }
 
 /**

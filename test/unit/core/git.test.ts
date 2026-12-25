@@ -482,16 +482,17 @@ describe("取り込みの安全確認", () => {
     const result = await pullFastForward("/work", run);
 
     expect(result).toEqual({ ok: false, failure: { kind: "dirty" } });
-    expect(executed).not.toContain("pull --ff-only");
+    expect(executed.join("\n")).not.toContain("--ff-only");
   });
 
   test("早送りできない場合は、どちらを残すか決めない", async () => {
     // 両方の環境で書いた状態。機械が解決してよい話ではない
-    const run = fakeGit({
+    const base = fakeGit({
       ...TRACKED_BASE,
       "rev-list --left-right --count": { stdout: "2\t3\n" },
-      "pull --ff-only": { code: 128, stderr: "fatal: Not possible to fast-forward" },
+      "-c merge.autoStash=false merge --ff-only": { code: 128, stderr: "fatal: Not possible to fast-forward" },
     });
+    const run: GitCommandRunner = async (args, cwd, timeout) => noConflictAnswer(args) ?? base(args, cwd, timeout);
 
     const result = await pullFastForward("/work", run);
 
@@ -510,7 +511,7 @@ describe("取り込みの安全確認", () => {
 
     await pullFastForward("/work", run);
 
-    expect(executed).toContain("pull --ff-only");
+    expect(executed).toContain(`-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`);
     expect(executed.join("\n")).not.toContain("--no-ff");
   });
 
@@ -537,7 +538,7 @@ describe("取り込みの安全確認", () => {
     expect(executed).toEqual([
       "fetch --no-tags --quiet",
       "status --porcelain -z --untracked-files=all",
-      `-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`,
+      `-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`,
     ]);
     expect(executed.join("\n")).not.toContain("--rebase");
   });

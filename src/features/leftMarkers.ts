@@ -1,5 +1,6 @@
 import type { WorkEntry } from "../models/types";
 import { isAuthoredFile, isConflictSideFile, listFileNames, parseConflicts } from "../core/conflictFile";
+import { GIT_END_PATTERN, GIT_START_PATTERN } from "../core/conflictMarkers";
 import { type GitCommandRunner } from "../core/git";
 import { logFailure } from "../core/logger";
 import * as paths from "../core/paths";
@@ -26,9 +27,10 @@ export async function findLeftMarkers(
   works: readonly WorkEntry[],
   run: GitCommandRunner
 ): Promise<LeftMarkers[]> {
-  // 始まりと終わりの両方がある（--all-match）ファイルだけ。「=======」だけの飾りの線は数えない
+  // 始まりと終わりの両方がある（--all-match）ファイルだけ。「=======」だけの飾りの線は数えない。
+  // 印は7文字とは限らない（名前の変更が絡むと長くなる）
   const found = await run(
-    ["grep", "--full-name", "-a", "-l", "-z", "--all-match", "-e", "^<<<<<<< ", "-e", "^>>>>>>> ", "--", ":/"],
+    ["grep", "--full-name", "-a", "-l", "-z", "-E", "--all-match", "-e", GIT_START_PATTERN, "-e", GIT_END_PATTERN, "--", ":/"],
     root,
     15_000
   );
