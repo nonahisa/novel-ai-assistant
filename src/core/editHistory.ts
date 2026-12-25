@@ -4,8 +4,9 @@ import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { notifyWorkRecordWritten } from "./workRecordSignal";
 import { runSerialized } from "./ledgerQueue";
-import { appendJsonlBytes } from "./jsonlAppend";
-import { readLedgerBytes } from "./ledgerRead";
+import { jsonlText } from "./jsonlAppend";
+import { readLedgerText } from "./ledgerRead";
+import { appendToLedger } from "./ledgerWrite";
 import { workLog } from "./logger";
 import {
   HISTORY_DIRECTORY,
@@ -82,19 +83,9 @@ export class EditHistory {
   ): Promise<number> {
     const target = this.filePath;
     return runSerialized(target, async () => {
-      const uri = path.toUri(target);
-      const existing = await readLedgerBytes(target);
-      const existingText = new TextDecoder().decode(existing);
-      const lines = pickIncomingEditorLines(existingText, incoming, editorLogin);
+      const lines = pickIncomingEditorLines(await readLedgerText(target), incoming, editorLogin);
       if (lines.length === 0) return 0;
-      // 最後の行が改行で終わっていなければ、つなげる前に改行を補う（行がくっつくと両方読めない）
-      const lead = existingText.length > 0 && !existingText.endsWith("\n") ? "\n" : "";
-      const added = new TextEncoder().encode(lead + lines.join("\n") + "\n");
-      const merged = new Uint8Array(existing.byteLength + added.byteLength);
-      merged.set(existing, 0);
-      merged.set(added, existing.byteLength);
-      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      await vscode.workspace.fs.writeFile(uri, merged);
+      await appendToLedger(target, lines.join("\n") + "\n");
       notifyWorkRecordWritten(target);
       return lines.length;
     });
@@ -103,12 +94,7 @@ export class EditHistory {
   private async appendNow(entry: EditHistoryEntry): Promise<void> {
     const target = this.filePath;
     try {
-      await vscode.workspace.fs.createDirectory(
-        path.toUri(path.dirname(target))
-      );
-      const uri = path.toUri(target);
-      const existing = await readLedgerBytes(target);
-      await vscode.workspace.fs.writeFile(uri, appendJsonlBytes(existing, [entry]));
+      await appendToLedger(target, jsonlText([entry]));
       // タイムラインの欄に、増えた1行をすぐ出させる（保存の知らせは来ない）
       notifyWorkRecordWritten(target);
     } catch (error) {
