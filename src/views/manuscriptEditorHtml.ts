@@ -4777,22 +4777,17 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   /**
    * 外からの書き換えを当てる。**カーソルの位置をできるだけ保つ。**
    *
-   * 前から一致する長さを見て、カーソルがそれより前なら動かさない。
-   * 後ろなら、増えた（減った）ぶんだけずらす。
+   * 打っていた行の同じ所へ置く（決まりは core/caretFollow.ts。3つの面で同じ）
    */
   function replaceKeepingCaret(text, undoCaret) {
     const before = write.value;
     const start = write.selectionStart;
     const end = write.selectionEnd;
-    let common = 0;
-    const max = Math.min(before.length, text.length);
-    while (common < max && before[common] === text[common]) common++;
-    const delta = text.length - before.length;
     /*
       **取り消し・やり直しなら、戻した箇所へ置く**（設計書6.25.8。
       作者の実機報告、2026-09-15）。
 
-      下の差分でずらす式（at + delta）は、**別の窓で前に文字が足された**
+      下の見比べてずらす形は、**別の窓で前に文字が足された**
       ときには正しい——同じ文字を指し続けるからである。しかし
       **取り消しでは二重に動く**：ブラウザ／VS Code が戻した時点で
       カーソルは既に正しい場所にあり、そこへさらに増減分を足してしまう。
@@ -4808,11 +4803,8 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       typeof undoCaret === "number"
         ? Math.max(0, Math.min(text.length, undoCaret))
         : null;
-    const move = function (at) {
-      if (place !== null) return place;
-      if (at <= common) return at;
-      return Math.max(common, Math.min(text.length, at + delta));
-    };
+    const kept =
+      place !== null ? { start: place, end: place } : caretRangeAcross(before, text, start, end);
     /*
       **見ている場所も保つ。** 縦書きでは行が右から左へ並ぶので、
       本文が短くなると左端（＝いちばん新しい行）の位置がずれ、
@@ -4822,7 +4814,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     const top = write.scrollTop;
     write.value = text;
     try {
-      write.setSelectionRange(move(start), move(end));
+      write.setSelectionRange(kept.start, kept.end);
     } catch (e) {
       /* 範囲外なら諦める */
     }
@@ -8329,22 +8321,6 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   }
 
   /**
-   * 本文が before から after へ変わったとき、before の位置の選択を after の位置へ移す。
-   * 変わり始めより前は動かさず、後ろは増減分だけずらす（打つ面の replaceKeepingCaret と同じ式）
-   */
-  function composeShiftAcross(at, before, after) {
-    let common = 0;
-    const max = Math.min(before.length, after.length);
-    while (common < max && before[common] === after[common]) common++;
-    const delta = after.length - before.length;
-    const move = function (offset) {
-      if (offset <= common) return offset;
-      return Math.max(common, Math.min(after.length, offset + delta));
-    };
-    return { start: move(at.start), end: move(at.end) };
-  }
-
-  /**
    * 組み直す。**カーソルは記法の位置で覚えて、位置で戻す**（最善努力）。
    *
    * ルビの前後や行の頭など、同じ位置に戻せないことはある。完全でなくてよい
@@ -8377,13 +8353,20 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
    * 選び直したい範囲があればそれ、無ければいまの選択。
    */
   function composeCaretForRebuild(text) {
-    let at = composeWantSelect || composeSelectionNow();
+    let at = composeWantSelect;
+    if (at === null) {
+      /*
+        **いまの選択は、画面の本文（届く前）の位置。** そのまま戻すと、上に行が増えただけで別の行に
+        ずれ、続けて打った字がそこへ入った（2026-12-23）
+      */
+      const now = composeSelectionNow();
+      if (now !== null) at = caretRangeAcross(composeDomToNotation(compose), text, now.start, now.end);
+    }
     if (composeWantSelect !== null && composeWantSelectShown !== null) {
       /*
         **選び直しを当てたあとで作者が動かしていたら、作者のカーソルを保つ**
         （composeWantSelectShown の説明）。選び直しの位置は届いた本文の位置だが、
-        いまのカーソルは画面の本文（届く前）の位置なので、変わった所より後ろなら
-        増減分だけずらす（打つ面の replaceKeepingCaret と同じ式）
+        いまのカーソルは画面の本文（届く前）の位置なので、同じ行の同じ所へ移す
       */
       const now = composeSelectionNow();
       const moved =
@@ -8391,7 +8374,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
         now.start !== composeWantSelectShown.start ||
         now.end !== composeWantSelectShown.end;
       if (moved && now !== null) {
-        at = composeShiftAcross(now, composeDomToNotation(compose), text);
+        at = caretRangeAcross(composeDomToNotation(compose), text, now.start, now.end);
         vscode.postMessage({
           type: "log",
           text:

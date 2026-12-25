@@ -1,3 +1,5 @@
+import { CARET_FOLLOW_SOURCE } from "./caretFollow";
+
 /**
  * **縦書きの変換中の線を、行の右に出す入力欄**（右傍線の入力欄）の中身。設計書6.25.2 の
  * 【裁定】2026-11-16 夜（作者の判断：既定は左のまま、右は設定で選んだときだけ・テスト中）。
@@ -27,7 +29,7 @@
  *
  * **この文字列の中にバッククォートも ドル記号と波かっこの並び も置かない**（埋め込む先がテンプレートリテラル）。
  */
-export const RIGHT_IME_LINE_SOURCE = `
+export const RIGHT_IME_LINE_SOURCE = CARET_FOLLOW_SOURCE + `
 /* ── 右傍線の入力欄（設計書6.25.2） ── */
 
 /** どの面を使うか。'rline'＝右の入力欄、'default'＝今までの面、'unsupported'＝右を選んだが使えない */
@@ -399,18 +401,6 @@ function rlRevealDelta(caret, pane, margin) {
 }
 
 /**
- * 外から届いた本文で入れ直すときのカーソル（打つ面の replaceKeepingCaret と同じ式）。
- * 前から一致する所より前なら動かさない。後ろなら増減分だけずらす
- */
-function rlShiftCaret(before, after, at) {
-  let common = 0;
-  const max = Math.min(before.length, after.length);
-  while (common < max && before[common] === after[common]) common++;
-  if (at <= common) return at;
-  return Math.max(common, Math.min(after.length, at + after.length - before.length));
-}
-
-/**
  * 右の入力欄の1回の受け持ち。hooks は原稿エディターの台本が渡す：
  * - commit(text)：打つ面の値を揃えて send する（current と同じなら送らない・送ったら履歴に覚える）
  * - isOwnEcho・forgetSent・setEditBase・current：打つ面と同じ関数・値
@@ -477,7 +467,7 @@ function rlCreateSession(initialText, hooks) {
     const before = state.text;
     const at = typeof undoCaret === 'number'
       ? rlClamp(undoCaret, 0, text.length)
-      : rlShiftCaret(before, text, state.selection);
+      : caretAcross(before, text, state.selection);
     state = { text: text, selection: at, composing: false, formats: [] };
     synced = text;
     hooks.tellContext(0, before.length, text, at);
@@ -576,7 +566,7 @@ function rlCreateSession(initialText, hooks) {
       if (state.composing || text === state.text) return;
       if (state.text !== synced) return;
       const before = state.text;
-      const at = rlShiftCaret(before, text, state.selection);
+      const at = caretAcross(before, text, state.selection);
       state = { text: text, selection: at, composing: false, formats: [] };
       synced = text;
       hooks.tellContext(0, before.length, text, at);

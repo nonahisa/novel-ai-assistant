@@ -45,7 +45,7 @@ const listener = (owner: string, type: string, holding: string): string => {
 /** 送受の本物 */
 const REAL = [
   "rememberSent", "isOwnEcho", "forgetSent", "logRebuildFromIncoming", "holdForComposition", "send", "textHash", "setEditBase", "postEdit",
-  "takeEditApplied", "flushUnsent", "takeIncoming", "flushPending", "replaceKeepingCaret", "updateBehindTyping", "composeSend", "composeTakeIncoming",
+  "takeEditApplied", "flushUnsent", "takeIncoming", "flushPending", "replaceKeepingCaret", "updateBehindTyping", "composeSend", "composeTakeIncoming", "composeCaretForRebuild",
 ];
 
 type Face = "write" | "compose" | "rline";
@@ -165,8 +165,8 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     let composeWantSelect = null, composeWantSelectShown = null;
     const composeInvalidate = noop, composeWatchPlain = noop, composeUnwrapStaleMarks = noop, composeScheduleHighlight = noop, composeRepaintMemos = noop;
     const composeDomToNotation = () => composeShown, composeNormalizeNewlines = (t) => t;
-    const composeApplyText = (t) => { composeAt = rlShiftCaret(composeShown, t, composeAt); composeShown = t; };
-    const composeLeave = noop, composeEnter = noop, composeSelectionNow = () => null, composeTcyRuns = () => [];
+    const composeApplyText = (t) => { composeAt = composeCaretForRebuild(t).start; composeShown = t; };
+    const composeLeave = noop, composeEnter = noop, composeSelectionNow = () => ({ start: composeAt, end: composeAt }), composeTcyRuns = () => [];
     // ── 右の入力欄が読むもの ──
     let vertical = true, aloudOn = false, findIsOpen = false, reviewLocked = false, termSpans = [], termsForText = null, revealFlashRline = false;
     const aloudFinish = noop, attachVerticalWheel = noop, wheelStep = () => 30, fillTip = noop, placeTip = noop, notifyCaret = noop;
@@ -488,4 +488,20 @@ it("台の順番：本物の受け口も、古い便を捨て、current を入�
     from = code.indexOf(step, from);
     expect(from, step).toBeGreaterThan(0);
   }
+});
+
+/** 3つの面とも、届いた本文で組み直したあとのカーソルは、本物の関数が決める（`core/caretFollow.ts`） */
+it.each(["write", "compose", "rline"] as const)("%s：外から上と下に行が足されたあとに打った字は、打っていた行に入る", async (face) => {
+  const two = open(face);
+  await two.settle(200);
+  const lines = TEXT.split("\n");
+  const row = lines.findIndex((line, index) => index > 0 && line.length > 2 && lines.filter((one) => one === line).length === 1);
+  two.screen.place(lines.slice(0, row).join("\n").length + 1 + 2);
+  two.changeOutside((text) => `足した一行目\n足した二行目\n${text}\n終わりにも足した長い行`);
+  await two.settle(400);
+  two.screen.type("【続き】");
+  await two.settle(400);
+  const typed = `${lines[row].slice(0, 2)}【続き】${lines[row].slice(2)}`;
+  expect(two.doc().split("\n")).toContain(typed);
+  expect(two.screen.shown()).toBe(two.doc());
 });

@@ -1,3 +1,4 @@
+import { CARET_FOLLOW_SOURCE } from "../../../src/core/caretFollow";
 import { describe, expect, it } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
 import { MEMO_MARKER_COLOR } from "../../../src/core/sceneMemo";
@@ -322,7 +323,7 @@ describe("日本語入力を壊さない", () => {
       };
       const run = new Function(
         "write",
-        code.slice(start, end) + "return replaceKeepingCaret;"
+        CARET_FOLLOW_SOURCE + code.slice(start, end) + "return replaceKeepingCaret;"
       )(write) as (text: string, undoCaret?: number) => void;
       run(after, undoCaret);
       return placed;
