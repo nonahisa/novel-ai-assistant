@@ -110,6 +110,28 @@ describe("1行1件の台帳へ、別の窓が同時に書く", () => {
     expect(linesOf(relative)).toHaveLength(1 + mine + foreign);
   });
 
+  test("1回で1MBを越えて足しても、途中に別の窓の行が割り込まない", async () => {
+    const relative = ".aiwriter/findings.jsonl";
+    const store = new FindingStore(work);
+    fs.mkdirSync(nodePath.dirname(at(relative)), { recursive: true });
+    let busy = true;
+    let foreign = 0;
+    const hammer = (async () => {
+      while (busy) {
+        fs.appendFileSync(at(relative), `${other(foreign++)}\n`);
+        await new Promise((resolve) => setImmediate(resolve));
+      }
+    })();
+    for (let round = 0; round < 5; round++) {
+      await store.record(Array.from({ length: 40 }, (_, n) => ({ ...finding(`大${round}-${n}`), original: "長い文".repeat(5_000) }) as never));
+    }
+    busy = false;
+    await hammer;
+    const lines = linesOf(relative);
+    expect(lines).toHaveLength(200 + foreign);
+    for (const line of lines) expect(() => JSON.parse(line) as unknown).not.toThrow();
+  }, 120_000);
+
   test("期限切れの指摘を片づける間に、別の窓が足した指摘は消えない", async () => {
     const store = new FindingStore(work);
     await store.record([finding("古い", "2026-01-01T00:00:00.000Z") as never, finding("新しい") as never]);

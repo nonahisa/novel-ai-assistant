@@ -1,3 +1,4 @@
+import { parseEpisodeFileName } from "./episodeParser";
 import { isPreviousVersionsPath } from "./previousVersions";
 
 /**
@@ -52,6 +53,16 @@ const folderOf = (path: string): string => path.slice(0, path.lastIndexOf("/") +
 /** 話のファイルか（変換前の写しは、同じ中身でも話ではない） */
 const isStory = (path: string): boolean =>
   /\.(txt|md)$/i.test(path) && !path.includes(".conflict-") && !isPreviousVersionsPath(path);
+
+/**
+ * `place` は、`path` の写しの名前か。差し込みや入れ替えで動いた話は、違う話数の名前になる。元の名前も残っていて、
+ * 話数が無い（「丁の旧稿」）・同じ話数（「第4話 - コピー」）の名前なら、直す前の写しを残した物とみる
+ */
+function isCopyName(path: string, place: string): boolean {
+  const chapterOf = (one: string): number | null => parseEpisodeFileName(one.slice(one.lastIndexOf("/") + 1)).chapterStart;
+  const chapter = chapterOf(place);
+  return chapter === null || chapter === chapterOf(path);
+}
 
 /** 1つのフォルダーの、前と後の話の並び */
 interface Folder {
@@ -168,7 +179,12 @@ async function whoHolds(view: View, folder: Folder, path: string): Promise<"here
   const here = now === undefined ? 0 : await share(now);
   // 1字も違わない中身が別の名前に在る。差し込みで動いたのか、直す前の写しを残して直したのかは、
   // 同じ名前の話に大半が残っているかで分かれる（写しへ印を移すと、元の話が「まだ」に見える）
-  if (folder.after.some(([name, oid]) => name !== path && oid === was)) return here > MOSTLY ? "here" : here < TRACE ? "gone" : undefined;
+  const moved = folder.after.find(([name, oid]) => name !== path && oid === was);
+  if (moved) {
+    if (here > MOSTLY) return "here";
+    // 写しを残して、元の話をほとんど書き直した。その名前の話を「別の話」とは言わない
+    return here < TRACE && !(now !== undefined && isCopyName(path, moved[0])) ? "gone" : undefined;
+  }
   const others = folder.after.filter(([name, oid]) => name !== path && base.get(name) !== oid);
   const answer = compareKept(here, await Promise.all(others.map(([, oid]) => share(oid))));
   return answer === "gone" && own.length < FEW ? undefined : answer;
@@ -219,6 +235,7 @@ export function storyFollower(view: View): (path: string) => Promise<StoryPlace>
     if (steady || count(after) > 1) return undefined;
     const place = after.find(([, one]) => one === oid);
     if (place) {
+      if (now !== undefined && isCopyName(path, place[0])) return undefined;
       // 同じ名前の話にも半端に残っている。写しか、動いたのか決めない
       if (held === undefined && sizeOf(await ownPieces(view, path, oid)) >= ENOUGH) return undefined;
       // 短い話は、ひな形だけの下書きかもしれない。ほかの話に無い文が足りなければ追わない

@@ -3,7 +3,7 @@ import * as path from "./paths";
 import { canWriteOnDisk, replaceFileIfStillSame } from "./atomicWrite";
 import { sha256Bytes } from "./hash";
 import { appendLinesBytes, endsMidLine } from "./jsonlAppend";
-import { LedgerUnreadableError, readLedgerBytes } from "./ledgerRead";
+import { readLedgerBytes } from "./ledgerRead";
 
 /**
  * 1行1件の台帳（編集履歴・提案・校閲中の印・指摘など）へ書く、**ただ1組の口**（設計書5.6）。
@@ -46,7 +46,8 @@ export async function appendToLedger(target: string, text: string): Promise<void
         const last = new Uint8Array(1);
         if (size > 0) await file.read(last, 0, 1, size - 1);
         const bytes = new TextEncoder().encode(`${size > 0 && endsMidLine(last) ? "\n" : ""}${text}`);
-        await file.appendFile(bytes);
+        // 1回で全部を渡す（`appendFile` は大きい中身を分けて書き、間に別の窓の行が割り込む）
+        for (let at = 0; at < bytes.byteLength; ) at += (await file.write(bytes, at, bytes.byteLength - at)).bytesWritten;
       } finally {
         await file.close();
       }
@@ -54,7 +55,10 @@ export async function appendToLedger(target: string, text: string): Promise<void
     } catch (error) {
       const code = (error as { code?: unknown }).code;
       if ((code !== "EBUSY" && code !== "EPERM" && code !== "EACCES") || attempt >= BUSY_DELAYS_MS.length) {
-        throw new LedgerUnreadableError(target, error);
+        throw new Error(
+          `記録のファイル（${path.basename(target)}）に書けませんでした。前の記録は消えていません。` +
+            `ほかのソフトで開いていれば閉じてから、もう一度お試しください（${error instanceof Error ? error.message : String(error)}）。`
+        );
       }
       await wait(BUSY_DELAYS_MS[attempt]);
     }

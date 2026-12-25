@@ -253,6 +253,11 @@ describe("1つずつの形", () => {
     const mark = post(file(4), 4, about("丁"));
     expect(await merge({ base: [base, before], ours: [base, [...before, mark]], theirs: [there, before], merged: there })).toEqual([...before, mark]);
   });
+  test.each(["本文/丁の旧稿.txt", "本文/第4話_旧.txt", "本文/第4話 - コピー.txt"])("直す前の写し（%s）を残して、元の話を全部書き直した：印を写しへ移さず、次に訊く", async (copy) => {
+    const there = { ...four, [file(4)]: text("まるで違う話"), [copy]: text("丁") };
+    const posts = await merge({ base: [four, []], ours: [four, [post(file(4), 4, about("丁"))]], theirs: [there, []], merged: there });
+    expect(posts).toEqual([post(file(4), 4, { answeredAlone: true })]);
+  });
   test("1文だけの話を1字直しただけなら、印は残る", async () => {
     const short = { ...four, [file(4)]: "猫がいた。" };
     const there = { ...four, [file(4)]: "猫が居た。" };

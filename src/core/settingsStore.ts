@@ -393,8 +393,9 @@ export class SettingsStore<T extends StorableRecord> {
       const now = await readBytesIfExists(target);
       return expected === undefined ? now === undefined : now !== undefined && hashBytes(now) === expected;
     };
-    if (!(await stillSame())) throw changed();
-    if (expected !== undefined) {
+    if (expected === undefined) {
+      if (!(await stillSame())) throw changed();
+    } else {
       const placed = await replaceFileIfStillSame(target, bytes, stillSame);
       if (placed === "replaced") return;
       if (placed === "refused") throw changed();
