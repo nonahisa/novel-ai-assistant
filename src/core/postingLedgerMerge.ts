@@ -2,7 +2,8 @@ import { parseEpisodeFileName } from "./episodeParser";
 import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, stableText } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
-import { compareFolders, isGrownFrom, storyFollower, type StoryPlace, type StoryTree } from "./postingStoryFollow";
+import { parseCollectedFile } from "./collectedFile";
+import { compareFolders, isGrownFrom, isSamePart, sharesNoLine, storyFollower, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { decideSettingsConflict } from "./settingsConflictRule";
 import { parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
@@ -29,7 +30,7 @@ export interface PostingTrees {
   theirs: StoryTree;
   /** 合わせ終わった話の並び（残す文を選び終えたあと） */
   merged: StoryTree;
-  read: (oid: string) => Promise<string | undefined>;
+  read: ReadStory;
 }
 
 export interface PostingTexts {
@@ -47,6 +48,8 @@ export interface PostingTexts {
 }
 
 const EMPTY: Json = { schemaVersion: POSTING_SCHEMA_VERSION, sites: [], posts: [] };
+/** まだ何も記録していない PC の記録 */
+export const EMPTY_POSTING_TEXT = JSON.stringify(EMPTY);
 const listOf = (value: unknown): Json[] => (Array.isArray(value) ? value.filter(isRecord) : []);
 
 function readLedger(text: string): Json | undefined {
@@ -90,27 +93,31 @@ function changedRecords(base: Json, side: Json): Json[] {
     const held = new Set(other.map(stableText));
     return from.filter((record) => !held.has(stableText(record)));
   };
-  return [...missingIn(all(base), all(side)), ...missingIn(all(side), all(base))].filter(isCountedRecord);
+  return [...missingIn(all(base), all(side)), ...missingIn(all(side), all(base))];
 }
 
 /**
- * ここで合わせる回か。話数で呼ぶ話の記録を**両方が変えた**か、**片方が変え、もう片方で話の並びが動いた**とき。
+ * ここで合わせる回か。話数で呼ぶ話の記録を**両方が変えた**か、**片方が変え、もう片方でその話か並びが変わった**とき。
  * それ以外（日付や題で呼ぶ話・片方だけの変更）は、今までの決まり（`ledgerListMerge.ts`）と git の合わせ方で足りる
  */
 export function needsStoryMerge(texts: PostingTexts, trees: Omit<PostingTrees, "read" | "merged">): boolean {
   const [base, ours, theirs] = [texts.base === undefined ? EMPTY : readLedger(texts.base), readLedger(texts.ours), readLedger(texts.theirs)];
   if (!base || !ours || !theirs) return false;
-  const [mine, other] = [changedRecords(base, ours), changedRecords(base, theirs)];
+  const [allMine, allOther] = [changedRecords(base, ours), changedRecords(base, theirs)];
+  const [mine, other] = [allMine.filter(isCountedRecord), allOther.filter(isCountedRecord)];
   if (mine.length > 0 && other.length > 0) return !sameValue(mine.map(stableText).sort(), other.map(stableText).sort());
   const shifted = (records: readonly Json[], from: StoryTree, to: StoryTree): boolean => {
     const at = compareFolders(trees.base, to);
-    return records.map(pathOf).some((path) => {
+    return records.some((record) => {
+      const path = pathOf(record);
+      // 日付や題で呼ぶ話はずれない。もう片方で名前が変わった（話数の名前になった）ときだけ見る
+      if (!isCountedRecord(record)) return trees.base.has(path) && !to.has(path);
       // 同じ名前の話を、両方で別々に足した
-      const clash = !trees.base.has(path) && to.has(path) && to.get(path) !== from.get(path);
-      return clash || !at(path).steady;
+      if (!trees.base.has(path)) return (to.has(path) && to.get(path) !== from.get(path)) || !at(path).steady;
+      return to.get(path) !== trees.base.get(path) || !at(path).steady;
     });
   };
-  return shifted(mine, trees.ours, trees.theirs) || shifted(other, trees.theirs, trees.ours);
+  return shifted(allMine, trees.ours, trees.theirs) || shifted(allOther, trees.theirs, trees.ours);
 }
 
 /** 印のほかの欄（投稿先・作品情報・順位など）は、今までの決まりのまま。合わせられなければ undefined */
@@ -153,12 +160,20 @@ const isTwin = (base: StoryTree, oid: string | undefined): boolean =>
 function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (record: Json) => Promise<StoryPlace> {
   const { base, merged, read } = trees;
   const otherAt = compareFolders(base, other);
-  const sideAt = compareFolders(base, side);
   const toMerged = storyFollower(side, merged, read);
   const toOther = storyFollower(base, other, read);
+  const otherStayed = storyStayer(base, other, read);
+  const sideStayed = storyStayer(base, side, read);
   const known = new Map<string, Promise<StoryPlace>>();
 
   const find = async (path: string): Promise<StoryPlace> => {
+    const place = await follow(path);
+    const [own, now] = [side.get(path), merged.get(path)];
+    if (place !== undefined || own === undefined || now === undefined || own === now) return place;
+    // 行き先は分からないが、その名前に在るのは、1行も重ならない別の話
+    return sharesNoLine(await read(own), await read(now)) ? null : undefined;
+  };
+  const follow = async (path: string): Promise<StoryPlace> => {
     const own = side.get(path);
     const now = merged.get(path);
     // 前から話のファイルが無い記録（消した話・古い名前）。どの話の物でもないので、動かさない
@@ -168,7 +183,10 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
       if (now === own) return path;
       // もう片側か両方が、その場で直した
       const untouchedHere = own === base.get(path) && !isTwin(base, own);
-      if (now !== undefined && base.has(path) && (untouchedHere || sideAt(path).steady)) return path;
+      if (now !== undefined && (untouchedHere || (await sideStayed(path))) && (await otherStayed(path))) {
+        // 残ったのが、もう片側の直しか、両方の直しを合わせた文か（合流の途中で差し込まれた別の話ではないか）
+        if (now === other.get(path) || isSamePart(await read(own), await read(now))) return path;
+      }
       // 同じ名前の話を両方で別々に足し、もう片側の話が残った
       if (now !== undefined && !base.has(path) && now === other.get(path)) {
         return (await toMerged(path)) ?? null;
@@ -183,18 +201,32 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     const before = base.get(path);
     if (before === undefined) return undefined;
     if (before !== own) {
-      const [old, text] = [await read(before).catch(() => undefined), await read(own).catch(() => undefined)];
-      if (old === undefined || text === undefined || !isGrownFrom(old, text)) return undefined;
+      if (!isGrownFrom(await read(before), await read(own))) return undefined;
     }
     const went = await toOther(path);
     if (typeof went !== "string") return went;
     return merged.get(went) === other.get(went) ? went : undefined;
   };
 
+  /** 1ファイルの中の1話。同じ番号の所に、同じ話の文が在るときだけ「そのまま」と言う */
+  const findPart = async (record: Json): Promise<StoryPlace> => {
+    const path = pathOf(record);
+    const [own, now] = [side.get(path), merged.get(path)];
+    if (own === now) return path;
+    if (own === undefined || now === undefined) return undefined;
+    const partIn = async (oid: string): Promise<string | undefined> => {
+      const parts = (parseCollectedFile(await read(oid)) ?? []).filter((one) =>
+        typeof record.chapter === "number" ? one.chapter === record.chapter : one.order === record.order
+      );
+      return parts.length === 1 ? parts[0].body : undefined;
+    };
+    const [before, after] = [await partIn(own), await partIn(now)];
+    return before !== undefined && after !== undefined && isSamePart(before, after) ? path : undefined;
+  };
+
   return (record) => {
     const path = pathOf(record);
-    // 1ファイルの中の1話は、ファイルが変わっていれば追えない
-    if (isPart(record)) return Promise.resolve(merged.get(path) === side.get(path) ? path : undefined);
+    if (isPart(record)) return findPart(record);
     const held = known.get(path) ?? find(path);
     known.set(path, held);
     return held;
@@ -235,8 +267,13 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
   const base = texts.base === undefined ? undefined : readLedger(texts.base);
   const [ours, theirs] = [readLedger(texts.ours), readLedger(texts.theirs)];
   if (!ours || !theirs || (texts.base !== undefined && !base)) return undefined;
-  const rest = mergeRest(texts.path, base, ours, theirs);
-  if (!rest) return undefined;
+  const together = mergeRest(texts.path, base, ours, theirs);
+  if (!together) return undefined;
+  const now = texts.now === undefined ? undefined : readLedger(texts.now);
+  // 合流の途中で順位や作品情報が書き足されていれば、いま置いてある物を採る
+  const fields = ({ posts: _posts, revisions: _revisions, nothingPostedYet: _answer, ...held }: Json): Json => held;
+  const written = now !== undefined && ![ours, theirs].some((side) => sameValue(fields(side), fields(now)));
+  const rest = written ? fields(now) : together;
 
   const placeOurs = placerOf(trees.ours, trees.theirs, trees);
   const placeTheirs = placerOf(trees.theirs, trees.ours, trees);
@@ -329,9 +366,16 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     }
   }
   // 3. 合流の途中で付けた印
-  const now = texts.now === undefined ? undefined : readLedger(texts.now);
   const known = [...was, ...listOf(ours.posts), ...listOf(theirs.posts)];
-  for (const post of listOf(now?.posts)) if (!known.some((one) => sameEvent(one, post))) settled.set(keyOf(post), post);
+  for (const post of listOf(now?.posts)) {
+    const key = keyOf(post);
+    const held = settled.get(key);
+    if (!known.some((one) => sameEvent(one, post))) settled.set(key, post);
+    // 前からの印に、合流の途中で番号が届いた
+    else if (held && held.siteEpisodeId === undefined && post.siteEpisodeId !== undefined && sameEvent(held, post) && !known.some((one) => one.site === post.site && one.siteEpisodeId === post.siteEpisodeId)) {
+      settled.set(key, { ...post, ...held });
+    }
+  }
   const posts = placed().map((post) => (doubtful.has(post.site) ? alone(post) : post));
 
   // 出し直しは足すだけの履歴。話の行き先へ移して、両方の分を残す
@@ -340,7 +384,8 @@ export async function mergePostingLedgers(texts: PostingTexts, trees: PostingTre
     for (const record of records) {
       const to = await place(record);
       if (to === null) continue;
-      const one = to === undefined ? record : moved(record, to);
+      const { bodyHash: _body, ...bare } = record;
+      const one = to === undefined ? bare : moved(record, to);
       if (!revisions.some((held) => sameValue(held, one))) revisions.push(one);
     }
   };

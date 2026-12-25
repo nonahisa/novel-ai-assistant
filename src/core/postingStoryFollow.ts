@@ -23,6 +23,8 @@ export type StoryPlace = string | undefined | null;
 const ENOUGH = 40;
 /** 並びが動いていないとき、その話だけの行がこれだけ残っていれば、その場で直しただけとみる */
 const CLOSE = 0.8;
+/** フォルダーの中でその話だけが変わっているとき、その話だけの行がこれだけ残っていれば、大きく書き直しただけとみる */
+const REWRITTEN = 0.3;
 /** 足された話にこれだけ似た物が在れば、どちらが元の話か決めない */
 const SAME = 0.5;
 /** ひな形の行かを見るために読む、ほかの話の数 */
@@ -47,7 +49,10 @@ interface Folder {
   after: Array<[string, string]>;
   /** 前の話が、1字も違わずそのまま在り、足された話も無い */
   same: boolean;
-  /** 前からの名前が全部残り、前からの中身が別の名前へ動いていない（足した・その場で直しただけ） */
+  /**
+   * 前からの名前が全部残り、前からの中身が別の名前へ動いていない。**動いていない証拠にはならない**——末尾の話の
+   * 前へ差し込んでその末尾の話も直すと、元の中身はどこにも無くなる。話ごとに `storyStayer` で見る
+   */
   steady: boolean;
 }
 
@@ -74,24 +79,20 @@ export function compareFolders(base: StoryTree, other: StoryTree): (path: string
   };
 }
 
-/** `base` の話 `path` が、`other` のどの名前になったかを返す口 */
-export function storyFollower(
-  base: StoryTree,
-  other: StoryTree,
-  /** 中身を読む（読めなければ undefined） */
-  read: (oid: string) => Promise<string | undefined>
-): (path: string) => Promise<StoryPlace> {
-  const folderAt = compareFolders(base, other);
+/** 中身を読む。**読めなければ投げる**——読めないことを「分からない」と読むと、正しい印が消えたまま送られる */
+export type ReadStory = (oid: string) => Promise<string>;
+
+/** 中身の行を読む口。`own` は、並びの近い話にも在る行を除いた、その話だけの行 */
+function lineReader(read: ReadStory) {
   const texts = new Map<string, Promise<string[]>>();
   const linesIn = (oid: string): Promise<string[]> => {
     const held = texts.get(oid);
     if (held) return held;
-    const made = read(oid).then((text) => linesOf(text ?? ""), () => []);
+    const made = read(oid).then(linesOf);
     texts.set(oid, made);
     return made;
   };
-  /** 並びの近い話にも在る行を除いた、その話だけの行 */
-  const ownLines = async (path: string, oid: string, before: Folder["before"]): Promise<string[]> => {
+  const own = async (path: string, oid: string, before: Folder["before"]): Promise<string[]> => {
     const order = [...before].sort(([a], [b]) => (a < b ? -1 : 1));
     const at = order.findIndex(([name]) => name === path);
     const near = order
@@ -102,6 +103,34 @@ export function storyFollower(
     const shared = new Set((await Promise.all(near.map(({ one }) => linesIn(one)))).flat());
     return (await linesIn(oid)).filter((line) => !shared.has(line));
   };
+  return { linesIn, own };
+}
+
+/**
+ * `base` の話 `path` が、`other` でも同じ名前のままか（直しただけか）を返す口。言えなければ false
+ */
+export function storyStayer(base: StoryTree, other: StoryTree, read: ReadStory): (path: string) => Promise<boolean> {
+  const folderAt = compareFolders(base, other);
+  const { linesIn, own } = lineReader(read);
+  return async (path) => {
+    const [was, now] = [base.get(path), other.get(path)];
+    if (was === undefined || now === undefined) return false;
+    const { before, after, steady } = folderAt(path);
+    if (!steady) return false;
+    if (was === now) return true;
+    const lines = await own(path, was, before);
+    if (sizeOf(lines) < ENOUGH) return false;
+    const alone = before.length === after.length && before.every(([name, oid]) => name === path || other.get(name) === oid);
+    if (kept(lines, await linesIn(now)) < (alone ? REWRITTEN : CLOSE)) return false;
+    const added = await Promise.all(after.filter(([name]) => !base.has(name)).map(([, one]) => linesIn(one)));
+    return added.every((one) => kept(lines, one) < SAME);
+  };
+}
+
+/** `base` の話 `path` が、`other` のどの名前になったかを返す口 */
+export function storyFollower(base: StoryTree, other: StoryTree, read: ReadStory): (path: string) => Promise<StoryPlace> {
+  const folderAt = compareFolders(base, other);
+  const { linesIn, own: ownLines } = lineReader(read);
 
   return async (path) => {
     const { before, after, same, steady } = folderAt(path);
@@ -123,6 +152,17 @@ export function storyFollower(
     if (place) return place[0];
     return now !== undefined && before.some(([, one]) => one === now) ? null : undefined;
   };
+}
+
+/** 1行も重ならないか。空の話は、何とも言えない */
+export function sharesNoLine(before: string, after: string): boolean {
+  const [a, b] = [linesOf(before), linesOf(after)];
+  return a.length > 0 && b.length > 0 && kept(a, b) === 0;
+}
+
+/** 合本の中の同じ1話か。大半の行が残っていれば、その話を直しただけとみる */
+export function isSamePart(before: string, after: string): boolean {
+  return kept(linesOf(before), linesOf(after)) >= CLOSE;
 }
 
 /** 中身どうしが、同じ話を書き進めた物か（分かれる前の中身が半分より多く残っているか） */

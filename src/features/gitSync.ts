@@ -44,6 +44,7 @@ import {
 } from "../core/logger";
 import { buildSyncTarget, describeCompanions } from "../core/syncTarget";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
+import { isPostingLedgerPath } from "../core/postingStoryShift";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 
 /**
@@ -54,6 +55,9 @@ import { isWorkFolderPresent } from "../core/workFolderPresence";
 export function describeReceiveOverlap(files: readonly string[]): string {
   const classified = classifyConflicts(files);
   const authored = [...classified.manuscripts, ...classified.settings];
+  if (authored.length > 0 && authored.every(isPostingLedgerPath)) {
+    return `投稿の記録を2台の話の並びに合わせる必要があるため、GitHub からは受け取りませんでした。「${saveAndSyncLabel()}」を押すと合わせます。`;
+  }
   return (
     "GitHub で変わったファイルを、このパソコンでも直しているため" +
     (authored.length > 0 ? `（${listFileNames(authored)}）` : "") +

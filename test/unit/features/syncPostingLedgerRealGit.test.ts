@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import { runGit } from "../../../src/core/git";
+import { readIncomingOverlap, runGit } from "../../../src/core/git";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
@@ -163,5 +163,92 @@ describe.each(PLACE_SHAPES)("2台で投稿の記録と話の並びを変えた�
 
     expect(marks(two.here)).toEqual(right("甲", "乙", "丙", "新"));
     expect(two.remoteText(POSTING)).toBe(two.here.read(POSTING));
+  });
+
+  /** 合流を手で始めて、記録の前で止める */
+  const stopHalfway = async (here: Story, there: Story): Promise<void> => {
+    two.sendFromThere(filesOf(there));
+    for (const [file, text] of Object.entries(filesOf(here))) two.here.write(file, text);
+    two.here.git("add", "-A");
+    two.here.git("commit", "-qm", "こちらの記録");
+    await runGit(["merge", "--no-commit", "origin/main"], two.here.root, 30_000);
+  };
+
+  test("合流の途中で書いた順位・作品情報・番号も残る", async () => {
+    await stopHalfway(publish(START, "丙"), insert(START, 3, "新"));
+    const book = JSON.parse(two.here.read(POSTING)) as Record<string, unknown[]>;
+    book.rankings.push({ site: "narou", recordedAt: "2026-12-09T09:00:00.000Z", board: "日間", rank: 3 });
+    two.here.write(POSTING, JSON.stringify(book, null, 2));
+    await sync();
+
+    expect(marks(two.here)).toEqual(right("甲", "乙", "丙"));
+    expect((JSON.parse(two.here.read(POSTING)) as { rankings: unknown[] }).rankings).toHaveLength(1);
+    expect(two.remoteText(POSTING)).toBe(two.here.read(POSTING));
+  });
+
+  test("合流の途中でこのパソコンが話を差し込んでも、番号は出した話に付く", async () => {
+    await stopHalfway(publish(START, "丙"), insert(START, 4, "新"));
+    // 合わせ終わった並び（甲乙丙新丁戊）の2へ差し込む
+    const halfway: Story = { names: ["甲", "乙", "丙", "新", "丁", "戊"], posted: ["甲", "乙", "丙"] };
+    for (const [file, text] of Object.entries(filesOf(insert(halfway, 2, "別")))) two.here.write(file, text);
+    await sync();
+    expect(marks(two.here)).toEqual(right("甲", "乙", "丙"));
+  });
+
+  test.each<[string, boolean]>([
+    ["このパソコン", true],
+    ["もう1台", false],
+  ])("%sが初めて投稿を記録し、もう片方が差し込んだ", async (_, mine) => {
+    // 記録のファイルそのものが、まだ無い作品
+    two.sendFromThere({ [POSTING]: undefined }, "記録を始める前");
+    two.here.git("merge", "-q", "--ff-only", "origin/main");
+    const first = filesOf(publish({ ...START, posted: [] }, "甲", "乙", "丙"));
+    const { [POSTING]: _none, ...moved } = filesOf(insert(START, 2, "新"));
+    two.sendFromThere(mine ? moved : first);
+    for (const [file, text] of Object.entries(mine ? first : moved)) two.here.write(file, text);
+    await sync();
+    expect(screen.quickPicks, "選ぶ窓が出ました").toEqual([]);
+    expect(marks(two.here)).toEqual(right("甲", "乙", "丙"));
+  });
+
+  test("末尾の話の前へ差し込んで、その末尾の話も直した：番号は別の話に付かない", async () => {
+    const there = filesOf(insert(START, 5, "新"));
+    there[fileOf(6)] += "書き足した文。\n";
+    two.sendFromThere(there);
+    for (const [file, text] of Object.entries(filesOf(publish(START, "戊")))) two.here.write(file, text);
+    await sync();
+    expect(marks(two.here).filter((one) => one.startsWith("新") && !one.includes("番号なし"))).toEqual([]);
+    expect(postsOn(two.here).every((one) => one.answeredAlone)).toBe(true);
+  });
+
+  test("git から話の中身を読めなければ、合わせずに元へ戻す（印を消したまま送らない）", async () => {
+    two.sendFromThere(filesOf(insert(START, 2, "新")));
+    for (const [file, text] of Object.entries(filesOf(publish(START, "丙")))) two.here.write(file, text);
+    let reads = 0;
+    const flaky: typeof runGit = async (args, cwd, timeout, options) =>
+      args[0] === "cat-file" && ++reads > 3 ? { code: -1, stdout: "", stderr: "時間切れ" } : runGit(args, cwd, timeout, options);
+    await syncAllWorks({
+      registry: { list: () => two.works } as unknown as WorkRegistry,
+      monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
+      run: flaky,
+    });
+    expect(marks(two.here)).toEqual(right("甲", "乙", "丙"));
+    expect(two.here.git("ls-files", "-u").trim()).toBe("");
+    expect((JSON.parse(two.remoteText(POSTING)) as { posts: Post[] }).posts).toHaveLength(2);
+  });
+
+  test("受け取るだけの口は、話を直しただけ・順位を書いただけでは断らない。差し込みなら断る", async () => {
+    const edited = filesOf(START);
+    edited[fileOf(3)] += "書き足した文。\n";
+    edited[fileOf(4)] += "書き足した文。\n";
+    two.sendFromThere({ ...edited, "設定/メモ.md": "メモ\n" });
+    two.here.write(POSTING, filesOf(publish(START, "丙"))[POSTING]);
+    expect(await readIncomingOverlap(two.here.root, "origin/main", runGit)).toEqual([]);
+    two.sendFromThere(filesOf(insert(START, 4, "新")));
+    expect(await readIncomingOverlap(two.here.root, "origin/main", runGit)).toEqual([two.inRepo(POSTING)]);
+    const book = JSON.parse(filesOf(START)[POSTING]) as { rankings: unknown[] };
+    book.rankings.push({ site: "narou", recordedAt: "2026-12-09T09:00:00.000Z", board: "日間", rank: 3 });
+    two.here.write(POSTING, `${JSON.stringify(book, null, 2)}\n`);
+    expect(await readIncomingOverlap(two.here.root, "origin/main", runGit)).toEqual([]);
   });
 });

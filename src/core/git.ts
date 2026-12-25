@@ -1,4 +1,4 @@
-import { isPostingLedgerPath, postingsAcrossStories, type ChangedFile } from "./postingStoryShift";
+import { isPostingLedgerPath, postingsAcrossStories, touchesPostingMarks, type ChangedFile } from "./postingStoryShift";
 import { execFile } from "node:child_process";
 // 同じ場所かの判定は `locationCompare` が持つ。**写しを作らない**——
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
@@ -1114,13 +1114,22 @@ export async function readIncomingOverlap(
   const overlap = arriving.filter((name) => mine.has(overlapKey(name)));
   // 投稿の記録と話の並びが別々に変わった形は、名前は重ならないのに、印が別の話に付く（設計書5.5.18）
   if (![...local, ...arriving].some(isPostingLedgerPath)) return overlap;
-  const kinds = await run(["diff-tree", "-r", "-z", "--name-status", "--no-renames", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
-  if (kinds.code !== 0) return undefined;
-  const status = splitNulPaths(kinds.stdout);
-  const crossed = postingsAcrossStories(
-    readStatusPorcelain(working.stdout),
-    status.flatMap((kind, at) => (at % 2 === 0 && status[at + 1] !== undefined ? [{ file: status[at + 1], edited: kind === "M" }] : []))
-  );
+  const raw = ["--raw", "-z", "--no-abbrev", "--no-renames", "--no-relative", REWRITTEN_PAIR];
+  const kinds = await run(["diff-tree", "-r", ...raw, "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+  const localKinds = await run(["diff", ...raw, "HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (kinds.code !== 0 || localKinds.code !== 0) return undefined;
+  const changedHere = readRawDiff(localKinds.stdout);
+  const listed = new Set(changedHere.map(({ file }) => file));
+  // まだ git が知らない新しいファイルは、差分には出ない
+  const untracked = local.filter((file) => !listed.has(file)).map((file) => ({ file, edited: false }));
+  const crossed: string[] = [];
+  for (const file of postingsAcrossStories([...changedHere, ...untracked], readRawDiff(kinds.stdout))) {
+    // 順位や読者の反応を書いただけなら、印は動かない
+    const lines = await run(["diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", "--", `:(top,literal)${file}`], cwd, LOCAL_TIMEOUT_MS);
+    const arrivingLines = await run(["diff", "-U0", "--no-color", "--no-ext-diff", "HEAD", target, "--", `:(top,literal)${file}`], cwd, LOCAL_TIMEOUT_MS);
+    if (lines.code !== 0 || arrivingLines.code !== 0) return undefined;
+    if (untracked.some((one) => one.file === file) || touchesPostingMarks(`${lines.stdout}\n${arrivingLines.stdout}`)) crossed.push(file);
+  }
   return [...new Set([...overlap, ...crossed])];
 }
 
@@ -1414,24 +1423,38 @@ export async function readPendingPaths(
  * 元の道が前置きなしで来る。** 両方を返す（元の場所の作品も変わっている）。
  */
 export function parseStatusPorcelainPaths(stdout: string): string[] {
-  return readStatusPorcelain(stdout).map(({ file }) => file);
-}
-
-/** 上と同じ。名前はそのままで中身だけが変わったものかも返す */
-function readStatusPorcelain(stdout: string): ChangedFile[] {
   const fields = splitNulPaths(stdout);
-  const paths: ChangedFile[] = [];
+  const paths: string[] = [];
   for (let index = 0; index < fields.length; index++) {
     const field = fields[index];
     if (field.length < 4) continue;
     const code = field.slice(0, 2);
-    paths.push({ file: field.slice(3), edited: /^[ M]{2}$/.test(code) });
+    paths.push(field.slice(3));
     if (/[RC]/.test(code) && index + 1 < fields.length) {
       index++;
-      paths.push({ file: fields[index], edited: false });
+      paths.push(fields[index]);
     }
   }
   return paths;
+}
+
+/** 半分近くが置き換わったファイルを、git に「書き換わった」（M に数字が付く）と言わせる指定 */
+const REWRITTEN_PAIR = "-B40%/40%";
+
+/**
+ * `--raw -z` の差分。同じ文を直しただけ（`edited`）と言うのは、書き換わっておらず、中身がほかの変わった
+ * ファイルから来たのでもないとき（短い話を入れ替えると、git は書き換わったと言わない）
+ */
+function readRawDiff(stdout: string): ChangedFile[] {
+  const fields = splitNulPaths(stdout);
+  const rows = fields.flatMap((field, at) => {
+    const file = fields[at + 1];
+    if (!field.startsWith(":") || at % 2 !== 0 || file === undefined) return [];
+    const [, , before, after, kind] = field.split(" ");
+    return [{ file, before, after, kind }];
+  });
+  const old = new Set(rows.map(({ before }) => before));
+  return rows.map(({ file, after, kind }) => ({ file, edited: kind === "M" && !old.has(after) }));
 }
 
 /** NUL区切りのパス一覧をほどく。**区切りはエスケープで書く**（生の制御文字を置かない） */

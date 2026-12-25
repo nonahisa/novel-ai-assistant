@@ -1,3 +1,4 @@
+// ログの書き先：呼ぶ側が向ける——合流も記録も、置き場の代表の作品のログへ向けてからここへ来る
 import * as vscode from "vscode";
 import * as paths from "../core/paths";
 import { fromLfText, toLf } from "../core/eolSpace";
@@ -22,13 +23,15 @@ export async function placePostings(
   root: string,
   jobs: readonly PostingJob[],
   sideFiles: readonly string[],
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  workingTree = false
 ): Promise<PostingSettlement> {
   const settled = await settlePostings(
     root,
     jobs,
     {
       sideFiles,
+      workingTree,
       current: async (file) => {
         const bytes = await readBytes(paths.join(root, file));
         return bytes && new TextDecoder().decode(bytes);
@@ -55,7 +58,7 @@ export async function settlePostingsBeforeRecord(root: string, run: GitCommandRu
   // 残す文が決まっていなければ、このあとの記録が断る
   if (waiting.code !== 0 || waiting.stdout !== "") return true;
   const jobs = await planPostings(root, "MERGE_HEAD", run);
-  return jobs !== undefined && (await placePostings(root, jobs, [], run)).failed === undefined;
+  return jobs !== undefined && (await placePostings(root, jobs, [], run, true)).failed === undefined;
 }
 
 export const POSTINGS_NOT_SETTLED =

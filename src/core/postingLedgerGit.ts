@@ -1,5 +1,5 @@
 import { runGit, type GitCommandRunner } from "./git";
-import { canMergePosting, mergePostingLedgers, needsStoryMerge, samePostingLedger, type PostingTexts, type PostingTrees } from "./postingLedgerMerge";
+import { canMergePosting, EMPTY_POSTING_TEXT, mergePostingLedgers, needsStoryMerge, samePostingLedger, type PostingTexts, type PostingTrees } from "./postingLedgerMerge";
 import { isPostingLedgerPath } from "./postingStoryShift";
 
 /**
@@ -18,6 +18,26 @@ export interface PostingJob {
 }
 
 const TIMEOUT_MS = 30_000;
+
+/** 同時に起こす git の数。話の多い作品で、何百も一度に起こさない */
+const READING = 8;
+
+function limited<T, R>(most: number, work: (input: T) => Promise<R>): (input: T) => Promise<R> {
+  let running = 0;
+  const waiting: Array<() => void> = [];
+  return async (input) => {
+    if (running >= most) await new Promise<void>((resolve) => waiting.push(resolve));
+    else running++;
+    try {
+      return await work(input);
+    } finally {
+      const next = waiting.shift();
+      // 空きは、待っている次の1つへそのまま渡す
+      if (next) next();
+      else running--;
+    }
+  };
+}
 
 /** 1行「権限 種類 番号<タブ>道」（`ls-tree`）と「権限 番号 版<タブ>道」（`ls-files -s`）を読む */
 function readTree(stdout: string, oidAt: number): Map<string, string> {
@@ -60,7 +80,7 @@ export async function planPostings(
 ): Promise<PostingJob[] | undefined> {
   const [head, theirs] = [await treeOf(root, "HEAD", run), await treeOf(root, incoming, run)];
   if (!head || !theirs) return undefined;
-  const ledgers = [...head.keys()].filter((file) => isPostingLedgerPath(file) && theirs.has(file));
+  const ledgers = [...new Set([...head.keys(), ...theirs.keys()])].filter(isPostingLedgerPath);
   if (ledgers.length === 0) return [];
   const split = await run(["merge-base", "HEAD", incoming], root, TIMEOUT_MS);
   // 1 は、共通の記録が無い（別々に作った置き場）
@@ -73,12 +93,24 @@ export async function planPostings(
     const shown = await run(["cat-file", "blob", oid], root, TIMEOUT_MS);
     return shown.code === 0 ? shown.stdout : undefined;
   };
+  const readStory = limited(READING, async (oid: string): Promise<string> => {
+    const text = await read(oid);
+    if (text === undefined) throw new Error(`git から中身を読めませんでした（${oid}）`);
+    return text;
+  });
   const jobs: PostingJob[] = [];
   for (const file of ledgers) {
-    const [baseOid, oursOid, theirsOid] = [base.get(file), head.get(file) as string, theirs.get(file) as string];
+    const [baseOid, oursOid, theirsOid] = [base.get(file), head.get(file), theirs.get(file)];
+    // 片方で記録のファイルごと消した
+    if (baseOid !== undefined && (oursOid === undefined || theirsOid === undefined)) continue;
     // どちらの PC でも、記録が変わっていない
     if (oursOid === theirsOid && oursOid === baseOid) continue;
-    const [baseText, ours, theirsText] = [baseOid === undefined ? undefined : await read(baseOid), await read(oursOid), await read(theirsOid)];
+    const [baseText, ours, theirsText] = [
+      baseOid === undefined ? undefined : await read(baseOid),
+      // 片方の PC が初めて記録した。もう片方は、まだ何も記録していない
+      oursOid === undefined ? EMPTY_POSTING_TEXT : await read(oursOid),
+      theirsOid === undefined ? EMPTY_POSTING_TEXT : await read(theirsOid),
+    ];
     if (ours === undefined || theirsText === undefined || (baseOid !== undefined && baseText === undefined)) return undefined;
     const prefix = workPrefix(file, [head, theirs]);
     const texts: PostingTexts = {
@@ -87,7 +119,7 @@ export async function planPostings(
       ours,
       theirs: theirsText,
     };
-    const trees = { base: inWork(base, prefix), ours: inWork(head, prefix), theirs: inWork(theirs, prefix), read };
+    const trees = { base: inWork(base, prefix), ours: inWork(head, prefix), theirs: inWork(theirs, prefix), read: readStory };
     if (needsStoryMerge(texts, trees) && canMergePosting(texts)) jobs.push({ file, prefix, texts, trees });
   }
   return jobs;
@@ -110,6 +142,8 @@ export async function settlePostings(
   jobs: readonly PostingJob[],
   options: {
     sideFiles?: readonly string[];
+    /** 索引でなく、いま作業中のファイルの並びで見る（このあと `add -A` で全部を記録する道） */
+    workingTree?: boolean;
     /** いま置いてある記録（読めなければ undefined） */
     current: (file: string) => Promise<string | undefined>;
     place: (file: string, text: string) => Promise<boolean>;
@@ -122,16 +156,35 @@ export async function settlePostings(
   if (listed.code !== 0) return { changed, failed: jobs[0].file };
   const waiting = new Set((await unmergedOf(root, run)) ?? jobs.map((job) => job.file));
   const merged = readTree(listed.stdout, 1);
-  for (const file of options.sideFiles ?? []) {
-    const hashed = await run(["hash-object", "--", file], root, TIMEOUT_MS);
-    if (hashed.code !== 0) return { changed, failed: jobs[0].file };
-    merged.set(file, hashed.stdout.trim());
+  const fresh = [...(options.sideFiles ?? [])];
+  const made = new Map<string, string>();
+  if (options.workingTree) {
+    const touched = await run(["ls-files", "-m", "-d", "-o", "--exclude-standard", "--full-name", "-z", "--", ":/"], root, TIMEOUT_MS);
+    const gone = await run(["ls-files", "-d", "--full-name", "-z", "--", ":/"], root, TIMEOUT_MS);
+    if (touched.code !== 0 || gone.code !== 0) return { changed, failed: jobs[0].file };
+    const removed = new Set(gone.stdout.split("\u0000").filter((name) => name !== ""));
+    for (const file of removed) merged.delete(file);
+    const names = new Set(touched.stdout.split("\u0000").filter((name) => name !== "" && !removed.has(name)));
+    fresh.push(...[...names].filter((name) => /\.(txt|md)$/i.test(name)));
   }
+  for (const file of fresh) {
+    // まだ索引に無い中身も読めるように、置き場へも書く（記録するときに git がどのみち書くもの）
+    const hashed = await run(["hash-object", "-w", "--", file], root, TIMEOUT_MS);
+    if (hashed.code !== 0) return { changed, failed: jobs[0].file };
+    made.set(file, hashed.stdout.trim());
+  }
+  for (const [file, oid] of made) merged.set(file, oid);
   for (const job of jobs) {
     // 食い違ったままの記録には印の行が入っていて、読めない
     const now = waiting.has(job.file) ? undefined : await options.current(job.file);
     const texts = now === undefined ? job.texts : { ...job.texts, now };
-    const text = await mergePostingLedgers(texts, { ...job.trees, merged: inWork(merged, job.prefix) });
+    let text: string | undefined;
+    try {
+      text = await mergePostingLedgers(texts, { ...job.trees, merged: inWork(merged, job.prefix) });
+    } catch {
+      // 話の中身を読めなかった。分からないまま合わせると、正しい印が消えたまま送られる
+      return { changed, failed: job.file };
+    }
     if (text === undefined) return { changed, failed: job.file };
     if (now !== undefined && samePostingLedger(now, text)) continue;
     if (!(await options.place(job.file, text))) return { changed, failed: job.file };
