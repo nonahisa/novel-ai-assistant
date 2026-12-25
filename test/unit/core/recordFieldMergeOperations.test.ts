@@ -601,10 +601,29 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
       expect(settle(before, "白髪まじりの黒髪", "金髪")).toEqual([["白髪まじりの黒髪", 0], ["白髪まじりの黒髪", 0]]);
     });
 
-    test("最後の話が同じ値どうしなら、操作した画面と同じく、先に出た値にする", () => {
+    test("最後の話が同じ値どうしで、どれを選んだか分からなければ、黙って決めずに食い違いを残す", () => {
       const before = { ...readBefore, appearance: "黒髪", changes: [change("黒髪", [8])], conflicts: [clash([["黒髪", [8]], ["金髪", [3, 8]]])] };
-      expect(promoteConflictToChanges(before, "appearance", { confirmedByAuthor: true })?.currentValue).toBe("金髪");
-      expect(settle(before, "金髪", "銀髪")).toEqual([["金髪", 0], ["金髪", 0]]);
+      expect(settle(before, "金髪", "銀髪")).toEqual([["黒髪", 1], ["黒髪", 1]]);
+      // 前から認めていた値の話数が、足した話数と混ざる形。画面で選んだのは黒髪
+      const mixed = { ...readBefore, appearance: "黒髪", changes: [change("黒髪", []), change("茶髪", [2])], conflicts: [clash([["黒髪", [4]], ["茶髪", [4]]])] };
+      expect(settle(mixed, "黒髪", "坊主")).toEqual([["黒髪", 1], ["黒髪", 1]]);
+      // あとの抽出が本体を変えていなければ、選んだ値が分かる
+      const promoted = applyPromotion(before, "appearance", promoteConflictToChanges(before, "appearance", { confirmedByAuthor: true })!);
+      for (const result of bothFrom(before, promoted, panel(before, { authorNotes: "メモ" }, "あちら"))) expect(result).toMatchObject({ appearance: "金髪", conflicts: [] });
+    });
+
+    test("1つを誤りとして落とし、残った、前から認めていた値どうしを変化と決めたら、選んだ値が入る", () => {
+      const before = { ...readBefore, appearance: "茶髪", changes: [change("赤毛", [4]), change("金髪", [6])], conflicts: [clash([["黒髪", [3]], ["赤毛", [4]], ["金髪", [6]]])] };
+      const dropped = dropConflictValue(before, "appearance", "黒髪", AT.こちら)!.character;
+      const promoted = applyPromotion(dropped, "appearance", promoteConflictToChanges(dropped, "appearance", { confirmedByAuthor: true })!);
+      expect(promoted.appearance).toBe("金髪");
+      for (const result of bothFrom(before, promoted, panel(before, { authorNotes: "メモ" }, "あちら"))) expect(result).toMatchObject({ appearance: "金髪", conflicts: [] });
+    });
+
+    test("本体の前後に空白があっても、落とした値とみなす", () => {
+      const before = { ...readBefore, appearance: " 黒髪", changes: [], conflicts: [clash([["黒髪", [1]], ["金髪", [1]]])] };
+      const operated = { ...dropConflictValue(before, "appearance", "黒髪", AT.こちら)!.character, appearance: "金髪" };
+      for (const result of bothFrom(before, operated, panel(before, { authorNotes: "メモ" }, "あちら"))) expect(result).toMatchObject({ appearance: "金髪", conflicts: [] });
     });
 
     test("本体に無い値を誤りとして落としただけなら、本体は変えない", () => {

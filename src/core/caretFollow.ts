@@ -79,64 +79,96 @@ function caretAcross(before, after, at) {
   if (place.from === place.to) return place.from === 0 ? 0 : startOf(place.from) - 1;
 
   /* カーソルの行そのものが変わった。変わらない行に挟まれた中で行き先を選ぶ */
-  const context = caretByContext(olds, news, place, row, col);
   const similar = caretByLine(line, news, place, col);
-  /* 行の終わりなど、前後の字が短くしかそろわない所では、行の全体がずっとよくそろうほうを採る */
-  const found = context !== null && context.own * 2 >= similar.own ? context : similar;
+  const aligned = caretByAlign(olds, news, place, row, col, similar.row);
+  /* 字の突き合わせが短い切れ端しかそろえられない所では、行の全体がずっとよくそろうほうを採る */
+  const found = aligned !== null && aligned.own * 2 >= similar.own ? aligned : similar;
   return startOf(found.row) + caretOutOfNotation(line, col, news[found.row], found.col);
 }
 
-/** 前後の字を見比べる長さの上限（同じ文の並ぶ原稿で、見比べが長くなりすぎないように） */
-const CARET_CONTEXT_MAX = 60;
+/** 1字ずつ突き合わせる大きさの上限（前の字数×後の字数）。越えたら、カーソルの行のまわりだけで突き合わせる */
+const CARET_CELLS_MAX = 1500000;
+/** 突き合わせを途切れさせる重さ。小さいと、離れた所の「は」「。」を拾い集めてそろったことにする */
+const CARET_GAP = 6;
 
 /**
- * カーソルの前後の字が、いちばん長くそろう所。行が分かれた・つながった・行をまたいで削られたときは、
- * 行どうしを見比べても行き先が決まらない。同じだけそろう所が並ぶときは、元の場所に近い行。
- * 偶然の一致（「た。」など）しか無ければ null
+ * 変わらない行に挟まれた範囲を、頭から順に1字ずつ突き合わせて、カーソルの前後の字がどこへ行ったかを見る。
+ * 順を守るので、似た書き出しの別の行へは飛ばない。行が分かれた・つながった・ルビや文が足されたのも、同じ1つの
+ * 決まりで決まる。カーソルのすぐ前の字と続けてそろう字が短すぎれば null
  */
-function caretByContext(olds, news, place, row, col) {
-  const line = olds[row];
-  const old = "\n" + olds.slice(place.oldFrom, place.oldTo).join("\n") + "\n";
-  const now = "\n" + news.slice(place.from, place.to).join("\n") + "\n";
+function caretByAlign(olds, news, place, row, col, likely) {
+  let oldFrom = place.oldFrom, oldTo = place.oldTo, from = place.from, to = place.to;
+  const size = function (lines, start, end) {
+    let sum = 1;
+    for (let i = start; i < end; i++) sum += lines[i].length + 1;
+    return sum;
+  };
+  /* 大きすぎれば、前はカーソルの行、後はそれにいちばん似た行のまわりだけにする */
+  for (let near = 256; size(olds, oldFrom, oldTo) * size(news, from, to) > CARET_CELLS_MAX; near = near >> 1) {
+    if (near === 0) return null;
+    oldFrom = Math.max(place.oldFrom, row - near);
+    oldTo = Math.min(place.oldTo, row + near + 1);
+    from = Math.max(place.from, likely - near);
+    to = Math.min(place.to, likely + near + 1);
+  }
+  const old = "\n" + olds.slice(oldFrom, oldTo).join("\n") + "\n";
+  const now = "\n" + news.slice(from, to).join("\n") + "\n";
   let at = 1 + col;
-  for (let i = place.oldFrom; i < row; i++) at += olds[i].length + 1;
-  let best = null;
-  let rowNow = place.from;
-  let start = 1;
-  /* 行の頭からカーソルまでがそのままの所 */
-  const kept = [];
-  for (let p = 1; p < now.length; p++) {
-    let head = 0;
-    while (head < CARET_CONTEXT_MAX && head < at && head < p && old[at - 1 - head] === now[p - 1 - head]) head++;
-    let foot = 0;
-    while (foot < CARET_CONTEXT_MAX && at + foot < old.length && p + foot < now.length && old[at + foot] === now[p + foot]) foot++;
-    const own = Math.min(head, col) + Math.min(foot, line.length - col);
-    if (own >= 2 || (own > 0 && own * 2 >= line.length)) {
-      const far = Math.abs(rowNow - place.from - place.nth);
-      const sum = head + foot;
-      const here = { row: rowNow, col: p - start, own: own, sum: sum, far: far, foot: foot };
-      if (best === null || sum > best.sum || (sum === best.sum && far < best.far)) best = here;
-      if (col >= 3 && head >= Math.min(col, CARET_CONTEXT_MAX)) kept.push(here);
+  for (let i = oldFrom; i < row; i++) at += olds[i].length + 1;
+
+  const h = old.length, w = now.length, across = w + 1;
+  /* run＝直前の字までそろっている形の最大、gap＝途切れている形の最大。trail に来た道を残す。同点なら切れ目を後ろへ寄せる（打っていた所のすぐ後ろに文が足された形と読む） */
+  let run = new Int32Array(across).fill(-1000000000), gap = new Int32Array(across).fill(-CARET_GAP);
+  const trail = new Uint8Array((h + 1) * across);
+  run[0] = 0;
+  for (let j = 1; j <= w; j++) trail[j] = 8;
+  for (let i = 1; i <= h; i++) {
+    const nextRun = new Int32Array(across).fill(-1000000000), nextGap = new Int32Array(across).fill(-CARET_GAP);
+    trail[i * across] = 4;
+    for (let j = 1; j <= w; j++) {
+      let mark = 0;
+      if (old[i - 1] === now[j - 1]) {
+        const on = run[j - 1], off = gap[j - 1];
+        if (on > off) { nextRun[j] = on + 2; mark = 1; } else nextRun[j] = off + 2;
+      }
+      const up = gap[j], left = nextGap[j - 1], close = nextRun[j] - CARET_GAP;
+      if (close >= up && close >= left) nextGap[j] = close;
+      else if (up >= left) { nextGap[j] = up; mark |= 4; }
+      else { nextGap[j] = left; mark |= 8; }
+      trail[i * across + j] = mark;
     }
-    if (now[p] === "\n") { rowNow++; start = p + 1; }
+    run = nextRun;
+    gap = nextGap;
   }
-  if (best === null) return null;
-  /*
-    すぐ後ろに文が足されると、足された文の後ろのほうがよくそろう。行の頭からカーソルまでがそのままの所が、
-    選んだ行の中か、そこから分かれた手前の行にあれば、そちら。ほかの行からは採らない（同じ書き出しの別の行へ飛ぶ）
-  */
-  const rest = Math.min(line.length - col, CARET_CONTEXT_MAX);
-  let twin = false;
-  for (let i = Math.max(place.oldFrom, row - 2); i < row; i++) {
-    if (olds[i].slice(0, col) === line.slice(0, col)) twin = true;
+  const pair = new Int32Array(h).fill(-1);
+  let i = h, j = w, on = run[w] >= gap[w];
+  while (i > 0 && j > 0) {
+    const mark = trail[i * across + j];
+    if (on) { pair[i - 1] = j - 1; on = (mark & 1) === 1; i--; j--; }
+    else if (mark & 4) i--;
+    else if (mark & 8) j--;
+    else on = true;
   }
-  let chosen = null;
-  for (const here of kept) {
-    const above = best.row - here.row;
-    if (above !== 0 && (above < 0 || above > 2 || twin || best.foot < rest)) continue;
-    if (chosen === null || here.row > chosen.row || (here.row === chosen.row && here.sum > chosen.sum)) chosen = here;
-  }
-  return chosen !== null ? chosen : best;
+
+  const line = olds[row];
+  const start = at - col;
+  /* カーソルの行の中で、place の字から続けてそろっている字数 */
+  const streak = function (place, step) {
+    let n = 0;
+    for (let k = place; k >= start && k < start + line.length && pair[k] >= 0 && pair[k] === pair[place] + (k - place); k += step) n++;
+    return n;
+  };
+  const head = col > 0 ? streak(at - 1, -1) : 0;
+  const foot = col < line.length ? streak(at, 1) : 0;
+  let own = head + foot;
+  let p = head > 0 ? pair[at - 1] + 1 : foot > 0 ? pair[at] : -1;
+  if (own < 2 && own * 2 < line.length) return null;
+  /* 前の字は離れた切れ端で、後ろのほうがずっと長く続くなら、後ろの字の前 */
+  if (head > 0 && foot > 0 && head < 2 && foot > 3) p = pair[at];
+  let rowNow = from;
+  let begin = 1;
+  for (let k = 1; k < p; k++) if (now[k] === "\n") { rowNow++; begin = k + 1; }
+  return { row: rowNow, col: p - begin, own: own };
 }
 
 /**

@@ -118,7 +118,9 @@ function carrySettledConflicts(
           : decided;
     const settledAsChange =
       !stillOpen &&
-      choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) &&
+      (choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) ||
+        // 誤りを落としても2つ以上残るのに片づいているなら、残りを「変化」と決めている（前から認めていた値どうし）
+        (dropped.length > 0 && rest.length > 1 && rest.every((text) => nowConfirmed.has(at({ field, value: text }))))) &&
       // 本体を決められないなら、食い違いを残して作者に選んでもらう
       (!isText || !untouched(String(field)) || chosen !== undefined);
     if (!settledAsChange && dropped.length === 0) continue;
@@ -152,7 +154,9 @@ function carrySettledConflicts(
     // 読みは名前に付くもの。名前も置き換えたなら、新しい名前の読みがもう入っている
     const ofOldName = field === "reading" && base.name !== value.name;
     // 落としただけの操作が本体を変えるのは、本体の値が誤りとされたときだけ（`dropConflictValue` と同じ）
-    const bodyMoves = settledAsChange || nowRejected.has(at({ field, value: base[String(field)] }));
+    const was = base[String(field)];
+    const bodyMoves =
+      settledAsChange || (typeof was === "string" && [was, was.trim()].some((text) => nowRejected.has(at({ field, value: text }))));
     if (isText && !ofOldName && untouched(String(field)) && chosen !== undefined && !stillOpen && bodyMoves) {
       value[String(field)] = chosen;
     }
@@ -160,17 +164,19 @@ function carrySettledConflicts(
 }
 
 /**
- * 変化のうち、いちばん後ろの話の値。話数が無ければ決められない。同じ話で並んだら、先に出た値
- * （操作した画面の `promoteConflictToChanges` と同じ決め方）
+ * 変化のうち、いちばん後ろの話の値。話数が無ければ決められない。**違う値が同じ話で並んでも決めない**——画面は
+ * 食い違いの話数で選ぶが、変化の記録では前からの話数と混ざるので、選んだ値を言い当てられない
  */
 function lastValue(changes: readonly Fields[]): string | undefined {
   const read = changes.flatMap((one) => {
     const chapters = Array.isArray(one.chapters) ? (one.chapters as unknown[]).filter((item): item is number => typeof item === "number") : [];
     return typeof one.value === "string" && chapters.length > 0
-      ? [{ value: one.value, first: Math.min(...chapters), last: Math.max(...chapters) }]
+      ? [{ value: one.value, last: Math.max(...chapters) }]
       : [];
   });
-  return read.sort((left, right) => right.last - left.last || left.first - right.first)[0]?.value;
+  const latest = Math.max(...read.map((one) => one.last));
+  const values = new Set(read.filter((one) => one.last === latest).map((one) => one.value));
+  return values.size === 1 ? [...values][0] : undefined;
 }
 
 /**
