@@ -90,12 +90,17 @@ function carrySettledConflicts(
     // なっているので、そのときは確定した変化の最後の値か、落とさなかった残りの1つから決める
     const written = reading[String(field)];
     const rest = choices.filter((text) => !nowRejected.has(at({ field, value: text })));
-    // 分かれたあとに認めた変化があれば、後ろの話の値。無ければ、誤りを落として残った1つ。前に認めただけの値は、
-    // 作者がいま選んだ値ではないので見ない
-    const approved = itemsOf(reading, "changes").some(
-      (one) => one.field === field && nowConfirmed.has(at(one)) && !wasConfirmed.has(at(one))
+    // 分かれたあとに認めた変化があれば、その中の後ろの話の値。無ければ、誤りを落として残った1つ。前に認めた値は
+    // （あとの抽出が言い方を詳しくしたものも）、作者がいま選んだ値ではないので見ない
+    const earlier = itemsOf(base, "changes").filter((one) => one.field === field && one.confirmed === true);
+    const approved = itemsOf(reading, "changes").filter(
+      (one) =>
+        one.field === field &&
+        nowConfirmed.has(at(one)) &&
+        !wasConfirmed.has(at(one)) &&
+        !earlier.some((old) => isReworded(old, one, "value"))
     );
-    const decided = (approved ? lastConfirmed(reading, field) : undefined) ?? (rest.length === 1 ? rest[0] : undefined);
+    const decided = lastValue(approved) ?? (rest.length === 1 ? rest[0] : undefined);
     // 食い違いの値は名前の置き換えで変わらない。置き換えた形で本体に入っているときだけ、その形を採る
     // （置き換えのあとに選んだ値へ当てると、名前と同じ字まで変わる）
     const inNewName =
@@ -150,11 +155,11 @@ function carrySettledConflicts(
   }
 }
 
-/** その欄で作者が認めた変化のうち、いちばん後ろの話の値。話数が無ければ決められない */
-function lastConfirmed(record: Fields, field: unknown): string | undefined {
+/** 変化のうち、いちばん後ろの話の値。話数が無ければ決められない */
+function lastValue(changes: readonly Fields[]): string | undefined {
   let best: { value: string; chapter: number } | undefined;
-  for (const one of itemsOf(record, "changes")) {
-    if (one.field !== field || one.confirmed !== true || typeof one.value !== "string") continue;
+  for (const one of changes) {
+    if (typeof one.value !== "string") continue;
     const chapters = Array.isArray(one.chapters) ? (one.chapters as unknown[]).filter((item): item is number => typeof item === "number") : [];
     const last = Math.max(...chapters);
     if (chapters.length > 0 && (!best || last > best.chapter)) best = { value: one.value, chapter: last };
@@ -190,7 +195,8 @@ function carryPastFacets(
   const now = itemsOf(reading, "personalityFacets");
   const known = itemsOf(base, "personalityFacets");
   const moved = known.flatMap((before) => {
-    const after = now.find((one) => one.value === before.value) ?? now.find((one) => isReworded(before, one, "value"));
+    const after = now.find((one) => one.value === before.value) ??
+      now.find((one) => !known.some((item) => item.value === one.value) && isReworded(before, one, "value"));
     return after && after.supersededBy !== before.supersededBy && typeof before.value === "string"
       ? [{ facet: before.value, was: before.supersededBy, next: after.supersededBy }]
       : [];
@@ -212,7 +218,10 @@ function carryPastFacets(
       known.find((one) => there && !now.some((item) => item.value === one.value) && isReworded(one, there, "value"));
     if (!old) return text;
     if (has(old.value)) return String(old.value);
-    const here = itemsOf(holder as unknown as Fields, "personalityFacets").find((one) => isReworded(old, one, "value"));
+    // 分かれる前からある別の面は、字を含んでいても（「優しいが臆病」と「臆病」）、詳しくした言い方ではない
+    const here = itemsOf(holder as unknown as Fields, "personalityFacets").find(
+      (one) => !known.some((item) => item.value === one.value) && isReworded(old, one, "value")
+    );
     return here ? String(here.value) : text;
   };
   for (const { facet: name, was } of moved) {
@@ -250,8 +259,9 @@ function carryPastFacets(
     if (!marked) return false;
     holder = marked.character;
   }
-  // 本体の文が面をつないだだけのものなら、面と一緒に直す。作者が書いた文には触らない
-  const composed = isBodyComposedOfFacets(value as unknown as Character);
+  // 本体の文が面をつないだだけのものなら、面と一緒に直す。作者が書いた文には触らない。分かれる前が手で書いた
+  // 文なら、いまの形がつないだ形と同じでも、作者が書き直したもの
+  const composed = [base, value].every((one) => isBodyComposedOfFacets(one as unknown as Character));
   value.personalityFacets = holder.personalityFacets;
   if (composed || untouched("personality")) value.personality = holder.personality;
   return true;

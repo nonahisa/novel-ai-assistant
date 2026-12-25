@@ -536,6 +536,40 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     }
   });
 
+  test("名前の似た別の面がもとからあれば、そちらを過去の面にしない", () => {
+    const facet = (value: string, chapters: number[]) => ({ value, chapters, evidence: null });
+    const before = { ...readBefore, personalityFacets: [facet("優しいが臆病", [1, 3]), facet("臆病", [1]), facet("勇敢", [2])], personality: "優しいが臆病／臆病／勇敢" };
+    const detailed = panel(
+      { ...before, personalityFacets: [before.personalityFacets[0], facet("臆病で人見知り", [1, 7]), before.personalityFacets[2]], personality: "優しいが臆病／臆病で人見知り／勇敢" },
+      { authorNotes: "メモ" },
+      "あちら"
+    );
+    for (const result of bothFrom(before, markPersonalityChange(before, "臆病", "勇敢")!.character, detailed)) {
+      expect(result?.personalityFacets.filter((one) => one.supersededBy).map((one) => one.value)).toEqual(["臆病で人見知り"]);
+      expect(result?.personality).toBe("優しいが臆病／勇敢");
+    }
+  });
+
+  test("手で書いた性格の文は、面をつないだ形と同じになっていても書き換えない", () => {
+    const facet = (value: string, chapter: number) => ({ value, chapters: [chapter], evidence: null });
+    const before = { ...readBefore, personalityFacets: [facet("臆病", 1), facet("勇敢", 2)], personality: "臆病／勇敢／海を愛する" };
+    const fixed = panel(before, { personality: "臆病／勇敢" }, "あちら");
+    for (const result of bothFrom(before, markPersonalityChange(before, "臆病", "勇敢")!.character, fixed)) {
+      expect(result?.personality).toBe("臆病／勇敢");
+    }
+  });
+
+  test("前に認めた後ろの話の値があっても、いま変化と決めた値になる", () => {
+    const gold = { ...readBefore.changes[0], field: "appearance", value: "金髪", chapters: [8], confirmed: true };
+    const before = { ...readBefore, changes: [...readBefore.changes, gold] };
+    const promoted = applyPromotion(before, "appearance", promoteConflictToChanges(before, "appearance", { confirmedByAuthor: true })!);
+    expect(promoted.appearance).toBe("白髪");
+    for (const appearance of ["赤毛", "明るい金髪"]) {
+      const operated = mergeExtractedCharacters([promoted], [{ data: { name: "ミナト", appearance, evidence: "根拠" }, chapters: [10] }]).characters[0];
+      for (const result of bothFrom(before, operated, panel(before, { role: "船大工" }, "あちら"))) expect(result?.appearance).toBe("白髪");
+    }
+  });
+
   test("もう片側で書き直した紹介は、名前の置き換えで書き換えない", () => {
     for (const result of both(rename(readBefore), panel(readBefore, { summary: "ミナトは泳げない" }, "あちら"))) {
       expect(result).toMatchObject({ name: RENAMED, summary: "ミナトは泳げない" });
