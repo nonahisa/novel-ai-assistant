@@ -137,6 +137,7 @@ import { stopOldNameWatch } from "./oldNameWatch";
 import {
   createScreenEditLedger,
   rebaseScreenEdit,
+  screenTextHash,
   textFingerprint,
   type ScreenEditLedger,
 } from "../core/screenEditRebase";
@@ -5985,6 +5986,8 @@ export class ManuscriptEditorProvider
       type: "select",
       start: lfStart,
       end: lfStart + inserted.length,
+      // どの本文での位置か（画面へは、この知らせのほうが本文より先に届く）
+      forText: screenTextHash(toLf(document.getText())),
     });
   }
 
@@ -6049,7 +6052,12 @@ export class ManuscriptEditorProvider
     const now = document.getText();
     const lfStart = toLfOffset(now, first.start);
     const lfEnd = toLfOffset(now, last.end - removed);
-    await panel.webview.postMessage({ type: "select", start: lfStart, end: lfEnd });
+    await panel.webview.postMessage({
+      type: "select",
+      start: lfStart,
+      end: lfEnd,
+      forText: screenTextHash(toLf(now)),
+    });
     return true;
   }
 

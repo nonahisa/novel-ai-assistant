@@ -1867,7 +1867,7 @@ describe("画面の約束", () => {
   it("組み直せない本文が届いたら、打つ面へ落ちる", () => {
     expect(code).toContain("function composeLeave(");
     const apply = code.slice(code.indexOf("function composeApplyText("));
-    expect(apply.slice(0, 700)).toContain("composeLeave();");
+    expect(apply.slice(0, 700)).toContain("composeLeave(at);");
   });
 });
 

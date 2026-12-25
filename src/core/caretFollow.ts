@@ -70,7 +70,57 @@ function caretAcross(before, after, at) {
     }
   }
 
-  /* カーソルの行そのものが変わった。変わらない行に挟まれた中で、いちばん似た行を選ぶ */
+  /* 行ごと消えた。元の所の前の行の終わりへ置く（次の行の頭に置くと、続きの字がその行に混ざる） */
+  if (place.from === place.to) return place.from === 0 ? 0 : startOf(place.from) - 1;
+
+  /* カーソルの行そのものが変わった。変わらない行に挟まれた中で行き先を選ぶ */
+  const context = caretByContext(olds, news, place, row, col);
+  const similar = caretByLine(line, news, place, col);
+  /* 行の終わりなど、前後の字が短くしかそろわない所では、行の全体がずっとよくそろうほうを採る */
+  const found = context !== null && context.own * 2 >= similar.own ? context : similar;
+  return startOf(found.row) + caretOutOfNotation(line, col, news[found.row], found.col);
+}
+
+/** 前後の字を見比べる長さの上限（同じ文の並ぶ原稿で、見比べが長くなりすぎないように） */
+const CARET_CONTEXT_MAX = 60;
+
+/**
+ * カーソルの前後の字が、いちばん長くそろう所。行が分かれた・つながった・行をまたいで削られたときは、
+ * 行どうしを見比べても行き先が決まらない。同じだけそろう所が並ぶときは、元の場所に近い行。
+ * 偶然の一致（「た。」など）しか無ければ null
+ */
+function caretByContext(olds, news, place, row, col) {
+  const line = olds[row];
+  const old = "\n" + olds.slice(place.oldFrom, place.oldTo).join("\n") + "\n";
+  const now = "\n" + news.slice(place.from, place.to).join("\n") + "\n";
+  let at = 1 + col;
+  for (let i = place.oldFrom; i < row; i++) at += olds[i].length + 1;
+  let best = null;
+  let rowNow = place.from;
+  let start = 1;
+  for (let p = 1; p < now.length; p++) {
+    let head = 0;
+    while (head < CARET_CONTEXT_MAX && head < at && head < p && old[at - 1 - head] === now[p - 1 - head]) head++;
+    let foot = 0;
+    while (foot < CARET_CONTEXT_MAX && at + foot < old.length && p + foot < now.length && old[at + foot] === now[p + foot]) foot++;
+    const own = Math.min(head, col) + Math.min(foot, line.length - col);
+    if (own >= 4 || (own > 0 && own * 2 >= line.length)) {
+      const far = Math.abs(rowNow - place.from - place.nth);
+      const sum = head + foot;
+      if (best === null || sum > best.sum || (sum === best.sum && far < best.far)) {
+        best = { row: rowNow, col: p - start, own: own, sum: sum, far: far };
+      }
+    }
+    if (now[p] === "\n") { rowNow++; start = p + 1; }
+  }
+  return best;
+}
+
+/**
+ * 頭と尻のそろう字がいちばん多い行の、同じ所。似た行が無ければ、元の場所に当たる行。
+ * own は、カーソルがそろった字の側にあるときの、そろった字数（無ければ 0）
+ */
+function caretByLine(line, news, place, col) {
   let best = null;
   for (let i = place.from; i < place.to; i++) {
     const now = news[i];
@@ -81,18 +131,43 @@ function caretAcross(before, after, at) {
     while (foot < max - head && line[line.length - 1 - foot] === now[now.length - 1 - foot]) foot++;
     /* 句点やかぎ括弧だけがそろう行は、別の文とみなす */
     if ((head + foot) * 2 < max || head + foot === 0) continue;
-    if (best === null || head + foot > best.head + best.foot) best = { row: i, head: head, foot: foot };
+    const far = Math.abs(i - place.from - place.nth);
+    if (best === null || head + foot > best.head + best.foot || (head + foot === best.head + best.foot && far < best.far)) {
+      best = { row: i, head: head, foot: foot, far: far };
+    }
   }
-  if (best !== null) {
-    const now = news[best.row];
-    if (col <= best.head) return startOf(best.row) + col;
-    if (col >= line.length - best.foot) return startOf(best.row) + now.length - (line.length - col);
-    return startOf(best.row) + now.length - best.foot;
+  const row = best !== null ? best.row : Math.min(place.to - 1, place.from + place.nth);
+  const now = news[row];
+  const covered = best !== null && (col <= best.head || (best.foot > 0 && col >= line.length - best.foot));
+  const own = covered ? best.head + best.foot : 0;
+  /* 行の終わりで打っていたなら、行の終わり（文の途中に置くと、続きの字がその文に混ざる） */
+  if (col >= line.length) return { row: row, col: now.length, own: own };
+  if (best === null || col <= best.head) return { row: row, col: Math.min(col, now.length), own: own };
+  return { row: row, col: now.length - Math.min(best.foot, line.length - col), own: own };
+}
+
+/**
+ * 外から付いたルビ・傍点の記法の中や、絵文字の片割れの間へは置かない（打った字で記法や絵文字が壊れる）。
+ * もともと記法の中で打っていたなら、そのまま
+ */
+function caretOutOfNotation(line, col, now, at) {
+  const around = function (text, place) {
+    const marks =
+      /\{\{[^{}]+\}\}|\{[^{}|]+\|[^{}]+\}|《《[^《》]+》》|[|｜][^|｜《》]+《[^《》]+》|[一-龠々〆ヶ]+《[^《》]+》/g;
+    for (let hit = marks.exec(text); hit !== null; hit = marks.exec(text)) {
+      const end = hit.index + hit[0].length;
+      if (hit.index < place && place < end) return { start: hit.index, end: end };
+    }
+    return null;
+  };
+  const mark = around(now, at);
+  if (mark !== null && around(line, col) === null) {
+    /* 記法の頭の括弧のすぐ後ろ＝付いた字の前にいた */
+    return /^[{《|｜]+$/.test(now.slice(mark.start, at)) ? mark.start : mark.end;
   }
-  /* 行ごと消えた・全部書き換わった。元の所の前の行の終わりへ置く（次の行の頭に置くと、続きの字がその行に混ざる） */
-  if (place.from === place.to) return place.from === 0 ? 0 : startOf(place.from) - 1;
-  const near = Math.min(place.to - 1, place.from + place.nth);
-  return startOf(near) + Math.min(col, news[near].length);
+  const code = now.charCodeAt(at);
+  const prev = at > 0 ? now.charCodeAt(at - 1) : 0;
+  return code >= 0xdc00 && code <= 0xdfff && prev >= 0xd800 && prev <= 0xdbff ? at + 1 : at;
 }
 
 /**
@@ -102,8 +177,10 @@ function caretAcross(before, after, at) {
 function caretRangeAcross(before, after, start, end) {
   const to = caretAcross(before, after, end);
   if (start === end) return { start: to, end: to };
+  /* 終わりが次の行の頭にあると、間に行が足されただけで離れる。選んだ字の長さで見る */
   const from = caretAcross(before, after, start);
-  return after.slice(from, to) === before.slice(start, end) ? { start: from, end: to } : { start: to, end: to };
+  const last = from + end - start;
+  return after.slice(from, last) === before.slice(start, end) ? { start: from, end: last } : { start: to, end: to };
 }
 
 /** 前と後に1つずつしか無い行を目印に、row を挟む範囲へ縮める */
@@ -134,13 +211,16 @@ function caretNarrow(olds, news, range, row) {
 
 /**
  * 行 row の相手。same なら同じ字の行 row。無ければ、変わらない行に挟まれた範囲 from〜to（to は含まない）と、
- * その範囲の何行目か nth
+ * その範囲の何行目か nth、向かい合う前の本文の範囲 oldFrom〜oldTo
  */
 function caretMatchLine(olds, news, range, row) {
   const height = range.oldTo - range.oldFrom;
   const width = range.newTo - range.newFrom;
   if (height * width > CARET_LINES_MAX) {
-    return { same: false, from: range.newFrom, to: range.newTo, nth: row - range.oldFrom };
+    return {
+      same: false, from: range.newFrom, to: range.newTo, nth: row - range.oldFrom,
+      oldFrom: range.oldFrom, oldTo: range.oldTo,
+    };
   }
   /* 残り（i 行目から・j 行目から）でそろう重みの最大。空の行は目印として弱いので軽くする */
   const across = width + 1;
@@ -172,8 +252,15 @@ function caretMatchLine(olds, news, range, row) {
     } else if (best[(i + 1) * across + j] === here) i++;
     else j++;
   }
-  const to = i > target && i < height && j < width ? j : width;
-  return { same: false, from: range.newFrom + lastNew + 1, to: range.newFrom + to, nth: target - lastOld - 1 };
+  const closed = i > target && i < height && j < width;
+  return {
+    same: false,
+    from: range.newFrom + lastNew + 1,
+    to: range.newFrom + (closed ? j : width),
+    nth: target - lastOld - 1,
+    oldFrom: range.oldFrom + lastOld + 1,
+    oldTo: range.oldFrom + (closed ? i : height),
+  };
 }
 `;
 

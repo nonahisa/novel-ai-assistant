@@ -4775,6 +4775,13 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   }
 
   /**
+   * 打つ面で、ルビ・傍点を入れたあとに選び直したい範囲。**位置は、まだ届いていない本文のもの**
+   * （知らせはすぐ、本文は少しまとめてから届く）なので、その本文（指紋 forText）が届くまで待つ。
+   * 届く前の本文に当てると、別の字を選んでしまう
+   */
+  let writeWantSelect = null;
+
+  /**
    * 外からの書き換えを当てる。**カーソルの位置をできるだけ保つ。**
    *
    * 打っていた行の同じ所へ置く（決まりは core/caretFollow.ts。3つの面で同じ）
@@ -4803,8 +4810,20 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       typeof undoCaret === "number"
         ? Math.max(0, Math.min(text.length, undoCaret))
         : null;
+    /*
+      ルビ・傍点のあとの選び直しは、入れた本文より先に届く（writeWantSelect の説明）。
+      待っていた本文が届き、作者がカーソルを動かしていなければ、そこを選ぶ
+    */
+    const want = writeWantSelect;
+    writeWantSelect = null;
+    const wanted =
+      want !== null && start === want.shownStart && end === want.shownEnd && textHash(text) === want.forText;
     const kept =
-      place !== null ? { start: place, end: place } : caretRangeAcross(before, text, start, end);
+      place !== null
+        ? { start: place, end: place }
+        : wanted
+          ? { start: want.start, end: want.end }
+          : caretRangeAcross(before, text, start, end);
     /*
       **見ている場所も保つ。** 縦書きでは行が右から左へ並ぶので、
       本文が短くなると左端（＝いちばん新しい行）の位置がずれ、
@@ -6634,7 +6653,14 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "select") {
       // ルビを入れたあと、入れた場所を選び直す
       write.focus();
-      try { write.setSelectionRange(message.start, message.end); } catch (e) { /* 範囲外 */ }
+      if (textHash(write.value) === message.forText) {
+        try { write.setSelectionRange(message.start, message.end); } catch (e) { /* 範囲外 */ }
+      } else {
+        writeWantSelect = {
+          start: message.start, end: message.end, forText: message.forText,
+          shownStart: write.selectionStart, shownEnd: write.selectionEnd,
+        };
+      }
     }
   });
 
@@ -8173,12 +8199,16 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeScheduleHighlight();
   }
 
-  /** 打つ面へ戻す。**実験が転んでも、いままでの書き方は無傷で残る** */
-  function composeLeave() {
+  /**
+   * 打つ面へ戻す。**実験が転んでも、いままでの書き方は無傷で残る**
+   *
+   * place は、届いた本文で戻るときのカーソル（届いた本文の位置）。無ければいまの選択
+   */
+  function composeLeave(place) {
     if (!composeOn) return;
     // 面が変わると、読んでいる文の光らせ方も変わる（設計書6.42）
     aloudFinish();
-    const at = composeSelectionNow();
+    const at = place ? place : composeSelectionNow();
     composeOn = false;
     composeMenuAt = null;
     composeWantSelect = null;
@@ -8331,7 +8361,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     const built = composeBuildChecked(text);
     if (!built) {
       // 組み直せない本文が届いた。**この面に留まらない**
-      composeLeave();
+      composeLeave(at);
       note.textContent =
         "組んで書くを閉じました。届いた本文をそのまま組み直せないため、" +
         "「書く」面へ戻しています";

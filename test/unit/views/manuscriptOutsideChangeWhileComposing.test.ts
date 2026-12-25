@@ -162,7 +162,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     const offerConflict = (text) => { conflicts.push(text); }, updateCount = noop, applyMarksIfMatch = noop, marks = byId("marks");
     // ── 組んで書く面（字の並びだけを持つ作り物。送る・受ける・溜めるは本物） ──
     let composeOn = env.face === "compose", composeShown = env.text, composeAt = 0, composeWanted = false;
-    let composeWantSelect = null, composeWantSelectShown = null;
+    let writeWantSelect = null, composeWantSelect = null, composeWantSelectShown = null;
     const composeInvalidate = noop, composeWatchPlain = noop, composeUnwrapStaleMarks = noop, composeScheduleHighlight = noop, composeRepaintMemos = noop;
     const composeDomToNotation = () => composeShown, composeNormalizeNewlines = (t) => t;
     const composeApplyText = (t) => { composeAt = composeCaretForRebuild(t).start; composeShown = t; };
