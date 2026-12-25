@@ -7,7 +7,12 @@ import {
 } from "../models/location";
 import { isRecord } from "./isRecord";
 import { applyMappingToRecord, applyMappingToText, buildRenameMapping } from "./nameRename";
-import { markPersonalityChange, PERSONALITY_SEPARATOR, restorePersonalityFacet } from "./personalityFacets";
+import {
+  isBodyComposedOfFacets,
+  markPersonalityChange,
+  PERSONALITY_SEPARATOR,
+  restorePersonalityFacet,
+} from "./personalityFacets";
 import { relationConflictField } from "./settingsMerge";
 
 /**
@@ -85,15 +90,25 @@ function carrySettledConflicts(
     // なっているので、そのときは確定した変化の最後の値か、落とさなかった残りの1つから決める
     const written = reading[String(field)];
     const rest = choices.filter((text) => !nowRejected.has(at({ field, value: text })));
-    // 誤りを落として1つに決まったのなら、その1つ。前に認めた別の値を先に見ると、選んでいない値が本体に入る。
-    // 食い違いと変化の記録の値は名前の置き換えで変わらないので、本体へ入れる形に直して比べる
-    const decided = rest.length === 1 ? rest[0] : lastConfirmed(reading, field);
+    // 分かれたあとに認めた変化があれば、後ろの話の値。無ければ、誤りを落として残った1つ。前に認めただけの値は、
+    // 作者がいま選んだ値ではないので見ない
+    const approved = itemsOf(reading, "changes").some(
+      (one) => one.field === field && nowConfirmed.has(at(one)) && !wasConfirmed.has(at(one))
+    );
+    const decided = (approved ? lastConfirmed(reading, field) : undefined) ?? (rest.length === 1 ? rest[0] : undefined);
+    // 食い違いの値は名前の置き換えで変わらない。置き換えた形で本体に入っているときだけ、その形を採る
+    // （置き換えのあとに選んだ値へ当てると、名前と同じ字まで変わる）
+    const inNewName =
+      decided !== undefined &&
+      typeof written === "string" &&
+      !written.includes(decided) &&
+      written.includes(renamed(decided));
     const chosen =
       typeof written === "string" && rest.some((text) => text === written || renamed(text) === written)
         ? written
-        : decided === undefined
-          ? undefined
-          : renamed(decided);
+        : inNewName
+          ? renamed(decided)
+          : decided;
     const settledAsChange =
       !stillOpen &&
       choices.some((text) => newlyIn(nowConfirmed, wasConfirmed, field, text)) &&
@@ -187,13 +202,27 @@ function carryPastFacets(
   if (!wellFormed(value.personalityFacets) || !wellFormed(reading.personalityFacets)) return false;
 
   let holder = { ...value, changes: [] } as unknown as Character;
-  for (const { facet, was } of moved) {
+  /** その面の、手直しした側での言い方。どちらかの側の抽出が言い方を詳しくしていても、同じ面を2つにしない */
+  const calledHere = (text: string): string => {
+    const has = (one: unknown): boolean => holder.personalityFacets.some((item) => item.value === one);
+    if (has(text)) return text;
+    const there = now.find((one) => one.value === text);
+    const old =
+      known.find((one) => one.value === text) ??
+      known.find((one) => there && !now.some((item) => item.value === one.value) && isReworded(one, there, "value"));
+    if (!old) return text;
+    if (has(old.value)) return String(old.value);
+    const here = itemsOf(holder as unknown as Fields, "personalityFacets").find((one) => isReworded(old, one, "value"));
+    return here ? String(here.value) : text;
+  };
+  for (const { facet: name, was } of moved) {
     if (was === undefined) continue;
+    const facet = calledHere(name);
     const restored = restorePersonalityFacet(holder, facet);
     if (!restored) return false;
     holder = restored.character;
   }
-  const waiting = moved.filter(({ next }) => typeof next === "string").map(({ facet, next }) => ({ facet, next: String(next) }));
+  const waiting = moved.filter(({ next }) => typeof next === "string").map(({ facet, next }) => ({ facet: calledHere(facet), next: calledHere(String(next)) }));
   // 回しながら後ろへ足す（新しい面が、さらに別の面へ変わっていることがある）
   for (const { next } of waiting) {
     // 変わった先が抽出の新しい面なら、作者が選んだ面なので一緒に移す
@@ -205,7 +234,7 @@ function carryPastFacets(
     if (!chosen) return false;
     const { supersededBy: later, ...found } = chosen;
     const plain = { ...found, value: next };
-    if (typeof later === "string") waiting.push({ facet: next, next: later });
+    if (typeof later === "string") waiting.push({ facet: next, next: calledHere(later) });
     holder = {
       ...holder,
       personalityFacets: [...holder.personalityFacets, plain as unknown as Character["personalityFacets"][number]],
@@ -221,8 +250,10 @@ function carryPastFacets(
     if (!marked) return false;
     holder = marked.character;
   }
+  // 本体の文が面をつないだだけのものなら、面と一緒に直す。作者が書いた文には触らない
+  const composed = isBodyComposedOfFacets(value as unknown as Character);
   value.personalityFacets = holder.personalityFacets;
-  if (untouched("personality")) value.personality = holder.personality;
+  if (composed || untouched("personality")) value.personality = holder.personality;
   return true;
 }
 

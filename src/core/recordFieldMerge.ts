@@ -326,6 +326,10 @@ function alignRefined(
         isReworded(before, item, refined.text)
     );
     if (!found) continue;
+    // もう片側で作者が認めた件で、話数が増えていないなら、「誤りを落として、同じ話から別の値を読んだ」形と
+    // 見分けられない。寄せずに訊く
+    const [had, has] = [before, found[1] as Fields].map((one) => (Array.isArray(one.chapters) ? one.chapters.length : 0));
+    if (isFixed(rule, other.get(key)) && !isFixed(rule, found[1]) && has <= had) continue;
     side.delete(found[0]);
     side.set(key, found[1]);
     aligned.push(found[1]);

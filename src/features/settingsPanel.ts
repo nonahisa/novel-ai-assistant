@@ -2030,6 +2030,8 @@ export class SettingsPanel {
       return;
     }
 
+    const open = character.conflicts.find((entry) => entry.field === field);
+    const left = open ? conflictValuesOf(open).filter((one) => one !== value) : [];
     const outcome = dropConflictValue(
       character,
       field,
@@ -2063,7 +2065,10 @@ export class SettingsPanel {
       `「${field}」の「${value}」を誤りとして落としました（「誤りとして落とした値」に残してあります）。` +
         (outcome.bodyReplaced && body ? `欄は「${body}」にしました。` : "") +
         (outcome.bodyStillDropped
-          ? "欄はまだ落とした値のままです。残った値を見て、欄を直してください。"
+          ? "欄はまだ落とした値のままです。" +
+            (outcome.resolved && left.length === 1
+              ? `残った値は「${left[0]}」です。欄を直してください。`
+              : "残った値を見て、欄を直してください。")
           : "") +
         (outcome.resolved ? "" : "ほかの値の食い違いは、まだ残っています。")
     );
