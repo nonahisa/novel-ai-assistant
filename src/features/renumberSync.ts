@@ -1,5 +1,6 @@
 // ログの書き先：呼ぶ側が向ける——`renumberPrecheck.ts` と同じく、話数の付け替えの前に作品のログへ向けてから使う
 import * as vscode from "vscode";
+import { mentionsAutoWrittenPath } from "../core/autoWrittenPaths";
 import type { GitCommandRunner } from "../core/git";
 import { logFailure, useLogFile } from "../core/logger";
 import { canRunProcesses } from "../core/runtime";
@@ -24,12 +25,19 @@ export async function renumberSyncCheck(
   const run = runOverride ?? runGit;
   if ((await readSyncStatus(work.folderPath, run)).kind !== "tracked") return {};
   const fetched = await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: "ほかのパソコンの変更が届いていないかを確かめています…" },
-    () => fetchRemote(work.folderPath, run)
+    { location: vscode.ProgressLocation.Notification, title: "ほかのパソコンの変更が届いていないかを確かめています…", cancellable: true },
+    (_progress, token) =>
+      Promise.race([
+        fetchRemote(work.folderPath, run),
+        // つながりが悪いと30秒待つ。やめたら、確かめられなかったものとして進む（取り寄せは手元の原稿に触れない）
+        new Promise<{ ok: boolean; detail?: string }>((resolve) =>
+          token?.onCancellationRequested(() => resolve({ ok: false, detail: "作者が待つのをやめた" }))
+        ),
+      ])
   );
   const status = await readSyncStatus(work.folderPath, run);
   // 書庫では、ほかの作品だけの遅れでは止めない
-  if (status.kind === "tracked" && status.behindHere > 0) {
+  if (status.kind === "tracked" && status.behindHere > 0 && (await arrivesNumbered(work, run))) {
     return {
       stop:
         `${notDone}。ほかのパソコンで書いた変更を、まだ受け取っていないためです。` +
@@ -46,4 +54,11 @@ export async function renumberSyncCheck(
       (fetched.ok ? "" : "ほかのパソコンの変更が届いているかは、確かめられませんでした。\n") +
       "ほかのパソコンに、まだ［保存・同期］していない変更があれば、先にそちらで押してください（古い話数のまま混ざります）。",
   };
+}
+
+/** 届いていない変更に、話数で話を指しうるファイルがあるか。執筆の統計だけなら、混ざっても困らない */
+async function arrivesNumbered(work: WorkEntry, run: GitCommandRunner): Promise<boolean> {
+  const listed = await run(["diff", "--name-only", "-z", "--relative", "HEAD...@{upstream}", "--", "."], work.folderPath, 15_000);
+  if (listed.code !== 0) return true;
+  return listed.stdout.split("\u0000").some((file) => file !== "" && !mentionsAutoWrittenPath(file));
 }

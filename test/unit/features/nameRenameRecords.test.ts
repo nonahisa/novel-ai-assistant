@@ -227,6 +227,32 @@ describe("名前の付け替えを、人物以外の資料にも当てる", () =
       const say = (name: string, already: string): string =>
         `${name}は${name}さまと呼ばれる。${name}の兄。${already}。${partsOf(name).join("と")}。`;
 
+      test("書けなかった資料を、作者が直してから押し直しても、飛ばさずに直す", async () => {
+        const [oldName, newName] = ["マルキオ・イークェス", "イークェス・マルキオ"];
+        await new CharacterStore(work).save(emptyCharacter("char_001", oldName));
+        const location = emptyLocation("loc_001", "東の門");
+        location.description = `${oldName}の門。`;
+        await createLocationStore(work).saveAll([location]);
+        const mapping = buildRenameMapping({ name: oldName }, newName, null);
+        const waiting: PendingRename = { characterId: "char_001", oldName, newName, newReading: null, mapping, createdAt: "2026-12-25T00:00:00.000Z" };
+        const write = workspace.fs.writeFile;
+        workspace.fs.writeFile = (async (uri: { fsPath: string }, bytes: Uint8Array) => {
+          if (uri.fsPath.includes("loc_001")) throw new Error("空きがありません");
+          return write(uri as never, bytes as never);
+        }) as never;
+        const first = await applyRenameToRecords(work, waiting, async () => undefined);
+        expect(first.failures).toHaveLength(1);
+        workspace.fs.writeFile = write;
+
+        const [now] = (await createLocationStore(work).loadAll()).records;
+        const store = createLocationStore(work);
+        await store.loadAll();
+        await store.saveAll([{ ...now, description: `${now.description}作者が足した文。` }]);
+        const last = await applyRenameToRecords(work, pendingForRetry(waiting, first));
+        expect(last.failures).toEqual([]);
+        expect((await createLocationStore(work).loadAll()).records[0].description).toBe(`${newName}の門。作者が足した文。`);
+      });
+
       test.each(CASES)("%s（%s → %s）", async (_label, oldName, newName) => {
         // 入れ替えでは、前から新しい名前で書いてあった所を見分けられない（旧い名前の部分と同じ字のため）
         const already = partsOf(newName).some((part) => partsOf(oldName).includes(part)) ? "" : newName;

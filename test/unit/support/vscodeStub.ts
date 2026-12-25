@@ -384,7 +384,7 @@ export const window = {
       token: { isCancellationRequested: boolean }
     ) => Thenable<T>
   ): Promise<T> =>
-    task({ report() {} }, { isCancellationRequested: false })) as (
+    task({ report() {} }, { isCancellationRequested: false, onCancellationRequested: () => ({ dispose() {} }) } as never)) as (
     options: unknown,
     task: (progress: never, token: never) => unknown
   ) => Promise<unknown>,

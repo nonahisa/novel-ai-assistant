@@ -604,7 +604,14 @@ async function writeOnce<T>(
   if (!result.done) return write();
   for (const { key, before } of items) result.writing?.set(key, sha256Text(before));
   await keep.save?.(pendingForRetry(pending, result));
-  const answer = await write();
+  let answer: T;
+  try {
+    answer = await write();
+  } catch (error) {
+    // 書けていないと分かった。残すと、このあと作者が直した資料を「もう書けていた」と読んで飛ばす
+    for (const { key } of items) result.writing?.delete(key);
+    throw error;
+  }
   for (const { key } of items) {
     result.done.add(key);
     result.writing?.delete(key);

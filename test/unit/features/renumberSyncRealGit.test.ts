@@ -70,6 +70,12 @@ describe.each(PLACE_SHAPES)("話数の付け替えの前の確かめ（%s・本�
     expect(names()).toEqual(before);
   });
 
+  test("もう1台の執筆の統計だけが届いていないなら、止めない", async () => {
+    two.sendFromThere({ ".aiwriter/stats/daily.json": "{}\n" }, "統計");
+    screen.answers.push("付け替える");
+    expect(await operate("挿入")).toBe(true);
+  });
+
   test("末尾の話の削除は、話数がずれないので、受け取りを待たせない", async () => {
     two.sendFromThere({ "設定/メモ.md": "メモ。\n" }, "もう1台の直し");
     screen.answers.push("削除する");
