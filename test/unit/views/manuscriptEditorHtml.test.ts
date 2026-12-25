@@ -426,6 +426,35 @@ describe("日本語入力を壊さない", () => {
       expect([s.write.selectionStart, s.write.selectionEnd]).toEqual([12, 12]);
     });
 
+    it("組んで書く面も、その本文が届いたときだけ選ぶ（同じ便で上に行が足されていたら、位置を当てない）", () => {
+      const from = code.indexOf("function composeCaretForRebuild(");
+      const rebuild = code.slice(from, code.indexOf("\n  }\n", from) + 5);
+      const hash = code.slice(code.indexOf("function textHash("), code.indexOf("function docHash()"));
+      const caretFor = (text: string): { start: number; end: number } =>
+        (new Function(
+          "want",
+          "shown",
+          "before",
+          "text",
+          CARET_FOLLOW_SOURCE +
+            hash +
+            `let composeWantSelect = want, composeWantSelectShown = shown; const compose = null, vscode = { postMessage() {} };
+             const composeSelectionNow = () => shown, composeDomToNotation = () => before;` +
+            rebuild +
+            "return composeCaretForRebuild(text);"
+        ) as (...args: unknown[]) => { start: number; end: number })(
+          { start: 2, end: 8, forText: screenTextHash(after) },
+          { start: 2, end: 4 },
+          before,
+          text
+        );
+      expect(caretFor(after)).toMatchObject({ start: 2, end: 8 });
+      const both = `足した長い行を上に。\n${after}`;
+      const at = caretFor(both);
+      expect(["", "漢字"]).toContain(both.slice(at.start, at.end));
+      expect(at.start).toBeGreaterThan(both.indexOf("\n"));
+    });
+
     it("別の本文が届いたら、その位置では選ばない", () => {
       const s = screen();
       s.select();

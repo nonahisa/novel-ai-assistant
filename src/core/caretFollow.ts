@@ -68,6 +68,11 @@ function caretAcross(before, after, at) {
         return startOf(near) + Math.min(col, news[near].length);
       }
     }
+    /* 空の行が消えた。前の行の終わりへ */
+    if (place.to - place.from < place.oldTo - place.oldFrom) {
+      const above = Math.min(place.to, place.from + place.nth);
+      return above === 0 ? 0 : startOf(above) - 1;
+    }
   }
 
   /* 行ごと消えた。元の所の前の行の終わりへ置く（次の行の頭に置くと、続きの字がその行に混ざる） */
@@ -104,9 +109,11 @@ function caretByContext(olds, news, place, row, col) {
     let foot = 0;
     while (foot < CARET_CONTEXT_MAX && at + foot < old.length && p + foot < now.length && old[at + foot] === now[p + foot]) foot++;
     const own = Math.min(head, col) + Math.min(foot, line.length - col);
-    if (own >= 4 || (own > 0 && own * 2 >= line.length)) {
+    if (own >= 2 || (own > 0 && own * 2 >= line.length)) {
       const far = Math.abs(rowNow - place.from - place.nth);
-      const sum = head + foot;
+      /* 行の頭からカーソルまでがそのままなら、そこ（すぐ後ろに文が足されると、後ろのそろう字のほうが長くなる） */
+      const kept = col >= 3 && head >= Math.min(col, CARET_CONTEXT_MAX);
+      const sum = head + foot + (kept ? CARET_CONTEXT_MAX * 2 : 0);
       if (best === null || sum > best.sum || (sum === best.sum && far < best.far)) {
         best = { row: rowNow, col: p - start, own: own, sum: sum, far: far };
       }
@@ -138,7 +145,8 @@ function caretByLine(line, news, place, col) {
   }
   const row = best !== null ? best.row : Math.min(place.to - 1, place.from + place.nth);
   const now = news[row];
-  const covered = best !== null && (col <= best.head || (best.foot > 0 && col >= line.length - best.foot));
+  /* 字下げだけがそろうのは、そろったうちに入れない */
+  const covered = best !== null && ((col <= best.head && line.slice(0, best.head).trim() !== "") || (best.foot > 0 && col >= line.length - best.foot));
   const own = covered ? best.head + best.foot : 0;
   /* 行の終わりで打っていたなら、行の終わり（文の途中に置くと、続きの字がその文に混ざる） */
   if (col >= line.length) return { row: row, col: now.length, own: own };
@@ -153,7 +161,7 @@ function caretByLine(line, news, place, col) {
 function caretOutOfNotation(line, col, now, at) {
   const around = function (text, place) {
     const marks =
-      /\{\{[^{}]+\}\}|\{[^{}|]+\|[^{}]+\}|《《[^《》]+》》|[|｜][^|｜《》]+《[^《》]+》|[一-龠々〆ヶ]+《[^《》]+》/g;
+      /\{\{[^{}]+\}\}|\{[^{}|]+\|[^{}]+\}|《《[^《》]+》》|[|｜][^|｜《》]+《[^《》]+》|[一-龠々〆ヶ]{1,20}《[^《》]+》/g;
     for (let hit = marks.exec(text); hit !== null; hit = marks.exec(text)) {
       const end = hit.index + hit[0].length;
       if (hit.index < place && place < end) return { start: hit.index, end: end };

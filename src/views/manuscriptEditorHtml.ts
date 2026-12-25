@@ -6640,10 +6640,11 @@ ${RESUME_WRITING_LABEL ? `
       /*
         ルビを入れたあと、入れた場所を選び直す（組んで書く面）。
         **組み直しはこのあとに届く**（文書の書き換えが返ってくるのは少し先）
-        ので、覚えておいて組み直したあとにも当て直す
+        ので、覚えておいて、その本文（forText）で組み直したあとに当てる。届く前の本文に当てると、
+        別の字を選んでしまう（writeWantSelect と同じ）
       */
-      composeWantSelect = { start: message.start, end: message.end };
-      composeRestoreCaret(composeWantSelect);
+      composeWantSelect = { start: message.start, end: message.end, forText: message.forText };
+      if (textHash(composeDomToNotation(compose)) === message.forText) composeRestoreCaret(composeWantSelect);
       // 当てた直後の選択を覚える（組み直すまでに作者が動かしたかを見分ける。composeApplyText）
       composeWantSelectShown = composeSelectionNow();
     } else if (message.type === "select" && rlOn) {
@@ -8385,7 +8386,10 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
    * 選び直したい範囲があればそれ、無ければいまの選択。
    */
   function composeCaretForRebuild(text) {
-    let at = composeWantSelect;
+    // 選び直しは、その位置の本文が届いたときだけ当てる（ほかの本文では、別の字を選ぶ）
+    const other =
+      composeWantSelect !== null && composeWantSelect.forText !== undefined && textHash(text) !== composeWantSelect.forText;
+    let at = other ? null : composeWantSelect;
     if (at === null) {
       /*
         **いまの選択は、画面の本文（届く前）の位置。** そのまま戻すと、上に行が増えただけで別の行に
@@ -8394,7 +8398,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       const now = composeSelectionNow();
       if (now !== null) at = caretRangeAcross(composeDomToNotation(compose), text, now.start, now.end);
     }
-    if (composeWantSelect !== null && composeWantSelectShown !== null) {
+    if (at === composeWantSelect && composeWantSelect !== null && composeWantSelectShown !== null) {
       /*
         **選び直しを当てたあとで作者が動かしていたら、作者のカーソルを保つ**
         （composeWantSelectShown の説明）。選び直しの位置は届いた本文の位置だが、
