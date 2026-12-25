@@ -792,7 +792,9 @@ export async function reconcileDiverged(
   const ignored =
     upstream.code === 0 && latest !== "" ? await readIgnoredCollisions(folder, latest, "replace", run) : undefined;
   if (ignored === undefined) return { ok: false, detail: IGNORED_CHECK_FAILED };
-  if (ignored.stop.length > 0) return { ok: false, detail: describeIgnoredCollision(ignored.stop) };
+  // 台帳は、下で両方の行を混ぜてから書き戻すので、上書きされてよい
+  const stop = ignored.stop.filter((one) => !(LEDGER_FILES as readonly string[]).includes(normalizeRelativeKey(one)));
+  if (stop.length > 0) return { ok: false, detail: describeIgnoredCollision(stop) };
   const merged = new Map<string, string>();
   for (const relative of LEDGER_FILES) {
     let local: string;

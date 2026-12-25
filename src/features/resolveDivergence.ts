@@ -697,6 +697,10 @@ async function foldChecked(
     if (concluded.code !== 0) return notRecorded(label, concluded);
   }
 
+  report("原稿の指紋を控えています…");
+  const before = await fingerprints(root, run);
+
+  // 外してあるファイルの確かめは、合流のすぐ前に置く（間にできたファイルは、git が断らずに上書きする）。
   // **ここで先頭の記録を1回だけ決め、確かめと合流の両方に使う。** 名前（origin/main）で渡すと、
   // 間に取り寄せが入ったとき、確かめていない記録が入る
   const resolvedTarget = await run(["rev-parse", "-q", "--verify", `${upstream}^{commit}`], root, 15_000);
@@ -716,9 +720,6 @@ async function foldChecked(
     const bytes = await readBytes(paths.join(root, file));
     if (bytes) overwritten.set(file, bytes);
   }
-
-  report("原稿の指紋を控えています…");
-  const before = await fingerprints(root, run);
 
   report("そろえています…");
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため

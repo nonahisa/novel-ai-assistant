@@ -146,6 +146,27 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     expect(screen.text()).toContain(`${two.inRepo("メモ")}（フォルダー）`);
   });
 
+  test("大小だけ違う名前のフォルダーへファイルが届いても、フォルダーの中身を消さない", async () => {
+    fs.appendFileSync(nodePath.join(two.here.root, ".git", "info", "exclude"), "\nmemo/\n");
+    two.here.write("memo/x.txt", MINE);
+    // 大文字と小文字を分けるディスク（Linux）では別の名前なので、守るものが無い
+    if (!two.here.exists("MEMO/x.txt")) return;
+    two.sendFromThere({ MEMO: THEIRS });
+    two.here.write(OTHER_EPISODE, "このパソコンで直した別の話。\n");
+    commitHere("このパソコンの直し");
+    await sync();
+    expect(two.here.read("memo/x.txt")).toBe(MINE);
+    expect(screen.text()).toContain("同期から外してある");
+  });
+
+  test("中身が Thumbs.db だけのフォルダーと同じ名前のファイルは、止めずに取り込む", async () => {
+    two.sendFromThere({ メモ: THEIRS });
+    two.here.write("メモ/Thumbs.db", MINE);
+    await sync();
+    expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
+    expect(two.here.read("メモ")).toBe(THEIRS);
+  });
+
   test("外してあるファイルと同じ名前のフォルダーが届いても、ファイルを消さない", async () => {
     fs.appendFileSync(nodePath.join(two.here.root, ".git", "info", "exclude"), "\n覚え書き\n");
     for (const diverged of [false, true]) {

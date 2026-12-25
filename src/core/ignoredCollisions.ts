@@ -1,4 +1,4 @@
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import type { GitCommandResult, GitCommandRunner } from "./git";
 
 /**
@@ -37,12 +37,12 @@ const MERGE_TREE_TIMEOUT_MS = 60_000;
 
 /**
  * 上書きされてよいもの。止めても作者には片づけられない。
- * - `.aiwriter` の下（拡張機能が自分で書く記録）。ただし承認待ちと、その機械だけの利用許可の印は守る
+ * - `.aiwriter` の下の、作り直せる記録（操作ログ・読みの控え・字数）。ほかは作り直せないものもあるので守る
  * - OS が勝手に作り直すもの。止めると、名前を変えてもまた作られて、同期できなくなる
  */
 function isDisposable(path: string): boolean {
   if (/(^|\/)(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(path)) return true;
-  return /(^|\/)\.aiwriter\//i.test(path) && !/(^|\/)\.aiwriter\/(pending|external-access)/i.test(path);
+  return /(^|\/)\.aiwriter\/(logs|cache|stats)\//i.test(path);
 }
 
 const fieldsOf = (stdout: string): string[] => stdout.split("\0").filter((one) => one !== "");
@@ -73,18 +73,22 @@ export async function readIgnoredCollisions(
   if (present.files.size === 0 && present.folders.size === 0) return found;
 
   // ここから先は、何かが在ったときだけ。git が知っているもの（追跡している・まだ記録していないだけ）は、
-  // git 自身か、記録してから合わせる道が守る
+  // git 自身か、記録してから合わせる道が守る（`reset` だけは守らない。使うのは作り直せる編集用フォルダーだけ）
   const known = await run(["ls-files", "--cached", "--others", "--exclude-standard", "--full-name", "-z"], root, TIMEOUT_MS);
   if (known.code !== 0) return undefined;
   const exact = new Set(fieldsOf(known.stdout));
   const alike = new Map([...exact].map((path) => [keyOf(path), path]));
 
-  const compare: Incoming[] = [];
-  for (const [path, id] of present.files) {
-    if (exact.has(path)) continue;
+  const knows = async (path: string): Promise<boolean> => {
+    if (exact.has(path)) return true;
     // 大文字と小文字だけが違う名前は、同じファイルのとき（Windows・Mac）だけ「知っている」とみなす
     const other = alike.get(keyOf(path));
-    if (other !== undefined && (await isSameFile(`${root}/${path}`, `${root}/${other}`))) continue;
+    return other !== undefined && (await isSameFile(`${root}/${path}`, `${root}/${other}`));
+  };
+
+  const compare: Incoming[] = [];
+  for (const [path, id] of present.files) {
+    if (await knows(path)) continue;
     if (isDisposable(path)) found.passed.push(path);
     else if (id === undefined) found.stop.push(path);
     else compare.push({ path, id });
@@ -94,14 +98,12 @@ export async function readIgnoredCollisions(
   for (const { path } of compare) (same.has(path) ? found.passed : found.stop).push(path);
 
   for (const folder of present.folders) {
-    // 「ファイル」が、在るフォルダーと同じ名前で届く。git は、外してある中身ごとフォルダーを消す
-    const inside = await run(
-      ["ls-files", "--others", "--ignored", "--exclude-standard", "--full-name", "-z", "--", `:(top,literal)${folder}`],
-      root,
-      TIMEOUT_MS
-    );
-    if (inside.code !== 0) return undefined;
-    if (fieldsOf(inside.stdout).some((path) => !isDisposable(path))) found.stop.push(`${folder}/`);
+    // 「ファイル」が、在るフォルダーと同じ名前で届く。git は、外してある中身ごとフォルダーを消す。
+    // **中身はディスクから数える。** git に名前で訊くと、大小だけが違う名前（`memo` と `MEMO`）で「何も無い」と答える
+    const kept = await findUnknown(root, folder, knows);
+    if (kept === undefined) return undefined;
+    if (kept === "none") continue;
+    (kept === "disposable" ? found.passed : found.stop).push(`${folder}/`);
   }
   return found;
 }
@@ -205,6 +207,30 @@ async function findOnDisk(
     return undefined;
   }
   return { files, folders };
+}
+
+/** フォルダーの中に、git が知らないもの（＝外してあるもの）が在るか。読めなければ undefined */
+async function findUnknown(
+  root: string,
+  folder: string,
+  knows: (path: string) => Promise<boolean>
+): Promise<"none" | "disposable" | "kept" | undefined> {
+  let result: "none" | "disposable" = "none";
+  const waiting = [folder];
+  try {
+    for (let at = waiting.pop(); at !== undefined; at = waiting.pop()) {
+      for (const one of await readdir(`${root}/${at}`, { withFileTypes: true })) {
+        const path = `${at}/${one.name}`;
+        if (one.isDirectory()) waiting.push(path);
+        else if (await knows(path)) continue;
+        else if (!isDisposable(path)) return "kept";
+        else result = "disposable";
+      }
+    }
+  } catch {
+    return undefined;
+  }
+  return result;
 }
 
 type Kind = "none" | "file" | "folder";
