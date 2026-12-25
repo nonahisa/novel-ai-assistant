@@ -39,7 +39,9 @@ export async function setSeries(work: WorkEntry): Promise<boolean> {
   }
 
   const neighbors = await listSiblingFolderNames(work.folderPath);
-  if (neighbors.length === 0) {
+  // このパソコンに無い相手も並べる。並べないと、選び直しただけで、もう1台でつないだ作品が黙って外れる
+  const missing = (config.series?.related ?? []).filter((name) => !neighbors.includes(name));
+  if (neighbors.length === 0 && missing.length === 0) {
     void vscode.window.showInformationMessage(
       `「${work.title}」と同じフォルダーに、ほかの作品がありません。`,
       {
@@ -55,10 +57,10 @@ export async function setSeries(work: WorkEntry): Promise<boolean> {
 
   const already = new Set(config.series?.related ?? []);
   const picked = await showQuickPickKeepingFocus(
-    neighbors.map((name) => ({
-      label: name,
-      picked: already.has(name),
-    })),
+    [
+      ...neighbors.map((name) => ({ label: name, picked: already.has(name) })),
+      ...missing.map((name) => ({ label: name, description: "このパソコンには無い作品", picked: true })),
+    ],
     {
       title: `${work.title}とつなぐ作品`,
       placeHolder:
