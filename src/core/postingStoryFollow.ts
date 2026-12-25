@@ -20,13 +20,17 @@ export type StoryTree = ReadonlyMap<string, string>;
 export type StoryPlace = string | undefined | null;
 
 /** その話だけの文が、これより短ければ追わない（字数） */
-const ENOUGH = 40;
+const ENOUGH = 20;
 /** 1字も違わない中身がこれだけ長ければ、ひな形だけの話ではない（ほかの話と見比べずに追う） */
 const PLENTY = 1_000;
 /** その話だけの文が、同じ名前の話にこれだけも残っていなければ、同じ話とは言わない（別の話でも偶然に重なる分） */
 const TRACE = 0.1;
 /** これより少ししか残っていなければ、その名前に居るのは別の話とみる */
 const NOTHING = 0.02;
+/** 切った文がこれより少ない話は、1字の直しで残りが0になる。別の話とは言い切らない */
+const FEW = 4;
+/** 元の中身がそのまま別の名前に在るとき、同じ名前の話にこれより多く残っていれば、そちらは直す前の写しとみる */
+const MOSTLY = 0.5;
 /** 同じ名前の話に、ほかのどの話より、これだけ（倍）多く残っていれば、その場で直しただけとみる */
 const CLEARLY = 2;
 /** 分かれる前の中身がこれより多く残っていれば、同じ話を書き進めた物とみる */
@@ -161,12 +165,20 @@ async function whoHolds(view: View, folder: Folder, path: string): Promise<"here
   // その話だけの文が足りなければ、ひな形ばかりの話。もともと短いだけ（近くの話と同じ文が無い）なら比べられる
   if (sizeOf(own) < ENOUGH && own.length < (await piecesIn(read, was)).list.length) return undefined;
   const share = async (oid: string): Promise<number> => kept(own, (await piecesIn(read, oid)).set);
+  const here = now === undefined ? 0 : await share(now);
+  // 1字も違わない中身が別の名前に在る。差し込みで動いたのか、直す前の写しを残して直したのかは、
+  // 同じ名前の話に大半が残っているかで分かれる（写しへ印を移すと、元の話が「まだ」に見える）
+  if (folder.after.some(([name, oid]) => name !== path && oid === was)) return here > MOSTLY ? "here" : here < TRACE ? "gone" : undefined;
   const others = folder.after.filter(([name, oid]) => name !== path && base.get(name) !== oid);
-  return compareKept(now === undefined ? 0 : await share(now), await Promise.all(others.map(([, oid]) => share(oid))));
+  const answer = compareKept(here, await Promise.all(others.map(([, oid]) => share(oid))));
+  return answer === "gone" && own.length < FEW ? undefined : answer;
 }
 
 /**
- * `base` の話 `path` が、`other` でも同じ名前のままか（直しただけか）を返す口。言えなければ false
+ * `base` の話 `path` が、`other` でも同じ名前のままか（直しただけか）を返す口。言えなければ false。
+ *
+ * **フォルダーのほかの話が動いていても、その話自身を見比べて決める**——後ろの話の名前を変えただけで、
+ * 前の話の番号が消えていた
  */
 export function storyStayer(view: View): (path: string) => Promise<boolean> {
   const { base, other } = view;
@@ -175,8 +187,9 @@ export function storyStayer(view: View): (path: string) => Promise<boolean> {
     const [was, now] = [base.get(path), other.get(path)];
     if (was === undefined || now === undefined) return false;
     const folder = folderAt(path);
-    if (!folder.steady) return false;
-    return was === now || (await whoHolds(view, folder, path)) === "here";
+    // 同じ中身の下書きが並んでいれば、入れ替わっていても見分けられない
+    if (was === now) return folder.steady || folder.before.filter(([, oid]) => oid === was).length === 1;
+    return (await whoHolds(view, folder, path)) === "here";
   };
 }
 
@@ -192,38 +205,64 @@ export function storyFollower(view: View): (path: string) => Promise<StoryPlace>
   const { base, other, read } = view;
   const folderAt = compareFolders(base, other);
   return async (path) => {
-    const folder = folderAt(path);
-    const { before, after, same, steady } = folder;
+    const { before, after, same, steady } = folderAt(path);
     const oid = base.get(path);
     if (oid === undefined) return undefined;
     if (same) return path;
     const now = other.get(path);
     const count = (list: Folder["before"]) => list.filter(([, one]) => one === oid).length;
-    if (count(before) !== 1 || count(after) > 1) return undefined;
+    if (count(before) !== 1) return undefined;
+    // 写しが足されていても、その名前に1字も違わず在るなら、その話はそこに居る
     if (now === oid) return path;
-    if (steady) return (await whoHolds(view, folder, path)) === "here" ? path : undefined;
+    const held = now === undefined ? "gone" : await whoHolds(view, folderAt(path), path);
+    if (held === "here") return path;
+    if (steady || count(after) > 1) return undefined;
     const place = after.find(([, one]) => one === oid);
-    // 短い話は、ひな形だけの下書きかもしれない。ほかの話に無い文が足りなければ追わない
-    if (place && sizeOf((await piecesIn(read, oid)).list) >= PLENTY) return place[0];
+    if (place) {
+      // 同じ名前の話にも半端に残っている。写しか、動いたのか決めない
+      if (held === undefined && sizeOf(await ownPieces(view, path, oid)) >= ENOUGH) return undefined;
+      // 短い話は、ひな形だけの下書きかもしれない。ほかの話に無い文が足りなければ追わない
+      if (sizeOf((await piecesIn(read, oid)).list) >= PLENTY || sizeOf(await ownPieces(view, path, oid)) >= ENOUGH) return place[0];
+      return undefined;
+    }
     if (sizeOf(await ownPieces(view, path, oid)) < ENOUGH) return undefined;
-    if (place) return place[0];
     return now !== undefined && before.some(([, one]) => one === now) ? null : undefined;
   };
 }
 
+/** 1つのファイルに入った話。鍵（話数か並び）→ 文 */
+export type Parts = ReadonlyMap<number, string>;
+
 /**
- * 1つのファイルに入った話のうち、`own` が、並びの同じ所にそのまま居るか。どちらも、鍵（話数か並び）→ 文
+ * 1つのファイルに入った話が、並びの同じ所にそのまま居るかを返す口。**文は1度だけ切る**——話も印も何百も在ると、
+ * 印ごとに切り直して何秒も固まる
  */
-export function partStayed(key: number, before: ReadonlyMap<number, string>, after: ReadonlyMap<number, string>): boolean {
-  const [was, now] = [before.get(key), after.get(key)];
-  if (was === undefined || now === undefined) return false;
-  if (was === now) return true;
-  const shared = [...before].filter(([one]) => one !== key).map(([, text]) => new Set(piecesOf(text)));
-  const own = piecesOf(was).filter((piece) => !shared.some((set) => set.has(piece)));
-  if (sizeOf(own) < ENOUGH) return false;
-  const others = [...after].filter(([one, text]) => one !== key && before.get(one) !== text);
-  const share = (text: string): number => kept(own, new Set(piecesOf(text)));
-  return compareKept(share(now), others.map(([, text]) => share(text))) === "here";
+export function partStayer(before: Parts, after: Parts): (key: number) => boolean {
+  const cutParts = (parts: Parts): Map<number, Pieces> =>
+    new Map([...parts].map(([key, text]) => {
+      const list = piecesOf(text);
+      return [key, { list, set: new Set(list) }] as const;
+    }));
+  let ready: { was: Map<number, Pieces>; changed: Map<number, Pieces>; seen: Map<string, number> } | undefined;
+  const prepare = (): NonNullable<typeof ready> => {
+    if (ready) return ready;
+    const was = cutParts(before);
+    /** その文を持つ話の数 */
+    const seen = new Map<string, number>();
+    for (const { set } of was.values()) for (const piece of set) seen.set(piece, (seen.get(piece) ?? 0) + 1);
+    ready = { was, seen, changed: cutParts(new Map([...after].filter(([key, text]) => before.get(key) !== text))) };
+    return ready;
+  };
+  return (key) => {
+    const [was, now] = [before.get(key), after.get(key)];
+    if (was === undefined || now === undefined) return false;
+    if (was === now) return true;
+    const { was: cutBefore, changed, seen } = prepare();
+    const own = (cutBefore.get(key)?.list ?? []).filter((piece) => seen.get(piece) === 1);
+    if (sizeOf(own) < ENOUGH) return false;
+    const share = (one: number): number => kept(own, changed.get(one)?.set ?? new Set());
+    return compareKept(share(key), [...changed.keys()].filter((one) => one !== key).map(share)) === "here";
+  };
 }
 
 /** 中身どうしが、同じ話を書き進めた物か */

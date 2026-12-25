@@ -238,6 +238,27 @@ describe("1つずつの形", () => {
     const posts = await merge({ base: [four, []], ours: [four, [post(file(3), 3, about("丙"))]], theirs: [there, []], merged: there });
     expect(posts).toEqual([post(file(3), 3, about("丙"))]);
   });
+  const heavy = `丁の1行目に書いてある文。\n丁の2行目に書いてある文。\n丁の4行目に書いてある文。\nここは違う文にした。`;
+  const six = { ...four, [file(5)]: text("戊"), [file(6)]: text("己") };
+  test.each<[string, Record<string, string>, Record<string, string>]>([
+    ["直す前の写しを「旧稿」の名前で残して、元の話を直した", four, { ...four, [file(4)]: heavy, "本文/丁の旧稿.txt": text("丁") }],
+    ["直す前の写しを「コピー」の名前で残して、元の話を直した", four, { ...four, [file(4)]: heavy, "本文/第4話 - コピー.txt": text("丁") }],
+    ["直していない話の写しを足した", four, { ...four, "本文/第4話 - コピー.txt": text("丁") }],
+    ["その話を直し、後ろの話の名前を変えた", six, { ...four, [file(4)]: heavy, "本文/第5話_題.txt": text("戊"), [file(6)]: text("己") }],
+    ["その話を直し、後ろの話を消した", six, { ...four, [file(4)]: heavy, [file(6)]: text("己") }],
+    ["その話を直し、後ろの2話を入れ替えた", six, { ...four, [file(4)]: heavy, [file(5)]: text("己"), [file(6)]: text("戊") }],
+    ["その話を直し、後ろへ差し込んだ", six, { ...four, [file(4)]: heavy, [file(5)]: text("新"), [file(6)]: text("戊"), [file(7)]: text("己") }],
+  ])("もう1台が、%s：番号も印の強さも、出した話に残る", async (_, base, there) => {
+    const before = [post(file(1), 1, about("甲")), post(file(3), 3, about("丙"))];
+    const mark = post(file(4), 4, about("丁"));
+    expect(await merge({ base: [base, before], ours: [base, [...before, mark]], theirs: [there, before], merged: there })).toEqual([...before, mark]);
+  });
+  test("1文だけの話を1字直しただけなら、印は残る", async () => {
+    const short = { ...four, [file(4)]: "猫がいた。" };
+    const there = { ...four, [file(4)]: "猫が居た。" };
+    const posts = await merge({ base: [short, []], ours: [short, [post(file(4), 4, about("丁"))]], theirs: [there, []], merged: there });
+    expect(posts).toHaveLength(1);
+  });
   test("話の中身を読めなければ、分からないまま合わせずに止める", async () => {
     const there = { [file(1)]: text("甲"), [file(2)]: text("新"), [file(3)]: text("乙"), [file(4)]: text("丙"), [file(5)]: text("丁") };
     await expect(

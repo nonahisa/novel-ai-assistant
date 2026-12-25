@@ -3,7 +3,7 @@ import { isRecord } from "./isRecord";
 import { parseRecord, sameValue, stableText } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { parseCollectedFile } from "./collectedFile";
-import { compareFolders, isGrownFrom, partStayed, storyFollower, storyLeaver, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
+import { compareFolders, isGrownFrom, partStayer, storyFollower, storyLeaver, storyStayer, type ReadStory, type StoryPlace, type StoryTree } from "./postingStoryFollow";
 import { isPostingLedgerPath } from "./postingStoryShift";
 import { decideSettingsConflict } from "./settingsConflictRule";
 import { parsePostingLedger, POSTING_SCHEMA_VERSION, postingEpisodeKey } from "../models/posting";
@@ -168,6 +168,7 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
   const mergedStayed = storyStayer(settledView);
   const mergedLeft = storyLeaver(settledView);
   const known = new Map<string, Promise<StoryPlace>>();
+  const parts = new Map<string, Promise<(key: number) => boolean>>();
 
   const find = async (path: string): Promise<StoryPlace> => {
     const place = await follow(path);
@@ -219,11 +220,22 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     if (own === undefined || now === undefined) return undefined;
     const field = typeof record.chapter === "number" ? "chapter" : "order";
     const partsIn = async (oid: string): Promise<Map<number, string>> => {
-      const parts = (parseCollectedFile(await read(oid)) ?? []).flatMap((one) => (typeof one[field] === "number" ? [[one[field], one.body] as const] : []));
+      const out = new Map<number, string>();
+      const twice = new Set<number>();
+      for (const one of parseCollectedFile(await read(oid)) ?? []) {
+        const key = one[field];
+        if (typeof key !== "number") continue;
+        if (out.has(key)) twice.add(key);
+        out.set(key, one.body);
+      }
       // 同じ番号の話が2つ在れば、どちらか言えない
-      return new Map(parts.filter(([key]) => parts.filter(([other]) => other === key).length === 1));
+      for (const key of twice) out.delete(key);
+      return out;
     };
-    return partStayed(record[field] as number, await partsIn(own), await partsIn(now)) ? path : undefined;
+    const known = `${field}\u0000${path}`;
+    const stayed = parts.get(known) ?? Promise.all([partsIn(own), partsIn(now)]).then(([before, after]) => partStayer(before, after));
+    parts.set(known, stayed);
+    return (await stayed)(record[field] as number) ? path : undefined;
   };
 
   return (record) => {
