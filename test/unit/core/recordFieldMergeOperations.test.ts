@@ -600,6 +600,21 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
       };
       expect(settle(before, "白髪まじりの黒髪", "金髪")).toEqual([["白髪まじりの黒髪", 0], ["白髪まじりの黒髪", 0]]);
     });
+
+    test("最後の話が同じ値どうしなら、操作した画面と同じく、先に出た値にする", () => {
+      const before = { ...readBefore, appearance: "黒髪", changes: [change("黒髪", [8])], conflicts: [clash([["黒髪", [8]], ["金髪", [3, 8]]])] };
+      expect(promoteConflictToChanges(before, "appearance", { confirmedByAuthor: true })?.currentValue).toBe("金髪");
+      expect(settle(before, "金髪", "銀髪")).toEqual([["金髪", 0], ["金髪", 0]]);
+    });
+
+    test("本体に無い値を誤りとして落としただけなら、本体は変えない", () => {
+      const before = { ...readBefore, appearance: "白髪", changes: [], conflicts: [clash([["赤毛", [1]], ["金髪", [1]]])] };
+      const operated = dropConflictValue(before, "appearance", "赤毛", AT.こちら)!.character;
+      expect(operated.appearance).toBe("白髪");
+      for (const result of bothFrom(before, operated, panel(before, { authorNotes: "メモ" }, "あちら"))) {
+        expect(result).toMatchObject({ appearance: "白髪", conflicts: [] });
+      }
+    });
   });
 
   test("過去の面を戻して、本体の文と面の並び順がずれていても、過去の面にした性格を本体から外す", () => {
@@ -610,6 +625,16 @@ describe("手直しの印の付かない操作と、もう片側の手直し", (
     expect(before.personality).toBe("勇敢／寡黙／優しい");
     const other = panel(mark(before, "優しい", "勇敢"), { authorNotes: "メモ" }, "あちら");
     for (const result of bothFrom(before, mark(before, "勇敢", "寡黙"), other)) expect(result?.personality).toBe("寡黙");
+  });
+
+  test("区切りの「／」を含む性格があっても、過去の面にした性格を本体から外し、戻した性格を本体へ入れる", () => {
+    const facet = (value: string, chapter: number) => ({ value, chapters: [chapter], evidence: null });
+    const before = { ...readBefore, personalityFacets: [facet("優しい", 1), facet("陽気／短気", 2)], personality: "優しい／陽気／短気" };
+    const marked = markPersonalityChange(before, "優しい", "陽気／短気")!.character;
+    const read = (from: Character): Character => ({ ...from, personalityFacets: [...from.personalityFacets, facet("寡黙", 3)], personality: `${from.personality}／寡黙` });
+    for (const result of bothFrom(before, marked, panel(read(before), { authorNotes: "メモ" }, "あちら"))) expect(result?.personality).toBe("陽気／短気／寡黙");
+    const restored = restorePersonalityFacet(marked, "優しい")!.character;
+    for (const result of bothFrom(marked, restored, panel(read(marked), { authorNotes: "メモ" }, "あちら"))) expect(result?.personality).toBe("陽気／短気／寡黙／優しい");
   });
 
   test("もう片側で書き直した紹介は、名前の置き換えで書き換えない", () => {

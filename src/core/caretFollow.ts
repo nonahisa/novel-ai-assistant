@@ -103,6 +103,8 @@ function caretByContext(olds, news, place, row, col) {
   let best = null;
   let rowNow = place.from;
   let start = 1;
+  /* 行の頭からカーソルまでがそのままの所 */
+  const kept = [];
   for (let p = 1; p < now.length; p++) {
     let head = 0;
     while (head < CARET_CONTEXT_MAX && head < at && head < p && old[at - 1 - head] === now[p - 1 - head]) head++;
@@ -111,16 +113,30 @@ function caretByContext(olds, news, place, row, col) {
     const own = Math.min(head, col) + Math.min(foot, line.length - col);
     if (own >= 2 || (own > 0 && own * 2 >= line.length)) {
       const far = Math.abs(rowNow - place.from - place.nth);
-      /* 行の頭からカーソルまでがそのままなら、そこ（すぐ後ろに文が足されると、後ろのそろう字のほうが長くなる） */
-      const kept = col >= 3 && head >= Math.min(col, CARET_CONTEXT_MAX);
-      const sum = head + foot + (kept ? CARET_CONTEXT_MAX * 2 : 0);
-      if (best === null || sum > best.sum || (sum === best.sum && far < best.far)) {
-        best = { row: rowNow, col: p - start, own: own, sum: sum, far: far };
-      }
+      const sum = head + foot;
+      const here = { row: rowNow, col: p - start, own: own, sum: sum, far: far, foot: foot };
+      if (best === null || sum > best.sum || (sum === best.sum && far < best.far)) best = here;
+      if (col >= 3 && head >= Math.min(col, CARET_CONTEXT_MAX)) kept.push(here);
     }
     if (now[p] === "\n") { rowNow++; start = p + 1; }
   }
-  return best;
+  if (best === null) return null;
+  /*
+    すぐ後ろに文が足されると、足された文の後ろのほうがよくそろう。行の頭からカーソルまでがそのままの所が、
+    選んだ行の中か、そこから分かれた手前の行にあれば、そちら。ほかの行からは採らない（同じ書き出しの別の行へ飛ぶ）
+  */
+  const rest = Math.min(line.length - col, CARET_CONTEXT_MAX);
+  let twin = false;
+  for (let i = Math.max(place.oldFrom, row - 2); i < row; i++) {
+    if (olds[i].slice(0, col) === line.slice(0, col)) twin = true;
+  }
+  let chosen = null;
+  for (const here of kept) {
+    const above = best.row - here.row;
+    if (above !== 0 && (above < 0 || above > 2 || twin || best.foot < rest)) continue;
+    if (chosen === null || here.row > chosen.row || (here.row === chosen.row && here.sum > chosen.sum)) chosen = here;
+  }
+  return chosen !== null ? chosen : best;
 }
 
 /**

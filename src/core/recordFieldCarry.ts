@@ -151,22 +151,26 @@ function carrySettledConflicts(
     }
     // 読みは名前に付くもの。名前も置き換えたなら、新しい名前の読みがもう入っている
     const ofOldName = field === "reading" && base.name !== value.name;
-    if (isText && !ofOldName && untouched(String(field)) && chosen !== undefined && !stillOpen) {
+    // 落としただけの操作が本体を変えるのは、本体の値が誤りとされたときだけ（`dropConflictValue` と同じ）
+    const bodyMoves = settledAsChange || nowRejected.has(at({ field, value: base[String(field)] }));
+    if (isText && !ofOldName && untouched(String(field)) && chosen !== undefined && !stillOpen && bodyMoves) {
       value[String(field)] = chosen;
     }
   }
 }
 
-/** 変化のうち、いちばん後ろの話の値。話数が無ければ決められない */
+/**
+ * 変化のうち、いちばん後ろの話の値。話数が無ければ決められない。同じ話で並んだら、先に出た値
+ * （操作した画面の `promoteConflictToChanges` と同じ決め方）
+ */
 function lastValue(changes: readonly Fields[]): string | undefined {
-  let best: { value: string; chapter: number } | undefined;
-  for (const one of changes) {
-    if (typeof one.value !== "string") continue;
+  const read = changes.flatMap((one) => {
     const chapters = Array.isArray(one.chapters) ? (one.chapters as unknown[]).filter((item): item is number => typeof item === "number") : [];
-    const last = Math.max(...chapters);
-    if (chapters.length > 0 && (!best || last > best.chapter)) best = { value: one.value, chapter: last };
-  }
-  return best?.value;
+    return typeof one.value === "string" && chapters.length > 0
+      ? [{ value: one.value, first: Math.min(...chapters), last: Math.max(...chapters) }]
+      : [];
+  });
+  return read.sort((left, right) => right.last - left.last || left.first - right.first)[0]?.value;
 }
 
 /**
@@ -272,10 +276,12 @@ function carryPastFacets(
 /** 本体の文が、いまの面をつないだだけのものか。**順は問わない**（過去の面を戻すと、本体では末尾に付く） */
 function isBodyOfFacets(record: Fields): boolean {
   if (typeof record.personality !== "string") return false;
-  const written = record.personality.split(PERSONALITY_SEPARATOR).map((one) => one.trim());
+  // 面の値そのものに区切りの字が入っていることがあるので、面も割ってから比べる
+  const split = (text: string): string[] => text.split(PERSONALITY_SEPARATOR).map((one) => one.trim());
+  const written = split(record.personality);
   const facets = itemsOf(record, "personalityFacets")
     .filter((one) => !one.supersededBy)
-    .map((one) => String(one.value).trim());
+    .flatMap((one) => split(String(one.value)));
   return written.length === facets.length && JSON.stringify(written.sort()) === JSON.stringify(facets.sort());
 }
 
