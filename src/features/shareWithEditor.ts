@@ -4,14 +4,13 @@ import type { WorkEntry } from "../models/types";
 import {
   fastForwardKeepingEdits,
   fetchRemote,
-  IGNORED_CHECK_FAILED,
-  readIgnoredCollisions,
   readSyncStatus,
   runGit,
   pullFastForward,
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
+import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { describeIgnoredCollision } from "../core/syncEntryNames";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
 import { runSerialized } from "../core/ledgerQueue";
@@ -787,9 +786,13 @@ export async function reconcileDiverged(
     }
   }
   // このあとの reset は、同期から外してあるファイルも黙って上書きする
-  const ignored = await readIgnoredCollisions(folder, "@{u}", run);
+  // 確かめた記録と合わせる記録が同じになるよう、先頭を番号で1回だけ決める
+  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], folder, 15_000);
+  const latest = upstream.stdout.trim();
+  const ignored =
+    upstream.code === 0 && latest !== "" ? await readIgnoredCollisions(folder, latest, "replace", run) : undefined;
   if (ignored === undefined) return { ok: false, detail: IGNORED_CHECK_FAILED };
-  if (ignored.length > 0) return { ok: false, detail: describeIgnoredCollision(ignored) };
+  if (ignored.stop.length > 0) return { ok: false, detail: describeIgnoredCollision(ignored.stop) };
   const merged = new Map<string, string>();
   for (const relative of LEDGER_FILES) {
     let local: string;
@@ -799,12 +802,12 @@ export async function reconcileDiverged(
       // このあとの reset は手元の台帳を捨てる。読めないまま進むと、まだ送っていない行が消える
       return { ok: false, detail: messageOf(error) };
     }
-    const shown = await run(["show", `@{u}:${relative}`], folder, 15_000);
+    const shown = await run(["show", `${latest}:${relative}`], folder, 15_000);
     const remote = shown.code === 0 ? shown.stdout : "";
     const mixed = mergeProposalJsonl(local, remote);
     if (mixed.text.length > 0) merged.set(relative, mixed.text);
   }
-  const reset = await run(["reset", "--hard", "@{u}"], folder, 30_000);
+  const reset = await run(["reset", "--hard", latest], folder, 30_000);
   if (reset.code !== 0) {
     return {
       ok: false,

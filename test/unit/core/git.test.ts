@@ -511,7 +511,7 @@ describe("取り込みの安全確認", () => {
 
     await pullFastForward("/work", run);
 
-    expect(executed).toContain(`-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`);
+    expect(executed).toContain(`-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`);
     expect(executed.join("\n")).not.toContain("--no-ff");
   });
 
@@ -538,7 +538,7 @@ describe("取り込みの安全確認", () => {
     expect(executed).toEqual([
       "fetch --no-tags --quiet",
       "status --porcelain -z --untracked-files=all",
-      `-c merge.autoStash=false merge --ff-only ${FAKE_UPSTREAM}`,
+      `-c merge.autoStash=false merge --ff-only --no-overwrite-ignore ${FAKE_UPSTREAM}`,
     ]);
     expect(executed.join("\n")).not.toContain("--rebase");
   });

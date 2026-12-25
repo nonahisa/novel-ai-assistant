@@ -4,10 +4,8 @@ import type { WorkEntry } from "../models/types";
 import type { WorkRegistry } from "../core/workRegistry";
 import {
   fetchRemote,
-  IGNORED_CHECK_FAILED,
   isAutoWrittenLine,
   keepSideOfConflict,
-  readIgnoredCollisions,
   readSyncStatus,
   readUnmergedStages,
   runGit,
@@ -18,6 +16,7 @@ import {
   type DivergenceConflicts,
   type GitCommandRunner,
 } from "../core/git";
+import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
@@ -577,6 +576,40 @@ export async function foldDivergence(
   target: FoldTarget,
   options: FoldOptions = {}
 ): Promise<FoldOutcome> {
+  const overwritten = new Map<string, Uint8Array>();
+  const outcome = await foldChecked(deps, target, options, overwritten);
+  // 合流の途中で戻しきれなかった所へは書かない
+  if (!outcome.ok && !outcome.notRestored) await putBackIgnored(target.root, overwritten);
+  return outcome;
+}
+
+/**
+ * 合わせるのをやめたとき、同期から外してあるファイルを元の中身へ戻す。`merge --abort` は、合流が置いた
+ * ファイルを消すので、「上書きされてよい」と通したもの（中身が同じ・作り直せる）が手元から無くなる
+ */
+async function putBackIgnored(root: string, before: ReadonlyMap<string, Uint8Array>): Promise<void> {
+  for (const [file, bytes] of before) {
+    const at = paths.join(root, file);
+    try {
+      if (await isPresent(at)) continue;
+      await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(at)));
+      await vscode.workspace.fs.writeFile(paths.toUri(at), bytes);
+    } catch (error) {
+      logFailure("合わせるのをやめたあと、同期から外してあるファイルを戻せなかった", {
+        ファイル: file,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+}
+
+async function foldChecked(
+  deps: ResolveDivergenceDeps,
+  target: FoldTarget,
+  options: FoldOptions,
+  /** 上書きされてよいと通したファイルの、合わせる前の中身（控える先） */
+  overwritten: Map<string, Uint8Array>
+): Promise<FoldOutcome> {
   const run = deps.run ?? runGit;
   const { root, label, upstream } = target;
   useRootLog(deps, root);
@@ -644,13 +677,6 @@ export async function foldDivergence(
     }
   }
 
-  // git は、同期から外してあるファイルを合流で黙って上書きする。控えのブランチを作る前に止める
-  const ignored = await readIgnoredCollisions(root, upstream, run);
-  if (ignored === undefined) return { ok: false, reason: `${IGNORED_CHECK_FAILED}。もう一度お試しください。` };
-  if (ignored.length > 0) {
-    return { ok: false, reason: describeIgnoredCollision(ignored), ignoredFiles: ignored };
-  }
-
   report("そろえる前の控えを作っています…");
   const backup = backupBranchName();
   const branched = await run(["branch", backup], root, 15_000);
@@ -671,6 +697,26 @@ export async function foldDivergence(
     if (concluded.code !== 0) return notRecorded(label, concluded);
   }
 
+  // **ここで先頭の記録を1回だけ決め、確かめと合流の両方に使う。** 名前（origin/main）で渡すと、
+  // 間に取り寄せが入ったとき、確かめていない記録が入る
+  const resolvedTarget = await run(["rev-parse", "-q", "--verify", `${upstream}^{commit}`], root, 15_000);
+  const incomingCommit = resolvedTarget.stdout.trim();
+  // git は、同期から外してあるファイルを合流で黙って上書きする
+  const ignored =
+    resolvedTarget.code === 0 && incomingCommit !== ""
+      ? await readIgnoredCollisions(root, incomingCommit, "merge", run)
+      : undefined;
+  if (ignored === undefined || ignored.stop.length > 0) {
+    await dropUnusedBackup(root, backup, run);
+    return ignored === undefined
+      ? { ok: false, reason: `${IGNORED_CHECK_FAILED}。もう一度お試しください。` }
+      : { ok: false, reason: describeIgnoredCollision(ignored.stop), ignoredFiles: ignored.stop };
+  }
+  for (const file of ignored.passed) {
+    const bytes = await readBytes(paths.join(root, file));
+    if (bytes) overwritten.set(file, bytes);
+  }
+
   report("原稿の指紋を控えています…");
   const before = await fingerprints(root, run);
 
@@ -678,7 +724,17 @@ export async function foldDivergence(
   // **確定させずに畳む。** 検査に落ちたときに戻せるようにするため
   const merged = await run(
     // 作者の設定（merge.autoStash）で、合わせている間に保存した文が退避されないようにする（早送りと同じ）
-    ["-c", "merge.autoStash=false", "merge", "--no-commit", "--no-ff", upstream],
+    [
+      "-c",
+      "merge.autoStash=false",
+      "merge",
+      "--no-commit",
+      "--no-ff",
+      // 番号で渡すので、履歴の件名は名前で書く
+      "-m",
+      `Merge remote-tracking branch '${upstream}'`,
+      incomingCommit,
+    ],
     root,
     WORKTREE_WRITE_TIMEOUT_MS
   );
@@ -844,7 +900,7 @@ export async function foldDivergence(
   // 自動の道では、印つきの本文を作者の見ていない所で原稿へ入れない（前からの決まり）。押した道は、
   // 前から GitHub にあった印では止めない（`markersFromThisMerge`）
   const marked = await filesWithMarkers(root, incoming);
-  const markers = options.automatic ? marked : await markersFromThisMerge(root, upstream, marked, run);
+  const markers = options.automatic ? marked : await markersFromThisMerge(root, incomingCommit, marked, run);
   const after = await fingerprints(root, run);
   const guard = guardResult(
     markers,

@@ -26,7 +26,9 @@ const NOTHING_GONE = new Set([
 export function noConflictAnswer(args: readonly string[]): GitCommandResult | undefined {
   const ok = (stdout: string): GitCommandResult => ({ code: 0, stdout, stderr: "" });
   const line = args.join(" ");
-  if (line === "rev-parse -q --verify @{upstream}^{commit}") return ok(`${FAKE_UPSTREAM}\n`);
+  if (/^rev-parse -q --verify \S+\^\{commit\}$/.test(line)) return ok(`${FAKE_UPSTREAM}\n`);
+  // 合流の結果の形（`core/ignoredCollisions.ts`）。下の diff-tree が「何も届かない」と答える
+  if (line.startsWith("merge-tree --write-tree --no-messages -z HEAD ")) return ok(`${FAKE_UPSTREAM}\0`);
   // 前のバージョンに取り残された書きかけは無い（`core/strandedAutostash.ts`）
   if (line === "rev-parse -q --verify MERGE_AUTOSTASH") return { code: 1, stdout: "", stderr: "" };
   if (args[0] === "stash" && args[1] === "list") return ok("");
