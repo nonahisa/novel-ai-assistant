@@ -9,7 +9,7 @@ const NOTHING_GONE = new Set([
   "-c diff.relative=false diff --name-status -M -z --cached",
   "-c diff.relative=false diff --name-status -M -z @{u}...HEAD",
   // 印の組が増えた話は無い（`findNewMarkers`。`features/recordMarkersRealGit.test.ts` が本物の git で見る）
-  "-c diff.relative=false diff --name-status -M -z --cached --no-textconv -G^<<<<<<< ",
+  "-c diff.relative=false diff --name-status -M -z --cached --no-textconv -G^<<<<<<<+ ",
 ]);
 
 /**

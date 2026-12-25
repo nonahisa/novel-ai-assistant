@@ -1,3 +1,4 @@
+import { hasMarkerLines } from "./conflictFile";
 import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";
@@ -250,7 +251,7 @@ export async function settleConflictedText(
     return { ok: false, reason: "unsaved_changes" };
   }
   // 「=======」だけの行は作者の飾りのことがあるので、見ない（印の始まりと終わりだけを見る）
-  if (/^(<{7}|>{7})(\s|$)/m.test(decodeBytes(bytes).text)) {
+  if (hasMarkerLines(decodeBytes(bytes).text)) {
     return { ok: false, reason: "conflict_markers" };
   }
   return replaceBodyBytes(filePath, expectedHash, () => ({ ok: true, bytes }), { settling: true });

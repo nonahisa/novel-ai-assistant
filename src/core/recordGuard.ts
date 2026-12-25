@@ -169,7 +169,7 @@ async function deletedOnOtherSide(cwd: string, run: GitCommandRunner): Promise<S
  */
 export async function findNewMarkers(cwd: string, run: GitCommandRunner): Promise<Checked<string[]>> {
   const diff = await run(
-    [...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<< "],
+    [...DIFF_WHOLE_REPO, "--name-status", "-M", "-z", "--cached", "--no-textconv", "-G^<<<<<<<+ "],
     cwd,
     TIMEOUT_MS
   );

@@ -1192,7 +1192,7 @@ export async function readLeftoverConflicts(
   // 道を並べて訊かない（多いと Windows の命令の長さを越えて git が起きない）。置き場ぜんぶを探して突き合わせる。
   // 文字コードを問わず探す（-a）。終了コードは 0＝ある／1＝無い
   const found = await run(
-    ["grep", "--full-name", "-a", "-l", "-z", "-E", "^(<<<<<<<|>>>>>>>) ", "--", ":/"],
+    ["grep", "--full-name", "-a", "-l", "-z", "-E", "^(<<<<<<<+|>>>>>>>+) ", "--", ":/"],
     cwd,
     LOCAL_TIMEOUT_MS
   );

@@ -48,8 +48,8 @@ export interface TextFileContent {
   hasMixedEol: boolean;
 }
 
-/** 競合マーカーの検出パターン */
-const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)/m;
+/** 競合マーカーの検出パターン。後ろの形は、名前の変更が絡んだときの長い印（`conflictFile.ts` の `START`） */
+const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)|^(?:<{8,10}|>{8,10}) \S+?:\S/m;
 
 /**
  * Gitの競合マーカーを含むか。

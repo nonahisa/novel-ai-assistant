@@ -9,8 +9,8 @@
  * （ブラウザ版でも同じ判定が使えるようにするため。5.8）。
  */
 
-/** 競合マーカーの検出。`textFile.ts` と同じ形を使う */
-const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)/m;
+/** 競合マーカーの検出。`textDecode.ts` と同じ形を使う（長い印は `conflictFile.ts` の `START`） */
+const CONFLICT_PATTERN = /^(<{7}|={7}|>{7})(\s|$)|^(?:<{8,10}|>{8,10}) \S+?:\S/m;
 
 export function containsConflictMarkers(text: string): boolean {
   return CONFLICT_PATTERN.test(text);

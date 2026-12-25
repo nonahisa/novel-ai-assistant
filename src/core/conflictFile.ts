@@ -33,10 +33,31 @@ export interface ConflictParseResult {
   malformed: boolean;
 }
 
-const START = /^<{7}(?:\s(.*))?$/;
-const BASE = /^\|{7}(?:\s(.*))?$/;
-const SEPARATOR = /^={7}\s*$/;
-const END = /^>{7}(?:\s(.*))?$/;
+/**
+ * 始まりの印。**git は、名前の変更が絡むと印を7文字より長く書く**（2台で別々の名前に変えた・同じ名前に変えた。
+ * 札は必ず「版:道」になる）。7文字だけを探していて、印ごと原稿が記録・送信されていた（2026-12-25）。
+ * 作者の飾りの線と取り違えないよう、長いものは札の形まで見る
+ */
+const START = /^(?:<{7}(?:\s(.*))?|<{8,10} (\S+?:\S.*))$/;
+
+/** 印の行の目印（始まりと終わりだけ。「=======」は作者の飾りのことがあるので見ない） */
+const MARKER_LINE = /^(?:(?:<{7}|>{7})(?:\s|$)|(?:<{8,10}|>{8,10}) \S+?:\S)/m;
+
+/** 競合の始まりか終わりの印の行があるか（長い印も） */
+export function hasMarkerLines(text: string): boolean {
+  return MARKER_LINE.test(text);
+}
+
+/** 1つの食い違いの中の印は、始まりの印と同じ長さ */
+function marksOf(startLine: string): { size: number; base: RegExp; separator: RegExp; end: RegExp } {
+  const size = /^<*/.exec(startLine)?.[0].length ?? 7;
+  return {
+    size,
+    base: new RegExp(`^\\|{${size}}(?:\\s(.*))?$`),
+    separator: new RegExp(`^={${size}}\\s*$`),
+    end: new RegExp(`^>{${size}}(?:\\s(.*))?$`),
+  };
+}
 
 /**
  * 競合マーカーを読み取る。
@@ -58,7 +79,8 @@ export function parseConflicts(text: string): ConflictParseResult {
     }
 
     const startLine = index;
-    const oursLabel = (startMatch[1] ?? "").trim();
+    const oursLabel = (startMatch[1] ?? startMatch[2] ?? "").trim();
+    const marks = marksOf(lines[index]);
     const ours: string[] = [];
     const theirs: string[] = [];
     let base: string[] | undefined;
@@ -72,20 +94,20 @@ export function parseConflicts(text: string): ConflictParseResult {
 
       // マーカーの入れ子は解釈しない。手で編集途中の可能性が高く、
       // 想像で読み解くと誤った版を採用させてしまう
-      if (START.test(line)) break;
+      if (START.test(line) && marksOf(line).size === marks.size) break;
 
-      if (BASE.test(line)) {
+      if (marks.base.test(line)) {
         section = "base";
         base = [];
         index++;
         continue;
       }
-      if (SEPARATOR.test(line)) {
+      if (marks.separator.test(line)) {
         section = "theirs";
         index++;
         continue;
       }
-      const endMatch = END.exec(line);
+      const endMatch = marks.end.exec(line);
       if (endMatch) {
         theirsLabel = (endMatch[1] ?? "").trim();
         closed = true;
@@ -167,8 +189,12 @@ export function keepConflictSide(
   /** 最後のマーカーのあとに、まだ何も置いていないか（＝ぶつかった所が末尾か） */
   let atEnd = false;
   let section: "outside" | "ours" | "base" | "theirs" = "outside";
+  /** いま開いている食い違いの、印の長さ */
+  let size = 7;
   for (const line of lines) {
-    const mark = section === "outside" ? markOf(line, "<>") : markOf(line, "<|=>");
+    const found = section === "outside" ? markOf(line, "<>") : markOf(line, "<|=>", size);
+    if (section === "outside" && found) size = found.size;
+    const mark = found?.symbol;
     if (section === "outside") {
       // 食い違いの外に閉じる印だけがある。前に印ごと記録された文が、もう一度食い違った形
       if (mark === ">") return undefined;
@@ -215,17 +241,32 @@ function splitLines(bytes: Uint8Array): Uint8Array[] {
   return lines;
 }
 
-/** その行がマーカーなら、その記号。`among` に無い記号は見ない（`parseConflicts` の読み方と同じ） */
-function markOf(line: Uint8Array, among: string): string | undefined {
+/**
+ * その行がマーカーなら、その記号と長さ。`among` に無い記号は見ない（`parseConflicts` の読み方と同じ）。
+ * `size` を渡せば、その長さの印だけ（食い違いの中）。渡さなければ、7文字か、札の付いた長い印（食い違いの外）
+ */
+function markOf(line: Uint8Array, among: string, size?: number): { symbol: string; size: number } | undefined {
   const symbol = String.fromCharCode(line[0] ?? 0);
-  if (!among.includes(symbol) || line.length < 7) return undefined;
-  for (let index = 1; index < 7; index++) if (line[index] !== line[0]) return undefined;
-  // 7つちょうどで、後ろは空白か行末（8つ並んだ飾りの線と取り違えない）
-  const next = line[7];
-  if (next !== undefined && next !== 0x20 && next !== 0x09 && next !== CR && next !== LF) return undefined;
-  if (symbol !== "=") return symbol;
-  // 「=======」の行は、後ろに字があれば本文（`SEPARATOR` と同じ）
-  return line.subarray(7).every((one) => one === 0x20 || one === 0x09 || one === CR || one === LF) ? symbol : undefined;
+  if (!among.includes(symbol)) return undefined;
+  let length = 1;
+  while (line[length] === line[0]) length++;
+  if (size === undefined ? length < 7 || length > 10 : length !== size) return undefined;
+  const isEnd = (one: number | undefined): boolean => one === undefined || one === CR || one === LF;
+  // 後ろは空白か行末（続けて並んだ飾りの線と取り違えない）
+  const next = line[length];
+  if (!isEnd(next) && next !== 0x20 && next !== 0x09) return undefined;
+  // 長い印は、札（「版:道」）まで見る（`START` と同じ）
+  if (size === undefined && length > 7 && !/^ \S+?:\S/.test(asciiOf(line.subarray(length)))) return undefined;
+  if (symbol !== "=") return { symbol, size: length };
+  // 「=======」の行は、後ろに字があれば本文（`marksOf` の separator と同じ）
+  return line.subarray(length).every((one) => one === 0x20 || one === 0x09 || one === CR || one === LF)
+    ? { symbol, size: length }
+    : undefined;
+}
+
+/** 札の形を見るためだけの字（日本語は化けてよい。空白と「:」だけを見る） */
+function asciiOf(bytes: Uint8Array): string {
+  return Array.from(bytes, (one) => (one < 0x80 ? String.fromCharCode(one) : "x")).join("");
 }
 
 function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
@@ -240,8 +281,9 @@ function concatBytes(parts: readonly Uint8Array[]): Uint8Array {
 
 /** そのhunkを閉じている `>>>>>>>` の行番号 */
 function endLineOf(lines: string[], startLine: number): number {
+  const { end } = marksOf(lines[startLine]);
   for (let line = startLine + 1; line < lines.length; line++) {
-    if (END.test(lines[line])) return line;
+    if (end.test(lines[line])) return line;
   }
   return lines.length - 1;
 }

@@ -317,7 +317,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
     two.sendFromThere({ [EPISODE]: undefined, "本文/第1話_もう1台の題.txt": episode("二行目") });
     two.here.remove(EPISODE);
     two.here.write("本文/第1話_手元の題.txt", episode("二行目"));
-    screen.picks.push("左の文を残す", "左の文を残す");
+    screen.picks.push("左の名前を残す");
     await sync();
     expect(two.here.exists(EPISODE)).toBe(false);
     expect(two.here.exists("本文/第1話_もう1台の題.txt")).toBe(false);
@@ -577,7 +577,7 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
         two.here.write("本文/第2話_手元の題.txt", "別の話。\n");
         const hand = `別の話。\n${added}`;
         duringPick(1, () => two.here.write("本文/第2話_手元の題.txt", hand));
-        screen.picks.push("左の文を残す", "右の文を残す", "右の文を残す");
+        screen.picks.push("左の文を残す", "右の名前と文を残す");
         await sync();
         expect(recovered()).toContain(hand);
       });

@@ -600,7 +600,7 @@ export function summarizeScanTimings(
  * 復元を伴わない軽い判定をここに置く。
  */
 function containsConflictMarkers(text: string): boolean {
-  return /^(?:<{7}|={7}|>{7})(?: |$)/m.test(text);
+  return /^(?:<{7}|={7}|>{7})(?: |$)|^(?:<{8,10}|>{8,10}) \S+?:\S/m.test(text);
 }
 
 /**

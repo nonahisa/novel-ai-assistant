@@ -52,7 +52,7 @@ import {
   guardResult,
   unexpectedChanges,
 } from "../core/mergeGuard";
-import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
+import { describeKeepBoth, hasMarkerLines, keepBothExample } from "../core/conflictFile";
 import { fromLfText, toLf } from "../core/eolSpace";
 import { isWorkConfigPath } from "../core/workConfigMerge";
 import { isNotFound } from "../core/fileRead";
@@ -1738,7 +1738,7 @@ async function markersFromThisMerge(
   run: GitCommandRunner
 ): Promise<string[]> {
   const markerLines = (text: string): string[] =>
-    text.split("\n").filter((line) => /^(<{7}|>{7})(\s|$)/.test(line)).map((line) => line.trimEnd());
+    text.split("\n").filter((line) => hasMarkerLines(line)).map((line) => line.trimEnd());
   const made: string[] = [];
   for (const file of files) {
     const known = new Set<string>();
