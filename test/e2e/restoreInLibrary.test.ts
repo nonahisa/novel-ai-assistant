@@ -53,7 +53,7 @@ test("書庫の作品で「復元」を押すと、前の版の本文に戻り�
       await waitUntil(titleHas("いつの状態に戻しますか"), "版を選ぶ画面が出る", 30_000);
       await pickQuickPickRow(page, "2026-12-01 10:00");
 
-      await waitUntil(async () => /版に戻しますか/.test((await dialogText(page)) ?? ""), "確認の窓が出る", 30_000);
+      await waitUntil(async () => /の状態に戻しますか/.test((await dialogText(page)) ?? ""), "確認の窓が出る", 30_000);
       const asked = (await dialogText(page)) ?? "";
       // 件数は、この作品のファイルだけ
       expect(asked).toContain("1 個のファイルが消えます");
