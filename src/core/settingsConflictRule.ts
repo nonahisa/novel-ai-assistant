@@ -26,6 +26,7 @@ import { DEFAULT_SETTINGS_DIR } from "../models/types";
 import { parseRecord, sameValue, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { decideKeyedList, textFieldsShape, type KeyedListRule } from "./keyedListMerge";
+import { decideLedger, isNoteMagazinePath, ledgerRuleOf } from "./ledgerListMerge";
 import { mergeRecordFields, sameRecord, type RecordMerge } from "./recordFieldMerge";
 import { isReadableSettings } from "./settingsReaders";
 import { decideWorkConfig, isWorkConfigPath } from "./workConfigMerge";
@@ -94,6 +95,8 @@ export function isSettingsJsonPath(filePath: string): boolean {
   if (segments.includes(".novelai-recovery")) return false;
   // AI向けのスキーマは生成物。書き換えても次の生成で消える
   if (segments.includes("_schema")) return false;
+  // マガジンの並びは `設定/` の外に在るが、合わせ方を持っている
+  if (isNoteMagazinePath(normalized)) return true;
 
   return segments.includes(DEFAULT_SETTINGS_DIR);
 }
@@ -129,6 +132,7 @@ export function isSettingsJsonPath(filePath: string): boolean {
  * `path`（ファイルの道）が、件どうしの独立した一覧（`KEYED_LISTS`。指摘対象外の語など）を
  * 指すときだけ、件の鍵で足し合わせる（`keyedListMerge.ts`）。`baseUnreadable` はそのときだけ
  * 見る——共通の祖先が**あると分かっているのに**中身を取り出せなかった印（`base` は渡さない）。
+ * 投稿の記録と note の控え（1ファイルにいくつもの一覧）は `ledgerListMerge.ts`。
  * 作品の設定（`.aiwriter/config.json`）は、資料と違う決まりで欄ごとに合わせる（`workConfigMerge.ts`）
  */
 export function decideSettingsConflict(input: {
@@ -139,6 +143,8 @@ export function decideSettingsConflict(input: {
   theirs: string;
 }): SettingsConflictDecision {
   if (input.path !== undefined && isWorkConfigPath(input.path)) return decideWorkConfig(input);
+  const ledger = ledgerRuleOf(input.path);
+  if (ledger) return decideLedger(ledger, input);
   const keyedList = keyedListRuleOf(input.path);
   if (keyedList) return decideKeyedList(keyedList, input);
 
@@ -267,7 +273,7 @@ function creationMark(record: Record<string, unknown>): string | undefined {
  * ぶつかるものが無い。
  *
  * **載せていない一覧は、今までどおり作者が選ぶ。** 追加項目の定義は鍵が連番で、2台で別々に足すと
- * 同じ鍵が別の項目を指す。章立ては並びに意味があり、年表・予定・投稿の記録・各話あらすじは件どうしが
+ * 同じ鍵が別の項目を指す。章立ては並びに意味があり、年表・予定・各話あらすじは件どうしが
  * 関わる（設計書5.5.18）。
  */
 const KEYED_LISTS: ReadonlyMap<string, KeyedListRule> = new Map<string, KeyedListRule>([

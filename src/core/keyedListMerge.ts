@@ -215,7 +215,7 @@ function mergeSides(
   if (byKey.kind === "conflict") return byKey;
   const { entries } = byKey;
 
-  const skipped = mergeSkipped(base?.skipped ?? [], ours.skipped, theirs.skipped);
+  const skipped = mergeSameCounts(base?.skipped ?? [], ours.skipped, theirs.skipped);
   // 外した件の2件目が残ると、次に読んだとき1件目として効き直す。分かれる前からあった
   // 2件目は一緒に外れているので、ここに来るのは外さなかった側が足し引きしたもの
   const revived = skipped.some((entry) => {
@@ -276,10 +276,10 @@ function pickEntry(
 }
 
 /**
- * 読み飛ばした件を合わせる。鍵で見分けられないので、**同じ中身の件数**で見る。
+ * 鍵の無い件（読み飛ばした件・足すだけの履歴）を合わせる。鍵で見分けられないので、**同じ中身の件数**で見る。
  * 片側だけが増減したならその件数、両側とも変えたなら多いほう（消さない側）
  */
-function mergeSkipped(
+export function mergeSameCounts(
   base: readonly unknown[],
   ours: readonly unknown[],
   theirs: readonly unknown[]

@@ -1,0 +1,259 @@
+import { describe, expect, test } from "vitest";
+import { stableText } from "../../../src/core/jsonCompare";
+import { decideSettingsConflict, isSettingsJsonPath } from "../../../src/core/settingsConflictRule";
+
+/**
+ * 投稿の記録・note の記事の一覧・マガジンの並びを、2台が別々に書き足したときの合わせ方（設計書5.5.18）。
+ *
+ * 前は「どちらを残しますか」と訊き、選ばなかった側で取り込んだ記事の番号・公開日時・並びが消えた。
+ * 投稿の記録で推測を通すと、もう公開した話を新しい話として出させてしまうので、**言い切れないものは
+ * 決めない**ことも同じ重さで見る。
+ */
+type Json = Record<string, unknown>;
+const BOOK = "書庫/note_sample/";
+const POSTING = `${BOOK}設定/投稿状態.json`;
+const ARTICLES = `${BOOK}設定/note記事一覧.json`;
+const MAGAZINE = `${BOOK}マガジン/短編集.json`;
+const fileText = (value: Json): string => `${JSON.stringify(value, null, 2)}\n`;
+
+function settle(path: string, base: Json | undefined, ours: Json, theirs: Json, extra: { baseUnreadable?: boolean } = {}) {
+  const decided = decideSettingsConflict({
+    path,
+    ...(base ? { base: fileText(base) } : {}),
+    ...extra,
+    ours: fileText(ours),
+    theirs: fileText(theirs),
+  });
+  const value =
+    decided.side === "merged" ? (JSON.parse(decided.text) as Json) : decided.side === "ours" ? ours : decided.side === "theirs" ? theirs : undefined;
+  return { side: decided.side, reason: decided.reason, value };
+}
+/** どちらの機械で合わせても、同じ中身になる（履歴と投稿の並びは問わない） */
+function bothWays(path: string, base: Json | undefined, one: Json, two: Json): Json {
+  const a = settle(path, base, one, two);
+  const b = settle(path, base, two, one);
+  expect(a.side, a.reason).not.toBe("conflict");
+  const sorted = (value: Json | undefined): unknown =>
+    Object.fromEntries(
+      Object.entries(value ?? {}).map(([key, item]) => [
+        key,
+        Array.isArray(item) && path === POSTING ? item.map(stableText).sort() : item,
+      ])
+    );
+  expect(sorted(b.value)).toEqual(sorted(a.value));
+  // 合わせた結果を、もう一度どちらと合わせても書き直さない（記録が2台の間を行き来しない）
+  expect(settle(path, one, a.value!, one).value).toEqual(a.value);
+  return a.value!;
+}
+/** 訊く。どちら向きでも同じ */
+function asks(path: string, base: Json | undefined, one: Json, two: Json): string {
+  const a = settle(path, base, one, two);
+  expect(a.side).toBe("conflict");
+  expect(settle(path, base, two, one).side).toBe("conflict");
+  expect(a.reason).not.toBe("");
+  return a.reason;
+}
+
+const AT = (day: number): string => `2026-12-${String(day).padStart(2, "0")}T09:00:00.000Z`;
+const post = (name: string, id: string, extra: Json = {}): Json => ({
+  episodePath: `記事/${name}.md`,
+  site: "note",
+  postedAt: AT(1),
+  siteEpisodeId: id,
+  ...extra,
+});
+const ledger = (posts: Json[], extra: Json = {}): Json => ({
+  schemaVersion: "1",
+  sites: [{ site: "note", newEpisodeUrl: "https://note.com/notes/new" }],
+  siteProfiles: [],
+  posts,
+  rankings: [],
+  readerStats: [],
+  ...extra,
+});
+const ids = (value: Json, list: string): unknown[] =>
+  (value[list] as Json[]).map((item) => item.siteEpisodeId ?? item.id);
+
+describe("投稿の記録", () => {
+  const base = ledger([post("春の雨", "n111")]);
+
+  test("2台で別々の記事を取り込んだら、両方の番号と日時が残る", () => {
+    const merged = bothWays(
+      POSTING,
+      base,
+      ledger([post("春の雨", "n111"), post("夏の庭", "n222", { postedAt: AT(2) })]),
+      ledger([post("春の雨", "n111"), post("秋の窓", "n333", { postedAt: AT(3) })])
+    );
+    expect(ids(merged, "posts").sort()).toEqual(["n111", "n222", "n333"]);
+    expect(merged.posts).toContainEqual(post("秋の窓", "n333", { postedAt: AT(3) }));
+  });
+
+  test("分かれる前の版が無くても（2台が別々に作った）、足し合わせる", () => {
+    expect(ids(bothWays(POSTING, undefined, ledger([post("夏の庭", "n222")]), ledger([post("秋の窓", "n333")])), "posts").sort())
+      .toEqual(["n222", "n333"]);
+  });
+
+  test("片側で外した記録は、黙って戻さない", () => {
+    const merged = bothWays(POSTING, base, ledger([]), ledger([post("春の雨", "n111"), post("夏の庭", "n222")]));
+    expect(ids(merged, "posts")).toEqual(["n222"]);
+  });
+
+  test("同じ話に、片側で番号・片側で本文の印が入ったら、両方の欄が残る", () => {
+    const bare = { episodePath: "003.txt", site: "narou", postedAt: AT(1) };
+    const merged = bothWays(
+      POSTING,
+      ledger([bare]),
+      ledger([{ ...bare, siteEpisodeId: "3" }]),
+      ledger([{ ...bare, bodyHash: `v3:${"a".repeat(64)}` }])
+    );
+    expect(merged.posts).toEqual([{ ...bare, siteEpisodeId: "3", bodyHash: `v3:${"a".repeat(64)}` }]);
+  });
+
+  test("合本の話どうしと、サイトの違う同じ話は、別の件として見る", () => {
+    const one = { episodePath: "全話.txt", site: "narou", postedAt: AT(1) };
+    const merged = bothWays(
+      POSTING,
+      ledger([]),
+      ledger([{ ...one, chapter: 1 }, { ...one, order: 1 }]),
+      ledger([{ ...one, chapter: 2 }, { ...one, chapter: 1, site: "kakuyomu" }])
+    );
+    expect(merged.posts).toHaveLength(4);
+  });
+
+  test.each<[string, Json | undefined, Json, Json]>([
+    ["同じ話の番号が両側で違う", ledger([]), ledger([post("春の雨", "n111")]), ledger([post("春の雨", "n999")])],
+    ["同じ話の投稿した日時が両側で違う", undefined, ledger([post("春の雨", "n111")]), ledger([post("春の雨", "n111", { postedAt: AT(5) })])],
+    ["片側で外し、片側で書き換えた", base, ledger([]), ledger([post("春の雨", "n111", { postRef: "abc" })])],
+    ["作者の書いたメモが両側で違う", ledger([]), ledger([], { siteProfiles: [{ site: "note", note: "甲" }] }), ledger([], { siteProfiles: [{ site: "note", note: "乙" }] })],
+    ["知らない欄が両側で違う", ledger([]), ledger([], { future: 1 }), ledger([], { future: 2 })],
+    ["同じ話の記録が2件ある", base, ledger([post("春の雨", "n111"), post("春の雨", "n222")]), ledger([post("秋の窓", "n333")])],
+    ["新しい形で書かれている", base, ledger([post("夏の庭", "n222")]), { ...ledger([post("秋の窓", "n333")]), schemaVersion: "2" }],
+  ])("%sときは、決めずに訊く", (_, before, one, two) => {
+    asks(POSTING, before, one, two);
+  });
+
+  test("使い始める前の分の印どうしなら、日時の違いは訊かない（導入した時刻でしかない）", () => {
+    const old = (day: number) => ({ episodePath: "001.txt", site: "narou", postedAt: AT(day), importedBaseline: true });
+    expect(bothWays(POSTING, undefined, ledger([old(4)]), ledger([old(2)])).posts).toEqual([old(2)]);
+    // 片側が実際の投稿なら、混ぜない
+    asks(POSTING, undefined, ledger([old(4)]), ledger([{ ...old(2), importedBaseline: undefined }]));
+  });
+
+  test("片側の「まだ1話も出していない」より、もう片側の投稿の記録が勝つ", () => {
+    const answered = (sites: string[]) => ({ nothingPostedYet: { answeredAt: AT(1), sites } });
+    const merged = bothWays(POSTING, ledger([]), ledger([], answered(["kakuyomu", "note"])), ledger([post("春の雨", "n111")]));
+    expect(merged.nothingPostedYet).toEqual({ answeredAt: AT(1), sites: ["kakuyomu"] });
+    expect(bothWays(POSTING, ledger([]), ledger([], answered(["note"])), ledger([post("春の雨", "n111")]))).not.toHaveProperty("nothingPostedYet");
+  });
+
+  test("足すだけの履歴は両方残し、同じ画面を両方で読んだ分は1件にする", () => {
+    const rank = (day: number, rank: number) => ({ site: "narou", recordedAt: AT(day), board: "日間", rank });
+    const merged = bothWays(
+      POSTING,
+      ledger([], { rankings: [rank(1, 9)] }),
+      ledger([], { rankings: [rank(1, 9), rank(2, 5), rank(3, 3)] }),
+      ledger([], { rankings: [rank(1, 9), rank(2, 5), rank(4, 2)] })
+    );
+    expect((merged.rankings as Json[]).map((item) => item.rank).sort()).toEqual([2, 3, 5, 9]);
+  });
+
+  test("サイトから届いた事柄は、欄ごとに新しいほう", () => {
+    const facts = (extra: Json) => ledger([], { siteFacts: [{ site: "kakuyomu", ...extra }] });
+    const merged = bothWays(
+      POSTING,
+      facts({ tags: ["海"], tagsAt: AT(1), completion: "ongoing", completionAt: AT(1) }),
+      facts({ tags: ["海", "灯台"], tagsAt: AT(2), completion: "ongoing", completionAt: AT(1) }),
+      facts({ tags: ["山"], tagsAt: AT(3), completion: "completed", completionAt: AT(2) })
+    );
+    expect(merged.siteFacts).toEqual([
+      { site: "kakuyomu", tags: ["山"], tagsAt: AT(3), completion: "completed", completionAt: AT(2) },
+    ]);
+  });
+
+  test("分かれる前の版が在るのに読めなければ、和を取らずに訊く", () => {
+    expect(settle(POSTING, undefined, ledger([post("夏の庭", "n222")]), ledger([]), { baseUnreadable: true }).side).toBe("conflict");
+  });
+});
+
+/** note の番号の形（頭の1字と英数字12桁） */
+const N = ["", "1", "2", "3", "4", "5"].map((digit) => `n${digit.repeat(12)}`);
+const M = ["", "1", "2"].map((digit) => `m${digit.repeat(12)}`);
+
+describe("note の記事の一覧", () => {
+  const article = (id: string, day: number, extra: Json = {}): Json => ({ id, title: `題${id}`, readAt: AT(day), ...extra });
+  const list = (articles: Json[], extra: Json = {}): Json => ({ schemaVersion: "1", account: "sample", articles, ...extra });
+
+  test("別々に取り込んだ記事は、公開日時・扉絵ごと両方残る。並びは新しく読んだ側を主にする", () => {
+    const base = list([article(N[1], 1)]);
+    const merged = bothWays(
+      ARTICLES,
+      base,
+      list([article(N[2], 2, { publishedAt: AT(2), cover: "https://a" }), article(N[1], 1)]),
+      list([article(N[3], 3, { publishedAt: AT(3) }), article(N[1], 1)])
+    );
+    expect(ids(merged, "articles").sort()).toEqual([N[1], N[2], N[3]]);
+    expect(ids(merged, "articles").at(-1)).toBe(N[1]);
+    expect(merged.articles).toContainEqual(article(N[2], 2, { publishedAt: AT(2), cover: "https://a" }));
+  });
+
+  test("同じ記事は欄ごとに新しいほう。読めなかった題（空の字）で消さない", () => {
+    const merged = bothWays(
+      ARTICLES,
+      list([article(N[1], 1)]),
+      list([article(N[1], 2, { title: "新しい題", cover: "https://a" })]),
+      list([article(N[1], 3, { title: "", publishedAt: AT(1) })])
+    );
+    expect(merged.articles).toEqual([
+      { id: N[1], title: "新しい題", readAt: AT(3), cover: "https://a", publishedAt: AT(1) },
+    ]);
+  });
+
+  test("アカウントが違えば混ぜない", () => {
+    asks(ARTICLES, undefined, list([article(N[1], 1)]), list([article(N[2], 1)], { account: "other" }));
+  });
+});
+
+describe("マガジンの並び", () => {
+  const item = (id: string, extra: Json = {}): Json => ({ kind: "note", id, title: `題${id}`, ...extra });
+  const magazine = (day: number, items: Json[], extra: Json = {}): Json => ({
+    schemaVersion: "1",
+    id: M[1],
+    title: "短編集",
+    readAt: AT(day),
+    items,
+    ...extra,
+  });
+
+  test("`設定/` の外に在っても、機械の決まりで見る", () => {
+    expect(isSettingsJsonPath(MAGAZINE)).toBe(true);
+    expect(isSettingsJsonPath("書庫/作品/マガジン/メモ.txt")).toBe(false);
+    expect(isSettingsJsonPath("書庫/.aiwriter/マガジン/短編集.json")).toBe(false);
+  });
+
+  test("途中まで読んだ並びどうしを、隣の順を保って足し合わせる", () => {
+    const merged = bothWays(
+      MAGAZINE,
+      magazine(1, [item(N[1]), item(N[2])]),
+      magazine(2, [item(N[1]), item(N[5]), item(N[2])], { total: 5 }),
+      magazine(3, [item(N[1]), item(N[2]), item(N[3])], { total: 6 })
+    );
+    expect(ids(merged, "items")).toEqual([N[1], N[5], N[2], N[3]]);
+    expect(merged).toMatchObject({ total: 6, readAt: AT(3) });
+  });
+
+  test("並びだけが違えば、新しく読んだ側の順にする", () => {
+    const merged = bothWays(MAGAZINE, undefined, magazine(3, [item(N[2]), item(N[1])]), magazine(2, [item(N[1]), item(N[2])]));
+    expect(ids(merged, "items")).toEqual([N[2], N[1]]);
+  });
+
+  test("このバージョンの知らない項目（小説の話など）も落とさない", () => {
+    const novel = { kind: "episode", path: "../長編/001.txt" };
+    const merged = bothWays(MAGAZINE, magazine(1, [item(N[1])]), magazine(1, [item(N[1]), novel]), magazine(2, [item(N[1]), item(N[2])]));
+    expect(merged.items).toContainEqual(novel);
+    expect(merged.items).toHaveLength(3);
+  });
+
+  test("同じ題の別のマガジンは混ぜない", () => {
+    asks(MAGAZINE, undefined, magazine(1, [item(N[1])]), magazine(1, [item(N[2])], { id: M[2] }));
+  });
+});
