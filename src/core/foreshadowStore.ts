@@ -125,15 +125,20 @@ export function addForeshadow(
 export type ForeshadowTarget = Pick<Foreshadow, "id" | "label" | "plantedQuote" | "createdAt">;
 
 /**
- * 見せた伏線と同じ物か。作った時刻は書き換えない決まりなので、それが第一の手がかり。
- * まとめて作ると同じ時刻になりうるので、名前か張った箇所の引用のどちらかも見る
- * （名前だけ・引用だけの手直しは、同じ伏線として通す）
+ * 見せた伏線と同じ物か。**作った時刻は書き換えない決まり**なので、同じ時刻の伏線がほかに無ければ、
+ * それだけで決まる（人物名の付け替えは、名前と引用を両方変える）。まとめて作って同じ時刻のものが
+ * 並んでいれば、名前か張った箇所の引用のどちらかも見る
  */
-function isSameForeshadow(now: ForeshadowTarget, shown: ForeshadowTarget): boolean {
+function isSameForeshadow(
+  now: ForeshadowTarget,
+  shown: ForeshadowTarget,
+  records: readonly ForeshadowTarget[]
+): boolean {
   const sameLabel = now.label.trim() === shown.label.trim();
   // 時刻の無い古い記録は、名前で見る
   if (!now.createdAt || !shown.createdAt) return sameLabel;
   if (now.createdAt !== shown.createdAt) return false;
+  if (records.filter((record) => record.createdAt === shown.createdAt).length === 1) return true;
   return sameLabel || (shown.plantedQuote !== "" && now.plantedQuote === shown.plantedQuote);
 }
 
@@ -146,7 +151,7 @@ function requireTarget(records: readonly Foreshadow[], shown: ForeshadowTarget):
       `伏線「${shown.label}」が見つかりません。伏線の一覧を開いて確かめてください。`
     );
   }
-  if (!isSameForeshadow(current, shown)) {
+  if (!isSameForeshadow(current, shown, records)) {
     throw new Error(
       `伏線「${shown.label}」の番号が、いまは別の伏線「${current.label}」のものになっています。` +
         "何も変えていません。伏線の一覧を開き直して、もう一度選んでください。"

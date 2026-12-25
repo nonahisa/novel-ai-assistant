@@ -406,7 +406,9 @@ interface StaleField {
 function staleFields(
   edits: Record<string, string>,
   bases: Record<string, string>,
-  fields: ReadonlyMap<string, DetailField>
+  fields: ReadonlyMap<string, DetailField>,
+  /** 書いたあとに欄へ出る値 */
+  after: ReadonlyMap<string, string>
 ): StaleField[] {
   // 複数行の欄は、画面を通ると改行が LF にそろう
   const plain = (text: string): string => text.replace(/\r\n?/g, "\n").trim();
@@ -415,8 +417,10 @@ function staleFields(
     const base = bases[key];
     if (!field || base === undefined) return [];
     const now = plain(field.value);
-    if (now === plain(base) || now === plain(mine)) return [];
-    return [{ key, label: field.label, check: field.check === true, now, mine: plain(mine) }];
+    if ([base, mine, after.get(key) ?? mine].some((same) => plain(same) === now)) return [];
+    // 選ぶ欄は、値でなく画面の呼び名で見せる
+    const shown = (value: string): string => field.choices?.find((choice) => choice.value === value)?.label ?? value;
+    return [{ key, label: field.label, check: field.check === true, now: shown(now), mine: shown(plain(mine)) }];
   });
 }
 
@@ -1064,17 +1068,18 @@ export class SettingsPanel {
   }
 
   private async loadAll(): Promise<void> {
+    // **読んだ種類から、すぐ入れ替える。** 置き場は読んだ時点で照合の控えを新しくするので、全部を
+    // 読み終えるまで古い記録を持っていると、そのあいだの［保存］が古い記録から組んで、照合も通る
     const loadedCharacters = await this.characterStore.loadAll();
-    const loadedAbilities = await this.abilityStore.loadAll();
-    const loadedLocations = await this.locationStore.loadAll();
-    const loadedOrganizations = await this.organizationStore.loadAll();
-    const loadedWorld = await this.worldStore.loadAll();
-
     this.characters = loadedCharacters.characters;
     this.characterLoadErrors = loadedCharacters.errors;
+    const loadedAbilities = await this.abilityStore.loadAll();
     this.abilities = loadedAbilities.records;
+    const loadedLocations = await this.locationStore.loadAll();
     this.locations = loadedLocations.records;
+    const loadedOrganizations = await this.organizationStore.loadAll();
     this.organizations = loadedOrganizations.records;
+    const loadedWorld = await this.worldStore.loadAll();
     this.worldItems = loadedWorld.records;
     this.loadErrors = [
       ...loadedCharacters.errors,
@@ -2445,8 +2450,10 @@ export class SettingsPanel {
     if (!settled) return;
     const { record } = settled;
 
-    const updated = this.applyEdits(kind, record, toRecordEdits(settled.edits));
+    let updated: SettingsRecord;
     try {
+      // 読めない行・空の名前もここで止まる。書きかけを消さないよう、同じ断り方で返す
+      updated = this.applyEdits(kind, record, toRecordEdits(settled.edits));
       await this.persist(kind, updated);
     } catch (error) {
       this.post({ type: "refused", message: describeError(error) });
@@ -2487,7 +2494,7 @@ export class SettingsPanel {
         return undefined;
       }
       const fields = new Map(this.detailViewOf(kind, id, record).fields.map((field) => [field.key, field]));
-      const conflicts = staleFields(edits, bases, fields).filter(
+      const conflicts = staleFields(edits, bases, fields, this.fieldValuesAfter(kind, id, record, edits)).filter(
         (entry) => agreed.get(entry.key) !== entry.now
       );
       if (conflicts.length === 0) return { record, edits };
@@ -2503,6 +2510,24 @@ export class SettingsPanel {
         return undefined;
       }
       for (const entry of conflicts) agreed.set(entry.key, entry.now);
+    }
+  }
+
+  /**
+   * 書いたあとに欄へ出る値。別名の区切りや話数の書き方は保存で形が整うので、作者の打った字のままで
+   * 比べると、いま保存した自分の内容を「別の所で変わった」と読む。読めない字なら空（保存の段で止まる）
+   */
+  private fieldValuesAfter(
+    kind: SettingsKind,
+    id: string,
+    record: SettingsRecord,
+    edits: Record<string, string>
+  ): ReadonlyMap<string, string> {
+    try {
+      const after = this.applyEdits(kind, record, toRecordEdits(edits));
+      return new Map(this.detailViewOf(kind, id, after).fields.map((field) => [field.key, field.value]));
+    } catch {
+      return new Map();
     }
   }
 
@@ -3435,6 +3460,13 @@ export class SettingsPanel {
       PLAIN
     );
     if ((answer !== KEEP && answer !== PLAIN) || !this.unchangedAfterAsking(kind, record)) return;
+    // **いまの顔ぶれで組み直す。** 窓の間に新しい人物が届くと、先に決めた番号がその人物のものになる
+    try {
+      plan = planCharacterSeparation(record, alias, this.characters);
+    } catch (error) {
+      this.post({ type: "error", message: describeError(error) });
+      return;
+    }
 
     // 作者がその場で選ぶ。立てると、以後の抽出は登場話数しか足さなくなる
     const original =
@@ -3442,7 +3474,8 @@ export class SettingsPanel {
 
     try {
       // **新しいほうが先**（上の説明を参照）
-      await this.characterStore.saveOrUpdate(plan.created);
+      // 新しく作る口で書く。`saveOrUpdate` は、同じ番号の人物を知っていれば上書きする
+      await this.characterStore.save(plan.created);
       await this.characterStore.saveOrUpdate(original);
     } catch (error) {
       this.post({

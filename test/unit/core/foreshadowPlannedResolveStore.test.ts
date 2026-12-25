@@ -136,6 +136,7 @@ describe("見せた伏線と、いまその番号の伏線が違うとき", () =
     ["名前だけを直した", { label: "止まった懐中時計" }],
     ["引用とメモを直した", { plantedQuote: "時計は、止まっていた。", authorNotes: "直したメモ" }],
     ["作った時刻の無い古い記録", { createdAt: "" }],
+    ["人物名の付け替えで、名前と引用の両方が変わった", { label: "止まった時計", plantedQuote: "時計は壊れた。" }],
   ])("%s伏線には、今までどおり書く", async (_, now) => {
     Object.assign(stored[0], before);
     const target = shown();

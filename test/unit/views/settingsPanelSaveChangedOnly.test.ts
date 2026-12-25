@@ -115,10 +115,10 @@ describe("［保存］で送る欄", () => {
     { key: "authorNotes", label: "作者メモ", value: "左利き", multiline: true },
     { key: "isMob", label: "モブ", value: "", multiline: false, check: true },
   ];
-  function open() {
+  function open(fields: ReadonlyArray<Record<string, unknown>> = FIELDS) {
     const panel = runPanel();
     const shown = detail("乙");
-    panel.deliver({ ...shown, detail: { ...shown.detail, fields: FIELDS.map((field) => ({ ...field })) } });
+    panel.deliver({ ...shown, detail: { ...shown.detail, fields: fields.map((field) => ({ ...field })) } });
     panel.posted.length = 0;
     const control = (key: string) =>
       [...panel.created].reverse().find((element) => (element as unknown as { dataset: { field?: string } }).dataset.field === key)!;
@@ -144,7 +144,7 @@ describe("［保存］で送る欄", () => {
   test("何も変えなければ、欄を1つも送らない", () => {
     const panel = open();
     panel.save();
-    expect(panel.posted).toMatchObject([{ type: "save", edits: {}, bases: {} }]);
+    expect(panel.posted).toEqual([{ type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {} }]);
   });
 
   test("裏で埋まった読みは、変えた欄に数えない", () => {
@@ -154,6 +154,18 @@ describe("［保存］で送る欄", () => {
     (panel.control("reading") as unknown as { dataset: { initial: string } }).dataset.initial = "";
     panel.deliver({ type: "readingFilled", kind: "character", id: "char_013", reading: "きのと" });
     panel.save();
-    expect(panel.posted).toMatchObject([{ type: "save", edits: {}, bases: {} }]);
+    expect(panel.posted).toEqual([{ type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {} }]);
+  });
+
+  test("語り手の範囲だけを変えたら、印も一緒に送る（印が外で外れていたら訊けるように）", () => {
+    const panel = open([
+      { key: "narrates", label: "地の文の語り手", value: "1", multiline: false, check: true },
+      { key: "narratesChapters", label: "範囲", value: "", multiline: false },
+    ]);
+    panel.control("narratesChapters").value = "第3話〜第10話";
+    panel.save();
+    expect(panel.posted).toMatchObject([
+      { edits: { narrates: "1", narratesChapters: "第3話〜第10話" }, bases: { narrates: "1", narratesChapters: "" } },
+    ]);
   });
 });

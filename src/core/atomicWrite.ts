@@ -434,8 +434,8 @@ export async function renameAndReplace(
     };
   }
 
-  // 戻すほうも自分の操作だが、外で変わっていたときは知らせを消さない
-  if (failure.reason === "write") writeObserver?.(from);
+  // 戻すほうも自分の操作。ただし、前の名前に外のファイルが在れば、その知らせを消さない
+  if (!(await readFileIfExists(fromUri).catch(() => bytes))) writeObserver?.(from);
   try {
     await vscode.workspace.fs.rename(toUri, fromUri, { overwrite: false });
     return failure;

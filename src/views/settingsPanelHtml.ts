@@ -1860,6 +1860,12 @@ button.danger:hover {
         edits[field.key] = now;
         bases[field.key] = field.value;
       }
+      // 語り手の範囲は、印が付いていて初めて効く。印が外で外れていたら訊けるように、一緒に送る
+      const narrates = detail.fields.find(function (field) { return field.key === "narrates"; });
+      if (narrates && inputs.narrates && "narratesChapters" in edits && !("narrates" in edits)) {
+        edits.narrates = inputs.narrates.checked ? "1" : "";
+        bases.narrates = narrates.value;
+      }
       post("save", { kind: detail.kind, id: detail.id, edits: edits, bases: bases });
     });
     saveRow.appendChild(saveButton);

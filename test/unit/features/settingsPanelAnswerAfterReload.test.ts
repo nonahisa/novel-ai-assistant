@@ -42,6 +42,7 @@ function person(name: string, extra: object = {}): Character {
 
 function open() {
   const written: Character[] = [];
+  const created: Character[] = [];
   const retired: string[] = [];
   const posted: Array<{ type: string; message?: string }> = [];
   const panel = Object.create(SettingsPanel.prototype) as unknown as Innards;
@@ -54,6 +55,7 @@ function open() {
     worldItems: [],
     characterStore: {
       saveOrUpdate: async (record: Character) => void written.push(record),
+      save: async (record: Character) => void created.push(record),
       retire: async (id: string) => {
         retired.push(id);
         return `${id}.json.bak`;
@@ -67,7 +69,7 @@ function open() {
     discardPendingFor: async () => [],
     post: (message: { type: string }) => posted.push(message),
   });
-  return { panel, written, retired, posted };
+  return { panel, written, created, retired, posted };
 }
 
 const saved = { input: window.showInputBox, pick: window.showQuickPick, warn: window.showWarningMessage };
@@ -148,4 +150,14 @@ describe.each<[string, (panel: Innards) => Promise<void>]>([
     expect(retired).toEqual([]);
     expect(posted.map((message) => message.type)).toEqual(["refused"]);
   });
+});
+
+test("別人に分ける：窓の間に届いた新しい人物の番号を使わない", async () => {
+  const { panel, written, created } = open();
+  const arrived = { ...emptyCharacter("char_014", "丙") };
+  whileAsking(() => (panel.characters = [person("乙"), arrived]));
+  await panel.handleSeparate("character", "char_013", "きの");
+  expect(created.map((record) => [record.id, record.name])).toEqual([["char_015", "きの"]]);
+  // 新しい人物は「新しく作る」口で書く（既存と取り違えて上書きしない）
+  expect(written.map((record) => record.id)).toEqual(["char_013"]);
 });

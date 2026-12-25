@@ -238,6 +238,14 @@ export function applyCharacterEdits(
     if (dwellings.length > 0) edited.dwellings = dwellings;
     else delete edited.dwellings;
   }
+  // 宿りの欄を直さずに名前だけを変えたときも、宿りの相手と同じ名前にはしない（自分の体に宿る記録になる）
+  else if (edited.dwellings && edited.name !== character.name && options?.authorConfirmed !== false) {
+    if (edited.dwellings.some((dwelling) => dwelling.body.trim() === edited.name.trim())) {
+      throw new SettingsEditError(
+        `「${edited.name}」は、この人物の宿りの相手の名前です。別の名前にするか、先に宿りの欄を直してください。`
+      );
+    }
+  }
   // 地の文の語り手の印（2026-12-06）も作者の操作でしか付け外ししない。
   // 範囲が読めなければ保存を止める（黙って「すべて」にすると、範囲を書いたつもりの
   // 印が全話へ広がる）。範囲の欄だけが届いたら、付いている印の範囲だけを直す

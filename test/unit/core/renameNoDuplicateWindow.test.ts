@@ -3,7 +3,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { createAbilityStore } from "../../../src/core/abilityStore";
-import { setOneStepReplaceForTests } from "../../../src/core/atomicWrite";
+import { setOneStepReplaceForTests, setWriteObserver } from "../../../src/core/atomicWrite";
 import { CharacterStore } from "../../../src/core/characterStore";
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyCharacter } from "../../../src/models/character";
@@ -175,7 +175,7 @@ describe.each(STORES)("名前を変えたあとの失敗：$label", ({ folder, b
     return { store, old };
   }
   /** 失敗を差し込む。`undefined` を返した手はふつうに通す */
-  function failing(when: (step: string, args: never[]) => Error | undefined | Promise<undefined>) {
+  function failing(when: (step: string, args: never[]) => Error | undefined | Promise<Error | undefined>) {
     const base = workspace.fs as unknown as Fs;
     const wrapped: Fs = { ...base };
     for (const step of ["readFile", "writeFile", "rename", "delete", "copy"]) {
@@ -266,6 +266,56 @@ describe.each(STORES)("名前を変えたあとの失敗：$label", ({ folder, b
     await stopped(store.save(names[1]));
     restore();
     expect(await files(folder)).toEqual([before]);
+  });
+
+  test("前の名前で書き直され、新しい名前のほうも書き換えられていたら、どちらも消さない", async () => {
+    const { store, old } = await ready();
+    const other = old.replace(names[0], "ほかの書き手");
+    let moved = false;
+    let done = false;
+    const restore = failing(async (step, args) => {
+      if (step === "rename" && nameOf(args[0]) === before) moved = true;
+      // 書き終えて、前の名前を確かめる所
+      if (moved && !done && step === "readFile" && nameOf(args[0]) === before) {
+        done = true;
+        await fsp.writeFile(path.join(dir(), before), old);
+        await fsp.writeFile(path.join(dir(), after), other);
+      }
+      return undefined;
+    });
+    const error = await stopped(store.save(names[1]));
+    restore();
+    expect((await files(folder)).sort()).toEqual([before, after].sort());
+    expect(await fsp.readFile(path.join(dir(), after), "utf8")).toBe(other);
+    expect(error.recoveryPaths).toHaveLength(2);
+  });
+
+  test("自分の書き込みの印は、変える先に付ける。前の名前に外のファイルが在れば、そこには付けない", async () => {
+    const { store, old } = await ready();
+    const marked: string[] = [];
+    setWriteObserver((file) => marked.push(path.basename(file)));
+    try {
+      await store.save(names[1]);
+      expect(marked).toContain(after);
+      expect(marked).not.toContain(before);
+
+      marked.length = 0;
+      let moved = false;
+      const restore = failing(async (step, args) => {
+        if (step === "rename" && nameOf(args[0]) === after) moved = true;
+        if (moved && step === "writeFile") {
+          await fsp.writeFile(path.join(dir(), after), old);
+          return new Error("ディスクの空きがありません");
+        }
+        return undefined;
+      });
+      // 逆向き（新しい名前 → 前の名前）で、中身を書けない回
+      await stopped(store.save(names[0]));
+      restore();
+      expect(marked).not.toContain(after);
+    } finally {
+      setWriteObserver(undefined);
+    }
   });
 
   test("書けず、名前も戻せなければ、新しい名前に在ると言い、そのまま押し直せる", async () => {
