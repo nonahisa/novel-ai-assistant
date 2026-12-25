@@ -105,8 +105,24 @@ describe("一覧に無い記録が、この話の前の名前かもしれない�
     expect(doubt(ledger("2026-12-01_春.md"), "2026-12-01_2_夏.md", places)).toBe("none");
   });
 
-  test("話数も日付も使わない作品では、一覧に無い記録があれば訊く", () => {
+  test("話数も日付も使わない作品では、題が重なるときだけ訊く（消した記事があるだけでは訊かない）", () => {
     const places = ["朝.txt", "昼下がり.txt", "夜.txt"].map((name) => place(name, null));
     expect(doubt(ledger("朝.txt", "昼.txt"), "昼下がり.txt", places)).toBe("unsure");
+    expect(doubt(ledger("朝.txt", "消した記事.txt"), "昼下がり.txt", places)).toBe("none");
+  });
+
+  test.each([
+    ["日付だけを替えた", "2026-12-02_夏.md", "2026-12-04_夏.md"],
+    ["題だけの名前に日付を付けた", "夏.md", "2026-12-04_夏.md"],
+    ["日付を外した", "2026-12-02_夏.md", "夏.md"],
+  ])("%sときも、題が同じなら訊く", (_, former, now) => {
+    const places = [place("2026-12-01_春.md", 1), place(now, 2)];
+    expect(doubt(ledger("2026-12-01_春.md", former), now, places)).toBe("unsure");
+  });
+
+  test("題だけの名前に話数を付けたときも、題が同じなら訊く", () => {
+    const places = [place("001_春.txt", 1), place("002_海辺.txt", 2)];
+    expect(doubt(ledger("001_春.txt", "海辺.txt"), "002_海辺.txt", places)).toBe("unsure");
+    expect(doubt(ledger("001_春.txt", "山.txt"), "002_海辺.txt", places)).toBe("none");
   });
 });

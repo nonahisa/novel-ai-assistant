@@ -60,7 +60,7 @@ interface LedgerRule {
   lists: Readonly<Record<string, ListRule>>;
   /** 一覧のほかの欄 */
   settle?: Settle;
-  /** 合わせてはいけない形なら、そのわけを返す（分かれる前の版が在るときだけ訊く） */
+  /** 合わせてはいけない形なら、そのわけを返す。分かれる前の版が無ければ、空の版から見る */
   refuse?(base: Json, ours: Json, theirs: Json): string | undefined;
   /** 合わせたあとの始末（一覧と一覧の関わり） */
   finish?(merged: Json, sides: { base: Json | undefined; ours: Json; theirs: Json }): Json;
@@ -119,6 +119,18 @@ const wholePost = (ours: Json, theirs: Json): Json | undefined => {
 const bySite = (item: Json): string | undefined => text(item.site);
 const byId = (item: Json): string | undefined => text(item.id);
 
+/** 投稿・出し直しの記録の鍵。サイトと話（合本は話数か並び順も） */
+function recordKeyOf(item: Json): string | undefined {
+  const site = bySite(item);
+  const episodePath = text(item.episodePath);
+  if (!site || !episodePath) return undefined;
+  const chapter = typeof item.chapter === "number" ? item.chapter : undefined;
+  const order = typeof item.order === "number" ? item.order : undefined;
+  return `${site}\u0000${postingEpisodeKey(
+    chapter === undefined && order === undefined ? episodePath : { episodePath, chapter: chapter ?? null, order }
+  )}`;
+}
+
 const POSTING_RULE: LedgerRule = {
   label: "投稿の記録",
   schemaVersion: POSTING_SCHEMA_VERSION,
@@ -129,16 +141,7 @@ const POSTING_RULE: LedgerRule = {
     posts: {
       kind: "keyed",
       label: "投稿した話",
-      keyOf: (item) => {
-        const site = bySite(item);
-        const episodePath = text(item.episodePath);
-        if (!site || !episodePath) return undefined;
-        const chapter = typeof item.chapter === "number" ? item.chapter : undefined;
-        const order = typeof item.order === "number" ? item.order : undefined;
-        return `${site}\u0000${postingEpisodeKey(
-          chapter === undefined && order === undefined ? episodePath : { episodePath, chapter: chapter ?? null, order }
-        )}`;
-      },
+      keyOf: recordKeyOf,
       whole: wholePost,
     },
     revisions: { kind: "history" },
@@ -160,12 +163,17 @@ const POSTING_RULE: LedgerRule = {
     return undefined;
   },
   refuse: (base, ours, theirs) => {
-    const touched = (side: Json): boolean =>
-      ["posts", "revisions"].some((field) => !sameValue(sortedList(base[field]), sortedList(side[field])));
-    // 話の差し込み・削除・入れ替えでは、同じファイル名が別の話を指すようになる。片側がそうしていて、もう
-    // 片側も記録を変えていると、番号や日時が別の話に付く。出していない話まで「出した」になる
-    return (renumbered(base, ours) && touched(theirs)) || (renumbered(base, theirs) && touched(ours))
-      ? "片方で話の並びか投稿の記録を付け替えていて、同じ話かどうかを決められません"
+    const [mine, other] = [changedRecords(base, ours), changedRecords(base, theirs)];
+    // **話数で呼ぶ話は、両側が記録を変えていれば決めない。** 話の差し込み・削除・入れ替えで、同じファイル名が
+    // 別の話を指すようになる。記録の無い話だけがずれた回は、記録を見ても分からない（公開した話が
+    // 「まだ」になり、2本目を出させる）
+    if (mine.some(isCounted) && other.some(isCounted) && !sameValue(mine.map(stableText).sort(), other.map(stableText).sort())) {
+      return "両方で投稿の記録を変えています。話の差し込みなどで番号がずれていると、別の話の記録になるため決められません";
+    }
+    // 日付や題で呼ぶ話はずれない。ただし、消して同じ名前で作り直した・名前を変えた話に、もう片側の記録は付けない
+    const touches = (records: readonly Json[], key: string) => records.some((record) => recordKeyOf(record) === key);
+    return replacedPosts(base, ours).some((key) => touches(other, key)) || replacedPosts(base, theirs).some((key) => touches(mine, key))
+      ? "同じ名前の話を、片方では別の投稿にしていて、もう片方でも記録を変えています"
       : undefined;
   },
   finish: (merged, sides) => {
@@ -176,27 +184,38 @@ const POSTING_RULE: LedgerRule = {
 };
 
 const listOf = (value: unknown): unknown[] => (Array.isArray(value) ? value : []);
-const sortedList = (value: unknown): string[] => listOf(value).map(stableText).sort();
+const recordsOf = (raw: Json): Json[] => [...listOf(raw.posts), ...listOf(raw.revisions)].filter(isRecord);
 
-/** 話数で呼ぶ話の記録が、無くなったか、別の投稿を指すようになったか */
-function renumbered(base: Json, side: Json): boolean {
-  const list = POSTING_RULE.lists.posts;
-  if (list.kind !== "keyed") return false;
-  const now = byKeyOf(list, listOf(side.posts));
-  return listOf(base.posts).some((post) => {
-    if (!isRecord(post)) return false;
-    const name = segmentsOf(text(post.episodePath) ?? "").at(-1) ?? "";
-    const counted =
-      typeof post.chapter === "number" || typeof post.order === "number" || parseEpisodeFileName(name).chapterStart !== null;
-    if (!counted) return false;
-    const held = now?.get(list.keyOf(post) ?? "");
-    return (
-      !isRecord(held) ||
-      held.postedAt !== post.postedAt ||
-      held.importedBaseline !== post.importedBaseline ||
-      // 受け取っていた番号が替わった・無くなった
-      (post.siteEpisodeId !== undefined && held.siteEpisodeId !== post.siteEpisodeId)
-    );
+/** 分かれる前から、足した・無くなった・変わった投稿と出し直しの記録（前と後の両方） */
+function changedRecords(base: Json, side: Json): Json[] {
+  const before = recordsOf(base);
+  const after = recordsOf(side);
+  const missingIn = (from: readonly Json[], other: readonly Json[]): Json[] => {
+    const held = new Set(other.map(stableText));
+    return from.filter((record) => !held.has(stableText(record)));
+  };
+  return [...missingIn(before, after), ...missingIn(after, before)];
+}
+
+/** 話数で呼ぶ話の記録か（合本の中の1話も。日付は話数ではない） */
+function isCounted(record: Json): boolean {
+  const name = segmentsOf(text(record.episodePath) ?? "").at(-1) ?? "";
+  return (
+    typeof record.chapter === "number" || typeof record.order === "number" || parseEpisodeFileName(name).chapterStart !== null
+  );
+}
+
+/** 片側で無くなったか、別の投稿（日時か番号が違う）に替わった記録の鍵 */
+function replacedPosts(base: Json, side: Json): string[] {
+  const now = new Map(listOf(side.posts).filter(isRecord).map((post) => [recordKeyOf(post), post]));
+  return listOf(base.posts).filter(isRecord).flatMap((post) => {
+    const key = recordKeyOf(post);
+    const held = now.get(key);
+    const same =
+      held !== undefined &&
+      held.postedAt === post.postedAt &&
+      (post.siteEpisodeId === undefined || held.siteEpisodeId === post.siteEpisodeId);
+    return key === undefined || same ? [] : [key];
   });
 }
 
@@ -309,7 +328,7 @@ export function decideLedger(
     };
   }
 
-  const refused = base && rule.refuse?.(base, ours, theirs);
+  const refused = rule.refuse?.(base ?? {}, ours, theirs);
   if (refused) return { side: "conflict", reason: refused };
 
   const merged: Json = {};

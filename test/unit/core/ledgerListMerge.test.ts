@@ -100,7 +100,7 @@ describe("投稿の記録", () => {
   });
 
   test("同じ話に、片側で番号・片側で本文の印が入ったら、両方の欄が残る", () => {
-    const bare = { episodePath: "003.txt", site: "narou", postedAt: AT(1) };
+    const bare = { episodePath: "夏の庭.txt", site: "narou", postedAt: AT(1) };
     const merged = bothWays(
       POSTING,
       ledger([bare]),
@@ -110,15 +110,16 @@ describe("投稿の記録", () => {
     expect(merged.posts).toEqual([{ ...bare, siteEpisodeId: "3", bodyHash: `v3:${"a".repeat(64)}` }]);
   });
 
-  test("合本の話どうしと、サイトの違う同じ話は、別の件として見る", () => {
+  test("サイトの違う同じ話は、別の件として見る", () => {
+    const one = { episodePath: "夏の庭.txt", site: "narou", postedAt: AT(1) };
+    const merged = bothWays(POSTING, ledger([]), ledger([one]), ledger([{ ...one, site: "kakuyomu" }]));
+    expect(merged.posts).toHaveLength(2);
+  });
+
+  test("合本の話は話数で呼ぶので、両側が記録を足していれば訊く", () => {
     const one = { episodePath: "全話.txt", site: "narou", postedAt: AT(1) };
-    const merged = bothWays(
-      POSTING,
-      ledger([]),
-      ledger([{ ...one, chapter: 1 }, { ...one, order: 1 }]),
-      ledger([{ ...one, chapter: 2 }, { ...one, chapter: 1, site: "kakuyomu" }])
-    );
-    expect(merged.posts).toHaveLength(4);
+    asks(POSTING, ledger([]), ledger([{ ...one, chapter: 1 }]), ledger([{ ...one, chapter: 2 }]));
+    asks(POSTING, ledger([]), ledger([{ ...one, order: 1 }]), ledger([{ ...one, order: 2 }]));
   });
 
   test.each<[string, Json | undefined, Json, Json]>([
@@ -135,12 +136,12 @@ describe("投稿の記録", () => {
   });
 
   test("使い始める前の分の印どうしなら、日時の違いは訊かない（導入した時刻でしかない）", () => {
-    const old = (day: number) => ({ episodePath: "001.txt", site: "narou", postedAt: AT(day), importedBaseline: true });
+    const old = (day: number) => ({ episodePath: "春.txt", site: "narou", postedAt: AT(day), importedBaseline: true });
     expect(bothWays(POSTING, undefined, ledger([old(4)]), ledger([old(2)])).posts).toEqual([old(2)]);
     // 片側が実際の投稿なら、混ぜない
     expect(
-      bothWays(POSTING, undefined, ledger([{ ...old(4), siteEpisodeId: "1" }]), ledger([{ episodePath: "001.txt", site: "narou", postedAt: AT(2) }])).posts
-    ).toEqual([{ episodePath: "001.txt", site: "narou", postedAt: AT(2), siteEpisodeId: "1" }]);
+      bothWays(POSTING, undefined, ledger([{ ...old(4), siteEpisodeId: "1" }]), ledger([{ episodePath: "春.txt", site: "narou", postedAt: AT(2) }])).posts
+    ).toEqual([{ episodePath: "春.txt", site: "narou", postedAt: AT(2), siteEpisodeId: "1" }]);
     // 番号が違えば、どちらが正しいか言えない
     asks(POSTING, undefined, ledger([{ ...old(4), siteEpisodeId: "1" }]), ledger([{ ...old(2), siteEpisodeId: "2" }]));
   });
@@ -153,6 +154,8 @@ describe("投稿の記録", () => {
       ["第2話の前へ差し込み、もう片方が第3話の番号を受け取った", ledger([narou("001", 1), narou("003", 2), narou("004", 3)]), ledger([narou("001", 1), narou("002", 2), narou("003", 3, { siteEpisodeId: "3" })])],
       ["第2話の前へ差し込み、もう片方が第5話を投稿した", ledger([narou("001", 1), narou("003", 2), narou("004", 3)]), ledger([...(start.posts as Json[]), narou("005", 5)])],
       ["第2話と第3話を入れ替え、もう片方が出し直しを記録した", ledger([narou("001", 1), narou("002", 3), narou("003", 2)]), ledger(start.posts as Json[], { revisions: [{ episodePath: "003.txt", site: "narou", revisedAt: AT(6) }] })],
+      ["下書きの第4話の前へ差し込んで第3話の番号を受け取り、もう片方が第4話を投稿した", ledger([narou("001", 1), narou("002", 2), narou("003", 3, { siteEpisodeId: "3" })]), ledger([...(start.posts as Json[]), narou("004", 4)])],
+      ["両方がそれぞれ次の話を投稿した", ledger([...(start.posts as Json[]), narou("004", 4)]), ledger([...(start.posts as Json[]), narou("005", 5)])],
     ])("%sら、番号や日時を別の話に付けずに訊く", (_, one, two) => {
       asks(POSTING, start, one, two);
     });
@@ -167,6 +170,20 @@ describe("投稿の記録", () => {
       const merged = bothWays(POSTING, start, shifted, { ...start, rankings: [{ site: "narou", recordedAt: AT(7), board: "日間", rank: 3 }] });
       expect(merged.posts).toEqual(shifted.posts);
       expect(merged.rankings).toHaveLength(1);
+    });
+
+    test("両方がまったく同じ記録を足していれば、訊かない", () => {
+      const both = ledger([...(start.posts as Json[]), narou("004", 4)]);
+      expect(bothWays(POSTING, start, both, { ...both, rankings: [{ site: "narou", recordedAt: AT(7), board: "日間", rank: 3 }] }).posts).toEqual(both.posts);
+    });
+
+    test("消して同じ名前で作り直した記事に、もう片側の出し直しの記録を付けない", () => {
+      asks(
+        POSTING,
+        ledger([post("春の雨", "n111")]),
+        ledger([post("春の雨", "n222", { postedAt: AT(5) })]),
+        ledger([post("春の雨", "n111")], { revisions: [{ episodePath: "記事/春の雨.md", site: "note", revisedAt: AT(6) }] })
+      );
     });
 
     test("日付や題で呼ぶ note の記事の名前の変更は、ずれないので合わせる", () => {
@@ -353,7 +370,8 @@ describe("投稿の記録：操作の組み合わせの総当たり", () => {
     { site: "narou", newEpisodeUrl: "https://syosetu.com/new" },
     { site: "kakuyomu", newEpisodeUrl: "https://kakuyomu.jp/new" },
   ];
-  const ep = (n: number, extra: Json = {}): Json => ({ episodePath: `00${n}.txt`, site: "narou", postedAt: AT(n), ...extra });
+  const NAMES = ["", "春", "夏", "秋", "冬", "朝", "夜"];
+  const ep = (n: number, extra: Json = {}): Json => ({ episodePath: `${NAMES[n]}.txt`, site: "narou", postedAt: AT(n), ...extra });
   const start = ledger([ep(1), ep(2), ep(3, { importedBaseline: true })], {
     sites: SITES,
     nothingPostedYet: { answeredAt: AT(1), sites: ["kakuyomu"] },
@@ -368,10 +386,10 @@ describe("投稿の記録：操作の組み合わせの総当たり", () => {
       const { nothingPostedYet: _done, ...rest } = posts(value, (list) => [...list, ep(1, { site: "kakuyomu", postedAt: AT(12 + who) })]);
       return rest;
     },
-    番号を受け取る: (value) => posts(value, (list) => list.map((one) => (one.episodePath === "003.txt" ? { ...one, siteEpisodeId: "33" } : one))),
-    差し込み: (value) =>
-      posts(value, (list) => list.map((one) => ({ ...one, episodePath: String(one.episodePath).replace(/\d+/, (n) => (Number(n) >= 2 ? `00${Number(n) + 1}` : n)) }))),
-    記録を外す: (value) => posts(value, (list) => list.filter((one) => one.episodePath !== "002.txt")),
+    番号を受け取る: (value) => posts(value, (list) => list.map((one) => (one.episodePath === "秋.txt" ? { ...one, siteEpisodeId: "33" } : one))),
+    名前を変える: (value, who) =>
+      posts(value, (list) => list.map((one) => (one.episodePath === "夏.txt" ? { ...one, episodePath: `夏の${who}.txt` } : one))),
+    記録を外す: (value) => posts(value, (list) => list.filter((one) => one.episodePath !== "夏.txt")),
     投稿先を外す: (value) => {
       const { nothingPostedYet: _gone, ...rest } = value;
       return { ...rest, sites: [SITES[0]] };

@@ -149,7 +149,7 @@ function partIsNext(
 /**
  * その記録は、この話の前の名前かもしれないか。1台で名前を変えた記事を、もう1台が元の名前のまま投稿すると、
  * 記録は一覧に無い名前を指して残る（2026-12-25）。話数があれば話数で比べるので、ここは話数の読めない
- * 記録だけを見る。**日付で呼ぶ話は同じ日付のときだけ**——消した記事が1つあるだけで毎回訊くことになる
+ * 記録だけを見る。**題か日付が重なるときだけ**——消した記事が1つあるだけで毎回訊くことになる
  */
 function mayBeFormerName(
   post: PostingRecord,
@@ -158,11 +158,22 @@ function mayBeFormerName(
   places: readonly PostingPlace[]
 ): boolean {
   if (hasPart(post) || places.some((place) => place.path === post.episodePath)) return false;
-  const nameOf = (episodePath: string) => parseEpisodeFileName(episodePath.split("/").at(-1) ?? "");
-  const former = nameOf(post.episodePath);
-  if (former.chapterStart !== null) return false;
-  const { date } = nameOf(path);
-  return former.date !== null || date !== null ? former.date === date : !numbered;
+  const former = nameParts(post.episodePath);
+  if (former.counted) return false;
+  const now = nameParts(path);
+  // 日付や話数を付け替えても、題が同じなら同じ記事とみる
+  if (former.title !== "" && former.title === now.title) return true;
+  if (former.date !== null || now.date !== null) return former.date === now.date;
+  return !numbered && former.title !== "" && now.title !== "" && (former.title.includes(now.title) || now.title.includes(former.title));
+}
+
+/** ファイル名を、日付・題・話数の有無に分ける */
+function nameParts(episodePath: string): { date: string | null; title: string; counted: boolean } {
+  const name = episodePath.split("/").at(-1) ?? "";
+  const parsed = parseEpisodeFileName(name);
+  const counted = parsed.chapterStart !== null;
+  const plain = counted || parsed.date !== null ? "" : name.replace(/\.[^.]*$/u, "");
+  return { date: parsed.date, title: (parsed.subtitle ?? plain).trim(), counted };
 }
 
 function hasPart(post: PostingRecord): boolean {

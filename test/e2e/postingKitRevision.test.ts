@@ -216,7 +216,10 @@ test("作品の「新話投稿」で、投稿のあとに直した話があれ�
         // 未投稿の話が残っているので、続けて新しい話を投稿するかを訊く（作者の答え 2026-11-03 昼）
         await waitTitle(page, "続けて新しい話を投稿しますか", "続けて新しい話を投稿するかを訊く");
         await pickQuickPickRow(page, "続けて新しい話を投稿する");
-        await waitTitle(page, "小説家になろう", "未投稿の話の新しい話の案内（なろう）が出る");
+        // なろうの記録は1件も無いので、公開済みの話が無いかを先に訊く（1.34.0。`support/postingStart.ts` と同じ）
+        await waitTitle(page, "どの話まで投稿済みですか", "なろうへどの話まで投稿済みかを先に訊く");
+        await pickQuickPickRow(page, "まだ1話も出していない");
+        await waitTitle(page, "小説家になろう へ", "未投稿の話の新しい話の案内（なろう）が出る");
         await pickQuickPickRow(page, "中止する");
         expect((await ledger(session)).revisions ?? [], "続けた新話投稿で、出し直しの記録が消えた").toHaveLength(1);
       } finally {
