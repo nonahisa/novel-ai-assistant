@@ -79,6 +79,11 @@ export class TermHighlighter implements vscode.Disposable {
   >();
   /** 作品ごとの索引。作品を切り替えるたびに読み直さない */
   private readonly cache = new Map<string, WorkSettings>();
+  /**
+   * 作品ごとの、いま読んでいる途中のもの。起動の直後は、話・用語の色・帯が続けて同じ作品を求めるので、
+   * 読むのは1回にする。**控えを捨てるときは一緒に捨てる**（古い中身を、あとから求めた相手に渡さない）
+   */
+  private readonly loading = new Map<string, Promise<WorkSettings | undefined>>();
   private readonly disposables: vscode.Disposable[] = [];
   private readonly pause = new TypingPause(() => {
     void this.refresh();
@@ -126,7 +131,7 @@ export class TermHighlighter implements vscode.Disposable {
       // 設定JSONが保存されたら索引を作り直す
       vscode.workspace.onDidSaveTextDocument((document) => {
         if (path.extname(document.fileName).toLowerCase() === ".json") {
-          this.cache.clear();
+          this.forget();
           // ホバーの紹介文も変わりうるので、範囲が同じでも付け直す
           this.applied = undefined;
           this.pause.schedule(HIGHLIGHT_VIEW_DELAY_MS);
@@ -137,11 +142,16 @@ export class TermHighlighter implements vscode.Disposable {
 
   /** 抽出後など、設定が変わったときに呼ぶ */
   invalidate(): void {
-    this.cache.clear();
+    this.forget();
     // つないだ作品から借りた語も控えてあるので、一緒に捨てる（設計書6.95）
     clearSeriesCache();
     this.applied = undefined;
     this.pause.schedule(HIGHLIGHT_VIEW_DELAY_MS);
+  }
+
+  private forget(): void {
+    this.cache.clear();
+    this.loading.clear();
   }
 
   async refresh(): Promise<void> {
@@ -302,14 +312,32 @@ export class TermHighlighter implements vscode.Disposable {
   private async load(work: WorkEntry): Promise<WorkSettings | undefined> {
     const cached = this.cache.get(work.id);
     if (cached) return cached;
+    const going = this.loading.get(work.id);
+    if (going) return going;
 
+    const started = this.read(work).then((settings) => {
+      // 読んでいる間に控えが捨てられていたら、残さない（古い中身になっている）
+      if (this.loading.get(work.id) === started) {
+        this.loading.delete(work.id);
+        if (settings) this.cache.set(work.id, settings);
+      }
+      return settings;
+    });
+    this.loading.set(work.id, started);
+    return started;
+  }
+
+  /** 設定資料を読んで索引を作る。**投げない**（読めなければ undefined） */
+  private async read(work: WorkEntry): Promise<WorkSettings | undefined> {
     try {
-      const characters = (await new CharacterStore(work).loadAll()).characters;
-      const abilities = (await createAbilityStore(work).loadAll()).records;
-      const locations = (await createLocationStore(work).loadAll()).records;
-      const organizations = (await createOrganizationStore(work).loadAll())
-        .records;
-      const system = await new AbilitySystemStore(work).load();
+      const [{ characters }, { records: abilities }, { records: locations }, { records: organizations }, system] =
+        await Promise.all([
+          new CharacterStore(work).loadAll(),
+          createAbilityStore(work).loadAll(),
+          createLocationStore(work).loadAll(),
+          createOrganizationStore(work).loadAll(),
+          new AbilitySystemStore(work).load(),
+        ]);
 
       const entries: TermEntry[] = [];
       for (const character of characters) {
@@ -389,7 +417,7 @@ export class TermHighlighter implements vscode.Disposable {
         });
       }
 
-      const settings: WorkSettings = {
+      return {
         index: new TermIndex(entries),
         characters: new Map(characters.map((c) => [c.id, c])),
         abilities: new Map(abilities.map((a) => [a.id, a])),
@@ -397,8 +425,6 @@ export class TermHighlighter implements vscode.Disposable {
         organizations: new Map(organizations.map((o) => [o.id, o])),
         abilityTerm: system.abilityTerm || "能力",
       };
-      this.cache.set(work.id, settings);
-      return settings;
     } catch {
       // 設定が壊れていてもハイライトが無いだけで執筆は続けられる。
       // ここでエラーを出すと編集のたびに通知が出てしまう。

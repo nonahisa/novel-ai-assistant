@@ -7,6 +7,7 @@ import { WorkEntry } from "../models/types";
 import { readWorkConfig, workPaths } from "./workRegistry";
 import { readBytesIfExists } from "./ledgerRead";
 import { hashBytes } from "./textFile";
+import { readRecordFiles } from "./recordFiles";
 import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 import {
   detectJsonFileFormat,
@@ -145,31 +146,11 @@ export class SettingsStore<T extends StorableRecord> {
     const loadedIds = new LoadedIds(this.options.directoryName);
     const loadedSnapshots = new Map<string, Snapshot>();
 
-    let entries: [string, vscode.FileType][];
-    try {
-      entries = await vscode.workspace.fs.readDirectory(
-        path.toUri(directory)
-      );
-    } catch (error) {
-      if (
-        error instanceof vscode.FileSystemError &&
-        error.code === "FileNotFound"
-      ) {
-        return { records, errors, vanished };
-      }
-      throw error;
-    }
-
-    for (const [name, type] of entries) {
-      if (type !== vscode.FileType.File) continue;
-      if (!name.endsWith(".json")) continue;
-      if (name.startsWith("_")) continue;
-
-      const full = path.join(directory, name);
+    for (const file of await readRecordFiles(directory)) {
+      const { name, fullPath: full } = file;
       try {
-        const bytes = await vscode.workspace.fs.readFile(
-          path.toUri(full)
-        );
+        if ("error" in file) throw file.error;
+        const { bytes } = file;
         const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
         const record = this.options.parse(parsed);
         if (
