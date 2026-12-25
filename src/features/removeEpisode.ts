@@ -9,6 +9,7 @@ import {
 } from "../core/episodeRenumber";
 import { followEpisodeLedgers, type RemovedEpisode } from "./episodeLedgers";
 import { renumberBlockedByLedgers } from "./renumberPrecheck";
+import { renumberSyncCheck } from "./renumberSync";
 import {
   describeEpisodePlotShiftPreview,
   followEpisodePlots,
@@ -102,6 +103,12 @@ export async function removeEpisodeAndRenumber(
     void vscode.window.showErrorMessage(blocked);
     return { changed: false };
   }
+  // 末尾の話なら、ずれる話数が無い
+  const sync = plan.renames.length === 0 ? {} : await renumberSyncCheck(work, "話を削除していません");
+  if (sync.stop) {
+    void vscode.window.showErrorMessage(sync.stop);
+    return { changed: false };
+  }
   const plotPreview = await previewPlotShift(work, episodes, plan);
   const unsavedPlots = plotPreview
     ? findUnsavedEpisodes(plotPreview.touchedPaths)
@@ -126,7 +133,8 @@ export async function removeEpisodeAndRenumber(
       ? `話数を詰めると、次の話が「${episode.fileName}」になります。ごみ箱から戻すときは、先に、その話の名前を変えてください（置き換えると、次の話が消えます）。\n`
       : "") +
     describeRenumberTargets(work, plan) +
-    (plotDetail ? `\n${plotDetail}` : "");
+    (plotDetail ? `\n${plotDetail}` : "") +
+    (sync.note ? `\n${sync.note}` : "");
 
   const answer = await vscode.window.showWarningMessage(
     `「${episode.fileName}」を削除し、第${plan.pivot}話以降の${plan.renames.length}件の話数を詰めます。`,

@@ -12,6 +12,7 @@ import {
 } from "../core/episodeRenumber";
 import { followEpisodeLedgers } from "./episodeLedgers";
 import { renumberBlockedByLedgers } from "./renumberPrecheck";
+import { renumberSyncCheck } from "./renumberSync";
 import {
   describeEpisodePlotShiftPreview,
   followEpisodePlots,
@@ -94,7 +95,7 @@ export async function insertEpisodeBefore(
     `第${pivot}話以降の${plan.renames.length}件の話数を付け替えます。`,
     {
       modal: true,
-      detail: [describeRenumberTargets(work, plan), plotDetail]
+      detail: [describeRenumberTargets(work, plan), plotDetail, prepared.syncNote ?? ""]
         .filter((line) => line.length > 0)
         .join("\n"),
     },
@@ -121,6 +122,8 @@ export interface PreparedInsertion {
   readonly count: number;
   readonly plan: RenumberPlan;
   readonly plotPreview: EpisodePlotShiftPreview | undefined;
+  /** 確認の窓に添える、もう1台の変更についての注意 */
+  readonly syncNote?: string;
 }
 
 /**
@@ -186,6 +189,8 @@ export async function prepareInsertion(
   // 話数で話を指す資料を読めないまま始めると、そこだけ古い話数で残る（設計書6.67.3）
   const blocked = await renumberBlockedByLedgers(work, "話を挿入していません");
   if (blocked) return { ok: false, message: blocked };
+  const sync = await renumberSyncCheck(work, "話を挿入していません");
+  if (sync.stop) return { ok: false, message: sync.stop };
   const plotPreview = await previewPlotShift(work, episodes, plan, pivot, plan.delta);
   const unsavedPlots = plotPreview
     ? findUnsavedEpisodes(plotPreview.touchedPaths)
@@ -198,7 +203,7 @@ export async function prepareInsertion(
         "保存してからやり直してください。",
     };
   }
-  return { ok: true, pivot, count: plan.delta, plan, plotPreview };
+  return { ok: true, pivot, count: plan.delta, plan, plotPreview, ...(sync.note ? { syncNote: sync.note } : {}) };
 }
 
 /**
