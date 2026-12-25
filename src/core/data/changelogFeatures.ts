@@ -5,7 +5,7 @@
 import type { ChangelogFeatureEntry } from "../helpMaterials";
 
 export const CHANGELOG_FEATURES: readonly ChangelogFeatureEntry[] = [
-  { version: "未定", items: [
+  { version: "1.35.0", items: [
     "原稿エディターの縦書き・横書き、文字の大きさ、書体を、作品の種類（小説・台本など）ごとに覚えます。上の列の［表示］で変えると、同じ種類のほかの話も同じ見た目になります。前に話ごとに変えていた向きと大きさも、種類の設定にそろいます。覚えるのは、変えたパソコンの中だけです",
   ] },
   { version: "1.34.0", items: [
