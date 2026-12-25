@@ -1,3 +1,4 @@
+import { isPostingLedgerPath, postingsAcrossStories, type ChangedFile } from "./postingStoryShift";
 import { execFile } from "node:child_process";
 // 同じ場所かの判定は `locationCompare` が持つ。**写しを作らない**——
 // 以前は「編集部へ渡す」側に別の判定があり、片方だけが大文字小文字を
@@ -1107,8 +1108,20 @@ export async function readIncomingOverlap(
     LOCAL_TIMEOUT_MS
   );
   if (working.code !== 0) return undefined;
-  const mine = new Set(parseStatusPorcelainPaths(working.stdout).map(overlapKey));
-  return splitNulPaths(incoming.stdout).filter((name) => mine.has(overlapKey(name)));
+  const local = parseStatusPorcelainPaths(working.stdout);
+  const arriving = splitNulPaths(incoming.stdout);
+  const mine = new Set(local.map(overlapKey));
+  const overlap = arriving.filter((name) => mine.has(overlapKey(name)));
+  // 投稿の記録と話の並びが別々に変わった形は、名前は重ならないのに、印が別の話に付く（設計書5.5.18）
+  if (![...local, ...arriving].some(isPostingLedgerPath)) return overlap;
+  const kinds = await run(["diff-tree", "-r", "-z", "--name-status", "--no-renames", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+  if (kinds.code !== 0) return undefined;
+  const status = splitNulPaths(kinds.stdout);
+  const crossed = postingsAcrossStories(
+    readStatusPorcelain(working.stdout),
+    status.flatMap((kind, at) => (at % 2 === 0 && status[at + 1] !== undefined ? [{ file: status[at + 1], edited: kind === "M" }] : []))
+  );
+  return [...new Set([...overlap, ...crossed])];
 }
 
 /**
@@ -1401,16 +1414,21 @@ export async function readPendingPaths(
  * 元の道が前置きなしで来る。** 両方を返す（元の場所の作品も変わっている）。
  */
 export function parseStatusPorcelainPaths(stdout: string): string[] {
+  return readStatusPorcelain(stdout).map(({ file }) => file);
+}
+
+/** 上と同じ。名前はそのままで中身だけが変わったものかも返す */
+function readStatusPorcelain(stdout: string): ChangedFile[] {
   const fields = splitNulPaths(stdout);
-  const paths: string[] = [];
+  const paths: ChangedFile[] = [];
   for (let index = 0; index < fields.length; index++) {
     const field = fields[index];
     if (field.length < 4) continue;
     const code = field.slice(0, 2);
-    paths.push(field.slice(3));
+    paths.push({ file: field.slice(3), edited: /^[ M]{2}$/.test(code) });
     if (/[RC]/.test(code) && index + 1 < fields.length) {
       index++;
-      paths.push(fields[index]);
+      paths.push({ file: fields[index], edited: false });
     }
   }
   return paths;

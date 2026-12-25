@@ -54,10 +54,10 @@ import {
 } from "../core/mergeGuard";
 import { describeKeepBoth, keepBothExample } from "../core/conflictFile";
 import { GIT_END_PATTERN, GIT_START_PATTERN, hasMarkerLines } from "../core/conflictMarkers";
-import { fromLfText, toLf } from "../core/eolSpace";
 import { isWorkConfigPath } from "../core/workConfigMerge";
+import { planPostings } from "../core/postingLedgerGit";
+import { placeMergedSettings, placePostings, POSTINGS_MERGED, POSTINGS_NOT_SETTLED, settlePostingsBeforeRecord } from "./postingPlace";
 import { isNotFound } from "../core/fileRead";
-import { detectJsonFileFormat } from "../core/jsonFileFormat";
 import {
   logFailure,
   logStep,
@@ -694,6 +694,8 @@ async function foldChecked(
     無かったことになる。先に記録して終わらせる
   */
   if (!options.automatic && (await isMerging(root, run)) && (await unmergedFiles(root, run)).length === 0) {
+    // git が行で黙って合わせた投稿の記録は、この道でも話の並びに合わせる
+    if (!(await settlePostingsBeforeRecord(root, run))) return { ok: false, reason: POSTINGS_NOT_SETTLED };
     const concluded = await run(["commit", "--no-edit"], root, 60_000);
     if (concluded.code !== 0) return notRecorded(label, concluded);
   }
@@ -779,6 +781,11 @@ async function foldChecked(
   /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
   let kept: string[] = [];
 
+  // 話数で呼ぶ作品の投稿の記録は、残す文が全部決まってから合わせる（印がどの話の物かは、話の並びで決まる）
+  const postings = await planPostings(root, incomingCommit, run);
+  if (!postings) return await abort(root, run, "投稿の記録と話の並びを調べられませんでした。もう一度お試しください");
+  const later = new Set(postings.map((job) => job.file));
+
   const unresolved = await unmergedFiles(root, run);
   if (unresolved.length === 0 && merged.code !== 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
@@ -798,7 +805,7 @@ async function foldChecked(
     const waiting = await settleRemovedByBoth(root, unresolved, run);
     // ここで片づけた分も、合流が触ってよいもの（改行を変える設定の git は、置き直すと改行が変わる）
     resolved.push(...unresolved.filter((file) => !waiting.includes(file)));
-    const classified = classifyConflicts(waiting);
+    const classified = classifyConflicts(waiting.filter((file) => !later.has(file)));
 
     // 1・2. 規則で決まるもの（自動で書かれるもの・追記型の記録・設定資料）
     const settled = await settleByRule(root, classified, run);
@@ -876,7 +883,7 @@ async function foldChecked(
 
     // 選び終わっても未解決が残っているなら、こちらの読み違いである。
     // **中途半端に確定した状態で記録しない**
-    const left = await unmergedFiles(root, run);
+    const left = (await unmergedFiles(root, run)).filter((file) => !later.has(file));
     if (left.length > 0) {
       return await abort(
         root,
@@ -885,6 +892,14 @@ async function foldChecked(
         kept
       );
     }
+  }
+
+  if (postings.length > 0) {
+    report("投稿の記録を、話の並びに合わせています…");
+    const settled = await placePostings(root, postings, sideFiles, run);
+    if (settled.failed) return await abort(root, run, `${settled.failed} を合わせられませんでした`, kept);
+    resolved.push(...settled.changed);
+    settingsAutoResolved.push(...settled.changed.map((file) => ({ file, side: "merged" as const, reason: POSTINGS_MERGED })));
   }
 
   report("取り込んだ中身を確かめています…");
@@ -1323,50 +1338,6 @@ async function mergeAppendOnly(
     return false;
   }
 
-  const added = await run(["add", "--", file], root, 15_000);
-  return added.code === 0;
-}
-
-/**
- * 設定資料の1件を、**両側の変更を項目ごとに合わせた中身**で確定させる
- * （案3、2026-10-01）。
- *
- * 片側を残すとき（`keepSideOfConflict`）は git が索引から書き戻すが、
- * 合わせた中身はどちらの版にも無いので、**その場で組んだものを置いて
- * `git add` する**（`mergeAppendOnly` と同じ形）。
- *
- * **作者のデータを上書きしていないか**——置くのは合流の途中の作業ツリーで、
- * gitが競合の印つきで書いたファイルの上である（作者が書いた版そのものではない）。
- * 中身は `decideSettingsConflict` が「作者の項目を相手の値で書き換えない」
- * 規則で組んだもの。巻き戻したいときは、外側の `merge --abort` と退避の枝が効く。
- *
- * **改行は、いま作業ツリーにあるファイルに合わせる**（`jsonFileFormat.ts` と
- * 同じ考え方）。Windows で git が CRLF にして取り出していれば CRLF で置く——
- * LF で置くと、次に保存したとき全行が差分になる。
- */
-async function placeMergedSettings(
-  root: string,
-  file: string,
-  text: string,
-  run: GitCommandRunner
-): Promise<boolean> {
-  const target = paths.join(root, file);
-  const current = await readBytes(target);
-  const body = current
-    ? fromLfText(toLf(text), detectJsonFileFormat(current).useCrlf)
-    : text;
-  try {
-    await vscode.workspace.fs.writeFile(
-      paths.toUri(target),
-      new TextEncoder().encode(body)
-    );
-  } catch (error) {
-    logFailure("設定資料の合わせた中身を置けなかった", {
-      ファイル: file,
-      詳細: error instanceof Error ? error.message : String(error),
-    });
-    return false;
-  }
   const added = await run(["add", "--", file], root, 15_000);
   return added.code === 0;
 }
