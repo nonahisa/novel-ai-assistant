@@ -9,6 +9,7 @@ import {
 } from "../../../src/core/logger";
 import type { GitCommandRunner, GitSyncStatus } from "../../../src/core/git";
 import { window, workspace } from "../support/vscodeStub";
+import { isFastForward, noConflictAnswer } from "../support/conflictCheck";
 
 // 作品のフォルダーは在るものとして扱う（作り物の道はディスクに無い）。無いときの決まりは
 // `syncAllWorksMissingWork.test.ts`・`syncLog.test.ts` が見る（2026-11-14）
@@ -65,6 +66,8 @@ function makeGit(scenario: { ahead: number; behindAfterFetch: number }): GitComm
   let behind = 0;
   let ahead = scenario.ahead;
   return async (args, cwd) => {
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const joined = args.join(" ");
     if (args[0] === "--version") return { code: 0, stdout: "git version 2.55.0", stderr: "" };
     if (!cwd.startsWith(ROOT)) return { code: 128, stdout: "", stderr: "fatal: not a git repository" };
@@ -81,7 +84,7 @@ function makeGit(scenario: { ahead: number; behindAfterFetch: number }): GitComm
       behind = scenario.behindAfterFetch;
       return { code: 0, stdout: "", stderr: "" };
     }
-    if (args[0] === "pull") {
+    if (isFastForward(args)) {
       behind = 0;
       return { code: 0, stdout: "", stderr: "" };
     }

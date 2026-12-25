@@ -18,6 +18,7 @@ import {
   setUpMissingWork,
   type MissingWorkHarness,
 } from "../support/missingWorkHarness";
+import { isFastForward } from "../support/conflictCheck";
 
 /**
  * 開いたときの点検も、同じ置き場にフォルダーが無い作品があれば、その置き場では
@@ -91,7 +92,7 @@ describe("開いたときの点検：同じ置き場にフォルダーが無い�
   test("作品が全部そろっていれば、今までどおり取り込む", async () => {
     harness.bringBack();
     await runStartupHandoff(deps());
-    expect(harness.calls.some((args) => args[0] === "pull")).toBe(true);
+    expect(harness.calls.some(isFastForward)).toBe(true);
     expect(harness.missingNotices()).toEqual([]);
   });
 });

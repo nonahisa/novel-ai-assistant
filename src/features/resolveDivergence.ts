@@ -4,8 +4,10 @@ import type { WorkEntry } from "../models/types";
 import type { WorkRegistry } from "../core/workRegistry";
 import {
   fetchRemote,
+  IGNORED_CHECK_FAILED,
   isAutoWrittenLine,
   keepSideOfConflict,
+  readIgnoredCollisions,
   readSyncStatus,
   readUnmergedStages,
   runGit,
@@ -69,6 +71,7 @@ import { findMissingWorks } from "../core/workFolderPresence";
 import { readAutoResendSettings } from "./autoResend";
 import { isEditorMode } from "../core/actorContext";
 import {
+  describeIgnoredCollision,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
   saveAndSyncLabel,
@@ -223,6 +226,8 @@ export type FoldOutcome =
        * （設計書5.5.21）。あれば失敗の窓に［.gitignore に足す］を出す
        */
       tooLarge?: { root: string; files: LargeFile[] };
+      /** 手元で同期から外してあるファイルが上書きされるので止めた（`reason` に名前と直し方がある） */
+      ignoredFiles?: string[];
     };
 
 /**
@@ -637,6 +642,13 @@ export async function foldDivergence(
             : `記録できませんでした: ${indexLockedText(committed.detail) ?? committed.detail ?? ""}`,
       };
     }
+  }
+
+  // git は、同期から外してあるファイルを合流で黙って上書きする。控えのブランチを作る前に止める
+  const ignored = await readIgnoredCollisions(root, upstream, run);
+  if (ignored === undefined) return { ok: false, reason: `${IGNORED_CHECK_FAILED}。もう一度お試しください。` };
+  if (ignored.length > 0) {
+    return { ok: false, reason: describeIgnoredCollision(ignored), ignoredFiles: ignored };
   }
 
   report("そろえる前の控えを作っています…");

@@ -45,6 +45,7 @@ import { globalPushRejections } from "./pushRejectionMemory";
 import { checkDeletionBeforeSend } from "./massDeletionAsk";
 import { noticeLeftDrafts, parkStrandedDraft } from "./strandedDraftNotice";
 import {
+  describeIgnoredCollisionBriefly,
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
   saveAndSyncLabel,
@@ -533,7 +534,11 @@ async function takeRemote(
     置き場: target.label,
     詳細: "detail" in result.failure ? result.failure.detail : result.failure.kind,
   });
-  return { label: target.label, action, done: false, detail: "取り込めませんでした", target };
+  const detail =
+    result.failure.kind === "ignored_files"
+      ? describeIgnoredCollisionBriefly(result.failure.files)
+      : "取り込めませんでした";
+  return { label: target.label, action, done: false, detail, target };
 }
 
 /** ローカルに溜まっている。**送る**（作者の裁定） */
@@ -654,7 +659,8 @@ async function foldBoth(
       置き場: target.label,
       詳細: folded.reason,
     });
-    return { label: target.label, action, done: false, detail: "合わせられませんでした", target };
+    const detail = folded.ignoredFiles ? describeIgnoredCollisionBriefly(folded.ignoredFiles) : "合わせられませんでした";
+    return { label: target.label, action, done: false, detail, target };
   }
 
   // 合わせただけでは手元に溜まったまま。**揃えるとは、送るところまでである**

@@ -7,6 +7,7 @@ import type { GitCommandResult, GitCommandRunner } from "../../../src/core/git";
 import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { resetFileSystemWatchers, window, workspace } from "../support/vscodeStub";
+import { noConflictAnswer } from "../support/conflictCheck";
 
 // 作品のフォルダーは在るものとして扱う（作り物の道はディスクに無い）。無いときの決まりは
 // `syncAllWorksMissingWork.test.ts`・`syncLog.test.ts` が見る（2026-11-14）
@@ -53,6 +54,8 @@ function libraryGit(
     const key = args.join(" ");
     calls.push(key);
     await state.onCall?.(key);
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const ok = (stdout = ""): GitCommandResult => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "--version") return ok("git version 2.55");
     if (key === "rev-parse --is-inside-work-tree --show-toplevel") return ok(`true\n${LIBRARY}\n`);
@@ -373,7 +376,7 @@ describe("母艦のレビュー（2026-10-30）", () => {
       run,
     });
 
-    expect(calls.some((key) => key.startsWith("pull"))).toBe(true);
+    expect(calls.some((key) => key.includes("merge --ff-only"))).toBe(true);
     expect(notified).toBe(1);
   });
 

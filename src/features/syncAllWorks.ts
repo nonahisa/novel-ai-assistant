@@ -57,6 +57,7 @@ import { withCancellableProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
 import { CHOOSE_TEXT_TO_KEEP } from "../core/gitSyncMenuText";
 import {
+  describeIgnoredCollision,
   FINISH_REVIEW_COMMAND,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
@@ -818,6 +819,15 @@ async function runPlan(
     logFailure("すべて同期：記録の前の早送りが途中で切れた", { 置き場: name, 詳細: early.detail });
     return outcome;
   }
+  if (early.kind === "ignored_files") {
+    // 記録してから合わせても上書きされる。**何もしないうちに止める**
+    outcome.error = describeIgnoredCollision(early.files);
+    logFailure("すべて同期：同期から外してあるファイルが上書きされるので、取り込まなかった", {
+      置き場: name,
+      ファイル: early.files.join("、"),
+    });
+    return outcome;
+  }
   if (early.kind === "pulled") {
     outcome.pulled = true;
     outcome.preRecordPulled = early.behind;
@@ -937,7 +947,10 @@ async function runPlan(
         );
       } else {
         const detail = result.failure.kind === "failed" ? result.failure.detail : undefined;
-        outcome.error = indexLockedText(detail) ?? describePullFailure(result.failure.kind);
+        outcome.error =
+          result.failure.kind === "ignored_files"
+            ? describeIgnoredCollision(result.failure.files)
+            : indexLockedText(detail) ?? describePullFailure(result.failure.kind);
         logFailure("すべて同期：取り込みに失敗", {
           置き場: name,
           詳細: detail ?? outcome.error,

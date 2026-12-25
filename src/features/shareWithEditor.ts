@@ -4,12 +4,15 @@ import type { WorkEntry } from "../models/types";
 import {
   fastForwardKeepingEdits,
   fetchRemote,
+  IGNORED_CHECK_FAILED,
+  readIgnoredCollisions,
   readSyncStatus,
   runGit,
   pullFastForward,
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
+import { describeIgnoredCollision } from "../core/syncEntryNames";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
 import { runSerialized } from "../core/ledgerQueue";
 import { readLedgerText } from "../core/ledgerRead";
@@ -707,6 +710,9 @@ export async function prepareEditingFolder(
   await parkStrandedDraft(folder, run, { quiet: true });
   const pulled = await fastForwardKeepingEdits(folder, run);
   if (pulled.ok) return undefined;
+  if (pulled.failure.kind === "ignored_files") {
+    return { ok: false, detail: describeIgnoredCollision(pulled.failure.files) };
+  }
   // 分かれている・残っていた変更が GitHub の新しい内容と重なる。**止めると、以後ずっと渡せなくなる**
   if (pulled.failure.kind !== "failed" && pulled.failure.kind !== "interrupted") return reconcile();
   return { ok: false, detail: pulled.failure.detail };
@@ -780,6 +786,10 @@ export async function reconcileDiverged(
       };
     }
   }
+  // このあとの reset は、同期から外してあるファイルも黙って上書きする
+  const ignored = await readIgnoredCollisions(folder, "@{u}", run);
+  if (ignored === undefined) return { ok: false, detail: IGNORED_CHECK_FAILED };
+  if (ignored.length > 0) return { ok: false, detail: describeIgnoredCollision(ignored) };
   const merged = new Map<string, string>();
   for (const relative of LEDGER_FILES) {
     let local: string;

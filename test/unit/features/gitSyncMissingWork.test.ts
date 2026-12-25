@@ -112,7 +112,7 @@ describe("作品1つの同期で、同じ置き場にフォルダーが無い作
       try {
         const ok = await (monitor as unknown as Private)[step](present);
         expect(ok).toBe(false);
-        const wrote = calls.filter((args) => ["add", "commit", "pull", "merge", "branch"].includes(args[0]));
+        const wrote = calls.filter((args) => args.includes("merge") || ["add", "commit", "branch"].includes(args[0]));
         expect(wrote).toEqual([]);
         const notice = warned.find((one) => one.message.includes("作品のフォルダーが見つからない"));
         expect(notice?.message).toContain(

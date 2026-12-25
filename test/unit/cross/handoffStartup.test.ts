@@ -19,6 +19,7 @@ import type { GitSyncMonitorLike } from "../../../src/features/gitSyncStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { UNSENT_MARK_KEY } from "../../../src/core/unsentMark";
 import { window, workspace } from "../support/vscodeStub";
+import { isFastForward, noConflictAnswer } from "../support/conflictCheck";
 
 /**
  * VS Code を開いた時点の点検（設計書6.15.1の①）を、作り物の git で走らせる。
@@ -54,6 +55,8 @@ function fakeRepo(over: {
   const ahead = over.ahead ?? 0;
   return async (args) => {
     calls.push(args);
+    const clean = noConflictAnswer(args);
+    if (clean) return clean;
     const joined = args.join(" ");
     const ok = (stdout = "") => ({ code: 0, stdout, stderr: "" });
     if (args[0] === "--version") return ok("git version 2.55");
@@ -150,7 +153,7 @@ describe("開いたときの点検（作者の裁定の表）", () => {
       run,
     });
 
-    expect(called("pull")).toBe(true);
+    expect(calls.some(isFastForward)).toBe(true);
     expect(called("push")).toBe(false);
   });
 
@@ -164,7 +167,7 @@ describe("開いたときの点検（作者の裁定の表）", () => {
     });
 
     expect(called("push")).toBe(true);
-    expect(called("pull")).toBe(false);
+    expect(calls.some(isFastForward)).toBe(false);
   });
 
   test("両方に動きがあっても、同じファイルが変わっていたら止める", async () => {
@@ -182,7 +185,7 @@ describe("開いたときの点検（作者の裁定の表）", () => {
       run,
     });
 
-    expect(called("pull")).toBe(false);
+    expect(calls.some(isFastForward)).toBe(false);
     expect(called("push")).toBe(false);
     expect(called("merge")).toBe(false);
     expect(notice).toContain("同じ原稿の同じところが、両方で書き換えられています");
@@ -246,7 +249,7 @@ describe("自動では進めない場面", () => {
       run,
     });
 
-    expect(called("pull")).toBe(false);
+    expect(calls.some(isFastForward)).toBe(false);
     expect(called("push")).toBe(false);
     expect(notice).toContain("未解決の競合");
   });
@@ -260,7 +263,7 @@ describe("自動では進めない場面", () => {
       run,
     });
 
-    expect(called("pull")).toBe(false);
+    expect(calls.some(isFastForward)).toBe(false);
     expect(notice).toContain("記録していない変更");
   });
 });

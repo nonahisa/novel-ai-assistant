@@ -55,6 +55,30 @@ export const PULL_INTERRUPTED =
   "このパソコンで直した文は、そのまま残っています。少し待ってから、もう一度押してください。";
 
 /**
+ * 手元で同期から外してあるファイルと同じ名前のものが届くとき（`readIgnoredCollisions`）。
+ * 取り込むと上書きされて戻せないので、取り込まずに止めて名前を見せる
+ */
+export function describeIgnoredCollision(files: readonly string[]): string {
+  const shown = files.slice(0, 5).map((file) => `・${file}`);
+  const rest = files.length - shown.length;
+  return (
+    "このパソコンで同期から外してあるファイルと、同じ名前で中身の違うものが、GitHub から届いています。" +
+    "取り込むとこのパソコンのファイルが消えるので、取り込まずに止めました。\n" +
+    `${shown.join("\n")}${rest > 0 ? `\nほか ${rest}件` : ""}\n` +
+    "このパソコンのファイルの名前を変えるか、別の場所へ移してから、もう一度押してください。"
+  );
+}
+
+/** 同じことを、開いたときの点検の1行の知らせ（括弧の中）に収める形。名前と直し方は、押したときに全部出る */
+export function describeIgnoredCollisionBriefly(files: readonly string[]): string {
+  const more = files.length > 1 ? `ほか ${files.length - 1}件` : "";
+  return (
+    `同期から外してある「${files[0] ?? ""}」${more}が、届いたもので消えるので止めました。` +
+    `「${saveAndSyncLabel()}」を押すと、直し方が出ます`
+  );
+}
+
+/**
  * 原稿に「どちらの文を残すか決まっていない」所があるときの直し方（1文）。
  *
  * 「『競合解決』で直して」と言っていたが、その項目は詳細メニューから外した

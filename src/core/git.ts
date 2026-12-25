@@ -878,6 +878,11 @@ export type PullFailure =
   | { kind: "dirty" }
   /** 早送りできない（両方で別々に進んでいる） */
   | { kind: "diverged" }
+  /**
+   * 手元で同期から外してあるファイルと同じ名前で、中身の違うものが届く（`readIgnoredCollisions`）。
+   * **何も書き換えていない。** 記録・合流へ進んでも上書きされるので、作者に名前を見せて止める
+   */
+  | { kind: "ignored_files"; files: string[] }
   | { kind: "failed"; detail: string };
 
 /**
@@ -911,6 +916,9 @@ export type FastForwardFailure =
  * `--ff-only` にするのは、マージコミットを勝手に作らないため。
  * 早送りできない＝両方の環境で別々に書いた状態であり、
  * それは機械が解決してよい話ではない（設計書5.5.4）。
+ *
+ * `git pull` は使わず、取り寄せ → 確かめ → **名指しの**早送りに分ける。`git pull` は中でもう一度取り寄せるので、
+ * 確かめていない記録が入りうる（`fastForwardKeepingEdits` と同じ）。
  */
 export async function pullFastForward(
   cwd: string,
@@ -924,7 +932,12 @@ export async function pullFastForward(
     return { ok: false, failure: { kind: "dirty" } };
   }
 
-  const result = await run(["pull", "--ff-only"], cwd, FETCH_TIMEOUT_MS);
+  const incoming = await fetchTarget(cwd, run);
+  if (!incoming.ok) return { ok: false, failure: { kind: "failed", detail: incoming.detail } };
+  const blocked = await ignoredFilesFailure(cwd, incoming.target, run);
+  if (blocked) return { ok: false, failure: blocked };
+
+  const result = await mergeFastForward(cwd, incoming.target, run);
   if (result.code === 0) return { ok: true };
 
   const after = await readSyncStatus(cwd, run);
@@ -970,11 +983,12 @@ export async function fastForwardKeepingEdits(
     failure: { kind: "failed", detail },
   });
 
-  const fetched = await fetchRemote(cwd, run);
-  if (!fetched.ok) return failed(fetched.detail ?? "GitHub から取り寄せられませんでした");
-  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
-  const target = upstream.stdout.trim();
-  if (upstream.code !== 0 || target === "") return failed(describeFailure(upstream));
+  const incoming = await fetchTarget(cwd, run);
+  if (!incoming.ok) return failed(incoming.detail);
+  const target = incoming.target;
+  // 重なりより先に見る。重なりは「記録してから合流」へ回るが、こちらは合流でも上書きされる
+  const blocked = await ignoredFilesFailure(cwd, target, run);
+  if (blocked) return { ok: false, failure: blocked };
 
   let merged: GitCommandResult | undefined;
   for (let attempt = 0; attempt < 2; attempt++) {
@@ -982,13 +996,7 @@ export async function fastForwardKeepingEdits(
     if (overlap === undefined || overlap.length > 0) {
       return { ok: false, failure: { kind: "overlapped", files: overlap ?? [] } };
     }
-    merged = await run(
-      // **作者の設定（merge.autoStash）で退避が走らないようにする。** `--no-autostash` は古い git が
-      // 知らずに断るので、設定の側で切る（知らない設定は読み飛ばされる）
-      ["-c", "merge.autoStash=false", "merge", "--ff-only", target],
-      cwd,
-      WORKTREE_WRITE_TIMEOUT_MS
-    );
+    merged = await mergeFastForward(cwd, target, run);
     if (merged.code === 0) break;
     if (merged.code < 0) return { ok: false, failure: { kind: "interrupted", detail: describeFailure(merged) } };
   }
@@ -1007,6 +1015,127 @@ export async function fastForwardKeepingEdits(
     return { ok: false, failure: { kind: "diverged" } };
   }
   return failed(merged ? describeFailure(merged) : "取り込めませんでした");
+}
+
+/** 取り寄せて、GitHub の側の先頭の記録を返す（作業中のファイルには触らない） */
+async function fetchTarget(
+  cwd: string,
+  run: GitCommandRunner
+): Promise<{ ok: true; target: string } | { ok: false; detail: string }> {
+  const fetched = await fetchRemote(cwd, run);
+  if (!fetched.ok) return { ok: false, detail: fetched.detail ?? "GitHub から取り寄せられませんでした" };
+  const upstream = await run(["rev-parse", "-q", "--verify", "@{upstream}^{commit}"], cwd, LOCAL_TIMEOUT_MS);
+  const target = upstream.stdout.trim();
+  if (upstream.code !== 0 || target === "") return { ok: false, detail: describeFailure(upstream) };
+  return { ok: true, target };
+}
+
+/** 名指しした記録へ早送りする */
+function mergeFastForward(cwd: string, target: string, run: GitCommandRunner): Promise<GitCommandResult> {
+  return run(
+    // **作者の設定（merge.autoStash）で退避が走らないようにする。** `--no-autostash` は古い git が
+    // 知らずに断るので、設定の側で切る（知らない設定は読み飛ばされる）
+    ["-c", "merge.autoStash=false", "merge", "--ff-only", target],
+    cwd,
+    WORKTREE_WRITE_TIMEOUT_MS
+  );
+}
+
+/** 外してあるファイルが上書きされるなら、止めるわけ。調べられなかったときも止める */
+async function ignoredFilesFailure(
+  cwd: string,
+  target: string,
+  run: GitCommandRunner
+): Promise<Extract<PullFailure, { kind: "ignored_files" | "failed" }> | undefined> {
+  const files = await readIgnoredCollisions(cwd, target, run);
+  if (files === undefined) return { kind: "failed", detail: IGNORED_CHECK_FAILED };
+  return files.length > 0 ? { kind: "ignored_files", files } : undefined;
+}
+
+/** `readIgnoredCollisions` が調べられなかったときの文 */
+export const IGNORED_CHECK_FAILED = "同期から外してあるファイルが上書きされないかを、確かめられませんでした";
+
+/**
+ * `target` を取り込むと上書きされる、**手元で同期から外してあるファイル**（`.gitignore` など。置き場の根からの道）。
+ *
+ * **読むだけで、何も書き換えない。** 調べられなければ undefined（取り込まないこと）。
+ *
+ * git は外してあるファイルを「消えてよいもの」とみなし、早送りでも合流でも `reset --hard` でも、何も言わずに
+ * 上書きする（早送りは `--no-overwrite-ignore` で断れるが、合流は同じ指定でも上書きする。2.51 で確かめた）。
+ * 履歴にも無いので、上書きされると戻せない。
+ *
+ * 次のものは数えない。
+ * - 分かれる前からあって、もう1台が触っていない道。合流は手元の側（外したまま）を採るので上書きされない。
+ *   数えると、手元でだけ外したファイルで毎回止まる
+ * - `.aiwriter` の下。拡張機能が自分で書く記録で、作者に片づけてもらうものではない
+ * - 中身が同じもの（改行の書き方だけの違いも含む）
+ */
+export async function readIgnoredCollisions(
+  cwd: string,
+  target: string,
+  run: GitCommandRunner = runGit
+): Promise<string[] | undefined> {
+  // `HEAD` に無くて `target` に在る道。「:旧モード 新モード 旧ID 新ID 状態」と道が交互に来る
+  const added = await run(
+    ["diff-tree", "-r", "-z", "--no-renames", "--diff-filter=A", "HEAD", target],
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  if (added.code !== 0) return undefined;
+  const fields = splitNulPaths(added.stdout);
+  let incoming: Array<{ path: string; id: string }> = [];
+  for (let index = 0; index + 1 < fields.length; index += 2) {
+    const path = fields[index + 1];
+    if (!/(^|\/)\.aiwriter\//i.test(path)) incoming.push({ path, id: fields[index].split(" ")[3] ?? "" });
+  }
+  if (incoming.length === 0) return [];
+
+  // 記号（[ ] など）をそのままの字で読ませ、大文字と小文字だけの違いは同じファイルとみなす。
+  // 道は置き場の根から数えるので、作品のフォルダーで打っても置き場ぜんぶを見る（`top`）
+  const ignored = await runGitForPaths(
+    run,
+    ["ls-files", "--others", "--ignored", "--exclude-standard", "--full-name", "-z"],
+    incoming.map((one) => `:(top,literal,icase)${one.path}`),
+    cwd,
+    LOCAL_TIMEOUT_MS
+  );
+  if (ignored.code !== 0) return undefined;
+  const mine = splitNulPaths(ignored.stdout);
+  if (mine.length === 0) return [];
+
+  // ここから先は、名前が重なったときだけ。分かれる前から変わっていない道を除く。
+  // 分かれ目が無い（別々に始まった履歴）なら、全部が「足した」道である
+  const base = await run(["merge-base", "HEAD", target], cwd, LOCAL_TIMEOUT_MS);
+  if (base.code === 0) {
+    const changed = await run(
+      ["diff-tree", "-r", "-z", "--name-only", "--no-renames", base.stdout.trim(), target],
+      cwd,
+      LOCAL_TIMEOUT_MS
+    );
+    if (changed.code !== 0) return undefined;
+    const theirs = new Set(splitNulPaths(changed.stdout));
+    incoming = incoming.filter((one) => theirs.has(one.path));
+  } else if (base.code !== 1) {
+    return undefined;
+  }
+
+  const root = await readRepoRoot(cwd, run);
+  if (root === undefined) return undefined;
+  const collisions: string[] = [];
+  for (const file of mine) {
+    const key = overlapKey(file);
+    const same = incoming.find((one) => overlapKey(one.path) === key);
+    if (same) {
+      // 送られてくるときと同じ形（改行の変換のあと）で比べる
+      const hashed = await run(["hash-object", "--", file], root, LOCAL_TIMEOUT_MS);
+      if (hashed.code !== 0) return undefined;
+      if (hashed.stdout.trim() !== same.id) collisions.push(file);
+    } else if (incoming.some((one) => key.startsWith(`${overlapKey(one.path)}/`))) {
+      // 外してあるフォルダーと同じ名前の「ファイル」が届く。git はフォルダーごと消す
+      collisions.push(file);
+    }
+  }
+  return collisions;
 }
 
 /**
