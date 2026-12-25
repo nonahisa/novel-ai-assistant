@@ -97,6 +97,8 @@ function fileIsNext(
   // 話数の無い話と、話数のある記録は、どちらが先か決められない
   if (!numbered && posts.some((post) => typeof chapterOfPost(post, places) === "number")) return false;
 
+  if (posts.some((post) => mayBeFormerName(post, path, numbered, places))) return false;
+
   const isAfter = (post: PostingRecord): boolean => {
     const index = places.findIndex((place) => place.path === post.episodePath);
     const held = chapterOfPost(post, places);
@@ -142,6 +144,25 @@ function partIsNext(
       (chapter !== null && chapterOfPost(post, places) === chapter - 1) ||
       (order !== undefined && orderOf(post) === order - 1)
   );
+}
+
+/**
+ * その記録は、この話の前の名前かもしれないか。1台で名前を変えた記事を、もう1台が元の名前のまま投稿すると、
+ * 記録は一覧に無い名前を指して残る（2026-12-25）。話数があれば話数で比べるので、ここは話数の読めない
+ * 記録だけを見る。**日付で呼ぶ話は同じ日付のときだけ**——消した記事が1つあるだけで毎回訊くことになる
+ */
+function mayBeFormerName(
+  post: PostingRecord,
+  path: string,
+  numbered: boolean,
+  places: readonly PostingPlace[]
+): boolean {
+  if (hasPart(post) || places.some((place) => place.path === post.episodePath)) return false;
+  const nameOf = (episodePath: string) => parseEpisodeFileName(episodePath.split("/").at(-1) ?? "");
+  const former = nameOf(post.episodePath);
+  if (former.chapterStart !== null) return false;
+  const { date } = nameOf(path);
+  return former.date !== null || date !== null ? former.date === date : !numbered;
 }
 
 function hasPart(post: PostingRecord): boolean {
