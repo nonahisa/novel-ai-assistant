@@ -7,6 +7,7 @@ import { COVER_INK_INPUT, coverInk } from "../../../src/mcp/tools/coverInk";
 import { exposureOf, setExternalClientName } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
 import { McpToolError } from "../../../src/mcp/tools/shared";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の `cover.ink`（焼いた表紙の題名の墨を測る。実機確認リスト 5488。2026-10-15）。
@@ -85,7 +86,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(temp, { recursive: true, force: true });
+  removeTempFolder(temp);
 });
 
 describe("cover.ink", () => {

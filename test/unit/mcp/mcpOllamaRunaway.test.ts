@@ -3,6 +3,7 @@ import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { bundledFeatureOutput } from "../../../src/core/bundledTuning";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の `novel.run`（runner ollama）で、手元の Ollama が出力を止めずに
@@ -212,7 +213,7 @@ describe("novel.run（runner ollama）で1チャンクずつ打ち切る", () =>
         `出力が上限（${expectedTypoCap()} トークン）に達したので打ち切りました`
       );
     } finally {
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTempFolder(folder);
     }
   });
 

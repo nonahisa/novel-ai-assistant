@@ -128,6 +128,8 @@ export interface EpisodePlotRunBase {
   rejectSummary: string;
   /** 応答を読み取れなかったか（0件と区別する） */
   failed: boolean;
+  /** 落ちた回の失敗（終わりの知らせの、次の一手を選ぶ）。読み取れなかった答えは入らない */
+  aiFailures: AIError[];
   cancelled: boolean;
   /** 書かれていない節の名前。判定の効き目に関わるので作者へ伝える */
   blanks: string[];
@@ -366,6 +368,7 @@ export async function checkEpisodePlotDesign(
     rejectedCount: 0,
     rejectSummary: "",
     failed: false,
+    aiFailures: [],
     cancelled: false,
     blanks: doc.blanks,
   };
@@ -410,6 +413,7 @@ export async function checkEpisodePlotDesign(
             "episode_plot_check"
           ),
           signal: controller.signal,
+          aiFailures: base.aiFailures,
         });
       const raw = cached ?? asked?.value;
       progress.report({ message: "1/1", increment: 100 });
@@ -597,6 +601,7 @@ export async function contrastEpisodePlot(
     rejectedCount: 0,
     rejectSummary: "",
     failed: false,
+    aiFailures: [],
     cancelled: false,
     blanks: doc.blanks,
   };
@@ -628,6 +633,7 @@ export async function contrastEpisodePlot(
           maxOutputTokens: sendOutputTokens,
           plannedOutputTokens,
           signal: controller.signal,
+          aiFailures: base.aiFailures,
         });
       const raw = cached ?? asked?.value;
       progress.report({ message: "1/1", increment: 100 });
@@ -875,6 +881,8 @@ async function ask(options: {
   /** 場所の確保に見込む量。**上限としては送らない**（同上） */
   plannedOutputTokens?: number;
   signal: AbortSignal;
+  /** 落ちたら、ここへ足す */
+  aiFailures: AIError[];
 }): Promise<
   | {
       value: unknown;
@@ -924,6 +932,7 @@ async function ask(options: {
     return { value: parsed, stoppedEarly: response.stoppedEarly };
   } catch (error) {
     if (error instanceof AIError && error.kind === "aborted") return undefined;
+    if (error instanceof AIError) options.aiFailures.push(error);
     log.failure(options.label, {
       話: options.chapterLabel,
       詳細:

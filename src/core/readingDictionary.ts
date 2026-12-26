@@ -1,4 +1,4 @@
-import { memoLineMask, type MemoMarkers } from "./sceneMemo";
+import { unsentLineMask, type MemoMarkers } from "./sceneMemo";
 
 /**
  * 読みの辞書（読み上げの読み違いを、話ごと・場所ごとに直す。設計書6.42.1）。
@@ -381,7 +381,7 @@ export interface ReadingChunk {
 /**
  * AIへ送る区切りを作る。**行の切れ目でだけ切る**（句が区切りをまたがない）。
  *
- * シーンメモの行は送らない（作者の覚え書きで、読み上げでも読まない）。
+ * シーンメモの行は送らない（作者の覚え書きで、読み上げでも読まない）。画像だけの行も送らない。
  * 空の行は区切りの中に残す（段落の切れ目が文脈の手がかりになる）。
  *
  * 1行が上限を超えるときは、その行だけで1区切りにする（行の途中で切ると
@@ -398,10 +398,10 @@ export function readingChunksOf(text: string, maxChars: number, markers?: MemoMa
     size = 0;
   };
   const lines = text.split("\n");
-  // 囲み（`<!-- ～ -->`）は前後の行で決まるので、メモの行は本文全体で先に決める
-  const memo = memoLineMask(lines, markers);
+  // 囲み（`<!-- ～ -->`）は前後の行で決まるので、送らない行は本文全体で先に決める
+  const unsent = unsentLineMask(lines, markers);
   for (const [index, line] of lines.entries()) {
-    if (memo[index]) continue;
+    if (unsent[index]) continue;
     if (size > 0 && size + line.length + 1 > maxChars) flush();
     current.push(line);
     size += line.length + 1;

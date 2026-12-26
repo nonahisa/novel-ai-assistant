@@ -217,7 +217,7 @@ describe("recordExternalAccess——実際に書く", () => {
   });
 
   afterEach(() => {
-    fs.rmSync(folder, { recursive: true, force: true });
+    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
     setExternalClientName("");
   });
 

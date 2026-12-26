@@ -41,7 +41,8 @@ import {
   type FakeOllama,
   type FakeOllamaRequest,
 } from "./support/fakeOllama";
-import { fillInput, runCommand } from "./support/quickInput";
+import { pickFileInDialog } from "./support/importFlow";
+import { runCommand } from "./support/quickInput";
 import { paintedPng, type Rgb } from "./support/testImage";
 import { withVsCode, type E2ESession, type FixtureEpisode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -152,15 +153,7 @@ async function openPanelWithPhoto(page: Page, photoPath: string): Promise<Frame>
       );
     }
   );
-  await fillInput(page, photoPath);
-  /*
-    簡易の窓は、打った道を候補の行と突き合わせてから受ける。1回の Enter で決まらず、
-    行を選んだだけで止まることがあるので、窓の題が消えるまで（3回まで）押す（backupFileDialog と同じ）
-  */
-  for (let attempt = 0; attempt < 3 && ((await quickPickTitle(page)) ?? "").includes(PICK_TITLE); attempt++) {
-    await page.keyboard.press("Enter");
-    await waitUntil(async () => !((await quickPickTitle(page)) ?? "").includes(PICK_TITLE), "写真を選ぶ窓が閉じる", 3_000).catch(() => undefined);
-  }
+  await pickFileInDialog(page, PICK_TITLE, photoPath);
   let frame: Frame | undefined;
   await waitUntil(
     async () => {

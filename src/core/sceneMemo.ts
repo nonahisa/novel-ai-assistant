@@ -373,6 +373,17 @@ export function memoLineMask(
   return scanMemoLines(lines, markers).memo;
 }
 
+/**
+ * 行の並びの、AI へ送らない行（メモと、画像だけの行）。`blankMemoLines` と同じ見分けを、行を落として
+ * 送る所・前後の段落を選ぶ所で使う
+ */
+export function unsentLineMask(
+  lines: readonly string[],
+  markers: MemoMarkers = DEFAULT_MEMO_MARKERS
+): boolean[] {
+  return memoLineMask(lines, markers).map((memo, index) => memo || isImageLine(lines[index]));
+}
+
 /** 閉じていない `<!--` の行（1始まり）。無ければ null。囲みがオフの組では必ず null */
 export function unclosedMemoCommentLine(
   text: string,

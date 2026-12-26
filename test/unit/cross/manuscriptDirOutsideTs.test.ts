@@ -6,6 +6,7 @@ import { listBodyFiles as measureListBodyFiles } from "../../../scripts/measureB
 import { listEpisodes as deskListEpisodes } from "../../../desk/server.mjs";
 import { resolveManuscriptDirSync } from "../../../src/core/manuscriptFolderRule";
 import { listBodyFiles as mcpListBodyFiles } from "../../../src/mcp/tools/shared";
+import { removeTempFolder } from "../support/tempFolder";
 
 /*
   TS の外（.mjs）で本文の場所を決めている2か所が、拡張機能と同じ決め方
@@ -24,7 +25,7 @@ const made: string[] = [];
 
 afterEach(() => {
   for (const dir of made.splice(0)) {
-    fs.rmSync(dir, { recursive: true, force: true });
+    removeTempFolder(dir);
   }
 });
 

@@ -11,6 +11,7 @@ import { openTargetSheet } from "../../../src/features/targetSheet";
 import { CHECK_COMPLETED, CHECK_FAILED } from "../../../src/core/proofreadingSuite";
 import { READER_QUESTIONS, scoreReaderAnswers } from "../../../src/core/readerTarget";
 import { extractAuthorBlock, isTargetSheetDoc } from "../../../src/core/targetSheetDoc";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * ターゲットシートの**作者の欄**（狙い・理由・作者が書き足した行）が、作り直しで
@@ -67,7 +68,7 @@ afterEach(async () => {
   window.showQuickPick = original.quickPick;
   window.showInputBox = original.inputBox;
   commands.executeCommand = original.executeCommand;
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTempFolderAsync(folder);
 });
 
 const text = (): Promise<string> => readFile(sheet, "utf8");

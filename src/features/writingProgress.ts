@@ -8,6 +8,7 @@ import type {
 } from "../models/writingStats";
 import { logFailure, useLogFile } from "../core/logger";
 import {
+  COUNT_RULE,
   currentStreak,
   fileCountKey,
   fileNetOn,
@@ -335,6 +336,7 @@ function toMeasurement(work: WorkEntry, scan: WorkScan): WritingMeasurement {
     fileCount: scan.stats.fileCount,
     conflictedCount: scan.stats.conflictedCount,
     files,
+    countRule: COUNT_RULE,
   };
 }
 

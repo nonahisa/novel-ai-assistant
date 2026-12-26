@@ -7,6 +7,7 @@ import { misreadTargetOf } from "../../../src/core/readingMisread";
 import { uniqueTargetOf } from "../../../src/core/uniqueContext";
 import { parseFindingLines, resolveFindings, type Finding } from "../../../src/models/finding";
 import { toStoredTarget } from "../../../src/models/targetOffset";
+import { absPath } from "../support/osPath";
 
 /**
  * 同じ語が並ぶ行を、指摘が出たあとに作者が手で直したとき、残った指摘が次の語へ当たらないこと
@@ -14,7 +15,7 @@ import { toStoredTarget } from "../../../src/models/targetOffset";
  * 2つめが替わっていた。
  */
 
-const FOLDER = "C:/作品";
+const FOLDER = absPath("作品");
 const FILE = "本文/001.txt";
 
 const at = (line: string, column: number, word: string, suggestion: string): FindingReplacement => ({

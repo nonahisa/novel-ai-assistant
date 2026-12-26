@@ -4,6 +4,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { deviationPrompt, deviationValidate } from "../../../src/mcp/tools/episode";
 import { deviationBudget } from "../../../src/prompts/deviationCheck";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から呼ぶ逸脱検知（P-11）が、製品（`features/checkDeviations.ts`）と同じものを
@@ -39,7 +40,7 @@ function copyOfFixture(edit?: (folder: string) => void): string {
 afterEach(() => {
   while (temporary.length > 0) {
     const folder = temporary.pop();
-    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+    if (folder) removeTempFolder(folder);
   }
 });
 

@@ -6,6 +6,7 @@ import { novelNotice } from "../../../src/mcp/tools/notice";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
 import { setExternalClientName } from "../../../src/mcp/tools/accessLog";
 import { LARGE_MODEL_MIN_BILLIONS } from "../../../src/ai/types";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 実行前に出る「断り」を、**画面を押さずに読む**（`novel.notice`、0.72.0）。
@@ -215,7 +216,7 @@ describe("許可の関門は、ほかの道具と同じ", () => {
   afterEach(() => {
     setExternalClientName("");
     for (const folder of temporary.splice(0)) {
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTempFolder(folder);
     }
   });
 

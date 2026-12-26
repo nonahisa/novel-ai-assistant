@@ -22,6 +22,7 @@ import { ADVICE_STORAGE_ENV } from "../../../src/mcp/adviceProfileMirror";
 import { mcpMachineName, windowsList } from "../../../src/mcp/tools/windows";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 窓の札と MCP の道具 `windows.list`（作者の依頼、2026-09-22）。
@@ -191,7 +192,7 @@ describe("MCP の道具 windows.list", () => {
   afterEach(() => {
     if (previousEnv === undefined) delete process.env[GLOBAL_STORAGE_ENV];
     else process.env[GLOBAL_STORAGE_ENV] = previousEnv;
-    fs.rmSync(storage, { recursive: true, force: true });
+    removeTempFolder(storage);
   });
 
   function place(name: string, text: string): void {

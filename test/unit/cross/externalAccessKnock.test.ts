@@ -10,6 +10,7 @@ import { recordExternalAccess } from "../../../src/mcp/tools/accessLog";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIのノックを見つけて、作者に知らせる（設計書6.87.14）。
@@ -79,7 +80,7 @@ describe("ノックかどうか", () => {
       expect(entries).toHaveLength(1);
       expect(isExternalAccessKnock(entries[0])).toBe(true);
     } finally {
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTempFolder(folder);
     }
   });
 });

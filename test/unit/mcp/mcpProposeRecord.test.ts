@@ -31,6 +31,7 @@ import {
   workspace,
 } from "../support/vscodeStub";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIの提案を、人物以外（能力・組織・場所・世界観）へ広げる
@@ -138,7 +139,7 @@ beforeEach(() => {
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

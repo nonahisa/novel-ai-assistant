@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, test } from "vitest";
@@ -7,6 +7,7 @@ import { WorkRegistry } from "../../../src/core/workRegistry";
 import { MementoWriteLostError } from "../../../src/core/verifiedMemento";
 import type { WorkEntry } from "../../../src/models/types";
 import { EchoingMemento, tick } from "../support/echoingMemento";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 登録した直後に登録簿から消える（2026-10-03。0.97.3）。
@@ -152,7 +153,7 @@ describe("登録の途中で、ほかの書き込みが入っても古い写し�
       // 外した作品が、登録の書き込みで生き返らない
       expect(registry.list().map((w) => w.id)).toEqual([added!.id]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 });

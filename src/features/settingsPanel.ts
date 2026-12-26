@@ -391,8 +391,8 @@ const SAVE_WORDS: StaleWords = {
   accept: "書いた内容で保存",
   mine: "あなたが書いた内容",
   refused: (labels) =>
-    `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、` +
-    "書いた字を写してから、一覧で選び直してください。",
+    `保存していません。書いた字は残しています。${labels}のいまの内容を欄で見るには、［書きかけを捨てる］を押してください` +
+    "（押したあとも、書きかけは戻せます）。",
 };
 const PROPOSAL_WORDS: StaleWords = {
   question: "提案を作ったあとに別の所で変わっています。提案の内容を反映しますか？",
@@ -4556,8 +4556,9 @@ export class SettingsPanel {
       if (message.type === "refused") this.tellNotWritten(message.message);
       return;
     }
-    // 開いている1件を描き直す知らせは何通りもあるので、ここで1度に見る（"detail" は作者が選んで開き直す）
-    if (message.type !== "detail" && "detail" in message && message.detail) {
+    // 開いている1件を描き直す知らせは何通りもあるので、ここで1度に見る。一覧で選んだとき（"detail"）も、
+    // 画面が前に開いたときの書きかけを名前で引くので、先に知らせる
+    if ("detail" in message && message.detail) {
       this.tellRenamed(message.detail.kind, message.detail.id);
     }
     /*

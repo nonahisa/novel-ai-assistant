@@ -13,6 +13,7 @@ import { setUpAndPush } from "../../../src/features/shareWithEditor";
 import { configureTestRepo, git } from "../support/gitTemplate";
 import { useRealFilesAndScreen } from "../support/twoMachines";
 import { window, workspace } from "../support/vscodeStub";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * まとめて消えた形を、記録・送信の前に作者へ確かめる（設計書5.5.22）。**本物の git** で見る。
@@ -49,7 +50,7 @@ beforeEach(() => {
   configureTestRepo(here);
   git(here, "checkout", "--quiet", "-B", "main");
 });
-afterEach(() => fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }));
+afterEach(() => removeTempFolder(base));
 
 const write = (relative: string, text: string): void => {
   const target = nodePath.join(here, ...relative.split("/"));

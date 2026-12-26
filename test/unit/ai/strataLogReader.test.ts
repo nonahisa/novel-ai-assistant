@@ -1,9 +1,10 @@
-import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises";
+import { mkdtemp, utimes, writeFile } from "node:fs/promises";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { readStrataLogsIn } from "../../../src/ai/strataLogReader";
 import { strataEndpointCandidates } from "../../../src/core/strataPortDiscovery";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * Strata のアプリの起動の記録を読む（Node の道）。一時フォルダーに作り物の記録を置いて試す。
@@ -21,7 +22,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(folder, { recursive: true, force: true });
+  await removeTempFolderAsync(folder);
 });
 
 const HEAD = [

@@ -140,7 +140,8 @@ async function connect([kind, folder, prefix, make]: (typeof KINDS)[number], fir
     press: (label: string) => button(label)?.fire("click"),
     /** 見出しの字で、作者が打つ欄を引く（後から足した欄には、項目の印が無い） */
     labelled: (label: string): TypingElement => {
-      const wrap = view.page.body.all().find(
+      // 一覧の上に出る「戻す先の無い書きかけ」にも同じ見出しがあるので、右の欄だけから引く
+      const wrap = view.page.getElementById("detail").all().find(
         (one) => one.className.startsWith("field") && one.children.some((child) => child.tag === "label" && child.textContent.includes(label))
       );
       const found = wrap?.all().find((one) => one.tag === "input" || one.tag === "textarea");
@@ -275,12 +276,14 @@ describe.each(KINDS)("%s", (...kind) => {
     expect(panel.control("authorNotes").value).toBe("甲のメモ");
   });
 
-  test("一覧で選び直したら、いまの内容を見せる（断りの案内のとおり）", async () => {
+  test("書きかけが無ければ、一覧で選び直すと、いまの内容を見せる", async () => {
     const panel = await open();
-    panel.type("authorNotes", "打ちかけ");
-    panel.row("乙");
+    await panel.receive({ authorNotes: "両利き" });
     await panel.settle();
     expect(panel.control("authorNotes").value).toBe("左利き");
+    panel.row("乙");
+    await panel.settle();
+    expect(panel.control("authorNotes").value).toBe("両利き");
   });
 
   test("自分の保存で名前が変わっても、打ち足した字は残る", async () => {
@@ -704,6 +707,471 @@ describe.each(KINDS)("%s：行き先が無くなって番号を外した1件に�
   });
 });
 
+describe.each(KINDS)("%s：別の資料へ移っても、書きかけは残る", (...kind) => {
+  const open = (first?: object) => connect(kind, first);
+  type Panel = Awaited<ReturnType<typeof open>>;
+  const write = (panel: Panel, label: string, text: string): void => {
+    panel.labelled(label).value = text;
+    panel.labelled(label).fire("input");
+  };
+  const go = async (panel: Panel, name: string): Promise<void> => {
+    panel.row(name);
+    await panel.settle();
+  };
+  const rowOf = (panel: Panel, name: string) =>
+    panel.page.body.all().find((one) => one.className.startsWith("item") && one.textContent.startsWith(name))?.textContent;
+
+  test("一覧で別の資料を選んで戻ると、欄・相談・留意点・下書きが戻り、保存していないと分かる", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "乙に打った字");
+    write(panel, "聞きたいこと", "乙への問い");
+    write(panel, "留意点", "乙の留意点");
+    panel.draft("乙の下書き");
+    await go(panel, "丙");
+    expect(panel.control("authorNotes").value).toBe("丙の元");
+    expect(panel.labelled("聞きたいこと").value).toBe("");
+    expect(panel.labelled("留意点").value).toBe("");
+    expect(panel.button("追記する")).toBeUndefined();
+    expect(rowOf(panel, "乙")).toContain("書きかけ");
+
+    await go(panel, "乙");
+    expect(panel.control("authorNotes").value).toBe("乙に打った字");
+    expect(panel.labelled("聞きたいこと").value).toBe("乙への問い");
+    expect(panel.labelled("留意点").value).toBe("乙の留意点");
+    expect(panel.button("追記する")).toBeDefined();
+    expect(panel.page.body.querySelector(".row.saverow.dirty")).not.toBeNull();
+    expect(panel.page.getElementById("status").textContent).toContain("保存していない");
+    expect(rowOf(panel, "乙")).not.toContain("書きかけ");
+    panel.save();
+    await panel.settle();
+    expect(panel.read().authorNotes).toBe("乙に打った字");
+    expect(panel.read(panel.other, "丙").authorNotes).toBe("丙の元");
+    expect(asked).toEqual([]);
+  });
+
+  test.each<[string, (panel: Panel) => Promise<unknown>]>([
+    ["作品情報の項目", async (panel) => {
+      panel.tab("作品情報");
+      panel.row("作品紹介文");
+      panel.busy();
+      panel.tab(kind[0] === "character" ? "登場人物" : "能力");
+      await go(panel, "乙");
+    }],
+    ["同じ資料の選び直し", (panel) => go(panel, "乙")],
+    ["本文の用語から別の資料", async (panel) => {
+      await (panel.inner as unknown as SettingsPanel).showRecord(kind[0], panel.other);
+      expect(panel.control("authorNotes").value).toBe("丙の元");
+      await panel.show();
+    }],
+    ["本文の用語から同じ資料", (panel) => panel.show()],
+  ])("%s を通っても残る", async (_, pass) => {
+    const panel = await open();
+    panel.type("authorNotes", "打ちかけ");
+    write(panel, "聞きたいこと", "問い");
+    write(panel, "留意点", "留意点の字");
+    panel.draft("下書き");
+    await pass(panel);
+    expect(panel.title()).toContain("乙");
+    expect(panel.control("authorNotes").value).toBe("打ちかけ");
+    expect(panel.labelled("聞きたいこと").value).toBe("問い");
+    expect(panel.labelled("留意点").value).toBe("留意点の字");
+    expect(panel.button("追記する")).toBeDefined();
+  });
+
+  test("留守のあいだに外で変わった欄は、古い字で上書きせず、保存の前に訊く。触っていない欄は新しい値を見せる", async () => {
+    const panel = await open({ reading: "おつ" });
+    panel.type("authorNotes", "港");
+    await go(panel, "丙");
+    await panel.receive({ authorNotes: "両利き", reading: "きのと" });
+    await panel.settle();
+    await go(panel, "乙");
+    expect(panel.control("authorNotes").value).toBe("港");
+    expect(panel.control("reading").value).toBe("きのと");
+    panel.save();
+    await panel.settle();
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("両利き");
+    expect(panel.read()).toMatchObject({ authorNotes: "両利き", reading: "きのと" });
+  });
+
+  test("［保存］の答えが届く前に移っていたら、戻ったときに書けた字を書きかけに数えない", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "港");
+    panel.save();
+    panel.row("丙");
+    await panel.settle();
+    expect(panel.read().authorNotes).toBe("港");
+    expect(rowOf(panel, "乙")).not.toContain("書きかけ");
+    await go(panel, "乙");
+    expect(panel.page.body.querySelector(".row.saverow.dirty")).toBeNull();
+    panel.type("authorNotes", "港。続き");
+    panel.save();
+    await panel.settle();
+    expect(panel.read().authorNotes).toBe("港。続き");
+    expect(asked).toEqual([]);
+  });
+
+  test("［追記する］の答えが届く前に移っていたら、戻ったときに同じ下書きを出さない（2度追記させない）", async () => {
+    const panel = await open();
+    panel.draft("港の話");
+    panel.press("追記する");
+    panel.row("丙");
+    await panel.settle();
+    await go(panel, "乙");
+    expect(panel.button("追記する")).toBeUndefined();
+    expect(panel.read().aiNotes).toHaveLength(1);
+  });
+
+  test("留守のあいだに外で名前が変わっても、同じ資料なら戻る", async () => {
+    const panel = await open({ exportNote: "港町で育った長い背景の文章がここにある" });
+    panel.type("authorNotes", "打ちかけ");
+    await go(panel, "丙");
+    await panel.renameOutside("丁");
+    await go(panel, "丁");
+    expect(panel.title()).toContain("丁");
+    expect(panel.control("authorNotes").value).toBe("打ちかけ");
+  });
+
+  test("留守のあいだに番号の持ち主が別の資料に替わったら、欄へは入れず、書いた字を写せるように出す", async () => {
+    const panel = await open({ exportNote: "港町で育った長い背景の文章がここにある" });
+    panel.type("authorNotes", "乙に打った字");
+    await go(panel, "丙");
+    const moved = panel.id.replace("013", "021");
+    panel.put({ ...panel.read(), id: moved }, moved, "乙");
+    disk.delete([...disk.keys()].find((path) => path.includes("013_乙"))!);
+    panel.put({ authorNotes: "甲のメモ", exportNote: "山の砦を守る兵士。無口で酒に弱い" }, panel.id, "甲");
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    await go(panel, "甲");
+    expect(panel.control("authorNotes").value).toBe("甲のメモ");
+    const shown = () => panel.page.getElementById("list").all().map((one) => one.value).join("");
+    expect(shown()).toContain("乙に打った字");
+    // 甲を保存しても、乙の字は甲の書きかけにならない
+    panel.type("authorNotes", "甲の続き");
+    panel.save();
+    await panel.settle();
+    await go(panel, "丙");
+    await go(panel, "甲");
+    expect(panel.control("authorNotes").value).toBe("甲の続き");
+    expect(shown()).toContain("乙に打った字");
+    panel.press("片づける");
+    expect(shown()).not.toContain("乙に打った字");
+  });
+
+  test("留守のあいだに番号の重なりが直されたら、新しい番号の資料へ戻す", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "乙に打った字");
+    await go(panel, "丙");
+    const moved = panel.id.replace("013", "021");
+    panel.put({ authorNotes: "左利き" }, moved, "乙");
+    disk.delete([...disk.keys()].find((path) => path.includes("013_乙"))!);
+    panel.put({ authorNotes: "甲のメモ" }, panel.id, "甲");
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    panel.deliver({ type: "renumbered", records: [
+      { kind: kind[0], name: "乙", oldId: panel.id, newId: moved },
+      { kind: kind[0], name: "甲", oldId: panel.id, newId: panel.id },
+    ] });
+    await go(panel, "甲");
+    expect(panel.control("authorNotes").value).toBe("甲のメモ");
+    await go(panel, "乙");
+    expect(panel.control("authorNotes").value).toBe("乙に打った字");
+  });
+
+  test("［書きかけを捨てる］で、いまの内容になる。押し間違えても戻せる", async () => {
+    const panel = await open();
+    await panel.receive({ authorNotes: "両利き" });
+    await panel.settle();
+    expect(panel.button("書きかけを捨てる")?.hidden).toBe(true);
+    panel.type("authorNotes", "港");
+    expect(panel.button("書きかけを捨てる")?.hidden).toBe(false);
+    panel.press("書きかけを捨てる");
+    await panel.settle();
+    expect(panel.control("authorNotes").value).toBe("両利き");
+    expect(panel.button("書きかけを捨てる")?.hidden).toBe(true);
+    panel.press("捨てた書きかけを戻す");
+    expect(panel.control("authorNotes").value).toBe("港");
+    // 戻した字も、打ったときに見ていた値を覚えている
+    panel.save();
+    await panel.settle();
+    expect(asked).toHaveLength(1);
+    expect(panel.read().authorNotes).toBe("両利き");
+  });
+
+  test("取り下げた資料の書きかけは、一覧にも残さない", async () => {
+    const panel = await open();
+    answerWith(() => "取り下げる");
+    panel.type("authorNotes", "要らない字");
+    panel.press("取り下げる");
+    await panel.settle();
+    expect(panel.button("片づける")).toBeUndefined();
+    await go(panel, "丙");
+    expect(panel.button("片づける")).toBeUndefined();
+  });
+
+  test("頼んだあとに別の資料へ移っても、相談の答えと提案は頼んだ資料に出る", async () => {
+    const panel = await open();
+    await go(panel, "丙");
+    panel.type("authorNotes", "丙の字");
+    panel.deliver({ type: "chatAnswer", kind: kind[0], id: panel.id, name: "乙", text: "乙の答え", html: "", question: "", model: "m" });
+    panel.deliver({ type: "proposal", kind: kind[0], id: panel.id, name: "乙", model: "m", misattributed: [], placeable: true, notice: "",
+      proposals: [{ key: "reading", label: "読み", before: "", after: "きのと", selected: true, multiline: false }] });
+    expect(panel.page.getElementById("detail").textContent).not.toContain("乙の答え");
+    expect(panel.button("選んだ項目を反映")).toBeUndefined();
+    expect(rowOf(panel, "乙")).toContain("AIの答えあり");
+    await go(panel, "乙");
+    expect(panel.page.getElementById("detail").textContent).toContain("乙の答え");
+    panel.press("選んだ項目を反映");
+    await panel.settle();
+    expect(panel.read().reading).toBe("きのと");
+  });
+
+  test("別の資料の新しい提案が届いたら、前の提案の、はじいた記述の行き先は選べなくする（番号が新しい提案の物を指す）", async () => {
+    const panel = await open();
+    const made = (id: string, name: string) => ({ type: "proposal", kind: kind[0], id, name, model: "m", placeable: true, notice: "",
+      misattributed: [{ index: 0, belongsTo: "丙", value: name + "ではじいた記述", evidence: "", placed: undefined, destination: { kind: "existing", id: "x", name: "丙" } }],
+      proposals: [{ key: "reading", label: "読み", before: "", after: "きのと", selected: true, multiline: false }] });
+    panel.deliver(made(panel.id, "乙"));
+    await go(panel, "丙");
+    panel.deliver(made(panel.other, "丙"));
+    await go(panel, "乙");
+    expect(panel.button("選んだ項目を反映")).toBeDefined();
+expect(panel.page.getElementById("detail").textContent).not.toContain("乙ではじいた記述");
+  });
+
+  /** 一覧の上に、写せる形で出ている字 */
+  const copies = (panel: Panel) => panel.page.getElementById("list").all().map((one) => one.value).filter(Boolean).join("／");
+  const LONG = { exportNote: "港町で育った長い背景の文章がここにある" };
+  /** 番号の重なりを直したが、同じ名前が2件あって、どちらを開いていたか決められない */
+  const undecided = (panel: Panel) =>
+    panel.deliver({ type: "renumbered", records: [panel.id, panel.id.replace("013", "021")].map((newId) => ({ kind: kind[0], name: "乙", oldId: panel.id, newId })) });
+  /** 拡張側の答えを遅らせる（本物は、押してから届くまでに間がある） */
+  const slow = (panel: Panel) => {
+    const real = panel.inner.handleMessage.bind(panel.inner);
+    panel.inner.handleMessage = async (message) => {
+      await ticks(3);
+      await real(message);
+    };
+  };
+  /** 番号の持ち主が「甲」に替わった */
+  const replaceOwner = async (panel: Panel, extra: object = {}) => {
+    disk.delete([...disk.keys()].find((path) => path.includes("013_乙"))!);
+    panel.put({ authorNotes: "甲のメモ", exportNote: "山の砦を守る兵士。無口で酒に弱い", ...extra }, panel.id, "甲");
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+  };
+  const proposalFor = (panel: Panel, name = "乙") => ({ type: "proposal", kind: kind[0], id: name === "乙" ? panel.id : panel.other, name, model: "m",
+    misattributed: [], placeable: true, notice: "",
+    proposals: [{ key: "reading", label: "読み", before: "", after: "提案の読み", selected: true, multiline: false }] });
+
+  test("番号を決められなくなった下書きは、別の資料で［追記する］を押しても消えない", async () => {
+    const panel = await open();
+    panel.draft("乙の下書き");
+    await go(panel, "丙");
+    undecided(panel);
+    panel.draft("丙の下書き");
+    panel.press("追記する");
+    await panel.settle();
+    expect(panel.read(panel.other, "丙").aiNotes).toHaveLength(1);
+    expect(panel.button("追記する")).toBeUndefined();
+    expect(copies(panel)).toContain("乙の下書き");
+  });
+
+  test("番号を決められなくなった1件を開いたまま、別の資料への追記が書けても、開いている下書きは消えない", async () => {
+    const panel = await open();
+    panel.draft("乙の下書き");
+    undecided(panel);
+    panel.deliver({ type: "saved", closes: "draft", groups: {}, notice: "追記しました。",
+      detail: { kind: kind[0], id: panel.other, name: "丙", autoGenerated: false, readOnly: [], reference: [], aiNotes: [], fields: [] } });
+    expect(panel.title()).toContain("乙");
+    expect(panel.page.getElementById("detail").all().map((one) => one.value + one.textContent).join("")).toContain("乙の下書き");
+  });
+
+  test("番号の持ち主が替わったあと、その番号の資料へ追記しても、取り下げても、前の資料の字は消えない", async () => {
+    const panel = await open();
+    panel.draft("乙の下書き");
+    await go(panel, "丙");
+    await replaceOwner(panel);
+    await go(panel, "甲");
+    panel.draft("甲の下書き");
+    panel.press("追記する");
+    await panel.settle();
+    expect(panel.read(panel.id, "甲").aiNotes).toHaveLength(1);
+    expect(copies(panel)).toContain("乙の下書き");
+    answerWith(() => "取り下げる");
+    panel.press("取り下げる");
+    await panel.settle();
+    expect(copies(panel)).toContain("乙の下書き");
+  });
+
+  test("番号の外れた1件で［書きかけを捨てる］を押したら、捨てるのは欄の字だけ", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "捨てる字");
+    write(panel, "聞きたいこと", "乙への問い");
+    write(panel, "留意点", "乙の留意点");
+    panel.draft("乙の下書き");
+    panel.deliver(proposalFor(panel));
+    undecided(panel);
+    panel.press("書きかけを捨てる");
+    for (const text of ["乙への問い", "乙の留意点", "乙の下書き", "提案の読み"]) expect(copies(panel)).toContain(text);
+    expect(copies(panel)).not.toContain("捨てる字");
+    await go(panel, "丙");
+    expect(copies(panel)).toContain("乙の下書き");
+  });
+
+  test("相談の答えと提案だけが残る1件でも、［書きかけを捨てる］のあとに写せる", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "捨てる字");
+    panel.deliver(proposalFor(panel));
+    panel.deliver({ type: "chatAnswer", kind: kind[0], id: panel.id, name: "乙", text: "乙の答え", html: "", question: "", model: "m" });
+    undecided(panel);
+    panel.press("書きかけを捨てる");
+    expect(copies(panel)).toBe("提案の読み／乙の答え");
+  });
+
+  test("［書きかけを捨てる］の前に資料が無くなっていたら、あとでその資料が戻って開いても、字を捨てない", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "乙に打った字");
+    const before = panel.read();
+    disk.delete([...disk.keys()].find((path) => path.includes("013_乙"))!);
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    panel.press("書きかけを捨てる");
+    await panel.settle();
+    panel.put(before);
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    await go(panel, "乙");
+    expect(panel.control("authorNotes").value).toBe("乙に打った字");
+  });
+
+  test.each([["一覧の行", false], ["［書きかけを捨てる］", true]] as const)("%s を押し、答えの前に作品情報へ移って戻っても、相談の物は残る", async (_, drops) => {
+    const panel = await open();
+    if (drops) panel.type("authorNotes", "捨てる字");
+    write(panel, "聞きたいこと", "乙への問い");
+    panel.draft("乙の下書き");
+    panel.deliver(proposalFor(panel));
+    panel.deliver({ type: "chatAnswer", kind: kind[0], id: panel.id, name: "乙", text: "乙の答え", html: "", question: "", model: "m" });
+    slow(panel);
+    if (drops) panel.press("書きかけを捨てる");
+    else panel.row("乙");
+    panel.tab("作品情報");
+    await panel.settle();
+    panel.busy();
+    panel.tab(kind[0] === "character" ? "登場人物" : "能力");
+    panel.busy();
+    expect(panel.control("authorNotes").value).toBe("左利き");
+    expect(panel.labelled("聞きたいこと").value).toBe("乙への問い");
+    expect(panel.button("追記する")).toBeDefined();
+    expect(panel.button("選んだ項目を反映")).toBeDefined();
+    expect(panel.page.getElementById("detail").textContent).toContain("乙の答え");
+    if (!drops) return;
+    panel.press("捨てた書きかけを戻す");
+    expect(panel.control("authorNotes").value).toBe("捨てる字");
+  });
+
+  test("［書きかけを捨てる］の答えを描く前に別の資料へ移ったら、相談の物を移った先へ持ち込まない", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "乙に打った字");
+    write(panel, "聞きたいこと", "乙への問い");
+    slow(panel);
+    panel.press("書きかけを捨てる");
+    panel.tab("作品情報");
+    await panel.settle();
+    await (panel.inner as unknown as SettingsPanel).showRecord(kind[0], panel.other);
+    expect(panel.title()).toContain("丙");
+    expect(panel.labelled("聞きたいこと").value).toBe("");
+    await go(panel, "乙");
+    expect(panel.labelled("聞きたいこと").value).toBe("乙への問い");
+  });
+
+  test.each(["聞きたいこと", "留意点"])("%s だけがある1件の番号を決められなくなったら、その番号の別の資料へ入れず、写せるように出す", async (label) => {
+    const panel = await open();
+    write(panel, label, "乙に書いた字");
+    undecided(panel);
+    await go(panel, "乙");
+    expect(panel.labelled(label).value).toBe("");
+    expect(copies(panel)).toContain("乙に書いた字");
+  });
+
+  test("外で名前が変わっていても、［書きかけを捨てる］は1回で効く", async () => {
+    const panel = await open(LONG);
+    panel.type("authorNotes", "捨てる字");
+    await panel.renameOutside("丁");
+    panel.press("書きかけを捨てる");
+    await panel.settle();
+    expect(panel.title()).toContain("丁");
+    expect(panel.control("authorNotes").value).toBe("左利き");
+    panel.press("捨てた書きかけを戻す");
+    expect(panel.control("authorNotes").value).toBe("捨てる字");
+  });
+
+  test("捨てたあとに番号や名前が変わっても、捨てた書きかけを、同じ資料へ戻せる", async () => {
+    const panel = await open(LONG);
+    panel.type("authorNotes", "捨てた字");
+    panel.press("書きかけを捨てる");
+    await panel.settle();
+    write(panel, "聞きたいこと", "乙への問い");
+    const moved = panel.id.replace("013", "021");
+    panel.deliver({ type: "renumbered", records: [{ kind: kind[0], name: "乙", oldId: panel.id, newId: moved }] });
+    panel.deliver({ type: "written", kind: kind[0], id: moved, name: "丁", was: "乙", values: {} });
+    expect(panel.button("捨てた書きかけを戻す")?.hidden).toBe(false);
+    panel.press("捨てた書きかけを戻す");
+    expect(panel.title()).toContain("丁");
+    expect(panel.control("authorNotes").value).toBe("捨てた字");
+    expect(panel.labelled("聞きたいこと").value).toBe("乙への問い");
+    expect(copies(panel)).toBe("");
+  });
+
+  describe("移った先を描くのを待っているあいだ（ボタンを押したまま）", () => {
+    const hold = async () => {
+      const panel = await open();
+      return { panel, move: async () => {
+        panel.page.getElementById("detail").fire("pointerdown");
+        panel.row("丙");
+        await panel.settle();
+        expect(panel.title()).toContain("乙");
+      }, release: async () => {
+        panel.page.fireWindow({ type: "pointerup" } as Parameters<typeof panel.page.fireWindow>[0]);
+        await new Promise((resolve) => setTimeout(resolve, 5));
+        expect(panel.title()).toContain("丙");
+      } };
+    };
+
+    test("番号が変わったら、前の1件の字は新しい番号の資料へ戻る", async () => {
+      const { panel, move, release } = await hold();
+      panel.type("authorNotes", "乙に打った字");
+      write(panel, "聞きたいこと", "乙への問い");
+      await move();
+      const moved = panel.id.replace("013", "021");
+      panel.put({ authorNotes: "左利き" }, moved, "乙");
+      await replaceOwner(panel);
+      panel.deliver({ type: "renumbered", records: [
+        { kind: kind[0], name: "乙", oldId: panel.id, newId: moved }, { kind: kind[0], name: "甲", oldId: panel.id, newId: panel.id },
+      ] });
+      await release();
+      await go(panel, "甲");
+      expect(panel.control("authorNotes").value).toBe("甲のメモ");
+      expect(copies(panel)).toBe("");
+      await go(panel, "乙");
+      expect(panel.control("authorNotes").value).toBe("乙に打った字");
+      expect(panel.labelled("聞きたいこと").value).toBe("乙への問い");
+    });
+
+    test("前の1件の［保存］が書けて名前が変わったら、残りの字はその資料へ戻る", async () => {
+      const { panel, move, release } = await hold();
+      panel.type("name", "丁");
+      panel.save();
+      panel.type("authorNotes", "打ち足し");
+      await move();
+      await release();
+      await go(panel, "丁");
+      expect(panel.control("name").value).toBe("丁");
+      expect(panel.control("authorNotes").value).toBe("打ち足し");
+      expect(copies(panel)).toBe("");
+      panel.save();
+      await panel.settle();
+      expect(asked).toEqual([]);
+      expect(panel.read(panel.id, "丁").authorNotes).toBe("打ち足し");
+    });
+  });
+});
+
 describe("重複の候補の片づけ", () => {
   const open = async () => {
     const panel = await connect(KINDS[0], { aliases: ["港の人"] });
@@ -726,6 +1194,28 @@ describe("重複の候補の片づけ", () => {
     expect(panel.title()).toContain("丁");
     expect(panel.control("authorNotes").value).toBe("丁に打った字");
     expect(panel.button("別人")).toBeUndefined();
+  });
+
+  test("番号の持ち主が替わって欄へ戻せない字は、いまの持ち主のまとめを止めない", async () => {
+    const panel = await open();
+    panel.put({ authorNotes: "左利き", aliases: ["港の人"], exportNote: "港町で育った長い背景の文章がここにある" });
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    await panel.show();
+    panel.type("authorNotes", "乙に打った字");
+    panel.row("丁");
+    await panel.settle();
+    disk.delete([...disk.keys()].find((path) => path.includes("013_乙"))!);
+    panel.put({ authorNotes: "甲のメモ", aliases: ["港の人"], exportNote: "山の砦を守る兵士。無口で酒に弱い" }, panel.id, "甲");
+    await (panel.inner as unknown as SettingsPanel).refreshFromDisk();
+    panel.row("甲");
+    await panel.settle();
+    panel.row("丁");
+    await panel.settle();
+    panel.press("「丙」を残してまとめる");
+    expect(panel.page.getElementById("status").textContent).not.toContain("まとめていません");
+    await panel.settle();
+    expect(panel.told.map((one) => one.type)).toContain("mergeResolved");
+    expect(panel.page.getElementById("list").all().map((one) => one.value).join("")).toContain("乙に打った字");
   });
 
   test("まとめると無くなる人物に打ちかけの字があれば、まとめずに断る。残す側なら字を残してまとめる", async () => {
@@ -897,7 +1387,6 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
     /** 外の改名で、いまのファイルの名前が変わる */
     let mine = "乙";
     let release: (() => void) | undefined;
-    let question: string | undefined;
 
     // 書いた物を全部見る：見せも訊きもしていない外の直しが、別の字に替わったら数える
     const seen = new Set<string>();
@@ -924,8 +1413,10 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
     };
 
     let count = 0;
-    /** いま開いている資料の欄に、最後に打った字 */
-    let last: string | undefined;
+    /** 資料ごとに、欄に最後に打った字と、書きかけの問い。別の資料へ移っても残る */
+    const typed: Record<"乙" | "丙", { last?: string; question?: string }> = { 乙: {}, 丙: {} };
+    /** いま右に見えている資料（外の改名のあとの丁も、乙と同じ資料） */
+    const here = () => typed[panel.title().startsWith("丙") ? "丙" : "乙"];
     let waiting: string | undefined;
     let pressed: string | undefined;
     for (let step = 0; step < 10; step++) {
@@ -939,9 +1430,10 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
         log.push("離す");
       }
       if (act <= 2) {
-        last = `字${++count}`;
-        panel.type("authorNotes", last);
-        log.push(last);
+        const text = `字${++count}`;
+        here().last = text;
+        panel.type("authorNotes", text);
+        log.push(text);
       } else if (act <= 4) {
         panel.save();
         log.push("保存");
@@ -960,9 +1452,6 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
       } else if (act === 6) {
         const name = random(2) ? mine : "丙";
         panel.row(name);
-        last = undefined;
-        waiting = undefined;
-        question = undefined;
         log.push(`選ぶ${name}`);
       } else if (act === 7) {
         panel.busy();
@@ -990,16 +1479,18 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
         const field = panel.control("authorNotes");
         field.fire("compositionstart");
         if (random(2)) panel.busy();
-        last = `字${++count}`;
-        panel.type("authorNotes", last);
+        const text = `字${++count}`;
+        here().last = text;
+        panel.type("authorNotes", text);
         const letGo = random(2) ? panel.button("保存")?.pointerDown() : undefined;
         field.fire("compositionend");
         await waited();
         letGo?.();
         await waited();
-        log.push(`変換${letGo ? "中に保存" : ""}(${last})`);
+        log.push(`変換${letGo ? "中に保存" : ""}(${text})`);
       } else if (act === 13) {
-        question = `問い${++count}`;
+        const question = `問い${++count}`;
+        here().question = question;
         panel.labelled("聞きたいこと").value = question;
         panel.labelled("聞きたいこと").fire("input");
         log.push(question);
@@ -1049,8 +1540,15 @@ export async function shake(kind: (typeof KINDS)[number], seeds: number, acts = 
     };
     if (!done) say("止まった");
     if (lost) say("訊かずに消えた外の直し");
-    if (last !== undefined && !written.has(last) && panel.control("authorNotes").value !== last) say("消えた字");
-    if (question !== undefined && panel.labelled("聞きたいこと").value !== question) say("消えた字");
+    for (const [name, { last, question }] of Object.entries(typed)) {
+      panel.row(name === "乙" ? mine : name);
+      await panel.settle();
+      // 外の改名と書き直しが重なると、同じ資料とは決められない。そのときは一覧の上に、写せる形で残る
+      const copyable = panel.page.getElementById("list").all().map((one) => one.value);
+      const remains = (text: string, control: TypingElement): boolean => control.value === text || copyable.includes(text);
+      if (last !== undefined && !written.has(last) && !remains(last, panel.control("authorNotes"))) say("消えた字");
+      if (question !== undefined && !remains(question, panel.labelled("聞きたいこと"))) say("消えた字");
+    }
     const notes = [panel.read(id, mine), panel.read(other, "丙")].flatMap((one) => one.aiNotes.map((note) => note.text));
     if (new Set(notes).size !== notes.length) say("二重のメモ");
     // 1つの問いに並ぶ欄のうち、いまの内容が外から来た字かどうかで分ける

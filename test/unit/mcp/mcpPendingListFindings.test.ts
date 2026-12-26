@@ -32,6 +32,7 @@ import {
   isSjisMarkFinding,
   placeSjisMarkFindings,
 } from "../../../src/core/sjisMarkFinding";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 提案パネルの指摘を外から読む（MCP `pending.list` の `kind: "finding"`。
@@ -273,7 +274,7 @@ beforeEach(() => {
 afterEach(() => {
   while (temporary.length > 0) {
     const folder = temporary.pop();
-    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+    if (folder) removeTempFolder(folder);
   }
 });
 

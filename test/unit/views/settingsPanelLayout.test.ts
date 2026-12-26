@@ -324,11 +324,11 @@ describe("AIで再読込", () => {
   test("項目を反映しても、行き先の一覧は消えない", () => {
     // ここで消すと、作者は行き先を選ぶ前に一覧を失う
     const body = script();
-    const at = body.indexOf("function closeProposal");
+    const at = body.indexOf("function closedProposal");
     expect(at).toBeGreaterThan(0);
     expect(body.slice(at, at + 300)).toContain("misattributed");
     // 片づけるのは、この口だけを通る
-    expect(body.split('=== "proposal") closeProposal();')).toHaveLength(3);
+    expect(body.split("closedProposal(")).toHaveLength(4);
   });
 });
 

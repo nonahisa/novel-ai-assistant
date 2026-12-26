@@ -35,6 +35,7 @@ import {
   novelValidate,
 } from "../../../src/mcp/tools/features";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 道具を束ねた入口（設計書6.87.15 の柱1。0.66.7）。
@@ -176,7 +177,7 @@ describe("門番——feature ごとに断る", () => {
   // 作った作品フォルダーを残さない（2026-11-05。%TEMP% に6千個以上溜まっていた）
   afterEach(() => {
     for (const folder of temporary.splice(0)) {
-      fs.rmSync(folder, { recursive: true, force: true });
+      removeTempFolder(folder);
     }
   });
 

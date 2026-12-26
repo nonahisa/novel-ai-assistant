@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 作者が選ぶ置き場（`chooseDestination`）と、原稿エディターの校閲中の控え。
@@ -51,7 +52,7 @@ describe("置き場を選ぶ", () => {
   });
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   const answerName = (name: string) => {

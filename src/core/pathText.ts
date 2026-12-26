@@ -149,6 +149,7 @@ export function relative(from: string, to: string): string {
  * **区画（`/` の間）ごとに解き、解けない区画はそのまま残す。**
  * `50%OFF` のように `%` を含むだけの名前で `decodeURIComponent` は例外を
  * 投げる。まとめて解くと、その1区画のせいでほかの区画まで符号化のまま残る。
+ * 名前の一部である `%41` などを符号と取り違えない見分けは `isWholeEscape`。
  *
  * 手元の道（`C:\…`・`/home/…`）の `%` は名前の一部なので解かない。
  */
@@ -164,10 +165,46 @@ function decodeSegment(segment: string): string {
     const decoded = decodeURIComponent(segment);
     // `%2F` を解くと区切りが増えて別の道になる。名前に `/` は入らないので、
     // そう解ける区画は符号のまま残す
-    return decoded.includes("/") ? segment : decoded;
+    return !decoded.includes("/") && isWholeEscape(segment, decoded) ? decoded : segment;
   } catch {
     return segment;
   }
+}
+
+/**
+ * 区画が、名前を丸ごと符号にした形か（2026-12-26）。
+ *
+ * 場所には、名前をそのままつないだ形も混ざる。「%41.txt」や「50%20代.txt」という名前の話を符号と読むと、
+ * 「A.txt」「50 代.txt」という**別の話**を指す。符号にする側は、符号にすべき字を残さず全部符号にするので、
+ * 解いた名前を符号にし直して元に戻るときだけ、符号と読む。
+ *
+ * 見分けられずに残るのは、名前そのものが隙なく符号の形をしているとき（「A%20B.txt」という名前）だけ
+ */
+function isWholeEscape(segment: string, decoded: string): boolean {
+  const written = segment.replace(/%[0-9a-f]{2}/gi, (hex) => hex.toUpperCase());
+  const encoded = encodeURIComponent(decoded);
+  // VS Code は、encodeURIComponent が残す丸括弧や ! も符号にする。どちらの書き手の形も受ける
+  const encodedByVsCode = encoded.replace(
+    /[!'()*]/g,
+    (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`
+  );
+  return written === encoded || written === encodedByVsCode;
+}
+
+/**
+ * 場所を開く前に、名前の一部である `%` を符号にする（2026-12-26）。**手元の道はそのまま返す。**
+ *
+ * `Uri.parse` は道の符号を全部解くので、「%41.txt」という名前をそのままつないだ場所を渡すと
+ * 「A.txt」を開く。読むだけでなく、書く先も別の話になる
+ */
+export function escapeNamePercents(location: string): string {
+  if (!isUriString(location) || !location.includes("%")) return location;
+  const { head, body } = splitUri(location);
+  const escaped = body
+    .split("/")
+    .map((segment) => (decodeSegment(segment) === segment ? segment.replace(/%/g, "%25") : segment))
+    .join("/");
+  return head + escaped + location.slice(head.length + body.length);
 }
 
 /**

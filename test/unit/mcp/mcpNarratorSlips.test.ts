@@ -9,6 +9,7 @@ import {
   scanNarratorSlips,
   viewpointNarratorFor,
 } from "../../../src/mcp/tools/proofread";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 語り手の名前が地の文に出る所を、外から数える（設計書6.9.2、2026-09-25）。
@@ -25,7 +26,7 @@ const FIRST = "本文/001_九月の終わりの坂.txt";
 const made: string[] = [];
 afterEach(() => {
   for (const folder of made.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

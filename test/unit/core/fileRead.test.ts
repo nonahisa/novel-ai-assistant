@@ -1,4 +1,4 @@
-import { mkdtemp, mkdir, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
@@ -11,6 +11,7 @@ import {
 } from "../../../src/core/fileRead";
 import { FileSystemError, FileType, Uri, workspace } from "../support/vscodeStub";
 import * as runtime from "../../../src/core/runtime";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 読むだけの口（`core/fileRead.ts`。設計書6.107）。
@@ -57,7 +58,7 @@ describe("Node の `fs` で読む側（手元の VS Code）", () => {
         ["下書き", "directory"],
       ]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -102,7 +103,7 @@ describe("Node の `fs` で読む側（手元の VS Code）", () => {
       // 読めたものに印は付かない
       expect(files.every((file) => file.unreadable !== true)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -124,7 +125,7 @@ describe("Node の `fs` で読む側（手元の VS Code）", () => {
         join(root, "a", "001.txt"),
       ]);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 
@@ -142,7 +143,7 @@ describe("Node の `fs` で読む側（手元の VS Code）", () => {
       expect(error).toBeDefined();
       expect(isNotFound(error)).toBe(true);
     } finally {
-      await rm(root, { recursive: true, force: true });
+      await removeTempFolderAsync(root);
     }
   });
 

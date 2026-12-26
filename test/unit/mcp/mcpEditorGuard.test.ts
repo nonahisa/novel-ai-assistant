@@ -14,6 +14,7 @@ import {
 import { EDITING_SITE_FILE, EDITOR_SHARE_MANIFEST_FILE } from "../../../src/core/editingRepo";
 import { MCP_EDITOR_ALLOWED_MESSAGE_HINT } from "../../../src/core/editorMode";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP サーバーの編集者モードの守り（設計書6.87.25・5.6.5。作者の指示 2026-10-31
@@ -102,7 +103,7 @@ function characterFiles(folder: string): string[] {
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

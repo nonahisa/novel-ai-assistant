@@ -4430,6 +4430,8 @@ export class ManuscriptEditorProvider
         }
 
         case "addMemo":
+          // 変換の確定を待って足すときは、確定した字の便のすぐあとに届く。字が原稿へ入ってから足す
+          await appliedTracker.waitFor(lastReceivedSeq, SAVE_APPLY_WAIT_MS);
           await addMemoFromManuscript(document, message.line, this.deps.proposeByHand);
           break;
 

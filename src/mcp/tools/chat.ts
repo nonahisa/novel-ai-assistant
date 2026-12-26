@@ -58,6 +58,7 @@ import {
   describeChatContext,
   type ChatContextKind,
 } from "../../core/chatContext";
+import { blankImageLines } from "../../core/imageLine";
 import {
   emptyPostingLedger,
   readPostingLedger,
@@ -744,7 +745,7 @@ export function chatPrompt(
   let excerpt = "";
   let truncated = false;
   if (input.filePath) {
-    const text = readBody(input.folder, input.filePath);
+    const text = blankImageLines(readBody(input.folder, input.filePath));
     truncated = text.length > EXCERPT_LIMIT;
     excerpt = truncated ? text.slice(0, EXCERPT_LIMIT) : text;
   }

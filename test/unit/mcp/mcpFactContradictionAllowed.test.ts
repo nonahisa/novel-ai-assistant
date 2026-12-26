@@ -3,6 +3,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { STORY_FACT_EXTRACT_SYSTEM_PROMPT } from "../../../src/prompts/storyFactExtract";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 事実の照合の容認リスト（設計書6.88.8）を、MCP の口でも効かせる。
@@ -66,7 +67,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 async function run() {

@@ -8,6 +8,7 @@ import { localAiGate } from "../../../src/core/localAiGate";
 import { AiQueueAbortError, resetAiSequence } from "../../../src/core/aiSequence";
 import { setLocalFetchForTests } from "../../../src/ai/fetchTimeouts";
 import * as logger from "../../../src/core/logger";
+import { removeTempFolder } from "../support/tempFolder";
 
 /*
   **本物の nvidia-smi を呼ばない。** 相手が載せていないときは GPU の負荷の道へ進むので、
@@ -121,7 +122,7 @@ afterEach(() => {
   resetAiSequence();
   // 札の台帳やログが、試験の終わりと同じ頃に書かれることがある。消している間に増えたら、待ってやり直す
   // （単体の全件を並べて流したとき、ENOTEMPTY で2回落ちた。2026-12-24）
-  fs.rmSync(storage, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  removeTempFolder(storage);
 });
 
 describe("もう一方の手元AIが載せているときの窓", () => {

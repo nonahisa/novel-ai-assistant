@@ -1,10 +1,11 @@
-import { mkdir, mkdtemp, readFile, readdir, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rename, stat, unlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { setOneStepReplaceForTests, setWriteObserver } from "../../../src/core/atomicWrite";
 import { readTextFile, writeTextFilePreservingFormat } from "../../../src/core/textFile";
 import { FileSystemError, FileType, Uri, workspace } from "../support/vscodeStub";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 本文を書き戻している最中に、原稿のファイルが「無い」瞬間を作らない（本物のディスク。設計書5.4）。
@@ -82,7 +83,7 @@ beforeEach(async () => {
 afterEach(async () => {
   setOneStepReplaceForTests(false);
   workspace.textDocuments = [];
-  await rm(dir, { recursive: true, force: true });
+  await removeTempFolderAsync(dir);
 });
 
 async function writeAfter() {

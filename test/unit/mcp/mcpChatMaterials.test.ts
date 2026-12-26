@@ -6,6 +6,7 @@ import { chatPrompt } from "../../../src/mcp/tools/chat";
 import { HELP_FAQ_HEADING, selectHelpMaterials } from "../../../src/core/helpMaterials";
 import { HELP_FAQ } from "../../../src/core/data/helpFaq";
 import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
+import { removeTempFolder } from "../support/tempFolder";
 
 /** 問いに当たるよくある質問の文を、chatPrompt を通さずに組む（作者の作品・手元の VS Code の扱い） */
 function helpTextOf(question: string): string {
@@ -44,7 +45,7 @@ const temporary: string[] = [];
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

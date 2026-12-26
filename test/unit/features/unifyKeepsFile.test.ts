@@ -11,6 +11,7 @@ import type { WorkEntry } from "../../../src/models/types";
 import { memoryPendingStore } from "../support/memoryCharacterStore";
 import { useRealFilesAndScreen } from "../support/twoMachines";
 import { workspace } from "../support/vscodeStub";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 人物を1人にまとめる途中で書けなくても、**残すほうのファイルが元の場所から無くならない**こと（設計書5.4.1）。
@@ -26,7 +27,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setOneStepReplaceForTests(false);
-  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  removeTempFolder(folder);
 });
 
 const people = (): string => nodePath.join(folder, "設定", "characters");

@@ -11,6 +11,7 @@ import {
 } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { AI_INSTRUCTION_TARGETS } from "../../../src/core/aiInstructions";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 許可の画面を、行き止まりにしない（設計書6.87.15）。
@@ -94,7 +95,7 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
   try {
-    await fsp.rm(root, { recursive: true, force: true });
+    await removeTempFolderAsync(root);
   } catch {
     // 一時フォルダーなので、消せなくても結果に関わらない
   }

@@ -3,6 +3,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
 import { afterAll } from "vitest";
+import { removeTempFolder } from "./tempFolder";
 
 /**
  * 本物の git の倉庫を、**テストのファイルごとに1回だけ作って、テストごとに写す**
@@ -66,7 +67,7 @@ export function gitTemplate(
   afterAll(() => {
     for (const dir of made.splice(0)) {
       // git の中身は読み取り専用のことがある。force と再試行で確実に消す
-      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      removeTempFolder(dir);
     }
     template = undefined;
     // 1ファイルで100個近く作る試験があり、遅いノートPCでは既定の10秒で消し切れなかった（2026-12-24）

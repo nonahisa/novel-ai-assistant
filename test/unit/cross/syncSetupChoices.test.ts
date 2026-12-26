@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "vitest";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import {
   readdir as nodeReaddir,
   stat as nodeStat,
@@ -17,6 +17,7 @@ import type { GitCommandRunner } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 import { absPath } from "../support/osPath";
 import { noConflictAnswer } from "../support/conflictCheck";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 「まとめて1つの置き場にする」（設計書5.7.9）の**出るものの中身**。
@@ -101,7 +102,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (library) {
-    await rm(nodePath.dirname(library), { recursive: true, force: true });
+    await removeTempFolderAsync(nodePath.dirname(library));
   }
 });
 

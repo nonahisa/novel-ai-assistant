@@ -10278,10 +10278,12 @@ ${LAST_LINE_NEWLINE_SOURCE}
     const imeCode = String(event.code || "");
     /*
       右の線の欄では、Ctrl+/（メモの追加）も止める。届くと、足した行を示すために変換がその場で切られ、
-      読みが本文に残ったまま、カーソルが行の終わりへ移る（2026-12-26）
+      読みが本文に残ったまま、カーソルが行の終わりへ移る（2026-12-26）。押したことは覚えておき、
+      変換を確定したあとに足す（memoAfterCommit）
     */
     const memoKey = rlOn && imeCode === "Slash" && (event.ctrlKey || event.metaKey);
     if (imeCode !== "F8" && imeCode !== "F2" && !memoKey) return;
+    if (memoKey && rlSession && !event.altKey && !event.shiftKey) rlSession.memoAfterCommit();
     event.stopPropagation();
   });
 
@@ -11080,6 +11082,19 @@ ${RIGHT_IME_LINE_SOURCE}
         context.updateSelection(selection, selection);
       },
       render: rlRender,
+      // 変換中に押したメモの追加（Ctrl+/）。確定した字を送ったあとに、右クリックの「ここにメモを追加」と同じ便で頼む
+      addMemo: function (outsideChanged) {
+        if (rlContext !== context) return;
+        if (outsideChanged) {
+          // 届いていない行の増減があるおそれがあり、別の行の上へ入りかねない
+          note.textContent =
+            novelaiKeys("変換の間に、この原稿がほかの所で変わったので、メモの行は足していません。もう一度 Ctrl+/ を押すと足せます");
+          return;
+        }
+        keyHandOver();
+        const line = caretLine();
+        if (line > 0) vscode.postMessage({ type: "addMemo", line: line });
+      },
       tcyRuns: rlTcyRuns,
     });
     context.addEventListener("textupdate", function (event) {
@@ -11397,6 +11412,9 @@ ${RIGHT_IME_LINE_SOURCE}
   // 縦書きのホイール（設計書6.25.4）。打つ面・組んで書く面と同じ受け口を付ける
   attachVerticalWheel(rline);
   rline.addEventListener("focus", rlAdoptWrite);
+  rline.addEventListener("blur", function () {
+    if (rlSession) rlSession.dropMemo();
+  });
   rline.addEventListener("scroll", rlReportBounds);
   window.addEventListener("resize", rlReportBounds);
   /* rline:end */

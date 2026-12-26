@@ -12,6 +12,7 @@ import {
 import { readWorkConfig, updateWorkConfig } from "../../../src/core/workRegistry";
 import { IME_TSV_HEADER, deriveWorkUid } from "../../../src/core/imeCurrentWork";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 作品の番号（workUid）を作品設定へ足す・核向けの辞書を書く（設計書6.13.7）。
@@ -89,7 +90,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await fsp.rm(base, { recursive: true, force: true });
+  await removeTempFolderAsync(base);
 });
 
 describe("作品の番号を足す（ensureWorkUid）", () => {

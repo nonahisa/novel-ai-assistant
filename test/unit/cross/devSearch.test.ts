@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { mkdtempSync, utimesSync, existsSync, rmSync } from "node:fs";
+import { mkdtempSync, utimesSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
@@ -16,6 +16,7 @@ import {
   REFRESH_LIMIT,
   LOCK_STALE_MS,
 } from "../../../scripts/devSearch/lib.mjs";
+import { removeTempFolder } from "../support/tempFolder";
 
 /** 偽の埋め込み：文の長さと先頭の字から決まる2次元（Ollama は呼ばない） */
 function fakeEmbed(log: string[][] = []) {
@@ -166,7 +167,7 @@ describe("開発用の意味の検索：ロック", () => {
       expect(existsSync(dir)).toBe(false);
       expect(tryTakeLock(dir, "四番目").ok).toBe(true);
     } finally {
-      rmSync(base, { recursive: true, force: true });
+      removeTempFolder(base);
     }
   });
 });

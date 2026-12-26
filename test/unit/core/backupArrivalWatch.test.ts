@@ -1,4 +1,4 @@
-import { mkdtemp, rename, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -8,6 +8,7 @@ import {
   type DownloadFolderLister,
 } from "../../../src/core/backupArrivalWatch";
 import { downloadFolderLister } from "../../../src/core/downloadFolderNode";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * バックアップを待っているあいだ、ダウンロードのフォルダーに来たファイルに気づく
@@ -31,7 +32,7 @@ beforeEach(async () => {
 });
 
 afterEach(async () => {
-  await rm(folder, { recursive: true, force: true });
+  await removeTempFolderAsync(folder);
 });
 
 /** 大きさを尋ねた名前を控える（ほかのファイルを開かない・尋ねないことを確かめる） */

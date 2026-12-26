@@ -30,6 +30,7 @@ const fn = (name: string): string => {
 /** 右の面で効くかを見る、塊の外の本物 */
 const SHARED = [
   "flushUnsent", "screenText", "askSave", "dictationRefocus", "takeRenameHold", "aloudShow", "aloudPaintWriteMark", "aloudClearWriteMark",
+  "keyHandOver", "caretLine", "lineOfOffset",
   "memoLeadLength", "memoCommentEnd", "memoScanLines", "memoStripMark", "memoPartsOf", "memoClassesOf",
 ];
 
@@ -68,6 +69,13 @@ interface Screen {
   /** 下の［保存］を押した */
   save(): void;
   compositionEnd(): void;
+  /** 変換中に Ctrl+/ を押した（キーの見分けは manuscriptEditorKeys.test.ts） */
+  memoWhileComposing(): void;
+  posted(type: string): Array<Record<string, unknown>>;
+  /** 設定「変換中の線」を左へ戻した */
+  toLeft(): void;
+  /** 外で変わった本文が届いた */
+  outside(text: string): void;
   /** 隠れている打つ面のカーソル（カーソルの行・品書きが読む） */
   writeCaret(): number;
   /** 右クリックの［貼り付け］（拡張機能がクリップボードを読んで返す） */
@@ -118,7 +126,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
         select() {}, contains() { return true; },
         // 隠れている面（打つ面・組んで書く面）は、本物と同じく焦点を受け取らない
         focus() { if (id !== "write" && id !== "compose") { active = id; this.fire("focus"); } },
-        blur() { if (active === id) { active = ""; if (id === "rline" && env.blurEndsComposition) fireContext("compositionend"); } },
+        blur() { if (active === id) { active = ""; this.fire("blur"); if (id === "rline" && env.blurEndsComposition) fireContext("compositionend"); } },
         querySelector() { return null; }, querySelectorAll() { return []; },
         getBoundingClientRect() { return { left: 0, top: 0, right: 300, bottom: 400, width: 300, height: 400 }; },
       };
@@ -202,7 +210,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     function Highlight() {}
     function requestAnimationFrame(fn) { return setTimeout(fn, 16); }
     function cancelAnimationFrame(t) { clearTimeout(t); }
-    const noop = () => {};
+    const noop = () => {}, novelaiKeys = (text) => text;
     const alignMarksBox = noop, syncMarksScroll = noop, aloudNudgeWriteIntoView = noop, aloudFinish = noop;
     const noteQuietSend = noop, viewHold = () => null, setReviewLocked = noop, releaseRenameHold = noop, composeInsertPlain = noop, composeTryDelete = noop;
     let pending = null, composePending = null, dictationCaretAtPress = null, composeMenuAt = null, renameHeld = false, renameHoldTimer = null;
@@ -260,6 +268,10 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
       leave() { flushUnsent("閉じる"); },
       save() { askSave(); },
       compositionEnd() { fireContext("compositionend"); },
+      memoWhileComposing() { rlSession.memoAfterCommit(); },
+      posted: (type) => posted.filter((m) => m.type === type),
+      toLeft() { rlLeave(); },
+      outside(text) { rlTakeIncoming(text); },
       writeCaret: () => write.selectionStart,
       menuPaste(text) { menuPaste(); active = ""; takeClipboardText({ text }); },
       pressButton() { byId("button"); active = "button"; },
@@ -405,6 +417,54 @@ describe("右の面で「飛ぶ」", () => {
     expect(s.note()).toContain("貼り付けていません");
     expect(s.note()).toContain("もう一度貼り付けて");
     expect(s.focused()).toBe("rline");
+  });
+});
+
+describe("右の面で、変換中に押したメモの追加", () => {
+  const typing = () => {
+    const s = screen();
+    s.revealLine(3);
+    s.compositionStart();
+    s.composing("雨音");
+    s.memoWhileComposing();
+    s.advance(100);
+    expect(s.posted("addMemo")).toEqual([]);
+    return s;
+  };
+
+  it("確定した字を送ってから、打っていた行を1度だけ頼む", () => {
+    const s = typing();
+    s.compositionEnd();
+    s.advance(100);
+    expect(s.sent).toEqual([s.text()]);
+    expect(s.posted("addMemo")).toEqual([{ type: "addMemo", line: 3 }]);
+    expect(s.focused()).toBe("rline");
+  });
+
+  it("変換中に別の所を押して欄を離れたら、確定した字だけを送り、足さない", () => {
+    const s = typing();
+    s.revealLine(30);
+    s.advance(100);
+    expect(s.text()).toContain("\n雨音3行目の文\n");
+    expect(s.posted("addMemo")).toEqual([]);
+  });
+
+  it("変換の間に外で本文が変わったら足さず、もう一度押せば足せると言う", () => {
+    const s = typing();
+    s.outside(`外で足した行\n${TEXT}`);
+    s.compositionEnd();
+    s.advance(100);
+    expect(s.posted("addMemo")).toEqual([]);
+    expect(s.note()).toContain("もう一度 Ctrl+/");
+  });
+
+  it("変換中に左の線へ戻したら足さない", () => {
+    const s = typing();
+    s.toLeft();
+    s.advance(100);
+    s.compositionEnd();
+    s.advance(100);
+    expect(s.posted("addMemo")).toEqual([]);
   });
 });
 

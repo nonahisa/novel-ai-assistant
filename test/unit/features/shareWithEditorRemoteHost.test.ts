@@ -3,6 +3,7 @@ import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, workspace } from "../support/vscodeStub";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /*
   鍵を覚えさせる口と取り寄せる口は差し替えて、呼ばれたかだけを見る
@@ -58,7 +59,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
-  await fsp.rm(base, { recursive: true, force: true });
+  await removeTempFolderAsync(base);
 });
 
 describe("編集用リポジトリの取り寄せの送り先", () => {

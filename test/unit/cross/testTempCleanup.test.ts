@@ -38,6 +38,8 @@ describe("テストの一時フォルダーの後始末", () => {
       if (path.basename(full) === "testTempCleanup.test.ts") continue;
       const body = fs.readFileSync(full, "utf8");
       if (!/\bmkdtemp(Sync)?\s*\(/.test(body)) continue;
+      // 後片づけの部品（support/tempFolder.ts）を呼んでいるのも同じ
+      if (/\bremoveTempFolder(Async)?\s*\(/.test(body)) continue;
       if (/\brm(Sync)?\s*\(|\brmdir(Sync)?\s*\(/.test(body)) continue;
       offenders.push(path.relative(UNIT_DIR, full).split(path.sep).join("/"));
     }

@@ -19,6 +19,7 @@ import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import { locateAppliedSuggestion } from "../../../src/core/proposalUndo";
 import { locateAppliedFinding, recentAppliedFindings } from "../../../src/core/appliedFindings";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 出先の原稿箱の段1（設計書6.115）——`outbox.pack` と `outbox.import`。
@@ -44,7 +45,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(root, { recursive: true, force: true });
+  removeTempFolder(root);
 });
 
 function writeBody(bytes: Uint8Array | string, file = FILE): void {
@@ -191,7 +192,7 @@ describe("outbox.pack——送る中身", () => {
       fs.rmSync(nodePath.join(storage, "outbox.html"));
       expect(findOutboxTemplate(nodePath.join(storage, "mcp-server.mjs"))).toBeNull();
     } finally {
-      fs.rmSync(storage, { recursive: true, force: true });
+      removeTempFolder(storage);
     }
     // リポジトリの dist から走らせた形
     const repo = nodePath.join(__dirname, "..", "..", "..");

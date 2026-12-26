@@ -9,6 +9,7 @@ import {
   rescueEditorGitignore,
 } from "../../../src/features/editorGitignoreRescue";
 import { ensureOnUseIgnoreRule, IME_READINGS_IGNORE_RULE } from "../../../src/core/workRegistry";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 編集者へ渡した写しの `.gitignore`（編集者役の実機 2026-11-01）。
@@ -89,7 +90,7 @@ describe("写しの `.gitignore` を書かない・足してしまった分を�
 
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   /** 写しの印（`editor-share-manifest.json` があり `editing.json` が無い） */

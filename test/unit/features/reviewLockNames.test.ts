@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, Uri, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 校閲中の知らせに git の名前を出さない（0.141.1。0.138.0 の決まりに揃える）。
@@ -123,7 +124,7 @@ beforeEach(async () => {
 afterEach(async () => {
   setBodyWriteGuard(undefined);
   workspace.fs = {} as typeof workspace.fs;
-  await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+  await removeTempFolderAsync(base).catch(() => undefined);
 });
 
 describe("名前の決め方（帯と同じ）", () => {

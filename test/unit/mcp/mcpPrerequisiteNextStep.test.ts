@@ -13,6 +13,7 @@ import {
 } from "../../../src/core/featurePrerequisites";
 import { prerequisiteInfo } from "../../../src/core/prerequisites";
 import { buildEpisodePlotTemplate } from "../../../src/core/resumeSheet";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 前提が欠けて断るとき、**次の一手を1つ**添える（2026-10-01、
@@ -45,7 +46,7 @@ function withWork(
   );
   extra(tmp);
   return Promise.resolve(run(tmp)).finally(() =>
-    fs.rmSync(tmp, { recursive: true, force: true })
+    removeTempFolder(tmp)
   );
 }
 

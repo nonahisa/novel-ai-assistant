@@ -25,6 +25,7 @@ import { emptyLocation, type Location } from "../../../src/models/location";
 import type { WorkEntry } from "../../../src/models/types";
 import { FileSystemError, FileType, workspace } from "../support/vscodeStub";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 承認待ちを読む道具（`pending.list`。0.85.1、作者の承認 2026-09-24）。
@@ -126,7 +127,7 @@ beforeEach(() => {
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

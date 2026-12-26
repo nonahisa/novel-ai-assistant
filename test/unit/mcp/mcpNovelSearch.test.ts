@@ -7,6 +7,7 @@ import { pastSceneSourcesOf } from "../../../src/mcp/tools/contradiction";
 import { manuscriptItems } from "../../../src/core/manuscriptItems";
 import { VECTOR_INDEX_DIR, VECTOR_INDEX_VERSION } from "../../../src/core/vectorIndexFormat";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP `novel.search`（設計書6.87.23。0.99.19）。索引があれば同じモデルで引き、
@@ -26,7 +27,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 /** 製品と同じ割り方で場面を組み、場面ごとのベクトルを索引のファイルに書く */

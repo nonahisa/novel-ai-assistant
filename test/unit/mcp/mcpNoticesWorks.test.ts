@@ -19,6 +19,7 @@ import { worksList } from "../../../src/mcp/tools/works";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
 import { McpToolError } from "../../../src/mcp/tools/shared";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の道具 `notices.recent` と `works.list`（作者の承認、2026-09-24）。
@@ -42,7 +43,7 @@ beforeEach(() => {
 afterEach(() => {
   if (previousEnv === undefined) delete process.env[GLOBAL_STORAGE_ENV];
   else process.env[GLOBAL_STORAGE_ENV] = previousEnv;
-  fs.rmSync(storage, { recursive: true, force: true });
+  removeTempFolder(storage);
 });
 
 function log(pid: number, messages: [string, string][]): NoticeLogFile {

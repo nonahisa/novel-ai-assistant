@@ -110,9 +110,10 @@ import { ProposalStore } from "../../../src/core/proposalStore";
 import { sessionLineEdits } from "../../../src/core/lineEditJournal";
 import { FindingStore } from "../../../src/features/findingStore";
 import type { WorkEntry } from "../../../src/models/types";
+import { absPath } from "../support/osPath";
 
-const work: WorkEntry = { id: "w1", title: "作品", folderPath: "C:/小説/作品", registeredAt: "2026-10-03T00:00:00.000Z" };
-const FILE_PATH = "C:/小説/作品/本文/003.txt";
+const work: WorkEntry = { id: "w1", title: "作品", folderPath: absPath("小説", "作品"), registeredAt: "2026-10-03T00:00:00.000Z" };
+const FILE_PATH = absPath("小説", "作品", "本文", "003.txt");
 const NOTATION = "表記ゆれ";
 const TAIL = "\n　夜が明けた。\n";
 

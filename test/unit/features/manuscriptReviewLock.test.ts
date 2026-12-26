@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { FileType, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 原稿エディターへ「校閲中」を知らせる（作者の裁定 2026-11-07。設計書6.25.12）。
@@ -66,7 +67,7 @@ describe("原稿エディターへ校閲中を知らせる", () => {
 
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   /**

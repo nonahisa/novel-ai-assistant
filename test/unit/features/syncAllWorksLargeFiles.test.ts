@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import * as os from "node:os";
 import * as nodePath from "node:path";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 vi.mock("../../../src/core/logger", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../../../src/core/logger")>()),
@@ -174,7 +175,7 @@ afterEach(() => {
 
 afterAll(async () => {
   for (const base of tempRoots) {
-    await fs.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    await removeTempFolderAsync(base);
   }
 });
 

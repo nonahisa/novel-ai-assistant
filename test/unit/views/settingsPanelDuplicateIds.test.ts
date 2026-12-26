@@ -189,6 +189,9 @@ describe("直したあとの、提案と下書きの行き先", () => {
     panel.deliver(other);
     panel.deliver(proposal());
     panel.deliver(renumbered("甲", "乙"));
+    // 開いている丙の欄には出さず、乙を開いたときに出す
+    expect(panel.created.some((element) => element.textContent === "選んだ項目を反映")).toBe(false);
+    panel.deliver({ type: "detail", detail: { ...detail("乙").detail, id: "char_014" } });
     panel.posted.length = 0;
     press(panel, "選んだ項目を反映");
     expect(panel.posted).toMatchObject([{ type: "applyProposal", id: "char_014", openedName: "乙" }]);
@@ -219,8 +222,10 @@ describe("直したあとの、提案と下書きの行き先", () => {
     const panel = runPanel();
     panel.deliver(other);
     panel.deliver({ type: "chatAnswer", kind: "character", id: "char_013", name: "乙", text: "答え", html: "答え", question: "問い", model: "m" });
-    press(panel, "この回答をメモにする");
+    expect(panel.created.some((element) => element.textContent === "この回答をメモにする")).toBe(false);
     panel.deliver(renumbered("甲", "乙"));
+    panel.deliver({ type: "detail", detail: { ...detail("乙").detail, id: "char_014" } });
+    press(panel, "この回答をメモにする");
     panel.posted.length = 0;
     press(panel, "追記する");
     expect(panel.posted).toMatchObject([{ type: "approveNote", id: "char_014", openedName: "乙", text: "答え" }]);

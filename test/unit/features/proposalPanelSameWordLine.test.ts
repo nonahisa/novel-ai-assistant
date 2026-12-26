@@ -117,15 +117,16 @@ import { applyFindingToText } from "../../../src/core/findingApply";
 import { locateFindingsCarrying, sessionLineEdits } from "../../../src/core/lineEditJournal";
 import { FindingStore } from "../../../src/features/findingStore";
 import type { WorkEntry } from "../../../src/models/types";
+import { absPath } from "../support/osPath";
 
 const work: WorkEntry = {
   id: "w1",
   title: "いじめられっ子",
-  folderPath: "C:/小説/いじめられっ子",
+  folderPath: absPath("小説", "いじめられっ子"),
   registeredAt: "2026-10-03T00:00:00.000Z",
 };
 
-const FILE_PATH = "C:/小説/いじめられっ子/本文/003.txt";
+const FILE_PATH = absPath("小説", "いじめられっ子", "本文", "003.txt");
 const RENAME = "名前の付け替え";
 const NOTATION = "表記ゆれ";
 

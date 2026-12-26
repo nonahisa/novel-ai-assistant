@@ -29,6 +29,7 @@ import {
   isWarning,
 } from "../../../src/features/gitSync";
 import { FAKE_UPSTREAM, noConflictAnswer } from "../support/conflictCheck";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /** 応答を並べておくだけの偽git。引数の並びで返す値を決める */
 function fakeGit(
@@ -651,7 +652,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   // 場所は git が無くても作ってあるので、いつも片づける
-  await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(tempRoot);
 });
 
 describe("実際のgitでの確認", () => {

@@ -42,6 +42,8 @@ interface Harness {
   click(id: string): void;
   posted(): Array<Record<string, unknown>>;
   calls(): string[];
+  /** 右の線の欄へ「確定のあとにメモを足す」と頼んだ回数 */
+  memoWaits(): number;
   note(): string;
   size(): number;
   /** 下の欄（字数と拡大率）の文字 */
@@ -90,6 +92,7 @@ function harness(
     composeOn: options.composeOn ?? false,
     size: options.size ?? 16,
     rlineComposing: options.rlineComposing,
+    memoWaits: 0,
     listeners: {} as Record<string, Listener[]>,
     elements: {} as Record<string, Record<string, unknown>>,
     bodyClasses: new Set<string>(),
@@ -110,7 +113,9 @@ function harness(
     let composeOn = env.composeOn;
     // 右傍線の入力欄は、キーの見分けだけに使う（その面の動きは manuscriptRlineJump.test.ts が見る）
     const rlOn = env.rlineComposing !== undefined;
-    const rlSession = rlOn ? { isComposing: () => env.rlineComposing } : null;
+    const rlSession = rlOn
+      ? { isComposing: () => env.rlineComposing, memoAfterCommit: () => env.memoWaits++ }
+      : null;
     function rlClearMark() {}
     let size = env.size;
     let aloudOn = false;
@@ -262,6 +267,7 @@ function harness(
     },
     posted: () => env.posted,
     calls: () => env.calls,
+    memoWaits: () => env.memoWaits,
     note: () => env.noteText,
     size: () => env.size,
     counts: () => String(env.elements["counts"]?.textContent ?? ""),
@@ -417,6 +423,8 @@ describe("メモのキー（Ctrl+/・F8・Shift+F8）は送ってから本体へ
       expect(event.prevented, JSON.stringify(init)).toBe(false);
       expect(h.calls()).toEqual([]);
       expect(h.posted()).toEqual([]);
+      // メモの追加だけは、確定のあとに足すよう欄へ頼む
+      expect(h.memoWaits(), JSON.stringify(init)).toBe(init.code === "Slash" ? 1 : 0);
     }
     const idle = harness({ rlineComposing: false });
     expect(idle.key({ key: "/", code: "Slash", ctrlKey: true }).stopped).toBe(false);

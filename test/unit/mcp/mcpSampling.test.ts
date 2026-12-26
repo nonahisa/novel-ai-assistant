@@ -17,6 +17,7 @@ import {
 import { RUNNER_INPUT } from "../../../src/mcp/tools/shared";
 import { typoRun } from "../../../src/mcp/tools/typo";
 import { setExternalClientName } from "../../../src/mcp/tools/accessLog";
+import { removeTempFolder } from "../support/tempFolder";
 
 /** この試験での接続元の名乗り。**許可と門番が同じ相手を見る** */
 const TEST_CLIENT = "試験のクライアント";
@@ -111,7 +112,7 @@ afterEach(() => {
   setExternalClientName("");
   clearSamplingHost();
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

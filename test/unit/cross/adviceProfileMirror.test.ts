@@ -26,6 +26,7 @@ import {
   refreshAdviceProfileMirror,
 } from "../../../src/features/adviceProfileMirror";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 助言方針の控え（設計書6.86.7）。
@@ -105,7 +106,7 @@ beforeEach(() => {
 
 afterEach(() => {
   // 一時フォルダーを残さない（2026-11-05。%TEMP% に数万個溜まっていた）
-  fs.rmSync(tempRoot, { recursive: true, force: true });
+  removeTempFolder(tempRoot);
   if (previousEnv === undefined) delete process.env[ADVICE_STORAGE_ENV];
   else process.env[ADVICE_STORAGE_ENV] = previousEnv;
 });

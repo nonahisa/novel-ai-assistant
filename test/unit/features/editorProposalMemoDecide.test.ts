@@ -9,6 +9,7 @@ import {
   workspace,
 } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 校正・メモパネルの行から、編集者の提案を決める（作者の指示 2026-11-08
@@ -173,7 +174,7 @@ describe("校正・メモパネルの行から、編集者の提案を決める"
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
     try {
-      await fsp.rm(base, { recursive: true, force: true });
+      await removeTempFolderAsync(base);
     } catch {
       // 一時フォルダーなので、消せなくても結果に関わらない
     }

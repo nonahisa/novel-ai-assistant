@@ -170,7 +170,7 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.fs = {} as typeof workspace.fs;
   setExternalClientName("");
-  await fsp.rm(base, { recursive: true, force: true });
+  await fsp.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
 });
 
 describe("並べる", () => {

@@ -546,6 +546,23 @@ function rlCreateSession(initialText, hooks) {
     欄の字がこれと違う間は、まだ送っていない字がある（確定の合図から送るまでの1周など）
   */
   let synced = initialText;
+  /*
+    変換中に押されたメモの追加（Ctrl+/）。null でなければ、確定のあとに1度だけ頼む。from は変換を始めたときの
+    本文（同じなら、変換は取り消された）、outside は待つ間に外で本文が変わったか
+  */
+  let memo = null;
+  let composedFrom = initialText;
+
+  /** 確定した字を送ったあとに呼ぶ。次の変換がもう始まっていれば、それが終わるまで待つ */
+  function runMemo(typed) {
+    if (memo === null) return;
+    /* 取り消した。次の変換が始まっていても、そちらへ持ち越さない */
+    if (!typed) { memo = null; return; }
+    if (state.composing) return;
+    const outside = memo.outside;
+    memo = null;
+    hooks.addMemo(outside);
+  }
 
   function commitNow() {
     /*
@@ -576,7 +593,10 @@ function rlCreateSession(initialText, hooks) {
     if (hooks.isOwnEcho(text)) return 'echo';
     if (state.composing) {
       /* いま入れると変換が壊れる */
-      if (text !== state.text) pending = text;
+      if (text !== state.text) {
+        pending = text;
+        if (memo !== null) memo.outside = true;
+      }
       return 'held';
     }
     if (text === state.text) { hooks.setEditBase(text); return 'same'; }
@@ -584,9 +604,14 @@ function rlCreateSession(initialText, hooks) {
       **確定の合図から送るまでの1周は、まだ送っていない字がある。** ここで入れると、確定した語が
       黙って消える（2026-12-24）。変換中と同じに溜め、送る番（commitNow・flushPending）に任せる
     */
-    if (state.text !== synced) { pending = text; return 'held'; }
+    if (state.text !== synced) {
+      pending = text;
+      if (memo !== null) memo.outside = true;
+      return 'held';
+    }
     /* 前に溜めた本文は、いま届いたほうより古い */
     pending = null;
+    memo = null;
     hooks.forgetSent();
     const before = state.text;
     const at = typeof undoCaret === 'number'
@@ -634,6 +659,7 @@ function rlCreateSession(initialText, hooks) {
       hooks.render();
     },
     compositionStart: function () {
+      composedFrom = state.text;
       state = { text: state.text, selection: state.selection, composing: true, formats: [] };
     },
     compositionEnd: function () {
@@ -641,10 +667,18 @@ function rlCreateSession(initialText, hooks) {
       hooks.render();
       /* 確定ぶんの字が合図のあとに来ることがある。1周まわしてから送り、溜めた本文を片づける */
       hooks.defer(function () {
+        const typed = memo !== null && state.text !== memo.from;
         commitNow();
         flushPending();
+        runMemo(typed);
       });
     },
+    /** 変換中にメモの追加を押された。いま足すと変換が切れるので、確定を待つ（何度押しても1度） */
+    memoAfterCommit: function () {
+      if (state.composing && memo === null) memo = { from: composedFrom, outside: pending !== null };
+    },
+    /** 欄から焦点が外れた。待たせていたメモの追加はやめる（作者はもう、その行を打っていない） */
+    dropMemo: function () { memo = null; },
     /** ページが受け持つキー。受け持ったら true */
     key: function (kind) {
       const at = state.selection;

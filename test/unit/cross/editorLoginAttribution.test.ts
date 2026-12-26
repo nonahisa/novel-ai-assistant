@@ -4,6 +4,7 @@ import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 編集者の GitHub のユーザー名を、作者の側の画面に残す（設計書5.7.5.9。0.138.0。作者の答え 2026-11-07）。
@@ -158,7 +159,7 @@ describe("編集者の GitHub のユーザー名を、作者の側に残す", ()
 
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   test("採ったときの履歴の行に GitHub のユーザー名が残り、解除のあとも残る", async () => {

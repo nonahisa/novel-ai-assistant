@@ -16,6 +16,7 @@ import { commitAll } from "../../../src/core/gitSetup";
 import { runGit } from "../../../src/core/git";
 import { refuseListing } from "../support/unreadableFolder";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * ［原稿箱取込］（設計書6.115「GitHub 経由」）を**本物のディスク**で試す。
@@ -138,7 +139,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  for (const root of roots) fs.rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  for (const root of roots) removeTempFolder(root);
 });
 
 const read = (work: WorkEntry, relative: string) =>

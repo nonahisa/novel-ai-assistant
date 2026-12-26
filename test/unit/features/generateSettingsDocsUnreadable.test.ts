@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -7,6 +7,7 @@ import { heldByOtherApp, realDiskFs, type RealDiskHooks } from "../support/realD
 import { emptyCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 import { generateSettingsDocs, GENERATED_MARKER } from "../../../src/features/generateSettingsDocs";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 設定資料集の作り直しが、**作者の書いた文書を、読めなかっただけで上書きしない**こと
@@ -46,7 +47,7 @@ beforeEach(async () => {
 afterEach(async () => {
   workspace.fs = original.fs;
   window.showWarningMessage = original.showWarningMessage;
-  await rm(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  await removeTempFolderAsync(folder);
 });
 
 /** `characters.md` の読みだけを、指定の回数だけ断らせる */

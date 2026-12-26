@@ -9,6 +9,7 @@ import {
   VERIFY_DEATH_SOURCE_NOTE,
   VERIFY_IDENTITY_SOURCE_NOTE,
 } from "../../../src/prompts/contradictionVerify";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の口（`novel.run` の factContradiction）が、体と心の照合（P-53 場面の体と心。
@@ -23,7 +24,7 @@ const WORK = fs.mkdtempSync(nodePath.join(os.tmpdir(), "identity-"));
 fs.cpSync(SOURCE, WORK, { recursive: true });
 
 afterAll(() => {
-  fs.rmSync(WORK, { recursive: true, force: true });
+  removeTempFolder(WORK);
 });
 
 interface FixedFact {

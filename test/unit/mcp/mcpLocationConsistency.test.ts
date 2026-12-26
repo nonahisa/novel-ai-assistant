@@ -5,6 +5,7 @@ import nodePath from "node:path";
 import { z } from "zod";
 import { NOVEL_DETECT_INPUT, novelDetect } from "../../../src/mcp/tools/features";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIから場所の位置関係の機械照合を呼ぶ口（設計書6.93.7。
@@ -18,7 +19,7 @@ import { exposureOf } from "../../../src/mcp/tools/accessLog";
 const made: string[] = [];
 
 afterEach(() => {
-  for (const dir of made.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+  for (const dir of made.splice(0)) removeTempFolder(dir);
 });
 
 function location(

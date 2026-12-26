@@ -12,6 +12,7 @@ import {
 } from "../../../src/core/featurePrerequisites";
 import { ACTION_PREREQUISITES } from "../../../src/core/prerequisites";
 import { buildEpisodePlotTemplate } from "../../../src/core/resumeSheet";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AIにも、順路と代わりの道を届ける（設計書6.94、0.67.3）。
@@ -47,7 +48,7 @@ function withBareWork(run: (folder: string) => void): void {
   try {
     run(tmp);
   } finally {
-    fs.rmSync(tmp, { recursive: true, force: true });
+    removeTempFolder(tmp);
   }
 }
 
@@ -167,7 +168,7 @@ describe("前提の足りない feature は、実行せずに断る", () => {
         })
       ).toThrow(/「設定資料」/);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 

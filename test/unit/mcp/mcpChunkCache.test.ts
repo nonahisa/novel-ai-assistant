@@ -2,6 +2,7 @@ import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
 import { afterEach, describe, expect, test, vi } from "vitest";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から呼んだとき（MCP）も、チャンクキャッシュを使う
@@ -84,7 +85,7 @@ const readOnlyIo: ChunkCacheIo = {
 afterEach(() => {
   asked.length = 0;
   for (const folder of temporaries.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

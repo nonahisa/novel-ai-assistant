@@ -17,6 +17,7 @@ import { editLineOf, resolveStoredFindings } from "../../../src/core/findingEdit
 import { locateAppliedFinding } from "../../../src/core/appliedFindings";
 import { STORED_TARGET_PLACEHOLDER } from "../../../src/models/targetOffset";
 import { outboxPack } from "../../../src/mcp/tools/outbox";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 出先の原稿箱のページ（`media/outbox/outbox.html`）が持つ判定の写しが、
@@ -209,7 +210,7 @@ describe("並べる指摘（outbox.pack と同じ欄）", () => {
     fs.mkdirSync(nodePath.join(root, "本文"));
     fs.mkdirSync(nodePath.join(root, ".aiwriter"));
   });
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => removeTempFolder(root));
 
   it("パソコンから送る道（outbox.pack）と、ページが GitHub から組む道で、同じ指摘が同じ欄で並ぶ", () => {
     const now = new Date();
@@ -394,7 +395,7 @@ describe("製品が当てた行の、残りの指摘（書き換えの控え。�
     fs.mkdirSync(nodePath.join(root, "本文"));
     fs.mkdirSync(nodePath.join(root, ".aiwriter"));
   });
-  afterEach(() => fs.rmSync(root, { recursive: true, force: true }));
+  afterEach(() => removeTempFolder(root));
 
   const STORE = ".aiwriter/findings.jsonl";
   let records = 0;

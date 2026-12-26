@@ -179,11 +179,11 @@ describe("一部が失敗したら「完了」と言わない", () => {
   test("壁で切れたときは、チャンクを小さくする案内を共通の文で出す", () => {
     const body = notifyRunCompletionBody();
 
-    expect(body).toContain("options.ceilingTimedOut");
+    expect(body).toContain("step.ceiling");
     expect(body).toContain("FETCH_CEILING_RECOVERY");
     expect(body).toContain("待ち時間の設定を延ばしても変わりません");
-    // ボタンを出す条件は、壁でない時間切れ（timedOut）だけ
-    expect(body).toMatch(/buttons = options\.timedOut \?/);
+    // ボタンを出す条件は、壁でない時間切れ（決めは core/failureNextStep.ts の completionStepFor）
+    expect(body).toMatch(/buttons = step\.tuning \?/);
   });
 
   test("失敗の件数を渡している呼び出しが複数ある（空振りしていない）", () => {

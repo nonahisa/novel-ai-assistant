@@ -23,6 +23,7 @@ import {
   parseCharacter,
   type Character,
 } from "../../../src/models/character";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 抽出の保存の前に、外部AIが性格・外見などを「解説として読める形」にまとめ直す道
@@ -164,7 +165,7 @@ function sha(file: string): string {
 
 afterEach(() => {
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

@@ -13,6 +13,7 @@ import {
   withinRunScope,
 } from "../../../src/core/aiSequence";
 import { parseLease, serializeLease } from "../../../src/core/localAiLease";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 拡張機能の門（`features/localAiGate.ts`）が、**一括処理の1チャンクと単発を
@@ -69,7 +70,7 @@ beforeEach(async () => {
 afterEach(() => {
   dispose?.();
   resetAiSequence();
-  fs.rmSync(storage, { recursive: true, force: true });
+  removeTempFolder(storage);
 });
 
 describe("一括処理の1チャンクと単発を見分ける", () => {

@@ -11,6 +11,7 @@ import {
   withStaleNote,
 } from "../../../src/mcp/staleness";
 import { SERVER_VERSION } from "../../../src/mcp/version";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 走っている束が古くなっていないか（設計書6.87.15 の柱2の1）。
@@ -144,7 +145,7 @@ describe("rememberBundleAtStartup / checkBundleStaleness——実際に読む", 
   });
 
   afterEach(() => {
-    fs.rmSync(root, { recursive: true, force: true });
+    removeTempFolder(root);
     // 次のテストへ持ち越さない（控えを捨てるため、無い場所を控え直す）
     rememberBundleAtStartup(nodePath.join(root, "dist", "無い.mjs"));
   });

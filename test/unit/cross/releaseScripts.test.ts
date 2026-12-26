@@ -1,7 +1,8 @@
-import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, mkdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { afterEach, describe, expect, test } from "vitest";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 const temporaryDirectories: string[] = [];
 /**
@@ -16,7 +17,7 @@ const { EXPECTED_ARCHIVE_FILES: expectedArchiveFiles } = (await import(
 afterEach(async () => {
   await Promise.all(
     temporaryDirectories.splice(0).map((directory) =>
-      rm(directory, { recursive: true, force: true })
+      removeTempFolderAsync(directory)
     )
   );
 });

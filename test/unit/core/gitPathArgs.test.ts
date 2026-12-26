@@ -10,6 +10,7 @@ import {
   runGitForPaths,
   splitPathsForCommandLine,
 } from "../../../src/core/git";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 多くのパスを git へ渡す部品（残課題 F2、設計書6.67）。
@@ -46,7 +47,7 @@ describe("パスを束に分ける", () => {
 let base: string | undefined;
 
 afterEach(() => {
-  if (base) fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  if (base) removeTempFolder(base);
   base = undefined;
 });
 

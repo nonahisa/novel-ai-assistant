@@ -1,5 +1,4 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
-import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
@@ -15,6 +14,7 @@ import {
   useRealFilesAndScreen,
   type TwoMachines,
 } from "../support/twoMachines";
+import { removeTempFolder } from "../support/tempFolder";
 
 // ログは書かない（作品の `.aiwriter/logs/` に書くと、git の状態が試験の見たい形からずれる）
 vi.mock("../../../src/core/logger", async (importOriginal) => {
@@ -141,7 +141,7 @@ describe.each(ALL ? PLACE_SHAPES : (["書庫"] as const))("［保存・同期］
           );
         }
         if (two.here.git("ls-files", "-u").trim() !== "") troubles.push(`${where}：食い違ったまま残っている`);
-        fs.rmSync(nodePath.dirname(two.here.root), { recursive: true, force: true, maxRetries: 5 });
+        removeTempFolder(nodePath.dirname(two.here.root));
       }
     }
     // 切る命令が1つも無ければ、何も確かめていない

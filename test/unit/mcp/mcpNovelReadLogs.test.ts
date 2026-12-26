@@ -7,6 +7,7 @@ import { estimateResultTokens, READ_RESULT_TOKEN_BUDGET } from "../../../src/mcp
 import { recordExternalAccess, setExternalClientName } from "../../../src/mcp/tools/accessLog";
 import { assertExternalAccessAllowed } from "../../../src/mcp/tools/permission";
 import { folderSnapshot } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 読む口 `novel.read` の相談ログ・ログ・編集履歴（作者の裁定 2026-10-16 の6。設計書6.87.24）。
@@ -74,7 +75,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(library, { recursive: true, force: true });
+  removeTempFolder(library);
   setExternalClientName("");
 });
 

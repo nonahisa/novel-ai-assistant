@@ -15,6 +15,7 @@ import { startImeLink, type ImeLinkHandle } from "../../../src/features/imeCurre
 import { hostTag } from "../../../src/core/runtime";
 import { deriveWorkUid } from "../../../src/core/imeCurrentWork";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * オリジナルIME との連動（`startImeLink`）を、一時フォルダーの置き場で通す（設計書6.13.7）。
@@ -163,7 +164,7 @@ afterEach(async () => {
   handle = undefined;
   window.activeTextEditor = saved.activeTextEditor;
   Object.assign(workspace, { workspaceFolders: saved.workspaceFolders });
-  await fsp.rm(base, { recursive: true, force: true });
+  await removeTempFolderAsync(base);
 });
 
 describe("オリジナルIME との連動", () => {

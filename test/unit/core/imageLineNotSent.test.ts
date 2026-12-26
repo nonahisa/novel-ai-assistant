@@ -73,7 +73,7 @@ describe("外すのは画像だけの行だけ", () => {
     expect(blankMemoLines(`あ\r\n  ${IMAGE}  \r\nい\n${IMAGE}`)).toBe("あ\r\n\r\nい\n");
   });
 
-  test("投稿・組版・字数の側（メモを行ごと落とす口）は、画像の行を残す", () => {
+  test("投稿・組版の側（メモを行ごと落とす口）は、画像の行を残す", () => {
     expect(stripMemoLines(BODY)).toBe(`一行目\n${IMAGE}\n三行目\n五行目`);
   });
 

@@ -234,12 +234,13 @@ describe("［保存］で送る欄", () => {
       expect(panel.posted.at(-1)).toMatchObject({ edits: { authorNotes: "左利き" }, bases: { authorNotes: "左利き。港" } });
     });
 
-    test("届く前に選び直して開き直していたら、そこから打った字には開いたときの値を添える（訊けるように）", () => {
+    test("届く前に書きかけを捨てて開き直していたら、そこから打った字には開いたときの値を添える（訊けるように）", () => {
       const panel = open();
       panel.control("authorNotes").value = "左利き。港";
       panel.save();
       const first = sentOf(panel);
       const late = written(panel, "左利き。港");
+      panel.click([...panel.created].reverse().find((element) => element.textContent === "書きかけを捨てる"));
       panel.deliver({ ...detail("乙"), detail: { ...detail("乙").detail, fields: FIELDS.map((field) => ({ ...field })) } });
       panel.control("authorNotes").value = "打ちかけ";
       panel.deliver(late);

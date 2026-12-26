@@ -20,6 +20,7 @@ import {
 import { parseCharacter } from "../../../src/models/character";
 import { diffCharacter } from "../../../src/core/characterDiff";
 import { folderFingerprint } from "../support/folderFingerprint";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 設定資料の更新案を承認待ちへ置く道具（設計書6.87.16）。
@@ -90,7 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   setExternalClientName("");
   for (const folder of temporary.splice(0)) {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
   }
 });
 

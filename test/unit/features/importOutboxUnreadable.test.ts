@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -9,6 +9,7 @@ import { setOneStepReplaceForTests } from "../../../src/core/atomicWrite";
 import { gitBlobSha } from "../../../src/core/outboxImport";
 import { OUTBOX_INBOX_FORMAT } from "../../../src/core/outboxInbox";
 import { importOutboxInbox, runInboxImport } from "../../../src/features/importOutboxInbox";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * ［原稿箱取込］で、**パソコンの話を一時的に読めない・書けないとき、出先で書いた本文を
@@ -47,7 +48,7 @@ afterEach(() => {
   window.showWarningMessage = original.warning;
   window.showInformationMessage = original.info;
   setOneStepReplaceForTests(false);
-  rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+  removeTempFolder(folder);
 });
 
 const sha = gitBlobSha(new TextEncoder().encode(BODY));

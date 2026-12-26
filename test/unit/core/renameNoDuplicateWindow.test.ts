@@ -10,6 +10,7 @@ import { emptyCharacter } from "../../../src/models/character";
 import type { WorkEntry } from "../../../src/models/types";
 import { nodeBackedFs } from "../support/extractHarness";
 import { workspace } from "../support/vscodeStub";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 名前を変える書き換えの途中で、ほかの所（設定資料パネル・抽出・見張り）が一覧を読んでも、
@@ -54,7 +55,7 @@ beforeEach(async () => {
 });
 afterEach(async () => {
   setOneStepReplaceForTests(false);
-  await fsp.rm(work.folderPath, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(work.folderPath);
 });
 
 describe("名前を変えるあいだに一覧を読む", () => {

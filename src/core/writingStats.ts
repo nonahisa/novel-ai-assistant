@@ -175,6 +175,7 @@ function parseBaseline(value: unknown): WritingBaseline | undefined {
   };
   const files = parseFileCountMap(raw.files);
   if (files) baseline.files = files;
+  if (typeof raw.countRule === "number") baseline.countRule = raw.countRule;
   return baseline;
 }
 
@@ -200,12 +201,25 @@ function fileCountsOf(
   return files[key];
 }
 
+/**
+ * 字数の数え方の番号。**同じ原稿の字数が変わる直しを `core/charCount.ts` に入れたら上げる。**
+ * 上げないと、数え方の差が「今日 削った・書いた」として記録に残る。2 は、画像だけの行を数えない形（2026-12-26）
+ */
+export const COUNT_RULE = 2;
+
+/** 起点を置いたあとに数え方が替わったか */
+function countRuleChanged(baseline: WritingBaseline, measurement: WritingMeasurement): boolean {
+  return measurement.countRule !== undefined && baseline.countRule !== measurement.countRule;
+}
+
 /** 記録が付かなかったときの理由 */
 export type SkipReason =
   /** 初回。基準が無いので差が出せない */
   | "baseline"
   /** ファイルが増減した。書いた量ではないので数えない */
   | "structure_changed"
+  /** 字数の数え方が替わった。差は書いた量ではない */
+  | "count_rule_changed"
   /** 増減が無かった */
   | "no_change";
 
@@ -245,6 +259,10 @@ export function recordMeasurement(
       counted: false,
       reason: "baseline",
     };
+  }
+
+  if (countRuleChanged(stats.baseline, measurement)) {
+    return { stats: { ...stats, baseline }, delta: 0, counted: false, reason: "count_rule_changed" };
   }
 
   const structureChanged =
@@ -341,7 +359,7 @@ export function rebaseline(
  * - 起点がまだ無ければ、作品全体の起点を置く（初回と同じ）
  * - 起点があれば、**開いた話の分だけ**置き直す（作品の合計はその差だけずらす）。
  *   ほかの話の保存前の差には触らない
- * - ファイル数・競合数が変わっていたら作品全体を置き直す（`recordMeasurement` の
+ * - ファイル数・競合数・字数の数え方が変わっていたら作品全体を置き直す（`recordMeasurement` の
  *   「数えない回」と同じ理由。取り込みや新しい話は書いた量ではない）
  * - 起点か現在の内訳にその話が無いとき（名前の変更・競合中）は何も変えない
  *
@@ -356,6 +374,7 @@ export function placeOpenBaseline(
   const baseline = stats.baseline;
   if (!baseline) return { ...stats, baseline: toBaseline(measurement, at) };
   if (
+    countRuleChanged(baseline, measurement) ||
     baseline.fileCount !== measurement.fileCount ||
     baseline.conflictedCount !== measurement.conflictedCount
   ) {
@@ -399,6 +418,7 @@ export function sameBaseline(
 ): boolean {
   if (!left || !right) return false;
   if (
+    left.countRule !== right.countRule ||
     left.net !== right.net ||
     left.gross !== right.gross ||
     left.fileCount !== right.fileCount ||
@@ -432,6 +452,7 @@ function toBaseline(
   // 渡されなかったときは項目ごと置かない（空の内訳と「内訳を持たない」を
   // 取り違えないため。次の回に「基準に無いパス」として素通りする）
   if (measurement.files) baseline.files = { ...measurement.files };
+  if (measurement.countRule !== undefined) baseline.countRule = measurement.countRule;
   return baseline;
 }
 

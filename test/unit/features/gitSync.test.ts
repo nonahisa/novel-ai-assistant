@@ -28,6 +28,7 @@ import {
 import { ACTION_TREE } from "../../../src/views/actionList";
 import { AI_INSTRUCTION_TARGETS } from "../../../src/core/aiInstructions";
 import { FAKE_UPSTREAM, noConflictAnswer } from "../support/conflictCheck";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 const encode = (text: string) => new TextEncoder().encode(text);
 
@@ -326,7 +327,7 @@ const gitReady = await isGitAvailable();
 
 beforeAll(async () => {
   if (!gitReady) return;
-  await fs.rm(tempRoot, { recursive: true, force: true });
+  await removeTempFolderAsync(tempRoot);
   await fs.mkdir(path.join(tempRoot, ".aiwriter", "cache"), {
     recursive: true,
   });
@@ -340,7 +341,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (!gitReady) return;
-  await fs.rm(tempRoot, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  await removeTempFolderAsync(tempRoot);
 });
 
 /** gitがそのパスを除外しているか、git自身に聞く */

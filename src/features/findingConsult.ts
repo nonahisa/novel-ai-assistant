@@ -1,6 +1,6 @@
 import type * as vscode from "vscode";
 import * as path from "../core/paths";
-import { memoLineMask, DEFAULT_MEMO_MARKERS } from "../core/sceneMemo";
+import { unsentLineMask, DEFAULT_MEMO_MARKERS } from "../core/sceneMemo";
 import { cachedMemoMarkersForPath } from "../core/memoMarkerStore";
 import type { PlacedFinding } from "../core/sceneMemoRows";
 import type { WorkEntry } from "../models/types";
@@ -120,7 +120,7 @@ export async function consultFindingInChat(
 /**
  * 指摘の行の前（`step = -1`）・後ろ（`step = 1`）にある本文の段落。
  *
- * 空の行とメモの行（`// TODO …`）は飛ばす——メモは作者の覚え書きで、
+ * 空の行とメモの行（`// TODO …`）・画像だけの行は飛ばす——メモは作者の覚え書きで、
  * 本文の流れではない。近くに無ければ省く
  */
 function neighborParagraph(
@@ -131,7 +131,7 @@ function neighborParagraph(
   // 囲み（<!-- ～ -->）は前後の行で決まるので、メモの行は本文全体で決める（設計書6.40.8）
   const lines: string[] = [];
   for (let at = 0; at < document.lineCount; at++) lines.push(document.lineAt(at).text);
-  const memo = memoLineMask(
+  const unsent = unsentLineMask(
     lines,
     cachedMemoMarkersForPath(path.fromUri(document.uri)) ?? DEFAULT_MEMO_MARKERS
   );
@@ -139,7 +139,7 @@ function neighborParagraph(
     const index = lineIndex + step * offset;
     if (index < 0 || index >= document.lineCount) return undefined;
     const text = lines[index];
-    if (!text.trim() || memo[index]) continue;
+    if (!text.trim() || unsent[index]) continue;
     return text;
   }
   return undefined;

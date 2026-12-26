@@ -31,6 +31,7 @@ import {
 import { AiInstructionUsageStore } from "../../../src/core/aiInstructionUsageStore";
 import { IGNORED_PATHS } from "../../../src/core/workRegistry";
 import { SERVER_NAME } from "../../../src/mcp/version";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * AI用の指示書を作品へ置く（設計書6.87.15 柱5）。
@@ -369,7 +370,7 @@ describe("作品へ書き出す", () => {
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
     try {
-      await fsp.rm(base, { recursive: true, force: true });
+      await removeTempFolderAsync(base);
     } catch {
       // 一時フォルダーなので、消せなくても結果に関わらない
     }

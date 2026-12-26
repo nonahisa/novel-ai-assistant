@@ -1,4 +1,4 @@
-import { memoLineMask, type MemoMarkers } from "./sceneMemo";
+import { unsentLineMask, type MemoMarkers } from "./sceneMemo";
 import { voiceDialogueSpans, type ReadingSentence } from "./readAloud";
 import {
   findStyle,
@@ -134,11 +134,11 @@ export function castChunksOf(
     bufferFirstLine = plainLines.length;
   };
 
-  // 囲み（`<!-- ～ -->`）は前後の行で決まるので、メモの行は本文全体で先に決める
-  const memo = memoLineMask(lines, markers);
+  // 囲み（`<!-- ～ -->`）は前後の行で決まるので、送らない行（メモと、画像だけの行）は本文全体で先に決める
+  const unsent = unsentLineMask(lines, markers);
   for (const [lineIndex, line] of lines.entries()) {
     const lineEnd = lineStart + line.length;
-    if (!memo[lineIndex]) {
+    if (!unsent[lineIndex]) {
       if (bufferChars > 0 && bufferChars + line.length > maxChars) flush();
       // この行に頭がある台詞へ、区切りの中の番号を差し込む（後ろから）
       const here: CastDialogue[] = [];
@@ -392,14 +392,14 @@ export function castSpeakersFromText(
   const out = new Map<number, string>();
   if (table.length === 0) return out;
   const dialogues = castDialogues(text, markers);
-  // メモの行の頭の位置（囲みの中の行も含む）。直前の行をさかのぼるときに飛ばす
-  const memoStarts = new Set<number>();
+  // 送らない行（囲みの中も含むメモと、画像だけの行）の頭の位置。直前の行をさかのぼるときに飛ばす
+  const unsentStarts = new Set<number>();
   {
     const split = text.split("\n");
-    const memo = memoLineMask(split, markers);
+    const unsent = unsentLineMask(split, markers);
     let at = 0;
     split.forEach((line, index) => {
-      if (memo[index]) memoStarts.add(at);
+      if (unsent[index]) unsentStarts.add(at);
       at += line.length + 1;
     });
   }
@@ -426,7 +426,7 @@ export function castSpeakersFromText(
         while (cursor > 0) {
           const start = lineStartOf(cursor);
           const line = text.slice(start, cursor);
-          if (line.trim() === "" || memoStarts.has(start)) {
+          if (line.trim() === "" || unsentStarts.has(start)) {
             cursor = start - 1;
             continue;
           }

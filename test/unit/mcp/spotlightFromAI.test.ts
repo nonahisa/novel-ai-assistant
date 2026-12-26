@@ -28,6 +28,7 @@ import {
   menuEntries as coreMenuEntries,
 } from "../../../src/core/actionTree";
 import { findMenuCommandByLabel } from "../../../src/core/menuMentions";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * AI の答えで、メニュー項目を2回点滅させる（設計書6.104。0.75.6）。
@@ -115,7 +116,7 @@ describe("外部（MCP guide.spotlight）", () => {
   });
 
   afterEach(() => {
-    fs.rmSync(folder, { recursive: true, force: true });
+    removeTempFolder(folder);
     setExternalClientName("");
   });
 

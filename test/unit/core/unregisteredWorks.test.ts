@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import {
   mkdtemp,
   mkdir,
-  rm,
   writeFile,
   stat as nodeStat,
   readdir as nodeReaddir,
@@ -19,6 +18,7 @@ import {
   type FoundWork,
 } from "../../../src/core/unregisteredWorks";
 import { normalizeForComparison } from "../../../src/core/pathText";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 書庫にあるのに登録されていない作品を拾う（設計書6.97・5.7.3）。
@@ -109,7 +109,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(library, { recursive: true, force: true });
+  await removeTempFolderAsync(library);
 });
 
 describe("書庫の根を割り出す", () => {

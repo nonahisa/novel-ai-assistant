@@ -251,7 +251,8 @@ import {
 } from "./core/logger";
 import { probeGeneration } from "./ai/generationProbe";
 import { connectionCheckLogLine } from "./features/aiConnectionLog";
-import { FETCH_CEILING_RECOVERY } from "./ai/types";
+import { FETCH_CEILING_RECOVERY, type AIError } from "./ai/types";
+import { completionStepFor } from "./core/failureNextStep";
 import { setVerifiedStateReporter, verifiedState } from "./core/verifiedMemento";
 import { globalPushRejections } from "./features/pushRejectionMemory";
 import { leftDraftMemory } from "./features/strandedDraftNotice";
@@ -7801,6 +7802,7 @@ export async function activate(
           headline: `伏線の検知${describeChosenScope(scope.kind)}`,
           parts,
           failedCount: result.failedChunks + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail:
             result.candidates.length > 0
               ? "伏線の記録へはまだ入れていません。 「提案」パネルで登録するものを選んでください。"
@@ -7857,6 +7859,7 @@ export async function activate(
           headline: "伏線の回収の確認",
           parts,
           failedCount: result.failedChunks + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail:
             result.proposals.length > 0
               ? "伏線の記録はまだ変えていません。 「提案」パネルで確かめてから決めてください。"
@@ -8424,6 +8427,7 @@ export async function activate(
           headline: `プロット逸脱の検知${describeChosenScope(scope.kind)}`,
           parts,
           failedCount: result.failedChunks + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail:
             result.issues.length > 0
               ? "本文は書き換えていません。 プロットのほうが古いこともあります。"
@@ -8521,6 +8525,7 @@ export async function activate(
           headline: `${result.chapterLabel}の単話プロットの検査`,
           parts,
           failedCount: result.failed ? 1 : 0,
+          aiFailures: result.aiFailures,
           // **指摘0件を黙らない**（プロンプト設計書1.9）。失敗した回には言わない
           tail: episodePlotReviewTail({
             findingCount: result.findings.length,
@@ -8583,6 +8588,7 @@ export async function activate(
         headline: `${result.chapterLabel}の本文と単話プロットの照合`,
         parts,
         failedCount: result.failed ? 1 : 0,
+        aiFailures: result.aiFailures,
         tail:
           result.findings.length > 0
             ? "本文もプロットも書き換えていません。 箇条書きのほうが古いこともあります。"
@@ -8691,6 +8697,7 @@ export async function activate(
           parts,
           // 本文を読めなかった話も「見ていない部分」なので、完了と言わない
           failedCount: result.failedChunks + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail: openedKanji
             ? "ひらいた語は、表記ゆれ検知で作品全体を揃えられます。"
             : "",
@@ -8751,6 +8758,7 @@ export async function activate(
           headline: `異字同訓${describeChosenScope(scope.kind)}`,
           parts,
           failedCount: result.failedBatches + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail: "",
         });
         return CHECK_COMPLETED;
@@ -9018,6 +9026,7 @@ export async function activate(
       headline: `矛盾検知${describeChosenScope(scope.kind)}`,
       parts,
       failedCount: result.failedChunks + result.unreadableEpisodes,
+      aiFailures: result.aiFailures,
       // **突き合わせなかった人物があることを黙らない**（設計書6.10.6）。
       // 結果は「矛盾なし」と出るので、これが無いと作者には
       // 「見て問題が無かった」と区別が付かない。落ちた話が0なら空文字
@@ -9182,6 +9191,7 @@ export async function activate(
           headline: "矛盾検知（事実の照合）",
           parts,
           failedCount: result.failedChunks + result.unreadableEpisodes,
+          aiFailures: result.aiFailures,
           tail:
             result.issues.length > 0
               ? "本文は書き換えていません。 どちらを直すかは作者が決めてください。"
@@ -11090,6 +11100,8 @@ function notifyRunCompletion(options: {
   failedCount: number;
   /** 全体の件数。分かるときだけ渡す（「3件中2件」と言えるようにする） */
   totalCount?: number;
+  /** 落ちた回の失敗。次の一手を1つ選ぶ（`core/failureNextStep.ts`） */
+  aiFailures?: readonly AIError[];
   tail?: string;
   /**
    * 失敗に、待ち時間で切れた時間切れが混じっていたか。混じっていればチューニングへ
@@ -11114,9 +11126,11 @@ function notifyRunCompletion(options: {
       options.totalCount !== undefined && options.totalCount > 0
         ? `${options.totalCount}件中`
         : "";
-    // 時間切れが混じっているときだけ、チューニングへ誘う。
+    // いちばん多い種別の一手を1つだけ言う（時間切れなら、下の2つの案内のどちらか）
+    const step = completionStepFor(options);
+    // 時間切れが1件でも混じっていれば、チューニングへ誘う（AI の側の一手があるときを除く）。
     // 料金の断りは、有料と分かっているときだけ強く言う
-    const tuningNote = options.timedOut
+    const tuningNote = step.tuning
       ? "時間切れが起きています。「AIチューニングを実行」で、" +
         "このモデルに合った待ち時間を測れます" +
         (options.isPaid === true
@@ -11127,18 +11141,19 @@ function notifyRunCompletion(options: {
       : "";
     // 壁で切れた分には、延ばす案内もチューニングの誘いも出さない。
     // 効く操作の文は相談の時間切れ（`recoveryForAIError`）と同じものを使う
-    const ceilingNote = options.ceilingTimedOut
+    const ceilingNote = step.ceiling
       ? "VS Code の通信の上限（約300秒）で切れた部分があります。" +
         "この上限は待ち時間の設定を延ばしても変わりません。" +
         FETCH_CEILING_RECOVERY
       : "";
-    const buttons = options.timedOut ? ["AIチューニングを実行"] : [];
+    const buttons = step.tuning ? ["AIチューニングを実行"] : [];
     void vscode.window
       .showWarningMessage(
         `${options.headline}は一部を処理できませんでした（${total}${options.failedCount}件が失敗）。` +
           `${summary}。` +
           "失敗した部分は見ていないので、そこに何かあっても出ていません。" +
           "ログで理由を確かめ、もう一度実行してください（成功した部分は再利用されます）。" +
+          step.note +
           ceilingNote +
           tuningNote,
         ...buttons
@@ -11199,6 +11214,7 @@ function reportTypoCheckResult(
     headline: label,
     parts,
     failedCount: result.failedChunks,
+    aiFailures: result.aiFailures,
     totalCount: result.totalChunks,
     // **時間切れが1件でもあれば、測って直せることを伝える。**
     // 有料かどうかも渡す——「実行しますか」と誘う以上、押す前に

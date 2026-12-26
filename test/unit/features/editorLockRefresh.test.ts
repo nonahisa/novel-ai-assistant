@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { FileType, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
 import type { GitCommandResult } from "../../../src/core/git";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 話を開くたびに、編集者の鍵の台帳を取りに行く（作者の裁定 2026-11-07。設計書5.7.5.2）。
@@ -80,7 +81,7 @@ describe("話を開いたときに鍵を取りに行く", () => {
 
   afterEach(async () => {
     workspace.fs = {} as typeof workspace.fs;
-    await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+    await removeTempFolderAsync(base).catch(() => undefined);
   });
 
   /** 偽の git。`fetch` は通し、`show @{u}:…` は GitHub 側の台帳を返す */

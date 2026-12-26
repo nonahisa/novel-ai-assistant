@@ -29,6 +29,8 @@ interface Session {
   formatUpdate(formats: PaneState["formats"]): void;
   compositionStart(): void;
   compositionEnd(): void;
+  memoAfterCommit(): void;
+  dropMemo(): void;
   key(kind: string): boolean;
   insert(text: string): void;
   moveCaret(to: number): void;
@@ -46,6 +48,7 @@ interface Hooks {
   defer(fn: () => void): void;
   tellContext(start: number, end: number, text: string, selection: number): void;
   render(): void;
+  addMemo(outsideChanged: boolean): void;
   tcyRuns(text: string): Array<{ start: number; end: number }>;
 }
 
@@ -134,6 +137,8 @@ function setup(text: string, onSend: (text: string) => void = () => undefined) {
   let current = text;
   let base: string | null = null;
   let forgot = 0;
+  /** メモの行を頼んだときの、外の本文が変わっていたか。頼んだ時点で送り済みの本文も添える */
+  const memos: Array<[boolean, string]> = [];
   const hooks: Hooks = {
     commit(next) {
       if (next === current) return;
@@ -158,6 +163,9 @@ function setup(text: string, onSend: (text: string) => void = () => undefined) {
       told.push([s, e, t, sel]);
     },
     render() {},
+    addMemo(outsideChanged) {
+      memos.push([outsideChanged, current]);
+    },
     // 縦中横は rightImeLineTcy.test.ts が見る
     tcyRuns: () => [],
   };
@@ -165,6 +173,7 @@ function setup(text: string, onSend: (text: string) => void = () => undefined) {
   return {
     session,
     sent,
+    memos,
     told,
     echo,
     base: () => base,
@@ -229,6 +238,93 @@ describe("変換中に外から届いた本文（設計書6.25.1）", () => {
     t.tick();
     expect(t.session.state().text).toBe("朝の駅は");
     expect(t.sent).toEqual(["朝の駅", "朝の駅は"]);
+  });
+});
+
+describe("変換中に押したメモの追加（Ctrl+/）は、確定を待って1度だけ", () => {
+  const typing = () => {
+    const t = setup("朝の");
+    t.session.compositionStart();
+    t.session.textUpdate({ start: 2, end: 2, text: "えき", selection: 4 });
+    return t;
+  };
+  const settle = (t: ReturnType<typeof setup>, text = "駅") => {
+    t.session.textUpdate({ start: 2, end: 4, text, selection: 2 + text.length });
+    t.session.compositionEnd();
+    t.tick();
+  };
+
+  it("何度押しても、確定した字を送ったあとに1度だけ頼む。次の変換では頼まない", () => {
+    const t = typing();
+    t.session.memoAfterCommit();
+    t.session.memoAfterCommit();
+    expect(t.memos).toEqual([]);
+    settle(t);
+    expect(t.memos).toEqual([[false, "朝の駅"]]);
+    t.session.compositionStart();
+    t.session.textUpdate({ start: 3, end: 3, text: "は", selection: 4 });
+    t.session.compositionEnd();
+    t.tick();
+    expect(t.memos).toHaveLength(1);
+  });
+
+  it("変換を取り消したら足さない（外から届いた本文がその場で入っても）", () => {
+    for (const outside of [undefined, "夜。朝の"]) {
+      const t = typing();
+      t.session.memoAfterCommit();
+      if (outside) t.session.incoming(outside);
+      settle(t, "");
+      expect(t.memos).toEqual([]);
+      t.session.compositionStart();
+      t.session.textUpdate({ start: 0, end: 0, text: "あ", selection: 1 });
+      t.session.compositionEnd();
+      t.tick();
+      expect(t.memos).toEqual([]);
+    }
+  });
+
+  it("確定してすぐ次の変換が始まったら、その変換が終わるまで待つ（変換を切らない）", () => {
+    const t = typing();
+    t.session.memoAfterCommit();
+    t.session.textUpdate({ start: 2, end: 4, text: "駅", selection: 3 });
+    t.session.compositionEnd();
+    t.session.compositionStart();
+    t.tick();
+    expect(t.memos).toEqual([]);
+    t.session.compositionEnd();
+    t.tick();
+    expect(t.memos).toEqual([[false, "朝の駅"]]);
+  });
+
+  it("取り消してすぐ次の変換を始めても、その変換では足さない", () => {
+    const t = typing();
+    t.session.memoAfterCommit();
+    t.session.textUpdate({ start: 2, end: 4, text: "", selection: 2 });
+    t.session.compositionEnd();
+    t.session.compositionStart();
+    t.tick();
+    t.session.textUpdate({ start: 2, end: 2, text: "駅", selection: 3 });
+    t.session.compositionEnd();
+    t.tick();
+    expect(t.memos).toEqual([]);
+  });
+
+  it("欄を離れたら足さない。変換していないときの頼みは受けない", () => {
+    const t = typing();
+    t.session.memoAfterCommit();
+    t.session.dropMemo();
+    settle(t);
+    t.session.memoAfterCommit();
+    t.tick();
+    expect(t.memos).toEqual([]);
+  });
+
+  it("変換の間に外で本文が変わっていたら、そのことを添える（行の番号が合わないおそれがある）", () => {
+    const t = typing();
+    t.session.memoAfterCommit();
+    t.session.incoming("夜。\n朝の");
+    settle(t);
+    expect(t.memos).toEqual([[true, "朝の駅"]]);
   });
 });
 

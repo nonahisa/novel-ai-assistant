@@ -7,6 +7,7 @@ import { realDiskFs } from "../support/realDiskFs";
 import { writeWorkKind, invalidateWorkKind } from "../../../src/core/workKindStore";
 import { updateWorkConfig } from "../../../src/core/workRegistry";
 import type { WorkEntry } from "../../../src/models/types";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 作品の種類を変えても、設定ファイルの改行の形を変えない
@@ -66,7 +67,7 @@ beforeEach(async () => {
 afterEach(async () => {
   invalidateWorkKind();
   workspace.fs = {} as typeof workspace.fs;
-  await fsp.rm(base, { recursive: true, force: true }).catch(() => undefined);
+  await removeTempFolderAsync(base).catch(() => undefined);
 });
 
 describe("種類を変えるとき、設定ファイルの改行を保つ", () => {

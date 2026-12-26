@@ -4,6 +4,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { novelDetect } from "../../../src/mcp/tools/features";
 import { scanWordMeanings } from "../../../src/mcp/tools/proofread";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 意味を取り違えやすい言葉を、外から拾う（設計書6.9.5）。
@@ -13,7 +14,7 @@ import { scanWordMeanings } from "../../../src/mcp/tools/proofread";
 const SEEDED = nodePath.join(__dirname, "../../fixtures/seeded/proofread");
 const made: string[] = [];
 afterEach(() => {
-  for (const folder of made.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
+  for (const folder of made.splice(0)) removeTempFolder(folder);
 });
 
 function copyWith(files: Record<string, string>): string {

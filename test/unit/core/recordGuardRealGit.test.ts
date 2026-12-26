@@ -7,6 +7,7 @@ import { commitAll } from "../../../src/core/gitSetup";
 import { setFileReaderForTests } from "../../../src/core/fileRead";
 import { configureTestRepo, git } from "../support/gitTemplate";
 import { denyListing } from "../support/unreadableFolder";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 「読めない」を「消した」と記録しない（設計書5.5.22。2026-12-24）。**本物の git** で見る。
@@ -23,7 +24,7 @@ beforeEach(() => setFileReaderForTests(undefined));
 afterEach(() => {
   restoreAccess?.();
   restoreAccess = undefined;
-  if (base) fs.rmSync(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  if (base) removeTempFolder(base);
   base = undefined;
 });
 

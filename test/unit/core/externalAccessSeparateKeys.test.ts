@@ -22,6 +22,7 @@ import type { WorkEntry } from "../../../src/models/types";
 import { Uri, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
 import { absPath } from "../support/osPath";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 相談ログ・ログ・編集履歴を読む鍵は、**`"*"` に含めない**
@@ -97,7 +98,7 @@ describe("転送層の確かめ（MCP）", () => {
   const temporary: string[] = [];
   afterEach(() => {
     setExternalClientName("");
-    for (const folder of temporary.splice(0)) fs.rmSync(folder, { recursive: true, force: true });
+    for (const folder of temporary.splice(0)) removeTempFolder(folder);
   });
 
   function workAllowing(tools: string[]): string {

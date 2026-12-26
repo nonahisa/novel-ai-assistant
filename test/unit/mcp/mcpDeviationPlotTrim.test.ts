@@ -4,6 +4,7 @@ import os from "node:os";
 import nodePath from "node:path";
 import { deviationPrompt } from "../../../src/mcp/tools/episode";
 import { PLOT_MAX_CHARS } from "../../../src/core/plotForDeviation";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から呼ぶ逸脱検知（P-11）も、プロットを製品と同じところで切るか
@@ -56,7 +57,7 @@ function plotOfChars(chars: number): string {
 afterEach(() => {
   while (temporary.length > 0) {
     const folder = temporary.pop();
-    if (folder) fs.rmSync(folder, { recursive: true, force: true });
+    if (folder) removeTempFolder(folder);
   }
 });
 

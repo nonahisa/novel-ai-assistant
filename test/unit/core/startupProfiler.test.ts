@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
@@ -8,6 +8,7 @@ import {
   profileFileStamp,
   startStartupProfile,
 } from "../../../src/core/startupProfiler";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * **起動のプロファイルを自分で採る**（設計書6.107。0.74.11）。
@@ -30,7 +31,7 @@ describe("起動のプロファイル", () => {
   afterEach(async () => {
     if (saved === undefined) delete process.env[STARTUP_PROFILE_ENV];
     else process.env[STARTUP_PROFILE_ENV] = saved;
-    await rm(logRoot, { recursive: true, force: true });
+    await removeTempFolderAsync(logRoot);
   });
 
   test("環境変数が立っていなければ、何も始めない", async () => {

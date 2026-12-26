@@ -6,6 +6,7 @@ import { guideSpotlight } from "../../../src/mcp/tools/spotlight";
 import { chatValidate } from "../../../src/mcp/tools/chat";
 import { EDITOR_SHARE_MANIFEST_FILE } from "../../../src/core/editingRepo";
 import { MENU_PATH_START, renderMenuPathText } from "../../../src/core/menuPath";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外部AI（MCP）の返事にも、相談パネルと同じ「メニューの場所の図」を添える（設計書6.118）。
@@ -21,7 +22,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  fs.rmSync(folder, { recursive: true, force: true });
+  removeTempFolder(folder);
 });
 
 /** 編集者へ渡した写しの印を置く（`editorGuard.ts` がこれで編集者モードと読む） */

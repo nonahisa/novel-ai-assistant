@@ -9,6 +9,7 @@ import {
   TRAVEL_DISTANCE_DISMISSED_FILE,
   travelDistanceDismissKey,
 } from "../../../src/core/travelCues";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * MCP の口（`novel.run` の factContradiction）が、移動の照合の AI の手がかり
@@ -24,7 +25,7 @@ const WORK = fs.mkdtempSync(nodePath.join(os.tmpdir(), "travel-ai-"));
 fs.cpSync(SOURCE, WORK, { recursive: true });
 
 afterAll(() => {
-  fs.rmSync(WORK, { recursive: true, force: true });
+  removeTempFolder(WORK);
 });
 
 interface FixedFact {
@@ -181,7 +182,7 @@ describe("事実の照合——移動の照合の AI の手がかり（MCP）", 
       );
       expect(flagged).not.toContain("001_馬で三日.txt:8");
     } finally {
-      fs.rmSync(work, { recursive: true, force: true });
+      removeTempFolder(work);
     }
   });
 });

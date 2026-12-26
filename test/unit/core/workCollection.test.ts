@@ -2,7 +2,6 @@ import { describe, it, expect, beforeAll, afterAll } from "vitest";
 import {
   mkdtemp,
   mkdir,
-  rm,
   writeFile,
   stat as nodeStat,
   readdir as nodeReaddir,
@@ -16,6 +15,7 @@ import {
   looksLikeWork,
   describeScan,
 } from "../../../src/core/workCollection";
+import { removeTempFolderAsync } from "../support/tempFolder";
 
 /**
  * 書庫の走査。
@@ -99,7 +99,7 @@ beforeAll(async () => {
 });
 
 afterAll(async () => {
-  await rm(root, { recursive: true, force: true });
+  await removeTempFolderAsync(root);
 });
 
 describe("looksLikeWork", () => {

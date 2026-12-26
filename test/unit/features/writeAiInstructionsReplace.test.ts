@@ -7,6 +7,7 @@ import { placeDocument, placeRegistration } from "../../../src/features/writeAiI
 import { AI_INSTRUCTION_TARGETS } from "../../../src/core/aiInstructions";
 import { useRealFilesAndScreen } from "../support/twoMachines";
 import { workspace } from "../support/vscodeStub";
+import { removeTempFolder } from "../support/tempFolder";
 
 /** AI用の指示書と登録の置き直しで、書けなくても、もとのファイルが無くならないこと（設計書5.4.1） */
 const screen = useRealFilesAndScreen();
@@ -23,7 +24,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setOneStepReplaceForTests(false);
-  fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  removeTempFolder(folder);
 });
 
 /** 控えのほかは書けない（ディスクの空きが足りない） */

@@ -45,6 +45,7 @@ import {
   notationPrompt,
   notationValidate,
 } from "../../../src/mcp/tools/notation";
+import { removeTempFolder } from "../support/tempFolder";
 
 /**
  * 外から呼ぶ口（MCPのツール）を、**転送層を通さずに**確かめる（設計書6.87.8）。
@@ -1010,7 +1011,7 @@ describe("episode.deviationPrompt", () => {
         deviationPrompt({ folder: tmp, filePath: "本文/どこか.txt" })
       ).toThrow(/plot\.md/);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 });
@@ -1127,7 +1128,7 @@ describe("episode.episodePlotPrompt / episodePlotValidate", () => {
       expect(result.accepted[0].item).toBe("父の船を探す");
       expect(result.rejected).toEqual([]);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 
@@ -1142,7 +1143,7 @@ describe("episode.episodePlotPrompt / episodePlotValidate", () => {
         /展開/
       );
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 });
@@ -1190,7 +1191,7 @@ describe("notation.detect", () => {
         ["よい", "良い"].sort()
       );
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 
@@ -1212,7 +1213,7 @@ describe("notation.detect", () => {
       // limit で切っても、見つかった総数（total）は変わらない
       expect(limited.total).toBe(full.total);
     } finally {
-      fs.rmSync(tmp, { recursive: true, force: true });
+      removeTempFolder(tmp);
     }
   });
 });
