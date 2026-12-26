@@ -5,6 +5,7 @@ import { isManuscriptEditorViewType } from "../core/manuscriptViewTypes";
 import { SUPPORTED_EXTENSIONS } from "../models/types";
 import { logLine, workLog } from "../core/logger";
 import type { WorkEntry } from "../models/types";
+import { isPickerOpen } from "../views/pickerFocus";
 // ログの書き先：下の logForFile が、ファイルから作品を引いて作品ごとに決める
 // （引けない登録外のファイルだけ、共有の書き先＝保管庫のまま）
 
@@ -325,6 +326,42 @@ export function revealManuscriptPanelInPlace(
     return;
   }
   panel.reveal(column, false);
+}
+
+/** 前に出したあと、焦点が本文に戻ったかを見るまでの間。VS Code が中へ戻そうとするのは50ミリ秒後 */
+export const FOCUS_BACK_CHECK_MS = 250;
+
+/**
+ * 開いている原稿の画面を前に出す。**いまそこで書いている画面なら、何もしない。**
+ *
+ * もう前にある画面でも、出し直すと VS Code は焦点をいったん画面の外枠へ移す（1.141 の
+ * `webviewElement._doFocus`）。その間に打った字はどこにも入らず、控えにも残らない。F8 で次のメモへ飛んだ
+ * 直後や、Ctrl+/ でメモの行を足した直後の打鍵が消えた（2026-12-26）。
+ *
+ * ほかの画面から飛んできたときは出し直すしかない。外枠から本文へ戻すのは、こちらの「行を示す」知らせの
+ * 焦点だけで（VS Code の戻しは、前から開いている画面では効かない）、知らせが先に着くと、押し直すまで
+ * 1字も入らない。少し待って、戻っていなければ戻す。**戻っているかは画面が見る**——画面は焦点を持っているのに、
+ * 本文の欄だけが外れた形もある（Mac で1回）。拡張機能からは「持っている」としか見えない
+ */
+export function bringManuscriptForward(
+  open: {
+    panel: Pick<vscode.WebviewPanel, "reveal" | "viewColumn" | "active">;
+    holdsFocus(): boolean;
+    takeFocus(): void;
+  },
+  key: string
+): void {
+  if (open.panel.active && open.holdsFocus()) return;
+  revealManuscriptPanelInPlace(open.panel, key);
+  setTimeout(() => {
+    try {
+      // 待つ間に別のタブや窓へ移っていたら、そちらの焦点を取らない
+      if (!open.panel.active || isPickerOpen()) return;
+      open.takeFocus();
+    } catch {
+      // 待つ間に閉じられた画面（閉じた面は active を読むと投げる）
+    }
+  }, FOCUS_BACK_CHECK_MS);
 }
 
 /** 記録に書く列。指定が無ければ VS Code の既定（いま前面の列）になる */

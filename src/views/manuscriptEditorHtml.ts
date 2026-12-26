@@ -4931,6 +4931,21 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   }
   /* counts:end */
 
+  /*
+    **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
+    焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
+  */
+  const reportPaneFocus = function (on) {
+    vscode.postMessage({ type: "paneFocus", on: on });
+  };
+  window.addEventListener("focus", function (event) {
+    if (event.target === window) reportPaneFocus(true);
+  });
+  window.addEventListener("blur", function (event) {
+    if (event.target === window) reportPaneFocus(false);
+  });
+  if (document.hasFocus()) reportPaneFocus(true);
+
   /* revealLine:start */
   /*
     ── 飛んだ行の光り（作者の裁定、2026-10-03。設計書6.25.11） ──
@@ -6634,6 +6649,15 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "askProposeEdit") {
       // コマンド「直しを提案する」から届く頼み（選んでいる所はこの画面にしか無い）
       sendProposeEdit(true);
+    } else if (message.type === "takeFocus") {
+      // 前に出したのに、焦点が外枠に残った・本文の欄だけ外れた（bringManuscriptForward）。どこかの欄に
+      // 入っていれば触らない。カーソルは動かさない
+      const was = document.activeElement;
+      const nowhere = !was || was === document.body;
+      if (nowhere || !document.hasFocus()) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
+        (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
+      }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
     } else if (message.type === "select" && composeOn) {
@@ -9894,10 +9918,17 @@ ${LAST_LINE_NEWLINE_SOURCE}
     else askEmphasis();
   }
 
+  /**
+   * 変換中に押されたキーか。右の線の欄（EditContext）では、変換中でもキーの知らせの isComposing が立たない
+   */
+  function keyWhileComposing(event) {
+    return event.isComposing || composing || Boolean(rlOn && rlSession && rlSession.isComposing());
+  }
+
   document.addEventListener(
     "keydown",
     function (event) {
-      if (event.isComposing || composing) return;
+      if (keyWhileComposing(event)) return;
       const key = String(event.key || "");
       const code = String(event.code || "");
       const ctrl = event.ctrlKey || event.metaKey;
@@ -10011,10 +10042,15 @@ ${LAST_LINE_NEWLINE_SOURCE}
     より先に文書（document）を通るので、ここで止めれば本体へは届かない
   */
   document.addEventListener("keydown", function keyHoldImeF8(event) {
-    if (!(event.isComposing || composing || event.keyCode === 229)) return;
+    if (!(keyWhileComposing(event) || event.keyCode === 229)) return;
     // F2 も同じ（変換中に押して、名前の変更が始まらないように。2026-11-22）
     const imeCode = String(event.code || "");
-    if (imeCode !== "F8" && imeCode !== "F2") return;
+    /*
+      右の線の欄では、Ctrl+/（メモの追加）も止める。届くと、足した行を示すために変換がその場で切られ、
+      読みが本文に残ったまま、カーソルが行の終わりへ移る（2026-12-26）
+    */
+    const memoKey = rlOn && imeCode === "Slash" && (event.ctrlKey || event.metaKey);
+    if (imeCode !== "F8" && imeCode !== "F2" && !memoKey) return;
     event.stopPropagation();
   });
 

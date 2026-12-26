@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import * as fs from "node:fs";
 import * as path from "node:path";
 
@@ -61,6 +61,8 @@ vi.mock("vscode", async (importOriginal) => {
 });
 
 import {
+  bringManuscriptForward,
+  FOCUS_BACK_CHECK_MS,
   manuscriptLedgerKey,
   revealManuscriptPanelInPlace,
 } from "../../../src/features/manuscriptTab";
@@ -117,6 +119,55 @@ describe("開いている原稿の面を、その列のまま前に出す", () =
     revealManuscriptPanelInPlace(panel, manuscriptLedgerKey(episodePath));
 
     expect(calls).toEqual([[1, false]]);
+  });
+});
+
+describe("いま書いている画面は、前に出し直さない（出し直す間の打鍵が消える。2026-12-26）", () => {
+  const key = manuscriptLedgerKey(episodePath);
+  function fakeOpen(active: boolean, focused: boolean) {
+    const { calls, panel } = fakePanel(1);
+    const state = { focused, taken: 0 };
+    return {
+      calls,
+      state,
+      panel: Object.assign(panel, { active }),
+      holdsFocus: () => state.focused,
+      takeFocus: () => void state.taken++,
+    };
+  }
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  test("前にあって焦点を持っていれば、何もしない", () => {
+    const open = fakeOpen(true, true);
+    bringManuscriptForward(open, key);
+    vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS * 2);
+    expect(open.calls).toEqual([]);
+    expect(open.state.taken).toBe(0);
+  });
+
+  test("焦点がほかにあれば前に出し、少しあとに本文へ戻すよう頼む", () => {
+    const open = fakeOpen(true, false);
+    bringManuscriptForward(open, key);
+    expect(open.calls).toEqual([[1, false]]);
+    vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS);
+    expect(open.state.taken).toBe(1);
+  });
+
+  // 画面は焦点を持っているのに、本文の欄だけ外れた形がある。戻すかは画面が決める
+  test("画面が焦点を受けたと知らせてきても、頼みは出す", () => {
+    const open = fakeOpen(true, false);
+    bringManuscriptForward(open, key);
+    open.state.focused = true;
+    vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS);
+    expect(open.state.taken).toBe(1);
+  });
+
+  test("待つ間に別のタブへ移っていたら、焦点を取らない", () => {
+    const open = fakeOpen(false, false);
+    bringManuscriptForward(open, key);
+    vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS);
+    expect(open.state.taken).toBe(0);
   });
 });
 

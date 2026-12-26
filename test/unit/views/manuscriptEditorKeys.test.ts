@@ -67,6 +67,8 @@ function harness(
     size?: number;
     /** 組んで書く面で選んでいる範囲（記法の位置） */
     composeRange?: { start: number; end: number };
+    /** 右の線の欄（EditContext）で変換しているところか。その欄に居なければ省く */
+    rlineComposing?: boolean;
   } = {}
 ): Harness {
   const keys = markedBlock("keys");
@@ -87,6 +89,7 @@ function harness(
     composeRange: options.composeRange ?? null,
     composeOn: options.composeOn ?? false,
     size: options.size ?? 16,
+    rlineComposing: options.rlineComposing,
     listeners: {} as Record<string, Listener[]>,
     elements: {} as Record<string, Record<string, unknown>>,
     bodyClasses: new Set<string>(),
@@ -105,8 +108,9 @@ function harness(
     `
     let composing = false;
     let composeOn = env.composeOn;
-    // 右傍線の入力欄には居ない（その面の動きは manuscriptRlineJump.test.ts が見る）
-    const rlOn = false;
+    // 右傍線の入力欄は、キーの見分けだけに使う（その面の動きは manuscriptRlineJump.test.ts が見る）
+    const rlOn = env.rlineComposing !== undefined;
+    const rlSession = rlOn ? { isComposing: () => env.rlineComposing } : null;
     function rlClearMark() {}
     let size = env.size;
     let aloudOn = false;
@@ -393,6 +397,29 @@ describe("メモのキー（Ctrl+/・F8・Shift+F8）は送ってから本体へ
     h.key({ key: "/", code: "Slash", ctrlKey: true, isComposing: true });
     expect(h.calls()).toEqual([]);
     expect(h.posted()).toEqual([]);
+  });
+
+  /*
+    右の線の欄（EditContext）では、変換中でもキーの知らせの isComposing が立たない（Edge で確かめた。2026-12-26）。
+    Ctrl+/ が本体へ届くと、足した行を示すために変換が切られ、読みが本文に残った
+  */
+  it("右の線の欄で変換中なら、Ctrl+/・F8・F2 を本体へ渡さず、読みも送らない。変換は止めない", () => {
+    for (const init of [
+      { key: "/", code: "Slash", ctrlKey: true },
+      { key: "/", code: "Slash", metaKey: true },
+      { key: "F8", code: "F8" },
+      { key: "F2", code: "F2" },
+    ]) {
+      const h = harness({ rlineComposing: true });
+      const event = h.key(init);
+      expect(event.stopped, JSON.stringify(init)).toBe(true);
+      expect(event.prevented, JSON.stringify(init)).toBe(false);
+      expect(h.calls()).toEqual([]);
+      expect(h.posted()).toEqual([]);
+    }
+    const idle = harness({ rlineComposing: false });
+    expect(idle.key({ key: "/", code: "Slash", ctrlKey: true }).stopped).toBe(false);
+    expect(idle.posted()).toContainEqual({ type: "caret", line: 7 });
   });
 
   it("ほかの F キーには触らない（変換の F6・F7・F9・F10 も）", () => {
