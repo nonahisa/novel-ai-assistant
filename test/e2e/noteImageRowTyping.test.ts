@@ -101,17 +101,19 @@ test("画像の行で変換を取りやめても、画像は消えない。続�
   await h.page.close();
 });
 
-test("確定と同時にほかの行を押す・次のキーが来ても、画像は崩れない", async () => {
+test("確定と同時にほかの行へ移る・次のキーが来ても、画像は崩れない", async () => {
   const clicked = await openAtImage("\n下の段落です。");
   await compose(clicked, "書いた");
   await clicked.page.waitForTimeout(60);
-  // 本物の IME は、ほかの行を押すと確定する。この画面では自分からは終わらないので、確定と同時に押す
-  const below = await clicked.page.getByText("下の段落です。").boundingBox();
-  if (below === null) throw new Error("下の段落が見えない");
-  await Promise.all([
-    clicked.cdp.send("Input.insertText", { text: "書いた" }),
-    clicked.page.mouse.click(below.x + 40, below.y + below.height / 2),
-  ]);
+  // 本物の IME は、ほかの行を押すと確定する。画面を押すと、字が入って下がった行とずれることがあるので、
+  // 確定の知らせのうちに、カーソルを下の行へ移す
+  await clicked.view.evaluate(() => {
+    document.addEventListener("compositionend", () => {
+      const row = [...document.querySelectorAll("#compose p")].find((p) => p.textContent === "下の段落です。");
+      if (row) getSelection()?.collapse(row, 0);
+    }, { capture: true, once: true });
+  });
+  await clicked.cdp.send("Input.insertText", { text: "書いた" });
   expect(await clicked.doc()).toBe(`${HEAD}書いた\n${IMAGE}\n下の段落です。`);
   // カーソルは押した行のまま
   await clicked.page.keyboard.press("End");
