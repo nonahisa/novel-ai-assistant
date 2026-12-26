@@ -40,6 +40,7 @@ import {
   readingDictionaryExists,
   setAsideReadingDictionary,
 } from "../core/readingDictionaryStore";
+import { moveVoiceCast, setAsideVoiceCast, voiceCastExists } from "../core/voiceCastStore";
 
 /**
  * 話数を指している台帳を、付け替えと同じ操作の中で追従させる（設計書6.67.3）。
@@ -62,7 +63,7 @@ import {
  * **追従しないと判断したもの**（設計書6.67.3の「追従しないもの」に加えて
  * 確かめたもの）：
  *   - 提案（`proposalStore.ts`）・編集履歴（`editHistory.ts`）・校閲ロック
- *     （`fileLockStore.ts`）：**追記専用で複数環境から同期される特殊な台帳**。
+ *     （`fileLockStore.ts`）・校正の結果（`findingStore.ts`・`verdictStore.ts`）：**追記専用で複数環境から同期される特殊な台帳**。
  *     話数の付け替えのついでに書き換えると、同期の「追記だけ」という
  *     前提を崩し、他環境からの取り込みと衝突しうる。触るなら別途の設計判断が要る
  *   - シーンメモ（`sceneMemo.ts`）：台帳を持たず、原稿の中に書き込まれた
@@ -109,6 +110,10 @@ export interface LedgerFollowSummary {
    * **黙って残さない**ために数える
    */
   readingDictionariesOrphaned: number;
+  /** 新しい名前へ付け替えた、台詞の話者と感情の記録（`.aiwriter/voiceCast/`。設計書6.42.3） */
+  voiceCasts: number;
+  /** 消えた話の、台詞の話者と感情の記録（消さずに残した） */
+  voiceCastsOrphaned: number;
   /** 台帳ごとの失敗。「台帳名：理由」の形。原稿の付け替えは失敗しても戻さない */
   failures: string[];
 }
@@ -135,6 +140,8 @@ export function emptyLedgerFollowSummary(): LedgerFollowSummary {
     episodePlots: 0,
     readingDictionaries: 0,
     readingDictionariesOrphaned: 0,
+    voiceCasts: 0,
+    voiceCastsOrphaned: 0,
     failures: [],
   };
 }
@@ -208,6 +215,7 @@ export async function followEpisodeLedgers(
   await followPendingCharacterUpdates(work, shift, summary);
   await followPosting(work, moves, removedPaths?.path, summary);
   await followRenumberedReadingDictionaries(work, done, removed, summary);
+  await statsFollower?.(work, done, removed?.filePath);
 
   return summary;
 }
@@ -228,13 +236,22 @@ async function followRenumberedReadingDictionaries(
   summary: LedgerFollowSummary
 ): Promise<void> {
   if (removed) {
+    const reused = done.some(
+      (item) =>
+        paths.normalizeForComparison(item.toPath) === paths.normalizeForComparison(removed.filePath)
+    );
+    try {
+      if (await voiceCastExists(work, removed.filePath)) {
+        if (reused) await setAsideVoiceCast(work, removed.filePath);
+        summary.voiceCastsOrphaned++;
+      }
+    } catch (error) {
+      summary.failures.push(
+        `台詞の話者と感情「${paths.basename(removed.filePath)}」：${messageOf(error, "消えた話の台詞の話者と感情の退け")}`
+      );
+    }
     try {
       if (await readingDictionaryExists(work, removed.filePath)) {
-        const reused = done.some(
-          (item) =>
-            paths.normalizeForComparison(item.toPath) ===
-            paths.normalizeForComparison(removed.filePath)
-        );
         if (reused) await setAsideReadingDictionary(work, removed.filePath);
         summary.readingDictionariesOrphaned++;
       }
@@ -601,12 +618,13 @@ export async function followEpisodeFileRenames(
   await followTimeline(work, moves, summary);
   await followPosting(work, moves, undefined, summary);
   /*
-    **名前で引く記録も2つある**（0.126.3 まで付いてこなかった）。話数の読めない話の
-    各話あらすじ（ファイル名で引く）と、読みの辞書（話の相対パスを名前にして置く。
-    話数に関わらず）。作者の書いた中身は変えず、指し先だけを付け替える
+    **名前で引く記録も3つある**（0.126.3 まで付いてこなかった）。話数の読めない話の
+    各話あらすじ（ファイル名で引く）と、読みの辞書・台詞の話者と感情（話の相対パスを
+    名前にして置く。話数に関わらず。後ろは 1.36.0 から付いてくる）。作者の書いた中身は変えず、指し先だけを付け替える
   */
   await followUnnumberedSynopses(work, renames, summary);
   await followReadingDictionaries(work, renames, summary);
+  await statsFollower?.(work, renames);
   return summary;
 }
 
@@ -640,7 +658,7 @@ async function followUnnumberedSynopses(
   }
 }
 
-/** 1話ずつ動かし、**動かせたものだけを数える**（`saveEachRecord` と同じ考え） */
+/** 話ごとに置く記録（読みの辞書・台詞の話者と感情）。1話ずつ動かし、**動かせたものだけを数える**（`saveEachRecord` と同じ考え） */
 async function followReadingDictionaries(
   work: WorkEntry,
   renames: readonly EpisodeFileRename[],
@@ -656,7 +674,30 @@ async function followReadingDictionaries(
         `読みの辞書「${paths.basename(rename.fromPath)}」：${messageOf(error, "読みの辞書の名前の追従")}`
       );
     }
+    try {
+      if (await moveVoiceCast(work, rename.fromPath, rename.toPath)) summary.voiceCasts++;
+    } catch (error) {
+      summary.failures.push(
+        `台詞の話者と感情「${paths.basename(rename.fromPath)}」：${messageOf(error, "台詞の話者と感情の名前の追従")}`
+      );
+    }
   }
+}
+
+/**
+ * 執筆量の記録の「話ごとの今日の字数」を新しい名前へ移す口（設計書6.3）。記録の書き込みは
+ * `WritingProgressTracker` が1列に並べているので、ここから直に書かず、起動のときに差し込む。
+ * 失敗は投げない約束（統計のせいで改名の知らせを警告にしない）
+ */
+export type EpisodeRenameStatsFollower = (
+  work: WorkEntry,
+  renames: readonly EpisodeFileRename[],
+  removedPath?: string
+) => Promise<void>;
+let statsFollower: EpisodeRenameStatsFollower | undefined;
+
+export function setEpisodeRenameStatsFollower(follower: EpisodeRenameStatsFollower | undefined): void {
+  statsFollower = follower;
 }
 
 /**
@@ -750,6 +791,7 @@ export function describeLedgerFollowSummary(summary: LedgerFollowSummary): strin
   if (summary.posting > 0) parts.push(`投稿状態${summary.posting}件`);
   if (summary.episodePlots > 0) parts.push(`単話プロット${summary.episodePlots}件`);
   if (summary.readingDictionaries > 0) parts.push(`読みの辞書${summary.readingDictionaries}件`);
+  if (summary.voiceCasts > 0) parts.push(`台詞の話者と感情${summary.voiceCasts}件`);
 
   const notes: string[] = [];
   // **章の開始が動いたことは、件数ではなく章の名前で伝える**（作者は
@@ -766,6 +808,8 @@ export function describeLedgerFollowSummary(summary: LedgerFollowSummary): strin
     notes.push(`消えた話のあらすじが${summary.synopsesOrphaned}件残っています`);
   if (summary.readingDictionariesOrphaned > 0)
     notes.push(`消えた話の読みの辞書が${summary.readingDictionariesOrphaned}件残っています`);
+  if (summary.voiceCastsOrphaned > 0)
+    notes.push(`消えた話の台詞の話者と感情が${summary.voiceCastsOrphaned}件残っています`);
   // **外したことは必ず言う。** 残すと別の話が投稿済みに見えるので落としたが、
   // 黙って落とすと「出したはずの記録が消えた」と読まれる
   if (summary.postingDropped > 0)

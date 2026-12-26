@@ -274,6 +274,16 @@ describe("替えない話", () => {
   });
 });
 
+test("確かめの文：ルビの記号のある話でだけ、ふつうの画面へ戻しても記号のままだと言う", async () => {
+  const file = seed("本文");
+  answers = [undefined, undefined];
+  await run(file);
+  writeFileSync(file, "記号の無い記事です。\n");
+  await run(file);
+  expect(asked[0]).toContain("ふつうの原稿の画面へ戻しても");
+  expect(asked[1]).not.toContain("ふつうの原稿の画面へ戻しても");
+});
+
 test("空のファイルは、替えてよいかを訊かない", async () => {
   const file = seed("本文", "");
   answers = ["いいえ"];

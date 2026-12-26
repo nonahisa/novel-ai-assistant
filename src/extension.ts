@@ -45,7 +45,7 @@ import {
 } from "./core/episodeTemplate";
 import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
-import { newEpisodeNameFor } from "./core/noteWork";
+import { isNoteFile, newEpisodeNameFor } from "./core/noteWork";
 import { isNoteArticleFile } from "./core/noteWorkStore";
 import { switchNoteFace } from "./features/noteFaceSwitch";
 import { noteWorkForNewEpisode, setNoteWork, syncNoteAssociations } from "./features/noteWork";
@@ -712,7 +712,7 @@ import {
   setWorkCompletion,
 } from "./features/postingKit";
 import { onPostingSaved, onPostingUnknownValues } from "./core/postingStore";
-import { setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
+import { setEpisodeRenameStatsFollower, setEpisodeRenameWorkLookup } from "./features/episodeLedgers";
 import {
   RenameDriftChecker,
   registerExplorerRenameFollow,
@@ -2059,6 +2059,12 @@ export async function activate(
     stats: await treeProvider.getStats(work),
     episodes: await treeProvider.getEpisodes(work),
   }));
+  // 話の名前が変わったら、その話の今日の字数も新しい名前へ移し、開いている原稿の表示を出し直す
+  setEpisodeRenameStatsFollower(async (work, renames, removedPath) => {
+    await progress.followRenames(work, renames, removedPath);
+    refreshAllManuscriptCounts();
+  });
+  context.subscriptions.push({ dispose: () => setEpisodeRenameStatsFollower(undefined) });
 
   // 目標の達成を祝う（設計書6.3.8）。判定は保存を記録し終えたときだけ。
   // 祝うのは執筆統計（風船・花火）と原稿エディタの字数（✓ と内訳の一言）の2か所
@@ -6652,7 +6658,11 @@ export async function activate(
         // クリックと同じ既定に揃える）。向きは種類で決まる（台本は縦書き）
         await openManuscriptFile(
           filePath,
-          manuscriptViewTypeFor(kind, await isNoteArticleFile(work, filePath))
+          // 「はい」を作品の設定に覚えられなかった回も、答えたとおりに note の画面で開く
+          manuscriptViewTypeFor(
+            kind,
+            (noteWork === true && isNoteFile(filePath)) || (await isNoteArticleFile(work, filePath))
+          )
         );
       }
     )

@@ -966,6 +966,11 @@ describe("段落の間の空行（noteMarkGaps）", () => {
       expect(gapsOf(`あ\n\n${block}\n\nう`, undefined, NO_IMAGES), block).toEqual([]);
     }
     expect(gapsOf("\n\nあ")).toEqual([]);
+    // 空行を続けても、見出しなどの前では広げない
+    for (const block of ["## 見出し", "> 引用", "- 項目", "---", "| 甲 | 乙 |", "![絵](a.png)"]) {
+      expect(gapsOf(`あ\n\n\n${block}`), block).toEqual([]);
+    }
+    expect(gapsOf("あ\n\n\n```\nい\n```")).toEqual([]);
   });
 
   it("コードの囲みの中の空行には付かない。メモの行は無いものとして前後を見る", () => {

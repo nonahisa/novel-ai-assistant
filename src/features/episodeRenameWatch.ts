@@ -15,6 +15,7 @@ import {
   listReadingDictionaryEpisodes,
   moveReadingDictionary,
 } from "../core/readingDictionaryStore";
+import { listVoiceCastEpisodes, moveVoiceCast } from "../core/voiceCastStore";
 import { parseEpisodeFileName } from "../core/episodeParser";
 import { postingTextHashes, postingUnitsOf } from "../core/postingBodyHash";
 import {
@@ -105,18 +106,27 @@ async function collectLedgerEpisodePaths(work: WorkEntry): Promise<string[]> {
   return [...found];
 }
 
-/** 読みの辞書のある話の相対パス。読めなければ空（付け替えはせず、ログにだけ残す） */
+/**
+ * 話ごとに置く記録（読みの辞書・台詞の話者と感情）のある話の相対パス。
+ * 読めなければ空（付け替えはせず、ログにだけ残す）
+ */
 async function collectReadingDictionaryPaths(work: WorkEntry): Promise<string[]> {
-  try {
-    return (await listReadingDictionaryEpisodes(work)).map((filePath) =>
-      normalizeEpisodePath(episodePathFor(work.folderPath, filePath))
-    );
-  } catch (error) {
-    workLog(work.folderPath).failure("名前の変更の追従：読みの辞書の一覧", {
-      内容: error instanceof Error ? error.message : String(error),
-    });
-    return [];
+  const found = new Set<string>();
+  for (const [label, list] of [
+    ["読みの辞書", listReadingDictionaryEpisodes],
+    ["台詞の話者と感情", listVoiceCastEpisodes],
+  ] as const) {
+    try {
+      for (const filePath of await list(work)) {
+        found.add(normalizeEpisodePath(episodePathFor(work.folderPath, filePath)));
+      }
+    } catch (error) {
+      workLog(work.folderPath).failure(`名前の変更の追従：${label}の一覧`, {
+        内容: error instanceof Error ? error.message : String(error),
+      });
+    }
   }
+  return [...found];
 }
 
 /** 作品の本文フォルダーと設定フォルダー（相対パス）。作品設定が読めなければ既定の名前 */
@@ -450,7 +460,7 @@ export class RenameDriftChecker {
   }
 
   /**
-   * 読みの辞書しか無い話（4つの台帳に載っていない話）の改名を、訊かずに付け替える。
+   * 読みの辞書・台詞の話者と感情しか無い話（4つの台帳に載っていない話）の改名を、訊かずに付け替える。
    *
    * 候補の決め方は台帳と同じ（話数が同じ・今の話のうち台帳にも辞書にも載っていないもの・
    * 同じフォルダーを先に。1つに決まらなければ何もしない）。台帳側の問いの候補になっている
@@ -473,23 +483,28 @@ export class RenameDriftChecker {
       (item) => dictionaryOnly.has(item.fromRel)
     );
     const { pairs } = decideRenameDrift(list);
-    let moved = 0;
+    const moved = new Map<string, number>();
     useLogFile(work.folderPath);
     for (const pair of pairs) {
       if (claimedByLedger.has(pair.toRel)) continue;
       const fromPath = paths.join(work.folderPath, pair.fromRel);
       const toPath = paths.join(work.folderPath, pair.toRel);
       if ((await exists(fromPath)) || !(await exists(toPath))) continue;
-      try {
-        if (await moveReadingDictionary(work, fromPath, toPath)) moved++;
-      } catch (error) {
-        // 行き先に辞書が既にある・辞書が壊れている：どちらにも触れずに残す（上書きしない）
-        logFailure(`名前が変わった話の読みの辞書「${paths.basename(pair.fromRel)}」の付け替え`, {
-          内容: error instanceof Error ? error.message : String(error),
-        });
+      for (const [label, move] of [
+        ["読みの辞書", moveReadingDictionary],
+        ["台詞の話者と感情", moveVoiceCast],
+      ] as const) {
+        try {
+          if (await move(work, fromPath, toPath)) moved.set(label, (moved.get(label) ?? 0) + 1);
+        } catch (error) {
+          // 行き先に既にある・壊れている：どちらにも触れずに残す（上書きしない）
+          logFailure(`名前が変わった話の${label}「${paths.basename(pair.fromRel)}」の付け替え`, {
+            内容: error instanceof Error ? error.message : String(error),
+          });
+        }
       }
     }
-    if (moved > 0) logLine(`読みの辞書${moved}件を新しい名前へ付け替えました`);
+    for (const [label, count] of moved) logLine(`${label}${count}件を新しい名前へ付け替えました`);
   }
 }
 

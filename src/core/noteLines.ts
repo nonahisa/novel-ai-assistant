@@ -201,9 +201,10 @@ const BODY = String.raw`
    *
    * - 印は、段落の字のすぐ後ろで始まる空行の並びの**1行目だけ**。2行目からは、渡した先でも空の段落
    *   1つずつなので、今までの1行ぶんのまま
-   * - 次も段落の字か、空行が2つ以上続くときに付ける。後ろの条件は、改行を2回押した時点で広く見せて、
-   *   打ち始めたときに行が動かないようにするため。1回だけの時点では付けない（次に打つ字は続きの行）
-   * - 見出し・引用・箇条書き・画像・区切り線などの前後には付けない（そちらの余白と重なって空きすぎる）
+   * - 次も段落の字のときに付ける。本文の終わりだけは、空行が2つ以上なら付ける。改行を2回押した時点で
+   *   広く見せて、打ち始めたときに行が動かないようにするため。1回だけの時点では付けない（次に打つ字は続きの行）
+   * - 見出し・引用・箇条書き・画像・区切り線などの前後には、空行がいくつ続いても付けない
+   *   （そちらの余白と重なって空きすぎる）
    * - メモの行は note へ出ないので、無いものとして前後を見る。コードの囲みの中は空行と読まない
    */
   function noteMarkGaps(lines, infos) {
@@ -218,8 +219,8 @@ const BODY = String.raw`
         count += 1;
         continue;
       }
-      const next = info ? noteIsParagraphLine(lines[i], info) : false;
-      if (after && count > 0 && (next || count > 1)) infos[first].gap = true;
+      const next = info ? noteIsParagraphLine(lines[i], info) : count > 1;
+      if (after && count > 0 && next) infos[first].gap = true;
       after = next;
       count = 0;
     }

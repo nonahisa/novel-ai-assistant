@@ -396,6 +396,60 @@ export function placeOpenBaseline(
 }
 
 /**
+ * 話の名前が変わったとき、内訳の鍵を新しい名前へ移す（設計書6.3。2026-12-26）。
+ *
+ * 移さないと、その話の「今日」が 0 に戻り、次の保存の分も「基準に無いパス」として数えられない。
+ * 合計（`net`・`gross`）・回数・時刻には触らない。**動かすのは起点と、その日の内訳だけ**
+ * （内訳を読むのは「この話で今日何字」を出す所だけなので、過去の日は書き換えない）。
+ *
+ * - 組はまとめて一度に当てる（番号を詰めると、行き先がほかの話の元の名前になる）
+ * - 起点：行き先がもう測り直されていれば、そちらを採る
+ * - その日の内訳：行き先に既に記録があれば足す（名前が変わってから保存が先に走った分）
+ * - `removedKey`（消えた話）は、同じ名前へ別の話が来るときだけ外す
+ *
+ * @returns 変わる所が無ければ同じ `stats`（呼ぶ側は書かない）
+ */
+export function renameStatsFiles(
+  stats: DeviceWritingStats,
+  moves: ReadonlyMap<string, string>,
+  today: string,
+  removedKey?: string
+): DeviceWritingStats {
+  const reused = removedKey !== undefined && [...moves.values()].includes(removedKey);
+  const rename = (files: FileCountMap | undefined, sum: boolean): FileCountMap | undefined => {
+    if (!files) return files;
+    const moving = Object.keys(files).filter((key) => (moves.get(key) ?? key) !== key);
+    const dropping = reused && Object.prototype.hasOwnProperty.call(files, removedKey);
+    if (moving.length === 0 && !dropping) return files;
+    const next: FileCountMap = {};
+    for (const key of Object.keys(files)) {
+      if (!moving.includes(key) && !(dropping && key === removedKey)) next[key] = files[key];
+    }
+    for (const key of moving) {
+      const to = moves.get(key) as string;
+      const there = fileCountsOf(next, to);
+      if (!there) next[to] = files[key];
+      else if (sum) next[to] = { net: there.net + files[key].net, gross: there.gross + files[key].gross };
+    }
+    return next;
+  };
+  const baselineFiles = rename(stats.baseline?.files, false);
+  let changed = baselineFiles !== stats.baseline?.files;
+  const days = stats.days.map((day) => {
+    const files = day.date === today ? rename(day.files, true) : day.files;
+    if (files === day.files) return day;
+    changed = true;
+    return { ...day, files };
+  });
+  if (!changed) return stats;
+  return {
+    ...stats,
+    ...(stats.baseline ? { baseline: { ...stats.baseline, files: baselineFiles } } : {}),
+    days,
+  };
+}
+
+/**
  * 基準が実質同じか（**測った時刻は見ない**）。
  *
  * **同期のたびにファイルが変わるのを止めるため**（作者の実機報告、

@@ -19,10 +19,12 @@ let root: string;
 let shelf: string;
 let asked: string[];
 let answer: string | undefined;
+let details: string[];
+let warned: string[];
 let associations: Record<string, unknown> | undefined;
 let updates: unknown[][];
 let updateError: Error | undefined;
-const saved = { info: window.showInformationMessage, config: workspace.getConfiguration };
+const saved = { info: window.showInformationMessage, warn: window.showWarningMessage, config: workspace.getConfiguration };
 
 function makeWork(name: string, extra: Record<string, unknown> = {}): WorkEntry {
   const folderPath = join(shelf, name);
@@ -47,8 +49,12 @@ beforeEach(() => {
   updateError = undefined;
   workspace.fs = realDiskFs({});
   openFolder(shelf);
-  window.showInformationMessage = (async (text: string) => {
+  details = [];
+  warned = [];
+  window.showWarningMessage = (async (text: string) => void warned.push(text)) as unknown as typeof window.showWarningMessage;
+  window.showInformationMessage = (async (text: string, options?: { detail?: string }) => {
     asked.push(text);
+    details.push(options?.detail ?? "");
     return answer;
   }) as unknown as typeof window.showInformationMessage;
   workspace.getConfiguration = (() => ({
@@ -63,6 +69,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   window.showInformationMessage = saved.info;
+  window.showWarningMessage = saved.warn;
   workspace.getConfiguration = saved.config;
   (workspace as unknown as { workspaceFolders: unknown }).workspaceFolders = undefined;
   removeTempFolder(root);
@@ -96,6 +103,37 @@ describe("新規投稿のときに訊く", () => {
     expect(await readNoteWork(work)).toBeUndefined();
     expect(await noteWorkForNewEpisode(makeWork("氷の街"))).toBeUndefined();
     expect(asked).toHaveLength(1);
+  });
+
+  test("答えを覚えられなくても、答えたとおりに投稿を作れる。覚えられなかったことを1文で言う", async () => {
+    const work = makeWork("note_hisa");
+    removeTempFolder(join(work.folderPath, ".aiwriter"));
+    answer = "はい";
+    expect(await noteWorkForNewEpisode(work)).toBe(true);
+    expect(warned).toHaveLength(1);
+    expect(warned[0]).toContain("覚えられなかった");
+    answer = "いいえ";
+    expect(await noteWorkForNewEpisode(work)).toBe(false);
+    answer = undefined;
+    expect(await noteWorkForNewEpisode(work)).toBe("cancelled");
+    expect(warned).toHaveLength(2);
+  });
+
+  test("割り当てを足せない作品では、ファイル一覧からも note で開くと言わず、わけを言う", async () => {
+    const inside = makeWork("note_hisa");
+    await askNoteWork(inside);
+    expect(details[0]).toContain("ファイル一覧から開いたときも note の画面で開きます");
+    openFolder(join(root, "ほか"));
+    await askNoteWork(inside);
+    expect(details[1]).not.toContain("開いたときも note の画面で開きます");
+    expect(details[1]).toContain("いま開いているフォルダーの中に無い");
+  });
+
+  test("足すつもりで書けなかったときも、わけを言う", async () => {
+    updateError = new Error("読み取り専用です");
+    answer = "はい";
+    expect(await askNoteWork(makeWork("note_hisa"))).toBe(true);
+    expect(warned).toEqual([expect.stringContaining("読み取り専用です")]);
   });
 
   test("設定ファイルが無い・壊れている作品では書かず、壊れたファイルも直さない", async () => {
