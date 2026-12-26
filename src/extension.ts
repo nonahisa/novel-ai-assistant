@@ -6,7 +6,6 @@ import { pickExistingWorkFolder } from "./features/pickFolder";
 import { fromUri, storageRootFrom } from "./core/paths";
 import * as path from "./core/paths";
 import { describeSyncTarget } from "./core/syncTarget";
-import { detailMenuDescription } from "./core/versionLabel";
 import { SelectedWork } from "./core/selectedWork";
 import { linkWorkTreeSelection } from "./views/workTreeSelection";
 import {
@@ -164,19 +163,17 @@ import { exportEpub } from "./features/exportEpub";
 import { openEpubEditorPanel } from "./features/epubEditorPanel";
 import { manageCustomFields } from "./features/manageCustomFields";
 import { TermHighlighter } from "./views/termHighlight";
-import { ActionListProvider, findAction, nodeKey } from "./views/actionList";
+import { findAction } from "./core/actionTree";
+import { ActionCounts } from "./core/actionCounts";
+import { searchMenu } from "./core/mainMenuModel";
+import { MAIN_MENU_VIEW_ID, MainMenuPanel } from "./features/mainMenuPanel";
+import { createMainMenuStateReader } from "./features/mainMenuState";
 import {
   passAiCommandGate,
   passAiGate,
   startAiReachabilityWatch,
 } from "./features/aiReachabilityWatch";
 import { checkPrerequisites } from "./features/prerequisiteGate";
-import {
-  StepMenuProvider,
-  stepNodeKey,
-  stepViewDescription,
-} from "./views/stepMenu";
-import { EditorMenuProvider } from "./views/editorMenu";
 import { joinedWorksOf, readEditorMenuFacts } from "./features/editorMenuFacts";
 import { showEditorProposalList } from "./features/editorProposalList";
 import { showAuthorDecisionsPanel } from "./features/authorDecisionsPanel";
@@ -184,9 +181,10 @@ import {
   FOCUS_CHAT_KEY,
   SOLO_VIEW_KEY,
   chatHiddenBySolo,
+  menuHiddenBySolo,
   resetViewVisibility,
+  soloViewName,
 } from "./views/viewVisibility";
-import { ActionDecorationProvider } from "./views/actionDecorations";
 import { PendingUpdateStore } from "./core/pendingUpdates";
 import { PendingSettingsUpdateStore } from "./core/pendingSettingsUpdates";
 import { PendingNarratorMoveStore } from "./core/pendingNarratorMoveStore";
@@ -586,6 +584,7 @@ import {
   copyForPosting,
   importRuby,
 } from "./features/ruby";
+import { notationTargetPath, stopsOnOtherWork, type FrontManuscriptTarget } from "./features/frontManuscriptTarget";
 import {
   MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE,
   MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE,
@@ -774,14 +773,8 @@ import { keysForHost } from "./core/keyLabels";
  */
 const MODULE_LOADED_AT = performance.now();
 
-/** 操作メニューで開いている分類の記憶先 */
-const ACTION_GROUPS_KEY = "novelai.actions.expandedGroups";
-
-/** 簡単ステップメニューで開いている段階の記憶先 */
-const STEP_GROUPS_KEY = "novelai.steps.expandedGroups";
-
 /**
- * 選んだ作品の記憶先（設計書6.124.5）。簡単ステップメニューが使っていた鍵を引き継ぐ。
+ * 選んだ作品の記憶先（設計書6.124.5）。前のメニューが使っていた鍵を引き継ぐ。
  *
  * **IDだけを覚える。** 作品そのものを写すと、名前を変えたり登録から
  * 外したりしたときに、消えた作品を指したままになる（実在の確認は
@@ -1041,7 +1034,7 @@ export async function activate(
     PROCESSES_BLOCKED_CONTEXT,
     !processCommandsUsableHere()
   );
-  // 編集者メニューと簡単ステップメニューの出し分けの印（設定の読みに頼らない。0.134.8）
+  // 編集者モードの出し分けの印（設定の読みに頼らない。0.134.8）
   void syncEditorModeContext();
 
   /**
@@ -1169,7 +1162,7 @@ export async function activate(
    * 種類の関門（設計書6.109.7）。
    *
    * エッセイ・歌詞の作品では、人物・筋・伏線を扱う操作を右クリック・
-   * 詳細メニュー・ステップから隠している。**コマンドパレットからは呼べる**
+   * メニューから隠している。**コマンドパレットからは呼べる**
    * （消さずに隠す）ので、押されたらここで「この種類の作品では使いません」と
    * 断る。黙って走らせると、人物のいない歌詞から人物を探して空の結果を返す。
    *
@@ -1207,8 +1200,8 @@ export async function activate(
   /**
    * 前提（設定資料・あらすじ・プロット・単話プロット）の関門（設計書6.94）。
    *
-   * **登録の口が1つなので、ここに置けば入口を選ばない。** 詳細メニュー・
-   * 簡単ステップメニュー・コマンドパレット・右クリックのどこから押しても
+   * **登録の口が1つなので、ここに置けば入口を選ばない。** メニュー・
+   * コマンドパレット・右クリックのどこから押しても
    * 同じ案内になる。
    *
    * **実行の札を取る前に通す。** 関門は代わりの操作や前提を作る操作を
@@ -1277,10 +1270,10 @@ export async function activate(
   let onCommandFinished: ((command: string) => void) | undefined;
 
   /**
-   * 命令が終わるたびに編集者メニューの進み具合を読み直す口（設計書5.6.6）。
+   * 命令が終わるたびに、編集者の手順の進み具合を読み直す口（設計書5.6.6）。
    * 提案を置く・校閲の範囲を選ぶ・返すは、どれも台帳のファイルを書くだけで知らせを出さない。
    * 命令の終わりに読み直せば、押した手順の印がその場で「済み」に変わる。
-   * 編集者メニューはこの包みより後で組み立てるので、後から差し込む
+   * メニューはこの包みより後で組み立てるので、後から差し込む
    */
   let afterAnyCommand: (() => void) | undefined;
 
@@ -1409,9 +1402,8 @@ export async function activate(
       */
       if (commandsInFlight === 0) useLogFile(undefined);
       /*
-        **詳細メニューから押した印は、最初に、押した時点の選んだ作品へ替える**
-        （設計書6.124.5）。見出しの脇に作品名が出ているので、簡単ステップメニューと
-        同じ名指しとして渡し、訊かない。選んだ作品が無ければ「引数なし」として届け、
+        **メニューから押した印は、最初に、押した時点の選んだ作品へ替える**
+        （設計書6.124.5）。メニューの上に作品名が出ているので、名指しとして渡し、訊かない。選んだ作品が無ければ「引数なし」として届け、
         作品を決める所で選ばせる（`detailMenuAsk`）。印のまま渡すと、引数を作品の
         節点と読む命令が取り違える
       */
@@ -1431,14 +1423,14 @@ export async function activate(
         if (!resolved) return undefined;
         args = resolved;
       }
-      // 詳細メニューから押したのに渡す作品が無かった回は、開いているファイルから
+      // メニューから押したのに渡す作品が無かった回は、開いているファイルから
       // 推し量らずに選ばせる。押されるたびに置き直し、古い印を残さない
       const askToken =
         fromDetailMenu && args[0] === undefined ? {} : undefined;
       detailMenuAsk = askToken;
       // 種類の関門（設計書6.109.7）は前提の関門より先に通す。歌詞の作品で
       // 「先に人物を抽出しますか」と訊いても意味が無い
-      // 関門で止まった回も、詳細メニューの印を残さない（下の finally を通らない）
+      // 関門で止まった回も、メニューの印を残さない（下の finally を通らない）
       const dropAsk = (): undefined => {
         if (askToken !== undefined && detailMenuAsk === askToken) {
           detailMenuAsk = undefined;
@@ -1573,7 +1565,7 @@ export async function activate(
 
     ビューの出し入れを決めている印（`novelai.focusChat`・`novelai.soloView`）を
     持っているのはVS Code側で、拡張機能ではない。**拡張機能ホストだけが
-    再起動したとき、前の印はそのまま残る**——`soloView = 'actions'` が
+    再起動したとき、前の印はそのまま残る**——`soloView = 'menu'` が
     残っていれば、相談のビューだけ消えた状態で立ち上がる。理由は
     `viewVisibility.ts` にある。
 
@@ -2499,6 +2491,7 @@ export async function activate(
    * **同期（`gitSync`）の取り込みからも同じものを呼ぶ。**
    */
   const reloadAfterExternalChange = async (work: WorkEntry): Promise<void> => {
+    workTypeMayHaveChanged(work.id);
     highlighter.invalidate();
     forgetImeNames(work.id);
     // 同期の取り込みもここを通る。Rittoku IME 向けの辞書を書き直す（設計書6.13.7）
@@ -3290,7 +3283,10 @@ export async function activate(
       }
       const { importWorkFromDrive } = await import("./features/driveWorkImport.js");
       const entry = await importWorkFromDrive(deps);
-      if (entry) treeProvider.refreshRoot();
+      if (entry) {
+        treeProvider.refreshRoot();
+        selectAddedWork([entry]);
+      }
     }),
     // 作品ごとの送り先（GitHub ⇔ Google ドライブ）。未送信・食い違い・未保存を残したまま移らない（5.10.5）
     registerCommand("novelai.switchSyncDestination", async (node?: WorkNode) => {
@@ -3448,7 +3444,8 @@ export async function activate(
       const { importWorkFromZip } = await import("./features/importWorkFromZip.js");
       return importWorkFromZip(
         registry.list(),
-        (folderPath, title, options) => registerFolderAsWork(folderPath, title, options),
+        // 届いた物を訊かずに取り込んだ回は、作者の選んだ作品を替えない（書いている最中のことがある）
+        (folderPath, title, options) => registerFolderAsWork(folderPath, title, options, !unattended),
         picked,
         known,
         unattended
@@ -3524,14 +3521,11 @@ export async function activate(
   worksView = treeView;
   context.subscriptions.push(treeView);
 
-  // 操作の末尾に出す印（「AI」と未反映の件数）。
-  // 詳細メニューの件数は全作品を合わせて数える。作品を選ばずにメニューを見るため、
-  // 「どこかに溜まっている」ことが分かればよい。
-  // 簡単ステップメニューは選んだ作品だけを出す（最上段で選ぶ画面なので、
-  // 合算を出すと選択作品の件数に見える。作者の実機報告、2026-09-05）。
-  // **ここでは1作品ずつ数え、合計は印の側が作品ごとの和で作る**
+  // メニューの操作に付く件数（未反映など）。メニューは選んだ作品の分だけを出し
+  // （作者の実機報告、2026-09-05）、独り言は全作品の合計を使う。
+  // **ここでは1作品ずつ数え、合計は受け取る側が作品ごとの和で作る**
   // （2026-10-29 の測定。選び直すたびに全作品の資料を読み直していた）
-  const actionDecorations = new ActionDecorationProvider(async (counter, workId) => {
+  const actionCounts = new ActionCounts(async (counter, workId) => {
     let total = 0;
     for (const work of registry.list().filter((entry) => entry.id === workId)) {
       try {
@@ -3566,44 +3560,6 @@ export async function activate(
     }
     return total;
   }, () => registry.list().map((work) => work.id));
-  context.subscriptions.push(
-    actionDecorations,
-    vscode.window.registerFileDecorationProvider(actionDecorations)
-  );
-
-  // コマンドパレットにしかない操作は作者が存在に気づけないため、分類して一覧に出す。
-  // 分類の開閉は作品をまたいで同じでよいので globalState に置く
-  const actionProvider = new ActionListProvider(
-    registry,
-    {
-      get: () => context.globalState.get<string[]>(ACTION_GROUPS_KEY, []),
-      set: (groups) => rememberInBackground(ACTION_GROUPS_KEY, groups),
-    },
-    (counter) => actionDecorations.countOf(counter),
-    // 登録した作品の種類（設計書6.109.7）。走査が読み終えた分だけを借りる
-    () => registry.list().map((work) => treeProvider.scannedKindOf(work.id))
-  );
-  // 作品を1つ読み終えるたびに、種類で隠すものが変わったかを見る
-  context.subscriptions.push(
-    treeProvider.onDidLoadWork(() => actionProvider.refreshKinds())
-  );
-  const actionView = vscode.window.createTreeView("novelai.actions", {
-    treeDataProvider: actionProvider,
-  });
-  // 画面での開閉を控えて次回に引き継ぐ。
-  // VS Code は collapsibleState を作った時点の値でしか描かないため、
-  // こちら側で覚えておかないと再読み込みで既定へ戻る
-  actionView.onDidExpandElement((event) => {
-    if (event.element.type !== "action") {
-      actionProvider.setExpanded(nodeKey(event.element), true);
-    }
-  });
-  actionView.onDidCollapseElement((event) => {
-    if (event.element.type !== "action") {
-      actionProvider.setExpanded(nodeKey(event.element), false);
-    }
-  });
-  context.subscriptions.push(actionView);
 
   /*
     **選んだ作品**（設計書6.124.5）。メニュー・相談・作品一覧・メニューからの実行が、
@@ -3614,8 +3570,9 @@ export async function activate(
   */
   let joinedWorks: readonly WorkEntry[] = [];
   let joinedWorksRead = 0;
+  const selectableWorks = (): readonly WorkEntry[] => (isEditorMode() ? joinedWorks : registry.list());
   const selectedWork = new SelectedWork<WorkEntry>({
-    works: () => (isEditorMode() ? joinedWorks : registry.list()),
+    works: selectableWorks,
     workIdOfFile: (filePath) => findWorkForPath(registry, filePath)?.id,
     memory: {
       read: () => context.globalState.get<string>(SELECTED_WORK_KEY),
@@ -3627,7 +3584,7 @@ export async function activate(
   const refreshSelectableWorks = async (): Promise<void> => {
     const read = ++joinedWorksRead;
     if (isEditorMode()) {
-      // 印を読めなければ、編集者メニューと同じく絞らない
+      // 印を読めなければ絞らない
       const joined = await joinedWorksOf(registry.list()).catch(() => registry.list());
       // 読んでいる間に登録やモードが変わっていれば、あとから始まった回に任せる
       if (read !== joinedWorksRead) return;
@@ -3637,7 +3594,8 @@ export async function activate(
   };
   void refreshSelectableWorks();
   context.subscriptions.push(
-    registry.onDidChange(() => void refreshSelectableWorks()),
+    // 選んだ作品が同じでも、作品の並びと題は替わる。並びをそろえてからメニューを読み直す
+    registry.onDidChange(() => void refreshSelectableWorks().then(() => mainMenu.refresh())),
     linkWorkTreeSelection({
       view: treeView,
       workRow: (workId) => treeProvider.workRow(workId),
@@ -3646,83 +3604,82 @@ export async function activate(
     { dispose: () => { selectedWorkNow = undefined; } }
   );
 
+  /** メニューが同期の状態を読ませた作品（1作品につき1回だけ。読みが重ならないように） */
+  const syncStatusAsked = new Set<string>();
   /*
-    詳細メニューの見出しの右に、いまの作品とバージョンを出す。詳細メニューの操作は
-    訊かずにこの作品で動くので、名前は送っても隠れない所に置く（設計書6.124.5）。
-    バージョンは作者の依頼（2026-09-22「開いたときにバージョンがわかるようどこか邪魔に
-    ならないところに」）。**package.json から読む**——写しを置くと、上げ忘れた日に嘘をつく
+    **メニュー**（設計書6.124.5）。押す操作は全部ここに並び、上に出ている作品で動く。
+    編集者モードでは、同じビューの中身が校閲の手順に替わる
   */
-  const updateActionViewDescription = (): void => {
-    const { version } = context.extension.packageJSON as { version?: string };
-    const work = selectedWork.work();
-    actionView.description = detailMenuDescription(
-      work ? abbreviateTitle(work.title) : undefined,
-      registry.list().length > 0,
-      version
-    );
-  };
-  updateActionViewDescription();
-  // 題を変えたときは選んだ作品の知らせが来ないので、登録簿の変化でも書き直す
-  context.subscriptions.push(
-    selectedWork.onDidChange(updateActionViewDescription),
-    registry.onDidChange(updateActionViewDescription)
-  );
-
-  // 作品づくりの流れ（1.作品登録 → … → 7.電子出版等）に沿った入口。
-  // **操作の実体は詳細メニューの定義を参照するだけ**で、ここには持たない。
-  // 最上段に出ている作品を引数に載せて渡すので、押すたびに作品を訊かれない
-  const stepProvider = new StepMenuProvider(
-    registry,
-    {
-      get: () => selectedWork.saved(),
-      set: (id) => (id === undefined ? selectedWork.close() : selectedWork.select(id)),
+  const mainMenu = new MainMenuPanel({
+    extensionUri: context.extensionUri,
+    readState: createMainMenuStateReader({
+      readJoinedWorks: refreshSelectableWorks,
+      selectableWorks,
+      selectedWork: () => selectedWork.work(),
+      mode: () => (isEditorMode() ? "editor" : "author"),
+      runtimeAllowsProcesses: processCommandsUsableHere,
+      countOfWork: (workId, counter) => actionCounts.countOfWork(workId, counter),
+      // **package.json から読む**——写しを置くと、上げ忘れた日に嘘をつく
+      version: (context.extension.packageJSON as { version?: string }).version,
+      readFacts: (work) =>
+        readEditorMenuFacts(work, {
+          syncStatus: (target) => {
+            const status = gitSync.statusFor(target.id);
+            /*
+              **まだ一度も読んでいない作品は、ここで1回だけ読ませる**（取得はしない）。起動のときの点検が
+              終わるまで同期の見張りの控えが空のことがあり（画面テストで90秒空のままの回があった）、
+              そのあいだ「1. 最新原稿の受け取り」が「GitHub の状態を読めていません」のままになる。
+              読み終えると見張りの知らせ（`onDidChange`）で描き直る
+            */
+            if (!status && canRunProcesses() && !syncStatusAsked.has(target.id)) {
+              syncStatusAsked.add(target.id);
+              void gitSync.refresh(target, { fetch: false, notify: false }).catch(() => undefined);
+            }
+            return status;
+          },
+          decisionMemory: globalDecisionMemory,
+        }),
+    }),
+    currentWorkId: () => selectedWork.id(),
+    currentMode: () => (isEditorMode() ? "editor" : "author"),
+    runCommand: (command, args) => vscode.commands.executeCommand(command, ...args),
+    selectWork: (id) => {
+      const work = selectableWorks().find((entry) => entry.id === id);
+      if (work) chooseWork(work);
     },
-    {
-      get: () => context.globalState.get<string[]>(STEP_GROUPS_KEY, []),
-      set: (groups) => rememberInBackground(STEP_GROUPS_KEY, groups),
+    closeWork: () => selectedWork.close(),
+    search: searchMenu,
+    /*
+      光らせる頼みで、まだ開いていないメニューを出す。「他のメニュー非表示」や相談に集中する
+      表示で隠れているときは、先に出し直す（隠れたままでは前へ出せない。`novelai.openChat` と同じ）
+    */
+    openView: async () => {
+      if (menuHiddenBySolo(soloViewNow)) await setSoloView(undefined);
+      if (chatFocusNow) await setChatFocus(false);
+      await vscode.commands.executeCommand(`${MAIN_MENU_VIEW_ID}.focus`, { preserveFocus: true });
     },
-    // **選んだ作品だけを数える**（設計書6.29）。詳細メニューの合算とは別
-    (counter, workId) => actionDecorations.countOfWork(workId, counter)
-  );
-  // どこで作品が替わっても、最上段の作品名と下の並びを描き直す
-  // （編集者メニューは、この描き直しに相乗りする）
+  });
   context.subscriptions.push(
-    selectedWork.onDidChange(() => stepProvider.refresh())
+    vscode.window.registerWebviewViewProvider(MAIN_MENU_VIEW_ID, mainMenu, {
+      // 探す欄に打った字と、開いた所を残す
+      webviewOptions: { retainContextWhenHidden: true },
+    }),
+    // どこで作品が替わっても、上の作品名と下の並びをそろえる
+    selectedWork.onDidChange(() => void mainMenu.refresh()),
+    // 選んだ作品を読み直し終えたら、種類・形式で絞る並びも直す（設計書6.109.7）
+    treeProvider.onDidLoadWork((workId) => {
+      if (workId === selectedWork.id()) void mainMenu.refresh();
+    }),
+    // 同期の状態は、編集者の手順の印にだけ使う（提案を置くと「記録していない変更」が増える）
+    gitSync.onDidChange(() => {
+      if (isEditorMode()) void mainMenu.refresh();
+    })
   );
-  const stepView = vscode.window.createTreeView("novelai.steps", {
-    treeDataProvider: stepProvider,
-  });
-  // 開閉を控えて次回に引き継ぐ（詳細メニューと同じ理由）
-  stepView.onDidExpandElement((event) => {
-    if (event.element.type === "step" || event.element.type === "section") {
-      stepProvider.setExpanded(stepNodeKey(event.element), true);
-    }
-  });
-  stepView.onDidCollapseElement((event) => {
-    if (event.element.type === "step" || event.element.type === "section") {
-      stepProvider.setExpanded(stepNodeKey(event.element), false);
-    }
-  });
-  // 見出しの薄字には、下の操作が使えない状態の注意（未登録・未選択）だけを出す。
-  // 作品名は出さない（2026-08-27 に出したが、翌日に作者が撤回。最上段の
-  // 「選択作品：〜」の行が代わりを務める。`stepViewDescription` を参照）
-  const updateStepViewDescription = (): void => {
-    stepView.description = stepViewDescription(
-      stepProvider.selectedWork(),
-      registry.list().length > 0
-    );
-  };
-  updateStepViewDescription();
-  // 選び直し・作品の増減・件数の数え直しは、すべてこのイベントを通る
-  context.subscriptions.push(
-    stepProvider.onDidChangeTreeData(() => updateStepViewDescription())
-  );
-  context.subscriptions.push(stepView);
 
   /*
     **AI に届くかの見張り**（設計書6.120。作者の決め 2026-11-30）。起動のあと1回・
     窓に戻ったとき・AI の設定を変えたときに確かめ、灰色の顔ぶれが変わったら
-    両方のメニューと原稿エディターの右クリックを描き直す
+    メニューと原稿エディターの右クリックを描き直す
   */
   {
     aiRegistry.setReachabilityGate((feature) => passAiGate(aiRegistry, [feature]));
@@ -3730,70 +3687,21 @@ export async function activate(
       passAiCommandGate(aiRegistry, command, label);
     context.subscriptions.push(
       startAiReachabilityWatch(context, aiRegistry, () => {
-        actionProvider.refresh();
-        stepProvider.refresh();
+        void mainMenu.refresh();
         refreshAllManuscriptAiReach();
       })
     );
   }
 
   /*
-    **編集者メニュー**（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者モードでだけ、横の枠の
-    一番上に出る（`package.json` の `when`）。選んだ作品は、ほかの画面と同じ1つを読む
-  */
-  /** 編集者メニューが同期の状態を読ませた作品（1作品につき1回だけ。読みが重ならないように） */
-  const editorMenuStatusAsked = new Set<string>();
-  const editorMenuProvider = new EditorMenuProvider(
-    registry,
-    {
-      get: () => selectedWork.saved(),
-      set: (id) => (id === undefined ? selectedWork.close() : selectedWork.select(id)),
-    },
-    (work) =>
-      readEditorMenuFacts(work, {
-        syncStatus: (target) => {
-          const status = gitSync.statusFor(target.id);
-          /*
-            **まだ一度も読んでいない作品は、ここで1回だけ読ませる**（取得はしない）。起動のときの点検が
-            終わるまで同期の見張りの控えが空のことがあり（画面テストで90秒空のままの回があった）、
-            そのあいだ「1. 最新原稿の受け取り」が「GitHub の状態を読めていません」のままになる。
-            読み終えると見張りの知らせ（`onDidChange`）で描き直る
-          */
-          if (!status && canRunProcesses() && !editorMenuStatusAsked.has(target.id)) {
-            editorMenuStatusAsked.add(target.id);
-            void gitSync.refresh(target, { fetch: false, notify: false }).catch(() => undefined);
-          }
-          return status;
-        },
-        decisionMemory: globalDecisionMemory,
-      }),
-    // 編集者モードでは自分の作品を出さない（作者の指示 2026-11-05 夜。設計書5.6.6）
-    joinedWorksOf
-  );
-  const editorMenuView = vscode.window.createTreeView("novelai.editorMenu", {
-    treeDataProvider: editorMenuProvider,
-  });
-  context.subscriptions.push(editorMenuView);
-  /*
-    読み直す合図：選び直し・件数の数え直し（簡単ステップメニューの描き直しに相乗りする）・
-    同期の状態の変化（提案を置くと「記録していない変更」が増える）・命令の終わり。
-    **作者モードでは読まない**（ビューが出ていないのに台帳を読みに行かない）
-  */
-  const refreshEditorMenu = (): void => {
-    if (isEditorMode()) editorMenuProvider.refresh();
-  };
-  context.subscriptions.push(
-    stepProvider.onDidChangeTreeData(refreshEditorMenu),
-    gitSync.onDidChange(refreshEditorMenu)
-  );
-  /*
     命令の終わりには、選んでいる作品の同期の状態も読み直す（取得はしない）。提案を置くと
-    「記録していない変更」が増え、それが「まだ返していません」の手がかりになる
+    「記録していない変更」が増え、それが「まだ返していません」の手がかりになる。
+    **作者モードでは読まない**（手順が出ていないのに台帳を読みに行かない）
   */
   afterAnyCommand = () => {
     if (!isEditorMode()) return;
-    editorMenuProvider.refresh();
-    const work = editorMenuProvider.selectedWork();
+    void mainMenu.refresh();
+    const work = selectedWork.work();
     if (work && canRunProcesses()) {
       void gitSync.refresh(work, { fetch: false, notify: false }).catch(() => undefined);
     }
@@ -3807,17 +3715,48 @@ export async function activate(
    * 全作品を数える（起動直後・登録簿の変化・提案パネルの戻り・外部アクセスの見張り）
    */
   const refreshActionBadges = (workId?: string): void => {
-    void actionDecorations.refresh(workId).then(() => {
-      actionProvider.refresh();
-      // 同じ操作が2つのメニューに出るので、両方を引き直す
-      stepProvider.refresh();
-    });
+    void actionCounts.refresh(workId).then(() => mainMenu.refresh());
+  };
+
+  /**
+   * 種類（作品の設定）か形式（プロット）が、この画面の外で書き換わったかもしれない——同期の取り込み・
+   * 別の窓・外の道具。控えを捨てないと、メニューも一覧も前の種類のまま並ぶ
+   */
+  const workTypeMayHaveChanged = (workId?: string): void => {
+    invalidateWorkFormat(workId);
+    invalidateWorkKind(workId);
+    void mainMenu.refresh();
+  };
+
+  /**
+   * 作者が作品を選んだ（メニューの作品の欄・選ぶ窓）。どこから選んでも同じことをする
+   */
+  const chooseWork = (work: WorkEntry): void => {
+    selectedWork.select(work.id);
+    // 作者が作品を選んだのは「作品を開いた」合図。名前が変わった話があれば訊く（6.68.2）。
+    // 話の名前を直せるのは作者だけ
+    if (!isEditorMode()) void renameDriftChecker.checkOnOpen(work);
+    // **件数は選んだ作品のもの**なので、切り替えたら出し直す。
+    // **選び直したら全作品を数え直す**（86fcc341 より前と同じ。2026-10-30、母艦の再レビュー）。
+    // MCP サーバー（別のプロセス）が承認待ちを書いた作品は、選んでいない作品でも
+    // こちらに合図が来ない。選び直しは押す回数の少ない操作なので、見張りを足すより軽い
+    refreshActionBadges();
+  };
+
+  /**
+   * 作者が作品を追加した。その作品を選んだ作品にする（設計書6.124.5）。
+   *
+   * まとめて何作も登録した回は、どれを書くのか決まらないので選び直さない。編集者モードで
+   * 選べるのは参加した作品だけで、参加の道は自分で選ぶ
+   */
+  const selectAddedWork = (added: readonly WorkEntry[]): void => {
+    if (added.length === 1 && !isEditorMode()) selectedWork.select(added[0].id);
   };
   /*
-    **モードを切り替えた瞬間に、簡単ステップメニューの並びを替える**（作者の指示
-    2026-11-01。設計書6.29.6）。編集者モードでは編集部の流れの段に替わる。
+    **モードを切り替えた瞬間に、メニューの中身を替える**（作者の指示 2026-11-01。
+    設計書6.29.6）。編集者モードでは校閲の手順が上に並ぶ。
     「作者／編集者切替」を押した道だけでなく、設定画面で novelai.mode を直した道も
-    同じに効くよう、設定の変化を見る。押せる操作も変わるので詳細メニューも描き直す
+    同じに効くよう、設定の変化を見る
   */
   // 相談の目次・マニュアルが入口を言うときも、いまのモードで画面に出るかを見る
   // （`actionEntrance.ts` の `entranceOf`。2026-11-01）
@@ -3828,20 +3767,16 @@ export async function activate(
       void syncEditorModeContext();
       setActiveModeForGuide(isEditorMode() ? "editor" : "author");
       // 編集者モードで選べるのは参加した作品だけ
-      void refreshSelectableWorks();
-      stepProvider.refresh();
-      actionProvider.refresh();
-      editorMenuProvider.refresh();
+      void refreshSelectableWorks().then(() => mainMenu.refresh());
       /*
-        **編集者モードへ切り替えたら、編集者メニューを開いて前へ出す**（作者の指示 2026-11-05 夜
+        **編集者モードへ切り替えたら、メニューを開いて前へ出す**（作者の指示 2026-11-05 夜
         「一番上に編集者専用のメニュー」）。ほかのビューを畳む命令は VS Code に無いので、
         前へ出すまでにする。起動のたびには出さない（`viewVisibility.ts` の考え方）
       */
       if (isEditorMode()) {
         // 前へ出せなくても切り替えは済んでいるので止めない。ただ黙らせず、ログに残す
-        // （ブラウザ版で「No view is registered with id: novelai.editorMenu」が出た。実機確認 84）
-        void vscode.commands.executeCommand("novelai.editorMenu.focus").then(undefined, (error: unknown) =>
-          logFailure("編集者メニューを前へ出せなかった", {
+        void vscode.commands.executeCommand(`${MAIN_MENU_VIEW_ID}.focus`).then(undefined, (error: unknown) =>
+          logFailure("編集者モードのメニューを前へ出せなかった", {
             詳細: error instanceof Error ? error.message : String(error),
           })
         );
@@ -3863,6 +3798,7 @@ export async function activate(
     if (repositoryChangeTimer) clearTimeout(repositoryChangeTimer);
     repositoryChangeTimer = setTimeout(() => {
       repositoryChangeTimer = undefined;
+      workTypeMayHaveChanged();
       refreshActionBadges();
     }, 500);
   });
@@ -3886,10 +3822,16 @@ export async function activate(
    * 提案パネルはこの下で作るので、作り終えて入れるまでは何もしない
    */
   let followEdits: ((work: WorkEntry, changedFiles: readonly string[]) => void) | undefined;
-  const folderWatchers = new WorkFolderWatchers((work, changedFiles) => {
-    treeProvider.refresh(work.id);
-    followEdits?.(work, changedFiles);
-  }, folderWatchHub);
+  const folderWatchers = new WorkFolderWatchers(
+    (work, changedFiles) => {
+      // 一覧の話の呼び方（第3話・3本目）も形式で決まるので、控えを捨てるのが先
+      if (changedFiles.some((file) => path.basename(file).toLowerCase() === "plot.md")) workTypeMayHaveChanged(work.id);
+      treeProvider.refresh(work.id);
+      followEdits?.(work, changedFiles);
+    },
+    folderWatchHub,
+    (work) => workTypeMayHaveChanged(work.id)
+  );
   folderWatchers.sync(registry.list());
   context.subscriptions.push(
     folderWatchers,
@@ -4567,22 +4509,10 @@ export async function activate(
   /*
     画面で指しながらの案内（設計書6.104。第1段）。
 
-    **光らせる先は、ここでしか渡せない。** 3つのツリーは
-    `createTreeView` の戻り値で、拡張機能の起動の途中にしか無い。
     押されたことを拾う口も、コマンド登録の包みに相乗りする形でここで繋ぐ
     ——案内していないあいだは何も起きない。
   */
-  const actionSpotlight = createActionSpotlight({
-    stepView,
-    stepProvider,
-    actionView,
-    actionProvider,
-    // 編集者モードでは一番上の編集者メニューを先に探す（設計書6.118）
-    editorMenu: { view: editorMenuView, provider: editorMenuProvider, active: isEditorMode },
-    // 選ぶだけでは薄くて気づけなかった（作者の報告、2026-09-22）。
-    // 指している項目に「▶」の印を残す先を渡す
-    marker: actionDecorations,
-  });
+  const actionSpotlight = createActionSpotlight(mainMenu);
   workChatPanel.setTourSpotlight(actionSpotlight);
   onCommandFinished = (command) => workChatPanel.notifyCommandRun(command);
 
@@ -4697,14 +4627,11 @@ export async function activate(
     // **入口はビューごとに分ける。** 「どのビューを残すか」を後から訊く形にすると、
     // 押したビューを残したいだけなのに選択画面が1枚挟まる
     registerCommand("novelai.soloWorks", () => setSoloView("works")),
-    registerCommand("novelai.soloSteps", () => setSoloView("steps")),
-    registerCommand("novelai.soloEditorMenu", () => setSoloView("editorMenu")),
-    registerCommand("novelai.soloActions", () => setSoloView("actions")),
+    registerCommand("novelai.soloMenu", () => setSoloView("menu")),
     registerCommand("novelai.soloChat", () => setSoloView("chat")),
     registerCommand("novelai.showAllViews", () => setSoloView(undefined))
   );
-  // 3つのツリー（作品一覧・詳細メニュー・簡単ステップ）と、2つのパネル
-  // （提案・AIに相談）を登録し終えた所。ここまでが「画面の登録」（設計書6.107）
+  // 作品一覧と、3つのパネル（メニュー・提案・AIに相談）を登録し終えた所。ここまでが「画面の登録」（設計書6.107）
   startupTiming.mark("画面の登録");
 
   /**
@@ -4721,16 +4648,16 @@ export async function activate(
     // 印の名前は `viewVisibility.ts` が持つ。写しを作ると、
     // 起動時に戻すつもりの印と別のものを立ててしまう
     await vscode.commands.executeCommand("setContext", FOCUS_CHAT_KEY, on);
+    chatFocusNow = on;
   }
 
   /**
    * 1つのメニューだけを残して、ほかを引っ込める（作者の依頼、2026-08-29）。
    *
-   * 左側には4つのビュー（作品一覧・簡単ステップメニュー・詳細メニュー・
-   * AIに相談）が縦に並ぶ。畳んでも見出しの行は残るので、1つを大きく使いたい
+   * 左側には3つのビュー（メニュー・作品一覧・AIに相談）が縦に並ぶ。畳んでも見出しの行は残るので、1つを大きく使いたい
    * ときに邪魔になる。
    *
-   * 渡すのは残すビューの短い名前（"works" | "steps" | "actions" | "chat"）で、
+   * 渡すのは残すビューの短い名前（"menu" | "works" | "chat"）で、
    * `package.json` のビューの `when` がこの印を見て出し入れする。
    * `undefined` を渡すと印が消えて、全部が戻る。
    *
@@ -4748,8 +4675,9 @@ export async function activate(
    * 起動時に `resetViewVisibility` で入れ直している。
    */
   async function setSoloView(view: string | undefined): Promise<void> {
-    await vscode.commands.executeCommand("setContext", SOLO_VIEW_KEY, view);
-    soloViewNow = view;
+    const name = soloViewName(view);
+    await vscode.commands.executeCommand("setContext", SOLO_VIEW_KEY, name);
+    soloViewNow = name;
   }
   /**
    * いま立てている「1つだけ残す」の印。**`setContext` は書くだけで読み返せない**ので、
@@ -4757,6 +4685,8 @@ export async function activate(
    * 起動時は `resetViewVisibility` で印を外しているので、初めは undefined
    */
   let soloViewNow: string | undefined;
+  /** いま相談に集中する表示か。光らせる前に、メニューが隠れているかを知るために控える */
+  let chatFocusNow = false;
 
   // ─── AIの独り言（設計書6.21） ───
   const chatter = new ChatterService({
@@ -4783,8 +4713,8 @@ export async function activate(
     // 独り言のために払う費用としては大きすぎる
     unextractedEpisodes: (work) => countUnextractedEpisodes(work),
     counts: () => ({
-      pendingUpdates: actionDecorations.countOf("pendingUpdates"),
-      mergeCandidates: actionDecorations.countOf("mergeCandidates"),
+      pendingUpdates: actionCounts.countOf("pendingUpdates"),
+      mergeCandidates: actionCounts.countOf("mergeCandidates"),
     }),
     // **本文を読んだ感想**（設計書6.21.4）。相談パネルへ出るものなので、
     // 割当も相談（`chat`）に相乗りする。有料かどうかは向こうでも見る
@@ -4978,16 +4908,16 @@ export async function activate(
         invalidateWorkKind();
         // メモの印も読み直し、開いている原稿の付箋の色と字数を出し直す（設計書6.40.8）
         void refreshManuscriptMemoMarkers();
-        // ステップの種類の絞り込みも読み直す（設計書6.109.7）
-        stepProvider.invalidateFormats();
+        // メニューの種類の絞り込みも読み直す（設計書6.109.7）
+        void mainMenu.refresh();
       }
       // プロットを書き換えたら形式を読み直す。作者が「## 形式」を
       // 直したのに一覧が「第3話」のままでは、直った気がしない
       if (path.basename(document.fileName).toLowerCase() === "plot.md") {
         invalidateWorkFormat();
-        // 簡単ステップメニューも、タイプで絞ったものを並べ直す（設計書6.70.1）。
+        // メニューも、タイプで絞ったものを並べ直す（設計書6.70.1）。
         // 忘れると、タイプを変えたのに前のタイプの並びが残る
-        stepProvider.invalidateFormats();
+        void mainMenu.refresh();
         // 「主要登場人物」に書き足した人を、設定資料の更新案として積む
         // （設計書6.4.9）。**台帳へは書かない**——承認待ちに積むだけで、
         // 反映は作者が「更新分を反映」で承認したときに起きる。
@@ -5171,7 +5101,9 @@ export async function activate(
      * `knownSingleWork` を立てる。渡さなければこれまでどおり、書庫かどうかを
      * 中身から見分ける
      */
-    options: CollectionOptions = {}
+    options: CollectionOptions = {},
+    /** 登録した作品を、選んだ作品にするか（作者が押して追加した道だけ） */
+    select = true
   ): Promise<WorkEntry | undefined> {
     // **書庫かもしれない。** 中に作品フォルダーが並んでいたら、
     // まとめて登録する（設計書5.7）。作品そのものならこれまで通り進む。
@@ -5183,6 +5115,7 @@ export async function activate(
     );
     if (collection.handled) {
       if (collection.added.length > 0) {
+        if (select) selectAddedWork(collection.added);
         treeProvider.refreshRoot();
         highlighter.invalidate();
       }
@@ -5211,6 +5144,7 @@ export async function activate(
       return undefined;
     }
     if (!entry) return undefined;
+    if (select) selectAddedWork([entry]);
 
     // **登録はもう済んでいる。** ここから先（文字数の集計）で失敗しても、
     // 一覧の更新まで巻き添えにしない。以前は `scanWork` を囲っておらず、
@@ -5340,7 +5274,8 @@ export async function activate(
       const { collectUnregisteredWorks } = await import(
         "./features/collectUnregisteredWorks.js"
       );
-      await collectUnregisteredWorks(registry, () => {
+      await collectUnregisteredWorks(registry, (added) => {
+        selectAddedWork(added);
         treeProvider.refreshRoot();
         highlighter.invalidate();
       });
@@ -5389,6 +5324,7 @@ export async function activate(
       const { addWorkFromGithub } = await import("./features/addWorkFromGithub.js");
       const entries = await addWorkFromGithub(registry, { url: row.work.remoteUrl });
       if (entries.length === 0) return;
+      selectAddedWork(entries);
       // 登録で一覧の読み直しが走り、取り寄せた作品の行は「ほかの機械の作品」から消える
       treeProvider.refreshRoot();
       highlighter.invalidate();
@@ -5549,6 +5485,7 @@ export async function activate(
 
     const entry = await addCreatedWork(folderPath, title.trim());
     if (!entry) return CHECK_FAILED;
+    selectAddedWork([entry]);
 
     /*
       **タイプの在り処はプロットの `## 形式` ひとつ**（設計書6.4.5・6.70）。
@@ -5568,7 +5505,7 @@ export async function activate(
         // タイプを書けなくても作品は作れている。**作業を止めない**
         vscode.window.showWarningMessage(
           `作品タイプをプロットへ書けませんでした（${String(e)}）。` +
-            // 詳細メニューの名前と揃える（`actionList.ts` の label）。
+            // メニューの名前と揃える（`actionTree.ts` の label）。
             // 画面の案内が、実際に押す項目と違う名前を言わないように
             "「形式・ジャンル」からやり直せます。"
         );
@@ -5664,12 +5601,12 @@ export async function activate(
 
           書き換えたのはプロットのファイルそのものなので、保存の合図
           （`onDidSaveTextDocument`）は流れてこない。覚えている形式を
-          捨てないと、一覧の見出しも右クリックもステップも前のタイプの
+          捨てないと、一覧の見出しも右クリックもメニューも前のタイプの
           ままで、**変えたのに何も起きていないように見える。**
         */
         invalidateWorkFormat(work.id);
         treeProvider.refresh(work.id);
-        stepProvider.invalidateFormats(work.id);
+        void mainMenu.refresh();
         return CHECK_COMPLETED;
       }
     ),
@@ -5716,9 +5653,8 @@ export async function activate(
         // 開いている執筆統計の「目安」の列と「種類の目安」の札も出し直す
         // （ブラウザ版の実機確認、2026-09-25。閉じて開き直すまで出なかった）
         await refreshWritingStatsPanel(work, deviceId);
-        // 種類で絞る並び（設計書6.109.7）も読み直す。詳細メニューは
-        // 作品一覧が読み直し終えた合図（onDidLoadWork）で並べ直す
-        stepProvider.invalidateFormats(work.id);
+        // 種類で絞る並び（設計書6.109.7）も読み直す。覚えていた種類は書いた側が捨てている
+        void mainMenu.refresh();
         return CHECK_COMPLETED;
       }
     ),
@@ -5791,6 +5727,7 @@ export async function activate(
       );
       const entries = await addWorkFromGithub(registry);
       if (entries.length === 0) return;
+      selectAddedWork(entries);
       treeProvider.refreshRoot();
       // 取り寄せた作品の設定が用語ハイライトの材料になる
       highlighter.invalidate();
@@ -5971,16 +5908,17 @@ export async function activate(
   );
 
   /*
-    編集者メニューの一番上（作品の行）から呼ばれる（作者の指示 2026-11-05 夜。設計書5.6.6）。
+    編集者モードで作品を選ぶ窓（作者の指示 2026-11-05 夜。設計書5.6.6）。
     参加している作品から選び直す。**作品を足す口も同じ選択肢に置く**——編集者が作品を
     切り替えようとして、目当ての作品がまだ無いと気づく場所がここだから
   */
   context.subscriptions.push(
     registerCommand("novelai.chooseEditorWork", async () => {
       // 参加した作品だけを並べる（自分の作品は出さない。設計書5.6.6）
-      const works = await editorMenuProvider.editorWorks();
-      const current = editorMenuProvider.selectedWork();
-      // 名前は編集者メニューの行と同じ（作者の答え 2026-11-29「メニューに使うなら「招待から作品を追加」」）
+      await refreshSelectableWorks();
+      const works = selectableWorks();
+      const current = selectedWork.work();
+      // 名前はメニューの行と同じ（作者の答え 2026-11-29「メニューに使うなら「招待から作品を追加」」）
       const addLabel = "招待から作品を追加";
       const picked = await showQuickPickKeepingFocus(
         [
@@ -6001,8 +5939,7 @@ export async function activate(
         return;
       }
       if (!("work" in picked)) return;
-      selectedWork.select(picked.work.id);
-      refreshActionBadges();
+      chooseWork(picked.work);
     }),
     // 置いた提案の一覧と、作者の採否（読むだけ。本文の場所へ飛べる）
     registerCommand("novelai.listPlacedProposals", async (node?: WorkNode) => {
@@ -6018,7 +5955,7 @@ export async function activate(
     })
   );
 
-  // 作品を選ぶ窓。簡単ステップメニューの最上段から呼ばれ、選んだ作品は
+  // 作品を選ぶ窓（コマンドパレットから）。選んだ作品は
   // メニュー・相談・作品一覧の全部に効く（設計書6.124.5）
   context.subscriptions.push(
     registerCommand("novelai.chooseStepWork", async () => {
@@ -6047,15 +5984,7 @@ export async function activate(
         { title: "作品選択" }
       );
       if (!picked || !("work" in picked)) return;
-      selectedWork.select(picked.work.id);
-      // 作者が作品を選んだのは「作品を開いた」合図。名前が変わった話があれば訊く（6.68.2）
-      void renameDriftChecker.checkOnOpen(picked.work);
-      // **末尾の件数は選んだ作品のもの**なので、切り替えたら出し直す
-      // （そうしないと、前の作品の件数が並んだままになる）。
-      // **選び直したら全作品を数え直す**（86fcc341 より前と同じ。2026-10-30、母艦の再レビュー）。
-      // MCP サーバー（別のプロセス）が承認待ちを書いた作品は、選んでいない作品でも
-      // こちらに合図が来ない。選び直しは押す回数の少ない操作なので、見張りを足すより軽い
-      refreshActionBadges();
+      chooseWork(picked.work);
     })
   );
 
@@ -6214,7 +6143,7 @@ export async function activate(
         /*
           **編集者モードでは「この作品の編集終了」として訊く**（作者の指示 2026-11-05 夜。
           設計書5.6.6）。中身は同じ登録の解除で、取り寄せたフォルダーは残す。返していない提案は
-          解除すると編集者メニューから返せなくなるので、先に返すよう添える
+          解除するとメニューの手順から返せなくなるので、先に返すよう添える
         */
         const editor = isEditorMode();
         const confirmLabel = editor ? "編集を終える" : "登録を解除";
@@ -6881,7 +6810,7 @@ export async function activate(
           title: "IME辞書を書き出す作品を選択",
           // **印は「何作品が古いか」しか言わない。** どの作品を書き出し直せば
           // よいのかは、選ぶ場面でしか分からなかった（作者の指摘、2026-08-27）。
-          // 数え方は `ActionDecorationProvider` の staleImeDictionary と
+          // 数え方は `ActionCounts` へ渡す staleImeDictionary と
           // 同じ式にする。別の式で見ると、印と内訳が食い違う
           annotate: async (candidate) => {
             try {
@@ -7051,7 +6980,7 @@ export async function activate(
           title: "重複をまとめる作品を選択",
           // **印（例：13）は全作品の合計**なので、どの作品に何組あるかは
           // ここで出さないと分からない（作者の指摘、2026-08-27）。
-          // 数え方は `ActionDecorationProvider` の mergeCandidates と
+          // 数え方は `ActionCounts` へ渡す mergeCandidates と
           // 同じ式にする。別の式で数えると、印の合計と内訳が食い違い、
           // どちらが正しいのか作者に判断できなくなる
           annotate: async (candidate) => {
@@ -9555,6 +9484,18 @@ export async function activate(
     )
   );
 
+  /*
+    前に出ている原稿を書き換える操作（ルビ・傍点・投稿サイトルビ取込・口述文整形）が、
+    メニューで選んでいる作品と違う作品の原稿を書き換えないための確かめ（設計書6.124.5）
+  */
+  const frontTargetOf = (arg: unknown): FrontManuscriptTarget => ({
+    ...(isWorkRefArg(arg) ? { work: arg.work } : {}),
+    workOf: (filePath) => workOfPath(registry, filePath),
+  });
+  const stopsNotation = (arg: unknown): boolean => {
+    const filePath = notationTargetPath(frontManuscript());
+    return filePath !== undefined && stopsOnOtherWork(filePath, frontTargetOf(arg));
+  };
   context.subscriptions.push(
     /*
       **前面が原稿エディターなら、そちらへ頼む**（ルビのキー Ctrl+Alt+R・
@@ -9562,11 +9503,13 @@ export async function activate(
       持たないので、素のエディター向けの addRuby／addEmphasis だけでは
       「原稿を開いて」で終わる
     */
-    registerCommand("novelai.addRuby", async () => {
+    registerCommand("novelai.addRuby", async (arg?: unknown) => {
+      if (stopsNotation(arg)) return;
       if (askNotationInActiveManuscript("ruby")) return;
       await addRuby();
     }),
-    registerCommand("novelai.addEmphasis", async () => {
+    registerCommand("novelai.addEmphasis", async (arg?: unknown) => {
+      if (stopsNotation(arg)) return;
       if (askNotationInActiveManuscript("emphasis")) return;
       await addEmphasis();
     }),
@@ -9586,7 +9529,7 @@ export async function activate(
       // （設計書6.104）。どちらもクリップボードには何も入っていない
       return copied ? CHECK_COMPLETED : CHECK_CANCELLED;
     }),
-    registerCommand("novelai.importRuby", importRuby),
+    registerCommand("novelai.importRuby", (arg?: unknown) => importRuby(frontTargetOf(arg))),
     /*
       口述で入れた文を整える（設計書6.83）。
 
@@ -9594,7 +9537,7 @@ export async function activate(
       こちらは普通のエディタで使う入口なので、範囲は**選択**で決める
       ——選んでいなければ、どこを整えるのか決めようがない。
     */
-    registerCommand("novelai.dictationClean", async () => {
+    registerCommand("novelai.dictationClean", async (arg?: unknown) => {
       const editor = vscode.window.activeTextEditor;
       if (!editor) {
         void vscode.window.showInformationMessage(
@@ -9602,6 +9545,7 @@ export async function activate(
         );
         return;
       }
+      if (stopsOnOtherWork(fromUri(editor.document.uri), frontTargetOf(arg))) return;
       if (editor.selection.isEmpty) {
         void vscode.window.showInformationMessage(
           "口述で入れたところを選んでから実行してください。" +
@@ -9907,7 +9851,7 @@ export async function activate(
       const { joinAsEditor } = await import("./features/joinAsEditor.js");
       const joined = await joinAsEditor(registry);
       if (joined) {
-        // 参加で登録した印（編集者メニューは、この印のある作品だけを出す。設計書5.6.6）。
+        // 参加で登録した印（編集者モードのメニューは、この印のある作品だけを出す。設計書5.6.6）。
         // もう参加していた作品にも付ける（0.127.x までに参加した作品は印が無い）
         if (!joined.work.joinedAsEditor) await registry.markJoinedAsEditor(joined.work.id);
         // 参加した作品（もう参加していた作品）を選ぶ
@@ -9968,7 +9912,7 @@ export async function activate(
         await finishReviewAndReturn(work, { works: registry.list() });
         /*
           返したあとの同期の状態（送っていない記録が0）を読み直す。返す処理は見張りを通さずに
-          git を直に呼ぶので、読み直さないと編集者メニューの「6」がしばらく「まだ返していません」のまま
+          git を直に呼ぶので、読み直さないとメニューの手順の「6」がしばらく「まだ返していません」のまま
           （画面テスト editorMenuFlow で見つけた）
         */
         await gitSync.refresh(work, { fetch: false, notify: false }).catch(() => undefined);
@@ -10228,11 +10172,16 @@ export async function activate(
     note の記事のバックアップの取り込み（設計書6.121）。ヘルパーの合図（下の受け口）と、合図を切っている
     作者がメニューから押す道の2つ。どちらもクリップボードの封筒を読む
   */
-  const runNoteBackupImport = () =>
-    importNoteBackup({
+  const runNoteBackupImport = (onAdded?: (entry: WorkEntry) => void) => {
+    const told = async (adding: Promise<WorkEntry | undefined>): Promise<WorkEntry | undefined> => {
+      const entry = await adding;
+      if (entry) onAdded?.(entry);
+      return entry;
+    };
+    return importNoteBackup({
       listWorks: () => registry.list(),
-      registerNewWork: (folderPath, title) => registry.add(folderPath, title),
-      registerExistingWork: (folderPath, title) => registry.addExisting(folderPath, title),
+      registerNewWork: (folderPath, title) => told(registry.add(folderPath, title)),
+      registerExistingWork: (folderPath, title) => told(registry.addExisting(folderPath, title)),
       afterChange: async (work, change) => {
         treeProvider.refresh(work.id);
         // **執筆量の基準を置き直す**（設計書6.3.2）。置き直さないと、取り込んだ字が「今日書いた字」になる
@@ -10245,7 +10194,15 @@ export async function activate(
           /\.md$/iu.test(filePath) ? MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE : manuscriptViewTypeFor(undefined)
         ),
     });
-  context.subscriptions.push(registerCommand("novelai.importNoteBackup", runNoteBackupImport));
+  };
+  context.subscriptions.push(
+    registerCommand("novelai.importNoteBackup", async () => {
+      const added: WorkEntry[] = [];
+      await runNoteBackupImport((entry) => added.push(entry));
+      // 作者が押した回だけ、作った作品へ移る。ヘルパーの合図は、書いている途中に届く
+      selectAddedWork(added);
+    })
+  );
 
   /*
     ヘルパーからの受け口（設計書6.79.7「ヘルパーからの受け口」）。ヘルパーが読者の反応を
@@ -10278,7 +10235,7 @@ export async function activate(
             afterChange: (work) => treeProvider.refresh(work.id),
           }),
         // note の記事のバックアップ（ヘルパー 1.4.0。設計書6.121）。同じ受け口でパスを見分ける
-        importNote: runNoteBackupImport,
+        importNote: () => runNoteBackupImport(),
         // Claude Code からのセットアップの依頼（設計書6.87.18）。同じ受け口で見分ける
         handleSetupRequest: (query) =>
           handleSetupRequest(query, {
@@ -10554,8 +10511,8 @@ export async function activate(
   context.subscriptions.push(
     registerCommand("novelai.switchMode", async () => {
       await switchMode();
-      // 押せる操作が変わるので、メニューを作り直す
-      actionProvider.refresh();
+      // 押せる操作が変わるので、メニューを読み直す
+      void mainMenu.refresh();
     })
   );
 
@@ -11264,7 +11221,7 @@ function reportTypoCheckResult(
  */
 let selectedWorkNow: SelectedWork<WorkEntry> | undefined;
 
-/** 詳細メニューから押した操作へ渡す、選んだ作品。渡さないなら undefined */
+/** メニューから押した操作へ渡す、選んだ作品。渡さないなら undefined */
 function selectedWorkRefFor(command: string): WorkRef | undefined {
   const work = selectedWorkNow?.work();
   return work && detailMenuPassesWork(command) ? { type: "work", work } : undefined;
@@ -11289,7 +11246,7 @@ let followChatTarget:
   | undefined;
 
 /**
- * いま押された操作が、詳細メニューから押されたのに渡す作品が無かったものか
+ * いま押された操作が、メニューから押されたのに渡す作品が無かったものか
  * （作品を選んでいない。`core/workTarget.ts` の `DETAIL_MENU_ARGS`）。
  *
  * 入っているあいだに作品を決める所（`resolveWork`）が呼ばれたら、
@@ -11507,7 +11464,7 @@ async function resolveWorkUnrouted(
 
   /*
     順（1作品だけ → 選んだ作品 → 訊く）は `decideWorkTarget` が
-    持つ（設計書6.124.5）。詳細メニューの印を使うのは最初の1回だけ——コマンドが作品を
+    持つ（設計書6.124.5）。メニューの印を使うのは最初の1回だけ——コマンドが作品を
     決めたあとに呼ぶ別の処理まで訊き直さない
   */
   const fromMenu = detailMenuAsk !== undefined;

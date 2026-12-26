@@ -328,9 +328,11 @@ function describeWriteFailure(result: WriteTextFileResult): string {
 export async function convertToMarkdown(work: WorkEntry): Promise<boolean> {
   const active = vscode.window.activeTextEditor;
   const activePath = active ? fromUri(active.document.uri) : undefined;
-  const activeIsText = activePath
-    ? isPlainTextManuscript(activePath)
-    : false;
+  // 前に出ているのが別の作品の話なら、候補にしない（選んだ作品のつもりで別の原稿の名前を変えさせない）
+  const activeIsText =
+    activePath !== undefined &&
+    isPlainTextManuscript(activePath) &&
+    path.isPathInside(work.folderPath, activePath);
 
   const folder = await manuscriptFolder(work);
   const count = await countPlainText(folder);

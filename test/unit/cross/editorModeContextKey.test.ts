@@ -6,9 +6,8 @@ import { EDITOR_MODE_CONTEXT } from "../../../src/core/editorModeContext";
  * 編集者モードの欄の出し分けを、VS Code の設定の読み（`config.novelai.mode`）に頼らない
  * （2026-11-07 作者の実機。VS Code 1.145.2・0.130.3）。
  *
- * 拡張機能は編集者モードと読んでいた（簡単ステップメニューの手順が0個で「選択作品：」だけが出た）のに、
- * 欄の `when` の `config.novelai.mode` は editor と読まれず、簡単ステップメニューが残り、
- * 編集者メニューが出なかった。同じ設定を拡張機能と画面で別に読んでいたので、
+ * 拡張機能は編集者モードと読んでいたのに、欄の `when` の `config.novelai.mode` は editor と読まれず、
+ * 前の編集者メニューが出なかった。同じ設定を拡張機能と画面で別に読んでいたので、
  * **拡張機能が自分で印（setContext）を立て、`when` はその印だけを見る**。
  */
 const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
@@ -29,12 +28,12 @@ describe("編集者モードの出し分けは、拡張機能が立てる印で�
     expect(allWhens().filter((when) => when.includes("config.novelai.mode"))).toEqual([]);
   });
 
-  test("編集者メニューは印が立ったときだけ、簡単ステップメニューは立っていないときだけ出る", () => {
+  test("メニューは、モードで出し分けない（中身を拡張機能の側で替える）", () => {
+    // 出し分けの印が立ち遅れても、押す物が画面から無くならない
     const views = pkg.contributes.views["novelai"];
-    expect(views.find((view) => view.id === "novelai.editorMenu")?.when).toMatch(
-      new RegExp(`(^|[^!])${EDITOR_MODE_CONTEXT.replace(".", "\\.")}\\b`)
-    );
-    expect(views.find((view) => view.id === "novelai.steps")?.when).toContain(`!${EDITOR_MODE_CONTEXT}`);
+    expect(views[0].id).toBe("novelai.menu");
+    for (const view of views) expect(view.when ?? "", view.id).not.toContain(EDITOR_MODE_CONTEXT);
+    expect(readFileSync("src/extension.ts", "utf8")).toContain('mode: () => (isEditorMode() ? "editor" : "author")');
   });
 
   test("起動したとき・設定が変わったとき・モードを書いたときに印を立てる", () => {

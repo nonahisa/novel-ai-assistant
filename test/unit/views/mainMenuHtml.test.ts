@@ -113,6 +113,29 @@ const shown = (over: Partial<MainMenuState> = {}, options: { saved?: unknown } =
   return s;
 };
 
+test("同じ題の作品を見分ける字は、選んだあとの作品名の所にも出て、読み上げにも入る", () => {
+  const s = shown({ works: [{ id: "ame", title: "雨の駅", note: "控え/雨の駅" }, { id: "2", title: "雨の駅", note: "書庫/雨の駅" }] });
+  expect(s.get("work").textContent).toContain("控え/雨の駅");
+  expect(s.get("work").getAttribute("aria-label")).toBe("作品：雨の駅（控え/雨の駅）");
+  // 題は、画面の自動テストがいちばん上の作品名として読む
+  expect(s.get("work").getAttribute("title")).toBe("雨の駅");
+});
+
+test("光らせて出した1件を消すときは、探す欄に入れた字も消して分類へ戻す。作者が打ち替えた字は残す", () => {
+  const s = shown();
+  s.spotlight("novelai.addWork");
+  const word = s.q.value;
+  expect(s.isHidden("cats")).toBe(true);
+  s.receive({ type: "spotlightOff", drop: word });
+  expect(s.q.value).toBe("");
+  expect([s.isHidden("cats"), s.isHidden("found")]).toEqual([false, true]);
+
+  s.spotlight("novelai.addWork");
+  s.type("統計");
+  s.receive({ type: "spotlightOff", drop: word });
+  expect(s.q.value).toBe("統計");
+});
+
 describe("作品の選び手", () => {
   test("用意ができたら知らせる。並びが届くまでは、押す物が無い", () => {
     const s = screen();
@@ -133,7 +156,7 @@ describe("作品の選び手", () => {
     expect(s.sent).toEqual([{ type: "selectWork", id: "tsuki" }]);
     expect(s.isHidden("works")).toBe(true);
     expect(s.active()).toBe("work");
-    expect(s.get("work").textContent).toBe("雨の駅");
+    expect(s.get("work").textContent).toBe("雨の駅4話");
     s.show({ selectedId: "tsuki" });
     expect(s.get("work").textContent).toBe(LONG);
     // 省いた題の全部は、重ねるか読み上げで分かる

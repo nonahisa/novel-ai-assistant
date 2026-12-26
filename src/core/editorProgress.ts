@@ -4,7 +4,7 @@
  *
  * 各手順に「済み／次はここ／まだ」の印を付け、上に状態の行（校閲中の話・置いた提案・
  * 作者の採否・受け取り）を出す。**判定はここ1か所で、VS Code に依らない**
- * （画面は `views/editorMenu.ts`、読み集めは `features/editorMenuFacts.ts`）。
+ * （画面は `core/mainMenuView.ts` と `views/mainMenuHtml.ts`、読み集めは `features/editorMenuFacts.ts`）。
  *
  * ## 決まりの芯
  *

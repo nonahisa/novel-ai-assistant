@@ -1,13 +1,13 @@
 import { describe, expect, test, vi } from "vitest";
-import { ActionDecorationProvider } from "../../../src/views/actionDecorations";
-import type { ActionCounter } from "../../../src/views/actionList";
+import { ActionCounts } from "../../../src/core/actionCounts";
+import type { ActionCounter } from "../../../src/core/actionTree";
 
 /**
  * メニューの印を、作品ごとに数えて覚える（docs/measurements/2026-10-29-非AIの速さ.md）。
  *
- * 簡単ステップメニューで作品を選び直すだけで、全作品の資料を読み直して
+ * 作品を選び直すだけで、全作品の資料を読み直して
  * 印（未反映・辞書・重複の候補）を数えていた（写しで1回93ms・ファイル431回）。
- * 作品ごとの件数を覚え、合計（詳細メニュー用）はその和にする。
+ * 作品ごとの件数を覚え、合計（独り言が使う）はその和にする。
  */
 
 /** 作品ごとの件数。どの作品をいくつ数えたかを `load` の呼び出しで見る */
@@ -19,7 +19,7 @@ function setup(works: string[] = ["wA", "wB", "wC"]) {
     return COUNTS[workId] ?? 0;
   });
   const listed = [...works];
-  const provider = new ActionDecorationProvider(load, () => listed);
+  const provider = new ActionCounts(load, () => listed);
   const loadedWorks = (): string[] => [
     ...new Set(load.mock.calls.map((call) => call[1] as string)),
   ];
@@ -99,6 +99,27 @@ describe("メニューの印を作品ごとに覚える", () => {
   });
 });
 
+describe("選んだ作品の件数だけを出す（作者の実機報告、2026-09-05）", () => {
+  test("作品を選んでいなければ0。まだ数えていない作品も0", async () => {
+    // どの作品の数字か分からないものを出すと、選んでいる作品の件数に見える
+    const { provider } = setup();
+    expect(provider.countOfWork("wB", "mergeCandidates")).toBe(0);
+    await provider.refresh();
+    expect(provider.countOfWork(undefined, "mergeCandidates")).toBe(0);
+  });
+
+  test("数えられなくても投げない（設定資料の JSON が壊れていても、操作は押せるべき）", async () => {
+    const provider = new ActionCounts(
+      async () => {
+        throw new Error("読めません");
+      },
+      () => ["w1"]
+    );
+    await expect(provider.refresh()).resolves.toBeUndefined();
+    expect(provider.countOf("pendingUpdates")).toBe(0);
+  });
+});
+
 describe("数え直しが重なっても、古い数で上書きしない（母艦のレビュー 2026-10-30）", () => {
   test("全部の数え直しが待っている間に1作品を数え直すと、その作品は新しい数のまま残る", async () => {
     // 全部の数え直しは wB が遅く、Promise.all がそろうまで待つ。その間に
@@ -115,7 +136,7 @@ describe("数え直しが重なっても、古い数で上書きしない（母�
       if (workId === "wB" && slowB) await gateB;
       return values[workId ?? ""] ?? 0;
     });
-    const provider = new ActionDecorationProvider(load, () => ["wA", "wB"]);
+    const provider = new ActionCounts(load, () => ["wA", "wB"]);
 
     const whole = provider.refresh();
     // 全部の数え直しの wA が読み終わるまで待つ

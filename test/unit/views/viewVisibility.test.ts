@@ -5,11 +5,13 @@ import {
   SOLO_VIEW_KEY,
   chatHiddenBySolo,
   initialViewContext,
+  menuHiddenBySolo,
   resetViewVisibility,
+  soloViewName,
 } from "../../../src/views/viewVisibility";
 
 /**
- * 左側の4つのビューの出し入れ（作者の報告、2026-09-03）。
+ * 左側の3つのビューの出し入れ（作者の報告、2026-09-03）。
  *
  * 「VSCodeを再起動したとき、詳細メニューの下に『AIに相談』が無いことがある」。
  *
@@ -54,7 +56,7 @@ function evaluateWhen(
 
 /**
  * 出るビュー。モード（設定 `novelai.mode`）も式に出てくるので、既定は作者モードで評価する。
- * 編集者モードでは、簡単ステップメニューの代わりに一番上の編集者メニューが出る（設計書5.6.6）
+ * どちらのモードでも同じ3つが出る（編集者モードで替わるのは、メニューの中身。設計書6.124.5）
  */
 function visibleViews(
   context: Record<string, unknown>,
@@ -65,41 +67,33 @@ function visibleViews(
   ).map((view) => view.id);
 }
 
-/** そのモードで出るはずのビュー（印が立っていないとき） */
-const AUTHOR_VIEWS = ["novelai.works", "novelai.steps", "novelai.actions", "novelai.chatView"];
-const EDITOR_VIEWS = ["novelai.editorMenu", "novelai.works", "novelai.actions", "novelai.chatView"];
+/** 印が立っていないときに出るビュー。メニューがいちばん上 */
+const ALL_VIEWS = ["novelai.menu", "novelai.works", "novelai.chatView"];
 
-describe("起動直後は、4つのビューがすべて出る", () => {
+describe("起動直後は、3つのビューがすべて出る", () => {
   test("印の初期値では、どのビューも隠れない", () => {
     const shown = visibleViews(initialViewContext());
 
-    expect(shown).toEqual(AUTHOR_VIEWS);
-    expect(visibleViews(initialViewContext(), "editor")).toEqual(EDITOR_VIEWS);
+    expect(shown).toEqual(ALL_VIEWS);
+    expect(visibleViews(initialViewContext(), "editor")).toEqual(ALL_VIEWS);
     // 相談のビューが落ちるのが、作者の見た症状である
     expect(shown).toContain("novelai.chatView");
   });
 
-  test("4つとも `package.json` に在る（式の取り違えを防ぐ）", () => {
-    // 編集者メニューは編集者モードでだけ出る。一番上に置くので配列の先頭
-    expect(VIEWS.map((view) => view.id)).toEqual([
-      "novelai.editorMenu",
-      "novelai.works",
-      "novelai.steps",
-      "novelai.actions",
-      "novelai.chatView",
-    ]);
+  test("3つとも `package.json` に在る（式の取り違えを防ぐ）", () => {
+    expect(VIEWS.map((view) => view.id)).toEqual(ALL_VIEWS);
   });
 });
 
 describe("印が残っていると、相談のビューが消える", () => {
   test("「他のメニュー非表示」の残りで、相談だけ落ちる", () => {
-    // これが作者の見た状態。詳細メニューは出ているのに相談が無い
+    // これが作者の見た状態。メニューは出ているのに相談が無い
     const shown = visibleViews({
       [FOCUS_CHAT_KEY]: false,
-      [SOLO_VIEW_KEY]: "actions",
+      [SOLO_VIEW_KEY]: "menu",
     });
 
-    expect(shown).toContain("novelai.actions");
+    expect(shown).toContain("novelai.menu");
     expect(shown).not.toContain("novelai.chatView");
   });
 
@@ -126,7 +120,7 @@ describe("起動のたびに素の状態へ戻す", () => {
     ]);
   });
 
-  test("入れ直した印で、4つのビューがすべて出る", async () => {
+  test("入れ直した印で、3つのビューがすべて出る", async () => {
     // **「戻した」と「出る」を別々に見る。** 印を入れ直しても、
     // 値が when 式の期待と食い違っていれば意味がない
     const context: Record<string, unknown> = {
@@ -137,8 +131,8 @@ describe("起動のたびに素の状態へ戻す", () => {
       context[key] = value;
     });
 
-    expect(visibleViews(context)).toEqual(AUTHOR_VIEWS);
-    expect(visibleViews(context, "editor")).toEqual(EDITOR_VIEWS);
+    expect(visibleViews(context)).toEqual(ALL_VIEWS);
+    expect(visibleViews(context, "editor")).toEqual(ALL_VIEWS);
   });
 });
 
@@ -150,12 +144,13 @@ describe("起動のたびに素の状態へ戻す", () => {
  * 隠れているビューは作者には開きようがなかった（`novelai.openChat` は印に触れなかった）。
  */
 describe("相談を開くときに、隠れた相談のビューを出し直す", () => {
-  const SOLO_VALUES = [undefined, "works", "steps", "editorMenu", "actions", "chat"] as const;
+  const SOLO_VALUES = [undefined, "menu", "works", "chat", "steps", "editorMenu", "actions"] as const;
 
   test("出し直しが要るかの判断は、package.json の when 式と食い違わない", () => {
     for (const solo of SOLO_VALUES) {
       const shown = visibleViews({ [FOCUS_CHAT_KEY]: false, [SOLO_VIEW_KEY]: solo });
       expect(chatHiddenBySolo(solo), String(solo)).toBe(!shown.includes("novelai.chatView"));
+      expect(menuHiddenBySolo(solo), String(solo)).toBe(!shown.includes("novelai.menu"));
     }
   });
 
@@ -165,5 +160,22 @@ describe("相談を開くときに、隠れた相談のビューを出し直す"
       const shown = visibleViews({ [FOCUS_CHAT_KEY]: false, [SOLO_VIEW_KEY]: undefined });
       expect(shown).toContain("novelai.chatView");
     }
+  });
+});
+
+/**
+ * 前の3つのメニューの名前で残っている印（設計書6.124.5）。印は VS Code の側に残ることがあり、
+ * 知らない名前のままだと、更新した瞬間に左の列が空になる。
+ */
+describe("前のメニューの名前で残った印は、メニューと読む", () => {
+  test.each(["steps", "actions", "editorMenu"])("%s：メニューだけが出る", (old) => {
+    expect(soloViewName(old)).toBe("menu");
+    for (const mode of ["author", "editor"] as const) {
+      expect(visibleViews({ [FOCUS_CHAT_KEY]: false, [SOLO_VIEW_KEY]: old }, mode)).toEqual(["novelai.menu"]);
+    }
+  });
+
+  test("いまの名前と「すべて出す」は、そのまま", () => {
+    for (const now of ["menu", "works", "chat", undefined]) expect(soloViewName(now)).toBe(now);
   });
 });

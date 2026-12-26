@@ -308,9 +308,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.connectClaudeCode": { class: "C4", label: "Claude Code接続", reason: "設定" },
   "novelai.exitChatFocus": { class: "C3", label: "作品一覧とメニューの表示" },
   "novelai.soloWorks": { class: "C3", label: "他のメニュー非表示" },
-  "novelai.soloSteps": { class: "C3", label: "他のメニュー非表示" },
-  "novelai.soloEditorMenu": { class: "C3", label: "他のメニュー非表示" },
-  "novelai.soloActions": { class: "C3", label: "他のメニュー非表示" },
+  "novelai.soloMenu": { class: "C3", label: "他のメニュー非表示" },
   "novelai.soloChat": { class: "C3", label: "他のメニュー非表示" },
   "novelai.showAllViews": { class: "C3", label: "全メニュー表示" },
 };

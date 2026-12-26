@@ -77,6 +77,19 @@ describe("作品フォルダーの監視", () => {
     expect(created.length).toBe(2);
   });
 
+  test("作品の設定（.aiwriter/config.json）が外で変わったら、本文とは別の口へ知らせる", () => {
+    const changed: string[] = [];
+    const configs: string[] = [];
+    const watchers = new WorkFolderWatchers((w) => changed.push(w.id), undefined, (w) => configs.push(w.id));
+    watchers.sync([work("a", "C:/小説/A")]);
+    created[0].fire("change", "C:/小説/A/.aiwriter/config.json");
+    created[0].fire("change", "C:/小説/A/.aiwriter/cache/config.json");
+    created[0].fire("change", "C:/小説/A/config.json");
+    vi.advanceTimersByTime(600);
+    expect(configs).toEqual(["a"]);
+    expect(changed).toEqual([]);
+  });
+
   test("続けて変わっても、少し待ってから1回だけ数え直す", () => {
     const changed: string[] = [];
     const watchers = new WorkFolderWatchers((w) => changed.push(w.id));

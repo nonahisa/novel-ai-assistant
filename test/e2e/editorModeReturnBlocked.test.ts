@@ -6,7 +6,7 @@
  *    「校閲終了・返却」を押すと、送らずに止まり、知らせに［ソース管理を開く］と「戻す話を右クリックして
  *    「変更を破棄」」の1文が出る。押すと VS Code のソース管理が開く。送り先（GitHub の代わりの裸の置き場）には
  *    何も届かず、本文の書き換えは残る（ここでは戻さない）
- * 2. 373 の後半（作者の判断 2026-11-02）：編集者モードの詳細メニュー「作品管理」→「GitHub作品管理」に
+ * 2. 373 の後半（作者の判断 2026-11-02）：編集者モードのメニュー「作品管理」→「GitHub作品管理」に
  *    「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「編集者モードでは、2台の原稿を合わせる操作は
  *    使えません。…「校閲終了・返却」で提案を作者へ返してください。」と出る
  *
@@ -27,7 +27,7 @@ import { expect, test } from "vitest";
 import { describeBlocked } from "../../src/core/editorMode";
 import { addLocalRemote, git, gitWhileRunning, initRepoWithFirstCommit, porcelainLines } from "./support/gitFixture";
 import { describeNotices } from "./support/noticeRecord";
-import { foldMenu, menuGroupItems, openMenuGroup, waitMenuShown } from "./support/menuRows";
+import { hasMenuRow, menuGroupItems, openMenuGroup, searchMenu, waitMenuShown } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
 import { SIDEBAR_LAUNCH, collapseSidebarPane } from "./support/sidebar";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
@@ -148,7 +148,7 @@ test("編集者モードで本文に書き換えがあるまま「校閲終了�
   );
 }, 300_000);
 
-test("編集者モードの詳細メニュー「GitHub作品管理」に「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「校閲終了・返却」へ案内して止まる", async () => {
+test("編集者モードのメニュー「GitHub作品管理」に「分岐合流」が無く、コマンドパレットから「分岐合流」を押すと「校閲終了・返却」へ案内して止まる", async () => {
   await withVsCode(
     "編集者モードの分岐合流",
     [{ name: EPISODE, text: TEXT }],
@@ -157,15 +157,17 @@ test("編集者モードの詳細メニュー「GitHub作品管理」に「分�
       await settleRegistration(session);
       // 作品一覧の行は「［記録待ちN］画面テストの作品」の形になることがあり、行の頭で待つ showSidebar は使わない
       await pressWorkbenchKey(page, SHOW_SIDEBAR_PRESS);
-      await waitMenuShown(page, "detail");
+      await waitMenuShown(page);
       await collapseSidebarPane(page, "AIに相談");
-      // 編集者モードでは簡単ステップメニューが出ず、一番上に編集者メニューが出る（0.128.0。設計書5.6.6）
-      await foldMenu(page, "editor", "menu");
 
       await openMenuGroup(page, "detail", "作品管理");
       const github = await menuGroupItems(page, "detail", "GitHub作品管理");
       expect(github.length, "「GitHub作品管理」の中が読めません").toBeGreaterThan(0);
       expect(github, `編集者モードの「GitHub作品管理」：${JSON.stringify(github)}`).not.toContain("分岐合流");
+      // 分類に並ばない操作も、探せば出る作りなので、探しても出ないことまで見る
+      await searchMenu(page, "分岐合流");
+      expect(await hasMenuRow(page, "detail", { exact: "分岐合流" }), "編集者モードで探すと「分岐合流」が出ます").toBe(false);
+      await searchMenu(page, "");
 
       const blocked = describeBlocked("novelai.resolveDivergence");
       await clearNotifications(page);

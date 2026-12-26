@@ -102,7 +102,7 @@ button:focus-visible, #q:focus-visible { outline: 1px solid var(--vscode-focusBo
 /* 作品名は、並びをどこまで送っても見える所に置く。操作は、ここに出ている作品で動く */
 #top { position: sticky; top: 0; z-index: 1; padding: 4px 0; background: var(--vscode-sideBar-background); }
 #pick { display: flex; align-items: center; gap: 2px; }
-.big { flex: 1; display: flex; align-items: center; gap: 6px; height: 30px; border-color: var(--line); font-weight: 600; }
+.big { flex: 1; display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; min-height: 30px; border-color: var(--line); font-weight: 600; }
 .nm { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ib { flex: none; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; }
 .box { border: 1px solid var(--line); border-radius: 4px; padding: 6px 8px; margin: 4px 0; overflow-wrap: anywhere; }
@@ -112,6 +112,10 @@ button:focus-visible, #q:focus-visible { outline: 1px solid var(--vscode-focusBo
 #works { border: 1px solid var(--line); border-radius: 4px; padding: 3px 0; margin-bottom: 6px; }
 .row { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 26px; border-radius: 0; }
 .small { flex: none; font-size: 0.85em; color: var(--dim); }
+/* 見分けの字は長いことがある。題を押し出さないよう、一覧では幅の半分まで、選んだ作品では次の行に出す
+   （違う所は字の頭に来るので、終わりを省く） */
+.big > .small, .row > .small { max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 400; }
+.big > .small { order: 1; flex: 0 0 100%; max-width: 100%; padding: 0 0 3px 22px; }
 .rule { border-top: 1px solid var(--line); margin-top: 3px; padding-top: 3px; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .chip { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 5px; max-width: 100%; min-height: 24px; border-color: var(--line); overflow-wrap: anywhere; }
@@ -188,6 +192,8 @@ let found = null;
 let query = '';
 let composing = false;
 let worksOpen = false;
+/* 拡張機能が「開いて見せる」と言った物を最後に受けた形。替わったときだけ従い、作者の開け閉めを残す */
+let worksAsked = false;
 let why = '';
 let lit = null;
 let litTurn = 0;
@@ -346,8 +352,8 @@ function drawPick() {
   patchKids($('pick'), [
     h('button', {
       type: 'button', 'class': 'big' + litClass(w.key), 'data-key': w.key, 'data-act': 'works',
-      'aria-expanded': String(worksOpen), 'aria-controls': 'works', 'aria-label': '作品：' + w.title, title: w.title
-    }, [icon('book'), span('nm', w.title), icon(worksOpen ? 'chevron-up' : 'chevron-down')]),
+      'aria-expanded': String(worksOpen), 'aria-controls': 'works', 'aria-label': '作品：' + w.title + (w.note ? '（' + w.note + '）' : ''), title: w.title
+    }, [icon('book'), span('nm', w.title), w.note ? span('small', w.note) : null, icon(worksOpen ? 'chevron-up' : 'chevron-down')]),
     w.selectedId !== null
       ? h('button', { type: 'button', 'class': 'ib', 'data-key': 'close', 'data-act': 'close', 'aria-label': '作品を閉じる', title: '作品を閉じる' }, [icon('close')])
       : null
@@ -358,7 +364,7 @@ function drawPick() {
     const on = work.id === w.selectedId;
     return h('button', {
       type: 'button', 'class': 'row', 'data-key': 'pick:' + work.id, 'data-act': 'pick', 'data-id': work.id,
-      'aria-current': on ? 'true' : null, title: work.title
+      'aria-current': on ? 'true' : null, title: work.title + (work.note ? '（' + work.note + '）' : '')
     }, [icon(on ? 'check' : 'blank'), span('nm', work.title), work.note ? span('small', work.note) : null]);
   });
   if (w.empty) rows.push(h('p', { 'class': 'cap', 'data-part': 'empty' }, w.empty));
@@ -670,6 +676,7 @@ window.addEventListener('message', function (event) {
   if (!m) return;
   if (m.type === 'view') {
     view = m.view;
+    if (view.works.open !== worksAsked) { worksAsked = view.works.open; worksOpen = worksAsked; }
     draw();
     if (waitingSpot && !composing) { const spot = waitingSpot; waitingSpot = null; showSpot(spot); }
   } else if (m.type === 'found') {
@@ -683,6 +690,7 @@ window.addEventListener('message', function (event) {
   } else if (m.type === 'spotlightOff') {
     lit = null;
     waitingSpot = null;
+    if (m.drop && !composing && q.value.trim() === m.drop) { q.value = ''; query = ''; found = null; }
     draw();
   } else if (m.type === 'refused') {
     refusal = m.refusal;

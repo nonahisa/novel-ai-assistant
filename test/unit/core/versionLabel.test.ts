@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
-import {
-  detailMenuDescription,
-  menuVersionLabel,
-} from "../../../src/core/versionLabel";
+import { menuVersionLabel } from "../../../src/core/versionLabel";
 
 describe("menuVersionLabel（見出しの脇に出す版の札）", () => {
   it("版に v を付けて返す", () => {
@@ -39,40 +36,16 @@ describe("menuVersionLabel（見出しの脇に出す版の札）", () => {
   });
 });
 
-/**
- * 詳細メニューの操作は、訊かずに選んだ作品で動く（設計書6.124.5）。
- * **名前が見えない所で「訊かない」にしない**ため、見出しに作品名を出す。
- */
-describe("detailMenuDescription（詳細メニューの見出しの脇）", () => {
-  it("作品名を先に、バージョンを後に出す（列が狭いと右から切れる）", () => {
-    expect(detailMenuDescription("教科書チート", true, "1.2.3")).toBe(
-      "教科書チート　v1.2.3"
-    );
-  });
-
-  it("作品を選んでいなければ、選んでいないことを言う", () => {
-    expect(detailMenuDescription(undefined, true, "1.2.3")).toBe(
-      "作品未選択　v1.2.3"
-    );
-  });
-
-  it("作品が1つも無ければ、これまでどおりバージョンだけ", () => {
-    expect(detailMenuDescription(undefined, false, "1.2.3")).toBe("v1.2.3");
-    expect(detailMenuDescription(undefined, false, undefined)).toBeUndefined();
-  });
-});
-
-describe("詳細メニューの見出しへ実際に渡していること", () => {
+describe("メニューの見出しへ実際に渡していること", () => {
   // **口だけ開けて繋いでいない、を防ぐ**。
   // `extension.ts` は単体テストで起こせないので、繋ぎの一行が
   // 在ることをソースで見る（弱いテストにならないよう、
-  // 「actionView.description へ」「packageJSON の version から」の
-  // 両方が揃っていることを見る）
-  it("actionView.description へ packageJSON の版を渡している", () => {
+  // 「メニューの状態へ」「packageJSON の version から」の
+  // 両方が揃っていることを見る）。見出しへ出すところは `mainMenuPanel.test.ts`
+  it("メニューの状態へ packageJSON の版を渡している", () => {
     const source = readFileSync("src/extension.ts", "utf8");
     expect(source).toMatch(
-      /actionView\.description\s*=\s*detailMenuDescription\([\s\S]{0,200}version\s*\)/
+      /createMainMenuStateReader\(\{[\s\S]{0,900}version: \(context\.extension\.packageJSON as \{ version\?: string \}\)\.version/
     );
-    expect(source).toMatch(/packageJSON as \{[\s\S]{0,120}version\?: string/);
   });
 });

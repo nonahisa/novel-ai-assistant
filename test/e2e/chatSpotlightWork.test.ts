@@ -1,16 +1,16 @@
 /**
  * 相談の答えで光らせた項目は、画面に出ている作品で走る（画面の自動テスト、設計書6.104・6.113・6.124.5。
  * 実機確認リスト 0.116.1 の 300 行を機械へ移した。作者の報告 2026-10-31「相談の作品は教科書チートだったのに、
- * 光らせた簡単ステップメニューの項目を押すと別の作品で走った」）。
+ * 光らせたメニューの項目を押すと別の作品で走った」）。
  *
  * 相談もメニューも同じ1つの「選んだ作品」を読む。見張ること：
- * - 作品が2つある環境で、簡単ステップメニューの最上段で作品A（設定資料あり）を選び、次に作品B（設定資料なし）を選ぶと、
+ * - 作品が2つある環境で、メニューのいちばん上で作品A（設定資料あり）を選び、次に作品B（設定資料なし）を選ぶと、
  *   相談の対象も作品Bになる。「矛盾を調べたいのですが、どこから？」と訊き、答えが「矛盾検知」を名指しすると、答えの下に
- *   ［▶ 光らせる：矛盾検知］があり、押しても最上段は作品Bのまま
+ *   ［▶ 光らせる：矛盾検知］があり、押してもいちばん上は作品Bのまま
  * - 光った「矛盾検知」の行を押すと**作品Bで走る**：作品Bには設定資料が無いので「「矛盾検知」には「設定資料」が
  *   要ります」の選ぶ画面で止まる（作品Aで走れば設定資料があるので、この画面は出ない。これで取り違えを見分ける）。
  *   コマンドパレットから動かしても同じ作品Bで走る
- * - 答えのあとで簡単ステップメニューの作品を作品Aへ選び直すと、**相談の対象も作品Aへ替わり**、同じ行を押しても
+ * - 答えのあとでメニューの作品を作品Aへ選び直すと、**相談の対象も作品Aへ替わり**、同じ行を押しても
  *   コマンドパレットから動かしても、光らせたときの作品Bではなく作品Aで走る（「設定資料が要ります」では止まらない）
  *
  * - 作品Bで問い、**答えを待つ間に**作品Aへ選び直すと、答えが「矛盾検知」を光らせても選んだ作品は作品Aのままで、押すと
@@ -30,9 +30,9 @@ import { SEARCH_TERMS_SYSTEM_PROMPT } from "../../src/prompts/searchTerms";
 import { chatAnswer, SEARCH_TERMS_ANSWER } from "./support/chatAnswerButtons";
 import { sendChatQuestion } from "./support/chatInput";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama, type FakeOllamaRequest } from "./support/fakeOllama";
-import { pressMenuRow } from "./support/menuRows";
+import { menuWorkTitle, pressMenuRow } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { chooseWorkFromStepMenu, stepTopLabel } from "./support/selectedWork";
+import { chooseWorkFromMenu } from "./support/selectedWork";
 import { defaultCharactersFolder, writeCharactersTo } from "./support/settingsFixture";
 import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
@@ -118,9 +118,9 @@ async function chatTarget(frame: Frame): Promise<string> {
   return frame.evaluate(() => document.getElementById("context-what")?.textContent ?? "");
 }
 
-/** 簡単ステップメニューの「矛盾検知」の行を押す（詳細メニューの同じ名前の行と取り違えない） */
-async function pressStepContradictions(page: Page): Promise<void> {
-  await pressMenuRow(page, "steps", "矛盾検知");
+/** メニューの「矛盾検知」を押す（同じ名前で始まる別の操作と取り違えない） */
+async function pressContradictions(page: Page): Promise<void> {
+  await pressMenuRow(page, "detail", { exact: "矛盾検知" });
 }
 
 /** 矛盾検知を動かしたあとに出る最初の選ぶ画面の題を返し、閉じる */
@@ -154,8 +154,8 @@ test("メニューで作品Bを選ぶと相談の対象も作品Bになり、答
       await showSidebar(page, E2E_WORK_TITLE);
 
       // 作品Aを選んでから、作品Bへ選び直す（はじめから作品Bだった、では替わったことにならない）
-      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
-      await chooseWorkFromStepMenu(page, OTHER_TITLE);
+      await chooseWorkFromMenu(page, E2E_WORK_TITLE);
+      await chooseWorkFromMenu(page, OTHER_TITLE);
 
       const sentBefore = fake.requests.length;
       await pressWorkbenchKey(page, OPEN_LARGE_PRESS);
@@ -189,11 +189,11 @@ test("メニューで作品Bを選ぶと相談の対象も作品Bになり、答
       await waitUntil(async () => (await spotlightButton.count()) > 0, "答えの下に［▶ 光らせる：矛盾検知］が出る", 10_000);
       await spotlightButton.first().click();
       await page.waitForTimeout(1_500);
-      expect(await stepTopLabel(page)).toBe(`選択作品：${OTHER_TITLE}`);
+      expect(await menuWorkTitle(page)).toBe(OTHER_TITLE);
       expect(await logText(chat), "作品が食い違わないのに、別の作品で動くという1行が会話に出ました").not.toContain("で動きます");
 
       /* ── 光った「矛盾検知」の行を押すと、作品Bで走る（設定資料が無いので前提の関所で止まる） ── */
-      await pressStepContradictions(page);
+      await pressContradictions(page);
       expect(await firstPickAfterRun(page, "作品Bで光った行を押すと"), "光った行が作品B（設定資料なし）で走っていません").toBe(GATE_TITLE);
       await runCommand(page, "矛盾検知");
       expect(await firstPickAfterRun(page, "作品Bでコマンドパレットから動かすと"), "コマンドパレットからの矛盾検知が作品Bで走っていません").toBe(GATE_TITLE);
@@ -203,17 +203,17 @@ test("メニューで作品Bを選ぶと相談の対象も作品Bになり、答
         設定資料のある作品Aでは「設定資料が要ります」で止まらない。上の「関所で止まった」が
         どちらの作品でも起きる形でも通ってしまわないための対照も兼ねる
       */
-      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
+      await chooseWorkFromMenu(page, E2E_WORK_TITLE);
       await waitUntil(async () => (await chatTarget(chat)).includes(E2E_WORK_TITLE), "メニューで作品Aへ選び直すと、相談の対象も作品Aになる", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（相談の対象：${JSON.stringify(await chatTarget(chat))}）`);
       });
-      await pressStepContradictions(page);
+      await pressContradictions(page);
       expect(await firstPickAfterRun(page, "作品Aへ選び直して同じ行を押すと"), "選び直した作品A（設定資料あり）ではなく、作品Bで走りました").not.toBe(GATE_TITLE);
       await runCommand(page, "矛盾検知");
       expect(await firstPickAfterRun(page, "作品Aでコマンドパレットから動かすと"), "コマンドパレットからの矛盾検知が、選び直した作品Aで走っていません").not.toBe(GATE_TITLE);
 
       /* ── 作品Bで問い、答えを待つ間に作品Aへ選び直す ── */
-      await chooseWorkFromStepMenu(page, OTHER_TITLE);
+      await chooseWorkFromMenu(page, OTHER_TITLE);
       await waitUntil(async () => (await chatTarget(chat)).includes(OTHER_TITLE), "作品Bへ戻すと、相談の対象も作品Bになる", 15_000);
       await sendChatQuestion(chat, LATE_QUESTION, "大きい相談画面");
       await waitUntil(
@@ -224,14 +224,14 @@ test("メニューで作品Bを選ぶと相談の対象も作品Bになり、答
         "2つめの問いが AI に届く",
         60_000
       );
-      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
+      await chooseWorkFromMenu(page, E2E_WORK_TITLE);
       releaseLate();
       await waitUntil(async () => (await logText(chat)).includes(OTHER_WORK_NOTE), "答えと違う作品で動くという1行が会話に出る", 60_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（会話：${JSON.stringify((await logText(chat)).slice(-600))}）`);
       });
-      expect(await stepTopLabel(page), "答えを待つ間に選び直した作品が、勝手に戻されました").toBe(`選択作品：${E2E_WORK_TITLE}`);
+      expect(await menuWorkTitle(page), "答えを待つ間に選び直した作品が、勝手に戻されました").toBe(E2E_WORK_TITLE);
       expect(await chatTarget(chat)).toContain(E2E_WORK_TITLE);
-      await pressStepContradictions(page);
+      await pressContradictions(page);
       expect(await firstPickAfterRun(page, "待つ間に作品Aへ選び直して光った行を押すと"), "選び直した作品Aではなく、作品Bで走りました").not.toBe(GATE_TITLE);
     },
     launchOptions()

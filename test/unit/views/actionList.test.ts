@@ -1,32 +1,22 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
-import { TreeItemCollapsibleState } from "vscode";
 import {
   ACTION_TREE,
-  ActionListProvider,
-  actionResourceUri,
   allActions,
   disabledHint,
   explainDisabled,
   isActionEnabled,
-  isItemShownInActionList,
   isItemVisibleInRuntime,
-  shownEntries,
   visibleEntries,
   REQUIRES_WORK_HINT,
-  restoreExpandedGroups,
-  visibleGroups,
-  type ActionItem,
-  type ActionNode,
-  type ActionSection,
-  type GroupStateStore,
 } from "../../../src/views/actionList";
+import { MENU_SEARCH_LIMIT, buildMenuCategories, searchMenu } from "../../../src/core/mainMenuModel";
 import {
   PROCESSES_BLOCKED_HINT,
   processRequiredCommands,
 } from "../../../src/core/processAvailability";
-import { ActionDecorationProvider } from "../../../src/views/actionDecorations";
-import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { buildMenuFound } from "../../../src/core/mainMenuView";
+import { everListed, listedCommands, menuInput } from "../support/mainMenuItems";
 
 interface PackageManifest {
   contributes: {
@@ -35,64 +25,8 @@ interface PackageManifest {
   };
 }
 
-/** 作品が1件ある体にする。分類の中身が空にならないようにするだけ */
-function fakeRegistry(): WorkRegistry {
-  return {
-    list: () => [{ id: "w1" }],
-    onDidChange: () => undefined,
-  } as unknown as WorkRegistry;
-}
-
-function memoryStore(initial: string[] = []): GroupStateStore & {
-  saved: string[];
-} {
-  const state = { saved: [...initial] };
-  return {
-    get saved() {
-      return state.saved;
-    },
-    get: () => state.saved,
-    set: (groups) => {
-      state.saved = groups;
-    },
-  };
-}
-
-/** 分類の節点を作る。名前で引けないと、テストが並び順に縛られる */
-function groupNode(label: string): ActionNode {
-  const group = ACTION_TREE.find((entry) => entry.label === label);
-  if (!group) throw new Error(`分類「${label}」がありません`);
-  return { type: "group", group };
-}
-
-function actionNode(command: string): ActionNode {
-  const item = allActions().find((entry) => entry.command === command);
-  if (!item) throw new Error(`操作「${command}」がありません`);
-  return { type: "action", item };
-}
-
-/** 小分類の節点を作る */
-function sectionNode(groupLabel: string, sectionLabel: string): ActionNode {
-  const group = ACTION_TREE.find((entry) => entry.label === groupLabel);
-  if (!group) throw new Error(`分類「${groupLabel}」がありません`);
-  const section = group.entries.find(
-    (entry) => entry.kind === "section" && entry.label === sectionLabel
-  );
-  if (!section || section.kind !== "section") {
-    throw new Error(`小分類「${sectionLabel}」がありません`);
-  }
-  return { type: "section", section, groupLabel };
-}
-
-function commandsOf(hasWork: boolean): string[] {
-  return visibleGroups(hasWork).flatMap((group) =>
-    group.entries.flatMap((entry) =>
-      entry.kind === "section"
-        ? entry.items.map((item) => item.command)
-        : [entry.command]
-    )
-  );
-}
+/** 作品が1つも登録されていないとき */
+const NO_WORK = { hasSelectedWork: false, hasAnyWork: false } as const;
 
 describe("操作メニューの構成", () => {
   test("分類は決めた順に並ぶ", () => {
@@ -142,16 +76,15 @@ describe("操作メニューの構成", () => {
     }
   });
 
-  test("作品が未登録でも、操作は消さずに出す", () => {
-    // **消していた。** そのため作品を登録していない状態では、6つある
-    // 分類のうち3つが丸ごと消え、残る操作は13件だけだった。
-    // 初めて使う人には、そもそも何ができる拡張機能なのかが分からない
-    // （作者の指示、2026-08-17）
-    const commands = commandsOf(false);
-
-    expect(commands).toContain("novelai.extractSettings");
-    expect(commands).toContain("novelai.showWritingStats");
-    expect(commands).toContain("novelai.saveAndSync");
+  test("作品が未登録でも、作品の要る操作は探せば見つかり、どうすれば使えるかを言う", () => {
+    // 並びには出さないので（設計書6.124.5）、何ができる拡張機能なのかは探す欄が答える
+    // （初めて使う人に操作を隠しきらない。作者の指示、2026-08-17）
+    for (const command of ["novelai.extractSettings", "novelai.showWritingStats"]) {
+      const label = allActions().find((action) => action.command === command)!.label;
+      const found = searchMenu(label, menuInput(NO_WORK)).find((item) => item.command === command);
+      expect(found?.state, command).toBe("blocked");
+      expect(found?.hint, command).toBe(REQUIRES_WORK_HINT);
+    }
   });
 
   test("作品が無ければ、作品を要する操作は押せない", () => {
@@ -179,19 +112,11 @@ describe("操作メニューの構成", () => {
   describe("外部プロセスを起動できない環境（ブラウザ版）", () => {
     test("使えない操作はメニューに並べない（隠す）", () => {
       const needs = new Set(processRequiredCommands());
-      for (const group of ACTION_TREE) {
-        const listed = shownEntries(group.entries, false).flatMap((entry) =>
-          entry.kind === "section" ? shownEntries(entry.items, false) : [entry]
-        );
-        for (const item of listed) {
-          expect(needs.has(item.command), item.command).toBe(false);
-        }
-      }
+      const web = [...everListed({ runtimeAllowsProcesses: false })];
+      expect(web.length).toBeGreaterThan(0);
+      expect(web.filter((command) => needs.has(command))).toEqual([]);
       // 手元では隠さない
-      const local = allActions().filter((item) =>
-        isItemShownInActionList(item, true)
-      );
-      expect(local.some((item) => needs.has(item.command))).toBe(true);
+      expect([...everListed()].some((command) => needs.has(command))).toBe(true);
     });
 
     test("該当する操作だけが押せなくなる", () => {
@@ -277,7 +202,7 @@ describe("操作メニューの構成", () => {
 
   test("作品が未登録でも、始める操作と設定は出す", () => {
     // 作品を作る前にAIやOllamaを整えておける
-    const commands = commandsOf(false);
+    const commands = listedCommands(NO_WORK);
 
     expect(commands).toContain("novelai.createWorkWithPlot");
     expect(commands).toContain("novelai.addWork");
@@ -286,34 +211,12 @@ describe("操作メニューの構成", () => {
     expect(commands).toContain("novelai.showLog");
   });
 
-  test("作品の有無で、並ぶものが変わらない", () => {
-    // **分類が丸ごと消えると、何ができる拡張機能か分からなくなる**
-    const withWork = visibleGroups(true).map((group) => group.label);
-    const without = visibleGroups(false).map((group) => group.label);
-
-    expect(without).toEqual(withWork);
-    expect(without).toContain("執筆データ");
-    expect(without).toContain("資料管理");
-    for (const group of visibleGroups(false)) {
-      expect(group.entries.length).toBeGreaterThan(0);
-      for (const entry of group.entries) {
-        if (entry.kind === "section") {
-          expect(entry.items.length).toBeGreaterThan(0);
-        }
-      }
-    }
-  });
-
-  test("小分類も、作品が無くても消えない", () => {
-    const 作品管理 = visibleGroups(false).find(
-      (group) => group.label === "作品管理"
-    );
+  test("作品管理の小分類の順", () => {
+    const 作品管理 = ACTION_TREE.find((group) => group.label === "作品管理");
     const sections = (作品管理?.entries ?? []).filter(
       (entry) => entry.kind === "section"
     );
 
-    // 「GitHubで作品管理」は作品が要るが、**消さずに出して押せなくする**
-    //
     // **並び順も見る。** 作品の入口3つを先頭に置いた（設計書6.97.4）。
     // 初めて開いた人がまず目を落とすのは分類の先頭で、そこに入口が
     // 無ければ「まず何をするのか」が分からない。
@@ -500,232 +403,28 @@ describe("AIの印", () => {
 });
 
 describe("件数の印", () => {
-  test("0件のときは何も出さない", () => {
-    // 「0」と出ていると、何かあると思って開いてしまう
-    const provider = new ActionDecorationProvider(async () => 0, () => ["w1"]);
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.applyPendingUpdates"))
-      )
-    ).toBeUndefined();
-  });
-
-  test("溜まっていれば件数を出す", async () => {
-    const provider = new ActionDecorationProvider(async () => 3, () => ["w1"]);
-    await provider.refresh();
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.applyPendingUpdates"))
-      )?.badge
-    ).toBe("3");
-    // 分類を閉じたままでも気づけるよう、見出しにも出す
-    expect(
-      provider.provideFileDecoration(actionResourceUri(groupNode("資料管理")))
-        ?.badge
-    ).toBe("3");
-  });
-
-  test("分類と操作の間の小分類にも出す", async () => {
-    // 分類を開いた作者に見えるのは小分類の行だけ。そこに印が無いと、
-    // どれを開けば件数の元があるのか辿れない（実機で発覚、2026-08-14）
-    const provider = new ActionDecorationProvider(async () => 3, () => ["w1"]);
-    await provider.refresh();
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(sectionNode("資料管理", "資料抽出"))
-      )?.badge
-    ).toBe("3");
-  });
-
-  test("件数を持たない小分類には出さない", async () => {
-    const provider = new ActionDecorationProvider(async () => 3, () => ["w1"]);
-    await provider.refresh();
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(sectionNode("自己校正", "校正・校閲"))
-      )
-    ).toBeUndefined();
-  });
-
-  test("3桁以上は99で止める", async () => {
-    // 印は2文字までしか出せない。切れた数字を見せるより上限で止める
-    const provider = new ActionDecorationProvider(async () => 128, () => ["w1"]);
-    await provider.refresh();
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.applyPendingUpdates"))
-      )?.badge
-    ).toBe("99");
-  });
-
-  test("AIを呼ぶ操作には「AI」と出す", () => {
-    const provider = new ActionDecorationProvider(async () => 0, () => ["w1"]);
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.checkTypos"))
-      )?.badge
-    ).toBe("AI");
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.generateSettingsDocs"))
-      )
-    ).toBeUndefined();
-  });
-
-  test("詳細メニューは全作品を合わせて数える", async () => {
-    // **作品を選ばずに見るメニュー**なので、「どこかに溜まっている」ことが
-    // 分かればよい（設計書6.17）。簡単ステップメニューが選択中の作品だけを
-    // 数えるようになっても（2026-09-05）、こちらは合算のままにする。
-    // 合算は作品ごとの件数の和で作る（2026-10-29。選び直しのたびに全作品を読み直さないため）
-    const provider = new ActionDecorationProvider(
-      async (_counter, workId) => (workId === "wA" ? 2 : 24),
-      () => ["wA", "wB"]
-    );
-    await provider.refresh();
-
-    expect(
-      provider.provideFileDecoration(
-        actionResourceUri(actionNode("novelai.unifyCharacters"))
-      )?.badge
-    ).toBe("26");
-    expect(
-      provider.provideFileDecoration(actionResourceUri(groupNode("資料管理")))
-        ?.badge
-    ).toBe("26");
-  });
-
-  test("数えられなくてもメニューは出す", async () => {
-    // 設定JSONが壊れていても、操作そのものは押せるべき
-    const provider = new ActionDecorationProvider(
-      async () => {
-        throw new Error("読めません");
-      },
-      () => ["w1"]
+  const counted = (count: number) =>
+    buildMenuCategories(menuInput({ counts: () => count })).flatMap((category) =>
+      category.sections.flatMap((section) => section.items)
     );
 
-    await expect(provider.refresh()).resolves.toBeUndefined();
-    expect(provider.countOf("pendingUpdates")).toBe(0);
-  });
-});
-
-describe("開閉を覚える", () => {
-  const collapsibleOf = (
-    provider: ActionListProvider,
-    node: ActionNode
-  ): TreeItemCollapsibleState =>
-    provider.getTreeItem(node).collapsibleState as TreeItemCollapsibleState;
-
-  test("はじめはすべて閉じておく", () => {
-    // 全部開くと40項目近くが縦に並び、作品一覧の場所が押し出される
-    const provider = new ActionListProvider(fakeRegistry(), memoryStore());
-
-    for (const group of ACTION_TREE.filter((g) => !g.standalone)) {
-      expect(collapsibleOf(provider, groupNode(group.label))).toBe(
-        TreeItemCollapsibleState.Collapsed
-      );
-    }
-  });
-
-  test("開いた分類は次に開いたときも開いている", () => {
-    const store = memoryStore();
-    new ActionListProvider(fakeRegistry(), store).setExpanded("資料管理", true);
-
-    // 保存した内容から作り直す＝次回の起動にあたる
-    const second = new ActionListProvider(fakeRegistry(), store);
-
-    expect(collapsibleOf(second, groupNode("資料管理"))).toBe(
-      TreeItemCollapsibleState.Expanded
+  test("溜まっている操作にだけ、件数が付く（0件なら付かない）", () => {
+    const withCount = counted(3).filter((item) => item.count > 0).map((item) => item.command);
+    // 閉じた分類の合計は `mainMenuView.test.ts`、0件を描かないことは `mainMenuHtml.test.ts` が見る
+    expect(withCount.sort()).toEqual(
+      allActions()
+        .filter((action) => action.counter && listedCommands().includes(action.command))
+        .map((action) => action.command)
+        .sort()
     );
-    expect(collapsibleOf(second, groupNode("作品管理"))).toBe(
-      TreeItemCollapsibleState.Collapsed
-    );
+    expect(withCount).toContain("novelai.applyPendingUpdates");
+    expect(counted(0).filter((item) => item.count > 0)).toEqual([]);
   });
 
-  test("小分類も分類とは別に覚える", () => {
-    // 「作品管理」を開いても「新規執筆開始」まで開いた状態にはしない
-    const store = memoryStore();
-    const provider = new ActionListProvider(fakeRegistry(), store);
-
-    provider.setExpanded("作品管理/新規執筆開始", true);
-
-    expect(store.saved).toEqual(["作品管理/新規執筆開始"]);
-    expect([...restoreExpandedGroups(store.saved)]).toEqual([
-      "作品管理/新規執筆開始",
-    ]);
-  });
-
-  test("閉じ直したら記憶からも消す", () => {
-    const store = memoryStore();
-    const provider = new ActionListProvider(fakeRegistry(), store);
-
-    provider.setExpanded("資料管理", true);
-    provider.setExpanded("資料管理", false);
-
-    expect(store.saved).toEqual([]);
-  });
-
-  test("知らない分類名は読み込まない", () => {
-    // 分類名を変えたり減らしたりしたときに、古い名前が残らないようにする
-    expect([
-      ...restoreExpandedGroups(["資料管理", "むかしの分類", "資料"]),
-    ]).toEqual(["資料管理"]);
-  });
-
-  test("記憶が無くても動く", () => {
-    const provider = new ActionListProvider(fakeRegistry());
-    provider.setExpanded("ヘルプ", true);
-
-    expect(provider.expandedGroups()).toEqual(["ヘルプ"]);
-  });
-
-  test("操作そのものは折りたためない", () => {
-    const provider = new ActionListProvider(fakeRegistry(), memoryStore());
-
-    expect(
-      provider.getTreeItem(actionNode("novelai.showLog")).collapsibleState
-    ).toBe(TreeItemCollapsibleState.None);
-  });
-});
-
-describe("分類のツールチップ", () => {
-  /**
-   * **tooltip を設定しないと、resourceUri のパスがそのまま出る。**
-   *
-   * 件数の印を出すために分類・小分類にも `resourceUri` を付けているが、
-   * VS Code は tooltip を持たない項目に resourceUri のパスを既定の
-   * ツールチップとして表示する。鍵は `encodeURIComponent` 済みなので、
-   * 「%E8%B3%87%E6%96%99...」という読めない文字列が画面に漏れた
-   * （作者の実機報告、2026-09-05）。
-   */
-  const tooltipTextOf = (node: ActionNode): string => {
-    const provider = new ActionListProvider(fakeRegistry(), memoryStore());
-    const tooltip = provider.getTreeItem(node).tooltip;
-    if (tooltip === undefined) throw new Error("ツールチップがありません");
-    return typeof tooltip === "string" ? tooltip : tooltip.value;
-  };
-
-  test("説明の無い分類・小分類にも、表示名のツールチップが付く", () => {
-    for (const group of ACTION_TREE) {
-      const groupText = tooltipTextOf(groupNode(group.label));
-      // 説明を持つ分類はそれを出し、持たない分類は表示名を出す
-      expect(groupText).toBe(group.tooltip ?? group.label);
-      expect(groupText).not.toContain("%");
-
-      for (const entry of group.entries) {
-        if (entry.kind !== "section") continue;
-        const sectionText = tooltipTextOf(
-          sectionNode(group.label, entry.label)
-        );
-        expect(sectionText).toBe(entry.label);
-        expect(sectionText).not.toContain("%");
-      }
-    }
+  test("AIを呼ぶ操作には、AIの印が付く", () => {
+    const usesAI = (command: string) => counted(0).find((item) => item.command === command)?.usesAI;
+    expect(usesAI("novelai.checkTypos")).toBe(true);
+    expect(usesAI("novelai.generateSettingsDocs")).toBe(false);
   });
 });
 
@@ -767,16 +466,22 @@ describe("メニュー名は短く、補足はツールチップへ", () => {
   });
 
   test("補足を持つ操作は、ツールチップにその補足が出る", () => {
-    const provider = new ActionListProvider(fakeRegistry(), memoryStore());
-    const withNote = allActions().filter((action) => action.note);
+    const withNote = allActions().filter((action) => action.note && !action.supersededBy);
 
     // 移し先が無いまま名前だけ短くすると、説明が消える
     expect(withNote.length).toBeGreaterThan(0);
     for (const action of withNote) {
-      const tooltip = provider.getTreeItem(actionNode(action.command)).tooltip;
-      const text =
-        typeof tooltip === "string" ? tooltip : (tooltip?.value ?? "");
-      expect(text, action.command).toContain(action.note);
+      const items = searchMenu(action.label, menuInput({
+        mode: action.shownInModes?.[0] ?? "author",
+        runtimeAllowsProcesses: !action.browserOnly,
+      }));
+      const button = buildMenuFound(action.label, items, {
+        ...menuInput(),
+        works: [],
+      }).items.find((item) => item.command === action.command);
+      // 同じ字の名前が多くて答えの上限から外れる物は、ここでは見ない
+      if (!button && items.length >= MENU_SEARCH_LIMIT) continue;
+      expect(button?.tip, action.command).toContain(action.note);
     }
   });
 });
@@ -928,7 +633,7 @@ describe("メニュー名とコマンドパレットの名前", () => {
   });
 });
 
-describe("操作メニューの印の色", () => {
+describe("拡張機能が使う色", () => {
   const pkg = JSON.parse(readFileSync("package.json", "utf-8")) as {
     contributes: {
       colors?: { id: string; defaults: Record<string, string> }[];
@@ -940,11 +645,12 @@ describe("操作メニューの印の色", () => {
    * 例外も警告も出ないので、綴りを間違えても気づけない。
    */
   test("コードが使う色IDが package.json に定義されている", () => {
-    const source = readFileSync("src/views/actionDecorations.ts", "utf-8");
-    const used = [...source.matchAll(/ThemeColor\("(novelai\.[^"]+)"\)/g)].map(
-      (m) => m[1]
-    );
-    expect(used.length).toBeGreaterThan(0);
+    const used = readdirSync("src", { recursive: true, encoding: "utf-8" })
+      .filter((file) => file.endsWith(".ts"))
+      .flatMap((file) => [
+        ...readFileSync(`src/${file}`, "utf-8").matchAll(/ThemeColor\("(novelai\.[^"]+)"\)/g),
+      ])
+      .map((match) => match[1]);
 
     const declared = (pkg.contributes.colors ?? []).map((c) => c.id);
     for (const id of used) {
@@ -1211,14 +917,11 @@ describe("原稿整備と投稿・出力", () => {
 
   /** 小分類の中で、画面に出るもの */
   function shownCommands(label: string): string[] {
-    for (const group of ACTION_TREE) {
-      for (const entry of group.entries) {
-        if (entry.kind === "section" && entry.label === label) {
-          return shownEntries(entry.items, true).map((item) => item.command);
-        }
-      }
-    }
-    throw new Error(`「${label}」が見つかりません`);
+    const section = buildMenuCategories(menuInput())
+      .flatMap((category) => category.sections)
+      .find((entry) => entry.label === label);
+    if (!section) throw new Error(`「${label}」が見つかりません`);
+    return section.items.map((item) => item.command);
   }
 
   test("「その他支援」はもう無い", () => {
@@ -1239,6 +942,8 @@ describe("原稿整備と投稿・出力", () => {
       "novelai.chaptersFromHeadings",
       // バックアップの章立てを読む（残課題 B7）。章見出し反映の仲間
       "novelai.importChaptersFromBackup",
+      // 前は段の並びにだけあった入口。いまは分類にも並ぶ（設計書6.124.5）
+      "novelai.openSceneMemos",
       "novelai.convertToMarkdown",
       "novelai.unifyEol",
       // Shift_JIS の原稿を UTF-8 に（設計書5.4.2、0.149.0）。改行の統一の仲間
@@ -1247,7 +952,7 @@ describe("原稿整備と投稿・出力", () => {
       "novelai.transcribePhotos",
     ]);
     // 原稿エディターにもある操作は画面から外したが、木には残す
-    // （作者の裁定、2026-09-23 問5 A。コマンドパレットと簡単ステップメニューが引く）
+    // （作者の裁定、2026-09-23 問5 A。コマンドパレットが引く）
     const all = sectionCommands("原稿整備");
     for (const command of [
       "novelai.openSceneMemos",
@@ -1267,10 +972,8 @@ describe("原稿整備と投稿・出力", () => {
   test("投稿・出力には、外へ出す操作だけが並ぶ", () => {
     const commands = shownCommands("投稿・出力");
 
-    // 投稿の案内が先頭。「コピー（投稿サイト用）」は画面から外した（問5 A）が、
-    // 木には残り、原稿エディターと簡単ステップメニューから使う
-    expect(commands[0]).toBe("novelai.postNewEpisode");
-    expect(sectionCommands("投稿・出力")).toContain("novelai.copyForPosting");
+    // コピー（前は段の並びにあった）と投稿の案内が先頭
+    expect(commands.slice(0, 2)).toEqual(["novelai.copyForPosting", "novelai.postNewEpisode"]);
     for (const command of [
       "novelai.generateSettingsDocs",
       "novelai.exportImeDictionary",
@@ -1335,8 +1038,8 @@ describe("ブラウザ版でだけ出す操作", () => {
     expect(isItemVisibleInRuntime(item!, true)).toBe(false);
   });
 
-  test("ブラウザ版では、相談へ渡す一覧には出る（詳細メニューの画面には出さない）", () => {
-    // 作者の書き込み「削除で」（2026-09-23）で、ブラウザ版の詳細メニューからも
+  test("ブラウザ版では、相談へ渡す一覧には出る（メニューの画面には並べない）", () => {
+    // 作者の書き込み「削除で」（2026-09-23）で、ブラウザ版のメニューからも
     // 外した。**環境で動くかどうか**（isItemVisibleInRuntime）は変えない——
     // 相談へ渡す機能の一覧は、ブラウザ版ではこの操作を知っているべきである
     const item = allActions().find(
@@ -1344,7 +1047,7 @@ describe("ブラウザ版でだけ出す操作", () => {
     );
 
     expect(isItemVisibleInRuntime(item!, false)).toBe(true);
-    expect(isItemShownInActionList(item!, false)).toBe(false);
+    expect(everListed({ runtimeAllowsProcesses: false }).has("novelai.diagnoseWeb")).toBe(false);
   });
 
   test("印の無い操作は、どちらでも出す", () => {
@@ -1385,87 +1088,26 @@ describe("ブラウザ版でだけ出す操作", () => {
 });
 
 /**
- * 相談の入口を、相談の画面そのものへ移した（作者の指定、2026-09-03）。
- *
- * 横の細いパネルの「メインに表示」ボタンが入口になったので、詳細メニューの
- * 項目は要らなくなった。**ただし木からは消さない**——簡単ステップメニューが
- * コマンドIDでこの項目を引いており（`stepMenu.ts`）、消すと見出しと説明を
- * 失う。0.29.9 で作った `hiddenFromActionList`（設計書6.56.3）で、
- * 実体を残したまま画面にだけ出さない。
+ * 相談の入口は2つ（作者の指定、2026-09-23・2026-11-14）。横の細いパネルと、大きく開くほう。
+ * 大きく開くほうは `hiddenFromActionList` の印が付いているが、前の段の並びにあった入口なので、
+ * いまのメニューには並べる（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）。
  */
-describe("相談の項目は、木に残して画面から隠す", () => {
-  function chatPanelAction() {
-    return allActions().find(
-      (action) => action.command === "novelai.openChatPanel"
-    );
-  }
-
-  test("木には残る（簡単ステップメニューが参照している）", () => {
-    const action = chatPanelAction();
-
-    expect(action, "木から消すと簡単ステップメニューが壊れる").toBeTruthy();
-    // 開き方は名前へ入れた（2026-11-14。2026-11-02 に同じ名前へそろえて副ラベルで分けたのを、
-    // 副ラベルを置かない決まりに合わせて直した）。`package.json` の title と同じ
-    expect(action?.label).toBe("AIに相談（大きく開く）");
-    expect(action?.note).toBeUndefined();
-    expect(action?.description).toBeUndefined();
-    // 隠すのは画面だけ。動く環境かどうかの判定には混ぜない
-    expect(isItemVisibleInRuntime(action!, true)).toBe(true);
-  });
-
-  test("詳細メニューの画面には出さない", () => {
-    const action = chatPanelAction();
-
-    expect(action?.hiddenFromActionList).toBe(true);
-    expect(isItemShownInActionList(action!, true)).toBe(false);
-  });
-
-  test("「作品執筆 › 相談・助言」を描画すると、この項目だけが落ちる", () => {
-    const group = ACTION_TREE.find((entry) => entry.label === "作品執筆");
-    const section = group?.entries.find(
-      (entry) => entry.kind === "section" && entry.label === "相談・助言"
-    );
-    if (section?.kind !== "section") throw new Error("相談・助言が無い");
-    // 木の型そのままで受けると、`kind` で絞り込むだけで command が読める
-    const has = (entries: readonly (ActionItem | ActionSection)[]) =>
-      entries.some(
-        (entry) =>
-          entry.kind === "action" && entry.command === "novelai.openChatPanel"
-      );
-
-    // 画面（getChildren）が使うのは shownEntries のほう
-    expect(has(shownEntries(section.items, true))).toBe(false);
-    // AIへ渡す機能の一覧・実機確認リストが使うほうには残る
-    expect(has(visibleEntries(section.items, true))).toBe(true);
-    // 見出しごと畳まれてはいない（ほかの操作が残っている）
-    expect(shownEntries(section.items, true).length).toBeGreaterThan(0);
-  });
-
-  /**
-   * **横の細いパネルを開く入口を、いちばん下に単独で置く**（作者の指定、
-   * 2026-09-23「相談パネルを開く」）。見出しを挟まないので、分類を開かず
-   * に押せる。
-   */
-  test("「相談パネルを開く」は、相談・助言の見えている項目のいちばん下（作者の指定、2026-09-23）", () => {
-    const support = ACTION_TREE.find((group) => group.label === "作品執筆");
-    const section = support?.entries.find(
-      (entry) => entry.kind === "section" && entry.label === "相談・助言"
-    );
-    expect(section?.kind).toBe("section");
-    if (section?.kind !== "section") return;
-    const visible = section.items.filter(
-      (item) => item.kind === "action" && !item.hiddenFromActionList
-    );
-    const last = visible[visible.length - 1];
-    expect(last?.kind === "action" ? last.command : undefined).toBe("novelai.openChat");
-    // 名前は「相談パネルを開く」から「AIに相談」へ（作者の判断 2026-11-02）。大きく開くほうは名前で分けた（2026-11-14）
-    expect(last?.kind === "action" ? last.label : undefined).toBe("AIに相談");
-    expect(last?.kind === "action" ? last.description : undefined).toBeUndefined();
-    // 最上位には、もう単独の行として出ない
-    const provider = new ActionListProvider(fakeRegistry(), memoryStore());
-    const top = provider.getChildren();
-    expect(top.some((node) => node.type === "action" && node.item.command === "novelai.openChat")).toBe(false);
-    expect(TreeItemCollapsibleState.None).toBeDefined();
+describe("相談の項目と、木に残して画面から隠す項目", () => {
+  test("相談・助言の並びは、作家タイプ診断 → AIに相談 → AIに相談（大きく開く）", () => {
+    const section = buildMenuCategories(menuInput())
+      .find((category) => category.label === "作品執筆")
+      ?.sections.find((entry) => entry.label === "相談・助言");
+    expect(section?.items.map((item) => item.label)).toEqual([
+      "作家タイプ診断",
+      "AIに相談",
+      "AIに相談（大きく開く）",
+    ]);
+    // 2つは名前で分けた（2026-11-14）ので、副ラベルも補足も置かない
+    for (const command of ["novelai.openChat", "novelai.openChatPanel"]) {
+      const action = allActions().find((entry) => entry.command === command);
+      expect(action?.note, command).toBeUndefined();
+      expect(action?.description, command).toBeUndefined();
+    }
   });
 
   /**
@@ -1480,7 +1122,7 @@ describe("相談の項目は、木に残して画面から隠す", () => {
     ]) {
       const action = allActions().find((entry) => entry.command === command);
       expect(action, command).toBeTruthy();
-      expect(isItemShownInActionList(action!, true), command).toBe(false);
+      expect(everListed().has(command), command).toBe(false);
       expect(isItemVisibleInRuntime(action!, true), command).toBe(true);
     }
   });
@@ -1498,7 +1140,7 @@ describe("相談の項目は、木に残して画面から隠す", () => {
 
     expect(action, "木から消すとエディターの説明の出どころが無くなる").toBeTruthy();
     expect(action?.hiddenFromActionList).toBe(true);
-    expect(isItemShownInActionList(action!, true)).toBe(false);
+    expect(everListed().has("novelai.exportEpub")).toBe(false);
     // 隠すのは画面だけ。動く環境かどうかの判定には混ぜない
     expect(isItemVisibleInRuntime(action!, true)).toBe(true);
   });
@@ -1532,7 +1174,8 @@ describe("相談の項目は、木に残して画面から隠す", () => {
 
     expect(action?.label).toBe("作者／編集者切替");
     expect(action?.hiddenFromActionList).toBeFalsy();
-    expect(isItemShownInActionList(action!, true)).toBe(true);
+    // 全作品に関わる操作なので、作品を選んでいないときに並ぶ
+    expect(listedCommands({ hasSelectedWork: false })).toContain("novelai.switchMode");
   });
 });
 
@@ -1595,9 +1238,7 @@ describe("更新告知文の置き場所", () => {
  */
 describe("分類の出し分けは環境で変わらない", () => {
   test("F5でもストア版でも、同じ分類が並ぶ", () => {
-    const labels = new ActionListProvider(fakeRegistry(), memoryStore())
-      .getChildren()
-      .map((node) => (node.type === "group" ? node.group.label : ""));
+    const labels = buildMenuCategories(menuInput()).map((category) => category.label);
 
     expect(labels).not.toContain("テスト中");
     for (const label of ["執筆データ", "作品管理", "自己校正", "ヘルプ"]) {

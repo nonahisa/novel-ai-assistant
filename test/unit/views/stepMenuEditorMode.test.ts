@@ -1,123 +1,48 @@
 import { readFileSync } from "node:fs";
-import { beforeEach, describe, expect, test, vi } from "vitest";
-import type { WorkEntry } from "../../../src/models/types";
-import type { WorkRegistry } from "../../../src/core/workRegistry";
-import type { EditorProgressFacts } from "../../../src/core/editorProgress";
-
-/**
- * 編集者メニュー（作者の指示 2026-11-05 夜「編集者用のメニューは専用のものを表示するようにして、
- * 上から順番に処理したら終わるようにしたほうがよさそうです」。設計書5.6.6）。
- *
- * - 編集者モードでは簡単ステップメニューに何も並べず、横の枠の一番上の編集者メニューが手順を持つ
- *   （作者モードの並びは何も変えない）
- * - 編集者メニューは、作品（切り替え）・この作品の編集を終える・招待から作品を追加・状態の行・手順1〜7・
- *   ヘルプ・作者モードへ切替 の順
- * - 手順に並べる操作は、編集者モードで押せる操作だけ
- */
-
-let mode: "author" | "editor" = "author";
-vi.mock("../../../src/core/actorContext", () => ({
-  currentMode: () => mode,
-  isEditorMode: () => mode === "editor",
-}));
-
-const { STEP_MENU, StepMenuProvider, restoreExpandedSteps } = await import(
-  "../../../src/views/stepMenu"
-);
-const {
-  EditorMenuProvider,
+import { describe, expect, test } from "vitest";
+import { isCommandAllowed } from "../../../src/core/editorMode";
+import { judgeEditorProgress, type EditorProgressFacts } from "../../../src/core/editorProgress";
+import {
+  buildMainMenuView,
+  EDITOR_JOIN_FIRST_HINT,
+  judgeMenuPress,
+  type MainMenuState,
+} from "../../../src/core/mainMenuView";
+import { SELECT_WORK_HINT } from "../../../src/core/mainMenuModel";
+import { resolveEditorEntry } from "../../../src/core/menuPath";
+import {
   EDITOR_END_WORK_COMMAND,
   EDITOR_JOIN_COMMAND,
-  EDITOR_SELECT_HINT,
+  EDITOR_STEP_DEFS,
+  EDITOR_STEP_REFERENCED_COMMANDS,
   EDITOR_WORK_COMMAND,
-  resolveEditorEntry,
-} = await import("../../../src/views/editorMenu");
-const { EDITOR_STEP_DEFS, EDITOR_STEP_REFERENCED_COMMANDS } = await import(
-  "../../../src/core/stepDefs"
-);
-const { isCommandAllowed } = await import("../../../src/core/editorMode");
+} from "../../../src/core/stepDefs";
+import { DETAIL_MENU_ARGS } from "../../../src/core/workTarget";
 
-function work(id: string, title: string): WorkEntry {
-  return {
-    id,
-    title,
-    folderPath: `C:/works/${id}`,
-    registeredAt: "2026-11-01T00:00:00.000Z",
-  };
-}
-
-function registryOf(works: WorkEntry[]): WorkRegistry {
-  return {
-    list: () => works,
-    onDidChange: () => ({ dispose() {} }),
-  } as unknown as WorkRegistry;
-}
-
-function stepProvider(works: WorkEntry[]) {
-  return new StepMenuProvider(
-    registryOf(works),
-    undefined,
-    undefined,
-    undefined,
-    async () => undefined,
-    async () => undefined
-  );
-}
-
-const cleanFacts: EditorProgressFacts = {
+/**
+ * 編集者モードの手順（作者の指示 2026-11-05 夜「編集者用のメニューは専用のものを表示するようにして、
+ * 上から順番に処理したら終わるようにしたほうがよさそうです」。設計書5.6.6・6.124.5）。
+ *
+ * メニューの上に、作品・状態の行・手順1〜7・ヘルプ・作者モードへ切替 が並ぶ。
+ * 手順に並べる操作は、編集者モードで押せる操作だけ。
+ */
+const facts: EditorProgressFacts = {
   sync: { behind: 0, ahead: 0, dirty: 0 },
   myLocks: [],
   myProposals: [],
   seenDecisions: new Set(),
 };
-
-function editorMenu(works: WorkEntry[], selected?: string, facts: EditorProgressFacts = cleanFacts) {
-  let saved = selected;
-  return new EditorMenuProvider(
-    registryOf(works),
-    { get: () => saved, set: (id) => (saved = id) },
-    async () => ({ facts })
-  );
-}
-
-function labelOf(item: { label?: unknown }): string {
-  const label = item.label;
-  if (typeof label === "string") return label;
-  if (label && typeof label === "object" && "label" in label) return String((label as { label: unknown }).label);
-  return "";
-}
-
-beforeEach(() => {
-  mode = "author";
-});
-
-describe("簡単ステップメニューは、作者モードの並びを変えない", () => {
-  test("作者モードは今までどおりの並び（作品づくりの7段とヘルプ）", () => {
-    const menu = stepProvider([work("a", "氷の街")]);
-    expect(menu.visibleSteps().map((step) => step.label)).toEqual([
-      "1. 作品登録",
-      "2. 新作構想",
-      "3. 作品執筆",
-      "4. 自己校正",
-      "5. 投稿脱稿",
-      "6. 編集者校正・校閲",
-      "7. 電子出版等",
-      "ヘルプ",
-    ]);
-    expect(menu.visibleSteps().map((step) => step.label)).toEqual(STEP_MENU.map((step) => step.label));
-  });
-
-  test("編集者モードでは何も並べない（手順は一番上の編集者メニューにある）", () => {
-    mode = "editor";
-    expect(stepProvider([work("a", "氷の街")]).visibleSteps()).toEqual([]);
-    mode = "author";
-    expect(stepProvider([work("a", "氷の街")]).visibleSteps()[0].label).toBe("1. 作品登録");
-  });
-
-  test("開閉の覚えは、作者の段の名前だけを残す", () => {
-    const restored = restoreExpandedSteps(["3. 機械による検出", "1. 作品登録", "消えた段"]);
-    expect([...restored]).toEqual(["1. 作品登録"]);
-  });
+const state = (over: Partial<MainMenuState> = {}): MainMenuState => ({
+  mode: "editor",
+  runtimeAllowsProcesses: true,
+  aiGray: () => undefined,
+  works: [
+    { id: "a", title: "氷の街" },
+    { id: "b", title: "砂の塔" },
+  ],
+  selectedId: "a",
+  editor: { progress: judgeEditorProgress(facts), lines: [] },
+  ...over,
 });
 
 describe("編集者メニューの手順の定義", () => {
@@ -182,124 +107,62 @@ describe("編集者メニューの手順の定義", () => {
   });
 });
 
-describe("編集者メニューの並び", () => {
-  test("作品・編集を終える・招待から作品を追加・状態の行・手順1〜7・ヘルプ・作者モードへ切替", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街")]);
-    const nodes = await menu.getChildren();
-    const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
-    expect(labels[0]).toBe("作品：氷の街");
-    expect(labels[1]).toBe("この作品の編集終了");
-    expect(labels[2]).toBe("招待から作品を追加");
-    expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual([
-      "校閲中の話",
-      "置いた提案",
-      "作者の採否",
-      "受け取り",
-    ]);
-    expect(labels.slice(7, 14)).toEqual(EDITOR_STEP_DEFS.map((def) => def.label));
-    expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ切替"]);
+describe("手順の並び", () => {
+  const editorOf = (over: Partial<MainMenuState> = {}) => buildMainMenuView(state(over)).editor!;
+  const stepOf = (key: string, over: Partial<MainMenuState> = {}) =>
+    editorOf(over).steps.find((step) => step.key === `step:${key}`)!;
+
+  test("手順1〜7・ヘルプ・作者モードへ切替。作者モードには出さない", () => {
+    const editor = editorOf();
+    expect(editor.steps.map((step) => step.label)).toEqual(EDITOR_STEP_DEFS.map((def) => def.label));
+    expect([editor.help.label, editor.back.label]).toEqual(["ヘルプ", "作者モードへ切替"]);
+    expect(buildMainMenuView(state({ mode: "author" })).editor).toBeUndefined();
   });
 
-  test("作品がまだ無いときは「招待から作品を追加」だけを一番上に出し、手順は押せない", async () => {
-    mode = "editor";
-    const menu = editorMenu([]);
-    const nodes = await menu.getChildren();
-    const first = menu.getTreeItem(nodes[0]);
-    expect(labelOf(first)).toBe("招待から作品を追加");
-    expect(first.command?.command).toBe(EDITOR_JOIN_COMMAND);
-    const labels = nodes.map((node) => labelOf(menu.getTreeItem(node)));
-    expect(labels).not.toContain("この作品の編集終了");
-    expect(labels.some((label) => label.startsWith("作品："))).toBe(false);
-    const range = nodes.find((node) => node.type === "step" && node.def.key === "range");
-    expect(range && menu.getTreeItem(range).command).toBeUndefined();
+  test("作品の欄に、招待から作品を追加と、選んだ作品の登録解除がある", () => {
+    const actions = (over: Partial<MainMenuState>) => buildMainMenuView(state(over)).works.actions.map((button) => button.command);
+    expect(actions({})).toEqual([EDITOR_JOIN_COMMAND, EDITOR_END_WORK_COMMAND]);
+    expect(actions({ selectedId: undefined })).toEqual([EDITOR_JOIN_COMMAND]);
   });
 
-  test("作品の行を押すと、作品を選び直せる（作品が1つでも、足す口があるので押せる）", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街")]);
-    const item = menu.getTreeItem({ type: "work" });
-    expect(item.command?.command).toBe(EDITOR_WORK_COMMAND);
+  test("作品がまだ無いときは受け取る操作を一番上に出し、手順は押せない", () => {
+    const none = { works: [], selectedId: undefined };
+    expect(buildMainMenuView(state(none)).quick.map((button) => button.command)).toEqual([EDITOR_JOIN_COMMAND]);
+    expect(stepOf("range", none).button).toMatchObject({ state: "blocked", hint: EDITOR_JOIN_FIRST_HINT });
   });
 
-  test("作品が2つ以上で選んでいないときは、手順は押せず「一番上で作品を選ぶ」と言う", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街"), work("b", "砂の塔")]);
-    const nodes = await menu.getChildren();
-    expect(labelOf(menu.getTreeItem(nodes[0]))).toBe("作品選択");
-    const range = nodes.find((node) => node.type === "step" && node.def.key === "range");
-    if (!range) throw new Error("手順2が無い");
-    const item = menu.getTreeItem(range);
-    expect(item.command).toBeUndefined();
-    expect(String(item.description)).toContain(EDITOR_SELECT_HINT);
+  test("作品を選んでいないときは、手順は押せず、作品を選ぶよう言う", () => {
+    expect(stepOf("range", { selectedId: undefined }).button).toMatchObject({ state: "blocked", hint: SELECT_WORK_HINT });
   });
 
-  test("選んだ作品を「この作品の編集終了」へ渡す（登録の解除）", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街"), work("b", "砂の塔")], "b");
-    const item = menu.getTreeItem({ type: "endWork" });
-    expect(item.command?.command).toBe(EDITOR_END_WORK_COMMAND);
-    expect(item.command?.arguments?.[0]).toMatchObject({ type: "work", work: { id: "b" } });
+  test("印が出る（済み・次はここ・まだ）。次の手順だけ開いて見せる", () => {
+    expect(stepOf("receive").markText).toContain("済み");
+    expect(stepOf("range").markText).toContain("次はここ");
+    expect(stepOf("detect").markText).toContain("まだ");
+    expect(editorOf().steps.filter((step) => step.open).map((step) => step.key)).toEqual(["step:range"]);
   });
 
-  test("手順の行の説明に印が出る（済み・次はここ・まだ）", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街")]);
-    const nodes = await menu.getChildren();
-    const descriptionOf = (key: string): string => {
-      const node = nodes.find((entry) => entry.type === "step" && entry.def.key === key);
-      return node ? String(menu.getTreeItem(node).description) : "";
-    };
-    expect(descriptionOf("receive")).toContain("済み");
-    expect(descriptionOf("range")).toContain("次はここ");
-    expect(descriptionOf("detect")).toContain("まだ");
+  test("押すだけの手順は、行そのものが選んだ作品で命令を走らせる", () => {
+    const view = buildMainMenuView(state());
+    expect(stepOf("range").button?.command).toBe("novelai.toggleReviewLock");
+    expect(judgeMenuPress({ command: "novelai.toggleReviewLock", workId: "a" }, { view }, "a")).toEqual({
+      kind: "run",
+      command: "novelai.toggleReviewLock",
+      args: [DETAIL_MENU_ARGS],
+    });
   });
 
-  test("押すだけの手順は、行そのものが選んだ作品で命令を走らせる", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街")]);
-    const nodes = await menu.getChildren();
-    const range = nodes.find((node) => node.type === "step" && node.def.key === "range");
-    if (!range) throw new Error("手順2が無い");
-    const item = menu.getTreeItem(range);
-    expect(item.command?.command).toBe("novelai.toggleReviewLock");
-    expect(item.command?.arguments?.[0]).toMatchObject({ type: "work", work: { id: "a" } });
-  });
-
-  test("いくつか並ぶ手順は、開くと操作が並ぶ", async () => {
-    mode = "editor";
-    const menu = editorMenu([work("a", "氷の街")]);
-    const nodes = await menu.getChildren();
-    const propose = nodes.find((node) => node.type === "step" && node.def.key === "propose");
-    if (!propose) throw new Error("手順4が無い");
-    const children = await menu.getChildren(propose);
-    expect(children.map((node) => labelOf(menu.getTreeItem(node)))).toEqual([
-      "修正提案",
-      "ここにメモ（意見）を追加",
-    ]);
+  test("いくつか並ぶ手順は、開くと操作が並ぶ", () => {
+    expect(stepOf("propose").button).toBeUndefined();
+    expect(stepOf("propose").items.map((button) => button.label)).toEqual(["修正提案", "ここにメモ（意見）を追加"]);
   });
 });
 
-describe("モードを切り替えた瞬間に描き直す", () => {
-  test("設定 novelai.mode の変化を見て、簡単ステップメニューと編集者メニューを描き直す", () => {
-    const source = readFileSync("src/extension.ts", "utf8");
-    const at = source.indexOf('affectsConfiguration("novelai.mode")');
-    expect(at, "novelai.mode の変化を見ていない").toBeGreaterThan(-1);
-    const body = source.slice(at, at + 900);
-    expect(body).toContain("stepProvider.refresh()");
-    expect(body).toContain("editorMenuProvider.refresh()");
-  });
-
-  test("編集者メニューは編集者モードでだけ出て、簡単ステップメニューは編集者モードで出ない", () => {
-    const pkg = JSON.parse(readFileSync("package.json", "utf8")) as {
-      contributes: { views: Record<string, Array<{ id: string; when?: string }>> };
-    };
-    const views = pkg.contributes.views["novelai"];
-    // 一番上（配列の先頭）に置く
-    expect(views[0].id).toBe("novelai.editorMenu");
-    expect(views[0].when).toContain("novelai.editorMode");
-    expect(views.find((view) => view.id === "novelai.steps")?.when).toContain(
-      "!novelai.editorMode"
-    );
-  });
+test("設定 novelai.mode の変化を見て、選べる作品とメニューを読み直し、編集者モードなら前へ出す", () => {
+  const source = readFileSync("src/extension.ts", "utf8");
+  const at = source.indexOf('affectsConfiguration("novelai.mode")');
+  expect(at, "novelai.mode の変化を見ていない").toBeGreaterThan(-1);
+  const body = source.slice(at, at + 1000);
+  expect(body).toContain("refreshSelectableWorks().then(() => mainMenu.refresh())");
+  expect(body).toContain("`${MAIN_MENU_VIEW_ID}.focus`");
 });

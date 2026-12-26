@@ -6,7 +6,7 @@
  * 1. コマンドパレット（Ctrl+Shift+P）と右クリックの品書きが、約2秒で勝手に消える。
  *    校正・メモパネルと提案パネルのタブを閉じると消えなくなった
  * 2. 校正・メモパネルで行を押すと、一覧が冒頭へ飛ぶ（何を選んだか分からなくなる）
- * 3. 左の「簡単ステップメニュー」の段を開いても、中身の行が1つも出ない
+ * 3. 左のメニューの分類を開いても、中身の行が1つも出ない
  *    （見出しの矢印は開いた形。パネルを閉じても直らない）
  *
  * ここではそれぞれを「起きないこと」として見張る（`holdsFor` で数秒見続ける）。
@@ -22,7 +22,7 @@ import {
   writeSampleFinding,
   type SampleFinding,
 } from "./support/sampleFinding";
-import { drawnMenuGroupItems, hasMenuRow, openMenuGroup } from "./support/menuRows";
+import { drawnMenuGroupItems, openMenuGroup } from "./support/menuRows";
 import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -165,24 +165,23 @@ test("校正・メモパネルの一覧を転がして行を押しても、転�
   );
 });
 
-test("簡単ステップメニューの段を開くと、中身の行が並ぶ", async () => {
+test("メニューの分類を開くと、中身の行が並ぶ", async () => {
   await withVsCode(
-    "簡単ステップメニューの展開",
+    "メニューの分類の展開",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
       const { page } = session;
       /*
         **先に原稿エディターで話を開く。** 作者の作品の写しでは、話を開いたあとにだけ
-        段の中身が出なかった（開かなければ出た。2026-10-04。ただしその走りは別の作業場の
+        中身が出なかった（開かなければ出た。2026-10-04。ただしその走りは別の作業場の
         E2E と重なっていて、焦点を外から奪われていた疑いがある）
       */
       await openEpisode(page, EPISODE, "零時を指していた");
       await showSidebar(page, E2E_WORK_TITLE);
-      await waitUntil(() => hasMenuRow(page, "steps", "1. 作品登録"), "簡単ステップメニューに「1. 作品登録」が出る");
-      await openMenuGroup(page, "steps", "1. 作品登録");
+      await openMenuGroup(page, "detail", "作品管理");
 
       // 遅いだけ（拡張機能ホストが忙しい）と、出ない、を分けるために長めに待つ
-      await waitUntil(async () => (await drawnMenuGroupItems(page, "steps", "1. 作品登録")).length > 0, "「1. 作品登録」の中身の行が並ぶ", 30_000);
+      await waitUntil(async () => (await drawnMenuGroupItems(page, "detail", "作品管理")).length > 0, "「作品管理」の中身の行が並ぶ", 30_000);
     },
     LAUNCH
   );

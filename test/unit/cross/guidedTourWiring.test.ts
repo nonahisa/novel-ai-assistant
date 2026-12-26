@@ -13,18 +13,11 @@ import {
   type TourScreen,
 } from "../../../src/features/guidedTour";
 import {
-  ActionListProvider,
-  type ActionNode,
-  type GroupStateStore,
-} from "../../../src/views/actionList";
-import { StepMenuProvider, type StepNode } from "../../../src/views/stepMenu";
-import {
   describeSpotlight,
   type ActionSpotlight,
   type SpotlightResult,
 } from "../../../src/features/actionSpotlight";
-import type { WorkEntry } from "../../../src/models/types";
-import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { buildMainMenuView, locateMenuCommand, type MainMenuState } from "../../../src/core/mainMenuView";
 
 /**
  * 画面で指しながらの案内——**繋ぎ目**（設計書6.104。第1段）。
@@ -32,122 +25,50 @@ import type { WorkRegistry } from "../../../src/core/workRegistry";
  * 判断そのものは `guidedTour.test.ts` で見る。ここで守るのは、
  * 判断が画面へ届くまでの道である。
  *
- * 1. 手順書きが指すすべての操作を、**どちらかのツリーで引ける**
+ * 1. 手順書きが指すすべての操作を、**メニューで引ける**
  *    （引けないと、押す場所を光らせられない）
- * 2. `TreeView.reveal()` に要る**親をたどれる**
+ * 2. 引いた場所を**開ける**（分類の名前が、いまの並びにある）
  * 3. 押されたことを拾う口が、**成功して返ったときだけ**呼ばれる
  * 4. 相談パネルの画面に、案内の札のやり取りが**揃っている**
  */
 
-const work: WorkEntry = {
-  id: "w1",
-  title: "ためし",
-  folderPath: "C:/works/w1",
-  registeredAt: "2026-09-21T00:00:00.000Z",
-};
-
-function fakeRegistry(): WorkRegistry {
-  return {
-    list: () => [work],
-    onDidChange: () => ({ dispose() {} }),
-  } as unknown as WorkRegistry;
-}
-
-const noStore: GroupStateStore = { get: () => [], set: () => undefined };
-
-function providers(): {
-  actions: ActionListProvider;
-  steps: StepMenuProvider;
-} {
-  return {
-    actions: new ActionListProvider(fakeRegistry(), noStore),
-    steps: new StepMenuProvider(
-      fakeRegistry(),
-      { get: () => work.id, set: () => undefined },
-      noStore
-    ),
-  };
-}
+const state = (over: Partial<MainMenuState> = {}): MainMenuState => ({
+  mode: "author",
+  runtimeAllowsProcesses: true,
+  aiGray: () => undefined,
+  works: [{ id: "w1", title: "ためし" }],
+  selectedId: "w1",
+  ...over,
+});
 
 describe("押す場所を引けること", () => {
-  test("手順書きの全段が、どちらかのツリーで見つかる", () => {
-    const { actions, steps } = providers();
-    const missing = [...new Set(TOUR_REFERENCED_COMMANDS)].filter(
-      (command) =>
-        !steps.findActionNode(command) && !actions.findActionNode(command)
-    );
-    expect(missing, "光らせる場所が画面に無い操作").toEqual([]);
+  const commands = [...new Set(TOUR_REFERENCED_COMMANDS)];
+
+  test.each([
+    ["作品を選んでいる", {}],
+    ["作品を閉じている", { selectedId: undefined }],
+    ["作品がまだ無い", { selectedId: undefined, works: [] }],
+  ])("手順書きの全段が、メニューで見つかり、開く分類は並びにある（%s）", (_name, over) => {
+    const now = state(over);
+    const view = buildMainMenuView(now);
+    const labels = view.categories.map((category) => category.label);
+    for (const command of commands) {
+      const spot = locateMenuCommand(command, view, now);
+      expect(spot, `光らせる場所が画面に無い操作：${command}`).toBeDefined();
+      if (spot?.openCategory) expect(labels, command).toContain(spot.openCategory);
+    }
   });
 
   test("知らないコマンドは引けない（黙って当てない）", () => {
-    const { actions, steps } = providers();
-    expect(steps.findActionNode("novelai.存在しない操作")).toBeUndefined();
-    expect(actions.findActionNode("novelai.存在しない操作")).toBeUndefined();
+    const now = state();
+    expect(locateMenuCommand("novelai.存在しない操作", buildMainMenuView(now), now)).toBeUndefined();
   });
 
-  test("簡単ステップメニューに無い操作は、詳細メニューのほうで引ける", () => {
-    /*
-      片方のメニューにしか無い操作がある（設計書6.104）。片方に無いことを
-      知らずに片方だけ探すと、**光らせる場所が無いまま案内が進む**——作者から
-      見ると「案内しますと言ったのに、どこも光らない」になる。
-
-      以前は「新話を投稿」がその例だったが、2026-09-23 に簡単ステップ
-      メニューの「5. 投稿脱稿」へ入った（作者の裁定 問14 A）。いまの例は
-      「ランキング記録」（詳細メニューの「投稿・出力」にだけある）。
-
-      上の総当たりは「どちらかで引ける」しか見ていないので、**どちらで
-      引けるのか**をここで名指しにしておく。
-    */
-    const { actions, steps } = providers();
-    expect(
-      steps.findActionNode("novelai.recordRanking"),
-      "簡単ステップメニューに入った（この前提が変わった）"
-    ).toBeUndefined();
-    expect(
-      actions.findActionNode("novelai.recordRanking"),
-      "詳細メニューからも引けない（案内が行き止まる）"
-    ).toBeDefined();
-    // 新話投稿は、いまは両方で引ける
-    expect(steps.findActionNode("novelai.postNewEpisode")).toBeDefined();
-    expect(actions.findActionNode("novelai.postNewEpisode")).toBeDefined();
-  });
-});
-
-describe("親をたどれること（reveal の前提）", () => {
-  test("詳細メニュー：操作 → 小分類か分類 → 最上位", () => {
-    const { actions } = providers();
-    for (const command of new Set(TOUR_REFERENCED_COMMANDS)) {
-      const node = actions.findActionNode(command);
-      if (!node) continue;
-      // 最上位（分類）へ着くまでたどれること。無限に回らないよう上限を置く
-      let cursor: ActionNode | undefined = node;
-      let hops = 0;
-      while (cursor && cursor.type !== "group" && hops < 5) {
-        cursor = actions.getParent(cursor);
-        hops += 1;
-      }
-      expect(cursor?.type, `${command} の親をたどれない`).toBe("group");
-    }
-    // 最上位の親は無い
-    const top = actions.getChildren()[0];
-    expect(actions.getParent(top)).toBeUndefined();
-  });
-
-  test("簡単ステップメニュー：操作 → 小分類か段階 → 最上位", () => {
-    const { steps } = providers();
-    for (const command of new Set(TOUR_REFERENCED_COMMANDS)) {
-      const node = steps.findActionNode(command);
-      if (!node) continue;
-      let cursor: StepNode | undefined = node;
-      let hops = 0;
-      while (cursor && cursor.type !== "step" && hops < 5) {
-        cursor = steps.getParent(cursor);
-        hops += 1;
-      }
-      expect(cursor?.type, `${command} の親をたどれない`).toBe("step");
-    }
-    // 最上段の作品選択に親は無い
-    expect(steps.getParent({ type: "selector" })).toBeUndefined();
+  test("前は段の並びに無かった操作（ランキング記録）も引ける", () => {
+    const now = state();
+    const view = buildMainMenuView(now);
+    expect(locateMenuCommand("novelai.recordRanking", view, now)?.openCategory).toBe("投稿脱稿");
+    expect(locateMenuCommand("novelai.postNewEpisode", view, now)?.openCategory).toBe("投稿脱稿");
   });
 });
 
@@ -156,12 +77,7 @@ describe("光らせた場所の言い方", () => {
     // **光ったことにして案内を続けない。** 画面のどこにも無いものを
     // 探させることになる
     expect(describeSpotlight({ shown: false })).toContain("見当たりません");
-    expect(describeSpotlight({ shown: true, view: "steps" })).toContain(
-      "簡単ステップメニュー"
-    );
-    expect(describeSpotlight({ shown: true, view: "actions" })).toContain(
-      "詳細メニュー"
-    );
+    expect(describeSpotlight({ shown: true })).toContain("メニューで光らせました");
   });
 });
 
@@ -202,8 +118,10 @@ describe("押されたことを拾う口", () => {
       "onCommandFinished = (command) => workChatPanel.notifyCommandRun(command)"
     );
     expect(source).toContain("workChatPanel.setTourSpotlight(");
-    // 3つのツリーのうち、押す場所になる2つを渡している
-    expect(source).toContain("createActionSpotlight({");
+    // 相談・場面別案内・外部AI の依頼が、同じ1つの光らせ役を使う
+    expect(source).toContain("const actionSpotlight = createActionSpotlight(mainMenu);");
+    expect(source.match(/createActionSpotlight\(/g)).toHaveLength(1);
+    expect(source.match(/\bactionSpotlight\b/g)!.length).toBeGreaterThanOrEqual(3);
   });
 });
 
@@ -625,7 +543,7 @@ class FakeSpotlight implements ActionSpotlight {
   cleared = 0;
   async show(command: string): Promise<SpotlightResult> {
     this.shown.push(command);
-    return { shown: true, view: "steps" };
+    return { shown: true };
   }
   clear(): void {
     this.cleared += 1;
@@ -674,7 +592,7 @@ describe("もう一度光らせる", () => {
     ).toHaveLength(1);
     const notes = screen.posts.filter((post) => post.type === "tourNote");
     expect(notes, "どこを光らせたかが出ていない").toHaveLength(1);
-    expect(notes[0]?.message).toContain("簡単ステップメニュー");
+    expect(notes[0]?.message).toContain("メニューで光らせました");
   });
 
   test("案内していなければ何も起きない", async () => {

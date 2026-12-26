@@ -59,12 +59,12 @@ async function settle(): Promise<void> {
 }
 
 function harness(over: Partial<MainMenuPanelDeps> = {}) {
-  const now = { selected: "a" as string | undefined, state: {} as Partial<MainMenuState> };
+  const now = { selected: "a" as string | undefined, mode: "author" as "author" | "editor", state: {} as Partial<MainMenuState> };
   const deps = {
     extensionUri: vscode.Uri.parse("file:///ext"),
     readState: vi.fn(
       (): MainMenuState => ({
-        mode: "author",
+        mode: now.mode,
         runtimeAllowsProcesses: true,
         aiGray: () => undefined,
         works: WORKS,
@@ -74,6 +74,7 @@ function harness(over: Partial<MainMenuPanelDeps> = {}) {
       })
     ),
     currentWorkId: () => now.selected,
+    currentMode: () => now.mode,
     runCommand: vi.fn(async () => undefined),
     selectWork: vi.fn(async (id: string) => {
       now.selected = id;
@@ -134,6 +135,34 @@ describe("描く物を渡す", () => {
     release?.();
     await settle();
     expect(fake.posted.map((m) => (m.type === "view" ? m.view.works.selectedId : m.type))).toEqual(["b"]);
+  });
+
+  /*
+    読み終わりと重なる合図は、どの瞬間に来るか決められないので、少しずつずらして全部見る
+  */
+  test("読み直しの終わり際に来た合図も落とさない", async () => {
+    const lost: number[] = [];
+    for (let steps = 0; steps < 24; steps++) {
+      const h = harness();
+      const fake = h.open();
+      await fake.load();
+      let release: () => void = () => undefined;
+      const read = h.deps.readState.getMockImplementation() as () => MainMenuState;
+      h.deps.readState.mockImplementationOnce((() => {
+        const old = read();
+        return new Promise<MainMenuState>((resolve) => (release = () => resolve(old)));
+      }) as never);
+      void h.panel.refresh();
+      await settle();
+      release();
+      for (let i = 0; i < steps; i++) await Promise.resolve();
+      h.now.state = { counts: () => 7 };
+      void h.panel.refresh();
+      await settle();
+      const last = fake.posted.at(-1);
+      if (last?.type !== "view" || !JSON.stringify(last.view).includes('"count":7')) lost.push(steps);
+    }
+    expect(lost).toEqual([]);
   });
 
   test("読めなかったら、空のまま黙らない。出ていた並びは残す", async () => {
@@ -218,6 +247,22 @@ describe("届いた知らせ", () => {
     expect(fake.posted.at(-1)).toMatchObject({ refusal: { reason: "work" } });
   });
 
+  test("編集者モードで許していない操作は、替わる前の画面から届いても動かさない", async () => {
+    const h = harness();
+    const fake = h.open();
+    await fake.load();
+    h.now.mode = "editor";
+    // 使えない操作（わけを言う）と、編集者モードのメニューには出さない操作
+    for (const [command, reason] of [["novelai.generatePlot", "blocked"], ["novelai.viewEditorProposals", "unknown"]]) {
+      await fake.send({ type: "run", command, workId: "a" });
+      expect(fake.posted.at(-1), command).toMatchObject({ type: "refused", refusal: { reason } });
+    }
+    expect(h.deps.runCommand).not.toHaveBeenCalled();
+    // 許している操作は、そのまま動く
+    await fake.send({ type: "run", command: "novelai.checkTypos", workId: "a" });
+    expect(h.deps.runCommand).toHaveBeenCalledTimes(1);
+  });
+
   test("並びにある作品だけを選べる。断られても、画面はいまの作品のまま", async () => {
     const h = harness();
     const fake = h.open();
@@ -263,7 +308,7 @@ describe("光らせる", () => {
     const h = harness();
     const fake = h.open();
     await fake.load();
-    expect(await h.panel.show("novelai.checkTypos")).toBe(true);
+    expect(await h.panel.show("novelai.checkTypos")).toBe("shown");
     expect(fake.view.show).toHaveBeenCalledWith(true);
     expect(fake.posted.at(-1)).toMatchObject({ type: "spotlight", spot: { openCategory: "自己校正" } });
   });
@@ -275,16 +320,41 @@ describe("光らせる", () => {
     expect(h.deps.openView).toHaveBeenCalledTimes(1);
     const fake = h.open();
     await fake.load();
-    expect(await result).toBe(true);
+    expect(await result).toBe("shown");
     expect(fake.types()).toEqual(["view", "spotlight"]);
   });
 
-  test("用意が間に合わなければ false。それでも、あとからできた画面では光る", async () => {
+  test("画面の用意ができたら、並びの読み直しを待たずに光らせて返す", async () => {
+    const h = harness();
+    const result = h.panel.show("novelai.checkTypos");
+    await settle();
+    // 用意ができたあとの読み直しが、終わらないほど遅い
+    h.deps.readState.mockImplementation((() => new Promise(() => undefined)) as never);
+    const fake = h.open();
+    await fake.load();
+    expect(fake.types()).toEqual(["view", "spotlight"]);
+    await vi.advanceTimersByTimeAsync(MAIN_MENU_READY_TIMEOUT_MS);
+    expect(await result).toBe("shown");
+  });
+
+  test("用意を待つ間に作品が替わっていたら、読み直したあとの場所で光らせ直す", async () => {
+    const h = harness();
+    h.now.selected = undefined;
+    const result = h.panel.show("novelai.checkTypos");
+    await settle();
+    h.now.selected = "a";
+    const fake = h.open();
+    await fake.load();
+    expect(await result).toBe("shown");
+    expect(fake.posted.filter((m) => m.type === "spotlight").at(-1)).toMatchObject({ spot: { openCategory: "自己校正" } });
+  });
+
+  test("用意が間に合わなければ、動かせないのとは分けて返す。あとからできた画面では光る", async () => {
     const h = harness();
     const result = h.panel.show("novelai.checkTypos");
     await settle();
     await vi.advanceTimersByTimeAsync(MAIN_MENU_READY_TIMEOUT_MS);
-    expect(await result).toBe(false);
+    expect(await result).toBe("preparing");
     const fake = h.open();
     await fake.load();
     expect(fake.types()).toContain("spotlight");
@@ -341,9 +411,122 @@ describe("光らせる", () => {
     const fake = h.open();
     await fake.load();
     await h.panel.show("novelai.checkTypos");
-    expect(await h.panel.show("novelai.nothing")).toBe(false);
+    expect(await h.panel.show("novelai.nothing")).toBe("unavailable");
     expect(fake.types().at(-1)).toBe("spotlightOff");
     const shut = harness({ openView: () => Promise.reject(new Error("無い")) });
-    expect(await shut.panel.show("novelai.checkTypos")).toBe(false);
+    expect(await shut.panel.show("novelai.checkTypos")).toBe("unavailable");
+  });
+
+  test("光っている操作が押されたら消す。作り直された画面でも、もう光らない", async () => {
+    const h = harness();
+    const fake = h.open();
+    await fake.load();
+    await h.panel.show("novelai.checkTypos");
+    await fake.send({ type: "run", command: "novelai.openChat", workId: "a" });
+    expect(fake.types().at(-1)).toBe("spotlight");
+    await fake.send({ type: "run", command: "novelai.checkTypos", workId: "a" });
+    expect(h.deps.runCommand).toHaveBeenLastCalledWith("novelai.checkTypos", [DETAIL_MENU_ARGS]);
+    expect(fake.types().at(-1)).toBe("spotlightOff");
+    await fake.load();
+    expect(fake.types().at(-1)).toBe("view");
+  });
+
+  test("光らせて出した1件は、押したあとも、もう一度押せる", async () => {
+    const h = harness();
+    const fake = h.open();
+    await fake.load();
+    await h.panel.show("novelai.addWork");
+    await fake.send({ type: "run", command: "novelai.addWork", workId: "a" });
+    await fake.send({ type: "run", command: "novelai.addWork", workId: "a" });
+    expect(h.deps.runCommand).toHaveBeenCalledTimes(2);
+  });
+
+  test("光らせて出した1件が、替えたモードで使えない操作なら、光も答えも消して画面に知らせる", async () => {
+    const h = harness();
+    const fake = h.open();
+    await fake.load();
+    h.now.selected = undefined;
+    await h.panel.show("novelai.viewEditorProposals");
+    expect(fake.posted.at(-1)).toMatchObject({ spot: { found: { items: [{ command: "novelai.viewEditorProposals" }] } } });
+    h.now.mode = "editor";
+    await h.panel.refresh();
+    await settle();
+    // 探す欄に入れた字も消す。残すと、何も出ない答えが分類を隠したままになる
+    expect(fake.posted.filter((m) => m.type === "spotlightOff").at(-1)).toEqual({ type: "spotlightOff", drop: "編集者の提案一覧" });
+    // 画面が作り直されても戻らない
+    const before = fake.posted.length;
+    await fake.load();
+    expect(fake.posted.slice(before).map((m) => m.type)).toEqual(["view"]);
+  });
+});
+
+test("隠れている間にモードが替わって消えた1件は、残っていた画面が戻ったときに字ごと消す", async () => {
+  const h = harness();
+  h.now.selected = undefined;
+  const fake = h.open();
+  await fake.load();
+  await h.panel.show("novelai.viewEditorProposals");
+  fake.setVisible(false);
+  h.now.mode = "editor";
+  const from = fake.posted.length;
+  // 隠れている間は、光らせる頼みのときだけ読む
+  await h.panel.show("novelai.nothing");
+  fake.setVisible(true);
+  await fake.send({ type: "ready", fresh: false, query: "編集者の提案一覧" });
+  expect(fake.posted.slice(from).filter((m) => m.type === "spotlightOff")[0]).toEqual({ type: "spotlightOff", drop: "編集者の提案一覧" });
+  expect(fake.posted.slice(from).filter((m) => m.type === "found")).toEqual([]);
+});
+
+/*
+  ビューは `when`（novelai.showMenu）で隠れる。戻したときに中身が作り直されるか、残っているかは
+  VS Code の側で決まるので、どちらでも光らせる頼みが届くことを見る
+*/
+describe("隠れている間に届いた、光らせる頼み", () => {
+  const hidden = async () => {
+    const h = harness();
+    const fake = h.open();
+    await fake.load();
+    fake.setVisible(false);
+    const from = fake.posted.length;
+    const result = h.panel.show("novelai.checkTypos");
+    await settle();
+    expect(fake.posted).toHaveLength(from);
+    return { h, fake, result, after: () => fake.types().slice(from) };
+  };
+
+  test("戻った画面が作り直されたとき", async () => {
+    const { fake, result, after } = await hidden();
+    fake.setVisible(true);
+    await fake.load();
+    expect(await result).toBe("shown");
+    expect(after()).toEqual(["hello", "view", "spotlight"]);
+  });
+
+  test("戻った画面の中身が残っていたとき", async () => {
+    const { fake, result, after } = await hidden();
+    fake.setVisible(true);
+    await fake.send({ type: "ready", fresh: false, query: "" });
+    expect(await result).toBe("shown");
+    expect(after()).toEqual(["hello", "view", "spotlight"]);
+  });
+
+  test("ビューごと捨てられて、新しいビューになったとき", async () => {
+    const { h, fake, result } = await hidden();
+    fake.dispose();
+    const fresh = h.open();
+    await fresh.load();
+    expect(await result).toBe("shown");
+    expect(fresh.types()).toEqual(["view", "spotlight"]);
+  });
+
+  test("戻るのが遅くて間に合わなくても、どちらの戻り方でも光る", async () => {
+    for (const back of [{ type: "ready", fresh: true, query: "" }, { type: "ready", fresh: false, query: "" }]) {
+      const { fake, result, after } = await hidden();
+      await vi.advanceTimersByTimeAsync(MAIN_MENU_READY_TIMEOUT_MS);
+      expect(await result).toBe("preparing");
+      fake.setVisible(true);
+      await fake.send(back);
+      expect(after()).toContain("spotlight");
+    }
   });
 });

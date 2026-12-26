@@ -3,13 +3,14 @@ import * as vscode from "vscode";
 import { findWorkForFile } from "../../../src/core/workRegistry";
 import { SelectedWork } from "../../../src/core/selectedWork";
 import type { WorkEntry } from "../../../src/models/types";
-import { StepMenuProvider } from "../../../src/views/stepMenu";
-import { EditorMenuProvider } from "../../../src/views/editorMenu";
+import { searchMenu } from "../../../src/core/mainMenuModel";
+import type { MenuToScreen } from "../../../src/core/mainMenuView";
+import type { WorkFormatKey } from "../../../src/core/workFormat";
 
 /**
  * **選んだ作品は、どの画面から見ても1つ**（設計書6.124.5）。
  *
- * 簡単ステップメニューと相談が別々に作品を覚えていたので、メニューで選び直しても
+ * メニューと相談が別々に作品を覚えていたので、メニューで選び直しても
  * 相談は前の作品のまま答え、別の作品の原稿を開いてもメニューは前の作品で動いた。
  * ここでは製品と同じ1つの「選んだ作品」につないだ画面どうしが、食い違わないことを見る。
  */
@@ -26,6 +27,8 @@ vi.mock("../../../src/core/logger", () => ({
 }));
 
 const { WorkChatPanel } = await import("../../../src/features/workChatPanel");
+const { MainMenuPanel } = await import("../../../src/features/mainMenuPanel");
+const { createMainMenuStateReader } = await import("../../../src/features/mainMenuState");
 
 function work(id: string, title: string): WorkEntry {
   return { id, title, folderPath: `C:/works/${title}` } as WorkEntry;
@@ -35,10 +38,7 @@ const B = work("work-b", "港町");
 
 function setup(
   saved: string | undefined = A.id,
-  loadFormat: (work: WorkEntry) => Promise<undefined> = async () => undefined,
-  loadFacts: (work: WorkEntry) => Promise<never> = async () => {
-    throw new Error("この試験では読まない");
-  }
+  loadFormat: (work: WorkEntry) => Promise<WorkFormatKey | undefined> = async () => undefined
 ) {
   const registry = {
     list: () => [A, B],
@@ -49,20 +49,31 @@ function setup(
     workIdOfFile: (filePath) => findWorkForFile(registry.list(), filePath)?.id,
     memory: { read: () => saved, write: (id) => void (saved = id) },
   });
-  const store = {
-    get: () => selected.saved(),
-    set: (id: string | undefined) =>
-      id === undefined ? selected.close() : selected.select(id),
-  };
-  const step = new StepMenuProvider(
-    registry as never,
-    store,
-    undefined,
-    undefined,
-    loadFormat,
-    async () => undefined
-  );
-  const editor = new EditorMenuProvider(registry as never, store, loadFacts);
+  // `extension.ts` と同じつなぎ
+  const menu = new MainMenuPanel({
+    extensionUri: vscode.Uri.parse("file:///ext"),
+    readState: createMainMenuStateReader({
+      readJoinedWorks: async () => undefined,
+      selectableWorks: () => registry.list(),
+      selectedWork: () => selected.work(),
+      mode: () => "author",
+      runtimeAllowsProcesses: () => true,
+      countOfWork: () => 0,
+      readFacts: async () => {
+        throw new Error("この試験では読まない");
+      },
+      readFormat: loadFormat,
+      readKind: async () => undefined,
+    }),
+    currentWorkId: () => selected.id(),
+    currentMode: () => "author",
+    runCommand: async () => undefined,
+    selectWork: (id) => selected.select(id),
+    closeWork: () => selected.close(),
+    search: searchMenu,
+    openView: async () => undefined,
+  });
+  selected.onDidChange(() => void menu.refresh());
   const ai = {
     onDidChangeSelection: () => ({ dispose: () => undefined }),
     resolve: () => undefined,
@@ -76,8 +87,43 @@ function setup(
     undefined,
     selected
   );
-  return { selected, step, editor, panel };
+  return { selected, menu, panel };
 }
+
+/** メニューの画面を開いた形にする。`shown()` は、画面にいま出ている作品 */
+async function openMenu(h: ReturnType<typeof setup>) {
+  const posted: MenuToScreen[] = [];
+  let receive: (message: unknown) => void = () => undefined;
+  h.menu.resolveWebviewView({
+    visible: true,
+    show: () => undefined,
+    onDidChangeVisibility: () => ({ dispose: () => undefined }),
+    onDidDispose: () => ({ dispose: () => undefined }),
+    webview: {
+      options: {},
+      html: "",
+      cspSource: "csp",
+      asWebviewUri: (uri: unknown) => uri,
+      onDidReceiveMessage: (listener: (message: unknown) => void) => {
+        receive = listener;
+        return { dispose: () => undefined };
+      },
+      postMessage: (message: MenuToScreen) => {
+        posted.push(message);
+        return Promise.resolve(true);
+      },
+    },
+  } as unknown as vscode.WebviewView);
+  const views = () => posted.flatMap((message) => (message.type === "view" ? [message.view] : []));
+  const send = async (message: unknown): Promise<void> => {
+    receive(message);
+    await settle();
+  };
+  await send({ type: "ready", fresh: true, query: "" });
+  return { views, send, shown: () => views().at(-1)?.works.selectedId };
+}
+
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const editorOf = (filePath: string): vscode.TextEditor =>
   ({
@@ -91,39 +137,44 @@ const editorOf = (filePath: string): vscode.TextEditor =>
   }) as unknown as vscode.TextEditor;
 
 describe("選んだ作品は、どの画面から見ても1つ", () => {
-  test("メニューで選ぶと、相談の作品も替わる", () => {
+  test("メニューで選ぶと、相談の作品も替わる", async () => {
     const h = setup();
-    h.step.selectWork(B.id);
+    const menu = await openMenu(h);
+    await menu.send({ type: "selectWork", id: B.id });
     expect(h.panel.currentWorkId()).toBe(B.id);
-    expect(h.editor.selectedWork()?.id).toBe(B.id);
+    expect(menu.shown()).toBe(B.id);
   });
 
-  test("別の作品のファイルが前に出ると、メニューの作品も替わる", () => {
+  test("別の作品のファイルが前に出ると、メニューの作品も替わる", async () => {
     const h = setup();
+    const menu = await openMenu(h);
     h.panel.trackEditor(editorOf("C:/works/港町/001.txt"));
-    expect(h.step.selectedWork()?.id).toBe(B.id);
-    expect(h.editor.selectedWork()?.id).toBe(B.id);
+    await settle();
+    expect(menu.shown()).toBe(B.id);
   });
 
-  test("ファイルを開いたまま別の作品を選ぶと、相談の作品も選んだほうになる", () => {
+  test("ファイルを開いたまま別の作品を選ぶと、相談の作品も選んだほうになる", async () => {
     const h = setup();
+    const menu = await openMenu(h);
     h.panel.trackEditor(editorOf("C:/works/灯台/001.txt"));
-    h.step.selectWork(B.id);
+    await menu.send({ type: "selectWork", id: B.id });
     expect(h.panel.currentWorkId()).toBe(B.id);
   });
 
-  test("作品を閉じると、どの画面も選んでいない状態になる", () => {
+  test("メニューの［×］で閉じると、どの画面も選んでいない状態になる", async () => {
     const h = setup();
-    h.selected.close();
-    expect(h.step.selectedWork()).toBeUndefined();
-    expect(h.editor.selectedWork()).toBeUndefined();
+    const menu = await openMenu(h);
+    await menu.send({ type: "closeWork", workId: A.id });
+    expect(menu.shown()).toBeNull();
     expect(h.panel.currentWorkId()).toBeUndefined();
   });
 
-  test("原稿の範囲を渡して相談すると、その原稿の作品を選ぶ", () => {
+  test("原稿の範囲を渡して相談すると、その原稿の作品を選ぶ", async () => {
     const h = setup();
+    const menu = await openMenu(h);
     h.panel.trackDocument(editorOf("C:/works/港町/001.txt").document, undefined);
-    expect(h.step.selectedWork()?.id).toBe(B.id);
+    await settle();
+    expect(menu.shown()).toBe(B.id);
   });
 });
 
@@ -174,48 +225,21 @@ describe("続けて切り替えたとき、遅い前の作品の結果を出さ�
     expect(labels[0]).toContain(A.title);
   });
 
-  test("編集者メニュー：読んでいる間に替わったら、替わったあとの作品を読み終えてから並べる", async () => {
-    const finish = new Map<string, () => void>();
-    const h = setup(A.id, undefined, (target) =>
-      // 読めなかった作品は「何も済んでいない」扱いで並ぶ（ここでは順番だけを見る）
-      new Promise((_resolve, reject) =>
-        finish.set(target.id, () => reject(new Error("読めない")))
-      )
+  test("メニュー：読んでいる間に替わったら、前の作品の並びを新しい作品の名前の下へ出さない", async () => {
+    const finish = new Map<string, (format: WorkFormatKey) => void>();
+    const h = setup(A.id, (target) => new Promise((resolve) => finish.set(target.id, resolve)));
+    const menu = await openMenu(h);
+    h.selected.select(B.id);
+    finish.get(A.id)!("memo");
+    await settle();
+    expect(menu.views()).toEqual([]);
+    finish.get(B.id)!("long");
+    await settle();
+    expect(menu.views().map((view) => view.works.selectedId)).toEqual([B.id]);
+    const labels = menu.views()[0].categories.flatMap((category) =>
+      category.sections.flatMap((section) => section.items.map((item) => item.label))
     );
-    let done = false;
-    const rows = h.editor.getChildren().then((result) => {
-      done = true;
-      return result;
-    });
-    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
-    await settle();
-    h.selected.select(B.id);
-    finish.get(A.id)!();
-    await settle();
-    expect(done).toBe(false);
-    finish.get(B.id)!();
-    await rows;
-    expect(h.editor.progressOf(B.id)).toBeDefined();
-  });
-
-  test("簡単ステップメニュー：読んでいる間に替わったら、替わったあとの作品を読み終えてから並べる", async () => {
-    const asked: string[] = [];
-    const finish = new Map<string, () => void>();
-    const h = setup(A.id, (target) => {
-      asked.push(target.id);
-      return new Promise((resolve) => finish.set(target.id, () => resolve(undefined)));
-    });
-    let done = false;
-    const rows = h.step.getChildren().then((result) => {
-      done = true;
-      return result;
-    });
-    h.selected.select(B.id);
-    finish.get(A.id)!();
-    await new Promise((resolve) => setTimeout(resolve, 0));
-    expect(asked).toEqual([A.id, B.id]);
-    expect(done).toBe(false);
-    finish.get(B.id)!();
-    expect((await rows)[0]).toEqual({ type: "selector" });
+    // A は創作メモ集なので、A の形式で絞ると伏線検知が消える
+    expect(labels).toContain("伏線検知");
   });
 });

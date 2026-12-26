@@ -39,7 +39,7 @@ import { READER_SITE_TABS_HINT } from "./readerSiteTabNames";
  * 1つの分類に10項目以上が並んでしまう。作者が「何をしたいか」から辿れるよう、
  * 機能の実装単位ではなく**作業の目的**で分ける（設計書6.17）。
  *
- * **木と判断はここ（core）、画面は `views/actionList.ts`**（2026-10-01。残課題 R6）。
+ * **木と判断はここ（core）、並びは `mainMenuModel.ts`、画面は `views/mainMenuHtml.ts`**（2026-10-01。残課題 R6）。
  * 相談へ渡す使い方の束（`core/featureGuide.ts`）がこの木から作られるので、
  * 外から呼ぶ相談（MCP）も製品と同じ束を組めるよう、`vscode` の要らない
  * 部分だけを切り出した（設計書6.87.3）。画面側は `views/actionList.ts` から
@@ -3109,27 +3109,8 @@ export function isItemVisibleInRuntime(
 }
 
 /**
- * 詳細メニューの**画面に**並べる項目か（設計書6.56.3）。
+ * そのモードでメニューの画面に並べない操作（`shownInModes`）。
  *
- * **`isItemVisibleInRuntime` と分けてある。** あちらは「この環境で
- * 動くか」で、AIへ渡す機能の一覧（`featureGuide`）や実機確認リストの
- * 突き合わせも通る。`hiddenFromActionList` は**画面に出すかどうかだけ**の
- * 話なので、そちらまで巻き込むと「メニューに無い操作」として
- * 案内からも確認リストからも消え、**存在ごと見えなくなる**
- * （実際、まとめて消したときに4つの検査が落ちた）。
- */
-export function isItemShownInActionList(
-  item: ActionItem,
-  runtimeAllowsProcesses: boolean
-): boolean {
-  if (item.hiddenFromActionList) return false;
-  return isItemVisibleInRuntime(item, runtimeAllowsProcesses);
-}
-
-/**
- * そのモードで詳細メニューの画面に並べない操作（`shownInModes`）。
- *
- * `shownEntries` の「隠す操作」の組へ足して使う（作品の種類で隠すものと同じ口）。
  * **画面に出すかどうかだけ**の話なので、`isItemVisibleInRuntime` には混ぜない。
  */
 export function commandsHiddenForMode(mode: WorkMode): Set<string> {
@@ -3158,41 +3139,6 @@ export function visibleEntries<T extends ActionItem | ActionSection>(
       entry.kind !== "action" ||
       isItemVisibleInRuntime(entry, runtimeAllowsProcesses)
   );
-}
-
-/**
- * 分類・小分類の中身から、**詳細メニューの画面に並べるもの**だけを取る。
- *
- * `visibleEntries` との違いは `hiddenFromActionList` を見るかどうかだけで、
- * 使い分けは `isItemShownInActionList` の説明にある。
- */
-export function shownEntries<T extends ActionItem | ActionSection>(
-  entries: readonly T[],
-  runtimeAllowsProcesses: boolean,
-  /**
-   * 作品の種類で隠す操作（設計書6.109.7）。**登録した作品が全部物語で
-   * ないとき**だけ中身が入る（`commandsHiddenForWorks`）
-   */
-  hiddenByKind?: ReadonlySet<string>
-): T[] {
-  const shown = (item: ActionItem): boolean =>
-    isItemShownInActionList(item, runtimeAllowsProcesses) &&
-    !hiddenByKind?.has(item.command);
-  return entries.filter((entry) => {
-    if (entry.kind === "action") return shown(entry);
-    // **中身が全部隠れた小分類は、見出しごと畳む。** 開いても何も無い行を
-    // 残すと、片づけたはずのメニューがかえって分かりにくくなる
-    return entry.items.some(shown);
-  });
-}
-
-/**
- * いま出す分類。**作品の有無で中身は変わらない。**
- *
- * 押せるかどうかは `isActionEnabled` で決める。
- */
-export function visibleGroups(_hasWork: boolean = true): readonly ActionGroup[] {
-  return ACTION_TREE;
 }
 
 /**

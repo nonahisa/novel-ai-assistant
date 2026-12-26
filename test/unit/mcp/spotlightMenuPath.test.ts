@@ -47,7 +47,7 @@ describe("guide.spotlight の返事", () => {
     markAsEditorCopy();
     const result = guideSpotlight({ folder, label: "置いた提案の一覧" });
     // 図は木だけ（作者の裁定 2026-11-07）。編集者メニューの5の中に印が付く
-    expect(result.menuPath).toContain("└ 編集者メニュー\n　└ 5. 置いた提案の見直し\n");
+    expect(result.menuPath).toContain("└ メニュー\n　└ 5. 置いた提案の見直し\n");
     expect(result.menuPath).toContain("置いた提案の一覧（ここ）");
   });
 

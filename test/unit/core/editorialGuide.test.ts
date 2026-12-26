@@ -47,7 +47,7 @@ describe("作者モードの質問", () => {
     expect(built.selected).toContain("作品管理 → 編集者連携");
     // 手順の各段に場所が付き、見出しに最初の一押しが書いてある
     expect(built.text).toContain(MENU_PATH_START);
-    expect(built.text).toContain("編集者の提案一覧〔簡単ステップメニュー → 6. 編集者校正・校閲〕");
+    expect(built.text).toContain("編集者の提案一覧〔メニュー → 作品管理 → 編集者連携〕");
   });
 
   test("「編集部に原稿を渡したい」でも同じ手順書き", () => {
@@ -64,7 +64,7 @@ describe("作者モードの質問", () => {
   });
 
   test("作者モードの目次には、編集者メニューを載せない（画面に無い）", () => {
-    expect(buildFeatureIndex("author")).not.toContain("【編集者メニュー");
+    expect(buildFeatureIndex("author")).not.toContain("【メニュー（横の枠の一番上");
   });
 });
 
@@ -75,8 +75,8 @@ describe("編集者モードの質問", () => {
     expect(built.procedureKey).toBe("editorialEditor");
     expect(built.selected).toContain("作品管理 → 編集者連携");
     // 段の名前は編集者メニューの行の名前で出る（詳細メニューの「保存・同期」ではない）
-    expect(built.text).toContain("\n・1. 最新原稿の受け取り〔編集者メニュー〕：");
-    expect(built.text).toContain("\n・置いた提案の一覧〔編集者メニュー → 5. 置いた提案の見直し〕：");
+    expect(built.text).toContain("\n・1. 最新原稿の受け取り〔メニュー〕：");
+    expect(built.text).toContain("\n・置いた提案の一覧〔メニュー → 5. 置いた提案の見直し〕：");
     // 名前の番号に手順書きの番号を重ねない（「2. 1. …」にしない）
     expect(built.text).not.toMatch(/\d+\. \d+\. /);
   });
@@ -89,7 +89,7 @@ describe("編集者モードの質問", () => {
 
   test("目次に編集者メニューの7つの手順が入る", () => {
     const index = buildFeatureIndex("editor");
-    expect(index).toContain("【編集者メニュー");
+    expect(index).toContain("【メニュー（横の枠の一番上");
     for (const def of EDITOR_STEP_DEFS) expect(index).toContain(def.label);
     expect(index).toContain("置いた提案の一覧");
   });
@@ -115,6 +115,6 @@ describe("手順書きはモードで分ける（作者の裁定 2026-11-06）",
     setActiveModeForGuide("author");
     const built = buildFeatureGuideForQuestion({ question: "編集部に参加するには？", mode: "editor" });
     expect(built.procedureKey).toBe("editorialEditor");
-    expect(built.text).toContain("【編集者メニュー");
+    expect(built.text).toContain("【メニュー（横の枠の一番上");
   });
 });

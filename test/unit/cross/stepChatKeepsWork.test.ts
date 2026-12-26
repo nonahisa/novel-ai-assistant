@@ -4,10 +4,10 @@ import { resolve } from "node:path";
 import { findAction } from "../../../src/core/actionTree";
 
 /**
- * 簡単ステップメニューの「AIに相談」が、選んだ作品を捨てていた
+ * メニューの「AIに相談」が、選んだ作品を捨てていた
  * （使いにくい所の洗い出し2回目の2。作者の判断 2026-11-02）。
  *
- * ステップメニューは作品が要る項目へ選んだ作品（`WorkRef`）を渡すのに、
+ * メニューは作品が要る項目へ選んだ作品（`WorkRef`）を渡すのに、
  * `novelai.openChatPanel` は引数を見ずに大きいパネルを開いていた。相談は
  * 前の作品のまま開き、作者は最上段で選んだ作品とは別の作品について相談する
  * ことになる。**引数が作品なら、相談の作品をそれに合わせてから開く。**
@@ -29,8 +29,8 @@ function commandBody(id: string): string {
   return source.slice(start, next);
 }
 
-describe("ステップメニューの「AIに相談」は選んだ作品で開く", () => {
-  test("ステップメニューは、この項目へ作品を渡している", () => {
+describe("メニューの「AIに相談（大きく開く）」は選んだ作品で開く", () => {
+  test("メニューは、この項目へ作品を渡している", () => {
     expect(findAction("novelai.openChatPanel")?.requiresWork).toBe(true);
   });
 

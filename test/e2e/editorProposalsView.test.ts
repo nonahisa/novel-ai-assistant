@@ -6,7 +6,7 @@
  *
  * 見張ること：
  * 1. 編集者が返した提案のうち2件が**自動の同期で先に作品の台帳へ届いている**（作品の
- *    `.aiwriter/proposals/proposals.jsonl` に置いてある）状態で、詳細メニュー「作品管理」→「編集者連携」→
+ *    `.aiwriter/proposals/proposals.jsonl` に置いてある）状態で、メニュー「作品管理」→「編集者連携」→
  *    「編集者の提案一覧」を押すと、GitHub の代わりの置き場からまだ届いていなかった1件も受け取り、未決の3件が
  *    校正・メモパネルに並び（2026-11-08 までは提案パネル）、知らせが「編集者からの提案が 3 件あります。…」になる（「すべて取り込み済み」
  *    「未決の提案はありません」で止まらない）
@@ -16,7 +16,7 @@
  *    手元の未決3件が並び（その間に送られた4件目は並ばない）、知らせに「GitHubから受け取れませんでした。」と
  *    「手元にある分を並べています。」が添えられる
  * 4. 編集者モードで原稿エディターの本文を選んで右クリックすると、品書きに「修正提案」が出て、
- *    「編集部」の字はどこにも無い（素のエディターの右クリックと詳細メニューは editorModeMenus が見ている）
+ *    「編集部」の字はどこにも無い（素のエディターの右クリックとメニューは editorModeMenus が見ている）
  *
  * **GitHub は呼ばない。** 編集用フォルダー（作者の側の写し）は一時フォルダーの中の本物の git の置き場で、
  * 送り先は同じ一時フォルダーの中の裸の置き場（`support/gitFixture.ts`）。編集者の側は、その送り先を clone した
@@ -35,7 +35,7 @@ import { expect, test } from "vitest";
 import { HAND_EDIT_CATEGORY, HAND_MEMO_CATEGORY, proposalId } from "../../src/models/proposal";
 import { addLocalRemote, git, initRepoWithFirstCommit } from "./support/gitFixture";
 import { memoPanelFrame, openEpisode, selectText } from "./support/manuscriptFrame";
-import { allSidebarRowNames, foldMenu, openMenuGroup, pressMenuRow, unfoldMenu } from "./support/menuRows";
+import { allSidebarRowNames, openMenuGroup, pressMenuRow } from "./support/menuRows";
 import { SIDEBAR_LAUNCH, setSidebarPane, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -150,13 +150,11 @@ const AUTHOR_LAUNCH: LaunchOptions = {
   },
 };
 
-/** 詳細メニュー「作品管理」→「編集者連携」→「編集者の提案一覧」を押す */
+/** メニュー「作品管理」→「編集者連携」→「編集者の提案一覧」を押す */
 async function pressViewProposals(page: Page): Promise<void> {
-  // 木は見えている行しか描かないので、詳細メニューだけを開いて背を高くする
+  // メニューの背を高くする
   await setSidebarPane(page, "作品一覧", false);
-  await foldMenu(page, "steps", "menu");
   await setSidebarPane(page, "AIに相談", false);
-  await unfoldMenu(page, "detail");
   await openMenuGroup(page, "detail", "作品管理");
   await openMenuGroup(page, "detail", "編集者連携");
   await pressMenuRow(page, "detail", "編集者の提案一覧");

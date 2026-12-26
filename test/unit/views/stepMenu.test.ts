@@ -1,96 +1,26 @@
 import { describe, expect, test } from "vitest";
-import { readFileSync } from "node:fs";
-import { abbreviateTitle } from "../../../src/core/abbreviateTitle";
-import { TreeItemCollapsibleState } from "vscode";
-import { findAction } from "../../../src/views/actionList";
 import {
-  STEP_CHOOSE_WORK_LABEL,
   STEP_MENU,
   STEP_MENU_MISSING_COMMANDS,
-  STEP_NO_WORK_HINT,
-  STEP_NO_WORK_LABEL,
   STEP_REFERENCED_COMMANDS,
-  STEP_SELECT_HINT,
-  STEP_WORK_COMMAND,
-  StepMenuProvider,
-  restoreExpandedSteps,
-  stepViewDescription,
-  type StepNode,
   type StepPlaceholder,
-  type StepWorkStore,
 } from "../../../src/views/stepMenu";
-import {
-  ACTION_SCHEME,
-  allActions,
-  stepActionResourceUri,
-  REQUIRES_WORK_HINT,
-  type ActionCounter,
-  type ActionItem,
-  type GroupStateStore,
-} from "../../../src/views/actionList";
-import { ActionDecorationProvider } from "../../../src/views/actionDecorations";
-import type { WorkEntry } from "../../../src/models/types";
-import type { WorkRegistry } from "../../../src/core/workRegistry";
+import { allActions, findAction, type ActionItem } from "../../../src/core/actionTree";
+import { searchMenu } from "../../../src/core/mainMenuModel";
+import { buildMenuFound } from "../../../src/core/mainMenuView";
+import { menuInput } from "../support/mainMenuItems";
 
 /**
- * 簡単ステップメニュー（作者の依頼、2026-08-27。名前は2026-08-29に改名）。
+ * 作品づくりの流れの段（作者の依頼、2026-08-27）。
  *
- * 確かめるのは2つに絞る。
+ * 画面はメニュー1つにまとめた（設計書6.124.5）ので、いま段を並べるのは使い方のマニュアル。
+ * 段にあった操作がメニューから消えていないことは `core/mainMenuModel.test.ts` が見る。
  *
- * 1. **参照が実体に届いていること**——操作の中身は詳細メニュー
- *    （`ACTION_TREE`）にしか無い。コマンドを改名すると、画面からは
- *    項目が1つ消えるだけで気づけない
- * 2. **最上段で選んだ作品が、押した操作へ渡ること**——渡らないと、
- *    押すたびに作品を訊かれる（簡単ステップメニューを作った意味が無い）
+ * ここで確かめるのは**参照が実体に届いていること**と、段の並び。操作の中身は
+ * `ACTION_TREE` にしか無いので、コマンドを改名すると段から項目が1つ消えるだけで気づけない。
  */
 
-function work(id: string, title: string): WorkEntry {
-  return {
-    id,
-    title,
-    folderPath: `C:/works/${id}`,
-    registeredAt: "2026-08-27T00:00:00.000Z",
-  };
-}
-
-function fakeRegistry(works: WorkEntry[]): WorkRegistry {
-  return {
-    list: () => works,
-    onDidChange: () => ({ dispose() {} }),
-  } as unknown as WorkRegistry;
-}
-
-function memoryWorkStore(initial?: string): StepWorkStore & {
-  saved: string | undefined;
-} {
-  const state = { saved: initial };
-  return {
-    get saved() {
-      return state.saved;
-    },
-    get: () => state.saved,
-    set: (id) => {
-      state.saved = id;
-    },
-  };
-}
-
-function memoryGroupStore(initial: string[] = []): GroupStateStore & {
-  saved: string[];
-} {
-  const state = { saved: [...initial] };
-  return {
-    get saved() {
-      return state.saved;
-    },
-    get: () => state.saved,
-    set: (groups) => {
-      state.saved = groups;
-    },
-  };
-}
-
-/** 簡単ステップメニューに並ぶ操作をすべて取り出す */
+/** 段に並ぶ操作をすべて取り出す */
 function stepActions(): ActionItem[] {
   return STEP_MENU.flatMap((step) =>
     step.entries.flatMap((entry) =>
@@ -111,50 +41,8 @@ function stepPlaceholders(): StepPlaceholder[] {
   );
 }
 
-/** 操作の節点を作る。名前で引けないと、テストが並び順に縛られる */
-function actionNode(command: string): StepNode {
-  const item = stepActions().find((entry) => entry.command === command);
-  if (!item) {
-    throw new Error(`操作「${command}」が簡単ステップメニューにありません`);
-  }
-  return { type: "action", item };
-}
-
-/**
- * 印の宛先を作る。詳細メニューと同じ `ActionNode` の形で渡す
- * （印の仕組みは1つしかなく、簡単ステップメニュー用に別の型を作らない）。
- */
-function decorationNode(command: string): {
-  type: "action";
-  item: ActionItem;
-} {
-  const item = stepActions().find((entry) => entry.command === command);
-  if (!item) {
-    throw new Error(`操作「${command}」が簡単ステップメニューにありません`);
-  }
-  return { type: "action", item };
-}
-
-/** ツリーの項目が持つ実行指示。押せないものは持たない */
-interface TreeCommand {
-  command: string;
-  title: string;
-  arguments?: unknown[];
-}
-
-function commandOf(
-  provider: StepMenuProvider,
-  node: StepNode
-): TreeCommand | undefined {
-  return provider.getTreeItem(node).command as TreeCommand | undefined;
-}
-
-function descriptionOf(provider: StepMenuProvider, node: StepNode): string {
-  return String(provider.getTreeItem(node).description ?? "");
-}
-
-describe("簡単ステップメニューの構成", () => {
-  test("参照しているコマンドは、すべて詳細メニューに実在する", () => {
+describe("段の構成", () => {
+  test("参照しているコマンドは、すべて操作の木に実在する", () => {
     // **操作の実体は二重に持たない。** ここが切れると、画面から項目が
     // 1つ消えるだけで、誰も気づけないまま出続ける
     const known = new Set(allActions().map((action) => action.command));
@@ -269,22 +157,8 @@ describe("簡単ステップメニューの構成", () => {
     }
   });
 
-  test("最上段は作品選択窓で、その下に段階が並ぶ", async () => {
-    const provider = new StepMenuProvider(fakeRegistry([work("w1", "作品A")]));
-    const roots = await provider.getChildren();
-
-    expect(roots[0]).toEqual({ type: "selector" });
-    expect(roots).toHaveLength(1 + STEP_MENU.length);
-  });
 });
 
-/**
- * 最下段のヘルプ（作者の依頼、2026-08-29）。
- *
- * **ここは「作品を選んでから」の規則の外に置く。** 何をすればよいか
- * 分からない人が最初に開くのがヘルプであり、そこで「作品を選んでください」と
- * 言われると先へ進めない。
- */
 describe("最下段のヘルプ", () => {
   const helpStep = (): (typeof STEP_MENU)[number] =>
     STEP_MENU[STEP_MENU.length - 1];
@@ -307,36 +181,6 @@ describe("最下段のヘルプ", () => {
     ]);
   });
 
-  test("作品を選んでいなくても押せる", () => {
-    // 作品は2つ登録済みで、どれも選んでいない状態
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A"), work("w2", "作品B")]),
-      memoryWorkStore()
-    );
-
-    for (const entry of helpStep().entries) {
-      if (entry.kind !== "action" || entry.requiresWork) continue;
-      const command = commandOf(provider, { type: "action", item: entry });
-
-      expect(command?.command, entry.command).toBe(entry.command);
-      // 作品を要さないので、対象は渡さない（渡すと相手がすり替わる）
-      expect(command?.arguments, entry.command).toEqual([]);
-    }
-  });
-
-  test("作品が1つも登録されていなくても押せる", () => {
-    // 入れた直後に開くのがここ。**登録より先に読めなければ意味が無い**
-    const provider = new StepMenuProvider(fakeRegistry([]), memoryWorkStore());
-
-    for (const entry of helpStep().entries) {
-      if (entry.kind !== "action" || entry.requiresWork) continue;
-      expect(
-        commandOf(provider, { type: "action", item: entry })?.command,
-        entry.command
-      ).toBe(entry.command);
-    }
-  });
-
   test("押せるものが4つある（要件を絞り込んで空振りしない）", () => {
     // 上の2つは「押せないものを飛ばす」書き方なので、全部が
     // `requiresWork` になると**何も確かめずに通ってしまう**
@@ -349,255 +193,25 @@ describe("最下段のヘルプ", () => {
   });
 
   test("「相談のログを開く」だけは作品が要る", () => {
-    // 作品ごとに残しているログなので、対象が決まらないと開けない。
-    // **ここが落ちたら、詳細メニュー側の `requiresWork` を変えたということ。**
-    // そのときはヘルプ段の扱い（未選択でも押せる）も見直すこと
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A"), work("w2", "作品B")]),
-      memoryWorkStore()
-    );
-    const node = actionNode("novelai.openChatLog");
-
-    expect(commandOf(provider, node)).toBeUndefined();
-    expect(descriptionOf(provider, node)).toBe(STEP_SELECT_HINT);
-  });
-});
-
-describe("作品が1つも登録されていないとき", () => {
-  const provider = (): StepMenuProvider =>
-    new StepMenuProvider(fakeRegistry([]), memoryWorkStore());
-
-  test("最上段は「未登録」で、押せない", () => {
-    const item = provider().getTreeItem({ type: "selector" });
-
-    expect(item.label).toBe(STEP_NO_WORK_LABEL);
-    expect(item.description).toBe(STEP_NO_WORK_HINT);
-    // 押しても選ぶものが無い。**押せなくして、どうすればよいかを出す**
-    expect(item.command).toBeUndefined();
-  });
-
-  test("作品を要する操作は押せない", () => {
-    const target = provider();
-
-    for (const action of stepActions().filter((entry) => entry.requiresWork)) {
-      expect(
-        commandOf(target, { type: "action", item: action }),
-        action.command
-      ).toBeUndefined();
-    }
-  });
-
-  test("押せない理由は「作品を登録すると使えます」", () => {
-    // まだ1つも無いのだから、選べと言われても選べない
-    expect(descriptionOf(provider(), actionNode("novelai.checkTypos"))).toBe(
-      REQUIRES_WORK_HINT
-    );
-  });
-});
-
-describe("作品が1つだけのとき", () => {
-  const only = work("w1", "作品A");
-  const provider = (): StepMenuProvider =>
-    new StepMenuProvider(fakeRegistry([only]), memoryWorkStore());
-
-  test("選ばなくても、その作品が対象になる", () => {
-    // 1つしか無いのに選ばせるのは、押す手間が1つ増えるだけ
-    expect(provider().selectedWork()).toEqual(only);
-    expect(provider().getTreeItem({ type: "selector" }).label).toBe(
-      "選択作品：作品A"
-    );
-  });
-
-  test("作品を要する操作へ、その作品が渡る", () => {
-    const command = commandOf(provider(), actionNode("novelai.checkTypos"));
-
-    expect(command?.command).toBe("novelai.checkTypos");
-    // `resolveWork` が受ける形。これが渡らないと、押すたびに作品を訊かれる
-    expect(command?.arguments?.[0]).toEqual({ type: "work", work: only });
-  });
-
-  /**
-   * 「5. 投稿脱稿」の「コピー（投稿サイト用）」に指を載せたときの説明
-   * （実機確認リスト 0.96.15「マウスを載せたとき、説明が『貼り付け先（…）を1度だけ訊く』
-   * になっているか」。2026-10-11 作者の指示「機械でできる実機確認」）。
-   *
-   * 説明の文そのものは `core/postingCopyDetail.test.ts` が見ている。ここでは
-   * **簡単ステップメニューのその段に並ぶ行の吹き出し**に、その文が載ることを見る。
-   */
-  test("「5. 投稿脱稿」のコピー（投稿サイト用）の吹き出しに、貼り付け先を1度だけ訊くと出る", () => {
-    const step = STEP_MENU.find((entry) => entry.label === "5. 投稿脱稿");
-    const item = step?.entries.find(
-      (entry): entry is ActionItem =>
-        entry.kind === "action" && entry.command === "novelai.copyForPosting"
-    );
-    expect(item, "「5. 投稿脱稿」にコピー（投稿サイト用）がありません").toBeDefined();
-
-    const treeItem = provider().getTreeItem({ type: "action", item: item as ActionItem });
-    expect(treeItem.label).toBe("コピー（投稿サイト用）");
-    const tooltip = treeItem.tooltip;
-    const text = typeof tooltip === "string" ? tooltip : (tooltip?.value ?? "");
-    expect(text).toContain(
-      "貼り付け先（なろう・カクヨム・アルファポリス・note）を1度だけ訊く"
-    );
-    // 押せない理由の前置きが付いていない（作品を要さない操作なので押せる）
-    expect(text).not.toContain("使えます");
+    expect(findAction("novelai.openChatLog")?.requiresWork).toBe(true);
   });
 });
 
 /**
- * 長い作品名の省略（作者の裁定、2026-09-06。設計書6.70）。
- *
- * 最上段は「選択作品：〈題〉」の1行で、**その下に並ぶ操作より前に
- * 幅を使い切る**。題は作者が付けたものなので長さに上限が無く、
- * 作品一覧・QuickPick では既に `abbreviateTitle` を通している。
- *
- * **省略するのは表示だけ**で、全文はホバーに必ず出す。
+ * 「コピー（投稿サイト用）」に指を載せたときの説明（実機確認リスト 0.96.15）。文そのものは
+ * `core/postingCopyDetail.test.ts` が見ている。ここでは**メニューの吹き出し**に載ることを見る。
  */
-describe("最上段の作品名が長いとき", () => {
-  const long = work(
-    "w1",
-    "ハイエルフ未亡人のお気楽資産運用～食っちゃ寝しているだけなのに、金融の女王と呼ばれてます～"
+test("コピー（投稿サイト用）の吹き出しに、貼り付け先を1度だけ訊くと出る", () => {
+  const items = searchMenu("コピー（投稿サイト用）", menuInput());
+  const [button] = buildMenuFound("コピー", items, { ...menuInput(), works: [] }).items;
+  expect(button.label).toBe("コピー（投稿サイト用）");
+  expect(button.tip).toContain(
+    "貼り付け先（なろう・カクヨム・アルファポリス・note）を1度だけ訊く"
   );
-  const provider = (): StepMenuProvider =>
-    new StepMenuProvider(fakeRegistry([long]), memoryWorkStore());
-
-  test("先頭20字までにして、続きがあることを示す", () => {
-    const label = provider().getTreeItem({ type: "selector" }).label;
-
-    expect(label).toBe(`選択作品：${abbreviateTitle(long.title)}`);
-    expect(String(label)).toContain("…");
-  });
-
-  test("全文はホバーに出す（省略で読めなくならない）", () => {
-    const tooltip = provider().getTreeItem({ type: "selector" }).tooltip;
-    const text = typeof tooltip === "string" ? tooltip : (tooltip?.value ?? "");
-
-    expect(text).toContain(long.title);
-  });
-
-  test("短い題はそのまま出す（むやみに切らない）", () => {
-    const short = work("w2", "作品A");
-    const item = new StepMenuProvider(
-      fakeRegistry([short]),
-      memoryWorkStore()
-    ).getTreeItem({ type: "selector" });
-
-    expect(item.label).toBe("選択作品：作品A");
-  });
-});
-
-describe("作品が複数あるとき", () => {
-  const first = work("w1", "作品A");
-  const second = work("w2", "作品B");
-  const registry = (): WorkRegistry => fakeRegistry([first, second]);
-
-  test("選んでいなければ、最上段で選ぶよう促す", () => {
-    const provider = new StepMenuProvider(registry(), memoryWorkStore());
-    const item = provider.getTreeItem({ type: "selector" });
-
-    expect(item.label).toBe(STEP_CHOOSE_WORK_LABEL);
-    // 選び直せるように、押せる状態にしておく
-    expect((item.command as TreeCommand | undefined)?.command).toBe(
-      STEP_WORK_COMMAND
-    );
-  });
-
-  test("選んでいなければ、作品を要する操作は押せない", () => {
-    const provider = new StepMenuProvider(registry(), memoryWorkStore());
-    const node = actionNode("novelai.checkTypos");
-
-    expect(commandOf(provider, node)).toBeUndefined();
-    // **「作品を登録すると使えます」では的外れ。** 登録は済んでいる
-    expect(descriptionOf(provider, node)).toBe(STEP_SELECT_HINT);
-  });
-
-  test("選んだ作品が、押した操作へ渡る", () => {
-    const provider = new StepMenuProvider(registry(), memoryWorkStore("w2"));
-
-    expect(provider.selectedWork()).toEqual(second);
-    expect(
-      commandOf(provider, actionNode("novelai.checkTypos"))?.arguments?.[0]
-    ).toEqual({ type: "work", work: second });
-    expect(provider.getTreeItem({ type: "selector" }).label).toBe(
-      "選択作品：作品B"
-    );
-  });
-
-  test("選んだ作品が登録から消えたら、未選択へ戻す", () => {
-    // 覚えているのはIDだけ。**実在の確認は表示のたびに行う**ので、
-    // 作品を外しても、消えた作品を指したまま操作が走ることはない
-    const provider = new StepMenuProvider(registry(), memoryWorkStore("w9"));
-
-    expect(provider.selectedWork()).toBeUndefined();
-    expect(provider.getTreeItem({ type: "selector" }).label).toBe(
-      STEP_CHOOSE_WORK_LABEL
-    );
-    expect(commandOf(provider, actionNode("novelai.checkTypos"))).toBeUndefined();
-  });
-
-  test("選び直すと覚えて、次からその作品が渡る", () => {
-    const store = memoryWorkStore();
-    const provider = new StepMenuProvider(registry(), store);
-
-    provider.selectWork("w1");
-
-    expect(store.saved).toBe("w1");
-    expect(
-      commandOf(provider, actionNode("novelai.checkTypos"))?.arguments?.[0]
-    ).toEqual({ type: "work", work: first });
-  });
-});
-
-describe("作品を渡す相手を間違えない", () => {
-  test("作品を要さない操作には、何も渡さない", () => {
-    // **開いているファイルに効く操作へ作品を渡すと、対象がすり替わる。**
-    // 登録系（作品を作る操作）も、渡す相手ではない
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A")]),
-      memoryWorkStore()
-    );
-
-    for (const action of stepActions().filter((entry) => !entry.requiresWork)) {
-      const command = commandOf(provider, { type: "action", item: action });
-      expect(command?.arguments, action.command).toEqual([]);
-    }
-    expect(
-      commandOf(provider, actionNode("novelai.addWork"))?.arguments
-    ).toEqual([]);
-  });
+  expect(button.tip).not.toContain("使えます");
 });
 
 describe("準備中の項目", () => {
-  test("押しても何も起きないので、command を持たせない", () => {
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A")]),
-      memoryWorkStore()
-    );
-
-    // 2026-09-23 に最後の枠（WEB投稿支援）を実物へ置き換えたので、いまは
-    // 枠が1つも無い。**枠の仕組みは残す**——次に予定を置くときの形なので、
-    // 作り物の枠で、押しても何も起きないことを確かめる
-    const samples = [
-      ...stepPlaceholders(),
-      {
-        kind: "placeholder" as const,
-        label: "ためしの枠（準備中）",
-        icon: "globe",
-        detail: "ためしの説明",
-      },
-    ];
-    for (const placeholder of samples) {
-      const item = provider.getTreeItem({
-        type: "placeholder",
-        placeholder,
-        stepLabel: "5. 投稿脱稿",
-      });
-      expect(item.command, placeholder.label).toBeUndefined();
-      // 「予定」と薄字で出して、いま押せないことを押す前に伝える
-      expect(item.description).toBe("予定");
-    }
-  });
-
   /**
    * 「WEB投稿支援（準備中）」を実物に置き換えた（作者の裁定、2026-09-23
    * 問14 A）。予定していた「ブラウザで投稿を助ける」は、新話投稿と
@@ -662,228 +276,6 @@ describe("第7段に、電子書籍の操作が載る", () => {
     // 「いまはPDFまで」と書いたままにすると、載せた操作と食い違う
     expect(publishStep().detail).toContain("EPUB");
     expect(publishStep().detail).not.toContain("いまはPDF（印刷用）まで");
-  });
-});
-
-describe("AIと件数の印", () => {
-  test("AIを使う操作は、詳細メニューと同じ目印を持つ", () => {
-    // 印を出す仕組み（`actionDecorations.ts`）は resourceUri で判定する。
-    // **新しい仕組みは作らない**ので、同じURIを渡すだけで印が付く
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A")]),
-      memoryWorkStore()
-    );
-    const item = provider.getTreeItem(actionNode("novelai.checkTypos"));
-
-    expect(item.resourceUri?.scheme).toBe(ACTION_SCHEME);
-    expect(item.resourceUri?.path).toContain(
-      encodeURIComponent("novelai.checkTypos")
-    );
-  });
-
-  /*
-    **バッジは選択中の作品だけを数える**（作者の実機報告、2026-09-05）。
-
-    簡単ステップメニューは最上段で作品を選ぶ画面なので、行の末尾の数字は
-    その作品のものだと読める。ところが詳細メニューと同じ鍵を使っていたため、
-    全作品合計がそのまま出ていた——選択作品は重複0・反映待ち0なのに
-    「24」「1」と並んでいた。
-  */
-  const badgeOf = (
-    decorations: ActionDecorationProvider,
-    command: string,
-    workId: string | undefined
-  ): string | undefined =>
-    decorations.provideFileDecoration(
-      stepActionResourceUri(decorationNode(command), workId)
-    )?.badge as string | undefined;
-
-  /** 作品ごとに違う件数を返す口。合算は作品ごとの和（2 + 24 = 26件） */
-  const perWorkCounts = async (
-    _counter: ActionCounter,
-    workId?: string
-  ): Promise<number> => {
-    if (workId === "wA") return 2;
-    if (workId === "wB") return 24;
-    return 26;
-  };
-
-  test("選んだ作品の件数だけを出す", async () => {
-    const decorations = new ActionDecorationProvider(perWorkCounts, () => ["wA", "wB"]);
-
-    await decorations.refresh("wA");
-    expect(badgeOf(decorations, "novelai.unifyCharacters", "wA")).toBe("2");
-
-    await decorations.refresh("wB");
-    expect(badgeOf(decorations, "novelai.unifyCharacters", "wB")).toBe("24");
-  });
-
-  test("作品を選んでいなければ件数を出さない", async () => {
-    // どの作品の数字か分からないものを出すと、選択中の作品の件数に見える。
-    // 「どこかに溜まっている」の気づきは詳細メニュー（全作品合計）が担う
-    const decorations = new ActionDecorationProvider(perWorkCounts, () => ["wA", "wB"]);
-    await decorations.refresh();
-    await decorations.refresh("wA");
-
-    expect(badgeOf(decorations, "novelai.unifyCharacters", undefined)).toBeUndefined();
-    // AIの印は作品に関わらないので、選んでいなくても出す
-    expect(badgeOf(decorations, "novelai.checkTypos", undefined)).toBe("AI");
-  });
-
-  test("ツールチップで、どの範囲の数字かが分かる", async () => {
-    const decorations = new ActionDecorationProvider(perWorkCounts, () => ["wA", "wB"]);
-    await decorations.refresh("wA");
-
-    const tooltip = decorations.provideFileDecoration(
-      stepActionResourceUri(
-        decorationNode("novelai.applyPendingUpdates"),
-        "wA"
-      )
-    )?.tooltip;
-
-    expect(tooltip).toContain("選択中の作品");
-  });
-
-  test("メニューの項目は、選んだ作品ごとに別の目印を持つ", () => {
-    // 同じ鍵だと同じ数字が出る（それが今回の不具合）
-    const works = [work("wA", "作品A"), work("wB", "作品B")];
-    const pathFor = (savedId: string | undefined): string | undefined =>
-      new StepMenuProvider(fakeRegistry(works), memoryWorkStore(savedId))
-        .getTreeItem(actionNode("novelai.unifyCharacters"))
-        .resourceUri?.path;
-
-    expect(pathFor("wA")).toContain(encodeURIComponent("wA"));
-    expect(pathFor("wB")).toContain(encodeURIComponent("wB"));
-    expect(pathFor("wA")).not.toBe(pathFor("wB"));
-    // 未選択のときは作品が入らない（＝件数が出ない目印）
-    expect(pathFor(undefined)).not.toContain(encodeURIComponent("wA"));
-  });
-
-  test("ホバーの件数も、選んだ作品だけを数える", () => {
-    const works = [work("wA", "作品A"), work("wB", "作品B")];
-    const counts = (_counter: ActionCounter, workId: string): number =>
-      workId === "wA" ? 2 : 24;
-    const tooltipFor = (savedId: string | undefined): string => {
-      const provider = new StepMenuProvider(
-        fakeRegistry(works),
-        memoryWorkStore(savedId),
-        undefined,
-        counts
-      );
-      const tooltip = provider.getTreeItem(
-        actionNode("novelai.unifyCharacters")
-      ).tooltip;
-      return typeof tooltip === "string" ? tooltip : (tooltip?.value ?? "");
-    };
-
-    expect(tooltipFor("wA")).toContain("未反映: 2 件");
-    expect(tooltipFor("wB")).toContain("未反映: 24 件");
-    // 作品を選んでいなければ、件数そのものを出さない
-    expect(tooltipFor(undefined)).not.toContain("未反映:");
-  });
-});
-
-describe("開閉を覚える", () => {
-  test("はじめはすべて閉じておく", () => {
-    // 7段階を全部開くと、上に置いた作品一覧が押し出される
-    const provider = new StepMenuProvider(
-      fakeRegistry([work("w1", "作品A")]),
-      memoryWorkStore(),
-      memoryGroupStore()
-    );
-
-    for (const step of STEP_MENU) {
-      expect(
-        provider.getTreeItem({ type: "step", step }).collapsibleState,
-        step.label
-      ).toBe(TreeItemCollapsibleState.Collapsed);
-    }
-  });
-
-  test("開いた段階は次に開いたときも開いている", () => {
-    const store = memoryGroupStore();
-    new StepMenuProvider(
-      fakeRegistry([]),
-      memoryWorkStore(),
-      store
-    ).setExpanded("4. 自己校正", true);
-
-    const second = new StepMenuProvider(
-      fakeRegistry([]),
-      memoryWorkStore(),
-      store
-    );
-    const step = STEP_MENU.find((entry) => entry.label === "4. 自己校正");
-
-    expect(store.saved).toEqual(["4. 自己校正"]);
-    expect(
-      second.getTreeItem({ type: "step", step: step! }).collapsibleState
-    ).toBe(TreeItemCollapsibleState.Expanded);
-  });
-
-  test("知らない段階名は読み込まない", () => {
-    // 段階の名前を変えたり減らしたりしたときに、古い名前が残らないようにする
-    expect([
-      ...restoreExpandedSteps([
-        "4. 自己校正",
-        "3. 作品執筆/資料生成",
-        "むかしの段階",
-      ]),
-    ]).toEqual(["4. 自己校正", "3. 作品執筆/資料生成"]);
-  });
-});
-
-describe("ビューの見出しに出す作品名", () => {
-  // 最上段の選択窓はスクロールで画面の外へ流れる。
-  // 見出しの薄字は常に見えるので、そこにも対象を出す（作者の依頼、2026-08-27）
-  test("選んだ作品のタイトルが出る", () => {
-    // 作品名は見出しに出さない（作者の撤回、2026-08-28）。
-    // 最上段の「選択作品：〜」の行が代わりを務める
-    expect(stepViewDescription(work("w1", "銀の航路"), true)).toBe("");
-  });
-
-  test("作品が無ければ「未登録」", () => {
-    expect(stepViewDescription(undefined, false)).toBe(STEP_NO_WORK_LABEL);
-  });
-
-  test("登録済みだが未選択なら、最上段と同じ文言で促す", () => {
-    expect(stepViewDescription(undefined, true)).toBe(STEP_CHOOSE_WORK_LABEL);
-  });
-});
-
-/**
- * ビューの名前（作者の指定、2026-08-29。実機確認リスト F-35）。
- *
- * 「操作メニュー」を「詳細メニュー」へ、新しく作ったほうを
- * 「簡単ステップメニュー」へ改名した。**名前は `package.json` に文字列で
- * 書く**ので、片方だけ直すと、案内の文と画面の見出しが食い違う。
- */
-describe("左に並ぶビューの名前", () => {
-  const views = (
-    JSON.parse(
-      readFileSync(new URL("../../../package.json", import.meta.url), "utf8")
-    ) as {
-      contributes: {
-        views: Record<string, Array<{ id: string; name: string }>>;
-      };
-    }
-  ).contributes.views["novelai"];
-
-  test("段階のビューは「簡単ステップメニュー」（実機確認リスト F-35 の代わり）", () => {
-    expect(views.find((view) => view.id === "novelai.steps")?.name).toBe(
-      "簡単ステップメニュー"
-    );
-  });
-
-  test("木のビューは「詳細メニュー」（実機確認リスト F-35 の代わり）", () => {
-    expect(views.find((view) => view.id === "novelai.actions")?.name).toBe(
-      "詳細メニュー"
-    );
-  });
-
-  test("最下段は番号なしの「ヘルプ」（実機確認リスト F-35 の代わり）", () => {
-    // どの段階からでも寄る場所なので、番号を振らない
-    expect(STEP_MENU.at(-1)?.label).toBe("ヘルプ");
   });
 });
 

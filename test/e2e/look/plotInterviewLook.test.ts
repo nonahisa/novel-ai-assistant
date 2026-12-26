@@ -15,9 +15,10 @@ import { runCommand } from "../support/quickInput";
 import { SIDEBAR_LAUNCH } from "../support/sidebar";
 import { withVsCode } from "../support/vscodeApp";
 import { sendChatQuestion } from "../support/chatInput";
+import { foldMenu } from "../support/menuRows";
 import { waitUntil } from "../support/wait";
 import { clearNotifications, dialogText, pickQuickPickRow, pressDialogButton, quickPickRows, quickPickTitle } from "../support/workbenchDom";
-import { foldMenuForLook, lookEnabled, lookNote, setPane, shootPage } from "./lookSupport";
+import { lookEnabled, lookNote, setPane, shootPage } from "./lookSupport";
 
 let fake: FakeOllama;
 beforeAll(async () => {
@@ -74,8 +75,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：対話式プロット作成�
         const frame = chat;
         // 相談の欄に場所を空ける（ほかの部を畳む）
         await setPane(page, "作品一覧", false);
-        await foldMenuForLook(page, "steps", "others");
-        await foldMenuForLook(page, "detail", "others");
+        await foldMenu(page, { ifShown: true, settleMs: 400 });
         const logText = () => frame.evaluate(() => document.getElementById("log")?.innerText ?? "");
         const option = (text: string) => frame.locator("button.option", { hasText: text }).last();
 

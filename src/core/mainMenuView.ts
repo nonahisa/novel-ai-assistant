@@ -1,9 +1,11 @@
-import { findAction, REQUIRES_WORK_HINT, type ActionItem } from "./actionTree";
+import { findAction, isItemVisibleInRuntime, REQUIRES_WORK_HINT, type ActionItem } from "./actionTree";
 import type { EditorProgress, EditorStatusLine, EditorStepMark } from "./editorProgress";
 import {
   buildMenuCategories,
+  collectItems,
   describeMenuItem,
   findMenuPlace,
+  fitsWork,
   MENU_SEARCH_LIMIT,
   type MainMenuInput,
   type MainMenuItem,
@@ -21,7 +23,7 @@ import {
   type EditorStepDef,
 } from "./stepDefs";
 import { menuVersionLabel } from "./versionLabel";
-import { DETAIL_MENU_ARGS } from "./workTarget";
+import { DETAIL_MENU_ARGS, FRONT_MANUSCRIPT_COMMANDS } from "./workTarget";
 
 /**
  * メニューの画面（WebView）との受け渡しと、押された操作を動かしてよいかの判定
@@ -50,9 +52,9 @@ export interface MenuButton {
   readonly count: number;
   readonly usesAI: boolean;
   readonly state: MainMenuItemState;
-  /** 灰色のわけ（短い） */
+  /** 灰色のわけ（短い）。形式だけが合わない操作では、押せるまま添える */
   readonly hint?: string;
-  /** 灰色のとき、次にすること */
+  /** 次にすること */
   readonly nextStep?: string;
   /** 探した答えに添える、説明の1行目 */
   readonly summary: string;
@@ -65,7 +67,7 @@ export interface MenuButton {
 export interface MenuWorkRow {
   readonly id: string;
   readonly title: string;
-  /** 題の右に添える短い字（話数・まだ送っていない変更など）。無ければ出さない */
+  /** 題の右に添える短い字（同じ題の作品を見分けるフォルダー名）。無ければ出さない */
   readonly note?: string;
 }
 
@@ -75,11 +77,15 @@ export interface MenuWorkPicker {
   readonly selectedId: string | null;
   /** 選んだ作品の題。選んでいなければ「作品選択」 */
   readonly title: string;
+  /** 同じ題の作品がほかにもあるときに、選んだ作品を見分ける字 */
+  readonly note?: string;
   readonly rows: readonly MenuWorkRow[];
   /** 作品が1つも無いときに、並びの代わりに出す文 */
   readonly empty?: string;
-  /** 作品の並びの下に置く操作（編集者モードの追加と登録解除） */
+  /** 作品の並びの下に置く操作（作品が無いときの登録の入口・編集者モードの追加と登録解除） */
   readonly actions: readonly MenuButton[];
+  /** 作者が開けなくても、開いて見せるか（選ぶ作品が無く、中の入口が次の一手のとき） */
+  readonly open: boolean;
 }
 
 export interface MenuSectionView {
@@ -158,16 +164,35 @@ export type MenuToScreen =
   | { readonly type: "view"; readonly view: MainMenuView }
   | { readonly type: "found"; readonly found: MenuFound }
   | { readonly type: "spotlight"; readonly spot: MenuSpot }
-  | { readonly type: "spotlightOff" }
+  /** 光を消す。`drop` があれば、光らせるために探す欄へ入れた字も消す（作者が打ち替えていなければ） */
+  | { readonly type: "spotlightOff"; readonly drop?: string }
   | { readonly type: "refused"; readonly refusal: MenuRefusal }
   /** 隠れていた画面がまた見えた。生きていれば `ready` を返してもらう */
   | { readonly type: "hello" };
 
 /* ───────── 描く物を組む ───────── */
 
+/**
+ * 作品の並び。**題が同じ作品にだけ**、見分けの付くフォルダー名を添える（同じなら上の階層も）。
+ * どれを選んでも同じ題では、別の作品で操作を動かしても気づけない
+ */
+export function menuWorkRows(
+  works: readonly { readonly id: string; readonly title: string; readonly folderPath: string }[]
+): MenuWorkRow[] {
+  const folders = works.map((work) => work.folderPath.split(/[\\/]+/).filter((part) => part !== ""));
+  const tail = (index: number, depth: number): string => folders[index].slice(-depth).join("/");
+  return works.map(({ id, title }, index) => {
+    const same = works.flatMap((other, at) => (at !== index && other.title.trim() === title.trim() ? [at] : []));
+    if (same.length === 0) return { id, title };
+    let depth = 1;
+    while (depth < folders[index].length && same.some((at) => tail(at, depth) === tail(index, depth))) depth += 1;
+    return { id, title, note: tail(index, depth) };
+  });
+}
+
 /** いまの状態。読み集めるのは拡張機能の側（ここは並べるだけ） */
 export interface MainMenuState
-  extends Pick<MainMenuInput, "mode" | "runtimeAllowsProcesses" | "column" | "kind" | "counts" | "aiGray"> {
+  extends Pick<MainMenuInput, "mode" | "runtimeAllowsProcesses" | "column" | "kind" | "counts" | "aiGray" | "onItemFailure"> {
   /** 選べる作品。編集者モードでは参加した作品だけ */
   readonly works: readonly MenuWorkRow[];
   readonly selectedId?: string;
@@ -201,6 +226,26 @@ const QUICK: ReadonlyArray<{ readonly command: string; readonly label: string; r
   { command: OPEN_FOLDER_ITEM.command, label: OPEN_FOLDER_ITEM.label, icon: OPEN_FOLDER_ITEM.icon },
 ];
 
+/**
+ * 作品が1つも無いときの登録の入口。作品一覧の案内（`package.json` の `viewsWelcome`）と同じ4つを
+ * 同じ順で出す（2つの場所で言うことが違うと、どちらを押せばよいか迷う）
+ */
+export const REGISTER_WORK_COMMANDS: readonly string[] = [
+  "novelai.importWorkFromZip",
+  "novelai.addWork",
+  "novelai.createWork",
+  "novelai.addWorkFromGithub",
+];
+/** 始め方を訊かずに作る入口。`ACTION_TREE` にあるのは、始め方を選んだ2つだけ */
+const CREATE_WORK_ITEM: ActionItem = {
+  kind: "action",
+  command: "novelai.createWork",
+  label: "新規作品を作成",
+  icon: "new-folder",
+  requiresWork: false,
+  detail: "名前と種類を決めて、新しい作品を作る",
+};
+
 const EDITOR_JOIN_ITEM: ActionItem = {
   kind: "action",
   command: EDITOR_JOIN_COMMAND,
@@ -213,7 +258,7 @@ const EDITOR_JOIN_ITEM: ActionItem = {
 const EDITOR_END_ITEM: ActionItem = {
   kind: "action",
   command: EDITOR_END_WORK_COMMAND,
-  label: "校閲を終えた作品の登録解除",
+  label: EDITOR_MENU_LABELS.endWorkRow,
   icon: "close",
   requiresWork: true,
   detail:
@@ -241,6 +286,7 @@ export function menuInputOf(state: MainMenuState): MainMenuInput {
     ...(state.kind ? { kind: state.kind } : {}),
     ...(state.counts ? { counts: state.counts } : {}),
     ...(state.aiGray ? { aiGray: state.aiGray } : {}),
+    ...(state.onItemFailure ? { onItemFailure: state.onItemFailure } : {}),
   };
 }
 
@@ -289,22 +335,44 @@ function toButton(item: MainMenuItem, key: string, state: MainMenuState, over: {
   };
 }
 
+/** 操作を順に押せる物にする。組み立てられなかった物だけを落とす */
+function toButtons(
+  items: readonly ActionItem[],
+  keyOf: (item: ActionItem) => string,
+  input: MainMenuInput,
+  state: MainMenuState
+): MenuButton[] {
+  return collectItems(
+    items,
+    (item) => item.command,
+    (item) => toButton(describeMenuItem(item, input), keyOf(item), state),
+    input.onItemFailure
+  );
+}
+
+function workActions(state: MainMenuState): ActionItem[] {
+  if (state.mode === "editor") return [EDITOR_JOIN_ITEM, ...(selectedRow(state) ? [EDITOR_END_ITEM] : [])];
+  if (state.works.length > 0) return [];
+  return REGISTER_WORK_COMMANDS.flatMap(
+    (command) => (command === CREATE_WORK_ITEM.command ? CREATE_WORK_ITEM : findAction(command)) ?? []
+  ).filter((item) => isItemVisibleInRuntime(item, state.runtimeAllowsProcesses));
+}
+
 function buildWorks(state: MainMenuState, input: MainMenuInput): MenuWorkPicker {
   const selected = selectedRow(state);
-  const editorActions = [EDITOR_JOIN_ITEM, ...(selected ? [EDITOR_END_ITEM] : [])];
   return {
     key: "work",
     selectedId: selected?.id ?? null,
     title: selected?.title ?? NO_WORK_LABEL,
+    ...(selected?.note ? { note: selected.note } : {}),
     // 登録簿の行がそのまま渡ってきても、画面へ出すのは要る欄だけにする（フォルダーの場所などを渡さない）
     rows: state.works.map(({ id, title, note }) => ({ id, title, ...(note ? { note } : {}) })),
     ...(state.works.length === 0
       ? { empty: state.mode === "editor" ? "参加している作品はありません" : "登録した作品はありません" }
       : {}),
-    actions:
-      state.mode === "editor"
-        ? editorActions.map((item) => toButton(describeMenuItem(item, input), `work:${item.command}`, state))
-        : [],
+    actions: toButtons(workActions(state), (item) => `work:${item.command}`, input, state),
+    // 編集者の最初の一手は、欄の外（`quick`）にも出ているので開かない
+    open: state.mode !== "editor" && state.works.length === 0,
   };
 }
 
@@ -313,17 +381,21 @@ function buildQuick(state: MainMenuState, input: MainMenuInput): MenuButton[] {
     // 参加した作品がまだ無い人の最初の一手。一覧を開かなくても見える所に出す（設計書5.6.6）
     return state.works.length > 0
       ? []
-      : [toButton(describeMenuItem(EDITOR_JOIN_ITEM, input), `quick:${EDITOR_JOIN_COMMAND}`, state)];
+      : toButtons([EDITOR_JOIN_ITEM], () => `quick:${EDITOR_JOIN_COMMAND}`, input, state);
   }
-  const buttons: MenuButton[] = [];
-  for (const quick of QUICK) {
-    const item = quick.command === OPEN_FOLDER_ITEM.command ? OPEN_FOLDER_ITEM : findAction(quick.command);
-    if (!item) continue;
-    const button = toButton(describeMenuItem(item, input), `quick:${quick.command}`, state, quick);
-    // 作品の要る操作は、作品を選んでいない間は並びに出さない（分類と同じ決まり）
-    if (button.state !== "blocked") buttons.push(button);
-  }
-  return buttons;
+  return collectItems(
+    QUICK,
+    (quick) => quick.command,
+    (quick) => {
+      const item = quick.command === OPEN_FOLDER_ITEM.command ? OPEN_FOLDER_ITEM : findAction(quick.command);
+      if (!item) return undefined;
+      if (!fitsWork(item.command, input)) return undefined;
+      const button = toButton(describeMenuItem(item, input), `quick:${quick.command}`, state, quick);
+      // 作品の要る操作は、作品を選んでいない間は並びに出さない（合わない形式・種類の作品も。分類と同じ決まり）
+      return button.state === "blocked" ? undefined : button;
+    },
+    input.onItemFailure
+  );
 }
 
 const MARKS: Readonly<Record<EditorStepMark, { readonly icon: string; readonly word: string }>> = {
@@ -351,7 +423,7 @@ function buildEditor(state: MainMenuState, input: MainMenuInput): MenuEditorView
       markIcon: MARKS[mark].icon,
       markText: note ? `${MARKS[mark].word}・${note}` : MARKS[mark].word,
       ...(single ? { button: button({ ...single, label: def.label }, `step:${def.key}`) } : {}),
-      items: single ? [] : items.map((item) => button(item, `step:${def.key}:${item.command}`)),
+      items: single ? [] : toButtons(items, (item) => `step:${def.key}:${item.command}`, stepInput, state),
       open: mark === "next",
     };
   };
@@ -365,12 +437,15 @@ function buildEditor(state: MainMenuState, input: MainMenuInput): MenuEditorView
   };
   return {
     status: selected ? (state.editor?.lines ?? []) : [],
-    steps: EDITOR_STEP_DEFS.map(step),
+    steps: collectItems(EDITOR_STEP_DEFS, (def) => `step:${def.key}`, step, input.onItemFailure),
     help: {
       key: "step:help",
       label: EDITOR_MENU_LABELS.help,
-      items: EDITOR_MENU_HELP.flatMap((entry) => resolveEditorEntry(entry) ?? []).map((item) =>
-        button(item, `step:help:${item.command}`)
+      items: toButtons(
+        EDITOR_MENU_HELP.flatMap((entry) => resolveEditorEntry(entry) ?? []),
+        (item) => `step:help:${item.command}`,
+        stepInput,
+        state
       ),
     },
     back: button(back, "step:back"),
@@ -394,7 +469,12 @@ export function buildMainMenuView(state: MainMenuState): MainMenuView {
         count: all.reduce((sum, item) => sum + item.count, 0),
         sections: category.sections.map((section) => ({
           ...(section.label ? { label: section.label } : {}),
-          items: section.items.map((item) => toButton(item, `item:${item.command}`, state)),
+          items: collectItems(
+            section.items,
+            (item) => item.command,
+            (item) => toButton(item, `item:${item.command}`, state),
+            input.onItemFailure
+          ),
         })),
       };
     }),
@@ -406,10 +486,15 @@ export function buildMenuFound(query: string, items: readonly MainMenuItem[], st
   const sameName = (label: string): boolean => items.filter((item) => item.label === label).length > 1;
   return {
     query,
-    items: items.map((item) => ({
-      ...toButton(item, `found:${item.command}`, state),
-      ...(item.note && sameName(item.label) ? { suffix: item.note } : {}),
-    })),
+    items: collectItems(
+      items,
+      (item) => item.command,
+      (item) => ({
+        ...toButton(item, `found:${item.command}`, state),
+        ...(item.note && sameName(item.label) ? { suffix: item.note } : {}),
+      }),
+      state.onItemFailure
+    ),
     ...(items.length === 0
       ? { note: "見つかりません。別の言葉でも探せます" }
       : items.length >= MENU_SEARCH_LIMIT
@@ -427,9 +512,15 @@ export function buildMenuFound(query: string, items: readonly MainMenuItem[], st
 export function buildMenuFoundOne(command: string, state: MainMenuState): MenuFound | undefined {
   const item = findAction(command);
   const input = menuInputOf(state);
-  if (!item || !findMenuPlace(command, input)) return undefined;
-  const found = buildMenuFound(item.label, [describeMenuItem(item, input)], state);
-  return { query: found.query, items: found.items };
+  if (!item) return undefined;
+  const described = collectItems(
+    [item],
+    () => command,
+    (one) => (findMenuPlace(command, input) ? describeMenuItem(one, input) : undefined),
+    input.onItemFailure
+  );
+  const { query, items } = buildMenuFound(item.label, described, state);
+  return items.length > 0 ? { query, items } : undefined;
 }
 
 /**
@@ -589,7 +680,7 @@ export function judgeMenuPress(
 }
 
 /**
- * その操作へ渡す引数。作品が要る操作には「作品名の見えているメニューから押した」印を付け、
+ * その操作へ渡す引数。作品が要る操作と、前に出ている原稿を書き換える操作には「作品名の見えているメニューから押した」印を付け、
  * コマンド登録の包みが、押した時点の選んだ作品に替える（`core/workTarget.ts`）。
  *
  * VS Code 本体の命令には付けない（知らない引数として届く）
@@ -601,5 +692,6 @@ export function menuCommandArgs(command: string): readonly unknown[] {
     EDITOR_STEP_DEFS.flatMap((def) => def.entries)
       .flatMap((entry) => (typeof entry === "string" ? [] : (resolveEditorEntry(entry) ?? [])))
       .find((one) => one.command === command);
-  return item?.requiresWork && command.startsWith("novelai.") ? [DETAIL_MENU_ARGS] : [];
+  const wantsWork = item?.requiresWork === true || FRONT_MANUSCRIPT_COMMANDS.has(command);
+  return wantsWork && command.startsWith("novelai.") ? [DETAIL_MENU_ARGS] : [];
 }

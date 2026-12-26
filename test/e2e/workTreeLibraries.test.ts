@@ -135,8 +135,7 @@ test("書庫が2つと単独の作品があると、書庫の段が2つ出て、
         （2026-12-04、1.6.0 の配布前の全件で、起こした作品の行が枠の下に隠れて -1 になった）
       */
       await pressWorkbenchKey(session.page, SHOW_SIDEBAR_PRESS);
-      await foldMenu(session.page, "steps", "others");
-      await foldMenu(session.page, "detail", "others");
+      await foldMenu(session.page);
       await collapseSidebarPane(session.page, "AIに相談");
       const labels = await openList(session, TWO_LIBRARIES);
       const rows = labels.join(" / ");

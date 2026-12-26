@@ -23,12 +23,15 @@ import { matchWorkFormat, type WorkFormatKey } from "./workFormat";
  * 1回の描画でファイルを何十回も読むことになる。
  */
 const cache = new Map<string, WorkFormatKey | undefined>();
+/** 控えを捨てた回数。読んでいる途中で捨てられたかを、これで見る */
+let generation = 0;
 
 export async function readWorkFormat(
   work: WorkEntry
 ): Promise<WorkFormatKey | undefined> {
   if (cache.has(work.id)) return cache.get(work.id);
 
+  const started = generation;
   let found: WorkFormatKey | undefined;
   try {
     const sections = parsePlotMarkdown(await readPlotText(work)).sections;
@@ -38,12 +41,14 @@ export async function readWorkFormat(
     found = undefined;
   }
 
-  cache.set(work.id, found);
+  // 捨てる前に読み始めた答えは古い。置くと、次に捨てるまで古い形式のままになる
+  if (started === generation) cache.set(work.id, found);
   return found;
 }
 
-/** プロットが保存されたときなどに呼ぶ */
+/** プロットが保存されたとき・ファイルの外で変わったときに呼ぶ */
 export function invalidateWorkFormat(workId?: string): void {
+  generation += 1;
   if (workId) {
     cache.delete(workId);
   } else {

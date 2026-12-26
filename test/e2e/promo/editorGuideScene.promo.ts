@@ -34,7 +34,7 @@ import { fakeOllamaLaunch, startFakeOllama } from "../support/fakeOllama";
 import { addLocalRemote, git, initRepoWithFirstCommit } from "../support/gitFixture";
 import { memoPanelFrame, openEpisode } from "../support/manuscriptFrame";
 import { proposalPanelFrame, readJsonLines } from "../support/sampleFinding";
-import { foldMenu, hasMenuRow, isMenuGroupOpen, menuRowSpot, scrollMenuToTop, showMenuRowFully, waitMenuShown } from "../support/menuRows";
+import { hasMenuRow, isMenuGroupOpen, menuRowSpot, scrollMenuToTop, showMenuRowFully, waitMenuShown } from "../support/menuRows";
 import { collapseSidebarPane, SIDEBAR_LAUNCH } from "../support/sidebar";
 import { runCommand } from "../support/quickInput";
 import { withVsCode, type FixtureEpisode } from "../support/vscodeApp";
@@ -328,13 +328,12 @@ test("編集者の操作動画を撮る", async () => {
           sceneStartedAt = Date.now();
           await clearNotifications(page);
           await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-          await waitMenuShown(page, "detail", 30_000);
+          await waitMenuShown(page, 30_000);
           /*
             「作品一覧」は畳まない。作品の無い一覧は案内とボタン（GitHub から取り寄せる など）を出していて、
             ほかの区画を畳んだあとに見出しを押すと、ずれた先のボタンに当たって取り寄せの入力欄が開いた（2026-10-31 の撮影）
           */
           await collapseSidebarPane(page, "AIに相談").catch(() => undefined);
-          await foldMenu(page, "steps", "menu").catch(() => undefined);
           await waitUntil(() => hasMenuRow(page, "detail", "作品管理"), "詳細メニューに「作品管理」が出る", 30_000);
           await page.waitForTimeout(2_000);
           await clearNotifications(page);
@@ -445,12 +444,12 @@ async function clickPickRow(page: Page, label: string, name: string): Promise<vo
 
 /** 詳細メニューを、見出しを開きながらたどって最後の行を押す（どれも描いたカーソルで押す） */
 async function clickMenu(page: Page, steps: readonly string[]): Promise<void> {
-  await scrollMenuToTop(page, "detail");
+  await scrollMenuToTop(page);
   for (const [index, head] of steps.entries()) {
     await showMenuRowFully(page, "detail", head);
     const last = index === steps.length - 1;
     if (!last && (await isMenuGroupOpen(page, "detail", head))) continue;
-    await clickWithCursor(page, menuRowSpot(page, "detail", head), `詳細メニューの「${head}」`);
+    await clickWithCursor(page, await menuRowSpot(page, "detail", head), `詳細メニューの「${head}」`);
     if (!last) {
       await waitUntil(() => isMenuGroupOpen(page, "detail", head), `「${head}」が開く`, 5_000);
       await page.waitForTimeout(500);
@@ -460,12 +459,12 @@ async function clickMenu(page: Page, steps: readonly string[]): Promise<void> {
 
 /** 開いている見出しを畳む（次の操作で行を探しやすくする。画面には写るが、カーソルは出さずに押す） */
 async function collapseIfOpen(page: Page, heads: readonly string[]): Promise<void> {
-  await scrollMenuToTop(page, "detail");
+  await scrollMenuToTop(page);
   for (const head of heads) {
     await showMenuRowFully(page, "detail", head).catch(() => undefined);
     if (!(await hasMenuRow(page, "detail", head))) continue;
     if (!(await isMenuGroupOpen(page, "detail", head))) continue;
-    await menuRowSpot(page, "detail", head).click();
+    await (await menuRowSpot(page, "detail", head)).click();
     await waitUntil(async () => !(await isMenuGroupOpen(page, "detail", head)), `「${head}」が畳まれる`, 5_000).catch(() => undefined);
   }
 }
@@ -474,7 +473,9 @@ async function collapseIfOpen(page: Page, heads: readonly string[]): Promise<voi
 async function historyFrame(page: Page): Promise<Frame | undefined> {
   for (const frame of page.frames()) {
     const has = await frame.evaluate(() => (document.body?.innerText ?? "").includes("編集履歴")).catch(() => false);
-    if (has && frame.parentFrame()) return frame;
+    // メニューの中にも同じ名前の操作がある
+    const isMenu = await frame.evaluate(() => document.getElementById("cats") !== null).catch(() => false);
+    if (has && !isMenu && frame.parentFrame()) return frame;
   }
   return undefined;
 }

@@ -248,24 +248,16 @@
     "views": {
       "novelai": [
         {
-          "id": "novelai.editorMenu",
-          "name": "編集者メニュー",
-          "when": "novelai.editorMode && !novelai.focusChat && (!novelai.soloView || novelai.soloView == 'editorMenu')"
+          "id": "novelai.menu",
+          "name": "メニュー",
+          "type": "webview",
+          "initialSize": 40,
+          "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'menu' || novelai.soloView == 'steps' || novelai.soloView == 'actions' || novelai.soloView == 'editorMenu')"
         },
         {
           "id": "novelai.works",
           "name": "作品一覧",
           "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'works')"
-        },
-        {
-          "id": "novelai.steps",
-          "name": "簡単ステップメニュー",
-          "when": "!novelai.editorMode && !novelai.focusChat && (!novelai.soloView || novelai.soloView == 'steps')"
-        },
-        {
-          "id": "novelai.actions",
-          "name": "詳細メニュー",
-          "when": "!novelai.focusChat && (!novelai.soloView || novelai.soloView == 'actions')"
         },
         {
           "id": "novelai.chatView",
@@ -660,13 +652,7 @@
         "icon": "$(screen-full)"
       },
       {
-        "command": "novelai.soloSteps",
-        "title": "他のメニュー非表示",
-        "category": "統合小説執筆環境",
-        "icon": "$(screen-full)"
-      },
-      {
-        "command": "novelai.soloActions",
+        "command": "novelai.soloMenu",
         "title": "他のメニュー非表示",
         "category": "統合小説執筆環境",
         "icon": "$(screen-full)"
@@ -1708,12 +1694,6 @@
         "title": "作者の採否一覧",
         "category": "統合小説執筆環境",
         "icon": "$(feedback)"
-      },
-      {
-        "command": "novelai.soloEditorMenu",
-        "title": "他のメニュー非表示",
-        "category": "統合小説執筆環境",
-        "icon": "$(screen-full)"
       }
     ],
     "menus": {
@@ -1765,17 +1745,7 @@
         },
         {
           "command": "novelai.showAllViews",
-          "when": "view == novelai.steps && novelai.soloView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "novelai.chooseStepWork",
-          "when": "view == novelai.actions",
-          "group": "navigation@1"
-        },
-        {
-          "command": "novelai.showAllViews",
-          "when": "view == novelai.actions && novelai.soloView",
+          "when": "view == novelai.menu && novelai.soloView",
           "group": "navigation@0"
         },
         {
@@ -1789,28 +1759,13 @@
           "group": "1_solo@1"
         },
         {
-          "command": "novelai.soloSteps",
-          "when": "view == novelai.steps && !novelai.soloView",
-          "group": "1_solo@1"
-        },
-        {
-          "command": "novelai.soloActions",
-          "when": "view == novelai.actions && !novelai.soloView",
+          "command": "novelai.soloMenu",
+          "when": "view == novelai.menu && !novelai.soloView",
           "group": "1_solo@1"
         },
         {
           "command": "novelai.soloChat",
           "when": "view == novelai.chatView && !novelai.soloView",
-          "group": "1_solo@1"
-        },
-        {
-          "command": "novelai.showAllViews",
-          "when": "view == novelai.editorMenu && novelai.soloView",
-          "group": "navigation@0"
-        },
-        {
-          "command": "novelai.soloEditorMenu",
-          "when": "view == novelai.editorMenu && !novelai.soloView",
           "group": "1_solo@1"
         }
       ],
@@ -2165,11 +2120,7 @@
           "when": "false"
         },
         {
-          "command": "novelai.soloSteps",
-          "when": "false"
-        },
-        {
-          "command": "novelai.soloActions",
+          "command": "novelai.soloMenu",
           "when": "false"
         },
         {
@@ -2483,10 +2434,6 @@
         {
           "command": "novelai.viewAuthorDecisions",
           "when": "novelai.editorMode"
-        },
-        {
-          "command": "novelai.soloEditorMenu",
-          "when": "false"
         }
       ]
     },
@@ -3088,18 +3035,6 @@
       }
     },
     "markdown.markdownItPlugins": true,
-    "colors": [
-      {
-        "id": "novelai.pendingBadge",
-        "description": "操作メニューで、まだ反映していない件数が付いた操作の色",
-        "defaults": {
-          "light": "#9a4c00",
-          "dark": "#ffa657",
-          "highContrast": "#ffb454",
-          "highContrastLight": "#7a3d00"
-        }
-      }
-    ],
     "configurationDefaults": {
       "[plaintext]": {
         "editor.wordWrap": "on"

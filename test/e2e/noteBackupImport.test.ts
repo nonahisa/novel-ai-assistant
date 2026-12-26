@@ -14,7 +14,7 @@
  *
  * **目で見るための写真**：環境変数 `NOVELAI_LOOK=1` を付けて流すと、`NOVELAI_LOOK_DIR`（必ず指定する。既定は古い日付の
  * フォルダー）へ3枚残す：違いの画面と選ぶ窓（窓が差分の頭を隠していないか）・「この記事ですか？」の窓・
- * 詳細メニューの［note記事取込］の場所。付けなければ写真は撮らず、見張ることは同じ。
+ * メニューの［note記事取込］の場所。付けなければ写真は撮らず、見張ることは同じ。
  *
  * **ヘルパーは本物を使わない。** 封筒は、投稿ヘルパーのリポジトリから写した見本
  * （`test/unit/support/noteBackupSamples.ts` に写し元を書いた）。合図はテスト用の VS Code の主プロセスへ `open-url` として
@@ -30,8 +30,9 @@ import { EXTENSION_URI_AUTHORITY } from "../../src/core/setupRequest";
 import { noteBackupSample, noteBackupVariant } from "../unit/support/noteBackupSamples";
 import { readFileWhenPresent, readJsonWhenPresent } from "./support/fileSettle";
 import { HELPER_LINK_LAUNCH, keepClipboard, writeClipboard } from "./support/helperRankingFixture";
-import { foldMenuForLook, lookEnabled, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
+import { lookEnabled, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
 import { hasMenuRow, revealMenuRow } from "./support/menuRows";
+import { closeWorkFromMenu } from "./support/selectedWork";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
@@ -197,17 +198,17 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         );
         expect(await manuscriptsIn(path.dirname(draft))).toHaveLength(2);
 
-        /* ── 写真だけ：詳細メニューの場所 ── */
+        /* ── 写真だけ：メニューの場所（作品を選んでいる間は並ばないので、閉じてから開く） ── */
         if (lookEnabled) {
           await showSidebar(page, E2E_WORK_TITLE);
           await setPane(page, "作品一覧", false);
-          await foldMenuForLook(page, "steps", "menu");
           await setPane(page, "AIに相談", false);
+          await closeWorkFromMenu(page);
           await setRow(page, "作品管理", true);
           await setRow(page, "既存原稿登録", true);
-          await revealMenuRow(page, "detail", "note記事取込", { appearMs: 5_000 });
+          await revealMenuRow(page, "detail", "note記事取込");
           expect(await hasMenuRow(page, "detail", "note記事取込")).toBe(true);
-          await shootPage(page, "note記事取込-3-詳細メニューの場所");
+          await shootPage(page, "note記事取込-3-メニューの場所");
         }
       });
     },

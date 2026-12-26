@@ -168,8 +168,6 @@ const KEYS: KeyRow[] = [
   // 声づくりの速さの要約（エンジンごとの比・文の数・日時。2026-11-14。書き出しの見込み時間用）
   { key: "novelai.voicePace.secondsPerChar", literalIn: "core/voicePace.ts", writtenIn: "features/voiceReading.ts", write: /\.update\(\s*VOICE_PACE_STORED_KEY\b/g, guarded: true },
   { key: "novelai.manuscript.markdownDeclined", literalIn: "extension.ts", writtenIn: "extension.ts", write: /\.patch<string\[\]>\(\s*MARKDOWN_DECLINED_KEY\b/g, guarded: true },
-  { key: "novelai.actions.expandedGroups", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(ACTION_GROUPS_KEY\b/g, guarded: true },
-  { key: "novelai.steps.expandedGroups", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(STEP_GROUPS_KEY\b/g, guarded: true },
   { key: "novelai.stepMenu.selectedWorkId", literalIn: "extension.ts", writtenIn: "extension.ts", write: /rememberInBackground\(SELECTED_WORK_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.global", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(\s*GLOBAL_KEY\b/g, guarded: true },
   { key: "novelai.celebrations.shown", literalIn: "features/celebrations.ts", writtenIn: "features/celebrations.ts", write: /\.update\(\s*SHOWN_KEY\b/g, guarded: true },

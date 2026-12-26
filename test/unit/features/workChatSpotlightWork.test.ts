@@ -64,13 +64,14 @@ interface Posted {
 }
 
 /** 呼ばれ方を溜める光らせ役 */
-function fakeSpotlight(): ActionSpotlight & { calls: unknown[][] } {
+function fakeSpotlight(): ActionSpotlight & { calls: unknown[][]; result: SpotlightResult } {
   const calls: unknown[][] = [];
   return {
     calls,
+    result: { shown: true },
     async show(...args): Promise<SpotlightResult> {
       calls.push(args);
-      return { shown: true, view: "steps" };
+      return this.result;
     },
     clear: () => undefined,
   };
@@ -177,8 +178,22 @@ const notesOf = (h: ReturnType<typeof harness>): string[] =>
 const OTHER_WORK_NOTE =
   "この答えは「教科書チート」についてのものです。光らせた操作は、いま選んでいる「たゆたう鉛実験用」で動きます。";
 
+/* 用意が間に合っていないだけなら、このあと光る。札を落とすと、光ったのに押し直す札が無い */
+test("メニューの用意が間に合わなくても、札は残し、見当たらないとは言わない", async () => {
+  const cardsWhen = async (result: SpotlightResult): Promise<string> => {
+    const h = harness();
+    h.spotlight.result = result;
+    response.text = answerNaming("矛盾検知");
+    await ask(h);
+    expect(h.spotlight.calls.length).toBe(1);
+    return JSON.stringify(h.posted.filter((m) => m.type !== "note").map((m) => (m as unknown as { spotlight?: unknown }).spotlight ?? null));
+  };
+  const shown = await cardsWhen({ shown: true });
+  expect(await cardsWhen({ shown: false, preparing: true })).toBe(shown);
+  expect(await cardsWhen({ shown: false })).not.toBe(shown);
+});
+
 describe("答えが光らせた項目は、いま選んでいる作品で動く", () => {
-  // 矛盾検知は簡単ステップメニューにあり、人物相関図は詳細メニューにだけある
   test.each(["矛盾検知", "人物相関図"])(
     "待つ間に選び直した作品は、答えが「%s」を光らせても戻らない。答えと違う作品で動くと1行で伝える",
     async (label) => {

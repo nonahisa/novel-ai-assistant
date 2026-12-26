@@ -63,6 +63,13 @@ describe("選ぶ・閉じる", () => {
     expect(only.reopen().id()).toBeUndefined();
   });
 
+  test("作品が1つだけなら、選ばなくても対象になる。閉じたときは選ばない", () => {
+    expect(setup({ works: [A] }).selected.id()).toBe("a");
+    expect(setup({ works: [A], saved: "b" }).selected.id()).toBe("a");
+    expect(setup({ works: [A], saved: CLOSED_WORK }).selected.id()).toBeUndefined();
+    expect(setup({ works: [A, B] }).selected.id()).toBeUndefined();
+  });
+
   test("やめた聞き手には知らせない", () => {
     const h = setup();
     const listener = vi.fn();

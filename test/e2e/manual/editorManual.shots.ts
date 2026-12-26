@@ -43,7 +43,6 @@ import { addLocalRemote, git, initRepoWithFirstCommit } from "../support/gitFixt
 import { memoPanelFrame, openEpisode, selectText } from "../support/manuscriptFrame";
 import {
   allSidebarRowNames,
-  foldMenu,
   hasMenuRow,
   isMenuGroupOpen,
   isMenuRowFullyShown,
@@ -158,8 +157,7 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         await setSidebarPane(page, "作品一覧", false, SETTLE);
 
         /* ── 01 拡張機能のアイコンと、簡単ステップメニュー（7段） ── */
-        await foldMenu(page, "detail", "menu", SETTLE);
-        await unfoldMenu(page, "steps", SETTLE);
+        await unfoldMenu(page, SETTLE);
         const steps = [
           "1. 編集者として参加",
           "2. 校閲する範囲を押さえる",
@@ -182,12 +180,11 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         await calm(page);
         await shoot(page, "01_アイコンと簡単ステップメニュー", [
           { locator: activityIcon(page), label: "左の「統合小説執筆環境」のアイコン" },
-          { locator: menuRowSpot(page, "steps", steps[0] as string), label: "「1. 編集者として参加」" },
+          { locator: await menuRowSpot(page, "steps", steps[0] as string), label: "「1. 編集者として参加」" },
         ], [page.locator(".part.sidebar").first(), activityIcon(page)]);
 
         /* ── 02 詳細メニュー →「作品管理」→「編集部連携」 ── */
-        await foldMenu(page, "steps", "menu", SETTLE);
-        await unfoldMenu(page, "detail", SETTLE);
+        await unfoldMenu(page, SETTLE);
         await expandPath(page, "detail", ["作品管理", "編集者連携"]);
         for (const head of ["編集者として参加", "校閲開始／終了", "修正提案", "校閲終了・返却"]) {
           await showMenuRowFully(page, "detail", head);
@@ -202,12 +199,11 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         }
         await calm(page);
         await shoot(page, "02_詳細メニューの編集部連携", [
-          { locator: menuRowSpot(page, "detail", "編集者連携"), label: "「編集者連携」" },
-          { locator: menuRowSpot(page, "detail", "編集者として参加"), label: "「編集者として参加」" },
+          { locator: await menuRowSpot(page, "detail", "編集者連携"), label: "「編集者連携」" },
+          { locator: await menuRowSpot(page, "detail", "編集者として参加"), label: "「編集者として参加」" },
         ], [page.locator(".part.sidebar").first()]);
         await collapsePath(page, "detail", ["作品管理"]);
-        await foldMenu(page, "detail", "menu", SETTLE);
-        await unfoldMenu(page, "steps", SETTLE);
+        await unfoldMenu(page, SETTLE);
 
         /* ── 04 校閲開始／終了（原稿エディターで第1話を開いておく。始めの話の近道がこれを指す） ── */
         await openEpisode(page, EP1, "足もとに");
@@ -358,7 +354,7 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         // 知らせは右下で途中までしか写らないので、全文を手順書の下書き用に出しておく
         process.stdout.write(`[手順書] 08 の知らせ：${JSON.stringify(await notificationTexts(page))}\n`);
         await calm(page);
-        await shoot(page, "08_編集部提案確認", [{ locator: menuRowSpot(page, "steps", "編集者提案確認"), label: "「編集者提案確認」" }], [
+        await shoot(page, "08_編集部提案確認", [{ locator: await menuRowSpot(page, "steps", "編集者提案確認"), label: "「編集者提案確認」" }], [
           page.locator(".notification-toast").first(),
         ]);
         await clearNotifications(page);
@@ -420,19 +416,18 @@ test("編集者向けの手順書の画面ショットを撮る", async () => {
         beforeRegister: async (page) => {
           await clearNotifications(page);
           await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-          await waitMenuShown(page, "detail", 30_000);
+          await waitMenuShown(page, 30_000);
           // 作品一覧は「まだ作品が登録されていません」の案内で場所を取るので畳む（本体の 01 以降と同じ見た目にする）
           await setSidebarPane(page, "AIに相談", false, SETTLE).catch(() => undefined);
-          await foldMenu(page, "steps", "menu", SETTLE).catch(() => undefined);
           await setSidebarPane(page, "作品一覧", false, SETTLE).catch(() => undefined);
           // 起動の少しあとに出る「はじめまして」の知らせが入力欄の絵に写り込んだ（1回目）。出るのを待ってから払う
           await waitUntil(async () => (await notificationTexts(page)).some((text) => text.includes("はじめまして")), "「はじめまして」の知らせが出る", 10_000).catch(() => undefined);
           await clearNotifications(page);
-          await unfoldMenu(page, "detail", SETTLE);
+          await unfoldMenu(page, SETTLE);
           await waitUntil(() => hasMenuRow(page, "detail", "作品管理"), "詳細メニューに「作品管理」が出る", 30_000);
           await expandPath(page, "detail", ["作品管理", "編集者連携"]);
           await showMenuRowFully(page, "detail", "編集者として参加");
-          await menuRowSpot(page, "detail", "編集者として参加").click();
+          await (await menuRowSpot(page, "detail", "編集者として参加")).click();
           await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("編集者として参加"), "「編集者として参加」の入力欄が出る", 20_000).catch(async (error: unknown) => {
             throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}）`);
           });
@@ -486,8 +481,7 @@ test("編集者の環境で、作者の採否が届いた知らせと、ベル�
         await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
         await setSidebarPane(page, "AIに相談", false, SETTLE).catch(() => undefined);
         await setSidebarPane(page, "作品一覧", false, SETTLE);
-        await foldMenu(page, "detail", "menu", SETTLE);
-        await unfoldMenu(page, "steps", SETTLE);
+        await unfoldMenu(page, SETTLE);
 
         // 作者が決めて送り返した形（提案3件と、その採否3件）を台帳へ置いて記録する（登録のあと）
         const ledgerFolder = path.join(workFolder, ".aiwriter", "proposals");
@@ -634,11 +628,11 @@ function activityIcon(page: Page): Locator {
 
 /** 見出しを順に開く（開いているものはそのまま）。写真に写るので、行ぜんぶが見える所まで送ってから押す */
 async function expandPath(page: Page, menu: MenuName, heads: readonly string[]): Promise<void> {
-  await scrollMenuToTop(page, menu);
+  await scrollMenuToTop(page);
   for (const head of heads) {
     await showMenuRowFully(page, menu, head);
     if (await isMenuGroupOpen(page, menu, head)) continue;
-    await menuRowSpot(page, menu, head).click();
+    await (await menuRowSpot(page, menu, head)).click();
     await waitUntil(() => isMenuGroupOpen(page, menu, head), `「${head}」が開く`, 5_000);
     await page.waitForTimeout(300);
   }
@@ -646,23 +640,23 @@ async function expandPath(page: Page, menu: MenuName, heads: readonly string[]):
 
 /** 開いている見出しを畳む */
 async function collapsePath(page: Page, menu: MenuName, heads: readonly string[]): Promise<void> {
-  await scrollMenuToTop(page, menu);
+  await scrollMenuToTop(page);
   for (const head of heads) {
     await showMenuRowFully(page, menu, head).catch(() => undefined);
     if (!(await hasMenuRow(page, menu, head))) continue;
     if (!(await isMenuGroupOpen(page, menu, head))) continue;
-    await menuRowSpot(page, menu, head).click();
+    await (await menuRowSpot(page, menu, head)).click();
     await waitUntil(async () => !(await isMenuGroupOpen(page, menu, head)), `「${head}」が畳まれる`, 5_000).catch(() => undefined);
   }
 }
 
 /** 簡単ステップメニューの段を開いて、その中の `entry` を押す */
 async function clickStepEntry(page: Page, step: string, entry: string): Promise<void> {
-  await unfoldMenu(page, "steps", SETTLE);
+  await unfoldMenu(page, SETTLE);
   await expandPath(page, "steps", [step]);
   await showMenuRowFully(page, "steps", entry);
   await dismissWorkbenchHover(page).catch(() => undefined);
-  await menuRowSpot(page, "steps", entry).click();
+  await (await menuRowSpot(page, "steps", entry)).click();
 }
 
 /** 簡単ステップメニューの段を畳む（次の段の行を探しやすくする） */

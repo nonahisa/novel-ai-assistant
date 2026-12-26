@@ -8,7 +8,7 @@
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
 import type { Frame, Page } from "playwright-core";
-import { closeMenuGroup, foldMenu, openMenuGroup, type MenuName } from "../support/menuRows";
+import { closeMenuGroup, openMenuGroup, revealMenuRow } from "../support/menuRows";
 import { waitUntil } from "../support/wait";
 import { clearNotifications, dismissWorkbenchHover } from "../support/workbenchDom";
 
@@ -79,7 +79,7 @@ export async function lookNote(text: string): Promise<void> {
   await appendFile(path.join(lookDir(), "一覧用のメモ.txt"), text + "\n", "utf8");
 }
 
-/** 左の列の、メニューでない部（作品一覧・AIに相談）を、開く／畳むに揃える。メニューは `foldMenuForLook` */
+/** 左の列の、メニューでない部（作品一覧・AIに相談）を、開く／畳むに揃える */
 export async function setPane(page: Page, title: string, open: boolean): Promise<void> {
   const header = page.locator(".pane-header", { hasText: title }).first();
   const isOpen = async () => (await header.getAttribute("class"))?.split(/\s+/).includes("expanded") === true;
@@ -107,21 +107,15 @@ export async function setSidebarWidth(page: Page, width: number): Promise<number
 }
 
 /**
- * 写真を撮る前に、詳細メニューの分類を開く／畳むに揃える。
- *
- * メニューを送る・見出しの下に隠れた行を押し直す、は `menuRows.ts` の側にある。ここで足すのは
- * 写真のための間だけ：送り始める前に描き終わるのを待ち（余計に送ると写る所がずれる）、
- * 押したあとに並びが落ち着くのを待つ
+ * 写真を撮る前に、メニューの分類を開く／畳むに揃え、並びが落ち着くのを待つ。
+ * 小分類の名前を渡すと、その見出しを見える所へ送る（小分類に開け閉めは無い）
  */
 export async function setRow(page: Page, head: string, open: boolean): Promise<void> {
-  if (open) await openMenuGroup(page, "detail", head, { appearMs: 5_000 });
-  else await closeMenuGroup(page, "detail", head, { appearMs: 5_000 });
+  if (open) {
+    await openMenuGroup(page, "detail", head);
+    await revealMenuRow(page, "detail", { exact: head });
+  } else await closeMenuGroup(page, "detail", head);
   await page.waitForTimeout(500);
-}
-
-/** メニューの区画を、場所を空けるために畳む（写真のために、並びが落ち着くのを待つ） */
-export async function foldMenuForLook(page: Page, menu: MenuName, roomFor: "menu" | "others"): Promise<void> {
-  await foldMenu(page, menu, roomFor, { ifShown: true, settleMs: 400 });
 }
 
 /** 人物の色が載っている字（`novelai-term-character` の範囲が指す字）。色が付いたかの待ちに使う */

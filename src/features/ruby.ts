@@ -38,6 +38,7 @@ import { showPostingCopyNotice } from "./postingCopyNotice";
 import { askText, cancelItem, isCancelItem } from "../views/dialogs";
 // 「本文が見つからない」ときの文言は1か所に置く（`extension.ts` と共用）
 import { warnManuscriptNotOpen } from "./manuscriptTab";
+import { stopsOnOtherWork, type FrontManuscriptTarget } from "./frontManuscriptTarget";
 
 /**
  * ルビの操作（設計書6.12）。
@@ -423,7 +424,10 @@ export async function pickPostingTarget(
  * すでにサイトへ投稿した原稿を持ち込んだときに使う。
  * **本文を書き換えるので、何件変わるかを先に見せる。**
  */
-export async function importRuby(): Promise<void> {
+export async function importRuby(target: FrontManuscriptTarget): Promise<void> {
+  // `requireMarkdown` は .txt の名前を変えることがある。違う作品なら、その窓も出さない
+  const front = vscode.window.activeTextEditor;
+  if (front && stopsOnOtherWork(fromUri(front.document.uri), target)) return;
   const editor = await requireMarkdown();
   if (!editor) return;
 
@@ -447,9 +451,17 @@ export async function importRuby(): Promise<void> {
   }
 
   // 何件変わるかを数えて示す。黙って本文を書き換えない
+  const filePath = fromUri(editor.document.uri);
+  const work = target.workOf(filePath);
   const answer = await vscode.window.showWarningMessage(
     `${describeSiteNotation(source)}を、この拡張機能の書き方へ直します。よろしいですか。`,
-    { modal: true, detail: keysForHost("取り消し（Ctrl+Z）で元へ戻せます。") },
+    {
+      modal: true,
+      detail:
+        `作品：${work?.title ?? "登録していない原稿"}\n` +
+        `ファイル：${path.basename(filePath)}\n\n` +
+        keysForHost("取り消し（Ctrl+Z）で元へ戻せます。"),
+    },
     "直す"
   );
   if (answer !== "直す") return;

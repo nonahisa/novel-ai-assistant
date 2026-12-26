@@ -1,19 +1,13 @@
 /**
- * 「入口」の画面ショットを2枚撮る（Discord の使い方の答えに添える。製品：Discord からの頼み 2026-11-05）。
+ * 「入口」の画面ショットを撮る（Discord の使い方の答えに添える。製品：Discord からの頼み 2026-11-05）。
  *
  * 左の端の「統合小説執筆環境」のアイコンと、メニューの見出しを赤い楕円で囲む。作者モード
- * （自分の作品を書く人の画面）で、簡単ステップメニューと詳細メニューの両方を開いて撮る。
- *
- * **メニューごとに1枚**（2026-11-06）。最初は詳細メニューの「既存原稿登録」だけに印があったが、
- * 作者モードの使い方の答えは多くが簡単ステップメニューから案内し、詳細メニューから案内するものも残る。
- * 囲みは1枚に2つまで（`redRing.ts` の作者の決まり）なので、作者の選択「2枚に分ける」に従う。
- * ボットは答えが案内するメニューに合わせて片方を添える。
+ * （自分の作品を書く人の画面）で撮る。囲みは1枚に2つまで（`redRing.ts` の作者の決まり）。
  *
  * 見本の作品は手順書の撮影と同じ作り話（「春を待つ灯（見本）」）。作者の原稿・確認用コピーは使わない。
  * **AI・GitHub は呼ばない。** 製品のコードは変えない。
  *
- * 出力（どちらも1280×720）：`media/promo/menu-entrance.png`（簡単ステップメニュー。名前は前のまま）と
- * `media/promo/menu-entrance-detail.png`（詳細メニュー）。
+ * 撮る枚数・出力の場所・囲みの説明は `src/core/entranceShots.ts` の一覧から取る（1280×720）。
  * 走らせ方：`npm run build` のあと
  * `npx vitest run --config vitest.manual.config.mts test/e2e/manual/menuEntrance.shots.ts`
  */
@@ -22,7 +16,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "vitest";
 import { ENTRANCE_SHOTS } from "../../../src/core/entranceShots";
-import { foldMenu, menuHeaderTitle, menuTitle, unfoldMenu } from "../support/menuRows";
+import { menuHeaderTitle, unfoldMenu } from "../support/menuRows";
 import { setSidebarPane, SIDEBAR_LAUNCH } from "../support/sidebar";
 import { withVsCode, type FixtureEpisode } from "../support/vscodeApp";
 import { clearNotifications, dismissWorkbenchHover, pressWorkbenchKey } from "../support/workbenchDom";
@@ -36,9 +30,9 @@ const SHOTS = ENTRANCE_SHOTS.map((shot) => {
   if (shot.rings.length !== 2 || iconLabel === undefined || headerLabel === undefined) {
     throw new Error(`入口の画面ショット ${shot.file} の囲みは、アイコンと見出しの2つの前提で撮る`);
   }
-  const menu = (["steps", "detail"] as const).find((name) => menuTitle(name) === shot.menu);
-  if (menu === undefined) throw new Error(`入口の画面ショット ${shot.file} のメニュー「${shot.menu}」が分からない`);
-  return { menu, out: path.join(repositoryRoot, ...shot.file.split("/")), iconLabel, headerLabel };
+  // 一覧の説明が前のメニューの名前のままなら、撮らない（絵と説明が食い違ったままボットへ渡るため）
+  if (shot.menu !== "メニュー") throw new Error(`入口の画面ショット ${shot.file} のメニュー「${shot.menu}」は、いまの画面にありません（entranceShots.ts を直してから撮ります）`);
+  return { out: path.join(repositoryRoot, ...shot.file.split("/")), iconLabel, headerLabel };
 });
 
 const SIZE = { width: 1280, height: 720 };
@@ -62,7 +56,7 @@ const SETTINGS: Record<string, unknown> = {
   "window.zoomLevel": 0,
 };
 
-test("入口の画面ショット（左端のアイコンと、詳細メニューの作品管理）を撮る", async () => {
+test("入口の画面ショット（左端のアイコンと、メニューの見出し）を撮る", async () => {
   for (const shot of SHOTS) await mkdir(path.dirname(shot.out), { recursive: true });
   await withVsCode(
     "入口の画面ショット",
@@ -72,24 +66,19 @@ test("入口の画面ショット（左端のアイコンと、詳細メニュ�
       await clearNotifications(page);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
       for (const title of ["AIに相談", "作品一覧"]) await setSidebarPane(page, title, false, SETTLE).catch(() => undefined);
-      await unfoldMenu(page, "steps", SETTLE);
-      await unfoldMenu(page, "detail", SETTLE);
+      await unfoldMenu(page, SETTLE);
       await clearNotifications(page);
       await dismissWorkbenchHover(page).catch(() => undefined);
       await page.mouse.move(SIZE.width - 10, SIZE.height - 40);
       await page.waitForTimeout(600);
       const iconLocator = page.locator('.part.activitybar .action-item .action-label[aria-label*="統合小説執筆環境"]').first();
       for (const shot of SHOTS) {
-        // 簡単ステップメニューの1枚は、詳細メニューを畳んで欄を高くする（2026-11-06 作者の裁定「撮り直す」）。
-        // 2つとも開くと欄が半分ずつに分かれ、「5. 投稿脱稿」が下で切れていた。詳細メニューの1枚は両方を開いたまま
-        if (shot.menu === "steps") await foldMenu(page, "detail", "menu", SETTLE);
-        else await unfoldMenu(page, "detail", SETTLE);
         await dismissWorkbenchHover(page).catch(() => undefined);
         await page.mouse.move(SIZE.width - 10, SIZE.height - 40);
         await page.waitForTimeout(400);
         await drawRings(page, [
           { locator: iconLocator, label: shot.iconLabel },
-          { locator: menuHeaderTitle(page, shot.menu), label: shot.headerLabel },
+          { locator: menuHeaderTitle(page), label: shot.headerLabel },
         ]);
         await page.waitForTimeout(150);
         await page.screenshot({ path: shot.out });

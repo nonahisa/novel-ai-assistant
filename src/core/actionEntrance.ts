@@ -1,5 +1,5 @@
-import type { ActionItem } from "./actionTree";
-import { STEP_REFERENCED_COMMANDS } from "./stepDefs";
+import { ACTION_TREE, type ActionItem } from "./actionTree";
+import { SHOWN_THOUGH_HIDDEN } from "./mainMenuModel";
 import { activeModeForGuide, type WorkMode } from "./editorMode";
 import { keysForHost } from "./keyLabels";
 
@@ -13,9 +13,9 @@ import { keysForHost } from "./keyLabels";
  * 『ルビ付与』」と案内し、作者が開いても見つからなかった（0.86.10 の担当の報告）。
  * 2か所に書くと片方だけ古くなるので、ここ1か所に置く。
  *
- * **どこにあるかは、手で書かずに導く。** 簡単ステップメニューが参照して
- * いるか（`STEP_REFERENCED_COMMANDS`）で見分けられる——参照されていれば
- * そちらから、いなければ設定管理の説明のリンクから使う操作である。
+ * **どこにあるかは、手で書かずに導く。** 印があってもメニューに並べる操作
+ * （`SHOWN_THOUGH_HIDDEN`）は、`ACTION_TREE` の分類から場所を引く。ほかは
+ * 設定管理の説明のリンクから使う操作である。
  * 導き方では当てられない入口だけを `SPECIAL_ENTRANCES` に書く。
  */
 export interface ActionEntrance {
@@ -28,14 +28,28 @@ export interface ActionEntrance {
   text: string;
 }
 
+/** メニューの中の場所（「作品執筆 → 相談・助言」）。分類の名前を書き写さず、並びの元から引く */
+function placeInMenu(command: string): string {
+  for (const group of ACTION_TREE) {
+    for (const entry of group.entries) {
+      if (entry.kind === "action") {
+        if (entry.command === command) return group.label;
+      } else if (entry.items.some((item) => item.command === command)) {
+        return `${group.label} → ${entry.label}`;
+      }
+    }
+  }
+  throw new Error(`${command} が操作の一覧にありません`);
+}
+
 /** 原稿エディターの中にある操作のまとまり（目次の見出し） */
 const IN_MANUSCRIPT_EDITOR = keysForHost("原稿エディター（上の列・右クリック）");
 
 /**
  * 導き方では当てられない入口（作者の指定、2026-09-03）。
  *
- * 導き方は「簡単ステップメニューが参照しているか」で入口を当てる。ふつうは
- * それで足りるが、**入口がメニューの外にある操作**は当てられない——導きに
+ * 導き方で足りるのは、メニューの中にある操作だけ。
+ * **入口がメニューの外にある操作**は当てられない——導きに
  * 任せると「設定管理の説明のリンクから」と、存在しない道を書いてしまう。
  *
  * **例外はここへ集める。** 説明文（`detail`）へ書き足す手もあるが、detail は
@@ -48,7 +62,7 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
     place: "「AIに相談」パネルの「メインに表示」",
     text:
       "横の「AIに相談」パネルの「メインに表示」ボタンから。" +
-      "簡単ステップメニューにもあります",
+      `メニューの「${placeInMenu("novelai.openChatPanel")}」にもあります`,
   },
   // 入口をエディターの中へ一本化した（作者の指定、2026-09-04）
   "novelai.exportEpub": {
@@ -61,7 +75,9 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
   */
   "novelai.openSceneMemos": {
     place: IN_MANUSCRIPT_EDITOR,
-    text: keysForHost("原稿エディターの右クリックから。簡単ステップメニューにもあります"),
+    text:
+      keysForHost("原稿エディターの右クリックから。") +
+      `メニューの上の「校正・メモ」と「${placeInMenu("novelai.openSceneMemos")}」にもあります`,
   },
   "novelai.openVertical": {
     place: IN_MANUSCRIPT_EDITOR,
@@ -87,7 +103,7 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
     place: IN_MANUSCRIPT_EDITOR,
     text:
       keysForHost("原稿エディターの上の列の［出力］→［投稿］→「コピー（投稿サイト用）」か、右クリックから。") +
-      "簡単ステップメニューにもあります",
+      `メニューの「${placeInMenu("novelai.copyForPosting")}」にもあります`,
   },
   "novelai.setAdvicePolicy": {
     place: "「作家タイプ診断」の中",
@@ -128,11 +144,11 @@ const SPECIAL_ENTRANCES: Readonly<Record<string, ActionEntrance>> = {
   },
 };
 
-/** 簡単ステップメニューから使う操作 */
-const FROM_STEP_MENU: ActionEntrance = {
-  place: "簡単ステップメニュー",
-  text: "簡単ステップメニューから",
-};
+/** メニューの分類の中から使う操作 */
+function fromMenu(command: string): ActionEntrance {
+  const place = `メニューの「${placeInMenu(command)}」`;
+  return { place, text: `${place}から` };
+}
 
 /** 設定管理の説明のリンクから使う操作 */
 const FROM_SETTINGS: ActionEntrance = {
@@ -141,17 +157,17 @@ const FROM_SETTINGS: ActionEntrance = {
 };
 
 /**
- * モードを切り替えると詳細メニューに出る操作（`shownInModes`）の入口。
+ * モードを切り替えるとメニューに出る操作（`shownInModes`）の入口。
  *
- * 作者モードで「校閲終了・返却」（編集者モードだけに出る）を「詳細メニューの
+ * 作者モードで「校閲終了・返却」（編集者モードだけに出る）を「メニューの
  * 『編集者連携』に」と案内すると、作者が開いても見つからない（2026-11-01）。
  * どのモードで出るかを言い、切り替える所も添える。
  */
 function entranceInOtherMode(shownIn: WorkMode): ActionEntrance {
   const name = shownIn === "editor" ? "編集者モード" : "作者モード";
   return {
-    place: `${name}の詳細メニュー`,
-    text: `${name}の詳細メニューから（「作者／編集者切替」で切り替えます）`,
+    place: `${name}のメニュー`,
+    text: `${name}のメニューから（「作者／編集者切替」で切り替えます）`,
   };
 }
 
@@ -172,6 +188,6 @@ export function entranceOf(
   if (!action.hiddenFromActionList) return undefined;
   return (
     SPECIAL_ENTRANCES[action.command] ??
-    (STEP_REFERENCED_COMMANDS.includes(action.command) ? FROM_STEP_MENU : FROM_SETTINGS)
+    (SHOWN_THOUGH_HIDDEN.has(action.command) ? fromMenu(action.command) : FROM_SETTINGS)
   );
 }

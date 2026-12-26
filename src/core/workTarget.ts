@@ -122,6 +122,20 @@ const COMMANDS_WITH_OWN_WORK_PICKER: ReadonlySet<string> = new Set([
   "novelai.pruneFindings",
 ]);
 
+/**
+ * 前に出ている原稿を書き換える操作。
+ *
+ * 作品の登録が無くても使えるので `requiresWork` ではないが、メニューから押したときは
+ * 選んだ作品も渡す。前に出ている原稿が別の作品の物なら、書き換えずに止めるため
+ * （`features/frontManuscriptTarget.ts`）。
+ */
+export const FRONT_MANUSCRIPT_COMMANDS: ReadonlySet<string> = new Set([
+  "novelai.importRuby",
+  "novelai.addRuby",
+  "novelai.addEmphasis",
+  "novelai.dictationClean",
+]);
+
 /** 詳細メニューから押したとき、選んだ作品を引数で渡してよい操作か */
 export function detailMenuPassesWork(command: string): boolean {
   return !COMMANDS_WITH_OWN_WORK_PICKER.has(command);

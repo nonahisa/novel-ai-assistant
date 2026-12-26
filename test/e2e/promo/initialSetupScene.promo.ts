@@ -256,8 +256,7 @@ test("はじめての設定の広報素材を撮る", async () => {
       作品一覧に高さを渡してから押す。畳むのは画面に写るが、カーソルは出さない
     */
     await collapseSidebarPane(page, "AIに相談").catch(() => undefined);
-    await foldMenu(page, "steps", "others").catch(() => undefined);
-    await foldMenu(page, "detail", "others").catch(() => undefined);
+    await foldMenu(page).catch(() => undefined);
     await importButton.scrollIntoViewIfNeeded();
     await page.waitForTimeout(2_000);
     await clickWithCursor(page, importButton, "作品一覧の［バックアップ取込］");

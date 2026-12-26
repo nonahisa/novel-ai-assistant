@@ -11,7 +11,7 @@
  * - 相談パネルの上部「相談の対象」に「作品B（作品全体）」が出る
  * - VS Code を開き直す（ファイルは開かない）
  * - 相談パネルを開くと、上部に作品Bが出る（作品Aでも空でもない）
- * - 詳細メニューの見出しの右にも作品Bが出る（相談と同じ作品）
+ * - メニューのいちばん上にも作品Bが出る（相談と同じ作品）
  * - 窓の札（`windows.list` が読むファイル。`chatWork`）が作品Bを指す（**ファイルで見る**）
  *
  * **AI は呼ばない**（作品の選択と表示だけ）。
@@ -21,7 +21,7 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { runCommand } from "./support/quickInput";
-import { CHOOSE_WORK_TITLE, waitDetailHeader } from "./support/selectedWork";
+import { CHOOSE_WORK_TITLE, waitMenuWork } from "./support/selectedWork";
 import { E2E_WORK_TITLE, restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, pickQuickPickRow, waitForQuickPick } from "./support/workbenchDom";
@@ -87,7 +87,7 @@ async function cardChatWork(session: E2ESession, since: number): Promise<{ id: s
   return card.chatWork;
 }
 
-test("「作品選択」で選んだ作品は、VS Code を開き直したあと、ファイルを開かなくても相談パネルの上部・詳細メニューの見出し・窓の札に出る", async () => {
+test("「作品選択」で選んだ作品は、VS Code を開き直したあと、ファイルを開かなくても相談パネルの上部・メニューのいちばん上・窓の札に出る", async () => {
   await withVsCode(
     "選んだ作品の記憶",
     [{ name: "001_はじまり.txt", text: "　朝の駅は静かだった。\n" }],
@@ -136,7 +136,7 @@ test("「作品選択」で選んだ作品は、VS Code を開き直したあと
       expect(await chatTarget(page), "作品Aに戻っていない").not.toContain(E2E_WORK_TITLE);
 
       // メニューも同じ作品（相談を開くと左の列が出ている）
-      await waitDetailHeader(page, OTHER_TITLE, "開き直したあと");
+      await waitMenuWork(page, OTHER_TITLE, "開き直したあと");
 
       // 窓の札（windows.list が読むファイル）の chatWork が作品B
       await waitUntil(async () => (await cardChatWork(session, restartedAt))?.title === OTHER_TITLE, "窓の札の chatWork が作品Bを指す", 30_000).catch(

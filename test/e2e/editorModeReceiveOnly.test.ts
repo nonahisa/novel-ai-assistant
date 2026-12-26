@@ -41,7 +41,8 @@ import { reviewRangeStartedMessage } from "../../src/core/reviewLockMessages";
 import { HAND_EDIT_CATEGORY, proposalId } from "../../src/models/proposal";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { addLocalRemote, git, gitWhileRunning, initRepoWithFirstCommit } from "./support/gitFixture";
-import { foldMenu, menuRows, pressMenuRow } from "./support/menuRows";
+import { menuRows, pressMenuRow } from "./support/menuRows";
+import { waitMenuWork } from "./support/selectedWork";
 import { SIDEBAR_LAUNCH, setSidebarPane } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -167,13 +168,8 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       await page.waitForTimeout(2_500);
 
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000).catch(
-        async (error: unknown) => {
-          throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page, "editor"))}）`);
-        }
-      );
+      await waitMenuWork(page, E2E_WORK_TITLE, "編集者モードで起こすと");
       await setSidebarPane(page, "AIに相談", false, { ifShown: true });
-      await foldMenu(page, "detail", "menu", { ifShown: true });
       await setSidebarPane(page, "作品一覧", false, { ifShown: true });
 
       /* ── 編集者の側：この回の提案を台帳に置く（書きかけ。記録しない） ── */
@@ -193,7 +189,7 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       await clearNotifications(page);
 
       /* ── 1. 「1. 最新原稿の受け取り」→ 確認の窓 ── */
-      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === RECEIVE_STEP), `編集者メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
+      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === RECEIVE_STEP), `メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
       await pressMenuRow(page, "editor", { exact: RECEIVE_STEP });
       let dialog = "";
       await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受け取ります"), "受け取りの確認の窓が出る", 60_000).catch(

@@ -11,7 +11,6 @@ import {
   featureOfCommand,
   isCommandVisibleForColumn,
   isCommandVisibleForKind,
-  isCommandVisibleForSomeWork,
   isCommandVisibleForWorkType,
   kindMismatchMessage,
   scriptOnlyMessage,
@@ -564,22 +563,6 @@ describe("作品の種類で、物語向けの操作を隠す", () => {
     expect(
       matchesViewItem(whenOf("novelai.transferMemoToWork"), "episode-memo-essay")
     ).toBe(true);
-  });
-
-  test("詳細メニュー：登録した作品のどれかで使えるなら出す", () => {
-    // 詳細メニューは作品を選ばない画面なので、**全作品が物語でないときだけ**隠す
-    expect(isCommandVisibleForSomeWork("novelai.checkForeshadows", [])).toBe(true);
-    expect(
-      isCommandVisibleForSomeWork("novelai.checkForeshadows", ["essay", "lyrics"])
-    ).toBe(false);
-    expect(
-      isCommandVisibleForSomeWork("novelai.checkForeshadows", ["essay", "novel"])
-    ).toBe(true);
-    // 種類がまだ分からない作品（走査前）があれば出す
-    expect(
-      isCommandVisibleForSomeWork("novelai.checkForeshadows", ["essay", undefined])
-    ).toBe(true);
-    expect(isCommandVisibleForSomeWork("novelai.checkTypos", ["essay"])).toBe(true);
   });
 
   test("押したときの断りに、操作の名前と種類の名前と、戻し方が入る", () => {

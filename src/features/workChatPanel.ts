@@ -862,7 +862,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    */
   private spotlight: ActionSpotlight | undefined;
 
-  /** 光らせる先（3つのツリー）を渡す。拡張機能の起動時に一度だけ呼ぶ */
+  /** 光らせる先（メニュー）を渡す。拡張機能の起動時に一度だけ呼ぶ */
   setTourSpotlight(spotlight: ActionSpotlight): void {
     this.spotlight = spotlight;
     this.tour.setSpotlight(spotlight);
@@ -1021,7 +1021,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (this.tour.isActive()) return { entries: mentions };
 
     const result = await this.spotlight.show(mentions[0].command);
-    const otherWorkNote = result.shown
+    // 用意が間に合っていないだけなら、このあと光る
+    const found = result.shown || result.preparing === true;
+    const otherWorkNote = found
       ? this.otherWorkNote(mentions[0].command, answeredWorkId)
       : undefined;
     /*
@@ -1031,7 +1033,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       いま光らせた1件だけ**なので、落とすのもその1件に限る。
     */
     return {
-      entries: result.shown ? mentions : mentions.slice(1),
+      entries: found ? mentions : mentions.slice(1),
       ...(otherWorkNote ? { otherWorkNote } : {}),
     };
   }

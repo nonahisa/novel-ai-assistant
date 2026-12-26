@@ -108,7 +108,9 @@ export class SpotlightRequestWatcher {
       if (!command) return;
 
       const result = await this.spotlight.show(command);
-      if (!result.shown) {
+      if (result.preparing) {
+        logStep(`外部AIの指し先は、メニューの用意ができてから光ります（${command}）`);
+      } else if (!result.shown) {
         logStep(
           `外部AIの指し先を光らせられませんでした（${command}。どちらのメニューにも無い）`
         );

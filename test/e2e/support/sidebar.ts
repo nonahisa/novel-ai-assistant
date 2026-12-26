@@ -1,7 +1,7 @@
 /**
  * 左の「統合小説執筆環境」の列の、作品一覧（作品・話・資料の行）と区画の見出しを
- * 押す（設計書6.113）。**メニューの行と区画（簡単ステップメニュー・詳細メニュー・
- * 編集者メニュー）は `menuRows.ts` を使う**——作り替えのとき替える所を1つにするため。
+ * 押す（設計書6.113）。**メニューの中の操作は `menuRows.ts` を使う**（木ではなく WebView なので、
+ * ここの探し方では見つからない）。
  *
  * - 行は**読み上げ用の名前（aria-label）の頭で探す**。名前と添え書き（「3ファイル /
  *   12字」）は画面では別の字の並びに分かれていて、見えている字の連なりでは探しにくい
@@ -47,7 +47,7 @@ export async function showSidebar(page: Page, workTitle: string): Promise<void> 
 }
 
 /**
- * 左の列の区画（作品一覧・簡単ステップメニュー・詳細メニュー・AIに相談）を、見出しを押して畳む。
+ * 左の列の区画（作品一覧・AIに相談）を、見出しを押して畳む。
  *
  * 0.111.7 から、横の「AIに相談」は初めて開くときに畳まずに出る（設計書6.6.3。作者の判断）。
  * まっさらなプロファイルで起こすテストでは、相談が左の列の下半分を取り、上の木の区画が数行まで
@@ -78,14 +78,14 @@ export interface SidebarPaneOptions {
  * 左の列の区画を、見出しの左端（畳みの矢印）を押して開く・畳む。
  * 見出しの真ん中を押すと、指を載せて出たボタン（作品一覧の「保存・同期」など）に当たることがある
  */
-export async function setSidebarPane(page: Page, title: string, expanded: boolean, options: SidebarPaneOptions = {}): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
+export async function setSidebarPane(page: Page, title: string | Locator, expanded: boolean, options: SidebarPaneOptions = {}): Promise<void> {
+  const header = typeof title === "string" ? page.locator(".pane-header", { hasText: title }).first() : title;
   if (options.ifShown && (await header.count()) === 0) return;
   await header.waitFor({ state: "visible", timeout: 15_000 });
   const now = async () => (await header.getAttribute("aria-expanded")) === "true";
   if ((await now()) === expanded) return;
   await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
+  await waitUntil(async () => (await now()) === expanded, `左の列の「${typeof title === "string" ? title : "メニュー"}」を${expanded ? "開く" : "畳む"}`, 5_000);
   if (options.settleMs) await page.waitForTimeout(options.settleMs);
 }
 
@@ -115,8 +115,8 @@ export function treeRowName(target: TreeRowTarget): string {
     .join("・");
 }
 
-/** 名前（aria-label）が `head` で始まる行の選び方（`menuRows.ts` も同じ選び方を使う） */
-export function treeRowSelector(target: TreeRowTarget): string {
+/** 名前（aria-label）が `head` で始まる行の選び方 */
+function treeRowSelector(target: TreeRowTarget): string {
   const spec = typeof target === "string" ? { head: target } : target;
   return [
     `.monaco-list-row[aria-label^="${quoteAttr(spec.head)}"]`,

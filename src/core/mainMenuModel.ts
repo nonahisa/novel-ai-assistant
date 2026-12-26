@@ -85,8 +85,11 @@ export const SHOWN_THOUGH_HIDDEN: ReadonlySet<string> = new Set([
 
 /** 作品を選べば使えるようになる物の理由。登録は済んでいるので「登録すると」とは言わない */
 export const SELECT_WORK_HINT = "作品を選ぶと使えます";
-/** 選んだ作品の形式・種類には使わない物の理由 */
+/** 選んだ作品の種類には使わない物の理由 */
 export const WORK_TYPE_HINT = "この作品では使いません";
+/** 選んだ作品の形式には合わないが、押せば動く物に添える字 */
+export const WORK_FORMAT_HINT = "この作品の形式では、ふだん使いません";
+const WORK_FORMAT_NEXT_STEP = "押せば、この作品で動きます。形式は、プロットの「形式」の見出しで変えられます。";
 
 /** 何を見て並びを決めるか */
 export interface MainMenuInput {
@@ -105,6 +108,30 @@ export interface MainMenuInput {
   readonly counts?: (counter: ActionCounter) => number;
   /** AI に届かない理由（試験で差し替える） */
   readonly aiGray?: (command: string) => AiGrayReason | undefined;
+  /** 1つの項目を組み立てられなかった。その項目だけを落としたことを、記録に残すための口 */
+  readonly onItemFailure?: (command: string, error: unknown) => void;
+}
+
+/**
+ * 1つずつ組み立てて集める。**1つの失敗で、ほかの項目まで欠けさせない**（実機確認 A-21 と同じ考え）。
+ * 落とした物は `onItemFailure` へ知らせる
+ */
+export function collectItems<T, R>(
+  entries: readonly T[],
+  commandOf: (entry: T) => string,
+  make: (entry: T) => R | undefined,
+  onItemFailure: MainMenuInput["onItemFailure"]
+): R[] {
+  const made: R[] = [];
+  for (const entry of entries) {
+    try {
+      const one = make(entry);
+      if (one !== undefined) made.push(one);
+    } catch (error) {
+      onItemFailure?.(commandOf(entry), error);
+    }
+  }
+  return made;
 }
 
 /**
@@ -126,9 +153,9 @@ export interface MainMenuItem {
   /** 未反映などの件数。無ければ 0 */
   readonly count: number;
   readonly state: MainMenuItemState;
-  /** 灰色のわけ（短い） */
+  /** 灰色のわけ（短い）。形式だけが合わない操作では、押せるまま添える */
   readonly hint?: string;
-  /** 灰色のとき、次にすること */
+  /** 次にすること */
   readonly nextStep?: string;
 }
 
@@ -151,12 +178,16 @@ function isListed(item: ActionItem, input: MainMenuInput, hiddenByMode: Readonly
   return isItemVisibleInRuntime(item, input.runtimeAllowsProcesses);
 }
 
-/** 選んだ作品の形式と種類に合うか。作品を選んでいなければ絞らない */
-function fitsWork(command: string, input: MainMenuInput): boolean {
-  if (!input.hasSelectedWork) return true;
+/** 選んだ作品の種類に合うか。合わない操作は、押しても命令の包みの関門が断る */
+function fitsKind(command: string, input: MainMenuInput): boolean {
+  return !input.hasSelectedWork || isCommandVisibleForKind(command, input.kind);
+}
+
+/** 選んだ作品の形式と種類に合うか（合わなければ並べない）。作品を選んでいなければ絞らない */
+export function fitsWork(command: string, input: MainMenuInput): boolean {
   return (
-    (!input.column || isCommandVisibleForColumn(command, input.column)) &&
-    isCommandVisibleForKind(command, input.kind)
+    fitsKind(command, input) &&
+    (!input.hasSelectedWork || !input.column || isCommandVisibleForColumn(command, input.column))
   );
 }
 
@@ -168,14 +199,11 @@ function fitsSelection(item: ActionItem, groupLabel: string, input: MainMenuInpu
   return (ALWAYS_GROUPS.has(groupLabel) && !item.requiresWork) || WITH_OR_WITHOUT_WORK.has(item.command);
 }
 
-/** 選んだ作品に合わないわけ。種類で外れたのか、形式で外れたのかで、戻し方が違う */
-function describeMismatch(item: ActionItem, kind: WorkKindKey | undefined): string {
-  if (kind && !isCommandVisibleForKind(item.command, kind)) {
-    return kindFeatureOfCommand(item.command) === "scriptOnly"
-      ? scriptOnlyMessage(item.label)
-      : kindMismatchMessage(item.label, kind);
-  }
-  return "作品の形式に合わない操作です。形式は、プロットの「形式」の見出しで変えられます。";
+/** 選んだ作品の種類に合わないわけと、戻し方 */
+function describeKindMismatch(item: ActionItem, kind: WorkKindKey | undefined): string {
+  return !kind || kindFeatureOfCommand(item.command) === "scriptOnly"
+    ? scriptOnlyMessage(item.label)
+    : kindMismatchMessage(item.label, kind);
 }
 
 /** 1つの操作を、画面に出す形にする */
@@ -194,11 +222,16 @@ export function describeMenuItem(item: ActionItem, input: MainMenuInput): MainMe
   if (base === REQUIRES_WORK_HINT && input.hasAnyWork) {
     hint = SELECT_WORK_HINT;
     nextStep = "メニューのいちばん上で、作品を選んでください。";
-  } else if ((base === undefined || isAiGrayHint(base)) && !fitsWork(item.command, input)) {
+  } else if ((base === undefined || isAiGrayHint(base)) && !fitsKind(item.command, input)) {
     hint = WORK_TYPE_HINT;
-    nextStep = describeMismatch(item, input.kind);
+    nextStep = describeKindMismatch(item, input.kind);
   }
   const state: MainMenuItemState = hint === undefined ? "ready" : isAiGrayHint(hint) ? "aiGray" : "blocked";
+  // 形式だけの食い違いは、わけを添えるだけで塞がない（「メモ集から物語が生まれた」ような道を残す）
+  if (state !== "blocked" && !fitsWork(item.command, input)) {
+    hint ??= WORK_FORMAT_HINT;
+    nextStep = nextStep ? `${nextStep}\n${WORK_FORMAT_HINT}。${WORK_FORMAT_NEXT_STEP}` : WORK_FORMAT_NEXT_STEP;
+  }
   return {
     command: item.command,
     label: item.label,
@@ -220,14 +253,17 @@ export function buildMenuCategories(input: MainMenuInput): MainMenuCategory[] {
   const categories: MainMenuCategory[] = [];
   for (const group of ACTION_TREE) {
     const pick = (items: readonly ActionItem[]): MainMenuItem[] =>
-      items
-        .filter(
-          (item) =>
-            isListed(item, input, hiddenByMode) &&
-            fitsSelection(item, group.label, input) &&
-            fitsWork(item.command, input)
-        )
-        .map((item) => describeMenuItem(item, input));
+      collectItems(
+        items,
+        (item) => item.command,
+        (item) =>
+          isListed(item, input, hiddenByMode) &&
+          fitsSelection(item, group.label, input) &&
+          fitsWork(item.command, input)
+            ? describeMenuItem(item, input)
+            : undefined,
+        input.onItemFailure
+      );
     const sections: MainMenuSection[] = [];
     let loose: ActionItem[] = [];
     const flush = (): void => {
@@ -280,7 +316,12 @@ export function searchMenu(query: string, input: MainMenuInput): MainMenuItem[] 
     if (foldText(`${item.label}${item.note ?? ""}`).includes(needle)) byName.push(item);
     else if (foldText(`${item.description ?? ""}${item.detail}`).includes(needle)) byText.push(item);
   }
-  return [...byName, ...byText].slice(0, MENU_SEARCH_LIMIT).map((item) => describeMenuItem(item, input));
+  return collectItems(
+    [...byName, ...byText].slice(0, MENU_SEARCH_LIMIT),
+    (item) => item.command,
+    (item) => describeMenuItem(item, input),
+    input.onItemFailure
+  );
 }
 
 /** その操作を、いまのメニューのどこで見せるか */

@@ -1,12 +1,11 @@
 /**
- * 編集者メニューを上から順に押して、校閲を終えて返すまで進む（画面の自動テスト、設計書5.6.6・6.113。
+ * 編集者モードのメニューの手順を上から順に押して、校閲を終えて返すまで進む（画面の自動テスト、設計書5.6.6・6.113。
  * 作者の指示 2026-11-05 夜「編集者用のメニューは専用のものを表示するようにして、上から順番に処理したら
  * 終わるようにしたほうがよさそうです」）。
  *
  * 見張ること：
- * 1. 編集者モードで起こすと、横の枠の一番上に「編集者メニュー」が出て、簡単ステップメニューは出ない。
- *    並びは 作品：〈作品名〉・この作品の編集を終える・招待から作品を追加・状態の行（校閲中の話・置いた提案・
- *    作者の採否・受け取り）・手順1〜7・ヘルプ・作者モードへ戻る
+ * 1. 編集者モードで起こすと、メニューの並びは 作品名・状態の行（校閲中の話・置いた提案・作者の採否・受け取り）・
+ *    手順1〜7・ヘルプ・作者モードへ切替。作品の欄を開くと「校閲を終えた作品の登録解除」「招待から作品を追加」がある
  * 2. 受け取り待ちが無ければ「1」が済み、「2」が次はここ
  * 3. 「2. 校閲範囲の選択」を押して範囲を選ぶと、鍵の台帳が書かれ、「2」が済み・「3」が次はここ
  * 4. 「4」の「修正提案」で提案を置くと、「4」が済み・「5」が次はここ。状態の行に
@@ -25,8 +24,9 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { addLocalRemote, git, initRepoWithFirstCommit } from "./support/gitFixture";
-import { foldMenu, hasMenuRow, isMenuShown, menuRows, pressMenuRow } from "./support/menuRows";
+import { hasMenuRow, menuRows, openMenuGroup, pressMenuRow } from "./support/menuRows";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
+import { waitMenuWork } from "./support/selectedWork";
 import { SIDEBAR_LAUNCH, setSidebarPane } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
@@ -102,7 +102,7 @@ async function descriptionOf(page: Page, label: string): Promise<string> {
 async function waitMark(page: Page, label: string, word: string, timeoutMs = 20_000): Promise<void> {
   await waitUntil(async () => (await descriptionOf(page, label)).includes(word), `「${label}」が「${word}」になる`, timeoutMs).catch(
     async (error: unknown) => {
-      throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page, "editor"))}）`);
+      throw new Error(`${String(error)}（メニューの行：${JSON.stringify(await menuRows(page, "editor"))}）`);
     }
   );
 }
@@ -116,35 +116,39 @@ async function clickRow(page: Page, label: string): Promise<void> {
   await pressMenuRow(page, "editor", { exact: label });
 }
 
-test("編集者メニューを上から順に押すと、範囲を選び・提案を置き・作者へ返すまで進み、各手順の印が「済み」「次はここ」に替わる", async () => {
+test("編集者モードのメニューの手順を上から順に押すと、範囲を選び・提案を置き・作者へ返すまで進み、各手順の印が「済み」「次はここ」に替わる", async () => {
   await withVsCode(
-    "編集者メニューを上から順に",
+    "編集者の手順を上から順に",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
       const { page, root, workFolder } = session;
       /*
         左の列を出す（`SIDEBAR_LAUNCH` のキー）。作品一覧の行は「［記録待ち1］…」と頭に印が付く
         （登録で書かれる設定が記録待ちになる）ので、`showSidebar` の「行が作品名で始まる」では待たず、
-        編集者メニューの作品の行で待つ
+        メニューのいちばん上の作品名で待つ
       */
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000);
-      // 木は見えている行しか描かないので、ほかの区画を畳んで編集者メニューの背を高くする
+      await waitMenuWork(page, E2E_WORK_TITLE, "編集者モードで起こすと");
+      // ほかの区画を畳んでメニューの背を高くする
       await setSidebarPane(page, "AIに相談", false);
-      await foldMenu(page, "detail", "menu");
       await setSidebarPane(page, "作品一覧", false);
       // 同期の見張りが最初に状態を読むまで（起動の混み具合で数十秒かかる）、受け取りの印は「まだ」
       await waitMark(page, STEPS[0], "済み", 90_000);
 
       /* ── 1. 並び ── */
-      expect(await isMenuShown(page, "steps"), "編集者モードで簡単ステップメニューが出ている").toBe(false);
-      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === STEPS[6]), "編集者メニューに手順が並ぶ", 20_000);
+      await waitUntil(() => hasMenuRow(page, "editor", { exact: STEPS[6] }), "メニューに手順が並ぶ", 20_000);
       const labels = (await menuRows(page, "editor")).map((row) => row.label);
-      expect(labels[0]).toBe(`作品：${E2E_WORK_TITLE}`);
-      expect(labels.slice(1, 3)).toEqual(["この作品の編集終了", "招待から作品を追加"]);
-      expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual(["校閲中の話", "置いた提案", "作者の採否", "受け取り"]);
-      expect(labels.slice(7, 14)).toEqual(STEPS);
-      expect(labels.slice(14)).toEqual(["ヘルプ", "作者モードへ切替"]);
+      expect(labels.slice(0, 2)).toEqual([E2E_WORK_TITLE, "作品を閉じる"]);
+      expect(labels.slice(2, 6).map((label) => label.split("：")[0])).toEqual(["校閲中の話", "置いた提案", "作者の採否", "受け取り"]);
+      expect(labels.slice(6, 13)).toEqual(STEPS);
+      expect(labels.slice(13)).toEqual(["ヘルプ", "作者モードへ切替"]);
+      // 作品を増やす・減らす操作は、作品の欄を開いた中にある
+      await pressMenuRow(page, "editor", { exact: E2E_WORK_TITLE });
+      for (const label of ["校閲を終えた作品の登録解除", "招待から作品を追加"]) {
+        await waitUntil(() => hasMenuRow(page, "editor", { exact: label }), `作品の欄に「${label}」が出る`, 5_000);
+      }
+      await page.keyboard.press("Escape");
+      await waitUntil(async () => !(await hasMenuRow(page, "editor", { exact: "招待から作品を追加" })), "Esc で作品の欄が閉じる", 5_000);
 
       /* ── 2. 受け取り待ちが無ければ1が済み（上で待った）、2が次はここ ── */
       await waitMark(page, STEPS[1], "次はここ");
@@ -173,8 +177,8 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await focusTextEditor(page);
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
-      await clickRow(page, STEPS[3]);
-      await waitUntil(() => hasMenuRow(page, "editor", "修正提案"), "「4」を開くと「修正提案」が並ぶ", 10_000);
+      await openMenuGroup(page, "editor", STEPS[3]);
+      await waitUntil(() => hasMenuRow(page, "editor", { exact: "修正提案" }), "「4」を開くと「修正提案」が並ぶ", 10_000);
       await focusTextEditor(page);
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");

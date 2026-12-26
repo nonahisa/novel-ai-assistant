@@ -78,11 +78,11 @@ async function repoRootResolver(): Promise<RepoRootResolver | undefined> {
 /**
  * 書庫の未登録の作品を拾う（操作の本体）。
  *
- * @param onRegistered 1件以上登録できたときに呼ぶ（一覧の作り直し）
+ * @param onRegistered 1件以上登録できたときに、登録した作品を渡して呼ぶ
  */
 export async function collectUnregisteredWorks(
   registry: WorkRegistry,
-  onRegistered: () => void
+  onRegistered: (added: readonly WorkEntry[]) => void
 ): Promise<void> {
   // 編集者の作品は「編集者として参加」で1つずつ受け取るので、まとめて登録する道を通さない（5.7.4）
   if (isEditorMode()) {
@@ -128,7 +128,7 @@ export async function collectUnregisteredWorks(
       alreadyRegistered: false,
     }))
   );
-  if (added.length > 0) onRegistered();
+  if (added.length > 0) onRegistered(added);
 }
 
 /**
