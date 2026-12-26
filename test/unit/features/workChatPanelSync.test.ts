@@ -167,7 +167,10 @@ function received(target: Screen, type: string): Posted[] {
 
 /** 1往復する（画面から送るのと同じ道を通す） */
 async function ask(h: Harness, from: Screen, question: string): Promise<void> {
+  const before = received(h.large, "answer").length;
   await from.send({ type: "ask", question });
+  // 答えは裏で組むので、1周では届かないことがある（1件だけ流すと必ず届いていなかった）
+  await vi.waitFor(() => expect(received(h.large, "answer").length).toBeGreaterThan(before));
 }
 
 beforeEach(() => {
