@@ -30,7 +30,11 @@ import { clampSummary } from "./summaryLimit";
 import { KANJI } from "./readingDictionary";
 import { recordRemovedRelations } from "./rejectedRelations";
 import { DwellingEditError, parseDwellingsEdit } from "./characterDwelling";
-import { NarratorMarkEditError, parseNarratorChaptersEdit } from "./narratorMark";
+import {
+  formatNarratorChaptersForEdit,
+  NarratorMarkEditError,
+  parseNarratorChaptersEdit,
+} from "./narratorMark";
 
 /**
  * 作者がパネル上で書き換えた内容をレコードへ反映する。
@@ -264,6 +268,14 @@ export function applyCharacterEdits(
           throw error;
         }
       } else {
+        // 範囲だけでは、どこにも残らない。前から入っている範囲のまま印だけを外したときは通す
+        const written = edits.narratesChapters?.trim();
+        if (written && written !== formatNarratorChaptersForEdit(character.narrates)) {
+          throw new SettingsEditError(
+            `語る話「${written}」は、「地の文の語り手」に印を付けないと残りません。保存していません。` +
+              "印を付けてから保存するか、語る話を空欄にしてください。"
+          );
+        }
         delete edited.narrates;
       }
     }
@@ -666,6 +678,20 @@ function editedFlag(current: boolean, edited: string | undefined): boolean {
 function plainText(current: string, edited: string | undefined): string {
   if (edited === undefined) return current;
   return edited.trim();
+}
+
+/**
+ * 作者が見ていない別名の動きを、作者の打った別名に重ねる。
+ *
+ * 名前を別名から選んで保存すると、元の名前が別名に足され、選んだ名前が外れる（`swapNameWithAlias`）。
+ * その直後に打った別名の欄は、足す前の並びから書いてあるので、そのまま書くと元の名前がどこからも消える。
+ * `from` は打ち始めたときの欄の字、`to` は保存のあとの字
+ */
+export function followAliasSwap(text: string, from: string, to: string): string {
+  const [mine, before, after] = [text, from, to].map((value) => editedAliases([], value));
+  const added = after.filter((alias) => !before.includes(alias) && !mine.includes(alias));
+  const removed = new Set(before.filter((alias) => !after.includes(alias)));
+  return [...added, ...mine.filter((alias) => !removed.has(alias))].join("、");
 }
 
 /** 読点・改行・カンマのどれで区切っても同じように扱う */

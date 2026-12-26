@@ -5,6 +5,7 @@ import {
   applyLocationEdits,
   appendAiNote,
   editedAliases,
+  followAliasSwap,
   removeAiNote,
   SettingsEditError,
 } from "../../../src/core/settingsEdit";
@@ -13,6 +14,13 @@ import { mergeExtractedCharacters } from "../../../src/core/characterMerge";
 import { emptyAbility } from "../../../src/models/ability";
 import { emptyLocation } from "../../../src/models/location";
 import { parseAiNotes } from "../../../src/models/aiNote";
+
+test("保存が動かした別名を、動く前の並びから打った別名に重ねる", () => {
+  expect(followAliasSwap("甲、きの", "甲", "乙")).toBe("乙、きの");
+  // 作者が消した別名は戻さず、自分で書いた元の名前は二重にしない
+  expect(followAliasSwap("きの", "甲、さき", "乙、さき")).toBe("乙、きの");
+  expect(followAliasSwap("甲\n乙", "甲", "乙")).toBe("乙");
+});
 
 describe("作者による書き換え", () => {
   test("書き換えたレコードは以後の抽出で上書きされないようにする", () => {

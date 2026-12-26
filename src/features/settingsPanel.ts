@@ -75,6 +75,7 @@ import {
   appendAiNote,
   describeLocationRelationEditHint,
   describeRelationEditHint,
+  followAliasSwap,
   formatAliasReadingsForEdit,
   formatLocationRelationsForEdit,
   formatRelationsForEdit,
@@ -324,7 +325,17 @@ interface OpenedEntry extends OpenedRecord {
   readonly id: string;
   /** 開いたときの名前。画面はこの名前で送ってくる（保存で改名しても、届くまでは古い名前） */
   readonly openedName: string;
+  /** 画面へ知らせてある、いまの名前。同じ名前を何度も知らせない */
+  told?: string;
 }
+
+/** 設定資料へ書く操作。画面を閉じたあとの失敗も、窓の外で伝える */
+const WRITES_SETTINGS: ReadonlySet<PanelMessage["type"]> = new Set<PanelMessage["type"]>([
+  "save", "applyProposal", "placeMisattributed", "approveNote", "deleteNote", "forgetRejectedRelation",
+  "promoteConflict", "dropChanges", "dropConflictValue", "undoRejectedValue", "confirmChanges",
+  "markPersonalityChange", "restorePersonalityFacet", "markSpeechStyleChange",
+  "retire", "separate", "unifyPair", "distinctPair", "undoPairDecision",
+]);
 
 /** 番号の重なりを直した1件（画面へ送る形） */
 type RenumberedItem = { kind: SettingsKind; name: string; oldId: string; newId: string };
@@ -375,7 +386,8 @@ interface StaleWords {
   refused: (labels: string) => string;
 }
 const SAVE_WORDS: StaleWords = {
-  question: "開いたあとに別の所で変わっています。書いた内容で保存しますか？",
+  // 外の直しのほか、反映した案・名前の保存に伴う別名の入れ替わりでも変わる
+  question: "書き始めたあとに、別の所での変更か案の反映などで変わっています。書いた内容で保存しますか？",
   accept: "書いた内容で保存",
   mine: "あなたが書いた内容",
   refused: (labels) =>
@@ -399,6 +411,16 @@ interface StaleField {
   mine: string;
 }
 
+/** 複数行の欄は、画面を通ると改行が LF にそろう */
+function plainLines(text: string): string {
+  return text.replace(/\r\n?/g, "\n");
+}
+
+/** 別名の欄に出る字 */
+function aliasText(record: SettingsRecord): string {
+  return "aliases" in record ? record.aliases.join("、") : "";
+}
+
 /**
  * 作者が変えた欄のうち、開いたあとに外でも変わっていたもの。両方が同じ内容になっていれば入れない。
  * 開いたときの値が無い欄と、いまは出ていない欄（項目の定義を消したなど）は比べようがないので入れない
@@ -410,8 +432,7 @@ function staleFields(
   /** 書いたあとに欄へ出る値 */
   after: ReadonlyMap<string, string>
 ): StaleField[] {
-  // 複数行の欄は、画面を通ると改行が LF にそろう
-  const plain = (text: string): string => text.replace(/\r\n?/g, "\n").trim();
+  const plain = (text: string): string => plainLines(text).trim();
   return Object.entries(edits).flatMap(([key, mine]) => {
     const field = fields.get(key);
     const base = bases[key];
@@ -422,6 +443,29 @@ function staleFields(
     const shown = (value: string): string => field.choices?.find((choice) => choice.value === value)?.label ?? value;
     return [{ key, label: field.label, check: field.check === true, now: shown(now), mine: shown(plain(mine)) }];
   });
+}
+
+/**
+ * 開いたときの値のまま送られてきた欄を外す。画面は、前の［保存］で送った欄を、変えていなくても送ってくる。
+ * 書くと、外から届いた直しを古い字へ戻す。残すのは、前の［保存］（`own`）がその値から別の字を書いた欄だけ——
+ * 元の字へ戻して押した形で、外すと前の［保存］の字がファイルに残る
+ */
+function withoutUntouched(
+  edits: Record<string, string>,
+  bases: Record<string, string>,
+  own: (key: string) => OwnSave | undefined
+): Record<string, string> {
+  const touched = (key: string): boolean => {
+    if (bases[key] === undefined || plainLines(edits[key]) !== plainLines(bases[key])) return true;
+    const before = own(key);
+    return before !== undefined && before.bases.has(bases[key]) && before.now !== bases[key];
+  };
+  return Object.fromEntries(
+    Object.entries(edits).filter(
+      // 語り手の印は、範囲だけを変えたときにも、外で外れていたら訊けるように添えて来る
+      ([key]) => touched(key) || (key === "narrates" && "narratesChapters" in edits && touched("narratesChapters"))
+    )
+  );
 }
 
 /** 確かめの窓に並べる、欄ごとの両方の内容。長い欄で窓が画面からはみ出さないように切る */
@@ -441,6 +485,35 @@ function describeStaleFields(entries: readonly StaleField[], words: StaleWords):
     .concat(`［${words.accept}］を押すと、上の欄の「いまの内容」は消えます。`)
     .join("\n\n");
 }
+
+/** 欄の内容を書く頼み（［保存］・提案の反映） */
+interface FieldWrite {
+  kind: SettingsKind;
+  id: string;
+  edits: Record<string, string>;
+  bases: Record<string, string>;
+  openedName?: string;
+  /** 欄ごとの「見ていた値」の番号（［保存］だけ） */
+  seen?: Record<string, number>;
+  /** 書けた字の続きを打った欄の、前に送った字（［保存］だけ） */
+  sentBefore?: Record<string, string>;
+}
+
+/** この画面の［保存］が書いた欄の控え */
+interface OwnSave {
+  /** 画面が「見ていた値」として持ちえた値 */
+  bases: Set<string>;
+  now: string;
+}
+
+/** この画面の［保存］が、作者の打っていない別名を動かした控え。`from` は作者の見ていた字、`to` は書いた字 */
+interface AliasSwap {
+  from: string;
+  to: string;
+}
+
+/** ［保存］で書けた欄。`sent` は送られてきた字（保存で形が整う欄は `now` と違う） */
+type WrittenValues = Record<string, { seen: number; sent: string; now: string }>;
 
 interface DetailField {
   /** 作者が足した項目は `custom:` を付けて区別する */
@@ -688,6 +761,22 @@ export class SettingsPanel {
   private duplicatedIds: ReadonlySet<string> | undefined;
   /** 開いた1件の控え（種類・番号・名前 → 控え）。いまの番号の持ち主と見比べる */
   private openedRecords: Map<string, OpenedEntry> | undefined;
+  /**
+   * この画面の［保存］が書いた欄（欄の「見ていた値」の番号 → 画面がそのあいだに持ちえた「見ていた値」と、
+   * 最後に書いた値）。続けて押した［保存］は、前の保存で書く前の値を添えて届く。自分の書いた値を
+   * 「別の所で変わった」と言わないため。**番号（`seen`）が同じ欄にだけ使う**——番号が替わった欄は別の値を
+   * 見せているので、そこから打った字は、前の［保存］の字を見ないで書いたものかもしれない
+   */
+  private ownSaves: Map<number, OwnSave> | undefined;
+  /** 別名の欄の「見ていた値」の番号ごとの、［保存］が動かした別名（新しい順。`followAliasSwap`） */
+  private aliasSwaps: Map<number, AliasSwap[]> | undefined;
+  /** 設定資料のファイルに触る番の、列のしっぽ（`inWriteTurn`） */
+  private lastTurn: Promise<void> | undefined;
+  /** 欄の内容を書く操作（［保存］・提案の反映）どうしの、列のしっぽ（`settleThenWrite`） */
+  private lastFieldWrite: Promise<void> | undefined;
+
+  /** 画面のタブが閉じられた。頼まれた書き込みは済ませるが、画面へは何も送れない */
+  private closed = false;
   /** このパネルを開いてから直した番号の重なり。AIの答えを待つ間に直されたものを後から追う */
   private renumberings: RenumberedItem[][] | undefined;
   /**
@@ -797,7 +886,10 @@ export class SettingsPanel {
     );
     context.subscriptions.push(this.panel);
 
-    this.panel.onDidDispose(() => openPanels.delete(work.id));
+    this.panel.onDidDispose(() => {
+      this.closed = true;
+      openPanels.delete(work.id);
+    });
     // 窓が出ている間に押さずに焦点を受けたら、窓へ戻す（views/pickerFocus.ts）
     listenForFocusWithoutPointer(this.panel.webview, "設定資料");
     this.panel.webview.onDidReceiveMessage((message: unknown) => {
@@ -980,9 +1072,13 @@ export class SettingsPanel {
    * 出している詳細には触らない。読み直しのたびに人物タブが先頭へ戻ると、
    * 外の変更を映すたびに作者の手が止まる。
    * **保てないのは一覧のスクロール位置だけ**（行を作り直すため）。
+   *
+   * **書く操作と同じ列に並ぶ。** 書いている途中に読み直すと、置き場の照合の控えが入れ替わり、次の
+   * ［保存］が「外で変更されています」と断られる。訊く窓は列の外で出すので、窓の答えは待たない。
+   * 番の中（`inWriteTurn` に渡した処理）からは呼ばない（自分を待って止まる）
    */
   async refreshFromDisk(): Promise<void> {
-    await this.loadAll();
+    await this.inWriteTurn(() => this.loadAll());
   }
 
   /**
@@ -1064,9 +1160,10 @@ export class SettingsPanel {
       nonce,
       this.panel.webview.cspSource
     );
-    await this.loadAll();
+    await this.refreshFromDisk();
   }
 
+  /** 全部読む。**番の中から呼ぶ**（外からは `refreshFromDisk`） */
   private async loadAll(): Promise<void> {
     // **読んだ種類から、すぐ入れ替える。** 置き場は読んだ時点で照合の控えを新しくするので、全部を
     // 読み終えるまで古い記録を持っていると、そのあいだの［保存］が古い記録から組んで、照合も通る
@@ -1723,16 +1820,7 @@ export class SettingsPanel {
     message: PanelMessage & { openedName?: string }
   ): Promise<void> {
     try {
-      if (message.openedName !== undefined && "kind" in message && "id" in message && message.kind && message.id) {
-        const now = this.replacedRecord(message.kind, message.id, message.openedName);
-        if (now) {
-          this.post({
-            type: "refused",
-            message: this.describeReplaced(message.kind, message.id, message.openedName, now.name),
-          });
-          return;
-        }
-      }
+      if (this.refuseIfReplaced(message)) return;
       switch (message.type) {
         case "ready":
           this.markReady();
@@ -1747,7 +1835,7 @@ export class SettingsPanel {
           this.postDetail(message.kind, message.id);
           return;
         case "save":
-          await this.handleSave(message.kind, message.id, message.edits, message.openedName, message.bases);
+          await this.handleSave(message);
           return;
         case "enrich":
           await this.handleEnrich(message.kind, message.id, message.notes);
@@ -1759,23 +1847,23 @@ export class SettingsPanel {
           await this.handleApplyProposal(message);
           return;
         case "approveNote":
-          await this.handleApproveNote(message);
+          await this.inRecordTurn(message, () => this.handleApproveNote(message));
           return;
         case "deleteNote":
-          await this.handleDeleteNote(message.kind, message.id, message.noteId);
+          await this.inRecordTurn(message, () =>
+            this.handleDeleteNote(message.kind, message.id, message.noteId)
+          );
           return;
         case "forgetRejectedRelation":
-          await this.handleForgetRejectedRelation(
-            message.id,
-            message.target,
-            message.relation
+          await this.inRecordTurn(message, () =>
+            this.handleForgetRejectedRelation(message.id, message.target, message.relation)
           );
           return;
         case "chat":
           await this.handleChat(message.kind, message.id, message.question);
           return;
         case "promoteConflict":
-          await this.handlePromoteConflict(message.id, message.field);
+          await this.inRecordTurn(message, () => this.handlePromoteConflict(message.id, message.field));
           return;
         case "dropChanges":
           await this.handleDropChanges(message.id, message.field);
@@ -1784,18 +1872,17 @@ export class SettingsPanel {
           await this.handleDropConflictValue(
             message.id,
             message.field,
-            message.value
+            message.value,
+            message.openedName
           );
           return;
         case "undoRejectedValue":
-          await this.handleUndoRejectedValue(
-            message.id,
-            message.field,
-            message.value
+          await this.inRecordTurn(message, () =>
+            this.handleUndoRejectedValue(message.id, message.field, message.value)
           );
           return;
         case "confirmChanges":
-          await this.handleConfirmChanges(message.id, message.field);
+          await this.inRecordTurn(message, () => this.handleConfirmChanges(message.id, message.field));
           return;
         case "markPersonalityChange":
           await this.handleMarkPersonalityChange(message.id);
@@ -1807,7 +1894,7 @@ export class SettingsPanel {
           await this.handleMarkSpeechStyleChange(message.id);
           return;
         case "retire":
-          await this.handleRetire(message.kind, message.id);
+          await this.handleRetire(message.kind, message.id, message.unsaved === true);
           return;
         case "separate":
           await this.handleSeparate(message.kind, message.id, message.alias);
@@ -1854,9 +1941,33 @@ export class SettingsPanel {
           return;
       }
     } catch (error) {
+      if (WRITES_SETTINGS.has(message.type)) {
+        // 書く操作は `busy` を立てない。下ろすと、並んで走っているAIの処理のほうのボタンが戻ってしまう
+        this.postWriteError(describeError(error));
+        return;
+      }
       this.setBusy(false);
       this.post({ type: "error", message: describeError(error) });
     }
+  }
+
+  /** 番号の持ち主が、開いたときと替わっていれば断って true */
+  private refuseIfReplaced(message: { kind?: SettingsKind; id?: string; openedName?: string }): boolean {
+    if (message.openedName === undefined || !message.kind || !message.id) return false;
+    const now = this.replacedRecord(message.kind, message.id, message.openedName);
+    if (!now) return false;
+    this.post({ type: "refused", message: this.describeReplaced(message.kind, message.id, message.openedName, now.name) });
+    return true;
+  }
+
+  /** 1件を書く、窓を出さない操作。**待つ間に番号の持ち主が替わりうるので、番が来てからもう一度見る** */
+  private async inRecordTurn(
+    message: { kind?: SettingsKind; id?: string; openedName?: string },
+    run: () => Promise<void>
+  ): Promise<void> {
+    await this.inWriteTurn(async () => {
+      if (!this.refuseIfReplaced(message)) await run();
+    });
   }
 
   /**
@@ -1981,7 +2092,7 @@ export class SettingsPanel {
   ): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
 
@@ -2022,47 +2133,41 @@ export class SettingsPanel {
   private async handleDropConflictValue(
     id: string,
     field: string,
-    value: string
+    value: string,
+    openedName?: string
   ): Promise<void> {
-    const character = this.characters.find((entry) => entry.id === id);
-    if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
-      return;
-    }
+    let done = "";
+    await this.inRecordTurn({ kind: "character", id, openedName }, async () => {
+      const character = this.characters.find((entry) => entry.id === id);
+      if (!character) {
+        this.postWriteError("選択した設定が見つかりません。");
+        return;
+      }
 
-    const open = character.conflicts.find((entry) => entry.field === field);
-    const left = open ? conflictValuesOf(open).filter((one) => one !== value) : [];
-    const outcome = dropConflictValue(
-      character,
-      field,
-      value,
-      new Date().toISOString()
-    );
-    if (!outcome) {
-      // 別の窓で先に処理された場合など。読み直して今の状態を見せる
-      await this.reloadAfterSave(
-        "character",
-        id,
-        `「${field}」の食い違いに、その値はもうありません。`
+      const open = character.conflicts.find((entry) => entry.field === field);
+      const left = open ? conflictValuesOf(open).filter((one) => one !== value) : [];
+      const outcome = dropConflictValue(
+        character,
+        field,
+        value,
+        new Date().toISOString()
       );
-      return;
-    }
+      if (!outcome) {
+        // 別の窓で先に処理された場合など。読み直して今の状態を見せる
+        await this.reloadAfterSave(
+          "character",
+          id,
+          `「${field}」の食い違いに、その値はもうありません。`
+        );
+        return;
+      }
 
-    await this.persist("character", outcome.character);
-    // 食い違いは `設定/characters.md`（編集部へ渡す資料）にも載っている。
-    // パネルの保存経路は作り直さないので、変化を落とすときと同じく作り直す
-    await generateSettingsDocs(this.work, {
-      kinds: ["characters"],
-      silent: true,
-    });
-
-    const body = isCharacterTextField(field)
-      ? outcome.character[field]
-      : undefined;
-    await this.reloadAfterSave(
-      "character",
-      id,
-      `「${field}」の「${value}」を誤りとして落としました（「誤りとして落とした値」に残してあります）。` +
+      await this.persist("character", outcome.character);
+      const body = isCharacterTextField(field)
+        ? outcome.character[field]
+        : undefined;
+      done =
+        `「${field}」の「${value}」を誤りとして落としました（「誤りとして落とした値」に残してあります）。` +
         (outcome.bodyReplaced && body ? `欄は「${body}」にしました。` : "") +
         (outcome.bodyStillDropped
           ? "欄はまだ落とした値のままです。" +
@@ -2070,8 +2175,23 @@ export class SettingsPanel {
               ? `残った値は「${left[0]}」です。欄を直してください。`
               : "残った値を見て、欄を直してください。")
           : "") +
-        (outcome.resolved ? "" : "ほかの値の食い違いは、まだ残っています。")
-    );
+        (outcome.resolved ? "" : "ほかの値の食い違いは、まだ残っています。");
+    });
+    // 食い違いは `設定/characters.md`（編集部へ渡す資料）にも載っている。
+    // パネルの保存経路は作り直さないので、変化を落とすときと同じく作り直す
+    if (done) await this.remakeDocsThenReload(id, done);
+  }
+
+  /**
+   * 人物の資料集を作り直してから、画面を読み直す。**作り直すのは番の外**——書けなかったときに、作者が
+   * 知らせを閉じるのを待つので、番の中で呼ぶと［保存］も読み直しも止まる
+   */
+  private async remakeDocsThenReload(id: string, notice: string): Promise<void> {
+    await generateSettingsDocs(this.work, {
+      kinds: ["characters"],
+      silent: true,
+    });
+    await this.inWriteTurn(() => this.reloadAfterSave("character", id, notice));
   }
 
   /**
@@ -2095,7 +2215,7 @@ export class SettingsPanel {
   ): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
     const updated = undoRejectedValue(character, field, value);
@@ -2135,17 +2255,15 @@ export class SettingsPanel {
   private async handleDropChanges(id: string, field: string): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
 
     const picks = changeDropPicks(changesOfField(character.changes, field));
     if (picks.length === 0) {
       // 別の窓で先に処理された場合など。読み直して今の状態を見せる
-      await this.reloadAfterSave(
-        "character",
-        id,
-        `「${field}」に、落とせる変化の記録はありません。`
+      await this.inWriteTurn(() =>
+        this.reloadAfterSave("character", id, `「${field}」に、落とせる変化の記録はありません。`)
       );
       return;
     }
@@ -2163,38 +2281,33 @@ export class SettingsPanel {
     });
     // 何も選ばずに閉じたなら、何もしない（取り消しと同じ）
     if (!chosen || chosen.length === 0) return;
-    const current = this.characterAfterAsking(character);
-    if (!current) return;
-
-    const { changes, dropped } = dropChanges(
-      current.changes,
-      chosen.map((pick) => pick.key)
-    );
-    if (dropped === 0) {
-      await this.reloadAfterSave(
-        "character",
-        id,
-        "その記録は、すでに落とされています。"
+    let count = 0;
+    await this.inWriteTurn(async () => {
+      const current = this.characterAfterAsking(character);
+      if (!current) return;
+      const { changes, dropped } = dropChanges(
+        current.changes,
+        chosen.map((pick) => pick.key)
       );
-      return;
-    }
-
-    await this.persist("character", { ...current, changes });
+      if (dropped === 0) {
+        await this.reloadAfterSave(
+          "character",
+          id,
+          "その記録は、すでに落とされています。"
+        );
+        return;
+      }
+      await this.persist("character", { ...current, changes });
+      count = dropped;
+    });
 
     // **設定JSONを書くだけでは、編集部へ渡す資料は直らない。**
     // `設定/characters.md` は「設定資料集を出力」で作られる生成物で、
     // パネルの保存経路は作り直していない。誤りが出るのはその資料なので、
     // ここだけは明示的に作り直す（人物のぶんだけでよい）
-    await generateSettingsDocs(this.work, {
-      kinds: ["characters"],
-      silent: true,
-    });
-
-    await this.reloadAfterSave(
-      "character",
-      id,
-      `「${field}」の変化を${dropped}件落とし、設定資料集を作り直しました。`
-    );
+    if (count > 0) {
+      await this.remakeDocsThenReload(id, `「${field}」の変化を${count}件落とし、設定資料集を作り直しました。`);
+    }
   }
 
   /**
@@ -2210,7 +2323,7 @@ export class SettingsPanel {
   private async handleConfirmChanges(id: string, field: string): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
 
@@ -2246,16 +2359,14 @@ export class SettingsPanel {
   private async handleMarkPersonalityChange(id: string): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
     const active = activeFacets(character.personalityFacets ?? []);
     if (active.length < 2) {
       // 別の窓で先に処理された場合など。読み直して今の状態を見せる
-      await this.reloadAfterSave(
-        "character",
-        id,
-        "性格の面が2つ以上ないので、変化にできる組がありません。"
+      await this.inWriteTurn(() =>
+        this.reloadAfterSave("character", id, "性格の面が2つ以上ないので、変化にできる組がありません。")
       );
       return;
     }
@@ -2284,27 +2395,28 @@ export class SettingsPanel {
       }
     );
     if (!after || !("value" in after)) return;
-    const current = this.characterAfterAsking(character);
-    if (!current) return;
-
-    const outcome = markPersonalityChange(current, before.value, after.value);
-    if (!outcome) {
+    await this.inWriteTurn(async () => {
+      const current = this.characterAfterAsking(character);
+      if (!current) return;
+      const outcome = markPersonalityChange(current, before.value, after.value);
+      if (!outcome) {
+        await this.reloadAfterSave(
+          "character",
+          id,
+          "その面は、すでに変化として記録されています。"
+        );
+        return;
+      }
+      await this.persist("character", outcome.character);
       await this.reloadAfterSave(
         "character",
         id,
-        "その面は、すでに変化として記録されています。"
+        `性格の「${before.value}」を、「${after.value}」へ作中で変わった面として記録しました。` +
+          (outcome.bodyUpdated
+            ? ""
+            : "性格の欄は手で書き換えられていたので触っていません。必要なら欄を直してください。")
       );
-      return;
-    }
-    await this.persist("character", outcome.character);
-    await this.reloadAfterSave(
-      "character",
-      id,
-      `性格の「${before.value}」を、「${after.value}」へ作中で変わった面として記録しました。` +
-        (outcome.bodyUpdated
-          ? ""
-          : "性格の欄は手で書き換えられていたので触っていません。必要なら欄を直してください。")
-    );
+    });
   }
 
   /**
@@ -2316,14 +2428,14 @@ export class SettingsPanel {
   private async handleRestorePersonalityFacet(id: string): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
     const past = (character.personalityFacets ?? []).filter(
       (facet) => facet.supersededBy
     );
     if (past.length === 0) {
-      await this.reloadAfterSave("character", id, "過去の性格の面はありません。");
+      await this.inWriteTurn(() => this.reloadAfterSave("character", id, "過去の性格の面はありません。"));
       return;
     }
     const chosen = await showQuickPickKeepingFocus(
@@ -2335,25 +2447,26 @@ export class SettingsPanel {
       }
     );
     if (!chosen || !("value" in chosen)) return;
-    const current = this.characterAfterAsking(character);
-    if (!current) return;
-
-    const outcome = restorePersonalityFacet(current, chosen.value);
-    if (!outcome) {
+    await this.inWriteTurn(async () => {
+      const current = this.characterAfterAsking(character);
+      if (!current) return;
+      const outcome = restorePersonalityFacet(current, chosen.value);
+      if (!outcome) {
+        await this.reloadAfterSave(
+          "character",
+          id,
+          "その面は、すでに戻されています。"
+        );
+        return;
+      }
+      await this.persist("character", outcome.character);
       await this.reloadAfterSave(
         "character",
         id,
-        "その面は、すでに戻されています。"
+        `性格の「${chosen.value}」を、いまも成り立つ面へ戻しました。` +
+          "変化の記録は残してあります（要らなければ「誤りを落とす」から落とせます）。"
       );
-      return;
-    }
-    await this.persist("character", outcome.character);
-    await this.reloadAfterSave(
-      "character",
-      id,
-      `性格の「${chosen.value}」を、いまも成り立つ面へ戻しました。` +
-        "変化の記録は残してあります（要らなければ「誤りを落とす」から落とせます）。"
-    );
+    });
   }
 
   /**
@@ -2365,7 +2478,7 @@ export class SettingsPanel {
   private async handleMarkSpeechStyleChange(id: string): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
     const chapterText = await askText({
@@ -2393,31 +2506,33 @@ export class SettingsPanel {
         text.trim() ? undefined : "口調を入れてください",
     });
     if (value === undefined) return;
-    const current = this.characterAfterAsking(character);
-    if (!current) return;
-
-    const updated = recordSpeechStyleChange(current, chapter, value);
-    if (!updated) {
+    await this.inWriteTurn(async () => {
+      const current = this.characterAfterAsking(character);
+      if (!current) return;
+      const updated = recordSpeechStyleChange(current, chapter, value);
+      if (!updated) {
+        await this.reloadAfterSave(
+          "character",
+          id,
+          `第${chapter}話には、別の口調の記録がすでにあります。` +
+            "「変化（speechStyle）」の行の「誤りを落とす」で落としてから、もう一度記録してください。"
+        );
+        return;
+      }
+      await this.persist("character", updated);
       await this.reloadAfterSave(
         "character",
         id,
-        `第${chapter}話には、別の口調の記録がすでにあります。` +
-          "「変化（speechStyle）」の行の「誤りを落とす」で落としてから、もう一度記録してください。"
+        `${character.name}の口調が第${chapter}話から「${value.trim()}」に変わったと記録しました。` +
+          `矛盾検知は第${chapter}話から、この口調で台詞を照らします（前の口調との違いは指摘させません）。`
       );
-      return;
-    }
-    await this.persist("character", updated);
-    await this.reloadAfterSave(
-      "character",
-      id,
-      `${character.name}の口調が第${chapter}話から「${value.trim()}」に変わったと記録しました。` +
-        `矛盾検知は第${chapter}話から、この口調で台詞を照らします（前の口調との違いは指摘させません）。`
-    );
+    });
   }
 
   /**
    * 窓（選ぶ・打つ）の答えのあとに書く相手。**窓を出す前に読んだ記録を書かない**——出している間に
-   * 同期などで届いた直しが、古い内容に戻ってしまう。番号の持ち主が替わっていれば知らせて undefined
+   * 同期などで届いた直しが、古い内容に戻ってしまう。番号の持ち主が替わっていれば知らせて undefined。
+   * **番の中で呼び、書くまで番を離さない**（`unchangedAfterAsking` も同じ）
    */
   private characterAfterAsking(asked: Character): Character | undefined {
     const now = this.characters.find((entry) => entry.id === asked.id);
@@ -2439,83 +2554,190 @@ export class SettingsPanel {
       type: "refused",
       message:
         `何も変えていません。確かめている間に「${name}」の資料が別の所で変わりました。` +
-        "一覧で選び直して、内容を見てから、もう一度押してください。",
+          "一覧で選び直して、内容を見てから、もう一度押してください。",
     });
   }
 
-  private async handleSave(
-    kind: SettingsKind,
-    id: string,
-    edits: Record<string, string>,
-    openedName?: string,
-    bases?: Record<string, string>
-  ): Promise<void> {
-    // **断るときは "refused" で送る。** "error" は詳細を描き直すので、作者の書きかけが消える
-    const settled = await this.settleSave(kind, id, edits, openedName, bases ?? {});
-    if (!settled) return;
-    const { record } = settled;
+  /**
+   * 設定資料のファイルに触る操作（読み直し・書き込み）を、届いた順に1つずつ済ませる。
+   *
+   * 書いている途中に次の［保存］や読み直しを始めると、置き場の照合の控えがまだ古く、自分の書いたファイルを
+   * 「外で変更されています」と断る（2026-12-26。人物で続けて押すと2回目が断られた）。前の操作が
+   * 断られても失敗しても、次は動かす。
+   *
+   * **守ること**：記録は番が来てから取り直して組む／作者の答えを待つ窓は番の外で出す（窓を閉じるまで
+   * 読み直しも止まる）／番の中から、もう一度ここへ入らない（自分を待って止まる）
+   */
+  private async inWriteTurn<T>(run: () => Promise<T>): Promise<T> {
+    const mine = (this.lastTurn ?? Promise.resolve()).then(run);
+    // 失敗は頼んだ側が知らせる。列は止めない
+    this.lastTurn = mine.then(
+      () => undefined,
+      () => undefined
+    );
+    return mine;
+  }
 
-    let updated: SettingsRecord;
-    try {
-      // 読めない行・空の名前もここで止まる。書きかけを消さないよう、同じ断り方で返す
-      updated = this.applyEdits(kind, record, toRecordEdits(settled.edits));
-      await this.persist(kind, updated);
-    } catch (error) {
-      this.post({ type: "refused", message: describeError(error) });
-      return;
-    }
-    // 画面へ届くまでに、もう一度［保存］が押されることがある。名前と中身を替えた保存だと
-    // 開いたときの記録とは似ていないので、保存したものを控え直しておく
-    this.rememberOpened(kind, updated, openedName ?? record.name);
-    await this.reloadAfterSave(kind, id, "保存しました。");
+  private async handleSave(message: SaveMessage & { openedName?: string }): Promise<void> {
+    const { kind, id, openedName } = message;
+    const bases = message.bases ?? {};
+    await this.settleThenWrite({ ...message, bases }, SAVE_WORDS, async ({ record, edits }) => {
+      let updated: SettingsRecord;
+      try {
+        // 読めない行・空の名前もここで止まる。同じ断り方で返す
+        updated = this.applyEdits(kind, record, toRecordEdits(edits));
+        await this.persist(kind, updated);
+      } catch (error) {
+        this.post({ type: "refused", message: describeError(error) });
+        return;
+      }
+      // 画面へ届くまでに、もう一度［保存］が押されることがある。名前と中身を替えた保存だと
+      // 開いたときの記録とは似ていないので、保存したものを控え直しておく（古い名前でも新しい名前でも届く）
+      this.rememberOpened(kind, updated, openedName ?? record.name);
+      this.rememberOpened(kind, updated, updated.name);
+      // 先に、書けた値を届ける。打ち足した字は描き直しても引き継がれるが、組にする「見ていた値」が
+      // 保存前のままだと、次の［保存］が自分の前の字のことで訊かれる
+      const values = this.rememberOwnSave(kind, record, updated, edits, { ...message, bases });
+      this.postWritten(kind, id, updated.name, values);
+      await this.reloadAfterSave(kind, id, "保存しました。", { bySaveButton: true });
+    });
   }
 
   /**
-   * 書く欄を決める。画面は変えた欄だけを、開いたときの値（`bases`）を添えて送ってくる。
+   * ［保存］で書いた欄を控え（`ownSaves`）、画面へ届ける形で返す。**この画面が書いた欄だけ**——外で変わった
+   * 欄まで届けると、作者が見ていない値が「開いたときの値」になり、訊かずに上書きしてしまう
+   */
+  private rememberOwnSave(
+    kind: SettingsKind,
+    before: SettingsRecord,
+    record: SettingsRecord,
+    edits: Record<string, string>,
+    { edits: sent, bases, seen = {} }: FieldWrite
+  ): WrittenValues {
+    const values: WrittenValues = {};
+    for (const { key, value } of this.detailViewOf(kind, record.id, record).fields) {
+      if (seen[key] === undefined) continue;
+      if (key === "aliases") {
+        const from = key in edits ? sent[key] : aliasText(before);
+        // 並べ替えや区切りの違いだけなら、重ねる物は無い
+        if (followAliasSwap(from, from, value) !== followAliasSwap(from, from, from)) {
+          const swaps = (this.aliasSwaps ??= new Map()).get(seen[key]) ?? [];
+          this.aliasSwaps.set(seen[key], [{ from, to: value }, ...swaps]);
+        }
+      }
+      if (!(key in edits) || bases[key] === undefined) continue;
+      const known = this.ownSaves?.get(seen[key])?.bases ?? new Set<string>();
+      known.add(bases[key]).add(value);
+      (this.ownSaves ??= new Map()).set(seen[key], { bases: known, now: value });
+      values[key] = { seen: seen[key], sent: sent[key], now: value };
+    }
+    return values;
+  }
+
+  /** 書けたことと、書いたあとの名前を画面へ知らせる。画面は、これより前の名前では開いていないことになる */
+  private postWritten(kind: SettingsKind, id: string, name: string, values: WrittenValues, was?: string): void {
+    this.post({ type: "written", kind, id, name, values, ...(was === undefined ? {} : { was }) });
+    for (const entry of this.openedRecords?.values() ?? []) {
+      if (entry.kind === kind && entry.id === id && (was === undefined || entry.openedName === was)) entry.told = name;
+    }
+  }
+
+  /**
+   * 外で名前が変わった資料の詳細を送る前に、新しい名前を知らせる。画面は、名前が違えば番号の持ち主が
+   * 替わったと見て、打ちかけの字を引き継がない（別の人物の欄に入れないため）。**同じ資料かは、書いてよいかと
+   * 同じ見方（`replacedRecord`）で決める**ので、替わっているときは知らせない
+   */
+  private tellRenamed(kind: SettingsKind, id: string): void {
+    const name = this.find(kind, id)?.name;
+    if (name === undefined) return;
+    for (const { openedName, told, ...entry } of [...(this.openedRecords?.values() ?? [])]) {
+      if (entry.kind !== kind || entry.id !== id || openedName === name || told === name) continue;
+      if (!this.replacedRecord(kind, id, openedName)) this.postWritten(kind, id, name, {}, openedName);
+    }
+  }
+
+  /**
+   * 書く欄を決めて書く（［保存］と、提案の反映）。画面は変えた欄だけを、開いたときの値（`bases`）を添えて送ってくる。
    *
    * 開いたあとに同じ欄が外（同期・別の窓・抽出）で変わっていたら、**両方の内容を見せて作者に訊く**。
-   * 黙って書くと、受け取った直しが消える。訊いている間にも変わりうるので、答えのあとにもう一度見て、
-   * まだ見せていない内容になっていれば訊き直す。書かないと決まったら undefined
+   * 黙って書くと、受け取った直しが消える。**訊く窓は番の外で出す**——出している間も読み直しを通し、答えの
+   * あとに番を取り直して見る。まだ見せていない内容になっていれば訊き直す。
+   *
+   * 窓の間に後ろの［保存］が先へ進むと、古い字があとから書かれる。欄を書く操作どうしは、別の列
+   * （`lastFieldWrite`）で押した順を守る
    */
-  private async settleSave(
-    kind: SettingsKind,
-    id: string,
-    edits: Record<string, string>,
-    openedName: string | undefined,
-    bases: Record<string, string>,
-    words: StaleWords = SAVE_WORDS
-  ): Promise<{ record: SettingsRecord; edits: Record<string, string> } | undefined> {
-    /** 作者が見たうえで「書いた内容で保存」と答えた、外の内容 */
-    const agreed = new Map<string, string>();
-    for (;;) {
-      const replaced = openedName === undefined ? undefined : this.replacedRecord(kind, id, openedName);
-      if (replaced) {
-        this.post({ type: "refused", message: this.describeReplaced(kind, id, openedName ?? "", replaced.name) });
-        return undefined;
-      }
-      const record = this.find(kind, id);
-      if (!record) {
-        this.post({ type: "refused", message: "選択した設定が見つかりません。" });
-        return undefined;
-      }
-      const fields = new Map(this.detailViewOf(kind, id, record).fields.map((field) => [field.key, field]));
-      const conflicts = staleFields(edits, bases, fields, this.fieldValuesAfter(kind, id, record, edits)).filter(
-        (entry) => agreed.get(entry.key) !== entry.now
-      );
-      if (conflicts.length === 0) return { record, edits };
+  private async settleThenWrite(
+    target: FieldWrite,
+    words: StaleWords,
+    write: (settled: { record: SettingsRecord; edits: Record<string, string> }) => Promise<void>
+  ): Promise<void> {
+    const mine = (this.lastFieldWrite ?? Promise.resolve()).then(async () => {
+      /** 作者が見たうえで「書いた内容で保存」と答えた、外の内容 */
+      const agreed = new Map<string, string>();
+      for (;;) {
+        const asking = await this.inWriteTurn(async () => {
+          const settled = this.settleFields(target, words, agreed);
+          if (typeof settled === "object" && "conflicts" in settled) return settled;
+          if (typeof settled === "string") this.post({ type: "refused", message: settled });
+          else await write(settled);
+          return undefined;
+        });
+        if (!asking) return;
 
-      const labels = conflicts.map((entry) => `「${entry.label}」`).join("");
-      const answer = await vscode.window.showWarningMessage(
-        `「${record.name}」の${labels}は、${words.question}`,
-        { modal: true, detail: describeStaleFields(conflicts, words) },
-        words.accept
-      );
-      if (answer !== words.accept) {
-        this.post({ type: "refused", message: words.refused(labels) });
-        return undefined;
+        const { conflicts, name } = asking;
+        const labels = conflicts.map((entry) => `「${entry.label}」`).join("");
+        const answer = await vscode.window.showWarningMessage(
+          `「${name}」の${labels}は、${words.question}`,
+          { modal: true, detail: describeStaleFields(conflicts, words) },
+          words.accept
+        );
+        if (answer !== words.accept) {
+          this.post({ type: "refused", message: words.refused(labels) });
+          return;
+        }
+        for (const entry of conflicts) agreed.set(entry.key, entry.now);
       }
-      for (const entry of conflicts) agreed.set(entry.key, entry.now);
-    }
+    });
+    this.lastFieldWrite = mine.catch(() => undefined);
+    await mine;
+  }
+
+  /** いまの記録と見比べる。書けるならその記録と欄、訊くなら食い違った欄、断るならその文を返す */
+  private settleFields(
+    { kind, id, edits: sent, openedName, bases, seen, sentBefore }: FieldWrite,
+    words: StaleWords,
+    agreed: ReadonlyMap<string, string>
+  ):
+    | { record: SettingsRecord; edits: Record<string, string> }
+    | { conflicts: StaleField[]; name: string }
+    | string {
+    const replaced = openedName === undefined ? undefined : this.replacedRecord(kind, id, openedName);
+    if (replaced) return this.describeReplaced(kind, id, openedName ?? "", replaced.name);
+    const record = this.find(kind, id);
+    if (!record) return "選択した設定が見つかりません。";
+
+    const fields = new Map(this.detailViewOf(kind, id, record).fields.map((field) => [field.key, field]));
+    // 続けて押した［保存］では、前の［保存］が書いた値がもう入っている。書いたのは作者なので訊かない。
+    // AIの案の反映では訊く（作者がいま書いた字を、案が消すことになる）
+    const bySave = words === SAVE_WORDS;
+    const own = (key: string): OwnSave | undefined => (bySave && seen ? this.ownSaves?.get(seen[key]) : undefined);
+    const edits = bySave ? withoutUntouched(sent, bases, own) : sent;
+    // 名前の保存が動かした別名は、作者がまだ見ていない。訊かずに、打った字へ重ねる
+    const from = sentBefore?.aliases ?? bases.aliases;
+    const swap =
+      bySave && "aliases" in edits
+        ? this.aliasSwaps?.get(seen?.aliases ?? -1)?.find((entry) => plainLines(entry.from) === plainLines(from))
+        : undefined;
+    if (swap) edits.aliases = followAliasSwap(edits.aliases, swap.from, swap.to);
+    const conflicts = staleFields(edits, bases, fields, this.fieldValuesAfter(kind, id, record, edits)).filter(
+      (entry) => {
+        if (entry.key === "aliases" && swap?.to === fields.get(entry.key)?.value) return false;
+        const written = own(entry.key);
+        if (written?.bases.has(bases[entry.key]) && written.now === fields.get(entry.key)?.value) return false;
+        return agreed.get(entry.key) !== entry.now;
+      }
+    );
+    return conflicts.length > 0 ? { conflicts, name: record.name } : { record, edits };
   }
 
   /**
@@ -2566,10 +2788,35 @@ export class SettingsPanel {
     });
   }
 
-  private async persist(
+  /**
+   * 1件を書く。**書けたら、手元の記録もその場で入れ替える。** 置き場の照合の控えは書いた時点で新しく
+   * なるので、読み直しが終わるまで古い記録を持っていると、その間に届いた別の操作（掘り下げの追記など）が
+   * 古い記録から組んで照合も通り、いま書いた字を前の内容に戻す（2026-12-26 に再現）
+   */
+  private async persist(kind: SettingsKind, record: SettingsRecord): Promise<void> {
+    await this.writeRecord(kind, record);
+    // 同じ番号の資料が2つあるときは、どちらを書いたかを番号だけでは決められない。読み直しに任せる
+    // （まとめて入れ替えると、別の資料がこの内容に見える）
+    const swap = <T extends { id: string }>(items: T[]): T[] =>
+      items.filter((item) => item.id === record.id).length > 1
+        ? items
+        : items.map((item) => (item.id === record.id ? (record as unknown as T) : item));
+    if (kind === "character") this.characters = swap(this.characters);
+    else if (kind === "ability") this.abilities = swap(this.abilities);
+    else if (kind === "organization") this.organizations = swap(this.organizations);
+    else if (kind === "world") this.worldItems = swap(this.worldItems);
+    else this.locations = swap(this.locations);
+  }
+
+  private async writeRecord(
     kind: SettingsKind,
     record: SettingsRecord
   ): Promise<void> {
+    // 番号が重なっていると、置き場はどちらのファイルの控えも持たない。名前を変えた書き込みは新しい資料に
+    // 見えて、3つ目のファイルができる。人物の置き場は同じ文で断るので、ほかの種類もそろえる
+    if (kind !== "character" && this.isDuplicated(kind, record.id)) {
+      throw new Error(`${KIND_LABELS[kind]}「${record.id}」の保存先はすでに存在します。`);
+    }
     if (kind === "character") {
       // 既存ファイルは上書きできないため、退避してから作り直す必要がある。
       // save() を直接呼ぶと保存が必ず失敗する
@@ -2594,12 +2841,18 @@ export class SettingsPanel {
   /**
    * 保存後は読み直す。
    * ストアが持つハッシュと画面の内容がずれると、
-   * 次の保存が「外部で変更された」と誤検出されるため。
+   * 次の保存が「外部で変更された」と誤検出されるため。**番の中から呼ぶ**（`inWriteTurn`）
    */
   private async reloadAfterSave(
     kind: SettingsKind,
     id: string,
-    notice: string
+    notice: string,
+    options: {
+      /** ［保存］で書いた。押したあとに別の資料へ移っていたら、画面をこの資料へ戻さない */
+      bySaveButton?: boolean;
+      /** この操作で使い終わった、画面の物 */
+      closes?: "draft" | "proposal";
+    } = {}
   ): Promise<void> {
     await this.loadAll();
     // 本文の色分け・一覧・操作メニューの印を引き直す。
@@ -2608,6 +2861,8 @@ export class SettingsPanel {
     const detail = this.detailOf(kind, id);
     this.post({
       type: "saved",
+      ...(options.bySaveButton ? { bySaveButton: true as const } : {}),
+      ...(options.closes ? { closes: options.closes } : {}),
       detail,
       groups: this.groups(),
       workInfo: this.workInfoView(),
@@ -3015,23 +3270,21 @@ export class SettingsPanel {
   ): Promise<void> {
     const entry = this.misattributed[message.index];
     if (!entry) {
-      this.post({
-        type: "error",
-        message: "はじいた記述が見つかりません。もう一度読み直してください。",
-      });
+      this.postWriteError("はじいた記述が見つかりません。もう一度読み直してください。");
       return;
     }
     // 画面側でもボタンを出していないが、古い画面から届くことがある。
     // 書き込む側で必ず確かめる（人物以外は行き先を決められない）
     if (this.misattributedKind !== "character") {
-      this.post({
-        type: "error",
-        message:
-          "はじいた情報の行き先を選べるのは、登場人物の再読込だけです。",
-      });
+      this.postWriteError("はじいた情報の行き先を選べるのは、登場人物の再読込だけです。");
       return;
     }
 
+    // どれを入れるかは押したときに決める。番を待つ間に次の提案が届くと、同じ番号が別の記述になる
+    await this.inWriteTurn(() => this.placeMisattributed(message, entry));
+  }
+
+  private async placeMisattributed(message: PlaceMisattributedMessage, entry: MisattributedValue): Promise<void> {
     const destination = resolveMisattributedDestination(
       entry.belongsTo,
       this.characters
@@ -3062,6 +3315,7 @@ export class SettingsPanel {
         ),
       });
     } catch (error) {
+      if (this.closed) this.tellNotWritten(describeError(error));
       this.post({
         type: "misattributedPlaced",
         index: message.index,
@@ -3120,18 +3374,21 @@ export class SettingsPanel {
   private async handleApplyProposal(
     message: ApplyProposalMessage & { openedName?: string }
   ): Promise<void> {
+    const { kind, id, openedName } = message;
     const fieldValues = withoutNarratorMoves(message.values);
     // 案を作るのには時間がかかり、出したまま置くこともある。そのあいだに外で変わった項目は訊く
-    const settled = await this.settleSave(
-      message.kind,
-      message.id,
-      fieldValues,
-      message.openedName,
-      message.bases ?? {},
-      PROPOSAL_WORDS
+    await this.settleThenWrite(
+      { kind, id, openedName, edits: fieldValues, bases: message.bases ?? {} },
+      PROPOSAL_WORDS,
+      ({ record }) => this.writeProposal(message, record, fieldValues)
     );
-    if (!settled) return;
-    const { record } = settled;
+  }
+
+  private async writeProposal(
+    message: ApplyProposalMessage,
+    record: SettingsRecord,
+    fieldValues: Record<string, string>
+  ): Promise<void> {
     const edits = toRecordEdits(fieldValues);
 
     /*
@@ -3156,7 +3413,7 @@ export class SettingsPanel {
         type: "refused",
         message:
           `移し先の「${wanted.name}」の番号か名前が、提案のあとに変わっています。何も反映していません。` +
-          "もう一度［AIで再読込］を押してください。",
+            "もう一度［AIで再読込］を押してください。",
       });
       return;
     }
@@ -3200,13 +3457,16 @@ export class SettingsPanel {
         moveNotice += describeDiscardedUpdatesNotice(discarded) ?? "";
       }
     }
+    // 提案で名前が変わったときに、別の資料と取り違えて打ちかけの字を捨てさせない
+    this.postWritten(message.kind, message.id, updated.name, {});
     const fieldCount = Object.keys(fieldValues).length;
     await this.reloadAfterSave(
       message.kind,
       message.id,
       (fieldCount > 0 ? `${fieldCount} 項目を反映しました。` : "") +
         moveNotice +
-        (fieldCount > 0 ? "この内容は以後の抽出で更新されることがあります。" : "")
+        (fieldCount > 0 ? "この内容は以後の抽出で更新されることがあります。" : ""),
+      { closes: "proposal" }
     );
   }
 
@@ -3289,7 +3549,7 @@ export class SettingsPanel {
   private async handleApproveNote(message: ApproveNoteMessage): Promise<void> {
     const record = this.find(message.kind, message.id);
     if (!record) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
 
@@ -3303,7 +3563,9 @@ export class SettingsPanel {
     });
     await this.persist(message.kind, updated as SettingsRecord);
     // 別の資料を開いている間にも追記できるので、どれに入ったかを名前で言う
-    await this.reloadAfterSave(message.kind, message.id, `「${record.name}」に掘り下げを追記しました。`);
+    await this.reloadAfterSave(message.kind, message.id, `「${record.name}」に掘り下げを追記しました。`, {
+      closes: "draft",
+    });
   }
 
   private async handleDeleteNote(
@@ -3333,7 +3595,7 @@ export class SettingsPanel {
   ): Promise<void> {
     const character = this.characters.find((entry) => entry.id === id);
     if (!character) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
     const updated = forgetRejectedRelation(character, target, relation);
@@ -3368,10 +3630,10 @@ export class SettingsPanel {
    * **作者が書いたレコードは、確認の文面を変える。** `autoGenerated: false`
    * は作者が手を入れたもので、AIが作った抜け殻とは重みが違う。
    */
-  private async handleRetire(kind: SettingsKind, id: string): Promise<void> {
+  private async handleRetire(kind: SettingsKind, id: string, unsaved: boolean): Promise<void> {
     const record = this.find(kind, id);
     if (!record) {
-      this.post({ type: "error", message: "選択した設定が見つかりません。" });
+      this.postWriteError("選択した設定が見つかりません。");
       return;
     }
 
@@ -3381,27 +3643,32 @@ export class SettingsPanel {
       `${label}「${record.name}」を取り下げますか？`,
       {
         modal: true,
-        detail: authored
-          ? "この記録には作者の手が入っています（自動生成ではありません）。ファイルは消さず回復用の場所へ移しますが、一覧からは消えます。"
-          : "ファイルは消さず、回復用の場所（.novelai-recovery）へ移します。あとから戻せます。",
+        detail:
+          (unsaved ? "この画面に、まだ保存していない字があります。取り下げると、その字は残りません。\n\n" : "") +
+          (authored
+            ? "この記録には作者の手が入っています（自動生成ではありません）。ファイルは消さず回復用の場所へ移しますが、一覧からは消えます。"
+            : "ファイルは消さず、回復用の場所（.novelai-recovery）へ移します。あとから戻せます。"),
       },
       "取り下げる"
     );
-    if (answer !== "取り下げる" || !this.unchangedAfterAsking(kind, record)) return;
+    if (answer !== "取り下げる") return;
+    await this.inWriteTurn(async () => {
+      if (!this.unchangedAfterAsking(kind, record)) return;
+      const recoveryPath = await this.retireFromStore(kind, id);
 
-    const recoveryPath = await this.retireFromStore(kind, id);
-
-    await this.loadAll();
-    changeObserver?.(this.work);
-    this.post({
-      type: "saved",
-      // 消したものは開けない。詳細は空にして一覧へ戻す
-      detail: undefined,
-      groups: this.groups(),
-      workInfo: this.workInfoView(),
-      notice: `「${record.name}」を取り下げました。実体は ${path.basename(
-        recoveryPath
-      )} として回復用の場所に残っています。`,
+      await this.loadAll();
+      changeObserver?.(this.work);
+      this.post({
+        type: "saved",
+        // 消したものは開けない。詳細は空にして一覧へ戻す（別の資料へ移っていれば、画面はそのままにする）
+        detail: undefined,
+        retired: { kind, id },
+        groups: this.groups(),
+        workInfo: this.workInfoView(),
+        notice: `「${record.name}」を取り下げました。実体は ${path.basename(
+          recoveryPath
+        )} として回復用の場所に残っています。`,
+      });
     });
   }
 
@@ -3426,7 +3693,7 @@ export class SettingsPanel {
     if (kind !== "character") return;
     const record = this.find(kind, id) as Character | undefined;
     if (!record) {
-      this.post({ type: "error", message: "選択した人物が見つかりません。" });
+      this.postWriteError("選択した人物が見つかりません。");
       return;
     }
 
@@ -3434,10 +3701,7 @@ export class SettingsPanel {
     try {
       plan = planCharacterSeparation(record, alias, this.characters);
     } catch (error) {
-      this.post({
-        type: "error",
-        message: error instanceof Error ? error.message : String(error),
-      });
+      this.postWriteError(error instanceof Error ? error.message : String(error));
       return;
     }
 
@@ -3464,18 +3728,25 @@ export class SettingsPanel {
       KEEP,
       PLAIN
     );
-    if ((answer !== KEEP && answer !== PLAIN) || !this.unchangedAfterAsking(kind, record)) return;
+    if (answer !== KEEP && answer !== PLAIN) return;
+    await this.inWriteTurn(async () => {
+      if (this.unchangedAfterAsking(kind, record)) await this.separateNow(record, alias, answer === KEEP);
+    });
+  }
+
+  /** 分けると答えたあと。番の中で、いまの記録から組んで書く */
+  private async separateNow(record: Character, alias: string, keep: boolean): Promise<void> {
     // **いまの顔ぶれで組み直す。** 窓の間に新しい人物が届くと、先に決めた番号がその人物のものになる
+    let plan: SeparationPlan;
     try {
       plan = planCharacterSeparation(record, alias, this.characters);
     } catch (error) {
-      this.post({ type: "error", message: describeError(error) });
+      this.postWriteError(describeError(error));
       return;
     }
 
     // 作者がその場で選ぶ。立てると、以後の抽出は登場話数しか足さなくなる
-    const original =
-      answer === KEEP ? { ...plan.original, autoGenerated: false } : plan.original;
+    const original = keep ? { ...plan.original, autoGenerated: false } : plan.original;
 
     try {
       // **新しいほうが先**（上の説明を参照）
@@ -3486,7 +3757,7 @@ export class SettingsPanel {
       // 新しい人物だけが書けていることがある。読み直さないと、押し直したときに同じ番号で作ろうとして断られ続ける
       // 読み直しに失敗しても、止まったことは必ず知らせる
       await this.loadAll().catch(() => undefined);
-      this.post({ type: "error", message: `分けられませんでした: ${describeError(error)}` });
+      this.postWriteError(`分けられませんでした: ${describeError(error)}`);
       return;
     }
 
@@ -3497,8 +3768,8 @@ export class SettingsPanel {
     await this.discardPendingFor(record.id);
 
     await this.reloadAfterSave(
-      kind,
-      id,
+      "character",
+      record.id,
       `「${alias}」を別の人物として分けました。中身は空なので、` +
         "「設定資料を抽出」をもう一度実行すると本文から入ります。"
     );
@@ -3589,7 +3860,7 @@ export class SettingsPanel {
    */
   async showMergeCandidates(): Promise<void> {
     this.reveal();
-    await this.loadAll();
+    await this.refreshFromDisk();
     await this.whenReady();
     this.post({ type: "showMergeCandidates" });
   }
@@ -3607,7 +3878,7 @@ export class SettingsPanel {
   private async readyToDecide(a: string, b: string): Promise<boolean> {
     const blocked = describeDecisionBlockedByLoadErrors(this.characterLoadErrors);
     if (blocked) {
-      this.post({ type: "error", message: blocked });
+      this.postWriteError(blocked);
       return false;
     }
     if (!this.stillCandidate(a, b)) {
@@ -3621,6 +3892,20 @@ export class SettingsPanel {
   }
 
   /**
+   * 重複の候補を片づける操作を、番の中で1つだけ走らせる。**続けて押された2回目は並ばせずに捨てる**
+   * （並ばせると、1回目が済んだあとに「もう候補にありません」と出て、［戻す］のある帯が入れ替わる）
+   */
+  private async mergeOnce(run: () => Promise<void>): Promise<void> {
+    if (this.mergeBusy) return;
+    this.mergeBusy = true;
+    try {
+      await this.inWriteTurn(run);
+    } finally {
+      this.mergeBusy = false;
+    }
+  }
+
+  /**
    * ［「A」を残してまとめる］。`keepId` が残す名前の人物。
    *
    * @param selectedId 画面でいま開いている人物（パネルは選択を覚えていないので画面に渡させる）
@@ -3630,9 +3915,7 @@ export class SettingsPanel {
     absorbId: string,
     selectedId?: string
   ): Promise<void> {
-    if (this.mergeBusy) return;
-    this.mergeBusy = true;
-    try {
+    await this.mergeOnce(async () => {
       if (!(await this.readyToDecide(keepId, absorbId))) return;
       const keep = this.characters.find((character) => character.id === keepId);
       const absorb = this.characters.find((character) => character.id === absorbId);
@@ -3677,12 +3960,10 @@ export class SettingsPanel {
       // 開いていた人物がまとめた2人のどちらかなら、残した人物の中身へ切り替える
       const touched = selectedId === keepId || selectedId === absorbId;
       await this.postMergeResolved(band, touched ? keepId : undefined, {
-        replaceDetail: touched,
+        openedId: touched ? selectedId : undefined,
         undoable: this.mergeUndo !== undefined,
       });
-    } finally {
-      this.mergeBusy = false;
-    }
+    });
   }
 
   /** ［別人］。2人の記録に互いを「別人」と書く（中身は動かさない） */
@@ -3690,9 +3971,7 @@ export class SettingsPanel {
     ids: [string, string],
     selectedId?: string
   ): Promise<void> {
-    if (this.mergeBusy) return;
-    this.mergeBusy = true;
-    try {
+    await this.mergeOnce(async () => {
       const [aId, bId] = ids;
       if (!(await this.readyToDecide(aId, bId))) return;
       const a = this.characters.find((character) => character.id === aId);
@@ -3700,7 +3979,7 @@ export class SettingsPanel {
       if (!a || !b) return;
       const refusal = distinctPairRefusal(a, b);
       if (refusal) {
-        this.post({ type: "error", message: refusal });
+        this.postWriteError(refusal);
         return;
       }
 
@@ -3713,7 +3992,7 @@ export class SettingsPanel {
         logFailure("重複の候補を別人にする処理の失敗", { 詳細: detail });
         // 片方だけ書けていても「別人だ」は効く（片側の記録で足りる）。読み直して見せる
         await this.loadAll();
-        this.post({ type: "error", message: `別人として覚えられませんでした。${detail}` });
+        this.postWriteError(`別人として覚えられませんでした。${detail}`);
         return;
       }
 
@@ -3748,22 +4027,21 @@ export class SettingsPanel {
         : undefined;
       const touched = selectedId === aId || selectedId === bId;
       await this.postMergeResolved(band, touched ? selectedId : undefined, {
-        replaceDetail: touched,
+        openedId: touched ? selectedId : undefined,
         undoable: this.mergeUndo !== undefined,
       });
-    } finally {
-      this.mergeBusy = false;
-    }
+    });
   }
 
   /**
    * 書いたあとに読み直して送る。**詳細は、触った人物を開いていたときだけ入れ替える**——
-   * 関係の無い人物の欄に書きかけがあったら、作り直すと消える
+   * 関係の無い人物の欄に書きかけがあったら、作り直すと消える。`openedId` は押したときに開いていた人物で、
+   * 答えの前に別の人物へ移っていれば、画面は入れ替えない
    */
   private async postMergeResolved(
     band: string,
     detailId: string | undefined,
-    options: { replaceDetail?: boolean; notice?: string; undoable?: boolean } = {}
+    options: { openedId?: string; notice?: string; undoable?: boolean } = {}
   ): Promise<void> {
     await this.loadAll();
     // 本文の色分け・作品の一覧・操作メニューの印・相関図を引き直す（保存と同じ口）
@@ -3775,8 +4053,8 @@ export class SettingsPanel {
       band,
       undoable: options.undoable ?? false,
       notice: options.notice ?? "",
-      ...(options.replaceDetail
-        ? { detail: detailId ? this.detailOf("character", detailId) : undefined }
+      ...(options.openedId
+        ? { selectedId: options.openedId, detail: detailId ? this.detailOf("character", detailId) : undefined }
         : {}),
     });
   }
@@ -3792,7 +4070,7 @@ export class SettingsPanel {
     if (!(error instanceof CharacterUnifyError)) {
       const detail = error instanceof Error ? error.message : String(error);
       logFailure("人物のまとめ処理の失敗", { 場面: "設定資料パネル", 詳細: detail });
-      this.post({ type: "error", message: `まとめられませんでした。${detail}` });
+      this.postWriteError(`まとめられませんでした。${detail}`);
       return;
     }
     const { message, modal } = describeUnifyFailure(error, keepName, absorbName);
@@ -3801,7 +4079,7 @@ export class SettingsPanel {
       段: error.stage,
       詳細: error.detail,
     });
-    this.post({ type: "error", message });
+    this.postWriteError(message);
     // 作者が手で戻さないとファイルが正規の場所に無いときだけ、窓で止める（流れて消えると戻せない）
     if (modal) void vscode.window.showErrorMessage(message, { modal: true });
   }
@@ -3842,15 +4120,13 @@ export class SettingsPanel {
    * （未保存の変更など）は、直せばもう一度押せるので帯と札を残す（6.40.4 と同じ）
    */
   private async handleUndoPairDecision(selectedId?: string): Promise<void> {
-    if (this.mergeBusy) return;
-    const held = this.mergeUndo;
-    if (!held) {
-      // パネルを開き直した・もう戻したあとに古い帯から押された
-      await this.postMergeResolved("戻せる操作がありません（パネルを開き直すと、前の操作は戻せなくなります）。", undefined);
-      return;
-    }
-    this.mergeBusy = true;
-    try {
+    await this.mergeOnce(async () => {
+      const held = this.mergeUndo;
+      if (!held) {
+        // パネルを開き直した・もう戻したあとに古い帯から押された
+        await this.postMergeResolved("戻せる操作がありません（パネルを開き直すと、前の操作は戻せなくなります）。", undefined);
+        return;
+      }
       const outcome = await undoPairDecision(
         this.characterStore as UndoCharacterStore,
         this.pendingCharacterStore(),
@@ -3861,14 +4137,14 @@ export class SettingsPanel {
         logFailure("重複の候補の［戻す］を見合わせた", { 詳細: outcome.message });
         // 帯と［戻す］はそのまま。直してもう一度押せる
         await this.postMergeResolved(held.band, undefined, { undoable: true });
-        this.post({ type: "error", message: outcome.message });
+        this.postWriteError(outcome.message);
         return;
       }
       this.mergeUndo = undefined;
       if (outcome.kind === "broken") {
         logFailure("重複の候補の［戻す］が途中で止まった", { 詳細: outcome.message });
         await this.postMergeResolved(outcome.message, undefined);
-        this.post({ type: "error", message: outcome.message });
+        this.postWriteError(outcome.message);
         // 手で戻す先が書いてある。流れて消えると戻せない
         void vscode.window.showErrorMessage(outcome.message, { modal: true });
         return;
@@ -3885,11 +4161,9 @@ export class SettingsPanel {
       // 戻した2人のどちらかを開いていたら、その人物の中身を読み直して出す
       const touched = outcome.kind === "done" && !!selectedId && ids.includes(selectedId);
       await this.postMergeResolved(outcome.band, touched ? selectedId : undefined, {
-        replaceDetail: touched,
+        openedId: touched ? selectedId : undefined,
       });
-    } finally {
-      this.mergeBusy = false;
-    }
+    });
   }
 
   private async retireFromStore(
@@ -4255,7 +4529,37 @@ export class SettingsPanel {
     this.post({ type: "busy", busy, label });
   }
 
+
+  /**
+   * 書く操作の失敗を伝える。**画面を閉じたあとでも伝わる**——"error" は相談やAIの失敗にも使うので、
+   * 閉じたあとの分を全部「書けませんでした」とは言えない。書く操作は、必ずこちらを使う
+   */
+  private postWriteError(message: string): void {
+    if (this.closed) this.tellNotWritten(message);
+    else this.post({ type: "error", message });
+  }
+
+  /** 画面を閉じたあとに書けなかったことを、窓の外の知らせで伝える */
+  private tellNotWritten(reason: string): void {
+    useLogFile(this.work.folderPath);
+    logFailure("設定資料の画面を閉じたあとで、頼まれた書き込みができなかった", { 理由: reason });
+    void vscode.window.showWarningMessage(
+      `設定資料の画面を閉じる前に頼まれた内容を、「${this.work.title}」の設定資料へ書けませんでした。` +
+        "設定資料を開いて、いまの内容を確かめてください。"
+    );
+  }
+
   private post(message: OutgoingMessage): void {
+    if (this.closed) {
+      // 閉じた画面へは送れない（送ると投げて、待っている次の保存まで届かない）。書けなかったことだけは、
+      // 画面の外で伝える
+      if (message.type === "refused") this.tellNotWritten(message.message);
+      return;
+    }
+    // 開いている1件を描き直す知らせは何通りもあるので、ここで1度に見る（"detail" は作者が選んで開き直す）
+    if (message.type !== "detail" && "detail" in message && message.detail) {
+      this.tellRenamed(message.detail.kind, message.detail.id);
+    }
     /*
       **一覧を描き直す知らせには、反映待ちの件数を必ず添える**（作者の依頼、
       2026-09-23 ⑥）。`init` と `saved` を送る場所は十か所近くあり、1つずつ
@@ -5001,6 +5305,20 @@ interface PlaceMisattributedMessage {
   index: number;
 }
 
+interface SaveMessage {
+  type: "save";
+  kind: SettingsKind;
+  id: string;
+  /** 画面から来る生のキー。`custom:` 付きが混ざる。作者が変えた欄と、前の［保存］で送った欄だけ */
+  edits: Record<string, string>;
+  /** 送った欄の、作者が打ったときに見ていた値。いまの記録と違えば、外でも変わっている */
+  bases?: Record<string, string>;
+  /** 欄ごとの「見ていた値」の番号（`ownSaves`）。送らない欄の分も入る */
+  seen?: Record<string, number>;
+  /** 書けた字の続きを打った欄の、前に送った字。作者は、`bases`（書けた値）をまだ見ていない */
+  sentBefore?: Record<string, string>;
+}
+
 type PanelMessage =
   | { type: "ready" }
   /** 留意点は自由記載。空のときは従来の「項目の充実」として動く */
@@ -5010,15 +5328,7 @@ type PanelMessage =
   | AddressScopeMessage
   | AddressRangeMessage
   | { type: "select"; kind: SettingsKind; id: string }
-  | {
-      type: "save";
-      kind: SettingsKind;
-      id: string;
-      /** 画面から来る生のキー。`custom:` 付きが混ざる。**作者が変えた欄だけ** */
-      edits: Record<string, string>;
-      /** 変えた欄の、開いたときの値。いまの記録と違えば、外でも変わっている */
-      bases?: Record<string, string>;
-    }
+  | SaveMessage
   | ApproveNoteMessage
   | { type: "deleteNote"; kind: SettingsKind; id: string; noteId: string }
   /** 退けた関係を、退けた記録から外す（2026-09-23） */
@@ -5030,7 +5340,8 @@ type PanelMessage =
       relation: string;
     }
   | { type: "chat"; kind: SettingsKind; id: string; question: string }
-  | { type: "retire"; kind: SettingsKind; id: string }
+  /** `unsaved` は、開いている1件に保存していない字があるか */
+  | { type: "retire"; kind: SettingsKind; id: string; unsaved?: boolean }
   /** 1つにまとめられた人物を、別人に分ける（設計書6.5.8） */
   | { type: "separate"; kind: SettingsKind; id: string; alias: string }
   /**
@@ -5164,6 +5475,17 @@ type OutgoingMessage =
   | { type: "detail"; detail: DetailView }
   /** 押した操作を断った。画面は知らせだけを出し、詳細を描き直さない（書きかけを消さない） */
   | { type: "refused"; message: string }
+  /** ［保存］か提案の反映が書けた。画面は欄の字に触らず、「見ていた値」と名前だけを新しくする */
+  | {
+      type: "written";
+      kind: SettingsKind;
+      id: string;
+      /** 書いたあとの名前。次の操作は、この名前を添えて来る */
+      name: string;
+      values: WrittenValues;
+      /** 外で名前が変わった知らせだけ：前の名前。画面がこの名前で開いているときだけ効く */
+      was?: string;
+    }
   /** 番号の重なりを直した（設計書5.5.5.1）。番号を保ったものも入る */
   | {
       type: "renumbered";
@@ -5212,7 +5534,13 @@ type OutgoingMessage =
     }
   | {
       type: "saved";
+      /** ［保存］の答え。押したあとに作者が別の資料へ移っていたら、画面はそちらのままにする */
+      bySaveButton?: true;
+      /** 画面が片づける物。無ければ、下書きも提案も残す */
+      closes?: "draft" | "proposal";
       detail: DetailView | undefined;
+      /** 取り下げた資料。画面がこれを開いているときだけ、詳細を空にする */
+      retired?: { kind: SettingsKind; id: string };
       groups: Record<SettingsKind, SettingsListItem[]>;
       workInfo: WorkInfoView;
       notice: string;
@@ -5272,6 +5600,8 @@ type OutgoingMessage =
       /** 下の行に出す短い知らせ。無ければ空 */
       notice: string;
       detail?: DetailView | undefined;
+      /** 押したときに開いていた人物。`detail` があるときは必ず入る */
+      selectedId?: string;
     }
   /** 登場人物タブの候補の欄を開いて見せる（校正・メモパネルから来たとき） */
   | { type: "showMergeCandidates" };

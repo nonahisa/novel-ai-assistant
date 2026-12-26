@@ -115,6 +115,8 @@ describe("［保存］で送る欄", () => {
     { key: "authorNotes", label: "作者メモ", value: "左利き", multiline: true },
     { key: "isMob", label: "モブ", value: "", multiline: false, check: true },
   ];
+  /** 番号は、送らない欄の分も入る */
+  const SEEN = Object.fromEntries(FIELDS.map((field) => [field.key, expect.any(Number)]));
   function open(fields: ReadonlyArray<Record<string, unknown>> = FIELDS) {
     const panel = runPanel();
     const shown = detail("乙");
@@ -137,6 +139,8 @@ describe("［保存］で送る欄", () => {
         openedName: "乙",
         edits: { authorNotes: "左利き。港育ち" },
         bases: { authorNotes: "左利き" },
+        seen: SEEN,
+        sentBefore: {},
       },
     ]);
   });
@@ -144,7 +148,33 @@ describe("［保存］で送る欄", () => {
   test("何も変えなければ、欄を1つも送らない", () => {
     const panel = open();
     panel.save();
-    expect(panel.posted).toEqual([{ type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {} }]);
+    expect(panel.posted).toEqual([
+      { type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {}, seen: SEEN, sentBefore: {} },
+    ]);
+  });
+
+  test("保存の答えが届く前に元の字へ戻して押したら、戻した字も送る（前の保存の字が残らないように）", () => {
+    const panel = open();
+    panel.control("reading").value = "きのと";
+    panel.save();
+    panel.control("reading").value = "おつ";
+    panel.save();
+    expect(panel.posted.at(-1)).toMatchObject({ edits: { reading: "おつ" }, bases: { reading: "おつ" } });
+    // 答えが届いて描き直されたら、また変えた欄だけを送る
+    panel.deliver({ type: "saved", bySaveButton: true, groups: {}, detail: { ...detail("乙").detail, fields: FIELDS } });
+    panel.save();
+    expect(panel.posted.at(-1)).toMatchObject({ edits: {}, bases: {} });
+  });
+
+  test("［保存］のあとに別の資料へ移っていたら、答えが届いても元の資料へ引き戻さない", () => {
+    const panel = open();
+    panel.save();
+    panel.deliver({ type: "focus", kind: "character", id: "char_020", detail: { ...detail("丙").detail, id: "char_020", fields: FIELDS } });
+    panel.control("reading").value = "書きかけ";
+    panel.posted.length = 0;
+    panel.deliver({ type: "saved", bySaveButton: true, groups: {}, detail: { ...detail("乙").detail, fields: FIELDS } });
+    panel.save();
+    expect(panel.posted).toMatchObject([{ id: "char_020", openedName: "丙", edits: { reading: "書きかけ" } }]);
   });
 
   test("裏で埋まった読みは、変えた欄に数えない", () => {
@@ -154,7 +184,91 @@ describe("［保存］で送る欄", () => {
     (panel.control("reading") as unknown as { dataset: { initial: string } }).dataset.initial = "";
     panel.deliver({ type: "readingFilled", kind: "character", id: "char_013", reading: "きのと" });
     panel.save();
-    expect(panel.posted).toEqual([{ type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {} }]);
+    expect(panel.posted).toEqual([
+      { type: "save", kind: "character", id: "char_013", openedName: "乙", edits: {}, bases: {}, seen: SEEN, sentBefore: {} },
+    ]);
+  });
+
+  describe("前の［保存］で書けた値が届いたとき（written）", () => {
+    const written = (panel: ReturnType<typeof open>, now: string, name = "乙") => ({
+      type: "written", kind: "character", id: "char_013", name,
+      values: { authorNotes: { ...sentOf(panel), now } },
+    });
+    /** 最後に送った［保存］の、作者メモの字と番号 */
+    const sentOf = (panel: ReturnType<typeof open>): { sent: string; seen: number } => {
+      const save = panel.posted.filter((message) => message.type === "save").at(-1) as {
+        edits: Record<string, string>;
+        seen: Record<string, number>;
+      };
+      return { sent: save.edits.authorNotes, seen: save.seen.authorNotes };
+    };
+    const redraw = (panel: ReturnType<typeof open>): void => {
+      panel.deliver({ type: "busy", busy: true, label: "" });
+      panel.deliver({ type: "busy", busy: false, label: "" });
+    };
+
+    test("打っている欄には触らない。描き直しても字が残り、次の［保存］には書けた値を添える", () => {
+      const panel = open();
+      panel.control("authorNotes").value = "左利き。港";
+      panel.save();
+      const first = sentOf(panel);
+      panel.control("authorNotes").value = "左利き。港育ち";
+      panel.deliver(written(panel, "左利き。港"));
+      expect(panel.control("authorNotes").value).toBe("左利き。港育ち");
+      redraw(panel);
+      expect(panel.control("authorNotes").value).toBe("左利き。港育ち");
+      panel.save();
+      expect(panel.posted.at(-1)).toMatchObject({
+        edits: { authorNotes: "左利き。港育ち" }, bases: { authorNotes: "左利き。港" }, seen: { authorNotes: first.seen },
+      });
+    });
+
+    test("届いたあとで元の字へ戻して押したら、戻した字を送る", () => {
+      const panel = open();
+      panel.control("authorNotes").value = "左利き。港";
+      panel.save();
+      panel.control("authorNotes").value = "左利き";
+      panel.deliver(written(panel, "左利き。港"));
+      expect(panel.control("authorNotes").value).toBe("左利き");
+      panel.save();
+      expect(panel.posted.at(-1)).toMatchObject({ edits: { authorNotes: "左利き" }, bases: { authorNotes: "左利き。港" } });
+    });
+
+    test("届く前に選び直して開き直していたら、そこから打った字には開いたときの値を添える（訊けるように）", () => {
+      const panel = open();
+      panel.control("authorNotes").value = "左利き。港";
+      panel.save();
+      const first = sentOf(panel);
+      const late = written(panel, "左利き。港");
+      panel.deliver({ ...detail("乙"), detail: { ...detail("乙").detail, fields: FIELDS.map((field) => ({ ...field })) } });
+      panel.control("authorNotes").value = "打ちかけ";
+      panel.deliver(late);
+      expect(panel.control("authorNotes").value).toBe("打ちかけ");
+      panel.save();
+      expect(panel.posted.at(-1)).toMatchObject({ edits: { authorNotes: "打ちかけ" }, bases: { authorNotes: "左利き" } });
+      expect(sentOf(panel).seen).not.toBe(first.seen);
+    });
+
+    test("別の資料を開いていたら何もしない。名前を変えた保存なら、次から新しい名前で送る", () => {
+      const panel = open();
+      panel.control("authorNotes").value = "左利き。港";
+      panel.save();
+      panel.deliver({ ...written(panel, "左利き。港"), id: "char_020" });
+      panel.control("authorNotes").value = "左利き";
+      redraw(panel);
+      expect(panel.control("authorNotes").value).toBe("左利き");
+      panel.save();
+      panel.deliver(written(panel, "左利き。港", "丙"));
+      panel.save();
+      expect(panel.posted.at(-1)).toMatchObject({ openedName: "丙" });
+    });
+  });
+
+  test("書く操作の失敗の知らせで、打ちかけの字を消さない", () => {
+    const panel = open();
+    panel.control("authorNotes").value = "打ちかけ";
+    panel.deliver({ type: "error", message: "書けませんでした" });
+    expect(panel.control("authorNotes").value).toBe("打ちかけ");
   });
 
   test("語り手の範囲だけを変えたら、印も一緒に送る（印が外で外れていたら訊けるように）", () => {

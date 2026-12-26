@@ -94,6 +94,18 @@ describe("作者だけが付け外しする", () => {
     expect("narrates" in cleared).toBe(false);
   });
 
+  test("印を付けずに範囲だけ書いたら断る。空欄のままなら、ほかの欄の保存を止めない", () => {
+    const plain = person("char_001", "灯", "僕");
+    for (const narratesChapters of ["第3話〜第10話", "すべて"]) {
+      expect(() => applyCharacterEdits(plain, { narratesChapters })).toThrow("印を付けて");
+      expect(() => applyCharacterEdits(plain, { narrates: "", narratesChapters })).toThrow("印を付けて");
+    }
+    expect(applyCharacterEdits(plain, { narratesChapters: "", role: "郵便局員" }).role).toBe("郵便局員");
+    // 印を外すのと一緒に範囲も書き換えたら、どちらのつもりか分からない
+    const marked = person("char_001", "灯", "僕", { narrates: { fromChapter: 3 } });
+    expect(() => applyCharacterEdits(marked, { narrates: "", narratesChapters: "第5話〜" })).toThrow("印を付けて");
+  });
+
   test("欄が届かなければ印は動かない（三人称の作品で欄を出さないとき）", () => {
     const marked = person("char_001", "灯", "僕", { narrates: { fromChapter: 2 } });
     const edited = applyCharacterEdits(marked, { role: "郵便局員" });

@@ -86,7 +86,6 @@ function runPanel() {
     /** いちばん新しく描かれた［保存］ */
     saveButton: () => [...created].reverse().find((element) => element.textContent === "保存"),
     created,
-    detailPane: () => document.getElementById("detail") as unknown as { querySelector: unknown },
   };
 }
 
@@ -231,6 +230,7 @@ describe("直したあとの、提案と下書きの行き先", () => {
     const panel = runPanel();
     panel.deliver(detail("丁"));
     panel.deliver({ type: "chatAnswer", kind: "character", id: "char_013", name: "丁", text: "答え", html: "答え", question: "問い", model: "m" });
+    panel.deliver({ type: "written", kind: "character", id: "char_013", name: "乙", values: {} });
     panel.deliver({ ...detail("乙"), type: "saved", groups: EMPTY_GROUPS });
     panel.deliver(renumbered("甲", "乙"));
     press(panel, "この回答をメモにする");
@@ -295,15 +295,20 @@ describe("直したあとの［保存］の行き先", () => {
   });
 
   test("同じ名前どうしで決まらなくても、書きかけがあれば閉じない。別の人物へは保存させない", () => {
-    const { posted, click, created, deliver, saveButton, detailPane } = runPanel();
-    deliver(detail("甲"));
-    detailPane().querySelector = (selector: string) => (selector === ".row.saverow.dirty" ? {} : null);
+    const { posted, click, created, deliver, saveButton } = runPanel();
+    const opened = detail("甲");
+    deliver({
+      ...opened,
+      detail: { ...opened.detail, fields: [{ key: "authorNotes", label: "作者メモ", value: "元の字", multiline: false }] },
+    });
+    created.find((element) => element.value === "元の字")!.value = "打ちかけ";
     const save = saveButton();
     deliver(renumbered("甲", "甲"));
     expect(created.some((element) => element.textContent === "左の一覧から選んでください。")).toBe(false);
     expect(created.some((element) => element.textContent.includes("書きかけは消していません"))).toBe(true);
     posted.length = 0;
     click(save);
+    click(saveButton());
     expect(posted.filter((message) => message.id === "char_013" || message.id === "char_014")).toEqual([]);
   });
 
