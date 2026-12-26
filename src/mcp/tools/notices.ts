@@ -86,7 +86,7 @@ const NOTE =
   "キーらしき文字は伏せています。" +
   "answer が null の知らせは、まだ閉じられていません（右下に残っているか、窓が先に閉じた）。" +
   "answer.choice は押されたボタンの名前で、閉じただけなら null です。" +
-  "記録は7日・窓ごとに500件まで。この機械の保管庫にあるので、別の機械の知らせは出ません。";
+  "記録は7日・窓ごとに500件まで。このパソコンにあるので、別のパソコンの知らせは出ません。";
 
 export function noticesRecent(
   input: NoticesRecentInput = {},
@@ -109,7 +109,7 @@ export function noticesRecent(
       matched: 0,
       unreadable: [],
       note:
-        "保管庫の場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
+        "拡張機能の保存場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
         "NOVELAI_GLOBAL_STORAGE も指定されていません）。" +
         NOTE,
     };

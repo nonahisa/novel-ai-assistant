@@ -86,7 +86,7 @@ const TUNING_NOTE =
 
 function unknownStorage(): string {
   return (
-    "保管庫の場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
+    "拡張機能の保存場所が分かりませんでした（MCPサーバーのファイルの場所が読めず、" +
     "NOVELAI_GLOBAL_STORAGE も指定されていません）。"
   );
 }

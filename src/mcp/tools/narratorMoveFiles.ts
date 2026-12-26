@@ -231,7 +231,7 @@ export interface NarratorMoveListResult {
 }
 
 const STALE_LABELS: Record<NarratorMoveStaleReason, string> = {
-  missing: "値を外す人物が台帳にいません（まとめたか消しました）",
+  missing: "値を外す人物が設定資料にいません（まとめたか消しました）",
   noChange: "この値はもう資料にありません（直したか、別の承認で外れています）",
 };
 

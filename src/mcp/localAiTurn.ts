@@ -190,8 +190,8 @@ let loggedNoLedger = false;
 
 /** 札が見つからなかったときの1行（結果へ添える） */
 export const NO_LEDGER_NOTE =
-  "保管庫が見つからないため、ほかの窓との順番待ちをせずに手元の Ollama へ送りました" +
-  "（NOVELAI_GLOBAL_STORAGE で保管庫を渡せます）。";
+  "拡張機能の保存場所が見つからないため、ほかの窓との順番待ちをせずに手元の Ollama へ送りました" +
+  "（NOVELAI_GLOBAL_STORAGE で場所を渡せます）。";
 
 /**
  * 道具の呼び出し1回を包む。中で Ollama へ送れば順番を取る。

@@ -258,7 +258,7 @@ export interface ExtractCommitResult {
 
 /** 承認待ちに添える理由。承認の画面にそのまま出る */
 const PENDING_REASON =
-  "外部AIが行った設定資料の抽出で、台帳にある記録の内容が変わりました。差分を見て採否を決めてください。";
+  "外部AIが抽出した内容で、すでにある設定資料が変わりました。差分を見て採否を決めてください。";
 
 export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
   const dryRun = input.dryRun === true;
@@ -409,7 +409,7 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
           stashProblem ? stashLeftNote(stashProblem) : "",
         ].join(""),
     note:
-      "拡張機能の［設定資料を抽出］と同じ検算とマージを通しました。" +
+      "拡張機能の［設定資料を抽出］と同じ確認とまとめを通しました。" +
       "新しい記録は保存し、既存の記録への変更は承認待ちへ置きます（既存のファイルは書き換えません）。" +
       "既存の能力・場所・組織・世界観への変更も承認待ちです（拡張機能はそのまま保存します）。" +
       "能力体系（総称・決まり）は保存していません（abilitySystem に読み取れたものを載せています）。" +
