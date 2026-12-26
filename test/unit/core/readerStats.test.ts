@@ -313,7 +313,7 @@ describe("知らない指標だけの行", () => {
     expect(result.ledger.readerStats).toHaveLength(1);
   });
 
-  test("知っている欄が1つでもあれば、その行は残る（知らない欄だけ捨てる）", () => {
+  test("知っている欄が1つでもあれば、その行は残る（知らない欄は metrics に混ぜない）", () => {
     const ledger = parsePostingLedger({
       ...base,
       readerStats: [{ ...known, metrics: { pv: 10, reviewsPerDay: 3 } }],

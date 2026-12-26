@@ -6,6 +6,12 @@ import {
   optionalStringArray,
   requireNonEmptyString,
 } from "./jsonValidation";
+import {
+  fieldNames,
+  unknownFieldsOf,
+  withUnknownFieldsRestored,
+  type WithUnknownFields,
+} from "./unknownFields";
 
 /**
  * 作者が足す項目の定義。
@@ -17,7 +23,7 @@ import {
  * 資料として見比べられなくなるため。値が入っていない人物では表示を省く。
  */
 
-export interface CustomFieldDefinition {
+export interface CustomFieldDefinition extends WithUnknownFields {
   /** 保存に使うキー。作者には見せない */
   key: string;
   /** 画面と資料に出す見出し */
@@ -57,7 +63,7 @@ const CUSTOM_FIELD_KINDS: readonly CustomFieldKind[] = [
   ...OTHER_CUSTOM_FIELD_KINDS,
 ];
 
-export interface CustomFieldSet {
+export interface CustomFieldSet extends WithUnknownFields {
   schemaVersion: string;
   /**
    * **人物の**項目。名前は人物だけだったころのまま変えない——
@@ -229,18 +235,15 @@ export function withFieldRestored(
 /**
  * 保存する形。**中身の無い種類は書かない**——人物だけの作品では、
  * `byKind` を持たないこれまでの形のまま保たれる。
+ *
+ * 知らない欄は元の高さへ戻し、形の番号も読んだまま書く（設計書5.5.18。
+ * `chapterFileBody` と同じ）
  */
-export function customFieldSetToJson(set: CustomFieldSet): {
-  schemaVersion: string;
-  fields: CustomFieldDefinition[];
-  byKind?: Partial<Record<OtherCustomFieldKind, CustomFieldDefinition[]>>;
-  retiredKeys?: Partial<Record<CustomFieldKind, string[]>>;
-} {
-  const byKind: Partial<Record<OtherCustomFieldKind, CustomFieldDefinition[]>> =
-    {};
+export function customFieldSetToJson(set: CustomFieldSet): Record<string, unknown> {
+  const byKind: Partial<Record<OtherCustomFieldKind, unknown[]>> = {};
   for (const kind of OTHER_CUSTOM_FIELD_KINDS) {
     const fields = set.byKind[kind];
-    if (fields && fields.length > 0) byKind[kind] = fields;
+    if (fields && fields.length > 0) byKind[kind] = fields.map(withUnknownFieldsRestored);
   }
   // 外したキーも中身のある種類だけ書く。何も外していない作品では、
   // これまでと1文字も違わないファイルのまま保つ
@@ -250,10 +253,11 @@ export function customFieldSetToJson(set: CustomFieldSet): {
     if (keys && keys.length > 0) retiredKeys[kind] = keys;
   }
   return {
-    schemaVersion: CUSTOM_FIELD_SCHEMA_VERSION,
-    fields: set.fields,
+    schemaVersion: set.schemaVersion || CUSTOM_FIELD_SCHEMA_VERSION,
+    fields: set.fields.map(withUnknownFieldsRestored),
     ...(Object.keys(byKind).length > 0 ? { byKind } : {}),
     ...(Object.keys(retiredKeys).length > 0 ? { retiredKeys } : {}),
+    ...set.unknownFields,
   };
 }
 
@@ -345,10 +349,12 @@ export function parseCustomFieldSet(raw: unknown): CustomFieldSet {
   }
 
   return {
-    schemaVersion: CUSTOM_FIELD_SCHEMA_VERSION,
+    schemaVersion:
+      (value.schemaVersion as string | undefined) ?? CUSTOM_FIELD_SCHEMA_VERSION,
     fields,
     byKind,
     retiredKeys,
+    ...unknownFieldsOf(value, fieldNames<CustomFieldSet>({ schemaVersion: true, fields: true, byKind: true, retiredKeys: true })),
   };
 }
 
@@ -377,6 +383,7 @@ function parseDefinitions(
       label: item.label as string,
       hint: (item.hint as string | undefined) ?? "",
       multiline: (item.multiline as boolean | undefined) ?? false,
+      ...unknownFieldsOf(item, fieldNames<CustomFieldDefinition>({ key: true, label: true, hint: true, multiline: true })),
     };
   });
 

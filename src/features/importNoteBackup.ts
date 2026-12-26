@@ -915,10 +915,15 @@ function withArticleNumber(
   envelope: NoteBackupArticle,
   created: boolean
 ): PostingLedger {
-  // 見つからなくなったファイルを指す前の記録は、この記事の記録に付け替える（同じ番号を2つの話が持たないように）
-  const posts = ledger.posts.filter(
-    (post) => !(post.site === SITE && post.siteEpisodeId === envelope.id && post.episodePath !== episodePath)
-  );
+  /*
+    見つからなくなったファイルを指す前の記録は、この記事の記録に付け替える（同じ番号を2つの話が持たないように）。
+    いま作ったファイルと同じ名前の、別の記事の記録は外す——残すと、その記事の知らない欄まで `withPost` が引き継ぐ
+  */
+  const posts = ledger.posts.filter((post) => {
+    if (post.site !== SITE) return true;
+    const sameArticle = post.siteEpisodeId === envelope.id;
+    return post.episodePath === episodePath ? sameArticle || !created : !sameArticle;
+  });
   const base = { ...ledger, posts };
   /*
     前から在る記事に投稿キットの記録があれば、番号だけを足す（作者が答えた日時を塗り替えない）。

@@ -8,7 +8,7 @@ import {
   emptyScheduleFile,
   parseScheduleFile,
   SCHEDULE_FILE,
-  SCHEDULE_SCHEMA_VERSION,
+  scheduleFileBody,
   type ScheduleFile,
 } from "../models/schedule";
 import { readWorkConfig, workPaths } from "./workRegistry";
@@ -124,15 +124,13 @@ export class ScheduleStore {
       );
     }
     // 書く前に形を確かめる（画面の側の不具合で壊れた形を書かない）
-    parseScheduleFile(JSON.parse(JSON.stringify(file)));
+    const content = scheduleFileBody(file);
+    parseScheduleFile(JSON.parse(JSON.stringify(content)));
 
     const target = await this.filePath();
     await this.assertSaveAllowed(target);
 
-    const body = formatJsonForFile(
-      { schemaVersion: file.schemaVersion || SCHEDULE_SCHEMA_VERSION, schedules: file.schedules },
-      this.format
-    );
+    const body = formatJsonForFile(content, this.format);
     const bytes = new TextEncoder().encode(body);
     await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
     await atomicWriteFile(target, bytes);

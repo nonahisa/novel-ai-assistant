@@ -270,7 +270,15 @@ describe("台帳への積み方", () => {
     expect(ledger.rankings).toEqual([
       { site: "kakuyomu", recordedAt: "2026-10-01T12:00:00.000Z", board: "日間", rank: 40 },
       { site: "narou", recordedAt: "2026-10-01T00:00:00+09:00", board: "日間", rank: 5, source: "narou-api" },
-      { site: "kakuyomu", recordedAt: "2026-10-02T00:00:00+09:00", board: "k:daily", rank: 3, source: "helper" },
+      {
+        site: "kakuyomu",
+        recordedAt: "2026-10-02T00:00:00+09:00",
+        board: "k:daily",
+        rank: 3,
+        source: "helper",
+        // 読まないが、書き戻すために持っておく（設計書5.5.18）
+        unknownFields: { boardLabel: 7, span: "hourly" },
+      },
     ]);
   });
 

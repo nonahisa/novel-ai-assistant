@@ -5,16 +5,15 @@ import * as path from "./paths";
 import { fromUri } from "./paths";
 import type { WorkEntry } from "../models/types";
 import {
-  nothingPostedToSave,
   assertReaderStatsRecords,
   assertUniqueSiteProfiles,
   assertUniqueSites,
   emptyPostingLedger,
+  postingRowsForFile,
   readPostingLedger,
   POSTING_FILE,
   POSTING_SCHEMA_VERSION,
   type PostingLedger,
-  type PostingSiteFacts,
   type SkippedSiteCompletion,
 } from "../models/posting";
 import { readWorkConfig, workPaths } from "./workRegistry";
@@ -285,6 +284,9 @@ export class PostingStore {
     const target = await this.filePath();
     await this.assertSaveAllowed(target);
 
+    // 知らない欄を元の高さへ戻した形（設計書5.5.18）。**台帳の件をそのまま書かない**
+    const rows = postingRowsForFile(ledger);
+
     /*
       **読み飛ばした行を、末尾へ書き戻す**（0.33.9）。読めた行だけを
       書き戻すと、新しい版の機械が書いた行をこちらが消すことになる。
@@ -294,7 +296,7 @@ export class PostingStore {
       読み飛ばした行の前後関係も持ち回ることになり、得るものが無い。
     */
     const readerStats: unknown[] = [
-      ...(ledger.readerStats ?? []),
+      ...rows.readerStats,
       ...this.skippedReaderStatsRows,
     ];
 
@@ -303,26 +305,23 @@ export class PostingStore {
       **その間に封筒が知っている値を入れたサイトは戻さない**（新しい方が勝つ）。
       欄の並びは元の台帳と違うことがあるが、中身は同じ（読む側は欄の名前で読む）
     */
-    const siteFacts: Array<PostingSiteFacts | Record<string, unknown>> = [
-      ...(ledger.siteFacts ?? []),
-    ];
+    const siteFacts: Array<Record<string, unknown>> = [...rows.siteFacts];
     for (const skipped of this.skippedSiteCompletions) {
       const index = siteFacts.findIndex((entry) => entry.site === skipped.site);
       const restored = { completion: skipped.completion, completionAt: skipped.completionAt };
       if (index < 0) {
         siteFacts.push({ site: skipped.site, ...restored });
-      } else if ((siteFacts[index] as PostingSiteFacts).completion === undefined) {
+      } else if (siteFacts[index].completion === undefined) {
         siteFacts[index] = { ...siteFacts[index], ...restored };
       }
     }
 
-    const nothingPosted = nothingPostedToSave(ledger);
     const body = JSON.stringify(
       {
         schemaVersion: ledger.schemaVersion || POSTING_SCHEMA_VERSION,
         // **項目を並べて書き直さない**——並べると、欄が増えたときに
         // ここだけ古くなって作者が入れた値が保存で落ちる
-        sites: ledger.sites,
+        sites: rows.sites,
         /*
           サイトごとの作品情報（6.68.5）。**書き出しは新形式だけ**で、
           旧形式（`sites[].profile`）はもう書かない（読み込みで台帳直下へ
@@ -331,19 +330,17 @@ export class PostingStore {
           **1件も無ければ欄ごと書かない。** 空の入れ物を足すと、この機能を
           使っていない作品の台帳が、投稿1回ぶんの記録と一緒に膨らむ。
         */
-        ...(ledger.siteProfiles?.length
-          ? { siteProfiles: ledger.siteProfiles }
-          : {}),
-        posts: ledger.posts,
+        ...(rows.siteProfiles.length ? { siteProfiles: rows.siteProfiles } : {}),
+        posts: rows.posts,
         // 「まだ1話も出していない」の答え（6.68.3 の7）。記録が入ったら要らない
-        ...(nothingPosted ? { nothingPostedYet: nothingPosted } : {}),
+        ...(rows.nothingPostedYet ? { nothingPostedYet: rows.nothingPostedYet } : {}),
         /*
           修正版の出し直し（6.68.7）。**名指しして書かないと、記録しても保存で消える。**
-          1件も無ければ欄ごと書かない。この欄を知らない古い版が保存すると消える
+          1件も無ければ欄ごと書かない。この欄を知らない 1.35.0 以前の版が保存すると消える
           （`siteFacts` と同じ「消せない限界」）——消えても投稿の記録と未投稿の数は変わらない
         */
-        ...(ledger.revisions?.length ? { revisions: ledger.revisions } : {}),
-        rankings: ledger.rankings ?? [],
+        ...(rows.revisions.length ? { revisions: rows.revisions } : {}),
+        rankings: rows.rankings,
         /*
           読者の反応（6.79.7）。**1件も無ければ欄ごと書かない**——作品情報
           （`siteProfiles`）と同じで、使っていない作品の台帳を空の入れ物で
@@ -360,16 +357,17 @@ export class PostingStore {
           書かない。サイト固有の指標と同じ「消せない限界」。設計書6.79.7）。
         */
         ...(siteFacts.length ? { siteFacts } : {}),
-        ...(ledger.tagChanges?.length ? { tagChanges: ledger.tagChanges } : {}),
+        ...(rows.tagChanges.length ? { tagChanges: rows.tagChanges } : {}),
         /*
           作者の印。**作者が選んでいれば、そちらが勝つ**。選んでいなければ、読まなかった
           知らない値をそのまま戻す（新しい版が書いた値を消さない。2026-11-01）
         */
-        ...(ledger.completion
-          ? { completion: ledger.completion }
+        ...(rows.completion
+          ? { completion: rows.completion }
           : this.skippedCompletion
             ? { completion: this.skippedCompletion }
             : {}),
+        ...ledger.unknownFields,
       },
       null,
       2
