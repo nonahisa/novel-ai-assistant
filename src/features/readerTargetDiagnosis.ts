@@ -472,7 +472,7 @@ async function collectMaterial(
   if (!first) {
     vscode.window.showWarningMessage(
       loaded.conflicted.length > 0
-        ? "未解決の競合があるため、本文を読めませんでした。競合を解決してから実行してください。"
+        ? "どちらの文を残すか決まっていない所があるため、本文を読めませんでした。残す文を選んでから実行してください。"
         : "読める本文がありません。"
     );
     return undefined;

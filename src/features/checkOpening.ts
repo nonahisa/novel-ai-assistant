@@ -348,7 +348,7 @@ export async function collectOpening(
       ok: false,
       reason:
         loaded.conflicted.length > 0
-          ? "未解決の競合があるため、冒頭を読めませんでした。競合を解決してから実行してください。"
+          ? "どちらの文を残すか決まっていない所があるため、冒頭を読めませんでした。残す文を選んでから実行してください。"
           : "読める本文がありません。",
     };
   }

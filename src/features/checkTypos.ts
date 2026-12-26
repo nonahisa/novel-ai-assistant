@@ -332,7 +332,7 @@ export async function checkTypos(
   } else if (conflicted.length > 0) {
     const proceed = await suggestAction({
       message:
-        `未解決の競合が ${conflicted.length} 件あります（${conflicted
+        `どちらの文を残すか決まっていない話が ${conflicted.length} 件あります（${conflicted
           .slice(0, 3)
           .join(", ")}${conflicted.length > 3 ? " ほか" : ""}）。` +
         "これらのファイルは処理対象から除外されます。",

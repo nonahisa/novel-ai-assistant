@@ -830,7 +830,7 @@ function describeStopped(
   if (action.kind === "blocked") {
     switch (action.reason) {
       case "unmerged":
-        return `「${outcome.label}」に未解決の競合が残っています。先に解決してください。`;
+        return `「${outcome.label}」に、どちらの文を残すか決まっていない話があります。先に「残す文を選ぶ」で選んでください。`;
       case "unsaved":
         return (
           `「${outcome.label}」に保存していない原稿があるので、同期していません。` +

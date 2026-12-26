@@ -430,7 +430,7 @@ describe("同期状態の判定", () => {
       unmerged: 2,
     });
 
-    expect(lines.join("|")).toContain("未解決の競合が 2 件");
+    expect(lines.join("|")).toContain("どちらの文を残すか決まっていないファイルが 2 件");
   });
 
   test("まだ一度も送っていない作品は、そう書く", async () => {

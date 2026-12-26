@@ -84,7 +84,7 @@ export function decodeImportedText(bytes: Uint8Array): DecodedImport {
     return {
       ok: false,
       reason:
-        "取り込むファイルに、同期の競合の印（<<<<<<< など）が残っています。先に競合を解決してください。",
+        "取り込むファイルに、同期の競合の印（<<<<<<< など）が残っています。先に、残す文を選んで印の行を消してください。",
     };
   }
   return { ok: true, text, encodingLabel };

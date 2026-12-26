@@ -80,7 +80,7 @@ export async function readScriptManuscript(filePath: string): Promise<ReadScript
   if (content.hasConflictMarkers || hasConflictMarkers(text)) {
     return {
       ok: false,
-      message: `「${name}」に競合の印（<<<<<<<）が残っているため、変換しません。先に競合を解決してください。`,
+      message: `「${name}」に競合の印（<<<<<<<）が残っているため、変換しません。先に、どちらの文を残すか選んで直してください。`,
     };
   }
   if (!document) return { ok: true, manuscript: { filePath, text, content, bytes } };

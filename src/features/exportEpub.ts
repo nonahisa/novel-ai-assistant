@@ -121,7 +121,7 @@ export async function exportEpub(work: WorkEntry): Promise<void> {
 
   const droppedNote =
     conflicted.length > 0
-      ? `\n未解決の競合を含む${conflicted.length}件は外しました（${conflicted.join(
+      ? `\nどちらの文を残すか決まっていない${conflicted.length}件は外しました（${conflicted.join(
           "、"
         )}）。`
       : "";
@@ -372,7 +372,7 @@ async function composeEpubExport(work: WorkEntry): Promise<EpubExportOutcome> {
       level: "warning",
       message:
         conflicted.length > 0
-          ? "選んだ本文はすべて未解決の競合を含んでいるため、書き出しませんでした。" +
+          ? "選んだ話はすべて、どちらの文を残すか決まっていないため、書き出しませんでした。" +
             conflictFixHint(canRunProcesses())
           : "本に入れられる本文がありませんでした。" + noticeLines(notices),
     };
@@ -682,7 +682,7 @@ async function readAfterword(
   // 未解決の競合をそのまま組まない（本文とまったく同じ扱い）
   if (file.hasConflictMarkers) {
     notices.push(
-      `${where} に未解決の競合があるため、あとがきの面は入れていません。`
+      `${where} は、どちらの文を残すか決まっていないため、あとがきの面は入れていません。`
     );
     return null;
   }

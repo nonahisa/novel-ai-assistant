@@ -251,7 +251,7 @@ describe("自動では進めない場面", () => {
 
     expect(calls.some(isFastForward)).toBe(false);
     expect(called("push")).toBe(false);
-    expect(notice).toContain("未解決の競合");
+    expect(notice).toContain("どちらの文を残すか決まっていない話があります");
   });
 
   test("未記録の変更があるときは、取り込まない", async () => {

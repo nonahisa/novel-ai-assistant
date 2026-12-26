@@ -176,8 +176,8 @@ export function describeProcessesBlocked(command: string): string {
   }
   if (command === "novelai.resolveConflicts") {
     return (
-      "ブラウザ版では、競合の解決ができません（gitコマンドを起動できないためです）。" +
-      "手元のVS Codeで解決してください。"
+      "ブラウザ版では、残す文を選ぶ画面が使えません（gitコマンドを起動できないためです）。" +
+      "手元のVS Codeで選んでください。"
     );
   }
   if (command === "novelai.exportPdf") {

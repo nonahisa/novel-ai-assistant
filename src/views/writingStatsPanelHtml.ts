@@ -1945,7 +1945,7 @@ function renderEpisodes() {
         return '<tr class="clickable" data-path="' + escapeHtml(row.filePath) + '">' +
           '<td class="nowrap">' + escapeHtml(row.chapterLabel || '—') + '</td>' +
           '<td class="episode-title">' + escapeHtml(row.title || row.fileName) + '</td>' +
-          '<td class="num conflicted" colspan="' + (hasMeasure ? 5 : 4) + '">⚠ 未解決の競合（未集計）</td></tr>';
+          '<td class="num conflicted" colspan="' + (hasMeasure ? 5 : 4) + '">⚠ 残す文が決まっていません（未集計）</td></tr>';
       }
       const flag = row.flag === 'short'
         ? '<span class="flag short">短い</span>'

@@ -658,7 +658,7 @@ describe("未解決の競合は外す（設計書のとおり。実機確認リ�
     // 開けた側（成功）の案内に、外した理由とファイル名が添わる
     expect(
       shown.some((message) =>
-        message.includes("未解決の競合を含む1件は外しました（第2話.txt）")
+        message.includes("どちらの文を残すか決まっていない1件は外しました（第2話.txt）")
       )
     ).toBe(true);
   });
@@ -674,7 +674,7 @@ describe("未解決の競合は外す（設計書のとおり。実機確認リ�
     await exportPdf(work);
 
     expect(
-      shown.some((message) => message.includes("すべて未解決の競合を含んでいる"))
+      shown.some((message) => message.includes("選んだ話はすべて、どちらの文を残すか決まっていない"))
     ).toBe(true);
     expect([...disk.entries()].some(([name]) => name.endsWith(".html"))).toBe(
       false

@@ -6232,7 +6232,7 @@ export async function activate(
         if (!work) return;
         if (!canRunProcesses() || !conflictProvider) {
           vscode.window.showWarningMessage(
-            "競合の解決はブラウザ版では使えません。"
+            "残す文を選ぶ画面は、ブラウザ版では使えません。"
           );
           return;
         }

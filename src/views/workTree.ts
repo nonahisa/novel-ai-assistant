@@ -1452,8 +1452,8 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
           ...(this.syncTooltip?.(work.id) ?? []),
           ...(numberReport ? describeWorkEpisodeNumbers(numberReport) : []),
           stats.conflictedCount > 0
-            ? `\n**未解決の競合が ${stats.conflictedCount} 件あります。**\n` +
-              "これらは文字数に含めていません。解決してから執筆・AI処理を行ってください。"
+            ? `\n**どちらの文を残すか決まっていない話が ${stats.conflictedCount} 件あります。**\n` +
+              "これらは文字数に含めていません。残す文を選んでから、執筆・AIの処理を行ってください。"
             : null,
           "",
           `\`${work.folderPath}\``,
@@ -1639,7 +1639,7 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
         "warning",
         new vscode.ThemeColor("problemsWarningIcon.foreground")
       );
-      item.description = "⚠ 未解決の競合（文字数は未集計）";
+      item.description = "⚠ 残す文が決まっていません（文字数は未集計）";
     } else if (ep.isInitialName && !ep.metaTitle) {
       item.iconPath = new vscode.ThemeIcon("circle-outline");
     } else if (ep.chapterHint?.status === "inferred") {

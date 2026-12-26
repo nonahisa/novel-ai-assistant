@@ -3156,7 +3156,7 @@ export class SettingsPanel {
       if (loaded.conflicted.length > 0) {
         this.post({
           type: "error",
-          message: `未解決の競合があるファイルは参照していません（${loaded.conflicted.join(
+          message: `どちらの文を残すか決まっていないファイルは参照していません（${loaded.conflicted.join(
             "、"
           )}）。`,
         });
@@ -4242,7 +4242,7 @@ export class SettingsPanel {
         if (this.retrieval.conflicted.length > 0) {
           this.post({
             type: "error",
-            message: `未解決の競合があるファイルは参照していません（${this.retrieval.conflicted.join(
+            message: `どちらの文を残すか決まっていないファイルは参照していません（${this.retrieval.conflicted.join(
               "、"
             )}）。`,
           });

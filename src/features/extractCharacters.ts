@@ -578,7 +578,7 @@ export async function extractCharacters(
   } else if (conflicted.length > 0) {
     const proceed = await suggestAction({
       message:
-        `未解決の競合が ${conflicted.length} 件あります（${conflicted
+        `どちらの文を残すか決まっていない話が ${conflicted.length} 件あります（${conflicted
           .slice(0, 3)
           .join(", ")}${conflicted.length > 3 ? " ほか" : ""}）。` +
         "これらのファイルは処理対象から除外されます。",
@@ -846,7 +846,7 @@ export async function extractCharacters(
     log.step(
       `${runName}：作品の語り手を決める本文から、ほかの話を外しました（` +
         [
-          conflicted.length > 0 ? `未解決の競合 ${conflicted.length}件：${conflicted.join("・")}` : "",
+          conflicted.length > 0 ? `残す文が決まっていない話 ${conflicted.length}件：${conflicted.join("・")}` : "",
           unreadable.length > 0 ? `読めない ${unreadable.length}件：${unreadable.join("・")}` : "",
         ]
           .filter(Boolean)

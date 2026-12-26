@@ -55,7 +55,7 @@ export async function splitCollectedFile(
   if (hasMarkerLines(file.text)) {
     void vscode.window.showWarningMessage(
       "競合の印（<<<<<<<）が残っているファイルは分けられません。" +
-        "先に競合を解決してください。"
+        "先に、どちらの文を残すか選んで直してください。"
     );
     return;
   }

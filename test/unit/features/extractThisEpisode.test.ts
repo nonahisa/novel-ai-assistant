@@ -834,7 +834,7 @@ describe("止めるとき", () => {
     expect(harness.sent).toHaveLength(0);
     expect(confirms.shown).toHaveLength(0);
     expect(messages()).toContain("002.txt");
-    expect(messages()).toContain("競合");
+    expect(messages()).toContain("どちらの文を残すか決まっていない");
   });
 
   test("競合を直してまだ保存していないなら、［実行］の保存のあとで送る", async () => {
@@ -865,7 +865,7 @@ describe("止めるとき", () => {
     expect(harness.sent).toHaveLength(1);
     expect(harness.sent[0].userPrompt).not.toContain("俺は右へ行った");
     expect(messages()).not.toContain("競合が");
-    expect(await actionLog()).toContain("未解決の競合 1件");
+    expect(await actionLog()).toContain("残す文が決まっていない話 1件");
   });
 
   test("作品の話でないファイルなら、理由を言って止める", async () => {

@@ -2409,7 +2409,7 @@ async function sendParagraphs(
       episodePath,
       items: [],
       notice:
-        "この話は読めませんでした（未解決の競合を含む話は本にも入りません）。",
+        "この話は、どちらの文を残すか決まっていないため読めませんでした（本にも入りません）。",
     });
     return;
   }
@@ -3513,7 +3513,7 @@ async function readFirstChapter(
     chapter: null,
     episodePath: null,
     notice:
-      "本文はすべて未解決の競合を含んでいます。" + conflictFixHint(canRunProcesses()),
+      "どの話も、どちらの文を残すか決まっていません。" + conflictFixHint(canRunProcesses()),
   };
 }
 

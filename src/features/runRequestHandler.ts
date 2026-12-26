@@ -939,7 +939,7 @@ async function handleExportRequest<W extends RunWork>(
     failures: {
       count: made.row.conflicted.length,
       notes: made.row.conflicted.length
-        ? [`未解決の競合で外した話 ${made.row.conflicted.length}件`]
+        ? [`残す文が決まっていないため外した話 ${made.row.conflicted.length}件`]
         : [],
     },
     // 本文はどこへも送らない

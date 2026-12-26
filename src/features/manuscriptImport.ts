@@ -201,7 +201,7 @@ export async function importIntoEpisode(input: {
   }
   if (disk.hasConflictMarkers) {
     void vscode.window.showErrorMessage(
-      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に競合を解決してください。`
+      `開いている話（${current.fileName}）に同期の競合の印（<<<<<<< など）が残っているため、取り込みをやめました。先に、どちらの文を残すか選んで直してください。`
     );
     return none;
   }
@@ -703,7 +703,7 @@ function describeWriteFailure(
         "中身を確かめてから、もう一度お試しください。"
       );
     case "conflict_markers":
-      return head + "同期の競合の印（<<<<<<< など）があります。先に競合を解決してください。";
+      return head + "同期の競合の印（<<<<<<< など）があります。先に、どちらの文を残すか選んで直してください。";
     case "unsaved_changes":
       return head + "保存していない変更があります。保存してからもう一度お試しください。";
     case "encoding_error":

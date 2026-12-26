@@ -2464,9 +2464,9 @@ async function readEpisode(
 
   if (file.hasConflictMarkers) {
     void vscode.window.showWarningMessage(
-      `${episode.fileName} に未解決の競合（<<<<<<<）があります。` +
+      `${episode.fileName} は、どちらの文を残すか決まっていません（競合の印 <<<<<<< が残っています）。` +
         "そのまま投稿すると競合の印ごと公開されるため、中止しました。" +
-        "競合を解決してからお試しください。"
+        "残す文を選んでからお試しください。"
     );
     return undefined;
   }

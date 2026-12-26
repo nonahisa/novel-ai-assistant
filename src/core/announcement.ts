@@ -169,9 +169,9 @@ export function describeConflictedEpisodes(
   if (fileNames.length === 0) return undefined;
   const names = fileNames.slice(0, 3).join("、");
   return (
-    `未解決の競合があるため、${fileNames.length}件の話は一覧に出ません` +
+    `どちらの文を残すか決まっていないため、${fileNames.length}件の話は一覧に出ません` +
     `（${names}${fileNames.length > 3 ? " ほか" : ""}）。` +
-    "競合を解決してから実行してください。"
+    "残す文を選んでから実行してください。"
   );
 }
 

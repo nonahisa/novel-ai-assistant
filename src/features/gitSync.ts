@@ -2365,7 +2365,7 @@ function describeForTooltip(work: WorkEntry, status: GitSyncStatus): string {
   // **記録していない変更も出す**（設計書6.15.1）。記録も送信もしていない
   // 原稿は、別の機械からは存在しないのと同じである
   if (status.dirty > 0) parts.push(`まだ記録していない変更 ${status.dirty}件`);
-  if (status.unmerged > 0) parts.push(`未解決の競合 ${status.unmerged}件`);
+  if (status.unmerged > 0) parts.push(`残す文が決まっていないファイル ${status.unmerged}件`);
   return `- **${work.title}**（${status.branch}）: ${parts.join(" / ")}`;
 }
 
@@ -2400,7 +2400,7 @@ export function describeStatus(status: GitSyncStatus): string {
         if (status.behind > 0) parts.push(`未取得 ${status.behind}件`);
         if (status.ahead > 0) parts.push(`未送信 ${status.ahead}件`);
       }
-      if (status.unmerged > 0) parts.push(`未解決の競合 ${status.unmerged}件`);
+      if (status.unmerged > 0) parts.push(`残す文が決まっていないファイル ${status.unmerged}件`);
       if (status.dirty > 0) parts.push(`未コミットの変更 ${status.dirty}件`);
       if (parts.length === 0) return `${status.branch}: 同期が取れています。`;
       return `${status.branch}: ${parts.join(" / ")}`;
