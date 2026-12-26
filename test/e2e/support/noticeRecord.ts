@@ -57,7 +57,8 @@ export async function describeNotices(session: E2ESession, since = 0): Promise<s
 
 /**
  * `since`（`Date.now()` の値）より後に出た知らせのうち、`matches` に合うものが出るまで待ち、その文を返す。
- * 記録ファイルと右下の知らせの両方を見る（記録は1秒まとめて書かれるので、先に右下で見えることがある）
+ * 記録ファイルと右下の知らせの両方を見る（記録は1秒まとめて書かれるので、先に右下で見えることがある）。
+ * 右下の知らせには時刻が無いので、同じ文の記録が `since` より前にだけあるなら、前の知らせの残りとみて待つ
  */
 export async function waitForNotice(
   session: E2ESession,
@@ -69,20 +70,12 @@ export async function waitForNotice(
   let found: string | undefined;
   await waitUntil(
     async () => {
-      for (const text of await notificationTexts(session.page)) {
-        if (matches(text)) {
-          found = text;
-          return true;
-        }
-      }
-      for (const entry of await recordedNotices(session)) {
-        // 時刻は秒の端数で前後しうるので、1秒の余裕を見る
-        if (Date.parse(entry.at) >= since - 1_000 && matches(entry.message)) {
-          found = entry.message;
-          return true;
-        }
-      }
-      return false;
+      const toast = (await notificationTexts(session.page)).find(matches);
+      const recorded = (await recordedNotices(session)).filter((entry) => matches(entry.message));
+      // 時刻は秒の端数で前後しうるので、1秒の余裕を見る
+      const fresh = recorded.find((entry) => Date.parse(entry.at) >= since - 1_000);
+      found = fresh?.message ?? (recorded.length === 0 ? toast : undefined);
+      return found !== undefined;
     },
     label,
     options.timeoutMs ?? 30_000

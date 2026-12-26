@@ -161,6 +161,34 @@ describe("感嘆符・疑問符後の空白", () => {
     expect(findings.filter((f) => f.reason.includes("感嘆符"))).toHaveLength(0);
   });
 
+  // 進捗報告の「できるんじゃね？とは最近思っています」に「？　と」の案が出た（作者の写真 2026-12-20）
+  test.each([
+    "解決できるんじゃね？とは最近思っています",
+    "本当か？と彼は訊いた",
+    "まさか！という顔をした",
+    "もう帰る！とか言い出す",
+    "え？って言われても困る",
+    "嫌だ！なんて言えない",
+    "誰だ？などと訊く",
+    "え？の一言で終わる",
+    "え？を繰り返す",
+  ])("引用を受けて文が続くときは検出しない：%s", (text) => {
+    expect(checkWritingStyle(makeChunk(text)).filter((one) => one.reason.includes("全角スペース") || one.suggestion.includes("　"))).toEqual([]);
+  });
+
+  test.each([
+    "何だって！とにかく逃げろ",
+    "本当か？ともかく急ごう",
+    "え？とはいえ仕方がない",
+    "終わりだ！とうとう来た",
+    "見ろ！なんてことだ",
+    "見ろ！なんて大きさだ",
+    "行くぞ！のんびりするな",
+    "待て！などない",
+  ])("新しい文が始まるときは、似た字で始まっても検出する：%s", (text) => {
+    expect(checkWritingStyle(makeChunk(text)).filter((one) => one.suggestion.includes("　"))).toHaveLength(1);
+  });
+
   test("行末・閉じ括弧の直前・！？の連続は検出しない", () => {
     const chunk = makeChunk("「本当か！」　何だと！？　まさか！");
     const findings = checkWritingStyle(chunk);
