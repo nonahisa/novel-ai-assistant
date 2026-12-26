@@ -50,6 +50,7 @@ import type { WorkKindKey } from "../core/workKind";
 import { findAction } from "./actionList";
 import { OBSERVE_VISIBLE_WIDTH_SOURCE } from "./visibleWidthScript";
 import { IME_ENTER_GUARD_SOURCE } from "./imeEnterGuardScript";
+import { SAVE_STATE_SOURCE } from "./saveStateScript";
 import {
   scriptSurfaceBarHtml,
   SCRIPT_SURFACE_CARDS_HTML,
@@ -243,6 +244,40 @@ button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
   margin: 0 2px;
 }
 
+/* ── 上の1行の右のまとまり（設計書6.124.4） ───────────────
+   話の移動・字数・保存。前は本文の下の2段に分かれていた。下の段が無くなったぶん、本文が高くなる。
+   **狭いときは、まとまりごと次の段へ落ちる**（親の flex-wrap）。まとまりより狭ければ、
+   ボタンの単位で折り返す。字の途中では折り返さない */
+#barRight {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-left: auto;
+}
+#barRight button { white-space: nowrap; }
+/* 絵だけのボタン。字の大きさのままでは小さくて押す所が分かりにくい */
+#prev, #next {
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 9px 4px;
+}
+/* 数が届く前と、桁が増えたときに、左の［最新話］などが動かない幅 */
+#countsButton {
+  min-width: 11em;
+  font-variant-numeric: tabular-nums;
+}
+#countsToday.reached { color: var(--vscode-testing-iconPassed, inherit); }
+/* **幅は、いちばん長い「保存できていません」に合わせて固定する。** 字が替わるたびに
+   幅が変わると、隣のボタンが動いて押し間違える */
+#saveCheck { width: calc(9em + 24px); }
+#saveCheck[data-state="saved"] { opacity: 0.7; }
+#saveCheck[data-state="failed"] {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-weight: 600;
+}
+
 /* ── 2段目（作者の決定 2026-11-08。設計書6.25） ─────────────
    上の列は［入力］［出力］［補助］［表示］の4つだけにし、押すと下にその段が開く。
    **開くのは1つずつ**（台本の trays）。読み上げの列（#aloud）と同じ形で、
@@ -376,27 +411,6 @@ body.revealmark:not(.compose):not(.notepv) #aloudmarks { display: block; }
 }
 
 /* ── 本文の面 ─────────────────────────── */
-/* **下段。** 道具箱（上）とは役目が違う——上は「いま見ている原稿をどう見るか」、
-   下は「次に何を書くか」。書いている最中に押すものなので、手の近くへ置く */
-#bottom {
-  flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  border-top: 1px solid var(--vscode-panel-border, transparent);
-  background: var(--vscode-editor-background);
-  /* 狭いとき、ボタンが右へ切れずに次の段へ落ちる（実機確認リスト 4544）。広いときは
-     1段に収まるので見た目は変わらない */
-  flex-wrap: wrap;
-}
-/* ボタンの字の途中では折り返さない（折り返すのはボタンの単位） */
-#bottom button { white-space: nowrap; }
-/* **右下は［保存］**（作者の決定 2026-11-08。設計書6.25.9）。前は［最新話を書く］が
-   右下で、［保存］は字数の欄にあった。margin-left: auto にしておくと、この段へ
-   左寄せの要素を足しても、このボタンだけが右端に残る（並び順で決め打たない）。
-   ［最新話］は前と次の話の隣（前に［口述］があった所）へ移した */
-#saveCheck { margin-left: auto; }
 /* 口述モード（設計書6.83）。**入っているあいだだけ「整える」「やめる」を出す**
    ——押す前から並べても、何を整えるのかがまだ決まっていない */
 .dictate-on { display: none; }
@@ -1068,89 +1082,114 @@ ruby > rt {
   margin: 4px 0;
   background: var(--vscode-menu-separatorBackground, var(--vscode-panel-border));
 }
-/* ── 下の帯（字数と知らせ） ─────────────────── */
-/* 色分けの凡例はここに並べていたが、**作者の指示で外した**（2026-08-28
-   「文字の色分け説明は不要です」）。色の意味は設定資料パネルのタブが
-   同じ色で示す（views/settingsPanelHtml.ts）。
+/* ── 字数の内訳（上の字数を押すと出る。設計書6.124.4） ───────────
+   **本文に重ねて出す。** 場所を取ると本文の面の大きさが変わり、書いている行が動く。
+   高さ0の入れ物（#overlayTop）を本文の面のすぐ上に置き、そこからぶら下げる——
+   面（#surface）の子の並びは、重ねた色の層の位置の計算が見ているので足さない。
 
-   **面の説明（「組んで書く：…」。当時は「（実験）」付き）も外した**（作者の指示、
-   2026-08-29）。組んで書くが標準になり、切り替えのボタンも無くなったので、
-   常に出ている説明は場所を取るだけになった。空いたところへ字数を出す
-   （作品／このファイル／今日）。#note は残す——安全弁で面へ入れなかった
-   ときなど、**その場で起きたことを伝える口**が無くなると、黙って形が
-   変わったようにしか見えない */
-#foot {
+   色分けの凡例は**作者の指示で外した**（2026-08-28「文字の色分け説明は不要です」）。
+   色の意味は設定資料パネルのタブが同じ色で示す（views/settingsPanelHtml.ts） */
+#overlayTop {
   flex: 0 0 auto;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 3px 10px;
-  border-top: 1px solid var(--vscode-panel-border);
-  font-size: 11px;
-  flex-wrap: wrap;
+  position: relative;
+  height: 0;
 }
-/* **控えめにするのは、いつも出ているものだけ。** 欄ごと薄くすると、
-   届かないときの赤字（#unsent・保存できなかった #saveFail）まで薄くなり、読みにくくなる */
-#foot > :not(#unsent):not(#saveFail) { opacity: 0.85; }
-/* **字数は控えめに出す。** 書いている最中にいつも視界へ入るものなので、
-   読みにいったときだけ読める濃さにしておく（数えるのが目的ではない） */
-#counts {
-  font-variant-numeric: tabular-nums;
+#countsPanel {
+  display: none;
+  position: absolute;
+  top: 4px;
+  right: 8px;
+  z-index: 10;
+  max-width: calc(100% - 16px);
+  padding: 8px 12px;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  color: var(--vscode-foreground);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  font-size: 12px;
+  line-height: 1.7;
 }
-/* **狭い列では「／」の区切りで折り返す**（作者の実機、2026-10-10）。
-   以前は字数の文を nowrap にして、列が窓の外へ出て切られたとき（body.clipped）だけ
-   折り返しを許していた。左の列を約190pxまで狭めただけ（窓の外へは出ていない）では
-   clipped が付かず、「作品 17,841字 ／ このファイル 5,563字 ／ この話…」と右で切れた。
-   そこで区切りの1つ分（「作品 17,841字 ／」）を1つの塊にして、塊と塊の間で折り返す。
-   広い列では全部が1行に収まるので、見た目は変わらない。
-   inline-block にしてあるのは、塊1つが列より広いときだけ塊の中（「作品」と数字の間の
-   空白）で折り返させるため。keep-all は和字の間で切らせない（「5,563」と「字」を離さない）。
-   anywhere は、それでも収まらないときの最後の逃げ道（右で切れるよりは読める） */
+#countsPanel.open { display: block; }
+#counts { font-variant-numeric: tabular-nums; }
+/* 1つの数を1行に。狭い列でも数字の途中では切らない（keep-all は「5,563」と「字」を
+   離さない。anywhere は、それでも収まらないときの最後の逃げ道——右で切れるよりは読める） */
 #counts > span {
-  display: inline-block;
+  display: block;
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
-/* 列の右端が窓の外へ出て切られているとき（下の観測が body に clipped を付ける）だけ、
-   目標の一言も折り返して全部読めるようにする。広いときは1行のまま（実機確認リスト 4544） */
-body.clipped #cheer { white-space: normal; }
-#note {
-  color: var(--vscode-notificationsInfoIcon-foreground, inherit);
-}
-/* 目標に届いた日の一言（設計書6.3.8）。**書いている最中の画面は動かさない**
-   ので、字数の隣に文字で添えるだけにする。その日の間だけ出る */
-#cheer {
-  color: var(--vscode-testing-iconPassed, inherit);
-  white-space: nowrap;
-}
+/* 目標に届いた日の一言（設計書6.3.8）。**書いている最中の画面は動かさない**ので、
+   上では今日の数を緑にするだけにし、文は内訳のいちばん上に出す。その日の間だけ出る */
+#cheer { color: var(--vscode-testing-iconPassed, inherit); }
 #cheer:empty { display: none; }
+
+/* ── 本文の下の知らせ（設計書6.124.2・6.124.4） ──────────────
+   **赤字の2つは場所を取り、#note の一言は本文に重ねる。** 赤字を重ねると縦書きの行の
+   終わりが隠れ、一言に場所を取ると出入りのたびに縦書きの全部の行が組み直される。
+
+   #notices が取る高さは台本（notices の区切り）が #alerts の高さに合わせて入れる。
+   中身（#alerts）が入れ物の下の端に付いた重ね敷きなのは、**変換中に出入りしても
+   本文の面の大きさを変えない**ため（変換が終わるまでは本文に重ねておく） */
+#notices {
+  flex: 0 0 auto;
+  position: relative;
+  height: 0;
+}
+#alerts {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 10;
+  font-size: 12px;
+  background: var(--vscode-editor-background);
+}
+#note {
+  position: absolute;
+  left: 10px;
+  bottom: 8px;
+  max-width: calc(100% - 20px);
+  padding: 4px 10px;
+  border: 1px solid var(--vscode-editorWidget-border, var(--vscode-panel-border));
+  border-radius: 4px;
+  background: var(--vscode-editorWidget-background, var(--vscode-editor-background));
+  color: var(--vscode-notificationsInfoIcon-foreground, inherit);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  /* 押すと消える（台本の notices の区切り） */
+  cursor: pointer;
+}
+/* 字が無ければ出さない。出し入れをここ1か所で決めるので、言う側は字を入れるだけでよい */
+#note:empty { display: none; }
 /* ── 打った字が原稿ファイルに届いていないときの知らせ（設計書6.25.9） ──
    **普段は出ない。** 送った本文に「入った」という返事が来ないまま待ちが
    過ぎたとき（または入れられなかったと返ってきたとき）だけ出る。
    字が画面にだけ残っていることを、閉じる前に作者の目へ入れるためのもの
    なので、#note の控えめな色ではなく**赤字**で出す。
 
-   **置き場所は下の欄の、「打った字が原稿に入りました」（#note）と同じ所**
-   （作者の依頼、2026-10-01）。はじめは本文の上に帯で出していたが、帯が
-   出るたびに本文が押し下がり、書いている行が動いた。届いたら同じ場所に
-   「入りました」が出るので、出た知らせと片づいた知らせが1か所で読める。
-
    色は VS Code のテーマの「エラーの字の色」から取る（明るいテーマでも
-   暗いテーマでも読める色をテーマ側が選んでいる）。背景は塗らない */
+   暗いテーマでも読める色をテーマ側が選んでいる）。目立つ色の背景は塗らない */
 /* 保存できなかった知らせ（#saveFail）も同じ出し方にする（作者の裁定、2026-10-01） */
 #saveFail,
 #unsent {
   display: none;
   align-items: center;
-  gap: 8px;
+  flex-wrap: wrap;
+  gap: 4px 8px;
+  padding: 4px 10px;
+  border-top: 1px solid var(--vscode-panel-border);
   font-weight: 600;
   color: var(--vscode-errorForeground, #f14c4c);
 }
-#unsent.open, #saveFail.open { display: inline-flex; }
-/* 出ている間は、同じ場所の #note（古い一言が残っていることがある）を隠す */
+#unsent.open, #saveFail.open { display: flex; }
+/* 狭い列では、文を潰さずにボタンを次の行へ落とす */
+#alerts .alert-text {
+  flex: 1 1 14em;
+  max-width: max-content;
+}
+/* 出ている間は、本文に重ねる #note（古い一言が残っていることがある）を隠す */
 #unsent.open + #note { display: none; }
 #saveFail.open ~ #note { display: none; }
-/* ボタンは欄の高さに収める（出たときに欄が伸びると、本文の面が縮んで動く） */
 #unsent button, #saveFail button {
   flex: 0 0 auto;
   font-size: 11px;
@@ -1161,7 +1200,7 @@ body.clipped #cheer { white-space: normal; }
 /* ── 前回、原稿に入らなかった字の案内（設計書6.25.9） ──
    **開いた直後にだけ出る**（打っている最中には出ないので、本文が押し
    下がっても書いている行は動かない）。黙って書き戻さず、作者に選ばせる。
-   作者の目へ確実に入れたいので、下の欄ではなく本文の上に置く */
+   作者の目へ確実に入れたいので、本文の下ではなく上に置く */
 #rescue {
   display: none;
   flex: 0 0 auto;
@@ -1222,6 +1261,13 @@ body.clipped #cheer { white-space: normal; }
   <button id="trayOutput" class="tray-toggle" data-tray="output" aria-expanded="false" aria-controls="rowOutput">出力</button>
   <button id="trayAssist" class="tray-toggle" data-tray="assist" aria-expanded="false" aria-controls="rowAssist">補助</button>
   <button id="trayView" class="tray-toggle" data-tray="view" aria-expanded="false" aria-controls="rowView">表示</button>
+  <div id="barRight">
+    <button id="prev" title="前の話" aria-label="前の話">‹</button>
+    <button id="latest" title="いちばん新しい話を開きます。白紙でなければ、次の話を作って開きます">最新話</button>
+    <button id="next" title="次の話（最終話に本文があれば、次の話を作って開きます）" aria-label="次の話">›</button>
+    <button id="countsButton" title="字数の内訳" aria-expanded="false" aria-controls="countsPanel"><span id="countsMain">字数</span><span id="countsToday"></span></button>
+    <button id="saveCheck" data-keys>保存</button>
+  </div>
 </div>${surfaceBarHtml}${noteBarHtml}
 
 <div id="rowInput" class="tray" data-tray="input">
@@ -1318,6 +1364,13 @@ body.clipped #cheer { white-space: normal; }
   <button id="reviewLockRevoke" title="編集者との連携を解除します。解除すると、校閲中の話も書けるようになります（確かめてから解除します）">連携を解除…</button>
 </div>${surfaceCardsHtml}
 
+<div id="overlayTop">
+  <div id="countsPanel" role="region" aria-label="字数の内訳">
+    <div id="cheer"></div>
+    <div id="counts"></div>
+  </div>
+</div>
+
 <div id="surface">
   <div id="aloudmarks" aria-hidden="true"></div>
   <div id="marks" aria-hidden="true"></div>
@@ -1327,27 +1380,19 @@ body.clipped #cheer { white-space: normal; }
   <div id="notepv"></div>
 </div>
 
-<div id="bottom">
-  <button id="prev" title="ひとつ前の話を開きます">← 前の話</button>
-  <button id="next" title="次の話を開きます。最終話に本文があれば、次の話を作って開きます">次の話 →</button>
-  <div class="sep"></div>
-  <button id="latest" title="いちばん新しい話を開きます。白紙でなければ、次の話を作って開きます">最新話</button>
-  <button id="saveCheck" data-keys>保存</button>
-</div>
-
-<div id="foot">
-  <span id="counts"></span>
-  <span id="cheer"></span>
-  <span id="saveFail" role="alert">
-    <span id="saveFailText" data-keys></span>
-    <button id="saveFailCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
-  </span>
-  <span id="unsent" role="alert">
-    <span id="unsentText" data-keys>打った字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。</span>
-    <button id="unsentCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
-    <button id="unsentReopen" hidden disabled title="この原稿を原稿エディターで開き直します。先に「本文をコピー」で控えてください（開き直すと、この画面の字は消えます）">開き直す</button>
-  </span>
-  <span id="note" data-keys></span>
+<div id="notices">
+  <div id="alerts">
+    <span id="saveFail" role="alert">
+      <span id="saveFailText" data-keys class="alert-text"></span>
+      <button id="saveFailCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
+    </span>
+    <span id="unsent" role="alert">
+      <span id="unsentText" data-keys class="alert-text">打った字が、まだ原稿ファイルに入っていません。このまま閉じると消えます。</span>
+      <button id="unsentCopy" title="この画面の本文をまるごとクリップボードへ写します。テキストエディットやメモ帳などへ貼って控えてください">本文をコピー</button>
+      <button id="unsentReopen" hidden disabled title="この原稿を原稿エディターで開き直します。先に「本文をコピー」で控えてください（開き直すと、この画面の字は消えます）">開き直す</button>
+    </span>
+    <span id="note" data-keys role="status"></span>
+  </div>
 </div>
 
 <div id="menu"></div>
@@ -1380,7 +1425,7 @@ novelaiApplyKeyLabels(document);
   let latestMarks = null;
   const menu = document.getElementById("menu");
   const note = document.getElementById("note");
-  /** 打った字が原稿ファイルに届いていないときの知らせ（下の欄に赤字。設計書6.25.9） */
+  /** 打った字が原稿ファイルに届いていないときの知らせ（本文の下に赤字。設計書6.25.9） */
   const unsentBar = document.getElementById("unsent");
   const unsentText = document.getElementById("unsentText");
   const unsentCopyButton = document.getElementById("unsentCopy");
@@ -1391,7 +1436,7 @@ novelaiApplyKeyLabels(document);
   const rescueRestoreButton = document.getElementById("rescueRestore");
   const rescueDiscardButton = document.getElementById("rescueDiscard");
   const rescueCopyButton = document.getElementById("rescueCopy");
-  /** 下段の字数（作品／このファイル／今日。作者の指示、2026-08-29） */
+  /** 字数の内訳（作品／このファイル／この話で今日／表示倍率。上の字数を押すと出る） */
   const countsLabel = document.getElementById("counts");
   /** 目標に届いた日の一言（設計書6.3.8）。字数と一緒に届く */
   const cheerLabel = document.getElementById("cheer");
@@ -1404,9 +1449,9 @@ novelaiApplyKeyLabels(document);
   /** 「noteに貼ったときの見た目」の面 */
   const notepv = document.getElementById("notepv");
 
-  /* ── 窓の外へはみ出した分を、下の段だけ見える幅へ詰める（実機確認リスト 4544、
+  /* ── 窓の外へはみ出した分を、上の1行と本文の下の知らせだけ見える幅へ詰める（実機確認リスト 4544、
      作者の裁定 2026-10-09）。VS Code の編集の列には最小の幅（220px）があり、
-     窓が狭いと右の列の端が窓の外へ出て、下の段の文が右で切れていた。
+     窓が狭いと右の列の端が窓の外へ出て、ボタンや知らせが右で切れていた。
      見える幅の測り方は提案パネルと共通（views/visibleWidthScript.ts）。
      打つ面・本文の幅には触らない（打鍵・変換・縦書きの切り替えへ影響させない）。
      切れていないとき（広いとき）は何もしない ── */
@@ -1423,13 +1468,13 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     return Math.max(0, Math.floor(clippedWidth - left)) + "px";
   }
   observeVisibleWidth(function (clippedWidth) {
-    ["bottom", "foot"].forEach(function (id) {
+    // #overlayTop は字数の内訳、#notices は赤字と一言の入れ物（どちらも本文の面の外）
+    ["bar", "overlayTop", "notices"].forEach(function (id) {
       const el = document.getElementById(id);
       if (!el) return;
       const next = clippedWidthFor(el, clippedWidth);
       if (el.style.maxWidth !== next) el.style.maxWidth = next;
     });
-    document.body.classList.toggle("clipped", clippedWidth > 0);
     // 本文の面も同じ幅へ詰める（下の fitSurfaceToVisible。見ていた場所を保つ手順があるので分けた）
     const surface = document.getElementById("surface");
     if (surface) fitSurfaceToVisible(clippedWidthFor(surface, clippedWidth));
@@ -1717,7 +1762,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     // 重ねた色の枠を測り直す（実機の報告、2026-08-28）
     scheduleAlignMarks();
     /*
-      **下の欄の拡大率もここで出し直す。** 字の大きさを変える道（＋／－・
+      **内訳の表示倍率もここで出し直す。** 字の大きさを変える道（＋／－・
       キー・ホイール・Ctrl+0・開いたときの見た目・前の話からの引き継ぎ）は
       どれも paint を通るので、ここ1か所なら更新を取りこぼさない
     */
@@ -2132,7 +2177,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     次の版で作る入口（作者の決定 2026-11-08。いまは1つも無い——バックアップと PDF は
     0.150.0 で動くようにした。仕組みは次の予定のために残す）。
     **押しても拡張機能へは何も送らない**——似た名前の今ある命令（作品の登録・作品全体の
-    PDF）を代わりに呼ぶと、作者が思ったのと違うことが起きる。下の欄に一言だけ出す
+    PDF）を代わりに呼ぶと、作者が思ったのと違うことが起きる。本文の下に一言だけ出す
   */
   /* soonButtons:start */
   for (const button of Array.prototype.slice.call(document.querySelectorAll("button.soon"))) {
@@ -2665,6 +2710,16 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
    */
   let unconfirmed = null;
   let unsentTimer = null;
+  /**
+   * 打った合図のあと、まだ便を送っていないか。上の［保存］の字が読む（設計書6.124.4）。
+   * 立てるのは打鍵の受け口、下ろすのは postEdit（便に載せた）
+   */
+  let typedWaiting = false;
+  /** 便・知らせの出入りを、上の［保存］の字へ伝える相手（saveButton の区切りが入れる） */
+  let saveStateListener = null;
+  function saveStateChanged() {
+    if (saveStateListener !== null) saveStateListener();
+  }
 
   /*
     ── 未送信の状態を拡張機能へ知らせる（作者の裁定、2026-10-01） ──
@@ -2749,6 +2804,8 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     vscode.postMessage(message);
     // 次の便の元は、いま送った本文
     setEditBase(text);
+    typedWaiting = false;
+    saveStateChanged();
     // 知らせが出ている間は、打ち足した字も控えに入れる（届いていないので）
     if (unsentStage > 0) keepRescue(text);
     // 見回りが予約済みなら延ばさない（最初の便から数える）
@@ -2911,6 +2968,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   function showUnsent(reason) {
     if (unsentBar.classList.contains("open")) return;
     unsentBar.classList.add("open");
+    saveStateChanged();
     unsentShownAt = Date.now();
     unsentStage = 1;
     unsentCopied = false;
@@ -2976,6 +3034,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   function hideUnsent(seq) {
     if (!unsentBar.classList.contains("open")) return;
     unsentBar.classList.remove("open");
+    saveStateChanged();
     unsentStage = 0;
     unsentReadonly = false;
     unsentCopied = false;
@@ -3714,19 +3773,14 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   const SAVE_ACCEPT_WAIT_MS = 3000;
   /** 受付のあと、結果を待つ長さ */
   const SAVE_RESULT_WAIT_MS = 30000;
-  /** 「保存しました」を出しておく長さ */
-  const SAVE_NOTE_MS = 5000;
-  const SAVING_TEXT = "保存しています…";
   const saveButton = document.getElementById("saveCheck");
   const saveFailBar = document.getElementById("saveFail");
   const saveFailText = document.getElementById("saveFailText");
   const saveFailCopyButton = document.getElementById("saveFailCopy");
   /** いま返事を待っている保存の番号（押すたびに新しい便を送るので、回ごとに違う） */
   let saveAskedSeq = null;
+  /** 受付か結果を待つ予約。**入っている間が「保存しています…」**（上の字。paintSaveState） */
   let saveTimer = null;
-  let saveNoteTimer = null;
-  /** 出している「保存しました」の文（ほかの一言で上書きされていたら消さない） */
-  let saveNoteText = null;
   /**
    * 出している赤字の種類。"unreached"（受付が来ない）・"noResult"（結果が来ない）・
    * "failed"（保存できなかったと返った）。打った字が届いた返事で下ろせるのは
@@ -3772,13 +3826,14 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     vscode.postMessage({ type: "saveRequest", seq: seq });
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNoAnswer, SAVE_ACCEPT_WAIT_MS);
+    paintSaveState();
   }
   saveButton.addEventListener("click", askSave);
   /*
     **Ctrl+S でも同じ道を通す**（作者の報告、2026-10-02「コントロールSで反応が
     ありません」）。VS Code 本体の保存は画面に何も出さないので、押しても
     効いたか分からなかった。本体の保存はそのまま走らせ（preventDefault しない）、
-    こちらは保存を頼んで結果を下の欄に出す。変換中は日本語入力に任せる
+    こちらは保存を頼んで、結果を上の［保存］の字に出す。変換中は日本語入力に任せる
   */
   document.addEventListener(
     "keydown",
@@ -3803,16 +3858,13 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     saveFailKind = kind;
     saveFailText.textContent = text;
     saveFailBar.classList.add("open");
+    paintSaveState();
   }
 
   function hideSaveFail() {
     saveFailKind = null;
     saveFailBar.classList.remove("open");
-  }
-
-  /** 「保存しています…」が残っていたら下ろす（ほかの一言は消さない） */
-  function clearSavingNote() {
-    if (note.textContent === SAVING_TEXT) note.textContent = "";
+    paintSaveState();
   }
 
   function saveNoAnswer() {
@@ -3840,13 +3892,11 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (saveTimer !== null) clearTimeout(saveTimer);
     // 遅れて受付が来た（3秒を過ぎた）なら、「届いていません」は誤りだったので下ろす
     if (saveFailKind === "unreached") hideSaveFail();
-    note.textContent = SAVING_TEXT;
     saveTimer = setTimeout(saveNoResult, SAVE_RESULT_WAIT_MS);
   }
 
   function saveNoResult() {
     saveTimer = null;
-    clearSavingNote();
     keepRescue(screenText());
     showSaveFail(
       "noResult",
@@ -3868,7 +3918,6 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       clearTimeout(saveTimer);
       saveTimer = null;
     }
-    clearSavingNote();
     if (message.ok !== true) {
       const reason = typeof message.reason === "string" ? message.reason : "理由が分かりません";
       showSaveFail(
@@ -3879,15 +3928,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       return;
     }
     hideSaveFail();
-    const chars = typeof message.chars === "number" ? message.chars : 0;
-    saveNoteText = "保存しました（" + chars + "字）";
-    note.textContent = saveNoteText;
-    if (saveNoteTimer !== null) clearTimeout(saveNoteTimer);
-    saveNoteTimer = setTimeout(function () {
-      saveNoteTimer = null;
-      if (note.textContent === saveNoteText) note.textContent = "";
-      saveNoteText = null;
-    }, SAVE_NOTE_MS);
+    // 済んだことは上の［保存済み］で分かる。文では出さない（字数は内訳にある。設計書6.124.4）
   }
 
   saveFailCopyButton.addEventListener("click", function () {
@@ -3918,8 +3959,79 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   function takeSaveMessage(message) {
     if (message.type === "saveAccepted") takeSaveAccepted(message);
     else if (message.type === "saveResult") takeSaveResult(message);
+    else if (message.type === "docState") docUnsaved = typeof message.unsaved === "boolean" ? message.unsaved : null;
     else if (message.type === "editApplied") saveHearEditApplied(message);
+    paintSaveState();
   }
+
+  /*
+    ── 上の［保存］の字（設計書6.124.4） ──
+    決め方は views/saveStateScript.ts（旗だけで決める。総当たりの単体テストがある）。
+    ここは旗を集めて描くだけ。**本文を直列化して比べるのは、打った合図があったのに便に
+    載っていないとき（typedWaiting）だけ**——ふだんは打った合図のすぐあとに便を送るので
+    通らない。打つたびに比べると、長い話で打鍵が重くなる。
+  */
+${SAVE_STATE_SOURCE}
+  /** 文書に未保存があるか（拡張機能の docState）。**null は「まだ知らせが無い」** */
+  let docUnsaved = null;
+  /** いま出している字（替わるときだけ描く） */
+  let saveStateShown = null;
+  let saveStateTimer = null;
+  /** 変換が終わったかを見直す間隔。終わりの合図は落ちることがあるので、合図だけでは待たない */
+  const SAVE_STATE_COMPOSING_MS = 300;
+
+  /** 打ったのに、まだ便に載せていない字があるか */
+  function typedStillWaiting() {
+    if (!typedWaiting) return false;
+    const shown = rlOn
+      ? rlSession.state().text
+      : composeOn ? composeDomToNotation(compose) : write.value;
+    if (shown === current) typedWaiting = false;
+    return typedWaiting;
+  }
+
+  function paintSaveState() {
+    if (saveStateTimer !== null) clearTimeout(saveStateTimer);
+    saveStateTimer = null;
+    const composingNow = composing || settling || (rlOn && rlSession.isComposing());
+    const state = saveStateOf({
+      unsentShown: unsentBar.classList.contains("open"),
+      saveFailShown: saveFailBar.classList.contains("open"),
+      saveWaiting: saveTimer !== null,
+      docUnsaved: docUnsaved,
+      awaitingReply: unconfirmed !== null,
+      textWaiting: !composingNow && typedStillWaiting(),
+      composing: composingNow,
+    });
+    if (state !== saveStateShown) {
+      saveStateShown = state;
+      saveButton.dataset.state = state;
+      saveButton.textContent = SAVE_STATE_LABELS[state];
+    }
+    if (composingNow) saveStateLater(SAVE_STATE_COMPOSING_MS);
+  }
+
+  function saveStateLater(ms) {
+    if (saveStateTimer !== null) clearTimeout(saveStateTimer);
+    saveStateTimer = setTimeout(paintSaveState, ms);
+  }
+  /** 打った合図。印だけ立て、面の受け口が便を送ったあとで見る */
+  function saveStateTyped() {
+    typedWaiting = true;
+    saveStateLater(0);
+  }
+  saveStateListener = paintSaveState;
+  // 打つ面・組んで書く面の合図（右傍線の入力欄は rlNoteEdit と rlCompositionWatchers から）。
+  // 面の受け口より先に受ける（便を送った postEdit が印を下ろす）
+  for (const type of ["input", "compositionstart", "compositionend"]) {
+    document.addEventListener(type, function (event) {
+      if (event.target !== write && !compose.contains(event.target)) return;
+      if (type === "input") saveStateTyped();
+      else saveStateLater(0);
+    }, true);
+  }
+  // 開いた直後の字（ほかの旗がそろってから見る）
+  saveStateLater(0);
   /* saveButton:end */
 
   /**
@@ -4848,12 +4960,13 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     vscode.postMessage({ type: "count", text: write.value });
   }
 
-  /* ── 下段の字数（作者の指示、2026-08-29） ─────────────
-     「作品 ◯◯,◯◯◯字 ／ このファイル ◯,◯◯◯字 ／ 今日 +◯◯◯字」。
+  /* ── 字数（作者の指示、2026-08-29。置き場所は設計書6.124.4） ─────────────
+     上の1行に「◯,◯◯◯字・今日 +◯◯◯」、押すと内訳
+     （作品 ◯◯,◯◯◯字／このファイル ◯,◯◯◯字／この話で今日 +◯◯◯字／表示倍率）。
 
      **数えるのは拡張機能側**（画面は受けて出すだけ）。純／総の設定も
-     ルビの扱いも向こうが持っているので、ここで数え直すと**上の帯の数字と
-     食い違う**——同じ画面に違う字数が2つ出るのがいちばん困る。 */
+     ルビの扱いも向こうが持っているので、ここで数え直すと食い違う
+     ——同じ画面に違う字数が2つ出るのがいちばん困る。 */
 
   /* counts:start */
   /** このファイルの字数（拡張機能が数えた値） */
@@ -4915,19 +5028,33 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     */
     parts.push("表示倍率 " + Math.round((size / ${MANUSCRIPT_SIZE_DEFAULT}) * 100) + "%");
     /*
-      区切りの1つ分ずつ span の塊にする（狭い列で「／」のところから折り返すため。
-      CSS の #counts > span）。**「／」は前の塊の終わりに付ける**——行の頭に「／」が
-      来ない。塊の間は普通の空白を置き、全体の文字は今までの「 ／ 」でつないだ形と
-      同じにする（字数の文を読むテストや画面の自動テストがそのまま読める）
+      数を1つずつ span の塊にする（1行に1つ。CSS の #counts > span）。
+      塊の間に普通の空白を置くのは、字だけを読んだときに数がつながらないようにするため
     */
     const pieces = [];
     parts.forEach(function (part, index) {
       if (index > 0) pieces.push(document.createTextNode(" "));
       const piece = document.createElement("span");
-      piece.textContent = index < parts.length - 1 ? part + " ／" : part;
+      piece.textContent = part;
       pieces.push(piece);
     });
     countsLabel.replaceChildren(...pieces);
+
+    /*
+      上の1行には、この話の字数と今日の量だけを出す（設計書6.124.4）。
+      記録を止めている作者には今日の量が届かない。そのときは「今日」を出さない（0 とも書かない）。
+      目標に届いた日は、今日の量を緑にして「✓」を付けるだけ（文は内訳の #cheer）
+    */
+    const reached = footToday !== null && cheerLabel.textContent !== "";
+    const today = document.getElementById("countsToday");
+    document.getElementById("countsMain").textContent =
+      (footFile !== null ? groupDigits(footFile) + "字" : "字数") + (footToday !== null ? "・" : "");
+    today.textContent =
+      footToday !== null
+        ? "今日 " + (footToday > 0 ? "+" : "") + groupDigits(footToday) + (reached ? " ✓" : "")
+        : "";
+    if (reached) today.classList.add("reached");
+    else today.classList.remove("reached");
   }
   /* counts:end */
 
@@ -6211,7 +6338,7 @@ ${RESUME_WRITING_LABEL ? `
     renameHeld = false;
     setReviewLocked(reviewLockBand.classList.contains("open"));
     // 押された保存を捨てない。上限で戻した道でも頼む——名前がもう変わっていれば、拡張機能が
-    // 新しい名前のほうを保存する。拡張機能が居なければ、保存できていないと下の欄に出る
+    // 新しい名前のほうを保存する。拡張機能が居なければ、保存できていないと本文の下に出る
     if (!renameSaveAsked) return;
     renameSaveAsked = false;
     askSave();
@@ -6551,8 +6678,10 @@ ${RESUME_WRITING_LABEL ? `
       takeEditApplied(message);
       // 「届いていません」の赤字を、届いた返事で下ろす（［保存］。設計書6.25.9）
       takeSaveMessage(message);
-    } else if (message.type === "saveAccepted" || message.type === "saveResult") {
-      // ［保存］の受付と結果（設計書6.25.9）
+    } else if (
+      message.type === "saveAccepted" || message.type === "saveResult" || message.type === "docState"
+    ) {
+      // ［保存］の受付と結果・文書に未保存があるか（設計書6.25.9・6.124.4）
       takeSaveMessage(message);
     } else if (message.type === "renameHold") {
       takeRenameHold(message);
@@ -6585,9 +6714,7 @@ ${RESUME_WRITING_LABEL ? `
       // 詳細メニューの「原稿を読み上げる」。**列を出すだけ**（設計書6.42）
       aloudOpenRow();
     } else if (message.type === "count") {
-      // 上の帯の字数は消した（作者の指示、2026-08-29「上を消してください」。
-      // 下段の「このファイル」と同じ数字が2か所に出ていた）。届いた値は
-      // 下段だけが使う
+      // 上の［字数］と、内訳の「このファイル」が使う
       if (typeof message.value === "number") {
         footFile = message.value;
         footMeasure = typeof message.measure === "string" ? message.measure : "";
@@ -10627,6 +10754,7 @@ ${RIGHT_IME_LINE_SOURCE}
 
   /** 欄で本文が打たれた。古い本文の印と、探すで見つけた所を捨てる（打つ面・組んで書く面の input と同じ） */
   function rlNoteEdit() {
+    saveStateTyped();
     revealFlashClear();
     findOnEdit();
   }
@@ -11099,6 +11227,146 @@ ${RIGHT_IME_LINE_SOURCE}
   /* rline:end */
   // 変換を始めたときのカーソルのうしろの字数を控える（view-anchor の viewNoteCompositionStart）
   rlCompositionWatchers.compositionstart.push(viewNoteCompositionStart);
+  // 上の［保存］の字（変換中は「保存」）。この欄の合図は EditContext に届くので、ここで渡す
+  rlCompositionWatchers.compositionstart.push(function () { saveStateLater(0); });
+  rlCompositionWatchers.compositionend.push(function () { saveStateLater(0); });
+
+  /* countsPanel:start */
+  /*
+    ── 字数の内訳の開け閉め（設計書6.124.4） ──
+    もう一度押す・Esc・外を押すと閉じる。**焦点・選択・スクロールには触らない**——
+    書いている途中に字数を見て、そのまま続きを打てるようにする。だから押したときの
+    既定の動き（焦点をボタンへ移す）を止める。
+  */
+  const countsButton = document.getElementById("countsButton");
+  const countsPanel = document.getElementById("countsPanel");
+  let countsOpen = false;
+  function countsShow(open) {
+    countsOpen = open;
+    if (open) countsPanel.classList.add("open");
+    else countsPanel.classList.remove("open");
+    countsButton.setAttribute("aria-expanded", open ? "true" : "false");
+  }
+  for (const element of [countsButton, countsPanel]) {
+    element.addEventListener("mousedown", function (event) {
+      event.preventDefault();
+    });
+  }
+  countsButton.addEventListener("click", function () {
+    countsShow(!countsOpen);
+  });
+  document.addEventListener("pointerdown", function (event) {
+    if (!countsOpen) return;
+    // ボタンの上では閉じない（続く click が閉じる。ここで閉じると、click がまた開く）
+    if (countsButton.contains(event.target) || countsPanel.contains(event.target)) return;
+    countsShow(false);
+  }, true);
+  /*
+    **Esc は、ほかに使う相手がいればそちらに任せる。** 探す欄は自分で受けて止める
+    （ここまで届かない）。変換中の Esc は変換の取り消しなので、内訳は閉じない。
+    既定の動きも止めない
+  */
+  document.addEventListener("keydown", function (event) {
+    if (event.key !== "Escape" || !countsOpen) return;
+    if (event.isComposing || event.keyCode === 229) return;
+    if (composing || (rlOn && rlSession.isComposing())) return;
+    countsShow(false);
+  });
+  /* countsPanel:end */
+
+  /* notices:start */
+  /*
+    ── 本文の下の知らせ（設計書6.124.2・6.124.4） ──
+    **一言（#note）の出し入れは、ここ1か所で決める。** 言う側（何十か所もある）は
+    字を入れるだけでよい。字が入ったら出し、10秒たつか押したら消す。空なら出ない（CSS）。
+  */
+  /** 一言を出しておく長さ */
+  const NOTE_SHOW_MS = 10000;
+  let noteTimer = null;
+  function noteWritten() {
+    if (noteTimer !== null) clearTimeout(noteTimer);
+    noteTimer = null;
+    if (note.textContent === "") return;
+    noteTimer = setTimeout(noteDismiss, NOTE_SHOW_MS);
+  }
+  function noteDismiss() {
+    if (noteTimer !== null) clearTimeout(noteTimer);
+    noteTimer = null;
+    note.textContent = "";
+  }
+  new MutationObserver(noteWritten).observe(note, { childList: true, characterData: true, subtree: true });
+  // 押して消すときも、打っている面の焦点は動かさない
+  note.addEventListener("mousedown", function (event) {
+    event.preventDefault();
+  });
+  note.addEventListener("click", noteDismiss);
+
+  /*
+    **赤字の2つ（#unsent・#saveFail）は場所を取る。** 重ねたままだと縦書きの行の終わりが
+    隠れる。取る高さは、赤字の入れ物（#alerts）の高さが変わったときに合わせる
+    （文が2段目に変わって折り返したときも含む）。
+    **変換中は合わせない**——本文の面の大きさが変わると、変換中の行が組み直される。
+    それまでは本文の下の端に重なって見えていて、変換が終わったところで場所を取る。
+  */
+  const noticesBox = document.getElementById("notices");
+  const alertsBox = document.getElementById("alerts");
+  /** いま取っている高さ */
+  let noticesHeight = 0;
+  let noticesTimer = null;
+  /** 変換が終わったかを見直す間隔。終わりの合図は落ちることがあるので、合図では待たない */
+  const NOTICES_RETRY_MS = 100;
+
+  function noticesFit() {
+    const want = Math.ceil(alertsBox.getBoundingClientRect().height);
+    if (want === noticesHeight) return;
+    if (composing || settling || (rlOn && rlSession.isComposing())) {
+      if (noticesTimer !== null) return;
+      noticesTimer = setTimeout(function () {
+        noticesTimer = null;
+        noticesFit();
+      }, NOTICES_RETRY_MS);
+      return;
+    }
+    const keepPlace = noticesHoldPlace();
+    noticesHeight = want;
+    noticesBox.style.height = want + "px";
+    // 面の高さが変わったので、重ねた色の枠を測り直す
+    scheduleAlignMarks();
+    keepPlace();
+  }
+
+  /**
+   * 面の高さを変える前に、見ていた場所を控える。返す関数を、変えたあとに呼ぶ。
+   * **カーソルが見えていれば、変えたあとも見える所に保つ。** 見えていなければ
+   * （読み返しているとき）、読んでいた所に保つ。動かすのはスクロールだけ
+   */
+  function noticesHoldPlace() {
+    if (!rlOn) {
+      const anchor = viewResizeAnchor();
+      return function () { viewKeepThroughResize(anchor); };
+    }
+    // 右傍線の入力欄は、描いたカーソルの箱を直接測れる（大きさの変化では控えない面なので別に扱う）
+    const caret = rline.querySelector(".rl-caret");
+    const off = caret
+      ? rlRevealDelta(caret.getBoundingClientRect(), rline.getBoundingClientRect(), 0)
+      : null;
+    const seen = off !== null && off.x === 0 && off.y === 0;
+    const anchor = seen ? null : viewHold();
+    function back() {
+      if (!rlOn) return;
+      if (seen) rlRevealCaret();
+      else if (anchor) viewScrollTo(anchor);
+    }
+    return function () {
+      back();
+      requestAnimationFrame(back);
+    };
+  }
+
+  if (typeof ResizeObserver === "function") {
+    new ResizeObserver(noticesFit).observe(alertsBox);
+  }
+  /* notices:end */
 
   /* ══ 読み上げ（音読推敲。設計書6.42） ═══════════════════ */
 

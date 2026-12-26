@@ -75,7 +75,7 @@ function harness(
   const sizeButtons = markedBlock("sizeButtons");
   expect(keys, "キーの区切り（keys）が画面に無い").not.toBe("");
   expect(find, "検索の区切り（find）が画面に無い").not.toBe("");
-  expect(counts, "下の欄の区切り（counts）が画面に無い").not.toBe("");
+  expect(counts, "字数の区切り（counts）が画面に無い").not.toBe("");
   expect(sizeButtons, "大きさのボタンの区切り（sizeButtons）が画面に無い").not.toBe("");
   const env = {
     posted: [] as Array<Record<string, unknown>>,
@@ -141,7 +141,7 @@ function harness(
           focus: () => { env.focused = id; },
           select: () => {},
           blur: () => { if (env.focused === id) env.focused = ""; },
-          // 下の欄の字数は塊（span）に分けて入れる。本物と同じく、中身の文字をつないだものを textContent にする
+          // 字数の内訳は塊（span）に分けて入れる。本物と同じく、中身の文字をつないだものを textContent にする
           replaceChildren: (...nodes) => {
             el.textContent = nodes.map((node) => node.textContent ?? node.text ?? "").join("");
           },
@@ -207,11 +207,12 @@ function harness(
     function askEmphasis() { env.calls.push("askEmphasis"); }
     function viewTakePress() { return "anchor"; }
     function viewRestore() {}
-    // 本物の paint は下の欄（paintCounts）を出し直す。代わりも同じにする
+    // 本物の paint は字数の内訳（paintCounts）を出し直す。代わりも同じにする
     // （本物がそうしていることは「paint が paintCounts を通る」で確かめる）
     function paint() { env.calls.push("paint:" + size); paintCounts(); }
     function remember() { env.size = size; env.calls.push("remember:" + size); }
     const countsLabel = element("counts");
+    const cheerLabel = element("cheer");
     ${counts}
     ${sizeButtons}
     ${keys}

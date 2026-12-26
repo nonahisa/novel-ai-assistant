@@ -2782,7 +2782,7 @@
         "novelai.celebrations.enabled": {
           "type": "boolean",
           "default": true,
-          "markdownDescription": "目標に届いたら祝う。\n\n・1日・1か月の目標、作品の文字量、締切前の書き上げ\n・執筆統計に風船（大きな目標は花火も）\n・原稿エディターは下の欄に一言だけ\n・同じ目標は一度だけ"
+          "markdownDescription": "目標に届いたら祝う。\n\n・1日・1か月の目標、作品の文字量、締切前の書き上げ\n・執筆統計に風船（大きな目標は花火も）\n・原稿エディターは今日の字数に「✓」だけ\n・同じ目標は一度だけ"
         },
         "novelai.readerStats.importOnFocus": {
           "type": "boolean",

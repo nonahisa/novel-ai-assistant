@@ -25,7 +25,7 @@ export interface SaveResult {
   /** 画面が頼んだ便の番号（押した回ごとに違う） */
   seq: number;
   ok: boolean;
-  /** 保存後の字数（下の欄の「このファイル」と同じ数え方）。ok のときだけ */
+  /** 保存後の字数（字数の内訳の「このファイル」と同じ数え方）。ok のときだけ */
   chars?: number;
   /** 保存できなかった理由（画面にそのまま出す）。ok:false のときだけ */
   reason?: string;

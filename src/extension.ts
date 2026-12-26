@@ -2111,7 +2111,7 @@ export async function activate(
   }));
 
   // 目標の達成を祝う（設計書6.3.8）。判定は保存を記録し終えたときだけ。
-  // 祝うのは執筆統計（風船・花火）と原稿エディタの下段（一言）の2か所
+  // 祝うのは執筆統計（風船・花火）と原稿エディタの字数（✓ と内訳の一言）の2か所
   const celebrations = createCelebrationService({
     globalState: verifiedState(context.globalState),
     works: () => registry.list(),
@@ -2762,7 +2762,7 @@ export async function activate(
     proposeByHand: async (document, range, kind) => {
       await proposeByHandInWork(registry, document, range, kind);
     },
-    // 下段の字数（作者の指示、2026-08-29）。**走査は一覧のキャッシュを借りる**
+    // 原稿エディタの字数（作者の指示、2026-08-29）。**走査は一覧のキャッシュを借りる**
     workStats: (work) => treeProvider.getStats(work),
     // 改行コードの案内（設計書5.4.2）も、走査は一覧の結果を借りる
     workEpisodes: (work) => treeProvider.getEpisodes(work),
@@ -4994,7 +4994,7 @@ export async function activate(
   const charCountBar = new CharCountStatusBar({
     findWork: (filePath) => findWorkForPath(registry, filePath),
     summary: (work) => progress.summary(work),
-    // 種類の目安（設計書6.109.7）。原稿エディタの下段と同じ部品で出す。
+    // 種類の目安（設計書6.109.7）。原稿エディタの字数と同じ部品で出す。
     // 種類は作品ごとに覚えてあるので、打鍵のたびに設定ファイルは読まない
     kindOf: (work) => readWorkKind(work),
   });
@@ -5125,10 +5125,10 @@ export async function activate(
     chatter.noteEdit(work, filePath);
     const outcome = await progress.record(work);
     // **記録し終えてから、届いたかを見る**（設計書6.3.8）。下の2つの
-    // 描き直し（下段・執筆統計）より先に済ませ、その描き直しで祝いを出す
+    // 描き直し（原稿エディタの字数・執筆統計）より先に済ませ、その描き直しで祝いを出す
     const achieved = outcome ? await celebrations.afterSave(work, outcome) : [];
     updateStatusBar();
-    // **記録し終えてから、原稿エディタの下段を測り直す**（作者の指示、
+    // **記録し終えてから、原稿エディタの字数を測り直す**（作者の指示、
     // 2026-08-29）。先に読むと「今日 +◯字」が保存1回ぶん古いままになる
     // 目標に届いたら、**開いている原稿すべて**に一言を出す（2026-09-25）。
     // 保存した原稿だけだと、先に開いてあった別の話には一言が出なかった
@@ -5768,7 +5768,7 @@ export async function activate(
         // 動かすか開き直すまで前の種類のまま（「6字」のまま）だった（2026-10-04、
         // ノートPCの実機確認）。覚えていた種類は書いた側が捨てているので、新しい種類で数える
         updateStatusBar();
-        // 開いている原稿の下段の目安（読了 約N分など）も新しい種類で出し直す。
+        // 開いている原稿の字数の目安（読了 約N分など）も新しい種類で出し直す。
         // 組み方は開き直すまで変わらない（変えたときの知らせがそう案内する）
         await refreshManuscriptKinds();
         // 開いている執筆統計の「目安」の列と「種類の目安」の札も出し直す

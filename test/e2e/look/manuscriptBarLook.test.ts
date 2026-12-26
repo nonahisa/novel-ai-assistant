@@ -1,7 +1,7 @@
 /**
- * 原稿エディターの上の列（多段）と下の欄の写真（作者の決定 2026-11-08。設計書6.25）。
+ * 原稿エディターの上の列（多段）の写真（作者の決定 2026-11-08。設計書6.25・6.124.4）。
  *
- * 1段目の［入力］［出力］［補助］［表示］をそれぞれ開いた写真と、下の欄（前の話・次の話・最新話・保存）の
+ * 1段目の［入力］［出力］［補助］［表示］をそれぞれ開いた写真と、右のまとまり（前の話・最新話・次の話・字数・保存）の
  * 写真を撮る。作者が並びと見た目を写真で確かめるためのもので、良し悪しの判断はしない。
  *
  * `NOVELAI_LOOK=1` のときだけ動く（通常の E2E には入らない）。写真は `lookSupport.ts` の置き場
@@ -72,8 +72,8 @@ const TRAYS: Array<{ tray: ToolTray; name: string }> = [
   { tray: "view", name: "上の列-4-表示" },
 ];
 
-describe.skipIf(!lookEnabled)("見た目の写真：原稿エディターの上の列と下の欄", () => {
-  test("4つの段をそれぞれ開いた写真と、下の欄の写真", async () => {
+describe.skipIf(!lookEnabled)("見た目の写真：原稿エディターの上の列", () => {
+  test("4つの段をそれぞれ開いた写真と、右のまとまりの写真", async () => {
     await withVsCode(
       "見た目の写真：上の列",
       [{ name: EPISODE, text: TEXT }],
@@ -121,14 +121,19 @@ describe.skipIf(!lookEnabled)("見た目の写真：原稿エディターの上�
         await shootWithZoom(page, "上の列-2b-出力-読み上げの段", await clipOf(page, frame, ["#bar", "#rowOutput", "#aloud"]));
         await frame.locator("#aloudToggle").click();
 
-        // 下の欄（前の話・次の話・最新話・保存）と、その下の字数の欄
+        // 右のまとまり（前の話・最新話・次の話・字数・保存）と、押すと重なる字数の内訳
         await dismissWorkbenchHover(page);
-        await shootWithZoom(page, "下の欄", await clipOf(page, frame, ["#bottom", "#foot"]));
-        const bottom = await frame.evaluate(() =>
-          Array.from(document.querySelectorAll("#bottom button")).map((button) => (button.textContent ?? "").trim())
+        await frame.locator("#countsButton").click();
+        await shootWithZoom(page, "上の列-右のまとまりと字数の内訳", await clipOf(page, frame, ["#bar", "#countsPanel"]));
+        await frame.locator("#countsButton").click();
+        const right = await frame.evaluate(() =>
+          Array.from(document.querySelectorAll("#barRight button")).map((button) => ({
+            id: button.id,
+            text: (button.textContent ?? "").trim(),
+          }))
         );
-        await lookNote(`下の欄：${bottom.join("｜")}`);
-        expect(bottom).toEqual(["← 前の話", "次の話 →", "最新話", "保存"]);
+        await lookNote(`右のまとまり：${right.map((button) => button.text).join("｜")}`);
+        expect(right.map((button) => button.id)).toEqual(["prev", "latest", "next", "countsButton", "saveCheck"]);
       },
       { windowSize: { width: 1280, height: 800 } }
     );

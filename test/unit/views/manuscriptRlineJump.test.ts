@@ -205,6 +205,8 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     let pending = null, composePending = null, dictationCaretAtPress = null, composeMenuAt = null, renameHeld = false, renameHoldTimer = null;
     let renameSaveAsked = false, unconfirmed = null, editSeq = 0, saveAskedSeq = 0, saveTimer = null;
     const keepRescue = noop, saveNoAnswer = noop, SAVE_ACCEPT_WAIT_MS = 5000;
+    // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
+    const paintSaveState = noop, saveStateTyped = noop;
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
     const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;

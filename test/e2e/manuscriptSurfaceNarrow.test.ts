@@ -2,7 +2,7 @@
  * 原稿エディターを狭くしたとき、本文の面（組んで書く面・打つ面）の右端の字が窓の外へ
  * 隠れない（画面の自動テスト、設計書6.25・6.11.7・6.113。作者の裁定 2026-10-09）。
  *
- * 原因は提案パネル・原稿エディターの下の段（`manuscriptFootNarrow.test.ts`）と同じ：
+ * 原因は提案パネル・原稿エディターの上の1行（`manuscriptFootNarrow.test.ts`）と同じ：
  * VS Code の編集の列には最小幅 220px があり、窓が狭いと右の列の端が窓の外へ出る。
  * WebView の中からは自分の幅が 220px に見えるので、本文はその幅で折り返し、
  * **見えている幅より右の字が窓の外に隠れていた。** 縦書き（vertical-rl）は右端から
@@ -267,7 +267,7 @@ async function openClipped(session: E2ESession): Promise<Frame> {
   });
   const frame = await openEpisode(page, SECOND, "二話目の本文");
   expect(await activeGroupIndex(page), "2話目が右の列で開いていません").toBe(1);
-  await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "下段に字数が出る", 15_000);
+  await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "字数の内訳に字数が出る", 15_000);
   return frame;
 }
 
@@ -328,7 +328,7 @@ test("広い窓では、本文の面の幅に手を付けない", async () => {
     async (session) => {
       const { page } = session;
       const frame = await openEpisode(page, EPISODE, "零時を指していた");
-      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "下段に字数が出る", 15_000);
+      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "字数の内訳に字数が出る", 15_000);
       for (const vertical of [false, true]) {
         await setVertical(frame, vertical);
         const result = await measure(page, frame);

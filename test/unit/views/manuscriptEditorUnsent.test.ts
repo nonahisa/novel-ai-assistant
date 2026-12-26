@@ -700,17 +700,19 @@ describe("届かないときの知らせの帯", () => {
   });
 
   /*
-    作者の依頼（2026-10-01）：上の赤い帯を、下の欄の「打った字が原稿に
-    入りました」と同じ場所へ赤字で出す。上に帯が出ると本文が押し下がり、
-    書いている行が動く。
+    作者の依頼（2026-10-01）：上の赤い帯を、「打った字が原稿に入りました」と
+    同じ場所へ赤字で出す。上に帯が出ると本文が押し下がり、書いている行が動く。
+    下の段を無くしたあとも、本文の下に出す（設計書6.124.2）。
   */
-  it("**知らせは下の欄（#foot）に、「原稿に入りました」と同じ場所へ出す**", () => {
-    const foot = html.slice(html.indexOf('<div id="foot">'), html.indexOf("</div>", html.indexOf('<div id="foot">')));
-    expect(foot).toContain('id="unsent"');
-    expect(foot).toContain('role="alert"');
-    expect(foot).toContain('id="unsentCopy"');
-    // 「入りました」の #note の直前に置く（出ている間は #note の場所を使う）
-    expect(foot.indexOf('id="unsent"')).toBeLessThan(foot.indexOf('id="note"'));
+  it("**知らせは本文の下（#notices）に、「原稿に入りました」と同じ所へ出す**", () => {
+    const notices = html.slice(html.indexOf('<div id="notices">'), html.indexOf("</div>", html.indexOf('<div id="notices">')));
+    expect(notices).toContain('id="unsent"');
+    expect(notices).toContain('role="alert"');
+    expect(notices).toContain('id="unsentCopy"');
+    // 「入りました」の #note の直前に置く（出ている間は #note を隠す）
+    expect(notices.indexOf('id="unsent"')).toBeLessThan(notices.indexOf('id="note"'));
+    expect(html).toContain("#unsent.open + #note { display: none; }");
+    expect(html).toContain("#saveFail.open ~ #note { display: none; }");
     // 上の帯（本文の上）には、もう置かない
     const surface = html.indexOf('<div id="surface">');
     expect(html.indexOf('id="unsent"')).toBeGreaterThan(surface);
@@ -719,7 +721,7 @@ describe("届かないときの知らせの帯", () => {
   it("赤字はテーマの色から取る（暗いテーマでも読める）", () => {
     const css = html.slice(html.indexOf("#unsent {"), html.indexOf("}", html.indexOf("#unsent {")));
     expect(css).toContain("var(--vscode-errorForeground");
-    // 帯（背景の塗り）にはしない
+    // 目立つ色の背景は塗らない
     expect(css).not.toContain("background:");
   });
 

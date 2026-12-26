@@ -46,7 +46,7 @@ import {
   isChatterCommentRequest,
 } from "./support/chatterFixture";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
-import { footText, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
+import { footText, openEpisode, placeCaretAfter, waitSaved } from "./support/manuscriptFrame";
 import { describeNotices } from "./support/noticeRecord";
 import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -140,19 +140,19 @@ async function openSample(page: Page): Promise<Frame> {
 
 /**
  * 開いてある話へ打ち足して、2回保存する。1回目はその日の起点を置くだけ（統計の作り）、2回目で「今日 +N字」になる。
- * 2回目の記録が下段に届いたこと（＝保存の道が `recordWritingProgress` → 独り言の `noteEdit` まで通った）を確かめる。
+ * 2回目の記録が字数の内訳に届いたこと（＝保存の道が `recordWritingProgress` → 独り言の `noteEdit` まで通った）を確かめる。
  * 原稿の面を押してから打つので、相談パネルに焦点があっても原稿へ戻る
  */
 async function writeAndSave(page: Page, frame: Frame): Promise<void> {
   await placeCaretAfter(frame, "線路の先をじっと見つめた。");
   await page.keyboard.insertText("。");
   await page.keyboard.press("ControlOrMeta+KeyS");
-  await waitUntil(async () => (await footText(frame, "note")).includes("保存しました"), "起点を置く保存が通る", 15_000);
+  await waitSaved(frame, "起点を置く保存が通る");
   await page.keyboard.insertText(CHATTER_TYPED);
   await page.keyboard.press("ControlOrMeta+KeyS");
-  await waitUntil(async () => /この話で今日 \+\d+字/.test(await footText(frame, "counts")), "2回目の保存で下段が「この話で今日 +N字」になる", 30_000).catch(
+  await waitUntil(async () => /この話で今日 \+\d+字/.test(await footText(frame, "counts")), "2回目の保存で字数の内訳が「この話で今日 +N字」になる", 30_000).catch(
     async (error: unknown) => {
-      throw new Error(`${String(error)}（いまの下段：「${await footText(frame, "counts")}」／知らせ：${await footText(frame, "note")}）`);
+      throw new Error(`${String(error)}（いまの字数：「${await footText(frame, "counts")}」／知らせ：${await footText(frame, "note")}）`);
     }
   );
 }

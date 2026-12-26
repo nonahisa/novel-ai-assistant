@@ -172,7 +172,7 @@ export function trimImported(importedLf: string): string {
 }
 
 /**
- * 上書きで消える字数。**原稿エディターの下の欄と同じ数え方**（空白と改行を除いた
+ * 上書きで消える字数。**原稿エディターの字数と同じ数え方**（空白と改行を除いた
  * 純文字数、`countEpisodeChars`）。別の数え方にすると、画面で見ている数と窓の数が合わない。
  */
 export function erasedCharCount(currentLf: string, ext: string): number {

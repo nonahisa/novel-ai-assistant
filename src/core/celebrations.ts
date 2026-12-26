@@ -242,7 +242,7 @@ export function streakNote(entry: Achievement): string | undefined {
   return hasStreak(entry) ? `${entry.streak}${streakUnit(entry)}連続` : undefined;
 }
 
-/** 大きい順。下の欄に1つだけ出すとき、どれを選ぶかに使う */
+/** 大きい順。原稿エディターに1つだけ出すとき、どれを選ぶかに使う */
 const WEIGHT: Record<AchievementKind, number> = {
   daily: 1,
   monthly: 2,
@@ -258,7 +258,7 @@ const CHEER: Record<AchievementKind, string> = {
 };
 
 /**
- * 原稿エディターの下の欄に出す一言。
+ * 原稿エディターの字数の内訳に出す一言。
  *
  * **その日の間だけ出す。** 書いている最中に画面を動かさないよう、ここは
  * 字数の隣に文字で添えるだけにしている。日が替われば出ない。

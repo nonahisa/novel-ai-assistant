@@ -16,6 +16,7 @@ import {
   caretPosition,
   composeText,
   footText,
+  waitSaved,
   openEpisode,
   placeCaretAfter,
   revealFlashLit,
@@ -92,7 +93,7 @@ async function saveAndWaitFor(session: E2ESession, expected: (text: string) => b
   await waitUntil(async () => expected(await fileText(session)), label, 15_000);
 }
 
-test("打った字が Ctrl+S でファイルに入り、「保存しました」が出て、カーソルが動かない", async () => {
+test("打った字が Ctrl+S でファイルに入り、上の［保存］が「保存済み」になって、カーソルが動かない", async () => {
   await withVsCode(
     "保存",
     [{ name: EPISODE, text: "一行目の文。\n二行目の文。\n三行目の文。\n" }],
@@ -110,7 +111,7 @@ test("打った字が Ctrl+S でファイルに入り、「保存しました」
 
       await saveAndWaitFor(session, (text) => text.includes("二行目の短い文。"), "打った字がファイルに入る");
       expect(await fileText(session)).toBe("一行目の文。\n二行目の短い文。\n三行目の文。\n");
-      await waitUntil(async () => (await footText(frame, "note")).includes("保存しました"), "「保存しました」が出る");
+      await waitSaved(frame);
 
       // **保存の前後でカーソルが動かない**（保存のあと描き直されても、同じ行の同じ字の後ろ）
       expect(await caretPosition(frame)).toEqual(before);
@@ -122,7 +123,7 @@ test("打った字が Ctrl+S でファイルに入り、「保存しました」
   );
 });
 
-test("下の欄に「表示倍率 100%」が出て、上の帯の［＋］で 106% になる", async () => {
+test("字数の内訳に「表示倍率 100%」が出て、上の列の［＋］で 106% になる", async () => {
   await withVsCode("表示倍率", [{ name: EPISODE, text: "本文の一行。\n" }], async (session) => {
     const frame = await openEpisode(session.page, EPISODE, "本文の一行");
     await waitUntil(async () => (await footText(frame, "counts")).includes("表示倍率 100%"), "「表示倍率 100%」が出る");
@@ -256,12 +257,12 @@ test(".txt の原稿で《《強調》》の語を選んで Ctrl+Alt+K を押し
       await saveAndWaitFor(session, (text) => !text.includes("《《"), "強調の印が外れてファイルに入る").catch(
         async (error: unknown) => {
           throw new Error(
-            `${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／押す直前の画面の傍点：${emphasisBeforeSave}／下の欄：${await footText(frame, "note")}／操作ログ：${await saveLogLines(session)}）`
+            `${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／押す直前の画面の傍点：${emphasisBeforeSave}／本文の下の一言：${await footText(frame, "note")}／操作ログ：${await saveLogLines(session)}）`
           );
         }
       );
       // 保存のあとで画面からの便が遅れて当たり、文書が戻ることもない
-      await waitUntil(async () => (await footText(frame, "note")).includes("保存しました"), "「保存しました」が出る");
+      await waitSaved(frame);
       expect(await fileText(session)).toBe("前の字と強調と後ろの字。\n");
       expect(await tabIsDirty(session.page, EPISODE), "保存のあと、文書がまた未保存になりました（古い字で戻された）").toBe(false);
     }
@@ -468,7 +469,7 @@ test("Ctrl+Alt+K で強調を外した直後、画面へ届く前に行末へ字
         withTrace
       );
       await saveAndWaitFor(session, (text) => text.includes("あ"), "打った字がファイルに入る").catch(withTrace);
-      await waitUntil(async () => (await footText(frame, "note")).includes("保存しました"), "「保存しました」が出る");
+      await waitSaved(frame);
       expect(
         await fileText(session),
         `外した強調の印が、打った字の便で戻されました（打つ直前の傍点：${emphasisBeforeTyping}／操作ログ：${await rebaseLogLines(session)}）`
@@ -484,7 +485,7 @@ test("Ctrl+Alt+K で強調を外した直後、画面へ届く前に行末へ字
           **ログの1行は、保存より遅れて書かれることがある。** 本体は当て直しの行を
           `void this.logForDocument(...)` で書き、その中で作品の索引（`highlighter.indexFor`）を
           待ってから書く。文書が変わった直後は索引の作り直しと重なるので、遅い機械（ノートPC、
-          2026-10-10）では「保存しました」を見た時点でまだ書かれていないことがある。
+          2026-10-10）では「保存済み」を見た時点でまだ書かれていないことがある。
           5秒まで待ってから確かめる（通っていなければ、待った末に下で落ちる）
         */
         await waitUntil(async () => (await rebaseLogLines(session)).includes("当て直しました"), "操作ログに当て直しの行が書かれる", 5_000).catch(
@@ -552,7 +553,7 @@ test("Ctrl+Alt+K で強調を外した直後に End で行末へ動くと、画�
       await saveAndWaitFor(session, (text) => text.includes("あ"), "打った字がファイルに入る").catch(
         async (error: unknown): Promise<never> => {
           throw new Error(
-            `${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／画面：${JSON.stringify(await composeText(frame))}／下の欄：${await footText(frame, "note")}／保存の記録：${await saveLogLines(session)}）${await report()}`
+            `${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／画面：${JSON.stringify(await composeText(frame))}／本文の下の一言：${await footText(frame, "note")}／保存の記録：${await saveLogLines(session)}）${await report()}`
           );
         }
       );

@@ -29,7 +29,7 @@ export interface ActionEntrance {
 }
 
 /** 原稿エディターの中にある操作のまとまり（目次の見出し） */
-const IN_MANUSCRIPT_EDITOR = keysForHost("原稿エディター（上の列・下の欄・右クリック）");
+const IN_MANUSCRIPT_EDITOR = keysForHost("原稿エディター（上の列・右クリック）");
 
 /**
  * 導き方では当てられない入口（作者の指定、2026-09-03）。

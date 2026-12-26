@@ -157,6 +157,9 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     const sentHistory = [];
     let editSeq = 0, unconfirmed = null, unsentTimer = null, unsentStage = 0, lastAckedSeq = 0, editBase = null, editBaseKey = null, editRefused = false;
     let unsentReadonly = false, unsentCopied = false;
+    // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
+    let typedWaiting = false;
+    const saveStateChanged = noop, saveStateTyped = noop;
     const UNSENT_WAIT_MS = 4000, unsentBar = byId("unsentBar"), conflicts = [];
     const armUnsentCheck = noop, keepRescue = noop, dropRescue = noop, hideUnsent = noop, showUnsent = noop, hearFromHost = noop, noteQuietSend = noop;
     const offerConflict = (text) => { conflicts.push(text); }, updateCount = noop, applyMarksIfMatch = noop, marks = byId("marks");

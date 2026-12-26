@@ -11,6 +11,9 @@ import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHt
  * ここでは画面へ渡る本物のスクリプト（届いたかを確かめる仕組み unsent と、
  * 保存ボタン saveButton の2つの区切り）を切り出して動かす
  * （manuscriptEditorUnsent.test.ts と同じやり方）。
+ *
+ * 保存の様子は、上の1行の［保存］の字で見せる（設計書6.124.4）。字の決め方の総当たりは
+ * saveStateScript.test.ts。ここでは、本物のつなぎで字がそのとおりに替わるかを見る。
  */
 
 const html = buildManuscriptEditorHtml("NONCE123", "vscode-resource:");
@@ -47,6 +50,13 @@ interface Harness {
   /** 画面で押したキー（document の keydown を順に呼ぶ） */
   key(init: Record<string, unknown>): void;
   note(): string;
+  /** 上の［保存］の字 */
+  label(): string;
+  /** 打つ面・組んで書く面の合図（input・compositionstart・compositionend） */
+  face(type: string): void;
+  setComposing(value: boolean): void;
+  setText(text: string): void;
+  unsentOpen(): boolean;
   failOpen(): boolean;
   failText(): string;
   clipboard(): string;
@@ -69,6 +79,7 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     store: {} as { state?: unknown },
     clicks: {} as Record<string, () => void>,
     keydowns: [] as Array<(event: Record<string, unknown>) => void>,
+    faceHandlers: {} as Record<string, Array<(event: Record<string, unknown>) => void>>,
     elements: {} as Record<string, Record<string, unknown>>,
     clipboard: "",
     lastBox: null as null | { value: string },
@@ -78,6 +89,7 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     "fakeClassList",
     `
     let composing = false;
+    let settling = false;
     let pending = null;
     let composePending = null;
     let composeOn = env.composeOn;
@@ -101,6 +113,7 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
           disabled: false,
           textContent: "",
           title: "",
+          dataset: {},
           classList: fakeClassList(),
           addEventListener: (type, fn) => { if (type === "click") env.clicks[id] = fn; },
         };
@@ -128,7 +141,10 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     const window = { addEventListener: () => {} };
     const document = {
       visibilityState: "visible",
-      addEventListener: (type, fn) => { if (type === "keydown") env.keydowns.push(fn); },
+      addEventListener: (type, fn) => {
+        if (type === "keydown") env.keydowns.push(fn);
+        else (env.faceHandlers[type] ??= []).push(fn);
+      },
       getElementById: (id) => element(id),
       createElement: () => ({ value: "", style: {}, select() {} }),
       body: {
@@ -150,7 +166,7 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     function send(force) { composeSend(force); }
     function composeDomToNotation() { return env.text; }
     function composeApplyText(text) { env.text = text; }
-    const compose = {};
+    const compose = { contains: (node) => node === compose };
     const write = {
       get value() { return env.text; },
       set value(text) { env.text = text; },
@@ -164,11 +180,19 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
         takeSaveMessage(message);
       },
       update: (message) => { current = message.text; rescueTakeUpdate(message); },
+      face: (type) => {
+        for (const fn of env.faceHandlers[type] || []) fn({ target: composeOn ? compose : write });
+        // 面の受け口（本物と同じく、変換中でなければすぐ便を送る）
+        if (type === "input" && !composing) composeSend();
+      },
+      setComposing: (value) => { composing = value; },
     };
     `
   )(env, fakeClassList) as {
     receive(message: Record<string, unknown>): void;
     update(message: Record<string, unknown>): void;
+    face(type: string): void;
+    setComposing(value: boolean): void;
   };
 
   return {
@@ -204,6 +228,14 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
       for (const fn of env.keydowns) fn(event);
     },
     note: () => env.noteText,
+    label: () => String(env.elements["saveCheck"]?.textContent ?? ""),
+    face: (type) => api.face(type),
+    setComposing: (value) => api.setComposing(value),
+    setText: (text) => {
+      env.text = text;
+    },
+    unsentOpen: () =>
+      (env.elements["unsent"]?.classList as FakeClassList | undefined)?.contains("open") === true,
     failOpen: () =>
       (env.elements["saveFail"]?.classList as FakeClassList | undefined)?.contains("open") ===
       true,
@@ -214,15 +246,24 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
 }
 
 describe("画面の［保存］ボタン", () => {
-  it("下段の右端にあり（作者の決定 2026-11-08）、保存できなかった知らせは字数の欄（#foot）に出る", () => {
-    const bottom = html.slice(html.indexOf('<div id="bottom">'), html.indexOf('<div id="foot">'));
-    expect(bottom).toMatch(/<button id="saveCheck"[^>]*>保存<\/button>/);
-    const foot = html.slice(html.indexOf('<div id="foot">'), html.indexOf('<div id="menu">'));
-    expect(foot).toMatch(/id="saveFail"/);
+  it("上の1行の右端にあり、保存できなかった知らせは本文の下に出る", () => {
+    const bar = html.slice(html.indexOf('<div id="bar">'), html.indexOf('id="rowInput"'));
+    const ids = [...bar.matchAll(/<button id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.at(-1)).toBe("saveCheck");
+    expect(bar).toMatch(/<button id="saveCheck"[^>]*>保存<\/button>/);
+    const notices = html.slice(html.indexOf('<div id="notices">'), html.indexOf('<div id="menu">'));
+    expect(html.indexOf('<div id="notices">')).toBeGreaterThan(html.indexOf('<div id="surface">'));
+    expect(notices).toMatch(/id="saveFail"/);
     // #note の直前に #unsent がある並びは崩さない（出ている間 #note を隠す CSS が隣を見ている）
-    expect(foot.indexOf('id="unsent"')).toBeLessThan(foot.indexOf('id="note"'));
+    expect(notices.indexOf('id="unsent"')).toBeLessThan(notices.indexOf('id="note"'));
     // #note にはキーの書き方を Mac に合わせる印（data-keys。core/keyLabels.ts）が付く
-    expect(foot).toMatch(/<\/span>\s*<span id="note"[^>]*>/);
+    expect(notices).toMatch(/<\/span>\s*<span id="note"[^>]*>/);
+  });
+
+  it("ボタンの幅は、字が替わっても変わらない（隣のボタンが動くと押し間違える）", () => {
+    // いちばん長い「保存できていません」（9字）が入る幅で固定する
+    expect(html).toMatch(/#saveCheck \{ width: calc\(9em \+ \d+px\); \}/);
+    expect(html).not.toMatch(/#saveCheck\[data-state="[a-z]+"\] \{[^}]*(width|padding|font-size)/);
   });
 
   it("本体の受け口が、受付・結果・届いた返事を保存ボタンの振り分けへ渡す", () => {
@@ -232,16 +273,20 @@ describe("画面の［保存］ボタン", () => {
     expect(handler).toMatch(/takeEditApplied\(message\);[\s\S]{0,200}takeSaveMessage\(message\)/);
   });
 
-  it("Ctrl+S でも［保存］と同じく保存を頼み、結果を下の欄に出す（作者の報告 2026-10-02「反応がない」）", () => {
+  it("Ctrl+S でも［保存］と同じく保存を頼み、結果を上の字に出す（作者の報告 2026-10-02「反応がない」）", () => {
     const h = harness();
     h.update({ type: "update", docKey: "doc", text: "古い本文" });
     h.key({ key: "s", ctrlKey: true });
     const requests = h.posted().filter((m) => m.type === "saveRequest");
     expect(requests).toHaveLength(1);
     h.receive({ type: "saveAccepted", seq: requests[0].seq });
-    expect(h.note()).toBe("保存しています…");
+    expect(h.label()).toBe("保存しています…");
+    h.receive({ type: "editApplied", seq: requests[0].seq, ok: true });
+    h.receive({ type: "docState", unsaved: false });
     h.receive({ type: "saveResult", seq: requests[0].seq, ok: true, chars: 12 });
-    expect(h.note()).toBe("保存しました（12字）");
+    expect(h.label()).toBe("保存済み");
+    // 済んだことは上の字で分かる。本文の下には出さない（設計書6.124.4）
+    expect(h.note()).toBe("");
   });
 
   it("変換中の Ctrl+S・Alt つき・ほかのキーでは保存を頼まない", () => {
@@ -259,12 +304,15 @@ describe("画面の［保存］ボタン", () => {
     h.click("saveCheck");
     const seq = h.posted().find((m) => m.type === "saveRequest")?.seq;
     h.receive({ type: "saveAccepted", seq });
-    expect(h.note()).toBe("保存しています…");
+    h.receive({ type: "editApplied", seq, ok: true });
+    expect(h.label()).toBe("保存しています…");
     // 保存に時間がかかっても「届いていません」は出さない
     h.advance(10000);
     expect(h.failOpen()).toBe(false);
+    expect(h.label()).toBe("保存しています…");
+    h.receive({ type: "docState", unsaved: false });
     h.receive({ type: "saveResult", seq, ok: true, chars: 50 });
-    expect(h.note()).toBe("保存しました（50字）");
+    expect(h.label()).toBe("保存済み");
   });
 
   it("受付のあと30秒たっても結果が無ければ、もう一度押すか Ctrl+S を案内する", () => {
@@ -279,7 +327,7 @@ describe("画面の［保存］ボタン", () => {
     expect(h.failOpen()).toBe(true);
     expect(h.failText()).toMatch(/保存の返事がありません/);
     expect(h.failText()).toMatch(/もう一度［保存］を押すか、Ctrl\+S/);
-    expect(h.note()).not.toBe("保存しています…");
+    expect(h.label()).toBe("保存できていません");
   });
 
   it("「届いていません」のあと受付が遅れて来たら、赤字を下ろして保存を待つ", () => {
@@ -291,7 +339,7 @@ describe("画面の［保存］ボタン", () => {
     expect(h.failOpen()).toBe(true);
     h.receive({ type: "saveAccepted", seq });
     expect(h.failOpen()).toBe(false);
-    expect(h.note()).toBe("保存しています…");
+    expect(h.label()).toBe("保存しています…");
   });
 
   it("「届いていません」のあと打った字が届いた返事が来たら、赤字を下ろして押し直しを促す", () => {
@@ -393,19 +441,18 @@ describe("画面の［保存］ボタン", () => {
     expect(rescue?.docKey).toBe("doc");
   });
 
-  it("返事が来たら「保存しました（N字）」を出し、数秒で戻す", () => {
+  it("返事が来たら「保存済み」になり、時間がたっても変わらない", () => {
     const h = harness();
     h.update({ type: "update", docKey: "doc", text: "古い本文" });
     h.click("saveCheck");
     const seq = h.posted().find((m) => m.type === "saveRequest")?.seq;
     h.receive({ type: "editApplied", seq, ok: true });
+    h.receive({ type: "docState", unsaved: false });
     h.receive({ type: "saveResult", seq, ok: true, chars: 1234 });
-    expect(h.note()).toBe("保存しました（1234字）");
+    expect(h.label()).toBe("保存済み");
     expect(h.failOpen()).toBe(false);
-    h.advance(3000);
-    // 3秒たっても見えている（すぐ消えると読めない）
-    expect(h.note()).toBe("保存しました（1234字）");
-    h.advance(10000);
+    h.advance(60000);
+    expect(h.label()).toBe("保存済み");
     expect(h.note()).toBe("");
   });
 
@@ -443,16 +490,18 @@ describe("画面の［保存］ボタン", () => {
     expect(h.failText()).toMatch(/本文をコピー/);
   });
 
-  it("遅れて「保存できた」が届いたら、赤字を下ろして「保存しました」に変える", () => {
+  it("遅れて「保存できた」が届いたら、赤字を下ろして「保存済み」に変える", () => {
     const h = harness();
     h.update({ type: "update", docKey: "doc", text: "古い本文" });
     h.click("saveCheck");
     const seq = h.posted().find((m) => m.type === "saveRequest")?.seq;
     h.advance(3500);
     expect(h.failOpen()).toBe(true);
+    h.receive({ type: "editApplied", seq, ok: true });
+    h.receive({ type: "docState", unsaved: false });
     h.receive({ type: "saveResult", seq, ok: true, chars: 9 });
     expect(h.failOpen()).toBe(false);
-    expect(h.note()).toBe("保存しました（9字）");
+    expect(h.label()).toBe("保存済み");
   });
 
   it("前に押した分の返事は、あとで押した分の結果として扱わない", () => {
@@ -461,9 +510,112 @@ describe("画面の［保存］ボタン", () => {
     h.click("saveCheck");
     const first = h.posted().filter((m) => m.type === "saveRequest")[0]?.seq;
     h.click("saveCheck");
+    h.receive({ type: "docState", unsaved: false });
     h.receive({ type: "saveResult", seq: first, ok: true, chars: 1 });
-    expect(h.note()).toBe("");
+    expect(h.label()).toBe("保存しています…");
     h.advance(3100);
     expect(h.failOpen()).toBe(true);
+    expect(h.label()).toBe("保存できていません");
+  });
+});
+
+describe("上の［保存］の字（設計書6.124.4）", () => {
+  /** 本文が届き、文書に未保存が無いと知らされた画面 */
+  function savedScreen(options: { composeOn?: boolean } = {}): Harness {
+    const h = harness({ ...options, text: "本文" });
+    h.update({ type: "update", docKey: "doc", text: "本文" });
+    h.receive({ type: "docState", unsaved: false });
+    h.advance(0);
+    expect(h.label()).toBe("保存済み");
+    return h;
+  }
+
+  it("未保存かの知らせが1度も来ていない間は「保存」（保存済みと書かない）", () => {
+    const h = harness({ text: "本文" });
+    h.update({ type: "update", docKey: "doc", text: "本文" });
+    h.advance(60_000);
+    expect(h.label()).toBe("保存");
+  });
+
+  for (const composeOn of [true, false]) {
+    it(`${composeOn ? "組んで書く面" : "打つ面"}：打つと「保存」。返事が来ても、文書が未保存なら「保存」のまま`, () => {
+      const h = savedScreen({ composeOn });
+      h.setText("本文と続き");
+      h.face("input");
+      expect(h.label()).toBe("保存");
+      const seq = h.posted().find((m) => m.type === "edit")?.seq;
+      // 拡張機能は、返事より先に「文書が未保存になった」を送る
+      h.receive({ type: "docState", unsaved: true });
+      h.receive({ type: "editApplied", seq, ok: true });
+      h.advance(10_000);
+      expect(h.label()).toBe("保存");
+      // 自動保存などで保存された
+      h.receive({ type: "docState", unsaved: false });
+      expect(h.label()).toBe("保存済み");
+    });
+
+    it(`${composeOn ? "組んで書く面" : "打つ面"}：変換中は「保存」。取り消せば「保存済み」へ戻る`, () => {
+      const h = savedScreen({ composeOn });
+      h.setComposing(true);
+      h.face("compositionstart");
+      h.setText("本文か");
+      h.face("input");
+      h.advance(2_000);
+      expect(h.label()).toBe("保存");
+      // 取り消した（字は元どおりで、便は出ない）
+      h.setText("本文");
+      h.face("input");
+      h.setComposing(false);
+      h.face("compositionend");
+      h.advance(1_000);
+      expect(h.posted().filter((m) => m.type === "edit")).toHaveLength(0);
+      expect(h.label()).toBe("保存済み");
+    });
+  }
+
+  it("変換の終わりの合図が落ちても、変換中の印が下りれば字は戻る（「保存」のまま固まらない）", () => {
+    const h = savedScreen();
+    h.setComposing(true);
+    h.face("compositionstart");
+    h.advance(1_000);
+    expect(h.label()).toBe("保存");
+    h.setComposing(false);
+    h.advance(1_000);
+    expect(h.label()).toBe("保存済み");
+  });
+
+  it("打った字が入らない赤字（#unsent）が出ている間は、文書に未保存が無くても「保存できていません」", () => {
+    const h = savedScreen();
+    h.setText("本文と届かない字");
+    h.face("input");
+    h.advance(3_900);
+    expect(h.label()).toBe("保存");
+    h.advance(200);
+    expect(h.unsentOpen()).toBe(true);
+    expect(h.label()).toBe("保存できていません");
+    // どんな知らせが来ても、赤字が出ている間は変わらない
+    h.receive({ type: "docState", unsaved: false });
+    expect(h.label()).toBe("保存できていません");
+    h.click("saveCheck");
+    expect(h.label()).toBe("保存できていません");
+    // 入ったら赤字が下り、上の字も戻る
+    const seq = h.posted().filter((m) => m.type === "edit").at(-1)?.seq;
+    h.receive({ type: "docState", unsaved: true });
+    h.receive({ type: "editApplied", seq, ok: true });
+    expect(h.unsentOpen()).toBe(false);
+    expect(h.label()).toBe("保存しています…");
+  });
+
+  it("保存できなかった赤字（#saveFail）が出ている間は「保存できていません」", () => {
+    const h = savedScreen();
+    h.click("saveCheck");
+    expect(h.label()).toBe("保存しています…");
+    const seq = h.posted().find((m) => m.type === "saveRequest")?.seq;
+    h.receive({ type: "saveAccepted", seq });
+    h.receive({ type: "saveResult", seq, ok: false, reason: "読み取り専用のファイルです" });
+    expect(h.failOpen()).toBe(true);
+    expect(h.label()).toBe("保存できていません");
+    h.receive({ type: "docState", unsaved: false });
+    expect(h.label()).toBe("保存できていません");
   });
 });

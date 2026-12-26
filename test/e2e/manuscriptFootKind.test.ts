@@ -1,14 +1,14 @@
 /**
- * 原稿エディターの下段（画面の自動テスト、設計書6.25・6.109・6.113）。
+ * 原稿エディターの字数の内訳（上の1行の字数を押すと出る。前は下段。画面の自動テスト、設計書6.25・6.109・6.113）。
  *
  * 実機確認リスト 0.76.5〜0.82.3 の節の項目を機械へ移したもの（2026-10-04）：
- * - 作品の種類を変えると、**開き直さなくても**下段の目安が変わる（エッセイ「読了 約N分」・
+ * - 作品の種類を変えると、**開き直さなくても**目安が変わる（エッセイ「読了 約N分」・
  *   台本「約N分」・漫画の原作「Nページ・Nコマ」・歌詞「N連・N行」。小説は出ない）
- * - 下段が「この話で今日 +N字」になり、**第1話で1日の目標に届くと、先に開いてあった第2話の
+ * - 内訳が「この話で今日 +N字」になり、**第1話で1日の目標に届くと、先に開いてあった第2話の
  *   タブへ切り替えたときにも「今日の目標に届きました」が出る**
  *
  * 数え方そのものは単体テスト（`core/kindMeasure.test.ts`・`core/celebrations.test.ts`）が見ている。
- * ここで見るのは**本物の画面の下段に出る字**である。見た目の良し悪しは見ていない。**AI は呼ばない。**
+ * ここで見るのは**本物の画面の内訳に出る字**である。見た目の良し悪しは見ていない。**AI は呼ばない。**
  */
 import { readdir } from "node:fs/promises";
 import * as path from "node:path";
@@ -44,18 +44,18 @@ const MIXED_TEXT = [
   "",
 ].join("\n");
 
-test("作品の種類を変えると、開いたままの原稿の下段に、種類ごとの目安が出て、小説へ戻すと消える", async () => {
-  await withVsCode("下段の目安", [{ name: "001_はじまり.txt", text: MIXED_TEXT }], async (session) => {
+test("作品の種類を変えると、開いたままの原稿の字数の内訳に、種類ごとの目安が出て、小説へ戻すと消える", async () => {
+  await withVsCode("字数の目安", [{ name: "001_はじまり.txt", text: MIXED_TEXT }], async (session) => {
     const frame = await openEpisode(session.page, "001_はじまり.txt", "一行目の歌詞");
     const counts = () => footText(frame, "counts");
     const expectCounts = async (pattern: RegExp, label: string) => {
       await waitUntil(async () => pattern.test(await counts()), label, 30_000).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（いまの下段：「${await counts()}」）`);
+        throw new Error(`${String(error)}（いまの内訳：「${await counts()}」）`);
       });
     };
 
     // 小説：目安は出ない（「このファイル N字」のあとに括弧が付かない）
-    await waitUntil(async () => (await counts()).includes("このファイル"), "下段に字数が出る", 15_000);
+    await waitUntil(async () => (await counts()).includes("このファイル"), "内訳に字数が出る", 15_000);
     expect(await counts()).not.toMatch(/このファイル [\d,]+字（/);
 
     // 開き直さずに、種類ごとの目安が出る
@@ -74,11 +74,11 @@ test("作品の種類を変えると、開いたままの原稿の下段に、�
   });
 });
 
-test("下段は「この話で今日 +N字」になり、第1話で1日の目標に届くと、開いてあった第2話のタブにも「今日の目標に届きました」が出る", async () => {
+test("字数の内訳は「この話で今日 +N字」になり、第1話で1日の目標に届くと、開いてあった第2話のタブにも「今日の目標に届きました」が出る", async () => {
   const first = { name: "001_はじまり.txt", text: "一行目の文。\n" };
   const second = { name: "002_つづき.txt", text: "二話目の本文。\n" };
   await withVsCode(
-    "下段の今日の目標",
+    "字数の今日の目標",
     [first, second],
     async (session) => {
       const { page } = session;
@@ -93,10 +93,10 @@ test("下段は「この話で今日 +N字」になり、第1話で1日の目標
       */
       await waitUntil(
         async () => (await footText(secondFrame, "counts")).includes("この話で今日 0字"),
-        "第2話の下段に「この話で今日 0字」が届く",
+        "第2話の内訳に「この話で今日 0字」が届く",
         20_000
       ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（いまの下段：「${await footText(secondFrame, "counts")}」）`);
+        throw new Error(`${String(error)}（いまの内訳：「${await footText(secondFrame, "counts")}」）`);
       });
 
       // 第1話へ戻って、1日の目標（20字）を超えて打ち、保存する
@@ -117,10 +117,10 @@ test("下段は「この話で今日 +N字」になり、第1話で1日の目標
       await page.keyboard.insertText("あ".repeat(30));
       await page.keyboard.press("ControlOrMeta+KeyS");
 
-      // 第1話の下段：この話で今日 +30字、目標に届いた一言
+      // 第1話の内訳：この話で今日 +30字、目標に届いた一言
       await waitUntil(
         async () => /この話で今日 \+30字/.test(await footText(firstFrame, "counts")),
-        "第1話の下段が「この話で今日 +30字」になる",
+        "第1話の内訳が「この話で今日 +30字」になる",
         20_000
       );
       await waitUntil(
@@ -134,17 +134,17 @@ test("下段は「この話で今日 +N字」になり、第1話で1日の目標
       const front = await frontManuscript(page, "二話目の本文");
       await waitUntil(
         async () => (await cheerText(front)).includes("今日の目標に届きました"),
-        "第2話の下段にも「今日の目標に届きました」が出る",
+        "第2話の内訳にも「今日の目標に届きました」が出る",
         20_000
       );
       // 第2話そのものは書いていないので、この話の今日は0字のまま
-      // （タブを戻したときにも下段は測り直しの便で届き直すので、待って読む）
+      // （タブを戻したときにも字数は測り直しの便で届き直すので、待って読む）
       await waitUntil(
         async () => (await footText(front, "counts")).includes("この話で今日 0字"),
-        "第2話の下段は「この話で今日 0字」のまま",
+        "第2話の内訳は「この話で今日 0字」のまま",
         20_000
       ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（いまの下段：「${await footText(front, "counts")}」）`);
+        throw new Error(`${String(error)}（いまの内訳：「${await footText(front, "counts")}」）`);
       });
     },
     { settings: { "novelai.stats.dailyGoal": 20 } }
@@ -185,7 +185,7 @@ async function waitForStatsBaseline(workFolder: string, net: number): Promise<St
   return last;
 }
 
-/** 下の欄の、目標に届いたときの一言（字数の右。`#cheer`） */
+/** 字数の内訳のいちばん上の、目標に届いたときの一言（`#cheer`） */
 async function cheerText(frame: Frame): Promise<string> {
   return frame.evaluate(() => document.getElementById("cheer")?.textContent ?? "");
 }

@@ -2,7 +2,7 @@
  * 原稿エディターのキーと右クリック（画面の自動テスト、設計書6.25.9・6.25.10・6.113。仕分け 2026-10-12 の
  * 束 E8 を移したもの。作者の裁定「仕分けて機械の分から減らす」）。
  *
- * 1. 打ってから Ctrl+S を押すと、下の欄に「保存しています…」→「保存しました（N字）」が出て、ファイルに入る
+ * 1. 打ってから Ctrl+S を押すと、上の［保存］が「保存しています…」→「保存済み」と変わり、ファイルに入る
  *    （実機確認リスト 267 行。**変換中の Ctrl+S が日本語入力に任されるかは見られない**——IME の本物の変換は
  *    届かない。作者の手に残す）
  * 2. メモのキー（校正・メモパネルを開く）を作者が別のキーへ替えても、同じく横に開き、作品を訊かれない。
@@ -27,6 +27,8 @@ import {
   classOpen,
   composeText,
   footText,
+  saveLabel,
+  waitSaved,
   memoPanelFrame,
   openEpisode,
   placeCaretAfter,
@@ -43,11 +45,11 @@ async function fileText(session: E2ESession): Promise<string> {
   return (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
 }
 
-/* ── 1. Ctrl+S と下の欄 ── */
+/* ── 1. Ctrl+S と上の［保存］の字 ── */
 
-test("原稿エディターで打って Ctrl+S を押すと、下の欄に「保存しています…」のあと「保存しました（N字）」が出て、ファイルに入る", async () => {
+test("原稿エディターで打って Ctrl+S を押すと、上の［保存］が「保存しています…」のあと「保存済み」になり、ファイルに入る", async () => {
   await withVsCode(
-    "Ctrl+S の下の欄",
+    "Ctrl+S の上の字",
     [{ name: EPISODE, text: "一行目の文。\n二行目の文。\n三行目の文。\n" }],
     async (session) => {
       const { page } = session;
@@ -57,44 +59,44 @@ test("原稿エディターで打って Ctrl+S を押すと、下の欄に「保
       await waitUntil(async () => (await composeText(frame)).includes("二行目の短い文。"), "打った字が画面に出る");
 
       /*
-        **下の欄の移り変わりを、画面の中で全部書き留める。** 「保存しています…」は受付から結果までの
+        **上の［保存］の字の移り変わりを、画面の中で全部書き留める。** 「保存しています…」は受付から結果までの
         一瞬しか出ない（ふだん0.1秒に満たない）ので、外から刻んで見ると取りこぼす。受付と結果は
         別々の便で届く（`features/manuscriptEditor.ts` の saveAccepted と saveResult）ので、
         書き換わるたびに呼ばれる見張り（MutationObserver）なら両方を拾える
       */
       await frame.evaluate(() => {
-        const note = document.getElementById("note");
+        const button = document.getElementById("saveCheck");
         const seen: string[] = [];
-        (window as unknown as { __e2eNoteSeen: string[] }).__e2eNoteSeen = seen;
-        if (!note) return;
-        new MutationObserver(() => seen.push(note.textContent ?? "")).observe(note, {
+        (window as unknown as { __e2eSaveSeen: string[] }).__e2eSaveSeen = seen;
+        if (!button) return;
+        new MutationObserver(() => seen.push(button.textContent ?? "")).observe(button, {
           childList: true,
           characterData: true,
           subtree: true,
         });
       });
-      const noteSeen = () => frame.evaluate(() => (window as unknown as { __e2eNoteSeen?: string[] }).__e2eNoteSeen ?? []);
+      const labelsSeen = () => frame.evaluate(() => (window as unknown as { __e2eSaveSeen?: string[] }).__e2eSaveSeen ?? []);
 
       await page.keyboard.press("ControlOrMeta+KeyS");
       await waitUntil(async () => (await fileText(session)).includes("二行目の短い文。"), "Ctrl+S で打った字がファイルに入る", 15_000).catch(
         async (error: unknown) => {
-          throw new Error(`${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／下の欄の移り変わり：${JSON.stringify(await noteSeen())}）`);
+          throw new Error(`${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／上の字の移り変わり：${JSON.stringify(await labelsSeen())}）`);
         }
       );
-      await waitUntil(async () => /保存しました（\d+字）/.test(await footText(frame, "note")), "下の欄に「保存しました（N字）」が出る", 15_000).catch(
+      await waitSaved(frame).catch(
         async (error: unknown) => {
           throw new Error(
-            `${String(error)}（いまの下の欄：${JSON.stringify(await footText(frame, "note"))}／移り変わり：${JSON.stringify(await noteSeen())}／` +
+            `${String(error)}（いまの上の字：${JSON.stringify(await saveLabel(frame))}／移り変わり：${JSON.stringify(await labelsSeen())}／` +
               `警告の帯：${await classOpen(frame, "saveFail")}）`
           );
         }
       );
-      const seen = await noteSeen();
+      const seen = await labelsSeen();
       expect(seen, `「保存しています…」が一度も出ていません（移り変わり：${JSON.stringify(seen)}）`).toContain("保存しています…");
-      const savedAt = seen.findIndex((text) => /保存しました（\d+字）/.test(text));
-      expect(seen.indexOf("保存しています…"), `「保存しています…」が「保存しました」より後です（${JSON.stringify(seen)}）`).toBeLessThan(savedAt);
-      const chars = Number(/保存しました（(\d+)字）/.exec(await footText(frame, "note"))?.[1] ?? "0");
-      expect(chars, "「保存しました（N字）」の字数が0です").toBeGreaterThan(0);
+      expect(seen.at(-1), `「保存済み」で終わっていません（${JSON.stringify(seen)}）`).toBe("保存済み");
+      expect(seen.indexOf("保存しています…"), `「保存しています…」が「保存済み」より後です（${JSON.stringify(seen)}）`).toBeLessThan(seen.lastIndexOf("保存済み"));
+      // 前の「保存しました（N字）」は出さない（上の字で足りる。設計書6.124.4）
+      expect(await footText(frame, "note")).not.toContain("保存しました");
       expect(await classOpen(frame, "saveFail"), "保存できなかったときの赤い帯が出ています").toBe(false);
       expect(await fileText(session)).toBe("一行目の文。\n二行目の短い文。\n三行目の文。\n");
     }
@@ -239,7 +241,7 @@ test("選んで右クリック「切り取り」で字が消え、別の所で�
       await pressMenu(frame, "切り取り");
       await waitUntil(async () => !(await composeText(frame)).includes("二行目"), "切り取った字が画面から消える", 10_000).catch(async (error: unknown) => {
         throw new Error(
-          `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／下の欄：${JSON.stringify(await footText(frame, "note"))}／` +
+          `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／本文の下の一言：${JSON.stringify(await footText(frame, "note"))}／` +
             `クリップボード：${JSON.stringify(await app.evaluate(({ clipboard }) => clipboard.readText()).catch(() => "読めない"))}）`
         );
       });
@@ -252,7 +254,7 @@ test("選んで右クリック「切り取り」で字が消え、別の所で�
       await waitUntil(async () => (await composeText(frame)).includes("三行目の文。二行目"), "貼り付けた字が三行目の終わりに入る", 10_000).catch(
         async (error: unknown) => {
           throw new Error(
-            `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／下の欄：${JSON.stringify(await footText(frame, "note"))}／` +
+            `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／本文の下の一言：${JSON.stringify(await footText(frame, "note"))}／` +
               `クリップボード：${JSON.stringify(await app.evaluate(({ clipboard }) => clipboard.readText()).catch(() => "読めない"))}）`
           );
         }
@@ -264,10 +266,10 @@ test("選んで右クリック「切り取り」で字が消え、別の所で�
       await page.keyboard.press("ControlOrMeta+KeyS");
       await waitUntil(async () => (await fileText(session)) === "一行目の文。\nの文。\n三行目の文。二行目\n", "切り取りと貼り付けがファイルに入る", 15_000).catch(
         async (error: unknown) => {
-          throw new Error(`${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／下の欄：${JSON.stringify(await footText(frame, "note"))}）`);
+          throw new Error(`${String(error)}（ファイル：${JSON.stringify(await fileText(session))}／本文の下の一言：${JSON.stringify(await footText(frame, "note"))}）`);
         }
       );
-      await waitUntil(async () => (await footText(frame, "note")).includes("保存しました"), "「保存しました」が出る", 15_000);
+      await waitSaved(frame);
       expect(await classOpen(frame, "saveFail"), "保存のあと、上に警告の帯（保存できなかった）が出ています").toBe(false);
 
       /* ── Ctrl+Z で、貼り付け → 切り取りの順に戻る ── */

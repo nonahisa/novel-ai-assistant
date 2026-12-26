@@ -1,6 +1,7 @@
 /**
- * 原稿エディターを狭くしたとき、下の段（ボタンの段と字数の段）の文が右で切れずに折り返す
- * （画面の自動テスト、設計書6.25・6.11.7・6.113）。
+ * 原稿エディターを狭くしたとき、上の1行・字数の内訳の文が右で切れずに折り返す
+ * （画面の自動テスト、設計書6.25・6.11.7・6.113・6.124.4）。1.35.0 までは下の段（ボタンの段と
+ * 字数の段）にあり、そこで見つかった切れ方を、移した先で見張る。
  *
  * 実機確認リスト 4544 行の写真（2026-10-09）：窓を狭くすると、真ん中の列の下に
  * 「作品 93字／このファイル 93字／この…」と出て、右で切れていた。提案パネルと同じ原因
@@ -8,8 +9,8 @@
  * （2026-10-09）：**狭いときは折り返して全部読めるようにする。広いときの見た目は変えない。**
  *
  * 確かめること：
- * - 狭い窓で、下の段の字数の文・ボタンのどれも、見える幅の右へはみ出さない
- * - 広い窓では、何も詰めない（下の段の最大幅が空のまま）
+ * - 狭い窓で、上の1行のボタン・開いた字数の内訳のどれも、見える幅の右へはみ出さない
+ * - 広い窓では、何も詰めない（上の1行と内訳の置き場の最大幅が空のまま）
  *
  * **AI は呼ばない。** 見本の話だけを使う。
  */
@@ -44,9 +45,8 @@ interface Measure {
   frameWidth: number;
   /** 見える幅の右へはみ出した要素 */
   overflowing: string[];
-  /** 下の段に詰めた最大幅（空なら詰めていない） */
-  footMaxWidth: string;
-  bottomMaxWidth: string;
+  /** 上の1行・内訳の置き場・知らせの置き場に詰めた最大幅（空なら詰めていない） */
+  maxWidths: string[];
 }
 
 /**
@@ -62,28 +62,25 @@ async function measure(page: Page, frame: Frame): Promise<Measure> {
   const width = (await frameLayer(page, frame)).visibleWidth;
   const inside = await frame.evaluate((visible) => {
     const overflowing: string[] = [];
-    document.querySelectorAll("#bottom > *, #foot > *").forEach((element) => {
+    document.querySelectorAll("#bar button, #countsPanel, #countsPanel *").forEach((element) => {
       const box = element.getBoundingClientRect();
       if (box.width === 0 && box.height === 0) return;
       if (box.right > visible + 1) {
         overflowing.push(`${element.tagName.toLowerCase()}#${element.id}「${(element.textContent ?? "").slice(0, 12)}」右端${Math.round(box.right)}`);
       }
     });
-    const foot = document.getElementById("foot") as HTMLElement;
-    const bottom = document.getElementById("bottom") as HTMLElement;
     return {
       frameWidth: document.documentElement.clientWidth,
       overflowing,
-      footMaxWidth: foot.style.maxWidth,
-      bottomMaxWidth: bottom.style.maxWidth,
+      maxWidths: ["bar", "overlayTop", "notices"].map((id) => (document.getElementById(id) as HTMLElement).style.maxWidth),
     };
   }, width);
   return { width, ...inside };
 }
 
-test("狭い窓で、原稿エディターの下の段は右で切れずに折り返す", async () => {
+test("狭い窓で、原稿エディターの上の1行と字数の内訳は右で切れずに折り返す", async () => {
   await withVsCode(
-    "下の段・狭い",
+    "上の1行・狭い",
     [
       { name: EPISODE, text: TEXT },
       { name: SECOND, text: "二話目の本文。\n" },
@@ -121,15 +118,16 @@ test("狭い窓で、原稿エディターの下の段は右で切れずに折�
         secondColumn === panelColumn && secondColumn === groups.length - 1,
         `2話目が提案パネルのある右の列に開いていません（列とタブ：${JSON.stringify(groups)}）`
       ).toBe(true);
-      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "下段に字数が出る", 15_000);
+      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "内訳に字数が出る", 15_000);
 
+      await frame.locator("#countsButton").click();
       let last: Measure | undefined;
       await waitUntil(
         async () => {
           last = await measure(page, frame);
           return last.width > 0 && last.overflowing.length === 0;
         },
-        "下の段が、窓の中で見えている幅に収まる",
+        "上の1行と内訳が、窓の中で見えている幅に収まる",
         10_000
       ).catch(() => undefined);
       const result = last as Measure;
@@ -144,53 +142,46 @@ test("狭い窓で、原稿エディターの下の段は右で切れずに折�
 });
 
 /**
- * 列が窓の外へ出ていなくても、列そのものが狭ければ字数の行を「／」で折り返す
+ * 列が窓の外へ出ていなくても、列そのものが狭いときに字数を右で切らない
  * （作者の実機、2026-10-10。0.101.11）。
  *
  * 左の列を約190pxまで狭めると、ボタンの段は折り返したのに、字数の行だけ
  * 「作品 17,841字 ／ このファイル 5,563字 ／ この話…」と右で切れていた。0.100.6 の直しは
- * 列が窓の外へ出たとき（body.clipped）だけ折り返しを許していたため。
+ * 列が窓の外へ出たときだけ折り返しを許していたため。いまは内訳に、数を1行に1つずつ出す。
  *
  * 列の幅を190pxへ縮める操作（境目のドラッグ）は VS Code の版で動きが変わるので、
- * ここでは**下の欄の幅だけを190pxに絞って**、本物の Chromium の組版で字数の行が
- * 欄に収まるか・区切りの塊の中で切れていないかを測る（窓の外へは出ないので clipped は付かない）。
+ * ここでは**内訳の幅だけを190pxに絞って**、本物の Chromium の組版で字数が
+ * 欄に収まるか・1つの数の中で切れていないかを測る。
  */
-test("列そのものが狭いときも、字数の行は「／」の区切りで折り返して欄に収まる", async () => {
+test("列そのものが狭いときも、字数の内訳は1行に1つずつ、数の途中で切れずに欄へ収まる", async () => {
   await withVsCode(
-    "下の段・列が狭い",
+    "字数の内訳・列が狭い",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
       const { page } = session;
       const frame = await openEpisode(page, EPISODE, "零時を指していた");
       /*
-        **作品の合計が届くまで待つ。** 下段の字数は2便に分かれて届く——「このファイル」は開いて
+        **作品の合計が届くまで待つ。** 字数は2便に分かれて届く——「このファイル」は開いて
         すぐの count、「作品」「この話で今日」は全話を数え終えてからの counts
         （`manuscriptEditor.ts` の `sendFootCounts`）。「このファイル」が出た瞬間に塊を数えると、
         遅い機械では「このファイル」「表示倍率」の2つしか無い（ノートPC・1.141.0、2026-10-11 の
         「expected 2 to be greater than or equal to 3」。10-10 の manuscriptFootKind も同じ形）
       */
-      await waitUntil(async () => (await footText(frame, "counts")).includes("作品 "), "下段に作品の合計の字数が出る", 30_000).catch(
+      await waitUntil(async () => (await footText(frame, "counts")).includes("作品 "), "内訳に作品の合計の字数が出る", 30_000).catch(
         async (error: unknown) => {
-          throw new Error(`${String(error)}（いまの下段：「${await footText(frame, "counts")}」）`);
+          throw new Error(`${String(error)}（いまの内訳：「${await footText(frame, "counts")}」）`);
         }
       );
 
-      const wide = await frame.evaluate(() => {
-        const pieces = Array.from(document.querySelectorAll("#counts > span"));
-        return { tops: [...new Set(pieces.map((piece) => Math.round(piece.getBoundingClientRect().top)))].length, count: pieces.length };
-      });
-      // 広いときは今までどおり1行（塊がすべて同じ高さに並ぶ）
-      expect(wide.count, "字数が区切りの塊に分かれていません").toBeGreaterThanOrEqual(3);
-      expect(wide.tops, "広い列なのに字数の行が折り返しています").toBe(1);
-
+      await frame.locator("#countsButton").click();
       const narrow = await frame.evaluate(() => {
-        const foot = document.getElementById("foot") as HTMLElement;
-        foot.style.width = "190px";
-        foot.style.maxWidth = "190px";
-        const right = foot.getBoundingClientRect().right;
+        const panel = document.getElementById("countsPanel") as HTMLElement;
+        panel.style.width = "190px";
+        panel.style.maxWidth = "190px";
+        const right = panel.getBoundingClientRect().right;
         const pieces = Array.from(document.querySelectorAll("#counts > span")) as HTMLElement[];
         return {
-          clipped: document.body.classList.contains("clipped"),
+          count: pieces.length,
           rows: [...new Set(pieces.map((piece) => Math.round(piece.getBoundingClientRect().top)))].length,
           overflowing: pieces
             .filter((piece) => piece.getBoundingClientRect().right > right + 1)
@@ -199,32 +190,40 @@ test("列そのものが狭いときも、字数の行は「／」の区切り�
           split: pieces.filter((piece) => piece.getClientRects().length > 1 || piece.getBoundingClientRect().height > 30).map((piece) => piece.textContent ?? ""),
         };
       });
-      expect(narrow.clipped, "列は窓の外へ出ていないはず（clipped が付いています）").toBe(false);
-      expect(narrow.overflowing, "字数の行が欄の右へはみ出しています").toEqual([]);
-      expect(narrow.rows, "狭い欄なのに字数の行が折り返していません").toBeGreaterThan(1);
-      expect(narrow.split, "区切りの塊の中で行が分かれています").toEqual([]);
-      // 文字そのものは今までと同じ（「 ／ 」でつないだ形）
-      expect(await footText(frame, "counts")).toMatch(/このファイル [\d,]+字 ／ /);
+      expect(narrow.count, "字数が1つずつの塊に分かれていません").toBeGreaterThanOrEqual(3);
+      expect(narrow.overflowing, "字数が欄の右へはみ出しています").toEqual([]);
+      expect(narrow.rows, "数が1行に1つずつ並んでいません").toBe(narrow.count);
+      expect(narrow.split, "1つの数の中で行が分かれています").toEqual([]);
     },
     { windowSize: { width: 1600, height: 900 } }
   );
 });
 
-test("広い窓では、原稿エディターの下の段に手を付けない", async () => {
+test("広い窓では、原稿エディターの上の1行に手を付けず、1段に収まる", async () => {
   await withVsCode(
-    "下の段・広い",
+    "上の1行・広い",
     [{ name: EPISODE, text: TEXT }],
     async (session) => {
       const { page } = session;
       const frame = await openEpisode(page, EPISODE, "零時を指していた");
-      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "下段に字数が出る", 15_000);
+      await waitUntil(async () => (await footText(frame, "counts")).includes("このファイル"), "内訳に字数が出る", 15_000);
       const result = await measure(page, frame);
 
       expect(result.width, "列が広くなっていません").toBeGreaterThan(420);
       expect(result.overflowing).toEqual([]);
-      // 切れていないときは、下の段の幅に手を付けない（広いときの見た目を変えない）
-      expect(result.footMaxWidth).toBe("");
-      expect(result.bottomMaxWidth).toBe("");
+      // 切れていないときは、幅に手を付けない（広いときの見た目を変えない）
+      expect(result.maxWidths).toEqual(["", "", ""]);
+      const rows = await frame.evaluate(
+        () =>
+          new Set(
+            // 閉じた段のボタン（大きさ0）は数えない
+            Array.from(document.querySelectorAll("#bar button"))
+              .map((button) => button.getBoundingClientRect())
+              .filter((box) => box.height > 0)
+              .map((box) => Math.round((box.top + box.bottom) / 2))
+          ).size
+      );
+      expect(rows, "広い窓なのに、上の1行が2段に分かれています").toBe(1);
     },
     { windowSize: { width: 1600, height: 900 } }
   );

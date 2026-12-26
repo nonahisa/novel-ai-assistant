@@ -59,7 +59,7 @@ async function bigger(session: E2ESession, frame: Frame, times: number): Promise
     await session.page.waitForTimeout(150);
   }
   await session.page.waitForTimeout(800);
-  console.log("[look] 大きくしたあとの下の欄:", await footText(frame, "counts"));
+  console.log("[look] 大きくしたあとの字数の内訳:", await footText(frame, "counts"));
 }
 
 describe.skipIf(!lookEnabled)("見た目の写真：原稿エディター", () => {

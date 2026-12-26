@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { createDocStateReporter } from "../core/docStateReporter";
 import * as vscode from "vscode";
 import {
   describeCurrentFont,
@@ -354,7 +355,7 @@ interface OpenManuscript {
    */
   revealLine(line: number, caret?: RevealCaret): void;
   /**
-   * 下段の字数を測り直す（作者の指示、2026-08-29）。
+   * 字数と今日の量を測り直す（作者の指示、2026-08-29）。
    *
    * **保存のあと、執筆量を記録し終えてから呼ぶ**（`extension.ts`）。
    * 保存の知らせを自分で拾うと、記録より先に読むことがあり、
@@ -362,7 +363,7 @@ interface OpenManuscript {
    */
   refreshCounts(): void;
   /**
-   * 作品の種類を読み直し、下段の字数と目安を送り直す（2026-09-25）。
+   * 作品の種類を読み直し、字数と目安を送り直す（2026-09-25）。
    *
    * 種類を変えても、開いている画面は開いたときの種類で目安を測り続け、
    * エッセイに変えた直後に「読了 約N分」が出なかった。**組み方（縦横・
@@ -632,7 +633,7 @@ async function warnDisconnected(
   if (workFolder) workLog(workFolder).line(text);
   else logLine(text);
   /*
-    **モーダルにして、再読み込みを既定のボタンにする。** 画面の下の欄の赤字は
+    **モーダルにして、再読み込みを既定のボタンにする。** 本文の下の赤字は
     4秒で出るが、作者はそのまま打ち続け、タブを閉じて控えを失うことがある。
     右下の知らせは見落とされやすいので、手を止めてもらう。
   */
@@ -938,21 +939,21 @@ export function frontManuscript():
 }
 
 /**
- * その原稿を開いている画面の、下段の字数を測り直す。
+ * その原稿を開いている画面の、字数と今日の量を測り直す。
  *
  * 開いていなければ何もしない。呼ぶのは保存を記録し終えたところ1か所だけ。
  */
 export function refreshManuscriptCounts(filePath: string): void {
-  // 同じ原稿の面が2枚あれば、両方の下段を揃える（片方だけ古い字数にしない）
+  // 同じ原稿の面が2枚あれば、両方の字数を揃える（片方だけ古い字数にしない）
   for (const open of openManuscripts.all(manuscriptLedgerKey(filePath))) {
     open.refreshCounts();
   }
 }
 
 /**
- * 開いている原稿**すべて**の下段を測り直す（2026-09-25）。
+ * 開いている原稿**すべて**の字数を測り直す（2026-09-25）。
  *
- * 保存で目標に届いたときに呼ぶ。下段の一言（「今日の目標に届きました」）は
+ * 保存で目標に届いたときに呼ぶ。内訳の一言（「今日の目標に届きました」）は
  * どの話かを見ない（1日・1月の達成は全作品で共有）ので、同じ日なら
  * どの原稿にも出るのが正しい。保存した原稿だけを測り直していたため、
  * **先に開いてあった別の話の画面には一言が出なかった**（ノートPCの
@@ -1027,7 +1028,7 @@ export async function settleOpenManuscripts(
 /**
  * 開いている原稿すべてに、作品の種類を読み直させる（2026-09-25）。
  *
- * 種類を変えたあとに呼ぶ。読み直すのは下段の目安だけ（`refreshKind`）。
+ * 種類を変えたあとに呼ぶ。読み直すのは字数の目安だけ（`refreshKind`）。
  * どの作品の原稿かは見分けない——種類は作品ごとに覚えてあり、変えていない
  * 作品の原稿は同じ種類を読み直すだけで、見た目は変わらない。
  */
@@ -1868,7 +1869,7 @@ export function countForDisplay(text: string, ext: string, memoMarkers?: MemoMar
 }
 
 /**
- * 下段の字数（`sendCount`）を決めるものの全部。**どれか1つでも違えば数え直す**
+ * 字数（`sendCount`）を決めるものの全部。**どれか1つでも違えば数え直す**
  * （覚えた字数を使い回すのは、これが全部同じときだけ。動作の高速化、2026-11-27）。
  * 数えの関数（`countEpisodeChars`・`measureKindText`）はこれ以外の設定を読まない
  */
@@ -2427,7 +2428,7 @@ export interface ManuscriptEditorDeps {
     kind: "edit" | "memo"
   ): Promise<void>;
   /**
-   * 作品ぜんたいの字数（下段に出す。作者の指示、2026-08-29）。
+   * 作品ぜんたいの字数（内訳に出す。作者の指示、2026-08-29）。
    *
    * **走査は作品一覧の結果を借りる。** 開いたときと保存したときにしか
    * 呼ばないが、それでも4万字の作品を独立に読み直す理由は無い。
@@ -2446,7 +2447,7 @@ export interface ManuscriptEditorDeps {
    */
   todayFileCount(work: WorkEntry, filePath: string): Promise<number | undefined>;
   /**
-   * 目標に届いた日の一言（設計書6.3.8）。下段の字数の隣に出す。
+   * 目標に届いた日の一言（設計書6.3.8）。字数の内訳のいちばん上に出す。
    *
    * **この画面では祝わない**（風船も札も出さない）。書いている最中に
    * 画面が動くと手が止まるので、文字で添えるだけにする。省略できる
@@ -2883,14 +2884,14 @@ export class ManuscriptEditorProvider
       開いた直後だけ小説の組み方で出て、1拍おいて組み直ることになる。
 
       引けなければ undefined＝これまでどおりの画面（作品の外のファイルでも、
-      開けなくなってはいけない）。下段の目安（台本の分数など）も同じ種類で出す
+      開けなくなってはいけない）。字数の目安（台本の分数など）も同じ種類で出す
       ——開いている間に種類を変えても、組み方と目安が別々の種類を指さない。
     */
     const kind = await this.kindOfDocument(document);
     /*
       **脚本の面は、入口で決まる**（入口「原稿（脚本）」。設計書6.70.3）。組み方は台本のもの
       にする——台本以外の作品をこの入口で開いたときも、作者が脚本として書くと選んだので
-      柱・ト書き・台詞で組む（下段の目安の種類は作品の種類のまま。measureKind）
+      柱・ト書き・台詞で組む（字数の目安の種類は作品の種類のまま。measureKind）
     */
     const scriptSurface = this.viewType === MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
     // 作品のメモの印を読んでおく（以後は `memoMarkersOf` が覚えを引く。設計書6.40.8）
@@ -2944,7 +2945,7 @@ export class ManuscriptEditorProvider
       ).catch(() => undefined);
     };
     /*
-      **下段の目安を測る種類は、あとから読み直せるように別に持つ**
+      **字数の目安を測る種類は、あとから読み直せるように別に持つ**
       （2026-09-25）。組み方（上の `kind`）は画面を組み立てた時点で決まり、
       開き直すまで変わらない。目安は数字を出し直すだけなので、種類を
       変えたらその場で新しい種類に合わせる（`refreshKind`）。
@@ -3534,6 +3535,31 @@ export class ManuscriptEditorProvider
      * ふつうのエディタと同じで、**戻した箇所へカーソルが行く**のが正しい。
      */
     let undoCaret: number | undefined;
+
+    /**
+     * 文書に未保存があるかを画面へ知らせる（上の［保存］の字。設計書6.124.4）。
+     *
+     * **本文の便（120ミリ秒まとめて送る）には乗せない。** 打った字の返事（`editApplied`）より
+     * あとに届くと、打った直後に一瞬「保存済み」と出る。`isDirty` だけで決めないのは、本体と
+     * 食い違うことがあるため（core/documentDirty.ts）。同じ値は送り直さない
+     */
+    const docState = createDocStateReporter({
+      isReady: () => webviewReady,
+      isUnsaved: () => hasUnsavedEdits(document),
+      post: (unsaved) => {
+        try {
+          void Promise.resolve(panel.webview.postMessage({ type: "docState", unsaved })).catch(() => undefined);
+        } catch {
+          // 閉じた画面へは送れない
+        }
+      },
+    });
+    try {
+      // 保存のあと、タブの未保存の印は文書の印より遅れて下りる。見直さないと「保存」のまま残る
+      subscriptions.push(vscode.window.tabGroups.onDidChangeTabs(() => docState.report()));
+    } catch {
+      // タブを読めない環境（試験の代役など）では、文書の変更と保存の知らせだけで見る
+    }
     /*
       外からの変更の記録は、**ひと続きの最初の1回だけ**書く（0.81.4）。
       同じ原稿を普通のエディタでも開いて打つと、1文字ごとに1行入っていた。
@@ -3544,6 +3570,7 @@ export class ManuscriptEditorProvider
     subscriptions.push(
       vscode.workspace.onDidChangeTextDocument((event) => {
         if (event.document.uri.toString() !== document.uri.toString()) return;
+        docState.report();
         /*
           便の外で文書が変わった（傍点を外した・取り消し・外で書き換わって読み直した等）。
           便で当てた字の「保存されていない」はもう分からないので忘れる——覚えたままだと、
@@ -3693,8 +3720,9 @@ export class ManuscriptEditorProvider
         if (event.webviewPanel.visible) noteCover.forget();
         if (event.webviewPanel.visible) {
           void send();
+          docState.resend();
           /*
-            **下段（作品の合計・今日・一言）も測り直す**（2026-09-25）。
+            **字数（作品の合計・今日・一言）も測り直す**（2026-09-25）。
             裏にいたあいだに別の話の保存で目標に届いても、この画面の一言は
             開いたときのままだった（第1話には出て第2話には出なかった）。
             日が替わったあとの古い一言もここで消える
@@ -3755,6 +3783,7 @@ export class ManuscriptEditorProvider
         if (saved.uri.toString() !== document.uri.toString()) return;
         editNotTaken = false;
         savedCount += 1;
+        docState.report();
       })
     );
     /**
@@ -3777,6 +3806,8 @@ export class ManuscriptEditorProvider
       // 窓の札の「最後に入った時刻」。札を書き直す合図にはしない（打鍵のたびに来る）
       if (ack.ok) entry.status.lastAppliedAt = new Date();
       appliedTracker.markApplied(ack.seq, ack.ok);
+      // 返事より先に、文書が未保存になったことを届ける（逆だと、画面は一瞬「保存済み」と見る）
+      docState.report();
       try {
         void Promise.resolve(panel.webview.postMessage(ack)).catch(() => {
           /* 閉じたあとに届いた便。返す先はもう無い */
@@ -4062,6 +4093,7 @@ export class ManuscriptEditorProvider
           noteCards?.forgetSent();
           await send();
           webviewReady = true;
+          docState.resend();
           {
             // 名前が変わって開き直した面なら、前の面で見ていた所へ戻す
             const placeKey = pendingPlaceKey(key, this.viewType);
@@ -4125,7 +4157,7 @@ export class ManuscriptEditorProvider
               0
             );
           }
-          // 下段の字数は**本文より後**でよい（作品ぜんたいの走査が要る）。
+          // 字数は**本文より後**でよい（作品ぜんたいの走査が要る）。
           // 待たせると、開いた直後の本文の表示まで遅れる
           void this.sendFootCounts(panel, document);
           // 読み仮名の入った .txt なら、MD化を勧める（作者の指示、2026-08-29）
@@ -5449,7 +5481,7 @@ export class ManuscriptEditorProvider
       waitApplied: (target) => tracker.waitFor(target, SAVE_APPLY_WAIT_MS),
       isDirty: () => document.isDirty,
       save: () => Promise.resolve(document.save()),
-      // 下の欄の「このファイル」と同じ数え方（画面に出す数と食い違わせない）
+      // 内訳の「このファイル」と同じ数え方（画面に出す数と食い違わせない）
       text: () => toLf(document.getText()),
       chars: (text) => countForDisplay(text, extensionOf(document), memoMarkersOf(document)),
       savedCount,
@@ -5583,7 +5615,7 @@ export class ManuscriptEditorProvider
     );
     void vscode.window.showWarningMessage(
       `原稿エディターで打った字を「${name}」へ入れられませんでした。` +
-        "画面の字はまだ原稿ファイルに入っていません。閉じる前に、画面の上に出ている" +
+        "画面の字はまだ原稿ファイルに入っていません。閉じる前に、本文の下に出ている" +
         "「本文をコピー」で控えてください。"
     );
   }
@@ -5635,7 +5667,7 @@ export class ManuscriptEditorProvider
       await panel.webview.postMessage({
         type: "count",
         ...(measure ? { measure } : {}),
-        // **下段の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
+        // **上の字数と、内訳の「このファイル」はこの数字を使う**（作者の指示、2026-08-29）。
         // 画面側で数え直すと、純／総の設定やルビの扱いが食い違う。
         // 上の帯にも同じ字数を出していたが、重複なので消した（同日の指示）
         value,
@@ -5646,7 +5678,7 @@ export class ManuscriptEditorProvider
   }
 
   /**
-   * 下段の「作品 ◯◯字 ／ 今日 +◯◯字」を送る（作者の指示、2026-08-29）。
+   * 「作品 ◯◯字」と「今日 +◯◯」を送る（作者の指示、2026-08-29）。
    *
    * **打鍵ごとには送らない。** 開いたときと、保存を記録し終えたとき
    * （`refreshManuscriptCounts`）の2回だけ。作品の合計は全話の走査が要り、
@@ -5683,7 +5715,7 @@ export class ManuscriptEditorProvider
       // **字数が出ないだけで、書くほうは止めない。** 黙って諦めずに残す
       logForFile(
         filePath,
-        `原稿エディタ：下段の字数を出せませんでした（${
+        `原稿エディタ：字数を出せませんでした（${
           error instanceof Error ? error.message : String(error)
         }）。`
       );

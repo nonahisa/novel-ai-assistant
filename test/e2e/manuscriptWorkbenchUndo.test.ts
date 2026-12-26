@@ -56,7 +56,7 @@ test("2回打ったあと、本体の「元に戻す」で文書が1つ前へ戻
       10_000
     ).catch(async (error: unknown) => {
       throw new Error(
-        `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／ファイル：${JSON.stringify(await fileText(session))}／下の欄：${JSON.stringify(await footText(frame, "note"))}）`
+        `${String(error)}（画面：${JSON.stringify(await composeText(frame))}／ファイル：${JSON.stringify(await fileText(session))}／本文の下の一言：${JSON.stringify(await footText(frame, "note"))}）`
       );
     });
 

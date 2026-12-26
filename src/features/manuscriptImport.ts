@@ -481,7 +481,7 @@ function nameLastEpisode(
   };
 }
 
-/** 取り込む文の純文字数（窓に出す。下の欄と同じ数え方） */
+/** 取り込む文の純文字数（窓に出す。原稿エディターの字数と同じ数え方） */
 function charsOf(text: string, notation: "markdown" | "plain"): number {
   return countEpisodeChars(text, {
     ext: notation === "markdown" ? ".md" : ".txt",
