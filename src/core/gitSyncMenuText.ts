@@ -17,14 +17,20 @@ export const CHOOSE_TEXT_TO_KEEP = "残す文を選ぶ";
  * 言っていたが、食い違いが残っている間その項目は一覧に出ない（受け取るものが無い）。
  * **その場のボタンで、残す文を選ぶ画面を開く**（洗い出しの3）。
  */
-export function describeStoppedByConflict(title: string): {
+export function describeStoppedByConflict(
+  title: string,
+  /** 記録しなかったわけ。あれば、何が起きたかはそちらで言う */
+  reason?: string
+): {
   message: string;
   detail: string;
 } {
   return {
-    message: `「${title}」に、2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。`,
+    message: reason
+      ? `「${title}」：${reason}`
+      : `「${title}」に、2台で同じ所を直して、どちらの文を残すか決まっていないファイルがあります。`,
     detail:
-      "まだ記録していません。2台の文は、どちらも残っています。\n" +
+      `${reason ? "" : "まだ記録していません。"}2台の文は、どちらも残っています。\n` +
       `「${CHOOSE_TEXT_TO_KEEP}」を押して、残す文を選んでください（迷ったら「両方とも残す」を選ぶと、どちらも消えません）。` +
       `選び終わったら、もう一度「${saveAndSyncLabel()}」を押すと、記録して送ります。`,
   };

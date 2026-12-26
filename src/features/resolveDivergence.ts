@@ -71,6 +71,7 @@ import { findMissingWorks } from "../core/workFolderPresence";
 import { readAutoResendSettings } from "./autoResend";
 import { isEditorMode } from "../core/actorContext";
 import {
+  conflictFixHint,
   describeIgnoredCollision,
   finishReviewLabel,
   IDENTITY_MISSING_HINT,
@@ -199,7 +200,7 @@ export type FoldOutcome =
        * 「衝突はありませんでした」と言い切らないための数
        */
       machineRecords?: number;
-      /** 作者が1件ずつ選んだファイル */
+      /** 作者が1件ずつ選んだファイル。**訊いた回数と同じ数**（別々の名前に変えた1組は、片方の名前だけを入れる） */
       manuscriptConflicts: string[];
       /**
        * 「両方とも残す」で作った別ファイル（置き場からの道）。
@@ -313,7 +314,7 @@ export async function resolveDivergence(
       const status = await readSyncStatus(root, run);
       if (status.kind !== "tracked") return { kind: "not_tracked" as const };
       if (status.ahead === 0 || status.behind === 0) {
-        return { kind: "not_diverged" as const };
+        return { kind: "not_diverged" as const, ahead: status.ahead, behind: status.behind };
       }
 
       progress.report({ message: "そろえられるかを調べています…" });
@@ -343,13 +344,7 @@ export async function resolveDivergence(
     return;
   }
   if (outcome.kind === "not_diverged") {
-    void vscode.window.showInformationMessage(
-      `「${label}」は、2台の原稿がそろっています（作業は要りません）。` +
-        // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
-        (isEditorMode()
-          ? `受け取るのは「${saveAndSyncLabel()}」、作者へ届けるのは「${finishReviewLabel()}」でできます。`
-          : `送るのと取り込むのは「${saveAndSyncLabel()}」でできます。`)
-    );
+    void vscode.window.showInformationMessage(describeNotDiverged({ label, ...outcome, editor: isEditorMode() }));
     return;
   }
 
@@ -389,6 +384,29 @@ export async function resolveDivergence(
   if (!result) return;
 
   await reportFold(deps, label, result, { sending: false, autoResend, editor: isEditorMode() });
+}
+
+/**
+ * 分かれていない（進みか遅れのどちらかが0）ときの知らせ。**片方だけ進んでいるのは「そろっている」ではない**
+ * ——受け取っていない・送っていない原稿があるのに「作業は要りません」と言っていた
+ */
+export function describeNotDiverged(input: { label: string; ahead: number; behind: number; editor: boolean }): string {
+  if (input.behind > 0) {
+    return (
+      `「${input.label}」には、もう1台で書いて、まだこのパソコンに入れていない分があります。` +
+      `「${saveAndSyncLabel()}」を押すと入ります。`
+    );
+  }
+  if (input.ahead > 0) {
+    return `「${input.label}」には、まだ GitHub へ送っていない分があります。${describeHowToSend(input.editor)}`;
+  }
+  return (
+    `「${input.label}」は、2台の原稿がそろっています（作業は要りません）。` +
+    // 編集者モードの「保存・同期」は受け取るだけ（作者の判断 2026-11-01）
+    (input.editor
+      ? `受け取るのは「${saveAndSyncLabel()}」、作者へ届けるのは「${finishReviewLabel()}」でできます。`
+      : `送るのと取り込むのは「${saveAndSyncLabel()}」でできます。`)
+  );
 }
 
 /** どの置き場を畳むか。作品が指定されなければ、登録の先頭から根をたどる */
@@ -780,6 +798,8 @@ async function foldChecked(
   let sideFiles: string[] = [];
   /** 選ぶ窓の間に作者が手を入れ、控えへ写したファイル。このあと戻したときに、控えの場所を言う */
   let kept: string[] = [];
+  /** 選ぶ窓を出す直前と、閉じた直後の指紋。窓を出さなければ無い */
+  let choosing: { opened: Map<string, string>; closed: Map<string, string> } | undefined;
 
   // 話数で呼ぶ作品の投稿の記録は、残す文が全部決まってから合わせる（印がどの話の物かは、話の並びで決まる）
   const postings = await planPostings(root, incomingCommit, run);
@@ -790,10 +810,12 @@ async function foldChecked(
   if (unresolved.length === 0 && merged.code !== 0) {
     // git の英語の文は画面に出さず、ログへ（実装ルール5）。原因は当てず、次にできることを1つ言う
     logFailure("合わせられなかった", { 置き場: label, 詳細: (merged.stderr || merged.stdout).trim() });
+    const twins = await findNamesOnOneFile(root, incomingCommit, run);
     return await abort(
       root,
       run,
       indexLockedText(merged.stderr) ??
+        (twins && describeNamesOnOneFile(twins)) ??
         "もう1台の直しを取り込めませんでした（詳しくはログにあります）。" +
           "ほかのアプリで原稿を開いていれば閉じてから、もう一度お試しください"
     );
@@ -831,6 +853,7 @@ async function foldChecked(
     if (forAuthor.length > 0) {
       const walk = options.walk ?? defaultWalk;
       const shown = await hashesOf(root, forAuthor);
+      const opened = await fingerprints(root, run);
       let walked: WalkConflictsResult;
       try {
         walked = await walk({
@@ -842,7 +865,7 @@ async function foldChecked(
         });
       } catch (error) {
         const edited = await keepEditedWhileChoosing(root, forAuthor, shown, []);
-        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor, edited.kept);
         return await abort(
           root,
           run,
@@ -856,18 +879,19 @@ async function foldChecked(
         // **途中でやめたら全部戻す作りは変えない**（原稿が半分だけ入れ替わった
         // 状態を作らない）。作者がやめたときは、続け方を知らせで示す
         const edited = await keepEditedWhileChoosing(root, forAuthor, shown, [...walked.resolved, ...walked.bulkResolved]);
-        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor);
-        if (!(await undoMerge(root, run))) return notRestored(forAuthor);
+        const copied = [...(walked.kept ?? []), ...edited.kept];
+        if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor, copied);
+        if (!(await undoMerge(root, run))) return notRestored(forAuthor, copied);
         if (walked.unavailable) {
           return {
             ok: false,
-            reason: describeAuthoredStop(forAuthor),
+            reason: describeAuthoredStop(forAuthor) + describeEditedWhileChoosing(copied),
             authored: forAuthor,
           };
         }
         return {
           ok: false,
-          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing([...(walked.kept ?? []), ...edited.kept]),
+          reason: describeFoldStopped(forAuthor) + describeEditedWhileChoosing(copied),
           authored: forAuthor,
           stoppedByAuthor: true,
         };
@@ -875,10 +899,13 @@ async function foldChecked(
       // 検査の白紙は「触ってよい側」なので、**一括で寄せた分もここへ足す**。
       // 落とすと、gitが書き戻したときの改行の違いだけで検査が落ちる
       resolved.push(...walked.resolved, ...walked.bulkResolved);
-      manuscriptConflicts = [...walked.resolved];
+      // 2台で別々の名前に変えた話は、2つの名前を1回で訊く。知らせの件数も1件にする
+      const secondNames = new Set(walked.secondNames ?? []);
+      manuscriptConflicts = walked.resolved.filter((file) => !secondNames.has(file));
       settingsBulkResolved = walked.bulkResolved.length;
       sideFiles = [...(walked.sideFiles ?? [])];
       kept = [...(walked.kept ?? [])];
+      choosing = { opened, closed: await fingerprints(root, run) };
     }
 
     // 選び終わっても未解決が残っているなら、こちらの読み違いである。
@@ -922,13 +949,19 @@ async function foldChecked(
   const marked = await filesWithMarkers(root, incoming);
   const markers = options.automatic ? marked : await markersFromThisMerge(root, incomingCommit, marked, run);
   const after = await fingerprints(root, run);
+  // **選ぶ窓が出ている間の変化は見ない。** その間に git が触るのは、作者に訊いたファイルだけ（`resolved` に入る）で、
+  // ほかの変化は作者がほかの話を保存したもの。混ぜて見ると、関係ない話を1つ保存しただけで選んだ分が全部戻る。
+  // git が書き換えうる窓の前と後は、今までどおり見る
+  const expected = [...incoming, ...resolved];
   const guard = guardResult(
     markers,
-    unexpectedChanges(before, after, [...incoming, ...resolved])
+    choosing
+      ? [...new Set([...unexpectedChanges(before, choosing.opened, expected), ...unexpectedChanges(choosing.closed, after, expected)])]
+      : unexpectedChanges(before, after, expected)
   );
 
   if (!guard.ok) {
-    if (!(await undoMerge(root, run))) return notRestored();
+    if (!(await undoMerge(root, run))) return notRestored(undefined, kept);
     return {
       ok: false,
       reason:
@@ -1026,7 +1059,13 @@ export async function settleRemovedByBoth(
   };
   const { findRenamedApart } = await import("./renamedApart.js");
   const pairs = await findRenamedApart(root, files.filter(isAdded), run);
-  const isPaired = (file: string): boolean => pairs.some((one) => one.here === file || one.there === file);
+  // どちらかが自動で書かれる名前（字数の記録など）なら、1組と扱わず、下で両方とも残す。組に残すと、git が2台の中身を
+  // 印つきで入れたまま片側として置かれ、検査で毎回止まる（フォルダーごと2台で別々の名前に変えた形。2026-12-26）。
+  // **片方の名前だけを組から外さない**——残った1件だけを訊くことになり、「この話は消えます」のほうの答えだけが通る
+  const isPaired = (file: string): boolean =>
+    pairs.some(
+      ({ here, there }) => (here === file || there === file) && !isAutoWrittenPath(here) && !isAutoWrittenPath(there)
+    );
   const incoming = await readIncomingRef(root, run);
   const left: string[] = [];
   for (const file of files) {
@@ -1116,6 +1155,44 @@ async function settleAdded(
   return present
     ? (await settleAsIs(root, file, run)).ok
     : keepSideOfConflict(root, file, stage === 2 ? "ours" : "theirs", run);
+}
+
+/**
+ * 大文字と小文字だけが違い、ディスクの上では1つのファイルになる名前の組（このパソコンの記録・もう1台の記録）。
+ *
+ * git は、全角の英字の大小だけが違う2つの名前を別のファイルと見て、2つ目を置けずに合流ごとやめる。git の文からは
+ * わけを当てず、2つの記録の名前を比べて決める。調べられなければ undefined（ふつうの知らせになるだけ）。
+ * **半角の大小だけの違いは数えない**——git が同じファイルと見抜いて合わせるので、止まったわけは別にある
+ */
+async function findNamesOnOneFile(
+  root: string,
+  incomingCommit: string,
+  run: GitCommandRunner
+): Promise<{ here: string; there: string } | undefined> {
+  const { isSameFile } = await import("../core/ignoredCollisions.js");
+  const namesIn = async (commit: string): Promise<Set<string>> => {
+    const listed = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", commit], root, 30_000);
+    return new Set(listed.code === 0 ? listed.stdout.split("\u0000").filter((name) => name !== "") : []);
+  };
+  const [mine, theirs] = [await namesIn("HEAD"), await namesIn(incomingCommit)];
+  const lowerAscii = (name: string): string => name.replace(/[A-Z]/g, (one) => one.toLowerCase());
+  const onlyHere = new Map([...mine].filter((one) => !theirs.has(one)).map((one) => [one.toLowerCase(), one]));
+  for (const there of theirs) {
+    const here = mine.has(there) ? undefined : onlyHere.get(there.toLowerCase());
+    if (here === undefined || lowerAscii(here) === lowerAscii(there)) continue;
+    if (await isSameFile(paths.join(root, here), paths.join(root, there))) return { here, there };
+  }
+  return undefined;
+}
+
+function describeNamesOnOneFile({ here, there }: { here: string; there: string }): string {
+  // 違うのがフォルダーの名前だけなら、道で言う
+  const [mine, theirs] = baseNameOf(here) === baseNameOf(there) ? [here, there] : [baseNameOf(here), baseNameOf(there)];
+  return (
+    `大文字と小文字だけが違う名前（このパソコンは「${mine}」、もう1台は「${theirs}」）があり、両方は置けないので、もう1台の直しを取り込めませんでした。` +
+    // 「もう1台と同じ名前に」とは言わない。大小だけを変えても git は前の名前が残っていると見て、1度では進まない
+    "このパソコンのほうを、まったく別の名前（うしろに「手元」と付けるなど）に変えてから、もう一度お試しください"
+  );
 }
 
 /** 大文字と小文字だけ違う名前で、ディスクの上では1つのファイルを指しているもの。別々に決めると、片方の文が消える */
@@ -1421,7 +1498,7 @@ async function abort(
   /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
   kept: readonly string[] = []
 ): Promise<Extract<FoldOutcome, { ok: false }>> {
-  if (!(await undoMerge(root, run))) return notRestored();
+  if (!(await undoMerge(root, run))) return notRestored(undefined, kept);
   return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing(kept)}` };
 }
 
@@ -1475,27 +1552,39 @@ function notRecorded(
 }
 
 /** 手で入れた文の控えを写せなかったときの答え。**戻すとその文が消えるので、戻さずに止める** */
-function notRestoredToKeep(failed: readonly string[], authored: string[]): Extract<FoldOutcome, { ok: false }> {
+function notRestoredToKeep(
+  failed: readonly string[],
+  authored: string[],
+  /** 控えを写せたほうのファイル */
+  kept: readonly string[]
+): Extract<FoldOutcome, { ok: false }> {
   return {
     ok: false,
     reason:
       `選んでいる間に手で入れた文（${failed.map(baseNameOf).join("、")}）の控えを写せなかったので、元の形へ戻さずに止めました。` +
       "その文は、いまの原稿に入ったままです。GitHub へは送っていません。\n" +
-      `ディスクの空きを確かめてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+      // 食い違ったまま止まっているので、押しても合わせる画面には進まない。選ぶ画面へ行く道を言う
+      `先にディスクの空きを確かめてください。${conflictFixHint(true)}` +
+      describeEditedWhileChoosing(kept),
     authored,
     notRestored: true,
   };
 }
 
 /** 戻しきれなかったときの答え。**何が残っているかと、次に押す所を言う** */
-function notRestored(authored?: string[]): Extract<FoldOutcome, { ok: false }> {
+function notRestored(
+  authored?: string[],
+  /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
+  kept: readonly string[] = []
+): Extract<FoldOutcome, { ok: false }> {
   return {
     ok: false,
     reason:
       "2台の直しを合わせるのを途中で止めましたが、元の形へ戻しきれませんでした。" +
       "もう1台の直しの一部が、このパソコンのファイルに入っていることがあります。" +
       "このパソコンの文は、合わせる前に記録してあるので失われていません。\n" +
-      `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。`,
+      `ほかのアプリで原稿を開いていれば閉じてから、もう一度「${saveAndSyncLabel()}」を押してください。` +
+      describeEditedWhileChoosing(kept),
     ...(authored ? { authored } : {}),
     notRestored: true,
   };

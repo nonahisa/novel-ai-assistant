@@ -31,7 +31,7 @@ import { CHOOSE_TEXT_TO_KEEP } from "../core/gitSyncMenuText";
 import { globalFetchTroubleMemory } from "./fetchTroubleMemory";
 import { keysForHost } from "../core/keyLabels";
 import { findMissingWorksAt, noticeMissingWorksForEditor } from "./missingWorksNotice";
-import { checkDeletionBeforeSend } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, forgetSentDeletions } from "./massDeletionAsk";
 import { indexLockedText } from "../core/gitFailureReason";
 import { unreadableRecordsStopped } from "../core/massDeleteText";
 import { findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "../core/recordGuard";
@@ -401,6 +401,8 @@ async function publishLedgerResult(
   if (!sent.ok) {
     return { detail: `送信に失敗しました: ${sent.detail ?? "（詳細なし）"}`, remote: true };
   }
+  // 訊かない口（校閲の範囲を知らせる）でも、送れたら忘れる。前に送れなかった回の答えが残っていることがある
+  await forgetSentDeletions(work.folderPath, run);
   return undefined;
 }
 

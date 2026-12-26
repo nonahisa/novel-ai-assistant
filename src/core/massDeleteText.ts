@@ -154,8 +154,31 @@ export function unreadableRecordsStopped(paths: readonly string[]): string {
   );
 }
 
+/** Windows の git は、道の全体が260字以上のファイルを開けない（259字までは開ける。2026-12-26 に git 2.51 で確かめた） */
+const WINDOWS_PATH_LIMIT = 260;
+
+/**
+ * 道が長すぎて git が読めない物か。長さは、ドライブの字から数えた全体で見る。フォルダー（末尾が「/」）は、
+ * 中の物がどれも1字以上長い
+ */
+function isTooLongPath(root: string, path: string): boolean {
+  const onWindows = /^(?:[A-Za-z]:|[\\/]{2})/.test(root);
+  return onWindows && root.length + 1 + path.length + (path.endsWith("/") ? 1 : 0) >= WINDOWS_PATH_LIMIT;
+}
+
 /** 在るのに読めない物があるので、記録の前に止めた */
-export function unreadableStopped(paths: readonly string[]): string {
+export function unreadableStopped(paths: readonly string[], root: string): string {
+  const long = paths.filter((one) => isTooLongPath(root, one));
+  if (long.length > 0) {
+    // 道をそのまま並べると、知らせが何百字にもなる
+    const shown = long.slice(0, SHOWN_IN_LINE).map((one) => nameOf(one.replace(/\/$/, "")));
+    const others = long.length - SHOWN_IN_LINE;
+    return (
+      `フォルダーと名前を合わせた長さが Windows の上限（260字）を超えて、読めない物があるので、記録せずに止めました（${shown.join("、")}${others > 0 ? ` ほか${others}件` : ""}）。` +
+      "このまま記録すると、中の話が消えたことになり、次の同期で GitHub からも消えます。" +
+      "話やフォルダーの名前を短くしてから、もう一度お試しください。"
+    );
+  }
   const rest = paths.length - SHOWN_IN_LINE;
   const names = paths.slice(0, SHOWN_IN_LINE).join("、") + (rest > 0 ? ` ほか${rest}件` : "");
   return (

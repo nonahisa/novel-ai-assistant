@@ -12,7 +12,7 @@ import {
 import { describeTooLargeToSend, findLargeFilesToSend } from "../core/gitLargeFiles";
 import { noReasonText } from "../core/gitFailureReason";
 import { globalPushRejections, type PushRejectionMemory } from "./pushRejectionMemory";
-import { checkDeletionBeforeSend } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, forgetSentDeletions } from "./massDeletionAsk";
 import { whenNoticePicked } from "../views/notify";
 import {
   DEFAULT_RESEND_INTERVAL_MINUTES,
@@ -481,6 +481,7 @@ export class AutoResender implements vscode.Disposable {
     const failedBefore = this.failures.get(key)?.count ?? 0;
     this.failures.delete(key);
     rejections.forget(target.root);
+    await forgetSentDeletions(target.root, this.deps.run ?? runGit);
     outcome.sent.push({ label, ahead: decision.ahead });
     logStep(
       `自動の送り直し：送った（${label}／${decision.ahead}件／きっかけ ${trigger}` +

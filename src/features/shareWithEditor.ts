@@ -85,7 +85,7 @@ import { describeTooLargeToRecord, findLargeFilesToRecord } from "../core/gitLar
 import { indexLockedText } from "../core/gitFailureReason";
 import { isWorkFolderPresent } from "../core/workFolderPresence";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
-import { checkDeletionBeforeSend, commitAllAsking } from "./massDeletionAsk";
+import { checkDeletionBeforeSend, commitAllAsking, forgetSentDeletions } from "./massDeletionAsk";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { withProgress } from "../views/progress";
 import { whenNoticePicked } from "../views/notify";
@@ -1863,6 +1863,7 @@ export async function setUpAndPush(
   if (!pushed.ok) {
     return { ok: false, detail: pushed.detail ?? "送信できませんでした" };
   }
+  await forgetSentDeletions(destination, run);
   const url = await remoteUrl(destination, run);
   return {
     ok: true,

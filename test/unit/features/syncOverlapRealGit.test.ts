@@ -483,16 +483,80 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       await sync();
       expect(two.here.read(THIRD)).toBe("手で合わせた三話。\n");
       expect(screen.text()).toContain("（第3話.txt）の控えを写せなかったので、元の形へ戻さずに止めました");
+      // 次に押す所。言われたとおりに押すと、そのボタンが出る
+      expect(screen.text()).toContain("「保存・同期」を押すと、終わりの知らせの「残す文を選ぶ」から、残す文を選べます。");
+      screen.buttons.length = 0;
+      await sync();
+      expect(screen.buttons).toContain("残す文を選ぶ");
+      expect(two.here.read(THIRD)).toBe("手で合わせた三話。\n");
     });
 
-    test("そのあと、関係ない話を保存して検査に落ちても、確定した文は控えに残り、控えの場所を言う", async () => {
+    test("窓が出ている間に関係ない話を保存しても、選んだ分は戻らずに送られる。保存した文はそのまま残る", async () => {
+      threeConflicts();
+      duringPick(2, () => two.here.write(UNRELATED, "窓の間に書いた四話。\n"));
+      screen.picks.push("左の文を残す", "右の文を残す", "左の文を残す");
+      await sync();
+      expect(screen.text()).not.toContain("検査に通らなかった");
+      expect(screen.quickPicks).toHaveLength(3);
+      expect(two.remoteText(EPISODE)).toBe(episode(HERE));
+      expect(two.remoteText(OTHER_EPISODE)).toBe("もう1台の二話。\n");
+      // 窓の間の直しは、そろえた記録には混ぜない（まだ記録していない直しとして手元に残る）
+      expect(two.here.read(UNRELATED)).toBe("窓の間に書いた四話。\n");
+      expect(two.remoteText(UNRELATED)).toBe("四話。\n");
+      expect(two.here.git("-c", "core.quotePath=false", "status", "--porcelain").trim()).toBe(`M ${two.inRepo(UNRELATED)}`);
+      expectClean();
+    });
+
+    test.each([
+      ["窓が出る前", "merge -c merge.autoStash=false"],
+      ["選び終わったあと", "diff --cached --name-only --no-renames"],
+    ])("%sに、訊いていない話の中身が変わったら、今までどおり検査で止める。確定した文は控えに残り、控えの場所を言う", async (_when, moment) => {
       threeConflicts();
       duringPick(1, () => two.here.write(OTHER_EPISODE, SECOND_BY_HAND));
-      duringPick(3, () => two.here.write(UNRELATED, "窓の間に書いた四話。\n"));
       screen.picks.push("左の文を残す", "いまの原稿のまま確定", "左の文を残す");
-      await sync();
+      let changed = 0;
+      await sync(async (args, cwd, timeout, options) => {
+        const result = await runGit(args, cwd, timeout, options);
+        const name = args.includes("--no-commit") ? "merge -c merge.autoStash=false" : args.slice(0, 4).join(" ");
+        // 合流の外の「diff --cached」（記録の前の確かめ）では起こさない
+        if (name === moment && fs.existsSync(nodePath.join(two.here.root, ".git", "MERGE_HEAD"))) {
+          changed++;
+          two.here.write(UNRELATED, "git が変えた四話。\n");
+        }
+        return result;
+      });
+      expect(changed).toBeGreaterThan(0);
       expect(screen.text()).toContain("検査に通らなかった");
-      expect(two.here.read(UNRELATED)).toBe("窓の間に書いた四話。\n");
+      expect(two.remoteText(EPISODE)).toBe(episode(THERE));
+      expect(recovered()).toContain(SECOND_BY_HAND);
+      expect(screen.text()).toContain("第2話.txt）は、控え");
+    });
+
+    test("手を入れたあとで止めて、元の形へ戻せなかったときも、控えの場所を言う", async () => {
+      threeConflicts();
+      duringPick(1, () => two.here.write(OTHER_EPISODE, SECOND_BY_HAND));
+      screen.picks.push("左の文を残す", undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync(async (args, cwd, timeout, options) =>
+        args[0] === "merge" && args[1] === "--abort"
+          ? { code: 128, stdout: "", stderr: "fatal: Could not reset index file to revision" }
+          : runGit(args, cwd, timeout, options)
+      );
+      expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
+      expect(recovered()).toContain(SECOND_BY_HAND);
+      expect(screen.text()).toContain("第2話.txt）は、控え");
+    });
+
+    test("書き戻せなくて止めた（作者がやめたのではない）ときも、控えの場所を言う", async () => {
+      threeConflicts();
+      duringPick(1, () => two.here.write(OTHER_EPISODE, SECOND_BY_HAND));
+      screen.picks.push("左の文を残す", "左の文を残す");
+      await sync(async (args, cwd, timeout, options) =>
+        args[0] === "checkout" && args[1] === "--ours" && args.at(-1) === two.inRepo(OTHER_EPISODE)
+          ? { code: 1, stdout: "", stderr: "error: unable to unlink" }
+          : runGit(args, cwd, timeout, options)
+      );
+      expect(two.here.read(OTHER_EPISODE)).toBe("手元の二話。\n");
       expect(recovered()).toContain(SECOND_BY_HAND);
       expect(screen.text()).toContain("第2話.txt）は、控え");
     });

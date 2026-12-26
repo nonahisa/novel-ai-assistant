@@ -11,10 +11,10 @@ import {
 import { isBaselineOnlyStatsChange } from "./writingStatsFiles";
 import { githubComRepoRef } from "./githubRepoRef";
 import { isRecord } from "./isRecord";
-import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, type EntryStateOf } from "./recordGuard";
+import { findMassDeletion, findNewMarkers, findUnreadableFolders, findUnreadablePaths, readRepoTop, type EntryStateOf } from "./recordGuard";
 import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from "./massDeleteText";
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
-import { describeUndecidedText } from "./conflictFile";
+import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";
 import { indexLockedText } from "./gitFailureReason";
 
 /**
@@ -242,7 +242,9 @@ export async function commitAll(
   // 何も索引へ載せないうちに止める
   const unreadable = await findUnreadablePaths(cwd, run, options.stateOf);
   if (!unreadable.ok) return { ok: false, detail: unreadable.detail.trim() };
-  if (unreadable.value.length > 0) return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value) };
+  if (unreadable.value.length > 0) {
+    return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value, await readRepoTop(cwd, run)) };
+  }
 
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
@@ -253,7 +255,7 @@ export async function commitAll(
   if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
   if (skipped.value.length > 0) {
     await unstage(cwd, run, []);
-    return { ok: false, stopped: true, detail: unreadableStopped(skipped.value) };
+    return { ok: false, stopped: true, detail: unreadableStopped(skipped.value, await readRepoTop(cwd, run)) };
   }
 
   // **まとめて消えた形は、理由が何であってもここで止まる**（読めない・一覧が空・本当に無い）。
@@ -274,7 +276,7 @@ export async function commitAll(
       const files = marked.ok ? marked.value : [];
       await unstage(cwd, run, files);
       return marked.ok
-        ? { ok: false, detail: describeUndecidedText(files), undecided: files }
+        ? { ok: false, detail: describeNewMarkerLines(files), undecided: files }
         : { ok: false, detail: CONFLICT_UNKNOWN };
     }
   }

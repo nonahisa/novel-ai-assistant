@@ -353,6 +353,30 @@ describe("編集者の返却の送信（記録済みで、まだ送っていな�
   });
 });
 
+test("260字以上の道で git が読めない話は、接続のせいにせず、長さのことと直し方を言う", async (context) => {
+  if (process.platform !== "win32") return context.skip();
+  git(here, "config", "core.longpaths", "true");
+  const name = `第1話_${"長".repeat(100)}.txt`;
+  const folder = "章".repeat(259 - here.length - 1 - 1 - name.length);
+  // 259字までは読める。もう1字で読めない
+  for (const [path, tooLong] of [[`${folder}/${name}`, false], [`${folder}章/${name}`, true]] as const) {
+    write(path, bodyOf(1));
+    git(here, "add", "-A");
+    git(here, "commit", "--quiet", "-m", path.slice(-5));
+    git(here, "config", "core.longpaths", "false");
+    write("本文/第2話.txt", bodyOf(tooLong ? 3 : 2));
+    const before = head();
+    const result = await commitAll(here, "記録", runGit);
+    git(here, "config", "core.longpaths", "true");
+    expect(result.ok).toBe(!tooLong);
+    if (!tooLong) continue;
+    expect(head()).toBe(before);
+    expect(result.detail).toContain(`Windows の上限（260字）を超えて、読めない物があるので、記録せずに止めました（${name}）`);
+    expect(result.detail).toContain("名前を短くしてから");
+    expect(result.detail).not.toContain("外付けドライブ");
+  }
+});
+
 test("訊く口の無い記録は、訊かずに止めて、わけを言う", async () => {
   sent(many(3));
   drop("本文");

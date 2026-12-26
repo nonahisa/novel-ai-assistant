@@ -26,7 +26,9 @@ import { parkStrandedDraft } from "./strandedDraftNotice";
  * 作者が［自分で消した］と答えた道（置き場の根ごと）。
  *
  * 記録で答えた直後の送信でもう一度訊かない・回線が無くて送れなかった分を自動の送り直しが止めないために要る。
- * **起動し直すと忘れる**——そのときは自動では送らずに知らせ、［保存・同期］でもう一度訊く（安全な側）
+ * **送れたら忘れる**（`forgetSentDeletions`。作者が押した送信も、自動の送り直しも）。戻した話が、あとからほかの道で消えて記録されたとき、
+ * 前の答えで黙って送らないため。
+ * **起動し直しても忘れる**——そのときは自動では送らずに知らせ、［保存・同期］でもう一度訊く（安全な側）
  */
 const accepted = new Map<string, Set<string>>();
 
@@ -112,6 +114,14 @@ export async function checkDeletionBeforeSend(
   }
   add(key, massDeletionPaths(rest.value));
   return undefined;
+}
+
+/**
+ * 送信が済んだので、その置き場の［自分で消した］の答えを忘れる。**送れたと分かったあとだけ呼ぶ**
+ * ——送れなかった回で忘れると、押し直すたびに同じことを訊き、自動の送り直しも止まる
+ */
+export async function forgetSentDeletions(cwd: string, run: GitCommandRunner): Promise<void> {
+  if (accepted.size > 0) accepted.delete(normalizeForComparison(await readRepoTop(cwd, run)));
 }
 
 async function remember(cwd: string, run: GitCommandRunner, paths: readonly string[]): Promise<void> {

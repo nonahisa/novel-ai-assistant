@@ -56,6 +56,7 @@ import {
   type ConflictParseResult,
 } from "../core/conflictFile";
 import { hasMarkerLines } from "../core/conflictMarkers";
+import { toLf } from "../core/eolSpace";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
@@ -618,12 +619,11 @@ async function reviewOnce(
       action: "theirs",
     },
   ];
+  const asIsName = file.relativePath.toLowerCase().endsWith(".json") ? "いまの中身のまま確定" : "いまの原稿のまま確定";
   if ((options.asIs || prepared.handMade) && prepared.current) {
     // 手で印を消して保存した形。**書いた文をそのまま残す**のがいちばん多い答えなので、先頭に置く
     items.unshift({
-      label: file.relativePath.toLowerCase().endsWith(".json")
-        ? "$(check) いまの中身のまま確定"
-        : "$(check) いまの原稿のまま確定",
+      label: `$(check) ${asIsName}`,
       description: `${formatCount(countChars(prepared.current.content.text).net)}字`,
       detail: "自分で直して保存した文を、そのまま残します。",
       action: "asIs",
@@ -640,11 +640,25 @@ async function reviewOnce(
       action: "both",
     });
   }
+  /*
+    **印の入っていないファイルを「2台の文が両方入った原稿」と言わない。** 作品の設定は、訊いている間も読めるように
+    このパソコンの中身を置いてあり（`keepWorkConfigReadable`）、その途中で落ちると、印の無いまま止まる
+  */
+  const isMarked = file.parsed.hunks.length > 0 || file.parsed.malformed;
+  const holdsOnlyHere =
+    !isMarked &&
+    !ours.removed &&
+    !theirs.removed &&
+    prepared.current !== undefined &&
+    toLf(prepared.current.content.text) === toLf(ours.text) &&
+    toLf(ours.text) !== toLf(theirs.text);
   if (!omitted.has("manual")) {
     items.push({
       label: "$(edit) 自分で直す",
       description: "ファイルを開く",
-      detail: "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。",
+      detail: isMarked
+        ? "2台の文が両方入った原稿を開きます。要らない方を消して保存してください。"
+        : `${holdsOnlyHere ? "いま入っているのは、このパソコンの内容だけです。" : ""}残したい形に直して保存してください。`,
       action: "manual",
     });
   }
@@ -670,9 +684,11 @@ async function reviewOnce(
   if (choice.action === "manual") {
     await openFile(file.absolutePath);
     void vscode.window.showInformationMessage(
-      FIX_BY_HAND_GUIDE +
+      (isMarked
+        ? FIX_BY_HAND_GUIDE
+        : `${holdsOnlyHere ? `${fileName} に入っているのは、このパソコンの内容だけです。` : ""}残したい形に直して保存してください。`) +
         (file.unmerged
-          ? "保存したら、もう一度「残す文を選ぶ」で「いまの原稿のまま確定」を選びます。"
+          ? `保存したら、もう一度「残す文を選ぶ」で「${asIsName}」を選びます。`
           : `保存したら、「${saveAndSyncLabel()}」を押すと送れます。`)
     );
     return "manual";
@@ -1102,6 +1118,8 @@ export interface WalkConflictsResult {
    * 「自分が何を選んだのか」を思い出せなくする
    */
   resolved: string[];
+  /** `resolved` のうち、別の名前と1組で1回だけ訊いた、もう1つの名前。**件数を数えるときは除く** */
+  secondNames?: string[];
   /** 「全部、新しいほうを採る」で確定したファイル */
   bulkResolved: string[];
   /**
@@ -1178,6 +1196,7 @@ export async function walkConflicts(
   options: WalkConflictsOptions = {}
 ): Promise<WalkConflictsResult> {
   const resolved: string[] = [];
+  const secondNames: string[] = [];
   const bulkResolved: string[] = [];
   const sideFiles: string[] = [];
   const kept: string[] = [];
@@ -1185,6 +1204,7 @@ export async function walkConflicts(
   const asMerged = await contentHashes(scope.folderPath, files);
   const finish = (aborted: boolean, unavailable = false): WalkConflictsResult => ({
     resolved,
+    secondNames,
     bulkResolved,
     sideFiles,
     kept,
@@ -1285,6 +1305,7 @@ export async function walkConflicts(
       });
       if (outcome !== "resolved") return finish(true, outcome !== "cancelled");
       resolved.push(pair.here, pair.there);
+      secondNames.push(pair.there);
       if (!(await askNext(relative, toReview.length - index - 1))) return finish(true);
       continue;
     }

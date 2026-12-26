@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { runGit } from "../../../src/core/git";
+import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 import { ConflictContentProvider, resolveWorkConflicts, useConflictProvider } from "../../../src/features/resolveConflicts";
 import { syncAllWorks } from "../../../src/features/syncAllWorks";
@@ -50,11 +50,11 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     two = template.copy();
   }, 300_000);
 
-  const sync = (): Promise<void> =>
+  const sync = (run: GitCommandRunner = runGit): Promise<void> =>
     syncAllWorks({
       registry: { list: () => two.works } as unknown as WorkRegistry,
       monitor: { refreshAll: async () => undefined } as unknown as GitSyncMonitorLike,
-      run: runGit,
+      run,
     });
   const renameApart = (here: string, there: string): void => {
     two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: there });
@@ -84,6 +84,71 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     }
   });
 
+  // 自動で書かれる名前の側だけを片づけて残りを1件で訊くと、「この話は消えます」のほうの答えだけが通っていた
+  test.each([
+    ["手元が自動の名前", "設定/characters.md", "設定2/characters.md", "設定/人物覚え書き.md"],
+    ["もう1台が自動の名前", "本文/地図.md", "本文/地図（改）.md", "本文/world.md"],
+  ])("1組の片方だけが自動で書かれる名前なら、訊かずに両方残す（%s）", async (_label, from, mine, theirs) => {
+    const body = (middle: string): string => `一\n二\n三\n四\n${middle}\n六\n七\n八\n九\n`;
+    two.sendFromThere({ [from]: body("もと") });
+    two.here.git("merge", "-q", "--ff-only", "origin/main");
+    two.sendFromThere({ [from]: undefined, [theirs]: body(THERE) });
+    two.here.remove(from);
+    two.here.write(mine, body(HERE));
+    await sync();
+    expect(screen.quickPicks).toHaveLength(0);
+    expect(two.here.read(mine)).toBe(body(HERE));
+    expect(two.here.read(theirs)).toBe(body(THERE));
+    expect(two.remoteText(mine)).toBe(body(HERE));
+    expect(two.remoteText(theirs)).toBe(body(THERE));
+    expect(two.here.git("status", "--porcelain").trim()).toBe("");
+  });
+
+  test("半角の大小だけの違いは git が合わせられるので、別のわけで止まったときに名前のせいにしない", async () => {
+    two.sendFromThere({ "本文/Ep1.txt": "話。\n" });
+    two.here.git("merge", "-q", "--ff-only", "origin/main");
+    two.here.write(EPISODE, episode(HERE));
+    two.here.git("commit", "-qam", "手元");
+    two.there.git("mv", two.inRepo("本文/Ep1.txt"), two.inRepo("本文/ep1.txt"));
+    two.there.git("commit", "-qm", "名前");
+    two.there.git("push", "-q", "origin", "HEAD:main");
+    two.here.git("fetch", "-q");
+    await sync(async (args, cwd, timeoutMs, options) =>
+      args.includes("merge") && args.includes("--no-commit")
+        ? { code: 1, stdout: "", stderr: "error: unable to unlink old: Invalid argument" }
+        : runGit(args, cwd, timeoutMs, options)
+    );
+    expect(screen.text()).not.toContain("大文字と小文字だけが違う");
+    expect(screen.text()).toContain("ほかのアプリ");
+    expect(two.here.read(EPISODE)).toBe(episode(HERE));
+  });
+
+  test("全角の英字の大小だけ違う名前に変えていたら、取り込まずに止まり、そのわけと、別の名前にすることを言う", async (context) => {
+    const mine = "本文/第1話Ａ.txt";
+    const theirs = "本文/第1話ａ.txt";
+    two.sendFromThere({ [EPISODE]: undefined, [theirs]: episode(THERE) });
+    two.here.remove(EPISODE);
+    two.here.write(mine, episode(HERE));
+    // 名前の大小を分けるディスク（Linux）では、別々のファイルとして置ける
+    if (!two.here.exists(theirs)) return context.skip();
+    await sync();
+    expect(screen.text()).toContain("大文字と小文字だけが違う");
+    expect(screen.text()).toContain("第1話ａ.txt");
+    expect(screen.text()).not.toContain("ほかのアプリ");
+    expect(two.here.read(mine)).toBe(episode(HERE));
+    expect(two.remoteText(theirs)).toBe(episode(THERE));
+
+    // 言われたとおりに別の名前にすれば、次は1回で進み、2台の話のどちらを残すかを訊かれる
+    const renamed = "本文/第1話Ａ手元.txt";
+    fs.renameSync(nodePath.join(two.here.work, mine), nodePath.join(two.here.work, renamed));
+    screen.picks.push("両方とも残す");
+    await sync();
+    expect(screen.quickPicks).toHaveLength(1);
+    expect(two.remoteText(renamed)).toBe(episode(HERE));
+    expect(two.remoteText(theirs)).toBe(episode(THERE));
+    expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
+  });
+
   test("離れた行をそれぞれ直していれば、どちらの名前でも両方の直しが入る", async () => {
     renameApart(episode(HERE), episode("二行目", "もう1台の六行目"));
     screen.picks.push("右");
@@ -98,6 +163,8 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     await sync();
     onlyNames(HERE_NAME);
     expect(two.here.read(HERE_NAME)).toBe(episode(HERE));
+    // 訊いたのは1回なので、1件と数える
+    expect(screen.text()).toContain("本文など 1件はお選びいただきました");
   });
 
   test("「両方とも残す」なら、それぞれの名前に、それぞれの文が残る", async () => {
@@ -135,6 +202,7 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     onlyNames(THERE_NAME);
     expect(two.here.read(THERE_NAME)).toBe(episode(THERE));
     expect(two.here.read(OTHER_EPISODE)).toBe("もう1台の別の話。\n");
+    expect(screen.text()).toContain("本文など 2件はお選びいただきました");
   });
 
   test("選ぶ間に手で直して保存したら、訊き直し、直した文は控えにも残る", async () => {
