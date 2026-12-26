@@ -146,7 +146,7 @@ describe("いま書いている画面は、前に出し直さない（出し直�
     expect(open.state.taken).toBe(0);
   });
 
-  test("焦点がほかにあれば前に出し、戻っていなければ本文へ戻す", () => {
+  test("焦点がほかにあれば前に出し、少しあとに本文へ戻すよう頼む", () => {
     const open = fakeOpen(true, false);
     bringManuscriptForward(open, key);
     expect(open.calls).toEqual([[1, false]]);
@@ -154,12 +154,13 @@ describe("いま書いている画面は、前に出し直さない（出し直�
     expect(open.state.taken).toBe(1);
   });
 
-  test("焦点が戻っていれば、重ねて当てない", () => {
+  // 画面は焦点を持っているのに、本文の欄だけ外れた形がある。戻すかは画面が決める
+  test("画面が焦点を受けたと知らせてきても、頼みは出す", () => {
     const open = fakeOpen(true, false);
     bringManuscriptForward(open, key);
     open.state.focused = true;
     vi.advanceTimersByTime(FOCUS_BACK_CHECK_MS);
-    expect(open.state.taken).toBe(0);
+    expect(open.state.taken).toBe(1);
   });
 
   test("待つ間に別のタブへ移っていたら、焦点を取らない", () => {

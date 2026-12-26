@@ -340,7 +340,8 @@ export const FOCUS_BACK_CHECK_MS = 250;
  *
  * ほかの画面から飛んできたときは出し直すしかない。外枠から本文へ戻すのは、こちらの「行を示す」知らせの
  * 焦点だけで（VS Code の戻しは、前から開いている画面では効かない）、知らせが先に着くと、押し直すまで
- * 1字も入らない。少し待って、まだ戻っていなければ戻す
+ * 1字も入らない。少し待って、戻っていなければ戻す。**戻っているかは画面が見る**——画面は焦点を持っているのに、
+ * 本文の欄だけが外れた形もある（Mac で1回）。拡張機能からは「持っている」としか見えない
  */
 export function bringManuscriptForward(
   open: {
@@ -355,8 +356,7 @@ export function bringManuscriptForward(
   setTimeout(() => {
     try {
       // 待つ間に別のタブや窓へ移っていたら、そちらの焦点を取らない
-      if (!open.panel.active || open.holdsFocus() || isPickerOpen()) return;
-      logForFile(key, `原稿エディタ：${key} を前に出しましたが、焦点が本文に戻っていなかったので戻します。`);
+      if (!open.panel.active || isPickerOpen()) return;
       open.takeFocus();
     } catch {
       // 待つ間に閉じられた画面（閉じた面は active を読むと投げる）

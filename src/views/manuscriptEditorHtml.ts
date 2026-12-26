@@ -6777,10 +6777,13 @@ ${RESUME_WRITING_LABEL ? `
       // コマンド「直しを提案する」から届く頼み（選んでいる所はこの画面にしか無い）
       sendProposeEdit(true);
     } else if (message.type === "takeFocus") {
-      // 前に出したのに焦点が外枠に残った（bringManuscriptForward）。カーソルと欄は動かさない
-      if (!document.hasFocus()) {
-        const was = document.activeElement;
-        (was && was !== document.body ? was : rlOn ? rline : composeOn ? compose : write).focus();
+      // 前に出したのに、焦点が外枠に残った・本文の欄だけ外れた（bringManuscriptForward）。どこかの欄に
+      // 入っていれば触らない。カーソルは動かさない
+      const was = document.activeElement;
+      const nowhere = !was || was === document.body;
+      if (nowhere || !document.hasFocus()) {
+        vscode.postMessage({ type: "log", text: "原稿エディタ：前に出したあと、焦点が本文に戻っていなかったので戻しました" });
+        (nowhere ? (rlOn ? rline : composeOn ? compose : write) : was).focus();
       }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);

@@ -85,9 +85,10 @@ test(
   120_000 + ROUNDS * 5_000
 );
 
-test("校正・メモパネルから飛んだとき、「行を示す」知らせの焦点が効かなくても、少しあとには打った字が本文へ入る", async () => {
+// 焦点の外れ方は2通り：画面の外枠に残る（Mac の22回目）・画面は持っているのに本文の欄だけ外れる（同28回目）
+test.each(["外枠に残る", "欄だけ外れる"])("校正・メモパネルから飛んだあと焦点が外れても（%s）、少しあとには打った字が本文へ入る", async (how) => {
   await withVsCode(
-    "パネルから飛んで打つ",
+    `パネルから飛んで打つ-${how}`,
     [{ name: "001_はじまり.txt", text: "一行目の文。\n二行目の文。\n// 先のメモ\n三行目の文。\n" }],
     async (session) => {
       const { page } = session;
@@ -108,11 +109,45 @@ test("校正・メモパネルから飛んだとき、「行を示す」知ら�
         「行を示す」知らせが、VS Code の焦点の移しより先に着いた形を作る（Mac で1字も入らないままになった形）：
         本文が焦点を受けたあとで、VS Code と同じ命令で画面の外枠へ焦点を移す
       */
-      await outer.evaluate((element) => (element as HTMLIFrameElement).contentWindow?.focus());
-      expect(await frame.evaluate(() => document.hasFocus()), "焦点が外枠へ移っていません").toBe(false);
+      if (how === "外枠に残る") {
+        await outer.evaluate((element) => (element as HTMLIFrameElement).contentWindow?.focus());
+        expect(await frame.evaluate(() => document.hasFocus()), "焦点が外枠へ移っていません").toBe(false);
+      } else {
+        await frame.evaluate(() => document.getElementById("compose")?.blur());
+      }
       await page.waitForTimeout(1_000);
       await page.keyboard.insertText("印");
       await waitUntil(async () => /印\/\/ 先のメモ/.test(await composeText(frame)), "飛んだ先で打った字が本文へ入る", 3_000);
+    }
+  );
+});
+
+test("校正・メモパネルから飛んだ直後に、原稿の別の欄（探す）へ移っていたら、焦点を本文へ取らない", async () => {
+  await withVsCode(
+    "飛んだあと探す",
+    [{ name: "001_はじまり.txt", text: "一行目の文。\n二行目の文。\n// 先のメモ\n三行目の文。\n" }],
+    async (session) => {
+      const { page } = session;
+      const frame = await openEpisode(page, "001_はじまり.txt", "二行目の文");
+      await placeCaretAfter(frame, "一行目の文");
+      await page.keyboard.press("ControlOrMeta+KeyF");
+      await waitUntil(async () => await frame.evaluate(() => document.activeElement?.tagName === "INPUT"), "探す欄に入る");
+      await page.keyboard.press(OPEN_SCENE_MEMOS_PRESS);
+      let found: Frame | undefined;
+      await waitUntil(async () => {
+        found = await memoPanelFrame(page);
+        return found !== undefined && (await found.locator("button.go", { hasText: "先のメモ" }).count()) > 0;
+      }, "校正・メモパネルにメモが出る", 30_000);
+      await page.waitForTimeout(1_000);
+      await found!.locator("button.go", { hasText: "先のメモ" }).first().click();
+      // 飛んだ行に着いた直後（戻しの確かめより前）に、作者が探す欄へ移った形
+      await waitUntil(async () => await frame.evaluate(() => document.activeElement?.id === "compose"), "飛んだ先の本文が焦点を受ける");
+      await frame.evaluate(() => {
+        const box = Array.from(document.querySelectorAll("input")).find((one) => one.type === "text" && one.offsetParent !== null);
+        box?.focus();
+      });
+      await page.waitForTimeout(1_000);
+      expect(await frame.evaluate(() => document.activeElement?.tagName), "探す欄の焦点を本文が取りました").toBe("INPUT");
     }
   );
 });
