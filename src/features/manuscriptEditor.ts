@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { fileHolds } from "../core/documentSave";
 import { createDocStateReporter } from "../core/docStateReporter";
 import * as vscode from "vscode";
 import {
@@ -5504,14 +5505,7 @@ export class ManuscriptEditorProvider
         （2026-10-15）。ふつうの原稿では立たない
       */
       appliedButNeverSaved: editNotTaken,
-      savedOnDisk: async (text) => {
-        try {
-          return (await readTextFile(fromUri(document.uri))).text === text;
-        } catch {
-          // 読めないなら、保存できたとは言えない
-          return false;
-        }
-      },
+      savedOnDisk: (text) => fileHolds(fromUri(document.uri), text),
     });
     await this.logForDocument(
       document,

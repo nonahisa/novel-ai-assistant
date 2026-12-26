@@ -1963,7 +1963,8 @@ async function askAfterExternalChange(
     baseKind === "unknown"
       ? "ただし、いつの下書きか分からないため確認します" +
         "（退避したあとに設計図が変わっている可能性があります）。"
-      : "ただし、退避したあとに設計図が変わっています（別の窓や同期）。";
+      : // 自分で［保存］したあとでも起きる（「下書きは残す」と答えて直し、保存して開き直した）。わけは書かない
+        "ただし、退避したあとに設計図が保存されています。";
   const answer = await vscode.window.showWarningMessage(
     "前回のEPUBエディターに、保存していない編集が残っています。" +
       reason +

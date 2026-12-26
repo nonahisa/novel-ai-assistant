@@ -1,4 +1,5 @@
 import * as path from "path";
+import type * as vscode from "vscode";
 import { zipSync } from "fflate";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FileSystemError, FileType, Uri, window, workspace } from "../support/vscodeStub";
@@ -200,6 +201,41 @@ describe("原稿エディターのバックアップからの取り込み", () =
   function importInto(fileName: string, names = FIVE) {
     return importBackupIntoWork({ work, filePath: diskPath(fileName), scan: scanOf(names) });
   }
+
+  /** 開いている話に書きかけがある。`write` は保存で書く中身（undefined なら書けない）、`more` は書く間の打ち足し */
+  function dirtyDocument(fileName: string, text: string, options: { write: boolean; more: string }) {
+    const state = { text, dirty: true };
+    return {
+      uri: Uri.file(diskPath(fileName)),
+      get isDirty() {
+        return state.dirty;
+      },
+      getText: () => state.text,
+      save: async () => {
+        if (options.write) {
+          disk.set(diskPath(fileName), encoder.encode(state.text));
+          state.dirty = options.more !== "";
+        }
+        state.text += options.more;
+        return !state.dirty;
+      },
+    } as unknown as vscode.TextDocument;
+  }
+
+  test("保存の間に打った字が残っていたら取り込まない。保存できなかったとは言わない", async () => {
+    const document = dirtyDocument("003.txt", "書きかけ\n", { write: true, more: "次の字" });
+    expect(await importBackupIntoWork({ work, filePath: diskPath("003.txt"), scan: scanOf(FIVE), document })).toEqual({ changed: false });
+    expect(warnings.join("")).toContain("保存しているあいだに打った字");
+    expect(warnings.join("")).not.toContain("保存できなかった");
+    expect(asked).toEqual([]);
+    expect(read("003.txt")).toBe("書きかけ\n");
+  });
+
+  test("保存できなかったら、今までどおり取り込みをやめる", async () => {
+    const document = dirtyDocument("003.txt", "書きかけ\n", { write: false, more: "" });
+    expect(await importBackupIntoWork({ work, filePath: diskPath("003.txt"), scan: scanOf(FIVE), document })).toEqual({ changed: false });
+    expect(warnings.join("")).toContain("保存できなかった");
+  });
 
   test("中の話を全部選んだ状態で並べる。何話を足すかと、次の話・最後に加える・やめるを訊く（上書きは出さない）", async () => {
     const result = await importInto("003.txt");

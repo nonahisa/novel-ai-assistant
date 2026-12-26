@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { saveDocument } from "../core/documentSave";
 import * as path from "../core/paths";
 import { SAVE_AND_SYNC_COMMAND, saveAndSyncLabel } from "../core/syncEntryNames";
 import { reviewLockEditorLogin } from "./manuscriptReviewLock";
@@ -456,10 +457,17 @@ export async function importOutboxInbox(
     );
     if (answer !== SAVE) return;
     for (const document of dirty) {
-      if (!(await document.save())) {
+      if (!(await saveDocument(document)).written) {
         vscode.window.showWarningMessage("保存できなかった話があるため、取り込みを止めました。");
         return;
       }
+    }
+    // 本文を書き換えるので、保存の間に打った字が残っていたら進めない（全部の話を保存し終えてから見る）
+    if (dirtyBodyDocuments(work).length > 0) {
+      vscode.window.showWarningMessage(
+        "保存しているあいだに打った字が、まだ保存されていないため、取り込みを止めました。打ち終えてから、もう一度押してください。"
+      );
+      return;
     }
   }
 

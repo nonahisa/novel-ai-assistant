@@ -37,11 +37,8 @@ const ALLOWED: Record<string, number> = {
   // 文書を知らない部品。呼ぶ側が決めた値を受け取る
   "core/manuscriptSave.ts": 4,
   "core/syncPresave.ts": 1,
-  // 保存を頼んで通ったあとの確かめ（PDF）。このあとは読んで刷るだけで、本文へは書かない
-  "extension.ts": 1,
-  // 保存を頼んで通ったあとの確かめ（取り込み）。このあとの書き込みは `hasUnsavedEdits` をもう一度通る
-  "features/manuscriptImport.ts": 1,
-  "features/manuscriptBackupImport.ts": 1,
+  // 保存が通ったあと、タブの印だけが遅れて下りるのを待つか決める所。残りの字の有無は `hasUnsavedEdits` で返す
+  "core/documentSave.ts": 1,
   // 原稿エディターが自分の書き込みを追う所（印の上がり下がりそのものを見る）
   "features/manuscriptEditor.ts": 4,
 };

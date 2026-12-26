@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument, type DocumentSaveResult } from "../core/documentSave";
 import * as vscode from "vscode";
 import { fromUri } from "../core/paths";
 import {
@@ -73,17 +74,24 @@ export function createSyncPresave(): SyncPresave {
         const document = fact.document;
         // 選んでから保存するまでに、自動保存が先に済ませていることがある
         if (!hasUnsavedEdits(document)) continue;
-        let ok = false;
+        const wanted = document.getText();
+        let result: DocumentSaveResult;
         try {
-          ok = await document.save();
+          result = await saveDocument(document);
         } catch {
-          ok = false;
+          result = { written: false, pending: hasUnsavedEdits(document) };
         }
-        // 選んでから保存するまでに自動保存が済ませていれば、断られても失敗ではない
-        if (ok || !hasUnsavedEdits(document)) {
+        /*
+          見るのは「残りの字が無いか」。選んでから保存するまでに自動保存が済ませていれば、断られても失敗ではない。
+          書けていても残りの字があれば、その字は記録に入らないので、保存できたことにしない。
+          **「保存の間に打った」と言うのは、頼んだときから字が変わっているときだけ。** 外の変更との衝突で保存を
+          断られても、中身がたまたまファイルと同じなら「書けた」に見え、打っていないのに未保存のまま残る
+        */
+        if (!result.pending) {
           saved += 1;
         } else {
-          failures.push({ filePath, reason: "saveFailed" });
+          const typed = result.written && document.getText() !== wanted;
+          failures.push({ filePath, reason: typed ? "typing" : "saveFailed" });
         }
       }
       return { saved, failures };

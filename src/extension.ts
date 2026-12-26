@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "./core/documentDirty";
+import { saveDocument } from "./core/documentSave";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "./views/pickerFocus";
 import { pickExistingWorkFolder } from "./features/pickFolder";
@@ -2942,8 +2943,8 @@ export async function activate(
       }
       // 紙は保存されている中身から組む。画面で打った最後の字まで出るよう、先に保存する
       if (hasUnsavedEdits(document)) {
-        const saved = await document.save();
-        if (!saved || document.isDirty) {
+        // 押したときの字がファイルに入っていればよい。保存の間に打ち足した字は、次に刷るときに入る
+        if (!(await saveDocument(document)).written) {
           void vscode.window.showWarningMessage(
             "開いている話を保存できなかったため、PDF にするのをやめました。保存してからもう一度お試しください。"
           );

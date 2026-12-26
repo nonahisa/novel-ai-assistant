@@ -43,6 +43,10 @@ function runner(
   const run: GitCommandRunner = async (args) => {
     const clean = noConflictAnswer(args);
     if (clean) return clean;
+    // `add` の前の索引の控え（見張りは unstageKeepsIndexRealGit.test.ts。ここの並びには数えない）
+    if (args[0] === "write-tree" || args.join(" ") === "rev-parse -q --verify HEAD") {
+      return { code: 128, stdout: "", stderr: "" };
+    }
     calls.push(args);
     const next = responses.shift() ?? {};
     return { code: next.code ?? 0, stdout: next.stdout ?? "", stderr: next.stderr ?? "" };

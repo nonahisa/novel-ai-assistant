@@ -402,6 +402,42 @@ describe("原稿箱取込前に、GitHub から受け取る", () => {
     expect(messages[0]).toContain("GitHub からは受け取れなかったため、手元に届いていた分だけを取り込みました。");
   });
 
+  it("保存の間に打った字が残っていたら取り込まない（保存できなかったとは言わない）。書けなければ今までどおり止める", async () => {
+    const work = freshWork("typing");
+    const target = nodePath.join(work.folderPath, FILE);
+    putBox(work, "20261101T050000Z-tablet.json", [recordsFor(fs.readFileSync(target))[2]]);
+    const answer = (async (message: string, ...rest: unknown[]) => {
+      messages.push(message);
+      return rest.includes("保存して取り込む") ? "保存して取り込む" : undefined;
+    }) as typeof window.showWarningMessage;
+    window.showWarningMessage = answer;
+    const state = { text: "書きかけ\n" };
+    let canWrite = true;
+    workspace.textDocuments = [
+      {
+        uri: { fsPath: target },
+        isDirty: true,
+        getText: () => state.text,
+        save: async () => {
+          if (canWrite) fs.writeFileSync(target, state.text);
+          state.text += "次の字";
+          return false;
+        },
+      } as unknown as (typeof workspace.textDocuments)[number],
+    ];
+    try {
+      await importOutboxInbox(work);
+      expect(messages.at(-1)).toContain("保存しているあいだに打った字");
+      expect(fs.readFileSync(target, "utf8")).toBe("書きかけ\n");
+      canWrite = false;
+      await importOutboxInbox(work);
+      expect(messages.at(-1)).toContain("保存できなかった話がある");
+      expect(await countPendingInboxRecords(work)).toBe(1);
+    } finally {
+      workspace.textDocuments = [];
+    }
+  });
+
   it("受け取りが投げても止めない（手元の箱は取り込む）", async () => {
     const work = freshWork("receive-throw");
     const bytes = fs.readFileSync(nodePath.join(work.folderPath, FILE));

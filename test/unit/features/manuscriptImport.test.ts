@@ -1,4 +1,5 @@
 import * as path from "path";
+import type * as vscode from "vscode";
 import { zipSync } from "fflate";
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { FileSystemError, FileType, Uri, window, workspace } from "../support/vscodeStub";
@@ -195,6 +196,43 @@ describe("原稿エディターの取り込み", () => {
       scan: scanOf(names),
     });
   }
+
+  /** 開いている話に書きかけがある。`write` は保存で書く中身（undefined なら書けない）、`more` は書く間の打ち足し */
+  function dirtyDocument(fileName: string, text: string, options: { write: boolean; more: string }) {
+    const state = { text, dirty: true };
+    return {
+      uri: Uri.file(diskPath(fileName)),
+      get isDirty() {
+        return state.dirty;
+      },
+      getText: () => state.text,
+      save: async () => {
+        if (options.write) {
+          disk.set(diskPath(fileName), encoder.encode(state.text));
+          state.dirty = options.more !== "";
+        }
+        state.text += options.more;
+        return !state.dirty;
+      },
+    } as unknown as vscode.TextDocument;
+  }
+
+  test("保存の間に打った字が残っていたら取り込まない。保存できなかったとは言わない", async () => {
+    disk.set(sourcePath, encoder.encode("新しい話。\n"));
+    const document = dirtyDocument("003.txt", "書きかけ\n", { write: true, more: "次の字" });
+    expect(await importIntoEpisode({ work, filePath: diskPath("003.txt"), source: "text", scan: scanOf(), document })).toEqual({ changed: false });
+    expect(warnings.join("")).toContain("保存しているあいだに打った字");
+    expect(warnings.join("")).not.toContain("保存できなかった");
+    expect(asked).toEqual([]);
+    expect(read("003.txt")).toBe("書きかけ\n");
+  });
+
+  test("保存できなかったら、今までどおり取り込みをやめる", async () => {
+    disk.set(sourcePath, encoder.encode("新しい話。\n"));
+    const document = dirtyDocument("003.txt", "書きかけ\n", { write: false, more: "" });
+    expect(await importIntoEpisode({ work, filePath: diskPath("003.txt"), source: "text", scan: scanOf(), document })).toEqual({ changed: false });
+    expect(warnings.join("")).toContain("保存できなかった");
+  });
 
   test("空の話へは訊かずに入る。冒頭の欄（題など）は残る", async () => {
     disk.set(

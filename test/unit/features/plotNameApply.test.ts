@@ -41,8 +41,9 @@ vi.mock("../../../src/features/roleRenameOffers", () => ({
   recordRoleRenameOffers: state.recordOffers,
 }));
 
-vi.mock("../../../src/core/textFile", () => ({
-  readTextFile: vi.fn(),
+vi.mock("../../../src/core/textFile", async (importOriginal) => ({
+  // 書けたかの確かめ（`core/documentSave.ts`）は、ファイルの中身を本物の読み方で見る
+  readTextFile: (await importOriginal<typeof import("../../../src/core/textFile")>()).readTextFile,
   writeTextFilePreservingFormat: state.write,
 }));
 
@@ -553,6 +554,11 @@ describe("plot.md がエディターで開いているとき", () => {
 
   test("保存できなければ、覚え書きを忘れて保存を頼む", async () => {
     openDocument();
+    vscodeStub.workspace.applyEdit = async () => {
+      // 本物と同じく、当てた分は文書に入る（ファイルにはまだ無い）
+      documentText += "当てた分";
+      return true;
+    };
     save.mockImplementationOnce(async () => false);
     const warned: string[] = [];
     window.showWarningMessage = (async (message: string) => {
@@ -565,6 +571,29 @@ describe("plot.md がエディターで開いているとき", () => {
     expect(ok).toBe(true);
     expect(state.forgetOwn).toHaveBeenCalledWith(plotFile);
     expect(warned.join("")).toContain("plot.md を保存できませんでした");
+  });
+
+  test("書けていれば、保存の間の打ち足しで false が返っても、保存を頼まない", async () => {
+    openDocument();
+    vscodeStub.workspace.applyEdit = async () => {
+      documentText += "当てた分";
+      return true;
+    };
+    save.mockImplementationOnce(async () => {
+      const written = new TextEncoder().encode(documentText);
+      vscodeStub.workspace.fs.readFile = (async () => written) as never;
+      documentText += "次の字";
+      dirty = true;
+      return false;
+    });
+    const warned: string[] = [];
+    window.showWarningMessage = (async (message: string) => {
+      warned.push(message);
+      return undefined;
+    }) as typeof window.showWarningMessage;
+    expect(await applyPlotNames(work, openSession(), [{ id: "1", name: "相馬 誠" }])).toBe(true);
+    expect(warned).toEqual([]);
+    expect(state.forgetOwn).not.toHaveBeenCalled();
   });
 
   test("文書に保存していない変更があれば、書かずに止める", async () => {

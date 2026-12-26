@@ -18,7 +18,7 @@ const { saveDirtyDocumentsBeforeExtraction } = await import("../../../src/featur
 const folder = Uri.file("/settle/作品").fsPath;
 const work = { id: "w", title: "作品", folderPath: folder } as unknown as WorkEntry;
 const original = { ...window };
-let document: { uri: unknown; isDirty: boolean; isUntitled: boolean; save: () => Promise<boolean> };
+let document: { uri: unknown; isDirty: boolean; isUntitled: boolean; getText: () => string; save: () => Promise<boolean> };
 let shown: string[];
 let saves: number;
 
@@ -29,6 +29,7 @@ beforeEach(() => {
     uri: Uri.file("/settle/作品/本文/第1話.txt"),
     isDirty: false,
     isUntitled: false,
+    getText: () => "",
     save: async () => {
       saves++;
       document.isDirty = false;

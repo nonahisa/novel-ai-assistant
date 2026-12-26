@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -80,7 +81,8 @@ export async function saveDirtyDocumentsOf(
 ): Promise<boolean> {
   if (!(await settleManuscriptsOf(work, actionLabel))) return false;
   for (const document of dirtyDocumentsInside(work.folderPath)) {
-    if (!document.save || !(await document.save())) {
+    // 書けていて残りの字があるときは、下の見直しで止まる（読むのも名前を変えるのも、残りの字があると困る）
+    if (!document.save || !(await saveDocument(document)).written) {
       await vscode.window.showWarningMessage(
         `保存できない文書があるため、${actionLabel}を中止しました。`
       );

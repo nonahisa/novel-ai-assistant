@@ -246,6 +246,7 @@ export async function commitAll(
     return { ok: false, stopped: true, detail: unreadableStopped(unreadable.value, await readRepoTop(cwd, run)) };
   }
 
+  const before = await rememberIndex(cwd, run);
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
   const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
@@ -254,7 +255,7 @@ export async function commitAll(
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
   if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
   if (skipped.value.length > 0) {
-    await unstage(cwd, run, []);
+    await unstage(cwd, run, [], before);
     return { ok: false, stopped: true, detail: unreadableStopped(skipped.value, await readRepoTop(cwd, run)) };
   }
 
@@ -264,7 +265,7 @@ export async function commitAll(
     const found = await findMassDeletion(cwd, run, "staged");
     if (!found.ok) return { ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN };
     if (found.value && hasUnseenDeletion(found.value, options.acceptDeleted ?? [])) {
-      await unstage(cwd, run, massDeletionPaths(found.value));
+      await unstage(cwd, run, massDeletionPaths(found.value), before);
       return { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) };
     }
   }
@@ -274,7 +275,7 @@ export async function commitAll(
     const marked = await findNewMarkers(cwd, run);
     if (!marked.ok || marked.value.length > 0) {
       const files = marked.ok ? marked.value : [];
-      await unstage(cwd, run, files);
+      await unstage(cwd, run, files, before);
       return marked.ok
         ? { ok: false, detail: describeNewMarkerLines(files), undecided: files }
         : { ok: false, detail: CONFLICT_UNKNOWN };
@@ -297,14 +298,57 @@ export async function commitAll(
   return { ok: true };
 }
 
+/** `add -A` の前の索引 */
+interface IndexBefore {
+  /** 索引の中身を写したもの（`write-tree`） */
+  tree: string;
+  /** そのときの記録。まだ1つも無ければ空 */
+  head: string;
+}
+
+/**
+ * `add -A` の前の索引を控える。**控えられなければ undefined**（止めたときは、記録のとおりへ戻す）。
+ *
+ * 索引のファイルを写しておいて書き戻す形は採らない。別の git が動いている間に置き換えると、そちらが
+ * 載せた分を消す。git の命令で戻せば、動いているあいだは git が断る
+ */
+async function rememberIndex(cwd: string, run: GitCommandRunner): Promise<IndexBefore | undefined> {
+  const head = await headOf(cwd, run);
+  if (head === undefined) return undefined;
+  const tree = await run(["write-tree"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  const id = tree.stdout.trim();
+  return tree.code === 0 && /^[0-9a-f]{40,64}$/.test(id) ? { tree: id, head } : undefined;
+}
+
+/** いまの記録。まだ1つも無ければ空、確かめられなければ undefined */
+async function headOf(cwd: string, run: GitCommandRunner): Promise<string | undefined> {
+  const head = await run(["rev-parse", "-q", "--verify", "HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (head.code === 0) return head.stdout.trim();
+  return head.code === 1 ? "" : undefined;
+}
+
 /**
  * 止めたときに、`add -A` で載せた分を索引から下ろす。**「消した」を残すと、ソース管理の画面の記録や次の合流が拾う。**
  *
  * 合流の途中では、下ろすのは止めたわけの分（消えた・印が増えた）だけにする（全部を下ろすと、作者が合わせ終えた
  * ファイルの印まで消える）
+ *
+ * ふだんは **`add` の前の索引へ戻す**（2026-12-26）。記録のとおりまで戻すと、作者が `git rm --cached` で外した
+ * 印や、途中まで載せた分も消える。止めている間に別の窓が記録していたら戻さない——前の索引は新しい記録より
+ * 古いので、戻すと「先の記録を取り消す」印になる
  */
-async function unstage(cwd: string, run: GitCommandRunner, stoppedBy: readonly string[]): Promise<void> {
+async function unstage(
+  cwd: string,
+  run: GitCommandRunner,
+  stoppedBy: readonly string[],
+  before: IndexBefore | undefined
+): Promise<void> {
   const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (merging.code === 1 && before && (await headOf(cwd, run)) === before.head) {
+    // `-m` は、変わらないファイルの印（更新時刻・skip-worktree）を引き継ぐ。作業の木には触らない
+    const restored = await run(["read-tree", "-m", before.tree], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+    if (restored.code === 0) return;
+  }
   const targets = merging.code === 1 ? [":/"] : stoppedBy.map((one) => `:(top,literal)${one}`);
   await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
 }

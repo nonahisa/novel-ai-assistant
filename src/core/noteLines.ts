@@ -34,6 +34,7 @@
  * 迷う形は字のまま見せる（見た目が崩れるだけで、原稿は変わらない）。
  */
 import { EDITOR_COMPOSE_RULES_SOURCE } from "./editorRules";
+import { IMAGE_LINE_PATTERN } from "./imageLine";
 import { NOTATION_RULES } from "./manuscriptRender";
 
 /**
@@ -57,8 +58,8 @@ export const NOTE_LINE_PATTERNS = {
   itemCont: String.raw`^( {2,})(.*)$`,
   /** コードの囲み。言語名は付いていなくてよい */
   fence: "^\\s*(" + "`" + "{3,}|~{3,})\\s*([^\\s" + "`" + "~]*)\\s*$",
-  /** 画像だけの行（在り処に空白があっても読む） */
-  imageLine: String.raw`^\s*!\[([^\]\n]*)\]\(([^)\n]*)\)\s*$`,
+  /** 画像だけの行（決まりは `imageLine.ts`。AI へ渡す本文から外す所と同じ） */
+  imageLine: IMAGE_LINE_PATTERN,
   /** 目次の目印の行（`[目次]` か `[TOC]` だけの行） */
   tocLine: String.raw`^\s*\[(?:目次|toc)\]\s*$`,
   /** URL だけの行（埋め込みになる形） */

@@ -1,4 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import * as vscode from "vscode";
 import * as path from "../core/paths";
 import { fromUri } from "../core/paths";
@@ -173,10 +174,13 @@ export async function importIntoEpisode(input: {
     ハッシュで照らして書くため。保存できなければ何もしない
   */
   if (input.document && hasUnsavedEdits(input.document)) {
-    const saved = await input.document.save();
-    if (!saved || input.document.isDirty) {
+    const { written, pending } = await saveDocument(input.document);
+    if (!written || pending) {
+      // 本文を書き換えるので、書けていても残りの字があれば進めない
       void vscode.window.showWarningMessage(
-        "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
+        written
+          ? "保存しているあいだに打った字が、まだ保存されていないため、取り込みをやめました（何も書いていません）。打ち終えてから、もう一度お試しください。"
+          : "開いている話を保存できなかったため、取り込みをやめました（何も書いていません）。保存してからもう一度お試しください。"
       );
       return none;
     }
