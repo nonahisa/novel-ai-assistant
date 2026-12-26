@@ -222,7 +222,7 @@ test("ログインして送り先を Google ドライブへ切り替え［保存
   );
 }, 300_000);
 
-test("5MB を超えるファイルがある作品で［保存・同期］を押すと「5MB を超えるファイルがあります：〈名前〉」と出て、ドライブへは何も送らない（76）", async () => {
+test("5MB を超えるファイルがある作品で［保存・同期］を押すと、そのファイルの名前を知らせ、ほかのファイルは送る（76）", async () => {
   const server = await startFake();
   const big = "挿絵_大.png";
   await withVsCode(
@@ -231,13 +231,14 @@ test("5MB を超えるファイルがある作品で［保存・同期］を押�
     async (session) => {
       await loginAndSwitch(session, server);
       const mark = server.requests.length;
-      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ送っていません") || m.includes("送りました（"), "5MB の知らせ");
-      expect(text, `知らせ：${text}`).toContain("5MB を超えるファイルがあります：");
+      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ送っていない") || m.includes("送りました（"), "5MB の知らせ");
+      expect(text, `知らせ：${text}`).toContain("5MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：");
       expect(text).toContain(big);
-      // 何も送っていない（新しく置く・書き換えるの要求が0）。目録（manifest.json）も置いていない
-      expect(server.countSince(mark, "upload"), `送った要求：${JSON.stringify(server.requests.slice(mark))}`).toBe(0);
-      expect(server.countSince(mark, "update")).toBe(0);
-      expect(driveFileNames(server)).not.toContain("manifest.json");
+      // 大きいファイルだけが外れ、話と目録（manifest.json）は届いている
+      const names = driveFileNames(server);
+      expect(names, `送った要求：${JSON.stringify(server.requests.slice(mark))}`).toContain("manifest.json");
+      expect(names.some((name) => name.endsWith(EPISODE))).toBe(true);
+      expect(names.some((name) => name.endsWith(big))).toBe(false);
       assertStayedLocal(server);
     },
     launchWith(server, {

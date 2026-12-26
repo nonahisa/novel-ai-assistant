@@ -1,5 +1,6 @@
 import { isValidDeviceId } from "./device";
 import {
+  DRIVE_SIMPLE_UPLOAD_LIMIT,
   DRIVE_FOLDER_MIME,
   DriveApiError,
   compareDriveEntriesByAge,
@@ -167,6 +168,8 @@ export type DriveSendResult =
       manifest: DriveManifest;
       /** 書いた（新しく置いた・書き換えた）道 */
       uploaded: string[];
+      /** 一度に送れない大きさなので外した道（目録と控えの扱いは `sendToDrive`） */
+      tooLarge: string[];
       /** 前の回と同じなので書かなかった数 */
       unchanged: number;
       /** 同じ名前のフォルダーが重なっていた数（2台が同時に初めて送ったとき） */
@@ -193,6 +196,13 @@ export type DriveSendResult =
  * 手元の作品を、この端末のフォルダーへ送る。変わったファイルだけを書き、
  * **最後に目録を書く**（設計書5.10.3）。目録には系譜を載せ（`planDriveSend`）、
  * 送れたら控えの系譜の頭を送った中身へ進める。
+ *
+ * **一度に送れない大きさのファイルは、それだけを外して送る**（作者の答え 2026-12-26。設計書5.10.9）。
+ * 目録からただ抜くと「消えた」が積まれるので、
+ * - 前に送ってあれば、前の目録の系譜をそのまま載せる（ドライブの中身がその系譜と合うときだけ。
+ *   合わないまま載せると、もう1台が「届ききっていない」と待ち続ける）
+ * - 送っていなければ載せない（もう1台は何も知らないまま）
+ * - 控えは進めない（送っていない変更として残り、小さくなれば続きとして送れる）
  */
 export async function sendToDrive(input: {
   client: DriveClient;
@@ -203,16 +213,23 @@ export async function sendToDrive(input: {
   record: DriveSyncRecord;
   ignoredPaths: readonly string[];
   now: Date;
+  /** 大きすぎると前もって分かっている道（読まずに外す） */
+  tooLarge?: readonly string[];
+  /** 一度に送れる大きさ。調べたあとで大きくなったファイルも、ここで外す */
+  sizeLimit?: number;
 }): Promise<DriveSendResult> {
   const { client, layout } = input;
   const uploaded: string[] = [];
+  const known = new Set(input.tooLarge);
+  const sizeLimit = input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT;
   const isSendable = (entry: string) =>
     isSendableSyncPath(entry, { ownDeviceId: layout.deviceId, ignoredPaths: input.ignoredPaths });
   // 送る前に、送るもの全部の競合マーカーを見る（1つでもあれば何も送らない）
   const marked: string[] = [];
   for (const entry of (await input.local.list()).filter(isSendable).sort()) {
+    if (known.has(entry)) continue;
     const bytes = await input.local.read(entry);
-    if (bytes !== undefined && decodeBytes(bytes).hasConflictMarkers) marked.push(entry);
+    if (bytes !== undefined && bytes.byteLength <= sizeLimit && decodeBytes(bytes).hasConflictMarkers) marked.push(entry);
   }
   if (marked.length > 0) return { kind: "conflict_markers", paths: marked };
   try {
@@ -240,10 +257,19 @@ export async function sendToDrive(input: {
     const settingsTexts = new Map<string, string>();
     const stash: BaseStash = new Map();
     let unchanged = 0;
+    const tooLarge = new Set<string>();
     for (const entry of paths) {
+      if (known.has(entry)) {
+        tooLarge.add(entry);
+        continue;
+      }
       const bytes = await input.local.read(entry);
       // 一覧のあとで消えた。目録には「消えた」で載る（控えに頭があれば）
       if (bytes === undefined) continue;
+      if (bytes.byteLength > sizeLimit) {
+        tooLarge.add(entry);
+        continue;
+      }
       const hash = hashBytes(bytes);
       sent.set(entry, hash);
       stashBase(stash, entry, hash, bytes);
@@ -262,15 +288,30 @@ export async function sendToDrive(input: {
       lineage: input.record.lineage,
       local: sent,
       previous,
-      isSendable,
+      isSendable: (entry) => isSendable(entry) && !tooLarge.has(entry),
     });
+    // 外したファイルは、ドライブに在る前の中身のまま載せる（控えは進めないので `lineages` に混ぜない）
+    const carried = new Map<string, DriveLineage>();
+    for (const entry of tooLarge) {
+      const before = previous?.files.get(entry);
+      if (before === undefined) continue;
+      if (before.hash !== DRIVE_DELETED) {
+        const existing = remoteByName.get(entry);
+        if (!existing) continue;
+        const same =
+          existing.sha256Checksum?.toLowerCase() === before.hash ||
+          hashBytes(await client.readFile(existing.id)) === before.hash;
+        if (!same) continue;
+      }
+      carried.set(entry, before);
+    }
     const round = Math.max(input.record.lastRound, previous?.round ?? 0) + 1;
     const manifest = buildDriveManifest({
       deviceId: layout.deviceId,
       deviceName: layout.deviceName,
       round,
       sentAt: input.now.toISOString(),
-      files: lineages,
+      files: new Map([...lineages, ...carried]),
     });
     const manifestBytes = new TextEncoder().encode(serializeDriveManifest(manifest));
     if (manifestEntry) await client.updateFile(manifestEntry.id, manifestBytes);
@@ -286,7 +327,7 @@ export async function sendToDrive(input: {
     // 送った中身は系譜の頭なので、次に食い違ったときの元の文になりうる。置いてから、
     // 系譜の新しいほうから外れたものを消す（設計書5.10.7）
     const baseFailures = await storeDriveBases(input.local, input.writer, record, stash, true);
-    return { kind: "sent", manifest, uploaded, unchanged, duplicateFolders, record, baseFailures };
+    return { kind: "sent", manifest, uploaded, tooLarge: [...tooLarge], unchanged, duplicateFolders, record, baseFailures };
   } catch (error) {
     if (error instanceof DriveApiError) return { kind: "failed", error, uploaded };
     throw error;
