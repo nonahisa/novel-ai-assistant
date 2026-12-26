@@ -1288,14 +1288,8 @@
         "icon": "$(info)"
       },
       {
-        "command": "novelai.chooseChatWork",
-        "title": "相談作品選択",
-        "category": "統合小説執筆環境",
-        "icon": "$(book)"
-      },
-      {
         "command": "novelai.chooseStepWork",
-        "title": "ステップメニューの作品選択",
+        "title": "作品選択",
         "category": "統合小説執筆環境",
         "icon": "$(book)"
       },
@@ -1773,6 +1767,11 @@
           "command": "novelai.showAllViews",
           "when": "view == novelai.steps && novelai.soloView",
           "group": "navigation@0"
+        },
+        {
+          "command": "novelai.chooseStepWork",
+          "when": "view == novelai.actions",
+          "group": "navigation@1"
         },
         {
           "command": "novelai.showAllViews",

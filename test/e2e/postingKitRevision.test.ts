@@ -237,7 +237,7 @@ test("ヘルパーを覚えたサイトの出し直しは、案内が出た時�
     globalState: { "novelai.siteLink.browserGuideShown": true, "novelai.postingHelperSites.v1": ["kakuyomu"] },
     prepareWork: async ({ workFolder }: { workFolder: string }) => {
       await mkdir(path.join(workFolder, "設定"), { recursive: true });
-      const data = { schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST_URL }], posts: [{ ...POSTED, siteEpisodeId: EPISODE_ID }] };
+      const data = { schemaVersion: "1", sites: [{ site: "kakuyomu", newEpisodeUrl: KAKUYOMU_POST_URL }], posts: [{ ...POSTED, siteEpisodeId: EPISODE_ID, siteEpisodeIdChecked: EPISODE_ID }] };
       await writeFile(path.join(workFolder, "設定", "投稿状態.json"), `${JSON.stringify(data, null, 2)}\n`, "utf8");
     },
   };

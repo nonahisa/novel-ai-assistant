@@ -101,7 +101,6 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.openChat": { class: "A", label: "AIに相談" },
   "novelai.openChatPanel": { class: "A", label: "AIに相談（大きく開く）" },
   "novelai.openChatLog": { class: "A", label: "相談ログ", via: "novel.read kind: chatLog（名指しの鍵。\"*\" では読めない）" },
-  "novelai.chooseChatWork": { class: "C3", label: "相談作品選択" },
   "novelai.setAdvicePolicy": { class: "C4", label: "助言方針（診断）", reason: "作者の判断" },
   "novelai.setAuthorReaderType": { class: "C4", label: "あなた自身の読者タイプ（診断）", reason: "作者の判断" },
   "novelai.openTargetReader": { class: "C2", label: "ターゲット読者" },
@@ -243,7 +242,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.copyForPosting": { class: "A", label: "コピー（投稿サイト用）", via: "novel.read kind: posting" },
   "novelai.copyBodyForPosting": { class: "A", label: "コピー（投稿サイト用）", via: "novel.read kind: posting" },
   "novelai.copySubtitle": { class: "A", label: "サブタイトルをコピー" },
-  "novelai.chooseStepWork": { class: "C3", label: "ステップメニューの作品選択" },
+  "novelai.chooseStepWork": { class: "C3", label: "作品選択" },
   // 編集者メニュー（設計書5.6.6）。作品の切り替えは画面の中の選択。一覧は本文の場所へ飛ぶ画面
   "novelai.chooseEditorWork": { class: "C3", label: "校閲作品の選択" },
   "novelai.listPlacedProposals": { class: "C3", label: "置いた提案の一覧" },

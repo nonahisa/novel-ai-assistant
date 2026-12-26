@@ -1143,17 +1143,6 @@ export const ACTION_TREE: readonly ActionGroup[] = [
         label: "相談・助言",
         icon: "comment-discussion",
         items: [
-          {
-            kind: "action",
-            command: "novelai.chooseChatWork",
-            label: "相談作品選択",
-            icon: "book",
-            requiresWork: true,
-            detail:
-              "相談の相手にする作品の指定\n\n" +
-              "・作品のファイルを開いていないときに使う\n\n" +
-              "・ファイルを開いていれば、そちらが優先",
-          },
           /*
             **診断の入口はここ1つ**（作者の裁定、2026-09-23）。押すと
             「書き方（5問）／助言の受け方（9問）／読者としての好み（9問）／

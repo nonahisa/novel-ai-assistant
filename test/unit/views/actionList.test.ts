@@ -1519,15 +1519,6 @@ describe("相談の項目は、木に残して画面から隠す", () => {
     expect(hidden).toContain("novelai.exportEpub");
   });
 
-  test("「相談作品選択」はそのまま出す", () => {
-    const chooseWork = allActions().find(
-      (action) => action.command === "novelai.chooseChatWork"
-    );
-
-    expect(chooseWork, "相談作品選択が見当たらない").toBeTruthy();
-    expect(chooseWork?.hiddenFromActionList).toBeFalsy();
-  });
-
   /**
    * 「作者／編集者切替」は 2026-08-31 に詳細メニューから隠し、`novelai.mode` の
    * 設定から切り替える運用にしていた。**2026-09-23 にまた出した**（作者の

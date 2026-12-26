@@ -6029,14 +6029,6 @@ export async function activate(
     })
   );
 
-  context.subscriptions.push(
-    // 相談だけの作品選択は無くした（設計書6.124.5）。宣言を消すまでの間、
-    // 押されたら共通の選ぶ窓を開く
-    registerCommand("novelai.chooseChatWork", () =>
-      vscode.commands.executeCommand("novelai.chooseStepWork")
-    )
-  );
-
   /*
     編集者メニューの一番上（作品の行）から呼ばれる（作者の指示 2026-11-05 夜。設計書5.6.6）。
     参加している作品から選び直す。**作品を足す口も同じ選択肢に置く**——編集者が作品を
