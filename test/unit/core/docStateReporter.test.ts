@@ -65,7 +65,9 @@ describe("原稿エディターのつなぎ", () => {
   test("打った字の返事（editApplied）より先に送る（逆だと、打った直後に一瞬「保存済み」と出る）", () => {
     const body = after("const reportApplied = (ack: EditAck): void => {", 900);
     expect(body.indexOf("docState.report();")).toBeGreaterThan(-1);
-    expect(body.indexOf("docState.report();")).toBeLessThan(body.indexOf("postMessage(ack)"));
+    const reply = body.indexOf("panel.webview.postMessage({ ...ack, ");
+    expect(reply, "返事を送る所が見つからない（形が変わったらこのテストを直す）").toBeGreaterThan(-1);
+    expect(body.indexOf("docState.report();")).toBeLessThan(reply);
   });
 
   test("文書の変更は、まとめて送る本文を待たずに知らせる", () => {
