@@ -846,6 +846,20 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.setNoteWork",
+            label: "note の記事",
+            note: "はい・いいえ",
+            icon: "browser",
+            requiresWork: true,
+            detail:
+              "note の記事を書く作品かどうかの選択\n\n" +
+              "・「はい」にすると、新しい投稿を note の画面で書ける\n\n" +
+              "・この作品の記事は、いつも note の画面で開く\n\n" +
+              "・いまある話は、原稿エディターの［表示］の［note の画面で書く］で替える\n\n" +
+              "いまある話の名前と本文は変えない。",
+          },
+          {
+            kind: "action",
             command: "novelai.manageCustomFields",
             // **名前は「設定資料」、中身はいまは人物だけ**（作者の裁定、
             // 2026-09-23 問11 B）。場所・組織などへ広げるのは別の作業

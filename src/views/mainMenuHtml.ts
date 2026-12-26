@@ -315,7 +315,7 @@ function marks(b, noAi) {
     b.suffix ? span('suffix', b.suffix) : null,
     b.usesAI && !noAi ? span('ai', 'AI') : null,
     b.count > 0 ? span('count', String(b.count)) : null,
-    b.hint ? span('hint', b.hint) : null
+    b.hint && !b.unfit ? span('hint', b.hint) : null
   ];
 }
 /* わけと次にすることは、押した物のすぐ下に出す */

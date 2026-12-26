@@ -42,6 +42,11 @@ import { NOTATION_RULES } from "./manuscriptRender";
  * 目次の行は大文字小文字を区別しない（使う側が "i" を付ける）
  */
 export const NOTE_LINE_PATTERNS = {
+  /**
+   * 空行（空白だけの行も。全角の空白も）。段落の切れ目。渡す側（`noteMarkdown.ts`）と
+   * 書く面の広い空き（`noteMarkGaps`）が同じ見分けになるよう、ここの1か所から作る
+   */
+  blank: String.raw`^\s*$`,
   /** 表の行（`| 名前 | 役 |`） */
   tableRow: String.raw`^\s*\|.*\|\s*$`,
   /** 区切り線。3つ以上並んだときだけ（`--` は本文のダッシュのことがある） */
@@ -66,10 +71,18 @@ export const NOTE_LINE_PATTERNS = {
   urlLine: String.raw`^\s*(https?:\/\/\S+)\s*$`,
 } as const;
 
+const BLANK = new RegExp(NOTE_LINE_PATTERNS.blank);
+
+/** 段落の切れ目になる行か（渡す側の口。書く面は同じ正規表現の `noteIsBlankLine`） */
+export function isNoteBlankLine(line: string): boolean {
+  return BLANK.test(line);
+}
+
 const BODY = String.raw`
   /* ── 原稿（note）の見たまま編集の決まり（定義は core/noteLines.ts。設計書6.69「書く面の見たまま編集」） ── */
 
   const NOTE_RE = {
+    blank: new RegExp(NOTE_LINE_PATTERNS.blank),
     tableRow: new RegExp(NOTE_LINE_PATTERNS.tableRow),
     rule: new RegExp(NOTE_LINE_PATTERNS.rule),
     heading: new RegExp(NOTE_LINE_PATTERNS.heading),
@@ -172,13 +185,53 @@ const BODY = String.raw`
     return -1;
   }
 
+  /** 段落の切れ目になる行か（TypeScript の isNoteBlankLine と同じ正規表現） */
+  function noteIsBlankLine(line) {
+    return NOTE_RE.blank.test(line);
+  }
+
+  /** 段落の字の行か。表の行と、字のまま見せている画像の行も種類は text だが、渡す側では段落を切る */
+  function noteIsParagraphLine(line, info) {
+    return info.kind === "text" && !info.url && !noteIsBlankLine(line) &&
+      !NOTE_RE.tableRow.test(line) && !NOTE_RE.imageLine.test(line);
+  }
+
+  /**
+   * 段落の間として広く見せる空行に gap の印を付ける（作者の決定 2026-12-26「段落の間だけ、広く空ける」。設計書6.69）。
+   *
+   * - 印は、段落の字のすぐ後ろで始まる空行の並びの**1行目だけ**。2行目からは、渡した先でも空の段落
+   *   1つずつなので、今までの1行ぶんのまま
+   * - 次も段落の字か、空行が2つ以上続くときに付ける。後ろの条件は、改行を2回押した時点で広く見せて、
+   *   打ち始めたときに行が動かないようにするため。1回だけの時点では付けない（次に打つ字は続きの行）
+   * - 見出し・引用・箇条書き・画像・区切り線などの前後には付けない（そちらの余白と重なって空きすぎる）
+   * - メモの行は note へ出ないので、無いものとして前後を見る。コードの囲みの中は空行と読まない
+   */
+  function noteMarkGaps(lines, infos) {
+    let after = false;
+    let first = -1;
+    let count = 0;
+    for (let i = 0; i <= lines.length; i++) {
+      const info = infos[i];
+      if (info && info.kind === "memo") continue;
+      if (info && info.kind === "text" && noteIsBlankLine(lines[i])) {
+        if (count === 0) first = i;
+        count += 1;
+        continue;
+      }
+      const next = info ? noteIsParagraphLine(lines[i], info) : false;
+      if (after && count > 0 && (next || count > 1)) infos[first].gap = true;
+      after = next;
+      count = 0;
+    }
+  }
+
   function noteInfo(kind, head) {
     return { kind: kind, head: head, num: "", src: "" };
   }
 
   /** 囲みの外の1行の種類 */
   function noteLineInfoOf(line, images) {
-    if (!line.trim()) return noteInfo("text", 0);
+    if (noteIsBlankLine(line)) return noteInfo("text", 0);
     if (NOTE_RE.rule.test(line)) return noteInfo("rule", 0);
     const heading = NOTE_RE.heading.exec(line);
     if (heading) {
@@ -1199,6 +1252,8 @@ export interface NoteLineInfo {
   src: string;
   /** URL だけの行の URL（埋め込みカードになる行。`parseNoteBlocks` の embed と同じ行）。ほかの行には無い */
   url?: string;
+  /** 段落の間として広く見せる空行（`noteMarkGaps` が付ける。ほかの行には無い） */
+  gap?: boolean;
 }
 
 export interface NoteInlineRange {
@@ -1230,6 +1285,8 @@ export type NoteMemo = readonly unknown[] | ((lines: readonly string[]) => reado
 
 export interface NoteLineRules {
   noteLineInfos(lines: readonly string[], memo?: readonly unknown[], images?: NoteImageShown): NoteLineInfo[];
+  /** 段落の間として広く見せる空行の info に gap を付ける（設計書6.69） */
+  noteMarkGaps(lines: readonly string[], infos: NoteLineInfo[]): void;
   noteInlineRanges(body: string, avoid: ReadonlyArray<{ start: number; end: number }>): NoteInlineRange[];
   noteLineLayout(line: string, info: NoteLineInfo | undefined, mode?: string): NoteLineLayout;
   noteLineSig(line: string, info: NoteLineInfo | undefined, mode?: string): string;
@@ -1317,6 +1374,7 @@ export interface NoteLineRules {
  */
 export const NOTE_RULE_NAMES = [
   "noteLineInfos",
+  "noteMarkGaps",
   "noteInlineRanges",
   "noteLineLayout",
   "noteLineSig",

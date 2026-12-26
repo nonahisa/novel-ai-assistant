@@ -29,9 +29,11 @@ export function newEpisodeTemplate(kind?: WorkKindKey): string {
  */
 export function newEpisodeExtension(
   format: WorkFormatKey | undefined,
-  configured: string
+  configured: string,
+  /** note の記事の作品か（設計書6.69）。原稿（note）は `.md` しか開けない */
+  noteWork?: boolean
 ): string {
-  return format === "memo" ? ".md" : configured;
+  return format === "memo" || noteWork === true ? ".md" : configured;
 }
 
 /**
@@ -43,9 +45,10 @@ export function newEpisodeExtension(
  */
 export function firstEpisodeFileName(
   format: WorkFormatKey | undefined,
-  naming: { digits: number; extension: string }
+  naming: { digits: number; extension: string },
+  noteWork?: boolean
 ): string {
-  const extension = newEpisodeExtension(format, naming.extension);
+  const extension = newEpisodeExtension(format, naming.extension, noteWork);
   if (format === "memo") return nextUntitledName([], "無題", extension);
   return `${formatChapterNumber(1, naming.digits)}${extension}`;
 }

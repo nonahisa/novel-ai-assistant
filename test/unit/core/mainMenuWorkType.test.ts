@@ -2,15 +2,15 @@ import { describe, expect, test } from "vitest";
 import { processCommandsUsableHere, processRequiredCommands } from "../../../src/core/processAvailability";
 import { canRunProcesses } from "../../../src/core/runtime";
 import { buildMenuCategories, searchMenu, WORK_TYPE_HINT } from "../../../src/core/mainMenuModel";
-import { buildMainMenuView, buildMenuFoundOne, judgeMenuPress, type MainMenuState } from "../../../src/core/mainMenuView";
+import { buildMainMenuView, buildMenuFoundOne, judgeMenuPress, locateMenuCommand, type MainMenuState } from "../../../src/core/mainMenuView";
 import { DETAIL_MENU_ARGS } from "../../../src/core/workTarget";
-import { listedCommands, menuInput } from "../support/mainMenuItems";
+import { listedCommands, menuInput, shownItems } from "../support/mainMenuItems";
 
 /**
  * メニューを、選んだ作品の形式（設計書6.70.1）・種類（6.109.7）と、動く環境（5.8.16）で絞る。
  *
- * 作品を選んでいなければ絞らない（何に効くか決まっていないのに項目を消すと「機能が足りない」に
- * 見える）。並びから外した操作も、探す欄ではわけを添えて見つかる。
+ * 合わない操作は、同じ所に灰色で並ぶ（作者の決定 2026-12-26、台帳 D0084）。ここの `listedCommands` は
+ * 灰色を除いた「その作品に使う操作」。作品を選んでいなければ絞らない。
  */
 const novel = listedCommands();
 
@@ -116,12 +116,25 @@ describe("形式だけが合わない操作は、探せば押せる", () => {
     ...over,
   });
 
-  test("わけを添えて、灰色にしない。並びには出さない", () => {
+  test("探すと、わけを添えて、灰色にしない。並びでは灰色", () => {
     const found = searchMenu("伏線検知", menuInput({ column: "memo" })).find((item) => item.command === foreshadows);
     expect(found?.state).toBe("ready");
     expect(found?.hint).toContain("形式");
     expect(found?.nextStep).toContain("変えられます");
-    expect(listedCommands({ column: "memo" })).not.toContain(foreshadows);
+    expect(shownItems({ column: "memo" }).find((item) => item.command === foreshadows)?.state).toBe("blocked");
+  });
+
+  test("並びの灰色は、押しても動かさず、わけと動かし方を言う", () => {
+    const verdict = judgeMenuPress({ command: foreshadows, workId: "a" }, { view: buildMainMenuView(state()) }, "a");
+    expect(verdict).toMatchObject({ kind: "refused", refusal: { reason: "blocked", nextStep: expect.stringContaining("「操作を探す」") } });
+  });
+
+  test("光らせるときは、灰色の行でなく、押せる探した形で出す", () => {
+    const now = state();
+    expect(locateMenuCommand(foreshadows, buildMainMenuView(now), now)).toMatchObject({
+      key: `found:${foreshadows}`,
+      found: { items: [{ state: "ready" }] },
+    });
   });
 
   test("光らせて出した1件も押せて、選んだ作品で動く", () => {

@@ -51,6 +51,7 @@ const FIELD_LABELS: Readonly<Record<string, string>> = {
   nameOrigin: "名前の系統",
   pdfExport: "PDF出力の前回の設定",
   memoMarkers: "メモの印",
+  noteArticles: "note の記事",
 };
 
 /** 作品の設定か（git が返す道。区切りは `/` でも円記号でもよい） */

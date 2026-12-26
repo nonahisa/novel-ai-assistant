@@ -134,7 +134,10 @@ describe("2段目の中身", () => {
       "bigger",
       "noteStyle",
       "notePv",
+      "noteFace",
     ]);
+    // 書く画面の切り替えは、拡張機能が出すと決めるまで隠しておく（設計書6.69）
+    expect(block("rowView")).toContain('<button id="noteFace" hidden>note の画面で書く</button>');
     expect(block("rowView")).toMatch(/<button id="noteStyle" class="note-only"/);
     expect(block("rowView")).toMatch(/<button id="notePv" class="note-only"/);
   });

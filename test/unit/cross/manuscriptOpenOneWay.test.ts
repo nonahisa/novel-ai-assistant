@@ -58,6 +58,10 @@ describe("原稿を開く道は1本", () => {
       if (name === "features/manuscriptEditor.ts") {
         source = source.replace(bodyOf(source, "private async reopenForRescue("), "");
       }
+      // ［表示］の「note の画面で書く」。前のタブを閉じてから、作者が選んだ入口で開き直す（設計書6.69）
+      if (name === "features/noteFaceSwitch.ts") {
+        source = source.replace(bodyOf(source, "async function reopenAs("), "");
+      }
       const count = source.split('"vscode.openWith"').length - 1;
       if (count > 0) offenders.push(`${name}（${count}か所）`);
     }

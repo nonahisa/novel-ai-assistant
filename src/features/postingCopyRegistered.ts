@@ -97,7 +97,7 @@ export async function postingPageFor(
   return { kind: "new", url };
 }
 
-/** 「もう出している」と答えた話の画面。組み立てられないサイト（note）では undefined */
+/** 「もう出している」と答えた話の画面。組み立てられないとき（番号の無い note）は undefined */
 export async function revisionPageFor(
   work: WorkEntry,
   site: PostingSiteId,

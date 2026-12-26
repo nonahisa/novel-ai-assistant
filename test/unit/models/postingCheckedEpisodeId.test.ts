@@ -39,6 +39,16 @@ describe("確かめた番号だけで編集画面を開く", () => {
     expect(checkedSiteEpisodeIdFor(ledger, "a.txt", "narou")).toBe("1");
   });
 
+  test("note の番号は、取り込みで記事と照らして付くので、そのまま使う。同じ番号を2つの話が持つときは使わない", () => {
+    const one = { episodePath: "a.md", site: "note", siteEpisodeId: "n1fc4142b07db" };
+    expect(checkedSiteEpisodeIdFor(ledgerOf([one]), "a.md", "note")).toBe("n1fc4142b07db");
+    const twice = ledgerOf([one, { ...one, episodePath: "b.md" }]);
+    expect(checkedSiteEpisodeIdFor(twice, "a.md", "note")).toBeUndefined();
+    expect(checkedSiteEpisodeIdFor(twice, "b.md", "note")).toBeUndefined();
+    // 数えるのは話。同じ話の行が重なっていても（2台の台帳を合わせたときなど）、どちらの記事かは迷わない
+    expect(checkedSiteEpisodeIdFor(ledgerOf([one, one]), "a.md", "note")).toBe("n1fc4142b07db");
+  });
+
   test("投稿し直しても、番号と一緒に印を引き継ぐ", () => {
     const ledger = ledgerOf([{ episodePath: "a.txt", siteEpisodeId: "1", siteEpisodeIdChecked: "1" }]);
     const next = withPost(ledger, "a.txt", "kakuyomu", "2026-12-02T00:00:00.000Z");

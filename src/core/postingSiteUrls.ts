@@ -4,6 +4,7 @@ import {
   type PostingSiteId,
   type PostingSiteProfile,
 } from "../models/posting";
+import { NOTE_ARTICLE_ID } from "./noteBackupEnvelope";
 import { narouNcode } from "./postingSiteRecords";
 
 /**
@@ -260,9 +261,11 @@ function kakuyomuManageWorkId(
  * - なろう：`https://syosetu.com/usernoveldatamanage/updateinput/ncode/{小説番号}/noveldataid/{部分の番号}/`
  *   （根拠は `workManagePageUrl` の②と同じツールの `EDIT_URL`）。**小説番号と話の番号の両方**が
  *   要る。話の番号は `siteEpisodeId`（なろうでは「部分の番号」）
- * - note：組み立てない
+ * - note：`https://editor.note.com/notes/{記事の番号}/edit/`（作者の決定 2026-12-26、台帳 D0082）。
+ *   作品の単位が無いので、記事の番号（`n` と英数字）だけで決まる。形は、2026-12-06 に作者の Chrome で
+ *   編集画面を読んだもの（ヘルパーの `content/sites.js` が貼り込む画面として持つ形と同じ）
  *
- * **番号の形はサイトごとに確かめる**（数字だけ）。台帳の欄は手で直せるので、形の違う番号を
+ * **番号の形はサイトごとに確かめる**（note のほかは数字だけ）。台帳の欄は手で直せるので、形の違う番号を
  * パスへそのまま入れて別のページを開かせない。
  *
  * @returns 開けるURL。組み立てられなければ undefined（呼ぶ側は作品の管理画面へ落とす）
@@ -270,6 +273,9 @@ function kakuyomuManageWorkId(
 export function episodeEditPageUrl(input: RevisionPageInput): string | undefined {
   const { site, profile, postUrl } = input;
   const episodeId = (input.siteEpisodeId ?? "").trim();
+  if (site === "note") {
+    return NOTE_ARTICLE_ID.test(episodeId) ? `https://editor.note.com/notes/${episodeId}/edit/` : undefined;
+  }
   if (!/^\d+$/.test(episodeId)) return undefined;
   if (site === "kakuyomu") {
     const workId = kakuyomuManageWorkId(profile, postUrl);
@@ -303,7 +309,7 @@ export interface RevisionPage {
 /**
  * 出し直しで開く画面を決める（6.68.7）。**話の編集画面 → 作品の管理画面 → 作品の一覧（なろう）の順。**
  *
- * @returns どれも組み立てられなければ undefined（note。何も開かず案内だけ）
+ * @returns どれも組み立てられなければ undefined（記事の番号の無い note。何も開かず案内だけ）
  */
 export function revisionPageUrl(input: RevisionPageInput): RevisionPage | undefined {
   const episode = episodeEditPageUrl(input);

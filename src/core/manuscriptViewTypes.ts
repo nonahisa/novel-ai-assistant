@@ -68,7 +68,9 @@ export function isManuscriptEditorViewType(viewType: string | undefined): boolea
  * 記法のボタンが投稿サイトの形の原稿へ `## ` を入れられてしまう。`.md` でなければ
  * 横書きの入口へ読み替える（note の入口と同じ向き）。ほかの入口はそのまま
  */
-export function viewTypeForFile(viewType: string, filePath: string): string {
+export function viewTypeForFile(viewType: string, filePath: string, noteArticle = false): string {
+  // 印のある作品の記事は、ふつうの原稿の画面から移ってきたときも原稿（note）で開く
+  if (noteArticle) return MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE;
   if (viewType === MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE && !filePath.toLowerCase().endsWith(".md")) {
     return MANUSCRIPT_EDITOR_HORIZONTAL_VIEW_TYPE;
   }
@@ -90,7 +92,15 @@ export function viewTypeForFile(viewType: string, filePath: string): string {
  * 型だけを見る関数にしてあるので、`views` からでも `features` からでも
  * 同じ答えを引ける（開く場所ごとに違う既定を持たせない）。
  */
-export function manuscriptViewTypeFor(kind?: WorkKindKey): string {
+export function manuscriptViewTypeFor(
+  kind?: WorkKindKey,
+  /**
+   * 「note の記事」の印のある作品の `.md` か（`noteWorkStore.ts` の `isNoteArticleFile`。設計書6.69）。
+   * 種類より先に見る——印は作者が「はい」と答えたもので、種類は決めなくても小説になる
+   */
+  noteArticle = false
+): string {
+  if (noteArticle) return MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE;
   if (kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
   return kind && workKindDef(kind).vertical
     ? MANUSCRIPT_EDITOR_VIEW_TYPE
@@ -112,8 +122,11 @@ export function manuscriptViewTypeFor(kind?: WorkKindKey): string {
 export function revealViewTypeFor(
   kind: WorkKindKey | undefined,
   inWork: boolean,
-  writing: string | undefined
+  writing: string | undefined,
+  /** 行き先が「note の記事」の印のある作品の `.md` か（`manuscriptViewTypeFor` と同じ） */
+  noteArticle = false
 ): string | undefined {
+  if (inWork && noteArticle) return MANUSCRIPT_EDITOR_NOTE_VIEW_TYPE;
   if (inWork && kind === "script") return MANUSCRIPT_EDITOR_SCRIPT_VIEW_TYPE;
   /*
     note の面は横書きの入口と同じ向き。開いていない話（.txt のこともある）を note の面で

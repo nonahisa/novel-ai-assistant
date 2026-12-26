@@ -8,6 +8,7 @@ import {
   DEFAULT_PROOFREADING_CHECK_IDS,
   PROOFREADING_CHECKS,
   PROOFREADING_SUITE_COMMAND,
+  buildSuiteConfirm,
   describeStep,
   describeSuiteResult,
   isCancelledOutcome,
@@ -156,13 +157,31 @@ describe("走らせる順番", () => {
 });
 
 describe("前回の選択の控え", () => {
-  test("既定は、誤字脱字・表記ゆれ・推敲・矛盾の4つ", () => {
+  test("既定は、表記ゆれ・誤字脱字・推敲・異字同訓・矛盾の5つ（異字同訓は作者の決定 2026-12-26、台帳 D0079）", () => {
     expect([...DEFAULT_PROOFREADING_CHECK_IDS]).toEqual([
+      "notation",
+      "typos",
+      "proofread",
+      "ijiDokun",
+      "contradictions",
+    ]);
+  });
+
+  test("前に自分で選んだ組は、既定が増えても替えない（覚えているのは選んだ物で、外した物ではない）", () => {
+    expect(parseStoredSelection(["notation", "typos", "proofread", "contradictions"])).toEqual([
       "notation",
       "typos",
       "proofread",
       "contradictions",
     ]);
+  });
+
+  test("はじめての人の確認には、異字同訓の分の量も入る", () => {
+    const estimate = { totalChars: 41_000, chunkCount: 10, providerNames: ["Claude"], isPaid: true };
+    const confirm = buildSuiteConfirm({ workTitle: "雨の駅", checks: sortToRunOrder(DEFAULT_PROOFREADING_CHECK_IDS), estimate });
+    expect(confirm?.detail).toContain("実行するもの（この順）：表記ゆれ・誤字脱字・推敲・異字同訓・矛盾");
+    // AI を使う4機能（表記ゆれは使わない）。異字同訓を入れる前は 3×10＝30
+    expect(confirm?.detail).toContain("4×10＝40チャンク");
   });
 
   test("書いて読み戻しても、選択は変わらない", () => {

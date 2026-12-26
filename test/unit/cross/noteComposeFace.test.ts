@@ -754,3 +754,23 @@ describe("ほかの入口の組み立ては変わらない", () => {
     }
   });
 });
+
+describe("段落の間の空行を広く見せる（設計書6.69）", () => {
+  it("組んだとき・打ったあとに印を付け替える。行は組み直さず、字も変えない", () => {
+    const value = "あ\n\nう";
+    const root = build(value);
+    expect(root.childNodes.map(classOf)).toEqual(["line", "line nl-gap", "line"]);
+    expect(api.composeDomToNotation(root)).toBe(value);
+    // 空行に字が入り、段落の中の行になった
+    const typed = build("あ\nい\nう");
+    typed.childNodes[1].setAttribute?.("class", "line nl-gap");
+    expect(api.noteRefreshRows(typed, typed.childNodes.slice(), "あ\nい\nう", fakeDoc, "curly")).toBe("same");
+    expect(typed.childNodes.map(classOf)).toEqual(["line", "line", "line"]);
+  });
+
+  it("小説の画面には、印も見た目も載らない", () => {
+    const plain = buildManuscriptEditorHtml("NONCE123", "vscode-resource:");
+    expect(html).toContain("p.nl-gap");
+    expect(plain).not.toContain("nl-gap");
+  });
+});

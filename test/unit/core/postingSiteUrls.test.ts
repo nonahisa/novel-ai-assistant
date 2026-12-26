@@ -516,7 +516,14 @@ describe("出し直しで開く話の編集画面", () => {
     expect(
       episodeEditPageUrl({ site: "narou", profile: { workId: "n1234ab" }, postUrl: narouPostUrl, siteEpisodeId: "12345" })
     ).toBeUndefined();
-    expect(episodeEditPageUrl({ site: "note", profile: undefined, siteEpisodeId: "1" })).toBeUndefined();
+  });
+
+  test("note は記事の番号（n と英数字）だけで記事の編集ページを開ける。形の違う番号では開かない（作者の決定 2026-12-26、台帳 D0082）", () => {
+    const of = (siteEpisodeId: string) => revisionPageUrl({ site: "note", profile: undefined, siteEpisodeId });
+    expect(of("n1fc4142b07db")).toEqual({ url: "https://editor.note.com/notes/n1fc4142b07db/edit/", kind: "episode" });
+    for (const id of ["1", "123456789012", "new", "m1fc4142b07db", "n1fc4142b07db/../new", "N1FC4142B07DB", "n", ""]) {
+      expect(of(id), id).toBeUndefined();
+    }
   });
 
   test("数字でない話の番号はパスへ入れない（別のページを開かせない）", () => {

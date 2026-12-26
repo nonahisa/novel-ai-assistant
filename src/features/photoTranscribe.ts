@@ -54,6 +54,8 @@ import { confirmProviderReachable } from "./aiConnectivity";
 import { isInsideWork, lastManuscriptCaret, openManuscriptTabUris } from "./manuscriptEditor";
 import { createNonce } from "../core/webviewNonce";
 import { localAiDestinationNotice } from "./localAiDestination";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * 写真から原稿を起こす（設計書6.117）。作品ごとに1枚の画面。
@@ -760,7 +762,10 @@ async function saveAsNewEpisode(
     path.relative(scan.manuscriptDir, episode.filePath).replace(/\\/g, "/")
   );
   const naming = nameNewEpisodes([file], scan, existing);
-  const suggested = naming.named[0]?.name ?? file.defaultFileName;
+  const suggested = newEpisodeNameFor(
+    naming.named[0]?.name ?? file.defaultFileName,
+    await noteWorkOrUnset(work)
+  );
 
   const name = (
     await askText({

@@ -5,7 +5,7 @@ import * as path from "./pathText";
 import { hasEmphasis, toSiteNotation } from "./ruby";
 import { memoLineMask, type MemoMarkers } from "./sceneMemo";
 // 行の種類の見分け方は見たまま編集（noteLines.ts）と1か所で持つ
-import { NOTE_LINE_PATTERNS } from "./noteLines";
+import { isNoteBlankLine, NOTE_LINE_PATTERNS } from "./noteLines";
 
 /**
  * note へ貼るための整え（設計書6.84）。
@@ -453,7 +453,7 @@ export function parseNoteBlocks(text: string, markers?: MemoMarkers): NoteBlock[
       continue;
     }
 
-    if (!line.trim()) {
+    if (isNoteBlankLine(line)) {
       blocks.push({ kind: "empty", raw: [line] });
       at += 1;
       continue;
@@ -552,9 +552,9 @@ function quoteAt(
       continue;
     }
     // 空行の先に引用が続いていれば、引用の中の空行として繋ぐ
-    if (!lines[at].trim()) {
+    if (isNoteBlankLine(lines[at])) {
       let ahead = at;
-      while (ahead < lines.length && !lines[ahead].trim()) ahead += 1;
+      while (ahead < lines.length && isNoteBlankLine(lines[ahead])) ahead += 1;
       if (ahead < lines.length && QUOTE.test(lines[ahead])) {
         for (let i = at; i < ahead; i += 1) {
           collected.push("");
@@ -622,7 +622,7 @@ export function noteParagraphsOf(lines: readonly string[]): string[][] {
   let open: string[] | undefined;
   let blanks = 0;
   for (const line of lines) {
-    if (!line.trim()) {
+    if (isNoteBlankLine(line)) {
       open = undefined;
       blanks += 1;
       if (blanks > 1) out.push([]);

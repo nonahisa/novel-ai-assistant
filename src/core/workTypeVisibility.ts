@@ -15,8 +15,8 @@ import { WORK_KINDS, workKindDef, type WorkKindKey } from "./workKind";
  * 「メニューからは消えているのに右クリックには出る」が起き、
  * **画面を見比べるまで気づけない。**
  *
- * **メニューの「操作を探す」では絞らない。** 並びから外した操作も、わけと戻し方を
- * 添えて見つかるようにする（`searchMenu`）。隠れた機能を探せなくなる事故を防ぎ、
+ * **メニューの並びでは消さずに灰色にし、押すとわけと戻し方を出す**（作者の決定 2026-12-26、
+ * 台帳 D0084。`listedMenuItem`）。「操作を探す」では絞らず、見つけた所から動かせる（`searchMenu`）。隠れた機能を探せなくなる事故を防ぎ、
  * 「メモ集から物語が生まれた」ような越境の道も塞がないためである。
  *
  * ## 迷ったら出す
@@ -292,6 +292,8 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   // 種類（設計書6.109）も、消えると間違えた種類から戻れない。必ず全タイプ
   "novelai.setWorkKind": "allTypes",
   "novelai.setMemoMarkers": "allTypes",
+  // note の記事の印（設計書6.69）。間違えて付けた印を、どのタイプからでも外せるように
+  "novelai.setNoteWork": "allTypes",
   "novelai.setWorkGoals": "allTypes",
   // 応募先の提案（設計書6.3.6.5）。隠し機能でステップ・右クリックには出さないが、
   // 表の漏れを見張る試験のために載せる。応募先は作品目標設定と同じく全タイプ

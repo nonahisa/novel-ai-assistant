@@ -1,5 +1,6 @@
 import {
   ACTION_TREE,
+  findAction,
   allActions,
   commandsHiddenForMode,
   disabledHint,
@@ -30,7 +31,8 @@ import type { WorkKindKey } from "../models/types";
  * 画面（WebView）は受け取った物を描くだけにする。画面の側でも決めると、片方だけ直したときに
  * 「見えているのに押せない」「押せるのに見えない」が起きる。
  *
- * - **作品を選んでいるとき**は、その作品に使う操作を並べる。全作品に関わる操作は並べない
+ * - **作品を選んでいるとき**は、作品に使う操作を並べる。その作品の種類・形式に合わない操作も、同じ所に
+ *   灰色で並べ、押すとわけを出す（作者の決定 2026-12-26、台帳 D0084）。全作品に関わる操作は並べない
  * - **作品を選んでいないとき**は、全作品に関わる操作・環境設定・ヘルプだけを並べる
  * - **並べない操作も、探せば見つかる**（`searchMenu`）。いま使えない物は、わけを添える
  *
@@ -89,7 +91,11 @@ export const SELECT_WORK_HINT = "作品を選ぶと使えます";
 export const WORK_TYPE_HINT = "この作品では使いません";
 /** 選んだ作品の形式には合わないが、押せば動く物に添える字 */
 export const WORK_FORMAT_HINT = "この作品の形式では、ふだん使いません";
-const WORK_FORMAT_NEXT_STEP = "押せば、この作品で動きます。形式は、プロットの「形式」の見出しで変えられます。";
+/** 変える所の名前は、メニューの元（`ACTION_TREE`）から引く。写すと、名前を替えた日に無い所を案内する */
+const HOW_TO_CHANGE_FORMAT = `形式は、メニューの「${findAction("novelai.setPlotBasics")?.label ?? "形式・ジャンル"}」で変えられます。`;
+const WORK_FORMAT_NEXT_STEP = `押せば、この作品で動きます。${HOW_TO_CHANGE_FORMAT}`;
+/** 並びの灰色は押してもわけが出るだけなので、動かせる所（探す欄）を言う */
+const WORK_FORMAT_LISTED_NEXT_STEP = `動かすときは、メニューの「操作を探す」に名前を入れて押してください。${HOW_TO_CHANGE_FORMAT}`;
 
 /** 何を見て並びを決めるか */
 export interface MainMenuInput {
@@ -157,6 +163,8 @@ export interface MainMenuItem {
   readonly hint?: string;
   /** 次にすること */
   readonly nextStep?: string;
+  /** 選んだ作品の種類・形式に合わないので、並びに灰色で置いた物。わけは押したときに出す */
+  readonly unfit?: true;
 }
 
 export interface MainMenuSection {
@@ -183,12 +191,14 @@ function fitsKind(command: string, input: MainMenuInput): boolean {
   return !input.hasSelectedWork || isCommandVisibleForKind(command, input.kind);
 }
 
-/** 選んだ作品の形式と種類に合うか（合わなければ並べない）。作品を選んでいなければ絞らない */
+/** 選んだ作品の形式に合うか */
+function fitsColumn(command: string, input: MainMenuInput): boolean {
+  return !input.hasSelectedWork || !input.column || isCommandVisibleForColumn(command, input.column);
+}
+
+/** 選んだ作品の形式と種類に合うか（合わなければ、並びでは灰色にする）。作品を選んでいなければ絞らない */
 export function fitsWork(command: string, input: MainMenuInput): boolean {
-  return (
-    fitsKind(command, input) &&
-    (!input.hasSelectedWork || !input.column || isCommandVisibleForColumn(command, input.column))
-  );
+  return fitsKind(command, input) && fitsColumn(command, input);
 }
 
 /** 作品を選んでいるか・いないかで、いま並べる物か */
@@ -247,7 +257,34 @@ export function describeMenuItem(item: ActionItem, input: MainMenuInput): MainMe
   };
 }
 
-/** 分類の並び。中身が全部隠れた小分類・分類は、見出しごと出さない */
+/**
+ * 並びに置く形にする。選んだ作品に合わない操作は灰色にして、押したときにわけを出す（作者の決定
+ * 2026-12-26、台帳 D0084「並べてグレーアウト。クリックで理由が出る」）。
+ *
+ * **形式だけが合わない操作も、並びの中では灰色にそろえる。** 押せるまま混ぜると、どれがこの作品に
+ * 使う物かが並びから読めない。使いたい人の道は探す欄に残す（わけの中でそう言う）
+ */
+function listedMenuItem(item: ActionItem, input: MainMenuInput): MainMenuItem {
+  const described = describeMenuItem(item, input);
+  if (fitsWork(item.command, input)) return described;
+  // 種類のほかのわけで押せない物（編集者モードで使わない等）は、そのわけのまま
+  if (described.state === "blocked" && described.hint !== WORK_TYPE_HINT) return described;
+  return {
+    ...described,
+    state: "blocked",
+    unfit: true,
+    ...(fitsKind(item.command, input)
+      ? { hint: WORK_FORMAT_HINT, nextStep: WORK_FORMAT_LISTED_NEXT_STEP }
+      : fitsColumn(item.command, input)
+        ? {}
+        : // 種類だけ変えても灰色のままなので、形式の変え方も言う
+          { nextStep: `${described.nextStep ?? ""}\nこの作品の形式でも、ふだん使いません。${HOW_TO_CHANGE_FORMAT}`.trim() }),
+    // 押せない物に件数を付けると、分類の合計だけが増えて片づけられない
+    count: 0,
+  };
+}
+
+/** 分類の並び。中身が全部隠れた小分類・分類は、見出しごと出さない（灰色の物だけなら、そのまま出す） */
 export function buildMenuCategories(input: MainMenuInput): MainMenuCategory[] {
   const hiddenByMode = commandsHiddenForMode(input.mode);
   const categories: MainMenuCategory[] = [];
@@ -257,10 +294,8 @@ export function buildMenuCategories(input: MainMenuInput): MainMenuCategory[] {
         items,
         (item) => item.command,
         (item) =>
-          isListed(item, input, hiddenByMode) &&
-          fitsSelection(item, group.label, input) &&
-          fitsWork(item.command, input)
-            ? describeMenuItem(item, input)
+          isListed(item, input, hiddenByMode) && fitsSelection(item, group.label, input)
+            ? listedMenuItem(item, input)
             : undefined,
         input.onItemFailure
       );
@@ -301,7 +336,7 @@ export const MENU_SEARCH_LIMIT = 12;
 /**
  * 探す欄の答え。名前に入っている物を先に、説明に入っている物をあとに並べる。
  *
- * **並べていない操作も対象にする**（作品を選んでいない・作品に合わない・全作品に関わる）。
+ * **並べていない操作も対象にする**（作品を選んでいない・全作品に関わる）。
  * この環境で動かない物・別のモードの物・ほかの入口にまとめた旧い物は出さない
  */
 export function searchMenu(query: string, input: MainMenuInput): MainMenuItem[] {
@@ -328,7 +363,7 @@ export function searchMenu(query: string, input: MainMenuInput): MainMenuItem[] 
 export type MenuPlace =
   /** 分類を開けば並んでいる */
   | { readonly kind: "category"; readonly category: string; readonly section?: string }
-  /** いまは並べていない。探した形で1件だけ出す（わけは項目の `hint` に入る） */
+  /** いまは並べていないか、灰色で並べている。探した形で1件だけ出す（わけは項目の `hint` に入る） */
   | { readonly kind: "search"; readonly item: MainMenuItem };
 
 /**
@@ -336,12 +371,15 @@ export type MenuPlace =
  *
  * **並べていない操作も「見当たりません」にしない。** 作品を選んでいるかで並びが替わるので、
  * 案内の指した操作がいまの並びに無いことは、ふつうに起きる。このメニューから動かせない物
- * （この環境で動かない・別のモードの操作・知らない操作）だけ undefined を返す
+ * （この環境で動かない・別のモードの操作・知らない操作）だけ undefined を返す。
+ *
+ * **作品に合わなくて灰色の物は、並びの中では光らせない**——並びではわけが押すまで見えず、形式だけが
+ * 合わない物は押しても動かない。探した形なら、わけが見え、動かせる物は動く
  */
 export function findMenuPlace(command: string, input: MainMenuInput): MenuPlace | undefined {
   for (const category of buildMenuCategories(input)) {
     for (const section of category.sections) {
-      if (section.items.some((item) => item.command === command)) {
+      if (section.items.some((item) => item.command === command && !item.unfit)) {
         return {
           kind: "category",
           category: category.label,

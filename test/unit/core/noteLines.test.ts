@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { NOTE_LINE_PATTERNS, NOTE_LINES_SOURCE, noteLineRules } from "../../../src/core/noteLines";
-import { parseNoteBlocks } from "../../../src/core/noteMarkdown";
+import { notePiecesOf, parseNoteBlocks } from "../../../src/core/noteMarkdown";
 import { memoLineMask } from "../../../src/core/sceneMemo";
 
 /**
@@ -928,5 +928,62 @@ describe("対の中身の最後の1字（中から消しても記号ごと消え
         }
       }
     }
+  });
+});
+
+/**
+ * 段落の間の空行を広く見せる印（作者の決定 2026-12-26「段落の間だけ、広く空ける」。設計書6.69）。
+ */
+describe("段落の間の空行（noteMarkGaps）", () => {
+  function gapsOf(text: string, memo?: readonly unknown[], images = ALL_IMAGES): number[] {
+    const lines = text.split("\n");
+    const infos = rules.noteLineInfos(lines, memo, images);
+    rules.noteMarkGaps(lines, infos);
+    return infos.flatMap((info, index) => (info.gap ? [index] : []));
+  }
+
+  it("段落の間の空行に付く。全角の空白だけの行も同じ。段落の中の改行には付かない", () => {
+    expect(gapsOf("あ\nい\n\nう")).toEqual([2]);
+    expect(gapsOf("あ\n　\nう")).toEqual([1]);
+    expect(gapsOf("あ\n　 \t\nう")).toEqual([1]);
+    expect(gapsOf("あ\nい")).toEqual([]);
+  });
+
+  it("空行が続いても広がるのは1行目だけ（2行目からは、渡した先でも空の段落1つずつ）", () => {
+    expect(gapsOf("あ\n\n\n\nう")).toEqual([1]);
+  });
+
+  it("終わりの空行は、改行2回で段落が分かれた時点で付く。1回では付かない", () => {
+    expect(gapsOf("あ\n")).toEqual([]);
+    expect(gapsOf("あ\n\n")).toEqual([1]);
+    // 打ち始めても、付く行は変わらない（打った字の行が動かない）
+    expect(gapsOf("あ\n\nう")).toEqual([1]);
+  });
+
+  it("見出し・引用・箇条書き・区切り線・URL・表・目次・画像の前後と、本文の頭には付かない", () => {
+    for (const block of ["## 見出し", "> 引用", "- 項目", "1. 項目", "---", "https://example.com/a", "| 甲 | 乙 |", "[目次]", "![絵](a.png)"]) {
+      expect(gapsOf(`あ\n\n${block}\n\nう`), block).toEqual([]);
+      expect(gapsOf(`あ\n\n${block}\n\nう`, undefined, NO_IMAGES), block).toEqual([]);
+    }
+    expect(gapsOf("\n\nあ")).toEqual([]);
+  });
+
+  it("コードの囲みの中の空行には付かない。メモの行は無いものとして前後を見る", () => {
+    expect(gapsOf("あ\n```\nい\n\nう\n```\nえ")).toEqual([]);
+    const text = "あ\n// 付箋\n\nう";
+    expect(gapsOf(text, memoLineMask(text.split("\n")))).toEqual([2]);
+  });
+
+  it("印の数は、渡す側が段落を分ける数と同じ（組み合わせを総当たり）", () => {
+    const pieces = ["あ", "い　", "", "　", " "];
+    let checked = 0;
+    for (let n = 0; n < pieces.length ** 5; n += 1) {
+      const middle = Array.from({ length: 5 }, (_, at) => pieces[Math.floor(n / pieces.length ** at) % pieces.length]);
+      const text = ["頭", ...middle, "尻"].join("\n");
+      const paragraphs = notePiecesOf(parseNoteBlocks(text)).filter((one) => one.kind === "paragraph" && one.lines.length > 0);
+      if (gapsOf(text).length !== paragraphs.length - 1) throw new Error(JSON.stringify(text));
+      checked += 1;
+    }
+    expect(checked).toBe(3125);
   });
 });

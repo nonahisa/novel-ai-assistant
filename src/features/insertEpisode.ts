@@ -29,6 +29,8 @@ import {
 import { askText } from "../views/dialogs";
 import { atomicWriteFile } from "../core/atomicWrite";
 import { pathExists } from "../core/fileSystem";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * この話の前に1話ぶん割り込ませる（設計書6.67.4）。
@@ -87,7 +89,7 @@ export async function insertEpisodeBefore(
   }
   const { plan, plotPreview } = prepared;
 
-  const fileName = await askNewEpisodeFileName(pivot, episode.fileName);
+  const fileName = await askNewEpisodeFileName(pivot, episode.fileName, await noteWorkOrUnset(work));
   if (!fileName) return { changed: false };
 
   const plotDetail = plotPreview ? describeEpisodePlotShiftPreview(plotPreview) : "";
@@ -339,7 +341,9 @@ async function previewPlotShift(
  */
 async function askNewEpisodeFileName(
   pivot: number,
-  neighborFileName: string
+  neighborFileName: string,
+  /** note の記事の作品か（設計書6.69）。隣が .txt でも、原稿（note）で開ける名前にする */
+  noteWork: boolean | undefined
 ): Promise<string | undefined> {
   const cfg = vscode.workspace.getConfiguration("novelai");
   const fallback = {
@@ -347,12 +351,15 @@ async function askNewEpisodeFileName(
     extension: cfg.get<string>("episodeFileExtension", ".txt"),
   };
   const nameOf = (subtitle: string) =>
-    insertedEpisodeFileName({
-      neighborFileName,
-      number: pivot,
-      subtitle,
-      fallback,
-    });
+    newEpisodeNameFor(
+      insertedEpisodeFileName({
+        neighborFileName,
+        number: pivot,
+        subtitle,
+        fallback,
+      }),
+      noteWork
+    );
 
   const subtitle = await askText({
     title: "この話の前に挿入",

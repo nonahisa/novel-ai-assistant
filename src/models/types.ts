@@ -244,6 +244,12 @@ export interface WorkConfig {
    * 読み方と確かめ方は `core/imeCurrentWork.ts` の `isValidWorkUid`
    */
   workUid?: string;
+  /**
+   * この作品は note の記事か（作者の頼み 2026-12-26。設計書6.69）。`true` なら新規投稿を `.md` で作り、
+   * 原稿（note）で開く。`false` は「いいえ」という作者の答え。**省くと「まだ決めていない」**——
+   * `false` と分けて持つのは、答えたあとに訊き直さないため
+   */
+  noteArticles?: boolean;
 }
 
 /**

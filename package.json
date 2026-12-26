@@ -491,6 +491,12 @@
         "icon": "$(symbol-class)"
       },
       {
+        "command": "novelai.setNoteWork",
+        "title": "note の記事（はい・いいえ）",
+        "category": "統合小説執筆環境",
+        "icon": "$(browser)"
+      },
+      {
         "command": "novelai.setMemoMarkers",
         "title": "メモの印（//・%% など）",
         "category": "統合小説執筆環境",

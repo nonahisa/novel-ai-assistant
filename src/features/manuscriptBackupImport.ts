@@ -53,6 +53,8 @@ import {
 import { episodeTitleSlot } from "../core/metadataParser";
 import { renamedFileName } from "../core/episodeRename";
 import { registeredPostingSites } from "./postingCopyRegistered";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * 原稿エディターの［入力］→「バックアップから」（0.150.0。設計書6.25.13）。
@@ -456,8 +458,9 @@ async function addAllAsNext(input: {
     分かると、番号が空いたまま残る。名前も中身もここで決めておく
   */
   const files: { filePath: string; bytes: Uint8Array }[] = [];
+  const noteWork = await noteWorkOrUnset(work);
   for (const [index, entry] of entries.entries()) {
-    const fileName = nextEpisodeName(scan.episodes, current, folder, pivot + index, entry.title);
+    const fileName = nextEpisodeName(scan.episodes, current, folder, pivot + index, entry.title, noteWork);
     const text = adaptImportedNotation(entry.body, "plain", fileName, input.emphasis);
     const bytes = encodeForNewFile(text, input.reference);
     if (!bytes) {
@@ -530,6 +533,7 @@ async function addAllAsLast(input: {
 }): Promise<ManuscriptImportResult> {
   const { work, scan, entries, sourceName } = input;
   const naming = episodeNaming();
+  const noteWork = await noteWorkOrUnset(work);
   const first = nextChapterNumber(
     scan.episodes.map((episode) => parseEpisodeFileName(episode.fileName))
   );
@@ -556,7 +560,8 @@ async function addAllAsLast(input: {
   );
   const result = nameNewEpisodes(files, scan, existing);
   const byOrder = new Map(entries.map((entry) => [entry.order, entry] as const));
-  const named: NamedEpisodeFile[] = result.named.map(({ file, name }) => {
+  const named: NamedEpisodeFile[] = result.named.map(({ file, name: decided }) => {
+    const name = newEpisodeNameFor(decided, noteWork);
     const entry = byOrder.get(file.order);
     const finalName = entry?.title ? appendSubtitle(name, entry.title, separator) : name;
     const text = entry ? adaptImportedNotation(entry.body, "plain", finalName, input.emphasis) : "";

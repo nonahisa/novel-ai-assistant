@@ -55,6 +55,16 @@ describe("作品の設定の合わせ（例は test/fixtures/workConfigMergeCase
     if (one.value !== undefined) expect(swapped.value).toEqual(one.value);
   });
 
+  test("note の記事の印：片側だけが決めたらそちら、「はい」と「いいえ」に分かれたら訊く（設計書6.69）", () => {
+    const base = { schemaVersion: "0.1", workTitle: "日々", manuscriptDir: "本文", settingsDir: "設定", createdAt: "x" };
+    const no = { ...base, noteArticles: false };
+    // 「いいえ」を、決めていないのと同じに読まない
+    expect(settle({ base, ours: base, theirs: no }).value).toEqual(no);
+    const split = settle({ base, ours: { ...base, noteArticles: true }, theirs: no });
+    expect(split.side).toBe("conflict");
+    expect(split.reason).toContain("note の記事");
+  });
+
   test("訊くときは、どの欄が違うかを作者に分かる言葉で言う", () => {
     const one = cases.find((item) => item.name.startsWith("ハッシュタグを"));
     expect(settle(one as Case).reason).toContain("告知の設定");

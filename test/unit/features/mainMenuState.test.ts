@@ -51,7 +51,7 @@ function setup(over: Partial<Deps> = {}) {
 }
 const listed = async (over: Partial<Deps>): Promise<string[]> =>
   buildMainMenuView(await setup(over).read()).categories.flatMap((category) =>
-    category.sections.flatMap((section) => section.items.map((item) => item.command))
+    category.sections.flatMap((section) => section.items.filter((item) => !item.unfit).map((item) => item.command))
   );
 
 beforeEach(() => void failures.splice(0));
@@ -93,6 +93,7 @@ describe("作者モード", () => {
   });
 
   test("形式と種類を読んで絞る（読み終える前の並びを渡さない）", async () => {
+    // 合わない操作は灰色で並ぶので、「使う操作」だけを見る（作者の決定 2026-12-26、台帳 D0084）
     expect(await listed({ readFormat: async () => "memo" })).not.toContain("novelai.checkForeshadows");
     expect(await listed({ readKind: async () => "essay" })).not.toContain("novelai.checkForeshadows");
     expect(await listed({})).toContain("novelai.checkForeshadows");

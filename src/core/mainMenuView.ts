@@ -56,6 +56,11 @@ export interface MenuButton {
   readonly hint?: string;
   /** 次にすること */
   readonly nextStep?: string;
+  /**
+   * 選んだ作品に合わなくて灰色の物。わけは名前の後ろに出さず、押したときに出す——同じわけの行が
+   * 何十も並びうるため（作者の決定 2026-12-26、台帳 D0084「クリックで理由が出る」）
+   */
+  readonly unfit?: true;
   /** 探した答えに添える、説明の1行目 */
   readonly summary: string;
   /** 重ねたときに出す説明の全部 */
@@ -313,6 +318,7 @@ function toButton(item: MainMenuItem, key: string, state: MainMenuState, over: {
     state: item.state,
     ...(hint ? { hint } : {}),
     ...(nextStep ? { nextStep } : {}),
+    ...(item.unfit ? { unfit: true as const } : {}),
     summary: detail.split("\n")[0],
     tip: [
       item.note ? `${label}（${item.note}）` : label,
@@ -391,7 +397,8 @@ function buildQuick(state: MainMenuState, input: MainMenuInput): MenuButton[] {
       if (!item) return undefined;
       if (!fitsWork(item.command, input)) return undefined;
       const button = toButton(describeMenuItem(item, input), `quick:${quick.command}`, state, quick);
-      // 作品の要る操作は、作品を選んでいない間は並びに出さない（合わない形式・種類の作品も。分類と同じ決まり）
+      // 作品の要る操作は、作品を選んでいない間は出さない。合わない形式・種類の作品でも出さない
+      // （ここは近道で、同じ操作は分類の中に灰色で並ぶ）
       return button.state === "blocked" ? undefined : button;
     },
     input.onItemFailure
@@ -546,7 +553,10 @@ export function locateMenuCommand(command: string, view: MainMenuView, state: Ma
     if (view.editor.back.command === command) return { key: view.editor.back.key, command };
   }
   for (const category of view.categories) {
-    const item = category.sections.flatMap((section) => section.items).find((button) => button.command === command);
+    // 作品に合わなくて灰色の物は、わけの見える探した形で光らせる（`findMenuPlace` と同じ決まり）
+    const item = category.sections
+      .flatMap((section) => section.items)
+      .find((button) => button.command === command && !button.unfit);
     if (item) return { key: item.key, command, openCategory: category.label };
   }
   if (inQuick) return { key: inQuick.key, command };

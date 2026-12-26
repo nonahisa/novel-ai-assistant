@@ -45,8 +45,11 @@ export function parseKindAppearances(raw: unknown): Kept {
   return kept;
 }
 
+/** @param change 今回変えた欄だけ。受けた側は、ここに無い欄を当て直さない */
+type KindAppearanceListener = (kind: WorkKindKey, source: unknown, change: KindAppearance) => void;
+
 export class KindAppearanceStore {
-  private readonly listeners = new Set<(kind: WorkKindKey, source: unknown) => void>();
+  private readonly listeners = new Set<KindAppearanceListener>();
 
   constructor(private readonly state: KindAppearanceState) {}
 
@@ -64,11 +67,11 @@ export class KindAppearanceStore {
       const kept = parseKindAppearances(current);
       return { ...kept, [kind]: { ...kept[kind], ...change } };
     });
-    for (const listener of [...this.listeners]) listener(kind, source);
+    for (const listener of [...this.listeners]) listener(kind, source, change);
   }
 
   /** 覚えが変わった（開いている同じ種類の原稿を、そろえるため） */
-  onDidChange(listener: (kind: WorkKindKey, source: unknown) => void): { dispose(): void } {
+  onDidChange(listener: KindAppearanceListener): { dispose(): void } {
     this.listeners.add(listener);
     return { dispose: () => void this.listeners.delete(listener) };
   }

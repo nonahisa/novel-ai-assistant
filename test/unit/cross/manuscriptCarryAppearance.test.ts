@@ -40,6 +40,36 @@ import { readFileSync } from "node:fs";
 const editor = readFileSync("src/features/manuscriptEditor.ts", "utf8");
 const html = readFileSync("src/views/manuscriptEditorHtml.ts", "utf8");
 
+/** 決まりは `core/manuscriptAppearance.ts`（単体）、画面の動きは E2E `manuscriptTwoFacesSync`。ここはつなぎの形 */
+describe("左右に並べた同じ話は、押した面の向きだけを替える（作者の決定 2026-12-26、台帳 D0075）", () => {
+  test("種類の覚えへ書く前に、並べているかを見て抜ける", () => {
+    const branch = editor.slice(editor.indexOf('case "appearance": {'));
+    const asked = branch.indexOf('if (picked === "face") break;');
+    expect(branch).toContain("const picked = pickFaceDirection(openManuscripts.all(key), entry);");
+    expect(asked).toBeGreaterThan(-1);
+    expect(branch.indexOf("this.deps.kindAppearance?.save(changedKind")).toBeGreaterThan(asked);
+  });
+
+  test("印を画面の控えに入れ、つながりに来たときは開いているタブの数と一緒に見る（1面目の時点で2面目はまだ無い）", () => {
+    expect(html).toContain("ownDirection: ownDirection");
+    expect(html).toContain('message.type === "ownDirection"');
+    expect(editor).toContain("facesOpen: noteSurface ? 0 : openFacesOf(key),");
+    expect(editor).toContain("manuscriptEditorTabs().filter((tab) => manuscriptLedgerKey(tab.uri) === key).length");
+  });
+
+  test("種類の覚えに従う所と「縦書き表示」は、印だけでなく、いま並んで見えているかを見る", () => {
+    expect(editor).toContain("holdFaceDirection(openManuscripts.all(key), entry)");
+    expect(editor).toContain("holdFaceDirection(openManuscripts.all(key), live)");
+  });
+
+  test("面を閉じたら従い方を戻す。読み込み直した画面は、見せていた形のまま出す", () => {
+    const removed = editor.indexOf("openManuscripts.remove(key, entry);");
+    expect(removed).toBeGreaterThan(-1);
+    expect(editor.slice(removed, removed + 400)).toContain("settleFaceDirections(openManuscripts.all(key));");
+    expect(editor).toContain("takeCarriedAppearance(pendingAppearance, key) ?? appearanceNow");
+  });
+});
+
 describe("前の話の見た目を、既に開いているタブへも当てる", () => {
   test("**素通りが戻っていない**（開いていたら何もしない、をしない）", () => {
     // これが復活したら、作者から見て「効いたり効かなかったり」に戻る

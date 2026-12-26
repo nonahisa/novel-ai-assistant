@@ -50,6 +50,12 @@ import {
 } from "../core/noteSurface";
 import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
 import { NOTE_LINES_SOURCE } from "../core/noteLines";
+
+/**
+ * 段落の間の空行の高さ（ふつうの1行の何倍か。作者の決定 2026-12-26「段落の間だけ、広く空ける」）。
+ * **広さを変えるのはここだけ。** 1 で今までと同じ高さ
+ */
+export const NOTE_PARAGRAPH_GAP = 1.5;
 import { noteFormatKeyLabel, NOTE_KEYS_SOURCE } from "../core/noteKeys";
 import {
   NOTE_COVER_BUTTON_HTML,
@@ -191,6 +197,12 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose p.nl-title-empty { position: relative; }",
   'body.note-surface #compose p.nl-title-empty::before { content: "題"; position: absolute; left: 0; color: rgba(127, 127, 127, 0.6); pointer-events: none; }',
   "body.note-surface #compose p.nl-title-empty::after { content: attr(data-nl-hint); display: block; font-size: 0.42em; font-weight: 400; line-height: 1.6; color: #999999; }",
+  /*
+    段落の間の空行。1行の高さは行間の設定（1lh）と #compose p の min-height の大きいほうなので、その何倍かで
+    決める（字の大きさ・行間を変えればついてくる）。**字の下に空きを足す**（箱の高さだけを増やす）——行の高さ（line-height）で増やすと、空行に
+    打ち始めた字とカーソルが下へずれ、変換が終わった所で戻る
+  */
+  `body.note-surface #compose p.nl-gap { min-height: calc(max(1lh, 1.9em) * ${NOTE_PARAGRAPH_GAP}); }`,
   "body.note-surface #compose p.nl-quote { border-left: 3px solid #d5d5d5; padding-left: 1em; color: #555555; }",
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
   // 項目の続き（箇条書きの中の改行）：字の頭を箇条書きの字にそろえる。「・」や番号は出さない
@@ -275,6 +287,7 @@ const COMPOSE_BODY = String.raw`
     const infos = noteLineInfos(lines, memo, noteImageShown);
     const at = noteTitleRowOf(lines, infos, noteTitleFrom);
     if (at >= 0) infos[at].title = true;
+    noteMarkGaps(lines, infos);
     return infos;
   }
 
@@ -316,6 +329,7 @@ const COMPOSE_BODY = String.raw`
   function noteRowClass(line, element, memoClass, info) {
     let names = composeLineClass(line, element, memoClass);
     if (info && info.url) names += " nl-card";
+    if (info && info.gap) names += " nl-gap";
     if (!info || noteIsPlainKind(info.kind)) return names;
     const kind = names + " nl-" + info.kind;
     if (!info.title) return kind;
@@ -410,7 +424,7 @@ const COMPOSE_BODY = String.raw`
     const kind = info ? info.kind : "text";
     if (noteIsPlainKind(kind) && layout.ranges.length === 0) {
       const plain = composeBuildLine(line, doc, mode, memoClass);
-      if (info && info.url) {
+      if (info && (info.url || info.gap)) {
         plain.setAttribute("class", noteRowClass(line, plain, memoClass, info));
         noteCardDress(plain, info);
       }

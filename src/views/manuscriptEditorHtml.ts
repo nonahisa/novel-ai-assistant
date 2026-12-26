@@ -1042,6 +1042,8 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
 .note-only { display: none; }
 body.notelike button.note-only { display: inline-block; }
 body.notelike .sep.note-only { display: block; }
+/* 書く画面の切り替え。出すか・どちらへ替えるかは拡張機能が決めて送る（noteFace） */
+#noteFaceSep[hidden], #noteFace[hidden] { display: none; }
 
 /* ── ルビ ─────────────────────────── */
 /* 組んで書く面は、本物の ruby 要素を組む（#compose ruby[data-src]） */
@@ -1341,6 +1343,8 @@ ruby > rt {
   <div class="sep note-only"></div>
   <button id="noteStyle" class="note-only">note風</button>
   <button id="notePv" class="note-only">貼り付け後</button>
+  <div id="noteFaceSep" class="sep" hidden></div>
+  <button id="noteFace" hidden>note の画面で書く</button>
 </div>
 
 <div id="aloud">
@@ -1737,6 +1741,12 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    */
   let notePv = false;
 
+  /**
+   * 左右に並べた同じ話の、面ごとの向きか。決めるのは拡張機能側で、ここは控えに入れて持つだけ
+   * ——ウィンドウを読み込み直すと、拡張機能側の覚えは消える（設計書6.25.5）
+   */
+  let ownDirection = saved.ownDirection === true;
+
   /** chosen は、作者が変えた欄（"vertical"・"size"）。作品の種類の覚えになる。開いた・当てただけなら無し */
   function remember(chosen) {
     // **まだ開いていないだけの状態を、閉じたことにしない**（composeWanted）。
@@ -1750,7 +1760,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     */
     // 控えの置き場は2つ（未送信の字＝rescue、帯の控え＝rescueBands）。どちらも拾う
     const kept = vscode.getState() || {};
-    vscode.setState({ vertical, size, compose: composeState,
+    vscode.setState({ vertical, size, compose: composeState, ownDirection: ownDirection,
       noteStyle: noteStyle, rescue: kept.rescue, rescueBands: kept.rescueBands });
     /*
       **拡張機能にも知らせる**（作者の依頼、2026-09-12。設計書6.25.5）。
@@ -2092,6 +2102,11 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   });
   document.getElementById("emph").addEventListener("click", function () {
     askEmphasis();
+  });
+  /* 書く画面の切り替え（設計書6.69）。打ちかけの字を先に渡す（替える前に保存するため） */
+  document.getElementById("noteFace").addEventListener("click", function () {
+    flushUnsent("画面を替える");
+    vscode.postMessage({ type: "noteFace" });
   });
   /*
     単話プロットを右の列に開く（設計書6.25・6.36。作者の依頼、2026-09-23
@@ -6730,6 +6745,12 @@ ${RESUME_WRITING_LABEL ? `
       // ［出力］の同じボタン。ブラウザ版で隠してあるもの（initial の hidden）を編集者モードの解除で出さない
       const voiceExportTrayButton = document.getElementById("exportVoice");
       if (voiceExportTrayButton) voiceExportTrayButton.hidden = reviewMode || ${JSON.stringify(options.canRunProcesses === false)};
+      if (typeof message.noteFace === "string") {
+        const faceButton = document.getElementById("noteFace");
+        faceButton.textContent = message.noteFace === "plain" ? "ふつうの原稿の画面で書く" : "note の画面で書く";
+        faceButton.hidden = message.noteFace === "none";
+        document.getElementById("noteFaceSep").hidden = faceButton.hidden;
+      }
       /* ── SNS記事のnote風（設計書6.69） ── */
       if (typeof message.noteLike === "boolean" && message.noteLike !== noteLike) {
         noteLike = message.noteLike;
@@ -6858,6 +6879,10 @@ ${RESUME_WRITING_LABEL ? `
       rlRefresh();
       // 当てた見た目は、この原稿の覚えにする（開き直しても残す）
       remember();
+    } else if (message.type === "ownDirection") {
+      ownDirection = message.on === true;
+      // 見た目は変わらないので、控えだけを書く（拡張機能へは知らせない）
+      vscode.setState(Object.assign({}, vscode.getState() || {}, { vertical: vertical, ownDirection: ownDirection }));
     } else if (message.type === "askNotation") {
       /*
         **本体のキー割り当て（傍点の Ctrl+Alt+K）から届く頼み**（設計書6.25.10）。

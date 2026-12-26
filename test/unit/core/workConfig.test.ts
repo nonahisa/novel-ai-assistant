@@ -760,3 +760,13 @@ describe("使った作品にだけ足す除外の行（作者の裁定、2026-10
     ).rejects.toThrow();
   });
 });
+
+describe("note の記事の印（設計書6.69）", () => {
+  test("はい・いいえは残し、決めていない・形の違う値は欄ごと無かったことにする", () => {
+    expect(parseWorkConfig({ ...validConfig, noteArticles: true }).noteArticles).toBe(true);
+    expect(parseWorkConfig({ ...validConfig, noteArticles: false }).noteArticles).toBe(false);
+    for (const value of [undefined, "true", 1, null]) {
+      expect(parseWorkConfig({ ...validConfig, noteArticles: value })).not.toHaveProperty("noteArticles");
+    }
+  });
+});

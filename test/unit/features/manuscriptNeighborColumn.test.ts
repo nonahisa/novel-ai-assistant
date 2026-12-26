@@ -51,7 +51,7 @@ describe("話の移動は、原稿エディタのいる列に開く", () => {
     const call = body.slice(body.indexOf("openManuscriptFile("));
     // 入口は同じ向きのもの（note の入口だけ、.md でない話へは横書きへ読み替える。viewTypeForFile）
     expect(call).toMatch(
-      /openManuscriptFile\(\s*[^,]+,\s*viewTypeForFile\(this\.viewType, filePath\),\s*column\s*\)/
+      /openManuscriptFile\(\s*[^,]+,\s*viewTypeForFile\(\s*this\.viewType,\s*filePath,\s*await isNoteArticleFile\([^;]*?\),\s*column\s*\)/
     );
   });
 });

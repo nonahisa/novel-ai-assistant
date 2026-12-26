@@ -10,6 +10,8 @@ import type { AIRegistry } from "../../../src/ai/registry";
 import type { WorkEntry } from "../../../src/models/types";
 import { factContradictionFindingId } from "../../../src/core/findingSource";
 import { fingerprintOf } from "../../../src/core/contradictionMatch";
+import { withSimilarAllowedNote, type FactContradictionIssue } from "../../../src/core/factContradictionFlow";
+import type { AllowedFactContradiction } from "../../../src/models/allowedFactContradiction";
 import { parseCharacter } from "../../../src/models/character";
 
 /**
@@ -965,6 +967,71 @@ describe("作者が意図的とした食い違い", () => {
 
     expect(result?.allowedSkipped).toBe(0);
     expect(result?.issues).toHaveLength(1);
+  });
+
+  describe("外れた登録に似ていれば、そう添える（作者の決定 2026-12-26、台帳 D0077）", () => {
+    const SIMILAR = "前に意図的とした物に似ています";
+    const reworded = (): void => {
+      state.extractResponse = TWO_FACTS.replace("黒髪", "艶のある黒い髪");
+    };
+
+    test("同じ人物・項目・話の組で出直したら、前の値を並べて添える。指摘は隠さず、登録済みにも数えない", async () => {
+      putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+      reworded();
+
+      const result = await checkFactContradictions(work, registry());
+
+      expect(result?.issues).toHaveLength(1);
+      expect(result?.allowedSkipped).toBe(0);
+      const note = result?.issues[0].note ?? "";
+      expect(note.startsWith(SIMILAR)).toBe(true);
+      expect(note).toContain("第3話：銀髪 ／ 第3話：黒髪");
+      // 似ているだけの別の食い違いを、済んだ物に見せない
+      expect(note).toContain("別の食い違いのこともあります");
+    });
+
+    test.each([
+      ["人物が違う", { subject: "春人" }],
+      ["項目が違う", { predicate: "目の色" }],
+      ["話の組が違う", { beforeChapter: 2 }],
+      ["話がどちらも分からない", { beforeChapter: null, afterChapter: null }],
+    ])("%s登録には、似ていると言わない", async (_label, over) => {
+      putAllowed({ schemaVersion: 1, entries: [{ ...entry(hairFingerprint), ...over }] });
+      reworded();
+      const result = await checkFactContradictions(work, registry());
+      expect(result?.issues).toHaveLength(1);
+      expect(result?.issues[0].note).not.toContain(SIMILAR);
+    });
+
+    // [登録の前, 登録の後, 今回の前, 今回の後, 添えるか]
+    test.each([
+      ["額を三針縫った", "無傷", "左の足首", "右足のギプス", false],
+      ["病院", "自宅", "駅", "学校", false],
+      ["三歳", "五歳児", "三針縫った", "傷は無い", false],
+      ["銀髪", "黒髪", "銀色の髪", "黒い髪", true],
+      ["黒髪", "銀髪", "銀色のまま", "艶やか", true],
+      // ひらがな・数字・記号・のばす棒だけの共有は数えない
+      ["ある", "ない", "あるだろう", "なかった", false],
+      ["16", "17・", "１６", "18・", false],
+      ["コーヒー", "・", "タクシー", "・", false],
+    ])("値が「%s／%s」の登録と「%s／%s」の指摘", (regBefore, regAfter, before, after, similar) => {
+      const { decidedAt: _decidedAt, ...fact } = entry("今回の鍵");
+      const issue = { fact: { ...fact, before, after }, note: "" } as unknown as FactContradictionIssue;
+      const registered = { ...entry("前の鍵"), before: regBefore, after: regAfter } as AllowedFactContradiction;
+      expect(withSimilarAllowedNote(issue, [registered], new Set()).note.startsWith(SIMILAR)).toBe(similar);
+    });
+
+    test("登録がまだ効いているなら、同じ組の別の食い違いには添えない", async () => {
+      putAllowed({ schemaVersion: 1, entries: [entry(hairFingerprint)] });
+      const facts = JSON.parse(TWO_FACTS).facts as Array<Record<string, unknown>>;
+      state.extractResponse = JSON.stringify({ facts: [...facts, { ...facts[1], value: "赤髪" }] });
+
+      const result = await checkFactContradictions(work, registry());
+
+      expect(result?.allowedSkipped).toBe(1);
+      expect(result?.issues.length).toBeGreaterThan(0);
+      for (const issue of result?.issues ?? []) expect(issue.note).not.toContain(SIMILAR);
+    });
   });
 
   test("同じ行の別の食い違いは隠さない", async () => {

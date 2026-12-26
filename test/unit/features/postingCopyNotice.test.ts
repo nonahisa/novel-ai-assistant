@@ -285,6 +285,20 @@ describe("投稿ページを開くボタン", () => {
       expect(env.opened[0]).toContain("16816927860");
     });
 
+    it("note の記事の番号が分かっていれば、その記事の編集ページを開く。番号が無ければボタンを出さない", async () => {
+      const seedNote = (more: object) =>
+        ledger({ sites: [{ site: "note", newEpisodeUrl: NOTE_POST }], posts: [post("本文/第2話.txt", { site: "note", ...more })] });
+      seedNote({ siteEpisodeId: "n1fc4142b07db" });
+      const captured = await copy("noteの編集画面を開く", { site: "note" });
+      expect(captured.items).toEqual(["noteの編集画面を開く"]);
+      expect(env.opened).toEqual(["https://editor.note.com/notes/n1fc4142b07db/edit/"]);
+
+      env.opened.length = 0;
+      seedNote({});
+      expect((await copy("noteの編集画面を開く", { site: "note" })).items).toEqual([]);
+      expect(env.opened).toEqual([]);
+    });
+
     it("ほかの話の記録があり、この話には無ければ、訊かずに新しい話のページを開く", async () => {
       seed([post("本文/第1話.txt")]);
       await copy("カクヨムの投稿ページを開く");

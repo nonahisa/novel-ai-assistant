@@ -4,7 +4,7 @@
  *
  * 1. 2話ある作品の2話目を開き、［校正］→「校正一括実行（この話）」を押すと、選ぶ画面「校正一括実行（この話）：002_雨の日.txt」が出る。
  *    並ぶのは話1つに絞れる「誤字脱字・推敲・異字同訓・プロット逸脱・矛盾」で、表記ゆれは並ばない。
- *    異字同訓ははじめチェックなしで並ぶ（1.10.0。設計書6.9.4「はじめは選ばない」）
+ *    異字同訓もはじめからチェックが付いている（1.36.0。作者の決定 2026-12-26、台帳 D0079）
  * 2. 誤字脱字だけを選んで決めると、確認の窓（真ん中）が「「002_雨の日.txt」を校正します。」で出る。
  *    ［実行］で走らせると、**偽の AI に届く頼みは開いている2話目の本文だけ**で、1話目の本文は1件も届かない
  *    （作品全体で回っていない）
@@ -65,7 +65,7 @@ async function pickProofItem(frame: Frame, label: string): Promise<void> {
   await frame.locator("#menu .item", { hasText: label }).first().click();
 }
 
-test("［校正］の「校正一括実行（この話）」は、表記ゆれを除いた5つ（異字同訓はチェックなし）を並べ、誤字脱字だけを選んで走らせると開いている話の本文だけを AI へ送る", async () => {
+test("［校正］の「校正一括実行（この話）」は、表記ゆれを除いた5つ（異字同訓もチェックあり）を並べ、誤字脱字だけを選んで走らせると開いている話の本文だけを AI へ送る", async () => {
   await withVsCode(
     "校正一括実行（この話）",
     [
@@ -85,7 +85,7 @@ test("［校正］の「校正一括実行（この話）」は、表記ゆれ�
         throw new Error(`${String(error)}${await quickInputWaitContext(page)}`);
       });
       expect(rows.map((row) => row.label), `選ぶ画面の並び：${JSON.stringify(rows)}`).toEqual(["誤字脱字", "推敲", "異字同訓", "プロット逸脱", "矛盾"]);
-      expect(rows.find((row) => row.label === "異字同訓")?.checked, `異字同訓ははじめ選ばない：${JSON.stringify(rows)}`).toBe(false);
+      expect(rows.find((row) => row.label === "異字同訓")?.checked, `異字同訓ははじめから選んである：${JSON.stringify(rows)}`).toBe(true);
 
       /* ── 2. 誤字脱字だけを選んで決める ── */
       for (const row of rows) {

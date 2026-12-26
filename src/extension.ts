@@ -45,6 +45,10 @@ import {
 } from "./core/episodeTemplate";
 import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
+import { newEpisodeNameFor } from "./core/noteWork";
+import { isNoteArticleFile } from "./core/noteWorkStore";
+import { switchNoteFace } from "./features/noteFaceSwitch";
+import { noteWorkForNewEpisode, setNoteWork, syncNoteAssociations } from "./features/noteWork";
 import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
 import { WorkFolderWatchers } from "./features/workFolderWatch";
 import { followManuscriptEdit } from "./features/manuscriptEditFollow";
@@ -2673,6 +2677,24 @@ export async function activate(
   const manuscriptDeps = {
     highlighter,
     noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
+    // ［表示］の「note の画面で書く」（設計書6.69）
+    switchNoteFace: async (filePath, toNote) => {
+      try {
+        await switchNoteFace(filePath, toNote, {
+          workOf: (target) => workOfPath(registry, target),
+          quiet: (target) => noteTitleRenamer.quiet(target),
+          refresh: (workId) => treeProvider.refresh(workId),
+          markChanged: (work) => {
+            treeProvider.refresh(work.id);
+            void refreshManuscriptKinds();
+          },
+        });
+      } catch (error) {
+        void vscode.window.showErrorMessage(
+          `書く画面を替えられませんでした。${error instanceof Error ? error.message : String(error)}`
+        );
+      }
+    },
     // 再読み込みをまたいで「この行へ飛ぶ」を覚える（作業場ごと。設計書6.25.11）
     reloadJumps: verifiedState(context.workspaceState),
     // 読み取り専用の原稿に打った字の控え（作業場ごと。設計書6.25.9）
@@ -3386,7 +3408,13 @@ export async function activate(
       "novelai.openEpisode",
       async (uri?: vscode.Uri, viewType?: string) => {
         if (!uri) return;
-        await openManuscriptFile(uri, viewType ?? manuscriptViewTypeFor(undefined));
+        // note の記事の作品なら原稿（note）。行が持つ入口は、作品の種類で決まる既定
+        const location = fromUri(uri);
+        const noteArticle = await isNoteArticleFile(workOfPath(registry, location), location);
+        await openManuscriptFile(
+          uri,
+          noteArticle ? manuscriptViewTypeFor(undefined, true) : (viewType ?? manuscriptViewTypeFor(undefined))
+        );
       }
     ),
     /*
@@ -3854,6 +3882,8 @@ export async function activate(
   };
   setHasWorks();
   context.subscriptions.push(registry.onDidChange(setHasWorks));
+  // もう1台で付けた・外した「note の記事」の印を、開いているフォルダーの割り当てへ写す（設計書6.69）
+  void syncNoteAssociations(registry.list());
 
   /*
     **外部AIのノックを見つけて、その場で作者に尋ねる**（設計書6.87.14。
@@ -5632,6 +5662,18 @@ export async function activate(
       }
     ),
     registerCommand(
+      "novelai.setNoteWork",
+      async (node?: WorkNode) => {
+        const work = await resolveWork(node, registry);
+        if (!work) return CHECK_CANCELLED;
+        // note の記事の作品かを変える（設計書6.69）。いまある話の名前と本文は変えない
+        if (!(await setNoteWork(work))) return CHECK_CANCELLED;
+        treeProvider.refresh(work.id);
+        await refreshManuscriptKinds();
+        return CHECK_COMPLETED;
+      }
+    ),
+    registerCommand(
       "novelai.setWorkKind",
       async (node?: WorkNode) => {
         const work = await resolveWork(node, registry);
@@ -6527,6 +6569,9 @@ export async function activate(
           void vscode.window.showErrorMessage(blocked);
           return;
         }
+        // note の記事の作品か。フォルダー名が note_ で始まり、まだ決めていない作品だけ訊く（設計書6.69）
+        const noteWork = await noteWorkForNewEpisode(work);
+        if (noteWork === "cancelled") return;
         const { episodes } = known;
         const parsed = episodes.map((e) =>
           parseEpisodeFileName(e.fileName)
@@ -6542,8 +6587,8 @@ export async function activate(
         // 創作メモ集は題名で並ぶ（設計書6.70）ので「無題」から始める
         const format = await readWorkFormat(work);
         // メモだけは `.md`（設計書6.70。設定は「原稿をどの形で書くか」の話）
-        const ext = newEpisodeExtension(format, configuredExt);
-        const defaultName =
+        const ext = newEpisodeExtension(format, configuredExt, noteWork);
+        const usualName =
           format === "sns"
             ? `${nextDatedName(parsed, statsDayKey(new Date(), boundaryHour()))}${ext}`
             : format === "memo"
@@ -6558,6 +6603,8 @@ export async function activate(
                   number: next,
                   fallback: { digits, extension: ext },
                 });
+        // 前の話の書き方を写すと拡張子も写る。note の記事の作品では、最後に .md へ揃える
+        const defaultName = newEpisodeNameFor(usualName, noteWork);
         const fileName = await askText({
           prompt:
             format === "sns"
@@ -6603,7 +6650,10 @@ export async function activate(
         await progress.rebaseline(work);
         // **本文は原稿エディタで開く**（作者の指定、2026-08-29。作品一覧の
         // クリックと同じ既定に揃える）。向きは種類で決まる（台本は縦書き）
-        await openManuscriptFile(filePath, manuscriptViewTypeFor(kind));
+        await openManuscriptFile(
+          filePath,
+          manuscriptViewTypeFor(kind, await isNoteArticleFile(work, filePath))
+        );
       }
     )
   );
@@ -6625,7 +6675,10 @@ export async function activate(
         refreshTree: (target) => treeProvider.refresh(target.id),
         rebaseline: (target) => progress.rebaseline(target),
         openEpisode: async (target, filePath) => {
-          await openManuscriptFile(filePath, manuscriptViewTypeFor(await readWorkKind(target)));
+          await openManuscriptFile(
+            filePath,
+            manuscriptViewTypeFor(await readWorkKind(target), await isNoteArticleFile(target, filePath))
+          );
         },
       });
     })
@@ -10490,7 +10543,10 @@ export async function activate(
         // 差し込んだ話だけが横書きで開く
         await openManuscriptFile(
           result.newFilePath,
-          manuscriptViewTypeFor(await readWorkKind(node.work))
+          manuscriptViewTypeFor(
+            await readWorkKind(node.work),
+            await isNoteArticleFile(node.work, result.newFilePath)
+          )
         );
       }
     }),

@@ -16,11 +16,16 @@ export function menuInput(over: Partial<MainMenuInput> = {}): MainMenuInput {
   };
 }
 
-/** いまの並びに出ている操作（分類の中身。探す欄の答えは含まない） */
-export function listedItems(over: Partial<MainMenuInput> = {}): MainMenuItem[] {
+/** いまの並びに出ている操作の全部（選んだ作品に合わない灰色の物も含む。探す欄の答えは含まない） */
+export function shownItems(over: Partial<MainMenuInput> = {}): MainMenuItem[] {
   return buildMenuCategories(menuInput(over)).flatMap((category) =>
     category.sections.flatMap((section) => section.items)
   );
+}
+
+/** いまの並びのうち、選んだ作品に使う操作（合わなくて灰色の物は除く） */
+export function listedItems(over: Partial<MainMenuInput> = {}): MainMenuItem[] {
+  return shownItems(over).filter((item) => !item.unfit);
 }
 
 export function listedCommands(over: Partial<MainMenuInput> = {}): string[] {

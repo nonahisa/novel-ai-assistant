@@ -6,6 +6,7 @@ import {
   takeCarriedAppearance,
 } from "../../../src/core/manuscriptAppearance";
 import type { ManuscriptAppearance } from "../../../src/core/manuscriptAppearance";
+import { followKindAppearance, holdFaceDirection, pickFaceDirection, settleFaceDirections, type DirectionFace } from "../../../src/core/manuscriptAppearance";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
 
 /**
@@ -214,5 +215,85 @@ describe("画面と拡張機能の結び", () => {
     */
     expect(html).not.toContain("verticalDefault");
     expect(html).not.toContain("forceVertical");
+  });
+});
+
+/** 作者の決定 2026-12-26、台帳 D0075「別々の向きにできるようにする」。設計書6.25.5 */
+describe("左右に並べた同じ話だけ、面ごとに向きを持つ", () => {
+  const face = (shown = true): DirectionFace & { shown: boolean } => ({
+    shown,
+    ownDirection: false,
+    isShown() {
+      return this.shown;
+    },
+  });
+  const now = { vertical: true, size: 16, compose: true };
+
+  it("並べている間に押した向きは、種類の覚えにしない。並べた面は、どちらも種類の向きに従わなくなる", () => {
+    const [left, right] = [face(), face()];
+    expect(pickFaceDirection([left, right], right)).toBe("face");
+    expect([left.ownDirection, right.ownDirection]).toEqual([true, true]);
+    expect(followKindAppearance(now, { vertical: false }, right.ownDirection)).toBeUndefined();
+  });
+
+  it("1つだけの面と、もう1枚が隠れている間は、今までどおり種類の覚えにする", () => {
+    const only = face();
+    expect(pickFaceDirection([only], only)).toBe("kind");
+    const hidden = face(false);
+    expect(pickFaceDirection([only, hidden], only)).toBe("kind");
+    expect([only.ownDirection, hidden.ownDirection]).toEqual([false, false]);
+  });
+
+  it("面を閉じて1つになったら、また種類の向きに従う。いまの見た目は動かさない", () => {
+    const [left, right] = [face(), face()];
+    pickFaceDirection([left, right], right);
+    settleFaceDirections([left, right]);
+    expect(right.ownDirection).toBe(true);
+    settleFaceDirections([right]);
+    expect(right.ownDirection).toBe(false);
+  });
+
+  it("開き直しでは、印のある面だけが、同じ話のタブが2つあるときに控えの向きで出る", () => {
+    // 種類は横、入口も横。右の面は縦を選んで閉じた
+    const base = { kind: { vertical: false }, forceVertical: false, verticalDefault: false };
+    const own = { vertical: true, size: 16, compose: true, ownDirection: true };
+    expect(resolveInitialAppearance({ ...base, saved: own, facesOpen: 2 }).vertical).toBe(true);
+    // 1面だけに減っていれば種類の覚え。印の無い控えも種類の覚え（D0028）
+    expect(resolveInitialAppearance({ ...base, saved: own, facesOpen: 1 }).vertical).toBe(false);
+    expect(resolveInitialAppearance({ ...base, saved: own }).vertical).toBe(false);
+    expect(resolveInitialAppearance({ ...base, saved: { ...own, ownDirection: undefined }, facesOpen: 2 }).vertical).toBe(false);
+    // 大きさは、並べていても種類ごと
+    expect(resolveInitialAppearance({ ...base, kind: { size: 20 }, saved: own, facesOpen: 2 })).toMatchObject({ vertical: true, size: 20 });
+    // 次の話へ持って来た見た目と「縦書きで開く」は、控えより強い
+    expect(resolveInitialAppearance({ ...base, saved: own, facesOpen: 2, carry: { vertical: false, size: 16, compose: true } }).vertical).toBe(false);
+    expect(resolveInitialAppearance({ ...base, saved: { ...own, vertical: false }, facesOpen: 2, chosenVertical: true }).vertical).toBe(true);
+  });
+
+  it("印が無くても、2枚以上見えていれば種類の向きに引かれない。並んだ面には印が残る", () => {
+    const [left, right] = [face(), face()];
+    expect(holdFaceDirection([left, right], left)).toBe(true);
+    expect([left.ownDirection, right.ownDirection]).toEqual([true, true]);
+  });
+
+  it("1枚だけのとき・もう1枚が裏のときは、印の無い面は種類の向きに従う", () => {
+    const [left, hidden] = [face(), face(false)];
+    expect(holdFaceDirection([left], left)).toBe(false);
+    expect(holdFaceDirection([left, hidden], left)).toBe(false);
+    expect(holdFaceDirection([left, hidden], hidden)).toBe(false);
+    // 見えている2枚の後ろに隠れた面は、並んでいるうちに入らない
+    expect(holdFaceDirection([left, face(), hidden], hidden)).toBe(false);
+    expect([left.ownDirection, hidden.ownDirection]).toEqual([false, false]);
+  });
+
+  it("面が別々の向きの間も、字の大きさはそろう。向きは動かさない", () => {
+    expect(followKindAppearance(now, { size: 20 }, true)).toEqual({ ...now, size: 20 });
+    expect(followKindAppearance(now, { vertical: false, size: 20 }, true)).toEqual({ ...now, size: 20 });
+  });
+
+  it("ほかの面で変えた欄だけに従う。同じ値なら送らない", () => {
+    expect(followKindAppearance(now, { vertical: false }, false)).toEqual({ ...now, vertical: false });
+    expect(followKindAppearance(now, { size: 20 }, false)).toEqual({ ...now, size: 20 });
+    expect(followKindAppearance(now, { vertical: true }, false)).toBeUndefined();
+    expect(followKindAppearance(now, { fontFamily: "" }, false)).toBeUndefined();
   });
 });

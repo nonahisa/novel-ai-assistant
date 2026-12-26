@@ -249,6 +249,26 @@ describe("分類の開き閉じ", () => {
   });
 });
 
+describe("選んだ作品に合わない操作（作者の決定 2026-12-26、台帳 D0084）", () => {
+  test("灰色で並び、わけは押したときにだけ出る。もう一度押すと消える。拡張機能へは何も送らない", () => {
+    const s = shown({ kind: "lyrics" }, { saved: { cat: "自己校正" } });
+    const key = "item:novelai.checkForeshadows";
+    const button = s.get(key);
+    expect(button.getAttribute("aria-disabled")).toBe("true");
+    expect(button.getAttribute("class")).toContain("gray");
+    // 同じわけの行が何十も並ばないように、名前の後ろには書かない。読み上げと、重ねたときの説明には入る
+    expect(s.text("list")).not.toContain("この作品では使いません");
+    expect(button.getAttribute("aria-label")).toContain("この作品では使いません");
+    expect(button.getAttribute("title")).toContain("この作品では使いません");
+    s.click(key);
+    expect(s.text("list")).toContain("この作品では使いません");
+    expect(s.text("list")).toContain("「作品の種類」で変えられます");
+    s.click(key);
+    expect(s.text("list")).not.toContain("この作品では使いません");
+    expect(s.sent).toEqual([]);
+  });
+});
+
 describe("押した操作", () => {
   test("コマンド名と、画面が見せていた作品の ID を送る", () => {
     const s = shown();

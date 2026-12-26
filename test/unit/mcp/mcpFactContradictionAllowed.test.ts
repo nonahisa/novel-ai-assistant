@@ -103,6 +103,20 @@ describe("容認リスト（MCP の口）", () => {
     expect(verifyCalls).toBe(0);
   });
 
+  it("値の言い回しが変わって外れた登録があれば、似ていると添えて出す（製品と同じ）", async () => {
+    const [{ fact }] = (await run()).results.flatMap((result) => result.accepted);
+    fs.writeFileSync(
+      allowedPath(),
+      JSON.stringify({ schemaVersion: 1, entries: [{ ...fact, key: "前の値の鍵", after: "艶のある黒い髪", decidedAt: "" }] }),
+      "utf8"
+    );
+    const outcome = await run();
+    const [again] = outcome.results.flatMap((result) => result.accepted);
+    expect(again.note).toContain("前に意図的とした物に似ています");
+    expect(again.note).toContain("第1話：銀髪 ／ 第2話：艶のある黒い髪");
+    expect(outcome.stages.allowedSkipped).toBe(0);
+  });
+
   it("先頭に BOM が付いていても読める（メモ帳などで手で直すと付く）", async () => {
     const body = JSON.stringify({ schemaVersion: 1, entries: [] });
     fs.writeFileSync(allowedPath(), String.fromCharCode(0xfeff) + body, "utf8");

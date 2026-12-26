@@ -57,6 +57,8 @@ import { registeredPostingSites } from "./postingCopyRegistered";
 import { reloadOpenDocumentAfterWrite } from "./reloadAfterWrite";
 import { UTF8_CONVERT_HINT, asSentence } from "../core/utf8ConvertHint";
 import { offerUtf8Conversion } from "./utf8ConvertOffer";
+import { newEpisodeNameFor } from "../core/noteWork";
+import { noteWorkOrUnset } from "../core/noteWorkStore";
 
 /**
  * 原稿エディターの［入力］→「テキストファイルから」「Word から」（作者の決定 2026-11-08。
@@ -251,10 +253,11 @@ export async function importIntoEpisode(input: {
     }
   }
 
+  const noteWork = await noteWorkOrUnset(work);
   const latestSeparator = latest ? (episodeNameStyleOf(latest.fileName)?.separator ?? null) : null;
   const nextFileName =
-    pivot === null ? undefined : nextEpisodeName(scan.episodes, current, folder, pivot, title);
-  const lastNaming = nameLastEpisode(scan, sourceName, title, latestSeparator);
+    pivot === null ? undefined : nextEpisodeName(scan.episodes, current, folder, pivot, title, noteWork);
+  const lastNaming = nameLastEpisode(scan, sourceName, title, latestSeparator, noteWork);
 
   let choice: ImportChoice | "fill";
   if (plan.kind === "fill") {
@@ -416,7 +419,9 @@ export function nextEpisodeName(
   current: EpisodeFile,
   folder: string,
   pivot: number,
-  title: string | null
+  title: string | null,
+  /** note の記事の作品か（設計書6.69）。手元の話が .txt でも、足す話は原稿（note）で開ける名前にする */
+  noteWork: boolean | undefined
 ): string {
   const fallback = episodeNaming();
   const neighbor = episodes.find(
@@ -425,14 +430,20 @@ export function nextEpisodeName(
       episodeNumberOf(episode.fileName) === pivot
   );
   if (neighbor) {
-    return insertedEpisodeFileName({
-      neighborFileName: neighbor.fileName,
-      number: pivot,
-      subtitle: title ?? "",
-      fallback,
-    });
+    return newEpisodeNameFor(
+      insertedEpisodeFileName({
+        neighborFileName: neighbor.fileName,
+        number: pivot,
+        subtitle: title ?? "",
+        fallback,
+      }),
+      noteWork
+    );
   }
-  const plain = nextEpisodeFileNameLike({ latestFileName: current.fileName, number: pivot, fallback });
+  const plain = newEpisodeNameFor(
+    nextEpisodeFileNameLike({ latestFileName: current.fileName, number: pivot, fallback }),
+    noteWork
+  );
   return title
     ? appendSubtitle(plain, title, episodeNameStyleOf(current.fileName)?.separator ?? null)
     : plain;
@@ -448,7 +459,8 @@ function nameLastEpisode(
   /** 作者が「1行目を題にする」を選んだときの題。名前のサブタイトルにする */
   title: string | null,
   /** いちばん新しい話の名前の、番号とサブタイトルの区切り（読めなければ null で `_`） */
-  separator: string | null
+  separator: string | null,
+  noteWork: boolean | undefined
 ):
   | { ok: true; named: { file: MissingEpisodeFile; name: string } }
   | { ok: false; reason: string } {
@@ -478,7 +490,7 @@ function nameLastEpisode(
   if (result.named.length === 0) {
     return { ok: false, reason: result.skipped.map((entry) => entry.reason).join("、") };
   }
-  const named = result.named[0];
+  const named = { ...result.named[0], name: newEpisodeNameFor(result.named[0].name, noteWork) };
   return {
     ok: true,
     named: title ? { ...named, name: appendSubtitle(named.name, title, separator) } : named,

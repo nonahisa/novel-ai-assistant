@@ -10,6 +10,7 @@ import {
   SELECT_WORK_HINT,
   SHOWN_THOUGH_HIDDEN,
   WITH_OR_WITHOUT_WORK,
+  WORK_FORMAT_HINT,
   WORK_TYPE_HINT,
   type MainMenuInput,
   type MainMenuItem,
@@ -93,9 +94,11 @@ describe("作品を選んでいるか・いないか", () => {
 });
 
 describe("作品の種類・形式", () => {
-  test("種類に合わない操作は並べない。探すと、わけと戻し方が出る", () => {
+  test("種類に合わない操作も灰色で並べ、わけと戻し方を持たせる。探しても同じ", () => {
     const lyrics = input({ kind: "lyrics" });
-    expect(commandsOf(lyrics)).not.toContain("novelai.extractCharactersOnly");
+    const listed = itemsOf(lyrics).find((item) => item.command === "novelai.extractCharactersOnly");
+    expect(listed).toMatchObject({ state: "blocked", unfit: true, hint: WORK_TYPE_HINT });
+    expect(listed?.nextStep).toContain("「作品の種類」で変えられます");
     const found = searchMenu("人物抽出", lyrics).find((item) => item.command === "novelai.extractCharactersOnly");
     expect(found).toMatchObject({ state: "blocked", hint: WORK_TYPE_HINT });
     expect(found?.nextStep).toContain("「作品の種類」で変えられます");
@@ -103,6 +106,73 @@ describe("作品の種類・形式", () => {
 
   test("読み終えていない間（undefined）は絞らない", () => {
     expect(commandsOf(input())).toContain("novelai.extractCharactersOnly");
+  });
+});
+
+describe("選んだ作品に合わない操作の灰色（作者の決定 2026-12-26、台帳 D0084）", () => {
+  test.each([
+    ["歌詞", { kind: "lyrics" }],
+    ["エッセイ", { kind: "essay", column: "novel" }],
+    ["創作メモ集", { column: "memo" }],
+    ["SNS記事", { column: "sns" }],
+    ["編集者モードの歌詞", { kind: "lyrics", mode: "editor" }],
+  ] as const)("%sでも、並ぶ操作と順は、絞らないときと1つも違わない", (_name, over) => {
+    const mode = "mode" in over ? over.mode : "author";
+    const shape = (one: MainMenuInput) =>
+      buildMenuCategories(one).map((category) => [
+        category.label,
+        category.sections.map((section) => [section.label, section.items.map((item) => item.command)]),
+      ]);
+    expect(shape(input(over))).toEqual(shape(input({ mode })));
+    expect(itemsOf(input(over)).some((item) => item.unfit)).toBe(true);
+  });
+
+  test("灰色の物は押せず、わけと次にすることが必ず付き、件数は数えない", () => {
+    for (const over of [{ kind: "lyrics" }, { column: "memo" }, { column: "sns" }] as const) {
+      for (const item of itemsOf(input({ ...over, counts: () => 3 })).filter((one) => one.unfit)) {
+        expect(item.state, item.label).toBe("blocked");
+        expect(item.hint, item.label).toBeTruthy();
+        expect(item.nextStep, item.label).toBeTruthy();
+        expect(item.count, item.label).toBe(0);
+      }
+    }
+  });
+
+  test("形式だけが合わない物は、探す欄から動かせることを言う", () => {
+    const item = itemsOf(input({ column: "memo" })).find((one) => one.command === "novelai.checkForeshadows");
+    expect(item).toMatchObject({ state: "blocked", unfit: true, hint: WORK_FORMAT_HINT });
+    expect(item?.nextStep).toContain("「操作を探す」");
+    // 案内する先は、メニューに在る名前。どの形式の作品でも、そこは灰色にならない
+    expect(item?.nextStep).toContain(`形式は、メニューの「${findAction("novelai.setPlotBasics")?.label}」で変えられます。`);
+    for (const over of [{ column: "memo" }, { column: "sns" }, { kind: "lyrics", column: "sns" }] as const) {
+      expect(itemsOf(input(over)).find((one) => one.command === "novelai.setPlotBasics")?.state).toBe("ready");
+    }
+  });
+
+  test("種類も形式も合わない物は、両方の変え方を言う（種類だけ変えても灰色のままなので）", () => {
+    const item = itemsOf(input({ kind: "lyrics", column: "sns" })).find((one) => one.command === "novelai.checkForeshadows");
+    expect(item).toMatchObject({ state: "blocked", hint: WORK_TYPE_HINT });
+    expect(item?.nextStep).toContain("「作品の種類」で変えられます");
+    expect(item?.nextStep).toContain("「形式・ジャンル」で変えられます");
+    const kindOnly = itemsOf(input({ kind: "lyrics" })).find((one) => one.command === "novelai.checkForeshadows");
+    expect(kindOnly?.nextStep).not.toContain("形式");
+  });
+
+  test("AI に届かないときも、合わないわけのほうを言う", () => {
+    const item = itemsOf(input({ column: "memo", aiGray: () => "unreachable" })).find((one) => one.command === "novelai.checkForeshadows");
+    expect(item).toMatchObject({ state: "blocked", hint: WORK_FORMAT_HINT });
+    const lyric = itemsOf(input({ kind: "lyrics", aiGray: () => "unreachable" })).find((one) => one.command === "novelai.checkForeshadows");
+    expect(lyric).toMatchObject({ state: "blocked", unfit: true, hint: WORK_TYPE_HINT });
+  });
+
+  test("編集者モードで隠す操作は、灰色でも出さない", () => {
+    const hidden = commandsHiddenForMode("editor");
+    expect(hidden.size).toBeGreaterThan(0);
+    expect(commandsOf(input({ mode: "editor", kind: "lyrics", column: "memo" })).filter((command) => hidden.has(command))).toEqual([]);
+  });
+
+  test("作品を選んでいないときの並びは、種類や形式で変わらない", () => {
+    expect(itemsOf(closed({ kind: "lyrics", column: "memo" }))).toEqual(itemsOf(closed()));
   });
 });
 
@@ -165,6 +235,9 @@ describe("案内が指す操作の場所", () => {
     expect(findMenuPlace("novelai.checkTypos", input())).toMatchObject({ kind: "category", category: "自己校正" });
     expect(findMenuPlace("novelai.checkTypos", closed())).toMatchObject({ kind: "search", item: { hint: SELECT_WORK_HINT } });
     expect(findMenuPlace("novelai.addWork", input())).toMatchObject({ kind: "search", item: { state: "ready" } });
+    // 灰色で並んでいる物は、わけの見える探した形で見せる（形式だけなら、そこから押せる）
+    expect(findMenuPlace("novelai.checkForeshadows", input({ kind: "essay" }))).toMatchObject({ kind: "search", item: { state: "blocked" } });
+    expect(findMenuPlace("novelai.checkForeshadows", input({ column: "memo" }))).toMatchObject({ kind: "search", item: { state: "ready" } });
   });
 
   test("知らない操作・別のモードの操作は、場所を言わない", () => {

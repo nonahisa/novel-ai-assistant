@@ -34,10 +34,10 @@ describe("新規作成", () => {
 
 describe("話を足す", () => {
   test("雛形と開く向きは種類で決める", () => {
-    const add = body(read("src/extension.ts"), "新規話数ファイルの名前", 3000);
+    const add = body(read("src/extension.ts"), "新規話数ファイルの名前", 3200);
     expect(add).toContain("readWorkKind(work)");
     expect(add).toContain("newEpisodeTemplate(kind)");
-    expect(add).toContain("manuscriptViewTypeFor(kind)");
+    expect(add).toContain("manuscriptViewTypeFor(kind, await isNoteArticleFile(work, filePath))");
   });
 });
 
@@ -91,5 +91,17 @@ describe("出力", () => {
     const panel = read("src/features/epubEditorPanel.ts");
     expect(body(panel, "buildEpubCss(", 600)).toContain("state.source.kind");
     expect(body(panel, "function bodyPage(", 1200)).toContain("kind: source.kind");
+  });
+});
+
+/*
+  画面の用件の札は、中身の無い札が続くと次の札の処理へ落ちる。［note の画面で書く］を足したとき、
+  脚本の面の3つの用件の下に入り、画面の切り替えへ落ちていた（2026-12-26。型の検査では分からない）
+*/
+describe("原稿エディターの用件", () => {
+  test("［note の画面で書く］の札に、ほかの用件が落ちてこない", () => {
+    const editor = read("src/features/manuscriptEditor.ts").replace(/\r\n/g, "\n");
+    expect(editor).toMatch(/break;\n\n {8}case "noteFace":/u);
+    expect(editor).toMatch(/case "scriptRead":\n\s*case "scriptRoles":\n\s*case "scriptSwitch":\n\s*case "scriptMove":/u);
   });
 });

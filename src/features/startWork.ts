@@ -14,6 +14,7 @@ import {
 import type { WorkFormatKey } from "../core/workFormat";
 import type { WorkKindKey } from "../core/workKind";
 import { readWorkKind } from "../core/workKindStore";
+import { isNoteArticleFile, noteWorkOrUnset } from "../core/noteWorkStore";
 import { openInDefaultEditor } from "../views/openDocument";
 
 /**
@@ -120,13 +121,15 @@ export async function createFirstEpisodeFile(
   const manuscriptDir = await resolveManuscriptDir(p);
 
   const settings = vscode.workspace.getConfiguration("novelai");
-  const filePath = path.join(
-    manuscriptDir,
-    firstEpisodeFileName(format, {
-      digits: settings.get<number>("episodeNumberDigits", 3),
-      extension: settings.get<string>("episodeFileExtension", ".txt"),
-    })
-  );
+  const naming = {
+    digits: settings.get<number>("episodeNumberDigits", 3),
+    extension: settings.get<string>("episodeFileExtension", ".txt"),
+  };
+  const usual = path.join(manuscriptDir, firstEpisodeFileName(format, naming));
+  // 印を付ける前に作った第1話が在れば、そちらを開く（同じ話を2つの名前で作らない）
+  const filePath = (await pathExists(usual))
+    ? usual
+    : path.join(manuscriptDir, firstEpisodeFileName(format, naming, await noteWorkOrUnset(work)));
 
   // 既にあるなら作らずに開く。中身を消してはいけない
   if (!(await pathExists(filePath))) {
@@ -142,6 +145,9 @@ export async function createFirstEpisodeFile(
   // **本文は原稿エディタで開く**（作者の指定、2026-08-29。作品一覧の
   // クリックと同じ既定に揃える）。向きは種類で決まる（台本だけ縦書き）。
   // 既にあった第1話が別の入口で開いていれば、そのタブを前に出す（6.25.11）
-  await openManuscriptFile(filePath, manuscriptViewTypeFor(kind));
+  await openManuscriptFile(
+    filePath,
+    manuscriptViewTypeFor(kind, await isNoteArticleFile(work, filePath))
+  );
   return filePath;
 }

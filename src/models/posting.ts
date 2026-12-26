@@ -2718,6 +2718,10 @@ export function siteEpisodeIdFor(
  * 出し直しで話の編集画面を**直に開いてよい**番号（6.68.8）。題と照らして確かめた物だけを返す。
  *
  * なろうの番号はいつも作者が話を選んで付けるので（題も貼り込みの印も届かない）、確かめた物と同じに扱う。
+ *
+ * note の番号も同じに扱う。ヘルパーの投稿の封筒は note の番号を送らず、付くのは記事の取り込み
+ * （`importNoteBackup.ts`）だけで、その記事から作ったファイルか、1字も違わない原稿か、作者が選んだ
+ * 原稿にしか付かない。ただし**同じ番号を2つの話が持つときは使わない**（どちらの記事か言えない）。
  */
 export function checkedSiteEpisodeIdFor(
   ledger: PostingLedger,
@@ -2727,6 +2731,13 @@ export function checkedSiteEpisodeIdFor(
   const key = postingEpisodeKey(target);
   const post = ledger.posts.find((entry) => entry.site === site && postingEpisodeKey(entry) === key);
   if (!post?.siteEpisodeId) return undefined;
+  if (site === "note") {
+    // 数えるのは記録の行でなく話。同じ話の行が重なっているだけなら、どちらの記事かは迷わない
+    const heldByOther = ledger.posts.some(
+      (entry) => entry.site === site && entry.siteEpisodeId === post.siteEpisodeId && postingEpisodeKey(entry) !== key
+    );
+    return heldByOther ? undefined : post.siteEpisodeId;
+  }
   return site === "narou" || post.siteEpisodeIdChecked === post.siteEpisodeId ? post.siteEpisodeId : undefined;
 }
 

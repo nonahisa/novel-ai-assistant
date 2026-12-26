@@ -71,6 +71,8 @@ import {
   type NoteKeyPriority,
 } from "../core/noteKeys";
 import { resolveNoteImagePath } from "../core/noteSurface";
+import { newEpisodeNameFor, offersNoteFace } from "../core/noteWork";
+import { isNoteArticleFile, noteWorkOrUnset } from "../core/noteWorkStore";
 import type { NotePreviewSurface } from "../core/notePreview";
 import { canRunProcesses, hostPlatform } from "../core/runtime";
 import {
@@ -104,11 +106,17 @@ import {
   renderTermMarks,
 } from "../core/manuscriptRender";
 import {
+  followKindAppearance,
+  holdFaceDirection,
+  pickFaceDirection,
   resolveInitialAppearance,
+  restoresOwnDirection,
   settleCarriedAppearance,
+  settleFaceDirections,
   takeCarriedAppearance,
 } from "../core/manuscriptAppearance";
 import type {
+  DirectionFace,
   ManuscriptAppearance,
   SavedAppearance,
 } from "../core/manuscriptAppearance";
@@ -341,7 +349,7 @@ const openManuscripts = new KeyedLedger<OpenManuscript>((entry) => {
 export type RevealCaret = "head" | "end";
 
 /** 台帳に載せる、開いている原稿エディター1枚ぶん */
-interface OpenManuscript {
+interface OpenManuscript extends DirectionFace {
   panel: vscode.WebviewPanel;
   /** いま打鍵がこの画面に入るか（画面が知らせてくる。`bringManuscriptForward`） */
   holdsFocus(): boolean;
@@ -1143,9 +1151,12 @@ export interface ManuscriptRenameFaces {
   hold(): Promise<boolean>;
   block(): Promise<boolean>;
   /** 改名を始める直前に呼ぶ。見ていた場所と、面の居場所を控える */
-  prepare(to: string): void;
-  /** 名前が変わった。待たせた字を新しい名前へ回し、書いていた所で開き直す */
-  moved(to: string): Promise<void>;
+  prepare(to: string, viewType?: string): void;
+  /**
+   * 名前が変わった。待たせた字を新しい名前へ回し、書いていた所で開き直す。
+   * `viewType` を渡すと、前と違う入口で開く（ふつうの原稿の画面 → 原稿（note））
+   */
+  moved(to: string, viewType?: string): Promise<void>;
   /** 変えなかった。打てるように戻し、待たせた字をいつもどおり当てる */
   release(): void;
 }
@@ -1174,7 +1185,7 @@ export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
     },
     block: async () =>
       (await Promise.all(faces.map((face) => face.rename.block()))).every(Boolean),
-    prepare: (to) => {
+    prepare: (to, nextViewType) => {
       places = [];
       for (const face of faces) {
         try {
@@ -1182,7 +1193,7 @@ export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
           places.push({ viewType, column: viewColumn, active, visible });
           const anchor = anchors.get(face);
           if (anchor && typeof anchor === "object") {
-            pendingPlace.set(pendingPlaceKey(manuscriptLedgerKey(to), viewType), {
+            pendingPlace.set(pendingPlaceKey(manuscriptLedgerKey(to), nextViewType ?? viewType), {
               // 前に出ていなかった面には焦点を当てない（作者がいま居る所から奪わない）
               anchor: { ...anchor, focus: active },
               at: Date.now(),
@@ -1193,14 +1204,18 @@ export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
         }
       }
     },
-    moved: async (to) => {
+    moved: async (to, viewType) => {
       if (lastCaret && paths.isSamePath(lastCaret.filePath, from)) {
         lastCaret = { filePath: to, line: lastCaret.line };
       }
+      // VS Code が自分で移した面は前の入口のまま。残すと、開く口がそちらを前に出して終わる
+      if (viewType !== undefined) await closeOtherFacesOf(to, viewType);
       for (const face of faces) face.rename.settleMove(to);
       // 書いていた面を先に。あとの面は、もう開いていれば何もしない
       places.sort((a, b) => Number(b.active) - Number(a.active));
-      for (const place of places) await reopenRenamedFace(to, place);
+      for (const place of places) {
+        await reopenRenamedFace(to, viewType === undefined ? place : { ...place, viewType });
+      }
     },
     release: () => {
       for (const face of faces) {
@@ -1209,6 +1224,30 @@ export function manuscriptRenameFaces(from: string): ManuscriptRenameFaces {
       }
     },
   };
+}
+
+/**
+ * その原稿の、別の入口のタブを閉じる（VS Code が名前の変わった面を移すのを、少しだけ待ってから）。
+ * 未保存なら閉じない——閉じる前の問いが割り込み、打ちかけを捨てる道ができる
+ */
+async function closeOtherFacesOf(filePath: string, viewType: string): Promise<void> {
+  const key = manuscriptLedgerKey(filePath);
+  const others = (): vscode.Tab[] =>
+    vscode.window.tabGroups.all
+      .flatMap((group) => group.tabs)
+      .filter(
+        (tab) =>
+          tab.input instanceof vscode.TabInputCustom &&
+          isManuscriptEditorViewType(tab.input.viewType) &&
+          tab.input.viewType !== viewType &&
+          manuscriptLedgerKey(tab.input.uri) === key
+      );
+  await waitFor(() => (others().length > 0 ? true : undefined), RENAME_TAB_WAIT_MS);
+  const unsaved = vscode.workspace.textDocuments.some(
+    (document) => manuscriptLedgerKey(document.uri) === key && hasUnsavedEdits(document)
+  );
+  if (unsaved) return;
+  for (const tab of others()) await vscode.window.tabGroups.close(tab);
 }
 
 /**
@@ -1257,6 +1296,14 @@ export type NeighborStep =
   | { kind: "notice"; message: string }
   /** 次の話数を作って開く */
   | { kind: "create" };
+
+/** 前の画面から持って来た見た目。note の面は横書きだけなので、縦書きの話から来ても横で始める */
+function carriedInto(
+  noteSurface: boolean,
+  carried: ManuscriptAppearance | undefined
+): ManuscriptAppearance | undefined {
+  return noteSurface && carried ? { ...carried, vertical: false } : carried;
+}
 
 /**
  * 前後の話をどうするかを決める（設計書6.25.5）。
@@ -1543,7 +1590,22 @@ export async function openManuscriptVertical(uri: vscode.Uri): Promise<void> {
     return;
   }
   chosenVertical.delete(key);
-  if (!now.vertical) live.applyAppearance({ ...now, vertical: true });
+  if (now.vertical) return;
+  // 同じ話を並べて見ている間なら、この向きも面ごとの物（画面の［縦書きにする］と同じ。台帳 D0075）
+  if (holdFaceDirection(openManuscripts.all(key), live)) tellOwnDirection(key);
+  live.applyAppearance({ ...now, vertical: true });
+}
+
+/** 面ごとの向きの印を、同じ話の面の控えへ入れる（ウィンドウの読み込み直しに備える。設計書6.25.5） */
+function tellOwnDirection(key: string): void {
+  for (const face of openManuscripts.all(key)) {
+    void face.panel.webview.postMessage({ type: "ownDirection", on: face.ownDirection });
+  }
+}
+
+/** 同じ話を開いている原稿エディターのタブの数。まだつながっていないタブも入る */
+function openFacesOf(key: string): number {
+  return manuscriptEditorTabs().filter((tab) => manuscriptLedgerKey(tab.uri) === key).length;
 }
 
 /**
@@ -1586,7 +1648,7 @@ export async function openManuscriptForReading(work: WorkEntry): Promise<void> {
     filePath,
     // 向きの既定はタイプが決める（設計書6.70。脚本だけ縦書き）。
     // **ここで別の決め方をしない**——作品一覧から開いたときと同じ入口にする
-    manuscriptViewTypeFor(await kindOf(work))
+    manuscriptViewTypeFor(await kindOf(work), await isNoteArticleFile(work, filePath))
   );
   /*
     **台帳に載るまで待つ**（`revealLine` と同じ事情。開いた直後はまだ載らない）。
@@ -2320,6 +2382,8 @@ type Incoming =
    * 入っていない字があるうちに始めると、その字の無い原稿を変換してしまう
    */
   | { type: "scriptConvert"; text?: unknown }
+  /** ［表示］の「note の画面で書く」「ふつうの原稿の画面で書く」（設計書6.69。features/noteFaceSwitch.ts） */
+  | { type: "noteFace" }
   /** note の面（入口「原稿（note）」）だけが送る用件（設計書6.69。features/noteSurfaceHost.ts） */
   | NoteFormatIncoming
   /** note の面の題の欄（本文に題の行が無いときだけ送る。設計書6.69「書く面の題と扉絵の場所」） */
@@ -2698,6 +2762,11 @@ export interface ManuscriptEditorDeps {
    * 反映するかを訊く入口（設計書6.69）。待たせないように、受けた側で続きを走らせる
    */
   noteSavedByAuthor?(document: vscode.TextDocument): void;
+  /**
+   * ［表示］の「note の画面で書く」「ふつうの原稿の画面で書く」（設計書6.69）。`toNote` は
+   * 原稿（note）へ替えるか。**繋ぐのは `extension.ts` だけ**（替える側がこの画面の部品を読むので輪になる）
+   */
+  switchNoteFace?(filePath: string, toNote: boolean): Promise<void>;
 }
 
 /** 読み取り専用の原稿の控えを置く覚え（作業場の覚えを `verifiedState` で包んだもの） */
@@ -3061,6 +3130,24 @@ export class ManuscriptEditorProvider
     // note の面の［貼り付け後］の足し（画像・カード。noteSurfaceExtras）
     const noteSurfaceExtras = () => noteSurfaceExtrasFor(document, panel, noteWorkFolder, noteCards);
 
+    /**
+     * ［表示］の「note の画面で書く」を出すか（note の面では、戻すボタンがいつも在る）。
+     * 打つたびに作品の設定を読まないように覚え、種類か印が変わったら読み直す（`refreshKind`）
+     */
+    let noteFaceOffer: boolean | undefined;
+    const readNoteFaceOffer = async (): Promise<boolean> => {
+      const filePath = fromUri(document.uri);
+      const work = noteSurface ? undefined : this.deps.workOf(filePath);
+      if (!work) return false;
+      return offersNoteFace({
+        filePath,
+        folderPath: work.folderPath,
+        noteWork: await noteWorkOrUnset(work),
+        format: await readWorkFormat(work),
+        kind: await kindOf(work),
+      });
+    };
+
     const send = async (): Promise<void> => {
       const found = await this.deps.highlighter.indexFor(
         fromUri(document.uri)
@@ -3075,6 +3162,7 @@ export class ManuscriptEditorProvider
       const format = found ? await readWorkFormat(found.work) : undefined;
       // note の入口で開いた原稿は、作品の形式に関わらず note の組み方（設計書6.69）
       const noteLike = noteSurface || isNoteStyleTarget(fromUri(document.uri), format);
+      noteFaceOffer ??= await readNoteFaceOffer();
       const emphasis = await copyEmphasis;
       /*
         note の面の［貼り付け後］の足し（画像・カード）。**開いているあいだだけ**用意する。
@@ -3112,6 +3200,8 @@ export class ManuscriptEditorProvider
         handledSeq: textHandledSeq,
         // note風の組版と、切り替えボタンの出し入れ（設計書6.69）
         noteLike,
+        // ［表示］の画面の切り替え：note の面では戻すボタン、ほかの面では出す作品だけ
+        noteFace: noteSurface ? "plain" : noteFaceOffer ? "note" : "none",
         // 書く面の画像の行の画像（note の面だけ。在り処 → 画面の場所）
         ...(noteImages ? { noteImages } : {}),
         // URL だけの行のカードの字と、まだ送っていない絵（note の面だけ。設計書6.69「書く面のカード」）
@@ -3366,6 +3456,11 @@ export class ManuscriptEditorProvider
       },
       refreshKind: async (): Promise<void> => {
         measureKind = await this.kindOfDocument(document);
+        const offered = noteFaceOffer;
+        noteFaceOffer = await readNoteFaceOffer();
+        if (webviewReady && offered !== undefined && offered !== noteFaceOffer) {
+          void send().catch(() => undefined);
+        }
         // 画面が動き出す前なら送らない（`ready` で最初の字数と一緒に届く）
         if (!webviewReady) return;
         await this.sendCount(
@@ -3387,6 +3482,15 @@ export class ManuscriptEditorProvider
       },
       document,
       appearance: (): ManuscriptAppearance | undefined => appearanceNow,
+      ownDirection: false,
+      isShown: () => {
+        try {
+          return panel.visible;
+        } catch {
+          // 閉じかけの面は読めないことがある。並べているとは数えない
+          return false;
+        }
+      },
       applyAppearance: (next: ManuscriptAppearance): void => {
         // **`revealLine` と同じで、`ready` を待ってから送る**
         if (!webviewReady) {
@@ -3466,6 +3570,9 @@ export class ManuscriptEditorProvider
       // **閉じた面だけを外す。** 鍵ごと消すと、同じ原稿のもう1枚が
       // 開いたまま台帳から落ちる（2026-10-03 の不具合）
       openManuscripts.remove(key, entry);
+      // 画面の控えの印は消さない。窓を閉じるときもここを通ることがあり、消すと次に開いたときに戻せない
+      // （残っても、読むのは同じ話のタブが2つあるときだけ）
+      settleFaceDirections(openManuscripts.all(key));
       if (lastFrontPanel === panel) lastFrontPanel = undefined;
       fireManuscriptStatusChanged();
     });
@@ -3663,19 +3770,17 @@ export class ManuscriptEditorProvider
     );
 
     // 同じ種類の別の原稿で見た目を変えたら、開いているこの原稿もそろえる（設計書6.25.5）
-    const following = this.deps.kindAppearance?.onDidChange((changed, source) => {
+    const following = this.deps.kindAppearance?.onDidChange((changed, source, change) => {
       if (changed !== appearanceKind() || !webviewReady) return;
-      const kept = appearanceOfKind();
       if (source !== panel && appearanceNow) {
-        const next = {
-          ...appearanceNow,
-          vertical: kept.vertical ?? appearanceNow.vertical,
-          size: kept.size ?? appearanceNow.size,
-        };
-        if (next.vertical !== appearanceNow.vertical || next.size !== appearanceNow.size) applyAppearanceNow(next);
+        // note の面は横書きだけ。左右に並べた同じ話は、面ごとの向きのまま（台帳 D0075）
+        const held = change.vertical !== undefined && holdFaceDirection(openManuscripts.all(key), entry);
+        if (held) tellOwnDirection(key);
+        const next = followKindAppearance(appearanceNow, change, noteSurface || held);
+        if (next) applyAppearanceNow(next);
       }
       // 書体は、送るたびに添える（readAppearance）
-      if (kept.fontFamily !== undefined) void send().catch(() => undefined);
+      if (appearanceOfKind().fontFamily !== undefined) void send().catch(() => undefined);
     });
     if (following) subscriptions.push(following);
 
@@ -4080,9 +4185,16 @@ export class ManuscriptEditorProvider
             画面が覚えていた値（message.saved）はここで初めて届く。
             前の話から持って来た値は**1回きり**で、取り出したら消える。
           */
-          initialAppearance = resolveInitialAppearance({
+          const facing = {
             saved: message.saved,
-            carry: takeCarriedAppearance(pendingAppearance, key),
+            // 再起動では面が1つずつ戻るので、つながった面でなくタブで数える
+            facesOpen: noteSurface ? 0 : openFacesOf(key),
+          };
+          if (restoresOwnDirection(facing.saved, facing.facesOpen)) entry.ownDirection = true;
+          initialAppearance = resolveInitialAppearance({
+            ...facing,
+            // 同じ面の画面が読み込み直しただけなら、いま見せていた形のまま出す（面ごとの向きを、種類の覚えで戻さない）
+            carry: carriedInto(noteSurface, takeCarriedAppearance(pendingAppearance, key) ?? appearanceNow),
             kind: appearanceOfKind(),
             chosenVertical: chosenVertical.delete(key),
             ...readOrientation(this.orientation),
@@ -4392,6 +4504,12 @@ export class ManuscriptEditorProvider
           }
           // 作者が変えたときだけ、作品の種類の覚えにする（開いた・引き継いだだけでは覚えない）
           const changedKind = appearanceKind();
+          // 左右に並べた同じ話では、押した面の向きだけを替え、種類の覚えにしない（作者の決定、台帳 D0075）
+          if (message.chosen === "vertical" && !noteSurface) {
+            const picked = pickFaceDirection(openManuscripts.all(key), entry);
+            tellOwnDirection(key);
+            if (picked === "face") break;
+          }
           if (changedKind && (message.chosen === "size" || (message.chosen === "vertical" && !noteSurface))) {
             await this.deps.kindAppearance?.save(changedKind, { [message.chosen]: message[message.chosen] }, panel);
           }
@@ -4795,6 +4913,11 @@ export class ManuscriptEditorProvider
           paneFocused = message.on === true;
           break;
 
+        case "noteFace":
+          // 待たない。替える途中で、この画面の返事（打つのを止めた）を受け取る
+          void this.deps.switchNoteFace?.(fromUri(document.uri), !noteSurface);
+          break;
+
         case "scriptRead":
         case "scriptRoles":
         case "scriptSwitch":
@@ -5012,7 +5135,8 @@ export class ManuscriptEditorProvider
     const viewType = revealViewTypeFor(
       episodeWork ? await kindOf(episodeWork) : undefined,
       episodeWork !== undefined,
-      writingManuscriptViewType()
+      writingManuscriptViewType(),
+      await isNoteArticleFile(episodeWork, filePath)
     );
     if (!viewType) {
       logForFile(
@@ -6199,6 +6323,7 @@ export class ManuscriptEditorProvider
     // **白紙かどうかは、いま開いている本文で判断できることがある。**
     // 同じファイルなら読み直さない（保存前の状態が正しい）
     const current = fromUri(document.uri);
+    const noteWork = await noteWorkOrUnset(found.work);
     const plan = planLatestEpisode(
       episodes,
       (episode) =>
@@ -6211,11 +6336,14 @@ export class ManuscriptEditorProvider
       // **既存の話の名前の流儀に揃える**（`episode_0001_題.md` の作品に
       // `019.txt` を作らない。設定は話が1つも無いときの初期値）
       (chapter, rule) =>
-        nextEpisodeFileNameLike({
-          latestFileName: findLatestEpisode(episodes)?.fileName ?? null,
-          number: chapter,
-          fallback: rule,
-        })
+        newEpisodeNameFor(
+          nextEpisodeFileNameLike({
+            latestFileName: findLatestEpisode(episodes)?.fileName ?? null,
+            number: chapter,
+            fallback: rule,
+          }),
+          noteWork
+        )
     );
 
     if (plan.kind === "open") {
@@ -6342,6 +6470,7 @@ export class ManuscriptEditorProvider
       **ここは「最終話に本文がある」と分かっている場面**なので、白紙の判定は
       常に false を返す＝必ず「次を作る」枝へ入る。
     */
+    const noteWork = await noteWorkOrUnset(found.work);
     const plan = planLatestEpisode(
       episodes,
       () => false,
@@ -6349,11 +6478,14 @@ export class ManuscriptEditorProvider
       // **既存の話の名前の流儀に揃える**（`episode_0001_題.md` の作品に
       // `019.txt` を作らない。設定は話が1つも無いときの初期値）
       (chapter, rule) =>
-        nextEpisodeFileNameLike({
-          latestFileName: findLatestEpisode(episodes)?.fileName ?? null,
-          number: chapter,
-          fallback: rule,
-        })
+        newEpisodeNameFor(
+          nextEpisodeFileNameLike({
+            latestFileName: findLatestEpisode(episodes)?.fileName ?? null,
+            number: chapter,
+            fallback: rule,
+          }),
+          noteWork
+        )
     );
     if (plan.kind !== "create") return;
     await this.createAndOpen(
@@ -6500,7 +6632,11 @@ export class ManuscriptEditorProvider
     // note の入口は .md だけ。.txt の話へ移るときは横書きの入口で開く（viewTypeForFile）
     const opened = await openManuscriptFile(
       paths.toUri(filePath),
-      viewTypeForFile(this.viewType, filePath),
+      viewTypeForFile(
+        this.viewType,
+        filePath,
+        await isNoteArticleFile(this.deps.workOf(filePath), filePath)
+      ),
       column
     );
     if (opened.reused) await this.settleCarried(filePath);

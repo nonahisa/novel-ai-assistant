@@ -95,6 +95,7 @@ import {
 */
 import {
   buildFactContradictionIssue,
+  withSimilarAllowedNote,
   candidateSidesOf,
   collectFactsFromChunk,
   factVerifyPromptVersion,
@@ -1201,7 +1202,8 @@ export async function checkFactContradictions(
     const left = issues.filter(
       (issue) => !isLateAllowed({ allowKey: issue.fact.key, fingerprint: issue.chunkHash })
     );
-    issues.splice(0, issues.length, ...left);
+    // 当たった登録が出そろったので、外れた登録に似た指摘へそう添える（作者の決定、台帳 D0077）
+    issues.splice(0, issues.length, ...left.map((issue) => withSimilarAllowedNote(issue, allowed, allowedHits)));
   }
   const allowedSkipped = allowedHits.size;
 
