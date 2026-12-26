@@ -212,7 +212,7 @@ export function describePreferOpenDocumentFailure(
     case "edit_rejected":
       return `開いている${label}へ書けませんでした。${label}を開き直してから、もう一度やり直してください。`;
     case "path_conflict":
-      return `${label}の置き場に同じ名前の別のものがあるため、書くのを止めました。`;
+      return `${label}の保存先に同じ名前の別のものがあるため、書くのを止めました。`;
     case "encoding_error":
       // 文字コード変換の案内を添える（作者の指示 2026-11-09）。プロットなど話でないファイルもあるので、場所は書かない
       return `${label}の文字コードで書けない文字があるため、書くのを止めました。${asSentence(result.detail)}${UTF8_CONVERT_HINT}`;

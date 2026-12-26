@@ -53,7 +53,7 @@ export async function pruneFindings(work: WorkEntry): Promise<void> {
   } catch (error) {
     noteFailure(work, error);
     void vscode.window.showErrorMessage(
-      "指摘の置き場を読めませんでした。ログに理由が残っています。"
+      "指摘の記録を読めませんでした。ログに理由が残っています。"
     );
     return;
   }

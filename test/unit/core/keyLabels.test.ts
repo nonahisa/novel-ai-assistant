@@ -74,7 +74,7 @@ describe("keyLabel（keybindings の書き方 → 札）", () => {
 
   test("読めない修飾・キーは黙って別の札を作らずに止める", () => {
     expect(() => keyLabel("hyper+k", "mac")).toThrow(/修飾/);
-    expect(() => keyLabel("ctrl+pagedown", "other")).toThrow(/札/);
+    expect(() => keyLabel("ctrl+pagedown", "other")).toThrow(/表示名/);
   });
 });
 

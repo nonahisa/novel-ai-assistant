@@ -98,7 +98,7 @@ export function parsePostedClipboard(text: string): PostedClipboardResult {
   const version = envelope[POSTED_MARKER];
   if (version !== POSTED_ENVELOPE_VERSION) {
     return invalid(
-      `投稿した話の番号の形式の版（${String(version)}）が、この拡張機能の読める版（${POSTED_ENVELOPE_VERSION}）と違います。` +
+      `投稿した話の番号の形式のバージョン（${String(version)}）が、この拡張機能で読めるもの（${POSTED_ENVELOPE_VERSION}）と違います。` +
         "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
     );
   }
@@ -145,7 +145,7 @@ export function parsePostedClipboard(text: string): PostedClipboardResult {
     値をそのまま返すだけなので、崩れているならどちらかの不具合で、話を決める手がかりに使えない
   */
   if (postRef !== undefined && !matches(postRef, POST_REF_PATTERN)) {
-    return invalid("貼り込みの札の形が正しくありません。統合小説執筆環境ヘルパーを新しくしてください。");
+    return invalid("どの話を貼り込んだかの情報の形が正しくありません。統合小説執筆環境ヘルパーを新しくしてください。");
   }
   const title = envelope.title;
   if (title !== undefined && typeof title !== "string") {

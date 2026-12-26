@@ -63,7 +63,7 @@ describe("確かめの窓の文", () => {
     expect(detail).toContain("Shift_JIS として読めないバイトがある1話（第2話.txt）");
     expect(detail).toContain("BOM（先頭の印）は付けません。");
     expect(detail).toContain("控え（.novelai-recovery）");
-    expect(detail).toContain("Shift_JIS でしか読めない道具で開いている場合は、その道具の設定も変えてください。");
+    expect(detail).toContain("Shift_JIS でしか読めないアプリで開いている場合は、そのアプリの設定も変えてください。");
   });
 
   test("設定が shiftjis で BOM を付けるときは、そう書く（設定は書き換えない）", () => {

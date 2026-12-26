@@ -66,14 +66,14 @@ export async function restoreFromHistory(
   const status = await readSyncStatus(work.folderPath, run);
   if (status.kind === "git_missing") {
     vscode.window.showInformationMessage(
-      "Gitが見つからないため、過去の版を扱えません。" +
+      "Gitが見つからないため、以前の状態を読めません。" +
         "「GitHubのセットアップ」から導入方法を確認できます。"
     );
     return;
   }
   if (status.kind === "not_a_repo") {
     vscode.window.showInformationMessage(
-      `「${work.title}」はまだGitで管理されていないため、戻せる過去の版がありません。` +
+      `「${work.title}」はまだGitで管理されていないため、以前の状態には戻せません。` +
         "「GitHubのセットアップ」から始められます。"
     );
     return;
@@ -84,7 +84,7 @@ export async function restoreFromHistory(
     return;
   }
 
-  const commits = await withProgress("過去の版を読んでいます…", () =>
+  const commits = await withProgress("履歴を読んでいます…", () =>
     listCommits(work.folderPath, undefined, run)
   );
   if (commits.length === 0) {
@@ -95,7 +95,7 @@ export async function restoreFromHistory(
   }
   if (commits.length === 1) {
     vscode.window.showInformationMessage(
-      "履歴が1件しかないため、戻せる過去の版がありません。"
+      "履歴が1件しかないため、戻せる状態がありません。"
     );
     return;
   }
@@ -122,7 +122,7 @@ export async function restoreFromHistory(
   }
   if (isEmptyPlan(plan)) {
     vscode.window.showInformationMessage(
-      "その版と今の内容は同じです。戻す必要はありません。"
+      "選んだ時点と今の内容は同じです。戻す必要はありません。"
     );
     return;
   }
@@ -145,7 +145,7 @@ export async function restoreFromHistory(
       works: deps.works ?? [work],
       label: "大きすぎるファイルの案内",
       // 「記録も送信もしませんでした」だけでは、戻したのかどうかが読めない
-      tail: "過去の版へは戻していません。原稿には手を触れていません。",
+      tail: "以前の状態へは戻していません。原稿には手を触れていません。",
       again: "もう一度お試しください。",
     })
   ) {
@@ -211,8 +211,8 @@ export async function restoreFromHistory(
     });
     vscode.window.showErrorMessage(
       restored.partial
-        ? "復元が途中で止まりました。本文はその版に戻りましたが、そのあとで書いた話が残っています。" +
-            "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ版を選ぶと、続きを済ませます。" +
+        ? "復元が途中で止まりました。本文は選んだ時点の内容に戻りましたが、そのあとで書いた話が残っています。" +
+            "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ日時を選ぶと、続きを済ませます。" +
             (indexLockedText(restored.detail) ?? "")
         : `復元できませんでした: ${indexLockedText(restored.detail) ?? restored.detail ?? "理由は不明です"}`
     );
@@ -223,7 +223,7 @@ export async function restoreFromHistory(
   //    「大量に変更された」とだけ見え、何が起きたのか分からなくなる
   const recorded = await commitAll(
     work.folderPath,
-    `${picked.date} の版に戻した（${picked.shortId}）`,
+    `${picked.date} の状態に戻した（${picked.shortId}）`,
     run,
     // 消えるファイルは、戻す前の窓で名前を見せてある
     { acceptDeleted: "all", acceptMarkers: true }
@@ -240,8 +240,8 @@ export async function restoreFromHistory(
   // 札（同期の操作が走っている）が立ったままになり、自動の送り直しが控え続ける
   whenNoticePicked(
     vscode.window.showInformationMessage(
-      `${picked.date} の版に戻しました。` +
-        "元に戻したい場合は、もう一度「復元」で1つ前の版を選んでください。",
+      `${picked.date} の状態に戻しました。` +
+        "元に戻したい場合は、もう一度「復元」で1つ前の日時を選んでください。",
       "GitHubへ送信",
       "閉じる"
     ),
@@ -269,13 +269,13 @@ async function pickCommit(
       ...candidates.map((commit) => ({
         label: `$(history) ${commit.date}`,
         description: commit.subject,
-        detail: `版 ${commit.shortId}`,
+        detail: `履歴の番号 ${commit.shortId}`,
         commit,
       })),
       cancelItem(),
     ],
     {
-      title: `「${work.title}」をどの版に戻しますか？（新しい順に最大${HISTORY_LIMIT}件）`,
+      title: `「${work.title}」をいつの状態に戻しますか？（新しい順に最大${HISTORY_LIMIT}件）`,
       placeHolder: "戻したい日時を選んでください",
       ignoreFocusOut: true,
     }
@@ -299,7 +299,7 @@ async function confirmRestore(
   ];
   if (plan.addedSince.length > 0) {
     lines.push(
-      `${plan.addedSince.length} 個のファイルが消えます（その版より後に作ったもの）:`,
+      `${plan.addedSince.length} 個のファイルが消えます（その時点より後に作ったもの）:`,
       `  ${sample(plan.addedSince)}`
     );
   }
@@ -315,7 +315,7 @@ async function confirmRestore(
   );
 
   const answer = await vscode.window.showWarningMessage(
-    `${commit.date} の版に戻しますか？`,
+    `${commit.date} の状態に戻しますか？`,
     { modal: true, detail: lines.join("\n") },
     "戻す"
   );

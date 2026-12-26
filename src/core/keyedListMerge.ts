@@ -75,7 +75,7 @@ export function decideKeyedList(
     return {
       side: "conflict",
       reason:
-        `${label}の控えを読めない（形が違うか、新しい版で書かれている）ため、` +
+        `${label}の控えを読めない（形が違うか、新しいバージョンで書かれている）ため、` +
         "足し合わせられません",
     };
   }

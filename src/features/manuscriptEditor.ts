@@ -115,8 +115,9 @@ import { renderNotePreview } from "../core/notePreview";
 import { readWorkFormat } from "../core/workFormatStore";
 import { readWorkKind } from "../core/workKindStore";
 import { cachedMemoMarkersForPath, readMemoMarkers } from "../core/memoMarkerStore";
-import type { WorkKindKey } from "../core/workKind";
+import { workKindDef, type WorkKindKey } from "../core/workKind";
 import { measureKindText } from "../core/kindMeasure";
+import type { KindAppearance, KindAppearanceStore } from "../core/kindAppearance";
 import { TERM_COLORS } from "../core/termColors";
 import {
   computeDocumentEdit,
@@ -137,6 +138,7 @@ import { stopOldNameWatch } from "./oldNameWatch";
 import {
   createScreenEditLedger,
   rebaseScreenEdit,
+  screenTextHash,
   textFingerprint,
   type ScreenEditLedger,
 } from "../core/screenEditRebase";
@@ -720,6 +722,8 @@ export function collectManuscriptEditorsCard(
  * 持つと入口をまたいだときに取りこぼす。
  */
 const pendingAppearance = new Map<string, ManuscriptAppearance>();
+/** 「縦書きで開く」で開いている途中の原稿。開いた画面が1回だけ取り出す（種類の覚えより強くするため） */
+const chosenVertical = new Set<string>();
 
 /**
  * 原稿に入らなかった字の控え（設計書6.25.9）。画面が作り、画面が使う。
@@ -1507,7 +1511,14 @@ export function askNotationInActiveManuscript(kind: "ruby" | "emphasis"): boolea
  */
 export async function openManuscriptVertical(uri: vscode.Uri): Promise<void> {
   const key = manuscriptLedgerKey(uri);
-  const { reused } = await openManuscriptFile(uri, MANUSCRIPT_EDITOR_VIEW_TYPE);
+  chosenVertical.add(key);
+  let reused: boolean;
+  try {
+    ({ reused } = await openManuscriptFile(uri, MANUSCRIPT_EDITOR_VIEW_TYPE));
+  } catch (error) {
+    chosenVertical.delete(key);
+    throw error;
+  }
   if (!reused) return;
   /*
     **既にタブがあった**（横書きの入口で開いている等）。そのタブを前に出した
@@ -1518,12 +1529,14 @@ export async function openManuscriptVertical(uri: vscode.Uri): Promise<void> {
   const live = await waitFor(() => openManuscripts.get(key));
   const now = live?.appearance();
   if (!live || !now) {
+    chosenVertical.delete(key);
     logForFile(
       fromUri(uri),
       `原稿エディタ：${fromUri(uri)} のタブを前に出しましたが、画面の見た目を読めなかったため縦書きへ切り替えていません。画面の［縦書きにする］を押してください。`
     );
     return;
   }
+  chosenVertical.delete(key);
   if (!now.vertical) live.applyAppearance({ ...now, vertical: true });
 }
 
@@ -2110,7 +2123,14 @@ type Incoming =
    * 同じ場所から出る）。**前後の話へ移ったときに、同じ見た目で開くため**に
    * 持っておく。書体は設定から読むので、ここには入らない。
    */
-  | { type: "appearance"; vertical: boolean; size: number; compose: boolean }
+  | {
+      type: "appearance";
+      vertical: boolean;
+      size: number;
+      compose: boolean;
+      /** 作者が［表示］やキーで変えた欄。作品の種類の覚えにするのはこれだけ */
+      chosen?: "vertical" | "size";
+    }
   /** 打つのを止めた返事（名前を変える前。設計書6.69「記事の題をファイル名へ」） */
   | { type: "renameHeld"; id?: unknown; ok?: unknown; anchor?: unknown }
   /** 名前を変えるために止めている間に、保存を押した */
@@ -2588,6 +2608,8 @@ export interface ManuscriptEditorDeps {
    * 省略できる形にしてあるのは、この画面が読み上げ無しでも成り立つため。
    */
   readAloudVoice?: () => string | undefined;
+  /** 原稿の画面の見た目の、作品の種類ごとの覚え（設計書6.25.5） */
+  kindAppearance?: KindAppearanceStore;
   /** 選ばれた声を覚える */
   saveReadAloudVoice?: (name: string) => Promise<void>;
   /** ［声］の選択（OSの声・AivisSpeech・VOICEVOX。端末に覚える。設計書6.42.3） */
@@ -2928,6 +2950,14 @@ export class ManuscriptEditorProvider
       変えたらその場で新しい種類に合わせる（`refreshKind`）。
     */
     let measureKind = kind;
+    /** 見た目の覚えに使う種類。脚本の面は、作品の種類によらず台本（組み方と同じ） */
+    const appearanceKind = (): WorkKindKey | undefined => (scriptSurface ? "script" : measureKind);
+    const appearanceOfKind = (): KindAppearance => {
+      const now = appearanceKind();
+      const kept = now ? (this.deps.kindAppearance?.of(now) ?? {}) : {};
+      // note の面は横書きだけ
+      return noteSurface ? { ...kept, vertical: undefined } : kept;
+    };
 
     /**
      * この原稿の記法（設計書6.12）。
@@ -3125,7 +3155,7 @@ export class ManuscriptEditorProvider
         // 「文字の色分け説明は不要です」）。色の意味は設定資料パネルの
         // タブが同じ色で示す
         colors: colorsFor(),
-        ...readAppearance(),
+        ...readAppearance(appearanceOfKind().fontFamily),
         // **開くときの見た目は、こちらが決めて渡す**（設計書6.25.5）。
         // 前の話から持って来た値・入口の向き・設定の既定を突き合わせるのは
         // core/manuscriptAppearance.ts の仕事で、画面は受け取って当てるだけ
@@ -3594,6 +3624,23 @@ export class ManuscriptEditorProvider
       })
     );
 
+    // 同じ種類の別の原稿で見た目を変えたら、開いているこの原稿もそろえる（設計書6.25.5）
+    const following = this.deps.kindAppearance?.onDidChange((changed, source) => {
+      if (changed !== appearanceKind() || !webviewReady) return;
+      const kept = appearanceOfKind();
+      if (source !== panel && appearanceNow) {
+        const next = {
+          ...appearanceNow,
+          vertical: kept.vertical ?? appearanceNow.vertical,
+          size: kept.size ?? appearanceNow.size,
+        };
+        if (next.vertical !== appearanceNow.vertical || next.size !== appearanceNow.size) applyAppearanceNow(next);
+      }
+      // 書体は、送るたびに添える（readAppearance）
+      if (kept.fontFamily !== undefined) void send().catch(() => undefined);
+    });
+    if (following) subscriptions.push(following);
+
     /**
      * **このファイルそのものを見張る**（設計書6.25.7、実機確認 A-20）。
      *
@@ -3987,6 +4034,8 @@ export class ManuscriptEditorProvider
           initialAppearance = resolveInitialAppearance({
             saved: message.saved,
             carry: takeCarriedAppearance(pendingAppearance, key),
+            kind: appearanceOfKind(),
+            chosenVertical: chosenVertical.delete(key),
             ...readOrientation(this.orientation),
           });
           // ［開き直す］で預かった控えも、立ち上がりの1回だけ取り出す
@@ -4274,7 +4323,7 @@ export class ManuscriptEditorProvider
           break;
 
         case "pickFont":
-          await pickFont(message.installed);
+          await pickFont(message.installed, appearanceKind(), this.deps.kindAppearance);
           break;
 
         case "appearance": {
@@ -4290,6 +4339,11 @@ export class ManuscriptEditorProvider
           // Rittoku IME の向きを書き直す（設計書6.13.7）。大きさだけの変更では鳴らさない
           if (verticalBefore !== message.vertical && lastFrontPanel === panel) {
             fireFrontManuscriptChanged();
+          }
+          // 作者が変えたときだけ、作品の種類の覚えにする（開いた・引き継いだだけでは覚えない）
+          const changedKind = appearanceKind();
+          if (changedKind && (message.chosen === "size" || (message.chosen === "vertical" && !noteSurface))) {
+            await this.deps.kindAppearance?.save(changedKind, { [message.chosen]: message[message.chosen] }, panel);
           }
           break;
         }
@@ -5985,6 +6039,8 @@ export class ManuscriptEditorProvider
       type: "select",
       start: lfStart,
       end: lfStart + inserted.length,
+      // どの本文での位置か（画面へは、この知らせのほうが本文より先に届く）
+      forText: screenTextHash(toLf(document.getText())),
     });
   }
 
@@ -6049,7 +6105,12 @@ export class ManuscriptEditorProvider
     const now = document.getText();
     const lfStart = toLfOffset(now, first.start);
     const lfEnd = toLfOffset(now, last.end - removed);
-    await panel.webview.postMessage({ type: "select", start: lfStart, end: lfEnd });
+    await panel.webview.postMessage({
+      type: "select",
+      start: lfStart,
+      end: lfEnd,
+      forText: screenTextHash(toLf(now)),
+    });
     return true;
   }
 
@@ -6576,17 +6637,23 @@ export class ManuscriptEditorProvider
 /**
  * 書体を選んでもらい、設定へ書き戻す（設計書6.25.3）。
  *
- * **設定を1つの出どころにする。** 原稿ごとに覚える形にすると、
- * 新しい話を開くたびに書体が戻る。作者が選ぶのは「この作品の書体」ではなく
- * 「自分の読み書きする書体」である。
+ * **作品の種類ごとに覚える**（作者の決定 2026-12-25、台帳 D0028）。原稿ごとにすると、新しい話を開くたびに
+ * 書体が戻る。種類が分からない原稿（作品の外のファイル）は、設定へ書く。まだ選んでいない種類は設定の書体に従う。
  *
  * **入っていない書体も並べて、入っていないと書く。** 消すと
  * 「あるはずのものが無い」に見え、なぜ選べないのかが分からない
  * （`processAvailability.ts` と同じ考え方）。
  */
-async function pickFont(installed?: string[]): Promise<void> {
+async function pickFont(
+  installed: string[] | undefined,
+  kind: WorkKindKey | undefined,
+  kept: KindAppearanceStore | undefined
+): Promise<void> {
   const config = vscode.workspace.getConfiguration("novelai");
-  const current = config.get<string>("manuscriptEditor.fontFamily", "").trim();
+  const current = (
+    (kind && kept?.of(kind).fontFamily) ??
+    config.get<string>("manuscriptEditor.fontFamily", "")
+  ).trim();
   const available = installed ? new Set(installed) : undefined;
 
   const all = listChoices(current, available);
@@ -6606,7 +6673,7 @@ async function pickFont(installed?: string[]): Promise<void> {
   const picked = await vscode.window.showQuickPick(
     [...choices, ...(missing.length > 0 ? [separator, ...missing] : []), cancelItem()],
     {
-      title: `原稿の書体（いま: ${describeCurrentFont(current)}）`,
+      title: `原稿の書体（${kind && kept ? `${workKindDef(kind).label}。` : ""}いま: ${describeCurrentFont(current)}）`,
       placeHolder: "本文に使う書体を選んでください",
       matchOnDescription: true,
     }
@@ -6616,7 +6683,10 @@ async function pickFont(installed?: string[]): Promise<void> {
   const value = "value" in picked ? picked.value : undefined;
   if (value === undefined || value === current) return;
 
-  // **全体の設定へ書く。** 作品ごとではなく、作者ごとの好みである
+  if (kind && kept) {
+    await kept.save(kind, { fontFamily: value });
+    return;
+  }
   await config.update(
     "manuscriptEditor.fontFamily",
     value,
@@ -6627,12 +6697,11 @@ async function pickFont(installed?: string[]): Promise<void> {
 /**
  * 送るたびに添える見た目の設定。
  *
- * **書体をここで読むから、前の話へ移っても同じ書体で出る。** 書体は作品
- * ごとでも原稿ごとでもなく**作者ごとの好み**として設定に置いてあり
- * （`pickFont`）、どの画面も開くときにここから読む。設定が変わったときは
+ * **書体をここで読むから、前の話へ移っても同じ書体で出る。** 作品の種類ごとの覚え
+ * （`pickFont`）があればそれ、無ければ設定の書体。設定が変わったときは
  * `onDidChangeConfiguration` で開いている画面へ送り直す。
  */
-function readAppearance(): {
+function readAppearance(fontOfKind: string | undefined): {
   fontFamily: string;
   /**
    * ダッシュ「――」と三点リーダ「……」だけに当てる書体（設計書6.34）。
@@ -6652,9 +6721,7 @@ function readAppearance(): {
   compositionLine: CompositionLine;
 } {
   const config = vscode.workspace.getConfiguration("novelai");
-  const fontFamily = config
-    .get<string>("manuscriptEditor.fontFamily", "")
-    .trim();
+  const fontFamily = (fontOfKind ?? config.get<string>("manuscriptEditor.fontFamily", "")).trim();
   /*
     作者が書体を選んでいないときに、**実際に描かれる書体**（作者の裁定、
     2026-09-22）。作者のノートの既定は切れる書体（等幅）で、選んでいない
@@ -6877,9 +6944,8 @@ async function noteSurfaceExtrasFor(
  * 入口と設定が決める向き（開くときに1度だけ使う。設計書6.25.5）。
  *
  * `forceVertical` は**向きを決め打つ**という意味である。「原稿（横書）」で
- * 開いたなら、その原稿が縦を覚えていても、前の話から縦を持って来ていても
- * 横で開く。選んで開いたのに別の向きが勝つと、選んだ意味が無い。
- * 開いたあとに切り替えれば、そちらを覚える（これまでどおり）。
+ * 開いたなら、その原稿が縦を覚えていても横で開く。前の話からの引き継ぎと、作品の種類の覚えは、
+ * これより強い（`resolveInitialAppearance`）。
  */
 function readOrientation(orientation: ManuscriptOrientation): {
   verticalDefault: boolean;

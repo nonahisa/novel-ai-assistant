@@ -77,7 +77,7 @@ function nextStep(): string {
     // モーダルは Markdown を解さないので、強調の記号を書かない
     "Claude Code のチャットで新しい会話を始め、「/」を打って" +
     `「${SERVER_NAME}:${SETUP_PROMPT_NAME}」を選ぶと、執筆環境のセットアップを会話で進められます。` +
-    "（開いたままの会話には、つないだ道具が出ないことがあります）\n\n" +
+    "（開いたままの会話には、つないだ機能が出ないことがあります）\n\n" +
     // 名前は詳細メニューの項目から引く（作者の判断 2026-11-01。写すと名前を変えた日に古くなる）
     `VS Code を入れ直して場所が変わったときは、もう一度「${
       findAction("novelai.connectClaudeCode")?.label ?? "Claude Code接続"
@@ -115,7 +115,7 @@ export async function connectClaudeCode(
   const bundle = await deps.bundlePath();
   if (!bundle) {
     await deps.info(
-      "MCPサーバーの束が見つかりませんでした。",
+      "MCPサーバーのファイルが見つかりませんでした。",
       "拡張機能に同梱されている「dist/mcp-server.mjs」が見つからないため、つなげません。" +
         "拡張機能を入れ直してから、もう一度お試しください。"
     );

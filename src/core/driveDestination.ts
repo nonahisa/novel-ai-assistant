@@ -141,7 +141,7 @@ export function checkSwitchToDrive(input: {
   if (input.git.kind === "repo") {
     if (input.git.sharedWith.length > 0) {
       reasons.push(
-        `同じ GitHub の置き場に、ほかの作品（${input.git.sharedWith.join("・")}）が入っています。この作品だけをドライブへ移すことはできません`
+        `同じ GitHub のリポジトリに、ほかの作品（${input.git.sharedWith.join("・")}）が入っています。この作品だけをドライブへ移すことはできません`
       );
     }
     if (input.git.conflicted) reasons.push("GitHub との食い違いが残っています");

@@ -85,7 +85,7 @@ export function parsePhotoRequestFile(content: string): PhotoRequestFileRead {
       ok: false,
       kind: "conflict",
       reason:
-        `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）に、同期で2つの版が` +
+        `AIへの頼みのファイル（.aiwriter/${PHOTO_REQUEST_FILE_NAME}）に、同期で2台の内容が` +
         "混ざった印（<<<<<<< など）が入っています。ファイルを開いて残す頼みを1つにしてから、" +
         "この画面を開き直してください。それまでは頼みを覚え直しません（いま欄にある頼みで書き起こしはできます）。",
     };

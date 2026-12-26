@@ -13,7 +13,13 @@ import type { Character } from "../../../src/models/character";
  * 色を付けている（`features/manuscriptEditor.ts`）。
  */
 
-const state = vi.hoisted(() => ({ characters: [] as unknown[] }));
+const state = vi.hoisted(() => ({
+  characters: [] as unknown[],
+  /** 人物を読んだ回数 */
+  reads: 0,
+  /** 読み終わりを待たせる（試験の側で開ける） */
+  gate: undefined as Promise<void> | undefined,
+}));
 
 vi.mock("vscode", () => ({
   MarkdownString: class {
@@ -44,7 +50,10 @@ vi.mock("vscode", () => ({
 vi.mock("../../../src/core/characterStore", () => ({
   CharacterStore: class {
     async loadAll() {
-      return { characters: state.characters };
+      state.reads++;
+      const read = state.characters;
+      await state.gate;
+      return { characters: read };
     }
   },
 }));
@@ -135,6 +144,34 @@ describe("名前と別名を入れ替えたあとの色分け", () => {
 
     const fresh = await highlighted(highlighter, "三門太志");
     expect(fresh[0]?.canonical).toBe("太志");
+  });
+
+  test("同じ作品を同時に求めたら、読むのは1回（起動の直後は、話・用語の色・帯が続けて求める）", async () => {
+    state.characters = [before()];
+    state.reads = 0;
+    const highlighter = new TermHighlighter(registry);
+    const found = await Promise.all([1, 2, 3].map(() => highlighted(highlighter, "三門太志")));
+    expect(found.map((one) => one[0]?.canonical)).toEqual(["三門太志", "三門太志", "三門太志"]);
+    expect(state.reads).toBe(1);
+  });
+
+  test("読んでいる途中で保存されたら、あとから求めた分は読み直し、古い中身を控えに残さない", async () => {
+    state.characters = [before()];
+    let open = (): void => undefined;
+    state.gate = new Promise<void>((resolve) => (open = resolve));
+    const highlighter = new TermHighlighter(registry);
+    const early = highlighted(highlighter, "三門太志");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+
+    state.characters = [afterSwap()];
+    highlighter.invalidate();
+    const later = highlighted(highlighter, "三門太志");
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    open();
+    state.gate = undefined;
+    await early;
+    expect((await later)[0]?.canonical).toBe("太志");
+    expect((await highlighted(highlighter, "三門太志"))[0]?.canonical).toBe("太志");
   });
 
   test("設定資料パネルで保存したら、色分けの索引を捨てる配線がある", () => {

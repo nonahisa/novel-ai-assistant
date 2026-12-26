@@ -41,6 +41,7 @@ import {
   newEpisodeExtension,
   newEpisodeTemplate,
 } from "./core/episodeTemplate";
+import { KindAppearanceStore } from "./core/kindAppearance";
 import { manuscriptViewTypeFor } from "./core/manuscriptViewTypes";
 import { nextEpisodeFileNameLike } from "./core/episodeRenumber";
 import { WorkFolderWatchers } from "./features/workFolderWatch";
@@ -3049,6 +3050,7 @@ export async function activate(
     // 「最後のカーソル」（［次へ］［戻る］の起点・メモを挿す所）も同じ決まりで守る
     isFromFrontText: isCaretFromFrontText,
     // 読み上げの声（設計書6.42）。**端末ごと**に覚える
+    kindAppearance: new KindAppearanceStore(verifiedState(context.globalState)),
     readAloudVoice: () => context.globalState.get<string>(READ_ALOUD_VOICE_KEY),
     saveReadAloudVoice: async (name) => {
       await verifiedState(context.globalState).update(READ_ALOUD_VOICE_KEY, name);
@@ -5861,7 +5863,7 @@ export async function activate(
         if (!work) return;
         if (!canRunProcesses()) {
           vscode.window.showWarningMessage(
-            "過去の版への復元はブラウザ版では使えません。"
+            "以前の状態への復元は、ブラウザ版では使えません。"
           );
           return;
         }
@@ -6407,7 +6409,7 @@ export async function activate(
                     note:
                       `受け取り ${status.behindHere}件` +
                       (status.behind !== status.behindHere
-                        ? `（置き場ぜんぶでは ${status.behind}件）`
+                        ? `（リポジトリの全作品では ${status.behind}件）`
                         : ""),
                     order: status.behindHere,
                   };
@@ -6417,7 +6419,7 @@ export async function activate(
                 // 実際には取り込めることを隠すことになる
                 if (status.behind > 0) {
                   return {
-                    note: `この作品ぶんはありません（置き場ぜんぶでは受け取り ${status.behind}件）`,
+                    note: `この作品ぶんはありません（リポジトリの全作品では受け取り ${status.behind}件）`,
                     order: 0,
                   };
                 }

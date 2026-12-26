@@ -74,3 +74,5 @@ dist/local-ai/**
 # yomiyasu（README・Release ノートの推敲のスキル）の検査の記録。原文と最終稿の全文が入るので
 # 配布物に入れない（2026-10-25、0.111.7 の梱包へ入り、出口の許可リスト〈releaseSupport〉が止めた）
 .yomiyasu/**
+# 画面の文の検査で見る言葉の一覧（yomiyasu の lint が読む）。開発でだけ使う
+.yomiyasu-words/**

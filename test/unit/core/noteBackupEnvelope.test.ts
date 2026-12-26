@@ -108,8 +108,8 @@ describe("封筒でないもの（クリップボードは作者の私物）", (
 
 describe("壊れた封筒は、1つでも約束に外れたら封筒ごと断る", () => {
   const cases: Array<[string, NoteBackupSampleName, Record<string, unknown>, string]> = [
-    ["版が違う", "article", { "novelai-note-backup": 2 }, "版"],
-    ["版が字", "article", { "novelai-note-backup": "1" }, "版"],
+    ["版が違う", "article", { "novelai-note-backup": 2 }, "バージョン"],
+    ["版が字", "article", { "novelai-note-backup": "1" }, "バージョン"],
     ["知らない種類", "article", { kind: "draft" }, "種類"],
     ["読んだ時刻が無い", "article", { readAt: undefined }, "時刻"],
     ["読んだ時刻が読めない", "article", { readAt: "きのう" }, "時刻"],

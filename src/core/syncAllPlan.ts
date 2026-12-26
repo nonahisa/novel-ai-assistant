@@ -197,7 +197,7 @@ export function skipReasonText(reason: SkipReason): string {
       return "GitHub から受け取れませんでした（詳しくはログにあります）";
     case "fetch_revoked":
       // 見分けは git の文でなく GitHub の API の返事（404）で決めてある（`fetchTrouble`）
-      return "置き場に届きませんでした（作者が連携を解除したか、置き場が無くなった見込みです）";
+      return "リポジトリに届きませんでした（作者が連携を解除したか、リポジトリが無くなった見込みです）";
     case "fetch_offline":
       return "ネットにつながっていないようです（つながってから、もう一度押してください）";
     case "work_missing":
@@ -226,7 +226,7 @@ export function describeMissingWorks(
       "消したり移したりした作品なら、作品の一覧から外してから渡してください。"
     );
   }
-  const stop = when === "before" ? "この置き場は同期しません" : "この置き場は同期を止めました";
+  const stop = when === "before" ? "このリポジトリは同期しません" : "このリポジトリは同期を止めました";
   return (
     `作品のフォルダーが見つからないので、${stop}：${names}。` +
     "消したり移したりした作品なら、作品の一覧から外してから同期してください。"
@@ -630,7 +630,7 @@ export function describeSyncConfirm(
     if (manuscripts > 0) choosing.push("本文は1件ずつお選びいただきます。");
     choosing.push(
       "途中でやめると、合わせるのをやめて元の状態へ戻します。" +
-        "合わせる前に退避の枝を作るので、あとから丸ごと戻せます。"
+        "合わせる前の状態を残しておくので、あとから丸ごと戻せます。"
     );
   }
 

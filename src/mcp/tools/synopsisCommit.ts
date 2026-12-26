@@ -247,7 +247,7 @@ function commitEpisodes(folder: string, root: string, dryRun: boolean): Episodes
     if (baseVersionOf(entry.promptVersion) !== SYNOPSIS_VERSION) {
       discarded.push({
         ...where,
-        reason: `プロンプトの版が違います（貯めたとき ${entry.promptVersion}・いま ${SYNOPSIS_VERSION}）`,
+        reason: `プロンプトのバージョンが違います（貯めたとき ${entry.promptVersion}・いま ${SYNOPSIS_VERSION}）`,
       });
       continue;
     }
@@ -446,7 +446,7 @@ function commitBlurb(folder: string, root: string, dryRun: boolean): BlurbCommit
 
   if (baseVersionOf(entry.promptVersion) !== BLURB_VERSION) {
     refused.push({
-      reason: `プロンプトの版が違います（貯めたとき ${entry.promptVersion}・いま ${BLURB_VERSION}）。作り直してください`,
+      reason: `プロンプトのバージョンが違います（貯めたとき ${entry.promptVersion}・いま ${BLURB_VERSION}）。作り直してください`,
     });
   } else if (fs.existsSync(target)) {
     refused.push({

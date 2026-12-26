@@ -756,7 +756,7 @@ export function replayChunksOf(
     if (entry.promptVersion !== CHARACTER_EXTRACT_VERSION) {
       discarded.push({
         chunkId: entry.chunkId,
-        reason: `プロンプトの版が違います（貯めたとき ${entry.promptVersion}・いま ${CHARACTER_EXTRACT_VERSION}）`,
+        reason: `プロンプトのバージョンが違います（貯めたとき ${entry.promptVersion}・いま ${CHARACTER_EXTRACT_VERSION}）`,
       });
       continue;
     }

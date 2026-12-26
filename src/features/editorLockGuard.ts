@@ -94,7 +94,7 @@ async function warnAboutLockedFile(
     kind === "opened"
       ? `「${name}」は編集者が校閲中のため、読み取り専用にしました（${await reviewLockDetailFor(work, lock)}）。`
       : `「${name}」を保存しました。この話は編集者が校閲中のため、編集者へは送り直されません` +
-        "（校閲が終わったあとの送り直しで、作者の版が反映されます）。";
+        "（校閲が終わったあとの送り直しで、作者の書いた内容が反映されます）。";
   const action = await vscode.window.showWarningMessage(message, "連携を解除…");
   if (action === "連携を解除…") {
     await vscode.commands.executeCommand("novelai.revokeEditorAccess", { type: "work", work });

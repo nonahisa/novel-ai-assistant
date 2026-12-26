@@ -209,7 +209,7 @@ describe("送る前（記録済みで、まだ送っていない分）", () => {
     const reason = (await checkDeletionBeforeSend(here, runGit, true))?.reason;
     expect(reason).toContain("原稿が5話、無くなった形で記録に入っているので、同期をやめました。GitHub からは消えていません");
     // もう記録に入っているので「変更を破棄」では戻らない。言った「復元」で本当に戻ることも見る
-    expect(reason).toContain("「復元」で、無くなる前の版を選んでください");
+    expect(reason).toContain("「復元」で、無くなる前の日時を選んでください");
     expect(reason).not.toContain("変更を破棄");
     answers = ["自分で消した（同期する）"];
     expect(await checkDeletionBeforeSend(here, runGit, true)).toBeUndefined();

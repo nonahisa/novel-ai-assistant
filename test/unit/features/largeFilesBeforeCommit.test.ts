@@ -199,8 +199,8 @@ describe("記録の前に、GitHub に送れない大きさのファイルを見
     expect(committed()).toBe(false);
     expect(calls.some((args) => args[0] === "checkout")).toBe(false);
     expect(largeNotices()).toHaveLength(1);
-    expect(largeNotices()[0].message).toContain("過去の版へは戻していません");
-    expect(shown.some((one) => one.message.includes("版に戻しました"))).toBe(false);
+    expect(largeNotices()[0].message).toContain("以前の状態へは戻していません");
+    expect(shown.some((one) => one.message.includes("状態に戻しました"))).toBe(false);
   });
 
   test("分岐を合わせる前の自動保存：記録も控えのブランチも作らず、理由を返す", async () => {

@@ -211,7 +211,7 @@ describe("道具だけが返ったときの受け（1往復）", () => {
         tools: TOOLS,
         onToolCall: () => "受け取りました",
       })
-    ).rejects.toThrow("投げ直しましたが、本文が返りませんでした");
+    ).rejects.toThrow("もう一度頼みましたが、本文が返りませんでした");
 
     // 3回目は投げない（往復は1回まで）
     expect(bodies).toHaveLength(2);

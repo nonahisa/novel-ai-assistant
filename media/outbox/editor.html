@@ -319,7 +319,7 @@ textarea[readonly] { background: var(--done-ground); }
       <label class="grow">リポジトリ（持ち主/名前）
         <input type="text" id="repo" placeholder="持ち主/リポジトリ名" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
-      <label class="branch">枝
+      <label class="branch">ブランチ
         <input type="text" id="branch" placeholder="main" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
       <button type="button" id="load" class="primary">読む</button>
@@ -434,7 +434,7 @@ var GitHubWorks = (function () {
     }
     if (isNotFound(error)) {
       return what === "repo"
-        ? "GitHub のアプリ（Claude Github MCP Connector）に、このリポジトリを許していないようです（名前か枝の打ち間違いでも同じ表示になります）。上の「GitHub のつなぎ方」の2と3で、このリポジトリを足してください。"
+        ? "GitHub のアプリ（Claude Github MCP Connector）に、このリポジトリを許していないようです（名前かブランチの打ち間違いでも同じ表示になります）。上の「GitHub のつなぎ方」の2と3で、このリポジトリを足してください。"
         : "GitHub にファイルが見つかりませんでした（" + what + "）。";
     }
     if (code === "server_unavailable" || code === "upstream_error" || code === "rate_limited") {
@@ -1497,7 +1497,7 @@ var EditorLogic = (function () {
     } else if (/^(<{7}|={7}|>{7})( |$)/m.test(state.githubText)) {
       state.readOnly = "この話には Git の競合の印（<<<<<<< など）が残っています。パソコンで直してから開いてください。";
     } else if (!state.githubSha) {
-      state.readOnly = "この話の版の印を GitHub から読めませんでした。［読み直す］を押してください。";
+      state.readOnly = "この話がいまどの状態かを GitHub から読めませんでした。［読み直す］を押してください。";
     }
     state.latest = EditorLogic.latestBodyOf(file, state.pending, state.done);
     var latest = state.latest;
@@ -1533,7 +1533,7 @@ var EditorLogic = (function () {
       flash("送っていない書きかけを戻しました。" + where);
       return;
     }
-    draftNoteEl.textContent = "この書きかけは、いま開いている本文とは別の版の上に書いたものです（" + formatTime(d.at) + where + "）。使うと、そのあとに変わった所は書きかけの内容に戻ります。";
+    draftNoteEl.textContent = "この書きかけは、いま開いている本文とは違う内容をもとに書いたものです（" + formatTime(d.at) + where + "）。使うと、そのあとに変わった所は書きかけの内容に戻ります。";
     draftTextEl.value = d.text;
     draftPanelEl.hidden = false;
   }

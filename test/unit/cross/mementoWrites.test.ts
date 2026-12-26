@@ -135,6 +135,7 @@ const KEYS: KeyRow[] = [
     guarded: true,
     otherUses: { "extension.ts": "作品一覧の画面の名前（createTreeView の id）。保管庫の鍵ではない" },
   },
+  { key: "novelai.manuscriptEditor.appearanceByKind", literalIn: "core/kindAppearance.ts", writtenIn: "core/kindAppearance.ts", write: /\.patch<unknown>\(KIND_APPEARANCE_KEY\b/g, guarded: true },
   { key: "novelai.ai.provider", literalIn: "ai/registry.ts", writtenIn: "ai/registry.ts", write: /\.update\(KEY_PROVIDER\b/g, guarded: true },
   { key: "novelai.ai.model", literalIn: "ai/registry.ts", writtenIn: "ai/registry.ts", write: /\.update\(KEY_MODEL\b/g, guarded: true },
   { key: "novelai.ai.featureAssignments", literalIn: "ai/registry.ts", writtenIn: "ai/registry.ts", write: /\.patch<FeatureAssignments>\(\s*KEY_FEATURE_ASSIGNMENTS\b/g, guarded: true },

@@ -474,7 +474,7 @@ export function plotStyleOptions(): string[] {
 /** 「型に当てはめる」を選んだあとの、枠を選ぶ一言 */
 export function describePlotFrameChoice(retry = false): string {
   return [
-    retry ? "型を下の札から選んでください。" : "どの型に当てはめますか。",
+    retry ? "型を下のボタンから選んでください。" : "どの型に当てはめますか。",
     ...PLOT_FRAMES.map((item) => `・${item.label}：${item.summary}`),
   ].join("\n");
 }

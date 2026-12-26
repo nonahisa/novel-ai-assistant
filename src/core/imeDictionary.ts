@@ -379,7 +379,7 @@ export function dictionaryHowTo(format: DictionaryFormat, mac: boolean): string 
 export const MAC_BUILTIN_IME_HOW_TO =
   "Mac に元からある日本語入力は、書き出したファイルを読み込めません。" +
   "1語ずつ登録します：アップルメニュー →「システム設定」→「キーボード」→" +
-  "「テキスト入力」の「ユーザ辞書…」（macOS の版によっては「テキストの置換…」）→［＋］を押し、" +
+  "「テキスト入力」の「ユーザ辞書…」（macOS のバージョンによっては「テキストの置換…」）→［＋］を押し、" +
   "「入力」に読み、「変換」に語を入れます。";
 
 /**

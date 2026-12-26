@@ -138,7 +138,7 @@ export function parseDriveSyncRecord(
   }
   if (!isPlainObject(value)) return { ok: false, reason: "控えの形ではありません" };
   if (value.formatVersion !== DRIVE_SYNC_RECORD_FORMAT) {
-    return { ok: false, reason: `控えの版が違います（${String(value.formatVersion)}）` };
+    return { ok: false, reason: `控えのバージョンが違います（${String(value.formatVersion)}）` };
   }
   if (value.deviceId !== expectedDeviceId) {
     return { ok: false, reason: "ほかの端末の控えです" };

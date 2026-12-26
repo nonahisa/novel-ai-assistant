@@ -152,7 +152,7 @@ describe("頼みの置き場（作品フォルダーのファイル）", () => {
     expect(read.ok).toBe(false);
     if (read.ok) return;
     expect(read.kind).toBe("conflict");
-    expect(read.reason).toContain("同期で2つの版が混ざった");
+    expect(read.reason).toContain("同期で2台の内容が混ざった");
     const saved = await savePhotoRequest(workA, "旧字体はそのまま", "第三の頼み");
     expect(saved.ok).toBe(false);
     expect(onDisk(workA)).toBe(conflicted);

@@ -244,8 +244,8 @@ export const REQUIREMENTS: Requirement[] = [
     id: "git",
     label: "Git",
     purpose:
-      "複数のパソコンで同じ作品を書くために使います。過去の版へ戻すこともできます。",
-    withoutIt: "GitHubでの同期と、過去の版への復元ができません。",
+      "複数のパソコンで同じ作品を書くために使います。原稿を以前の状態へ戻すこともできます。",
+    withoutIt: "GitHubでの同期と、以前の状態への復元ができません。",
     level: "任意",
     size: "約60MB",
     wingetId: "Git.Git",

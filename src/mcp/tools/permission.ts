@@ -110,7 +110,7 @@ export function describeKey(key: string): string {
   // （言わないと、全部を許した作者のAIが「許可済みのはず」と食い違う）
   const separate = isSeparatelyGrantedKey(key) ? SEPARATE_READ_KEYS[key] : undefined;
   if (separate) {
-    return `${separate}こと（${key}。全部の道具の許可には含まれず、名指しの許可が要ります）`;
+    return `${separate}こと（${key}。全部の機能の許可には含まれず、名指しの許可が要ります）`;
   }
   const label = FEATURE_LABELS[key as FeatureName];
   return label ? `${label}（feature: ${key}）` : key;

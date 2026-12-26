@@ -51,7 +51,7 @@ export async function askNoteCoverDesign(
     calls: 1,
     sends: mood ? "記事の題と雰囲気の語" : "記事の題",
     bodyNotSent: true,
-    more: ["AI が決めるのは配色と図案と題字の置き場だけです。絵は描きません。"],
+    more: ["AI が決めるのは配色と図案と題字の位置だけです。絵は描きません。"],
   });
   if (!ok) return { kind: "cancelled" };
 

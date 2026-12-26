@@ -152,7 +152,7 @@ export function mcpGlobalStorageRoot(): string | undefined {
 export function storageFallbackLine(resolution: StorageResolution | undefined): string {
   if (!resolution || resolution.source !== "bundleFallback") return "";
   return (
-    `保管庫は ${resolution.root} です（VS Code の既定の保管庫が見つからず、走っている束の場所を使いました）。` +
+    `保管庫は ${resolution.root} です（VS Code の既定の保管庫が見つからず、動いているMCPサーバーの場所を使いました）。` +
     `作品の登録簿やAI設定が空なら、環境変数 ${GLOBAL_STORAGE_ENV} に拡張機能の保管庫を渡してください。`
   );
 }

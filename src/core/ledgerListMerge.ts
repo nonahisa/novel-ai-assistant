@@ -317,7 +317,7 @@ export function decideLedger(
   const ours = read(input.ours);
   const theirs = read(input.theirs);
   if (!ours || !theirs || ours.schemaVersion !== rule.schemaVersion || theirs.schemaVersion !== rule.schemaVersion) {
-    return { side: "conflict", reason: `${label}を読めない（形が違うか、新しい版で書かれている）ため、足し合わせられません` };
+    return { side: "conflict", reason: `${label}を読めない（形が違うか、新しいバージョンで書かれている）ため、足し合わせられません` };
   }
   if (same(rule, ours, theirs)) return { side: "ours", reason: `${label}は、両方とも同じ中身です` };
   const base = input.base === undefined ? undefined : read(input.base);

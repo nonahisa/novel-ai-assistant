@@ -171,7 +171,7 @@ describe("失敗の文（種類ごとに1文と次の一手）", () => {
     expect(notFound).toContain("削除・非公開");
     expect(notFound).toContain("投稿サイト設定");
     expect(shape).toContain("形と違いました");
-    expect(shape).toContain("最新の版");
+    expect(shape).toContain("最新版");
     expect(new Set([network, http, notFound, shape]).size).toBe(4);
   });
 });

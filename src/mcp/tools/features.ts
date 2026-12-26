@@ -244,8 +244,8 @@ const OPTIONS_TABLE =
   // 決め方の1行（作者の裁定 2026-10-10「製品と同じ判定にする」。mcp/tools/modelSize.ts）
   "modelSize・categories・suppression を省くと、ollama ではモデルの申告の大きさから製品と同じ判定で決め" +
   "（結果の modelSizeDecision）、ほかの道では製品が大きいモデルへ送る形（large・all・loose）にします。" +
-  "typo: modelSize（large＝大きいモデル向けの版／" +
-  "small＝小さいモデル向けの版〈1.1 の文〉。製品は 20B 未満のモデルに small を送る）。" +
+  "typo: modelSize（large＝大きいモデル向けの頼み方／" +
+  "small＝小さいモデル向けの頼み方〈1.1 の文〉。製品は 20B 未満のモデルに small を送る）。" +
   "deviation: modelSize（large＝逸脱と間延び／small＝逸脱だけ。製品は 20B 未満のモデルに small）。" +
   "foreshadow: mode（detect＝配置を拾う〈既定〉／resolve＝回収を見る）。" +
   "contradiction: categories（light／all／区分名そのもの。" +

@@ -294,7 +294,7 @@ async function readSide(
   const ref = which === "here" ? "HEAD" : "MERGE_HEAD";
   const side = { relative, absolute: path.join(folder, relative), name: path.basename(relative) };
   const known = await findVersion(folder, pair, which, await readRenames(folder, ref, run), run);
-  if (!known) throw new Error(`${relative} の合わせる前の版を読めない`);
+  if (!known) throw new Error(`${relative} の合わせる前の内容を読めない`);
   const { version, text: recorded } = known;
   let current: Uint8Array;
   try {

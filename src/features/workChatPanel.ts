@@ -4501,8 +4501,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       this.postPlotAnswer(
         dialogue,
         fixedPoint
-          ? `${result.failure}\n【${fixedPoint.topic}】について思いついたことを書けば、その答えにします。下の札も押せます。`
-          : `${result.failure}\n思いついたことを書き足すか、下の札を押してください。`,
+          ? `${result.failure}\n【${fixedPoint.topic}】について思いついたことを書けば、その答えにします。下のボタンも押せます。`
+          : `${result.failure}\n思いついたことを書き足すか、下のボタンを押してください。`,
         authorText
       );
       return;
@@ -4805,7 +4805,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         ? `続けるなら、【${dialogue.current.topic}】の問いに答えてください。`
         : dialogue.fixedDone
           ? `まだ掘るなら「${PLOT_DIG_ON_OPTION}」、終えるなら「${PLOT_END_OPTION}」を押してください。思いついたことを書けば、補足として残します。`
-          : "続けるなら、思いついたことを書くか、下の札を押してください。",
+          : "続けるなら、思いついたことを書くか、下のボタンを押してください。",
       options: this.plotDialogueOptions(dialogue),
     });
   }
@@ -5427,7 +5427,7 @@ export function workChatTimeoutAdvice(input: {
 
   if (!atCeiling) {
     return input.canRaise
-      ? "待ち時間を延ばすと届くことがあります。下の札を押すと延ばせます。"
+      ? "待ち時間を延ばすと届くことがあります。下のボタンを押すと延ばせます。"
       : "拡張機能の設定で、お使いのAIの「タイムアウト」の秒数を延ばしてください。";
   }
 
@@ -5475,7 +5475,7 @@ export function workChatTimeoutAdvice(input: {
     return (
       head +
       `設定の「${ceiling.setting}」で、上限を最大${ceiling.maxSeconds}秒まで延ばせます` +
-      "（延ばしたあとにもう一度時間切れになると、待ち時間を延ばす札が出ます）。"
+      "（延ばしたあとにもう一度時間切れになると、待ち時間を延ばすボタンが出ます）。"
     );
   }
   return (

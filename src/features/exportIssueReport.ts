@@ -255,7 +255,7 @@ async function confirm(
     `報告ID：${report.reportId}`,
     "",
     "入れるもの",
-    "・環境：拡張機能とVS Codeの版・OS・使っているAIの種類とモデル（手元かクラウドか）",
+    "・環境：拡張機能とVS Codeのバージョン・OS・使っているAIの種類とモデル（手元かクラウドか）",
     `・${input.rangeLabel}の記録`,
     lines || "・（この範囲の記録はありません）",
     `・失敗のまとめ：${report.failureCount}件`,

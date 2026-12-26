@@ -221,7 +221,7 @@ function cautionsOf(row: TuningRecordSummary): string[] {
     out.push("1000字あたりの秒数は、GPU と CPU に分けて載っていたときの値");
   }
   if (row.typoAccuracy && !row.typoAccuracy.current) {
-    out.push("誤字脱字の精度の目安は、頼み方か文の版が変わる前の古い結果（測り直せます）");
+    out.push("誤字脱字の精度の目安は、AIへの頼み方か文が変わる前の古い結果（測り直せます）");
   }
   return out;
 }

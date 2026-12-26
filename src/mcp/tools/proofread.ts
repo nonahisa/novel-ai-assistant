@@ -302,7 +302,7 @@ export function scanNarratorSlips(
   }
   return {
     narrator: { firstPerson: narrator.firstPerson, name: narrator.name },
-    note: "AIを使わずに数えた結果です。製品の推敲では「視点」の札で並びます。",
+    note: "AIを使わずに数えた結果です。製品の推敲では「視点」と付いて並びます。",
     slips,
     skipped,
   };

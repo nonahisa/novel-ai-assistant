@@ -1656,7 +1656,8 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    */
   let notePv = false;
 
-  function remember() {
+  /** chosen は、作者が変えた欄（"vertical"・"size"）。作品の種類の覚えになる。開いた・当てただけなら無し */
+  function remember(chosen) {
     // **まだ開いていないだけの状態を、閉じたことにしない**（composeWanted）。
     // 消した面（reading・split）は書かない——古い state に残っていても読まない
     // 名前は composeState（compose は組んで書く面の要素。隠さない）
@@ -1683,6 +1684,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       vertical: vertical !== false,
       size: size,
       compose: composeState,
+      chosen: chosen,
     });
   }
 
@@ -1744,7 +1746,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     // カーソルの所へ送るので、そのあとで控えた字へ送り直す（右傍線でも同じ規則にする）
     rlRefresh();
     viewRestore(anchor, true);
-    remember();
+    remember("vertical");
   });
 
   /* ── SNS記事のnote風の切り替え（設計書6.69） ──
@@ -2135,7 +2137,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   /* soonButtons:start */
   for (const button of Array.prototype.slice.call(document.querySelectorAll("button.soon"))) {
     button.addEventListener("click", function () {
-      note.textContent = "この機能は次の版で入ります（" + button.textContent + "）。";
+      note.textContent = "この機能は次のバージョンで入ります（" + button.textContent + "）。";
     });
   }
   /* soonButtons:end */
@@ -4775,24 +4777,26 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   }
 
   /**
+   * 打つ面で、ルビ・傍点を入れたあとに選び直したい範囲。**位置は、まだ届いていない本文のもの**
+   * （知らせはすぐ、本文は少しまとめてから届く）なので、その本文（指紋 forText）が届くまで待つ。
+   * 届く前の本文に当てると、別の字を選んでしまう
+   */
+  let writeWantSelect = null;
+
+  /**
    * 外からの書き換えを当てる。**カーソルの位置をできるだけ保つ。**
    *
-   * 前から一致する長さを見て、カーソルがそれより前なら動かさない。
-   * 後ろなら、増えた（減った）ぶんだけずらす。
+   * 打っていた行の同じ所へ置く（決まりは core/caretFollow.ts。3つの面で同じ）
    */
   function replaceKeepingCaret(text, undoCaret) {
     const before = write.value;
     const start = write.selectionStart;
     const end = write.selectionEnd;
-    let common = 0;
-    const max = Math.min(before.length, text.length);
-    while (common < max && before[common] === text[common]) common++;
-    const delta = text.length - before.length;
     /*
       **取り消し・やり直しなら、戻した箇所へ置く**（設計書6.25.8。
       作者の実機報告、2026-09-15）。
 
-      下の差分でずらす式（at + delta）は、**別の窓で前に文字が足された**
+      下の見比べてずらす形は、**別の窓で前に文字が足された**
       ときには正しい——同じ文字を指し続けるからである。しかし
       **取り消しでは二重に動く**：ブラウザ／VS Code が戻した時点で
       カーソルは既に正しい場所にあり、そこへさらに増減分を足してしまう。
@@ -4808,11 +4812,20 @@ ${EDITOR_RESCUE_RULES_SOURCE}
       typeof undoCaret === "number"
         ? Math.max(0, Math.min(text.length, undoCaret))
         : null;
-    const move = function (at) {
-      if (place !== null) return place;
-      if (at <= common) return at;
-      return Math.max(common, Math.min(text.length, at + delta));
-    };
+    /*
+      ルビ・傍点のあとの選び直しは、入れた本文より先に届く（writeWantSelect の説明）。
+      待っていた本文が届き、作者がカーソルを動かしていなければ、そこを選ぶ
+    */
+    const want = writeWantSelect;
+    writeWantSelect = null;
+    const wanted =
+      want !== null && start === want.shownStart && end === want.shownEnd && textHash(text) === want.forText;
+    const kept =
+      place !== null
+        ? { start: place, end: place }
+        : wanted
+          ? { start: want.start, end: want.end }
+          : caretRangeAcross(before, text, start, end);
     /*
       **見ている場所も保つ。** 縦書きでは行が右から左へ並ぶので、
       本文が短くなると左端（＝いちばん新しい行）の位置がずれ、
@@ -4822,7 +4835,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     const top = write.scrollTop;
     write.value = text;
     try {
-      write.setSelectionRange(move(start), move(end));
+      write.setSelectionRange(kept.start, kept.end);
     } catch (e) {
       /* 範囲外なら諦める */
     }
@@ -6627,10 +6640,11 @@ ${RESUME_WRITING_LABEL ? `
       /*
         ルビを入れたあと、入れた場所を選び直す（組んで書く面）。
         **組み直しはこのあとに届く**（文書の書き換えが返ってくるのは少し先）
-        ので、覚えておいて組み直したあとにも当て直す
+        ので、覚えておいて、その本文（forText）で組み直したあとに当てる。届く前の本文に当てると、
+        別の字を選んでしまう（writeWantSelect と同じ）
       */
-      composeWantSelect = { start: message.start, end: message.end };
-      composeRestoreCaret(composeWantSelect);
+      composeWantSelect = { start: message.start, end: message.end, forText: message.forText };
+      if (textHash(composeDomToNotation(compose)) === message.forText) composeRestoreCaret(composeWantSelect);
       // 当てた直後の選択を覚える（組み直すまでに作者が動かしたかを見分ける。composeApplyText）
       composeWantSelectShown = composeSelectionNow();
     } else if (message.type === "select" && rlOn) {
@@ -6642,7 +6656,14 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "select") {
       // ルビを入れたあと、入れた場所を選び直す
       write.focus();
-      try { write.setSelectionRange(message.start, message.end); } catch (e) { /* 範囲外 */ }
+      if (textHash(write.value) === message.forText) {
+        try { write.setSelectionRange(message.start, message.end); } catch (e) { /* 範囲外 */ }
+      } else {
+        writeWantSelect = {
+          start: message.start, end: message.end, forText: message.forText,
+          shownStart: write.selectionStart, shownEnd: write.selectionEnd,
+        };
+      }
     }
   });
 
@@ -8181,12 +8202,16 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     composeScheduleHighlight();
   }
 
-  /** 打つ面へ戻す。**実験が転んでも、いままでの書き方は無傷で残る** */
-  function composeLeave() {
+  /**
+   * 打つ面へ戻す。**実験が転んでも、いままでの書き方は無傷で残る**
+   *
+   * place は、届いた本文で戻るときのカーソル（届いた本文の位置）。無ければいまの選択
+   */
+  function composeLeave(place) {
     if (!composeOn) return;
     // 面が変わると、読んでいる文の光らせ方も変わる（設計書6.42）
     aloudFinish();
-    const at = composeSelectionNow();
+    const at = place ? place : composeSelectionNow();
     composeOn = false;
     composeMenuAt = null;
     composeWantSelect = null;
@@ -8329,22 +8354,6 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
   }
 
   /**
-   * 本文が before から after へ変わったとき、before の位置の選択を after の位置へ移す。
-   * 変わり始めより前は動かさず、後ろは増減分だけずらす（打つ面の replaceKeepingCaret と同じ式）
-   */
-  function composeShiftAcross(at, before, after) {
-    let common = 0;
-    const max = Math.min(before.length, after.length);
-    while (common < max && before[common] === after[common]) common++;
-    const delta = after.length - before.length;
-    const move = function (offset) {
-      if (offset <= common) return offset;
-      return Math.max(common, Math.min(after.length, offset + delta));
-    };
-    return { start: move(at.start), end: move(at.end) };
-  }
-
-  /**
    * 組み直す。**カーソルは記法の位置で覚えて、位置で戻す**（最善努力）。
    *
    * ルビの前後や行の頭など、同じ位置に戻せないことはある。完全でなくてよい
@@ -8355,7 +8364,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
     const built = composeBuildChecked(text);
     if (!built) {
       // 組み直せない本文が届いた。**この面に留まらない**
-      composeLeave();
+      composeLeave(at);
       note.textContent =
         "組んで書くを閉じました。届いた本文をそのまま組み直せないため、" +
         "「書く」面へ戻しています";
@@ -8377,13 +8386,23 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
    * 選び直したい範囲があればそれ、無ければいまの選択。
    */
   function composeCaretForRebuild(text) {
-    let at = composeWantSelect || composeSelectionNow();
-    if (composeWantSelect !== null && composeWantSelectShown !== null) {
+    // 選び直しは、その位置の本文が届いたときだけ当てる（ほかの本文では、別の字を選ぶ）
+    const other =
+      composeWantSelect !== null && composeWantSelect.forText !== undefined && textHash(text) !== composeWantSelect.forText;
+    let at = other ? null : composeWantSelect;
+    if (at === null) {
+      /*
+        **いまの選択は、画面の本文（届く前）の位置。** そのまま戻すと、上に行が増えただけで別の行に
+        ずれ、続けて打った字がそこへ入った（2026-12-23）
+      */
+      const now = composeSelectionNow();
+      if (now !== null) at = caretRangeAcross(composeDomToNotation(compose), text, now.start, now.end);
+    }
+    if (at === composeWantSelect && composeWantSelect !== null && composeWantSelectShown !== null) {
       /*
         **選び直しを当てたあとで作者が動かしていたら、作者のカーソルを保つ**
         （composeWantSelectShown の説明）。選び直しの位置は届いた本文の位置だが、
-        いまのカーソルは画面の本文（届く前）の位置なので、変わった所より後ろなら
-        増減分だけずらす（打つ面の replaceKeepingCaret と同じ式）
+        いまのカーソルは画面の本文（届く前）の位置なので、同じ行の同じ所へ移す
       */
       const now = composeSelectionNow();
       const moved =
@@ -8391,7 +8410,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
         now.start !== composeWantSelectShown.start ||
         now.end !== composeWantSelectShown.end;
       if (moved && now !== null) {
-        at = composeShiftAcross(now, composeDomToNotation(compose), text);
+        at = caretRangeAcross(composeDomToNotation(compose), text, now.start, now.end);
         vscode.postMessage({
           type: "log",
           text:
@@ -9812,7 +9831,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
 
   /**
    * 字の大きさを変える。**ボタン（＋／ー）もキーもホイールも、ここを通る。**
-   * 字で見ていた場所を控えてから組み直し（view-anchor）、原稿ごとに覚えて
+   * 字で見ていた場所を控えてから組み直し（view-anchor）、作品の種類ごとに覚えて
    * 次の話へも持って行く（remember。設計書6.25.5）
    */
   function sizeSet(next) {
@@ -9822,7 +9841,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     size = clamped;
     paint();
     viewRestore(anchor);
-    remember();
+    remember("size");
   }
 
   function keyStop(event) {

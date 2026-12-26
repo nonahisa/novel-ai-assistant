@@ -28,6 +28,7 @@ import {
   type JsonFileFormat,
 } from "./jsonFileFormat";
 import { messageOf } from "./errorMessage";
+import { readRecordFiles } from "./recordFiles";
 import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
 
 interface CharacterSnapshot {
@@ -136,26 +137,11 @@ export class CharacterStore {
     const loadedIds = new LoadedIds("characters");
     const loadedSnapshots = new Map<string, CharacterSnapshot>();
 
-    let entries: [string, vscode.FileType][];
-    try {
-      entries = await vscode.workspace.fs.readDirectory(path.toUri(d));
-    } catch (error) {
-      if (error instanceof vscode.FileSystemError && error.code === "FileNotFound") {
-        return { characters, errors, vanished };
-      }
-      throw error;
-    }
-
-    for (const [name, type] of entries) {
-      if (type !== vscode.FileType.File) continue;
-      if (!name.endsWith(".json")) continue;
-      if (name.startsWith("_")) continue; // _index.json など
-
-      const full = path.join(d, name);
+    for (const file of await readRecordFiles(d)) {
+      const { name, fullPath: full } = file;
       try {
-        const bytes = await vscode.workspace.fs.readFile(
-          path.toUri(full)
-        );
+        if ("error" in file) throw file.error;
+        const { bytes } = file;
         const parsed: unknown = JSON.parse(new TextDecoder().decode(bytes));
         const character = parseCharacter(parsed);
         if (name !== `${character.id}.json` && !name.startsWith(`${character.id}_`)) {

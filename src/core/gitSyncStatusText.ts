@@ -608,7 +608,7 @@ function wholeRepository(status: {
     status.behind > 0 ? `受け取り ${status.behind}件` : undefined,
   ].filter(isText);
   if (parts.length === 0) return undefined;
-  return `- 同じ置き場ぜんぶでは: ${parts.join("、")}（1つ送ると、まとめて出ていきます）`;
+  return `- 同じリポジトリの全作品では: ${parts.join("、")}（1つ送ると、まとめて出ていきます）`;
 }
 
 function pending(label: string, count: number): string | undefined {

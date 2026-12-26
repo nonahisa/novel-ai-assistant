@@ -44,16 +44,16 @@ test("書庫の作品で「復元」を押すと、前の版の本文に戻り�
       await clearNotifications(page);
 
       const since = Date.now();
-      await runCommand(page, "復元（過去の版）");
+      await runCommand(page, "復元（以前の状態）");
       const titleHas = (text: string) => async (): Promise<boolean> => ((await quickPickTitle(page)) ?? "").includes(text);
       await waitUntil(async () => (await quickPickTitle(page)) !== undefined, "「復元」で選ぶ画面が出る", 30_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}${await quickInputWaitContext(page)}（${await describeNotices(session)}）`);
       });
-      if (!(await titleHas("どの版に戻しますか")())) await pickQuickPickRow(page, E2E_WORK_TITLE);
-      await waitUntil(titleHas("どの版に戻しますか"), "版を選ぶ画面が出る", 30_000);
+      if (!(await titleHas("いつの状態に戻しますか")())) await pickQuickPickRow(page, E2E_WORK_TITLE);
+      await waitUntil(titleHas("いつの状態に戻しますか"), "版を選ぶ画面が出る", 30_000);
       await pickQuickPickRow(page, "2026-12-01 10:00");
 
-      await waitUntil(async () => /版に戻しますか/.test((await dialogText(page)) ?? ""), "確認の窓が出る", 30_000);
+      await waitUntil(async () => /の状態に戻しますか/.test((await dialogText(page)) ?? ""), "確認の窓が出る", 30_000);
       const asked = (await dialogText(page)) ?? "";
       // 件数は、この作品のファイルだけ
       expect(asked).toContain("1 個のファイルが消えます");
@@ -61,7 +61,7 @@ test("書庫の作品で「復元」を押すと、前の版の本文に戻り�
       expect(asked).not.toContain("となり");
       await pressDialogButton(page, "戻す");
 
-      await waitForNotice(session, (message) => /の版に戻しました。/.test(message), "戻したことの知らせ", { since, timeoutMs: 60_000 });
+      await waitForNotice(session, (message) => /の状態に戻しました。/.test(message), "戻したことの知らせ", { since, timeoutMs: 60_000 });
       expect(await readFile(path.join(manuscriptFolder, FIRST), "utf8")).toBe("　はじめの本文。\n");
       expect(existsSync(path.join(manuscriptFolder, LATER)), "あとで書いた話は消えている").toBe(false);
       expect(await readFile(other, "utf8")).toBe("　隣の作品も直した。\n");

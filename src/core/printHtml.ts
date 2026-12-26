@@ -263,7 +263,7 @@ export const PRINT_PRESETS: readonly PrintPresetInfo[] = [
 
 export function printPreset(id: PrintPreset): PrintPresetInfo {
   const found = PRINT_PRESETS.find((preset) => preset.id === id);
-  if (!found) throw new Error(`知らない版です: ${id}`);
+  if (!found) throw new Error(`知らない印刷の種類です: ${id}`);
   return found;
 }
 
@@ -394,7 +394,7 @@ export function buildPrintGuide(paper: string, margins: HeaderFooter, os: KeyOs 
     keysInText("<p>Ctrl+P で印刷の画面を開き、送信先を「PDF に保存」にしてください。", os) +
       "「詳細設定」の「ヘッダーとフッター」のチェックを外してください（入れたままだと、日付とファイルの場所が紙の端に刷られます）。" +
       "用紙サイズ・余白・倍率は「既定」のままにしてください。" +
-      "印刷の画面の並びや名前は、ブラウザやその版によって少し違うことがあります。</p>",
+      "印刷の画面の並びや名前は、ブラウザの種類やバージョンによって少し違うことがあります。</p>",
     PRINT_DIALOG_FIGURE,
     "</div>",
   ].join("\n");

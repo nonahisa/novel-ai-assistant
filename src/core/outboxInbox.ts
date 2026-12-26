@@ -101,7 +101,7 @@ export function parseInboxFile(text: string): ParsedInbox {
   ) {
     return {
       ok: false,
-      reason: `この拡張機能が読めない版の箱です（version: ${String(box.version)}）。拡張機能を新しくしてください`,
+      reason: `この拡張機能では読めない、新しい形式のファイルです（version: ${String(box.version)}）。拡張機能を新しくしてください`,
     };
   }
   if (!Array.isArray(box.records)) {
@@ -248,7 +248,7 @@ export function parseInboxResult(
   if (typeof value !== "object" || value === null) return { ok: false, reason: "形が違います" };
   const file = value as Record<string, unknown>;
   if (file.format !== OUTBOX_RESULT_FORMAT || file.version !== OUTBOX_RESULT_VERSION) {
-    return { ok: false, reason: "結果のファイルの印・版が違います" };
+    return { ok: false, reason: "結果のファイルの形式かバージョンが違います" };
   }
   const results = Array.isArray(file.results) ? file.results : [];
   return {

@@ -57,7 +57,7 @@ describe("GitHubへ送る", () => {
   /** 書庫では、置き場ぜんぶの数と作品ぶんの数が食い違う */
   test("置き場ぜんぶの数が違うときは、両方書く（実機確認リスト F-15 の代わり）", () => {
     expect(pushWaitingNote({ ahead: 7, aheadHere: 2 })).toEqual({
-      note: "送信待ち 2件（置き場ぜんぶでは 7件）",
+      note: "送信待ち 2件（リポジトリの全作品では 7件）",
       order: 2,
     });
   });
@@ -65,7 +65,7 @@ describe("GitHubへ送る", () => {
   /** 送信は置き場が単位。作品ぶんが0でも送信そのものは動く */
   test("作品ぶんが0でも、「ありません」で終わらせない（実機確認リスト F-15 の代わり）", () => {
     expect(pushWaitingNote({ ahead: 5, aheadHere: 0 })).toEqual({
-      note: "この作品ぶんはありません（置き場ぜんぶでは送信待ち 5件）",
+      note: "この作品ぶんはありません（リポジトリの全作品では送信待ち 5件）",
       order: 0,
     });
     expect(pushWaitingNote({ ahead: 0, aheadHere: 0 })).toEqual({

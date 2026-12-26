@@ -159,7 +159,7 @@ export function parseNoteBackupClipboard(text: string): NoteBackupClipboardResul
 function readEnvelope(value: Record<string, unknown>): NoteBackupEnvelope {
   if (value[NOTE_BACKUP_MARKER] !== NOTE_BACKUP_VERSION) {
     refuse(
-      `note のバックアップの形式の版が、この拡張機能の読める版（${NOTE_BACKUP_VERSION}）と違います。` +
+      `note のバックアップの形式のバージョンが、この拡張機能で読めるもの（${NOTE_BACKUP_VERSION}）と違います。` +
         "統合小説執筆環境ヘルパーと統合小説執筆環境の両方を新しくしてから、もう一度お試しください。"
     );
   }

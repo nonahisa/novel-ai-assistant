@@ -228,7 +228,7 @@ describe("門番——道具が動く前に断る", () => {
     // どうすれば
     expect(message).toContain("VS Code");
     // なぜ既定が拒否か
-    expect(message).toContain("道具ごと");
+    expect(message).toContain("機能ごと");
   });
 
   it("古い印が残っていれば、決め直しが要ると書く", () => {
@@ -258,7 +258,7 @@ describe("画面に出す一文", () => {
     );
     const text = describeExternalAccessPermission(permission);
     expect(text).toContain("claude-code");
-    expect(text).toContain("2個の道具");
+    expect(text).toContain("2個の機能");
     // **ほかは拒否**であることも言う（許可＝全開放と読ませない）
     expect(text).toContain("拒否");
   });

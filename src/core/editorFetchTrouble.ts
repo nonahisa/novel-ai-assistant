@@ -56,8 +56,8 @@ export const OFFLINE_RECEIVE_MESSAGE =
 /** 置き場に届かないときの知らせ */
 export function revokedMessage(workTitle: string): string {
   return (
-    `「${workTitle}」の置き場に届きませんでした。` +
-    "作者が連携を解除したか、置き場が無くなった見込みです。"
+    `「${workTitle}」のリポジトリに届きませんでした。` +
+    "作者が連携を解除したか、リポジトリが無くなった見込みです。"
   );
 }
 

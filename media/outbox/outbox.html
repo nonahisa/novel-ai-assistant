@@ -293,7 +293,7 @@ ins.added { color: var(--fix); background: var(--mark); text-decoration: none; f
       <label class="grow">リポジトリ（持ち主/名前）
         <input type="text" id="repo" placeholder="持ち主/リポジトリ名" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
-      <label class="branch">枝
+      <label class="branch">ブランチ
         <input type="text" id="branch" placeholder="main" autocomplete="off" autocapitalize="off" spellcheck="false">
       </label>
       <button type="button" id="load" class="primary">読む</button>
@@ -360,7 +360,7 @@ var GitHubWorks = (function () {
     }
     if (isNotFound(error)) {
       return what === "repo"
-        ? "GitHub のアプリ（Claude Github MCP Connector）に、このリポジトリを許していないようです（名前か枝の打ち間違いでも同じ表示になります）。上の「GitHub のつなぎ方」の2と3で、このリポジトリを足してください。"
+        ? "GitHub のアプリ（Claude Github MCP Connector）に、このリポジトリを許していないようです（名前かブランチの打ち間違いでも同じ表示になります）。上の「GitHub のつなぎ方」の2と3で、このリポジトリを足してください。"
         : "GitHub にファイルが見つかりませんでした（" + what + "）。";
     }
     if (code === "server_unavailable" || code === "upstream_error" || code === "rate_limited") {

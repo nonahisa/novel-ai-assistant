@@ -336,7 +336,7 @@ export function buildPostingEnvelope(input: {
   const chapter = (input.chapter ?? "").trim();
   const postRef = (input.postRef ?? "").trim();
   if (postRef && !POST_REF_PATTERN.test(postRef)) {
-    throw new Error(`貼り込みの札の形が正しくありません: ${postRef}`);
+    throw new Error(`どの話を貼り込んだかの情報の形が正しくありません: ${postRef}`);
   }
   // 空白だけの html はヘルパーが「無い」と読むので、こちらも欄ごと書かない（画像の札も無いことになる）
   const html = input.html && input.html.trim() ? input.html : undefined;

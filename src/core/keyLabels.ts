@@ -80,7 +80,7 @@ function keyLabelName(key: string, whole: string): string {
   if (/^f([1-9]|1[0-9]|2[0-4])$/.test(key)) return key.toUpperCase();
   const label = LABEL_KEYS[key];
   if (label !== undefined) return label;
-  throw new Error(`キー「${whole}」の「${key}」の札が分かりません（keyLabels.ts の LABEL_KEYS に足してください）`);
+  throw new Error(`キー「${whole}」の「${key}」の表示名が分かりません（keyLabels.ts の LABEL_KEYS に足してください）`);
 }
 
 function chordLabel(chord: string, whole: string, os: KeyOs): string {

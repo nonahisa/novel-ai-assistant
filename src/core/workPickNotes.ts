@@ -61,14 +61,14 @@ export function pushWaitingNote(status: {
       note:
         `送信待ち ${status.aheadHere}件` +
         (status.ahead !== status.aheadHere
-          ? `（置き場ぜんぶでは ${status.ahead}件）`
+          ? `（リポジトリの全作品では ${status.ahead}件）`
           : ""),
       order: status.aheadHere,
     };
   }
   if (status.ahead > 0) {
     return {
-      note: `この作品ぶんはありません（置き場ぜんぶでは送信待ち ${status.ahead}件）`,
+      note: `この作品ぶんはありません（リポジトリの全作品では送信待ち ${status.ahead}件）`,
       order: 0,
     };
   }

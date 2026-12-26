@@ -212,7 +212,7 @@ describe("履歴を引き継がないことを伝える", () => {
       const lines = describeOriginalsNote(["いじめられっ子"]).join("\n");
       expect(lines).toContain("消す前に");
       expect(lines).toContain("いじめられっ子");
-      expect(lines).toContain("過去の版に戻せなくなります");
+      expect(lines).toContain("以前の状態に戻せなくなります");
       // 迂闊に消すよう勧めない
       expect(lines).not.toContain("ご自身で消してください");
     });

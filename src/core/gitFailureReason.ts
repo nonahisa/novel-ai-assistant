@@ -39,7 +39,7 @@ function isErrorLine(line: string): boolean {
 export function indexLockedText(text: string | undefined): string | undefined {
   if (!text || !/index\.lock['"]?: File exists/.test(text)) return undefined;
   return (
-    "別の git がこの置き場を使っている途中か、前の操作が途中で止まったままになっているため、進めませんでした。" +
+    "別の git がこのリポジトリを使っている途中か、前の操作が途中で止まったままになっているため、進めませんでした。" +
     "書いた文は消えていません。少し待ってから、もう一度お試しください。" +
     "何度試しても同じなら、この文を Discord の #不具合報告 か GitHub の Issue で知らせてください。"
   );

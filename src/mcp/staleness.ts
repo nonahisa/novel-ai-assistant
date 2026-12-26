@@ -71,7 +71,7 @@ export function judgeBundleStaleness(
   ) {
     return {
       stale: true,
-      reason: `束は ${input.serverVersion}、リポジトリは ${input.repositoryVersion}`,
+      reason: `MCPサーバーは ${input.serverVersion}、リポジトリは ${input.repositoryVersion}`,
     };
   }
 
@@ -82,7 +82,7 @@ export function judgeBundleStaleness(
   ) {
     return {
       stale: true,
-      reason: "束（dist/mcp-server.mjs）が起動後に作り直された",
+      reason: "dist/mcp-server.mjs が起動後に作り直された",
     };
   }
 
@@ -90,8 +90,8 @@ export function judgeBundleStaleness(
 }
 
 const HEAD =
-  "【束が古い】この MCP サーバーの束（dist/mcp-server.mjs）が古くなっています";
-const TAIL = "。Claude Code を開き直して、新しい束で繋ぎ直してください";
+  "【MCPサーバーが古い】動いている MCP サーバー（dist/mcp-server.mjs）が古くなっています";
+const TAIL = "。Claude Code を開き直して、新しいほうに繋ぎ直してください";
 
 /** 理由の付かない断り書き。理由が読めたときは `staleBundleLine` を使う */
 export const STALE_BUNDLE_LINE = `${HEAD}${TAIL}`;

@@ -322,11 +322,11 @@ function tool<Args>(
 server.registerTool(
   "mcp.version",
   {
-    title: "MCPサーバーの版",
+    title: "MCPサーバーのバージョン",
     description:
-      "このMCPサーバーの版と、走っている機械の名前（machineName）を返します。" +
-      "拡張機能の版とずれていたら、束ね直し（npm run build）が要ります。" +
-      "窓ごとの拡張機能の版は windows.list で見ます。",
+      "このMCPサーバーのバージョンと、動いている機械の名前（machineName）を返します。" +
+      "拡張機能のバージョンとずれていたら、作り直し（npm run build）が要ります。" +
+      "窓ごとの拡張機能のバージョンは windows.list で見ます。",
   },
   tool("mcp.version", () => ({
     version: SERVER_VERSION,
@@ -369,7 +369,7 @@ server.registerTool(
       呼んだ相手が「そんな道具は無い」だけを受け取る**ことのないようにする。
     */
     renamed:
-      "0.66.7 で道具を束ねました（56本 → 10本）。" +
+      "0.66.7 で、呼び出す機能をまとめました（56個 → 10個）。" +
       "typo.run のような名前は無くなり、novel.prompt / novel.validate / novel.run / " +
       "novel.detect / novel.material に feature（typo・proofread など）を渡す形です。" +
       "作者が置いた古い名前の許可は、そのまま効きます。",
@@ -379,12 +379,12 @@ server.registerTool(
 server.registerTool(
   "windows.list",
   {
-    title: "開いている VS Code の窓と、その版",
+    title: "開いている VS Code の窓と、そのバージョン",
     description:
-      "この機械で拡張機能が動いている窓の一覧を返します（拡張機能の版・VS Code の版・" +
+      "この機械で拡張機能が動いている窓の一覧を返します（拡張機能のバージョン・VS Code のバージョン・" +
       "窓の名前・開いている作品・相談パネルで選んでいる作品（chatWork。id と題）・" +
       "機械の名前・開発ホストか・開いているフォルダー・最後に打ち直した時刻）。" +
-      "**読むだけで、作品の中身は読みません。** mcp.version はこのサーバー（束）の版です。",
+      "**読むだけで、作品の中身は読みません。** mcp.version はこのサーバーのバージョンです。",
   },
   /*
     **引数を渡さない。** `folder` を取らないので許可の対象外（`mcp.version` と
@@ -560,7 +560,7 @@ server.registerTool(
     description:
       "作者の VS Code のサイドバーで、その操作の項目を**2回点滅**させます" +
       "（簡単ステップメニュー → 詳細メニューの順に探します）。" +
-      "**押すのは作者です——この道具は操作を実行しません。** " +
+      "**押すのは作者です——この機能は操作を実行しません。** " +
       "原稿も設定資料も台帳も1文字も触りません。" +
       "command（コマンドID）か label（表示名）のどちらかを渡してください。" +
       "VS Code が閉じていれば、次に開いたときに光ります。" +
@@ -770,7 +770,7 @@ server.registerTool(
       "run.request が返した requestId で、状態（waiting＝拡張機能がまだ受け取っていない・" +
       "confirming＝作者の確認待ち・running＝実行中・done・failed・declined＝作者が断った・" +
       "refused＝拡張機能が断った・expired＝期限切れ）を返します。done なら検算済みの結果" +
-      "（使ったAI・モデル・プロンプトの版・検算で落とした件数を含む）も返します。" +
+      "（使ったAI・モデル・プロンプトのバージョン・検算で落とした件数を含む）も返します。" +
       "**作者の確認を急かさず、間を置いて呼んでください。**",
     inputSchema: RUN_RESULT_INPUT,
   },
@@ -833,7 +833,7 @@ server.registerTool(
       "writingStats＝執筆量（日・週・月・年、続いた日数、環境ごと）と作品の目標・応募先の進み／" +
       "posting＝投稿サイトの入力欄へ貼る形にした1話の本文と題（site・file が要る。大きいと行で分けて返すので next.offset で続きを読む）／" +
       "schedule＝予定（スケジュールと段の id・名前・日数・期日・状態。novel.propose kind: schedule で段を指すときの id）／" +
-      "chatLog＝相談ログ／log＝動作のログ／editHistory＝編集履歴（新しいものが先。**全部の道具の許可では読めず**、作者が名指しで許したときだけ）。" +
+      "chatLog＝相談ログ／log＝動作のログ／editHistory＝編集履歴（新しいものが先。**全部の機能の許可では読めず**、作者が名指しで許したときだけ）。" +
       "**読むだけ**で、AIを呼ばず、何も書き換えず、投稿もしません。" +
       "本文の全文を返すのは posting だけです（再開の1枚には最新話の末尾が入ります）。",
     inputSchema: NOVEL_READ_INPUT,

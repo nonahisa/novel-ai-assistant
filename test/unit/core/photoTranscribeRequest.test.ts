@@ -114,6 +114,6 @@ describe("置き場のファイルの形", () => {
     expect(read.ok).toBe(false);
     if (read.ok) return;
     expect(read.kind).toBe("conflict");
-    expect(read.reason).toContain("同期で2つの版が混ざった");
+    expect(read.reason).toContain("同期で2台の内容が混ざった");
   });
 });

@@ -35,9 +35,12 @@ import {
 
 /** 同じ作品を何度も読み直さないための控え。設定資料が保存されたら捨てる */
 const cache = new Map<string, { terms: SeriesTerm[] }>();
+/** 控えを捨てた回数。読んでいる途中で捨てられたかを見分ける */
+let generation = 0;
 
 export function clearSeriesCache(): void {
   cache.clear();
+  generation++;
 }
 
 /**
@@ -96,11 +99,13 @@ export async function loadSeriesTerms(work: WorkEntry): Promise<SeriesTerm[]> {
   const cached = cache.get(work.id);
   if (cached) return cached.terms;
 
+  const started = generation;
   const terms: SeriesTerm[] = [];
   for (const related of await listSeriesNeighbors(work)) {
     terms.push(...(await loadTermsFrom(related)));
   }
-  cache.set(work.id, { terms });
+  // 読んでいる間に控えが捨てられていたら、残さない（古い中身になっている）
+  if (started === generation) cache.set(work.id, { terms });
   return terms;
 }
 

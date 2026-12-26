@@ -351,7 +351,7 @@ describe("同期状態の判定", () => {
     const lines = describeSyncTooltip(await readSyncStatus("/library/短編", run));
 
     expect(lines.join("|")).toContain("送信待ち: 2件");
-    expect(lines.join("|")).toContain("同じ置き場ぜんぶでは: 送信待ち 13件");
+    expect(lines.join("|")).toContain("同じリポジトリの全作品では: 送信待ち 13件");
   });
 
   test("作品が置き場の根なら、数え直さない", async () => {

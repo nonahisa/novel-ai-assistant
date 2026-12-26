@@ -71,7 +71,7 @@ const WHAT_SAMPLING_MEANS =
   "そのAIが選んだ別のAIへ渡して、代わりに考えさせられるようになります。\n\n" +
   "・渡す先をこちらでは選べません（呼び出し元が決めます）\n" +
   "・どこへ渡ったかは、答えたモデル名しか分かりません\n" +
-  "・道具の許可とは別です。許可しなくても、道具は使えます\n" +
+  "・機能の許可とは別です。許可しなくても、機能は使えます\n" +
   "・渡した記録は残ります（編集履歴の画面）\n" +
   "・いつでも取り消せます";
 
@@ -82,7 +82,7 @@ const WHAT_SAMPLING_MEANS =
  * いる作者は、どこで許すのかを探すことになる。
  */
 const WHAT_SEPARATE_KEYS_MEAN =
-  "相談ログ・ログ・編集履歴は、「全部の道具」を許可していても読めません" +
+  "相談ログ・ログ・編集履歴は、「全部の機能」を許可していても読めません" +
   "（作者が1つずつ許可します）。\n\n" +
   "・相談ログ：相談パネルなどでの質問・返事・渡した場面の冒頭が出ます\n" +
   "・ログ：動作の記録です。AIの返事の断片（本文の一部）が入ることがあります\n" +
@@ -116,7 +116,7 @@ export async function askAboutKnock(
     作者には「許したのに読めない」と見える。中身が何かを detail に足す。
   */
   if (isSeparatelyGrantedKey(knock.key)) {
-    const allow = "この道具だけ許可";
+    const allow = "この機能だけ許可";
     const separate = await vscode.window.showWarningMessage(
       `外部AI（${who}）が「${work.title}」で「${what}」を使おうとしました。`,
       {
@@ -124,7 +124,7 @@ export async function askAboutKnock(
         detail:
           `断りました（許可がないためです）。\n\n${ABOUT_CLIENT_NAME}\n\n` +
           `${WHAT_SEPARATE_KEYS_MEAN}\n\n` +
-          "「この道具だけ許可」を選ぶと、この相手のこの読み方だけが通るようになります（ほかの2つは別に許可が要ります）。",
+          "「この機能だけ許可」を選ぶと、この相手のこの読み方だけが通るようになります（ほかの2つは別に許可が要ります）。",
       },
       allow
     );
@@ -140,11 +140,11 @@ export async function askAboutKnock(
       detail:
         `断りました（許可がないためです）。\n\n${ABOUT_CLIENT_NAME}\n\n` +
         `${WHAT_HAPPENS}\n\n` +
-        "「この道具だけ許可」を選ぶと、この相手のこの道具だけが通るようになります。" +
-        "ほかの道具は、使われたときにまた確認します。",
+        "「この機能だけ許可」を選ぶと、この相手のこの機能だけが通るようになります。" +
+        "ほかの機能は、使われたときにまた確認します。",
     },
-    "この道具だけ許可",
-    `${who} に全部の道具を許可`
+    "この機能だけ許可",
+    `${who} に全部の機能を許可`
   );
   if (!answer) return false;
 
@@ -157,11 +157,11 @@ export async function askAboutKnock(
     別の窓が同じノックを出し直した**。答えはモーダルで出ているので、
     ここで返してよい。
   */
-  if (answer === "この道具だけ許可") {
+  if (answer === "この機能だけ許可") {
     await store.allowTool(knock.client, knock.key);
     void offerReview(
       work,
-      `${who} の「${what}」を許可しました。ほかの道具はまだ拒否のままです。`
+      `${who} の「${what}」を許可しました。ほかの機能はまだ拒否のままです。`
     );
     return true;
   }
@@ -172,18 +172,18 @@ export async function askAboutKnock(
     形にしない。**
   */
   const sure = await vscode.window.showWarningMessage(
-    `${who} に、この作品の全部の道具を許可しますか。`,
+    `${who} に、この作品の全部の機能を許可しますか。`,
     {
       modal: true,
       detail:
-        "これから足される道具も含めて、この相手には確認せずに通るようになります。\n\n" +
+        "これから足される機能も含めて、この相手には確認せずに通るようになります。\n\n" +
         `${ABOUT_CLIENT_NAME}\n\nいつでも取り消せます。`,
     },
     "全部許可する"
   );
   if (sure !== "全部許可する") return false;
   await store.allowTool(knock.client, ALL_TOOLS);
-  void offerReview(work, `${who} に全部の道具を許可しました。`);
+  void offerReview(work, `${who} に全部の機能を許可しました。`);
   return true;
 }
 
@@ -236,7 +236,7 @@ export async function toggleExternalAccessPermission(
           modal: true,
           detail:
             "許可は、外部AIが実際に使おうとしたときに画面でお尋ねします" +
-            "（そのとき「この道具だけ許可」を選べます）。\n\n" +
+            "（そのとき「この機能だけ許可」を選べます）。\n\n" +
             "先に決めておく必要はありません。" + legacyNote(permission.legacy),
         }
       );
@@ -254,9 +254,9 @@ export async function toggleExternalAccessPermission(
       {
         modal: true,
         detail:
-          "指示書と MCP の登録が無いと、外部AIはこの拡張機能の道具に" +
+          "指示書と MCP の登録が無いと、外部AIはこの拡張機能に" +
           "繋がらないので、お尋ねする機会そのものが来ません。\n\n" +
-          "指示書を置くと、外部AIが道具を使おうとしたときに、" +
+          "指示書を置くと、外部AIが機能を使おうとしたときに、" +
           "この画面で1件ずつ許可を決められるようになります（既定は拒否のままです）。" +
           legacyNote(permission.legacy),
       },
@@ -329,7 +329,7 @@ async function hasAiInstructions(work: WorkEntry): Promise<boolean> {
 /** 古い形の許可が残っているときの断り（どちらの文面でも同じことを言う） */
 function legacyNote(legacy: boolean): string {
   return legacy
-    ? "\n\nこの作品には古い形の許可が残っていますが、いまの版では使っていません。接続元ごとに決め直してください。"
+    ? "\n\nこの作品には古い形の許可が残っていますが、いまのバージョンでは使っていません。接続元ごとに決め直してください。"
     : "";
 }
 
@@ -346,7 +346,7 @@ function describeAccessKey(key: string): string {
   if (key === FINDING_LIST_KEY) return `提案パネルの指摘を読むこと（${key}）`;
   const separate = isSeparatelyGrantedKey(key) ? SEPARATE_READ_KEYS[key] : undefined;
   if (separate) return `${separate}（${key}）`;
-  if (key === ALL_TOOLS) return "全部の道具（相談ログ・ログ・編集履歴は含みません）";
+  if (key === ALL_TOOLS) return "全部の機能（相談ログ・ログ・編集履歴は含みません）";
   const label = FEATURE_LABELS[key as FeatureName];
   return label ? `${label}（${key}）` : key;
 }
@@ -356,8 +356,8 @@ function describeScope(client: ExternalClientPermission): string {
   const separate = client.tools.filter(isSeparatelyGrantedKey).length;
   const ordinary = client.tools.filter((tool) => !isSeparatelyGrantedKey(tool));
   const scope = ordinary.includes(ALL_TOOLS)
-    ? "全部の道具"
-    : `${ordinary.length}個の道具`;
+    ? "全部の機能"
+    : `${ordinary.length}個の機能`;
   const logs = separate > 0 ? `・相談ログ等${separate}つ` : "";
   return client.sampling ? `${scope}${logs}・考えさせることも許可` : `${scope}${logs}`;
 }
@@ -373,7 +373,7 @@ async function editClient(
     client.tools.length > 0 &&
     (!client.tools.includes(ALL_TOOLS) || client.tools.some(isSeparatelyGrantedKey))
   ) {
-    actions.push("道具を1つ取り消す");
+    actions.push("機能を1つ取り消す");
   }
   /*
     **相談ログ・ログ・編集履歴はここで選べる**（作者の裁定 2026-10-16 の6）。
@@ -400,7 +400,7 @@ async function editClient(
     return;
   }
 
-  if (answer.label === "道具を1つ取り消す") {
+  if (answer.label === "機能を1つ取り消す") {
     const tool = await showQuickPickKeepingFocus(
       [
         // **取り消す値は印に書かれているものそのまま。** 見出しだけ日本語にする
@@ -410,8 +410,8 @@ async function editClient(
         cancelItem(),
       ],
       {
-        title: `${client.name} に許可している道具`,
-        placeHolder: "取り消す道具を選んでください",
+        title: `${client.name} に許可している機能`,
+        placeHolder: "取り消す機能を選んでください",
       }
     );
     if (!tool || isCancelItem(tool)) return;
@@ -452,7 +452,7 @@ async function editClient(
   if (answer.label === "考えさせるのをやめる") {
     await store.setSampling(client.name, false);
     void vscode.window.showInformationMessage(
-      `${client.name} に考えさせるのをやめました。道具の許可はそのままです。`
+      `${client.name} に考えさせるのをやめました。機能の許可はそのままです。`
     );
     return;
   }
@@ -484,7 +484,7 @@ async function chooseSeparateKeys(
       key,
     })),
     {
-      title: `${client.name} に読ませるもの（全部の道具の許可には含まれません）`,
+      title: `${client.name} に読ませるもの（全部の機能の許可には含まれません）`,
       placeHolder: "読ませるものに印を付けてください（外すと取り消します）",
       canPickMany: true,
       ignoreFocusOut: true,

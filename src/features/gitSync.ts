@@ -67,7 +67,7 @@ export function describeReceiveOverlap(files: readonly string[]): string {
 
 /** 作品のフォルダーが見つからず、受け取らなかったときの答え（受け取りの呼び出し側が出す） */
 const MISSING_WORKS_RECEIVE_SKIP =
-  "同じ置き場に、フォルダーが見つからない作品があるため、GitHub からは受け取りませんでした。";
+  "同じリポジトリに、フォルダーが見つからない作品があるため、GitHub からは受け取りませんでした。";
 import { rescueEditorGitignore } from "./editorGitignoreRescue";
 import { withProgress } from "../views/progress";
 import { isEditorMode } from "../core/actorContext";

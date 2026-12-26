@@ -1,3 +1,5 @@
+import { CARET_FOLLOW_SOURCE } from "../../../src/core/caretFollow";
+import { screenTextHash } from "../../../src/core/screenEditRebase";
 import { describe, expect, it } from "vitest";
 import { buildManuscriptEditorHtml } from "../../../src/views/manuscriptEditorHtml";
 import { MEMO_MARKER_COLOR } from "../../../src/core/sceneMemo";
@@ -322,7 +324,7 @@ describe("日本語入力を壊さない", () => {
       };
       const run = new Function(
         "write",
-        code.slice(start, end) + "return replaceKeepingCaret;"
+        CARET_FOLLOW_SOURCE + "let writeWantSelect = null;" + code.slice(start, end) + "return replaceKeepingCaret;"
       )(write) as (text: string, undoCaret?: number) => void;
       run(after, undoCaret);
       return placed;
@@ -354,6 +356,112 @@ describe("日本語入力を壊さない", () => {
     });
   });
 
+  /**
+   * ルビ・傍点を入れたあとの選び直し（select）は、入れた本文より先に届く。届く前の本文に当てると
+   * 別の字を選び、本文が届いたときに選択が外れて、続けて外せなかった（2026-12-26 のレビュー）
+   */
+  describe("記法を入れたあとの選び直し（打つ面）", () => {
+    const before = "彼は漢字を見た。";
+    const after = "彼は{{漢字}}を見た。";
+
+    function screen() {
+      const cut = (from: string, to: string): string => {
+        const start = code.indexOf(from);
+        expect(start, from).toBeGreaterThan(0);
+        const end = code.indexOf(to, start);
+        expect(end, to).toBeGreaterThan(start);
+        return code.slice(start, end);
+      };
+      const write = {
+        value: before,
+        selectionStart: 2,
+        selectionEnd: 4,
+        scrollLeft: 0,
+        scrollTop: 0,
+        focus() {},
+        setSelectionRange(from: number, to: number) {
+          this.selectionStart = from;
+          this.selectionEnd = to;
+        },
+      };
+      const real = new Function(
+        "write",
+        CARET_FOLLOW_SOURCE +
+          "let writeWantSelect = null;" +
+          cut("function textHash(", "function docHash()") +
+          cut("function replaceKeepingCaret(", "function updateCount()") +
+          "function select(message) { if (false) { " +
+          cut('} else if (message.type === "select") {', "\n  });") +
+          "}\nreturn { replaceKeepingCaret, select };"
+      )(write) as {
+        replaceKeepingCaret(text: string): void;
+        select(message: { type: string; start: number; end: number; forText: string }): void;
+      };
+      const picked = (): string => write.value.slice(write.selectionStart, write.selectionEnd);
+      const select = (): void =>
+        real.select({ type: "select", start: 2, end: 8, forText: screenTextHash(after) });
+      return { write, picked, select, arrive: real.replaceKeepingCaret };
+    }
+
+    it("本文が届くまでは選択を動かさず、届いたら入れた所を選ぶ", () => {
+      const s = screen();
+      s.select();
+      expect(s.picked()).toBe("漢字");
+      s.arrive(after);
+      expect(s.picked()).toBe("{{漢字}}");
+    });
+
+    it("本文が先に届いていれば、すぐ選ぶ", () => {
+      const s = screen();
+      s.arrive(after);
+      s.select();
+      expect(s.picked()).toBe("{{漢字}}");
+    });
+
+    it("待つ間に作者がカーソルを動かしたら、選び直さない", () => {
+      const s = screen();
+      s.select();
+      s.write.setSelectionRange(8, 8);
+      s.arrive(after);
+      expect([s.write.selectionStart, s.write.selectionEnd]).toEqual([12, 12]);
+    });
+
+    it("組んで書く面も、その本文が届いたときだけ選ぶ（同じ便で上に行が足されていたら、位置を当てない）", () => {
+      const from = code.indexOf("function composeCaretForRebuild(");
+      const rebuild = code.slice(from, code.indexOf("\n  }\n", from) + 5);
+      const hash = code.slice(code.indexOf("function textHash("), code.indexOf("function docHash()"));
+      const caretFor = (text: string): { start: number; end: number } =>
+        (new Function(
+          "want",
+          "shown",
+          "before",
+          "text",
+          CARET_FOLLOW_SOURCE +
+            hash +
+            `let composeWantSelect = want, composeWantSelectShown = shown; const compose = null, vscode = { postMessage() {} };
+             const composeSelectionNow = () => shown, composeDomToNotation = () => before;` +
+            rebuild +
+            "return composeCaretForRebuild(text);"
+        ) as (...args: unknown[]) => { start: number; end: number })(
+          { start: 2, end: 8, forText: screenTextHash(after) },
+          { start: 2, end: 4 },
+          before,
+          text
+        );
+      expect(caretFor(after)).toMatchObject({ start: 2, end: 8 });
+      const both = `足した長い行を上に。\n${after}`;
+      const at = caretFor(both);
+      expect(["", "漢字"]).toContain(both.slice(at.start, at.end));
+      expect(at.start).toBeGreaterThan(both.indexOf("\n"));
+    });
+
+    it("別の本文が届いたら、その位置では選ばない", () => {
+      const s = screen();
+      s.select();
+      s.arrive("足した行\n" + before);
+      expect(s.picked()).toBe("漢字");
+    });
+  });
 });
 
 /**

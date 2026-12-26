@@ -133,7 +133,7 @@ describe("MCP の ollama.generate に道具を渡す", () => {
 
     await expect(
       ollamaGenerate({ ...input, tools: TOOLS, toolReply: () => "受け取りました" })
-    ).rejects.toThrow("投げ直しましたが、本文が返りませんでした");
+    ).rejects.toThrow("もう一度頼みましたが、本文が返りませんでした");
     expect(sentBodies).toHaveLength(2);
   });
 });

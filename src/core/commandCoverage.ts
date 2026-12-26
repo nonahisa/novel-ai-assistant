@@ -284,7 +284,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.syncAllWorks": { class: "C4", label: "全作品同期", reason: "送信" },
   "novelai.resolveConflicts": { class: "C4", label: "競合解決", reason: "原稿" },
   "novelai.resolveDivergence": { class: "C4", label: "分岐合流", reason: "原稿" },
-  "novelai.gitRestore": { class: "C4", label: "復元（過去の版）", reason: "原稿" },
+  "novelai.gitRestore": { class: "C4", label: "復元（以前の状態）", reason: "原稿" },
   "novelai.setupGithub": { class: "C4", label: "GitHub初期設定", reason: "設定" },
   // ── あらすじ・紹介文
   "novelai.generateSynopses": { class: "A", label: "各話あらすじ" },

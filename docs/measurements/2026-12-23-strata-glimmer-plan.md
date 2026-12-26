@@ -148,3 +148,12 @@ Ollama 0.40.24、`llm-jp-4.2-thinking:8b`（Q4_K_M に `CAPABILITY thinking` を
 - 食い違いの台は1回ずつ、仕込みは3つだけなので、3 と 2 の差は目安
 - **見立て**：いまの 26b の置き換えにはしない。夜のあいだに回す食い違いの検知には、見込みがある（時間は6〜7倍）
 - 台本と記録：`~/.claude/dev-helper/data/測り/LLM-jp-4.2-20261226/`
+
+## 8. 候補を1つ足す：Neutrino-2（2026-12-26 作者「試す（作り物の原稿だけ）」。まだ落としていない）
+
+- `FermionResearch/Neutrino-2`：Inkling-2-Mini（264億）を 4.80GB に縮めた物。NVIDIA 用の重みは `neutrino-2-server.weights`（4,795,427,584 バイト、SHA-256 `6829da9862772172c0b299a882e1529d4fbdf615f32700a428912c63bdeac7be`、配布元の表の値）と、下書き用の `Neutrino-2-Draft`
+- 配布元の説明：Windows 10/11 と 8GB 以上の NVIDIA GPU で動き、8GB なら読める長さは 32K。日本語は対応の一覧にある。`fermion serve` が OpenAI と同じ形の口を出す。考える深さは `none`・`low`・`medium`・`high`。どれも、この PC では確かめていない
+- 動かすソフト `fermion-research` は、一部が組み立て済みの形だけで配られ、中身を読めない。専用のフォルダーと仮想環境に入れ、本物の原稿は読ませない。外へ通信しないかも見る
+- 使ってよい範囲：重みは Fermion Community License 1.1。個人の利用は無料。製品に同梱しない
+- 手順：空いた夜に、ロックを取り、`none` と `low` で誤字脱字・設定資料・食い違いを撃ち、gemma4:26b（7章の数）と並べる
+- 見送り：`deshihito/Lunati-V1-30B-GGUF`。元が Muse-Glimmer 1.5 30B で、小さい重みでも 16.9GB。5・6章のとおり、この PC では遅すぎる。足した学習は業務の手順・コード・事実の問いで、作った人が「英語が中心」と書いている
