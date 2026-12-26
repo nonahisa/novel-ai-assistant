@@ -19,6 +19,7 @@ import {
   type PostedEnvelope,
 } from "../core/postedEnvelope";
 import { PostingStore, PostingStoreError } from "../core/postingStore";
+import { postingTitleHash } from "../core/postingBodyHash";
 import { episodePathFor } from "../core/episodePath";
 import { collectedChapterLabel, formatChapterLabel } from "../core/episodeLabel";
 import { scanWork } from "../core/scanner";
@@ -44,7 +45,9 @@ import {
  * ## 決め方（推し量って決めない）
  *
  * 1. **札（postRef）があれば札で話を決める。** 札はこちらが封筒へ入れて渡した乱数で、
- *    投稿の記録（`posts[].postRef`）か、開いている投稿キットの案内が覚えている
+ *    投稿の記録（`posts[].postRef`）か、開いている投稿キットの案内が覚えている。
+ *    **届いた題が札の話と食い違えば、記録せずに訊く**——古いヘルパーは、貼ったあとに同じ作品の
+ *    別の話の画面で押すと、その別の話の番号に、貼った話の札を付けて送る
  * 2. 札が無い・見つからなければ、作品は作品ID（`siteProfiles`）で決め、話は題で照らす。
  *    題がちょうど1つの話と同じときだけ決める
  * 3. それでも決まらなければ、作者に選んでもらう
@@ -87,6 +90,8 @@ interface EpisodeCandidate {
   /** 投稿の記録の日時（無い＝案内の途中で、まだ『投稿しました』を選んでいない） */
   readonly postedAt?: string;
   readonly siteEpisodeId?: string;
+  /** 投稿したときの題の印（投稿のあとで手元の題を変えても、届いた題と照らせる） */
+  readonly titleHash?: string;
 }
 
 export async function importPostedFromHelper(deps: PostedImportDeps): Promise<void> {
@@ -220,7 +225,22 @@ async function importSiteEpisode(
   const candidates = await episodeCandidates(entry, site);
   if (target) {
     const key = postingEpisodeKey(target);
-    label = candidates.find((candidate) => postingEpisodeKey(candidate.target) === key)?.label ?? "その話";
+    const pasted = candidates.find((candidate) => postingEpisodeKey(candidate.target) === key);
+    label = pasted?.label ?? "その話";
+    // もう記録済み・別の話が持っている番号は、書かないので訊かない（`decideEpisodeUpdate` が理由を言う）
+    const plan = planSiteEpisodeId(entry.ledger, target, site, episodeId).kind;
+    if (plan !== "same" && plan !== "taken" && pastedTitleDoubtful(pasted, candidates, envelope.title)) {
+      useLogFile(entry.work.folderPath);
+      logLine(`届いた題が、貼り込んだ話（${label}）だけのものと言えないので、どの話か訊きます。`);
+      const hits = postedTitleMatches(candidates, envelope.title);
+      const chosen = await askEpisode(candidates, hits, siteLabel, entry.work, envelope.title, pasted);
+      if (!chosen) {
+        logLine(`話が選ばれなかったので、話の番号 ${episodeId} を記録しませんでした。`);
+        return;
+      }
+      target = chosen.target;
+      label = chosen.label;
+    }
   } else {
     const hits = postedTitleMatches(candidates, envelope.title);
     if (hits.length === 1) {
@@ -241,6 +261,26 @@ async function importSiteEpisode(
   await commit(entry, [update], deps, {
     done: `${label}の${siteLabel}の話の番号（${episodeId}）を記録しました。修正版を出し直すとき、話の編集画面を直接開きます。`,
   });
+}
+
+/**
+ * 札の話と届いた題を照らし、訊いたほうがよければ true。
+ *
+ * - 題が違う：別の話の画面で押したか、サイトで題を変えてから出したか。こちらからは見分けられない
+ * - 題は同じだが、同じ題でまだ番号の無い別の話がある（「幕間」が続く作品など）
+ *
+ * 題が届いていなければ照らせないので、札のとおりにする
+ */
+function pastedTitleDoubtful(
+  pasted: EpisodeCandidate | undefined,
+  candidates: readonly EpisodeCandidate[],
+  title: string | undefined
+): boolean {
+  if (!title?.trim()) return false;
+  const hits = postedTitleMatches(candidates, title);
+  if (hits.some((hit) => hit !== pasted && !hit.siteEpisodeId)) return true;
+  if (!pasted) return true;
+  return !hits.includes(pasted) && pasted.titleHash !== postingTitleHash(title);
 }
 
 /** 札で話を引く。開いている案内が渡した札を先に見る（まだ『投稿しました』を選んでいない話） */
@@ -552,6 +592,7 @@ async function episodeCandidates(
       ],
       postedAt: post.postedAt,
       ...(post.siteEpisodeId ? { siteEpisodeId: post.siteEpisodeId } : {}),
+      ...(post.titleHash ? { titleHash: post.titleHash } : {}),
     });
   }
   // 案内の途中で、まだ『投稿しました』を選んでいない話（封筒は渡した）
@@ -630,13 +671,14 @@ async function askWorkAlways(
   return picked.entry;
 }
 
-/** 話を選んでもらう。題が同じ話を先に並べる */
+/** 話を選んでもらう。題が同じ話を先に並べ、その次に貼り込んだ話（札の話。`pasted`）を置く */
 async function askEpisode(
   candidates: readonly EpisodeCandidate[],
   hits: readonly EpisodeCandidate[],
   siteLabel: string,
   work: WorkEntry,
-  title: string | undefined
+  title: string | undefined,
+  pasted?: EpisodeCandidate
 ): Promise<EpisodeCandidate | undefined> {
   if (candidates.length === 0) {
     useLogFile(work.folderPath);
@@ -648,15 +690,21 @@ async function askEpisode(
     return undefined;
   }
   const hitKeys = new Set(hits.map((hit) => postingEpisodeKey(hit.target)));
+  const isHit = (candidate: EpisodeCandidate): boolean => hitKeys.has(postingEpisodeKey(candidate.target));
   const ordered = [
-    ...candidates.filter((candidate) => hitKeys.has(postingEpisodeKey(candidate.target))),
-    ...candidates.filter((candidate) => !hitKeys.has(postingEpisodeKey(candidate.target))),
+    ...candidates.filter(isHit),
+    ...candidates.filter((candidate) => !isHit(candidate) && candidate === pasted),
+    ...candidates.filter((candidate) => !isHit(candidate) && candidate !== pasted),
   ];
+  const noteOf = (candidate: EpisodeCandidate): string | undefined =>
+    [isHit(candidate) ? "題が同じ" : "", candidate === pasted ? "貼り込んだ話" : ""]
+      .filter(Boolean)
+      .join("・") || undefined;
   const picked = await showQuickPickKeepingFocus(
     [
       ...ordered.map((candidate) => ({
         label: candidate.label,
-        description: hitKeys.has(postingEpisodeKey(candidate.target)) ? "題が同じ" : undefined,
+        description: noteOf(candidate),
         detail: [
           candidate.postedAt ? `投稿 ${candidate.postedAt.slice(0, 10)}` : "投稿キットの案内の途中",
           candidate.siteEpisodeId ? `記録済みの番号 ${candidate.siteEpisodeId}` : "",

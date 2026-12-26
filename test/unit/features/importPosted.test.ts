@@ -4,6 +4,7 @@ import type { AIRegistry } from "../../../src/ai/registry";
 import type { EpisodeFile, WorkEntry } from "../../../src/models/types";
 import { env, FileSystemError, Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
+import { postingTitleHash } from "../../../src/core/postingBodyHash";
 import { absPath } from "../support/osPath";
 
 /**
@@ -472,7 +473,7 @@ describe("ヘルパーから届いた番号で、出し直しの開く先が話�
 describe("投稿のあとに届く", () => {
   test("札で話を決めて番号を入れる", async () => {
     writeLedger({ posts: [post012, { ...post013, postRef: "k7Qm2xP9" }] });
-    env.clipboard.text = posted({ postRef: "k7Qm2xP9", title: "まったく別の題" });
+    env.clipboard.text = posted({ postRef: "k7Qm2xP9", title: "邂逅" });
     await importPostedFromHelper(deps);
     const posts = readLedger().posts;
     expect(posts.find((p) => p.episodePath === post013.episodePath)?.siteEpisodeId).toBe(
@@ -480,6 +481,85 @@ describe("投稿のあとに届く", () => {
     );
     expect(posts.find((p) => p.episodePath === post012.episodePath)?.siteEpisodeId).toBeUndefined();
     expect(changedWorks).toEqual([work.id]);
+  });
+
+  /*
+    ヘルパー 1.3.1 までは、新しい話に貼ったあと、同じ作品の別の話の編集画面で押すと、
+    その別の話の番号に、貼った話の札が付いて届く（2026-12-26 の点検）
+  */
+  describe("札の話と、届いた題が食い違う", () => {
+    const numberOf = (episodePath: string) =>
+      readLedger().posts.find((p) => p.episodePath === episodePath)?.siteEpisodeId;
+
+    test("（再現）別の話の題が届いたら、黙って記録せずに訊く。選ばなければ何も書かない", async () => {
+      writeLedger({ posts: [post012, { ...post013, postRef: "r1" }] });
+      const before = disk.get(ledgerPath);
+      env.clipboard.text = posted({ postRef: "r1", title: "出立" });
+      const picks = stubQuickPick([]);
+      await importPostedFromHelper(deps);
+      expect(picks).toHaveLength(1);
+      expect(disk.get(ledgerPath)).toBe(before);
+    });
+
+    test("題が同じ話を先頭に、貼り込んだ話を次に並べ、選んだ話へ記録する", async () => {
+      writeLedger({ posts: [{ ...post013, postRef: "r1" }, post012] });
+      env.clipboard.text = posted({ postRef: "r1", title: "出立" });
+      const picks = stubQuickPick([(items) => items[0]]);
+      await importPostedFromHelper(deps);
+      expect(picks[0].items[0].description).toBe("題が同じ");
+      expect(picks[0].items[1].description).toBe("貼り込んだ話");
+      expect(numberOf(post012.episodePath)).toBe("16816927859000000123");
+      expect(numberOf(post013.episodePath)).toBeUndefined();
+    });
+
+    test("サイトで題を変えてから出した話は、訊かれたときに貼り込んだ話を選べば記録できる", async () => {
+      writeLedger({ posts: [post012, { ...post013, postRef: "r1" }] });
+      env.clipboard.text = posted({ postRef: "r1", title: "出会いの夜" });
+      const picks = stubQuickPick([(items) => items[0]]);
+      await importPostedFromHelper(deps);
+      expect(picks[0].items[0].description).toBe("貼り込んだ話");
+      expect(numberOf(post013.episodePath)).toBe("16816927859000000123");
+    });
+
+    test("投稿のあとで手元の題を変えた話は、投稿したときの題で照らし、訊かない", async () => {
+      writeLedger({
+        posts: [post012, { ...post013, postRef: "r1", titleHash: postingTitleHash("前の題") }],
+      });
+      env.clipboard.text = posted({ postRef: "r1", title: "前の題" });
+      const picks = stubQuickPick([]);
+      await importPostedFromHelper(deps);
+      expect(picks).toHaveLength(0);
+      expect(numberOf(post013.episodePath)).toBe("16816927859000000123");
+    });
+
+    test("題が同じで、番号のまだ無い別の話があれば訊く。番号があれば訊かない", async () => {
+      scanned.length = 0;
+      scanned.push(episodeFile("012_幕間.txt", 12, "幕間"), episodeFile("013_幕間.txt", 13, "幕間"));
+      const a = { ...post012, episodePath: "本文/012_幕間.txt" };
+      const b = { ...post013, episodePath: "本文/013_幕間.txt", postRef: "r1" };
+      env.clipboard.text = posted({ postRef: "r1", title: "幕間" });
+
+      writeLedger({ posts: [a, b] });
+      const asked = stubQuickPick([]);
+      await importPostedFromHelper(deps);
+      expect(asked).toHaveLength(1);
+      expect(numberOf(b.episodePath)).toBeUndefined();
+
+      writeLedger({ posts: [{ ...a, siteEpisodeId: "999" }, b] });
+      const quiet = stubQuickPick([]);
+      await importPostedFromHelper(deps);
+      expect(quiet).toHaveLength(0);
+      expect(numberOf(b.episodePath)).toBe("16816927859000000123");
+    });
+
+    test("番号がもう記録済みなら、題が違っても訊かない", async () => {
+      writeLedger({ posts: [{ ...post013, postRef: "r1", siteEpisodeId: "16816927859000000123" }] });
+      env.clipboard.text = posted({ postRef: "r1", title: "出会いの夜" });
+      const picks = stubQuickPick([]);
+      await importPostedFromHelper(deps);
+      expect(picks).toHaveLength(0);
+      expect(informed.some((message) => message.includes("記録済み"))).toBe(true);
+    });
   });
 
   test("札が無ければ題で照らす", async () => {
