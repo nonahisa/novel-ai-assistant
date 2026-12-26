@@ -143,6 +143,17 @@ export function massDeletionUnasked(found: MassDeletion): string {
 export const MASS_DELETION_UNKNOWN =
   "無くなった話が無いかを確かめられなかったので、止めました。少し待ってから、もう一度お試しください。";
 
+/** 編集者の返却で、提案や編集の記録（`.aiwriter`）に読めない物があるので、記録の前に止めた */
+export function unreadableRecordsStopped(paths: readonly string[]): string {
+  const rest = paths.length - SHOWN_IN_LINE;
+  const names = paths.slice(0, SHOWN_IN_LINE).join("、") + (rest > 0 ? ` ほか${rest}件` : "");
+  return (
+    `提案や編集の記録に、読めないファイルかフォルダーがあるので、送らずに止めました（${names}）。` +
+    "このまま送ると、その記録が消えたことになります。" +
+    "外付けドライブやクラウドの接続を確かめてから、もう一度お試しください。"
+  );
+}
+
 /** 在るのに読めない物があるので、記録の前に止めた */
 export function unreadableStopped(paths: readonly string[]): string {
   const rest = paths.length - SHOWN_IN_LINE;

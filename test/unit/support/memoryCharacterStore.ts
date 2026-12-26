@@ -73,6 +73,16 @@ export function memoryCharacterStore(initial: Character[]) {
     async fileHash(filePath: string) {
       return files.get(filePath);
     },
+    async keepCopy(id: string): Promise<string> {
+      const snapshot = snapshots.get(id);
+      if (!snapshot || files.get(snapshot.filePath) !== snapshot.hash) {
+        throw new Error(`人物「${id}」は読み込み後に変更されています。`);
+      }
+      recoveries++;
+      const recoveryPath = `chars/.novelai-recovery/${id}-${recoveries}.bak`;
+      files.set(recoveryPath, snapshot.hash);
+      return recoveryPath;
+    },
     async retire(id: string): Promise<string> {
       const snapshot = snapshots.get(id);
       if (!snapshot || files.get(snapshot.filePath) !== snapshot.hash) {

@@ -330,6 +330,73 @@ describe.each(PLACE_SHAPES)("同じ話を2台で別々の名前に変えたと�
     }
   });
 
+  /** 2026-12-24 までの取り込みが、印ごと記録して送っていた話 */
+  const recordedWithMarkers = (last: string): string =>
+    `一行目\n<<<<<<< HEAD\n手元の文\n=======\nもう1台の文\n>>>>>>> origin/main\n三行目\n四行目\n五行目\n${last}\n`;
+
+  test("前から印ごと記録されていた話が、フォルダーの名前の変更で別の場所へ置き直されても、選んだとおりに合わさる", async () => {
+    const [mine, placed] = ["原稿/第1話.txt", "原稿/第1話_もう1台の題.txt"];
+    for (const [pick, names] of [["左", [mine]], ["右", [placed]], ["両方とも残す", [mine, placed]]] as const) {
+      two = template.copy();
+      screen.reset();
+      screen.answers.push("同期する", "次へ");
+      two.sendFromThere({ [EPISODE]: recordedWithMarkers("もと") });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [EPISODE]: undefined, [THERE_NAME]: recordedWithMarkers("もう1台の直し") });
+      two.here.git("mv", two.inRepo("本文"), two.inRepo("原稿"));
+      two.here.write(mine, recordedWithMarkers("手元の直し"));
+      two.here.git("add", "-A");
+      two.here.git("commit", "-qm", "フォルダーの名前を変えた");
+      screen.picks.push(pick);
+      await sync();
+      expect(screen.text(), pick).not.toContain("検査に通らなかった");
+      expect(two.here.git("rev-parse", "HEAD"), pick).toBe(two.here.git("rev-parse", "@{u}"));
+      expect([mine, placed].filter((name) => two.here.exists(name)), pick).toEqual(names);
+      if (names.some((name) => name === placed)) expect(two.remoteText(placed), pick).toBe(recordedWithMarkers("もう1台の直し"));
+    }
+  });
+
+  test("もう1台が元のフォルダーへ足した、印の残った話も、名前を変えたフォルダーへ入る", async () => {
+    const added = recordedWithMarkers("もう1台だけの話");
+    two.sendFromThere({ "本文/第9話.txt": added });
+    two.here.git("mv", two.inRepo("本文"), two.inRepo("原稿"));
+    two.here.git("commit", "-qm", "フォルダーの名前を変えた");
+    screen.picks.push("右", "右");
+    await sync();
+    expect(screen.text()).not.toContain("検査に通らなかった");
+    expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
+    expect(two.remoteText("原稿/第9話.txt")).toBe(added);
+  });
+
+  describe("番号のずらし方が2台で違う JSON（人物カードのほか）", () => {
+    const [one, three] = ["設定/memo/001.json", "設定/memo/003.json"];
+    const [fifth, sixth] = ["設定/memo/005.json", "設定/memo/006.json"];
+    const body = (fields: Record<string, string>): string =>
+      `${JSON.stringify({ ...Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`欄${at}`, `もとの${at}`])), ...fields }, null, 2)}\n`;
+    const other = `${JSON.stringify(Object.fromEntries(Array.from({ length: 12 }, (_, at) => [`丙${at}`, `丙の${at}`])), null, 2)}\n`;
+    const renumberApart = (id: Record<string, string>): void => {
+      two.sendFromThere({ [one]: body(id), [three]: other });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.sendFromThere({ [one]: undefined, [three]: undefined, [sixth]: body({ ...id, 欄10: "もう1台の直し" }), [fifth]: other });
+      two.here.remove(one);
+      two.here.write(fifth, body({ ...id, 欄1: "手元の直し" }));
+    };
+
+    test.each([["id が同じ", { id: "memo_001" }], ["id が無い", {}]])("%s：右を選んでも、読める JSON で残り、別の物の中身にならない", async (_name, id) => {
+      screen.answers.push("1件ずつ選ぶ");
+      renumberApart(id);
+      screen.picks.push("右", "右");
+      await sync();
+      // 合わせ終えて送れている（やめて戻ったのに、もう1台の分だけを見て「残った」と読まない）
+      expect(two.here.git("rev-parse", "HEAD")).toBe(two.here.git("rev-parse", "@{u}"));
+      expect(two.here.git("rev-list", "--merges", "-1", "HEAD").trim()).not.toBe("");
+      const now = JSON.parse(two.remoteText(sixth)) as Record<string, string>;
+      expect(now.欄10).toBe("もう1台の直し");
+      // 番号が無ければ同じ資料と言えないので、もう1台の記録のまま（手元の直しは履歴に残る）
+      expect(now.欄1).toBe("id" in id ? "手元の直し" : "もとの1");
+    });
+  });
+
   test.each(["訊くことが無い", "別の話が食い違う"])("もう1台が名前を変えただけの話があっても、分かれた分を合わせて送る（%s）", async (kind) => {
     const clash = kind === "別の話が食い違う";
     two.sendFromThere({

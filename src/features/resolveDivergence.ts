@@ -1101,9 +1101,11 @@ async function settleAdded(
 
   if (untouched && version && recorded !== undefined && recorded !== merged) {
     // 印が無く合わさった話は戻さない。2台の離れた直しが、ここにだけ両方入っていることがある。資料の JSON は、
-    // 別の人物の欄が混ざっていても印が付かないので、いつも戻す
-    if (file.toLowerCase().endsWith(".json") || (await isMarked())) {
-      const { restoreVersion } = await import("./renamedApart.js");
+    // 別の人物の欄が混ざっていても印が付かないので、**同じ資料どうしを合わせたと番号（id）で言えるときだけ**残す
+    const { isSameRecordMerged, restoreVersion } = await import("./renamedApart.js");
+    const isJson = file.toLowerCase().endsWith(".json");
+    const mixed = isJson && !(incoming === "MERGE_HEAD" && (await isSameRecordMerged(root, file, stage, run)));
+    if (mixed || (await isMarked())) {
       return (await restoreVersion(root, version, file, run)).ok;
     }
   }
@@ -1777,6 +1779,9 @@ async function filesWithMarkers(
  * 2026-12-24 までの取り込みは、印の入った原稿を記録して送ることがあった。それが GitHub にあるだけで
  * 止めると、この PC の別の話の直しまで、いつまでも送れない。印の行がどれも合わせる前の版（この PC か
  * GitHub）にあれば、この合流が作った印ではないので通す。印の残った話は `leftMarkers.ts` が知らせる。
+ *
+ * 片方がフォルダーごと名前を変えていると、git は話を新しいフォルダーへ置き直すので、同じ道には版が無い。
+ * **中身が、どちらかの記録に在るファイルとそっくり同じなら**、この合流は何も書き足していないので通す
  */
 async function markersFromThisMerge(
   root: string,
@@ -1786,6 +1791,13 @@ async function markersFromThisMerge(
 ): Promise<string[]> {
   const markerLines = (text: string): string[] =>
     text.split("\n").filter((line) => hasMarkerLines(line)).map((line) => line.trimEnd());
+  let recorded: Promise<Set<string>> | undefined;
+  /** どちらかの記録に、そっくり同じ中身のファイルが在るか。調べられなければ「無い」（検査で止まる側） */
+  const isRecordedAsIs = async (file: string): Promise<boolean> => {
+    recorded ??= blobsIn(root, ["HEAD", upstream], run);
+    const hashed = await run(["hash-object", "--", file], root, 15_000);
+    return hashed.code === 0 && (await recorded).has(hashed.stdout.trim());
+  };
   const made: string[] = [];
   for (const file of files) {
     const known = new Set<string>();
@@ -1794,9 +1806,25 @@ async function markersFromThisMerge(
       if (found.code === 0) for (const line of markerLines(found.stdout)) known.add(line);
     }
     const bytes = await readBytes(paths.join(root, file));
-    if (!bytes || markerLines(new TextDecoder().decode(bytes)).some((line) => !known.has(line))) made.push(file);
+    const isKnown = bytes && markerLines(new TextDecoder().decode(bytes)).every((line) => known.has(line));
+    if (!isKnown && !(bytes && (await isRecordedAsIs(file)))) made.push(file);
   }
   return made;
+}
+
+/** 記録に在るファイルの中身の番号（git の blob） */
+async function blobsIn(root: string, commits: readonly string[], run: GitCommandRunner): Promise<Set<string>> {
+  const found = new Set<string>();
+  for (const commit of commits) {
+    const listed = await run(["ls-tree", "-r", "-z", commit], root, 30_000);
+    if (listed.code !== 0) continue;
+    // 「モード 種類 番号<タブ>道」
+    for (const line of listed.stdout.split("\u0000")) {
+      const id = line.split("\t")[0]?.split(" ")[2];
+      if (id) found.add(id);
+    }
+  }
+  return found;
 }
 
 /** 作者の原稿・設定資料ではなく、製品が自分で書き足す記録か */

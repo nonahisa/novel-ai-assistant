@@ -15,6 +15,7 @@ import {
   atomicWriteFile,
   createManagedRecoveryPath,
   KeepingReplaceError,
+  keepRecoveryCopy,
   pruneManagedRecoveries,
   renameAndReplace,
   replaceKeepingRecovery,
@@ -278,6 +279,28 @@ export class CharacterStore {
     const recoveryPath = await this.moveToRecovery(id, snapshot.filePath);
     this.snapshots.delete(id);
     return recoveryPath;
+  }
+
+  /**
+   * 元のファイルをその場に残したまま、いまの中身を回復用の場所へ写す（人物を1人にまとめる手）。
+   * 続けて `saveOrUpdate` すると、同じ中身の控えを使い回す（2つは増えない）
+   */
+  async keepCopy(id: string): Promise<string> {
+    const snapshot = await this.verifiedSnapshot(id);
+    const bytes = await this.readFileIfExists(snapshot.filePath);
+    // 照らしてから読むまでに外で変わっていたら、控えの中身とハッシュが食い違い、［戻す］が効かなくなる
+    if (!bytes || hashBytes(bytes) !== snapshot.hash) {
+      throw new CharacterStoreError(`人物「${id}」は読み込み後に変更されています。`, "modified_externally");
+    }
+    try {
+      return (await keepRecoveryCopy(snapshot.filePath, bytes)).path;
+    } catch (error) {
+      throw new CharacterStoreError(
+        `人物「${id}」のファイルを退避できませんでした: ${messageOf(error)}`,
+        "io_error",
+        { recoveryPaths: [snapshot.filePath] }
+      );
+    }
   }
 
   /** 読み込んだときの控え。読み込んでいない・未保存の変更がある・外で変わっているなら投げる */

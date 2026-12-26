@@ -52,11 +52,12 @@ export function carryDecisions(
 ): { touched: ReadonlySet<string>; stuck: string[] } {
   if (typeof base.id !== "string" || !base.id.startsWith("char_")) return { touched: new Set(), stuck: [] };
   const start = { ...value };
+  const unsure = isPastFacetUnsure(base, reading, value);
   const untouched = (key: string): boolean => same(key, base[key], confirmed[key]);
   const renamed = carryRename(base, reading, value, same, untouched);
   carrySettledConflicts(base, reading, value, untouched, renamed);
   // 面を手直しした側の並びが、もう片側の操作と合わないのは当たり前なので、そのときは手直しした側のまま
-  const moved = carryPastFacets(base, reading, value, untouched) || !untouched("personalityFacets");
+  const moved = !unsure && (carryPastFacets(base, reading, value, untouched) || !untouched("personalityFacets"));
   return {
     touched: new Set(Object.keys(value).filter((key) => value[key] !== start[key])),
     stuck: moved ? [] : ["personalityFacets"],
@@ -184,11 +185,53 @@ function lastValue(changes: readonly Fields[]): string | undefined {
  * 引き継いでいる**ことを見る。作者が元の件を誤りとして落としたあとに読んだ、字の似た別の値と分けるため
  */
 export function isReworded(before: Fields, after: Fields, text: string): boolean {
-  const plain = (one: Fields): string => (typeof one[text] === "string" ? (one[text] as string).replace(/\s+/g, "") : "");
-  const [old, now] = [plain(before), plain(after)];
-  if (old === "" || old === now || !now.includes(old)) return false;
+  if (!holdsText(before, after, text)) return false;
   const [had, has] = [before.chapters, after.chapters];
   return Array.isArray(had) && Array.isArray(has) && had.length > 0 && had.every((one) => (has as unknown[]).includes(one));
+}
+
+/** `before` の字を、`after` がそっくり含むか（同じ字は数えない） */
+function holdsText(before: Fields, after: Fields, text: string): boolean {
+  const plain = (one: Fields): string => (typeof one[text] === "string" ? (one[text] as string).replace(/\s+/g, "") : "");
+  const [old, now] = [plain(before), plain(after)];
+  return old !== "" && old !== now && now.includes(old);
+}
+
+/**
+ * 話数の無い古い件で、言い方が詳しくなったのか、字の似た別の件なのかを**決められない**か。`isReworded` は話数で
+ * 見分けるので、話数が無いといつも「違う」と答える。作者の印が掛かっているときは、そう読まずに訊く
+ */
+export function mayBeReworded(before: Fields, after: Fields, text: string): boolean {
+  const undated = !Array.isArray(before.chapters) || before.chapters.length === 0;
+  return undated && holdsText(before, after, text);
+}
+
+/**
+ * もう片側で過去の面にした・戻した面が、**話数が無くて、手直しした側のどの面か（もう片側の元のどの面か）を
+ * 決められない**か。どちらかの側の抽出が、言い方を詳しくしたらしい形。移さずに済ませると、作者の操作が消える。
+ * 変わった先の面が言い換わったらしいときも、古い言い方の面を足すと同じ性格が2つに割れるので、決められないとみなす
+ */
+function isPastFacetUnsure(base: Fields, reading: Fields, value: Fields): boolean {
+  const [known, now, here] = [base, reading, value].map((one) => itemsOf(one, "personalityFacets"));
+  const has = (list: readonly Fields[], one: Fields): boolean => list.some((item) => item.value === one.value);
+  /** 詳しくなったらしい面。分かれる前からある別の面は、字を含んでいても違う */
+  const candidates = (list: readonly Fields[], before: Fields): Fields[] =>
+    list.filter((one) => !has(known, one) && mayBeReworded(before, one, "value"));
+  const rewordedHere = (before: Fields): boolean => !has(here, before) && candidates(here, before).length > 0;
+  /** 変わった先の面が、手直しした側と、もう片側とで言い方が違うらしいか */
+  const isTargetUnsure = (next: unknown): boolean => {
+    const target = known.find((one) => one.value === next);
+    if (target) return rewordedHere(target);
+    // もう片側で詳しくなったあとの言い方を指している。手直しした側にもその言い方が在れば、迷わない
+    if (here.some((one) => one.value === next)) return false;
+    return known.some((before) => !has(now, before) && candidates(now, before).some((one) => one.value === next));
+  };
+  return known.some((before) => {
+    const after = now.find((one) => one.value === before.value);
+    if (!after) return candidates(now, before).some((one) => one.supersededBy !== before.supersededBy);
+    if (after.supersededBy === before.supersededBy) return false;
+    return rewordedHere(before) || (typeof after.supersededBy === "string" && isTargetUnsure(after.supersededBy));
+  });
 }
 
 /**

@@ -124,7 +124,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
   );
   if (!confirmed) return;
 
-  // 書く順番（残す側を退避 → 作る → 取り下げ側を退避）と失敗の文は core の1か所
+  // 書く順番（残す側の控え → 書き換え → 取り下げ側を退避）と失敗の文は core の1か所
   // （`applyCharacterUnify`）。設定資料パネルの候補の欄も同じものを通る
   let absorbRecoveryPath: string;
   let pendingNote: string;

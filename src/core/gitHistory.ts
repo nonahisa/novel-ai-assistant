@@ -1,4 +1,5 @@
 import { runGit, runGitForPaths, WORKTREE_WRITE_TIMEOUT_MS, type GitCommandRunner } from "./git";
+import { IGNORED_CHECK_FAILED, isSameFile, readIgnoredCollisions } from "./ignoredCollisions";
 
 /**
  * 過去の版から原稿を戻すための問い合わせ（設計書5.5.10）。
@@ -66,6 +67,12 @@ export function parseCommitLog(stdout: string): CommitEntry[] {
   return entries;
 }
 
+/**
+ * 復元の書き戻しから、同期から外す設定（`.gitignore`）を除く。戻すと、いままで外してあった私物のファイルが
+ * 「戻した」記録に入り、次の送信で外へ出る
+ */
+const KEEP_IGNORE_RULES = ":(exclude,glob)**/.gitignore";
+
 export interface RestorePlan {
   /** その版と今とで中身が違うファイル */
   changed: string[];
@@ -94,6 +101,8 @@ export function isEmptyPlan(plan: RestorePlan): boolean {
  * 書庫（1つの置き場に作品が複数）では全部の作品ぶんが置き場の根からの道で返り、窓の件数が違ううえ、
  * `restoreToCommit` が消す所で止まる（2026-12-24 に再現）。改名は「消える」と「復活する」に分けて数える
  *
+ * **同期から外す設定（`.gitignore`）は戻さないので、数えない**（`KEEP_IGNORE_RULES`）
+ *
  * @throws 調べられなかったとき。空を返すと「今と同じ」と読まれる
  */
 export async function planRestore(
@@ -107,7 +116,13 @@ export async function planRestore(
     LOCAL_TIMEOUT_MS
   );
   if (result.code !== 0) throw new Error(failureDetail(result.stderr, result.stdout));
-  return parseNameStatus(result.stdout);
+  const plan = parseNameStatus(result.stdout);
+  const kept = (file: string): boolean => file.split("/").at(-1) !== ".gitignore";
+  return {
+    changed: plan.changed.filter(kept),
+    addedSince: plan.addedSince.filter(kept),
+    removedSince: plan.removedSince.filter(kept),
+  };
 }
 
 /**
@@ -154,6 +169,29 @@ export interface RestoreResult {
   detail?: string;
   /** 本文は書き戻したが、あとで増えたファイルを消し切れていない */
   partial?: true;
+  /** 途中で失敗し、書き戻し済みの話を戻す前の内容へ返し切れていない */
+  mixed?: true;
+  /** 戻すと消える、同期から外してあるファイル（置き場の根からの道）。**何も書き戻していない** */
+  ignored?: string[];
+}
+
+/**
+ * 戻すと上書きされる、**いまは同期から外してあるファイル**（置き場の根からの道。設計書5.5.10）。
+ * 調べられなければ undefined（戻さないこと）。
+ *
+ * git の `checkout` は、外してあるファイルを何も言わずに上書きする。履歴に無いので、戻す前の自動保存にも残らない。
+ */
+export async function findIgnoredOverwrites(
+  cwd: string,
+  commit: string,
+  run: GitCommandRunner = runGit
+): Promise<string[] | undefined> {
+  // 戻すのはこの作品だけ。書庫のほかの作品にあるもので止めない
+  const prefix = await run(["rev-parse", "--show-prefix"], cwd, LOCAL_TIMEOUT_MS);
+  if (prefix.code !== 0) return undefined;
+  // 落とすのは行の終わりだけ（名前の頭や末尾の空白まで落とすと、1つも当たらなくなる）
+  const within = prefix.stdout.replace(/\r?\n$/, "");
+  return (await readIgnoredCollisions(cwd, commit, "replace", run, within))?.stop;
 }
 
 /**
@@ -169,18 +207,49 @@ export async function restoreToCommit(
   plan: RestorePlan,
   run: GitCommandRunner = runGit
 ): Promise<RestoreResult> {
-  const restored = await run(["checkout", commit, "--", "."], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  // 窓を出す前にも見るが、戻す前の自動保存が「同期から外した」を記録して、初めて当たる形がある
+  const ignored = await findIgnoredOverwrites(cwd, commit, run);
+  if (!ignored) return { ok: false, detail: `${IGNORED_CHECK_FAILED}。` };
+  if (ignored.length > 0) return { ok: false, ignored };
+
+  // その版に在る名前の全部。変わっていない話も要る（いまの記録に `Foo.txt` と `foo.txt` が両方あることがある）
+  const listed = await run(["ls-tree", "-r", "-z", "--name-only", commit], cwd, LOCAL_TIMEOUT_MS);
+  if (listed.code !== 0) return { ok: false, detail: failureDetail(listed.stderr, listed.stdout) };
+  const { gone, renamed } = await splitCaseRenames(cwd, plan, listed.stdout.split("\0").filter((name) => name !== ""));
+
+  // 途中で失敗したら元へ戻せるように、書き戻す前の様子を控える
+  const undo = await prepareUndo(cwd, commit, renamed, run);
+  // **先に**ディスクの名前を戻す。全角の大小だけの改名（Ａ → ａ）は git が同じファイルと見抜けず、
+  // 「File exists」で書き戻しごと止まる
+  await renameOnDisk(cwd, renamed.map(({ before, now }) => ({ from: now, to: before })));
+
+  const restored = await run(["checkout", commit, "--", ".", KEEP_IGNORE_RULES], cwd, WORKTREE_WRITE_TIMEOUT_MS);
   if (restored.code !== 0) {
-    return { ok: false, detail: failureDetail(restored.stderr, restored.stdout) };
+    const detail = failureDetail(restored.stderr, restored.stdout);
+    return (await undo()) ? { ok: false, detail } : { ok: false, mixed: true, detail };
   }
 
-  if (plan.addedSince.length > 0) {
+  if (renamed.length > 0) {
+    // ディスクの上では、いま戻したファイルそのもの。**git の控えからだけ外す**（ファイルを消すと、戻した話が消える）
+    const dropped = await runGitForPaths(
+      run,
+      ["rm", "--cached", "--force", "--quiet", "--ignore-unmatch"],
+      renamed.map(({ now }) => `:(literal)${now}`),
+      cwd,
+      WORKTREE_WRITE_TIMEOUT_MS
+    );
+    if (dropped.code !== 0) {
+      return { ok: false, partial: true, detail: failureDetail(dropped.stderr, dropped.stdout) };
+    }
+  }
+
+  if (gone.length > 0) {
     // `:(literal)`：名前の [ ] や * を「似た名前ぜんぶ」と読ませない（別の話まで消える）。
     // `--ignore-unmatch`：窓を見せたあとに作者が消していた話は、もう無いだけなので止めない
     const removed = await runGitForPaths(
       run,
       ["rm", "--force", "--quiet", "--ignore-unmatch"],
-      plan.addedSince.map((file) => `:(literal)${file}`),
+      gone.map((file) => `:(literal)${file}`),
       cwd,
       WORKTREE_WRITE_TIMEOUT_MS
     );
@@ -189,6 +258,92 @@ export async function restoreToCommit(
     }
   }
   return { ok: true };
+}
+
+/** 大文字と小文字だけの改名。`before` が戻す名前、`now` がいまの名前 */
+interface CaseRename {
+  before: string;
+  now: string;
+}
+
+/**
+ * あとで増えたファイルを、消してよいものと、**その版の話と大文字小文字だけが違う名前**に分ける。Windows・Mac では
+ * 2つの名前が同じ1つのファイルを指すので、いまの名前で消すと、戻したばかりの話が消える
+ */
+async function splitCaseRenames(
+  cwd: string,
+  plan: RestorePlan,
+  wanted: readonly string[]
+): Promise<{ gone: string[]; renamed: CaseRename[] }> {
+  const keyOf = (file: string): string => file.normalize("NFC").toLowerCase();
+  const byKey = new Map(wanted.map((file) => [keyOf(file), file]));
+  const gone: string[] = [];
+  const renamed: CaseRename[] = [];
+  for (const now of plan.addedSince) {
+    const before = byKey.get(keyOf(now));
+    // 大文字と小文字を分ける置き場（Linux など）では別々のファイルなので、今までどおり消す
+    if (before !== undefined && (await isSameFile(`${cwd}/${before}`, `${cwd}/${now}`))) renamed.push({ before, now });
+    else gone.push(now);
+  }
+  return { gone, renamed };
+}
+
+/** ディスクの上の名前の大文字小文字を替える。できなくても止めない（ほかのアプリが開いているなど） */
+async function renameOnDisk(cwd: string, names: readonly { from: string; to: string }[]): Promise<void> {
+  if (names.length === 0) return;
+  const { rename } = await import("node:fs/promises");
+  for (const { from, to } of names) await rename(`${cwd}/${from}`, `${cwd}/${to}`).catch(() => undefined);
+}
+
+/**
+ * 書き戻しが途中で失敗したときに、**書き戻し済みの話を、戻す前の内容へ返す**手を用意する。
+ *
+ * git の `checkout` は、1つのファイルで失敗しても、ほかの話はもう古い内容に替えている。そのままだと、次の同期が
+ * 古い内容を最新として記録し、もう1台の新しい文も古くする。返すのは**選んだ版と同じ中身になった話だけ**——
+ * 待っている間に作者が打った字には触らない。
+ *
+ * @returns 全部返せたら true
+ */
+async function prepareUndo(
+  cwd: string,
+  commit: string,
+  renamed: readonly CaseRename[],
+  run: GitCommandRunner
+): Promise<() => Promise<boolean>> {
+  // 作者に見せた数えは自動保存の前のもの。返す相手は、いまの記録（HEAD）から数え直す
+  const plan = await planRestore(cwd, commit, run).catch(() => undefined);
+  const { lstat, unlink } = await import("node:fs/promises");
+  const absent: string[] = [];
+  for (const file of plan?.removedSince ?? []) {
+    const isThere = await lstat(`${cwd}/${file}`).then(() => true, () => false);
+    if (!isThere) absent.push(file);
+  }
+  return async () => {
+    if (!plan) return false;
+    const compared = await run(["diff", "--relative", "--no-renames", "--name-only", "-z", commit, "--", "."], cwd, LOCAL_TIMEOUT_MS);
+    if (compared.code !== 0) return false;
+    const untouched = new Set(compared.stdout.split("\0"));
+    const written = (file: string): boolean => !untouched.has(file);
+
+    await renameOnDisk(cwd, renamed.map(({ before, now }) => ({ from: before, to: now })));
+    const back = [
+      ...plan.changed.filter(written),
+      ...renamed.filter(({ before }) => written(before)).map(({ now }) => now),
+    ].map((file) => `:(literal)${file}`);
+    // 控え（索引）を先に戻す。鍵が残っていて戻せなくても、控えが変わっていなければ構わない
+    const reset = await run(["reset", "-q", "--", "."], cwd, LOCAL_TIMEOUT_MS);
+    let ok = reset.code === 0 || (await run(["diff", "--cached", "--quiet", "HEAD", "--", "."], cwd, LOCAL_TIMEOUT_MS)).code === 0;
+    if (back.length > 0) {
+      const returned = await runGitForPaths(run, ["checkout", "HEAD"], back, cwd, WORKTREE_WRITE_TIMEOUT_MS);
+      ok = returned.code === 0 && ok;
+    }
+    // いまは無いはずの話。書き戻す前に無かったと確かめてあるものだけ消す（中身はその版の履歴に在る）
+    for (const file of absent.filter(written)) {
+      const removed = await unlink(`${cwd}/${file}`).then(() => true, (error: { code?: unknown }) => error.code === "ENOENT");
+      ok = removed && ok;
+    }
+    return ok;
+  };
 }
 
 function failureDetail(stderr: string, stdout: string): string {

@@ -59,17 +59,30 @@ export const PULL_INTERRUPTED =
  * 取り込むと上書きされて戻せないので、取り込まずに止めて名前を見せる
  */
 export function describeIgnoredCollision(files: readonly string[]): string {
+  return (
+    "このパソコンで同期から外してあるものと、同じ名前で中身の違うものが、GitHub から届いています。" +
+    "取り込むとこのパソコンの分が消えるので、取り込まずに止めました。\n" +
+    `${listIgnored(files)}\n` +
+    "このパソコンの、上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度押してください。"
+  );
+}
+
+/** 「復元」で、同じ形のとき（`findIgnoredOverwrites`）。外してあるものは、戻す前の自動保存にも残らない */
+export function describeIgnoredByRestore(files: readonly string[]): string {
+  return (
+    "いまは同期から外してあるファイルが、選んだ時点のものと入れ替わって消えるので、以前の状態へは戻していません。" +
+    `原稿には手を触れていません。\n${listIgnored(files)}\n` +
+    "上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度「復元」を押してください。"
+  );
+}
+
+function listIgnored(files: readonly string[]): string {
   // フォルダーは末尾が「/」で来る（中身ごと消える形）
   const shown = files
     .slice(0, 5)
     .map((file) => (file.endsWith("/") ? `・${file.slice(0, -1)}（フォルダー）` : `・${file}`));
   const rest = files.length - shown.length;
-  return (
-    "このパソコンで同期から外してあるものと、同じ名前で中身の違うものが、GitHub から届いています。" +
-    "取り込むとこのパソコンの分が消えるので、取り込まずに止めました。\n" +
-    `${shown.join("\n")}${rest > 0 ? `\nほか ${rest}件` : ""}\n` +
-    "このパソコンの、上の名前のファイルやフォルダーの名前を変えるか、別の場所へ移してから、もう一度押してください。"
-  );
+  return `${shown.join("\n")}${rest > 0 ? `\nほか ${rest}件` : ""}`;
 }
 
 /** 同じことを、開いたときの点検の1行の知らせ（括弧の中）に収める形。名前と直し方は、押したときに全部出る */

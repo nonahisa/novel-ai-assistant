@@ -20,7 +20,7 @@ import {
   settlePendingRejectedValues,
   sortChanges,
 } from "./recordChanges";
-import { carryDecisions, isReworded, relationDisagreements } from "./recordFieldCarry";
+import { carryDecisions, isReworded, mayBeReworded, relationDisagreements } from "./recordFieldCarry";
 import {
   AUTHOR,
   AUTHOR_OR_UNKNOWN,
@@ -275,6 +275,7 @@ const isFixed = (rule: ItemRule, item: unknown): boolean =>
 /** 両側とも抽出の読みの並びを、件ごとに足し合わせる */
 function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: Sides): PickedEntry {
   const [base, ours, theirs] = [b, o, t].map((side) => itemsByKey(rule, side));
+  if (isMarkUnsure(rule, base, ours, theirs) || isMarkUnsure(rule, base, theirs, ours)) return ASK;
   const reworded = new Set([...alignRefined(rule, base, ours, theirs, sides), ...alignRefined(rule, base, theirs, ours, sides)]);
   const merged = mergeByKey(base, ours, theirs, (one) => {
     if (sameItem(rule, one.o, one.t) || sameItem(rule, one.b, one.t)) return picked(one.o);
@@ -294,7 +295,59 @@ function mergeItems(rule: ItemRule, b: unknown, o: unknown, t: unknown, sides: S
     if (!isRecord(one.o) || !isRecord(one.t)) return picked(sides.newerIsTheirs ? one.t : one.o);
     return mergeInside((key) => rule.parts?.[key] ?? { kind: "value" }, one.b, one.o, one.t, sides);
   });
-  return merged.kind === "conflict" ? merged : picked([...merged.entries.values()]);
+  return merged.kind === "conflict" ? merged : picked(followRewordedMarks(rule, base, merged.entries));
+}
+
+/**
+ * もう片側（`other`）で作者が印を付けた・外した件が、`side` では言い方が変わったらしいのに、**話数が無くて
+ * 決められない**か。寄せずに済ませると印が消え、同じ性格が今の面にも過去の面にもなる。
+ * **印の指す先（変わった先の面）の言い方が変わったらしいとき**も同じ——印は、もう無い言い方を指したままになる
+ */
+function isMarkUnsure(
+  rule: ItemRule,
+  base: ReadonlyMap<string, unknown>,
+  side: ReadonlyMap<string, unknown>,
+  other: ReadonlyMap<string, unknown>
+): boolean {
+  const refined = rule.refined;
+  const mark = refined?.mark;
+  if (!refined || !mark) return false;
+  const seemsReworded = (key: string, before: Fields): boolean =>
+    !side.has(key) &&
+    [...side].some(
+      ([at, item]) => !base.has(at) && !other.has(at) && isRecord(item) && mayBeReworded(before, item, refined.text)
+    );
+  return [...base].some(([key, before]) => {
+    const marked = other.get(key);
+    if (!isRecord(before) || !isRecord(marked) || marked[mark] === before[mark]) return false;
+    if (seemsReworded(key, before)) return true;
+    const target = [...base].find(([, one]) => isRecord(one) && one[refined.text] === marked[mark]);
+    return target !== undefined && isRecord(target[1]) && seemsReworded(target[0], target[1]);
+  });
+}
+
+/**
+ * 言い方が詳しくなった件を指している印を、新しい言い方へ付け替える。印は相手の字で指すので、寄せただけでは、
+ * もう無い言い方（「臆病 → 勇敢」の「勇敢」）を指したまま残る
+ */
+function followRewordedMarks(
+  rule: ItemRule,
+  base: ReadonlyMap<string, unknown>,
+  entries: ReadonlyMap<string, unknown>
+): unknown[] {
+  const items = [...entries.values()];
+  const { text, mark } = rule.refined ?? {};
+  if (!text || !mark) return items;
+  const remains = (value: unknown): boolean => items.some((one) => isRecord(one) && one[text] === value);
+  const renamed = new Map<unknown, unknown>();
+  // 寄せた件は、分かれる前の件の鍵のまま入っている（`alignRefined`）
+  for (const [key, before] of base) {
+    const now = entries.get(key);
+    if (isRecord(before) && isRecord(now) && now[text] !== before[text] && !remains(before[text])) {
+      renamed.set(before[text], now[text]);
+    }
+  }
+  return items.map((one) => (isRecord(one) && renamed.has(one[mark]) ? { ...one, [mark]: renamed.get(one[mark]) } : one));
 }
 
 /**
@@ -558,8 +611,15 @@ function keepRejectedOut(
       { ...holder, rejectedValues } as unknown as Character,
       { ...value, conflicts: list(value, "conflicts"), changes: list(value, "changes") } as unknown as Character
     );
+    // 作者が確定した変化は、同じ値の「誤り」が在っても外さない。ここまで来た矛盾は、分かれる前から両方在ったもの
+    // （この合わせでできた矛盾は、先に訊いている）。1.32.2 までの合わせが、両方を残した資料を作っていた
+    const left = new Set<unknown>(character.changes);
+    const rule = RECORD_FIELDS.changes;
+    const changes = list(value, "changes").filter(
+      (one) => left.has(one) || (rule.kind === "list" && isFixed(rule.item, one))
+    );
     for (const key of [...CHARACTER_TEXT_FIELDS, "conflicts", "changes"] as const) {
-      if (value[key] !== undefined) put(key, character[key]);
+      if (value[key] !== undefined) put(key, key === "changes" ? changes : character[key]);
     }
   }
   if (Array.isArray(value.relations)) {

@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, test } from "vitest";
-import { listCommits, planRestore } from "../../../src/core/gitHistory";
+import * as fs from "node:fs";
+import * as nodePath from "node:path";
+import { listCommits, planRestore, restoreToCommit } from "../../../src/core/gitHistory";
 import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import { restoreFromHistory } from "../../../src/features/gitRestore";
 import {
@@ -111,6 +113,208 @@ describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
     await restoreFirst();
     expect(screen.text()).toContain("の状態に戻しました。");
     expect(one.here.exists(THIRD)).toBe(false);
+  });
+
+  describe("その時点には在って、いまは同期から外してあるファイル", () => {
+    const MEMO = "メモ/覚え書き.txt";
+    const OLD = "むかし同期していた覚え書き\n";
+    const MINE = "そのあと書き足した覚え書き\n";
+    const exclude = (line: string): void =>
+      fs.appendFileSync(nodePath.join(one.here.root, ".git", "info", "exclude"), `\n${line}\n`);
+    const restorePrevious = async (): Promise<void> => {
+      const commits = await listCommits(one.here.work);
+      screen.picks.push(commits[1].date);
+      screen.answers.push("戻す");
+      await restoreFromHistory(one.work, { works: one.works });
+    };
+    /** 送っていた覚え書きを、あとから同期の対象から外す */
+    const stopTracking = (record: boolean): void => {
+      one.here.write(MEMO, OLD);
+      save("覚え書きも同期する");
+      exclude("メモ/");
+      one.here.git("rm", "-q", "--cached", one.inRepo(MEMO));
+      one.here.write(EPISODE, episode("書き直した二行目"));
+      if (record) save("覚え書きを同期から外す");
+    };
+
+    test("上書きせず、何も変える前に名前を挙げて止める。動かせば戻せる", async () => {
+      stopTracking(true);
+      one.here.write(MEMO, MINE);
+      one.here.write(OTHER_EPISODE, "書きかけの別の話。\n");
+      const before = one.here.git("rev-parse", "HEAD");
+      await restorePrevious();
+
+      expect(one.here.read(MEMO)).toBe(MINE);
+      expect(screen.text()).toContain("同期から外してある");
+      expect(screen.text()).toContain(MEMO);
+      expect(screen.text()).not.toContain("の状態に戻しました。");
+      expect(one.here.read(EPISODE)).toBe(episode("書き直した二行目"));
+      expect(one.here.read(OTHER_EPISODE)).toBe("書きかけの別の話。\n");
+      expect(one.here.git("rev-parse", "HEAD")).toBe(before);
+
+      fs.renameSync(nodePath.join(one.here.work, MEMO), nodePath.join(one.here.work, "メモ/私の覚え書き.txt"));
+      screen.reset();
+      await restorePrevious();
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(one.here.read(MEMO)).toBe(OLD);
+      expect(one.here.read("メモ/私の覚え書き.txt")).toBe(MINE);
+    });
+
+    test("外したことをまだ記録していなくても、上書きしない", async () => {
+      one.here.write(EPISODE, episode("一度目の直し"));
+      save("一度目の直し");
+      stopTracking(false);
+      one.here.write(MEMO, MINE);
+      const commits = await listCommits(one.here.work);
+      // 戻す前の自動保存が、外したことを記録する。そのあとの書き戻しで上書きされる形
+      const plan = await planRestore(one.here.work, commits[0].id);
+      const { commitAll } = await import("../../../src/core/gitSetup");
+      expect((await commitAll(one.here.work, "復元の前に自動保存", runGit, { acceptDeleted: "all" })).ok).toBe(true);
+      expect(await restoreToCommit(one.here.work, commits[0].id, plan)).toMatchObject({ ok: false, ignored: [one.inRepo(MEMO)] });
+      expect(one.here.read(MEMO)).toBe(MINE);
+    });
+
+    test("中身が同じなら、止めずに戻す", async () => {
+      stopTracking(true);
+      await restorePrevious();
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(one.here.read(MEMO)).toBe(OLD);
+      expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    });
+
+    test("ほかの作品で外してあるファイルでは止めない", async () => {
+      if (!other()) return;
+      const elsewhere = nodePath.join(one.here.root, "作品A", "メモ.txt");
+      fs.writeFileSync(elsewhere, OLD);
+      save("ほかの作品の覚え書き");
+      exclude("作品A/メモ.txt");
+      one.here.git("rm", "-q", "--cached", "作品A/メモ.txt");
+      one.here.write(EPISODE, episode("書き直した二行目"));
+      save("外す");
+      fs.writeFileSync(elsewhere, MINE);
+      await restorePrevious();
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+      expect(fs.readFileSync(elsewhere, "utf8")).toBe(MINE);
+    });
+  });
+
+  test("大文字と小文字だけの改名が履歴にあっても、戻した話を消さない", async () => {
+    one.here.write("本文/Memo.txt", "はじめの文。\n");
+    save("英字の名前の話");
+    one.here.git("mv", one.inRepo("本文/Memo.txt"), one.inRepo("本文/MEMO.txt"));
+    one.here.write("本文/MEMO.txt", "あとの文。\n");
+    save("大文字にした");
+    const commits = await listCommits(one.here.work);
+    screen.picks.push(commits[1].date);
+    screen.answers.push("戻す");
+    await restoreFromHistory(one.work, { works: one.works });
+
+    expect(screen.text()).toContain("の状態に戻しました。");
+    expect(one.here.read("本文/Memo.txt")).toBe("はじめの文。\n");
+    expect(fs.readdirSync(nodePath.join(one.here.work, "本文")).filter((name) => /memo/i.test(name))).toEqual(["Memo.txt"]);
+    expect(one.here.git("ls-files", "-z").split("\0").filter((name) => /memo/i.test(name))).toEqual([one.inRepo("本文/Memo.txt")]);
+    expect(one.here.git("status", "--porcelain")).toBe("");
+  });
+
+  test("全角の大文字と小文字だけの改名（git は同じファイルと見抜けない）でも、止まらずに戻る", async () => {
+    one.here.write("本文/第1話ａ.txt", "はじめの文。\n");
+    one.here.write("本文/第9話.txt", "九のはじめ。\n");
+    save("はじめ");
+    fs.renameSync(nodePath.join(one.here.work, "本文/第1話ａ.txt"), nodePath.join(one.here.work, "本文/第1話Ａ.txt"));
+    one.here.write("本文/第1話Ａ.txt", "あとの文。\n");
+    one.here.write("本文/第9話.txt", "九のあと。\n");
+    save("あと");
+    const commits = await listCommits(one.here.work);
+    screen.picks.push(commits[1].date);
+    screen.answers.push("戻す");
+    await restoreFromHistory(one.work, { works: one.works });
+
+    expect(screen.text()).toContain("の状態に戻しました。");
+    expect(one.here.read("本文/第1話ａ.txt")).toBe("はじめの文。\n");
+    expect(one.here.read("本文/第9話.txt")).toBe("九のはじめ。\n");
+    expect(one.here.git("ls-files", "-z").split("\0").filter((name) => name.includes("第1話"))).toContain(one.inRepo("本文/第1話ａ.txt"));
+    expect(one.here.git("ls-files", "-z")).not.toContain("第1話Ａ");
+    expect(one.here.git("status", "--porcelain")).toBe("");
+  });
+
+  test("いまの記録に大文字小文字だけ違う名前が2つあっても、戻した話を消さない", async () => {
+    one.here.write("本文/Foo.txt", "はじめの文。\n");
+    save("はじめ");
+    one.here.write("本文/Foo.txt", "あとの文。\n");
+    one.here.git("add", "-A");
+    const id = one.here.git("hash-object", "-w", "--", one.inRepo("本文/Foo.txt")).trim();
+    one.here.git("-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", `100644,${id},${one.inRepo("本文/foo.txt")}`);
+    one.here.git("commit", "-qm", "名前が2つ");
+    const commits = await listCommits(one.here.work);
+    screen.picks.push(commits[1].date);
+    screen.answers.push("戻す");
+    await restoreFromHistory(one.work, { works: one.works });
+
+    expect(one.here.read("本文/Foo.txt")).toBe("はじめの文。\n");
+    expect(one.here.git("ls-files", "-z").split("\0").filter((name) => /foo/i.test(name))).toEqual([one.inRepo("本文/Foo.txt")]);
+  });
+
+  /** 書き戻しの途中で失敗した形。`paths` の分だけ本当に書き戻してから、失敗と答える */
+  const failMidway = (paths: string[], during: () => void = () => undefined): GitCommandRunner => async (args, cwd, ...rest) => {
+    if (args[0] !== "checkout" || args[1] === "HEAD") return runGit(args, cwd, ...rest);
+    await runGit(["checkout", args[1], "--", ...paths], cwd, ...rest);
+    during();
+    return { code: 1, stdout: "", stderr: "error: unable to create file" };
+  };
+
+  test.each([[["."]], [["本文/第9話.txt", "本文/消した話.txt"]]])("書き戻しが途中で失敗したら、書き戻し済みの話を元へ返す（%s）", async (paths) => {
+    one.here.write("本文/第8話.txt", "八のはじめ。\n");
+    one.here.write("本文/第9話.txt", "九のはじめ。\n");
+    one.here.write("本文/消した話.txt", "消した話。\n");
+    save("はじめ");
+    one.here.write("本文/第8話.txt", "八のあと。\n");
+    one.here.write("本文/第9話.txt", "九のあと。\n");
+    one.here.write("本文/第10話.txt", "十話。\n");
+    fs.rmSync(nodePath.join(one.here.work, "本文/消した話.txt"));
+    save("あと");
+    const [, first] = await listCommits(one.here.work);
+    const plan = await planRestore(one.here.work, first.id);
+    const result = await restoreToCommit(one.here.work, first.id, plan, failMidway(paths));
+
+    expect(result).toMatchObject({ ok: false });
+    expect(result.mixed).toBeUndefined();
+    expect(one.here.read("本文/第8話.txt")).toBe("八のあと。\n");
+    expect(one.here.read("本文/第9話.txt")).toBe("九のあと。\n");
+    expect(one.here.read("本文/第10話.txt")).toBe("十話。\n");
+    expect(one.here.exists("本文/消した話.txt")).toBe(false);
+    expect(one.here.git("status", "--porcelain")).toBe("");
+  });
+
+  test("途中で失敗したとき、待っている間に作者が打った字は残す", async () => {
+    one.here.write("本文/第9話.txt", "九のはじめ。\n");
+    save("はじめ");
+    one.here.write("本文/第9話.txt", "九のあと。\n");
+    save("あと");
+    const [, first] = await listCommits(one.here.work);
+    const plan = await planRestore(one.here.work, first.id);
+    const typed = (): void => one.here.write("本文/第9話.txt", "いま打った字。\n");
+    await restoreToCommit(one.here.work, first.id, plan, failMidway(["."], typed));
+    expect(one.here.read("本文/第9話.txt")).toBe("いま打った字。\n");
+  });
+
+  test("同期から外す設定を足す前へ戻しても、外してあるファイルは記録に入らない", async () => {
+    one.here.write("本文/第9話.txt", "九のはじめ。\n");
+    save("はじめ");
+    one.here.write(".gitignore", "/私物.txt\n");
+    one.here.write("私物.txt", "人に見せない覚え書き。\n");
+    one.here.write("本文/第9話.txt", "九のあと。\n");
+    save("外す設定を足した");
+    const commits = await listCommits(one.here.work);
+    screen.picks.push(commits[1].date);
+    screen.answers.push("戻す");
+    await restoreFromHistory(one.work, { works: one.works });
+
+    expect(one.here.read("本文/第9話.txt")).toBe("九のはじめ。\n");
+    expect(one.here.read("私物.txt")).toBe("人に見せない覚え書き。\n");
+    expect(one.here.git("ls-files", "-z")).not.toContain("私物");
+    expect(one.here.read(".gitignore")).toBe("/私物.txt\n");
+    expect(one.here.git("status", "--porcelain")).toBe("");
   });
 
   test("名前に [ ] を含む話を消すとき、似た名前の別の話を巻き込まない", async () => {

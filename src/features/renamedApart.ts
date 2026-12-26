@@ -93,6 +93,35 @@ async function isSameStory(
   return ids.length < 2 || ids[0] === ids[1];
 }
 
+/**
+ * 片方だけにある JSON に git が合わせた中身を置いたとき、それが**同じ資料どうしを合わせたもの**か。
+ *
+ * git は、中身の似た別の資料を1組と取り違えて、別の人物の欄を混ぜることがある。番号（`id`）が、分かれる前・
+ * このパソコン・もう1台・合わさった中身の4つともで同じときだけ true。番号の無い資料・読めない資料・
+ * 調べられないときは false（その側の記録へ戻す）
+ */
+export async function isSameRecordMerged(
+  folder: string,
+  file: string,
+  stage: 2 | 3,
+  run: GitCommandRunner
+): Promise<boolean> {
+  const which = stage === 2 ? "here" : "there";
+  const pairs = (await readRenamedApart(folder, run)).filter((one) => one[which] === file);
+  if (pairs.length !== 1) return false;
+  const base = await run(["merge-base", "HEAD", "MERGE_HEAD"], folder, TIMEOUT_MS);
+  if (base.code !== 0) return false;
+  const [{ from, here, there }] = pairs;
+  const ids = new Set<unknown>();
+  for (const version of [`${base.stdout.trim()}:${from}`, `HEAD:${here}`, `MERGE_HEAD:${there}`, `:${stage}:${file}`]) {
+    const shown = await run(["show", version], folder, TIMEOUT_MS);
+    if (shown.code !== 0) return false;
+    ids.add(readId(shown.stdout));
+  }
+  const [id] = ids;
+  return ids.size === 1 && typeof id === "string" && id !== "";
+}
+
 function readId(text: string): unknown {
   try {
     const parsed: unknown = JSON.parse(text);

@@ -6,8 +6,9 @@ import type { WorkEntry } from "../models/types";
 import { canRunProcesses } from "../core/runtime";
 import {
   atomicWriteFile,
-  createManagedRecoveryPath,
+  KeepingReplaceError,
   pruneManagedRecoveries,
+  replaceKeepingRecovery,
 } from "../core/atomicWrite";
 import {
   AI_INSTRUCTION_TARGETS,
@@ -23,6 +24,7 @@ import {
 import type { AiInstructionUsage } from "../core/aiInstructionUsage";
 import { AiInstructionUsageStore } from "../core/aiInstructionUsageStore";
 import { hashBytes } from "../core/hash";
+import { readBytesIfExists } from "../core/ledgerRead";
 import { PAGE_TEMPLATES } from "../core/outboxTemplate";
 // **保管庫の場所は1か所で決める**（助言方針の控えも同じ場所へ置くため）
 import { globalStorageRoot } from "./globalStoragePath";
@@ -559,22 +561,18 @@ async function askAboutExisting(
 }
 
 /**
- * 1つのファイルを置く。**「退避 → 新規作成」**の形（実装ルール2）。
- *
- * `atomicWriteFile` を `mode: "replace"` で呼ばない——あの経路は必ず失敗する
- * （正規ファイルへ触れずに提案を回復パスへ残す設計）。`core/plotFile.ts` と
- * 同じ手順を踏む。
+ * 1つのファイルを置く。在れば `replaceFile` で置き換え、無ければ新しく作る（実装ルール2）。
  */
-async function placeDocument(
+export async function placeDocument(
   target: string,
   body: string,
   keepBackup: boolean
 ): Promise<string> {
   const bytes = new TextEncoder().encode(body);
-  const current = await readIfExists(target);
+  const current = await readBytesIfExists(target);
 
   if (current !== undefined) {
-    if (current === body) return "同じ中身が置いてあったので、触っていません";
+    if (new TextDecoder("utf-8").decode(current) === body) return "同じ中身が置いてあったので、触っていません";
     await replaceFile(target, bytes, current, keepBackup);
     return keepBackup ? "退避してから置き換えました" : "置き換えました";
   }
@@ -590,7 +588,7 @@ async function placeDocument(
  * 既にあるファイルは**必ず退避してから**書き換える——他の道具の登録が
  * 入っていることがあり、こちらの読み違いで消えたときに戻せる道を残す。
  */
-async function placeRegistration(
+export async function placeRegistration(
   root: string,
   target: AiInstructionTarget,
   registration: McpRegistration | undefined
@@ -609,7 +607,8 @@ async function placeRegistration(
   }
 
   const file = path.join(root, target.registrationPath);
-  const current = await readIfExists(file);
+  const existing = await readBytesIfExists(file);
+  const current = existing && decodeRegistration(existing, target.registrationPath);
   const next =
     target.registrationFormat === "json"
       ? mergeMcpServersJson(current, registration, target.registrationPath)
@@ -624,8 +623,8 @@ async function placeRegistration(
   }
 
   const bytes = new TextEncoder().encode(next);
-  if (current !== undefined) {
-    await replaceFile(file, bytes, current, true);
+  if (existing !== undefined) {
+    await replaceFile(file, bytes, existing, true);
     return {
       registration: target.registrationPath,
       registrationNote: "退避してから、この登録だけを足しました（他の登録はそのままです）",
@@ -642,22 +641,51 @@ async function placeRegistration(
   };
 }
 
-/** 既存ファイルの置き換え（退避 → 消す → 新規作成） */
+/**
+ * 登録のファイルを文字にする。**UTF-8 で読めなければ止める**——読めない字を「�」にしたまま書き戻すと、
+ * ほかの道具の設定が化ける
+ */
+function decodeRegistration(bytes: Uint8Array, label: string): string {
+  try {
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    throw new AiInstructionFormatError(
+      `「${label}」の文字コードが UTF-8 ではないので、こちらでは直さずに止めました。` +
+        "ファイルを開いて UTF-8 で保存し直してから、もう一度お試しください。"
+    );
+  }
+}
+
+/**
+ * 既存ファイルの置き換え。**消してから作らない**（2026-12-26。設計書5.4.1）——作るほうが失敗すると、作者や
+ * ほかの道具が書いたファイルが、その場所から無くなった。
+ *
+ * 退避する（`keepBackup`）なら置き場に共通の口。しないなら、作者が「いまの中身は残らない」と選んだので控えは
+ * 作らず、変わっていないことだけ照らして上書きで入れ替える
+ */
 async function replaceFile(
   target: string,
   bytes: Uint8Array,
-  current: string,
+  current: Uint8Array,
   keepBackup: boolean
 ): Promise<void> {
-  if (keepBackup) {
-    const recovery = await createManagedRecoveryPath(target);
-    await atomicWriteFile(recovery, new TextEncoder().encode(current), {
-      mode: "create",
-    });
-    await pruneManagedRecoveries(target);
+  const changed = (): Error =>
+    new Error("読んでいる間に、ほかのアプリが書き換えたので、置いていません。もう一度お試しください。");
+  if (!keepBackup) {
+    const latest = await readBytesIfExists(target);
+    if (!latest || hashBytes(latest) !== hashBytes(current)) throw changed();
+    await atomicWriteFile(target, bytes);
+    return;
   }
-  await vscode.workspace.fs.delete(path.toUri(target), { useTrash: false });
-  await atomicWriteFile(target, bytes, { mode: "create" });
+  try {
+    const written = await replaceKeepingRecovery(target, bytes, hashBytes(current));
+    if (written.kind === "changed") throw changed();
+  } catch (error) {
+    if (error instanceof KeepingReplaceError) throw new Error(error.messageFor(path.basename(target)));
+    throw error;
+  }
+  // 確かめの窓で「5世代まで残ります」と約束している
+  await pruneManagedRecoveries(target);
 }
 
 /**

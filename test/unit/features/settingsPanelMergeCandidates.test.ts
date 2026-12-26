@@ -89,9 +89,9 @@ function panelWith(initial: Character[]) {
       disk.delete(id);
       return `C:/設定/characters/.novelai-recovery/${id}.json`;
     },
-    async save(character: Character): Promise<void> {
-      calls.push(`save:${character.id}`);
-      disk.set(character.id, character);
+    async keepCopy(id: string): Promise<string> {
+      calls.push(`keepCopy:${id}`);
+      return `C:/設定/characters/.novelai-recovery/${id}.json`;
     },
     async saveOrUpdate(character: Character): Promise<void> {
       calls.push(`saveOrUpdate:${character.id}`);
@@ -174,7 +174,7 @@ describe("［「A」を残してまとめる］", () => {
     // 「ギルマス」を残す（並びの2人目を残す側にしても、取り違えない）
     await inner.handleUnifyPair("char_002", "char_001");
 
-    expect(calls).toEqual(["retire:char_002", "save:char_002", "retire:char_001"]);
+    expect(calls).toEqual(["keepCopy:char_002", "saveOrUpdate:char_002", "retire:char_001"]);
     expect(disk().get("char_002")?.aliases).toContain("ギルドマスター");
     expect(disk().has("char_001")).toBe(false);
 
@@ -242,7 +242,7 @@ describe("［「A」を残してまとめる］", () => {
       inner.handleUnifyPair("char_003", "char_004"),
     ]);
 
-    expect(calls).toEqual(["retire:char_001", "save:char_001", "retire:char_002"]);
+    expect(calls).toEqual(["keepCopy:char_001", "saveOrUpdate:char_001", "retire:char_002"]);
   });
 });
 

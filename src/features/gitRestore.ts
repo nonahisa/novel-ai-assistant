@@ -6,8 +6,10 @@ import { commitAll } from "../core/gitSetup";
 import { parkStrandedDraft } from "./strandedDraftNotice";
 import { indexLockedText } from "../core/gitFailureReason";
 import { findMissingWorksAt, noticeMissingWorks } from "./missingWorksNotice";
+import { describeIgnoredByRestore } from "../core/syncEntryNames";
 import {
   HISTORY_LIMIT,
+  findIgnoredOverwrites,
   isEmptyPlan,
   listCommits,
   planRestore,
@@ -127,6 +129,13 @@ export async function restoreFromHistory(
     return;
   }
 
+  // 同期から外してあるファイルは、戻す前の自動保存にも残らない。**何も書かないうちに**見て、上書きする前に止める
+  const ignored = await findIgnoredOverwrites(work.folderPath, picked.id, run);
+  if (!ignored || ignored.length > 0) {
+    stopForIgnored(work, picked, ignored);
+    return;
+  }
+
   const confirmed = await confirmRestore(picked, plan);
   if (!confirmed) return;
 
@@ -202,6 +211,10 @@ export async function restoreFromHistory(
   const restored = await withProgress("原稿を戻しています…", () =>
     restoreToCommit(work.folderPath, picked.id, plan, run)
   );
+  if (restored.ignored) {
+    stopForIgnored(work, picked, restored.ignored);
+    return;
+  }
   if (!restored.ok) {
     useLogFile(work.folderPath);
     logFailure("過去の版への復元", {
@@ -214,7 +227,12 @@ export async function restoreFromHistory(
         ? "復元が途中で止まりました。本文は選んだ時点の内容に戻りましたが、そのあとで書いた話が残っています。" +
             "戻す前の原稿は履歴に残してあります。もう一度「復元」で同じ日時を選ぶと、続きを済ませます。" +
             (indexLockedText(restored.detail) ?? "")
-        : `復元できませんでした: ${indexLockedText(restored.detail) ?? restored.detail ?? "理由は不明です"}`
+        : restored.mixed
+          ? "復元が途中で止まりました。選んだ時点の内容に変わった話と、いまの内容のままの話が混ざっています。" +
+            "戻す前の原稿は履歴に残してあります。同期する前に、もう一度「復元」で同じ日時を選んでください。" +
+            (indexLockedText(restored.detail) ?? "")
+          : "復元できませんでした。原稿は、戻す前のままです。" +
+            (indexLockedText(restored.detail) ?? restored.detail ?? "")
     );
     return;
   }
@@ -255,6 +273,21 @@ export async function restoreFromHistory(
       }
     },
     { label: "復元の完了の案内", workFolder: work.folderPath }
+  );
+}
+
+/** 同期から外してあるファイルが消えるので戻さなかった（調べられなければ undefined） */
+function stopForIgnored(work: WorkEntry, picked: CommitEntry, files: readonly string[] | undefined): void {
+  useLogFile(work.folderPath);
+  logFailure("復元しなかった：同期から外してあるファイルが上書きされる", {
+    作品: work.title,
+    版: picked.shortId,
+    ファイル: files?.join("、") ?? "（調べられませんでした）",
+  });
+  void vscode.window.showWarningMessage(
+    files
+      ? describeIgnoredByRestore(files)
+      : "同期から外してあるファイルが消えないかを確かめられなかったので、復元をやめました。原稿には手を触れていません。少し待ってから、もう一度お試しください。"
   );
 }
 

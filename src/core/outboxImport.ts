@@ -827,6 +827,11 @@ async function importMemo(record: OutboxRecord, context: Context): Promise<Outco
 
   const state = await context.stateOf(file);
   if (state instanceof Error) return refusedBy(state);
+  // メモも本文の1行なので、校閲中の話には入れない。製品の書き込みは鍵を見て断るが、MCP の口は見ない
+  const lock = lockOf(context.locks, state.relative);
+  if (lock && lock.holderKind === "editor") {
+    return { ok: false, reason: `${describeLock(lock, context.lockWho)} 校閲が終わってから送り直してください。` };
+  }
   // **送ったときの本文と違えば入れない**（6.115）
   if (!sameBaseAsSent(record, state)) {
     return { ok: false, reason: BODY_CHANGED_REASON };

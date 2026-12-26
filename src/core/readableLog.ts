@@ -58,7 +58,8 @@ export function createReadableLog(options: { label: string; maxBytes: number }):
             詳細: error instanceof Error ? error.message : String(error),
           });
         }
-      });
+        // 控えるほうまで失敗しても、列を止めない。止まると、以後の記録が全部、知らせなく書かれなくなる
+      }).catch(() => undefined);
     },
     settled: () => queue,
   };

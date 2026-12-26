@@ -58,10 +58,13 @@ export async function readIgnoredCollisions(
   cwd: string,
   target: string,
   mode: IncomingMode,
-  run: GitCommandRunner
+  run: GitCommandRunner,
+  /** 置き場の根からの道の頭（末尾が `/`）。ここの下だけを書き換える操作（1作品の復元）が渡す */
+  within = ""
 ): Promise<IgnoredCollisions | undefined> {
-  const incoming = await readIncomingPaths(cwd, target, mode, run);
-  if (incoming === undefined) return undefined;
+  const all = await readIncomingPaths(cwd, target, mode, run);
+  if (all === undefined) return undefined;
+  const incoming = all.filter((one) => one.path.startsWith(within));
   const found: IgnoredCollisions = { stop: [], passed: [] };
   if (incoming.length === 0) return found;
 
