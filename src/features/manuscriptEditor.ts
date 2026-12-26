@@ -94,7 +94,7 @@ import {
   manuscriptTabColumns,
   setManuscriptLogWorkOf,
   openManuscriptFile,
-  revealManuscriptPanelInPlace,
+  bringManuscriptForward,
 } from "./manuscriptTab";
 import {
   collectTermSpans,
@@ -341,6 +341,10 @@ export type RevealCaret = "head" | "end";
 /** 台帳に載せる、開いている原稿エディター1枚ぶん */
 interface OpenManuscript {
   panel: vscode.WebviewPanel;
+  /** いま打鍵がこの画面に入るか（画面が知らせてくる。`bringManuscriptForward`） */
+  holdsFocus(): boolean;
+  /** 本文へ焦点を当てる（カーソルは動かさない） */
+  takeFocus(): void;
   /**
    * その行を示す。
    *
@@ -1401,7 +1405,7 @@ export async function addMemoToOpenManuscript(): Promise<boolean> {
   const open = openManuscripts.get(key);
   if (!open) return false;
   // 列を渡して前に出す（列なしだと前面の列に2枚目ができる。6.25.11）
-  revealManuscriptPanelInPlace(open.panel, key);
+  bringManuscriptForward(open, key);
   return await insertMemoLineAbove(open.document, caret.line);
 }
 
@@ -1569,7 +1573,7 @@ export async function openManuscriptForReading(work: WorkEntry): Promise<void> {
   const open = openManuscripts.get(key);
   if (open) {
     // 列を渡して前に出す（列なしだと前面の列に2枚目ができる。6.25.11）
-    revealManuscriptPanelInPlace(open.panel, key);
+    bringManuscriptForward(open, key);
     open.showReading();
     return;
   }
@@ -2305,6 +2309,8 @@ type Incoming =
    * 窓へ焦点を戻す（`views/pickerFocus.ts`。2026-11-13）
    */
   | { type: "focusWithoutPointer" }
+  /** 画面が焦点を受けた・失った。いま書いている画面を前に出し直さないため（`bringManuscriptForward`） */
+  | { type: "paneFocus"; on: boolean }
   /** 脚本の面（入口「原稿（脚本）」）だけが送る用件（設計書6.70.3。features/scriptSurfaceHost.ts） */
   | ScriptSurfaceIncoming
   /**
@@ -3278,6 +3284,8 @@ export class ManuscriptEditorProvider
     };
     /** 前の話から持って来た見た目。画面が動き出す前に頼まれたら覚えておく */
     let pendingApply: ManuscriptAppearance | undefined;
+    /** 画面が焦点を持っているか。知らせが来るまでは持っていないとみなす（今までどおり前に出す） */
+    let paneFocused = false;
     const applyAppearanceNow = (next: ManuscriptAppearance): void => {
       void panel.webview.postMessage({ type: "applyAppearance", appearance: next });
     };
@@ -3303,6 +3311,8 @@ export class ManuscriptEditorProvider
     const key = manuscriptLedgerKey(document.uri);
     const entry: OpenManuscript = {
       panel,
+      holdsFocus: () => paneFocused,
+      takeFocus: () => void panel.webview.postMessage({ type: "takeFocus" }),
       revealLine: (line: number, caret: RevealCaret = "head"): void => {
         /*
           **飛んだ先を、こちらで「最後のカーソル」として覚える**（設計書6.40.4。
@@ -4739,6 +4749,10 @@ export class ManuscriptEditorProvider
           reclaimPickerFocus("原稿エディター");
           break;
 
+        case "paneFocus":
+          paneFocused = message.on === true;
+          break;
+
         case "scriptRead":
         case "scriptRoles":
         case "scriptSwitch":
@@ -4934,7 +4948,7 @@ export class ManuscriptEditorProvider
         残った。新しい面は作られない（resolve されない）ので、6.25.11 の
         「2枚目」の記録にも出なかった
       */
-      revealManuscriptPanelInPlace(open.panel, key);
+      bringManuscriptForward(open, key);
       open.revealLine(line);
       return true;
     }

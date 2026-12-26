@@ -41,6 +41,11 @@ export async function whilePickerOpen<T>(show: () => Thenable<T>): Promise<T> {
   }
 }
 
+/** 選ぶ窓・確認の窓が出ているか（出ている間は、画面へ焦点を移さない） */
+export function isPickerOpen(): boolean {
+  return openPickers > 0;
+}
+
 /**
  * WebView が、作者が押さずに焦点を受けたと知らせてきた。窓が出ていれば窓へ戻す。
  * `from` は記録に出す WebView の名前（「原稿エディター」など）
