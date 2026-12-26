@@ -38,7 +38,7 @@ description: 画面の自動テスト（E2E。Playwright で本物の VS Code �
 ```powershell
 $env:ELECTRON_RUN_AS_NODE = $null
 npm run test:e2e                                   # 本番ビルド → 全件（1件 5〜15秒）
-npx vitest run --config vitest.e2e.config.mts test/e2e/<ファイル>.test.ts   # 1ファイルだけ（先に npm run build）
+node scripts/e2e.mjs test/e2e/<ファイル>.test.ts     # 1ファイルだけ（先に npm run build）
 npm run typecheck:tests                            # 型（test/e2e/tsconfig.json も見る）
 # 流す直前：ほかの試験の VS Code の数（0 を確かめる）
 Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.CommandLine -match '\.vscode-test' } | Measure-Object
@@ -54,7 +54,7 @@ Get-CimInstance Win32_Process -Filter "Name='Code.exe'" | Where-Object { $_.Comm
 
 **製品と作者の PC**
 
-- **作者の画面の前面を取らない。** 窓は画面の外・タスクバーに出さない・焦点を取らない（`vscodeApp.ts` の `keepOutOfTheWay`）。ここを崩す変更はしない。
+- **作者の画面の前面を取らない。** `scripts/e2e.mjs` から起こす（Windows では見えない別のデスクトップで動く）。`vitest` を直に呼ぶと、起きた瞬間に作者の焦点を取る。クリップボードは作者と共用なので、貼り付けの試験は作者のコピーを書き換える。ここを崩す変更はしない。
 - **`Code.exe` を名前で止めない。** 作者の VS Code まで落ちるため。止めるのは台帳の PID と一時フォルダー名だけ。
 - 作者の原稿・確認用コピーは使わない。見本の話は台本の中に書く。
 - AI・GitHub・課金のかかるものは呼ばない。AI の結果が要るなら見本を置く。
