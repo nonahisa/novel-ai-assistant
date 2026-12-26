@@ -96,6 +96,8 @@ test("右傍線の入力欄：折り返した列の Home と ←→、語ごと�
       await session.page.keyboard.press("Control+Delete");
       await session.page.keyboard.press("Control+Backspace");
       const erased = TEXT.replace("駅で待つ。", "待つ。");
+      await waitUntil(async () => frame.evaluate(() => (document.getElementById("write") as HTMLTextAreaElement).value.startsWith("待つ。")), "語ごとに消えた");
+      await session.page.keyboard.press("Control+S");
       await waitUntil(async () => (await readEpisode(session)) === erased, "語ごとに消した字だけがファイルから消える", 15_000);
 
       await frame.evaluate(() => {
@@ -108,6 +110,8 @@ test("右傍線の入力欄：折り返した列の Home と ←→、語ごと�
         span.dispatchEvent(new DragEvent("dragover", init));
         span.dispatchEvent(new DragEvent("drop", init));
       });
+      await waitUntil(async () => frame.evaluate(() => (document.getElementById("write") as HTMLTextAreaElement).value.includes("【落】")), "落とした字が欄に入る");
+      await session.page.keyboard.press("Control+S");
       await waitUntil(async () => (await readEpisode(session)) === erased.replace("待つ。", "待つ。【落】"), "落とした点へ1度だけ入る", 15_000);
     },
     RIGHT
