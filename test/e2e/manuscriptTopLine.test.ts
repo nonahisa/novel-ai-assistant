@@ -31,9 +31,10 @@ import { clearNotifications } from "./support/workbenchDom";
 const EPISODE = "001_上の一行.md";
 const MARKER = "朝の駅は静かだった。";
 /** 面に収まらない長さ（スクロールを見るため）。行ごとに字を替え、目当ての行を1つに決める */
-const LINES = Array.from({ length: 80 }, (_, index) => (index === 0 ? `　${MARKER}` : `　${"いろはにほへとちりぬるを"[index % 12]}の段の${index}本目。改札を抜けて、白い息を吐いた。`));
+const LINES = Array.from({ length: 80 }, (_, index) => (index === 0 ? `　${MARKER}` : index === 50 ? "　ここが目当ての行。改札を抜けて、白い息を吐いた。" : `　${"いろはにほへとちりぬるを"[index % 12]}の段の${index}本目。改札を抜けて、白い息を吐いた。`));
 const TEXT = `${LINES.join("\n")}\n`;
-const DEEP = "の段の50本目。";
+/** 目当ての行。**半角の数字を入れない**——縦中横の印（span.tcy）で字が割れ、続きの字として探せない */
+const DEEP = "ここが目当ての行。";
 
 async function fileText(session: E2ESession): Promise<string> {
   return (await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n");
