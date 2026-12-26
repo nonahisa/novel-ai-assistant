@@ -1552,7 +1552,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   }
   /**
    * いま届いた本文は、この画面が送った便を**全部**裁き終えたあとのものか（本体が添える handledSeq）。
-   * 番号の無い本文（古い本体）では立てない
+   * 番号の無い本文（古い本体）と、断られて画面にしか無い字があるときは立てない
    */
   let incomingHasAllEdits = false;
   /**
@@ -2894,6 +2894,13 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   /* refusedEdit:start */
   /** 断られて、画面にしか無い字があるか（送り直して入れば下りる） */
   let editRefused = false;
+  /**
+   * その本文は、この画面が送った字を全部知っているか（isOwnEcho が見る）。断られた便も裁き終えた
+   * 番号に入るが、本文に打った字は無い。知っていると見ると、画面から字を消して送り直せなくなる
+   */
+  function holdsAllEdits(handledSeq, sentSeq) {
+    return typeof handledSeq === "number" && handledSeq >= sentSeq && !editRefused;
+  }
   /**
    * 届いた本文で画面を描き直す前に、**断られて画面にしか無い字を帯へ控える**（設計書6.25.9。
    * 2026-12-23）。断られた便は裁き終えた番号に入るので、次に届く本文は門（updateBehindTyping）を
@@ -6594,7 +6601,7 @@ ${RESUME_WRITING_LABEL ? `
     }
     if (message.type === "update") {
       updateTaken = true;
-      incomingHasAllEdits = typeof message.handledSeq === "number" && message.handledSeq >= editSeq;
+      incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);
       keepRefusedText(message.text);
       /*
         **開くときの見た目を当てる**（設計書6.25.5）。

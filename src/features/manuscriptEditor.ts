@@ -143,6 +143,7 @@ import {
   type EditAck,
   type SentEdit,
 } from "../core/editQueue";
+import { createPageSeq, type PageSeq } from "../core/pageSeq";
 import { RenameLateEdits } from "../core/renameLateEdits";
 import { stopOldNameWatch } from "./oldNameWatch";
 import {
@@ -3104,6 +3105,11 @@ export class ManuscriptEditorProvider
       本文は打つ前」の便ができ、画面が打つ前の本文で描き直す（直したかった形そのもの）
     */
     let handledSeq = 0;
+    /**
+     * 画面の番号の数え方。画面だけが読み込み直すと番号は1から始まり直すので、本体の中では
+     * 通しの番号に直して比べる（core/pageSeq.ts。`handledSeq`・便・保存の待ちは、どれも通しの番号）
+     */
+    const pageSeq = createPageSeq();
     /** 最後に画面へ送った本文に添えた handledSeq（裁く前の本文を送ったかを見る） */
     let handledSeqSent = 0;
     const markHandled = (item: SentEdit): void => {
@@ -3197,7 +3203,7 @@ export class ManuscriptEditorProvider
         type: "update",
         text,
         // この本文が、画面の便を何番まで含んでいるか（上の handledSeq）
-        handledSeq: textHandledSeq,
+        handledSeq: pageSeq.toPage(textHandledSeq),
         // note風の組版と、切り替えボタンの出し入れ（設計書6.69）
         noteLike,
         // ［表示］の画面の切り替え：note の面では戻すボタン、ほかの面では出す作品だけ
@@ -3300,8 +3306,6 @@ export class ManuscriptEditorProvider
      * `whenReady` と同じ事情）。
      */
     let webviewReady = false;
-    /** この画面から届いた便のうち、いちばん新しい番号（同期の前の待ち。設計書5.5.19） */
-    let lastReceivedSeq = 0;
     let pendingReveal: { line: number; caret: RevealCaret } | undefined;
     /** 読み上げの列を頼まれたが、画面がまだ動き出していない（設計書6.42） */
     let pendingReading = false;
@@ -3390,7 +3394,7 @@ export class ManuscriptEditorProvider
     let saveHeld = false;
     const saveMoved = async (to: string): Promise<vscode.TextDocument | undefined> => {
       // 待たせた字が新しい名前へ入ってから
-      await appliedTracker.waitFor(lastReceivedSeq, SAVE_APPLY_WAIT_MS);
+      await appliedTracker.waitFor(pageSeq.latest(), SAVE_APPLY_WAIT_MS);
       return this.saveRenamed(to);
     };
     const postRename = async (message: { type: "renameHold"; id?: number; on: boolean }): Promise<void> => {
@@ -3503,14 +3507,14 @@ export class ManuscriptEditorProvider
       settle: async (timeoutMs: number): Promise<ManuscriptSettle> => {
         // 画面が「届いていない」と知らせている（受け手を失った等）。待っても入らない
         if (entry.status.report?.unsent) return "unsent";
-        if (lastReceivedSeq === 0) return "applied";
+        if (pageSeq.latest() === 0) return "applied";
         /*
           「入れられなかった」（rejected）は、画面が見回りで送り直す。通れば
           見張りは「入った」へ戻るので、ここで止めても行き止まりにはならない。
           重なって画面の控え（［戻す］の帯）へ回した便は「入った」扱いで返る
           ——どちらを採るかは作者が帯で選ぶもので、同期では待たない
         */
-        return appliedTracker.waitFor(lastReceivedSeq, timeoutMs);
+        return appliedTracker.waitFor(pageSeq.latest(), timeoutMs);
       },
       rename: {
         lastEditAt: 0,
@@ -3925,7 +3929,7 @@ export class ManuscriptEditorProvider
       // 返事より先に、文書が未保存になったことを届ける（逆だと、画面は一瞬「保存済み」と見る）
       docState.report();
       try {
-        void Promise.resolve(panel.webview.postMessage(ack)).catch(() => {
+        void Promise.resolve(panel.webview.postMessage({ ...ack, seq: pageSeq.toPage(ack.seq) })).catch(() => {
           /* 閉じたあとに届いた便。返す先はもう無い */
         });
       } catch {
@@ -4162,6 +4166,8 @@ export class ManuscriptEditorProvider
 
         case "ready":
           noteImagesLeft.restarted();
+          // 画面が動き出し直したら、便の番号も1から始まり直す
+          pageSeq.restarted();
           /*
             **編集者が校閲中の話なら、帯と赤い枠で知らせる**（設計書6.25.12。作者の裁定 2026-11-07）。
             0.138.0 までは右下の知らせだけで、面は書けるように見えた。帯が出るので、開いたときの
@@ -4298,14 +4304,11 @@ export class ManuscriptEditorProvider
           break;
 
         case "edit":
-          // 番号の付いた便は、同期の前の待ち（settle）がこの番号まで待つ
-          if (typeof message.seq === "number" && message.seq > lastReceivedSeq) {
-            lastReceivedSeq = message.seq;
-          }
+          // 番号の付いた便は、同期の前の待ち（settle）がこの番号まで待つ（receive が覚える）
           entry.rename.lastEditAt = Date.now();
           await queueEdit({
             text: message.text,
-            ...(typeof message.seq === "number" ? { seq: message.seq } : {}),
+            ...(typeof message.seq === "number" ? { seq: pageSeq.receive(message.seq) } : {}),
             ...(typeof message.base === "string" ? { base: message.base } : {}),
           });
           break;
@@ -4345,6 +4348,7 @@ export class ManuscriptEditorProvider
             panel,
             message.seq,
             appliedTracker,
+            pageSeq,
             () => editNotTaken,
             () => savedCount
           );
@@ -4549,7 +4553,7 @@ export class ManuscriptEditorProvider
 
         case "addMemo":
           // 変換の確定を待って足すときは、確定した字の便のすぐあとに届く。字が原稿へ入ってから足す
-          await appliedTracker.waitFor(lastReceivedSeq, SAVE_APPLY_WAIT_MS);
+          await appliedTracker.waitFor(pageSeq.latest(), SAVE_APPLY_WAIT_MS);
           await addMemoFromManuscript(document, message.line, this.deps.proposeByHand);
           break;
 
@@ -5609,12 +5613,16 @@ export class ManuscriptEditorProvider
     panel: vscode.WebviewPanel,
     seq: number,
     tracker: AppliedTracker,
+    /** 画面の番号を、本体の通しの番号に直す（当て終わりはそちらで数えている） */
+    pageSeq: PageSeq,
     /** 差のある便を当てたのに、未保存にならなかったか（読み取り専用の原稿） */
     editNotTaken: () => boolean,
     /** この原稿が書き終わった回数 */
     savedCount: () => number
   ): Promise<void> {
     const target = typeof seq === "number" ? seq : 0;
+    // 受付を返す待ちより先に直す（待つ間に画面が読み込み直すと、土台が変わる）
+    const lastEdit = pageSeq.fromPage(target);
     /*
       **受け取ったその場で受付を返す**（本体の判断、2026-10-01）。画面は受付を
       3秒、結果を30秒待つ。結果だけを返すと、保存に時間がかかったときに
@@ -5626,7 +5634,7 @@ export class ManuscriptEditorProvider
       // 閉じた画面へは返せない。保存は続ける（頼まれた保存はする）
     }
     const result = await runSaveRequest(target, {
-      waitApplied: (target) => tracker.waitFor(target, SAVE_APPLY_WAIT_MS),
+      waitApplied: () => tracker.waitFor(lastEdit, SAVE_APPLY_WAIT_MS),
       isDirty: () => document.isDirty,
       save: () => Promise.resolve(document.save()),
       // 内訳の「このファイル」と同じ数え方（画面に出す数と食い違わせない）

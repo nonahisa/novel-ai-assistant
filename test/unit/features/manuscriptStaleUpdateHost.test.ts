@@ -32,7 +32,19 @@ describe("本文に添える番号", () => {
     expect(post).toBeGreaterThan(readSeq);
     // 本文と番号のあいだに待ちを挟まない（挟むと、本文は古いのに番号だけ進む）
     expect(body.slice(readText, readSeq)).not.toContain("await ");
-    expect(body.slice(post)).toContain("handledSeq: textHandledSeq,");
+    expect(body.slice(post)).toContain("handledSeq: pageSeq.toPage(textHandledSeq),");
+  });
+
+  // 計算そのものは core/pageSeq.test.ts。ここは、番号の出入りが全部そこを通っていることを見る
+  test("画面が読み込み直しても、番号を通しで数える（どの出入りでも直す）", () => {
+    expect(between('case "ready":', "break;")).toContain("pageSeq.restarted();");
+    expect(between('case "edit":', "break;")).toContain("seq: pageSeq.receive(message.seq)");
+    expect(source).toContain("panel.webview.postMessage({ ...ack, seq: pageSeq.toPage(ack.seq) })");
+    const save = between("private async saveFromButton(", "await runSaveRequest(");
+    // 受付を返す待ちの間に読み込み直すと土台が変わるので、待つ前に直す
+    expect(save.indexOf("const lastEdit = pageSeq.fromPage(target);")).toBeGreaterThan(-1);
+    expect(save.indexOf("const lastEdit = pageSeq.fromPage(target);")).toBeLessThan(save.indexOf("await "));
+    expect(source).toContain("waitApplied: () => tracker.waitFor(lastEdit, SAVE_APPLY_WAIT_MS)");
   });
 });
 

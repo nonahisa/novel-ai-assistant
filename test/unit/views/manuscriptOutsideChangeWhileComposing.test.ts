@@ -44,7 +44,7 @@ const listener = (owner: string, type: string, holding: string): string => {
 
 /** 送受の本物 */
 const REAL = [
-  "rememberSent", "isOwnEcho", "forgetSent", "logRebuildFromIncoming", "holdForComposition", "send", "textHash", "setEditBase", "postEdit",
+  "rememberSent", "isOwnEcho", "holdsAllEdits", "keepRefusedText", "screenText", "forgetSent", "logRebuildFromIncoming", "holdForComposition", "send", "textHash", "setEditBase", "postEdit",
   "takeEditApplied", "flushUnsent", "takeIncoming", "flushPending", "replaceKeepingCaret", "updateBehindTyping", "composeSend", "composeTakeIncoming", "composeCaretForRebuild",
 ];
 
@@ -155,7 +155,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     // ── 送受の状態（本物の宣言と同じ初めの値） ──
     let current = "", lastSent = null, pending = null, composePending = null, composing = false, settling = false, updateTaken = false;
     const sentHistory = [];
-    let editSeq = 0, unconfirmed = null, unsentTimer = null, unsentStage = 0, lastAckedSeq = 0, editBase = null, editBaseKey = null, editRefused = false;
+    let editSeq = 0, unconfirmed = null, unsentTimer = null, unsentStage = 0, lastAckedSeq = 0, editBase = null, editBaseKey = null, editRefused = false, incomingHasAllEdits = false;
     let unsentReadonly = false, unsentCopied = false;
     // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
     let typedWaiting = false;
@@ -210,6 +210,8 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
       if (message.type === "editApplied") { takeEditApplied(message); return; }
       if (updateBehindTyping(message.handledSeq, editSeq, unconfirmed !== null, updateTaken)) return;
       updateTaken = true;
+      incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);
+      keepRefusedText(message.text);
       current = message.text;
       if (composeOn) composeTakeIncoming(message.text, null);
       else if (rlOn) rlTakeIncoming(message.text, null);
@@ -265,10 +267,11 @@ const TRIP_MS = 5;
 const SEND_WAIT_MS = 120;
 
 /** 拡張機能の側。文書を持ち、届いた便を本物の部品で当て、変わったら本文を送り返す */
-function open(face: Face): { screen: Screen; doc: () => string; changeOutside(change: (text: string) => string): void; deliverNow(): void; settle(ms: number): Promise<void> } {
+function open(face: Face): { screen: Screen; doc: () => string; changeOutside(change: (text: string) => string): void; refuse(on: boolean): void; deliverNow(): void; settle(ms: number): Promise<void> } {
   let doc = TEXT;
   let handledSeq = 0;
   let sendWaiting = false;
+  let refusing = false;
   const ledger = createScreenEditLedger();
   const tellScreen = (message: unknown): void => screen.later(() => screen.receive(message), TRIP_MS);
   const sendNow = (): void => {
@@ -295,6 +298,10 @@ function open(face: Face): { screen: Screen; doc: () => string; changeOutside(ch
             sendNow();
             return "conflict";
           }
+          if (refusing) {
+            ledger.rememberRejected(item.text, decision.baseKey);
+            return false;
+          }
           const same = decision.text === doc;
           doc = decision.text;
           ledger.rememberApplied(item.text);
@@ -318,6 +325,10 @@ function open(face: Face): { screen: Screen; doc: () => string; changeOutside(ch
     changeOutside(change) {
       doc = change(doc);
       changed();
+    },
+    /** 便を断り続ける（文書が書き換えを受け付けない） */
+    refuse(on) {
+      refusing = on;
     },
     /** いまの文書を、待たせずに画面へ渡す（送ったことは控える） */
     deliverNow() {
@@ -483,6 +494,8 @@ it.each(["rline", "write"] as const)("%s：外でも同じ語が同じ所へ入�
 it("台の順番：本物の受け口も、古い便を捨て、current を入れてから、出ている面へ渡す", () => {
   const order = [
     "updateBehindTyping(message.handledSeq, editSeq, unconfirmed !== null, updateTaken)",
+    "incomingHasAllEdits = holdsAllEdits(message.handledSeq, editSeq);",
+    "keepRefusedText(message.text);",
     "current = message.text;",
     "composeTakeIncoming(message.text, undoCaret)",
     "rlTakeIncoming(message.text, undoCaret)",
@@ -510,4 +523,55 @@ it.each(["write", "compose", "rline"] as const)("%s：外から上と下に行�
   const typed = `${lines[row].slice(0, 2)}【続き】${lines[row].slice(2)}`;
   expect(two.doc().split("\n")).toContain(typed);
   expect(two.screen.shown()).toBe(two.doc());
+});
+
+/** 1つ目の字までの本文は「少し前に送った本文」と同じ形。取り消しなら受け入れ、断られた字があるなら画面を残す（6.25.8・6.25.9） */
+describe.each(["write", "compose", "rline"] as const)("%s：少し前に送った本文と同じ形の本文が届く", (face) => {
+  it("打ってすぐ取り消したら、画面も戻る", async () => {
+    const opened = open(face);
+    await opened.settle(200);
+    opened.screen.place(PLACE);
+    opened.screen.type("一");
+    await opened.settle(20);
+    opened.screen.type("丁");
+    await opened.settle(20);
+    opened.changeOutside((text) => text.replace("丁", ""));
+    await opened.settle(400);
+    expect(opened.doc()).toBe(TEXT.replace(READ, "一" + READ));
+    expect(opened.screen.shown()).toBe(opened.doc());
+  });
+
+  it("断られた字は、本文だけが届いても画面に残り、次に入る", async () => {
+    const opened = open(face);
+    await opened.settle(200);
+    opened.screen.place(PLACE);
+    opened.screen.type("一");
+    await opened.settle(20);
+    opened.refuse(true);
+    opened.screen.type("丁");
+    await opened.settle(20);
+    // 送り直しの前に、配色や設定の変更で本文だけが届く
+    opened.deliverNow();
+    await opened.settle(20);
+    expect(opened.screen.shown()).toBe(TEXT.replace(READ, "一丁" + READ));
+    opened.refuse(false);
+    opened.screen.type("丂");
+    await opened.settle(400);
+    expect(opened.doc()).toBe(TEXT.replace(READ, "一丁丂" + READ));
+    expect(opened.screen.shown()).toBe(opened.doc());
+  });
+
+  it("断られた字は、本文が続けて届いて画面から消えても、帯に残る", async () => {
+    const opened = open(face);
+    await opened.settle(200);
+    opened.screen.place(PLACE);
+    opened.screen.type("一");
+    await opened.settle(20);
+    opened.refuse(true);
+    opened.screen.type("丁");
+    await opened.settle(20);
+    opened.deliverNow();
+    opened.deliverNow();
+    expect(opened.screen.conflicts).toEqual([TEXT.replace(READ, "一丁" + READ)]);
+  });
 });
