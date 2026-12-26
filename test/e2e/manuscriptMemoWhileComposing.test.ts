@@ -4,6 +4,10 @@
  * 前は、いま書いている画面をもう一度前に出していたので焦点が外れ、変換が途中で切れて、読みが本文に残ったうえ、
  * 確定した字が別の所へ入った（2026-12-26）。
  *
+ * 右の線の欄では、変換中の Ctrl+/ を画面が止める。届くと、足した行を示すために変換が切られる。
+ * **メモの行が足されていないことまで見る。** 字だけを見ると、たまたま命令が効かなかった回でも通る。
+ * 確定したあとの Ctrl+/ で足されることも見て、キーそのものが効くことを確かめる。
+ *
  * 変換は Chromium の変換の口（CDP の Input.imeSetComposition → Input.insertText）で作る。
  * **見ていないこと**：本物の日本語入力。**作者の原稿は使わない。AI は呼ばない。**
  */
@@ -52,9 +56,18 @@ for (const face of ["横書き", "縦書き・右の線"] as const) {
       }, "確定した字がファイルに入る").catch((error: unknown) => {
         throw new Error(`${String(error)}（ファイル：${JSON.stringify(saved)}）`);
       });
-      // 右の線の欄では、変換の途中の Ctrl+/ でメモの行が足されない（前からある形。`実装の残り.md`）。字は見る
       if (face === "横書き") expect(saved).toMatch(/^話の頭の一行目。\n\/\/ ?\n打つ行雨音。\n終わりの行。\n$/);
-      else expect(saved.replace(/^\/\/ ?\n/m, "")).toBe("話の頭の一行目。\n打つ行雨音。\n終わりの行。\n");
+      else {
+        expect(saved).toBe("話の頭の一行目。\n打つ行雨音。\n終わりの行。\n");
+        await page.keyboard.press(ADD_SCENE_MEMO_PRESS);
+        await page.waitForTimeout(1_000);
+        await page.keyboard.press("ControlOrMeta+KeyS");
+        await waitUntil(async () => {
+          saved = (await readFile(file, "utf8").catch(() => "")).replace(/\r\n/g, "\n");
+          return saved.includes("//");
+        }, "確定したあとの Ctrl+/ でメモの行が足される");
+        expect(saved).toMatch(/^話の頭の一行目。\n\/\/ ?\n打つ行雨音。\n終わりの行。\n$/);
+      }
     }, { settings: { "novelai.compositionLine": face === "横書き" ? "left" : "right" } });
   });
 }

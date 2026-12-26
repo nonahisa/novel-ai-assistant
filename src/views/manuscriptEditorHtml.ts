@@ -9918,10 +9918,17 @@ ${LAST_LINE_NEWLINE_SOURCE}
     else askEmphasis();
   }
 
+  /**
+   * 変換中に押されたキーか。右の線の欄（EditContext）では、変換中でもキーの知らせの isComposing が立たない
+   */
+  function keyWhileComposing(event) {
+    return event.isComposing || composing || Boolean(rlOn && rlSession && rlSession.isComposing());
+  }
+
   document.addEventListener(
     "keydown",
     function (event) {
-      if (event.isComposing || composing) return;
+      if (keyWhileComposing(event)) return;
       const key = String(event.key || "");
       const code = String(event.code || "");
       const ctrl = event.ctrlKey || event.metaKey;
@@ -10035,10 +10042,15 @@ ${LAST_LINE_NEWLINE_SOURCE}
     より先に文書（document）を通るので、ここで止めれば本体へは届かない
   */
   document.addEventListener("keydown", function keyHoldImeF8(event) {
-    if (!(event.isComposing || composing || event.keyCode === 229)) return;
+    if (!(keyWhileComposing(event) || event.keyCode === 229)) return;
     // F2 も同じ（変換中に押して、名前の変更が始まらないように。2026-11-22）
     const imeCode = String(event.code || "");
-    if (imeCode !== "F8" && imeCode !== "F2") return;
+    /*
+      右の線の欄では、Ctrl+/（メモの追加）も止める。届くと、足した行を示すために変換がその場で切られ、
+      読みが本文に残ったまま、カーソルが行の終わりへ移る（2026-12-26）
+    */
+    const memoKey = rlOn && imeCode === "Slash" && (event.ctrlKey || event.metaKey);
+    if (imeCode !== "F8" && imeCode !== "F2" && !memoKey) return;
     event.stopPropagation();
   });
 
