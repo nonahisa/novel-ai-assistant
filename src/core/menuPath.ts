@@ -199,6 +199,13 @@ export function renderMenuPathText(
 }
 
 /**
+ * AIへ渡す場所に書かない小分類。「ターゲット読者」と「読者診断」を並べて渡すと、手元のAI（e4b）が
+ * 2つをつないで、もう無い名前「ターゲット読者診断」を案内した（2026-09-25 の測定）。
+ * 作者に見せる図（`renderMenuPathText`）はコードが作るので、こちらには省かずに出す
+ */
+const SECTIONS_NOT_FOR_AI: ReadonlySet<string> = new Set(["読者診断"]);
+
+/**
  * 手順書きの段に添える、短い場所（区画から目標まで）。最初の一押しは手順書きの見出しに1回だけ書く。
  *
  * 相談へ毎回送る材料なので、段ごとにアイコンから書くと字数が膨らむ（手順書きは1本600字の目安）。
@@ -213,7 +220,10 @@ export function shortMenuPath(
   if (!first) return undefined;
   if (first.place === "entrance") return first.entrance;
   // 目標の名前は段の頭に出ているので、場所は親まででよい
-  return first.trail.slice(0, -1).join(" → ");
+  return first.trail
+    .slice(0, -1)
+    .filter((name) => !SECTIONS_NOT_FOR_AI.has(name))
+    .join(" → ");
 }
 
 /**
