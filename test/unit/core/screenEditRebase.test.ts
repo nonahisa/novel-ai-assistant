@@ -192,6 +192,23 @@ describe("元の本文の控え帳（createScreenEditLedger）", () => {
     });
   });
 
+  /*
+    打って消して打ち直すと、前に入ったときと同じ本文になる。重なって入れなかったのに覚え直さないと、
+    続きの便だけが入り、控えの帯が「入った」と読んで下りた（2026-12-26）
+  */
+  it("前に入った本文と同じ字でも、入れなかったと覚え直せば、続きの便を「入っている」と読まない", () => {
+    const ledger = createScreenEditLedger();
+    ledger.rememberSent("ab");
+    ledger.rememberApplied("aXb");
+    ledger.rememberApplied("ab");
+    const doc = "aYb";
+    const refused = ledger.decide({ text: "aXb", base: textFingerprint("ab") }, doc);
+    expect(refused.kind).toBe("conflict");
+    ledger.rememberRejected("aXb", refused.baseKey);
+    ledger.rememberSent(doc);
+    expect(ledger.decide({ text: "aXZb", base: textFingerprint("aXb") }, doc)).toMatchObject({ kind: "conflict" });
+  });
+
   it("自分自身を元にした「入れられなかった」でも、さかのぼりが輪にならない", () => {
     const ledger = createScreenEditLedger();
     ledger.rememberRejected("あ", textFingerprint("あ"));

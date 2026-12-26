@@ -376,9 +376,38 @@ describe("Backspace", () => {
     expect(press("Backspace", "**太**\n|次")).toBe("**太**|次");
   });
 
-  it("1字消して対として読めなくなったら、記号を両方外す（字は消さない）", () => {
-    expect(press("Backspace", "**太 字|**後")).toBe("太 |後");
-    expect(press("Delete", "前**|太 字**")).toBe("前| 字");
+  it("1字消して中身の端が空白になったら、空白だけを太字の外へ出す（太字ごと外さない。2026-12-26）", () => {
+    expect(press("Backspace", "**太 字|**後")).toBe("**太** |後");
+    expect(press("Delete", "前**|太 字**")).toBe("前| **字**");
+    expect(press("Backspace", "~~太\u3000 字|~~後")).toBe("~~太~~\u3000 |後");
+    // 入れ子でも、内と外の両方で出す
+    expect(press("Backspace", "**~~太 字|~~**")).toBe("**~~太~~** |");
+    // もとから外にある空白・もとから対でない字は触らない
+    expect(press("Backspace", "**字|** 後")).toBe("| 後");
+    expect(press("Backspace", "** 太字|**")).toBeNull();
+  });
+
+  it("どこを消しても、見えている字は消した1字のほか変わらない（太字・取り消し線・空白の並びの総当たり）", () => {
+    const seen = (text: string) => text.replace(/\*\*|~~|[|]/g, "");
+    const parts = ["太", " ", "\u3000", "\u{20BB7}", "~~線 字~~"];
+    for (const a of parts) for (const b of parts) for (const c of parts) {
+      const inner = a + b + c;
+      // 端が空白の対と、記号が4つ続く形は、もとから対として読まれない（記号が字として見えている）
+      if (/^\s|\s$|~~~~/.test(inner)) continue;
+      const text = "前**" + inner + "**後";
+      for (let at = 1; at <= text.length; at++) {
+        const code = text.charCodeAt(at);
+        if (code >= 0xdc00 && code <= 0xdfff) continue;
+        for (const key of ["Backspace", "Delete"] as const) {
+          const next = press(key, text.slice(0, at) + "|" + text.slice(at));
+          if (next === null) continue;
+          const before = Array.from(seen(text));
+          const after = Array.from(seen(next));
+          expect(before.length - after.length, key + " " + text + " → " + next).toBeLessThanOrEqual(1);
+          expect(before.some((_, k) => before.filter((__, n) => n !== k).join("") === after.join("")) || before.join("") === after.join(""), key + " " + text + "@" + at + " → " + next).toBe(true);
+        }
+      }
+    }
   });
 });
 

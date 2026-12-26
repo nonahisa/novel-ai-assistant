@@ -84,6 +84,16 @@ describe("番号を進める時機", () => {
     expect(locked.indexOf("markHandled(item);")).toBeLessThan(locked.indexOf("sendNow();"));
   });
 
+  // 覚え直さないと、入っていない字の控えの帯を画面が下ろす（core/screenEditRebase.test.ts に理由）
+  test("原稿へ入れなかった便は、どの道でも「入れなかった」と台帳に覚える", () => {
+    const locked = between("if (await this.lockedByEditor(document)) {", 'return "conflict";');
+    expect(locked).toContain("ledger.rememberRejected(");
+    expect(locked).not.toMatch(/if \(\w*[dD]ecision\.kind/);
+    expect(between("if (await lateEdits.route(", 'return "conflict";')).toContain("ledger.rememberRejected(");
+    const thrown = between("const queueEdit = createEditQueue<SentEdit>(", "} finally {");
+    expect(thrown).toContain("ledger.rememberRejected(item.text, item.base);");
+  });
+
   test("差の無い便でも、裁く前の本文を送っていたら送り直す", () => {
     expect(apply).toContain('if (result === "noop" && handledSeqSent < handledSeq) sendNow();');
   });

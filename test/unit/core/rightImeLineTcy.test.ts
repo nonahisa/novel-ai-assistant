@@ -80,9 +80,11 @@ function readHtml(html: string): { units: Unit[]; carets: number[] } {
   const carets: number[] = [];
   let length = 0;
   const pattern =
-    /<span class="rl-caret" aria-hidden="true">&#8203;<\/span>|<span data-i="(\d+)" data-n="(\d+)"(?: class="([^"]*)")?>([^<]*)<\/span>/g;
-  let rest = html;
-  for (const m of html.matchAll(pattern)) {
+    /<span class="rl-caret"(?: data-box="")? aria-hidden="true">(?:&#8203;)?<\/span>|<span data-i="(\d+)" data-n="(\d+)"(?: class="([^"]*)")?>([^<]*)<\/span>/g;
+  // カーソルの印と次の字の入れ物（間で折り返させないためのもの）は、並びを読むうえでは無いのと同じ
+  const flat = html.replace(/<span class="rl-stick">(<span class="rl-caret"[^>]*>[^<]*<\/span><span data-i[^>]*>[^<]*<\/span>)<\/span>/g, "$1");
+  let rest = flat;
+  for (const m of flat.matchAll(pattern)) {
     rest = rest.replace(m[0], "");
     if (m[1] === undefined) {
       carets.push(length);

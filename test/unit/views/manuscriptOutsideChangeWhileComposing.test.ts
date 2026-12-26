@@ -161,6 +161,9 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     let typedWaiting = false;
     const saveStateChanged = noop, saveStateTyped = noop;
     const UNSENT_WAIT_MS = 4000, unsentBar = byId("unsentBar"), conflicts = [];
+    // 控えの帯を下ろす見分け（この台では見ない。manuscriptEditorUnsent.test.ts が見る）
+    let sentEdits = [];
+    const SENT_EDITS_MAX = 32, settleLandedConflicts = noop;
     const armUnsentCheck = noop, keepRescue = noop, dropRescue = noop, hideUnsent = noop, showUnsent = noop, hearFromHost = noop, noteQuietSend = noop;
     const offerConflict = (text) => { conflicts.push(text); }, updateCount = noop, applyMarksIfMatch = noop, marks = byId("marks");
     // ── 組んで書く面（字の並びだけを持つ作り物。送る・受ける・溜めるは本物） ──
@@ -174,7 +177,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     let vertical = true, aloudOn = false, findIsOpen = false, reviewLocked = false, termSpans = [], termsForText = null, revealFlashRline = false;
     const aloudFinish = noop, attachVerticalWheel = noop, wheelStep = () => 30, fillTip = noop, placeTip = noop, notifyCaret = noop;
     const revealFlashClear = noop, findOnEdit = noop, revealFlashRlineOn = noop, revealScrollTo = () => false, refuseWhileReviewLocked = () => false;
-    const COMPOSE_HIGHLIGHTS = [], MEMO_MARKERS = { prefixes: ["//"], comment: true }, memoScanLines = () => ({ memo: [] });
+    const COMPOSE_HIGHLIGHTS = [], MEMO_MARKERS = { prefixes: ["//"], comment: true }, memoClassesOf = (lines) => lines.map(() => "");
     function requestAnimationFrame(fn) { return setTimeout(fn, 16); }
     function cancelAnimationFrame(t) { clearTimeout(t); }
     \${real}

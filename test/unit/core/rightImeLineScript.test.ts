@@ -497,8 +497,9 @@ describe("←→ で隣の列へ（縦書き。ほかの面と同じ動き。作
     // 横書きでは ↓ が次の行、↑ が前の行
     expect(api.rlKeyKind({ key: "ArrowDown" }, false, never)).toBe("nextLine");
     expect(api.rlKeyKind({ key: "ArrowUp" }, false, never)).toBe("prevLine");
-    // Ctrl などと一緒の矢印は本体のキー割り当てへ通す
-    expect(api.rlKeyKind({ key: "ArrowLeft", ctrlKey: true }, true, never)).toBeNull();
+    // Alt などと一緒の矢印は本体のキー割り当てへ通す（Ctrl は語ごと・段落ごと。rightImeLineKeys.test.ts）
+    expect(api.rlKeyKind({ key: "ArrowLeft", altKey: true }, true, never)).toBeNull();
+    expect(api.rlKeyKind({ key: "ArrowLeft", metaKey: true }, true, never)).toBeNull();
   });
 
   // 縦書き：右の列（x 100〜120）に「あいう＋改行」、まん中（x 70〜90）は空の列（改行だけ）、

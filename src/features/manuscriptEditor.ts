@@ -1,5 +1,5 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
-import { fileHolds } from "../core/documentSave";
+import { fileHolds, saveDocument } from "../core/documentSave";
 import { createDocStateReporter } from "../core/docStateReporter";
 import * as vscode from "vscode";
 import {
@@ -3837,6 +3837,8 @@ export class ManuscriptEditorProvider
      */
     const applyScreenEdit = async (item: SentEdit): Promise<ApplyOutcome> => {
       if (await lateEdits.route(item.text, (to, base, text) => this.carryLateEdit(to, base, text))) {
+        // この文書には入っていない（下の校閲中と同じく、前に入った同じ本文の覚えを残さない）
+        ledger.rememberRejected(item.text, item.base);
         markHandled(item);
         return "conflict";
       }
@@ -3865,10 +3867,12 @@ export class ManuscriptEditorProvider
             Date.now()
           )
         );
-        const lockedDecision = ledger.decide(item, lockedBefore);
-        if (lockedDecision.kind !== "conflict") {
-          ledger.rememberRejected(item.text, lockedDecision.baseKey);
-        }
+        /*
+          **重なっていても必ず「入れなかった」と覚える**（2026-12-26）。打って消して打ち直した字は、
+          前に入ったときと同じ本文になる。覚え直さないと台帳には「入っている本文」として残り、
+          鍵が外れたあとの続きの便だけが入って、この字は原稿に無いのに控えの帯が下りた
+        */
+        ledger.rememberRejected(item.text, ledger.decide(item, lockedBefore).baseKey);
         // 裁いた（入れない）。送る本文を画面が受け取れるよう、送る前に進める
         markHandled(item);
         sendNow();
@@ -4006,13 +4010,16 @@ export class ManuscriptEditorProvider
             item,
             () => applyScreenEdit(item),
             reportApplied,
-            (error) =>
+            (error) => {
+              // 入ったか分からない便は「入れなかった」側に覚える（続きの便は、重なれば控えへ回る）
+              ledger.rememberRejected(item.text, item.base);
               logForFile(
                 fromUri(document.uri),
                 `原稿エディタ：打った内容を文書へ当てる途中で失敗しました：${
                   error instanceof Error ? error.message : String(error)
                 }`
-              )
+              );
+            }
           );
         } finally {
           selfEditing = false;
@@ -5530,7 +5537,7 @@ export class ManuscriptEditorProvider
   private async saveRenamed(to: string): Promise<vscode.TextDocument | undefined> {
     try {
       const document = await vscode.workspace.openTextDocument(paths.toUri(to));
-      if (!hasUnsavedEdits(document) || (await document.save())) return document;
+      if (!hasUnsavedEdits(document) || (await saveDocument(document)).written) return document;
     } catch (error) {
       logForFile(
         to,

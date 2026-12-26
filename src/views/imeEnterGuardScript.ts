@@ -38,7 +38,11 @@
  * 4 を「keyup まで」だけにしないのは、候補をマウスで選んで確定したときなど、
  * keyup が来ない確定があるから（印が残り、次のふつうの Enter を1回食う）。
  * 時間だけにしないのは、確定してすぐ送りたい人の2度目の Enter を食わないため
- * （確定の Enter を離せば、その場で窓を閉じる）。**迷ったら塞ぐ側へ倒す**——
+ * （確定の Enter を離せば、その場で窓を閉じる）。**Enter でない打鍵が来たときも閉じる**
+ * （2026-12-26）——遅れて届くのは確定した打鍵そのものなので、あとから別のキーが
+ * 押されたなら、もう待つものは無い。閉じないと、確定してすぐ矢印や字のキーを
+ * 押した人の Enter を食う（原稿の右の入力欄では改行が入らなかった）。keyup では
+ * 閉じない：確定の前に押していたキーを離しただけかもしれない。**迷ったら塞ぐ側へ倒す**——
  * ふつうの Enter を1回食っても押し直せば済むが、確定の Enter を通すと有料の
  * AI 呼び出しが走る。
  *
@@ -73,6 +77,12 @@ function watchImeEnter(input, now) {
   input.addEventListener('compositionend', function () {
     composing = false;
     endedAt = clock();
+  });
+  input.addEventListener('keydown', function (event) {
+    if (event.key === 'Enter' || event.keyCode === 229 || event.isComposing) return;
+    // 修飾キーと、名前の無い合成の打鍵は「別のキーを押した」と数えない（確定の打鍵の手前に挟まりうる）
+    if (/^(Shift|Control|Alt|Meta|AltGraph|Process|Unidentified|Dead)$/.test(String(event.key || 'Unidentified'))) return;
+    endedAt = null;
   });
   input.addEventListener('keyup', function (event) {
     if (event.key === 'Enter' && event.keyCode !== 229) endedAt = null;

@@ -113,8 +113,18 @@ function rlCanCombine(state, run) {
  * サロゲートペアは1つの span（data-i は頭の位置、data-n は単位の数）。
  * runs は縦中横にする字の並び（前から順。縦書きのときだけ渡す）。**1つの字として** span.tcy で描き、
  * data-n はその字数にする——押した所も隣の列へ渡る先も、箱を1つの字として数えるので、中には止まらない。
- * memos は付箋の行の範囲（前から順。省けば無し）。中の字に rl-memo を付ける。
+ * memos は付箋の行の範囲（前から順。省けば無し）。中の字に rl-memo を、行の頭の字には色の丸を出す
+ * rl-memo-head とタグの色のクラス（head）を付ける。
+ * 三点リーダとダッシュには、書体を替える印（rl-mark）を付ける。
  * 組んで書く面のルビ・傍点の組みは持ち込まない（地の文の字のまま並べる。テスト中の制限）
+ *
+ * **カーソルの印は、次の字と離れない入れ物（rl-stick）に入れる**（2026-12-26）。印だけを字の間に
+ * 置くと、折り返した列の頭にいるカーソルが前の列の末に描かれる。すると Home を押すたびに1列
+ * 戻り、→ は1列おきに飛び、変換の候補の窓も前の列に出た。印の中に字を入れないのは、幅の無い字
+ * （U+200B）の手前では折り返せず、前の字まで次の列へ連れて行くため。
+ * 改行の前と本文の末は、空の列の高さを保つために今までどおり幅の無い字を入れる。空白（全角も）の
+ * 前では空の印だけを置く——離れない入れ物に入れると空白の折り返し方が変わり、カーソルを動かすだけで
+ * 字の並びが動く（空白は列の頭に来ないので、前の列に描かれても困らない）
  */
 function rlRenderHtml(state, runs, memos) {
   let html = '';
@@ -124,8 +134,18 @@ function rlRenderHtml(state, runs, memos) {
   const notes = memos || [];
   const text = state.text;
   while (i <= text.length) {
-    if (i === state.selection) html += '<span class="rl-caret" aria-hidden="true">&#8203;</span>';
+    const here = i === state.selection;
+    const next = text.charAt(i);
+    const blank = rlIsBlank(next);
+    const stick = here && next !== '' && next !== '\\n' && !blank;
+    if (here && !stick) html += '<span class="rl-caret" aria-hidden="true">' + (blank ? '' : '&#8203;') + '</span>';
     if (i === text.length) break;
+    if (stick) {
+      /* 空白のすぐうしろでは、空の印だけが前の列に残る。そこは必ず折り返せる所なので、箱にして次の字と一緒に送る */
+      html += '<span class="rl-stick">' + (i > 0 && rlIsBlank(text.charAt(i - 1))
+        ? '<span class="rl-caret" data-box="" aria-hidden="true">&#8203;</span>'
+        : '<span class="rl-caret" aria-hidden="true"></span>');
+    }
     while (r < runs.length && runs[r].end <= i) r++;
     const run = r < runs.length && runs[r].start === i && rlCanCombine(state, runs[r]) ? runs[r] : null;
     const n = run ? run.end - run.start : rlNextLength(text, i);
@@ -138,9 +158,14 @@ function rlRenderHtml(state, runs, memos) {
       /* 1字ごとに通る所なので、配列を作らずに足す */
       let cls = line;
       if (run) cls += cls ? ' tcy' : 'tcy';
-      if (m < notes.length && notes[m].start <= i) cls += cls ? ' rl-memo' : 'rl-memo';
+      if (ch === '…' || ch === '\\u2014' || ch === '\\u2015') cls += cls ? ' rl-mark' : 'rl-mark';
+      if (m < notes.length && notes[m].start <= i) {
+        cls += cls ? ' rl-memo' : 'rl-memo';
+        if (notes[m].start === i && notes[m].head) cls += ' rl-memo-head ' + notes[m].head;
+      }
       html += '<span data-i="' + i + '" data-n="' + n + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + rlEscape(ch) + '</span>';
     }
+    if (stick) html += '</span>';
     i += n;
   }
   return html;
@@ -227,8 +252,24 @@ function rlTermAt(text, forText, spans, at) {
  * **確定の Enter は改行にしない**：isComposing・229 に加えて、合図のあとに遅れて届く確定の
  * keydown を isImeEnter（views/imeEnterGuardScript.ts の watchImeEnter）で見分ける
  */
-function rlKeyKind(event, vertical, isImeEnter) {
+function rlKeyKind(event, vertical, isImeEnter, mac) {
   if (event.isComposing || event.keyCode === 229) return null;
+  /*
+    語ごと・段落ごと（2026-12-26）。Windows は Ctrl、Mac は Option と一緒。割り当ては左の面と同じで、
+    縦書きは ↑↓ が語、←→ が隣の段落（折り返しは数えない）。**ほかの修飾が混ざれば受けない**
+    ——AltGr は Ctrl と Alt の両方で届く。Shift と一緒の消すキーも受けない
+  */
+  const word = mac
+    ? event.altKey && !event.ctrlKey && !event.metaKey
+    : event.ctrlKey && !event.altKey && !event.metaKey;
+  if (word) {
+    if (event.key === 'Backspace') return event.shiftKey ? null : 'wordBackspace';
+    if (event.key === 'Delete') return event.shiftKey ? null : 'wordDelete';
+    if (event.key === (vertical ? 'ArrowUp' : 'ArrowLeft')) return 'wordBack';
+    if (event.key === (vertical ? 'ArrowDown' : 'ArrowRight')) return 'wordForward';
+    if (event.key === (vertical ? 'ArrowLeft' : 'ArrowDown')) return 'nextParagraph';
+    if (event.key === (vertical ? 'ArrowRight' : 'ArrowUp')) return 'prevParagraph';
+  }
   /*
     行と話の端・1画面ぶんの移動（2026-12-24）。字をこの欄が描くので、ブラウザは動かしてくれない。
     Ctrl・Command と一緒の Home・End は話の端
@@ -256,7 +297,90 @@ function rlKeyKind(event, vertical, isImeEnter) {
 /** カーソルを動かすだけのキーか（校閲中でも通す） */
 function rlIsMoveKind(kind) {
   return ['back', 'forward', 'nextLine', 'prevLine', 'nextPage', 'prevPage',
-    'lineStart', 'lineEnd', 'textStart', 'textEnd'].indexOf(kind) >= 0;
+    'lineStart', 'lineEnd', 'textStart', 'textEnd',
+    'wordBack', 'wordForward', 'prevParagraph', 'nextParagraph'].indexOf(kind) >= 0;
+}
+
+let rlSegmenter = null;
+/**
+ * 1行を語に割る（start・end は行の中の位置。word は語なら真、記号・空白・絵文字なら偽）。
+ * 切れ目は左の面と同じ ICU の辞書（Intl.Segmenter）。サロゲートの対と結合文字は割らない
+ */
+function rlWordUnits(line) {
+  if (rlSegmenter === null) rlSegmenter = new Intl.Segmenter('ja', { granularity: 'word' });
+  return Array.from(rlSegmenter.segment(line), function (part) {
+    return { start: part.index, end: part.index + part.segment.length, word: part.isWordLike === true };
+  });
+}
+
+/* 改行のほかの空白（全角も） */
+function rlIsBlank(ch) {
+  return ch !== '\\n' && ch.trim() === '' && ch !== '';
+}
+
+/**
+ * 次の語の頭か、語の終わり（語ごとの移動と、カーソルのうしろの削除）。左の面（Chromium）の止まり方に合わせる
+ * （記号・空白・絵文字が続く所では、少し違うことがある）：
+ * 語の中なら語の終わりへ、記号なら次の語の頭か行の末へ。続く空白は飛ばす。改行は1つずつ
+ */
+function rlWordForward(text, at) {
+  if (at >= text.length) return text.length;
+  let to = at + 1;
+  if (text.charAt(at) !== '\\n') {
+    const lineStart = at === 0 ? 0 : text.lastIndexOf('\\n', at - 1) + 1;
+    const newline = text.indexOf('\\n', at);
+    const lineEnd = newline < 0 ? text.length : newline;
+    const units = rlWordUnits(text.slice(lineStart, lineEnd));
+    let k = units.findIndex(function (u) { return at - lineStart < u.end; });
+    if (units[k].word) to = lineStart + units[k].end;
+    else {
+      while (k < units.length && !units[k].word) k++;
+      to = k < units.length ? lineStart + units[k].start : lineEnd;
+    }
+  }
+  while (to < text.length && rlIsBlank(text.charAt(to))) to++;
+  return to;
+}
+
+/** 前の語の頭（語ごとの移動と、カーソルの手前の削除）。記号のうしろなら、その前の語の終わりまで */
+function rlWordBack(text, at) {
+  if (at <= 0) return 0;
+  const lineStart = text.lastIndexOf('\\n', at - 1) + 1;
+  if (at === lineStart) return at - 1;
+  let from = at;
+  while (from > lineStart && rlIsBlank(text.charAt(from - 1))) from--;
+  if (from === lineStart) return from;
+  const units = rlWordUnits(text.slice(lineStart, from));
+  let k = units.length - 1;
+  if (units[k].word) return lineStart + units[k].start;
+  while (k >= 0 && !units[k].word) k--;
+  if (k >= 0) return lineStart + units[k].end;
+  /* 記号だけなら、段落の字下げのうしろで止まる（字下げまで一緒に消さない） */
+  let head = lineStart;
+  while (rlIsBlank(text.charAt(head))) head++;
+  return head;
+}
+
+/**
+ * 隣の段落（改行で区切った行。折り返しは数えない）の、同じ字数の所。短ければその段落の末、
+ * 先に段落が無ければ話の末・頭（左の面の Ctrl＋←→ と同じ）
+ */
+function rlParagraphStep(text, at, step) {
+  const lineStart = at === 0 ? 0 : text.lastIndexOf('\\n', at - 1) + 1;
+  const newline = text.indexOf('\\n', at);
+  let start;
+  if (step > 0) {
+    if (newline < 0) return text.length;
+    start = newline + 1;
+  } else {
+    if (lineStart === 0) return 0;
+    start = lineStart === 1 ? 0 : text.lastIndexOf('\\n', lineStart - 2) + 1;
+  }
+  const end = text.indexOf('\\n', start);
+  const to = Math.min(start + (at - lineStart), end < 0 ? text.length : end);
+  /* サロゲートの対の間には置かない */
+  const code = text.charCodeAt(to);
+  return to > start && code >= 0xdc00 && code <= 0xdfff ? to - 1 : to;
 }
 
 /**
@@ -539,6 +663,26 @@ function rlCreateSession(initialText, hooks) {
           ? at - (at > 0 ? rlPrevLength(text, at) : 0)
           : at + (at < text.length ? rlNextLength(text, at) : 0);
         this.moveCaret(to, kind === 'back' ? -1 : 1);
+        return true;
+      }
+      if (kind === 'wordBackspace') {
+        if (at > 0) replace(rlWordBack(text, at), at, '');
+        return true;
+      }
+      if (kind === 'wordDelete') {
+        if (at < text.length) {
+          /* 置き換えはカーソルを消した所の頭へ置く（うしろを消すので、カーソルは動かない） */
+          replace(at, rlWordForward(text, at), '');
+        }
+        return true;
+      }
+      if (kind === 'wordBack' || kind === 'wordForward') {
+        const back = kind === 'wordBack';
+        this.moveCaret(back ? rlWordBack(text, at) : rlWordForward(text, at), back ? -1 : 1);
+        return true;
+      }
+      if (kind === 'prevParagraph' || kind === 'nextParagraph') {
+        this.moveCaret(rlParagraphStep(text, at, kind === 'nextParagraph' ? 1 : -1));
         return true;
       }
       return false;

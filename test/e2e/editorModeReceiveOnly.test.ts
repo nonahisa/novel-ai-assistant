@@ -256,7 +256,7 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       // 続き（作者へ届ける手順）は右下の知らせ。範囲に依らない文なので、製品の関数で引く
       const expectedNote = reviewRangeStartedMessage("第1話").note;
       expect(expectedNote, "製品の文が、実機確認リストの文から変わっています").toBe(
-        "直し終えたら、編集者メニューの「6. 校閲終了・作者へ返却」を押すと、提案が作者へ届きます。"
+        "直し終えたら、メニューの「6. 校閲終了・作者へ返却」を押すと、提案が作者へ届きます。"
       );
       const note = await waitForNotice(session, (message) => message.includes("校閲終了・作者へ返却"), "範囲を選んだあと、右下に作者へ届ける手順の知らせが出る", {
         since: rangeSince,

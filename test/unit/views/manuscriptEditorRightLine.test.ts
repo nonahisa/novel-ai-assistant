@@ -169,7 +169,7 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
     function saveStateTyped() {}
     const MEMO_MARKERS = null;
-    function memoScanLines() { return { memo: [] }; }
+    function memoClassesOf(lines) { return lines.map(() => ""); }
     function send() { if (write.value === current) return; current = write.value; calls.push("send:" + write.value); }
     function isOwnEcho() { return false; }
     function forgetSent() { calls.push("forgetSent"); }

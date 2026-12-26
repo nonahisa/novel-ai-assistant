@@ -398,7 +398,28 @@ body.revealmark:not(.compose):not(.notepv) #aloudmarks { display: block; }
 #rline .rl-find { background-color: rgba(255, 140, 0, 0.4); }
 /* 読み上げている文・付箋の行。色はほかの面と同じ（#aloudmarks .mark-reading、#marks .memo-line） */
 #rline .rl-reading { background-color: rgba(64, 160, 255, 0.28); }
-#rline .rl-memo { background-color: var(--novelai-memo-marker, rgba(255, 235, 59, 0.45)); }
+#rline .rl-memo {
+  background-color: var(--novelai-memo-marker, rgba(255, 235, 59, 0.45));
+  /* 付箋は本文より小さく（組んで書く面の .memo と同じ） */
+  font-size: 0.88em;
+}
+/* タグの色の丸。組んで書く面は行の入れ物の ::before に描くが、この欄に行の入れ物は無いので、
+   行の頭の字の ::before に描く（字の箱の大きさは変わらない。色は .memo-todo などと同じ変数） */
+#rline .rl-memo-head { position: relative; }
+#rline .rl-memo-head::before {
+  content: "";
+  position: absolute;
+  top: -0.75em;
+  left: calc(50% - 0.21em);
+  width: 0.42em;
+  height: 0.42em;
+  border-radius: 50%;
+  background: var(--novelai-memo-other, #6b6b6b);
+}
+#rline .memo-todo::before { background: var(--novelai-memo-todo, #c01c28); }
+#rline .memo-check::before { background: var(--novelai-memo-check, #9a6700); }
+#rline .memo-foreshadow::before { background: var(--novelai-memo-foreshadow, #1a5fb4); }
+#rline .memo-idea::before { background: var(--novelai-memo-idea, #1c7c3c); }
 #rline .rl-reveal {
   background-color: rgba(0, 120, 215, 0.25);
   background-color: color-mix(in srgb, var(--vscode-focusBorder, #0078d4) 25%, transparent);
@@ -657,8 +678,13 @@ body.vertical #rline {
 #rline .rl-caret {
   display: inline;
   border-top: 2px solid var(--vscode-editorCursor-foreground, currentColor);
+  /* 線の太さのぶんを戻す。残すと、カーソルのある列だけ字が2pxずれ、いっぱいの列では末の字が次の列へ落ちる */
+  margin-bottom: -2px;
   animation: rl-blink 1s steps(1) infinite;
 }
+/* カーソルの印と次の字の入れ物。間で折り返させない（rlRenderHtml の但し書き） */
+#rline .rl-stick { white-space: pre; }
+#rline .rl-caret[data-box] { display: inline-block; }
 #rline:not(:focus) .rl-caret { visibility: hidden; }
 @keyframes rl-blink { 50% { opacity: 0; } }
 /* 行の段落。**打っている間に増える入れ物にも効かせる**——改行で作られる
@@ -822,7 +848,14 @@ body.vertical #compose .ellipsis {
    CSSOM の setProperty は通る）。
 
    **inline-block の印は途中で折り返さない。** 行末に長い続きが来ると、
-   印ごと次の行へ送られる。 */
+   印ごと次の行へ送られる。
+
+   **右傍線の入力欄（#rline）は、三点リーダもダッシュも書体だけを替える**（rl-mark）。
+   1字ずつの箱で場所を読む欄なので、箱を回す・まとめて伸ばす組みは持ち込まない（箱にすると
+   行頭に「…」が来るようになり、付箋の黄色と変換中の線がその字だけ細く・横向きになる）。
+   印の書体は縦用の字形を持つので、縦書きのこの欄では書体だけで行の中央に立ち、線もつながる。
+   Mac の標準の書体に残る切れ目（上の「詰める」）は、この欄ではそのまま */
+#rline .rl-mark,
 #compose .dash {
   font-family: var(--novelai-mark-font, var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN")),
     var(--novelai-font, "Meiryo", "Hiragino Kaku Gothic ProN"), "Yu Mincho", "YuMincho",
@@ -1000,6 +1033,9 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
 }
 /* リストの項目と引用の中では、印がガターからはみ出さないよう内側に寄せる */
 #notepv .note-item .note-warn { left: -1.2em; }
+/* 引用の中の段落（段落が2つ以上のとき、最後のほかは p で包む）は、引用の字下げの分だけ外へ出す
+   （引用の線に重ねない）。SNS記事の［貼り付け後］でも要るので、note の面の部品ではなくここに置く */
+#notepv .note-quote p .note-warn { left: -2.6em; }
 
 /* 道具箱のnote用のボタンは、SNS記事のときだけ出す
    （小説の道具箱にボタンを増やさない） */
@@ -2793,11 +2829,21 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     editBaseKey = textHash(text) + ":" + text.length;
   }
 
+  /**
+   * 送ったが、入った返事の来ていない便（本文と、その元の本文）。重なって入らなかった字が、
+   * 続けて打った便で入ったかを見分けるのに使う（settleLandedConflicts）。古いものから捨てる
+   * ——捨てた分は見分けられず、帯が残るだけ
+   */
+  let sentEdits = [];
+  const SENT_EDITS_MAX = 32;
+
   /** 打った本文を文書へ送る。**送るのは必ずここを通す** */
   function postEdit(text) {
     editSeq += 1;
     if (unconfirmed === null) unconfirmed = { seq: editSeq, since: Date.now() };
     else unconfirmed.seq = editSeq;
+    sentEdits.push({ seq: editSeq, text: text, base: editBase });
+    if (sentEdits.length > SENT_EDITS_MAX) sentEdits.shift();
     const message = { type: "edit", text: text, seq: editSeq };
     // 元が分からない（本体の本文がまだ届いていない）便は、今までどおり差を当ててもらう
     if (editBaseKey !== null) message.base = editBaseKey;
@@ -2883,6 +2929,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
       return;
     }
     if (message.seq > lastAckedSeq) lastAckedSeq = message.seq;
+    if (message.conflict !== true) settleLandedConflicts(message.seq);
     if (unconfirmed === null) return;
     if (message.seq >= unconfirmed.seq) {
       unconfirmed = null;
@@ -3603,6 +3650,55 @@ ${EDITOR_RESCUE_RULES_SOURCE}
         "打った字が、まだ届いていない変更と重なって原稿に入らなかったので、" +
         "控えて帯を出しました（控えの本文" + text.length + "字）",
     });
+  }
+
+  /** before に字を足しただけで after になるか（消した・替えた字があれば偽） */
+  function onlyAddedTo(before, after) {
+    if (after.length < before.length) return false;
+    let head = 0;
+    while (head < before.length && before[head] === after[head]) head++;
+    let tail = 0;
+    while (tail < before.length - head && before[before.length - 1 - tail] === after[after.length - 1 - tail]) tail++;
+    return head + tail === before.length;
+  }
+
+  /**
+   * 便 seq が、重ならずに原稿へ入った。**重なって入らなかった控えの字も一緒に入ったと言い切れる
+   * ときだけ、帯を下ろす**（2026-12-26）。本体は、入れなかった便の次の便を、入らなかった分も
+   * まとめて当て直すので（core/screenEditRebase.ts の「鎖」）、続けて打つと同じ字が入る。
+   * 帯だけ残すと、［戻す］→［それでも戻す］で、続きの字と本体の変更が消える。
+   *
+   * 言い切れるのは、控えた本文の便から seq の便まで、どの便も直前の便を元にしていて、字を足した
+   * だけのとき。途中で字を消した・画面が本体の本文で組み直されたら、鎖が切れて帯は残る
+   */
+  function settleLandedConflicts(seq) {
+    const chain = sentEdits.filter(function (edit) { return edit.seq <= seq; });
+    sentEdits = sentEdits.filter(function (edit) { return edit.seq > seq; });
+    if (rescueOffer === null || chain.length === 0 || chain[chain.length - 1].seq !== seq) return;
+    const landed = [];
+    for (let k = chain.length - 1; k >= 0; k--) {
+      landed.push(chain[k].text);
+      if (k > 0 && !(chain[k].base === chain[k - 1].text && onlyAddedTo(chain[k - 1].text, chain[k].text))) break;
+    }
+    const gone = function (offer) { return offer.conflict === true && landed.indexOf(offer.text) >= 0; };
+    const done = [rescueOffer].concat(rescueWaiting).filter(gone);
+    if (done.length === 0) return;
+    // 拡張機能の側の控えも片づける（校閲中に断られた字など。同じ本文のときだけ消える）
+    for (const offer of done) settleRescue(offer);
+    rescueWaiting = rescueWaiting.filter(function (offer) { return !gone(offer); });
+    vscode.postMessage({
+      type: "log",
+      text: "重なって控えた字（" + done.length + "件）が、続けて打った便" + seq + "で原稿に入ったので、控えの帯を下ろしました",
+    });
+    note.textContent = "控えていた字も、続きと一緒に原稿に入りました";
+    if (gone(rescueOffer)) {
+      rescueOffer = null;
+      rescueConfirming = false;
+      showNextBand();
+      return;
+    }
+    writeBands();
+    paintRescue();
   }
 
   /** 帯が片づいたあと、後ろで待っていた控えを出す（無ければ帯を閉じたまま） */
@@ -4548,7 +4644,7 @@ ${SAVE_STATE_SOURCE}
     const surface = document.getElementById("surface");
     if (!surface || surface.style.maxWidth === next) return;
     // 窓の大きさが変わった直後なら、変わる前に控えた場所を使う（下の viewSettled）
-    const anchor = composing ? null : viewResizeAnchor();
+    const anchor = viewComposing() ? null : viewResizeAnchor();
     surface.style.maxWidth = next;
     // この切り落としは WebView の窓の大きさが変わらないまま起きることがある
     // （サイドバーの出し入れなど）。resize の知らせを待たずに、重ねる層の枠を合わせ直す
@@ -4591,7 +4687,7 @@ ${SAVE_STATE_SOURCE}
   const VIEW_SETTLE_WRITE_MS = 250;
 
   function viewSettleNow() {
-    if (composing) return;
+    if (viewComposing()) return;
     // 大きさが変わっている最中は控えない（いま測ると、組み直しの途中を覚える）。
     // 変わり終えたときに控え直す（viewKeepThroughResize）
     if (viewResizing) return;
@@ -4630,8 +4726,6 @@ ${SAVE_STATE_SOURCE}
    * 直接は測れないので、viewHold のまま
    */
   function viewHoldForResize() {
-    // 右傍線の欄は、大きさの変化では控えない（今までどおり。欄が描き直しでカーソルへ送る）
-    if (rlOn) return null;
     const anchor = viewHold();
     if (!anchor || anchor.kind === "caret" || !anchor.selection || !composeOn) return anchor;
     try {
@@ -4658,7 +4752,7 @@ ${SAVE_STATE_SOURCE}
     if (
       viewSettled &&
       viewSettledText === current &&
-      viewSettled.face === (composeOn ? "compose" : "write")
+      viewSettled.face === viewFaceName()
     ) {
       return viewSettled;
     }
@@ -4707,7 +4801,7 @@ ${SAVE_STATE_SOURCE}
     viewScheduleSettle();
   });
   window.addEventListener("resize", function () {
-    if (composing) return;
+    if (viewComposing()) return;
     // 続けて知らせが来る間は、最初に使った控えのまま動かす
     viewKeepThroughResize(viewResizeAnchor());
   });
@@ -9490,7 +9584,10 @@ ${LAST_LINE_NEWLINE_SOURCE}
     try {
       // **execCommand を使う。** 自前で節点を差し込むと、
       // ブラウザの取り消し履歴（Ctrl+Z）から外れる
-      if (document.execCommand("insertText", false, plain)) return;
+      if (document.execCommand("insertText", false, plain)) {
+        composeShowPasted();
+        return;
+      }
     } catch (error) {
       /* 使えない環境では、下の手で入れる */
     }
@@ -9501,6 +9598,13 @@ ${LAST_LINE_NEWLINE_SOURCE}
     range.insertNode(document.createTextNode(plain));
     selection.collapseToEnd();
     composeSend();
+    composeShowPasted();
+  }
+
+  /** 貼った字の終わり（カーソル）を見える所へ送る。長い平文では、ブラウザは送ってくれない */
+  function composeShowPasted() {
+    const at = composeSelectionNow();
+    if (at) composeNudgeIntoView(at.end);
   }
 
   compose.addEventListener("paste", function (event) {
@@ -10860,17 +10964,20 @@ ${RIGHT_IME_LINE_SOURCE}
 
   /**
    * 付箋（シーンメモ）の行の範囲（前から順）。打つ面と同じ黄色で塗る（設計書6.40.3）。行の見分けは
-   * ほかの面と同じ memoScanLines。組んで書く面の小さい字・タグの色の帯は持ち込まない（字の大きさを変えない）。
+   * ほかの面と同じ memoScanLines で、行の頭に出す丸の色（head）も組んで書く面と同じ memoClassesOf から取る。
    * **クラスは字と一緒に描く**（rlRenderHtml）。描いたあとで付けていたときは、1字打つたびに話の字を
    * もう一度なめ、塗り直しも2度になって、付箋のある3万字の話で打つのが遅くなった（2026-12-24）
    */
   function rlMemoRanges(text) {
     const lines = text.split("\\n");
-    const memo = memoScanLines(lines, MEMO_MARKERS).memo;
+    const memo = memoClassesOf(lines);
     const ranges = [];
     let at = 0;
     for (let k = 0; k < lines.length; k++) {
-      if (memo[k] && lines[k].length > 0) ranges.push({ start: at, end: at + lines[k].length });
+      if (memo[k] !== "" && lines[k].length > 0) {
+        // "memo memo-todo" の後ろだけを使う。色の決まっていないタグは灰色（memo-other）
+        ranges.push({ start: at, end: at + lines[k].length, head: memo[k].slice(5) || "memo-other" });
+      }
       at += lines[k].length + 1;
     }
     return ranges;
@@ -11114,11 +11221,14 @@ ${RIGHT_IME_LINE_SOURCE}
     }
   }
 
+  /** Mac か（語ごとのキーが Option と一緒になる） */
+  const RL_MAC = /mac/i.test(String(navigator.platform || ""));
+
   rline.addEventListener("keydown", function (event) {
     if (!rlOn || !rlSession) return;
     rlAdoptWrite();
     if (rlSession.isComposing()) return;
-    const kind = rlKeyKind(event, vertical !== false, rlIsImeEnter);
+    const kind = rlKeyKind(event, vertical !== false, rlIsImeEnter, RL_MAC);
     if (kind === null) return;
     /*
       **校閲中は、書き換えるキーを止める**（6.25.12。打つ面と同じく、カーソルの移動は通す）。
@@ -11207,6 +11317,35 @@ ${RIGHT_IME_LINE_SOURCE}
     if (text) rlSession.insert(text.replace(/\\r\\n?/g, "\\n"));
   });
   /*
+    **ほかの画面から字を落とす**（2026-12-26）。落とした点へ、貼り付けと同じ道で入れる。
+    受けるのは字だけ（ファイルは受けない）。**いつも写しとして受ける**（dropEffect）——移動で受けると、
+    変換の途中などで入れられなかったときも、元の画面から字が消える
+  */
+  rline.addEventListener("dragover", function (event) {
+    if (!rlOn || !rlSession || !event.dataTransfer) return;
+    if (Array.from(event.dataTransfer.types || []).indexOf("text/plain") < 0) return;
+    event.preventDefault();
+    event.dataTransfer.dropEffect = reviewLocked ? "none" : "copy";
+  });
+  rline.addEventListener("drop", function (event) {
+    if (!rlOn || !rlSession || !event.dataTransfer) return;
+    const plain = event.dataTransfer.getData("text/plain");
+    if (!plain) return;
+    event.preventDefault();
+    // 校閲中は入れない（6.25.12）
+    if (refuseWhileReviewLocked()) return;
+    rlAdoptWrite();
+    const before = rlSession.state().text;
+    const spot = rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false);
+    rlMoveWhenSettled(function () {
+      rline.focus();
+      // 変換を確定して字が増減していたら、落とした点の字について行く
+      if (spot !== undefined) rlSession.moveCaret(caretAcross(before, rlSession.state().text, spot));
+      rlSession.insert(plain.replace(/\\r\\n?/g, "\\n"));
+    }, "変換の途中なので、落とした字を入れていません。変換を確定してから、もう一度落としてください");
+  });
+
+  /*
     **VS Code の Ctrl+V が右の入力欄へ字を運ばないときの受け**（2026-12-05。作者の手の確かめで
     「縦書きと横書きを切り替えると入らなくなりました」、画面の自動テスト
     e2e/manuscriptPasteAfterDirection で確かめた）。
@@ -11263,6 +11402,8 @@ ${RIGHT_IME_LINE_SOURCE}
   /* rline:end */
   // 変換を始めたときのカーソルのうしろの字数を控える（view-anchor の viewNoteCompositionStart）
   rlCompositionWatchers.compositionstart.push(viewNoteCompositionStart);
+  // 窓の大きさが変わる前に見ていた所を控える（viewKeepThroughResize。ほかの2面と同じ）
+  rline.addEventListener("scroll", viewScheduleSettle);
   // 上の［保存］の字（変換中は「保存」）。この欄の合図は EditContext に届くので、ここで渡す
   rlCompositionWatchers.compositionstart.push(function () { saveStateLater(0); });
   rlCompositionWatchers.compositionend.push(function () { saveStateLater(0); });

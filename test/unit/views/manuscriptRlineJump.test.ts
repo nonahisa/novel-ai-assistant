@@ -30,7 +30,7 @@ const fn = (name: string): string => {
 /** 右の面で効くかを見る、塊の外の本物 */
 const SHARED = [
   "flushUnsent", "screenText", "askSave", "dictationRefocus", "takeRenameHold", "aloudShow", "aloudPaintWriteMark", "aloudClearWriteMark",
-  "memoLeadLength", "memoCommentEnd", "memoScanLines",
+  "memoLeadLength", "memoCommentEnd", "memoScanLines", "memoStripMark", "memoPartsOf", "memoClassesOf",
 ];
 
 const LINES = Array.from({ length: 40 }, (_, index) => `${index + 1}行目の文`);
@@ -78,6 +78,9 @@ interface Screen {
   pressButton(): void;
   dictationRefocus(at: number): void;
   renameHold(): { ok: boolean };
+  /** ほかの画面から、その位置の字の上へ落とす（null は字の無い物）。受けた回数と、写し・移動の別 */
+  drop(at: number, text: string | null): { taken: number; effect: string };
+  lockReview(): void;
   /** 欄でキーを押す。戻り値は、欄が受け持ったか（既定の動きを止めたか） */
   key(key: string, modifiers?: Record<string, boolean>): boolean;
 }
@@ -207,12 +210,13 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const keepRescue = noop, saveNoAnswer = noop, SAVE_ACCEPT_WAIT_MS = 5000;
     // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
     const paintSaveState = noop, saveStateTyped = noop;
+    const MEMO_TAG_CLASSES = { TODO: "memo-todo" }, MEMO_TAG_MAX = 12;
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
     const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;
     const composeRestoreCaret = noop, composeNudgeIntoView = noop, composeTextNow = () => "", composeTcyRuns = () => [], composeLeave = noop, composeEnter = noop;
     const composeUnwrapStaleMarks = noop, composeSend = noop, selectionText = () => write.value.slice(write.selectionStart, write.selectionEnd);
-    const refuseWhileReviewLocked = () => false, viewNoteCompositionStart = noop, attachVerticalWheel = noop, wheelStep = () => 30;
+    const refuseWhileReviewLocked = () => reviewLocked, viewNoteCompositionStart = noop, attachVerticalWheel = noop, wheelStep = () => 30;
     const isOwnEcho = () => false, forgetSent = noop, setEditBase = noop, logRebuildFromIncoming = noop, fillTip = noop, placeTip = noop;
     function notifyCaret() { notified++; }
     function send() { if (write.value === current) return; current = write.value; sent.push(current); }
@@ -266,6 +270,18 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
         rlineElement.fire("keydown", Object.assign({ key, preventDefault() { taken = true; } }, modifiers));
         return taken;
       },
+      drop(at, text) {
+        draw();
+        const box = drawn.find((s) => s.dataset.i === String(at)).getBoundingClientRect();
+        const dataTransfer = { types: text === null ? ["Files"] : ["text/plain"], dropEffect: "move", getData: () => text || "" };
+        const seen = [];
+        const event = () => ({ clientX: box.left + 1, clientY: box.top + 1, dataTransfer, preventDefault() { seen.push("受けた"); } });
+        rlineElement.fire("dragover", event());
+        const effect = dataTransfer.dropEffect;
+        rlineElement.fire("drop", event());
+        return { taken: seen.length, effect };
+      },
+      lockReview() { reviewLocked = true; },
       renameHold() { takeRenameHold({ on: true, id: 1 }); return posted[posted.length - 1]; },
     };
     `
@@ -464,6 +480,69 @@ describe("右の面でも、ほかの面と同じになる物", () => {
     s.typed("前の字");
     s.advance(100);
     expect(s.marked("rl-memo")).toBe("");
+  });
+
+  it("付箋の行の頭の字に、タグの色の印が付く（色の決まっていないタグは灰色）", () => {
+    const s = screen({ text: "一の行\n// TODO 直す\n// 駅の付箋\n" });
+    expect(s.marked("rl-memo-head")).toBe("//");
+    expect(s.marked("memo-todo")).toBe("/");
+    expect(s.marked("memo-other")).toBe("/");
+  });
+
+  describe("ほかの画面から字を落とす", () => {
+    it("落とした点へ入り、1度だけ送る。改行はそろえ、元の画面から消さない（写し）", () => {
+      const s = screen();
+      expect(s.drop(headOf(3), "上\r\n下")).toEqual({ taken: 2, effect: "copy" });
+      expect(s.text()).toBe(TEXT.replace("3行目の文", "上\n下3行目の文"));
+      expect(s.caret()).toBe(headOf(3) + 3);
+      expect(s.sent).toEqual([s.text()]);
+    });
+
+    it("変換中なら、確定してから入れる。変換の字も落とした字も残る", () => {
+      const s = screen();
+      s.revealLine(2);
+      s.compositionStart();
+      s.composing("雨");
+      s.drop(headOf(5) + 1, "【落】");
+      s.advance(100);
+      expect(s.text()).toBe(TEXT.replace("2行目の文", "雨2行目の文").replace("5行目の文", "【落】5行目の文"));
+      expect(s.sent.at(-1)).toBe(s.text());
+    });
+
+    it("確定の合図が来なければ、入れずにそう言う", () => {
+      const s = screen({ blurEndsComposition: false });
+      s.compositionStart();
+      s.composing("雨");
+      s.drop(headOf(5), "【落】");
+      s.advance(1500);
+      expect(s.text()).not.toContain("【落】");
+      expect(s.note()).toContain("落とした字を入れていません");
+    });
+
+    it("校閲中・字の無い物は入れない", () => {
+      const s = screen();
+      expect(s.drop(headOf(3), null).taken).toBe(0);
+      s.lockReview();
+      expect(s.drop(headOf(3), "字").effect).toBe("none");
+      expect(s.text()).toBe(TEXT);
+      expect(s.sent).toEqual([]);
+    });
+  });
+
+  it("語ごとに動く・消す。消した分だけを送り、校閲中は動くだけ", () => {
+    const s = screen({ text: "駅で待つ。\n次の行" });
+    const word = { ctrlKey: true };
+    expect(s.key("ArrowDown", word)).toBe(true);
+    expect(s.caret()).toBe(1);
+    expect(s.key("Delete", word)).toBe(true);
+    expect(s.text()).toBe("駅待つ。\n次の行");
+    expect(s.sent).toEqual([s.text()]);
+    s.lockReview();
+    expect(s.key("Backspace", word)).toBe(true);
+    expect(s.text()).toBe("駅待つ。\n次の行");
+    expect(s.key("ArrowLeft", word)).toBe(true);
+    expect(s.caret()).toBe("駅待つ。\n次".length);
+    expect(s.sent).toHaveLength(1);
   });
 
   it("付箋の印は字と一緒に描く（描いたあとに話の字をなめ直さない）。変換中も消えない", () => {

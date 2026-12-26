@@ -845,7 +845,9 @@ const BODY = String.raw`
    * - 中身の無くなった対は、記号を両方外す
    * - 同じ飾りの閉じと開きが隣り合ったら外してつなぐ（「**太**」と「**字**」をつなぐと「**太字**」。
    *   残すと「****」が対として読めず、両方の記号が字として出る。太字の途中で割った行を戻すと元の字になる）
-   * - それでも対として読めないもの（中身の端が空白になった など）は、記号を両方外す。字は消さない
+   * - 中身の端が空白になった対（「**太 字**」の「字」を消した）は、空白を対の外へ出す（「**太** 」）。
+   *   見えている字は同じで、残りの字の飾りが外れない
+   * - それでも対として読めないものは、記号を両方外す。字は消さない
    *
    * 読めるかは、消したあとの本文の行として読み直して確かめる（消したあとで行の種類が変わることがある）
    * @param isBefore カーソルより前の字か（token, 並びの番号）
@@ -863,6 +865,19 @@ const BODY = String.raw`
         found.push({ mark: item.token.mark, open: n, close: close });
       });
       return found;
+    };
+    // 対の中身の端の空白を1つ、対の外へ出す。出したら真。記号は、空白がカーソルの前にあるときだけカーソルの前に置く
+    const letBlankOut = function (pair) {
+      const isBlank = function (item) { return !item.token.hidden && /^\s$/.test(item.token.src); };
+      const swap = function (blankAt, markAt) {
+        const blank = list[blankAt];
+        list[blankAt] = { token: list[markAt].token, before: blank.before };
+        list[markAt] = blank;
+        return true;
+      };
+      if (isBlank(list[pair.close - 1])) return swap(pair.close - 1, pair.close);
+      if (isBlank(list[pair.open + 1])) return swap(pair.open + 1, pair.open);
+      return false;
     };
     for (let again = true; again; ) {
       again = false;
@@ -899,7 +914,7 @@ const BODY = String.raw`
         const start = list.slice(0, pair.open).reduce(function (sum, item) { return sum + item.token.src.length; }, 0);
         const end = list.slice(0, pair.close + 1).reduce(function (sum, item) { return sum + item.token.src.length; }, 0);
         if (ranges.some(function (range) { return range.start === start && range.end === end; })) continue;
-        without(pair.mark);
+        if (!letBlankOut(pair)) without(pair.mark);
         again = true;
         break;
       }
