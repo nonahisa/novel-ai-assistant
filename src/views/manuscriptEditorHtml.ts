@@ -5058,6 +5058,21 @@ ${SAVE_STATE_SOURCE}
   }
   /* counts:end */
 
+  /*
+    **打鍵がこの画面に入る間だけ「持っている」と知らせる。** 持っている画面を拡張機能が前に出し直すと、
+    焦点がいったん外枠へ移り、その間の打鍵が消える（features/manuscriptEditor.ts の bringManuscriptForward）
+  */
+  const reportPaneFocus = function (on) {
+    vscode.postMessage({ type: "paneFocus", on: on });
+  };
+  window.addEventListener("focus", function (event) {
+    if (event.target === window) reportPaneFocus(true);
+  });
+  window.addEventListener("blur", function (event) {
+    if (event.target === window) reportPaneFocus(false);
+  });
+  if (document.hasFocus()) reportPaneFocus(true);
+
   /* revealLine:start */
   /*
     ── 飛んだ行の光り（作者の裁定、2026-10-03。設計書6.25.11） ──
@@ -6761,6 +6776,12 @@ ${RESUME_WRITING_LABEL ? `
     } else if (message.type === "askProposeEdit") {
       // コマンド「直しを提案する」から届く頼み（選んでいる所はこの画面にしか無い）
       sendProposeEdit(true);
+    } else if (message.type === "takeFocus") {
+      // 前に出したのに焦点が外枠に残った（bringManuscriptForward）。カーソルと欄は動かさない
+      if (!document.hasFocus()) {
+        const was = document.activeElement;
+        (was && was !== document.body ? was : rlOn ? rline : composeOn ? compose : write).focus();
+      }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
     } else if (message.type === "select" && composeOn) {
