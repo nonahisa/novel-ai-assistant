@@ -81,9 +81,11 @@ const sameEvent = (a: Json, b: Json): boolean =>
   a.importedBaseline === b.importedBaseline &&
   (a.siteEpisodeId === undefined || b.siteEpisodeId === undefined || a.siteEpisodeId === b.siteEpisodeId);
 
-/** 話数で呼ぶ話の記録か（合本の中の1話も。日付は話数ではない） */
+/** 話数で呼ぶ名前か（日付は話数ではない） */
+const isCounted = (path: string): boolean => parseEpisodeFileName(path.split("/").at(-1) ?? "").chapterStart !== null;
+/** 話数で呼ぶ話の記録か（合本の中の1話も） */
 export function isCountedRecord(record: Json): boolean {
-  return isPart(record) || parseEpisodeFileName(pathOf(record).split("/").at(-1) ?? "").chapterStart !== null;
+  return isPart(record) || isCounted(pathOf(record));
 }
 
 /** 分かれる前から、足した・無くなった・変わった、話数で呼ぶ話の記録 */
@@ -94,6 +96,21 @@ function changedRecords(base: Json, side: Json): Json[] {
     return from.filter((record) => !held.has(stableText(record)));
   };
   return [...missingIn(all(base), all(side)), ...missingIn(all(side), all(base))];
+}
+
+/**
+ * 同じ中身の話（ひな形だけの下書き）が並ぶ所で、並びが動いたかもしれないか。
+ *
+ * 「第2話の前へ1話差し込み、第4話を消した」は、第2〜4話が同じ中身だと、名前も残りの中身も前とそろい、
+ * 「第2話を書いた」だけの回と見分けられない。同じ中身の仲間が1つでも変わっていれば、動いたかもしれないとみる
+ */
+function maybeSlid(base: StoryTree, to: StoryTree, path: string): boolean {
+  const own = base.get(path);
+  if (own === undefined) return false;
+  const folder = path.slice(0, path.lastIndexOf("/") + 1);
+  return [...base].some(
+    ([name, oid]) => oid === own && name !== path && name.slice(0, name.lastIndexOf("/") + 1) === folder && to.get(name) !== oid
+  );
 }
 
 /**
@@ -114,7 +131,7 @@ export function needsStoryMerge(texts: PostingTexts, trees: Omit<PostingTrees, "
       if (!isCountedRecord(record)) return trees.base.has(path) && !to.has(path);
       // 同じ名前の話を、両方で別々に足した
       if (!trees.base.has(path)) return (to.has(path) && to.get(path) !== from.get(path)) || !at(path).steady;
-      return to.get(path) !== trees.base.get(path) || !at(path).steady;
+      return to.get(path) !== trees.base.get(path) || !at(path).steady || maybeSlid(trees.base, to, path);
     });
   };
   return shifted(allMine, trees.ours, trees.theirs) || shifted(allOther, trees.theirs, trees.ours);
@@ -182,6 +199,8 @@ function placerOf(side: StoryTree, other: StoryTree, trees: PostingTrees): (reco
     const now = merged.get(path);
     // 前から話のファイルが無い記録（消した話・古い名前）。どの話の物でもないので、動かさない
     if (own === undefined) return now === undefined ? path : undefined;
+    // 同じ中身の仲間が動いたかもしれないなら、名前がそろっていても、どの話の物か決めない
+    if (isCounted(path) && own === base.get(path) && maybeSlid(base, other, path)) return undefined;
     // もう片側で並びが動いていなければ、残っているのはこちらの並び
     if (otherAt(path).steady) {
       if (now === own) return path;
