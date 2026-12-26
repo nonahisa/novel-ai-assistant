@@ -618,8 +618,11 @@ const BODY = String.raw`
     if (layout.head === 0 && layout.ranges.length === 0) return null;
     const kind = at.info.kind;
     const lineEnd = at.lineStart + at.line.length;
-    // 画像の行：下に空の行を足す（画像の字を割らない）
-    if (kind === "image") return noteEdit(at.text, lineEnd, lineEnd, "\n", lineEnd + 1);
+    // 画像の行：カーソルの見えている絵の上に、空の行を足す（画像の字を割らない）。最後の行なら、続きを書けるように下へ
+    if (kind === "image") {
+      const to = at.index + 1 < at.lines.length ? at.lineStart : lineEnd;
+      return noteEdit(at.text, to, to, "\n", lineEnd + 1);
+    }
     // 中身の無い見出し・引用・箇条書き・番号つき：記号を外す（note と同じ。箇条書きから抜ける）
     if ((NOTE_HEAD_KINDS[kind] === true || kind === "cont") && noteVisiblyEmpty(at)) return noteDropHead(at);
     const k = noteOuterEdge(layout, Math.max(at.caret, layout.head));
@@ -653,7 +656,10 @@ const BODY = String.raw`
   function noteBackspaceEdit(at) {
     const layout = at.layout;
     const kind = at.info.kind;
-    // 画像の行：画像を消す（行の字を消し、空の行を残す）
+    // 画像の行：すぐ上が空行なら、その空行を消す（Enter を打ち消したつもりで絵が消えないように）。ほかは画像を消す
+    if (kind === "image" && at.index > 0 && at.lines[at.index - 1] === "") {
+      return noteEdit(at.text, at.lineStart - 1, at.lineStart, "", at.lineStart + at.line.length - 1);
+    }
     if (kind === "image") return noteDropHead(at);
     let p = at.caret;
     const around = noteHiddenAround(at, p);
@@ -1008,8 +1014,9 @@ const BODY = String.raw`
   }
 
   /**
-   * 画像の行に続けて打った字を、下の行へ送った本文。**画像の行に字が付くと行が画像でなくなり、空白だけなら
-   * 画面に出ないまま溜まる**（2026-12-26）。打つ前に画像の行だったかは、呼ぶ側が見る
+   * 画像の行で打った字を、画像の上の行にした本文。**画像の行に字が付くと行が画像でなくなり、空白だけなら
+   * 画面に出ないまま溜まる**（2026-12-26）。上に入れるのは、画像の行のカーソルが絵の上の帯に見えるため。
+   * 打つ前に画像の行だったかは、呼ぶ側が見る
    * @param at いまのカーソル（打った字の後ろ）
    */
   function noteImageRowSplit(text, at, images) {
@@ -1021,7 +1028,8 @@ const BODY = String.raw`
       if (!image) continue;
       const cut = from + end + 1;
       if (at <= cut || typeof images !== "function" || images(image[2]) !== true) return null;
-      return { text: text.slice(0, cut) + "\n" + text.slice(cut), start: at + 1, end: at + 1 };
+      const caret = from + at - cut;
+      return { text: text.slice(0, from) + text.slice(cut, to) + "\n" + text.slice(from, cut) + text.slice(to), start: caret, end: caret };
     }
     return null;
   }
@@ -1349,7 +1357,7 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
-  /** 画像の行に続けて打った字を、下の行へ送った本文。送らないなら null */
+  /** 画像の行で打った字を、画像の上の行にした本文。移さないなら null */
   noteImageRowSplit(text: string, at: number, images?: NoteImageShown): NoteKeyEdit | null;
   /** 貼る所の見分け（選んだ範囲は消したあとで見る）。titleFrom は noteTitleRowOf の from */
   notePasteSpot(

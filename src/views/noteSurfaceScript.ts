@@ -831,7 +831,7 @@ const SURFACE_BODY = String.raw`
     while (row && row.parentNode !== compose) row = row.parentNode;
     return row && row.nodeType === 1 && row.classList.contains("nl-image") ? row : null;
   }
-  /** 画像の行で打った字を、下の行へ送る（core/noteLines.ts の noteImageRowSplit）。変換中は触らない */
+  /** 画像の行で打った字を、画像の上の行へ入れる（core/noteLines.ts の noteImageRowSplit）。変換中は触らない */
   function noteImageRowMend(event) {
     if (composing || reviewLocked || rlOn || noteImageRowNow() === null) return;
     composeInvalidate();
