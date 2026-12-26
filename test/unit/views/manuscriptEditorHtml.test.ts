@@ -184,6 +184,29 @@ describe("日本語入力を壊さない", () => {
   });
 
   /**
+   * 打ってすぐ元に戻すと、最後の便の返事が来ないまま、1つ前に送った本文だけが届く（2026-12-27。
+   * 画面での見張りは test/e2e/manuscriptUndoToSentText.test.ts）
+   */
+  it("全部の便を裁き終えた本文が、最後に送った物でなく古いほうと同じなら、返事ではない", () => {
+    const start = code.indexOf("const sentHistory = [];");
+    const end = code.indexOf("/** 変換中に外から届いた本文");
+    const run = new Function(
+      "let lastSent = null; const vscode = { postMessage() {} };" +
+        code.slice(start, end) +
+        "return { rememberSent, isOwnEcho, all: (on) => { incomingHasAllEdits = on; } };"
+    )() as { rememberSent: (text: string) => void; isOwnEcho: (text: string) => boolean; all: (on: boolean) => void };
+    run.rememberSent("切り取ったあと");
+    run.rememberSent("貼ったあと");
+    run.all(true);
+    expect(run.isOwnEcho("切り取ったあと")).toBe(false);
+    expect(run.isOwnEcho("貼ったあと")).toBe(true);
+    run.rememberSent("切り取ったあと");
+    run.rememberSent("貼ったあと");
+    run.all(false);
+    expect(run.isOwnEcho("切り取ったあと")).toBe(true);
+  });
+
+  /**
    * レビューの指摘（2026-09-06）：一致しても消費しないと、別の窓の取り消しや
    * 過去の版への復元で**本当に外から同じ文へ戻された**ときまで「自分の返事」
    * と見なし、画面を古いままにして次の1打鍵で外の変更を書き戻す

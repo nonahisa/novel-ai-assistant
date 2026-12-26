@@ -1551,7 +1551,17 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     if (sentHistory.length > 16) sentHistory.length = 16;
   }
   /**
+   * いま届いた本文は、この画面が送った便を**全部**裁き終えたあとのものか（本体が添える handledSeq）。
+   * 番号の無い本文（古い本体）では立てない
+   */
+  let incomingHasAllEdits = false;
+  /**
    * 届いた本文が、最近自分が送ったものの返事か。
+   *
+   * **全部の便を裁き終えた本文が、最後に送った本文でなく古いほうと同じなら、返事ではない**
+   * （設計書6.25.8。2026-12-27）。本体は120ミリ秒ぶんの変更を1つにまとめて返すので、打ってすぐ
+   * 元に戻すと、最後の便の返事が来ないまま、1つ前に送った本文だけが届く。返事と取り違えると、
+   * 画面だけが戻らず、次の1打鍵で取り消した字を書き戻す。
    *
    * **当たったら、その1件とそれより古いものを忘れる**（レビューの指摘、
    * 2026-09-06）。返事は送った順に届くので、当たった1件より古い返事は
@@ -1562,6 +1572,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   function isOwnEcho(text) {
     const at = sentHistory.indexOf(text);
     if (at === -1) return false;
+    if (at > 0 && incomingHasAllEdits) return false;
     /*
       **先頭より後ろに当たったら記録する**（実機の再現用、0.64.5）。
 
@@ -6583,6 +6594,7 @@ ${RESUME_WRITING_LABEL ? `
     }
     if (message.type === "update") {
       updateTaken = true;
+      incomingHasAllEdits = typeof message.handledSeq === "number" && message.handledSeq >= editSeq;
       keepRefusedText(message.text);
       /*
         **開くときの見た目を当てる**（設計書6.25.5）。

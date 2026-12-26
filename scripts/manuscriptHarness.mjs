@@ -59,12 +59,15 @@ export async function open(text, opts = {}) {
   let html = buildManuscriptEditorHtml("N", "'self'", undefined, opts.note ? { noteSurface: true } : {});
   const boot = `<script nonce="N">
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
-  function say(m) { setTimeout(() => window.dispatchEvent(new MessageEvent("message", { data: m })), 5); }
+  function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m })); done(); }, 5)); }
   function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
+  // 返事の本文を止めて（HARNESS.hold = true）、あとで1つにまとめて返す。本体は120ミリ秒ぶんをまとめて送る。
+  // 画面が受けるまで待てる（裏の画面のタイマーは遅れることがあり、決め打ちで待つと先に次の字を打つ）
+  window.HARNESS_UPDATE = (text, more) => { HARNESS.doc = text; return say({ type: "update", text, handledSeq: HARNESS.seq || 0, noteLike: false, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, editorMode: false, ...more }); };
   window.acquireVsCodeApi = () => ({ getState: () => null, setState: () => {}, postMessage: (m) => {
     if (m.type === "ready") update(0);
-    else if (m.type === "edit") setTimeout(() => { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); update(m.seq); }, HARNESS.editDelay);
+    else if (m.type === "edit") setTimeout(() => { HARNESS.doc = m.text; say({ type: "editApplied", seq: m.seq, ok: true }); HARNESS.seq = m.seq; if (!HARNESS.hold) update(m.seq); }, HARNESS.editDelay);
     else if (m.type === "noteFormat" || m.type === "noteTitle") HARNESS_ASK(m).then((rs) => rs.forEach(say));
     else if (m.type === "log") HARNESS.logs.push(m.text);
     // 答えを台本の側が決める用件（画像の保存など）。HARNESS_SAY(返事) で返す
