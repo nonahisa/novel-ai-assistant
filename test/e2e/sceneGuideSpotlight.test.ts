@@ -18,8 +18,9 @@
  */
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
+import { allSidebarRowNames, spotlightedMenuRows } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, showSidebar, treeRow } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, notificationTexts, pickQuickPickRow, quickPickRows, quickPickTitle } from "./support/workbenchDom";
@@ -29,21 +30,6 @@ const SCENE = "推敲して仕上げる";
 const STEP1 = "校正一括実行";
 const STEP2 = "指摘対象外管理";
 const STEP3 = "冒頭診断";
-
-/** 左の列の行のうち、「▶」の印が付いている行の名前と、選ばれているか */
-async function spotlightedRows(page: Page): Promise<Array<{ label: string; selected: boolean }>> {
-  return page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>(".monaco-list-row"))
-      .filter((row) =>
-        Array.from(row.querySelectorAll<HTMLElement>("*")).some((el) => {
-          // 飾りの札は擬似要素の content に入る（DOM の字にはならない）
-          const after = getComputedStyle(el, "::after").content;
-          return after.includes("▶") || (el.textContent ?? "").includes("▶");
-        })
-      )
-      .map((row) => ({ label: row.getAttribute("aria-label") ?? "", selected: row.getAttribute("aria-selected") === "true" }))
-  );
-}
 
 /** 相談パネルの面（入力欄と「本文へ」の口がある iframe） */
 async function chatFrame(page: Page): Promise<Frame | undefined> {
@@ -63,7 +49,7 @@ async function chatText(page: Page): Promise<string> {
 /** 失敗の文へ添える様子 */
 async function describeState(page: Page): Promise<string> {
   return (
-    `（印の付いた行：${JSON.stringify(await spotlightedRows(page).catch(() => []))}` +
+    `（印の付いた行：${JSON.stringify(await spotlightedMenuRows(page).catch(() => []))}` +
     `／選ぶ画面：${await quickPickTitle(page).catch(() => undefined)}` +
     `／知らせ：${JSON.stringify(await notificationTexts(page).catch(() => []))}` +
     `／相談パネルの末尾：${(await chatText(page).catch(() => "")).slice(-400)}）`
@@ -90,15 +76,15 @@ test("場面別案内で「推敲して仕上げる」を選ぶと1段目の行�
 
       /* ── 1段目の行に ▶ が付き、選ばれている。札にも1段目の名前 ── */
       await waitUntil(
-        async () => (await spotlightedRows(page)).some((row) => row.label.startsWith(STEP1)),
+        async () => (await spotlightedMenuRows(page)).some((row) => row.label.startsWith(STEP1)),
         `「${STEP1}」の行に▶が付く`,
         30_000
       ).catch(async (error: unknown) => {
         throw new Error(`${String(error)}${await describeState(page)}`);
       });
-      const first = await spotlightedRows(page);
+      const first = await spotlightedMenuRows(page);
       expect(first.length, `▶の付いた行が1つでない${await describeState(page)}`).toBe(1);
-      await waitUntil(async () => (await spotlightedRows(page))[0]?.selected === true, `「${STEP1}」の行が選ばれている`, 10_000).catch(
+      await waitUntil(async () => (await spotlightedMenuRows(page))[0]?.selected === true, `「${STEP1}」の行が選ばれている`, 10_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}${await describeState(page)}`);
         }
@@ -112,7 +98,7 @@ test("場面別案内で「推敲して仕上げる」を選ぶと1段目の行�
       // 作品を訊かれたら見本の作品を選ぶ。そのほかの選ぶ画面（直さない語の一覧）は Esc で閉じる
       for (let round = 0; round < 6; round++) {
         await page.waitForTimeout(1000);
-        if ((await spotlightedRows(page)).some((row) => row.label.startsWith(STEP3))) break;
+        if ((await spotlightedMenuRows(page)).some((row) => row.label.startsWith(STEP3))) break;
         const title = await quickPickTitle(page);
         if (title === undefined) continue;
         const rows = await quickPickRows(page);
@@ -124,7 +110,7 @@ test("場面別案内で「推敲して仕上げる」を選ぶと1段目の行�
       /* ── ▶ は3段目の行へ移り、1段目の行から外れる。札も3段目 ── */
       await waitUntil(
         async () => {
-          const rows = await spotlightedRows(page);
+          const rows = await spotlightedMenuRows(page);
           return rows.length === 1 && rows[0].label.startsWith(STEP3);
         },
         `▶が「${STEP3}」の行だけに移る`,
@@ -132,12 +118,12 @@ test("場面別案内で「推敲して仕上げる」を選ぶと1段目の行�
       ).catch(async (error: unknown) => {
         throw new Error(`${String(error)}${await describeState(page)}`);
       });
-      await waitUntil(async () => (await spotlightedRows(page))[0]?.selected === true, `「${STEP3}」の行が選ばれている`, 10_000).catch(
+      await waitUntil(async () => (await spotlightedMenuRows(page))[0]?.selected === true, `「${STEP3}」の行が選ばれている`, 10_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}${await describeState(page)}`);
         }
       );
-      expect(await treeRow(page, STEP3).count(), "3段目の行が左の列に描かれていない").toBeGreaterThan(0);
+      expect((await allSidebarRowNames(page)).filter((name) => name.startsWith(STEP3)).length, "3段目の行が左の列に描かれていない").toBeGreaterThan(0);
       await waitUntil(async () => (await chatText(page)).includes(STEP3), `相談パネルの札に「${STEP3}」が出る`, 20_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}${await describeState(page)}`);
       });

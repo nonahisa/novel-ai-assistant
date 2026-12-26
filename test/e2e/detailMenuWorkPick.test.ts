@@ -23,15 +23,16 @@
  */
 import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Frame, Locator, Page } from "playwright-core";
+import type { Frame, Page } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { SEARCH_TERMS_SYSTEM_PROMPT } from "../../src/prompts/searchTerms";
 import { chatAnswer, SEARCH_TERMS_ANSWER } from "./support/chatAnswerButtons";
 import { sendChatQuestion } from "./support/chatInput";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama, type FakeOllamaRequest } from "./support/fakeOllama";
 import { openEpisode } from "./support/manuscriptFrame";
+import { foldMenu, menuRowName, openMenuGroup, pressMenuHeaderButton, pressMenuRow, revealMenuRowOpeningGroups } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { CHOOSE_WORK_TITLE, chooseWorkByCommand, chooseWorkFromStepMenu, detailHeaderText, sidebarPane, waitDetailHeader } from "./support/selectedWork";
+import { CHOOSE_WORK_TITLE, chooseWorkByCommand, chooseWorkFromStepMenu, detailHeaderText, waitDetailHeader } from "./support/selectedWork";
 import { SIDEBAR_LAUNCH, collapseSidebarPane, showSidebar, treeContextMenu, treeRow } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -105,41 +106,6 @@ async function registerOtherWork(page: Page): Promise<void> {
   await waitUntil(async () => (await treeRow(page, OTHER_TITLE).count()) > 0, "作品一覧に作品Bの行が出る", 15_000);
 }
 
-/** 詳細メニューの区画 */
-function detailPane(page: Page): Locator {
-  return sidebarPane(page, "詳細メニュー");
-}
-
-/**
- * 詳細メニューの区画の中で、名前（aria-label）が `head` で始まる行を、描かれるまで区画を下へ送って探す。
- * **簡単ステップメニューにも同じ名前の行がある**（執筆統計）ので、区画の中だけで探す
- */
-async function detailRow(page: Page, head: string): Promise<Locator> {
-  const pane = detailPane(page);
-  const row = pane.locator(`.monaco-list-row[aria-label^="${head}"]`).first();
-  for (let attempt = 0; attempt < 30 && (await row.count()) === 0; attempt++) {
-    const box = await pane.locator(".pane-body").first().boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-      await page.mouse.wheel(0, 120);
-    }
-    await page.waitForTimeout(150);
-  }
-  if ((await row.count()) === 0) {
-    const labels = await pane.locator(".monaco-list-row").evaluateAll((rows) => rows.map((node) => node.getAttribute("aria-label") ?? ""));
-    throw new Error(`詳細メニューに「${head}」の行が見つかりません（いまの行：${labels.join(" / ")}）`);
-  }
-  await row.scrollIntoViewIfNeeded();
-  return row;
-}
-
-/** 詳細メニューの段を開く（開いていれば何もしない） */
-async function expandDetailGroup(page: Page, head: string): Promise<void> {
-  const row = await detailRow(page, head);
-  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-  await waitUntil(async () => (await row.getAttribute("aria-expanded")) === "true", `詳細メニューの「${head}」が開く`, 10_000);
-}
-
 /** いま作品を訊かれているか（作品を選ぶ窓が出ているか）を添えて、`tab` が前に出るまで待つ */
 async function waitActiveTab(page: Page, tab: string, when: string): Promise<void> {
   await waitUntil(
@@ -150,11 +116,6 @@ async function waitActiveTab(page: Page, tab: string, when: string): Promise<voi
     throw new Error(`${String(error)}（タブ：${JSON.stringify(await editorGroupTabs(page))}／知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
   });
   expect(await quickPickTitle(page), `${when}、訊かずに動くはずなのに選ぶ画面が出ました（行：${JSON.stringify(await quickPickRows(page))}）`).toBeUndefined();
-}
-
-/** 詳細メニューの行を押す */
-async function pressDetail(page: Page, head: string): Promise<void> {
-  await (await detailRow(page, head)).click();
 }
 
 /* ── 1. 詳細メニューは訊かずに、見出しの右に出ている作品で動く ── */
@@ -176,16 +137,16 @@ test("詳細メニューの「執筆統計」は作品を訊かずに、見出�
       await waitDetailHeader(page, OTHER_TITLE, "作品Bの話を開くと");
       // 木の区画を高くする（横の相談と簡単ステップメニューを畳む）
       await collapseSidebarPane(page, "AIに相談");
-      await collapseSidebarPane(page, "簡単ステップメニュー");
-      await expandDetailGroup(page, "執筆データ");
-      await pressDetail(page, "執筆統計");
+      await foldMenu(page, "steps", "menu");
+      await openMenuGroup(page, "detail", "執筆データ");
+      await pressMenuRow(page, "detail", "執筆統計");
       await waitActiveTab(page, statsB, "作品Bの話を開いてから押すと");
 
       // 作品一覧で作品Aを選ぶと、作品Bの原稿を開いたままでも作品Aで動く
       await treeRow(page, E2E_WORK_TITLE).click();
       await waitDetailHeader(page, E2E_WORK_TITLE, "作品一覧で作品Aを選ぶと");
       expect(tabNamesInclude((await editorGroupTabs(page)).flat(), OTHER_EPISODE), `作品Bの原稿のタブがありません：${JSON.stringify(await editorGroupTabs(page))}`).toBe(true);
-      await pressDetail(page, "執筆統計");
+      await pressMenuRow(page, "detail", "執筆統計");
       await waitActiveTab(page, statsA, "作品一覧で作品Aを選んでから押すと");
 
       // 作品Bの原稿へ戻っただけでは、選び直した作品Aから替わらない
@@ -193,13 +154,11 @@ test("詳細メニューの「執筆統計」は作品を訊かずに、見出�
       await holdsFor(async () => (await detailHeaderText(page)).includes(`${E2E_WORK_TITLE}　v`), "作品Bの原稿へ戻っただけなのに、見出しの作品Aが替わらない", 3_000);
 
       // 見出しの［作品選択］で作品Bへ選び直す
-      const header = page.locator(".pane-header", { hasText: "詳細メニュー" }).first();
-      await header.hover();
-      await header.locator(`.action-label[aria-label="${CHOOSE_WORK_TITLE}"]`).first().click();
+      await pressMenuHeaderButton(page, "detail", CHOOSE_WORK_TITLE);
       await waitForQuickPick(page, CHOOSE_WORK_TITLE);
       await pickQuickPickRow(page, OTHER_TITLE);
       await waitDetailHeader(page, OTHER_TITLE, "見出しの［作品選択］で作品Bを選ぶと");
-      await pressDetail(page, "執筆統計");
+      await pressMenuRow(page, "detail", "執筆統計");
       await waitActiveTab(page, statsB, "見出しの［作品選択］で作品Bを選んでから押すと");
 
       // 作品一覧の作品Aの右クリックからは、訊かれずに作品Aで開き、選んだ作品は作品Bのまま
@@ -227,10 +186,10 @@ test("作品を選んでいないときは、詳細メニューの「執筆統�
       await registerOtherWork(page);
       await waitDetailHeader(page, "作品未選択", "作品を選ばないまま2つめの作品を登録すると");
       await collapseSidebarPane(page, "AIに相談");
-      await collapseSidebarPane(page, "簡単ステップメニュー");
-      await expandDetailGroup(page, "執筆データ");
+      await foldMenu(page, "steps", "menu");
+      await openMenuGroup(page, "detail", "執筆データ");
 
-      await pressDetail(page, "執筆統計");
+      await pressMenuRow(page, "detail", "執筆統計");
       const rows = await waitForQuickPick(page, PICK_TITLE, 20_000);
       expect(rows[0]?.label, `先頭の行：${JSON.stringify(rows)}`).toBe(OTHER_TITLE);
       expect(rows[0]?.description, `先頭の行の説明：${JSON.stringify(rows)}`).toMatch(/^いま書いている原稿/);
@@ -244,7 +203,7 @@ test("作品を選んでいないときは、詳細メニューの「執筆統�
       await waitUntil(async () => !tabNamesInclude((await editorGroupTabs(page)).flat(), OTHER_EPISODE), "作品Bの原稿のタブが閉じる", 10_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（タブ：${JSON.stringify(await editorGroupTabs(page))}）`);
       });
-      await pressDetail(page, "執筆統計");
+      await pressMenuRow(page, "detail", "執筆統計");
       const again = await waitForQuickPick(page, PICK_TITLE, 20_000);
       expect(again[0]?.label, `原稿を閉じたあとの先頭の行：${JSON.stringify(again)}`).toBe(E2E_WORK_TITLE);
       expect(JSON.stringify(again), "原稿を閉じたのに「いま書いている原稿」の行があります").not.toContain("いま書いている原稿");
@@ -256,7 +215,7 @@ test("作品を選んでいないときは、詳細メニューの「執筆統�
       await waitDetailHeader(page, OTHER_TITLE, "選ぶ窓で作品Bを選ぶと");
       await pressWorkbenchKey(page, "ControlOrMeta+KeyW");
       await waitUntil(async () => !tabNamesInclude((await editorGroupTabs(page)).flat(), statsB), "作品Bの執筆統計のタブが閉じる", 10_000);
-      await pressDetail(page, "執筆統計");
+      await pressMenuRow(page, "detail", "執筆統計");
       await waitActiveTab(page, statsB, "選んだあとにもう一度押すと");
     },
     launchOptions()
@@ -314,7 +273,7 @@ test("相談の答えが詳細メニューだけの「人物相関図」を光�
       const graphA = `人物相関図: ${E2E_WORK_TITLE}`;
       const graphB = `人物相関図: ${OTHER_TITLE}`;
       await registerOtherWork(page);
-      await collapseSidebarPane(page, "簡単ステップメニュー");
+      await foldMenu(page, "steps", "menu");
       await chooseWorkByCommand(page, E2E_WORK_TITLE);
       await chooseWorkByCommand(page, OTHER_TITLE);
 
@@ -337,7 +296,7 @@ test("相談の答えが詳細メニューだけの「人物相関図」を光�
       expect(await logText(chat), "相談とメニューは同じ作品なのに、作品が違うときの1行が会話に出ました").not.toContain("詳細メニューの項目は、相談の作品");
 
       /* ── 光った行を押すと、作品を訊かずに作品Bで開く ── */
-      await pressDetail(page, "人物相関図");
+      await pressMenuRow(page, "detail", "人物相関図");
       await waitActiveTab(page, graphB, "光った行を押すと");
       expect(tabNamesInclude((await editorGroupTabs(page)).flat(), graphA), "作品Aの人物相関図が開きました").toBe(false);
 
@@ -351,10 +310,10 @@ test("相談の答えが詳細メニューだけの「人物相関図」を光�
 
       /* ── 詳細メニューの行も、選び直すたびにその作品で開く ── */
       await chooseWorkByCommand(page, OTHER_TITLE);
-      await pressDetail(page, "人物相関図");
+      await pressMenuRow(page, "detail", "人物相関図");
       await waitActiveTab(page, graphB, "作品Bへ選び直して詳細メニューの行を押すと");
       await chooseWorkByCommand(page, E2E_WORK_TITLE);
-      await pressDetail(page, "人物相関図");
+      await pressMenuRow(page, "detail", "人物相関図");
       await waitActiveTab(page, graphA, "作品Aへ選び直して詳細メニューの行を押すと");
     },
     launchOptions()
@@ -375,26 +334,9 @@ test("簡単ステップメニューの最上段で作品Aから作品Bへ選び
       await chooseWorkFromStepMenu(page, OTHER_TITLE);
 
       // 簡単ステップメニューの「AIに相談（大きく開く）」を、段を開きながら探す
-      const pane = sidebarPane(page, "簡単ステップメニュー");
-      const chatRow = pane.locator('.monaco-list-row[aria-label^="AIに相談"]').first();
-      const closed = pane.locator('.monaco-list-row[aria-expanded="false"]');
-      for (let attempt = 0; attempt < 30 && (await chatRow.count()) === 0; attempt++) {
-        if ((await closed.count()) > 0) {
-          await closed.first().click();
-          await page.waitForTimeout(300);
-          continue;
-        }
-        const box = await pane.locator(".pane-body").first().boundingBox();
-        if (box) {
-          await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-          await page.mouse.wheel(0, 120);
-        }
-        await page.waitForTimeout(150);
-      }
-      expect(await chatRow.count(), "簡単ステップメニューに「AIに相談」が見つかりません").toBe(1);
-      expect((await chatRow.getAttribute("aria-label")) ?? "", "押す行が「大きく開く」の相談ではありません").toContain("大きく開く");
-      await chatRow.scrollIntoViewIfNeeded();
-      await chatRow.click();
+      await revealMenuRowOpeningGroups(page, "steps", "AIに相談");
+      expect(await menuRowName(page, "steps", "AIに相談"), "押す行が「大きく開く」の相談ではありません").toContain("大きく開く");
+      await pressMenuRow(page, "steps", "AIに相談");
 
       await waitLargeChat(page, OTHER_TITLE);
       expect(await quickPickTitle(page), "大きく開くのに作品を訊かれました").toBeUndefined();

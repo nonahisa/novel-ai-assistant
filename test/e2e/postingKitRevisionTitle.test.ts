@@ -41,6 +41,7 @@ import {
   quickPickRows,
   quickPickTitle,
 } from "./support/workbenchDom";
+import { spotlightedMenuRows } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
 import {
   postingNotationTextHash,
@@ -220,19 +221,9 @@ const SCENE = "投稿の準備をする";
 const STEP1 = "各話あらすじ";
 const TOUR_END = `「${SCENE}」の案内が終わりました`;
 
-/** 左の列の行のうち、「▶」の印が付いている行の名前（`sceneGuideSpotlight.test.ts` と同じ読み方） */
+/** 「▶」の印が付いている行の名前 */
 async function spotlightedRows(page: Page): Promise<string[]> {
-  return page.evaluate(() =>
-    Array.from(document.querySelectorAll<HTMLElement>(".monaco-list-row"))
-      .filter((row) =>
-        Array.from(row.querySelectorAll<HTMLElement>("*")).some((el) => {
-          // 飾りの札は擬似要素の content に入る（DOM の字にはならない）
-          const after = getComputedStyle(el, "::after").content;
-          return after.includes("▶") || (el.textContent ?? "").includes("▶");
-        })
-      )
-      .map((row) => row.getAttribute("aria-label") ?? "")
-  );
+  return (await spotlightedMenuRows(page)).map((row) => row.label);
 }
 
 /** 相談パネルの面（入力欄と「本文へ」の口がある iframe） */

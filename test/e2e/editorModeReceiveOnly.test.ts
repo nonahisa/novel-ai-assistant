@@ -41,7 +41,8 @@ import { reviewRangeStartedMessage } from "../../src/core/reviewLockMessages";
 import { HAND_EDIT_CATEGORY, proposalId } from "../../src/models/proposal";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
 import { addLocalRemote, git, gitWhileRunning, initRepoWithFirstCommit } from "./support/gitFixture";
-import { SIDEBAR_LAUNCH } from "./support/sidebar";
+import { foldMenu, menuRows, pressMenuRow } from "./support/menuRows";
+import { SIDEBAR_LAUNCH, setSidebarPane } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -60,7 +61,6 @@ const EPISODE = "001_駅.txt";
 const LINE = "　終電を逃した駅のホームに、雨の音だけが残っていた。";
 const AUTHOR_LINE = "　終電を逃した駅のホームに、雨の音だけが響いていた。";
 const FILE = `本文/${EPISODE}`;
-const PANE = "編集者メニュー";
 const RECEIVE_STEP = "1. 最新原稿の受け取り";
 const RANGE_STEP = "2. 校閲範囲の選択";
 const LEDGER_RELATIVE = path.join(".aiwriter", "proposals", "proposals.jsonl");
@@ -133,41 +133,6 @@ const LAUNCH: LaunchOptions = {
   },
 };
 
-/** 編集者メニューの行（名前と説明）を並びの順に（`editorMenuFlow.test.ts` と同じ読み方） */
-async function menuRows(page: Page): Promise<Array<{ label: string; description: string }>> {
-  return page.evaluate((title) => {
-    const pane = Array.from(document.querySelectorAll(".pane")).find((node) =>
-      (node.querySelector(".pane-header")?.textContent ?? "").includes(title)
-    );
-    if (!pane) return [];
-    return Array.from(pane.querySelectorAll(".monaco-list-row"))
-      .sort((a, b) => Number((a as HTMLElement).dataset.index) - Number((b as HTMLElement).dataset.index))
-      .map((row) => ({
-        label: (row.querySelector(".label-name")?.textContent ?? "").trim(),
-        description: (row.querySelector(".label-description")?.textContent ?? "").trim(),
-      }));
-  }, PANE);
-}
-
-async function clickMenuRow(page: Page, label: string): Promise<void> {
-  const row = page
-    .locator(".pane", { has: page.locator(".pane-header", { hasText: PANE }) })
-    .locator(".monaco-list-row", { has: page.locator(".label-name", { hasText: label }) })
-    .first();
-  await row.scrollIntoViewIfNeeded();
-  await row.click();
-}
-
-/** 見出しの左端（畳みの矢印）を押して畳む（`editorMenuFlow.test.ts` と同じ押し方） */
-async function collapsePane(page: Page, title: string): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  if ((await header.count()) === 0) return;
-  const expanded = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if (!(await expanded())) return;
-  await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => !(await expanded()), `左の列の「${title}」が畳まれる`, 5_000);
-}
-
 async function headOf(folder: string, ref = "HEAD"): Promise<string> {
   return (await gitWhileRunning(folder, ["rev-parse", ref])).trim();
 }
@@ -202,12 +167,14 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       await page.waitForTimeout(2_500);
 
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      await waitUntil(async () => (await menuRows(page)).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000).catch(
+      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000).catch(
         async (error: unknown) => {
-          throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page))}）`);
+          throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page, "editor"))}）`);
         }
       );
-      for (const other of ["AIに相談", "詳細メニュー", "作品一覧"]) await collapsePane(page, other);
+      await setSidebarPane(page, "AIに相談", false, { ifShown: true });
+      await foldMenu(page, "detail", "menu", { ifShown: true });
+      await setSidebarPane(page, "作品一覧", false, { ifShown: true });
 
       /* ── 編集者の側：この回の提案を台帳に置く（書きかけ。記録しない） ── */
       const ledger = path.join(workFolder, LEDGER_RELATIVE);
@@ -226,8 +193,8 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       await clearNotifications(page);
 
       /* ── 1. 「1. 最新原稿の受け取り」→ 確認の窓 ── */
-      await waitUntil(async () => (await menuRows(page)).some((row) => row.label === RECEIVE_STEP), `編集者メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
-      await clickMenuRow(page, RECEIVE_STEP);
+      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === RECEIVE_STEP), `編集者メニューに「${RECEIVE_STEP}」が並ぶ`, 20_000);
+      await pressMenuRow(page, "editor", { exact: RECEIVE_STEP });
       let dialog = "";
       await waitUntil(async () => (dialog = (await dialogText(page)) ?? "").includes("作者の最新の原稿を受け取ります"), "受け取りの確認の窓が出る", 60_000).catch(
         async (error: unknown) => {
@@ -268,7 +235,7 @@ test("編集者メニューの「1. 最新原稿の受け取り」は、確認�
       /* ── 3. 「2. 校閲範囲の選択」→ 範囲を選んだ知らせ ── */
       await clearNotifications(page);
       const rangeSince = Date.now();
-      await clickMenuRow(page, RANGE_STEP);
+      await pressMenuRow(page, "editor", { exact: RANGE_STEP });
       await waitForQuickPick(page, "校閲する範囲：始めの話を選びます");
       await pickQuickPickRow(page, EPISODE);
       await waitForQuickPick(page, "校閲する範囲：終わりの話を選びます");

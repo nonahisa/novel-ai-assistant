@@ -16,8 +16,9 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { hasMenuRow, openMenuGroup, pressMenuRow } from "./support/menuRows";
 import { answerInput, runCommand, waitForQuickInput, waitQuickInputClosed } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, scrollTreeUntilRow, showSidebar, treeRow } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { clearNotifications, pressWorkbenchKey } from "./support/workbenchDom";
@@ -40,14 +41,9 @@ test("ステップメニュー「4. 自己校正」の「伏線手動追加」�
       await showSidebar(page, E2E_WORK_TITLE);
 
       /* ── ステップメニューの「4. 自己校正」を開き、「伏線手動追加」を押す ── */
-      const step = treeRow(page, "4. 自己校正");
-      await waitUntil(async () => (await step.count()) > 0, "簡単ステップメニューに「4. 自己校正」が出る");
-      await step.scrollIntoViewIfNeeded();
-      if ((await step.getAttribute("aria-expanded")) !== "true") await step.click();
-      await waitUntil(async () => (await step.getAttribute("aria-expanded")) === "true", "「4. 自己校正」が開く");
-      // 狭い窓では「4. 自己校正」の下のほうの行が描かれない（仮想化）ので、下へ送って出す
-      const row = await scrollTreeUntilRow(page, "4. 自己校正", ROW_NAME);
-      await row.click();
+      await waitUntil(() => hasMenuRow(page, "steps", "4. 自己校正"), "簡単ステップメニューに「4. 自己校正」が出る");
+      await openMenuGroup(page, "steps", "4. 自己校正");
+      await pressMenuRow(page, "steps", ROW_NAME);
       await waitForQuickInput(page, "伏線を手で追加（1/3）", 20_000);
       await page.keyboard.press("Escape");
       await waitQuickInputClosed(page, "ステップメニューから始めた入力を Esc で止める");

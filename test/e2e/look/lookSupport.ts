@@ -7,8 +7,8 @@
  */
 import { appendFile, mkdir } from "node:fs/promises";
 import path from "node:path";
-import type { Frame, Locator, Page } from "playwright-core";
-import { treeRowLabels } from "../support/sidebar";
+import type { Frame, Page } from "playwright-core";
+import { closeMenuGroup, foldMenu, openMenuGroup, type MenuName } from "../support/menuRows";
 import { waitUntil } from "../support/wait";
 import { clearNotifications, dismissWorkbenchHover } from "../support/workbenchDom";
 
@@ -79,7 +79,7 @@ export async function lookNote(text: string): Promise<void> {
   await appendFile(path.join(lookDir(), "一覧用のメモ.txt"), text + "\n", "utf8");
 }
 
-/** 左の列の部（作品一覧・簡単ステップメニュー・詳細メニュー）を、開く／畳むに揃える */
+/** 左の列の、メニューでない部（作品一覧・AIに相談）を、開く／畳むに揃える。メニューは `foldMenuForLook` */
 export async function setPane(page: Page, title: string, open: boolean): Promise<void> {
   const header = page.locator(".pane-header", { hasText: title }).first();
   const isOpen = async () => (await header.getAttribute("class"))?.split(/\s+/).includes("expanded") === true;
@@ -107,89 +107,21 @@ export async function setSidebarWidth(page: Page, width: number): Promise<number
 }
 
 /**
- * 名前（aria-label）の頭が `head` の行を、DOM に出るまで左の列の `paneTitle` の区画を転がして返す。
+ * 写真を撮る前に、詳細メニューの分類を開く／畳むに揃える。
  *
- * **VS Code の木は見えている行しか DOM に描かない**（仮想化）。Mac の画面（1440×795）では窓が
- * 頼んだ高さ（800）まで伸びず、詳細メニューの下のほうの「環境設定」「ヘルプ」が描かれないまま
- * `waitFor` が時間切れになった（2026-11-07）。DOM の `scrollIntoView` は木の中の転がしを動かさないので、
- * 区画の上でホイールを回す。まず下へ、端に着いても（並びが変わらなくなっても）出なければ上へ戻す
- * ——畳んだあとは行が上へ流れて、上にあることもある。窓の高さは足さない（画面より高くはできない）
+ * メニューを送る・見出しの下に隠れた行を押し直す、は `menuRows.ts` の側にある。ここで足すのは
+ * 写真のための間だけ：送り始める前に描き終わるのを待ち（余計に送ると写る所がずれる）、
+ * 押したあとに並びが落ち着くのを待つ
  */
-export async function revealRow(page: Page, head: string, paneTitle = "詳細メニュー", timeoutMs = 30_000): Promise<Locator> {
-  const row = page.locator(`.monaco-list-row[aria-label^="${head}"]`).first();
-  // 木がまだ描き終わっていないだけのこともあるので、転がす前に少し待つ（前の setRow の待ち方を残す）
-  const appeared = await row
-    .waitFor({ state: "attached", timeout: 5_000 })
-    .then(() => true)
-    .catch(() => false);
-  if (appeared) return row;
-  const body = page
-    .locator(".pane", { has: page.locator(".pane-header", { hasText: paneTitle }) })
-    .locator(".pane-body")
-    .first();
-  const deadline = Date.now() + timeoutMs;
-  let direction = 1;
-  let last = "";
-  let unchanged = 0;
-  while ((await row.count()) === 0) {
-    if (Date.now() > deadline) {
-      throw new Error(`「${head}」の行が出るまで「${paneTitle}」を転がしましたが、出ません（いまの行：${(await treeRowLabels(page)).join(" / ")}）`);
-    }
-    const box = await body.boundingBox();
-    if (!box) {
-      // 区画がまだ開いていない・描かれていない。時間切れまで待ち直す
-      await page.waitForTimeout(300);
-      continue;
-    }
-    // 上に貼り付く見出し（sticky scroll）の上で回すと先へ送れないので、区画の下寄りで回す（sidebar.ts と同じ）
-    await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-    await page.mouse.wheel(0, 120 * direction);
-    await page.waitForTimeout(200);
-    const now = (await treeRowLabels(page)).join("\n");
-    unchanged = now === last ? unchanged + 1 : 0;
-    last = now;
-    if (unchanged >= 3) {
-      if (direction < 0) {
-        throw new Error(`「${head}」の行が「${paneTitle}」のどこにもありません（いまの行：${now.split("\n").join(" / ")}）`);
-      }
-      direction = -1;
-      unchanged = 0;
-    }
-  }
-  return row;
+export async function setRow(page: Page, head: string, open: boolean): Promise<void> {
+  if (open) await openMenuGroup(page, "detail", head, { appearMs: 5_000 });
+  else await closeMenuGroup(page, "detail", head, { appearMs: 5_000 });
+  await page.waitForTimeout(500);
 }
 
-/** 名前（aria-label）の頭が `head` の行を、開く／畳むに揃えて、見える所へ転がす */
-export async function setRow(page: Page, head: string, open: boolean): Promise<void> {
-  const row = await revealRow(page, head);
-  await row.waitFor({ state: "attached", timeout: 10_000 });
-  await row.scrollIntoViewIfNeeded();
-  const expanded = (await row.getAttribute("aria-expanded")) === "true";
-  if (expanded === open) return;
-  /*
-    **行が区画の見出しの下に隠れていたら、少し上へ戻してから押し直す。** Mac（1440×795、2026-11-07）で、
-    「新作構想」の行は visible・stable なのに「詳細メニュー」の見出しが押す点を覆い、30秒待って落ちた
-    （subtree intercepts pointer events）。DOM の scrollIntoView は木の中の転がしを動かさないので、
-    区画の上でホイールを上へ回して行を見出しの下から出す
-  */
-  for (let attempt = 1; ; attempt++) {
-    const clicked = await row
-      .click({ timeout: 5_000 })
-      .then(() => true)
-      .catch((error: unknown) => {
-        if (attempt >= 4) throw error;
-        return false;
-      });
-    if (clicked) break;
-    const body = row.locator("xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' pane-body ')][1]");
-    const box = await body.boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height * 0.75);
-      await page.mouse.wheel(0, -60);
-      await page.waitForTimeout(300);
-    }
-  }
-  await page.waitForTimeout(500);
+/** メニューの区画を、場所を空けるために畳む（写真のために、並びが落ち着くのを待つ） */
+export async function foldMenuForLook(page: Page, menu: MenuName, roomFor: "menu" | "others"): Promise<void> {
+  await foldMenu(page, menu, roomFor, { ifShown: true, settleMs: 400 });
 }
 
 /** 人物の色が載っている字（`novelai-term-character` の範囲が指す字）。色が付いたかの待ちに使う */

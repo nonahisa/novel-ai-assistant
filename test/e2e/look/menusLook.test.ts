@@ -10,12 +10,13 @@ import type { Page } from "playwright-core";
 import { describe, test } from "vitest";
 import { initRepoWithFirstCommit } from "../support/gitFixture";
 import { openEpisode, placeCaretAfter } from "../support/manuscriptFrame";
+import { allSidebarRowNames, pressMenuRow } from "../support/menuRows";
 import { contextMenuLabels, expandTreeRow, showSidebar, SIDEBAR_LAUNCH, treeRow, treeRowLabels } from "../support/sidebar";
 import { turnVertical, VERTICAL_LAUNCH } from "../support/verticalFace";
 import { E2E_WORK_TITLE, withVsCode } from "../support/vscodeApp";
 import { waitUntil } from "../support/wait";
 import { focusTextEditor, pressWorkbenchKey, quickOpen, quickPickRows, quickPickTitle, textEditorVisibleText } from "../support/workbenchDom";
-import { lookEnabled, lookNote, revealRow, setPane, setRow, setSidebarWidth, shootPage, shootWithZoom } from "./lookSupport";
+import { foldMenuForLook, lookEnabled, lookNote, setPane, setRow, setSidebarWidth, shootPage, shootWithZoom } from "./lookSupport";
 
 const EPISODE = "001_はじまり.txt";
 const LAUNCH = { ...SIDEBAR_LAUNCH, windowSize: { width: 1280, height: 800 } };
@@ -30,7 +31,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：左の列", () => {
         await openEpisode(page, EPISODE, "一行目の文");
         await showSidebar(page, E2E_WORK_TITLE);
         await setPane(page, "作品一覧", false);
-        await setPane(page, "簡単ステップメニュー", false);
+        await foldMenuForLook(page, "steps", "menu");
         // 横の相談も畳む（開いていると詳細メニューの区画が約5行になり、開いた中身が写らない。Mac 2026-11-07）
         await setPane(page, "AIに相談", false);
         const clip = { x: 0, y: 30, width: 350, height: 750 };
@@ -39,7 +40,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：左の列", () => {
         // ── 既定の幅 ──
         await setRow(page, "環境設定", true);
         await setRow(page, "初回設定", true);
-        await lookNote(`[181] 環境設定を開いた行：${JSON.stringify(await treeRowLabels(page))}`);
+        await lookNote(`[181] 環境設定を開いた行：${JSON.stringify(await allSidebarRowNames(page))}`);
         await shootWithZoom(page, "181-詳細メニュー-環境設定-AIチューニング-既定の幅", clip);
         await setRow(page, "環境設定", false);
 
@@ -102,11 +103,11 @@ describe.skipIf(!lookEnabled)("見た目の写真：左の列", () => {
         await openEpisode(page, EPISODE, "一行目の文");
         await showSidebar(page, E2E_WORK_TITLE);
         await setPane(page, "作品一覧", false);
-        await setPane(page, "簡単ステップメニュー", false);
+        await foldMenuForLook(page, "steps", "menu");
         await setRow(page, "ヘルプ", true);
         await shootWithZoom(page, "825-ヘルプの並び", { x: 0, y: 30, width: 350, height: 750 });
         // ヘルプは詳細メニューの最後なので、開いた中の行は窓が低いと描かれていない（Mac の 1440×795）
-        await (await revealRow(page, "場面別案内")).click();
+        await pressMenuRow(page, "detail", "場面別案内");
         await waitUntil(async () => (await quickPickTitle(page)) !== undefined, "場面を選ぶ画面が出る", 20_000);
         await page.waitForTimeout(800);
         const rows = await quickPickRows(page);

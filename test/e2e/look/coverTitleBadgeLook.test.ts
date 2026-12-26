@@ -20,16 +20,17 @@
  */
 import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { Frame, Page } from "playwright-core";
+import type { Frame } from "playwright-core";
 import { describe, expect, test } from "vitest";
 import { defaultBookConfig } from "../../../src/models/book";
 import { emptyCharacter } from "../../../src/models/character";
 import { AIWRITER_DIR } from "../../../src/models/types";
-import { showSidebar, SIDEBAR_LAUNCH, treeRow } from "../support/sidebar";
+import { menuRowBadgeColors, type MenuRowBadgeColors } from "../support/menuRows";
+import { showSidebar, SIDEBAR_LAUNCH } from "../support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "../support/vscodeApp";
 import { waitUntil } from "../support/wait";
 import { decodePng, openEpubEditor, samplePicture } from "./epubLookSupport";
-import { lookDir, lookEnabled, lookNote, setPane, setRow, shootPage, shootWithZoom } from "./lookSupport";
+import { foldMenuForLook, lookDir, lookEnabled, lookNote, setPane, setRow, shootPage, shootWithZoom } from "./lookSupport";
 
 // ───────────────────────── 表紙の題名（5487・5488） ─────────────────────────
 
@@ -216,38 +217,6 @@ async function stagePending(workFolder: string): Promise<void> {
   }
 }
 
-interface BadgeColors {
-  /** 行の中で、疑似要素（::after）に字の入っているもの（VS Code の印の描き方） */
-  badges: Array<{ content: string; color: string }>;
-  /** 行の名前（label-name）の色。印の色は名前にも付く */
-  labelColor: string;
-  /** 左の列の地の色 */
-  sidebarBackground: string;
-  /** 行の DOM の切れ端（印の在りかが版で変わったときに読むため） */
-  html: string;
-}
-
-async function badgeColors(page: Page, head: string): Promise<BadgeColors> {
-  return treeRow(page, head).evaluate((row) => {
-    const badges: Array<{ content: string; color: string }> = [];
-    for (const element of [row, ...Array.from(row.querySelectorAll("*"))]) {
-      const after = getComputedStyle(element, "::after");
-      const content = after.content;
-      if (content && content !== "none" && content !== "normal" && content !== '""') {
-        badges.push({ content, color: after.color });
-      }
-    }
-    const name = row.querySelector(".label-name");
-    const sidebar = document.querySelector(".part.sidebar");
-    return {
-      badges,
-      labelColor: name ? getComputedStyle(name).color : "",
-      sidebarBackground: sidebar ? getComputedStyle(sidebar).backgroundColor : "",
-      html: row.outerHTML.slice(0, 1200),
-    };
-  });
-}
-
 /** `rgb(r, g, b)` を読む */
 function parseRgb(text: string): [number, number, number] | undefined {
   const match = /rgba?\(\s*(\d+),\s*(\d+),\s*(\d+)/.exec(text);
@@ -284,14 +253,14 @@ describe.skipIf(!lookEnabled)("見た目の写真：詳細メニューの未反�
           const { page } = session;
           await showSidebar(page, E2E_WORK_TITLE);
           await setPane(page, "作品一覧", false);
-          await setPane(page, "簡単ステップメニュー", false);
+          await foldMenuForLook(page, "steps", "menu");
           await setRow(page, "資料管理", true);
           await setRow(page, "資料抽出", true);
 
-          let colors: BadgeColors | undefined;
+          let colors: MenuRowBadgeColors | undefined;
           await waitUntil(
             async () => {
-              colors = await badgeColors(page, "資料管理");
+              colors = await menuRowBadgeColors(page, "detail", "資料管理");
               return colors.badges.some((badge) => badge.content.includes(String(PENDING_COUNT)));
             },
             `「資料管理」の行に未反映件数 ${PENDING_COUNT} の印が出る`,
@@ -300,7 +269,7 @@ describe.skipIf(!lookEnabled)("見た目の写真：詳細メニューの未反�
             // 印の在りかが読めないときは、そのときの行の DOM を添えて落とす（離れた機械でも原因が読めるように）
             throw new Error(`${String(error)}\n行の様子：${JSON.stringify(colors)}`);
           });
-          const found = colors as BadgeColors;
+          const found = colors as MenuRowBadgeColors;
           const badge = found.badges.find((item) => item.content.includes(String(PENDING_COUNT)));
           const badgeRgb = badge ? parseRgb(badge.color) : undefined;
           const backgroundRgb = parseRgb(found.sidebarBackground);

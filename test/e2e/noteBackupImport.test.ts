@@ -30,9 +30,10 @@ import { EXTENSION_URI_AUTHORITY } from "../../src/core/setupRequest";
 import { noteBackupSample, noteBackupVariant } from "../unit/support/noteBackupSamples";
 import { readFileWhenPresent, readJsonWhenPresent } from "./support/fileSettle";
 import { HELPER_LINK_LAUNCH, keepClipboard, writeClipboard } from "./support/helperRankingFixture";
-import { lookEnabled, revealRow, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
+import { foldMenuForLook, lookEnabled, setPane, setRow, shootNow, shootPage } from "./look/lookSupport";
+import { hasMenuRow, revealMenuRow } from "./support/menuRows";
 import { describeNotices, waitForNotice } from "./support/noticeRecord";
-import { showSidebar, SIDEBAR_LAUNCH, treeRow, treeRowLabels } from "./support/sidebar";
+import { showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { closeQuickPick, pickQuickPickRow, quickPickTitle, readTabState, waitForQuickPick } from "./support/workbenchDom";
@@ -199,11 +200,13 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         /* ── 写真だけ：詳細メニューの場所 ── */
         if (lookEnabled) {
           await showSidebar(page, E2E_WORK_TITLE);
-          for (const pane of ["作品一覧", "簡単ステップメニュー", "AIに相談"]) await setPane(page, pane, false);
+          await setPane(page, "作品一覧", false);
+          await foldMenuForLook(page, "steps", "menu");
+          await setPane(page, "AIに相談", false);
           await setRow(page, "作品管理", true);
           await setRow(page, "既存原稿登録", true);
-          await revealRow(page, "note記事取込");
-          expect(await treeRow(page, "note記事取込").count()).toBe(1);
+          await revealMenuRow(page, "detail", "note記事取込", { appearMs: 5_000 });
+          expect(await hasMenuRow(page, "detail", "note記事取込")).toBe(true);
           await shootPage(page, "note記事取込-3-詳細メニューの場所");
         }
       });

@@ -16,12 +16,12 @@
  */
 import { readFile } from "node:fs/promises";
 import path from "node:path";
-import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { openEpisode, selectText } from "./support/manuscriptFrame";
+import { foldMenu, openMenuGroup, pressMenuRow, unfoldMenu } from "./support/menuRows";
 import { answerInput, quickInputMessage, waitForQuickInput, waitQuickInputClosed } from "./support/quickInput";
 import { readJsonLines } from "./support/sampleFinding";
-import { SIDEBAR_LAUNCH, expandTreeRow, scrollTreeUntilRow, showSidebar } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, setSidebarPane, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { notificationTexts, statusBarTexts } from "./support/workbenchDom";
@@ -32,19 +32,6 @@ const TARGET = "雨の音";
 const SUGGESTION = "雨音";
 const REASON = "音の字の重なりを避けたい";
 
-/**
- * 左の列の区画を、見出しの左端（畳みの矢印）を押して開く・畳む（editorModeMenus と同じ押し方）。
- * 見出しの真ん中を押すと、指を載せて出たボタン（作品一覧の「保存・同期」など）に当たることがある
- */
-async function setSidebarPane(page: Page, title: string, expanded: boolean): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  await header.waitFor({ state: "visible", timeout: 15_000 });
-  const now = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if ((await now()) === expanded) return;
-  await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
-}
-
 test("編集者モードで原稿エディターの本文を選んでから詳細メニューの「修正提案」を押すと、選んだ字の入った修正案の入力へ進み、進めると選んだ所を的にした提案が台帳に置かれて本文は変わらない", async () => {
   await withVsCode(
     "編集者モードの原稿エディターから修正を提案する",
@@ -54,12 +41,12 @@ test("編集者モードで原稿エディターの本文を選んでから詳�
       await showSidebar(page, E2E_WORK_TITLE);
       // 木は見えている行しか描かないので、詳細メニューだけを開いて背を高くする（押す前に整えておく）
       // 編集者モードでは簡単ステップメニューが出ず、一番上に編集者メニューが出る（0.128.0。設計書5.6.6）
-      for (const pane of ["作品一覧", "編集者メニュー", "AIに相談"]) await setSidebarPane(page, pane, false);
-      await setSidebarPane(page, "詳細メニュー", true);
-      await scrollTreeUntilRow(page, "執筆データ", "作品管理");
-      await expandTreeRow(page, "作品管理");
-      await scrollTreeUntilRow(page, "執筆データ", "編集者連携");
-      await expandTreeRow(page, "編集者連携");
+      await setSidebarPane(page, "作品一覧", false);
+      await foldMenu(page, "editor", "menu");
+      await setSidebarPane(page, "AIに相談", false);
+      await unfoldMenu(page, "detail");
+      await openMenuGroup(page, "detail", "作品管理");
+      await openMenuGroup(page, "detail", "編集者連携");
 
       // 原稿エディターで選ぶ
       const frame = await openEpisode(page, EPISODE, TARGET);
@@ -68,9 +55,7 @@ test("編集者モードで原稿エディターの本文を選んでから詳�
       await page.waitForTimeout(1_000);
 
       // 詳細メニューの「修正提案」を押す（焦点は WebView から木へ移る）
-      const row = await scrollTreeUntilRow(page, "執筆データ", "修正提案");
-      await row.scrollIntoViewIfNeeded();
-      await row.click();
+      await pressMenuRow(page, "detail", "修正提案");
       await waitForQuickInput(page, "修正提案（1/2）：修正案", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}／入力欄の文：${JSON.stringify(await quickInputMessage(page))}）`);
       });

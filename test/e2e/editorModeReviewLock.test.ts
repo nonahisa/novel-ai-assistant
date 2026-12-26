@@ -31,6 +31,7 @@ import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
 import { findAction } from "../../src/core/actionTree";
 import type { LockEvent } from "../../src/models/fileLock";
+import { openMenuGroup, pressMenuRow } from "./support/menuRows";
 import { runCommand, waitForQuickInput } from "./support/quickInput";
 import {
   OPEN_PROPOSALS_LAUNCH,
@@ -39,7 +40,7 @@ import {
   readJsonLines,
   writeSampleFinding,
 } from "./support/sampleFinding";
-import { collapseSidebarPane, SIDEBAR_LAUNCH, scrollTreeUntilRow, showSidebar } from "./support/sidebar";
+import { collapseSidebarPane, SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { readFileWhenPresent } from "./support/fileSettle";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -129,13 +130,9 @@ test("簡単ステップメニュー「6. 編集者校正・校閲」の「作�
       await collapseSidebarPane(page, "AIに相談");
 
       /* ── ステップメニューの「6. 編集部校正・校閲」を開き、「作者／編集者切替」を押す ── */
-      // 窓が低いと、畳んでも「6.」が区画の外で描かれないことがある（ノートPCの狭い窓）。描かれるまで区画を送る
-      const step = await scrollTreeUntilRow(page, "1. 作品登録", STEP);
-      await step.scrollIntoViewIfNeeded();
-      if ((await step.getAttribute("aria-expanded")) !== "true") await step.click();
-      await waitUntil(async () => (await step.getAttribute("aria-expanded")) === "true", `「${STEP}」が開く`);
-      const row = await scrollTreeUntilRow(page, STEP, labelOf("novelai.switchMode"));
-      await row.click();
+      // 窓が低いと、畳んでも「6.」が区画の外で描かれないことがある（ノートPCの狭い窓）。描かれるまで送るのは部品の側
+      await openMenuGroup(page, "steps", STEP);
+      await pressMenuRow(page, "steps", labelOf("novelai.switchMode"));
 
       const ask = await waitDialog(session, "この環境を「編集者」として使いますか。", "「編集者」として使うかの確認の窓が出る");
       // 押す前に、できなくなることが具体的に書かれている（設計書5.6.1）

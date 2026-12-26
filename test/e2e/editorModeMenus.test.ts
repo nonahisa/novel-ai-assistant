@@ -32,8 +32,19 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { findAction } from "../../src/core/actionTree";
+import {
+  allSidebarRowNames,
+  foldMenu,
+  isMenuShown,
+  menuGroupItems,
+  menuRows,
+  openMenuGroup,
+  pressMenuRow,
+  unfoldMenu,
+  type MenuName,
+} from "./support/menuRows";
 import { quickInputMessage, waitForQuickInput } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, scrollTreeUntilRow, showSidebar } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, setSidebarPane, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import {
@@ -73,94 +84,31 @@ function labelOf(command: string): string {
 }
 
 /**
- * 左の列の区画を、見出しの左端（畳みの矢印）を押して開く・畳む。
- * 見出しの真ん中を押すと、指を載せて出たボタン（作品一覧の「保存・同期」など）に当たることがある
- */
-async function setSidebarPane(page: Page, title: string, expanded: boolean): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  await header.waitFor({ state: "visible", timeout: 15_000 });
-  const now = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if ((await now()) === expanded) return;
-  await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
-}
-
-/**
- * 1つの区画だけを開き、ほかを畳む（木は見えている行しか描かないので、背を高くする）。
+ * 1つのメニューだけを開き、ほかの区画を畳む（木は見えている行しか描かないので、背を高くする）。
  * 簡単ステップメニューは作者モードだけ、編集者メニューは編集者モードだけに出るので、出ていない区画は飛ばす
  */
-async function focusPane(page: Page, title: string): Promise<void> {
-  for (const other of ["編集者メニュー", "作品一覧", "簡単ステップメニュー", "詳細メニュー", "AIに相談"]) {
-    if (other === title) continue;
-    if ((await page.locator(".pane-header", { hasText: other }).count()) === 0) continue;
-    await setSidebarPane(page, other, false);
-  }
-  await setSidebarPane(page, title, true);
-}
-
-async function expandSidebarPane(page: Page, title: string): Promise<void> {
-  await setSidebarPane(page, title, true);
-}
-
-/** 区画の中の行の名前（見えている名前。添え書きは除く）と深さを、並びの順に */
-async function paneRows(page: Page, title: string): Promise<Array<{ label: string; level: number; expanded: string | null }>> {
-  return page.evaluate((paneTitle) => {
-    const pane = Array.from(document.querySelectorAll(".pane")).find((node) =>
-      (node.querySelector(".pane-header")?.textContent ?? "").includes(paneTitle)
-    );
-    if (!pane) return [];
-    return Array.from(pane.querySelectorAll(".monaco-list-row"))
-      .sort((a, b) => Number((a as HTMLElement).dataset.index) - Number((b as HTMLElement).dataset.index))
-      .map((row) => ({
-        label: (row.querySelector(".label-name")?.textContent ?? row.getAttribute("aria-label") ?? "").trim(),
-        level: Number(row.getAttribute("aria-level") ?? "0"),
-        expanded: row.getAttribute("aria-expanded"),
-      }));
-  }, title);
-}
-
-/** 区画の中で `head` の行を開き、その直下の子の名前を並びの順に返す */
-async function childrenOf(page: Page, paneTitle: string, anchor: string, head: string): Promise<string[]> {
-  const row = await scrollTreeUntilRow(page, anchor, head);
-  await row.scrollIntoViewIfNeeded();
-  if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-  await waitUntil(async () => (await row.getAttribute("aria-expanded")) === "true", `「${head}」が開く`, 10_000);
-  let children: string[] = [];
-  await waitUntil(
-    async () => {
-      const rows = await paneRows(page, paneTitle);
-      const index = rows.findIndex((entry) => entry.label === head);
-      if (index < 0) return false;
-      const level = rows[index].level;
-      const next: string[] = [];
-      for (const entry of rows.slice(index + 1)) {
-        if (entry.level <= level) break;
-        if (entry.level === level + 1) next.push(entry.label);
-      }
-      children = next;
-      return next.length > 0;
-    },
-    `「${head}」の子の行が描かれる`,
-    10_000
-  ).catch(async (error: unknown) => {
-    throw new Error(`${String(error)}（区画の行：${JSON.stringify(await paneRows(page, paneTitle))}）`);
-  });
-  return children;
+async function focusMenu(page: Page, menu: MenuName): Promise<void> {
+  const foldUnlessTarget = async (other: MenuName) => {
+    if (other !== menu) await foldMenu(page, other, "menu", { ifShown: true });
+  };
+  await foldUnlessTarget("editor");
+  await setSidebarPane(page, "作品一覧", false, { ifShown: true });
+  await foldUnlessTarget("steps");
+  await foldUnlessTarget("detail");
+  await setSidebarPane(page, "AIに相談", false, { ifShown: true });
+  await unfoldMenu(page, menu);
 }
 
 /** 簡単ステップメニューの段の行（「1. …」とヘルプ）を並びの順に */
 async function stepLabels(page: Page): Promise<string[]> {
-  return (await paneRows(page, "簡単ステップメニュー"))
+  return (await menuRows(page, "steps"))
     .map((row) => row.label)
     .filter((label) => /^\d\. /.test(label) || label === "ヘルプ");
 }
 
-/** 画面に描かれているすべての木の行と、出ている知らせのうち「編集部」を含むもの */
+/** 左の列に描かれているすべての行と、出ている知らせのうち「編集部」を含むもの */
 async function editorialWords(page: Page): Promise<string[]> {
-  const rows = await page.evaluate(() =>
-    Array.from(document.querySelectorAll(".monaco-list-row")).map((row) => row.getAttribute("aria-label") ?? "")
-  );
-  return [...rows, ...(await notificationTexts(page))].filter((text) => text.includes("編集部"));
+  return [...(await allSidebarRowNames(page)), ...(await notificationTexts(page))].filter((text) => text.includes("編集部"));
 }
 
 async function waitDialog(page: Page, includes: string, label: string): Promise<void> {
@@ -190,7 +138,7 @@ const EDITOR_STEPS = [
 
 /** 編集者メニューの手順の行（「1. …」とヘルプ）を並びの順に */
 async function editorMenuLabels(page: Page): Promise<string[]> {
-  return (await paneRows(page, "編集者メニュー"))
+  return (await menuRows(page, "editor"))
     .map((row) => row.label)
     .filter((label) => /^\d\. /.test(label) || label === "ヘルプ");
 }
@@ -205,9 +153,9 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
       await showSidebar(page, E2E_WORK_TITLE);
 
       /* ── 1. 作者モード：簡単ステップメニュー ── */
-      await focusPane(page, "簡単ステップメニュー");
+      await focusMenu(page, "steps");
       expect(await stepLabels(page)).toEqual(AUTHOR_STEPS);
-      const step6 = await childrenOf(page, "簡単ステップメニュー", "1. 作品登録", "6. 編集者校正・校閲");
+      const step6 = await menuGroupItems(page, "steps", "6. 編集者校正・校閲");
       expect(step6, "作者の「6. 編集者校正・校閲」の並び").toEqual([
         "編集者へ受け渡し",
         "編集者の提案一覧",
@@ -216,23 +164,23 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
         "作者／編集者切替",
         "編集者として参加",
       ]);
-      const step5 = await childrenOf(page, "簡単ステップメニュー", "1. 作品登録", "5. 投稿脱稿");
+      const step5 = await menuGroupItems(page, "steps", "5. 投稿脱稿");
       expect(step5, `「5. 投稿脱稿」に「編集者へ受け渡し」が残っています：${JSON.stringify(step5)}`).not.toContain("編集者へ受け渡し");
 
       /* ── 1. 作者モード：詳細メニュー ── */
-      await focusPane(page, "詳細メニュー");
-      await childrenOf(page, "詳細メニュー", "執筆データ", "作品管理");
-      const github = await childrenOf(page, "詳細メニュー", "執筆データ", "GitHub作品管理");
+      await focusMenu(page, "detail");
+      await openMenuGroup(page, "detail", "作品管理");
+      const github = await menuGroupItems(page, "detail", "GitHub作品管理");
       // 送り先の切り替えと Google の2つは、Google ドライブ同期の段階3で足した（設計書5.10.9）
       expect(github, "「GitHub作品管理」の並び").toEqual(["GitHub初期設定", "保存・同期", "送り先の切り替え", "Google接続設定", "Googleログアウト", "復元"]);
-      const editorial = await childrenOf(page, "詳細メニュー", "執筆データ", "編集者連携");
+      const editorial = await menuGroupItems(page, "detail", "編集者連携");
       expect(editorial, "作者の「編集者連携」の並び").toEqual(["作者／編集者切替", "編集者へ受け渡し", "編集者として参加", "編集者の提案一覧", "編集者連携を解除", "リポジトリ削除"]);
       for (const gone of ["編集者提案取込", "編集者提案確認", ...EDITOR_ONLY]) {
         expect(editorial, `作者の「編集者連携」に「${gone}」があります`).not.toContain(gone);
       }
 
       /* ── 1. 作品一覧の見出しのボタンは「保存・同期」 ── */
-      await expandSidebarPane(page, "作品一覧");
+      await setSidebarPane(page, "作品一覧", true);
       const worksHeader = page.locator(".pane-header", { hasText: "作品一覧" }).first();
       await worksHeader.hover();
       const headerActions = await worksHeader.evaluate((node) =>
@@ -246,9 +194,8 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
 
       /* ── 2. 編集者モードへ切り替える（簡単ステップメニューの「作者／編集者切替」） ── */
       await clearNotifications(page);
-      await focusPane(page, "簡単ステップメニュー");
-      const switchRow = await scrollTreeUntilRow(page, "6. 編集者校正・校閲", labelOf("novelai.switchMode"));
-      await switchRow.click();
+      await focusMenu(page, "steps");
+      await pressMenuRow(page, "steps", labelOf("novelai.switchMode"));
       await waitDialog(page, "この環境を「編集者」として使いますか。", "「編集者」として使うかの確認の窓が出る");
       await pressDialogButton(page, "編集者にする");
       const settingsFile = path.join(root, "user-data", "User", "settings.json");
@@ -260,13 +207,13 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
           throw new Error(`${String(error)}（いまの手順：${JSON.stringify(await editorMenuLabels(page))}）`);
         }
       );
-      await waitUntil(async () => (await page.locator(".pane-header", { hasText: "簡単ステップメニュー" }).count()) === 0, "編集者モードでは簡単ステップメニューが消える", 10_000);
+      await waitUntil(async () => !(await isMenuShown(page, "steps")), "編集者モードでは簡単ステップメニューが消える", 10_000);
       /*
         この作品は作者モードで登録した自分の作品なので、編集者メニューには出さない（作者の指示 2026-11-05 夜
         「編集モードだと自分の作品を出さないようにしてください」。`core/editorWorks.ts`）。一番上は作品の行ではなく
         参加の口になる。参加した作品の行と、押したときの選び直し（「校閲する作品」）は `editorMenuFlow.test.ts` が見ている
       */
-      const rows = await paneRows(page, "編集者メニュー");
+      const rows = await menuRows(page, "editor");
       expect(rows[0]?.label, `一番上：${JSON.stringify(rows.slice(0, 2))}`).toBe("招待から作品を追加");
       expect(
         rows.some((row) => row.label === `作品：${E2E_WORK_TITLE}`),
@@ -274,9 +221,9 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
       ).toBe(false);
 
       // 詳細メニューの編集者連携に、編集者の操作が出る
-      await focusPane(page, "詳細メニュー");
-      await childrenOf(page, "詳細メニュー", "執筆データ", "作品管理");
-      const editorEditorial = await childrenOf(page, "詳細メニュー", "執筆データ", "編集者連携");
+      await focusMenu(page, "detail");
+      await openMenuGroup(page, "detail", "作品管理");
+      const editorEditorial = await menuGroupItems(page, "detail", "編集者連携");
       for (const shown of [...EDITOR_ONLY, "編集者提案確認"]) {
         expect(editorEditorial, `編集者の「編集者連携」に「${shown}」がありません：${JSON.stringify(editorEditorial)}`).toContain(shown);
       }
@@ -287,8 +234,7 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
       // 選ばずに押す → 案内
       await clearNotifications(page);
       await openPlain(session);
-      const propose = await scrollTreeUntilRow(page, "執筆データ", "修正提案");
-      await propose.click();
+      await pressMenuRow(page, "detail", "修正提案");
       await waitUntil(
         // Mac では製品が「右クリック（Mac は control＋クリック）」と添える（keysForHost。2026-11-13 Mac の全件で落ちた）
         async () => (await notificationTexts(page)).some((text) => text.includes(keysInTextFor("修正したい所を本文で選んでから押してください（右クリックからも出せます）。"))),
@@ -313,7 +259,7 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
       await focusTextEditor(page);
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
-      await (await scrollTreeUntilRow(page, "執筆データ", "修正提案")).click();
+      await pressMenuRow(page, "detail", "修正提案");
       await waitForQuickInput(page, "修正提案（1/2）：修正案", 15_000).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}／入力欄の文：${JSON.stringify(await quickInputMessage(page))}）`);
       });
@@ -323,11 +269,11 @@ test("作者モードのメニューは作者の操作だけで、編集者モ�
 
       /* ── 3. 作者モードへ戻す ── */
       await clearNotifications(page);
-      await focusPane(page, "詳細メニュー");
-      await (await scrollTreeUntilRow(page, "執筆データ", labelOf("novelai.switchMode"))).click();
+      await focusMenu(page, "detail");
+      await pressMenuRow(page, "detail", labelOf("novelai.switchMode"));
       await waitDialog(page, "この環境を「作者」に戻しますか。", "「作者」に戻すかの確認の窓が出る");
       await pressDialogButton(page, "作者に戻す");
-      await focusPane(page, "簡単ステップメニュー");
+      await focusMenu(page, "steps");
       await waitUntil(async () => JSON.stringify(await stepLabels(page)) === JSON.stringify(AUTHOR_STEPS), "作者モードへ戻すと元の並びに戻る", 15_000).catch(
         async (error: unknown) => {
           throw new Error(`${String(error)}（いまの段：${JSON.stringify(await stepLabels(page))}）`);

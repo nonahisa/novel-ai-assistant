@@ -22,7 +22,8 @@ import {
   writeSampleFinding,
   type SampleFinding,
 } from "./support/sampleFinding";
-import { SIDEBAR_LAUNCH, showSidebar, treeRow } from "./support/sidebar";
+import { drawnMenuGroupItems, hasMenuRow, openMenuGroup } from "./support/menuRows";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { clearNotifications, pressWorkbenchKey } from "./support/workbenchDom";
@@ -177,27 +178,11 @@ test("簡単ステップメニューの段を開くと、中身の行が並ぶ",
       */
       await openEpisode(page, EPISODE, "零時を指していた");
       await showSidebar(page, E2E_WORK_TITLE);
-      const heading = treeRow(page, "1. 作品登録");
-      await waitUntil(async () => (await heading.count()) > 0, "簡単ステップメニューに「1. 作品登録」が出る");
-      if ((await heading.getAttribute("aria-expanded")) !== "true") await heading.click();
-      await waitUntil(async () => (await heading.getAttribute("aria-expanded")) === "true", "「1. 作品登録」が開く");
+      await waitUntil(() => hasMenuRow(page, "steps", "1. 作品登録"), "簡単ステップメニューに「1. 作品登録」が出る");
+      await openMenuGroup(page, "steps", "1. 作品登録");
 
-      // 開いた段のすぐ下に、1段深い行（中身）が出る
-      const childCount = () =>
-        page.evaluate(() => {
-          const rows = Array.from(document.querySelectorAll(".monaco-list-row"));
-          const at = rows.findIndex((row) => (row.getAttribute("aria-label") ?? "").startsWith("1. 作品登録"));
-          if (at < 0) return 0;
-          const level = Number(rows[at].getAttribute("aria-level") ?? "0");
-          let count = 0;
-          for (const row of rows.slice(at + 1)) {
-            if (Number(row.getAttribute("aria-level") ?? "0") <= level) break;
-            count++;
-          }
-          return count;
-        });
       // 遅いだけ（拡張機能ホストが忙しい）と、出ない、を分けるために長めに待つ
-      await waitUntil(async () => (await childCount()) > 0, "「1. 作品登録」の中身の行が並ぶ", 30_000);
+      await waitUntil(async () => (await drawnMenuGroupItems(page, "steps", "1. 作品登録")).length > 0, "「1. 作品登録」の中身の行が並ぶ", 30_000);
     },
     LAUNCH
   );

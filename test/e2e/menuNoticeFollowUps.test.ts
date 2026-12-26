@@ -22,8 +22,19 @@
 import type { Frame, Page } from "playwright-core";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama } from "./support/fakeOllama";
+import {
+  menuHeader,
+  menuHeaderActions,
+  menuHeaderMoreButton,
+  menuRowName,
+  menuTitle,
+  openMenuGroup,
+  pressMenuRow,
+  revealMenuRow,
+  waitMenuShown,
+} from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, contextMenuLabels, scrollTreeUntilRow, showSidebar, treeRow, treeRowLabels } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, contextMenuLabels, showSidebar, treeRow, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -190,8 +201,8 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
         区画の一覧）だけが出て、「他のメニュー非表示」は無い（2026-11-02 この件を書いたときに確かめた）。
         製品は見出しの「…」の中（package.json の view/title、group 1_solo）に置いているので、そこから押す
       */
-      const header = page.locator(".pane-header", { hasText: "詳細メニュー" }).first();
-      await header.waitFor({ state: "visible", timeout: 15_000 });
+      const header = menuHeader(page, "detail");
+      await waitMenuShown(page, "detail");
       await dismissWorkbenchHover(page);
       await header.click({ button: "right" });
       await waitUntil(async () => (await contextMenuLabels(page)).length > 0, "見出しの右クリックの品書きが出る", 10_000);
@@ -201,10 +212,9 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       await waitUntil(async () => (await page.locator(".monaco-menu").count()) === 0, "見出しの右クリックの品書きが閉じる", 5_000).catch(() => undefined);
       // 見出しに指を載せると「…」が出る
       await header.hover();
-      const more = header.locator(".actions .action-label.codicon-toolbar-more, .actions .codicon-toolbar-more").first();
+      const more = menuHeaderMoreButton(page, "detail");
       await waitUntil(async () => (await more.count()) > 0 && (await more.isVisible()), "見出しに「…」（その他の操作）が出る", 10_000).catch(async (error: unknown) => {
-        const actions = await header.evaluate((node) => Array.from(node.querySelectorAll(".actions .action-label")).map((el) => `${el.getAttribute("aria-label")}|${el.className}`));
-        throw new Error(`${String(error)}（見出しの押し口：${JSON.stringify(actions)}／右クリックの品書き：${JSON.stringify(rightClick)}）`);
+        throw new Error(`${String(error)}（見出しの押し口：${JSON.stringify(await menuHeaderActions(page, "detail"))}／右クリックの品書き：${JSON.stringify(rightClick)}）`);
       });
       /*
         「…」の品書きは影の DOM（shadow root）の中に描かれ、`document.querySelectorAll` では見えない。
@@ -286,7 +296,7 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       await waitUntil(
         async () => {
           const shown = await paneHeaders(page);
-          return shown.some((title) => title.includes("詳細メニュー")) && !shown.some((title) => title.includes("AIに相談") || title.includes("作品一覧"));
+          return shown.some((title) => title.includes(menuTitle("detail"))) && !shown.some((title) => title.includes("AIに相談") || title.includes("作品一覧"));
         },
         "詳細メニューだけが残り、AIに相談・作品一覧が隠れる",
         15_000
@@ -295,29 +305,23 @@ test("詳細メニューの見出しの「…」の「他のメニュー非表�
       });
 
       /* ── 詳細メニュー →「作品執筆」→「相談・助言」→「AIに相談」（横に開く） ── */
-      for (const head of ["作品執筆", "相談・助言"]) {
-        const row = await scrollTreeUntilRow(page, "作品管理", head);
-        await row.scrollIntoViewIfNeeded();
-        if ((await row.getAttribute("aria-expanded")) !== "true") await row.click();
-        await waitUntil(async () => (await row.getAttribute("aria-expanded")) === "true", `「${head}」が開く`, 10_000);
-      }
-      const open = await scrollTreeUntilRow(page, "相談・助言", "AIに相談");
-      await open.scrollIntoViewIfNeeded();
+      for (const head of ["作品執筆", "相談・助言"]) await openMenuGroup(page, "detail", head);
+      await revealMenuRow(page, "detail", "AIに相談");
       /*
         「AIに相談」は2つある（横に開く・大きく開く）。詳細メニューに出るのは横に開くほうだけで
         （大きく開くほうは `hiddenFromActionList`）、取り違えると別のパネルが開く。
         名前で分けた（大きく開くほうは「AIに相談（大きく開く）」。2026-11-14）ので、名前に
         「大きく開く」が付いていないことで確かめる
       */
-      const openLabel = (await open.getAttribute("aria-label")) ?? "";
+      const openLabel = await menuRowName(page, "detail", "AIに相談");
       expect(openLabel, `押す行の名前：${openLabel}`).not.toContain("大きく開く");
-      await open.click();
+      await pressMenuRow(page, "detail", "AIに相談");
 
       await waitUntil(
         async () => {
           const shown = await paneHeaders(page);
           return (
-            ["作品一覧", "簡単ステップメニュー", "詳細メニュー", "AIに相談"].every((title) => shown.some((entry) => entry.includes(title))) &&
+            ["作品一覧", menuTitle("steps"), menuTitle("detail"), "AIに相談"].every((title) => shown.some((entry) => entry.includes(title))) &&
             (await chatFrame(page)) !== undefined
           );
         },

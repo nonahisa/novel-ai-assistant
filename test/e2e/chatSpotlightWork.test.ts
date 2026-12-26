@@ -30,8 +30,9 @@ import { SEARCH_TERMS_SYSTEM_PROMPT } from "../../src/prompts/searchTerms";
 import { chatAnswer, SEARCH_TERMS_ANSWER } from "./support/chatAnswerButtons";
 import { sendChatQuestion } from "./support/chatInput";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama, type FakeOllamaRequest } from "./support/fakeOllama";
+import { pressMenuRow } from "./support/menuRows";
 import { runCommand } from "./support/quickInput";
-import { chooseWorkFromStepMenu, sidebarPane, stepTopLabel } from "./support/selectedWork";
+import { chooseWorkFromStepMenu, stepTopLabel } from "./support/selectedWork";
 import { defaultCharactersFolder, writeCharactersTo } from "./support/settingsFixture";
 import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
@@ -119,19 +120,7 @@ async function chatTarget(frame: Frame): Promise<string> {
 
 /** 簡単ステップメニューの「矛盾検知」の行を押す（詳細メニューの同じ名前の行と取り違えない） */
 async function pressStepContradictions(page: Page): Promise<void> {
-  const stepPane = sidebarPane(page, "簡単ステップメニュー");
-  const row = stepPane.locator('.monaco-list-row[aria-label^="矛盾検知"]').first();
-  for (let attempt = 0; attempt < 20 && (await row.count()) === 0; attempt++) {
-    const box = await stepPane.locator(".pane-body").first().boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, 120);
-    }
-    await page.waitForTimeout(150);
-  }
-  expect(await row.count(), "簡単ステップメニューに「矛盾検知」の行が見つかりません").toBe(1);
-  await row.scrollIntoViewIfNeeded();
-  await row.click();
+  await pressMenuRow(page, "steps", "矛盾検知");
 }
 
 /** 矛盾検知を動かしたあとに出る最初の選ぶ画面の題を返し、閉じる */

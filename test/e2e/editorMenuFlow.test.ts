@@ -25,8 +25,9 @@ import path from "node:path";
 import type { Page } from "playwright-core";
 import { expect, test } from "vitest";
 import { addLocalRemote, git, initRepoWithFirstCommit } from "./support/gitFixture";
+import { foldMenu, hasMenuRow, isMenuShown, menuRows, pressMenuRow } from "./support/menuRows";
 import { answerInput, waitForQuickInput } from "./support/quickInput";
-import { SIDEBAR_LAUNCH, treeRow } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, setSidebarPane } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import {
@@ -47,7 +48,6 @@ import { EDITOR_TOP_PRESS } from "./support/keys";
 
 const EPISODE = "001_駅.txt";
 const TEXT = ["　終電を逃した駅のホームに、雨の音だけが残っていた。", ""].join("\n");
-const PANE = "編集者メニュー";
 
 const STEPS = [
   "1. 最新原稿の受け取り",
@@ -94,46 +94,17 @@ const LAUNCH: LaunchOptions = {
   },
 };
 
-/** 編集者メニューの行（名前と説明）を並びの順に */
-async function menuRows(page: Page): Promise<Array<{ label: string; description: string }>> {
-  return page.evaluate((title) => {
-    const pane = Array.from(document.querySelectorAll(".pane")).find((node) =>
-      (node.querySelector(".pane-header")?.textContent ?? "").includes(title)
-    );
-    if (!pane) return [];
-    return Array.from(pane.querySelectorAll(".monaco-list-row"))
-      .sort((a, b) => Number((a as HTMLElement).dataset.index) - Number((b as HTMLElement).dataset.index))
-      .map((row) => ({
-        label: (row.querySelector(".label-name")?.textContent ?? "").trim(),
-        description: (row.querySelector(".label-description")?.textContent ?? "").trim(),
-      }));
-  }, PANE);
-}
-
 async function descriptionOf(page: Page, label: string): Promise<string> {
-  return (await menuRows(page)).find((row) => row.label === label)?.description ?? "";
+  return (await menuRows(page, "editor")).find((row) => row.label === label)?.description ?? "";
 }
 
 /** 手順の行の説明に `word` が出るまで待つ（台帳を書いたあと、読み直して描き直すまでの間がある） */
 async function waitMark(page: Page, label: string, word: string, timeoutMs = 20_000): Promise<void> {
   await waitUntil(async () => (await descriptionOf(page, label)).includes(word), `「${label}」が「${word}」になる`, timeoutMs).catch(
     async (error: unknown) => {
-      throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page))}）`);
+      throw new Error(`${String(error)}（編集者メニューの行：${JSON.stringify(await menuRows(page, "editor"))}）`);
     }
   );
-}
-
-/**
- * 左の列の区画を、見出しの左端（畳みの矢印）を押して畳む。見出しの真ん中を押すと、
- * 指を載せて出たボタン（作品一覧の「保存・同期」など）に当たる（`editorModeMenus.test.ts` と同じ押し方）
- */
-async function collapsePane(page: Page, title: string): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  await header.waitFor({ state: "visible", timeout: 15_000 });
-  const expanded = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if (!(await expanded())) return;
-  await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => !(await expanded()), `左の列の「${title}」が畳まれる`, 5_000);
 }
 
 /**
@@ -142,13 +113,7 @@ async function collapsePane(page: Page, title: string): Promise<void> {
  * 手順4の行を押して段が畳まれ、入力欄が出なかった（2026-11-30、名詞化のあと）
  */
 async function clickRow(page: Page, label: string): Promise<void> {
-  const exact = new RegExp(`^${label.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`);
-  const row = page
-    .locator(".pane", { has: page.locator(".pane-header", { hasText: PANE }) })
-    .locator(".monaco-list-row", { has: page.locator(".label-name", { hasText: exact }) })
-    .first();
-  await row.scrollIntoViewIfNeeded();
-  await row.click();
+  await pressMenuRow(page, "editor", { exact: label });
 }
 
 test("編集者メニューを上から順に押すと、範囲を選び・提案を置き・作者へ返すまで進み、各手順の印が「済み」「次はここ」に替わる", async () => {
@@ -163,16 +128,18 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
         編集者メニューの作品の行で待つ
       */
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      await waitUntil(async () => (await menuRows(page)).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000);
+      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === `作品：${E2E_WORK_TITLE}`), "編集者メニューに作品の行が出る", 20_000);
       // 木は見えている行しか描かないので、ほかの区画を畳んで編集者メニューの背を高くする
-      for (const other of ["AIに相談", "詳細メニュー", "作品一覧"]) await collapsePane(page, other);
+      await setSidebarPane(page, "AIに相談", false);
+      await foldMenu(page, "detail", "menu");
+      await setSidebarPane(page, "作品一覧", false);
       // 同期の見張りが最初に状態を読むまで（起動の混み具合で数十秒かかる）、受け取りの印は「まだ」
       await waitMark(page, STEPS[0], "済み", 90_000);
 
       /* ── 1. 並び ── */
-      expect(await page.locator(".pane-header", { hasText: "簡単ステップメニュー" }).count(), "編集者モードで簡単ステップメニューが出ている").toBe(0);
-      await waitUntil(async () => (await menuRows(page)).some((row) => row.label === STEPS[6]), "編集者メニューに手順が並ぶ", 20_000);
-      const labels = (await menuRows(page)).map((row) => row.label);
+      expect(await isMenuShown(page, "steps"), "編集者モードで簡単ステップメニューが出ている").toBe(false);
+      await waitUntil(async () => (await menuRows(page, "editor")).some((row) => row.label === STEPS[6]), "編集者メニューに手順が並ぶ", 20_000);
+      const labels = (await menuRows(page, "editor")).map((row) => row.label);
       expect(labels[0]).toBe(`作品：${E2E_WORK_TITLE}`);
       expect(labels.slice(1, 3)).toEqual(["この作品の編集終了", "招待から作品を追加"]);
       expect(labels.slice(3, 7).map((label) => label.split("：")[0])).toEqual(["校閲中の話", "置いた提案", "作者の採否", "受け取り"]);
@@ -207,7 +174,7 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
       await clickRow(page, STEPS[3]);
-      await waitUntil(async () => (await treeRow(page, "修正提案").count()) > 0, "「4」を開くと「修正提案」が並ぶ", 10_000);
+      await waitUntil(() => hasMenuRow(page, "editor", "修正提案"), "「4」を開くと「修正提案」が並ぶ", 10_000);
       await focusTextEditor(page);
       await page.keyboard.press(EDITOR_TOP_PRESS);
       await page.keyboard.press("Shift+End");
@@ -225,7 +192,7 @@ test("編集者メニューを上から順に押すと、範囲を選び・提�
       await waitMark(page, STEPS[3], "済み");
       await waitMark(page, STEPS[4], "次はここ");
       await waitUntil(
-        async () => (await menuRows(page)).some((row) => row.label === "置いた提案：この回 1件（まだ返していません）"),
+        async () => (await menuRows(page, "editor")).some((row) => row.label === "置いた提案：この回 1件（まだ返していません）"),
         "状態の行に「この回 1件（まだ返していません）」が出る",
         15_000
       );

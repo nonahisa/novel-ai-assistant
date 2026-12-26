@@ -20,12 +20,11 @@
 import { mkdir } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Page } from "playwright-core";
 import { test } from "vitest";
 import { ENTRANCE_SHOTS } from "../../../src/core/entranceShots";
-import { SIDEBAR_LAUNCH } from "../support/sidebar";
+import { foldMenu, menuHeaderTitle, menuTitle, unfoldMenu } from "../support/menuRows";
+import { setSidebarPane, SIDEBAR_LAUNCH } from "../support/sidebar";
 import { withVsCode, type FixtureEpisode } from "../support/vscodeApp";
-import { waitUntil } from "../support/wait";
 import { clearNotifications, dismissWorkbenchHover, pressWorkbenchKey } from "../support/workbenchDom";
 import { clearRings, drawRings } from "./support/redRing";
 
@@ -37,13 +36,15 @@ const SHOTS = ENTRANCE_SHOTS.map((shot) => {
   if (shot.rings.length !== 2 || iconLabel === undefined || headerLabel === undefined) {
     throw new Error(`入口の画面ショット ${shot.file} の囲みは、アイコンと見出しの2つの前提で撮る`);
   }
-  return { pane: shot.menu, out: path.join(repositoryRoot, ...shot.file.split("/")), iconLabel, headerLabel };
+  const menu = (["steps", "detail"] as const).find((name) => menuTitle(name) === shot.menu);
+  if (menu === undefined) throw new Error(`入口の画面ショット ${shot.file} のメニュー「${shot.menu}」が分からない`);
+  return { menu, out: path.join(repositoryRoot, ...shot.file.split("/")), iconLabel, headerLabel };
 });
 
 const SIZE = { width: 1280, height: 720 };
 const WORK_TITLE = "春を待つ灯（見本）";
-const ACTION_PANE = "詳細メニュー";
-const STEP_PANE = "簡単ステップメニュー";
+/** 区画を畳む・開くたびに、並びが落ち着くまで置く間（写真のため） */
+const SETTLE = { settleMs: 300 };
 
 const EPISODES: FixtureEpisode[] = [
   { name: "001_灯をともす.txt", text: ["　春を待つ町に、小さな灯がともった。", "　「足もとに気をつけてください」と、娘は言った。", ""].join("\n") },
@@ -70,9 +71,9 @@ test("入口の画面ショット（左端のアイコンと、詳細メニュ�
       const { page } = session;
       await clearNotifications(page);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      for (const title of ["AIに相談", "作品一覧"]) await setPaneExpanded(page, title, false).catch(() => undefined);
-      await setPaneExpanded(page, STEP_PANE, true);
-      await setPaneExpanded(page, ACTION_PANE, true);
+      for (const title of ["AIに相談", "作品一覧"]) await setSidebarPane(page, title, false, SETTLE).catch(() => undefined);
+      await unfoldMenu(page, "steps", SETTLE);
+      await unfoldMenu(page, "detail", SETTLE);
       await clearNotifications(page);
       await dismissWorkbenchHover(page).catch(() => undefined);
       await page.mouse.move(SIZE.width - 10, SIZE.height - 40);
@@ -81,13 +82,14 @@ test("入口の画面ショット（左端のアイコンと、詳細メニュ�
       for (const shot of SHOTS) {
         // 簡単ステップメニューの1枚は、詳細メニューを畳んで欄を高くする（2026-11-06 作者の裁定「撮り直す」）。
         // 2つとも開くと欄が半分ずつに分かれ、「5. 投稿脱稿」が下で切れていた。詳細メニューの1枚は両方を開いたまま
-        await setPaneExpanded(page, ACTION_PANE, shot.pane !== STEP_PANE);
+        if (shot.menu === "steps") await foldMenu(page, "detail", "menu", SETTLE);
+        else await unfoldMenu(page, "detail", SETTLE);
         await dismissWorkbenchHover(page).catch(() => undefined);
         await page.mouse.move(SIZE.width - 10, SIZE.height - 40);
         await page.waitForTimeout(400);
         await drawRings(page, [
           { locator: iconLocator, label: shot.iconLabel },
-          { locator: page.locator(".pane-header", { hasText: shot.pane }).first().locator(".title").first(), label: shot.headerLabel },
+          { locator: menuHeaderTitle(page, shot.menu), label: shot.headerLabel },
         ]);
         await page.waitForTimeout(150);
         await page.screenshot({ path: shot.out });
@@ -98,13 +100,3 @@ test("入口の画面ショット（左端のアイコンと、詳細メニュ�
     { settings: SETTINGS, keybindings: SIDEBAR_LAUNCH.keybindings, windowSize: SIZE, workTitle: WORK_TITLE }
   );
 }, 300_000);
-
-async function setPaneExpanded(page: Page, title: string, expanded: boolean): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  await header.waitFor({ state: "visible", timeout: 15_000 });
-  const isOpen = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if ((await isOpen()) === expanded) return;
-  await header.click({ position: { x: 12, y: 10 } });
-  await waitUntil(async () => (await isOpen()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
-  await page.waitForTimeout(300);
-}

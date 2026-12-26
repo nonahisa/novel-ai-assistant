@@ -35,7 +35,8 @@ import { expect, test } from "vitest";
 import { HAND_EDIT_CATEGORY, HAND_MEMO_CATEGORY, proposalId } from "../../src/models/proposal";
 import { addLocalRemote, git, initRepoWithFirstCommit } from "./support/gitFixture";
 import { memoPanelFrame, openEpisode, selectText } from "./support/manuscriptFrame";
-import { SIDEBAR_LAUNCH, expandTreeRow, scrollTreeUntilRow, showSidebar, treeRow } from "./support/sidebar";
+import { allSidebarRowNames, foldMenu, openMenuGroup, pressMenuRow, unfoldMenu } from "./support/menuRows";
+import { SIDEBAR_LAUNCH, setSidebarPane, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import { clearNotifications, notificationTexts, quickInputWaitContext } from "./support/workbenchDom";
@@ -149,31 +150,16 @@ const AUTHOR_LAUNCH: LaunchOptions = {
   },
 };
 
-/**
- * 左の列の区画を、見出しの左端（畳みの矢印）を押して開く・畳む（editorModeMenus と同じ押し方）。
- * 見出しの真ん中を押すと、指を載せて出たボタン（作品一覧の「保存・同期」など）に当たることがある
- */
-async function setSidebarPane(page: Page, title: string, expanded: boolean): Promise<void> {
-  const header = page.locator(".pane-header", { hasText: title }).first();
-  await header.waitFor({ state: "visible", timeout: 15_000 });
-  const now = async () => (await header.getAttribute("aria-expanded")) === "true";
-  if ((await now()) === expanded) return;
-  await header.click({ position: { x: 8, y: 10 } });
-  await waitUntil(async () => (await now()) === expanded, `左の列の「${title}」を${expanded ? "開く" : "畳む"}`, 5_000);
-}
-
 /** 詳細メニュー「作品管理」→「編集者連携」→「編集者の提案一覧」を押す */
 async function pressViewProposals(page: Page): Promise<void> {
   // 木は見えている行しか描かないので、詳細メニューだけを開いて背を高くする
-  for (const pane of ["作品一覧", "簡単ステップメニュー", "AIに相談"]) await setSidebarPane(page, pane, false);
-  await setSidebarPane(page, "詳細メニュー", true);
-  await scrollTreeUntilRow(page, "執筆データ", "作品管理");
-  await expandTreeRow(page, "作品管理");
-  await scrollTreeUntilRow(page, "執筆データ", "編集者連携");
-  await expandTreeRow(page, "編集者連携");
-  const row = await scrollTreeUntilRow(page, "執筆データ", "編集者の提案一覧");
-  await row.scrollIntoViewIfNeeded();
-  await row.click();
+  await setSidebarPane(page, "作品一覧", false);
+  await foldMenu(page, "steps", "menu");
+  await setSidebarPane(page, "AIに相談", false);
+  await unfoldMenu(page, "detail");
+  await openMenuGroup(page, "detail", "作品管理");
+  await openMenuGroup(page, "detail", "編集者連携");
+  await pressMenuRow(page, "detail", "編集者の提案一覧");
 }
 
 interface PanelView {
@@ -341,8 +327,8 @@ test("編集者モードで原稿エディターの本文を選んで右クリ�
       await page.keyboard.press("Escape");
       // 本文は変わらない
       expect((await readFile(path.join(session.manuscriptFolder, EPISODE), "utf8")).replace(/\r\n/g, "\n")).toBe(TEXT);
-      // 左の列の木（作品一覧など）にも「編集部」が出ていない
-      expect(await treeRow(page, "編集部").count()).toBe(0);
+      // 左の列（作品一覧・メニュー）にも「編集部」で始まる行が出ていない
+      expect((await allSidebarRowNames(page)).filter((name) => name.startsWith("編集部"))).toEqual([]);
     },
     { settings: { "novelai.mode": "editor" } }
   );
