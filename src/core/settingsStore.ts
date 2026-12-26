@@ -9,6 +9,9 @@ import { readBytesIfExists } from "./ledgerRead";
 import { hashBytes } from "./textFile";
 import { readRecordFiles } from "./recordFiles";
 import { LoadedIds, recordLoadErrorOf, type RecordLoadError } from "./recordLoadError";
+import { messageOf } from "./errorMessage";
+import { logFailure } from "./logger";
+import { describePartialSave, holdsSameRecord, saveTogether, type SavedTogether } from "./recordSave";
 import {
   detectJsonFileFormat,
   formatJsonForFile,
@@ -83,6 +86,14 @@ export interface SettingsStoreOptions<T extends StorableRecord> {
   fileName: (record: T) => string;
   /** 失敗を伝えるときに使う呼び名。IDだけでは作者にどれか分からない */
   displayName: (record: T) => string;
+}
+
+/** 書く1件と、照らしたときに分かったこと */
+interface PlannedSave<T> {
+  record: T;
+  target: string;
+  previous: Snapshot | undefined;
+  format: JsonFileFormat;
 }
 
 export class SettingsStore<T extends StorableRecord> {
@@ -224,60 +235,97 @@ export class SettingsStore<T extends StorableRecord> {
     // **改行は元のファイルに合わせる**（0.81.1）。照合で読んだバイトから
     // 拾う——Windows で git が CRLF にしたファイルを LF で書き直すと、
     // 1項目の変更で全行が差分になる（ノートPCの実機確認、2026-09-23）
-    const formats = new Map<string, JsonFileFormat>();
+    const directory = await this.dir();
+    const planned: PlannedSave<T>[] = [];
     for (const record of records) {
-      formats.set(record.id, await this.assertSaveAllowed(record));
+      const target = path.join(directory, this.options.fileName(record));
+      const previous = this.snapshots.get(record.id);
+      const current = await this.assertSaveAllowed(record);
+      const format = current ? detectJsonFileFormat(current) : NEW_JSON_FILE_FORMAT;
+      // 変わっていない資料は書かない。控え（`snapshots`）は、照らしたとおり今のファイルに合っている。
+      // 書くと、更新の時刻だけが変わった資料が、同期のたびに差分として並ぶ
+      if (current && previous && isSamePath(previous.filePath, target) && holdsSameRecord(current, record, format)) continue;
+      planned.push({ record, target, previous, format });
     }
 
-    const directory = await this.ensureDir();
-    for (const [index, record] of records.entries()) {
-      // 途中で止まると、ここまでの分だけが保存されている。残りも済んだと思わせない
-      const left = records.length - index - 1;
-      const rest = left > 0 ? ` このあとの${left}件も保存していません。` : "";
-      const fileName = this.options.fileName(record);
-      const target = path.join(directory, fileName);
-      const body = formatJsonForFile(
-        { ...record, updatedAt: new Date().toISOString() },
-        formats.get(record.id) ?? NEW_JSON_FILE_FORMAT
-      );
+    if (planned.length === 0) return;
+    await this.ensureDir();
+    const result = await saveTogether(
+      planned,
+      ({ target, previous }) => (previous ? [previous.filePath, target] : [target]),
+      (one) => this.saveOne(one)
+    );
+    if (result.failed.length > 0) throw this.stoppedError(planned, result);
+  }
 
-      const bytes = new TextEncoder().encode(body);
-      // 名前が変わったときは、人物と同じ共通の口を通す（`renameAndReplace`。ここだけは前の中身を控えに残す）。
-      // **同じファイルかどうかは文字列比較では決まらない。**
-      // Windowsは大文字小文字を区別しないので、`Fire`→`fire` の改名では
-      // 移す先と「古いファイル」が同じ1つのファイルになる
-      const previous = this.snapshots.get(record.id);
-      if (previous && !isSamePath(previous.filePath, target)) {
-        const failure = await renameAndReplace(previous.filePath, target, bytes, previous.hash);
-        if (failure) {
-          // 名前を変えたのは自分なので、控えも付いていく
-          if (failure.stayedAt) this.snapshots.set(record.id, { ...previous, filePath: failure.stayedAt });
+  /** 1件を書く。控えは、書けた件だけを新しくする */
+  private async saveOne({ record, target, previous, format }: PlannedSave<T>): Promise<void> {
+    const bytes = new TextEncoder().encode(
+      formatJsonForFile({ ...record, updatedAt: new Date().toISOString() }, format)
+    );
+    // 名前が変わったときは、人物と同じ共通の口を通す（`renameAndReplace`。ここだけは前の中身を控えに残す）。
+    // **同じファイルかどうかは文字列比較では決まらない。**
+    // Windowsは大文字小文字を区別しないので、`Fire`→`fire` の改名では
+    // 移す先と「古いファイル」が同じ1つのファイルになる
+    if (previous && !isSamePath(previous.filePath, target)) {
+      const failure = await renameAndReplace(previous.filePath, target, bytes, previous.hash);
+      if (failure) {
+        // 名前を変えたのは自分なので、控えも付いていく
+        if (failure.stayedAt) this.snapshots.set(record.id, { ...previous, filePath: failure.stayedAt });
+        throw new SettingsStoreError(
+          failure.messageFor(`「${this.options.displayName(record)}」のファイル`),
+          failure.reason === "changed" ? "modified_externally" : "io_error",
+          failure.paths
+        );
+      }
+    } else {
+      try {
+        await this.placeRecord(record, target, bytes, previous?.hash);
+      } catch (error) {
+        if (error instanceof AtomicWriteFileError) {
           throw new SettingsStoreError(
-            failure.messageFor(`「${this.options.displayName(record)}」のファイル`) + rest,
-            failure.reason === "changed" ? "modified_externally" : "io_error",
-            failure.paths
+            `「${this.options.displayName(record)}」の保存に失敗しました。${error.message}`,
+            "io_error",
+            error.recoveryPaths ?? []
           );
         }
-      } else {
-        try {
-          await this.placeRecord(record, target, bytes, previous?.hash, rest);
-        } catch (error) {
-          if (error instanceof AtomicWriteFileError) {
-            throw new SettingsStoreError(
-              `「${this.options.displayName(record)}」の保存に失敗しました。${error.message}${rest}`,
-              "io_error",
-              error.recoveryPaths ?? []
-            );
-          }
-          throw error;
-        }
+        throw error;
       }
+    }
 
-      this.snapshots.set(record.id, {
-        filePath: target,
-        hash: hashBytes(bytes),
+    this.snapshots.set(record.id, {
+      filePath: target,
+      hash: hashBytes(bytes),
+    });
+  }
+
+  /** 途中で止まった知らせ。済んだ物とまだの物を名前で言う（残りも済んだと思わせない） */
+  private stoppedError(
+    planned: readonly PlannedSave<T>[],
+    { saved, failed }: SavedTogether<PlannedSave<T>>
+  ): unknown {
+    const first = failed[0].error;
+    const nameOf = ({ record }: PlannedSave<T>): string => this.options.displayName(record);
+    const savedNames = saved.map(nameOf);
+    const waiting = planned.filter((one) => !saved.includes(one)).map(nameOf);
+    if (planned.length > 1) {
+      logFailure("設定資料のまとめ保存が途中で止まった", {
+        置き場: this.options.directoryName,
+        わけ: failed.map(({ item, error }) => `${nameOf(item)}：${messageOf(error)}`).join("\n"),
+        保存していない: waiting.join("、"),
+        保存できた: savedNames.join("、"),
       });
     }
+    const partial = describePartialSave(waiting, savedNames);
+    // 並べて進めるので、2件めの失敗もありうる。手で見る場所のある分は、わけも言う（1件めがどんな失敗でも）
+    const others = failed.slice(1).flatMap(({ error }) => (error instanceof SettingsStoreError && error.recoveryPaths.length > 0 ? [error] : []));
+    const known = first instanceof SettingsStoreError ? first : undefined;
+    if (!known && others.length === 0 && partial === "") return first;
+    return new SettingsStoreError(
+      [messageOf(first), ...others.map((one) => one.message)].join(" ") + partial,
+      known?.kind ?? "io_error",
+      [...(known ? [known] : []), ...others].flatMap((one) => one.recoveryPaths)
+    );
   }
 
   /**
@@ -360,13 +408,13 @@ export class SettingsStore<T extends StorableRecord> {
   }
 
   /**
-   * 1件を置く。**置く直前にもう一度照らす**——全件を照らしてから順に書くので、件数が多いと、後ろの資料は
+   * 1件を置く。**置く直前にもう一度照らす**——全件を照らしてから書くので、件数が多いと、後ろの資料は
    * 照らしてから何秒もたってから書かれる。その間に別の窓・外部のAI・同期が書いた中身を上書きしない
    */
-  private async placeRecord(record: T, target: string, bytes: Uint8Array, expected: string | undefined, rest: string): Promise<void> {
+  private async placeRecord(record: T, target: string, bytes: Uint8Array, expected: string | undefined): Promise<void> {
     const changed = (): SettingsStoreError =>
       new SettingsStoreError(
-        `「${this.options.displayName(record)}」は、保存している間に別の所で書き換えられました。その変更を守るため保存しませんでした。${rest}`,
+        `「${this.options.displayName(record)}」は、保存している間に別の所で書き換えられました。その変更を守るため保存しませんでした。`,
         "modified_externally",
         [target]
       );
@@ -393,9 +441,9 @@ export class SettingsStore<T extends StorableRecord> {
    * AI応答には時間がかかり、その間に作者や他のツールが
    * ファイルを書き換えている可能性があるため。
    *
-   * 通れば、照合したファイルの改行の形を返す（新規なら新規の形）。
+   * 通れば、照合したファイルの中身を返す（新規なら undefined）。
    */
-  private async assertSaveAllowed(record: T): Promise<JsonFileFormat> {
+  private async assertSaveAllowed(record: T): Promise<Uint8Array | undefined> {
     const snapshot = this.snapshots.get(record.id);
     if (!snapshot) {
       // 控えが無い＝新規、とは限らない。読み込んだ瞬間に無かったファイル（ほかの書き手の
@@ -420,7 +468,7 @@ export class SettingsStore<T extends StorableRecord> {
           [target]
         );
       }
-      return NEW_JSON_FILE_FORMAT;
+      return undefined;
     }
 
     let current: Uint8Array;
@@ -452,7 +500,7 @@ export class SettingsStore<T extends StorableRecord> {
         [snapshot.filePath]
       );
     }
-    return detectJsonFileFormat(current);
+    return current;
   }
 }
 

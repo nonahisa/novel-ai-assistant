@@ -22,6 +22,9 @@
  *   値には引用符と `%1` が入り、`reg query` の出力は OEM の文字コードなので、
  *   文字列を読み取って `reg add` で書き戻すと化ける恐れがある。書き出したファイル
  *   （UTF-16）をそのまま戻せば、型（REG_SZ など）も含めて元の通りになる
+ * - **試験用の値を「前の値」として控えない**（2026-12-26）。試験の途中で機械が止まると、受け手は試験用のまま
+ *   残り、次の試験がそれを控えて戻すので、いつまでも直らない。始めに試験用の値を見たら、最後に見た試験用でない
+ *   控えへ戻してから始める。そういう控えが無ければ、知らせるだけにする（値は作らない）
  * - **戻すのに失敗しても試験の結果は変えない。** 記録に1行出して、作者が手で
  *   戻せるようにする（試験が通ったのに配布が止まるのは筋違い）
  * - レジストリの呼び出し（`run`）は差し替えられる。単体テスト
@@ -32,13 +35,57 @@
  */
 
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
+import { copyFileSync, existsSync, readdirSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 
 /** 見張る鍵（`vscode://` を開くときに Windows が使うコマンド） */
 export const VSCODE_PROTOCOL_COMMAND_KEY =
   "HKCU\\Software\\Classes\\vscode\\shell\\open\\command";
+
+/** 控えのファイルの名前の頭（一時フォルダーに置く） */
+const COPY_PREFIX = "novelai-vscode-protocol-";
+
+/** 試験用でない値の、いちばん新しい写し。戻し終えた控えは消すので、これだけを残しておく */
+const LAST_GOOD_NAME = `${COPY_PREFIX}last.reg`;
+
+/** 試験用に取り寄せた VS Code を指しているか（`reg query` の出力でも、書き出したファイルの中身でもよい） */
+function pointsToTestVsCode(/** @type {string} */ text) {
+  return /[\\/]\.vscode-test[\\/]/i.test(text);
+}
+
+/**
+ * 一時フォルダーに残っている控えのうち、**試験用でない、いちばん新しい物**。無ければ undefined。
+ *
+ * 読み込むとレジストリが変わるので、見張る鍵の既定の値だけが入っていて、その値の指す `Code.exe` が今も在るファイルに限る
+ *
+ * @param {string} dir
+ * @param {(file: string) => boolean} exists
+ * @returns {string | undefined}
+ */
+function newestGoodCopy(dir, exists) {
+  /** @type {{ file: string; at: number }[]} */
+  const found = [];
+  for (const name of readdirSync(dir)) {
+    if (!name.startsWith(COPY_PREFIX) || !name.endsWith(".reg")) continue;
+    const file = path.join(dir, name);
+    try {
+      // `reg export` は UTF-16 で書く
+      const text = readFileSync(file, "utf16le");
+      const keys = [...text.matchAll(/^\[(.+)\]\r?$/gm)].map((match) => match[1]);
+      const expected = VSCODE_PROTOCOL_COMMAND_KEY.replace(/^HKCU/, "HKEY_CURRENT_USER");
+      if (keys.length !== 1 || keys[0] !== expected || pointsToTestVsCode(text)) continue;
+      const values = text.split(/\r?\n/).filter((line) => /^[@"]/.test(line));
+      if (values.length !== 1 || !values[0].startsWith('@="')) continue;
+      const exe = /^"([^"]+[\\/]Code\.exe)"/i.exec(String(JSON.parse(values[0].slice(2))))?.[1];
+      if (!exe || !exists(exe)) continue;
+      found.push({ file, at: statSync(file).mtimeMs });
+    } catch {
+      // 読めない控えは使わない
+    }
+  }
+  return found.sort((left, right) => right.at - left.at)[0]?.file;
+}
 
 /**
  * 子プロセスで `reg` を叩く。**shell は通さない**——値の `%1` と引用符を
@@ -60,7 +107,7 @@ export function defaultRegRunner(command, args) {
 /**
  * 試験の前に受け手を控える。控えられなければ undefined（＝あとで戻さない）。
  *
- * @param {{ platform?: string; run?: typeof defaultRegRunner; log?: (line: string) => void; tempDir?: string }} [options]
+ * @param {{ platform?: string; run?: typeof defaultRegRunner; log?: (line: string) => void; tempDir?: string; exists?: (file: string) => boolean }} [options]
  * @returns {{ file: string; before: string; done: boolean } | undefined}
  */
 export function snapshotProtocolHandler(options = {}) {
@@ -69,7 +116,8 @@ export function snapshotProtocolHandler(options = {}) {
   const run = options.run ?? defaultRegRunner;
   const log = options.log ?? ((line) => console.log(line));
 
-  const query = run("reg", ["query", VSCODE_PROTOCOL_COMMAND_KEY, "/ve"]);
+  const dir = options.tempDir ?? tmpdir();
+  let query = run("reg", ["query", VSCODE_PROTOCOL_COMMAND_KEY, "/ve"]);
   if (query.status !== 0) {
     log(
       "vscode:// の受け手が登録されていない（または読めない）ため、控えを取りません。" +
@@ -77,16 +125,37 @@ export function snapshotProtocolHandler(options = {}) {
     );
     return undefined;
   }
-  const file = path.join(
-    options.tempDir ?? tmpdir(),
-    `novelai-vscode-protocol-${process.pid}-${Date.now()}.reg`
-  );
+  if (pointsToTestVsCode(query.stdout)) {
+    const left = "vscode:// の受け手が、試験用の VS Code を指したまま残っていました（前の試験の途中で止まったため）。";
+    const good = newestGoodCopy(dir, options.exists ?? existsSync);
+    if (!good) {
+      log(`${left}試験用でない控えが無いので、戻していません。`);
+      return undefined;
+    }
+    const imported = run("reg", ["import", good]);
+    query = run("reg", ["query", VSCODE_PROTOCOL_COMMAND_KEY, "/ve"]);
+    if (imported.status !== 0 || query.status !== 0 || pointsToTestVsCode(query.stdout)) {
+      log(
+        `${left}元に戻せませんでした。控えは ${good} にあります（ダブルクリックで読み込めます）：` +
+          `${(imported.stderr || imported.stdout).trim()}`
+      );
+      return undefined;
+    }
+    log(`${left}最後に見た試験用でない値へ戻しました。`);
+  }
+  const file = path.join(dir, `${COPY_PREFIX}${process.pid}-${Date.now()}.reg`);
   const exported = run("reg", ["export", VSCODE_PROTOCOL_COMMAND_KEY, file, "/y"]);
   if (exported.status !== 0) {
     log(
       `vscode:// の受け手の控えを書き出せなかったため、試験のあとも戻しません：${(exported.stderr || exported.stdout).trim()}`
     );
     return undefined;
+  }
+  try {
+    copyFileSync(file, path.join(dir, LAST_GOOD_NAME));
+  } catch (error) {
+    // 次に残ったときの戻し先が古くなるだけで、今回の控えはある
+    log(`vscode:// の受け手の写しを残せませんでした：${String(error)}`);
   }
   return { file, before: query.stdout, done: false };
 }
@@ -135,7 +204,7 @@ export function restoreProtocolHandler(snapshot, options = {}) {
  *
  * @template T
  * @param {() => Promise<T>} task
- * @param {{ platform?: string; run?: typeof defaultRegRunner; log?: (line: string) => void; tempDir?: string }} [options]
+ * @param {{ platform?: string; run?: typeof defaultRegRunner; log?: (line: string) => void; tempDir?: string; exists?: (file: string) => boolean }} [options]
  * @returns {Promise<T>}
  */
 export async function withProtocolHandlerGuard(task, options = {}) {

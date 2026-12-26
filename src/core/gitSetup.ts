@@ -67,6 +67,8 @@ export interface GitSetupResult {
    * 知らせに「残す文を選ぶ」を出すための印
    */
   undecided?: string[];
+  /** 止めたあと、載せた分を下ろせなかった。文を作り直す呼び手（`commitAllAsking`）が `withIndexLeft` で足すための印 */
+  indexLeft?: boolean;
 }
 
 /**
@@ -249,6 +251,9 @@ export async function commitAll(
   }
 
   const before = await rememberIndex(cwd, run);
+  /** 索引へ載せたあとに止める。載せた分を下ろせなかったら、止めた知らせにそのことを足す */
+  const stop = async (result: GitSetupResult, stoppedBy: readonly string[] = []): Promise<GitSetupResult> =>
+    (await unstage(cwd, run, stoppedBy, before)) ? result : { ...result, detail: withIndexLeft(result.detail), indexLeft: true };
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
   const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
@@ -261,25 +266,25 @@ export async function commitAll(
     return { ok: false, stopped: true, detail: describeTooLongPaths(tooLong) };
   }
   if (!(await dropOldCaseNames(cwd, run))) {
-    await unstage(cwd, run, [], before);
-    return { ok: false, stopped: true, detail: CASE_NAMES_NOT_SETTLED };
+    return stop({ ok: false, stopped: true, detail: CASE_NAMES_NOT_SETTLED });
   }
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
-  if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
+  if (!skipped.ok) return stop({ ok: false, detail: skipped.detail.trim() });
   if (skipped.value.length > 0) {
-    await unstage(cwd, run, [], before);
-    return { ok: false, stopped: true, detail: unreadableStopped(skipped.value, await readRepoTop(cwd, run)) };
+    return stop({ ok: false, stopped: true, detail: unreadableStopped(skipped.value, await readRepoTop(cwd, run)) });
   }
 
   // **まとめて消えた形は、理由が何であってもここで止まる**（読めない・一覧が空・本当に無い）。
   // 改名を消えたと数えないために、索引へ載せたあとの差分で見る
   if (options.acceptDeleted !== "all") {
     const found = await findMassDeletion(cwd, run, "staged");
-    if (!found.ok) return { ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN };
+    if (!found.ok) return stop({ ok: false, stopped: true, detail: MASS_DELETION_UNKNOWN });
     if (found.value && hasUnseenDeletion(found.value, options.acceptDeleted ?? [])) {
-      await unstage(cwd, run, massDeletionPaths(found.value), before);
-      return { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) };
+      return stop(
+        { ok: false, stopped: true, massDeletion: found.value, detail: massDeletionUnasked(found.value) },
+        massDeletionPaths(found.value)
+      );
     }
   }
 
@@ -288,10 +293,12 @@ export async function commitAll(
     const marked = await findNewMarkers(cwd, run);
     if (!marked.ok || marked.value.length > 0) {
       const files = marked.ok ? marked.value : [];
-      await unstage(cwd, run, files, before);
-      return marked.ok
-        ? { ok: false, detail: describeNewMarkerLines(files), undecided: files }
-        : { ok: false, detail: CONFLICT_UNKNOWN };
+      return stop(
+        marked.ok
+          ? { ok: false, detail: describeNewMarkerLines(files), undecided: files }
+          : { ok: false, detail: CONFLICT_UNKNOWN },
+        files
+      );
     }
   }
 
@@ -422,27 +429,54 @@ async function headOf(cwd: string, run: GitCommandRunner): Promise<string | unde
 /**
  * 止めたときに、`add -A` で載せた分を索引から下ろす。**「消した」を残すと、ソース管理の画面の記録や次の合流が拾う。**
  *
- * 合流の途中では、下ろすのは止めたわけの分（消えた・印が増えた）だけにする（全部を下ろすと、作者が合わせ終えた
- * ファイルの印まで消える）
- *
- * ふだんは **`add` の前の索引へ戻す**（2026-12-26）。記録のとおりまで戻すと、作者が `git rm --cached` で外した
+ * **`add` の前の索引へ戻す**（2026-12-26。合流の途中も同じ。合流の途中の印 `MERGE_HEAD` には触らない）。記録のとおりまで戻すと、作者が `git rm --cached` で外した
  * 印や、途中まで載せた分も消える。止めている間に別の窓が記録していたら戻さない——前の索引は新しい記録より
  * 古いので、戻すと「先の記録を取り消す」印になる
+ *
+ * 前の索引へ戻せないとき、合流の途中（か、途中かを確かめられないとき）に下ろすのは、止めたわけの分（消えた・印が
+ * 増えた）だけにする（全部を下ろすと、作者が合わせ終えたファイルの印まで消える）。わけの分が分からなければ何も
+ * 下ろせていないので、戻せたとは言わない
+ *
+ * **戻せたかを返す**（2026-12-26）。ほかの git が索引を握っていると、2つの命令がどちらも断られ、載せた分が残る。
+ * 次の `commitAll` は、全部を集め直してから前の記録と比べて止めるので、残っていても同じ所で止まる。ほかの道
+ * （ソース管理の画面・合流の締めの記録）は索引をそのまま記録するので、作者に知らせる
  */
 async function unstage(
   cwd: string,
   run: GitCommandRunner,
   stoppedBy: readonly string[],
   before: IndexBefore | undefined
-): Promise<void> {
-  const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
-  if (merging.code === 1 && before && (await headOf(cwd, run)) === before.head) {
+): Promise<boolean> {
+  let refused = "";
+  if (before && (await headOf(cwd, run)) === before.head) {
     // `-m` は、変わらないファイルの印（更新時刻・skip-worktree）を引き継ぐ。作業の木には触らない
     const restored = await run(["read-tree", "-m", before.tree], cwd, WORKTREE_WRITE_TIMEOUT_MS);
-    if (restored.code === 0) return;
+    if (restored.code === 0) return true;
+    refused = (restored.stderr || restored.stdout).trim();
   }
+  const merging = await run(["rev-parse", "-q", "--verify", "MERGE_HEAD"], cwd, LOCAL_TIMEOUT_MS);
   const targets = merging.code === 1 ? [":/"] : stoppedBy.map((one) => `:(top,literal)${one}`);
-  await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
+  const reset =
+    targets.length === 0
+      ? { code: 1, stdout: "", stderr: "合流の途中で、下ろす分が分からない" }
+      : await runGitForPaths(run, ["reset", "-q"], targets, cwd, LOCAL_TIMEOUT_MS);
+  if (reset.code === 0) return true;
+  logFailure("記録：止めたあと、索引を元に戻せなかった", {
+    置き場: cwd,
+    前の索引へ戻す: refused,
+    記録のとおりへ戻す: (reset.stderr || reset.stdout).trim(),
+  });
+  return false;
+}
+
+/** 止めたわけの文のあとへ、記録の準備が残っていることと、次にすることを足す */
+export function withIndexLeft(detail: string | undefined): string {
+  const said = detail ?? "";
+  // 話の名前を並べて終わる文には、行を分けて足す
+  return (
+    `${said}${said.includes("\n") ? "\n" : ""}記録の準備を元に戻せませんでした。` +
+    "ほかに git を使うアプリがあれば閉じてから、もう一度押してください。"
+  );
 }
 
 /**

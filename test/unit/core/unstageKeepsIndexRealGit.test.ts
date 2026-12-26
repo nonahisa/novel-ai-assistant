@@ -1,11 +1,17 @@
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
-import { beforeEach, describe, expect, test } from "vitest";
+import { beforeEach, describe, expect, test, vi } from "vitest";
 import { setFileReaderForTests } from "../../../src/core/fileRead";
 import { runGit, type GitCommandRunner } from "../../../src/core/git";
 import { commitAll } from "../../../src/core/gitSetup";
 import { commitAllAsking } from "../../../src/features/massDeletionAsk";
+import { logFailure } from "../../../src/core/logger";
 import { EPISODE, OTHER_EPISODE, PLACE_SHAPES, twoMachinesTemplate, useRealFilesAndScreen, type TwoMachines } from "../support/twoMachines";
+
+vi.mock("../../../src/core/logger", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../../../src/core/logger")>()),
+  logFailure: vi.fn(),
+}));
 
 /**
  * 記録を止めたときに、`add` の前の索引へ戻す（2026-12-26）。**本物の git** で見る。
@@ -118,6 +124,10 @@ describe.each(PLACE_SHAPES)("%s", (shape) => {
     const stopped = await commitAll(folder(), "記録", run);
     fs.rmSync(lock);
     expect(stopped.ok).toBe(false);
+    expect(stopped.massDeletion).toBeDefined();
+    expect(stopped.detail).toContain("記録の準備を元に戻せませんでした");
+    expect(stopped.detail).toContain("もう一度");
+    expect(logFailure).toHaveBeenCalledWith(expect.stringContaining("索引を元に戻せなかった"), expect.anything());
     expect(head()).toBe(at);
     expect(two.here.read(EPISODE)).toBe("書き足した本文\n");
     // 次も同じ所で止まり、答えれば通る
@@ -125,6 +135,48 @@ describe.each(PLACE_SHAPES)("%s", (shape) => {
     expect(again.massDeletion?.stories).toHaveLength(2);
     expect(await commitAll(folder(), "記録", runGit, { acceptDeleted: again.massDeletion!.stories })).toMatchObject({ ok: true });
     expect(two.here.read(EPISODE)).toBe("書き足した本文\n");
+  });
+
+  test("確かめの窓で「消していない」と答えた道でも、索引を戻せなかったことを言う", async () => {
+    two.here.remove(EPISODE);
+    two.here.remove(OTHER_EPISODE);
+    const refusing: GitCommandRunner = async (args, cwd, timeout) =>
+      args[0] === "read-tree" || args[0] === "reset" ? { code: 128, stdout: "", stderr: "fatal: 索引を書けない" } : runGit(args, cwd, timeout);
+    const result = await commitAllAsking(folder(), "記録", refusing, "send");
+    expect(screen.shown).toHaveLength(1);
+    expect(result.detail).toContain("同期をやめました");
+    expect(result.detail).toContain("記録の準備を元に戻せませんでした");
+  });
+
+  test("戻せなかったあとに話を戻してから押すと、「消した」は記録されない", async () => {
+    const body = two.here.read(EPISODE);
+    two.here.remove(EPISODE);
+    two.here.remove(OTHER_EPISODE);
+    const refusing: GitCommandRunner = async (args, cwd, timeout) =>
+      args[0] === "read-tree" || args[0] === "reset" ? { code: 128, stdout: "", stderr: "fatal: 索引を書けない" } : runGit(args, cwd, timeout);
+    const stopped = await commitAll(folder(), "記録", refusing);
+    expect(stopped.detail).toContain("記録の準備を元に戻せませんでした");
+    // 載せた「消した」が残っている形で、次を押す
+    expect(two.here.git("diff", "--cached", "--name-only", "--diff-filter=D")).not.toBe("");
+    two.here.write(EPISODE, body);
+    two.here.write(OTHER_EPISODE, "別の話を書き直した。\n");
+    expect(await commitAll(folder(), "記録", runGit)).toMatchObject({ ok: true });
+    expect(recorded()).toEqual(expect.arrayContaining([two.inRepo(EPISODE), two.inRepo(OTHER_EPISODE)]));
+  });
+
+  test("戻せたときは、戻せなかったとは言わない", async () => {
+    two.here.remove(EPISODE);
+    two.here.remove(OTHER_EPISODE);
+    expect((await commitAll(folder(), "記録", runGit)).detail).not.toContain("記録の準備");
+  });
+
+  test("消えた話の数を git が答えなかったときも、載せた分を残さない", async () => {
+    untrackEpisodes();
+    const before = index();
+    const mute: GitCommandRunner = async (args, cwd, timeout) =>
+      args.includes("--name-status") ? { code: 128, stdout: "", stderr: "fatal: 答えられない" } : runGit(args, cwd, timeout);
+    expect((await commitAll(folder(), "記録", mute)).ok).toBe(false);
+    expect(index()).toBe(before);
   });
 
   test("作業の木に出していない物の印（skip-worktree）も消さない", async () => {
@@ -148,5 +200,27 @@ describe.each(PLACE_SHAPES)("%s", (shape) => {
     const result = await commitAll(folder(), "記録", runGit);
     expect(result.massDeletion).toBeDefined();
     expect(two.here.git("diff", "--cached", "--name-only", "-z").split("\0").filter(Boolean)).toEqual([two.inRepo("設定/届いた.md")]);
+  });
+
+  test("合流の途中で、消えた話の数を git が答えなくても、載せた分を残さず、合流の途中のまま。戻せなければそう言う", async () => {
+    two.sendFromThere({ "設定/届いた.md": "もう1台のメモ\n" });
+    two.here.write("手元.md", "手元のメモ\n");
+    two.here.git("add", "-A");
+    two.here.git("commit", "-qm", "手元の記録");
+    two.here.git("merge", "-q", "--no-commit", "--no-ff", "origin/main");
+    two.here.remove(EPISODE);
+    const before = index();
+    const merging = two.here.git("rev-parse", "MERGE_HEAD");
+    const answer = (stuck: boolean): GitCommandRunner => async (args, cwd, timeout) =>
+      args.includes("--name-status") || (stuck && args[0] === "read-tree")
+        ? { code: 128, stdout: "", stderr: "fatal: 答えられない" }
+        : runGit(args, cwd, timeout);
+    const stopped = await commitAll(folder(), "記録", answer(false));
+    expect(stopped.ok).toBe(false);
+    expect(stopped.detail).not.toContain("記録の準備");
+    expect(index()).toBe(before);
+    expect(two.here.git("rev-parse", "MERGE_HEAD")).toBe(merging);
+
+    expect((await commitAll(folder(), "記録", answer(true))).detail).toContain("記録の準備を元に戻せませんでした");
   });
 });

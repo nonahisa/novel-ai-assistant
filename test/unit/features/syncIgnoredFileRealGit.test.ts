@@ -287,19 +287,40 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     expect(screen.text()).not.toContain("同期から外してある");
   });
 
-  test("古い git（merge-tree で結果を作れない）でも、同じ名前のファイルは守り、触っていなければ止めない", async () => {
-    two.sendFromThere({ [MEMO]: THEIRS });
-    two.here.write(MEMO, MINE);
-    two.here.write(OTHER_EPISODE, "このパソコンで直した別の話。\n");
-    commitHere("このパソコンの直し");
-    const old: GitCommandRunner = async (args, cwd, timeout, options) =>
-      args[0] === "merge-tree"
-        ? { code: 129, stdout: "", stderr: "usage: git merge-tree <base-tree> <branch1> <branch2>" }
-        : runGit(args, cwd, timeout, options);
-    const target = two.here.git("rev-parse", "@{u}").trim();
-    expect(await readIgnoredCollisions(two.here.root, target, "merge", old)).toEqual({
-      stop: [two.inRepo(MEMO)],
-      passed: [],
+  describe("古い git（merge-tree で結果を作れない）でも", () => {
+    let asked = 0;
+    const old: GitCommandRunner = async (args, cwd, timeout, options) => {
+      if (args[0] !== "merge-tree") return runGit(args, cwd, timeout, options);
+      asked++;
+      return { code: 129, stdout: "", stderr: "usage: git merge-tree <base-tree> <branch1> <branch2>" };
+    };
+    const collisions = async () => {
+      asked = 0;
+      const found = await readIgnoredCollisions(two.here.root, two.here.git("rev-parse", "@{u}").trim(), "merge", old);
+      // 新しい git の道で答えていたら、この試験は何も見ていない
+      expect(asked).toBe(1);
+      return found;
+    };
+
+    test("同じ名前のファイルは守る", async () => {
+      two.sendFromThere({ [MEMO]: THEIRS });
+      two.here.write(MEMO, MINE);
+      two.here.write(OTHER_EPISODE, "このパソコンで直した別の話。\n");
+      commitHere("このパソコンの直し");
+      expect(await collisions()).toEqual({ stop: [two.inRepo(MEMO)], passed: [] });
+    });
+
+    test("前は同期していて外したファイルは、もう1台が触っていなければ止めず、直していれば止める", async () => {
+      two.sendFromThere({ [MEMO]: THEIRS });
+      two.here.git("merge", "-q", "--ff-only", "@{u}");
+      two.here.git("rm", "-q", "--cached", "--", two.inRepo(MEMO));
+      two.here.git("commit", "-qm", "同期から外す");
+      two.here.write(MEMO, MINE);
+
+      two.sendFromThere({ [EPISODE]: episode("もう1台の直し") });
+      expect(await collisions()).toEqual({ stop: [], passed: [] });
+      two.sendFromThere({ [MEMO]: "もう1台が直した覚え書き\n" });
+      expect(await collisions()).toEqual({ stop: [two.inRepo(MEMO)], passed: [] });
     });
   });
 

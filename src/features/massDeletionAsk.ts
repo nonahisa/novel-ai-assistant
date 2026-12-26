@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import type { GitCommandRunner } from "../core/git";
-import { commitAll, type CommitAllOptions, type GitSetupResult } from "../core/gitSetup";
+import { commitAll, withIndexLeft, type CommitAllOptions, type GitSetupResult } from "../core/gitSetup";
 import { massDeletionPaths, type MassDeletion } from "../core/massDelete";
 import {
   MASS_DELETION_UNKNOWN,
@@ -71,7 +71,8 @@ export async function commitAllAsking(
       return result;
     }
     if (!(await askMassDeletion(result.massDeletion, step, place))) {
-      return { ...result, detail: massDeletionDeclined(result.massDeletion, step, place) };
+      const declined = massDeletionDeclined(result.massDeletion, step, place);
+      return { ...result, detail: result.indexLeft ? withIndexLeft(declined) : declined };
     }
     agreed = massDeletionPaths(result.massDeletion);
   }

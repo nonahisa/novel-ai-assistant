@@ -14,6 +14,7 @@ import {
 import { findDifferentFrom, findUnrecordedOverwrites, IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
 import { describeIgnoredCollision, describeUnrecordedCollision } from "../core/syncEntryNames";
 import { atomicWriteFile } from "../core/atomicWrite";
+import { sha256Bytes } from "../core/hash";
 import { RECOVERY_DIRECTORY_NAME } from "../core/recoveryDirectoryName";
 import { timestampedFileNameCandidates } from "../core/timestampedFileName";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
@@ -856,7 +857,7 @@ export async function reconcileDiverged(
   return { ok: true, ...(kept ? { kept } : {}) };
 }
 
-/** 合わせ直す前に控えへ写した物 */
+/** 編集用フォルダーを合わせ直す・写し直す前に、控えへ写した物 */
 export interface KeptBeforeReset {
   /** 控えの場所。中は、編集用フォルダーと同じ並び */
   place: string;
@@ -890,43 +891,195 @@ async function keepBeforeReset(
   const survives = new Set(untracked.stdout.split(String.fromCharCode(0)).map(normalizeRelativeKey));
   const different = await findDifferentFrom(folder, latest, changed.filter((one) => !survives.has(one)), run);
   if (!different) return stopped("届く中身と比べられませんでした");
-  const bytesOf = (root: string, file: string) =>
-    vscode.workspace.fs.readFile(path.toUri(path.join(root, ...file.split("/"))));
   try {
-    const candidates = new Set(different);
-    for (const one of unrecorded) {
-      if (!one.endsWith("/")) candidates.add(one);
-      else for (const inside of await walkFiles(path.join(folder, one.slice(0, -1)))) candidates.add(`${one}${inside}`);
-    }
+    const candidates = new Set([...different, ...(await expandFolders(folder, unrecorded))]);
     // 送り直すたびに変わる控えは、写し直しが作り直す
     candidates.delete(EDITOR_SHARE_MANIFEST_PATH);
     const files: string[] = [];
     for (const file of candidates) {
       // 送信が断られたあとは、写したばかりの話が全部「送っていない」になる。作品に同じ中身で在る物まで写さない
-      if (source !== undefined) {
-        const here = await bytesOf(folder, file);
-        // 作品の側を読めなければ（無い・同じ名前のフォルダー）、同じ中身は無いものとして写す
-        const original = await bytesOf(source, file).then((bytes) => bytes, () => undefined);
-        if (original && here.length === original.length && here.every((byte, at) => byte === original[at])) continue;
-      }
+      if (source !== undefined && (await sameInWork(source, file, await bytesOf(folder, file)))) continue;
       files.push(file);
     }
     if (files.length === 0) return { ok: true };
-    const home = await recoveryHomeOutOfGit(folder, run);
-    let place = "";
-    for (const name of timestampedFileNameCandidates("合わせ直す前", new Date(), "")) {
-      place = path.join(home, name);
-      if (!(await exists(place))) break;
-    }
-    for (const file of files) {
-      const target = path.join(place, ...file.split("/"));
-      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
-      await atomicWriteFile(target, await bytesOf(folder, file), { mode: "create" });
-    }
-    logStep(`合わせ直す前に、消える ${files.length}件を控えへ写した（${place}）：${files.join("、")}`);
-    return { ok: true, kept: { place, count: files.length } };
+    return { ok: true, kept: await copyToRecovery(folder, files, "合わせ直す前", run) };
   } catch (error) {
     return stopped(messageOf(error));
+  }
+}
+
+/** フォルダーの中の1つを読む（`/` 区切りの相対） */
+async function bytesOf(root: string, file: string): Promise<Uint8Array> {
+  return vscode.workspace.fs.readFile(path.toUri(path.join(root, ...file.split("/"))));
+}
+
+/** 作品の側の同じ場所に、同じ中身で在るか。作品の側を読めなければ（無い・同じ名前のフォルダー）、無いものとする */
+async function sameInWork(source: string, file: string, here: Uint8Array): Promise<boolean> {
+  const original = await bytesOf(source, file).then((bytes) => bytes, () => undefined);
+  return original !== undefined && here.length === original.length && here.every((byte, at) => byte === original[at]);
+}
+
+/** git は、中に別の置き場があるフォルダーなどを `名前/` の1件で返す。中のファイルに開く */
+async function expandFolders(folder: string, names: readonly string[]): Promise<string[]> {
+  const files: string[] = [];
+  for (const one of names) {
+    if (!one.endsWith("/")) files.push(one);
+    else for (const inside of await walkFiles(path.join(folder, one.slice(0, -1)))) files.push(`${one}${inside}`);
+  }
+  return files;
+}
+
+/** 編集用フォルダーの中の `files` を、送信に入らない控えの置き場へ、同じ並びで写す */
+async function copyToRecovery(
+  folder: string,
+  files: readonly string[],
+  /** 控えのフォルダーの名前の頭 */
+  when: string,
+  run: GitCommandRunner
+): Promise<KeptBeforeReset> {
+  const home = await recoveryHomeOutOfGit(folder, run);
+  let place = "";
+  for (const name of timestampedFileNameCandidates(when, new Date(), "")) {
+    place = path.join(home, name);
+    if (!(await exists(place))) break;
+  }
+  for (const file of files) {
+    const target = path.join(place, ...file.split("/"));
+    await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
+    await atomicWriteFile(target, await bytesOf(folder, file), { mode: "create" });
+  }
+  logStep(`${when}に、消える ${files.length}件を控えへ写した（${place}）：${files.join("、")}`);
+  return { place, count: files.length };
+}
+
+/**
+ * 写し直し（`copyForEditor`）で消える・置き換わる物のうち、**編集用フォルダーに直に書いた物**を控えへ写す（2026-12-26）。
+ *
+ * 写し直しは本文と設定をまるごと置き換えるので、編集用フォルダーを開いて書いた話は、記録していなければどこにも
+ * 残らない。見るのは記録していない変更と、同期から外した物だけ（記録した分は履歴に在る）。作品に同じ中身で在る物と、
+ * **前にこの機能が写したまま残っている物**（`COPIED_FILE`）は写さない——記録できずに止まるたび・同期から外した物を
+ * 作品で直すたびに、前の作品の中身の控えが増える
+ *
+ * @throws 控えを作れなければ投げる（写し直さずに止める）
+ */
+async function keepBeforeCopy(
+  folder: string,
+  source: string,
+  /** 写し直しで消える・置き換わる物か（`copyForEditor` の決め方そのもの） */
+  touches: Touches,
+  run: GitCommandRunner
+): Promise<KeptBeforeReset | undefined> {
+  // 初めて渡すとき（置き場は新しいフォルダーで、まだ何も無い）
+  if (!(await exists(folder))) return undefined;
+  try {
+    if (!(await exists(path.join(folder, ".git")))) {
+      if ((await vscode.workspace.fs.readDirectory(path.toUri(folder))).length === 0) return undefined;
+      // 前に渡したとき git の用意だけができなかった・`.git` だけが欠けた形。**先に用意すれば、全部が「記録していない物」に
+      // なり、下の道で控えられる。** 控えだけを先に作ると、あとで始まる記録に入って編集者へ送られる
+      const ready = await initRepository(folder, run);
+      if (!ready.ok) throw new Error(ready.detail ?? "記録の準備ができませんでした");
+    }
+    const known = await readCopied(folder, run);
+    const files: string[] = [];
+    for (const [file, bytes] of await unrecordedFiles(folder, touches, run)) {
+      if (known[file] === sha256Bytes(bytes) || (await sameInWork(source, file, bytes))) continue;
+      files.push(file);
+      known[file] = sha256Bytes(bytes);
+    }
+    if (files.length === 0) return undefined;
+    const kept = await copyToRecovery(folder, files, "写し直す前", run);
+    // このあとの写しが止まって押し直しても、同じ物をもう1つ控えない
+    await writeCopied(folder, known, run);
+    return kept;
+  } catch (error) {
+    throw new Error(
+      `編集用フォルダー（${folder}）に直接書いた物の控えを作れなかったので、編集者へは渡していません。` +
+        `そのフォルダーを開いているアプリを閉じてから、もう一度押してください（${messageOf(error)}）。`
+    );
+  }
+}
+
+/** 写し直しで消える・置き換わる物か（編集用フォルダーの根からの道） */
+type Touches = (relative: string) => boolean;
+
+/** 編集用フォルダーで記録していない物（新しい・直した・同期から外した）のうち、写し直しに掛かる物と、その中身 */
+async function unrecordedFiles(folder: string, touches: Touches, run: GitCommandRunner): Promise<Map<string, Uint8Array>> {
+  const changed = await run(["status", "--porcelain", "-z", "--untracked-files=all"], folder, 15_000);
+  const ignored = await run(["ls-files", "--others", "--ignored", "--exclude-standard", "-z"], folder, 15_000);
+  if (changed.code !== 0 || ignored.code !== 0) throw new Error("変わった物を調べられませんでした");
+  const names = [
+    ...parseStatusPorcelainPaths(changed.stdout),
+    ...ignored.stdout.split(String.fromCharCode(0)).filter((one) => one !== ""),
+  ].map(normalizeRelativeKey);
+  const found = new Map<string, Uint8Array>();
+  for (const file of await expandFolders(folder, names.filter((one) => one.endsWith("/") || touches(one)))) {
+    // 台帳は行を混ぜる。写した印はこの機能が書く。OS が作り直す物は、控えても毎回増えるだけ
+    if (!touches(file) || (LEDGER_FILES as readonly string[]).includes(file) || file === EDITOR_SHARE_MANIFEST_PATH) continue;
+    if (/(^|\/)(thumbs\.db|desktop\.ini|\.ds_store)$/i.test(file)) continue;
+    try {
+      found.set(file, await bytesOf(folder, file));
+    } catch (error) {
+      // 直に消した物は、控えるものが無い（同じ名前のフォルダーに替わったときは、中の物が別に並ぶ）。在るのに読めないなら止める
+      if (!isNotFound(error) && !(await isFolder(path.join(folder, ...file.split("/"))))) throw error;
+    }
+  }
+  return found;
+}
+
+async function isFolder(target: string): Promise<boolean> {
+  try {
+    return ((await vscode.workspace.fs.stat(path.toUri(target))).type & vscode.FileType.Directory) !== 0;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * この機能が写したまま、編集用フォルダーで記録されずに残っている物の、中身のハッシュ（道 → ハッシュ）。
+ *
+ * 「前に写した物」と「直に書いた物」は、git の状態だけでは見分けられない。写した印（目録）は編集者へ届くので、ここには
+ * 足せない。送信に入らない `.git` の中に置く。**無くしても、控えが1つ余分に増えるだけ**
+ */
+const COPIED_FILE = "novelai-copied.json";
+
+async function copiedPath(folder: string, run: GitCommandRunner): Promise<string> {
+  const asked = await run(["rev-parse", "--git-path", COPIED_FILE], folder, 15_000);
+  const answer = asked.stdout.trim();
+  if (asked.code !== 0 || answer === "") throw new Error("写した物の控えの場所が分かりませんでした");
+  return path.isAbsolute(answer) ? answer : path.join(folder, answer);
+}
+
+async function readCopied(folder: string, run: GitCommandRunner): Promise<Record<string, string>> {
+  try {
+    const parsed: unknown = JSON.parse(await readTextIfAny(await copiedPath(folder, run)));
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    return Object.fromEntries(Object.entries(parsed).filter((one): one is [string, string] => typeof one[1] === "string"));
+  } catch {
+    return {};
+  }
+}
+
+async function writeCopied(folder: string, files: Record<string, string>, run: GitCommandRunner): Promise<void> {
+  await atomicWriteFile(await copiedPath(folder, run), new TextEncoder().encode(`${JSON.stringify(files, null, 2)}\n`));
+}
+
+/**
+ * 写したまま記録されずに残った物を覚える。**作品といま同じ中身の物と、前に覚えた中身のままの物だけ**
+ * （写したあとに直に書かれた物は覚えない）
+ */
+async function rememberCopied(folder: string, source: string, touches: Touches, run: GitCommandRunner): Promise<void> {
+  try {
+    if (!(await exists(path.join(folder, ".git")))) return;
+    const known = await readCopied(folder, run);
+    const left: Record<string, string> = {};
+    for (const [file, bytes] of await unrecordedFiles(folder, touches, run)) {
+      const hash = sha256Bytes(bytes);
+      if (known[file] === hash || (await sameInWork(source, file, bytes))) left[file] = hash;
+    }
+    if (JSON.stringify(left) !== JSON.stringify(known)) await writeCopied(folder, left, run);
+  } catch (error) {
+    // 覚えられなくても、次に渡すとき控えが1つ余分に増えるだけ。渡した結果は変えない
+    logStep(`編集用フォルダーへ写した物を覚えられなかった（${folder}）：${messageOf(error)}`);
   }
 }
 
@@ -967,7 +1120,7 @@ async function excludeRecoveryFromGit(folder: string, run: GitCommandRunner): Pr
 function tellKeptBeforeReset(kept: readonly KeptBeforeReset[]): void {
   for (const { place, count } of kept) {
     void vscode.window.showInformationMessage(
-      `編集用フォルダーの、いまの作品と中身が違う ${count}件を控えに残してから、GitHub の最新に合わせ直しました。控えの場所：${place}`
+      `編集用フォルダーにあった、いまの作品と中身が違う ${count}件を控えに残しました。控えの場所：${place}`
     );
   }
 }
@@ -1162,7 +1315,18 @@ async function sendToEditorUnguarded(
   const prepared = await prepareEditingFolder(destination, run, registered, { onKept, source: work.folderPath });
   if (prepared) return prepared;
 
-  let copied = await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir);
+  let touches: Touches = () => false;
+  const copy = async () => {
+    const result = await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir, async (replaces) => {
+      touches = replaces;
+      const kept = await keepBeforeCopy(destination, work.folderPath, replaces, run);
+      if (kept) onKept(kept);
+    });
+    // 送る前にも覚える。送っている間に作品で直した資料は、終わりには「作品と同じ」でなくなる
+    await rememberCopied(destination, work.folderPath, touches, run);
+    return result;
+  };
+  let copied = await copy();
   // 写し終えたら場所を覚える。送信で止まっても、やり直しが同じ場所を使える
   await writePointer(work, { ...ctx.pointer, folderPath: destination });
 
@@ -1178,16 +1342,20 @@ async function sendToEditorUnguarded(
     },
     ...ctx.setUp,
   };
-  let result = await setUpAndPush(work, destination, setUp);
-  if (!result.ok && !result.tooLarge && !result.stopped && (await pushWasRejected(destination, run))) {
-    logStep(`編集用フォルダーへの送信が断られたので、台帳を混ぜて合わせ直して送り直す（${work.title}）`);
-    const reconciled = await reconcileDiverged(destination, run, { registeredWorks: registered, source: work.folderPath });
-    if (!reconciled.ok) return { ok: false, detail: reconciled.detail };
-    if (reconciled.kept) onKept(reconciled.kept);
-    copied = await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir);
-    result = await setUpAndPush(work, destination, setUp);
+  try {
+    let result = await setUpAndPush(work, destination, setUp);
+    if (!result.ok && !result.tooLarge && !result.stopped && (await pushWasRejected(destination, run))) {
+      logStep(`編集用フォルダーへの送信が断られたので、台帳を混ぜて合わせ直して送り直す（${work.title}）`);
+      const reconciled = await reconcileDiverged(destination, run, { registeredWorks: registered, source: work.folderPath });
+      if (!reconciled.ok) return { ok: false, detail: reconciled.detail };
+      if (reconciled.kept) onKept(reconciled.kept);
+      copied = await copy();
+      result = await setUpAndPush(work, destination, setUp);
+    }
+    return { ...result, skippedLocked: copied.skippedLocked };
+  } finally {
+    await rememberCopied(destination, work.folderPath, touches, run);
   }
-  return { ...result, skippedLocked: copied.skippedLocked };
 }
 
 /** 鍵を覚えさせてから取り寄せる。通らなければ `gh` で取り寄せる。失敗したら途中のフォルダーを消す */
@@ -1341,7 +1509,9 @@ export async function copyForEditor(
   paths: ReturnType<typeof workPaths>,
   destination: string,
   manuscriptDir: string | undefined,
-  settingsDir: string | undefined
+  settingsDir: string | undefined,
+  /** 写しから何かを消す直前に呼ぶ。投げれば、消さずに止まる */
+  beforeReplace?: (touches: Touches) => Promise<void>
 ): Promise<{ skippedLocked: string[] }> {
   // **写しに触る前に、写す側を全部読めるか確かめる。** 下は「先に消してから写す」ので、途中で読めないと
   // 話が消えた写しを編集者へ送ってしまう
@@ -1393,6 +1563,32 @@ export async function copyForEditor(
     [path.basename(paths.settings), paths.settings],
   ]);
 
+  // 前回の目録に載っていて、今回は直下から写さないもの（2 で消す）
+  const previousManifest = await readShareManifest(destination);
+  // 消すもの・校閲中で残すものの分け方は core の決まり（モバイル版と同じ）。
+  // 2つは別のファイルなので、分けて回しても消す・確かめる結果は変わらない
+  const previousPlan = splitPreviousManifest(previousManifest, rootCopies, locked);
+
+  if (beforeReplace) {
+    // 下の 1〜3 と `SHARED_FILES` の写しが、消す・置き換える物と同じ範囲。Mac の git は濁点を合わせた形で返す
+    const keyOf = (relative: string): string => normalizeFile(relative).normalize("NFC");
+    const folders = replaced
+      .map((name) => path.join(destination, name))
+      .filter((target) => !sameLocation(target, destination))
+      .map((target) => `${keyOf(path.relative(destination, target))}/`);
+    const files = new Set([...previousPlan.remove, ...rootCopies].map(keyOf));
+    for (const relative of SHARED_FILES) {
+      if (await exists(path.join(paths.root, relative))) files.add(keyOf(relative));
+    }
+    await beforeReplace((relative) => {
+      const key = keyOf(relative);
+      if (isLocked(relative)) return false;
+      if (files.has(key) || folders.some((one) => key.startsWith(one))) return true;
+      // ファイルとフォルダーが入れ替わっていると、写しは名前ごと置き換える
+      return folders.includes(`${key}/`) || [...files].some((one) => key.startsWith(`${one}/`));
+    });
+  }
+
   // 1. 置き換えるフォルダーを、編集用の側から先に消す
   for (const name of replaced) {
     const target = path.join(destination, name);
@@ -1427,10 +1623,6 @@ export async function copyForEditor(
   // 名前」で選んで消すと、作者が既存のフォルダーを渡し先に選んでいたとき、
   // そこにあった無関係の .txt/.md まで消える。控えが無い（初回・控えが
   // 読めない）ときは、直下からは何も消さない
-  const previousManifest = await readShareManifest(destination);
-  // 消すもの・校閲中で残すものの分け方は core の決まり（モバイル版と同じ）。
-  // 2つは別のファイルなので、分けて回しても消す・確かめる結果は変わらない
-  const previousPlan = splitPreviousManifest(previousManifest, rootCopies, locked);
   // 校閲中の話は、作者の側で消えていても消さない
   for (const previous of previousPlan.lockedKept) {
     if (await exists(path.join(destination, ...previous.split("/")))) skip(previous);
