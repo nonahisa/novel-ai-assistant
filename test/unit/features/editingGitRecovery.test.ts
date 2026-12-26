@@ -185,6 +185,48 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     expect(await git(base, "--git-dir", remote, "ls-tree", "-r", "--name-only", "main")).not.toContain("novelai-recovery");
   });
 
+  test("B2：作者の .gitignore が除外を打ち消す書き方でも、控えは GitHub へ送られない", async () => {
+    const author = await cloneInto("author");
+    const editor = await cloneInto("editor");
+    // 「全部外して、要る物だけ戻す」書き方。この機械だけの除外（info/exclude）より強い
+    await put(author, ".gitignore", "*\n!*/\n!*.txt\n!*.jsonl\n!.gitignore\n");
+    await commitAll(author, "外す物");
+    await git(author, "push");
+    await git(editor, "pull");
+    await put(editor, PROPOSALS, '{"kind":"proposal","id":"e1"}\n');
+    await commitAll(editor, "編集部の提案");
+    await git(editor, "push");
+    await put(author, "本文/001.txt", "作者が書き換えた");
+    await commitAll(author, "作者の記録");
+
+    const result = await reconcileDiverged(author, runGit);
+
+    if (!result.ok || !result.kept) throw new Error("控えが無い");
+    expect(await read(result.kept.place, "本文/001.txt")).toBe("作者が書き換えた");
+    await put(author, "本文/002.txt", "次の話");
+    await commitAll(author, "次の記録");
+    await git(author, "push");
+    expect(await git(base, "--git-dir", remote, "-c", "core.quotepath=false", "ls-tree", "-r", "--name-only", "main"))
+      .toBe(".aiwriter/proposals/proposals.jsonl\n.gitignore\n本文/001.txt\n本文/002.txt");
+  });
+
+  test("B2：作品の側に同じ名前のフォルダーがあっても、控えへ写して進む", async () => {
+    const author = await cloneInto("author");
+    const editor = await cloneInto("editor");
+    await put(editor, PROPOSALS, '{"kind":"proposal","id":"e1"}\n');
+    await commitAll(editor, "編集部の提案");
+    await git(editor, "push");
+    await put(author, "資料", "写しではファイル");
+    await commitAll(author, "作者の記録");
+    const source = nodePath.join(base, "source");
+    await put(source, "資料/地図.txt", "作品ではフォルダー");
+
+    const result = await reconcileDiverged(author, runGit, { source });
+
+    if (!result.ok || !result.kept) throw new Error(result.ok ? "控えが無い" : result.detail);
+    expect(await read(result.kept.place, "資料")).toBe("写しではファイル");
+  });
+
   test("B2：reconcileDiverged を直に呼んでも、未記録の台帳の行まで残る", async () => {
     const author = await cloneInto("author");
     const editor = await cloneInto("editor");

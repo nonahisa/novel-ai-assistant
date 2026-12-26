@@ -903,15 +903,16 @@ async function keepBeforeReset(
     const files: string[] = [];
     for (const file of candidates) {
       // 送信が断られたあとは、写したばかりの話が全部「送っていない」になる。作品に同じ中身で在る物まで写さない
-      if (source !== undefined && (await exists(path.join(source, ...file.split("/"))))) {
-        const [here, original] = [await bytesOf(folder, file), await bytesOf(source, file)];
-        if (here.length === original.length && here.every((byte, at) => byte === original[at])) continue;
+      if (source !== undefined) {
+        const here = await bytesOf(folder, file);
+        // 作品の側を読めなければ（無い・同じ名前のフォルダー）、同じ中身は無いものとして写す
+        const original = await bytesOf(source, file).then((bytes) => bytes, () => undefined);
+        if (original && here.length === original.length && here.every((byte, at) => byte === original[at])) continue;
       }
       files.push(file);
     }
     if (files.length === 0) return { ok: true };
-    await excludeRecoveryFromGit(folder, run);
-    const home = path.join(folder, RECOVERY_DIRECTORY_NAME);
+    const home = await recoveryHomeOutOfGit(folder, run);
     let place = "";
     for (const name of timestampedFileNameCandidates("合わせ直す前", new Date(), "")) {
       place = path.join(home, name);
@@ -927,6 +928,25 @@ async function keepBeforeReset(
   } catch (error) {
     return stopped(messageOf(error));
   }
+}
+
+/**
+ * 控えの置き場。送信に入らないと確かめた場所を返す。
+ *
+ * 作者の `.gitignore` が「全部外して、要る物だけ戻す」書き方だと、その打ち消しは `.git/info/exclude` より強く、
+ * 控えが編集者へ送られる。そのときは `.git` の中に置く（git は自分の置き場を記録しない）
+ */
+async function recoveryHomeOutOfGit(folder: string, run: GitCommandRunner): Promise<string> {
+  await excludeRecoveryFromGit(folder, run);
+  // 拡張子で戻す書き方もあるので、本文と同じ形の名前で訊く
+  const samples = [".txt", ".md", ".json", ""].map((ending) => `${RECOVERY_DIRECTORY_NAME}/x/x${ending}`);
+  const asked = await run(["check-ignore", "--no-index", "--", ...samples], folder, 15_000);
+  const ignored = asked.stdout.split(/\r?\n/).filter((one) => one !== "");
+  if (asked.code === 0 && ignored.length === samples.length) return path.join(folder, RECOVERY_DIRECTORY_NAME);
+  const inside = await run(["rev-parse", "--git-path", RECOVERY_DIRECTORY_NAME], folder, 15_000);
+  const answer = inside.stdout.trim();
+  if (inside.code !== 0 || answer === "") throw new Error("控えを送信から外せませんでした");
+  return path.isAbsolute(answer) ? answer : path.join(folder, answer);
 }
 
 /** 控えの置き場を、このフォルダーの git だけから外す（`.git/info/exclude`）。もう外れていれば何もしない */
@@ -947,7 +967,7 @@ async function excludeRecoveryFromGit(folder: string, run: GitCommandRunner): Pr
 function tellKeptBeforeReset(kept: readonly KeptBeforeReset[]): void {
   for (const { place, count } of kept) {
     void vscode.window.showInformationMessage(
-      `編集用フォルダーにだけあった ${count}件を控えに残してから、GitHub の最新に合わせ直しました。控えの場所：${place}`
+      `編集用フォルダーの、いまの作品と中身が違う ${count}件を控えに残してから、GitHub の最新に合わせ直しました。控えの場所：${place}`
     );
   }
 }
