@@ -231,6 +231,32 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
       expect(note.work.disk.get(BIG)).toEqual(small(1));
     });
 
+    test("前に「手元を残す」で選んだ大きいファイルへ戻したあと、もう1台が書いても、黙って上書きしない", async () => {
+      const { desk, note } = await pair();
+      desk.work.disk.set(BIG, small(1));
+      await desk.sync();
+      await note.sync();
+      desk.work.disk.set(BIG, large(2));
+      await desk.sync();
+      note.work.disk.set(BIG, small(9));
+      await note.sync();
+      const [report] = conflictsOf("大きいほうを残す", await desk.sync(), [BIG]);
+      const chosen = await applyDriveConflictChoice({ report, choice: "local", record: desk.state.record, writer: desk.work.writer });
+      if (!chosen.ok) throw new Error(chosen.reason);
+      desk.state.record = chosen.record;
+      desk.work.disk.set(BIG, small(3));
+      await desk.sync();
+      await note.sync();
+      desk.work.disk.set(BIG, large(2));
+      await desk.sync();
+      note.work.disk.set(BIG, small(10));
+      await note.sync();
+      // 自動の受け取り（大きさを前もって調べない）でも同じ
+      conflictsOf("送っていない中身を、自動の受け取りで替えない", await desk.sync(true), [BIG]);
+      conflictsOf("送っていない中身を、［保存・同期］で替えない", await desk.sync(), [BIG]);
+      expect(desk.work.disk.get(BIG)).toEqual(large(2));
+    });
+
     test("外したファイルを手元で消したら、消えたと伝わる", async () => {
       const { desk, note } = await pair();
       desk.work.disk.set(BIG, small(1));
@@ -243,6 +269,24 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
       expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", remoteDeleted: [{ path: BIG }] } });
       expect(note.work.disk.get(BIG)).toEqual(small(1));
     });
+  });
+
+  test("送りが目録の手前で切れたあと中身を元へ戻しても、もう1台の受け取りが止まったままにならない", async () => {
+    const google = createFakeGoogle({ ...CLIENT, onAccessToken: (token) => drive.setToken(token) });
+    const drive = createFakeDrive({ reportsSha256: true });
+    const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "元の文" });
+    const note = machine(google, drive, "note-c3d4", "ノートPC", {});
+    await desk.login();
+    await note.login();
+    await desk.sync();
+    await note.sync();
+    const stored = [...drive.files.values()].find((file) => file.name === EP1);
+    if (!stored) throw new Error("送った話が無い");
+    // 直した文だけが届き、目録は前のまま。そのあと手元を元の文へ戻した
+    stored.bytes = new TextEncoder().encode("直した文");
+    desk.work.disk.set(EP2, new TextEncoder().encode("第2話"));
+    expect(await desk.sync()).toMatchObject({ kind: "done", uploaded: [EP1, EP2] });
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: [EP2], waiting: [] } });
   });
 
   test("ネットが切れたら、送れなかったことを先に書く", async () => {
@@ -261,7 +305,7 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     const missed = tally.filter((t) => t.expected.some((p) => !t.actual.includes(p)));
     const extra = tally.filter((t) => t.actual.some((p) => !t.expected.includes(p)));
     expect(tally.length).toBeGreaterThanOrEqual(8);
-    expect(tally.reduce((n, t) => n + t.expected.length, 0)).toBe(2);
+    expect(tally.reduce((n, t) => n + t.expected.length, 0)).toBe(5);
     expect({ missed: missed.map((t) => t.scene), extra: extra.map((t) => t.scene) }).toEqual({ missed: [], extra: [] });
   });
 });

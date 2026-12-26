@@ -275,7 +275,10 @@ export async function sendToDrive(input: {
       stashBase(stash, entry, hash, bytes);
       if (isSettingsJsonPath(entry)) settingsTexts.set(entry, decodeUtf8(bytes));
       const existing = remoteByName.get(entry);
-      if (existing && (previous?.files.get(entry)?.hash === hash || existing.sha256Checksum === hash)) {
+      // 目録より、ドライブが申告する今の中身を信じる。前の送りが目録の手前で切れていると、目録だけが古く、
+      // 「同じ」と読んで直さないと、もう1台が「届ききっていない」と待ち続ける
+      const remoteHash = existing?.sha256Checksum?.toLowerCase() ?? previous?.files.get(entry)?.hash;
+      if (existing && remoteHash === hash) {
         unchanged += 1;
         continue;
       }
@@ -474,6 +477,8 @@ export async function receiveFromDrive(input: {
   writer: LocalWorkWriter;
   record: DriveSyncRecord;
   ignoredPaths: readonly string[];
+  /** 一度に送れる大きさ。これを超える手元の中身は、もう1台へ送れていない */
+  sizeLimit?: number;
 }): Promise<DriveReceiveResult> {
   const { client, layout } = input;
 
@@ -615,6 +620,7 @@ export async function receiveFromDrive(input: {
   };
   const idsOf = (side: DriveConflictSide) => side.devices.map((device) => device.deviceId);
 
+  const sizeLimit = input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT;
   const notMatching = "向こうの中身が目録と合いません（まだ書いている途中かもしれません）";
 
   for (const decision of decisions) {
@@ -646,6 +652,34 @@ export async function receiveFromDrive(input: {
           const bytes = await remoteBytesOf(decision.from, decision.path, decision.remoteHash);
           if (bytes === undefined) {
             result.failures.push({ path: decision.path, reason: notMatching });
+            break;
+          }
+          const ours = decision.kind === "receive" ? localBytes.get(decision.path) : undefined;
+          if (decision.kind === "receive" && ours !== undefined && ours.byteLength > sizeLimit) {
+            // 大きすぎて送れていない中身は、この端末にしか無い。系譜の上では向こうが新しくても
+            // （「手元を残す」で選んだ印だけが渡っている）、黙って替えずに選ばせる。合わせもしない
+            const side: DriveConflictRemote = {
+              lineage: decision.lineage,
+              devices: arrived
+                .filter((peer) => decision.from.includes(peer.deviceId))
+                .map(({ deviceId, deviceName }) => ({ deviceId, deviceName })),
+              bytes,
+            };
+            result.conflicts.push({
+              decision: {
+                kind: "conflict",
+                path: decision.path,
+                localHash: decision.expectedLocalHash,
+                local: localDriveLineage(input.record.lineage.get(decision.path), decision.expectedLocalHash) ?? null,
+                remotes: [side],
+                localIsAncestor: true,
+                settings: decision.settings,
+              },
+              localBytes: ours,
+              remotes: [side],
+              remoteBytes: bytes,
+              mergeSkipped: "手元の中身が大きく、もう1台へ送れていません",
+            });
             break;
           }
           const outcome =

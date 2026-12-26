@@ -87,6 +87,7 @@ export async function runDriveWorkSync(input: {
     writer: input.writer,
     record,
     ignoredPaths: input.ignoredPaths,
+    sizeLimit: input.sizeLimit,
   });
   if (receive.kind === "received") {
     record = receive.record;
