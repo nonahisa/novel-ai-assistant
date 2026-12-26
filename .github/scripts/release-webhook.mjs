@@ -1,4 +1,4 @@
-// 小説執筆部屋の案内BOT（novel-ai-community-bot 1.4.30）から作った写し。直さずに、ボットのリポジトリで作り直して写す
+// 小説と創作ツールの部屋の案内BOT（novel-ai-community-bot 1.4.63）から作った写し。直さずに、ボットのリポジトリで作り直して写す
 
 // src/tools/releaseWebhookMain.ts
 import { readFileSync } from "node:fs";
@@ -95,8 +95,28 @@ ${piece}` : piece;
   if (cur.trim()) out.push(cur);
   return out;
 }
-var TESTS_BELOW_NOTE = "\u3053\u306E\u7248\u3067\u8A66\u3057\u3066\u307B\u3057\u3044\u3053\u3068\u3092\u3001\u3053\u306E\u3059\u3050\u4E0B\u306B\u4E26\u3079\u307E\u3059\u3002\u8A66\u3057\u305F\u3089\u3001\u30DC\u30BF\u30F3\u3067\u6559\u3048\u3066\u304F\u3060\u3055\u3044\u3002";
-var TESTS_LATER_NOTE = "\u3053\u306E\u7248\u3067\u8A66\u3057\u3066\u307B\u3057\u3044\u3053\u3068\u306F\u3001\u3053\u306E\u3042\u3068\u6848\u5185BOT \u304C\u3001\u3053\u306E\u4E0B\u306B\u30DC\u30BF\u30F3\u4ED8\u304D\u3067\u4E26\u3079\u307E\u3059\u3002\u8A66\u3057\u305F\u3089\u3001\u30DC\u30BF\u30F3\u3067\u6559\u3048\u3066\u304F\u3060\u3055\u3044\u3002";
+var TEST_UNTIL = { "nonahisa/rittoku-ime": "1.0.0" };
+function versionBefore(version, until) {
+  const nums = (v) => v.replace(/^v/, "").split("-")[0].split(".").map((x) => Number(x) || 0);
+  const a = nums(version);
+  const b = nums(until);
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0);
+    if (d !== 0) return d < 0;
+  }
+  return false;
+}
+function testingUntil(repo, tag) {
+  const until = TEST_UNTIL[repo];
+  return until && versionBefore(tag, until) ? until : null;
+}
+function testStageLine(r) {
+  const repo = /^https:\/\/github\.com\/([\w.-]+\/[\w.-]+)\/releases\//.exec(r.url)?.[1];
+  const until = repo ? testingUntil(repo, r.tag) : null;
+  return until ? `-# \u30C6\u30B9\u30C8\u4E2D\u3067\u3059\uFF08${until} \u307E\u3067\uFF09` : null;
+}
+var TESTS_BELOW_NOTE = "\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u8A66\u3057\u3066\u307B\u3057\u3044\u3053\u3068\u3092\u3001\u3053\u306E\u3059\u3050\u4E0B\u306B\u4E26\u3079\u307E\u3059\u3002\u8A66\u3057\u305F\u3089\u3001\u30DC\u30BF\u30F3\u3067\u6559\u3048\u3066\u304F\u3060\u3055\u3044\u3002";
+var TESTS_LATER_NOTE = "\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u8A66\u3057\u3066\u307B\u3057\u3044\u3053\u3068\u306F\u3001\u3053\u306E\u3042\u3068\u6848\u5185BOT \u304C\u3001\u3053\u306E\u4E0B\u306B\u30DC\u30BF\u30F3\u4ED8\u304D\u3067\u4E26\u3079\u307E\u3059\u3002\u8A66\u3057\u305F\u3089\u3001\u30DC\u30BF\u30F3\u3067\u6559\u3048\u3066\u304F\u3060\u3055\u3044\u3002";
 function formatReleasePost(product, r, opts = {}) {
   const version = r.tag.replace(/^v/, "");
   const day = jstDay(r.publishedAt);
@@ -104,8 +124,9 @@ function formatReleasePost(product, r, opts = {}) {
   const body = cleanReleaseBody(hasTests ? dropTestSection(r.body) : r.body, r.tag);
   const credits = extractCredits(r.body);
   const lead = opts.lead?.length ? [...opts.lead, ""] : [];
-  const beta = r.prerelease ? ["-# \u8A66\u3057\u306E\u7248\uFF08\u30D9\u30FC\u30BF\uFF09\u3067\u3059"] : [];
-  const parts = [`## ${product} ${version}`, ...day ? [`-# ${day} \u516C\u958B`] : [], ...beta, "", ...lead, body || "\uFF08\u3053\u306E\u7248\u306E\u30CE\u30FC\u30C8\u306B\u306F\u3001\u5909\u308F\u3063\u305F\u3053\u3068\u304C\u66F8\u304B\u308C\u3066\u3044\u307E\u305B\u3093\uFF09"];
+  const stage = testStageLine(r);
+  const beta = stage ? [stage] : r.prerelease ? ["-# \u8A66\u7528\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\uFF08\u30D9\u30FC\u30BF\uFF09\u3067\u3059"] : [];
+  const parts = [`## ${product} ${version}`, ...day ? [`-# ${day} \u516C\u958B`] : [], ...beta, "", ...lead, body || "\uFF08\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u306E\u30CE\u30FC\u30C8\u306B\u306F\u3001\u5909\u308F\u3063\u305F\u3053\u3068\u304C\u66F8\u304B\u308C\u3066\u3044\u307E\u305B\u3093\uFF09"];
   if (credits.length) parts.push("", `\u5354\u529B\u3057\u3066\u304F\u3060\u3055\u3063\u305F\u65B9\uFF1A${credits.map((n) => `${n}\u3055\u3093`).join("\u30FB")}\uFF08\u3042\u308A\u304C\u3068\u3046\u3054\u3056\u3044\u307E\u3059\uFF09`);
   if (hasTests) parts.push("", opts.testsNote ?? TESTS_BELOW_NOTE);
   parts.push("", `-# \u304F\u308F\u3057\u304F\u306F <${r.url}>`);
@@ -123,7 +144,8 @@ function formatBundledReleasePost(product, releases, opts = {}) {
   const versions = releases.map((r) => r.tag.replace(/^v/, ""));
   const days = [...new Set(releases.map((r) => jstDay(r.publishedAt)).filter(Boolean))];
   const lead = opts.lead?.length ? [...opts.lead, ""] : [];
-  const beta = releases.some((r) => r.prerelease) ? ["-# \u8A66\u3057\u306E\u7248\uFF08\u30D9\u30FC\u30BF\uFF09\u3092\u542B\u307F\u307E\u3059"] : [];
+  const stage = [...releases].reverse().map(testStageLine).find((x) => x !== null);
+  const beta = stage ? [stage] : releases.some((r) => r.prerelease) ? ["-# \u8A66\u7528\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\uFF08\u30D9\u30FC\u30BF\uFF09\u3092\u542B\u307F\u307E\u3059"] : [];
   const parts = [`## ${product} ${versions.join("\u30FB")}`, ...days.length ? [`-# ${days.join("\u30FB")} \u516C\u958B`] : [], ...beta, "", ...lead];
   let anyTests = false;
   const credits = [];
@@ -131,7 +153,7 @@ function formatBundledReleasePost(product, releases, opts = {}) {
     const hasTests = !!opts.testsBelow && extractTestItems(r.body).length > 0;
     anyTests ||= hasTests;
     const body = demoteHeadings(cleanReleaseBody(hasTests ? dropTestSection(r.body) : r.body, r.tag));
-    parts.push(`### ${r.tag.replace(/^v/, "")}`, body || "\uFF08\u3053\u306E\u7248\u306E\u30CE\u30FC\u30C8\u306B\u306F\u3001\u5909\u308F\u3063\u305F\u3053\u3068\u304C\u66F8\u304B\u308C\u3066\u3044\u307E\u305B\u3093\uFF09", `-# \u304F\u308F\u3057\u304F\u306F <${r.url}>`, "");
+    parts.push(`### ${r.tag.replace(/^v/, "")}`, body || "\uFF08\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u306E\u30CE\u30FC\u30C8\u306B\u306F\u3001\u5909\u308F\u3063\u305F\u3053\u3068\u304C\u66F8\u304B\u308C\u3066\u3044\u307E\u305B\u3093\uFF09", `-# \u304F\u308F\u3057\u304F\u306F <${r.url}>`, "");
     for (const n of extractCredits(r.body)) if (!credits.includes(n)) credits.push(n);
   }
   if (credits.length) parts.push(`\u5354\u529B\u3057\u3066\u304F\u3060\u3055\u3063\u305F\u65B9\uFF1A${credits.map((n) => `${n}\u3055\u3093`).join("\u30FB")}\uFF08\u3042\u308A\u304C\u3068\u3046\u3054\u3056\u3044\u307E\u3059\uFF09`);
@@ -181,12 +203,12 @@ function readNotesSha256(body) {
 }
 function checkManifest(m, release, repo, manifestSha256) {
   const version = release.tag.replace(/^v/, "");
-  if (m.version !== version) return `\u672D\u306E\u7248\u304C ${m.version}\uFF08Release \u306E\u30BF\u30B0\u306F ${release.tag}\uFF09`;
+  if (m.version !== version) return `\u66F4\u65B0\u306E\u60C5\u5831\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u304C ${m.version}\uFF08Release \u306E\u30BF\u30B0\u306F ${release.tag}\uFF09`;
   const expected = PRODUCTS[repo]?.id;
-  if (expected && m.product !== expected) return `\u672D\u306E\u88FD\u54C1\u304C ${m.product}\uFF08${expected} \u306E\u306F\u305A\uFF09`;
+  if (expected && m.product !== expected) return `\u66F4\u65B0\u306E\u60C5\u5831\u306E\u88FD\u54C1\u304C ${m.product}\uFF08${expected} \u306E\u306F\u305A\uFF09`;
   const notesSha = readNotesSha256(release.body);
   if (!notesSha) return "Release \u30CE\u30FC\u30C8\u306B SHA-256 \u306E\u884C\u304C\u3042\u308A\u307E\u305B\u3093";
-  if (!m.assets.some((a) => a.sha256 === notesSha) && manifestSha256?.toLowerCase() !== notesSha) return "\u672D\u306E SHA-256 \u304C Release \u30CE\u30FC\u30C8\u306E\u5024\u3068\u5408\u3044\u307E\u305B\u3093";
+  if (!m.assets.some((a) => a.sha256 === notesSha) && manifestSha256?.toLowerCase() !== notesSha) return "\u66F4\u65B0\u306E\u60C5\u5831\u306E SHA-256 \u304C Release \u30CE\u30FC\u30C8\u306E\u5024\u3068\u5408\u3044\u307E\u305B\u3093";
   return null;
 }
 function compareVersions(a, b) {
@@ -206,7 +228,7 @@ function size(bytes) {
 var MANIFEST_SUMMARY_MAX_LINES = 5;
 function formatManifestLead(m, repo, tag, opts = {}) {
   const out = [];
-  if (m.summary.length && m.summary.length <= MANIFEST_SUMMARY_MAX_LINES) out.push("**\u3053\u306E\u7248\u3067\u5909\u308F\u3063\u305F\u3053\u3068**", ...m.summary.map((s) => `- ${s}`), "");
+  if (m.summary.length && m.summary.length <= MANIFEST_SUMMARY_MAX_LINES) out.push("**\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3067\u5909\u308F\u3063\u305F\u3053\u3068**", ...m.summary.map((s) => `- ${s}`), "");
   const base = `https://github.com/${repo}/releases/download/${tag}/`;
   const files = m.assets.filter((a) => a.url.startsWith(base));
   const link = (a) => `${a.name}\uFF08${size(a.bytes)}\uFF09\uFF1A<${a.url}>`;
@@ -217,7 +239,7 @@ function formatManifestLead(m, repo, tag, opts = {}) {
       if (typeof mv === "string" && compareVersions(mv, m.version) >= 0) {
         install.push("Marketplace \u304B\u3089\u5165\u308C\u305F\u65B9\u306F\u3001VS Code \u304C\u81EA\u5206\u3067\u66F4\u65B0\u3057\u307E\u3059\u3002");
       } else if (typeof mv === "string") {
-        install.push(`\u6295\u7A3F\u306E\u6642\u70B9\u3067\u306F\u3001Marketplace \u306E\u7248\u306F ${mv} \u3067\u3059\u3002\u3053\u306E\u7248\u3092\u5148\u306B\u4F7F\u3046\u3068\u304D\u306F\u3001VSIX \u3092\u624B\u3067\u5165\u308C\u3066\u304F\u3060\u3055\u3044\uFF1A${link(a)}`);
+        install.push(`\u6295\u7A3F\u306E\u6642\u70B9\u3067\u306F\u3001Marketplace \u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u306F ${mv} \u3067\u3059\u3002\u3053\u306E\u30D0\u30FC\u30B8\u30E7\u30F3\u3092\u5148\u306B\u4F7F\u3046\u3068\u304D\u306F\u3001VSIX \u3092\u624B\u3067\u5165\u308C\u3066\u304F\u3060\u3055\u3044\uFF1A${link(a)}`);
       } else {
         install.push(`VSIX \u3092\u624B\u3067\u5165\u308C\u308B\u3068\u304D\u306F\uFF1A${link(a)}`);
       }
@@ -228,7 +250,7 @@ function formatManifestLead(m, repo, tag, opts = {}) {
     }
   }
   if (install.length) out.push("**\u5165\u308C\u65B9**", ...install.map((s) => `- ${s}`));
-  if (m.minimumFrom) out.push(`- ${m.minimumFrom} \u3088\u308A\u53E4\u3044\u7248\u304B\u3089\u306F\u3001\u5148\u306B ${m.minimumFrom} \u3078\u4E0A\u3052\u3066\u304B\u3089\u5165\u308C\u3066\u304F\u3060\u3055\u3044\u3002`);
+  if (m.minimumFrom) out.push(`- ${m.minimumFrom} \u3088\u308A\u53E4\u3044\u30D0\u30FC\u30B8\u30E7\u30F3\u304B\u3089\u306F\u3001\u5148\u306B ${m.minimumFrom} \u3078\u4E0A\u3052\u3066\u304B\u3089\u5165\u308C\u3066\u304F\u3060\u3055\u3044\u3002`);
   while (out.length && out[out.length - 1] === "") out.pop();
   return out;
 }
@@ -359,7 +381,7 @@ async function sendToWebhook(fetchFn, webhookUrl, posts, wait) {
 }
 
 // src/tools/releaseWebhookMain.ts
-var VERSION2 = true ? "bot 1.4.30" : "dev";
+var VERSION2 = true ? "bot 1.4.63" : "dev";
 var sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function main() {
   const env = process.env;
