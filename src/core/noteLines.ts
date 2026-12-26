@@ -1007,6 +1007,25 @@ const BODY = String.raw`
     return { text: want, start: at + value.length, end: at + value.length };
   }
 
+  /**
+   * 画像の行に続けて打った字を、下の行へ送った本文。**画像の行に字が付くと行が画像でなくなり、空白だけなら
+   * 画面に出ないまま溜まる**（2026-12-26）。打つ前に画像の行だったかは、呼ぶ側が見る
+   * @param at いまのカーソル（打った字の後ろ）
+   */
+  function noteImageRowSplit(text, at, images) {
+    const from = text.lastIndexOf("\n", at - 1) + 1;
+    const to = text.indexOf("\n", at) < 0 ? text.length : text.indexOf("\n", at);
+    const line = text.slice(from, to);
+    for (let end = line.indexOf(")"); end >= 0; end = line.indexOf(")", end + 1)) {
+      const image = NOTE_RE.imageLine.exec(line.slice(0, end + 1));
+      if (!image) continue;
+      const cut = from + end + 1;
+      if (at <= cut || typeof images !== "function" || images(image[2]) !== true) return null;
+      return { text: text.slice(0, cut) + "\n" + text.slice(cut), start: at + 1, end: at + 1 };
+    }
+    return null;
+  }
+
   /* ── 書式つきの貼り付け：記法へ直した行を、本文のどこへ入れるか（設計書6.69「書式つきの貼り付け」） ── */
 
   /**
@@ -1330,6 +1349,8 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
+  /** 画像の行に続けて打った字を、下の行へ送った本文。送らないなら null */
+  noteImageRowSplit(text: string, at: number, images?: NoteImageShown): NoteKeyEdit | null;
   /** 貼る所の見分け（選んだ範囲は消したあとで見る）。titleFrom は noteTitleRowOf の from */
   notePasteSpot(
     text: string,
@@ -1384,6 +1405,7 @@ export const NOTE_RULE_NAMES = [
   "noteKeyEdit",
   "noteRangeEdit",
   "noteComposedFix",
+  "noteImageRowSplit",
   "notePasteSpot",
   "notePasteEdit",
   "noteTitleRowOf",

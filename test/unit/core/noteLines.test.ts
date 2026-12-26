@@ -992,3 +992,20 @@ describe("段落の間の空行（noteMarkGaps）", () => {
     expect(checked).toBe(3125);
   });
 });
+
+describe("画像の行に続けて打った字を、下の行へ送る", () => {
+  const split = (text: string, at: number, shown = true) => noteLineRules().noteImageRowSplit(text, at, () => shown);
+  const image = "![絵（1）](画像/a.png)";
+  it("打った字の前で行を分け、カーソルは打った字の後ろ", () => {
+    const text = `上\n${image}　書いた\n下`;
+    const at = text.indexOf("\n下");
+    expect(split(text, at)).toEqual({ text: `上\n${image}\n　書いた\n下`, start: at + 1, end: at + 1 });
+  });
+  it("字が付いていない・カーソルが画像より前・絵が届いていない・画像の行でないときは触らない", () => {
+    expect(split(image, image.length)).toBeNull();
+    expect(split(`${image}あ`, 3)).toBeNull();
+    expect(split(`${image}あ`, image.length + 1, false)).toBeNull();
+    expect(split(`文の中の${image}あ`, image.length + 5)).toBeNull();
+    expect(split("(あ)い", 4)).toBeNull();
+  });
+});

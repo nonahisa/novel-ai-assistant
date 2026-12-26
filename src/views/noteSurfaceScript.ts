@@ -784,16 +784,19 @@ const SURFACE_BODY = String.raw`
   }
   // 原稿エディターの受け口（compose）より先に受ける
   compose.parentNode.addEventListener("input", function (event) {
-    if (compose.contains(event.target)) noteLeftMove();
+    if (!compose.contains(event.target)) return;
+    noteLeftMove();
+    if ((event.inputType || "").indexOf("insert") === 0) noteImageRowMend(event);
   }, true);
   compose.parentNode.addEventListener("compositionend", function (event) {
     if (!compose.contains(event.target)) return;
     if (noteComposed !== null) noteComposed.value = composeNormalizeText(event.data || "");
     // 原稿エディターの受け口も1周まわしてから送る。先に張るので、先に直る
-    if (noteLeft !== null || noteComposed !== null) {
+    if (noteLeft !== null || noteComposed !== null || noteImageRowNow() !== null) {
       setTimeout(function () {
         noteComposedMend();
         noteLeftMove();
+        noteImageRowMend(null);
       }, 0);
     }
   }, true);
@@ -819,6 +822,33 @@ const SURFACE_BODY = String.raw`
       if (row && row.nodeType === 1 && row.querySelector(".nmk")) return true;
     }
     return false;
+  }
+
+  /** カーソルのある画像の行。無ければ null。打った直後は、行の class がまだ打つ前のまま（組み直しはこのあと） */
+  function noteImageRowNow() {
+    const selection = window.getSelection();
+    let row = composeOn && selection && selection.isCollapsed ? selection.anchorNode : null;
+    while (row && row.parentNode !== compose) row = row.parentNode;
+    return row && row.nodeType === 1 && row.classList.contains("nl-image") ? row : null;
+  }
+  /** 画像の行で打った字を、下の行へ送る（core/noteLines.ts の noteImageRowSplit）。変換中は触らない */
+  function noteImageRowMend(event) {
+    if (composing || reviewLocked || rlOn || noteImageRowNow() === null) return;
+    composeInvalidate();
+    const at = composeSelectionNow();
+    const edit = at === null ? null : noteImageRowSplit(composeDomToNotation(compose), at.end, noteImageShown);
+    if (edit === null) return;
+    composeWantSelect = { start: edit.start, end: edit.end };
+    composeWantSelectShown = null;
+    composeApplyText(edit.text);
+    if (composeOn) {
+      noteKeepTypedInView();
+      return;
+    }
+    // 組み直せずに打つ面へ戻った（composeApplyText の安全弁）。空にした書く面を、このあと送らせない
+    if (event) event.stopImmediatePropagation();
+    write.value = edit.text;
+    send();
   }
 
   function noteComposedMend() {
