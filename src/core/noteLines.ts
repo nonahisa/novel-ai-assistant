@@ -602,7 +602,7 @@ const BODY = String.raw`
     const layout = at.layout;
     const kind = at.info.kind;
     // 画像の行：すぐ上が空行なら、その空行を消す（Enter を打ち消したつもりで絵が消えないように）。ほかは画像を消す
-    if (kind === "image" && at.index > 0 && at.infos[at.index - 1].kind === "text" && noteIsBlankLine(at.lines[at.index - 1])) {
+    if (kind === "image" && at.index > 0 && at.infos[at.index - 1].kind === "text" && at.lines[at.index - 1].trim() === "") {
       const size = at.lines[at.index - 1].length + 1;
       return noteEdit(at.text, at.lineStart - size, at.lineStart, "", at.lineStart + at.line.length - size);
     }
