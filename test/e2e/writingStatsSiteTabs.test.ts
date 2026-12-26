@@ -590,7 +590,15 @@ test("ランキング記録で下がった順位では何も出ず、自己最�
         throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}／札：${JSON.stringify(seenBanner)}）`);
       });
       expect((await riseNotices(page)).filter((text) => text === RISE_NOTICE).length, "同じお祝いの知らせが2つ出ています").toBe(1);
-      await clearNotifications(page);
+      // clearNotifications は消せなくても先へ進む。残っていると、このあと「二度出た」と読み違える（ノートPCの全件で1回）
+      await waitUntil(
+        async () => {
+          await clearNotifications(page);
+          return (await riseNotices(page)).length === 0;
+        },
+        "お祝いの知らせを消す",
+        20_000
+      );
       // 札が消えるまで待つ（4.5秒で薄れ、0.8秒後に消える）
       await waitUntil(async () => (await bannerText(frame)) === "", "お祝いの札が消える", 15_000);
 
