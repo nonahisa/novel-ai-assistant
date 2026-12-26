@@ -3,7 +3,6 @@ import * as vscode from "vscode";
 import type { ActionListProvider, ActionNode } from "../views/actionList";
 import type { StepMenuProvider, StepNode } from "../views/stepMenu";
 import type { EditorMenuNode, EditorMenuProvider } from "../views/editorMenu";
-import { SpotlightWorkBinding } from "../core/spotlightWork";
 
 /**
  * 押すべき項目を、サイドバーで光らせる（設計書6.104）。
@@ -37,59 +36,24 @@ import { SpotlightWorkBinding } from "../core/spotlightWork";
  * 2. **瞬かせる**（`reveal` を2回。間に選択をいったん外すので、色が動いて目に入る）
  * 3. **もう一度光らせる**（相談パネルの札から呼び直せる。`GuidedTourHost.showAgain`）
  *
- * ## 相談から光らせるときは、作品を揃える（作者の報告、2026-10-31）
+ * ## 光らせるだけで、作品は替えない（設計書6.104・6.124.5）
  *
- * 相談の作品は「教科書チート」だったのに、光らせた項目を押すと別の作品で走った。
- * いまは相談もメニューも同じ「選んだ作品」を読むので（設計書6.124.5）、ふだんは
- * 揃っている。相談は今も `show` に作品を添え、違っていたときだけ選んだ作品を
- * 合わせて（`StepMenuProvider.alignWorkForSpotlight`）、`alignedWork` で返す。
- *
- * 詳細メニューの作品の要る項目（`requiresWork`）には、相談の作品を結んでおき
- * （`SpotlightWorkBinding`）、動かした1回だけ `extension.ts` の包みが
- * `takeWorkFor` で受け取る。結ばなければ別の作品で走るはずだったときは
- * `detailWork` で返し、相談が会話に1行出す。
+ * 光った項目は、作者が選んでいる作品で動く。相談もメニューも同じ「選んだ作品」を
+ * 読むので、ふだんは相談の作品と揃っている。答えを待つ間に作者が選び直したときも、
+ * **あとから選んだほうが正しい**——光らせる側が前の作品へ戻すと、作者の気づかない所で
+ * 別の作品が動く。食い違ったことは、相談が会話に1行出す（`workChatPanel.ts`）。
  */
 export type SpotlightResult =
   | {
       readonly shown: true;
       readonly view: "steps" | "actions" | "editorMenu";
-      /** 簡単ステップメニューの作品を、渡された作品へ合わせたときだけ入る */
-      readonly alignedWork?: { readonly id: string; readonly title: string };
-      /**
-       * 詳細メニューの項目を相談の作品に結び、**しかも結ばなければ別の作品で
-       * 走るはずだった**ときだけ入る（会話に1行出すため）
-       */
-      readonly detailWork?: { readonly id: string; readonly title: string };
     }
   | { readonly shown: false };
 
-export interface SpotlightOptions {
-  /**
-   * 押したときに走ってほしい作品（相談の作品）。
-   *
-   * **外部AI（MCP）からの光らせには渡さない。** 相談の作品とは関係が無い。
-   */
-  readonly workId?: string;
-}
-
 export interface ActionSpotlight {
-  show(command: string, options?: SpotlightOptions): Promise<SpotlightResult>;
+  show(command: string): Promise<SpotlightResult>;
   /** 印を外す。**案内が終わった／やめたときに呼ぶ** */
   clear(): void;
-}
-
-/**
- * 光らせる仕組みの本体が持つ口（`createActionSpotlight` の戻り値）。
- *
- * **`ActionSpotlight` には足さない。** 相談・案内・外部AIの見張りは光らせて
- * 外すだけで、押された操作を受け取るのはコマンドの包み（`extension.ts`）だけである。
- */
-export interface ActionSpotlightHost extends ActionSpotlight {
-  /**
-   * 押された操作が、相談から詳細メニューで光らせた項目なら、結んだ相談の作品を
-   * 返す（**1回で消える**）。コマンドの包み（`extension.ts`）が押されるたびに呼ぶ
-   */
-  takeWorkFor(command: string): string | undefined;
 }
 
 /**
@@ -110,21 +74,6 @@ export interface SpotlightTargets {
   readonly actionProvider: ActionListProvider;
   /** 印を付ける先。渡さなければ光らせるだけ（印は出ない） */
   readonly marker?: SpotlightMarker;
-  /**
-   * 簡単ステップメニューの作品を合わせたあとの後始末（未反映の件数の数え直し）。
-   * 最上段で選び直したとき（`novelai.chooseStepWork`）と同じことをする
-   */
-  readonly onStepWorkAligned?: (workId: string) => void;
-  /**
-   * 詳細メニューの項目を相談の作品に結べるか（作者の判断、2026-11-01）。
-   *
-   * 登録にある作品なら題名と、**結ばずに押したら別の作品で走るか**（`differs`。
-   * 作品一覧の選択が別の作品のとき・作品を訊くとき）を返す。登録に無ければ
-   * undefined（結ばない）。渡さなければ詳細メニューの項目には結ばない
-   */
-  readonly detailWork?: (
-    workId: string
-  ) => { readonly title: string; readonly differs: boolean } | undefined;
   /**
    * 編集者メニュー（設計書5.6.6・6.118）。**編集者モードのときだけ**先に探す（`active`）。
    *
@@ -150,77 +99,28 @@ export interface SpotlightTiming {
 export function createActionSpotlight(
   targets: SpotlightTargets,
   timing: SpotlightTiming = {}
-): ActionSpotlightHost {
+): ActionSpotlight {
   const blinkMs = timing.blinkMs ?? SPOTLIGHT_BLINK_MS;
   const sleep =
     timing.sleep ??
     ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)));
-  const binding = new SpotlightWorkBinding();
 
   return {
-    async show(
-      command: string,
-      options: SpotlightOptions = {}
-    ): Promise<SpotlightResult> {
-      // **光らせ直したら前の結びつきは捨てる。** 光っているのは1つだけで、
-      // 前に光らせた項目を押しても、もう相談が指した項目ではない
-      binding.clear();
+    async show(command: string): Promise<SpotlightResult> {
       // **先に印を付ける。** 瞬いている間も「どれか」が見えている
       targets.marker?.setSpotlight(command);
-
-      // **探す前に作品を合わせる。** 合わせると作品のタイプで並びが替わるので、
-      // 先に探した節点は描き直した木に無いことがある
-      const aligned = options.workId
-        ? await targets.stepProvider.alignWorkForSpotlight(
-            options.workId,
-            command
-          )
-        : undefined;
-      const alignedWork = aligned
-        ? { alignedWork: { id: aligned.id, title: aligned.title } }
-        : {};
-
-      const result = await revealIn(command, alignedWork, options.workId);
-      // **後始末は瞬かせたあと。** 件数の数え直しは木をもう一度描き直すので、
-      // 瞬きの途中に重なると選択が外れて光が見えにくくなる
-      if (aligned) targets.onStepWorkAligned?.(aligned.id);
-      return result;
+      return revealIn(command);
     },
     clear(): void {
-      binding.clear();
       targets.marker?.setSpotlight(undefined);
     },
-    takeWorkFor(command: string): string | undefined {
-      return binding.take(command);
-    },
   };
-
-  /**
-   * 詳細メニューで光らせた項目に、相談の作品を結ぶ。
-   *
-   * **作品の要る項目だけ。** 作品を使わない操作（新しい作品を作る等）に結んでも
-   * 意味が無く、「相談の作品で走ります」と言えば嘘になる。
-   */
-  function bindDetailWork(
-    node: ActionNode,
-    workId: string | undefined
-  ): { detailWork?: { id: string; title: string } } {
-    if (!workId || node.type !== "action" || !node.item.requiresWork) return {};
-    const found = targets.detailWork?.(workId);
-    if (!found) return {};
-    binding.bind(node.item.command, workId);
-    return found.differs ? { detailWork: { id: workId, title: found.title } } : {};
-  }
 
   /**
    * 先に簡単ステップメニュー、無ければ詳細メニューで光らせる。
    * 編集者モードでは、簡単ステップメニューの代わりに編集者メニューを先に探す（設計書6.118）
    */
-  async function revealIn(
-    command: string,
-    alignedWork: { alignedWork?: { id: string; title: string } },
-    workId: string | undefined
-  ): Promise<SpotlightResult> {
+  async function revealIn(command: string): Promise<SpotlightResult> {
     const editor = targets.editorMenu;
     if (editor?.active()) {
       const editorNode = editor.provider.findActionNode(command);
@@ -242,7 +142,7 @@ export function createActionSpotlight(
         blinkMs
       ))
     ) {
-      return { shown: true, view: "steps", ...alignedWork };
+      return { shown: true, view: "steps" };
     }
     const actionNode = targets.actionProvider.findActionNode(command);
     if (
@@ -255,14 +155,7 @@ export function createActionSpotlight(
         blinkMs
       ))
     ) {
-      // 合わせたのに詳細メニューへ回った（合わせた作品のタイプで消える段）
-      // ときも、合わせたことは伝える。メニューの作品は替わっている
-      return {
-        shown: true,
-        view: "actions",
-        ...alignedWork,
-        ...bindDetailWork(actionNode, workId),
-      };
+      return { shown: true, view: "actions" };
     }
     // **どちらにも無ければ印も外す。** 押す場所が無いのに印だけ
     // 残ると、前の段を指したままになる
@@ -319,33 +212,9 @@ export function describeSpotlight(result: SpotlightResult): string {
   if (!result.shown) {
     return keysForHost("この操作はメニューに見当たりませんでした。コマンドパレット（Ctrl+Shift+P）から探してください。");
   }
-  const where =
-    result.view === "steps"
+  return result.view === "steps"
       ? "簡単ステップメニューで光らせました。"
       : result.view === "editorMenu"
         ? "編集者メニューで光らせました。"
         : "詳細メニューで光らせました。";
-  const aligned = describeAlignedWork(result);
-  return aligned ? `${aligned}${where}` : where;
-}
-
-/**
- * 簡単ステップメニューの作品を合わせたことの言い方（作者の報告、2026-10-31）。
- *
- * **黙って替えない。** 作者が最上段で選んでいた作品が替わるので、
- * どの作品になったかを会話に残す。合わせていなければ undefined。
- */
-export function describeAlignedWork(result: SpotlightResult): string | undefined {
-  if (!result.shown) return undefined;
-  const lines = [
-    result.alignedWork
-      ? `簡単ステップメニューの作品を、相談の作品「${result.alignedWork.title}」に合わせました。`
-      : undefined,
-    // 詳細メニューは作品一覧の選択を動かしていないので「合わせました」とは言わない。
-    // 押した先がどの作品になるかを伝える（作者の判断、2026-11-01）
-    result.detailWork
-      ? `詳細メニューの項目は、相談の作品「${result.detailWork.title}」で実行します。`
-      : undefined,
-  ].filter((line): line is string => line !== undefined);
-  return lines.length > 0 ? lines.join("") : undefined;
 }

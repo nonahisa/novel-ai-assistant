@@ -35,18 +35,8 @@ describe("作品の決め方", () => {
       { kind: "use", workId: "w-2", source: "selected", inferred: "selected" },
     ],
     [
-      "メニューの外から：相談が光らせた項目は、その作品が先",
-      { registeredIds: IDS, selectedWorkId: "w-3", spotlightWorkId: "w-2" },
-      { kind: "use", workId: "w-2", source: "chat", inferred: "chat" },
-    ],
-    [
-      "メニューの外から：光らせた作品が登録から外れていれば、選んだ作品",
-      { registeredIds: IDS, selectedWorkId: "w-3", spotlightWorkId: "w-9" },
-      { kind: "use", workId: "w-3", source: "selected", inferred: "selected" },
-    ],
-    [
       "メニューの外から：原稿に手を加える操作は、選んだ作品があっても訊く",
-      { registeredIds: IDS, selectedWorkId: "w-2", spotlightWorkId: "w-2", preferLast: false },
+      { registeredIds: IDS, selectedWorkId: "w-2", preferLast: false },
       ask,
     ],
     ["メニューの外から：選んだ作品が無ければ訊く", { registeredIds: IDS }, ask],

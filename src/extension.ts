@@ -1284,30 +1284,6 @@ export async function activate(
   let afterAnyCommand: (() => void) | undefined;
 
   /**
-   * 相談から光らせた詳細メニューの項目に結んだ、相談の作品を受け取る口
-   * （作者の判断 2026-11-01。設計書6.104）。
-   *
-   * 光らせる仕組み（`createActionSpotlight`）と相談パネルはこの包みより後で
-   * 組み立てるので、`onCommandFinished` と同じく後から差し込む。
-   * **命令名を知っているのはこの包みだけ**なので、押された操作が光らせた項目かを
-   * ここで見分け、作品を決める場面（`spotlightWorkIdNow` → `decideWorkTarget`）へ渡す。
-   */
-  let spotlightWorkFor: ((command: string) => string | undefined) | undefined;
-  /**
-   * いま押された操作のための、相談の作品（光らせた項目を押したときだけ入る）。
-   *
-   * 結びつきは押された時点で消える（1回だけ。押し直したら、ふだんの決め方へ戻る）。
-   * 使うのは**作品を渡されずに動いたとき**（コマンドパレットなど）だけで、
-   * 右クリックやメニューから作品つきで来たなら、その作品が正しい。
-   * **関門より先に置く**——前提の関門が作品を訊く場面でも同じ作品になるように。
-   *
-   * **押されるたびに置き直す**（光らせた項目でなければ空にする）。関門で止まって
-   * 消し損ねても、次に何かを押した時点で古い値は残らない。作品を決める側でも、
-   * 相談の作品と同じときだけ使う（`spotlightWorkIdNow`）。
-   */
-  let spotlightWorkHint: string | undefined;
-
-  /**
    * 原稿エディターのキーから来た印（`{ source: "manuscriptEditor" }`）を、
    * **前面の原稿の作品・話の節点**へ直す（設計書6.25.10）。
    *
@@ -1454,9 +1430,6 @@ export async function activate(
         if (!resolved) return undefined;
         args = resolved;
       }
-      // 光らせた詳細メニューの項目なら相談の作品で（`spotlightWorkHint`）
-      const litWork = spotlightWorkFor?.(command);
-      spotlightWorkHint = args[0] === undefined ? litWork : undefined;
       // 詳細メニューから押したのに渡す作品が無かった回は、開いているファイルから
       // 推し量らずに選ばせる。押されるたびに置き直し、古い印を残さない
       const askToken =
@@ -1550,11 +1523,6 @@ export async function activate(
         endCommand(runningCommands, command);
         commandsInFlight -= 1;
         if (syncBusy) syncCommandsRunning -= 1;
-        // この操作のために置いた相談の作品は、終わったら片づける
-        // （ほかの操作が置き直していれば触らない）
-        if (litWork !== undefined && spotlightWorkHint === litWork) {
-          spotlightWorkHint = undefined;
-        }
         // 作品を決めずに終わった操作の印も残さない（ほかの操作の印には触らない）
         dropAsk();
         afterAnyCommand?.();
@@ -4613,29 +4581,8 @@ export async function activate(
     // 選ぶだけでは薄くて気づけなかった（作者の報告、2026-09-22）。
     // 指している項目に「▶」の印を残す先を渡す
     marker: actionDecorations,
-    // 相談から光らせて作品を合わせたとき（作者の報告、2026-10-31）。
-    // 最上段で選び直したとき（`novelai.chooseStepWork`）と同じく全作品を数え直す
-    onStepWorkAligned: () => refreshActionBadges(),
-    /*
-      詳細メニューの項目を相談の作品に結ぶとき（作者の判断、2026-11-01）。
-      **結ばずに押したら違う作品になるときだけ**、会話に1行出す。詳細メニューも相談も
-      同じ「選んだ作品」で動くので、ふだんは出ない
-    */
-    detailWork: (workId) => {
-      const found = registry.list().find((work) => work.id === workId);
-      if (!found) return undefined;
-      return { title: found.title, differs: selectedWork.id() !== workId };
-    },
   });
   workChatPanel.setTourSpotlight(actionSpotlight);
-  // 光らせた項目が押されたら結びつきを受け取る。**相談の作品がその後に
-  // 替わっていたら使わない**（光らせたときの作品は、もう相談が指していない）
-  spotlightWorkFor = (command) => {
-    const workId = actionSpotlight.takeWorkFor(command);
-    return workId !== undefined && workId === workChatPanel.currentWorkId()
-      ? workId
-      : undefined;
-  };
   onCommandFinished = (command) => workChatPanel.notifyCommandRun(command);
 
   /*
@@ -4658,13 +4605,6 @@ export async function activate(
     registry.onDidChange(() => spotlightRequests.refresh())
   );
 
-  // 相談から光らせた項目を動かした1回（作者の判断 2026-11-01）。
-  // 相談の作品と同じときだけ（作品を替えたあとの古い値は使わない）
-  spotlightWorkIdNow = () =>
-    spotlightWorkHint !== undefined &&
-    spotlightWorkHint === workChatPanel.currentWorkId()
-      ? spotlightWorkHint
-      : undefined;
   // 作品を選んでいないときの、選ぶ画面の並び（作者の判断 2026-11-02）
   likelyWorkHints = () => {
     const opened = activeManuscriptUri();
@@ -11101,7 +11041,6 @@ function workOfCommandArgs(
     const decision = decideWorkTarget({
       registeredIds: works.map((work) => work.id),
       selectedWorkId: selectedWorkNow?.id(),
-      spotlightWorkId: spotlightWorkIdNow?.(),
       fromMenu: detailMenuAsk !== undefined,
     });
     return decision.kind === "use"
@@ -11324,9 +11263,6 @@ function reportTypoCheckResult(
  */
 let selectedWorkNow: SelectedWork<WorkEntry> | undefined;
 
-/** 相談から光らせた項目を動かした1回だけ、相談の作品のIDを返す口（同じく起動のときに預ける） */
-let spotlightWorkIdNow: (() => string | undefined) | undefined;
-
 /** 詳細メニューから押した操作へ渡す、選んだ作品。渡さないなら undefined */
 function selectedWorkRefFor(command: string): WorkRef | undefined {
   const work = selectedWorkNow?.work();
@@ -11358,7 +11294,7 @@ let followChatTarget:
  * 入っているあいだに作品を決める所（`resolveWork`）が呼ばれたら、
  * 選ぶ画面を出す。**最初の1回で使い切る**——コマンドが作品を決めたあとに
  * 呼ぶ別の処理まで訊き直さないため。入れ物は押されるたびに作り、
- * 包みが終わるときに自分の入れ物だけを片づける（`spotlightWorkHint` と同じ形）。
+ * 包みが終わるときに自分の入れ物だけを片づける。
  */
 let detailMenuAsk: object | undefined;
 
@@ -11569,7 +11505,7 @@ async function resolveWorkUnrouted(
   }
 
   /*
-    順（1作品だけ → 光らせた項目の作品 → 選んだ作品 → 訊く）は `decideWorkTarget` が
+    順（1作品だけ → 選んだ作品 → 訊く）は `decideWorkTarget` が
     持つ（設計書6.124.5）。詳細メニューの印を使うのは最初の1回だけ——コマンドが作品を
     決めたあとに呼ぶ別の処理まで訊き直さない
   */
@@ -11578,7 +11514,6 @@ async function resolveWorkUnrouted(
   const decision = decideWorkTarget({
     registeredIds: works.map((work) => work.id),
     selectedWorkId: selectedWorkNow?.id(),
-    spotlightWorkId: spotlightWorkIdNow?.(),
     fromMenu,
     preferLast: options.preferLast,
   });

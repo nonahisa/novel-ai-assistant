@@ -1,16 +1,21 @@
 /**
- * 相談の答えで光らせた項目は、相談の作品で走る（画面の自動テスト、設計書6.104・6.113。
+ * 相談の答えで光らせた項目は、画面に出ている作品で走る（画面の自動テスト、設計書6.104・6.113・6.124.5。
  * 実機確認リスト 0.116.1 の 300 行を機械へ移した。作者の報告 2026-10-31「相談の作品は教科書チートだったのに、
  * 光らせた簡単ステップメニューの項目を押すと別の作品で走った」）。
  *
- * 見張ること：
- * - 作品が2つある環境で、簡単ステップメニューの最上段で作品A（設定資料あり）を選んでおき、相談の作品は
- *   作品B（設定資料なし）にして「矛盾を調べたいのですが、どこから？」と訊く。答えが「矛盾検知」を名指しすると、
- *   簡単ステップメニューの最上段が「選択作品：作品B」に替わり、会話に「簡単ステップメニューの作品を、
- *   相談の作品「作品B」に合わせました。」が出る。答えの下に［▶ 光らせる：矛盾検知］がある
+ * 相談もメニューも同じ1つの「選んだ作品」を読む。見張ること：
+ * - 作品が2つある環境で、簡単ステップメニューの最上段で作品A（設定資料あり）を選び、次に作品B（設定資料なし）を選ぶと、
+ *   相談の対象も作品Bになる。「矛盾を調べたいのですが、どこから？」と訊き、答えが「矛盾検知」を名指しすると、答えの下に
+ *   ［▶ 光らせる：矛盾検知］があり、押しても最上段は作品Bのまま
  * - 光った「矛盾検知」の行を押すと**作品Bで走る**：作品Bには設定資料が無いので「「矛盾検知」には「設定資料」が
- *   要ります」の選ぶ画面で止まる（作品Aで走れば設定資料があるので、この画面は出ない。これで取り違えを見分ける）
- * - そのあと簡単ステップメニューの作品を作品Aへ替えても、相談の作品は作品Bのまま
+ *   要ります」の選ぶ画面で止まる（作品Aで走れば設定資料があるので、この画面は出ない。これで取り違えを見分ける）。
+ *   コマンドパレットから動かしても同じ作品Bで走る
+ * - 答えのあとで簡単ステップメニューの作品を作品Aへ選び直すと、**相談の対象も作品Aへ替わり**、同じ行を押しても
+ *   コマンドパレットから動かしても、光らせたときの作品Bではなく作品Aで走る（「設定資料が要ります」では止まらない）
+ *
+ * - 作品Bで問い、**答えを待つ間に**作品Aへ選び直すと、答えが「矛盾検知」を光らせても選んだ作品は作品Aのままで、押すと
+ *   作品Aで走る（前は、光らせたとたんに作品Bへ勝手に戻った）。答えと違う作品で動くことは、会話に1行出る。
+ *   選び直していない回には、この1行は出ない
  *
  * **本物の AI は呼ばない。** 偽の Ollama が「矛盾検知」を名指しした答えを返す。実機の AI が項目を名指しするかは
  * 作者の手に残す。項目の「確認の窓に作品名」は、作品Bに設定資料が無いと確認の窓まで進まないため、
@@ -26,19 +31,12 @@ import { chatAnswer, SEARCH_TERMS_ANSWER } from "./support/chatAnswerButtons";
 import { sendChatQuestion } from "./support/chatInput";
 import { describeFakeRequests, fakeOllamaLaunch, passLocalAiGate, startFakeOllama, type FakeOllama, type FakeOllamaRequest } from "./support/fakeOllama";
 import { runCommand } from "./support/quickInput";
+import { chooseWorkFromStepMenu, sidebarPane, stepTopLabel } from "./support/selectedWork";
 import { defaultCharactersFolder, writeCharactersTo } from "./support/settingsFixture";
-import { SIDEBAR_LAUNCH, showSidebar, treeRow } from "./support/sidebar";
+import { SIDEBAR_LAUNCH, showSidebar } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode, type LaunchOptions } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
-import {
-  clearNotifications,
-  notificationTexts,
-  pickQuickPickRow,
-  pressWorkbenchKey,
-  quickInputWaitContext,
-  quickPickTitle,
-  waitForQuickPick,
-} from "./support/workbenchDom";
+import { clearNotifications, notificationTexts, pressWorkbenchKey, quickInputWaitContext, quickPickTitle } from "./support/workbenchDom";
 
 const OTHER_TITLE = "作品B";
 const REGISTER_OTHER_KEY = "ctrl+alt+shift+b";
@@ -49,11 +47,10 @@ const OPEN_LARGE_PRESS = "Control+Alt+Shift+KeyH";
 const QUESTION = "矛盾を調べたいのですが、どこから？";
 const REPLY = "偽のAIの答えです：「矛盾検知」で、設定資料と本文の食い違いを調べられます。";
 const ANSWER = chatAnswer({ reply: REPLY });
-/**
- * 会話に出る1行（`features/actionSpotlight.ts` の `describeAlignedWork`）。features は vscode を読むので
- * テストからは呼べず、文をここへ写す（文を直したらここも直す）
- */
-const ALIGNED_NOTE = `簡単ステップメニューの作品を、相談の作品「${OTHER_TITLE}」に合わせました。`;
+/** 答えを待つ間に作品を選び直す回の問い */
+const LATE_QUESTION = "食い違いを探すには、何を押しますか？";
+const LATE_REPLY = "偽のAIの2つめの答えです：「矛盾検知」を押してください。";
+const OTHER_WORK_NOTE = `この答えは「${OTHER_TITLE}」についてのものです。光らせた操作は、いま選んでいる「${E2E_WORK_TITLE}」で動きます。`;
 const GATE_TITLE = "「矛盾検知」には「設定資料」が要ります";
 
 function isSearchTermsRequest(request: FakeOllamaRequest): boolean {
@@ -61,14 +58,27 @@ function isSearchTermsRequest(request: FakeOllamaRequest): boolean {
 }
 
 let fake: FakeOllama;
+/** 2つめの問いが AI に届いた印と、答えを返してよい合図 */
+let lateAsked = false;
+let releaseLate: () => void = () => undefined;
+const lateReleased = new Promise<void>((resolve) => {
+  releaseLate = resolve;
+});
 beforeAll(async () => {
-  fake = await startFakeOllama((request) => {
+  fake = await startFakeOllama(async (request) => {
     if (isSearchTermsRequest(request)) return SEARCH_TERMS_ANSWER;
+    // 2つめの問いには1つめの問いが履歴として付くことがあるので、先に見る
+    if (request.user.includes(LATE_QUESTION)) {
+      lateAsked = true;
+      await lateReleased;
+      return chatAnswer({ reply: LATE_REPLY });
+    }
     if (request.user.includes(QUESTION)) return ANSWER;
     return "{}";
   });
 });
 afterAll(async () => {
+  releaseLate();
   await fake.close();
 });
 
@@ -86,47 +96,6 @@ function launchOptions(): LaunchOptions {
       registerOther.args = { folderPath: otherFolder, title: OTHER_TITLE };
     },
   });
-}
-
-/**
- * 簡単ステップメニューの最上段（作品を選ぶ行。木の0番目）の名前。
- * 光らせると木が下へ送られ、最上段が描かれなくなる（木は見えている行しか描かない）ので、
- * 描かれていなければ区画の上でホイールを上へ回して戻す
- */
-async function stepTopLabel(page: Page): Promise<string> {
-  const read = () =>
-    page.evaluate(() => {
-      const pane = Array.from(document.querySelectorAll(".pane")).find((node) =>
-        (node.querySelector(".pane-header")?.textContent ?? "").includes("簡単ステップメニュー")
-      );
-      const top = Array.from(pane?.querySelectorAll(".monaco-list-row") ?? []).find((row) => (row as HTMLElement).dataset.index === "0");
-      return top ? (top.querySelector(".label-name")?.textContent ?? top.getAttribute("aria-label") ?? "").trim() : undefined;
-    });
-  for (let attempt = 0; attempt < 10; attempt++) {
-    const label = await read();
-    if (label !== undefined) return label;
-    const body = page.locator(".pane", { has: page.locator(".pane-header", { hasText: "簡単ステップメニュー" }) }).locator(".pane-body").first();
-    const box = await body.boundingBox();
-    if (box) {
-      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-      await page.mouse.wheel(0, -600);
-    }
-    await page.waitForTimeout(150);
-  }
-  return "（最上段が描かれていません）";
-}
-
-/** 簡単ステップメニューの最上段を押して、作品を選ぶ */
-async function chooseStepWork(page: Page, title: string): Promise<void> {
-  const top = await stepTopLabel(page);
-  await treeRow(page, top).click();
-  await waitForQuickPick(page, "簡単ステップメニューで使う作品", 15_000);
-  await pickQuickPickRow(page, title);
-  await waitUntil(async () => (await stepTopLabel(page)) === `選択作品：${title}`, `簡単ステップメニューの最上段が「選択作品：${title}」になる`, 15_000).catch(
-    async (error: unknown) => {
-      throw new Error(`${String(error)}（いまの最上段：${JSON.stringify(await stepTopLabel(page))}）`);
-    }
-  );
 }
 
 /** 大きい相談画面の面 */
@@ -148,7 +117,43 @@ async function chatTarget(frame: Frame): Promise<string> {
   return frame.evaluate(() => document.getElementById("context-what")?.textContent ?? "");
 }
 
-test("相談の作品（作品B）で答えが「矛盾検知」を光らせると、簡単ステップメニューの作品が作品Bに合わさって会話に1行出て、光った行を押すと作品Bで走り、そのあとメニューの作品を替えても相談の作品は替わらない", async () => {
+/** 簡単ステップメニューの「矛盾検知」の行を押す（詳細メニューの同じ名前の行と取り違えない） */
+async function pressStepContradictions(page: Page): Promise<void> {
+  const stepPane = sidebarPane(page, "簡単ステップメニュー");
+  const row = stepPane.locator('.monaco-list-row[aria-label^="矛盾検知"]').first();
+  for (let attempt = 0; attempt < 20 && (await row.count()) === 0; attempt++) {
+    const box = await stepPane.locator(".pane-body").first().boundingBox();
+    if (box) {
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.wheel(0, 120);
+    }
+    await page.waitForTimeout(150);
+  }
+  expect(await row.count(), "簡単ステップメニューに「矛盾検知」の行が見つかりません").toBe(1);
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+}
+
+/** 矛盾検知を動かしたあとに出る最初の選ぶ画面の題を返し、閉じる */
+async function firstPickAfterRun(page: Page, when: string): Promise<string> {
+  let title = "";
+  await waitUntil(
+    async () => {
+      await passLocalAiGate(page);
+      title = (await quickPickTitle(page)) ?? "";
+      return title !== "";
+    },
+    `${when}、矛盾検知の選ぶ画面が出る`,
+    30_000
+  ).catch(async (error: unknown) => {
+    throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
+  });
+  await page.keyboard.press("Escape");
+  await waitUntil(async () => (await quickPickTitle(page)) === undefined, `${when}、出た選ぶ画面「${title}」が閉じる`, 5_000);
+  return title;
+}
+
+test("メニューで作品Bを選ぶと相談の対象も作品Bになり、答えが光らせた「矛盾検知」は押してもコマンドパレットからでも作品Bで走り、答えのあとで作品Aへ選び直すと相談の対象も走る作品も作品Aに替わる", async () => {
   await withVsCode(
     "相談で光らせた項目の作品",
     [{ name: "001_港.txt", text: "　港の娘は朝早く起きた。\n" }],
@@ -159,11 +164,9 @@ test("相談の作品（作品B）で答えが「矛盾検知」を光らせる�
       await clearNotifications(page);
       await showSidebar(page, E2E_WORK_TITLE);
 
-      // 簡単ステップメニューでは作品A、相談では作品B
-      await chooseStepWork(page, E2E_WORK_TITLE);
-      await runCommand(page, "相談作品選択");
-      await waitForQuickPick(page, "どの作品について相談しますか");
-      await pickQuickPickRow(page, OTHER_TITLE);
+      // 作品Aを選んでから、作品Bへ選び直す（はじめから作品Bだった、では替わったことにならない）
+      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
+      await chooseWorkFromStepMenu(page, OTHER_TITLE);
 
       const sentBefore = fake.requests.length;
       await pressWorkbenchKey(page, OPEN_LARGE_PRESS);
@@ -173,7 +176,7 @@ test("相談の作品（作品B）で答えが「矛盾検知」を光らせる�
           large = await largeChatFrame(page);
           return large !== undefined && (await large.locator("#send").isVisible().catch(() => false)) && (await chatTarget(large)).includes(OTHER_TITLE);
         },
-        "大きい相談画面が開き、相談の対象に作品Bが出る",
+        "大きい相談画面が開き、相談の対象に、メニューで選んだ作品Bが出る",
         30_000
       ).catch(async (error: unknown) => {
         throw new Error(`${String(error)}（相談の対象：${JSON.stringify(large ? await chatTarget(large) : undefined)}）`);
@@ -192,82 +195,55 @@ test("相談の作品（作品B）で答えが「矛盾検知」を光らせる�
         throw new Error(`${String(error)}（会話：${JSON.stringify((await logText(chat)).slice(-400))}／${describeFakeRequests(fake.requests, sentBefore)}）`);
       });
 
-      /* ── 簡単ステップメニューの作品が作品Bに合わさり、会話に1行出る ── */
-      await waitUntil(async () => (await stepTopLabel(page)) === `選択作品：${OTHER_TITLE}`, "簡単ステップメニューの最上段が「選択作品：作品B」に替わる", 15_000).catch(
-        async (error: unknown) => {
-          throw new Error(`${String(error)}（いまの最上段：${JSON.stringify(await stepTopLabel(page))}）`);
-        }
-      );
-      await waitUntil(async () => (await logText(chat)).includes(ALIGNED_NOTE), `会話に「${ALIGNED_NOTE}」が出る`, 10_000).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（会話：${JSON.stringify((await logText(chat)).slice(-400))}）`);
-      });
+      /* ── 光らせても作品は動かない。札を押しても光らせ直すだけ ── */
       const spotlightButton = chat.locator("button.option", { hasText: "光らせる：矛盾検知" });
-      expect(await spotlightButton.count(), "答えの下に［▶ 光らせる：矛盾検知］がありません").toBeGreaterThan(0);
-      // 札を押しても光らせ直すだけで、作品は作品Bのまま
+      await waitUntil(async () => (await spotlightButton.count()) > 0, "答えの下に［▶ 光らせる：矛盾検知］が出る", 10_000);
       await spotlightButton.first().click();
       await page.waitForTimeout(1_500);
       expect(await stepTopLabel(page)).toBe(`選択作品：${OTHER_TITLE}`);
+      expect(await logText(chat), "作品が食い違わないのに、別の作品で動くという1行が会話に出ました").not.toContain("で動きます");
 
       /* ── 光った「矛盾検知」の行を押すと、作品Bで走る（設定資料が無いので前提の関所で止まる） ── */
-      // 光った行は簡単ステップメニューの中で探す（詳細メニューの同じ名前の行と取り違えない）
-      const stepPane = page.locator(".pane", { has: page.locator(".pane-header", { hasText: "簡単ステップメニュー" }) }).first();
-      const row = stepPane.locator('.monaco-list-row[aria-label^="矛盾検知"]').first();
-      for (let attempt = 0; attempt < 20 && (await row.count()) === 0; attempt++) {
-        const box = await stepPane.locator(".pane-body").first().boundingBox();
-        if (box) {
-          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.mouse.wheel(0, 120);
-        }
-        await page.waitForTimeout(150);
-      }
-      expect(await row.count(), "簡単ステップメニューに光った「矛盾検知」の行が見つかりません").toBe(1);
-      await row.scrollIntoViewIfNeeded();
-      await row.click();
-      await waitUntil(
-        async () => {
-          await passLocalAiGate(page);
-          return (await quickPickTitle(page)) === GATE_TITLE;
-        },
-        "光った行を押すと、作品B（設定資料なし）で走って「設定資料が要ります」の選ぶ画面が出る",
-        30_000
-      ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
-      });
-      await page.keyboard.press("Escape");
-
-      /* ── メニューの作品を作品Aへ替えても、相談の作品は作品Bのまま ── */
-      await chooseStepWork(page, E2E_WORK_TITLE);
-      await page.waitForTimeout(1_000);
-      expect(await chatTarget(chat), "メニューの作品を替えたら、相談の作品まで替わりました").toContain(OTHER_TITLE);
+      await pressStepContradictions(page);
+      expect(await firstPickAfterRun(page, "作品Bで光った行を押すと"), "光った行が作品B（設定資料なし）で走っていません").toBe(GATE_TITLE);
+      await runCommand(page, "矛盾検知");
+      expect(await firstPickAfterRun(page, "作品Bでコマンドパレットから動かすと"), "コマンドパレットからの矛盾検知が作品Bで走っていません").toBe(GATE_TITLE);
 
       /*
-        ── 対照：作品Aで同じ行を押すと、設定資料があるので「設定資料が要ります」では止まらない ──
-        これが無いと、上の「関所で止まった」がどちらの作品でも起きる形でも通ってしまう
+        ── 作品Aへ選び直すと、相談の対象も、走る作品も作品Aになる ──
+        設定資料のある作品Aでは「設定資料が要ります」で止まらない。上の「関所で止まった」が
+        どちらの作品でも起きる形でも通ってしまわないための対照も兼ねる
       */
-      for (let attempt = 0; attempt < 20 && (await row.count()) === 0; attempt++) {
-        const box = await stepPane.locator(".pane-body").first().boundingBox();
-        if (box) {
-          await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
-          await page.mouse.wheel(0, 120);
-        }
-        await page.waitForTimeout(150);
-      }
-      await row.scrollIntoViewIfNeeded();
-      await row.click();
-      let controlTitle = "";
+      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
+      await waitUntil(async () => (await chatTarget(chat)).includes(E2E_WORK_TITLE), "メニューで作品Aへ選び直すと、相談の対象も作品Aになる", 15_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（相談の対象：${JSON.stringify(await chatTarget(chat))}）`);
+      });
+      await pressStepContradictions(page);
+      expect(await firstPickAfterRun(page, "作品Aへ選び直して同じ行を押すと"), "選び直した作品A（設定資料あり）ではなく、作品Bで走りました").not.toBe(GATE_TITLE);
+      await runCommand(page, "矛盾検知");
+      expect(await firstPickAfterRun(page, "作品Aでコマンドパレットから動かすと"), "コマンドパレットからの矛盾検知が、選び直した作品Aで走っていません").not.toBe(GATE_TITLE);
+
+      /* ── 作品Bで問い、答えを待つ間に作品Aへ選び直す ── */
+      await chooseWorkFromStepMenu(page, OTHER_TITLE);
+      await waitUntil(async () => (await chatTarget(chat)).includes(OTHER_TITLE), "作品Bへ戻すと、相談の対象も作品Bになる", 15_000);
+      await sendChatQuestion(chat, LATE_QUESTION, "大きい相談画面");
       await waitUntil(
         async () => {
           await passLocalAiGate(page);
-          controlTitle = (await quickPickTitle(page)) ?? "";
-          return controlTitle !== "";
+          return lateAsked;
         },
-        "（対照）作品Aで押すと、矛盾検知の次の選ぶ画面が出る",
-        30_000
-      ).catch(async (error: unknown) => {
-        throw new Error(`${String(error)}（知らせ：${JSON.stringify(await notificationTexts(page))}）${await quickInputWaitContext(page)}`);
+        "2つめの問いが AI に届く",
+        60_000
+      );
+      await chooseWorkFromStepMenu(page, E2E_WORK_TITLE);
+      releaseLate();
+      await waitUntil(async () => (await logText(chat)).includes(OTHER_WORK_NOTE), "答えと違う作品で動くという1行が会話に出る", 60_000).catch(async (error: unknown) => {
+        throw new Error(`${String(error)}（会話：${JSON.stringify((await logText(chat)).slice(-600))}）`);
       });
-      expect(controlTitle, "（対照）設定資料のある作品Aでも「設定資料が要ります」で止まりました。走った作品を見分けられていません").not.toBe(GATE_TITLE);
-      await page.keyboard.press("Escape");
+      expect(await stepTopLabel(page), "答えを待つ間に選び直した作品が、勝手に戻されました").toBe(`選択作品：${E2E_WORK_TITLE}`);
+      expect(await chatTarget(chat)).toContain(E2E_WORK_TITLE);
+      await pressStepContradictions(page);
+      expect(await firstPickAfterRun(page, "待つ間に作品Aへ選び直して光った行を押すと"), "選び直した作品Aではなく、作品Bで走りました").not.toBe(GATE_TITLE);
     },
     launchOptions()
   );

@@ -1,24 +1,24 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { workspace } from "vscode";
 import type { WorkEntry } from "../../../src/models/types";
-import type {
-  ActionSpotlight,
-  SpotlightOptions,
-  SpotlightResult,
-} from "../../../src/features/actionSpotlight";
+import type { ActionSpotlight, SpotlightResult } from "../../../src/features/actionSpotlight";
+import { SelectedWork } from "../../../src/core/selectedWork";
 import { useMemoryTuningStore } from "../support/tuningStore";
 
 /**
- * 相談から光らせるときに、相談の作品を添えているか（作者の報告、2026-10-31）。
+ * 答えが光らせた項目は、いま選んでいる作品で動く（設計書6.104・6.124.5）。
  *
- * 相談の作品は「教科書チート」だったのに、答えの「▶ 光らせる」で示された
- * 簡単ステップメニューの項目を押すと、別の作品「たゆたう鉛実験用」で走った。
- * 作品を合わせる仕組みそのものは `actionSpotlight.test.ts` が見る。ここでは
- * **相談の3つの入口（答えからの自動・札・案内の段）が作品を添えて呼ぶか**と、
- * 合わせたことを会話に1行出すかを見る。
+ * 作品Bで相談に問い、答えを待つ間にメニューで作品Aへ選び直すと、答えが項目を光らせた
+ * とたんに、選んだ作品が作品Bへ勝手に戻っていた。詳細メニューの項目では逆に「作品Bで
+ * 実行します」と言いながら作品Aで動いた。**あとから選んだほうが正しい**ので、選んだ
+ * 作品には触らず、答えと違う作品で動くことだけを、答えのあとに1行で伝える。
  */
 
-const response = vi.hoisted(() => ({ text: "" }));
+const response = vi.hoisted(() => ({
+  text: "",
+  /** 答えを待つ間に起きること */
+  whileWaiting: undefined as (() => void) | undefined,
+}));
 
 vi.mock("../../../src/core/chatLog", () => ({
   appendChatLog: () => undefined,
@@ -51,25 +51,26 @@ const WORK: WorkEntry = {
   registeredAt: "2026-10-31T00:00:00.000Z",
 };
 
+const OTHER: WorkEntry = {
+  id: "w_tayutau",
+  title: "たゆたう鉛実験用",
+  folderPath: "C:\\novels\\w_tayutau",
+  registeredAt: "2026-10-31T00:00:00.000Z",
+};
+
 interface Posted {
   type: string;
   message?: string;
 }
 
-/** 呼ばれ方を溜め、「合わせた」と答える光らせ役 */
-function fakeSpotlight(): ActionSpotlight & {
-  calls: Array<{ command: string; options?: SpotlightOptions }>;
-} {
-  const calls: Array<{ command: string; options?: SpotlightOptions }> = [];
+/** 呼ばれ方を溜める光らせ役 */
+function fakeSpotlight(): ActionSpotlight & { calls: unknown[][] } {
+  const calls: unknown[][] = [];
   return {
     calls,
-    async show(command, options): Promise<SpotlightResult> {
-      calls.push({ command, options });
-      return {
-        shown: true,
-        view: "steps",
-        alignedWork: { id: WORK.id, title: WORK.title },
-      };
+    async show(...args): Promise<SpotlightResult> {
+      calls.push(args);
+      return { shown: true, view: "steps" };
     },
     clear: () => undefined,
   };
@@ -79,6 +80,7 @@ function harness(): {
   panel: InstanceType<typeof WorkChatPanel>;
   posted: Posted[];
   spotlight: ReturnType<typeof fakeSpotlight>;
+  selected: SelectedWork<WorkEntry>;
 } {
   const posted: Posted[] = [];
   const ai = {
@@ -88,15 +90,27 @@ function harness(): {
         id: "ollama",
         displayName: "Ollama",
         isPaid: false,
-        generate: async () => ({ text: response.text }),
+        generate: async () => {
+          response.whileWaiting?.();
+          return { text: response.text };
+        },
       },
       model: "gemma4:26b",
     }),
   };
+  const selected = new SelectedWork<WorkEntry>({
+    works: () => [WORK, OTHER],
+    workIdOfFile: () => undefined,
+  });
+  selected.select(WORK.id);
   const panel = new WorkChatPanel(
-    { list: () => [WORK] } as never,
+    { list: () => [WORK, OTHER] } as never,
     ai as never,
-    { run: async () => undefined } as never
+    { run: async () => undefined } as never,
+    undefined,
+    undefined,
+    undefined,
+    selected
   );
   panel.resolveWebviewView({
     visible: true,
@@ -127,10 +141,8 @@ function harness(): {
     fromSelection: false,
     reference: [],
   });
-  return { panel, posted, spotlight };
+  return { panel, posted, spotlight, selected };
 }
-
-const ALIGNED = "相談の作品「教科書チート」に合わせました";
 
 const originalConfig = workspace.getConfiguration;
 beforeEach(async () => {
@@ -142,48 +154,73 @@ beforeEach(async () => {
 });
 afterEach(() => {
   workspace.getConfiguration = originalConfig;
+  response.whileWaiting = undefined;
 });
 
-describe("相談から光らせるときは、相談の作品を添える", () => {
-  test("答えで名指しされた項目を光らせるとき（再現）", async () => {
-    response.text = JSON.stringify({
-      reply: "簡単ステップメニューの「矛盾検知」を押してください。",
-      options: [],
-      needFiles: [],
-      run: null,
-    });
+function answerNaming(label: string): string {
+  return JSON.stringify({
+    reply: `メニューの「${label}」を押してください。`,
+    options: [],
+    needFiles: [],
+    run: null,
+  });
+}
+
+async function ask(h: ReturnType<typeof harness>): Promise<void> {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  await (h.panel as any).ask("どこから始めればいいですか？");
+}
+
+const notesOf = (h: ReturnType<typeof harness>): string[] =>
+  h.posted.flatMap((m) => (m.type === "note" && m.message ? [m.message] : []));
+
+const OTHER_WORK_NOTE =
+  "この答えは「教科書チート」についてのものです。光らせた操作は、いま選んでいる「たゆたう鉛実験用」で動きます。";
+
+describe("答えが光らせた項目は、いま選んでいる作品で動く", () => {
+  // 矛盾検知は簡単ステップメニューにあり、人物相関図は詳細メニューにだけある
+  test.each(["矛盾検知", "人物相関図"])(
+    "待つ間に選び直した作品は、答えが「%s」を光らせても戻らない。答えと違う作品で動くと1行で伝える",
+    async (label) => {
+      const h = harness();
+      response.text = answerNaming(label);
+      response.whileWaiting = () => h.selected.select(OTHER.id);
+
+      await ask(h);
+
+      expect(h.spotlight.calls.length, "光らせていない").toBe(1);
+      expect(h.selected.id(), "選び直した作品が戻された").toBe(OTHER.id);
+      expect(notesOf(h)).toContain(OTHER_WORK_NOTE);
+      const at = (type: string, message?: string): number =>
+        h.posted.findIndex((m) => m.type === type && (!message || m.message === message));
+      expect(at("note", OTHER_WORK_NOTE)).toBeGreaterThan(at("answer"));
+    }
+  );
+
+  test("選び直していなければ、何も言わない", async () => {
     const h = harness();
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    await (h.panel as any).ask("矛盾を調べたいのですが、どこから？");
-
-    expect(h.spotlight.calls.length, "光らせていない").toBeGreaterThan(0);
-    expect(h.spotlight.calls[0].options?.workId).toBe(WORK.id);
-    // 合わせたことは、答えのあとに1行出す
-    const answerAt = h.posted.findIndex((m) => m.type === "answer");
-    const noteAt = h.posted.findIndex(
-      (m) => m.type === "note" && m.message?.includes(ALIGNED)
-    );
-    expect(noteAt, "合わせたことを伝えていない").toBeGreaterThan(answerAt);
+    response.text = answerNaming("矛盾検知");
+    await ask(h);
+    expect(h.spotlight.calls.length).toBe(1);
+    expect(notesOf(h)).not.toContain(OTHER_WORK_NOTE);
+    expect(h.selected.id()).toBe(WORK.id);
   });
 
-  test("「▶ 光らせる」の札を押したとき", async () => {
+  test("作品を使わない操作では、選び直していても言わない", async () => {
     const h = harness();
+    response.text = answerNaming("設定管理");
+    response.whileWaiting = () => h.selected.select(OTHER.id);
+    await ask(h);
+    expect(h.spotlight.calls.length, "光らせていない").toBe(1);
+    expect(notesOf(h)).not.toContain(OTHER_WORK_NOTE);
+  });
+
+  test("「▶ 光らせる」の札を押しても、選んだ作品は替わらない", async () => {
+    const h = harness();
+    h.selected.select(OTHER.id);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     await (h.panel as any).spotlightCommand("novelai.checkContradictions");
-
-    expect(h.spotlight.calls[0]?.options?.workId).toBe(WORK.id);
-    expect(
-      h.posted.some((m) => m.type === "note" && m.message?.includes(ALIGNED))
-    ).toBe(true);
-  });
-
-  test("案内の段を光らせるとき", async () => {
-    const h = harness();
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tourSpotlight = (h.panel as any).tour.spotlight as ActionSpotlight;
-    await tourSpotlight.show("novelai.checkContradictions");
-
-    expect(h.spotlight.calls[0]?.options?.workId).toBe(WORK.id);
+    expect(h.spotlight.calls).toEqual([["novelai.checkContradictions"]]);
+    expect(h.selected.id()).toBe(OTHER.id);
   });
 });

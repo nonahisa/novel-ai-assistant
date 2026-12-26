@@ -277,11 +277,10 @@ import { renderMarkdownLite } from "../core/markdownLite";
 import { buildWorkChatPanelHtml } from "../views/workChatPanelHtml";
 import { GuidedTourHost } from "./guidedTour";
 import {
-  describeAlignedWork,
   describeSpotlight,
   type ActionSpotlight,
-  type SpotlightOptions,
 } from "./actionSpotlight";
+import { findAction } from "../core/actionTree";
 import { findMenuMentions } from "../core/menuMentions";
 import {
   guideMenuEntries,
@@ -866,28 +865,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   /** 光らせる先（3つのツリー）を渡す。拡張機能の起動時に一度だけ呼ぶ */
   setTourSpotlight(spotlight: ActionSpotlight): void {
     this.spotlight = spotlight;
-    /*
-      **案内の段も、相談の作品を添えて光らせる**（作者の報告、2026-10-31）。
-      案内の札はこのパネルに出て、パネルの上には相談の作品が出ている。
-      添えないと、札が「これを押して」と指した項目が、簡単ステップメニューの
-      覚えている別の作品で走る（答えの「▶ 光らせる」と同じ食い違い）。
-      合わせたことは、案内の札の「どこで光らせたか」の1行に入る（`describeSpotlight`）
-    */
-    this.tour.setSpotlight({
-      show: (command) => spotlight.show(command, this.spotlightOptions()),
-      clear: () => spotlight.clear(),
-    });
-  }
-
-  /**
-   * 光らせるときに添える作品（相談の作品）。
-   *
-   * 「▶ 光らせる」の札・答えからの自動の光らせ・案内の段の3つが、
-   * **同じここを通る**——1つだけ添え忘れると、そこから押したときだけ別の作品で走る。
-   */
-  private spotlightOptions(): SpotlightOptions {
-    const workId = this.currentWorkId();
-    return workId ? { workId } : {};
+    this.tour.setSpotlight(spotlight);
   }
 
   /**
@@ -1022,17 +1000,17 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    * すでに「いま押すべき1つ」を指しているので、答えのほうから別の項目を
    * 指すと、印が奪い合いになって作者はどちらを押せばよいか分からなくなる。
    *
-   * **相談の作品を添えて光らせる**（作者の報告、2026-10-31）。添えないと、
-   * 光った簡単ステップメニューの項目が、メニューの覚えている別の作品で走る。
+   * **作品は替えない。** 光った項目は、いま選んでいる作品で動く。答えを待つ間に
+   * 作者が選び直していたら、答えと違う作品で動くので、そのことを1行で伝える。
    *
-   * @returns 答えに添える札の一覧（空なら札を出さない）と、簡単ステップ
-   *   メニューの作品を合わせたときの1行（**答えのあとに出す**——先に出すと
-   *   答えより上に並び、何の話か分からない）
+   * @param answeredWorkId 答えた作品（問うた時点の作品）
+   * @returns 答えに添える札の一覧（空なら札を出さない）と、作品が違うときの1行
+   *   （**答えのあとに出す**——先に出すと答えより上に並び、何の話か分からない）
    */
   private async spotlightMentions(
     reply: string,
-    workId: string | undefined
-  ): Promise<{ entries: MenuPathCard[]; alignedNote?: string }> {
+    answeredWorkId: string | undefined
+  ): Promise<{ entries: MenuPathCard[]; otherWorkNote?: string }> {
     /*
       **照合先はモードに合わせる**（設計書6.118）。編集者モードでは、編集者メニューにしか無い
       項目（置いた提案の一覧など）も拾う。札には場所の図を添える——光るだけでは、閉じた分類の
@@ -1042,11 +1020,10 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (mentions.length === 0 || !this.spotlight) return { entries: mentions };
     if (this.tour.isActive()) return { entries: mentions };
 
-    const result = await this.spotlight.show(
-      mentions[0].command,
-      workId ? { workId } : {}
-    );
-    const alignedNote = describeAlignedWork(result);
+    const result = await this.spotlight.show(mentions[0].command);
+    const otherWorkNote = result.shown
+      ? this.otherWorkNote(mentions[0].command, answeredWorkId)
+      : undefined;
     /*
       **どちらのメニューにも無かった項目は、札にもしない**
       （`describeSpotlight` が「見当たりません」と言う状態）。押しても
@@ -1055,8 +1032,26 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     */
     return {
       entries: result.shown ? mentions : mentions.slice(1),
-      ...(alignedNote ? { alignedNote } : {}),
+      ...(otherWorkNote ? { otherWorkNote } : {}),
     };
+  }
+
+  /**
+   * 光らせた項目が、答えた作品とは別の作品で動くときの1行。
+   *
+   * 答えを待つ間に作者が作品を選び直すと起きる。**選び直したほうを正とし、
+   * 選んだ作品は戻さない**（設計書6.104・6.124.5）。作品を使わない操作では言わない。
+   */
+  private otherWorkNote(
+    command: string,
+    answeredWorkId: string | undefined
+  ): string | undefined {
+    const now = this.selection.work();
+    if (!now || answeredWorkId === undefined || now.id === answeredWorkId) return undefined;
+    if (!findAction(command)?.requiresWork) return undefined;
+    const answered = this.registry.list().find((work) => work.id === answeredWorkId);
+    if (!answered) return undefined;
+    return `この答えは「${answered.title}」についてのものです。光らせた操作は、いま選んでいる「${now.title}」で動きます。`;
   }
 
   /**
@@ -1072,15 +1067,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       logStep(`相談から知らない操作を光らせようとしました（${command}）`);
       return;
     }
-    // 札を押したときも相談の作品を添える（作者の報告、2026-10-31）
-    const result = await this.spotlight.show(command, this.spotlightOptions());
-    const aligned = describeAlignedWork(result);
-    if (!result.shown || aligned) {
-      this.postAll({
-        type: "note",
-        // 合わせたときは、作品が替わったことを黙らない（光った場所の1行に入る）
-        message: describeSpotlight(result),
-      });
+    const result = await this.spotlight.show(command);
+    if (!result.shown) {
+      this.postAll({ type: "note", message: describeSpotlight(result) });
     }
   }
 
@@ -2563,7 +2552,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         札を出すと、読んでいる間にサイドバーが動いて、どの行が光ったのか
         目で追えない（案内の段（`showCurrent`）と同じ理由）。
       */
-      const { entries: spotlight, alignedNote } = await this.spotlightMentions(
+      const { entries: spotlight, otherWorkNote } = await this.spotlightMentions(
         answer.reply,
         context?.work.id
       );
@@ -2595,9 +2584,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         html: renderMarkdownLite(answer.reply),
         ...others,
       });
-      // 光らせるときに簡単ステップメニューの作品を合わせた（作者の報告、2026-10-31）。
-      // 作者が最上段で選んでいた作品が替わったので、黙らない
-      if (alignedNote) this.postAll({ type: "note", message: alignedNote });
+      if (otherWorkNote) this.postAll({ type: "note", message: otherWorkNote });
       /*
         **救った回は、救ったと言う**（2026-09-23）。閉じ括弧を足して
         読めたということは、**返事はそこで切れている**——続きがあったのに

@@ -8,8 +8,7 @@
  *
  * - **メニューから押した**：1作品だけ → 選んだ作品 → 訊く。押す所のすぐ上に作品名が
  *   出ているので、名指しと同じに扱う（推し量った印は付けない）
- * - **メニューの外（コマンドパレット・キー）から**：1作品だけ → 相談で光らせた項目の作品
- *   → 選んだ作品（推し量った印つき）→ 訊く。押した場所に作品名が出ていないため、長い処理は
+ * - **メニューの外（コマンドパレット・キー）から**：1作品だけ → 選んだ作品（推し量った印つき）→ 訊く。押した場所に作品名が出ていないため、長い処理は
  *   「以降は訊かない」を選んであっても確かめの窓が出る
  * - **原稿に手を加える操作（`preferLast: false`）をメニューの外から**：1作品だけ → 訊く
  *
@@ -26,8 +25,6 @@
 export type WorkTargetSource =
   /** 登録が1作品しかない。選ばせる意味がない */
   | "single"
-  /** 相談から光らせた項目に結んであった作品 */
-  | "chat"
   /** 選んだ作品 */
   | "selected";
 
@@ -36,11 +33,6 @@ export interface WorkTargetQuery {
   registeredIds: readonly string[];
   /** 選んだ作品のID。選んでいなければ渡さない */
   selectedWorkId?: string;
-  /**
-   * 相談から光らせた項目を押した1回だけ渡す、相談の作品のID
-   * （作者の判断 2026-11-01。`SpotlightWorkBinding`）
-   */
-  spotlightWorkId?: string;
   /** 作品名の見えているメニューから押したか */
   fromMenu?: boolean;
   /**
@@ -86,9 +78,6 @@ export function decideWorkTarget(query: WorkTargetQuery): WorkTargetDecision {
   // 別の作品の原稿を書き換えると、作者が気づくのは後になる
   if (query.preferLast === false) return { kind: "ask" };
 
-  if (query.spotlightWorkId !== undefined && registered.has(query.spotlightWorkId)) {
-    return { kind: "use", workId: query.spotlightWorkId, source: "chat", inferred: "chat" };
-  }
   return selected === undefined
     ? { kind: "ask" }
     : { kind: "use", workId: selected, source: "selected", inferred: "selected" };
@@ -196,7 +185,7 @@ export function describeLikelyWorkReason(reason: LikelyWorkReason): string {
  * 作品を**推し量って**決めたときの、決め方（作者の裁定、2026-09-23）。
  *
  * - `"selected"`：選んだ作品で動いた（メニューの外から、作品を渡さずに動かしたとき）
- * - `"chat"`：相談の作品で動いた（相談からの実行・相談が光らせた項目）
+ * - `"chat"`：相談の作品で動いた（相談からの実行）
  * - `"file"`：開いているファイルがその作品の中にあった
  *
  * **1作品しか登録が無いとき（`"single"`）は含めない。** 取り違える相手が

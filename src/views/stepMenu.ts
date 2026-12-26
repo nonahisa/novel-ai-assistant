@@ -576,52 +576,6 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
   }
 
   /**
-   * 相談から項目を光らせる前に、選んだ作品が相談の作品と同じかを確かめ、
-   * 違えば合わせる（作者の報告、2026-10-31。設計書6.104）。
-   *
-   * 相談もこのメニューも同じ「選んだ作品」を読むので（設計書6.124.5）、ふだんは
-   * 何も替わらない。メニューで選び直せば、相談の作品も一緒に替わる——以前は
-   * 「会話と資料の反映先が食い違う」として替えなかったが、替えないほうが、見えている
-   * 作品と違う作品について答えることになった。会話が別の作品のものになったときの
-   * 食い違いは、反映と保存の前に相談の側が止める（`isHistoryAbout`）。
-   *
-   * 合わせないとき（undefined を返す）：
-   * - もとから同じ作品（黙って光らせるだけでよい）
-   * - 登録に無い作品（合わせると「未選択」になり、押せる項目が消える）
-   * - **この操作がこのメニューに無い**（詳細メニューで光る。押しても
-   *   このメニューの作品は使わないので、替えると作者の選択を無駄に動かす）
-   *
-   * 載っているかは**作品のタイプで絞る前の並び**で見る。絞ったあとの並びは
-   * 今の作品のタイプで決まっており、合わせる先の作品のものではない。
-   *
-   * **タイプを読み終えてから返す。** 読み終える前に探すと、絞る前の並びで
-   * 節点を探してしまい、描き直した木に無い行を光らせにいく。
-   */
-  async alignWorkForSpotlight(
-    workId: string,
-    command: string
-  ): Promise<WorkEntry | undefined> {
-    if (this.selectedWork()?.id === workId) return undefined;
-    const target = this.registry.list().find((work) => work.id === workId);
-    if (!target) return undefined;
-    const offered = filterStepsForRuntime(
-      stepMenuFor(currentMode()),
-      processCommandsUsableHere()
-    ).some((step) =>
-      step.entries.some((entry) =>
-        entry.kind === "action"
-          ? entry.command === command
-          : entry.kind === "section" &&
-            entry.items.some((item) => item.command === command)
-      )
-    );
-    if (!offered) return undefined;
-    this.selectWork(workId);
-    await this.loadSelectedFormat();
-    return target;
-  }
-
-  /**
    * 覚えたタイプを捨てる。**プロットの `## 形式` が書き換わったときに呼ぶ。**
    *
    * 呼ばないと、タイプを変えたのにステップの並びが前のままになる
