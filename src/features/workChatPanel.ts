@@ -78,7 +78,7 @@ import {
   PLOT_SUMMARY_VERSION,
 } from "../prompts/plotSummary";
 import * as vscode from "vscode";
-import { listenForFocusWithoutPointer, showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { listenForFocusWithoutPointer } from "../views/pickerFocus";
 import { wideViewColumn } from "./editorColumn";
 import * as path from "../core/paths";
 import type { EpisodeFile, WorkEntry } from "../models/types";
@@ -275,7 +275,6 @@ import {
 import { logFailure, logStep, useLogFile, workLog } from "../core/logger";
 import { renderMarkdownLite } from "../core/markdownLite";
 import { buildWorkChatPanelHtml } from "../views/workChatPanelHtml";
-import { cancelItem } from "../views/dialogs";
 import { GuidedTourHost } from "./guidedTour";
 import {
   describeAlignedWork,
@@ -302,6 +301,7 @@ import {
 import type { ImportAsNewWork, ShowBackupProposals } from "./backupDrop";
 import { showBackupOpenDialog } from "./backupPickFolder";
 import { createNonce } from "../core/webviewNonce";
+import { SelectedWork } from "../core/selectedWork";
 
 /**
  * 相談パネル（P-21）。
@@ -326,6 +326,10 @@ import { createNonce } from "../core/webviewNonce";
  */
 
 export const WORK_CHAT_VIEW_ID = "novelai.chatView";
+
+/** 作品を選んでいないために断るときの文。次にすることを1つだけ言う */
+const NO_WORK_SELECTED_MESSAGE =
+  "作品が選ばれていません。左のメニューか作品一覧で作品を選んでください。";
 
 /**
  * 相談パネルが現れるのを待つ上限（`ensureChatVisible`）。
@@ -387,7 +391,6 @@ type Incoming =
   | { type: "locate"; id: string }
   | { type: "reload"; id: string }
   /** 大きい画面のツールバー。相談する作品を選び直す */
-  | { type: "chooseWork" }
   /**
    * 「できること」の札を押した。
    *
@@ -735,34 +738,16 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   private retrievalWorkId: string | undefined;
 
   /**
-   * ファイルを開いていないときに相談する作品。
+   * 選んだ作品（設計書6.124.5）。**相談は自分の作品を持たず、ここを読む。**
    *
-   * 覚えておかないと、質問のたびに選び直すことになる。
-   * **変えるときは `setSelectedWorkId` を通す**（覚え直しと知らせを漏らさない）。
+   * メニュー・作品一覧と同じ1つを受け取る。渡されないとき（試験など）は
+   * このパネルだけのものを作る。
    */
-  private selectedWorkId: string | undefined;
+  private readonly selection: SelectedWork<WorkEntry>;
+  private readonly selectionWatch: { dispose(): void };
 
-  /**
-   * 選んだ作品を VS Code を閉じても覚えておく先（残課題 R7、2026-10-01）。
-   *
-   * **簡単ステップメニューと同じ置き場（`globalState`）。** 置き場を
-   * 作品フォルダーにしないのは、どの作品の相談をしているかが画面の前の
-   * 作者の都合で、作品の事実ではないから（同期すると別の機械の選択が混ざる）。
-   * 渡されていないあいだ（試験など）は、これまでどおりパネルの中だけで覚える。
-   */
-  private selectedWorkMemory:
-    | { get(): string | undefined; set(id: string): void }
-    | undefined;
-
-  /**
-   * 選び直したときの知らせ。窓の札（MCP の `windows.list`）が聞いて書き直す。
-   *
-   * **選び直したときだけ鳴らす。** ファイルを開くたびに変わる「いまの作品」
-   * （`currentWorkId`）で鳴らすと、エディターを切り替えるたびに保管庫へ
-   * 書くことになる。
-   */
-  private readonly selectedWorkChanged = new vscode.EventEmitter<void>();
-  readonly onDidChangeSelectedWork = this.selectedWorkChanged.event;
+  /** 相談の対象を画面へ出し直した回数。遅れて済んだ古い回を捨てるのに使う */
+  private contextSeq = 0;
 
   /**
    * 該当箇所に掛ける色。
@@ -789,7 +774,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     if (this.highlightTimer) clearTimeout(this.highlightTimer);
     this.highlight.dispose();
     this.selectionListener?.dispose();
-    this.selectedWorkChanged.dispose();
+    this.selectionWatch.dispose();
     // 大きい画面は自分で作ったものなので、自分で片づける
     this.panel?.dispose();
   }
@@ -833,9 +818,23 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
      * 9問に答えていない作者は相談の発言から推し量り（作者の裁定、2026-10-25）、
      * 答えた作者は答えを土台に微調整する（同日昼）。省略できる（試験では何も足さない）。
      */
-    private readonly authorReaderTypes?: AuthorReaderTypeStore
+    private readonly authorReaderTypes?: AuthorReaderTypeStore,
+    /** 選んだ作品。省略すると、このパネルだけのものを作る（試験） */
+    selection?: SelectedWork<WorkEntry>
   ) {
+    this.selection =
+      selection ??
+      new SelectedWork<WorkEntry>({
+        works: () => registry.list(),
+        workIdOfFile: (filePath) => this.findWork(filePath)?.id,
+      });
     this.lastSource = sourceOfEditor(vscode.window.activeTextEditor);
+    const opened = this.documentPath(this.lastSource);
+    if (opened !== undefined) this.selection.frontFile(opened, { restored: true });
+    // どこで選び直しても、上に出ている作品名と材料を合わせる
+    this.selectionWatch = this.selection.onDidChange(
+      () => void this.postContext()
+    );
     this.selectionListener = this.ai.onDidChangeSelection(
       () => void this.postContext()
     );
@@ -1622,6 +1621,10 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     range: vscode.Range | undefined,
     caret?: vscode.Position
   ): void {
+    // 「この原稿について聞く」と押しているので、その原稿の作品を選ぶ。選んだ作品が
+    // 別のままだと、渡された範囲が材料に入らず、別の作品の材料で答えてしまう
+    const work = this.findWork(fromUri(document.uri));
+    if (work && this.selection.has(work.id)) this.selection.select(work.id);
     this.trackSource(sourceOfDocument(document, range, caret));
   }
 
@@ -1634,7 +1637,13 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    * **いまの相手と同じファイルなら何もしない。** 「AIに相談（選んだ所）」で渡した範囲を、
    * 原稿へ戻っただけで手放さないため。`caretLine`（1始まり）は問うたびに読む
    */
-  trackManuscript(document: vscode.TextDocument, caretLine: () => number | undefined): void {
+  trackManuscript(
+    document: vscode.TextDocument,
+    caretLine: () => number | undefined,
+    options: { restored?: boolean } = {}
+  ): void {
+    // 相談の相手が同じでも、前に出たことは伝える（相手だけ先に渡されていることがある）
+    this.selection.frontFile(fromUri(document.uri), options);
     const current = this.documentPath(this.lastSource);
     if (current !== undefined && path.isSamePath(current, fromUri(document.uri))) return;
     const caret = (): vscode.Position => {
@@ -1646,9 +1655,14 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
 
   private trackSource(source: ChatSource | undefined): void {
     if (!source) return;
-    if (this.documentPath(source) === undefined) return;
+    const filePath = this.documentPath(source);
+    if (filePath === undefined) return;
     this.lastSource = source;
-    void this.postContext();
+    const seq = this.contextSeq;
+    // 別の作品のファイルなら、選んだ作品もそちらへ替わる（設計書6.124.5）
+    this.selection.frontFile(filePath);
+    // 作品が替わったときは、その知らせで出し直しが始まっている。二重に組み立てない
+    if (this.contextSeq === seq) void this.postContext();
   }
 
   resolveWebviewView(webviewView: vscode.WebviewView): void {
@@ -1750,10 +1764,6 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         // 「飛ばす」の道はここで外す
         if (this.tail.pending === pending) this.tail.pending = undefined;
       }
-      return;
-    }
-    if (message.type === "chooseWork") {
-      await this.chooseWork();
       return;
     }
     if (message.type === "startTour") {
@@ -2030,10 +2040,27 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     }
   }
 
-  /** いま何について相談できるかを画面に出す */
+  /**
+   * いま何について相談できるかを画面に出す。
+   *
+   * **あとから始まった回があれば、古い回の結果は出さない。** 材料の組み立ては作品の
+   * 大きさで時間が違う。続けて作品を替えたとき、読み込みの遅い前の作品の名前が、
+   * あとから新しい作品の画面へ載ってしまう
+   */
   private async postContext(): Promise<void> {
+    const seq = ++this.contextSeq;
     if (this.hosts().length === 0) return;
-    const context = await this.resolveContext();
+    const selected = this.selection.work();
+    let context: ResolvedContext | undefined;
+    try {
+      context = await this.resolveContext();
+    } catch (error: unknown) {
+      // 作品の設定が壊れているなど。ここで止めると、前の作品の名前が出たまま残る
+      logFailure("相談の材料の読み込み", {
+        作品: selected?.title ?? "",
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
     // 画面に出すエンジン名は、この画面から実際に送るAI（相談の割当）にする
     const resolved = this.ai.resolve("chat");
     /*
@@ -2045,6 +2072,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const profile = context
       ? await this.readerProfileFor(context.work)
       : undefined;
+    if (seq !== this.contextSeq) return;
     const examples = chatExamplesFor({
       readerTargetDiagnosed: profile !== undefined && hasReaderProfile(profile),
     });
@@ -2052,7 +2080,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       type: "context",
       label: context
         ? describeChatTarget(context.kind, context.work.title, context.label)
-        : "作品のファイルを開いてください",
+        : selected
+          ? `${selected.title}（作品の資料を読めませんでした）`
+          : "左のメニューか作品一覧で作品を選んでください",
       provider: resolved
         ? `${resolved.provider.displayName}（${resolved.model}）`
         : "AI未設定",
@@ -3602,24 +3632,16 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
 
   /** 開いているファイルから、相談の材料を組み立てる */
   /**
-   * ファイルを開いていないときの相談相手を決める。
+   * 選んだ作品のファイルを開いていないときの材料。
    *
-   * **登録が1作品ならそれを使う。** わざわざ選ばせる意味がない。
-   * 複数あるときは、作者が選ぶまで決めない（別の作品の資料を
-   * 抽出し始めては困る）。選んだ作品は覚えておく。
+   * 作品を選んでいなければ決めない（別の作品の資料を抽出し始めては困る）。
    */
   private async workOnlyContext(
+    chosen: WorkEntry | undefined,
     focus: readonly string[] = []
   ): Promise<ResolvedContext | undefined> {
-    const works = this.registry.list();
-    if (works.length === 0) return undefined;
-
-    const chosen =
-      works.find((work) => work.id === this.selectedWorkId) ??
-      (works.length === 1 ? works[0] : undefined);
     if (!chosen) return undefined;
 
-    this.setSelectedWorkId(chosen.id);
     return {
       work: chosen,
       kind: "workOnly",
@@ -3637,80 +3659,16 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    *
    * 相談から案内の札（ターゲット読者診断など）へ入ったとき、
    * **いま画面に出ている作品をもう一度選ばせない**ために使う
-   * （作者の指摘。`resolveWork` の当てどころの1つ）。
+   * （作者の指摘。`resolveWork` も同じ作品を使う）。
    *
-   * 順は `resolveContext` と同じ——**開いているファイルの作品が先**で、
-   * 無ければ選んである作品。画面の上部に出ている作品名と食い違わせない。
-   * どちらも無ければ `undefined`（当てどころが無いので、作者に訊く）。
+   * **選んだ作品そのもの**（設計書6.124.5）。`resolveContext` も同じものを見るので、
+   * 画面の上部に出ている作品名と食い違わない。選んでいなければ `undefined`。
    *
    * **軽い問い合わせにする。** `resolveContext` は走査までするので、
    * 「どの作品か」を知りたいだけの呼び出しからは通せない。
    */
   currentWorkId(): string | undefined {
-    const filePath = this.documentPath(this.lastSource);
-    const opened = filePath ? this.findWork(filePath) : undefined;
-    return opened?.id ?? this.selectedWork()?.id;
-  }
-
-  /**
-   * 選んである作品（登録簿にあるものだけ）。
-   *
-   * **登録から外れた作品は返さない。** 覚えた id は前の起動のものかもしれず、
-   * その間に作品が登録から外れていることがある。消えた作品を指したまま
-   * 相談したり、札に「相談中」と書いたりしない。
-   */
-  selectedWork(): WorkEntry | undefined {
-    const id = this.selectedWorkId;
-    if (!id) return undefined;
-    return this.registry.list().find((work) => work.id === id);
-  }
-
-  /**
-   * 選んだ作品を覚えておく先を渡す（拡張機能の起動時に一度だけ。残課題 R7）。
-   *
-   * **覚えていた作品を、次に開いたときの既定にする。** 登録から外れているか
-   * どうかは、ここではなく使うたびに確かめる（`selectedWork`・`workOnlyContext`）
-   * ——登録簿は起動のあとでも変わるので、ここで1回見るだけでは足りない。
-   */
-  setSelectedWorkMemory(memory: {
-    get(): string | undefined;
-    set(id: string): void;
-  }): void {
-    this.selectedWorkMemory = memory;
-    const remembered = memory.get();
-    if (remembered && !this.selectedWorkId) this.selectedWorkId = remembered;
-  }
-
-  /** 選んだ作品を変える。**同じ作品なら何もしない**（書き直しを増やさない） */
-  private setSelectedWorkId(id: string): void {
-    if (this.selectedWorkId === id) return;
-    this.selectedWorkId = id;
-    this.selectedWorkMemory?.set(id);
-    this.selectedWorkChanged.fire();
-  }
-
-  /**
-   * 相談する作品を選び直す。
-   *
-   * 作品を開いていないときの相談相手を、作者が決められるようにする。
-   * 開いているファイルがあれば、そちらが優先される（画面と食い違わないため）。
-   */
-  async chooseWork(): Promise<void> {
-    const works = this.registry.list();
-    if (works.length === 0) {
-      vscode.window.showInformationMessage("作品が登録されていません。");
-      return;
-    }
-    const picked = await showQuickPickKeepingFocus(
-      [
-        ...works.map((work) => ({ label: work.title, work })),
-        cancelItem(),
-      ],
-      { title: "どの作品について相談しますか", ignoreFocusOut: true }
-    );
-    if (!picked || !("work" in picked)) return;
-    this.setSelectedWorkId(picked.work.id);
-    await this.postContext();
+    return this.selection.id();
   }
 
   /**
@@ -3732,7 +3690,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const context = await this.resolveContext();
     if (!context) {
       this.postError(
-        "作品のファイルを開くか、「相談作品選択」で作品を決めてください。"
+        NO_WORK_SELECTED_MESSAGE
       );
       return;
     }
@@ -3783,7 +3741,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const context = await this.resolveContext();
     if (!context) {
       this.postError(
-        "作品のファイルを開くか、「相談作品選択」で作品を決めてください。"
+        NO_WORK_SELECTED_MESSAGE
       );
       return;
     }
@@ -3867,7 +3825,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const context = await this.resolveContext();
     if (!context) {
       this.postError(
-        "作品のファイルを開くか、「相談作品選択」で作品を決めてください。"
+        NO_WORK_SELECTED_MESSAGE
       );
       this.postAll({ type: "applyToSettingsDone" });
       return;
@@ -3925,7 +3883,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
       type: "note",
       message:
         `この会話は「${owner?.title ?? "別の作品"}」についてのものです。` +
-        `その作品を開いてから${action}してください` +
+        `その作品を選んでから${action}してください` +
         `（この作品の相談として始めるなら「最初から」を押してください）。`,
     });
     return false;
@@ -3961,10 +3919,9 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
    * 何について相談しているのかがパネルに出ない。
    */
   async focusWork(work: WorkEntry): Promise<void> {
-    this.setSelectedWorkId(work.id);
-    // 別の作品を開いたまま新規作成した場合、そちらが優先されてしまう。
-    // 作りたてのほうを見るために、覚えているエディターを手放す
-    this.lastSource = undefined;
+    // 別の作品のファイルを開いたままでも、材料は選んだ作品のものだけになる
+    // （`resolveContext`）。覚えている本文は手放さなくてよい
+    this.selection.select(work.id);
     await this.postContext();
   }
 
@@ -4939,12 +4896,15 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
   ): Promise<ResolvedContext | undefined> {
     const source = this.lastSource;
     const filePath = this.documentPath(source);
-    const work = filePath ? this.findWork(filePath) : undefined;
+    const work = this.selection.work();
 
     // **ファイルを開いていなくても相談できるようにする。**
     // 以前はここで undefined を返しており、作品を開いていないだけで
-    // 起動ボタンも材料も出なかった（作者の指摘、2026-08-15）
-    if (!work || !filePath) return this.workOnlyContext(focus);
+    // 起動ボタンも材料も出なかった（作者の指摘、2026-08-15）。
+    // **別の作品のファイルも使わない。** 選んだ作品と違う本文を材料に混ぜない
+    if (!work || !filePath || this.findWork(filePath)?.id !== work.id) {
+      return this.workOnlyContext(work, focus);
+    }
 
     const config = await readWorkConfig(work);
     const settingsDirName = path.basename(workPaths(work, config).settings);

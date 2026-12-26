@@ -39,9 +39,16 @@ describe("画面の組み立て", () => {
 });
 
 describe("ツールバーは大きい画面だけに出す", () => {
-  test("3つのボタンと「できること」が入る", () => {
-    expect(LARGE).toContain('id="choose-work"');
-    expect(LARGE).toContain("作品を選ぶ");
+  test("作品を選ぶボタンは無い（相談は選んだ作品で話す。設計書6.124.5）", () => {
+    // 相談だけで作品を選べると、メニューの作品と食い違う。名前だけを上に出す
+    for (const html of [LARGE, SIDEBAR]) {
+      expect(html).not.toContain("choose-work");
+      expect(html).not.toContain("chooseWork");
+      expect(html).toContain("相談の対象:");
+    }
+  });
+
+  test("2つのボタンと「できること」が入る", () => {
     expect(LARGE).toContain('id="save-note"');
     expect(LARGE).toContain("会話をメモに保存");
     expect(LARGE).toContain('id="open-manual"');
@@ -52,7 +59,6 @@ describe("ツールバーは大きい画面だけに出す", () => {
   test("横のパネルには入らない", () => {
     // 狭いところに置くと、肝心の会話が下へ押し出される
     expect(SIDEBAR).not.toContain('id="toolbar"');
-    expect(SIDEBAR).not.toContain('id="choose-work"');
     expect(SIDEBAR).not.toContain('id="save-note"');
     expect(SIDEBAR).not.toContain('id="open-manual"');
     // 見出しそのものが無いことを見る（受け口のコードは両方が持つ）
@@ -389,9 +395,8 @@ describe("「できること」から機能を起動する", () => {
     expect(body).toContain("if (busy) return;");
   });
 
-  test("作品を選ぶ・メモに保存も、拡張機能側へ渡す", () => {
+  test("メモに保存・使い方も、拡張機能側へ渡す", () => {
     const code = script(LARGE);
-    expect(code).toContain("type: 'chooseWork'");
     expect(code).toContain("type: 'saveNote'");
     expect(code).toContain("type: 'openManual'");
   });
@@ -400,7 +405,6 @@ describe("「できること」から機能を起動する", () => {
     // 横のパネルにはボタンが無い。有無を確かめずに触ると、
     // 読み込んだ瞬間に落ちて画面が真っ白になる
     const code = script(SIDEBAR);
-    expect(code).toContain("if (chooseWorkEl)");
     expect(code).toContain("if (saveNoteEl)");
     expect(code).toContain("if (!quickRunListEl) return;");
   });

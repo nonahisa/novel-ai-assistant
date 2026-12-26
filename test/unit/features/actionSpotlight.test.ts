@@ -15,7 +15,7 @@ import {
   describeAlignedWork,
   describeSpotlight,
 } from "../../../src/features/actionSpotlight";
-import { pickHintedWork } from "../../../src/core/workTarget";
+import { decideWorkTarget } from "../../../src/core/workTarget";
 import type { WorkEntry } from "../../../src/models/types";
 import type { WorkRegistry } from "../../../src/core/workRegistry";
 
@@ -282,9 +282,10 @@ describe("瞬かせる（createActionSpotlight）", () => {
  *
  * 相談の対象は「教科書チート」だったのに、答えの「▶ 光らせる」で示された
  * 簡単ステップメニューの項目を押すと、別の作品「たゆたう鉛実験用」で走った。
- * 簡単ステップメニューは自分の作品（`novelai.stepMenu.selectedWorkId`）を、
- * 相談は自分の作品（`novelai.workChat.selectedWorkId`）を覚えていて、
- * 光らせてもメニューの作品は変わらなかったためである。
+ * 当時は簡単ステップメニューと相談が別々に作品を覚えていて、光らせてもメニューの
+ * 作品は変わらなかったためである。いまはどちらも同じ「選んだ作品」を読むので
+ * （設計書6.124.5。`selectedWorkShared.test.ts`）、ふだんは揃っている。ここで見るのは、
+ * **揃っていない作品を添えて光らせたとき**の受け止めである。
  */
 describe("相談の作品に合わせて光らせる（作者の報告、2026-10-31）", () => {
   const chatWork: WorkEntry = {
@@ -425,25 +426,22 @@ describe("相談の作品に合わせて光らせる（作者の報告、2026-10
 });
 
 /**
- * 相談から光らせた**詳細メニューの項目**も、押すと相談の作品で走る
- * （作者の判断 2026-11-01「合わせる」。設計書6.104）。
+ * 相談から光らせた**詳細メニューの操作**は、動かすと相談の作品で走る
+ * （作者の判断 2026-11-01「合わせる」。設計書6.104・6.124.5）。
  *
- * 詳細メニューの項目は作品を持たず、押すと `pickHintedWork`（作品一覧の選択 →
- * 相談の作品 → 訊く）で決まる。0.116.1 では、作品一覧で別の作品を選んでいると、
- * 相談から光らせた項目が作品一覧の作品で走っていた（残した食い違い）。
- *
- * 押したときの作品の決め方は `extension.ts` の包み（命令名を知っているのは
- * そこだけ）が `takeWorkFor` → `pickHintedWork` の順で行う。ここではその2つを
- * 同じ順でつないで確かめる。
+ * 詳細メニューも相談も同じ「選んだ作品」を読むので、メニューから押す分には揃っている。
+ * 結びつきが効くのは、光らせた操作を作品なしで動かしたとき（コマンドパレットなど）。
+ * `extension.ts` の包みが `takeWorkFor` → `decideWorkTarget` の順で決めるので、
+ * ここでも同じ順でつないで確かめる。
  */
-describe("相談から光らせた詳細メニューの項目も相談の作品で走る（作者の判断、2026-11-01）", () => {
+describe("相談から光らせた詳細メニューの操作は、相談の作品で走る（作者の判断、2026-11-01）", () => {
   const chatWork: WorkEntry = {
     id: "textbook",
     title: "教科書チート",
     folderPath: "C:/works/textbook",
     registeredAt: "2026-11-01T00:00:00.000Z",
   };
-  const treeWork: WorkEntry = {
+  const otherWork: WorkEntry = {
     id: "tayutau",
     title: "たゆたう鉛実験用",
     folderPath: "C:/works/tayutau",
@@ -453,15 +451,15 @@ describe("相談から光らせた詳細メニューの項目も相談の作品�
   const DETAIL_ONLY = "novelai.addWorkMemo";
   /** 簡単ステップメニューに置いていない、作品の要らない操作 */
   const NO_WORK = "novelai.openExtensionSettings";
-  const registeredIds = [chatWork.id, treeWork.id];
+  const registeredIds = [chatWork.id, otherWork.id];
 
-  function setup(treeSelectedId: string | undefined = treeWork.id): {
+  function setup(selectedWorkId: string | undefined = otherWork.id): {
     spotlight: ReturnType<typeof createActionSpotlight>;
     /** 光らせた項目を押したとき、どの作品で走るか（包みと同じ順で決める） */
     press: (command: string) => string | undefined;
   } {
     const registry = {
-      list: () => [chatWork, treeWork],
+      list: () => [chatWork, otherWork],
       onDidChange: () => ({ dispose() {} }),
     } as unknown as WorkRegistry;
     let saved: string | undefined = chatWork.id;
@@ -484,37 +482,32 @@ describe("相談から光らせた詳細メニューの項目も相談の作品�
         stepProvider: steps,
         actionView: fakeView<ActionNode>([]),
         actionProvider: new ActionListProvider(registry, noStore),
-        // 光らせなければ押したときにどの作品になるか（作品一覧の選択が先）
         detailWork: (workId) => {
           const found = registry.list().find((entry) => entry.id === workId);
           if (!found) return undefined;
-          const usual = pickHintedWork({
-            registeredIds,
-            treeSelectedId,
-            chatTargetId: chatWork.id,
-          });
-          return { title: found.title, differs: usual?.workId !== workId };
+          return { title: found.title, differs: selectedWorkId !== workId };
         },
       },
       noWait
     );
     return {
       spotlight,
-      press: (command) =>
-        pickHintedWork({
+      press: (command) => {
+        const decision = decideWorkTarget({
           registeredIds,
-          treeSelectedId,
-          chatTargetId: chatWork.id,
+          selectedWorkId,
           spotlightWorkId: spotlight.takeWorkFor(command),
-        })?.workId,
+        });
+        return decision.kind === "use" ? decision.workId : undefined;
+      },
     };
   }
 
-  test("作品一覧の選択が別の作品でも、光らせた項目は相談の作品で走る（再現）", async () => {
+  test("添えた作品が選んだ作品と違っても、光らせた項目は添えた作品で走る", async () => {
     const { spotlight, press } = setup();
     const result = await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
     expect(result).toMatchObject({ shown: true, view: "actions" });
-    expect(press(DETAIL_ONLY), "作品一覧の作品で走った").toBe(chatWork.id);
+    expect(press(DETAIL_ONLY)).toBe(chatWork.id);
   });
 
   test("合わせたことを会話に1行出す", async () => {
@@ -533,40 +526,40 @@ describe("相談から光らせた詳細メニューの項目も相談の作品�
     expect(press(DETAIL_ONLY)).toBe(chatWork.id);
   });
 
-  test("相談と関係なく押したときは、ふだんどおり作品一覧の作品で走る", () => {
+  test("光らせていないときは、選んだ作品で走る", () => {
     const { press } = setup();
-    expect(press(DETAIL_ONLY)).toBe(treeWork.id);
+    expect(press(DETAIL_ONLY)).toBe(otherWork.id);
   });
 
   test("結びつきは1回で消える（押し直したら、ふだんの決め方へ戻る）", async () => {
     const { spotlight, press } = setup();
     await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
     expect(press(DETAIL_ONLY)).toBe(chatWork.id);
-    expect(press(DETAIL_ONLY)).toBe(treeWork.id);
+    expect(press(DETAIL_ONLY)).toBe(otherWork.id);
   });
 
   test("光らせていない別の操作には効かない（光らせた結びつきも残る）", async () => {
     const { spotlight, press } = setup();
     await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
-    expect(press("novelai.checkContradictions")).toBe(treeWork.id);
+    expect(press("novelai.checkContradictions")).toBe(otherWork.id);
     expect(press(DETAIL_ONLY)).toBe(chatWork.id);
   });
 
   test("外部AIの光らせ（作品を添えない）では結ばない", async () => {
     const { spotlight, press } = setup();
     await spotlight.show(DETAIL_ONLY);
-    expect(press(DETAIL_ONLY)).toBe(treeWork.id);
+    expect(press(DETAIL_ONLY)).toBe(otherWork.id);
   });
 
   test("光らせ直したら前の結びつきは捨てる・clear でも捨てる", async () => {
     const { spotlight, press } = setup();
     await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
     await spotlight.show(NO_WORK, { workId: chatWork.id });
-    expect(press(DETAIL_ONLY)).toBe(treeWork.id);
+    expect(press(DETAIL_ONLY)).toBe(otherWork.id);
 
     await spotlight.show(DETAIL_ONLY, { workId: chatWork.id });
     spotlight.clear();
-    expect(press(DETAIL_ONLY)).toBe(treeWork.id);
+    expect(press(DETAIL_ONLY)).toBe(otherWork.id);
   });
 
   test("作品の要らない操作には結ばず、1行も出さない", async () => {

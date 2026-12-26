@@ -116,7 +116,6 @@ function harness(): {
   panel.setTourSpotlight(spotlight);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const inner = panel as any;
-  inner.selectedWorkId = WORK.id;
   inner.findRelated = async () => ({ reference: [], searchTerms: [], materials: [] });
   inner.resolveContext = async () => ({
     work: WORK,

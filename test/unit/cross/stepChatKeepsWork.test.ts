@@ -11,6 +11,11 @@ import { findAction } from "../../../src/core/actionTree";
  * `novelai.openChatPanel` は引数を見ずに大きいパネルを開いていた。相談は
  * 前の作品のまま開き、作者は最上段で選んだ作品とは別の作品について相談する
  * ことになる。**引数が作品なら、相談の作品をそれに合わせてから開く。**
+ *
+ * いまはメニューも相談も同じ「選んだ作品」を読むので（設計書6.124.5。
+ * `selectedWorkShared.test.ts`）、メニューから来たときはもう合っている。違うのは
+ * 右クリックや別の画面から、ほかの作品を渡されたとき。合わせる先も選んだ作品なので、
+ * 相談だけが別の作品になることはない。
  */
 const source = readFileSync(
   resolve(__dirname, "../../../src/extension.ts"),

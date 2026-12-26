@@ -887,6 +887,24 @@ export class WorkTreeProvider implements vscode.TreeDataProvider<TreeNode> {
     return nodes;
   }
 
+  /** いま画面に出ている作品の行。読み終えていなければ undefined */
+  workRow(workId: string): WorkNode | undefined {
+    return this.rootRows.get(workId);
+  }
+
+  /**
+   * 親の行（`TreeView.reveal` が使う）。
+   *
+   * 移す先は作品の行だけなので（`views/workTreeSelection.ts`）、書庫の段の中の作品にだけ
+   * 段を返す。ほかの行の親は引かない
+   */
+  getParent(node: TreeNode): TreeNode | undefined {
+    if (node.type !== "work") return undefined;
+    return this.rootOrder.find(
+      (root) => root.type !== "work" && workRowsOf([root]).includes(node)
+    );
+  }
+
   /**
    * 書庫の段を挟んで並べる（設計書6.97.7）。**段を出さないときは、作品の行をそのまま
    * 返す**。書庫が1つのときは、その置き場が git のリポジトリのときだけ段を出す

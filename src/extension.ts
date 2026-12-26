@@ -5,7 +5,9 @@ import { pickExistingWorkFolder } from "./features/pickFolder";
 import { fromUri, storageRootFrom } from "./core/paths";
 import * as path from "./core/paths";
 import { describeSyncTarget } from "./core/syncTarget";
-import { menuVersionLabel } from "./core/versionLabel";
+import { detailMenuDescription } from "./core/versionLabel";
+import { SelectedWork } from "./core/selectedWork";
+import { linkWorkTreeSelection } from "./views/workTreeSelection";
 import {
   WorkRegistry,
   findWorkForFile,
@@ -323,12 +325,12 @@ import {
 import { describeCheckRunCounts } from "./core/checkRunCounts";
 import { describeCandidateCounts } from "./core/factContradiction";
 import {
+  decideWorkTarget,
   describeLikelyWorkReason,
+  detailMenuPassesWork,
   isDetailMenuArgs,
   markInferredWork,
-  orderByLastWork,
   orderByLikelyWork,
-  pickHintedWork,
   type LikelyWorkHints,
 } from "./core/workTarget";
 import type { IncomingCount } from "./core/proposalBuckets";
@@ -592,7 +594,6 @@ import {
   activeManuscriptTabUri,
   askNotationInActiveManuscript,
   askProposeEditInActiveManuscript,
-  isInsideWork,
   lastManuscriptCaret,
   openManuscriptForReading,
   openManuscriptVertical,
@@ -779,22 +780,19 @@ const ACTION_GROUPS_KEY = "novelai.actions.expandedGroups";
 const STEP_GROUPS_KEY = "novelai.steps.expandedGroups";
 
 /**
- * 簡単ステップメニューで選んでいる作品の記憶先。
+ * 選んだ作品の記憶先（設計書6.124.5）。簡単ステップメニューが使っていた鍵を引き継ぐ。
  *
  * **IDだけを覚える。** 作品そのものを写すと、名前を変えたり登録から
  * 外したりしたときに、消えた作品を指したままになる（実在の確認は
- * 表示のたびに `StepMenuProvider` が行う）。
+ * 読むたびに `core/selectedWork.ts` が行う）。
  */
-const STEP_WORK_KEY = "novelai.stepMenu.selectedWorkId";
+const SELECTED_WORK_KEY = "novelai.stepMenu.selectedWorkId";
 
 /**
- * 相談パネル（「AIに相談する」）で選んでいる作品の記憶先（残課題 R7、2026-10-01）。
- *
- * **簡単ステップメニューと同じ置き場・同じ流儀（IDだけ）。** 鍵は分ける——
- * メニューで作品を切り替えたときに、相談中の作品まで黙って変わると、
- * 会話と資料の反映先が食い違う（`historyWorkId` の話）。
+ * 相談が別に覚えていた作品（1.35 まで）。**読むだけで、もう書かない。**
+ * 上の鍵がまだ空のときにだけ使う。
  */
-const CHAT_WORK_KEY = "novelai.workChat.selectedWorkId";
+const OLD_CHAT_WORK_KEY = "novelai.workChat.selectedWorkId";
 
 /**
  * 起動の数字を書き出すまでに、開いたときの点検を待つ上限（設計書6.107）。
@@ -976,7 +974,7 @@ async function presaveForCheck(
  *
  * **節点そのものは普通の作品・話の節点と同じ形にする。** 関門（種類・前提）も
  * 作品の決め方（`resolveWork`）も、作品一覧の右クリックと同じ道を通るので、
- * 確認の出方や「直前の作品」の覚え方が入口で変わらない。キーから来たことは
+ * 確認の出方が入口で変わらない。キーから来たことは
  * ここに控え、Enter で進める形にしたい所（保存の確認・範囲の先頭・相談の
  * 作品）だけが見る。WeakMap なので、節点を捨てれば控えも消える。
  */
@@ -1186,7 +1184,7 @@ export async function activate(
     args: unknown[]
   ): Promise<"run" | "stop" | "unknown"> => {
     if (kindFeatureOfCommand(command) === "anyKind") return "run";
-    const work = workOfCommandArgs(registry, args);
+    const work = workOfCommandArgs(registry, command, args);
     if (!work) return "unknown";
     let kind;
     try {
@@ -1232,22 +1230,9 @@ export async function activate(
     if (registry.list().length === 0) return { run: true, args };
 
     const given = args[0] as WorkRef | undefined;
-    /*
-      **開いているファイルの作品を先に見る。** 「単話プロットを検査」は
-      開いている単話プロットから作品と話数を割り出す作りなので、ここで
-      いきなり「作品を選択」を出すと、これまで出ていなかった問いが
-      増える（しかも関門と機能で別の作品を見かねない）。
-    */
-    // 詳細メニューから押したときは推し量らず選ばせる（作者の判断 2026-11-02）。
-    // 開いているファイルで決めると、選ぶ画面が出ないまま関門を通ってしまう
-    const openedPath =
-      vscode.window.activeTextEditor && detailMenuAsk === undefined
-        ? fromUri(vscode.window.activeTextEditor.document.uri)
-        : undefined;
-    const work =
-      given?.work ??
-      (openedPath ? inferredWorkOfPath(registry, openedPath) : undefined) ??
-      (await resolveWork(undefined, registry));
+    // 作品の決め方は `resolveWork` の1つに任せる（設計書6.124.5）。ここで開いている
+    // ファイルから決めると、上に出ている作品と違う作品で動くことがある
+    const work = given?.work ?? (await resolveWork(undefined, registry));
     // 選ばずに閉じたなら、そこで終わり。もう一度選ばせない
     if (!work) return { run: false };
 
@@ -1305,20 +1290,20 @@ export async function activate(
    * 光らせる仕組み（`createActionSpotlight`）と相談パネルはこの包みより後で
    * 組み立てるので、`onCommandFinished` と同じく後から差し込む。
    * **命令名を知っているのはこの包みだけ**なので、押された操作が光らせた項目かを
-   * ここで見分け、作品を訊く場面（`workTargetHints` → `pickHintedWork`）へ渡す。
+   * ここで見分け、作品を決める場面（`spotlightWorkIdNow` → `decideWorkTarget`）へ渡す。
    */
   let spotlightWorkFor: ((command: string) => string | undefined) | undefined;
   /**
    * いま押された操作のための、相談の作品（光らせた項目を押したときだけ入る）。
    *
    * 結びつきは押された時点で消える（1回だけ。押し直したら、ふだんの決め方へ戻る）。
-   * 使うのは**作品を渡されずに押されたとき**（詳細メニュー・コマンドパレット）だけで、
-   * 右クリックや簡単ステップメニューから作品つきで来たなら、その作品が正しい。
+   * 使うのは**作品を渡されずに動いたとき**（コマンドパレットなど）だけで、
+   * 右クリックやメニューから作品つきで来たなら、その作品が正しい。
    * **関門より先に置く**——前提の関門が作品を訊く場面でも同じ作品になるように。
    *
    * **押されるたびに置き直す**（光らせた項目でなければ空にする）。関門で止まって
-   * 消し損ねても、次に何かを押した時点で古い値は残らない。作品を訊く側でも、
-   * 相談の作品と同じときだけ使う（`workTargetHints`）。
+   * 消し損ねても、次に何かを押した時点で古い値は残らない。作品を決める側でも、
+   * 相談の作品と同じときだけ使う（`spotlightWorkIdNow`）。
    */
   let spotlightWorkHint: string | undefined;
 
@@ -1447,13 +1432,16 @@ export async function activate(
       */
       if (commandsInFlight === 0) useLogFile(undefined);
       /*
-        **詳細メニューから押した印は、最初に外す**（作者の判断 2026-11-02）。
-        本体には「引数なし」として届け、作品を決める所で毎回選ばせる
-        （`detailMenuAsk`）。印のまま渡すと、引数を作品の節点と読む命令が
-        取り違える
+        **詳細メニューから押した印は、最初に、押した時点の選んだ作品へ替える**
+        （設計書6.124.5）。見出しの脇に作品名が出ているので、簡単ステップメニューと
+        同じ名指しとして渡し、訊かない。選んだ作品が無ければ「引数なし」として届け、
+        作品を決める所で選ばせる（`detailMenuAsk`）。印のまま渡すと、引数を作品の
+        節点と読む命令が取り違える
       */
       const fromDetailMenu = isDetailMenuArgs(args[0]);
-      if (fromDetailMenu) args = [undefined, ...args.slice(1)];
+      if (fromDetailMenu) {
+        args = [selectedWorkRefFor(command), ...args.slice(1)];
+      }
       // 関門より先に残す（関門で止まった回も「届いた」ことは分かるように）
       if (treeMenuCommands.has(command)) {
         logStep(describeTreeMenuCall(command, args[0]));
@@ -1469,14 +1457,10 @@ export async function activate(
       // 光らせた詳細メニューの項目なら相談の作品で（`spotlightWorkHint`）
       const litWork = spotlightWorkFor?.(command);
       spotlightWorkHint = args[0] === undefined ? litWork : undefined;
-      /*
-        詳細メニューから押したら、作品を毎回選ばせる。**相談から光らせた項目を
-        押した1回だけは除く**——相談で「この作品の、この項目」と示されて押して
-        いるので、相談の作品で走らせる（作者の判断 2026-11-01。相談から呼んだ
-        ときは訊かない）。押されるたびに置き直し、古い印を残さない
-      */
+      // 詳細メニューから押したのに渡す作品が無かった回は、開いているファイルから
+      // 推し量らずに選ばせる。押されるたびに置き直し、古い印を残さない
       const askToken =
-        fromDetailMenu && litWork === undefined ? {} : undefined;
+        fromDetailMenu && args[0] === undefined ? {} : undefined;
       detailMenuAsk = askToken;
       // 種類の関門（設計書6.109.7）は前提の関門より先に通す。歌詞の作品で
       // 「先に人物を抽出しますか」と訊いても意味が無い
@@ -3652,25 +3636,77 @@ export async function activate(
   });
   context.subscriptions.push(actionView);
 
-  // **開いた瞬間に版が分かるように、見出しの右へ薄く出す**（作者の依頼、
-  // 2026-09-22「開いたときにバージョンがわかるようどこか邪魔にならない
-  // ところにバージョンを入れてください」）。タイトルバーは VS Code が
-  // 拡張機能に貸さないので、2026-09-21 に一度取り下げた望みだが、
-  // `TreeView.description` なら押す物も項目も増やさずに出せる。
-  // **版は package.json から読む**——写しを置くと、上げ忘れた日に嘘をつく
-  {
+  /*
+    **選んだ作品**（設計書6.124.5）。メニュー・相談・作品一覧・メニューからの実行が、
+    全部ここの1つを読む。ほかの所に「いまの作品」を持たせない。
+
+    編集者モードで選べるのは、参加した作品だけ（設計書5.6.6）。フォルダーの印を読むまで
+    分からないので控えを持ち、読み終わるまでは「選んでいない」と答える（覚えは消さない）
+  */
+  let joinedWorks: readonly WorkEntry[] = [];
+  let joinedWorksRead = 0;
+  const selectedWork = new SelectedWork<WorkEntry>({
+    works: () => (isEditorMode() ? joinedWorks : registry.list()),
+    workIdOfFile: (filePath) => findWorkForPath(registry, filePath)?.id,
+    memory: {
+      read: () => context.globalState.get<string>(SELECTED_WORK_KEY),
+      readLegacy: () => context.globalState.get<string>(OLD_CHAT_WORK_KEY),
+      write: (id) => rememberInBackground(SELECTED_WORK_KEY, id),
+    },
+  });
+  selectedWorkNow = selectedWork;
+  const refreshSelectableWorks = async (): Promise<void> => {
+    const read = ++joinedWorksRead;
+    if (isEditorMode()) {
+      // 印を読めなければ、編集者メニューと同じく絞らない
+      const joined = await joinedWorksOf(registry.list()).catch(() => registry.list());
+      // 読んでいる間に登録やモードが変わっていれば、あとから始まった回に任せる
+      if (read !== joinedWorksRead) return;
+      joinedWorks = joined;
+    }
+    selectedWork.worksChanged();
+  };
+  void refreshSelectableWorks();
+  context.subscriptions.push(
+    registry.onDidChange(() => void refreshSelectableWorks()),
+    linkWorkTreeSelection({
+      view: treeView,
+      workRow: (workId) => treeProvider.workRow(workId),
+      selected: selectedWork,
+    }),
+    { dispose: () => { selectedWorkNow = undefined; } }
+  );
+
+  /*
+    詳細メニューの見出しの右に、いまの作品とバージョンを出す。詳細メニューの操作は
+    訊かずにこの作品で動くので、名前は送っても隠れない所に置く（設計書6.124.5）。
+    バージョンは作者の依頼（2026-09-22「開いたときにバージョンがわかるようどこか邪魔に
+    ならないところに」）。**package.json から読む**——写しを置くと、上げ忘れた日に嘘をつく
+  */
+  const updateActionViewDescription = (): void => {
     const { version } = context.extension.packageJSON as { version?: string };
-    actionView.description = menuVersionLabel(version);
-  }
+    const work = selectedWork.work();
+    actionView.description = detailMenuDescription(
+      work ? abbreviateTitle(work.title) : undefined,
+      registry.list().length > 0,
+      version
+    );
+  };
+  updateActionViewDescription();
+  // 題を変えたときは選んだ作品の知らせが来ないので、登録簿の変化でも書き直す
+  context.subscriptions.push(
+    selectedWork.onDidChange(updateActionViewDescription),
+    registry.onDidChange(updateActionViewDescription)
+  );
 
   // 作品づくりの流れ（1.作品登録 → … → 7.電子出版等）に沿った入口。
   // **操作の実体は詳細メニューの定義を参照するだけ**で、ここには持たない。
-  // 最上段で選んだ作品を引数に載せて渡すので、押すたびに作品を訊かれない
+  // 最上段に出ている作品を引数に載せて渡すので、押すたびに作品を訊かれない
   const stepProvider = new StepMenuProvider(
     registry,
     {
-      get: () => context.globalState.get<string>(STEP_WORK_KEY),
-      set: (id) => rememberInBackground(STEP_WORK_KEY, id),
+      get: () => selectedWork.saved(),
+      set: (id) => (id === undefined ? selectedWork.close() : selectedWork.select(id)),
     },
     {
       get: () => context.globalState.get<string[]>(STEP_GROUPS_KEY, []),
@@ -3679,12 +3715,11 @@ export async function activate(
     // **選んだ作品だけを数える**（設計書6.29）。詳細メニューの合算とは別
     (counter, workId) => actionDecorations.countOfWork(workId, counter)
   );
-  // 「直前に使った作品」はステップメニューの「選択作品」と同じもの（J13）。
-  // selectWork を通すのは、覚えた作品が最上段の表示にもすぐ出るようにするため
-  lastWorkMemory = {
-    get: () => stepProvider.selectedWork()?.id,
-    set: (id) => stepProvider.selectWork(id),
-  };
+  // どこで作品が替わっても、最上段の作品名と下の並びを描き直す
+  // （編集者メニューは、この描き直しに相乗りする）
+  context.subscriptions.push(
+    selectedWork.onDidChange(() => stepProvider.refresh())
+  );
   const stepView = vscode.window.createTreeView("novelai.steps", {
     treeDataProvider: stepProvider,
   });
@@ -3735,16 +3770,15 @@ export async function activate(
 
   /*
     **編集者メニュー**（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者モードでだけ、横の枠の
-    一番上に出る（`package.json` の `when`）。選んだ作品は簡単ステップメニューと分け合う——
-    「直前に使った作品」（`lastWorkMemory`）も同じ覚えを読むので、別に持つと食い違う
+    一番上に出る（`package.json` の `when`）。選んだ作品は、ほかの画面と同じ1つを読む
   */
   /** 編集者メニューが同期の状態を読ませた作品（1作品につき1回だけ。読みが重ならないように） */
   const editorMenuStatusAsked = new Set<string>();
   const editorMenuProvider = new EditorMenuProvider(
     registry,
     {
-      get: () => context.globalState.get<string>(STEP_WORK_KEY),
-      set: (id) => stepProvider.selectWork(id),
+      get: () => selectedWork.saved(),
+      set: (id) => (id === undefined ? selectedWork.close() : selectedWork.select(id)),
     },
     (work) =>
       readEditorMenuFacts(work, {
@@ -3824,6 +3858,8 @@ export async function activate(
       if (!event.affectsConfiguration("novelai.mode")) return;
       void syncEditorModeContext();
       setActiveModeForGuide(isEditorMode() ? "editor" : "author");
+      // 編集者モードで選べるのは参加した作品だけ
+      void refreshSelectableWorks();
       stepProvider.refresh();
       actionProvider.refresh();
       editorMenuProvider.refresh();
@@ -4530,13 +4566,7 @@ export async function activate(
       const panel = await openSettingsPanel(context, work, aiRegistry);
       await panel.reloadRecordFromChat(kind, recordId, notes);
     },
-  }, advicePolicies, writerProfiles, authorReaderTypes);
-  // 選んだ作品を VS Code を閉じても覚えておく（残課題 R7）。
-  // 登録から外れた作品かどうかは、パネルが使うたびに確かめる
-  workChatPanel.setSelectedWorkMemory({
-    get: () => context.globalState.get<string>(CHAT_WORK_KEY),
-    set: (id) => rememberInBackground(CHAT_WORK_KEY, id),
-  });
+  }, advicePolicies, writerProfiles, authorReaderTypes, selectedWork);
   // 相談パネルへ落とされたバックアップが、どの作品にも当たらなかったとき
   // （B13）。**メニューの「バックアップから取り込む」と同じ道へ渡す**——
   // 渡さないと、作者に同じファイルをもう一度選び直させることになる
@@ -4588,19 +4618,13 @@ export async function activate(
     onStepWorkAligned: () => refreshActionBadges(),
     /*
       詳細メニューの項目を相談の作品に結ぶとき（作者の判断、2026-11-01）。
-      **結ばずに押したらどの作品になったか**は、作品を訊く場面と同じ当てどころ
-      （見えている作品一覧の選択 → 相談の作品）で見る。違うときだけ会話に1行出す
+      **結ばずに押したら違う作品になるときだけ**、会話に1行出す。詳細メニューも相談も
+      同じ「選んだ作品」で動くので、ふだんは出ない
     */
     detailWork: (workId) => {
-      const works = registry.list();
-      const found = works.find((work) => work.id === workId);
+      const found = registry.list().find((work) => work.id === workId);
       if (!found) return undefined;
-      const usual = pickHintedWork({
-        registeredIds: works.map((work) => work.id),
-        ...workTargetHints?.(),
-        spotlightWorkId: undefined,
-      });
-      return { title: found.title, differs: usual?.workId !== workId };
+      return { title: found.title, differs: selectedWork.id() !== workId };
     },
   });
   workChatPanel.setTourSpotlight(actionSpotlight);
@@ -4634,33 +4658,14 @@ export async function activate(
     registry.onDidChange(() => spotlightRequests.refresh())
   );
 
-  /*
-    **画面で指している作品を、作品を訊く場面の当てどころにする**（0.75.4。
-    設計書6.68.2／6.104）。
-
-    **見えているものだけを渡す。** 畳んだツリーの選択や、閉じた相談の対象は
-    作者の目に入っていない——そこから当てると、作者から見れば
-    「関係のない作品が勝手に選ばれた」ことになる。
-  */
-  workTargetHints = () => ({
-    treeSelectedId: worksView?.visible
-      ? worksView.selection.find(
-          (item): item is WorkNode => item.type === "work"
-        )?.work.id
-      : undefined,
-    chatTargetId: workChatPanel.isVisible()
-      ? workChatPanel.currentWorkId()
-      : undefined,
-    // 相談から光らせた詳細メニューの項目を押した1回（作者の判断 2026-11-01）。
-    // 相談の作品と同じときだけ（相談で作品を替えたあとの古い値は使わない）
-    spotlightWorkId:
-      spotlightWorkHint !== undefined &&
-      spotlightWorkHint === workChatPanel.currentWorkId()
-        ? spotlightWorkHint
-        : undefined,
-  });
-  // 詳細メニューから押したときの、選ぶ画面の並び（作者の判断 2026-11-02）。
-  // 並べるだけなので、見えていないツリーの選択や相談の作品も渡す
+  // 相談から光らせた項目を動かした1回（作者の判断 2026-11-01）。
+  // 相談の作品と同じときだけ（作品を替えたあとの古い値は使わない）
+  spotlightWorkIdNow = () =>
+    spotlightWorkHint !== undefined &&
+    spotlightWorkHint === workChatPanel.currentWorkId()
+      ? spotlightWorkHint
+      : undefined;
+  // 作品を選んでいないときの、選ぶ画面の並び（作者の判断 2026-11-02）
   likelyWorkHints = () => {
     const opened = activeManuscriptUri();
     return {
@@ -4670,23 +4675,21 @@ export async function activate(
       treeSelectedId: worksView?.selection.find(
         (item): item is WorkNode => item.type === "work"
       )?.work.id,
-      stepSelectedId: stepProvider.selectedWork()?.id,
-      chatTargetId: workChatPanel.currentWorkId(),
     };
   };
 
   // 原稿エディターで前に出た話も、素のエディターと同じように相談の対象にする（設計書6.25.10）
-  followChatTarget = (filePath) => {
+  followChatTarget = (filePath, restored) => {
     const document = vscode.workspace.textDocuments.find((one) => path.isSamePath(fromUri(one.uri), filePath));
     if (!document) return;
     workChatPanel.trackManuscript(document, () => {
       const caret = lastManuscriptCaret();
       return caret && path.isSamePath(caret.filePath, filePath) ? caret.line : undefined;
-    });
+    }, { restored });
   };
   // 起動の途中で前に出た面の知らせは、上を預ける前に済んでいる
   const manuscriptAtStart = vscode.window.activeTextEditor ? undefined : activeManuscriptTabUri();
-  if (manuscriptAtStart) followChatTarget(fromUri(manuscriptAtStart));
+  if (manuscriptAtStart) followChatTarget(fromUri(manuscriptAtStart), true);
 
   context.subscriptions.push(
     workChatPanel,
@@ -4706,8 +4709,7 @@ export async function activate(
       /*
         **原稿エディターのキー（Ctrl+Alt+C）からは、その原稿の作品で相談する**
         （設計書6.25.10）。前に出た話は `followChatTarget` が覚えるが、そのあとに
-        相談で別の作品を選んでいることがある。
-        違う作品のときだけ切り替える（同じなら、覚えている本文を手放さない）
+        メニューで別の作品を選んでいることがある
       */
       if (manuscriptKeyFileOf(node) !== undefined) {
         const work = (node as WorkRef).work;
@@ -4737,11 +4739,10 @@ export async function activate(
       // 開く前に、今の本文を覚えさせる（`openChat` と同じ理由）
       workChatPanel.trackEditor(vscode.window.activeTextEditor);
       /*
-        **簡単ステップメニューから来たら、選んだ作品で相談する**（作者の判断
-        2026-11-02）。ステップは作品が要る項目へ選んだ作品を渡すのに、ここが
-        引数を見ずに開いていたので、相談は前の作品のまま開いていた。
-        違うときだけ合わせる（同じなら、覚えた本文を手放さない）。開く前に
-        合わせるのは、前の作品で一瞬描かれないようにするため
+        **作品を渡されたら、その作品で相談する**（作者の判断 2026-11-02）。
+        メニューから来たときは選んだ作品なので、もう合っている。違うのは
+        右クリックなどで別の作品を指したとき。開く前に合わせるのは、前の作品で
+        一瞬描かれないようにするため
       */
       if (isWorkRefArg(node) && workChatPanel.currentWorkId() !== node.work.id) {
         await workChatPanel.focusWork(node.work);
@@ -4880,10 +4881,10 @@ export async function activate(
     // 札の「開いている作品」は登録簿から引く。作品を足し外ししたら書き直す
     listWorks: () => registry.list(),
     onDidChangeWorks: registry.onDidChange,
-    // 相談パネルで選んでいる作品（残課題 R7）。外から「いまどの作品の相談か」を
-    // 見えるようにする。書き直すのは選び直したときだけ
-    chatWorkId: () => workChatPanel.selectedWork()?.id,
-    onDidChangeChatWork: workChatPanel.onDidChangeSelectedWork,
+    // 相談の作品（残課題 R7）。外から「いまどの作品の相談か」を見えるようにする。
+    // 相談は選んだ作品で話すので（設計書6.124.5）、書き直すのは作品が替わったときだけ
+    chatWorkId: () => workChatPanel.currentWorkId(),
+    onDidChangeChatWork: (listener) => selectedWork.onDidChange(() => listener()),
     // 原稿エディターの未送信の状態（作者の裁定 2026-10-01。設計書6.25.9）。
     // 拡張機能ホストが起動し直したあと字が届かなかった件を、外から見えるようにする。
     // 書き直すのは状態が変わったときだけ（札の門が中身の同じ書き込みを止める）
@@ -6029,9 +6030,11 @@ export async function activate(
   );
 
   context.subscriptions.push(
-    registerCommand("novelai.chooseChatWork", async () => {
-      await workChatPanel.chooseWork();
-    })
+    // 相談だけの作品選択は無くした（設計書6.124.5）。宣言を消すまでの間、
+    // 押されたら共通の選ぶ窓を開く
+    registerCommand("novelai.chooseChatWork", () =>
+      vscode.commands.executeCommand("novelai.chooseStepWork")
+    )
   );
 
   /*
@@ -6065,7 +6068,7 @@ export async function activate(
         return;
       }
       if (!("work" in picked)) return;
-      stepProvider.selectWork(picked.work.id);
+      selectedWork.select(picked.work.id);
       refreshActionBadges();
     }),
     // 置いた提案の一覧と、作者の採否（読むだけ。本文の場所へ飛べる）
@@ -6082,10 +6085,15 @@ export async function activate(
     })
   );
 
-  // 簡単ステップメニューの最上段（作品選択窓）から呼ばれる。
-  // **選ぶのはIDだけ**で、実在の確認は表示のたびにメニュー側が行う
+  // 作品を選ぶ窓。簡単ステップメニューの最上段から呼ばれ、選んだ作品は
+  // メニュー・相談・作品一覧の全部に効く（設計書6.124.5）
   context.subscriptions.push(
     registerCommand("novelai.chooseStepWork", async () => {
+      // 編集者モードで選べるのは参加した作品だけ（設計書5.6.6）
+      if (isEditorMode()) {
+        await vscode.commands.executeCommand("novelai.chooseEditorWork");
+        return;
+      }
       const works = registry.list();
       if (works.length === 0) {
         vscode.window.showInformationMessage("作品が登録されていません。");
@@ -6103,10 +6111,10 @@ export async function activate(
           // Escでも閉じられるが、それを知らない人には出口が無いように見える
           cancelItem(),
         ],
-        { title: "簡単ステップメニューで使う作品" }
+        { title: "作品選択" }
       );
       if (!picked || !("work" in picked)) return;
-      stepProvider.selectWork(picked.work.id);
+      selectedWork.select(picked.work.id);
       // 作者が作品を選んだのは「作品を開いた」合図。名前が変わった話があれば訊く（6.68.2）
       void renameDriftChecker.checkOnOpen(picked.work);
       // **末尾の件数は選んだ作品のもの**なので、切り替えたら出し直す
@@ -6230,7 +6238,7 @@ export async function activate(
     registerCommand("novelai.renameWork", async (node?: WorkNode) => {
       const work = await resolveWork(node, registry, {
         title: "名前を変える作品を選択",
-        // 作品に手を加える操作なので、直前の作品を選ばれた状態にしない（J13 の広げ、2026-09-26）
+        // 作品に手を加える操作なので、選んだ作品を黙って使わない（J13 の広げ、2026-09-26）
         preferLast: false,
       });
       if (!work) return;
@@ -7752,8 +7760,8 @@ export async function activate(
       hasWork: () => registry.list().length > 0,
       /*
         はじめの案内で使う作品（設計書6.90.7）。ほかの操作と同じ決め方
-        （1作なら黙って・作品一覧で選んでいればそれ・直前の作品を先頭に）を
-        そのまま使う。案内の側で一度だけ呼ぶ
+        （1作だけならそれ・選んだ作品・無ければ選ばせる）をそのまま使う。
+        案内の側で一度だけ呼ぶ
       */
       pickWork: () =>
         resolveWork(undefined, registry, {
@@ -8586,19 +8594,30 @@ export async function activate(
         ? episodePlotChapterOfPath(openedPath)
         : null;
 
+      const openedWork =
+        openedPath && (arg instanceof vscode.Uri || openedChapter !== null)
+          ? inferredWorkOfPath(registry, openedPath)
+          : undefined;
+
+      // 作品を渡されたら（メニュー・前提の関門）それが先。開いている単話プロットで
+      // 決めるのは、渡されなかったときとファイルの右クリックだけ
       const work =
         ref?.work ??
-        (openedPath ? inferredWorkOfPath(registry, openedPath) : undefined) ??
-        (await resolveWork(
-          arg instanceof vscode.Uri ? undefined : (arg as WorkRef | undefined),
-          registry
-        ));
+        (isWorkRefArg(arg) ? arg.work : undefined) ??
+        openedWork ??
+        (await resolveWork(undefined, registry));
       if (!work) return;
 
+      // 開いている単話プロットの話数は、同じ作品のときだけ使う。
+      // 別の作品の話数で走らせると、頼んでいない話を検査する
+      const chapterHere =
+        openedChapter !== null && openedWork?.id === work.id
+          ? openedChapter
+          : undefined;
       const target = ref
         ? { chapter: ref.chapter, check: ref.check }
         : await pickEpisodePlotTarget(work, {
-            ...(openedChapter === null ? {} : { chapter: openedChapter }),
+            ...(chapterHere === undefined ? {} : { chapter: chapterHere }),
           });
       if (!target) return;
 
@@ -8934,8 +8953,8 @@ export async function activate(
     旧「ターゲット読者診断」はそのまま残してあり、旧「ターゲットシート」
     「3つの輪」はここへ転送する（上）。
 
-    作品は `resolveWork` が決める——相談から入れば相談の対象の作品を
-    そのまま使い、選び直させない（0.75.4 の `pickHintedWork`）。
+    作品は `resolveWork` が決める——相談から入れば、相談と同じ「選んだ作品」を
+    そのまま使い、選び直させない（設計書6.124.5）。
 
     **結末を名乗って返す**（手順書きの段。`core/procedures.ts`）。
   */
@@ -9761,7 +9780,7 @@ export async function activate(
           focusPath = activePath;
         }
       }
-      // 原稿のバイトを書き換えるので、直前の作品を黙って使わない（改行の統一と同じ）
+      // 原稿のバイトを書き換えるので、選んだ作品を黙って使わない（改行の統一と同じ）
       work ??= await resolveWork(undefined, registry, { preferLast: false });
       if (!work) return;
       useLogFile(work.folderPath);
@@ -9958,8 +9977,8 @@ export async function activate(
         // 参加で登録した印（編集者メニューは、この印のある作品だけを出す。設計書5.6.6）。
         // もう参加していた作品にも付ける（0.127.x までに参加した作品は印が無い）
         if (!joined.work.joinedAsEditor) await registry.markJoinedAsEditor(joined.work.id);
-        // 参加した作品（もう参加していた作品）を、編集者メニューの選んだ作品にする
-        stepProvider.selectWork(joined.work.id);
+        // 参加した作品（もう参加していた作品）を選ぶ
+        selectedWork.select(joined.work.id);
       }
     }),
     // 編集部との連携を解除する（作者モード専用。決裂したときの、作者側からの解除）
@@ -10192,7 +10211,7 @@ export async function activate(
     */
     registerCommand("novelai.postingAndReaders", async (node?: WorkNode) => {
       // 中に新話投稿（作品に手を加える操作。`preferLast: false`）があるので、入口でも
-      // 直前の作品を先頭にしない（Enter だけで別の作品の投稿へ進まないため）
+      // 選んだ作品を黙って使わない（別の作品の投稿へ進まないため）
       const work = await resolveWork(node, registry, { preferLast: false });
       if (!work) return;
       const picked = await showQuickPickKeepingFocus(
@@ -11065,6 +11084,7 @@ function findWorkForPath(
  */
 function workOfCommandArgs(
   registry: WorkRegistry,
+  command: string,
   args: readonly unknown[]
 ): WorkEntry | undefined {
   const first = args[0];
@@ -11082,16 +11102,27 @@ function workOfCommandArgs(
       return candidate as WorkEntry;
     }
   }
-  // 原稿エディタ（WebView）で書いているときも、その作品を見る
-  // （`activeTextEditor` だけだと原稿エディタでは空になる）
-  // 詳細メニューから押したときは、作品は選ぶ画面で決まる（作者の判断
-  // 2026-11-02）。ここで原稿の作品を当てると、選ぶ前の作品で種類の関門が止める
-  const opened = detailMenuAsk === undefined ? activeManuscriptUri() : undefined;
+  const works = registry.list();
+  if (findAction(command)?.requiresWork) {
+    // 作品を渡されない操作は選んだ作品で動く（設計書6.124.5）。関門も同じ作品を見る。
+    // 選んでいなければ、作品は選ぶ画面で決まる
+    const decision = decideWorkTarget({
+      registeredIds: works.map((work) => work.id),
+      selectedWorkId: selectedWorkNow?.id(),
+      spotlightWorkId: spotlightWorkIdNow?.(),
+      fromMenu: detailMenuAsk !== undefined,
+    });
+    return decision.kind === "use"
+      ? works.find((work) => work.id === decision.workId)
+      : undefined;
+  }
+  // 開いているファイルに効く操作。原稿エディタ（WebView）で書いているときも、
+  // その作品を見る（`activeTextEditor` だけだと原稿エディタでは空になる）
+  const opened = activeManuscriptUri();
   if (opened) {
     const found = findWorkForPath(registry, fromUri(opened));
     if (found) return found;
   }
-  const works = registry.list();
   return works.length === 1 ? works[0] : undefined;
 }
 
@@ -11294,25 +11325,26 @@ function reportTypoCheckResult(
 }
 
 /**
- * いま画面で「この作品」と指しているものを訊く口（設計書6.68.2）。
+ * 選んだ作品（設計書6.124.5）。
  *
- * **`resolveWork` はモジュールの関数で、画面を持たない。** ツリーも相談
- * パネルも `activate()` の中にしか無いので、起動のときにここへ訊き方だけを
- * 預ける。預ける前（起動の途中）は `undefined` で、これまでどおり作者に訊く。
+ * **`resolveWork` はモジュールの関数で、画面を持たない。** 実体は `activate()` の中で
+ * 作るので、起動のときにここへ預ける。預ける前（起動の途中）は `undefined` で、作者に訊く。
  */
-let workTargetHints:
-  | (() => {
-      treeSelectedId?: string;
-      chatTargetId?: string;
-      spotlightWorkId?: string;
-    })
-  | undefined;
+let selectedWorkNow: SelectedWork<WorkEntry> | undefined;
+
+/** 相談から光らせた項目を動かした1回だけ、相談の作品のIDを返す口（同じく起動のときに預ける） */
+let spotlightWorkIdNow: (() => string | undefined) | undefined;
+
+/** 詳細メニューから押した操作へ渡す、選んだ作品。渡さないなら undefined */
+function selectedWorkRefFor(command: string): WorkRef | undefined {
+  const work = selectedWorkNow?.work();
+  return work && detailMenuPassesWork(command) ? { type: "work", work } : undefined;
+}
 
 /**
  * 作品を選ぶ画面で上に置く手がかりを訊く口（作者の判断 2026-11-02）。
  *
- * `workTargetHints` と違い、**見えていないものも渡す**。こちらは推し量って
- * 走らせるためではなく、選ぶ画面の並びを決めるだけなので、外れても作者が
+ * 推し量って走らせるためではなく、選ぶ画面の並びを決めるだけなので、外れても作者が
  * 見て選び直せる。預ける前（起動の途中）は並びを変えない。
  */
 let likelyWorkHints: (() => LikelyWorkHints) | undefined;
@@ -11323,13 +11355,15 @@ let likelyWorkHints: (() => LikelyWorkHints) | undefined;
  * 原稿エディターは相談パネルより先に登録され、開き直しでは起動の途中に前へ出た知らせが届く。
  * パネルを直に指すと、まだ作られていないものを触って落ちるので、作ったあとに預ける。
  */
-let followChatTarget: ((filePath: string) => void) | undefined;
+let followChatTarget:
+  | ((filePath: string, restored?: boolean) => void)
+  | undefined;
 
 /**
- * いま押された操作が、詳細メニューから作品を渡さずに押されたものか
- * （作者の判断 2026-11-02。`core/workTarget.ts` の `DETAIL_MENU_ARGS`）。
+ * いま押された操作が、詳細メニューから押されたのに渡す作品が無かったものか
+ * （作品を選んでいない。`core/workTarget.ts` の `DETAIL_MENU_ARGS`）。
  *
- * 入っているあいだに作品を決める所（`resolveWork`）が呼ばれたら、推し量らずに
+ * 入っているあいだに作品を決める所（`resolveWork`）が呼ばれたら、
  * 選ぶ画面を出す。**最初の1回で使い切る**——コマンドが作品を決めたあとに
  * 呼ぶ別の処理まで訊き直さないため。入れ物は押されるたびに作り、
  * 包みが終わるときに自分の入れ物だけを片づける（`spotlightWorkHint` と同じ形）。
@@ -11348,11 +11382,12 @@ interface ResolveWorkOptions {
   annotate?: (work: WorkEntry) => Promise<{ note?: string; order?: number }>;
   title?: string;
   /**
-   * 選ぶ一覧で、**直前に使った作品を一番上・選ばれた状態**にする
-   * （作者の裁定 J13、2026-09-26）。決まった作品は「直前の作品」として覚える。
+   * 作品を渡されずに動いたとき、訊かずに選んだ作品を使ってよいか（設計書6.124.5）。
+   * 使った作品には「推し量った」印が付く。
    *
-   * **既定で付く**（省けば true。作者の裁定 J13 の広げ、2026-09-26「作品を選ぶ操作すべてに広げる」）。
-   * 作品に手を加える操作（作品名の変更・改行の統一・投稿）だけ false を渡し、押し間違いで別の作品に手を入れないようにする。
+   * **省けば true。** 作品に手を加える操作（作品名の変更・改行の統一・投稿）だけ
+   * false を渡し、押し間違いで別の作品に手を入れないようにする。このときは必ず訊き、
+   * 一覧の並びも変えない（Enter だけで進むと、訊いた意味が無くなる）。
    */
   preferLast?: boolean;
   /**
@@ -11364,18 +11399,6 @@ interface ResolveWorkOptions {
    */
   ignoreFocusOut?: boolean;
 }
-
-/**
- * 「直前に使った作品」を覚える口（J13）。
- *
- * **覚える場所は簡単ステップメニューの「選択作品」1つだけ。** 機能ごとに
- * 別々に覚えると、誤字脱字で選んだ作品と伏線で選んだ作品がずれ、
- * どちらが「直前」なのか作者から見えなくなる。ステップメニューは
- * `activate()` の中にしか無いので、起動のときに預ける（預ける前は覚えない）。
- */
-let lastWorkMemory:
-  | { get(): string | undefined; set(id: string): void }
-  | undefined;
 
 /**
  * コマンドへ「この作品で」と指定するための最小の入れ物。
@@ -11460,15 +11483,13 @@ function activePostingCopyWork(registry: WorkRegistry): WorkEntry | undefined {
  *
  * **引き方を1か所に置く。** 普通のエディタ（`activePostingCopyWork`）と
  * 原稿エディタ（`ManuscriptEditorDeps.workOf`）が別々に引くと、同じ操作の
- * 結果が画面によって変わる。比べ方は前方一致では足りない（`isInsideWork`）。
+ * 結果が画面によって変わる。入れ子の作品では内側を選ぶ（`findWorkForPath`）。
  */
 function workOfPath(
   registry: WorkRegistry,
   filePath: string
 ): WorkEntry | undefined {
-  return registry
-    .list()
-    .find((entry) => isInsideWork(entry.folderPath, filePath));
+  return findWorkForPath(registry, filePath);
 }
 
 /**
@@ -11524,22 +11545,21 @@ async function resolveWork(
   const work = await resolveWorkUnrouted(node, registry, options);
   // 取りやめたときは向け直さない（何も起きていないので、記録も無い）
   if (work) useLogFile(work.folderPath);
-  /*
-    **決まった作品を「直前の作品」として覚える**（J13）。一覧から選んだときに
-    限らず、右クリックや作品一覧の選択で決まったときも覚える——作者から見て
-    「直前に使った作品」はどの決め方でも同じ作品だから。
-    変わらないときは書かない（ステップメニューの描き直しを起こさない）。
-    **1作品しか無いときは覚えない**——選ぶ場面が無いので覚える意味が無く、
-    これまでの振る舞い（ステップメニューの表示を含む）を変えないため
-  */
-  if (
-    work &&
-    (options.preferLast ?? true) &&
-    registry.list().length > 1 &&
-    lastWorkMemory?.get() !== work.id
-  ) {
-    lastWorkMemory?.set(work.id);
-  }
+  return work;
+}
+
+/**
+ * 選ぶ一覧で作者が選んだ作品を、選んだ作品にする（設計書6.124.5）。
+ *
+ * 一覧が出るのは作品を選んでいないときなので、覚えないと次の操作でもう一度訊く。
+ * **右クリックや知らせから渡された作品では替えない。** 別の作品に1回だけ何かをした
+ * つもりなのに、相談やメニューの作品まで替わってしまう
+ */
+function rememberPickedWork(
+  work: WorkEntry | undefined,
+  options: ResolveWorkOptions
+): WorkEntry | undefined {
+  if (work && (options.preferLast ?? true)) selectedWorkNow?.select(work.id);
   return work;
 }
 
@@ -11557,101 +11577,70 @@ async function resolveWorkUnrouted(
   }
 
   /*
-    **画面で既に指している作品があれば、選び直させない**（0.75.4。
-    設計書6.68.2／6.104）。
-
-    作者の指摘：相談パネルから案内の札でターゲット読者診断へ入ると、
-    **いま相談している作品をもう一度選ばされる**。引数の無い呼び出しは
-    「作品が分からない」と決めつけていたが、画面には作品名が出ている。
-
-    順（引数 → ツリーの選択 → 相談の対象 → 訊く）は `pickHintedWork` が持つ
-    （相談から光らせた詳細メニューの項目を押した1回だけは、相談の作品が先。6.104）。
-    **見えているものだけを当てにする**——畳んだままのツリーや、閉じた相談の
-    選択は、作者の目には入っていない。外すと別の作品の資料が書き換わる。
+    順（1作品だけ → 光らせた項目の作品 → 選んだ作品 → 訊く）は `decideWorkTarget` が
+    持つ（設計書6.124.5）。詳細メニューの印を使うのは最初の1回だけ——コマンドが作品を
+    決めたあとに呼ぶ別の処理まで訊き直さない
   */
-  /*
-    **詳細メニューから押したときは推し量らず、毎回選ばせる**（作者の判断
-    2026-11-02。`detailMenuAsk`）。使うのは最初の1回だけ——コマンドが作品を
-    決めたあとに呼ぶ別の処理まで訊き直さない。1作品しか無いときは選ぶ相手が
-    いないので、これまでどおり訊かない
-  */
-  const askFromMenu = detailMenuAsk !== undefined;
+  const fromMenu = detailMenuAsk !== undefined;
   detailMenuAsk = undefined;
-  const hinted = askFromMenu
-    ? works.length === 1
-      ? { workId: works[0].id, source: "single" as const }
-      : undefined
-    : pickHintedWork({
-        registeredIds: works.map((work) => work.id),
-        ...workTargetHints?.(),
-      });
-  if (hinted) {
-    const found = works.find((work) => work.id === hinted.workId);
+  const decision = decideWorkTarget({
+    registeredIds: works.map((work) => work.id),
+    selectedWorkId: selectedWorkNow?.id(),
+    spotlightWorkId: spotlightWorkIdNow?.(),
+    fromMenu,
+    preferLast: options.preferLast,
+  });
+  if (decision.kind === "use") {
+    const found = works.find((work) => work.id === decision.workId);
     /*
-      **推し量った作品には印を付けて返す**（作者の裁定、2026-09-23）。
-      作品一覧の行を誤って選んでいただけで、「以降は訊かない」の確認が
-      黙って通り、1時間30分の抽出が別の作品で走りうる。印の付いた作品は、
-      覚えていても確認が出る（`views/notify.ts` の `confirmRun`）。
-
-      **1作品しか無いときは付けない。** 取り違える相手がいない
+      **推し量った作品には印を付けて返す**（作者の裁定、2026-09-23）。印の付いた
+      作品は、「以降は訊かない」を選んであっても確認が出る（`views/notify.ts` の
+      `confirmRun`）。選んだ作品を見落としたまま、長い処理が黙って走るのを防ぐ
     */
     if (found) {
-      return hinted.source === "single"
-        ? found
-        : markInferredWork(found, hinted.source);
+      return decision.inferred
+        ? markInferredWork(found, decision.inferred)
+        : found;
     }
   }
 
   const title = options.title ?? "作品を選択";
   if (!options.annotate) {
     /*
-      **直前の作品を一番上へ**（J13）。VS Code の一覧は先頭が選ばれた状態で
-      開くので、同じ作品なら Enter だけで進める。一覧を出さずに進めないのは、
-      作品を替えたつもりで替え忘れたとき、別の作品で検知が走るため。
-      （補足付きの一覧〈annotate〉は「溜まっている作品を上」の並びを
-      持っているので、ここでは触らない。いま preferLast と併せて使う所は無い）
-    */
-    /*
-      **詳細メニューから押したときは、いまいちばんありそうな作品を上へ**
-      （作者の判断 2026-11-02）。書いている原稿 → 作品一覧の選択 → 簡単ステップ
-      メニューの選択 → 相談の作品の順。上に置いた理由は説明欄に出す。
+      **いちばんありそうな作品を上へ**（作者の判断 2026-11-02）。書いている原稿 →
+      作品一覧で選んでいる行の順。VS Code の一覧は先頭が選ばれた状態で開くので、
+      当たっていれば Enter だけで進める。
       作品に手を加える操作（`preferLast: false`）は並べ替えない——Enter だけで
-      別の作品に手が入るのを避ける理由は、直前の作品のときと同じである
+      別の作品に手が入るのを避けるため。
+      （補足付きの一覧〈annotate〉は「溜まっている作品を上」の並びを持っている）
     */
-    const likely =
-      askFromMenu && (options.preferLast ?? true)
-        ? orderByLikelyWork(works, likelyWorkHints?.() ?? {})
-        : undefined;
-    const { ordered, lastFirst } = likely
-      ? { ordered: likely.map((entry) => entry.work), lastFirst: false }
-      : (options.preferLast ?? true)
-        ? orderByLastWork(works, lastWorkMemory?.get())
-        : { ordered: works, lastFirst: false };
+    const ordered = orderByLikelyWork(
+      works,
+      (options.preferLast ?? true) ? (likelyWorkHints?.() ?? {}) : {}
+    );
     const picked = await showQuickPickKeepingFocus(
       [
-        ...ordered.map((w, index) => {
-          const reason = likely?.[index]?.reason;
-          return {
-            label: abbreviateTitle(w.title),
-            // 先頭に置いた理由を見せる。黙って並びが変わると、作者には
-            // 登録順が崩れたように見える
-            description: reason
-              ? `${describeLikelyWorkReason(reason)}　${w.folderPath}`
-              : lastFirst && index === 0
-                ? `前回の作品　${w.folderPath}`
-                : w.folderPath,
-            // 省略したときだけ全文を添える。短い題にまで2行目を足すと、
-            // 選ぶだけの窓が縦に伸びて読みにくくなる
-            detail: isAbbreviated(w.title) ? w.title : undefined,
-            work: w,
-          };
-        }),
+        ...ordered.map(({ work: w, reason }) => ({
+          label: abbreviateTitle(w.title),
+          // 先頭に置いた理由を見せる。黙って並びが変わると、作者には
+          // 登録順が崩れたように見える
+          description: reason
+            ? `${describeLikelyWorkReason(reason)}　${w.folderPath}`
+            : w.folderPath,
+          // 省略したときだけ全文を添える。短い題にまで2行目を足すと、
+          // 選ぶだけの窓が縦に伸びて読みにくくなる
+          detail: isAbbreviated(w.title) ? w.title : undefined,
+          work: w,
+        })),
         // Escでも閉じられるが、それを知らない人には出口が無いように見える
         cancelItem(),
       ],
       { title, ignoreFocusOut: options.ignoreFocusOut }
     );
-    return picked && "work" in picked ? picked.work : undefined;
+    return rememberPickedWork(
+      picked && "work" in picked ? picked.work : undefined,
+      options
+    );
   }
 
   const notes = await Promise.all(works.map((work) => options.annotate!(work)));
@@ -11675,5 +11664,8 @@ async function resolveWorkUnrouted(
     [...items, cancelItem()],
     { title, ignoreFocusOut: options.ignoreFocusOut }
   );
-  return picked && "work" in picked ? picked.work : undefined;
+  return rememberPickedWork(
+    picked && "work" in picked ? picked.work : undefined,
+    options
+  );
 }

@@ -33,3 +33,25 @@ export function menuVersionLabel(version: string | undefined): string | undefine
   // 先頭の「v」を二重に付けない（package.json が "v1.2.3" で来ても耐える）
   return trimmed.startsWith("v") ? trimmed : `v${trimmed}`;
 }
+
+/**
+ * 詳細メニューの見出しの脇に出す字（設計書6.124.5）。
+ *
+ * 詳細メニューの操作は、訊かずに選んだ作品で動く。**どの作品で動くのかを、メニューを
+ * どこまで送っても見える所に出す**——見出しは送っても隠れない。作品名を先に置くのは、
+ * 列が狭いと右から切れるため（バージョンは「ヘルプ」からも確かめられる）。
+ *
+ * @param work 選んだ作品の題（省略済み）。選んでいなければ undefined
+ */
+export function detailMenuDescription(
+  work: string | undefined,
+  hasAnyWork: boolean,
+  version: string | undefined
+): string | undefined {
+  // 作品が1つも無ければ、選びようがないので言わない
+  const name = work ?? (hasAnyWork ? "作品未選択" : undefined);
+  const parts = [name, menuVersionLabel(version)].filter(
+    (part): part is string => part !== undefined
+  );
+  return parts.length > 0 ? parts.join("　") : undefined;
+}

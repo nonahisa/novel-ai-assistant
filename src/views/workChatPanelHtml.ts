@@ -45,7 +45,6 @@ import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
  */
 const TOOLBAR_HTML = `<div id="toolbar">
   <div class="row">
-    <button class="action secondary" id="choose-work">作品を選ぶ</button>
     <button class="action secondary" id="save-note">会話をメモに保存</button>
     <button class="action secondary" id="open-manual">使い方を開く</button>
   </div>
@@ -561,7 +560,6 @@ let thought = '';
 const THOUGHT_TAIL = 120;
 const hintEl = document.getElementById('hint');
 // ツールバーは大きく開いたときにしか無い。**必ず有無を確かめてから使う**
-const chooseWorkEl = document.getElementById('choose-work');
 const saveNoteEl = document.getElementById('save-note');
 const openManualEl = document.getElementById('open-manual');
 const quickRunListEl = document.getElementById('quickrun-list');
@@ -1262,11 +1260,6 @@ clearEl.addEventListener('click', () => {
 });
 
 // ツールバーは大きく開いたときにしか無い
-if (chooseWorkEl) {
-  chooseWorkEl.addEventListener('click', () => {
-    vscode.postMessage({ type: 'chooseWork' });
-  });
-}
 if (saveNoteEl) {
   saveNoteEl.addEventListener('click', () => {
     vscode.postMessage({ type: 'saveNote' });

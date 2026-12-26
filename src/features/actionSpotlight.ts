@@ -39,23 +39,15 @@ import { SpotlightWorkBinding } from "../core/spotlightWork";
  *
  * ## 相談から光らせるときは、作品を揃える（作者の報告、2026-10-31）
  *
- * 相談の作品は「教科書チート」だったのに、光らせた簡単ステップメニューの
- * 項目を押すと別の作品で走った。簡単ステップメニューは自分で作品を覚えて
- * いて（`novelai.stepMenu.selectedWorkId`）、光らせても替わらなかった。
- * 相談は `show` に作品を添え、**簡単ステップメニューで光らせる操作なら、
- * メニューの作品をそちらへ合わせる**（`StepMenuProvider.alignWorkForSpotlight`）。
- * 合わせたことは `alignedWork` で返し、相談が会話に1行出す
- * （最上段の「選択作品：」の行も描き直しで替わる）。
+ * 相談の作品は「教科書チート」だったのに、光らせた項目を押すと別の作品で走った。
+ * いまは相談もメニューも同じ「選んだ作品」を読むので（設計書6.124.5）、ふだんは
+ * 揃っている。相談は今も `show` に作品を添え、違っていたときだけ選んだ作品を
+ * 合わせて（`StepMenuProvider.alignWorkForSpotlight`）、`alignedWork` で返す。
  *
- * ## 詳細メニューで光らせたときも、相談の作品で走らせる（作者の判断、2026-11-01）
- *
- * 詳細メニューの項目は作品を持たず、押すと `pickHintedWork`（作品一覧の選択 →
- * 相談の作品 → 訊く）で決まる。作品一覧で別の作品を選んでいると、相談から
- * 光らせた項目がそちらで走っていた。**作品一覧の選択は動かさず**、光らせた
- * 項目に相談の作品を結んでおき（`SpotlightWorkBinding`）、押された1回だけ
- * `extension.ts` の包みが `takeWorkFor` で受け取って当てどころの先頭に置く。
- * 結ぶのは作品の要る項目（`requiresWork`）だけ。押せば別の作品で走るはずだった
- * ときは `detailWork` で返し、相談が会話に1行出す。
+ * 詳細メニューの作品の要る項目（`requiresWork`）には、相談の作品を結んでおき
+ * （`SpotlightWorkBinding`）、動かした1回だけ `extension.ts` の包みが
+ * `takeWorkFor` で受け取る。結ばなければ別の作品で走るはずだったときは
+ * `detailWork` で返し、相談が会話に1行出す。
  */
 export type SpotlightResult =
   | {

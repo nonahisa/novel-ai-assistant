@@ -262,11 +262,11 @@ export class ActionListProvider implements vscode.TreeDataProvider<ActionNode> {
     item.resourceUri = actionResourceUri(node);
     if (enabled) {
       /*
-        **作品が要る操作には「詳細メニューから押した」印を渡す**（作者の判断
-        2026-11-02）。受けた側は毎回作品を選ばせ、いちばんありそうな作品を上に置く
-        （`core/workTarget.ts` の `orderByLikelyWork`）。印はコマンド登録の包みが
-        外すので、この拡張機能の命令（`novelai.`）にだけ付ける——VS Code 本体の
-        命令へ渡すと、知らない引数として届く
+        **作品が要る操作には「詳細メニューから押した」印を渡す。** コマンド登録の
+        包みが、押した時点の選んだ作品に替えて、訊かずに動かす（設計書6.124.5。
+        `core/workTarget.ts` の `DETAIL_MENU_SOURCE`）。この拡張機能の命令
+        （`novelai.`）にだけ付ける——VS Code 本体の命令へ渡すと、知らない引数
+        として届く
       */
       item.command =
         action.requiresWork && action.command.startsWith("novelai.")

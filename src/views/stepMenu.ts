@@ -9,6 +9,7 @@ import { readWorkFormat } from "../core/workFormatStore";
 import type { WorkKindKey } from "../core/workKind";
 import { readWorkKind } from "../core/workKindStore";
 import { processCommandsUsableHere } from "../core/processAvailability";
+import { resolveSelectedWork } from "../core/selectedWork";
 import {
   isCommandVisibleForColumn,
   isCommandVisibleForKind,
@@ -266,21 +267,6 @@ export const STEP_SELECT_HINT = "最上段で作品を選ぶと使えます";
 const PLACEHOLDER_DESCRIPTION = "予定";
 
 /**
- * いま対象になっている作品。**表示のたびに導く。**
- *
- * 覚えているのはIDだけなので、作品が登録から消えていれば未選択へ戻す。
- * 1件しか無ければ選ぶ手間を取らせない。
- */
-export function resolveSelectedWork(
-  works: readonly WorkEntry[],
-  savedId: string | undefined
-): WorkEntry | undefined {
-  if (works.length === 0) return undefined;
-  if (works.length === 1) return works[0];
-  return works.find((work) => work.id === savedId);
-}
-
-/**
  * 最上段に出す文言。
  *
  * **題は省略する**（作者の裁定、2026-09-06。設計書6.70）。作品名は
@@ -400,10 +386,10 @@ export function restoreExpandedSteps(saved: string[]): Set<string> {
 }
 
 /**
- * 選んだ作品の保存先。
+ * 選んだ作品を読み書きする口。
  *
- * `GroupStateStore` と同じく、VS Code の globalState をそのまま受け取らず
- * 細い口にする（この判断をテストできるようにするため）。
+ * **このメニューは作品を覚えない。** 製品では `core/selectedWork.ts` の1つだけの
+ * 「選んだ作品」につなぐ（設計書6.124.5）。`get` は覚えの生の値を返す
  */
 export interface StepWorkStore {
   get(): string | undefined;
@@ -590,12 +576,14 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
   }
 
   /**
-   * 相談から項目を光らせる前に、選んでいる作品を相談の作品へ合わせる
-   * （作者の報告、2026-10-31。設計書6.104）。
+   * 相談から項目を光らせる前に、選んだ作品が相談の作品と同じかを確かめ、
+   * 違えば合わせる（作者の報告、2026-10-31。設計書6.104）。
    *
-   * 相談の対象は「教科書チート」なのに、光らせた項目を押すと、
-   * このメニューが覚えていた別の作品で走った。光らせるのは「これを押して」
-   * という案内なので、**押したら相談の作品で走る**ように揃える。
+   * 相談もこのメニューも同じ「選んだ作品」を読むので（設計書6.124.5）、ふだんは
+   * 何も替わらない。メニューで選び直せば、相談の作品も一緒に替わる——以前は
+   * 「会話と資料の反映先が食い違う」として替えなかったが、替えないほうが、見えている
+   * 作品と違う作品について答えることになった。会話が別の作品のものになったときの
+   * 食い違いは、反映と保存の前に相談の側が止める（`isHistoryAbout`）。
    *
    * 合わせないとき（undefined を返す）：
    * - もとから同じ作品（黙って光らせるだけでよい）
@@ -608,10 +596,6 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
    *
    * **タイプを読み終えてから返す。** 読み終える前に探すと、絞る前の並びで
    * 節点を探してしまい、描き直した木に無い行を光らせにいく。
-   *
-   * 逆向き（このメニューで選び直したら相談の作品も替える）はしない——
-   * 相談の作品が黙って替わると、会話と資料の反映先が食い違う（`extension.ts`
-   * の `CHAT_WORK_KEY`）。
    */
   async alignWorkForSpotlight(
     workId: string,
@@ -728,8 +712,14 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
     if (!node) {
       // **作品のタイプを読み終えてから並べる。** 読み終えてから
       // 「並べ直して」と知らせる形は、本体の描画と重なって木を止めた
-      // （`loadSelectedFormat` の説明）
-      await this.loadSelectedFormat();
+      // （`loadSelectedFormat` の説明）。
+      // **読んでいる間に作品が替わっていたら、替わったあとの作品を読む。**
+      // 読み込みの遅い前の作品の並びを、新しい作品の名前の下へ出さないため
+      for (;;) {
+        const id = this.selectedWork()?.id;
+        await this.loadSelectedFormat();
+        if (this.selectedWork()?.id === id) break;
+      }
       // **最上段は作品選択窓。** 下に並ぶものが何に効くのかを、
       // 押す前に見えるようにする
       return [
@@ -777,14 +767,14 @@ export class StepMenuProvider implements vscode.TreeDataProvider<StepNode> {
           "・「1. 作品登録」から登録すると、下の操作が使える"
         : // 切った題の全文はここに出す（切りっぱなしにしない）
           (view.fullTitle ? `**${view.fullTitle}**\n\n` : "") +
-            "下に並ぶ操作は、ここで選んだ作品にだけ効く\n\n" +
+            "ここで選んだ作品が、メニューと相談の作品になる\n\n" +
             "・押すと、登録している作品から選び直せる"
     );
     // 作品が無いときは押しても選ぶものが無い。押せなくして理由を description に出す
     if (works.length > 0) {
       item.command = {
         command: STEP_WORK_COMMAND,
-        title: "簡単ステップメニューの作品を選ぶ",
+        title: "作品選択",
       };
     }
     return item;

@@ -29,7 +29,7 @@ import {
   REQUIRES_WORK_HINT,
   type ActionItem,
 } from "../core/actionTree";
-import { resolveSelectedWork } from "./stepMenu";
+import { resolveSelectedWork } from "../core/selectedWork";
 
 /**
  * 編集者メニュー（作者の指示 2026-11-05 夜。設計書5.6.6）。
@@ -68,7 +68,7 @@ export type EditorMenuNode =
   | { type: "help" }
   | { type: "back" };
 
-/** 選んだ作品の覚え（簡単ステップメニューと同じ「選択作品」を分け合う） */
+/** 選んだ作品を読み書きする口。製品では `core/selectedWork.ts` の1つにつなぐ（設計書6.124.5） */
 export interface EditorWorkSelection {
   get(): string | undefined;
   set(id: string | undefined): void;
@@ -225,8 +225,15 @@ export class EditorMenuProvider implements vscode.TreeDataProvider<EditorMenuNod
   async getChildren(node?: EditorMenuNode): Promise<EditorMenuNode[]> {
     if (!node) {
       const works = await this.editorWorks();
-      const work = this.selectedWork();
-      if (work) await this.load(work);
+      let work = this.selectedWork();
+      // 読んでいる間に作品が替わっていたら、替わったあとの作品を読む。前の作品の
+      // 進み具合を、新しい作品の名前の下へ出さないため（設計書6.124.5）
+      while (work) {
+        await this.load(work);
+        const now = this.selectedWork();
+        if (now?.id === work.id) break;
+        work = now;
+      }
       const steps = EDITOR_STEP_DEFS.map((def) => ({ type: "step" as const, def }));
       const tail: EditorMenuNode[] = [{ type: "help" }, { type: "back" }];
       // 作品がまだ無いときは「招待から作品を追加」だけを一番上に出す（作者の指示）
