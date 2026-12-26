@@ -137,6 +137,25 @@ export async function copiedEpisodeDoubt(
   }
 }
 
+/**
+ * 「どの話まで出したか」の一覧で線を引ける話か（投稿キットの `settleDoubts` と同じ判定）。1ファイルに全話が入った
+ * 原稿と、話の並びに無い話では引けない。調べられなければ引けないとみなす（一覧を出さず、2択だけで訊く）
+ */
+export async function canDrawPostedRange(work: WorkEntry, copied: CopiedEpisode): Promise<boolean> {
+  const target = copied.collected ? undefined : targetOf(work, copied);
+  if (!target) return false;
+  try {
+    const { episodes } = await scanWork(work);
+    return episodes.some(
+      (episode) => episode.collectedCount === null && episodePathFor(work.folderPath, episode.filePath) === target.episodePath
+    );
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("投稿サイト用のコピー：話の並びの読み込み", { work: work.title, error });
+    return false;
+  }
+}
+
 function targetOf(work: WorkEntry, copied: CopiedEpisode): PostingEpisodeTarget | undefined {
   if (!copied.sourcePath) return undefined;
   return {

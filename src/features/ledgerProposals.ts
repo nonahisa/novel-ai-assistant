@@ -231,7 +231,7 @@ async function writeLedger(
     case "foreshadowStatus": {
       const loaded = await createForeshadowStore(work).loadAll();
       const current = loaded.records.find((record) => record.id === proposal.foreshadowId);
-      const refused = checkForeshadowStatus(current, proposal);
+      const refused = checkForeshadowStatus(current, proposal, loaded.records);
       if (refused || !current) return { ok: false, reason: refused };
       await saveOrUpdateForeshadow(work, current, {
         status: proposal.status,

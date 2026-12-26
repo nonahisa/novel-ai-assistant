@@ -304,6 +304,40 @@ describe("投稿ページを開くボタン", () => {
       expect(env.opened).toEqual(opened);
     });
 
+    it("「どの話まで」の一覧で選ぶと、選んだ話までを記録して、その話の画面を開く", async () => {
+      seed([post("本文/第3話.txt")]);
+      disk.set(Uri.file(nodePath.join(work.folderPath, "本文", "第2話.txt")).fsPath, new TextEncoder().encode("本文\n"));
+      workspace.fs = memoryFs(disk);
+      window.showQuickPick = (async (items: Record<string, unknown>[]) => {
+        asked += 1;
+        return items.find((item) => item.range === true) ?? items.find((item) => item.upto === 2);
+      }) as never;
+      await copy("カクヨムの投稿ページを開く");
+      // 一覧の部品は、押したときに初めて読む。混んでいると1秒では足りない
+      await vi.waitFor(() => expect(env.opened).toEqual([MANAGE]), { timeout: 20_000 });
+      expect(asked).toBe(2);
+      expect(new TextDecoder().decode(disk.get(ledgerPath))).toContain("本文/第2話.txt");
+    }, 30_000);
+
+    it.each([
+      ["1ファイルに全話が入った原稿の範囲", "全話.txt"],
+      ["話の並びに無い話", "番外.txt"],
+    ])("%sを写したときは、「どの話まで」を出さない。選べたとしても、何も開かない", async (_name, file) => {
+      seed([post("本文/第3話.txt")]);
+      const shown: Record<string, unknown>[][] = [];
+      window.showQuickPick = (async (items: Record<string, unknown>[]) => {
+        shown.push(items);
+        return undefined;
+      }) as never;
+      await copy("カクヨムの投稿ページを開く", { sourcePath: nodePath.join(work.folderPath, "本文", file) });
+      await vi.waitFor(() => expect(shown).toHaveLength(1), { timeout: 20_000 });
+      expect(shown[0].some((item) => item.range === true)).toBe(false);
+      expect(env.opened).toEqual([]);
+      const { drawPostedRange } = await import("../../../src/features/postingKit");
+      expect(await drawPostedRange(work, "kakuyomu", nodePath.join(work.folderPath, "本文", file))).toBe(false);
+      expect(shown).toHaveLength(1);
+    }, 30_000);
+
     it("後ろの話だけ記録があり、この話に無ければ、開く前に訊く", async () => {
       seed([post("本文/第3話.txt")]);
       await copy("カクヨムの投稿ページを開く");

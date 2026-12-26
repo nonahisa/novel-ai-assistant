@@ -942,6 +942,22 @@ describe("人物ファイル保存", () => {
       ).toBeUndefined();
     });
 
+    test("いまの記録を、退避してあった中身へ書き換える。名前が違ってもファイルは1つのままで、前の中身は回復先に残る", async () => {
+      const { store, original, characterPath, recoveryPath, hash } = await retireOne();
+      await store.save(fixedCharacter("char_001", "灯（まとめ）"));
+      const unifiedPath = diskPath(store.snapshotOf("char_001")!.filePath);
+      expect(unifiedPath).not.toBe(characterPath);
+      const unified = disk.get(unifiedPath);
+
+      await store.replaceWithRetired("char_001", recoveryPath, characterPath, hash);
+
+      expect(disk.get(characterPath)).toEqual(bytesFor(original));
+      expect(disk.has(unifiedPath)).toBe(false);
+      expect([...disk.entries()].some(([file, bytes]) => file.includes(".novelai-recovery") && Buffer.from(bytes).equals(Buffer.from(unified!)))).toBe(true);
+      expect(store.snapshotOf("char_001")).toEqual({ filePath: characterPath, hash });
+      await expect(store.replaceWithRetired("char_001", recoveryPath, characterPath, "違うハッシュ")).rejects.toMatchObject({ kind: "modified_externally" });
+    });
+
     test("退避したファイルを元の場所へ戻し、退避先は残す", async () => {
       const { store, original, characterPath, recoveryPath, hash } =
         await retireOne();

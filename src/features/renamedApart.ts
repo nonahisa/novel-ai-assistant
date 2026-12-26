@@ -15,6 +15,7 @@ import {
 import { sha256Bytes } from "../core/hash";
 import { isSameFile, isUnsupported } from "../core/ignoredCollisions";
 import { logFailure, showLog } from "../core/logger";
+import { parseRenamedApart, type RenamedApart } from "../core/mergePreview";
 import { parseNameStatus } from "../core/recordGuard";
 import { decodeBytes, hasUnsavedChanges, settleConflictedText } from "../core/textFile";
 import { cancelItem } from "../views/dialogs";
@@ -31,14 +32,6 @@ import type { ConflictContentProvider } from "./resolveConflicts";
  * どちらのファイルにも、git は**2台の直しを合わせた同じ中身**を置く。同じ行を直していれば、2台の文が印つきで
  * 両方入る（印は7文字より長い。`core/conflictFile.ts`）。
  */
-export interface RenamedApart {
-  /** 元の名前（どちらのパソコンにも、もう無い） */
-  from: string;
-  /** このパソコンで付けた名前 */
-  here: string;
-  /** もう1台で付けた名前 */
-  there: string;
-}
 
 const TIMEOUT_MS = 15_000;
 /** 合流の結果を作らせる上限（通信はしない） */
@@ -163,17 +156,7 @@ async function readRenamedApart(folder: string, run: GitCommandRunner): Promise<
   );
   if (merged.code === 0) return [];
   if (merged.code !== 1) return isUnsupported(merged) ? readRenamesOneByOne(folder, run) : [];
-  // 食い違った版の一覧のあと、空の1つをはさんで、知らせが「道の数・道…・種類・文」の並びで続く
-  const fields = merged.stdout.split("\0");
-  const found: RenamedApart[] = [];
-  for (let at = fields.indexOf("") + 1; at > 0 && at < fields.length; ) {
-    const count = Number(fields[at]);
-    if (!Number.isInteger(count) || count < 1) break;
-    const [from, here, there] = fields.slice(at + 1, at + 1 + count);
-    if (fields[at + 1 + count] === "CONFLICT (rename/rename)" && count === 3) found.push({ from, here, there });
-    at += count + 3;
-  }
-  return found;
+  return parseRenamedApart(merged.stdout);
 }
 
 /** 古い git（2.38 より前）は合流の結果を答えられない。分かれる前からの名前の変更を、両側で突き合わせる */

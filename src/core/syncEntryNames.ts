@@ -67,6 +67,16 @@ export function describeIgnoredCollision(files: readonly string[]): string {
   );
 }
 
+/** 編集用フォルダーの合わせ直しで、まだ記録していない新しいファイルが消える形（`findUnrecordedOverwrites`） */
+export function describeUnrecordedCollision(files: readonly string[]): string {
+  return (
+    "このパソコンの、まだ記録していない新しいファイルと、同じ名前で中身の違うものが、GitHub から届いています。" +
+    "取り込むとこのパソコンの分が消えるので、取り込まずに止めました。\n" +
+    `${listIgnored(files)}\n` +
+    "このパソコンの、上の名前のファイルの名前を変えるか、別の場所へ移してから、もう一度押してください。"
+  );
+}
+
 /** 「復元」で、同じ形のとき（`findIgnoredOverwrites`）。外してあるものは、戻す前の自動保存にも残らない */
 export function describeIgnoredByRestore(files: readonly string[]): string {
   return (

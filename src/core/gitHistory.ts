@@ -73,6 +73,55 @@ export function parseCommitLog(stdout: string): CommitEntry[] {
  */
 const KEEP_IGNORE_RULES = ":(exclude,glob)**/.gitignore";
 
+/**
+ * 製品が自分で同期から外している、機械ごとのファイルの決まり（`workRegistry.ts` の `IGNORED_PATHS` など。この作品からの道）の
+ * うち、**選んだ版には在って、いまの記録には1つも無いもの**。復元では書き戻さず、いまの中身を残す。
+ *
+ * 昔は記録されていて、あとで記録から外した作品では、書き戻すと、この機械の登録や控えが古い中身になり（在れば止めるしか
+ * なく、毎回「名前を変えるか移して」と断っていた）、無ければ「戻した」記録に入って外へ出る。いまも記録しているものは、
+ * ほかのファイルと同じに戻す
+ */
+async function readMachineRules(
+  cwd: string,
+  commit: string,
+  rules: readonly string[],
+  run: GitCommandRunner
+): Promise<string[] | undefined> {
+  if (rules.length === 0) return [];
+  const namesIn = async (ref: string): Promise<string[] | undefined> => {
+    const listed = await run(["ls-tree", "-r", "-z", "--name-only", ref], cwd, LOCAL_TIMEOUT_MS);
+    return listed.code === 0 ? listed.stdout.split("\0").filter((name) => name !== "") : undefined;
+  };
+  const [then, now] = [await namesIn(commit), await namesIn("HEAD")];
+  if (!then || !now) return undefined;
+  const found: string[] = [];
+  for (const rule of rules) {
+    const sample = then.find((name) => underRule(rule, name));
+    if (sample === undefined || now.some((name) => underRule(rule, name))) continue;
+    // いま本当に外してあるものだけ（作者が外す設定を消した作品では、ほかのファイルと同じに戻す）
+    const checked = await run(["check-ignore", "--no-index", "-q", "--", sample], cwd, LOCAL_TIMEOUT_MS);
+    if (checked.code === 0) found.push(rule);
+    else if (checked.code !== 1) return undefined;
+  }
+  return found;
+}
+
+/** `.gitignore` の決まり1つに、その道が当たるか。使うのは製品が書く形だけ（末尾が `/`＝フォルダー、途中に `/`＝作品の根から） */
+function underRule(rule: string, name: string): boolean {
+  if (!rule.endsWith("/")) return name === rule;
+  return name.startsWith(rule) || (isAnyDepth(rule) && name.includes(`/${rule}`));
+}
+
+function isAnyDepth(rule: string): boolean {
+  return !rule.slice(0, -1).includes("/");
+}
+
+/** 決まりに当たるものを、書き戻しから除く指定 */
+function excludeRule(rule: string): string {
+  if (!rule.endsWith("/")) return `:(exclude,literal)${rule}`;
+  return isAnyDepth(rule) ? `:(exclude,glob)**/${rule}**` : `:(exclude,literal)${rule.slice(0, -1)}`;
+}
+
 export interface RestorePlan {
   /** その版と今とで中身が違うファイル */
   changed: string[];
@@ -108,7 +157,9 @@ export function isEmptyPlan(plan: RestorePlan): boolean {
 export async function planRestore(
   cwd: string,
   commit: string,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 製品が自分で同期から外している決まり（`readMachineRules`） */
+  machineRules: readonly string[] = []
 ): Promise<RestorePlan> {
   const result = await run(
     ["diff", "--relative", "--no-renames", "--name-status", "-z", commit, "HEAD", "--", "."],
@@ -117,7 +168,10 @@ export async function planRestore(
   );
   if (result.code !== 0) throw new Error(failureDetail(result.stderr, result.stdout));
   const plan = parseNameStatus(result.stdout);
-  const kept = (file: string): boolean => file.split("/").at(-1) !== ".gitignore";
+  const machine = await readMachineRules(cwd, commit, machineRules, run);
+  if (!machine) throw new Error("選んだ時点のファイルの一覧を読めませんでした");
+  const kept = (file: string): boolean =>
+    file.split("/").at(-1) !== ".gitignore" && !machine.some((rule) => underRule(rule, file));
   return {
     changed: plan.changed.filter(kept),
     addedSince: plan.addedSince.filter(kept),
@@ -184,14 +238,19 @@ export interface RestoreResult {
 export async function findIgnoredOverwrites(
   cwd: string,
   commit: string,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 製品が自分で同期から外している決まり。書き戻さない（`readMachineRules`）ので、止めるわけにもならない */
+  machineRules: readonly string[] = []
 ): Promise<string[] | undefined> {
   // 戻すのはこの作品だけ。書庫のほかの作品にあるもので止めない
   const prefix = await run(["rev-parse", "--show-prefix"], cwd, LOCAL_TIMEOUT_MS);
   if (prefix.code !== 0) return undefined;
   // 落とすのは行の終わりだけ（名前の頭や末尾の空白まで落とすと、1つも当たらなくなる）
   const within = prefix.stdout.replace(/\r?\n$/, "");
-  return (await readIgnoredCollisions(cwd, commit, "replace", run, within))?.stop;
+  const machine = await readMachineRules(cwd, commit, machineRules, run);
+  const stop = (await readIgnoredCollisions(cwd, commit, "replace", run, within))?.stop;
+  if (!machine || !stop) return undefined;
+  return stop.filter((one) => !machine.some((rule) => underRule(rule, one.slice(within.length))));
 }
 
 /**
@@ -205,12 +264,16 @@ export async function restoreToCommit(
   cwd: string,
   commit: string,
   plan: RestorePlan,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 製品が自分で同期から外している決まり（`readMachineRules`） */
+  machineRules: readonly string[] = []
 ): Promise<RestoreResult> {
   // 窓を出す前にも見るが、戻す前の自動保存が「同期から外した」を記録して、初めて当たる形がある
-  const ignored = await findIgnoredOverwrites(cwd, commit, run);
+  const ignored = await findIgnoredOverwrites(cwd, commit, run, machineRules);
   if (!ignored) return { ok: false, detail: `${IGNORED_CHECK_FAILED}。` };
   if (ignored.length > 0) return { ok: false, ignored };
+  const machine = await readMachineRules(cwd, commit, machineRules, run);
+  if (!machine) return { ok: false, detail: `${IGNORED_CHECK_FAILED}。` };
 
   // その版に在る名前の全部。変わっていない話も要る（いまの記録に `Foo.txt` と `foo.txt` が両方あることがある）
   const listed = await run(["ls-tree", "-r", "-z", "--name-only", commit], cwd, LOCAL_TIMEOUT_MS);
@@ -223,7 +286,11 @@ export async function restoreToCommit(
   // 「File exists」で書き戻しごと止まる
   await renameOnDisk(cwd, renamed.map(({ before, now }) => ({ from: now, to: before })));
 
-  const restored = await run(["checkout", commit, "--", ".", KEEP_IGNORE_RULES], cwd, WORKTREE_WRITE_TIMEOUT_MS);
+  const restored = await run(
+    ["checkout", commit, "--", ".", KEEP_IGNORE_RULES, ...machine.map(excludeRule)],
+    cwd,
+    WORKTREE_WRITE_TIMEOUT_MS
+  );
   if (restored.code !== 0) {
     const detail = failureDetail(restored.stderr, restored.stdout);
     return (await undo()) ? { ok: false, detail } : { ok: false, mixed: true, detail };

@@ -182,6 +182,50 @@ describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
       expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     });
 
+    test("製品が自分で外している、この機械だけのファイルでは止めず、いまの中身を残す。無ければ書き戻さない", async () => {
+      const [mcp, readings, cache] = [".mcp.json", ".aiwriter/imeReadings.json", ".aiwriter/cache/a.json"];
+      for (const file of [mcp, readings, cache]) one.here.write(file, "むかしの中身\n");
+      save("機械ごとのファイルも記録していた");
+      for (const file of [mcp, readings, ".aiwriter/cache/"]) exclude(one.inRepo(file));
+      one.here.git("rm", "-q", "-r", "--cached", ...[mcp, readings, cache].map(one.inRepo));
+      one.here.write(EPISODE, episode("書き直した二行目"));
+      save("外す");
+      one.here.write(mcp, "この機械の登録\n");
+      one.here.write(cache, "この機械の控え\n");
+      one.here.remove(readings);
+      await restorePrevious();
+
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+      expect(one.here.read(mcp)).toBe("この機械の登録\n");
+      expect(one.here.read(cache)).toBe("この機械の控え\n");
+      expect(one.here.exists(readings)).toBe(false);
+      expect(one.here.git("ls-files", "-z")).not.toMatch(/mcp\.json|imeReadings|cache/);
+      expect(one.here.git("status", "--porcelain")).toBe("");
+    });
+
+    test("むかし exports に記録していた原稿は、いま外してあっても戻す。ぶつかれば止まる", async () => {
+      const OLD_PLACE = "exports/第5話.txt";
+      one.here.write(OLD_PLACE, "五話。\n");
+      save("exports に原稿");
+      exclude("exports/");
+      one.here.git("rm", "-q", "--cached", one.inRepo(OLD_PLACE));
+      one.here.remove(OLD_PLACE);
+      one.here.write("本文/第5話.txt", "五話。\n");
+      save("本文へ移した");
+      one.here.write(OLD_PLACE, "いまの書き出し。\n");
+      await restorePrevious();
+      expect(screen.text()).not.toContain("の状態に戻しました。");
+      expect(one.here.read(OLD_PLACE)).toBe("いまの書き出し。\n");
+      expect(one.here.read("本文/第5話.txt")).toBe("五話。\n");
+
+      one.here.remove(OLD_PLACE);
+      screen.reset();
+      await restorePrevious();
+      expect(screen.text()).toContain("の状態に戻しました。");
+      expect(one.here.read(OLD_PLACE)).toBe("五話。\n");
+    });
+
     test("ほかの作品で外してあるファイルでは止めない", async () => {
       if (!other()) return;
       const elsewhere = nodePath.join(one.here.root, "作品A", "メモ.txt");

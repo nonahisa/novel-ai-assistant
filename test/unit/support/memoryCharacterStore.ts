@@ -107,6 +107,17 @@ export function memoryCharacterStore(initial: Character[]) {
       if (snapshots.has(character.id)) await store.retire(character.id);
       await store.save(character);
     },
+    async replaceWithRetired(id: string, recoveryPath: string, destinationPath: string, expectedHash: string) {
+      restores++;
+      if (failRestoreAt > 0 && restores === failRestoreAt) throw new Error("書けません");
+      const body = files.get(recoveryPath);
+      if (body !== expectedHash) throw new Error("回復用の場所のファイルが変わっています");
+      await store.keepCopy(id);
+      files.delete(snapshots.get(id)!.filePath);
+      files.set(destinationPath, body);
+      snapshots.set(id, { filePath: destinationPath, hash: body });
+      calls.push(`replace:${id}`);
+    },
     async restoreRetired(recoveryPath: string, destinationPath: string, expectedHash: string) {
       restores++;
       if (failRestoreAt > 0 && restores === failRestoreAt) {

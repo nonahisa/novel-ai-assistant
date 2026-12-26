@@ -46,7 +46,7 @@ export type KeyedListDecision =
   | { side: "ours" | "theirs"; reason: string }
   /** 両側を合わせた中身。改行と字下げは、この端末の側の形で組んである */
   | { side: "merged"; text: string; reason: string }
-  | { side: "conflict"; reason: string };
+  | { side: "conflict"; reason: string; fields?: string[] };
 
 /** 一覧の1つの版。件は**生のまま**持つ（知らない欄を落とさないため） */
 interface ListSide {

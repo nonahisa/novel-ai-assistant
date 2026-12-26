@@ -39,6 +39,7 @@ import { findLeftMarkers } from "./leftMarkers";
 import { saveAndSyncLabel } from "../core/syncEntryNames";
 import {
   decideByUpdatedAt,
+  decideSettingsConflict,
   isSettingsJsonPath,
 } from "../core/settingsConflictRule";
 import { isWorkConfigPath } from "../core/workConfigMerge";
@@ -57,6 +58,7 @@ import {
 } from "../core/conflictFile";
 import { hasMarkerLines } from "../core/conflictMarkers";
 import { toLf } from "../core/eolSpace";
+import { describeConflictFields } from "../core/recordFieldLabels";
 import { readMachineName } from "./windowCard";
 import { countChars, formatCount } from "../core/charCount";
 import { logFailure, logStep, showLog, useLogFile } from "../core/logger";
@@ -486,6 +488,8 @@ interface PreparedConflict {
   handMade: boolean;
   /** 並べた時点のファイル。無ければ undefined（片方で消した話など） */
   current?: { hash: string; content: TextFileContent };
+  /** 両方で違う欄の呼び名（設定資料・作品の設定で、言えるときだけ） */
+  fields?: string[];
   /** 在るのに読めなかったか。**手が入っているか分からず、控えも写せない**ので、確定させない（設計書5.5.22） */
   unreadable: boolean;
 }
@@ -666,11 +670,13 @@ async function reviewOnce(
   // **差分を読みに行っても閉じない**（ignoreFocusOut）。作者は差分の画面を
   // 触って読み比べるので、そのたびに一覧が消えると「選ばずに閉じた」になる
   // （2026-10-11、作者の実機確認で、選ぶ前に一覧が消えて最初へ戻った）
+  const fields = describeConflictFields(prepared.fields ?? []);
+  const placeHolder = describeChoicePlaceholder(file.parsed, names) + (fields ? `／${fields}` : "");
   const pickAction = async (): Promise<(typeof items)[number] | undefined> => {
     for (;;) {
       const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
         title: `${fileName}：どちらの文を残しますか`,
-        placeHolder: describeChoicePlaceholder(file.parsed, names),
+        placeHolder,
         ignoreFocusOut: true,
       });
       if (picked && "action" in picked) return picked;
@@ -768,6 +774,7 @@ async function prepareSides(
     added: known !== undefined && !known.has(1),
     handMade,
     unreadable,
+    ...(fields.length > 0 ? { fields } : {}),
     ...(current ? { current } : {}),
   });
   const stages = known
@@ -778,6 +785,7 @@ async function prepareSides(
     : undefined;
 
   const json = file.relativePath.toLowerCase().endsWith(".json");
+  const fields = await conflictFieldNames(work, file, stages, known, run);
   /*
     **片側の版そのものに、前に記録された印が残っていることがある**（12-23 までの版が印ごと送った話を、
     2台で直した形）。前の印の上下は、このパソコン・もう1台と同じ向きとは限らない（取り込んだ文が上）。
@@ -807,6 +815,30 @@ async function prepareSides(
     removed: !known.has(stage),
   });
   return swap({ ours: whole(stages.ours, 2), theirs: whole(stages.theirs, 3) });
+}
+
+/**
+ * 設定資料・作品の設定の、両方で違う欄の呼び名。訊かずに合わせる決まり（`settingsConflictRule.ts`）が「決められない」と
+ * 言った欄をそのまま出す。言えないもの（壊れた JSON・一覧など）は空
+ */
+async function conflictFieldNames(
+  work: ConflictScope,
+  file: ConflictedFile,
+  stages: { ours: string | undefined; theirs: string | undefined } | undefined,
+  known: ReadonlySet<number> | undefined,
+  run: GitCommandRunner | undefined
+): Promise<string[]> {
+  if (!isSettingsJsonPath(file.relativePath)) return [];
+  if (stages?.ours === undefined || stages.theirs === undefined) return [];
+  const base = await showStage(work.folderPath, file.relativePath, 1, run);
+  const decision = decideSettingsConflict({
+    path: file.relativePath,
+    base,
+    baseUnreadable: base === undefined && known?.has(1) === true,
+    ours: stages.ours,
+    theirs: stages.theirs,
+  });
+  return decision.side === "conflict" ? (decision.fields ?? []) : [];
 }
 
 /**
@@ -1223,8 +1255,18 @@ export async function walkConflicts(
     return finish(true, true);
   }
 
+  // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
+  const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
+  const pairs = await findRenamedApart(scope.folderPath, files, options.run);
+  const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
+
   const settingsFiles = files.filter((file) => isSettingsJsonPath(file));
-  const start = await chooseStart(files, settingsFiles, options.start);
+  // 入口の窓の件数も、訊く回数に合わせる（1組は1件）
+  const start = await chooseStart(
+    files.filter((file) => pairOf(file)?.there !== file),
+    settingsFiles,
+    options.start
+  );
   if (start !== KEEP_ALL_NEWEST && start !== ONE_BY_ONE) {
     return finish(true);
   }
@@ -1244,11 +1286,6 @@ export async function walkConflicts(
     );
     return true;
   };
-
-  // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
-  const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
-  const pairs = await findRenamedApart(scope.folderPath, files, options.run);
-  const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
 
   let toReview: readonly string[] = files;
   if (start === KEEP_ALL_NEWEST) {
@@ -1445,7 +1482,7 @@ export function describeWalkStartDetail(
 
   const guidance =
     settings > 0
-      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます。` +
+      ? `設定資料は「${KEEP_ALL_NEWEST}」で一度に片づきます（資料を丸ごと新しいほうにするので、古い側のメモも消えます）。` +
         "原稿と、更新時刻の無い設定資料は、1件ずつ見ていただきます。"
       : "どちらを残すかは、書いたご本人にしか分かりません。" +
         "1件ずつ両方を並べますので、お選びください。";

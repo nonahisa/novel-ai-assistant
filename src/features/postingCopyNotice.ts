@@ -10,6 +10,7 @@ import { notifyDone } from "../views/notify";
 import { cancelItem, isCancelItem } from "../views/dialogs";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import {
+  canDrawPostedRange,
   copiedEpisodeDoubt,
   postingPageFor,
   revisionPageFor,
@@ -173,8 +174,8 @@ function openPageLabel(site: PostingSiteId, page: PostingPage): string {
  * 残るので、押すまでの間に「投稿しました」が記録されていることがある。
  *
  * 出したかどうかを記録から言えないときは、先に訊く。答えなければ何も開かない（公開済みの話を新しい話の
- * ページへ貼ると、同じ話が2本公開される。作者の実機 2026-12-24）。ここでは台帳に書かない——コピーは
- * 投稿の記録を付ける入口ではないため
+ * ページへ貼ると、同じ話が2本公開される。作者の実機 2026-12-24）。「もう出している」と答えても、ここでは台帳に
+ * 書かない——コピーは投稿の記録を付ける入口ではないため。書くのは「どの話まで」の一覧で選んだときだけ
  */
 async function openPageFor(
   work: WorkEntry,
@@ -195,6 +196,15 @@ async function openPageFor(
   const picked = await showQuickPickKeepingFocus(
     [
       { label: "$(edit) もう出している", detail: "この話を直す画面を開きます", posted: true },
+      ...((await canDrawPostedRange(work, copied))
+        ? [
+            {
+              label: "$(list-ordered) どの話まで出したかの一覧",
+              detail: "選んだ話までを、まとめて投稿済みとして記録します",
+              range: true,
+            },
+          ]
+        : []),
       { label: "$(rocket) まだ出していない", detail: "新しい話の投稿ページを開きます", posted: false },
       cancelItem(),
     ],
@@ -204,7 +214,16 @@ async function openPageFor(
       ignoreFocusOut: true,
     }
   );
-  if (!picked || isCancelItem(picked) || !("posted" in picked)) return;
+  if (!picked || isCancelItem(picked)) return;
+  if ("range" in picked && copied.sourcePath) {
+    // 記録を足すのは、作者がこの一覧で選んだときだけ。どちらの画面かは、足した記録で決め直す
+    const { drawPostedRange } = await import("./postingKit.js");
+    if (!(await drawPostedRange(work, site, copied.sourcePath))) return;
+    const settled = await postingPageFor(work, site, copied);
+    if (settled) await openPostingPage(settled.kind === "revise" ? settled.page.url : settled.url);
+    return;
+  }
+  if (!("posted" in picked)) return;
   if (!picked.posted) return openPostingPage(page.url);
   const revision = await revisionPageFor(work, site, copied);
   if (revision) return openPostingPage(revision.url);

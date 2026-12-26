@@ -624,6 +624,7 @@ export function describeSyncConfirm(
     if (settings > 0) {
       choosing.push(
         "設定資料は、押したボタンで決めます（新しいほうへまとめて／1件ずつ）。" +
+          "新しいほうへまとめると、資料が丸ごと新しいほうになり、古い側のメモも消えます。" +
           "更新時刻の無いものは、どちらを押しても1件ずつです。"
       );
     }
@@ -756,6 +757,20 @@ export interface FoldSummary {
   manuscripts: number;
   /** 戻すための枝 */
   backup: string;
+  /** 残す文を選んでいる間に保存されて、まだ記録していないファイル（置き場の根からの道） */
+  unrecorded?: string[];
+}
+
+/**
+ * 残す文を選んでいる間に保存した話は、合わせた記録に入っていない。**「済ませました」だけだと、送れたと読まれる**ので、
+ * 名前と次に押す所を言う
+ */
+export function describeSavedWhileChoosing(files: readonly string[]): string {
+  if (files.length === 0) return "";
+  return (
+    `残す文を選んでいる間に保存した分（${listFileNames(files)}）は、まだ記録していません（GitHub へも送っていません）。` +
+    `もう一度「${saveAndSyncLabel()}」を押してください。`
+  );
 }
 
 /**
@@ -799,7 +814,8 @@ export function describeOutcomes(
   // 実機では「記録 1か所・…を済ませました。1か所は最後まで通りませんでした」で始まり、
   // 止まった置き場が読み飛ばされた。送信だけ届かなかった文（`unsent`）の並びは、作者の
   // 裁定（2026-11-03 夜）どおり済んだ数のあとのまま
-  return `${tail}${head}${unsent}${describePreRecordPulls(outcomes)}${describeOverlaps(
+  const late = describeSavedWhileChoosing(outcomes.flatMap((one) => one.folded?.unrecorded ?? []));
+  return `${late}${tail}${head}${unsent}${describePreRecordPulls(outcomes)}${describeOverlaps(
     outcomes
   )}${describeFolds(outcomes)}`;
 }

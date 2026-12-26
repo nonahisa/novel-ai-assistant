@@ -2,7 +2,7 @@ import * as fsp from "node:fs/promises";
 import * as nodePath from "node:path";
 import * as os from "node:os";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { FileType, window, workspace } from "../support/vscodeStub";
+import { FileSystemError, FileType, window, workspace } from "../support/vscodeStub";
 import { runGit } from "../../../src/core/git";
 import type { WorkEntry } from "../../../src/models/types";
 
@@ -93,10 +93,18 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
         };
       },
       readFile: async (uri: { fsPath: string }) =>
-        new Uint8Array(await fsp.readFile(uri.fsPath)),
+        new Uint8Array(
+          await fsp.readFile(uri.fsPath).catch((error: NodeJS.ErrnoException) => {
+            // 本物の VS Code と同じ形で「無い」を返す
+            throw error.code === "ENOENT" ? new FileSystemError(uri.fsPath, "FileNotFound") : error;
+          })
+        ),
       writeFile: async (uri: { fsPath: string }, bytes: Uint8Array) => {
         await fsp.mkdir(nodePath.dirname(uri.fsPath), { recursive: true });
         await fsp.writeFile(uri.fsPath, bytes);
+      },
+      rename: async (from: { fsPath: string }, to: { fsPath: string }) => {
+        await fsp.rename(from.fsPath, to.fsPath);
       },
       readDirectory: async (uri: { fsPath: string }) => {
         const entries = await fsp.readdir(uri.fsPath, { withFileTypes: true });
@@ -163,6 +171,10 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     expect(proposals).toContain('{"kind":"decision","proposalId":"a1"}');
     expect((await lines(author, LOCKS)).length).toBe(1);
     expect(await read(author, "本文/001.txt")).toBe("はじまり");
+    // 送っていなかった書き換えは控えに残り、次の記録には入らない
+    const home = nodePath.join(author, ".novelai-recovery");
+    const [place] = await fsp.readdir(home);
+    expect(await read(nodePath.join(home, place), "本文/001.txt")).toBe("作者が書き換えた");
 
     // 記録してもう一度送れる
     await commitAll(author, "合わせ直し");
@@ -170,6 +182,7 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
     const shared = await git(base, "--git-dir", remote, "show", "main:.aiwriter/proposals/proposals.jsonl");
     expect(shared).toContain('"id":"e1"');
     expect(shared).toContain('"proposalId":"a1"');
+    expect(await git(base, "--git-dir", remote, "ls-tree", "-r", "--name-only", "main")).not.toContain("novelai-recovery");
   });
 
   test("B2：reconcileDiverged を直に呼んでも、未記録の台帳の行まで残る", async () => {

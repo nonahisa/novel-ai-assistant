@@ -1311,15 +1311,23 @@ export async function showStage(
   cwd: string,
   relativePath: string,
   stage: 1 | 2 | 3,
-  run: GitCommandRunner = runGit
+  run: GitCommandRunner = runGit,
+  /** 受け取る上限（バイト）。省けば既定の4MB——越えたものは「文字で見せられない」側に落ちる（写真など） */
+  maxOutput?: number
 ): Promise<string | undefined> {
-  const result = await run(
-    ["show", `:${stage}:${relativePath}`],
-    cwd,
-    LOCAL_TIMEOUT_MS
-  );
+  const args = ["show", `:${stage}:${relativePath}`];
+  const result =
+    maxOutput === undefined
+      ? await run(args, cwd, LOCAL_TIMEOUT_MS)
+      : await run(args, cwd, LOCAL_TIMEOUT_MS, { maxOutput });
   return result.code === 0 ? result.stdout : undefined;
 }
+
+/**
+ * 台帳（編集履歴など）を git から受け取るときの上限。使っていれば何MBにも育つので、既定の4MBでは読めず、
+ * 行を混ぜられなくなる。GitHub に送れる1ファイルの上限（100MB）より大きくしておく
+ */
+export const LEDGER_MAX_OUTPUT = 128 * 1024 * 1024;
 
 /** 現在のHEADのコミットID。取れなければ undefined */
 export async function headCommit(

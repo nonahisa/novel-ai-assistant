@@ -29,7 +29,8 @@ describe.each(PLACE_SHAPES)("フォルダーを2台で別々の名前に変え�
 
   beforeEach(() => {
     screen.reset();
-    screen.answers.push("同期する（1件ずつ選ぶ）", "次へ");
+    // 作品が置き場のときの衝突は「設定_手元」の1件だけ（前の名前の「設定」は数えない）なので、本文と同じに1件ずつ訊く
+    screen.answers.push(shape === "書庫" ? "同期する（1件ずつ選ぶ）" : "同期する", "次へ");
     screen.picks.push(...Array.from({ length: 12 }, () => "左の"));
     useConflictProvider(new ConflictContentProvider());
     two = template.copy();

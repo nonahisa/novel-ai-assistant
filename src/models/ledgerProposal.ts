@@ -51,6 +51,8 @@ export type LedgerProposal =
   | {
       type: "foreshadowStatus";
       foreshadowId: string;
+      /** 置いたときの伏線の作った時刻（書き換えない決まり）。作者が名前を直しただけかを見分ける。古い案には無い */
+      foreshadowCreatedAt?: string;
       /** 置いたときの伏線の名（画面に出す） */
       label: string;
       /** 置いたときの状態 */
@@ -139,6 +141,9 @@ function parseProposal(raw: unknown): LedgerProposal {
       return {
         type: "foreshadowStatus",
         foreshadowId: text(value.foreshadowId, "foreshadowId"),
+        ...(typeof value.foreshadowCreatedAt === "string" && value.foreshadowCreatedAt
+          ? { foreshadowCreatedAt: value.foreshadowCreatedAt }
+          : {}),
         label: typeof value.label === "string" ? value.label : "",
         fromStatus: oneOf(value.fromStatus, FORESHADOW_STATUS_VALUES, "fromStatus"),
         status: oneOf(value.status, FORESHADOW_STATUS_VALUES, "status"),

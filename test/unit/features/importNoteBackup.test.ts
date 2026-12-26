@@ -991,6 +991,22 @@ describe("無くなった記事と同じ名前のファイルができるとき"
   });
 });
 
+test.each([
+  ["先の記録のファイルが無い", ["書いていない記事/無い.md", undefined]],
+  ["あとの記録のファイルが無い", [undefined, "書いていない記事/無い.md"]],
+])("同じ番号の記録が2件あれば、ファイルの在るほうと照らす（%s）", async (_name, paths) => {
+  await withArticle();
+  const ledger = json<{ posts: Array<Record<string, unknown>> }>(LEDGER);
+  const [post] = ledger.posts;
+  ledger.posts = paths.map((episodePath) => ({ ...post, ...(episodePath ? { episodePath } : {}) }));
+  disk.set(LEDGER, enc(JSON.stringify(ledger)));
+  picks.length = 0;
+  await receive(noteBackupSample("article"));
+  expect(picks).toHaveLength(0);
+  expect(manuscripts()).toEqual([ARTICLE]);
+  expect(informed.at(-1)).toContain("取り込み済み");
+});
+
 describe("途中で書けない・読めない", () => {
   test("番号を記録できなくても、もう一度受ければ、2つ目を作らずに番号だけが入る", async () => {
     refuseWrites = (fsPath) => fsPath.includes("投稿状態.json");

@@ -202,6 +202,8 @@ interface LoadedWork {
   readonly account?: string;
   /** 投稿の記録か控えを読めなかった理由。**無いのとは分ける** */
   readonly problem?: string;
+  /** 同じ番号の記録が2件以上ある記事の、照らす記録（`duplicatesOf`） */
+  readonly preferred?: ReadonlyMap<string, PostingRecord>;
   /** 控えのほうを読めなかった（どのアカウントの作品かが分からない） */
   readonly accountUnknown?: boolean;
 }
@@ -214,7 +216,8 @@ function loadWorks(works: readonly WorkEntry[]): Promise<LoadedWork[]> {
 async function loadWork(work: WorkEntry): Promise<LoadedWork> {
   let entry: LoadedWork = { work };
   try {
-    entry = { ...entry, ledger: await new PostingStore(work).load() };
+    const ledger = await new PostingStore(work).load();
+    entry = { ...entry, ledger, preferred: await duplicatesOf(work, ledger) };
   } catch (error) {
     entry = { ...entry, problem: messageOf(error) };
   }
@@ -239,7 +242,41 @@ function heldArticleIds(loaded: readonly LoadedWork[]): Set<string> {
 }
 
 function recordOf(entry: LoadedWork, id: string): PostingRecord | undefined {
-  return entry.ledger?.posts.find((post) => post.site === SITE && post.siteEpisodeId === id);
+  return entry.preferred?.get(id) ?? entry.ledger?.posts.find((post) => post.site === SITE && post.siteEpisodeId === id);
+}
+
+/**
+ * 同じ番号の記録が2件以上ある記事（2台で別々の名前に変えたあとなど）の、照らす記録。**ファイルの在るほう**を、
+ * どちらも在れば道の順で先のものを選ぶ。先頭の1件だけを見ると、もう無いほうに当たって、在る記事をもう1つ作る
+ */
+async function duplicatesOf(work: WorkEntry, ledger: PostingLedger): Promise<Map<string, PostingRecord>> {
+  const byId = new Map<string, PostingRecord[]>();
+  for (const post of ledger.posts) {
+    if (post.site !== SITE || !post.siteEpisodeId) continue;
+    byId.set(post.siteEpisodeId, [...(byId.get(post.siteEpisodeId) ?? []), post]);
+  }
+  const chosen = new Map<string, PostingRecord>();
+  for (const [id, posts] of byId) {
+    if (posts.length < 2) continue;
+    const sorted = [...posts].sort((a, b) => (a.episodePath < b.episodePath ? -1 : a.episodePath > b.episodePath ? 1 : 0));
+    chosen.set(id, sorted[0]);
+    for (const post of sorted) {
+      if (!(await maybeThere(path.join(work.folderPath, post.episodePath)))) continue;
+      chosen.set(id, post);
+      break;
+    }
+  }
+  return chosen;
+}
+
+/** そのファイルが在るか。確かめられないものは「在る」とみなす（「無い」とみなすと、もう1つ作る） */
+async function maybeThere(filePath: string): Promise<boolean> {
+  try {
+    await vscode.workspace.fs.stat(path.toUri(filePath));
+    return true;
+  } catch (error) {
+    return !isNotFound(error);
+  }
 }
 
 /** 投稿の記録を読めなかった作品の断り（そこに同じ記事があるかは確かめられていない） */

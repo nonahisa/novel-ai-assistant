@@ -47,6 +47,8 @@ function runner(
     if (args[0] === "write-tree" || args.join(" ") === "rev-parse -q --verify HEAD") {
       return { code: 128, stdout: "", stderr: "" };
     }
+    // 全角の大小だけの改名の確かめ（見張りは syncGuideRealGit.test.ts。ここの並びには数えない）
+    if (args.join(" ") === "ls-files -z --full-name :/") return { code: 0, stdout: "", stderr: "" };
     calls.push(args);
     const next = responses.shift() ?? {};
     return { code: next.code ?? 0, stdout: next.stdout ?? "", stderr: next.stderr ?? "" };

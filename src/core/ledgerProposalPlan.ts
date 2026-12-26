@@ -95,14 +95,23 @@ export function checkForeshadowAdd(
 /** 伏線の状態を変える案を採ってよいか。置いたときの名前・状態と違えば断る */
 export function checkForeshadowStatus(
   current: Foreshadow | undefined,
-  proposal: Extract<LedgerProposal, { type: "foreshadowStatus" }>
+  proposal: Extract<LedgerProposal, { type: "foreshadowStatus" }>,
+  /** 台帳の伏線の全部（作った時刻が重なっていないかを見る） */
+  records: readonly Foreshadow[]
 ): string | undefined {
   if (!current) {
     return `伏線「${proposal.label || proposal.foreshadowId}」が台帳にありません（消されたか、読めないファイルの中にあります）。`;
   }
-  // 番号の重なりを直すと、同じ番号が別の伏線のものになる。案は番号と、置いたときの名前だけを持つ
-  if (proposal.label && current.label.trim() !== proposal.label.trim()) {
+  // 番号の重なりを直すと、同じ番号が別の伏線のものになる。作った時刻は書き換えない決まりなので、同じ時刻の伏線が
+  // ほかに無ければ、名前が違っても同じ伏線（作者が名前を直しただけ）。時刻の無い古い案は、名前で見る
+  const born = proposal.foreshadowCreatedAt;
+  const sameBirth =
+    Boolean(born) && current.createdAt === born && records.filter((record) => record.createdAt === born).length === 1;
+  if (!sameBirth && proposal.label && current.label.trim() !== proposal.label.trim()) {
     return changedSince("伏線の名前", `置いたとき：「${proposal.label}」、いま：「${current.label}」`);
+  }
+  if (born && current.createdAt && current.createdAt !== born) {
+    return changedSince("伏線の番号", `「${proposal.foreshadowId}」は、いまは別の伏線「${current.label}」のものです`);
   }
   if (current.status !== proposal.fromStatus) {
     return changedSince(

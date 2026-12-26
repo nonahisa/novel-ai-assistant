@@ -22,6 +22,15 @@ import { withProgress } from "../views/progress";
 import { cancelItem } from "../views/dialogs";
 import { whenNoticePicked } from "../views/notify";
 import { stopIfTooLargeToRecord } from "./largeFilesIgnore";
+import { IGNORED_PATHS, ON_USE_IGNORED_PATHS } from "../core/workRegistry";
+
+/**
+ * 製品が自分で同期から外す、この機械だけのファイルの決まり。復元では書き戻さず、止めるわけにもしない。
+ *
+ * **作者が原稿や資料を置きうるフォルダーは入れない。** `exports/` はどの深さの同じ名前にも当たるふつうの名前で、いまの
+ * 製品はここへ書かない（書き出し先は `.aiwriter/exports/`）。むかしここに記録していた原稿を、戻さずに失わせてしまう
+ */
+const MACHINE_RULES: readonly string[] = [...IGNORED_PATHS, ...ON_USE_IGNORED_PATHS].filter((rule) => rule !== "exports/");
 
 /**
  * 過去の版に戻す（設計書5.5.10）。
@@ -108,7 +117,7 @@ export async function restoreFromHistory(
   let plan: RestorePlan;
   try {
     plan = await withProgress("戻すと何が変わるかを調べています…", () =>
-      planRestore(work.folderPath, picked.id, run)
+      planRestore(work.folderPath, picked.id, run, MACHINE_RULES)
     );
   } catch (error) {
     useLogFile(work.folderPath);
@@ -130,7 +139,7 @@ export async function restoreFromHistory(
   }
 
   // 同期から外してあるファイルは、戻す前の自動保存にも残らない。**何も書かないうちに**見て、上書きする前に止める
-  const ignored = await findIgnoredOverwrites(work.folderPath, picked.id, run);
+  const ignored = await findIgnoredOverwrites(work.folderPath, picked.id, run, MACHINE_RULES);
   if (!ignored || ignored.length > 0) {
     stopForIgnored(work, picked, ignored);
     return;
@@ -209,7 +218,7 @@ export async function restoreFromHistory(
 
   // 2. 選んだ版の中身を書き戻す
   const restored = await withProgress("原稿を戻しています…", () =>
-    restoreToCommit(work.folderPath, picked.id, plan, run)
+    restoreToCommit(work.folderPath, picked.id, plan, run, MACHINE_RULES)
   );
   if (restored.ignored) {
     stopForIgnored(work, picked, restored.ignored);

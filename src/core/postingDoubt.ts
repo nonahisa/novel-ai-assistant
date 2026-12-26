@@ -109,13 +109,16 @@ function fileIsNext(
   };
   if (posts.some(isAfter)) return false;
 
+  // 章ごとに第1話へ戻る作品では、一覧に無い記録の話数だけでは、どの章の話か決められない（訊く側へ倒す）
+  const chapters = places.flatMap((place) => (place.chapter === null ? [] : [place.chapter]));
+  const repeats = new Set(chapters).size < chapters.length;
   const before = places.slice(0, at).filter((place) => (place.chapter !== null) === numbered).at(-1);
   return proven.some((post) => {
     if (before && post.episodePath === before.path && (!hasPart(post) || post.chapter === before.chapter)) return true;
     // 合本の記録と、名前が変わって一覧に無い記録だけは、話数で「すぐ前」とみる。一覧に在る話は、上の
     // 並びで決める（上・中・下の「下」を、第2話の記録で「次」と読まない）
     const offList = hasPart(post) || !places.some((place) => place.path === post.episodePath);
-    return numbered && offList && before?.chapter !== chapter && chapterOfPost(post, places) === chapter - 1;
+    return numbered && !repeats && offList && before?.chapter !== chapter && chapterOfPost(post, places) === chapter - 1;
   });
 }
 

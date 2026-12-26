@@ -1,7 +1,9 @@
 import * as nodePath from "node:path";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { writeTextFilePreferringOpenDocument } from "../../../src/core/openDocumentEdit";
+import { describePresaveFailures } from "../../../src/core/syncPresave";
 import { readTextFile } from "../../../src/core/textFile";
+import { ManuscriptEditorProvider } from "../../../src/features/manuscriptEditor";
 import { saveDirtyDocumentsOf } from "../../../src/features/presave";
 import { createSyncPresave } from "../../../src/features/presaveBeforeSync";
 import type { WorkEntry } from "../../../src/models/types";
@@ -124,7 +126,7 @@ describe("タブの未保存の印（●）", () => {
   test("下りないままなら進めない。打った字は無いので、打ち足しがあるとは言わない", async () => {
     open();
     markUntil(() => false);
-    expect(await createSyncPresave().saveInside([work.folderPath])).toMatchObject({ saved: 0, failures: [{ reason: "saveFailed" }] });
+    expect(await createSyncPresave().saveInside([work.folderPath])).toMatchObject({ saved: 0, failures: [{ reason: "stillMarked" }] });
   });
 });
 
@@ -153,6 +155,28 @@ describe("検知・改名の前の保存（残りの字があると、画面と�
   });
 });
 
+describe("名前を変えている間に頼まれた保存（原稿エディター）", () => {
+  type SaveRenamed = (this: unknown, to: string) => Promise<unknown>;
+  const { saveRenamed } = ManuscriptEditorProvider.prototype as unknown as { saveRenamed: SaveRenamed };
+  const save = async (setUp: (document: FakeOpenDocument) => void): Promise<unknown> => {
+    disk.write(file, "前\n");
+    const document = openFakeDocument(disk, file, "書きかけ\n", { dirty: true });
+    setUp(document);
+    Object.assign(workspace, { openTextDocument: async () => workspace.textDocuments[0] });
+    return saveRenamed.call({}, file);
+  };
+
+  test("書けていれば、打ち足しがあっても「保存できていません」と言わない", async () => {
+    expect(await save(typedWhileSaving)).toBeDefined();
+    expect(warned).toEqual([]);
+  });
+
+  test("書けていなければ、保存できていないと言う", async () => {
+    expect(await save(refused)).toBeUndefined();
+    expect(warned.join()).toContain("保存できていません");
+  });
+});
+
 describe("同期の記録の前の保存", () => {
   function openDirty(): FakeOpenDocument {
     disk.write(file, "前\n");
@@ -176,7 +200,11 @@ describe("同期の記録の前の保存", () => {
     const document = openDirty();
     disk.write(file, document.text);
     document.save = vi.fn(async () => false);
-    expect(await createSyncPresave().saveInside([work.folderPath])).toMatchObject({ saved: 0, failures: [{ reason: "saveFailed" }] });
+    const { saved, failures } = await createSyncPresave().saveInside([work.folderPath]);
+    expect({ saved, reasons: failures.map((one) => one.reason) }).toEqual({ saved: 0, reasons: ["stillMarked"] });
+    // 書けているので「保存できませんでした」とは言わない。止めることは言う
+    expect(describePresaveFailures(failures)).not.toContain("保存できな");
+    expect(describePresaveFailures(failures)).toContain("記録を止めました");
   });
 
   test("選んでから自動保存が先に済ませていたら、断られても失敗ではない（今までどおり）", async () => {

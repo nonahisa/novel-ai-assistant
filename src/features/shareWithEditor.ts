@@ -5,13 +5,17 @@ import {
   fastForwardKeepingEdits,
   fetchRemote,
   readSyncStatus,
+  LEDGER_MAX_OUTPUT,
   runGit,
   pullFastForward,
   parseStatusPorcelainPaths,
   type GitCommandRunner,
 } from "../core/git";
-import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
-import { describeIgnoredCollision } from "../core/syncEntryNames";
+import { findDifferentFrom, findUnrecordedOverwrites, IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
+import { describeIgnoredCollision, describeUnrecordedCollision } from "../core/syncEntryNames";
+import { atomicWriteFile } from "../core/atomicWrite";
+import { RECOVERY_DIRECTORY_NAME } from "../core/recoveryDirectoryName";
+import { timestampedFileNameCandidates } from "../core/timestampedFileName";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
 import { runSerialized } from "../core/ledgerQueue";
 import { readLedgerText } from "../core/ledgerRead";
@@ -690,7 +694,13 @@ async function decideDestination(
 export async function prepareEditingFolder(
   folder: string,
   run: GitCommandRunner,
-  registeredWorks?: readonly WorkEntry[]
+  registeredWorks?: readonly WorkEntry[],
+  options: {
+    /** 合わせ直しで消える物を控えへ写したら呼ぶ */
+    onKept?: (kept: KeptBeforeReset) => void;
+    /** 写しの元の作品のフォルダー（`ReconcileOptions.source`） */
+    source?: string;
+  } = {}
 ): Promise<PushOutcome | undefined> {
   if (!(await hasOrigin(folder, run))) return undefined;
   const status = await readSyncStatus(folder, run);
@@ -701,7 +711,8 @@ export async function prepareEditingFolder(
   // 編集用フォルダーの中身は、提案・鍵の台帳以外すべて作者の側から作り直せる。
   // 両方の台帳を混ぜて取っておき、相手の最新へ合わせてから台帳を戻す
   const reconcile = async (): Promise<PushOutcome | undefined> => {
-    const reconciled = await reconcileDiverged(folder, run, { registeredWorks });
+    const reconciled = await reconcileDiverged(folder, run, { registeredWorks, source: options.source });
+    if (reconciled.ok && reconciled.kept) options.onKept?.(reconciled.kept);
     return reconciled.ok ? undefined : { ok: false, detail: reconciled.detail };
   };
   // 食い違ったまま残っているフォルダー（前に止まったもの）も、早送りでは二度と進めない
@@ -709,10 +720,7 @@ export async function prepareEditingFolder(
   await parkStrandedDraft(folder, run, { quiet: true });
   const pulled = await fastForwardKeepingEdits(folder, run);
   if (pulled.ok) return undefined;
-  if (pulled.failure.kind === "ignored_files") {
-    return { ok: false, detail: describeIgnoredCollision(pulled.failure.files) };
-  }
-  // 分かれている・残っていた変更が GitHub の新しい内容と重なる。**止めると、以後ずっと渡せなくなる**
+  // 分かれている・同期から外した物とぶつかる・残っていた変更が GitHub の新しい内容と重なる。**止めると、以後ずっと渡せなくなる**
   if (pulled.failure.kind !== "failed" && pulled.failure.kind !== "interrupted") return reconcile();
   return { ok: false, detail: pulled.failure.detail };
 }
@@ -727,7 +735,8 @@ export async function prepareEditingFolder(
  * 4. 混ぜた台帳を書き戻す（記録と送信は呼び出し側）
  *
  * 台帳以外（本文・設定資料）は、作者の側が写し直す／編集部の側は書かないので、
- * 相手の側をそのまま使ってよい。
+ * 相手の側をそのまま使ってよい。ただし、このフォルダーに直に書いた物が無いとは言えないので、`reset` で消える物は
+ * **先に控えへ写す**（`keepBeforeReset`）。止めると、写しかけが残っただけで以後ずっと渡せなくなる
  */
 export interface ReconcileOptions {
   /**
@@ -741,13 +750,15 @@ export interface ReconcileOptions {
    * `reset --hard` を走らせる（作者が選んだ置き場が書庫そのものだったとき、書庫に走らせない）。
    */
   registeredWorks?: readonly WorkEntry[];
+  /** 写しの元の作品のフォルダー。ここに同じ中身で在る物は、写し直せるので控えへ写さない */
+  source?: string;
 }
 
 export async function reconcileDiverged(
   folder: string,
   run: GitCommandRunner,
   options: ReconcileOptions = {}
-): Promise<{ ok: true } | { ok: false; detail: string }> {
+): Promise<{ ok: true; kept?: KeptBeforeReset } | { ok: false; detail: string }> {
   // **reset の前に確かめる**（消えてからでは遅い）
   if (options.registeredWorks) {
     const problem = editingPlaceProblem(
@@ -794,7 +805,12 @@ export async function reconcileDiverged(
   if (ignored === undefined) return { ok: false, detail: IGNORED_CHECK_FAILED };
   // 台帳は、下で両方の行を混ぜてから書き戻すので、上書きされてよい
   const stop = ignored.stop.filter((one) => !(LEDGER_FILES as readonly string[]).includes(normalizeRelativeKey(one)));
-  if (stop.length > 0) return { ok: false, detail: describeIgnoredCollision(stop) };
+  // 編集者の作業フォルダーは、作者の作品から作り直せる写しではない。消える物があれば止める
+  if (options.ledgerOnly && stop.length > 0) return { ok: false, detail: describeIgnoredCollision(stop) };
+  const fresh = await findUnrecordedOverwrites(folder, latest, run);
+  if (fresh === undefined) return { ok: false, detail: IGNORED_CHECK_FAILED };
+  const lost = fresh.filter((one) => !(LEDGER_FILES as readonly string[]).includes(normalizeRelativeKey(one)));
+  if (options.ledgerOnly && lost.length > 0) return { ok: false, detail: describeUnrecordedCollision(lost) };
   const merged = new Map<string, string>();
   for (const relative of LEDGER_FILES) {
     let local: string;
@@ -804,10 +820,23 @@ export async function reconcileDiverged(
       // このあとの reset は手元の台帳を捨てる。読めないまま進むと、まだ送っていない行が消える
       return { ok: false, detail: messageOf(error) };
     }
-    const shown = await run(["show", `${latest}:${relative}`], folder, 15_000);
+    const shown = await run(["show", `${latest}:${relative}`], folder, 15_000, { maxOutput: LEDGER_MAX_OUTPUT });
+    if (shown.code !== 0) {
+      // 「読めない」を「無い」と読むと、下の書き戻しが GitHub の側の行を消す。無いと分かったときだけ空とみなす
+      const listed = await run(["ls-tree", "-z", "--name-only", latest, "--", relative], folder, 15_000);
+      if (listed.code !== 0 || listed.stdout !== "") {
+        return { ok: false, detail: `GitHub の側の ${relative} を読めなかったため、合わせ直しませんでした。もう一度お試しください。` };
+      }
+    }
     const remote = shown.code === 0 ? shown.stdout : "";
     const mixed = mergeProposalJsonl(local, remote);
     if (mixed.text.length > 0) merged.set(relative, mixed.text);
+  }
+  let kept: KeptBeforeReset | undefined;
+  if (!options.ledgerOnly) {
+    const saved = await keepBeforeReset(folder, latest, [...stop, ...lost], run, options.source);
+    if (!saved.ok) return saved;
+    kept = saved.kept;
   }
   const reset = await run(["reset", "--hard", latest], folder, 30_000);
   if (reset.code !== 0) {
@@ -824,7 +853,103 @@ export async function reconcileDiverged(
     await vscode.workspace.fs.writeFile(path.toUri(target), new TextEncoder().encode(text));
   }
   logStep(`分かれた編集用フォルダーを、台帳を混ぜて合わせ直した（${folder}）`);
-  return { ok: true };
+  return { ok: true, ...(kept ? { kept } : {}) };
+}
+
+/** 合わせ直す前に控えへ写した物 */
+export interface KeptBeforeReset {
+  /** 控えの場所。中は、編集用フォルダーと同じ並び */
+  place: string;
+  count: number;
+}
+
+/**
+ * `reset --hard` で消える物を、編集用フォルダーの根の `.novelai-recovery` へ写す。台帳は行を混ぜるので写さない。
+ *
+ * 場所が根なのは、写し直し（`copyForEditor`）が本文と設定のフォルダーをまるごと消すため。送信に入らないよう、写す前に
+ * この機械だけの除外（`.git/info/exclude`）へ書く（写しの `.gitignore` は作者のもので、除外の行があるとは限らない）
+ */
+async function keepBeforeReset(
+  folder: string,
+  latest: string,
+  /** 記録に無いもの（新しいファイル・同期から外したもの）のうち、届く物に上書きされるもの。フォルダーは末尾が `/` */
+  unrecorded: readonly string[],
+  run: GitCommandRunner,
+  source: string | undefined
+): Promise<{ ok: true; kept?: KeptBeforeReset } | { ok: false; detail: string }> {
+  const stopped = (why: string) => ({
+    ok: false as const,
+    detail:
+      `編集用フォルダー（${folder}）を GitHub の最新に合わせ直す前に、消える物の控えを作れなかったため、何も変えずに止めました。` +
+      `そのフォルダーを開いているアプリを閉じてから、もう一度押してください（${why}）。`,
+  });
+  const changed = await changesBeyondLedgers(folder, run);
+  const untracked = await run(["ls-files", "--others", "--exclude-standard", "-z"], folder, 15_000);
+  if (!changed || untracked.code !== 0) return stopped("変わった物を調べられませんでした");
+  // 記録していない新しいファイルは、届く物とぶつかる分（`unrecorded`）だけが消える
+  const survives = new Set(untracked.stdout.split(String.fromCharCode(0)).map(normalizeRelativeKey));
+  const different = await findDifferentFrom(folder, latest, changed.filter((one) => !survives.has(one)), run);
+  if (!different) return stopped("届く中身と比べられませんでした");
+  const bytesOf = (root: string, file: string) =>
+    vscode.workspace.fs.readFile(path.toUri(path.join(root, ...file.split("/"))));
+  try {
+    const candidates = new Set(different);
+    for (const one of unrecorded) {
+      if (!one.endsWith("/")) candidates.add(one);
+      else for (const inside of await walkFiles(path.join(folder, one.slice(0, -1)))) candidates.add(`${one}${inside}`);
+    }
+    // 送り直すたびに変わる控えは、写し直しが作り直す
+    candidates.delete(EDITOR_SHARE_MANIFEST_PATH);
+    const files: string[] = [];
+    for (const file of candidates) {
+      // 送信が断られたあとは、写したばかりの話が全部「送っていない」になる。作品に同じ中身で在る物まで写さない
+      if (source !== undefined && (await exists(path.join(source, ...file.split("/"))))) {
+        const [here, original] = [await bytesOf(folder, file), await bytesOf(source, file)];
+        if (here.length === original.length && here.every((byte, at) => byte === original[at])) continue;
+      }
+      files.push(file);
+    }
+    if (files.length === 0) return { ok: true };
+    await excludeRecoveryFromGit(folder, run);
+    const home = path.join(folder, RECOVERY_DIRECTORY_NAME);
+    let place = "";
+    for (const name of timestampedFileNameCandidates("合わせ直す前", new Date(), "")) {
+      place = path.join(home, name);
+      if (!(await exists(place))) break;
+    }
+    for (const file of files) {
+      const target = path.join(place, ...file.split("/"));
+      await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(target)));
+      await atomicWriteFile(target, await bytesOf(folder, file), { mode: "create" });
+    }
+    logStep(`合わせ直す前に、消える ${files.length}件を控えへ写した（${place}）：${files.join("、")}`);
+    return { ok: true, kept: { place, count: files.length } };
+  } catch (error) {
+    return stopped(messageOf(error));
+  }
+}
+
+/** 控えの置き場を、このフォルダーの git だけから外す（`.git/info/exclude`）。もう外れていれば何もしない */
+async function excludeRecoveryFromGit(folder: string, run: GitCommandRunner): Promise<void> {
+  const rule = `/${RECOVERY_DIRECTORY_NAME}/`;
+  const asked = await run(["rev-parse", "--git-path", "info/exclude"], folder, 15_000);
+  if (asked.code !== 0 || asked.stdout.trim() === "") throw new Error("控えを送信から外せませんでした");
+  const answer = asked.stdout.trim();
+  const file = path.isAbsolute(answer) ? answer : path.join(folder, answer);
+  const current = await readTextIfAny(file);
+  if (current.split(/\r?\n/).includes(rule)) return;
+  await vscode.workspace.fs.createDirectory(path.toUri(path.dirname(file)));
+  const lead = current === "" || current.endsWith("\n") ? current : `${current}\n`;
+  await atomicWriteFile(file, new TextEncoder().encode(`${lead}${rule}\n`));
+}
+
+/** 控えへ写した物があれば、終わりに場所を言う */
+function tellKeptBeforeReset(kept: readonly KeptBeforeReset[]): void {
+  for (const { place, count } of kept) {
+    void vscode.window.showInformationMessage(
+      `編集用フォルダーにだけあった ${count}件を控えに残してから、GitHub の最新に合わせ直しました。控えの場所：${place}`
+    );
+  }
 }
 
 /**
@@ -962,18 +1087,23 @@ export async function sendToEditor(
   destination: string,
   ctx: SendContext
 ): Promise<PushOutcome> {
+  const kept: KeptBeforeReset[] = [];
   try {
-    return await sendToEditorUnguarded(work, destination, ctx);
+    return await sendToEditorUnguarded(work, destination, ctx, (one) => kept.push(one));
   } catch (error) {
     // 読めないものがあって止めた（`copyForEditor` など）。まだ記録も送信もしていない
     return { ok: false, detail: messageOf(error), stopped: true };
+  } finally {
+    // 送れなかったときも、合わせ直しは済んでいる
+    tellKeptBeforeReset(kept);
   }
 }
 
 async function sendToEditorUnguarded(
   work: WorkEntry,
   destination: string,
-  ctx: SendContext
+  ctx: SendContext,
+  onKept: (kept: KeptBeforeReset) => void
 ): Promise<PushOutcome> {
   const run = ctx.run;
 
@@ -1009,7 +1139,7 @@ async function sendToEditorUnguarded(
 
   const verified = await verifyKnownDestination(destination, ctx.site, run, ctx.verify);
   if (verified) return verified;
-  const prepared = await prepareEditingFolder(destination, run, registered);
+  const prepared = await prepareEditingFolder(destination, run, registered, { onKept, source: work.folderPath });
   if (prepared) return prepared;
 
   let copied = await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir);
@@ -1031,9 +1161,10 @@ async function sendToEditorUnguarded(
   let result = await setUpAndPush(work, destination, setUp);
   if (!result.ok && !result.tooLarge && !result.stopped && (await pushWasRejected(destination, run))) {
     logStep(`編集用フォルダーへの送信が断られたので、台帳を混ぜて合わせ直して送り直す（${work.title}）`);
-    const reconciled = await reconcileDiverged(destination, run, { registeredWorks: registered });
+    const reconciled = await reconcileDiverged(destination, run, { registeredWorks: registered, source: work.folderPath });
     if (!reconciled.ok) return { ok: false, detail: reconciled.detail };
-    copied =await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir);
+    if (reconciled.kept) onKept(reconciled.kept);
+    copied = await copyForEditor(paths, destination, config?.manuscriptDir, config?.settingsDir);
     result = await setUpAndPush(work, destination, setUp);
   }
   return { ...result, skippedLocked: copied.skippedLocked };
@@ -2021,8 +2152,12 @@ export async function importEditorProposalsQuietly(
         if (status.ahead > 0 && !dirty) {
           const reconciled = await reconcileDiverged(folder, runner, {
             registeredWorks: worksFor(work),
+            source: work.folderPath,
           });
-          if (reconciled.ok) behindUpstream = false;
+          if (reconciled.ok) {
+            behindUpstream = false;
+            tellKeptBeforeReset(reconciled.kept ? [reconciled.kept] : []);
+          }
         }
       }
     }
@@ -2032,7 +2167,8 @@ export async function importEditorProposalsQuietly(
       const shown = await runner(
         ["show", `@{u}:${normalizeRelativeKey(relative)}`],
         folder,
-        15_000
+        15_000,
+        { maxOutput: LEDGER_MAX_OUTPUT }
       );
       return shown.code === 0 ? mergeProposalJsonl(local, shown.stdout).text : local;
     };
@@ -2132,7 +2268,8 @@ export async function refreshEditorLocksQuietly(
     const shown = await run(
       ["show", `@{u}:${normalizeRelativeKey(LOCK_RELATIVE)}`],
       folder,
-      15_000
+      15_000,
+      { maxOutput: LEDGER_MAX_OUTPUT }
     );
     const local = await readTextIfAny(path.join(folder, LOCK_RELATIVE));
     // 上流に台帳がまだ無い（`show` が通らない）ときは、手元の分だけ

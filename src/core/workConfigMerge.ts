@@ -89,7 +89,12 @@ export function decideWorkConfig(input: {
   const merged = mergeConfigFields(base ?? {}, ours, theirs);
   if (merged.conflicts.length > 0) {
     const labels = merged.conflicts.map((key) => FIELD_LABELS[key] ?? key);
-    return { side: "conflict", reason: `作品の設定の${labels.join("・")}が両方で違います` };
+    return {
+      side: "conflict",
+      reason: `作品の設定の${labels.join("・")}が両方で違います`,
+      // 画面に出す呼び名。英字の欄の名前は出さない
+      fields: [...new Set(merged.conflicts.map((key) => FIELD_LABELS[key] ?? "そのほかの欄"))],
+    };
   }
   if (sameValue(merged.value, ours)) {
     return { side: "ours", reason: "作品の設定を欄ごとに合わせると、この端末の側と同じになります" };

@@ -25,7 +25,7 @@ export type MergePreviewKind =
 
 export interface MergePreview {
   kind: MergePreviewKind;
-  /** 衝突したファイル（リポジトリからの相対パス） */
+  /** 衝突したファイル（リポジトリからの相対パス）。2台で別々の名前に変えた1組は、手元の名前の1件だけ */
   conflicts: string[];
   /** そのうち、拡張機能が自動で書くもの。規則で畳める */
   autoWritten: string[];
@@ -46,6 +46,42 @@ export interface MergePreview {
  */
 export function mergeTreeArgs(ours: string, theirs: string): string[] {
   return ["merge-tree", "--write-tree", "--name-only", "-z", ours, theirs];
+}
+
+/** 同じ話を、2台で別々の名前に変えた1組（設計書5.5.18 ①） */
+export interface RenamedApart {
+  /** 元の名前（どちらのパソコンにも、もう無い） */
+  from: string;
+  /** このパソコンで付けた名前 */
+  here: string;
+  /** もう1台で付けた名前 */
+  there: string;
+}
+
+/**
+ * `merge-tree -z` の答えから、2台で別々の名前に変えた組を読む。
+ *
+ * 食い違ったファイルの一覧のあと、空の1つをはさんで、知らせが「道の数・道…・種類・文」の並びで続く
+ */
+export function parseRenamedApart(stdout: string): RenamedApart[] {
+  return readConflictMessages(stdout).pairs;
+}
+
+/** 知らせを、別々の名前に変えた組と、ほかの種類の衝突に出てくる名前とに分ける */
+function readConflictMessages(stdout: string): { pairs: RenamedApart[]; elsewhere: Set<string> } {
+  const fields = stdout.split("\0");
+  const found: RenamedApart[] = [];
+  const elsewhere = new Set<string>();
+  for (let at = fields.indexOf("") + 1; at > 0 && at < fields.length; ) {
+    const count = Number(fields[at]);
+    if (!Number.isInteger(count) || count < 1) break;
+    const [from, here, there] = fields.slice(at + 1, at + 1 + count);
+    const kind = fields[at + 1 + count] ?? "";
+    if (kind === "CONFLICT (rename/rename)" && count === 3) found.push({ from, here, there });
+    else if (kind.startsWith("CONFLICT")) for (const name of fields.slice(at + 1, at + 1 + count)) elsewhere.add(name);
+    at += count + 3;
+  }
+  return { pairs: found, elsewhere };
 }
 
 /**
@@ -176,11 +212,25 @@ export function parseMergeTree(result: {
   }
 
   // 1件目はツリー。そのあと空の欄が来るまでが衝突したファイル
-  const conflicts: string[] = [];
+  const listed: string[] = [];
   for (const field of fields.slice(1)) {
     if (field === "") break;
-    conflicts.push(field);
+    listed.push(field);
   }
+  // 2台で別々の名前に変えた1組は、元の名前・手元の名前・もう1台の名前の3つで並ぶ。訊くのは1回なので、
+  // 手元の名前だけを残す。**手元の名前が並びに無い形は、数え方が分からないので減らさない**
+  // 互い違いに変えた・番号をずらした形では、ある組のもう1台の名前が、別の組の手元の名前や、別の衝突の名前でもある。
+  // それを引くと件数が足りず、0件（「衝突はありません」）にもなる
+  const { pairs, elsewhere } = readConflictMessages(result.stdout);
+  const kept = new Set([...elsewhere, ...pairs.map(({ here }) => here)]);
+  const repeated = new Set(
+    pairs
+      .filter(({ here }) => listed.includes(here))
+      .flatMap(({ from, there }) => [from, there])
+      .filter((name) => !kept.has(name))
+  );
+  const counted = listed.filter((name) => !repeated.has(name));
+  const conflicts = counted.length > 0 ? counted : listed;
 
   return {
     kind: "conflicted",

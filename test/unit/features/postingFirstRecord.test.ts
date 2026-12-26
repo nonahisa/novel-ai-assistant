@@ -250,6 +250,23 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       expect(env.opened).toEqual([MANAGE_PAGE]);
     });
 
+    test("「どの話まで」の一覧へ行ける。選んだ話までを記録して、出し直しへ進む", async () => {
+      answerOne = "range";
+      choose = (items) => items.find((item) => item.upto === 3);
+      await run(episodes[1]);
+      expect(onePicks()).toHaveLength(1);
+      expect(baselinePicks()).toHaveLength(1);
+      expect(postsOf().map((post) => post.episodePath).sort()).toEqual(["本文/001.txt", "本文/002.txt", "本文/003.txt"]);
+      expect(env.opened).toEqual([MANAGE_PAGE]);
+    });
+
+    test("一覧を閉じたら、何も記録せず、投稿ページも開かない", async () => {
+      answerOne = "range";
+      await run(episodes[1]);
+      expect(postsOf()).toHaveLength(1);
+      expect(env.opened).toEqual([]);
+    });
+
     test("まだと答えたら、新しい話として進む", async () => {
       answerOne = "notYet";
       await run(episodes[0]);
@@ -311,6 +328,7 @@ describe("投稿先はあるのに、投稿の記録が1件も無い作品", () 
       await run(episodes[1]);
       expect(baselinePicks()).toHaveLength(0);
       expect(onePicks()).toHaveLength(1);
+      expect(onePicks()[0].items.some((item) => item.answer === "range")).toBe(false);
     } finally {
       episodes[1].collectedCount = null;
     }

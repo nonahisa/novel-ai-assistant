@@ -431,6 +431,39 @@ export class CharacterStore {
   }
 
   /**
+   * いまのファイルを、回復用の場所へ退避してあった中身（元のバイトのまま）へ書き換える（人物をまとめた手の［戻す］）。
+   * **人物のファイルが、その場所から無くなる瞬間を作らない**（`update` と同じ口）。いまの中身は回復先に残る
+   */
+  async replaceWithRetired(
+    id: string,
+    recoveryPath: string,
+    destinationPath: string,
+    expectedHash: string
+  ): Promise<void> {
+    const bytes = await this.readFileIfExists(recoveryPath);
+    if (!bytes || hashBytes(bytes) !== expectedHash) {
+      throw new CharacterStoreError(
+        `回復用の場所のファイルが見つからないか、退避したときから変わっています: ${recoveryPath}`,
+        "modified_externally"
+      );
+    }
+    let owner: string;
+    try {
+      owner = parseCharacter(JSON.parse(new TextDecoder().decode(bytes))).id;
+    } catch (error) {
+      throw new CharacterStoreError(
+        `回復用の場所のファイルを人物として読めません: ${messageOf(error)}`,
+        "io_error",
+        { recoveryPaths: [recoveryPath] }
+      );
+    }
+    if (owner !== id) {
+      throw new CharacterStoreError(`回復用の場所のファイルは、人物「${id}」のものではありません。`, "path_conflict");
+    }
+    await this.placeOver(id, await this.verifiedSnapshot(id), destinationPath, bytes);
+  }
+
+  /**
    * 新規なら作成、既存なら書き換える。
    *
    * **既存ファイルの上書きはできない**（`atomicWrite` を参照）ので、
@@ -461,7 +494,16 @@ export class CharacterStore {
     } catch (error) {
       throw asCharacterStoreError(error);
     }
-    const { destinationPath, bytes } = prepared;
+    await this.placeOver(id, snapshot, prepared.destinationPath, prepared.bytes);
+  }
+
+  /** 在る人物のファイルを、新しい中身へ置き換える。名前が変わるなら、先に名前を変える */
+  private async placeOver(
+    id: string,
+    snapshot: CharacterSnapshot,
+    destinationPath: string,
+    bytes: Uint8Array
+  ): Promise<void> {
     if (!samePath(snapshot.filePath, destinationPath)) {
       await this.rewriteUnderNewName(id, snapshot, destinationPath, bytes);
       return;

@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import nodePath from "node:path";
+import { syncBuiltinESMExports } from "node:module";
 import { extractCommit } from "../../../src/mcp/tools/extractCommit";
 import {
   extractStashFileOf,
@@ -319,6 +320,32 @@ describe("novel.extract.commit——止まるところ・捨てるところ", ()
     expect(result.created.location).toEqual([]);
     expect(result.pending.character).toEqual([]);
     expect(result.created.character).toEqual(["岩男"]);
+  });
+
+  it("一覧を取ったあとで設定資料の名前が変わっても、取り直して保存する（同じ人物を2人にしない）", () => {
+    const folder = makeWork();
+    stashBoth(folder);
+    const directory = nodePath.join(folder, "設定", "characters");
+    const [name] = filesIn(directory);
+    const real = fs.readFileSync;
+    let moved = false;
+    // 一覧を取ってから読むまでの間に、本体がファイルの名前を変えた
+    fs.readFileSync = ((file: fs.PathOrFileDescriptor, ...rest: unknown[]) => {
+      if (!moved && String(file).endsWith(name)) {
+        moved = true;
+        fs.renameSync(String(file), nodePath.join(directory, name.replace("灯", "灯里")));
+      }
+      return (real as (...args: unknown[]) => unknown)(file, ...rest);
+    }) as typeof fs.readFileSync;
+    syncBuiltinESMExports();
+    try {
+      extractCommit({ folder });
+    } finally {
+      fs.readFileSync = real;
+      syncBuiltinESMExports();
+    }
+    expect(moved).toBe(true);
+    expect(filesIn(directory).filter((file) => file.includes("灯"))).toHaveLength(1);
   });
 
   it("設定/ に読めない JSON があれば、何も書かずに止まる（貯め場所も残す）", () => {

@@ -90,8 +90,8 @@ export function createSyncPresave(): SyncPresave {
         if (!result.pending) {
           saved += 1;
         } else {
-          const typed = result.written && document.getText() !== wanted;
-          failures.push({ filePath, reason: typed ? "typing" : "saveFailed" });
+          const typed = document.getText() !== wanted;
+          failures.push({ filePath, reason: !result.written ? "saveFailed" : typed ? "typing" : "stillMarked" });
         }
       }
       return { saved, failures };

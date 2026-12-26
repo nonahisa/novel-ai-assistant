@@ -27,6 +27,7 @@ import { parseRecord, sameValue, timeOf } from "./jsonCompare";
 import { detectJsonFileFormat, formatJsonForFile } from "./jsonFileFormat";
 import { decideKeyedList, textFieldsShape, type KeyedListRule } from "./keyedListMerge";
 import { decideLedger, isNoteMagazinePath, ledgerRuleOf } from "./ledgerListMerge";
+import { recordFieldNames } from "./recordFieldLabels";
 import { mergeRecordFields, sameRecord, type RecordMerge } from "./recordFieldMerge";
 import { isReadableSettings } from "./settingsReaders";
 import { decideWorkConfig, isWorkConfigPath } from "./workConfigMerge";
@@ -69,7 +70,8 @@ export type SettingsConflictDecision =
    * この端末の側の改行の形で組んである。書き戻すのは呼び出し側
    */
   | { side: "merged"; text: string; reason: string }
-  | { side: "conflict"; reason: string };
+  /** `fields` は、両方で違う欄の呼び名（言えるときだけ）。選ぶ窓に出す */
+  | { side: "conflict"; reason: string; fields?: string[] };
 
 /**
  * 設定資料のJSONか（gitが返すリポジトリ相対パス）。
@@ -199,6 +201,7 @@ export function decideSettingsConflict(input: {
         !base && names.length > 0
           ? "名前が両方で違うため、別々に作った資料として扱います"
           : `作者が書いた部分が両方で違います（${merged.keys.join("・")}）`,
+      fields: recordFieldNames(merged.keys),
     };
   }
   // 並びの順だけの違いは書き直さない（2台が別々に合わせると足した件の並びが逆になり、書き直しが行き来する）

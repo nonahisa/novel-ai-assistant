@@ -16,8 +16,9 @@ import { messageOf } from "./errorMessage";
  * 校正・メモパネルの［済み］の［戻す］（6.40.4）に揃える——戻す前に、いまの記録が
  * その手の直後のままかを確かめ、**変わっていたら当て推量で戻さず、理由を返して何も書かない。**
  *
- * - **まとめた手**：まとめた人物を退避し、回復用の場所（`.novelai-recovery`）に残した
- *   元の2つのファイルを元の保存先へ戻す（`CharacterStore.restoreRetired`。新規作成でしか書かない）
+ * - **まとめた手**：回復用の場所（`.novelai-recovery`）に残した元の2つのファイルを戻す。**先に**、まとめて
+ *   消えたほうを新しく作り（`restoreRetired`）、それから残したほうを書き換える（`replaceWithRetired`）。以前は
+ *   まとめた記録を動かしてから作っており、作るほうが失敗すると、人物が一覧から消えた
  * - **別人にした手**：書く前の2人を `saveOrUpdate` で書き直す。照合で「書いた直後のまま」と
  *   分かっているので、互いを指す別人の記録が消え、外した別名が戻る
  * - どちらも、片づけた・寄せた反映待ちを元の姿で積み直す。寄せた反映待ちを残したまま戻すと、
@@ -36,6 +37,13 @@ export interface UndoCharacterStore {
   fileHash(filePath: string): Promise<string | undefined>;
   retire(id: string): Promise<string>;
   restoreRetired(
+    recoveryPath: string,
+    destinationPath: string,
+    expectedHash: string
+  ): Promise<void>;
+  /** いまのファイルを、退避してあった中身へ書き換える（無くなる瞬間を作らない） */
+  replaceWithRetired(
+    id: string,
     recoveryPath: string,
     destinationPath: string,
     expectedHash: string
@@ -157,36 +165,36 @@ async function undoUnify(
     return refused("その後の抽出などで、2人の反映待ちの更新が変わっています。");
   }
 
-  // ── 戻す ──
-  let unifiedRecoveryPath: string;
-  try {
-    unifiedRecoveryPath = await store.retire(keep.id);
-  } catch (error) {
-    // 退避は照合してから移すので、失敗したときは何も動いていない
-    return { kind: "blocked", message: `戻せませんでした。${messageOf(error)}` };
-  }
-  try {
-    await store.restoreRetired(keep.recoveryPath, keep.filePath, keep.hash);
-  } catch (error) {
-    return {
-      kind: "broken",
-      message:
-        `まとめた「${keep.name}」は回復用の場所へ移しましたが、元の「${keep.name}」を戻せませんでした。` +
-        `${messageOf(error)}\n次の場所のファイルを確かめて、手動で戻してください:\n` +
-        `まとめた内容: ${unifiedRecoveryPath}\n` +
-        `元の「${keep.name}」: ${keep.recoveryPath}\n` +
-        `元の「${absorb.name}」: ${absorb.recoveryPath}`,
-    };
-  }
+  // ── 戻す（作ってから書き換える。途中で止まっても、どの人物も一覧から消えない） ──
   try {
     await store.restoreRetired(absorb.recoveryPath, absorb.filePath, absorb.hash);
   } catch (error) {
+    // 新しく作るだけなので、失敗したときはまとめたまま
+    return { kind: "blocked", message: `戻せませんでした。${messageOf(error)}` };
+  }
+  try {
+    await store.replaceWithRetired(keep.id, keep.recoveryPath, keep.filePath, keep.hash);
+  } catch (error) {
+    // 残したほうが元のままなら、いま作ったほうを退けて、まとめたままへ戻す。もう一度押せる
+    if (!isAmbiguous(error) && (await retired(store, absorb.id))) {
+      return { kind: "blocked", message: `戻せませんでした。${messageOf(error)}` };
+    }
+    // 名前を変える途中で止まると、もう新しい名前で在る。どこにも無いときに「残っています」と言うと、消えたことに気づけない
+    const places = [store.snapshotOf(keep.id)?.filePath, unified.filePath, keep.filePath].filter((one) => one !== undefined);
+    if (!(await existsAny(store, places))) {
+      return {
+        kind: "broken",
+        message:
+          `「${keep.name}」のファイルが、いまの場所にありません（${keep.filePath}）。中身は控えにあります。` +
+          `${messageOf(error)}\n次の控えを、上の場所へ写してください（名前も上のとおりに変えます）:\n${keep.recoveryPath}`,
+      };
+    }
     return {
       kind: "broken",
       message:
-        `「${keep.name}」は元に戻しましたが、「${absorb.name}」を戻せませんでした。` +
-        `${messageOf(error)}\n元のファイルは次の場所にあります。手動で戻してください:\n` +
-        absorb.recoveryPath,
+        `「${absorb.name}」は元に戻しましたが、「${keep.name}」はまとめたまま残っています。` +
+        `${messageOf(error)}\n元の「${keep.name}」のファイルは次の場所にあります。手動で戻してください:\n` +
+        keep.recoveryPath,
     };
   }
 
@@ -204,6 +212,28 @@ async function undoUnify(
       "まとめた内容は回復用の場所（設定/characters/.novelai-recovery）に残っています。" +
       pendingNote,
   };
+}
+
+/** どれかの場所にファイルが在るか。読めないものは「在る」とみなす（無いと言い切れない） */
+async function existsAny(store: UndoCharacterStore, places: readonly string[]): Promise<boolean> {
+  for (const place of places) {
+    try {
+      if ((await store.fileHash(place)) !== undefined) return true;
+    } catch {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** 回復用の場所へ退けられたか */
+async function retired(store: UndoCharacterStore, id: string): Promise<boolean> {
+  try {
+    await store.retire(id);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 async function undoDistinct(

@@ -84,6 +84,7 @@ import {
   applyQueuedPostingUpdates,
   beginPostingKitSession,
   endPostingKitSession,
+  isPostingKitActive,
   queuedPostingUpdatesOf,
   rememberIssuedPostRef,
   type StoredPostingUpdate,
@@ -636,9 +637,26 @@ async function settleDoubts(input: {
     const gapNames = scan.episodes
       .filter((episode) => gaps.includes(episodePathFor(work.folderPath, episode.filePath)))
       .map((episode) => episodeLabelOf(episode, format));
-    const answer = await askPostedOnSite(label, site, gapNames);
+    const answer = await askPostedOnSite(label, site, gapNames, inList);
     if (answer === undefined) return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
     if (answer === "notYet") {
+      confirmed.add(key);
+      continue;
+    }
+    if (answer === "range") {
+      const blocked = unreadableFolderStop("投稿を始めていません", work, scan);
+      if (blocked) {
+        void vscode.window.showWarningMessage(blocked);
+        return stop();
+      }
+      const drawn = await applyBaseline(store, work, ledger, single, format, { posting: target, site });
+      if (drawn.kind === "undecided") return stop(`${undecided}もう一度投稿を始めて、選んでください。`);
+      if (drawn.kind === "failed") return stop();
+      // 足す記録が無い（none）のは、記録済みの話までを選んだとき。この話はまだ出していない
+      if (drawn.kind === "saved") {
+        ledger = drawn.ledger;
+        changed = true;
+      }
       confirmed.add(key);
       continue;
     }
@@ -661,8 +679,10 @@ async function askPostedOnSite(
   label: string,
   site: PostingSiteId,
   /** まとめて投稿済みにできる話の名前 */
-  gaps: readonly string[]
-): Promise<"posted" | "allGaps" | "notYet" | undefined> {
+  gaps: readonly string[],
+  /** 「どの話まで」の一覧へ行けるか（1ファイルに全話が入った原稿では、線を引けない） */
+  canDrawRange: boolean
+): Promise<"posted" | "allGaps" | "range" | "notYet" | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const items = [
     {
@@ -676,6 +696,15 @@ async function askPostedOnSite(
             label: `$(history) もう出している（記録の無い${gaps.length}話を、まとめて投稿済みにする）`,
             detail: gaps.length <= 3 ? gaps.join("、") : `${gaps[0]} から ${gaps[gaps.length - 1]} まで`,
             answer: "allGaps" as const,
+          },
+        ]
+      : []),
+    ...(canDrawRange
+      ? [
+          {
+            label: "$(list-ordered) どの話まで出したかの一覧",
+            detail: "選んだ話までを、まとめて投稿済みとして記録します",
+            answer: "range" as const,
           },
         ]
       : []),
@@ -2190,6 +2219,37 @@ type BaselineOutcome =
   | { kind: "undecided" }
   /** 保存できなかった（知らせは出してある） */
   | { kind: "failed" };
+
+/**
+ * コピーのあとの確かめから、「どの話まで投稿済みか」の一覧を出す（設計書6.68.3 の7）。
+ *
+ * @returns 選んだら true（記録済みの話までを選んで、足す記録が無いときも）。決めなかった・書けなかったら false
+ */
+export async function drawPostedRange(work: WorkEntry, site: PostingSiteId, sourcePath: string): Promise<boolean> {
+  // 案内は読んだときの台帳で保存する。ここで書くと、案内の保存が「外部で変更」で止まる
+  if (isPostingKitActive(work.id)) {
+    void vscode.window.showWarningMessage(
+      `「${work.title}」の投稿の案内が開いているため、投稿済みの記録は変えていません。案内を終えてから、もう一度お試しください。`
+    );
+    return false;
+  }
+  const store = new PostingStore(work);
+  const scan = await scanWork(work);
+  const blocked = unreadableFolderStop("投稿済みの基準線は引いていません", work, scan);
+  if (blocked) {
+    void vscode.window.showWarningMessage(blocked);
+    return false;
+  }
+  const single = scan.episodes.filter((episode) => episode.collectedCount === null);
+  const target = single.find((episode) => episodePathFor(work.folderPath, episode.filePath) === episodePathFor(work.folderPath, sourcePath));
+  // 写した話が並びに無ければ、線を引いてもその話のことは決まらない。「決まった」と返すと、訊かずに新しい話のページが開く
+  if (!target) return false;
+  const drawn = await applyBaseline(store, work, await store.load(), single, await readWorkFormat(work), {
+    posting: target,
+    site,
+  });
+  return drawn.kind === "saved" || drawn.kind === "none";
+}
 
 async function applyBaseline(
   store: PostingStore,

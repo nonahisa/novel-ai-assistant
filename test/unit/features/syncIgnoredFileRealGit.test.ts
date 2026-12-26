@@ -334,10 +334,15 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
       expect(two.here.read(MEMO)).toBe(MINE);
     });
 
-    test("編集用フォルダーの合わせ直しは、もう1台が触っていなくても上書きになるので止める", async () => {
-      const result = await reconcileDiverged(two.here.root, runGit);
-      expect(result.ok ? "" : result.detail).toContain(MEMO);
+    test("編集用フォルダーの合わせ直しは、もう1台が触っていなくても上書きになるので、控えに残してから合わせる", async () => {
+      // 編集者の作業フォルダーは作り直せないので止める
+      expect(await reconcileDiverged(two.here.root, runGit, { ledgerOnly: true })).toMatchObject({ ok: false });
       expect(two.here.read(MEMO)).toBe(MINE);
+      // 作者の側の写しは、控えに残してから合わせる
+      const result = await reconcileDiverged(two.here.root, runGit);
+      const place = result.ok ? (result.kept?.place ?? "") : "";
+      expect(place).not.toBe("");
+      expect(fs.readFileSync(nodePath.join(place, two.inRepo(MEMO)), "utf8")).toBe(MINE);
     });
 
     test("もう1台が直していれば、上書きせずに止める", async () => {
@@ -381,12 +386,17 @@ describe.each(PLACE_SHAPES)("同期から外してあるファイルと同じ名
     expect(head()).toBe(before);
   });
 
-  test("編集用フォルダーの合わせ直しでも、上書きしない", async () => {
+  test("編集用フォルダーの合わせ直しでも、控えに残さずに上書きしない", async () => {
     two.sendFromThere({ [MEMO]: THEIRS });
     two.here.write(MEMO, MINE);
 
-    const result = await reconcileDiverged(two.here.root, runGit);
-    expect(result.ok ? "" : result.detail).toContain(MEMO);
+    // 編集者の作業フォルダーは作り直せないので止める
+    expect(await reconcileDiverged(two.here.root, runGit, { ledgerOnly: true })).toMatchObject({ ok: false });
     expect(two.here.read(MEMO)).toBe(MINE);
+    // 作者の側の写しは、控えに残してから合わせる
+    const result = await reconcileDiverged(two.here.root, runGit);
+    const place = result.ok ? (result.kept?.place ?? "") : "";
+    expect(place).not.toBe("");
+    expect(fs.readFileSync(nodePath.join(place, two.inRepo(MEMO)), "utf8")).toBe(MINE);
   });
 });

@@ -687,18 +687,51 @@ function loadBaseline(settingsDir: string): LoadedBaseline {
   };
 }
 
+/** 一覧と中身が揃わなかったときに、取り直す回数と間（本体の書き換えは一瞬で終わる） */
+const LEDGER_RETRIES = 3;
+const LEDGER_RETRY_WAIT_MS = 50;
+
+/**
+ * 1つの置き場を読む。**一覧を取ってから読むまでに本体が名前を変えると**、古い名前は「無い」、新しい名前は一覧に
+ * 無く、人物を1人見落とす。読めないものが出た・読む前と後で一覧が違うときは、一覧から取り直す。
+ * 本当に壊れているファイルは、取り直しても読めないので、今までどおり止まる
+ */
 function loadLedger<T extends { id: string }>(
   directory: string,
   parse: (raw: unknown) => T
 ): { records: T[]; errors: string[] } {
+  for (let tried = 1; ; tried++) {
+    const before = ledgerNames(directory);
+    const loaded = readLedgerFiles(directory, before, parse);
+    const after = ledgerNames(directory);
+    const settled = loaded.errors.length === 0 && JSON.stringify(before) === JSON.stringify(after);
+    if (settled) return loaded;
+    if (tried >= LEDGER_RETRIES) {
+      return loaded.errors.length > 0
+        ? loaded
+        : { ...loaded, errors: ["読んでいる間にファイルの名前が変わり続けています。少し待ってからもう一度保存してください。"] };
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, LEDGER_RETRY_WAIT_MS);
+  }
+}
+
+function ledgerNames(directory: string): string[] {
+  if (!fs.existsSync(directory)) return [];
+  return fs
+    .readdirSync(directory, { withFileTypes: true })
+    .filter((entry) => entry.isFile() && entry.name.endsWith(".json") && !entry.name.startsWith("_"))
+    .map((entry) => entry.name);
+}
+
+function readLedgerFiles<T extends { id: string }>(
+  directory: string,
+  names: readonly string[],
+  parse: (raw: unknown) => T
+): { records: T[]; errors: string[] } {
   const records: T[] = [];
   const errors: string[] = [];
-  if (!fs.existsSync(directory)) return { records, errors };
   const ids = new Set<string>();
-  for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const name = entry.name;
-    if (!name.endsWith(".json") || name.startsWith("_")) continue;
+  for (const name of names) {
     try {
       const record = parse(
         JSON.parse(fs.readFileSync(nodePath.join(directory, name), "utf8"))

@@ -16,6 +16,8 @@ import { massDeletionUnasked, unreadableStopped, MASS_DELETION_UNKNOWN } from ".
 import { hasUnseenDeletion, massDeletionPaths, type MassDeletion } from "./massDelete";
 import { describeNewMarkerLines, describeUndecidedText } from "./conflictFile";
 import { indexLockedText } from "./gitFailureReason";
+import { isSameFile, nameOnDisk } from "./ignoredCollisions";
+import { logFailure } from "./logger";
 
 /**
  * GitHub同期を**始める**ための操作。
@@ -250,7 +252,18 @@ export async function commitAll(
   // 画像や音声の大きいファイルをまとめて足すと、15秒では終わらない。途中で切ると `index.lock` が残り、
   // 以後ずっと記録できなくなる（2026-12-24 に再現）。通信をしない命令なので、長めに待つ
   const added = await run(["add", "-A"], cwd, WORKTREE_WRITE_TIMEOUT_MS);
-  if (added.code !== 0) return failure(added);
+  if (added.code !== 0) {
+    // 別の git が使っている途中なら、わけはそちら（案内は呼び手が出す）
+    const tooLong = indexLockedText(added.stderr) ? [] : await findTooLongPaths(cwd, run);
+    if (tooLong.length === 0) return failure(added);
+    // 画面には直し方を出す。git の文はログにだけ残す（実装ルール5）
+    logFailure("記録：道が長すぎるファイルを足せなかった", { 置き場: cwd, 詳細: (added.stderr || added.stdout).trim() });
+    return { ok: false, stopped: true, detail: describeTooLongPaths(tooLong) };
+  }
+  if (!(await dropOldCaseNames(cwd, run))) {
+    await unstage(cwd, run, [], before);
+    return { ok: false, stopped: true, detail: CASE_NAMES_NOT_SETTLED };
+  }
   // 一覧を読めなかったフォルダーは、中の新しい話が黙って記録から漏れる。記録したことにしない
   const skipped = await findUnreadableFolders(added.stderr, cwd, run);
   if (!skipped.ok) return { ok: false, detail: skipped.detail.trim() };
@@ -297,6 +310,85 @@ export async function commitAll(
   }
   return { ok: true };
 }
+
+/** Windows の道の長さの上限（ドライブの字から数えた字数。終わりの印を入れて260）。git は、これ以上長い道のファイルを扱えない */
+const WINDOWS_PATH_LIMIT = 260;
+
+/**
+ * `add` が断られたときに、道が長すぎるファイルを探す（置き場の根からの道）。**git の文からは当てず、道の長さを測る。**
+ * 1つも無ければ、わけは別にある
+ */
+async function findTooLongPaths(cwd: string, run: GitCommandRunner): Promise<string[]> {
+  if (process.platform !== "win32") return [];
+  // 長い道を許す設定なら、足せないわけは長さではない
+  const allowed = await run(["config", "--type=bool", "core.longpaths"], cwd, LOCAL_TIMEOUT_MS);
+  if (allowed.stdout.trim() === "true") return [];
+  const root = await readRepoTop(cwd, run);
+  const waiting = await run(["ls-files", "--others", "--modified", "--exclude-standard", "--full-name", "-z", ":/"], cwd, LOCAL_TIMEOUT_MS);
+  if (waiting.code !== 0) return [];
+  const names = new Set(waiting.stdout.split("\0").filter((name) => name !== ""));
+  return [...names].filter((name) => `${root}/${name}`.length >= WINDOWS_PATH_LIMIT);
+}
+
+function describeTooLongPaths(files: readonly string[]): string {
+  const more = files.length > 1 ? `ほか${files.length - 1}件` : "";
+  const name = files[0].slice(files[0].lastIndexOf("/") + 1);
+  const shown = name.length > 40 ? `${name.slice(0, 40)}…` : name;
+  return (
+    "まだ記録も送信もしていません。フォルダーの名前まで合わせた長さが長すぎて、記録できないファイルがあります" +
+    `（「${shown}」${more}）。ファイルかフォルダーの名前を短くしてから、もう一度押してください。`
+  );
+}
+
+/**
+ * 全角の英字の大小だけを変えた名前（Ａ → ａ）の、**古いほうの名前を索引から外す**（設計書5.5.18 ①）。
+ *
+ * Windows・Mac では2つの名前が同じ1つのファイルを指す。git は、半角の大小の違いは見抜くが全角は見抜かず、古い名前も
+ * 「まだ在る」と読んで両方を記録に残す。残すと「未記録の変更」がずっと消えず、取り込みが止まる。
+ * **ファイルには触らない。** ディスクの本当の名前がどちらかを確かめられた組だけを外す
+ *
+ * @returns 外せなかったら false。そのまま記録すると2つの名前が両方入り、次からは見分けられずに残る
+ */
+async function dropOldCaseNames(cwd: string, run: GitCommandRunner): Promise<boolean> {
+  const listed = await run(["ls-files", "-z", "--full-name", ":/"], cwd, LOCAL_TIMEOUT_MS);
+  if (listed.code !== 0) return true;
+  const groups = new Map<string, string[]>();
+  for (const name of new Set(listed.stdout.split("\0").filter((one) => one !== ""))) {
+    const key = name.toLowerCase();
+    const group = groups.get(key);
+    if (group) group.push(name);
+    else groups.set(key, [name]);
+  }
+  const doubled = [...groups.values()].filter((group) => group.length > 1);
+  if (doubled.length === 0) return true;
+  /*
+    前の記録にもう両方が在るなら、いまの改名ではない。名前の大小を分ける機械で作った別々の2つの話かもしれず、
+    外すと、このパソコンでは見えていないほうの話が記録から消える。触らない（前のバージョンで両方入った
+    作品は、まったく別の名前に変えれば、両方とも片づく）
+  */
+  const recorded = await run(["ls-tree", "-r", "-z", "--name-only", "--full-tree", "HEAD"], cwd, LOCAL_TIMEOUT_MS);
+  if (recorded.code !== 0) return true;
+  const before = new Set(recorded.stdout.split("\0"));
+  const root = await readRepoTop(cwd, run);
+  const old: string[] = [];
+  for (const group of doubled) {
+    if (group.filter((name) => before.has(name)).length > 1) continue;
+    const real = await nameOnDisk(root, group[0]);
+    if (real === undefined || !group.includes(real)) continue;
+    for (const name of group) {
+      if (name !== real && (await isSameFile(`${root}/${name}`, `${root}/${real}`))) old.push(name);
+    }
+  }
+  if (old.length === 0) return true;
+  const dropped = await runGitForPaths(run, ["rm", "--cached", "--force", "--quiet"], old.map((name) => `:(top,literal)${name}`), cwd, LOCAL_TIMEOUT_MS);
+  if (dropped.code === 0) return true;
+  logFailure("記録：大小だけを変えた話の、古い名前を外せなかった", { 置き場: cwd, 詳細: (dropped.stderr || dropped.stdout).trim() });
+  return false;
+}
+
+const CASE_NAMES_NOT_SETTLED =
+  "まだ記録も送信もしていません。大文字と小文字だけを変えた話の、古いほうの名前を記録から外せませんでした（詳しくはログにあります）。" +
+  "少し待ってから、もう一度押してください。";
 
 /** `add -A` の前の索引 */
 interface IndexBefore {
