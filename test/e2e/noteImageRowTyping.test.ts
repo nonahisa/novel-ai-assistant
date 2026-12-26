@@ -85,3 +85,63 @@ test("変換を使わない字・Enter・行ごと消す操作", async () => {
   expect(await removed.doc()).not.toContain(IMAGE);
   await removed.page.close();
 });
+
+const compose = (h: Harness, text: string): Promise<unknown> =>
+  h.cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
+
+test("画像の行で変換を取りやめても、画像は消えない。続けて打った字は上に入る", async () => {
+  const h = await openAtImage("\n下の段落です。");
+  await compose(h, "か");
+  await h.page.waitForTimeout(60);
+  await compose(h, "");
+  expect(await h.doc()).toBe(`${HEAD}${IMAGE}\n下の段落です。`);
+  await h.ime("き");
+  expect(await h.doc()).toBe(`${HEAD}き\n${IMAGE}\n下の段落です。`);
+  expect(h.errors).toEqual([]);
+  await h.page.close();
+});
+
+test("確定と同時にほかの行を押す・次のキーが来ても、画像は崩れない", async () => {
+  const clicked = await openAtImage("\n下の段落です。");
+  await compose(clicked, "書いた");
+  await clicked.page.waitForTimeout(60);
+  // 本物の IME は、ほかの行を押すと確定する。この画面では自分からは終わらないので、確定と同時に押す
+  const below = await clicked.page.getByText("下の段落です。").boundingBox();
+  if (below === null) throw new Error("下の段落が見えない");
+  await Promise.all([
+    clicked.cdp.send("Input.insertText", { text: "書いた" }),
+    clicked.page.mouse.click(below.x + 40, below.y + below.height / 2),
+  ]);
+  expect(await clicked.doc()).toBe(`${HEAD}書いた\n${IMAGE}\n下の段落です。`);
+  // カーソルは押した行のまま
+  await clicked.page.keyboard.press("End");
+  await clicked.page.keyboard.type("z");
+  expect(await clicked.doc()).toBe(`${HEAD}書いた\n${IMAGE}\n下の段落です。z`);
+  await clicked.page.close();
+
+  for (const [key, want] of [
+    ["ArrowDown", `書いた\n${IMAGE}`],
+    ["Enter", `書いた\n\n${IMAGE}`],
+    ["Backspace", `書い\n${IMAGE}`],
+  ]) {
+    const h = await openAtImage("\n下の段落です。");
+    await compose(h, "書いた");
+    await h.page.waitForTimeout(60);
+    await Promise.all([h.cdp.send("Input.insertText", { text: "書いた" }), h.page.keyboard.press(key)]);
+    expect(await h.doc(), key).toBe(`${HEAD}${want}\n下の段落です。`);
+    await h.page.close();
+  }
+});
+
+test("画像の行へ貼った字は、何行でも画像の上に入る", async () => {
+  for (const [type, data] of [["text/plain", "甲\n乙"], ["text/html", "<p>甲</p><p>乙</p>"]]) {
+    const h = await openAtImage("\n下の段落です。");
+    await h.view.evaluate(([mime, value]) => {
+      const transfer = new DataTransfer();
+      transfer.setData(mime, value);
+      document.getElementById("compose")?.dispatchEvent(new ClipboardEvent("paste", { clipboardData: transfer, bubbles: true, cancelable: true }));
+    }, [type, data]);
+    expect(await h.doc(), type).toMatch(/\n\n甲\n+乙\n!\[画像\]\(画像\/a\.png\)\n下の段落です。$/);
+    await h.page.close();
+  }
+});

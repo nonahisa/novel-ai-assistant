@@ -646,6 +646,8 @@ export const NOTE_HOOKS = {
   repaint: "\n    /* note */ if (noteAfterRepaint(rows)) return;",
   /** 書く面の input の終わり：打った所が画面の外に残らないようにする */
   typed: "\n    /* note */ noteKeepTypedInView();",
+  /** composeInsertPlain：画像の行へ貼った・落とした字 */
+  plain: "\n    /* note */ if (notePlainOnImage(plain)) return;",
 } as const;
 
 /**
@@ -850,16 +852,37 @@ const SURFACE_BODY = String.raw`
     write.value = edit.text;
     send();
   }
+  /** 画像の行へ貼った・落とした字を、画像の上の行へ入れる。入れたら true（原稿エディターの受け口は何もしない） */
+  function notePlainOnImage(plain) {
+    if (composing || rlOn || noteImageRowNow() === null) return false;
+    const now = noteCaretNow();
+    if (now.start < 0) return false;
+    const from = now.text.lastIndexOf("\n", now.start - 1) + 1;
+    noteApplyText(now.text.slice(0, from) + plain + "\n" + now.text.slice(from), from + plain.length, from + plain.length);
+    return true;
+  }
+  // 確定してすぐのキー（下の行へ・改行・1字消し）は、行の直しを済ませてから受ける
+  compose.parentNode.addEventListener("keydown", function (event) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (noteComposed !== null && noteComposed.image) noteComposedMend(true);
+  }, true);
 
-  function noteComposedMend() {
+  /** @param early 1周まわす前か（確定した字がまだ本文に無いことがある。直せなければ、控えを残して1周あとに任せる） */
+  function noteComposedMend(early) {
     if (noteComposed === null || noteComposed.value === null || composing || !composeOn) return;
     const kept = noteComposed;
     noteComposed = null;
     composeInvalidate();
-    const fixed = noteComposedFix(
+    const at = kept.image ? composeSelectionNow() : null;
+    const fixed = kept.image ? noteImageRowComposed(
+      kept.text, kept.at, kept.value, composeDomToNotation(compose), at === null ? -1 : at.end, noteImageShown
+    ) : noteComposedFix(
       kept.text, kept.at, kept.value, composeDomToNotation(compose), memoClassesOf, composeNotation, noteImageShown
     );
-    if (fixed === null) return;
+    if (fixed === null) {
+      if (early === true) noteComposed = kept;
+      return;
+    }
     composeWantSelect = { start: fixed.start, end: fixed.end };
     composeWantSelectShown = null;
     composeApplyText(fixed.text);
@@ -898,6 +921,8 @@ const SURFACE_BODY = String.raw`
       text: now.text.slice(0, now.start) + now.text.slice(now.end),
       at: left ? noteLeft.to : now.start,
       value: null,
+      // 画像の行なら、終わったあとの直し方が違う（カーソルが移っていても、この行を直す）
+      image: noteImageRowNow() !== null,
     };
   }, true);
   // 選んだ範囲の上に貼る・切り取る（どちらも beforeinput が来ない）。原稿エディターの受け口より先に見る
@@ -951,10 +976,12 @@ const SURFACE_BODY = String.raw`
     const read = html ? noteHtmlRead(html, asTitle) : { text: "", lost: [] };
     const insert = read.text !== "" || !asTitle ? read.text : noteOneLine(composeNormalizeText(plain));
     if (insert === "") return false;
-    const edit = notePasteEdit(
-      now.text, now.start, now.end, insert, asTitle, memoClassesOf, composeNotation, noteImageShown
-    );
-    noteApplyText(edit.text, edit.start, edit.end);
+    if (!notePlainOnImage(insert)) {
+      const edit = notePasteEdit(
+        now.text, now.start, now.end, insert, asTitle, memoClassesOf, composeNotation, noteImageShown
+      );
+      noteApplyText(edit.text, edit.start, edit.end);
+    }
     const notice = asTitle ? "" : noteHtmlLostNotice(read.lost);
     if (notice !== "") note.textContent = notice;
     return true;

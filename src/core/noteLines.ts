@@ -657,8 +657,9 @@ const BODY = String.raw`
     const layout = at.layout;
     const kind = at.info.kind;
     // 画像の行：すぐ上が空行なら、その空行を消す（Enter を打ち消したつもりで絵が消えないように）。ほかは画像を消す
-    if (kind === "image" && at.index > 0 && at.lines[at.index - 1] === "") {
-      return noteEdit(at.text, at.lineStart - 1, at.lineStart, "", at.lineStart + at.line.length - 1);
+    if (kind === "image" && at.index > 0 && at.infos[at.index - 1].kind === "text" && noteIsBlankLine(at.lines[at.index - 1])) {
+      const size = at.lines[at.index - 1].length + 1;
+      return noteEdit(at.text, at.lineStart - size, at.lineStart, "", at.lineStart + at.line.length - size);
     }
     if (kind === "image") return noteDropHead(at);
     let p = at.caret;
@@ -1013,6 +1014,51 @@ const BODY = String.raw`
     return { text: want, start: at + value.length, end: at + value.length };
   }
 
+  /** 行の頭にある、画像の記法の長さ（絵が届いていて、画像の行として読めるときだけ。ほかは 0） */
+  function noteImageHeadOf(line, images) {
+    for (let end = line.indexOf(")"); end >= 0; end = line.indexOf(")", end + 1)) {
+      const image = NOTE_RE.imageLine.exec(line.slice(0, end + 1));
+      if (image) return typeof images === "function" && images(image[2]) === true ? end + 1 : 0;
+    }
+    return 0;
+  }
+
+  /**
+   * 画像の行での変換が終わったあとの本文：確定した字は画像の上の行、画像の行は始まる前のまま。直さないなら null。
+   *
+   * 空のまま取りやめると、ブラウザは隠した画像の記法まで消す。**いまの本文が、始まる前の本文の画像の行だけ、
+   * 確定した字と記法の残りに変わった形のときだけ**返す（ほかも変わっていれば触らない）
+   * @param before 始まる前の本文
+   * @param at 入れる位置（画像の行の中）
+   * @param value 確定した字（取りやめたら空文字）
+   * @param now いまの本文
+   * @param caret いまのカーソル（now の位置）。ほかの行へ移っていれば、そこに保つ
+   */
+  function noteImageRowComposed(before, at, value, now, caret, images) {
+    const from = before.lastIndexOf("\n", at - 1) + 1;
+    const to = before.indexOf("\n", at) < 0 ? before.length : before.indexOf("\n", at);
+    const line = before.slice(from, to);
+    const size = noteImageHeadOf(line, images);
+    if (size === 0) return null;
+    const head = before.slice(0, from);
+    const tail = before.slice(to);
+    const text = head + (value === "" ? "" : value + "\n") + line + tail;
+    if (now === text) return null;
+    const inside = from + (value === "" ? line.length : value.length);
+    // 取りやめて、行ごと無くなった形
+    if (value === "" && (now === head + tail.slice(1) || (from > 0 && now === head.slice(0, -1) + tail))) {
+      return { text: text, start: inside, end: inside };
+    }
+    if (now.length < head.length + tail.length || now.slice(0, from) !== head || now.slice(now.length - tail.length) !== tail) return null;
+    const row = now.slice(from, now.length - tail.length);
+    const k = at - from;
+    if (![line, line.slice(size), ""].some(function (rest) {
+      return row === rest + value || row === value + rest || row === rest.slice(0, k) + value + rest.slice(k);
+    })) return null;
+    const spot = caret < 0 ? inside : caret < from ? caret : caret > now.length - tail.length ? caret + text.length - now.length : inside;
+    return { text: text, start: spot, end: spot };
+  }
+
   /**
    * 画像の行で打った字を、画像の上の行にした本文。**画像の行に字が付くと行が画像でなくなり、空白だけなら
    * 画面に出ないまま溜まる**（2026-12-26）。上に入れるのは、画像の行のカーソルが絵の上の帯に見えるため。
@@ -1022,12 +1068,9 @@ const BODY = String.raw`
   function noteImageRowSplit(text, at, images) {
     const from = text.lastIndexOf("\n", at - 1) + 1;
     const to = text.indexOf("\n", at) < 0 ? text.length : text.indexOf("\n", at);
-    const line = text.slice(from, to);
-    for (let end = line.indexOf(")"); end >= 0; end = line.indexOf(")", end + 1)) {
-      const image = NOTE_RE.imageLine.exec(line.slice(0, end + 1));
-      if (!image) continue;
-      const cut = from + end + 1;
-      if (at <= cut || typeof images !== "function" || images(image[2]) !== true) return null;
+    const size = noteImageHeadOf(text.slice(from, to), images);
+    const cut = from + size;
+    if (size > 0 && at > cut) {
       const caret = from + at - cut;
       return { text: text.slice(0, from) + text.slice(cut, to) + "\n" + text.slice(from, cut) + text.slice(to), start: caret, end: caret };
     }
@@ -1357,6 +1400,15 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteKeyEdit | null;
+  /** 画像の行での変換が終わったあとの本文（字は画像の上の行、画像は元のまま）。直さないなら null */
+  noteImageRowComposed(
+    before: string,
+    at: number,
+    value: string,
+    now: string,
+    caret: number,
+    images?: NoteImageShown
+  ): NoteKeyEdit | null;
   /** 画像の行で打った字を、画像の上の行にした本文。移さないなら null */
   noteImageRowSplit(text: string, at: number, images?: NoteImageShown): NoteKeyEdit | null;
   /** 貼る所の見分け（選んだ範囲は消したあとで見る）。titleFrom は noteTitleRowOf の from */
@@ -1413,6 +1465,7 @@ export const NOTE_RULE_NAMES = [
   "noteKeyEdit",
   "noteRangeEdit",
   "noteComposedFix",
+  "noteImageRowComposed",
   "noteImageRowSplit",
   "notePasteSpot",
   "notePasteEdit",
