@@ -17,7 +17,7 @@ import {
   rankingBoardLabel,
   rankingBoards,
   revisionFor,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteFactsFor,
   siteWorkNumberFor,
   isPosted,
@@ -1248,7 +1248,8 @@ async function reviseEpisode(input: {
           rememberIssuedPostRef(input.work.id, postRef, { site, target: input.postTarget, title }),
       },
       revise: true,
-      siteEpisodeId: siteEpisodeIdFor(ledger, input.postTarget, site),
+      // 題と照らしていない番号では開かない。別の話の番号なら、公開中の別の話を書き換えうる（6.68.8）
+      siteEpisodeId: checkedSiteEpisodeIdFor(ledger, input.postTarget, site),
       titleChanged: titleChangedSinceSent(ledger, input.postTarget, site, titleCandidates),
     });
     if (answer === "abort") {

@@ -279,7 +279,7 @@ describe("投稿ページを開くボタン", () => {
     });
 
     it("話の番号が分かっていれば、編集画面を開く", async () => {
-      seed([post("本文/第2話.txt", { siteEpisodeId: "16816927860" })]);
+      seed([post("本文/第2話.txt", { siteEpisodeId: "16816927860", siteEpisodeIdChecked: "16816927860" })]);
       const captured = await copy("カクヨムの編集画面を開く");
       expect(captured.items).toEqual(["カクヨムの編集画面を開く"]);
       expect(env.opened[0]).toContain("16816927860");

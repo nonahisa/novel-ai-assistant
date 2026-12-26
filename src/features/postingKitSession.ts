@@ -1,4 +1,5 @@
 import {
+  checkedSiteEpisodeIdFor,
   postingEpisodeKey,
   withSiteEpisodeId,
   withSiteWorkNumber,
@@ -57,6 +58,10 @@ export type QueuedPostingUpdate =
       readonly episodeId: string;
       /** 作者が「替える」と答えたか（別の番号が入っていたら、答えたときだけ替える） */
       readonly allowReplace: boolean;
+      /** この話の物と確かめたか（届いた題が同じ・作者が話を選んだ）。前のバージョンが預けた分には無い */
+      readonly checked?: boolean;
+      /** 作者が「付け替える」と答えたか（同じ番号を別の話が持っていたら、答えたときだけ外して付ける） */
+      readonly takeFromOthers?: boolean;
       /** 記録に残す呼び名（「第13話」） */
       readonly label: string;
     }
@@ -307,12 +312,17 @@ export function applyQueuedPostingUpdates(
     }
     // 上書きしない決まりは受け取ったときと同じ（`planSiteEpisodeId`）。台帳が変わっていても当て直す
     const plan = planSiteEpisodeId(next, update.target, update.site, update.episodeId);
-    if (plan.kind === "same") continue;
+    if (
+      plan.kind === "same" &&
+      (!update.checked || checkedSiteEpisodeIdFor(next, update.target, update.site) !== undefined)
+    ) {
+      continue;
+    }
     if (plan.kind === "noPost") {
       waiting.push({ update, reason: "投稿の記録がまだありません", kind: "noPost" });
       continue;
     }
-    if (plan.kind === "taken") {
+    if (plan.kind === "taken" && !update.takeFromOthers) {
       waiting.push({
         update,
         reason: `同じ番号が別の話（${plan.holder}）に記録されています`,
@@ -324,7 +334,10 @@ export function applyQueuedPostingUpdates(
       waiting.push({ update, reason: `別の番号（${plan.existing}）が記録されています`, kind: "replace" });
       continue;
     }
-    const written = withSiteEpisodeId(next, update.target, update.site, update.episodeId);
+    const written = withSiteEpisodeId(next, update.target, update.site, update.episodeId, {
+      checked: update.checked,
+      takeFromOthers: update.takeFromOthers,
+    });
     if (!written) {
       waiting.push({ update, reason: "番号を投稿の記録へ入れられませんでした", kind: "invalid" });
       continue;
@@ -407,7 +420,9 @@ function sameRow(a: StoredPostingUpdate, b: StoredPostingUpdate): boolean {
 }
 
 function sameValue(a: QueuedPostingUpdate, b: QueuedPostingUpdate): boolean {
-  if (a.kind === "episode" && b.kind === "episode") return a.episodeId === b.episodeId;
+  if (a.kind === "episode" && b.kind === "episode") {
+    return a.episodeId === b.episodeId && a.checked === b.checked && a.takeFromOthers === b.takeFromOthers;
+  }
   if (a.kind === "workNumber" && b.kind === "workNumber") return a.number === b.number;
   return false;
 }

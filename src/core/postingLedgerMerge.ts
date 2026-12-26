@@ -70,7 +70,7 @@ const keyOf = (record: Json): string =>
   `${String(record.site)}\u0000${postingEpisodeKey(record as never).normalize("NFC")}`;
 const alone = (post: Json): Json => ({ ...post, answeredAlone: true });
 /** 行き先の分からない印。別の話に付いたままになる番号・貼り込みの札・指紋を外す */
-const unplaced = ({ siteEpisodeId: _id, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
+const unplaced = ({ siteEpisodeId: _id, siteEpisodeIdChecked: _checked, postRef: _ref, bodyHash: _body, titleHash: _title, ...post }: Json): Json => alone(post);
 const moved = (record: Json, to: string): Json => (to === pathOf(record) ? record : { ...record, episodePath: to });
 /** 話の名前のほかは同じか */
 const sameButPlace = (a: Json, b: Json): boolean => sameValue({ ...a, episodePath: "" }, { ...b, episodePath: "" });

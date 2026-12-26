@@ -6,7 +6,7 @@ import { logFailure, useLogFile } from "../core/logger";
 import { postingPageUrl, revisionPageUrl, type RevisionPage } from "../core/postingSiteUrls";
 import {
   isPosted,
-  siteEpisodeIdFor,
+  checkedSiteEpisodeIdFor,
   siteProfile,
   siteWorkNumberFor,
   type PostingEpisodeTarget,
@@ -156,7 +156,7 @@ function revisePageOf(
     site,
     profile: siteProfile(ledger, site),
     postUrl: ledger.sites.find((entry) => entry.site === site)?.newEpisodeUrl,
-    siteEpisodeId: target ? siteEpisodeIdFor(ledger, target, site) : undefined,
+    siteEpisodeId: target ? checkedSiteEpisodeIdFor(ledger, target, site) : undefined,
     siteWorkNumber: siteWorkNumberFor(ledger, site),
   });
   return page ? { kind: "revise", page } : undefined;

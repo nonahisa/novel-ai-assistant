@@ -310,8 +310,8 @@ describe("修正版の出し直し", () => {
       ],
       siteProfiles: [{ site: "kakuyomu", workId: "16816927859" }],
       posts: [
-        { episodePath: relativeEpisode, site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "16816927860" },
-        { episodePath: relativeEpisode, site: "alphapolis", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "987654" },
+        { episodePath: relativeEpisode, site: "kakuyomu", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "16816927860", siteEpisodeIdChecked: "16816927860" },
+        { episodePath: relativeEpisode, site: "alphapolis", postedAt: "2026-10-01T00:00:00.000Z", siteEpisodeId: "987654", siteEpisodeIdChecked: "987654" },
       ],
     });
     const picks = stubQuickPick([(items) => items, byKey("answer", "skip"), byKey("answer", "skip")]);

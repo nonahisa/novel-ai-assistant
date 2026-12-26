@@ -11,6 +11,8 @@ import {
   type PostingEpisodeTargetLike,
   type PostingLedger,
   type PostingSiteId,
+  checkedSiteEpisodeIdFor,
+  siteEpisodeIdFor,
 } from "../models/posting";
 import {
   parsePostedClipboard,
@@ -59,7 +61,10 @@ import {
  * ## 上書きしない
  *
  * その話にもう別の番号があれば、**替えるかを作者に訊く**（黙って替えると、取り違えたときに
- * 戻す道が無い）。同じ番号を別の話がもう持っていれば記録しない。
+ * 戻す道が無い）。同じ番号を別の話がもう持っていれば、**付け替えるかを訊く**。
+ *
+ * 届いた題が同じだった・作者が話を選んだ番号には、確かめた印を付ける（`siteEpisodeIdChecked`）。
+ * 出し直しで編集画面を直に開くのは、印のある番号だけ。
  *
  * ## 書くもの
  *
@@ -222,14 +227,16 @@ async function importSiteEpisode(
   // 3. 話を決める（札で決まっていなければ題で照らし、決まらなければ選んでもらう）
   let target = picked?.target;
   let label: string;
+  // 題がちょうど同じ1話か、作者が選んだ話だけがここを真のまま通る
+  let checked = true;
   const candidates = await episodeCandidates(entry, site);
   if (target) {
     const key = postingEpisodeKey(target);
     const pasted = candidates.find((candidate) => postingEpisodeKey(candidate.target) === key);
     label = pasted?.label ?? "その話";
-    // もう記録済み・別の話が持っている番号は、書かないので訊かない（`decideEpisodeUpdate` が理由を言う）
-    const plan = planSiteEpisodeId(entry.ledger, target, site, episodeId).kind;
-    if (plan !== "same" && plan !== "taken" && pastedTitleDoubtful(pasted, candidates, envelope.title)) {
+    // 確かめ済みの同じ番号なら、訊くことが無い（`decideEpisodeUpdate` が「記録済み」と言う）
+    const known = checkedSiteEpisodeIdFor(entry.ledger, target, site) === episodeId;
+    if (!known && pastedTitleDoubtful(pasted, candidates, envelope.title)) {
       useLogFile(entry.work.folderPath);
       logLine(`届いた題が、貼り込んだ話（${label}）だけのものと言えないので、どの話か訊きます。`);
       const hits = postedTitleMatches(candidates, envelope.title);
@@ -240,6 +247,10 @@ async function importSiteEpisode(
       }
       target = chosen.target;
       label = chosen.label;
+      checked = true;
+    } else {
+      // 題が届いていなければ、照らせていない
+      checked = Boolean(envelope.title?.trim());
     }
   } else {
     const hits = postedTitleMatches(candidates, envelope.title);
@@ -256,10 +267,14 @@ async function importSiteEpisode(
     }
   }
 
-  const update = await decideEpisodeUpdate(entry, site, target, label, episodeId);
+  const update = await decideEpisodeUpdate(entry, site, target, label, episodeId, checked, candidates);
   if (!update) return;
   await commit(entry, [update], deps, {
-    done: `${label}の${siteLabel}の話の番号（${episodeId}）を記録しました。修正版を出し直すとき、話の編集画面を直接開きます。`,
+    done:
+      `${label}の${siteLabel}の話の番号（${episodeId}）を記録しました。` +
+      (checked
+        ? "修正版を出し直すとき、話の編集画面を直接開きます。"
+        : "題が届かず、この話の番号かを確かめられなかったので、修正版を出し直すときは作品の管理画面を開きます。"),
   });
 }
 
@@ -370,7 +385,15 @@ async function importNarou(
       const chosen = await askEpisode(candidates, [], "なろう", entry.work, undefined);
       if (chosen) {
         label = chosen.label;
-        const update = await decideEpisodeUpdate(entry, site, chosen.target, chosen.label, episodeId);
+        const update = await decideEpisodeUpdate(
+          entry,
+          site,
+          chosen.target,
+          chosen.label,
+          episodeId,
+          true,
+          candidates
+        );
         if (update) updates.push(update);
       }
     }
@@ -416,37 +439,72 @@ async function decideEpisodeUpdate(
   site: PostingSiteId,
   target: PostingEpisodeTargetLike,
   label: string,
-  episodeId: string
+  episodeId: string,
+  /** 題と照らしたか、作者が話を選んだか */
+  checked: boolean,
+  candidates: readonly EpisodeCandidate[]
 ): Promise<QueuedPostingUpdate | undefined> {
   const siteLabel = postingSiteInfo(site).label;
   const plan = planSiteEpisodeId(entry.ledger, target, site, episodeId);
   useLogFile(entry.work.folderPath);
-  const update = (allowReplace: boolean): QueuedPostingUpdate => ({
+  const update = (allowReplace: boolean, takeFromOthers = false): QueuedPostingUpdate => ({
     kind: "episode",
     site,
     target,
     episodeId,
     allowReplace,
     label,
+    ...(checked ? { checked: true } : {}),
+    ...(takeFromOthers ? { takeFromOthers: true } : {}),
   });
   switch (plan.kind) {
     case "add":
       return update(false);
     case "same":
+      // 前から付いていた番号に、題で確かめた印だけを足す
+      if (checked && checkedSiteEpisodeIdFor(entry.ledger, target, site) === undefined) return update(false);
       logLine(`${label}の${siteLabel}の話の番号（${episodeId}）は記録済みでした。`);
       void vscode.window.showInformationMessage(
         `${label}の${siteLabel}の話の番号（${episodeId}）は記録済みでした。`
       );
       return undefined;
-    case "taken":
-      logLine(
-        `${siteLabel}の話の番号 ${episodeId} は別の話（${plan.holder}）に記録されているので、${label}には記録しませんでした。`
+    case "taken": {
+      const holder =
+        candidates.find((candidate) => candidate.siteEpisodeId === episodeId)?.label ?? plan.holder;
+      if (!checked) {
+        logLine(
+          `${siteLabel}の話の番号 ${episodeId} は別の話（${plan.holder}）に記録されているので、${label}には記録しませんでした。`
+        );
+        void vscode.window.showWarningMessage(
+          `${siteLabel}の話の番号 ${episodeId} は、別の話（${holder}）に記録されています。` +
+            `取り違えを避けるため、${label}には記録しませんでした。`
+        );
+        return undefined;
+      }
+      /*
+        前に別の話へ取り違えて付いた番号を、ここで直せるようにする。どちらが正しいかは
+        作者にしか分からないので、必ず訊く
+      */
+      const existing = siteEpisodeIdFor(entry.ledger, target, site);
+      const moveLabel = `${label}に付け替える`;
+      const answer = await vscode.window.showWarningMessage(
+        `${siteLabel}の話の番号（${episodeId}）は、いま${holder}の記録に付いています。${label}に付け替えますか？`,
+        {
+          modal: true,
+          detail:
+            `ヘルパーのボタンを押した画面が${label}の物なら、付け替えてください。${holder}からは番号が外れます` +
+            "（投稿した記録は消えません）。" +
+            (existing ? `${label}にいま付いている番号（${existing}）は、届いた番号に替わります。` : ""),
+        },
+        moveLabel
       );
-      void vscode.window.showWarningMessage(
-        `${siteLabel}の話の番号 ${episodeId} は、別の話（${plan.holder}）に記録されています。` +
-          `取り違えを避けるため、${label}には記録しませんでした。`
-      );
-      return undefined;
+      if (answer !== moveLabel) {
+        logLine(`${siteLabel}の話の番号 ${episodeId} は、別の話（${plan.holder}）に付けたままにしました。`);
+        return undefined;
+      }
+      logLine(`${siteLabel}の話の番号 ${episodeId} を、作者の答えで ${plan.holder} から${label}へ付け替えます。`);
+      return update(true, true);
+    }
     case "noPost":
       // 案内の途中（『投稿しました』の前）なら預かれる。そうでなければ付ける先が無い
       if (isPostingKitActive(entry.work.id)) return update(false);

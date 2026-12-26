@@ -273,7 +273,7 @@ describe("投稿キットの案内の途中で届く（『投稿しました』�
       (items) => items.find((item) => item.answer === "envelope"),
       async () => {
         const ref = (JSON.parse(env.clipboard.text) as { postRef: string }).postRef;
-        env.clipboard.text = posted({ postRef: ref });
+        env.clipboard.text = posted({ postRef: ref, title: "邂逅" });
         await importPostedFromHelper(deps);
         return undefined; // 中止
       },
@@ -552,13 +552,67 @@ describe("投稿のあとに届く", () => {
       expect(numberOf(b.episodePath)).toBe("16816927859000000123");
     });
 
-    test("番号がもう記録済みなら、題が違っても訊かない", async () => {
-      writeLedger({ posts: [{ ...post013, postRef: "r1", siteEpisodeId: "16816927859000000123" }] });
+    test("確かめ済みの同じ番号なら、題が違っても訊かない", async () => {
+      const id = "16816927859000000123";
+      writeLedger({ posts: [{ ...post013, postRef: "r1", siteEpisodeId: id, siteEpisodeIdChecked: id }] });
       env.clipboard.text = posted({ postRef: "r1", title: "出会いの夜" });
       const picks = stubQuickPick([]);
       await importPostedFromHelper(deps);
       expect(picks).toHaveLength(0);
       expect(informed.some((message) => message.includes("記録済み"))).toBe(true);
+    });
+  });
+
+  describe("もう取り違えて付いている番号", () => {
+    const id = "16816927859000000123";
+    const recordOf = (episodePath: string) =>
+      readLedger().posts.find((p) => p.episodePath === episodePath);
+
+    test("前から付いている番号に題が同じと分かれば、確かめた印だけを足す", async () => {
+      writeLedger({ posts: [{ ...post013, siteEpisodeId: id }] });
+      env.clipboard.text = posted({ title: "邂逅" });
+      await importPostedFromHelper(deps);
+      expect(recordOf(post013.episodePath)).toMatchObject({ siteEpisodeId: id, siteEpisodeIdChecked: id });
+    });
+
+    test("正しい話の画面で押すと付け替えを訊き、答えたら前の話から外して付ける", async () => {
+      writeLedger({ posts: [post012, { ...post013, siteEpisodeId: id }] });
+      env.clipboard.text = posted({ title: "出立" });
+      warningAnswer = "第12話に付け替える";
+      await importPostedFromHelper(deps);
+      expect(warned[0]).toContain("いま第13話の記録に付いています");
+      expect(recordOf(post012.episodePath)).toMatchObject({ siteEpisodeId: id, siteEpisodeIdChecked: id });
+      expect(recordOf(post013.episodePath)?.siteEpisodeId).toBeUndefined();
+      // 投稿した記録そのものは消えない
+      expect(recordOf(post013.episodePath)?.postedAt).toBe(post013.postedAt);
+    });
+
+    test("付け替えに答えなければ、何も書かない", async () => {
+      writeLedger({ posts: [post012, { ...post013, siteEpisodeId: id }] });
+      const before = disk.get(ledgerPath);
+      env.clipboard.text = posted({ title: "出立" });
+      await importPostedFromHelper(deps);
+      expect(warned).toHaveLength(1);
+      expect(disk.get(ledgerPath)).toBe(before);
+    });
+
+    test("題が届かない番号は記録するが、確かめた印を付けない", async () => {
+      writeLedger({ posts: [{ ...post013, postRef: "r1" }] });
+      env.clipboard.text = posted({ postRef: "r1" });
+      await importPostedFromHelper(deps);
+      expect(recordOf(post013.episodePath)?.siteEpisodeId).toBe(id);
+      expect(recordOf(post013.episodePath)?.siteEpisodeIdChecked).toBeUndefined();
+      expect(informed.at(-1)).toContain("作品の管理画面を開きます");
+    });
+
+    test("（再現）確かめていない番号では、出し直しで話の編集画面を直に開かず、作品の管理画面を開く", async () => {
+      // 第13話に、第12話の番号が付いている。直に開くと、公開中の第12話を第13話の文で上書きしうる
+      writeLedger({ posts: [{ ...post013, siteEpisodeId: id }] });
+      env.opened.length = 0;
+      stubQuickPick([(items) => items, (items) => items.find((item) => item.answer === "skip")]);
+      await postNewEpisode(work, {} as unknown as AIRegistry, scanned[1]);
+      expect(env.opened).toHaveLength(1);
+      expect(env.opened[0]).not.toContain(id);
     });
   });
 

@@ -671,6 +671,15 @@ export interface PostingRecord {
    */
   siteEpisodeId?: string;
   /**
+   * サイトの題と照らして、この話の物と確かめた番号（任意。設計書6.68.8）。**`siteEpisodeId` と同じ値の
+   * ときだけ**「確かめた」と読む。
+   *
+   * 古いヘルパー（1.3.1 まで）は、別の話の番号を送ってくることがあり、その番号で編集画面を直に開くと、
+   * 公開中の別の話を書き換えうる。印でなく番号そのものを持つのは、番号だけが後から替わったときに
+   * （前のバージョンの拡張機能・2台の合わせ）、確かめた印が別の番号へ移らないようにするため。
+   */
+  siteEpisodeIdChecked?: string;
+  /**
    * ヘルパーへ渡した貼り込みの札（任意。設計書6.68.8）。封筒（`novelai-post`）でコピーして
    * 投稿した話にだけ入る。ヘルパーが投稿のあとに送り返す封筒（`novelai-posted`）の札と照らして、
    * どの話の番号かを決める。
@@ -1415,6 +1424,10 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         entry.siteEpisodeId,
         `${entryPath}.siteEpisodeId`
       );
+      const siteEpisodeIdChecked = readSiteEpisodeId(
+        entry.siteEpisodeIdChecked,
+        `${entryPath}.siteEpisodeIdChecked`
+      );
       // 札は話の番号と同じ形の決まり（英数字と - _）。崩れていれば直さずに止める
       const postRef = readSiteEpisodeId(entry.postRef, `${entryPath}.postRef`);
       return {
@@ -1435,6 +1448,7 @@ export function readPostingLedger(raw: unknown): PostingLedgerReadResult {
         ...(bodyHash ? { bodyHash } : {}),
         ...(titleHash ? { titleHash } : {}),
         ...(siteEpisodeId ? { siteEpisodeId } : {}),
+        ...(siteEpisodeIdChecked ? { siteEpisodeIdChecked } : {}),
         ...(postRef ? { postRef } : {}),
       };
     }) ?? [];
@@ -2104,7 +2118,8 @@ export function withPost(
     **サイトの話の番号は引き継ぐ**（6.68.7）。番号はヘルパーが送り返した値で、
     この関数を呼ぶ側は知らない——置き換えで消すと、編集画面を直に開けなくなる。
   */
-  const siteEpisodeId = ledger.posts.find(sameKey)?.siteEpisodeId;
+  const previous = ledger.posts.find(sameKey);
+  const siteEpisodeId = previous?.siteEpisodeId;
   return {
     ...ledger,
     posts: [
@@ -2117,6 +2132,7 @@ export function withPost(
         ...(bodyHash ? { bodyHash } : {}),
         ...(titleHash ? { titleHash } : {}),
         ...(siteEpisodeId ? { siteEpisodeId } : {}),
+        ...(previous?.siteEpisodeIdChecked ? { siteEpisodeIdChecked: previous.siteEpisodeIdChecked } : {}),
         ...(postRef ? { postRef } : {}),
       },
     ],
@@ -2517,6 +2533,22 @@ export function siteEpisodeIdFor(
 }
 
 /**
+ * 出し直しで話の編集画面を**直に開いてよい**番号（6.68.8）。題と照らして確かめた物だけを返す。
+ *
+ * なろうの番号はいつも作者が話を選んで付けるので（題も貼り込みの印も届かない）、確かめた物と同じに扱う。
+ */
+export function checkedSiteEpisodeIdFor(
+  ledger: PostingLedger,
+  target: PostingEpisodeTargetLike,
+  site: PostingSiteId
+): string | undefined {
+  const key = postingEpisodeKey(target);
+  const post = ledger.posts.find((entry) => entry.site === site && postingEpisodeKey(entry) === key);
+  if (!post?.siteEpisodeId) return undefined;
+  return site === "narou" || post.siteEpisodeIdChecked === post.siteEpisodeId ? post.siteEpisodeId : undefined;
+}
+
+/**
  * サイトの話の番号を投稿の記録へ入れる（6.68.7）。**元の台帳は書き換えない。**
  *
  * ヘルパーが投稿のあとに送り返す番号を受ける口（`novelai-posted` と `novelai-chapters` の
@@ -2525,6 +2557,8 @@ export function siteEpisodeIdFor(
  * **その話そのものの記録にだけ入れる。** `postRecordFor` のようにファイルまるごとの記録へ
  * 落とすと、合本の1話の番号がファイル全体の記録に付き、別の話の編集画面を開くことになる。
  *
+ * @param options.checked サイトの題と照らして（または作者が選んで）、この話の物と確かめたか
+ * @param options.takeFromOthers 同じ番号を持つ、ほかの話の記録から番号を外すか（作者が付け替えると答えたとき）
  * @returns 入れた台帳。当てる記録が無い（まだ投稿の記録が無い）か、番号の形が違えば undefined
  *   （呼ぶ側が黙って捨てないように、入らなかったことを返す）
  */
@@ -2532,7 +2566,8 @@ export function withSiteEpisodeId(
   ledger: PostingLedger,
   target: PostingEpisodeTargetLike,
   site: PostingSiteId,
-  siteEpisodeId: string
+  siteEpisodeId: string,
+  options: { readonly checked?: boolean; readonly takeFromOthers?: boolean } = {}
 ): PostingLedger | undefined {
   const id = siteEpisodeId.trim();
   if (!SITE_EPISODE_ID_PATTERN.test(id)) return undefined;
@@ -2541,8 +2576,14 @@ export function withSiteEpisodeId(
     (post) => post.site === site && postingEpisodeKey(post) === key
   );
   if (index < 0) return undefined;
-  const posts = [...ledger.posts];
-  posts[index] = { ...posts[index], siteEpisodeId: id };
+  const posts = ledger.posts.map((post, at) => {
+    if (at === index) {
+      return { ...post, siteEpisodeId: id, ...(options.checked ? { siteEpisodeIdChecked: id } : {}) };
+    }
+    if (!options.takeFromOthers || post.site !== site || post.siteEpisodeId !== id) return post;
+    const { siteEpisodeId: _id, siteEpisodeIdChecked: _checked, ...rest } = post;
+    return rest;
+  });
   return { ...ledger, posts };
 }
 

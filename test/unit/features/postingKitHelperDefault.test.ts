@@ -239,7 +239,7 @@ describe("出し直しのヘルパー用コピー", () => {
             episodePath: relative,
             site,
             postedAt: "2026-10-01T00:00:00.000Z",
-            ...(site === "kakuyomu" ? { siteEpisodeId: EPISODE_ID, postRef: "0123456789abcdef01234567" } : {}),
+            ...(site === "kakuyomu" ? { siteEpisodeId: EPISODE_ID, siteEpisodeIdChecked: EPISODE_ID, postRef: "0123456789abcdef01234567" } : {}),
           })),
           rankings: [],
         })

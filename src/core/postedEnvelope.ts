@@ -1,4 +1,5 @@
 import {
+  checkedSiteEpisodeIdFor,
   postingEpisodeKey,
   type PostingEpisodeTargetLike,
   type PostingLedger,
@@ -237,9 +238,13 @@ export interface OutlineEpisodeIdPlan {
   readonly replace: readonly (OutlineEpisodeIdEntry & { readonly existing: string })[];
   /** もう同じ番号だった話の数 */
   readonly same: number;
+  /** 同じ番号だが、題と照らした印がまだ無い話（印だけを足す） */
+  readonly confirm: readonly OutlineEpisodeIdEntry[];
   /** 投稿の記録が無い話の数（番号は捨てる） */
   readonly noPost: number;
-  /** 同じ番号が別の話にある話（取り違えの疑い。書かない） */
+  /** 番号が、別の話の記録に付いている話（**訊かずに付け替えない**） */
+  readonly held: readonly (OutlineEpisodeIdEntry & { readonly holder: string })[];
+  /** 同じ封筒の中で、同じ番号が2つの話に来たうちの後の方（書かない） */
   readonly taken: readonly OutlineEpisodeIdEntry[];
   /** 手元の話と照らせなかった行の数（番号は捨てる） */
   readonly unmatched: number;
@@ -259,6 +264,8 @@ export function planOutlineEpisodeIds(
 ): OutlineEpisodeIdPlan {
   const add: OutlineEpisodeIdEntry[] = [];
   const replace: (OutlineEpisodeIdEntry & { existing: string })[] = [];
+  const confirm: OutlineEpisodeIdEntry[] = [];
+  const held: (OutlineEpisodeIdEntry & { holder: string })[] = [];
   const taken: OutlineEpisodeIdEntry[] = [];
   let same = 0;
   let noPost = 0;
@@ -276,7 +283,7 @@ export function planOutlineEpisodeIds(
       : local.relPath;
     const entry = { target, label: local.label, episodeId: episode.episodeId };
     // 同じ封筒の中で先に入れると決めた番号も「別の話の番号」として見る
-    const pending = add.find(
+    const pending = [...add, ...replace, ...held].find(
       (other) =>
         other.episodeId === entry.episodeId &&
         postingEpisodeKey(other.target) !== postingEpisodeKey(target)
@@ -292,19 +299,20 @@ export function planOutlineEpisodeIds(
         return;
       case "same":
         same++;
+        if (checkedSiteEpisodeIdFor(ledger, target, site) === undefined) confirm.push(entry);
         return;
       case "noPost":
         noPost++;
         return;
       case "taken":
-        taken.push(entry);
+        held.push({ ...entry, holder: plan.holder });
         return;
       case "replace":
         replace.push({ ...entry, existing: plan.existing });
         return;
     }
   });
-  return { add, replace, same, noPost, taken, unmatched };
+  return { add, replace, same, confirm, noPost, held, taken, unmatched };
 }
 
 /** 題を比べる形（全角・半角と空白の違いだけを揃える。`chapterOutline.ts` の titleKey と同じ考え） */
