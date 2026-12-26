@@ -13,6 +13,7 @@ export interface Harness {
   cdp: { send(method: string, params: unknown): Promise<unknown> };
   doc(): Promise<string>;
   note(): Promise<string>;
+  ime(text: string): Promise<void>;
   errors: string[];
 }
 export const openNote = async (text: string, options: Record<string, unknown> = {}): Promise<Harness> =>
