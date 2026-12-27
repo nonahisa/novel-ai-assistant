@@ -19,7 +19,11 @@
  * **ヘルパーは本物を使わない。** 封筒は、投稿ヘルパーのリポジトリから写した見本
  * （`test/unit/support/noteBackupSamples.ts` に写し元を書いた）。合図はテスト用の VS Code の主プロセスへ `open-url` として
  * 渡す（`postingKitPendingRestart.test.ts` と同じ。**OS には開かせない**——作者の VS Code へ届いてしまう）。
- * note へは何も送らない。AI は呼ばない。クリップボードは前の中身へ戻す。
+ * AI は呼ばない。クリップボードは前の中身へ戻す。
+ *
+ * **本物の note へは行かない。** 見本の画像と扉絵は note の画像の置き場を指していて、そのまま渡すと本物を読みに行く。
+ * 画像は在りえないサイトのアドレスに替え、扉絵は外して渡す（`offline`）。製品は note の置き場のほかへは問い合わせないので、
+ * 画像はアドレスのまま入る。画像と扉絵の保存は単体テスト（`importNoteBackup.test.ts`）が見る
  */
 import { readdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -52,6 +56,13 @@ const LAUNCH: LaunchOptions = {
   settings: { ...SIDEBAR_LAUNCH.settings, ...HELPER_LINK_LAUNCH.settings },
   keybindings: [...HELPER_LINK_LAUNCH.keybindings, ...SIDEBAR_LAUNCH.keybindings],
 };
+
+const IMAGE_ADDRESS = "https://images.invalid/sample_a.png";
+
+/** 本物の note を読みに行かない封筒 */
+function offline(change: Record<string, unknown> = {}): string {
+  return noteBackupVariant("article", { cover: undefined, images: [{ ref: "1", url: IMAGE_ADDRESS }], ...change });
+}
 
 function noteWorkOf(session: E2ESession): string {
   return path.join(path.dirname(session.workFolder), NOTE_WORK);
@@ -89,7 +100,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
     async (session) => {
       const { page } = session;
       await keepClipboard(session, async () => {
-        const article = noteBackupSample("article");
+        const article = offline();
 
         /* ── 1. はじめての記事：置き場を訊いて作る ── */
         const first = await handOver(session, article);
@@ -104,6 +115,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         });
         const placed = await readFileWhenPresent(articleOf(session), 10_000);
         expect(placed.startsWith(`# ${ARTICLE_TITLE}\n\n## 雨の朝\n`), placed.slice(0, 200)).toBe(true);
+        expect(placed).toContain(`![](${IMAGE_ADDRESS})`);
         const ledger = await readJsonWhenPresent<{ posts?: Array<Record<string, unknown>> }>(
           path.join(noteWorkOf(session), "設定", "投稿状態.json"),
           10_000
@@ -175,7 +187,7 @@ test("note の記事のバックアップが届くと、置き場を1度だけ�
         const draft = path.join(path.dirname(articleOf(session)), "2026-12-05.md");
         const draftText = `# ${ARTICLE_TITLE}\n\n手元で先に書いた、まだ番号の付いていない記事。\n`;
         await writeFile(draft, draftText, "utf8");
-        const sixth = await handOver(session, noteBackupVariant("article", { id: "n2b3c4d5e6f7a" }));
+        const sixth = await handOver(session, offline({ id: "n2b3c4d5e6f7a" }));
         const same = await waitForQuickPick(page, SAME_ARTICLE_TITLE, 30_000).catch(async (error: unknown) => {
           throw new Error(`${String(error)}（${await describeNotices(session, sixth)}）`);
         });

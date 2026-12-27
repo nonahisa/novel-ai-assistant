@@ -239,6 +239,30 @@ function nothingPosted(merged: Json, sides: { base: Json | undefined; ours: Json
   return { ...latest, sites: sites.sort() };
 }
 
+const noteArticleFields = byReadAt(["title", "listDate", "publishedAt", "cover", "readAt"]);
+
+/**
+ * 保存した画像の組（`images`）は、両方の分を残す。片側に寄せると、もう片側で保存した画像の記事を次に取り込んだ
+ * とき「中身が違う」になる。同じアドレスで道が違えば、新しく読んだ側（言えなければ字の順で、2台で同じほう）
+ */
+const articleSettle: Settle = (field, ours, theirs) => {
+  if (field !== "images") return noteArticleFields(field, ours, theirs);
+  if (!Array.isArray(ours.images) || !Array.isArray(theirs.images)) return undefined;
+  const which = newer(ours.readAt, theirs.readAt);
+  const keyOf = (item: unknown): string => (isRecord(item) ? text(item.url) : undefined) ?? stableText(item);
+  const merged = new Map<string, unknown>();
+  for (const [side, items] of [["a", ours.images], ["b", theirs.images]] as const) {
+    for (const item of items as unknown[]) {
+      const key = keyOf(item);
+      const held = merged.get(key);
+      const wins = held === undefined || (which ? which === side : stableText(item) < stableText(held));
+      if (wins) merged.set(key, item);
+    }
+  }
+  // 並びに意味は無い。2台のどちらで合わせても同じ中身になるように、決まった順にする
+  return { value: [...merged].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, item]) => item) };
+};
+
 const NOTE_ARTICLES_RULE: LedgerRule = {
   label: "note の記事の一覧",
   schemaVersion: NOTE_LIBRARY_SCHEMA_VERSION,
@@ -249,7 +273,7 @@ const NOTE_ARTICLES_RULE: LedgerRule = {
       label: "記事",
       keyOf: byId,
       ordered: true,
-      settle: byReadAt(["title", "listDate", "publishedAt", "cover", "readAt"]),
+      settle: articleSettle,
     },
   },
 };

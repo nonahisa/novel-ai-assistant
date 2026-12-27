@@ -305,6 +305,30 @@ describe("note の記事の一覧", () => {
     ]);
   });
 
+  test("保存した画像の組は、両方の分が残る。同じアドレスの道は新しく読んだ側", () => {
+    const pair = (url: string, src: string): Json => ({ url: `https://${url}`, src: `画像/${src}` });
+    const merged = bothWays(
+      ARTICLES,
+      list([article(N[1], 1, { images: [pair("a", "1.png")] })]),
+      list([article(N[1], 2, { images: [pair("a", "1.png"), pair("b", "2.png"), pair("c", "古い.png")] })]),
+      list([article(N[1], 3, { images: [pair("a", "1.png"), pair("c", "3.png")] })])
+    );
+    expect((merged.articles as Json[])[0].images).toEqual([pair("a", "1.png"), pair("b", "2.png"), pair("c", "3.png")]);
+  });
+
+  test("2台が同じ記事の画像を別々に保存しても、訊かない（読んだ時刻が同じでも、どちらで合わせても同じ）", () => {
+    const merged = bothWays(
+      ARTICLES,
+      list([article(N[1], 1)]),
+      list([article(N[1], 1, { images: [{ url: "https://a", src: "画像/1.png" }] })]),
+      list([article(N[1], 1, { images: [{ url: "https://a", src: "画像/2.png" }, { url: "https://b", src: "画像/3.png" }] })])
+    );
+    expect((merged.articles as Json[])[0].images).toEqual([
+      { url: "https://a", src: "画像/1.png" },
+      { url: "https://b", src: "画像/3.png" },
+    ]);
+  });
+
   test("アカウントが違えば混ぜない", () => {
     asks(ARTICLES, undefined, list([article(N[1], 1)]), list([article(N[2], 1)], { account: "other" }));
   });

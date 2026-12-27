@@ -57,8 +57,11 @@ let picks: Array<{ items: Array<{ label: string; detail?: string }>; title: stri
 /** 窓の答え（項目の字の一部）。無ければ閉じる */
 let answers: string[] = [];
 let whilePicking: (() => void | Promise<void>) | undefined;
-/** 終わりの知らせのボタンを押すか */
-let pressOpen = false;
+/** 終わりの知らせで押すボタン */
+let press: string | undefined;
+/** 読みに行ったアドレス（順に）と、その答え。無ければ、アドレスごとに中身の違う小さな PNG */
+let visited: string[] = [];
+let answerOf: ((url: string) => Response | Promise<Response> | undefined) | undefined;
 
 const enc = (text: string) => new TextEncoder().encode(text);
 const dec = (fsPath: string): string => {
@@ -71,6 +74,16 @@ const json = <T = Record<string, unknown>>(fsPath: string): T => JSON.parse(dec(
 const snapshot = () =>
   new Map([...disk].filter(([key]) => !key.endsWith(".log")).map(([key, bytes]) => [key, new TextDecoder().decode(bytes)]));
 const manuscripts = () => [...disk.keys()].filter((key) => /\.(?:md|txt)$/u.test(key) && !key.includes("plot.md"));
+
+const IMAGE_URL = "https://assets.st-note.com/production/uploads/images/1/sample_a.png?width=800";
+const COVER_URL = "https://assets.st-note.com/production/uploads/images/9/cover_sample.png";
+const COVER = path.join(NOTE_FOLDER, "設定", "note扉絵", "2026-11-28_第1話 春の雨.png");
+const IMAGE = path.join(NOTE_FOLDER, "記事", "画像", "2026-11-28_第1話 春の雨-1.png");
+const IMAGE_SRC = "画像/2026-11-28_第1話%20春の雨-1.png";
+const PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a];
+const JPEG = [0xff, 0xd8, 0xff, 0xe0];
+const picture = (name: string, head: readonly number[] = PNG) => new Uint8Array([...head, ...enc(name)]);
+const pictures = () => [...disk.keys()].filter((key) => key.includes(`${path.sep}画像${path.sep}`));
 
 const deps: NoteBackupImportDeps = {
   listWorks: () => works,
@@ -86,6 +99,8 @@ const deps: NoteBackupImportDeps = {
   openArticle: async (filePath) => {
     opened.push(filePath);
   },
+  // 本物の名前引きをしない
+  resolveHost: async () => ["93.184.216.34"],
 };
 
 const originals = {
@@ -95,6 +110,7 @@ const originals = {
   error: window.showErrorMessage,
   execute: commands.executeCommand,
   configuration: workspace.getConfiguration,
+  fetch: globalThis.fetch,
 };
 
 beforeEach(() => {
@@ -112,7 +128,16 @@ beforeEach(() => {
   picks = [];
   answers = [];
   whilePicking = undefined;
-  pressOpen = false;
+  press = undefined;
+  visited = [];
+  answerOf = undefined;
+  // **本物の note へは行かない**
+  globalThis.fetch = (async (input: string, init?: RequestInit) => {
+    visited.push(input);
+    expect(init?.redirect, "転送を任せていないか").toBe("manual");
+    expect(init?.credentials).toBe("omit");
+    return (await answerOf?.(input)) ?? new Response(picture(input), { status: 200 });
+  }) as typeof fetch;
   env.clipboard.text = "";
   workspace.textDocuments = [];
   invalidateWorkFormat();
@@ -154,7 +179,10 @@ beforeEach(() => {
   const notice = (into: string[]) =>
     (async (message: string, ...buttons: unknown[]) => {
       into.push(message);
-      return pressOpen && buttons.includes("開く") ? "開く" : undefined;
+      if (press === undefined || !buttons.includes(press)) return undefined;
+      // 作者が押すのは、知らせが出たあと（取り込みはもう終わっている）
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      return press;
     }) as unknown as typeof window.showInformationMessage;
   window.showInformationMessage = notice(informed);
   window.showWarningMessage = notice(warned) as unknown as typeof window.showWarningMessage;
@@ -199,6 +227,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  globalThis.fetch = originals.fetch;
+  for (const url of visited) expect(new URL(url).hostname, "note の画像の置き場のほかへ行きました").toBe("assets.st-note.com");
   window.showQuickPick = originals.showQuickPick;
   window.showInformationMessage = originals.info;
   window.showWarningMessage = originals.warn;
@@ -239,7 +269,7 @@ describe("はじめての記事", () => {
     // 記事：頭の # 題、公開日と題のファイル名
     const text = dec(ARTICLE);
     expect(text.startsWith("# 第1話 春の雨\n\n## 雨の朝\n\n傘を**忘れた**、~~置いてきた~~。\n段落の中の改行。\n")).toBe(true);
-    expect(text).toContain("![](https://assets.st-note.com/production/uploads/images/1/sample_a.png?width=800)");
+    expect(text).toContain(`![](${IMAGE_SRC})`);
     expect(text.endsWith("絵の説明\n")).toBe(true);
 
     // 作品：種類はエッセイ・記事、本文のフォルダーは「記事」、形式はSNS記事
@@ -284,7 +314,7 @@ describe("はじめての記事", () => {
     expect(warned).toEqual([]);
     expect(informed).toEqual([
       "「第1話 春の雨」を「note_sample_writer」へ取り込みました（2026-11-28_第1話 春の雨.md）。" +
-        "画像1枚は note のアドレスのままで、手元には保存していません。",
+        "画像1枚と扉絵を作品フォルダーに保存しました。",
     ]);
     // 執筆量の基準を置き直してもらう（取り込んだ字を「今日書いた字」にしない）
     expect(changes).toEqual([{ id: "work_note_sample_writer", manuscripts: true }]);
@@ -303,9 +333,10 @@ describe("はじめての記事", () => {
   });
 
   test("［開く］を押すと、置いた記事を開く", async () => {
-    pressOpen = true;
+    press = "開く";
     answers = ["新規作成"];
     await receive(noteBackupSample("article"));
+    await settled(() => opened.length > 0);
     expect(opened).toEqual([ARTICLE]);
   });
 
@@ -1185,3 +1216,359 @@ describe("一覧とマガジン", () => {
     expect(disk.has(MAGAZINE)).toBe(false);
   });
 });
+
+/** 作者の決定 2026-12-28「扉絵も本文の画像も保存」 */
+describe("画像と扉絵の保存", () => {
+  const html = (...refs: string[]) => `<p>朝。</p>${refs.map((ref) => `<img data-ref="${ref}">`).join("")}<p>夜。</p>`;
+  const url = (ref: string) => `https://assets.st-note.com/production/${ref}.png`;
+  const withImages = (refs: string[], change: Record<string, unknown> = {}) =>
+    noteBackupVariant("article", { html: html(...refs), images: refs.map((ref) => ({ ref, url: url(ref) })), ...change });
+  const images = () => json<{ articles: Array<{ images?: unknown }> }>(RECORDS).articles[0].images;
+  const src = (n: number, extension = "png") => `画像/2026-11-28_第1話%20春の雨-${n}.${extension}`;
+  const file = (n: number, extension = "png") => path.join(path.dirname(IMAGE), `2026-11-28_第1話 春の雨-${n}.${extension}`);
+  /** 画像を保存しないバージョンで取り込んだところ（本文はアドレスのまま・控えに組が無い・扉絵が無い） */
+  async function withOldArticle(refs: string[]): Promise<string> {
+    answers = ["新規作成"];
+    await receive(withImages(refs));
+    const old = `# 第1話 春の雨\n\n朝。\n\n${refs.map((ref) => `![](${url(ref)})\n\n`).join("")}夜。\n`;
+    disk.set(ARTICLE, enc(old));
+    for (const key of [...pictures(), COVER]) disk.delete(key);
+    const records = json<{ articles: Array<Record<string, unknown>> }>(RECORDS);
+    delete records.articles[0].images;
+    disk.set(RECORDS, enc(`${JSON.stringify(records, null, 2)}\n`));
+    picks = [];
+    informed.length = 0;
+    warned.length = 0;
+    changes = [];
+    visited = [];
+    return old;
+  }
+
+  test("本文の画像は「画像」フォルダーへ、扉絵は扉絵の枠の場所へ入り、アドレスと道の組を控える", async () => {
+    await withArticle();
+    expect(disk.get(IMAGE)).toEqual(picture(IMAGE_URL));
+    expect(disk.get(COVER)).toEqual(picture(COVER_URL));
+    expect(images()).toEqual([{ url: IMAGE_URL, src: IMAGE_SRC }]);
+    expect([...visited].sort()).toEqual([COVER_URL, IMAGE_URL].sort());
+  });
+
+  test("もう一度取り込んでも、読みに行かず、何も増えない", async () => {
+    await withArticle();
+    const before = snapshot();
+    visited = [];
+    await receive(noteBackupSample("article"));
+    expect(visited).toEqual([]);
+    expect(snapshot()).toEqual(before);
+    expect(informed).toEqual(["「第1話 春の雨」は取り込み済みで、中身も同じでした。"]);
+  });
+
+  test("メモの行と画像のある記事も、もう一度取り込んで「中身が違う」と言わない（控えの組でそろえる）", async () => {
+    // note へ出した形ではメモの行が抜けるので、組でそろえないと「違う」になる
+    const text = withImages(["1"], { html: `<p>// 続きは明日</p>${html("1")}` });
+    answers = ["新規作成"];
+    await receive(text);
+    picks = [];
+    await receive(text);
+    expect(picks).toEqual([]);
+    expect(informed.at(-1)).toContain("中身も同じでした");
+  });
+
+  test("1枚だけ読めなければ、その画像はアドレスのまま。記事とほかの画像は入り、枚数を先に言う", async () => {
+    answerOf = (asked) => (asked === url("b") ? new Response("", { status: 503 }) : undefined);
+    answers = ["新規作成"];
+    await receive(withImages(["a", "b", "c"]));
+    expect(dec(ARTICLE)).toBe(`# 第1話 春の雨\n\n朝。\n\n![](${src(1)})\n\n![](${url("b")})\n\n![](${src(2)})\n\n夜。\n`);
+    expect(disk.get(file(2))).toEqual(picture(url("c")));
+    expect(warned[0]).toBe(
+      "画像1枚を手元に保存できませんでした（本文の画像は note のアドレスのままです）。もう一度アイコンを押すと、保存し直せます。" +
+        "「第1話 春の雨」を「note_sample_writer」へ取り込みました（2026-11-28_第1話 春の雨.md）。画像2枚と扉絵を作品フォルダーに保存しました。"
+    );
+
+    // 書いてあるとおりにもう一度押すと、残りの1枚を保存するボタンが出る
+    answerOf = undefined;
+    press = "画像の保存";
+    await receive(withImages(["a", "b", "c"]));
+    await settled(() => informed.some((message) => message.includes("手元の画像に替えました")));
+    expect(dec(ARTICLE)).toContain(`![](${src(3)})`);
+    expect(dec(ARTICLE)).not.toContain("https://");
+    expect(images()).toHaveLength(3);
+  });
+
+  test("全部読めなくても（通信が無い・ブラウザ版で断られた）、記事は入る", async () => {
+    answerOf = () => Promise.reject(new TypeError("fetch failed"));
+    answers = ["新規作成"];
+    await receive(withImages(["a", "b"]));
+    expect(dec(ARTICLE)).toContain(`![](${url("a")})\n\n![](${url("b")})`);
+    expect(json<{ posts: unknown[] }>(LEDGER).posts).toHaveLength(1);
+    expect(pictures()).toEqual([]);
+    expect(disk.has(COVER)).toBe(false);
+    expect(warned[0].startsWith("画像2枚と扉絵を手元に保存できませんでした")).toBe(true);
+    // 英語の生の文は画面に出さない
+    expect(warned[0]).not.toContain("fetch");
+
+    // 扉絵は、もう一度押せば訊かれずに入る
+    answerOf = undefined;
+    await receive(withImages(["a", "b"]));
+    expect(disk.get(COVER)).toEqual(picture(COVER_URL));
+    expect(picks.map((pick) => pick.title)).toEqual(["note の記事の置き場"]);
+  });
+
+  test.each([
+    ["別のサイト", "https://example.com/a.png"],
+    ["名前の似たサイト", "https://assets.st-note.com.example.com/a.png"],
+    ["note の別の場所", "https://note.com/a.png"],
+    ["ポートつき", "https://assets.st-note.com:8443/a.png"],
+    ["名前とパスワードつき", "https://user:pass@assets.st-note.com/a.png"],
+  ])("note の画像の置き場でなければ、1度も読みに行かない：%s", async (_name, elsewhere) => {
+    answers = ["新規作成"];
+    await receive(withImages(["1"], { images: [{ ref: "1", url: elsewhere }], cover: elsewhere }));
+    expect(visited).toEqual([]);
+    expect(dec(ARTICLE)).toContain(`![](${elsewhere})`);
+    // やり直しても変わらないので、勧めない
+    expect(warned[0]).toContain("画像1枚と扉絵を手元に保存できませんでした（本文の画像は note のアドレスのままです）。「");
+  });
+
+  test("転送で外へ出されたら追わない。同じ置き場の中の転送は追う", async () => {
+    answerOf = (asked) =>
+      asked === url("a")
+        ? new Response(null, { status: 302, headers: { location: "https://example.com/x.png" } })
+        : asked === url("b")
+          ? new Response(null, { status: 302, headers: { location: "/moved.png" } })
+          : undefined;
+    answers = ["新規作成"];
+    await receive(withImages(["a", "b"]));
+    expect(visited.filter((asked) => asked !== COVER_URL).sort()).toEqual([url("a"), url("b"), "https://assets.st-note.com/moved.png"].sort());
+    expect(dec(ARTICLE)).toContain(`![](${url("a")})\n\n![](${src(1)})`);
+  });
+
+  test.each<[string, Uint8Array]>([
+    ["大きすぎる", new Uint8Array([...PNG, ...new Uint8Array(5 * 1000 * 1000)])],
+    ["画像でない", enc("<html>PNG と名乗るページ</html>")],
+    ["本文に置けない形（WebP）", new Uint8Array([0x52, 0x49, 0x46, 0x46, 0, 0, 0, 0, 0x57, 0x45, 0x42, 0x50])],
+  ])("%s ものは、PNG と名乗っても置かない", async (_name, bytes) => {
+    answerOf = (asked) =>
+      asked === url("a") ? new Response(bytes as never, { status: 200, headers: { "content-type": "image/png" } }) : undefined;
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    expect(pictures()).toEqual([]);
+    expect(dec(ARTICLE)).toContain(`![](${url("a")})`);
+    expect(warned[0]).toContain("画像1枚を手元に保存できませんでした");
+  });
+
+  test("拡張子は中身で決める。扉絵の中身が JPEG でも、投稿ヘルパーへは JPEG として渡る", async () => {
+    answerOf = (asked) => new Response(picture(asked, JPEG), { status: 200, headers: { "content-type": "image/png" } });
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    expect(disk.get(file(1, "jpg"))).toEqual(picture(url("a"), JPEG));
+    expect(dec(ARTICLE)).toContain(`![](${src(1, "jpg")})`);
+    const { noteCoverForEnvelope } = await import("../../../src/features/noteCoverHost");
+    const work = works.find((one) => one.folderPath === NOTE_FOLDER);
+    const { cover } = await noteCoverForEnvelope({ workFolder: NOTE_FOLDER, episodePath: ARTICLE, images: [], work });
+    expect(cover?.mime).toBe("image/jpeg");
+  });
+
+  test("在る扉絵と画像は上書きしない。画像は次の番号になる", async () => {
+    const mine = picture("作者の扉絵");
+    const other = picture("前からある画像");
+    disk.set(COVER, mine);
+    disk.set(IMAGE, other);
+    // もうフォルダーが在るので、作らずに登録する
+    answers = ["登録"];
+    await receive(withImages(["a"]));
+    expect(disk.get(COVER)).toBe(mine);
+    expect(disk.get(IMAGE)).toBe(other);
+    expect(disk.get(file(2))).toEqual(picture(url("a")));
+    expect(informed[0]).toContain("画像1枚を作品フォルダーに保存しました。");
+
+    visited = [];
+    await receive(withImages(["a"]));
+    expect(visited).toEqual([]);
+    expect(disk.get(COVER)).toBe(mine);
+  });
+
+  test("記事を書けなかったら、置いた画像も消える", async () => {
+    refuseWrites = (fsPath) => fsPath.includes(`記事${path.sep}2026-11-28`);
+    answers = ["新規作成"];
+    await receive(withImages(["a", "b"]));
+    expect(warned[0]).toContain("取り込んでいません");
+    expect(manuscripts()).toEqual([]);
+    expect(pictures()).toEqual([]);
+    expect(disk.has(COVER)).toBe(false);
+  });
+
+  test("note で本文だけを直したら、違いの窓には画像の書き方の違いを並べない。置換では、前の画像を使い回す", async () => {
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    visited = [];
+    answers = ["届いた本文へ置換"];
+    await receive(withImages(["a", "b"], { html: `<p>直した朝。</p>${html("a", "b")}` }));
+    expect(diffs[0].left).toContain(src(1));
+    expect(diffs[0].right).toContain(src(1));
+    expect(visited).toEqual([url("b")]);
+    expect(dec(ARTICLE)).toBe(`# 第1話 春の雨\n\n直した朝。\n\n朝。\n\n![](${src(1)})\n\n![](${src(2)})\n\n夜。\n`);
+    expect(pictures()).toHaveLength(2);
+    expect(images()).toHaveLength(2);
+    expect(informed.at(-1)).toContain("画像1枚を作品フォルダーに保存しました。");
+  });
+
+  test("手元のままを選べば、画像も読みに行かない", async () => {
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    const before = snapshot();
+    visited = [];
+    await receive(withImages(["a", "b"], { html: `<p>直した朝。</p>${html("a", "b")}` }));
+    expect(visited).toEqual([]);
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("別のファイルで追加：届いた本文の画像も保存し、同じものをもう一度受けても増えない", async () => {
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    const changed = withImages(["a", "b"], { html: `<p>直した朝。</p>${html("a", "b")}` });
+    answers = ["別のファイル"];
+    await receive(changed);
+    const side = [...disk.keys()].find((key) => key.includes(".conflict-"));
+    expect(dec(side ?? "")).toContain(`![](${src(1)})\n\n![](${src(2)})`);
+    const before = snapshot();
+    answers = ["別のファイル"];
+    await receive(changed);
+    expect(snapshot()).toEqual(before);
+  });
+
+  test("置換を書けなかったら、置いた画像も消える", async () => {
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    const before = pictures();
+    // 画像を読んでいる間に、手元の記事が変わる
+    answerOf = () => {
+      disk.set(ARTICLE, enc(`${dec(ARTICLE)}\n外で足した一文。\n`));
+      return undefined;
+    };
+    answers = ["届いた本文へ置換"];
+    await receive(withImages(["b"], { html: `<p>直した朝。</p>${html("b")}` }));
+    expect(warned.at(-1)).toContain("置き換えていません");
+    expect(dec(ARTICLE)).toContain("外で足した一文。");
+    expect(pictures()).toEqual(before);
+    expect(images()).toHaveLength(1);
+  });
+
+  describe("画像を保存しないバージョンで取り込んだ記事", () => {
+    test("扉絵は訊かずに保存する。本文は書き換えず、ボタンを置く", async () => {
+      const old = await withOldArticle(["a", "b"]);
+      await receive(withImages(["a", "b"]));
+      expect(picks).toEqual([]);
+      expect(dec(ARTICLE)).toBe(old);
+      expect(disk.get(COVER)).toEqual(picture(COVER_URL));
+      expect(visited).toEqual([COVER_URL]);
+      expect(pictures()).toEqual([]);
+      expect(informed).toEqual([
+        "「第1話 春の雨」は取り込み済みで、中身も同じでした。扉絵を作品フォルダーに保存しました。" +
+          "本文の画像2枚は、note のアドレスのままです。",
+      ]);
+      // 何度受けても同じ（扉絵は1度だけ）
+      const before = snapshot();
+      await receive(withImages(["a", "b"]));
+      expect(snapshot()).toEqual(before);
+    });
+
+    test("ボタンを押すと保存して道に替え、前の文が控えに残る。次からは何も言わない", async () => {
+      const old = await withOldArticle(["a", "b"]);
+      press = "画像の保存";
+      await receive(withImages(["a", "b"]));
+      await settled(() => informed.length === 2);
+      expect(dec(ARTICLE)).toBe(`# 第1話 春の雨\n\n朝。\n\n![](${src(1)})\n\n![](${src(2)})\n\n夜。\n`);
+      expect(informed[1]).toBe("「2026-11-28_第1話 春の雨.md」の画像2枚を保存し、本文を手元の画像に替えました。");
+      expect([...disk].some(([key, bytes]) => key.includes(".novelai-recovery") && new TextDecoder().decode(bytes) === old)).toBe(true);
+      // 今日書いた字を消さない
+      expect(changes.every((change) => !change.manuscripts)).toBe(true);
+
+      press = undefined;
+      visited = [];
+      const before = snapshot();
+      await receive(withImages(["a", "b"]));
+      expect(snapshot()).toEqual(before);
+      expect(visited).toEqual([]);
+      expect(informed[2]).toBe("「第1話 春の雨」は取り込み済みで、中身も同じでした。");
+    });
+
+    test("読んでいる間に手元で書き足した字を、戻さない", async () => {
+      await withOldArticle(["a"]);
+      answerOf = (asked) => {
+        if (asked === url("a")) disk.set(ARTICLE, enc(`${dec(ARTICLE)}\n待つ間に書いた一文。\n`));
+        return undefined;
+      };
+      press = "画像の保存";
+      await receive(withImages(["a"]));
+      await settled(() => informed.length === 2);
+      expect(dec(ARTICLE)).toContain(`![](${src(1)})`);
+      expect(dec(ARTICLE)).toContain("待つ間に書いた一文。");
+    });
+
+    test("1枚も読めなければ、本文はそのまま", async () => {
+      const old = await withOldArticle(["a"]);
+      answerOf = () => new Response("", { status: 500 });
+      press = "画像の保存";
+      await receive(withImages(["a"]));
+      await settled(() => warned.length >= 2);
+      expect(dec(ARTICLE)).toBe(old);
+      expect(pictures()).toEqual([]);
+      expect(warned.at(-1)).toContain("画像1枚を手元に保存できませんでした");
+    });
+
+    test.each<[string, () => void, string]>([
+      [
+        "保存していない変更がある",
+        () => {
+          workspace.textDocuments = [{ uri: Uri.file(ARTICLE), isDirty: true, getText: () => "打ちかけ", version: 1 }] as never;
+        },
+        "保存していない変更",
+      ],
+      ["投稿キットの案内が開いている", () => beginPostingKitSession("work_note_sample_writer"), "投稿キット"],
+      ["競合の印がある", () => disk.set(ARTICLE, enc(`<<<<<<< HEAD\n${dec(ARTICLE)}=======\n>>>>>>> x\n`)), "食い違いの印"],
+      ["名前が変わった", () => disk.delete(ARTICLE), "見つからない"],
+      ["前の文を控えられない", () => (refuseWrites = (fsPath) => fsPath.includes(".novelai-recovery")), "書き換えていません"],
+    ])("%s ときは、書き換えずに断り、画像も残さない", async (_name, prepare, word) => {
+      await withOldArticle(["a"]);
+      let release: (value: string) => void = () => undefined;
+      const pressed = new Promise<string>((resolve) => {
+        release = resolve;
+      });
+      const inform = window.showInformationMessage;
+      window.showInformationMessage = (async (message: string, ...buttons: unknown[]) => {
+        informed.push(message);
+        return buttons.includes("画像の保存") ? pressed : undefined;
+      }) as unknown as typeof window.showInformationMessage;
+      await receive(withImages(["a"]));
+      prepare();
+      const before = disk.get(ARTICLE);
+      try {
+        release("画像の保存");
+        await settled(() => warned.length + failed.length > 0);
+      } finally {
+        endPostingKitSession("work_note_sample_writer");
+        window.showInformationMessage = inform;
+      }
+      expect([...warned, ...failed].join("\n")).toContain(word);
+      expect(disk.get(ARTICLE)).toEqual(before);
+      expect(pictures()).toEqual([]);
+    });
+
+    test("ボタンを押さずに置いても、次の取り込みは断られない", async () => {
+      await withOldArticle(["a"]);
+      window.showInformationMessage = ((message: string) => {
+        informed.push(message);
+        return new Promise(() => undefined);
+      }) as unknown as typeof window.showInformationMessage;
+      await receive(withImages(["a"]));
+      await receive(withImages(["a"]));
+      expect(informed).toHaveLength(2);
+      expect(informed[1]).not.toContain("終わっていません");
+    });
+  });
+});
+
+/** 待たずに動く後の処理（知らせのボタン）が済むまで */
+async function settled(done: () => boolean): Promise<void> {
+  for (let tries = 0; tries < 200 && !done(); tries++) await new Promise((resolve) => setTimeout(resolve, 5));
+  expect(done(), JSON.stringify({ informed, warned, failed })).toBe(true);
+}

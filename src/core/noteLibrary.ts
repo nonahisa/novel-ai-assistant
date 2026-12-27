@@ -2,6 +2,7 @@
 import * as path from "./pathText";
 import { isConflictSideFile } from "./conflictFile";
 import { nextDatedName, parseEpisodeFileName, sanitizeFileName } from "./episodeParser";
+import { readNoteImageSources } from "./noteImageLinks";
 import { fitsFileNameLength, isReservedFileName, planNoteTitleRename } from "./noteTitleFileName";
 import {
   NOTE_ACCOUNT,
@@ -205,8 +206,12 @@ const idOf = (item: JsonObject): string | undefined => (typeof item.id === "stri
  * ```json
  * { "schemaVersion": "1", "account": "sample_writer",
  *   "articles": [ { "id": "n…", "title": "…", "listDate": "2026年11月28日 16:16",
- *                   "publishedAt": "2026-11-28T16:16:35.000+09:00", "cover": "https://…", "readAt": "…" } ] }
+ *                   "publishedAt": "2026-11-28T16:16:35.000+09:00", "cover": "https://…", "readAt": "…",
+ *                   "images": [ { "url": "https://…", "src": "画像/2026-11-28_春の雨-1.png" } ] } ] }
  * ```
+ *
+ * `images` は、手元に保存した本文の画像の組（note のアドレスと、本文に書いた道）。もう一度取り込んだときに、
+ * 比べる前に両側をそろえる。**形が違っても読めない控えとはしない**（比べが外れるだけで、記事の番号や日時は使える）
  *
  * 記事のファイルの場所は持たない。場所の正は投稿の記録（`posts[]` の `siteEpisodeId`）1つで、
  * ファイル名の変更に付いていくのもそちらだけのため
@@ -242,6 +247,38 @@ export function withNoteArticle(current: JsonObject | undefined, envelope: NoteB
   return withArticles(withNoteAccount(current, envelope.account), envelope.readAt, [
     { id: envelope.id, title: envelope.title, publishedAt: envelope.date, cover: envelope.cover, readAt: envelope.readAt },
   ], false);
+}
+
+/** その記事の、保存した画像の組（アドレス → 本文に書いた道） */
+export function noteArticleImages(articles: JsonObject | undefined, id: string): Map<string, string> {
+  const list: unknown[] = Array.isArray(articles?.articles) ? articles.articles : [];
+  const found = list.find((item) => typeof item === "object" && item !== null && (item as JsonObject).id === id);
+  return readNoteImageSources((found as JsonObject | undefined)?.images);
+}
+
+/**
+ * 保存した画像の組を足す。同じアドレスは新しい道に替え、ほかの組と知らない件・知らない欄は残す。
+ * 控えに無い記事と、並びでない `images`（知らない形）には足さない
+ */
+export function withNoteArticleImages(
+  current: JsonObject,
+  id: string,
+  pairs: ReadonlyMap<string, string>
+): JsonObject {
+  if (pairs.size === 0) return current;
+  const articles = listOf(current.articles, "記事（articles）").map((article) => {
+    if (article.id !== id || (article.images !== undefined && !Array.isArray(article.images))) return article;
+    const rest = new Map(pairs);
+    const images = ((article.images as unknown[] | undefined) ?? []).map((item) => {
+      const url = typeof item === "object" && item !== null ? (item as JsonObject).url : undefined;
+      const src = typeof url === "string" ? rest.get(url) : undefined;
+      if (src === undefined) return item;
+      rest.delete(url as string);
+      return { ...(item as JsonObject), src };
+    });
+    return { ...article, images: [...images, ...[...rest].map(([url, src]) => ({ url, src }))] };
+  });
+  return { ...current, articles };
 }
 
 /** 記事の一覧の画面の並びを控える */

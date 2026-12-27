@@ -338,6 +338,45 @@ function viewUri(target: string, ctx: NoteImageContext): string {
 /** 名前がぶつかったときに次の番号を試す回数（同じ記事を2つの窓で開いているときなど） */
 const NAME_TRIES = 20;
 
+/**
+ * 文中の画像を `<記事のフォルダー>/画像/` へ順に置く（在る画像は上書きしない）。途中で書けなくなったら、
+ * そこまでに置いた分と、そのわけを返す。note の記事の取り込み（`noteBackupImages.ts`）も同じ道を通る
+ */
+export async function placeNoteImages(input: {
+  episodePath: string;
+  items: ReadonlyArray<{ bytes: Uint8Array; extension: string }>;
+  /** 画像の行のある本文（その番号を使い回さないため） */
+  usedIn: string;
+  writable?: NoteImageWritable;
+}): Promise<{ written: Array<{ target: string; src: string }>; error?: unknown }> {
+  const { episodePath } = input;
+  const dir = noteImageDir(episodePath);
+  const written: Array<{ target: string; src: string }> = [];
+  try {
+    await vscode.workspace.fs.createDirectory(paths.toUri(dir));
+    const existing = (await vscode.workspace.fs.readDirectory(paths.toUri(dir))).map(([name]) => name);
+    let number = nextNoteImageNumber(episodePath, [...existing, ...noteImageNamesIn(input.usedIn)]);
+    for (const item of input.items) {
+      let fileName = "";
+      for (let tries = 0; ; tries++) {
+        fileName = noteImageFileName(episodePath, number++, item.extension);
+        try {
+          // 新規作成だけの道。同じ名前があれば上書きせずに断られるので、次の番号にする
+          await atomicWriteFile(paths.join(dir, fileName), item.bytes, { mode: "create" });
+          break;
+        } catch (error) {
+          const taken = error instanceof AtomicWriteFileError && error.kind === "path_conflict";
+          if (!taken || tries >= NAME_TRIES) throw error;
+        }
+      }
+      written.push({ target: paths.join(dir, fileName), src: noteImageSrc(fileName, input.writable) });
+    }
+    return { written };
+  } catch (error) {
+    return { written, error: error ?? new Error("保存できませんでした") };
+  }
+}
+
 async function saveBody(
   message: { seq?: unknown; images?: unknown },
   ctx: NoteImageContext,
@@ -373,35 +412,15 @@ async function saveBody(
     );
   }
 
-  const written: Array<{ target: string; src: string; alt: string; relative: string }> = [];
+  const placed = await placeNoteImages({ episodePath, items, usedIn: ctx.text(), writable });
+  const written = placed.written.map((image, at) => ({
+    ...image,
+    alt: items[at].alt,
+    relative: paths.relative(work.folderPath, image.target).split("\\").join("/"),
+  }));
   let problem = "";
-  try {
-    await vscode.workspace.fs.createDirectory(paths.toUri(dir));
-    const existing = (await vscode.workspace.fs.readDirectory(paths.toUri(dir))).map(([name]) => name);
-    let number = nextNoteImageNumber(episodePath, [...existing, ...noteImageNamesIn(ctx.text())]);
-    for (const item of items) {
-      let fileName = "";
-      for (let tries = 0; ; tries++) {
-        fileName = noteImageFileName(episodePath, number++, item.extension);
-        try {
-          // 新規作成だけの道。同じ名前があれば上書きせずに断られるので、次の番号にする
-          await atomicWriteFile(paths.join(dir, fileName), item.bytes, { mode: "create" });
-          break;
-        } catch (error) {
-          const taken = error instanceof AtomicWriteFileError && error.kind === "path_conflict";
-          if (!taken || tries >= NAME_TRIES) throw error;
-        }
-      }
-      const target = paths.join(dir, fileName);
-      written.push({
-        target,
-        src: noteImageSrc(fileName, writable),
-        alt: item.alt,
-        relative: paths.relative(work.folderPath, target).split("\\").join("/"),
-      });
-    }
-  } catch (error) {
-    ctx.log(`原稿（note）の画像：${dir} へ保存できませんでした：${textOf(error)}`);
+  if (placed.error !== undefined) {
+    ctx.log(`原稿（note）の画像：${dir} へ保存できませんでした：${textOf(placed.error)}`);
     problem = `${items.length - written.length}枚の画像を保存できませんでした。少し待ってから、もう一度入れてください`;
   }
   if (written.length === 0) return failed(problem);

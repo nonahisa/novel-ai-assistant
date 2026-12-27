@@ -212,6 +212,39 @@ export async function saveNoteCover(input: {
   return { kind: "saved", filePath: target, relative };
 }
 
+/** その記事の扉絵がもう在るか。作品設定が読めなければ投げる */
+export async function hasNoteCover(work: WorkEntry, episodePath: string): Promise<boolean> {
+  return exists(noteCoverPath(await settingsDirOf(work), episodePath));
+}
+
+/** 取り込んだ記事の扉絵として置ける絵か（種類は中身の頭の印で、大きさはヘルパーと同じ数え方で見る） */
+export function usableNoteCover(bytes: Uint8Array): boolean {
+  return (
+    sniffNoteCoverMime(bytes) !== undefined &&
+    noteImageBytesOf(4 * Math.ceil(bytes.length / 3)) <= NOTE_COVER_MAX_BYTES
+  );
+}
+
+/**
+ * note から届いた扉絵を、扉絵の枠の場所へ置く。**在る扉絵は、確かめずにそのまま残す**（作者が作ったものかも
+ * しれない）。名前は `.png` のまま：中身が JPEG・WebP でも、枠とヘルパーへ渡す道は中身の頭の印で読む
+ *
+ * @returns 置いたら true、もう在れば false。書けなければ投げる
+ */
+export async function placeNoteCover(work: WorkEntry, episodePath: string, bytes: Uint8Array): Promise<boolean> {
+  const target = noteCoverPath(await settingsDirOf(work), episodePath);
+  if (await exists(target)) return false;
+  await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(target)));
+  try {
+    await atomicWriteFile(target, bytes, { mode: "create" });
+    return true;
+  } catch (error) {
+    // 確かめてから書くまでの間に置かれた
+    if (await exists(target)) return false;
+    throw error;
+  }
+}
+
 /**
  * 書く面の扉絵の枠に出す絵の、画面で読める場所（設計書6.69「書く面の題と扉絵の場所」）。
  *

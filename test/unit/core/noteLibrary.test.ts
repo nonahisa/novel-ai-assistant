@@ -5,6 +5,7 @@ import {
   mergeOrdered,
   missingNoteArticles,
   noteArticleFileName,
+  noteArticleImages,
   noteArticleText,
   noteDateKey,
   noteLocalTitle,
@@ -14,6 +15,7 @@ import {
   sameNoteText,
   withNoteAccount,
   withNoteArticle,
+  withNoteArticleImages,
   withNoteList,
 } from "../../../src/core/noteLibrary";
 import { isNoteStyleTarget } from "../../../src/core/noteStyle";
@@ -162,6 +164,29 @@ describe("記事の一覧の控え", () => {
     expect(twice.articles).toEqual([
       { id: ID, title: "春の雨", publishedAt: article.date, cover: article.cover, readAt: "2026-12-24T00:00:00.000Z" },
     ]);
+  });
+
+  test("保存した画像の組を足す。前の組・知らない欄は残り、次の封筒でも消えない", () => {
+    const [a, b] = ["https://assets.st-note.com/a.png", "https://assets.st-note.com/b.png"];
+    const once = withNoteArticleImages(withNoteArticle(undefined, article), ID, new Map([[a, "画像/1.png"]]));
+    expect((once.articles as Array<Record<string, unknown>>)[0].images).toEqual([{ url: a, src: "画像/1.png" }]);
+    const held = { ...once, articles: [{ ...(once.articles as object[])[0], images: [{ url: a, src: "画像/1.png", mark: 1 }, "知らない形"] }] };
+    const twice = withNoteArticleImages(withNoteArticle(held, article), ID, new Map([[a, "画像/3.png"], [b, "画像/2.png"]]));
+    expect((twice.articles as Array<Record<string, unknown>>)[0].images).toEqual([
+      { url: a, src: "画像/3.png", mark: 1 },
+      "知らない形",
+      { url: b, src: "画像/2.png" },
+    ]);
+    expect([...noteArticleImages(twice, ID)]).toEqual([[a, "画像/3.png"], [b, "画像/2.png"]]);
+    expect(noteArticleImages(twice, "n0000000").size).toBe(0);
+    expect(noteArticleImages(undefined, ID).size).toBe(0);
+    // 足す組が無ければ、1つも変えない
+    expect(withNoteArticleImages(once, ID, new Map())).toBe(once);
+  });
+
+  test("知らない形の images は、書き換えない。控えも読めないとは言わない", () => {
+    const held = { schemaVersion: "1", articles: [{ id: ID, title: "春の雨", images: { later: true } }] };
+    expect(withNoteArticleImages(readNoteArticles(held), ID, new Map([["https://a.example/x.png", "画像/1.png"]]))).toEqual(held);
   });
 
   test("一覧：並びに無い記事を外さない。知らない欄も残す", () => {
