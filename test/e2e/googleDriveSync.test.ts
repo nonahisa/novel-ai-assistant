@@ -24,7 +24,7 @@
  * 作者の手に残るもの：本物の Google の同意の画面とブラウザの戻り（66）、本物のドライブの画面で「/」入りの
  * 名前が通るか（67 の後半）、7日で鍵が切れること（73）。
  */
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
@@ -222,28 +222,39 @@ test("ログインして送り先を Google ドライブへ切り替え［保存
   );
 }, 300_000);
 
-test("5MB を超えるファイルがある作品で［保存・同期］を押すと、そのファイルの名前を知らせ、ほかのファイルは送る（76）", async () => {
+test("5MB を超えるファイルは分けて送って同じ中身で届き、100MB を超えるファイルだけを外して名前を知らせる（76）", async () => {
   const server = await startFake();
   const big = "挿絵_大.png";
+  const huge = "動画_特大.mp4";
+  // 位置で値が変わる中身。0 だけだと、分けた順の取り違えに気づけない
+  const bytes = new Uint8Array(12 * 1024 * 1024 + 345).map((_, at) => (at * 31 + (at >> 13)) & 0xff);
   await withVsCode(
     "5MB を超えるファイル",
     [{ name: EPISODE, text: EPISODE_TEXT }],
     async (session) => {
       await loginAndSwitch(session, server);
       const mark = server.requests.length;
-      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ送っていない") || m.includes("送りました（"), "5MB の知らせ");
-      expect(text, `知らせ：${text}`).toContain("5MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：");
-      expect(text).toContain(big);
-      // 大きいファイルだけが外れ、話と目録（manifest.json）は届いている
+      const text = await saveAndSync(session, (m) => m.includes("Google ドライブへ送っていない") || m.includes("送りました（"), "大きいファイルの知らせ");
+      expect(text, `知らせ：${text}`).toContain("100MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：");
+      expect(text).toContain(huge);
+      expect(text, `知らせ：${text}`).not.toContain(big);
+      // 特大の1つだけが外れ、話・目録（manifest.json）・分けて送った絵は届いている
       const names = driveFileNames(server);
       expect(names, `送った要求：${JSON.stringify(server.requests.slice(mark))}`).toContain("manifest.json");
       expect(names.some((name) => name.endsWith(EPISODE))).toBe(true);
-      expect(names.some((name) => name.endsWith(big))).toBe(false);
+      expect(names.some((name) => name.endsWith(huge))).toBe(false);
+      const sent = [...server.drive.files.values()].filter((file) => !file.trashed && file.name.endsWith(big));
+      expect(sent, "同じ名前の絵は1つだけ").toHaveLength(1);
+      expect(Buffer.compare(Buffer.from(sent[0].bytes), Buffer.from(bytes)), "届いた絵の中身").toBe(0);
+      expect(server.requests.slice(mark).some((request) => request.url.includes("uploadType=resumable")), "分けて送る口を通った").toBe(true);
       assertStayedLocal(server);
     },
     launchWith(server, {
       prepareWork: async ({ workFolder }) => {
-        await writeFile(path.join(workFolder, big), new Uint8Array(5 * 1000 * 1000 + 1024));
+        await writeFile(path.join(workFolder, big), bytes);
+        // 中身は要らない（大きさで外れる）。長さだけを伸ばして、書く時間をかけない
+        await writeFile(path.join(workFolder, huge), "");
+        await truncate(path.join(workFolder, huge), 100 * 1024 * 1024 + 1);
       },
     })
   );

@@ -80,7 +80,11 @@ export async function runCommand(page: Page, title: string): Promise<void> {
     パネル（WebView）を開いた直後は焦点が iframe の中にあり、素の `keyboard.press` は
     本体のキー割り当てに届かない。ノートPC（1.138.0・1.141.0 とも）では、設定資料・
     執筆統計の件でパレットの入力欄が出ないまま30秒待って落ちた（2026-10-10）。
-    パネルが開き終わるまでの間に焦点が iframe へ移ることもあるので、1回で決めつけず3回まで
+    パネルが開き終わるまでの間に焦点が iframe へ移ることもあるので、1回で決めつけず3回まで。
+
+    **打った字が入力欄に入ったのを見てから進む。** 欄が見えてから打つまでの間に焦点が
+    ほかへ移ると、字はそちらへ行き、絞り込まれない一覧のまま待ち切れる（2026-12-27、
+    Mac の全件で1回。`detailMenuWorkPick`）。入っていなければ、開き直して打ち直す
   */
   const input = page.locator(`${WIDGET} input`).first();
   for (let attempt = 1; ; attempt++) {
@@ -89,10 +93,22 @@ export async function runCommand(page: Page, title: string): Promise<void> {
       .waitFor({ state: "visible", timeout: 5_000 })
       .then(() => true)
       .catch(() => false);
-    if (shown) break;
-    if (attempt === 3) throw new Error(`コマンドパレットの入力欄が出ません（「${title}」を走らせようとして、3回押しました）`);
+    if (shown) {
+      // 頭の「>」はパレットの印。消すとファイルを探す欄に替わる
+      const typed = await input
+        .fill(`>${title}`, { timeout: 2_000 })
+        .then(async () => (await input.inputValue({ timeout: 2_000 })) === `>${title}`)
+        .catch(() => false);
+      if (typed) break;
+    }
+    if (attempt === 3) {
+      throw new Error(
+        shown
+          ? `コマンドパレットの入力欄に字が入りません（「${title}」を走らせようとして、3回打ちました）`
+          : `コマンドパレットの入力欄が出ません（「${title}」を走らせようとして、3回押しました）`
+      );
+    }
   }
-  await page.keyboard.insertText(title);
   let index = -1;
   const labels = async () => (await quickPickRows(page)).map((row) => row.label);
   await waitUntil(
