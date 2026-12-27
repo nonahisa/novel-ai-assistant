@@ -23,6 +23,8 @@ interface Options {
   hold?: UnloadHold;
   /** 確かめの窓を出しているあいだに下りるモデル */
   goneWhileConfirming?: string[];
+  /** 頼みが届く直前に下りた LM Studio のモデル（本物は 404 と `model_not_found` を返す） */
+  goneBeforeAsk?: string[];
 }
 
 function setup(options: Options) {
@@ -64,6 +66,10 @@ function setup(options: Options) {
         log.sent.push({ url, body });
         expect(log.held - log.released, "順番を取っているあいだだけ頼む").toBe(1);
         const id = body.model ?? body.instance_id ?? "";
+        if (options.goneBeforeAsk?.includes(id)) {
+          loaded.lmstudio = loaded.lmstudio.filter((one) => one !== id);
+          return json({ error: { type: "model_not_found", message: `Model with instance identifier '${id}' is not loaded.` } }, 404);
+        }
         if (!options.stuck?.includes(id)) {
           pending.push({ list: port === "11434" ? "ollama" : "lmstudio", id, reads: options.goneAfter ?? 1 });
         }
@@ -107,6 +113,13 @@ function setup(options: Options) {
 }
 
 describe("手元のAIモデル解放", () => {
+  test("頼む直前に LM Studio のモデルが下りていたら、古いバージョンの案内ではなく「もう載っていませんでした」と言う", async () => {
+    const h = setup({ lmstudio: ["gemma"], goneBeforeAsk: ["gemma"] });
+    await unloadLocalModels(h.deps);
+    expect(h.log.warns).toEqual([]);
+    expect(h.log.infos).toEqual(["「gemma」（LM Studio）は、もう載っていませんでした。"]);
+  });
+
   test("選んで確かめたモデルだけを下ろし、消えたのを見てから「下ろしました」と言う", async () => {
     const { deps, log } = setup({
       ollama: ["gemma4:26b", "bge-m3"],

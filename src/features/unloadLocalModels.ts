@@ -173,7 +173,8 @@ async function unloadAll(
       const sent = await requestUnload(model, endpoints[target], deps.fetcher);
       if (!sent.ok) {
         logLine(`${LABEL}：${model.name} を下ろす頼みが通りませんでした（${sent.reason}）：${sent.body ?? ""}`);
-        if (target === "lmstudio" && sent.reason === "HTTP 404") {
+        // 口が無いときの 404 と、もう載っていないときの 404（本物で確認、2026-12-28）を分ける
+        if (target === "lmstudio" && sent.reason === "HTTP 404" && !sent.body?.includes("model_not_found")) {
           outcomes.push({ model, result: "manual" });
           continue;
         }
@@ -199,7 +200,8 @@ async function unloadAll(
       } else if (isLoaded(after, model)) {
         outcomes.push({ model, result: "remaining", ...(reason ? { reason } : {}) });
       } else {
-        outcomes.push({ model, result: "done" });
+        // 断られたのに無い物は、こちらが下ろしたのではない
+        outcomes.push({ model, result: reason ? "alreadyGone" : "done" });
       }
     }
   }
