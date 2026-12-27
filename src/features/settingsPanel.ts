@@ -833,7 +833,7 @@ export class SettingsPanel {
    */
   private addressRange: ChapterRange = { from: null, to: null };
   /** 選択中のレコードごとのやり取り。保存はしない */
-  private readonly chatHistory = new Map<string, ChatTurn[]>();
+  private readonly chatHistory = new Map<string, { name: string; turns: ChatTurn[] }>();
   /** 有料のAIについて確認を取り終えたモデル名。切り替えたら取り直す */
   private paidConfirmedFor: string | undefined;
   /**
@@ -1152,6 +1152,15 @@ export class SettingsPanel {
       current = mine[0].newId;
     }
     return current;
+  }
+
+  /**
+   * AI の答えに添える番号。待つ間に番号が直されていれば、いまの番号。同じ名前どうしで決められない・持ち主が
+   * 別の資料に替わっていれば空（画面は、いまの持ち主の欄に出さず、反映も止める。設計書5.5.5.1）
+   */
+  private answerId(from: number, kind: SettingsKind, id: string, name: string): string {
+    const now = this.renumberedSince(from, kind, id, name);
+    return now === undefined || this.replacedRecord(kind, now, name) ? "" : now;
   }
 
   async initialize(): Promise<void> {
@@ -2988,9 +2997,8 @@ export class SettingsPanel {
     const moves = narration
       ? findNarratorMoves(record as Character, narration.context, narration.sources)
       : [];
-    // 待つ間に番号の重なりが直されていれば、いまの番号で渡す。決められなければ空にして、
-    // 画面に反映だけを止めさせる（提案は読めるまま残す）
-    const nowId = this.renumberedSince(settledBefore, kind, id, record.name) ?? "";
+    // どの資料の物か決められなければ空にして、画面に反映だけを止めさせる（提案は読めるまま残す）
+    const nowId = this.answerId(settledBefore, kind, id, record.name);
     this.narratorMoves =
       moves.length > 0 ? { recordId: nowId, name: record.name, items: moves } : undefined;
     proposals.push(...moves.map(narratorMoveProposal));
@@ -3489,7 +3497,9 @@ export class SettingsPanel {
     if (!resolved) return;
 
     const key = `${kind}:${id}`;
-    const history = this.chatHistory.get(key) ?? [];
+    // 番号の持ち主が替わっていたら、前の資料とのやり取りは続きではない
+    const held = this.chatHistory.get(key);
+    const history = held && !this.replacedRecord(kind, id, held.name) ? held.turns : [];
     // 質問を渡す。渡さないと、どの質問でも同じ場面が集まってしまう
     const excerpts = await this.excerptsFor(kind, record, question);
     const started = Date.now();
@@ -3528,16 +3538,15 @@ export class SettingsPanel {
       elapsedMs: Date.now() - started,
     });
 
-    this.chatHistory.set(key, [
-      ...history,
-      { role: "author", text: question },
-      { role: "assistant", text },
-    ]);
+    this.chatHistory.set(key, {
+      name: record.name,
+      turns: [...history, { role: "author", text: question }, { role: "assistant", text }],
+    });
     // AIはMarkdownで返してくる。記号のまま見せないよう整形して渡す
     this.post({
       type: "chatAnswer",
       kind,
-      id: this.renumberedSince(settledBefore, kind, id, record.name) ?? "",
+      id: this.answerId(settledBefore, kind, id, record.name),
       name: record.name,
       text,
       html: renderMarkdownLite(text),
@@ -5549,7 +5558,7 @@ type OutgoingMessage =
   | {
       type: "proposal";
       kind: SettingsKind;
-      /** 番号の重なりの直しで、どの資料の提案か決められなくなっていれば空 */
+      /** どの資料の提案か決められなくなっていれば空（`answerId`） */
       id: string;
       /** 提案を作ったときの資料の名前 */
       name: string;
@@ -5574,7 +5583,7 @@ type OutgoingMessage =
     }
   | {
       type: "chatAnswer";
-      /** 相談した資料。待つ間に別の資料へ移っても、答えのメモはこちらへ入れる */
+      /** 相談した資料。待つ間に別の資料へ移っても、答えのメモはこちらへ入れる。番号は空のことがある（`answerId`） */
       kind: SettingsKind;
       id: string;
       name: string;

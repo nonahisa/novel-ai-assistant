@@ -961,6 +961,57 @@ expect(panel.page.getElementById("detail").textContent).not.toContain("乙では
     misattributed: [], placeable: true, notice: "",
     proposals: [{ key: "reading", label: "読み", before: "", after: "提案の読み", selected: true, multiline: false }] });
 
+  // AI を待つ間に番号の持ち主が替わると、拡張側は番号を空にして渡す（features/settingsPanelAnswerOwner.test.ts）
+  const nameless = (panel: Panel) => {
+    panel.deliver({ ...proposalFor(panel), id: "" });
+    panel.deliver({ type: "chatAnswer", kind: kind[0], id: "", name: "乙", text: "乙の答え", html: "", question: "", model: "m" });
+  };
+
+  test.each([["いまの持ち主", "甲"], ["別の資料", "丙"]])("持ち主の替わった番号への答えは、開いている%sの欄に出さず、写せる形で出す", async (_, opened) => {
+    const panel = await open();
+    await replaceOwner(panel);
+    await go(panel, opened);
+    panel.type("authorNotes", "打ちかけ");
+    nameless(panel);
+    expect(panel.page.getElementById("detail").textContent).not.toContain("乙の答え");
+    expect(panel.button("選んだ項目を反映")).toBeUndefined();
+    expect(copies(panel)).toBe("提案の読み／乙の答え");
+    expect(panel.control("authorNotes").value).toBe("打ちかけ");
+  });
+
+  test("持ち主の替わった番号への相談の答えだけでも、写せる形で出し、片づけられる", async () => {
+    const panel = await open();
+    await replaceOwner(panel);
+    await go(panel, "甲");
+    panel.deliver({ type: "chatAnswer", kind: kind[0], id: "", name: "乙", text: "乙の答え", html: "", question: "", model: "m" });
+    expect(copies(panel)).toBe("乙の答え");
+    panel.press("片づける");
+    expect(copies(panel)).toBe("");
+  });
+
+  test("頼んだ資料を開いたままなら、番号の無い答えもその資料に出る。書き込みは止まる", async () => {
+    const panel = await open();
+    await replaceOwner(panel);
+    nameless(panel);
+    expect(panel.title()).toContain("乙");
+    expect(panel.page.getElementById("detail").textContent).toContain("乙の答え");
+    panel.press("選んだ項目を反映");
+    await panel.settle();
+    expect(panel.read(panel.id, "甲")).not.toMatchObject({ reading: "提案の読み" });
+  });
+
+  test("書きかけを残して移ったあとに番号の無い答えが届いたら、その書きかけと一緒に写せる", async () => {
+    const panel = await open();
+    panel.type("authorNotes", "乙に打った字");
+    await go(panel, "丙");
+    await replaceOwner(panel);
+    nameless(panel);
+    expect(copies(panel)).toBe("乙に打った字／提案の読み／乙の答え");
+    await go(panel, "甲");
+    expect(panel.control("authorNotes").value).toBe("甲のメモ");
+    expect(copies(panel)).toBe("乙に打った字／提案の読み／乙の答え");
+  });
+
   test("番号を決められなくなった下書きは、別の資料で［追記する］を押しても消えない", async () => {
     const panel = await open();
     panel.draft("乙の下書き");

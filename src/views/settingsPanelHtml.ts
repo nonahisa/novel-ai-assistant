@@ -1705,7 +1705,9 @@ button.danger:hover {
   function strayOnes() {
     return kept.filter(function (one) {
       const listed = (groups[one.kind] || []).some(function (item) { return item.id === one.id; });
-      return (one.stray || !listed) && strayTexts(one).length > 0;
+      if (!one.stray && listed) return false;
+      // 移ったあとに届いた答えは、作者がまだ読んでいない。答えだけでも出す
+      return strayTexts(one).length > 0 || (one.answered && one.chatLog.length > 0);
     });
   }
 
@@ -1775,11 +1777,18 @@ button.danger:hover {
     return Boolean(shown);
   }
 
-  /** 開いていない資料へ届いた物の置き場。開いている資料の物なら null */
+  /**
+   * 開いていない資料へ届いた物の置き場。開いている資料の物なら null。
+   * 番号が空の物は、どの資料の物か拡張側にも決められない（待つ間に番号の持ち主が替わったなど）。頼んだ資料を
+   * 開いたままでなければ、いまの欄に混ぜず、写せる形で出す
+   */
   function keptFor(message) {
-    if (!message.id || !shown || (shown.detail.kind === message.kind && shown.detail.id === message.id)) return null;
+    if (!shown) return null;
+    const mine = message.id ? shown.detail.id === message.id : shown.detail.name === message.name;
+    if (shown.detail.kind === message.kind && mine) return null;
     let one = kept.find(function (item) {
-      return !item.stray && item.kind === message.kind && item.id === message.id;
+      if (item.kind !== message.kind) return false;
+      return message.id ? !item.stray && item.id === message.id : item.name === message.name;
     });
     if (!one) {
       one = { kind: message.kind, id: message.id, name: message.name, drawing: null,
@@ -1787,6 +1796,7 @@ button.danger:hover {
       kept.push(one);
     }
     one.answered = true;
+    if (!message.id) setAdrift(one);
     return one;
   }
 
@@ -2870,7 +2880,7 @@ button.danger:hover {
         return;
       }
       if (!held.id) {
-        setStatus("同じ名前が2件あり、どちらの提案か分からないので、反映していません。" +
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、反映していません。" +
           "一覧で選び直してから、もう一度［AIで再読込］を押してください。", true);
         return;
       }
@@ -2931,7 +2941,7 @@ button.danger:hover {
     approve.disabled = busy;
     approve.addEventListener("click", function () {
       if (!held.target.id) {
-        setStatus("同じ名前が2件あり、どちらに聞いた答えか分からないので、追記していません。" +
+        setStatus("同じ名前の資料が2件あるか、番号が別の資料の物になったので、追記していません。" +
           "書いた字を写してから、一覧で選び直してください。", true);
         return;
       }
