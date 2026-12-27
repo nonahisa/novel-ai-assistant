@@ -298,6 +298,9 @@ describe("Enter", () => {
   it("画像の行では、下に空の行を足す", () => {
     expect(press("Enter", "![猫](a.png)|")).toBe("![猫](a.png)\n|");
     expect(press("Enter", "|![猫](a.png)")).toBe("![猫](a.png)\n|");
+    // 下に行があれば、カーソルの見えている絵の上に入れる（2026-12-26）
+    expect(press("Enter", "前\n![猫](a.png)|\n後")).toBe("前\n\n![猫](a.png)|\n後");
+    expect(press("Enter", "![猫](a.png)|\n")).toBe("\n![猫](a.png)|\n");
   });
 
   it("隠した字の無い行はブラウザに任せる", () => {
@@ -346,6 +349,9 @@ describe("Backspace", () => {
 
   it("画像の行で押すと、画像の字を消す（空の行が残る）", () => {
     expect(press("Backspace", "前\n![猫](a.png)|\n後")).toBe("前\n|\n後");
+    // すぐ上が空行なら、絵でなく空行を消す（Enter を打ち消したつもりで絵が消えない）
+    expect(press("Backspace", "前\n\n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
+    expect(press("Backspace", "前\n　 \n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
   });
 
   it("画像の行のすぐ下の行の頭で押すと、画像を消す（空の行はブラウザに任せる）", () => {
@@ -899,5 +905,46 @@ describe("対の中身の最後の1字（中から消しても記号ごと消え
         }
       }
     }
+  });
+});
+
+describe("画像の行で打った字を、上の行へ入れる", () => {
+  const split = (text: string, at: number, shown = true) => noteLineRules().noteImageRowSplit(text, at, () => shown);
+  const image = "![絵（1）](画像/a.png)";
+  it("打った字だけの行を上に作り、カーソルは打った字の後ろ", () => {
+    const text = `上\n${image}　書いた\n下`;
+    const at = text.indexOf("\n下");
+    const caret = "上\n　書いた".length;
+    expect(split(text, at)).toEqual({ text: `上\n　書いた\n${image}\n下`, start: caret, end: caret });
+  });
+  describe("変換が終わったあと", () => {
+    const line = `${image}　`;
+    const before = `上\n${line}\n下`;
+    const at = before.indexOf("\n下");
+    const mend = (value: string, now: string, caret = 0) => noteLineRules().noteImageRowComposed(before, at, value, now, caret, () => true);
+    const want = `上\n書いた\n${line}\n下`;
+    it("画像の記法が残っていても、ブラウザに消されていても、字は上の行・画像は元のまま", () => {
+      for (const row of [`${line}書いた`, "書いた", "　書いた"]) expect(mend("書いた", `上\n${row}\n下`)?.text, row).toBe(want);
+      for (const now of ["上\n\n下", "上\n下", "上\n　\n下"]) expect(mend("", now)?.text, now).toBe(before);
+    });
+    it("カーソルは、画像の行にあれば打った字の後ろ、ほかの行に移っていればその場所", () => {
+      const now = `上\n${line}書いた\n下`;
+      expect(mend("書いた", now, now.indexOf("書いた") + 3)?.start).toBe(want.indexOf("書いた") + 3);
+      expect(mend("書いた", now, 1)?.start).toBe(1);
+      expect(mend("書いた", now, now.length)?.start).toBe(want.length);
+    });
+    it("ほかの所も変わっている・もう直っている・取りやめて元のままなら触らない", () => {
+      expect(mend("書いた", `別\n${line}書いた\n下`)).toBeNull();
+      expect(mend("書いた", `上\n${line}違う字\n下`)).toBeNull();
+      expect(mend("書いた", want)).toBeNull();
+      expect(mend("", before)).toBeNull();
+    });
+  });
+  it("字が付いていない・カーソルが画像より前・絵が届いていない・画像の行でないときは触らない", () => {
+    expect(split(image, image.length)).toBeNull();
+    expect(split(`${image}あ`, 3)).toBeNull();
+    expect(split(`${image}あ`, image.length + 1, false)).toBeNull();
+    expect(split(`文の中の${image}あ`, image.length + 5)).toBeNull();
+    expect(split("(あ)い", 4)).toBeNull();
   });
 });

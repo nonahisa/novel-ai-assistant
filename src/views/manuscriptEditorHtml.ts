@@ -9359,7 +9359,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     if (!text) return;
     // 校閲中は貼らない（execCommand は beforeinput を起こさないので、ここで止める。6.25.12）
     if (refuseWhileReviewLocked()) return;
-    const plain = composeNormalizeText(text);
+    const plain = composeNormalizeText(text);${noteHook("plain")}
     try {
       // **execCommand を使う。** 自前で節点を差し込むと、
       // ブラウザの取り消し履歴（Ctrl+Z）から外れる
