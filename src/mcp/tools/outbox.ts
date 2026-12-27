@@ -196,12 +196,12 @@ export function outboxPack(input: { folder: string; retentionDays?: number }): O
     if (isSjisMarkFinding(view)) continue;
     const text = texts.get(toSlash(item.file));
     /*
-      行ぜんたいで照らす指摘（位置の欄・検知したときの行）の行が書き換わっていたら送らない——出先で［直す］を
+      行ぜんたいで照らす指摘（位置の欄・検知したときの行）の行が書き換わっていたら送らない（同じ文の行がほかに在っても、指した行で見る）——出先で［直す］を
       押しても、取り込みで必ず断る。GitHub から読むページも同じに外す
     */
     const wholeLine = view.lineAtDetection ?? (hasOffset(view) ? view.original : undefined);
     // 読めなかった行の欄は空文字。空の行と同じと見ない
-    if (wholeLine === "" || (wholeLine !== undefined && !text?.split("\n").includes(wholeLine))) continue;
+    if (wholeLine === "" || (wholeLine !== undefined && text?.split("\n")[item.line - 1] !== wholeLine)) continue;
     if (!carriedAimStands(view, text, item.line)) continue;
     /*
       どの語を指すか決められない指摘（AIの指摘で直す語が文に2つ以上ある・1.17.1 までの記録）は、

@@ -740,6 +740,7 @@ var OutboxLogic = (function () {
     var findings = new Map();
     var decisions = new Map();
     var recorded = new Map();
+    var twins = new Set();
     var edits = [];
     lines.forEach(function (line, order) {
       if (line.kind === "finding") {
@@ -747,6 +748,9 @@ var OutboxLogic = (function () {
         var last = recorded.get(line.id);
         var old = findings.get(line.id);
         recorded.set(line.id, { order: order, alone: !last || (last.alone && old.hintLine === line.hintLine), shared: !!last && (last.shared || old.before !== line.before || old.after !== line.after) });
+        // 同じ検知が、同じ文の別の行も指していた
+        if (!old || old.time !== line.time) twins.delete(line.id);
+        else if (old.hintLine !== line.hintLine) twins.add(line.id);
         findings.set(line.id, line);
         return;
       }
@@ -759,7 +763,7 @@ var OutboxLogic = (function () {
     var views = [];
     findings.forEach(function (finding) {
       var decision = decisions.get(finding.id);
-      var view = Object.assign({}, finding, { status: decision ? decision.status : "pending" });
+      var view = Object.assign({}, finding, { status: decision ? decision.status : "pending", twinPlace: twins.has(finding.id) });
       views.push(view.status === "pending" && edits.length > 0 ? followEdits(view, recorded.get(finding.id), edits) : view);
     });
     return views;
@@ -999,6 +1003,38 @@ var OutboxLogic = (function () {
     });
   }
 
+  /* ── core/findingLocation.ts の isElsewhere（指した所から文が消え、離れた所の同じ文が見つかったか） ── */
+  var PLACE_REACH = 3;
+  function isElsewhere(lines, line, finding) {
+    var before = normalize(finding.before || "");
+    var after = normalize(finding.after || "");
+    if (before === "" && after === "") return false;
+    var filled = [];
+    var at = -1;
+    lines.forEach(function (content, index) {
+      var n = normalize(content);
+      if (n === "") return;
+      if (index + 1 === line) at = filled.length;
+      filled.push(n);
+    });
+    if (at === -1) return false;
+    function fits(content, index) { return content !== "" && filled[index] === content; }
+    var beforeFits = fits(before, at - 1);
+    var afterFits = fits(after, at + 1);
+    if ((beforeFits || before === "") && (afterFits || after === "")) return false;
+    if (filled.some(function (_, index) {
+      return fits(before, index) && (fits(after, index + 1) || fits(after, index + 2));
+    })) return true;
+    if (beforeFits || afterFits || line === finding.hintLine) return false;
+    var alive = false;
+    var near = false;
+    filled.forEach(function (content, index) {
+      if (content === before) { alive = true; if (at > index && at - index <= PLACE_REACH) near = true; }
+      if (content === after) { alive = true; if (index > at && index - at <= PLACE_REACH) near = true; }
+    });
+    return alive && !near;
+  }
+
   /* ── core/findingPanelState.ts ── */
   function panelStateOf(finding, text, retentionDays, now) {
     var hint = finding.hintLine;
@@ -1018,7 +1054,7 @@ var OutboxLogic = (function () {
     var found = exact >= 0 && exact === rows.lastIndexOf(whole)
       ? exact + 1
       : relocateQuote(text, whole === undefined ? finding.original : whole, finding.hintLine, finding.before, finding.after);
-    if (found === undefined) return { state: "stale", line: hint };
+    if (found === undefined || (!finding.twinPlace && isElsewhere(rows, found, finding))) return { state: "stale", line: hint };
     // 行が少しでも変わっていれば、直しても取り込みで断る
     if (whole === undefined && !carriedAimStands(finding, text, found)) return { state: "stale", line: hint };
     if (whole !== undefined && exact < 0) return { state: "stale", line: hint };

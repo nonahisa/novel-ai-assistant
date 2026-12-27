@@ -324,6 +324,43 @@ describe("作者が本文で直した指摘は、一覧から外れる", () => {
   });
 });
 
+describe("同じ文が2か所にあり、指した側だけを作者が消した（作者の知らせ 2026-12-28）", () => {
+  const lines = ["「課長が頭を下げなくても、対象です」", "　前の世界の話。", "　課長が頭を下げなくても、同じだ。", "「助かります」", ""];
+  const doubled = [{ ...typos[0], line: 3, original: "課長が頭を下げなくても、", target: "課長が頭を下げなくても、", suggestion: "課長が謝らなくても、", reason: "同語反復" }];
+  const removed = lines.map((line, index) => (index === 2 ? "　同じだ。" : line)).join("\n");
+
+  test("残した側へ付け替えず、直したことにする", async () => {
+    text = lines.join("\n");
+    const panel = newPanel();
+    panel.showResults(work, doubled, "推敲");
+    await settleWrites();
+    authorEdits(removed);
+    await panel.noteManuscriptEdited(work);
+    expect(itemsOf(panel)[0].status).toBe("resolved");
+    expect(panel.remainingIn(work, "推敲")).toBe(0);
+  });
+
+  test("上に行が増えて、残した側が同じ行番号へ来ていても、［適用］で消さない", async () => {
+    text = lines.join("\n");
+    const panel = newPanel();
+    panel.showResults(work, doubled, "推敲");
+    await settleWrites();
+    authorEdits("　一行目。\n　二行目。\n" + removed);
+    await press(panel, "apply", itemsOf(panel)[0].id);
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(text).toContain("「課長が頭を下げなくても、対象です」");
+  });
+
+  test("消していなければ、今までどおり［適用］できる", async () => {
+    text = lines.join("\n");
+    const panel = newPanel();
+    panel.showResults(work, doubled, "推敲");
+    await settleWrites();
+    await press(panel, "apply", itemsOf(panel)[0].id);
+    expect(text).toBe(lines.join("\n").replace("　課長が頭を下げなくても、", "　課長が謝らなくても、"));
+  });
+});
+
 describe("直したあとに［当てる］が届いても、ずれた所へ書かない", () => {
   test("外した指摘へ［当てる］が届いても、本文へ書かない", async () => {
     const panel = newPanel();

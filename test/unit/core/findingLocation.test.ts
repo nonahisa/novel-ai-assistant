@@ -3,7 +3,7 @@ import {
   locateFinding,
   locateFindings,
 } from "../../../src/core/findingLocation";
-import type { Finding } from "../../../src/models/finding";
+import { resolveFindings, type Finding } from "../../../src/models/finding";
 
 /**
  * 残した指摘の位置を、開くたびに探し直す（設計書6.96.3）。
@@ -220,6 +220,15 @@ describe("指した所から消えた文を、離れた所の同じ文へ付け�
     expect(locateFinding(pointed, text)).toEqual({ status: "lost" });
   });
 
+  test("同じ検知が残した側も指していたなら、そちらを指す（番号が同じなので1件に畳まれている）", () => {
+    const kept = { ...pointed, hintLine: 1, before: "", after: lines[2] };
+    const viewOf = (time: string) =>
+      resolveFindings([{ kind: "finding", ...kept, time }, { kind: "finding", ...pointed }])[0];
+    expect(locateFinding(viewOf(pointed.time), withLine("　結果は同じだろう。"))).toEqual({ status: "moved", line: 1 });
+    // 前の検知の記録は、行がずれただけかもしれないので数えない
+    expect(locateFinding(viewOf("2026-09-18T09:00:00.000Z"), withLine("　結果は同じだろう。"))).toEqual({ status: "lost" });
+  });
+
   test("前後の行を書き直しただけ・間に行を足しただけなら、指した文を捨てない", () => {
     expect(locateFinding(pointed, lines.join("\n").replace(lines[2], "　書き直した前の行。").replace(lines[6], "「助かります」"))).toEqual({
       status: "found",
@@ -263,8 +272,8 @@ describe("まとめて位置を決める", () => {
     const located = locateFindings(
       [
         finding({ id: "二話目", file: "本文/episode_0002.txt", hintLine: 2 }),
-        finding({ id: "一話目の後ろ", original: "　窓の外で鐘が鳴る。" }),
-        finding({ id: "一話目の前", original: "　朝の廊下は静かだった。" }),
+        finding({ id: "一話目の後ろ", original: "　窓の外で鐘が鳴る。", before: "　彼女は振り返らなかった。", after: "" }),
+        finding({ id: "一話目の前", original: "　朝の廊下は静かだった。", before: "", after: "　彼女は振り返らなかった。" }),
       ],
       new Map([
         ["本文/episode_0001.txt", text],

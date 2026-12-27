@@ -42,12 +42,15 @@ import { FindingStore } from "./findingStore";
  *
  * **本文は1ファイルにつき1回だけ読む。** 19話ぶんの誤字脱字は数百件
  * 出ることがあり、1件ごとに読むと同じファイルを何十回も読むことになる。
+ *
+ * @returns 渡した順の、組んだ1件（組めなかった所は `undefined`）。提案パネルが前後の行を控えるのに使う
  */
 export async function recordFindings(
   work: WorkEntry,
   drafts: readonly FindingDraft[]
-): Promise<void> {
-  if (drafts.length === 0) return;
+): Promise<Array<Finding | undefined>> {
+  const built: Array<Finding | undefined> = [];
+  if (drafts.length === 0) return built;
   try {
     // **1回の検知で時刻を揃える。** 期限（6.96.4）の起点なので、
     // 同じ実行で出た指摘が数ミリ秒ずれた別の日付を持つ意味がない
@@ -60,8 +63,8 @@ export async function recordFindings(
       }
       const text = texts.get(draft.filePath);
       // 読めない本文の指摘は残さない（原文が実在するか確かめられない）
-      if (text === undefined) continue;
-      const finding = buildFinding(work.folderPath, draft, text, time);
+      const finding = text === undefined ? undefined : buildFinding(work.folderPath, draft, text, time);
+      built.push(finding);
       if (finding) findings.push(finding);
     }
     const store = new FindingStore(work);
@@ -76,6 +79,7 @@ export async function recordFindings(
   } catch (error) {
     noteFailure(work, "指摘の記録に失敗", error);
   }
+  return built;
 }
 
 /**

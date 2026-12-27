@@ -75,6 +75,8 @@ import {
   canCheckFixedInText,
   rowStateInText,
   isQuoteGoneFromText,
+  rowHoldsOtherPlace,
+  type RowNeighbors,
 } from "../core/findingFixedInText";
 import {
   recordFindingDecision,
@@ -508,6 +510,11 @@ export interface ProposalViewItem {
    * 行には無く、そのときは原文が在る限り控えを引かない
    */
   detectedAt?: string;
+  /**
+   * 検知したときの前後の行。同じ文が2か所にあり、指した側だけを作者が消したのを見分ける
+   * （設計書6.96.3）。無い行（記録が済む前・編集者の提案など）は、今までどおり原文だけで照らす
+   */
+  beside?: RowNeighbors;
   /**
    * 再チェックの最中か。**押した手応えを返すために要る。**
    * AIの応答は数秒〜数十秒かかるので、無反応だと壊れたようにしか見えない。
@@ -1520,12 +1527,14 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         ...(contents.contradictions ?? []),
         ...(contents.recordUpdates ?? []),
       ]);
-      const drafts = [
+      const recorded = [
         ...(contents.items ?? []),
         ...(contents.contradictions ?? []),
-      ]
-        .map((item) => findingDraftOf(category, item))
-        .filter((draft): draft is FindingDraft => draft !== undefined);
+      ].flatMap((row) => {
+        const draft = findingDraftOf(category, row);
+        return draft === undefined ? [] : [{ row, draft }];
+      });
+      const drafts = recorded.map(({ draft }) => draft);
       /*
         **書き終えてから、開いている校正・メモパネルへ知らせる**（作者の報告、
         2026-10-03。設計書6.96.7）。パネルは置き場を読んで指摘を並べるが、
@@ -1539,11 +1548,18 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
         （既に開いていれば `revealAndReload`）ので、読み直しは重ねない
       */
       void recordFindings(work, drafts)
-        .then(() =>
-          afterRecorded.open
+        .then((built) => {
+          recorded.forEach(({ row }, index) => {
+            const finding = built[index];
+            // 原文が記録した行に在るときだけ控える（探し直して別の行へ移した物は、この行の隣ではない）
+            if (finding && "suggestion" in row && finding.hintLine === row.line) {
+              row.beside = { before: finding.before, after: finding.after };
+            }
+          });
+          return afterRecorded.open
             ? this.openFindingsView(work, true)
-            : refreshSceneMemoFindings(work.id)
-        )
+            : refreshSceneMemoFindings(work.id);
+        })
         .catch((error: unknown) =>
           // 読み直せなくても検知は止めない。理由はログへ
           workLog(work.folderPath).line(
@@ -4944,7 +4960,9 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       this.markStatus(item, "failed", SAME_LINE_OVERLAP_REASON);
       return;
     }
-    let applied: FindingApplyOutcome = carriedAimStands(item, file.text, item.line)
+    // 行がずれて、作者が残した側の同じ文が来ていることがある（`rowHoldsOtherPlace`）
+    let applied: FindingApplyOutcome =
+      carriedAimStands(item, file.text, item.line) && !rowHoldsOtherPlace(file.text, item)
       ? applyFindingToText(file.text, item)
       : { kind: "originalMissing" };
     /** 控えから写した原文（書き込みが通ってから行へ移す） */

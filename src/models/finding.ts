@@ -391,6 +391,11 @@ export interface FindingView extends Finding {
    * 本文を読んでいたおそれがあり、どの語か決められない（`carryAroundDetection` と同じ決まり）
    */
   suspectLine?: string;
+  /**
+   * 同じ検知が、同じ文の別の行も指していた（番号は文の中身から作るので、2か所が1件に畳まれる）。
+   * 片方が消えても、残りも指摘された所なので、そちらを指してよい
+   */
+  twinPlace?: true;
 }
 
 const CATEGORIES: ReadonlySet<string> = new Set<FindingCategory>([
@@ -587,9 +592,14 @@ function isPosition(value: unknown): value is number {
 export function resolveFindings(lines: readonly FindingLine[]): FindingView[] {
   const findings = new Map<string, Finding>();
   const history = new Map<string, FindingDecision[]>();
+  const twins = new Set<string>();
 
   for (const line of lines) {
     if (line.kind === "finding") {
+      const last = findings.get(line.id);
+      // 1回の検知の記録は、時刻がそろっている（`recordFindings`）
+      if (last?.time !== line.time) twins.delete(line.id);
+      else if (last.hintLine !== line.hintLine) twins.add(line.id);
       /*
         **同じ番号が2回来たら、後から来たものを採る。** 提案
         （`resolveProposals`）が先勝ちなのは編集部が書くものだからで、
@@ -615,6 +625,7 @@ export function resolveFindings(lines: readonly FindingLine[]): FindingView[] {
       status: decision?.status ?? "pending",
       decision,
       decisions: history.get(finding.id) ?? [],
+      ...(twins.has(finding.id) ? { twinPlace: true as const } : {}),
     });
   }
   return views;
