@@ -102,8 +102,14 @@ export function sameAsSentToNote(
     refs: images.map((image) => image.ref),
     ...(local.memoMarkers ? { memoMarkers: local.memoMarkers } : {}),
   });
-  const sent = comparable(noteBackupBody(html, images).text);
   const back = comparable(arrived.body);
+  // 番号つきの始まりは、ヘルパーか note が1に戻して返すことがある（全部1に戻した形とも比べる）
+  return [html, html.replace(/<ol start="\d+">/gu, "<ol>")].some((one) =>
+    sameAsSent(comparable(noteBackupBody(one, images).text), back)
+  );
+}
+
+function sameAsSent(sent: string, back: string): boolean {
   // 箇条書きの段は、note が平らにして返すことがある。届いた側に段が1つも無いときだけ、段を見ずに比べる
   // （いつも見ないと、note の画面で段だけを直した記事を「同じ」と言ってしまう）
   return sent === back || (!INDENTED.test(back) && flat(sent) === back);

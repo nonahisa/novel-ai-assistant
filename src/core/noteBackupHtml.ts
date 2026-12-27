@@ -5,10 +5,11 @@ import type { NoteBackupImage } from "./noteBackupEnvelope";
  * note のバックアップの本文（html）を、原稿の記法へ直す（設計書6.121「前からある記事の取り込み」）。
  *
  * **約束の一覧のタグだけに組み直してから使う。** ヘルパーも同じ一覧で組み直して渡すが、封筒は誰でも作れるので、
- * 受けた側でもう一度やる（投稿ヘルパーの設計書「4.9の3」）。属性は `a` の `href`（https だけ）しか残さない。
+ * 受けた側でもう一度やる（投稿ヘルパーの設計書「4.9の3」）。属性は `a` の `href`（https だけ）と、`ol` の
+ * `start`（整数だけ。落とすと、途中の番号から始まる番号つきが1からに変わる）しか残さない。
  *
  * **先に画像の札（`data-ref`）を `images` のアドレスへ戻す。** 札のまま `noteHtmlToMarkdown` に通すと、
- * アドレスの無い画像として落ちる。画像は取りに行かない（アドレスのまま原稿に置く）。
+ * アドレスの無い画像として落ちる。ここでは画像を取りに行かない（保存は `features/noteBackupImages.ts`）。
  *
  * **落としたものは必ず数えて返す**（呼ぶ側が作者に言う）。黙って落とすと、読み比べるまで気づけない。
  *
@@ -125,6 +126,11 @@ export function rebuildNoteBackupHtml(html: string, images: readonly NoteBackupI
       const href = attributeOf(attributes, "href") ?? "";
       // 飛び先を空にすると、変換が「リンクは字だけにしました」と数える（知らせの言い方を1か所で持つ）
       out.push(`<a href="${/^https:\/\/[^\s"<>]+$/iu.test(href) ? href : ""}">`);
+      continue;
+    }
+    if (name === "ol" && !closing) {
+      const start = attributeOf(attributes, "start") ?? "";
+      out.push(/^\d{1,9}$/u.test(start) ? `<ol start="${start}">` : "<ol>");
       continue;
     }
     out.push(`<${closing ? "/" : ""}${name}>`);

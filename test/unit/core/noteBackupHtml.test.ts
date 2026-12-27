@@ -61,6 +61,19 @@ describe("見本", () => {
     expect(noteBackupBody("<p>本文だけ</p>", [])).toEqual({ text: "本文だけ", problems: [], images: 0, broken: false });
   });
 
+  test("途中の番号から始まる番号つきは、その番号から始まる（画像で分かれた続きなど）", () => {
+    const html = '<ol><li>一</li><li>二</li></ol><img data-ref="1"><ol class="x" start="3"><li>三</li><li>四</li></ol>';
+    const once = noteBackupBody(html, [A]).text;
+    expect(once).toBe(`1. 一\n2. 二\n\n![](${A.url})\n\n3. 三\n4. 四`);
+    // 手元から note へ出した形と、同じ読み方になる
+    expect(noteBackupBody(buildNoteHtml("3. 三\n4. 四").html, []).text).toBe("3. 三\n4. 四");
+  });
+
+  test.each(["-2", "3.5", "3x", "9999999999", "&#51;", ""])("始まりの番号が整数でなければ（%s）、1から", (start) => {
+    const rebuilt = rebuildNoteBackupHtml(`<ol start="${start}"><li>い</li></ol><ul start="3"><li>ろ</li></ul>`, []);
+    expect(rebuilt.html).toBe("<ol><li>い</li></ol><ul><li>ろ</li></ul>");
+  });
+
   test("記法にした本文を note 用の HTML へ戻しても、画像のほかは同じ中身になる（2度目の取り込みで差にならない）", () => {
     const html = "<h2>一</h2><p>朝。<br>改行。</p><p><strong>太字</strong></p><ul><li>い</li><li>ろ</li></ul><hr><blockquote><p>引用</p></blockquote>";
     const once = noteBackupBody(html, []).text;
