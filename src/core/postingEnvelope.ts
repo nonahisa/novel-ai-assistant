@@ -6,6 +6,7 @@ import {
   sniffNoteCoverMime,
   type NoteCoverMime,
 } from "./noteCover";
+import { parsePublishAt, supportsPublishAt } from "./postingPublishAt";
 
 /**
  * 貼り込み係（Chrome拡張）へ渡すJSON封筒（設計書6.79.3）。
@@ -37,12 +38,28 @@ import {
  */
 export const POSTING_ENVELOPE_VERSION = 1;
 
+/**
+ * 公開日時か割り込みの番号を付けた封筒の形式版数（ヘルパー 1.5.0。設計書6.79.10）。
+ *
+ * **読み飛ばされると困る欄が付くときだけ上げる。** 1のまま付けると、1.4.0 までのヘルパーが
+ * 日時を黙って読み飛ばし、作者が投稿するとすぐ公開される。2なら封筒ごと断られる。
+ */
+export const POSTING_ENVELOPE_VERSION_SCHEDULED = 2;
+
+/** 前書き・後書きの上限（字。コードポイントで数える。なろうの公式ヘルプの値で、ヘルパーと同じ） */
+export const POSTING_NOTE_MAX_CHARS = 20_000;
+
+/** 前書き・後書きの字数（ヘルパーと同じ数え方） */
+export function postingNoteLength(text: string): number {
+  return Array.from(text).length;
+}
+
 /** 封筒の目印になる欄の名前（ただのJSONを封筒と読み違えないため） */
 const MARKER = "novelai-post";
 
 export interface PostingEnvelope {
-  /** 形式版数。`POSTING_ENVELOPE_VERSION` と一致するものだけを受ける */
-  [MARKER]: typeof POSTING_ENVELOPE_VERSION;
+  /** 形式版数。知っている2つだけを受ける（2は公開日時か割り込みの番号が付いたもの） */
+  [MARKER]: typeof POSTING_ENVELOPE_VERSION | typeof POSTING_ENVELOPE_VERSION_SCHEDULED;
   site: PostingSiteId;
   /**
    * 台帳の作品ID（6.68.5の `siteProfiles.workId`）。**入っていれば**、
@@ -103,6 +120,13 @@ export interface PostingEnvelope {
    * 省いてよい欄を足しただけなので、形式版数は上げない（`chapter` と同じ）。
    */
   cover?: PostingEnvelopeCover;
+  /** 公開日時（`YYYY-MM-DDTHH:MM+09:00`。note には付けない）。付けると形式版数が2になる */
+  publishAt?: string;
+  /** 前書き・後書き（**なろう宛てだけ**）。サイト向けに変換済みの字 */
+  preface?: string;
+  postscript?: string;
+  /** 割り込みの番号（**なろう宛てだけ**。その番号の話として入る）。付けると形式版数が2になる */
+  insertAt?: number;
 }
 
 /** 扉絵（ヘルパーの設計書4.5の `cover`）。data は頭に `data:` を付けない base64 */
@@ -245,13 +269,10 @@ export function newPostRef(): string {
   return randomHex(12);
 }
 
-/*
-  **前書き・後書きの欄は作らない。** 母艦に相当するデータが無いためで、
-  空欄を先回りして作ると「入れる場所があるのに常に空」になる。
-  作るときは形式版数を上げ、ブラウザ拡張と一緒に足す（6.79.3）。
-  ——章の題（`chapter`）で版を上げなかったのは、あちらが「常に空の欄」の話で、
-  こちらは `workId` と同じ「あるときだけ載せる任意の欄」だからである。
-*/
+/** 割り込みの番号の形（ヘルパーと同じ。1以上の整数） */
+export function isInsertAt(value: unknown): value is number {
+  return Number.isSafeInteger(value) && (value as number) >= 1;
+}
 
 /**
  * 統合小説執筆環境ヘルパー（ブラウザ拡張）の入手先（0.76.7。作者の依頼、
@@ -331,6 +352,13 @@ export function buildPostingEnvelope(input: {
    * 形・大きさ・頭の印がヘルパーに捨てられる形でも例外（呼ぶ側が先に確かめて、載せないと知らせる）
    */
   cover?: PostingEnvelopeCover | null;
+  /** 公開日時。**形が崩れている・note 宛てなら例外**（過ぎているかは呼ぶ側が先に確かめる） */
+  publishAt?: string | null;
+  /** 前書き・後書き。空白だけなら欄ごと書かない。**なろう以外・2万字超は例外** */
+  preface?: string | null;
+  postscript?: string | null;
+  /** 割り込みの番号。**なろう以外・1以上の整数でなければ例外** */
+  insertAt?: number | null;
 }): string {
   const workId = (input.workId ?? "").trim();
   const chapter = (input.chapter ?? "").trim();
@@ -355,12 +383,34 @@ export function buildPostingEnvelope(input: {
       throw new Error(`扉絵が、ヘルパーの受ける形になっていません: ${coverProblem}`);
     }
   }
+  const publishAt = input.publishAt ?? undefined;
+  if (publishAt !== undefined) {
+    if (!supportsPublishAt(input.site)) throw new Error(`${input.site} の封筒には公開日時を付けられません`);
+    if (!parsePublishAt(publishAt)) throw new Error(`公開日時の形が正しくありません: ${publishAt}`);
+  }
+  const insertAt = input.insertAt ?? undefined;
+  if (insertAt !== undefined && !isInsertAt(insertAt)) {
+    throw new Error(`割り込みの番号の形が正しくありません: ${insertAt}`);
+  }
+  const preface = input.preface?.trim() ? input.preface : undefined;
+  const postscript = input.postscript?.trim() ? input.postscript : undefined;
+  if (input.site !== "narou" && (preface ?? postscript ?? insertAt) !== undefined) {
+    throw new Error(`前書き・後書き・割り込みの番号は、なろうの封筒にだけ付けます（${input.site} の封筒に渡されました）`);
+  }
+  for (const [name, text] of [["前書き", preface], ["後書き", postscript]] as const) {
+    if (text !== undefined && postingNoteLength(text) > POSTING_NOTE_MAX_CHARS) {
+      throw new Error(`${name}が長すぎます（${postingNoteLength(text)}字）`);
+    }
+  }
   /*
     **欄の並びは足す前と同じに保ち、新しい欄は末尾へ足す。** html・images を持たない
     カクヨム・アルファポリスの封筒は、1バイトも変わらない（試験で固定してある）
   */
   return JSON.stringify({
-    [MARKER]: POSTING_ENVELOPE_VERSION,
+    [MARKER]:
+      publishAt !== undefined || insertAt !== undefined
+        ? POSTING_ENVELOPE_VERSION_SCHEDULED
+        : POSTING_ENVELOPE_VERSION,
     site: input.site,
     ...(workId ? { workId } : {}),
     title: input.title,
@@ -371,6 +421,10 @@ export function buildPostingEnvelope(input: {
     ...(images ? { images: images.map(({ ref, mime, data }) => ({ ref, mime, data })) } : {}),
     // 扉絵は末尾へ、あるときだけ（扉絵の無い封筒は足す前と1バイトも変わらない）
     ...(cover ? { cover: { mime: cover.mime, data: cover.data } } : {}),
+    ...(publishAt !== undefined ? { publishAt } : {}),
+    ...(preface !== undefined ? { preface } : {}),
+    ...(postscript !== undefined ? { postscript } : {}),
+    ...(insertAt !== undefined ? { insertAt } : {}),
   });
 }
 
@@ -403,7 +457,8 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
   const value = parsed as Record<string, unknown>;
   // **知らない版数は読まない。** 「たぶん大丈夫」で通すと、欄の意味が
   // 変わったときに違う欄へ貼り込むことになる
-  if (value[MARKER] !== POSTING_ENVELOPE_VERSION) return null;
+  const version = value[MARKER];
+  if (version !== POSTING_ENVELOPE_VERSION && version !== POSTING_ENVELOPE_VERSION_SCHEDULED) return null;
 
   const site = value.site;
   if (typeof site !== "string") return null;
@@ -436,10 +491,32 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
       ? (cover as PostingEnvelopeCover)
       : undefined;
 
+  /*
+    公開日時・前書きと後書き・番号も、ヘルパーと同じ厳しさで読む（null は「無い」）。
+    **版1に日時か番号が付いていたら封筒ごと読まない**——送る側が版を上げ忘れている
+  */
+  const scheduled = version === POSTING_ENVELOPE_VERSION_SCHEDULED;
+  const publishAt = value.publishAt ?? undefined;
+  if (publishAt !== undefined && (!scheduled || !parsePublishAt(publishAt))) return null;
+  let narouFields: Pick<PostingEnvelope, "preface" | "postscript" | "insertAt"> = {};
+  // なろう以外の宛てでは、形も見ずに読み飛ばす（ヘルパーと同じ）
+  if (known.id === "narou") {
+    const preface = value.preface ?? undefined;
+    const postscript = value.postscript ?? undefined;
+    const insertAt = value.insertAt ?? undefined;
+    if (!isNoteField(preface) || !isNoteField(postscript)) return null;
+    if (insertAt !== undefined && (!scheduled || !isInsertAt(insertAt))) return null;
+    narouFields = {
+      ...(preface?.trim() ? { preface } : {}),
+      ...(postscript?.trim() ? { postscript } : {}),
+      ...(insertAt !== undefined ? { insertAt } : {}),
+    };
+  }
+
   const trimmedWorkId = (workId ?? "").trim();
   const trimmedChapter = (chapter ?? "").trim();
   return {
-    [MARKER]: POSTING_ENVELOPE_VERSION,
+    [MARKER]: version,
     site: known.id,
     ...(trimmedWorkId ? { workId: trimmedWorkId } : {}),
     title,
@@ -457,5 +534,12 @@ export function parsePostingEnvelope(raw: string): PostingEnvelope | null {
         }
       : {}),
     ...(coverValue ? { cover: { mime: coverValue.mime, data: coverValue.data } } : {}),
+    ...(typeof publishAt === "string" ? { publishAt } : {}),
+    ...narouFields,
   };
+}
+
+/** 前書き・後書きとして読める値か（無いのも可） */
+function isNoteField(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === "string" && postingNoteLength(value) <= POSTING_NOTE_MAX_CHARS);
 }

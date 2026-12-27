@@ -5,6 +5,7 @@ import {
   parsePostingEnvelope,
   pasteHelperSites,
   POSTING_ENVELOPE_VERSION,
+  POSTING_ENVELOPE_VERSION_SCHEDULED,
   supportsPasteHelper,
 } from "../../../src/core/postingEnvelope";
 
@@ -159,7 +160,7 @@ describe("封筒を読む", () => {
    */
   test("形式版数が違えば拒む", () => {
     const json = JSON.stringify({
-      "novelai-post": 2,
+      "novelai-post": POSTING_ENVELOPE_VERSION_SCHEDULED + 1,
       site: "narou",
       title: "序章",
       body,
