@@ -90,6 +90,8 @@ import {
 } from "./postingKitSession";
 // ヘルパー用にコピーすると覚えたサイト（6.68.3）
 import { prefersPasteHelper, setPasteHelperPreference } from "./postingHelperPreference";
+// 公開日時・割り込みの番号・前書きと後書き（6.79.10）
+import { PostingExtras, type PostingExtraAnswer } from "./postingKitExtras";
 import { settlePendingForWork } from "./postedPendingSettle";
 // 同じ数字を2度打たせない——投稿ページのURLから作品IDと作品ページを導く
 import {
@@ -159,7 +161,12 @@ type SiteAnswer =
   /** 貼り込み係（ブラウザ拡張）へ渡すJSON封筒でコピーする（設計書6.79.3） */
   | "envelope"
   | "skip"
-  | "abort";
+  | "abort"
+  /** 封筒へ足すものの決め直し（6.79.10） */
+  | PostingExtraAnswer;
+
+/** 封筒のコピーを、日時などの確かめで取りやめた（失敗とは分ける。本文のコピーへ落とさない） */
+const ENVELOPE_CANCELLED = Symbol("cancelled");
 
 export interface PostingKitResult {
   /** 台帳を書き換えたか。呼ぶ側が作品一覧を作り直すのに使う */
@@ -436,6 +443,15 @@ async function postNewEpisodeInSession(
 
   const skipped: PostingSiteId[] = [];
   let aborted = false;
+  // サイトをまたいで持つ（2つ目からのサイトへ同じ公開日時を引き継ぐ）
+  const extras = new PostingExtras({
+    work,
+    target: postTarget,
+    label,
+    chapter: parts.collected ? parts.collected.chapter : target.chapterStart,
+    memoMarkers,
+    scan: scanOnce,
+  });
 
   for (const site of sites) {
     /*
@@ -457,6 +473,7 @@ async function postNewEpisodeInSession(
       workFolder: work.folderPath,
       work,
       firstOnSite: remembered.includes(site),
+      extras,
       postRef: {
         value: postRef,
         onCopied: (title) => {
@@ -498,12 +515,15 @@ async function postNewEpisodeInSession(
     ledger = next;
     changed = true;
     posted.push(site);
+    await extras.posted(site);
   }
 
-  await reportResult({ label, posted, skipped, aborted });
+  const waiting = extras.waiting(posted);
+  await reportResult({ label, posted, skipped, aborted, waiting });
 
-  // **最後に更新告知（任意）**（6.68.3の4）。中止したときは誘わない
-  if (!aborted && posted.length > 0) {
+  // **最後に更新告知（任意）**（6.68.3の4）。中止したときは誘わない。
+  // 先の公開日時を渡した回も誘わない（まだ読めない話を告知しないため。6.79.10）
+  if (!aborted && posted.length > 0 && waiting.length === 0) {
     await offerAnnouncement(work, registry);
   }
 
@@ -778,6 +798,8 @@ async function walkSite(input: {
   workFolder?: string;
   /** 作品（note の封筒へ扉絵を載せるとき、設定フォルダーの場所を引く。1.20.0）。無ければ扉絵は載せない */
   work?: WorkEntry;
+  /** 公開日時・割り込みの番号・前書きと後書き（6.79.10）。出し直しでは渡さない */
+  extras?: PostingExtras;
 }): Promise<SiteAnswer> {
   const info = postingSiteInfo(input.site);
   const entry = input.ledger.sites.find((site) => site.site === input.site);
@@ -799,14 +821,29 @@ async function walkSite(input: {
     ? supportsPasteHelperRevision(input.site)
     : supportsPasteHelper(input.site);
   const isNote = input.site === "note";
+  // note と出し直しは日時の欄が無いので、案内も封筒も今までのまま
+  const extras = helperAllowed && !revise && input.extras?.supports(input.site) ? input.extras : undefined;
+  /** この案内でコピーした、いちばん新しい封筒 */
+  let lastEnvelope: string | undefined;
+  /**
+   * 前にコピーした封筒がクリップボードに残っていれば消す（古い日時のまま貼らせない）。
+   * 作者がほかのものをコピーしていれば触らない
+   */
+  const discardEnvelope = async (): Promise<void> => {
+    if (lastEnvelope === undefined) return;
+    if ((await vscode.env.clipboard.readText()) === lastEnvelope) await vscode.env.clipboard.writeText("");
+    lastEnvelope = undefined;
+    await extras?.withdrawn(input.site);
+  };
   const helperName = "統合小説執筆環境ヘルパー（ブラウザ拡張）";
 
   /*
     **ヘルパーへ渡す形（封筒）をクリップボードへ入れる**（設計書6.79.3）。手で選んだときと、
     覚えたサイトで画面を開く前とで、同じ道を通す。
-    @returns 画面に言う頭の一文。封筒を作れなければ undefined（理由は知らせと記録に出す）
+    @returns 画面に言う頭の一文。封筒を作れなければ undefined（理由は知らせと記録に出す）。
+      日時などの確かめで取りやめたら `ENVELOPE_CANCELLED`
   */
-  const copyEnvelope = async (): Promise<string | undefined> => {
+  const copyEnvelope = async (): Promise<string | undefined | typeof ENVELOPE_CANCELLED> => {
     try {
       return await writeEnvelope();
     } catch (error) {
@@ -815,10 +852,11 @@ async function walkSite(input: {
       void vscode.window.showWarningMessage(
         `ヘルパーへ渡す形ではコピーできませんでした: ${detail}`
       );
+      if (extras) await discardEnvelope();
       return undefined;
     }
   };
-  const writeEnvelope = async (): Promise<string> => {
+  const writeEnvelope = async (): Promise<string | typeof ENVELOPE_CANCELLED> => {
     /*
       **渡すのは、いま作ったものと同じ変換済みの本文**（6.79.3）。
       封筒に包むだけで、サイトごとの変換は上の `convertForPosting` が
@@ -877,10 +915,27 @@ async function walkSite(input: {
             logLine(`note の封筒：扉絵を読めませんでした（${location}）：${String(error)}`),
         })
       : undefined;
-    await vscode.env.clipboard.writeText(
+    /*
+      **公開日時と番号の確かめは、組み立ての直前に置く**（6.79.10）。ここから組み立てまでに
+      待つ処理を挟まない——確かめたあとに日時が過ぎると、入らない日時を渡すことになる
+    */
+    if (extras && !(await extras.confirm(input.site, input.ledger))) {
+      await discardEnvelope();
+      return ENVELOPE_CANCELLED;
+    }
+    const extra = extras?.fields(input.site);
+    const envelope =
       buildPostingEnvelope({
         site: input.site,
-        workId: isNote ? undefined : siteProfile(input.ledger, input.site)?.workId,
+        /*
+          なろうは数字の小説番号だけ（6.79.10）。作品情報にあるのは Nコードで、ヘルパーが見る
+          アドレスには出ないので照らせない
+        */
+        workId: isNote
+          ? undefined
+          : input.site === "narou"
+            ? siteWorkNumberFor(input.ledger, input.site)
+            : siteProfile(input.ledger, input.site)?.workId,
         title,
         chapter,
         body,
@@ -889,8 +944,12 @@ async function walkSite(input: {
         html: noteParts?.html,
         images: noteParts?.images,
         cover: noteCover?.cover,
-      })
-    );
+        ...extra?.fields,
+      });
+    await vscode.env.clipboard.writeText(envelope);
+    lastEnvelope = envelope;
+    await extras?.copied(input.site);
+    if (extra?.problem) void vscode.window.showWarningMessage(extra.problem);
     input.postRef?.onCopied(title);
     const imageCount = noteParts?.images.length ?? 0;
     /*
@@ -900,6 +959,9 @@ async function walkSite(input: {
     const skippedImages = noteParts?.skippedImages ?? 0;
     const coverSkipped = noteCover?.notice !== undefined;
     const said =
+      // 付けられなかったもの・すぐ公開されることを先に言う（後ろは窓の幅で切れる）
+      (extra?.problem ?? "") +
+      (extras?.hint(input.site) ?? "") +
       (skippedImages > 0
         ? `画像${skippedImages}枚は載せていません（どれか・なぜかは右下の知らせ）。ヘルパーへ渡す形でコピーしました。`
         : coverSkipped
@@ -923,8 +985,11 @@ async function walkSite(input: {
     作者が戻って選び直す3手が消える）。覚えの無い人は、今までどおり本文だけ
   */
   const preferred = helperAllowed && prefersPasteHelper(input.site);
-  const autoCopied = preferred ? await copyEnvelope() : undefined;
-  if (autoCopied === undefined) await vscode.env.clipboard.writeText(body);
+  const firstCopy = preferred ? await copyEnvelope() : undefined;
+  // 確かめで取りやめたら、コピーもページを開くこともせずに案内へ戻す
+  const held = firstCopy === ENVELOPE_CANCELLED;
+  const autoCopied = firstCopy === ENVELOPE_CANCELLED ? undefined : firstCopy;
+  if (!held && autoCopied === undefined) await vscode.env.clipboard.writeText(body);
 
   /*
     **出し直しでは、新しい話の投稿ページを開かない**（6.68.7）。修正版をそこへ貼ると、
@@ -950,7 +1015,15 @@ async function walkSite(input: {
 
   // **開くだけ。** ページの中身は読まないし、操作もしない（6.68.1）
   // Chrome でなければ初回だけ案内してから開く（`openSiteLink`）
-  if (pageUrl) await openSiteLink(pageUrl);
+  let pageOpened = false;
+  /** 取りやめて始めた回は、案内からコピーできたところで開く。@returns いま開いたか */
+  const openPageOnce = async (): Promise<boolean> => {
+    if (!pageUrl || pageOpened) return false;
+    pageOpened = true;
+    await openSiteLink(pageUrl);
+    return true;
+  };
+  if (!held) await openPageOnce();
 
   const copiedText = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーしました。`;
   const failedText =
@@ -999,12 +1072,17 @@ async function walkSite(input: {
         : "") +
       "保存したら「出し直しました」を選んでください"
     : autoCopied !== undefined
-      ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
+      ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。${extras?.reserves(input.site) ? "予約" : "公開"}したら「投稿しました」を選んでください`
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
   if (!revise && !pageUrl) {
     hint =
       `${info.label}の投稿ページに、前に出した話の編集画面のURLが登録されているため、開いていません。` +
       `新しい話を書く画面をご自分で開いて貼り付けてください（次からのために、「投稿サイト設定」でURLを直してください）。${failedText}${autoCopied ?? copiedText}公開したら「投稿しました」を選んでください`;
+  }
+  if (held) {
+    hint =
+      "まだコピーしていません（投稿ページも開いていません）。" +
+      "「ヘルパーへ渡す形でコピー」か「本文だけコピー」を選ぶと始めます";
   }
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
@@ -1018,6 +1096,8 @@ async function walkSite(input: {
   for (;;) {
     // 覚えは選ぶたびに変わりうるので、並べるたびに読む
     const helperDefault = helperAllowed && prefersPasteHelper(input.site);
+    // 封筒に入れるものなので、ヘルパー用が既定のサイトにだけ出す（使わない人の並びは変えない）
+    const extraRows = helperDefault ? extras?.rows(input.site) : undefined;
     const picked = await showQuickPickKeepingFocus(
       [
         revise
@@ -1070,6 +1150,7 @@ async function walkSite(input: {
               },
             ]
           : []),
+        ...(extraRows?.main ?? []),
         ...(revise && pageUrl
           ? [
               {
@@ -1091,6 +1172,7 @@ async function walkSite(input: {
             : "記録せずに次のサイトへ進みます（あとでまた案内します）",
           answer: "skip" as const,
         },
+        ...(extraRows?.low ?? []),
         cancelItem("中止する"),
       ],
       {
@@ -1125,6 +1207,10 @@ async function walkSite(input: {
     }
     if (picked.answer === "body") {
       await vscode.env.clipboard.writeText(body);
+      // 日時の無い本文だけを渡し直したので、先の日時を渡した話とは数えない
+      lastEnvelope = undefined;
+      await extras?.withdrawn(input.site);
+      if (held) await openPageOnce();
       hint = `本文（${body.length.toLocaleString("ja-JP")}字）をコピーし直しました`;
       // 本文だけを選んだら、覚えを戻す（次からは今までどおり本文のコピー）
       if (helperDefault) {
@@ -1133,8 +1219,22 @@ async function walkSite(input: {
       }
       continue;
     }
-    if (picked.answer === "envelope") {
+    const changing =
+      picked.answer === "publishAt" || picked.answer === "insertAt" || picked.answer === "narouNotes"
+        ? picked.answer
+        : undefined;
+    if (changing) {
+      if (!extras || !(await extras.change(input.site, changing, input.ledger))) continue;
+      // 前書き・後書きを書いただけでは始めない（まだコピーしていない回）
+      if (changing === "narouNotes" && lastEnvelope === undefined) continue;
+    }
+    // 決め直したら、封筒もコピーし直す（クリップボードに古い日時を残さない）
+    if (changing || picked.answer === "envelope") {
       const said = await copyEnvelope();
+      if (said === ENVELOPE_CANCELLED) {
+        hint = "コピーを取りやめました。貼り付けるときは、もう一度「ヘルパーへ渡す形でコピー」を選んでください";
+        continue;
+      }
       if (said === undefined) {
         hint = "ヘルパーへ渡す形ではコピーできませんでした（理由は右下の知らせ）";
         continue;
@@ -1145,9 +1245,10 @@ async function walkSite(input: {
         hint = revisionHelperHint(said);
         continue;
       }
+      const opened = held && (await openPageOnce());
       hint =
         said +
-        (isNote ? "note の記事の編集画面を開いて、" : "投稿画面を開いて、") +
+        (isNote ? "note の記事の編集画面を開いて、" : opened ? "開いた投稿画面で、" : "投稿画面を開いて、") +
         `${helperName}のボタンを押してください。送信はご自身で`;
       continue;
     }
@@ -2391,10 +2492,15 @@ async function reportResult(input: {
   posted: PostingSiteId[];
   skipped: PostingSiteId[];
   aborted: boolean;
+  /** 先の公開日時を渡したサイトと、その日時の文 */
+  waiting: string[];
 }): Promise<void> {
   const parts: string[] = [];
   if (input.posted.length > 0) {
     parts.push(`${postingSiteLabels(input.posted)}へ投稿と記録しました`);
+  }
+  if (input.waiting.length > 0) {
+    parts.push(`公開の予定：${input.waiting.join("、")}（サイトで予約したとき）`);
   }
   if (input.skipped.length > 0) {
     parts.push(`${postingSiteLabels(input.skipped)}は飛ばしました`);

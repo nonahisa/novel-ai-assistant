@@ -194,6 +194,9 @@ const KEYS: KeyRow[] = [
   { key: "novelai.proofreadingSuite.episodeSelection", literalIn: "core/proofreadingSuite.ts", writtenIn: "features/proofreadingSuite.ts", write: /\.update\(\s*PROOFREADING_EPISODE_SELECTION_KEY\b/g, guarded: true },
   // 投稿でヘルパー用にコピーすると覚えたサイト（設計書6.68.3。機械ごと）
   { key: "novelai.postingHelperSites.v1", literalIn: "features/postingHelperPreference.ts", writtenIn: "features/postingHelperPreference.ts", write: /\.update\(HELPER_SITES_KEY\b/g, guarded: true },
+  // ヘルパーへ渡した公開日時と、なろうの前書き・後書きの下書き（設計書6.79.10。機械ごと）
+  { key: "novelai.postingPublishAt.v1", literalIn: "features/postingPublishMemory.ts", writtenIn: "features/postingPublishMemory.ts", write: /\.update\(PUBLISH_AT_KEY\b/g, guarded: true },
+  { key: "novelai.postingNarouNotes.v1.", literalIn: "features/postingPublishMemory.ts", writtenIn: "features/postingPublishMemory.ts", write: /\.update\(notesKey\(/g, guarded: true },
   // 校正一括実行の実行の窓で確かめた AI（「前回と同じ組で実行」で窓を省くときに比べる。設計書6.80）
   { key: "novelai.proofreadingSuite.confirmedAi", literalIn: "core/proofreadingSuite.ts", writtenIn: "features/proofreadingSuite.ts", write: /\.update\(\s*PROOFREADING_CONFIRMED_AI_KEY\b/g, guarded: true },
   { key: "novelai.imeDictionary.excluded.", literalIn: "core/imeDictionary.ts", writtenIn: "features/exportImeDictionary.ts", write: /\.update\(imeExcludedKey\(work\.id\)/g, guarded: true },

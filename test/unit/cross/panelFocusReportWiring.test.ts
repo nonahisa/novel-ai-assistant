@@ -22,6 +22,7 @@ import { buildEpubEditorPanelHtml } from "../../../src/views/epubEditorPanelHtml
 import { buildLocationSketchPanelHtml } from "../../../src/views/locationSketchPanelHtml";
 import { buildMainMenuHtml } from "../../../src/views/mainMenuHtml";
 import { buildNameCheckPanelHtml } from "../../../src/views/nameCheckPanelHtml";
+import { buildNarouNotesPanelHtml } from "../../../src/views/narouNotesPanelHtml";
 import { buildPhotoTranscribeHtml } from "../../../src/views/photoTranscribePanelHtml";
 import { buildPlotModePanelHtml } from "../../../src/views/plotModePanelHtml";
 import { buildProposalPanelHtml } from "../../../src/views/proposalPanelHtml";
@@ -92,6 +93,7 @@ describe("パネルの台本が構文として通る（部品を埋めたあと�
     ["場所の見取り図", () => buildLocationSketchPanelHtml(NONCE, "vscode-resource:")],
     ["メニュー", () => buildMainMenuHtml(NONCE, "vscode-resource:")],
     ["名前の点検", () => buildNameCheckPanelHtml(NONCE, "vscode-resource:")],
+    ["なろうの前書き・後書き", () => buildNarouNotesPanelHtml(NONCE, "vscode-resource:", 20_000)],
     ["写真の書き起こし", () => buildPhotoTranscribeHtml(NONCE, "vscode-resource:")],
     ["プロットモード", () => buildPlotModePanelHtml(NONCE, "vscode-resource:")],
     ["提案パネル", () => buildProposalPanelHtml(NONCE, "vscode-resource:")],
