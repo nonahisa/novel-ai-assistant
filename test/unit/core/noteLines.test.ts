@@ -295,12 +295,12 @@ describe("Enter", () => {
     expect(press("Enter", "前**太字|**後")).toBe("前**太字**\n|後");
   });
 
-  it("画像の行では、下に空の行を足す", () => {
+  it("画像の行では、上に空の行を足してそこへ移る。最後の行なら下に足す", () => {
     expect(press("Enter", "![猫](a.png)|")).toBe("![猫](a.png)\n|");
     expect(press("Enter", "|![猫](a.png)")).toBe("![猫](a.png)\n|");
-    // 下に行があれば、カーソルの見えている絵の上に入れる（2026-12-26）
-    expect(press("Enter", "前\n![猫](a.png)|\n後")).toBe("前\n\n![猫](a.png)|\n後");
-    expect(press("Enter", "![猫](a.png)|\n")).toBe("\n![猫](a.png)|\n");
+    expect(press("Enter", "前\n![猫](a.png)|\n後")).toBe("前\n|\n![猫](a.png)\n後");
+    expect(press("Enter", "![猫](a.png)|\n")).toBe("|\n![猫](a.png)\n");
+    expect(press("Enter", "![犬](b.png)\n![猫](a.png)|\n後")).toBe("![犬](b.png)\n|\n![猫](a.png)\n後");
   });
 
   it("隠した字の無い行はブラウザに任せる", () => {
@@ -349,9 +349,8 @@ describe("Backspace", () => {
 
   it("画像の行で押すと、画像の字を消す（空の行が残る）", () => {
     expect(press("Backspace", "前\n![猫](a.png)|\n後")).toBe("前\n|\n後");
-    // すぐ上が空行なら、絵でなく空行を消す（Enter を打ち消したつもりで絵が消えない）
-    expect(press("Backspace", "前\n\n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
-    expect(press("Backspace", "前\n　 \n![猫](a.png)|\n後")).toBe("前\n![猫](a.png)|\n後");
+    // すぐ上が空行でも、選んで見えている絵のほうを消す
+    expect(press("Backspace", "前\n\n![猫](a.png)|\n後")).toBe("前\n\n|\n後");
   });
 
   it("画像の行のすぐ下の行の頭で押すと、画像を消す（空の行はブラウザに任せる）", () => {

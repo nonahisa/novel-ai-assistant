@@ -618,10 +618,11 @@ const BODY = String.raw`
     if (layout.head === 0 && layout.ranges.length === 0) return null;
     const kind = at.info.kind;
     const lineEnd = at.lineStart + at.line.length;
-    // 画像の行：カーソルの見えている絵の上に、空の行を足す（画像の字を割らない）。最後の行なら、続きを書けるように下へ
+    // 画像の行（絵が選ばれている）：上に空の行を足し、そこへ移る（画像の字を割らない）。最後の行なら、続きを書けるように下へ
     if (kind === "image") {
-      const to = at.index + 1 < at.lines.length ? at.lineStart : lineEnd;
-      return noteEdit(at.text, to, to, "\n", lineEnd + 1);
+      const last = at.index + 1 >= at.lines.length;
+      const to = last ? lineEnd : at.lineStart;
+      return noteEdit(at.text, to, to, "\n", last ? lineEnd + 1 : at.lineStart);
     }
     // 中身の無い見出し・引用・箇条書き・番号つき：記号を外す（note と同じ。箇条書きから抜ける）
     if ((NOTE_HEAD_KINDS[kind] === true || kind === "cont") && noteVisiblyEmpty(at)) return noteDropHead(at);
@@ -656,11 +657,7 @@ const BODY = String.raw`
   function noteBackspaceEdit(at) {
     const layout = at.layout;
     const kind = at.info.kind;
-    // 画像の行：すぐ上が空行なら、その空行を消す（Enter を打ち消したつもりで絵が消えないように）。ほかは画像を消す
-    if (kind === "image" && at.index > 0 && at.infos[at.index - 1].kind === "text" && noteIsBlankLine(at.lines[at.index - 1])) {
-      const size = at.lines[at.index - 1].length + 1;
-      return noteEdit(at.text, at.lineStart - size, at.lineStart, "", at.lineStart + at.line.length - size);
-    }
+    // 画像の行：選ばれて見えている絵を消す
     if (kind === "image") return noteDropHead(at);
     let p = at.caret;
     const around = noteHiddenAround(at, p);
@@ -1061,7 +1058,7 @@ const BODY = String.raw`
 
   /**
    * 画像の行で打った字を、画像の上の行にした本文。**画像の行に字が付くと行が画像でなくなり、空白だけなら
-   * 画面に出ないまま溜まる**（2026-12-26）。上に入れるのは、画像の行のカーソルが絵の上の帯に見えるため。
+   * 画面に出ないまま溜まる**（2026-12-26）。上に入れるのは、Enter で足す行と同じ所にするため。
    * 打つ前に画像の行だったかは、呼ぶ側が見る
    * @param at いまのカーソル（打った字の後ろ）
    */
