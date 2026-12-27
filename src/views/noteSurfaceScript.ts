@@ -1034,6 +1034,7 @@ const SURFACE_BODY = String.raw`
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.repeat || refuseWhileReviewLocked()) return;
+    handActs++;
     // 右傍線の入力欄には、その欄の受け口が入れる
     if (rlOn) rlPasteWanted = true;
     else notePlainWanted = { at: notePlainAt(), before: menuFaceText() };
@@ -1125,6 +1126,8 @@ const SURFACE_BODY = String.raw`
    */
   function noteFormatAsk(action, tries, pinned) {
     if (!noteCanEdit()) return;
+    // 押したときだけ数える（待ち直しと、答えが届いたときは数えない。handActs の説明）
+    if (!tries) handActs++;
     let at = pinned;
     if (!at) {
       at = noteCaretNow();
@@ -1469,6 +1472,7 @@ const SURFACE_BODY = String.raw`
       note.textContent = "この位置では、次の行の頭が別の書式になってしまうので、改行は入れていません";
       return;
     }
+    handActs++;
     noteApplyText(edit.text, edit.start, edit.end);
   }
   // 打つ面（組んで書く面を開けなかったとき）でも、段落の中の改行は同じキーで入る
@@ -1499,6 +1503,7 @@ const SURFACE_BODY = String.raw`
     if (edit === null) return;
     event.preventDefault();
     event.stopImmediatePropagation();
+    handActs++;
     if (edit.text === text) {
       composeRestoreCaret({ start: edit.start, end: edit.end });
       return;

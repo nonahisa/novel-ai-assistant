@@ -515,6 +515,8 @@ const SURFACE_BODY = String.raw`
    */
   function scriptSwitchAsk(to, viaTab, role, tries, pinned) {
     if (!scriptCanEdit()) return;
+    // 押したときだけ数える（待ち直しは数えない。原稿エディターの handActs の説明）
+    if (!tries) handActs++;
     let at = pinned;
     if (!at) {
       const pressed = scriptCaretNow();

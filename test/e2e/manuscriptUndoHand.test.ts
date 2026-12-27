@@ -269,3 +269,76 @@ test("右の線の欄：Ctrl+Z のあと、貼り付けの知らせが立たず�
   expect(await h.doc()).toBe(`貼b${NONE}`);
   await h.page.close();
 });
+
+/*
+  画面が自前で字を変えるキー（打鍵を止めて本文を作るので、beforeinput が立たない）。
+  before は押す前のカーソル（本文の位置）、after は b を打ったあとの、戻った本文の側の形
+*/
+const NOTE = FACES[3];
+const LIST = "- 一つ目\n- 二つ目\n字の文い。\n";
+const OWN_KEYS: readonly { name: string; press: string; from: number; to?: number; typed: string; next: number }[] = [
+  { name: "項目の尻の Enter", press: "Enter", from: 5, typed: "- 一つ目\n- \n- 二つ目\n字の文い。\n", next: 8 },
+  { name: "項目の頭の Backspace", press: "Backspace", from: 2, typed: "一つ目\n- 二つ目\n字の文い。\n", next: 0 },
+  { name: "項目の尻の Delete", press: "Delete", from: 5, typed: "- 一つ目二つ目\n字の文い。\n", next: 5 },
+  { name: "段落の中の改行（Shift+Enter）", press: "Shift+Enter", from: 5, typed: "- 一つ目\n  \n- 二つ目\n字の文い。\n", next: 8 },
+  { name: "箇条書きを外すキー", press: "ControlOrMeta+Shift+Digit8", from: 5, typed: "一つ目\n- 二つ目\n字の文い。\n", next: 3 },
+];
+for (const own of OWN_KEYS) {
+  test(`note の面：Ctrl+Z のあと、戻った本文が届く前の「${own.name}」の続きへ打つ`, async () => {
+    const h = await start(NOTE, LIST);
+    await h.view.evaluate(([a, b]) => (window as unknown as Page).composeSelect(a, b), [own.from, own.to ?? own.from] as const);
+    await undo(h);
+    await h.page.keyboard.press(own.press);
+    await h.page.waitForTimeout(200);
+    expect(await h.doc()).toBe(own.typed);
+    const back = own.typed.replace("い。", "。");
+    await update(h, NOTE, back, { undoCaret: back.lastIndexOf("。") });
+    await h.page.keyboard.press("b");
+    expect(await h.doc()).toBe(back.slice(0, own.next) + "b" + back.slice(own.next));
+    expect(h.errors).toEqual([]);
+    await h.page.close();
+  });
+}
+
+for (const face of [FACES[0], FACES[1], FACES[3], FACES[4]]) {
+  test(`${face.name}：Ctrl+Z のあと、戻った本文が届く前に話の終わりで足した改行の続きへ打つ`, async () => {
+    const h = await start(face, "一行目い。");
+    await h.page.keyboard.press("ControlOrMeta+End");
+    await undo(h);
+    await h.page.keyboard.press("ArrowDown");
+    expect(await h.doc()).toBe("一行目い。\n");
+    await update(h, face, "一行目。\n", { undoCaret: 3 });
+    await h.page.keyboard.press("b");
+    expect(await h.doc()).toBe("一行目。\nb");
+    await h.page.close();
+  });
+}
+
+test("note の面：Ctrl+Z のあと、戻った本文が届く前の書式なしの貼り付け（Ctrl+Shift+V）の続きへ打つ", async () => {
+  const h = await start(NOTE, ONE);
+  await undo(h);
+  await h.page.keyboard.press("ControlOrMeta+Shift+KeyV");
+  expect(await h.view.evaluate(() => (window as unknown as Page).HARNESS.sent.map((m) => m.type))).toContain("clipboardRead");
+  await say(h, { type: "clipboardText", text: "貼" });
+  expect(await h.doc()).toBe(`貼${ONE}`);
+  await update(h, NOTE, `貼${NONE}`, { undoCaret: BACK + 1 });
+  await h.page.keyboard.press("b");
+  expect(await h.doc()).toBe(`貼b${NONE}`);
+  await h.page.close();
+});
+
+test("脚本の面：Ctrl+Z のあと、戻った本文が届く前に行の種類を替えたら、替えた行へ打つ", async () => {
+  const h = await start(FACES[4], ONE);
+  await undo(h);
+  await h.page.keyboard.press("Alt+Digit1");
+  const seq = await h.view.evaluate(
+    () => (window as unknown as { HARNESS: { sent: { type: string; seq?: number }[] } }).HARNESS.sent.filter((m) => m.type === "scriptSwitch").pop()?.seq
+  );
+  expect(seq).toBeDefined();
+  await say(h, { type: "scriptSwitched", seq, after: "○一行目の文。", caret: 1 });
+  expect(await h.doc()).toBe(`○${ONE}`);
+  await update(h, FACES[4], `○${NONE}`, { undoCaret: BACK + 1 });
+  await h.page.keyboard.press("b");
+  expect(await h.doc()).toBe(`○b${NONE}`);
+  await h.page.close();
+});

@@ -278,6 +278,7 @@ describe("返事待ちの便が残っている間の、行の種類の切り替�
       "setTimeout",
       [
         "let scriptAskSeq = 0;",
+        "let handActs = 0;",
         "const scriptAsks = {};",
         "const composeOn = false;",
         "function scriptCanEdit() { return true; }",
@@ -451,6 +452,7 @@ describe("待つ間にカーソルが動いても、押した時点の行に当�
       "setTimeout",
       [
         "let scriptAskSeq = 0;",
+        "let handActs = 0;",
         "const scriptAsks = {};",
         "const composeOn = false;",
         "const composing = false;",
