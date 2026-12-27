@@ -117,7 +117,7 @@ describe("製品のつなぎ：門とほかのプログラムのロックを続�
   test("ほかのプログラムが持っていれば、名乗りを言って、先に取った順番を返す", async () => {
     expect(await holdWith({ kind: "busy", owner: "測りの台本" })).toEqual({
       kind: "busy",
-      who: "ほかのプログラム（測りの台本）",
+      who: "手元のAIを使うほかのプログラム（測りの台本）",
     });
     expect(release).toHaveBeenCalledTimes(1);
   });

@@ -2,7 +2,7 @@ import { describe, expect, test } from "vitest";
 import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
 import { HELP_FAQ } from "../../../src/core/data/helpFaq";
 import { findAction } from "../../../src/core/actionTree";
-import type { HelpData } from "../../../src/core/helpMaterials";
+import { selectHelpMaterials, type HelpData } from "../../../src/core/helpMaterials";
 import { PC_MEMORY_HELP, asksAboutHeavyPc } from "../../../src/core/pcMemoryHelp";
 import { workChatFeatureGuide } from "../../../src/core/workChatMaterials";
 
@@ -26,6 +26,7 @@ describe("機械が重い問いに当たる", () => {
     "最近動作が重いです",
     "VS Code がもたつきます",
     "この話を開くと VS Code が重い",
+    "登場人物を抽出するとパソコンが重い",
   ])("%s", (question) => {
     const guide = guideOf(question, DATA);
     expect(guide.help.hit).toBe(true);
@@ -65,8 +66,17 @@ describe("関係の無い問いには当たらず、渡す材料が1字も変わ
     expect(asksAboutHeavyPc(question)).toBe(false);
     const before = guideOf(question, null);
     const after = guideOf(question, DATA);
-    expect(after.help.faq).not.toContain(PC_MEMORY_HELP.title);
-    if (!after.help.hit) expect(after.text).toBe(before.text);
+    expect(after.help.hit).toBe(false);
+    expect(after.help.text).toBe("");
+    expect(after.text).toBe(before.text);
+  });
+
+  test("下ろす操作の無い編集者モードとブラウザ版では渡さず、札も漏らさない", () => {
+    for (const [mode, runtimeAllowsProcesses] of [["editor", true], ["author", false]] as const) {
+      const help = selectHelpMaterials({ question: "PC が重い", data: DATA, mode, runtimeAllowsProcesses });
+      expect(help.faq).not.toContain(PC_MEMORY_HELP.title);
+      expect(help.text).not.toContain("{{");
+    }
   });
 
   test("ほかの使い方の問いには並べない", () => {

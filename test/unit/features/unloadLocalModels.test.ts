@@ -161,8 +161,27 @@ describe("手元のAIモデル解放", () => {
     await unloadLocalModels(deps);
     expect(log.sent).toEqual([]);
     expect(log.warns).toEqual([
-      "モデルを下ろしていません。別の窓の「誤字脱字検知」が手元のAIを使っています。終わってから、もう一度押してください。",
+      "モデルを下ろしていません。別の窓の「誤字脱字検知」が動いています。終わってから、もう一度押してください。",
     ]);
+  });
+
+  /*
+    「もう一度押してください」「もう一度お試しください」と勧めるので、2回押しても同じ結果になること
+  */
+  test("使われていた回・残っていた回のあと、もう一度押しても同じ知らせで、順番も返している", async () => {
+    const busy = setup({ ollama: ["a"], hold: { kind: "busy", who: "この窓の「推敲」" } });
+    await unloadLocalModels(busy.deps);
+    await unloadLocalModels(busy.deps);
+    expect(busy.log.warns).toHaveLength(2);
+    expect(busy.log.warns[1]).toBe(busy.log.warns[0]);
+    expect(busy.log.sent).toEqual([]);
+
+    const stuck = setup({ ollama: ["a"], stuck: ["a"] });
+    await unloadLocalModels(stuck.deps);
+    await unloadLocalModels(stuck.deps);
+    expect(stuck.log.warns).toHaveLength(2);
+    expect(stuck.log.warns[1]).toBe(stuck.log.warns[0]);
+    expect([stuck.log.held, stuck.log.released, stuck.log.sent.length]).toEqual([2, 2, 2]);
   });
 
   test("使っている処理があるかを確かめられないときも、下ろさない", async () => {

@@ -165,4 +165,11 @@ describe("画面の文", () => {
     expect(text.indexOf("「b」（Ollama）を下ろせませんでした")).toBe(0);
     expect(text).toContain("「a」（Ollama）を下ろしました。");
   });
+
+  test("断られたモデルには訳だけを言い、「使っている途中なら」と言わない", () => {
+    const model: LoadedModel = { target: "ollama", name: "c", id: "c" };
+    expect(unloadResultMessage([{ model, result: "remaining", reason: "HTTP 400" }]).text).toBe(
+      "「c」（Ollama）を下ろせませんでした（HTTP 400）。"
+    );
+  });
 });

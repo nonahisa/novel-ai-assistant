@@ -266,7 +266,7 @@ export function nothingLoadedMessage(readings: Readings, endpoints: Endpoints): 
 export function manualUnloadMessage(models: readonly LoadedModel[]): string {
   return (
     `${namedAll(models)}は、LM Studio の画面で下ろしてください。` +
-    "このバージョンの LM Studio には、ほかのソフトから下ろす口がありません（0.4.0 からあります）。"
+    "このバージョンの LM Studio のモデルは、ほかのソフトからは下ろせません（0.4.0 からは下ろせます）。"
   );
 }
 
@@ -303,10 +303,13 @@ export function unloadResultMessage(outcomes: readonly UnloadOutcome[]): { text:
     return unique.length > 0 ? `（${unique.join("、")}）` : "";
   };
   const lines: string[] = [];
-  const remaining = of("remaining");
+  // 断られた物に「使っている途中なら」と言わない（待っても下りない）
+  const refused = of("remaining").filter((o) => o.reason);
+  if (refused.length > 0) lines.push(`${names(refused)}を下ろせませんでした${reasons(refused)}。`);
+  const remaining = of("remaining").filter((o) => !o.reason);
   if (remaining.length > 0) {
     lines.push(
-      `${names(remaining)}を下ろせませんでした${reasons(remaining)}。` +
+      `${names(remaining)}を下ろせませんでした。` +
         "使っている途中なら、終わってから下りることがあります。少し待って、もう一度お試しください。"
     );
   }

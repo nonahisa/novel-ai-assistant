@@ -127,7 +127,7 @@ export async function unloadLocalModels(deps: UnloadDeps): Promise<void> {
   if (hold.kind !== "held") {
     const message =
       hold.kind === "busy"
-        ? `モデルを下ろしていません。${hold.who}が手元のAIを使っています。終わってから、もう一度押してください。`
+        ? `モデルを下ろしていません。${hold.who}が動いています。終わってから、もう一度押してください。`
         : `モデルを下ろしていません。ほかに手元のAIを使っている処理があるかを確かめられませんでした（${hold.reason}）。`;
     logLine(`${LABEL}：${message}`);
     deps.warn(message);
@@ -228,7 +228,7 @@ async function holdLocalAi(label: string): Promise<UnloadHold> {
       own.release();
       return shared.kind === "unavailable"
         ? shared
-        : { kind: "busy", who: `ほかのプログラム${shared.owner ? `（${shared.owner}）` : ""}` };
+        : { kind: "busy", who: `手元のAIを使うほかのプログラム${shared.owner ? `（${shared.owner}）` : ""}` };
     }
     const releaseShared = shared.release;
     return {
