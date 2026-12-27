@@ -24,7 +24,8 @@ import {
 const THIRD = "本文/第3話.txt";
 const screen = useRealFilesAndScreen();
 
-describe.each(PLACE_SHAPES)("復元（%s）", (shape) => {
+// 本物の git を何十回も起こす。既定の20秒では、混んだ遅い機械で時間切れになり、続きが次の試験の画面の控えへ混ざりうる（2026-12-27、ノートPCの全件）
+describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
   const template = twoMachinesTemplate(shape);
   let one: TwoMachines;
   const other = (): string => (shape === "書庫" ? "作品A/" : "");

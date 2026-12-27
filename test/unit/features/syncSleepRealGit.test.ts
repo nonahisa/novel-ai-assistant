@@ -148,5 +148,5 @@ describe.each(ALL ? PLACE_SHAPES : (["書庫"] as const))("［保存・同期］
     expect(calls.map(verbOf)).toEqual(expect.arrayContaining([...KEY_WRITES]));
     expect(troubles).toEqual([]);
     if (scene.pick) expect(chosen, "合わせ終わった所で切れた形").toBe(1);
-  }, ALL ? 1_800_000 : 300_000);
+  }, ALL ? 1_800_000 : 900_000);
 });
