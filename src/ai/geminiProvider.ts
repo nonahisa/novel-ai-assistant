@@ -499,6 +499,8 @@ export interface GeminiSupport {
 /** 同じ前置きを続けて送るので、キャッシュへ書く意味がある機能（設計書6.27.8） */
 const GEMINI_CACHE_REUSING_FEATURES: ReadonlySet<string> = new Set([
   "work_chat",
+  "settings_chat",
+  "plot_advice",
   "deviation_check",
 ]);
 

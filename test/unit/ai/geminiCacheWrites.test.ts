@@ -39,6 +39,8 @@ describe("Gemini のキャッシュの書き込みを止める", () => {
     ["gemini-flash-lite-latest", "typo_check", true],
     ["gemini-4-neon", "work_chat", false],
     ["gemini-4-neon", "deviation_check", false],
+    ["gemini-4-neon", "settings_chat", false],
+    ["gemini-4-neon", "plot_advice", false],
     ["gemini-3.8-flash", "typo_check", false],
     ["gemini-2.5-pro", "typo_check", false],
   ])("%s の %s は %s", (model, feature, stops) => {
