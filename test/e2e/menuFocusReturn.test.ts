@@ -111,19 +111,39 @@ test.each(STEALS)("左の列を開いてすぐ作品の行を押したら、メ�
   );
 }, 180_000);
 
-test.each(FACES)("原稿を押した直後に焦点が外れ、どの画面も持っていなくても、打った字が入る（Mac で起きた形）：$face", async ({ id, settings }) => {
+/** 左の列の開き方。コマンドのキーは焦点が原稿から離れ、Ctrl+B は原稿が持ったまま（どちらも Mac で、次に押した直後に外れた） */
+const PULLED = FACES.flatMap((face) => [
+  { ...face, open: "列を出すコマンド", key: "Control+Alt+Shift+KeyJ", held: false },
+  { ...face, open: "Ctrl+B", key: "Control+KeyB", held: true },
+]);
+
+test.each(PULLED)("原稿を押した直後に焦点が外れ、どの画面も持っていなくても、打った字が入る（Mac で起きた形）：$face $open", async ({ id, settings, key, held }) => {
   await withVsCode(
     "押した直後に外れた焦点",
     [EPISODE],
     async ({ page }) => {
       const frame = await openFace(page, id);
-      await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
-      await waitMenuFrame(page);
-      await waitUntil(() => frame.evaluate(() => !document.hasFocus()), "原稿が焦点を持っていない", 5_000);
+      const area = await (await frame.frameElement()).boundingBox();
+      if (held && area) {
+        await page.mouse.click(area.x + area.width * 0.6, area.y + area.height * 0.5);
+        await page.keyboard.press(key);
+      } else {
+        await pressWorkbenchKey(page, key);
+        await waitMenuFrame(page);
+      }
+      await waitUntil(() => frame.evaluate((want) => document.hasFocus() === want, held), held ? "原稿が焦点を持ったまま" : "原稿が焦点を持っていない", 5_000);
       const box = await (await frame.frameElement()).boundingBox();
       if (!box) throw new Error("原稿の画面の場所が読めません");
-      // 原稿の枠が焦点を受けたとたんに、1回だけ外す
-      await page.evaluate(() => {
+      if (held) await frame.evaluate(() => window.addEventListener("pointerdown", () => void (document.body.dataset.pressed = "1"), true));
+      // 原稿の枠が焦点を受けたとたんに（もとから持っているときは、押したとたんに）、1回だけ外す
+      if (held) {
+        void frame.waitForFunction(() => document.body.dataset.pressed === "1", undefined, { polling: 1, timeout: 5_000 }).then(() =>
+          page.evaluate(() => {
+            (document.activeElement as HTMLElement | null)?.blur();
+            document.body.dataset.pulled = "1";
+          })
+        );
+      } else await page.evaluate(() => {
         const until = performance.now() + 5_000;
         const watch = () => {
           const active = document.activeElement as HTMLElement | null;

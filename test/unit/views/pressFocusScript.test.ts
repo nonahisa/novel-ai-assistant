@@ -11,7 +11,7 @@ function setup() {
   let focused = false;
   let timer: { at: number; run: () => void } | undefined;
   let logged = 0;
-  const doc = { hasFocus: () => focused, visibilityState: "visible" };
+  const doc = { hasFocus: () => focused, visibilityState: "visible", activeElement: undefined as object | undefined };
   const win = {
     document: doc,
     performance: { now: () => now },
@@ -20,7 +20,7 @@ function setup() {
   };
   const fire = (type: string, event: object) => listeners.get(type)?.forEach((one) => one(event));
   const element = (over: object) => {
-    const one = { tagName: "DIV", isContentEditable: false, isConnected: true, focusCalls: 0, focus: () => void ((one.focusCalls += 1), (focused = true)), ...over };
+    const one = { tagName: "DIV", isContentEditable: false, isConnected: true, focusCalls: 0, focus: () => void ((one.focusCalls += 1), (focused = true)), contains: (other: object) => other === one, closest: () => null as object | null, ...over };
     return one;
   };
   const compose = element({ isContentEditable: true });
@@ -32,6 +32,8 @@ function setup() {
     fire,
     logged: () => logged,
     haveFocus: (on: boolean) => void (focused = on),
+    /** もとから、この欄が焦点を持っている */
+    hold: (field: object) => void ((focused = true), (doc.activeElement = field)),
     /** 押す → 窓が焦点を受ける → 欄が受ける */
     press: (field: object, event: object = {}) => {
       fire("pointerdown", { button: 0, ...event });
@@ -79,6 +81,17 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
     expect(rline.focusCalls).toBe(1);
   });
 
+  it("もとから焦点のある打つ欄を押して外れたときも戻す（Ctrl+B で左の列を開いたあと。受け直す合図は来ない）", () => {
+    const s = setup();
+    s.hold(s.compose);
+    s.fire("pointerdown", { button: 0, target: s.compose });
+    s.pass(2);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+    expect(s.logged()).toBe(1);
+  });
+
   it("すぐ打った字が先に届いていても戻す", () => {
     const s = setup();
     s.press(s.compose);
@@ -90,7 +103,16 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
   });
 
   it.each([
-    ["もとから焦点を持っていた画面を押した", (s: ReturnType<typeof setup>) => (s.haveFocus(true), s.press(s.compose), s.pass(2))],
+    ["焦点のある打つ欄の、外を押した", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 0, target: s.element({}) }), s.pass(2))],
+    ["焦点のある打つ欄の、中の部品を押した", (s: ReturnType<typeof setup>) => {
+      const link = s.element({ closest: () => ({}) });
+      s.compose.contains = () => true;
+      s.hold(s.compose);
+      s.fire("pointerdown", { button: 0, target: link });
+      s.pass(2);
+    }],
+    ["焦点のある打つ欄を押して、時間がたってから外れた", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 0, target: s.compose }), s.pass(PRESS_FOCUS_WINDOW_MS))],
+    ["焦点のある打つ欄を右クリックした", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 2, target: s.compose }), s.pass(2))],
     ["時間がたってから外れた（作者が移した）", (s: ReturnType<typeof setup>) => (s.press(s.compose), s.pass(PRESS_FOCUS_WINDOW_MS))],
     ["ボタンを押した（窓が開くことがある）", (s: ReturnType<typeof setup>) => (s.press(s.element({ tagName: "BUTTON" })), s.pass(2))],
     ["Ctrl を押しながら押した", (s: ReturnType<typeof setup>) => (s.press(s.compose, { ctrlKey: true }), s.pass(2))],

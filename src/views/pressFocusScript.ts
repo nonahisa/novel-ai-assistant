@@ -8,7 +8,10 @@
  * 1〜3ミリ秒で外れた。外側からは原稿の枠が焦点を持って見えるのに、打った字が1つも入らない（もう一度押すと入る）。
  * VS Code の側から枠へ焦点を渡し直しても戻らず、**画面の中から打つ欄へ渡すと戻る**（Mac で18回中18回）。
  *
- * 戻すのは、この押しで画面が焦点を受け、すぐに外れたときの1回だけ。ボタンやリンク・修飾キーつき・右クリックは、
+ * 原稿が焦点を持ったまま Ctrl+B（⌘B）で左の列を開いたときも、次に原稿を押すと同じように外れる（Mac で8回中8回）。
+ * この形では、画面が焦点を受け直す合図は来ない。
+ *
+ * 戻すのは、押してすぐに外れたときの1回だけ。もとから焦点を持っていた画面では、打つ欄の字の所を押したときに限る。ボタンやリンク・修飾キーつき・右クリックは、
  * 押した先で窓や別の画面が開くことがあるので触らない
  */
 
@@ -29,11 +32,18 @@ function keepPressFocus(win, onBack) {
     return target.isContentEditable === true || !!target.editContext || target.tagName === 'TEXTAREA' ||
       (target.tagName === 'INPUT' && (target.type === 'text' || target.type === 'search'));
   }
+  // もとから焦点のある打つ欄の、字の所を押したか。リンクや絵などの部品は、別の画面を開くことがあるので外す
+  function heldField(target) {
+    const active = doc.activeElement;
+    if (!writable(active) || !target || !active.contains(target)) return null;
+    return target.closest && target.closest('a, button, img, [contenteditable="false"]') ? null : active;
+  }
   win.addEventListener('pointerdown', function (event) {
     const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
-    pressedAt = plain && !doc.hasFocus() ? win.performance.now() : null;
-    arrived = false;
-    field = null;
+    const had = doc.hasFocus();
+    field = had ? heldField(event.target) : null;
+    arrived = had;
+    pressedAt = plain && (!had || field) ? win.performance.now() : null;
   }, true);
   win.addEventListener('focus', function (event) {
     if (event.target === win) arrived = true;
