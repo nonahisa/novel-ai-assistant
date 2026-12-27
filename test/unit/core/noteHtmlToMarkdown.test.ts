@@ -324,10 +324,9 @@ describe("往復（html → 記法 → html）", () => {
     );
     // 段落の中の空の行は、段落の切れ目になる
     expect(back("<p>あ<br><br>い</p>")).toBe("<p>あ</p><p>い</p>");
-    // 取り消し線・http のリンク・入れ子・ルビは、渡す html の側に無い（原稿には残る）
+    // 取り消し線・http のリンク・ルビは、渡す html の側に無い（原稿には残る）
     expect(back("<p><s>あ</s></p>")).toBe("<p>あ</p>");
     expect(back('<p><a href="http://a.example/">あ</a></p>')).toBe("<p>あ</p>");
-    expect(back("<ul><li>親<ul><li>子</li></ul></li></ul>")).toBe("<ul><li>親</li><li>子</li></ul>");
     expect(back("<p><ruby>漢<rt>かん</rt></ruby></p>")).toBe("<p>漢（かん）</p>");
     expect(back("<h1>あ</h1><h4>い</h4>")).toBe("<h2>あ</h2><h3>い</h3>");
   });

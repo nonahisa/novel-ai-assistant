@@ -49,7 +49,7 @@ import {
   type NoteFormatAction,
 } from "../core/noteSurface";
 import { NOTE_HTML_SOURCE } from "../core/noteHtmlToMarkdown";
-import { NOTE_LINES_SOURCE } from "../core/noteLines";
+import { NOTE_LINES_SOURCE, NOTE_LIST_DEPTH_MAX } from "../core/noteLines";
 
 /**
  * 段落の間の空行の高さ（ふつうの1行の何倍か。作者の決定 2026-12-26「段落の間だけ、広く空ける」）。
@@ -207,6 +207,8 @@ export const NOTE_SURFACE_CSS = [
   "body.note-surface #compose p.nl-bullet, body.note-surface #compose p.nl-num { position: relative; padding-left: 1.6em; }",
   // 項目の続き（箇条書きの中の改行）：字の頭を箇条書きの字にそろえる。「・」や番号は出さない
   "body.note-surface #compose p.nl-cont { padding-left: 1.6em; }",
+  // 箇条書きの段（いちばん外では付かない）。段ごとに、印の幅だけ右へ寄せる
+  ...Array.from({ length: NOTE_LIST_DEPTH_MAX }, (_, i) => `body.note-surface #compose p.nl-d${i + 1} { margin-left: ${((i + 1) * 1.6).toFixed(1)}em; }`),
   'body.note-surface #compose p.nl-bullet::before { content: "・"; position: absolute; left: 0.2em; }',
   'body.note-surface #compose p.nl-num::before { content: attr(data-nl-num); position: absolute; left: 0; min-width: 1.4em; text-align: right; }',
   "body.note-surface #compose p.nl-rule { color: #b0b0b0; text-align: center; letter-spacing: 0.3em; }",
@@ -341,7 +343,7 @@ const COMPOSE_BODY = String.raw`
     if (info && info.url) names += " nl-card";
     if (info && info.gap) names += " nl-gap";
     if (!info || noteIsPlainKind(info.kind)) return names;
-    const kind = names + " nl-" + info.kind;
+    const kind = names + " nl-" + info.kind + (info.depth ? " nl-d" + info.depth : "");
     if (!info.title) return kind;
     // 題の行（頭の「# 題」）。字が無ければ「題」と代わりの題を薄く出す（CSS の疑似要素）
     return line.slice(info.head).trim() === "" ? kind + " nl-title nl-title-empty" : kind + " nl-title";
@@ -1257,6 +1259,34 @@ const SURFACE_BODY = String.raw`
   }
   window.addEventListener("keydown", noteFormatKeyDown, true);
   /* noteFormatKeys:end */
+
+  /* noteIndentKeys:start */
+  /*
+    ── 箇条書きの段のキー（D0123。設計書6.69「箇条書きの階層」。当て方は core/noteKeys.ts の noteIndentStepOf） ──
+
+    書式のキーと同じく窓の capture で受ける（VS Code の側の「行のインデント」へ渡さない）。
+    **止めるのは、カーソルか選んだ範囲に項目があるときだけ**。ほかの行では今までどおり素通しにする。
+    項目の行なら、動かせないとき（いちばん外を上げるなど）も打鍵は止める——通すと、Tab で焦点が面の外へ出る。
+    設定「キーの優先」が VS Code のときは Ctrl+]・Ctrl+[ を受けない。Tab は VS Code と取り合うキーでは
+    ないので、どちらの設定でも効く（Enter と同じ扱い）
+  */
+  function noteIndentKeyDown(event) {
+    if (composing || event.isComposing || event.keyCode === 229) return;
+    if (rlOn || !noteKeyTarget(event.target)) return;
+    const step = noteIndentStepOf(event);
+    if (step === 0 || (noteKeysToVsCode && event.key !== "Tab")) return;
+    const now = noteCaretNow();
+    if (now.start < 0) return;
+    const edit = noteIndentEdit(now.text, now.start, now.end, step, memoClassesOf, noteImageShown);
+    if (edit === null) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.repeat || !noteCanEdit()) return;
+    handActs++;
+    if (edit.text !== now.text) noteApplyText(edit.text, edit.start, edit.end);
+  }
+  window.addEventListener("keydown", noteIndentKeyDown, true);
+  /* noteIndentKeys:end */
 
   /* ［貼り付け後］は［表示］の列の同じボタンを押す（開く・閉じるの道を1つにする） */
   notePvMirror.addEventListener("click", function () {

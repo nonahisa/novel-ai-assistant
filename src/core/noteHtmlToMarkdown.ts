@@ -27,8 +27,8 @@ const BODY = String.raw`
 
   /** これより長い html は読まない（呼ぶ側が字だけを貼る） */
   const NOTE_HTML_MAX = 2000000;
-  /** 入れ子の箇条書きの字下げの上限（壊れた html で、字下げだけで膨らまないように） */
-  const NOTE_HTML_DEPTH_MAX = 8;
+  /** 入れ子の箇条書きの、いちばん深い段（いちばん外が 0。原稿の側で読むのは5段まで。core/noteLines.ts の NOTE_LIST_DEPTH_MAX） */
+  const NOTE_HTML_DEPTH_MAX = 4;
 
   const NOTE_HTML_ENTITIES = {
     amp: 38, lt: 60, gt: 62, quot: 34, apos: 39, nbsp: 160, iexcl: 161, cent: 162, pound: 163, yen: 165,
@@ -846,7 +846,7 @@ const BODY = String.raw`
       const lines = item.lines.slice(from, to);
       const number = item.marker ? /\d+/.exec(item.marker) : null;
       return {
-        indent: "  ".repeat(item.depth), mark: number ? number[0] + ". " : item.mark, lines: lines,
+        depth: item.depth, mark: number ? number[0] + ". " : item.mark, lines: lines,
         // 字が無く、子の項目だけを持つ項目は書かない
         skip: lines.length === 0 && i + 1 < group.length && group[i + 1].depth > item.depth,
       };
@@ -854,9 +854,14 @@ const BODY = String.raw`
     // 尻の中身の無い項目は落とす（note で Enter を押しただけの項目）
     while (rows.length > 0 && rows[rows.length - 1].lines.length === 0) rows.pop();
     const out = [];
+    // 親を書かなかった子は、親のいた段へ上げる（読み直したときの段と字下げをそろえる）
+    const depths = [];
     for (const row of rows) {
-      out.push(row.indent + row.mark + (row.lines[0] || ""));
-      for (const line of row.lines.slice(1)) out.push(row.indent + "  " + line);
+      while (depths.length > 0 && row.depth < depths[depths.length - 1]) depths.pop();
+      if (depths.length === 0 || (row.depth > depths[depths.length - 1] && depths.length <= NOTE_HTML_DEPTH_MAX)) depths.push(row.depth);
+      const indent = "  ".repeat(depths.length - 1);
+      out.push(indent + row.mark + (row.lines[0] || ""));
+      for (const line of row.lines.slice(1)) out.push(indent + "  " + line);
     }
     return out;
   }

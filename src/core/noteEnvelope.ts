@@ -5,11 +5,11 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
-  noteItemLines,
   noteParagraphsOf,
   noteStartAttribute,
   notePiecesOf,
   parseNoteBlocks,
+  renderNoteList,
   titleBlockIndex,
 } from "./noteMarkdown";
 import {
@@ -52,7 +52,8 @@ export const NOTE_ENVELOPE_NOTICES = {
   strike:
     "取り消し線はヘルパー経由では入りません（印を外して字だけにしました。要るときは note で文字を選んで取り消し線を付けてください）",
   link: "https:// で始まらないリンクは、字だけにしました（リンクにはなりません）",
-  nestedList: "字下げした箇条書きは、ヘルパー経由では1段に並べました（入れ子にするときは note で字下げしてください）",
+  // 本物の note がヘルパーから入れ子を受けるかは、まだ確かめていない
+  nestedList: "字下げした箇条書きがあります。note で段が崩れることがあるので、note の画面で段を確かめてください",
   // 投稿ヘルパーは 1.5.0 まで、番号の始まり（`start`）を落とす
   numberStart:
     "番号つきの箇条書きに、1以外の番号から始まる所があります。note に入れると1に戻ることがあるので、note の画面で番号を確かめてください",
@@ -323,16 +324,18 @@ export function buildNoteHtml(
         push(`<blockquote>${noteParagraphsOf(block.lines).map(paragraph).join("") || "<p></p>"}</blockquote>`);
         return;
       case "list": {
-        const tag = block.ordered ? "ol" : "ul";
-        // 入れ子（字下げした項目）は組めないので平らにし、そう知らせる（黙って形を変えない）
-        if (block.nested) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
-        const start = block.ordered ? noteStartAttribute(block.start) : "";
-        if (start !== "") notices.add(NOTE_ENVELOPE_NOTICES.numberStart);
+        if (block.items.some((item) => item.depth > 0)) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
         // 項目の中の改行は <br>。尻の中身の無い続き（Shift+Enter を押しただけの行）は落とす
         push(
-          `<${tag}${start}>${block.items
-            .map((item) => `<li>${noteItemLines(item).map(inline).join("<br>")}</li>`)
-            .join("")}</${tag}>`
+          renderNoteList(block.items, {
+            list: (ordered, first, inner) => {
+              if (!ordered) return `<ul>${inner}</ul>`;
+              const start = noteStartAttribute(first);
+              if (start !== "") notices.add(NOTE_ENVELOPE_NOTICES.numberStart);
+              return `<ol${start}>${inner}</ol>`;
+            },
+            item: (lines, children) => `<li>${lines.map(inline).join("<br>")}${children}</li>`,
+          })
         );
         return;
       }

@@ -262,6 +262,11 @@ describe("組み上がりの形", () => {
     expect(empty.childNodes.map((kid) => kid.nodeName)).toEqual(["SPAN", "BR"]);
   });
 
+  it("箇条書きの段：2段目から nl-d1〜nl-d4 の印（続きの行も同じ段。いちばん外では付かない）", () => {
+    const rows = build("- 親\n  - 子\n    続き\n    1. 孫").childNodes;
+    expect(rows.map((row) => /nl-d\d/.exec(classOf(row))?.[0])).toEqual([undefined, "nl-d1", "nl-d1", "nl-d2"]);
+  });
+
   it("見える中身の無い行は、最後に詰め物の br", () => {
     api.setNoteImages({ "a.png": "https://file.vscode-resource.example/a.png" });
     for (const sample of ["## ", "- ", "![猫](a.png)"]) {

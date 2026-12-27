@@ -281,6 +281,8 @@ const OWN_KEYS: readonly { name: string; press: string; from: number; to?: numbe
   { name: "項目の頭の Backspace", press: "Backspace", from: 2, typed: "一つ目\n- 二つ目\n字の文い。\n", next: 0 },
   { name: "項目の尻の Delete", press: "Delete", from: 5, typed: "- 一つ目二つ目\n字の文い。\n", next: 5 },
   { name: "段落の中の改行（Shift+Enter）", press: "Shift+Enter", from: 5, typed: "- 一つ目\n  \n- 二つ目\n字の文い。\n", next: 8 },
+  { name: "箇条書きの段を下げるキー（Tab）", press: "Tab", from: 11, typed: "- 一つ目\n  - 二つ目\n字の文い。\n", next: 13 },
+  { name: "箇条書きの段を下げるキー（Ctrl+]）", press: "ControlOrMeta+]", from: 11, typed: "- 一つ目\n  - 二つ目\n字の文い。\n", next: 13 },
   { name: "箇条書きを外すキー", press: "ControlOrMeta+Shift+Digit8", from: 5, typed: "一つ目\n- 二つ目\n字の文い。\n", next: 3 },
 ];
 for (const own of OWN_KEYS) {

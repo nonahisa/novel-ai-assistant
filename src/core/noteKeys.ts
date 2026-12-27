@@ -151,6 +151,21 @@ const BODY = String.raw`
   }
 
   /**
+   * 箇条書きの段を下げる（1）・上げる（-1）キーか。どちらでもなければ 0（D0123。設計書6.69「箇条書きの階層」）。
+   * Tab・Shift+Tab と、Ctrl+]・Ctrl+[（Mac は Cmd）。
+   *
+   * 角かっこは、キーの場所でなく**出る字**で見る：JIS の「[」は US の「]」と同じ場所（BracketRight）で、
+   * 「]」は Backslash の場所なので、場所で見ると JIS で上げ下げが逆になる。Alt つきは当てないので、
+   * AltGr で角かっこを打つ配列（独など）の打鍵は奪わない
+   */
+  function noteIndentStepOf(event) {
+    if (event.altKey) return 0;
+    if (event.key === "Tab") return event.ctrlKey || event.metaKey ? 0 : event.shiftKey ? -1 : 1;
+    if (event.shiftKey || !!event.ctrlKey === !!event.metaKey) return 0;
+    return event.key === "]" ? 1 : event.key === "[" ? -1 : 0;
+  }
+
+  /**
    * 書式なしの貼り付けのキーか（note の公式ヘルプの Ctrl+Shift+V。Mac は Cmd+Shift+V と、Mac の
    * 慣わしの Option+Shift+Cmd+V のどちらも）。設定「キーの優先」に左右されないので、上の表には入れない
    */
@@ -179,6 +194,14 @@ export interface NoteKeyRules {
     event: { code: string; key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; altKey: boolean },
     typesText: boolean
   ): NoteKeyPress["action"] | null;
+  /** 箇条書きの段を下げる（1）・上げる（-1）キーか。どちらでもなければ 0 */
+  noteIndentStepOf(event: {
+    key: string;
+    ctrlKey: boolean;
+    metaKey: boolean;
+    shiftKey: boolean;
+    altKey: boolean;
+  }): 0 | 1 | -1;
   /** 書式なしの貼り付けのキーか */
   noteIsPlainPasteKey(event: {
     code: string;
@@ -194,7 +217,7 @@ let built: NoteKeyRules | null = null;
 /** 文字列から作った関数（最初に呼ばれたときに1回だけ作る。理由は `editorRules.ts`） */
 export function noteKeyRules(): NoteKeyRules {
   if (built !== null) return built;
-  const make = new Function(NOTE_KEYS_SOURCE + "\n  return { noteFormatKeyOf, noteIsPlainPasteKey };\n") as () => unknown;
+  const make = new Function(NOTE_KEYS_SOURCE + "\n  return { noteFormatKeyOf, noteIndentStepOf, noteIsPlainPasteKey };\n") as () => unknown;
   built = make() as NoteKeyRules;
   return built;
 }

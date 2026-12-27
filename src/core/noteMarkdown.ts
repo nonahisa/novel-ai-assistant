@@ -5,7 +5,7 @@ import * as path from "./pathText";
 import { hasEmphasis, toSiteNotation } from "./ruby";
 import { memoLineMask, type MemoMarkers } from "./sceneMemo";
 // 行の種類の見分け方は見たまま編集（noteLines.ts）と1か所で持つ
-import { isNoteBlankLine, NOTE_LINE_PATTERNS } from "./noteLines";
+import { isNoteBlankLine, NOTE_LINE_PATTERNS, noteIndentWidth, noteListStep } from "./noteLines";
 
 /**
  * note へ貼るための整え（設計書6.84）。
@@ -106,17 +106,25 @@ export type NoteBlock =
   | { kind: "heading"; level: number; text: string; raw: string[] }
   | { kind: "rule"; raw: string[] }
   | { kind: "quote"; lines: string[]; raw: string[] }
-  /**
-   * items は項目ごとの行（2つ目からは項目の中の改行のあと）。nested は字下げした項目があるか。
-   * start は番号つきの最初の番号（`noteListStart`）
-   */
-  | { kind: "list"; ordered: boolean; start: number; items: string[][]; nested: boolean; raw: string[] }
+  /** ordered はいちばん外の段の種類（段の中では、項目ごとに違ってよい） */
+  | { kind: "list"; ordered: boolean; items: NoteListItem[]; raw: string[] }
   | { kind: "code"; lang: string; lines: string[]; raw: string[] }
   | { kind: "image"; alt: string; src: string; raw: string[] }
   | { kind: "embed"; url: string; raw: string[] }
   | { kind: "toc"; raw: string[] }
   | { kind: "table"; raw: string[] }
   | { kind: "text"; text: string; raw: string[] };
+
+/** 箇条書き・番号つきの項目1つ（書いてある順。入れ子は `renderNoteList` が組む） */
+export interface NoteListItem {
+  /** 段（いちばん外が 0。前の項目より2つ以上深くはならない） */
+  depth: number;
+  ordered: boolean;
+  /** 書いてある番号（`noteListStart`）。番号つきでなければ 1 */
+  number: number;
+  /** 項目の行（2つ目からは項目の中の改行のあと） */
+  lines: string[];
+}
 
 /** 本文に残した画像の目印1つ */
 export interface NoteImageRef {
@@ -585,28 +593,62 @@ function listAt(
   memo: readonly boolean[]
 ): { block: NoteBlock; next: number } | undefined {
   const ordered = NUMBERED.test(lines[from]);
-  const pattern = ordered ? NUMBERED : BULLET;
-  if (!pattern.test(lines[from])) return undefined;
+  if (!ordered && !BULLET.test(lines[from])) return undefined;
 
-  const items: string[][] = [];
+  const items: NoteListItem[] = [];
   const raw: string[] = [];
-  let nested = false;
+  /** いまいる段までの字下げ（`noteListStep`） */
+  const widths: number[] = [];
   let at = from;
   while (at < lines.length) {
     const line = lines[at];
-    const matched = pattern.exec(line);
+    if (memo[at] || FENCE.test(line)) break;
+    const numbered = NUMBERED.exec(line);
+    const matched = numbered ?? BULLET.exec(line);
     if (matched) {
-      items.push([matched[1]]);
-      if (/^\s/.test(line)) nested = true;
+      const depth = noteListStep(widths, noteIndentWidth(line));
+      // いちばん外の段で種類が替わったら、別のかたまり
+      if (depth === 0 && (numbered !== null) !== ordered) break;
+      items.push({ depth, ordered: numbered !== null, number: noteListStart(line), lines: [matched[1]] });
     } else {
       const cont = ITEM_CONT.exec(line);
-      if (!cont || memo[at] || FENCE.test(line) || BULLET.test(line) || NUMBERED.test(line)) break;
-      items[items.length - 1].push(cont[2]);
+      if (!cont) break;
+      items[items.length - 1].lines.push(cont[2]);
     }
     raw.push(line);
     at += 1;
   }
-  return { block: { kind: "list", ordered, start: noteListStart(lines[from]), items, nested, raw }, next: at };
+  return { block: { kind: "list", ordered, items, raw }, next: at };
+}
+
+/**
+ * 項目の並びを、入れ子の一覧に組む（子の一覧は、親の項目の中の、字の後ろ）。段の中で種類が替わったら、
+ * 同じ段に一覧を並べる。**ヘルパーへ渡す html と［貼り付け後］が同じものを使う**（段の付き方が食い違わないように）
+ */
+export function renderNoteList(
+  items: readonly NoteListItem[],
+  render: {
+    list(ordered: boolean, start: number, inner: string): string;
+    /** lines は尻の中身の無い続きを落とした行、children は子の一覧（無ければ空文字） */
+    item(lines: readonly string[], children: string): string;
+  }
+): string {
+  let at = 0;
+  const level = (depth: number): string => {
+    let out = "";
+    while (at < items.length && items[at].depth >= depth) {
+      const first = items[at];
+      let inner = "";
+      do {
+        const lines = noteItemLines(items[at].lines);
+        at += 1;
+        inner += render.item(lines, level(depth + 1));
+      } while (at < items.length && items[at].depth === depth && items[at].ordered === first.ordered);
+      out += render.list(first.ordered, first.number, inner);
+    }
+    return out;
+  };
+  return level(0);
 }
 
 /** 番号つきの行に書いてある番号。番号が無いか、html の数に収まらない長さなら 1 */

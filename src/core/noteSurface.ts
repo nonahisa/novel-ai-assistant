@@ -1,7 +1,7 @@
 // `./paths` ではなく `./pathText`（vscode を持ち込まない。noteMarkdown.ts と同じ理由）
 import * as path from "./pathText";
 import type { NoteCardInfo } from "./noteCardInfo";
-import { NOTE_LINE_PATTERNS } from "./noteLines";
+import { NOTE_LINE_PATTERNS, noteIndentWidth, noteListStep } from "./noteLines";
 import { memoLineMask } from "./sceneMemo";
 
 /**
@@ -245,8 +245,9 @@ export const NOTE_TOC_MARKER = "[目次]";
 
 const HEADING_PREFIX = /^#{1,6}\s+/;
 const QUOTE_PREFIX = /^>\s?/;
-const BULLET_PREFIX = /^[-*+]\s+/;
-const NUMBER_PREFIX = /^\d+[.)]\s+/;
+/** 項目の印。字下げした項目（子）の印も読む（読まないと、押すたびに「- 」が重なる） */
+const BULLET_PREFIX = /^\s*[-*+]\s+/;
+const NUMBER_PREFIX = /^\s*\d+[.)]\s+/;
 
 /**
  * ボタンかキーを押したときの本文。**字を書き換えるのは押した行・選んだ所だけ**で、
@@ -451,7 +452,9 @@ function listLines(
     last++;
     end += 1 + all[last].length;
   }
-  let count = 0;
+  // 番号は段ごとに振る（段の無い行だけなら、上から続けて1つずつ増える）
+  const widths: number[] = [];
+  const counts: number[] = [];
   return replaceLines(
     text,
     from,
@@ -467,8 +470,12 @@ function listLines(
         // 空の行には付けない（引用や箇条書きの行が、空の行で切れるのは note と同じ）
         if (line.trim() === "" && lines.length > 1) return line;
         // もう一方の印が付いた項目は、印を付け替える（足すと「1. - 字」になる）
-        const other = pattern === BULLET_PREFIX ? NUMBER_PREFIX : BULLET_PREFIX;
-        return prefix(count++) + line.replace(pattern.test(line) ? pattern : other, "");
+        const mark = pattern.test(line) ? pattern : pattern === BULLET_PREFIX ? NUMBER_PREFIX : BULLET_PREFIX;
+        const indent = mark.test(line) ? (/^\s*/.exec(line)?.[0] ?? "") : "";
+        const depth = noteListStep(widths, noteIndentWidth(indent));
+        counts.length = Math.min(counts.length, depth + 1);
+        counts[depth] = (counts[depth] ?? 0) + 1;
+        return indent + prefix(counts[depth] - 1) + line.replace(mark, "");
       }),
     { head, tail: end }
   );

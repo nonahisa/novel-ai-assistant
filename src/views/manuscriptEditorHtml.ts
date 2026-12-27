@@ -1017,6 +1017,7 @@ body.notepv #compose, body.notepv #aloudmarks { display: none; }
 }
 #notepv .note-list { padding-left: 1.5em; }
 #notepv .note-item { margin: 0 0 0.4em; }
+#notepv .note-item .note-list { margin: 0.4em 0 0; }
 /* **リンクは下線だけ。** 押しても開かない（飛び先そのものを持たせていない） */
 #notepv .note-link { text-decoration: underline; }
 /* noteに無い記法の印（設計書6.69）。

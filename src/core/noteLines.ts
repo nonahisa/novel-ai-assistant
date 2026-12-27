@@ -78,6 +78,38 @@ export function isNoteBlankLine(line: string): boolean {
   return BLANK.test(line);
 }
 
+/* ── 箇条書きの段（D0123。設計書6.69「箇条書きの階層」） ── */
+
+/** いちばん深い段（いちばん外が 0）。note は5段まで */
+export const NOTE_LIST_DEPTH_MAX = 4;
+
+/** 1段の字下げ（半角の空白の数）。取り込み（`noteHtmlToMarkdown.ts`）も同じ数で書く */
+export const NOTE_LIST_STEP = 2;
+
+/** 行の頭の字下げの幅。タブは4つごとの止まり、全角の空白は2つぶん */
+export function noteIndentWidth(line: string): number {
+  let width = 0;
+  for (const char of /^\s*/.exec(line)?.[0] ?? "") {
+    width += char === "\t" ? 4 - (width % 4) : char === "\u3000" ? 2 : 1;
+  }
+  return width;
+}
+
+/**
+ * 次の項目の段を、前の項目との関係で決める。親より空白2つぶん以上深ければ1段下、前より浅ければ、
+ * その深さの項目まで戻る。渡す側（`noteMarkdown.ts` の `listAt`）が使う。書く面は下の文字列の側の同じ関数を使い、
+ * 2つの読みが同じことは `noteLines.test.ts` が見る（渡す側で文字列から関数を作らないため、写しを持つ）
+ *
+ * @param widths いまいる段までの字下げの幅（外から順。一覧が切れたら空にする。**書き換える**）
+ */
+export function noteListStep(widths: number[], width: number): number {
+  while (widths.length > 0 && width < widths[widths.length - 1]) widths.pop();
+  const deeper = widths.length === 0 || width >= widths[widths.length - 1] + NOTE_LIST_STEP;
+  if (deeper && widths.length <= NOTE_LIST_DEPTH_MAX) widths.push(width);
+  else widths[widths.length - 1] = width;
+  return widths.length - 1;
+}
+
 const BODY = String.raw`
   /* ── 原稿（note）の見たまま編集の決まり（定義は core/noteLines.ts。設計書6.69「書く面の見たまま編集」） ── */
 
@@ -130,6 +162,8 @@ const BODY = String.raw`
   function noteLineInfos(lines, memo, images) {
     const out = [];
     let fence = null;
+    // いまいる段までの字下げ（noteListStep）。項目でも続きでもない行で切れる
+    let widths = [];
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
       if (fence !== null) {
@@ -140,26 +174,52 @@ const BODY = String.raw`
         } else {
           out.push(noteInfo("code", 0));
         }
+        widths = [];
         continue;
       }
       const open = NOTE_RE.fence.exec(line);
       if (open) {
         fence = open[1];
         out.push(noteInfo("fence", 0));
+        widths = [];
         continue;
       }
       // メモの行は飾らない（太字の記号も字のまま。メモは作者の付箋で、note へは出ない）
       if (memo && memo[i]) {
         out.push(noteInfo("memo", 0));
+        widths = [];
         continue;
       }
       const info = noteLineInfoOf(line, images);
       const cont = i > 0 && NOTE_ITEM_KINDS[out[i - 1].kind] === true && NOTE_ITEM_KINDS[info.kind] !== true
         ? NOTE_RE.itemCont.exec(line)
         : null;
-      out.push(cont ? noteInfo("cont", cont[1].length) : info);
+      const row = cont ? noteInfo("cont", cont[1].length) : info;
+      if (NOTE_ITEM_KINDS[row.kind] !== true) widths = [];
+      else {
+        // 続きの行の段は、持ち主の項目と同じ
+        const depth = cont ? widths.length - 1 : noteListStep(widths, noteIndentWidth(line));
+        if (depth > 0) row.depth = depth;
+      }
+      out.push(row);
     }
     return out;
+  }
+
+  /** 行の頭の字下げの幅（TypeScript の noteIndentWidth と同じ） */
+  function noteIndentWidth(line) {
+    let width = 0;
+    for (const char of /^\s*/.exec(line)[0]) width += char === "\t" ? 4 - (width % 4) : char === "\u3000" ? 2 : 1;
+    return width;
+  }
+
+  /** 次の項目の段（TypeScript の noteListStep と同じ。widths を書き換える） */
+  function noteListStep(widths, width) {
+    while (widths.length > 0 && width < widths[widths.length - 1]) widths.pop();
+    const deeper = widths.length === 0 || width >= widths[widths.length - 1] + NOTE_LIST_STEP;
+    if (deeper && widths.length <= NOTE_LIST_DEPTH_MAX) widths.push(width);
+    else widths[widths.length - 1] = width;
+    return widths.length - 1;
   }
 
   /**
@@ -449,7 +509,7 @@ const BODY = String.raw`
    *
    * 原稿では、ただの改行が段落の中の改行なので、ふつうの行・見出しなどでは Enter と同じ（行を1つ足す）。
    * 違うのは、次の行にも印が要る所だけ：
-   * - 箇条書き・番号つき・その続き → 次の行を半角の空白2つ下げる（同じ項目の続き）
+   * - 箇条書き・番号つき・その続き → 次の行を、項目の字下げより半角の空白2つ下げる（同じ項目の続き）
    * - 引用 → 次の行にも引用の印
    *
    * 割った後ろの字が「- 」などで始まっていて、次の行が続きと読めない形になるときは入れない
@@ -467,7 +527,7 @@ const BODY = String.raw`
       const edit = noteEnterEdit(at);
       return edit !== null ? edit : noteEdit(text, start, start, "\n", start + 1);
     }
-    const edit = noteSplitLine(at, noteOuterEdge(at.layout, Math.max(at.caret, at.layout.head)), kind === "quote" ? "> " : "  ");
+    const edit = noteSplitLine(at, noteOuterEdge(at.layout, Math.max(at.caret, at.layout.head)), kind === "quote" ? "> " : noteContHead(at));
     const lines = edit.text.split("\n");
     let after = noteMemoOf(memo, lines);
     // 並びで渡されたメモの印は、足した行の分をずらす（足した行そのものはメモでない）
@@ -637,6 +697,13 @@ const BODY = String.raw`
       return noteEdit(at.text, at.lineStart, at.lineStart, "\n", at.lineStart + 1 + layout.head);
     }
     return noteSplitLine(at, k, nextHead);
+  }
+
+  /** カーソルのある項目の、続きの行の頭（持ち主の項目の字下げ＋空白2つ） */
+  function noteContHead(at) {
+    let index = at.index;
+    while (index > 0 && at.infos[index].kind === "cont") index--;
+    return " ".repeat(noteIndentWidth(at.lines[index]) + NOTE_LIST_STEP);
   }
 
   /** 次の項目の印（箇条書きは同じ印、番号つきは次の番号）。続きの行では持ち主の項目まで遡る。項目でなければ空 */
@@ -1146,7 +1213,7 @@ const BODY = String.raw`
     const inItem = NOTE_ITEM_KINDS[kind] === true;
     const split = notePasteSplit(at, k);
     const lines = add.slice();
-    const nextHead = inItem ? "  " : kind === "quote" ? "> " : "";
+    const nextHead = inItem ? noteContHead(at) : kind === "quote" ? "> " : "";
     for (let i = 1; i < first; i++) lines[i] = nextHead + lines[i];
     let right = split.right;
     if (right.trim() === "") {
@@ -1232,6 +1299,152 @@ const BODY = String.raw`
     return { text: left + right, rest: right.length };
   }
 
+  /* ── 箇条書きの段を下げる・上げる（D0123。設計書6.69「箇条書きの階層」） ── */
+
+  /**
+   * カーソルのある項目（選んでいれば、選んだ項目ぜんぶ）を1段下げる・上げた本文。
+   *
+   * - 子の項目と続きの行は一緒に動く。選んだ項目のうち1つでも動かせなければ、どれも動かさない
+   *   （いちばん外を上げる・前の項目より2段以上深くなる・5段を越える）
+   * - 足し引きするのは空白2つ。それで狙いの段と読めない所（空白4つやタブで書いた一覧）だけ、親や
+   *   同じ段の項目の字下げにそろえる
+   * - 番号は、動かした項目と、元の所・移った先でその後ろに並ぶ項目だけを、段ごとに続けて振る。
+   *   子の番号と、区切りの字（. と )）は書いてあるまま
+   *
+   * @param step 下げるなら 1、上げるなら -1
+   * @returns 項目が無ければ null（打鍵をほかへ任せる）。動かせなければ、元と同じ本文
+   */
+  function noteIndentEdit(text, start, end, step, memo, images) {
+    if (start < 0 || end < start || end > text.length) return null;
+    const doc = noteDocOf(text, memo, undefined, images);
+    const from = noteRowOf(doc, start);
+    let to = noteRowOf(doc, end);
+    // 次の行の頭（隠した印の後ろまで）で終わる範囲は、その行を含めない
+    if (to > from && end <= doc.starts[to] + doc.infos[to].head) to -= 1;
+    const isItem = function (row) { return NOTE_ITEM_KINDS[doc.infos[row].kind] === true; };
+    const picked = {};
+    let any = false;
+    for (let row = from; row <= to; row++) {
+      if (!isItem(row)) continue;
+      let owner = row;
+      while (doc.infos[owner].kind === "cont") owner--;
+      picked[owner] = true;
+      any = true;
+    }
+    if (!any) return null;
+    const stay = { text: text, start: start, end: end };
+    const lines = doc.lines.slice();
+    const heads = doc.infos.map(function (info) { return info.head; });
+    const depths = {};
+    for (let row = 0; row < lines.length; row++) {
+      if (!isItem(row)) continue;
+      const items = [];
+      for (; row < lines.length && isItem(row); row++) {
+        if (doc.infos[row].kind === "cont") items[items.length - 1].conts.push(row);
+        else items.push({ row: row, depth: doc.infos[row].depth || 0, num: doc.infos[row].kind === "num", conts: [] });
+      }
+      if (!items.some(function (item) { return picked[item.row]; })) continue;
+      if (!noteIndentPlan(items, picked, step)) return stay;
+      noteIndentNumbers(items, lines);
+      noteIndentWrite(items, lines, heads, step);
+      for (const item of items) depths[item.row] = item.next;
+    }
+    // 書いたあとを読み直して確かめる。狙いどおりに読めなければ何もしない
+    const after = noteLineInfos(lines, noteMemoOf(memo, lines), images);
+    for (let row = 0; row < lines.length; row++) {
+      if (after[row].kind !== doc.infos[row].kind) return stay;
+      if (depths[row] !== undefined && (after[row].depth || 0) !== depths[row]) return stay;
+    }
+    const starts = [];
+    let at = 0;
+    for (const line of lines) {
+      starts.push(at);
+      at += line.length + 1;
+    }
+    const move = function (offset) {
+      const row = noteRowOf(doc, offset);
+      const inLine = offset - doc.starts[row];
+      const head = doc.infos[row].head;
+      return starts[row] + (inLine >= head ? inLine - head + heads[row] : Math.min(inLine, heads[row]));
+    };
+    return { text: lines.join("\n"), start: move(start), end: move(end) };
+  }
+
+  /** 動かす項目（moved）・その先頭（root）と、動かしたあとの段（next）を決める。動かせなければ false */
+  function noteIndentPlan(items, picked, step) {
+    let cover = -1;
+    let before = -1;
+    for (const item of items) {
+      const inside = cover >= 0 && item.depth > cover;
+      item.root = !inside && picked[item.row] === true;
+      item.moved = inside || item.root;
+      if (!inside) cover = item.root ? item.depth : -1;
+      item.next = item.depth + (item.moved ? step : 0);
+      if (item.next < 0 || item.next > NOTE_LIST_DEPTH_MAX || item.next > before + 1) return false;
+      before = item.next;
+    }
+    return true;
+  }
+
+  /** 新しい番号（digits）を決める。直さない項目には付けない */
+  function noteIndentNumbers(items, lines) {
+    // 動かした項目が抜けた段（浅い項目が来たら消える）
+    let left = [];
+    const lists = [];
+    for (const item of items) {
+      if (!item.moved) left = left.filter(function (depth) { return depth <= item.depth; });
+      const next = !item.moved && left.indexOf(item.depth) >= 0;
+      if (item.root) left.push(item.depth);
+      lists.length = Math.min(lists.length, item.next + 1);
+      let list = lists[item.next];
+      if (!list || list.num !== item.num) list = lists[item.next] = { num: item.num, last: 0, renumber: false };
+      if (item.root || next) list.renumber = true;
+      if (!item.num) continue;
+      const written = /\d+/.exec(lines[item.row])[0];
+      // 数として足せない長さの数字は、書いてあるまま
+      const number = list.renumber && Number.isSafeInteger(list.last + 1) ? list.last + 1 : Number(written);
+      if (number !== Number(written) && Number.isSafeInteger(number)) item.digits = String(number);
+      list.last = number;
+    }
+  }
+
+  /** 字下げと番号を書く（lines と heads を書き換える）。動かす項目より前の行は触らない */
+  function noteIndentWrite(items, lines, heads, step) {
+    let widths = [];
+    let begun = false;
+    for (const item of items) {
+      const line = lines[item.row];
+      const indent = /^\s*/.exec(line)[0];
+      begun = begun || item.moved;
+      const reads = function (candidate) {
+        const trial = widths.slice();
+        if (candidate === null || noteListStep(trial, noteIndentWidth(candidate)) !== item.next) return false;
+        widths = trial;
+        return true;
+      };
+      const unit = " ".repeat(NOTE_LIST_STEP);
+      let want = indent;
+      if (item.moved && step > 0) want = indent + unit;
+      if (item.moved && step < 0) want = indent.slice(-NOTE_LIST_STEP) === unit ? indent.slice(0, -NOTE_LIST_STEP) : null;
+      if (!reads(want) && begun) {
+        want = " ".repeat(item.next < widths.length ? widths[item.next] : widths[widths.length - 1] + NOTE_LIST_STEP);
+        reads(want);
+      }
+      let mark = line.slice(indent.length, heads[item.row]);
+      if (item.digits !== undefined) mark = mark.replace(/\d+/, item.digits);
+      const shift = noteIndentWidth(want) - noteIndentWidth(indent);
+      lines[item.row] = want + mark + line.slice(heads[item.row]);
+      heads[item.row] = want.length + mark.length;
+      if (shift === 0) continue;
+      for (const row of item.conts) {
+        // 続きと読めるように、空白2つは残す
+        const head = Math.max(2, heads[row] + shift);
+        lines[row] = " ".repeat(head) + lines[row].slice(heads[row]);
+        heads[row] = head;
+      }
+    }
+  }
+
   /* ── 選ばずに太字・取り消し線を押す（作者の頼み 2026-12-20。設計書6.69「書式のキー」） ── */
 
   /**
@@ -1289,6 +1502,10 @@ const BODY = String.raw`
 export const NOTE_LINES_SOURCE =
   "\n  const NOTE_LINE_PATTERNS = " +
   JSON.stringify(NOTE_LINE_PATTERNS).replace(/`/g, "\\u0060") +
+  ";\n  const NOTE_LIST_DEPTH_MAX = " +
+  NOTE_LIST_DEPTH_MAX +
+  ";\n  const NOTE_LIST_STEP = " +
+  NOTE_LIST_STEP +
   ";\n" +
   BODY;
 
@@ -1316,6 +1533,8 @@ export interface NoteLineInfo {
   head: number;
   /** 番号つきの見せる番号（`1.` など。書いてあるまま） */
   num: string;
+  /** 箇条書き・番号つき・その続きの段（いちばん外の段では付けない） */
+  depth?: number;
   /** 画像の行の在り処（書いてあるまま） */
   src: string;
   /** URL だけの行の URL（埋め込みカードになる行。`parseNoteBlocks` の embed と同じ行）。ほかの行には無い */
@@ -1442,6 +1661,17 @@ export interface NoteLineRules {
     mode?: string,
     images?: NoteImageShown
   ): NoteInlineRange[];
+  /**
+   * 項目を1段下げる（step が 1）・上げる（-1）本文。範囲に項目が無ければ null、動かせなければ元と同じ本文
+   */
+  noteIndentEdit(
+    text: string,
+    start: number,
+    end: number,
+    step: 1 | -1,
+    memo?: NoteMemo,
+    images?: NoteImageShown
+  ): NoteKeyEdit | null;
   /** 太字から抜けたあとに入った字を、閉じの記号の後ろへ移した本文。移さないなら null */
   noteLeftFix(before: string, from: number, to: number, now: string): NoteKeyEdit | null;
 }
@@ -1468,6 +1698,7 @@ export const NOTE_RULE_NAMES = [
   "notePasteEdit",
   "noteTitleRowOf",
   "notePairsAt",
+  "noteIndentEdit",
   "noteLeftFix",
 ] as const satisfies readonly (keyof NoteLineRules)[];
 

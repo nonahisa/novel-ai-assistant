@@ -648,6 +648,13 @@ describe("箇条書き・番号つきの印を外すとき、項目の続きの�
     expect(off(text, 0, text.length).text).toBe("- 一\n  続き\n- 二");
   });
 
+  it("字下げした項目（子）も読む：外す・種類を替える・番号は段ごとに1から", () => {
+    const text = "- 親\n  - 子\n  - 弟\n- 次";
+    expect(off(text, 7).text).toBe("- 親\n子\n  - 弟\n- 次");
+    expect(off(text, 7, 7, "numbered").text).toBe("- 親\n  1. 子\n  - 弟\n- 次");
+    expect(off(text, 0, text.length, "numbered").text).toBe("1. 親\n  1. 子\n  2. 弟\n2. 次");
+  });
+
   it("外したあとの本文に、隠れていた空白が残らない（行の種類を見分ける本物で読む）", () => {
     const text = "- 一\n  続き\n  \n  終わり\n次";
     const next = off(text, 2).text;

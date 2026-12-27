@@ -287,9 +287,9 @@ describe("字のコピーとの違いを黙らせない", () => {
     );
   });
 
-  test("字下げした箇条書きは1段に並べ、そう知らせる", () => {
+  test("字下げした箇条書きは入れ子にして渡し、note で段を確かめるよう知らせる", () => {
     const { html, notices } = buildNoteHtml(["- 親", "  - 子"].join("\n"));
-    expect(html).toBe("<ul><li>親</li><li>子</li></ul>");
+    expect(html).toBe("<ul><li>親<ul><li>子</li></ul></li></ul>");
     expect(notices).toEqual([NOTE_ENVELOPE_NOTICES.nestedList]);
     // 字下げの無い箇条書きでは知らせない
     expect(buildNoteHtml("- 一\n- 二").notices).toEqual([]);

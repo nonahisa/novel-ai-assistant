@@ -4,12 +4,12 @@ import {
   convertInline,
   imageLabel,
   noteHeadingLevel,
-  noteItemLines,
   noteParagraphsOf,
   noteStartAttribute,
   notePiecesOf,
   noteTocEntries,
   parseNoteBlocks,
+  renderNoteList,
   type NotePiece,
   type NoteTocEntry,
 } from "./noteMarkdown";
@@ -157,15 +157,18 @@ function renderBlock(
     }
 
     case "list": {
-      const items = block.items
-        .map((item) => {
-          const inner = noteItemLines(item).map((line) => renderInline(line, warn)).join("<br>");
-          return wrap("li", "note-item", inner, warn);
-        })
-        .join("");
-      const tag = block.ordered ? "ol" : "ul";
-      const start = block.ordered ? noteStartAttribute(block.start) : "";
-      return `<${tag} class="note-list"${start}>${items}</${tag}>`;
+      return renderNoteList(block.items, {
+        list: (ordered, first, inner) =>
+          ordered
+            ? `<ol class="note-list"${noteStartAttribute(first)}>${inner}</ol>`
+            : `<ul class="note-list">${inner}</ul>`,
+        item: (lines, children) => {
+          // 印は、その項目の字に付ける（前の項目や子の項目の分まで付けない）
+          const flags = new Set<string>();
+          const inner = lines.map((line) => renderInline(line, flags)).join("<br>");
+          return wrap("li", "note-item", inner + children, flags);
+        },
+      });
     }
 
     case "code":

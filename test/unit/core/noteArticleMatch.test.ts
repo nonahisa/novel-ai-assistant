@@ -109,4 +109,12 @@ describe("note へ出した形にして比べる（sameAsSentToNote）", () => {
     expect(same(local, '<ol><li><p>一</p></li><li><p>二</p></li></ol><img data-ref="1"><ol start="3"><li><p>三</p></li></ol>', image)).toBe(true);
     expect(same(local, '<ol><li><p>一</p></li><li><p>二</p></li></ol><img data-ref="1"><ol><li><p>四</p></li></ol>', image)).toBe(false);
   });
+
+  test("入れ子の箇条書き：段のまま届いても、note が平らにして届いても同じ記事。段だけを直した記事は違う", () => {
+    const local = "- 親\n  - 子\n    続き\n- 次";
+    expect(same(local, "<ul><li><p>親</p><ul><li><p>子<br>続き</p></li></ul></li><li><p>次</p></li></ul>")).toBe(true);
+    expect(same(local, "<ul><li><p>親</p></li><li><p>子<br>続き</p></li><li><p>次</p></li></ul>")).toBe(true);
+    expect(same(local, "<ul><li><p>親</p><ul><li><p>子<br>続き</p></li><li><p>次</p></li></ul></li></ul>")).toBe(false);
+    expect(same(local, "<ul><li><p>親</p></li><li><p>子</p></li><li><p>次</p></li></ul>")).toBe(false);
+  });
 });

@@ -22,6 +22,7 @@ function scriptKeys(platform: string, userAgentPlatform?: string): (text: string
 
 /** 実際に画面へ出している文の形（Mac での書き方） */
 const SAMPLES: Array<[string, string]> = [
+  ["Tab か Ctrl+] で下げ、Shift+Tab か Ctrl+[ で上げる", "Tab か ⌘] で下げ、⇧Tab か ⌘[ で上げる"],
   ["Ctrl+P で印刷の画面を開き", "⌘P で印刷の画面を開き"],
   ["聞きたいことを書いてください（Ctrl+Enterで送信）", "聞きたいことを書いてください（⌘Enterで送信）"],
   ["整えたあとは Ctrl+Z で元に戻せます。", "整えたあとは ⌘Z で元に戻せます。"],

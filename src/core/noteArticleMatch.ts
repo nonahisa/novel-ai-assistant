@@ -102,7 +102,18 @@ export function sameAsSentToNote(
     refs: images.map((image) => image.ref),
     ...(local.memoMarkers ? { memoMarkers: local.memoMarkers } : {}),
   });
-  return comparable(noteBackupBody(html, images).text) === comparable(arrived.body);
+  const sent = comparable(noteBackupBody(html, images).text);
+  const back = comparable(arrived.body);
+  // 箇条書きの段は、note が平らにして返すことがある。届いた側に段が1つも無いときだけ、段を見ずに比べる
+  // （いつも見ないと、note の画面で段だけを直した記事を「同じ」と言ってしまう）
+  return sent === back || (!INDENTED.test(back) && flat(sent) === back);
+}
+
+const INDENTED = /^ {2,}(?:- |\d+\. )/mu;
+
+/** 項目と続きの行の字下げを、いちばん外の段のものにした本文 */
+function flat(markdown: string): string {
+  return markdown.replace(/^ {2,}(?=- |\d+\. )/gmu, "").replace(/^ {2,}/gmu, "  ");
 }
 
 function comparable(markdown: string): string {

@@ -198,3 +198,33 @@ describe("設定「キーの優先」（novelai.noteEditor.keyPriority。作者�
     for (const value of ["note", undefined, "VSCode", true, null]) expect(readNoteKeyPriority(value)).toBe("note");
   });
 });
+
+describe("箇条書きの段のキー（D0123）", () => {
+  const step = (key: string, names = "") =>
+    noteKeyRules().noteIndentStepOf({
+      key,
+      ctrlKey: names.includes("ctrl"),
+      metaKey: names.includes("meta"),
+      shiftKey: names.includes("shift"),
+      altKey: names.includes("alt"),
+    });
+
+  it("Tab・Ctrl+]（Mac は Cmd+]）で下げ、Shift+Tab・Ctrl+[ で上げる", () => {
+    expect([step("Tab"), step("]", "ctrl"), step("]", "meta")]).toEqual([1, 1, 1]);
+    expect([step("Tab", "shift"), step("[", "ctrl"), step("[", "meta")]).toEqual([-1, -1, -1]);
+  });
+
+  it("ほかの修飾つき・修飾の無い角かっこでは当てない（タブの切り替え・字の打鍵を奪わない）", () => {
+    for (const names of ["ctrl", "ctrl+shift", "meta", "alt"]) expect(step("Tab", names), names).toBe(0);
+    for (const names of ["", "shift", "alt", "ctrl+alt", "ctrl+shift", "ctrl+meta"]) {
+      expect(step("]", names), names).toBe(0);
+      expect(step("[", names), names).toBe(0);
+    }
+    expect(step("Enter", "ctrl")).toBe(0);
+  });
+
+  it("製品のほかのキー（package.json の割り当て）と重ならない", () => {
+    const manifest = readFileSync(path.resolve(__dirname, "../../../package.json"), "utf8");
+    expect(manifest).not.toMatch(/"(?:key|mac)":\s*"(?:ctrl|cmd)\+[[\]]"/);
+  });
+});
