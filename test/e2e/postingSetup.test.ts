@@ -30,6 +30,7 @@ import {
   treeRowLabel,
   treeRowLabels,
 } from "./support/sidebar";
+import { waitForNotice } from "./support/noticeRecord";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { waitUntil } from "./support/wait";
 import { acceptQuickPick, pickQuickPickRow, quickPickTitle, toggleQuickPickRow } from "./support/workbenchDom";
@@ -91,6 +92,8 @@ test("新話投稿の初回は選んだサイトだけURLを訊いて別サイ�
 
       const ledgerFile = path.join(session.workFolder, "設定", "投稿状態.json");
       await waitUntil(async () => (await readFile(ledgerFile, "utf8").catch(() => "")).includes("第3話"), "基準線が台帳に入る");
+      // 記録のあと、製品は話を読み直して次の未投稿の話を探す。その前に話を足すと、足した話の投稿ページが開く（12-27、ノートPC）
+      await waitForNotice(session, (message) => message.includes("に未投稿の話はありません"), "出す話が無いことの知らせ");
 
       // 出した話（第1〜3話）には未投稿の印が出ない。あとから足した話にだけ出る
       await writeFile(path.join(session.manuscriptFolder, "第4話_しんわ.txt"), "四話の本文。\n", "utf8");

@@ -42,7 +42,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
   const restoreFirst = async (run: GitCommandRunner = runGit): Promise<void> => {
     const commits = await listCommits(one.here.work);
     const first = commits[commits.length - 1];
-    screen.picks.push(first.date);
+    screen.picks.push(first.shortId);
     screen.answers.push("戻す");
     await restoreFromHistory(one.work, { works: one.works, run });
   };
@@ -116,6 +116,37 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     expect(one.here.exists(THIRD)).toBe(false);
   });
 
+  test("一覧や確かめの窓を開いている間に保存した字も、戻す前の原稿として履歴に残る", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    let wrote = false;
+    await restoreFirst(async (args, cwd, timeout, ...rest) => {
+      // 日時を選んだあとに、変わるものを調べる所。未記録は0件と、もう読んである
+      if (args[0] === "diff" && !wrote) {
+        wrote = true;
+        one.here.write(EPISODE, episode("窓を開いたまま書いた二行目"));
+      }
+      return runGit(args, cwd, timeout, ...rest);
+    });
+    expect(wrote).toBe(true);
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    expect(one.here.git("log", "-p", "--format=%s")).toContain("窓を開いたまま書いた二行目");
+  });
+
+  test("戻したあとの記録に失敗したら、もう一度の「復元」のいちばん上から、戻す前へ返せる", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    await restoreFirst(async (args, cwd, timeout, ...rest) =>
+      args.includes("commit") ? { code: 128, stdout: "", stderr: "fatal: だめ" } : runGit(args, cwd, timeout, ...rest)
+    );
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    const [newest] = await listCommits(one.here.work);
+    screen.picks.push(newest.shortId);
+    screen.answers.push("戻す");
+    await restoreFromHistory(one.work, { works: one.works });
+    expect(one.here.read(EPISODE)).toBe(episode("書き直した二行目"));
+  });
+
   test("戻したあとの記録に失敗したら、記録できなかったことと、元に戻す前にすることを言う", async () => {
     one.here.write(EPISODE, episode("書き直した二行目"));
     save("あとの直し");
@@ -124,7 +155,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     );
     expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     expect(screen.text()).toContain("戻したことを履歴に残せませんでした");
-    expect(screen.text()).toContain("先に「保存・同期」");
+    expect(screen.text()).toContain("いちばん上の日時");
     expect(screen.text()).not.toContain("fatal");
   });
 
@@ -136,7 +167,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
       fs.appendFileSync(nodePath.join(one.here.root, ".git", "info", "exclude"), `\n${line}\n`);
     const restorePrevious = async (): Promise<void> => {
       const commits = await listCommits(one.here.work);
-      screen.picks.push(commits[1].date);
+      screen.picks.push(commits[1].shortId);
       screen.answers.push("戻す");
       await restoreFromHistory(one.work, { works: one.works });
     };
@@ -263,7 +294,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.write("本文/MEMO.txt", "あとの文。\n");
     save("大文字にした");
     const commits = await listCommits(one.here.work);
-    screen.picks.push(commits[1].date);
+    screen.picks.push(commits[1].shortId);
     screen.answers.push("戻す");
     await restoreFromHistory(one.work, { works: one.works });
 
@@ -283,7 +314,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.write("本文/第9話.txt", "九のあと。\n");
     save("あと");
     const commits = await listCommits(one.here.work);
-    screen.picks.push(commits[1].date);
+    screen.picks.push(commits[1].shortId);
     screen.answers.push("戻す");
     await restoreFromHistory(one.work, { works: one.works });
 
@@ -304,7 +335,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.git("-c", "core.ignorecase=false", "update-index", "--add", "--cacheinfo", `100644,${id},${one.inRepo("本文/foo.txt")}`);
     one.here.git("commit", "-qm", "名前が2つ");
     const commits = await listCommits(one.here.work);
-    screen.picks.push(commits[1].date);
+    screen.picks.push(commits[1].shortId);
     screen.answers.push("戻す");
     await restoreFromHistory(one.work, { works: one.works });
 
@@ -363,7 +394,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.write("本文/第9話.txt", "九のあと。\n");
     save("外す設定を足した");
     const commits = await listCommits(one.here.work);
-    screen.picks.push(commits[1].date);
+    screen.picks.push(commits[1].shortId);
     screen.answers.push("戻す");
     await restoreFromHistory(one.work, { works: one.works });
 

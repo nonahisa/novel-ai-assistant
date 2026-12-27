@@ -1529,6 +1529,14 @@ describe("何人もをまとめて呼ぶ語は、1人の別名にしない（202
     expect(extract("佐伯加代", "奥さん", "近所の奥さん方が噂した。").accepted[0].data.aliases).toEqual([]);
   });
 
+  test.each(["妹さん", "旦那さん", "看護婦さん", "おばさん", "おじいさん"])("名字でない「%s方は」も何人もを指すと読む", (alias) => {
+    expect(extract("リーナ", alias, `近所の${alias}方は噂した。`).accepted[0].data.aliases).toEqual([]);
+  });
+
+  test("「お子さまやお年寄り」の「や」は、1人を指す証拠にしない", () => {
+    expect(extract("リーナ", "お子さま", "お子さまがたは寝た。お子さまやお年寄りに配る。").accepted[0].data.aliases).toEqual([]);
+  });
+
   test("ほかの人の記録に同じ別名があっても外す（残すと、兄と妹が1件にまとまる）", () => {
     const line = "リーナが廊下に出た";
     const input = { characters: [{ name: "リーナ", aliases: ["若様"], evidence: line }] };

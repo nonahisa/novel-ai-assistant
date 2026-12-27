@@ -9,6 +9,7 @@
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { expect, test } from "vitest";
+import { EDITOR_BOTTOM_PRESS, EDITOR_TOP_PRESS } from "./support/keys";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
 import {
@@ -36,7 +37,7 @@ async function emphasize(session: E2ESession, from: number, length: number, expe
   await waitUntil(async () => (await textEditorVisibleText(page)).includes(expected), "素のエディターに本文が出る", 30_000);
   await clearNotifications(page);
   await focusTextEditor(page);
-  await page.keyboard.press("ControlOrMeta+Home");
+  await page.keyboard.press(EDITOR_TOP_PRESS);
   for (let i = 0; i < from; i++) await page.keyboard.press("ArrowRight");
   for (let i = 0; i < length; i++) await page.keyboard.press("Shift+ArrowRight");
   await page.keyboard.press("Control+Alt+Shift+Digit9");
@@ -53,7 +54,7 @@ test("打ちかけのある .txt で選んで押すと、.md の選んだ字に�
     await quickOpen(page, TXT);
     await waitUntil(async () => (await textEditorVisibleText(page)).includes("二行目"), "素のエディターに本文が出る", 30_000);
     await focusTextEditor(page);
-    await page.keyboard.press("ControlOrMeta+End");
+    await page.keyboard.press(EDITOR_BOTTOM_PRESS);
     await page.keyboard.insertText("打ちかけ。");
     await waitUntil(async () => tabIsDirty(page, TXT), "未保存の印が付く");
     await emphasize(session, 2, 2, "二行目");

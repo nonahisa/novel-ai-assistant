@@ -273,7 +273,9 @@ export function useRealFilesAndScreen(): Screen {
         screen.quickPicks.push({ title: options?.title ?? "", items: [...items] });
         screen.shown.push(options?.title ?? "");
         const wanted = screen.picks.shift();
-        return wanted === undefined ? undefined : items.find((one) => one.label.includes(wanted));
+        if (wanted === undefined) return undefined;
+        // 名前で決まらないものは、説明の行で選ぶ（「復元」の一覧は、同じ分の記録だと名前の日時が並ぶ）
+        return items.find((one) => one.label.includes(wanted)) ?? items.find((one) => one.detail?.includes(wanted));
       },
     });
     commands.executeCommand = async (command: string, ...args: unknown[]) => {

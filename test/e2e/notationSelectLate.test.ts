@@ -55,6 +55,48 @@ test("傍点の語の中を押したあとに元へ戻すと、カーソルは�
   await h.page.close();
 });
 
+test("取り消しのキーのあと、戻った本文が届く前に傍点の語の中を押したら、押した所へ打つ", async () => {
+  const h = await start("前の字と{{今日}}と後ろの字い。\n");
+  await caretTo(h, 0);
+  await h.page.keyboard.press("ControlOrMeta+KeyZ");
+  await pressMiddle(h);
+  await update(h, WITH, { undoCaret: WITH.indexOf("。") });
+  await h.page.keyboard.press("c");
+  expect(await h.doc()).toBe("前の字と{{今c日}}と後ろの字。\n");
+  await h.page.close();
+});
+
+test("取り消しのキーだけなら、戻した所へ置く", async () => {
+  const h = await start("前の字と{{今日}}と後ろの字い。\n");
+  await caretTo(h, 0);
+  await h.page.keyboard.press("ControlOrMeta+KeyZ");
+  await update(h, WITH, { undoCaret: WITH.indexOf("。") });
+  await h.page.keyboard.press("c");
+  expect(await h.doc()).toBe("前の字と{{今日}}と後ろの字c。\n");
+  await h.page.close();
+});
+
+test("選び直しが届いたあと、本文が届く前に同じ語の別の所を押したら、語ぜんたいを選ばない", async () => {
+  const word = "前の字と{{今日昨日}}と後ろの字。\n";
+  const bare = "前の字と今日昨日と後ろの字。\n";
+  const h = await start(word);
+  const box = await h.view.locator("#compose .emphasis").first().boundingBox();
+  if (!box) throw new Error("傍点の語が見えません");
+  // 語の一部だけを選んで外す（語ぜんたいを選ぶと、押したことが位置で分かる）
+  await h.page.mouse.click(box.x + box.width / 4, box.y + box.height / 2);
+  await h.page.waitForTimeout(600);
+  await h.page.keyboard.press("Shift+ArrowRight");
+  await say(h, { type: "askNotation", kind: "emphasis" });
+  const ask = await h.view.evaluate(() => (window as unknown as Page).HARNESS.sent.filter((m) => m.type === "emphasis").pop()?.ask);
+  expect(ask).toBeDefined();
+  await say(h, { type: "select", ask, start: 4, end: 8, forText: screenTextHash(bare) });
+  await h.page.mouse.click(box.x + (box.width * 3) / 4, box.y + box.height / 2);
+  await update(h, bare);
+  await h.page.keyboard.press("c");
+  expect(await h.doc()).toBe("前の字と今日昨c日と後ろの字。\n");
+  await h.page.close();
+});
+
 test("続けて2つの語で頼んだら、1つ目の選び直しが遅れて届いても当てない", async () => {
   const h = await start(PLAIN);
   const first = await ask(h, 4, 6);

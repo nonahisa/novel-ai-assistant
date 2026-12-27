@@ -2262,8 +2262,11 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   let notationAsk = 0;
   for (const kind of ["mousedown", "beforeinput", "compositionstart", "keydown"]) {
     document.addEventListener(kind, function (event) {
+      if (kind === "keydown") noteUndoKey(event);
       if (kind === "keydown" && !/^(Arrow|Home$|End$|Page)/.test(event.key || "")) return;
       if (kind === "mousedown" && onOwnScrollBar(event)) return;
+      // 取り消しのキーに続けてブラウザが出す知らせは、作者の次の手ではない
+      if (kind === "beforeinput" && /^history/.test(event.inputType || "")) return;
       if (event.target === write || compose.contains(event.target)) handActs++;
     }, true);
   }
@@ -2276,6 +2279,25 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     const x = event.clientX - box.left - face.clientLeft;
     const y = event.clientY - box.top - face.clientTop;
     return x < 0 || y < 0 || x >= face.clientWidth || y >= face.clientHeight;
+  }
+
+  /**
+   * 取り消し・やり直しのキーを押したときの handActs と時刻。戻った本文が届く前に作者が押した・打ったら、
+   * 戻した所へカーソルを連れ戻さない（連れ戻すと、押した所でない所へ字が入る。2026-12-27）
+   */
+  let undoKeyed = null;
+  function noteUndoKey(event) {
+    if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+    if (event.code !== "KeyZ" && event.code !== "KeyY") return;
+    undoKeyed = { acts: handActs, at: Date.now() };
+    // 取り消したあとに届く、前のルビ・傍点の選び直しは当てない
+    notationAskedAt = -1;
+  }
+  /** 取り消しで戻した所へ置いてよいか。キーでない道（メニュー）や、古いキーは見ない */
+  function undoCaretFits() {
+    const keyed = undoKeyed;
+    undoKeyed = null;
+    return keyed === null || Date.now() - keyed.at > 5000 || keyed.acts === handActs;
   }
 
   /** ルビ・傍点を頼むときに呼ぶ。返した番号を頼みに付ける（拡張機能が選び直しに付けて返す） */
@@ -5133,7 +5155,7 @@ ${SAVE_STATE_SOURCE}
     const want = writeWantSelect;
     writeWantSelect = null;
     const wanted =
-      want !== null && start === want.shownStart && end === want.shownEnd && textHash(text) === want.forText;
+      want !== null && handActs === notationAskedAt && start === want.shownStart && end === want.shownEnd && textHash(text) === want.forText;
     const kept =
       place !== null
         ? { start: place, end: place }
@@ -6728,7 +6750,7 @@ ${RESUME_WRITING_LABEL ? `
         カーソルが行くのが、ふつうのエディタと同じ振る舞いである。
       */
       const undoCaret =
-        typeof message.undoCaret === "number" ? message.undoCaret : null;
+        typeof message.undoCaret === "number" && undoCaretFits() ? message.undoCaret : null;
       if (composeOn) {
         // 記法そのものが変わったときは、本文が同じでも組み直す
         // （面を開いたまま原稿の種類が変わるのは稀だが、変わったら組みも変わる）
@@ -8782,6 +8804,8 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       const now = composeSelectionNow();
       const moved =
         now === null ||
+        // 傍点の語の中はどこも「語の頭」と数えるので、位置だけでは語の中を押したことが分からない
+        handActs !== notationAskedAt ||
         now.start !== composeWantSelectShown.start ||
         now.end !== composeWantSelectShown.end;
       if (moved && now !== null) {
@@ -9552,6 +9576,14 @@ ${LAST_LINE_NEWLINE_SOURCE}
     return null;
   }
 
+  /** 傍点が外れて語が字だけになったときの、控えた点の記法の位置。その字が在る所と違えば null */
+  function composeInsideBare(memo, before, after) {
+    if (memo === null || memo.text.slice(0, 2) !== "{{" || memo.text.slice(-2) !== "}}") return null;
+    const bare = memo.text.slice(2, -2);
+    const start = caretAcross(before, after, memo.start);
+    return after.slice(start, start + bare.length) === bare ? start + memo.inner : null;
+  }
+
   /** 組み直しの前に呼ぶ。返した関数を、組み直して記法の位置へ置いたあとに呼ぶ */
   function composeKeepInside(after, placed) {
     const selection = window.getSelection();
@@ -9574,7 +9606,11 @@ ${LAST_LINE_NEWLINE_SOURCE}
       const fixSpot = composeInsidePoint(fixMemo, before, after);
       if (hitSpot !== null) composeMouseHit = Object.assign({}, hit, hitSpot);
       if (fixSpot !== null) composeMouseFix = fixSpot;
-      if (spot === null) return;
+      if (spot === null) {
+        const bare = composeInsideBare(caret, before, after);
+        if (bare !== null) composeRestoreCaret({ start: bare, end: bare });
+        return;
+      }
       window.getSelection().collapse(spot.node, spot.offset);
       composeFitChunkSelection(true);
     };

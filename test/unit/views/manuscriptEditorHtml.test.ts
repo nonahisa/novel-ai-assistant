@@ -347,7 +347,7 @@ describe("日本語入力を壊さない", () => {
       };
       const run = new Function(
         "write",
-        CARET_FOLLOW_SOURCE + "let writeWantSelect = null;" + code.slice(start, end) + "return replaceKeepingCaret;"
+        CARET_FOLLOW_SOURCE + "let writeWantSelect = null; const handActs = 0, notationAskedAt = 0;" + code.slice(start, end) + "return replaceKeepingCaret;"
       )(write) as (text: string, undoCaret?: number) => void;
       run(after, undoCaret);
       return placed;
@@ -410,7 +410,7 @@ describe("日本語入力を壊さない", () => {
       const real = new Function(
         "write",
         CARET_FOLLOW_SOURCE +
-          "let writeWantSelect = null;" +
+          "let writeWantSelect = null; const handActs = 0, notationAskedAt = 0;" +
           cut("function textHash(", "function docHash()") +
           cut("function replaceKeepingCaret(", "function updateCount()") +
           "function select(message) { if (false) { " +
@@ -461,7 +461,7 @@ describe("日本語入力を壊さない", () => {
           "text",
           CARET_FOLLOW_SOURCE +
             hash +
-            `let composeWantSelect = want, composeWantSelectShown = shown; const compose = null, vscode = { postMessage() {} };
+            `const handActs = 0, notationAskedAt = 0; let composeWantSelect = want, composeWantSelectShown = shown; const compose = null, vscode = { postMessage() {} };
              const composeSelectionNow = () => shown, composeDomToNotation = () => before;` +
             rebuild +
             "return composeCaretForRebuild(text);"

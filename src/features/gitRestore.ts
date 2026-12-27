@@ -19,6 +19,7 @@ import {
 } from "../core/gitHistory";
 import { logFailure, redactSecrets, useLogFile } from "../core/logger";
 import { withProgress } from "../views/progress";
+import { saveDirtyDocumentsOf } from "./presave";
 import { cancelItem } from "../views/dialogs";
 import { whenNoticePicked } from "../views/notify";
 import { stopIfTooLargeToRecord } from "./largeFilesIgnore";
@@ -104,15 +105,98 @@ export async function restoreFromHistory(
     );
     return;
   }
-  if (commits.length === 1) {
+  // いちばん新しい記録のあとに変わった分があれば、その記録も戻し先になる（復元の記録に失敗したあとも、ここから元へ戻せる）
+  const now = await run(["status", "--porcelain", "--", "."], work.folderPath, 30_000);
+  const recorded = now.code === 0 && now.stdout.trim() === "";
+  if (commits.length === 1 && recorded) {
     vscode.window.showInformationMessage(
       "履歴が1件しかないため、戻せる状態がありません。"
     );
     return;
   }
 
-  const picked = await pickCommit(work, commits);
+  const picked = await pickCommit(work, recorded ? commits.slice(1) : commits);
   if (!picked) return;
+
+  /** いまの原稿を履歴へ残す。残せなければ、わけを知らせて false */
+  const keepNow = async (): Promise<boolean> => {
+    /*
+      **GitHub に送れない大きさのファイルがあれば、戻さない**（設計書5.5.21）。作業木を書き換える
+      前に見る。戻したあとの記録（3.）で初めて断ると、原稿は戻ったのに記録が無い
+    */
+    if (
+      await stopIfTooLargeToRecord(work.folderPath, run, {
+        step: "復元",
+        subject: work.title,
+        logFields: { 作品: work.title },
+        logFolder: work.folderPath,
+        works: deps.works ?? [work],
+        label: "大きすぎるファイルの案内",
+        // 「記録も送信もしませんでした」だけでは、戻したのかどうかが読めない
+        tail: "以前の状態へは戻していません。原稿には手を触れていません。",
+        again: "もう一度お試しください。",
+      })
+    ) {
+      return false;
+    }
+
+    // 1. 今の状態を退避する。戻したあとで「やっぱり元に」ができるようにする。
+    //    **残すものが無いときは、コミットは作られないが失敗でもない**
+    //    （`commitAll` が `nothingToCommit` を返す）。そのまま先へ進む
+    // 前の取り込みに取り残された書きかけがあると、下の記録のあとに git が原稿へ当て直す
+    useLogFile(work.folderPath);
+    await parkStrandedDraft(work.folderPath, run);
+    /*
+      **変わった分の有無は、始めに読んだ数で決めない。** 一覧や確かめの窓を開いたまま原稿へ戻って書けるので、
+      0件と読んだあとに保存された字が、控えの無いまま上書きされていた（2026-12-27）。残している間にも
+      自動保存は入るので、残す物が無くなるまで（3回まで）くり返す
+    */
+    for (let round = 0; round < 3; round++) {
+      // 画面にだけある字も、戻す前の原稿として残す。保存できなければ、わけは中で知らせてある
+      if (!(await saveDirtyDocumentsOf(work, "復元"))) return false;
+      const saved = await withProgress("いまの原稿を履歴へ残しています…", () =>
+        commitAll(
+          work.folderPath,
+          `復元の前に自動保存（${new Date().toLocaleString("ja-JP")}）`,
+          run,
+          // 消えた話を取り戻しに来た作者を、「まとめて消えた」で止めない（設計書5.5.22）。読めないときは止まる。
+          // GitHub へは、送る前の確かめで止まる
+          { acceptDeleted: "all", acceptMarkers: true }
+        )
+      );
+      if (!saved.ok) {
+        // **記録の直前に書き先を向ける**（0.43.3 と同じ）
+        useLogFile(work.folderPath);
+        logFailure("復元前の自動保存", {
+          作品: work.title,
+          詳細: saved.detail ?? "",
+        });
+        // **ボタンを待たない**（0.103.5）。復元は同期のコマンドの札の中で
+        // 走るので、待つと作者が閉じるまで自動の送り直しが控え続ける
+        whenNoticePicked(
+          vscode.window.showErrorMessage(
+            "いまの原稿を履歴へ残せなかったため、復元を中止しました。" +
+              "原稿には手を触れていません。" +
+              (saved.stopped && saved.detail ? `\n${saved.detail}` : (indexLockedText(saved.detail) ?? "")),
+            "ログを表示",
+            "閉じる"
+          ),
+          async (action) => {
+            if (action === "ログを表示") {
+              await vscode.commands.executeCommand("novelai.showLog");
+            }
+          },
+          { label: "復元の中止の案内", workFolder: work.folderPath }
+        );
+        return false;
+      }
+      if (saved.nothingToCommit) break;
+    }
+    return true;
+  };
+
+  // 変わるものは記録どうしで比べる。いちばん新しい記録へ戻すときは、記録していない変更が先に要る
+  if (picked.id === commits[0].id && !(await keepNow())) return;
 
   let plan: RestorePlan;
   try {
@@ -148,73 +232,7 @@ export async function restoreFromHistory(
   const confirmed = await confirmRestore(picked, plan);
   if (!confirmed) return;
 
-  /*
-    **GitHub に送れない大きさのファイルがあれば、戻さない**（設計書5.5.21）。作業木を書き換える
-    前に、ここで1回だけ見る。戻したあとの記録（3.）で初めて断ると、原稿は戻ったのに記録が無く、
-    しかも「戻しました」と出てしまう。下の `dirty` は既定の `status --porcelain` で数えるので
-    未追跡も数えるが、0 のときは 1. を飛ばしても 3. は必ず記録するので、`dirty` に関わらず見る
-  */
-  if (
-    await stopIfTooLargeToRecord(work.folderPath, run, {
-      step: "復元",
-      subject: work.title,
-      logFields: { 作品: work.title },
-      logFolder: work.folderPath,
-      works: deps.works ?? [work],
-      label: "大きすぎるファイルの案内",
-      // 「記録も送信もしませんでした」だけでは、戻したのかどうかが読めない
-      tail: "以前の状態へは戻していません。原稿には手を触れていません。",
-      again: "もう一度お試しください。",
-    })
-  ) {
-    return;
-  }
-
-  // 1. 今の状態を退避する。戻したあとで「やっぱり元に」ができるようにする。
-  //    **残すものが無いときは、コミットは作られないが失敗でもない**
-  //    （`commitAll` が `nothingToCommit` を返す）。そのまま先へ進む
-  // 前の取り込みに取り残された書きかけがあると、下の記録のあとに git が原稿へ当て直す
-  useLogFile(work.folderPath);
-  await parkStrandedDraft(work.folderPath, run);
-  const dirty = status.kind === "tracked" ? status.dirty : 1;
-  if (dirty > 0) {
-    const saved = await withProgress("いまの原稿を履歴へ残しています…", () =>
-      commitAll(
-        work.folderPath,
-        `復元の前に自動保存（${new Date().toLocaleString("ja-JP")}）`,
-        run,
-        // 消えた話を取り戻しに来た作者を、「まとめて消えた」で止めない（設計書5.5.22）。読めないときは止まる。
-        // GitHub へは、送る前の確かめで止まる
-        { acceptDeleted: "all", acceptMarkers: true }
-      )
-    );
-    if (!saved.ok) {
-      // **記録の直前に書き先を向ける**（0.43.3 と同じ）
-      useLogFile(work.folderPath);
-      logFailure("復元前の自動保存", {
-        作品: work.title,
-        詳細: saved.detail ?? "",
-      });
-      // **ボタンを待たない**（0.103.5）。復元は同期のコマンドの札の中で
-      // 走るので、待つと作者が閉じるまで自動の送り直しが控え続ける
-      whenNoticePicked(
-        vscode.window.showErrorMessage(
-          "いまの原稿を履歴へ残せなかったため、復元を中止しました。" +
-            "原稿には手を触れていません。" +
-            (saved.stopped && saved.detail ? `\n${saved.detail}` : (indexLockedText(saved.detail) ?? "")),
-          "ログを表示",
-          "閉じる"
-        ),
-        async (action) => {
-          if (action === "ログを表示") {
-            await vscode.commands.executeCommand("novelai.showLog");
-          }
-        },
-        { label: "復元の中止の案内", workFolder: work.folderPath }
-      );
-      return;
-    }
-  }
+  if (!(await keepNow())) return;
 
   // 2. 選んだ版の中身を書き戻す
   const restored = await withProgress("原稿を戻しています…", () =>
@@ -248,42 +266,39 @@ export async function restoreFromHistory(
 
   // 3. 戻したことを履歴に残す。残さないと、次の同期で
   //    「大量に変更された」とだけ見え、何が起きたのか分からなくなる
-  const recorded = await commitAll(
+  const noted = await commitAll(
     work.folderPath,
     `${picked.date} の状態に戻した（${picked.shortId}）`,
     run,
     // 消えるファイルは、戻す前の窓で名前を見せてある
     { acceptDeleted: "all", acceptMarkers: true }
   );
-  if (!recorded.ok) {
+  if (!noted.ok) {
     useLogFile(work.folderPath);
     logFailure("復元内容の記録", {
       作品: work.title,
-      詳細: recorded.detail ?? "",
+      詳細: noted.detail ?? "",
     });
   }
 
   // **ボタンを待たない**（0.103.5）。待つと、作者が閉じるまで復元のコマンドの
   // 札（同期の操作が走っている）が立ったままになり、自動の送り直しが控え続ける
   whenNoticePicked(
-    recorded.ok
+    noted.ok
       ? vscode.window.showInformationMessage(
           `${picked.date} の状態に戻しました。` +
             "元に戻したい場合は、もう一度「復元」で1つ前の日時を選んでください。",
           "GitHubへ送信",
           "閉じる"
         )
-      : // 記録が無いと、戻す前の原稿がいちばん新しい記録のままで、「復元」の一覧に出ない
+      : // 戻す前の原稿は、いちばん新しい記録として残っている（記録していない変更があるので、一覧に出る）
         vscode.window.showWarningMessage(
           `原稿は ${picked.date} の状態に戻りましたが、戻したことを履歴に残せませんでした。` +
-            (recorded.stopped && recorded.detail ? `\n${recorded.detail}\n` : (indexLockedText(recorded.detail) ?? "")) +
-            "戻す前の原稿は履歴に残っています。元に戻したい場合は、先に「保存・同期」で記録してから、「復元」で1つ前の日時を選んでください。",
-          "保存・同期",
+            (noted.stopped && noted.detail ? `\n${noted.detail}\n` : (indexLockedText(noted.detail) ?? "")) +
+            "戻す前の原稿は履歴に残っています。元に戻したい場合は、もう一度「復元」を押して、いちばん上の日時を選んでください。",
           "閉じる"
         ),
     async (action) => {
-      // 「GitHubへ送信」は送るだけで、記録はしない
-      if (action === "保存・同期") await vscode.commands.executeCommand("novelai.saveAndSync");
       if (action === "GitHubへ送信") {
         // いま復元した作品を送る。引数無しだと作品選択からやり直させる
         await vscode.commands.executeCommand("novelai.gitPush", {
@@ -313,10 +328,9 @@ function stopForIgnored(work: WorkEntry, picked: CommitEntry, files: readonly st
 
 async function pickCommit(
   work: WorkEntry,
-  commits: CommitEntry[]
+  /** 戻し先。いまの状態と同じ記録は入れない */
+  candidates: CommitEntry[]
 ): Promise<CommitEntry | undefined> {
-  // 先頭は「今の状態」そのものなので、戻し先には出さない
-  const candidates = commits.slice(1);
   const picked = await showQuickPickKeepingFocus(
     [
       ...candidates.map((commit) => ({
