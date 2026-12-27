@@ -20,7 +20,7 @@ import { timestampedFileNameCandidates } from "../core/timestampedFileName";
 import { cloneRepository, cloneWithGh } from "../core/gitClone";
 import { runSerialized } from "../core/ledgerQueue";
 import { readLedgerText } from "../core/ledgerRead";
-import { isNotFound } from "../core/fileRead";
+import { isFileAbsent } from "../core/fileRead";
 import { FileLockStore } from "../core/fileLockStore";
 import { ProposalStore } from "../core/proposalStore";
 import { ProposerLoginStore } from "../core/proposerLogins";
@@ -221,7 +221,7 @@ async function exists(target: string): Promise<boolean> {
     await vscode.workspace.fs.stat(path.toUri(target));
     return true;
   } catch (error) {
-    if (isNotFound(error)) return false;
+    if (isFileAbsent(error)) return false;
     throw unreadable(target, error);
   }
 }
@@ -1020,7 +1020,7 @@ async function unrecordedFiles(folder: string, touches: Touches, run: GitCommand
       found.set(file, await bytesOf(folder, file));
     } catch (error) {
       // 直に消した物は、控えるものが無い（同じ名前のフォルダーに替わったときは、中の物が別に並ぶ）。在るのに読めないなら止める
-      if (!isNotFound(error) && !(await isFolder(path.join(folder, ...file.split("/"))))) throw error;
+      if (!isFileAbsent(error) && !(await isFolder(path.join(folder, ...file.split("/"))))) throw error;
     }
   }
   return found;

@@ -454,6 +454,24 @@ describe("編集用リポジトリの立ち直り", { timeout: REAL_GIT_TIMEOUT_
       ]);
     });
 
+    test("途中のフォルダーがファイルに替わった道を「フォルダーではない」と返す機械（Mac）でも、消える物を控える", async () => {
+      const { readFile, stat } = workspace.fs;
+      const likeMac = <T>(real: (uri: never) => PromiseLike<T>) =>
+        async (uri: { fsPath: string }): Promise<T> => {
+          try {
+            return await real(uri as never);
+          } catch (error) {
+            const parent = await fsp.stat(nodePath.dirname(uri.fsPath)).catch(() => undefined);
+            throw parent?.isFile() ? new FileSystemError(uri.fsPath, "FileNotADirectory") : error;
+          }
+        };
+      Object.assign(workspace.fs, { readFile: likeMac(readFile as never), stat: likeMac(stat as never) });
+      await fsp.rm(nodePath.join(folder, "本文"), { recursive: true });
+      await put(folder, "本文", "フォルダーと同じ名前のファイルに書いた");
+      await send();
+      expect(await kept()).toEqual([{ 本文: "フォルダーと同じ名前のファイルに書いた" }]);
+    });
+
     test("送っている間に、同期から外した資料を作品で直しても、控えは増えない", async () => {
       const memo = "設定/下書き.memo";
       await put(source, memo, "0");

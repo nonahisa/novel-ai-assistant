@@ -166,6 +166,18 @@ export function isNotFound(error: unknown): boolean {
   return code === "ENOENT" || code === "FileNotFound";
 }
 
+/**
+ * **ファイル1つ**を読んだ・見たときの「そこには無い」。
+ *
+ * 途中のフォルダーがファイルに替わっていると、Windows は「見つからない」、Mac と Linux は
+ * 「フォルダーではない」を返す。どちらも、その道にファイルは無い。
+ * フォルダーの一覧には使わない（ファイルを一覧しようとしただけでも、同じ答えが返る）。
+ */
+export function isFileAbsent(error: unknown): boolean {
+  const code = (error as { code?: unknown } | null | undefined)?.code;
+  return isNotFound(error) || code === "ENOTDIR" || code === "FileNotADirectory";
+}
+
 /** `vscode.workspace.fs` で読む（ブラウザ版と、URI の場所はこちら） */
 const vscodeReader: FileReader = {
   async readFile(filePath) {

@@ -97,6 +97,8 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
   const run = new Function(
     "env",
     `
+    // 語ごとのキーは機械で違う。Mac で流しても同じキーで確かめる
+    const navigator = { platform: "Win32" };
     const timers = [];
     let now = 0;
     function setTimeout(fn, ms) { const t = { fn, at: now + (ms || 0) }; timers.push(t); return t; }
