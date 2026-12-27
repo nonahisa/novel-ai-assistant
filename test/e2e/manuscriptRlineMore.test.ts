@@ -23,6 +23,9 @@ const EPISODE = "001_右傍線の続き.md";
 const FIRST = "駅で待つ。朝の雨。";
 const LONG = "長い段落を折り返すまで書き続ける。".repeat(16);
 const READ = "【読んでいた所】";
+/** 語ごとに消すキーの修飾。Mac は Option */
+const MAC = process.platform === "darwin";
+const WORD = MAC ? "Alt" : "Control";
 const LINES = [FIRST, LONG, ...Array.from({ length: 60 }, () => "　濡れた舗道に足音が返る。"), READ, ...Array.from({ length: 60 }, () => "　喫茶店は灯りを落としていた。")];
 const TEXT = `${LINES.join("\n")}\n`;
 
@@ -92,12 +95,13 @@ test("右傍線の入力欄：折り返した列の Home と ←→、語ごと�
       await press(session, frame, "ArrowLeft", heads[1], "← で次の列の頭へ");
 
       await clickBefore(session, frame, 0);
-      await press(session, frame, "Control+ArrowDown", 1, "Ctrl＋↓ で「駅」のうしろへ");
-      await session.page.keyboard.press("Control+Delete");
-      await session.page.keyboard.press("Control+Backspace");
+      // Mac の Option＋↑↓ は「前の話・次の話」（README のキー操作の表）なので、語ごとの移動は無い。1字の語なので ↓ で同じ所へ行く
+      await press(session, frame, MAC ? "ArrowDown" : "Control+ArrowDown", 1, "「駅」のうしろへ");
+      await session.page.keyboard.press(`${WORD}+Delete`);
+      await session.page.keyboard.press(`${WORD}+Backspace`);
       const erased = TEXT.replace("駅で待つ。", "待つ。");
       await waitUntil(async () => frame.evaluate(() => (document.getElementById("write") as HTMLTextAreaElement).value.startsWith("待つ。")), "語ごとに消えた");
-      await session.page.keyboard.press("Control+S");
+      await session.page.keyboard.press("ControlOrMeta+S");
       await waitUntil(async () => (await readEpisode(session)) === erased, "語ごとに消した字だけがファイルから消える", 15_000);
 
       await frame.evaluate(() => {
@@ -111,7 +115,7 @@ test("右傍線の入力欄：折り返した列の Home と ←→、語ごと�
         span.dispatchEvent(new DragEvent("drop", init));
       });
       await waitUntil(async () => frame.evaluate(() => (document.getElementById("write") as HTMLTextAreaElement).value.includes("【落】")), "落とした字が欄に入る");
-      await session.page.keyboard.press("Control+S");
+      await session.page.keyboard.press("ControlOrMeta+S");
       await waitUntil(async () => (await readEpisode(session)) === erased.replace("待つ。", "待つ。【落】"), "落とした点へ1度だけ入る", 15_000);
     },
     RIGHT
