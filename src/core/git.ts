@@ -74,6 +74,22 @@ function withFreshListing(args: string[]): string[] {
 }
 
 /**
+ * 渡した道を、git に**字のとおりに**読ませるか。
+ *
+ * git は道の中の `[2]` や `*` を「当てはまる名前ぜんぶ」と読むので、`第[2]話.txt` だけのつもりの命令が
+ * `第2話.txt` にも当たり、別の話の直しや話そのものを消していた（2026-12-27）。呼ぶ所ごとに印を付けると
+ * 付け忘れるので、ここで決める。`:(glob)`・`:/` のように、呼ぶ側が読み方を書いてあるときは、それに任せる。
+ * `check-ignore` はこの指定を受け付けない（渡した道を、もともと字のとおりに読む）
+ */
+export function readsPathsLiterally(args: readonly string[], input = ""): boolean {
+  if (args[0] === "check-ignore") return false;
+  const mark = args.indexOf("--");
+  const listed = args.includes("--pathspec-from-file=-") ? input.split(String.fromCharCode(0)) : [];
+  const given = [...(mark < 0 ? [] : args.slice(mark + 1)), ...listed];
+  return given.length > 0 && !given.some((one) => one.startsWith(":"));
+}
+
+/**
  * gitを1回だけ起こす（やり直しはしない。`runGit` がこれを包む）。
  *
  * **シェルを介さない**（`execFile`）。作品フォルダーのパスには空白も
@@ -106,6 +122,7 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
           // 断らせていた（2026-11-07）。失うのは stat の覚えの書き戻しだけで、
           // 答えは変わらない
           GIT_OPTIONAL_LOCKS: "0",
+          ...(readsPathsLiterally(args, options?.input) ? { GIT_LITERAL_PATHSPECS: "1" } : {}),
         },
         // 巨大な出力でメモリを食わないよう上限を置く
         maxBuffer: options?.maxOutput ?? 4 * 1024 * 1024,
