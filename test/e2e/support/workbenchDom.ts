@@ -505,6 +505,33 @@ export async function pressWorkbenchKey(page: Page, chord: string): Promise<void
 }
 
 /**
+ * 焦点が WebView の中にあるとき、それがどの画面かの一言（失敗の文に添える。2026-12-27）。無ければ空。
+ *
+ * WebView の iframe は列の部品の外に重ねて置かれるので、親をたどっても原稿か左の列のメニュー・相談かが
+ * 分からない。**見えている場所が重なる列**（と、左の列なら区画の見出し）で言い分ける
+ */
+export async function focusedWebviewPlace(page: Page): Promise<string> {
+  return page
+    .evaluate(() => {
+      const active = document.activeElement;
+      if (!active || active.tagName !== "IFRAME") return "";
+      const box = active.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      const covers = (element: Element) => {
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.height > 0 && rect.left <= x && x <= rect.right && rect.top <= y && y <= rect.bottom;
+      };
+      if (box.width === 0 || box.height === 0) return "隠れている WebView";
+      const part = Array.from(document.querySelectorAll(".part")).find(covers)?.id || "どの列でもない所";
+      const pane = Array.from(document.querySelectorAll(".pane")).find(covers)?.querySelector(".pane-header")?.textContent?.trim() ?? "";
+      const tab = part.includes("editor") ? document.querySelector(".tab.active")?.getAttribute("aria-label") ?? "" : "";
+      return `${part}${pane ? `（${pane.slice(0, 30)}）` : ""}${tab ? `（前のタブ：${tab.slice(0, 40)}）` : ""} の WebView`;
+    })
+    .catch(() => "");
+}
+
+/**
  * 本体の焦点がいまどこにあるかの一言（失敗の文に添える。2026-11-07）。
  * 要素の名前・class の頭・aria-label と、どのビュー（`.pane` の見出し）や列の中かを返す
  */
@@ -679,9 +706,11 @@ export async function quickInputWaitContext(page: Page): Promise<string> {
   const title = await quickPickTitle(page).catch(() => undefined);
   const menu = await contextMenuOpen(page);
   const watched = await readQuickInputWatch(page);
+  const webview = await focusedWebviewPlace(page);
   return (
     `（出ている知らせ：${JSON.stringify(toasts)}／確認の窓：${dialog ?? "なし"}` +
     `／選ぶ画面の題：${title ?? "なし"}／品書き：${menu ? "開いたまま" : "閉じた"}` +
+    (webview === "" ? "" : `／焦点：${webview}`) +
     (watched === undefined ? "" : `／押してからの移り変わり：${watched}`) +
     `）`
   );

@@ -30,7 +30,7 @@ import { openEpisode } from "./support/manuscriptFrame";
 import { expandTreeRow, showSidebar, SIDEBAR_LAUNCH, treeRowLabels } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
-import { closeDialog, dialogText, quickPickTitle } from "./support/workbenchDom";
+import { closeDialog, dialogText, focusedWebviewPlace, quickPickTitle } from "./support/workbenchDom";
 import { CHECK_TYPOS_PRESS } from "./support/keys";
 
 const EPISODES = [
@@ -102,7 +102,8 @@ test("作品一覧の作品の行・検索の欄に焦点があると Ctrl+Alt+T
       await expandTreeRow(page, E2E_WORK_TITLE);
       await waitUntil(async () => (await treeRowLabels(page)).some((label) => label.startsWith("第2話")), "作品の下に話が並ぶ");
       const focus = await focusWhere(page);
-      expect(focus.part, `焦点：${JSON.stringify(focus)}`).toBe("workbench.parts.sidebar");
+      // Mac で1回、焦点が WebView の中にあって落ちた（2026-12-27）。原稿か左の列のメニューかを文に残す
+      expect(focus.part, `焦点：${JSON.stringify(focus)} ${await focusedWebviewPlace(page)}`).toBe("workbench.parts.sidebar");
       await expectTypoKeyIgnored(page, "作品の行");
 
       // 対照：同じ焦点から、when の無いキーは本体に届く（「届かなかった」のでなく「when が止めた」）
