@@ -294,4 +294,17 @@ describe("字のコピーとの違いを黙らせない", () => {
     // 字下げの無い箇条書きでは知らせない
     expect(buildNoteHtml("- 一\n- 二").notices).toEqual([]);
   });
+
+  test("番号つきの途中に画像があっても、画像のあとの番号を続きから始め、note で確かめるよう知らせる（Issue #6）", () => {
+    const text = ["1. 一", "2. 二", "", "![猫](a.png)", "", "3. 三", "4) 四"].join("\n");
+    const { html, notices } = buildNoteHtml(text, { refs: ["1"] });
+    expect(html).toBe('<ol><li>一</li><li>二</li></ol><img data-ref="1"><ol start="3"><li>三</li><li>四</li></ol>');
+    expect(notices).toEqual([NOTE_ENVELOPE_NOTICES.numberStart]);
+    // 1から始まる一覧・点の一覧では付けず、知らせもしない
+    expect(buildNoteHtml("1. 一\n5. 二\n\n- 点").html).toBe("<ol><li>一</li><li>二</li></ol><ul><li>点</li></ul>");
+    expect(buildNoteHtml("1. 一\n5. 二").notices).toEqual([]);
+    // 頭の 0 は数として読む。html の数に収まらない長さの数字には付けない
+    expect(buildNoteHtml("007. 一").html).toBe('<ol start="7"><li>一</li></ol>');
+    expect(buildNoteHtml("12345678901. 一").html).toBe("<ol><li>一</li></ol>");
+  });
 });

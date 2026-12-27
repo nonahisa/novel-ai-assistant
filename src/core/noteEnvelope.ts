@@ -7,6 +7,7 @@ import {
   noteHeadingLevel,
   noteItemLines,
   noteParagraphsOf,
+  noteStartAttribute,
   notePiecesOf,
   parseNoteBlocks,
   titleBlockIndex,
@@ -39,8 +40,8 @@ import type { MemoMarkers } from "./sceneMemo";
  * ## タグはヘルパーが残すものだけ
  *
  * h2・h3・p・br・strong・blockquote・hr・ul・ol・li・pre・code・a（https の href だけ）と
- * `<img data-ref>`（ヘルパーの `common/richText.js` の `KEEP`）。属性は a の href と img の
- * data-ref だけ。**img は段落の外に置く**——段落の中に置くと、ヘルパーが段落を閉じて
+ * `<img data-ref>`（ヘルパーの `common/richText.js` の `KEEP`）。属性は a の href・img の
+ * data-ref と、1から始まらない ol の start だけ（start はヘルパー 1.5.0 までは落ちる）。**img は段落の外に置く**——段落の中に置くと、ヘルパーが段落を閉じて
  * 開き直し、空の殻が残る。
  *
  * VS Code API には依存しない（純粋関数。画像のファイルを読む道は呼ぶ側から渡す）。
@@ -52,6 +53,9 @@ export const NOTE_ENVELOPE_NOTICES = {
     "取り消し線はヘルパー経由では入りません（印を外して字だけにしました。要るときは note で文字を選んで取り消し線を付けてください）",
   link: "https:// で始まらないリンクは、字だけにしました（リンクにはなりません）",
   nestedList: "字下げした箇条書きは、ヘルパー経由では1段に並べました（入れ子にするときは note で字下げしてください）",
+  // 投稿ヘルパーは 1.5.0 まで、番号の始まり（`start`）を落とす
+  numberStart:
+    "番号つきの箇条書きに、1以外の番号から始まる所があります。note に入れると1に戻ることがあるので、note の画面で番号を確かめてください",
 } as const;
 
 /** 本文に置いた画像（画像だけの行）1つ。出てきた順に並ぶ */
@@ -322,9 +326,11 @@ export function buildNoteHtml(
         const tag = block.ordered ? "ol" : "ul";
         // 入れ子（字下げした項目）は組めないので平らにし、そう知らせる（黙って形を変えない）
         if (block.nested) notices.add(NOTE_ENVELOPE_NOTICES.nestedList);
+        const start = block.ordered ? noteStartAttribute(block.start) : "";
+        if (start !== "") notices.add(NOTE_ENVELOPE_NOTICES.numberStart);
         // 項目の中の改行は <br>。尻の中身の無い続き（Shift+Enter を押しただけの行）は落とす
         push(
-          `<${tag}>${block.items
+          `<${tag}${start}>${block.items
             .map((item) => `<li>${noteItemLines(item).map(inline).join("<br>")}</li>`)
             .join("")}</${tag}>`
         );

@@ -5,8 +5,10 @@ import {
   NOTE_NEAR_MIN_CHARS,
   noteBodyNearness,
   noteBodyPlain,
+  sameAsSentToNote,
   sameNoteTitle,
 } from "../../../src/core/noteArticleMatch";
+import { noteBackupBody } from "../../../src/core/noteBackupHtml";
 import { ESSAYS, REPORTS, returnedFromNote, THIN_REPORTS, type ReturnedChange } from "../support/noteArticleSamples";
 
 /**
@@ -93,5 +95,18 @@ describe("題", () => {
 
   test("題も中身も違えば当たらない", () => {
     expect(matchNoteArticle(arrived, { text: `# 進みぐあい（4）\n\n${REPORTS.辞書}`, fileName: "2026-12-05.md" })).toBeUndefined();
+  });
+});
+
+describe("note へ出した形にして比べる（sameAsSentToNote）", () => {
+  const same = (text: string, html: string, images: { ref: string; url: string }[] = []) =>
+    sameAsSentToNote({ text, fileName: "a.md" }, { title: "", body: noteBackupBody(html, images as never).text });
+
+  test("番号つきの途中に画像がある記事：番号が1に戻って届いても、同じ記事のまま", () => {
+    const local = "1. 一\n2. 二\n\n![猫](画像/a.png)\n\n3. 三";
+    const image = [{ ref: "1", url: "https://assets.example.com/a.png" }];
+    expect(same(local, '<ol><li><p>一</p></li><li><p>二</p></li></ol><img data-ref="1"><ol><li><p>三</p></li></ol>', image)).toBe(true);
+    expect(same(local, '<ol><li><p>一</p></li><li><p>二</p></li></ol><img data-ref="1"><ol start="3"><li><p>三</p></li></ol>', image)).toBe(true);
+    expect(same(local, '<ol><li><p>一</p></li><li><p>二</p></li></ol><img data-ref="1"><ol><li><p>四</p></li></ol>', image)).toBe(false);
   });
 });

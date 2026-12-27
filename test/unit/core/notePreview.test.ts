@@ -220,6 +220,13 @@ describe("貼ったときの形と、見た目を揃える", () => {
     );
   });
 
+  it("番号つきは、書いてある最初の番号から始める（途中に画像があっても続きの番号）", () => {
+    expect(renderNotePreview("3. 三\n4. 四")).toBe(
+      '<ol class="note-list" start="3"><li class="note-item">三</li><li class="note-item">四</li></ol>'
+    );
+    expect(renderNotePreview("1. 一")).toBe('<ol class="note-list"><li class="note-item">一</li></ol>');
+  });
+
   it("項目の続きは項目の中の改行。尻の中身の無い続きは出さない", () => {
     expect(renderNotePreview("- ご\n  ろく\n  ")).toBe(
       '<ul class="note-list"><li class="note-item">ご<br>ろく</li></ul>'

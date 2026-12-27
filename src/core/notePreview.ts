@@ -6,6 +6,7 @@ import {
   noteHeadingLevel,
   noteItemLines,
   noteParagraphsOf,
+  noteStartAttribute,
   notePiecesOf,
   noteTocEntries,
   parseNoteBlocks,
@@ -163,7 +164,8 @@ function renderBlock(
         })
         .join("");
       const tag = block.ordered ? "ol" : "ul";
-      return `<${tag} class="note-list">${items}</${tag}>`;
+      const start = block.ordered ? noteStartAttribute(block.start) : "";
+      return `<${tag} class="note-list"${start}>${items}</${tag}>`;
     }
 
     case "code":

@@ -106,8 +106,11 @@ export type NoteBlock =
   | { kind: "heading"; level: number; text: string; raw: string[] }
   | { kind: "rule"; raw: string[] }
   | { kind: "quote"; lines: string[]; raw: string[] }
-  /** items は項目ごとの行（2つ目からは項目の中の改行のあと）。nested は字下げした項目があるか */
-  | { kind: "list"; ordered: boolean; items: string[][]; nested: boolean; raw: string[] }
+  /**
+   * items は項目ごとの行（2つ目からは項目の中の改行のあと）。nested は字下げした項目があるか。
+   * start は番号つきの最初の番号（`noteListStart`）
+   */
+  | { kind: "list"; ordered: boolean; start: number; items: string[][]; nested: boolean; raw: string[] }
   | { kind: "code"; lang: string; lines: string[]; raw: string[] }
   | { kind: "image"; alt: string; src: string; raw: string[] }
   | { kind: "embed"; url: string; raw: string[] }
@@ -603,7 +606,21 @@ function listAt(
     raw.push(line);
     at += 1;
   }
-  return { block: { kind: "list", ordered, items, nested, raw }, next: at };
+  return { block: { kind: "list", ordered, start: noteListStart(lines[from]), items, nested, raw }, next: at };
+}
+
+/** 番号つきの行に書いてある番号。番号が無いか、html の数に収まらない長さなら 1 */
+export function noteListStart(line: string): number {
+  const digits = /^\s*(\d{1,9})[.)]/.exec(line);
+  return digits ? Number(digits[1]) : 1;
+}
+
+/**
+ * 番号つきの一覧の開きのタグに付ける属性。**1から始まらないときだけ付ける**（途中に画像などがあると一覧が
+ * 分かれ、付けないと2つ目が1に戻る。Issue #6）。ヘルパーへ渡す html と［貼り付け後］が同じものを使う
+ */
+export function noteStartAttribute(start: number): string {
+  return start === 1 ? "" : ` start="${start}"`;
 }
 
 /** note に貼った形の並びの1つ。paragraph は1つの段落（行の並び。空なら空の段落） */
