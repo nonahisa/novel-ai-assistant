@@ -2258,12 +2258,15 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    *
    * **右の線の欄（#rline）は、打った字をここで数えられない。** 字と変換は EditContext に届いて beforeinput が
    * 立たず、Enter や消すキーは欄が自前で入れる。それぞれの受け口で数える（rlMount・欄の keydown）
+   *
+   * **貼り付け・切り取り・落とすも数える。** 組んで書く面と右の線の欄は、これを自前で受けて字を入れるので、
+   * beforeinput が立たない
    */
   let handActs = 0;
   let notationAskedAt = 0;
   /** ルビ・傍点の頼みの番号。続けて頼んだとき、前の頼みの選び直しを後の頼みの分と取り違えない */
   let notationAsk = 0;
-  for (const kind of ["mousedown", "beforeinput", "compositionstart", "keydown"]) {
+  for (const kind of ["mousedown", "beforeinput", "compositionstart", "keydown", "paste", "cut", "drop"]) {
     document.addEventListener(kind, function (event) {
       if (kind === "keydown") noteUndoKey(event);
       if (kind === "keydown" && !/^(Arrow|Home$|End$|Page)/.test(event.key || "")) return;
@@ -11127,6 +11130,8 @@ ${RIGHT_IME_LINE_SOURCE}
   function rlPasteWhenSettled(plain) {
     rlMoveWhenSettled(function () {
       rline.focus();
+      // 拡張機能から届いた字なので、貼り付けの知らせは立っていない（handActs の説明）
+      handActs++;
       rlSession.insert(plain);
     }, "変換の途中なので、貼り付けていません。変換を確定してから、もう一度貼り付けてください");
   }

@@ -73,6 +73,21 @@ async function pressFirst(h: Harness, face: Face): Promise<void> {
   await h.page.mouse.click(box.x + box.width / 2, box.y + box.height / 5);
 }
 
+/** 貼る・切り取るを、クリップボードに触らずに起こす */
+const clip = (h: Harness, face: Face, type: "paste" | "cut" | "drop", text: string): Promise<void> =>
+  h.view.evaluate(([id, kind, plain]) => {
+    const data = new DataTransfer();
+    if (kind !== "cut") data.setData("text/plain", plain);
+    const init = { bubbles: true, cancelable: true };
+    const at = document.getElementById(id) as HTMLElement;
+    const box = at.getBoundingClientRect();
+    at.dispatchEvent(
+      kind === "drop"
+        ? new DragEvent("drop", { ...init, dataTransfer: data, clientX: box.right - 2, clientY: box.top + 2 })
+        : new ClipboardEvent(kind, { ...init, clipboardData: data })
+    );
+  }, [face.id, type, text] as const);
+
 for (const face of FACES) {
   test(`${face.name}：Ctrl+Z だけなら、戻した所へ置く。続けて2回でも、最後に戻した所へ置く`, async () => {
     const h = await start(face, TWO);
@@ -195,5 +210,62 @@ test("右の線の欄で傍点を頼んでも、いままでどおり頼みが�
   await say(h, { type: "select", ask: 1, start: 7, end: 9, forText: screenTextHash(ONE) });
   await h.page.keyboard.press("b");
   expect(await h.doc()).toBe(`一b${ONE.slice(1)}`);
+  await h.page.close();
+});
+
+for (const face of [FACES[1], FACES[2], FACES[3], FACES[4]]) {
+  for (const type of ["paste", "drop"] as const) {
+    test(`${face.name}：Ctrl+Z のあと、戻った本文が届く前に${type === "paste" ? "貼った" : "落とした"}字の続きへ打つ`, async () => {
+      const h = await start(face, ONE);
+      await undo(h);
+      await clip(h, face, type, "貼");
+      expect(await h.doc()).toBe(`貼${ONE}`);
+      await update(h, face, `貼${NONE}`, { undoCaret: BACK + 1 });
+      await h.page.keyboard.press("b");
+      expect(await h.doc()).toBe(`貼b${NONE}`);
+      await h.page.close();
+    });
+  }
+}
+
+for (const face of [FACES[1], FACES[3], FACES[4]]) {
+  test(`${face.name}：Ctrl+Z のあと、戻った本文が届く前に切り取ったら、切り取った所へ打つ`, async () => {
+    const h = await start(face, ONE);
+    await h.view.evaluate(() => (window as unknown as Page).composeSelect(0, 1));
+    await undo(h);
+    await clip(h, face, "cut", "");
+    expect(await h.doc()).toBe(ONE.slice(1));
+    await update(h, face, NONE.slice(1), { undoCaret: BACK - 1 });
+    await h.page.keyboard.press("b");
+    expect(await h.doc()).toBe(`b${NONE.slice(1)}`);
+    await h.page.close();
+  });
+
+  test(`${face.name}：貼ったあとに傍点を頼んでも、いままでどおり付けた語を選び直す`, async () => {
+    const h = await start(face, NONE);
+    await clip(h, face, "paste", "貼");
+    expect(await h.doc()).toBe(`貼${NONE}`);
+    await h.view.evaluate(() => (window as unknown as Page).composeSelect(1, 3));
+    await say(h, { type: "askNotation", kind: "emphasis" });
+    const ask = await h.view.evaluate(() => (window as unknown as Page).HARNESS.sent.filter((m) => m.type === "emphasis").pop()?.ask);
+    const marked = `貼{{一行}}${NONE.slice(2)}`;
+    await say(h, { type: "select", ask, start: 1, end: 7, forText: screenTextHash(marked) });
+    await update(h, face, marked);
+    expect(await h.view.evaluate(() => String(window.getSelection() ?? ""))).toBe("一行");
+    await h.page.close();
+  });
+}
+
+test("右の線の欄：Ctrl+Z のあと、貼り付けの知らせが立たずに拡張機能から届いた字の続きへ打つ", async () => {
+  const h = await start(RIGHT, ONE);
+  await undo(h);
+  // この面の中の命令ではクリップボードを読めない（断られる）ので、欄は拡張機能へ頼む
+  await h.view.evaluate(() => void document.execCommand("paste"));
+  expect(await h.view.evaluate(() => (window as unknown as Page).HARNESS.sent.map((m) => m.type))).toContain("clipboardRead");
+  await say(h, { type: "clipboardText", text: "貼" });
+  expect(await h.doc()).toBe(`貼${ONE}`);
+  await update(h, RIGHT, `貼${NONE}`, { undoCaret: BACK + 1 });
+  await h.page.keyboard.press("b");
+  expect(await h.doc()).toBe(`貼b${NONE}`);
   await h.page.close();
 });
