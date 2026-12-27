@@ -2,14 +2,15 @@ import { keysForHost } from "../core/keyLabels";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { hasUnsavedEdits } from "../core/documentDirty";
-import { saveDocument } from "../core/documentSave";
+import { fileHolds, saveDocument } from "../core/documentSave";
+import { toLf } from "../core/eolSpace";
 import { fromUri } from "../core/paths";
 import { cachedMemoMarkersForPath, readMemoMarkers } from "../core/memoMarkerStore";
 import { DEFAULT_MEMO_MARKERS } from "../core/memoMarkers";
 import * as path from "../core/paths";
 import { isPlainTextManuscript } from "../core/markdownConversion";
 import { notationModeFor } from "../core/manuscriptRender";
-import { convertFolder, convertOne } from "./markdownConvert";
+import { alreadyMarkdown, convertFolder, convertOne } from "./markdownConvert";
 import {
   describeSiteNotation,
   findEmphasisSpans,
@@ -155,39 +156,91 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   if (!answer) return undefined;
 
   // 未保存のまま名前を替えると、打ちかけの字が、もう無い .txt のタブに取り残される
-  if (hasUnsavedEdits(editor.document) && (await saveDocument(editor.document)).pending) {
-    void vscode.window.showWarningMessage(
-      "まだ保存していない字があるため、.md にしていません。保存してから、もう一度押してください。"
-    );
-    return undefined;
+  const whole = answer !== "このファイルを .md にする";
+  const unsaved = vscode.workspace.textDocuments.filter(
+    (document) =>
+      document !== editor.document &&
+      whole &&
+      isPlainTextManuscript(fromUri(document.uri)) &&
+      path.isSamePath(path.dirname(fromUri(document.uri)), path.dirname(filePath)) &&
+      hasUnsavedEdits(document)
+  );
+  if (hasUnsavedEdits(editor.document)) unsaved.unshift(editor.document);
+  for (const document of unsaved) {
+    const name = path.basename(fromUri(document.uri));
+    // もう .md に替わった話の .txt を保存すると、.txt が復活して同じ話が2つになる
+    const already = await alreadyMarkdown(fromUri(document.uri));
+    if (already !== undefined) {
+      void vscode.window.showWarningMessage(
+        `${name} は、もう ${path.basename(already)} に替わっています。${name} のタブに残っている、保存していない字を ${path.basename(already)} へ写してから、もう一度押してください。`
+      );
+      return undefined;
+    }
+    if ((await saveDocument(document)).pending) {
+      void vscode.window.showWarningMessage(
+        `${name} にまだ保存していない字があるため、.md にしていません。保存してから、もう一度押してください。`
+      );
+      return undefined;
+    }
   }
   const selection = editor.selection;
   const before = editor.document.getText();
 
-  const converted =
-    answer === "このファイルを .md にする"
-      ? await convertOne(filePath)
-      : await convertFolder(filePath);
+  const converted = whole ? await convertFolder(filePath) : await convertOne(filePath);
   if (!converted) return undefined;
+  // まとめて替えたとき、この話だけ替えられずにほかの話が返ることがある（わけは知らせてある）。別の話へ付けない
+  const stem = (name: string): string => path.basename(name).slice(0, -path.extname(name).length).toLowerCase();
+  if (stem(converted) !== stem(filePath)) return undefined;
+  // 替えている間に打った字は .md へ入っていない
+  if (hasUnsavedEdits(editor.document) || editor.document.getText() !== before) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} に替えている間に打った字が、元の .txt のタブに残っています。${path.basename(converted)} へ写してください。`
+    );
+    return undefined;
+  }
 
   // 変換した .md を開き直す。作者は続きを書こうとしている
   const document = await vscode.workspace.openTextDocument(
     path.toUri(converted)
   );
-  const opened = await vscode.window.showTextDocument(document);
+  if (!(await showsFile(document, converted))) {
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} の読み直しが終わっていないため、続きをしていません。少し待ってから、選び直してもう一度押してください。`
+    );
+    return undefined;
+  }
+  // 選んでいなければ、選ばない形のまま開く（渡さないと、前に .md で選んでいた所が戻り、そこへ付く）
+  if (selection.isEmpty) return vscode.window.showTextDocument(document, { selection });
   /*
     **選んだ所までの字が前と同じときだけ、同じ場所を選び直す。** 替えるときに中のルビの
     書き方を直すと字がずれ、もう .md になっていた話では中身そのものが違うことがある。
     前の範囲のまま当てると、選んでいない字に傍点が付く（2026-12-27）
   */
-  if (textUpTo(before, selection.end) !== textUpTo(opened.document.getText(), selection.end)) {
-    if (selection.isEmpty) return opened;
+  const samePlace = (opened: vscode.TextEditor): boolean =>
+    textUpTo(before, selection.end) === textUpTo(opened.document.getText(), selection.end);
+  const opened = await vscode.window.showTextDocument(document);
+  // 開いている間にも打てるので、選び直したあとにもう一度比べる
+  const selected = samePlace(opened) ? await vscode.window.showTextDocument(document, { selection }) : undefined;
+  if (selected === undefined || !samePlace(selected)) {
     void vscode.window.showInformationMessage(
       `${path.basename(converted)} を開きました。文字の位置が変わったので、もう一度選び直してから押してください。`
     );
     return undefined;
   }
-  return vscode.window.showTextDocument(document, { selection });
+  return selected;
+}
+
+/** 名前を替えた直後の画面は、中のルビを直す前の本文のことがある。ファイルに追いつくのを待つ長さ */
+const RELOAD_WAIT_MS = 5000;
+const RELOAD_STEP_MS = 50;
+
+/** 開いた文書が、ファイルの中身と同じになったか。古い本文へ当てると、画面とファイルが食い違う */
+async function showsFile(document: vscode.TextDocument, filePath: string): Promise<boolean> {
+  for (let waited = 0; ; waited += RELOAD_STEP_MS) {
+    if (await fileHolds(filePath, toLf(document.getText()))) return true;
+    if (waited >= RELOAD_WAIT_MS) return false;
+    await new Promise((resolve) => setTimeout(resolve, RELOAD_STEP_MS));
+  }
 }
 
 /** 先頭からその場所までの字（改行の種類の違いは見ない） */

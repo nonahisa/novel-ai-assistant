@@ -1,10 +1,19 @@
 import { beforeEach, describe, expect, test, vi } from "vitest";
 import { Uri, window, workspace } from "../support/vscodeStub";
 
-const { convertOne } = vi.hoisted(() => ({ convertOne: vi.fn<(filePath: string) => Promise<string | undefined>>() }));
+const { convertOne, alreadyMarkdown } = vi.hoisted(() => ({
+  convertOne: vi.fn<(filePath: string) => Promise<string | undefined>>(),
+  alreadyMarkdown: vi.fn<(filePath: string) => Promise<string | undefined>>(),
+}));
 vi.mock("../../../src/features/markdownConvert", async (original) => ({
   ...(await original<typeof import("../../../src/features/markdownConvert")>()),
   convertOne,
+  alreadyMarkdown,
+}));
+const { fileHolds } = vi.hoisted(() => ({ fileHolds: vi.fn<(filePath: string, text: string) => Promise<boolean>>() }));
+vi.mock("../../../src/core/documentSave", async (original) => ({
+  ...(await original<typeof import("../../../src/core/documentSave")>()),
+  fileHolds,
 }));
 const { addEmphasis, importRuby } = await import("../../../src/features/ruby");
 
@@ -51,14 +60,16 @@ function editorOf(filePath: string, text: string, start: Spot, end: Spot, isDirt
 let informed: string[] = [];
 let warned: string[] = [];
 let md: ReturnType<typeof editorOf>;
+/** .md のタブに前から残っている選択（選ぶ所を渡さずに開くと、VS Code はこれを戻す） */
+let mdKeeps: { start: Spot; end: Spot } | undefined;
 
 function setUp(txt: string, mdText: string, start: Spot, end: Spot, isDirty = false) {
   const front = editorOf(TXT, txt, start, end, isDirty);
   Object.assign(window, { activeTextEditor: front });
-  Object.assign(workspace, { openTextDocument: vi.fn(async () => ({})) });
+  Object.assign(workspace, { openTextDocument: vi.fn(async () => ({ getText: () => mdText })) });
   Object.assign(window, {
     showTextDocument: vi.fn(async (_document: unknown, options?: { selection?: { start: Spot; end: Spot } }) => {
-      const at = options?.selection;
+      const at = options?.selection ?? mdKeeps;
       md = editorOf(MD, mdText, at?.start ?? { line: 0, character: 0 }, at?.end ?? { line: 0, character: 0 });
       return md;
     }),
@@ -71,6 +82,11 @@ beforeEach(() => {
   warned = [];
   convertOne.mockReset();
   convertOne.mockResolvedValue(MD);
+  alreadyMarkdown.mockReset();
+  alreadyMarkdown.mockResolvedValue(undefined);
+  mdKeeps = undefined;
+  fileHolds.mockReset();
+  fileHolds.mockResolvedValue(true);
   Object.assign(window, {
     showInformationMessage: vi.fn(async (text: string) => void informed.push(text)),
     showWarningMessage: vi.fn(async (text: string) => {
@@ -113,6 +129,42 @@ describe(".md に替えたあとの傍点・ルビの取り込み", () => {
     });
     await addEmphasis();
     expect(front.document.save).toHaveBeenCalledTimes(1);
+    expect(md.edits).toEqual(["{{走っ}}"]);
+  });
+
+  test("何も選んでいなければ、.md に前から残っている選択へは付けない", async () => {
+    mdKeeps = { start: { line: 0, character: 0 }, end: { line: 0, character: 1 } };
+    setUp("彼は走った", "朝、彼は走った", { line: 0, character: 2 }, { line: 0, character: 2 });
+    await addEmphasis();
+    expect(md.edits).toEqual([]);
+    expect(informed.join()).toContain("傍点を付ける文字を選んでから");
+  });
+
+  test("もう .md に替わっていて、古い .txt のタブに未保存の字があれば、保存せずに知らせる（.txt を復活させない）", async () => {
+    alreadyMarkdown.mockResolvedValue(MD);
+    const front = setUp("彼は走った", "彼は走った", { line: 0, character: 2 }, { line: 0, character: 4 }, true);
+    await addEmphasis();
+    expect(front.document.save).not.toHaveBeenCalled();
+    expect(convertOne).not.toHaveBeenCalled();
+    expect(warned.join()).toContain("001.md");
+  });
+
+  test("替えている間に打った字が .txt に残ったら、傍点を付けずに知らせる", async () => {
+    const front = setUp("彼は走った", "彼は走った", { line: 0, character: 2 }, { line: 0, character: 4 });
+    convertOne.mockImplementation(async () => {
+      front.document.isDirty = true;
+      return MD;
+    });
+    await addEmphasis();
+    expect(md?.edits ?? []).toEqual([]);
+    expect(warned.join()).toContain("元の .txt のタブ");
+  });
+
+  test("名前を替えた直後の画面がまだ古い本文なら、ファイルに追いつくのを待ってから付ける", async () => {
+    fileHolds.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+    setUp("彼は走った", "彼は走った", { line: 0, character: 2 }, { line: 0, character: 4 });
+    await addEmphasis();
+    expect(fileHolds).toHaveBeenCalledTimes(3);
     expect(md.edits).toEqual(["{{走っ}}"]);
   });
 

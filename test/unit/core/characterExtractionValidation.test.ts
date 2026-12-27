@@ -1511,18 +1511,24 @@ describe("何人もをまとめて呼ぶ語は、1人の別名にしない（202
     ["健一", "田中さん", "私は田中さん方に下宿していた。田中さん方を出た。"],
     ["健一", "田中様", "手紙は田中様方に届いた。"],
     ["リーナ", "王さま", "女王さま方は笑った。"],
+    ["佐伯加代", "奥様", "昨夜奥様は出かけた。近所の奥様方は噂した。"],
+    ["佐伯加代", "奥様", "奥様から便りが来た。近所の奥様方は噂した。"],
+    ["リーナ", "姉さま", "「姉さま！」お姉さまがたは振り向いた。"],
   ])("「%s」の「%s」は「%s」では外さない（1人を指している）", (name, alias, text) => {
     const result = extract(name, alias, text);
     expect(result.accepted[0].data.aliases).toEqual([alias]);
     expect(result.droppedPluralAliases).toEqual([]);
   });
 
-  test("記録にもうある名前・別名は外さない（同じ人だと分かる手がかりなので）", () => {
-    const line = "健一が廊下に出た";
-    const input = { characters: [{ name: "健一", aliases: ["若様"], evidence: line }] };
+  test("「お子さん方は」も何人もを指すと読む（「田中さん方に」は家なので読まない）", () => {
+    expect(extract("リーナ", "お子さん", "お子さん方は走った。").accepted[0].data.aliases).toEqual([]);
+  });
+
+  test("ほかの人の記録に同じ別名があっても外す（残すと、兄と妹が1件にまとまる）", () => {
+    const line = "リーナが廊下に出た";
+    const input = { characters: [{ name: "リーナ", aliases: ["若様"], evidence: line }] };
     const text = { ...chunk, text: `${line}。\n若様がたは、先に着いた。` };
-    expect(validate(input, text).accepted[0].data.aliases).toEqual([]);
-    expect(validate(input, text, { knownNames: ["若様"] }).accepted[0].data.aliases).toEqual(["若様"]);
-    expect(validate(input, text, { knownRecordNames: ["若様"] }).accepted[0].data.aliases).toEqual(["若様"]);
+    const known = { knownNames: ["トビー", "若様"], knownRecordNames: ["トビー", "若様"] };
+    expect(validate(input, text, known).accepted[0].data.aliases).toEqual([]);
   });
 });

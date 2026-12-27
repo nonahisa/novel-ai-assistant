@@ -589,7 +589,6 @@ export function validateCharacterExtractResult(
   cleanPluralAliases(
     survived,
     chunk.text,
-    [...(options.knownNames ?? []), ...(options.knownRecordNames ?? [])],
     droppedPluralAliases
   );
   cleanSharedFamilyNameAliases(
@@ -1109,10 +1108,10 @@ function cleanTruncatedAliases(
  * 続きうるので数えない。「田中様方に届いた」は家の意味なので、「方」のあとの「に」も数えない
  */
 const PLURAL_AFTER_HONORIFIC = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はをがも、。，．」』）？！?!]))/u;
-/** 「さん方」は「田中さん方に下宿する」のように家を指すので、「さん」のあとの「方」は数えない */
-const PLURAL_AFTER_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々)/u;
+/** 「さん方」は「田中さん方に・を・の」のように家を指すので、「さん」のあとの「方」は「は・が・も」の前だけ数える */
+const PLURAL_AFTER_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はがも]))/u;
 /** その語だけで1人を指して使っている形（「奥様は」）。「お子さま」とだけ言う台詞は、何人を指すか分からないので数えない。「がた」で始まる形も同じ（「お子さまがたのご随意に」） */
-const USED_FOR_ONE = /^(?:[はをにもとの]|が(?!た))/u;
+const USED_FOR_ONE = /^(?:[はをにもとのへだで]|から|って|が(?!た))/u;
 
 /**
  * 本文で「お子さまがた」のように何人もをまとめて呼んでいる語は、1人の別名にしない（2026-12-27）。
@@ -1121,27 +1120,25 @@ const USED_FOR_ONE = /^(?:[はをにもとの]|が(?!た))/u;
  * （`genericPersonWords.ts`）に足していっても次の言い方が来るので、**本文の書き方を証拠にする**。
  *
  * **1人を指していると読める余地があれば落とさない。** 正しい別名を落とすと、別名だけを手がかりに同じ人と
- * 分かっていた記録が2件に割れる。残すのは次の4つ。
+ * 分かっていた記録が2件に割れる。残すのは次の3つ。
  * - その人の名前から作った呼び名（「ヴェイル様がた」は「ヴェイル様とその連れ」とも読める）
- * - 記録にもうある名前・別名
  * - 同じ本文で、その語だけでも使われている（「奥様は紅茶を置いた。近所の奥様方は噂した」）
- * - 長い語の一部にだけ当たった（「女王さま方」の「王さま」）
+ * - 長い語の一部にだけ当たった（「女王さま方」の「王さま」・「お姉さまがた」の「姉さま」）
+ *
+ * 記録にもうある別名でも外す。誰の別名かを見ずに残すと、兄の記録にある「若様」が妹にも付いて1件にまとまる
  */
 function cleanPluralAliases(
   characters: ExtractedCharacter[],
   text: string,
-  knownNames: readonly string[],
   dropped: DroppedAliasRecord[]
 ): void {
-  const known = new Set(knownNames.map(normalizeForCompare));
   const usedForMany = (alias: string): boolean => {
     if (!/(?:さま|様|さん)$/u.test(alias)) return false;
     const plural = alias.endsWith("さん") ? PLURAL_AFTER_SAN : PLURAL_AFTER_HONORIFIC;
     let many = false;
     for (let at = text.indexOf(alias); at >= 0; at = text.indexOf(alias, at + 1)) {
-      if (startsInsideWord(text, at)) continue;
       const after = text.slice(at + alias.length, at + alias.length + 3);
-      if (plural.test(after)) many = true;
+      if (plural.test(after)) many ||= !startsInsideWord(text, at);
       else if (USED_FOR_ONE.test(after)) return false;
     }
     return many;
@@ -1150,17 +1147,17 @@ function cleanPluralAliases(
     const ownName = normalizeForCompare(character.name);
     character.aliases = (character.aliases ?? []).filter((alias) => {
       const bare = normalizeForCompare(alias);
-      if (ownName.includes(bare) || bare.includes(ownName) || known.has(bare) || !usedForMany(alias)) return true;
+      if (ownName.includes(bare) || bare.includes(ownName) || !usedForMany(alias)) return true;
       dropped.push({ characterName: character.name, alias });
       return false;
     });
   }
 }
 
-/** 漢字どうし・片仮名どうしが続く途中か（「女王さま」の「王さま」） */
+/** 漢字どうし・片仮名どうしが続く途中か、頭の「お・ご・御」を落とした形か（「女王さま」の「王さま」・「お姉さま」の「姉さま」） */
 function startsInsideWord(text: string, at: number): boolean {
   const pair = text.slice(Math.max(0, at - 1), at + 1);
-  return /^(?:[々〆ヶ\u4E00-\u9FFF]{2}|[ァ-ヴー]{2})$/u.test(pair);
+  return /^(?:[々〆ヶ\u4E00-\u9FFF]{2}|[ァ-ヴー]{2}|[おご][\u4E00-\u9FFF])$/u.test(pair);
 }
 
 /**

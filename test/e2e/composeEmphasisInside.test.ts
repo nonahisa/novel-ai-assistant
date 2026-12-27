@@ -114,11 +114,9 @@ for (const vertical of [true, false]) {
         await selectText(frame, "今日");
         await session.page.keyboard.press(ADD_EMPHASIS_PRESS);
         await waitUntil(async () => (await frame.locator("#compose .emphasis").count()) === 1, "傍点が付く");
-        // 本体の選び直し（語ぜんたいを選ぶ）が届いてから押す
-        await waitUntil(
-          async () => frame.evaluate(() => !(window.getSelection()?.isCollapsed ?? true)),
-          "傍点を付けた語が選び直される"
-        );
+        // 本体の選び直しが届いてから押す。選択が残っているかで見ると、押す前に選んだ字のままでも通る
+        // （押したあとに届く形は composeSelectLate が見る）
+        await waitUntil(async () => (await traceOf(frame)).includes("msg select"), "傍点を付けた語の選び直しが届く");
         const emphasis = frame.locator("#compose .emphasis");
         const box = await emphasis.boundingBox();
         if (!box) throw new Error("傍点の語が見えません");

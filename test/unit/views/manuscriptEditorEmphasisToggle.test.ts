@@ -178,6 +178,8 @@ describe("［傍点］ボタン・Ctrl+Alt+K は付け外しの切り替え", ()
       "on",
       `
       const composeOn = false;
+      const handActs = 0;
+      let notationAskedAt = 0;
       const write = { selectionStart: 3, selectionEnd: 5 };
       const vscode = { postMessage(message) { posted.push(message); } };
       function emphasisTarget() { return on; }

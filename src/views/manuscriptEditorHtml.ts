@@ -2249,6 +2249,22 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
   }
   /* soonButtons:end */
 
+  /**
+   * 作者が本文の面で押した・打った・カーソルを動かした回数と、ルビ・傍点を頼んだときのその数。
+   *
+   * **頼んだあとに手が動いていたら、届いた選び直し（select）は捨てる**（2026-12-27）。遅い機械では、
+   * 付けた語の真ん中を作者が押したあとに選び直しが届く。当てると語ぜんたいが選ばれ、次に打った字が
+   * **語を置き換えて**原稿から消していた（画面の試験でわざと重ねて確かめた）
+   */
+  let handActs = 0;
+  let notationAskedAt = 0;
+  for (const kind of ["mousedown", "beforeinput", "compositionstart", "keydown"]) {
+    document.addEventListener(kind, function (event) {
+      if (kind === "keydown" && !/^(Arrow|Home$|End$|Page)/.test(event.key || "")) return;
+      if (event.target === write || compose.contains(event.target)) handActs++;
+    }, true);
+  }
+
   /** 選んでいる文字。組んで書く面では選択範囲、書く面では textarea の選択 */
   function selectionText() {
     if (composeOn) return String(window.getSelection() || "");
@@ -2261,6 +2277,7 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       return;
     }
     const text = selectionText();
+    notationAskedAt = handActs;
     vscode.postMessage({
       type: "ruby",
       text: text,
@@ -2300,6 +2317,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
 
   /** 傍点を外す頼み。範囲は傍点の記法の位置（拡張機能が掛かる傍点を探し直す） */
   function askEmphasisOff(range) {
+    notationAskedAt = handActs;
     vscode.postMessage({
       type: "emphasis",
       text: "",
@@ -2320,6 +2338,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
       return;
     }
     const text = selectionText();
+    notationAskedAt = handActs;
     vscode.postMessage({
       type: "emphasis",
       text: text,
@@ -6953,6 +6972,12 @@ ${RESUME_WRITING_LABEL ? `
       }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
+    } else if (message.type === "select" && handActs !== notationAskedAt) {
+      // 頼んだあとに作者が押した・打った。置いたカーソルのほうを保つ（handActs の説明）
+      composeWantSelect = null;
+      composeWantSelectShown = null;
+      writeWantSelect = null;
+      vscode.postMessage({ type: "log", text: "原稿エディタ：ルビ・傍点のあとの選び直しは、先にカーソルが動いていたので当てませんでした" });
     } else if (message.type === "select" && composeOn) {
       /*
         ルビを入れたあと、入れた場所を選び直す（組んで書く面）。
@@ -8691,10 +8716,12 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       });
       return;
     }
+    const restoreInside = composeKeepInside(text);
     composeClear();
     compose.appendChild(built.fragment);
     composeInvalidate();
     composeRestoreCaret(at);
+    restoreInside();
     composeScheduleHighlight();
   }
 
@@ -9456,18 +9483,84 @@ ${LAST_LINE_NEWLINE_SOURCE}
     return changed;
   }
 
+  /**
+   * 傍点の語の中の点を、組み直したあとも同じ字の間へ戻せるように控える（語の記法と、語の頭から何字目か）。
+   * 記法の位置（composeSelectionNow）は語の中をぜんぶ語の頭と読むので、それだけで戻すと、
+   * 打った字が語の外・行の頭へ入った（2026-12-27、画面の試験でわざと重ねて確かめた）
+   */
+  function composeInsideMemo(node, offset) {
+    if (!node || !compose.contains(node)) return null;
+    const found = composeChunkEdge(node, offset);
+    if (!found || found.edge !== "inside") return null;
+    const head = document.createRange();
+    head.setStart(found.span, 0);
+    head.setEnd(node, offset);
+    for (const atom of composeCurrentAtoms()) {
+      if (atom.kind === "chunk" && atom.node === found.span) {
+        return { start: atom.start, text: atom.text, inner: head.toString().length };
+      }
+    }
+    return null;
+  }
+
+  /** 控えた点を、組み直した画面で探す。同じ語が同じ所に無ければ null（記法の位置に任せる） */
+  function composeInsidePoint(memo, before, after) {
+    if (memo === null) return null;
+    const start = caretAcross(before, after, memo.start);
+    for (const atom of composeCurrentAtoms()) {
+      if (atom.kind !== "chunk" || atom.start !== start || atom.text !== memo.text) continue;
+      const walker = document.createTreeWalker(atom.node, NodeFilter.SHOW_TEXT);
+      let left = memo.inner;
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        const length = (node.nodeValue || "").length;
+        if (left <= length) return { node: node, offset: left };
+        left -= length;
+      }
+      return null;
+    }
+    return null;
+  }
+
+  /** 組み直しの前に呼ぶ。返した関数を、組み直して記法の位置へ置いたあとに呼ぶ */
+  function composeKeepInside(after) {
+    const selection = window.getSelection();
+    const caret =
+      selection && selection.rangeCount > 0 && selection.isCollapsed
+        ? composeInsideMemo(selection.anchorNode, selection.anchorOffset)
+        : null;
+    // 押した直後の取り直しを待っている点も、消える画面の節点のままにしない
+    const hit = composeMouseHit;
+    const fix = composeMouseFix;
+    const hitMemo = hit === null ? null : composeInsideMemo(hit.node, hit.offset);
+    const fixMemo = fix === null ? null : composeInsideMemo(fix.node, fix.offset);
+    if (caret === null && hitMemo === null && fixMemo === null) return function () {};
+    const before = composeDomToNotation(compose);
+    return function () {
+      const spot = composeInsidePoint(caret, before, after);
+      const hitSpot = composeInsidePoint(hitMemo, before, after);
+      const fixSpot = composeInsidePoint(fixMemo, before, after);
+      if (hitSpot !== null) composeMouseHit = Object.assign({}, hit, hitSpot);
+      if (fixSpot !== null) composeMouseFix = fixSpot;
+      if (spot === null) return;
+      window.getSelection().collapse(spot.node, spot.offset);
+      composeFitChunkSelection(true);
+    };
+  }
+
   document.addEventListener("selectionchange", function () {
     composeFitChunkSelection(false);
   });
   compose.addEventListener("mousedown", function (event) {
     composeMouseDown = true;
     composeMouseHit = null;
+    // 前の押しの見張りを持ち越さない（2回押しで選んだ語を、1回目の点へ畳まない）
+    composeMouseFix = null;
     // 左の釦の1回押しだけ（Shift で伸ばす・2回押しで語を選ぶのはブラウザに任せる）
     if (event.button !== 0 || event.shiftKey || event.detail > 1) return;
     if (!document.caretRangeFromPoint) return;
     const range = document.caretRangeFromPoint(event.clientX, event.clientY);
     if (!range || !composeChunkOf(range.startContainer)) return;
-    composeMouseHit = { node: range.startContainer, offset: range.startOffset };
+    composeMouseHit = { node: range.startContainer, offset: range.startOffset, x: event.clientX, y: event.clientY };
   });
   /**
    * 押し終えたあと、押した点へ置き直すのを待っているもの。
@@ -9509,7 +9602,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     if (/^(Arrow|Home$|End$|Page)/.test(event.key || "")) composeMouseFix = null;
   }, true);
 
-  document.addEventListener("mouseup", function () {
+  document.addEventListener("mouseup", function (event) {
     if (!composeMouseDown) return;
     composeMouseDown = false;
     const hit = composeMouseHit;
@@ -9519,6 +9612,14 @@ ${LAST_LINE_NEWLINE_SOURCE}
       return;
     }
     composeMouseFix = { node: hit.node, offset: hit.offset };
+    /*
+      **押し終えたその場で開く。** 選択の知らせを待って開くと、それまで（速い機械で12ミリ秒、混んだ機械では
+      もっと）に届いた字は、編集できない所へ打ったことになり、beforeinput も起きずに捨てられた
+      （2026-12-27。画面の試験で、押してすぐ打って確かめた）。引いて選んだときは、選んだ範囲のまま開く
+    */
+    const dragged = Math.abs(event.clientX - hit.x) > 4 || Math.abs(event.clientY - hit.y) > 4;
+    if (!dragged && !composing && compose.contains(hit.node)) window.getSelection().collapse(hit.node, hit.offset);
+    composeFitChunkSelection(true);
     setTimeout(function () {
       composeApplyMouseFix();
       composeFitChunkSelection(false);
@@ -10105,6 +10206,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     // **位置を数えたのと同じものから本文を作る**（切り出す先がずれない）
     let text = "";
     for (const atom of atoms) text += atom.text;
+    notationAskedAt = handActs;
     vscode.postMessage({
       type: kind,
       text: text.slice(at.start, at.end),

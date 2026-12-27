@@ -73,6 +73,12 @@ function convertedNameIn(filePath: string, names: readonly string[]): string | u
   return names.find((name) => name.toLowerCase() === target);
 }
 
+/** もうほかで .md に替わっている話（.txt は無く、同じ名前の .md だけがある）なら、その .md */
+export async function alreadyMarkdown(filePath: string): Promise<string | undefined> {
+  const name = convertedNameIn(filePath, await siblingNames(filePath));
+  return name === undefined ? undefined : path.join(path.dirname(filePath), name);
+}
+
 /** 1件だけ変換する。変換後のパスを返す */
 export async function convertOne(
   filePath: string
@@ -186,7 +192,8 @@ export async function convertFolder(
   else void vscode.window.showInformationMessage(notice.text);
 
   const mine = plans.find((plan) => plan.from === filePath);
-  return mine?.to ?? done[0];
+  // 名前を替えられなかった話の .md は無い
+  return mine && done.includes(mine.to) ? mine.to : done[0];
 }
 
 /**
