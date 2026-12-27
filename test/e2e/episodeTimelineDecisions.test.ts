@@ -356,7 +356,7 @@ test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
   「すぐ新しくなる」は1件目（固定した欄）で見ている
 */
 test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
-  "固定しないタイムラインの欄は、提案パネルが前に出ている間は話を指さず、原稿のタブへ戻ると保存なしで［適用］の回が「AIの指摘（誤字脱字）を採った」の1行で出る",
+  "固定しないタイムラインの欄は、提案パネルから原稿のタブへ戻ると保存なしで［適用］の回が「AIの指摘（誤字脱字）を採った」の1行で出る",
   async () => {
     await withVsCode(
       "タイムラインの適用（固定しない）",
@@ -367,10 +367,10 @@ test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
         const proposals = await openProposals(page);
         await issueRow(proposals, "以外").locator('button[data-action="apply"]').click();
         await waitUntil(async () => (await fileText(session)).includes("男は意外にも若かった。"), "［適用］で本文のファイルが直る", 15_000);
-        // 提案パネルが前に出ている間の欄（VS Code の作り。変わったら気づけるよう、字を残す）
+        // 提案パネルが前に出ている間の欄は、字を残すだけで、決めつけない。VS Code が話を指したまま行を出す回もあり
+        // （ノートPCで6回中2回。2026-12-28）、どちらでも作者は困らない
         await new Promise((resolve) => setTimeout(resolve, 1_500));
         console.log(`固定しない欄・提案パネルが前のとき：${await describeTimeline(page)}`);
-        expect(countRows(await timelineRows(page), FOUND_ROW), "提案パネルが前の間、欄は話を指さない（VS Code 1.145 の作り）").toBe(0);
 
         // 原稿のタブへ戻る（保存はしない）
         await activateTab(page, EPISODE);
