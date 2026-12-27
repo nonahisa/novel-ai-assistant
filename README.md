@@ -210,6 +210,8 @@ VS Codeの「ヘルプ → はじめに」にある「統合小説執筆環境�
 | `Ctrl+S` | `Cmd+S` | 保存（済むと、上の列の右端が「保存済み」に変わる） |
 | `Ctrl+F` | `Cmd+F` | 本文を探す（`Enter` で次、`Shift+Enter` で前、`Esc` で閉じる） |
 | `Alt+↑` / `Alt+↓` | `Option+↑` / `Option+↓` | 前の話 / 次の話を開く |
+| `Ctrl+↑` / `Ctrl+↓` | `Control+Option+↑` / `Control+Option+↓` | カーソルを語ごとに動かす（設定「変換中の線」を右にした縦書き） |
+| `Ctrl+→` / `Ctrl+←` | `Option+→` / `Option+←` | 前の段落 / 次の段落へ（同じ設定のとき） |
 | `F2` | `F2` | 開いている話のファイル名にサブタイトルを付ける |
 | `Ctrl+＋` / `Ctrl+－` / `Ctrl+0`、`Ctrl+ホイール` | `Cmd+＋` / `Cmd+－` / `Cmd+0`、`Cmd+ホイール` | 本文の字の大きさ（`Ctrl+0`、Mac は `Cmd+0` で元に戻す） |
 | `Ctrl+Alt+T` | `Cmd+Option+T` | 誤字脱字（この話） |

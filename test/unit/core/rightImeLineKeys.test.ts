@@ -146,7 +146,19 @@ describe("語ごとの移動・削除（左の面と同じ所で止まる）", (
       "wordBackspace",
       "wordDelete",
     ]);
-    expect(kind("Backspace", { altKey: true }, true)).toBe("wordBackspace");
+    // Mac の Option+↑↓ は前の話・次の話なので、縦書きの語ごとの移動だけ Control も一緒に押す（D0108）
+    const both = { ctrlKey: true, altKey: true };
+    expect(["ArrowUp", "ArrowDown"].map((key) => kind(key, both, true))).toEqual(["wordBack", "wordForward"]);
+    expect(["ArrowUp", "ArrowDown"].map((key) => kind(key, { altKey: true }, true))).toEqual([null, null]);
+    expect(["ArrowRight", "ArrowLeft", "Backspace", "Delete"].map((key) => kind(key, { altKey: true }, true))).toEqual([
+      "prevParagraph",
+      "nextParagraph",
+      "wordBackspace",
+      "wordDelete",
+    ]);
+    expect(["ArrowLeft", "Backspace", "Delete"].map((key) => kind(key, both, true))).toEqual([null, null, null]);
+    expect(kind("ArrowUp", { ...both, metaKey: true }, true)).toBeNull();
+    expect(kind("ArrowUp", both)).toBeNull();
     // Mac の Control・Command、Windows の Alt・AltGr（Ctrl+Alt）・Shift と一緒の消すキーは受けない
     expect(kind("Backspace", ctrl, true)).toBeNull();
     expect(kind("Backspace", { metaKey: true }, true)).toBeNull();

@@ -257,8 +257,13 @@ function rlKeyKind(event, vertical, isImeEnter, mac) {
   /*
     語ごと・段落ごと（2026-12-26）。Windows は Ctrl、Mac は Option と一緒。割り当ては左の面と同じで、
     縦書きは ↑↓ が語、←→ が隣の段落（折り返しは数えない）。**ほかの修飾が混ざれば受けない**
-    ——AltGr は Ctrl と Alt の両方で届く。Shift と一緒の消すキーも受けない
+    ——AltGr は Ctrl と Alt の両方で届く。Shift と一緒の消すキーも受けない。
+    Mac の縦書きの語ごとの移動だけは Control+Option：Option+↑↓ は前の話・次の話（作者の決定 2026-12-27）
   */
+  if (mac && vertical && event.altKey && !event.metaKey && (event.key === 'ArrowUp' || event.key === 'ArrowDown')) {
+    if (!event.ctrlKey) return null;
+    return event.key === 'ArrowUp' ? 'wordBack' : 'wordForward';
+  }
   const word = mac
     ? event.altKey && !event.ctrlKey && !event.metaKey
     : event.ctrlKey && !event.altKey && !event.metaKey;

@@ -11280,7 +11280,7 @@ ${RIGHT_IME_LINE_SOURCE}
     }
   }
 
-  /** Mac か（語ごとのキーが Option と一緒になる） */
+  /** Mac か（語ごとのキーの修飾が違う。rlKeyKind） */
   const RL_MAC = /mac/i.test(String(navigator.platform || ""));
 
   rline.addEventListener("keydown", function (event) {

@@ -95,8 +95,8 @@ test("右傍線の入力欄：折り返した列の Home と ←→、語ごと�
       await press(session, frame, "ArrowLeft", heads[1], "← で次の列の頭へ");
 
       await clickBefore(session, frame, 0);
-      // Mac の Option＋↑↓ は「前の話・次の話」（README のキー操作の表）なので、語ごとの移動は無い。1字の語なので ↓ で同じ所へ行く
-      await press(session, frame, MAC ? "ArrowDown" : "Control+ArrowDown", 1, "「駅」のうしろへ");
+      // Mac の Option＋↑↓ は「前の話・次の話」なので、語ごとの移動は Control＋Option＋↑↓（README のキー操作の表）
+      await press(session, frame, MAC ? "Control+Alt+ArrowDown" : "Control+ArrowDown", 1, "語ごとの移動で「駅」のうしろへ");
       await session.page.keyboard.press(`${WORD}+Delete`);
       await session.page.keyboard.press(`${WORD}+Backspace`);
       const erased = TEXT.replace("駅で待つ。", "待つ。");
