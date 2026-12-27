@@ -196,8 +196,18 @@ export async function restoreFromHistory(
     return true;
   };
 
-  // 変わるものは記録どうしで比べる。いちばん新しい記録へ戻すときは、記録していない変更が先に要る
-  if (picked.id === commits[0].id && !(await keepNow())) return;
+  /** 同期から外してあるファイルが上書きされるなら、知らせて true */
+  const stoppedForIgnored = async (): Promise<boolean> => {
+    const ignored = await findIgnoredOverwrites(work.folderPath, picked.id, run, MACHINE_RULES);
+    if (ignored?.length === 0) return false;
+    stopForIgnored(work, picked, ignored);
+    return true;
+  };
+  // 同期から外してあるファイルは、戻す前の自動保存にも残らない。**記録も原稿も書かないうちに**見て、上書きする前に止める
+  if (await stoppedForIgnored()) return;
+
+  // 変わるものは記録どうしで比べる。記録していない変更を先に残さないと、窓の件数にも、消える話の名前にも入らない
+  if (!(await keepNow())) return;
 
   let plan: RestorePlan;
   try {
@@ -223,12 +233,8 @@ export async function restoreFromHistory(
     return;
   }
 
-  // 同期から外してあるファイルは、戻す前の自動保存にも残らない。**何も書かないうちに**見て、上書きする前に止める
-  const ignored = await findIgnoredOverwrites(work.folderPath, picked.id, run, MACHINE_RULES);
-  if (!ignored || ignored.length > 0) {
-    stopForIgnored(work, picked, ignored);
-    return;
-  }
+  // 自動保存が「同期から外した」を記録して、初めて当たる形がある。窓を出す前にもう一度見る
+  if (await stoppedForIgnored()) return;
 
   const confirmed = await confirmRestore(picked, plan);
   if (!confirmed) return;

@@ -47,6 +47,9 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     await restoreFromHistory(one.work, { works: one.works, run });
   };
 
+  /** 変わるものを調べる所（`planRestore`）。戻す前の自動保存が使う diff とは分ける */
+  const isPlanning = (args: readonly string[]): boolean => args[0] === "diff" && args.includes("--name-status");
+
   test("あとで書いた話は消え、直した話は元に戻り、ほかの作品は変わらない", async () => {
     one.here.write(EPISODE, episode("書き直した二行目"));
     one.here.write(THIRD, "あとで書いた話。\n");
@@ -95,7 +98,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     one.here.write(EPISODE, episode("書き直した二行目"));
     save("あとの直し");
     await restoreFirst(async (args, cwd, timeout, ...rest) =>
-      args[0] === "diff" ? { code: -1, stdout: "", stderr: "時間切れ" } : runGit(args, cwd, timeout, ...rest)
+      isPlanning(args) ? { code: -1, stdout: "", stderr: "時間切れ" } : runGit(args, cwd, timeout, ...rest)
     );
     expect(screen.text()).toContain("復元をやめました。原稿には手を触れていません。");
     expect(screen.text()).not.toContain("今の内容は同じです");
@@ -122,7 +125,7 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     let wrote = false;
     await restoreFirst(async (args, cwd, timeout, ...rest) => {
       // 日時を選んだあとに、変わるものを調べる所。未記録は0件と、もう読んである
-      if (args[0] === "diff" && !wrote) {
+      if (isPlanning(args) && !wrote) {
         wrote = true;
         one.here.write(EPISODE, episode("窓を開いたまま書いた二行目"));
       }
@@ -131,6 +134,47 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     expect(wrote).toBe(true);
     expect(one.here.read(EPISODE)).toBe(episode("二行目"));
     expect(one.here.git("log", "-p", "--format=%s")).toContain("窓を開いたまま書いた二行目");
+  });
+
+  test("いちばん新しい記録より前の日時でも、記録していない変更が窓の件数に入る", async () => {
+    one.here.write(OTHER_EPISODE, "書き直した別の話。\n");
+    save("あとの直し");
+    // どちらも、まだ記録していない
+    one.here.write(EPISODE, episode("記録していない二行目"));
+    one.here.write(THIRD, "記録していない話。\n");
+    await restoreFirst();
+    expect(screen.text()).toContain("2 個のファイルが、その時点の内容に戻ります。");
+    expect(screen.text()).toContain(`1 個のファイルが消えます（その時点より後に作ったもの）:\n  ${THIRD}`);
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    expect(one.here.exists(THIRD)).toBe(false);
+    expect(one.here.git("log", "-p", "--format=%s")).toContain("記録していない二行目");
+  });
+
+  test("選んだ日時といちばん新しい記録が同じ中身でも、記録していない変更があれば「同じ内容」と言わずに戻す", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    one.here.write(EPISODE, episode("二行目"));
+    save("元の字へ戻した");
+    one.here.write(EPISODE, episode("記録していない二行目"));
+    await restoreFirst();
+    expect(screen.text()).not.toContain("今の内容は同じです");
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+  });
+
+  test("窓でやめたら原稿はそのまま。残す物が無ければ記録は増えず、あれば自動保存が1つ残る", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    const stop = async (): Promise<number> => {
+      const commits = await listCommits(one.here.work);
+      screen.picks.push(commits[commits.length - 1].shortId);
+      await restoreFromHistory(one.work, { works: one.works });
+      expect(screen.text()).toContain("の状態に戻しますか？");
+      return (await listCommits(one.here.work)).length - commits.length;
+    };
+    expect(await stop()).toBe(0);
+    one.here.write(EPISODE, episode("記録していない二行目"));
+    expect(await stop()).toBe(1);
+    expect(one.here.read(EPISODE)).toBe(episode("記録していない二行目"));
   });
 
   test("戻したあとの記録に失敗したら、もう一度の「復元」のいちばん上から、戻す前へ返せる", async () => {
