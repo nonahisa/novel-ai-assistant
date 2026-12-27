@@ -5,7 +5,7 @@ import type { WorkEntry } from "../models/types";
 import { workPaths } from "./workRegistry";
 import { atomicWriteFile } from "./atomicWrite";
 import { formatLogTime, workLog } from "./logger";
-import { readLedgerJson } from "./ledgerRead";
+import { readLedgerJson, readLedgerText } from "./ledgerRead";
 import { appendToLedger } from "./ledgerWrite";
 import type { AcceptedTypoIssue } from "./typoCheckValidation";
 import { isRecord } from "./isRecord";
@@ -22,6 +22,11 @@ import { notifyWorkRecordWritten } from "./workRecordSignal";
  */
 
 const DISMISSED_FILE = "typo_dismissed.json";
+/**
+ * 話の名前を変えたときに鍵を作り直した指摘の、名前・原文・修正案。鍵（ハッシュ）からは戻せず、
+ * 操作の記録（`ai_actions.log`）には見送ったときの名前しか無いので、次の改名のために残す
+ */
+const DISMISSED_MOVED_FILE = "typo_dismissed_moved.json";
 /** 覚えておく件数。増やしすぎても意味が薄く、ファイルが際限なく育つのを防ぐ */
 const MAX_DISMISSED = 500;
 
@@ -99,6 +104,21 @@ function fileNameOf(filePath: string): string {
   return filePath.split(/[\\/]/).pop() ?? filePath;
 }
 
+/** 見送った指摘の、鍵を作り直せる形 */
+interface DismissedItem {
+  file: string;
+  line: number;
+  target: string;
+  suggestion: string;
+}
+
+function dismissedItemOf(value: unknown): DismissedItem | undefined {
+  if (!isRecord(value)) return undefined;
+  const { file, line, target, suggestion } = value;
+  if (typeof file !== "string" || typeof target !== "string" || typeof suggestion !== "string") return undefined;
+  return { file, line: typeof line === "number" ? line : 0, target, suggestion };
+}
+
 function stringsOf(value: unknown): Set<string> {
   return new Set(Array.isArray(value) ? value.filter((item): item is string => typeof item === "string") : []);
 }
@@ -120,6 +140,86 @@ export class TypoDismissedHistory {
     } catch {
       return new Set();
     }
+  }
+
+  /**
+   * 話の名前を変えたとき、見送った印を新しい名前へ移す（設計書6.8.10）。
+   *
+   * 何を見送ったかは、見送ったときの操作の記録（`ai_actions.log`）と、前の改名で残した控えから引く。
+   * **元の名前の印は、その名前に別の話が来たときだけ外す**（来ないなら残す。名前が戻っても効く）。
+   * 残したままにすると、番号をずらした隣の話の指摘まで隠れる。
+   * 移せなくても機能を止めない（見送った指摘がもう一度出るだけ）
+   */
+  async followRenames(renames: readonly { fromPath: string; toPath: string }[]): Promise<void> {
+    const names = new Map<string, string>();
+    for (const rename of renames) {
+      const from = fileNameOf(rename.fromPath);
+      const to = fileNameOf(rename.toPath);
+      if (from !== to) names.set(from, to);
+    }
+    if (names.size === 0) return;
+    const target = this.filePath();
+    const movedFile = path.join(path.dirname(target), DISMISSED_MOVED_FILE);
+    try {
+      const before = [...stringsOf(await readLedgerJson(target))];
+      if (before.length === 0) return;
+      const keys = new Set(before);
+      const saved = await readLedgerJson(movedFile);
+      const items = new Map<string, DismissedItem>();
+      for (const item of [...(Array.isArray(saved) ? saved.map(dismissedItemOf) : []), ...(await this.loggedItems())]) {
+        if (item && isDismissed(keys, item.file, item)) items.set(dismissKey(item.file, item), item);
+      }
+      const taken = new Set(names.values());
+      const kept = new Map<string, DismissedItem>();
+      const moved = new Map<string, DismissedItem>();
+      for (const [key, item] of items) {
+        const to = names.get(item.file);
+        if (to !== undefined) {
+          const next = { ...item, file: to };
+          moved.set(dismissKey(to, next), next);
+        }
+        if (taken.has(item.file)) {
+          keys.delete(key);
+          keys.delete(legacyDismissKey(item.file, item));
+        } else {
+          kept.set(key, item);
+        }
+      }
+      for (const key of moved.keys()) {
+        // 入れ直して、いちばん新しい側へ置く（件数の上限で先に落とさない）
+        keys.delete(key);
+        keys.add(key);
+      }
+      const after = [...keys].slice(-MAX_DISMISSED);
+      if (after.length === before.length && after.every((key, index) => key === before[index])) return;
+      const write = (file: string, value: unknown): Promise<unknown> =>
+        atomicWriteFile(file, new TextEncoder().encode(`${JSON.stringify(value, null, 2)}\n`));
+      // 控えを先に書く（印だけが移ると、次の改名で引けない）
+      if (moved.size > 0) await write(movedFile, [...new Map([...kept, ...moved]).values()].slice(-MAX_DISMISSED));
+      await write(target, after);
+    } catch (error) {
+      workLog(this.work.folderPath).failure("見送った指摘を、変えた名前へ移せなかった", {
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  /** 操作の記録に残る、見送った誤字・表記の指摘。記録が無ければ空、読めなければ投げる */
+  private async loggedItems(): Promise<DismissedItem[]> {
+    const text = await readLedgerText(path.join(workPaths(this.work).aiwriter, "logs", "ai_actions.log"));
+    const items: DismissedItem[] = [];
+    for (const line of text.split("\n")) {
+      if (!line.includes('"dismissed"')) continue;
+      try {
+        const entry: unknown = JSON.parse(line);
+        if (!isRecord(entry) || entry.category !== "typo" || entry.action !== "dismissed") continue;
+        const item = dismissedItemOf(entry);
+        if (item) items.push(item);
+      } catch {
+        // 壊れた行は飛ばす
+      }
+    }
+    return items;
   }
 
   /** 無視した指摘のキーを足す。保存に失敗しても機能を止めない */

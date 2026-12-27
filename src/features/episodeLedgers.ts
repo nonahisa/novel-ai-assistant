@@ -11,6 +11,7 @@ import {
 import { SettingsStore, SettingsStoreError, type StorableRecord } from "../core/settingsStore";
 import { createForeshadowStore } from "../core/foreshadowStore";
 import { SynopsisStore } from "../core/synopsisStore";
+import { TypoDismissedHistory } from "../core/typoIssueHistory";
 import { TimelineStore } from "../core/timelineStore";
 import { PendingUpdateStore } from "../core/pendingUpdates";
 import type { RecordConflict } from "../models/jsonValidation";
@@ -215,6 +216,7 @@ export async function followEpisodeLedgers(
   await followPendingCharacterUpdates(work, shift, summary);
   await followPosting(work, moves, removedPaths?.path, summary);
   await followRenumberedReadingDictionaries(work, done, removed, summary);
+  await new TypoDismissedHistory(work).followRenames(done);
   await statsFollower?.(work, done, removed?.filePath);
 
   return summary;
@@ -624,6 +626,7 @@ export async function followEpisodeFileRenames(
   */
   await followUnnumberedSynopses(work, renames, summary);
   await followReadingDictionaries(work, renames, summary);
+  await new TypoDismissedHistory(work).followRenames(renames);
   await statsFollower?.(work, renames);
   return summary;
 }
