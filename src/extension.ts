@@ -9641,7 +9641,7 @@ export async function activate(
     registerCommand(
       "novelai.convertToMarkdown",
       async (node?: EpisodeNode | WorkNode) => {
-        const { convertOne, convertToMarkdown } = await import(
+        const { convertOneFromMenu, convertToMarkdown } = await import(
           "./features/markdownConvert.js"
         );
 
@@ -9652,7 +9652,7 @@ export async function activate(
           ) {
             return;
           }
-          if (!(await convertOne(node.episode.filePath))) return;
+          if (!(await convertOneFromMenu(node.episode.filePath))) return;
           treeProvider.refresh(node.work.id);
           return;
         }

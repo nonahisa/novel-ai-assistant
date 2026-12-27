@@ -116,6 +116,18 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     expect(one.here.exists(THIRD)).toBe(false);
   });
 
+  test("戻したあとの記録に失敗したら、記録できなかったことと、元に戻す前にすることを言う", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    await restoreFirst(async (args, cwd, timeout, ...rest) =>
+      args.includes("commit") ? { code: 128, stdout: "", stderr: "fatal: だめ" } : runGit(args, cwd, timeout, ...rest)
+    );
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    expect(screen.text()).toContain("戻したことを履歴に残せませんでした");
+    expect(screen.text()).toContain("先に「保存・同期」");
+    expect(screen.text()).not.toContain("fatal");
+  });
+
   describe("その時点には在って、いまは同期から外してあるファイル", () => {
     const MEMO = "メモ/覚え書き.txt";
     const OLD = "むかし同期していた覚え書き\n";

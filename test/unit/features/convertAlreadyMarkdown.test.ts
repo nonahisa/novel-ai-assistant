@@ -2,7 +2,7 @@ import * as path from "path";
 import { afterEach, beforeEach, describe, expect, test } from "vitest";
 import { Uri, window, workspace } from "../support/vscodeStub";
 import { memoryFs } from "../support/memoryDisk";
-import { convertOne } from "../../../src/features/markdownConvert";
+import { convertOne, convertOneFromMenu } from "../../../src/features/markdownConvert";
 import { absPath } from "../support/osPath";
 
 /**
@@ -45,6 +45,19 @@ describe("もう .md に替わっている話の .md 化", () => {
     expect(await convertOne(at("001.txt"))).toBe(at("001.md"));
     expect(errors).toEqual([]);
     expect(new TextDecoder().decode(files.get(at("001.md")))).toBe("｜珈琲《コーヒー》");
+  });
+
+  test("一覧やメニューから押したときは、もう替わっていることを言う", async () => {
+    disk({ "001.md": "本文" });
+    const said: string[] = [];
+    const original = window.showInformationMessage;
+    window.showInformationMessage = (async (text: string) => void said.push(text)) as never;
+    try {
+      expect(await convertOneFromMenu(at("001.txt"))).toBe(at("001.md"));
+    } finally {
+      window.showInformationMessage = original;
+    }
+    expect(said).toEqual(["001.txt は、もう 001.md に替わっています。"]);
   });
 
   test("両方在るなら、今までどおり断る（.md の本文を上書きしない）", async () => {

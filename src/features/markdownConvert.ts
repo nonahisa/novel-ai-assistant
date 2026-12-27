@@ -79,6 +79,20 @@ export async function alreadyMarkdown(filePath: string): Promise<string | undefi
   return name === undefined ? undefined : path.join(path.dirname(filePath), name);
 }
 
+/**
+ * 作品一覧の右クリックとメニューから、1件だけ変換する。もう .md に替わっている話なら、そう言う
+ * （知らせと傍点の道は、替わった .md をその場で開くので言わなくてよい）
+ */
+export async function convertOneFromMenu(filePath: string): Promise<string | undefined> {
+  const already = await alreadyMarkdown(filePath);
+  if (already !== undefined) {
+    void vscode.window.showInformationMessage(
+      `${path.basename(filePath)} は、もう ${path.basename(already)} に替わっています。`
+    );
+  }
+  return convertOne(filePath);
+}
+
 /** 1件だけ変換する。変換後のパスを返す */
 export async function convertOne(
   filePath: string
@@ -402,7 +416,7 @@ export async function convertToMarkdown(work: WorkEntry): Promise<boolean> {
   if (!picked || isCancelItem(picked) || !picked.choice) return false;
 
   if (picked.choice === "one" && activePath) {
-    return Boolean(await convertOne(activePath));
+    return Boolean(await convertOneFromMenu(activePath));
   }
 
   // **まとめて変えるときは、件数を見せてから確認する。**

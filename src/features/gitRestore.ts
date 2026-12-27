@@ -266,13 +266,24 @@ export async function restoreFromHistory(
   // **ボタンを待たない**（0.103.5）。待つと、作者が閉じるまで復元のコマンドの
   // 札（同期の操作が走っている）が立ったままになり、自動の送り直しが控え続ける
   whenNoticePicked(
-    vscode.window.showInformationMessage(
-      `${picked.date} の状態に戻しました。` +
-        "元に戻したい場合は、もう一度「復元」で1つ前の日時を選んでください。",
-      "GitHubへ送信",
-      "閉じる"
-    ),
+    recorded.ok
+      ? vscode.window.showInformationMessage(
+          `${picked.date} の状態に戻しました。` +
+            "元に戻したい場合は、もう一度「復元」で1つ前の日時を選んでください。",
+          "GitHubへ送信",
+          "閉じる"
+        )
+      : // 記録が無いと、戻す前の原稿がいちばん新しい記録のままで、「復元」の一覧に出ない
+        vscode.window.showWarningMessage(
+          `原稿は ${picked.date} の状態に戻りましたが、戻したことを履歴に残せませんでした。` +
+            (recorded.stopped && recorded.detail ? `\n${recorded.detail}\n` : (indexLockedText(recorded.detail) ?? "")) +
+            "戻す前の原稿は履歴に残っています。元に戻したい場合は、先に「保存・同期」で記録してから、「復元」で1つ前の日時を選んでください。",
+          "保存・同期",
+          "閉じる"
+        ),
     async (action) => {
+      // 「GitHubへ送信」は送るだけで、記録はしない
+      if (action === "保存・同期") await vscode.commands.executeCommand("novelai.saveAndSync");
       if (action === "GitHubへ送信") {
         // いま復元した作品を送る。引数無しだと作品選択からやり直させる
         await vscode.commands.executeCommand("novelai.gitPush", {
