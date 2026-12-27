@@ -1,5 +1,5 @@
 import { mentionsAutoWrittenPath } from "./autoWrittenPaths";
-import { DRIVE_SIMPLE_UPLOAD_LIMIT, driveNextAction, type DriveApiError, type DriveClient } from "./driveApi";
+import { DRIVE_UPLOAD_LIMIT, describeDriveUploadLimit, driveNextAction, type DriveApiError, type DriveClient } from "./driveApi";
 import { findTooLargeForDrive } from "./driveDestination";
 import { isSendableSyncPath } from "./driveSyncPlan";
 import {
@@ -16,7 +16,7 @@ import type { DriveSyncRecord } from "./driveSyncRecord";
  * 送り先が Google ドライブの作品の［保存・同期］1回（設計書5.10.5・5.10.9。段階3）。
  * 中身は「送る → 受け取る」。`vscode`・`node:` を読まない（`driveWorkSync.test.ts`）。
  *
- * - 一度に送れない大きさのファイルは、それだけを外して送り、名前を知らせる（`sendToDrive`。黙って外さない）
+ * - 送れる大きさを超えるファイルは、それだけを外して送り、名前を知らせる（`sendToDrive`。黙って外さない）
  * - 送りが止まったら受け取らない（ネットが切れた・鍵が切れた等は受け取りでも同じ）
  * - 控え（`record`）は送れたら送りの控え、受け取ったら受け取りの控え。**呼び手が保存する**
  *   （受け取りが途中で止まっても、そこまでの控えを保存する）
@@ -58,7 +58,7 @@ export async function runDriveWorkSync(input: {
   let uploaded: string[] = [];
   let tooLarge: string[] = [];
   if (!input.receiveOnly) {
-    const sizeLimit = input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT;
+    const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
     const sent = await sendToDrive({
       client: input.client,
       layout: input.layout,
@@ -116,7 +116,7 @@ export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult
   const notice = describeSyncOutcome(title, result);
   if (result.kind !== "done" || result.tooLarge.length === 0) return notice;
   // 送っていないファイルを先に書く（届いていないことが先。2026-11-03）
-  const held = `5MB を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。5MB までに小さくすると、次の［保存・同期］で送ります。`;
+  const held = `${describeDriveUploadLimit()} を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送ります。`;
   const rest = notice.text.startsWith(`「${title}」：`) ? notice.text.slice(title.length + 3) : notice.text;
   return { ...notice, problem: true, text: `「${title}」：${held}${rest}` };
 }

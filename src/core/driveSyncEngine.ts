@@ -1,6 +1,6 @@
 import { isValidDeviceId } from "./device";
 import {
-  DRIVE_SIMPLE_UPLOAD_LIMIT,
+  DRIVE_UPLOAD_LIMIT,
   DRIVE_FOLDER_MIME,
   DriveApiError,
   compareDriveEntriesByAge,
@@ -37,6 +37,7 @@ import {
   type DriveTextMerge,
 } from "./driveTextMerge";
 import { hashBytes } from "./hash";
+import { mayHaveConflictMarkers } from "./conflictMarkers";
 import { decodeBytes, hasConflictMarkers } from "./textDecode";
 import {
   decideSettingsConflict,
@@ -168,7 +169,7 @@ export type DriveSendResult =
       manifest: DriveManifest;
       /** 書いた（新しく置いた・書き換えた）道 */
       uploaded: string[];
-      /** 一度に送れない大きさなので外した道（目録と控えの扱いは `sendToDrive`） */
+      /** 送れる大きさを超えるので外した道（目録と控えの扱いは `sendToDrive`） */
       tooLarge: string[];
       /** 前の回と同じなので書かなかった数 */
       unchanged: number;
@@ -197,7 +198,7 @@ export type DriveSendResult =
  * **最後に目録を書く**（設計書5.10.3）。目録には系譜を載せ（`planDriveSend`）、
  * 送れたら控えの系譜の頭を送った中身へ進める。
  *
- * **一度に送れない大きさのファイルは、それだけを外して送る**（作者の答え 2026-12-26。設計書5.10.9）。
+ * **送れる大きさ（`DRIVE_UPLOAD_LIMIT`）を超えるファイルは、それだけを外して送る**（作者の答え 2026-12-26。設計書5.10.9）。
  * 目録からただ抜くと「消えた」が積まれるので、
  * - 前に送ってあれば、前の目録の系譜をそのまま載せる（ドライブの中身がその系譜と合うときだけ。
  *   合わないまま載せると、もう1台が「届ききっていない」と待ち続ける）
@@ -215,13 +216,13 @@ export async function sendToDrive(input: {
   now: Date;
   /** 大きすぎると前もって分かっている道（読まずに外す） */
   tooLarge?: readonly string[];
-  /** 一度に送れる大きさ。調べたあとで大きくなったファイルも、ここで外す */
+  /** 送れる大きさ。調べたあとで大きくなったファイルも、ここで外す */
   sizeLimit?: number;
 }): Promise<DriveSendResult> {
   const { client, layout } = input;
   const uploaded: string[] = [];
   const known = new Set(input.tooLarge);
-  const sizeLimit = input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT;
+  const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
   const isSendable = (entry: string) =>
     isSendableSyncPath(entry, { ownDeviceId: layout.deviceId, ignoredPaths: input.ignoredPaths });
   // 送る前に、送るもの全部の競合マーカーを見る（1つでもあれば何も送らない）
@@ -229,7 +230,8 @@ export async function sendToDrive(input: {
   for (const entry of (await input.local.list()).filter(isSendable).sort()) {
     if (known.has(entry)) continue;
     const bytes = await input.local.read(entry);
-    if (bytes !== undefined && bytes.byteLength <= sizeLimit && decodeBytes(bytes).hasConflictMarkers) marked.push(entry);
+    if (bytes === undefined || bytes.byteLength > sizeLimit || !mayHaveConflictMarkers(bytes)) continue;
+    if (decodeBytes(bytes).hasConflictMarkers) marked.push(entry);
   }
   if (marked.length > 0) return { kind: "conflict_markers", paths: marked };
   try {
@@ -620,7 +622,7 @@ export async function receiveFromDrive(input: {
   };
   const idsOf = (side: DriveConflictSide) => side.devices.map((device) => device.deviceId);
 
-  const sizeLimit = input.sizeLimit ?? DRIVE_SIMPLE_UPLOAD_LIMIT;
+  const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
   const notMatching = "向こうの中身が目録と合いません（まだ書いている途中かもしれません）";
 
   for (const decision of decisions) {

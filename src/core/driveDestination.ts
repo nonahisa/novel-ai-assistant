@@ -177,8 +177,8 @@ export function checkSwitchToGithub(input: {
 }
 
 /**
- * 送る前に見つける、ドライブへ一度に送れない大きさのファイル（`driveApi.ts` の
- * `DRIVE_SIMPLE_UPLOAD_LIMIT`）。送ろうとすると途中で止まり、目録まで届かないので、
+ * 送る前に見つける、ドライブへ送れない大きさのファイル（`driveApi.ts` の
+ * `DRIVE_UPLOAD_LIMIT`）。送ろうとすると途中で止まり、目録まで届かないので、
  * それだけを外して送り、名前を知らせる（`driveSyncEngine.ts` の `sendToDrive`）
  */
 export function findTooLargeForDrive(

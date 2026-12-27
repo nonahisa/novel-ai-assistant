@@ -1,7 +1,11 @@
 import { describe, expect, test } from "vitest";
+import * as http from "node:http";
+import type { AddressInfo } from "node:net";
 import * as path from "node:path";
 import {
   DRIVE_SIMPLE_UPLOAD_LIMIT,
+  DRIVE_UPLOAD_LIMIT,
+  DRIVE_UPLOAD_PART_BYTES,
   DriveApiError,
   createDriveClient,
   driveNextAction,
@@ -105,11 +109,11 @@ describe("フォルダー・一覧・読み書き", () => {
     expect(upload?.url.searchParams.get("uploadType")).toBe("multipart");
   });
 
-  test("5MB を超えるものは送らずに止める", async () => {
+  test("上限（100MB）を超えるものは送らずに止める", async () => {
     const drive = createFakeDrive();
     const client = clientFor(drive);
     const before = drive.requests.length;
-    const error = await failureOf(client.createFile("root", "大きい.bin", new Uint8Array(DRIVE_SIMPLE_UPLOAD_LIMIT + 1)));
+    const error = await failureOf(client.createFile("root", "大きい.bin", new Uint8Array(DRIVE_UPLOAD_LIMIT + 1)));
     expect(error.kind).toBe("too_large");
     expect(drive.requests.length).toBe(before);
   });
@@ -256,5 +260,155 @@ describe("モバイル版へそのまま持っていける（vscode・node:・pa
     expect(bare.filter((line) => /→ (vscode|node:)/.test(line))).toEqual([]);
     const paths = path.join(SRC, "core", "paths.ts");
     expect(reach.files.has(paths) ? chainTo(reach, paths) : "").toBe("");
+  });
+});
+
+describe("5MB を超えるファイルは分けて送る（作者の答え 2026-12-26。D0076）", () => {
+  const TOTAL = DRIVE_UPLOAD_PART_BYTES * 2 + 12_345;
+  /** 位置で値が変わる中身（抜け・重なり・入れ替わりが分かるように） */
+  const content = (seed = 0) => Uint8Array.from({ length: TOTAL }, (_, at) => (at * 31 + (at >> 8) + seed) & 0xff);
+  const same = (a: Uint8Array | undefined, b: Uint8Array) => a !== undefined && Buffer.compare(a, b) === 0;
+  const ops = (drive: FakeDrive) => drive.requests.map((request) => request.op);
+
+  test("5MB ちょうどまでは今までの口で、超えたら分けて送る", async () => {
+    const drive = createFakeDrive();
+    const client = clientFor(drive);
+    await client.createFile("root", "境目.bin", new Uint8Array(DRIVE_SIMPLE_UPLOAD_LIMIT));
+    await client.createFile("root", "超えた.bin", new Uint8Array(DRIVE_SIMPLE_UPLOAD_LIMIT + 1));
+    expect(ops(drive)).toEqual(["upload", "startParts", "part"]);
+  });
+
+  test("新しく置く・書き換える。中身がそのまま届き、同じファイルのまま替わる", async () => {
+    const drive = createFakeDrive();
+    const client = clientFor(drive);
+    const made = await client.createFile("root", "挿絵/大きい絵.png", content());
+    expect(made.name).toBe("挿絵/大きい絵.png");
+    expect(ops(drive)).toEqual(["startParts", "part", "part", "part"]);
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+    const next = await client.updateFile(made.id, content(7));
+    expect(next.id).toBe(made.id);
+    expect(same(drive.files.get(made.id)?.bytes, content(7))).toBe(true);
+    expect(drive.files.size).toBe(1);
+  });
+
+  test("一部しか受け取られなくても、届いた所から続ける", async () => {
+    const drive = createFakeDrive({ acceptsPerPart: 3 * 1024 * 1024 });
+    const made = await clientFor(drive).createFile("root", "絵.png", content());
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+  });
+
+  for (const fault of ["network", "network-after", { status: 503 }] as const) {
+    for (const at of [1, 2, 3]) {
+      test(`${at}回目の送りが ${JSON.stringify(fault)} で切れても、届いた所を訊いて続け、1つだけ置く`, async () => {
+        const drive = createFakeDrive();
+        let parts = 0;
+        drive.setFault((request) => (request.op === "part" && ++parts === at ? fault : undefined));
+        const made = await clientFor(drive).createFile("root", "絵.png", content());
+        expect(ops(drive)).toContain("askParts");
+        expect(ops(drive).filter((op) => op === "startParts")).toHaveLength(1);
+        expect(drive.files.size).toBe(1);
+        expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+      });
+    }
+  }
+
+  test("切れたままなら止まり、ドライブの中身は前のまま", async () => {
+    const drive = createFakeDrive();
+    const sleeps: number[] = [];
+    const client = clientFor(drive, { sleeps });
+    const made = await client.createFile("root", "絵.png", new Uint8Array([1, 2, 3]));
+    let parts = 0;
+    drive.setFault((request) => (request.op === "askParts" || (request.op === "part" && ++parts > 1) ? "network" : undefined));
+    expect((await failureOf(client.updateFile(made.id, content()))).kind).toBe("network");
+    expect(sleeps).toEqual([1000, 2000, 4000]);
+    expect(drive.files.get(made.id)?.bytes).toEqual(new Uint8Array([1, 2, 3]));
+  });
+
+  test("続きの送り先が切れたら初めから1回だけ送り直す", async () => {
+    const drive = createFakeDrive();
+    let parts = 0;
+    drive.setFault((request) => {
+      if (request.op === "part" && ++parts === 2) drive.expireSessions();
+      return undefined;
+    });
+    const made = await clientFor(drive).createFile("root", "絵.png", content());
+    expect(ops(drive).filter((op) => op === "startParts")).toHaveLength(2);
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+    drive.setFault((request) => {
+      if (request.op === "part") drive.expireSessions();
+      return undefined;
+    });
+    expect((await failureOf(clientFor(drive).updateFile(made.id, content(1)))).kind).toBe("server");
+  });
+
+  test("途中で鍵が切れたら1回だけ更新して続ける。空きが無ければ送り直さない", async () => {
+    const drive = createFakeDrive();
+    const refreshes: boolean[] = [];
+    let parts = 0;
+    drive.setFault((request) => (request.op === "part" && ++parts === 2 ? { status: 401 } : undefined));
+    await clientFor(drive, { refreshes }).createFile("root", "絵.png", content());
+    expect(refreshes.filter(Boolean).length).toBeGreaterThan(0);
+    drive.requests.length = 0;
+    drive.setFault((request) =>
+      request.op === "part" ? { status: 403, body: { error: { errors: [{ reason: "storageQuotaExceeded" }] } } } : undefined
+    );
+    expect((await failureOf(clientFor(drive).createFile("root", "絵2.png", content()))).kind).toBe("storage_full");
+    expect(ops(drive)).toEqual(["startParts", "part"]);
+  });
+
+  test("本物の fetch でも、途中の 308 を転送と取り違えずに送りきる", async () => {
+    const drive = createFakeDrive();
+    const server = http.createServer((req, res) => {
+      const chunks: Buffer[] = [];
+      req.on("data", (chunk: Buffer) => chunks.push(chunk));
+      req.on("end", async () => {
+        const type = req.headers["content-type"];
+        const headers: Record<string, string> = { Authorization: String(req.headers.authorization) };
+        if (type) headers["Content-Type"] = type;
+        for (const name of ["Content-Range", "X-Upload-Content-Type", "X-Upload-Content-Length"]) {
+          const value = req.headers[name.toLowerCase()];
+          if (value) headers[name] = String(value);
+        }
+        const body = Buffer.concat(chunks);
+        const answer = await drive.fetch(`https://www.googleapis.com${req.url}`, {
+          method: String(req.method), headers, body: type?.includes("json") ? body.toString("utf8") : new Uint8Array(body),
+        });
+        const passed = ["Location", "Range"].flatMap((name) => { const value = answer.headers.get(name); return value ? [[name, value]] : []; });
+        res.writeHead(answer.status, Object.fromEntries(passed)).end(await answer.text());
+      });
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+      const client = createDriveClient({
+        fetch: (url, init) => fetch(url.replace("https://www.googleapis.com", base), init as RequestInit),
+        accessToken: drive.accessToken,
+        sleep: async () => undefined,
+      });
+      const made = await client.createFile("root", "絵.png", content());
+      expect(ops(drive)).toEqual(["startParts", "part", "part", "part"]);
+      expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("続きの送り先が Google の外なら、鍵も中身も送らない。送り先はログに出さない", async () => {
+    const drive = createFakeDrive();
+    const log: string[] = [];
+    const asked: string[] = [];
+    const client = createDriveClient({
+      fetch: async (url, init) => {
+        asked.push(url);
+        const response = await drive.fetch(url, init);
+        return { ...response, headers: { get: () => "https://example.com/?upload_id=ひみつ" } };
+      },
+      accessToken: drive.accessToken,
+      log: (line) => log.push(line),
+      sleep: async () => undefined,
+    });
+    expect((await failureOf(client.createFile("root", "絵.png", content()))).kind).toBe("bad_response");
+    expect(asked).toHaveLength(1);
+    expect(log.join("")).not.toContain("ひみつ");
   });
 });

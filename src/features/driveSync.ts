@@ -11,6 +11,7 @@ import {
   ensureOnUseIgnoreRule,
 } from "../core/workRegistry";
 import { atomicWriteFile } from "../core/atomicWrite";
+import { mayHaveConflictMarkers } from "../core/conflictMarkers";
 import { isNotFound } from "../core/fileRead";
 import { hashBytes } from "../core/hash";
 import { decodeBytes, hasUnsavedChanges, replaceFileWithReceivedBytes } from "../core/textFile";
@@ -767,7 +768,7 @@ export function workFiles(
       const location = abs(entry);
       if (hasUnsavedChanges(location)) return { ok: false, reason: "保存していない文書が開いています" };
       // 既にあるファイルの置き換え（`replaceFileWithReceivedBytes`）と同じく、マーカー入りの中身は置かない
-      if (decodeBytes(bytes).hasConflictMarkers) return { ok: false, reason: "競合マーカーがあります" };
+      if (mayHaveConflictMarkers(bytes) && decodeBytes(bytes).hasConflictMarkers) return { ok: false, reason: "競合マーカーがあります" };
       return create(location, bytes);
     },
     writeBase: async (hash, bytes) => {

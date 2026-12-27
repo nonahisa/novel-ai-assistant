@@ -31,7 +31,7 @@ const EP2 = "本文/第2話.txt";
 const IGNORED = [...IGNORED_PATHS, ...ON_USE_IGNORED_PATHS];
 const now = () => Date.parse("2026-11-18T09:00:00.000Z");
 
-function machine(google: ReturnType<typeof createFakeGoogle>, drive: ReturnType<typeof createFakeDrive>, id: string, name: string, initial: Record<string, string>) {
+function machine(google: ReturnType<typeof createFakeGoogle>, drive: ReturnType<typeof createFakeDrive>, id: string, name: string, initial: Record<string, string>, sizeLimit?: number) {
   const vault = createMemoryVault();
   const tokens = createGoogleAccessTokens({ client: async () => CLIENT, vault, fetch: google.fetch, nowMs: now });
   const client = createDriveClient({ fetch: drive.fetch, accessToken: tokens.source, sleep: async () => undefined });
@@ -66,6 +66,7 @@ function machine(google: ReturnType<typeof createFakeGoogle>, drive: ReturnType<
         now: new Date(now()),
         sizes: sizes(),
         receiveOnly,
+        ...(sizeLimit === undefined ? {} : { sizeLimit }),
       });
       if (result.kind === "done") state.record = result.record;
       return result;
@@ -149,15 +150,36 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     expect(await note.sync()).toMatchObject({ kind: "send_failed", error: { kind: "auth_expired" } });
   });
 
-  describe("5MB を超えるファイルは、それだけを外して送る（作者の答え 2026-12-26。D0076）", () => {
+  test("5MB を超える絵も、もう1台へそのまま届く（作者の答え 2026-12-26。D0076）", async () => {
+    const google = createFakeGoogle({ ...CLIENT, onAccessToken: (token) => drive.setToken(token) });
+    const drive = createFakeDrive({ reportsSha256: true });
+    const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "一" });
+    const note = machine(google, drive, "note-c3d4", "ノートPC", {});
+    await desk.login();
+    await note.login();
+    const picture = Uint8Array.from({ length: 9_000_000 }, (_, at) => (at * 31 + (at >> 8)) & 0xff);
+    desk.work.disk.set("挿絵.png", picture);
+    expect(await desk.sync()).toMatchObject({ kind: "done", tooLarge: [] });
+    expect(desk.unsent()).toEqual([]);
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", conflicts: [], waiting: [] } });
+    expect(Buffer.compare(note.work.disk.get("挿絵.png") as Uint8Array, picture)).toBe(0);
+    // もう1台が直したら、元の1台へ黙って届く（大きいからと選ばせない）
+    const edited = picture.slice().fill(9, 0, 100);
+    note.work.disk.set("挿絵.png", edited);
+    await note.sync();
+    expect(await desk.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: ["挿絵.png"], conflicts: [] } });
+    expect(Buffer.compare(desk.work.disk.get("挿絵.png") as Uint8Array, edited)).toBe(0);
+  });
+
+  describe("送れる大きさを超えるファイルは、それだけを外して送る（作者の答え 2026-12-26。D0076。上限は 5MB にして試す）", () => {
     const BIG = "挿絵.png";
     const large = (fill: number) => new Uint8Array(5_000_001).fill(fill);
     const small = (fill: number) => new Uint8Array(200).fill(fill);
     const pair = async (reportsSha256 = true) => {
       const google = createFakeGoogle({ ...CLIENT, onAccessToken: (token) => drive.setToken(token) });
       const drive = createFakeDrive({ reportsSha256 });
-      const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "一" });
-      const note = machine(google, drive, "note-c3d4", "ノートPC", {});
+      const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "一" }, 5_000_000);
+      const note = machine(google, drive, "note-c3d4", "ノートPC", {}, 5_000_000);
       await desk.login();
       await note.login();
       return { drive, desk, note };
@@ -170,7 +192,7 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
       expect(result).toMatchObject({ kind: "done", uploaded: [EP1], tooLarge: [BIG] });
       const notice = describeDriveWorkSync("作品", result);
       expect(notice.problem).toBe(true);
-      expect(notice.text).toMatch(/^「作品」：5MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：挿絵\.png。/);
+      expect(notice.text).toMatch(/^「作品」：100MB を超えるので、Google ドライブへ送っていないファイルがあります（1件）：挿絵\.png。/);
       expect(notice.text).toContain("送りました（1件）。");
       const got = await note.sync();
       expect(got).toMatchObject({ kind: "done", tooLarge: [], receive: { kind: "received", written: [EP1], remoteDeleted: [], waiting: [] } });

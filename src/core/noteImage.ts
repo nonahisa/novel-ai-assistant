@@ -35,8 +35,8 @@ export const NOTE_IMAGE_LIMITS = {
   /** 文中に入れる元の画像1枚（ヘルパーの上限と同じ） */
   bodySourceBytes: POSTING_ENVELOPE_IMAGE_LIMITS.bytesEach,
   /**
-   * 文中に置く画像1枚。これより大きい絵は、画面が縮めてから置く。超える
-   * ファイルはドライブへ送られないため（`findTooLargeForDrive`）
+   * 文中に置く画像1枚。これより大きい絵は、画面が縮めてから置く。分けずに
+   * 送れる大きさに収めて、同期を軽くする。1.35 までの版は、これを超えるファイルをドライブへ送れない
    */
   bodyBytes: Math.min(DRIVE_SIMPLE_UPLOAD_LIMIT, POSTING_ENVELOPE_IMAGE_LIMITS.bytesEach),
   /** 1回に入れる枚数と合計（同じくヘルパーの上限） */
