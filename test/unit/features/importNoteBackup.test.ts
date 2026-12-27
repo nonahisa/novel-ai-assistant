@@ -1463,7 +1463,7 @@ describe("画像と扉絵の保存", () => {
       expect(pictures()).toEqual([]);
       expect(informed).toEqual([
         "「第1話 春の雨」は取り込み済みで、中身も同じでした。扉絵を作品フォルダーに保存しました。" +
-          "本文の画像2枚は、note のアドレスのままです。",
+          "本文の画像2枚は note のアドレスのままです。",
       ]);
       // 何度受けても同じ（扉絵は1度だけ）
       const before = snapshot();

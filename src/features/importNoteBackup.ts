@@ -623,7 +623,7 @@ async function reconcileHeld(
           ? `「${title || name}」を手元の「${name}」と結びました（記事の番号だけを記録しました）。本文は変えていません。`
           : `「${title || name}」は取り込み済みで、中身も同じでした。`) +
         savedImagesNote(0, cover.saved) +
-        (left > 0 ? `本文の画像${left}枚は、note のアドレスのままです。` : ""),
+        (left > 0 ? `本文の画像${left}枚は note のアドレスのままです。` : ""),
       ...(left > 0 ? { action: { label: SAVE_IMAGES, run: () => saveLeftImages(work, filePath, envelope.id, deps) } } : {}),
     });
     return true;
