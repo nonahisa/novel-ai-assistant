@@ -368,7 +368,7 @@ test.skipIf(!versionAtLeast(E2E_VSCODE_VERSION, [1, 145]))(
         await issueRow(proposals, "以外").locator('button[data-action="apply"]').click();
         await waitUntil(async () => (await fileText(session)).includes("男は意外にも若かった。"), "［適用］で本文のファイルが直る", 15_000);
         // 提案パネルが前に出ている間の欄は、字を残すだけで、決めつけない。VS Code が話を指したまま行を出す回もあり
-        // （ノートPCで6回中2回。2026-12-28）、どちらでも作者は困らない
+        // （ノートPCで4回中2回。2026-12-28）、どちらでも作者は困らない
         await new Promise((resolve) => setTimeout(resolve, 1_500));
         console.log(`固定しない欄・提案パネルが前のとき：${await describeTimeline(page)}`);
 

@@ -102,16 +102,16 @@ export interface ActionItem {
    */
   browserOnly?: boolean;
   /**
-   * 詳細メニューには並べないが、**実体はここに置いたままにする**操作か
+   * メニューの分類には並べないが、**実体はここに置いたままにする**操作か
    * （設計書6.56.3）。
    *
-   * 作者の指示で詳細メニューから外した操作のうち、**簡単ステップメニューは
-   * 使い続けるもの**がここに当たる（AI相談・伏線手動追加・コピー（投稿サイト用）など）。
+   * ただし、`mainMenuModel.ts` の `SHOWN_THOUGH_HIDDEN` に挙げた5つ（校正・メモパネル・
+   * AIに相談（大きく開く）・伏線手動追加・伏線状態変更・コピー（投稿サイト用））は、この印が
+   * あっても分類に並ぶ（設計書6.124.5）。印は、相談やマニュアルで入口を添える目印として残る。
    *
-   * **消してしまうと、写しが生まれる。** 簡単ステップメニューはコマンドIDで
-   * 参照して、見出しと説明をこの木から引く仕組みである（`stepMenu.ts`）。
-   * ここから消すと、あちらが自前の見出しを持つことになり、
-   * **2か所を直さないと食い違う**状態へ戻ってしまう。
+   * **消してしまうと、写しが生まれる。** 探す欄・マニュアル（`stepMenu.ts`）・相談は、
+   * コマンドIDで見出しと説明をこの木から引く。ここから消すと、あちらが自前の見出しを
+   * 持つことになり、**2か所を直さないと食い違う**状態へ戻ってしまう。
    *
    * 「消さずに出さない」は、この作品で繰り返し採っている形である
    * （`processAvailability.ts` の「押せなくして理由を出す」、
@@ -119,7 +119,7 @@ export interface ActionItem {
    */
   hiddenFromActionList?: boolean;
   /**
-   * 詳細メニューの画面に並べるモード（無ければ両方）。
+   * メニューに並べるモード（無ければ両方）。
    *
    * **作者と編集者で、同じ用事の入口が違う**ときに使う（作者の判断 2026-11-01）。
    * 作者は「編集部の提案を見る」（受け取って並べる）、編集者は「編集部提案確認」
@@ -1182,7 +1182,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           // 「横のパネルへ移動」の項目はここにも「…」メニューにも**置かない**
           // （作者の指定、2026-09-03「使い道がありません」。0.29.8で足したものの
           // 取り消し）。横の細いパネル（novelai.openChat）は、本文の右クリックと、
-          // 詳細メニューのいちばん下の「相談パネルを開く」から開く（2026-09-23）
+          // メニューの「AIに相談」から開く
           //
           // 相談の助言方針（設計書6.86）。**画面からは外した**（作者の裁定、
           // 2026-09-23）——作家タイプ診断の「助言の受け方（9問）」が同じ9問を
@@ -1266,9 +1266,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             // `package.json` の title「AIに相談（大きく開く）」と同じ
             label: "AIに相談（大きく開く）",
             icon: "comment-discussion",
-            // **詳細メニューには出さない**（作者の指定、2026-09-03。
-            // 横のパネルの「メインに表示」ボタンが入口。簡単ステップメニューには残る）。
-            // **消さずに隠す**——`stepMenu.ts` がこの項目をコマンドIDで引いている
+            // 近い入口は横のパネルの「メインに表示」ボタン（作者の指定、2026-09-03）。
+            // メニューの分類にも並ぶ（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             // 作品のファイルを開いていないと材料が無く、
             // 「作品のファイルを開いてください」としか答えられない
@@ -1384,9 +1383,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             // 指摘（6.96）も位置順に並べる画面になったので、中身に名前を合わせた
             label: "校正・メモパネルを開く",
             icon: "note",
-            // **詳細メニューには出さない**（作者の裁定、2026-09-23 問5 A）。
-            // 原稿エディターの右クリックと、簡単ステップメニューの
-            // 「3. 作品執筆」、コマンドパレットから開く
+            // 原稿エディターの右クリックと、メニューの上の「校正・メモ」、
+            // コマンドパレットから開く。分類にも並ぶ（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -1816,9 +1814,8 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.addForeshadow",
             label: "伏線手動追加",
             icon: "add",
-            // **詳細メニューには出さない**（作者の裁定、2026-09-24 B10①）。伏線を
-            // 眺めてから足す・決め直す操作で、毎日の検知の列に並べるものではない。
-            // 簡単ステップメニューの「4. 自己校正」とコマンドパレットから呼べる
+            // 2026-09-24 に当時の一覧から外したが（B10①）、段のメニューを無くしたときに
+            // 入口が消えるので、分類に並べている（`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -1831,7 +1828,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.setForeshadowStatus",
             label: "伏線状態変更",
             icon: "checklist",
-            // **詳細メニューには出さない**（手動追加と同じ理由。2026-09-24 B10①）
+            // 分類に並べている（手動追加と同じ。`SHOWN_THOUGH_HIDDEN`）
             hiddenFromActionList: true,
             requiresWork: true,
             detail:
@@ -2117,10 +2114,9 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             command: "novelai.copyForPosting",
             // 開いているファイルに対して働くので、作品の登録は要らない
             requiresWork: false,
-            // **詳細メニューには出さない**（作者の裁定、2026-09-23 問5 A）。
             // 原稿エディターの上の列の［出力］→［投稿］の「コピー（投稿サイト用）」と右クリック、作品一覧の
-            // 話の右クリック、簡単ステップメニューの「5. 投稿脱稿」、
-            // コマンドパレットから使う。新話投稿の案内の中でも変換してコピーする
+            // 話の右クリック、コマンドパレットから使う。メニューの分類にも並ぶ
+            // （`SHOWN_THOUGH_HIDDEN`。設計書6.124.5）。新話投稿の案内の中でも変換してコピーする
             hiddenFromActionList: true,
             // **名前は3つの入口で揃える**（作者の裁定、2026-10-03）——作品一覧の
             // 話の右クリック（`copyBodyForPosting`）と原稿エディターの右クリックも
@@ -3252,9 +3248,8 @@ export function findAction(command: string): ActionItem | undefined {
  * ラベルとコマンドIDだけの一覧（設計書6.104。0.75.6）。
  *
  * AI の答えの中で名指しされた項目を拾う（`core/menuMentions.ts`）ときの
- * 照合先である。**この木だけで足りる**——簡単ステップメニューは操作の実体を
- * 持たず、コマンドIDでここを参照している（`stepMenu.ts` の `actionIndex`）ので、
- * **どちらのメニューに出る項目も、すべてここに居る。**
+ * 照合先である。**作者モードはこの木だけで足りる**——メニューの分類も探す欄も、
+ * この木から作る。編集者の手順にしか無い項目は `menuPath.ts` の `guideMenuEntries` が足す。
  */
 export function menuEntries(): { label: string; command: string }[] {
   return allActions().map((item) => ({

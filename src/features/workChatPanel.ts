@@ -419,7 +419,7 @@ type Incoming =
   /**
    * 横の細いパネルから、本文の領域へ大きく開く（作者の指定、2026-09-03）。
    *
-   * 詳細メニューから相談の項目を消したので、**ここが大きく開く入口**になる。
+   * 横のパネルから大きく開く、いちばん近い入口（メニューの「AIに相談（大きく開く）」からも開ける）。
    * 横のパネルはドックされたビューなので、そのまま残る。
    */
   | { type: "showInMain" }
@@ -1012,7 +1012,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     answeredWorkId: string | undefined
   ): Promise<{ entries: MenuPathCard[]; otherWorkNote?: string }> {
     /*
-      **照合先はモードに合わせる**（設計書6.118）。編集者モードでは、編集者メニューにしか無い
+      **照合先はモードに合わせる**（設計書6.118）。編集者モードでは、メニューの編集者の手順にしか無い
       項目（置いた提案の一覧など）も拾う。札には場所の図を添える——光るだけでは、閉じた分類の
       中のどこを開けばよいか分からない（作者の依頼、2026-11-05）
     */
@@ -2102,7 +2102,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const resolved = this.ai.resolve("chat");
     if (!resolved) {
       this.postError(
-        "AIが設定されていません。詳細メニューの「AIの設定」から設定してください。"
+        "AIが設定されていません。メニューの「環境設定 → AI → AI設定」から設定してください。"
       );
       return;
     }
@@ -2849,7 +2849,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         if (outcome !== "written") {
           this.postError(
             "待ち時間を書き込めませんでした。" +
-              "詳細メニューの「AIチューニング」から設定してください。"
+              "メニューの「環境設定 → 初回設定 → AIチューニング」から設定してください。"
           );
           return;
         }
@@ -4594,7 +4594,7 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
     const resolved = this.ai.resolve("chat");
     if (!resolved) {
       this.postError(
-        "AIが設定されていません。詳細メニューの「AIの設定」から設定してください。"
+        "AIが設定されていません。メニューの「環境設定 → AI → AI設定」から設定してください。"
       );
       return undefined;
     }

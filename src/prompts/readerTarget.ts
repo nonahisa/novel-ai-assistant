@@ -336,7 +336,7 @@ export function buildReaderTypeUnknownPrompt(): string {
   // ふりをして答えた。**押すのは作者**なので、押す場所が要る
   return (
     `【この作品の読者】まだ決めていません。「${TARGET_READER_ENTRY_TITLE}」` +
-    "（詳細メニュー → 自己校正 → 読者診断）で決められます。" +
+    "（メニュー → 自己校正 → 読者診断）で決められます。" +
     "相談の答えの下の「画面で案内してもらう」からも押せます。"
   );
 }

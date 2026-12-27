@@ -92,7 +92,7 @@ const EDITOR_ALLOWED = new Set<string>([
   "novelai.joinAsEditor",
   "novelai.finishReviewAndReturn",
 
-  // 編集者メニュー（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者は複数の作品に参加でき、
+  // 編集者の手順とメニューの作品の欄（作者の指示 2026-11-05 夜。設計書5.6.6）。編集者は複数の作品に参加でき、
   // 一番上で切り替える。「この作品の編集終了」は作品の登録を外す（フォルダーは消さない）。
   // 置いた提案と作者の採否は、本文の場所へ飛べる一覧で見る（読むだけ）
   "novelai.chooseEditorWork",
@@ -141,7 +141,7 @@ export const EDITOR_BLOCKED_HINT =
   "編集者モードでは使えません（本文の校正・校閲のみ）";
 
 /**
- * 編集者が作者へ返す入口の名前（詳細メニューの「校閲終了・返却」）。
+ * 編集者が作者へ返す入口の名前（メニューの「校閲終了・返却」）。
  *
  * **`syncEntryNames.ts` の `finishReviewLabel()` を読まない**——あちらは
  * `actionTree.ts` を読み、`actionTree.ts` はこのファイルを読むので、輪になる。

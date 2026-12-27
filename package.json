@@ -2796,7 +2796,7 @@
           "type": "object",
           "default": {},
           "scope": "machine",
-          "markdownDescription": "AIチューニングで測った、モデルごとの上限と待ち時間。\n\n・測った値は拡張機能の保管庫にある。ここに残っていても使われない\n・消すときは詳細メニューの「AIチューニング削除」\n\n[セットアップ（必要なものを入れる）…](command:novelai.runFullSetup)\n\n[機能別AI割当…](command:novelai.assignFeatureAI)"
+          "markdownDescription": "AIチューニングで測った、モデルごとの上限と待ち時間。\n\n・測った値は拡張機能の保管庫にある。ここに残っていても使われない\n・消すときはメニューの「環境設定 → 初回設定 → AIチューニング削除」\n\n[セットアップ（必要なものを入れる）…](command:novelai.runFullSetup)\n\n[機能別AI割当…](command:novelai.assignFeatureAI)"
         },
         "novelai.cloudMaxTimeoutSeconds": {
           "type": "number",

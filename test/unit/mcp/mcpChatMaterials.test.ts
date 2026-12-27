@@ -257,13 +257,13 @@ describe("材料はその作品のモードに合わせる（作者の裁定 202
 
     const result = chatPrompt({ folder, question });
     expect(result.featureGuide?.procedure).toBe(buildFeatureGuideForQuestion({ question, mode: "editor" }).procedure);
-    expect(result.userPrompt).toContain("【メニュー（横の枠の一番上");
+    expect(result.userPrompt).toContain("【編集者の手順】");
   });
 
   test("作者の作品で撃つと、作者向けの目次（編集者メニューは載らない）", () => {
     const folder = workWithoutReader();
     const result = chatPrompt({ folder, question: "誤字脱字検知はどこから使えますか" });
-    expect(result.userPrompt).not.toContain("【メニュー（横の枠の一番上");
+    expect(result.userPrompt).not.toContain("【編集者の手順】");
   });
 });
 

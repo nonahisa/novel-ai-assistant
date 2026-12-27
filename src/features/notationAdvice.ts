@@ -93,7 +93,7 @@ export async function askNotationAdvice(
   const resolved = request.registry?.resolve("typo");
   if (!resolved) {
     void vscode.window.showWarningMessage(
-      "AIが設定されていません。詳細メニューの「AIの設定」から設定してください。"
+      "AIが設定されていません。メニューの「環境設定 → AI → AI設定」から設定してください。"
     );
     return { kind: "cancelled" };
   }

@@ -343,7 +343,7 @@ test("編集者の操作動画を撮る", async () => {
           const stray = await quickPickTitle(page);
           if (stray !== undefined) throw new Error(`表題の裏で、意図しない入力欄が開いています：${stray}`);
           await hideTitleCard(page);
-          await caption(page, "詳細メニュー →「作品管理」→「編集者連携」→「編集者として参加」");
+          await caption(page, "メニュー →「作品管理」→「編集者連携」→「編集者として参加」");
           await clickMenu(page, ["作品管理", "編集者連携", "編集者として参加"]);
           await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("編集者として参加"), "「編集者として参加」の入力欄が出る", 20_000).catch(async (error: unknown) => {
             throw new Error(`${String(error)}（右下の知らせ：${JSON.stringify(await notificationTexts(page))}）`);
@@ -449,7 +449,7 @@ async function clickMenu(page: Page, steps: readonly string[]): Promise<void> {
     await showMenuRowFully(page, "detail", head);
     const last = index === steps.length - 1;
     if (!last && (await isMenuGroupOpen(page, "detail", head))) continue;
-    await clickWithCursor(page, await menuRowSpot(page, "detail", head), `詳細メニューの「${head}」`);
+    await clickWithCursor(page, await menuRowSpot(page, "detail", head), `メニューの「${head}」`);
     if (!last) {
       await waitUntil(() => isMenuGroupOpen(page, "detail", head), `「${head}」が開く`, 5_000);
       await page.waitForTimeout(500);

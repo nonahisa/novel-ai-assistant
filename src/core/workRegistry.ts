@@ -610,7 +610,7 @@ export class WorkRegistry {
 
   /**
    * 「編集者として参加」で登録した印を付ける（設計書5.6.6）。編集者モードでは、この印のある作品だけを
-   * 編集者メニューに出す。登録簿の書き方の決まりどおり `mutate` を通す
+   * メニューに出す。登録簿の書き方の決まりどおり `mutate` を通す
    */
   async markJoinedAsEditor(id: string): Promise<void> {
     await this.mutate((current) =>

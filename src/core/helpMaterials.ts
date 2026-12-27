@@ -393,7 +393,7 @@ function placesOf(mode: WorkMode, runtime: boolean): Map<string, Place> {
   if (cached) return cached;
   const places = new Map<string, Place>();
   for (const { label, command } of guideMenuEntries(mode)) {
-    // 編集者モードで押せない操作（詳細メニューに灰色で並ぶもの）は、編集者へ案内しない（ボットと同じ）
+    // 編集者モードで押せない操作（メニューに灰色で並ぶもの）は、編集者へ案内しない（ボットと同じ）
     if (!isCommandAllowed(command, mode)) continue;
     const first = menuPathsOf(command, mode, runtime)[0];
     if (!first) continue;

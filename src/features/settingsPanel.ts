@@ -1988,7 +1988,7 @@ export class SettingsPanel {
   private async handleRelationGraph(id: string): Promise<void> {
     if (!relationGraphOpener) {
       void vscode.window.showInformationMessage(
-        "人物相関図を開けませんでした。詳細メニューの" +
+        "人物相関図を開けませんでした。メニューの" +
           "「資料管理 → 資料閲覧 → 人物相関図」からお試しください。"
       );
       return;

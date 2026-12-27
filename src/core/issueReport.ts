@@ -818,7 +818,7 @@ function environmentSection(input: IssueReportInput, redactor: IssueRedactor): s
 const AUTHOR_SECTIONS: ReadonlyArray<{ heading: string; hint: string }> = [
   {
     heading: SUMMARY_HEADINGS.steps,
-    hint: "（ここに、押した操作を順に書いてください。例：詳細メニュー › ヘルプ › ログ表示 を押した）",
+    hint: "（ここに、押した操作を順に書いてください。例：メニュー › ヘルプ › ログ表示 を押した）",
   },
   {
     heading: SUMMARY_HEADINGS.expected,

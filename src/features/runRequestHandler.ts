@@ -330,7 +330,7 @@ export async function handleRunRequest<W extends RunWork>(
   if (!(await deps.isAllowed(work, ticket.client))) {
     await refuse(
       "この作品では、外部AIからの実行の依頼（run.request）が許可されていません。",
-      "詳細メニューの「作品管理 → 作品別設定 → 外部AI許可／取消」で決めてください"
+      "メニューの「作品管理 → 作品別設定 → 外部AI許可／取消」で決めてください"
     );
     return;
   }

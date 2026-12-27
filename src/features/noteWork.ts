@@ -42,7 +42,7 @@ async function askAndSave(work: WorkEntry): Promise<{ answer?: boolean; saved: b
           ? "［はい］新しい投稿を note の画面で書けるようにし、この作品の記事を、VS Code のファイル一覧から開いたときも note の画面で開きます。\n"
           : `［はい］新しい投稿を note の画面で書けるようにします。${notFromFileList(blocked)}\n`) +
         "［いいえ］今までどおりです。\n\n" +
-        "あとから、詳細メニューの「作品別設定」の「note の記事（はい・いいえ）」で変えられます。",
+        "あとから、メニューの「作品管理 → 作品別設定 → note の記事」で変えられます。",
     },
     YES,
     NO

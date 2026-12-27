@@ -116,7 +116,7 @@ describe("再開の1枚（材料が揃っているとき）", () => {
     // 保存していないMarkdownは素のテキストで開くことがあり、
     // command: のリンクはそこで文字列のまま残る
     expect(sheet).not.toContain("command:");
-    expect(sheet).toContain("「単話プロット作成」");
+    expect(sheet).toContain("メニューの「新作構想 → 単話プロット作成」");
   });
 });
 

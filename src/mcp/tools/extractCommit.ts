@@ -404,7 +404,7 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
           pendingCount > 0 || movesStaged > 0
             ? "既存の記録への変更" +
               (movesStaged > 0 ? "と、語り手の取り違えの移す案" : "") +
-              "は承認待ちです。VS Code の詳細メニュー「設定資料更新分反映」（提案パネル）で採否を決めます。"
+              "は承認待ちです。VS Code のメニューの「資料管理 → 資料抽出 → 設定資料更新分反映」（提案パネル）で採否を決めます。"
             : "",
           stashProblem ? stashLeftNote(stashProblem) : "",
         ].join(""),

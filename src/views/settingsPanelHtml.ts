@@ -1529,7 +1529,7 @@ button.danger:hover {
     const note = document.createElement("div");
     note.className = "empty";
     note.textContent =
-      "まだありません。詳細メニューの「" + action + "」で作れます。";
+      "まだありません。メニューの「" + action + "」で作れます。";
     return note;
   }
 

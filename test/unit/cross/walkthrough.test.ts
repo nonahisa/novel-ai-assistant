@@ -3,7 +3,6 @@ import { describe, expect, test } from "vitest";
 import { WALKTHROUGH_ID } from "../../../src/features/firstRun";
 import { isCommandAvailableInRuntime } from "../../../src/core/processAvailability";
 import { ACTION_TREE, findAction } from "../../../src/views/actionList";
-import { STEP_MENU } from "../../../src/views/stepMenu";
 
 // 配布物の許可リスト（素の Node で動く .mjs。`secretScanParity.test.ts` と
 // 同じ読み方）。段の Markdown が梱包から漏れると、Marketplace から入れた
@@ -95,7 +94,7 @@ function commandsOf(step: WalkthroughStep): string[] {
 }
 
 /**
- * 「詳細メニュー › 分類 › 小分類 › 操作」を木でたどる。
+ * 「メニュー › 分類 › 小分類 › 操作」を木でたどる。
  * **隠した操作（`hiddenFromActionList`）には着かない**——画面に無い。
  */
 function resolveActionPath(parts: string[]): boolean {
@@ -114,17 +113,16 @@ function resolveActionPath(parts: string[]): boolean {
   return rest.length === 2 && item !== undefined;
 }
 
-/** 文の中の「詳細メニュー › …」「簡単ステップメニュー › …」を拾う */
-function menuPaths(text: string): Array<{ menu: string; parts: string[] }> {
+/** 文の中の「メニュー › …」を拾う */
+function menuPaths(text: string): string[][] {
   return [
-    ...text.matchAll(/(詳細メニュー|簡単ステップメニュー)((?:\s*›\s*[^›「」\n。、（）*]+)+)/g),
-  ].map((m) => ({
-    menu: m[1],
-    parts: m[2]
+    ...text.matchAll(/メニュー((?:\s*›\s*[^›「」\n。、（）*]+)+)/g),
+  ].map((m) =>
+    m[1]
       .split("›")
       .map((p) => p.trim())
-      .filter((p) => p.length > 0),
-  }));
+      .filter((p) => p.length > 0)
+  );
 }
 
 describe("形", () => {
@@ -199,7 +197,7 @@ describe("ボタンと済みの条件は、実在するコマンドを指す", (
 
 describe("案内の中のメニュー名は、いまのメニューの名前と一致する", () => {
   for (const step of walkthrough().steps) {
-    test(`「${step.title}」のボタンの文字は、詳細メニューのラベル`, () => {
+    test(`「${step.title}」のボタンの文字は、メニューのラベル`, () => {
       for (const text of textsOf(step)) {
         for (const link of commandLinks(text)) {
           if (!link.command.startsWith("novelai.")) continue;
@@ -212,13 +210,8 @@ describe("案内の中のメニュー名は、いまのメニューの名前と�
 
     test(`「${step.title}」の置き場所の道筋は、画面にある`, () => {
       for (const text of textsOf(step)) {
-        for (const { menu, parts } of menuPaths(text)) {
-          if (menu === "詳細メニュー") {
-            expect(resolveActionPath(parts), `詳細メニュー › ${parts.join(" › ")}`).toBe(true);
-          } else {
-            // 簡単ステップメニューは段の名前（「1. 作品登録」）までを書く
-            expect(STEP_MENU.map((s) => s.label)).toContain(parts[0]);
-          }
+        for (const parts of menuPaths(text)) {
+          expect(resolveActionPath(parts), `メニュー › ${parts.join(" › ")}`).toBe(true);
         }
       }
     });

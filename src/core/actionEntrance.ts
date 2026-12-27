@@ -4,7 +4,7 @@ import { activeModeForGuide, type WorkMode } from "./editorMode";
 import { keysForHost } from "./keyLabels";
 
 /**
- * 詳細メニューに**出さない**操作（`hiddenFromActionList`）の、実際の入口
+ * `hiddenFromActionList` の印がある操作の、実際の入口
  * （設計書6.56.3）。
  *
  * **マニュアル（`openManual.ts`）と相談の目次（`featureGuide.ts`）が同じものを
@@ -172,11 +172,11 @@ function entranceInOtherMode(shownIn: WorkMode): ActionEntrance {
 }
 
 /**
- * 実際の入口。**詳細メニューに出る操作なら undefined**（入口は詳細メニューそのもの）。
+ * 実際の入口。**ふつうにメニューの分類に並ぶ操作なら undefined**（入口は分類そのもの）。
  *
  * `mode` はいまの環境のモード。省けば `activeModeForGuide()`（`extension.ts` が起動時と
  * 切り替えのときに入れる。MCP など入れない所では作者モード）。**画面に並べるかの規則は
- * 詳細メニューと同じ**（`commandsHiddenForMode` の `shownInModes`）。
+ * メニューと同じ**（`commandsHiddenForMode` の `shownInModes`）。
  */
 export function entranceOf(
   action: ActionItem,

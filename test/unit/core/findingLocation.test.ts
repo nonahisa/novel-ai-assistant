@@ -181,6 +181,55 @@ describe("前後の文脈で絞る", () => {
   });
 });
 
+/** 同じ文が2か所にあり、指した側だけを作者が手で消した（作者の知らせ 2026-12-28。1.35.2） */
+describe("指した所から消えた文を、離れた所の同じ文へ付け替えない", () => {
+  const lines = [
+    "「顔を上げてください。課長が頭を下げなくても、対象の世帯です」", // 1 ← 残す側
+    "",
+    "　前の世界では、法律がすべてだった。", // 3
+    "",
+    "　課長が頭を下げなくても、結果は同じだろう。", // 5 ← 指摘
+    "",
+    "「では、私も助けていただけるのですか」", // 7
+  ];
+  const pointed = finding({
+    hintLine: 5,
+    original: "課長が頭を下げなくても、",
+    target: "課長が頭を下げなくても、",
+    suggestion: "",
+    before: lines[2],
+    after: lines[6],
+  });
+  const withLine = (line: string): string => lines.map((one, index) => (index === 4 ? line : one)).join("\n");
+
+  test("まだ在れば、指した行", () => {
+    expect(locateFinding(pointed, lines.join("\n"))).toEqual({ status: "found", line: 5 });
+  });
+
+  test("その文だけを消した・行ごと消した：消えた", () => {
+    expect(locateFinding(pointed, withLine("　結果は同じだろう。"))).toEqual({ status: "lost" });
+    expect(locateFinding(pointed, lines.filter((_, index) => index !== 4).join("\n"))).toEqual({ status: "lost" });
+  });
+
+  test("上の行が増えて、残した側が記録した行番号へ来ても、消えた", () => {
+    expect(locateFinding(pointed, ["一", "二", "三", "四", withLine("　結果は同じだろう。")].join("\n"))).toEqual({ status: "lost" });
+  });
+
+  test("消したうえに、後ろの行も書き直した：消えた（前の行が残っていて、残した側はその隣に無い）", () => {
+    const text = withLine("　結果は同じだろう。").replace(lines[6], "「助かります」");
+    expect(locateFinding(pointed, text)).toEqual({ status: "lost" });
+  });
+
+  test("前後の行を書き直しただけ・間に行を足しただけなら、指した文を捨てない", () => {
+    expect(locateFinding(pointed, lines.join("\n").replace(lines[2], "　書き直した前の行。").replace(lines[6], "「助かります」"))).toEqual({
+      status: "found",
+      line: 5,
+    });
+    const text = [...lines.slice(0, 4), "　足した行。", "", lines[4], "", "　これも足した行。", "", lines[6]].join("\n");
+    expect(locateFinding(pointed, text)).toEqual({ status: "moved", line: 7 });
+  });
+});
+
 describe("まとめて位置を決める", () => {
   const texts = new Map([["本文/episode_0001.txt", text]]);
 

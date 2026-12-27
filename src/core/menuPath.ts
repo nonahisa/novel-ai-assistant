@@ -75,9 +75,9 @@ export interface MenuPath {
 }
 
 /**
- * 編集者メニューの1項目を、詳細メニューの操作と同じ形にする。
+ * 編集者の手順の1項目を、分類の操作と同じ形にする。
  *
- * 文字列（コマンドID）なら詳細メニューから引き、詳細メニューに無い操作（置いた提案の一覧など）は
+ * 文字列（コマンドID）なら `ACTION_TREE` から引き、そこに無い操作（置いた提案の一覧など）は
  * 定義が持つ名前と説明で作る。画面（`mainMenuView.ts`）・図・相談の手順書きが同じものを使う。
  */
 export function resolveEditorEntry(entry: EditorMenuEntry): ActionItem | undefined {
@@ -93,7 +93,7 @@ export function resolveEditorEntry(entry: EditorMenuEntry): ActionItem | undefin
 }
 
 /**
- * 編集者メニューにしか無い操作（定義が名前と説明を持つもの）を引く。詳細メニューにある操作は
+ * 編集者の手順にしか無い操作（定義が名前と説明を持つもの）を引く。`ACTION_TREE` にある操作は
  * undefined（そちらは `findAction` で引く）
  */
 export function findEditorMenuOnlyAction(command: string): ActionItem | undefined {
@@ -176,7 +176,7 @@ export function menuPathTree(path: MenuPath): string {
  * 道が2本以上あるときは、1本目だけを木にし、残りは「ほかの道」として1行ずつ添える
  * （木を何本も並べると長くなり、どれを見ればよいか分からなくなる）。
  *
- * 編集者モードで、編集者には押せない操作（詳細メニューに灰色で並ぶもの）は、その旨を添える。
+ * 編集者モードで、編集者には押せない操作（分類に灰色で並ぶもの）は、その旨を添える。
  */
 export function renderMenuPathText(
   command: string,
@@ -229,7 +229,7 @@ export function shortMenuPath(
 /**
  * 相談の答えから名指しを拾うときの照合先（`menuMentions.ts`）。
  *
- * 詳細メニューの全項目に加えて、**編集者モードでは編集者メニューにしか無い項目**
+ * `ACTION_TREE` の全項目に加えて、**編集者モードでは編集者の手順にしか無い項目**
  * （置いた提案の一覧・提案パネルを開く など）と、押すとそのまま走る手順の行の名前
  * （「6. 校閲終了・作者へ返却」）も入れる。入れないと、編集者に案内した項目が光らない。
  */

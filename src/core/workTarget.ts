@@ -84,9 +84,9 @@ export function decideWorkTarget(query: WorkTargetQuery): WorkTargetDecision {
 }
 
 /**
- * 詳細メニューから押したときにコマンドへ渡る印（作者の判断 2026-11-02）。
+ * メニューから押したときにコマンドへ渡る印（作者の判断 2026-11-02）。
  *
- * コマンドの側だけでは、詳細メニューから押されたのか、コマンドパレットから引数なしで
+ * コマンドの側だけでは、メニューから押されたのか、コマンドパレットから引数なしで
  * 呼ばれたのかを見分けられない。**呼ばれ方そのものに印を付ける**——原稿エディターの
  * キーの印（`manuscriptKeys.ts`）と同じ形である。
  *
@@ -102,7 +102,7 @@ export interface DetailMenuArgs {
 
 export const DETAIL_MENU_ARGS: DetailMenuArgs = { source: DETAIL_MENU_SOURCE };
 
-/** コマンドの第1引数が、詳細メニューから押した印か */
+/** コマンドの第1引数が、メニューから押した印か */
 export function isDetailMenuArgs(value: unknown): value is DetailMenuArgs {
   return (
     typeof value === "object" &&
@@ -112,7 +112,7 @@ export function isDetailMenuArgs(value: unknown): value is DetailMenuArgs {
 }
 
 /**
- * 詳細メニューから押しても、選んだ作品を渡さない操作。
+ * メニューから押しても、選んだ作品を渡さない操作。
  *
  * 「期限切れ指摘消去」は「すべての作品」も選べる自前の窓を持つ（作者の依頼、
  * 2026-09-23「全作品を選択できるようにしてください」）。作品を渡すとその1作品に
@@ -136,7 +136,7 @@ export const FRONT_MANUSCRIPT_COMMANDS: ReadonlySet<string> = new Set([
   "novelai.dictationClean",
 ]);
 
-/** 詳細メニューから押したとき、選んだ作品を引数で渡してよい操作か */
+/** メニューから押したとき、選んだ作品を引数で渡してよい操作か */
 export function detailMenuPassesWork(command: string): boolean {
   return !COMMANDS_WITH_OWN_WORK_PICKER.has(command);
 }

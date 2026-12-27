@@ -147,7 +147,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
     await reportUnifyFailure(error, keepPick.keep.name, keepPick.absorb.name);
     return;
   }
-  if (pendingNote) logLine(`人物のまとめ（詳細メニュー）: ${pendingNote}`);
+  if (pendingNote) logLine(`人物のまとめ（メニュー）: ${pendingNote}`);
 
   // **「退避先を開く」が押されるのを待たない**（ノートPCの実機、
   // 2026-09-23。抽出の完了の知らせと同じ直し）。待つと、知らせを閉じる
