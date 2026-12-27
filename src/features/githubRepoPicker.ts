@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { canRunProcesses } from "../core/runtime";
 import {
   listGithubRepositories,
@@ -203,7 +204,7 @@ const SIGN_IN_LABEL = "$(github) GitHub の一覧を使う（GitHub の許可を
 
 /** 許可を求めて一覧を使うか、URL を貼るか（閉じたら undefined） */
 async function askSignInOrPaste(title: string | undefined): Promise<"signIn" | "paste" | undefined> {
-  const picked = await vscode.window.showQuickPick(
+  const picked = await showQuickPickKeepingFocus(
     [
       { label: SIGN_IN_LABEL, choice: "signIn" as const },
       { label: PASTE_LABEL, choice: "paste" as const },

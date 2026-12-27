@@ -187,3 +187,44 @@ test("確認の窓が出た直後に提案パネルが焦点を取り返して�
     fakeOllamaLaunch(fake, OPEN_PROPOSALS_LAUNCH)
   );
 }, 300_000);
+
+/**
+ * 選ぶ窓は、焦点を取られても閉じない（2026-12-28）。前は「設定資料が要ります」の窓などが閉じる窓のままで、
+ * コマンドパレットの窓が閉じて遅れて焦点を取り返したパネルに、出たとたん閉じられた。押しても何も起きない
+ * ように見える（`chatSpotlightWork` が、ノートPCの全件で1回落ちた形）。
+ */
+test("コマンドパレットから動かした矛盾検知の「設定資料が要ります」の窓は、出た直後に提案パネルが焦点を取り返しても閉じない", async () => {
+  await withVsCode(
+    "選ぶ窓の焦点の取り返し（提案パネル）",
+    EPISODES.slice(0, 1),
+    async (session) => {
+      const { page } = session;
+      let found: Frame | undefined;
+      await pressWorkbenchKey(page, OPEN_PROPOSALS_PRESS);
+      await waitUntil(async () => (found = await proposalPanelFrame(page)) !== undefined, "提案パネルが開く", 30_000);
+      if (!found) throw new Error("提案パネルが見つかりません");
+      const frame = found;
+      await frame.locator("body").click({ position: { x: 4, y: 4 } });
+      await countFaceFocus(frame);
+
+      const fail = async (error: unknown): Promise<never> => {
+        throw new Error(`${String(error)}\n${await stateText(page, session, frame)}`);
+      };
+      const GATE = "「矛盾検知」には「設定資料」が要ります";
+      await runCommand(page, "矛盾検知");
+      await waitUntil(async () => (await quickPickTitle(page)) === GATE, "「設定資料が要ります」の窓が出る", 20_000).catch(fail);
+
+      // 速い機械では、本体が焦点を戻すより先に窓が出て、取り返しが起きない。窓が出たあとにパネルの側から取らせる
+      const before = await faceFocusCount(frame);
+      await frame.evaluate(() => window.focus());
+      await waitUntil(async () => (await faceFocusCount(frame)) > before, "パネルが焦点を受ける（仕込みが効いたしるし）", 10_000).catch(fail);
+      await page.waitForTimeout(500);
+      await waitUntil(
+        async () => (await quickPickTitle(page)) === GATE && (await focusInside(page, ".quick-input-widget")),
+        "焦点を取り返されても「設定資料が要ります」の窓が残り、焦点が窓へ戻る",
+        10_000
+      ).catch(fail);
+    },
+    fakeOllamaLaunch(fake, OPEN_PROPOSALS_LAUNCH)
+  );
+}, 300_000);

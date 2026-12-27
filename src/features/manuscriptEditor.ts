@@ -236,7 +236,7 @@ import {
 import { auditEol, describeEolMismatch } from "../core/eolAudit";
 import { countSiteNotation } from "../core/ruby";
 import { notifyDone, suggestAction } from "../views/notify";
-import { reclaimPickerFocus } from "../views/pickerFocus";
+import { reclaimPickerFocus, showQuickPickKeepingFocus } from "../views/pickerFocus";
 import {
   buildManuscriptEditorsCard,
   manuscriptLocation,
@@ -6866,7 +6866,7 @@ async function pickFont(
     kind: vscode.QuickPickItemKind.Separator,
   };
 
-  const picked = await vscode.window.showQuickPick(
+  const picked = await showQuickPickKeepingFocus(
     [...choices, ...(missing.length > 0 ? [separator, ...missing] : []), cancelItem()],
     {
       title: `原稿の書体（${kind && kept ? `${workKindDef(kind).label}。` : ""}いま: ${describeCurrentFont(current)}）`,
