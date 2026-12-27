@@ -121,6 +121,6 @@ describe(".md に替えたあとの傍点・ルビの取り込み", () => {
     front.document.save.mockResolvedValue(false);
     await addEmphasis();
     expect(convertOne).not.toHaveBeenCalled();
-    expect(warned.join()).toContain("保存できなかった");
+    expect(warned.join()).toContain("まだ保存していない字がある");
   });
 });

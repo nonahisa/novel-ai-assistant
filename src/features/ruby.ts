@@ -1,6 +1,8 @@
 import { keysForHost } from "../core/keyLabels";
 import * as vscode from "vscode";
 import { showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { hasUnsavedEdits } from "../core/documentDirty";
+import { saveDocument } from "../core/documentSave";
 import { fromUri } from "../core/paths";
 import { cachedMemoMarkersForPath, readMemoMarkers } from "../core/memoMarkerStore";
 import { DEFAULT_MEMO_MARKERS } from "../core/memoMarkers";
@@ -153,14 +155,11 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   if (!answer) return undefined;
 
   // 未保存のまま名前を替えると、打ちかけの字が、もう無い .txt のタブに取り残される
-  if (editor.document.isDirty) {
-    await editor.document.save();
-    if (editor.document.isDirty) {
-      void vscode.window.showWarningMessage(
-        "保存できなかった字があるため、.md にしていません。保存してから、もう一度押してください。"
-      );
-      return undefined;
-    }
+  if (hasUnsavedEdits(editor.document) && (await saveDocument(editor.document)).pending) {
+    void vscode.window.showWarningMessage(
+      "まだ保存していない字があるため、.md にしていません。保存してから、もう一度押してください。"
+    );
+    return undefined;
   }
   const selection = editor.selection;
   const before = editor.document.getText();
