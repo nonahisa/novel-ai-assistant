@@ -137,7 +137,7 @@ export const POSTING_SITES: readonly PostingSiteInfo[] = [
     id: "note",
     label: "note",
     domain: "note.com",
-    urlExample: "https://note.com/notes/new",
+    urlExample: "https://editor.note.com/new",
     // noteには「作品」の単位が無い（記事とマガジン）。空のままでよい
     workIdExample: "空のままで構いません（noteでは使いません）",
     // **noteにはルビの記法が無い**ので括弧書きへ落とす（6.68.3）

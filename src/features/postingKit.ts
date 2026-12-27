@@ -28,7 +28,6 @@ import {
   siteProfile,
   titleChangedSinceSent,
   unpostedSites,
-  validateNewEpisodeUrl,
   validateRankInput,
   validateSiteWorkIdInput,
   validateWorkPageUrl,
@@ -97,7 +96,10 @@ import {
   deriveSiteProfile,
   followNewEpisodeUrl,
   NEW_EPISODE_URL_FOLLOW_QUESTION,
+  NOTE_NEW_ARTICLE_URL,
   newEpisodeUrlDraft,
+  newEpisodeUrlInputProblem,
+  postingPageUrl,
   planNewEpisodeUrlOnWorkIdChange,
   revisionPageUrl,
 } from "../core/postingSiteUrls";
@@ -941,7 +943,10 @@ async function walkSite(input: {
         siteWorkNumber: siteWorkNumberFor(input.ledger, input.site),
       })
     : undefined;
-  const pageUrl = revise ? revisionPage?.url : entry.newEpisodeUrl;
+  // 登録が前に出した話の編集画面なら、そこは開かない（公開済みの話へ新しい本文を貼らせない）
+  const pageUrl = revise
+    ? revisionPage?.url
+    : postingPageUrl(input.site, entry.newEpisodeUrl, siteProfile(input.ledger, input.site));
 
   // **開くだけ。** ページの中身は読まないし、操作もしない（6.68.1）
   // Chrome でなければ初回だけ案内してから開く（`openSiteLink`）
@@ -996,6 +1001,11 @@ async function walkSite(input: {
     : autoCopied !== undefined
       ? `${autoCopied}開いた${isNote ? "記事の編集画面" : "投稿画面"}で、${helperName}のボタンを押してください。送信はご自身で。公開したら「投稿しました」を選んでください`
       : `${failedText}${copiedText}貼り付けて公開したら「投稿しました」を選んでください`;
+  if (!revise && !pageUrl) {
+    hint =
+      `${info.label}の投稿ページに、前に出した話の編集画面のURLが登録されているため、開いていません。` +
+      `新しい話を書く画面をご自分で開いて貼り付けてください（次からのために、「投稿サイト設定」でURLを直してください）。${failedText}${autoCopied ?? copiedText}公開したら「投稿しました」を選んでください`;
+  }
   // **案内の先頭に置く**——貼る前に読んでほしい。後ろに置くと、窓の幅で切れて見えない
   if (input.firstOnSite) {
     hint = `${info.label}への投稿の記録は、まだありません。もう公開した話なら、貼らずに「このサイトは飛ばす」を選んでください。${hint}`;
@@ -1753,6 +1763,11 @@ async function askSites(
   for (const item of picked) {
     const info = postingSiteInfo(item.site);
     const existing = current.find((entry) => entry.site === item.site);
+    // note は作品の単位が無く、新しい記事の画面はいつも同じ。開いたあとのアドレスは記事ごとに変わるので訊かない
+    if (item.site === "note") {
+      entries.push({ site: item.site, newEpisodeUrl: NOTE_NEW_ARTICLE_URL });
+      continue;
+    }
     const url = await askText({
       title: `${info.label} の新規エピソード投稿ページ`,
       prompt:
@@ -1772,7 +1787,7 @@ async function askSites(
       placeHolder: info.urlExample,
       ignoreFocusOut: true,
       validateInput: (value) =>
-        validateNewEpisodeUrl(item.site, value) ?? undefined,
+        newEpisodeUrlInputProblem(item.site, value) ?? undefined,
     });
     // **1つでも取りやめたら、何も覚えない。** 半分だけ登録されると、
     // 次に押したときに「なぜこのサイトを訊かれないのか」が分からない

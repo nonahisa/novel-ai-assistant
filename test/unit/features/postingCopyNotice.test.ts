@@ -171,7 +171,7 @@ describe("投稿ページを開くボタン", () => {
   ).fsPath;
   const KAKUYOMU_POST =
     "https://kakuyomu.jp/my/works/1177354054934574437/episodes/new";
-  const NOTE_POST = "https://note.com/notes/new";
+  const NOTE_POST = "https://editor.note.com/new";
   const disk = new Map<string, Uint8Array>();
 
   function ledger(value: unknown): void {

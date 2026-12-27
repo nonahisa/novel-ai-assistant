@@ -1,5 +1,6 @@
 import {
   postingSiteInfo,
+  validateNewEpisodeUrl,
   type PostingSiteEntry,
   type PostingSiteId,
   type PostingSiteProfile,
@@ -342,7 +343,8 @@ export function revisionPageUrl(input: RevisionPageInput): RevisionPage | undefi
  *
  * - **なろう**：新しい話を書く画面は、Nコードではなく**サイト内部の番号**で
  *   作品を指すはずで、Nコードからは組み立てられない
- * - **note**：作品の単位が無い（記事とマガジン）
+ * - **note**：作品の単位が無い（記事とマガジン）。登録してあれば、中身によらず
+ *   新しい記事の画面（`NOTE_NEW_ARTICLE_URL`）を開く
  *
  * アルファポリスは 2026-11-01 に投稿画面の形を確かめたので、9桁の作品IDから組み立てる側へ移した
  * （`newEpisodeUrlFromWorkId`）。
@@ -362,9 +364,60 @@ export function postingPageUrl(
   // `javascript:` や別のサイトのURLが入っていることがありうる。
   // 読み込みでも弾いているが、ここを通さずに届く道を作らない
   const stored = siteUrl(site, newEpisodeUrl);
-  if (stored) return (newEpisodeUrl ?? "").trim();
+  if (stored) return newEpisodePage(site, stored, (newEpisodeUrl ?? "").trim());
 
   return newEpisodeUrlFromWorkId(site, profile?.workId);
+}
+
+/**
+ * note の新しい記事の画面。**開くと、アドレスがその記事だけのものに変わる**（作者の実機、2026-12-27）ので、
+ * 「開いた画面のURLを貼って」とは頼まず、いつもここを開く
+ */
+export const NOTE_NEW_ARTICLE_URL = "https://editor.note.com/new";
+
+/**
+ * 登録してあるURLから、新しい話の画面を決める。**前に出した話の編集画面は開かない**——次の話をそこへ
+ * 貼ると、公開済みの話が新しい本文に置き換わる。同じ作品の新しい話の画面が分かればそちら、
+ * 分からなければ undefined
+ */
+function newEpisodePage(site: PostingSiteId, url: URL, asIs: string): string | undefined {
+  if (site === "note") return NOTE_NEW_ARTICLE_URL;
+  const edit = publishedEpisodeEdit(site, url);
+  return edit === undefined ? asIs : newEpisodeUrlFromWorkId(site, edit.workId);
+}
+
+/** 前に出した話の編集画面なら、その作品ID（読めなければ空）。形は `episodeEditPageUrl` と同じ */
+function publishedEpisodeEdit(site: PostingSiteId, url: URL): { workId?: string } | undefined {
+  const parts = pathParts(url);
+  if (site === "note") {
+    // /new だけが新しい記事。/notes/new は前に例として出していた形
+    const last = parts[parts.length - 1];
+    return last === "new" ? undefined : {};
+  }
+  if (site === "kakuyomu") {
+    const [my, works, workId, episodes, episodeId] = parts;
+    return my === "my" && works === "works" && episodes === "episodes" && /^\d+$/.test(episodeId ?? "") ? { workId } : undefined;
+  }
+  if (site === "alphapolis") {
+    const at = parts.indexOf("save_episode");
+    return at >= 0 && /^\d+$/.test(parts[at + 2] ?? "") ? { workId: parts[at + 1] } : undefined;
+  }
+  return parts[0] === "usernoveldatamanage" && parts.includes("noveldataid") ? {} : undefined;
+}
+
+/**
+ * 「投稿サイト設定」で打ち込んだ投稿ページのURLを受けられるか（問題なければ null）。
+ *
+ * **台帳を読むときの検査（`validateNewEpisodeUrl`）とは分ける。** あちらで断ると、前から入っている
+ * 作品の台帳がまるごと読めなくなる。入っている分は、開くときに読み替える（`postingPageUrl`）
+ */
+export function newEpisodeUrlInputProblem(site: PostingSiteId, value: string): string | null {
+  const problem = validateNewEpisodeUrl(site, value);
+  if (problem !== null) return problem;
+  const url = siteUrl(site, value);
+  return url !== undefined && publishedEpisodeEdit(site, url) !== undefined
+    ? "前に出した話の編集画面のURLです。次の話をここへ貼ると、公開済みの話が置き換わります。新しい話を書く画面のURLを貼ってください。"
+    : null;
 }
 
 /**
@@ -409,7 +462,9 @@ export function newEpisodeUrlDraft(
   currentUrl: string | null | undefined,
   workId: string | null | undefined
 ): string | undefined {
-  if ((currentUrl ?? "").trim()) return currentUrl ?? undefined;
+  // 前に出した話の編集画面が入っていたら、同じ作品の新しい話の画面へ替えて出す。組み立てられなければ
+  // そのまま見せる（欄の下に、受けられないわけが出る）
+  if ((currentUrl ?? "").trim()) return postingPageUrl(site, currentUrl, { workId: workId ?? undefined }) ?? currentUrl ?? undefined;
   return newEpisodeUrlFromWorkId(site, workId);
 }
 
