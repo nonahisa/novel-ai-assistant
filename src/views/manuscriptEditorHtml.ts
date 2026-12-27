@@ -5002,6 +5002,33 @@ ${SAVE_STATE_SOURCE}
   }
   /* view-measure:end */
 
+  /**
+   * 取り消し・やり直しで戻した所（カーソル）が画面の外なら、見える所まで動かす。見えていれば動かさない
+   * （作者 2026-12-27「画像を消去したあと、CTRL+Zで消去を取り消すと、カーソルがスクロールアウトして見失います」）。
+   * **取り消し・やり直しのときだけ呼ぶ**：ほかの窓や AI の書き換えで動かすと、読んでいる所から飛ぶ
+   */
+  function revealUndone() {
+    if (composing || settling) return;
+    if (rlOn) {
+      if (rlSession && !rlSession.isComposing()) rlRevealCaret();
+      return;
+    }
+    if (composeOn) {
+      const at = composeSelectionNow();
+      if (at) composeNudgeIntoView(at.end);
+      return;
+    }
+    const measure = viewMeasure(write);
+    if (!measure) return;
+    try {
+      const rect = measure.rectAt(write.selectionEnd);
+      const off = rect ? offRect(write, rect) : null;
+      if (off && (off.left !== 0 || off.top !== 0)) measure.scrollBy(off.left, off.top);
+    } finally {
+      measure.done();
+    }
+  }
+
   /** 変換が確定したあとに、待たせていた書き換えを片づける */
   function flushPending() {
     const text = pending;
@@ -6664,6 +6691,7 @@ ${RESUME_WRITING_LABEL ? `
         } else composeTakeIncoming(message.text, undoCaret);
       } else if (rlOn) rlTakeIncoming(message.text, undoCaret);
       else takeIncoming(message.text, undoCaret);
+      if (undoCaret !== null) revealUndone();
       /*
         **設定「変換中の線」を受け取り、入力欄を選び直す**（設計書6.25.2）。本文を当てたあとに
         見る——右の入力欄は打つ面の値から始めるので。組んで書くを開く前に見る——右の入力欄へ

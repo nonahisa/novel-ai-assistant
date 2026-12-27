@@ -1738,7 +1738,22 @@ const SURFACE_BODY = String.raw`
     if (message.type === "update" && typeof message.noteKeyPriority === "string") {
       noteTakeKeyPriority(message.noteKeyPriority);
     }
+    if (message.type === "update" && typeof message.undoCaret === "number") noteRevealUndone();
   });
+
+  /**
+   * 取り消し・やり直しで戻した所を見せる、2回目（revealUndone の続き）。画像の行は、画像の場所が届いてから
+   * 絵の高さに広がるので、広がったあとでもう一度見る。カーソルのある絵は、絵の全部を見せる
+   */
+  function noteRevealUndone() {
+    const row = noteImageRowNow();
+    if (row === null || composing) {
+      revealUndone();
+      return;
+    }
+    const off = offRect(compose, row.getBoundingClientRect());
+    if (off.top !== 0) compose.scrollTop += off.top;
+  }
 
   /** update の便の、扉絵の枠と題の欄の手がかり（文字列と数だけ受け取る） */
   function noteTakeHead(message) {
