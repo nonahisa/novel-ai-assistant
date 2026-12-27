@@ -101,8 +101,8 @@ describe("戻すと何が起きるかを数える", () => {
 describe("過去の版へ戻す", () => {
   /** 書き換える命令だけ（前後の調べは除く） */
   const writes = (run: { calls: string[][] }): string[][] => run.calls.filter(([name]) => name === "checkout" || name === "rm");
-  /** 書き戻す前の調べ（作品の道・新しく置かれるもの・その版の名前・戻すものの数え）への答え。「何も無い」 */
-  const NOTHING_IGNORED = [{ code: 0 }, { code: 0 }, { code: 0 }, { code: 0 }];
+  /** 書き戻す前の調べ（作品の道・新しく置かれるもの・その版の名前・戻すものの数え・記録していない変更）への答え。「何も無い」 */
+  const NOTHING_IGNORED = [{ code: 0 }, { code: 0 }, { code: 0 }, { code: 0 }, { code: 0 }];
 
   test("書き戻したあと、その版に無いファイルを消す", async () => {
     // checkoutだけでは「あとで増えたファイル」が残り、戻したことにならない
@@ -119,7 +119,6 @@ describe("過去の版へ戻す", () => {
     expect(writes(run)[0]).toEqual(["checkout", "abc123", "--", ".", ":(exclude,glob)**/.gitignore"]);
     expect(writes(run)[1]).toEqual([
       "rm",
-      "--force",
       "--quiet",
       "--ignore-unmatch",
       "--",

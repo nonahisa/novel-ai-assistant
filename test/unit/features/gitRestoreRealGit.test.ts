@@ -159,6 +159,55 @@ describe.each(PLACE_SHAPES)("復元（%s）", { timeout: 90_000 }, (shape) => {
     expect(screen.text()).not.toContain("fatal");
   });
 
+  /** 「戻す」と答えて残し終えたあと、書き戻す前に、その版の名前の一覧を読む所 */
+  const isJustBeforeWriting = (args: readonly string[]): boolean =>
+    screen.text().includes("その時点の内容に戻ります。") && args.join(" ").startsWith("ls-tree -r -z --name-only ");
+
+  test("残し終えてから書き戻すまでに保存した字も、履歴に残してから戻す", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    let wrote = false;
+    await restoreFirst(async (args, cwd, timeout, ...rest) => {
+      if (isJustBeforeWriting(args) && !wrote) {
+        wrote = true;
+        one.here.write(EPISODE, episode("書き戻す直前の二行目"));
+      }
+      return runGit(args, cwd, timeout, ...rest);
+    });
+    expect(wrote).toBe(true);
+    expect(screen.text()).toContain("の状態に戻しました。");
+    expect(one.here.read(EPISODE)).toBe(episode("二行目"));
+    expect(one.here.git("log", "-p", "--format=%s")).toContain("書き戻す直前の二行目");
+  });
+
+  test("書き戻す直前の保存が続いたら、原稿に手を触れずにやめる", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    save("あとの直し");
+    let count = 0;
+    await restoreFirst(async (args, cwd, timeout, ...rest) => {
+      if (isJustBeforeWriting(args)) one.here.write(EPISODE, episode(`打ち続けた二行目${++count}`));
+      return runGit(args, cwd, timeout, ...rest);
+    });
+    expect(count).toBeGreaterThan(1);
+    expect(screen.text()).toContain("復元をやめました。原稿には手を触れていません。");
+    expect(one.here.read(EPISODE)).toBe(episode(`打ち続けた二行目${count}`));
+  });
+
+  test("消すはずの話を、消す直前に書き直して保存したら、消さずに残す。もう一度押せば、履歴に残して消す", async () => {
+    one.here.write(EPISODE, episode("書き直した二行目"));
+    one.here.write(THIRD, "あとで書いた話。\n");
+    save("あとの直し");
+    await restoreFirst(async (args, cwd, timeout, ...rest) => {
+      if (args[0] === "rm") one.here.write(THIRD, "消す直前に書いた話。\n");
+      return runGit(args, cwd, timeout, ...rest);
+    });
+    expect(one.here.read(THIRD)).toBe("消す直前に書いた話。\n");
+    expect(screen.text()).toContain("復元が途中で止まりました。");
+    await restoreFirst();
+    expect(one.here.exists(THIRD)).toBe(false);
+    expect(one.here.git("log", "-p", "--format=%s")).toContain("消す直前に書いた話。");
+  });
+
   describe("その時点には在って、いまは同期から外してあるファイル", () => {
     const MEMO = "メモ/覚え書き.txt";
     const OLD = "むかし同期していた覚え書き\n";

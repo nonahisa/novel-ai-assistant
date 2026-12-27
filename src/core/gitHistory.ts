@@ -227,6 +227,8 @@ export interface RestoreResult {
   mixed?: true;
   /** 戻すと消える、同期から外してあるファイル（置き場の根からの道）。**何も書き戻していない** */
   ignored?: string[];
+  /** 記録していない変更があった。**何も書き戻していない**ので、記録してからやり直せる */
+  unrecorded?: true;
 }
 
 /**
@@ -282,6 +284,14 @@ export async function restoreToCommit(
 
   // 途中で失敗したら元へ戻せるように、書き戻す前の様子を控える
   const undo = await prepareUndo(cwd, commit, renamed, run);
+  /*
+    **書き戻す直前に、記録していない変更が無いかをもう一度見る。** 残し終えてからここまでに git を10回ほど起こすので、
+    その間に自動保存された字が、履歴にも残らず上書きされていた（2026-12-28）。
+    中の置き場（submodule）の書きかけは記録できず、いつまでも残るので数えない
+  */
+  const left = await run(["status", "--porcelain", "--ignore-submodules=dirty", "--", "."], cwd, LOCAL_TIMEOUT_MS);
+  if (left.code !== 0) return { ok: false, detail: failureDetail(left.stderr, left.stdout) };
+  if (left.stdout.trim() !== "") return { ok: false, unrecorded: true };
   // **先に**ディスクの名前を戻す。全角の大小だけの改名（Ａ → ａ）は git が同じファイルと見抜けず、
   // 「File exists」で書き戻しごと止まる
   await renameOnDisk(cwd, renamed.map(({ before, now }) => ({ from: now, to: before })));
@@ -312,10 +322,11 @@ export async function restoreToCommit(
 
   if (gone.length > 0) {
     // `:(literal)`：名前の [ ] や * を「似た名前ぜんぶ」と読ませない（別の話まで消える）。
-    // `--ignore-unmatch`：窓を見せたあとに作者が消していた話は、もう無いだけなので止めない
+    // `--ignore-unmatch`：窓を見せたあとに作者が消していた話は、もう無いだけなので止めない。
+    // `--force` は付けない：書き戻している間に保存された話は、履歴に無いので git に断らせる
     const removed = await runGitForPaths(
       run,
-      ["rm", "--force", "--quiet", "--ignore-unmatch"],
+      ["rm", "--quiet", "--ignore-unmatch"],
       gone.map((file) => `:(literal)${file}`),
       cwd,
       WORKTREE_WRITE_TIMEOUT_MS

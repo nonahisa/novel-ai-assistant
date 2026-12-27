@@ -16,6 +16,7 @@ import {
   restoreToCommit,
   type CommitEntry,
   type RestorePlan,
+  type RestoreResult,
 } from "../core/gitHistory";
 import { logFailure, redactSecrets, useLogFile } from "../core/logger";
 import { withProgress } from "../views/progress";
@@ -232,12 +233,24 @@ export async function restoreFromHistory(
   const confirmed = await confirmRestore(picked, plan);
   if (!confirmed) return;
 
-  if (!(await keepNow())) return;
-
-  // 2. 選んだ版の中身を書き戻す
-  const restored = await withProgress("原稿を戻しています…", () =>
-    restoreToCommit(work.folderPath, picked.id, plan, run, MACHINE_RULES)
-  );
+  // 2. 選んだ版の中身を書き戻す。残し終えたあとに保存された字があれば書き戻さずに返ってくるので、残すところからやり直す
+  const keepAndRestore = async (): Promise<RestoreResult | undefined> => {
+    if (!(await keepNow())) return undefined;
+    return withProgress("原稿を戻しています…", () =>
+      restoreToCommit(work.folderPath, picked.id, plan, run, MACHINE_RULES)
+    );
+  };
+  let restored = await keepAndRestore();
+  for (let round = 1; round < 3 && restored?.unrecorded; round++) restored = await keepAndRestore();
+  if (!restored) return;
+  if (restored.unrecorded) {
+    useLogFile(work.folderPath);
+    logFailure("復元しなかった：履歴に残していない変更が無くならない", { 作品: work.title, 版: picked.shortId });
+    vscode.window.showWarningMessage(
+      "戻す直前に原稿が保存されたので、復元をやめました。原稿には手を触れていません。書く手を止めてから、もう一度「復元」を押してください。"
+    );
+    return;
+  }
   if (restored.ignored) {
     stopForIgnored(work, picked, restored.ignored);
     return;
