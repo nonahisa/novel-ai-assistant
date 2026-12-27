@@ -566,6 +566,35 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       expectClean();
     });
 
+    test("もう1台が消した話を、元の名前で保存し直してからやめても、元の形へ戻る。直した文は控えに残る", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: undefined });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => two.here.write(OTHER_EPISODE, "開いていたタブから保存した二話。\n"));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expectBackToStart();
+      expect(two.here.read(OTHER_EPISODE)).toBe("別の話。\n");
+      expect(recovered()).toContain("開いていたタブから保存した二話。\n");
+      expectClean();
+    });
+
+    test("まだ決まっていない話を、戻す直前に保存しても、控えに残る", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の二話。\n" });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => two.here.write(OTHER_EPISODE, "二話の直し。\n"));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync(async (args, cwd, timeout, options) => {
+        // 決まっていない話の1回目の控えが済み、ほかの話を控えている最中
+        if (args[0] === "add" && args[1] === "-f") two.here.write(EPISODE, "戻す直前に保存した一話。\n");
+        return runGit(args, cwd, timeout, options);
+      });
+      expectBackToStart();
+      expect(recovered()).toContain("戻す直前に保存した一話。\n");
+      expectClean();
+    });
+
     test("控えたあと、戻す直前にまた書き換わったら、戻さずに止める。書いた文は原稿に残る", async () => {
       two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の二話。\n" });
       two.here.write(EPISODE, episode(HERE));

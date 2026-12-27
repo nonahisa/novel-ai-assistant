@@ -187,6 +187,88 @@ async function readRenames(
   return new Map(parseNameStatus(diff.stdout).kept.map(({ from, to }) => [from, to]));
 }
 
+/** フォルダーごと2台で別々の名前に変えた、中の話の組 */
+export interface ApartFolder {
+  from: string;
+  here: string;
+  there: string;
+  pairs: RenamedApart[];
+}
+
+/** フォルダーの名前だけが違う組を、フォルダーごとに束ねる。1件だけなら束ねない（訊く回数が減らない） */
+export function groupByFolder(pairs: readonly RenamedApart[]): ApartFolder[] {
+  const groups = new Map<string, ApartFolder>();
+  for (const pair of pairs) {
+    const [here, there, from] = [pair.here.split("/"), pair.there.split("/"), pair.from.split("/")];
+    while (here.length > 0 && there.length > 0 && here[here.length - 1] === there[there.length - 1]) {
+      const name = here.pop();
+      there.pop();
+      if (from[from.length - 1] === name) from.pop();
+    }
+    // 話の名前から違う・片方が置き場の直下なら、フォルダーの名前の違いではない
+    if (here.length === 0 || there.length === 0 || here.length === pair.here.split("/").length) continue;
+    const folder = { from: from.join("/"), here: here.join("/"), there: there.join("/") };
+    // 大文字と小文字だけの違いは、ディスクの上では1つのフォルダー。1件ずつの道が扱う
+    if (folder.here.toLowerCase() === folder.there.toLowerCase()) continue;
+    const key = `${folder.here}\0${folder.there}`;
+    const group = groups.get(key) ?? { ...folder, pairs: [] };
+    group.pairs.push(pair);
+    groups.set(key, group);
+  }
+  // 中のフォルダーも両方で変えていれば、上のフォルダーの答えに合わせる。別々に答えると、作品が2か所に割れる
+  const outermost: ApartFolder[] = [];
+  for (const one of [...groups.values()].sort((a, b) => a.here.length - b.here.length)) {
+    const outer = outermost.find((it) => one.here.startsWith(`${it.here}/`) && one.there.startsWith(`${it.there}/`));
+    if (outer) outer.pairs.push(...one.pairs);
+    else outermost.push(one);
+  }
+  return outermost.filter((one) => one.pairs.length > 1);
+}
+
+/** フォルダーの名前をどちらにそろえるか。"each" は1件ずつ訊く。選ばずに閉じたら undefined */
+export async function askFolderName(
+  folder: ApartFolder,
+  onClosed?: () => Promise<boolean>
+): Promise<"here" | "there" | "each" | undefined> {
+  const others = "もう片方のフォルダーには、そこだけで足したファイルと、自動の記録が残ります。";
+  const items: Array<vscode.QuickPickItem & { choice: "here" | "there" | "each" }> = [
+    { label: "$(arrow-left) 左の名前にそろえる（このパソコン）", description: `「${folder.here}」`, detail: others, choice: "here" },
+    { label: "$(arrow-right) 右の名前にそろえる（もう1台）", description: `「${folder.there}」`, detail: others, choice: "there" },
+    { label: "$(list-unordered) 1件ずつ選ぶ", description: `${folder.pairs.length}件`, choice: "each" },
+  ];
+  for (;;) {
+    const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
+      title: `フォルダー「${folder.from || folder.here}」：2台で別々の名前に変えています。どちらにそろえますか`,
+      placeHolder: `中の${folder.pairs.length}件を、選んだ名前のフォルダーへまとめます。同じ行を直した話は、このあと文を選びます`,
+      ignoreFocusOut: true,
+    });
+    if (picked && "choice" in picked) return picked.choice;
+    if (!(await onClosed?.())) return undefined;
+  }
+}
+
+/**
+ * 文の同じ組を、選んだフォルダーの側だけにする。文が違う・未保存の書き換えがある・書き換わったものは、
+ * 決めずに "ask"（1件ずつ訊く側へ）
+ */
+export async function settleByFolder(
+  folder: string,
+  pair: RenamedApart,
+  side: "here" | "there",
+  options: Omit<ReviewApartOptions, "provider">
+): Promise<"resolved" | "ask" | "failed"> {
+  const run = options.run ?? runGit;
+  try {
+    const here = await readSide(folder, pair, "here", run);
+    const there = await readSide(folder, pair, "there", run);
+    if (here.text !== there.text || (here.hash !== undefined && (await isSameFile(here.absolute, there.absolute)))) return "ask";
+    if (await movedSinceShown([here, there])) return "ask";
+    return await settleChoice(folder, pair, { here, there }, side, false, options, run);
+  } catch (error) {
+    return failed(folder, pair, error instanceof Error ? error.message : String(error));
+  }
+}
+
 export interface ReviewApartOptions {
   run?: GitCommandRunner;
   provider: ConflictContentProvider;
@@ -198,6 +280,8 @@ export interface ReviewApartOptions {
   kept?: string[];
   /** 選ばずに閉じたとき、もう一度出すか */
   onClosed?: () => Promise<boolean>;
+  /** フォルダーの名前をもう決めてあるなら、その側。文だけを訊き、選んだ文をこの側の名前で置く */
+  nameFrom?: "here" | "there";
 }
 
 /** 片側の名前と、残すと決めたときに置く中身 */
@@ -211,6 +295,8 @@ interface ApartSide {
   /** 印から文を分けられないので、合わせる前の版を丸ごと戻す（`HEAD:道` の形） */
   restoreFrom?: string;
   hash?: string;
+  /** いまのファイルの中身。無ければ、ファイルが無い */
+  current?: Uint8Array;
 }
 
 type Choice = "here" | "there" | "both";
@@ -249,30 +335,51 @@ export async function reviewRenamedApart(
       continue;
     }
 
-    // **作者の手が入った文は、何をするより先に控えへ写す。** 写せなければ、何も変えずに止める
-    for (const side of [here, there]) {
-      if (side.hash === undefined || (options.asMerged && options.asMerged.get(side.relative) === side.hash)) continue;
-      if (!(await options.keepCopy(side.absolute))) return failed(folder, pair, "控えを写せない");
-      options.kept?.push(side.relative);
-      if (oneFile) break;
-    }
-    // 残すほうを先に置く。途中で失敗しても、両方とも無い形を作らない
-    const keep = choice === "here" ? [here] : choice === "there" ? [there] : [here, there];
-    const drop = choice === "here" ? [there] : choice === "there" ? [here] : [];
-    if (oneFile) {
-      const named = await leaveOneName(folder, keep[0], drop[0], run);
-      if (!named.ok) return failed(folder, pair, named.detail ?? "");
-    }
-    for (const side of keep) {
-      const placed = await place(folder, side, run);
-      if (!placed.ok) return failed(folder, pair, placed.detail ?? "");
-    }
-    for (const side of oneFile ? [] : drop) {
-      const removed = await settleAsRemoved(folder, side.relative, run);
-      if (!removed.ok) return failed(folder, pair, removed.detail ?? "");
-    }
-    return "resolved";
+    return settleChoice(folder, pair, { here, there }, choice, oneFile, options, run);
   }
+}
+
+/** 選んだとおりに置く */
+async function settleChoice(
+  folder: string,
+  pair: RenamedApart,
+  { here, there }: Record<"here" | "there", ApartSide>,
+  choice: Choice,
+  oneFile: boolean,
+  options: Pick<ReviewApartOptions, "asMerged" | "keepCopy" | "kept" | "nameFrom">,
+  run: GitCommandRunner
+): Promise<"resolved" | "failed"> {
+  // **作者の手が入った文は、何をするより先に控えへ写す。** 写せなければ、何も変えずに止める
+  for (const side of [here, there]) {
+    if (side.hash === undefined || (options.asMerged && options.asMerged.get(side.relative) === side.hash)) continue;
+    if (!(await options.keepCopy(side.absolute))) return failed(folder, pair, "控えを写せない");
+    options.kept?.push(side.relative);
+    if (oneFile) break;
+  }
+  // 残すほうを先に置く。途中で失敗しても、両方とも無い形を作らない
+  const sides = { here, there };
+  let keep = choice === "both" ? [here, there] : [sides[choice]];
+  let drop = choice === "both" ? [] : [choice === "here" ? there : here];
+  if (choice !== "both" && options.nameFrom && options.nameFrom !== choice) {
+    // 文は選んだ側、名前は決めてあるフォルダーの側
+    const [text, name] = [sides[choice], sides[options.nameFrom]];
+    if (!text.restoreFrom && name.hash === undefined) return failed(folder, pair, `${name.relative} が無い`);
+    keep = [{ ...name, bytes: text.bytes ?? text.current, restoreFrom: text.restoreFrom }];
+    drop = [text];
+  }
+  if (oneFile) {
+    const named = await leaveOneName(folder, keep[0], drop[0], run);
+    if (!named.ok) return failed(folder, pair, named.detail ?? "");
+  }
+  for (const side of keep) {
+    const placed = await place(folder, side, run);
+    if (!placed.ok) return failed(folder, pair, placed.detail ?? "");
+  }
+  for (const side of oneFile ? [] : drop) {
+    const removed = await settleAsRemoved(folder, side.relative, run);
+    if (!removed.ok) return failed(folder, pair, removed.detail ?? "");
+  }
+  return "resolved";
 }
 
 /** 大文字と小文字だけ違う2つの名前のうち、残すほうだけにする。**ファイルは消さない**（名前と、git の控えだけを直す） */
@@ -318,15 +425,15 @@ async function readSide(
   const hash = sha256Bytes(current);
   const text = decodeBytes(current).text;
   const parsed = parseConflicts(text);
-  if (parsed.hunks.length === 0 && !parsed.malformed) return { ...side, text, hash };
+  if (parsed.hunks.length === 0 && !parsed.malformed) return { ...side, text, hash, current };
   // 前から印ごと記録されていた話は、いまの印と境目を取り違える。JSON は行で混ぜると壊れる
   const divisible = !parsed.malformed && !hasMarkerLines(recorded) && !relative.toLowerCase().endsWith(".json");
   const bytes = divisible
     ? keepConflictSide(current, which === "here" ? "ours" : "theirs", recorded !== "" && !recorded.endsWith("\n"))
     : undefined;
   return bytes
-    ? { ...side, text: decodeBytes(bytes).text, bytes, hash }
-    : { ...side, text: recorded, restoreFrom: version, hash };
+    ? { ...side, text: decodeBytes(bytes).text, bytes, hash, current }
+    : { ...side, text: recorded, restoreFrom: version, hash, current };
 }
 
 async function place(folder: string, side: ApartSide, run: GitCommandRunner): Promise<{ ok: boolean; detail?: string }> {
@@ -391,32 +498,47 @@ async function ask(
     `${here.name} ↔ ${there.name}`,
     { preview: true }
   );
-  const what = sameText ? "名前" : "名前と文";
+  const { nameFrom } = options;
+  const what = nameFrom ? "文" : sameText ? "名前" : "名前と文";
   const size = (side: ApartSide): string => `「${side.name}」 ${formatCount(countChars(side.text).net)}字`;
   const items: Array<vscode.QuickPickItem & { choice: Choice }> = [
     {
       label: `$(arrow-left) 左の${what}を残す（このパソコン）`,
       description: size(here),
-      detail: sameText ? "もう1台の名前のファイルは残りません。" : "もう1台の名前と文は残りません（履歴には残ります）。",
+      detail: nameFrom
+        ? "もう1台の文は残りません（履歴には残ります）。"
+        : sameText
+          ? "もう1台の名前のファイルは残りません。"
+          : "もう1台の名前と文は残りません（履歴には残ります）。",
       choice: "here",
     },
     {
       label: `$(arrow-right) 右の${what}を残す（もう1台）`,
       description: size(there),
-      detail: sameText ? "このパソコンの名前のファイルは残りません。" : "このパソコンの名前と文は残りません（履歴には残ります）。",
+      detail: nameFrom
+        ? "このパソコンの文は残りません（履歴には残ります）。"
+        : sameText
+          ? "このパソコンの名前のファイルは残りません。"
+          : "このパソコンの名前と文は残りません（履歴には残ります）。",
       choice: "there",
     },
   ];
   if (!oneFile) {
     items.push({
       label: "$(files) 両方とも残す",
-      description: sameText ? "同じ中身が、2つの名前で並びます" : "別々のファイルとして並びます（迷ったらこれ）",
+      description: nameFrom
+        ? "それぞれのフォルダーに、それぞれの文が残ります（迷ったらこれ）"
+        : sameText
+          ? "同じ中身が、2つの名前で並びます"
+          : "別々のファイルとして並びます（迷ったらこれ）",
       choice: "both",
     });
   }
   for (;;) {
     const picked = await showQuickPickKeepingFocus([...items, cancelItem()], {
-      title: `${path.basename(pair.from)}：2台で別々の名前に変えています。どちらを残しますか`,
+      title: nameFrom
+        ? `${path.basename(pair[nameFrom])}：どちらの文を残しますか`
+        : `${path.basename(pair.from)}：2台で別々の名前に変えています。どちらを残しますか`,
       placeHolder: sameText ? "話の中身は同じです" : "左がこのパソコン、右がもう1台です",
       ignoreFocusOut: true,
     });

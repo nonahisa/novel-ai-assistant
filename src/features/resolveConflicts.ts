@@ -1256,7 +1256,7 @@ export async function walkConflicts(
   }
 
   // 同じ話を2台で別々の名前に変えたものは、2つの名前を1組で訊く（1つずつ訊くと、両方とも消せてしまう）
-  const { findRenamedApart, reviewRenamedApart } = await import("./renamedApart.js");
+  const { askFolderName, findRenamedApart, groupByFolder, reviewRenamedApart, settleByFolder } = await import("./renamedApart.js");
   const pairs = await findRenamedApart(scope.folderPath, files, options.run);
   const pairOf = (file: string) => pairs.find((pair) => pair.here === file || pair.there === file);
 
@@ -1329,6 +1329,30 @@ export async function walkConflicts(
     const pair = pairOf(file);
     return !pair || toReview.indexOf(file === pair.here ? pair.there : pair.here) > index;
   });
+  // フォルダーごと別々の名前に変えたなら、名前は1回だけ訊く。文も違う話だけが、下の1件ずつへ残る
+  const nameFrom = new Map<string, "here" | "there">();
+  for (const group of groupByFolder(pairs)) {
+    const side = await askFolderName(group, askAfterClosed);
+    if (!side) return finish(true);
+    if (side === "each") continue;
+    const settled = new Set<string>();
+    for (const pair of group.pairs) {
+      nameFrom.set(pair.here, side);
+      const outcome = await settleByFolder(scope.folderPath, pair, side, {
+        run: options.run,
+        asMerged,
+        kept,
+        keepCopy: keepRecoveryCopy,
+      });
+      if (outcome === "failed") return finish(true, true);
+      if (outcome === "ask") continue;
+      // 作者が選んだのは1回なので、知らせの件数も1件にする
+      secondNames.push(...(settled.size > 0 ? [pair.here] : []), pair.there);
+      resolved.push(pair.here, pair.there);
+      settled.add(pair.here).add(pair.there);
+    }
+    toReview = toReview.filter((file) => !settled.has(file));
+  }
   for (const [index, relative] of toReview.entries()) {
     const pair = pairOf(relative);
     if (pair) {
@@ -1339,6 +1363,7 @@ export async function walkConflicts(
         kept,
         keepCopy: keepRecoveryCopy,
         onClosed: askAfterClosed,
+        nameFrom: nameFrom.get(pair.here),
       });
       if (outcome !== "resolved") return finish(true, outcome !== "cancelled");
       resolved.push(pair.here, pair.there);
