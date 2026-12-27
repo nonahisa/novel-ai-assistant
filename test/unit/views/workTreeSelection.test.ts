@@ -25,6 +25,7 @@ function setup(options: { selectable?: string[]; visible?: boolean } = {}) {
   });
   let onSelection: ((event: { selection: Row[] }) => void) | undefined;
   const revealed: Row[] = [];
+  let picked = 0;
   const pending: (() => void)[] = [];
   const view = {
     visible: options.visible ?? true,
@@ -49,9 +50,11 @@ function setup(options: { selectable?: string[]; visible?: boolean } = {}) {
     view: view as unknown as WorkTreeSelectionDeps["view"],
     workRow: (id) => rows.get(id) as never,
     selected,
+    picked: () => void (picked += 1),
   });
   return {
     selected,
+    picked: () => picked,
     view,
     revealed,
     click: (row: Row) => {
@@ -72,6 +75,18 @@ describe("作品一覧の行と、選んだ作品", () => {
     const h = setup();
     h.click(rowB);
     expect(h.selected.id()).toBe("b");
+  });
+
+  test("作者が押した行だけを、押したと知らせる。こちらから移した行では知らせない（焦点の戻し先に使う）", async () => {
+    const h = setup();
+    h.click(rowA);
+    expect(h.picked()).toBe(1);
+    h.selected.select("b");
+    await h.settleOne();
+    expect(h.view.selection).toEqual([rowB]);
+    expect(h.picked()).toBe(1);
+    h.click({ type: "episode", work: { id: "b" } });
+    expect(h.picked()).toBe(2);
   });
 
   test("話の行では替えない（開いたファイルが前に出たときに替わる）", () => {

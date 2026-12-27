@@ -19,6 +19,8 @@ export interface WorkTreeSelectionDeps {
   /** 一覧に出ている作品の行。まだ読み終えていなければ undefined */
   workRow(workId: string): WorkNode | undefined;
   selected: Pick<SelectedWork<{ id: string }>, "id" | "has" | "select" | "onDidChange">;
+  /** 作者が行を押した（こちらから移した行では呼ばない） */
+  picked?(): void;
 }
 
 function workIdOf(node: TreeNode): string | undefined {
@@ -58,12 +60,16 @@ export function linkWorkTreeSelection(deps: WorkTreeSelectionDeps): {
       const row = event.selection.find(
         (node): node is WorkNode => node.type === "work"
       );
-      if (!row) return;
+      if (!row) {
+        if (event.selection.length > 0) deps.picked?.();
+        return;
+      }
       if (moving.delete(row.work.id)) {
         // 移している間に、もう一度替わっていたら追い直す
         follow();
         return;
       }
+      deps.picked?.();
       if (selected.has(row.work.id)) selected.select(row.work.id);
     }),
     view.onDidChangeVisibility(() => follow()),

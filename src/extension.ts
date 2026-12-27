@@ -8,6 +8,7 @@ import * as path from "./core/paths";
 import { describeSyncTarget } from "./core/syncTarget";
 import { SelectedWork } from "./core/selectedWork";
 import { linkWorkTreeSelection } from "./views/workTreeSelection";
+import { noteAuthorFocus } from "./views/stolenFocus";
 import {
   WorkRegistry,
   findWorkForFile,
@@ -3636,6 +3637,13 @@ export async function activate(
       view: treeView,
       workRow: (workId) => treeProvider.workRow(workId),
       selected: selectedWork,
+      picked: () =>
+        noteAuthorFocus(
+          () =>
+            void vscode.commands.executeCommand("novelai.works.focus").then(undefined, (error: unknown) =>
+              logFailure("作品一覧へ焦点を戻せなかった", { 詳細: error instanceof Error ? error.message : String(error) })
+            )
+        ),
     }),
     { dispose: () => { selectedWorkNow = undefined; } }
   );

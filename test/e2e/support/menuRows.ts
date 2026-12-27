@@ -69,7 +69,7 @@ async function menuFrame(page: Page): Promise<Frame | undefined> {
   return undefined;
 }
 
-async function waitMenuFrame(page: Page, timeoutMs = 20_000): Promise<Frame> {
+export async function waitMenuFrame(page: Page, timeoutMs = 20_000): Promise<Frame> {
   let frame: Frame | undefined;
   await waitUntil(async () => (frame = await menuFrame(page)) !== undefined, "メニューの中身が描かれる", timeoutMs);
   return frame as Frame;
