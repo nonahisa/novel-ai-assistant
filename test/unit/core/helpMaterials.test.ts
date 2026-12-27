@@ -225,10 +225,11 @@ describe("当たりの無い問い・写しの無い回", () => {
     // まとめたと書いた項と、前の操作の行き先を書いた項だけは、前の名前のまま
     const others = (text: string) => text.split("\n").filter((line) => !/1つの「メニュー」にまとめました|）前のメニューにあった操作/.test(line)).join("\n");
     expect(others(gray)).not.toMatch(old);
-    const neo = textOf("ネオページの一括インポートで読める txt に書き出す操作のメニューはどこですか？");
+    const neo = textOf("この拡張機能で、作品の全話をネオページの一括インポートで読める txt に書き出せますか？");
     expect(neo).toContain("メニューの「投稿脱稿」→「投稿・出力」→「ネオページ一括出力」");
     expect(others(neo)).not.toMatch(old);
-    expect(textOf("簡単ステップメニューと詳細メニューが1つの「メニュー」にまとめられましたか？")).toMatch(old);
+    expect(gray).toMatch(/1つの「メニュー」にまとめました/);
+    expect(gray).toMatch(old);
   });
 
   test("写しを読めなかった回（null）は、今までどおりの材料", () => {
