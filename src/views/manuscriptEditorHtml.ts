@@ -2255,6 +2255,9 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    * **頼んだあとに手が動いていたら、届いた選び直し（select）は捨てる**（2026-12-27）。遅い機械では、
    * 付けた語の真ん中を作者が押したあとに選び直しが届く。当てると語ぜんたいが選ばれ、次に打った字が
    * **語を置き換えて**原稿から消していた（画面の試験でわざと重ねて確かめた）
+   *
+   * **右の線の欄（#rline）は、打った字をここで数えられない。** 字と変換は EditContext に届いて beforeinput が
+   * 立たず、Enter や消すキーは欄が自前で入れる。それぞれの受け口で数える（rlMount・欄の keydown）
    */
   let handActs = 0;
   let notationAskedAt = 0;
@@ -2267,14 +2270,14 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       if (kind === "mousedown" && onOwnScrollBar(event)) return;
       // 取り消しのキーに続けてブラウザが出す知らせは、作者の次の手ではない
       if (kind === "beforeinput" && /^history/.test(event.inputType || "")) return;
-      if (event.target === write || compose.contains(event.target)) handActs++;
+      if (event.target === write || compose.contains(event.target) || (rline && rline.contains(event.target))) handActs++;
     }, true);
   }
 
   /** 面のスクロールバーを押したか（カーソルは動かないので、手が動いたと数えない） */
   function onOwnScrollBar(event) {
     const face = event.target;
-    if (face !== write && face !== compose) return false;
+    if (face !== write && face !== compose && face !== rline) return false;
     const box = face.getBoundingClientRect();
     const x = event.clientX - box.left - face.clientLeft;
     const y = event.clientY - box.top - face.clientTop;
@@ -2293,10 +2296,13 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
     // 取り消したあとに届く、前のルビ・傍点の選び直しは当てない
     notationAskedAt = -1;
   }
-  /** 取り消しで戻した所へ置いてよいか。キーでない道（メニュー）や、古いキーは見ない */
+  /**
+   * 取り消しで戻した所へ置いてよいか。キーでない道（メニュー）や、古いキーは見ない。
+   * **見たあとも消さない**——続けて2回取り消すと本文も2つ届き、1つ目で消すと2つ目が作者のカーソルを連れ戻す。
+   * 時刻だけで古くし、次のキーで上書きする
+   */
   function undoCaretFits() {
     const keyed = undoKeyed;
-    undoKeyed = null;
     return keyed === null || Date.now() - keyed.at > 5000 || keyed.acts === handActs;
   }
 
@@ -11342,6 +11348,7 @@ ${RIGHT_IME_LINE_SOURCE}
     });
     context.addEventListener("textupdate", function (event) {
       if (rlContext !== context) return;
+      handActs++;
       rlNoteEdit();
       rlSession.textUpdate({
         start: event.updateRangeStart,
@@ -11359,6 +11366,7 @@ ${RIGHT_IME_LINE_SOURCE}
     });
     context.addEventListener("compositionstart", function (event) {
       if (rlContext !== context) return;
+      handActs++;
       rlSession.compositionStart();
       rlCompositionWatchers.compositionstart.forEach(function (listener) { listener(event); });
     });
@@ -11497,6 +11505,8 @@ ${RIGHT_IME_LINE_SOURCE}
       event.preventDefault();
       return;
     }
+    // Enter・消すキーは欄が自前で入れるので、beforeinput も textupdate も立たない（handActs の説明）
+    handActs++;
     /*
       **話の終わりで次の列へのキーを押したら、改行を1つ足す**（作者の依頼 2026-11-15。上の
       lastLineNewline と同じ決まり）。改行は、この欄の Enter と同じ道で入れる

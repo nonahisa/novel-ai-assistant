@@ -9,7 +9,7 @@
  * ここで通っても、E2E と作者の手の確かめは要る。
  *
  *   import { open, quit } from "<この作業場>/scripts/manuscriptHarness.mjs";
- *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる。
+ *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。script: true で脚本の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる。
  *                                                          titleFrom: 3 で頭書きの行の数。inFrame: true で、別の欄（#outside）のある頁の中の枠に開く（焦点を奪わないかを見る）
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
@@ -56,7 +56,7 @@ export async function open(text, opts = {}) {
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });
-  let html = buildManuscriptEditorHtml("N", "'self'", undefined, opts.note ? { noteSurface: true } : {});
+  let html = buildManuscriptEditorHtml("N", "'self'", undefined, { ...(opts.note ? { noteSurface: true } : {}), ...(opts.script ? { scriptSurface: true } : {}) });
   const boot = `<script nonce="N">
   window.HARNESS = { doc: ${JSON.stringify(text)}, logs: [], count: 0, windowKeys: [], sent: [], images: {}, editDelay: ${opts.editDelay ?? 0} };
   function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m })); done(); }, 5)); }

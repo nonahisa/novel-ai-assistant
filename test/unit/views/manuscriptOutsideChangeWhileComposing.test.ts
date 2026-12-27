@@ -160,6 +160,8 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     // 上の［保存］の字（この台では見ない。manuscriptEditorSave.test.ts が見る）
     let typedWaiting = false;
     const saveStateChanged = noop, saveStateTyped = noop;
+    // 作者の手の数（この台では見ない。test/e2e/manuscriptUndoHand.test.ts が見る）
+    let handActs = 0;
     const UNSENT_WAIT_MS = 4000, unsentBar = byId("unsentBar"), conflicts = [];
     // 控えの帯を下ろす見分け（この台では見ない。manuscriptEditorUnsent.test.ts が見る）
     let sentEdits = [];
