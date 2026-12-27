@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 
 /**
  * **拡張機能ホストの `globalThis.fetch` が `redirect: "manual"` を守るかを、実物で確かめる**
- * （note のカードの取得。`noteCardFetch.ts` の `fetchOk`、PR #121）。
+ * （note のカードの取得。`publicFetch.ts` の `fetchOk`、PR #121）。
  *
  * 製品は転送を1回ずつ自分で受け、行き先が家の中の番地でないと確かめてから追う。
  * 単体テストは偽物の fetch で見ているので、**実物が `manual` を守るか**は未確認だった。

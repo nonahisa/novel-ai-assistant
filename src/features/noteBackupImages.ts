@@ -303,7 +303,12 @@ export function missedImagesNote(images: readonly Missed[], cover?: Missed): str
   const again = [...images, ...(cover ? [cover] : [])].some((one) => one.again);
   return (
     `${name}を手元に保存できませんでした${images.length > 0 ? "（本文の画像は note のアドレスのままです）" : ""}。` +
-    (again ? "もう一度アイコンを押すと、保存し直せます。" : "")
+    (!again
+      ? ""
+      : images.length > 0
+        ? // 原稿を書き換えるので、押し直しただけでは替えない
+          "もう一度アイコンを押し、知らせの［画像の保存］を押すと保存し直せます。"
+        : "もう一度アイコンを押すと保存し直せます。")
   );
 }
 
