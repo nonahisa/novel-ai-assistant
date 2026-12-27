@@ -10,7 +10,7 @@
  */
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
-import { composeText, openEpisode } from "./support/manuscriptFrame";
+import { clickToolButton, composeText, openEpisode } from "./support/manuscriptFrame";
 import { waitMenuFrame } from "./support/menuRows";
 import { SIDEBAR_LAUNCH, treeRow } from "./support/sidebar";
 import { E2E_WORK_TITLE, withVsCode } from "./support/vscodeApp";
@@ -18,6 +18,24 @@ import { waitUntil } from "./support/wait";
 import { focusedWebviewPlace, pressWorkbenchKey } from "./support/workbenchDom";
 
 const EPISODE = { name: "第1話_はじまり.txt", text: "一話の本文。\n" };
+
+/** 打つ欄。右の線の欄（縦書き×「変換中の線」が右）は、作りがほかの欄と違う（EditContext の付いた div） */
+const FACES = [
+  { face: "横書き", id: "compose", settings: {} },
+  { face: "縦書き・線は右", id: "rline", settings: { "novelai.compositionLine": "right" } },
+];
+
+async function openFace(page: Page, id: string): Promise<Frame> {
+  const frame = await openEpisode(page, EPISODE.name, "一話の本文");
+  if (id === "rline") {
+    await clickToolButton(frame, "dir");
+    await waitUntil(async () => (await faceText(frame, id)).includes("一話の本文"), "右の線の欄に本文が出る", 20_000);
+  }
+  return frame;
+}
+
+const faceText = (frame: Frame, id: string): Promise<string> =>
+  id === "compose" ? composeText(frame) : frame.evaluate((at) => document.getElementById(at)?.textContent ?? "", id);
 
 const STEALS: { name: string; steal: (page: Page, menu: Frame) => Promise<void> }[] = [
   { name: "中から", steal: (_page, menu) => menu.evaluate(() => window.focus()) },
@@ -40,12 +58,14 @@ const STEALS: { name: string; steal: (page: Page, menu: Frame) => Promise<void> 
   },
 ];
 
-test.each(STEALS)("左の列を開いてすぐ原稿を押したら、メニューが遅れて焦点を取っても原稿へ戻り、打った字が入る：$name", async ({ steal }) => {
+const STEALS_ON_FACES = FACES.flatMap((face) => STEALS.map((one) => ({ ...face, ...one })));
+
+test.each(STEALS_ON_FACES)("左の列を開いてすぐ原稿を押したら、メニューが遅れて焦点を取っても原稿へ戻り、打った字が入る：$face・$name", async ({ steal, id, settings }) => {
   await withVsCode(
     "メニューに取られた焦点",
     [EPISODE],
     async ({ page }) => {
-      const frame = await openEpisode(page, EPISODE.name, "一話の本文");
+      const frame = await openFace(page, id);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
       const menu = await waitMenuFrame(page);
       const box = await (await frame.frameElement()).boundingBox();
@@ -62,9 +82,9 @@ test.each(STEALS)("左の列を開いてすぐ原稿を押したら、メニュ�
       await page.waitForTimeout(300);
       expect(await editor(), `焦点：${await focusedWebviewPlace(page)}`).toBe(true);
       await page.keyboard.type("abc");
-      await waitUntil(async () => (await composeText(frame)).includes("abc"), "打った字が原稿に入る", 5_000);
+      await waitUntil(async () => (await faceText(frame, id)).includes("abc"), "打った字が原稿に入る", 5_000);
     },
-    SIDEBAR_LAUNCH
+    { ...SIDEBAR_LAUNCH, settings: { ...SIDEBAR_LAUNCH.settings, ...settings } }
   );
 }, 180_000);
 
@@ -88,5 +108,41 @@ test.each(STEALS)("左の列を開いてすぐ作品の行を押したら、メ�
       expect(await list()).toBe(true);
     },
     SIDEBAR_LAUNCH
+  );
+}, 180_000);
+
+test.each(FACES)("原稿を押した直後に焦点が外れ、どの画面も持っていなくても、打った字が入る（Mac で起きた形）：$face", async ({ id, settings }) => {
+  await withVsCode(
+    "押した直後に外れた焦点",
+    [EPISODE],
+    async ({ page }) => {
+      const frame = await openFace(page, id);
+      await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
+      await waitMenuFrame(page);
+      await waitUntil(() => frame.evaluate(() => !document.hasFocus()), "原稿が焦点を持っていない", 5_000);
+      const box = await (await frame.frameElement()).boundingBox();
+      if (!box) throw new Error("原稿の画面の場所が読めません");
+      // 原稿の枠が焦点を受けたとたんに、1回だけ外す
+      await page.evaluate(() => {
+        const until = performance.now() + 5_000;
+        const watch = () => {
+          const active = document.activeElement as HTMLElement | null;
+          if (active?.tagName === "IFRAME" && active.getBoundingClientRect().left > 200) {
+            active.blur();
+            document.body.dataset.pulled = "1";
+          } else if (performance.now() < until) setTimeout(watch, 1);
+        };
+        watch();
+      });
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+      await page.mouse.down();
+      await page.waitForTimeout(100);
+      await page.mouse.up();
+      expect(await page.evaluate(() => document.body.dataset.pulled)).toBe("1");
+      await waitUntil(() => frame.evaluate((at) => document.hasFocus() && document.activeElement?.id === at, id), "打つ場所へ焦点が戻る", 5_000);
+      await page.keyboard.type("abc");
+      await waitUntil(async () => (await faceText(frame, id)).includes("abc"), "打った字が原稿に入る", 5_000);
+    },
+    { ...SIDEBAR_LAUNCH, settings: { ...SIDEBAR_LAUNCH.settings, ...settings } }
   );
 }, 180_000);

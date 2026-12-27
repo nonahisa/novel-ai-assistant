@@ -65,6 +65,7 @@ import {
   NOTE_SURFACE_SOURCE,
 } from "./noteSurfaceScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
+import { KEEP_PRESS_FOCUS_SOURCE } from "./pressFocusScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
 import {
@@ -3312,6 +3313,11 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     戻す（views/pickerFocus.ts）。**作者が押して移した焦点は知らせない**——
     押している間（pointerdown から pointerup まで）に受けた焦点は作者のもの
   */
+  ${KEEP_PRESS_FOCUS_SOURCE}
+  keepPressFocus(window, function () {
+    vscode.postMessage({ type: "log", text: "原稿エディタ：押した直後に焦点が外れたので、打つ欄へ戻しました" });
+  });
+
   let pointerPressing = false;
   window.addEventListener(
     "pointerdown",
