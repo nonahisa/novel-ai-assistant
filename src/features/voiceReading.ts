@@ -12,6 +12,7 @@ import { AIError } from "../ai/types";
 import { confirmPaidUsage, confirmProviderReachable } from "./aiConnectivity";
 import { withCancellableProgress } from "../views/progress";
 import { cancelItem, isCancelItem } from "../views/dialogs";
+import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { confirmRun, notifyDone, rememberLabel, warnWithLog } from "../views/notify";
 import { rememberedAnswer, withRemembered } from "../core/confirmMemory";
 import { readConfirmMemory, saveConfirmMemory } from "../core/confirmMemoryStore";
@@ -1400,14 +1401,14 @@ export async function manageVoiceCast(target: VoiceCastTarget): Promise<void> {
         entry,
       };
     });
-    const picked = await vscode.window.showQuickPick([...items, cancelItem("閉じる")], {
+    const picked = await showQuickPickKeepingFocus([...items, cancelItem("閉じる")], {
       title: "台詞の話者と感情（選ぶと直せます。直した行は推定し直しても残ります）",
       matchOnDescription: true,
     });
     if (!picked || isCancelItem(picked) || !("dialogue" in picked)) return;
 
     // どの段でも［戻る］か閉じたら、直さずに一覧へ戻る
-    const speaker = await vscode.window.showQuickPick(
+    const speaker = await showQuickPickKeepingFocus(
       [
         { label: "不明", id: null as string | null, name: null as string | null },
         ...people.map((p) => ({ label: p.name, description: p.aliases.join("、"), id: p.id, name: p.name })),
@@ -1416,12 +1417,12 @@ export async function manageVoiceCast(target: VoiceCastTarget): Promise<void> {
       { title: `${picked.dialogue.quote.slice(0, 30)} の話者` }
     );
     if (!speaker || isCancelItem(speaker) || !("id" in speaker)) continue;
-    const emotion = await vscode.window.showQuickPick(
+    const emotion = await showQuickPickKeepingFocus(
       [...VOICE_EMOTIONS.map((e) => ({ label: e as VoiceEmotion, emotion: e })), cancelItem("戻る")],
       { title: "感情" }
     );
     if (!emotion || isCancelItem(emotion) || !("emotion" in emotion)) continue;
-    const intensity = await vscode.window.showQuickPick(
+    const intensity = await showQuickPickKeepingFocus(
       [
         ...VOICE_INTENSITIES.map((i) => ({ label: i as VoiceIntensity, intensity: i })),
         cancelItem("戻る"),
@@ -1590,7 +1591,7 @@ export async function assignVoices(
         slot: character,
       })),
     ];
-    const picked = await vscode.window.showQuickPick([...targets, cancelItem("閉じる")], {
+    const picked = await showQuickPickKeepingFocus([...targets, cancelItem("閉じる")], {
       title: `声の割り当て（この作品の声。選ぶと ${shownLabels} の声から選べます）`,
       matchOnDescription: true,
       ...(placeHolder ? { placeHolder } : {}),
@@ -1638,7 +1639,7 @@ export async function assignVoices(
       description: describeVoiceAdjust(current?.adjust) || "いまは標準",
       openAdjust: true as const,
     };
-    const voice = await vscode.window.showQuickPick<vscode.QuickPickItem & { ref?: VoiceRef; openAdjust?: true }>(
+    const voice = await showQuickPickKeepingFocus<vscode.QuickPickItem & { ref?: VoiceRef; openAdjust?: true }>(
       [
         // 調整は選びたいときだけ入る行（声を選ぶだけなら段は増えない）。声が決まっている枠だけ
         ...(current ? [adjustItem] : []),
@@ -1775,14 +1776,14 @@ async function adjustVoiceOf(
       })),
       ...(ref.adjust ? [{ label: "調整を外す（標準に戻す）", apply: null }] : []),
     ];
-    const chosen = await vscode.window.showQuickPick<Item>([...items, cancelItem("戻る")], {
+    const chosen = await showQuickPickKeepingFocus<Item>([...items, cancelItem("戻る")], {
       title: `${slotLabel}の声の調整（${describeVoiceAdjust(ref.adjust) || "いまは標準"}）`,
     });
     if (!chosen || isCancelItem(chosen)) return false;
     let nextAdjust: VoiceAdjust | null | undefined = chosen.apply;
     if (chosen.field) {
       const field = chosen.field;
-      const step = await vscode.window.showQuickPick<vscode.QuickPickItem & { value?: number }>(
+      const step = await showQuickPickKeepingFocus<vscode.QuickPickItem & { value?: number }>(
         [
           ...VOICE_ADJUST_STEPS[field].map((value) => ({
             label: formatAdjustValue(field, value),

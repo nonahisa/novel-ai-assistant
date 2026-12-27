@@ -98,6 +98,41 @@ describe("確認の窓の焦点を取り返す", () => {
     }
   });
 
+  test("showQuickPickKeepingFocus の窓は、指定が無くても焦点が移っただけでは閉じない", async () => {
+    // 閉じる窓だと、遅れて焦点を取り返した WebView に出たとたん閉じられ、押しても何も起きないように見える
+    // （2026-12-28、ノートPCの全件。コマンドパレットから動かした矛盾検知の「設定資料が要ります」の窓）
+    const original = window.showQuickPick;
+    const seen: unknown[] = [];
+    window.showQuickPick = (async (_items: unknown, options: unknown) => {
+      seen.push(options);
+      return undefined;
+    }) as unknown as typeof window.showQuickPick;
+    try {
+      await showQuickPickKeepingFocus(["はい"], { title: "題" });
+      await showQuickPickKeepingFocus(["はい"]);
+      await showQuickPickKeepingFocus(["はい"], { ignoreFocusOut: false });
+    } finally {
+      window.showQuickPick = original;
+    }
+    expect(seen).toEqual([{ ignoreFocusOut: true, title: "題" }, { ignoreFocusOut: true }, { ignoreFocusOut: false }]);
+  });
+
+  test("選ぶ窓は showQuickPickKeepingFocus で出す（直に出すと、焦点を取られて閉じる窓が混ざる）", () => {
+    const direct: string[] = [];
+    const root = nodePath.join(__dirname, "../../../src");
+    for (const name of fs.readdirSync(root, { recursive: true, encoding: "utf8" })) {
+      const file = name.replace(/\\/g, "/");
+      // core は views を読めない（依存の向き）。pickerFocus は包む側
+      if (!file.endsWith(".ts") || file.startsWith("core/") || file === "views/pickerFocus.ts") continue;
+      fs.readFileSync(nodePath.join(root, name), "utf8").split("\n").forEach((line, index) => {
+        // notify.ts の確認の窓は、自分で whilePickerOpen に包んでいる
+        if (/^\s*(\*|\/\/)/.test(line) || line.includes("whilePickerOpen(")) return;
+        if (/vscode\.window\.showQuickPick\s*[<(]/.test(line)) direct.push(`${file}:${index + 1}`);
+      });
+    }
+    expect(direct).toEqual([]);
+  });
+
   test("パネルの受け口は、focusWithoutPointer の便だけで焦点を戻す", async () => {
     let receive: (message: unknown) => void = () => undefined;
     const webview = {
