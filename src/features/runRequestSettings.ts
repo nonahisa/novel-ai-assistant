@@ -33,7 +33,7 @@ import {
 import type { Chunk } from "../core/chunker";
 import {
   BASE_SYSTEM_PROMPT,
-  CHARACTER_EXTRACT_SCHEMA,
+  characterExtractSchemaFor,
   CHARACTER_EXTRACT_TEMPERATURE,
   CHARACTER_EXTRACT_VERSION,
   buildCharacterExtractPrompt,
@@ -303,7 +303,7 @@ export async function runSettingsExtraction(
                   temperature: CHARACTER_EXTRACT_TEMPERATURE,
                   maxOutputTokens: sendOutputTokens,
                   plannedOutputTokens,
-                  jsonSchema: CHARACTER_EXTRACT_SCHEMA as unknown as object,
+                  jsonSchema: characterExtractSchemaFor(resolved.provider.id),
                   disableThinking: true,
                   signal: controller.signal,
                   meta: { feature: "character_extract", workFolder: work.folderPath },

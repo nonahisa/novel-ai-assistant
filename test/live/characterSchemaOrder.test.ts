@@ -1,151 +1,161 @@
 import * as fs from "node:fs";
+import * as os from "node:os";
 import * as nodePath from "node:path";
-import { expect, test, vi } from "vitest";
-import { OllamaProvider } from "../../src/ai/ollamaProvider";
-import {
-  BASE_SYSTEM_PROMPT,
-  buildCharacterExtractPrompt,
-  CHARACTER_EXTRACT_SCHEMA,
-  CHARACTER_EXTRACT_TEMPERATURE,
-  CHARACTER_EXTRACT_VERSION,
-} from "../../src/prompts/characterExtract";
+import { expect, test } from "vitest";
+import { fetch as undiciFetch } from "undici";
+import { setLocalFetchForTests } from "../../src/ai/fetchTimeouts";
+import { settingsRun } from "../../src/mcp/tools/settings";
+import { CHARACTER_EXTRACT_SCHEMA, CHARACTER_EXTRACT_VERSION } from "../../src/prompts/characterExtract";
 
 /**
- * 手元の Ollama だけ人物の別名が取れない件（2026-12-27）を、**スキーマの形だけを替えて**測る。
+ * 手元の Ollama だけ人物の別名が抜ける件（2026-12-27）を、**答えの形（スキーマ）だけを替えて**測る。
  *
  * llama.cpp の文法（`json-schema-to-grammar.cpp` の `_build_object_rule`）は、必須の欄を先に
  * 全部書かせ、任意の欄をそのあとに、並べた順でしか書かせない。任意の `aliases` を飛ばして
  * `firstPerson` を書くと、もう `aliases` へは戻れない。頼み方の文は全部の形で同じ。
  *
- * 台は `test/fixtures/seeded/settings`（別名の正解は4つ）。作者の作品は使わない。
+ * **製品の検算まで通す**（`settingsRun`。既知の名前も話ごとに育つ）。形は、Ollama へ送る
+ * `format` を送る手前で差し替える。種つきの台では `scripts/measureScoring.mjs` の採点
+ * （誤った統合・でっち上げ・誤って分けた組）も出す。作品を渡したときは、別名の一覧だけを出す
+ * （読むだけ。結果には作品の中身が入るので、リポジトリへ入れない）。
  *
  *   $env:NOVELAI_SCHEMA_PROBE = "1"; $env:NOVELAI_MODEL = "gemma4:26b"; $env:NOVELAI_ROUNDS = "2"
+ *   $env:NOVELAI_SHAPES = "いま,別名"        # 名前の頭で選ぶ。省くと全部
+ *   $env:NOVELAI_LIVE_WORK = "C:/path/to/作品"; $env:NOVELAI_FILES = "本文/a.txt,本文/b.txt"  # 任意
  *   $env:PROBE_OUT = "C:/path/to/結果.json"
  *   npx vitest run --config vitest.live.config.mts test/live/characterSchemaOrder.test.ts
  */
 
-vi.mock("../../src/core/logger", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../src/core/logger")>()),
-  logFailure: () => undefined,
-  logStep: () => undefined,
-  logLine: () => undefined,
-  useLogFile: () => undefined,
-}));
-
 const MODEL = process.env.NOVELAI_MODEL ?? "gemma4:26b";
 const ROUNDS = Number(process.env.NOVELAI_ROUNDS ?? "2");
-const ROOT = nodePath.resolve(__dirname, "../fixtures/seeded/settings");
-/** 押し出されると困る欄 */
-const WATCHED = ["aliases", "addressTerms"] as const;
+const NUM_CTX = Number(process.env.NOVELAI_NUM_CTX ?? "28672");
+const SEEDED = nodePath.resolve(__dirname, "../fixtures/seeded/settings");
 
 type Json = Record<string, unknown>;
+interface PersonSchema {
+  properties: Json;
+  required: string[];
+}
 
 /** 人物の形だけを差し替えたスキーマを作る */
-function withPerson(change: (person: { properties: Json; required: string[] }) => void): object {
+function withPerson(change: (person: PersonSchema) => void): object {
   const schema = structuredClone(CHARACTER_EXTRACT_SCHEMA) as unknown as {
-    properties: { characters: { items: { properties: Json; required: string[] } } };
+    properties: { characters: { items: PersonSchema } };
   };
   change(schema.properties.characters.items);
   return schema;
 }
 
-const SHAPES: Record<string, object | undefined> = {
-  "いまの形": CHARACTER_EXTRACT_SCHEMA,
-  "必須にする（並びはそのまま＝名前のすぐ後ろ）": withPerson((person) => {
-    person.required.push(...WATCHED);
+function toTail(person: PersonSchema, keys: readonly string[]): void {
+  for (const key of keys) {
+    const value = person.properties[key];
+    delete person.properties[key];
+    person.properties[key] = value;
+  }
+}
+
+const SHAPES: Record<string, object> = {
+  // クラウドのAIへ渡している形。1.35.2 までは Ollama へもこれを渡していた
+  いまの形: CHARACTER_EXTRACT_SCHEMA,
+  別名だけ必須: withPerson((person) => {
+    person.required.push("aliases");
   }),
-  "必須にして、いちばん後ろへ": withPerson((person) => {
-    for (const key of WATCHED) {
-      const value = person.properties[key];
-      delete person.properties[key];
-      person.properties[key] = value;
-    }
-    person.required.push(...WATCHED);
+  別名と呼称を必須: withPerson((person) => {
+    person.required.push("aliases", "addressTerms");
   }),
-  "口調の2欄を必須から外す（2026-09-25 より前の必須）": withPerson((person) => {
-    person.required = person.required.filter((key) => key !== "speechStyle" && key !== "speechEvidence");
+  // 1.36.0 から Ollama へ渡す形（`characterExtractSchemaFor`）。呼称を書いたあとに一人称の番が来る
+  "別名と呼称を必須・呼称は後ろ": withPerson((person) => {
+    toTail(person, ["addressTerms", "firstPerson", "defaultSecondPerson"]);
+    person.required.push("aliases", "addressTerms");
   }),
-  "スキーマなし": undefined,
+  別名と呼称と一人称を必須: withPerson((person) => {
+    person.required.push("aliases", "addressTerms", "firstPerson");
+  }),
 };
 
-interface Person extends Json {
-  name?: string;
-  aliases?: string[];
+interface Accepted {
+  data: { name: string; aliases?: string[]; firstPerson?: string | null; addressTerms?: unknown[]; relations?: unknown[] };
 }
 
 test.skipIf(process.env.NOVELAI_SCHEMA_PROBE !== "1")(
-  `スキーマの形で別名の出方を比べる（${MODEL}。NOVELAI_SCHEMA_PROBE=1 で走る）`,
+  `答えの形で別名の出方を比べる（${MODEL}。NOVELAI_SCHEMA_PROBE=1 で走る）`,
   async () => {
-    const answers = JSON.parse(fs.readFileSync(nodePath.join(ROOT, "answers.json"), "utf8")) as {
-      expected: { characters: Array<{ name: string; aliases: string[] }> };
+    const work = process.env.NOVELAI_LIVE_WORK;
+    // 種つきの台は写してから使う（読むだけだが、置き場に印のファイルができても困らないように）
+    const folder = work ?? fs.mkdtempSync(nodePath.join(os.tmpdir(), "novelai-schema-"));
+    if (!work) fs.cpSync(SEEDED, folder, { recursive: true });
+    const files = process.env.NOVELAI_FILES?.split(",") ?? fs.readdirSync(nodePath.join(SEEDED, "本文")).sort().map((name) => `本文/${name}`);
+    const answers = JSON.parse(fs.readFileSync(nodePath.join(SEEDED, "answers.json"), "utf8")) as object;
+    const scoring = (await import(nodePath.resolve(__dirname, "../../scripts/measureScoring.mjs"))) as {
+      scoreSettings(answers: object, results: unknown[]): Record<string, { found?: number; total?: number; count?: number; items?: unknown }>;
     };
-    const wanted = [...new Set(answers.expected.characters.flatMap((person) => person.aliases))];
-    const files = fs.readdirSync(nodePath.join(ROOT, "本文")).sort();
-    const provider = new OllamaProvider();
-    const rows: Json[] = [];
+    const wanted = process.env.NOVELAI_SHAPES?.split(",");
+    const shapes = Object.entries(SHAPES).filter(([name]) => !wanted || wanted.some((head) => name.startsWith(head)));
 
-    for (let round = 1; round <= ROUNDS; round++) {
-      for (const [shape, jsonSchema] of Object.entries(SHAPES)) {
-        const people: Person[] = [];
-        const raws: string[] = [];
-        let failed = 0;
-        const started = Date.now();
-        for (const [index, file] of files.entries()) {
-          const response = await provider.generate({
-            systemPrompt: BASE_SYSTEM_PROMPT,
-            userPrompt: buildCharacterExtractPrompt({
-              chunkText: fs.readFileSync(nodePath.join(ROOT, "本文", file), "utf8"),
-              chapterLabel: `第${index + 1}話`,
-              // 前の話の答えを足さない。形の違いだけを見るため
-              knownCharacterNames: [],
-            }),
-            model: MODEL,
-            temperature: CHARACTER_EXTRACT_TEMPERATURE,
-            maxOutputTokens: 8192,
-            ...(jsonSchema ? { jsonSchema } : {}),
-            disableThinking: true,
+    let format: object = CHARACTER_EXTRACT_SCHEMA;
+    let swapped = 0;
+    const sent = new Set<string>();
+    // 手元のAIへの通信は npm の undici を通る。`globalThis.fetch` を替えても効かない（1度、全部の形で同じ物を測った）
+    setLocalFetchForTests(async (url, init) => {
+      const send = (sent: RequestInit): Promise<Response> =>
+        undiciFetch(url, sent as unknown as Parameters<typeof undiciFetch>[1]) as unknown as Promise<Response>;
+      if (typeof init.body !== "string" || !init.body.includes('"format"')) return send(init);
+      swapped += 1;
+      const body = JSON.stringify({ ...(JSON.parse(init.body) as Json), format });
+      // 送った字そのものから読み直して控える（どの形を測ったかを、あとから結果だけで言えるように）
+      const person = (JSON.parse(body) as { format: { properties: { characters: { items: PersonSchema } } } }).format.properties.characters.items;
+      sent.add(`必須：${person.required.join(",")}／並び：${Object.keys(person.properties).join(",")}`);
+      return send({ ...init, body });
+    });
+
+    const rows: Json[] = [];
+    try {
+      for (let round = 1; round <= ROUNDS; round++) {
+        for (const [shape, schema] of shapes) {
+          format = schema;
+          sent.clear();
+          const results: unknown[] = [];
+          const failures: unknown[] = [];
+          const started = Date.now();
+          for (const filePath of files) {
+            const outcome = await settingsRun({ folder, filePath, numCtx: NUM_CTX, runner: "ollama", endpoint: process.env.NOVELAI_ENDPOINT, model: MODEL, timeoutSeconds: 1800 });
+            const ran = outcome as unknown as { results: unknown[]; failures?: unknown };
+            results.push(...ran.results);
+            if (ran.failures) failures.push(ran.failures);
+            // 差し替えが効いていなければ、同じ形どうしを比べることになる。1話目で止める
+            expect(swapped, "形の差し替えが効いていない").toBeGreaterThan(0);
+          }
+          const people = results.flatMap((result) => (result as { characters: { accepted: Accepted[] } }).characters.accepted);
+          const score = work ? undefined : scoring.scoreSettings(answers, results);
+          rows.push({
+            round,
+            shape,
+            送った形: [...sent],
+            秒: Math.round((Date.now() - started) / 1000),
+            失敗: failures,
+            人物: people.length,
+            別名: people.map((person) => `${person.data.name}＝${(person.data.aliases ?? []).join("・")}`),
+            一人称: people.map((person) => person.data.firstPerson).filter(Boolean),
+            呼称: people.reduce((sum, person) => sum + (person.data.addressTerms?.length ?? 0), 0),
+            関係: people.reduce((sum, person) => sum + (person.data.relations?.length ?? 0), 0),
+            score,
+            results,
           });
-          raws.push(response.text);
-          try {
-            const body = response.text.slice(response.text.indexOf("{"), response.text.lastIndexOf("}") + 1);
-            people.push(...((JSON.parse(body) as { characters?: Person[] }).characters ?? []));
-          } catch {
-            failed += 1;
+          // 途中で止めても、済んだ分が残るように毎回書く
+          if (process.env.PROBE_OUT) {
+            fs.writeFileSync(
+              process.env.PROBE_OUT,
+              JSON.stringify({ model: MODEL, promptVersion: CHARACTER_EXTRACT_VERSION, numCtx: NUM_CTX, rows }, null, 1),
+              "utf8"
+            );
           }
         }
-        const found = new Set(people.flatMap((person) => person.aliases ?? []));
-        const filled = (key: string): number =>
-          people.filter((person) => {
-            const value = person[key];
-            return Array.isArray(value) ? value.length > 0 : value !== undefined && value !== null && value !== "";
-          }).length;
-        rows.push({
-          round,
-          shape,
-          秒: Math.round((Date.now() - started) / 1000),
-          読めない: failed,
-          人物: people.length,
-          別名の正解: `${wanted.filter((alias) => found.has(alias)).length}/${wanted.length}`,
-          別名: [...found],
-          欄がある: Object.fromEntries(["aliases", "addressTerms", "isMob"].map((key) => [key, people.filter((p) => key in p).length])),
-          埋まった: Object.fromEntries(
-            ["aliases", "addressTerms", "firstPerson", "summary", "personality", "speechStyle", "relations"].map((key) => [key, filled(key)])
-          ),
-          欄の順: people[0] ? Object.keys(people[0]).join(" ") : "",
-          raws,
-        });
-        // 途中で止めても、済んだ分が残るように毎回書く
-        if (process.env.PROBE_OUT) {
-          fs.writeFileSync(
-            process.env.PROBE_OUT,
-            JSON.stringify({ model: MODEL, promptVersion: CHARACTER_EXTRACT_VERSION, rows }, null, 1),
-            "utf8"
-          );
-        }
       }
+    } finally {
+      setLocalFetchForTests(undefined);
     }
-    expect(rows).toHaveLength(ROUNDS * Object.keys(SHAPES).length);
-    if (!process.env.PROBE_OUT) console.log(JSON.stringify(rows.map(({ raws: _raws, ...rest }) => rest), null, 1));
+    expect(swapped).toBeGreaterThanOrEqual(ROUNDS * shapes.length * files.length);
+    if (!process.env.PROBE_OUT) console.log(JSON.stringify(rows.map(({ results: _results, ...rest }) => rest), null, 1));
   },
-  5_400_000
+  14_400_000
 );

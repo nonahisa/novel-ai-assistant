@@ -1469,3 +1469,27 @@ describe("関係の欄に入った呼び名を呼称へ移す", () => {
     expect(result.movedAddressRelations).toEqual([]);
   });
 });
+
+describe("何人もをまとめて呼ぶ語は、1人の別名にしない（2026-12-27）", () => {
+  const extract = (name: string, alias: string, text: string) => {
+    const line = `${name}が廊下に出た`;
+    return validate({ characters: [{ name, aliases: [alias], evidence: line }] }, { ...chunk, text: `${line}。\n${text}` });
+  };
+
+  test.each(["「お子さまがたは、館から出ないで」", "お子さま方を呼んだ。", "「お子さまがた、こちらへ」"])("%s があれば「お子さま」を外し、外したことを残す", (text) => {
+    const result = extract("リーナ・ヴェイル", "お子さま", text);
+    expect(result.accepted[0].data.aliases).toEqual([]);
+    expect(result.droppedPluralAliases).toEqual([{ characterName: "リーナ・ヴェイル", alias: "お子さま" }]);
+  });
+
+  test.each([
+    ["お嬢さま", "お嬢さまがたずねた。お嬢さまがたのんだ。"],
+    ["お嬢さま", "お嬢さまの方を見た。"],
+    ["ヴェイル様", "ヴェイル様がたは、先に着いた。"],
+    ["リーナ", "リーナがた、と止まった。"],
+  ])("「%s」は「%s」では外さない", (alias, text) => {
+    const result = extract("リーナ・ヴェイル", alias, text);
+    expect(result.accepted[0].data.aliases).toEqual([alias]);
+    expect(result.droppedPluralAliases).toEqual([]);
+  });
+});

@@ -64,7 +64,7 @@ import {
 } from "../core/narratorNoticeStore";
 import {
   BASE_SYSTEM_PROMPT,
-  CHARACTER_EXTRACT_SCHEMA,
+  characterExtractSchemaFor,
   CHARACTER_EXTRACT_VERSION,
   CharacterExtractResult,
   buildCharacterExtractPrompt,
@@ -183,6 +183,8 @@ interface ValidationFixCounts {
   droppedSharedFamilyNameAliases: DroppedAliasRecord[];
   /** 自分の身内を指す別名（息子のレコードの「三門の母」）として落としたもの */
   droppedRelativeAliases: DroppedAliasRecord[];
+  /** 本文で何人もをまとめて呼んでいる語（「お子さま」）として落としたもの */
+  droppedPluralAliases: DroppedAliasRecord[];
   /** 推測・断りで、関係になっていなかった関係（「明記されていないが〜」） */
   droppedRelations: DroppedRelationRecord[];
   /** 向きが逆だった親族関係を直したもの */
@@ -207,6 +209,7 @@ function collectValidationFixes(
     ...validated.droppedSharedFamilyNameAliases
   );
   target.droppedRelativeAliases.push(...validated.droppedRelativeAliases);
+  target.droppedPluralAliases.push(...validated.droppedPluralAliases);
   target.droppedRelations.push(...validated.droppedRelations);
   target.correctedRelations.push(...validated.correctedRelations);
   target.movedAddressRelations.push(...validated.movedAddressRelations);
@@ -870,6 +873,7 @@ export async function extractCharacters(
     droppedTruncatedAliases: [],
     droppedSharedFamilyNameAliases: [],
     droppedRelativeAliases: [],
+    droppedPluralAliases: [],
     droppedRelations: [],
     correctedRelations: [],
     movedAddressRelations: [],
@@ -1028,7 +1032,7 @@ export async function extractCharacters(
 
             maxOutputTokens: sendOutputTokens,
             plannedOutputTokens,
-            jsonSchema: CHARACTER_EXTRACT_SCHEMA as unknown as object,
+            jsonSchema: characterExtractSchemaFor(resolved.provider.id),
             disableThinking: true,
             signal: controller.signal,
             meta: {
@@ -2089,6 +2093,13 @@ function describeValidationFixes(fixes: ValidationFixCounts): string {
     lines.push(
       `自分の身内を指す別名を ${fixes.droppedRelativeAliases.length}件 外しました（${
         describeDroppedAliases(fixes.droppedRelativeAliases)
+      }）`
+    );
+  }
+  if (fixes.droppedPluralAliases.length > 0) {
+    lines.push(
+      `何人もをまとめて呼んでいる別名を ${fixes.droppedPluralAliases.length}件 外しました（${
+        describeDroppedAliases(fixes.droppedPluralAliases)
       }）`
     );
   }

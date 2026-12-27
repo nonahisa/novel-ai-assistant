@@ -239,6 +239,8 @@ export interface CharacterValidationResult {
    * AIが本人の別名として返してくるので、コードで検算する。
    */
   droppedRelativeAliases: DroppedAliasRecord[];
+  /** 本文で何人もをまとめて呼んでいる語だったため、別名から落としたもの（「お子さま」） */
+  droppedPluralAliases: DroppedAliasRecord[];
   /**
    * 関係ではないもの（推測・伝聞・「本文に書かれていない」という断り、
    * および関係の欄に入った文）として落とした関係。AIが自分で
@@ -438,6 +440,7 @@ export function validateCharacterExtractResult(
   const droppedTruncatedAliases: DroppedAliasRecord[] = [];
   const droppedSharedFamilyNameAliases: DroppedAliasRecord[] = [];
   const droppedRelativeAliases: DroppedAliasRecord[] = [];
+  const droppedPluralAliases: DroppedAliasRecord[] = [];
   const droppedRelations: DroppedRelationRecord[] = [];
   const correctedRelations: CorrectedRelationRecord[] = [];
   const movedAddressRelations: MovedAddressRelationRecord[] = [];
@@ -466,6 +469,7 @@ export function validateCharacterExtractResult(
       droppedTruncatedAliases,
       droppedSharedFamilyNameAliases,
       droppedRelativeAliases,
+      droppedPluralAliases,
       droppedRelations,
       correctedRelations,
       movedAddressRelations,
@@ -582,6 +586,7 @@ export function validateCharacterExtractResult(
     options.knownNames ?? [],
     droppedTruncatedAliases
   );
+  cleanPluralAliases(survived, chunk.text, droppedPluralAliases);
   cleanSharedFamilyNameAliases(
     survived,
     options.authorEditedNames ?? [],
@@ -679,6 +684,7 @@ export function validateCharacterExtractResult(
     droppedTruncatedAliases,
     droppedSharedFamilyNameAliases,
     droppedRelativeAliases,
+    droppedPluralAliases,
     droppedRelations,
     correctedRelations,
     movedAddressRelations,
@@ -1089,6 +1095,44 @@ function cleanTruncatedAliases(
       kept.push(alias);
     }
     character.aliases = kept;
+  }
+}
+
+/**
+ * 「がた」の付いた形の見分け。**助詞の「が」と「た」で始まる語（「お子さまがたずねた」）を拾わない**よう、
+ * うしろが助詞か区切りのときだけ当てる。「の」「も」「が」「に」は「たのむ」「たもつ」「たがう」「たに」と
+ * 続きうるので数えない
+ */
+const PLURAL_AFTER_HONORIFIC = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はをがにも、。，．」』）？！?!]))/u;
+
+/**
+ * 本文で「お子さまがた」のように何人もをまとめて呼んでいる語は、1人の別名にしない（2026-12-27）。
+ *
+ * 兄妹のどちらも指す「お子さま」が、26b では毎回、妹の別名に入った。呼び方の一覧
+ * （`genericPersonWords.ts`）に足していっても次の言い方が来るので、**本文の書き方を証拠にする**。
+ *
+ * **その人の名前から作った呼び名は落とさない。** 「ヴェイル様がた」は「ヴェイル様とその連れ」とも読める
+ */
+function cleanPluralAliases(
+  characters: ExtractedCharacter[],
+  text: string,
+  dropped: DroppedAliasRecord[]
+): void {
+  const usedForMany = (alias: string): boolean => {
+    if (!/(?:さま|様|さん)$/u.test(alias)) return false;
+    for (let at = text.indexOf(alias); at >= 0; at = text.indexOf(alias, at + 1)) {
+      if (PLURAL_AFTER_HONORIFIC.test(text.slice(at + alias.length, at + alias.length + 3))) return true;
+    }
+    return false;
+  };
+  for (const character of characters) {
+    const ownName = normalizeForCompare(character.name);
+    character.aliases = (character.aliases ?? []).filter((alias) => {
+      const bare = normalizeForCompare(alias);
+      if (ownName.includes(bare) || bare.includes(ownName) || !usedForMany(alias)) return true;
+      dropped.push({ characterName: character.name, alias });
+      return false;
+    });
   }
 }
 

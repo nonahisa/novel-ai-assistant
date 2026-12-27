@@ -135,10 +135,10 @@ describe("抽出の頼み方（P-04a。版は 5.13 のまま）", () => {
   });
 
   test("鍵：印が無ければ今のまま。印を付け外し・範囲を変えたら読み直す", () => {
-    const plain = characterExtractCacheKey("ollama", "m", [haruto, kouhai]);
+    const plain = characterExtractCacheKey("claude", "m", [haruto, kouhai]);
     expect(plain.promptVersion).toBe(promptVersionWithKnownCast(CHARACTER_EXTRACT_VERSION, [haruto, kouhai]));
-    const marked = characterExtractCacheKey("ollama", "m", [{ ...haruto, narrates: {} }, kouhai]);
-    const ranged = characterExtractCacheKey("ollama", "m", [{ ...haruto, narrates: { fromChapter: 3 } }, kouhai]);
+    const marked = characterExtractCacheKey("claude", "m", [{ ...haruto, narrates: {} }, kouhai]);
+    const ranged = characterExtractCacheKey("claude", "m", [{ ...haruto, narrates: { fromChapter: 3 } }, kouhai]);
     expect(marked.promptVersion).not.toBe(plain.promptVersion);
     expect(ranged.promptVersion).not.toBe(marked.promptVersion);
   });
