@@ -1,10 +1,12 @@
 import { isValidDeviceId } from "./device";
 import {
+  DRIVE_SIMPLE_UPLOAD_LIMIT,
   DRIVE_UPLOAD_LIMIT,
   DRIVE_FOLDER_MIME,
   DriveApiError,
   compareDriveEntriesByAge,
   type DriveClient,
+  type DriveErrorKind,
   type DriveFileEntry,
 } from "./driveApi";
 import {
@@ -163,6 +165,12 @@ export interface LocalWorkWriter {
   removeBase(hash: string): Promise<void>;
 }
 
+/** 送れなかった大きいファイル1つと、その失敗の種別 */
+export interface DriveNotSent {
+  path: string;
+  kind: DriveErrorKind;
+}
+
 export type DriveSendResult =
   | {
       kind: "sent";
@@ -171,6 +179,8 @@ export type DriveSendResult =
       uploaded: string[];
       /** 送れる大きさを超えるので外した道（目録と控えの扱いは `sendToDrive`） */
       tooLarge: string[];
+      /** 送ろうとして送れなかった、分けて送る大きさのファイル（扱いは `tooLarge` と同じ） */
+      notSent: DriveNotSent[];
       /** 前の回と同じなので書かなかった数 */
       unchanged: number;
       /** 同じ名前のフォルダーが重なっていた数（2台が同時に初めて送ったとき） */
@@ -204,6 +214,9 @@ export type DriveSendResult =
  *   合わないまま載せると、もう1台が「届ききっていない」と待ち続ける）
  * - 送っていなければ載せない（もう1台は何も知らないまま）
  * - 控えは進めない（送っていない変更として残り、小さくなれば続きとして送れる）
+ *
+ * **分けて送る大きさのファイルは最後に送り、送れなくてもほかを止めない**（同じ扱いで外す）。絵1枚で
+ * ドライブの空きが足りないだけで、原稿まで両方向に届かなくなるため
  */
 export async function sendToDrive(input: {
   client: DriveClient;
@@ -260,6 +273,7 @@ export async function sendToDrive(input: {
     const stash: BaseStash = new Map();
     let unchanged = 0;
     const tooLarge = new Set<string>();
+    const large: { entry: string; bytes: Uint8Array; existing: DriveFileEntry | undefined }[] = [];
     for (const entry of paths) {
       if (known.has(entry)) {
         tooLarge.add(entry);
@@ -284,10 +298,31 @@ export async function sendToDrive(input: {
         unchanged += 1;
         continue;
       }
+      if (bytes.byteLength > DRIVE_SIMPLE_UPLOAD_LIMIT) {
+        large.push({ entry, bytes, existing });
+        continue;
+      }
       if (existing) await client.updateFile(existing.id, bytes);
       else await client.createFile(files.id, entry, bytes);
       uploaded.push(entry);
     }
+    const notSent: DriveNotSent[] = [];
+    for (const { entry, bytes, existing } of large) {
+      try {
+        if (existing) await client.updateFile(existing.id, bytes);
+        else await client.createFile(files.id, entry, bytes);
+        uploaded.push(entry);
+      } catch (error) {
+        // 鍵が切れたら、目録も書けない
+        if (!(error instanceof DriveApiError) || error.kind === "auth_expired") throw error;
+        notSent.push({ path: entry, kind: error.kind });
+        tooLarge.add(entry);
+        sent.delete(entry);
+        settingsTexts.delete(entry);
+      }
+    }
+    // 答えだけが届かず、実は替わっていることがある。前の目録と合うかは、今の一覧で見る
+    const remoteNow = notSent.length > 0 ? byName(await client.listChildren(files.id)) : remoteByName;
 
     const lineages = planDriveSend({
       lineage: input.record.lineage,
@@ -301,7 +336,7 @@ export async function sendToDrive(input: {
       const before = previous?.files.get(entry);
       if (before === undefined) continue;
       if (before.hash !== DRIVE_DELETED) {
-        const existing = remoteByName.get(entry);
+        const existing = remoteNow.get(entry);
         if (!existing) continue;
         const same =
           existing.sha256Checksum?.toLowerCase() === before.hash ||
@@ -332,7 +367,9 @@ export async function sendToDrive(input: {
     // 送った中身は系譜の頭なので、次に食い違ったときの元の文になりうる。置いてから、
     // 系譜の新しいほうから外れたものを消す（設計書5.10.7）
     const baseFailures = await storeDriveBases(input.local, input.writer, record, stash, true);
-    return { kind: "sent", manifest, uploaded, tooLarge: [...tooLarge], unchanged, duplicateFolders, record, baseFailures };
+    const failed = new Set(notSent.map((one) => one.path));
+    const excluded = [...tooLarge].filter((entry) => !failed.has(entry));
+    return { kind: "sent", manifest, uploaded, tooLarge: excluded, notSent, unchanged, duplicateFolders, record, baseFailures };
   } catch (error) {
     if (error instanceof DriveApiError) return { kind: "failed", error, uploaded };
     throw error;
@@ -479,8 +516,10 @@ export async function receiveFromDrive(input: {
   writer: LocalWorkWriter;
   record: DriveSyncRecord;
   ignoredPaths: readonly string[];
-  /** 一度に送れる大きさ。これを超える手元の中身は、もう1台へ送れていない */
+  /** 送れる大きさ。これを超える手元の中身は、もう1台へ送れていない */
   sizeLimit?: number;
+  /** 大きさは足りるが、いま送れなかった道（同じく、もう1台へ送れていない） */
+  notSent?: readonly string[];
 }): Promise<DriveReceiveResult> {
   const { client, layout } = input;
 
@@ -657,7 +696,7 @@ export async function receiveFromDrive(input: {
             break;
           }
           const ours = decision.kind === "receive" ? localBytes.get(decision.path) : undefined;
-          if (decision.kind === "receive" && ours !== undefined && ours.byteLength > sizeLimit) {
+          if (decision.kind === "receive" && ours !== undefined && (ours.byteLength > sizeLimit || input.notSent?.includes(decision.path))) {
             // 大きすぎて送れていない中身は、この端末にしか無い。系譜の上では向こうが新しくても
             // （「手元を残す」で選んだ印だけが渡っている）、黙って替えずに選ばせる。合わせもしない
             const side: DriveConflictRemote = {

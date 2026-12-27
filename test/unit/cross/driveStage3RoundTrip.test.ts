@@ -171,6 +171,62 @@ describe("段階3：ログインから切り替え・ログアウトまで", () 
     expect(Buffer.compare(desk.work.disk.get("挿絵.png") as Uint8Array, edited)).toBe(0);
   });
 
+  test("大きい1枚が送れなくても、原稿は両方向に届く。送れなかったファイルの名前と、次の操作を先に知らせる", async () => {
+    const google = createFakeGoogle({ ...CLIENT, onAccessToken: (token) => drive.setToken(token) });
+    const drive = createFakeDrive({ reportsSha256: true });
+    const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "一" });
+    const note = machine(google, drive, "note-c3d4", "ノートPC", {});
+    await desk.login();
+    await note.login();
+    const old = new Uint8Array(200).fill(1);
+    desk.work.disk.set("挿絵.png", old);
+    await desk.sync();
+    await note.sync();
+    note.work.write(EP2, "ノートで書いた第2話");
+    await note.sync();
+    const big = new Uint8Array(9_000_000).fill(7);
+    desk.work.disk.set("挿絵.png", big);
+    desk.work.write(EP1, "一の直し");
+    drive.setFault((request) =>
+      request.op === "part" ? { status: 403, body: { error: { errors: [{ reason: "storageQuotaExceeded" }] } } } : undefined
+    );
+    const result = await desk.sync();
+    expect(result).toMatchObject({ kind: "done", uploaded: [EP1], notSent: [{ path: "挿絵.png", kind: "storage_full" }], receive: { kind: "received", written: [EP2] } });
+    const notice = describeDriveWorkSync("作品", result);
+    expect(notice.problem).toBe(true);
+    expect(notice.text).toMatch(/^「作品」：Google ドライブへ送れなかったファイルがあります（1件）：挿絵\.png。Google ドライブの空きを増やしてから/);
+    expect(desk.unsent()).toEqual(["挿絵.png"]);
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: [EP1], remoteDeleted: [], conflicts: [], waiting: [] } });
+    expect(note.work.disk.get("挿絵.png")).toEqual(old);
+    // 空きができたら、続きとして送れる
+    drive.clearFault();
+    expect(await desk.sync()).toMatchObject({ kind: "done", uploaded: [EP2, "挿絵.png"], notSent: [] });
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: ["挿絵.png"], conflicts: [] } });
+    expect(Buffer.compare(note.work.disk.get("挿絵.png") as Uint8Array, big)).toBe(0);
+  });
+
+  test("送り終えたのに答えだけが届かなくても、もう1台は待たされず、次の回でそろう", async () => {
+    const google = createFakeGoogle({ ...CLIENT, onAccessToken: (token) => drive.setToken(token) });
+    const drive = createFakeDrive({ reportsSha256: true });
+    const desk = machine(google, drive, "desk-a1b2", "デスクトップ", { [EP1]: "一" });
+    const note = machine(google, drive, "note-c3d4", "ノートPC", {});
+    await desk.login();
+    await note.login();
+    desk.work.disk.set("挿絵.png", new Uint8Array(200).fill(1));
+    await desk.sync();
+    await note.sync();
+    const big = new Uint8Array(9_000_000).fill(7);
+    desk.work.disk.set("挿絵.png", big);
+    desk.work.write(EP1, "一の直し");
+    let parts = 0;
+    drive.setFault((request) => (request.op === "askParts" ? "network" : request.op === "part" && ++parts === 2 ? "network-after" : undefined));
+    expect(await desk.sync()).toMatchObject({ kind: "done", notSent: [{ path: "挿絵.png" }] });
+    drive.clearFault();
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: [EP1], remoteDeleted: [], waiting: [] } });
+    expect(await desk.sync()).toMatchObject({ kind: "done", notSent: [] });
+    expect(await note.sync()).toMatchObject({ kind: "done", receive: { kind: "received", written: ["挿絵.png"], conflicts: [] } });
+  });
+
   describe("送れる大きさを超えるファイルは、それだけを外して送る（作者の答え 2026-12-26。D0076。上限は 5MB にして試す）", () => {
     const BIG = "挿絵.png";
     const large = (fill: number) => new Uint8Array(5_000_001).fill(fill);

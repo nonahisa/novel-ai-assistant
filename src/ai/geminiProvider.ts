@@ -501,6 +501,7 @@ const GEMINI_CACHE_REUSING_FEATURES: ReadonlySet<string> = new Set([
   "work_chat",
   "settings_chat",
   "plot_advice",
+  "plot_dialogue",
   "deviation_check",
 ]);
 

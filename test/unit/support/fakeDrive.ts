@@ -216,6 +216,10 @@ export function createFakeDrive(options: FakeDriveOptions = {}) {
     expireSessions() {
       sessions.clear();
     },
+    /** 分けて送った分のうち、受け取った物を失くす（届いた所が後ろへ戻るまね） */
+    rewindSessions(bytes: number) {
+      for (const session of sessions.values()) session.held = session.held.slice(0, bytes);
+    },
     files,
     requests,
     accessToken: async () => token,

@@ -5,6 +5,7 @@ import { isSendableSyncPath } from "./driveSyncPlan";
 import {
   receiveFromDrive,
   sendToDrive,
+  type DriveNotSent,
   type DriveReceiveResult,
   type DriveSyncLayout,
   type LocalWorkFiles,
@@ -33,6 +34,8 @@ export type DriveWorkSyncResult =
       uploaded: string[];
       /** 大きすぎて外した道（送っていない） */
       tooLarge: string[];
+      /** 送ろうとして送れなかった大きいファイル */
+      notSent: DriveNotSent[];
       receive: DriveReceiveResult;
       /** いちばん新しい控え（保存する） */
       record: DriveSyncRecord;
@@ -57,6 +60,7 @@ export async function runDriveWorkSync(input: {
   let recordChanged = false;
   let uploaded: string[] = [];
   let tooLarge: string[] = [];
+  let notSent: DriveNotSent[] = [];
   if (!input.receiveOnly) {
     const sizeLimit = input.sizeLimit ?? DRIVE_UPLOAD_LIMIT;
     const sent = await sendToDrive({
@@ -79,6 +83,7 @@ export async function runDriveWorkSync(input: {
     recordChanged = true;
     uploaded = sent.uploaded;
     tooLarge = sent.tooLarge;
+    notSent = sent.notSent;
   }
   const receive = await receiveFromDrive({
     client: input.client,
@@ -88,12 +93,13 @@ export async function runDriveWorkSync(input: {
     record,
     ignoredPaths: input.ignoredPaths,
     sizeLimit: input.sizeLimit,
+    notSent: notSent.map((one) => one.path),
   });
   if (receive.kind === "received") {
     record = receive.record;
     recordChanged = true;
   }
-  return { kind: "done", uploaded, tooLarge, receive, record, recordChanged };
+  return { kind: "done", uploaded, tooLarge, notSent, receive, record, recordChanged };
 }
 
 /** 知らせの1件（作品1つ分）。`problem` が先に並ぶ（届いていないことを先に書く。2026-11-03） */
@@ -114,11 +120,15 @@ export interface DriveSyncNotice {
  */
 export function describeDriveWorkSync(title: string, result: DriveWorkSyncResult): DriveSyncNotice {
   const notice = describeSyncOutcome(title, result);
-  if (result.kind !== "done" || result.tooLarge.length === 0) return notice;
+  if (result.kind !== "done" || (result.tooLarge.length === 0 && result.notSent.length === 0)) return notice;
   // 送っていないファイルを先に書く（届いていないことが先。2026-11-03）
-  const held = `${describeDriveUploadLimit()} を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送ります。`;
+  const failed =
+    result.notSent.length === 0
+      ? ""
+      : `Google ドライブへ送れなかったファイルがあります（${result.notSent.length}件）：${result.notSent.map((one) => one.path).join("、")}。${driveNextAction(result.notSent[0].kind)}`;
+  const held = result.tooLarge.length === 0 ? "" : `${describeDriveUploadLimit()} を超えるので、Google ドライブへ送っていないファイルがあります（${result.tooLarge.length}件）：${result.tooLarge.join("、")}。${describeDriveUploadLimit()} までに小さくすると、次の［保存・同期］で送ります。`;
   const rest = notice.text.startsWith(`「${title}」：`) ? notice.text.slice(title.length + 3) : notice.text;
-  return { ...notice, problem: true, text: `「${title}」：${held}${rest}` };
+  return { ...notice, problem: true, text: `「${title}」：${failed}${held}${rest}` };
 }
 
 function describeSyncOutcome(title: string, result: DriveWorkSyncResult): DriveSyncNotice {

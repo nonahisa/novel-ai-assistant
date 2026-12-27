@@ -1,4 +1,5 @@
 import { concatBytes } from "./concatBytes";
+import { hashBytes } from "./hash";
 
 /**
  * Google Drive API の小さな口（設計書5.10。段階2、0.132.0）。
@@ -293,7 +294,9 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
   async function uploadInParts(
     operation: string,
     start: { method: string; url: string; metadata: string; mimeType: string },
-    bytes: Uint8Array
+    bytes: Uint8Array,
+    /** 初めから送り直す前に、もう置けていないかを見る（新しく置くとき。同じ名前のファイルを2つ作らないため） */
+    findPlaced: () => Promise<DriveFileEntry | undefined> = async () => undefined
   ): Promise<DriveFileEntry> {
     const total = bytes.byteLength;
     for (let expired = 0; ; expired++) {
@@ -313,6 +316,8 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
       }
       const done = await sendParts(operation, session, bytes);
       if (done !== "expired") return entryFrom(operation, done);
+      const placed = await findPlaced();
+      if (placed) return placed;
       if (expired > 0) throw new DriveApiError("server", { operation });
       log(`[drive] ${operation}: 続きの送り先が切れたので、初めから送り直します`);
     }
@@ -322,10 +327,13 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
   async function sendParts(operation: string, session: string, bytes: Uint8Array): Promise<unknown> {
     const total = bytes.byteLength;
     let offset = 0;
+    /** いちばん先まで届いた所。**ここを越えたときだけ「進んだ」と数える**（後ろへ戻って進み直すだけでは、いつまでも終わらない） */
+    let furthest = 0;
     /** 届いた所が分からない（切れたあと）。次は中身を送らずに訊く */
     let asking = false;
     let stalled = 0;
     let forceRefresh = false;
+    let refreshed = false;
     const waitOrStop = async (error: DriveApiError) => {
       if (stalled >= maxRetries) throw error;
       await sleep(BACKOFF_BASE_MS * 2 ** stalled);
@@ -333,6 +341,7 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
     };
     for (;;) {
       const token = await options.accessToken({ forceRefresh });
+      forceRefresh = false;
       const part = asking ? new Uint8Array(0) : bytes.subarray(offset, offset + DRIVE_UPLOAD_PART_BYTES);
       const range = asking ? `bytes */${total}` : `bytes ${offset}-${offset + part.byteLength - 1}/${total}`;
       let response: DriveHttpResponse;
@@ -348,13 +357,24 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
         asking = true;
         continue;
       }
-      if (response.status === 200 || response.status === 201) return readJson(operation, response);
+      if (response.status === 200 || response.status === 201) {
+        try {
+          return await readJson(operation, response);
+        } catch (error) {
+          // 置けてはいるはず。答えだけを訊き直す
+          if (!(error instanceof DriveApiError)) throw error;
+          await waitOrStop(error);
+          asking = true;
+          continue;
+        }
+      }
       if (response.status === 308) {
         const arrived = arrivedBytes(response.headers.get("range"), total);
         if (arrived === undefined) throw new DriveApiError("bad_response", { status: 308, operation });
-        if (arrived > offset) {
+        if (arrived > furthest) {
+          furthest = arrived;
           stalled = 0;
-          forceRefresh = false;
+          refreshed = false;
         } else if (!asking) {
           await waitOrStop(new DriveApiError("server", { status: 308, operation }));
         }
@@ -366,8 +386,10 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
       }
       if (response.status === 404 || response.status === 410) return "expired";
       const failure = await failureFrom(operation, response);
-      if (failure.kind === "auth_expired" && !forceRefresh) forceRefresh = true;
-      else if (failure.kind === "rate_limited" || failure.kind === "server") await waitOrStop(failure);
+      if (failure.kind === "auth_expired" && !refreshed) {
+        refreshed = true;
+        forceRefresh = true;
+      } else if (failure.kind === "rate_limited" || failure.kind === "server") await waitOrStop(failure);
       else throw failure;
       asking = true;
     }
@@ -461,7 +483,13 @@ export function createDriveClient(options: DriveClientOptions): DriveClient {
       if (bytes.byteLength > DRIVE_UPLOAD_LIMIT) throw new DriveApiError("too_large", { operation });
       const metadata = JSON.stringify({ name, parents: [parentId] });
       if (bytes.byteLength > DRIVE_SIMPLE_UPLOAD_LIMIT) {
-        return uploadInParts(operation, { method: "POST", url: UPLOAD, metadata, mimeType }, bytes);
+        const findPlaced = async () => {
+          const hash = hashBytes(bytes);
+          return (await client.listChildren(parentId)).find(
+            (entry) => entry.name === name && entry.sha256Checksum?.toLowerCase() === hash
+          );
+        };
+        return uploadInParts(operation, { method: "POST", url: UPLOAD, metadata, mimeType }, bytes, findPlaced);
       }
       const boundary = chooseBoundary(bytes);
       const body = concat([

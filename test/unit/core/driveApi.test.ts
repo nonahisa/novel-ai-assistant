@@ -341,13 +341,64 @@ describe("5MB を超えるファイルは分けて送る（作者の答え 2026-
     expect((await failureOf(clientFor(drive).updateFile(made.id, content(1)))).kind).toBe("server");
   });
 
+  test("届いた所が後ろへ戻り続けても、いつまでも送らずに止まる。1回戻っただけなら送りきる", async () => {
+    const drive = createFakeDrive();
+    let parts = 0;
+    drive.setFault((request) => {
+      if (request.op === "part" && ++parts === 3) drive.rewindSessions(DRIVE_UPLOAD_PART_BYTES);
+      return request.op === "part" && parts === 3 ? { status: 503 } : undefined;
+    });
+    const made = await clientFor(drive).createFile("root", "絵.png", content());
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+
+    parts = 0;
+    drive.setFault((request) => {
+      if (request.op !== "part") return undefined;
+      if (++parts > 60) throw new Error("終わらない");
+      if (parts % 2 === 1) return undefined;
+      drive.rewindSessions(0);
+      return { status: 503 };
+    });
+    expect((await failureOf(clientFor(drive).updateFile(made.id, content(1)))).kind).toBe("server");
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+  });
+
+  test("済みの答えが読めなければ、済んだかを訊き直す", async () => {
+    const drive = createFakeDrive();
+    let broken = false;
+    const client = createDriveClient({
+      fetch: async (url, init) => {
+        const response = await drive.fetch(url, init);
+        if (init.method !== "PUT" || response.status !== 200 || broken) return response;
+        broken = true;
+        return { ...response, text: async () => "{途中で切れた" };
+      },
+      accessToken: drive.accessToken,
+      sleep: async () => undefined,
+    });
+    const made = await client.createFile("root", "絵.png", content());
+    expect(same(drive.files.get(made.id)?.bytes, content())).toBe(true);
+    expect(drive.files.size).toBe(1);
+  });
+
+  test("置き終えた直後に答えと送り先が切れても、同じ名前のファイルを2つ作らない", async () => {
+    const drive = createFakeDrive({ reportsSha256: true });
+    let parts = 0;
+    drive.setFault((request) => {
+      if (request.op === "askParts") drive.expireSessions();
+      return request.op === "part" && ++parts === 3 ? "network-after" : undefined;
+    });
+    const made = await clientFor(drive).createFile("root", "絵.png", content());
+    expect([...drive.files.keys()]).toEqual([made.id]);
+  });
+
   test("途中で鍵が切れたら1回だけ更新して続ける。空きが無ければ送り直さない", async () => {
     const drive = createFakeDrive();
     const refreshes: boolean[] = [];
     let parts = 0;
     drive.setFault((request) => (request.op === "part" && ++parts === 2 ? { status: 401 } : undefined));
     await clientFor(drive, { refreshes }).createFile("root", "絵.png", content());
-    expect(refreshes.filter(Boolean).length).toBeGreaterThan(0);
+    expect(refreshes.filter(Boolean)).toHaveLength(1);
     drive.requests.length = 0;
     drive.setFault((request) =>
       request.op === "part" ? { status: 403, body: { error: { errors: [{ reason: "storageQuotaExceeded" }] } } } : undefined

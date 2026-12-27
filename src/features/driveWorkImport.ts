@@ -147,6 +147,7 @@ export async function importWorkFromDrive(deps: DriveSyncDeps): Promise<WorkEntr
       kind: "done",
       uploaded: [],
       tooLarge: [],
+      notSent: [],
       receive: result.receive,
       record: emptyDriveSyncRecord(deps.deviceId),
       recordChanged: false,

@@ -1,4 +1,4 @@
-import { hasMarkerLines } from "./conflictMarkers";
+import { hasMarkerLines, mayHaveConflictMarkers } from "./conflictMarkers";
 import { hasUnsavedEdits } from "./documentDirty";
 import * as vscode from "vscode";
 import { fromUri } from "./paths";
@@ -226,7 +226,7 @@ export async function replaceFileWithReceivedBytes(
   if (hasUnsavedChanges(filePath)) {
     return { ok: false, reason: "unsaved_changes" };
   }
-  if (decodeBytes(bytes).hasConflictMarkers) {
+  if (mayHaveConflictMarkers(bytes) && decodeBytes(bytes).hasConflictMarkers) {
     return { ok: false, reason: "conflict_markers" };
   }
   return replaceBodyBytes(filePath, expectedHash, () => ({ ok: true, bytes }));
