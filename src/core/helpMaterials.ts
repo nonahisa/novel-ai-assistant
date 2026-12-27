@@ -6,6 +6,7 @@ import { PROCEDURES, renderProcedure } from "./procedures";
 import { processCommandsUsableHere } from "./processAvailability";
 import { isCommandAllowed, type WorkMode } from "./editorMode";
 import { isFollowUpQuestion, isProductQuestion } from "./productQuestion";
+import { PC_HEAVY_HINT, PC_MEMORY_HELP, asksAboutHeavyPc } from "./pcMemoryHelp";
 
 /**
  * 「AIに相談」（P-21）へ渡す、製品の使い方の材料の2つめと3つめ（設計書6.27.9）。
@@ -121,6 +122,7 @@ const QUESTION_HINTS: readonly (readonly [pattern: RegExp, hint: string])[] = [
 
 function withHints(text: string): string {
   const hints = QUESTION_HINTS.filter(([pattern]) => pattern.test(text)).map(([, hint]) => hint);
+  if (asksAboutHeavyPc(text)) hints.push(PC_HEAVY_HINT);
   return hints.length > 0 ? `${text}\n${hints.join("\n")}` : text;
 }
 
@@ -270,14 +272,20 @@ export function selectHelpMaterials(input: {
   const sources = isFollowUpQuestion(input.question)
     ? [input.question, ...(input.recentAuthorTurns ?? [])]
     : [input.question];
-  if (!isProductQuestion(sources)) return NO_HELP;
+  /*
+    「パソコンが重い」は製品の名前も操作も言わないので、製品の問いの門（広げない）とは別に通す。
+    説明はその問いのときだけ並べる——いつも混ぜると、ほかの問いの点（語の珍しさ）まで動く
+  */
+  const heavyPc = sources.some(asksAboutHeavyPc);
+  if (!heavyPc && !isProductQuestion(sources)) return NO_HELP;
+  const faq = heavyPc ? [PC_MEMORY_HELP, ...input.data.faq] : input.data.faq;
   const query = new Set<string>();
   for (const source of sources) for (const gram of helpGrams(withHints(source))) query.add(gram);
   if (query.size === 0) return NO_HELP;
 
   const runtime = input.runtimeAllowsProcesses ?? processCommandsUsableHere();
   const faqBudget = input.faqBudget ?? HELP_FAQ_BUDGET;
-  const faqScored = scoreDocuments(query, input.data.faq, (item) => `${item.title}\n${stripTags(item.body)}`)
+  const faqScored = scoreDocuments(query, faq, (item) => `${item.title}\n${stripTags(item.body)}`)
     .filter((entry) => passes(entry, HELP_MIN_SCORE))
     .sort((a, b) => b.score - a.score);
   const faqResolved: Scored<HelpFaqItem>[] = [];

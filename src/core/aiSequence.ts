@@ -173,6 +173,11 @@ class WideLane {
     return this.waiting.length;
   }
 
+  /** いま通っている（送っている）件数 */
+  active(): number {
+    return this.holders.length;
+  }
+
   private canEnter(width: number): boolean {
     const active = this.holders.length;
     return active < width && this.holders.every((held) => active < held);
@@ -256,6 +261,14 @@ export function acquireCall(
   width = 1
 ): Promise<() => void> {
   return callLane.acquire(width, signal);
+}
+
+/**
+ * いま送っている件数。モデルを下ろす操作（設計書6.76.5）が、この窓の答えを
+ * 途中で止めないために見る
+ */
+export function activeCallCount(): number {
+  return callLane.active();
 }
 
 /** 順番待ちしている送信の件数（試験と診断用） */

@@ -681,6 +681,11 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.unloadLocalModels",
+        "title": "手元のAIモデル解放",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.registerRemoteAi",
         "title": "別のパソコンのAIの登録",
         "category": "統合小説執筆環境"
@@ -2359,6 +2364,10 @@
         },
         {
           "command": "novelai.selectOllamaExecutable",
+          "when": "!novelai.processesBlocked"
+        },
+        {
+          "command": "novelai.unloadLocalModels",
           "when": "!novelai.processesBlocked"
         },
         {

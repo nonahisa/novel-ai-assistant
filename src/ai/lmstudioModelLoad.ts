@@ -88,6 +88,14 @@ export type LoadPlan =
 const confirmedLoadedAt = new Map<string, number>();
 
 /**
+ * 覚えを捨てる。モデルを下ろしたあと（設計書6.76.5）に残っていると、直後に走らせた機能が
+ * 「読み込み済み」と思い込み、指定の長さで読み込ませないまま送る
+ */
+export function forgetLmStudioLoads(): void {
+  confirmedLoadedAt.clear();
+}
+
+/**
  * 読み込みが要るかを決める。**HTTPの往復は、ここでしか行わない。**
  *
  * 直前に「読み込み済み」と確かめたモデルは、聞き直さずに素通りさせる

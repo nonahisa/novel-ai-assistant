@@ -50,6 +50,8 @@ const REQUIRES_PROCESSES = new Set<string>([
   "novelai.registerRemoteAi",
   "novelai.checkRemoteAi",
   "novelai.unregisterRemoteAi",
+  // 手元のAIのモデルを下ろす（設計書6.76.5）。ブラウザ版からは手元のAIへ届かない
+  "novelai.unloadLocalModels",
   "novelai.shareWithEditor",
   // 「編集部の提案を見る」（旧「編集部提案取込」）はここに入れない。受け取りは git を
   // 使うが、手元にある未決を並べるところはブラウザ版でも動く（作者の判断 2026-11-01）
@@ -158,6 +160,12 @@ export function describeProcessesBlocked(command: string): string {
       "ブラウザ版のVS Codeでは、Ollama・LM Studioのような手元で動くAIを使えないため、" +
       "別のパソコンも登録できません。" +
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
+    );
+  }
+  if (command === "novelai.unloadLocalModels") {
+    return (
+      "ブラウザ版のVS Codeからは、Ollama・LM Studioのような手元で動くAIに届かないため、" +
+      "モデルを下ろせません。手元のVS Codeからお使いください。"
     );
   }
   if (command.startsWith("novelai.setup") || command === "novelai.runFullSetup") {

@@ -131,6 +131,8 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.registerRemoteAi": { class: "C4", label: "パソコンの登録", reason: "設定" },
   "novelai.checkRemoteAi": { class: "C3", label: "接続の確認" },
   "novelai.unregisterRemoteAi": { class: "C4", label: "登録の解除", reason: "設定" },
+  // 手元のAIのモデルを下ろす（設計書6.76.5）。ほかの仕事の答えを止めうるので、作者が選んで確かめてから
+  "novelai.unloadLocalModels": { class: "C4", label: "手元のAIモデル解放", reason: "作者の判断" },
   "novelai.measureContext": { class: "C1", label: "AIチューニング" },
   "novelai.showTuningStats": { class: "A", label: "AIチューニング一覧" },
   "novelai.forgetTuning": { class: "C4", label: "AIチューニング削除", reason: "消す" },

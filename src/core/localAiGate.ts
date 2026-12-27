@@ -17,6 +17,15 @@ export interface LocalAiGateRequest {
   readonly signal?: AbortSignal;
 }
 
+/** 待たずに順番を取った結果（`tryHold`） */
+export type LocalAiHold =
+  /** 取れた。**使い終わったら必ず `release` を呼ぶ** */
+  | { readonly kind: "held"; readonly release: () => void }
+  /** ほかが使っている。`who` は作者へ見せる呼び方（「別の窓の「誤字脱字検知」」など） */
+  | { readonly kind: "busy"; readonly who: string }
+  /** 順番待ちの仕組みを使えない */
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 export interface LocalAiGate {
   /**
    * 送ってよくなるまで待つ。戻り値は**送り終えたら必ず呼ぶ**抜け口。
@@ -25,6 +34,12 @@ export interface LocalAiGate {
    * **それ以外の失敗は投げない**（札が壊れていても送る。理由はログへ）。
    */
   enter(request: LocalAiGateRequest): Promise<() => void>;
+  /**
+   * **待たずに**順番を取る（モデルを下ろす操作。設計書6.76.5）。この窓・別の窓・MCP の
+   * どれかが使っていれば、待たずに `busy` を返す。`enter` と違い、GPU の負荷は見ない
+   * ——負荷が高いから下ろすので、そこで問うと操作が進まない。
+   */
+  tryHold?(label: string): Promise<LocalAiHold>;
   /** 一括処理の札（6.76）を返したとき。持ち続けていた札を離す機会 */
   runEnded(): void;
 }

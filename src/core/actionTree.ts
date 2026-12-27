@@ -2690,6 +2690,16 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.unloadLocalModels",
+            label: "手元のAIモデル解放",
+            icon: "debug-disconnect",
+            requiresWork: false,
+            detail:
+              "Ollama・LM Studio に載っているモデルを、メモリーから下ろす\n\n" +
+              "・AIを使っていないのにパソコンが重いとき、メモリーが足りないときに使う",
+          },
+          {
+            kind: "action",
             // **詳細メニューには出さない**（設定管理へ移した。設計書6.56.3）
             hiddenFromActionList: true,
             command: "novelai.selectOllamaExecutable",

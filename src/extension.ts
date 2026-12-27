@@ -7479,6 +7479,17 @@ export async function activate(
   );
 
   context.subscriptions.push(
+    registerCommand("novelai.unloadLocalModels", async () => {
+      if (!canRunProcesses()) {
+        void vscode.window.showWarningMessage(describeProcessesBlocked("novelai.unloadLocalModels"));
+        return;
+      }
+      const unload = await import("./features/unloadLocalModels.js");
+      await unload.unloadLocalModels(unload.vscodeUnloadDeps());
+    })
+  );
+
+  context.subscriptions.push(
     registerCommand("novelai.testAI", async () => {
       // 接続の確認は「AI設定で選んだAI」に対して行う。
       // 機能ごとの割当は、それぞれ割り当てるときに生成まで試している

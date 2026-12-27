@@ -4,12 +4,21 @@ import * as vscode from "vscode";
 import * as path from "../core/paths";
 import {
   AiQueueAbortError,
+  acquireCall,
+  acquireRun,
+  activeCallCount,
   currentRunLabel,
   currentRunScope,
+  pendingCallCount,
   runScopeAvailable,
   setRunScopeCarrier,
 } from "../core/aiSequence";
-import { setLocalAiGate, type LocalAiGate, type LocalAiGateRequest } from "../core/localAiGate";
+import {
+  setLocalAiGate,
+  type LocalAiGate,
+  type LocalAiGateRequest,
+  type LocalAiHold,
+} from "../core/localAiGate";
 import {
   LOCAL_AI_INTERRUPT_FILE,
   LOCAL_AI_LAST_SEND_FILE,
@@ -87,6 +96,9 @@ import { currentRunControl, type RunControl } from "./localAiRunControl";
 
 /** 進捗の報告先。`views/progress` が渡してくる形と同じ */
 type ProgressReporter = vscode.Progress<{ message?: string; increment?: number }>;
+
+/** 待たずに取るとき（`tryHold`）、相手の分からない札にかける長さの上限（ミリ秒） */
+const TRY_HOLD_TIMEOUT_MS = 3_000;
 
 /** 札を持たずに来た単発の呼び出しの名乗り（相談・紹介文など） */
 const SINGLE_CALL_LABEL = "AIへの単発の問い合わせ";
@@ -302,6 +314,62 @@ class ExtensionLocalAiGate implements LocalAiGate {
       throw error;
     }
     return entry.release;
+  }
+
+  async tryHold(label: string): Promise<LocalAiHold> {
+    const lease = await this.lease();
+    if (!lease) return { kind: "unavailable", reason: "順番待ちの記録を用意できませんでした" };
+
+    /*
+      **この窓を先に見る。** 札はプロセスに1枚で、同じ窓が持っていれば素通りするため、
+      札だけでは自分の窓の処理中が分からない。ここから2つの `acquire` を呼ぶまでは
+      `await` を挟まない——空いているのを見たあとで割り込まれないように
+    */
+    const running = currentRunLabel();
+    if (running !== undefined) return { kind: "busy", who: `この窓の「${running}」` };
+    if (activeCallCount() > 0 || pendingCallCount() > 0 || lease.holdsSend() || lease.holdsRun()) {
+      return { kind: "busy", who: "この窓のAIの処理" };
+    }
+    const taking = [acquireRun(label), acquireCall()];
+    const leaves = await Promise.all(taking);
+    const leaveWindow = (): void => {
+      for (const leave of leaves) leave();
+      this.runEnded();
+    };
+
+    const abort = new AbortController();
+    let holder: LeaseRecord | undefined;
+    const timer = setTimeout(() => abort.abort(), TRY_HOLD_TIMEOUT_MS);
+    try {
+      // 一括処理として入る。単発の形だと、別の窓の一括処理の合間に入ってしまう
+      const entry = await lease.enter(label, {
+        kind: "run",
+        signal: abort.signal,
+        onWait: (record) => {
+          holder ??= record;
+          abort.abort();
+        },
+      });
+      if (entry.kind === "unavailable") {
+        leaveWindow();
+        return { kind: "unavailable", reason: entry.reason };
+      }
+      return {
+        kind: "held",
+        release: () => {
+          entry.release();
+          leaveWindow();
+        },
+      };
+    } catch (error) {
+      leaveWindow();
+      if (error instanceof AiQueueAbortError) {
+        return { kind: "busy", who: holder ? holderPhrase(holder) : "別の窓か外部AIの処理" };
+      }
+      throw error;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   runEnded(): void {
