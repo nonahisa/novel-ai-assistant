@@ -494,7 +494,7 @@ describe("Geminiの引数不正の扱い", () => {
     // スキーマは抽出の質に直結するので、できるだけ手放さない。
     // Claudeと同じく、まず1つずつ外して犯人を特定する
     const plan = geminiAttemptPlan(
-      { thinkingConfig: true, responseSchema: true },
+      { thinkingConfig: true, responseSchema: true, cacheControl: true },
       ["thinkingConfig", "responseSchema"]
     );
 
@@ -508,12 +508,13 @@ describe("Geminiの引数不正の扱い", () => {
     expect(plan[1].support).toEqual({
       thinkingConfig: false,
       responseSchema: true,
+      cacheControl: true,
     });
   });
 
   test("スキーマを渡していない呼び出しでは、スキーマを外す試行をしない", () => {
     const plan = geminiAttemptPlan(
-      { thinkingConfig: true, responseSchema: true },
+      { thinkingConfig: true, responseSchema: true, cacheControl: true },
       ["thinkingConfig"]
     );
 

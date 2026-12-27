@@ -337,6 +337,8 @@ export class GeminiProvider implements ApiKeyProvider {
     // この呼び出しで実際に送る指定だけを、外す候補にする。
     // 送ってもいない指定を「非対応」と覚えると、次に必要になったとき失う
     const applicable: GeminiOptionKey[] = [];
+    const stopsCacheWrites = shouldStopGeminiCacheWrites(params.model, params.meta?.feature);
+    if (stopsCacheWrites) applicable.push("cacheControl");
     if (params.disableThinking) applicable.push("thinkingConfig");
     if (params.jsonSchema) applicable.push("responseSchema");
 
@@ -362,6 +364,7 @@ export class GeminiProvider implements ApiKeyProvider {
           { role: "user", parts: geminiUserParts(params.userPrompt, params.images) },
         ],
         generationConfig,
+        ...(stopsCacheWrites && support.cacheControl ? { cacheControl: { mode: "OFF" } } : {}),
       };
     };
 
@@ -424,6 +427,7 @@ export class GeminiProvider implements ApiKeyProvider {
     const support: GeminiSupport = {
       thinkingConfig: stored?.thinkingConfig ?? true,
       responseSchema: stored?.responseSchema ?? true,
+      cacheControl: stored?.cacheControl ?? true,
     };
     this.supportCache.set(model, support);
     return support;
@@ -488,6 +492,29 @@ function supportKey(model: string): string {
 export interface GeminiSupport {
   thinkingConfig: boolean;
   responseSchema: boolean;
+  /** キャッシュの書き込みを止める指定 */
+  cacheControl: boolean;
+}
+
+/** 同じ前置きを続けて送るので、キャッシュへ書く意味がある機能（設計書6.27.8） */
+const GEMINI_CACHE_REUSING_FEATURES: ReadonlySet<string> = new Set([
+  "work_chat",
+  "deviation_check",
+]);
+
+/**
+ * キャッシュへの書き込みを止めて送るか。
+ *
+ * Gemini 4 は 2027-01-12 から、キャッシュへ書いた分に入力の1.25倍がかかる。
+ * ほとんどの機能は先頭のすぐ後に本文が来るので、書いても次の回に読まれず、
+ * 割り増しだけを払う。止めても、すでに在るキャッシュの読み出しは効く。
+ *
+ * 3 までのモデルは料金が変わらないので触らない。`-latest` の別名は、
+ * 中身が 4 に替わりうるので止める側に入れる。
+ */
+export function shouldStopGeminiCacheWrites(model: string, feature: string | undefined): boolean {
+  if (/^(models\/)?gemini-[1-3](\D|$)/.test(model)) return false;
+  return feature === undefined || !GEMINI_CACHE_REUSING_FEATURES.has(feature);
 }
 
 /**
@@ -512,15 +539,17 @@ export function isInvalidArgument(error: unknown): boolean {
 export type GeminiOptionKey = keyof GeminiSupport;
 
 /**
- * 外す順。思考の指定から先に外す。
+ * 外す順。答えの中身に関わらないキャッシュの指定を最初に、次に思考の指定を外す。
  * JSONスキーマは抽出の質に直結するので、できるだけ最後まで残す。
  */
 export const GEMINI_OPTION_ORDER: GeminiOptionKey[] = [
+  "cacheControl",
   "thinkingConfig",
   "responseSchema",
 ];
 
 export const GEMINI_OPTION_LABELS: Record<GeminiOptionKey, string> = {
+  cacheControl: "キャッシュの書き込みの停止",
   thinkingConfig: "思考の無効化",
   responseSchema: "JSONスキーマ",
 };
