@@ -60,7 +60,7 @@ const STEALS: { name: string; steal: (page: Page, menu: Frame) => Promise<void> 
 
 const STEALS_ON_FACES = FACES.flatMap((face) => STEALS.map((one) => ({ ...face, ...one })));
 
-test.each(STEALS_ON_FACES)("左の列を開いてすぐ原稿を押したら、メニューが遅れて焦点を取っても原稿へ戻り、打った字が入る：$face・$name", async ({ steal, id, settings }) => {
+test.each(STEALS_ON_FACES)("左の列を開いてすぐ原稿を押したら、メニューが遅れて焦点を取っても原稿へ戻り、打った字が入る：$face $name", async ({ steal, id, settings }) => {
   await withVsCode(
     "メニューに取られた焦点",
     [EPISODE],
