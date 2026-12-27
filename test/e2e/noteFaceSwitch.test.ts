@@ -46,7 +46,12 @@ async function waitWith(session: E2ESession, check: () => Promise<boolean>, labe
   });
 }
 
-const isNote = async (frame: Frame): Promise<boolean> => (await frame.locator("#noteBar").count()) === 1;
+/** 数える前に面が入れ替わると「Frame was detached」で投げる。待つ側では、まだ決まらない（undefined）として待ち直す */
+const isNote = async (frame: Frame): Promise<boolean | undefined> =>
+  frame.locator("#noteBar").count().then(
+    (count) => count === 1,
+    () => undefined
+  );
 
 test(".txt の記事 →「note の画面で書く」→ note の画面。字と投稿の記録が残る", async () => {
   await withVsCode(
@@ -76,7 +81,7 @@ test(".txt の記事 →「note の画面で書く」→ note の画面。字と
       await waitWith(session, async () => ((await dialogText(page)) ?? "").includes("note の記事を書く作品ですか"), "開いてから、作品のことを訊く");
       await pressDialogButton(page, "はい");
       const note = await frontFrameShowing(page, "朝の記事です", "原稿（note）が前に出る", 20_000);
-      await waitWith(session, () => isNote(note), "note の画面で開く");
+      await waitWith(session, async () => (await isNote(note)) === true, "note の画面で開く");
       await shootNoteFace(page, "5-noteの画面で開いた所");
 
       expect((await readFile(path.join(session.manuscriptFolder, NEW), "utf8")).replace(/\r\n/g, "\n")).toBe(WANT);
@@ -95,7 +100,7 @@ test(".txt の記事 →「note の画面で書く」→ note の画面。字と
         "作品フォルダーの設定に割り当てが足される"
       );
       const other = await openEpisode(page, OTHER, "きのうの記事です");
-      await waitWith(session, () => isNote(other), "ほかの記事も note の画面で開く");
+      await waitWith(session, async () => (await isNote(other)) === true, "ほかの記事も note の画面で開く");
 
       // 戻す道
       await clickToolButton(other, "noteFace");
@@ -103,7 +108,7 @@ test(".txt の記事 →「note の画面で書く」→ note の画面。字と
         session,
         async () => {
           const frame = await frontFrameShowing(page, "きのうの記事です", "前の面", 5_000).catch(() => undefined);
-          return frame !== undefined && !(await isNote(frame));
+          return frame !== undefined && (await isNote(frame)) === false;
         },
         "ふつうの原稿の画面へ戻る"
       );

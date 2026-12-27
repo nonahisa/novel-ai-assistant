@@ -65,12 +65,28 @@ export async function siblingNames(filePath: string): Promise<string[]> {
   }
 }
 
+/** もとの .txt が無く、同じ名前の .md だけが在るときの、その .md の名前 */
+function convertedNameIn(filePath: string, names: readonly string[]): string | undefined {
+  const source = path.basename(filePath).toLowerCase();
+  if (names.some((name) => name.toLowerCase() === source)) return undefined;
+  const target = `${source.slice(0, -path.extname(source).length)}.md`;
+  return names.find((name) => name.toLowerCase() === target);
+}
+
 /** 1件だけ変換する。変換後のパスを返す */
 export async function convertOne(
   filePath: string
 ): Promise<string | undefined> {
-  const decision = planConversion(filePath, await siblingNames(filePath));
+  const names = await siblingNames(filePath);
+  const decision = planConversion(filePath, names);
   if (!decision.plan) {
+    /*
+      **もう .md に替わっている話なら、断らずにその .md を返す。** 「読み仮名が入っています」の
+      知らせは押すまで残るので、ほかの操作で替えたあとにも押せる。.txt はもう無く、上書きする
+      物も無いのに「そちらの本文が消えます」と出していた（2026-12-27）
+    */
+    const already = decision.refusal === "target_exists" ? convertedNameIn(filePath, names) : undefined;
+    if (already) return path.join(path.dirname(filePath), already);
     void vscode.window.showErrorMessage(
       `変換できませんでした。${describeRefusal(decision.refusal!)}`
     );
