@@ -16,6 +16,7 @@ import {
 import { resolveTokensPerChar } from "../core/sizeBudget";
 import {
   MIN_FEATURE_OUTPUT_SAMPLES,
+  featureOutputGroupName,
   featureOutputTuning,
 } from "../core/featureOutputTokens";
 
@@ -174,12 +175,21 @@ export function estimateCallsTimeFor(params: {
   readonly model: string;
   /** 出力量の実測を引く機能名（`meta.feature` と同じもの）。無ければ書く量は決め打ち */
   readonly feature?: string;
+  /** 送り方で分けて覚えた量があれば、そちらで見る（`GenerateMeta.outputGroup`）。件数が足りないうちは機能の量 */
+  readonly outputGroup?: string;
   /** 1回ごとに送る字数（指示や資料を含む、送るぶんそのもの） */
   readonly inputChars: readonly number[];
   /** 速さが分からないときの、1回あたりの決め打ちの秒数（これまでの目安） */
   readonly fallbackSecondsPerCall: number;
 }): CallTimeEstimate | undefined {
-  const speeds = lookupCallSpeeds(params.providerId, params.model, params.feature);
+  const grouped =
+    params.feature !== undefined && params.outputGroup !== undefined
+      ? lookupCallSpeeds(params.providerId, params.model, featureOutputGroupName(params.feature, params.outputGroup))
+      : undefined;
+  const speeds =
+    grouped?.outputTokensAverage !== undefined
+      ? grouped
+      : lookupCallSpeeds(params.providerId, params.model, params.feature);
   /*
     **書く側が測れていないときは、AIチューニングの「1000字あたり何秒」を
     先に見る**（設計書6.49.9）。決め打ちの秒数（`fallbackSecondsPerCall`）へ

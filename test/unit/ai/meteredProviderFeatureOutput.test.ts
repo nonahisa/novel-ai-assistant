@@ -6,6 +6,7 @@ import {
   MIN_FEATURE_OUTPUT_SAMPLES,
   featureOutputKey,
 } from "../../../src/core/featureOutputTokens";
+import { estimateCallsTimeFor } from "../../../src/ai/runTimeEstimate";
 import { CONTEXT_GUARD_EXEMPT_FEATURE } from "../../../src/ai/contextGuard";
 import type {
   AIProvider,
@@ -189,5 +190,32 @@ describe("普段の呼び出しから、機能ごとの出力トークン数を�
     await metered.generate(params("typo_check"));
 
     expect(entryOf("typo_check").outputTokens).toBeUndefined();
+  });
+});
+
+describe("送り方で書く量が違う機能（設定資料の抽出の「1話ずつ」）", () => {
+  const FEATURE = "character_extract";
+  const single = (): GenerateParams => ({ ...params(FEATURE), meta: { feature: FEATURE, outputGroup: "single" } });
+  const estimate = (outputGroup?: string) =>
+    estimateCallsTimeFor({ providerId: PROVIDER, model: MODEL, feature: FEATURE, outputGroup, inputChars: [1_000], fallbackSecondsPerCall: 20 });
+
+  test("量を分けて覚え、時間の目安も送り方ごとに出る", async () => {
+    for (let i = 0; i < MIN_FEATURE_OUTPUT_SAMPLES; i++) {
+      await new MeteredProvider(fakeProvider(() => ({ ...reply(8_000), elapsedMs: 80_000 }))).generate(params(FEATURE));
+    }
+    // 1話ずつの実測がまだ無いうちは、機能の量で見る（前からの目安）
+    expect(estimate("single")).toEqual(estimate());
+    for (let i = 0; i < MIN_FEATURE_OUTPUT_SAMPLES; i++) {
+      await new MeteredProvider(fakeProvider(() => ({ ...reply(1_000), elapsedMs: 10_000 }))).generate(single());
+    }
+    expect(entryOf(FEATURE).outputTokensAverage).toBe(8_000);
+    expect(entryOf(`${FEATURE}:single`).outputTokensAverage).toBe(1_000);
+    expect(estimate("single")!.ms).toBeLessThan(estimate()!.ms / 4);
+  });
+
+  test("切れた印は機能の行へ付ける（上限を決めるのはそちら）", async () => {
+    await new MeteredProvider(fakeProvider(() => reply(4_000, true))).generate(single());
+    expect(entryOf(FEATURE).outputTruncated).toBe(true);
+    expect(entryOf(`${FEATURE}:single`)).toEqual({});
   });
 });

@@ -160,6 +160,8 @@ export {
  * 変えると、測っていない機械すべてに当てずっぽうの数字が出る。
  */
 const EXTRACT_FALLBACK_SECONDS_PER_CHUNK = 20;
+/** 1話ずつ送る回（「ていねいに」・この話だけ）の、書く量の実測の名前（`GenerateMeta.outputGroup`） */
+const EXTRACT_SINGLE_OUTPUT_GROUP = "single";
 
 interface ExtractionFailure {
   chunk: Chunk;
@@ -674,11 +676,12 @@ export async function extractCharacters(
     loaded.characters,
     []
   );
-  const estimateOf = (list: readonly Chunk[]): string | undefined => {
+  const estimateOf = (list: readonly Chunk[], single: boolean): string | undefined => {
     const estimate = estimateCallsTimeFor({
       providerId: resolved.provider.id,
       model: resolved.model,
       feature: "character_extract",
+      outputGroup: single ? EXTRACT_SINGLE_OUTPUT_GROUP : undefined,
       inputChars: list.map(
         (chunk) =>
           BASE_SYSTEM_PROMPT.length +
@@ -714,12 +717,12 @@ export async function extractCharacters(
         fast: {
           pending: pendingBy.fast.length,
           done: chunks.length - pendingBy.fast.length,
-          time: estimateOf(pendingBy.fast),
+          time: estimateOf(pendingBy.fast, false),
         },
         careful: {
           pending: pendingBy.careful.length,
           done: carefulChunks.length - pendingBy.careful.length,
-          time: estimateOf(pendingBy.careful),
+          time: estimateOf(pendingBy.careful, true),
         },
       },
       { showCalls: !isLocalProviderId(resolved.provider.id), unsaved: presaveCount > 0 }
@@ -727,6 +730,9 @@ export async function extractCharacters(
     if (!pace) return "cancelled";
     if (pace === "careful") chunks = carefulChunks;
   }
+  // 1話ずつ送る回は、1回に書く量が、まとめて送る回とまるで違う
+  const single = pace === "careful" || target !== undefined;
+  const outputGroup = single ? EXTRACT_SINGLE_OUTPUT_GROUP : undefined;
 
   // 未処理チャンクの件数を先に出して確認を取る
   const pending = pendingOf(chunks);
@@ -758,7 +764,7 @@ export async function extractCharacters(
       return "failed";
     }
 
-    const timeEstimate = estimateOf(pending);
+    const timeEstimate = estimateOf(pending, single);
     // 表示する上限と、実際に送る上限を同じ値にする。
     // 金額に関わる表示なので、送っていない上限を目安として出さない
     const configuredMaxOutputTokens = resolveMaxOutputTokens();
@@ -925,6 +931,8 @@ export async function extractCharacters(
     workNarrator
   );
   const extractedAll = replay.extracted;
+  /** 答えのある塊（控えから使った分と、この回に答えが返った分）。途中で止まったとき、次の回へ引き継ぐ */
+  const answered: Chunk[] = [];
   const rejectedCandidates = replay.rejected;
 
   // **ほかの一括処理と重ならないよう、実行の札を取る**（設計書6.76）。
@@ -961,6 +969,7 @@ export async function extractCharacters(
             chunk
           );
           collectValidationFixes(validationFixes, validated);
+          answered.push(chunk);
           done++;
           continue;
         }
@@ -1024,6 +1033,7 @@ export async function extractCharacters(
             signal: controller.signal,
             meta: {
               feature: "character_extract",
+              outputGroup,
               workFolder: work.folderPath,
               parts: measureParts(userPrompt, {
                 本文: chunk.text.length,
@@ -1157,6 +1167,7 @@ export async function extractCharacters(
             await cache.set(chunk.hash, cacheKeyBase, parsed, {
               stoppedEarly: res.stoppedEarly,
             });
+            answered.push(chunk);
           }
         } catch (e) {
           if (
@@ -1509,6 +1520,34 @@ export async function extractCharacters(
       logFailure("語り手の取り違えの知らせを組めなかった（抽出は続行）", {
         error: error instanceof Error ? error.message : String(error),
       });
+    }
+  }
+
+  /*
+    **途中で止まった回は、済んだ分の答えを次の回の鍵へ写す。** 鍵には知っている人物の顔ぶれが
+    入るので、この回で見つけた人物を保存しただけで鍵が変わり、次は1話目から送り直していた。
+    写すのは止まった回だけ——最後まで通った回のあとに人物が増えていれば、今までどおり読み直す
+  */
+  if (failures.length > 0 && answered.length > 0) {
+    try {
+      const nextKey = characterExtractCacheKey(
+        resolved.provider.id,
+        resolved.model,
+        (await store.loadAll()).characters
+      );
+      let copied = 0;
+      for (const chunk of answered) {
+        const answer = cache.get(chunk.hash, cacheKeyBase);
+        if (answer === undefined || cache.get(chunk.hash, nextKey) !== undefined) continue;
+        await cache.set(chunk.hash, nextKey, answer, {
+          stoppedEarly: cache.stoppedEarlyOf(chunk.hash, cacheKeyBase),
+        });
+        copied++;
+      }
+      if (copied > 0) await cache.save();
+    } catch (error) {
+      // 写せなくても、抽出の結果は保存済み（次の回が送り直しになるだけ）
+      log.step(`済んだ分の答えを次の回へ引き継げませんでした: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
 

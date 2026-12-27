@@ -4,6 +4,7 @@ import { commands, window, workspace, type StubMessage } from "../support/vscode
 import type { AIRegistry } from "../../../src/ai/registry";
 import { splitIntoChunks, type Chunk } from "../../../src/core/chunker";
 import type { WorkEntry } from "../../../src/models/types";
+import { registerProgressCancelCommand } from "../../../src/views/progress";
 import {
   AIError,
   recoveryForAIError,
@@ -1895,27 +1896,18 @@ describe("人物抽出フロー", () => {
   });
 
   test("途中でキャンセルした場合はキャッシュだけを保存し人物JSONを変更しない", async () => {
+    // 下の帯の［中止］を押した形（製品と同じ命令を通す）
     let cancel: (() => void) | undefined;
-    let cancelled = false;
+    Object.assign(commands, {
+      registerCommand: (_id: string, run: () => void) => {
+        cancel = run;
+        return { dispose: () => undefined };
+      },
+    });
+    registerProgressCancelCommand();
     Object.assign(window, {
       showInformationMessage: vi.fn(async () => "実行"),
       showWarningMessage: vi.fn(async () => undefined),
-      withProgress: vi.fn(async (_options, task) =>
-        task(
-          { report: vi.fn() },
-          {
-            get isCancellationRequested() {
-              return cancelled;
-            },
-            onCancellationRequested(callback: () => void) {
-              cancel = () => {
-                cancelled = true;
-                callback();
-              };
-            },
-          }
-        )
-      ),
     });
     state.generate.mockImplementationOnce(async () => {
       cancel?.();
@@ -1929,8 +1921,9 @@ describe("人物抽出フロー", () => {
       resolveModelInfo: vi.fn(async () => ({ contextWindow: 8192 })),
     } as unknown as AIRegistry;
 
-    await extractCharacters(work, registry);
+    expect(await extractCharacters(work, registry)).toBe("cancelled");
 
+    expect(state.generate).toHaveBeenCalledOnce();
     expect(state.cacheSave).toHaveBeenCalledOnce();
     expect(state.saveAll).not.toHaveBeenCalled();
   });
