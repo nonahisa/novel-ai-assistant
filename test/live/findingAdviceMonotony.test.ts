@@ -48,8 +48,8 @@ const { adviceInputOf, collectFindingMaterial } = await import("../../src/featur
 const work = liveWorkPath();
 /** 見る語尾。作者の報告は「〜た。」の連続だった */
 const ENDING = process.env.NOVELAI_ENDING ?? "た。";
-/** 1つの話から1件ずつ、この件数まで */
-const CASES = 6;
+/** この件数まで（1つの話に連続が2つ以上あれば全部見る。「〜た。」の4連続は、話の数ほど出ない） */
+const CASES = Number(process.env.NOVELAI_CASES ?? "6");
 
 function documentOf(filePath: string, lines: readonly string[]): vscode.TextDocument {
   return {
@@ -68,45 +68,61 @@ function episodeFiles(root: string): string[] {
     .map((name) => nodePath.join(root, name));
 }
 
-test.skipIf(!work)(`語尾単調の相談を ${LIVE_MODEL} で回す（${SKIP_REASON}）`, async () => {
-  const entry = { id: "live", title: "確認用", folderPath: work as string, registeredAt: "2026-12-27T00:00:00.000Z" };
-  const registry = { resolve: () => ({ provider: new OllamaProvider(), model: LIVE_MODEL }) };
-  const results: string[] = [];
-  let asked = 0;
-  for (const filePath of episodeFiles(work as string)) {
-    if (asked >= CASES) break;
-    const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
-    // 後書きは「です・ます」が続くのが当たり前で、数えると物語の地の文の件が残らない
-    const note = lines.findIndex((line) => /後書き|あとがき/.test(line));
-    const story = note < 0 ? lines : lines.slice(0, note);
-    const run = findMonotonousRuns(story.join("\n"), 1).find((found) => found.ending === ENDING);
-    if (!run) continue;
-    asked += 1;
-    const finding = {
-      original: run.first,
-      message: describeMonotonousRun(run),
-      category: "proofread",
-      filePath,
-      line: run.startLine,
-    } as unknown as PlacedFinding;
-    const input = adviceInputOf(
-      await collectFindingMaterial(entry, finding, {
-        openDocument: async () => documentOf(filePath, lines),
-        episodeLabelOf: async () => undefined,
-      })
-    );
-    for (const [name, material] of [
-      ["続いた文をまとめて", input],
-      ["前の形（先頭の1文）", { quote: input.quote, finding: input.finding, before: input.before, after: input.after }],
-    ] as const) {
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const outcome = await askFindingAdvice({ work: entry, registry: registry as any, material });
-      expect(outcome.kind).not.toBe("cancelled");
-      results.push(`■ ${nodePath.basename(filePath)} ${finding.message}\n［${name}］${JSON.stringify(outcome, null, 1)}`);
+test.skipIf(!work)(
+  `語尾単調の相談を ${LIVE_MODEL} で回す（${SKIP_REASON}）`,
+  async () => {
+    const entry = { id: "live", title: "確認用", folderPath: work as string, registeredAt: "2026-12-27T00:00:00.000Z" };
+    const provider = new OllamaProvider();
+    // 検証で捨てた言い換えも見えるように、生の答えを控える（捨てた訳が分からないと直せない）
+    let raw = "";
+    const generate = provider.generate.bind(provider);
+    provider.generate = async (params) => {
+      const response = await generate(params);
+      raw = response.text;
+      return response;
+    };
+    const registry = { resolve: () => ({ provider, model: LIVE_MODEL }) };
+    const results: string[] = [];
+    let asked = 0;
+    for (const filePath of episodeFiles(work as string)) {
+      if (asked >= CASES) break;
+      const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
+      // 後書きは「です・ます」が続くのが当たり前で、数えると物語の地の文の件が残らない
+      const note = lines.findIndex((line) => /後書き|あとがき/.test(line));
+      const story = note < 0 ? lines : lines.slice(0, note);
+      for (const run of findMonotonousRuns(story.join("\n"), 1).filter((found) => found.ending === ENDING)) {
+        if (asked >= CASES) break;
+        asked += 1;
+        const finding = {
+          original: run.first,
+          message: describeMonotonousRun(run),
+          category: "proofread",
+          filePath,
+          line: run.startLine,
+        } as unknown as PlacedFinding;
+        const input = adviceInputOf(
+          await collectFindingMaterial(entry, finding, {
+            openDocument: async () => documentOf(filePath, lines),
+            episodeLabelOf: async () => undefined,
+          }),
+        );
+        for (const [name, material] of [
+          ["続いた文をまとめて", input],
+          ["前の形（先頭の1文）", { quote: input.quote, finding: input.finding, before: input.before, after: input.after }],
+        ] as const) {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          const outcome = await askFindingAdvice({ work: entry, registry: registry as any, material });
+          expect(outcome.kind).not.toBe("cancelled");
+          results.push(
+            `■ ${nodePath.basename(filePath)} ${finding.message}\n［${name}］${JSON.stringify(outcome, null, 1)}\n生の答え：${raw}`,
+          );
+        }
+      }
     }
-  }
-  expect(asked, "語尾の連続のある話が無い").toBeGreaterThan(0);
-  const text = [...results, ...logs].join("\n\n");
-  if (process.env.PROBE_OUT) fs.writeFileSync(process.env.PROBE_OUT, text, "utf8");
-  else console.log(text);
-}, 1_200_000);
+    expect(asked, "語尾の連続のある話が無い").toBeGreaterThan(0);
+    const text = [...results, ...logs].join("\n\n");
+    if (process.env.PROBE_OUT) fs.writeFileSync(process.env.PROBE_OUT, text, "utf8");
+    else console.log(text);
+  },
+  1_200_000,
+);

@@ -62,6 +62,9 @@ const SHAPES: Record<string, object | undefined> = {
     }
     person.required.push(...WATCHED);
   }),
+  "口調の2欄を必須から外す（2026-09-25 より前の必須）": withPerson((person) => {
+    person.required = person.required.filter((key) => key !== "speechStyle" && key !== "speechEvidence");
+  }),
   "スキーマなし": undefined,
 };
 
