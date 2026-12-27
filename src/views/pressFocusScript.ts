@@ -25,7 +25,8 @@ function keepPressFocus(win, onBack) {
   let field = null;
   function writable(target) {
     if (!target || !target.tagName) return false;
-    return target.isContentEditable === true || target.tagName === 'TEXTAREA' ||
+    // 右の線の欄（#rline）は contenteditable でなく、EditContext の付いた div
+    return target.isContentEditable === true || !!target.editContext || target.tagName === 'TEXTAREA' ||
       (target.tagName === 'INPUT' && (target.type === 'text' || target.type === 'search'));
   }
   win.addEventListener('pointerdown', function (event) {

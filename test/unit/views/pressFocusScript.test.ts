@@ -69,6 +69,16 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
     expect(s.compose.focusCalls).toBe(1);
   });
 
+  it("右の線の欄（EditContext の付いた div）へも戻す", () => {
+    const s = setup();
+    const rline = s.element({ editContext: {} });
+    s.press(rline);
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(rline.focusCalls).toBe(1);
+  });
+
   it("すぐ打った字が先に届いていても戻す", () => {
     const s = setup();
     s.press(s.compose);
