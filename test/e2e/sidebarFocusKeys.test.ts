@@ -101,8 +101,10 @@ test("作品一覧の作品の行・検索の欄に焦点があると Ctrl+Alt+T
       // ── 作品の行：押すと焦点は左の列の木に載る ──
       await expandTreeRow(page, E2E_WORK_TITLE);
       await waitUntil(async () => (await treeRowLabels(page)).some((label) => label.startsWith("第2話")), "作品の下に話が並ぶ");
+      // 出来上がったばかりのメニューが、押したあとの焦点を一度取ることがある（Mac、2026-12-28）。製品が戻すのを待つ
+      // （戻ることそのものは `menuFocusReturn.test.ts` が見る）
+      await waitUntil(async () => (await focusWhere(page)).part === "workbench.parts.sidebar", "焦点が左の列の木に載る", 5_000).catch(() => undefined);
       const focus = await focusWhere(page);
-      // Mac で1回、焦点が WebView の中にあって落ちた（2026-12-27）。原稿か左の列のメニューかを文に残す
       expect(focus.part, `焦点：${JSON.stringify(focus)} ${await focusedWebviewPlace(page)}`).toBe("workbench.parts.sidebar");
       await expectTypoKeyIgnored(page, "作品の行");
 

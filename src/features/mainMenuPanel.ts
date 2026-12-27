@@ -29,6 +29,8 @@ import {
 import { createNonce } from "../core/webviewNonce";
 import { buildMainMenuHtml } from "../views/mainMenuHtml";
 import { listenForFocusWithoutPointer } from "../views/pickerFocus";
+import { FOCUS_WITHOUT_POINTER_MESSAGE } from "../views/focusReportScript";
+import { noteMenuCreated, returnStolenFocus } from "../views/stolenFocus";
 import { webviewCodiconsUri, webviewElementsRoot } from "../views/webviewElements";
 
 /**
@@ -103,6 +105,7 @@ export class MainMenuPanel implements vscode.WebviewViewProvider {
   resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
     this.ready = false;
+    noteMenuCreated();
     const { webview } = webviewView;
     webview.options = {
       enableScripts: true,
@@ -112,6 +115,7 @@ export class MainMenuPanel implements vscode.WebviewViewProvider {
     webview.onDidReceiveMessage((raw: unknown) => {
       // 作り直す前の画面から遅れて届いた物は、いまの並びと合わないので捨てる
       if (this.view !== webviewView) return;
+      if ((raw as { type?: unknown } | null)?.type === FOCUS_WITHOUT_POINTER_MESSAGE) return returnStolenFocus();
       const message = parseMenuMessage(raw);
       if (message) void this.handle(message);
     });
