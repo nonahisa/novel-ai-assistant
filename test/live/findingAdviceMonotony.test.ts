@@ -46,6 +46,8 @@ const { askFindingAdvice } = await import("../../src/features/findingAdvice");
 const { adviceInputOf, collectFindingMaterial } = await import("../../src/features/findingConsult");
 
 const work = liveWorkPath();
+/** 見る語尾。作者の報告は「〜た。」の連続だった */
+const ENDING = process.env.NOVELAI_ENDING ?? "た。";
 /** 1つの話から1件ずつ、この件数まで */
 const CASES = 6;
 
@@ -74,7 +76,10 @@ test.skipIf(!work)(`語尾単調の相談を ${LIVE_MODEL} で回す（${SKIP_RE
   for (const filePath of episodeFiles(work as string)) {
     if (asked >= CASES) break;
     const lines = fs.readFileSync(filePath, "utf8").split(/\r?\n/);
-    const run = findMonotonousRuns(lines.join("\n"), 1)[0];
+    // 後書きは「です・ます」が続くのが当たり前で、数えると物語の地の文の件が残らない
+    const note = lines.findIndex((line) => /後書き|あとがき/.test(line));
+    const story = note < 0 ? lines : lines.slice(0, note);
+    const run = findMonotonousRuns(story.join("\n"), 1).find((found) => found.ending === ENDING);
     if (!run) continue;
     asked += 1;
     const finding = {
