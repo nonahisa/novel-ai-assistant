@@ -24,6 +24,8 @@
 /**
  * 変更履歴
  * - 1.0: 初版（0.98.14）
+ * - 1.0 のまま: 語尾単調のときだけ、続いている文をまとめて渡す（1.36.0）。ほかの指摘の
+ *   依頼文は1文字も変わらず、鍵は依頼文のハッシュなので、版を上げて作り直させない
  */
 export const FINDING_ADVICE_VERSION = "1.0";
 
@@ -42,6 +44,8 @@ export const FINDING_ADVICE_EXAMPLE_MAX_CHARS = 40;
 export const FINDING_ADVICE_EXAMPLES_MAX = 2;
 /** 一文・前後の段落・指摘を渡すときの上限（合本の長い行で膨らませない） */
 export const FINDING_ADVICE_MATERIAL_MAX_CHARS = 300;
+/** 語尾単調で続いた文をまとめて渡すときの、合わせた字数の上限（文の途中では切らない） */
+export const FINDING_ADVICE_RUN_MAX_CHARS = 600;
 
 /**
  * 指示に書く言葉のうち、そのまま答えとして返ってきうるもの。
@@ -91,6 +95,18 @@ export interface FindingAdvicePromptInput {
   /** 一文の前と後ろの段落（空の行とメモの行を飛ばした本文。無ければ省く） */
   before?: string;
   after?: string;
+  /**
+   * 語尾単調のときだけ：同じ語尾が続いている文。先頭の1文（`quote`）だけでは
+   * 何が続いているのかが AI に見えず、言い換え例の語尾も同じままになった
+   */
+  monotony?: MonotonyMaterial;
+}
+
+/** 同じ語尾が続いている文（改行は詰めてある） */
+export interface MonotonyMaterial {
+  /** 続いている語尾（「た。」） */
+  ending: string;
+  sentences: readonly string[];
 }
 
 /** 改行を詰め、長すぎるものは頭から切る */
@@ -113,6 +129,7 @@ export function buildFindingAdvicePrompt(input: FindingAdvicePromptInput): strin
   const after = input.after?.trim()
     ? `\n\n【後ろの段落（読むためだけ。答えに引用しない）】\n${clipFindingMaterial(input.after)}`
     : "";
+  if (input.monotony) return buildMonotonyPrompt(input, input.monotony, before, after);
   return `次の本文の一文に、推敲の指摘が付いています。
 
 ${before}【本文の一文】
@@ -128,6 +145,33 @@ ${clipFindingMaterial(input.finding)}
   from には${FROM_HINT}（本文の一文の中の、引っかかっている箇所だけ）を一字も変えずに書き、
   to には${TO_HINT}を${FINDING_ADVICE_EXAMPLE_MAX_CHARS}字以内で書いてください。
 - 一文の全体を書き直さないこと。前後の段落を引用しないこと。
+- 「Aの方向」「案1」のような、案の名前だけの選択肢を書かないこと。案は必ず具体的な言い換えで示すこと。
+- 「${POINT_HINT}」のような項目名や、この指示の言葉をそのまま書かないこと。`;
+}
+
+/** 語尾単調の依頼文。続いている文を並べ、どれか1つの語尾を変える例を頼む */
+function buildMonotonyPrompt(
+  input: FindingAdvicePromptInput,
+  monotony: MonotonyMaterial,
+  before: string,
+  after: string
+): string {
+  return `次の本文に、同じ語尾が続いているという推敲の指摘が付いています。
+
+${before}【同じ語尾が続いている文（本文の順）】
+${monotony.sentences.map((sentence) => `- ${sentence}`).join("\n")}${after}
+
+【指摘】
+${clipFindingMaterial(input.finding)}
+
+【答え方】
+- point には、${POINT_HINT}を、${FINDING_ADVICE_POINT_MAX_CHARS}字以内の1文で書いてください。
+  読んで直す必要は薄いと判断したら、point を「${FINDING_ADVICE_NO_NEED}」で始めてその理由を続け、examples は空にしてください。
+- examples には、語尾を変えるとリズムが良くなる文を選び、言い換えの例を0〜${FINDING_ADVICE_EXAMPLES_MAX}個入れてください。
+  from には上の文から1つの文だけを（行頭の「- 」は除いて）一字も変えずに書き、
+  to にはその文の言い換えを${FINDING_ADVICE_EXAMPLE_MAX_CHARS}字以内で書いてください。
+- to の終わりは「${monotony.ending}」以外にすること。文の意味と、起きた順番は変えないこと。
+- 全部の文を書き直さないこと。前後の段落を引用しないこと。
 - 「Aの方向」「案1」のような、案の名前だけの選択肢を書かないこと。案は必ず具体的な言い換えで示すこと。
 - 「${POINT_HINT}」のような項目名や、この指示の言葉をそのまま書かないこと。`;
 }

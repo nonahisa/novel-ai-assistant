@@ -349,6 +349,7 @@ import { consumeOwnPlotSave, syncPlotCharacters } from "./features/plotCharacter
 import { WORK_CHAT_VIEW_ID, WorkChatPanel } from "./features/workChatPanel";
 // 校正・メモパネルの［AIに相談］（設計書6.96.5）。素のエディターを開かずに材料を渡す
 import {
+  adviceInputOf,
   collectFindingMaterial,
   consultFindingInChat,
   type FindingMaterialDeps,
@@ -4104,12 +4105,7 @@ export async function activate(
       return await askFindingAdvice({
         work,
         registry: aiRegistry,
-        material: {
-          quote: material.quote,
-          finding: material.finding,
-          before: material.before,
-          after: material.after,
-        },
+        material: adviceInputOf(material),
         signal,
       });
     },

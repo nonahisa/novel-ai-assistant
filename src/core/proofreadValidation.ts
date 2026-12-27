@@ -373,6 +373,8 @@ export interface MonotonousRun {
   endLine: number;
   /** 各文の書き出し（長ければ `MONOTONOUS_HEAD_CHARS` 字＋「…」） */
   heads: string[];
+  /** 各文の全体（切っていないもの）。［AIに相談］へまとめて渡す（P-47） */
+  sentences: string[];
   /**
    * 先頭の文（切っていないもの）。
    *
@@ -447,6 +449,7 @@ export function findMonotonousRuns(
       // **書き出しは元の本文から取る**（空白へ置き換えた側から取ると、
       // 台詞の抜けた穴がそのまま見えてしまう）
       heads: group.map((sentence) => headOf(sentenceOf(sentence))),
+      sentences: group.map(sentenceOf),
     });
   }
   return runs;
@@ -581,6 +584,16 @@ export function describeMonotonousRun(run: MonotonousRun): string {
     `「${run.ending}」で終わる地の文が${run.count}文続いています（${range}）：` +
     `${shown}${rest}`
   );
+}
+
+/**
+ * 説明文が語尾単調のものなら、その語尾（「た。」）を返す。
+ *
+ * 置き場の指摘は札（語尾単調）を別の欄に持たないので、`describeMonotonousRun` が
+ * 組んだ文の形で見分ける。**文の形を変えるときは、ここも一緒に変える**
+ */
+export function monotonousEndingOf(message: string): string | undefined {
+  return /「([^「」]{1,2}[。！？])」で終わる地の文が\d+文続いています/u.exec(message)?.[1];
 }
 
 /**

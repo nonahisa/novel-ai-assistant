@@ -5,6 +5,12 @@ import { cachedMemoMarkersForPath } from "../core/memoMarkerStore";
 import type { PlacedFinding } from "../core/sceneMemoRows";
 import type { WorkEntry } from "../models/types";
 import { buildFindingAdviceQuestion } from "../prompts/workChat";
+import {
+  FINDING_ADVICE_RUN_MAX_CHARS,
+  type FindingAdvicePromptInput,
+  type MonotonyMaterial,
+} from "../prompts/findingAdvice";
+import { findMonotonousRuns, monotonousEndingOf, nearestMonotonousRun } from "../core/proofreadValidation";
 
 /**
  * 校正・メモパネルの［AIに相談］の材料集めと、「相談パネルで続ける」（設計書6.96.5）。
@@ -56,6 +62,8 @@ export interface FindingMaterial {
   finding: string;
   before?: string;
   after?: string;
+  /** 語尾単調のときだけ：続いている文と、**その連続の外の**前後の段落 */
+  monotony?: MonotonyMaterial & { before?: string; after?: string };
 }
 
 /** 前後の段落を探しに行く行数の上限（メモや空行が続いても遠くまで読まない） */
@@ -81,6 +89,9 @@ export async function collectFindingMaterial(
   const where =
     label ?? path.basename(path.decodeUriEscapes(finding.filePath));
 
+  const lines = documentLines(document);
+  const unsent = unsentMaskOf(document, lines);
+  const monotony = monotonyOf(finding, lines, unsent);
   return {
     document,
     range: line.range,
@@ -88,9 +99,74 @@ export async function collectFindingMaterial(
     // 置き場の原文が空の古い記録でも、その行の本文で頼める
     quote: finding.original.trim() ? finding.original : line.text,
     finding: finding.message,
-    before: neighborParagraph(document, lineIndex, -1),
-    after: neighborParagraph(document, lineIndex, 1),
+    before: neighborParagraph(lines, unsent, lineIndex, -1),
+    after: neighborParagraph(lines, unsent, lineIndex, 1),
+    ...(monotony ? { monotony } : {}),
   };
+}
+
+/**
+ * パネルの中の短い助言（P-47）へ渡す形にする。
+ *
+ * 語尾単調のときの前後の段落は、連続の外から取ったものに替える——指摘の行の次の段落は、
+ * たいてい連続の続きの文で、「読むためだけ」と断って渡すと言い換えの写し扱いで捨ててしまう
+ */
+export function adviceInputOf(material: FindingMaterial): FindingAdvicePromptInput {
+  const { quote, finding, monotony } = material;
+  if (!monotony) return { quote, finding, before: material.before, after: material.after };
+  const { before, after, ending, sentences } = monotony;
+  return { quote, finding, before, after, monotony: { ending, sentences } };
+}
+
+/**
+ * 語尾単調の指摘なら、続いている文を**いまの本文から**数え直す。
+ *
+ * 説明文の「N〜M行目」と「N文」は検知したときの値なので使わない。直されて続かなく
+ * なっていれば undefined（今までどおり一文だけを渡す）
+ */
+function monotonyOf(
+  finding: PlacedFinding,
+  lines: readonly string[],
+  unsent: readonly boolean[]
+): FindingMaterial["monotony"] {
+  const ending = monotonousEndingOf(finding.message);
+  const original = finding.original.trim();
+  if (!ending || !original) return undefined;
+  // メモの行は中身だけを空にする（行番号をずらさない）
+  const text = lines.map((line, index) => (unsent[index] ? "" : line)).join("\n");
+  const run = nearestMonotonousRun(
+    findMonotonousRuns(text, 1).filter((found) => found.ending === ending && found.sentences.includes(original)),
+    finding.line
+  );
+  if (!run) return undefined;
+
+  const sentences: string[] = [];
+  let used = 0;
+  for (const sentence of run.sentences) {
+    const flat = sentence.replace(/\s*\n\s*/g, " ");
+    if (used + flat.length > FINDING_ADVICE_RUN_MAX_CHARS) break;
+    sentences.push(flat);
+    used += flat.length;
+  }
+  // 1文しか入らないなら「続いている」ことが見えないので、今までの形で頼む
+  if (sentences.length < 2) return undefined;
+  return {
+    ending,
+    sentences,
+    before: neighborParagraph(lines, unsent, run.startLine - 1, -1),
+    after: neighborParagraph(lines, unsent, run.endLine - 1, 1),
+  };
+}
+
+function documentLines(document: vscode.TextDocument): string[] {
+  const lines: string[] = [];
+  for (let at = 0; at < document.lineCount; at++) lines.push(document.lineAt(at).text);
+  return lines;
+}
+
+/** 囲み（<!-- ～ -->）は前後の行で決まるので、メモの行は本文全体で決める（設計書6.40.8） */
+function unsentMaskOf(document: vscode.TextDocument, lines: string[]): readonly boolean[] {
+  return unsentLineMask(lines, cachedMemoMarkersForPath(path.fromUri(document.uri)) ?? DEFAULT_MEMO_MARKERS);
 }
 
 /**
@@ -124,20 +200,14 @@ export async function consultFindingInChat(
  * 本文の流れではない。近くに無ければ省く
  */
 function neighborParagraph(
-  document: vscode.TextDocument,
+  lines: readonly string[],
+  unsent: readonly boolean[],
   lineIndex: number,
   step: -1 | 1
 ): string | undefined {
-  // 囲み（<!-- ～ -->）は前後の行で決まるので、メモの行は本文全体で決める（設計書6.40.8）
-  const lines: string[] = [];
-  for (let at = 0; at < document.lineCount; at++) lines.push(document.lineAt(at).text);
-  const unsent = unsentLineMask(
-    lines,
-    cachedMemoMarkersForPath(path.fromUri(document.uri)) ?? DEFAULT_MEMO_MARKERS
-  );
   for (let offset = 1; offset <= NEIGHBOR_SEARCH_LINES; offset++) {
     const index = lineIndex + step * offset;
-    if (index < 0 || index >= document.lineCount) return undefined;
+    if (index < 0 || index >= lines.length) return undefined;
     const text = lines[index];
     if (!text.trim() || unsent[index]) continue;
     return text;
