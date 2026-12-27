@@ -7,7 +7,9 @@ import {
   POSTING_ENVELOPE_VERSION,
   POSTING_ENVELOPE_VERSION_SCHEDULED,
   supportsPasteHelper,
+  supportsPasteHelperRevision,
 } from "../../../src/core/postingEnvelope";
+import { supportsReaderStatsHelper } from "../../../src/core/readerStatsEnvelope";
 
 /**
  * 貼り込み係へ渡すJSON封筒（設計書6.79.3）。
@@ -205,19 +207,26 @@ describe("封筒を読む", () => {
 /**
  * 対象サイト（設計書6.79.8の「対応サイトの順」）。
  *
- * **なろうは出さない**——規約の判断が済んでおらず（6.79.1）、**貼り込み係の側も
- * 受け取らない**。**note は 1.18.0 から出す**（作者が規約の原文を確かめた 2026-12-07。
- * ヘルパー 1.2.0 が note の記事の編集画面へ貼り込む）。ここが唯一の判断の置き場で、画面はこれを引く。
+ * **note は 1.18.0 から**（作者が規約の原文を確かめた 2026-12-07。ヘルパー 1.2.0）、
+ * **なろうは 1.37.0 から**（作者の決定 2026-12-27。ヘルパー 1.5.0）渡す。
+ * ここが唯一の判断の置き場で、画面はこれを引く。
  */
 describe("貼り込み係に渡せるサイト", () => {
-  test("カクヨム・アルファポリス・note", () => {
+  test("なろう・カクヨム・アルファポリス・note", () => {
     expect(supportsPasteHelper("kakuyomu")).toBe(true);
     expect(supportsPasteHelper("alphapolis")).toBe(true);
     expect(supportsPasteHelper("note")).toBe(true);
-    // **受け取らない相手へ封筒を出さない。** 出すと、投稿画面で
-    // ボタンを押しても何も起きない理由が作者に分からない
-    expect(supportsPasteHelper("narou")).toBe(false);
-    expect([...pasteHelperSites()]).toEqual(["kakuyomu", "alphapolis", "note"]);
+    expect(supportsPasteHelper("narou")).toBe(true);
+    expect([...pasteHelperSites()]).toEqual(["narou", "kakuyomu", "alphapolis", "note"]);
+  });
+
+  test("出し直しの貼り込みは、カクヨムとアルファポリスのまま", () => {
+    expect(pasteHelperSites().filter(supportsPasteHelperRevision)).toEqual(["kakuyomu", "alphapolis"]);
+  });
+
+  test("読者の反応は、note もなろうも今までどおり受けない（Narou.fun から読んだ数は受ける）", () => {
+    expect(pasteHelperSites().filter((site) => supportsReaderStatsHelper(site))).toEqual(["kakuyomu", "alphapolis"]);
+    expect(supportsReaderStatsHelper("narou", "narou.fun")).toBe(true);
   });
 });
 

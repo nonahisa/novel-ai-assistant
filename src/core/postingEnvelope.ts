@@ -291,14 +291,14 @@ export const HELPER_DOWNLOAD_URL = "https://chromewebstore.google.com/detail/mbc
  * **1.1.4 までのヘルパーは note の封筒を「知らないサイト」として断る**（理由を言って何もしない）。
  * ここが唯一の判断の置き場で、画面はこれを引く（写しを作ると片方だけ増える）。
  *
- * **なろうも出さない**（0.33.2で外した）。規約の判断が作者の手元で
- * 止まっており、**貼り込み係の側も `supported: false`** のままである——
- * 封筒だけ渡せる状態にしておくと、作者が投稿画面でボタンを押しても
- * 何も起きず、なぜ起きないのかが分からない（上の「対応していない
- * サイトでは選択肢そのものを出さない」と同じ理由）。
- * **解禁するときは、貼り込み係側の `supported`／`matches` と同時に戻す。**
+ * **なろうは 1.37.0 から渡す**（ヘルパー 1.5.0。作者の決定 2026-12-27、台帳 D0125）。貼り込みだけで、
+ * 読者の反応は受けない（`readerStatsEnvelope.ts` の `supportsReaderStatsHelper`）。
+ *
+ * **サイトを足すのは、ヘルパー側の `supported`／`matches` と同時に。** 封筒だけ渡せると、
+ * 投稿画面でボタンを押しても何も起きず、なぜ起きないのかが作者に分からない。
  */
 const PASTE_HELPER_SITES: readonly PostingSiteId[] = [
+  "narou",
   "kakuyomu",
   "alphapolis",
   "note",

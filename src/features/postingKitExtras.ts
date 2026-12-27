@@ -162,7 +162,7 @@ export class PostingExtras {
       const detail = error instanceof Error ? error.message : String(error);
       logFailure("投稿キットの予定の読み込み", { 作品: this.input.work.title, 内容: detail });
       void vscode.window.showWarningMessage(
-        `公開日時は付きません。予定を読めなかったためです。付けるときは、案内の「公開日時」から入れてください。${detail}`
+        `公開日時は付きません。予定を読めなかったためです。付けるときは案内の「公開日時」から入れてください。${detail}`
       );
       return [];
     }

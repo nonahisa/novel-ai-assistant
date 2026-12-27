@@ -15,7 +15,7 @@ import { answerNotPostedYet } from "../support/postingDoubtAnswer";
  *
  * 封筒の組み立てそのものは `postingEnvelope.test.ts` が見ている。ここで
  * 確かめるのは、**投稿キットの案内から実際にその封筒がクリップボードへ
- * 入るか**と、**対応していないサイトでは選択肢が出ないか**である。
+ * 入るか**である。
  *
  * **サイトへは何も送らない。** この機能が外へ出るのはクリップボードと
  * 「ブラウザで開く」の2つだけで、送信ボタンを押すのは作者である。
@@ -77,8 +77,8 @@ function utf8(value: string): Uint8Array {
 /**
  * 投稿サイトを登録済みの台帳。カクヨムには作品IDも入れてある。
  *
- * **3サイト並べてある**——貼り込み係へ渡せるのはカクヨムと note（1.18.0 から）で、
- * なろうでは選択肢が出ないことを1度に確かめるため（6.79.1）。
+ * **3サイト並べてある**——どのサイトでも貼り込み係へ渡す項目が出ることを1度に確かめるため
+ * （note は 1.18.0、なろうは 1.37.0 から）。
  * サイトを回る順は `POSTING_SITES` の並び（なろう→カクヨム→note）。
  */
 function writeLedger(): void {
@@ -157,9 +157,9 @@ describe("貼り込み係へ渡す形でコピー", () => {
     disk.set(Uri.file(episodePath).fsPath, utf8(body));
   });
 
-  test("カクヨム・noteでは封筒が出て、なろうでは選択肢に出ない", async () => {
+  test("なろう・カクヨム・noteのどれでも、封筒の項目が出る", async () => {
     const picks = stubQuickPick([
-      // なろう：貼り込み係が受け取らないので飛ばす
+      // なろう：項目が出ることだけを見て飛ばす（中身は `postingKitNarou.test.ts`）
       (items) => byAnswer(items, "skip"),
       // カクヨム：封筒でコピー → もう一度出る画面で「投稿しました」
       (items) => byAnswer(items, "envelope"),
@@ -180,12 +180,7 @@ describe("貼り込み係へ渡す形でコピー", () => {
 
     // カクヨムの画面には貼り込み係の項目がある
     expect(byAnswer(picks[1].items, "envelope")?.label).toContain("ヘルパー");
-    /*
-      **なろうには出さない**（6.79.1）。規約の判断が済んでおらず、貼り込み係の側も
-      受け取らない——押せる形で置くと、投稿画面で待っても何も起きない理由が作者に分からない。
-      **note には 1.18.0 から出す**（作者が規約の原文を確かめた 2026-12-07。ヘルパー 1.2.0）
-    */
-    expect(byAnswer(picks[0].items, "envelope")).toBeUndefined();
+    expect(byAnswer(picks[0].items, "envelope")?.label).toContain("ヘルパー");
     expect(byAnswer(picks[3].items, "envelope")?.label).toContain("ヘルパー");
     /*
       コピーしたあとの案内で、**次に何をするか**と**送信は作者が押す**ことを

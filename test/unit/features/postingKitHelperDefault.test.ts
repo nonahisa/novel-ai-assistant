@@ -201,8 +201,8 @@ describe("ヘルパー用のコピーを覚える", () => {
     expect(clipboardAtOpen[1]).toBe(body);
   });
 
-  test("ヘルパーへ渡せないサイトの覚えや、形の崩れた覚えは読まない", async () => {
-    stored.set(HELPER_SITES_KEY, ["narou", 3, "そんなサイトは無い"]);
+  test("知らないサイトの覚えや、形の崩れた覚えは読まない", async () => {
+    stored.set(HELPER_SITES_KEY, [3, "そんなサイトは無い", { site: "kakuyomu" }]);
     stubQuickPick([pick("skip"), () => undefined]);
     await run();
     expect(clipboardAtOpen).toEqual([body, body]);
