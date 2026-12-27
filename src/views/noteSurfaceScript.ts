@@ -220,11 +220,13 @@ export const NOTE_SURFACE_CSS = [
   */
   'body.note-surface #compose p.nl-image::after { content: ""; display: block; width: 100%; max-height: 70vh; aspect-ratio: var(--nl-img-ratio, 16 / 9); background: var(--nl-img, none) center / contain no-repeat; border-radius: 4px; }',
   /*
-    絵の上は、1行より狭い隙間にする（作者の決定 2026-12-27）。隙間はカーソルの置き場所（詰め物の br）の行なので、
+    絵の上と下は、1行より狭い同じ隙間にする（作者の決定 2026-12-27）。下は行の余白で、絵が続くときは
+    次の絵の上の隙間だけにする。上の隙間はカーソルの置き場所（詰め物の br）の行なので、
     縦棒は見せず、カーソルが来たら絵のほうを選んだ形（枠）にする。変換の途中だけは、打っている字が読めるように
     1行の高さへ戻す（data-nl-typing）
   */
-  "body.note-surface #compose p.nl-image { min-height: 0; line-height: 0.6em; caret-color: transparent; }",
+  "body.note-surface #compose p.nl-image { min-height: 0; line-height: 0.6em; padding-bottom: 0.6em; caret-color: transparent; }",
+  "body.note-surface #compose p.nl-image:has(+ p.nl-image) { padding-bottom: 0; }",
   "body.note-surface #compose:focus p.nl-image[data-nl-picked]::after { outline: 3px solid var(--vscode-focusBorder, #0a66c2); outline-offset: -3px; }",
   "body.note-surface #compose[data-nl-typing] p.nl-image[data-nl-picked] { line-height: inherit; caret-color: auto; }",
   "body.note-surface #compose[data-nl-typing] p.nl-image[data-nl-picked]::after { outline: none; }",

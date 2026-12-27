@@ -2,7 +2,7 @@
  * 原稿（note）の画像の行は、絵を1つのまとまりとして選ぶ（作者の決定 D0104、2026-12-27「画像行なのであれば
  * 見た目上一行より狭い隙間をあけて、行を選択できないようににしましょう」。設計書6.69「画像の行」）。
  *
- * 絵の上には1行より狭い隙間だけがあり、クリック・矢印・Home/End・取り消しのどれでも、そこに縦棒は出ない。
+ * 絵の上と下には1行より狭い隙間だけがあり（下は D0106）、クリック・矢印・Home/End・取り消しのどれでも、そこに縦棒は出ない。
  * 絵のほうが選ばれて枠が付き、Enter で上に空の行、Backspace・Delete で画像が消える。
  *
  * **VS Code は起こさない**（画面を出さない Edge。`scripts/manuscriptHarness.mjs`）。
@@ -62,18 +62,23 @@ const state = async (h: Harness): Promise<{ row: number; picked: number[]; bar: 
 const onImage = (row: number) => ({ row, picked: [row], bar: false, framed: [row] });
 const onText = (row: number) => ({ row, picked: [], bar: true, framed: [] });
 
-test("絵の上は、1行より狭い隙間になる（続いた絵・先頭の絵も）", async () => {
+test("絵の上と下は、1行より狭い同じ隙間になる。絵が続いても二重に広がらない", async () => {
   const h = await openWith(`${A}\n${B}\n下の段落です。`);
-  const [first, second, text] = await h.view.evaluate(() =>
-    [...document.querySelectorAll<HTMLElement>("#compose > p")].map((p) => {
-      const picture = p.classList.contains("nl-image") ? parseFloat(getComputedStyle(p, "::after").height) : 0;
-      return p.getBoundingClientRect().height - picture;
-    })
-  );
-  for (const gap of [first, second]) {
-    expect(gap).toBeGreaterThan(2);
-    expect(gap).toBeLessThan(text * 0.6);
-  }
+  const { above, between, below, line } = await h.view.evaluate(() => {
+    const [first, second, text] = [...document.querySelectorAll<HTMLElement>("#compose > p")];
+    const box = (p: HTMLElement) => {
+      const rect = p.getBoundingClientRect();
+      const foot = parseFloat(getComputedStyle(p).paddingBottom);
+      const bottom = rect.bottom - foot;
+      return { rowTop: rect.top, top: bottom - parseFloat(getComputedStyle(p, "::after").height), bottom };
+    };
+    const [a, b, t] = [box(first), box(second), text.getBoundingClientRect()];
+    return { above: a.top - a.rowTop, between: b.top - a.bottom, below: t.top - b.bottom, line: t.height };
+  });
+  expect(above).toBeGreaterThan(2);
+  expect(above).toBeLessThan(line * 0.6);
+  expect(between).toBeCloseTo(above, 0);
+  expect(below).toBeCloseTo(above, 0);
   await h.page.close();
 });
 
@@ -105,7 +110,7 @@ test("矢印は、絵を1つずつ選びながら通り抜ける。隙間に縦�
   await h.page.close();
 });
 
-test("隙間・絵の上のほう・下のほうのどこを押しても、絵が選ばれる", async () => {
+test("上と下の隙間・絵の上のほう・下のほうのどこを押しても、絵が選ばれる", async () => {
   const text = `上の段落です。\n${A}\n${B}\n下の段落です。`;
   const h = await openWith(text);
   for (const index of [1, 2]) {
@@ -113,7 +118,7 @@ test("隙間・絵の上のほう・下のほうのどこを押しても、絵�
       const rect = document.querySelectorAll("#compose > p")[i].getBoundingClientRect();
       return { left: rect.left, top: rect.top, bottom: rect.bottom, right: rect.right };
     }, index);
-    for (const [x, y] of [[box.left + 5, box.top + 2], [box.right - 5, box.top + 2], [box.left + 200, box.top + 40], [box.right - 30, box.bottom - 8]]) {
+    for (const [x, y] of [[box.left + 5, box.top + 2], [box.right - 5, box.top + 2], [box.left + 200, box.top + 40], [box.right - 30, box.bottom - 20], [box.left + 60, box.bottom - 2]]) {
       await caretTo(h, 0);
       await h.page.mouse.click(x, y);
       expect(await state(h), `${index}：${x},${y}`).toEqual(onImage(index));
@@ -189,7 +194,7 @@ test("変換の途中は、打っている字が1行の高さで見える。終�
   const gap = (): Promise<number> =>
     h.view.evaluate(() => {
       const row = document.querySelector<HTMLElement>("#compose p.nl-image");
-      return row ? row.getBoundingClientRect().height - parseFloat(getComputedStyle(row, "::after").height) : -1;
+      return row ? row.getBoundingClientRect().height - parseFloat(getComputedStyle(row).paddingBottom) - parseFloat(getComputedStyle(row, "::after").height) : -1;
     });
   const narrow = await gap();
   await h.cdp.send("Input.imeSetComposition", { text: "かく", selectionStart: 2, selectionEnd: 2 });
