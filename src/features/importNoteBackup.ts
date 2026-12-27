@@ -608,11 +608,7 @@ async function reconcileHeld(
     sameAsSentToNote({ text: local.text, fileName: name, memoMarkers }, { title: envelope.title, body: body.text })
   ) {
     logLine(`記事 ${envelope.id} は手元の ${record.episodePath} と同じ中身でした${bound ? "（番号だけを記録しました）" : ""}。`);
-    // 合本は1つのファイルに何話も入っているので、1話の扉絵を付けない
-    const single = record.chapter === undefined && record.order === undefined;
-    const wanted = single ? await wantedCover(work, filePath, envelope.cover) : undefined;
-    const read = await readArrivedImages({ work, addresses: [], cover: wanted, resolveHost: deps.resolveHost });
-    const cover = await placeArrivedCover(work, filePath, read.cover);
+    const cover = await saveHeldCover(work, filePath, record, envelope, deps);
     // 前に取り込んだ記事の画像。勝手に原稿を書き換えず、ボタンを置く
     const left = canReplace(record, name) ? noteAddressesIn(local.text).length : 0;
     await changed(deps, work, { manuscripts: false });
@@ -642,20 +638,40 @@ async function reconcileHeld(
   });
   const incoming = { envelope, text: arrived, sources };
   if (answer === "side") {
-    await placeBeside(work, filePath, incoming, local.text, kept, lead, deps);
+    const cover = await saveHeldCover(work, filePath, record, envelope, deps);
+    await placeBeside(work, filePath, incoming, local.text, kept + missedImagesNote([], cover.missed), lead + savedImagesNote(0, cover.saved), deps);
   } else if (answer === "replace") {
     await replaceArticle(work, filePath, title || name, local, incoming, { problems: [kept, ...body.problems, memoLinesNote(body, memoMarkers)], lead }, deps);
   } else {
     logLine(`記事 ${envelope.id} は、手元のままにしました（${record.episodePath}）。`);
-    if (bound) await changed(deps, work, { manuscripts: false });
+    // 本文を替えなくても、扉絵の枠が空なら入れる（手元で直した記事ほど、ここを通る）
+    const cover = await saveHeldCover(work, filePath, record, envelope, deps);
+    if (bound || cover.saved) await changed(deps, work, { manuscripts: false });
     void vscode.window.showInformationMessage(
       kept +
+        missedImagesNote([], cover.missed) +
         (bound
           ? `「${title || name}」を手元の「${name}」と結びました。本文は手元のままです。`
-          : `「${title || name}」は手元のままにしました。`)
+          : `「${title || name}」は手元のままにしました。`) +
+        savedImagesNote(0, cover.saved)
     );
   }
   return true;
+}
+
+/** 手元に在る記事の扉絵の枠が空なら、届いた扉絵を入れる。本文には触らない */
+async function saveHeldCover(
+  work: WorkEntry,
+  filePath: string,
+  record: PostingRecord,
+  envelope: NoteBackupArticle,
+  deps: NoteBackupImportDeps
+): ReturnType<typeof placeArrivedCover> {
+  // 合本は1つのファイルに何話も入っているので、1話の扉絵を付けない
+  const single = record.chapter === undefined && record.order === undefined;
+  const wanted = single ? await wantedCover(work, filePath, envelope.cover) : undefined;
+  const read = await readArrivedImages({ work, addresses: [], cover: wanted, resolveHost: deps.resolveHost });
+  return placeArrivedCover(work, filePath, read.cover);
 }
 
 /**

@@ -1421,6 +1421,24 @@ describe("画像と扉絵の保存", () => {
     expect(snapshot()).toEqual(before);
   });
 
+  test.each(["手元のまま", "別のファイル"])("手元で直した記事でも、扉絵の枠が空なら扉絵を保存する（%s）", async (answer) => {
+    answers = ["新規作成"];
+    await receive(withImages(["a"]));
+    // 扉絵を保存しなかった頃に取り込んだ記事の形
+    disk.delete(COVER);
+    const kept = dec(ARTICLE);
+    answers = [answer];
+    await receive(withImages(["a"], { html: `<p>直した朝。</p>${html("a")}` }));
+    expect(disk.has(COVER)).toBe(true);
+    expect(dec(ARTICLE)).toBe(kept);
+    expect(informed.at(-1)).toContain("扉絵を作品フォルダーに保存しました。");
+    // 在る扉絵は替えない
+    disk.set(COVER, enc("作者の扉絵"));
+    answers = [answer];
+    await receive(withImages(["a"], { html: `<p>また直した朝。</p>${html("a")}` }));
+    expect(dec(COVER)).toBe("作者の扉絵");
+  });
+
   test("別のファイルで追加：届いた本文の画像も保存し、同じものをもう一度受けても増えない", async () => {
     answers = ["新規作成"];
     await receive(withImages(["a"]));
