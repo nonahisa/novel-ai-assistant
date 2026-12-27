@@ -371,7 +371,7 @@ export class PostingExtras {
         ? `公開日時（${publishAtLabel(moment, new Date())}）は、次の画面でもう一度ヘルパーを押すと入ります。そのまま投稿するとすぐ公開されます。`
         : "") +
       (insertAt ? `割り込みの番号は ${insertAt} です。${moment ? RESERVED_INSERT_NOTE : ""}` : "") +
-      (moment || site === "narou" ? "ヘルパー 1.5.0 以上で入ります。" : "")
+      (moment || insertAt ? "ヘルパー 1.5.0 以上で入ります。" : site === "narou" ? "なろうへはヘルパー 1.5.0 以上で入ります。" : "")
     );
   }
 

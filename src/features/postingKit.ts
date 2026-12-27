@@ -924,28 +924,27 @@ async function walkSite(input: {
       return ENVELOPE_CANCELLED;
     }
     const extra = extras?.fields(input.site);
-    const envelope =
-      buildPostingEnvelope({
-        site: input.site,
-        /*
-          なろうは数字の小説番号だけ（6.79.10）。作品情報にあるのは Nコードで、ヘルパーが見る
-          アドレスには出ないので照らせない
-        */
-        workId: isNote
-          ? undefined
-          : input.site === "narou"
-            ? siteWorkNumberFor(input.ledger, input.site)
-            : siteProfile(input.ledger, input.site)?.workId,
-        title,
-        chapter,
-        body,
-        // 札（6.68.8）。ヘルパーが投稿のあとに送り返し、こちらはそれで話を決める
-        postRef: input.postRef?.value,
-        html: noteParts?.html,
-        images: noteParts?.images,
-        cover: noteCover?.cover,
-        ...extra?.fields,
-      });
+    const envelope = buildPostingEnvelope({
+      site: input.site,
+      /*
+        なろうは数字の小説番号だけ（6.79.10）。作品情報にあるのは Nコードで、ヘルパーが見る
+        アドレスには出ないので照らせない
+      */
+      workId: isNote
+        ? undefined
+        : input.site === "narou"
+          ? siteWorkNumberFor(input.ledger, input.site)
+          : siteProfile(input.ledger, input.site)?.workId,
+      title,
+      chapter,
+      body,
+      // 札（6.68.8）。ヘルパーが投稿のあとに送り返し、こちらはそれで話を決める
+      postRef: input.postRef?.value,
+      html: noteParts?.html,
+      images: noteParts?.images,
+      cover: noteCover?.cover,
+      ...extra?.fields,
+    });
     await vscode.env.clipboard.writeText(envelope);
     lastEnvelope = envelope;
     await extras?.copied(input.site);
