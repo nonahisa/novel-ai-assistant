@@ -491,6 +491,96 @@ describe.each(PLACE_SHAPES)("もう1台の分と、記録していない直し�
       expect(two.here.read(THIRD)).toBe("手で合わせた三話。\n");
     });
 
+    /** やめたあとの形。本文は押す前のまま、合流の途中でもない */
+    const expectBackToStart = (): void => {
+      expect(screen.text()).not.toContain("戻しきれませんでした");
+      expect(fs.existsSync(nodePath.join(two.here.root, ".git", "MERGE_HEAD"))).toBe(false);
+      expect(two.here.read(EPISODE)).toBe(episode(HERE));
+    };
+
+    test("訊かれていない話（もう1台の分が自動で入った話）を直してからやめても、元の形へ戻る。直した文は控えに残る", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の二話。\n" });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => two.here.write(OTHER_EPISODE, "もう1台の二話に、書き足した。\n"));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expectBackToStart();
+      expect(two.here.read(OTHER_EPISODE)).toBe("別の話。\n");
+      expect(recovered()).toContain("もう1台の二話に、書き足した。\n");
+      expect(screen.text()).toContain("第2話.txt）は、控え");
+      expectClean();
+    });
+
+    test("選ぶ窓の間に保存して編集の記録が書き足されても、やめれば元の形へ戻る。書き足した行は残る", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [LEDGER]: '{"at":"0"}\n{"at":"もう1台"}\n' });
+      two.here.write(EPISODE, episode(HERE));
+      two.here.write(LEDGER, '{"at":"0"}\n{"at":"手元"}\n');
+      duringPick(1, () => two.here.write(LEDGER, two.here.read(LEDGER) + '{"at":"窓の間"}\n'));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expectBackToStart();
+      expect(two.here.read(LEDGER)).toBe('{"at":"0"}\n{"at":"手元"}\n{"at":"窓の間"}\n');
+      // 記録のファイルは作者が書いた文ではないので、控えの知らせには出さない
+      expect(screen.text()).not.toContain("は、控え");
+      expectClean();
+    });
+
+    test.each([
+      // 手元の文に決めた話は、合わせる前と同じ中身。書き足した分は、ふつうの直しとして原稿に残る
+      ["左の文を残す", "原稿"],
+      ["右の文を残す", "控え"],
+    ])("もう決めた話（%s）を、そのあとで直してからやめても、元の形へ戻る。直した文は%sに残る", async (choice, where) => {
+      const later = episode("決めたあとで直した二行目");
+      threeConflicts();
+      duringPick(2, () => two.here.write(EPISODE, later));
+      screen.picks.push(choice, "左の文を残す", undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expect(screen.text()).not.toContain("戻しきれませんでした");
+      expect(fs.existsSync(nodePath.join(two.here.root, ".git", "MERGE_HEAD"))).toBe(false);
+      expect(two.here.read(EPISODE)).toBe(where === "原稿" ? later : episode(HERE));
+      if (where === "控え") {
+        expect(recovered()).toContain(later);
+        expect(screen.text()).toContain("第1話.txt）は、控え");
+      }
+      expectClean();
+    });
+
+    test("字数の記録がもう1台の分と合わさったあとで書き換わっても、やめれば戻る。書き換えた記録は残る", async () => {
+      const STATS = ".aiwriter/stats/2026-12.json";
+      two.sendFromThere({ [EPISODE]: episode(THERE), [STATS]: '{"a":1}\n' });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => two.here.write(STATS, '{"a":1,"b":2}\n'));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync();
+      expectBackToStart();
+      expect(two.here.read(STATS)).toBe('{"a":1,"b":2}\n');
+      // 残った記録のせいで、次の［保存・同期］が止まらないこと
+      screen.picks.push("左の文を残す");
+      screen.answers.push("同期する", "次へ");
+      await sync();
+      expect(two.remoteText(EPISODE)).toBe(episode(HERE));
+      expectClean();
+    });
+
+    test("控えたあと、戻す直前にまた書き換わったら、戻さずに止める。書いた文は原稿に残る", async () => {
+      two.sendFromThere({ [EPISODE]: episode(THERE), [OTHER_EPISODE]: "もう1台の二話。\n" });
+      two.here.write(EPISODE, episode(HERE));
+      duringPick(1, () => two.here.write(OTHER_EPISODE, "1回目の直し。\n"));
+      screen.picks.push(undefined);
+      screen.answers.push("そろえるのをやめる");
+      await sync(async (args, cwd, timeout, options) => {
+        if (args[0] === "merge" && args[1] === "--abort") two.here.write(OTHER_EPISODE, "戻す直前の、もっと長い直し。\n");
+        return runGit(args, cwd, timeout, options);
+      });
+      expect(two.here.read(OTHER_EPISODE)).toBe("戻す直前の、もっと長い直し。\n");
+      expect(recovered()).toContain("1回目の直し。\n");
+      expect(screen.text()).toContain("元の形へ戻しきれませんでした。");
+    });
+
     test("窓が出ている間に関係ない話を保存しても、選んだ分は戻らずに送られる。保存した文はそのまま残る", async () => {
       threeConflicts();
       duringPick(2, () => two.here.write(UNRELATED, "窓の間に書いた四話。\n"));

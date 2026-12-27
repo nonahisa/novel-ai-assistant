@@ -19,6 +19,7 @@ import {
   type GitCommandRunner,
 } from "../core/git";
 import { IGNORED_CHECK_FAILED, readIgnoredCollisions } from "../core/ignoredCollisions";
+import { atomicWriteFile } from "../core/atomicWrite";
 import { mergeProposalJsonl } from "../core/editingRepo";
 import { countTrackableFiles, hasCommitIdentity } from "../core/gitSetup";
 import { commitAllAsking } from "./massDeletionAsk";
@@ -848,7 +849,8 @@ async function foldChecked(
     if (forAuthor.length > 0 && options.authorChoice === "stop") {
       // **選ぶ画面は、作者が押したときだけ開く。** ここでは合わせるのを
       // やめて戻し、何が残ったかだけを返す（知らせと口は呼び出し側が出す）
-      if (!(await undoMerge(root, run))) return notRestored(forAuthor);
+      const undone = await undoMerge(root, run);
+      if (!undone.restored) return describeNotUndone(undone, forAuthor);
       await dropUnusedBackup(root, backup, run);
       return {
         ok: false,
@@ -887,7 +889,9 @@ async function foldChecked(
         const edited = await keepEditedWhileChoosing(root, forAuthor, shown, [...walked.resolved, ...walked.bulkResolved]);
         const copied = [...(walked.kept ?? []), ...edited.kept];
         if (edited.failed.length > 0) return notRestoredToKeep(edited.failed, forAuthor, copied);
-        if (!(await undoMerge(root, run))) return notRestored(forAuthor, copied);
+        const undone = await undoMerge(root, run);
+        if (!undone.restored) return describeNotUndone(undone, forAuthor, copied);
+        copied.push(...undone.kept);
         if (walked.unavailable) {
           return {
             ok: false,
@@ -971,13 +975,14 @@ async function foldChecked(
   );
 
   if (!guard.ok) {
-    if (!(await undoMerge(root, run))) return notRestored(undefined, kept);
+    const undone = await undoMerge(root, run);
+    if (!undone.restored) return describeNotUndone(undone, undefined, kept);
     return {
       ok: false,
       reason:
         "合わせた中身が検査に通らなかったため、元に戻しました。\n" +
         describeGuardFailure(guard) +
-        describeEditedWhileChoosing(kept),
+        describeEditedWhileChoosing([...kept, ...undone.kept]),
     };
   }
 
@@ -1586,8 +1591,29 @@ async function abort(
   /** 作者が手を入れた文を控えへ写したファイル（`describeEditedWhileChoosing`） */
   kept: readonly string[] = []
 ): Promise<Extract<FoldOutcome, { ok: false }>> {
-  if (!(await undoMerge(root, run))) return notRestored(undefined, kept);
-  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing(kept)}` };
+  const undone = await undoMerge(root, run);
+  if (!undone.restored) return describeNotUndone(undone, undefined, kept);
+  return { ok: false, reason: `${reason}。元に戻しました。${describeEditedWhileChoosing([...kept, ...undone.kept])}` };
+}
+
+interface UndoneMerge {
+  restored: boolean;
+  /** 戻すと消えるので、控えへ写した話 */
+  kept: string[];
+  /** 控えを写せなかった話。あれば、戻さずに止めている */
+  failed: string[];
+}
+
+/** 戻さなかった・戻せなかったときの答え */
+function describeNotUndone(
+  undone: UndoneMerge,
+  authored?: string[],
+  kept: readonly string[] = []
+): Extract<FoldOutcome, { ok: false }> {
+  const copied = [...kept, ...undone.kept];
+  return undone.failed.length > 0
+    ? notRestoredToKeep(undone.failed, authored, copied)
+    : notRestored(authored, copied);
 }
 
 /**
@@ -1595,22 +1621,111 @@ async function abort(
  *
  * `merge --abort` は断られることがある（ほかのアプリがファイルを掴んでいるなど）。返り値を見ずに
  * 「元に戻しました」と言うと、途中まで入れ替わった原稿を、作者は元の原稿だと思って書き続ける。
+ *
+ * **もう1台の分が入ったファイルを、そのあとで書き換えていると、git は戻すのを断る。** 残す文を選んでいる間に
+ * 原稿を保存すれば、編集の記録が書き足されるだけでもそうなる。先に書き換えを控えてから戻す（2026-12-27）
  */
-async function undoMerge(root: string, run: GitCommandRunner): Promise<boolean> {
+async function undoMerge(root: string, run: GitCommandRunner): Promise<UndoneMerge> {
   if (await isMerging(root, run)) {
+    const edited = await setAsideEdits(root, run);
+    if (edited.failed.length > 0) return { restored: false, kept: edited.kept, failed: edited.failed };
     const aborted = await run(["merge", "--abort"], root, WORKTREE_WRITE_TIMEOUT_MS);
-    if (aborted.code === 0) return true;
-    logFailure("合わせる前の形へ戻せなかった", { 詳細: (aborted.stderr || aborted.stdout).trim() });
-    return false;
+    if (aborted.code !== 0) {
+      logFailure("合わせる前の形へ戻せなかった", { 詳細: (aborted.stderr || aborted.stdout).trim() });
+      return { restored: false, kept: edited.kept, failed: [] };
+    }
+    await putBackMachineRecords(root, edited.records);
+    return { restored: true, kept: edited.kept, failed: [] };
   }
   // 合流が始まる前に断られた。途中まで書き換わっていないかを見る（始める前は、記録していない変更は無い）
   const status = await run(["status", "--porcelain", "--untracked-files=no"], root, 15_000);
   const changed = status.stdout
     .split(/\r?\n/)
     .filter((line) => line.trim() !== "" && !isAutoWrittenLine(line));
-  if (status.code === 0 && changed.length === 0) return true;
+  if (status.code === 0 && changed.length === 0) return { restored: true, kept: [], failed: [] };
   logFailure("合わせる前の形に戻っていない", { 詳細: status.code === 0 ? changed.join(" / ") : status.stderr.trim() });
-  return false;
+  return { restored: false, kept: [], failed: [] };
+}
+
+/** 製品が書き足す記録の、戻す前の中身 */
+interface MachineRecordEdit {
+  file: string;
+  bytes: Uint8Array;
+  /** 書き足す前（合わせた直後）の中身 */
+  merged: string;
+}
+
+/**
+ * もう1台の分が入ったあとで書き換わったファイルを、戻しても失われない所へ移す。
+ *
+ * 作者の原稿・設定資料は控え（`.novelai-recovery`）へ写す。1件でも写せなければ戻さない。製品が書き足す記録は、
+ * 作者の文ではないので控えにも知らせにも出さず、戻したあとに書き足す。まだ決まっていない話は入れない
+ * （`keepEditedWhileChoosing` が見る）。もう1台の分が入っていないファイルは、git が書き換えごと残すので触らない
+ */
+async function setAsideEdits(
+  root: string,
+  run: GitCommandRunner
+): Promise<{ kept: string[]; failed: string[]; records: MachineRecordEdit[] }> {
+  const outcome: { kept: string[]; failed: string[]; records: MachineRecordEdit[] } = { kept: [], failed: [], records: [] };
+  const listed = await run(["diff", "--name-only", "--no-renames", "-z"], root, 30_000);
+  if (listed.code !== 0) return outcome;
+  const rewritten = new Set(listed.stdout.split("\u0000").filter((name) => name !== ""));
+  if (rewritten.size === 0) return outcome;
+  const unsettled = new Set(await unmergedFiles(root, run));
+  const files = (await stagedFiles(root, run)).filter((file) => rewritten.has(file) && !unsettled.has(file));
+  if (files.length === 0) return outcome;
+  const { keepRecoveryCopy } = await import("./resolveConflicts.js");
+  for (const file of files) {
+    const at = paths.join(root, file);
+    // 消した話には、控える文が無い（git は断らずに戻す）
+    if (!(await isPresent(at))) continue;
+    const machine = isMachineRecord(file);
+    const merged = machine ? await run(["show", `:${file}`], root, 15_000, { maxOutput: LEDGER_MAX_OUTPUT }) : undefined;
+    for (let tries = 0; ; tries++) {
+      const bytes = await readBytes(at);
+      const held = merged ? bytes !== undefined && merged.code === 0 : bytes !== undefined && (await keepRecoveryCopy(at));
+      // 「書き換えていない」形にすると、git は戻すのを断らない。**控えたあとの書き換えを巻き込まないよう**、
+      // 足したあとで控えた中身のままかを見る。このあとの書き換えは、git が見つけて戻すのを断る
+      const added = held ? await run(["add", "--", file], root, 15_000) : undefined;
+      if (!bytes || !held || added?.code !== 0 || tries >= 3) {
+        // 記録のほうは、作者の文を失う話ではない。書き換えたままにしておけば、git が戻すのを断って止まる
+        if (!machine) outcome.failed.push(file);
+        break;
+      }
+      const now = await readBytes(at);
+      if (!now || (await quickHash(now)) !== (await quickHash(bytes))) continue;
+      if (merged) outcome.records.push({ file, bytes, merged: merged.stdout });
+      else outcome.kept.push(file);
+      break;
+    }
+  }
+  return outcome;
+}
+
+/** 戻したあと、選んでいる間に製品が書き足した分を記録へ戻す。戻せなくても、原稿は元の形に戻っている */
+async function putBackMachineRecords(root: string, records: readonly MachineRecordEdit[]): Promise<void> {
+  for (const { file, bytes, merged } of records) {
+    const at = paths.join(root, file);
+    try {
+      let next = bytes;
+      if (isAppendOnlyPath(file)) {
+        // もう1台の行は入れない。次に合わせるときに、また入ってくる
+        const known = new Set(merged.split(/\r?\n/));
+        const written = new TextDecoder().decode(bytes).split(/\r?\n/).filter((line) => !known.has(line));
+        const now = (await isPresent(at)) ? new TextDecoder().decode(await vscode.workspace.fs.readFile(paths.toUri(at))) : "";
+        const joined = mergeProposalJsonl(now, written.join("\n"));
+        if (joined.added === 0) continue;
+        next = new TextEncoder().encode(joined.text);
+      }
+      await vscode.workspace.fs.createDirectory(paths.toUri(paths.dirname(at)));
+      await atomicWriteFile(at, next);
+    } catch (error) {
+      logFailure("合わせるのをやめたあと、書き足した記録を戻せなかった", {
+        ファイル: file,
+        詳細: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
 }
 
 /** 合流の途中か */
@@ -1642,7 +1757,7 @@ function notRecorded(
 /** 手で入れた文の控えを写せなかったときの答え。**戻すとその文が消えるので、戻さずに止める** */
 function notRestoredToKeep(
   failed: readonly string[],
-  authored: string[],
+  authored: string[] | undefined,
   /** 控えを写せたほうのファイル */
   kept: readonly string[]
 ): Extract<FoldOutcome, { ok: false }> {
@@ -1654,7 +1769,7 @@ function notRestoredToKeep(
       // 食い違ったまま止まっているので、押しても合わせる画面には進まない。選ぶ画面へ行く道を言う
       `先にディスクの空きを確かめてください。${conflictFixHint(true)}` +
       describeEditedWhileChoosing(kept),
-    authored,
+    ...(authored ? { authored } : {}),
     notRestored: true,
   };
 }
