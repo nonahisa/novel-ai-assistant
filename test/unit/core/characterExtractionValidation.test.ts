@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, test } from "vitest";
 import type { Chunk } from "../../../src/core/chunker";
 import {
@@ -20,8 +22,12 @@ const chunk: Chunk = {
   chapterEnd: 1,
 };
 
-function validate(result: CharacterExtractResult, targetChunk = chunk) {
-  return validateCharacterExtractResult(result, targetChunk);
+function validate(
+  result: CharacterExtractResult,
+  targetChunk = chunk,
+  options?: Parameters<typeof validateCharacterExtractResult>[2]
+) {
+  return validateCharacterExtractResult(result, targetChunk, options);
 }
 
 describe("AI登場人物抽出結果の検証", () => {
@@ -1491,5 +1497,32 @@ describe("何人もをまとめて呼ぶ語は、1人の別名にしない（202
     const result = extract("リーナ・ヴェイル", alias, text);
     expect(result.accepted[0].data.aliases).toEqual([alias]);
     expect(result.droppedPluralAliases).toEqual([]);
+  });
+
+  test("測りの見本の話の本文そのままで、「お子さま」を外す", () => {
+    const story = readFileSync(join(__dirname, "../../fixtures/seeded/settings/本文/002_石の館.txt"), "utf8");
+    expect(extract("リーナ・ヴェイル", "お子さま", story).accepted[0].data.aliases).toEqual([]);
+  });
+
+  // どれも1人を指す正しい別名。落とすと、別名だけを手がかりに同じ人と分かっていた記録が2件に割れる
+  test.each([
+    ["佐伯加代", "奥様", "奥様は紅茶を置いた。近所の奥様方は噂した。"],
+    ["佐伯加代", "お嬢さま", "お嬢さまが笑った。お嬢さまがたは席を立った。"],
+    ["健一", "田中さん", "私は田中さん方に下宿していた。田中さん方を出た。"],
+    ["健一", "田中様", "手紙は田中様方に届いた。"],
+    ["リーナ", "王さま", "女王さま方は笑った。"],
+  ])("「%s」の「%s」は「%s」では外さない（1人を指している）", (name, alias, text) => {
+    const result = extract(name, alias, text);
+    expect(result.accepted[0].data.aliases).toEqual([alias]);
+    expect(result.droppedPluralAliases).toEqual([]);
+  });
+
+  test("記録にもうある名前・別名は外さない（同じ人だと分かる手がかりなので）", () => {
+    const line = "健一が廊下に出た";
+    const input = { characters: [{ name: "健一", aliases: ["若様"], evidence: line }] };
+    const text = { ...chunk, text: `${line}。\n若様がたは、先に着いた。` };
+    expect(validate(input, text).accepted[0].data.aliases).toEqual([]);
+    expect(validate(input, text, { knownNames: ["若様"] }).accepted[0].data.aliases).toEqual(["若様"]);
+    expect(validate(input, text, { knownRecordNames: ["若様"] }).accepted[0].data.aliases).toEqual(["若様"]);
   });
 });

@@ -86,7 +86,11 @@ export async function convertOne(
       物も無いのに「そちらの本文が消えます」と出していた（2026-12-27）
     */
     const already = decision.refusal === "target_exists" ? convertedNameIn(filePath, names) : undefined;
-    if (already) return path.join(path.dirname(filePath), already);
+    if (already) {
+      // 元の名前の面が残っていると、そこへ打って保存したときに .txt が復活する（未保存の面は閉じない）
+      closeRenamedManuscript(filePath);
+      return path.join(path.dirname(filePath), already);
+    }
     void vscode.window.showErrorMessage(
       `変換できませんでした。${describeRefusal(decision.refusal!)}`
     );

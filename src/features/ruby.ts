@@ -152,6 +152,19 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   );
   if (!answer) return undefined;
 
+  // 未保存のまま名前を替えると、打ちかけの字が、もう無い .txt のタブに取り残される
+  if (editor.document.isDirty) {
+    await editor.document.save();
+    if (editor.document.isDirty) {
+      void vscode.window.showWarningMessage(
+        "保存できなかった字があるため、.md にしていません。保存してから、もう一度押してください。"
+      );
+      return undefined;
+    }
+  }
+  const selection = editor.selection;
+  const before = editor.document.getText();
+
   const converted =
     answer === "このファイルを .md にする"
       ? await convertOne(filePath)
@@ -162,9 +175,27 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   const document = await vscode.workspace.openTextDocument(
     path.toUri(converted)
   );
-  return vscode.window.showTextDocument(document, {
-    selection: editor.selection,
-  });
+  const opened = await vscode.window.showTextDocument(document);
+  /*
+    **選んだ所までの字が前と同じときだけ、同じ場所を選び直す。** 替えるときに中のルビの
+    書き方を直すと字がずれ、もう .md になっていた話では中身そのものが違うことがある。
+    前の範囲のまま当てると、選んでいない字に傍点が付く（2026-12-27）
+  */
+  if (textUpTo(before, selection.end) !== textUpTo(opened.document.getText(), selection.end)) {
+    if (selection.isEmpty) return opened;
+    void vscode.window.showInformationMessage(
+      `${path.basename(converted)} を開きました。文字の位置が変わったので、もう一度選び直してから押してください。`
+    );
+    return undefined;
+  }
+  return vscode.window.showTextDocument(document, { selection });
+}
+
+/** 先頭からその場所までの字（改行の種類の違いは見ない） */
+function textUpTo(text: string, end: vscode.Position): string {
+  const lines = text.split(/\r\n|\r|\n/u).slice(0, end.line + 1);
+  if (lines.length > end.line) lines[end.line] = lines[end.line].slice(0, end.character);
+  return lines.join("\n");
 }
 
 
