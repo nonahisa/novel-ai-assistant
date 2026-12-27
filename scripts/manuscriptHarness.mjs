@@ -10,7 +10,8 @@
  *
  *   import { open, quit } from "<この作業場>/scripts/manuscriptHarness.mjs";
  *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。script: true で脚本の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる。
- *                                                          titleFrom: 3 で頭書きの行の数。inFrame: true で、別の欄（#outside）のある頁の中の枠に開く（焦点を奪わないかを見る）
+ *                                                          titleFrom: 3 で頭書きの行の数。inFrame: true で、別の欄（#outside）のある頁の中の枠に開く（焦点を奪わないかを見る）。
+ *                                                          scrollbars: true で、スクロールバーの帯を出す（ふだんは出ない）
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -43,16 +44,21 @@ const { buildManuscriptEditorHtml } = require(HERE + "/html.cjs");
 const { answerNoteFormat, NoteImagesLeft } = require(HERE + "/host.cjs");
 /** 画面と合わせて試す、拡張機能の側の部品（保存したが本文に入ったと分からない画像の控え） */
 export { NoteImagesLeft };
-let shared = null; 
+let shared = null;
+/** スクロールバーの帯が出るほう（Playwright は画面を出さないとき --hide-scrollbars を付けるので、外して別に起こす） */
+let barred = null;
+const launch = (more) => chromium.launch({ headless: true, ...more, ...(process.env.NOVELAI_HARNESS_BROWSER ? { executablePath: process.env.NOVELAI_HARNESS_BROWSER } : { channel: "msedge" }) });
 /** Edge を閉じ、組んだ写しを消す */
 export async function quit() {
   await shared?.close();
+  await barred?.close();
   rmSync(HERE, { recursive: true, force: true });
 }
 /** 本文を製品の画面で開く */
 export async function open(text, opts = {}) {
-  shared = shared || await chromium.launch(process.env.NOVELAI_HARNESS_BROWSER ? { executablePath: process.env.NOVELAI_HARNESS_BROWSER, headless: true } : { channel: "msedge", headless: true }); const browser = { close: () => page.close() };
-  const page = await shared.newPage({ viewport: { width: 900, height: 900 } });
+  const used = opts.scrollbars ? (barred = barred || (await launch({ ignoreDefaultArgs: ["--hide-scrollbars"] }))) : (shared = shared || (await launch({})));
+  const browser = { close: () => page.close() };
+  const page = await used.newPage({ viewport: { width: 900, height: 900 } });
   const errors = [];
   page.on("pageerror", (e) => errors.push(String(e)));
   await page.exposeFunction("HARNESS_ASK", (m) => { const out = []; answerNoteFormat(m, (r) => out.push(r), (t) => out.push({ type: "x", t })); return out; });

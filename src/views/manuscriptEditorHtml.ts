@@ -11574,6 +11574,8 @@ ${RIGHT_IME_LINE_SOURCE}
   });
   rline.addEventListener("pointerdown", function (event) {
     if (!rlOn || !rlSession || rlSession.isComposing()) return;
+    // 面を流そうとしただけなので、カーソルは動かさない（動かすと、次に打つ字が離れた所へ入る）
+    if (onOwnScrollBar(event)) return;
     rlAdoptWrite();
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く
     const to = rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false);
