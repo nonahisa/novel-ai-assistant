@@ -2258,11 +2258,40 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
    */
   let handActs = 0;
   let notationAskedAt = 0;
+  /** ルビ・傍点の頼みの番号。続けて頼んだとき、前の頼みの選び直しを後の頼みの分と取り違えない */
+  let notationAsk = 0;
   for (const kind of ["mousedown", "beforeinput", "compositionstart", "keydown"]) {
     document.addEventListener(kind, function (event) {
       if (kind === "keydown" && !/^(Arrow|Home$|End$|Page)/.test(event.key || "")) return;
+      if (kind === "mousedown" && onOwnScrollBar(event)) return;
       if (event.target === write || compose.contains(event.target)) handActs++;
     }, true);
+  }
+
+  /** 面のスクロールバーを押したか（カーソルは動かないので、手が動いたと数えない） */
+  function onOwnScrollBar(event) {
+    const face = event.target;
+    if (face !== write && face !== compose) return false;
+    const box = face.getBoundingClientRect();
+    const x = event.clientX - box.left - face.clientLeft;
+    const y = event.clientY - box.top - face.clientTop;
+    return x < 0 || y < 0 || x >= face.clientWidth || y >= face.clientHeight;
+  }
+
+  /** ルビ・傍点を頼むときに呼ぶ。返した番号を頼みに付ける（拡張機能が選び直しに付けて返す） */
+  function notationAskMark() {
+    notationAskedAt = handActs;
+    notationAsk++;
+    return notationAsk;
+  }
+
+  /** 届いた選び直しを当ててよいか。当てると、選んだ語が次に打つ字で置き換わる */
+  function notationSelectFits(message) {
+    if (composing || handActs !== notationAskedAt) return false;
+    if (message.ask !== undefined && message.ask !== notationAsk) return false;
+    // 探す欄などへ手が移っていたら、焦点を奪わない
+    const at = document.activeElement;
+    return !at || at === write || at === rline || !/^(INPUT|TEXTAREA)$/.test(at.tagName);
   }
 
   /** 選んでいる文字。組んで書く面では選択範囲、書く面では textarea の選択 */
@@ -2277,9 +2306,9 @@ ${OBSERVE_VISIBLE_WIDTH_SOURCE}
       return;
     }
     const text = selectionText();
-    notationAskedAt = handActs;
     vscode.postMessage({
       type: "ruby",
+      ask: notationAskMark(),
       text: text,
       start: write.selectionStart,
       end: write.selectionEnd,
@@ -2317,9 +2346,9 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
 
   /** 傍点を外す頼み。範囲は傍点の記法の位置（拡張機能が掛かる傍点を探し直す） */
   function askEmphasisOff(range) {
-    notationAskedAt = handActs;
     vscode.postMessage({
       type: "emphasis",
+      ask: notationAskMark(),
       text: "",
       start: range.start,
       end: range.end,
@@ -2338,9 +2367,9 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
       return;
     }
     const text = selectionText();
-    notationAskedAt = handActs;
     vscode.postMessage({
       type: "emphasis",
+      ask: notationAskMark(),
       text: text,
       start: write.selectionStart,
       end: write.selectionEnd,
@@ -6972,8 +7001,8 @@ ${RESUME_WRITING_LABEL ? `
       }
     } else if (message.type === "revealLine") {
       revealLine(message.line, message.caret);
-    } else if (message.type === "select" && handActs !== notationAskedAt) {
-      // 頼んだあとに作者が押した・打った。置いたカーソルのほうを保つ（handActs の説明）
+    } else if (message.type === "select" && !notationSelectFits(message)) {
+      // 頼んだあとに作者が押した・打った・ほかの語で頼んだ。置いたカーソルのほうを保つ（handActs の説明）
       composeWantSelect = null;
       composeWantSelectShown = null;
       writeWantSelect = null;
@@ -8702,6 +8731,7 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
    * ——**外からの書き換えは頻繁には来ない**（AIの適用・別の窓での編集）。
    */
   function composeApplyText(text) {
+    const wanted = composeWantSelect;
     const at = composeCaretForRebuild(text);
     const built = composeBuildChecked(text);
     if (!built) {
@@ -8716,7 +8746,8 @@ ${EDITOR_COMPOSE_RULES_SOURCE}${noteComposeSource}
       });
       return;
     }
-    const restoreInside = composeKeepInside(text);
+    // 取り消しで戻した所・選び直す所が決まっているときは、前のカーソルの語へ戻さない
+    const restoreInside = composeKeepInside(text, wanted !== null && at === wanted);
     composeClear();
     compose.appendChild(built.fragment);
     composeInvalidate();
@@ -9522,12 +9553,14 @@ ${LAST_LINE_NEWLINE_SOURCE}
   }
 
   /** 組み直しの前に呼ぶ。返した関数を、組み直して記法の位置へ置いたあとに呼ぶ */
-  function composeKeepInside(after) {
+  function composeKeepInside(after, placed) {
     const selection = window.getSelection();
     const caret =
-      selection && selection.rangeCount > 0 && selection.isCollapsed
+      !placed && selection && selection.rangeCount > 0 && selection.isCollapsed
         ? composeInsideMemo(selection.anchorNode, selection.anchorOffset)
         : null;
+    // 置く所が決まっているのに、押した点への取り直しが残っていると、すぐ引き戻される
+    if (placed) composeMouseFix = null;
     // 押した直後の取り直しを待っている点も、消える画面の節点のままにしない
     const hit = composeMouseHit;
     const fix = composeMouseFix;
@@ -10206,9 +10239,9 @@ ${LAST_LINE_NEWLINE_SOURCE}
     // **位置を数えたのと同じものから本文を作る**（切り出す先がずれない）
     let text = "";
     for (const atom of atoms) text += atom.text;
-    notationAskedAt = handActs;
     vscode.postMessage({
       type: kind,
+      ask: notationAskMark(),
       text: text.slice(at.start, at.end),
       start: at.start,
       end: at.end,

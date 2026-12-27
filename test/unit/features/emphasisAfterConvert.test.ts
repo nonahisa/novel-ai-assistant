@@ -66,7 +66,7 @@ let mdKeeps: { start: Spot; end: Spot } | undefined;
 function setUp(txt: string, mdText: string, start: Spot, end: Spot, isDirty = false) {
   const front = editorOf(TXT, txt, start, end, isDirty);
   Object.assign(window, { activeTextEditor: front });
-  Object.assign(workspace, { openTextDocument: vi.fn(async () => ({ getText: () => mdText })) });
+  Object.assign(workspace, { openTextDocument: vi.fn(async () => ({ uri: Uri.file(MD), isDirty: false, getText: () => mdText })) });
   Object.assign(window, {
     showTextDocument: vi.fn(async (_document: unknown, options?: { selection?: { start: Spot; end: Spot } }) => {
       const at = options?.selection ?? mdKeeps;
@@ -166,6 +166,17 @@ describe(".md に替えたあとの傍点・ルビの取り込み", () => {
     await addEmphasis();
     expect(fileHolds).toHaveBeenCalledTimes(3);
     expect(md.edits).toEqual(["{{走っ}}"]);
+  });
+
+  test("開いている .md に保存していない字があれば、待たずにその話を見せて、保存を頼む", async () => {
+    setUp("彼は走った", "彼は走った続き", { line: 0, character: 2 }, { line: 0, character: 4 });
+    Object.assign(workspace, {
+      openTextDocument: vi.fn(async () => ({ uri: Uri.file(MD), isDirty: true, getText: () => "彼は走った続き" })),
+    });
+    await addEmphasis();
+    expect(fileHolds).not.toHaveBeenCalled();
+    expect(md.edits).toEqual([]);
+    expect(warned.join()).toContain("保存してから、選び直して");
   });
 
   test("保存できなければ、名前を替えずに止める", async () => {

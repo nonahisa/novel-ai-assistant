@@ -2115,8 +2115,9 @@ type Incoming =
    */
   | { type: "saveRequest"; seq: number }
   | { type: "count"; text: string }
-  | { type: "ruby"; text: string; start: number; end: number }
-  | { type: "emphasis"; text: string; start: number; end: number }
+  // ask は頼みの番号。選び直し（select）に付けて返す（画面が、前の頼みの分を捨てる）
+  | { type: "ruby"; text: string; start: number; end: number; ask?: number }
+  | { type: "emphasis"; text: string; start: number; end: number; ask?: number }
   | {
       type: "copyForPosting";
       /**
@@ -6020,7 +6021,7 @@ export class ManuscriptEditorProvider
   private async insertRuby(
     document: vscode.TextDocument,
     panel: vscode.WebviewPanel,
-    message: { text: string; start: number; end: number },
+    message: { text: string; start: number; end: number; ask?: number },
     kind: "ruby" | "emphasis"
   ): Promise<void> {
     const label = kind === "ruby" ? "ルビ" : "傍点";
@@ -6218,6 +6219,7 @@ export class ManuscriptEditorProvider
     const lfStart = toLfOffset(document.getText(), start);
     await panel.webview.postMessage({
       type: "select",
+      ask: message.ask,
       start: lfStart,
       end: lfStart + inserted.length,
       // どの本文での位置か（画面へは、この知らせのほうが本文より先に届く）
@@ -6237,7 +6239,7 @@ export class ManuscriptEditorProvider
   private async removeEmphasisIfAny(
     document: vscode.TextDocument,
     panel: vscode.WebviewPanel,
-    message: { start: number; end: number }
+    message: { start: number; end: number; ask?: number }
   ): Promise<boolean> {
     // 画面の位置はLF空間。文書の位置へ直してから探す（ルビと同じ）
     const original = document.getText();
@@ -6288,6 +6290,7 @@ export class ManuscriptEditorProvider
     const lfEnd = toLfOffset(now, last.end - removed);
     await panel.webview.postMessage({
       type: "select",
+      ask: message.ask,
       start: lfStart,
       end: lfEnd,
       forText: screenTextHash(toLf(now)),

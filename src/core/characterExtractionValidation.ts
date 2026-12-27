@@ -1108,10 +1108,13 @@ function cleanTruncatedAliases(
  * 続きうるので数えない。「田中様方に届いた」は家の意味なので、「方」のあとの「に」も数えない
  */
 const PLURAL_AFTER_HONORIFIC = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はをがも、。，．」』）？！?!]))/u;
-/** 「さん方」は「田中さん方に・を・の」のように家を指すので、「さん」のあとの「方」は「は・が・も」の前だけ数える */
-const PLURAL_AFTER_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はがも]))/u;
+/** 「田中さん方は全焼した」は家の意味なので、名字のあとの「さん方」は数えない（「がた」「方々」だけ） */
+const PLURAL_AFTER_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々)/u;
+/** 名字でない語（「お子さん」「奥さん」）のあとの「さん方」。家を指しうる「に・を・の」の前は数えない */
+const PLURAL_AFTER_KIN_SAN = /^(?:がた(?=[はを、。，．・」』）？！?!\s]|$)|方々|方(?=[はがも]))/u;
+const KIN_SAN = /^(?:[おご][\u4E00-\u9FFF]+|奥|皆|親御|娘|息子|嫁|婿|兄|姉|若)さん$/u;
 /** その語だけで1人を指して使っている形（「奥様は」）。「お子さま」とだけ言う台詞は、何人を指すか分からないので数えない。「がた」で始まる形も同じ（「お子さまがたのご随意に」） */
-const USED_FOR_ONE = /^(?:[はをにもとのへだで]|から|って|が(?!た))/u;
+const USED_FOR_ONE = /^(?:[はをにもとのへだでや]|から|より|まで|って|が(?!た))/u;
 
 /**
  * 本文で「お子さまがた」のように何人もをまとめて呼んでいる語は、1人の別名にしない（2026-12-27）。
@@ -1134,7 +1137,9 @@ function cleanPluralAliases(
 ): void {
   const usedForMany = (alias: string): boolean => {
     if (!/(?:さま|様|さん)$/u.test(alias)) return false;
-    const plural = alias.endsWith("さん") ? PLURAL_AFTER_SAN : PLURAL_AFTER_HONORIFIC;
+    const plural = !alias.endsWith("さん")
+      ? PLURAL_AFTER_HONORIFIC
+      : KIN_SAN.test(alias) ? PLURAL_AFTER_KIN_SAN : PLURAL_AFTER_SAN;
     let many = false;
     for (let at = text.indexOf(alias); at >= 0; at = text.indexOf(alias, at + 1)) {
       const after = text.slice(at + alias.length, at + alias.length + 3);

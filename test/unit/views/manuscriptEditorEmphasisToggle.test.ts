@@ -178,8 +178,7 @@ describe("［傍点］ボタン・Ctrl+Alt+K は付け外しの切り替え", ()
       "on",
       `
       const composeOn = false;
-      const handActs = 0;
-      let notationAskedAt = 0;
+      function notationAskMark() { return 7; }
       const write = { selectionStart: 3, selectionEnd: 5 };
       const vscode = { postMessage(message) { posted.push(message); } };
       function emphasisTarget() { return on; }
@@ -204,7 +203,7 @@ describe("［傍点］ボタン・Ctrl+Alt+K は付け外しの切り替え", ()
 
   it("掛かっていなければ、これまでどおり付ける頼みを出す", () => {
     expect(runAskEmphasis(null)).toEqual([
-      { type: "emphasis", text: "とき", start: 3, end: 5 },
+      { type: "emphasis", ask: 7, text: "とき", start: 3, end: 5 },
     ]);
   });
 });

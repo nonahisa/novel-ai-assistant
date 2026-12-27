@@ -203,6 +203,14 @@ async function requireMarkdown(): Promise<vscode.TextEditor | undefined> {
   const document = await vscode.workspace.openTextDocument(
     path.toUri(converted)
   );
+  // 保存していない字があると、ファイルとはいつまでも同じにならない。待たずに、その話を見せる
+  if (hasUnsavedEdits(document)) {
+    await vscode.window.showTextDocument(document);
+    void vscode.window.showWarningMessage(
+      `${path.basename(converted)} に、まだ保存していない字があります。保存してから、選び直してもう一度押してください。`
+    );
+    return undefined;
+  }
   if (!(await showsFile(document, converted))) {
     void vscode.window.showWarningMessage(
       `${path.basename(converted)} の読み直しが終わっていないため、続きをしていません。少し待ってから、選び直してもう一度押してください。`
