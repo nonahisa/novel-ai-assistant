@@ -237,6 +237,7 @@ import { auditEol, describeEolMismatch } from "../core/eolAudit";
 import { countSiteNotation } from "../core/ruby";
 import { notifyDone, suggestAction } from "../views/notify";
 import { reclaimPickerFocus, showQuickPickKeepingFocus } from "../views/pickerFocus";
+import { PRESS_FOCUS_BACK_MS } from "../views/pressFocusScript";
 import { noteAuthorFocus } from "../views/stolenFocus";
 import {
   buildManuscriptEditorsCard,
@@ -4919,11 +4920,13 @@ export class ManuscriptEditorProvider
           paneFocused = message.on === true;
           if (paneFocused) {
             noteAuthorFocus(() => {
-              // 別のタブへ移ったあと・閉じたあとの原稿は呼び戻さない
-              if (openManuscripts.get(key) !== entry || !panel.active) return;
-              // 取られた知らせは別の画面から届くので、この画面の「失った」より先に着くことがある
-              paneFocused = false;
-              bringManuscriptForward(entry, key);
+              // 少し待つ：この画面の「失った」が遅れて着くことがある。押した直後なら、画面が自分で戻す
+              // （views/pressFocusScript.ts）。戻った画面を出し直すと、その間の打鍵が消える
+              setTimeout(() => {
+                // 別のタブへ移ったあと・閉じたあとの原稿は呼び戻さない
+                if (openManuscripts.get(key) !== entry || !panel.active) return;
+                bringManuscriptForward(entry, key);
+              }, PRESS_FOCUS_BACK_MS * 3);
             });
           }
           break;

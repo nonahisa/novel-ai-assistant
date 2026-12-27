@@ -1,0 +1,112 @@
+/**
+ * 打つ欄を押した直後に外れた焦点を戻す部品（`views/pressFocusScript.ts`）。
+ * 埋め込む JavaScript を、作り物の窓の上で動かす。画面での動きは `test/e2e/menuFocusReturn.test.ts`
+ */
+import { describe, expect, it } from "vitest";
+import { KEEP_PRESS_FOCUS_SOURCE, PRESS_FOCUS_BACK_MS, PRESS_FOCUS_WINDOW_MS } from "../../../src/views/pressFocusScript";
+
+function setup() {
+  const listeners = new Map<string, ((event: unknown) => void)[]>();
+  let now = 1000;
+  let focused = false;
+  let timer: { at: number; run: () => void } | undefined;
+  let logged = 0;
+  const doc = { hasFocus: () => focused, visibilityState: "visible" };
+  const win = {
+    document: doc,
+    performance: { now: () => now },
+    setTimeout: (run: () => void, ms: number) => void (timer = { at: now + ms, run }),
+    addEventListener: (type: string, listener: (event: unknown) => void) => void listeners.set(type, [...(listeners.get(type) ?? []), listener]),
+  };
+  const fire = (type: string, event: object) => listeners.get(type)?.forEach((one) => one(event));
+  const element = (over: object) => {
+    const one = { tagName: "DIV", isContentEditable: false, isConnected: true, focusCalls: 0, focus: () => void ((one.focusCalls += 1), (focused = true)), ...over };
+    return one;
+  };
+  const compose = element({ isContentEditable: true });
+  new Function("win", "onBack", `${KEEP_PRESS_FOCUS_SOURCE}\nkeepPressFocus(win, onBack);`)(win, () => void (logged += 1));
+  return {
+    compose,
+    element,
+    doc,
+    fire,
+    logged: () => logged,
+    haveFocus: (on: boolean) => void (focused = on),
+    /** 押す → 窓が焦点を受ける → 欄が受ける */
+    press: (field: object, event: object = {}) => {
+      fire("pointerdown", { button: 0, ...event });
+      if (!focused) fire("focus", { target: win });
+      focused = true;
+      fire("focus", { target: field });
+    },
+    lose: () => {
+      focused = false;
+      fire("blur", { target: win });
+    },
+    pass: (ms: number) => {
+      now += ms;
+      if (timer && now >= timer.at) {
+        const { run } = timer;
+        timer = undefined;
+        run();
+      }
+    },
+  };
+}
+
+describe("keepPressFocus（押した直後に外れた焦点を戻す）", () => {
+  it("押して受けた焦点がすぐ外れたら、押した欄へ1回だけ戻す", () => {
+    const s = setup();
+    s.press(s.compose);
+    s.pass(2);
+    s.lose();
+    expect(s.compose.focusCalls).toBe(0);
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+    expect(s.logged()).toBe(1);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+  });
+
+  it("すぐ打った字が先に届いていても戻す", () => {
+    const s = setup();
+    s.press(s.compose);
+    s.fire("keydown", { ctrlKey: false, metaKey: false, altKey: false });
+    s.pass(50);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+  });
+
+  it.each([
+    ["もとから焦点を持っていた画面を押した", (s: ReturnType<typeof setup>) => (s.haveFocus(true), s.press(s.compose), s.pass(2))],
+    ["時間がたってから外れた（作者が移した）", (s: ReturnType<typeof setup>) => (s.press(s.compose), s.pass(PRESS_FOCUS_WINDOW_MS))],
+    ["ボタンを押した（窓が開くことがある）", (s: ReturnType<typeof setup>) => (s.press(s.element({ tagName: "BUTTON" })), s.pass(2))],
+    ["Ctrl を押しながら押した", (s: ReturnType<typeof setup>) => (s.press(s.compose, { ctrlKey: true }), s.pass(2))],
+    ["右クリックした", (s: ReturnType<typeof setup>) => (s.press(s.compose, { button: 2 }), s.pass(2))],
+    ["押してすぐ、窓を開くキーを押した", (s: ReturnType<typeof setup>) => (s.press(s.compose), s.fire("keydown", { ctrlKey: true }), s.pass(2))],
+  ])("%sときは戻さない", (_name, act) => {
+    const s = setup();
+    act(s);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(0);
+    expect(s.logged()).toBe(0);
+  });
+
+  it("待つ間に焦点が戻っていた・画面が隠れたら触らない", () => {
+    const back = setup();
+    back.press(back.compose);
+    back.lose();
+    back.haveFocus(true);
+    back.pass(PRESS_FOCUS_BACK_MS);
+    expect(back.compose.focusCalls).toBe(0);
+    const hidden = setup();
+    hidden.press(hidden.compose);
+    hidden.lose();
+    hidden.doc.visibilityState = "hidden";
+    hidden.pass(PRESS_FOCUS_BACK_MS);
+    expect(hidden.compose.focusCalls).toBe(0);
+  });
+});

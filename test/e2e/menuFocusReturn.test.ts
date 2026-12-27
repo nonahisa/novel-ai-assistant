@@ -90,3 +90,39 @@ test.each(STEALS)("左の列を開いてすぐ作品の行を押したら、メ�
     SIDEBAR_LAUNCH
   );
 }, 180_000);
+
+test("原稿を押した直後に焦点が外れ、どの画面も持っていなくても、打った字が入る（Mac で起きた形）", async () => {
+  await withVsCode(
+    "押した直後に外れた焦点",
+    [EPISODE],
+    async ({ page }) => {
+      const frame = await openEpisode(page, EPISODE.name, "一話の本文");
+      await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
+      await waitMenuFrame(page);
+      await waitUntil(() => frame.evaluate(() => !document.hasFocus()), "原稿が焦点を持っていない", 5_000);
+      const box = await (await frame.frameElement()).boundingBox();
+      if (!box) throw new Error("原稿の画面の場所が読めません");
+      // 原稿の枠が焦点を受けたとたんに、1回だけ外す
+      await page.evaluate(() => {
+        const until = performance.now() + 5_000;
+        const watch = () => {
+          const active = document.activeElement as HTMLElement | null;
+          if (active?.tagName === "IFRAME" && active.getBoundingClientRect().left > 200) {
+            active.blur();
+            document.body.dataset.pulled = "1";
+          } else if (performance.now() < until) setTimeout(watch, 1);
+        };
+        watch();
+      });
+      await page.mouse.move(box.x + box.width * 0.6, box.y + box.height * 0.5);
+      await page.mouse.down();
+      await page.waitForTimeout(100);
+      await page.mouse.up();
+      expect(await page.evaluate(() => document.body.dataset.pulled)).toBe("1");
+      await waitUntil(() => frame.evaluate(() => document.hasFocus() && document.activeElement?.id === "compose"), "打つ場所へ焦点が戻る", 5_000);
+      await page.keyboard.type("abc");
+      await waitUntil(async () => (await composeText(frame)).includes("abc"), "打った字が原稿に入る", 5_000);
+    },
+    SIDEBAR_LAUNCH
+  );
+}, 180_000);
