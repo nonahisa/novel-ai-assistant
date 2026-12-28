@@ -253,7 +253,7 @@ export function e2eTmpRoot(): string {
 /** 開き直し（`restartVsCode`）のために控える、起こしたときの引数（一時フォルダーの根で引く） */
 const relaunchContexts = new Map<
   string,
-  { executablePath: string; args: string[]; windowSize?: { width: number; height: number }; foreground: boolean }
+  { executablePath: string; args: string[]; env?: Record<string, string>; windowSize?: { width: number; height: number }; foreground: boolean }
 >();
 
 /**
@@ -415,6 +415,8 @@ async function launch(episodes: readonly FixtureEpisode[], options: LaunchOption
   relaunchContexts.set(root, {
     executablePath,
     args,
+    // 開き直しにも同じ環境を渡す。落とすと、作り物の Google へ向けた宛先が外れて本物へ出る
+    env: options.env,
     windowSize: options.windowSize ?? windowSizeFromEnv(),
     foreground,
   });
@@ -511,7 +513,7 @@ export async function restartVsCode(
     await waitUntil(() => oldProcess.exitCode !== null || oldProcess.signalCode !== null, "閉じた VS Code の本体が終わる", 20_000);
     await options.beforeRelaunch();
   }
-  const app = await _electron.launch({ executablePath: context.executablePath, args: context.args, env: cleanEnv(), timeout: 60_000 });
+  const app = await _electron.launch({ executablePath: context.executablePath, args: context.args, env: cleanEnv(context.env), timeout: 60_000 });
   const pid = app.process().pid;
   if (pid !== undefined) await recordLaunch({ root: session.root, pid });
   await installWebviewDrop(app);

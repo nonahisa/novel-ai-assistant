@@ -20,22 +20,36 @@
  * - 「詳細メニューの「作品管理」→「GitHub作品管理」→「Googleログアウト」を押す…」（74）
  * - 「第1話を直して保存し、［保存・同期］を押さずに、…「GitHub」を押す…」（75）
  * - 2台の往復（68・69・85）：VS Code を2つ（別の user-data＝別の端末ID）起こし、同じ作り物のドライブを使う
+ * - 「わざと2台で同じ話を直す」「開いたときの受け取り」「複製した作品は両方止まる」（2026-12-28 に移した）
  *
  * 作者の手に残るもの：本物の Google の同意の画面とブラウザの戻り（66）、本物のドライブの画面で「/」入りの
  * 名前が通るか（67 の後半）、7日で鍵が切れること（73）。
  */
-import { mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
+import { cp, mkdir, readdir, readFile, truncate, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, expect, test } from "vitest";
 import { DRIVE_ROOT_FOLDER_NAME } from "../../src/core/driveSyncEngine";
 import { FILE_DIALOG_SETTINGS, pickFileInDialog } from "./support/importFlow";
 import { assertBuildHasGoogleTestBase, FAKE_GOOGLE_CLIENT_ID, startFakeGoogleServer, type FakeGoogleServer } from "./support/fakeGoogleServer";
+import { frontFrameShowing, openEpisode, placeCaretAfter } from "./support/manuscriptFrame";
 import { describeNotices, recordedNotices } from "./support/noticeRecord";
 import { answerInput, runCommand, waitForQuickInput } from "./support/quickInput";
-import { withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
-import { waitUntil } from "./support/wait";
-import { clearNotifications, pickQuickPickRow, quickPickRows, quickPickTitle, waitForQuickPick } from "./support/workbenchDom";
+import { E2E_WORK_TITLE, restartVsCode, withVsCode, type E2ESession, type LaunchOptions } from "./support/vscodeApp";
+import { holdsFor, waitUntil } from "./support/wait";
+import {
+  clearNotifications,
+  pickQuickPickRow,
+  pressNoticeButton,
+  pressWorkbenchKey,
+  quickPickPlaceholder,
+  quickPickRows,
+  quickPickTitle,
+  quickPickWidgetText,
+  readTabState,
+  tabIsDirty,
+  waitForQuickPick,
+} from "./support/workbenchDom";
 
 const repositoryRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "..");
 
@@ -98,15 +112,14 @@ async function loginWithFake(session: E2ESession, server: FakeGoogleServer): Pro
  * （2026-12-06）。作品の中のファイルが変わると、見張りが git の様子を読み直す（`gitSync.ts` の
  * `scheduleFolderRefresh`。作者が保存したときと同じ道）
  */
-async function nudgeGitStatus(session: E2ESession): Promise<void> {
-  const file = path.join(session.manuscriptFolder, EPISODE);
+async function nudgeGitStatus(file: string): Promise<void> {
   const text = await readFile(file, "utf8").catch(() => undefined);
   if (text !== undefined) await writeFile(file, text, "utf8");
 }
-async function switchDestination(session: E2ESession, to: "Google ドライブ" | "GitHub"): Promise<string> {
+async function switchDestination(session: E2ESession, to: "Google ドライブ" | "GitHub", episodeFile = path.join(session.manuscriptFolder, EPISODE)): Promise<string> {
   const { page } = session;
   for (let attempt = 1; ; attempt++) {
-    await nudgeGitStatus(session);
+    await nudgeGitStatus(episodeFile);
     const since = Date.now();
     await runCommand(page, "送り先の切り替え");
     await waitUntil(async () => ((await quickPickTitle(page)) ?? "").includes("の送り先（いま："), "送り先を選ぶ画面が出る", 20_000);
@@ -470,3 +483,260 @@ test("2台の往復：1台目で送った作品を、2台目（作品の無い�
     launchWith(server, { workTitle })
   );
 }, 600_000);
+
+/** 食い違いの件の見本。直す段落どうしの間に、触らない段落を置く（隣り合う行は「同じ所」になる） */
+const LONG_LINES = ["　駅の朝。", "　切符を買った。", "　改札を抜けた。", "　汽車が来た。", "　席に座った。"];
+
+/** 見本のうち、番号（0から）の段落だけを替えた本文（CRLF） */
+function longText(changes: Record<number, string> = {}): string {
+  return LONG_LINES.map((line, at) => `${changes[at] ?? line}\r\n`).join("");
+}
+
+/**
+ * 2台目（別の user-data＝別の端末ID）を起こし、1台目が送った作品を「ドライブから追加」で取り寄せる。
+ * `file` は取り寄せた第1話の道、`sync` は2台目の［保存・同期］
+ */
+async function withSecondMachine(
+  server: FakeGoogleServer,
+  name: string,
+  first: E2ESession,
+  workTitle: string,
+  body: (second: E2ESession, file: string, sync: (label: string) => Promise<string>) => Promise<void>
+): Promise<void> {
+  const entry = manuscriptEntry(first);
+  await withVsCode(
+    name,
+    [{ name: "999_別の作品.txt", text: "別の作品。\n" }],
+    async (second) => {
+      await loginWithFake(second, server);
+      await clearNotifications(second.page);
+      const since = Date.now();
+      await runCommand(second.page, "ドライブから追加");
+      await waitForQuickPick(second.page, "Google ドライブから取り寄せる作品", 60_000);
+      await pickQuickPickRow(second.page, workTitle);
+      await pickFileInDialog(second.page, "作品フォルダを置く場所を選択", second.root);
+      await waitForQuickInput(second.page, "フォルダー名");
+      await answerInput(second.page, "取り寄せた作品");
+      await waitNewNotice(second, (m) => m.includes("を Google ドライブから取り寄せて登録しました（"), "取り寄せの知らせ", since);
+      const file = path.join(second.root, "取り寄せた作品", ...entry.split("/"));
+      const sync = async (label: string): Promise<string> => {
+        await clearNotifications(second.page);
+        return saveAndSync(second, (m) => m.includes("取り寄せた作品") || m.includes(workTitle), label);
+      };
+      await body(second, file, sync);
+    },
+    launchWith(server)
+  );
+}
+
+/** 本文がこの中身になるのを待つ（受け取りの書き戻しの途中は、一瞬ファイルが無い） */
+async function waitFileText(file: string, want: string, label: string): Promise<void> {
+  let last = "";
+  await waitUntil(
+    async () => (last = await readFile(file, "utf8").catch(() => "")) === want,
+    label,
+    30_000
+  ).catch((error: unknown) => {
+    throw new Error(`${String(error)}（いまの中身：${JSON.stringify(last)}）`);
+  });
+}
+
+test("わざと2台で同じ話を直す：別の段落なら訊かずに合わさり、同じ段落なら［残す文を選ぶ］で選んだ文が両方の台に入って、もう訊かれない", async () => {
+  const server = await startFake();
+  const workTitle = "食い違いの作品";
+  const ASK = "2台で同じ所を書き換えたファイルがあります（1件）。残す文を選んでください。";
+  await withVsCode(
+    "食い違い（1台目）",
+    [{ name: EPISODE, text: longText() }],
+    async (first) => {
+      await loginAndSwitch(first, server);
+      await saveAndSync(first, (m) => m.includes("送りました（"), "1台目が送った知らせ");
+      const firstFile = path.join(first.manuscriptFolder, EPISODE);
+      const syncFirst = async (label: string): Promise<string> => {
+        await clearNotifications(first.page);
+        return saveAndSync(first, (m) => m.includes(workTitle), label);
+      };
+
+      await withSecondMachine(server, "食い違い（2台目）", first, workTitle, async (second, secondFile, syncSecond) => {
+        // 1台目は1つめの段落、2台目は最後の段落を直し、1台目 → 2台目の順に押す
+        const edited = { 0: "　一台目が直した朝。", 4: "　二台目が直した席。" };
+        await writeFile(firstFile, longText({ 0: edited[0] }), "utf8");
+        await writeFile(secondFile, longText({ 4: edited[4] }), "utf8");
+        expect(await syncFirst("1台目が1つめの段落の直しを送った知らせ")).toMatch(/送りました（\d+件）/);
+        const merged = await syncSecond("2台目が別の段落の直しを合わせた知らせ");
+        expect(merged, `知らせ：${merged}`).toContain("2台の直しを合わせました（1件）");
+        expect(merged, "別の段落なら訊かない").not.toContain("残す文を選んでください");
+        await waitFileText(secondFile, longText(edited), "2台目の第1話に両方の直しが入る");
+
+        // 合わせた文を2台目が送り、1台目が受け取って、2台がそろう
+        expect(await syncSecond("2台目が合わせた文を送った知らせ")).not.toContain("残す文を選んでください");
+        const settled = await syncFirst("1台目が合わせた文を受け取った知らせ");
+        expect(settled, `知らせ：${settled}`).not.toContain("残す文を選んでください");
+        await waitFileText(firstFile, longText(edited), "1台目の第1話にも両方の直しが入る");
+        await syncSecond("そろったことを2台目も確かめた知らせ");
+
+        /*
+          同じ段落。相手の文を選ぶ回（2台目の話が書き換わる）と、自分の文を選ぶ回（1台目の話が書き換わる）の両方を見る。
+          **選んだあと、選んだ台でもう一度［保存・同期］を押す**——選んだ結果は次の［保存・同期］で
+          送られる（知らせの文のとおり）。押さずに1台目で押すと、1台目でも訊かれる
+        */
+        const rounds = [
+          { first: "一台目は走って抜けた。", second: "二台目は歩いて抜けた。", keep: "first" },
+          { first: "一台目は立ち止まった。", second: "二台目は振り返った。", keep: "second" },
+        ] as const;
+        let base = LONG_LINES[2];
+        for (const round of rounds) {
+          const kept = longText({ ...edited, 2: `　${round[round.keep]}` });
+          await writeFile(firstFile, longText({ ...edited, 2: `　${round.first}` }), "utf8");
+          await writeFile(secondFile, longText({ ...edited, 2: `　${round.second}` }), "utf8");
+          expect(await syncFirst("1台目が同じ段落の直しを送った知らせ")).toMatch(/送りました（\d+件）/);
+          const asked = await syncSecond("2台目で食い違いの知らせが出る");
+          expect(asked, `知らせ：${asked}`).toContain(ASK);
+          // 選ぶまでは、2台目の話を書き換えない
+          expect(await readFile(secondFile, "utf8")).toBe(longText({ ...edited, 2: `　${round.second}` }));
+
+          const since = Date.now();
+          await pressNoticeButton(second.page, "残す文を選ぶ");
+          await waitForQuickInput(second.page, `${EPISODE}：2台で同じ所を書き換えています（1／1）`);
+          expect(await quickPickPlaceholder(second.page), "元の文が添えてある").toBe(`元の文：${base}`);
+          const shown = await quickPickWidgetText(second.page);
+          expect(shown, "台ごとの文が並ぶ").toContain(round.first);
+          expect(shown, "台ごとの文が並ぶ").toContain(round.second);
+          // 台の名前はどちらも同じ機械の名前になりうるので、文で行を選ぶ
+          await pickQuickPickRow(second.page, round[round.keep]);
+          await waitNewNotice(second, (m) => m.includes("で選んだ文を残しました。"), "選んだ文を残した知らせ", since, 30_000);
+          await waitFileText(secondFile, kept, "選んだ文が2台目の話に入る");
+
+          expect(await syncSecond("2台目が選んだ結果を送った知らせ"), "選んだ台で、もう訊かない").not.toContain("残す文を選んでください");
+          expect(await syncFirst("1台目に選んだ結果が届いた知らせ"), "もう1台でも訊かない").not.toContain("残す文を選んでください");
+          await waitFileText(firstFile, kept, "選んだ文が1台目の話にも入る");
+          expect(await syncSecond("そろったあとの2台目の知らせ"), "そろったあとも訊かない").not.toContain("残す文を選んでください");
+          expect(await readFile(secondFile, "utf8")).toBe(kept);
+          base = `　${round[round.keep]}`;
+        }
+      });
+      assertStayedLocal(server);
+    },
+    launchWith(server, { workTitle })
+  );
+}, 900_000);
+
+/*
+  開き直した VS Code にも作り物の宛先が渡っていること（`restartVsCode` が環境を引き継ぐ）が前提。
+  渡っていないと本物の Google へ向くので、起こし直したあとに作り物が要求を受けたことも見る。
+  鍵は VS Code の SecretStorage に残る。「ログインしていません」で落ちたら、鍵が開き直しを越えていない
+*/
+test("開いたときの受け取り：もう1台が送ったあとに VS Code を開き直すと受け取り、保存していない字があるときは受け取らずに知らせて、打った字も残る", async () => {
+  const server = await startFake();
+  const workTitle = "開き直しの作品";
+  const added = "　二台目で書き足した。\r\n";
+  const addedAgain = "　二台目でさらに書き足した。\r\n";
+  const TYPED = "打ちかけ";
+  await withVsCode(
+    "開いたときの受け取り（1台目）",
+    [{ name: EPISODE, text: EPISODE_TEXT }],
+    async (first) => {
+      await loginAndSwitch(first, server);
+      await saveAndSync(first, (m) => m.includes("送りました（"), "1台目が送った知らせ");
+      const firstFile = path.join(first.manuscriptFolder, EPISODE);
+      /** 1台目を開き直し、起動の受け取りの知らせを返す */
+      const reopen = async (label: string): Promise<string> => {
+        const mark = server.requests.length;
+        const since = Date.now();
+        await restartVsCode(first);
+        const text = await waitNewNotice(
+          first,
+          (m) => /受け取りました（|受け取れませんでした|そろえていません|受け取っていません/.test(m),
+          label,
+          since
+        ).catch(async (error: unknown) => {
+          throw new Error(`${String(error)}（作り物の要求：${JSON.stringify(server.requests.slice(mark))}／タブ：${JSON.stringify(await readTabState(first.page))}）`);
+        });
+        return text;
+      };
+
+      await withSecondMachine(server, "開いたときの受け取り（2台目）", first, workTitle, async (_second, secondFile, syncSecond) => {
+        await writeFile(secondFile, `${EPISODE_TEXT}${added}`, "utf8");
+        expect(await syncSecond("2台目が書き足しを送った知らせ")).toMatch(/送りました（\d+件）/);
+
+        // 何も押さずに、開き直しただけで届く
+        const mark = server.requests.length;
+        const received = await reopen("開き直した1台目が受け取った知らせ");
+        expect(received, `知らせ：${received}`).toContain(`「${workTitle}」：受け取りました（1件）。`);
+        expect(server.countSince(mark), "開き直したあとも、作り物の Google へ向いている").toBeGreaterThan(0);
+        expect(server.countSince(mark, "upload") + server.countSince(mark, "update"), "開いたときは受け取るだけ").toBe(0);
+        await waitFileText(firstFile, `${EPISODE_TEXT}${added}`, "1台目の第1話に、2台目の書き足しが入る");
+
+        // 1台目に保存していない字がある間に、2台目がもう一度送る
+        const frame = await openEpisode(first.page, EPISODE, "切符を買った");
+        await placeCaretAfter(frame, "切符を買った。");
+        await first.page.keyboard.insertText(TYPED);
+        await waitUntil(async () => tabIsDirty(first.page, EPISODE), "打った字で、タブに未保存の印が付く", 15_000);
+        await writeFile(secondFile, `${EPISODE_TEXT}${added}${addedAgain}`, "utf8");
+        expect(await syncSecond("2台目がもう一度送った知らせ")).toMatch(/送りました（\d+件）/);
+
+        const refused = await reopen("未保存のまま開き直した1台目の知らせ");
+        expect(refused, `知らせ：${refused}／タブ：${JSON.stringify(await readTabState(first.page))}`).toContain(
+          `「${workTitle}」は保存していないファイルがあるので、Google ドライブとそろえていません。`
+        );
+        await holdsFor(async () => (await readFile(firstFile, "utf8").catch(() => "")) === `${EPISODE_TEXT}${added}`, "未保存の字がある話のファイルは書き換えない", 3_000);
+        // 打った字は、開き直しのあとも未保存のまま残っている
+        await frontFrameShowing(first.page, `切符を買った。${TYPED}`, "開き直したあとも、打ちかけの字が原稿に出る", 30_000);
+        expect(await tabIsDirty(first.page, EPISODE), "未保存のまま").toBe(true);
+      });
+      assertStayedLocal(server);
+    },
+    launchWith(server, { workTitle })
+  );
+}, 900_000);
+
+const COPY_TITLE = "複製した作品";
+const REGISTER_COPY_KEY = "ctrl+alt+shift+b";
+const REGISTER_COPY_PRESS = "Control+Alt+Shift+KeyB";
+
+test("Google ドライブへ送っている作品のフォルダーを複製して登録し、複製のほうも切り替えようとすると、作品の番号が重なっていると断って切り替わらない", async () => {
+  const server = await startFake();
+  const registerCopy: Record<string, unknown> = { key: REGISTER_COPY_KEY, command: "novelai.addWork", args: { folderPath: "", title: COPY_TITLE } };
+  const options = launchWith(server, {
+    keybindings: [registerCopy],
+    prepareWork: async ({ workFolder }) => {
+      registerCopy.args = { folderPath: path.join(path.dirname(workFolder), COPY_TITLE), title: COPY_TITLE };
+    },
+  });
+  await withVsCode(
+    "複製した作品は切り替えない",
+    [{ name: EPISODE, text: EPISODE_TEXT }],
+    async (session) => {
+      const { page } = session;
+      await loginAndSwitch(session, server);
+      await saveAndSync(session, (m) => m.includes("送りました（"), "最初に送った知らせ");
+      await clearNotifications(page);
+
+      // 番号が付いたあとで複製する（エクスプローラーでフォルダーを写したのと同じ。番号も写る）
+      const copyFolder = path.join(path.dirname(session.workFolder), COPY_TITLE);
+      await cp(session.workFolder, copyFolder, { recursive: true });
+      const uidOf = async (folder: string): Promise<unknown> =>
+        (JSON.parse(await readFile(path.join(folder, ".aiwriter", "config.json"), "utf8")) as { workUid?: unknown }).workUid;
+      expect(await uidOf(session.workFolder), "切り替えで番号が付いている").toBeTruthy();
+      expect(await uidOf(copyFolder)).toBe(await uidOf(session.workFolder));
+      const since = Date.now();
+      await pressWorkbenchKey(page, REGISTER_COPY_PRESS);
+      await waitNewNotice(session, (m) => m.includes(`「${COPY_TITLE}」を登録しました`), "複製を登録した知らせ", since, 60_000);
+      await clearNotifications(page);
+
+      const before = driveFileNames(server).sort();
+      // 登録した作品が選ばれているので、作品は訊かれない。git の様子を読ませるのも複製の側
+      const refused = await switchDestination(session, "Google ドライブ", path.join(copyFolder, path.basename(session.manuscriptFolder), EPISODE));
+      expect(refused, `知らせ：${refused}`).toContain(`「${COPY_TITLE}」の送り先は切り替えていません。`);
+      expect(refused).toContain(`「${E2E_WORK_TITLE}」と作品の番号が重なっています`);
+      expect(driveFileNames(server).sort(), "ドライブの写しは変わらない").toEqual(before);
+      await clearNotifications(page);
+      // もう一度開くと、いまの送り先は GitHub のまま
+      await runCommand(page, "送り先の切り替え");
+      await waitForQuickInput(page, `「${COPY_TITLE}」の送り先（いま：GitHub）`);
+      await page.keyboard.press("Escape");
+      assertStayedLocal(server);
+    },
+    options
+  );
+}, 400_000);
