@@ -157,6 +157,17 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
     expect(one.focusCalls).toBe(0);
   });
 
+  it("1行の欄で Enter を押した直後に外れたときは戻さない（探す・決めるで別の画面が開くことがある）", () => {
+    const s = setup();
+    const search = s.element({ tagName: "INPUT", type: "search" });
+    s.hold(search);
+    s.fire("keydown", { key: "Enter" });
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(search.focusCalls).toBe(0);
+  });
+
   it.each([
     ["焦点のある打つ欄の、外を押した", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 0, target: s.element({}) }), s.pass(2))],
     ["焦点のある打つ欄の、中の部品を押した", (s: ReturnType<typeof setup>) => {

@@ -40,10 +40,10 @@ function keepPressFocus(win, onBack) {
     return target.isContentEditable === true || !!target.editContext || target.tagName === 'TEXTAREA' ||
       (target.tagName === 'INPUT' && (target.type === 'text' || target.type === 'search'));
   }
-  // 打つ欄の中だけで済むキーか（変換中の字は Process で届く）
-  function typesInto(key) {
-    return typeof key === 'string' && (key.length === 1 || key === 'Process' || key === 'Enter' || key === 'Backspace' ||
-      key === 'Delete' || key.indexOf('Arrow') === 0);
+  // 打つ欄の中だけで済むキーか（変換中の字は Process で届く）。1行の欄の Enter は、探す・決めるで別の画面が開くことがある
+  function typesInto(key, active) {
+    return typeof key === 'string' && (key.length === 1 || key === 'Process' || key === 'Backspace' || key === 'Delete' ||
+      (key === 'Enter' && active.tagName !== 'INPUT') || key.indexOf('Arrow') === 0);
   }
   // もとから焦点のある打つ欄の、字の所を押したか。リンクや絵などの部品は、別の画面を開くことがあるので外す
   function heldField(target) {
@@ -68,7 +68,7 @@ function keepPressFocus(win, onBack) {
     const chord = event.ctrlKey || event.metaKey || event.altKey;
     if (chord) pressedAt = null;
     const active = doc.activeElement;
-    typedField = !chord && typesInto(event.key) && doc.hasFocus() && writable(active) ? active : null;
+    typedField = !chord && doc.hasFocus() && writable(active) && typesInto(event.key, active) ? active : null;
     typedAt = typedField ? win.performance.now() : null;
   }, true);
   win.addEventListener('blur', function (event) {
