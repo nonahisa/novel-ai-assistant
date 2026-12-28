@@ -646,7 +646,7 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
         await restartVsCode(first);
         const text = await waitNewNotice(
           first,
-          (m) => /受け取りました（|受け取れませんでした|そろえていません|受け取っていません/.test(m),
+          (m) => /受け取りました（|受け取れませんでした|受け取れなかった|そろえていません|受け取っていません/.test(m),
           label,
           since
         ).catch(async (error: unknown) => {

@@ -64,12 +64,13 @@ test("書く面の URL の行の下にカードが出て、前後に打った字
 /** 描くたびに、カードの数・上の端・高さ・題名の字を控え始める。同じ様子が続く間は重ねない */
 async function watchCard(frame: Frame): Promise<void> {
   await frame.evaluate(() => {
-    const target = window as Window & { __e2eCard?: { stop: boolean; seen: string[] } };
+    const target = window as Window & { __e2eCard?: { stop: boolean; looks: number; seen: string[] } };
     if (target.__e2eCard) target.__e2eCard.stop = true;
-    const watch = { stop: false, seen: [] as string[] };
+    const watch = { stop: false, looks: 0, seen: [] as string[] };
     target.__e2eCard = watch;
     const look = (): void => {
       if (watch.stop) return;
+      watch.looks += 1;
       const rows = Array.from(document.querySelectorAll("#compose p.nl-card"));
       const now = JSON.stringify(
         rows.map((row) => {
@@ -84,8 +85,9 @@ async function watchCard(frame: Frame): Promise<void> {
   });
 }
 
-const cardSeen = (frame: Frame): Promise<string[]> =>
-  frame.evaluate(() => (window as Window & { __e2eCard?: { seen: string[] } }).__e2eCard?.seen ?? []);
+/** 控えた様子と、見た回数（描く合図が止まっていて1回しか見ていないのを、変わらなかったと読み違えない） */
+const cardSeen = (frame: Frame): Promise<{ looks: number; seen: string[] }> =>
+  frame.evaluate(() => (window as Window & { __e2eCard?: { looks: number; seen: string[] } }).__e2eCard ?? { looks: 0, seen: [] });
 
 test("カードの前後の行で日本語入力の変換をしても、カードは消えず、場所も大きさも動かず、URL の字も変わらない", async () => {
   await withVsCode(
@@ -103,7 +105,8 @@ test("カードの前後の行で日本語入力の変換をしても、カー�
           await composeInto(cdp, "雨が");
           await composeInto(cdp, "降る");
           await waitUntil(async () => ((await frame.locator("#compose").textContent()) ?? "").includes(`${line}雨が降る`), `「${line}」の尻に確定した字が入る`, 10_000);
-          const seen = await cardSeen(frame);
+          const { looks, seen } = await cardSeen(frame);
+          expect(looks, "変換の間、描くたびに見ていた回数").toBeGreaterThan(5);
           expect(seen, `「${line}」で変換している間のカードの様子（数・上の端・高さ・題名）が変わらない`).toHaveLength(1);
           expect(JSON.parse(seen[0]), "カードは1つ").toHaveLength(1);
         }
