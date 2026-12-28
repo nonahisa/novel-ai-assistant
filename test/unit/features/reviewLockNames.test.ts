@@ -3,7 +3,7 @@ import * as nodePath from "node:path";
 import * as os from "node:os";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
-import { FileType, Uri, window, workspace } from "../support/vscodeStub";
+import { FileType, TabInputTextDiff, Uri, window, workspace } from "../support/vscodeStub";
 import type { WorkEntry } from "../../../src/models/types";
 import { removeTempFolderAsync } from "../support/tempFolder";
 
@@ -203,6 +203,7 @@ describe("素のエディターで読み取り専用を外して打ったとき�
       getText() {
         return this.text;
       },
+      positionAt: (offset: number) => offset,
     };
     Object.assign(workspace, {
       onDidChangeTextDocument: (listener: typeof changeListener) => {
@@ -315,6 +316,32 @@ describe("素のエディターで読み取り専用を外して打ったとき�
     expect(notice, `出た知らせ：${JSON.stringify(warnings)}`).toBeDefined();
     expect(notice).toContain("は編集者が校閲中のため、書けません（編集者 kmizu");
     expect(notice).not.toContain(GIT_NAME);
+  }, 30_000);
+
+  test("差分の画面の右側（本物の本文）で打った・矢印で戻したときも、書き換える前へ戻し、打った字を控える", async () => {
+    const file = await lockedEpisode({ editorLogin: "kmizu" });
+    const uri = Uri.file(file);
+    const before = Object.getOwnPropertyDescriptor(window, "tabGroups");
+    const applied: string[] = [];
+    const originalApply = workspace.applyEdit;
+    Object.defineProperty(window, "tabGroups", {
+      configurable: true,
+      value: { activeTabGroup: { activeTab: { input: new TabInputTextDiff(Uri.parse("novelai-conflict:/a/退避の文"), uri) } } },
+    });
+    try {
+      const running = typeIntoPlainEditor(file, "朝の駅は静かだった。退避の文", 5_000);
+      Object.assign(workspace, { applyEdit: async (edit: unknown) => (applied.push(JSON.stringify(edit)), true) });
+      const result = await running;
+      expect(result.executed, "差分の画面で保存前へ戻す命令は使わない").not.toContain("workbench.action.files.revert");
+      expect(applied).toHaveLength(1);
+      expect(applied[0]).toContain(result.fileText);
+      expect(JSON.stringify([...result.rescues.values()])).toContain("朝の駅は静かだった。退避の文");
+      expect(await fsp.readFile(file, "utf8")).toBe(result.fileText);
+    } finally {
+      if (before) Object.defineProperty(window, "tabGroups", before);
+      else delete (window as { tabGroups?: unknown }).tabGroups;
+      Object.assign(workspace, { applyEdit: originalApply });
+    }
   }, 30_000);
 
   test("鍵の無い話では何もしない", async () => {

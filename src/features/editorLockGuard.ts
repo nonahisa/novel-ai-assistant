@@ -118,6 +118,17 @@ function activeEditorView(): ActiveEditorView | undefined {
   }
 }
 
+/**
+ * 作者が素の画面で字を直せる、前にいる本文。差分の画面は、右側が本物のファイルなら直せる
+ * （同期の退避の文を今の本文と並べる画面。`strandedDraftCompare.ts`）。並べたあとに校閲が始まることがある
+ */
+function activePlainText(): string | undefined {
+  const active = activeEditorView();
+  if (active) return active.kind === "text" ? active.uri : undefined;
+  const input = vscode.window.tabGroups?.activeTabGroup.activeTab?.input;
+  return input instanceof vscode.TabInputTextDiff && input.modified.scheme === "file" ? input.modified.toString() : undefined;
+}
+
 /** 話（.txt・.md）を開いたら、その作品の鍵の台帳を取りに行く（作者モードで、渡している作品だけ） */
 function refreshLocksFor(registry: { list(): readonly WorkEntry[] }, uri: vscode.Uri): void {
   // git の画面（差分の左側など）も同じ場所の文書として開く知らせが鳴るので、ファイルだけを見る
@@ -196,10 +207,7 @@ export function installEditorLockGuard(
         return undefined;
       }
     },
-    activePlainEditorUri: () => {
-      const active = activeEditorView();
-      return active?.kind === "text" ? active.uri : undefined;
-    },
+    activePlainEditorUri: activePlainText,
     readFileText: async (uriText) => (await readTextFile(path.fromUri(vscode.Uri.parse(uriText)))).text,
     rescue: (uriText, text, base) =>
       rescueTypedText(options.readonlyRescues, vscode.Uri.parse(uriText), text, base),

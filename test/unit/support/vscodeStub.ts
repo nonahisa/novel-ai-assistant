@@ -504,6 +504,17 @@ export enum ConfigurationTarget {
 }
 
 /** 差分の画面のタブの中身（左右の文書の場所を持つだけ） */
+export class TabInputText {
+  constructor(readonly uri: unknown) {}
+}
+
+export class TabInputCustom {
+  constructor(
+    readonly uri: unknown,
+    readonly viewType: string
+  ) {}
+}
+
 export class TabInputTextDiff {
   constructor(
     readonly original: unknown,
