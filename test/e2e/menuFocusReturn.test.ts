@@ -118,7 +118,7 @@ async function openSidebarFromManuscript(page: Page, frame: Frame): Promise<void
   // 開いたときに出るのが、このアプリの列（メニューの WebView がある列）になるようにしておく
   await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
   await waitMenuFrame(page);
-  await pressWorkbenchKey(page, "Control+KeyB");
+  await pressWorkbenchKey(page, "ControlOrMeta+KeyB");
   await waitUntil(async () => (await width()) === 0, "左の列が閉じる", 5_000);
   // 閉じた・開いた直後は、VS Code が焦点と枠の場所を直している。人が次に押すまでの間を置く
   await page.waitForTimeout(500);
@@ -126,7 +126,7 @@ async function openSidebarFromManuscript(page: Page, frame: Frame): Promise<void
   if (!box) throw new Error("原稿の画面の場所が読めません");
   await page.mouse.click(box.x + box.width * 0.6, box.y + box.height * 0.5);
   await waitUntil(() => frame.evaluate(() => document.hasFocus()), "押した原稿が焦点を持つ", 5_000);
-  await page.keyboard.press("Control+KeyB");
+  await page.keyboard.press("ControlOrMeta+KeyB");
   await waitUntil(async () => (await width()) > 100, "左の列が開く", 5_000);
   await page.waitForTimeout(500);
   await waitUntil(() => frame.evaluate(() => document.hasFocus()), "原稿が焦点を持ったまま", 5_000);
@@ -135,7 +135,7 @@ async function openSidebarFromManuscript(page: Page, frame: Frame): Promise<void
 /** 左の列の開き方。コマンドのキーは焦点が原稿から離れ、Ctrl+B は原稿が持ったまま（どちらも Mac で、次に押した直後に外れた） */
 const PULLED = FACES.flatMap((face) => [
   { ...face, open: "列を出すコマンド", key: "Control+Alt+Shift+KeyJ", held: false },
-  { ...face, open: "Ctrl+B", key: "Control+KeyB", held: true },
+  { ...face, open: "Ctrl+B", key: "ControlOrMeta+KeyB", held: true },
 ]);
 
 test.each(PULLED)("原稿を押した直後に焦点が外れ、どの画面も持っていなくても、打った字が入る（Mac で起きた形）：$face $open", async ({ id, settings, key, held }) => {

@@ -75,7 +75,7 @@ test.each(FACES)("打った直後・押した直後にほかの欄へ移った�
       const places = [
         {
           name: "原稿の検索欄",
-          go: () => page.keyboard.press("Control+KeyF"),
+          go: () => page.keyboard.press("ControlOrMeta+KeyF"),
           read: () => frame.evaluate(() => (document.getElementById("findInput") as HTMLInputElement).value),
           back: async () => {
             await frame.evaluate(() => void ((document.getElementById("findInput") as HTMLInputElement).value = ""));
@@ -115,12 +115,12 @@ test.each(FACES)("打った直後・押した直後にほかの欄へ移った�
             await page.waitForTimeout(500);
             if (how.startsWith("Ctrl")) {
               // 閉じて、開き直す。開いた列は場所が前と同じ
-              await page.keyboard.press("Control+KeyB");
+              await page.keyboard.press("ControlOrMeta+KeyB");
               await page.waitForTimeout(700);
               const again = await middle(frame);
               await page.mouse.click(again.x, again.y);
               await page.waitForTimeout(300);
-              await page.keyboard.press("Control+KeyB");
+              await page.keyboard.press("ControlOrMeta+KeyB");
               await page.waitForTimeout(900);
             }
             const before = await textOf(frame, id);
@@ -157,7 +157,7 @@ test.each(FACES)("変換の1字目で焦点が外れて戻っても、変換中�
       await watchChordFocus(frame);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
       await page.waitForTimeout(1_500);
-      await pressWorkbenchKey(page, "Control+KeyB");
+      await pressWorkbenchKey(page, "ControlOrMeta+KeyB");
       await page.waitForTimeout(700);
       const spot = await middle(frame);
       await page.mouse.click(spot.x, spot.y);
@@ -166,7 +166,7 @@ test.each(FACES)("変換の1字目で焦点が外れて戻っても、変換中�
       const compose = (text: string) => cdp.send("Input.imeSetComposition", { text, selectionStart: text.length, selectionEnd: text.length });
       const process = () => cdp.send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "Process", code: "KeyA", windowsVirtualKeyCode: 229 });
       // 左の列を開くキーのあと（部品が見張る形）
-      await page.keyboard.press("Control+KeyB");
+      await page.keyboard.press("ControlOrMeta+KeyB");
       await page.waitForTimeout(800);
       await waitUntil(() => frame.evaluate((want) => document.hasFocus() && document.activeElement?.id === want, id), "原稿が焦点を持ったまま", 5_000);
       await process();
