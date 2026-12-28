@@ -278,6 +278,41 @@ button:disabled:hover { background: var(--vscode-button-secondaryBackground); }
   color: var(--vscode-errorForeground, #f14c4c);
   font-weight: 600;
 }
+/* **同期先のある作品だけ、ボタンは［保存・同期］で固定し、状態を左の小さな字で見せる**
+   （作者の決定 2026-12-28。設計書6.124.4）。無い作品では箱が無いのと同じ並び（contents）にして、
+   見た目を変えない。状態の字も、いちばん長い9字の幅で固定する（字が替わっても何も動かない）。
+   箱より列が狭ければ、状態の字がボタンの上の段へ落ちる */
+#saveBox { display: contents; }
+#saveState { display: none; }
+#barRight.sync-target #saveBox {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+#barRight.sync-target #saveState {
+  display: block;
+  width: 9.5em;
+  /* 字が無い間も同じ高さを取る（段が分かれた狭い列で、字が出たときにボタンが下がらない） */
+  min-height: 1.4em;
+  line-height: 1.4;
+  font-size: 0.85em;
+  text-align: right;
+  white-space: nowrap;
+  opacity: 0.8;
+}
+#barRight.sync-target #saveState[data-state="failed"] {
+  color: var(--vscode-errorForeground, #f14c4c);
+  font-weight: 600;
+  opacity: 1;
+}
+#barRight.sync-target #saveCheck {
+  width: calc(5em + 24px);
+  color: var(--vscode-button-secondaryForeground);
+  font-weight: inherit;
+  opacity: 1;
+}
 
 /* ── 2段目（作者の決定 2026-11-08。設計書6.25） ─────────────
    上の列は［入力］［出力］［補助］［表示］の4つだけにし、押すと下にその段が開く。
@@ -1306,7 +1341,7 @@ ruby > rt {
     <button id="latest" title="いちばん新しい話を開きます。白紙でなければ、次の話を作って開きます">最新話</button>
     <button id="next" title="次の話（最終話に本文があれば、次の話を作って開きます）" aria-label="次の話">›</button>
     <button id="countsButton" title="字数の内訳" aria-expanded="false" aria-controls="countsPanel"><span id="countsMain">字数</span><span id="countsToday"></span></button>
-    <button id="saveCheck" data-keys>保存</button>
+    <span id="saveBox"><span id="saveState"></span><button id="saveCheck" data-keys>保存</button></span>
   </div>
 </div>${surfaceBarHtml}${noteBarHtml}
 
@@ -4006,13 +4041,26 @@ ${EDITOR_RESCUE_RULES_SOURCE}
    * unreached だけ——届いたのは拡張機能が動いている証拠だが、保存できた証拠ではない
    */
   let saveFailKind = null;
+  const saveSideText = document.getElementById("saveState");
+  const saveBarRight = document.getElementById("barRight");
+  /** この作品に同期先があるか（拡張機能の syncTarget）。知らせが来るまでは無いものとして［保存］ */
+  let hasSyncTarget = false;
+  /** 返事を待っている保存が、［保存・同期］を押したものか */
+  let saveSyncAsked = false;
 
-  function askSave() {
+  /** 案内の文に出す、右端のボタンの名前 */
+  function saveButtonName() {
+    return hasSyncTarget ? "［保存・同期］" : "［保存］";
+  }
+
+  /** wantSync は［保存・同期］を押したときだけ true（Ctrl+S は保存だけ。設計書6.124.4） */
+  function askSave(wantSync) {
     // 名前を変えている間は保存を始めない。変えなかったら、戻したところで頼み直す。
     // 変わったら、拡張機能が新しい名前の原稿を保存する（この面は閉じる）
     if (typeof renameHeld !== "undefined" && renameHeld) {
       renameSaveAsked = true;
-      vscode.postMessage({ type: "renameSave" });
+      if (wantSync) renameSyncAsked = true;
+      vscode.postMessage({ type: "renameSave", sync: wantSync });
       return;
     }
     /*
@@ -4042,12 +4090,15 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     // 届かなかったときに、ウィンドウの再読み込みで取り戻せるように控える
     keepRescue(screenText());
     saveAskedSeq = seq;
-    vscode.postMessage({ type: "saveRequest", seq: seq });
+    if (wantSync) saveSyncAsked = true;
+    vscode.postMessage(wantSync ? { type: "saveRequest", seq: seq, sync: true } : { type: "saveRequest", seq: seq });
     if (saveTimer !== null) clearTimeout(saveTimer);
     saveTimer = setTimeout(saveNoAnswer, SAVE_ACCEPT_WAIT_MS);
     paintSaveState();
   }
-  saveButton.addEventListener("click", askSave);
+  saveButton.addEventListener("click", function () {
+    askSave(hasSyncTarget);
+  });
   /*
     **Ctrl+S でも同じ道を通す**（作者の報告、2026-10-02「コントロールSで反応が
     ありません」）。VS Code 本体の保存は画面に何も出さないので、押しても
@@ -4068,7 +4119,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
         event.preventDefault();
         event.stopImmediatePropagation();
       }
-      askSave();
+      askSave(false);
     },
     true
   );
@@ -4086,8 +4137,14 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     paintSaveState();
   }
 
+  /** 待ちきれなかった。保存があとで済んでも、同期は始めさせない（保存できたと分かってからだけ） */
+  function cancelSaveSync() {
+    if (saveSyncAsked) vscode.postMessage({ type: "saveSyncCancel" });
+  }
+
   function saveNoAnswer() {
     saveTimer = null;
+    cancelSaveSync();
     keepRescue(screenText());
     showSaveFail(
       "unreached",
@@ -4100,7 +4157,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     vscode.postMessage({
       type: "log",
       text:
-        "［保存］を押しましたが、" + Math.round(SAVE_ACCEPT_WAIT_MS / 1000) +
+        saveButtonName() + "を押しましたが、" + Math.round(SAVE_ACCEPT_WAIT_MS / 1000) +
         "秒たっても拡張機能から返事がありません（便" + saveAskedSeq + "）。再読み込みを案内しました",
     });
   }
@@ -4116,10 +4173,11 @@ ${EDITOR_RESCUE_RULES_SOURCE}
 
   function saveNoResult() {
     saveTimer = null;
+    cancelSaveSync();
     keepRescue(screenText());
     showSaveFail(
       "noResult",
-      "保存の返事がありません。もう一度［保存］を押すか、Ctrl+S を試してください。"
+      "保存の返事がありません。もう一度" + saveButtonName() + "を押すか、Ctrl+S を試してください。"
     );
     vscode.postMessage({
       type: "log",
@@ -4131,22 +4189,33 @@ ${EDITOR_RESCUE_RULES_SOURCE}
 
   /** 拡張機能から届いた保存の結果（待ちが切れたあとに届いても受け取る） */
   function takeSaveResult(message) {
+    // 同期が始まった。あとから Ctrl+S を押して番号が進んでいても、「同期はしていません」と言わない
+    if (message.syncing === true) saveSyncAsked = false;
     if (typeof message.seq !== "number" || message.seq !== saveAskedSeq) return;
     saveAskedSeq = null;
     if (saveTimer !== null) {
       clearTimeout(saveTimer);
       saveTimer = null;
     }
+    const syncAsked = saveSyncAsked;
+    saveSyncAsked = false;
     if (message.ok !== true) {
       const reason = typeof message.reason === "string" ? message.reason : "理由が分かりません";
       showSaveFail(
         "failed",
         "保存できませんでした：" + reason + "。本文をコピーで控えてから、" +
-          "もう一度［保存］を押すか、Ctrl+S を試してください。"
+          "もう一度" + saveButtonName() + "を押すか、Ctrl+S を試してください。"
       );
       return;
     }
     hideSaveFail();
+    // ［保存・同期］を押したのに保存だけで終わった（待ちきれなかったあとに保存できた・同期先が
+    // 無くなった）。黙ると、送ったと読まれる
+    if (syncAsked) {
+      note.textContent = hasSyncTarget
+        ? "保存しました。同期はしていません。もう一度［保存・同期］を押してください"
+        : "保存しました。同期はしていません";
+    }
     // 済んだことは上の［保存済み］で分かる。文では出さない（字数は内訳にある。設計書6.124.4）
   }
 
@@ -4167,7 +4236,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
   function saveHearEditApplied(message) {
     if (message.ok !== true || saveFailKind !== "unreached") return;
     hideSaveFail();
-    note.textContent = "拡張機能に届くようになりました。もう一度［保存］を押してください";
+    note.textContent = "拡張機能に届くようになりました。もう一度" + saveButtonName() + "を押してください";
   }
 
   /*
@@ -4179,6 +4248,7 @@ ${EDITOR_RESCUE_RULES_SOURCE}
     if (message.type === "saveAccepted") takeSaveAccepted(message);
     else if (message.type === "saveResult") takeSaveResult(message);
     else if (message.type === "docState") docUnsaved = typeof message.unsaved === "boolean" ? message.unsaved : null;
+    else if (message.type === "syncTarget") hasSyncTarget = message.has === true;
     else if (message.type === "editApplied") saveHearEditApplied(message);
     paintSaveState();
   }
@@ -4195,6 +4265,8 @@ ${SAVE_STATE_SOURCE}
   let docUnsaved = null;
   /** いま出している字（替わるときだけ描く） */
   let saveStateShown = null;
+  /** ［保存・同期］の形で描いてあるか */
+  let saveTargetShown = false;
   let saveStateTimer = null;
   /** 変換が終わったかを見直す間隔。終わりの合図は落ちることがあるので、合図だけでは待たない */
   const SAVE_STATE_COMPOSING_MS = 300;
@@ -4222,10 +4294,25 @@ ${SAVE_STATE_SOURCE}
       textWaiting: !composingNow && typedStillWaiting(),
       composing: composingNow,
     });
-    if (state !== saveStateShown) {
+    if (state !== saveStateShown || hasSyncTarget !== saveTargetShown) {
       saveStateShown = state;
+      const face = saveFaceOf(state, hasSyncTarget);
       saveButton.dataset.state = state;
-      saveButton.textContent = SAVE_STATE_LABELS[state];
+      saveButton.textContent = face.button;
+      if (hasSyncTarget) {
+        saveSideText.dataset.state = state;
+        saveSideText.textContent = face.side;
+        saveBarRight.classList.add("sync-target");
+        saveButton.title = "この作品を保存・同期";
+        // 状態の字はボタンの外にあるので、読み上げの名前にも添える
+        saveButton.setAttribute("aria-label", face.button + (face.side === "" ? "" : "（" + face.side + "）"));
+      } else if (saveTargetShown) {
+        saveSideText.textContent = "";
+        saveBarRight.classList.remove("sync-target");
+        saveButton.removeAttribute("title");
+        saveButton.removeAttribute("aria-label");
+      }
+      saveTargetShown = hasSyncTarget;
     }
     if (composingNow) saveStateLater(SAVE_STATE_COMPOSING_MS);
   }
@@ -6570,6 +6657,8 @@ ${RESUME_WRITING_LABEL ? `
   let renameHoldTimer = null;
   /** 止めている間に保存を押したか */
   let renameSaveAsked = false;
+  /** そのとき押したのが［保存・同期］か */
+  let renameSyncAsked = false;
   /** 頼んだ拡張機能が返事をしないまま消えても、打てないままにしない */
   const RENAME_HOLD_MAX_MS = 15000;
 
@@ -6600,7 +6689,9 @@ ${RESUME_WRITING_LABEL ? `
     // 新しい名前のほうを保存する。拡張機能が居なければ、保存できていないと本文の下に出る
     if (!renameSaveAsked) return;
     renameSaveAsked = false;
-    askSave();
+    const wantSync = renameSyncAsked;
+    renameSyncAsked = false;
+    askSave(wantSync);
   }
 
   /** 変換が終わったあとに、待たせていた状態を当てる（確定ぶんの input を待つため1周まわす） */
@@ -6946,7 +7037,8 @@ ${RESUME_WRITING_LABEL ? `
       // 「届いていません」の赤字を、届いた返事で下ろす（［保存］。設計書6.25.9）
       takeSaveMessage(message);
     } else if (
-      message.type === "saveAccepted" || message.type === "saveResult" || message.type === "docState"
+      message.type === "saveAccepted" || message.type === "saveResult" ||
+      message.type === "docState" || message.type === "syncTarget"
     ) {
       // ［保存］の受付と結果・文書に未保存があるか（設計書6.25.9・6.124.4）
       takeSaveMessage(message);

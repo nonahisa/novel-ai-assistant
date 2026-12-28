@@ -121,7 +121,9 @@ export const PRESAVE_FAILURE_TEXT: Record<PresaveFailureReason, string> = {
  * 先に見つけた方だけを出す——直す手は同じ画面にある。
  */
 export function describePresaveFailures(
-  failures: readonly PresaveFailure[]
+  failures: readonly PresaveFailure[],
+  /** 何を止めたか。Google ドライブの作品には記録が無いので、呼ぶ側が言い替える */
+  stopped = "記録を止めました"
 ): string {
   const seen = new Set<string>();
   const parts: string[] = [];
@@ -138,7 +140,7 @@ export function describePresaveFailures(
     ? "保存が終わったと確かめられない話があるので"
     : "保存できなかった話があるので";
   return (
-    `${head}、記録を止めました：${parts.join("、")}。` +
+    `${head}、${stopped}：${parts.join("、")}。` +
     "保存してから、もう一度同期してください。"
   );
 }

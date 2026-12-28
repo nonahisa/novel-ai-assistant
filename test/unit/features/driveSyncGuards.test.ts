@@ -71,6 +71,31 @@ const settle = async () => {
   for (let i = 0; i < 50; i++) await new Promise((resolve) => setTimeout(resolve, 0));
 };
 
+describe("開いている作品だけの［保存・同期］（設計書6.124.4）", () => {
+  test("その作品だけを送り、ほかのドライブの作品には触らず、名前も出さない", async () => {
+    addWork(DESK.root, "w-2026-0001");
+    addWork(NOTE.root, "w-2026-0002");
+    disk.set(at(DESK.root, "本文", "第1話.txt"), enc("朝の文\n"));
+    disk.set(at(NOTE.root, "本文", "第9話.txt"), enc("夜の文\n"));
+    const deps = await depsFor(DESK.device, [workOf(DESK.root, "a", "朝の作品"), workOf(NOTE.root, "b", "夜の作品")]);
+    await syncDriveWorks(deps, { receiveOnly: false, onlyWorkId: "a" });
+    expect(namesOnDrive()).toContain("本文/第1話.txt");
+    expect(namesOnDrive()).not.toContain("本文/第9話.txt");
+    expect(shown.join("\n")).toContain("朝の作品");
+    expect(shown.join("\n")).not.toContain("夜の作品");
+  });
+
+  test("番号の重なった相手がいれば、1作品だけの同期でも送らずに止める", async () => {
+    addWork(DESK.root);
+    addWork(NOTE.root);
+    disk.set(at(DESK.root, "本文", "第1話.txt"), enc("朝の文\n"));
+    const deps = await depsFor(DESK.device, [workOf(DESK.root, "a", "朝の作品"), workOf(NOTE.root, "b", "写しの作品")]);
+    await syncDriveWorks(deps, { receiveOnly: false, onlyWorkId: "a" });
+    expect(namesOnDrive()).toEqual([]);
+    expect(shown.join("\n")).toContain("写しの作品");
+  });
+});
+
 describe("残す文を選んでいる間に［保存・同期］を押したとき", () => {
   test("あとから選び終えても、その間に同期で進んだ控えを消さない", async () => {
     addWork(DESK.root);

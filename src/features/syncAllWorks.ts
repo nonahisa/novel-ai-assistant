@@ -162,11 +162,23 @@ export interface SyncAllDeps {
    * ドライブの分を自分で知らせるので書かない）
    */
   noteSkippedWorks?: boolean;
+  /**
+   * この作品の置き場だけをそろえる（原稿エディターの［保存・同期］。作者の決定 2026-12-28。
+   * 設計書6.124.4）。**絞るのは作品ではなく置き場**——送る単位は置き場なので、同じ置き場の
+   * ほかの作品は一緒に送られ、確認の窓と結果に今までどおり名前が出る。ほかの置き場は
+   * 状態も読まず、報告にも出さない
+   */
+  onlyWork?: WorkEntry;
 }
 
 export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   const all = deps.registry.list();
-  const works = all.filter((work) => !deps.skipWork?.(work));
+  const only = deps.onlyWork;
+  const works = all.filter(
+    (work) => !deps.skipWork?.(work) && (only === undefined || work.id === only.id)
+  );
+  // 絞った作品が登録から外れていた。**全部の同期へは広げない**
+  if (only && works.length === 0) return;
   const skippedNote = deps.noteSkippedWorks
     ? describeSkippedDriveWorks(all.filter((work) => deps.skipWork?.(work)).map((work) => work.title))
     : "";
@@ -256,7 +268,11 @@ export async function syncAllWorks(deps: SyncAllDeps): Promise<void> {
   }
 
   // 状態表示を作り直す。押したのに件数が古いままだと、通ったのか分からない
-  await deps.monitor.refreshAll({ fetch: false });
+  if (only && deps.monitor.refreshRoot) {
+    await deps.monitor.refreshRoot(only, { fetch: false, notify: false });
+  } else {
+    await deps.monitor.refreshAll({ fetch: false });
+  }
   // 前のバージョンの取り込みが退避に残した文があれば、1度だけ知らせる（設計書5.5.18 ①）
   for (const { plan } of outcomes) {
     await useSyncLog(plan.target.folderPath, plan.target.works, plan.target.involved);
@@ -429,7 +445,11 @@ async function collectStates(
     置き場として報告に出ていた。無い作品は、根の中に入る置き場の `missingWorks` として
     あとで付け、その置き場の同期を止める（`planSyncTarget` の `work_missing`）
   */
-  const missing = await findMissingWorks(allWorks);
+  // 1作品に絞った回も、**無い作品は登録の全部から探す**。同じ置き場のほかの作品が
+  // 無いまま記録すると、その作品の削除ごと送ってしまう（`work_missing`）
+  const missing = await findMissingWorks(
+    deps.onlyWork ? deps.registry.list().filter((work) => !deps.skipWork?.(work)) : allWorks
+  );
   const missingIds = new Set(missing.map((work) => work.id));
   const works = allWorks.filter((work) => !missingIds.has(work.id));
   const roots = await Promise.all(
@@ -618,7 +638,7 @@ async function collectStates(
     }
   );
   for (const state of built) if (state) states.push(state);
-  attachMissingWorks(states, missing);
+  attachMissingWorks(states, missing, deps.onlyWork);
   return states;
 }
 
@@ -641,7 +661,9 @@ async function readWorkingText(root: string, relativePath: string): Promise<stri
  */
 function attachMissingWorks(
   states: SyncTargetState[],
-  missing: readonly WorkEntry[]
+  missing: readonly WorkEntry[],
+  /** 1作品に絞った回。ほかの置き場の無い作品は、この回の話ではないので言わない */
+  onlyWork?: WorkEntry
 ): void {
   if (missing.length === 0) return;
   const placed = new Set<string>();
@@ -655,6 +677,7 @@ function attachMissingWorks(
   }
   for (const work of missing) {
     if (placed.has(work.id)) continue;
+    if (onlyWork && work.id !== onlyWork.id) continue;
     states.push({
       folderPath: work.folderPath,
       label: work.title,
@@ -777,7 +800,9 @@ async function runPlan(
     送信もしない）。黙って古い中身を記録しない。他の置き場は続ける。
   */
   let trackable = plan.target.trackable;
-  if (plan.commit && deps.presave) {
+  // 1作品に絞った回は、先に全部を保存していない（`handoffSync.ts` の `syncOnlyWork`）。
+  // 記録しない回（受け取るだけ）でも、取り込みの前に同じ置き場の未保存を保存しておく
+  if ((plan.commit || deps.onlyWork) && deps.presave) {
     const folders = plan.target.works.map((work) => work.folderPath);
     const presaved = await deps.presave.saveInside(folders);
     if (presaved.failures.length > 0) {

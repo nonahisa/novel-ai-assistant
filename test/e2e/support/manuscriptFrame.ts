@@ -55,8 +55,20 @@ export async function footText(frame: Frame, id: "counts" | "note"): Promise<str
   return frame.evaluate((elementId) => document.getElementById(elementId)?.textContent ?? "", id);
 }
 
-/** 上の1行のいちばん右、［保存］の字（保存・保存しています…・保存済み・保存できていません） */
+/**
+ * 上の1行の右端にある、保存の状態の字（保存・保存しています…・保存済み・保存できていません）。
+ * 同期先のある作品ではボタンが［保存・同期］で固定になり、状態はその左の字（`#saveState`）へ移る
+ * （設計書6.124.4）。そのときの「まだ保存していない」は空
+ */
 export async function saveLabel(frame: Frame): Promise<string> {
+  return frame.evaluate(() => {
+    const synced = document.getElementById("barRight")?.classList.contains("sync-target") === true;
+    return document.getElementById(synced ? "saveState" : "saveCheck")?.textContent ?? "";
+  });
+}
+
+/** 右端のボタンの字（［保存］の形ならその状態の字、同期先のある作品なら「保存・同期」） */
+export async function saveButtonText(frame: Frame): Promise<string> {
   return frame.evaluate(() => document.getElementById("saveCheck")?.textContent ?? "");
 }
 

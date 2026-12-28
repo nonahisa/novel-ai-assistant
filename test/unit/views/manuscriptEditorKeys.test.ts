@@ -656,7 +656,7 @@ describe("既存のキーを壊さない", () => {
   });
 
   it("本体の Ctrl+S（保存を頼む）はそのまま画面にある", () => {
-    expect(code).toMatch(/function askSave\(\)/);
+    expect(code).toMatch(/function askSave\(wantSync\)/);
     expect(code).toMatch(/flushUnsent\("保存する"\)/);
   });
 });

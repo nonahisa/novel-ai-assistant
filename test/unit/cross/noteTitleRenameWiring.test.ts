@@ -44,10 +44,12 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
     const route = request.indexOf("await lateEdits.destination()");
     expect(route).toBeGreaterThan(0);
     expect(route).toBeLessThan(request.indexOf("await this.saveFromButton("));
-    expect(source).toMatch(/if \(saveHeld && to !== undefined\) void saveMoved\(to\);/);
+    expect(source).toMatch(/if \(saveHeld && to !== undefined\) \{\s*const sync = syncHeld;\s*void saveMoved\(to\)/);
     const html = srcSource("views/manuscriptEditorHtml.ts");
-    const ask = html.slice(html.indexOf("function askSave() {"));
-    expect(ask.slice(0, 700)).toMatch(/renameSaveAsked = true;\s*vscode\.postMessage\(\{ type: "renameSave" \}\);\s*return;/);
+    const ask = html.slice(html.indexOf("function askSave(wantSync) {"));
+    expect(ask.slice(0, 700)).toMatch(
+      /renameSaveAsked = true;\s*if \(wantSync\) renameSyncAsked = true;\s*vscode\.postMessage\(\{ type: "renameSave", sync: wantSync \}\);\s*return;/
+    );
   });
 
   test("名前がまた変わったら、前の改名の見張りをやめる（製品の中の改名と、エクスプローラーの改名）", () => {
@@ -66,6 +68,7 @@ describe("記事の題をファイル名へ：原稿エディターの繋ぎ", (
     const at = html.lastIndexOf('if (event.key !== "s" && event.key !== "S") return;');
     const listener = html.slice(at, at + 900);
     expect(listener).toMatch(/renameHeld\) \{\s*event\.preventDefault\(\);\s*event\.stopImmediatePropagation\(\);/);
-    expect(listener.indexOf("askSave();")).toBeGreaterThan(listener.indexOf("stopImmediatePropagation"));
+    // Ctrl+S は保存だけ（同期は［保存・同期］を押したときだけ。設計書6.124.4）
+    expect(listener.indexOf("askSave(false);")).toBeGreaterThan(listener.indexOf("stopImmediatePropagation"));
   });
 });

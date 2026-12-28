@@ -280,6 +280,7 @@ import {
 import { NullGitSyncMonitor, type GitSyncMonitorLike } from "./features/gitSyncStub";
 import { canRunProcesses } from "./core/runtime";
 import { destinationOf, driveWorkGitRefusal, readDestinations } from "./core/driveDestination";
+import { hasSyncTarget, syncOnlyWorkArgs, syncOnlyWorkId } from "./core/manuscriptSync";
 import { legacyVoiceEngine, type VoiceEngineId } from "./core/voiceEngine";
 import {
   readAloudEngineChoiceOf,
@@ -1735,6 +1736,9 @@ export async function activate(
       })
     : new NullGitSyncMonitor();
   context.subscriptions.push(gitSync);
+  /** 作品の送り先（GitHub ⇔ Google ドライブ）が替わった。globalState は知らせを出さない */
+  const syncDestinationChanged = new vscode.EventEmitter<void>();
+  context.subscriptions.push(syncDestinationChanged);
 
   /**
    * 作品を選ぶ場面へ出す、同期の状態（設計書5.5.1）。
@@ -2686,6 +2690,40 @@ export async function activate(
   const manuscriptDeps = {
     highlighter,
     noteSavedByAuthor: (document) => noteTitleRenamer.savedByAuthor(document),
+    // 上の1行の［保存・同期］（設計書6.124.4）。見張りの控えと送り先の表を読むだけで、git は呼ばない
+    syncTarget: {
+      has: (filePath) => {
+        const work = workOfPath(registry, filePath);
+        return hasSyncTarget({
+          canRunProcesses: canRunProcesses(),
+          hasWork: work !== undefined,
+          isDriveWork: work !== undefined && isDriveDestinationWork(work),
+          gitKind: work && gitSync.statusFor(work.id)?.kind,
+        });
+      },
+      onDidChange: (listener) =>
+        vscode.Disposable.from(
+          gitSync.onDidChange(listener),
+          registry.onDidChange(listener),
+          syncDestinationChanged.event(listener)
+        ),
+      // メニューと同じ命令を通す（二重起動の断り・送り直しとの順番・終わりの後始末が同じになる）
+      sync: (filePath) => {
+        const work = workOfPath(registry, filePath);
+        if (!work) return;
+        void Promise.resolve(
+          vscode.commands.executeCommand("novelai.saveAndSync", syncOnlyWorkArgs(work.id))
+        ).catch((error: unknown) => {
+          logFailure("原稿エディターの［保存・同期］", {
+            作品: work.title,
+            詳細: error instanceof Error ? error.message : String(error),
+          });
+          void vscode.window.showErrorMessage(
+            `「${work.title}」を同期できませんでした。原稿は保存してあります。ログを開いて、記録された内容を確かめてください。`
+          );
+        });
+      },
+    },
     // ［表示］の「note の画面で書く」（設計書6.69）
     switchNoteFace: async (filePath, toNote) => {
       try {
@@ -3243,7 +3281,7 @@ export async function activate(
     const table = readDestinations(verifiedState(context.globalState));
     return registry.list().some((work) => table.get(work.id) === "googleDrive");
   };
-  const runDriveSync = async (receiveOnly: boolean): Promise<void> => {
+  const runDriveSync = async (receiveOnly: boolean, onlyWork?: WorkEntry): Promise<void> => {
     // Google ドライブを使わない人の［保存・同期］では、部品を読みにも行かない
     if (!canRunProcesses() || !hasDriveWorks()) return;
     // ドライブの分の失敗で、続く GitHub の分を止めない
@@ -3251,8 +3289,13 @@ export async function activate(
       const deps = await driveDeps();
       if (!deps) return;
       const drive = await import("./features/driveSync.js");
-      await drive.syncDriveWorks(deps, { receiveOnly, quietWhenNothing: receiveOnly });
-      if (await deps.auth.isLoggedIn()) {
+      await drive.syncDriveWorks(deps, {
+        receiveOnly,
+        quietWhenNothing: receiveOnly,
+        ...(onlyWork ? { onlyWorkId: onlyWork.id } : {}),
+      });
+      // 開いている作品だけの同期（設計書6.124.4）では、作品の外の IME の学習は回さない
+      if (!onlyWork && (await deps.auth.isLoggedIn())) {
         const ime = await import("./features/imeLearningSync.js");
         await ime.syncImeLearning({
           client: deps.auth.driveClient(),
@@ -3270,7 +3313,7 @@ export async function activate(
     // **1押しで 保存 → 記録 → 送信**（設計書6.15.1の②）。既存の「GitHubと
     // 同期」との違いは、**先に未保存を保存する**ところだけである
     // （あちらは未保存があると保存を促して止まる。設計書6.15の手順1）
-    registerCommand("novelai.saveAndSync", async () => {
+    registerCommand("novelai.saveAndSync", async (arg?: unknown) => {
       if (!canRunProcesses()) {
         /*
           **ブラウザ版でも行き止まりにしない**（設計書5.8.9。作者の判断 2026-11-01）。
@@ -3286,8 +3329,17 @@ export async function activate(
         await showWebSyncGuide(work);
         return;
       }
+      // 原稿エディターの［保存・同期］は、開いている作品の置き場だけ（設計書6.124.4）。
+      // 登録から外れていたら何もしない（全部の同期へは広げない）
+      const onlyId = syncOnlyWorkId(arg);
+      const onlyWork = onlyId === undefined ? undefined : registry.list().find((work) => work.id === onlyId);
+      if (onlyId !== undefined && !onlyWork) return;
       const { saveAndSyncAll } = await import("./features/handoffSync.js");
-      await saveAndSyncAll({ ...handoffDeps(), driveSync: () => runDriveSync(false) });
+      await saveAndSyncAll({
+        ...handoffDeps(),
+        driveSync: () => runDriveSync(false, onlyWork),
+        ...(onlyWork ? { onlyWork } : {}),
+      });
     }),
     // Google ドライブの接続を設定（クライアントを入れる → ログイン。設計書5.10.9）
     registerCommand("novelai.googleDriveSetup", async () => {
@@ -3316,6 +3368,7 @@ export async function activate(
       const { importWorkFromDrive } = await import("./features/driveWorkImport.js");
       const entry = await importWorkFromDrive(deps);
       if (entry) {
+        syncDestinationChanged.fire();
         treeProvider.refreshRoot();
         selectAddedWork([entry]);
       }
@@ -3331,6 +3384,7 @@ export async function activate(
       if (!work) return;
       const drive = await import("./features/driveSync.js");
       await drive.switchSyncDestination(deps, work);
+      syncDestinationChanged.fire();
       treeProvider.refresh(work.id);
     }),
     registerCommand("novelai.syncAllWorks", async () => {

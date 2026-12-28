@@ -177,6 +177,13 @@ async function withDriveLock<T>(task: () => Promise<T>): Promise<T> {
   }
 }
 
+export interface DriveSyncOptions {
+  receiveOnly: boolean;
+  quietWhenNothing?: boolean;
+  /** この作品だけ（原稿エディターの［保存・同期］。設計書6.124.4）。省けば全部のドライブの作品 */
+  onlyWorkId?: string;
+}
+
 /**
  * ［保存・同期］のうち、送り先が Google ドライブの作品の分（「送る → 受け取る」）。
  * `receiveOnly` は開いたときの自動の受け取り。**未保存の文書がある作品は飛ばす**。
@@ -188,7 +195,7 @@ async function withDriveLock<T>(task: () => Promise<T>): Promise<T> {
  */
 export async function syncDriveWorks(
   deps: DriveSyncDeps,
-  options: { receiveOnly: boolean; quietWhenNothing?: boolean }
+  options: DriveSyncOptions
 ): Promise<void> {
   await withDriveLock(() => syncDriveWorksNow(deps, { ...options, receiveOnly: options.receiveOnly || isEditorMode() }));
 }
@@ -208,11 +215,9 @@ async function sameUidGroups(works: readonly WorkEntry[]): Promise<WorkEntry[][]
   return [...byUid.values()].filter((group) => group.length > 1);
 }
 
-async function syncDriveWorksNow(
-  deps: DriveSyncDeps,
-  options: { receiveOnly: boolean; quietWhenNothing?: boolean }
-): Promise<void> {
-  const works = driveWorksOf(deps);
+async function syncDriveWorksNow(deps: DriveSyncDeps, options: DriveSyncOptions): Promise<void> {
+  const all = driveWorksOf(deps);
+  const works = options.onlyWorkId === undefined ? all : all.filter((work) => work.id === options.onlyWorkId);
   if (works.length === 0) return;
   if (!(await deps.auth.isLoggedIn())) {
     const login = "ログインする";
@@ -232,7 +237,8 @@ async function syncDriveWorksNow(
   const unreadable: { work: WorkEntry; lines: { line: number; text: string }[] }[] = [];
   const toChoose: { work: WorkEntry; reports: DriveConflictReport[] }[] = [];
   try {
-    const groups = await sameUidGroups(works);
+    // 番号の重なりは、1作品に絞った回も全部の作品と比べる（相手を見落とすと、互いの中身を上書きする）
+    const groups = (await sameUidGroups(all)).filter((group) => group.some((work) => works.includes(work)));
     for (const group of groups) {
       lines.push({
         text:

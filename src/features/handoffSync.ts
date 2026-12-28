@@ -52,6 +52,7 @@ import {
 } from "../core/syncEntryNames";
 import type { GitSyncMonitorLike } from "./gitSyncStub";
 import type { SyncPresave } from "./presaveBeforeSync";
+import { describePresaveFailures } from "../core/syncPresave";
 
 /**
  * 機械を行き来しても原稿が食い違わないようにする（設計書6.15.1）。
@@ -868,8 +869,17 @@ export async function saveAndSyncAll(
      * git の分の前に1回だけ呼ぶ（git の作品が無くても呼ぶ）
      */
     driveSync?: () => Promise<void>;
+    /**
+     * この作品の置き場だけをそろえる（原稿エディターの［保存・同期］。作者の決定 2026-12-28
+     * 「開いている作品だけ」。設計書6.124.4）。省けば今までどおり全部の作品
+     */
+    onlyWork?: WorkEntry;
   }
 ): Promise<void> {
+  if (deps.onlyWork) {
+    await syncOnlyWork(deps, deps.onlyWork);
+    return;
+  }
   // **作者が押したときだけ保存する。** 自動の経路（開いたとき・閉じる前）は
   // 保存しない（書いている途中を勝手に確定させない）
   const saved = await vscode.workspace.saveAll(false);
@@ -892,8 +902,51 @@ export async function saveAndSyncAll(
     return;
   }
 
+  await syncByGit(deps);
+  await refreshUnsentMark(deps);
+}
+
+/**
+ * 1つの作品の置き場だけをそろえる（原稿エディターの［保存・同期］）。
+ *
+ * **`saveAll` は使わない。** 開いている全部の文書を保存してしまい、ほかの作品の書きかけまで
+ * 確定する。原稿そのものは押したときに保存が済んでいて、同じ置き場に残る未保存は
+ * 記録の前の保存（`presave`）が受け持つ
+ */
+async function syncOnlyWork(
+  deps: Parameters<typeof saveAndSyncAll>[0],
+  work: WorkEntry
+): Promise<void> {
+  if (!deps.skipWork?.(work)) {
+    await syncByGit(deps, work);
+    await refreshUnsentMark(deps);
+    return;
+  }
+  // Google ドライブの作品。ドライブの分は作品の中に未保存があると止まる（`syncOneWork`）。
+  // 記録の前の保存を通らないので、ここで作品の中だけを保存する——通さないと、ほかの話が
+  // 未保存のとき、何度押しても「保存してから」と止まる
+  const presaved = await deps.presave?.saveInside([work.folderPath]);
+  if (presaved && presaved.failures.length > 0) {
+    const text = describePresaveFailures(
+      presaved.failures,
+      `「${work.title}」は Google ドライブとそろえていません`
+    );
+    logFailure("保存して同期：ドライブへ送る前の保存ができなかった", { 作品: work.title, 詳細: text });
+    void vscode.window.showWarningMessage(text);
+    return;
+  }
+  await deps.driveSync?.();
+  await refreshUnsentMark(deps);
+}
+
+/** 保存ボタンの git の分。`onlyWork` を渡すと、その作品の置き場だけ */
+async function syncByGit(
+  deps: Parameters<typeof saveAndSyncAll>[0],
+  onlyWork?: WorkEntry
+): Promise<void> {
   const { syncAllWorks } = await import("./syncAllWorks.js");
   await syncAllWorks({
+    ...(onlyWork ? { onlyWork } : {}),
     skipWork: deps.skipWork,
     registry: deps.registry,
     monitor: deps.monitor,
@@ -911,8 +964,6 @@ export async function saveAndSyncAll(
     */
     presave: deps.presave,
   });
-
-  await refreshUnsentMark(deps);
 }
 
 /**

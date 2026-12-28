@@ -34,6 +34,8 @@ export interface SaveResult {
    * 印が本体と食い違って下りていることがある（`runSaveRequest`）ので、あとから見分けられるようにする
    */
   cleanBefore?: true;
+  /** このあと続けて同期を始める（［保存・同期］。設計書6.124.4） */
+  syncing?: true;
 }
 
 /**

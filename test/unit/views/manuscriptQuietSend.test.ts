@@ -55,7 +55,7 @@ describe("記録する場所", () => {
   });
 
   it("保存を頼んだときの送りの前に見る", () => {
-    const ask = code.slice(code.indexOf("function askSave() {"));
+    const ask = code.slice(code.indexOf("function askSave(wantSync) {"));
     const body = ask.slice(0, ask.indexOf("\n  }\n"));
     expect(body.indexOf('noteQuietSend("保存を頼んだ")')).toBeGreaterThan(-1);
     expect(body.indexOf("noteQuietSend")).toBeLessThan(body.indexOf("composeSend("));

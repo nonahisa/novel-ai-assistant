@@ -52,6 +52,10 @@ interface Harness {
   note(): string;
   /** 上の［保存］の字 */
   label(): string;
+  /** ［保存・同期］のとき、ボタンの左に出る状態の字 */
+  side(): string;
+  /** ボタンの title・aria-label（無ければ空） */
+  hints(): { title: string; aria: string };
   /** 打つ面・組んで書く面の合図（input・compositionstart・compositionend） */
   face(type: string): void;
   setComposing(value: boolean): void;
@@ -114,6 +118,9 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
           textContent: "",
           title: "",
           dataset: {},
+          attributes: {},
+          setAttribute(name, value) { this.attributes[name] = value; },
+          removeAttribute(name) { if (name === "title") this.title = ""; else delete this.attributes[name]; },
           classList: fakeClassList(),
           addEventListener: (type, fn) => { if (type === "click") env.clicks[id] = fn; },
         };
@@ -229,6 +236,11 @@ function harness(options: { composeOn?: boolean; text?: string } = {}): Harness 
     },
     note: () => env.noteText,
     label: () => String(env.elements["saveCheck"]?.textContent ?? ""),
+    side: () => String(env.elements["saveState"]?.textContent ?? ""),
+    hints: () => ({
+      title: String(env.elements["saveCheck"]?.title ?? ""),
+      aria: (env.elements["saveCheck"]?.attributes as Record<string, string> | undefined)?.["aria-label"] ?? "",
+    }),
     face: (type) => api.face(type),
     setComposing: (value) => api.setComposing(value),
     setText: (text) => {
@@ -516,6 +528,115 @@ describe("画面の［保存］ボタン", () => {
     h.advance(3100);
     expect(h.failOpen()).toBe(true);
     expect(h.label()).toBe("保存できていません");
+  });
+});
+
+describe("［保存・同期］（作者の決定 2026-12-28。設計書6.124.4）", () => {
+  function syncScreen(): Harness {
+    const h = harness({ text: "本文" });
+    h.update({ type: "update", docKey: "doc", text: "本文" });
+    h.receive({ type: "docState", unsaved: false });
+    h.receive({ type: "syncTarget", has: true });
+    return h;
+  }
+  const requests = (h: Harness) => h.posted().filter((m) => m.type === "saveRequest");
+  const cancels = (h: Harness) => h.posted().filter((m) => m.type === "saveSyncCancel");
+
+  it("同期先があると知らされるまでは［保存］。知らされたらボタンが変わり、状態は左へ移る", () => {
+    const h = harness({ text: "本文" });
+    h.update({ type: "update", docKey: "doc", text: "本文" });
+    h.receive({ type: "docState", unsaved: false });
+    expect([h.label(), h.side(), h.hints()]).toEqual(["保存済み", "", { title: "", aria: "" }]);
+    h.receive({ type: "syncTarget", has: true });
+    expect([h.label(), h.side()]).toEqual(["保存・同期", "保存済み"]);
+    expect(h.hints()).toEqual({ title: "この作品を保存・同期", aria: "保存・同期（保存済み）" });
+    // 送り先が無くなれば、前とまったく同じ形へ戻る
+    h.receive({ type: "syncTarget", has: false });
+    expect([h.label(), h.side(), h.hints()]).toEqual(["保存済み", "", { title: "", aria: "" }]);
+  });
+
+  it("ボタンには同期の印が付き、Ctrl+S には付かない", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    h.key({ key: "s", ctrlKey: true });
+    expect(requests(h).map((m) => m.sync)).toEqual([true, undefined]);
+  });
+
+  it("同期先の無い作品では、ボタンを押しても印は付かない", () => {
+    const h = harness({ text: "本文" });
+    h.click("saveCheck");
+    expect(requests(h).map((m) => m.sync)).toEqual([undefined]);
+  });
+
+  it("状態の字は、保存しています… → 保存済み と替わり、ボタンの字は動かない", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    expect([h.label(), h.side()]).toEqual(["保存・同期", "保存しています…"]);
+    const seq = requests(h)[0].seq;
+    h.receive({ type: "saveAccepted", seq });
+    h.receive({ type: "saveResult", seq, ok: true, chars: 2, syncing: true });
+    expect([h.label(), h.side()]).toEqual(["保存・同期", "保存済み"]);
+    expect(h.note()).toBe("");
+  });
+
+  it("保存できなければ左に「保存できていません」。案内のボタンの名前も［保存・同期］", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    const seq = requests(h)[0].seq;
+    h.receive({ type: "saveResult", seq, ok: false, reason: "読み取り専用のファイルです" });
+    expect([h.label(), h.side()]).toEqual(["保存・同期", "保存できていません"]);
+    expect(h.failText()).toContain("もう一度［保存・同期］を押すか、Ctrl+S");
+  });
+
+  it("受付が3秒来なければ同期を取り消す。遅れて保存できたら、同期していないと言う", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    const seq = requests(h)[0].seq;
+    h.advance(3_100);
+    expect(cancels(h)).toHaveLength(1);
+    h.receive({ type: "saveAccepted", seq });
+    h.receive({ type: "saveResult", seq, ok: true, chars: 2 });
+    expect(h.note()).toBe("保存しました。同期はしていません。もう一度［保存・同期］を押してください");
+  });
+
+  it("結果が30秒来なくても取り消す。Ctrl+S の時間切れでは取り消しを送らない", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    h.receive({ type: "saveAccepted", seq: requests(h)[0].seq });
+    h.advance(30_100);
+    expect(cancels(h)).toHaveLength(1);
+
+    const key = syncScreen();
+    key.key({ key: "s", ctrlKey: true });
+    key.advance(3_100);
+    expect(cancels(key)).toHaveLength(0);
+  });
+
+  it("同期が始まったあとの Ctrl+S の保存で、「同期はしていません」と言わない", () => {
+    const h = syncScreen();
+    h.click("saveCheck");
+    const first = requests(h)[0].seq;
+    h.setText("本文と続き");
+    h.face("input");
+    h.key({ key: "s", ctrlKey: true });
+    const second = requests(h)[1].seq;
+    expect(second).not.toBe(first);
+    h.receive({ type: "saveResult", seq: first, ok: true, chars: 2, syncing: true });
+    h.receive({ type: "saveResult", seq: second, ok: true, chars: 5 });
+    expect(h.note()).toBe("");
+  });
+
+  it("状態の字もボタンも幅を固定する（字が替わっても隣が動かない）。無い作品では箱ごと無いのと同じ", () => {
+    expect(html).toMatch(/#barRight\.sync-target #saveState \{[^}]*width: 9\.5em;[^}]*white-space: nowrap;/);
+    expect(html).toMatch(/#barRight\.sync-target #saveCheck \{[^}]*width: calc\(5em \+ 24px\);/);
+    expect(html).toContain("#saveBox { display: contents; }");
+    expect(html).toContain("#saveState { display: none; }");
+  });
+
+  it("本体の受け口が、同期先の知らせを振り分けへ渡す", () => {
+    const start = code.indexOf('window.addEventListener("message"');
+    const handler = code.slice(start, code.indexOf("\n  });", start));
+    expect(handler).toMatch(/message\.type === "syncTarget"[\s\S]{0,80}takeSaveMessage\(message\)/);
   });
 });
 

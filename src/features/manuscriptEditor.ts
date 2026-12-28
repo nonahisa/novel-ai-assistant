@@ -1,6 +1,7 @@
 import { hasUnsavedEdits } from "../core/documentDirty";
 import { fileHolds, saveDocument } from "../core/documentSave";
-import { createDocStateReporter } from "../core/docStateReporter";
+import { createDocStateReporter, createFlagReporter } from "../core/docStateReporter";
+import { createSyncAfterSave } from "../core/manuscriptSync";
 import * as vscode from "vscode";
 import {
   describeCurrentFont,
@@ -2113,9 +2114,11 @@ type Incoming =
   /**
    * 画面の［保存］（設計書6.25.9。作者の裁定 2026-10-01）。`seq` は直前に
    * 送った edit の番号で、**その便まで当て終わってから保存する**。結果は
-   * `saveResult` で返す
+   * `saveResult` で返す。`sync` は［保存・同期］を押したとき（Ctrl+S では付かない。設計書6.124.4）
    */
-  | { type: "saveRequest"; seq: number }
+  | { type: "saveRequest"; seq: number; sync?: unknown }
+  /** 画面が保存の返事を待ちきれなかった。保存があとで済んでも、同期は始めない */
+  | { type: "saveSyncCancel" }
   | { type: "count"; text: string }
   // ask は頼みの番号。選び直し（select）に付けて返す（画面が、前の頼みの分を捨てる）
   | { type: "ruby"; text: string; start: number; end: number; ask?: number }
@@ -2206,7 +2209,7 @@ type Incoming =
   /** 打つのを止めた返事（名前を変える前。設計書6.69「記事の題をファイル名へ」） */
   | { type: "renameHeld"; id?: unknown; ok?: unknown; anchor?: unknown }
   /** 名前を変えるために止めている間に、保存を押した */
-  | { type: "renameSave" }
+  | { type: "renameSave"; sync?: unknown }
   /** 最新話を書く（設計書6.25.5） */
   | { type: "openLatest" }
   /**
@@ -2766,6 +2769,19 @@ export interface ManuscriptEditorDeps {
    * 反映するかを訊く入口（設計書6.69）。待たせないように、受けた側で続きを走らせる
    */
   noteSavedByAuthor?(document: vscode.TextDocument): void;
+  /**
+   * 上の1行の［保存・同期］（作者の決定 2026-12-28。設計書6.124.4）。**繋ぐのは `extension.ts`
+   * だけ**——同期の部品は git の子プロセスを読むので、ここから読み込むとブラウザ版で落ちる。
+   * 省けば［保存］だけ
+   */
+  syncTarget?: {
+    /** この原稿の作品に同期先があるか（持っている控えを読むだけ） */
+    has(filePath: string): boolean;
+    /** 同期の状態・登録・送り先が替わったかもしれない */
+    onDidChange(listener: () => void): vscode.Disposable;
+    /** この原稿の作品の置き場だけを同期する。答えは待たない */
+    sync(filePath: string): void;
+  };
   /**
    * ［表示］の「note の画面で書く」「ふつうの原稿の画面で書く」（設計書6.69）。`toNote` は
    * 原稿（note）へ替えるか。**繋ぐのは `extension.ts` だけ**（替える側がこの画面の部品を読むので輪になる）
@@ -3395,6 +3411,8 @@ export class ManuscriptEditorProvider
     const lateEdits = new RenameLateEdits();
     /** 止めている間に保存を押したか。名前が変わったら、新しい名前の原稿を保存する */
     let saveHeld = false;
+    /** そのとき押したのが［保存・同期］か */
+    let syncHeld = false;
     const saveMoved = async (to: string): Promise<vscode.TextDocument | undefined> => {
       // 待たせた字が新しい名前へ入ってから
       await appliedTracker.waitFor(pageSeq.latest(), SAVE_APPLY_WAIT_MS);
@@ -3545,8 +3563,14 @@ export class ManuscriptEditorProvider
         settleMove: (to: string | undefined): void => {
           lateEdits.settle(to);
           // 変えなかったときは、画面が戻したところで頼み直す
-          if (saveHeld && to !== undefined) void saveMoved(to);
+          if (saveHeld && to !== undefined) {
+            const sync = syncHeld;
+            void saveMoved(to).then((saved) => {
+              if (saved && sync) this.deps.syncTarget?.sync(to);
+            });
+          }
           saveHeld = false;
+          syncHeld = false;
         },
       },
     };
@@ -3685,6 +3709,21 @@ export class ManuscriptEditorProvider
     } catch {
       // タブを読めない環境（試験の代役など）では、文書の変更と保存の知らせだけで見る
     }
+    /** 同期先があるかを画面へ知らせる（［保存］を［保存・同期］にするか。設計書6.124.4） */
+    const syncTargetState = createFlagReporter({
+      isReady: () => webviewReady,
+      read: () => this.deps.syncTarget?.has(fromUri(document.uri)) ?? false,
+      post: (has) => {
+        try {
+          void Promise.resolve(panel.webview.postMessage({ type: "syncTarget", has })).catch(() => undefined);
+        } catch {
+          // 閉じた画面へは送れない
+        }
+      },
+    });
+    if (this.deps.syncTarget) subscriptions.push(this.deps.syncTarget.onDidChange(() => syncTargetState.report()));
+    /** 保存のあとに同期する約束（［保存・同期］を押したときだけ） */
+    const syncAfterSave = createSyncAfterSave();
     /*
       外からの変更の記録は、**ひと続きの最初の1回だけ**書く（0.81.4）。
       同じ原稿を普通のエディタでも開いて打つと、1文字ごとに1行入っていた。
@@ -3844,6 +3883,7 @@ export class ManuscriptEditorProvider
         if (event.webviewPanel.visible) {
           void send();
           docState.resend();
+          syncTargetState.resend();
           /*
             **字数（作品の合計・今日・一言）も測り直す**（2026-09-25）。
             裏にいたあいだに別の話の保存で目標に届いても、この画面の一言は
@@ -4233,6 +4273,7 @@ export class ManuscriptEditorProvider
           await send();
           webviewReady = true;
           docState.resend();
+          syncTargetState.resend();
           {
             // 名前が変わって開き直した面なら、前の面で見ていた所へ戻す
             const placeKey = pendingPlaceKey(key, this.viewType);
@@ -4321,12 +4362,26 @@ export class ManuscriptEditorProvider
           break;
 
         case "renameSave":
-          if (lateEdits.movedTo === undefined) saveHeld = true;
-          else await saveMoved(lateEdits.movedTo);
+          if (lateEdits.movedTo === undefined) {
+            saveHeld = true;
+            if (message.sync === true) syncHeld = true;
+          } else {
+            const movedTo = lateEdits.movedTo;
+            if ((await saveMoved(movedTo)) && message.sync === true) this.deps.syncTarget?.sync(movedTo);
+          }
+          break;
+
+        case "saveSyncCancel":
+          syncAfterSave.cancel();
           break;
 
         case "saveRequest": {
           entry.rename.lastSaveAskedAt = Date.now();
+          // 印のある便（［保存・同期］を押した）だけ。Ctrl+S は同じ道を通るが、印が付かない
+          if (message.sync === true) syncAfterSave.ask(message.seq);
+          /** 保存が済んだら同期を始めてよいか。**画面の旗を信じず、いま同期先があるかを見直す** */
+          const takeSync = (filePath: string, saved: boolean): boolean =>
+            syncAfterSave.settle(message.seq, saved) && this.deps.syncTarget?.has(filePath) === true;
           /*
             名前が変わったあとも残った画面（未保存で閉じられなかった面など）からの保存は、新しい名前へ。
             古い名前の文書を保存すると、消えたはずのファイルが戻る
@@ -4334,16 +4389,19 @@ export class ManuscriptEditorProvider
           const to = await lateEdits.destination();
           if (to !== undefined) {
             const saved = await saveMoved(to);
+            const syncing = takeSync(to, saved !== undefined);
             await Promise.resolve(
               panel.webview.postMessage({
                 type: "saveResult",
                 seq: message.seq,
                 ok: saved !== undefined,
+                ...(syncing ? { syncing: true } : {}),
                 ...(saved
                   ? { chars: countForDisplay(saved.getText(), extensionOf(saved), memoMarkersOf(saved)) }
                   : { reason: `名前が「${paths.basename(to)}」に変わっています。そちらの原稿を開いて保存してください` }),
               })
             ).catch(() => undefined);
+            if (syncing) this.deps.syncTarget?.sync(to);
             break;
           }
           await this.saveFromButton(
@@ -4353,7 +4411,8 @@ export class ManuscriptEditorProvider
             appliedTracker,
             pageSeq,
             () => editNotTaken,
-            () => savedCount
+            () => savedCount,
+            (saved) => takeSync(fromUri(document.uri), saved)
           );
           break;
         }
@@ -5632,7 +5691,9 @@ export class ManuscriptEditorProvider
     /** 差のある便を当てたのに、未保存にならなかったか（読み取り専用の原稿） */
     editNotTaken: () => boolean,
     /** この原稿が書き終わった回数 */
-    savedCount: () => number
+    savedCount: () => number,
+    /** 保存の結果を渡し、続けて同期を始めてよいかを訊く（［保存・同期］。設計書6.124.4） */
+    takeSync: (saved: boolean) => boolean
   ): Promise<void> {
     const target = typeof seq === "number" ? seq : 0;
     // 受付を返す待ちより先に直す（待つ間に画面が読み込み直すと、土台が変わる）
@@ -5666,11 +5727,15 @@ export class ManuscriptEditorProvider
       document,
       `原稿エディタ：${paths.basename(fromUri(document.uri))} を${describeSaveResult(result)}`
     );
+    const syncing = takeSync(result.ok);
+    if (syncing) result.syncing = true;
     try {
       await panel.webview.postMessage(result);
     } catch {
       // 閉じた画面へは返せない。記録は上で残した
     }
+    // 保存の結果を返してから始める。**待たない**（確認の窓が開いている間、画面の頼みを止めない）
+    if (syncing) this.deps.syncTarget?.sync(fromUri(document.uri));
     /*
       **作者が自分で保存したと言えるのは、この道だけ**（設計書6.69「記事の題をファイル名へ」）。
       Ctrl+S も画面が拾ってここへ来る（askSave）。VS Code の保存の知らせの理由（Manual）では、

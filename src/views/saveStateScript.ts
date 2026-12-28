@@ -16,6 +16,10 @@
  * - `awaitingReply`：送った便の返事がまだ来ていない
  * - `textWaiting`：打ったのに、まだ便に載せていない字がある
  * - `composing`：日本語の変換中（確定した字を送るまでの間も含む）
+ *
+ * **同期先のある作品では、ボタンの字を「保存・同期」で固定し、状態は左の小さな字へ出す**
+ * （`saveFaceOf`。作者の決定 2026-12-28）。まだ保存していないときは左の字を出さない——この状態には
+ * 「分からない」（`docUnsaved` が `null`）も入るので、「未保存」と言い切れない。
  */
 export const SAVE_STATE_SOURCE = `
   const SAVE_STATE_LABELS = {
@@ -30,5 +34,9 @@ export const SAVE_STATE_SOURCE = `
     if (now.docUnsaved !== false) return "unsaved";
     if (now.awaitingReply || now.textWaiting || now.composing) return "unsaved";
     return "saved";
+  }
+  function saveFaceOf(state, hasSyncTarget) {
+    if (!hasSyncTarget) return { button: SAVE_STATE_LABELS[state], side: "" };
+    return { button: "保存・同期", side: state === "unsaved" ? "" : SAVE_STATE_LABELS[state] };
   }
 `;
