@@ -596,7 +596,7 @@ describe("［保存・同期］（作者の決定 2026-12-28。設計書6.124.4�
     expect(cancels(h)).toHaveLength(1);
     h.receive({ type: "saveAccepted", seq });
     h.receive({ type: "saveResult", seq, ok: true, chars: 2 });
-    expect(h.note()).toBe("保存しました。同期はしていません。もう一度［保存・同期］を押してください");
+    expect(h.note()).toBe("まだ同期していません。もう一度［保存・同期］を押してください。保存は済んでいます");
   });
 
   it("結果が30秒来なくても取り消す。Ctrl+S の時間切れでは取り消しを送らない", () => {

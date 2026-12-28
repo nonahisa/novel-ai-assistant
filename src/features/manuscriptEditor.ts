@@ -3566,7 +3566,7 @@ export class ManuscriptEditorProvider
           if (saveHeld && to !== undefined) {
             const sync = syncHeld;
             void saveMoved(to).then((saved) => {
-              if (saved && sync) this.deps.syncTarget?.sync(to);
+              if (saved && sync && this.deps.syncTarget?.has(to)) this.deps.syncTarget.sync(to);
             });
           }
           saveHeld = false;
@@ -4367,7 +4367,8 @@ export class ManuscriptEditorProvider
             if (message.sync === true) syncHeld = true;
           } else {
             const movedTo = lateEdits.movedTo;
-            if ((await saveMoved(movedTo)) && message.sync === true) this.deps.syncTarget?.sync(movedTo);
+            const saved = await saveMoved(movedTo);
+            if (saved && message.sync === true && this.deps.syncTarget?.has(movedTo)) this.deps.syncTarget.sync(movedTo);
           }
           break;
 

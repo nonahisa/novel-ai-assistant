@@ -74,9 +74,9 @@ const ONLY_WORK_KEY = "syncOnlyWorkId";
 /**
  * `novelai.saveAndSync` を1作品に絞る引数。
  *
- * **作品の節点（`{ work }`）の形にしない。** メニューから押すと、選んだ作品がその形で渡ってくる
- * （`extension.ts` の `selectedWorkRefFor`）。同じ形で絞ると、メニューの［保存・同期］まで
- * 1作品だけになる
+ * **作品の節点（`{ type: "work", work }`）の形にしない。** メニューや右クリックが選んだ作品を
+ * 命令へ渡すときの形で（`extension.ts` の `selectedWorkRefFor`）、同じ形で絞ると、メニューの
+ * ［保存・同期］まで1作品だけになりうる
  */
 export function syncOnlyWorkArgs(workId: string): Record<string, string> {
   return { [ONLY_WORK_KEY]: workId };
