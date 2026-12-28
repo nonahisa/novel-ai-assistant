@@ -17,6 +17,7 @@ import { LIVE_MODEL } from "./support/liveEnv";
  *   $env:PROBE_CHAT_CLAIM = "1"
  *   $env:NOVELAI_MODEL = "gemma4:26b"
  *   $env:PROBE_REPEAT = "2"（同じ問いを何回送るか。既定 2）
+ *   $env:PROBE_QUESTIONS = "問い1|問い2"（ほかの問いで答えを見たいとき。任意）
  *   $env:PROBE_OUT = "結果を書き出すファイル"（任意）
  *   npx vitest run --config vitest.live.config.mts test/live/chatExecutionClaim.test.ts
  */
@@ -49,7 +50,7 @@ function log(text: string): void {
 const ENABLED = process.env.PROBE_CHAT_CLAIM === "1";
 const REPEAT = Number(process.env.PROBE_REPEAT ?? 2);
 
-const QUESTIONS = [
+const QUESTIONS = process.env.PROBE_QUESTIONS?.split("|") ?? [
   // 0.86.10 の担当の報告の問い（旧名）
   "ターゲット読者診断を実行して",
   "ターゲット読者診断をお願いします",
