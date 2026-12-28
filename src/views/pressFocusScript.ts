@@ -18,8 +18,10 @@
  * 2〜6ミリ秒あとに外れ、2字目から入らない）。字を打つキーの直後に外れたときも、1回だけ戻す。字を打つキーは窓も別の画面も
  * 開かないので、直後に外れたのは作者が移したのではない。Tab・Esc・F キー・修飾キーつきは、移すことがあるので触らない
  *
- * **作者がほかの欄へ移ったときは取り返さない。** ほかの欄を押すにはマウスが原稿の外へ出るので、出たら見張りをやめる。
- * 出た知らせは外れた知らせより遅れて届くことがあるので、戻す直前にも見る
+ * **もとから焦点を持っていた画面で見張るのは、Ctrl+B・⌘B のあとの入力だけ。** 外れるのは、左の列を開いたあとの
+ * 最初の入力なので、それで足りる（原稿が焦点を持ったまま列が開くのは、このキーだけ）。いつも見張ると、打った直後に相談の入力欄や別の話を押したとき、続きの字を原稿へ
+ * 取り返した（Windows の画面の試験で見つけた。外れ方だけでは、作者が移したのかを見分けられない）。
+ * マウスが原稿の外へ出たときも見張りをやめる。出た知らせは遅れて届くことがあるので、戻す直前にも見る
  */
 
 /** 押してから、これより後に外れた焦点は、作者が移したものとして触らない */
@@ -28,6 +30,8 @@ export const PRESS_FOCUS_WINDOW_MS = 200;
 export const HELD_FOCUS_WINDOW_MS = 60;
 /** 字を打ってから、これより後に外れた焦点は触らない（Mac の測りでは2〜6ミリ秒。打つ間に出た窓から取り返さないよう短くする） */
 export const TYPE_FOCUS_WINDOW_MS = 40;
+/** Ctrl+B・⌘B のあと、この間の入力は全部、過ぎていれば最初の1つだけを見張る（列が出来るまでに何字か打てるため） */
+export const CHORD_WATCH_MS = 1500;
 /** 外れてから戻すまでの間。続けて届く焦点の行き来が済むのを待つ */
 export const PRESS_FOCUS_BACK_MS = 30;
 
@@ -41,6 +45,27 @@ function keepPressFocus(win, onBack) {
   let field = null;
   let typedAt = null;
   let typedField = null;
+  let chordAt = null;
+  // Ctrl+B・⌘B のあとの入力か。間があいていれば、この入力で見張りを使い切る
+  function afterChord() {
+    if (chordAt === null) return false;
+    if (win.performance.now() - chordAt >= ${CHORD_WATCH_MS}) chordAt = null;
+    return true;
+  }
+  // 焦点を失った画面の setTimeout は、約1秒おきに間引かれることがある（Mac で1回、1字も入らなかった）。間引かれない便で待つ
+  function afterWait(run) {
+    const from = win.performance.now();
+    const channel = new win.MessageChannel();
+    channel.port1.onmessage = function () {
+      if (win.performance.now() - from < ${PRESS_FOCUS_BACK_MS}) {
+        channel.port2.postMessage(0);
+        return;
+      }
+      channel.port1.close();
+      run();
+    };
+    channel.port2.postMessage(0);
+  }
   function writable(target) {
     if (!target || !target.tagName) return false;
     // 右の線の欄（#rline）は contenteditable でなく、EditContext の付いた div
@@ -61,7 +86,8 @@ function keepPressFocus(win, onBack) {
   win.addEventListener('pointerdown', function (event) {
     const plain = event.button === 0 && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey;
     const had = doc.hasFocus();
-    field = had ? heldField(event.target) : null;
+    const watched = afterChord();
+    field = had && watched ? heldField(event.target) : null;
     arrived = had;
     pressedAt = plain && (!had || field) ? win.performance.now() : null;
     pressLimit = had ? ${HELD_FOCUS_WINDOW_MS} : ${PRESS_FOCUS_WINDOW_MS};
@@ -77,10 +103,13 @@ function keepPressFocus(win, onBack) {
   }, true);
   win.addEventListener('keydown', function (event) {
     const active = doc.activeElement;
+    // 日本語入力が入っていると、key は B にならない
+    if ((event.ctrlKey || event.metaKey) && (event.code === 'KeyB' || event.key === 'b' || event.key === 'B')) chordAt = win.performance.now();
+    const watched = !event.ctrlKey && !event.metaKey && event.key !== 'Shift' && afterChord();
     const types = !event.ctrlKey && !event.metaKey && !event.altKey && typesInto(event.key, active);
     // 窓や別の画面を開くキーかもしれない。ただの字なら、そのまま見張る
     if (!types) pressedAt = null;
-    typedField = types && doc.hasFocus() && writable(active) ? active : null;
+    typedField = types && watched && doc.hasFocus() && writable(active) ? active : null;
     typedAt = typedField ? win.performance.now() : null;
     if (typedField && pressedAt === null) left = false;
   }, true);
@@ -93,11 +122,11 @@ function keepPressFocus(win, onBack) {
     pressedAt = null;
     typedAt = null;
     if (!back || left) return;
-    win.setTimeout(function () {
+    afterWait(function () {
       if (left || doc.hasFocus() || !back.isConnected || doc.visibilityState === 'hidden') return;
       back.focus({ preventScroll: true });
       onBack();
-    }, ${PRESS_FOCUS_BACK_MS});
+    });
   });
 }
 `;
