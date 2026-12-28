@@ -242,6 +242,7 @@ import {
   describeExecutionClaim,
   findExecutionClaim,
 } from "../core/chatExecutionClaim";
+import { pcMemoryRest } from "../core/pcMemoryHelp";
 import { findTextRange } from "../core/textLocate";
 import { applyChatEdit, readChatEditTarget } from "./applyChatEdit";
 import {
@@ -2614,6 +2615,8 @@ export class WorkChatPanel implements vscode.WebviewViewProvider {
         - **創作の相談は見ない**（「主人公が作戦を実行します」のような作品の話を、
           操作の言い切りと取り違えない）。操作の相談か、作業を頼まれた回だけ
       */
+      const rest = pcMemoryRest(guide.help.faq, answer.reply);
+      if (rest) this.postAll({ type: "note", message: rest });
       const claim =
         !others.run && (guide.topic !== "craft" || intended)
           ? findExecutionClaim(answer.reply)

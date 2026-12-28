@@ -125,6 +125,20 @@ afterEach(() => {
   workspace.getConfiguration = originalConfig;
 });
 
+describe("パソコンが重いときの答え", () => {
+  test.each([
+    ["AIを使っていないのにメモリーが足りません", "手元のAIのモデルを解放してみてください。", 1],
+    ["パソコンが重いです", "モデル、ほかのソフト、スタートアップ、再起動の順に確かめてください。", 0],
+    ["主人公のパソコンが重い場面を面白くしたい", "日常のいらだちとして描けます。", 0],
+  ])("%s：残りの段を添えるのは、答えに抜けたときだけ", async (question, answer, count) => {
+    response.text = reply(answer);
+    const h = harness();
+    await ask(h.panel, question);
+    expect(h.posted.find((m) => m.type === "answer")?.reply).toBe(answer);
+    expect(h.posted.filter((m) => m.type === "note" && m.message?.includes("スタートアップ"))).toHaveLength(count);
+  });
+});
+
 describe("実行したふりの答え", () => {
   test("再現：旧名で頼まれて「診断を実行します」と答え、ボタンが無い回は、断りを添える", async () => {
     const answerText = "承知いたしました。ターゲット読者診断を実行します。";

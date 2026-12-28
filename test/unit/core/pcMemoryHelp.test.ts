@@ -3,7 +3,7 @@ import { CHANGELOG_FEATURES } from "../../../src/core/data/changelogFeatures";
 import { HELP_FAQ } from "../../../src/core/data/helpFaq";
 import { findAction } from "../../../src/core/actionTree";
 import { selectHelpMaterials, type HelpData } from "../../../src/core/helpMaterials";
-import { PC_MEMORY_HELP, asksAboutHeavyPc } from "../../../src/core/pcMemoryHelp";
+import { PC_MEMORY_HELP, asksAboutHeavyPc, pcMemoryRest } from "../../../src/core/pcMemoryHelp";
 import { workChatFeatureGuide } from "../../../src/core/workChatMaterials";
 
 /** 「パソコンが重い」への説明（作者の決定 D0120。設計書6.27.9） */
@@ -45,6 +45,21 @@ describe("機械が重い問いに当たる", () => {
     expect(at.every((index) => index >= 0)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
     expect(PC_MEMORY_HELP.body).toContain("原因は1つとは限りません");
+  });
+});
+
+describe("AI が途中の段で答えを終えたら、残りの段を添える", () => {
+  const titles = [PC_MEMORY_HELP.title];
+  test("1段目だけの答えには、2〜4段目を順に添える", () => {
+    const rest = pcMemoryRest(titles, "手元のAIのモデルを解放してみてください。") ?? "";
+    expect(rest.split("\n").slice(1).map((line) => line.slice(0, 2))).toEqual(["2.", "3.", "4."]);
+    expect(rest).not.toContain("{{");
+  });
+  test("最後の段まで答えていれば添えない", () => {
+    expect(pcMemoryRest(titles, "モデル、ほかのソフト、スタートアップ、再起動の順に")).toBeUndefined();
+  });
+  test("この説明を渡していない問いでは添えない", () => {
+    expect(pcMemoryRest(["ほかの質問"], "モデルを下ろす")).toBeUndefined();
   });
 });
 

@@ -11,12 +11,25 @@ import type { HelpFaqItem } from "./helpMaterials";
 export const PC_MEMORY_HELP: HelpFaqItem = {
   title: "パソコンが重い・メモリーが足りない・AIを使っていないのに重いときは？",
   body:
-    "原因は1つとは限りません。次の順に確かめてください。\n" +
+    "原因は1つとは限りません。1つ目だけでは軽くならないことも多いので、次の4つを4つとも、この順に確かめてください。\n" +
     "1. 手元のAI（Ollama・LM Studio）のモデルが載ったままになっていないか。使い終わったあとも、しばらくメモリーに残ることがあります。次の場所で、載っているモデルを見て下ろせます：{{道:手元のAIモデル解放}}。Strata のモデルは、Strata のアプリで下ろします\n" +
     "2. 統合小説執筆環境のほかに、手元のAIを呼ぶソフトが動いていないか。動いていると、下ろしてもまた載ることがあります\n" +
     "3. 使わないソフトが、パソコンの起動と一緒に動いていないか。Windows なら「設定」→「アプリ」→「スタートアップ」で切れます\n" +
     "4. それでも軽くならなければ、Windows の［再起動］を試してください。［シャットダウン］では、前の状態の一部が残ることがあります",
 };
+
+/**
+ * 答えに抜けた段があれば、2段目からを決まった文で返す（無ければ undefined）。
+ *
+ * 説明を渡しても、AI は1段目（モデルを下ろす）だけで答えを終えやすい（2026-12-28、gemma4:26b で
+ * 「メモリーが足りない」は7回とも）。頼み方では直らなかったので、作者の決めた4段はコードが守る
+ */
+export function pcMemoryRest(faqTitles: readonly string[], reply: string): string | undefined {
+  if (!faqTitles.includes(PC_MEMORY_HELP.title)) return undefined;
+  if (/スタートアップ|自動起動/.test(reply) && /再起動/.test(reply)) return undefined;
+  const rest = PC_MEMORY_HELP.body.split("\n").filter((line) => /^[2-4]\. /.test(line));
+  return `モデルを下ろしても軽くならないときは、次も順に確かめてください。\n${rest.join("\n")}`;
+}
 
 /** 機械の話だと分かる主語。「PC」は英字の並び（NPC など）の中では拾わない */
 const MACHINE =

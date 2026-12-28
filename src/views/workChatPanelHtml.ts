@@ -299,7 +299,7 @@ button.secondary {
 }
 #empty { padding: 16px 10px; color: var(--vscode-descriptionForeground); line-height: 1.8; }
 #empty ul { margin: 6px 0 0; padding-left: 18px; }
-.note { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 6px; }
+.note { font-size: 12px; color: var(--vscode-descriptionForeground); margin-top: 6px; white-space: pre-line; }
 .edit {
   margin-top: 8px;
   border: 1px solid var(--vscode-focusBorder);
