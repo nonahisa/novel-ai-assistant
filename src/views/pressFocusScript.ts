@@ -1,5 +1,5 @@
 /**
- * 打つ欄を押した直後に、画面が焦点を失ったら、打つ欄へ戻す小さな部品（2026-12-28）。
+ * 打つ欄を押した直後・字を打った直後に、画面が焦点を失ったら、打つ欄へ戻す小さな部品（2026-12-28）。
  *
  * ここが返すのは **WebView の中へ埋める JavaScript の文字列**（`focusReportScript.ts` と同じ置き方）。
  * 文字列の中にはバッククォートも `${` も置かない。
@@ -13,10 +13,16 @@
  *
  * 戻すのは、押してすぐに外れたときの1回だけ。もとから焦点を持っていた画面では、打つ欄の字の所を押したときに限る。ボタンやリンク・修飾キーつき・右クリックは、
  * 押した先で窓や別の画面が開くことがあるので触らない
+ *
+ * **押さずにそのまま打ち続けたときも外れる**（Mac。Ctrl+B で初めて出る列に WebView の区画が開いているとき。1字目を打った
+ * 2〜6ミリ秒あとに外れ、2字目から入らない）。字を打つキーの直後に外れたときも、1回だけ戻す。字を打つキーは窓も別の画面も
+ * 開かないので、直後に外れたのは作者が移したのではない。Tab・Esc・F キー・修飾キーつきは、移すことがあるので触らない
  */
 
 /** 押してから、これより後に外れた焦点は、作者が移したものとして触らない */
 export const PRESS_FOCUS_WINDOW_MS = 200;
+/** 字を打ってから、これより後に外れた焦点は触らない（Mac の測りでは2〜6ミリ秒。打つ間に出た窓から取り返さないよう短くする） */
+export const TYPE_FOCUS_WINDOW_MS = 60;
 /** 外れてから戻すまでの間。続けて届く焦点の行き来が済むのを待つ */
 export const PRESS_FOCUS_BACK_MS = 30;
 
@@ -26,11 +32,18 @@ function keepPressFocus(win, onBack) {
   let pressedAt = null;
   let arrived = false;
   let field = null;
+  let typedAt = null;
+  let typedField = null;
   function writable(target) {
     if (!target || !target.tagName) return false;
     // 右の線の欄（#rline）は contenteditable でなく、EditContext の付いた div
     return target.isContentEditable === true || !!target.editContext || target.tagName === 'TEXTAREA' ||
       (target.tagName === 'INPUT' && (target.type === 'text' || target.type === 'search'));
+  }
+  // 打つ欄の中だけで済むキーか（変換中の字は Process で届く）
+  function typesInto(key) {
+    return typeof key === 'string' && (key.length === 1 || key === 'Process' || key === 'Enter' || key === 'Backspace' ||
+      key === 'Delete' || key.indexOf('Arrow') === 0);
   }
   // もとから焦点のある打つ欄の、字の所を押したか。リンクや絵などの部品は、別の画面を開くことがあるので外す
   function heldField(target) {
@@ -52,14 +65,21 @@ function keepPressFocus(win, onBack) {
   }, true);
   win.addEventListener('keydown', function (event) {
     // 窓や別の画面を開くキーかもしれない。ただの字なら、そのまま見張る
-    if (event.ctrlKey || event.metaKey || event.altKey) pressedAt = null;
+    const chord = event.ctrlKey || event.metaKey || event.altKey;
+    if (chord) pressedAt = null;
+    const active = doc.activeElement;
+    typedField = !chord && typesInto(event.key) && doc.hasFocus() && writable(active) ? active : null;
+    typedAt = typedField ? win.performance.now() : null;
   }, true);
   win.addEventListener('blur', function (event) {
     if (event.target !== win) return;
-    const back = field;
-    const quick = pressedAt !== null && arrived && win.performance.now() - pressedAt < ${PRESS_FOCUS_WINDOW_MS};
+    const now = win.performance.now();
+    const pressed = pressedAt !== null && arrived && now - pressedAt < ${PRESS_FOCUS_WINDOW_MS};
+    const typed = typedAt !== null && now - typedAt < ${TYPE_FOCUS_WINDOW_MS};
+    const back = pressed ? field : typed ? typedField : null;
     pressedAt = null;
-    if (!quick || !back) return;
+    typedAt = null;
+    if (!back) return;
     win.setTimeout(function () {
       if (doc.hasFocus() || !back.isConnected || doc.visibilityState === 'hidden') return;
       back.focus({ preventScroll: true });

@@ -3350,7 +3350,7 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   */
   ${KEEP_PRESS_FOCUS_SOURCE}
   keepPressFocus(window, function () {
-    vscode.postMessage({ type: "log", text: "原稿エディタ：押した直後に焦点が外れたので、打つ欄へ戻しました" });
+    vscode.postMessage({ type: "log", text: "原稿エディタ：押した直後か打った直後に焦点が外れたので、打つ欄へ戻しました" });
   });
 
   let pointerPressing = false;

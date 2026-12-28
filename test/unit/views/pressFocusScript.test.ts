@@ -3,7 +3,7 @@
  * 埋め込む JavaScript を、作り物の窓の上で動かす。画面での動きは `test/e2e/menuFocusReturn.test.ts`
  */
 import { describe, expect, it } from "vitest";
-import { KEEP_PRESS_FOCUS_SOURCE, PRESS_FOCUS_BACK_MS, PRESS_FOCUS_WINDOW_MS } from "../../../src/views/pressFocusScript";
+import { KEEP_PRESS_FOCUS_SOURCE, PRESS_FOCUS_BACK_MS, PRESS_FOCUS_WINDOW_MS, TYPE_FOCUS_WINDOW_MS } from "../../../src/views/pressFocusScript";
 
 function setup() {
   const listeners = new Map<string, ((event: unknown) => void)[]>();
@@ -100,6 +100,61 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
     s.lose();
     s.pass(PRESS_FOCUS_BACK_MS);
     expect(s.compose.focusCalls).toBe(1);
+  });
+
+  it.each(["a", "Process", "Backspace", "Enter", "ArrowLeft"])("押さずに打った直後（%s）に外れたら、打つ欄へ1回だけ戻す（Ctrl+B で左の列を開いて打ち続けた形）", (key) => {
+    const s = setup();
+    s.hold(s.compose);
+    s.fire("keydown", { key: "b", ctrlKey: true });
+    s.pass(800);
+    s.fire("keydown", { key });
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+    expect(s.logged()).toBe(1);
+    // 次に外れたのは、打った直後ではない
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+  });
+
+  it.each([
+    ["窓を開くことがあるキー（Ctrl+字）", { key: "b", ctrlKey: true }],
+    ["⌘ のキー", { key: "b", metaKey: true }],
+    ["Alt のキー", { key: "b", altKey: true }],
+    ["Tab", { key: "Tab" }],
+    ["Esc", { key: "Escape" }],
+    ["F キー", { key: "F1" }],
+    ["修飾キーだけ", { key: "Meta" }],
+  ])("%sの直後に外れたときは戻さない", (_name, event) => {
+    const s = setup();
+    s.hold(s.compose);
+    // 先に打った字の見張りも、ここで終わる
+    s.fire("keydown", { key: "a" });
+    s.fire("keydown", event);
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(0);
+  });
+
+  it("打ってから間があって外れた・打つ欄でない所で打ったときは戻さない", () => {
+    const late = setup();
+    late.hold(late.compose);
+    late.fire("keydown", { key: "a" });
+    late.pass(TYPE_FOCUS_WINDOW_MS);
+    late.lose();
+    late.pass(PRESS_FOCUS_BACK_MS);
+    expect(late.compose.focusCalls).toBe(0);
+    const button = setup();
+    const one = button.element({ tagName: "BUTTON" });
+    button.hold(one);
+    button.fire("keydown", { key: "a" });
+    button.pass(4);
+    button.lose();
+    button.pass(PRESS_FOCUS_BACK_MS);
+    expect(one.focusCalls).toBe(0);
   });
 
   it.each([
