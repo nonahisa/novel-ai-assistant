@@ -192,3 +192,42 @@ describe("捨てるもの", () => {
     expect(advice?.examples).toHaveLength(1);
   });
 });
+
+describe("語尾だけの短い言い換え（「た。→る。」）は、どの文のことか分かる形だけを出す", () => {
+  const examplesOf = (quote: string, from: string, to: string, sentences?: string[]) =>
+    parseFindingAdvice(JSON.stringify({ point: "語尾が続きます。", examples: [{ from, to }] }), {
+      quote,
+      ...(sentences ? { monotony: { ending: "た。", sentences } } : {}),
+    })?.examples;
+
+  test.each([
+    ["　雨の中、窓を見ていた。", "いた", "いる", "窓を見ていた", "窓を見ている"],
+    ["　部屋は静かだった。", "だった。", "だ。", "部屋は静かだった。", "部屋は静かだ。"],
+    ["　長い長い坂の上にある古い時計塔を見ていた。", "いた。", "いる。", "にある古い時計塔を見ていた。", "にある古い時計塔を見ている。"],
+  ])("「%s」の「%s」", (quote, from, to, longFrom, longTo) => {
+    expect(examplesOf(quote, from, to)).toEqual([{ from: longFrom, to: longTo }]);
+    expect(quote).toContain(longFrom);
+  });
+
+  test.each([
+    ["　彼は駅まで走った。", "た。", "る。"],
+    ["　手紙を書いた。", "た。", "る。"],
+    ["　友だちと話した。", "した。", "する。"],
+  ])("つなぐと「走っる」のような形になりうるものは出さない：%s", (quote, from, to) => {
+    expect(examplesOf(quote, from, to)).toEqual([]);
+  });
+
+  test("一文の中に2か所あって決められなければ出さない", () => {
+    expect(examplesOf("　見ていた。待っていた。", "いた。", "いる。")).toEqual([]);
+  });
+
+  test("語尾単調：同じ終わりの文が並んでいて、どの文か決められなければ出さない", () => {
+    expect(examplesOf("雨を見ていた。", "いた。", "いる。", ["雨を見ていた。", "彼を待っていた。"])).toEqual([]);
+    expect(examplesOf("雨を見ていた。", "いた。", "いる。", ["雨を見ていた。", "彼は走った。"])).toEqual([{ from: "雨を見ていた。", to: "雨を見ている。" }]);
+  });
+
+  test("短くても語として読めるもの・漢字を含むものは、そのまま出す", () => {
+    expect(examplesOf("　彼は駅まで走った。", "走った。", "走る。")).toEqual([{ from: "走った。", to: "走る。" }]);
+    expect(examplesOf("　彼は駅まで走った。", "駅", "停留所")).toEqual([{ from: "駅", to: "停留所" }]);
+  });
+});

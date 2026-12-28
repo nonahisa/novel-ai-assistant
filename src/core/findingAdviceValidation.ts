@@ -21,6 +21,7 @@ import {
  *        **案の名前だけのもの**（「Aの方向」）、前後の段落の写しは捨てる
  *      - 上限を超えるものは**切らずに捨てる**——切った言い換えは文として壊れている
  *      - 3つ目以降は捨てる
+ *      - 「た。→る。」のように語尾だけのものは、どの文のことか分からないので捨てる。前の字をつないで正しい形になるものだけ、添えて出す
  *      - 語尾単調の指摘では、言い換えても**語尾が同じまま**のものは捨てる
  *        （`from` は続いている文のどれか1つの中にあればよい）
  *   3. 「直す必要は薄い」と答えたら、言い換えは出さない（指示と食い違う組み合わせ）
@@ -132,7 +133,36 @@ function readExample(
   if (isEmptyAnswer(to)) return undefined;
   if (ABSTRACT_OPTION_PATTERNS.some((pattern) => pattern.test(to))) return undefined;
   if (copiesNeighbor(to, neighbors)) return undefined;
-  return { from, to };
+  if (!ENDING_ONLY.test(from)) return { from, to };
+  return widenEnding(from, to, monotony ? monotony.sentences : [material.quote], monotony !== undefined);
+}
+
+/** 「た。」「いた」のように、語尾の数文字だけの写し。これだけ見せても、どの文のことか分からない */
+const ENDING_ONLY = /^[ぁ-ん]{1,3}[。！？]*$/u;
+/** 語尾だけの言い換えの前に添える字数の上限 */
+const ENDING_LEAD_MAX_CHARS = 12;
+
+/**
+ * 語尾だけの言い換えに、すぐ前の字（読点か文の頭まで）を両側へ同じだけ添える（「いた。→いる。」→「見ていた。→見ている。」）。
+ *
+ * 添えるのは、つないでも必ず日本語になる形だけ。「走った」の「た→る」につなぐと「走っる」になるので、
+ * 活用で前の字が変わりうるものは捨てる。当たる所が2つ以上のときも、どれのことか決められないので捨てる
+ */
+function widenEnding(from: string, to: string, sentences: readonly string[], atEnd: boolean): FindingAdviceExample | undefined {
+  const leads: string[] = [];
+  for (const sentence of sentences) {
+    const bare = atEnd ? withoutStop(from) : from;
+    const body = atEnd ? withoutStop(sentence) : sentence;
+    for (let at = body.indexOf(bare); at >= 0; at = body.indexOf(bare, at + 1)) {
+      if (!atEnd || at + bare.length === body.length) leads.push(body.slice(0, at));
+    }
+  }
+  if (leads.length !== 1) return undefined;
+  const near = leads[0].split(/[、。！？「」『』\s]/u).at(-1) ?? "";
+  const lead = [...near].slice(-ENDING_LEAD_MAX_CHARS).join("");
+  const joins = (/[てで]$/u.test(lead) && from.startsWith("い") && to.startsWith("い")) ||
+    (/[^っん]$/u.test(lead) && from.startsWith("だった") && /^(だ|である|な)/u.test(to));
+  return joins ? { from: lead + from, to: lead + to } : undefined;
 }
 
 /**
