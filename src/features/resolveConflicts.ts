@@ -150,6 +150,11 @@ export function useConflictProvider(
   registeredProvider = provider;
 }
 
+/** 画面へ登録してある見比べ用の置き場（退避の文の画面が借りる。`strandedDraftCompare.ts`） */
+export function registeredConflictProvider(): ConflictContentProvider | undefined {
+  return registeredProvider;
+}
+
 export interface WalkConflictsOptions {
   run?: GitCommandRunner;
   /** 省略時は `useConflictProvider` で登録されたものを使う */

@@ -155,6 +155,37 @@ describe("外すのは作品フォルダーの直下だけ", () => {
   });
 });
 
+describe("同期の退避から取り出した文（設計書5.5.18 ①）も、変換前の写しと同じに外す", () => {
+  const TAKEN = previousVersionFileNames("第1話 出会い.txt", new Date(2026, 11, 24, 3, 36), 2, "退避の文");
+
+  test("名前に、いつの退避かが入る。話数は読める（外し忘れると話になる）", () => {
+    expect(TAKEN).toEqual([
+      "第1話 出会い（退避の文 2026-12-24 0336）.txt",
+      "第1話 出会い（退避の文 2026-12-24 0336 2）.txt",
+    ]);
+    expect(parseEpisodeFileName(TAKEN[0]).chapterStart).toBe(1);
+  });
+
+  test.each(TAKEN)("%s は、作品からの道でも書庫の根からの道でも話に数えない", async (name) => {
+    const relative = `${PREVIOUS_VERSIONS_DIR}/${name}`;
+    put("作品B/第1話 出会い.txt");
+    put(relative);
+    put(`作品B/${relative}`);
+    expect((await scanWork(work)).episodes).toHaveLength(1);
+    for (const one of [relative, `作品B/${relative}`]) {
+      expect(isBodyChangePath(one)).toBe(false);
+      expect(isEpisodeBodyRelPath(one)).toBe(false);
+      expect(isEpisodeFilePath(work.folderPath, workPaths(work).settings, join(work.folderPath, ...one.split("/")))).toBe(false);
+    }
+    const bytes = zipSync({
+      "作品A/第1話 出会い.txt": strToU8("○駅前\n"),
+      "作品B/第1話 別れ.txt": strToU8("○駅前\n"),
+      [`作品B/${relative}`]: strToU8("◯駅前\n"),
+    });
+    expect(inspectWorkZip(bytes, "二作.zip").skipped).toEqual([`作品B/${relative}`]);
+  });
+});
+
 test("書庫の走査：写しのフォルダーを子の作品にしない・登録前の話数にも数えない", async () => {
   put("第1話 出会い.txt");
   put(COPY_REL);

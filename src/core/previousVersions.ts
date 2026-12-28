@@ -49,8 +49,14 @@ export function isPreviousVersionsPath(relative: string): boolean {
   return isFolderName(relative.split(/[\\/]+/)[0] ?? "") || isPreviousVersionCopy(relative);
 }
 
+/**
+ * 括弧の中に書く、何の写しか。「退避の文」は、同期の退避から取り出した文（設計書5.5.18 ①）。
+ * 足すときは、すぐ下の形にも足す（足さないと、書庫の根から数える所で話に見える）
+ */
+export type PreviousVersionLabel = "変換前" | "退避の文";
+
 /** 下の `previousVersionFileNames` が作る名前の形 */
-const COPY_NAME = /（変換前 \d{4}-\d{2}-\d{2} \d{4}(?: \d+)?）\.[^.]+$/;
+const COPY_NAME = /（(?:変換前|退避の文) \d{4}-\d{2}-\d{2} \d{4}(?: \d+)?）\.[^.]+$/;
 
 /**
  * 道の根が作品フォルダーとは限らない所で、写しのファイルを見分ける（同期で変わったファイルの件数
@@ -78,16 +84,17 @@ export const PREVIOUS_VERSION_NAME_TRIES = 100;
 export function previousVersionFileNames(
   fileName: string,
   at: Date,
-  tries: number = PREVIOUS_VERSION_NAME_TRIES
+  tries: number = PREVIOUS_VERSION_NAME_TRIES,
+  label: PreviousVersionLabel = "変換前"
 ): string[] {
   const extension = path.extname(fileName);
   const stem = fileName.slice(0, fileName.length - extension.length);
   const stamp =
     `${at.getFullYear()}-${pad2(at.getMonth() + 1)}-${pad2(at.getDate())} ` +
     `${pad2(at.getHours())}${pad2(at.getMinutes())}`;
-  const names = [`${stem}（変換前 ${stamp}）${extension}`];
+  const names = [`${stem}（${label} ${stamp}）${extension}`];
   for (let n = 2; n <= tries; n += 1) {
-    names.push(`${stem}（変換前 ${stamp} ${n}）${extension}`);
+    names.push(`${stem}（${label} ${stamp} ${n}）${extension}`);
   }
   return names;
 }

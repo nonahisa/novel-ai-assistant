@@ -95,12 +95,13 @@ describe.each(PLACE_SHAPES)("取り残された書きかけがある置き場（
     expectKept();
   });
 
-  test("［退避の文を見る］で、VS Code のスタッシュの一覧を開く。次の同期では、もう知らせない", async () => {
+  test("［退避の文を見る］で、残っている話を選ぶ一覧を出す。次の同期では、もう知らせない", async () => {
     strand(EPISODE, episode(DRAFT));
     two.here.write(OTHER_EPISODE, "書き足した。\n");
     screen.answers.push("退避の文を見る");
     await sync();
-    expect(screen.executed.map((one) => one.command)).toContain("git.stashView");
+    await vi.waitFor(() => expect(screen.quickPicks.map((one) => one.title)).toContain("退避の文"));
+    expect(screen.quickPicks.at(-1)?.items.map((one) => one.label)).toEqual(["第1話", "$(close) 取りやめる"]);
 
     screen.shown.length = 0;
     two.here.write(OTHER_EPISODE, "もっと書き足した。\n");

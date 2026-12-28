@@ -32,10 +32,13 @@ export async function parkStrandedAutostash(cwd: string, run: GitCommandRunner):
   return (await run(["merge", "--quit"], cwd, TIMEOUT_MS)).code === 0;
 }
 
-/** 一覧にある、製品の取り込みが作った退避の番号（記録の名前）。作者やほかの道具が作った退避は入れない */
-export async function listAutostashes(cwd: string, run: GitCommandRunner): Promise<string[]> {
+/**
+ * 一覧にある、製品の取り込みが作った退避の番号（記録の名前。新しい順）。作者やほかの道具が作った退避は入れない。
+ * 一覧を読めなければ undefined（「無い」と決めない）
+ */
+export async function listAutostashes(cwd: string, run: GitCommandRunner): Promise<string[] | undefined> {
   const listed = await run(["stash", "list", "-z", "--format=%H %gs"], cwd, TIMEOUT_MS);
-  if (listed.code !== 0) return [];
+  if (listed.code !== 0) return undefined;
   return splitNul(listed.stdout)
     .filter((line) => line.slice(line.indexOf(" ") + 1) === AUTOSTASH_LABEL)
     .map((line) => line.slice(0, line.indexOf(" ")));
@@ -76,6 +79,13 @@ export async function storiesLeftInStash(
     if (added.some((line) => line.trim() !== "" && !present.has(line))) left.push(story);
   }
   return left;
+}
+
+/** その退避を作った時刻。読めなければ undefined */
+export async function autostashTime(cwd: string, id: string, run: GitCommandRunner): Promise<Date | undefined> {
+  const shown = await run(["show", "-s", "--format=%ct", id], cwd, TIMEOUT_MS);
+  const seconds = Number(shown.stdout.trim());
+  return shown.code === 0 && seconds > 0 ? new Date(seconds * 1000) : undefined;
 }
 
 /** 改行の形（CRLF・LF）の違いは、違う文とみなさない */

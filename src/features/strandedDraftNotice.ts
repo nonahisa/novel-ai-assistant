@@ -10,9 +10,7 @@ import type { RejectionStore } from "./pushRejectionMemory";
 
 /** 知らせに並べる話の数 */
 const SHOWN = 3;
-/** VS Code の Git の「スタッシュの表示...」。退避の中身を、話ごとに見られる */
-const SHOW_STASH_COMMAND = "git.stashView";
-const SHOW_STASH = "退避の文を見る";
+const SHOW_DRAFTS = "退避の文を見る";
 
 /** 調べ終えた退避の番号の覚え。起動し直しても残す（同じ退避を何度も知らせない・開くたびに中身を調べ直さない） */
 class LeftDraftMemory {
@@ -77,7 +75,7 @@ export async function noticeLeftDrafts(cwd: string, run: GitCommandRunner): Prom
 }
 
 async function checkLeftDrafts(cwd: string, run: GitCommandRunner): Promise<void> {
-  const fresh = (await listAutostashes(cwd, run)).filter((id) => !leftDraftMemory.has(id));
+  const fresh = ((await listAutostashes(cwd, run)) ?? []).filter((id) => !leftDraftMemory.has(id));
   if (fresh.length === 0) return;
   const root = await readRepoTop(cwd, run);
   const stories = new Set<string>();
@@ -98,10 +96,13 @@ async function checkLeftDrafts(cwd: string, run: GitCommandRunner): Promise<void
       "前の同期のとき、原稿に戻っていない書きかけがありました" +
         `（${names.join("、")}${stories.size > SHOWN ? ` ほか${stories.size - SHOWN}話` : ""}）。` +
         "消えていません。git の退避（スタッシュ）に残っていて、いまの原稿は変えていません。",
-      SHOW_STASH
+      SHOW_DRAFTS
     ),
     async (picked) => {
-      if (picked === SHOW_STASH) await vscode.commands.executeCommand(SHOW_STASH_COMMAND);
+      if (picked !== SHOW_DRAFTS) return;
+      // git を動かす部品まで読むので、起動時に読まれないよう押されてから読み込む（ブラウザ版はここへ来ない）
+      const { chooseLeftDraft } = await import("./strandedDraftCompare.js");
+      await chooseLeftDraft(cwd, run);
     },
     { label: "原稿に戻っていない書きかけの案内" }
   );

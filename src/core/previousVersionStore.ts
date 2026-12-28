@@ -5,8 +5,10 @@ import { pathExists } from "./fileSystem";
 import { hashBytes } from "./hash";
 import {
   PREVIOUS_VERSIONS_DIR,
+  PREVIOUS_VERSION_NAME_TRIES,
   previousVersionFileNames,
   previousVersionsFolder,
+  type PreviousVersionLabel,
 } from "./previousVersions";
 
 export type PreviousVersionResult =
@@ -30,6 +32,8 @@ export async function keepPreviousVersion(input: {
   episodePath: string;
   bytes: Uint8Array;
   at: Date;
+  /** 名前の括弧に書く、何の写しか。省けば「変換前」 */
+  label?: PreviousVersionLabel;
 }): Promise<PreviousVersionResult> {
   const folder = previousVersionsFolder(input.workFolder);
   try {
@@ -38,7 +42,12 @@ export async function keepPreviousVersion(input: {
     return { ok: false, detail: `「${PREVIOUS_VERSIONS_DIR}」フォルダーを作れませんでした（${messageOf(error)}）` };
   }
 
-  for (const name of previousVersionFileNames(path.basename(input.episodePath), input.at)) {
+  for (const name of previousVersionFileNames(
+    path.basename(input.episodePath),
+    input.at,
+    PREVIOUS_VERSION_NAME_TRIES,
+    input.label
+  )) {
     const target = path.join(folder, name);
     try {
       if (await pathExists(target)) continue;

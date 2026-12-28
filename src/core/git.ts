@@ -45,6 +45,11 @@ export interface GitRunOptions {
   maxOutput?: number;
   /** 出力を原稿の文として読む（Shift_JIS も見分ける）。無ければ UTF-8 */
   asManuscript?: boolean;
+  /**
+   * 出力のバイトを変えずに受け取る。`stdout` の1字が1バイト（`bytesOfOutput` で戻す）。
+   * 原稿を別のファイルへ写すときに使う（字に直すと、元の文字コードと改行へ戻せない）
+   */
+  asBytes?: boolean;
 }
 
 /** テストで差し替えるための実行口 */
@@ -54,6 +59,11 @@ export type GitCommandRunner = (
   timeoutMs: number,
   options?: GitRunOptions
 ) => Promise<GitCommandResult>;
+
+/** `asBytes` で受け取った出力を、元のバイトに戻す */
+export function bytesOfOutput(stdout: string): Uint8Array {
+  return Uint8Array.from(stdout, (one) => one.charCodeAt(0));
+}
 
 /** ローカルだけで完結する問い合わせの上限。すぐ返るはず */
 const LOCAL_TIMEOUT_MS = 10_000;
@@ -130,7 +140,11 @@ const runGitOnce: GitCommandRunner = (args, cwd, timeoutMs, options) =>
         encoding: "buffer",
       },
       (error, rawOut, rawErr) => {
-        const stdout = options?.asManuscript ? decodeBytes(rawOut).text : rawOut.toString("utf8");
+        const stdout = options?.asBytes
+          ? rawOut.toString("latin1")
+          : options?.asManuscript
+            ? decodeBytes(rawOut).text
+            : rawOut.toString("utf8");
         const stderr = rawErr.toString("utf8");
         if (error) {
           const code =
