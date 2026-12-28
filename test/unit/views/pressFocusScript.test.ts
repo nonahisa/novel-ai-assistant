@@ -3,7 +3,7 @@
  * 埋め込む JavaScript を、作り物の窓の上で動かす。画面での動きは `test/e2e/menuFocusReturn.test.ts`
  */
 import { describe, expect, it } from "vitest";
-import { KEEP_PRESS_FOCUS_SOURCE, PRESS_FOCUS_BACK_MS, PRESS_FOCUS_WINDOW_MS, TYPE_FOCUS_WINDOW_MS } from "../../../src/views/pressFocusScript";
+import { HELD_FOCUS_WINDOW_MS, KEEP_PRESS_FOCUS_SOURCE, PRESS_FOCUS_BACK_MS, PRESS_FOCUS_WINDOW_MS, TYPE_FOCUS_WINDOW_MS } from "../../../src/views/pressFocusScript";
 
 function setup() {
   const listeners = new Map<string, ((event: unknown) => void)[]>();
@@ -95,7 +95,7 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
   it("すぐ打った字が先に届いていても戻す", () => {
     const s = setup();
     s.press(s.compose);
-    s.fire("keydown", { ctrlKey: false, metaKey: false, altKey: false });
+    s.fire("keydown", { key: "a", ctrlKey: false, metaKey: false, altKey: false });
     s.pass(50);
     s.lose();
     s.pass(PRESS_FOCUS_BACK_MS);
@@ -157,6 +157,45 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
     expect(one.focusCalls).toBe(0);
   });
 
+  it.each(["押した", "打った"])("%s直後に、マウスが原稿の外へ出てから外れたときは戻さない（ほかの欄を押した）", (how) => {
+    for (const late of [false, true]) {
+      const s = setup();
+      s.hold(s.compose);
+      if (how === "押した") s.fire("pointerdown", { button: 0, target: s.compose });
+      else s.fire("keydown", { key: "a" });
+      s.pass(2);
+      // 出た知らせは、外れた知らせより遅れて届くことがある
+      if (!late) s.fire("pointerout", { relatedTarget: null });
+      s.lose();
+      if (late) s.fire("pointerout", { relatedTarget: null });
+      s.pass(PRESS_FOCUS_BACK_MS);
+      expect(s.compose.focusCalls).toBe(0);
+    }
+  });
+
+  it("原稿の中でマウスが動いただけ・前に外へ出ていただけなら、見張りを続ける", () => {
+    const s = setup();
+    s.hold(s.compose);
+    s.fire("pointerout", { relatedTarget: null });
+    s.fire("keydown", { key: "a" });
+    s.fire("pointerout", { relatedTarget: s.compose });
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(1);
+  });
+
+  it.each(["F1", "Escape", "Tab"])("押した直後に %s を押して外れたときは戻さない（窓や別の画面が開く）", (key) => {
+    const s = setup();
+    s.hold(s.compose);
+    s.fire("pointerdown", { button: 0, target: s.compose });
+    s.fire("keydown", { key });
+    s.pass(4);
+    s.lose();
+    s.pass(PRESS_FOCUS_BACK_MS);
+    expect(s.compose.focusCalls).toBe(0);
+  });
+
   it("1行の欄で Enter を押した直後に外れたときは戻さない（探す・決めるで別の画面が開くことがある）", () => {
     const s = setup();
     const search = s.element({ tagName: "INPUT", type: "search" });
@@ -177,7 +216,7 @@ describe("keepPressFocus（押した直後に外れた焦点を戻す）", () =>
       s.fire("pointerdown", { button: 0, target: link });
       s.pass(2);
     }],
-    ["焦点のある打つ欄を押して、時間がたってから外れた", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 0, target: s.compose }), s.pass(PRESS_FOCUS_WINDOW_MS))],
+    ["焦点のある打つ欄を押して、時間がたってから外れた", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 0, target: s.compose }), s.pass(HELD_FOCUS_WINDOW_MS))],
     ["焦点のある打つ欄を右クリックした", (s: ReturnType<typeof setup>) => (s.hold(s.compose), s.fire("pointerdown", { button: 2, target: s.compose }), s.pass(2))],
     ["時間がたってから外れた（作者が移した）", (s: ReturnType<typeof setup>) => (s.press(s.compose), s.pass(PRESS_FOCUS_WINDOW_MS))],
     ["ボタンを押した（窓が開くことがある）", (s: ReturnType<typeof setup>) => (s.press(s.element({ tagName: "BUTTON" })), s.pass(2))],

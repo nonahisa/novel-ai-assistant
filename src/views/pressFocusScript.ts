@@ -17,12 +17,17 @@
  * **押さずにそのまま打ち続けたときも外れる**（Mac。Ctrl+B で初めて出る列に WebView の区画が開いているとき。1字目を打った
  * 2〜6ミリ秒あとに外れ、2字目から入らない）。字を打つキーの直後に外れたときも、1回だけ戻す。字を打つキーは窓も別の画面も
  * 開かないので、直後に外れたのは作者が移したのではない。Tab・Esc・F キー・修飾キーつきは、移すことがあるので触らない
+ *
+ * **作者がほかの欄へ移ったときは取り返さない。** ほかの欄を押すにはマウスが原稿の外へ出るので、出たら見張りをやめる。
+ * 出た知らせは外れた知らせより遅れて届くことがあるので、戻す直前にも見る
  */
 
 /** 押してから、これより後に外れた焦点は、作者が移したものとして触らない */
 export const PRESS_FOCUS_WINDOW_MS = 200;
+/** もとから焦点のある打つ欄を押したとき（Mac の測りでは4ミリ秒）。押して開く画面から取り返さないよう短くする */
+export const HELD_FOCUS_WINDOW_MS = 60;
 /** 字を打ってから、これより後に外れた焦点は触らない（Mac の測りでは2〜6ミリ秒。打つ間に出た窓から取り返さないよう短くする） */
-export const TYPE_FOCUS_WINDOW_MS = 60;
+export const TYPE_FOCUS_WINDOW_MS = 40;
 /** 外れてから戻すまでの間。続けて届く焦点の行き来が済むのを待つ */
 export const PRESS_FOCUS_BACK_MS = 30;
 
@@ -30,6 +35,8 @@ export const KEEP_PRESS_FOCUS_SOURCE = `
 function keepPressFocus(win, onBack) {
   const doc = win.document;
   let pressedAt = null;
+  let pressLimit = 0;
+  let left = false;
   let arrived = false;
   let field = null;
   let typedAt = null;
@@ -43,7 +50,7 @@ function keepPressFocus(win, onBack) {
   // 打つ欄の中だけで済むキーか（変換中の字は Process で届く）。1行の欄の Enter は、探す・決めるで別の画面が開くことがある
   function typesInto(key, active) {
     return typeof key === 'string' && (key.length === 1 || key === 'Process' || key === 'Backspace' || key === 'Delete' ||
-      (key === 'Enter' && active.tagName !== 'INPUT') || key.indexOf('Arrow') === 0);
+      (key === 'Enter' && !(active && active.tagName === 'INPUT')) || key.indexOf('Arrow') === 0);
   }
   // もとから焦点のある打つ欄の、字の所を押したか。リンクや絵などの部品は、別の画面を開くことがあるので外す
   function heldField(target) {
@@ -57,6 +64,11 @@ function keepPressFocus(win, onBack) {
     field = had ? heldField(event.target) : null;
     arrived = had;
     pressedAt = plain && (!had || field) ? win.performance.now() : null;
+    pressLimit = had ? ${HELD_FOCUS_WINDOW_MS} : ${PRESS_FOCUS_WINDOW_MS};
+    left = false;
+  }, true);
+  win.addEventListener('pointerout', function (event) {
+    if (!event.relatedTarget) left = true;
   }, true);
   win.addEventListener('focus', function (event) {
     if (event.target === win) arrived = true;
@@ -64,24 +76,25 @@ function keepPressFocus(win, onBack) {
     else field = null;
   }, true);
   win.addEventListener('keydown', function (event) {
-    // 窓や別の画面を開くキーかもしれない。ただの字なら、そのまま見張る
-    const chord = event.ctrlKey || event.metaKey || event.altKey;
-    if (chord) pressedAt = null;
     const active = doc.activeElement;
-    typedField = !chord && doc.hasFocus() && writable(active) && typesInto(event.key, active) ? active : null;
+    const types = !event.ctrlKey && !event.metaKey && !event.altKey && typesInto(event.key, active);
+    // 窓や別の画面を開くキーかもしれない。ただの字なら、そのまま見張る
+    if (!types) pressedAt = null;
+    typedField = types && doc.hasFocus() && writable(active) ? active : null;
     typedAt = typedField ? win.performance.now() : null;
+    if (typedField && pressedAt === null) left = false;
   }, true);
   win.addEventListener('blur', function (event) {
     if (event.target !== win) return;
     const now = win.performance.now();
-    const pressed = pressedAt !== null && arrived && now - pressedAt < ${PRESS_FOCUS_WINDOW_MS};
+    const pressed = pressedAt !== null && arrived && now - pressedAt < pressLimit;
     const typed = typedAt !== null && now - typedAt < ${TYPE_FOCUS_WINDOW_MS};
     const back = pressed ? field : typed ? typedField : null;
     pressedAt = null;
     typedAt = null;
-    if (!back) return;
+    if (!back || left) return;
     win.setTimeout(function () {
-      if (doc.hasFocus() || !back.isConnected || doc.visibilityState === 'hidden') return;
+      if (left || doc.hasFocus() || !back.isConnected || doc.visibilityState === 'hidden') return;
       back.focus({ preventScroll: true });
       onBack();
     }, ${PRESS_FOCUS_BACK_MS});
