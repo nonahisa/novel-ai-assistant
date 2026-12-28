@@ -95,7 +95,7 @@ async function checkLeftDrafts(cwd: string, run: GitCommandRunner): Promise<void
     vscode.window.showWarningMessage(
       "前の同期のとき、原稿に戻っていない書きかけがありました" +
         `（${names.join("、")}${stories.size > SHOWN ? ` ほか${stories.size - SHOWN}話` : ""}）。` +
-        "消えていません。git の退避（スタッシュ）に残っていて、いまの原稿は変えていません。",
+        "書きかけは消えていません。いまの原稿も変えていません。",
       SHOW_DRAFTS
     ),
     async (picked) => {

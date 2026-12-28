@@ -228,6 +228,7 @@ describe.each(PLACE_SHAPES)("取り残された書きかけがある置き場（
       ["残っていた文が、もう今の本文に全部入っている", { [EPISODE]: episode(DRAFT) }, "autostash", episode(DRAFT, "六行目も直した")],
       ["作者が自分で作った退避", { [EPISODE]: episode(DRAFT) }, "あとで使う", undefined],
       ["頭に BOM のある原稿で、残っていた文が今の本文に入っている", { [EPISODE]: "\uFEFF直した一行目\n二行目\n" }, "autostash", "\uFEFF直した一行目\n二行目\n三行目\n"],
+      ["違うのが行の頭と終わりの空白だけ（並べても差分に出ない）", { [EPISODE]: episode(DRAFT) }, "autostash", episode(`　${DRAFT} `)],
     ])("%sなら、知らせない", async (_name, changes, label, now) => {
       leave(changes as Record<string, string>, label);
       if (now) two.here.write(EPISODE, now);

@@ -72,11 +72,12 @@ export async function storiesLeftInStash(
     } catch (error) {
       if (!isNotFound(error)) return undefined;
     }
-    const present = new Set(linesOf(now));
+    // 行の頭と終わりの空白は比べない。差分の画面も初めの設定では比べないので、知らせても違いが見えない
+    const present = new Set(linesOf(now).map((line) => line.trim()));
     // 頭の「+++ b/…」は足した行ではない（最初の「@@」より前にある）
     const body = diff.stdout.slice(Math.max(0, diff.stdout.indexOf("\n@@")));
-    const added = linesOf(body).filter((line) => line.startsWith("+")).map((line) => line.slice(1));
-    if (added.some((line) => line.trim() !== "" && !present.has(line))) left.push(story);
+    const added = linesOf(body).filter((line) => line.startsWith("+")).map((line) => line.slice(1).trim());
+    if (added.some((line) => line !== "" && !present.has(line))) left.push(story);
   }
   return left;
 }
