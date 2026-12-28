@@ -1,16 +1,19 @@
 /**
  * 原稿に字を打った直後・原稿を押した直後に、ほかの欄へ移ったら、続きの字は移った先に入る（設計書6.124.5）。
  *
- * 押した・打った直後に外れた焦点を原稿へ戻す部品（`views/pressFocusScript.ts`。Mac の ⌘B の形）が、作者が自分で
+ * 押した・打った直後に外れた焦点を原稿へ戻す部品（`views/chordFocusScript.ts`。製品では Mac だけに入る）が、作者が自分で
  * 移した焦点まで取り返すと、続きの字が原稿に入ってしまう。移るまでの間を「すぐ・50・150ミリ秒」に分けて見る。
  * 部品が見張るのは Ctrl+B・⌘B のあとの入力だけなので、Ctrl+B で左の列を開いた直後の入力からも見る（50・150ミリ秒。
  * 打ってから40ミリ秒のうちに別の欄を押す速さは、人には無い）。
  * 別の話のタブは、押しただけでは打つ場所に焦点が載らない（もとからの動き）。前の原稿に入らないことだけを見る
  *
- * 変換中に焦点が外れた形も見る。戻しても、変換中の字が二重にならない
+ * 変換中に焦点が外れた形も見る。戻しても、変換中の字が減らず、二重にもならない。
+ * 外れたとき、横書きの欄は変換が続いたまま、右の線の欄はそこで確定する。続きは、それぞれの続け方で送る
+ * （続いている変換へ「い」だけを送ると、外さなくても「あ」が「い」に置き換わる）
  */
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
+import { watchChordFocus } from "./support/chordFocus";
 import { clickToolButton, openEpisode } from "./support/manuscriptFrame";
 import { SIDEBAR_LAUNCH } from "./support/sidebar";
 import { withVsCode } from "./support/vscodeApp";
@@ -58,6 +61,7 @@ test.each(FACES)("打った直後・押した直後にほかの欄へ移った�
     async ({ page }) => {
       const second = await openEpisode(page, SECOND.name, "二話の本文");
       const frame = await openFace(page, FIRST, "一話の本文", id);
+      await watchChordFocus(frame);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
       const chat = await chatFrame(page);
       await page.waitForTimeout(1_500);
@@ -144,12 +148,13 @@ test.each(FACES)("打った直後・押した直後にほかの欄へ移った�
   );
 }, 240_000);
 
-test.each(FACES)("変換の1字目で焦点が外れて戻っても、変換中の字は二重にならず、続きの変換が入る：$face", async ({ id, settings }) => {
+test.each(FACES)("変換の1字目で焦点が外れて戻っても、変換中の字は減らず二重にもならず、続きの変換が入る：$face", async ({ id, settings }) => {
   await withVsCode(
     "変換中に外れた焦点",
     [FIRST],
     async ({ page }) => {
       const frame = await openFace(page, FIRST, "一話の本文", id);
+      await watchChordFocus(frame);
       await pressWorkbenchKey(page, "Control+Alt+Shift+KeyJ");
       await page.waitForTimeout(1_500);
       await pressWorkbenchKey(page, "Control+KeyB");
@@ -168,18 +173,16 @@ test.each(FACES)("変換の1字目で焦点が外れて戻っても、変換中�
       await compose("あ");
       await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
       await waitUntil(() => frame.evaluate((want) => document.hasFocus() && document.activeElement?.id === want, id), "打つ場所へ焦点が戻る", 3_000);
-      const once = await textOf(frame, id);
-      console.log(`【変換 ${id}】外れて戻ったあと「${once}」`);
-      expect(once.split("あ").length - 1, once).toBeLessThanOrEqual(1);
+      expect((await textOf(frame, id)).split("あ").length - 1).toBe(1);
+      const rest = id === "compose" ? "あい" : "い";
       await process();
-      await compose("い");
-      await compose("いう");
-      await cdp.send("Input.insertText", { text: "いう" });
+      await compose(rest);
+      await compose(`${rest}う`);
+      await cdp.send("Input.insertText", { text: `${rest}う` });
       await page.waitForTimeout(400);
       const last = await textOf(frame, id);
-      console.log(`【変換 ${id}】続きを確定「${last}」`);
-      expect(last.split("いう").length - 1, last).toBe(1);
-      expect(last.split("あ").length - 1, last).toBeLessThanOrEqual(1);
+      expect(last.split("あいう").length - 1, last).toBe(1);
+      expect(last.split("あ").length - 1, last).toBe(1);
     },
     { ...SIDEBAR_LAUNCH, settings: { ...SIDEBAR_LAUNCH.settings, ...settings } }
   );

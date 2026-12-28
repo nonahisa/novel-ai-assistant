@@ -10,6 +10,7 @@
  */
 import type { Frame, Page } from "playwright-core";
 import { expect, test } from "vitest";
+import { watchChordFocus } from "./support/chordFocus";
 import { clickToolButton, composeText, openEpisode } from "./support/manuscriptFrame";
 import { waitMenuFrame } from "./support/menuRows";
 import { SIDEBAR_LAUNCH, treeRow } from "./support/sidebar";
@@ -143,8 +144,10 @@ test.each(PULLED)("原稿を押した直後に焦点が外れ、どの画面も�
     [EPISODE],
     async ({ page }) => {
       const frame = await openFace(page, id);
-      if (held) await openSidebarFromManuscript(page, frame);
-      else {
+      if (held) {
+        await watchChordFocus(frame);
+        await openSidebarFromManuscript(page, frame);
+      } else {
         await pressWorkbenchKey(page, key);
         await waitMenuFrame(page);
       }
@@ -190,6 +193,7 @@ test.each(FACES)("Ctrl+B で左の列を開いて押さずに打ち続け、1字
     [EPISODE],
     async ({ page }) => {
       const frame = await openFace(page, id);
+      await watchChordFocus(frame);
       await openSidebarFromManuscript(page, frame);
       // 1字目を打ったとたんに、1回だけ外す
       await frame.evaluate(() => window.addEventListener("keydown", (event) => {
