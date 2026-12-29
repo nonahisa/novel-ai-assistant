@@ -26,6 +26,7 @@ import { expandNameVariants } from "./termIndex";
 import { normalizeName, sharedNameParts } from "./characterMerge";
 import { evidencePhrases } from "./groundedEvidence";
 import type { ExcerptSource } from "./mentionExcerpts";
+import { missingNarratorNote, provisionalNarratorFirstPerson } from "./missingNarrator";
 
 /**
  * 「AIで再読込」（P-20、設計書6.31.1）の材料と検算の、`vscode` の要らない部分
@@ -131,11 +132,14 @@ export function describeEnrichTarget(
   context: EnrichDescribeContext
 ): string {
   if (kind === "character") {
-    return describeCharacter(record as Character, context.customFields, {
+    const described = describeCharacter(record as Character, context.customFields, {
       omitChanges: enrichOmitsChanges(context.notes),
       synopses: context.synopses,
       characters: context.people,
     });
+    // 仮の名前は本文に出ない。だれのことを書くのかを添える（ほかの人物の文は変わらない）
+    const narrator = provisionalNarratorFirstPerson(record as Character);
+    return narrator ? `${described}\n${missingNarratorNote(narrator)}` : described;
   }
   if (kind === "ability") {
     return describeAbility(record as Ability, context.abilitySystem);

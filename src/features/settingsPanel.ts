@@ -154,6 +154,10 @@ import { loadExcerptSources } from "../core/manuscriptSources";
 import { formatNarratorChaptersForEdit, hasNarratorMark } from "../core/narratorMark";
 import { showsNarratorField } from "../core/narratorFieldShown";
 import {
+  provisionalNarratorExcerpts,
+  provisionalNarratorFirstPerson,
+} from "../core/missingNarrator";
+import {
   enrichForeignNarratorOf,
   workNarratorContextOf,
   type WorkNarratorContext,
@@ -4230,6 +4234,12 @@ export class SettingsPanel {
     record: SettingsRecord,
     question?: string
   ): Promise<MentionExcerpt[]> {
+    // 仮の名前の語り手は名前で引けない。一人称で語る話から集める
+    const narrator =
+      kind === "character" ? provisionalNarratorFirstPerson(record as Character) : null;
+    if (narrator && !question?.trim()) {
+      return provisionalNarratorExcerpts(narrator, await this.loadedExcerptSources());
+    }
     const searched = await this.searchExcerpts(kind, record, question);
     if (searched) return searched;
     return this.evenlySampledExcerpts(kind, record);
@@ -4265,7 +4275,9 @@ export class SettingsPanel {
         }
       }
 
-      const names = searchTermsFor(kind, record, this.characters);
+      const narrator =
+        kind === "character" ? provisionalNarratorFirstPerson(record as Character) : null;
+      const names = narrator ? [narrator] : searchTermsFor(kind, record, this.characters);
       const terms = await this.expandSearchTerms(hint, record.name);
       const query = buildSearchQuery(hint, terms, record.name);
 

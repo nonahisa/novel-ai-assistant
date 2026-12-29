@@ -39,6 +39,10 @@ import {
   type EnrichRecord,
 } from "../../core/settingsEnrichCheck";
 import {
+  provisionalNarratorExcerpts,
+  provisionalNarratorFirstPerson,
+} from "../../core/missingNarrator";
+import {
   collectMentionExcerpts,
   type ExcerptSource,
   type MentionExcerpt,
@@ -293,6 +297,22 @@ function narrationOf(
   return { context, sources };
 }
 
+/** 抜粋。仮の名前の語り手は名前で引けないので、一人称で語る話から集める（製品と同じ） */
+function excerptsOf(
+  folder: string,
+  kind: SettingsKind,
+  record: EnrichRecord,
+  characters: Character[],
+  sources: ExcerptSource[]
+): MentionExcerpt[] {
+  const narrator =
+    kind === "character" ? provisionalNarratorFirstPerson(record as Character) : null;
+  if (narrator) return provisionalNarratorExcerpts(narrator, sources);
+  return collectMentionExcerpts(sources, searchTermsFor(kind, record, characters), {
+    otherNames: otherNamesOf(folder, record, characters),
+  });
+}
+
 /**
  * 対象の記録と、その材料を揃える。
  *
@@ -326,11 +346,7 @@ function loadTarget(input: SettingsEnrichInput): EnrichTarget {
   const customFields = readCustomFields(input.folder);
   // 本文の割り方は製品の `loadExcerptSources` と同じ（`excerptSourcesOfEpisode`）
   const sources = pastSceneSourcesOf(input.folder);
-  const excerpts = collectMentionExcerpts(
-    sources,
-    searchTermsFor(kind, record, characters),
-    { otherNames: otherNamesOf(input.folder, record, characters) }
-  );
+  const excerpts = excerptsOf(input.folder, kind, record, characters, sources);
   return {
     kind,
     record,
@@ -396,11 +412,7 @@ function loadStagedTarget(input: SettingsEnrichInput): EnrichTarget {
   ];
   const customFields = readCustomFields(input.folder);
   const sources = pastSceneSourcesOf(input.folder);
-  const excerpts = collectMentionExcerpts(
-    sources,
-    searchTermsFor(kind, record, characters),
-    { otherNames: otherNamesOf(input.folder, record, characters) }
-  );
+  const excerpts = excerptsOf(input.folder, kind, record, characters, sources);
   return {
     kind,
     record,

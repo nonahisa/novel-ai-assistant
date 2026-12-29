@@ -36,8 +36,8 @@ const { extractCharacters } = await import("../../../src/features/extractCharact
 const mark = (chapter: number): string => `しるし${"壱弐参肆伍"[chapter - 1]}の石`;
 const episodeFile = (chapter: number): string => `本文/00${chapter}.txt`;
 const episodeText = (chapter: number): string =>
-  `俺は長い坂を歩いた。${mark(chapter)}を拾って、ふところへ入れた。\n灯が手を振った。\n` +
-  "俺は橋のたもとで足を止め、遠くの山に雪が残っているのをしばらく見ていた。\n".repeat(4);
+  `旅人は長い坂を歩いた。${mark(chapter)}を拾って、ふところへ入れた。\n灯が手を振った。\n` +
+  "旅人は橋のたもとで足を止め、遠くの山に雪が残っているのをしばらく見ていた。\n".repeat(4);
 /** 送った回ごとに、入っていた話の番号 */
 const sentEpisodes = (): number[][] =>
   harness.sent.map(({ userPrompt }) => [1, 2, 3, 4, 5].filter((chapter) => userPrompt.includes(mark(chapter))));
@@ -118,7 +118,7 @@ describe("作品全体の抽出を始めるときに、送り方を選ぶ", () =
 
   test("前に送った分は送り直さない。どちらで済んでいるかが行に出る", async () => {
     await run();
-    await harness.put(episodeFile(6), "俺は帰った。\n".repeat(20));
+    await harness.put(episodeFile(6), "旅人は帰った。\n".repeat(20));
     harness.sent.length = 0;
     await run();
     expect(harness.sent).toHaveLength(1);

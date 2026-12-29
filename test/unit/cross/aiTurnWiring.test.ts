@@ -38,6 +38,8 @@ const HOLDS_TURN: Array<[file: string, label: string]> = [
   ["checkForeshadows.ts", "伏線の検知"],
   ["checkForeshadows.ts", "伏線の回収の確認"],
   ["extractCharacters.ts", "設定資料の抽出"],
+  // 抽出の終わりに、登録した語り手の設定だけを1回読む（設計書6.5.9）
+  ["narratorReread.ts", "設定資料の抽出"],
   ["generateSynopses.ts", "各話あらすじの生成"],
   ["checkFactContradictions.ts", "矛盾の検知（事実の照合）"],
   // 外部AIからの依頼（MCP の run.request）も、画面から押したときと同じ一括処理である

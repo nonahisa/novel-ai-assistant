@@ -29,6 +29,12 @@ import {
 } from "./settingsMerge";
 import type { RejectedSettingCandidate } from "./settingsExtractionValidation";
 import { buildKnownCharacterNames } from "./knownCharacterNames";
+import type { ExcerptSource } from "./mentionExcerpts";
+import {
+  findMissingNarrator,
+  missingNarratorCandidate,
+  type MissingNarrator,
+} from "./missingNarrator";
 import { workNarratorContextAt, type WorkNarratorContext } from "./sceneNarrators";
 import { chunkChapters } from "./narratorMark";
 
@@ -174,25 +180,38 @@ export interface CharacterSavePlan {
    * ——作者が内容を見て承認したときにだけ反映する
    */
   updated: Character[];
+  /** AI が返さなかったので、コードが登録した語り手（`missingNarrator.ts`） */
+  missingNarrator?: MissingNarrator;
 }
 
 /**
  * 人物を1回マージして、新規と既存への変更に分ける。受け入れた人物が
  * 1人もいなければ `undefined`（製品はマージそのものを行わない）。
+ *
+ * @param sources 作品の話ごとの本文。渡すと、地の文の一人称の持ち主が0人のときに
+ *   「語り手（僕）」を足す（D0162 の②）。途中で止まった回では渡さない——読めていない話に
+ *   語り手の名前が出ているかもしれない
  */
 export function planCharacterSave(
   existing: Character[],
   extracted: AcceptedCharacterCandidate[],
-  workNarrator: WorkNarratorContext | null = null
+  workNarrator: WorkNarratorContext | null = null,
+  sources: readonly ExcerptSource[] = []
 ): CharacterSavePlan | undefined {
-  if (extracted.length === 0) return undefined;
-  const merged = mergeExtractedCharacters(existing, extracted, workNarrator?.narrator);
+  const merge = (items: AcceptedCharacterCandidate[]) =>
+    mergeExtractedCharacters(existing, items, workNarrator?.narrator);
+  let merged = extracted.length > 0 ? merge(extracted) : undefined;
+  const missing =
+    sources.length > 0 ? findMissingNarrator(sources, merged?.characters ?? existing) : null;
+  if (missing) merged = merge([...extracted, missingNarratorCandidate(missing)]);
+  if (!merged) return undefined;
   const changed = selectChangedCharacters(merged.characters, merged.changedIds);
   const existingIds = new Set(existing.map((character) => character.id));
   return {
     merged,
     created: changed.filter((character) => !existingIds.has(character.id)),
     updated: changed.filter((character) => existingIds.has(character.id)),
+    ...(missing ? { missingNarrator: missing } : {}),
   };
 }
 
@@ -309,6 +328,8 @@ export interface ExtractionReplayResult {
   world: SplitRecords<WorldItem>;
   /** 人物のマージの結果（受け入れた人物が0人なら無い）。報告に件数を出す */
   characterMerge?: MergeResult;
+  /** AI が返さなかったので、コードが登録した語り手 */
+  missingNarrator?: MissingNarrator;
   /** 人物以外のマージの結果。報告に件数を出す */
   settingsMerge: SettingsMergePlan;
   /** 検算で落とした人物 */
@@ -332,6 +353,8 @@ export function replayExtraction(input: {
   initialAbilityTerm: string | null;
   /** 作品の語り手（製品の抽出と同じ検算にするため。2026-10-10） */
   workNarrator?: WorkNarratorContext | null;
+  /** 作品の話ごとの本文（`planCharacterSave` の `sources`） */
+  sources?: readonly ExcerptSource[];
 }): ExtractionReplayResult {
   const replay = new ExtractionReplay(
     input.baseline,
@@ -343,7 +366,8 @@ export function replayExtraction(input: {
   const characterPlan = planCharacterSave(
     input.baseline.characters,
     replay.extracted,
-    input.workNarrator
+    input.workNarrator,
+    input.sources
   );
   const collected = replay.settings.candidates();
   const settingsPlan = planSettingsMerge(collected, input.baseline);
@@ -367,6 +391,7 @@ export function replayExtraction(input: {
     ),
     world: splitByExisting(settingsPlan.changed.world, input.baseline.world),
     characterMerge: characterPlan?.merged,
+    ...(characterPlan?.missingNarrator ? { missingNarrator: characterPlan.missingNarrator } : {}),
     settingsMerge: settingsPlan,
     rejectedCharacters: replay.rejected,
     rejectedSettings: collected.rejected,

@@ -9,6 +9,7 @@ import {
   readExtractStash,
 } from "../../../src/mcp/tools/extractStash";
 import { settingsPrompt, settingsValidate } from "../../../src/mcp/tools/settings";
+import { settingsEnrichPrompt } from "../../../src/mcp/tools/settingsEnrich";
 import { novelValidate } from "../../../src/mcp/tools/features";
 import { exposureOf } from "../../../src/mcp/tools/accessLog";
 import {
@@ -148,6 +149,47 @@ afterEach(() => {
   for (const folder of temporary.splice(0)) {
     fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
+});
+
+/** 地の文が「僕」の話に替える（語り手は名乗らず、台帳にもいない） */
+function narrateByBoku(folder: string): void {
+  const boku = "　僕は坂の下で足を止め、遠くの灯りをしばらく見ていた。\n".repeat(12);
+  fs.writeFileSync(nodePath.join(folder, "本文", EPISODE_1), TEXT_1 + boku, "utf8");
+  fs.writeFileSync(nodePath.join(folder, "本文", EPISODE_2), TEXT_2 + boku, "utf8");
+}
+
+describe("novel.extract.commit——答えに地の文の語り手がいないとき（D0162 の②）", () => {
+  it("全話の答えがそろっていれば「語り手（僕）」を足し、設定が空なことを知らせる", () => {
+    const folder = makeWork();
+    narrateByBoku(folder);
+    stashBoth(folder);
+    const result = extractCommit({ folder });
+    expect(result.created.character).toEqual(["岩男", "語り手（僕）"]);
+    expect(result.narratorNote).toContain("settingsEnrich");
+  });
+
+  it("保存の前に、一人称の場面を材料にしてまとめ直しを頼める", () => {
+    const folder = makeWork();
+    narrateByBoku(folder);
+    stashBoth(folder);
+    const prompt = JSON.stringify(settingsEnrichPrompt({ folder, name: "語り手（僕）", fromExtract: true }));
+    expect(prompt).toContain("僕は坂の下で足を止め");
+    expect(prompt).toContain("地の文を一人称「僕」で語っている語り手");
+  });
+
+  it("答えていない話があれば足さない（語り手の名前がそこに出ているかもしれない）", () => {
+    const folder = makeWork();
+    narrateByBoku(folder);
+    settingsValidate({
+      folder,
+      chunkId: chunkIdOf(folder, EPISODE_2),
+      response: JSON.stringify(ANSWER_2),
+      stash: true,
+    });
+    const result = extractCommit({ folder });
+    expect(result.created.character).toEqual(["岩男"]);
+    expect(result.narratorNote).toBeUndefined();
+  });
 });
 
 describe("novel.extract.commit——新しい記録の保存", () => {

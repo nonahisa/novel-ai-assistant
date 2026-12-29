@@ -80,11 +80,12 @@ const NAME_USE_MIN_CALLED = 5;
  * 8,989組）：当たり8,102・黙る887・取り違え0。語り手が台帳にいない組では、脇役を
  * 選ぶことがある（8,684組で561）——持ち主がちょうど1人のときと同じ弱さである。
  */
-function narratorByNameUse(
+export function narratorByNameUse(
   text: string,
   people: readonly Character[],
   names: readonly string[]
 ): string | null {
+  if (names.length === 0) return null;
   const narration = removeQuoted(text, { unclosedToEnd: false });
   const used = names.map((name) => {
     const records = people.filter((person) => person.name === name);

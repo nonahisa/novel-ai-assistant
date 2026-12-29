@@ -65,9 +65,15 @@ import {
   SETTINGS_SUBDIRS,
   chunkFromId,
   describeError,
+  listBodyFiles,
   parseChunkId,
+  readBody,
   stashLeftNote,
 } from "./shared";
+import { externalChunksOfText } from "../../core/externalExtractStash";
+import { isWorkInfoFile } from "../../core/workInfoFile";
+import { describeNarratorResemblance } from "../../core/missingNarrator";
+import { unnamedNarratorName } from "../../core/unnamedNarrator";
 import {
   clearExtractStash,
   readExtractStash,
@@ -217,6 +223,11 @@ export interface ExtractCommitResult {
    * （2026-10-10。製品の完了報告と同じ中身）。無ければ欄ごと出さない
    */
   unplacedNarrators?: Array<{ firstPerson: string; candidates: string[] }>;
+  /**
+   * 答えに地の文の語り手がいなかったので「語り手（僕）」として足したこと（D0162 の②）。
+   * 設定は空なので、settingsEnrich（保存の前なら fromExtract）で埋める。無ければ欄ごと出さない
+   */
+  narratorNote?: string;
   conflicts: number;
   /**
    * 語り手の取り違えの移す案（設計書6.5.12。0.102.12）。保存のあとに台帳の
@@ -367,6 +378,14 @@ export function extractCommit(input: ExtractCommitInput): ExtractCommitResult {
     ...((result.characterMerge?.unplacedNarrators.length ?? 0) > 0
       ? { unplacedNarrators: result.characterMerge?.unplacedNarrators }
       : {}),
+    ...(result.missingNarrator
+      ? {
+          narratorNote:
+            `地の文の語り手が答えになかったので、「${unnamedNarratorName(result.missingNarrator.firstPerson)}」として足しました。` +
+            "設定は空です。novel.prompt（feature: settingsEnrich。保存の前なら fromExtract: true）で埋めてください。" +
+            describeNarratorResemblance(result.missingNarrator),
+        }
+      : {}),
     conflicts:
       (result.characterMerge?.conflicts.length ?? 0) +
       result.settingsMerge.abilityMerge.conflicts.length +
@@ -512,6 +531,9 @@ export function planExtractCommit(folder: string): ExtractCommitPlan {
     initialAbilityTerm: initialAbilityTermOf(abilitySystem),
     // 製品の抽出と同じく、主人公でない語り手の場面の答えを主人公に付けない
     workNarrator: workNarratorContextFor(folder, ledgers.baseline.characters),
+    // 地の文の語り手を AI が返さなければ足す。**全話の答えがそろった回だけ**（製品と同じ）
+    sources:
+      discarded.length === 0 && coversWholeWork(folder, stashed) ? pastSceneSourcesOf(folder) : [],
   });
 
   return {
@@ -827,6 +849,33 @@ export function replayChunksOf(
     chunks: usable.map(({ chunk, parsed }) => ({ chunk, parsed })),
     discarded,
   };
+}
+
+/**
+ * 貯めた答えが、作品の全部の話を覆っているか。
+ *
+ * 覆っていない話に語り手の名前が出ているかもしれないので、語り手の登録
+ * （`missingNarrator.ts`）はそろった回だけにする。読めない本文があるときも、そろっていないとみなす
+ */
+function coversWholeWork(folder: string, stashed: readonly StashEntry[]): boolean {
+  // 道の区切りは、頼んだ側の書き方（/ か \）で名前に入っている。そろえてから比べる
+  const keyOf = (chunkId: string) => chunkId.replace(/\\/gu, "/");
+  const answered = new Set(stashed.map((entry) => keyOf(entry.chunkId)));
+  const sizes = new Set(stashed.map((entry) => parseChunkId(entry.chunkId).maxChars));
+  return listBodyFiles(folder).every((filePath) => {
+    let text: string;
+    try {
+      text = readBody(folder, filePath);
+    } catch {
+      return false;
+    }
+    if (isWorkInfoFile(nodePath.basename(filePath), text)) return true;
+    return [...sizes].some((maxChars) =>
+      externalChunksOfText(filePath, text, maxChars, memoMarkersOfFolder(folder)).every(
+        ({ chunkId, chunk }) => chunk.text.trim() === "" || answered.has(keyOf(chunkId))
+      )
+    );
+  });
 }
 
 /* ── 書くものを組む ─────────────────────────────────────── */

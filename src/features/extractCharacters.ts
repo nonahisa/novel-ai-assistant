@@ -56,6 +56,9 @@ import {
   selectNewNarratorNames,
 } from "../core/rejectedNarratorNotice";
 import { describeUnnamedNarratorOutcome } from "../core/unnamedNarrator";
+import { describeNarratorResemblance, findMissingNarrator } from "../core/missingNarrator";
+import type { ExcerptSource } from "../core/mentionExcerpts";
+import { rereadMissingNarrator } from "./narratorReread";
 import { extractNarratorNotesFor, workNarratorContextOf } from "../core/sceneNarrators";
 import { blankMemoLines } from "../core/sceneMemo";
 import {
@@ -739,6 +742,18 @@ export async function extractCharacters(
 
   // 未処理チャンクの件数を先に出して確認を取る
   const pending = pendingOf(chunks);
+  /*
+    **地の文の一人称の持ち主が、資料に1人もいない作品か**（D0162 の②。設計書6.5.9）。
+    このまま AI が語り手を返さなければ、コードが「語り手（僕）」を登録し、その人の設定だけを
+    もう1回読ませる。読んでいない話があると、語り手の名前がそこに出ているかもしれないので見ない。
+    この話だけの回も同じ
+  */
+  const narratorSources =
+    !target && saveKinds.has("characters") && conflicted.length + unreadable.length === 0
+      ? await sourcesIfNarratorMissing(work, loaded.characters)
+      : [];
+  /** この回で AI を呼ぶことを、作者が確認で選んだか（処理済みだけの回は呼ばない） */
+  let aiConfirmed = false;
 
   // **未保存があるときは、処理済みばかりでも確認を出す**（作者の判断 2026-11-02）。
   // ここで読んだのは保存前のファイルなので「処理済み」は当てにならない
@@ -791,7 +806,10 @@ export async function extractCharacters(
       `モデル: ${resolved.model}${localAiDestinationNotice(resolved.provider.id)} / ` +
       (timeEstimate ?? "目安は出せません") +
       "\n" +
-      costNotice;
+      costNotice +
+      (narratorSources.length > 0
+        ? "\n地の文の語り手が見つからなければ、その人の設定を読むために、もう1回AIを呼びます。"
+        : "");
     if (options.presaved) {
       // 保存つきの確認でもう［実行］が選ばれた読み直し（2回目）。同じことを訊かない
       logStep(
@@ -815,6 +833,7 @@ export async function extractCharacters(
       });
       if (!confirmed) return "cancelled";
     }
+    aiConfirmed = true;
     // 保存した。**読んだ本文と人物設定は保存前のもの**なので、初めから読み直す
     if (presaveCount > 0) {
       return extractCharacters(work, registry, {
@@ -1292,9 +1311,62 @@ export async function extractCharacters(
     }
   }
   const characterPlan = saveKinds.has("characters")
-    ? planCharacterSave(episodeBase?.characters ?? loaded.characters, extractedAll, workNarrator)
+    ? planCharacterSave(
+        episodeBase?.characters ?? loaded.characters,
+        extractedAll,
+        workNarrator,
+        // 読めなかった話が残る回では足さない（語り手の名前がそこに出ているかもしれない）
+        failures.length === 0 && !connectivityLost ? narratorSources : []
+      )
     : undefined;
   const merged = characterPlan?.merged;
+  const missingNarrator = characterPlan?.missingNarrator;
+  let narratorNote = "";
+  if (characterPlan && merged && missingNarrator) {
+    const at = characterPlan.created.findIndex(
+      (character) => character.unnamedNarrator?.firstPerson === missingNarrator.firstPerson
+    );
+    if (at >= 0) {
+      const name = characterPlan.created[at].name;
+      let filled = 0;
+      if (aiConfirmed) {
+        try {
+          const answer = await rereadMissingNarrator({
+            work,
+            provider: resolved.provider,
+            model: resolved.model,
+            record: characterPlan.created[at],
+            missing: missingNarrator,
+            characters: merged.characters,
+          });
+          if (typeof answer === "object") {
+            characterPlan.created[at] = answer.record;
+            filled = answer.filled;
+          }
+          log.step(
+            `${runName}：「${name}」の設定の読み直し：` +
+              (typeof answer === "object"
+                ? `${filled}項目を記入`
+                : answer === "cancelled"
+                  ? "中止"
+                  : "答えを読めなかった")
+          );
+        } catch (error) {
+          // 読めなくても登録は残す。抽出の結果まで捨てない
+          useLogFile(work.folderPath);
+          logFailure(`「${name}」の設定の読み直しに失敗（登録は続行）`, {
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+      if (filled === 0) {
+        narratorNote +=
+          `\n「${name}」の設定は、まだ空です。設定資料で「${name}」を開き、［AIで再読込］を押すと記入の案が出ます。`;
+      }
+      const resemblance = describeNarratorResemblance(missingNarrator);
+      if (resemblance) narratorNote += `\n${resemblance}`;
+    }
+  }
   const baseCounts: ExtractionSummaryCounts = {
     added: merged?.added.length ?? 0,
     updated: merged?.updated.length ?? 0,
@@ -1494,6 +1566,10 @@ export async function extractCharacters(
       });
     }
   }
+
+  // コードが登録した語り手について、作者が次にできること
+  settingsNotice += narratorNote;
+  if (narratorNote) log.step(narratorNote.trim());
 
   /*
     **主人公と同じ一人称の脇役が語る話から、主人公へ値が入ったかもしれないことを
@@ -2603,4 +2679,21 @@ function describeChunk(chunk: Chunk): string {
       ? `第${chunk.chapterStart}〜${chunk.chapterEnd}話`
       : `第${chunk.chapterStart}話`;
   return chunk.index > 0 ? `${ch}(${chunk.index + 1})` : ch;
+}
+
+/** 地の文の一人称の持ち主が資料に1人もいなければ、作品の本文。いれば空（本文を読めないときも空） */
+async function sourcesIfNarratorMissing(
+  work: WorkEntry,
+  people: readonly Character[]
+): Promise<ExcerptSource[]> {
+  try {
+    const { sources, conflicted } = await loadExcerptSources(work);
+    return conflicted.length === 0 && findMissingNarrator(sources, people) ? sources : [];
+  } catch (error) {
+    useLogFile(work.folderPath);
+    logFailure("地の文の語り手を探す本文を読めなかった（抽出は続行）", {
+      error: error instanceof Error ? error.message : String(error),
+    });
+    return [];
+  }
 }
