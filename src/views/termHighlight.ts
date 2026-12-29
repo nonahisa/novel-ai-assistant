@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import { introductionOf } from "../core/characterIntroduction";
 import { fromUri } from "../core/paths";
 import * as path from "../core/paths";
 import { WorkRegistry } from "../core/workRegistry";
@@ -353,7 +354,7 @@ export class TermHighlighter implements vscode.Disposable {
             kind: "character",
             id: character.id,
             canonicalName: character.name,
-            summary: character.summary ?? undefined,
+            summary: introductionOf(character) ?? undefined,
           });
         }
       }

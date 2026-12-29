@@ -228,8 +228,9 @@ describe("当たりの無い問い・写しの無い回", () => {
     const neo = textOf("この拡張機能で、作品の全話をネオページの一括インポートで読める txt に書き出せますか？");
     expect(neo).toContain("メニューの「投稿脱稿」→「投稿・出力」→「ネオページ一括出力」");
     expect(others(neo)).not.toMatch(old);
-    expect(gray).toMatch(/1つの「メニュー」にまとめました/);
-    expect(gray).toMatch(old);
+    const menus = textOf("前のメニューにあった操作は、どこですか");
+    expect(menus).toMatch(/1つの「メニュー」にまとめました/);
+    expect(menus).toMatch(old);
   });
 
   test("写しを読めなかった回（null）は、今までどおりの材料", () => {

@@ -1,5 +1,6 @@
 import iconv = require("iconv-lite");
 import type { Character } from "../models/character";
+import { introductionOf } from "./characterIntroduction";
 import type { Ability } from "../models/ability";
 import type { Location } from "../models/location";
 import type { Organization } from "../models/organization";
@@ -186,7 +187,7 @@ export function buildDictionary(
     if (character.isMob) continue;
     // 紹介が無ければ役割（「主人公」等）で代える。
     // どちらも無い人物は解説なしで出す（無理に本文から作らない）
-    const note = summarizeForComment(character.summary ?? character.role);
+    const note = summarizeForComment(introductionOf(character) ?? character.role);
     add(character.name, character.reading, "人名", "character", note);
     // 別名は名前の読みを流用できない。カタカナなら作れる。
     // 解説は本体と同じものを付ける——別名だけ手がかりが無いと、

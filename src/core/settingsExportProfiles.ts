@@ -1,4 +1,5 @@
 import type { Ability, AbilitySystem } from "../models/ability";
+import { introductionOf } from "./characterIntroduction";
 import { relationFirstChapter, type Character } from "../models/character";
 import type { CustomFieldDefinition } from "../models/customField";
 import type { AiNote } from "../models/aiNote";
@@ -1161,7 +1162,7 @@ function describeCharacter(
     character.id,
     character.name,
     has(fields, "reading") ? character.reading : null,
-    has(fields, "summary") ? character.summary : null
+    has(fields, "summary") ? introductionOf(character) : null
   );
 
   const bullet = (label: string, value: string, column?: string) =>

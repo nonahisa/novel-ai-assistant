@@ -1,4 +1,5 @@
 import type { Character } from "../models/character";
+import { introductionOf } from "./characterIntroduction";
 import {
   DEFAULT_CHARACTER_RUBY_MODE,
   pageLayoutClassSuffix,
@@ -87,7 +88,7 @@ export function toCharacterEntry(character: Character): EpubCharacterEntry {
     name: character.name.trim(),
     // 空文字の読み仮名は「無い」と同じ。空の `<rt>` を作らない
     reading: reading || null,
-    summary: (character.summary ?? "").trim(),
+    summary: (introductionOf(character) ?? "").trim(),
     iconHref: null,
   };
 }

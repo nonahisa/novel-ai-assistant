@@ -41,6 +41,8 @@ const HOLDS_TURN: Array<[file: string, label: string]> = [
   // 抽出の終わりに、登録した語り手の設定だけを1回読む（設計書6.5.9）
   ["narratorReread.ts", "設定資料の抽出"],
   ["generateSynopses.ts", "各話あらすじの生成"],
+  // 1人に1回ずつ、人数ぶん送る（設計書6.18）
+  ["summarizeIntroductions.ts", "人物紹介まとめ"],
   ["checkFactContradictions.ts", "矛盾の検知（事実の照合）"],
   // 外部AIからの依頼（MCP の run.request）も、画面から押したときと同じ一括処理である
   ["runRequestRunners.ts", "各話あらすじの生成（外部AIからの依頼）"],

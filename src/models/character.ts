@@ -264,6 +264,29 @@ export interface PersonalityFacet {
  */
 export type SpeechStyleFacet = PersonalityFacet;
 
+/**
+ * 話ごとの紹介をAIが1つにまとめた紹介（作者の答え 2026-12-29、D0176①。`core/characterIntroduction.ts`）。
+ *
+ * `summary` とは別に持つ。`summary` は抽出のたびに最後の話の値になり、矛盾検知の材料でもある。
+ * 出すかどうかは `introductionOf` が決める（作者が書いた紹介が勝つ）
+ */
+export interface CharacterIntroduction {
+  text: string;
+  /** 材料のいちばん後ろの話。これより前までに絞った資料には出さない */
+  throughChapter: number;
+  /** 材料の指紋。変わったら作り直す */
+  materialKey: string;
+  /**
+   * 材料にした紹介1つずつの指紋。**1つでも記録から無くなったら、まとめた紹介を出さない**
+   * ——別の人の記述だと分かって作者が落とした・移した紹介が、まとめの中に残るため
+   */
+  sourceKeys: string[];
+  model: string;
+  promptVersion: string;
+  /** 作者が「使わない」と決めた印。もとの紹介を出し、作り直しもしない */
+  declined?: boolean;
+}
+
 /** 名前の出てこない語り手の印（`Character.unnamedNarrator`） */
 export interface UnnamedNarratorMark {
   /** 地の文の一人称（「僕」） */
@@ -433,6 +456,8 @@ export interface Character {
    * 印の無い人物には欄ごと置かない
    */
   narrates?: NarratorMark;
+  /** 話ごとの紹介を1つにまとめた紹介（2026-12-30。`CharacterIntroduction`）。まとめていない人物には欄ごと置かない */
+  introduction?: CharacterIntroduction;
   /**
    * 作中での変化。作者が食い違いを「これは変化だ」と確定させたものが入る。
    * 話数と、分かれば作中の時期（`設定/timeline.json`）を持つ（設計書6.18）。
@@ -854,6 +879,10 @@ export function parseCharacter(raw: unknown): Character {
   // 語り手の印（2026-12-06）は、あるときだけ欄を持つ。`{}`（すべての話）も印である
   if (narrates) character.narrates = narrates;
   else delete character.narrates;
+  // まとめた紹介（2026-12-30）。**作り直せる値なので、形が崩れていたら欄ごと捨てる**（人物を読めなくしない）
+  const introduction = parseIntroduction(value.introduction);
+  if (introduction) character.introduction = introduction;
+  else delete character.introduction;
   // 別名の読み（設計書6.42.2）。**壊れた形は止める**。いまの別名に無い鍵は持たない
   // ——保存もこの関数を通るので、別名を消した道（パネル・まとめ・分け・差分の取り下げ）
   // のどれでも、対応する読みが一緒に消える
@@ -861,6 +890,28 @@ export function parseCharacter(raw: unknown): Character {
     character,
     parseOptionalAliasReadings(value.aliasReadings)
   );
+}
+
+function parseIntroduction(value: unknown): CharacterIntroduction | undefined {
+  if (typeof value !== "object" || value === null) return undefined;
+  const { text, throughChapter, materialKey, sourceKeys, model, promptVersion, declined } = value as Record<string, unknown>;
+  if (typeof text !== "string" || !text.trim()) return undefined;
+  if (typeof throughChapter !== "number" || !Number.isInteger(throughChapter) || throughChapter < 0) return undefined;
+  if (typeof materialKey !== "string" || typeof model !== "string" || typeof promptVersion !== "string") {
+    return undefined;
+  }
+  if (!Array.isArray(sourceKeys) || !sourceKeys.every((key): key is string => typeof key === "string")) {
+    return undefined;
+  }
+  return {
+    text,
+    throughChapter,
+    materialKey,
+    sourceKeys,
+    model,
+    promptVersion,
+    ...(declined === true ? { declined } : {}),
+  };
 }
 
 /** 性格・口調の面を1つ読む。壊れた形は読み込みエラーにする */

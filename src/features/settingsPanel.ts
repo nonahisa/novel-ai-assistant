@@ -1,4 +1,5 @@
 import { readMemoMarkers } from "../core/memoMarkerStore";
+import { introductionOf } from "../core/characterIntroduction";
 import * as vscode from "vscode";
 import { ownerReplaced, type OpenedRecord } from "../core/duplicateIds";
 import {
@@ -1508,7 +1509,7 @@ export class SettingsPanel {
           field(
             "summary",
             `紹介（${SUMMARY_MAX_CHARS}字以内）`,
-            character.summary,
+            introductionOf(character),
             true
           ),
           field("gender", "性別", character.gender),

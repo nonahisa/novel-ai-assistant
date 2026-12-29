@@ -118,6 +118,8 @@ const RESERVED_KEYS = new Set([
   "dwellings",
   // 地の文の語り手の印（2026-12-06。人物の `narrates`）。同じ理由で使わせない
   "narrates",
+  // まとめた紹介（2026-12-30。人物の `introduction`）
+  "introduction",
 ]);
 
 export function emptyCustomFieldSet(): CustomFieldSet {

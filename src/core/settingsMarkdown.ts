@@ -6,6 +6,7 @@ import {
   activeFacets,
   isBodyComposedOfFacets,
 } from "./personalityFacets";
+import { introductionOf } from "./characterIntroduction";
 import { relationKeyOf, relationLines, type RelationResolver } from "./relationHistory";
 import type { AiNote } from "../models/aiNote";
 import type { CustomFieldDefinition } from "../models/customField";
@@ -499,8 +500,9 @@ function describeCharacter(
   lines.push(`### ${character.name}${reading}`, "");
 
   // 一目で誰なのか分かる1行を先頭に置く
-  if (character.summary) {
-    lines.push(character.summary, "");
+  const introduction = introductionOf(character);
+  if (introduction) {
+    lines.push(introduction, "");
   }
 
   if (character.aliases.length > 0) {

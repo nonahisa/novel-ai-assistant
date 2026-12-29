@@ -243,6 +243,11 @@ export function recordAsOf<T extends object>(
     答えの使い回しがほぼ全部飛ぶ（変化を持つ人物だけに留めた）。
   */
   rolled.changes = changesAsOf(changes, chapter);
+  // 人物のまとめた紹介は、先の話の紹介も材料にしている。その話まで届かない範囲では使わない（設計書6.18）
+  const introduction = rolled.introduction as { throughChapter?: unknown } | undefined;
+  if (introduction && !(typeof introduction.throughChapter === "number" && introduction.throughChapter <= chapter)) {
+    delete rolled.introduction;
+  }
   return rolled as T;
 }
 

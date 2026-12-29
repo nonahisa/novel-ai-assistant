@@ -90,7 +90,7 @@ const FEMALE_WORD = /(母|母親|祖母|姉|妹|妻|嫁|娘|姪)$/u;
  * 相手の性別と合わない続柄か（女性の相手に「兄」）。**向きを逆に読んだ関係**を、選ぶときだけ外す。
  * 数の多さでは防げない（実データで、妹への関係に「兄」が2件入り「妹」と同数になった。2026-12-30）
  */
-function againstGender(word: string, gender: string | null): boolean {
+export function contradictsGender(word: string, gender: string | null): boolean {
   if (NO_GENDER.test(word)) return false;
   if (gender === "女性") return MALE_WORD.test(word);
   return gender === "男性" && FEMALE_WORD.test(word);
@@ -115,7 +115,7 @@ export function pickRelation<T extends DatedRelation>(
   gender: string | null = null
 ): T | null {
   if (relations.length <= 1) return relations[0] ?? null;
-  const fitting = relations.filter((relation) => !againstGender(headWord(relation.text), gender));
+  const fitting = relations.filter((relation) => !contradictsGender(headWord(relation.text), gender));
   const entries = (fitting.length > 0 ? fitting : relations).map((relation, index) => {
     const kind = relationKind(relation.text);
     const word = headWord(relation.text);

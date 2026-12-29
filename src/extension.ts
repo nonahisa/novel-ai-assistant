@@ -138,6 +138,7 @@ import {
 } from "./features/sceneMemoPanel";
 import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
+import { offerIntroductionReview, summarizeIntroductions } from "./features/summarizeIntroductions";
 import { findDuplicateGroups } from "./core/characterDuplicateGroups";
 import {
   configureTypoLearning,
@@ -7100,6 +7101,36 @@ export async function activate(
         return CHECK_COMPLETED;
       }
     )
+  );
+
+  // 話ごとの紹介を「何者か」の1つにまとめる（設計書6.18。作者の答え 2026-12-29、D0176①）
+  context.subscriptions.push(
+    registerCommand("novelai.summarizeIntroductions", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry, { title: "人物の紹介をまとめる作品を選択" });
+      if (!work) return CHECK_CANCELLED;
+      const refresh = async (): Promise<void> => {
+        highlighter.invalidate();
+        await findOpenSettingsPanel(work.id)?.refreshFromDisk();
+      };
+      const result = await summarizeIntroductions(work, aiRegistry, refresh);
+      if (!result) return CHECK_CANCELLED;
+      await refresh();
+      const parts = [`まとめた紹介 ${result.made}人`];
+      if (result.rejected > 0) parts.push(`答えを使えず前のまま ${result.rejected}人`);
+      if (result.failed > 0) parts.push(`できなかった ${result.failed}人（ログ参照）`);
+      const headline = result.cancelled ? "人物紹介まとめ（途中で中止）" : "人物紹介まとめ";
+      if (result.failed > 0) {
+        notifyRunCompletion({ headline, parts, failedCount: result.failed, aiFailures: result.aiFailures });
+      } else {
+        offerIntroductionReview(
+          work,
+          `${headline}が完了しました。${parts.join(" / ")}。`,
+          result.made > 0,
+          refresh
+        );
+      }
+      return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;
+    })
   );
 
   context.subscriptions.push(

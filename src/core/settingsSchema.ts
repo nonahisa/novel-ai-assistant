@@ -399,6 +399,24 @@ export function characterSchema(): Record<string, unknown> {
         additionalProperties: false,
       },
     },
+    // 話ごとの紹介をまとめた紹介（2026-12-30。設計書6.18）。コードが作り、作り直す
+    introduction: {
+      type: "object",
+      description:
+        "話ごとの紹介（changes の summary）を1つにまとめた紹介。拡張機能が作り直すので、" +
+        "**AIは書き換えないこと**。紹介を直すときは summary を直す",
+      required: ["text", "throughChapter", "materialKey", "sourceKeys", "model", "promptVersion"],
+      additionalProperties: false,
+      properties: {
+        text: { type: "string", minLength: 1 },
+        throughChapter: { type: "integer", minimum: 0, description: "材料にした、いちばん後ろの話" },
+        materialKey: { type: "string" },
+        sourceKeys: { type: "array", items: { type: "string" } },
+        model: { type: "string" },
+        promptVersion: { type: "string" },
+        declined: { type: "boolean", description: "作者が「使わない」と決めた印" },
+      },
+    },
     // 地の文の語り手の印（2026-12-06。設計書6.5.9）。作者だけが付け外しする
     narrates: {
       type: "object",

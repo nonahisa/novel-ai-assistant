@@ -49,7 +49,7 @@ describe("相手の性別と合わない続柄は選ばない（向きを逆に�
     { id: "s", name: "見本 妹子", aliases: ["妹様"], gender: "女" },
     { id: "m", name: "見本 義母", aliases: [], gender: "女性" },
     { id: "t", name: "見本 転子", aliases: [], gender: "女性", changes: [
-      { field: "gender", value: "男性" }, { field: "gender", value: "女性" },
+      { field: "gender", value: "男性", chapters: [1, 2] }, { field: "gender", value: "女性", chapters: [3, 4, 5] },
     ] },
   ];
   const main = (name: string, ...entries: Array<[string, number]>): string =>

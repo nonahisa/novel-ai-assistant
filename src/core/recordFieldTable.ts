@@ -173,6 +173,8 @@ export const RECORD_FIELDS: Readonly<Record<string, FieldRule>> = {
   // 1つの値（AIの読み）
   reading: VALUE,
   summary: VALUE,
+  // まとめた紹介。材料が変われば作り直せるので、新しいほうでよい
+  introduction: VALUE,
   gender: VALUE,
   affiliation: VALUE,
   role: VALUE,

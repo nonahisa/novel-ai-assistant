@@ -23,20 +23,26 @@ const FEMALE_FORMS = new Set([
 
 export interface GenderSource {
   gender?: string | null;
-  changes?: ReadonlyArray<{ field: string; value: string }>;
+  changes?: ReadonlyArray<{ field: string; value: string; chapters?: readonly number[] }>;
 }
 
 /**
  * 「男性」「女性」のどちらかに決まっている人の性別。作中で変わった人（転生・転性）と、
- * ほかの書き方の人は null
+ * ほかの書き方の人は null。
+ *
+ * 別の性別の記録があっても、いまの性別の話が3倍以上あれば読み違いとみなす
+ * （実データで、義母が6話で「女性」、父の場面と混ざった2話で「男性」と読まれていた。2026-12-30）
  */
 export function settledGender(person: GenderSource): string | null {
   const gender = normalizeGender(person.gender);
   if (gender !== "男性" && gender !== "女性") return null;
-  const changed = (person.changes ?? []).some(
-    (change) => change.field === "gender" && normalizeGender(change.value) !== gender
-  );
-  return changed ? null : gender;
+  const records = (person.changes ?? []).filter((change) => change.field === "gender");
+  const chaptersOf = (same: boolean): number =>
+    records
+      .filter((change) => (normalizeGender(change.value) === gender) === same)
+      .reduce((sum, change) => sum + Math.max(1, change.chapters?.length ?? 0), 0);
+  const others = chaptersOf(false);
+  return others > 0 && chaptersOf(true) < others * 3 ? null : gender;
 }
 
 export function normalizeGender(value: string | null | undefined): string | null {

@@ -2471,6 +2471,18 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.summarizeIntroductions",
+            label: "人物紹介まとめ",
+            icon: "person",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "話ごとに書かれた紹介を、その人が何者かの1つにまとめる\n\n" +
+              "・AIは1人に1回。本文は読み直さない\n\n" +
+              "・手で直した人物は変えない",
+          },
+          {
+            kind: "action",
             command: "novelai.unifyCharacters",
             label: "人物重複統合",
             icon: "merge",

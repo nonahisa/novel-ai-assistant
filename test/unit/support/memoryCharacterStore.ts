@@ -103,6 +103,12 @@ export function memoryCharacterStore(initial: Character[]) {
       write(character);
       calls.push(`save:${character.id}`);
     },
+    /** 書き換えだけ。読んだあとに変わっていたら投げる（製品の `update`） */
+    async update(character: Character): Promise<void> {
+      await store.keepCopy(character.id);
+      write(character);
+      calls.push(`update:${character.id}`);
+    },
     async saveOrUpdate(character: Character): Promise<void> {
       if (snapshots.has(character.id)) await store.retire(character.id);
       await store.save(character);

@@ -775,6 +775,12 @@
         "icon": "$(check-all)"
       },
       {
+        "command": "novelai.summarizeIntroductions",
+        "title": "人物紹介まとめ",
+        "category": "統合小説執筆環境",
+        "icon": "$(person)"
+      },
+      {
         "command": "novelai.unifyCharacters",
         "title": "人物重複統合",
         "category": "統合小説執筆環境",

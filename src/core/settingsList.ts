@@ -1,4 +1,5 @@
 import type { Character } from "../models/character";
+import { introductionOf } from "./characterIntroduction";
 import type { Ability } from "../models/ability";
 import type { Location } from "../models/location";
 import { membersOf, type Organization } from "../models/organization";
@@ -41,7 +42,7 @@ export function buildCharacterListItems(
     id: character.id,
     name: character.name,
     sub: joinSub([
-      character.summary ?? character.role ?? "",
+      introductionOf(character) ?? character.role ?? "",
       character.affiliation ?? "",
       noteCount(character.aiNotes.length),
     ]),
