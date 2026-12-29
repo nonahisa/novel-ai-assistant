@@ -11073,6 +11073,32 @@ ${RIGHT_IME_LINE_SOURCE}
     return at === undefined ? at : rlOutOfChunk(rlChunks(rlSession.state().text), at);
   }
 
+  /** 指の指す位置。もう記法に戻してある塊の中は、字の並びがずれないのでそのまま使う。ほかの塊は外の端へ */
+  function rlPointed(at) {
+    if (at === undefined) return at;
+    const state = rlSession.state();
+    const chunk = rlChunkAt(rlChunks(state.text), at);
+    return chunk && chunk === rlChunkAt(rlChunks(state.text), state.anchor) ? at : rlOutside(at);
+  }
+
+  /**
+   * ルビ・傍点の上を押して離したときに、カーソルを入れる位置。塊の上でなければ null。
+   * 読みを押したら読みの頭、親文字を押したらその字のそば（矢印で入ったときと同じく、そこで直せる）
+   */
+  function rlTapInside(target, x, y) {
+    const hit = target && target.closest ? target : null;
+    const own = hit && (hit.closest("[data-i]") || (hit.closest("ruby") || hit).querySelector("ruby [data-i]"));
+    if (!own || !rline.contains(own)) return null;
+    const first = Number(own.dataset.i);
+    const chunk = rlChunkAt(rlChunks(rlSession.state().text), first + 0.5);
+    if (chunk === null) return null;
+    if (hit.closest("rt")) return chunk.baseEnd + 1;
+    const r = own.getBoundingClientRect();
+    const before = vertical !== false ? y < (r.top + r.bottom) / 2 : x < (r.left + r.right) / 2;
+    const at = first + (before ? 0 : Number(own.dataset.n || "1"));
+    return Math.min(chunk.baseEnd, Math.max(chunk.baseStart, at));
+  }
+
   /** 縦中横にする字の並び（縦書きのときだけ）。規則は組んで書く面と同じ composeTcyRuns を使い、写しを置かない */
   function rlTcyRuns(text) {
     return vertical !== false ? rlRunsOutside(composeTcyRuns(text), rlChunks(text)) : [];
@@ -11827,9 +11853,9 @@ ${RIGHT_IME_LINE_SOURCE}
     if (span && span.textContent !== "\\n") {
       const r = span.getBoundingClientRect();
       const before = upright ? y < (r.top + r.bottom) / 2 : x < (r.left + r.right) / 2;
-      return rlOutside(Number(span.dataset.i) + (before ? 0 : Number(span.dataset.n || "1")));
+      return rlPointed(Number(span.dataset.i) + (before ? 0 : Number(span.dataset.n || "1")));
     }
-    return rlOutside(rlCaretFromPoint(rlReadBoxes(), x, y, upright));
+    return rlPointed(rlCaretFromPoint(rlReadBoxes(), x, y, upright));
   }
 
   function rlDragStep() {
@@ -11875,12 +11901,29 @@ ${RIGHT_IME_LINE_SOURCE}
     rlDrag.y = event.clientY;
     if (!rlDrag.frame) rlDrag.frame = requestAnimationFrame(rlDragStep);
   });
-  rline.addEventListener("pointerup", function () {
+  /** 塊の上を押している間：押した点と、離したらカーソルを入れる位置。塊の上でなければ null */
+  let rlTap = null;
+  /** 前に押して開いた塊と、押した点（2回押しの2回目は、開いて字がずれたあとに届く） */
+  let rlOpened = null;
+  /** 押したまま動いても、引いたと見ない幅（px） */
+  const RL_TAP_SLOP = 4;
+  rline.addEventListener("pointerup", function (event) {
     // 描く前に離しても、離した所まで選ぶ
     if (rlDrag !== null && rlDrag.frame) rlDragStep();
     rlDragEnd();
+    const tap = rlTap;
+    rlTap = null;
+    if (tap === null || !rlOn || !rlSession || rlSession.isComposing()) return;
+    const range = rlRangeOf(rlSession.state());
+    const still = Math.abs(event.clientX - tap.x) <= RL_TAP_SLOP && Math.abs(event.clientY - tap.y) <= RL_TAP_SLOP;
+    if (!still || range.start !== range.end || rlSession.state().text !== tap.text) return;
+    rlOpened = { x: tap.x, y: tap.y, at: tap.at, time: event.timeStamp };
+    rlSession.moveCaret(tap.at);
   });
-  rline.addEventListener("pointercancel", rlDragEnd);
+  rline.addEventListener("pointercancel", function () {
+    rlTap = null;
+    rlDragEnd();
+  });
   rline.addEventListener("lostpointercapture", rlDragEnd);
   // 字を引いて別の所へ落とす動きは、この欄からは始めない（引くのは選ぶため）
   rline.addEventListener("dragstart", function (event) { event.preventDefault(); });
@@ -11895,7 +11938,9 @@ ${RIGHT_IME_LINE_SOURCE}
     rlDragEnd();
     const text = rlSession.state().text;
     // ルビ・傍点の上なら、塊をまるごと（頭の字は塊の頭の位置を持つ）
-    const chunk = rlChunkAt(rlChunks(text), span ? at + 0.5 : at);
+    const near = rlOpened !== null && event.timeStamp - rlOpened.time < 1000 && Math.abs(event.clientX - rlOpened.x) <= RL_TAP_SLOP && Math.abs(event.clientY - rlOpened.y) <= RL_TAP_SLOP;
+    const chunk = rlChunkAt(rlChunks(text), near ? rlOpened.at : span ? at + 0.5 : at);
+    rlTap = null;
     const range = event.detail === 2 ? chunk || rlWordAround(text, at) : rlParagraphAround(text, at);
     rlSession.select(range.start, range.end);
   });
@@ -11906,8 +11951,12 @@ ${RIGHT_IME_LINE_SOURCE}
     if (onOwnScrollBar(event)) return;
     rlAdoptWrite();
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く
-    const to = rlOutside(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
+    const to = rlPointed(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
     if (to === undefined) return;
+    // 押して離しただけなら塊の中へ入れる。引き始めるかもしれないので、離すまで開かない
+    const inside = event.button === 0 && !event.shiftKey ? rlTapInside(event.target, event.clientX, event.clientY) : null;
+    rlTap = inside === null || rlPointed(inside) === inside ? null
+      : { x: event.clientX, y: event.clientY, at: inside, text: rlSession.state().text };
     // 右クリック（Mac は Control+クリックも）は、選んだ範囲の上なら選びを残す（品書きがその範囲に効く）
     if (event.button === 2 || (RL_MAC && event.ctrlKey)) {
       const range = rlRangeOf(rlSession.state());

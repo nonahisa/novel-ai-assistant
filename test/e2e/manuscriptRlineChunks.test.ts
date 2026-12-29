@@ -143,7 +143,56 @@ test("ルビのある列をまたぐ ←→・Home・End・押す・引くで、
   expect(await h.doc()).toBe(TEXT);
 });
 
-test("押す・引く・2回押しでは塊を開かない。引いて塊をまたいで選べる", async () => {
+/** その位置の字の箱（読みは rt、傍点と親文字は data-i）の真ん中を押す */
+async function clickOn(h: Harness, selector: string): Promise<void> {
+  const p = await h.view.evaluate((s) => {
+    const r = (document.querySelector(s) as HTMLElement).getBoundingClientRect();
+    return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 + 1 };
+  }, selector);
+  await h.page.mouse.click(p.x, p.y);
+}
+
+test.each([
+  ["親文字", "駅の{改札|かいさつ}へ", '#rline [data-i="2"]', "駅の{改X札|かいさつ}へ"],
+  ["1字の親文字", "駅の{白|しろ}へ", '#rline [data-i="2"]', "駅の{白X|しろ}へ"],
+  ["読み", "駅の{改札|かいさつ}へ", "#rline rt", "駅の{改札|Xかいさつ}へ"],
+  ["傍点", "駅の{{白い息}}へ", '#rline [data-i="5"]', "駅の{{白いX息}}へ"],
+])("%s を押すと、矢印で入ったときと同じく記法に戻り、その場で直せる", async (_name, text, selector, typed) => {
+  const h = await openRline(text);
+  await clickOn(h, selector);
+  expect(await shown(h)).toBe(text);
+  await h.ime("X");
+  expect(await h.doc()).toBe(typed);
+  // 外を押すと、また組まれる
+  await clickOn(h, '#rline [data-i="0"]');
+  expect(await shown(h)).not.toMatch(/[{}|]/);
+  expect(await h.doc()).toBe(typed);
+});
+
+test("記法に戻っている塊の中は、押した字のそばへ入り、引けば読みの一部だけを選べる", async () => {
+  const text = "駅の{改札|かいさつ}へ";
+  const h = await openRline(text);
+  await clickOn(h, "#rline rt");
+  const at = (i: number) =>
+    h.view.evaluate((k) => {
+      const r = (document.querySelector(`#rline [data-i="${k}"]`) as HTMLElement).getBoundingClientRect();
+      return { x: (r.left + r.right) / 2, top: r.top + 2, bottom: r.bottom - 2 };
+    }, i);
+  const from = await at(7);
+  const to = await at(8);
+  await h.page.mouse.click(from.x, from.top);
+  expect(await caretAt(h)).toBe(7);
+  expect(await shown(h)).toBe(text);
+  await h.page.mouse.move(from.x, from.top);
+  await h.page.mouse.down();
+  await h.page.mouse.move(to.x, to.bottom, { steps: 5 });
+  await h.page.mouse.up();
+  await h.page.waitForTimeout(40);
+  await h.page.keyboard.press("Delete");
+  expect(await h.doc()).toBe("駅の{改札|かつ}へ");
+});
+
+test("引く・2回押しでは塊を開かない。引いて塊をまたいで選べる", async () => {
   const text = "駅の{改札|かいさつ}を{{抜ける}}朝";
   const h = await openRline(text);
   const middle = (at: number) =>
@@ -157,9 +206,6 @@ test("押す・引く・2回押しでは塊を開かない。引いて塊をま�
       return w.value.slice(w.selectionStart, w.selectionEnd);
     });
   const ruby = await middle(2);
-  await h.page.mouse.click(ruby.x, ruby.y);
-  expect(await shown(h)).toBe("駅の改札を抜ける朝");
-  expect([2, 11]).toContain(await caretAt(h));
   await h.page.mouse.dblclick(ruby.x, ruby.y);
   expect(await picked()).toBe("{改札|かいさつ}");
   await h.page.mouse.move(ruby.x, ruby.top - 18);
