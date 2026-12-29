@@ -64,6 +64,8 @@ const OVERWRITE_ALLOWED: Record<string, string> = {
     "語り手の断りを出した呼び名の覚書。消えても断りがもう一度出るだけで、作者の書いたものは失われない",
   "separationOfferStore.ts":
     "分けた記録の取り下げを訊いた覚書。消えても次の抽出でもう一度訊くだけで、作者の書いたものは失われない",
+  "worldGroupDraftStore.ts":
+    "世界観のまとまりの案。まだ資料になっていない（6.5.14）。AI に訊き直せば作り直せる",
   "writingStatsStore.ts": "端末ごとの執筆量。読むときに合算する（5.5.6）",
   "sessionStore.ts":
     "最終編集環境の記録（5.5.2）。端末ごとに分けてあり、次に開いたときに書き直される",

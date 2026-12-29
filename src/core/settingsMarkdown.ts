@@ -18,6 +18,7 @@ import type {
 } from "../models/jsonValidation";
 import { changedFields, changesOfField, sortChanges } from "./recordChanges";
 import { describeResemblance } from "./characterResemblance";
+import { arrangeWorldGroups } from "./worldGrouping";
 import {
   WORLD_CATEGORIES,
   WORLD_CATEGORY_LABELS,
@@ -322,11 +323,16 @@ export function buildWorldMarkdown(
     if (group.length === 0) continue;
 
     lines.push(`## ${WORLD_CATEGORY_LABELS[category]}`, "");
-    for (const item of group) {
+    for (const { heading, item, first } of arrangeWorldGroups(group).flatMap((part) =>
+      part.items.map((item, index) => ({ heading: part.heading, item, first: index === 0 }))
+    )) {
+      // まとまりのある項目は、その見出しの下に1段下げて並べる（設計書6.5.14）
+      if (heading !== null && first) lines.push(`### ${heading}`, "");
+      const level = heading === null ? "###" : "####";
       // 読みを持つのは基本「固有の用語」だけ。見出しには要らないので、
       // 他の種別と同じく「あれば出す」に留める
       const reading = item.reading ? `（${item.reading}）` : "";
-      lines.push(`### ${item.name}${reading}`, "");
+      lines.push(`${level} ${item.name}${reading}`, "");
       if (item.description) {
         lines.push(item.description, "");
       }

@@ -146,6 +146,7 @@ export const AI_COMMAND_FEATURES: Readonly<
   "novelai.extractOrganizationsOnly": ["extract"],
   "novelai.extractWorldOnly": ["extract"],
   "novelai.summarizeIntroductions": ["extract"],
+  "novelai.groupWorldItems": ["extract"],
   "novelai.generateSynopses": ["generate"],
   "novelai.measureContext": ["default"],
 };

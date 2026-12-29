@@ -22,6 +22,8 @@ export interface SettingsListItem {
    * 画面はこの印を見て、モブを畳んだ区画へ回す。
    */
   isMob: boolean;
+  /** 世界観のまとまり（設計書6.5.14）。`key` は分類ごとに分かれる。画面は見出しの下に畳む */
+  group?: { key: string; heading: string; category: string };
 }
 
 /**
@@ -103,6 +105,9 @@ export function buildWorldListItems(items: WorldItem[]): SettingsListItem[] {
       noteCount(item.aiNotes.length),
     ]),
     isMob: false,
+    ...(item.group
+      ? { group: { key: `${item.category}|${item.group}`, heading: item.group, category: WORLD_CATEGORY_LABELS[item.category] ?? "" } }
+      : {}),
   }));
 }
 

@@ -781,6 +781,12 @@
         "icon": "$(person)"
       },
       {
+        "command": "novelai.groupWorldItems",
+        "title": "世界観まとめ",
+        "category": "統合小説執筆環境",
+        "icon": "$(list-tree)"
+      },
+      {
         "command": "novelai.unifyCharacters",
         "title": "人物重複統合",
         "category": "統合小説執筆環境",

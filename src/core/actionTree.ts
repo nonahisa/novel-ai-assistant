@@ -2484,6 +2484,19 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.groupWorldItems",
+            label: "世界観まとめ",
+            icon: "list-tree",
+            requiresWork: true,
+            usesAI: true,
+            detail:
+              "細かく分かれた世界観の項目を、題材ごとの見出しの下にまとめる案を作る\n\n" +
+              "・案を見て選ぶまで、設定資料は変わらない\n\n" +
+              "・まとめても項目の中身は変わらず、あとから外せる\n\n" +
+              "・本文は読み直さない",
+          },
+          {
+            kind: "action",
             command: "novelai.unifyCharacters",
             label: "人物重複統合",
             icon: "merge",

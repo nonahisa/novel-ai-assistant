@@ -315,6 +315,21 @@ textarea { resize: vertical; min-height: 32px; }
   user-select: none;
 }
 #list .group.clickable { cursor: pointer; }
+/* 世界観のまとまり（設計書6.5.14）。見出しと、その下に1段下げた項目 */
+#list .world-group { display: flex; gap: 6px; align-items: baseline; }
+#list .world-group .world-heading { flex: 1; font-size: 12px; }
+#list .world-group button { border: none; background: none; padding: 0; cursor: pointer; font-size: 11px; color: var(--vscode-textLink-foreground); }
+#list .item.in-group { padding-left: 24px; }
+#list .world-title { display: flex; justify-content: space-between; cursor: pointer; user-select: none; }
+#list .world-card input.world-name {
+  width: 100%;
+  box-sizing: border-box;
+  font-size: 12px;
+  padding: 2px 4px;
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+}
 #list .group.clickable:hover { background: var(--vscode-list-hoverBackground); }
 /* チェックボックスの項目。入力欄と違い、ラベルを右に置く */
 .field.check { display: flex; align-items: center; gap: 6px; }
@@ -720,6 +735,16 @@ button.danger:hover {
   const mergePending = new Set();
   /** 3人以上のまとまりで、作者がいま選んでいる物（外した人と、残す名前）。描き直しても消えないように持つ */
   const mergeChoices = new Map();
+  /** 世界観のまとまりの案（設計書6.5.14）。作者が外した項目と直した見出しは、描き直しても消えないように持つ */
+  let worldGroups = [];
+  const worldChoices = new Map();
+  let worldBlockOpen = true;
+  /** 一覧で開いているまとまり。初めは畳んでおく */
+  const openWorldGroups = new Set();
+  let worldBand = "";
+  let worldUndoable = false;
+  /** 押して返事を待っている間は、続けて押せなくする */
+  let worldPending = false;
 
   const el = {
     tabs: document.getElementById("tabs"),
@@ -906,7 +931,7 @@ button.danger:hover {
     const keyword = el.search.value.trim();
     const items = (groups[activeKind] || []).filter(function (item) {
       if (!keyword) return true;
-      return (item.name + " " + (item.sub || "")).indexOf(keyword) !== -1;
+      return (item.name + " " + (item.sub || "") + " " + (item.group ? item.group.heading : "")).indexOf(keyword) !== -1;
     });
     const named = items.filter(function (item) { return !item.isMob; });
     const mobs = items.filter(function (item) { return item.isMob; });
@@ -926,6 +951,10 @@ button.danger:hover {
         el.list.appendChild(blockedRow);
       }
     }
+    if (activeKind === "world") {
+      if (worldBand) el.list.appendChild(worldBandRow());
+      if (worldGroups.length > 0) el.list.appendChild(worldBlock());
+    }
     if (items.length === 0) {
       const empty = document.createElement("div");
       empty.className = "empty";
@@ -934,7 +963,29 @@ button.danger:hover {
       return;
     }
 
-    for (const item of named) el.list.appendChild(listRow(item));
+    // まとまりのある項目は、最初の1件の所に見出しを置いて集める
+    const members = new Map();
+    for (const item of named) {
+      if (item.group) members.set(item.group.key, (members.get(item.group.key) || []).concat([item]));
+    }
+    for (const item of named) {
+      if (!item.group) {
+        el.list.appendChild(listRow(item));
+        continue;
+      }
+      const group = members.get(item.group.key);
+      if (group[0] !== item) continue;
+      // 絞り込み中と、開いている項目が中にあるときは畳まない（モブの区画と同じ。どこにあるか分からなくなる）
+      const forced = keyword !== "" || group.some(function (one) { return selected && selected.id === one.id; });
+      const open = forced || openWorldGroups.has(item.group.key);
+      el.list.appendChild(worldGroupHeader(item.group, group.length, open, forced));
+      if (!open) continue;
+      for (const one of group) {
+        const row = listRow(one);
+        row.classList.add("in-group");
+        el.list.appendChild(row);
+      }
+    }
 
     if (mobs.length === 0) return;
     // 絞り込み中は畳まない。探しているものが隠れると、
@@ -945,6 +996,198 @@ button.danger:hover {
     if (open) {
       for (const item of mobs) el.list.appendChild(listRow(item));
     }
+  }
+
+  function smallButton(label, title, run) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = label;
+    button.title = title;
+    button.disabled = worldPending;
+    button.addEventListener("click", function (event) {
+      event.stopPropagation();
+      run();
+    });
+    return button;
+  }
+
+  function selectedWorldId() {
+    return selected && selected.kind === "world" ? selected.id : undefined;
+  }
+
+  function sendWorld(type, message) {
+    worldPending = true;
+    renderList();
+    post(type, message);
+  }
+
+  /** まとまりの見出し。押すと開き、［外す］でいつでも元の並びへ戻せる */
+  function worldGroupHeader(group, count, open, forced) {
+    const row = document.createElement("div");
+    row.className = "group world-group";
+    const heading = document.createElement("span");
+    heading.className = "world-heading";
+    heading.textContent = (forced ? "" : (open ? "▼ " : "▶ ")) + group.heading + "（" + count + "件・" + group.category + "）";
+    row.appendChild(heading);
+    row.appendChild(smallButton("外す", "このまとまりを外します。項目は消えません", function () {
+      const at = group.key.indexOf("|");
+      sendWorld("clearWorldGroup", {
+        category: group.key.slice(0, at),
+        heading: group.heading,
+        selectedId: selectedWorldId(),
+      });
+    }));
+    if (!forced) {
+      row.classList.add("clickable");
+      row.addEventListener("click", function () {
+        if (open) openWorldGroups.delete(group.key);
+        else openWorldGroups.add(group.key);
+        renderList();
+      });
+    }
+    return row;
+  }
+
+  function worldBandRow() {
+    const band = document.createElement("div");
+    band.className = "merge-band world-band";
+    const text = document.createElement("div");
+    text.textContent = worldBand;
+    band.appendChild(text);
+    if (worldUndoable) {
+      const undo = smallButton("戻す", "いまの操作の前に戻します", function () {
+        sendWorld("undoWorldGroups", { selectedId: selectedWorldId() });
+      });
+      undo.className = "world-undo";
+      band.appendChild(undo);
+      band.appendChild(document.createTextNode(" "));
+    }
+    band.appendChild(smallButton("閉じる", "", function () {
+      worldBand = "";
+      renderList();
+    }));
+    return band;
+  }
+
+  function worldKey(proposal) {
+    return proposal.category + "|" + proposal.heading;
+  }
+
+  function worldChoice(proposal) {
+    const key = worldKey(proposal);
+    if (!worldChoices.has(key)) worldChoices.set(key, { off: new Set(), heading: proposal.heading });
+    return worldChoices.get(key);
+  }
+
+  /** 送る形。残した項目が無い組・見出しを空にした組は送らない */
+  function worldChoicesOf(proposals) {
+    return proposals.flatMap(function (proposal) {
+      const choice = worldChoice(proposal);
+      const heading = choice.heading.trim();
+      if (!heading || proposal.ids.every(function (id) { return choice.off.has(id); })) return [];
+      return [{
+        category: proposal.category,
+        from: proposal.heading,
+        heading: heading,
+        ids: proposal.ids,
+        off: Array.from(choice.off),
+      }];
+    });
+  }
+
+  /** 世界観のまとまりの案（設計書6.5.14）。組ごとに見出しを直し、合わない項目の印を外して選ぶ */
+  function worldBlock() {
+    const block = document.createElement("div");
+    block.className = "merge-block";
+    block.id = "world-groups";
+    const title = document.createElement("div");
+    title.className = "merge-title world-title";
+    title.textContent = (worldBlockOpen ? "▼ " : "▶ ") + "まとまりの案 " + worldGroups.length + "組";
+    title.addEventListener("click", function () {
+      worldBlockOpen = !worldBlockOpen;
+      renderList();
+    });
+    block.appendChild(title);
+    if (!worldBlockOpen) return block;
+    const hint = document.createElement("div");
+    hint.className = "merge-reason";
+    hint.textContent = "合わない項目は印を外してください。見出しは書き直せます。項目の中身は変わりません。";
+    block.appendChild(hint);
+    const all = document.createElement("div");
+    all.className = "merge-actions";
+    all.appendChild(smallButton("すべてまとめる", "残りの" + worldGroups.length + "組を、いまの印のまままとめます", function () {
+      sendWorld("takeWorldGroups", { choices: worldChoicesOf(worldGroups), selectedId: selectedWorldId() });
+    }));
+    all.appendChild(smallButton("すべて見送る", "残りの" + worldGroups.length + "組を見送ります", function () {
+      sendWorld("declineWorldGroups", {
+        targets: worldGroups.map(function (one) { return { category: one.category, heading: one.heading }; }),
+      });
+    }));
+    block.appendChild(all);
+    for (const proposal of worldGroups) block.appendChild(worldCard(proposal));
+    return block;
+  }
+
+  function worldCard(proposal) {
+    const choice = worldChoice(proposal);
+    const card = document.createElement("div");
+    card.className = "merge-card world-card";
+    card.setAttribute("data-group", worldKey(proposal));
+    const about = document.createElement("div");
+    about.className = "merge-reason";
+    about.textContent = proposal.categoryLabel + "・" + proposal.items.length + "件" +
+      (proposal.joins ? "（いまあるまとまりに足します）" : "");
+    card.appendChild(about);
+    const name = document.createElement("input");
+    name.type = "text";
+    name.className = "world-name";
+    name.value = choice.heading;
+    name.disabled = worldPending;
+    name.setAttribute("aria-label", "見出し");
+    // 打っている間は描き直さない（変換の途中の字が消える）
+    name.addEventListener("input", function () { choice.heading = name.value; });
+    card.appendChild(name);
+    for (const item of proposal.items) {
+      const row = document.createElement("div");
+      row.className = "merge-person";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = !choice.off.has(item.id);
+      box.disabled = worldPending;
+      box.setAttribute("aria-label", item.name + " を入れる");
+      box.addEventListener("change", function () {
+        if (box.checked) choice.off.delete(item.id);
+        else choice.off.add(item.id);
+      });
+      row.appendChild(box);
+      const link = document.createElement("button");
+      link.type = "button";
+      link.className = "merge-name";
+      link.textContent = item.name;
+      link.title = item.description;
+      link.addEventListener("click", function () {
+        selected = { kind: "world", id: item.id };
+        renderList();
+        post("select", { kind: "world", id: item.id });
+      });
+      row.appendChild(link);
+      card.appendChild(row);
+    }
+    const actions = document.createElement("div");
+    actions.className = "merge-actions";
+    actions.appendChild(smallButton("まとめる", "印の付いた項目を、この見出しの下にまとめます", function () {
+      const choices = worldChoicesOf([proposal]);
+      if (choices.length === 0) {
+        setStatus("見出しと、まとめる項目を残してください。まとめないときは［見送る］を押してください。", true);
+        return;
+      }
+      sendWorld("takeWorldGroups", { choices: choices, selectedId: selectedWorldId() });
+    }));
+    actions.appendChild(smallButton("見送る", "この組は、次からも案に出しません", function () {
+      sendWorld("declineWorldGroups", { targets: [{ category: proposal.category, heading: proposal.heading }] });
+    }));
+    card.appendChild(actions);
+    return card;
   }
 
   /**
@@ -3281,6 +3524,10 @@ button.danger:hover {
     // もう無いまとまりの選びかけは捨てる（［戻す］でまた出たときは、初めの形から）
     const alive = new Set(mergeCandidates.map(function (candidate) { return candidate.ids.join("|"); }));
     for (const key of Array.from(mergeChoices.keys())) if (!alive.has(key)) mergeChoices.delete(key);
+    worldGroups = message.worldGroups || [];
+    worldPending = false;
+    const keptGroups = new Set(worldGroups.map(worldKey));
+    for (const key of Array.from(worldChoices.keys())) if (!keptGroups.has(key)) worldChoices.delete(key);
   }
 
   el.search.addEventListener("input", renderList);
@@ -3633,6 +3880,34 @@ button.danger:hover {
         setStatus(notice);
         break;
       }
+      case "worldGroupsResolved": {
+        const listTop = el.list.scrollTop;
+        groups = message.groups;
+        receiveMergeCandidates(message);
+        if (message.workInfo) workInfo = message.workInfo;
+        worldBand = message.band;
+        worldUndoable = !!message.undoable;
+        if (message.detail && selected && selected.kind === "world" && selected.id === message.detail.id) {
+          detail = message.detail;
+          renderDetail();
+        }
+        renderTabs();
+        renderList();
+        // 続けて次の組を選べるよう、見ていた所を保つ
+        el.list.scrollTop = listTop;
+        renderPendingUpdates(message.pendingUpdates);
+        renderDuplicateIds(message.duplicateIds, message.repairStopped);
+        if (message.band) setStatus(message.band);
+        break;
+      }
+      case "showWorldGroups":
+        activeKind = "world";
+        worldBlockOpen = true;
+        setCollapsed(false);
+        renderTabs();
+        renderList();
+        el.list.scrollTop = 0;
+        break;
       // 校正・メモパネルの［設定資料パネルで見る］から来た。登場人物タブの候補の欄を見せる
       case "showMergeCandidates":
         activeKind = "character";

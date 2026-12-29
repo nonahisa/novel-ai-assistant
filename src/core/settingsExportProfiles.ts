@@ -6,6 +6,7 @@ import type { AiNote } from "../models/aiNote";
 import type { RecordConflict } from "../models/jsonValidation";
 import { describeLocationRelation, type Location } from "../models/location";
 import { membersOf, type Organization } from "../models/organization";
+import { arrangeWorldGroups } from "./worldGrouping";
 import {
   WORLD_CATEGORIES,
   WORLD_CATEGORY_LABELS,
@@ -138,6 +139,7 @@ export type OrganizationExportField =
 
 export type WorldExportField =
   | "reading"
+  | "group"
   | "aliases"
   | "description"
   | "appearedChapters"
@@ -227,6 +229,7 @@ const ORGANIZATION_FIELD_LABELS: Record<OrganizationExportField, string> = {
 
 const WORLD_FIELD_LABELS: Record<WorldExportField, string> = {
   reading: "読み",
+  group: "まとまり",
   aliases: "別の言い方",
   description: "説明",
   appearedChapters: "登場話",
@@ -338,7 +341,7 @@ export const AUDIENCE_PROFILES: Record<ExportAudience, AudienceProfile> = {
     locations: null,
     abilities: null,
     organizations: null,
-    world: ["reading", "description"],
+    world: ["reading", "group", "description"],
   },
 };
 
@@ -1656,6 +1659,7 @@ function worldSection(
       has(fields, "reading") ? item.reading : null,
       has(fields, "description") ? item.description : null
     );
+    if (has(fields, "group") && item.group) record.fields.push({ label: WORLD_FIELD_LABELS.group, value: item.group });
     if (has(fields, "aliases") && item.aliases.length > 0) {
       record.fields.push({
         label: "別の言い方",
@@ -1684,7 +1688,8 @@ function worldSection(
     groups.push({
       title: WORLD_CATEGORY_LABELS[category],
       value: WORLD_CATEGORY_LABELS[category],
-      records: group.map(describe),
+      // 同じまとまりの項目を隣どうしに並べる（設計書6.5.14）
+      records: arrangeWorldGroups(group).flatMap((part) => part.items).map(describe),
     });
   }
 

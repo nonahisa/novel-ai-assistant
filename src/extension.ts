@@ -140,6 +140,7 @@ import {
 import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
 import { offerIntroductionReview, summarizeIntroductions } from "./features/summarizeIntroductions";
+import { groupWorldItems } from "./features/groupWorldItems";
 import { findDuplicateGroups } from "./core/characterDuplicateGroups";
 import {
   configureTypoLearning,
@@ -7130,6 +7131,50 @@ export async function activate(
           work,
           `${work.title}：${result.made}人の紹介をまとめました。使う人を選ぶと、設定資料に出ます。`,
           refresh
+        );
+      }
+      return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;
+    })
+  );
+
+  // 世界観の項目を、題材ごとのまとまりに分ける案を作る（設計書6.5.14。作者の答え 2026-12-29、D0176②）
+  context.subscriptions.push(
+    registerCommand("novelai.groupWorldItems", async (node?: WorkNode) => {
+      const work = await resolveWork(node, registry, { title: "世界観をまとめる作品を選択" });
+      if (!work) return CHECK_CANCELLED;
+      const result = await groupWorldItems(work, aiRegistry);
+      if (!result) return CHECK_CANCELLED;
+      const show = async (): Promise<void> => {
+        await (await openSettingsPanel(context, work, aiRegistry)).showWorldGroups();
+      };
+      // 前に作った案がまだ残っている。メニューを押したのは、それを見るためと読む
+      if (result.waiting) {
+        await show();
+        return CHECK_COMPLETED;
+      }
+      await findOpenSettingsPanel(work.id)?.refreshFromDisk();
+      if (result.failed > 0 || result.proposals === 0) {
+        notifyRunCompletion({
+          headline: result.cancelled ? "世界観まとめ（途中で中止）" : "世界観まとめ",
+          parts: [
+            `まとめる案 ${result.proposals}組`,
+            ...(result.failed > 0 ? [`できなかった ${result.failed}回（ログ参照）`] : []),
+          ],
+          failedCount: result.failed,
+          aiFailures: result.aiFailures,
+        });
+      }
+      if (result.proposals > 0) {
+        // 押されるのを待たない。画面は自分からは開かない（書いている原稿からキーを取らないため）
+        whenNoticePicked(
+          vscode.window.showInformationMessage(
+            `${work.title}：世界観をまとめる案が${result.proposals}組できました。選ぶまで、設定資料は変わりません。`,
+            "案を見る"
+          ),
+          async (picked) => {
+            if (picked === "案を見る") await show();
+          },
+          { label: "世界観まとめ", workFolder: work.folderPath }
         );
       }
       return result.cancelled ? CHECK_CANCELLED : CHECK_COMPLETED;

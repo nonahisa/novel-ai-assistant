@@ -587,6 +587,12 @@ export function worldSchema(): Record<string, unknown> {
           "genre=ジャンル的特徴 / era=時代背景 / rule=世界の法則 / " +
           "society=社会構造 / culture=文化・風習 / geography=地理 / term=固有の用語",
       },
+      group: {
+        type: "string",
+        description:
+          "まとまりの名前。同じ題材の項目を、一覧と資料でまとめて見せるための親の見出し。" +
+          "作者が選んで付けるので、勝手に足したり変えたりしないこと",
+      },
       description: {
         type: ["string", "null"],
         description: "項目の中身。これが本体",

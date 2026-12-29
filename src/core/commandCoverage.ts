@@ -186,6 +186,7 @@ export const COMMAND_COVERAGE: Readonly<Record<string, CommandCoverage>> = {
   "novelai.manageCustomFields": { class: "C4", label: "設定資料項目追加", reason: "設定" },
   "novelai.applyPendingUpdates": { class: "C4", label: "設定資料更新分反映", reason: "作者の判断" },
   "novelai.summarizeIntroductions": { class: "C1", label: "人物紹介まとめ" },
+  "novelai.groupWorldItems": { class: "C1", label: "世界観まとめ" },
   "novelai.unifyCharacters": { class: "C4", label: "人物重複統合", reason: "作者の判断" },
   "novelai.renameCharacter": { class: "C4", label: "人物名変更", reason: "原稿" },
   "novelai.applyRenameToRecords": { class: "C4", label: "人物名変更の資料反映", reason: "原稿" },

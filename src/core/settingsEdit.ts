@@ -14,6 +14,7 @@ import {
   type LocationRelationKind,
 } from "../models/location";
 import type { Organization } from "../models/organization";
+import { withWorldGroup } from "./worldGrouping";
 import {
   WORLD_CATEGORIES,
   type WorldCategory,
@@ -87,6 +88,8 @@ export interface RecordEdits {
   region?: string;
   /** 組織の上位組織 */
   parent?: string;
+  /** 世界観のまとまり */
+  group?: string;
   authorNotes?: string;
   exportNote?: string;
   /**
@@ -494,7 +497,8 @@ export function applyWorldItemEdits(
     editedCustomFields(item.customFields ?? {}, edits.customFields)
   );
   // 別名の読み（設計書6.42.2）は人物と同じ扱い
-  return withEditedAliasReadings(item, edited, edits, options);
+  const read = withEditedAliasReadings(item, edited, edits, options);
+  return edits.group === undefined ? read : withWorldGroup(read, edits.group);
 }
 
 function editedWorldCategory(

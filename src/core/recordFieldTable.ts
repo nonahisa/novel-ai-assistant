@@ -177,6 +177,8 @@ export const RECORD_FIELDS: Readonly<Record<string, FieldRule>> = {
   introduction: VALUE,
   // まとめた紹介を使うかは作者が決める
   introductionUse: AUTHOR,
+  // 世界観のまとまり。案から採るか、手で書くかで、どちらも作者が決める
+  group: AUTHOR,
   gender: VALUE,
   affiliation: VALUE,
   role: VALUE,

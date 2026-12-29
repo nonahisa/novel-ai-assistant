@@ -113,6 +113,7 @@ const PASSES_BOTH_TOKENS: Array<[file: string, marker: string]> = [
   ["checkDeviations.ts", '"deviation_check"'],
   ["generateSynopses.ts", '"synopsis"'],
   ["summarizeIntroductions.ts", "feature: FEATURE"],
+  ["groupWorldItems.ts", "feature: FEATURE"],
   ["generateBlurb.ts", '"blurb"'],
   ["workChatPanel.ts", '"work_chat"'],
   // 0.33.8で残っていた9か所（設計書6.77の第2段その1の細部6「残る宿題」）。

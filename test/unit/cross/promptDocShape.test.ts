@@ -126,6 +126,7 @@ describe("プロンプト設計書の形", () => {
     ["P-54", "src/prompts/voiceCast.ts", "VOICE_CAST_VERSION"],
     ["P-55", "src/prompts/ijiDokunJudge.ts", "IJI_DOKUN_JUDGE_VERSION"],
     ["P-57", "src/prompts/characterIntroduction.ts", "CHARACTER_INTRODUCTION_VERSION"],
+    ["P-58", "src/prompts/worldGrouping.ts", "WORLD_GROUPING_VERSION"],
     ["P-56", "src/prompts/noteCover.ts", "NOTE_COVER_VERSION"],
   ];
 

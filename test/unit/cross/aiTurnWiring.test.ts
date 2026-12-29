@@ -43,6 +43,8 @@ const HOLDS_TURN: Array<[file: string, label: string]> = [
   ["generateSynopses.ts", "各話あらすじの生成"],
   // 1人に1回ずつ、人数ぶん送る（設計書6.18）
   ["summarizeIntroductions.ts", "人物紹介まとめ"],
+  // 分類ごとに、80件ずつ送る（設計書6.5.14）
+  ["groupWorldItems.ts", "世界観まとめ"],
   ["checkFactContradictions.ts", "矛盾の検知（事実の照合）"],
   // 外部AIからの依頼（MCP の run.request）も、画面から押したときと同じ一括処理である
   ["runRequestRunners.ts", "各話あらすじの生成（外部AIからの依頼）"],
