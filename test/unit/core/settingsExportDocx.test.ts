@@ -30,7 +30,7 @@ function document(chapter: number | null = null) {
 
 describe("部品", () => {
   test("最小の部品（5つと書体の表）がそろった ZIP になる", () => {
-    const parts = Object.keys(unzipSync(buildExportDocx(document()))).sort();
+    const parts = Object.keys(unzipSync(buildExportDocx({ ...document(), relations: null }))).sort();
     expect(parts).toEqual(
       [
         "[Content_Types].xml",
@@ -41,6 +41,18 @@ describe("部品", () => {
         "word/styles.xml",
       ].sort()
     );
+  });
+
+  test("人物相関図があれば、SVG と、Word の決まりで要る画像の控えが入り、つながりの番号がそろう", () => {
+    const files = unzipSync(buildExportDocx(document()));
+    const text = (name: string) => new TextDecoder().decode(files[name]);
+    expect(Object.keys(files)).toEqual(expect.arrayContaining(["word/media/blank.png", "word/media/graph1.svg"]));
+    expect(text("[Content_Types].xml")).toContain('Extension="svg"');
+    for (const [, id] of text("word/document.xml").matchAll(/r:embed="([^"]+)"/g)) {
+      expect(text("word/_rels/document.xml.rels")).toContain(`Id="${id}"`);
+    }
+    // 図の紙だけが横。前後は縦
+    expect(text("word/document.xml").match(/w:orient="landscape"/g)).toHaveLength(1);
   });
 });
 

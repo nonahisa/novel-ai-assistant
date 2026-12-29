@@ -84,7 +84,7 @@ async function emptyMessageFor(characters: Character[]): Promise<string> {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     context as any,
     work(),
-    { openSettingsRecord: async () => undefined }
+    { openSettingsRecord: async () => undefined, print: async () => undefined }
   );
   const graph = posted.find((message) => message.type === "graph");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any

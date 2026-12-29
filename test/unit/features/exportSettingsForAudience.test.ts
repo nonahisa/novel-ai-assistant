@@ -65,13 +65,14 @@ describe("書き出すファイルの名前", () => {
 });
 
 describe("形式の選択肢（F6）", () => {
-  test("Markdown が先頭で、6つの形式が並ぶ", () => {
+  test("Markdown が先頭で、7つの形式が並ぶ", () => {
     expect(exportFormatChoices(true).map((choice) => choice.id)).toEqual([
       "markdown",
       "html",
       "csv",
       "pdf",
       "docx",
+      "graph",
       "diff",
     ]);
   });
@@ -82,11 +83,11 @@ describe("形式の選択肢（F6）", () => {
     }
   });
 
-  test("ブラウザ版では PDF だけを、消さずに理由つきで押せなくする", () => {
+  test("ブラウザ版では、ブラウザで印刷する2つだけを、消さずに理由つきで押せなくする", () => {
     const choices = exportFormatChoices(false);
-    expect(choices).toHaveLength(6);
+    expect(choices).toHaveLength(7);
     const blocked = choices.filter((choice) => choice.blockedReason !== null);
-    expect(blocked.map((choice) => choice.id)).toEqual(["pdf"]);
+    expect(blocked.map((choice) => choice.id)).toEqual(["pdf", "graph"]);
     expect(blocked[0].blockedReason).toContain("ブラウザ版");
   });
 

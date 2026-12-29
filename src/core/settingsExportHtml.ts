@@ -1,4 +1,6 @@
 import type { AiNote } from "../models/aiNote";
+import { relationPages, type RelationPage } from "./relationGraphPrint";
+import { relationsNote } from "./settingsExportProfiles";
 import type {
   ExportDocument,
   ExportField,
@@ -54,6 +56,16 @@ export function buildExportHtml(document: ExportDocument): string {
   const toc: string[] = [];
   const body: string[] = [];
 
+  // 相関図は登場人物の章の前（作者の答え 2026-12-29、D0175）
+  const pages = graphPages(document);
+  if (pages.length === 0 && document.relations) {
+    body.push(`<p class="note">人物相関図：${escapeHtmlText(relationsNote(document.relations))}</p>`);
+  }
+  if (pages.length > 0) {
+    toc.push('<li><a href="#graph">人物相関図</a></li>');
+    body.push(graphSection(document, pages));
+  }
+
   document.sections.forEach((section, index) => {
     const sectionId = `s${index + 1}`;
     const entries: string[] = [];
@@ -103,6 +115,46 @@ export function buildExportHtml(document: ExportDocument): string {
     ...header.notes.map((note) => `<p class="note">${multiline(note)}</p>`),
     "</section>",
     ...body,
+    "</body>",
+    "</html>",
+    "",
+  ].join("\n");
+}
+
+function graphPages(document: ExportDocument): RelationPage[] {
+  return document.relations ? relationPages(document.relations.graph, document.relations.grouped) : [];
+}
+
+/** 名前空間の宣言（http から始まる文字列）は、HTML の中の SVG には要らない。外を読むように見えるので外す */
+function graphSection(document: ExportDocument, pages: readonly RelationPage[]): string {
+  const note = document.relations ? relationsNote(document.relations) : "";
+  return [
+    '<section class="graph" id="graph">',
+    ...pages.map((page, index) =>
+      `<figure class="sheet">${page.svg.replace(/ xmlns="[^"]*"/u, "")}` +
+      (note && index === pages.length - 1 ? `<figcaption>${escapeHtmlText(note)}</figcaption>` : "") +
+      "</figure>"
+    ),
+    "</section>",
+  ].join("\n");
+}
+
+/** 相関図だけの1枚（ブラウザで印刷する）。図にできる関係が無ければ null */
+export function buildRelationGraphHtml(document: ExportDocument): string | null {
+  const pages = graphPages(document);
+  if (pages.length === 0) return null;
+  const workTitle = document.header.meta.find((field) => field.label === "作品名")?.value ?? "";
+  return [
+    "<!doctype html>",
+    '<html lang="ja">',
+    "<head>",
+    '<meta charset="utf-8">',
+    '<meta name="viewport" content="width=device-width, initial-scale=1">',
+    `<title>${escapeHtmlText(`${workTitle} 人物相関図`)}</title>`,
+    `<style>${STYLE}</style>`,
+    "</head>",
+    '<body class="only-graph">',
+    graphSection(document, pages),
     "</body>",
     "</html>",
     "",
@@ -227,12 +279,22 @@ blockquote { margin: 0.4em 0; padding: 0.2em 1em; border-left: 4px solid #d1d9e0
 nav.toc ol { padding-left: 1.4em; }
 nav.toc ol ol { columns: 2; }
 a { color: #0550ae; }
+body.only-graph { max-width: 1123px; }
+.sheet { margin: 1.5em 0; }
+.sheet svg { display: block; width: 100%; height: auto; border: 1px solid #d1d9e0; }
+.sheet figcaption { font-size: 0.85em; color: #59636e; }
 @page { size: A4; margin: 18mm 16mm; }
+/* 相関図だけは A4 横。余白は図の紙が持っている */
+@page graph { size: A4 landscape; margin: 0; }
 @media print {
   body { max-width: none; padding: 0; }
   a { color: inherit; text-decoration: none; }
   nav.toc { break-after: page; }
   section.kind { break-before: page; }
+  .sheet { page: graph; break-before: page; break-inside: avoid; margin: 0; position: relative; }
+  body.only-graph .sheet:first-child { break-before: auto; }
+  .sheet svg { width: 297mm; height: 209.5mm; border: none; }
+  .sheet figcaption { position: absolute; left: 12mm; bottom: 2mm; font-size: 8pt; }
   article, tr { break-inside: avoid; }
 }
 `;

@@ -4024,6 +4024,7 @@ export async function activate(
           const panel = await openSettingsPanel(context, target, aiRegistry);
           await panel.showRecord("character", id);
         },
+        print: (target) => exportSettingsForAudience(target, "graph"),
       },
       characterId ? { characterId } : {}
     );

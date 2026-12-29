@@ -64,6 +64,11 @@ export interface RelationGraphDeps {
    * 「相関図」ボタン（6.38.3）と互いに読み合う輪ができる。
    */
   openSettingsRecord: (work: WorkEntry, characterId: string) => Promise<void>;
+  /**
+   * 「印刷」。提供先と話の範囲を訊いてから、印刷用の紙をブラウザで開く（作者の答え 2026-12-29、D0175）。
+   * 外へ渡す紙なので、いま見えている図ではなく、設定資料の書き出しと同じ絞りを通す
+   */
+  print: (work: WorkEntry) => Promise<void>;
 }
 
 export async function openRelationGraph(
@@ -373,6 +378,9 @@ class RelationGraphPanel {
         case "openRecord":
           await this.openRecord();
           return;
+        case "print":
+          await this.deps.print(this.work);
+          return;
         case "export":
           await this.exportSvg(message.svg);
           return;
@@ -660,6 +668,7 @@ type PanelMessage =
   | { type: "forward" }
   | { type: "all" }
   | { type: "openRecord" }
+  | { type: "print" }
   | { type: "export"; svg: string };
 
 /**

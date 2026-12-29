@@ -1,5 +1,7 @@
 import { strToU8, zipSync, type Zippable } from "fflate";
 import type { AiNote } from "../models/aiNote";
+import { PRINT_PAGE, relationPages, type RelationPage } from "./relationGraphPrint";
+import { relationsNote } from "./settingsExportProfiles";
 import type {
   ExportDocument,
   ExportField,
@@ -95,15 +97,24 @@ function fieldParagraph(field: ExportField): string {
   return paragraph([run(`${field.label}：`, { bold: true }), run(field.value)]);
 }
 
+function pagesOf(document: ExportDocument): RelationPage[] {
+  return document.relations ? relationPages(document.relations.graph, document.relations.grouped) : [];
+}
+
 export function buildExportDocx(document: ExportDocument): Uint8Array {
+  const pages = pagesOf(document);
   const files: Zippable = {
-    "[Content_Types].xml": strToU8(CONTENT_TYPES),
+    "[Content_Types].xml": strToU8(contentTypes(pages.length > 0)),
     "_rels/.rels": strToU8(ROOT_RELS),
     "word/document.xml": strToU8(documentXml(document)),
     "word/styles.xml": strToU8(STYLES),
-    "word/_rels/document.xml.rels": strToU8(DOCUMENT_RELS),
+    "word/_rels/document.xml.rels": strToU8(documentRels(pages.length)),
     "word/fontTable.xml": strToU8(FONT_TABLE),
   };
+  pages.forEach((page, index) => {
+    files[`word/media/graph${index + 1}.svg`] = strToU8(page.svg);
+  });
+  if (pages.length > 0) files["word/media/blank.png"] = BLANK_PNG;
   return zipSync(files);
 }
 
@@ -123,18 +134,73 @@ export function documentXml(document: ExportDocument): string {
       : [paragraph([run("（落とした項目はありません）")])]),
     ...header.notes.map((note) => paragraph([run(note)])),
   ];
+  body.push(...graphXml(document, pagesOf(document)));
   for (const section of document.sections) body.push(...sectionXml(section));
 
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     `<w:document xmlns:w="${W_NS}"><w:body>` +
     body.join("") +
-    // A4縦・余白 2cm。日本の受け取り手が刷るときの既定に合わせる
-    '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
-    '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
-    "</w:sectPr></w:body></w:document>"
+    `${PORTRAIT}</w:body></w:document>`
   );
 }
+
+/** A4縦・余白 2cm。日本の受け取り手が刷るときの既定に合わせる */
+const PORTRAIT =
+  '<w:sectPr><w:pgSz w:w="11906" w:h="16838"/>' +
+  '<w:pgMar w:top="1134" w:right="1134" w:bottom="1134" w:left="1134" w:header="567" w:footer="567" w:gutter="0"/>' +
+  "</w:sectPr>";
+/** 相関図の紙。A4横。余白は図の紙が持っているので、狭くする */
+const LANDSCAPE =
+  '<w:sectPr><w:pgSz w:w="16838" w:h="11906" w:orient="landscape"/>' +
+  '<w:pgMar w:top="454" w:right="454" w:bottom="340" w:left="454" w:header="227" w:footer="227" w:gutter="0"/>' +
+  "</w:sectPr>";
+/** 図の大きさ（EMU。1mm＝36000）。余白と、下の断りの1行を引いた高さに収める */
+const GRAPH_HEIGHT = Math.round(188 * 36000);
+const GRAPH_WIDTH = Math.round((GRAPH_HEIGHT * PRINT_PAGE.width) / PRINT_PAGE.height);
+
+/**
+ * 人物相関図（作者の答え 2026-12-29、D0175）。登場人物の章の前に、A4横で1枚ずつ入れる。
+ *
+ * 図は SVG のまま入れる（拡大しても荒れず、Word の「図形に変換」で直せる）。Word の決まりで
+ * 画像（PNG）の控えが要るが、ここでは図を画像に焼けないので、何も無い小さい画像を置く。
+ * SVG を読めない古い Word（2016 の初めの頃より前）では、図の所が空になる。代わりの文に名前を入れておく
+ */
+function graphXml(document: ExportDocument, pages: readonly RelationPage[]): string[] {
+  if (!document.relations) return [];
+  const note = relationsNote(document.relations);
+  if (pages.length === 0) return [paragraph([run(`人物相関図：${note}`)])];
+  return [
+    `<w:p><w:pPr>${PORTRAIT}</w:pPr></w:p>`,
+    ...pages.map(
+      (page, index) => `<w:p><w:pPr><w:jc w:val="center"/></w:pPr>${pictureXml(page.title, index + 1)}</w:p>`
+    ),
+    `<w:p><w:pPr>${LANDSCAPE}</w:pPr>${note ? run(note) : ""}</w:p>`,
+  ];
+}
+
+function pictureXml(title: string, number: number): string {
+  const name = escapeXml(title);
+  return (
+    '<w:r><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing" distT="0" distB="0" distL="0" distR="0">' +
+    `<wp:extent cx="${GRAPH_WIDTH}" cy="${GRAPH_HEIGHT}"/><wp:docPr id="${number}" name="人物相関図${number}" descr="${name}"/>` +
+    '<a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    '<pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture">' +
+    `<pic:nvPicPr><pic:cNvPr id="${number}" name="graph${number}.svg" descr="${name}"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    '<pic:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rIdBlank"><a:extLst><a:ext uri="{96DAC541-7B7A-43D3-8B79-37D633B846F1}">' +
+    `<asvg:svgBlip xmlns:asvg="http://schemas.microsoft.com/office/drawing/2016/SVG/main" r:embed="rIdGraph${number}"/>` +
+    "</a:ext></a:extLst></a:blip><a:stretch><a:fillRect/></a:stretch></pic:blipFill>" +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${GRAPH_WIDTH}" cy="${GRAPH_HEIGHT}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    "</pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>"
+  );
+}
+
+/** 1×1 の透明な PNG */
+const BLANK_PNG = Uint8Array.from([
+  137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0, 31, 21, 196, 137,
+  0, 0, 0, 11, 73, 68, 65, 84, 120, 156, 99, 96, 0, 2, 0, 0, 5, 0, 1, 122, 94, 171, 63, 0, 0, 0, 0, 73, 69, 78, 68, 174,
+  66, 96, 130,
+]);
 
 function sectionXml(section: ExportSection): string[] {
   // 種別ごとに紙を改める。印刷して人物の束・場所の束に分けて渡せるように
@@ -193,11 +259,14 @@ function aiNotesXml(notes: readonly AiNote[]): string[] {
   return parts;
 }
 
-const CONTENT_TYPES =
+const contentTypes = (images: boolean): string =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
   '<Default Extension="xml" ContentType="application/xml"/>' +
+  (images
+    ? '<Default Extension="png" ContentType="image/png"/><Default Extension="svg" ContentType="image/svg+xml"/>'
+    : "") +
   '<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>' +
   '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/>' +
   '<Override PartName="/word/fontTable.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.fontTable+xml"/>' +
@@ -209,11 +278,18 @@ const ROOT_RELS =
   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>' +
   "</Relationships>";
 
-const DOCUMENT_RELS =
+const IMAGE_REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
+
+const documentRels = (graphs: number): string =>
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
   '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
   '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/fontTable" Target="fontTable.xml"/>' +
+  (graphs > 0 ? `<Relationship Id="rIdBlank" Type="${IMAGE_REL}" Target="media/blank.png"/>` : "") +
+  Array.from(
+    { length: graphs },
+    (_, index) => `<Relationship Id="rIdGraph${index + 1}" Type="${IMAGE_REL}" Target="media/graph${index + 1}.svg"/>`
+  ).join("") +
   "</Relationships>";
 
 /**

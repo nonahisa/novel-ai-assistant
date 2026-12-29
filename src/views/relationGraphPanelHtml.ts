@@ -291,7 +291,7 @@ svg.dragging { cursor: grabbing; }
 .wheel-row .who { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 .wheel-row .wheel-word { flex: none; max-width: 45%; }
 #wheelDetail { min-height: 5em; font-size: 13px; }
-body.narrow #canvas, body.narrow #bar, body.narrow #side, body.narrow #toAll, body.narrow #export { display: none; }
+body.narrow #canvas, body.narrow #bar, body.narrow #side, body.narrow #toAll, body.narrow #export, body.narrow #print { display: none; }
 body.narrow #layout { flex-direction: column; overflow-y: auto; }
 body.narrow #filters { width: auto; border-right: none; border-bottom: 1px solid var(--vscode-panel-border); overflow: visible; flex: none; }
 body.narrow #wheel { display: flex; }
@@ -311,6 +311,7 @@ body.still .wheel-row { transition: none; }
   <button id="forward" title="「戻る」で戻ったぶんを進みます（マウスの進むボタンでも同じ）">進む</button>
   <button id="openRecord" title="中心の人物の設定資料を開きます">設定資料を開く</button>
   <button id="export" title="いま見えている図をSVGファイルとして書き出します">SVGを書き出す</button>
+  <button id="print" title="渡す相手と話の範囲を選んで、A4横の印刷用の紙をブラウザで開きます">印刷</button>
   <button id="wide" title="左の絞り込みと右の詳細を畳んで、図を画面いっぱいに出します">図を広く</button>
 </header>
 <div id="layout">
@@ -420,6 +421,7 @@ const el = {
   forward: document.getElementById("forward"),
   openRecord: document.getElementById("openRecord"),
   exportSvg: document.getElementById("export"),
+  print: document.getElementById("print"),
   wide: document.getElementById("wide"),
   filters: document.getElementById("filters"),
   fromChapter: document.getElementById("fromChapter"),
@@ -558,6 +560,7 @@ document.addEventListener("auxclick", function (event) {
   if (isSideButton(event)) stopSideButton(event);
 }, true);
 el.openRecord.addEventListener("click", function () { post("openRecord"); });
+el.print.addEventListener("click", function () { post("print"); });
 el.exportSvg.addEventListener("click", function () { exportSvg(); });
 
 // 動かしている最中は数字だけ直す。放したときに引き直す——

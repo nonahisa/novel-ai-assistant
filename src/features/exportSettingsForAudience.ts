@@ -23,7 +23,7 @@ import {
   type ExportAudience,
   type SettingsExportData,
 } from "../core/settingsExportProfiles";
-import { buildExportHtml } from "../core/settingsExportHtml";
+import { buildExportHtml, buildRelationGraphHtml } from "../core/settingsExportHtml";
 import {
   buildExportCsvFiles,
   type ExportCsvFile,
@@ -221,7 +221,7 @@ export async function writeAudienceCsvExport(
 
 /* ──────────────────────────  形式（F6）  ────────────────────────── */
 
-export type ExportFormat = "markdown" | "html" | "csv" | "pdf" | "docx" | "diff";
+export type ExportFormat = "markdown" | "html" | "csv" | "pdf" | "docx" | "graph" | "diff";
 
 export interface ExportFormatChoice {
   id: ExportFormat;
@@ -277,6 +277,12 @@ export function exportFormatChoices(canRun: boolean): ExportFormatChoice[] {
       blockedReason: null,
     },
     {
+      id: "graph",
+      label: "人物相関図だけ（ブラウザで印刷）",
+      detail: "A4横。全体の図・主人公が中心の図・主な人物の図だけを、印刷用にブラウザで開きます",
+      blockedReason: canRun ? null : describeProcessesBlocked("novelai.exportPdf"),
+    },
+    {
       id: "diff",
       label: "前回との差分（.md）",
       detail:
@@ -305,6 +311,7 @@ export function exportDirectoryFor(
     case "diff":
       return settingsDir;
     case "pdf":
+    case "graph":
       return path.join(aiwriterDir, "exports");
     case "html":
     case "docx":
@@ -320,13 +327,25 @@ export function exportDirectoryFor(
  * 渡した資料）と比べるので、差分では控えを更新しない（作者の裁定 2026-10-09）。
  */
 export function updatesSnapshot(format: ExportFormat): boolean {
-  return format !== "diff";
+  // 相関図だけの紙は、資料の一部でしかない。渡した資料の控えにはしない
+  return format !== "diff" && format !== "graph";
 }
 
 export async function exportSettingsForAudience(
-  work: WorkEntry
+  work: WorkEntry,
+  /** 形式を決めて呼ぶとき（人物相関図の画面の［印刷］）。提供先と範囲だけを訊く */
+  preset?: "graph"
 ): Promise<void> {
-  const audience = await askAudience();
+  const presetChoice = preset && exportFormatChoices(canRunProcesses()).find((choice) => choice.id === preset);
+  if (presetChoice?.blockedReason) {
+    void vscode.window.showWarningMessage(presetChoice.blockedReason);
+    return;
+  }
+  const audience = await askAudience(
+    preset === "graph"
+      ? EXPORT_AUDIENCES.filter((id) => AUDIENCE_PROFILES[id].characters?.includes("relations"))
+      : EXPORT_AUDIENCES
+  );
   if (!audience) return;
 
   const data = await loadExportData(work);
@@ -335,7 +354,7 @@ export async function exportSettingsForAudience(
   const chapter = await askChapter(latestKnownChapter(data));
   if (chapter === "cancelled") return;
 
-  const format = await askFormat();
+  const format = preset ?? (await askFormat());
   if (!format) return;
 
   const at = new Date();
@@ -411,6 +430,25 @@ export async function exportSettingsForAudience(
           { extension: ".html", suffix: "（印刷用）" }
         );
         break;
+      case "graph": {
+        const graphHtml = buildRelationGraphHtml(document);
+        if (graphHtml === null) {
+          await vscode.window.showInformationMessage(
+            AUDIENCE_PROFILES[audience].characters?.includes("relations")
+              ? "この範囲には、相関図にできる関係がありません。" +
+                  (chapter === null
+                    ? "資料抽出で人物の関係を読み取ると、印刷できます。"
+                    : "始まった話の記録が無い関係は、範囲を絞ると図に入りません。全話ぶんなら入ります。")
+              : `${label}の資料には人物の関係を出さないため、相関図は作れません。`
+          );
+          return;
+        }
+        target = await writeAudienceExport(dirOf("graph"), audience, chapter, graphHtml, at, {
+          extension: ".html",
+          suffix: "（人物相関図・印刷用）",
+        });
+        break;
+      }
       case "diff":
         if (previous === undefined || previous.snapshot === null) {
           // 前回の控えが無ければ比べられない。**差分では控えを置かない**
@@ -463,7 +501,7 @@ async function announce(
   target: string
 ): Promise<void> {
   const name = path.basename(target);
-  if (format === "pdf") {
+  if (format === "pdf" || format === "graph") {
     // 本文のPDF出力（`exportPdf.ts`）と同じ道：ブラウザへ渡して印刷させる
     if (!(await openInDefaultApp(target))) {
       const action = await vscode.window.showWarningMessage(
@@ -476,9 +514,12 @@ async function announce(
       return;
     }
     const action = await vscode.window.showInformationMessage(
-      `${label}の設定資料をブラウザで開きました。` +
-        keysForHost("印刷（Ctrl+P）で送信先を「PDFに保存」にするとPDFになります。") +
-        "種別（人物・場所…）ごとに新しい紙から始まります。",
+      format === "graph"
+        ? `${label}の人物相関図をブラウザで開きました。` +
+            keysForHost("印刷（Ctrl+P）で、A4横の紙に1枚ずつ出ます。")
+        : `${label}の設定資料をブラウザで開きました。` +
+            keysForHost("印刷（Ctrl+P）で送信先を「PDFに保存」にするとPDFになります。") +
+            "種別（人物・場所…）ごとに新しい紙から始まります。",
       "フォルダーを開く"
     );
     if (action === "フォルダーを開く") await revealFolder(target);
@@ -608,8 +649,10 @@ async function saveSnapshot(
 }
 
 /** 提供先の型を選んでもらう。**説明を必ず添える**（型の名前だけでは選べない） */
-async function askAudience(): Promise<ExportAudience | undefined> {
-  const items = EXPORT_AUDIENCES.map((id) => ({
+async function askAudience(
+  audiences: readonly ExportAudience[]
+): Promise<ExportAudience | undefined> {
+  const items = audiences.map((id) => ({
     label: AUDIENCE_PROFILES[id].label,
     detail: AUDIENCE_PROFILES[id].description,
     id,

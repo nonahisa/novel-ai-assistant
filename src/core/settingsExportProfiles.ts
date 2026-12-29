@@ -26,7 +26,8 @@ import {
   isVisibleAtSpoilerLevel,
 } from "./settingsMarkdown";
 import { formatDayStamp } from "./timestampedFileName";
-import { chapterRangeText } from "./chapterRange";
+import { chaptersInRange, chapterRangeText } from "./chapterRange";
+import { buildRelationGraph, type RelationGraph } from "./relationGraph";
 
 /**
  * 設定資料を、提供先の型に合わせて絞って並べ直す（設計書6.75）。
@@ -646,6 +647,20 @@ export interface ExportDocument {
   fromChapter: number | null;
   header: ExportHeader;
   sections: ExportSection[];
+  /**
+   * 人物相関図の材料（作者の答え 2026-12-29、D0175）。関係を出さない提供先と、
+   * 関係の記録が1つも無い資料では null。図にできる形式（HTML・PDF・Word）だけが描く
+   */
+  relations: ExportRelations | null;
+}
+
+export interface ExportRelations {
+  /** 出してよい人と、その人どうしの関係だけの図。資料に結べない相手と呼び方は入れない */
+  graph: RelationGraph;
+  /** 所属を出してよい提供先か。出さないなら、図でも枠を分けない */
+  grouped: boolean;
+  /** 話数で絞ったため、始まりの話が分からずに図から外した関係の数 */
+  undated: number;
 }
 
 /**
@@ -731,6 +746,7 @@ export function buildExportDocument(
     fromChapter,
     header: buildHeader(profile, data, options, undatedText),
     sections,
+    relations: exportRelations(profile, data, chapter, fromChapter),
   };
 }
 
@@ -959,15 +975,14 @@ function abilityTermOf(data: SettingsExportData): string {
 
 /* ────────────────────────────  登場人物  ──────────────────────────── */
 
-function characterSection(
+/** 載せる人物（公開の範囲・話の範囲の関門を通った人。値は第N話の時点へ戻す） */
+function visibleCharacters(
   profile: AudienceProfile,
-  fields: readonly CharacterExportField[],
   data: SettingsExportData,
   chapter: number | null,
-  undatedText: boolean,
-  fromChapter: number | null = null
-): ExportSection {
-  const visible = data.characters
+  fromChapter: number | null
+): Character[] {
+  return data.characters
     .filter(
       (character) =>
         isExportable(character, profile, chapter) &&
@@ -976,6 +991,70 @@ function characterSection(
     .map((character) =>
       recordAsOf(character, CHARACTER_AS_OF_FIELDS, chapter)
     );
+}
+
+/**
+ * 相関図の材料を、「関係」の欄と同じ関門に通して組む。
+ *
+ * 欄より厳しいのは1つ：**話数で絞ったときは、始まりの話の記録が無い関係を入れない**（件数は知らせる）。
+ * 図は「その時点の人間関係」として読まれるので、先の話の関係が1本混ざるだけで筋が伝わる。
+ */
+function exportRelations(
+  profile: AudienceProfile,
+  data: SettingsExportData,
+  chapter: number | null,
+  fromChapter: number | null
+): ExportRelations | null {
+  const fields = profile.characters;
+  if (!fields || !fields.includes("relations")) return null;
+  const mentions = nameIndexOf(data.characters);
+  let undated = 0;
+  const people = visibleCharacters(profile, data, chapter, fromChapter)
+    .filter((character) => !character.isMob)
+    .map((character): Character => ({
+      ...character,
+      affiliation: fields.includes("affiliation") ? character.affiliation : null,
+      appearedChapters: chaptersInRange(character.appearedChapters, { from: fromChapter, to: chapter }),
+      // 呼び方は「関係」ではないので、図の線にしない
+      addressTerms: [],
+      relations: character.relations.filter((relation) => {
+        if (!mentionAllowed(mentions, relation.name, profile, chapter)) return false;
+        if (chapter === null) return true;
+        const first = relationFirstChapter(relation);
+        if (first === null) undated++;
+        return first !== null && upTo(first, chapter);
+      }),
+    }));
+  const built = buildRelationGraph(people);
+  const nodes = built.nodes.filter((node) => !node.provisional);
+  if (!fields.includes("role")) for (const node of nodes) delete node.who;
+  const known = new Set(nodes.map((node) => node.id));
+  const edges = built.edges.filter((edge) => known.has(edge.a) && known.has(edge.b));
+  // 絞ったために1本も残らないときも、外した数は知らせる
+  if (edges.length === 0 && undated === 0) return null;
+  return {
+    graph: { nodes, edges, unresolved: [] },
+    grouped: fields.includes("affiliation"),
+    undated,
+  };
+}
+
+/** 図の下に添える断り。無ければ空文字 */
+export function relationsNote(relations: ExportRelations): string {
+  return relations.undated > 0
+    ? `始まった話の記録が無い関係（${relations.undated}件）は、先の話の関係かもしれないので図に入れていません。`
+    : "";
+}
+
+function characterSection(
+  profile: AudienceProfile,
+  fields: readonly CharacterExportField[],
+  data: SettingsExportData,
+  chapter: number | null,
+  undatedText: boolean,
+  fromChapter: number | null = null
+): ExportSection {
+  const visible = visibleCharacters(profile, data, chapter, fromChapter);
 
   const named = visible.filter((character) => !character.isMob);
   const mobs = profile.mobs ? visible.filter((c) => c.isMob) : [];

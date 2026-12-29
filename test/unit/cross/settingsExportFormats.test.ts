@@ -5,7 +5,7 @@ import {
   EXPORT_AUDIENCES,
   renderExportMarkdown,
 } from "../../../src/core/settingsExportProfiles";
-import { buildExportHtml } from "../../../src/core/settingsExportHtml";
+import { buildExportHtml, buildRelationGraphHtml } from "../../../src/core/settingsExportHtml";
 import { buildExportCsvFiles } from "../../../src/core/settingsExportCsv";
 import { buildExportDocx } from "../../../src/core/settingsExportDocx";
 import { snapshotOf } from "../../../src/core/settingsExportDiff";
@@ -43,9 +43,20 @@ function allFormats(
     csv: buildExportCsvFiles(document)
       .map((file) => file.content)
       .join("\n"),
-    word: strFromU8(docx["word/document.xml"]),
+    // 図は別のファイルに入るので、一緒に見る
+    word: Object.entries(docx)
+      .filter(([name]) => name === "word/document.xml" || name.endsWith(".svg"))
+      .map(([, bytes]) => strFromU8(bytes))
+      .join("\n"),
+    graph: buildRelationGraphHtml(document) ?? "",
     snapshot: JSON.stringify(snapshotOf(document, FIXTURE_OPTIONS.at)),
   };
+}
+
+/** 資料の全部が入る形式。相関図だけの紙には、補足や場所は元から入らない */
+function wholeFormats(...args: Parameters<typeof allFormats>) {
+  const { graph: _graph, ...rest } = allFormats(...args);
+  return rest;
 }
 
 describe("伏せるものは、どの形式にも出ない", () => {
@@ -82,7 +93,7 @@ describe("伏せるものは、どの形式にも出ない", () => {
   });
 
   test("全話ぶんの編集部向けなら、その人物も補足も出る（材料が効いている証拠）", () => {
-    for (const [format, text] of Object.entries(allFormats("editorial", null))) {
+    for (const [format, text] of Object.entries(wholeFormats("editorial", null))) {
       expect(text, format).toContain("白鳥");
       expect(text, format).toContain("資料向けの補足");
     }
@@ -107,7 +118,7 @@ describe("場所の位置関係は、伏せた場所が相手のものを出さ�
   }
 
   test("編集部向けの全話ぶんなら、出してよい関係は全形式に出る（材料が効いている証拠）", () => {
-    for (const [format, text] of Object.entries(allFormats("editorial", null))) {
+    for (const [format, text] of Object.entries(wholeFormats("editorial", null))) {
       expect(text, format).toContain("王都の中");
       expect(text, format).toContain("港に隣接");
       expect(text, format).toContain("港の東");
@@ -125,7 +136,7 @@ describe("場所の位置関係は、伏せた場所が相手のものを出さ�
   });
 
   test("第3話までなら、第5話で分かる関係は出さない", () => {
-    for (const [format, text] of Object.entries(allFormats("editorial", 3))) {
+    for (const [format, text] of Object.entries(wholeFormats("editorial", 3))) {
       expect(text, format).toContain("港の東");
       expect(text, format).not.toContain("船で1日");
     }
@@ -135,5 +146,63 @@ describe("場所の位置関係は、伏せた場所が相手のものを出さ�
     for (const [format, text] of Object.entries(allFormats("illustration", null))) {
       expect(text, format).not.toContain("港に隣接");
     }
+  });
+});
+
+/** 人物相関図は、登場人物の章の前に入り、同じ関門を通る（作者の答え 2026-12-29、D0175。設計書6.38.6） */
+describe("人物相関図", () => {
+  const document = (chapter: number | null, audience: (typeof EXPORT_AUDIENCES)[number] = "editorial") =>
+    buildExportDocument(audience, fixtureData(), { ...FIXTURE_OPTIONS, chapter });
+
+  test("全話ぶんなら、図にできる形式の全部に、登場人物の章より前に入る", () => {
+    const html = buildExportHtml(document(null));
+    expect(html.indexOf('class="sheet"')).toBeGreaterThan(0);
+    expect(html.indexOf('class="sheet"')).toBeLessThan(html.indexOf("<h2>登場人物</h2>"));
+    expect(buildRelationGraphHtml(document(null))).toContain("白鳥");
+    const names = Object.keys(unzipSync(buildExportDocx(document(null))));
+    expect(names).toContain("word/media/graph1.svg");
+  });
+
+  test("話数で絞ると、始まった話の記録が無い関係は図に入れず、数を知らせる", () => {
+    const data = fixtureData();
+    const [first, ...rest] = data.characters;
+    const limited = buildExportDocument(
+      "editorial",
+      {
+        ...data,
+        characters: [
+          {
+            ...first,
+            relations: [
+              { name: "図の相手", relation: "旧友", firstChapter: 2 },
+              { name: "図の相手", relation: "黒幕" },
+              { name: "図の相手", relation: "仇", firstChapter: 8 },
+            ],
+          },
+          { ...first, id: "char_900", name: "図の相手", aliases: [], relations: [] },
+          ...rest,
+        ],
+      },
+      { ...FIXTURE_OPTIONS, chapter: 3 }
+    );
+    const svg = buildRelationGraphHtml(limited) ?? "";
+    expect(svg).toContain("旧友");
+    expect(svg).not.toContain("黒幕");
+    expect(svg).not.toContain("仇");
+    expect(svg).toContain("始まった話の記録が無い関係（1件）");
+  });
+
+  test("絞って1本も残らないときも、外した数だけは知らせる", () => {
+    const limited = document(9);
+    expect(limited.relations?.graph.edges).toEqual([]);
+    expect(buildRelationGraphHtml(limited)).toBeNull();
+    expect(buildExportHtml(limited)).toContain("始まった話の記録が無い関係");
+  });
+
+  test("関係を出さない提供先には入らない。所属・役割を出さない提供先では、図にも出さない", () => {
+    expect(document(null, "introduction").relations).toBeNull();
+    const illustration = document(null, "illustration").relations;
+    expect(illustration?.grouped).toBe(false);
+    expect(illustration?.graph.nodes.every((node) => node.affiliation === null && node.who === undefined)).toBe(true);
   });
 });

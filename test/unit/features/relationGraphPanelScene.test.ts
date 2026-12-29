@@ -43,7 +43,7 @@ async function open() {
     }),
   });
   const work = { id: `work_scene_${++sent}`, title: "作品", folderPath: "C:/作品", registeredAt: "" } as unknown as WorkEntry;
-  await openRelationGraph({ subscriptions: [] } as any, work, { openSettingsRecord: async () => undefined });
+  await openRelationGraph({ subscriptions: [] } as any, work, { openSettingsRecord: async () => undefined, print: async () => undefined });
   const send = async (message: unknown) => {
     for (const handler of handlers) handler(message);
     await Promise.resolve();
