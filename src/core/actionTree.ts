@@ -2702,7 +2702,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           {
             kind: "action",
             command: "novelai.manageTypoLearning",
-            label: "誤字脱字の学習用データ",
+            label: "誤字の学習用データ",
             icon: "database",
             requiresWork: false,
             detail:

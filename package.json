@@ -687,7 +687,7 @@
       },
       {
         "command": "novelai.manageTypoLearning",
-        "title": "誤字脱字の学習用データ",
+        "title": "誤字の学習用データ",
         "category": "統合小説執筆環境"
       },
       {
@@ -2474,7 +2474,7 @@
           "type": "boolean",
           "default": false,
           "scope": "machine",
-          "markdownDescription": "誤字脱字の指摘を適用・無視したとき、直す前後の字と前後の文を、このパソコンに貯める。\n\n・初めはオフ\n・貯めるだけで、学習はしない\n\n[誤字脱字の学習用データ](command:novelai.manageTypoLearning)"
+          "markdownDescription": "誤字脱字の指摘を適用・無視したとき、直す前後の字と前後の文を、このパソコンに貯める。\n\n・初めはオフ\n・貯めるだけで、学習はしない\n\n[誤字の学習用データ](command:novelai.manageTypoLearning)"
         },
         "novelai.countMode": {
           "type": "string",

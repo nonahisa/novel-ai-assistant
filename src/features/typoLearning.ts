@@ -33,7 +33,7 @@ import { canRunProcesses } from "../core/runtime";
 
 const SETTING = "typoLearning.collect";
 export const TYPO_LEARNING_SETTING = `novelai.${SETTING}`;
-const LABEL = "誤字脱字の学習用データ";
+const LABEL = "誤字の学習用データ";
 
 let folder: string | undefined;
 /** 書き込みを1列に並べる（適用と元に戻すを続けて押しても、順が入れ替わらないように） */
@@ -187,7 +187,7 @@ export async function reconcileTypoLearningConsent(): Promise<void> {
   if (!(await askConsent(root)) && isOn()) await setCollecting(false);
 }
 
-/** メニュー「環境設定」→「AI」→「誤字脱字の学習用データ」 */
+/** メニュー「環境設定」→「AI」→「誤字の学習用データ」 */
 export async function manageTypoLearning(): Promise<void> {
   if (!folder) return;
   const root = folder;

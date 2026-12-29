@@ -1465,6 +1465,7 @@ describe("人物抽出フロー", () => {
       updated: [],
       changedIds: ["char_001"],
       conflicts: [],
+      mergeCandidates: [],
       folded: [],
       heldChanges: [],
     };
@@ -2477,6 +2478,7 @@ describe("人物抽出フロー", () => {
         updated: ["灯"],
         changedIds: ["char_001"],
         conflicts: [],
+        mergeCandidates: [],
         folded: [],
         heldChanges: [],
       };
@@ -2583,6 +2585,7 @@ describe("人物抽出フロー", () => {
         updated: ["灯"],
         changedIds: ["char_001"],
         conflicts: [],
+        mergeCandidates: [],
         folded: [],
         heldChanges: [],
       };
@@ -2652,6 +2655,7 @@ describe("人物抽出フロー", () => {
         updated: [],
         changedIds: [],
         conflicts: [],
+        mergeCandidates: [],
         folded: [],
         heldChanges: [],
         rejectedDistinct,

@@ -7,7 +7,7 @@ import {
   type TypoLearningPair,
 } from "../../../src/core/typoLearning";
 
-/** 誤字脱字の学習用データの1件の形（設計書6.8.22） */
+/** 誤字の学習用データの1件の形（設計書6.8.22） */
 
 const pair = (id: string, decision: TypoLearningPair["decision"] = "applied"): TypoLearningPair => ({
   v: 1, kind: "pair", id, workId: "w", time: "", origin: "ai", decision,
