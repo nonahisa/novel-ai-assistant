@@ -65,7 +65,6 @@ import {
   NOTE_SURFACE_SOURCE,
 } from "./noteSurfaceScript";
 import { LAST_LINE_NEWLINE_SOURCE } from "./lastLineNewlineScript";
-import { KEEP_CHORD_FOCUS_SOURCE } from "./chordFocusScript";
 import { KEEP_PRESS_FOCUS_SOURCE } from "./pressFocusScript";
 import { KEY_LABEL_SCRIPT } from "../core/keyLabels";
 import { RIGHT_IME_LINE_SOURCE } from "../core/rightImeLineScript";
@@ -3303,11 +3302,6 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
   ${KEEP_PRESS_FOCUS_SOURCE}
   keepPressFocus(window, function () {
     vscode.postMessage({ type: "log", text: "原稿エディタ：押した直後に焦点が外れたので、打つ欄へ戻しました" });
-  });
-  // ⌘B のあとの分は、Mac でしか起きない。要らない機械では見張らない
-  ${KEEP_CHORD_FOCUS_SOURCE}
-  if (/mac/i.test(String(navigator.platform || ""))) keepChordFocus(window, function () {
-    vscode.postMessage({ type: "log", text: "原稿エディタ：⌘B のあとの入力の直後に焦点が外れたので、打つ欄へ戻しました" });
   });
 
   let pointerPressing = false;
