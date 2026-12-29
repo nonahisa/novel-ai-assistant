@@ -471,7 +471,9 @@ describe("編集用フォルダーの合わせ直し（本物の git）", { time
     const work = { ...two.work, folderPath: source };
     let refused = 0;
     Object.assign(workspace.fs, {
-      copy: async (from: { fsPath: string }, to: { fsPath: string }) => fs.cpSync(from.fsPath, to.fsPath, { recursive: true }),
+      // cpSync は使わない。Node 22 では、写す元の道に日本語があるとプロセスごと落ちる
+      copy: async (from: { fsPath: string }, to: { fsPath: string }) =>
+        fs.promises.cp(from.fsPath, to.fsPath, { recursive: true }),
     });
     // 送り先の名前だけを GitHub の物に見せる。送るのは一時フォルダーの置き場
     const remoteUrl = "https://github.com/example/example-editing.git";
