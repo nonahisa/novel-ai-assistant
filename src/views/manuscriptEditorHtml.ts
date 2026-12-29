@@ -2428,11 +2428,26 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     });
   }
 
+  /**
+   * 右の線の欄（「変換中の線」＝右）は範囲を選べない。「選んでから押して」と案内すると行き止まりに
+   * なるので、選べる表示への行き方を出す（作者の実機確認、2026-12-29）
+   */
+  function rlSelectElsewhere(kind) {
+    return (
+      "この表示では文字を選べません。上の［表示］の［横書きにする］を押してから選ぶと、" +
+      (kind === "ruby" ? "ルビを振れます" : "傍点を付けられます")
+    );
+  }
+
   function askEmphasis() {
     // 傍点が掛かっていれば外す（付け外しの切り替え）
     const on = emphasisTarget();
     if (on) {
       askEmphasisOff(on);
+      return;
+    }
+    if (rlOn) {
+      note.textContent = rlSelectElsewhere("emphasis");
       return;
     }
     if (composeOn) {
@@ -6195,7 +6210,8 @@ ${SAVE_STATE_SOURCE}
         askEmphasisOff(emphasisOn);
       });
     } else {
-      add("傍点付与", askEmphasis, hasSelection);
+      const emphasisItem = add("傍点付与", askEmphasis, hasSelection);
+      if (rlOn) emphasisItem.title = rlSelectElsewhere("emphasis");
     }
     rule();
     add("コピー（投稿サイト用）", function () {
@@ -9465,6 +9481,8 @@ ${LAST_LINE_NEWLINE_SOURCE}
 
   compose.addEventListener("keydown", function (event) {
     if (composing) return;
+    // 傍点の語の中へ自前で入れた矢印は、置いた所を動かさない
+    if (event.defaultPrevented) return;
     if (COMPOSE_ARROW_KEYS[event.key] !== true) return;
     const selection = window.getSelection();
     if (!selection || selection.rangeCount === 0) return;
@@ -9485,9 +9503,9 @@ ${LAST_LINE_NEWLINE_SOURCE}
   /* emphasisInside:start */
   /*
     ── 傍点の語の中で打つ（作者の裁定、2026-10-04。設計書6.25.9） ──
-    傍点のかたまりは編集できない（contenteditable="false"）。矢印ではかたまりを
-    1単位で飛び越えるので中へ入らないが、**マウスで語の真ん中を押すと、カーソルが
-    かたまりの中の字に置かれる**。そこで打つと beforeinput だけが起きて字が入らず、
+    傍点のかたまりは編集できない（contenteditable="false"）。ブラウザの矢印はかたまりを
+    1単位で飛び越えるが（中へは下の composeStepIntoEmphasis が入れる）、**マウスで語の真ん中を
+    押すと、カーソルがかたまりの中の字に置かれる**。そこで打つと beforeinput だけが起きて字が入らず、
     画面にも原稿にも残らなかった（E2E で確かめた。語の一部をマウスで引いて選んだ
     ときも同じ）。
 
@@ -9736,6 +9754,60 @@ ${LAST_LINE_NEWLINE_SOURCE}
 
   document.addEventListener("selectionchange", function () {
     composeFitChunkSelection(false);
+  });
+
+  /** カーソルのすぐ隣（進む・戻る向き）にある傍点のかたまり。間に字や別の部品があれば null */
+  function composeEmphasisBeside(node, offset, forward) {
+    let beside = null;
+    if (node.nodeType === 3) {
+      if (forward ? offset < node.nodeValue.length : offset > 0) return null;
+      beside = forward ? node.nextSibling : node.previousSibling;
+    } else {
+      beside = node.childNodes[forward ? offset : offset - 1] || null;
+    }
+    // 字を消したあとに残る空の節点は、見た目に何も無いので読み飛ばす
+    while (beside && beside.nodeType === 3 && beside.nodeValue === "") {
+      beside = forward ? beside.nextSibling : beside.previousSibling;
+    }
+    return composeIsChunk(beside, "emphasis") ? beside : null;
+  }
+
+  /**
+   * **矢印でも傍点の語の中へ1字ずつ入れる**（作者の実機確認、2026-12-29）。ブラウザは編集できない
+   * かたまりを1単位で飛び越えるので、語のすぐ外にいるときだけ、語を開いて1字ぶん中へ置く。中では
+   * ブラウザが1字ずつ動かし、語の端に着けば外の境目へ出る（composeFitChunkSelection）。
+   * 1字だけの語には中が無いので任せる。ルビは開かない決まりなので、今までどおり飛び越える。
+   * @returns 自分で動かしたか
+   */
+  function composeStepIntoEmphasis(forward) {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || !selection.isCollapsed) return false;
+    if (!selection.focusNode || !compose.contains(selection.focusNode)) return false;
+    const span = composeEmphasisBeside(selection.focusNode, selection.focusOffset, forward);
+    if (!span) return false;
+    const inner = span.firstChild;
+    // 中がただの字1つのときだけ。縦中横などの部品が入っていれば、置く所を決めきれないので任せる
+    if (!inner || inner.nodeType !== 3 || span.childNodes.length !== 1) return false;
+    const letters = Array.from(new Intl.Segmenter("ja", { granularity: "grapheme" }).segment(inner.nodeValue));
+    if (letters.length < 2) return false;
+    composeSetChunkOpen(span, true);
+    if (composeOpenChunks.indexOf(span) < 0) composeOpenChunks.push(span);
+    selection.collapse(inner, forward ? letters[1].index : letters[letters.length - 1].index);
+    // 前にいた語を閉じる
+    composeFitChunkSelection(true);
+    // 自前で動かしたので、画面の外へ出ていてもブラウザは送ってくれない
+    const at = composePointToOffset(composeCurrentAtoms(), inner, selection.focusOffset);
+    if (typeof at === "number") composeNudgeIntoView(at);
+    return true;
+  }
+  compose.addEventListener("keydown", function (event) {
+    if (composing || event.isComposing || event.keyCode === 229 || reviewLocked) return;
+    // Shift（語をまるごと選ぶ）・修飾つき（語ごとの移動）は、ふだんの動きのまま
+    if (event.shiftKey || event.ctrlKey || event.altKey || event.metaKey) return;
+    const upright = document.body.classList.contains("vertical");
+    const forward = event.key === (upright ? "ArrowDown" : "ArrowRight");
+    if (!forward && event.key !== (upright ? "ArrowUp" : "ArrowLeft")) return;
+    if (composeStepIntoEmphasis(forward)) event.preventDefault();
   });
   compose.addEventListener("mousedown", function (event) {
     composeMouseDown = true;
@@ -10500,8 +10572,9 @@ ${LAST_LINE_NEWLINE_SOURCE}
    */
   function keyNotation(kind) {
     if (selectionText() === "") {
-      note.textContent =
-        kind === "ruby"
+      note.textContent = rlOn
+        ? rlSelectElsewhere(kind)
+        : kind === "ruby"
           ? "ルビを振る文字を選んでから押してください"
           : "傍点を付ける文字を選んでから押してください";
       return;

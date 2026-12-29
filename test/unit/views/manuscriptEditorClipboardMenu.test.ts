@@ -59,6 +59,7 @@ function runOpenMenu(options: {
     "env",
     `
     const composeOn = false;
+    const rlOn = false;
     const composeMenuAt = null;
     const write = { selectionStart: 0, selectionEnd: 0 };
     const vscode = { postMessage() {} };

@@ -40,6 +40,7 @@ function runOpenMenu(emphasisOn: { start: number; end: number } | null): {
     "env",
     `
     const composeOn = false;
+    const rlOn = false;
     const composeMenuAt = null;
     const write = { selectionStart: 0, selectionEnd: 0 };
     const vscode = { postMessage(message) { env.posted.push(message); } };
@@ -178,6 +179,7 @@ describe("［傍点］ボタン・Ctrl+Alt+K は付け外しの切り替え", ()
       "on",
       `
       const composeOn = false;
+      const rlOn = false;
       function notationAskMark() { return 7; }
       const write = { selectionStart: 3, selectionEnd: 5 };
       const vscode = { postMessage(message) { posted.push(message); } };
