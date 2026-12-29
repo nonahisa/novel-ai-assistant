@@ -203,9 +203,8 @@ export async function manageTypoLearning(): Promise<void> {
           { label: "$(trash) すべて削除", act: "delete" } as Choice,
         ]
       : []),
-    cancelItem(),
   ];
-  const picked = await showQuickPickKeepingFocus(items, {
+  const picked = await showQuickPickKeepingFocus([...items, cancelItem() as Choice], {
     title: `${LABEL}（${collecting ? "記録中" : "停止中"}）`,
     placeHolder: `貯まった件数：${describeTypoLearning(rows, bytes)}`,
   });
