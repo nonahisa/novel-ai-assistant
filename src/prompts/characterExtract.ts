@@ -128,7 +128,13 @@ export function foreignNarratorSentences(note: ForeignNarratorNote): string[] {
   return note.forms.map(
     (form) =>
       `地の文が一人称「${form.firstPerson}」で語られている場面の語り手は、` +
-      `${note.narratorName}（地の文の一人称「${note.narratorFirstPerson}」）ではありません。` +
+      // 一人称が同じ別の人が語る話（作者の印で決まる。設計書6.5.9）では、一人称を
+      // 添えても見分けの手がかりにならず、かえって矛盾して読めるので書かない
+      `${note.narratorName}${
+        form.firstPerson === note.narratorFirstPerson
+          ? ""
+          : `（地の文の一人称「${note.narratorFirstPerson}」）`
+      }ではありません。` +
       `その場面の地の文の「${form.firstPerson}」の行動・考え・一人称を、` +
       `${note.narratorName}の資料に付けないでください。` +
       (form.speaker ? `その場面の語り手は${form.speaker}です。` : "")

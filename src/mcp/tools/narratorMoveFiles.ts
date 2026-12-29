@@ -2,8 +2,8 @@ import { memoMarkersOfFolder } from "./memoMarkersOfFolder";
 import * as fs from "node:fs";
 import * as nodePath from "node:path";
 import { AIWRITER_DIR } from "../../models/types";
-import { parseCharacter, type Character } from "../../models/character";
-import { describeNarratorMove, findNarratorMoves } from "../../core/narratorMoves";
+import { parseCharacter } from "../../models/character";
+import { describeNarratorMove, findNarratorMovesOfWork } from "../../core/narratorMoves";
 import {
   NARRATOR_MOVE_DISMISSED_FILE,
   PENDING_MOVES_DIR,
@@ -16,7 +16,7 @@ import {
   type PendingNarratorMove,
 } from "../../core/pendingNarratorMoves";
 import { blankMemoLines } from "../../core/sceneMemo";
-import { isNarratorRecord, workNarratorContextOf } from "../../core/sceneNarrators";
+import { workNarratorContextOf } from "../../core/sceneNarrators";
 import { pastSceneSourcesOf } from "./contradiction";
 import { SETTINGS_SUBDIRS, describeError, readSettingsRecords } from "./shared";
 
@@ -30,7 +30,7 @@ import { SETTINGS_SUBDIRS, describeError, readSettingsRecords } from "./shared";
  * 外部AIで抽出して `novel.extract.commit` で保存した作品では、移す案が
  * 積まれず、`pending.list` にも並ばなかった。
  *
- * **見つけ方・積む決め方・並べ方は、製品と同じ関数を通す**（`findNarratorMoves`・
+ * **見つけ方・積む決め方・並べ方は、製品と同じ関数を通す**（`findNarratorMovesOfWork`・
  * `planNarratorMoveStaging`・`assembleNarratorMoveReview`。どれも `vscode` を
  * 持たない）。ここが持つのは Node の `fs` でファイルを出し入れするところだけ
  * ——写しを作ると、画面と外から見えるものが片方だけ直ってずれる。
@@ -152,12 +152,7 @@ export function stageNarratorMovesFs(
     sources.map((source) => blankMemoLines(source.text, memoMarkersOfFolder(folder))).join("\n"),
     ledger.records
   );
-  if (!context) return result;
-
-  const found = ledger.records
-    .filter((person: Character) => isNarratorRecord([person.name, ...person.aliases], context))
-    .map((person) => ({ source: person, items: findNarratorMoves(person, context, sources) }))
-    .filter((entry) => entry.items.length > 0);
+  const found = findNarratorMovesOfWork(context, ledger.records, sources);
   if (found.length === 0) return result;
 
   const pending = readPendingNarratorMovesFs(folder);

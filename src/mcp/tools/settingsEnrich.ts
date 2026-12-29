@@ -46,12 +46,13 @@ import {
 import {
   describeSuspectVariant,
   enrichForeignNarratorOf,
+  ownNarratorContextOf,
   suspectForeignFirstPersonVariants,
   workNarratorContextOf,
   type SuspectFirstPersonVariant,
   type WorkNarratorContext,
 } from "../../core/sceneNarrators";
-import { describeNarratorMove, findNarratorMoves } from "../../core/narratorMoves";
+import { describeNarratorMove, findNarratorMovesFor } from "../../core/narratorMoves";
 import { blankMemoLines } from "../../core/sceneMemo";
 import {
   droppedTotal,
@@ -272,9 +273,9 @@ interface EnrichTarget {
   sources: ExcerptSource[];
   /**
    * 作品の語り手と話ごとの本文（人物のときだけ。2026-10-10、設計書6.5.12）。
-   * 語り手が決まらなければ null
+   * `context` は語り手が決まらなければ null（作者の印のある話だけを見る。6.5.9）
    */
-  narration: { context: WorkNarratorContext; sources: ExcerptSource[] } | null;
+  narration: { context: WorkNarratorContext | null; sources: ExcerptSource[] } | null;
 }
 
 /** 製品の `settingsPanel.ts` の `narrationOf` と同じ材料 */
@@ -289,7 +290,7 @@ function narrationOf(
     sources.map((source) => blankMemoLines(source.text, memoMarkers)).join("\n"),
     characters
   );
-  return context ? { context, sources } : null;
+  return { context, sources };
 }
 
 /**
@@ -465,10 +466,11 @@ export function settingsEnrichPrompt(input: SettingsEnrichInput) {
     // 製品と同じ断り書き（対象が主人公で、抜粋にほかの語り手の場面があるときだけ）
     foreignNarrator: target.narration
       ? enrichForeignNarratorOf(
-          record,
+          record as Character,
           excerpts,
           target.narration.sources,
-          target.narration.context
+          target.narration.context,
+          target.characters
         )
       : null,
   });
@@ -677,19 +679,20 @@ export function settingsEnrichValidate(
 /** 語り手の取り違えで入った疑いのある一人称の言い分け（画面と同じ関数） */
 function suspectsOf(target: EnrichTarget): SuspectFirstPersonVariant[] {
   if (!target.narration || target.kind !== "character") return [];
-  return suspectForeignFirstPersonVariants(
-    target.record as Character,
-    target.narration.context,
-    target.narration.sources
-  );
+  const record = target.record as Character;
+  const context = ownNarratorContextOf(record, target.narration.context, target.characters);
+  return context
+    ? suspectForeignFirstPersonVariants(record, context, target.narration.sources)
+    : [];
 }
 
 /** 語り手の取り違えで入った疑いのある値の移す案（画面と同じ関数） */
 function narratorMovesOf(target: EnrichTarget) {
   if (!target.narration || target.kind !== "character") return [];
-  return findNarratorMoves(
+  return findNarratorMovesFor(
     target.record as Character,
     target.narration.context,
+    target.characters,
     target.narration.sources
   );
 }

@@ -186,6 +186,14 @@ describe("抽出の終わりに積む", () => {
     expect(state.saved).toEqual([]);
   });
 
+  test("その話の地の文の語り手の印が主人公に付いていれば、疑わないので積まない（設計書6.5.9）", async () => {
+    state.characters = state.characters.map((entry) =>
+      entry.id === "char_007" ? { ...entry, narrates: { fromChapter: 12, untilChapter: 12 } } : entry
+    );
+    expect(await stageNarratorMovesAfterExtraction(work)).toBe(0);
+    expect(pendingFiles()).toHaveLength(0);
+  });
+
   test("同じ案を積み直さない", async () => {
     await stageNarratorMovesAfterExtraction(work);
     expect(await stageNarratorMovesAfterExtraction(work)).toBe(0);

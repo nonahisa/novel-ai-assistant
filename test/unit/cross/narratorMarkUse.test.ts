@@ -7,8 +7,20 @@ import {
 } from "../../../src/core/contradictionMaterial";
 import { characterExtractCacheKey, promptVersionWithKnownCast } from "../../../src/core/knownCharacterNames";
 import { markedNarratorNotesFor } from "../../../src/core/narratorMark";
-import { resolveWorkNarrator } from "../../../src/core/narratorNameSlip";
-import { workNarratorContextAt, workNarratorContextOf } from "../../../src/core/sceneNarrators";
+import { describeNarratorMove, findNarratorMovesOfWork } from "../../../src/core/narratorMoves";
+import {
+  episodeNarratorOf,
+  resolveWorkNarrator,
+  viewpointNarratorOf,
+  viewpointNarratorsOf,
+} from "../../../src/core/narratorNameSlip";
+import {
+  enrichForeignNarratorOf,
+  ownNarratorContextOf,
+  workNarratorContextAt,
+  workNarratorContextOf,
+} from "../../../src/core/sceneNarrators";
+import { placeUnnamedNarrator } from "../../../src/core/unnamedNarrator";
 import { describeCharacter } from "../../../src/core/settingsSummary";
 import { emptyCharacter, type Character } from "../../../src/models/character";
 import {
@@ -17,6 +29,8 @@ import {
   markedNarratorSentences,
 } from "../../../src/prompts/characterExtract";
 import { buildContradictionCheckPrompt } from "../../../src/prompts/contradictionCheck";
+import { PROOFREAD_VERSION } from "../../../src/prompts/proofread";
+import { buildEnrichPrompt, SETTINGS_ENRICH_VERSION } from "../../../src/prompts/settingsEnrich";
 
 /**
  * 作者が付けた「地の文の語り手」の印を、抽出（P-04a）・矛盾検知（P-12）・推敲・
@@ -206,5 +220,88 @@ describe("矛盾検知（P-12）", () => {
     const markedPrompt = buildContradictionCheckPrompt({ ...input, narrator: marked });
     expect(markedPrompt).toContain("作者の指定で、この話の地の文の「僕」は「相沢春人」です。");
     expect(markedPrompt).not.toContain("だけです。");
+  });
+});
+
+/**
+ * 話ごとに印を使う4か所（名乗らない語り手の登録・移す案・推敲・再読込）も、
+ * 印の無い作品では今のまま。印のある作品の動きは `narratorMarkByChapter.test.ts`
+ */
+describe("話ごとに印を使う所（印の無い作品では1文字も変わらない）", () => {
+  const PRINCE_TEXT =
+    "　余は先生の話をただ聞いていた。\n　余もいつか、この退屈な皇宮から出ることができるのだろうか。\n";
+  const hero = person("char_001", "相沢春人", "俺", {
+    changes: [
+      {
+        field: "role",
+        value: "皇子",
+        chapters: [12],
+        timepointId: null,
+        note: null,
+        evidence: null,
+        source: "extracted",
+      },
+    ],
+  });
+  const people = [hero, prince];
+  const sources = [
+    { label: "第3話", text: narration("俺"), chapter: 3 },
+    { label: "第12話", text: PRINCE_TEXT, chapter: 12 },
+  ];
+  const base = workNarratorContextOf(narration("俺"), people);
+
+  test("名乗らない語り手の登録：話を渡しても渡さなくても同じ置き場", () => {
+    for (const cast of [[haruto], [haruto, kouhai], [prince]]) {
+      expect(placeUnnamedNarrator(cast, "僕", [3])).toEqual(placeUnnamedNarrator(cast, "僕"));
+    }
+    expect(placeUnnamedNarrator([haruto, kouhai], "僕", [3]).kind).toBe("ambiguous");
+  });
+
+  test("移す案：見るのは作品の語り手だけで、疑った理由の文も今のまま", () => {
+    expect(ownNarratorContextOf(hero, base, people)).toBe(base);
+    expect(ownNarratorContextOf(prince, base, people)).toBeNull();
+    expect(ownNarratorContextOf(haruto, null, [haruto, kouhai])).toBeNull();
+    const found = findNarratorMovesOfWork(base, people, sources);
+    expect(found.map((entry) => entry.source.name)).toEqual(["相沢春人"]);
+    // 承認待ちのファイルへ書く中身なので、欄も増えないこと
+    for (const item of found[0].items) expect(item).not.toHaveProperty("markedNarrator");
+    expect(describeNarratorMove(found[0].items[0]).reason).toBe(
+      "第12話は、地の文が「余」で語られる、ほかの語り手の場面だけの話です。語り手の取り違えで入った疑いがあります。" +
+        "その場面の語り手を決められず、場面に名前の出る人物もいないので、外すだけになります。"
+    );
+  });
+
+  test("推敲：話ごとに引いても作品の語り手そのもの。視点の札へ渡す形も同じ。版は上げない", () => {
+    const work = resolveWorkNarrator(narration("俺"), people);
+    expect(episodeNarratorOf(work, people, { chapterStart: 12, chapterEnd: 12 })).toBe(work);
+    expect(work && viewpointNarratorsOf(work, people)).toEqual(work && viewpointNarratorOf(work, people));
+    expect(viewpointNarratorsOf(work, people)).not.toHaveProperty("forChapters");
+    expect(PROOFREAD_VERSION).toBe("1.14");
+  });
+
+  test("再読込：断りの文は今のまま。版は上げない", () => {
+    const excerpts = sources.map(({ label, text }) => ({ label, text: text.trim() }));
+    const foreign = enrichForeignNarratorOf(hero, excerpts, sources, base, people);
+    expect(foreign).toEqual({
+      note: {
+        narratorName: "相沢春人",
+        narratorFirstPerson: "俺",
+        forms: [{ firstPerson: "余", speaker: null }],
+      },
+      excerptForms: [[], ["余"]],
+    });
+    const prompt = buildEnrichPrompt({
+      workTitle: "作品",
+      kind: "character",
+      target: { kindLabel: "登場人物", name: "相沢春人", currentSettings: "" },
+      excerpts,
+      foreignNarrator: foreign,
+    });
+    expect(prompt).toContain(
+      "--- 第12話 ---\n［注意：この抜粋には、地の文の語り手が相沢春人でない場面があります。" +
+        "地の文が一人称「余」で語られている場面の語り手は、相沢春人（地の文の一人称「俺」）ではありません。" +
+        "その場面の地の文の「余」の行動・考え・一人称を、相沢春人の資料に付けないでください。］\n"
+    );
+    expect(SETTINGS_ENRICH_VERSION).toBe("2.4");
   });
 });

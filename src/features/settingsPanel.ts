@@ -161,7 +161,7 @@ import {
 import {
   applyNarratorMoves,
   describeNarratorMove,
-  findNarratorMoves,
+  findNarratorMovesFor,
   type NarratorMoveItem,
 } from "../core/narratorMoves";
 import { blankMemoLines } from "../core/sceneMemo";
@@ -2935,7 +2935,8 @@ export class SettingsPanel {
             record as Character,
             excerpts,
             narration.sources,
-            narration.context
+            narration.context,
+            this.characters
           )
         : null,
     });
@@ -2995,7 +2996,12 @@ export class SettingsPanel {
     // 外す案もここへ含む）。自動では動かさない（作者のデータ。実装ルール2）——
     // 既定では選ばず、作者が選んだときだけ移す（移し先を選ばなければ外すだけ）
     const moves = narration
-      ? findNarratorMoves(record as Character, narration.context, narration.sources)
+      ? findNarratorMovesFor(
+          record as Character,
+          narration.context,
+          this.characters,
+          narration.sources
+        )
       : [];
     // どの資料の物か決められなければ空にして、画面に反映だけを止めさせる（提案は読めるまま残す）
     const nowId = this.answerId(settledBefore, kind, id, record.name);
@@ -3111,10 +3117,11 @@ export class SettingsPanel {
 
   /**
    * 作品の語り手と、話ごとの本文（2026-10-10。設計書6.5.12）。語り手が
-   * 決まらない作品・本文が読めないときは null（再読込は今までどおり進む）
+   * 決まらない作品では `context` が null（作者の印のある話だけを見る。6.5.9）。
+   * 本文が読めないときは null（再読込は今までどおり進む）
    */
   private async narrationOf(): Promise<{
-    context: WorkNarratorContext;
+    context: WorkNarratorContext | null;
     sources: ExcerptSource[];
   } | null> {
     try {
@@ -3124,7 +3131,7 @@ export class SettingsPanel {
         sources.map((source) => blankMemoLines(source.text, memoMarkers)).join("\n"),
         this.characters
       );
-      return context ? { context, sources } : null;
+      return { context, sources };
     } catch (error) {
       useLogFile(this.work.folderPath);
       logFailure("再読込：語り手を決めるための本文を読めなかった（断り書きなしで続行）", {

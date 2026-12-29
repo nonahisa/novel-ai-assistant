@@ -7,7 +7,7 @@ import {
   SPEECH_STYLE_ASPECTS,
   SPEECH_STYLE_MAX_CHARS,
 } from "../core/speechStyle";
-import type { ForeignNarratorNote } from "../core/sceneNarrators";
+import type { EnrichForeignNarrator, ForeignNarratorNote } from "../core/sceneNarrators";
 import { foreignNarratorSentences } from "./characterExtract";
 
 /**
@@ -325,12 +325,11 @@ export interface EnrichInput {
    * 主人公でない語り手の場面の断り（2.2。設計書6.5.12）。再読込の対象が
    * 作品の語り手（主人公）で、抜粋のどれかにそういう場面が入るときだけ渡す。
    * `excerptForms` は `excerpts` と同じ順で、その抜粋に入っている主人公でない
-   * 場面の一人称（無ければ空）
+   * 場面の一人称（無ければ空）。作者の「地の文の語り手」の印で決まった場面が
+   * あるときは、抜粋ごとの断り（`excerptNotes`）を使う（設計書6.5.9）。
+   * 印の無い作品では無く、文は1文字も変わらない
    */
-  foreignNarrator?: {
-    note: ForeignNarratorNote;
-    excerptForms: readonly (readonly string[])[];
-  } | null;
+  foreignNarrator?: EnrichForeignNarrator | null;
 }
 
 export function buildEnrichPrompt(input: EnrichInput): string {
@@ -446,7 +445,7 @@ function foreignExcerptNotice(
   if (!foreign) return "";
   const forms = foreign.excerptForms[index] ?? [];
   if (forms.length === 0) return "";
-  const note: ForeignNarratorNote = {
+  const note: ForeignNarratorNote = foreign.excerptNotes?.[index] ?? {
     ...foreign.note,
     forms: foreign.note.forms.filter((form) => forms.includes(form.firstPerson)),
   };

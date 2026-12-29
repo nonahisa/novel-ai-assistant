@@ -1,5 +1,6 @@
 import type { Character } from "../models/character";
 import { DESCRIPTIVE_ROLE_WORDS, FIRST_PERSON_PRONOUN_WORDS } from "./genericPersonWords";
+import { markedNarratorRecord, markedNarratorThrough } from "./narratorMark";
 import { narrationFirstPersonOf } from "./workStyleFacts";
 
 /**
@@ -153,7 +154,10 @@ export type UnnamedNarratorPlacement =
 /**
  * 語り手の候補を、台帳のどこへ置くかを決める（**重複を作らないため**）。
  *
- * 1. 印があって一人称が同じ記録（作者が名前を付け直したものも含む）
+ * 0. **作者の「地の文の語り手」の印**（`Character.narrates`。設計書6.5.9）が、
+ *    チャンクの話すべてで同じ1人に決まり、一人称も合うなら、その人。作者の指定は、
+ *    下の推測にも、コードが前に作った仮の名前の記録にも勝つ
+ * 1. 仮の名前の印があって一人称が同じ記録（作者が名前を付け直したものも含む）
  * 2. 名前が同じ仮の名前の記録（作者が手で作ったものなど、印の無いもの）
  * 3. 同じ一人称を使う人物が**ちょうど1人**——`detectNarrator` が語り手として
  *    選ぶのと同じ人なので、そこへ寄せる。ここで新しく作ると、同じ一人称の
@@ -162,11 +166,18 @@ export type UnnamedNarratorPlacement =
  * 5. 誰もいなければ新しく作る
  *
  * モブ（集団名詞）は語り手にならないので数えない。
+ *
+ * @param chapters チャンクの話（`knownChunkChapters`）。分からなければ空＝0 は見ない
  */
 export function placeUnnamedNarrator(
   people: readonly Character[],
-  firstPerson: string
+  firstPerson: string,
+  chapters: readonly number[] = []
 ): UnnamedNarratorPlacement {
+  const byAuthor = markedNarratorThrough(people, chapters, firstPerson);
+  const pointed = byAuthor ? markedNarratorRecord(people, byAuthor) : undefined;
+  if (pointed) return { kind: "existing", match: pointed };
+
   const marked = people.find(
     (person) => person.unnamedNarrator?.firstPerson === firstPerson
   );
