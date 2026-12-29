@@ -1442,7 +1442,7 @@ function distinctKeys(character: Character): Set<string> {
  * どちらかが「別人だ」と言っていれば別人として扱う——
  * **作者の判断は、AIの読みより強い**（実装ルール2）。
  */
-function isDeclaredDistinct(a: Character, b: Character): boolean {
+export function isDeclaredDistinct(a: Character, b: Character): boolean {
   if (a.id === b.id) return false;
   const fromA = a.distinctFrom ?? [];
   const fromB = b.distinctFrom ?? [];
@@ -1725,6 +1725,9 @@ const NOBILITY_TITLES = [...NOBILITY_TITLE_SOURCE].sort(
   (a, b) => b.length - a.length
 );
 
+/** 役の名前と、身内への呼び方。同じ役の人は何人もいるので、うしろが揃うだけでは根拠にしない */
+const RANK_WORD = /([隊団]長|[父母兄姉]上)$/u;
+
 // 省略はカタカナ語で起きやすい。漢字を含む名前の部分一致は
 // 別人（「田中」と「田中村」等）の可能性が高いため対象にしない。
 const KATAKANA_ONLY = /^[ァ-ヶーｦ-ﾟ]+$/u;
@@ -1741,6 +1744,7 @@ export function findMergeCandidates(characters: Character[]): MergeCandidate[] {
   const candidates: MergeCandidate[] = [];
   const appellations = buildAppellationIndex(characters);
   const sharedCounts = countSharedAppellations(characters, appellations);
+  const families = sharedNameParts(characters);
 
   for (let i = 0; i < characters.length; i++) {
     for (let j = i + 1; j < characters.length; j++) {
@@ -1897,12 +1901,25 @@ export function findMergeCandidates(characters: Character[]): MergeCandidate[] {
         continue;
       }
 
-      if (pairs.some(([left, right]) => isSuffixCallOf(left, right))) {
+      // うしろに含む形でも、含まれるのが家族で共有する姓なら根拠にしない
+      // （「コンストラクタ」と「ストリナ・コンストラクタ」。D0166）
+      if (
+        pairs.some(
+          ([left, right]) =>
+            !families.has(normalizeName(left)) && !RANK_WORD.test(left) && isSuffixCallOf(left, right)
+        )
+      ) {
         candidates.push({ names: [a.name, b.name], ids: [a.id, b.id], reason: "suffix" });
         continue;
       }
 
-      if (pairs.some(([left, right]) => isFamilyNameForm(left, right))) {
+      // 「団長」「父上」は名ではない（「団長」と「旅団長」が姓名の形に見えていた）
+      if (
+        pairs.some(
+          ([left, right]) =>
+            !RANK_WORD.test(left) && !isGenericAppellation(left) && isFamilyNameForm(left, right)
+        )
+      ) {
         candidates.push({ names: [a.name, b.name], ids: [a.id, b.id], reason: "name_part" });
       }
     }
@@ -2399,7 +2416,7 @@ function isSubsequence(shorter: string, longer: string): boolean {
   return index === shorter.length;
 }
 
-function splitNameParts(name: string): string[] {
+export function splitNameParts(name: string): string[] {
   if (!/[\s　・･]/.test(name)) return [];
   return name
     .split(/[\s　・･]+/)

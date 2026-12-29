@@ -36,11 +36,15 @@ import {
   aliasLooksAddressedToOriginal,
   aliasUsageTowardOriginal,
 } from "../core/separateAliasUsage";
+import { normalizeName } from "../core/characterMerge";
+import { describeGroupClues, findDuplicateGroups } from "../core/characterDuplicateGroups";
 import {
-  describeMergeCandidate,
-  findMergeCandidates,
-  normalizeName,
-} from "../core/characterMerge";
+  applyCharacterGroup,
+  undoCharacterGroup,
+  type GroupApplied,
+  type GroupChoice,
+} from "../core/characterGroupDecision";
+import { duplicateLabels } from "./unifyCharacters";
 import {
   applyCharacterDistinct,
   applyCharacterUnify,
@@ -51,7 +55,6 @@ import {
   type PendingCharacterWriter,
 } from "../core/characterPairDecision";
 import {
-  undoPairDecision,
   type PairUndoTicket,
   type UndoCharacterStore,
 } from "../core/characterPairUndo";
@@ -338,7 +341,7 @@ const WRITES_SETTINGS: ReadonlySet<PanelMessage["type"]> = new Set<PanelMessage[
   "save", "applyProposal", "placeMisattributed", "approveNote", "deleteNote", "forgetRejectedRelation",
   "promoteConflict", "dropChanges", "dropConflictValue", "undoRejectedValue", "confirmChanges",
   "markPersonalityChange", "restorePersonalityFacet", "markSpeechStyleChange",
-  "retire", "separate", "unifyPair", "distinctPair", "undoPairDecision",
+  "retire", "separate", "unifyPair", "distinctPair", "unifyGroup", "distinctGroup", "undoPairDecision",
 ]);
 
 /** 番号の重なりを直した1件（画面へ送る形） */
@@ -799,7 +802,7 @@ export class SettingsPanel {
    * 別人にすると入れ替わり、戻すか、戻せないと分かったら捨てる。時間では消えない
    * （校正・メモパネルの［済み］の［戻す］と同じ。6.40.4）
    */
-  private mergeUndo: { ticket: PairUndoTicket; band: string } | undefined;
+  private mergeUndo: { tickets: PairUndoTicket[]; band: string } | undefined;
 
   /** 本文は重いので一度読んだら使い回す。パネルを閉じるまで有効 */
   private excerptSources: ExcerptSource[] | undefined;
@@ -1921,6 +1924,12 @@ export class SettingsPanel {
           return;
         case "distinctPair":
           await this.handleDistinctPair(message.ids, message.selectedId);
+          return;
+        case "unifyGroup":
+          await this.handleUnifyGroup(message, message.selectedId);
+          return;
+        case "distinctGroup":
+          await this.handleDistinctGroup(message.ids, message.selectedId);
           return;
         case "undoPairDecision":
           await this.handleUndoPairDecision(message.selectedId);
@@ -3841,23 +3850,18 @@ export class SettingsPanel {
   /** 画面へ送る候補。**読み込めない人物があれば出さない**（読めていない人物を見落とす） */
   private mergeCandidateViews(): MergeCandidateView[] {
     if (this.characterLoadErrors.length > 0) return [];
-    return findMergeCandidates(this.characters).map((candidate) => {
-      const [first, second] = candidate.ids.map((id) =>
-        this.characters.find((character) => character.id === id)
-      );
-      const sameName = candidate.names[0] === candidate.names[1];
+    return findDuplicateGroups(this.characters).map((group) => {
+      const people = group.ids.flatMap((id) => this.characters.find((one) => one.id === id) ?? []);
+      // 同名の組（「お母さん」と「お母さん」）は名前だけでは見分けが付かない（6.5.8）
+      const labels = duplicateLabels(group.ids, this.characters);
       return {
-        ids: candidate.ids,
-        names: candidate.names,
-        // 同名の組（「お母さん」と「お母さん」）は名前だけでは見分けが付かない（6.5.8）
-        labels: sameName
-          ? [
-              `${candidate.names[0]}（${candidate.ids[0]}）`,
-              `${candidate.names[1]}（${candidate.ids[1]}）`,
-            ]
-          : candidate.names,
-        reason: describeMergeCandidate(candidate),
-        distinctRefusal: first && second ? distinctPairRefusal(first, second) : null,
+        ids: group.ids,
+        names: people.map((person) => person.name),
+        labels,
+        keepId: group.keepId,
+        chapters: people.map((person) => describeAppearance(person.appearedChapters)),
+        reasons: describeGroupClues(group, (id) => labels[group.ids.indexOf(id)]),
+        distinctRefusal: people.length === 2 ? distinctPairRefusal(people[0], people[1]) : null,
       };
     });
   }
@@ -3869,7 +3873,7 @@ export class SettingsPanel {
    */
   private mergeBlockedNotice(): string {
     if (this.characterLoadErrors.length === 0) return "";
-    if (findMergeCandidates(this.characters).length === 0) return "";
+    if (findDuplicateGroups(this.characters).length === 0) return "";
     return describeDecisionBlockedByLoadErrors(this.characterLoadErrors);
   }
 
@@ -3886,22 +3890,20 @@ export class SettingsPanel {
   }
 
   /** 押した組がいまも候補にあるか。古い画面から押されたら書かない */
-  private stillCandidate(a: string, b: string): boolean {
-    return findMergeCandidates(this.characters).some(
-      (candidate) =>
-        (candidate.ids[0] === a && candidate.ids[1] === b) ||
-        (candidate.ids[0] === b && candidate.ids[1] === a)
+  private stillCandidate(ids: readonly string[]): boolean {
+    return findDuplicateGroups(this.characters).some((group) =>
+      ids.every((id) => group.ids.includes(id))
     );
   }
 
   /** 書く前の確かめ。断るなら作者へ伝えて false */
-  private async readyToDecide(a: string, b: string): Promise<boolean> {
+  private async readyToDecide(...ids: string[]): Promise<boolean> {
     const blocked = describeDecisionBlockedByLoadErrors(this.characterLoadErrors);
     if (blocked) {
       this.postWriteError(blocked);
       return false;
     }
-    if (!this.stillCandidate(a, b)) {
+    if (!this.stillCandidate(ids)) {
       // 別の窓やメニューで先に片づけた。黙って何もしないと壊れて見える
       await this.postMergeResolved("", undefined, {
         notice: "その組はもう候補にありません（資料が変わったようです）。一覧を読み直しました。",
@@ -3976,7 +3978,7 @@ export class SettingsPanel {
             `「${absorb.name}」を押すと、名前だけの人物として分け直せます（紹介などの中身は「${keep.name}」に残ります）。`
           : "");
       // 直近の1手を入れ替える（前の手はもう戻せない）
-      this.mergeUndo = applied.undo ? { ticket: applied.undo, band } : undefined;
+      this.mergeUndo = applied.undo ? { tickets: [applied.undo], band } : undefined;
       // 開いていた人物がまとめた2人のどちらかなら、残した人物の中身へ切り替える
       const touched = selectedId === keepId || selectedId === absorbId;
       await this.postMergeResolved(band, touched ? keepId : undefined, {
@@ -3984,6 +3986,115 @@ export class SettingsPanel {
         undoable: this.mergeUndo !== undefined,
       });
     });
+  }
+
+  /**
+   * 3人以上のまとまりの［同じ人としてまとめる］（D0166）。印の付いた人を残す名前の1人へまとめ、
+   * 印を外した人は、残した人とは別人だと覚える
+   */
+  private async handleUnifyGroup(choice: GroupChoice, selectedId?: string): Promise<void> {
+    const everyone = [choice.keepId, ...choice.absorbIds, ...choice.otherIds];
+    if (choice.absorbIds.length === 0 || new Set(everyone).size !== everyone.length) return;
+    await this.mergeOnce(async () => {
+      if (!(await this.readyToDecide(...everyone))) return;
+      const applied = await this.applyGroup(choice);
+      const away = selectedId !== undefined && !this.characters.some((one) => one.id === selectedId);
+      await this.finishGroup(applied, everyone, away ? choice.keepId : selectedId, selectedId);
+    });
+  }
+
+  /** まとまりの［全員別人］。どの2人も互いに別人だと覚える */
+  private async handleDistinctGroup(ids: readonly string[], selectedId?: string): Promise<void> {
+    if (ids.length < 2 || new Set(ids).size !== ids.length) return;
+    await this.mergeOnce(async () => {
+      if (!(await this.readyToDecide(...ids))) return;
+      const steps: GroupApplied[] = [];
+      for (let index = 0; index < ids.length - 1; index++) {
+        steps.push(
+          await this.applyGroup({ keepId: ids[index], absorbIds: [], otherIds: ids.slice(index + 1) })
+        );
+        if (steps[index].failure) break;
+      }
+      const names = ids.map((id) => this.characters.find((one) => one.id === id)?.name ?? id);
+      const last = steps[steps.length - 1];
+      await this.finishGroup(
+        {
+          ...last,
+          distinct: last.failure ? [] : names,
+          refusals: steps.flatMap((step) => step.refusals),
+          strippedAliases: steps.flatMap((step) => step.strippedAliases),
+          discardedPending: steps.reduce((sum, step) => sum + step.discardedPending, 0),
+          // 札の無い手が1つでもあれば、途中だけ戻さない
+          tickets: steps.every((step) => step.tickets.length > 0 || step.distinct.length === 0)
+            ? steps.flatMap((step) => step.tickets)
+            : [],
+        },
+        ids,
+        selectedId,
+        selectedId
+      );
+    });
+  }
+
+  private async applyGroup(choice: GroupChoice): Promise<GroupApplied> {
+    const applied = await applyCharacterGroup(this.characterStore, choice, {
+      // まとめる前の写しが反映待ちに残ると、反映でまとめが巻き戻る（6.5.4）
+      pending: this.pendingCharacterStore(),
+      discardPending: (id) => this.discardPendingFor(id),
+    });
+    await this.loadAll();
+    return applied;
+  }
+
+  /** まとまりを片づけたあとの帯・［戻す］・断りの文 */
+  private async finishGroup(
+    applied: GroupApplied,
+    ids: readonly string[],
+    detailId: string | undefined,
+    selectedId: string | undefined
+  ): Promise<void> {
+    const quoted = (names: readonly string[]) => names.map((name) => `「${name}」`).join("");
+    const keepName = applied.unified?.name ?? "";
+    const pendingNote =
+      applied.pendings
+        .map((entry) =>
+          describePendingAfterUnify(entry.applied.pending, entry.keepName, entry.absorbName)
+        )
+        .join("") +
+      (applied.discardedPending > 0
+        ? `別人にした人の反映待ちの更新 ${applied.discardedPending}件は捨てました（反映すると別人の記録が巻き戻るため）。`
+        : "");
+    if (pendingNote) {
+      useLogFile(this.work.folderPath);
+      logLine(`重複のまとまりを片づけた（設定資料パネル）: ${pendingNote}`);
+    }
+    const band =
+      (applied.merged.length > 0
+        ? `${quoted(applied.merged)}を「${keepName}」にまとめました。` +
+          "まとめた側の元のファイルは、回復用の場所（設定/characters/.novelai-recovery）に残っています。"
+        : "") +
+      (applied.distinct.length > 0
+        ? applied.merged.length > 0
+          ? `${quoted(applied.distinct)}は、「${keepName}」とは別人として覚えました。`
+          : `${quoted(applied.distinct)}を、互いに別人として覚えました。`
+        : "") +
+      applied.strippedAliases
+        .map((entry) => `「${entry.name}」の別名から ${quoted(entry.aliases)} を外しました。`)
+        .join("") +
+      applied.refusals.join("") +
+      pendingNote;
+    // 1つも書けていなければ、前の帯と札を残す
+    if (applied.tickets.length > 0) this.mergeUndo = { tickets: applied.tickets, band };
+    else if (band) this.mergeUndo = undefined;
+    const touched = selectedId !== undefined && ids.includes(selectedId);
+    await this.postMergeResolved(band, touched ? detailId : undefined, {
+      openedId: touched ? selectedId : undefined,
+      undoable: this.mergeUndo !== undefined,
+    });
+    if (applied.failure) {
+      const { error, keepName: keep, absorbName } = applied.failure;
+      await this.reportMergeFailure(error, keep, absorbName ?? "");
+    }
   }
 
   /** ［別人］。2人の記録に互いを「別人」と書く（中身は動かさない） */
@@ -4043,7 +4154,7 @@ export class SettingsPanel {
         pendingNote;
       // 直近の1手を入れ替える。片づけた反映待ちは［戻す］で積み直す
       this.mergeUndo = applied.undo
-        ? { ticket: { ...applied.undo, pendingBefore: discardedPending }, band }
+        ? { tickets: [{ ...applied.undo, pendingBefore: discardedPending }], band }
         : undefined;
       const touched = selectedId === aId || selectedId === bId;
       await this.postMergeResolved(band, touched ? selectedId : undefined, {
@@ -4147,15 +4258,16 @@ export class SettingsPanel {
         await this.postMergeResolved("戻せる操作がありません（パネルを開き直すと、前の操作は戻せなくなります）。", undefined);
         return;
       }
-      const outcome = await undoPairDecision(
+      const { outcome, remaining } = await undoCharacterGroup(
         this.characterStore as UndoCharacterStore,
         this.pendingCharacterStore(),
-        held.ticket
+        held.tickets
       );
       useLogFile(this.work.folderPath);
       if (outcome.kind === "blocked") {
         logFailure("重複の候補の［戻す］を見合わせた", { 詳細: outcome.message });
-        // 帯と［戻す］はそのまま。直してもう一度押せる
+        // 帯と［戻す］はそのまま。直してもう一度押せる（もう戻した分の札は外す）
+        this.mergeUndo = { ...held, tickets: remaining };
         await this.postMergeResolved(held.band, undefined, { undoable: true });
         this.postWriteError(outcome.message);
         return;
@@ -4174,10 +4286,11 @@ export class SettingsPanel {
           ? `重複の候補の［戻す］: ${outcome.band}`
           : `重複の候補の［戻す］を断った: ${outcome.band}`
       );
-      const ids =
-        held.ticket.kind === "unify"
-          ? [held.ticket.keep.id, held.ticket.absorb.id]
-          : held.ticket.pair.map((entry) => entry.before.id);
+      const ids = held.tickets.flatMap((ticket) =>
+        ticket.kind === "unify"
+          ? [ticket.keep.id, ticket.absorb.id]
+          : ticket.pair.map((entry) => entry.before.id)
+      );
       // 戻した2人のどちらかを開いていたら、その人物の中身を読み直して出す
       const touched = outcome.kind === "done" && !!selectedId && ids.includes(selectedId);
       await this.postMergeResolved(outcome.band, touched ? selectedId : undefined, {
@@ -5380,6 +5493,16 @@ type PanelMessage =
   | { type: "unifyPair"; keepId: string; absorbId: string; selectedId?: string }
   /** 重複の候補の1組を、別人として覚える（設計書6.5.4） */
   | { type: "distinctPair"; ids: [string, string]; selectedId?: string }
+  /** 3人以上のまとまりを、印の付いた人だけ1人にまとめる（設計書6.5.4） */
+  | {
+      type: "unifyGroup";
+      keepId: string;
+      absorbIds: string[];
+      otherIds: string[];
+      selectedId?: string;
+    }
+  /** まとまりの全員を、互いに別人として覚える */
+  | { type: "distinctGroup"; ids: string[]; selectedId?: string }
   /** 帯の［戻す］。パネルが持つ直近の1手を戻す（設計書6.5.4） */
   | { type: "undoPairDecision"; selectedId?: string }
   /** 資料の読み仮名を、本文のルビとして振る（設計書6.12.5） */
@@ -5635,14 +5758,25 @@ type OutgoingMessage =
   /** 登場人物タブの候補の欄を開いて見せる（校正・メモパネルから来たとき） */
   | { type: "showMergeCandidates" };
 
-/** 重複の候補の1組。画面はこれを描くだけで、組み直さない */
+/** 「第3話から 12話」。1話だけなら「第3話」 */
+function describeAppearance(chapters: readonly number[]): string {
+  if (chapters.length === 0) return "";
+  const first = `第${Math.min(...chapters)}話`;
+  return chapters.length === 1 ? first : `${first}から ${chapters.length}話`;
+}
+
+/** 重複の候補の1まとまり（2人以上）。画面はこれを描くだけで、組み直さない */
 interface MergeCandidateView {
-  ids: [string, string];
-  names: [string, string];
+  ids: string[];
+  names: string[];
   /** ボタンと名前に出す字。同じ名前の組だけ id を添える */
-  labels: [string, string];
-  /** 何が一致したのか（`describeMergeCandidate`） */
-  reason: string;
-  /** 別人にできない組なら、その理由（［別人］の代わりに出す）。できるなら null */
+  labels: string[];
+  /** 残す名前の勧め */
+  keepId: string;
+  /** 登場する話。人を見分ける助けに、名前の横へ出す */
+  chapters: string[];
+  /** 何が一致したのか（`describeGroupClues`）。1行に1つ */
+  reasons: string[];
+  /** 別人にできない2人の組なら、その理由（［別人］の代わりに出す）。できるなら null */
   distinctRefusal: string | null;
 }

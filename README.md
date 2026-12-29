@@ -566,6 +566,7 @@ VS Code の設定の同期を入れていると、別の機械で登録した作
 | `novelai.readAloud.aivisSpeechUrl` | `http://127.0.0.1:10101` | 人物の声で朗読するときの AivisSpeech の接続先。この PC の外のホストを書くと、本文がそのホストへ送られます（最初に確認を出します）。試作・テスト中 |
 | `novelai.readAloud.voicevoxUrl` | `http://127.0.0.1:50021` | 人物の声で朗読するときの VOICEVOX の接続先。この PC の外のホストを書くと、本文がそのホストへ送られます（最初に確認を出します）。試作・テスト中 |
 | `novelai.readAloud.voiceEngineUrl` | `http://127.0.0.1:10101` | 古い設定です。既定と違う値を書いてあれば、ポート番号が 50021 なら VOICEVOX、それ以外なら AivisSpeech の接続先として使います。新しい設定を書いたエンジンでは、新しい設定を使います |
+| `novelai.typoLearning.collect` | `false` | 誤字脱字の指摘を適用・無視したとき、直す前後の字と前後の文をこの PC に貯める。貯めるだけで、学習はしません。オンにすると確認を出します |
 | `novelai.episodeFileExtension` | `.txt` | 新規ファイルの既定の拡張子 |
 | `novelai.episodeNumberDigits` | `3` | 話数のゼロ埋め桁数（3なら `001.txt`） |
 | `novelai.chatter.enabled` | `true` | 書いている最中に、AIが相談パネルへひとこと差し込む（Ollamaのみ） |

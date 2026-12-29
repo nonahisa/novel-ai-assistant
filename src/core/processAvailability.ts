@@ -52,6 +52,8 @@ const REQUIRES_PROCESSES = new Set<string>([
   "novelai.unregisterRemoteAi",
   // 手元のAIのモデルを下ろす（設計書6.76.5）。ブラウザ版からは手元のAIへ届かない
   "novelai.unloadLocalModels",
+  // 誤字脱字の学習用データ（設計書6.8.22）。1行ずつ足して書く口が、ブラウザ版に無い
+  "novelai.manageTypoLearning",
   "novelai.shareWithEditor",
   // 「編集部の提案を見る」（旧「編集部提案取込」）はここに入れない。受け取りは git を
   // 使うが、手元にある未決を並べるところはブラウザ版でも動く（作者の判断 2026-11-01）
@@ -161,6 +163,9 @@ export function describeProcessesBlocked(command: string): string {
       "別のパソコンも登録できません。" +
       "クラウドのAI（Gemini・OpenAI・さくらのAI Engine・Claude）をお使いください。"
     );
+  }
+  if (command === "novelai.manageTypoLearning") {
+    return "ブラウザ版のVS Codeでは、誤字脱字の学習用データを貯められません。手元のVS Codeからお使いください。";
   }
   if (command === "novelai.unloadLocalModels") {
     return (

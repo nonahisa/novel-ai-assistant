@@ -5,10 +5,7 @@ import { showQuickPickKeepingFocus } from "../views/pickerFocus";
 import { WorkEntry } from "../models/types";
 import type { Character } from "../models/character";
 import { CharacterStore } from "../core/characterStore";
-import {
-  describeMergeCandidate,
-  findMergeCandidates,
-} from "../core/characterMerge";
+import { describeGroupClues, findDuplicateGroups } from "../core/characterDuplicateGroups";
 import { unifyCharacters } from "../core/characterUnify";
 import {
   applyCharacterUnify,
@@ -30,7 +27,11 @@ import { confirmRun, whenNoticePicked } from "../views/notify";
  * 取り消しも難しいため、どれをまとめるか・どちらの名前を残すかは必ず作者が決める。
  */
 
-export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
+export async function unifyCharacterRecords(
+  work: WorkEntry,
+  /** 設定資料パネルの候補の欄を開く。3人以上のまとまりは、人を選べるそちらで片づける */
+  openPanel: () => Promise<void>
+): Promise<void> {
   // **この先の記録は、その作品のログファイルへ残す**（0.43.3 と同じ）。
   // 失敗をまとめる `reportFailure` は作品を受け取らないので、入口で向ける
   useLogFile(work.folderPath);
@@ -44,7 +45,7 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
     return;
   }
 
-  const candidates = findMergeCandidates(loaded.characters);
+  const candidates = findDuplicateGroups(loaded.characters);
   if (candidates.length === 0) {
     vscode.window.showInformationMessage(
       "同一人物とみられる組は見つかりませんでした。"
@@ -63,14 +64,14 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
       // 同名の組（「お母さん ＋ お母さん」）は名前だけでは見分けが付かない。
       // idを添えて、どのレコードの組かが分かるようにする
       ...candidates.map((candidate) => ({
-        label:
-          candidate.names[0] === candidate.names[1]
-            ? `${candidate.names[0]}（${candidate.ids[0]}） ＋ ${candidate.names[1]}（${candidate.ids[1]}）`
-            : `${candidate.names[0]} ＋ ${candidate.names[1]}`,
+        label: duplicateLabels(candidate.ids, loaded.characters).join(" ＋ "),
         // **何が一致したのかを名指しで出す**（設計書6.5.9）。
         // 「同じ呼び名が両方に登録されています」だけでは、姓の共有なのか
         // 同一人物なのかを作者が見分けられなかった
-        description: describeMergeCandidate(candidate),
+        description:
+          candidate.ids.length > 2
+            ? `${candidate.ids.length}人。設定資料パネルで選びます`
+            : describeGroupClues(candidate, String).join("／"),
         candidate,
       })),
       // Escでも閉じられるが、それを知らない人には出口が無いように見える
@@ -82,6 +83,10 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
     }
   );
   if (!picked || !("candidate" in picked)) return;
+  if (picked.candidate.ids.length > 2) {
+    await openPanel();
+    return;
+  }
 
   const first = byId.get(picked.candidate.ids[0]);
   const second = byId.get(picked.candidate.ids[1]);
@@ -163,6 +168,14 @@ export async function unifyCharacterRecords(work: WorkEntry): Promise<void> {
       if (action === "退避先を開く") await revealFolder(absorbRecoveryPath);
     },
     { label: "人物のまとめ", workFolder: work.folderPath }
+  );
+}
+
+/** 画面に出す名前。同じ名前の人がまとまりの中に2人いれば、id を添えて見分けられるようにする */
+export function duplicateLabels(ids: readonly string[], characters: readonly Character[]): string[] {
+  const names = ids.map((id) => characters.find((character) => character.id === id)?.name ?? id);
+  return names.map((name, index) =>
+    names.filter((other) => other === name).length > 1 ? `${name}（${ids[index]}）` : name
   );
 }
 

@@ -2701,6 +2701,16 @@ export const ACTION_TREE: readonly ActionGroup[] = [
           },
           {
             kind: "action",
+            command: "novelai.manageTypoLearning",
+            label: "誤字脱字の学習用データ",
+            icon: "database",
+            requiresWork: false,
+            detail:
+              "誤字脱字の指摘を適用・無視した分を、このパソコンに貯める\n\n" +
+              "・初めは停止。貯めるだけで、学習はしない",
+          },
+          {
+            kind: "action",
             // **詳細メニューには出さない**（設定管理へ移した。設計書6.56.3）
             hiddenFromActionList: true,
             command: "novelai.selectOllamaExecutable",

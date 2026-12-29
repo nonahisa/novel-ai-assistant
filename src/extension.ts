@@ -138,7 +138,13 @@ import {
 } from "./features/sceneMemoPanel";
 import { editTimeline } from "./features/chronicleEdit";
 import { unifyCharacterRecords } from "./features/unifyCharacters";
-import { findMergeCandidates } from "./core/characterMerge";
+import { findDuplicateGroups } from "./core/characterDuplicateGroups";
+import {
+  configureTypoLearning,
+  manageTypoLearning,
+  reconcileTypoLearningConsent,
+  TYPO_LEARNING_SETTING,
+} from "./features/typoLearning";
 import { CharacterStore } from "./core/characterStore";
 import { isThisEpisodeRun, type ChatRunKind } from "./core/chatEdit";
 import {
@@ -3644,7 +3650,7 @@ export async function activate(
           // **まとめないと資料が二重になる**が、作者は
           // 「重複をまとめる」を開くまで気づけなかった
           const loaded = await new CharacterStore(work).loadAll();
-          total += findMergeCandidates(loaded.characters).length;
+          total += findDuplicateGroups(loaded.characters).length;
         }
       } catch {
         // 読めない作品は0件として扱う。印が出ないだけで実害はない
@@ -7110,7 +7116,7 @@ export async function activate(
             let count: number;
             try {
               const loaded = await new CharacterStore(candidate).loadAll();
-              count = findMergeCandidates(loaded.characters).length;
+              count = findDuplicateGroups(loaded.characters).length;
             } catch {
               // **読めない作品は無印で返す。** ここで0組と同じ言葉を出すと、
               // 「候補が無い」のか「読み取りに失敗した」のかを作者が
@@ -7128,7 +7134,10 @@ export async function activate(
           },
         });
         if (!work) return CHECK_CANCELLED;
-        await unifyCharacterRecords(work);
+        await unifyCharacterRecords(work, async () => {
+          const panel = await openSettingsPanel(context, work, aiRegistry);
+          await panel.showMergeCandidates();
+        });
         treeProvider.refresh(work.id);
         // まとめた側の名前は別名になる。索引を作り直さないと光らないままになる
         highlighter.invalidate();
@@ -7532,6 +7541,22 @@ export async function activate(
       )
     )
   );
+
+  configureTypoLearning(fallbackLogRoot);
+  context.subscriptions.push(
+    registerCommand("novelai.manageTypoLearning", async () => {
+      if (!canRunProcesses()) {
+        void vscode.window.showWarningMessage(describeProcessesBlocked("novelai.manageTypoLearning"));
+        return;
+      }
+      await manageTypoLearning();
+    }),
+    // 設定の画面から直に変えたときも、確認の窓を通す
+    vscode.workspace.onDidChangeConfiguration((event) => {
+      if (event.affectsConfiguration(TYPO_LEARNING_SETTING)) void reconcileTypoLearningConsent();
+    })
+  );
+  void reconcileTypoLearningConsent();
 
   context.subscriptions.push(
     registerCommand("novelai.unloadLocalModels", async () => {

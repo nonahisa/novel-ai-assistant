@@ -35,7 +35,8 @@ import {
   CharacterStore,
   CharacterStoreError,
 } from "../core/characterStore";
-import { type MergeCandidate, type MergeResult } from "../core/characterMerge";
+import { type MergeResult } from "../core/characterMerge";
+import { findDuplicateGroups } from "../core/characterDuplicateGroups";
 import {
   parseResult,
   type CharacterRejectionReason,
@@ -271,7 +272,8 @@ interface ExtractionSummaryCounts {
   ambiguous: number;
   unsavedConflicts: number;
   cacheWarnings: number;
-  mergeCandidates: MergeCandidate[];
+  /** 同じ人かもしれない人のまとまり（名前の並び） */
+  mergeCandidates: string[][];
   /** AIの読みをコードで検算して直した分 */
   validationFixes: ValidationFixCounts;
   /** モブとして記録された人数。ネームドキャラと区別して示す */
@@ -1387,7 +1389,7 @@ export async function extractCharacters(
     ambiguous: 0,
     unsavedConflicts: 0,
     cacheWarnings,
-    mergeCandidates: merged?.mergeCandidates ?? [],
+    mergeCandidates: merged ? duplicateNames(merged) : [],
     validationFixes,
     mobs: merged?.characters.filter((character) => character.isMob).length ?? 0,
     pendingUpdates: 0,
@@ -1730,6 +1732,7 @@ export async function extractCharacters(
     ...(pendingUpdateCount > 0 || waitingUpdateCount > 0 || narratorMoveCount > 0 ? ["提案を見る"] : []),
     ...(failures.length > 0 ? ["詳細を表示", "ログを表示"] : []),
     ...(hasSettingsFailure ? ["設定を開く"] : []),
+    ...(merged && duplicateNames(merged).length > 0 ? ["重複の候補を見る"] : []),
     ...(merged ? ["設定資料を見る"] : []),
   ];
   /*
@@ -1853,6 +1856,11 @@ async function handleCompletionAction(
       "workbench.action.openSettings",
       `novelai.${context.providerId}`
     );
+  } else if (action === "重複の候補を見る") {
+    // 登場人物タブの候補の欄まで開く（D0166。抽出の終わりに見せて、1回で片づける）
+    await vscode.commands.executeCommand("novelai.openSettingsPanel", { type: "work", work });
+    const { findOpenSettingsPanel } = await import("./settingsPanel.js");
+    await findOpenSettingsPanel(work.id)?.showMergeCandidates();
   } else if (action === "設定資料を見る") {
     /*
       **設定資料パネルを開く**（設計書6.57）。
@@ -1979,7 +1987,7 @@ function buildExtractionSummary(counts: ExtractionSummaryCounts): string {
   // 統合候補は自動では反映しないので、作者が気づけるよう本文に出す
   const candidateDetail =
     counts.mergeCandidates.length > 0
-      ? `\n同一人物かもしれない組: ${describeMergeCandidates(
+      ? `\n同じ人かもしれない ${counts.mergeCandidates.length}組: ${describeMergeCandidates(
           counts.mergeCandidates
         )}（自動では統合していません）`
       : "";
@@ -2326,10 +2334,26 @@ function describeDroppedAliases(dropped: DroppedAliasRecord[]): string {
   return shown + rest;
 }
 
-function describeMergeCandidates(candidates: MergeCandidate[]): string {
+/** 設定資料パネルの候補の欄と同じまとまり。今回どちらへ入れるか決まらなかった組も、漏れていれば足す */
+function duplicateNames(merged: MergeResult): string[][] {
+  const groups = findDuplicateGroups(merged.characters);
+  const nameOf = new Map(merged.characters.map((character) => [character.id, character.name]));
+  return [
+    ...groups.map((group) => group.ids.map((id) => nameOf.get(id) ?? id)),
+    ...merged.mergeCandidates
+      .filter(
+        (pair) =>
+          pair.reason === "ambiguous" &&
+          !groups.some((group) => pair.ids.every((id) => group.ids.includes(id)))
+      )
+      .map((pair) => [...pair.names]),
+  ];
+}
+
+function describeMergeCandidates(candidates: readonly string[][]): string {
   const shown = candidates
     .slice(0, 5)
-    .map(({ names }) => `「${names[0]}」と「${names[1]}」`)
+    .map((names) => names.map((name) => `「${name}」`).join("と"))
     .join("、");
   const rest =
     candidates.length > 5 ? ` ほか${candidates.length - 5}組` : "";

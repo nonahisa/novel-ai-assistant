@@ -32,10 +32,10 @@ function threePairs(): Character[] {
 }
 
 interface MergeView {
-  ids: [string, string];
-  names: [string, string];
-  labels: [string, string];
-  reason: string;
+  ids: string[];
+  names: string[];
+  labels: string[];
+  reasons: string[];
   distinctRefusal: string | null;
 }
 
@@ -148,7 +148,7 @@ describe("候補の欄に出すもの", () => {
       labels: ["ギルドマスター", "ギルマス"],
       distinctRefusal: null,
     });
-    expect(views[0].reason).toContain("省略形");
+    expect(views[0].reasons.join("")).toContain("省略形");
     const mothers = views.find((view) => view.ids.includes("char_007"));
     expect(mothers?.labels).toEqual(["お母さん（char_007）", "お母さん（char_008）"]);
     // 同じ名前の組には［別人］を出さず、理由を出す（押せない札を並べない）

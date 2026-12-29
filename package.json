@@ -686,6 +686,11 @@
         "category": "統合小説執筆環境"
       },
       {
+        "command": "novelai.manageTypoLearning",
+        "title": "誤字脱字の学習用データ",
+        "category": "統合小説執筆環境"
+      },
+      {
         "command": "novelai.registerRemoteAi",
         "title": "別のパソコンのAIの登録",
         "category": "統合小説執筆環境"
@@ -2371,6 +2376,10 @@
           "when": "!novelai.processesBlocked"
         },
         {
+          "command": "novelai.manageTypoLearning",
+          "when": "!novelai.processesBlocked"
+        },
+        {
           "command": "novelai.registerRemoteAi",
           "when": "!novelai.processesBlocked"
         },
@@ -2460,6 +2469,12 @@
           "default": {},
           "scope": "machine",
           "markdownDescription": "「以降は訊かない」にした確認と、そのときの答え。\n\n・ここで直接消せる\n・取り返しのつかない操作は覚えない（GitHubへの送信・まとめて同期・人物の統合・削除）\n\n[確認省略解除](command:novelai.manageConfirmSkips)"
+        },
+        "novelai.typoLearning.collect": {
+          "type": "boolean",
+          "default": false,
+          "scope": "machine",
+          "markdownDescription": "誤字脱字の指摘を適用・無視したとき、直す前後の字と前後の文を、このパソコンに貯める。\n\n・初めはオフ\n・貯めるだけで、学習はしない\n\n[誤字脱字の学習用データ](command:novelai.manageTypoLearning)"
         },
         "novelai.countMode": {
           "type": "string",

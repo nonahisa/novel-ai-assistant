@@ -64,9 +64,10 @@ import { locateFindingsCarrying, sessionLineEdits } from "../core/lineEditJourna
 import { isSjisMarkFinding, placeSjisMarkFindings } from "../core/sjisMarkFinding";
 import { isMisreadFinding } from "../core/readingMisreadLabel";
 import { isSettingsReadingFinding } from "../core/readingMisread";
-import { findingAppliesDirectly, findingFileKey } from "../core/findingSource";
+import { findingAppliesDirectly, findingFileKey, findingRestoreOf } from "../core/findingSource";
 import { CharacterStore } from "../core/characterStore";
-import { findMergeCandidates } from "../core/characterMerge";
+import { findDuplicateGroups } from "../core/characterDuplicateGroups";
+import { noteTypoDecision } from "./typoLearning";
 import type { FindingFixOutcome } from "./proposalPanel";
 import { runBodyEdit } from "../core/ledgerQueue";
 import type { FindingAdviceOutcome } from "./findingAdvice";
@@ -703,7 +704,7 @@ export async function refreshSceneMemoMergeNotice(workId: string): Promise<void>
 async function countMergeCandidates(work: WorkEntry): Promise<number> {
   try {
     const loaded = await new CharacterStore(work).loadAll();
-    return findMergeCandidates(loaded.characters).length;
+    return findDuplicateGroups(loaded.characters).length;
   } catch {
     return 0;
   }
@@ -1991,6 +1992,16 @@ class SceneMemoPanel {
     // **向こうの一覧からも下げる**（6.96.5）。置き場への追記は済んでいるので、
     // ここは知らせるだけである
     this.deps.noteFindingDismissed?.(this.work, findingId);
+    if (finding.suggestion && findingRestoreOf(finding)?.panelCategory === "誤字脱字") {
+      await noteTypoDecision({
+        work: this.work,
+        id: findingId,
+        decision: "dismissed",
+        producer: finding.producer,
+        finding: { ...finding, target: finding.target ?? "", suggestion: finding.suggestion },
+        source: { filePath: finding.filePath },
+      });
+    }
     await this.load();
   }
 

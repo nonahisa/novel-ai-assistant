@@ -242,6 +242,19 @@ textarea { resize: vertical; min-height: 32px; }
   font-size: inherit;
   font-family: inherit;
 }
+#list .merge-ask { font-size: 12px; margin-bottom: 4px; }
+#list .merge-person { display: flex; gap: 6px; align-items: baseline; margin: 2px 0; }
+#list .merge-person input { flex: none; width: auto; margin: 0; }
+#list .merge-person .merge-name { text-align: left; font-size: 12px; }
+#list .merge-chapters { font-size: 11px; opacity: 0.75; white-space: nowrap; margin-left: auto; }
+#list .merge-keep { display: block; font-size: 11px; margin: 4px 0; }
+#list .merge-keep select {
+  max-width: 100%;
+  font-size: 11px;
+  background: var(--vscode-dropdown-background);
+  color: var(--vscode-dropdown-foreground);
+  border: 1px solid var(--vscode-dropdown-border);
+}
 #list .merge-reason { font-size: 11px; opacity: 0.75; margin: 2px 0 4px; }
 /* ボタンは折り返す（一覧の幅は260pxほどしかない） */
 #list .merge-actions { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -705,6 +718,8 @@ button.danger:hover {
    * 続けて押すと、1回目の書き換えの途中に2回目が同じ人物を退避しにいく
    */
   const mergePending = new Set();
+  /** 3人以上のまとまりで、作者がいま選んでいる物（外した人と、残す名前）。描き直しても消えないように持つ */
+  const mergeChoices = new Map();
 
   const el = {
     tabs: document.getElementById("tabs"),
@@ -985,10 +1000,15 @@ button.danger:hover {
     block.appendChild(title);
     const hint = document.createElement("div");
     hint.className = "merge-reason";
+    // 2人の組にしか無いボタンの説明は、2人の組があるときだけ
     hint.textContent =
-      "同じ人物なら、残す名前のほうを押してください（もう一方は別名になります）。名前を押すと中身を見比べられます。";
+      (mergeCandidates.some(function (candidate) { return candidate.ids.length === 2; })
+        ? "2人の組は、同じ人物なら残す名前のほうを押してください（もう一方は別名になります）。"
+        : "") + "名前を押すと中身を見比べられます。";
     block.appendChild(hint);
-    for (const candidate of mergeCandidates) block.appendChild(mergeCard(candidate));
+    for (const candidate of mergeCandidates) {
+      block.appendChild(candidate.ids.length > 2 ? mergeGroupCard(candidate) : mergeCard(candidate));
+    }
     return block;
   }
 
@@ -1018,10 +1038,7 @@ button.danger:hover {
     }
     card.appendChild(names);
 
-    const reason = document.createElement("div");
-    reason.className = "merge-reason";
-    reason.textContent = candidate.reason;
-    card.appendChild(reason);
+    appendMergeReasons(card, candidate);
 
     const actions = document.createElement("div");
     actions.className = "merge-actions";
@@ -1036,17 +1053,7 @@ button.danger:hover {
         "」にまとめます（「" + candidate.names[1 - i] + "」は別名になります）";
       unify.disabled = pending;
       unify.addEventListener("click", function () {
-        // まとめると無くなる側の字は、残す側の欄へは移せない（別の人物の欄になる）
-        const typedOpen = shown && shown.detail.kind === "character" && shown.detail.id === absorbId && hasTyped(shown);
-        const typedAway = kept.some(function (one) {
-          return one.kind === "character" && one.id === absorbId && one.drawing && hasTyped(one.drawing);
-        });
-        if (typedOpen || typedAway) {
-          setStatus("「" + candidate.names[1 - i] + "」に、保存していない字があります。まとめると行き先が無くなるので、" +
-            "まとめていません。「" + candidate.names[1 - i] + "」を開いて［保存］か［書きかけを捨てる］を押してから、" +
-            "もう一度押してください。", true);
-          return;
-        }
+        if (refuseTypedAbsorb(absorbId, candidate.names[1 - i])) return;
         mergePending.add(key);
         renderList();
         post("unifyPair", { keepId: keepId, absorbId: absorbId, selectedId: selectedCharacterId() });
@@ -1072,6 +1079,139 @@ button.danger:hover {
       });
       actions.appendChild(distinct);
     }
+    card.appendChild(actions);
+    return card;
+  }
+
+  function appendMergeReasons(card, candidate) {
+    for (const text of candidate.reasons) {
+      const reason = document.createElement("div");
+      reason.className = "merge-reason";
+      reason.textContent = text;
+      card.appendChild(reason);
+    }
+  }
+
+  /** まとめると無くなる側に書きかけがあれば、断って true。残す側の欄へは移せない（別の人物の欄になる） */
+  function refuseTypedAbsorb(absorbId, name) {
+    const typedOpen = shown && shown.detail.kind === "character" && shown.detail.id === absorbId && hasTyped(shown);
+    const typedAway = kept.some(function (one) {
+      return one.kind === "character" && one.id === absorbId && one.drawing && hasTyped(one.drawing);
+    });
+    if (!typedOpen && !typedAway) return false;
+    setStatus("「" + name + "」に、保存していない字があります。まとめると行き先が無くなるので、" +
+      "まとめていません。「" + name + "」を開いて［保存］か［書きかけを捨てる］を押してから、" +
+      "もう一度押してください。", true);
+    return true;
+  }
+
+  /**
+   * 3人以上のまとまり（作者の答え 2026-12-29「この5人は同じ人ですか」。違う人だけ外して押す）。
+   * 印は初めから全員に付ける。外した人は、残した人とは別人だと覚える
+   */
+  function mergeGroupCard(candidate) {
+    const key = candidate.ids.join("|");
+    const pending = mergePending.has(key);
+    let choice = mergeChoices.get(key);
+    if (!choice) {
+      choice = { off: new Set(), keepId: candidate.keepId };
+      mergeChoices.set(key, choice);
+    }
+    const on = candidate.ids.filter(function (id) { return !choice.off.has(id); });
+    // 残す名前の人を外したら、残っている人から選び直す
+    if (on.length > 0 && choice.off.has(choice.keepId)) choice.keepId = on[0];
+
+    const card = document.createElement("div");
+    card.className = "merge-card";
+    card.setAttribute("data-group", key);
+    const ask = document.createElement("div");
+    ask.className = "merge-ask";
+    ask.textContent = "この" + candidate.ids.length + "人は同じ人ですか。違う人は印を外してください。";
+    card.appendChild(ask);
+
+    candidate.ids.forEach(function (id, index) {
+      const row = document.createElement("div");
+      row.className = "merge-person";
+      const box = document.createElement("input");
+      box.type = "checkbox";
+      box.checked = !choice.off.has(id);
+      box.disabled = pending;
+      box.setAttribute("aria-label", candidate.labels[index] + " は同じ人");
+      box.addEventListener("change", function () {
+        if (box.checked) choice.off.delete(id);
+        else choice.off.add(id);
+        renderList();
+      });
+      row.appendChild(box);
+      const name = document.createElement("button");
+      name.type = "button";
+      name.className = "merge-name";
+      name.textContent = candidate.labels[index];
+      name.title = candidate.names[index] + " の中身を開きます";
+      name.addEventListener("click", function () { selectCharacter(id); });
+      row.appendChild(name);
+      const chapters = document.createElement("span");
+      chapters.className = "merge-chapters";
+      chapters.textContent = candidate.chapters[index];
+      row.appendChild(chapters);
+      card.appendChild(row);
+    });
+    appendMergeReasons(card, candidate);
+
+    const keepRow = document.createElement("label");
+    keepRow.className = "merge-keep";
+    keepRow.appendChild(document.createTextNode("残す名前 "));
+    const keep = document.createElement("select");
+    keep.disabled = pending || on.length < 2;
+    for (const id of on) {
+      const option = document.createElement("option");
+      option.value = id;
+      option.textContent = candidate.labels[candidate.ids.indexOf(id)];
+      keep.appendChild(option);
+    }
+    keep.value = choice.keepId;
+    keep.addEventListener("change", function () { choice.keepId = keep.value; });
+    keepRow.appendChild(keep);
+    card.appendChild(keepRow);
+
+    const actions = document.createElement("div");
+    actions.className = "merge-actions";
+    const unify = document.createElement("button");
+    unify.type = "button";
+    unify.className = "merge-unify";
+    unify.textContent = on.length + "人をまとめる";
+    unify.title = choice.off.size > 0
+      ? "印のある人を1人にまとめ、印を外した人は別人だと覚えます"
+      : "全員を1人にまとめます（残す名前のほかは別名になります）";
+    unify.disabled = pending || on.length < 2;
+    unify.addEventListener("click", function () {
+      const absorbIds = on.filter(function (id) { return id !== choice.keepId; });
+      for (const id of absorbIds) {
+        if (refuseTypedAbsorb(id, candidate.names[candidate.ids.indexOf(id)])) return;
+      }
+      mergePending.add(key);
+      const message = {
+        keepId: choice.keepId,
+        absorbIds: absorbIds,
+        otherIds: candidate.ids.filter(function (id) { return choice.off.has(id); }),
+        selectedId: selectedCharacterId(),
+      };
+      renderList();
+      post("unifyGroup", message);
+    });
+    actions.appendChild(unify);
+    const distinct = document.createElement("button");
+    distinct.type = "button";
+    distinct.className = "merge-distinct";
+    distinct.textContent = "全員別人";
+    distinct.title = "どの2人も別人だと覚えます（次の抽出でもまとめ直されず、候補にも出なくなります）";
+    distinct.disabled = pending;
+    distinct.addEventListener("click", function () {
+      mergePending.add(key);
+      renderList();
+      post("distinctGroup", { ids: candidate.ids, selectedId: selectedCharacterId() });
+    });
+    actions.appendChild(distinct);
     card.appendChild(actions);
     return card;
   }
@@ -3138,6 +3278,9 @@ button.danger:hover {
     mergeCandidates = message.mergeCandidates;
     mergeBlocked = message.mergeBlocked || "";
     mergePending.clear();
+    // もう無いまとまりの選びかけは捨てる（［戻す］でまた出たときは、初めの形から）
+    const alive = new Set(mergeCandidates.map(function (candidate) { return candidate.ids.join("|"); }));
+    for (const key of Array.from(mergeChoices.keys())) if (!alive.has(key)) mergeChoices.delete(key);
   }
 
   el.search.addEventListener("input", renderList);

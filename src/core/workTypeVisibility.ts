@@ -483,6 +483,7 @@ export const COMMAND_FEATURES: Readonly<Record<string, WorkFeature>> = {
   "novelai.assignFeatureAI": "allTypes",
   "novelai.testAI": "allTypes",
   "novelai.unloadLocalModels": "allTypes",
+  "novelai.manageTypoLearning": "allTypes",
   "novelai.registerRemoteAi": "allTypes",
   "novelai.checkRemoteAi": "allTypes",
   "novelai.unregisterRemoteAi": "allTypes",

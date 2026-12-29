@@ -29,6 +29,7 @@ import { validateKeepWord } from "../models/keepWord";
 // 「なぜ読みにくいか」の一文。外から指摘を置く道（MCP）も同じものを通す
 import { proposalDetail } from "../core/proofreadValidation";
 import { manualActor, recordEdit } from "../core/actorContext";
+import { noteTypoDecision, noteTypoUndone } from "./typoLearning";
 import { editHistoryFile } from "../core/editHistoryFormat";
 import { isEditorMode } from "../core/actorContext";
 import { ProposalStore } from "../core/proposalStore";
@@ -5111,6 +5112,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
     // **本文へ当てたあとに残す**（設計書6.96.4）。記録は本文に触らないので、
     // 先に書くと「採った」と残っているのに本文が直っていない形ができる
     await this.rememberDecision(scope, item, "accepted", "", true, edited);
+    if (scope.category === "誤字脱字") {
+      await noteTypoDecision({
+        work,
+        id: appliedId,
+        decision: "applied",
+        producer: item.producedBy,
+        finding: { ...item, line: item.line },
+        source: { text: file.text, at: absoluteTargetIndex },
+      });
+    }
   }
 
   private unsureTargetReason(scope: RowScope, item: ProposalViewItem): string {
@@ -5508,6 +5519,7 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       作りなので、**打ち消す行を足す**（前の行は書き換えない）。
     */
     await this.rememberDecision(scope, item, "pending", "適用を戻した");
+    if (scope.category === "誤字脱字") await noteTypoUndone(work, storedId);
 
     // 編集者の提案を戻したときは、採ったときと同じく出した編集者の GitHub 名を書き写す
     // （設計書5.7.5.9。git の名前は書かない。名前が分からなければ今までの言い方）
@@ -6079,6 +6091,16 @@ export class ProposalPanel implements vscode.WebviewViewProvider {
       suggestion: item.suggestion,
     });
     await this.rememberDecision(scope, item, "dismissed");
+    if (scope.category === "誤字脱字") {
+      await noteTypoDecision({
+        work,
+        id: identitiesOfRow(work.folderPath, scope.category, item)[0],
+        decision: "dismissed",
+        producer: item.producedBy,
+        finding: item,
+        source: { filePath: item.filePath },
+      });
+    }
   }
 
   /**
