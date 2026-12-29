@@ -373,7 +373,9 @@ function narratorSection(input: ContradictionCheckInput): string {
   // 推測の語り手では1文字も変えない（版を上げず、鍵の印で分ける。`promptVersionWithNarrator`）
   const who = narrator.byAuthor
     ? `作者の指定で、この話の地の文の「${narrator.firstPerson}」は「${narrator.name}」です。`
-    : `上の設定で一人称が「${narrator.firstPerson}」の人物は「${narrator.name}」だけです。`;
+    : narrator.byNameUse
+      ? `一人称が「${narrator.firstPerson}」の人物はほかにもいますが、名前の出方から、地の文の「${narrator.firstPerson}」は「${narrator.name}」とみられます。`
+      : `上の設定で一人称が「${narrator.firstPerson}」の人物は「${narrator.name}」だけです。`;
 
   return `
 【この話の語り手】

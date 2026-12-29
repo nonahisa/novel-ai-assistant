@@ -1,4 +1,5 @@
 import type { Character } from "../models/character";
+import { removeQuoted } from "./quotedSpans";
 import { detectFirstPerson } from "./workStyleFacts";
 
 /**
@@ -16,8 +17,9 @@ import { detectFirstPerson } from "./workStyleFacts";
  * いくらでもいるので、一人称だけで人物を決めれば必ず誤る。
  *
  * そこでここが言うのは、**候補がちょうど1人に絞れるとき**だけにした。
- * 台帳が埋まって同じ一人称の人物が2人以上になったら黙る＝安全側に倒す。
- * 絞れない作品では、これまでと1文字も変わらない材料が送られる。
+ * 同じ一人称の人物が2人以上なら、**名前の出方**で1人に決まるときだけ言う
+ * （作者の答え 2026-12-29「両方直す」。D0162。`narratorByNameUse`）。決まらなければ
+ * 黙る＝安全側に倒す。そのときは、これまでと1文字も変わらない材料が送られる。
  */
 
 export interface NarratorHint {
@@ -30,6 +32,11 @@ export interface NarratorHint {
    * ときは欄ごと無い——推測の語り手の頼み方・鍵を1文字も変えないため
    */
   byAuthor?: true;
+  /**
+   * 同じ一人称の人物が2人以上いて、名前の出方で決めた語り手。矛盾検知の頼み方が
+   * 「この一人称の人物は○○だけです」と言えないので、文と鍵を分ける。ほかでは欄ごと無い
+   */
+  byNameUse?: true;
 }
 
 export function detectNarrator(options: {
@@ -45,9 +52,91 @@ export function detectNarrator(options: {
   if (!firstPerson) return null;
 
   const names = firstPersonOwners(options.people, firstPerson);
-  // 0人（設定に一人称が登録されていない）も、2人以上（絞れない）も黙る
-  if (names.length !== 1) return null;
-  return { firstPerson, name: names[0] };
+  if (names.length === 1) return { firstPerson, name: names[0] };
+  // 0人（設定に一人称が登録されていない）と、名前の出方でも絞れないときは黙る
+  const name = names.length > 1 ? narratorByNameUse(options.narrationText, options.people, names) : null;
+  return name === null ? null : { firstPerson, name, byNameUse: true };
+}
+
+/** 語り手とみる人と、次の人とで、名前の出方がこれだけ（何倍）開いていること */
+const NAME_USE_GAP = 4;
+/** 語り手とみる人の名前が、地の文の何倍、台詞に出ていること */
+const NAME_USE_MIN = 2;
+/** 語り手とみる人の名前が、台詞に最低これだけ出ていること */
+const NAME_USE_MIN_CALLED = 5;
+
+/**
+ * 同じ一人称の人物の中から、**名前の出方**で語り手を選ぶ。決められなければ null。
+ *
+ * 一人称の作品の語り手は、台詞では名前を呼ばれるのに、地の文では「僕」と書かれるので
+ * 名前がほとんど出ない。脇役は地の文にも名前で出る。見るのは台詞の回数÷地の文の回数で、
+ * **人どうしの比で比べる**——地の文に自分の名前がよく出る語り手もいる（教科書チートは107回）。
+ *
+ * **同じ人が別々に登録されていることが多い**（「三門」と「太志」、「イント」と「坊ちゃん」）。
+ * いちばん大きく開いた所で上と下に分け、上の全員が別名でつながる同じ人のときだけ、いちばん
+ * 多く名前の出る記録を返す。上に別の人が混ざれば決めない。
+ *
+ * 測り（2026-12-29。作者の5作品で、語り手1人とほかの人1〜2人を同じ一人称とみなした
+ * 8,989組）：当たり8,102・黙る887・取り違え0。語り手が台帳にいない組では、脇役を
+ * 選ぶことがある（8,684組で561）——持ち主がちょうど1人のときと同じ弱さである。
+ */
+function narratorByNameUse(
+  text: string,
+  people: readonly Character[],
+  names: readonly string[]
+): string | null {
+  const narration = removeQuoted(text, { unclosedToEnd: false });
+  const used = names.map((name) => {
+    const records = people.filter((person) => person.name === name);
+    const forms = new Set<string>();
+    const distinct = new Set<string>();
+    for (const person of records) {
+      for (const form of [person.name, ...person.aliases]) forms.add(squeeze(form));
+      for (const other of person.distinctFrom) distinct.add(squeeze(other.name));
+    }
+    // 1字の名前は、別の語の一部として数えてしまう
+    const written = [...new Set(records.flatMap((person) => [person.name, ...person.aliases]))].filter(
+      (form) => form.trim().length >= 2
+    );
+    const narrated = countForms(narration, written);
+    const called = countForms(text, written) - narrated;
+    return { name, forms, distinct, called, total: called + narrated, use: (called + 1) / (narrated + 1) };
+  });
+  used.sort((left, right) => right.use - left.use);
+
+  // 大きく開く所が無ければ、全員が「上」（同じ人の記録だけなら、それで決まる）
+  let upper = used.length;
+  let widest = NAME_USE_GAP;
+  for (let i = 1; i < used.length; i++) {
+    const gap = used[i - 1].use / used[i].use;
+    if (gap < widest) continue;
+    widest = gap;
+    upper = i;
+  }
+  const top = used.slice(0, upper);
+  if (top[top.length - 1].use < NAME_USE_MIN) return null;
+  const samePerson = top.every((left) =>
+    top.every(
+      (right) =>
+        left === right ||
+        (!left.distinct.has(squeeze(right.name)) && [...left.forms].some((form) => right.forms.has(form)))
+    )
+  );
+  if (!samePerson) return null;
+  const chosen = top.reduce((best, entry) => (entry.total > best.total ? entry : best));
+  return chosen.called >= NAME_USE_MIN_CALLED ? chosen.name : null;
+}
+
+function squeeze(name: string): string {
+  return name.replace(/[\s　]/gu, "");
+}
+
+/** 名前と別名が出る回数。長い形から当てる（「イント様」を「イント」と二重に数えない） */
+function countForms(text: string, forms: readonly string[]): number {
+  if (forms.length === 0) return 0;
+  const sorted = [...forms].sort((left, right) => right.length - left.length);
+  const pattern = sorted.map((form) => form.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
+  return text.match(new RegExp(pattern, "gu"))?.length ?? 0;
 }
 
 /**

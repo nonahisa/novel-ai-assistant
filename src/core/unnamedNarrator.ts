@@ -1,5 +1,6 @@
 import type { Character } from "../models/character";
 import { DESCRIPTIVE_ROLE_WORDS, FIRST_PERSON_PRONOUN_WORDS } from "./genericPersonWords";
+import type { NarratorHint } from "./narrator";
 import { markedNarratorRecord, markedNarratorThrough } from "./narratorMark";
 import { narrationFirstPersonOf } from "./workStyleFacts";
 
@@ -162,17 +163,20 @@ export type UnnamedNarratorPlacement =
  * 3. 同じ一人称を使う人物が**ちょうど1人**——`detectNarrator` が語り手として
  *    選ぶのと同じ人なので、そこへ寄せる。ここで新しく作ると、同じ一人称の
  *    人物が2人になって語り手を決められなくなる
- * 4. 2人以上なら決められないので作らない（どれが語り手か分からない）
+ * 4. 2人以上なら、作品の語り手（`workNarrator`。名前の出方で決まることがある）が
+ *    その中にいればその人。いなければ決められないので作らない
  * 5. 誰もいなければ新しく作る
  *
  * モブ（集団名詞）は語り手にならないので数えない。
  *
  * @param chapters チャンクの話（`knownChunkChapters`）。分からなければ空＝0 は見ない
+ * @param workNarrator 作品の語り手（`detectNarrator`）。分からなければ省く
  */
 export function placeUnnamedNarrator(
   people: readonly Character[],
   firstPerson: string,
-  chapters: readonly number[] = []
+  chapters: readonly number[] = [],
+  workNarrator: NarratorHint | null = null
 ): UnnamedNarratorPlacement {
   const byAuthor = markedNarratorThrough(people, chapters, firstPerson);
   const pointed = byAuthor ? markedNarratorRecord(people, byAuthor) : undefined;
@@ -193,6 +197,12 @@ export function placeUnnamedNarrator(
     (person) => !person.isMob && firstPersonsOf(person).includes(firstPerson)
   );
   if (users.length === 1) return { kind: "existing", match: users[0] };
-  if (users.length > 1) return { kind: "ambiguous", candidates: users };
+  if (users.length > 1) {
+    const known =
+      workNarrator?.firstPerson === firstPerson
+        ? users.find((person) => person.name === workNarrator.name)
+        : undefined;
+    return known ? { kind: "existing", match: known } : { kind: "ambiguous", candidates: users };
+  }
   return { kind: "create" };
 }

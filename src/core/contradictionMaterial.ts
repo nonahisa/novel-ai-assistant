@@ -873,7 +873,9 @@ export function promptVersionWithNarrator(
     JSON.stringify(
       narrator.byAuthor
         ? [narrator.firstPerson, narrator.name, "byAuthor"]
-        : [narrator.firstPerson, narrator.name]
+        : narrator.byNameUse
+          ? [narrator.firstPerson, narrator.name, "byNameUse"]
+          : [narrator.firstPerson, narrator.name]
     )
   ).slice(0, 16);
   return `${promptVersion}:narrator${fingerprint}`;

@@ -11,6 +11,7 @@ import {
 } from "../models/character";
 import type { ExtractedCharacter } from "../prompts/characterExtract";
 import { clampSummary } from "./summaryLimit";
+import type { NarratorHint } from "./narrator";
 import { placeUnnamedNarrator } from "./unnamedNarrator";
 import { createRejectedRelationMatcher } from "./rejectedRelations";
 import { fillReading, toDictionaryReading } from "./reading";
@@ -292,7 +293,9 @@ export function mergeExtractedCharacters(
     unnamedNarrator?: UnnamedNarratorMark;
     /** その候補が来たチャンクの話（`AcceptedCharacterCandidate.narratorChapters`） */
     narratorChapters?: number[];
-  }>
+  }>,
+  /** 作品の語り手（`detectNarrator`）。名前の出てこない語り手の寄せ先に使う */
+  workNarrator: NarratorHint | null = null
 ): MergeResult {
   // 作者が管理している元レコードを、入れ子の配列・オブジェクトを含めて保護する。
   const result: Character[] = existing.map((character) => structuredClone(character));
@@ -329,7 +332,12 @@ export function mergeExtractedCharacters(
     let lookup: CharacterLookup;
     if (item.unnamedNarrator) {
       const firstPerson = item.unnamedNarrator.firstPerson;
-      const placement = placeUnnamedNarrator(result, firstPerson, item.narratorChapters);
+      const placement = placeUnnamedNarrator(
+        result,
+        firstPerson,
+        item.narratorChapters,
+        workNarrator
+      );
       if (placement.kind === "ambiguous") {
         // どれが語り手か決められない。作らず、何もしなかったことを報告に出す
         if (!unplacedNarrators.some((entry) => entry.firstPerson === firstPerson)) {

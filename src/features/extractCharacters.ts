@@ -1292,7 +1292,7 @@ export async function extractCharacters(
     }
   }
   const characterPlan = saveKinds.has("characters")
-    ? planCharacterSave(episodeBase?.characters ?? loaded.characters, extractedAll)
+    ? planCharacterSave(episodeBase?.characters ?? loaded.characters, extractedAll, workNarrator)
     : undefined;
   const merged = characterPlan?.merged;
   const baseCounts: ExtractionSummaryCounts = {

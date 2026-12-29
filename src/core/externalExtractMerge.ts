@@ -182,10 +182,11 @@ export interface CharacterSavePlan {
  */
 export function planCharacterSave(
   existing: Character[],
-  extracted: AcceptedCharacterCandidate[]
+  extracted: AcceptedCharacterCandidate[],
+  workNarrator: WorkNarratorContext | null = null
 ): CharacterSavePlan | undefined {
   if (extracted.length === 0) return undefined;
-  const merged = mergeExtractedCharacters(existing, extracted);
+  const merged = mergeExtractedCharacters(existing, extracted, workNarrator?.narrator);
   const changed = selectChangedCharacters(merged.characters, merged.changedIds);
   const existingIds = new Set(existing.map((character) => character.id));
   return {
@@ -341,7 +342,8 @@ export function replayExtraction(input: {
 
   const characterPlan = planCharacterSave(
     input.baseline.characters,
-    replay.extracted
+    replay.extracted,
+    input.workNarrator
   );
   const collected = replay.settings.candidates();
   const settingsPlan = planSettingsMerge(collected, input.baseline);
