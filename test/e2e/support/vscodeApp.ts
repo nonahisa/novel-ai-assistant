@@ -17,7 +17,7 @@
  *   保管庫の札）に引きずられないほうを取る
  */
 import { existsSync, realpathSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { copyFile, cp, mkdir, mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -183,6 +183,25 @@ export interface LaunchOptions {
    * **作者の画面の前面を取る**ので、作者がこの PC を使っていないときだけ流す。省けば今までどおり
    */
   foreground?: boolean;
+  /**
+   * 開発用の起動（`--extensionDevelopmentPath`）ではなく、**入れた拡張機能と同じ形**で起こす。
+   *
+   * VS Code は開発用の起動のとき、未保存の字の控え（`Backups`）の置き場を作らない
+   * （1.141.0 の mainImpl.js：`extensionDevelopmentPath || (backupPath = …)`）。そのため
+   * 「保存せずに閉じて開き直しても字が残る」ことは、この形でしか見られない（2026-12-30）
+   */
+  installed?: boolean;
+}
+
+/** 組み立て済みの拡張機能を、入れたときと同じ置き場（`<発行者>.<名前>-<版>`）へ写す。要る物だけ */
+async function placeInstalledExtension(extensionsDir: string): Promise<void> {
+  const manifest = JSON.parse(await readFile(path.join(repositoryRoot, "package.json"), "utf8")) as { version: string };
+  const target = path.join(extensionsDir, `${EXTENSION_ID}-${manifest.version}`);
+  await mkdir(target, { recursive: true });
+  await cp(path.join(repositoryRoot, "package.json"), path.join(target, "package.json"));
+  await cp(path.join(repositoryRoot, "dist"), path.join(target, "dist"), { recursive: true });
+  const promo = path.join(repositoryRoot, "media", "promo");
+  await cp(path.join(repositoryRoot, "media"), path.join(target, "media"), { recursive: true, filter: (from) => from !== promo });
 }
 
 /** package.json の `publisher.name`。globalState はこの名前の行に1つの JSON で入る */
@@ -364,15 +383,18 @@ async function launch(episodes: readonly FixtureEpisode[], options: LaunchOption
     cachePath: path.join(repositoryRoot, ".vscode-test"),
   });
 
+  const extensionsDir = path.join(root, "extensions");
+  if (options.installed) await placeInstalledExtension(extensionsDir);
+
   const args = [
       // **開く場所は先頭に置く。** VS Code の引数の読み方では、知らない名前の旗
       // （下の `--disable-renderer-backgrounding` など）のすぐ後ろの語は、
       // その旗の値として食われる（実際に書庫が開かれず、空の窓になった）
       openFolder,
-      `--extensionDevelopmentPath=${repositoryRoot}`,
+      ...(options.installed ? [] : [`--extensionDevelopmentPath=${repositoryRoot}`]),
       ...extraExtensionPaths.map((folder) => `--extensionDevelopmentPath=${folder}`),
       `--user-data-dir=${userData}`,
-      `--extensions-dir=${path.join(root, "extensions")}`,
+      `--extensions-dir=${extensionsDir}`,
       // `--disable-extensions` は付けない。拡張機能の置き場は空の一時フォルダーなので
       // ほかの拡張機能は入っておらず、付けると「拡張機能を止めています」の知らせが
       // 右下に出て、押す場所を塞ぐ

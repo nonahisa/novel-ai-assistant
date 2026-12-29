@@ -686,7 +686,8 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
       });
       assertStayedLocal(server);
     },
-    launchWith(server, { workTitle })
+    // 未保存の字の控えは、開発用の起動では作られない
+    launchWith(server, { workTitle, installed: true })
   );
 }, 900_000);
 
