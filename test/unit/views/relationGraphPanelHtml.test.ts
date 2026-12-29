@@ -53,7 +53,7 @@ describe("画面の入口", () => {
   it("2つの図を行き来するボタンがある", () => {
     expect(html).toContain('id="toAll"');
     expect(html).toContain('id="back"');
-    expect(html).toContain('id="ring2"');
+    expect(html).toContain('id="forward"');
   });
 
   it("設定資料とSVG書き出しのボタンがある", () => {
@@ -85,9 +85,20 @@ describe("画面は描くだけ", () => {
    * 画面で座標を計算し始めると、そこだけ試しようがなくなる。
    */
   it("受け取った座標をそのまま使う", () => {
-    expect(script).toContain("data.layout");
+    expect(script).toContain("data.scene");
     expect(script).not.toContain("buildRelationGraph");
-    expect(script).not.toContain("layoutCircle");
+    expect(script).not.toContain("layoutTiles");
+    expect(script).not.toContain("layoutStar");
+  });
+
+  it("欄の大きさを知らせて、並びを決めてもらう。背面のタブの0は送らない", () => {
+    expect(script).toContain('post("size"');
+    expect(script).toContain("if (narrow || !(size.w > 0) || !(size.h > 0)) return;");
+  });
+
+  it("外の部品を読まない", () => {
+    expect(html).not.toMatch(/<script[^>]+src=/);
+    expect(html).not.toContain("d3.");
   });
 
   it("関係や呼称を書き換える口が無い", () => {
@@ -132,8 +143,8 @@ describe("用語の色", () => {
     expect(html).toContain("body.vscode-dark, body.vscode-high-contrast {");
   });
 
-  it("ノードと弧が、その色を引いている", () => {
-    expect(html).toContain(".g-node-circle { fill: var(--novelai-character); }");
+  it("人の札と所属の枠が、その色を引いている", () => {
+    expect(html).toContain("stroke: var(--novelai-character);");
     expect(html).toContain("stroke: var(--novelai-organization);");
   });
 });
@@ -148,7 +159,7 @@ describe("用語の色", () => {
 describe("図を、画面ぎりぎりまで大きく出す", () => {
   it("幅と高さの両方に収める指定になっている", () => {
     expect(html).toContain('preserveAspectRatio="xMidYMid meet"');
-    const rule = html.slice(html.indexOf("svg {"), html.indexOf("svg {") + 400);
+    const rule = html.slice(html.indexOf("\nsvg {"), html.indexOf("}", html.indexOf("\nsvg {")));
     expect(rule).toContain("width: 100%;");
     expect(rule).toContain("height: 100%;");
     expect(rule).toContain("max-height: 100%;");
@@ -163,9 +174,9 @@ describe("図を、画面ぎりぎりまで大きく出す", () => {
    */
   it("欄はスクロールさせず、図を欄いっぱいに広げる", () => {
     expect(html).toContain(
-      "#canvas { flex: 1; min-width: 0; overflow: hidden; position: relative; display: flex; }"
+      "#canvas { flex: 1; min-width: 0; min-height: 0; overflow: hidden; position: relative; display: flex; }"
     );
-    const rule = html.slice(html.indexOf("svg {"), html.indexOf("svg {") + 400);
+    const rule = html.slice(html.indexOf("\nsvg {"), html.indexOf("}", html.indexOf("\nsvg {")));
     expect(rule).toContain("position: absolute;");
     expect(rule).not.toContain("min-width");
     expect(rule).not.toContain("min-height");
@@ -240,7 +251,6 @@ describe("拡大・縮小と移動", () => {
     expect(keyOf).toContain("next.mode");
     expect(keyOf).toContain("next.centerId");
     expect(keyOf).toContain("next.filter");
-    expect(keyOf).toContain("next.showSecondRing");
   });
 
   it("名前で探して描き直しても、見ている範囲を変えない", () => {
@@ -448,34 +458,16 @@ describe("呼び合いを対で見せる", () => {
     expect(script).toContain("pairLabel(entry.edge, data.centerId)");
   });
 
-  /**
-   * 関係は名前の下に書き、線の上には書かない（作者の裁定、2026-10-04「関係は人の
-   * 名前の下に書く」）。言葉・置き場・揃えは拡張機能側（core/relationGraphLayout.ts の
-   * layoutEgo）が決めて渡すので、画面はそれを書くだけ。全部を並べる pairLabel を図に使わない
-   */
-  it("名前の下には、配置が決めた言葉・位置・揃えをそのまま書き、線の上には書かない", () => {
-    const graph = script.slice(script.indexOf("function renderGraph"), script.indexOf("function isProvisional"));
-    expect(graph).toContain("caption.textContent = position.caption.text;");
-    expect(graph).toContain('"text-anchor": position.caption.anchor');
-    expect(graph).not.toContain("g-edge-label");
-    expect(graph).not.toContain("pairLabel(");
-  });
-
-  it("「つながっている人」に、名前の下に中心から見た関係を書くことを書く", () => {
+  it("「つながっている人」に、線の上の言葉の読み方を書く", () => {
     const side = script.slice(script.indexOf("function renderSide"), script.indexOf("function sideRow"));
-    expect(side).toContain("名前の下に");
+    expect(side).toContain("図の線の上には");
     expect(side).toContain("全部はこの一覧か、線を押して読めます");
   });
 
-  /**
-   * 置き場の無い人の名前の下は省く（相手30人前後で、どこにも置けない人が出る）。
-   * 省いたことを黙らない——数を「つながっている人」の説明に添える
-   */
-  it("名前の下の文字を省いたときは、その数を「つながっている人」に添える", () => {
+  it("線の上の言葉を省いたときは、その数を「つながっている人」に添える", () => {
     const side = script.slice(script.indexOf("function renderSide"), script.indexOf("function sideRow"));
-    expect(side).toContain("data.layout.omittedCaptions");
-    expect(side).toContain("人は名前の下の関係を省いています");
-    expect(side).not.toContain("omittedEdgeLabels");
+    expect(side).toContain("data.scene.omittedLabels");
+    expect(side).toContain("本は線の上の言葉を省いています");
   });
 
   it("「この図について」に、呼び合いの見方がある", () => {

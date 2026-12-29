@@ -1,5 +1,5 @@
 import { NO_AFFILIATION_KEY, type RelationGraph, type RelationNode } from "./relationGraph";
-import { estimateTextWidth } from "./relationGraphLayout";
+import { estimateTextWidth } from "./textWidth";
 
 /**
  * 人物相関図の並べ方：所属ごとの枠を、欄いっぱいに敷き詰める（作者の答え 2026-12-29、D0153。設計書6.38.2）。

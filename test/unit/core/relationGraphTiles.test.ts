@@ -8,7 +8,7 @@ import {
   TILE_FONT,
   type TileLayout,
 } from "../../../src/core/relationGraphTiles";
-import { estimateTextWidth } from "../../../src/core/relationGraphLayout";
+import { estimateTextWidth } from "../../../src/core/textWidth";
 
 /** 相関図の並べ方：所属ごとの枠を、欄いっぱいに敷き詰める（D0153。設計書6.38.2） */
 

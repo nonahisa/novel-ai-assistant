@@ -13,22 +13,18 @@ import { buildRelationGraphPanelHtml } from "../views/relationGraphPanelHtml";
 import {
   buildRelationGraph,
   countUnresolved,
-  egoGraph,
   filterRelationGraph,
   isUnresolvedId,
   lastChapterOf,
-  restrictUnresolved,
   NO_AFFILIATION_KEY,
   type RelationGraph,
   type RelationGraphFilter,
   type RelationLabelKind,
   type RelationNode,
 } from "../core/relationGraph";
-import {
-  layoutCircle,
-  layoutEgo,
-  type GraphLayout,
-} from "../core/relationGraphLayout";
+import { starScene, wholeScene, type GraphScene } from "../core/relationGraphScene";
+import { neighboursOf } from "../core/relationGraphStar";
+import type { RelationKind } from "../core/relationLine";
 import { createNonce } from "../core/webviewNonce";
 import { normalizeChapterRange } from "../core/chapterRange";
 
@@ -46,10 +42,10 @@ import { normalizeChapterRange } from "../core/chapterRange";
 
 const openPanels = new Map<string, RelationGraphPanel>();
 
-/** 全体図の画布。画面の広さに関わらず同じ座標で描き、SVG側で伸縮させる */
-const ALL_CANVAS = { width: 980, height: 980 };
-/** 個人中心図の画布。出る人数が少ないので、全体図より小さくてよい */
-const EGO_CANVAS = { width: 840, height: 840 };
+/** 画面から欄の大きさが届くまでの、仮の大きさ */
+const DEFAULT_PANE = { width: 960, height: 720 };
+/** 届いた大きさがこれより外なら、この幅に収める（背面のタブの0や、壊れた値で並べ直さない） */
+const PANE_LIMITS = { min: 200, max: 6000 };
 
 /** 書き出し先。PDF出力と同じ置き場（`.gitignore` で除外済み） */
 const EXPORT_DIR = "exports";
@@ -181,7 +177,8 @@ class RelationGraphPanel {
   private centerId: string | null = null;
   /** 中心を切り替えた履歴（「戻る」「進む」で辿る） */
   private history: CenterHistory = EMPTY_CENTER_HISTORY;
-  private showSecondRing = false;
+  /** 図を描く欄の大きさ。並びは、この大きさに合わせて決める */
+  private pane = DEFAULT_PANE;
 
   /**
    * 第N話まで。null は「最終話まで」（既定。作者の要望、2026-10-02）。
@@ -336,6 +333,14 @@ class RelationGraphPanel {
         case "ready":
           this.post();
           return;
+        case "size": {
+          const next = { width: paneLength(message.width), height: paneLength(message.height) };
+          if (next.width === null || next.height === null) return;
+          if (next.width === this.pane.width && next.height === this.pane.height) return;
+          this.pane = { width: next.width, height: next.height };
+          this.post();
+          return;
+        }
         case "filter":
           this.setRange(message.filter.fromChapter, message.filter.upToChapter);
           this.kinds = message.filter.kinds;
@@ -363,10 +368,6 @@ class RelationGraphPanel {
         }
         case "all":
           this.mode = "all";
-          this.post();
-          return;
-        case "toggleSecondRing":
-          this.showSecondRing = !this.showSecondRing;
           this.post();
           return;
         case "openRecord":
@@ -482,47 +483,32 @@ class RelationGraphPanel {
     const filtered = filterRelationGraph(this.base, filter);
 
     let graph: RelationGraph = filtered.graph;
-    let layout: GraphLayout;
+    let scene: GraphScene;
     let centerName: string | null = null;
     let canOpenRecord = false;
 
     if (this.mode === "ego" && this.centerId) {
-      const ego = egoGraph(
-        filtered.graph,
-        this.centerId,
-        this.showSecondRing ? 2 : 1
-      );
-      const visible = new Set(ego.nodes.map((node) => node.id));
-      graph = {
-        nodes: ego.nodes,
-        edges: ego.edges,
-        // 絞り込みと同じ絞り方（両端が図に残っているか）を通す。呼んだ側
-        // だけで絞ると、点線を出していない相手が一覧に残り、注記の内訳が
-        // 全体を超える
-        unresolved: restrictUnresolved(filtered.graph, visible),
-      };
-      layout = layoutEgo(ego, EGO_CANVAS);
-      const center = ego.nodes.find((node) => node.id === this.centerId);
+      const center = graph.nodes.find((node) => node.id === this.centerId);
+      // 中心の人が絞り込みで消えたら、図は出さずに案内を出す
+      if (!center) graph = { nodes: [], edges: [], unresolved: [] };
+      scene = starScene(graph, this.centerId, this.pane);
       centerName = center ? center.name : null;
       canOpenRecord = Boolean(center && !center.provisional);
     } else {
-      layout = layoutCircle(filtered.graph, {
-        ...ALL_CANVAS,
-        groupBy: "affiliation",
-      });
+      scene = wholeScene(graph, this.pane);
     }
 
     return {
       mode: this.mode,
       title: this.title(centerName),
       graph,
-      layout,
+      scene,
+      wheel: this.wheel(graph),
       centerId: this.mode === "ego" ? this.centerId : null,
       centerName,
       canGoBack: this.history.back.length > 0,
       canGoForward: this.history.forward.length > 0,
       canOpenRecord,
-      showSecondRing: this.showSecondRing,
       filter: {
         upToChapter: this.upToChapter ?? lastChapter,
         fromChapter: this.fromChapter ?? 1,
@@ -542,6 +528,41 @@ class RelationGraphPanel {
       ...countUnresolved(graph),
       emptyMessage: this.emptyMessage(),
       warning: this.warning(),
+    };
+  }
+
+  /**
+   * 狭い欄で出す、縦に回す一覧（作者の答え 2026-12-29、D0171）。
+   *
+   * 中心を選んでいないときは、主人公の印のある人、無ければつながりのいちばん多い人を中心にする。
+   * 狭い欄には全体の図を出さないので、開いてすぐ誰かの関係が見えるようにする
+   */
+  private wheel(graph: RelationGraph): WheelView | null {
+    const links = new Map<string, number>();
+    for (const edge of graph.edges) {
+      links.set(edge.a, (links.get(edge.a) ?? 0) + 1);
+      links.set(edge.b, (links.get(edge.b) ?? 0) + 1);
+    }
+    const order = graph.nodes
+      .filter((node) => links.has(node.id))
+      .sort(
+        (a, b) =>
+          Number(b.isProtagonist ?? false) - Number(a.isProtagonist ?? false) ||
+          (links.get(b.id) ?? 0) - (links.get(a.id) ?? 0) ||
+          b.chapterCount - a.chapterCount ||
+          (a.id < b.id ? -1 : 1)
+      );
+    const chosen = this.mode === "ego" ? graph.nodes.find((node) => node.id === this.centerId) : undefined;
+    const center = chosen ?? (this.mode === "ego" ? undefined : order[0]);
+    if (!center) return null;
+    return {
+      centerId: center.id,
+      order: order.map((node) => node.id),
+      items: neighboursOf(graph, center.id).map((entry) => ({
+        id: entry.node.id,
+        word: entry.text,
+        kind: entry.kind,
+      })),
     };
   }
 
@@ -595,17 +616,30 @@ class RelationGraphPanel {
   }
 }
 
+interface WheelView {
+  centerId: string;
+  /** ［前の人］［次の人］でたどる順 */
+  order: string[];
+  items: Array<{ id: string; word: string; kind: RelationKind }>;
+}
+
+/** 欄の長さとして使える値か。1画素の揺れで並べ直さないよう、4画素ごとに丸める */
+function paneLength(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < PANE_LIMITS.min) return null;
+  return Math.min(PANE_LIMITS.max, Math.floor(value / 4) * 4);
+}
+
 interface GraphView {
   mode: "all" | "ego";
   title: string;
   graph: RelationGraph;
-  layout: GraphLayout;
+  scene: GraphScene;
+  wheel: WheelView | null;
   centerId: string | null;
   centerName: string | null;
   canGoBack: boolean;
   canGoForward: boolean;
   canOpenRecord: boolean;
-  showSecondRing: boolean;
   filter: FilterView;
   affiliations: Array<{ key: string; label: string; count: number }>;
   /** 図の最終話。話数の記録が1つも無ければ0（つまみを押せなくする） */
@@ -619,12 +653,12 @@ interface GraphView {
 
 type PanelMessage =
   | { type: "ready" }
+  | { type: "size"; width: number; height: number }
   | { type: "filter"; filter: FilterView }
   | { type: "center"; id: string }
   | { type: "back" }
   | { type: "forward" }
   | { type: "all" }
-  | { type: "toggleSecondRing" }
   | { type: "openRecord" }
   | { type: "export"; svg: string };
 

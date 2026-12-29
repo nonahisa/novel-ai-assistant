@@ -52,7 +52,7 @@ const PARENT_WORDS: ReadonlyArray<[RegExp, KinWord]> = (["父", "母"] as const)
   ]
 );
 const CHILD_WORD = /^(実の?|義理の|義|継|養)?(子|子ども|子供|息子|娘|実子)$/u;
-const FAMILY_WORD =
+export const FAMILY_WORD =
   /^(実の?|義理の?|義|継|養)?(父|母|父親|母親|子|子ども|子供|息子|娘|実子|兄|姉|弟|妹|妻|夫|配偶者|祖父|祖母|孫|婚約者|伯父|叔父|伯母|叔母|従兄妹)$/u;
 /** 家や屋敷の中で、別の人にも使う呼び方。これが同じだけでは、まとまりをつながない */
 const SHARED_CALL =

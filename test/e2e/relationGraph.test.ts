@@ -1,14 +1,9 @@
 /**
- * 人物相関図の個人中心図で、関係が周りの人の名前の下に重ならずに書かれ、線の上には
- * 文字が無い（画面の自動テスト、設計書6.38.2・6.113）。
+ * 人物相関図を、本物の VS Code の画面で見る（設計書6.38.2・6.38.3・6.113）。
  *
- * 0.96.4〜0.98.7 は線の上に関係を書いていたが、相手30人前後の人物（教科書チート_確認用の
- * 「イント」）では文字が中心の近くに集まって読めなかった。作者の裁定（2026-10-04）
- * 「関係は人の名前の下に書く」で、線の上の文字をやめ、名前の下へ移した。
- *
- * 単体テスト（`core/relationGraphLayout.test.ts`）は**見積もった字幅**で重なりを見ている。
- * ここでは**本物の画面に描かれた字の矩形**（`getBoundingClientRect`）で見る。
- * 読みやすいかの良し悪しは見ていない。
+ * 作者の答え（2026-12-29、D0174）で、全体は所属の枠、人を押すとその人が中心の図へ動く形にした。
+ * 単体テスト（`core/relationGraphStar.test.ts`）は**見積もった字幅**で重なりを見ている。
+ * ここでは**描かれた字の矩形**（`getBoundingClientRect`）で見る。読みやすいかの良し悪しは見ていない。
  *
  * 人物の記録は製品が読む形（`models/character.ts` の `emptyCharacter` に中身を足したもの）で置く。
  * **AI は呼ばない。**
@@ -17,7 +12,6 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import type { Frame } from "playwright-core";
 import { expect, test } from "vitest";
-import { CAPTION_BOX_HEIGHT, NODE_LABEL_BOX_HEIGHT } from "../../src/core/relationGraphLayout";
 import { emptyCharacter, type Character } from "../../src/models/character";
 import { withVsCode, type E2ESession } from "./support/vscodeApp";
 import { holdsFor, waitUntil } from "./support/wait";
@@ -55,10 +49,10 @@ async function charactersFolder(session: E2ESession): Promise<string> {
   return path.join(session.workFolder, config.settingsDir || "設定", "characters");
 }
 
-/** 相関図の面（SVG の人物の点 `.g-node` を持つ） */
+/** 相関図の面（人の札 `.g-card` を持つ） */
 async function graphFrame(session: E2ESession): Promise<Frame | undefined> {
   for (const frame of session.page.frames()) {
-    const has = await frame.evaluate(() => document.querySelector(".g-node") !== null).catch(() => false);
+    const has = await frame.evaluate(() => document.querySelector(".g-card") !== null).catch(() => false);
     if (has) return frame;
   }
   return undefined;
@@ -72,13 +66,12 @@ interface Box {
   bottom: number;
 }
 
-/** 描かれた要素の矩形（画面の座標）。文字は textContent、円は「円」と名乗る */
+/** 描かれた要素の矩形（画面の座標） */
 async function rectsOf(frame: Frame, selector: string): Promise<Box[]> {
   return frame.evaluate((query) =>
     Array.from(document.querySelectorAll(query)).map((element) => {
       const rect = element.getBoundingClientRect();
-      const text = element.tagName.toLowerCase() === "circle" ? "円" : element.textContent ?? "";
-      return { text, left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
+      return { text: element.textContent ?? "", left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom };
     })
   , selector);
 }
@@ -87,86 +80,17 @@ function intersects(a: Box, b: Box): boolean {
   return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 }
 
-/**
- * 名前の下の文字が、ほかの名前の下の文字・人物の名前・人物の円と重ならないかを並べる。
- * 名前どうしの重なりは見ない（名前の置き場は今回の変更の外で、相手30人の環の上下では
- * 隣の名前が元から近い）
- */
-async function captionOverlaps(frame: Frame): Promise<string[]> {
-  const captions = await rectsOf(frame, ".g-node-caption");
-  const names = await rectsOf(frame, ".g-node-label");
-  const circles = await rectsOf(frame, ".g-node-circle");
+/** 札どうし・札と線の言葉・言葉どうしの重なりを並べる */
+async function overlapsOf(frame: Frame): Promise<string[]> {
+  const boxes = [...(await rectsOf(frame, ".g-card")), ...(await rectsOf(frame, ".g-line-label"))];
   const problems: string[] = [];
-  captions.forEach((caption, index) => {
-    for (const other of [...captions.slice(index + 1), ...names, ...circles]) {
-      if (intersects(caption, other)) {
-        problems.push(`「${caption.text}」と「${other.text}」（${JSON.stringify(caption)} ／ ${JSON.stringify(other)}）`);
-      }
+  boxes.forEach((box, index) => {
+    for (const other of boxes.slice(index + 1)) {
+      if (intersects(box, other)) problems.push(`「${box.text}」と「${other.text}」`);
     }
   });
   return problems;
 }
-
-test("個人中心図（相手6人）で、関係が名前の下に中心から見た形で書かれ、線の上に文字が無く、名前の下の文字が重ならず、右の一覧には全部が並ぶ", async () => {
-  await withVsCode(
-    "相関図の線の文字",
-    [{ name: "001_はじまり.txt", text: "アブスはイントと同席した。\n" }],
-    async (session) => {
-      const { page } = session;
-      const folder = await charactersFolder(session);
-      await mkdir(folder, { recursive: true });
-      for (const character of cast()) {
-        await writeFile(
-          path.join(folder, `${character.id}_${character.name}.json`),
-          JSON.stringify(character, null, 2),
-          "utf8"
-        );
-      }
-
-      await page.keyboard.press(OPEN_GRAPH_PRESS);
-      let graph: Frame | undefined;
-      await waitUntil(async () => (graph = await graphFrame(session)) !== undefined, "人物相関図に人物の点が並ぶ", 30_000);
-      if (!graph) throw new Error("人物相関図の面が見つかりません");
-
-      // 中心の人物の点を押して、個人中心図にする
-      await graph.locator(".g-node", { hasText: HUB }).first().locator(".g-node-hit").click({ force: true });
-      const frame = graph;
-      await waitUntil(
-        async () =>
-          (await frame.locator(".g-node-circle.g-center").count()) === 1 &&
-          (await frame.locator(".g-node-caption").count()) === PARTNERS.length,
-        `「${HUB}」の個人中心図になり、名前の下の文字が相手の数だけ並ぶ`,
-        15_000
-      );
-
-      // 線の上には文字が無い（線を押せば右に出る）
-      expect(await frame.locator(".g-edge-label").count(), "線の上に文字があります").toBe(0);
-
-      // 中心から見た関係を矢印なしで、入るぶんだけ（「同席・兼職男子 ほか1」の形）
-      const boxes = await rectsOf(frame, ".g-node-caption");
-      for (const box of boxes) {
-        expect(box.text, "名前の下の文字の形").toBe("同席・兼職男子 ほか1");
-        expect(box.right - box.left, `「${box.text}」が描かれていません`).toBeGreaterThan(0);
-      }
-
-      expect(await captionOverlaps(frame), "名前の下の文字が重なっています").toEqual([]);
-
-      // 右の「つながっている人」には、従来どおり全部が並ぶ（線の上で省いた分もここで読める）
-      const sideRows: string[] = await frame.evaluate(() =>
-        Array.from(document.querySelectorAll(".side-row"))
-          .filter((row) => row.querySelector(".person-link") !== null)
-          .map((row) => (row as HTMLElement).innerText.trim())
-      );
-      expect(sideRows).toHaveLength(PARTNERS.length);
-      for (const name of PARTNERS) {
-        expect(sideRows, `「つながっている人」に${name}の行がありません`).toContain(
-          `${name} →同席・兼職男子・同じ寮の住人／←上司にあたる人`
-        );
-      }
-    },
-    { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
-  );
-});
 
 /** 人物の記録を、製品が読む形で設定資料の置き場へ書く */
 async function writeCast(session: E2ESession, characters: readonly Character[]): Promise<void> {
@@ -190,33 +114,67 @@ async function openGraph(session: E2ESession): Promise<Frame> {
   return graph;
 }
 
-/** いま中心にいる人の名前（個人中心図でなければ null） */
+/** いま中心にいる人の名前（全体の図なら null） */
 async function centerName(frame: Frame): Promise<string | null> {
-  return frame.evaluate(() => {
-    const circle = document.querySelector(".g-node-circle.g-center");
-    const label = circle?.parentElement?.querySelector(".g-node-label");
-    return label ? label.textContent : null;
-  });
+  return frame.evaluate(() => document.querySelector(".g-center .g-card-name")?.textContent ?? null);
 }
 
-/** 名前がちょうど一致する人物の点を押す（`hasText` は部分一致なので使わない） */
+/** 名前がちょうど一致する人の札を押す（`hasText` は部分一致なので使わない）。動いている間は止まるのを待つ */
 async function clickPerson(frame: Frame, name: string): Promise<void> {
   const index = await frame.evaluate((target) => {
-    const labels = Array.from(document.querySelectorAll(".g-node .g-node-label"));
-    return labels.findIndex((label) => label.textContent === target);
+    const cards = Array.from(document.querySelectorAll(".g-card"));
+    return cards.findIndex((card) => card.querySelector(".g-card-name")?.textContent === target);
   }, name);
-  if (index < 0) throw new Error(`「${name}」の点が図にありません`);
-  await frame.locator(".g-node").nth(index).locator(".g-node-hit").click({ force: true });
+  if (index < 0) throw new Error(`「${name}」の札が図にありません`);
+  await frame.locator(".g-card").nth(index).click();
 }
 
-/*
-  相手30人（作者の実機確認、2026-10-04、教科書チート_確認用の「イント」）。
-  相手6人の作り物では重ならなかったが、相手が30人前後になると中心の近くで線の
-  文字が何十個も重なって読めなかった。作者の裁定「関係は人の名前の下に書く」で、
-  線の上の文字をやめ、名前の下（置けなければ上・横など）へ移した。どこにも置けない
-  人は省き、右の「つながっている人」に数を添える（設計書6.38.2）。
+/** 札が動き終わるまで待つ */
+async function waitStill(frame: Frame): Promise<void> {
+  let last = "";
+  await waitUntil(async () => {
+    const now = JSON.stringify(await rectsOf(frame, ".g-card"));
+    const same = now === last;
+    last = now;
+    return same;
+  }, "札が動き終わる", 15_000);
+}
 
-  **何も描かなくても「重ならない」は満点になる**ので、描かれた数の下限も見る。
+test("全体の図は線を出さず、人にマウスを載せるとその人の線だけが出る。押すとその人が中心の図へ移り、線の上に中心から見た関係が1つずつ出る", async () => {
+  await withVsCode(
+    "相関図の全体と中心",
+    [{ name: "001_はじまり.txt", text: "アブスはイントと同席した。\n" }],
+    async (session) => {
+      await writeCast(session, cast());
+      const frame = await openGraph(session);
+      expect(await frame.locator(".g-edge").count(), "全体の図に、はじめから線があります").toBe(0);
+
+      await frame.locator(".g-card", { hasText: PARTNERS[0] }).first().hover();
+      await waitUntil(async () => (await frame.locator(".g-edge").count()) === 1, "載せた人の線が1本出る", 10_000);
+
+      await clickPerson(frame, HUB);
+      await waitUntil(async () => (await centerName(frame)) === HUB, `「${HUB}」が中心になる`, 15_000);
+      await waitStill(frame);
+      const labels = await rectsOf(frame, ".g-line-label");
+      expect(labels).toHaveLength(PARTNERS.length);
+      for (const label of labels) expect(label.text).toContain("同席");
+      expect(await overlapsOf(frame), "札や言葉が重なっています").toEqual([]);
+
+      // 線の言葉を押すと、右に2人の関係が全部出る
+      await frame.locator(".g-line-label").first().click();
+      await waitUntil(
+        async () => ((await frame.locator("#side").innerText()) ?? "").includes("同じ寮の住人"),
+        "右に、線に出していない関係も出る",
+        10_000
+      );
+    },
+    { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
+  );
+});
+
+/*
+  相手30人（作者の実機確認、2026-10-04、教科書チート_確認用の「イント」）。相手が多いと、線の言葉が
+  中心の近くに寄り集まって読めなかった。何も描かなくても「重ならない」は満点になるので、数も見る。
 */
 const CROWD_HUB = "イント";
 const CROWD_SIZE = 30;
@@ -244,64 +202,21 @@ function crowdCast(): Character[] {
   return [hub, ...partners];
 }
 
-test("個人中心図（相手30人）で、線の上に文字が無く、名前の下の文字が円・名前・ほかの名前の下の文字と重ならず、省いた人の数が右に出て、「なし」は出ない", async () => {
+test("相手30人の人を中心にしても、線の上の言葉が全員ぶん出て、札とも、ほかの言葉とも重ならない", async () => {
   const characters = crowdCast();
-  const partnerCount = characters.length - 1;
   await withVsCode(
-    "相関図の線の文字（相手30人）",
+    "相関図の線の言葉（相手30人）",
     [{ name: "001_はじまり.txt", text: "イントは皆と旅に出た。\n" }],
     async (session) => {
       await writeCast(session, characters);
       const frame = await openGraph(session);
       await clickPerson(frame, CROWD_HUB);
-      // 文字が何本残るかは前もって決まらないので、右の一覧が揃うのを待つ（図と同じ描き直しで出る）
-      await waitUntil(
-        async () =>
-          (await centerName(frame)) === CROWD_HUB &&
-          (await frame.locator(".side-row .person-link").count()) === partnerCount,
-        `「${CROWD_HUB}」の個人中心図になり、右の一覧に相手が${partnerCount}人並ぶ`,
-        15_000
-      );
-
-      // 線の上には文字が無い
-      expect(await frame.locator(".g-edge-label").count(), "線の上に文字があります").toBe(0);
-
-      const boxes = await rectsOf(frame, ".g-node-caption");
-      // 描かれた数：空振り（1つも描かない）を通さない下限。配置の見積もりでは30人中27人に置ける
-      expect(boxes.length, "名前の下の文字が少なすぎます（置ける所にも置いていない）").toBeGreaterThanOrEqual(20);
-
-      for (const box of boxes) {
-        expect(box.text, "中身の無い「なし」を出しています").not.toMatch(/なし/);
-        expect(box.right - box.left, `「${box.text}」が描かれていません`).toBeGreaterThan(0);
-      }
-
-      // 配置が見積もった字の箱の高さに、描かれた字の高さ（SVG の座標。拡大率に依らない）が収まる。
-      // 収まらないと、配置の上では重ならない名前と名前の下の文字が、画面では縦に重なる
-      const heights = await frame.evaluate(() => ({
-        captions: Array.from(document.querySelectorAll(".g-node-caption")).map(
-          (label) => (label as SVGGraphicsElement).getBBox().height
-        ),
-        names: Array.from(document.querySelectorAll(".g-node-label")).map(
-          (label) => (label as SVGGraphicsElement).getBBox().height
-        ),
-      }));
-      for (const height of heights.captions) {
-        expect(height, "名前の下の文字が、配置の見積もりより高い").toBeLessThanOrEqual(CAPTION_BOX_HEIGHT);
-      }
-      for (const height of heights.names) {
-        expect(height, "名前が、配置の見積もりより高い").toBeLessThanOrEqual(NODE_LABEL_BOX_HEIGHT);
-      }
-
-      expect(await captionOverlaps(frame), "名前の下の文字が重なっています").toEqual([]);
-
-      // 省いた人がいれば、その数が右の一覧の説明に出る（黙って消さない）。いなければ出ない
-      const sideText: string = await frame.evaluate(() => (document.querySelector("#side") as HTMLElement | null)?.innerText ?? "");
-      const omitted = partnerCount - boxes.length;
-      if (omitted > 0) {
-        expect(sideText).toContain(`${omitted}人は名前の下の関係を省いています`);
-      } else {
-        expect(sideText).not.toContain("名前の下の関係を省いています");
-      }
+      await waitUntil(async () => (await centerName(frame)) === CROWD_HUB, `「${CROWD_HUB}」が中心になる`, 15_000);
+      await waitStill(frame);
+      const labels = await rectsOf(frame, ".g-line-label");
+      expect(labels).toHaveLength(CROWD_SIZE);
+      for (const label of labels) expect(label.right - label.left, `「${label.text}」が描かれていません`).toBeGreaterThan(0);
+      expect(await overlapsOf(frame), "札や言葉が重なっています").toEqual([]);
     },
     { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
   );
@@ -379,7 +294,7 @@ test("相関図の上でマウスの戻るボタンを押すと［戻る］と�
         "離したときにも動かず、1回の押下で1つだけ戻る",
         1_500
       );
-      expect(await frame.locator(".g-node").count(), "図の点が消えています").toBeGreaterThan(0);
+      expect(await frame.locator(".g-card").count(), "図の札が消えています").toBeGreaterThan(0);
 
       await sendMouseSide(session, frame, "forward", "mousePressed");
       await waitUntil(
@@ -393,7 +308,7 @@ test("相関図の上でマウスの戻るボタンを押すと［戻る］と�
         "離したときにも動かず、1回の押下で1つだけ進む",
         1_500
       );
-      expect(await frame.locator(".g-node").count(), "図の点が消えています").toBeGreaterThan(0);
+      expect(await frame.locator(".g-card").count(), "図の札が消えています").toBeGreaterThan(0);
     },
     { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
   );
@@ -443,7 +358,7 @@ test("相関図の右の一覧の上でマウスの戻るボタンを押して�
         "離したときにも動かず、1回の押下で1つだけ戻る（一覧の行の人物へも移らない）",
         1_500
       );
-      expect(await frame.locator(".g-node").count(), "図の点が消えています").toBeGreaterThan(0);
+      expect(await frame.locator(".g-card").count(), "図の札が消えています").toBeGreaterThan(0);
 
       await sendMouseSide(session, frame, "forward", "mousePressed", "#side");
       await waitUntil(
@@ -457,7 +372,7 @@ test("相関図の右の一覧の上でマウスの戻るボタンを押して�
         "離したときにも動かず、1回の押下で1つだけ進む",
         1_500
       );
-      expect(await frame.locator(".g-node").count(), "図の点が消えています").toBeGreaterThan(0);
+      expect(await frame.locator(".g-card").count(), "図の札が消えています").toBeGreaterThan(0);
     },
     { keybindings: [{ key: OPEN_GRAPH_KEY, command: "novelai.openRelationGraph" }] }
   );

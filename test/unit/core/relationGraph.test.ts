@@ -7,13 +7,11 @@ import {
 import {
   buildRelationGraph,
   countUnresolved,
-  egoGraph,
   filterRelationGraph,
   isolatedNodes,
   lastChapterOf,
   normalizeUpToChapter,
   restrictUnresolved,
-  nodeCaption,
   UNRESOLVED_ID_PREFIX,
   type RelationGraph,
 } from "../../../src/core/relationGraph";
@@ -359,51 +357,6 @@ describe("相手の解決", () => {
     // 呼び方が3通りあっても、足りていない相手は1人である
     expect(graph.edges).toHaveLength(1);
     expect(graph.edges[0].weight).toBe(3);
-  });
-});
-
-describe("個人中心図", () => {
-  /** 灯 — 月島 — マルキオ — 遠い人 の鎖 */
-  function chain(): Character[] {
-    return [
-      character("char_001", "灯", {
-        relations: [{ name: "月島", relation: "師匠" }],
-      }),
-      character("char_002", "月島", {
-        relations: [{ name: "マルキオ", relation: "同僚" }],
-      }),
-      character("char_003", "マルキオ", {
-        relations: [{ name: "遠い人", relation: "親" }],
-      }),
-      character("char_004", "遠い人", {}),
-    ];
-  }
-
-  test("1次だけを出す", () => {
-    const ego = egoGraph(buildRelationGraph(chain()), "char_001");
-    expect(ego.nodes.map((node) => [node.id, node.ring])).toEqual([
-      ["char_001", 0],
-      ["char_002", 1],
-    ]);
-    expect(ego.edges).toHaveLength(1);
-  });
-
-  test("2次まで出す", () => {
-    const ego = egoGraph(buildRelationGraph(chain()), "char_001", 2);
-    expect(ego.nodes.map((node) => [node.id, node.ring])).toEqual([
-      ["char_001", 0],
-      ["char_002", 1],
-      ["char_003", 2],
-    ]);
-    // 1次と2次のあいだの線も出す（誰と誰が繋がって2次に居るのかが要る）
-    expect(ego.edges).toHaveLength(2);
-  });
-
-  test("中心が図に居なければ空を返す", () => {
-    // 絞り込みで落ちた中心を開いたときに、例外で画面ごと止めない
-    const ego = egoGraph(buildRelationGraph(chain()), "char_999");
-    expect(ego.nodes).toEqual([]);
-    expect(ego.edges).toEqual([]);
   });
 });
 
@@ -793,63 +746,11 @@ describe("注記の件数（設計書6.38.5）", () => {
     ];
   }
 
-  /** 画面（`relationGraphPanel`）が個人中心図を組み立てる手順と同じ形にする */
-  function ego(characters: Character[], centerId: string): RelationGraph {
-    const filtered = filterRelationGraph(buildRelationGraph(characters), {
-      showIsolated: true,
-    });
-    const graph = egoGraph(filtered.graph, centerId);
-    const visible = new Set(graph.nodes.map((node) => node.id));
-    return {
-      nodes: graph.nodes,
-      edges: graph.edges,
-      unresolved: restrictUnresolved(filtered.graph, visible),
-    };
-  }
-
   test("全体図では、内訳が全体を超えない", () => {
     const graph = buildRelationGraph(ambiguousAtSecondRing());
     const counts = countUnresolved(graph);
 
     expect(counts).toEqual({ unresolvedCount: 1, ambiguousCount: 1 });
-  });
-
-  test("個人中心図で、点線を出していない相手は内訳にも入らない", () => {
-    // 「6人のうち8人」と、内訳が全体を超える注記が出ていた。呼んだ側
-    // （月島）が図に居るだけで一覧に残り、点線の出ていない相手まで
-    // 内訳に数えていたため
-    const graph = ego(ambiguousAtSecondRing(), "char_001");
-
-    expect(graph.nodes.map((node) => node.id)).toEqual([
-      "char_001",
-      "char_002",
-    ]);
-    const counts = countUnresolved(graph);
-    expect(counts).toEqual({ unresolvedCount: 0, ambiguousCount: 0 });
-    expect(counts.ambiguousCount).toBeLessThanOrEqual(counts.unresolvedCount);
-  });
-
-  test("個人中心図に点線が出ていれば、その分は内訳に入る", () => {
-    // 絞り込んだ結果を黙って0にしてしまわないこと。中心の相手なら残る
-    const graph = ego(
-      [
-        character("char_001", "灯", {
-          relations: [
-            { name: "ハナ", relation: "友人" },
-            { name: "居ない人", relation: "隣人" },
-          ],
-        }),
-        character("char_003", "花村", { aliases: ["ハナ"] }),
-        character("char_004", "華岡", { aliases: ["ハナ"] }),
-      ],
-      "char_001"
-    );
-
-    // 点線は「ハナ」と「居ない人」の2人。うち同名で決められないのは1人
-    expect(countUnresolved(graph)).toEqual({
-      unresolvedCount: 2,
-      ambiguousCount: 1,
-    });
   });
 
   test("一覧を絞るときは、呼んだ側だけでなく相手も見る", () => {
@@ -897,133 +798,23 @@ describe("注記の件数（設計書6.38.5）", () => {
   });
 });
 
-/**
- * 名前の下に書く言葉（作者の裁定、2026-10-04「関係は人の名前の下に書く」。設計書6.38.2）。
- *
- * 線の上に置いていた頃は、相手30人前後の図（教科書チートの「イント」）で文字が
- * 中心の近くへ寄り集まって読めなかった。名前の下には、中心の人から見た関係を
- * 矢印なしで書き、無いときだけ「←」で相手から見た関係を書く。
- */
-describe("名前の下の言葉", () => {
-  function edgeOf(characters: Character[]) {
-    const graph = buildRelationGraph(characters);
-    expect(graph.edges).toHaveLength(1);
-    return graph.edges[0];
-  }
+describe("名札の下の1行（その人が何者か。作者の答え 2026-12-29、D0174）", () => {
+  const whoOf = (role: string | null, extra: Partial<Character> = {}) =>
+    buildRelationGraph([character("char_001", "灯", { role, ...extra })]).nodes[0].who;
 
-  test("中心から見た関係を「・」でつなぎ、矢印は付けない", () => {
-    const edge = edgeOf([
-      character("char_001", "イント", {
-        relations: [
-          { name: "ロウ", relation: "師匠" },
-          { name: "ロウ", relation: "兄" },
-        ],
-      }),
-      character("char_002", "ロウ", {
-        relations: [{ name: "イント", relation: "弟子" }],
-      }),
-    ]);
-    expect(nodeCaption(edge, "char_001")).toBe("師匠・兄");
-    // 中心を替えれば、その人から見た関係になる
-    expect(nodeCaption(edge, "char_002")).toBe("弟子");
+  test("役どころの、いちばん前のひと区切りを出す", () => {
+    expect(whoOf("教師")).toBe("教師");
+    expect(whoOf("霊。塔に憑いている")).toBe("霊");
+    expect(whoOf("医師（麻酔担当）")).toBe("医師");
   });
 
-  test("中心から見た関係が無ければ、相手から見た関係を「←」付きで書く", () => {
-    const edge = edgeOf([
-      character("char_001", "イント", {}),
-      character("char_002", "相手", {
-        relations: [{ name: "イント", relation: "主人" }],
-      }),
-    ]);
-    expect(nodeCaption(edge, "char_001")).toBe("←主人");
+  test("書かれていなければ出さない。主人公の印があれば「主人公」", () => {
+    expect(whoOf(null)).toBeUndefined();
+    expect(whoOf(null, { isProtagonist: true })).toBe("主人公");
+    expect(whoOf("学生", { isProtagonist: true })).toBe("学生");
   });
 
-  test("関係を呼び方より先にし、同じ向きの呼び方は『』で続ける", () => {
-    const edge = edgeOf([
-      character("char_001", "イント", {
-        relations: [{ name: "マイナ様", relation: "主" }],
-        addressTerms: [address("マイナ様", ["マイナ様"])],
-      }),
-      character("char_002", "マイナ様", {
-        addressTerms: [address("イント", ["イント君"])],
-      }),
-    ]);
-    expect(nodeCaption(edge, "char_001")).toBe("主・『マイナ様』");
-  });
-
-  test("関係がどちらにも無ければ呼び方を書く（中心からの呼び方が先、無ければ←で相手からの呼び方）", () => {
-    const fromCenter = edgeOf([
-      character("char_001", "イント", {
-        addressTerms: [address("リナ", ["リナ"])],
-      }),
-      character("char_002", "リナ", {
-        addressTerms: [address("イント", ["イント様"])],
-      }),
-    ]);
-    expect(nodeCaption(fromCenter, "char_001")).toBe("『リナ』");
-
-    const fromPartner = edgeOf([
-      character("char_001", "イント", {}),
-      character("char_002", "リナ", {
-        addressTerms: [address("イント", ["イント様"])],
-      }),
-    ]);
-    expect(nodeCaption(fromPartner, "char_001")).toBe("←『イント様』");
-  });
-
-  test("合計が長いときは入るぶんだけ並べ、残りは「ほかN」にする", () => {
-    const edge = edgeOf([
-      character("char_001", "イント", {
-        relations: ["同行者", "継子", "弟子", "護衛", "旅の仲間"].map((relation) => ({
-          name: "相手",
-          relation,
-        })),
-      }),
-      character("char_002", "相手", {}),
-    ]);
-    // 「同行者・継子・弟子」で8字、「・護衛」を足すと11字で上限（10字）を超える
-    expect(nodeCaption(edge, "char_001")).toBe("同行者・継子・弟子 ほか2");
-  });
-
-  test("長い1語は途中で切る（『』は閉じたまま）", () => {
-    const edge = edgeOf([
-      character("char_001", "アブス", {
-        relations: [{ name: "イント", relation: "電気について教えを受けている相手" }],
-        addressTerms: [address("イント", ["とても長い呼び方のあだ名"])],
-      }),
-      character("char_002", "イント", {}),
-    ]);
-    expect(nodeCaption(edge, "char_001")).toBe("電気について教え… ほか1");
-
-    const addressOnly = edgeOf([
-      character("char_001", "アブス", {
-        addressTerms: [address("イント", ["とても長い呼び方のあだ名"])],
-      }),
-      character("char_002", "イント", {}),
-    ]);
-    expect(nodeCaption(addressOnly, "char_001")).toBe("『とても長い呼…』");
-  });
-
-  test("同じ言葉は1度だけ数える", () => {
-    const edge = edgeOf([
-      character("char_001", "イント", {
-        relations: [
-          { name: "相手", relation: "師匠" },
-          { name: "相手", relation: "師匠" },
-        ],
-      }),
-      character("char_002", "相手", {}),
-    ]);
-    expect(nodeCaption(edge, "char_001")).toBe("師匠");
-  });
-
-  test("中心との言葉が何も無ければ空（「なし」と書かない）", () => {
-    const edge: Parameters<typeof nodeCaption>[0] = {
-      a: "char_001",
-      b: "char_002",
-      weight: 0,
-      labels: [],
-    };
-    expect(nodeCaption(edge, "char_001")).toBe("");
+  test("名前と同じ役どころは、2度書かない", () => {
+    expect(whoOf("灯")).toBeUndefined();
   });
 });

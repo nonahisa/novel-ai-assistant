@@ -19,7 +19,7 @@ import { hasAppearedBy } from "./settingsAsOf";
  * （`appearedChapters`）。組み立ては安いので、キャッシュもしない。
  *
  * VS Code API に依存しない純粋関数だけを置く。画面（WebView）は描くだけで、
- * 計算はすべてここと `relationGraphLayout.ts` で行い、単体テストで守る。
+ * 計算はすべてここと `relationGraphScene.ts` で行い、単体テストで守る。
  */
 
 /** 辺に載る言葉の種類。関係（AがBを「師匠」と見る）と呼称（「先生」と呼ぶ） */
@@ -45,6 +45,13 @@ export interface RelationNode {
    * 点線の仮ノードとして残す。落とすと、抽出漏れに気づく機会が消える。
    */
   provisional: boolean;
+  /**
+   * その人が何者か（名札の下の1行。作者の答え 2026-12-29、D0174）。役どころの、いちばん前のひと区切り。
+   * 書かれていなければ無い
+   */
+  who?: string;
+  /** 作者が付けた主人公の印。印刷で中心にする人を選ぶのに使う */
+  isProtagonist?: boolean;
 }
 
 export interface RelationLabel {
@@ -129,6 +136,9 @@ export function buildRelationGraph(characters: Character[]): RelationGraph {
       appearedChapters: normalizeChapters(character.appearedChapters ?? []),
       provisional: false,
     };
+    const who = whoIs(character);
+    if (who) node.who = who;
+    if (character.isProtagonist) node.isProtagonist = true;
     byId.set(node.id, node);
     nodes.push(node);
   }
@@ -296,172 +306,6 @@ export function incomingRelations(
     }
   }
   return result;
-}
-
-/**
- * 名前の下の1語の長さの上限（字）。これを超えたら切って「…」を付ける。
- *
- * 関係の欄には「電気について教えを受けている相手」のような説明が入ることがある。
- * 名前の下は「どんな間柄か」の見当が付けば足りる——全文は右の欄で読める。
- */
-export const CAPTION_WORD_MAX_CHARS = 8;
-
-/**
- * 名前の下に並べる語の合計の字数の上限（区切りの「・」を含む。「ほかN」は含まない）。
- *
- * 相手30人の環では、隣の人との縦の間が40画素ほどしか無い。名前の下の1行は
- * 名前と同じくらいの幅に収めないと、横や上へずらす先も無くなる。
- * 1語目はこの上限を超えても置く（切った1語＋「ほかN」で、何も無いよりは読める）。
- */
-export const CAPTION_MAX_CHARS = 10;
-
-/**
- * 個人中心図で、周りの人の名前の下に書く言葉（作者の裁定、2026-10-04
- * 「関係は人の名前の下に書く」。設計書6.38.2）。
- *
- * **中心の人から見た関係を、矢印なしで書く**（「師匠・兄」）。名前の下に置いた
- * 時点で「この人は中心の人にとって何か」と読まれるので、矢印は要らない。
- * 両向きを並べると幅が倍になり、相手30人の環では置き場が無くなる——相手から
- * 見た関係は、右の「つながっている人」と線を押したときの詳細で読める。
- *
- * どの言葉を採るかは、関係を呼び方より先にする（量が多いときは関係を優先）：
- * 1. 中心→相手の関係（「師匠」） 2. 相手→中心の関係を「←」付きで（「←主人」）
- * 3. 中心→相手の呼び方（『リナ』） 4. 相手→中心の呼び方を「←」付きで（「←『イント様』」）。
- * 選んだ向きの中では、関係のあとに同じ向きの呼び方を『』で続ける（今までの線の
- * 文字と同じ並べ方）。「←」は右の一覧の約束（←は相手から中心へ）と同じ意味。
- *
- * 語は「・」でつなぎ、合計が `CAPTION_MAX_CHARS` を超える分は「ほかN」と数だけ出す。
- * 1語は `CAPTION_WORD_MAX_CHARS` で切る。中心との言葉が何も無ければ空文字。
- */
-export function nodeCaption(edge: RelationEdge, centerId: string): string {
-  const otherId = edge.a === centerId ? edge.b : edge.a;
-  const relationsFrom = (id: string): string[] =>
-    uniqueWords(edge, id, "relation");
-  const addressesFrom = (id: string): string[] =>
-    uniqueWords(edge, id, "address").map((text) => `『${text}』`);
-
-  const forwardRelations = relationsFrom(centerId);
-  const backwardRelations = relationsFrom(otherId);
-  let prefix = "";
-  let words: string[];
-  if (forwardRelations.length > 0) {
-    words = [...forwardRelations, ...addressesFrom(centerId)];
-  } else if (backwardRelations.length > 0) {
-    prefix = "←";
-    words = [...backwardRelations, ...addressesFrom(otherId)];
-  } else if (addressesFrom(centerId).length > 0) {
-    words = addressesFrom(centerId);
-  } else {
-    prefix = "←";
-    words = addressesFrom(otherId);
-  }
-  if (words.length === 0) return "";
-
-  const shown: string[] = [];
-  let used = 0;
-  for (const word of words) {
-    const clipped = clipWord(word);
-    const cost = [...clipped].length + (shown.length > 0 ? 1 : 0);
-    if (shown.length > 0 && used + cost > CAPTION_MAX_CHARS) break;
-    shown.push(clipped);
-    used += cost;
-  }
-  const rest = words.length - shown.length;
-  return prefix + shown.join("・") + (rest > 0 ? ` ほか${rest}` : "");
-}
-
-/** 1つの向き・1つの種類の言葉。同じ言葉は1度だけ（「ほか1」が実は同じ語、にしない） */
-function uniqueWords(
-  edge: RelationEdge,
-  speakerId: string,
-  kind: RelationLabelKind
-): string[] {
-  const out: string[] = [];
-  for (const label of edge.labels) {
-    if (label.from !== speakerId || label.kind !== kind) continue;
-    if (!out.includes(label.text)) out.push(label.text);
-  }
-  return out;
-}
-
-/** 長い1語を切る。サロゲートペアを割らないよう、字の配列で数える */
-function clipWord(word: string): string {
-  const chars = [...word];
-  if (chars.length <= CAPTION_WORD_MAX_CHARS) return word;
-  // 『』で囲んだ呼び方は、閉じ括弧を残す（切ると括弧が開いたままになる）
-  if (word.startsWith("『") && word.endsWith("』")) {
-    const inner = chars.slice(1, -1);
-    return `『${inner.slice(0, CAPTION_WORD_MAX_CHARS - 2).join("")}…』`;
-  }
-  return `${chars.slice(0, CAPTION_WORD_MAX_CHARS).join("")}…`;
-}
-
-/** どの環に居るか。0が中心、1が1次、2が2次 */
-export type EgoRing = 0 | 1 | 2;
-
-export interface EgoNode extends RelationNode {
-  ring: EgoRing;
-}
-
-export interface EgoGraph {
-  centerId: string;
-  nodes: EgoNode[];
-  edges: RelationEdge[];
-}
-
-/**
- * 1人を中心にした部分図（設計書6.38.3）。
- *
- * 辺は、残ったノードどうしのものをすべて入れる。中心から出る線だけに
- * すると、1次の相手どうしが実は師弟だった、といった重なりが消える。
- *
- * 中心が図に居ないとき（絞り込みで落ちた・idが古い）は空の図を返す。
- * 呼び出し側が案内を出せるように、例外にはしない。
- */
-export function egoGraph(
-  graph: RelationGraph,
-  centerId: string,
-  depth: 1 | 2 = 1
-): EgoGraph {
-  const center = graph.nodes.find((node) => node.id === centerId);
-  if (!center) return { centerId, nodes: [], edges: [] };
-
-  const neighbours = new Map<string, Set<string>>();
-  const connect = (from: string, to: string): void => {
-    const known = neighbours.get(from);
-    if (known) known.add(to);
-    else neighbours.set(from, new Set([to]));
-  };
-  for (const edge of graph.edges) {
-    connect(edge.a, edge.b);
-    connect(edge.b, edge.a);
-  }
-
-  const ring = new Map<string, EgoRing>([[centerId, 0]]);
-  for (const id of neighbours.get(centerId) ?? []) {
-    if (!ring.has(id)) ring.set(id, 1);
-  }
-  if (depth >= 2) {
-    for (const [id, level] of [...ring]) {
-      if (level !== 1) continue;
-      for (const far of neighbours.get(id) ?? []) {
-        if (!ring.has(far)) ring.set(far, 2);
-      }
-    }
-  }
-
-  // 並びは元の図のまま。配置（`relationGraphLayout.ts`）が並べ替えるので、
-  // ここで順序を決めると決め手が2か所に散る
-  const nodes: EgoNode[] = [];
-  for (const node of graph.nodes) {
-    const level = ring.get(node.id);
-    if (level === undefined) continue;
-    nodes.push({ ...node, ring: level });
-  }
-  const edges = graph.edges.filter(
-    (edge) => ring.has(edge.a) && ring.has(edge.b)
-  );
-  return { centerId, nodes, edges };
 }
 
 /** 関係も呼称も無い人物（既定では畳んで「ほか N人」と出す） */
@@ -736,6 +580,15 @@ function normalizeChapters(chapters: readonly number[]): number[] {
   return [...new Set(chapters.filter((at) => Number.isFinite(at)))].sort(
     (left, right) => left - right
   );
+}
+
+/** 「霊。誰それに憑いている」なら「霊」。言い添えは詳細で読む */
+function whoIs(character: Character): string | null {
+  const role = (character.role ?? "").trim();
+  const head = role.split(/[。（(、，]/u)[0].trim() || role;
+  // 名前と同じ役どころ（「王太子」の役どころが「王太子」）を2度書かない
+  if (head && head !== character.name.trim()) return head;
+  return character.isProtagonist ? "主人公" : null;
 }
 
 function sortEdges(edges: RelationEdge[]): RelationEdge[] {

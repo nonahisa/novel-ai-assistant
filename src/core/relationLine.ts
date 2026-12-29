@@ -1,0 +1,95 @@
+import type { RelationEdge } from "./relationGraph";
+import { FAMILY_WORD } from "./characterDuplicateGroups";
+
+/**
+ * 相関図の線の種類と、線の上に出す1語（作者の答え 2026-12-29、D0171・D0174・D0175。設計書6.38.3）。
+ *
+ * 関係の欄は自由に書けるので、語の終わりで見分ける。見分けられない語は「そのほか」にする。
+ * 画面では色、白黒の印刷では太さと破線になる。言葉そのものは変えずに見せるので、
+ * 種類を取り違えても、読む内容は変わらない。
+ */
+export type RelationKind = "family" | "mentor" | "fellow" | "other";
+
+/** 並べる順（同じ種類の人を隣り合わせにする）と、凡例の名前 */
+export const RELATION_KINDS: ReadonlyArray<{ kind: RelationKind; label: string }> = [
+  { kind: "family", label: "家族" },
+  { kind: "mentor", label: "師弟" },
+  { kind: "fellow", label: "仲間" },
+  { kind: "other", label: "そのほか" },
+];
+
+/** 続柄の前に付いても、家族のままの語 */
+const FAMILY_PREFIX = /^(元|亡き?|前の?|実の?|育ての|かつての|将来の|双子の|本当の)/u;
+const FAMILY_EXTRA =
+  /(両親|^親|の親|里親|親戚|親族|家族|伴侶|配偶者|婚約者|婚約者候補|許嫁|いとこ|従兄|従弟|従姉|従妹|はとこ|ハトコ|姪|甥|姉妹|兄弟|兄妹|姉弟|父娘|父子|母子|母娘|親子|義子|継子|養子|養女|子息|曾祖父|曾祖母|夫婦|夫人|生母|(義理|かつて|双子|父|母|兄|弟|姉|妹|妻|夫|子|娘|親族)の(父|母|兄|姉|弟|妹|妻|夫|祖父|祖母|息子|娘|孫))$/u;
+const MENTOR =
+  /(師|師匠|高弟|弟子|門下生?|同門|教え子|生徒|先生|教師|恩師|指導者|指導係|教育係|師弟|教官|教授|コーチ)$/u;
+const FELLOW =
+  /(仲間|友|友人|友達|親友|幼馴染み?|幼なじみ|同僚|同輩|先輩|後輩|上司|部下|上官|臣下|家臣|側近|主君|主人|主|主従|主従関係|従者|侍女|メイド|執事|使用人|護衛|雇用主|雇用者|同級生|クラスメイト|同窓生|同行者|協力者|相棒|パートナー|メンバー|運転手|秘書|親分|子分|隊員|隊長|団長|団員|騎士|共同開発者|訓練相手|稽古相手|相談相手|知人|知り合い|恋人)$/u;
+/** 語の終わりが上の並びに当たっても、仲間や師弟とは言えない仕事の名 */
+const NOT_TIE = /(医師|主治医|技師|牧師|詐欺師|術師|霊媒師)$/u;
+
+export function relationKind(text: string): RelationKind {
+  const word = headWord(text);
+  const bare = word.replace(FAMILY_PREFIX, "");
+  if (FAMILY_WORD.test(word) || FAMILY_WORD.test(bare) || FAMILY_EXTRA.test(word)) return "family";
+  if (NOT_TIE.test(word)) return "other";
+  if (MENTOR.test(word)) return "mentor";
+  if (FELLOW.test(word)) return "fellow";
+  return "other";
+}
+
+/** 線の上の1語の長さの上限（字）。これを超えたら切って「…」を付ける */
+export const LINE_WORD_MAX_CHARS = 8;
+
+/** 言い添え（括弧の中・読点や中黒の後ろ）を外した、いちばん前の語。外すと何も残らなければ括弧の中を使う */
+function headWord(text: string): string {
+  const trimmed = text.trim();
+  const outside = trimmed.replace(/[（(][^（）()]*[）)]/gu, "").trim();
+  const base = outside || trimmed.replace(/[（）()]/gu, "").trim();
+  return base.split(/[。、，・／/]/u).find((part) => part.trim() !== "")?.trim() ?? trimmed;
+}
+
+/** 線の上に出す形。全文は、押したときの詳細で読む */
+export function shortWord(text: string): string {
+  const chars = [...headWord(text)];
+  return chars.length <= LINE_WORD_MAX_CHARS ? chars.join("") : `${chars.slice(0, LINE_WORD_MAX_CHARS - 1).join("")}…`;
+}
+
+export interface LineWord {
+  text: string;
+  kind: RelationKind;
+}
+
+/**
+ * 中心の人の線の上に出す1語を選ぶ。
+ *
+ * - 中心の人から見た関係 → 相手から見た関係（頭に「←」）→ 中心の人からの呼び方 → 相手からの呼び方の順
+ * - 同じ向きに関係がいくつもあれば、続柄 → 師弟 → 仲間 → そのほか、同じ種類の中では短いもの、同じ長さなら先に始まったもの
+ * - 呼び方しか無い線は「そのほか」にする
+ */
+export function lineWord(edge: RelationEdge, centerId: string): LineWord | null {
+  const otherId = edge.a === centerId ? edge.b : edge.a;
+  const order = RELATION_KINDS.map((entry) => entry.kind);
+  const directions = [
+    { from: centerId, mark: "" },
+    { from: otherId, mark: "←" },
+  ];
+  for (const { from, mark } of directions) {
+    const found = edge.labels
+      .filter((label) => label.kind === "relation" && label.from === from)
+      .map((label) => ({ label, kind: relationKind(label.text) }))
+      .sort(
+        (a, b) =>
+          order.indexOf(a.kind) - order.indexOf(b.kind) ||
+          [...a.label.text].length - [...b.label.text].length ||
+          (a.label.firstChapter ?? 0) - (b.label.firstChapter ?? 0)
+      )[0];
+    if (found) return { text: mark + shortWord(found.label.text), kind: found.kind };
+  }
+  for (const { from, mark } of directions) {
+    const label = edge.labels.find((entry) => entry.kind === "address" && entry.from === from);
+    if (label) return { text: `${mark}『${shortWord(label.text)}』`, kind: "other" };
+  }
+  return null;
+}
