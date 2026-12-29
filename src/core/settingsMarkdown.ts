@@ -6,7 +6,7 @@ import {
   activeFacets,
   isBodyComposedOfFacets,
 } from "./personalityFacets";
-import { relationKeyOf, relationLines } from "./relationHistory";
+import { relationKeyOf, relationLines, type RelationResolver } from "./relationHistory";
 import type { AiNote } from "../models/aiNote";
 import type { CustomFieldDefinition } from "../models/customField";
 import { membersOf, type Organization } from "../models/organization";
@@ -492,7 +492,7 @@ function groupByAffiliation(characters: Character[]): Map<string, Character[]> {
 function describeCharacter(
   character: Character,
   customFields: CustomFieldDefinition[],
-  relationKey: (name: string) => string | null
+  relationKey: RelationResolver
 ): string[] {
   const lines: string[] = [];
   const reading = character.reading ? `（${character.reading}）` : "";

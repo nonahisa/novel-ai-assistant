@@ -81,6 +81,21 @@ function standing(word: string, kind: RelationKind): string {
 /** 相手との間柄を言い切らない、広い言葉。はっきりした間柄があれば、そちらを先に選ぶ */
 const VAGUE_FAMILY = /^(親族|家族|親戚)$/u;
 
+/** 2人をまとめて指す語と、性別を言わない語。終わりの字だけで性別を決めない */
+const NO_GENDER = /(兄弟|姉妹|兄妹|姉弟|父母|夫妻|母子|父子|父娘|母娘|[師徒門子]弟)$/u;
+const MALE_WORD = /(父|父親|祖父|兄|弟|夫|息子|甥)$/u;
+const FEMALE_WORD = /(母|母親|祖母|姉|妹|妻|嫁|娘|姪)$/u;
+
+/**
+ * 相手の性別と合わない続柄か（女性の相手に「兄」）。**向きを逆に読んだ関係**を、選ぶときだけ外す。
+ * 数の多さでは防げない（実データで、妹への関係に「兄」が2件入り「妹」と同数になった。2026-12-30）
+ */
+function againstGender(word: string, gender: string | null): boolean {
+  if (NO_GENDER.test(word)) return false;
+  if (gender === "女性") return MALE_WORD.test(word);
+  return gender === "男性" && FEMALE_WORD.test(word);
+}
+
 /** 選ぶ順（小さいほど先） */
 function rankOf(word: string, kind: RelationKind): number {
   if (kind === "family") return VAGUE_FAMILY.test(word) ? 3 : 0;
@@ -92,11 +107,16 @@ function rankOf(word: string, kind: RelationKind): number {
 
 /**
  * いまの関係を1つ選ぶ。家族 → 恋人 → 師弟 → 仲間 → そのほかの順。同じ所の中では、
- * 立場の数が多いもの → 同じ言葉の数が多いもの → 始まった話が新しいもの → 短いもの → 先に書かれたもの
+ * 立場の数が多いもの → 同じ言葉の数が多いもの → 始まった話が新しいもの → 短いもの → 先に書かれたもの。
+ * `gender`（相手の性別。「男性」「女性」のとき）と合わない続柄は、ほかに何も無いときだけ使う
  */
-export function pickRelation<T extends DatedRelation>(relations: readonly T[]): T | null {
+export function pickRelation<T extends DatedRelation>(
+  relations: readonly T[],
+  gender: string | null = null
+): T | null {
   if (relations.length <= 1) return relations[0] ?? null;
-  const entries = relations.map((relation, index) => {
+  const fitting = relations.filter((relation) => !againstGender(headWord(relation.text), gender));
+  const entries = (fitting.length > 0 ? fitting : relations).map((relation, index) => {
     const kind = relationKind(relation.text);
     const word = headWord(relation.text);
     return { relation, index, rank: rankOf(word, kind), word, standing: standing(word, kind) };
@@ -131,7 +151,11 @@ export interface LineWord {
  * - 同じ向きに関係がいくつもあれば、`pickRelation` で1つ選ぶ
  * - 呼び方しか無い線は「そのほか」にする
  */
-export function lineWord(edge: RelationEdge, centerId: string): LineWord | null {
+export function lineWord(
+  edge: RelationEdge,
+  centerId: string,
+  genderOf: (id: string) => string | null = () => null
+): LineWord | null {
   const otherId = edge.a === centerId ? edge.b : edge.a;
   const directions = [
     { from: centerId, mark: "" },
@@ -139,7 +163,8 @@ export function lineWord(edge: RelationEdge, centerId: string): LineWord | null 
   ];
   for (const { from, mark } of directions) {
     const found = pickRelation(
-      edge.labels.filter((label) => label.kind === "relation" && label.from === from)
+      edge.labels.filter((label) => label.kind === "relation" && label.from === from),
+      genderOf(from === edge.a ? edge.b : edge.a)
     );
     if (found) return { text: mark + shortWord(found.text), kind: relationKind(found.text) };
   }

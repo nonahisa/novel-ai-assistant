@@ -1,5 +1,6 @@
 import { relationFirstChapter } from "../models/character";
 import { normalizeName } from "./characterMerge";
+import { settledGender, type GenderSource } from "./gender";
 import { headWord, pickRelation, type DatedRelation } from "./relationLine";
 
 /**
@@ -21,28 +22,35 @@ export interface RelationSummary {
   others: DatedRelation[];
 }
 
+/** 名前から引いた相手。`gender` は「男性」「女性」に決まっているときだけ */
+export interface RelationTarget {
+  id: string;
+  gender: string | null;
+}
+export type RelationResolver = (name: string) => RelationTarget | null;
+
 /**
  * 人物の関係を、相手ごとにまとめる。
  *
- * @param resolve 名前から同じ人物を見分ける鍵を返す（別名を1人に寄せる）。引けなければ null
+ * @param resolve 名前から相手を引く（別名を1人に寄せる）。引けなければ null
  */
 export function summarizeRelations(
   relations: ReadonlyArray<{ name: string; relation: string; firstChapter?: number }>,
-  resolve: (name: string) => string | null = () => null
+  resolve: RelationResolver = () => null
 ): RelationSummary[] {
-  const groups = new Map<string, { name: string; items: DatedRelation[] }>();
+  const groups = new Map<string, { name: string; gender: string | null; items: DatedRelation[] }>();
   for (const relation of relations) {
     const name = relation.name.trim();
     const text = relation.relation.trim();
     if (!name || !text) continue;
-    const id = resolve(name);
-    const key = id === null ? `name:${name}` : `id:${id}`;
-    const group = groups.get(key) ?? { name, items: [] };
+    const target = resolve(name);
+    const key = target === null ? `name:${name}` : `id:${target.id}`;
+    const group = groups.get(key) ?? { name, gender: target?.gender ?? null, items: [] };
     group.items.push({ text, firstChapter: relationFirstChapter(relation) });
     groups.set(key, group);
   }
-  return [...groups.values()].map(({ name, items }) => {
-    const main = pickRelation(items)!;
+  return [...groups.values()].map(({ name, gender, items }) => {
+    const main = pickRelation(items, gender)!;
     const seen = new Set([headWord(main.text)]);
     const others = items
       .filter((item) => item !== main)
@@ -69,7 +77,7 @@ export function describeRelationHistory(others: readonly DatedRelation[]): strin
 /** 資料に並べる2行。関係が無い・移り変わりが無いときは空文字 */
 export function relationLines(
   relations: Parameters<typeof summarizeRelations>[0],
-  resolve: (name: string) => string | null
+  resolve: RelationResolver
 ): { current: string; history: string } {
   const summaries = summarizeRelations(relations, resolve);
   return {
@@ -85,15 +93,16 @@ export function relationLines(
  * 名前と別名から人物を引く。**2人に当たる名前は引かない**（別の人の関係を1つにまとめないため）
  */
 export function relationKeyOf(
-  characters: ReadonlyArray<{ id: string; name: string; aliases: readonly string[] }>
-): (name: string) => string | null {
-  const owners = new Map<string, string | null>();
+  characters: ReadonlyArray<GenderSource & { id: string; name: string; aliases: readonly string[] }>
+): RelationResolver {
+  const owners = new Map<string, RelationTarget | null>();
   for (const character of characters) {
+    const target: RelationTarget = { id: character.id, gender: settledGender(character) };
     for (const name of [character.name, ...character.aliases]) {
       const key = normalizeName(name);
       if (!key) continue;
       const known = owners.get(key);
-      owners.set(key, known === undefined || known === character.id ? character.id : null);
+      owners.set(key, known === undefined || known?.id === target.id ? target : null);
     }
   }
   return (name) => owners.get(normalizeName(name)) ?? null;

@@ -29,7 +29,7 @@ import {
 import { clampSummary } from "./summaryLimit";
 import { KANJI } from "./readingDictionary";
 import { recordRemovedRelations } from "./rejectedRelations";
-import { summarizeRelations } from "./relationHistory";
+import { summarizeRelations, type RelationResolver } from "./relationHistory";
 import { DwellingEditError, parseDwellingsEdit } from "./characterDwelling";
 import {
   formatNarratorChaptersForEdit,
@@ -904,7 +904,7 @@ export function describeRelationEditHint(
    */
   own: ReadonlyArray<CharacterRelation> = [],
   /** 名前から同じ人物を見分ける（別名で書かれた関係を1人に寄せる） */
-  resolve: (name: string) => string | null = () => null
+  resolve: RelationResolver = () => null
 ): string {
   const lines = [
     "1行に1つ「相手=関係」の形で書きます（例：ターナ=母）。関係はこの人物から見た相手の続柄・立場です。",

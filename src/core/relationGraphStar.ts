@@ -178,7 +178,7 @@ export function neighboursOf(graph: RelationGraph, centerId: string): Neighbour[
     if (edge.a !== centerId && edge.b !== centerId) continue;
     const node = byId.get(edge.a === centerId ? edge.b : edge.a);
     if (!node || node.id === centerId) continue;
-    const word = lineWord(edge, centerId);
+    const word = lineWord(edge, centerId, (id) => byId.get(id)?.gender ?? null);
     found.push({ node, kind: word?.kind ?? "other", text: word?.text ?? "" });
   }
   return found.sort(

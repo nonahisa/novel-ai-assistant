@@ -44,6 +44,42 @@ describe("いまの関係を1つ選ぶ", () => {
   });
 });
 
+describe("相手の性別と合わない続柄は選ばない（向きを逆に読んだ関係。2026-12-30）", () => {
+  const people = [
+    { id: "s", name: "見本 妹子", aliases: ["妹様"], gender: "女" },
+    { id: "m", name: "見本 義母", aliases: [], gender: "女性" },
+    { id: "t", name: "見本 転子", aliases: [], gender: "女性", changes: [
+      { field: "gender", value: "男性" }, { field: "gender", value: "女性" },
+    ] },
+  ];
+  const main = (name: string, ...entries: Array<[string, number]>): string =>
+    summarizeRelations(
+      entries.map(([relation, firstChapter]) => ({ name, relation, firstChapter })),
+      relationKeyOf(people)
+    )[0].main.text;
+
+  test("妹への関係に「兄」が混ざっても、妹を採る", () => {
+    expect(main("妹様", ["妹", 1], ["兄", 2], ["兄", 8])).toBe("妹");
+    expect(main("見本 義母", ["息子", 5], ["義母", 8])).toBe("義母");
+  });
+
+  test("合わないものしか無ければそのまま。消しもしない", () => {
+    expect(main("妹様", ["兄", 2])).toBe("兄");
+    const [entry] = summarizeRelations(
+      [{ name: "妹様", relation: "妹", firstChapter: 1 }, { name: "妹様", relation: "兄", firstChapter: 2 }],
+      relationKeyOf(people)
+    );
+    expect(describeRelationHistory(entry.others)).toBe("第2話 兄");
+  });
+
+  test("性別が作中で変わった人と、性別の決まらない語は、今までどおり", () => {
+    expect(main("見本 転子", ["兄", 9], ["姉", 1])).toBe("兄");
+    for (const word of ["師弟", "兄弟", "弟子", "夫人"]) {
+      expect(pickRelation([{ text: word, firstChapter: 1 }, { text: "知人", firstChapter: 9 }], "女性")?.text, word).toBe(word);
+    }
+  });
+});
+
 describe("相手ごとにまとめる", () => {
   const people = [
     { id: "a", name: "見本 花子", aliases: ["花子先生"] },

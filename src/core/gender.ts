@@ -21,6 +21,24 @@ const FEMALE_FORMS = new Set([
   "female", "Female", "FEMALE", "F",
 ]);
 
+export interface GenderSource {
+  gender?: string | null;
+  changes?: ReadonlyArray<{ field: string; value: string }>;
+}
+
+/**
+ * 「男性」「女性」のどちらかに決まっている人の性別。作中で変わった人（転生・転性）と、
+ * ほかの書き方の人は null
+ */
+export function settledGender(person: GenderSource): string | null {
+  const gender = normalizeGender(person.gender);
+  if (gender !== "男性" && gender !== "女性") return null;
+  const changed = (person.changes ?? []).some(
+    (change) => change.field === "gender" && normalizeGender(change.value) !== gender
+  );
+  return changed ? null : gender;
+}
+
 export function normalizeGender(value: string | null | undefined): string | null {
   if (value === null || value === undefined) return null;
   const text = value.trim();

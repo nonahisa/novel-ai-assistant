@@ -205,7 +205,7 @@ describe("人物相関図", () => {
             { name: "見本の兄", relation: "兄", firstChapter: 1 },
           ],
         },
-        { ...first, id: "char_900", name: "見本の兄", aliases: ["仮面の男"], relations: [] },
+        { ...first, gender: "男性", id: "char_900", name: "見本の兄", aliases: ["仮面の男"], relations: [] },
       ],
     };
     const limited = buildExportDocument("editorial", input, { ...FIXTURE_OPTIONS, chapter: 3 });

@@ -41,6 +41,12 @@ describe("線の上に出す形", () => {
 });
 
 describe("1語の選び方", () => {
+  test("相手の性別と合わない続柄は、線に出さない", () => {
+    const both = edge([["a", "relation", "兄", 8], ["a", "relation", "妹", 1]]);
+    expect(lineWord(both, "a", (id) => (id === "b" ? "女性" : null))?.text).toBe("妹");
+    expect(lineWord(both, "a")?.text).toBe("兄");
+  });
+
   test("続柄を先に、同じ種類なら短いものを出す", () => {
     expect(lineWord(edge([["a", "relation", "上司"], ["a", "relation", "父"], ["a", "relation", "師匠"]]), "a")).toEqual({
       text: "父",

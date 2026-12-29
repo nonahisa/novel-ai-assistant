@@ -9,6 +9,7 @@ import {
   isFullChapterRange,
   type ChapterRange,
 } from "./chapterRange";
+import { settledGender } from "./gender";
 import { hasAppearedBy } from "./settingsAsOf";
 
 /**
@@ -50,6 +51,8 @@ export interface RelationNode {
    * 書かれていなければ無い
    */
   who?: string;
+  /** 「男性」「女性」に決まっているときだけ。相手の性別と合わない続柄を、線の1語に選ばないために使う */
+  gender?: string;
   /** 作者が付けた主人公の印。印刷で中心にする人を選ぶのに使う */
   isProtagonist?: boolean;
 }
@@ -138,6 +141,8 @@ export function buildRelationGraph(characters: Character[]): RelationGraph {
     };
     const who = whoIs(character);
     if (who) node.who = who;
+    const gender = settledGender(character);
+    if (gender) node.gender = gender;
     if (character.isProtagonist) node.isProtagonist = true;
     byId.set(node.id, node);
     nodes.push(node);
