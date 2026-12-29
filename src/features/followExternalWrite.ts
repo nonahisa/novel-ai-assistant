@@ -1,6 +1,6 @@
 import * as vscode from "vscode";
 import { hasUnsavedEdits } from "../core/documentDirty";
-import { logStep } from "../core/logger";
+import { logStep, useLogFile } from "../core/logger";
 import * as paths from "../core/paths";
 import { isInsideAnyFolder } from "../core/syncPresave";
 import { readTextFile } from "../core/textFile";
@@ -39,6 +39,7 @@ export async function followExternalWrites(
   await sleep(WAIT_MS);
   stale = await staleDocuments(folder);
   if (stale.length === 0) return;
+  useLogFile(folder);
   logStep(`開いている原稿が、同期で届いた中身に変わっていません：${stale.join("、")}`);
   void vscode.window.showWarningMessage(
     `開いている${stale.map((filePath) => `「${paths.basename(filePath)}」`).join("")}は、同期で届く前の中身のままです。` +

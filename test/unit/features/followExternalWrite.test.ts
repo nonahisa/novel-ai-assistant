@@ -28,7 +28,7 @@ vi.mock("vscode", () => {
     },
   };
 });
-vi.mock("../../../src/core/logger", () => ({ logStep: () => undefined }));
+vi.mock("../../../src/core/logger", () => ({ logStep: () => undefined, useLogFile: () => undefined }));
 
 const { followExternalWrites } = await import("../../../src/features/followExternalWrite");
 
