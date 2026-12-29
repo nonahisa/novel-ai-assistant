@@ -175,6 +175,8 @@ export const RECORD_FIELDS: Readonly<Record<string, FieldRule>> = {
   summary: VALUE,
   // まとめた紹介。材料が変われば作り直せるので、新しいほうでよい
   introduction: VALUE,
+  // まとめた紹介を使うかは作者が決める
+  introductionUse: AUTHOR,
   gender: VALUE,
   affiliation: VALUE,
   role: VALUE,

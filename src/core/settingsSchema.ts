@@ -414,8 +414,12 @@ export function characterSchema(): Record<string, unknown> {
         sourceKeys: { type: "array", items: { type: "string" } },
         model: { type: "string" },
         promptVersion: { type: "string" },
-        declined: { type: "boolean", description: "作者が「使わない」と決めた印" },
       },
+    },
+    introductionUse: {
+      type: "string",
+      enum: ["used", "declined"],
+      description: "まとめた紹介を使うか。**作者の判断なので、AIは付けることも消すこともしないこと**",
     },
     // 地の文の語り手の印（2026-12-06。設計書6.5.9）。作者だけが付け外しする
     narrates: {

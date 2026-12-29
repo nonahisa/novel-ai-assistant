@@ -10,7 +10,6 @@ import {
   introductionChoices,
   planIntroductions,
   withIntroduction,
-  withIntroductionUse,
   type IntroductionPlan,
 } from "../core/characterIntroduction";
 import { describeDecisionBlockedByLoadErrors } from "../core/characterPairDecision";
@@ -83,14 +82,14 @@ export async function summarizeIntroductions(
   const plan: IntroductionPlan = planIntroductions(loaded.characters, CHARACTER_INTRODUCTION_VERSION);
   const { targets, upToDate } = plan;
   if (targets.length === 0) {
-    offerIntroductionReview(
-      work,
-      upToDate > 0
-        ? `まとめ直す人物はいません（${upToDate}人は、前にまとめたあと変わっていません）。`
-        : "まとめ直す人物はいません。話ごとに違う紹介が2つ以上ある人物が対象です。",
-      introductionChoices(loaded.characters).length > 0,
-      onChanged
-    );
+    // まとめ終わっているなら、使う人物を選ぶ窓を開く（知らせを閉じたあとでも、もう一度押せば選べる）
+    if (introductionChoices(loaded.characters).length > 0) {
+      if (await reviewIntroductions(work)) await onChanged();
+    } else {
+      void vscode.window.showInformationMessage(
+        "まとめる人物はいません。話ごとに違う紹介が2つ以上ある人物が対象です。"
+      );
+    }
     return undefined;
   }
 
@@ -233,17 +232,19 @@ export async function summarizeIntroductions(
   return result;
 }
 
-const REVIEW_BUTTON = "前後を見る";
+const REVIEW_BUTTON = "前後を見て選ぶ";
 
-/** 知らせに［前後を見る］を付ける。押されるのを待たない（待つと操作の札を持ったままになる） */
+/**
+ * 終わりの知らせに［前後を見て選ぶ］を付ける。押されるのを待たない（待つと操作の札を持ったままになる）。
+ * 窓は自分からは開かない（AI を待つ間に書いている原稿から、キーを取らないため）
+ */
 export function offerIntroductionReview(
   work: WorkEntry,
   message: string,
-  hasAny: boolean,
   onChanged: () => Promise<void>
 ): void {
   whenNoticePicked(
-    vscode.window.showInformationMessage(message, ...(hasAny ? [REVIEW_BUTTON] : [])),
+    vscode.window.showInformationMessage(message, REVIEW_BUTTON),
     async (picked) => {
       if (picked === REVIEW_BUTTON && (await reviewIntroductions(work))) await onChanged();
     },
@@ -252,10 +253,7 @@ export function offerIntroductionReview(
 }
 
 /**
- * まとめる前と後を並べ、使う人物を選んでもらう。変えたら true。
- *
- * 記録に別の人の話が混ざった人物では、まとめた文も混ざる（実データで42人中4人ほど）。
- * 検算では見分けられないので、作者が見て外せるようにする
+ * まとめる前と後を並べ、使う人物を選んでもらう。変えたら true。まだ選んでいない人は、印を付けて出す
  */
 export async function reviewIntroductions(work: WorkEntry): Promise<boolean> {
   const store = new CharacterStore(work);
@@ -266,13 +264,13 @@ export async function reviewIntroductions(work: WorkEntry): Promise<boolean> {
       label: choice.character.name,
       description: `後：${choice.after}`,
       detail: `前：${choice.before}`,
-      picked: choice.used,
+      picked: choice.use !== "declined",
       choice,
     })),
     {
       canPickMany: true,
       title: "まとめた紹介を使う人物",
-      placeHolder: "前の紹介に戻す人のチェックを外して、OKを押してください",
+      placeHolder: "前の紹介のままにする人のチェックを外して、OKを押してください",
       matchOnDescription: true,
       ignoreFocusOut: true,
     }
@@ -281,11 +279,11 @@ export async function reviewIntroductions(work: WorkEntry): Promise<boolean> {
   const using = new Set(picked.map((item) => item.choice.character.id));
   let changed = 0;
   const failed: string[] = [];
-  for (const { character, used } of choices) {
-    const use = using.has(character.id);
-    if (use === used) continue;
+  for (const { character, use } of choices) {
+    const introductionUse = using.has(character.id) ? "used" : "declined";
+    if (use === introductionUse) continue;
     try {
-      await store.update(withIntroductionUse(character, use));
+      await store.update({ ...character, introductionUse });
       changed++;
     } catch (error) {
       failed.push(character.name);

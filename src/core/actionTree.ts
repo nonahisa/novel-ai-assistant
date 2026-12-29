@@ -2479,6 +2479,7 @@ export const ACTION_TREE: readonly ActionGroup[] = [
             detail:
               "話ごとに書かれた紹介を、その人が何者かの1つにまとめる\n\n" +
               "・AIは1人に1回。本文は読み直さない\n\n" +
+              "・前後を見て、使う人を選ぶ\n\n" +
               "・手で直した人物は変えない",
           },
           {

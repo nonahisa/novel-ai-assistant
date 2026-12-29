@@ -283,8 +283,6 @@ export interface CharacterIntroduction {
   sourceKeys: string[];
   model: string;
   promptVersion: string;
-  /** 作者が「使わない」と決めた印。もとの紹介を出し、作り直しもしない */
-  declined?: boolean;
 }
 
 /** 名前の出てこない語り手の印（`Character.unnamedNarrator`） */
@@ -458,6 +456,11 @@ export interface Character {
   narrates?: NarratorMark;
   /** 話ごとの紹介を1つにまとめた紹介（2026-12-30。`CharacterIntroduction`）。まとめていない人物には欄ごと置かない */
   introduction?: CharacterIntroduction;
+  /**
+   * まとめた紹介を使うか。**作者が前後を見て選ぶ**（選ぶまでは欄が無く、もとの紹介を出す）。
+   * まとめた文と別の欄にするのは、もう1台でまとめ直したときに、作者の決めたことが消えないように
+   */
+  introductionUse?: "used" | "declined";
   /**
    * 作中での変化。作者が食い違いを「これは変化だ」と確定させたものが入る。
    * 話数と、分かれば作中の時期（`設定/timeline.json`）を持つ（設計書6.18）。
@@ -883,6 +886,7 @@ export function parseCharacter(raw: unknown): Character {
   const introduction = parseIntroduction(value.introduction);
   if (introduction) character.introduction = introduction;
   else delete character.introduction;
+  if (value.introductionUse !== "used" && value.introductionUse !== "declined") delete character.introductionUse;
   // 別名の読み（設計書6.42.2）。**壊れた形は止める**。いまの別名に無い鍵は持たない
   // ——保存もこの関数を通るので、別名を消した道（パネル・まとめ・分け・差分の取り下げ）
   // のどれでも、対応する読みが一緒に消える
@@ -894,7 +898,7 @@ export function parseCharacter(raw: unknown): Character {
 
 function parseIntroduction(value: unknown): CharacterIntroduction | undefined {
   if (typeof value !== "object" || value === null) return undefined;
-  const { text, throughChapter, materialKey, sourceKeys, model, promptVersion, declined } = value as Record<string, unknown>;
+  const { text, throughChapter, materialKey, sourceKeys, model, promptVersion } = value as Record<string, unknown>;
   if (typeof text !== "string" || !text.trim()) return undefined;
   if (typeof throughChapter !== "number" || !Number.isInteger(throughChapter) || throughChapter < 0) return undefined;
   if (typeof materialKey !== "string" || typeof model !== "string" || typeof promptVersion !== "string") {
@@ -903,15 +907,7 @@ function parseIntroduction(value: unknown): CharacterIntroduction | undefined {
   if (!Array.isArray(sourceKeys) || !sourceKeys.every((key): key is string => typeof key === "string")) {
     return undefined;
   }
-  return {
-    text,
-    throughChapter,
-    materialKey,
-    sourceKeys,
-    model,
-    promptVersion,
-    ...(declined === true ? { declined } : {}),
-  };
+  return { text, throughChapter, materialKey, sourceKeys, model, promptVersion };
 }
 
 /** 性格・口調の面を1つ読む。壊れた形は読み込みエラーにする */

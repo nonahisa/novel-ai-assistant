@@ -120,6 +120,7 @@ const RESERVED_KEYS = new Set([
   "narrates",
   // まとめた紹介（2026-12-30。人物の `introduction`）
   "introduction",
+  "introductionUse",
 ]);
 
 export function emptyCustomFieldSet(): CustomFieldSet {

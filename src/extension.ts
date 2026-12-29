@@ -7119,13 +7119,13 @@ export async function activate(
       if (result.rejected > 0) parts.push(`答えを使えず前のまま ${result.rejected}人`);
       if (result.failed > 0) parts.push(`できなかった ${result.failed}人（ログ参照）`);
       const headline = result.cancelled ? "人物紹介まとめ（途中で中止）" : "人物紹介まとめ";
-      if (result.failed > 0) {
+      if (result.failed > 0 || result.made === 0) {
         notifyRunCompletion({ headline, parts, failedCount: result.failed, aiFailures: result.aiFailures });
-      } else {
+      }
+      if (result.made > 0) {
         offerIntroductionReview(
           work,
-          `${headline}が完了しました。${parts.join(" / ")}。`,
-          result.made > 0,
+          `${work.title}：${result.made}人の紹介をまとめました。使う人を選ぶと、設定資料に出ます。`,
           refresh
         );
       }

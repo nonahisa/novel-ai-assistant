@@ -109,7 +109,9 @@ describe("人物紹介まとめ", () => {
     const before = [store.files.get("chars/char_002.json"), store.files.get("chars/char_003.json")];
     expect(await run()).toMatchObject({ made: 1, rejected: 1, failed: 0, cancelled: false });
     expect(state.sent).toHaveLength(2);
-    expect(introductionOf(store.read("char_001")!)).toBe("魔術学院の教師である女性。");
+    expect(store.read("char_001")!.introduction?.text).toBe("魔術学院の教師である女性。");
+    // 選ぶまでは、もとの紹介を出す
+    expect(introductionOf(store.read("char_001")!)).toBe("馬車から降りてきた女性。");
     expect(store.read("char_001")!.summary).toBe("馬車から降りてきた女性。");
     expect([store.files.get("chars/char_002.json"), store.files.get("chars/char_003.json")]).toEqual(before);
   });
@@ -142,11 +144,15 @@ describe("人物紹介まとめ", () => {
     state.replies = [reply("魔術学院の教師。"), reply("魔術学院の教師。")];
     await run();
     state.sent = [];
+    // もう一度押すと、AI は呼ばずに選ぶ窓が開く
+    const picker = vi.fn(async () => undefined);
+    window.showQuickPick = picker as never;
     expect(await run()).toBeUndefined();
     expect(state.sent).toEqual([]);
+    expect(picker).toHaveBeenCalledTimes(1);
   });
 
-  test("前後を見て印を外した人だけ、前の紹介に戻る。閉じたら何も変えない", async () => {
+  test("前後を見て選んだ人だけ、まとめた紹介になる。閉じたら何も変えない", async () => {
     state.replies = [reply("魔術学院の教師である女性。"), reply("魔術学院の教師。")];
     await run();
     window.showQuickPick = vi.fn(async (items: Array<{ label: string }>) => items.slice(1)) as never;
