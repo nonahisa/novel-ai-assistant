@@ -138,6 +138,22 @@ export function missingNarratorNote(firstPerson: string): string {
   );
 }
 
+/**
+ * 紹介・役割から、語り手だというだけの文を外す。何も残らなければ空文字。
+ *
+ * gemma4:e4b は、上で添えた言葉を「語り手（僕）。地の文を一人称「僕」で語る視点人物」と
+ * そのまま返した（2026-12-29 の測り。10作品中7作品）。その人が何者かは分からない文なので、値にしない
+ */
+export function withoutNarratorEcho(text: string): string {
+  return text
+    .split(/(?<=。)/u)
+    .map((sentence) =>
+      sentence.replace(/^(物語の|地の文の)?語り手(（[^）]*）)?(であり|で)?([、。]|$)/u, "").trim()
+    )
+    .filter((sentence) => sentence !== "" && !/地の文|一人称|視点人物|物語の語り手/u.test(sentence))
+    .join("");
+}
+
 /** 完了報告と操作ログに添える文。似た人がいなければ空 */
 export function describeNarratorResemblance(missing: MissingNarrator | undefined): string {
   if (!missing?.resembles) return "";

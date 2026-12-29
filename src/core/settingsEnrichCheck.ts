@@ -26,7 +26,11 @@ import { expandNameVariants } from "./termIndex";
 import { normalizeName, sharedNameParts } from "./characterMerge";
 import { evidencePhrases } from "./groundedEvidence";
 import type { ExcerptSource } from "./mentionExcerpts";
-import { missingNarratorNote, provisionalNarratorFirstPerson } from "./missingNarrator";
+import {
+  missingNarratorNote,
+  provisionalNarratorFirstPerson,
+  withoutNarratorEcho,
+} from "./missingNarrator";
 
 /**
  * 「AIで再読込」（P-20、設計書6.31.1）の材料と検算の、`vscode` の要らない部分
@@ -251,13 +255,19 @@ export function checkEnrichProposals(input: {
   let speechEchoes = 0;
   const speechUnspokenFirstPersons: string[] = [];
   const foreignChanges: EnrichCheckResult["foreignChanges"] = [];
+  const unnamedNarrator =
+    input.kind === "character" && provisionalNarratorFirstPerson(input.record as Character) !== null;
   const foreign =
     input.kind === "character" && input.sources
       ? foreignChangePhrases(input.record as Character, input.sources)
       : [];
 
   for (const field of enrichableFields(input.kind, input.customFields)) {
-    const proposed = clampEnrichField(field, input.parsed[field.key]);
+    const answered = withoutAbsenceSentences(clampEnrichField(field, input.parsed[field.key]));
+    const proposed =
+      unnamedNarrator && (field.key === "summary" || field.key === "role")
+        ? withoutNarratorEcho(answered)
+        : answered;
     if (!proposed) continue;
     /*
       **口調は、抽出と同じ見張りで指示の写しを落とす**（2026-09-26。
@@ -331,6 +341,24 @@ export function checkEnrichProposals(input: {
     foreignChanges,
   };
 }
+
+/**
+ * 「本文からは確認できません」のような、書いてないことを言うだけの文を外す。何も残らなければ空文字。
+ *
+ * null を返す決まりなのに、gemma4 の e4b・26b とも文で返すことがある（2026-12-29 の測り）。
+ * 本文や抜粋のことだと書いてある文だけを見る——「行方は不明」「素性は不明」は作中の事実である
+ */
+export function withoutAbsenceSentences(text: string): string {
+  if (!ABSENCE.test(text)) return text;
+  return text
+    .split(/(?<=[。\n])/u)
+    .filter((sentence) => !ABSENCE.test(sentence))
+    .join("")
+    .replace(/^(ただし|なお|しかし)、/u, "")
+    .trim();
+}
+const ABSENCE =
+  /(本文|抜粋).{0,40}(不明|見当たりません|見当たらない|(確認|特定)(でき|出来)(ません|ない)|読み取れ(ません|ない)|(記載|記述|描写)(は|が)?(なし|ありません|ない))/u;
 
 /** 変化の値を語句へ割る区切り（句読点・括弧・中黒・空白） */
 const PHRASE_SEPARATOR = /[。、，,．.（）()「」『』【】・\s]+/u;

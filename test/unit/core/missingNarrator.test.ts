@@ -5,6 +5,7 @@ import {
   findMissingNarrator,
   provisionalNarratorExcerpts,
   provisionalNarratorFirstPerson,
+  withoutNarratorEcho,
 } from "../../../src/core/missingNarrator";
 import { describeEnrichTarget } from "../../../src/core/settingsEnrichCheck";
 import type { ExcerptSource } from "../../../src/core/mentionExcerpts";
@@ -100,6 +101,17 @@ describe("仮の名前の語り手の読み直し", () => {
     expect(provisionalNarratorFirstPerson(narrator)).toBe("僕");
     const excerpts = provisionalNarratorExcerpts("僕", BOKU);
     expect(new Set(excerpts.map((excerpt) => excerpt.label))).toEqual(new Set(["第1話", "第2話"]));
+  });
+
+  test.each([
+    ["語り手（僕）。地の文を一人称「僕」で語る視点人物。科学の知識を背景に周囲を考察する。", "科学の知識を背景に周囲を考察する。"],
+    ["語り手であり、冒険者。仙郷出身。", "冒険者。仙郷出身。"],
+    ["語り手。物語の語り手であり、出来事を回想する視点人物。", ""],
+    ["地の文の語り手（わたし）", ""],
+    ["語り手、文佳の守護霊", "文佳の守護霊"],
+    ["少女の守護霊として振る舞う語り手。", "少女の守護霊として振る舞う語り手。"],
+  ])("語り手だというだけの文は値にしない：%s", (answer, kept) => {
+    expect(withoutNarratorEcho(answer)).toBe(kept);
   });
 
   test("名前を付け直したら、ほかの人物と同じ扱い", () => {
