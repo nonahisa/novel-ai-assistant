@@ -110,6 +110,38 @@ export interface SketchPosition {
   y: number;
 }
 
+/**
+ * 略図のどこに置く場所か（設計書6.93.11）。
+ *
+ * area：町・土地・公園など／building：建物（中の図を持つ）／inside：建物の中／
+ * grounds：敷地の中で、建物の外／terrain：川・山など／none：図に出さない物
+ */
+export const LOCATION_PLACEMENT_KINDS = [
+  "area",
+  "building",
+  "inside",
+  "grounds",
+  "terrain",
+  "none",
+] as const;
+
+export type LocationPlacementKind = (typeof LOCATION_PLACEMENT_KINDS)[number];
+
+export interface LocationPlacement {
+  /**
+   * `LOCATION_PLACEMENT_KINDS` のどれか。**知らない値も、止めずにそのまま持つ**——
+   * あとのバージョンが種類を足したとき、古いバージョンがその場所を読めなくなるのを防ぐ。
+   * 使う側は「まだ分けていない」と扱う（`core/locationPlacement.ts`）
+   */
+  kind: string;
+  /** 階。本文の言い方のまま（「三階」「屋上」）。分からなければ null */
+  floor: string | null;
+  /** 種類や階の根拠にした本文の一続きの字。作者が決めたものは null */
+  evidence: string | null;
+  /** 作者が決めた。AIで書き換えない */
+  authorLocked: boolean;
+}
+
 export interface Location {
   schemaVersion: string;
   id: string;
@@ -141,6 +173,11 @@ export interface Location {
    * **置いていなければキーごと持たない**（`relations` と同じ形）
    */
   sketchPosition?: SketchPosition;
+  /**
+   * 略図の外の図・中の図のどちらに置くか（設計書6.93.11）。**作者が決めた分だけを持つ**
+   * （名前からの見立ては保存しない）。決めていなければキーごと持たない
+   */
+  placement?: LocationPlacement;
   appearedChapters: number[];
   status: "登場済み" | "未登場";
   spoilerLevel: "public" | "staff_only" | "author_only";
@@ -289,6 +326,7 @@ export function parseLocation(raw: unknown): Location {
   const conflicts = parseConflicts(value.conflicts);
   const relations = parseLocationRelations(value.relations);
   const sketchPosition = parseSketchPosition(value.sketchPosition);
+  const placement = parseLocationPlacement(value.placement);
 
   // 追加項目の値は検証してから持たせる。`...value` のまま通すと、
   // 数値などの壊れた値が検証を素通りする
@@ -303,6 +341,7 @@ export function parseLocation(raw: unknown): Location {
           conflicts,
           relations,
           aiNotes: parseAiNotes(value.aiNotes),
+          ...(placement ? { placement } : {}),
         } as Partial<Location>),
         sketchPosition
       ),
@@ -332,6 +371,26 @@ export function parseSketchPosition(value: unknown): SketchPosition | undefined 
     }
   }
   return { x: position.x as number, y: position.y as number };
+}
+
+/**
+ * 略図のどこに置くかを検証する。形が壊れていれば直さずに止める（実装ルール2）。
+ * 知らない種類と知らない欄は、値を消さずにそのまま持つ（あとのバージョンが足した分）
+ */
+export function parseLocationPlacement(value: unknown): LocationPlacement | undefined {
+  if (value === undefined) return undefined;
+  const placement = objectValue(value, "placement");
+  requireNonEmptyString(placement.kind, "placement.kind");
+  optionalNullableString(placement.floor, "placement.floor");
+  optionalNullableString(placement.evidence, "placement.evidence");
+  optionalBoolean(placement.authorLocked, "placement.authorLocked");
+  return {
+    ...placement,
+    kind: placement.kind as string,
+    floor: (placement.floor as string | null | undefined) ?? null,
+    evidence: (placement.evidence as string | null | undefined) ?? null,
+    authorLocked: (placement.authorLocked as boolean | undefined) ?? false,
+  };
 }
 
 /**

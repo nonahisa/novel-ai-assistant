@@ -23,6 +23,7 @@ const MORE_LABELS: Readonly<Record<string, string>> = {
   narrates: "語り手の印",
   aiNotes: "AIの掘り下げ",
   sketchPosition: "見取り図の位置",
+  placement: "見取り図での種類と階",
   spoilerLevel: "ネタバレの段階",
   icon: "アイコン",
   iconSource: "アイコン",

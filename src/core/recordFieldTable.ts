@@ -163,6 +163,8 @@ export const RECORD_FIELDS: Readonly<Record<string, FieldRule>> = {
   },
   // 見取り図で置いた位置
   sketchPosition: AUTHOR,
+  // 見取り図のどこに置くか（建物の中・敷地・階）
+  placement: AUTHOR,
   spoilerLevel: AUTHOR,
   icon: AUTHOR,
   iconSource: AUTHOR,

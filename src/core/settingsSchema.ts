@@ -509,6 +509,19 @@ export function locationSchema(): Record<string, unknown> {
         y: { type: "number" },
       },
     },
+    // 略図のどこに置くか（設計書6.93.11）。種類は表で縛らない（読み込みと同じ）
+    placement: {
+      type: "object",
+      description:
+        "略図のどこに置くか。kind は area（外）・building（建物）・inside（建物の中）・grounds（敷地の中）・terrain（地形）・none（図に出さない）。作者の値で、AIの抽出では書き換えない",
+      required: ["kind"],
+      properties: {
+        kind: { type: "string" },
+        floor: { type: ["string", "null"] },
+        evidence: { type: ["string", "null"] },
+        authorLocked: { type: "boolean" },
+      },
+    },
     // 位置関係（設計書6.93.2）。手で書くときに全部の欄を書かせない
     // （読み込みが既定値で補う。種類と相手だけは補えない）
     relations: {

@@ -183,6 +183,11 @@ export interface LocationSketch {
 export interface LocationSketchOptions {
   /** 起点に選び直した場所。その場所の島でだけ効く */
   origin?: string | null;
+  /**
+   * 外の図に出さない場所（建物の中・敷地・図に出さない物。`hiddenFromOutside`）。
+   * 食い違いは全部の場所で調べる（番号が提案パネルの行と結ばれているため）
+   */
+  hidden?: ReadonlySet<string>;
 }
 
 /* ── 組み立て ─────────────────────────────────────── */
@@ -235,6 +240,7 @@ export function buildLocationSketch(
   const order = new Map(locations.map((location, index) => [location.id, index]));
   const byId = new Map(locations.map((location) => [location.id, location]));
   const unused: SketchUnused[] = [];
+  const hidden = options.hidden ?? new Set<string>();
 
   /* 1. 組ごとの手がかりを集める */
   const pairs = new Map<string, Pair>();
@@ -264,6 +270,17 @@ export function buildLocationSketch(
         continue;
       }
       if (target === location.id) continue;
+      if (hidden.has(location.id) || hidden.has(target)) {
+        // 建物の中どうし・「〜の中」は、中の図が受け持つ。外と中にまたがる位置だけは、描けないと知らせる
+        if (relation.kind !== "within" && hidden.has(location.id) !== hidden.has(target)) {
+          unused.push({
+            locationId: location.id,
+            text,
+            reason: "片方が建物の中か敷地の場所なので、外の図には線を引いていません",
+          });
+        }
+        continue;
+      }
       const statement = statementOf(location, relation, text);
       statementOrder += 1;
       const chapter = relation.chapters.length > 0 ? Math.max(...relation.chapters) : -1;
@@ -311,7 +328,7 @@ export function buildLocationSketch(
       }
     }
     const region = regionStatement(location, resolver);
-    if (region) withins.push({ child: location.id, parent: region.targetKey });
+    if (region && !hidden.has(location.id) && !hidden.has(region.targetKey)) withins.push({ child: location.id, parent: region.targetKey });
   }
 
   /* 2. 機械照合の食い違い（並びは照合と同じ。提案パネルの行と結ぶ鍵になる） */
@@ -541,6 +558,7 @@ export function buildLocationSketch(
   /* 5. 作者が置いた位置を重ねる（計算は作者の位置を見ずに済ませてある） */
   const shelf: Array<{ id: string; name: string }> = [];
   for (const location of locations) {
+    if (hidden.has(location.id)) continue;
     const position = location.sketchPosition;
     const point = points.get(location.id);
     if (position) {

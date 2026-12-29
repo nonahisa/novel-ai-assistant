@@ -13,6 +13,9 @@ import { reportFocusWithoutPointerScript } from "./focusReportScript";
  * ある。ここで変えるのは、作者が点を引っ張っている間の見た目だけで、
  * 離したら位置を拡張機能へ返して保存してもらう。
  *
+ * 画面は2枚ある（6.93.11）：外の図（町・土地・建物。SVG）と、建物ごとの中の図（階の段と敷地。
+ * HTML の札）。中の図の札を別の段へ引くと、階と建物を作者の答えとして保存してもらう。
+ *
  * 見た目は決まった位置と決まらない位置を分けることだけに使う：
  * 決まった位置は塗った点、仮に置いた位置は点線の丸、作者が置いた点には
  * 小さな四角の印。線は決まった線だけ実線で、食い違いは赤。
@@ -175,13 +178,57 @@ svg#sketch.panning { cursor: grabbing; }
 .s-name.s-unsettled { fill: var(--vscode-descriptionForeground); }
 .s-point.s-selected .s-dot { stroke: var(--vscode-focusBorder); stroke-width: 2.5; stroke-dasharray: none; }
 .s-shelf-label { fill: var(--vscode-descriptionForeground); font-size: calc(13px * var(--u, 1)); }
+.s-dot.s-terrain { fill-opacity: 0.45; }
+/* 建物の中の図 */
+#inside { flex: 1; overflow: auto; padding: 14px 16px; display: none; }
+#inside.shown { display: block; }
+.i-cols { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.i-house { flex: 3 1 320px; min-width: 0; border: 1.5px solid var(--novelai-location); border-radius: 6px; overflow: hidden; }
+.i-grounds { flex: 1 1 180px; min-width: 0; border: 1.5px dashed var(--novelai-location); border-radius: 6px; }
+.i-row { display: flex; border-top: 1px solid var(--vscode-panel-border); min-height: 52px; }
+.i-row:first-child { border-top: none; }
+.i-floor { width: 6.5em; flex: none; padding: 10px 8px; color: var(--vscode-descriptionForeground); border-right: 1px solid var(--vscode-panel-border); overflow-wrap: anywhere; }
+.i-rooms { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; padding: 9px; align-content: flex-start; }
+.i-row.i-over, .i-grounds.i-over { background: var(--vscode-list-hoverBackground); }
+.i-title { padding: 8px 9px 0; color: var(--vscode-descriptionForeground); }
+button.i-chip {
+  background: var(--vscode-editor-background);
+  color: var(--vscode-foreground);
+  border: 1.2px solid var(--novelai-location);
+  border-radius: 4px;
+  padding: 5px 10px;
+  cursor: grab;
+  touch-action: none;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+button.i-chip:hover:enabled { background: var(--vscode-list-hoverBackground); }
+button.i-chip.i-guessed { border-style: dashed; }
+button.i-chip.i-selected { outline: 2px solid var(--vscode-focusBorder); outline-offset: 1px; }
+button.i-chip.i-moving { opacity: 0.75; position: relative; z-index: 2; pointer-events: none; cursor: grabbing; }
+.i-shelf { margin-top: 16px; }
+.i-shelf .i-rooms { padding: 6px 0; }
+.form-row { display: flex; align-items: center; gap: 6px; margin: 4px 0; }
+.form-row label { width: 3.5em; flex: none; color: var(--vscode-descriptionForeground); }
+.form-row select, .form-row input { flex: 1; min-width: 0; }
+input[type="text"] {
+  background: var(--vscode-input-background);
+  color: var(--vscode-input-foreground);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border));
+  font-family: inherit;
+  font-size: inherit;
+  padding: 2px 4px;
+}
 .s-shelf-line { stroke: var(--vscode-panel-border); stroke-dasharray: 2 4; }
 </style>
 </head>
 <body>
 <header>
   <h1 id="title">場所の略図</h1>
-  <label class="inline" for="origin">起点</label>
+  <button id="outside">外の図へ</button>
+  <label class="inline" for="place">建物の中</label>
+  <select id="place" title="中の図を見る建物"></select>
+  <label class="inline" for="origin" id="originLabel">起点</label>
   <select id="origin" title="図の起点にする場所。関係のいちばん多い場所が既定です"></select>
   <button id="fit" title="図の全体が欄にちょうど収まる大きさへ戻します">全体を合わせる</button>
 </header>
@@ -189,9 +236,11 @@ svg#sketch.panning { cursor: grabbing; }
   <main id="canvas">
     <div class="empty" id="empty"></div>
     <svg id="sketch" xmlns="http://www.w3.org/2000/svg" preserveAspectRatio="xMidYMid meet"></svg>
+    <div id="inside"></div>
   </main>
   <aside id="side">
     <div id="selected"></div>
+    <div id="unplaced"></div>
     <div id="conflicts"></div>
     <div id="legend"></div>
     <div id="unused"></div>
@@ -210,6 +259,16 @@ const SHELF_STEP = 110;
 let view = null;
 /** 選んでいる点 */
 let selectedId = null;
+/** 中の図を見ている建物。null は外の図 */
+let insideId = null;
+const KIND_NAMES = [
+  ["area", "町・土地"],
+  ["building", "建物"],
+  ["inside", "建物の中"],
+  ["grounds", "敷地の中"],
+  ["terrain", "地形"],
+  ["none", "図に出さない"],
+];
 /** いま見せている範囲。null は全体を合わせる */
 let viewBox = null;
 /** 引っ張っている途中の点の位置（離すまで画面だけで動かす） */
@@ -223,6 +282,11 @@ const el = {
   origin: document.getElementById("origin"),
   fit: document.getElementById("fit"),
   svg: document.getElementById("sketch"),
+  outside: document.getElementById("outside"),
+  place: document.getElementById("place"),
+  originLabel: document.getElementById("originLabel"),
+  inside: document.getElementById("inside"),
+  unplaced: document.getElementById("unplaced"),
   empty: document.getElementById("empty"),
   selected: document.getElementById("selected"),
   conflicts: document.getElementById("conflicts"),
@@ -383,8 +447,10 @@ function draw() {
   el.svg.textContent = "";
   if (!view) return;
   const sketch = view.sketch;
+  if (insideId) return;
   const nothing = sketch.points.length === 0 && sketch.shelf.length === 0;
-  el.empty.textContent = view.emptyMessage;
+  el.empty.textContent = view.emptyMessage ||
+    "外の図に出す場所がありません。「建物の中」で建物を選ぶか、右の一覧から場所を選んで種類を決めてください。";
   el.empty.style.display = nothing ? "block" : "none";
   el.svg.style.display = nothing ? "none" : "block";
   applyViewBox();
@@ -402,7 +468,8 @@ function draw() {
   const FRAME_SIZE = px(13);
   /** 置いた字と点の箱（重ならない置き場を選ぶため） */
   const occupied = [];
-  const dotRadius = Math.max(7, px(5));
+  // 場所が少ないと図が拡大される。点だけが名前より大きくならないように、画面での大きさに上限を置く
+  const dotRadius = Math.min(Math.max(7, px(5)), px(8));
 
   for (const frame of sketch.frames) {
     layerFrames.appendChild(svgEl("rect", {
@@ -435,7 +502,10 @@ function draw() {
   }
   // 名前を先に置く（線の字より名前を読めることを優先する）
   for (const item of pointsToDraw) {
-    const width = textWidth(item.name, NAME_SIZE);
+    // 中に場所がある建物は、名前の後ろに数を添える（押すと中の図へ移る）
+    const inner = insideCount(item.id);
+    item.shown = inner > 0 ? item.name + "（中 " + inner + "）" : item.name;
+    const width = textWidth(item.shown, NAME_SIZE);
     item.label = placeText(occupied, nameCandidates(item.pos, width, NAME_SIZE), width, NAME_SIZE);
   }
 
@@ -503,13 +573,24 @@ function draw() {
       "data-id": item.id,
       "data-kind": item.onShelf ? "shelf" : "point",
     });
-    group.appendChild(svgEl("circle", { class: "s-dot " + classes, cx: item.pos.x, cy: item.pos.y, r: dotRadius }));
+    const kind = placeOf(item.id).kind;
+    const building = buildingOf(item.id);
+    if (building) {
+      group.appendChild(svgEl("rect", {
+        class: "s-dot s-building " + classes, x: item.pos.x - dotRadius, y: item.pos.y - dotRadius,
+        width: dotRadius * 2, height: dotRadius * 2, rx: dotRadius * 0.25,
+      }));
+    } else {
+      group.appendChild(svgEl("circle", {
+        class: "s-dot " + (kind === "terrain" ? "s-terrain " : "") + classes, cx: item.pos.x, cy: item.pos.y, r: dotRadius,
+      }));
+    }
     if (authorPlaced) {
       group.appendChild(svgEl("rect", {
         class: "s-author-mark", x: item.pos.x + dotRadius - px(1), y: item.pos.y - dotRadius - px(4), width: px(5), height: px(5),
       }));
     }
-    group.appendChild(svgEl("text", { class: "s-name" + (settled ? "" : " s-unsettled"), x: item.label.x, y: item.label.y }, item.name));
+    group.appendChild(svgEl("text", { class: "s-name" + (settled ? "" : " s-unsettled"), x: item.label.x, y: item.label.y }, item.shown));
     group.appendChild(svgEl("title", {}, tip));
     layerPoints.appendChild(group);
   }
@@ -522,34 +603,289 @@ function draw() {
   };
 }
 
+function placeOf(id) {
+  return view.arrangement.places.find(function (p) { return p.id === id; }) || { id: id, kind: null, floor: null, building: null, guessed: true };
+}
+
+function buildingOf(id) {
+  return view.arrangement.buildings.find(function (b) { return b.id === id; }) || null;
+}
+
+function insideCount(id) {
+  return view.arrangement.places.filter(function (p) { return p.building === id; }).length;
+}
+
+function openInside(id) {
+  insideId = id;
+  selectedId = id;
+  drawAll();
+}
+
+function openOutside() {
+  insideId = null;
+  viewBox = null;
+  drawAll();
+}
+
+/** 場所の札。押すと選び、引くと段を移せる */
+function chip(place) {
+  const node = htmlEl("button", "i-chip" + (place.guessed ? " i-guessed" : "") + (selectedId === place.id ? " i-selected" : ""), place.name);
+  node.setAttribute("data-id", place.id);
+  node.title = place.guessed ? "名前と関係からの見立てです。引っ張って別の段へ移すと、その場所に決まります" : "作者が決めた場所です。引っ張って別の段へ移せます";
+  let start = null;
+  const clear = function () {
+    for (const over of el.inside.querySelectorAll(".i-over")) over.classList.remove("i-over");
+  };
+  const targetAt = function (event) {
+    const under = document.elementFromPoint(event.clientX, event.clientY);
+    return under && under.closest ? under.closest("[data-drop]") : null;
+  };
+  const stop = function () {
+    start = null;
+    node.classList.remove("i-moving");
+    node.style.transform = "";
+    clear();
+  };
+  node.addEventListener("pointerdown", function (event) {
+    if (event.button !== 0) return;
+    start = { x: event.clientX, y: event.clientY, moved: false };
+    node.setPointerCapture(event.pointerId);
+  });
+  node.addEventListener("pointermove", function (event) {
+    if (!start) return;
+    const dx = event.clientX - start.x;
+    const dy = event.clientY - start.y;
+    if (!start.moved && Math.abs(dx) + Math.abs(dy) <= 4) return;
+    start.moved = true;
+    node.classList.add("i-moving");
+    node.style.transform = "translate(" + dx + "px, " + dy + "px)";
+    clear();
+    const target = targetAt(event);
+    if (target) target.classList.add("i-over");
+  });
+  node.addEventListener("pointerup", function (event) {
+    if (!start) return;
+    const moved = start.moved;
+    const target = moved ? targetAt(event) : null;
+    stop();
+    if (!moved) return;
+    node.setAttribute("data-dragged", "1");
+    if (!target) return;
+    const grounds = target.getAttribute("data-drop") === "grounds";
+    const floor = target.getAttribute("data-floor");
+    const kind = grounds ? "grounds" : "inside";
+    if (place.kind === kind && place.building === insideId && (grounds || (place.floor || "") === floor)) return;
+    selectedId = place.id;
+    vscode.postMessage({ type: "place", id: place.id, kind: kind, floor: grounds ? null : floor || null, building: insideId });
+  });
+  node.addEventListener("pointercancel", stop);
+  // 押した（キーの Enter も）ときは選ぶだけ。引いたあとに続く click では選び直さない
+  node.addEventListener("click", function () {
+    if (node.getAttribute("data-dragged")) { node.removeAttribute("data-dragged"); return; }
+    selectedId = selectedId === place.id ? null : place.id;
+    drawInside();
+    drawSide();
+    const again = el.inside.querySelector('[data-id="' + place.id + '"]');
+    if (again) again.focus();
+  });
+  return node;
+}
+
+function drawInside() {
+  el.inside.textContent = "";
+  const building = insideId ? buildingOf(insideId) : null;
+  if (!building) return;
+  const cols = htmlEl("div", "i-cols");
+  const house = htmlEl("div", "i-house");
+  const addRow = function (floor, label) {
+    const row = htmlEl("div", "i-row");
+    row.setAttribute("data-drop", "floor");
+    row.setAttribute("data-floor", floor.label || "");
+    const head = htmlEl("div", "i-floor");
+    if (floor.locationId) {
+      const link = htmlEl("button", "link", label);
+      link.addEventListener("click", function () { selectedId = floor.locationId; drawInside(); drawSide(); });
+      head.appendChild(link);
+    } else head.textContent = label;
+    row.appendChild(head);
+    const rooms = htmlEl("div", "i-rooms");
+    for (const room of floor.rooms) rooms.appendChild(chip(room));
+    row.appendChild(rooms);
+    house.appendChild(row);
+  };
+  let hasUnknown = false;
+  for (const floor of building.floors) {
+    if (!floor.label) hasUnknown = true;
+    addRow(floor, floor.label || "階が不明");
+  }
+  // 札を戻す先が要るので、空でも置く
+  if (!hasUnknown) addRow({ label: null, locationId: null, rooms: [] }, "階が不明");
+  cols.appendChild(house);
+  const grounds = htmlEl("div", "i-grounds");
+  grounds.setAttribute("data-drop", "grounds");
+  grounds.appendChild(htmlEl("div", "i-title", "敷地"));
+  const outdoor = htmlEl("div", "i-rooms");
+  for (const place of building.grounds) outdoor.appendChild(chip(place));
+  grounds.appendChild(outdoor);
+  cols.appendChild(grounds);
+  el.inside.appendChild(cols);
+  if (view.arrangement.homeless.length > 0) {
+    const shelf = htmlEl("div", "i-shelf");
+    shelf.appendChild(htmlEl("div", "sub", "どの建物か不明（引っ張って、この建物の段か敷地へ置けます）"));
+    const rooms = htmlEl("div", "i-rooms");
+    for (const place of view.arrangement.homeless) rooms.appendChild(chip(place));
+    shelf.appendChild(rooms);
+    el.inside.appendChild(shelf);
+  }
+}
+
+function drawPlaces() {
+  const outdoors = !insideId;
+  el.outside.style.display = outdoors ? "none" : "";
+  el.originLabel.style.display = el.origin.style.display = el.fit.style.display = outdoors ? "" : "none";
+  el.svg.style.display = outdoors ? "block" : "none";
+  if (!outdoors) el.empty.style.display = "none";
+  el.inside.classList.toggle("shown", !outdoors);
+  el.place.textContent = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = view.arrangement.buildings.length === 0 ? "建物がありません" : "選んでください";
+  el.place.appendChild(none);
+  for (const building of view.arrangement.buildings) {
+    const option = document.createElement("option");
+    option.value = building.id;
+    option.textContent = building.name + "（" + insideCount(building.id) + "）";
+    el.place.appendChild(option);
+  }
+  el.place.disabled = view.arrangement.buildings.length === 0;
+  el.place.value = insideId || "";
+}
+
+/** 種類・建物・階を決める欄 */
+function placementForm(id) {
+  const place = placeOf(id);
+  const box = htmlEl("div");
+  box.appendChild(htmlEl("h3", "", place.guessed ? "種類（名前と関係からの見立て。まだ確かめていません）" : "種類（作者が決めた）"));
+  const field = function (label, control, key) {
+    const row = htmlEl("div", "form-row");
+    control.id = "place-" + key;
+    const name = htmlEl("label", "", label);
+    name.setAttribute("for", control.id);
+    row.appendChild(name);
+    row.appendChild(control);
+    box.appendChild(row);
+    return row;
+  };
+  const choose = function (entries, value) {
+    const select = document.createElement("select");
+    for (const entry of entries) {
+      const option = document.createElement("option");
+      option.value = entry[0];
+      option.textContent = entry[1];
+      select.appendChild(option);
+    }
+    select.value = value;
+    return select;
+  };
+  const kind = choose((place.kind ? [] : [["", "分かりません"]]).concat(KIND_NAMES), place.kind || "");
+  field("種類", kind, "kind");
+  const building = choose([["", "分かりません"]].concat(
+    view.arrangement.buildings.filter(function (b) { return b.id !== id; }).map(function (b) { return [b.id, b.name]; })
+  ), place.building || "");
+  const buildingRow = field("建物", building, "building");
+  const floor = document.createElement("input");
+  floor.type = "text";
+  floor.value = place.floor || "";
+  floor.placeholder = "三階、屋上、地下など";
+  const floorRow = field("階", floor, "floor");
+  const actions = htmlEl("div", "actions");
+  const save = htmlEl("button", "", "この種類に決定");
+  save.addEventListener("click", function () {
+    vscode.postMessage({ type: "place", id: id, kind: kind.value, floor: floor.value || null, building: building.value || null });
+  });
+  actions.appendChild(save);
+  if (!place.guessed) {
+    const reset = htmlEl("button", "", "見立てに戻す");
+    reset.addEventListener("click", function () { vscode.postMessage({ type: "resetPlacement", id: id }); });
+    actions.appendChild(reset);
+  }
+  box.appendChild(actions);
+  const refresh = function () {
+    buildingRow.style.display = kind.value === "inside" || kind.value === "grounds" ? "" : "none";
+    floorRow.style.display = kind.value === "inside" ? "" : "none";
+    save.disabled = kind.value === "";
+  };
+  kind.addEventListener("change", refresh);
+  refresh();
+  return box;
+}
+
+/** 外の図にも中の図にも出ない場所。ここから選んで種類を決める */
+function drawUnplaced() {
+  el.unplaced.textContent = "";
+  const list = function (title, places) {
+    if (places.length === 0) return;
+    el.unplaced.appendChild(htmlEl("h3", "", title + "（" + places.length + "件）"));
+    for (const place of places) {
+      const row = htmlEl("div", "side-row");
+      const link = htmlEl("button", "link", place.name);
+      link.setAttribute("data-unplaced", place.id);
+      link.addEventListener("click", function () { selectedId = place.id; draw(); drawInside(); drawSide(); });
+      row.appendChild(link);
+      el.unplaced.appendChild(row);
+    }
+  };
+  if (!insideId) list("どの建物か不明", view.arrangement.homeless);
+  list("図に出さない場所", view.arrangement.omitted);
+}
+
+function drawAll() {
+  drawPlaces();
+  if (insideId) drawInside();
+  else drawFitted();
+  drawSide();
+}
+
 function drawSide() {
   const sketch = view.sketch;
   // 選んでいる点
   el.selected.textContent = "";
   const point = sketch.points.find(function (p) { return p.id === selectedId; });
   const onShelf = sketch.shelf.find(function (s) { return s.id === selectedId; });
-  if (point || onShelf) {
-    el.selected.appendChild(htmlEl("h2", "", (point || onShelf).name));
-    el.selected.appendChild(htmlEl("div", "sub",
+  const chosen = view.locations.find(function (l) { return l.id === selectedId; });
+  if (chosen) {
+    el.selected.appendChild(htmlEl("h2", "", chosen.name));
+    if (!insideId && (point || onShelf)) el.selected.appendChild(htmlEl("div", "sub",
       point ? (point.authorPlaced ? "作者が置いた位置です。" : point.settled ? "方角と距離で決まった位置です。" : "仮に置いた位置です（方角か距離が足りません）。")
         : "位置の手がかりがありません。引っ張って図へ置けます。"));
     const actions = htmlEl("div", "actions");
     const open = htmlEl("button", "", "場所の資料を開く");
     open.addEventListener("click", function () { vscode.postMessage({ type: "openRecord", id: selectedId }); });
     actions.appendChild(open);
-    if (point) {
+    if (!insideId && buildingOf(selectedId)) {
+      const enter = htmlEl("button", "", "建物の中を見る");
+      enter.addEventListener("click", function () { openInside(selectedId); });
+      actions.appendChild(enter);
+    }
+    if (point && !insideId) {
       const origin = htmlEl("button", "", "ここを起点にする");
       origin.addEventListener("click", function () { vscode.postMessage({ type: "origin", id: selectedId }); });
       actions.appendChild(origin);
     }
-    if (point && point.authorPlaced) {
+    if (point && point.authorPlaced && !insideId) {
       const reset = htmlEl("button", "", "置いた位置を外す");
       reset.title = "作者が置いた位置を外し、関係から決めた位置へ戻します";
       reset.addEventListener("click", function () { vscode.postMessage({ type: "resetPosition", id: selectedId }); });
       actions.appendChild(reset);
     }
     el.selected.appendChild(actions);
+    el.selected.appendChild(placementForm(selectedId));
+    if (chosen.relations.length > 0) {
+      el.selected.appendChild(htmlEl("h3", "", "位置関係"));
+      for (const text of chosen.relations) el.selected.appendChild(htmlEl("div", "side-row", text));
+    }
   }
+  drawUnplaced();
 
   // 食い違い
   el.conflicts.textContent = "";
@@ -569,7 +905,13 @@ function drawSide() {
   // 凡例
   el.legend.textContent = "";
   el.legend.appendChild(htmlEl("h3", "", "見方"));
-  const rows = [
+  const rows = insideId ? [
+    ["点線の枠", "名前と関係からの見立て（まだ確かめていない）"],
+    ["実線の枠", "作者が決めた場所"],
+    ["敷地", "建物の外で、敷地の中にある場所"],
+  ] : [
+    ["四角", "建物（中に場所があれば、押すと中の図へ）"],
+    ["薄い点", "地形"],
     ["塗った点", "方角と距離で決まった位置"],
     ["点線の丸", "仮に置いた位置（方角か距離が足りない・換算した）"],
     ["点の右上の四角", "作者が引っ張って置いた位置"],
@@ -589,6 +931,9 @@ function drawSide() {
     table.appendChild(tr);
   }
   el.legend.appendChild(table);
+  el.unused.textContent = "";
+  el.notice.textContent = view.warning || "";
+  if (insideId) return;
   el.legend.appendChild(htmlEl("div", "sub",
     "関係でつながらない場所どうしは、離れた塊（島）として横に並べています。島どうしの距離や向きには意味がありません。"));
   if (sketch.conversions) {
@@ -604,7 +949,6 @@ function drawSide() {
   }
 
   // 使えなかった関係
-  el.unused.textContent = "";
   if (sketch.unused.length > 0) {
     el.unused.appendChild(htmlEl("h3", "", "略図に使えなかった関係"));
     for (const entry of sketch.unused) {
@@ -614,8 +958,6 @@ function drawSide() {
       el.unused.appendChild(row);
     }
   }
-
-  el.notice.textContent = view.warning || "";
 }
 
 function drawOrigin() {
@@ -625,7 +967,8 @@ function drawOrigin() {
   auto.value = "";
   auto.textContent = "関係のいちばん多い場所";
   el.origin.appendChild(auto);
-  for (const entry of view.locations) {
+  // 起点にできるのは、外の図に出ている場所だけ
+  for (const entry of view.sketch.points) {
     const option = document.createElement("option");
     option.value = entry.id;
     option.textContent = entry.name;
@@ -696,6 +1039,9 @@ el.svg.addEventListener("pointerup", function () {
       selectedId = done.id;
       vscode.postMessage({ type: "move", id: done.id, x: done.x, y: done.y });
       pending = done;
+    } else if (insideCount(done.id) > 0) {
+      openInside(done.id);
+      return;
     } else {
       selectedId = selectedId === done.id ? null : done.id;
     }
@@ -731,7 +1077,13 @@ el.fit.addEventListener("click", function () {
 
 // 窓の大きさが変わると、図の1単位の画素も変わる。字の大きさを保つために描き直す
 window.addEventListener("resize", function () {
-  if (view) drawFitted();
+  if (view && !insideId) drawFitted();
+});
+
+el.outside.addEventListener("click", openOutside);
+el.place.addEventListener("change", function () {
+  if (el.place.value) openInside(el.place.value);
+  else openOutside();
 });
 
 el.origin.addEventListener("change", function () {
@@ -743,12 +1095,16 @@ window.addEventListener("message", function (event) {
   if (!message || message.type !== "sketch") return;
   view = message.data;
   pending = null;
-  if (view.focusId) selectedId = view.focusId;
+  if (view.focusId) {
+    selectedId = view.focusId;
+    // 建物の中の場所なら、その建物の中の図を開いて示す
+    insideId = placeOf(selectedId).building;
+  }
+  if (insideId && !buildingOf(insideId)) insideId = null;
   if (selectedId && !view.locations.some(function (l) { return l.id === selectedId; })) selectedId = null;
   el.title.textContent = view.title;
   drawOrigin();
-  drawFitted();
-  drawSide();
+  drawAll();
 });
 
 vscode.postMessage({ type: "ready" });
