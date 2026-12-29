@@ -44,12 +44,12 @@ async function picked(h: Harness): Promise<string> {
   const seen = await h.view.evaluate(() => {
     const write = document.getElementById("write") as HTMLTextAreaElement;
     return {
-      painted: Array.from(document.querySelectorAll("#rline .rl-sel"), (span) => span.textContent).join(""),
+      painted: Array.from(document.querySelectorAll("#rline [data-i].rl-sel"), (span) => span.textContent).join(""),
       write: write.value.slice(write.selectionStart, write.selectionEnd),
     };
   });
-  expect(seen.painted, "色の付いた字と、打つ面の選択が同じ").toBe(seen.write);
-  return seen.painted;
+  expect(seen.painted, "色の付いた字と、打つ面の選択が同じ").toBe(seen.write.replace(/\{\{(.+?)\}\}/g, "$1"));
+  return seen.write;
 }
 const caretAt = (h: Harness): Promise<number> =>
   h.view.evaluate(() => (document.getElementById("write") as HTMLTextAreaElement).selectionStart);

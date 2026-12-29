@@ -931,7 +931,7 @@ body.vertical #compose .dash[data-joined] {
    （面の向きを切り替えるたびに組み直さなくてよい）。 */
 body.vertical .tcy { text-combine-upright: all; }
 /* 圏点は読み物と同じ出し方（em.emph と同じ指定を分け合う） */
-#compose .emphasis {
+#compose .emphasis, #rline .rl-em {
   font-style: normal;
   text-emphasis: filled dot;
   -webkit-text-emphasis: filled dot;
@@ -5044,13 +5044,6 @@ ${SAVE_STATE_SOURCE}
   function viewMeasureRline(vertical) {
     if (!rlSession) return null;
     const length = rlSession.state().text.length;
-    /** その位置の字の span。サロゲートペアの後ろ半分は頭の span が持つ */
-    function spanAt(at) {
-      return (
-        rline.querySelector('[data-i="' + at + '"]') ||
-        (at > 0 ? rline.querySelector('[data-i="' + (at - 1) + '"]') : null)
-      );
-    }
     return {
       vertical: vertical,
       length: length,
@@ -5064,7 +5057,7 @@ ${SAVE_STATE_SOURCE}
           見えているかの判定も、送る先も変わらない
         */
         for (let i = clamped; i >= 0 && i >= clamped - 2; i--) {
-          const span = spanAt(i);
+          const span = rlSpanAt(i);
           if (!span) continue;
           const rect = span.getBoundingClientRect();
           if (rect.width > 0 || rect.height > 0) return rect;
@@ -11064,9 +11057,25 @@ ${RIGHT_IME_LINE_SOURCE}
     },
   });
 
+  /** 前に割った本文と、その塊（カーソルを動かすだけの描き直しで、全部の行を割り直さない） */
+  let rlChunked = { text: "", notation: "", chunks: [] };
+  /** 組んで見せるルビ・傍点の並び。記法の読み分けは組んで書く面と同じ composeParts を使い、写しを置かない */
+  function rlChunks(text) {
+    if (rlChunked.text !== text || rlChunked.notation !== composeNotation) {
+      const partsOf = function (line) { return composeParts(line, composeNotation); };
+      rlChunked = { text: text, notation: composeNotation, chunks: rlChunksOf(text, partsOf) };
+    }
+    return rlChunked.chunks;
+  }
+
+  /** 押した所・列の移動の行き先。塊の中なら外の端へ（rlOutOfChunk） */
+  function rlOutside(at) {
+    return at === undefined ? at : rlOutOfChunk(rlChunks(rlSession.state().text), at);
+  }
+
   /** 縦中横にする字の並び（縦書きのときだけ）。規則は組んで書く面と同じ composeTcyRuns を使い、写しを置かない */
   function rlTcyRuns(text) {
-    return vertical !== false ? composeTcyRuns(text) : [];
+    return vertical !== false ? rlRunsOutside(composeTcyRuns(text), rlChunks(text)) : [];
   }
 
   /** どの面を使うかを選び直す。左のまま（既定）なら何もしない */
@@ -11125,7 +11134,7 @@ ${RIGHT_IME_LINE_SOURCE}
   function rlRender() {
     if (!rlSession) return;
     const state = rlSession.state();
-    rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text));
+    rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text), rlChunks(state.text));
     const picked = rlRangeOf(state);
     rline.classList.toggle("rl-ranged", picked.start !== picked.end);
     rlRepaintMark();
@@ -11157,6 +11166,11 @@ ${RIGHT_IME_LINE_SOURCE}
       const at = Number(span.dataset.i);
       return at < end && at + Number(span.dataset.n || "1") > start;
     });
+  }
+
+  /** その位置の字を受け持つ箱。縦中横のうしろの字・組んだ塊の印は、手前の箱が持つ。無ければ null */
+  function rlSpanAt(at) {
+    return rline.querySelector('[data-i="' + at + '"]') || rlSpansIn(at, at + 1)[0] || null;
   }
 
   function rlPaintMark() {
@@ -11580,10 +11594,8 @@ ${RIGHT_IME_LINE_SOURCE}
       if (rlContext !== context) return;
       const rects = [];
       for (let i = event.rangeStart; i < event.rangeEnd; i++) {
-        // 縦中横のうしろの字は、頭の字の span が持つ。引けないと画面の左上の空の箱を返し、候補の窓が飛ぶ
-        const span =
-          rline.querySelector('[data-i="' + i + '"]') ||
-          rline.querySelector('[data-i="' + (i - 1) + '"][data-n="2"]');
+        // 引けないと画面の左上の空の箱を返し、候補の窓が飛ぶ
+        const span = rlSpanAt(i);
         rects.push(span ? span.getBoundingClientRect() : new DOMRect());
       }
       context.updateCharacterBounds(event.rangeStart, rects);
@@ -11779,13 +11791,17 @@ ${RIGHT_IME_LINE_SOURCE}
           step,
           rlGoal && rlGoal.at === at ? rlGoal.along : null
         );
-        rlSession.moveCaret(moved.to, 0, extend);
+        rlSession.moveCaret(rlOutside(moved.to), 0, extend);
         rlGoal = { at: rlSession.state().selection, along: moved.goal };
       }
       event.preventDefault();
       return;
     }
     rlSession.key(kind, extend);
+    if (kind === "prevParagraph" || kind === "nextParagraph") {
+      const landed = rlSession.state().selection;
+      if (rlOutside(landed) !== landed) rlSession.moveCaret(rlOutside(landed), 0, extend);
+    }
     event.preventDefault();
   });
 
@@ -11811,9 +11827,9 @@ ${RIGHT_IME_LINE_SOURCE}
     if (span && span.textContent !== "\\n") {
       const r = span.getBoundingClientRect();
       const before = upright ? y < (r.top + r.bottom) / 2 : x < (r.left + r.right) / 2;
-      return Number(span.dataset.i) + (before ? 0 : Number(span.dataset.n || "1"));
+      return rlOutside(Number(span.dataset.i) + (before ? 0 : Number(span.dataset.n || "1")));
     }
-    return rlCaretFromPoint(rlReadBoxes(), x, y, upright);
+    return rlOutside(rlCaretFromPoint(rlReadBoxes(), x, y, upright));
   }
 
   function rlDragStep() {
@@ -11878,7 +11894,9 @@ ${RIGHT_IME_LINE_SOURCE}
     // 指のわずかなぶれで、選んだ語が縮まないように、引く動きにはしない
     rlDragEnd();
     const text = rlSession.state().text;
-    const range = event.detail === 2 ? rlWordAround(text, at) : rlParagraphAround(text, at);
+    // ルビ・傍点の上なら、塊をまるごと（頭の字は塊の頭の位置を持つ）
+    const chunk = rlChunkAt(rlChunks(text), span ? at + 0.5 : at);
+    const range = event.detail === 2 ? chunk || rlWordAround(text, at) : rlParagraphAround(text, at);
     rlSession.select(range.start, range.end);
   });
 
@@ -11888,7 +11906,7 @@ ${RIGHT_IME_LINE_SOURCE}
     if (onOwnScrollBar(event)) return;
     rlAdoptWrite();
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く
-    const to = rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false);
+    const to = rlOutside(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
     if (to === undefined) return;
     // 右クリック（Mac は Control+クリックも）は、選んだ範囲の上なら選びを残す（品書きがその範囲に効く）
     if (event.button === 2 || (RL_MAC && event.ctrlKey)) {
@@ -11976,7 +11994,7 @@ ${RIGHT_IME_LINE_SOURCE}
     if (refuseWhileReviewLocked()) return;
     rlAdoptWrite();
     const before = rlSession.state().text;
-    const spot = rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false);
+    const spot = rlOutside(rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false));
     rlMoveWhenSettled(function () {
       rline.focus();
       // 変換を確定して字が増減していたら、落とした点の字について行く

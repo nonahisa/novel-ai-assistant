@@ -74,8 +74,74 @@ function rlLineClassAt(state, index) {
   return classes.join(' ');
 }
 
-function rlEscape(ch) {
-  return ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : ch === '>' ? '&gt;' : ch;
+function rlEscape(text) {
+  return text.replace(/[&<>]/g, function (ch) { return ch === '&' ? '&amp;' : ch === '<' ? '&lt;' : '&gt;'; });
+}
+
+/**
+ * 組んで見せるルビ・傍点の並び：start・end は記法ごとの範囲、baseStart・baseEnd は親文字の範囲。
+ * 記法の読み分けは持たない——partsOf に組んで書く面の composeParts（1行を部品へ割る）を渡す。
+ * 読みが空の書きかけなどは、向こうが平文にするので、ここでも記法の字のまま出る
+ */
+function rlChunksOf(text, partsOf) {
+  const chunks = [];
+  let line = 0;
+  while (line <= text.length) {
+    const newline = text.indexOf('\\n', line);
+    const end = newline < 0 ? text.length : newline;
+    let at = line;
+    const parts = end > line ? partsOf(text.slice(line, end)) : [];
+    for (let k = 0; k < parts.length; k++) {
+      const part = parts[k];
+      if (part.kind !== 'text') {
+        const base = at + part.src.indexOf(part.base);
+        chunks.push({
+          start: at, end: at + part.src.length, baseStart: base, baseEnd: base + part.base.length,
+          ruby: part.kind === 'ruby', reading: part.reading,
+        });
+      }
+      at += part.src.length;
+    }
+    line = end + 1;
+  }
+  return chunks;
+}
+
+/** at を中に含む塊。端は含まない。無ければ null */
+function rlChunkAt(chunks, at) {
+  for (let k = 0; k < chunks.length && chunks[k].start < at; k++) if (at < chunks[k].end) return chunks[k];
+  return null;
+}
+
+/**
+ * 塊の中の位置を、外の端へ出す（親文字の前半なら手前、後半と印・読みならうしろ）。押す・引く・隣の列への移動に使う
+ * ——そのたびに塊が記法へ開くと字の並びがずれ、指の下の字が替わって、狙った所まで選べない
+ */
+function rlOutOfChunk(chunks, at) {
+  const chunk = rlChunkAt(chunks, at);
+  if (chunk === null) return at;
+  return at - chunk.baseStart < (chunk.baseEnd - chunk.baseStart) / 2 ? chunk.start : chunk.end;
+}
+
+/** 塊に掛からない縦中横だけを残す（組んで書く面も、塊の中は立てない。塊を記法に戻している間も同じにする） */
+function rlRunsOutside(runs, chunks) {
+  let c = 0;
+  return runs.filter(function (run) {
+    while (c < chunks.length && chunks[c].end <= run.start) c++;
+    return !(c < chunks.length && chunks[c].start < run.end);
+  });
+}
+
+/**
+ * この塊を組んで見せてよいか。**カーソル・選び始めた端が中にある間と、変換中の字が掛かる間は組まず、
+ * 記法の字を出す**——中の字を直すとき、どこへ打っているかが見えなくなるため。変換中の線と傍点・読みは
+ * どれも行の右に出るので、重ねない役目もある
+ */
+function rlCanCompose(state, chunk) {
+  if (state.selection > chunk.start && state.selection < chunk.end) return false;
+  if (state.anchor > chunk.start && state.anchor < chunk.end) return false;
+  if (!state.composing) return true;
+  return !state.formats.some(function (f) { return f.start < chunk.end && f.end > chunk.start; });
 }
 
 /**
@@ -146,7 +212,10 @@ function rlCanCombine(state, run) {
  * rl-memo-head とタグの色のクラス（head）を付ける。
  * 三点リーダとダッシュには、書体を替える印（rl-mark）を付ける。
  * 選んでいる範囲の字には rl-sel を付ける（ブラウザの選択は使わない。この欄の選択は EditContext のもの）。
- * 組んで書く面のルビ・傍点の組みは持ち込まない（地の文の字のまま並べる。テスト中の制限）
+ * chunks は組んで見せるルビ・傍点（前から順。rlChunksOf）。**記法の字は描かず、親文字の箱に受け持たせる**：
+ * 頭の箱（data-i は塊の頭）が親文字より前の印を、終わりの箱（data-n）が親文字より後ろの印と読みを持つ。
+ * こうすると箱が本文をすきまなく覆い、場所から位置を引く所（押した点・隣の列・探すの印）は今までの数え方で済む。
+ * 読み仮名には data-i を付けない——列の外に箱ができ、←→ がそこで止まる。
  *
  * **カーソルの印は、次の字と離れない入れ物（rl-stick）に入れる**（2026-12-26）。印だけを字の間に
  * 置くと、折り返した列の頭にいるカーソルが前の列の末に描かれる。すると Home を押すたびに1列
@@ -156,31 +225,46 @@ function rlCanCombine(state, run) {
  * 前では空の印だけを置く——離れない入れ物に入れると空白の折り返し方が変わり、カーソルを動かすだけで
  * 字の並びが動く（空白は列の頭に来ないので、前の列に描かれても困らない）
  */
-function rlRenderHtml(state, runs, memos) {
+function rlRenderHtml(state, runs, memos, chunks) {
   let html = '';
   let i = 0;
   let r = 0;
   let m = 0;
+  let c = 0;
   const notes = memos || [];
+  const parts = chunks || [];
+  /* 組んでいる途中の塊。親文字を描き終えたら null */
+  let chunk = null;
+  /* カーソルの印の入れ物を開けているか。次の字で閉じる（ルビは塊ごと入れる） */
+  let stuck = false;
   const text = state.text;
   const range = rlRangeOf(state);
   while (i <= text.length) {
+    if (chunk === null) {
+      while (c < parts.length && parts[c].end <= i) c++;
+      if (c < parts.length && parts[c].start === i && rlCanCompose(state, parts[c])) chunk = parts[c];
+    }
+    /* 描く字の場所。塊の頭では、印を飛ばして親文字の頭 */
+    const from = chunk !== null && i === chunk.start ? chunk.baseStart : i;
     const here = i === state.selection;
-    const next = text.charAt(i);
+    const next = text.charAt(from);
     const blank = rlIsBlank(next);
-    const stick = here && next !== '' && next !== '\\n' && !blank;
-    if (here && !stick) html += '<span class="rl-caret" aria-hidden="true">' + (blank ? '' : '&#8203;') + '</span>';
+    stuck = stuck || (here && next !== '' && next !== '\\n' && !blank);
+    if (here && !stuck) html += '<span class="rl-caret" aria-hidden="true">' + (blank ? '' : '&#8203;') + '</span>';
     if (i === text.length) break;
-    if (stick) {
+    if (here && stuck) {
       /* 空白のすぐうしろでは、空の印だけが前の列に残る。そこは必ず折り返せる所なので、箱にして次の字と一緒に送る */
       html += '<span class="rl-stick">' + (i > 0 && rlIsBlank(text.charAt(i - 1))
         ? '<span class="rl-caret" data-box="" aria-hidden="true">&#8203;</span>'
         : '<span class="rl-caret" aria-hidden="true"></span>');
     }
+    if (chunk !== null && chunk.ruby && i === chunk.start) html += '<ruby>';
     while (r < runs.length && runs[r].end <= i) r++;
     const run = r < runs.length && runs[r].start === i && rlCanCombine(state, runs[r]) ? runs[r] : null;
-    const n = run ? run.end - run.start : rlNextLength(text, i);
-    const ch = text.slice(i, i + n);
+    const width = run ? run.end - run.start : rlNextLength(text, from);
+    const ch = text.slice(from, from + width);
+    const ends = chunk !== null && from + width >= chunk.baseEnd;
+    const n = ends ? chunk.end - i : from + width - i;
     const picked = i >= range.start && i < range.end;
     if (ch === '\\n') {
       html += '<span data-i="' + i + '" data-n="1"' + (picked ? ' class="rl-sel"' : '') + '>\\n</span>';
@@ -191,6 +275,7 @@ function rlRenderHtml(state, runs, memos) {
       let cls = line;
       if (run) cls += cls ? ' tcy' : 'tcy';
       if (picked) cls += cls ? ' rl-sel' : 'rl-sel';
+      if (chunk !== null && !chunk.ruby) cls += cls ? ' rl-em' : 'rl-em';
       if (ch === '…' || ch === '\\u2014' || ch === '\\u2015') cls += cls ? ' rl-mark' : 'rl-mark';
       if (m < notes.length && notes[m].start <= i) {
         cls += cls ? ' rl-memo' : 'rl-memo';
@@ -198,7 +283,14 @@ function rlRenderHtml(state, runs, memos) {
       }
       html += '<span data-i="' + i + '" data-n="' + n + '"' + (cls ? ' class="' + cls + '"' : '') + '>' + rlEscape(ch) + '</span>';
     }
-    if (stick) html += '</span>';
+    if (ends) {
+      if (chunk.ruby) html += '<rt' + (picked ? ' class="rl-sel"' : '') + '>' + rlEscape(chunk.reading) + '</rt></ruby>';
+      chunk = null;
+    }
+    if (stuck && (chunk === null || !chunk.ruby)) {
+      html += '</span>';
+      stuck = false;
+    }
     i += n;
   }
   return html;

@@ -150,6 +150,9 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
     let composeOn = startCompose;
     let composeWanted = false;
     let current = "朝の駅";
+    // ルビと傍点の組みは、この台では見ない（core/rightImeLineChunks.test.ts と e2e/manuscriptRlineChunks.test.ts が見る）
+    const composeNotation = "curly";
+    function composeParts(line) { return [{ kind: "text", src: line, base: line, reading: "" }]; }
     const write = {
       value: "朝の駅",
       selectionStart: 0,

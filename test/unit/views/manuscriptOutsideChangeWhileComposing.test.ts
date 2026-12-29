@@ -174,7 +174,7 @@ function openScreen(face: Face, post: (message: { type: string } & SentEdit) => 
     const composeInvalidate = noop, composeWatchPlain = noop, composeUnwrapStaleMarks = noop, composeScheduleHighlight = noop, composeRepaintMemos = noop;
     const composeDomToNotation = () => composeShown, composeNormalizeNewlines = (t) => t;
     const composeApplyText = (t) => { composeAt = composeCaretForRebuild(t).start; composeShown = t; };
-    const composeLeave = noop, composeEnter = noop, composeSelectionNow = () => ({ start: composeAt, end: composeAt }), composeTcyRuns = () => [];
+    const composeLeave = noop, composeEnter = noop, composeSelectionNow = () => ({ start: composeAt, end: composeAt }), composeTcyRuns = () => [], composeNotation = "curly", composeParts = (line) => [{ kind: "text", src: line, base: line, reading: "" }];
     // ── 右の入力欄が読むもの ──
     let vertical = true, aloudOn = false, findIsOpen = false, reviewLocked = false, termSpans = [], termsForText = null, revealFlashRline = false;
     const aloudFinish = noop, attachVerticalWheel = noop, wheelStep = () => 30, fillTip = noop, placeTip = noop, notifyCaret = noop;

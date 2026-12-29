@@ -226,7 +226,7 @@ function screen(options: { blurEndsComposition?: boolean; text?: string } = {}):
     const RENAME_HOLD_MAX_MS = 1000, reviewLockBand = byId("reviewLock"), MEMO_MARKERS = { prefixes: ["//"], comment: true };
     write.setRangeText = function (t, s, e) { this.value = this.value.slice(0, s) + t + this.value.slice(e); this.selectionStart = this.selectionEnd = s + t.length; };
     const composeHighlightsUsable = () => true, composeCurrentAtoms = () => [], composeOffsetToPoint = () => null, composeSelectionNow = () => null;
-    const composeRestoreCaret = noop, composeNudgeIntoView = noop, composeTextNow = () => "", composeTcyRuns = () => [], composeLeave = noop, composeEnter = noop;
+    const composeRestoreCaret = noop, composeNudgeIntoView = noop, composeTextNow = () => "", composeTcyRuns = () => [], composeNotation = "curly", composeParts = (line) => [{ kind: "text", src: line, base: line, reading: "" }], composeLeave = noop, composeEnter = noop;
     const composeUnwrapStaleMarks = noop, composeSend = noop, selectionText = () => write.value.slice(write.selectionStart, write.selectionEnd);
     const refuseWhileReviewLocked = () => reviewLocked, viewNoteCompositionStart = noop, attachVerticalWheel = noop, wheelStep = () => 30;
     const isOwnEcho = () => false, forgetSent = noop, setEditBase = noop, logRebuildFromIncoming = noop, fillTip = noop, placeTip = noop;
