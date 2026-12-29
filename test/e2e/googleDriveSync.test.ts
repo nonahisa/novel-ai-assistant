@@ -667,19 +667,28 @@ test("開いたときの受け取り：もう1台が送ったあとに VS Code �
         expect(server.countSince(mark, "upload") + server.countSince(mark, "update"), "開いたときは受け取るだけ").toBe(0);
         await waitFileText(firstFile, `${EPISODE_TEXT}${added}`, "1台目の第1話に、2台目の書き足しが入る");
 
+        // 話を開いたまま、打たずに閉じて開き直しても受け取り、開いている原稿にも出る（復元したタブを未保存と数えない）
+        const opened = "　開いたままの間に書き足した。\r\n";
+        await openEpisode(first.page, EPISODE, "切符を買った");
+        await writeFile(secondFile, `${EPISODE_TEXT}${added}${opened}`, "utf8");
+        expect(await syncSecond("話を開いている間に、2台目が送った知らせ")).toMatch(/送りました（\d+件）/);
+        expect(await reopen("話を開いたまま開き直した1台目の知らせ")).toContain(`「${workTitle}」：受け取りました（1件）。`);
+        await waitFileText(firstFile, `${EPISODE_TEXT}${added}${opened}`, "話を開いたままでも、書き足しが入る");
+        const frame = await frontFrameShowing(first.page, "開いたままの間に書き足した", "受け取った文が、開いている原稿に出る", 30_000);
+        expect(await tabIsDirty(first.page, EPISODE), "受け取っただけでは未保存にならない").toBe(false);
+
         // 1台目に保存していない字がある間に、2台目がもう一度送る
-        const frame = await openEpisode(first.page, EPISODE, "切符を買った");
         await placeCaretAfter(frame, "切符を買った。");
         await first.page.keyboard.insertText(TYPED);
         await waitUntil(async () => tabIsDirty(first.page, EPISODE), "打った字で、タブに未保存の印が付く", 15_000);
-        await writeFile(secondFile, `${EPISODE_TEXT}${added}${addedAgain}`, "utf8");
+        await writeFile(secondFile, `${EPISODE_TEXT}${added}${opened}${addedAgain}`, "utf8");
         expect(await syncSecond("2台目がもう一度送った知らせ")).toMatch(/送りました（\d+件）/);
 
         const refused = await reopen("未保存のまま開き直した1台目の知らせ");
         expect(refused, `知らせ：${refused}／タブ：${JSON.stringify(await readTabState(first.page))}`).toContain(
           `「${workTitle}」は保存していないファイルがあるので、Google ドライブとそろえていません。`
         );
-        await holdsFor(async () => (await readFile(firstFile, "utf8").catch(() => "")) === `${EPISODE_TEXT}${added}`, "未保存の字がある話のファイルは書き換えない", 3_000);
+        await holdsFor(async () => (await readFile(firstFile, "utf8").catch(() => "")) === `${EPISODE_TEXT}${added}${opened}`, "未保存の字がある話のファイルは書き換えない", 3_000);
         // 打った字は、開き直しのあとも未保存のまま残っている
         await frontFrameShowing(first.page, `切符を買った。${TYPED}`, "開き直したあとも、打ちかけの字が原稿に出る", 30_000);
         expect(await tabIsDirty(first.page, EPISODE), "未保存のまま").toBe(true);

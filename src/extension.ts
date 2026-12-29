@@ -80,6 +80,7 @@ import {
   extractCharacters,
   saveDirtyDocumentsBeforeExtraction,
 } from "./features/extractCharacters";
+import { followExternalWrites } from "./features/followExternalWrite";
 import {
   EPISODE_EXTRACT_LABEL,
   EPISODE_NOT_FOUND_MESSAGE,
@@ -2522,6 +2523,8 @@ export async function activate(
     // 同期の取り込みもここを通る。Rittoku IME 向けの辞書を書き直す（設計書6.13.7）
     imeLink?.noteSettingsChanged(work);
     treeProvider.refresh(work.id);
+    // 開いたままの原稿が古い中身で残らないようにする。待つので、同期の知らせは止めない
+    void followExternalWrites(work.folderPath).catch((error: unknown) => logStep(`開いている原稿の読み直しに失敗しました：${String(error)}`));
     // 開いていなければ何もしない（勝手に画面を開かない）
     await findOpenSettingsPanel(work.id)?.refreshFromDisk();
   };
