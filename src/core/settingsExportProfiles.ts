@@ -27,6 +27,8 @@ import {
 } from "./settingsMarkdown";
 import { formatDayStamp } from "./timestampedFileName";
 import { chaptersInRange, chapterRangeText } from "./chapterRange";
+import { normalizeName } from "./characterMerge";
+import { relationKeyOf, relationLines } from "./relationHistory";
 import { buildRelationGraph, type RelationGraph } from "./relationGraph";
 
 /**
@@ -659,8 +661,8 @@ export interface ExportRelations {
   graph: RelationGraph;
   /** 所属を出してよい提供先か。出さないなら、図でも枠を分けない */
   grouped: boolean;
-  /** 話数で絞ったため、始まりの話が分からずに図から外した関係の数 */
-  undated: number;
+  /** 話数で絞ったため、先の話の関係かもしれないとして図から外した数（始まりの話か、別名の相手が分からない） */
+  withheld: number;
 }
 
 /**
@@ -1008,11 +1010,15 @@ function exportRelations(
   const fields = profile.characters;
   if (!fields || !fields.includes("relations")) return null;
   const mentions = nameIndexOf(data.characters);
-  let undated = 0;
+  let withheld = 0;
+  const linked = charactersForLinks(data.characters, chapter);
+  const known = relationKeyOf(linked);
+  const aliasesOf = new Map(linked.map((character) => [character.id, character.aliases]));
   const people = visibleCharacters(profile, data, chapter, fromChapter)
     .filter((character) => !character.isMob)
     .map((character): Character => ({
       ...character,
+      aliases: aliasesOf.get(character.id) ?? character.aliases,
       affiliation: fields.includes("affiliation") ? character.affiliation : null,
       appearedChapters: chaptersInRange(character.appearedChapters, { from: fromChapter, to: chapter }),
       // 呼び方は「関係」ではないので、図の線にしない
@@ -1021,28 +1027,51 @@ function exportRelations(
         if (!mentionAllowed(mentions, relation.name, profile, chapter)) return false;
         if (chapter === null) return true;
         const first = relationFirstChapter(relation);
-        if (first === null) undated++;
-        return first !== null && upTo(first, chapter);
+        if (first !== null && !upTo(first, chapter)) return false;
+        const shown = first !== null && known(relation.name) !== null;
+        if (!shown) withheld++;
+        return shown;
       }),
     }));
   const built = buildRelationGraph(people);
   const nodes = built.nodes.filter((node) => !node.provisional);
   if (!fields.includes("role")) for (const node of nodes) delete node.who;
-  const known = new Set(nodes.map((node) => node.id));
-  const edges = built.edges.filter((edge) => known.has(edge.a) && known.has(edge.b));
+  const drawn = new Set(nodes.map((node) => node.id));
+  const edges = built.edges.filter((edge) => drawn.has(edge.a) && drawn.has(edge.b));
   // 絞ったために1本も残らないときも、外した数は知らせる
-  if (edges.length === 0 && undated === 0) return null;
+  if (edges.length === 0 && withheld === 0) return null;
   return {
     graph: { nodes, edges, unresolved: [] },
     grouped: fields.includes("affiliation"),
-    undated,
+    withheld,
   };
+}
+
+/**
+ * 関係の相手を引くための人物。**話数で絞った資料では、別名から正体が分かる引き方をしない。**
+ *
+ * 絞った資料は「別名」の欄も伏せている（いつ明かされたかの記録が無い）。「仮面の男」と「兄」を
+ * 1人に寄せて並べると、欄を伏せた意味がなくなる。名前の一部や敬称の違い（「マイナ先生」）は、
+ * 読めば分かるので寄せる
+ */
+function charactersForLinks(characters: readonly Character[], chapter: number | null): Character[] {
+  if (chapter === null) return [...characters];
+  return characters.map((character) => {
+    const name = normalizeName(character.name);
+    return {
+      ...character,
+      aliases: character.aliases.filter((alias) => {
+        const other = normalizeName(alias);
+        return other !== "" && name !== "" && (name.includes(other) || other.includes(name));
+      }),
+    };
+  });
 }
 
 /** 図の下に添える断り。無ければ空文字 */
 export function relationsNote(relations: ExportRelations): string {
-  return relations.undated > 0
-    ? `始まった話の記録が無い関係（${relations.undated}件）は、先の話の関係かもしれないので図に入れていません。`
+  return relations.withheld > 0
+    ? `いつの話の関係か確かめられないもの（${relations.withheld}件）は、図に入れていません。`
     : "";
 }
 
@@ -1253,10 +1282,14 @@ function describeCharacter(
       .filter((relation) => {
         const first = relationFirstChapter(relation);
         return first === null || upTo(first, chapter);
-      })
-      .map((relation) => `${relation.name}（${relation.relation}）`)
-      .join("、");
-    if (relations) bullet("関係", relations);
+      });
+    // 同じ相手への関係は1つに選び、残りは話の順に並べる（作者の答え 2026-12-29、D0176）
+    const { current, history } = relationLines(
+      relations,
+      relationKeyOf(charactersForLinks(data.characters, chapter))
+    );
+    if (current) bullet("関係", current);
+    if (history) bullet("関係の移り変わり", history);
   }
   if (has(fields, "customFields")) {
     for (const field of data.customFields ?? []) {

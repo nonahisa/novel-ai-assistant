@@ -43,7 +43,7 @@ export function relationKind(text: string): RelationKind {
 export const LINE_WORD_MAX_CHARS = 8;
 
 /** 言い添え（括弧の中・読点や中黒の後ろ）を外した、いちばん前の語。外すと何も残らなければ括弧の中を使う */
-function headWord(text: string): string {
+export function headWord(text: string): string {
   const trimmed = text.trim();
   const outside = trimmed.replace(/[（(][^（）()]*[）)]/gu, "").trim();
   const base = outside || trimmed.replace(/[（）()]/gu, "").trim();
@@ -56,6 +56,69 @@ export function shortWord(text: string): string {
   return chars.length <= LINE_WORD_MAX_CHARS ? chars.join("") : `${chars.slice(0, LINE_WORD_MAX_CHARS - 1).join("")}…`;
 }
 
+export interface DatedRelation {
+  text: string;
+  firstChapter: number | null;
+}
+
+/**
+ * 家族の中の立場。**親と子の取り違え**（母なのに「息子」と読んだ1件）を、数の多いほうで抑えるために使う。
+ * 義母・生母・母は、言葉が違っても同じ「親」として数える
+ */
+const FAMILY_ROLES: ReadonlyArray<{ role: string; pattern: RegExp }> = [
+  { role: "spouse", pattern: /(妻|夫|夫婦|夫人|配偶者|伴侶|婚約者|婚約者候補|許嫁)$/u },
+  { role: "sibling", pattern: /(兄|弟|姉|妹|兄弟|姉妹|兄妹|姉弟)$/u },
+  { role: "grandparent", pattern: /(祖父|祖母)$/u },
+  { role: "parent", pattern: /(父|母|両親|親|父親|母親)$/u },
+  { role: "child", pattern: /(息子|娘|子|子息|養女)$/u },
+];
+
+function standing(word: string, kind: RelationKind): string {
+  if (kind !== "family") return word;
+  return FAMILY_ROLES.find(({ pattern }) => pattern.test(word))?.role ?? word;
+}
+
+/** 相手との間柄を言い切らない、広い言葉。はっきりした間柄があれば、そちらを先に選ぶ */
+const VAGUE_FAMILY = /^(親族|家族|親戚)$/u;
+
+/** 選ぶ順（小さいほど先） */
+function rankOf(word: string, kind: RelationKind): number {
+  if (kind === "family") return VAGUE_FAMILY.test(word) ? 3 : 0;
+  // 「教師」でもあり「恋人」でもある相手は、恋人を先に。終わった恋は仲間と同じ所に置く
+  if (word === "恋人") return 1;
+  if (kind === "mentor") return 2;
+  return kind === "fellow" ? 4 : 5;
+}
+
+/**
+ * いまの関係を1つ選ぶ。家族 → 恋人 → 師弟 → 仲間 → そのほかの順。同じ所の中では、
+ * 立場の数が多いもの → 同じ言葉の数が多いもの → 始まった話が新しいもの → 短いもの → 先に書かれたもの
+ */
+export function pickRelation<T extends DatedRelation>(relations: readonly T[]): T | null {
+  if (relations.length <= 1) return relations[0] ?? null;
+  const entries = relations.map((relation, index) => {
+    const kind = relationKind(relation.text);
+    const word = headWord(relation.text);
+    return { relation, index, rank: rankOf(word, kind), word, standing: standing(word, kind) };
+  });
+  const count = (match: (entry: (typeof entries)[number]) => boolean): number => entries.filter(match).length;
+  const scored = entries.map((entry) => ({
+    ...entry,
+    standingVotes: count((other) => other.rank === entry.rank && other.standing === entry.standing),
+    wordVotes: count((other) => other.word === entry.word),
+  }));
+  scored.sort(
+    (a, b) =>
+      a.rank - b.rank ||
+      b.standingVotes - a.standingVotes ||
+      b.wordVotes - a.wordVotes ||
+      (b.relation.firstChapter ?? -1) - (a.relation.firstChapter ?? -1) ||
+      [...a.relation.text].length - [...b.relation.text].length ||
+      a.index - b.index
+  );
+  return scored[0].relation;
+}
+
 export interface LineWord {
   text: string;
   kind: RelationKind;
@@ -65,27 +128,20 @@ export interface LineWord {
  * 中心の人の線の上に出す1語を選ぶ。
  *
  * - 中心の人から見た関係 → 相手から見た関係（頭に「←」）→ 中心の人からの呼び方 → 相手からの呼び方の順
- * - 同じ向きに関係がいくつもあれば、続柄 → 師弟 → 仲間 → そのほか、同じ種類の中では短いもの、同じ長さなら先に始まったもの
+ * - 同じ向きに関係がいくつもあれば、`pickRelation` で1つ選ぶ
  * - 呼び方しか無い線は「そのほか」にする
  */
 export function lineWord(edge: RelationEdge, centerId: string): LineWord | null {
   const otherId = edge.a === centerId ? edge.b : edge.a;
-  const order = RELATION_KINDS.map((entry) => entry.kind);
   const directions = [
     { from: centerId, mark: "" },
     { from: otherId, mark: "←" },
   ];
   for (const { from, mark } of directions) {
-    const found = edge.labels
-      .filter((label) => label.kind === "relation" && label.from === from)
-      .map((label) => ({ label, kind: relationKind(label.text) }))
-      .sort(
-        (a, b) =>
-          order.indexOf(a.kind) - order.indexOf(b.kind) ||
-          [...a.label.text].length - [...b.label.text].length ||
-          (a.label.firstChapter ?? 0) - (b.label.firstChapter ?? 0)
-      )[0];
-    if (found) return { text: mark + shortWord(found.label.text), kind: found.kind };
+    const found = pickRelation(
+      edge.labels.filter((label) => label.kind === "relation" && label.from === from)
+    );
+    if (found) return { text: mark + shortWord(found.text), kind: relationKind(found.text) };
   }
   for (const { from, mark } of directions) {
     const label = edge.labels.find((entry) => entry.kind === "address" && entry.from === from);

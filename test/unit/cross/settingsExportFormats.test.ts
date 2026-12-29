@@ -189,14 +189,38 @@ describe("人物相関図", () => {
     expect(svg).toContain("旧友");
     expect(svg).not.toContain("黒幕");
     expect(svg).not.toContain("仇");
-    expect(svg).toContain("始まった話の記録が無い関係（1件）");
+    expect(svg).toContain("いつの話の関係か確かめられないもの（1件）");
+  });
+
+  test("話数で絞ると、別名の相手の正体を、図でも関係の行でも明かさない", () => {
+    const data = fixtureData();
+    const [first] = data.characters;
+    const input = {
+      ...data,
+      characters: [
+        {
+          ...first,
+          relations: [
+            { name: "仮面の男", relation: "宿敵", firstChapter: 2 },
+            { name: "見本の兄", relation: "兄", firstChapter: 1 },
+          ],
+        },
+        { ...first, id: "char_900", name: "見本の兄", aliases: ["仮面の男"], relations: [] },
+      ],
+    };
+    const limited = buildExportDocument("editorial", input, { ...FIXTURE_OPTIONS, chapter: 3 });
+    expect(buildRelationGraphHtml(limited)).not.toContain("宿敵");
+    expect(buildExportHtml(limited)).toContain("仮面の男（宿敵）、見本の兄（兄）");
+    const all = buildExportHtml(buildExportDocument("editorial", input, { ...FIXTURE_OPTIONS, chapter: null }));
+    expect(all).toContain("仮面の男（兄）");
+    expect(all).toContain("関係の移り変わり");
   });
 
   test("絞って1本も残らないときも、外した数だけは知らせる", () => {
     const limited = document(9);
     expect(limited.relations?.graph.edges).toEqual([]);
     expect(buildRelationGraphHtml(limited)).toBeNull();
-    expect(buildExportHtml(limited)).toContain("始まった話の記録が無い関係");
+    expect(buildExportHtml(limited)).toContain("いつの話の関係か確かめられないもの");
   });
 
   test("関係を出さない提供先には入らない。所属・役割を出さない提供先では、図にも出さない", () => {

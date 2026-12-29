@@ -6,6 +6,7 @@ import {
   activeFacets,
   isBodyComposedOfFacets,
 } from "./personalityFacets";
+import { relationKeyOf, relationLines } from "./relationHistory";
 import type { AiNote } from "../models/aiNote";
 import type { CustomFieldDefinition } from "../models/customField";
 import { membersOf, type Organization } from "../models/organization";
@@ -439,12 +440,13 @@ export function buildCharacterMarkdown(
     return lines.join("\n");
   }
 
+  const relationKey = relationKeyOf(characters);
   // 所属ごとにまとめる。人数が増えると、名前だけ並んでいても
   // 誰がどの立場なのか掴めなくなるため
   for (const [affiliation, members] of groupByAffiliation(named)) {
     lines.push(`## ${affiliation}`, "");
     for (const character of members) {
-      lines.push(...describeCharacter(character, options.customFields ?? []));
+      lines.push(...describeCharacter(character, options.customFields ?? [], relationKey));
     }
   }
 
@@ -489,7 +491,8 @@ function groupByAffiliation(characters: Character[]): Map<string, Character[]> {
 
 function describeCharacter(
   character: Character,
-  customFields: CustomFieldDefinition[]
+  customFields: CustomFieldDefinition[],
+  relationKey: (name: string) => string | null
 ): string[] {
   const lines: string[] = [];
   const reading = character.reading ? `（${character.reading}）` : "";
@@ -567,10 +570,10 @@ function describeCharacter(
     lines.push(`- **能力**: ${abilities}`);
   }
   if (character.relations.length > 0) {
-    const relations = character.relations
-      .map((relation) => `${relation.name}（${relation.relation}）`)
-      .join("、");
-    lines.push(`- **関係**: ${relations}`);
+    // 同じ相手への関係は1つに選び、残りは話の順に並べる（作者の答え 2026-12-29、D0176）
+    const { current, history } = relationLines(character.relations, relationKey);
+    if (current) lines.push(`- **関係**: ${current}`);
+    if (history) lines.push(`- **関係の移り変わり**: ${history}`);
   }
   // 作者が足した項目。定義された順に並べ、値の無い人物では出さない
   for (const field of customFields) {
