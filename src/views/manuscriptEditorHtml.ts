@@ -722,6 +722,11 @@ body.vertical #rline {
 #rline .rl-stick { white-space: pre; }
 #rline .rl-caret[data-box] { display: inline-block; }
 #rline:not(:focus) .rl-caret { visibility: hidden; }
+/* 選んだ範囲。字の箱に色を敷く。選んでいる間、カーソルは出さない（ほかの面と同じ） */
+#rline .rl-sel { background-color: var(--vscode-editor-selectionBackground, rgba(38, 121, 217, 0.4)); }
+#rline.rl-ranged .rl-caret { visibility: hidden; }
+/* ブラウザの選択は、この欄の選択（EditContext）と関わりが無い。押して引いたときに二重に見せない */
+#rline::selection, #rline *::selection { background-color: transparent; }
 @keyframes rl-blink { 50% { opacity: 0; } }
 /* 行の段落。**打っている間に増える入れ物にも効かせる**——改行で作られる
    入れ物は環境によって p と div のどちらにもなりうる（直列化の側は
@@ -2427,26 +2432,11 @@ ${EDITOR_EMPHASIS_RULES_SOURCE}
     });
   }
 
-  /**
-   * 右の線の欄（「変換中の線」＝右）は範囲を選べない。「選んでから押して」と案内すると行き止まりに
-   * なるので、選べる表示への行き方を出す（作者の実機確認、2026-12-29）
-   */
-  function rlSelectElsewhere(kind) {
-    return (
-      "この表示では文字を選べません。上の［表示］の［横書きにする］を押してから選ぶと、" +
-      (kind === "ruby" ? "ルビを振れます" : "傍点を付けられます")
-    );
-  }
-
   function askEmphasis() {
     // 傍点が掛かっていれば外す（付け外しの切り替え）
     const on = emphasisTarget();
     if (on) {
       askEmphasisOff(on);
-      return;
-    }
-    if (rlOn) {
-      note.textContent = rlSelectElsewhere("emphasis");
       return;
     }
     if (composeOn) {
@@ -4561,10 +4551,7 @@ ${SAVE_STATE_SOURCE}
   /** いまの選択（記法の位置）。組んで書く面で本文の外にあれば null */
   function viewSelection() {
     if (rlOn) {
-      // 欄の選択はカーソル1つだけ（範囲を持たない）
-      if (!rlSession) return null;
-      const at = rlSession.state().selection;
-      return { start: at, end: at };
+      return rlSession ? rlRangeOf(rlSession.state()) : null;
     }
     if (composeOn) return composeSelectionNow();
     return { start: write.selectionStart, end: write.selectionEnd };
@@ -4759,9 +4746,10 @@ ${SAVE_STATE_SOURCE}
     }
     if (anchor.selection) {
       if (rlOn) {
-        // 欄はカーソル1つだけ。同じ所なら置き直さない（描き直しを省く）
-        if (rlSession && rlSession.state().selection !== anchor.selection.start) {
-          rlSession.moveCaret(anchor.selection.start);
+        // 同じ所なら置き直さない（描き直しを省く）
+        const now = viewSelection();
+        if (now && (now.start !== anchor.selection.start || now.end !== anchor.selection.end)) {
+          rlSession.select(anchor.selection.start, anchor.selection.end);
         }
       } else if (composeOn) composeRestoreCaret(anchor.selection);
       else {
@@ -5833,6 +5821,7 @@ ${SAVE_STATE_SOURCE}
    * 組んで書く面では同じ3つの形（字・ルビつき・記法）が載る。
    */
   function menuCopyHere(at) {
+    if (rlOn) return rlCopyText(menuFaceText().slice(at.start, at.end));
     menuRefocus(at);
     try {
       return document.execCommand("copy") === true;
@@ -5930,6 +5919,18 @@ ${SAVE_STATE_SOURCE}
   function menuDeleteRange(at) {
     // 校閲中の切り取りは、写すだけにする（6.25.12）
     if (refuseWhileReviewLocked()) return;
+    if (rlOn) {
+      // 変換が始まっていたら触らない（写すことはできているので、字は消えていない）
+      if (rlSession.isComposing()) {
+        note.textContent = CUT_FAILED;
+        return;
+      }
+      rlAdoptWrite();
+      rline.focus();
+      rlSession.select(at.start, at.end);
+      rlSession.key("delete");
+      return;
+    }
     // copy の知らせや待ちの間に選択が外れることがあるので、置き直してから消す
     menuRefocus(at);
     if (composeOn) {
@@ -6000,8 +6001,7 @@ ${SAVE_STATE_SOURCE}
     // textarea の本文はLF空間。CRLF のまま入れると、送る本文の位置がずれる
     const plain = text.split("\\r\\n").join("\\n").split("\\r").join("\\n");
     if (rlOn) {
-      // 右傍線の入力欄：Ctrl+V と同じく、欄のカーソルの所へ入れる（範囲は選べない）
-      rlPasteWhenSettled(plain);
+      rlPasteWhenSettled(plain, wanted);
       return;
     }
     menuRefocus(at);
@@ -6204,8 +6204,7 @@ ${SAVE_STATE_SOURCE}
         askEmphasisOff(emphasisOn);
       });
     } else {
-      const emphasisItem = add("傍点付与", askEmphasis, hasSelection);
-      if (rlOn) emphasisItem.title = rlSelectElsewhere("emphasis");
+      add("傍点付与", askEmphasis, hasSelection);
     }
     rule();
     add("コピー（投稿サイト用）", function () {
@@ -7170,10 +7169,13 @@ ${RESUME_WRITING_LABEL ? `
       composeWantSelectShown = composeSelectionNow();
     } else if (message.type === "select" && rlOn) {
       /*
-        **右傍線の入力欄は範囲を選べないので、何もしない**（カーソルは本文が届いたときに増減分だけ
-        ずれて、入れた記法のうしろに来る）。隠れている打つ面だけを選ぶと、右クリックの［切り取り］が
-        押せるようになり、見えていない選択を消してしまう
+        右傍線の入力欄でも、入れた場所を選び直す。本文がまだなら、届いたときに当てる
+        （rlTakeIncoming。それまでに作者が動かした・打ったら当てない）
       */
+      rlWantSelect = {
+        start: message.start, end: message.end, forText: message.forText, shown: rlSession.state(),
+      };
+      rlApplyWantSelect();
     } else if (message.type === "select") {
       // ルビを入れたあと、入れた場所を選び直す
       write.focus();
@@ -10566,9 +10568,8 @@ ${LAST_LINE_NEWLINE_SOURCE}
    */
   function keyNotation(kind) {
     if (selectionText() === "") {
-      note.textContent = rlOn
-        ? rlSelectElsewhere(kind)
-        : kind === "ruby"
+      note.textContent =
+        kind === "ruby"
           ? "ルビを振る文字を選んでから押してください"
           : "傍点を付ける文字を選んでから押してください";
       return;
@@ -10943,7 +10944,7 @@ ${LAST_LINE_NEWLINE_SOURCE}
     */
     if (rlOn) {
       document.body.classList.remove("findmark");
-      // この欄は範囲を選べないので、見つけた語の頭にカーソルを置き、語をしばらく光らせる
+      // 見つけた語の頭にカーソルを置き、語をしばらく光らせる（選ばない。続けて打った字と替わらないように）
       rlMoveWhenSettled(function () {
         if (hit) rlLandOn(hit.start, hit.end, hit.start);
         else rline.focus();
@@ -11090,12 +11091,15 @@ ${RIGHT_IME_LINE_SOURCE}
     if (rlOn && rlSession) rlSession.adopt(write.value);
   }
 
-  /** カーソルを打つ面の値にも置く（カーソルの行・品書き・付箋が打つ面の選択を読むため） */
+  /**
+   * カーソルと選んだ範囲を、打つ面にも置く。カーソルの行・品書き・ルビと傍点の頼み・付箋・相談は、
+   * 打つ面の選択を読む
+   */
   function rlSyncWriteCaret() {
     if (!rlSession) return;
-    const at = rlSession.state().selection;
+    const at = rlRangeOf(rlSession.state());
     try {
-      if (write.selectionStart !== at || write.selectionEnd !== at) write.setSelectionRange(at, at);
+      if (write.selectionStart !== at.start || write.selectionEnd !== at.end) write.setSelectionRange(at.start, at.end);
     } catch (error) {
       /* 範囲外なら置かない（本文は壊れない） */
     }
@@ -11122,6 +11126,8 @@ ${RIGHT_IME_LINE_SOURCE}
     if (!rlSession) return;
     const state = rlSession.state();
     rline.innerHTML = rlRenderHtml(state, rlTcyRuns(state.text), rlMemoRanges(state.text));
+    const picked = rlRangeOf(state);
+    rline.classList.toggle("rl-ranged", picked.start !== picked.end);
     rlRepaintMark();
     rlReportBounds();
     rlSyncWriteCaret();
@@ -11131,8 +11137,9 @@ ${RIGHT_IME_LINE_SOURCE}
       選択は動かないので、描き直したここから頼む（200ミリ秒まとめ、同じ行なら送らない）
     */
     if (!rlSession.isComposing()) notifyCaret();
-    // 変換中は転がさない（確定の描き直しで送る）
-    if (document.activeElement === rline && !rlSession.isComposing()) rlRevealCaret();
+    // 変換中は転がさない（確定の描き直しで送る）。押して引いている間も転がさない——指の下の字がずれて、
+    // 選んでいない所まで伸びる（欄の端の外まで引いたときだけ、rlDragScroll が送る）
+    if (document.activeElement === rline && !rlSession.isComposing() && rlDrag === null) rlRevealCaret();
     // 描き直すと字の span が作り直され、色のクラスも消える。次のフレーム（描く前）で付け直す
     rlScheduleHighlight();
   }
@@ -11302,10 +11309,17 @@ ${RIGHT_IME_LINE_SOURCE}
     }, RL_MOVE_WAIT_MS);
   }
 
-  /** 拡張機能が読んだクリップボードの字を、欄のカーソルの所へ入れる。入れられなければ黙って捨てずに言う */
-  function rlPasteWhenSettled(plain) {
+  /**
+   * 拡張機能が読んだクリップボードの字を、頼んだときの所（wanted：at と、そのときの本文 before）へ入れる。
+   * 待つ間に本文が変わっていたら、いまの選びの後ろへ入れる——頼んだあとに選んだ字は替えない
+   * （takeClipboardText と同じ決まり）。入れられなければ黙って捨てずに言う
+   */
+  function rlPasteWhenSettled(plain, wanted) {
     rlMoveWhenSettled(function () {
       rline.focus();
+      const now = rlSession.state();
+      if (wanted.at && now.text === wanted.before) rlSession.select(wanted.at.start, wanted.at.end);
+      else rlSession.moveCaret(rlRangeOf(now).end);
       // 拡張機能から届いた字なので、貼り付けの知らせは立っていない（handActs の説明）
       handActs++;
       rlSession.insert(plain);
@@ -11511,6 +11525,10 @@ ${RIGHT_IME_LINE_SOURCE}
         context.updateText(start, end, inserted);
         context.updateSelection(selection, selection);
       },
+      tellSelection: function (start, end) {
+        if (rlContext !== context) return;
+        context.updateSelection(start, end);
+      },
       render: rlRender,
       // 変換中に押したメモの追加（Ctrl+/）。確定した字を送ったあとに、右クリックの「ここにメモを追加」と同じ便で頼む
       addMemo: function (outsideChanged) {
@@ -11624,6 +11642,8 @@ ${RIGHT_IME_LINE_SOURCE}
     */
     if (rlSession) rlSendShown();
     rlMoveWaiting = null;
+    rlWantSelect = null;
+    rlDragEnd();
     rlMark = null;
     rlMarkSpans = [];
     const at = rlSession ? Math.min(rlSession.state().selection, write.value.length) : write.selectionStart;
@@ -11654,14 +11674,29 @@ ${RIGHT_IME_LINE_SOURCE}
     if (resume) composeEnter();
   }
 
+  /** ルビ・傍点を入れたあとに選び直す所（本文が届くのを待つ間だけ）。無ければ null */
+  let rlWantSelect = null;
+  /** 届いた本文が頼みのものなら選ぶ。頼みのあとに作者が動かした・打ったなら捨てる */
+  function rlApplyWantSelect() {
+    if (rlWantSelect === null || rlSession.isComposing()) return;
+    if (textHash(rlSession.state().text) !== rlWantSelect.forText) return;
+    const want = rlWantSelect;
+    rlWantSelect = null;
+    rlSession.select(want.start, want.end);
+  }
+
   /** 外から届いた本文（打つ面の takeIncoming の代わり。順は同じ） */
   function rlTakeIncoming(text, undoCaret) {
+    // 選び直しの頼みを受けてから、カーソルが動いた・字が入ったなら当てない（状態は動くたびに作り直される）
+    if (rlWantSelect !== null && rlWantSelect.shown !== rlSession.state()) rlWantSelect = null;
     const shownLength = rlSession.state().text.length;
     const result = rlSession.incoming(text, typeof undoCaret === "number" ? undoCaret : undefined);
     if (result === "applied") {
       logRebuildFromIncoming("右傍線", text, shownLength);
       write.value = text;
       rlSyncWriteCaret();
+      rlApplyWantSelect();
+      if (rlWantSelect !== null) rlWantSelect.shown = rlSession.state();
     } else if (result === "echo") {
       // 欄の外の操作（品書きの貼り付けなど）が打つ面の値を変えて送った返事なら、ここで揃える
       rlAdoptWrite();
@@ -11688,20 +11723,23 @@ ${RIGHT_IME_LINE_SOURCE}
     }
     // Enter・消すキーは欄が自前で入れるので、beforeinput も textupdate も立たない（handActs の説明）
     handActs++;
+    // Shift と一緒に動かすキーは、範囲を伸ばす
+    const extend = event.shiftKey && rlIsMoveKind(kind);
     /*
       **話の終わりで次の列へのキーを押したら、改行を1つ足す**（作者の依頼 2026-11-15。上の
       lastLineNewline と同じ決まり）。改行は、この欄の Enter と同じ道で入れる
     */
     if (kind === "nextLine" && !event.shiftKey && !reviewLocked) {
       const now = rlSession.state();
-      if (lastLineNewlineAllowed(now.text, now.selection, now.selection)) {
+      const picked = rlRangeOf(now);
+      if (lastLineNewlineAllowed(now.text, picked.start, picked.end)) {
         rlSession.key("newline");
         event.preventDefault();
         return;
       }
     }
     if (kind === "textStart" || kind === "textEnd") {
-      rlSession.moveCaret(kind === "textStart" ? 0 : rlSession.state().text.length);
+      rlSession.moveCaret(kind === "textStart" ? 0 : rlSession.state().text.length, 0, extend);
       event.preventDefault();
       return;
     }
@@ -11712,7 +11750,9 @@ ${RIGHT_IME_LINE_SOURCE}
         rlSession.moveCaret(
           rlColumnEdge(
             rlReadBoxes(), caretMark.getBoundingClientRect(), now.text, now.selection, vertical !== false, kind === "lineEnd"
-          )
+          ),
+          0,
+          extend
         );
       }
       event.preventDefault();
@@ -11739,15 +11779,109 @@ ${RIGHT_IME_LINE_SOURCE}
           step,
           rlGoal && rlGoal.at === at ? rlGoal.along : null
         );
-        rlSession.moveCaret(moved.to);
+        rlSession.moveCaret(moved.to, 0, extend);
         rlGoal = { at: rlSession.state().selection, along: moved.goal };
       }
       event.preventDefault();
       return;
     }
-    rlSession.key(kind);
+    rlSession.key(kind, extend);
     event.preventDefault();
   });
+
+  /* ── 押して引いて選ぶ ──
+     字をこの欄が描くので、ブラウザの選択は使えない（字の箱を描き直すたびに外れる）。押した所から
+     引いた所までを、キーの選びと同じ select・moveCaret で選ぶ */
+  /** 引いている間：押した指（id）と、いまの指の場所。引いていなければ null */
+  let rlDrag = null;
+  /** 欄の端の外まで引いたときに、面を送る間隔（ミリ秒） */
+  const RL_DRAG_SCROLL_MS = 60;
+
+  /** 指の下の字（data-i の span）。無ければ null。全部の字を測らずに済むので、引いている間に使う */
+  function rlCharUnder(x, y) {
+    const hit = document.elementFromPoint(x, y);
+    const span = hit && hit.closest ? hit.closest("[data-i]") : null;
+    return span && rline.contains(span) ? span : null;
+  }
+
+  /** 点から、カーソルを置く位置。字の無い所は、いちばん近い列のその位置 */
+  function rlPlaceAt(x, y) {
+    const upright = vertical !== false;
+    const span = rlCharUnder(x, y);
+    if (span && span.textContent !== "\\n") {
+      const r = span.getBoundingClientRect();
+      const before = upright ? y < (r.top + r.bottom) / 2 : x < (r.left + r.right) / 2;
+      return Number(span.dataset.i) + (before ? 0 : Number(span.dataset.n || "1"));
+    }
+    return rlCaretFromPoint(rlReadBoxes(), x, y, upright);
+  }
+
+  function rlDragStep() {
+    if (rlDrag === null) return;
+    rlDrag.frame = 0;
+    if (!rlOn || !rlSession || rlSession.isComposing()) {
+      rlDragEnd();
+      return;
+    }
+    const to = rlPlaceAt(rlDrag.x, rlDrag.y);
+    if (to !== undefined && to !== rlSession.state().selection) rlSession.moveCaret(to, 0, true);
+  }
+
+  /** 指が欄の端の外（縦書きは左右、横書きは上下）にある間、面を1行ずつ送って伸ばす */
+  function rlDragScroll() {
+    if (rlDrag === null) return;
+    const pane = rline.getBoundingClientRect();
+    const upright = vertical !== false;
+    const at = upright ? rlDrag.x : rlDrag.y;
+    const way = at <= (upright ? pane.left : pane.top) ? -1 : at >= (upright ? pane.right : pane.bottom) ? 1 : 0;
+    if (way === 0) return;
+    const step = way * wheelStep(rline, 1);
+    if (upright) rline.scrollLeft += step;
+    else rline.scrollTop += step;
+    rlDragStep();
+  }
+
+  function rlDragEnd() {
+    if (rlDrag === null) return;
+    clearInterval(rlDrag.timer);
+    if (rlDrag.frame) cancelAnimationFrame(rlDrag.frame);
+    rlDrag = null;
+  }
+
+  rline.addEventListener("pointermove", function (event) {
+    if (rlDrag === null || event.pointerId !== rlDrag.id) return;
+    // 窓の外で離したときは、離した知らせが来ないことがある
+    if (!(event.buttons & 1)) {
+      rlDragEnd();
+      return;
+    }
+    rlDrag.x = event.clientX;
+    rlDrag.y = event.clientY;
+    if (!rlDrag.frame) rlDrag.frame = requestAnimationFrame(rlDragStep);
+  });
+  rline.addEventListener("pointerup", function () {
+    // 描く前に離しても、離した所まで選ぶ
+    if (rlDrag !== null && rlDrag.frame) rlDragStep();
+    rlDragEnd();
+  });
+  rline.addEventListener("pointercancel", rlDragEnd);
+  rline.addEventListener("lostpointercapture", rlDragEnd);
+  // 字を引いて別の所へ落とす動きは、この欄からは始めない（引くのは選ぶため）
+  rline.addEventListener("dragstart", function (event) { event.preventDefault(); });
+  // 2回続けて押すと語、3回で段落。押した数（detail）は mousedown で届く
+  rline.addEventListener("mousedown", function (event) {
+    if (!rlOn || !rlSession || rlSession.isComposing()) return;
+    if (event.button !== 0 || event.detail < 2 || event.shiftKey || onOwnScrollBar(event)) return;
+    const span = rlCharUnder(event.clientX, event.clientY);
+    const at = span ? Number(span.dataset.i) : rlPlaceAt(event.clientX, event.clientY);
+    if (at === undefined) return;
+    // 指のわずかなぶれで、選んだ語が縮まないように、引く動きにはしない
+    rlDragEnd();
+    const text = rlSession.state().text;
+    const range = event.detail === 2 ? rlWordAround(text, at) : rlParagraphAround(text, at);
+    rlSession.select(range.start, range.end);
+  });
+
   rline.addEventListener("pointerdown", function (event) {
     if (!rlOn || !rlSession || rlSession.isComposing()) return;
     // 面を流そうとしただけなので、カーソルは動かさない（動かすと、次に打つ字が離れた所へ入る）
@@ -11755,8 +11889,63 @@ ${RIGHT_IME_LINE_SOURCE}
     rlAdoptWrite();
     // 字の無い所（列の下の端の先など）を押しても、いちばん近い列のその位置へ置く
     const to = rlCaretFromPoint(rlReadBoxes(), event.clientX, event.clientY, vertical !== false);
-    if (to !== undefined) rlSession.moveCaret(to);
+    if (to === undefined) return;
+    // 右クリック（Mac は Control+クリックも）は、選んだ範囲の上なら選びを残す（品書きがその範囲に効く）
+    if (event.button === 2 || (RL_MAC && event.ctrlKey)) {
+      const range = rlRangeOf(rlSession.state());
+      if (range.start === range.end || to < range.start || to > range.end) rlSession.moveCaret(to);
+      return;
+    }
+    // 指で触ったときは、面を流す動きと区別が付かないので、引いて選ばない
+    if (event.button === 0 && event.pointerType !== "touch") {
+      rlDragEnd();
+      rlDrag = { id: event.pointerId, x: event.clientX, y: event.clientY, frame: 0, timer: setInterval(rlDragScroll, RL_DRAG_SCROLL_MS) };
+      try {
+        // 欄の外まで引いても、続きを受け取る
+        rline.setPointerCapture(event.pointerId);
+      } catch (error) {
+        /* 受け取れなくても、欄の中では選べる */
+      }
+    }
+    rlSession.moveCaret(to, 0, event.shiftKey);
   });
+
+  /* ── 切り取り・コピー ──
+     本文の字を記法のまま写す（この欄に見えているとおり。打つ面と同じ） */
+  /** 選んでいる字。選んでいなければ空 */
+  function rlPicked() {
+    const state = rlSession.state();
+    const range = rlRangeOf(state);
+    return state.text.slice(range.start, range.end);
+  }
+
+  /** 知らせ（copy・cut）を使わずに写す。写せたら true。焦点は欄へ戻す */
+  function rlCopyText(text) {
+    const copied = copyTextDirect(text);
+    rline.focus();
+    return copied;
+  }
+
+  /** 写し終わった字を消す（切り取り）。校閲中は写すだけにする（6.25.12） */
+  function rlDeletePicked() {
+    if (refuseWhileReviewLocked()) return;
+    handActs++;
+    rlSession.key("delete");
+  }
+
+  /** 写す・切り取るの知らせが欄に届いたか（下の execCommand の受けが見る） */
+  let rlCopySeen = false;
+  for (const type of ["copy", "cut"]) {
+    rline.addEventListener(type, function (event) {
+      if (!rlOn || !rlSession || rlSession.isComposing() || !event.clipboardData) return;
+      const picked = rlPicked();
+      if (picked === "") return;
+      rlCopySeen = true;
+      event.preventDefault();
+      event.clipboardData.setData("text/plain", picked);
+      if (type === "cut") rlDeletePicked();
+    });
+  }
   rline.addEventListener("paste", function (event) {
     // 貼り付けの知らせが欄に届いた印（下の execCommand の受けが、拡張機能へ頼むかを決める）
     rlPasteSeen = true;
@@ -11813,17 +12002,34 @@ ${RIGHT_IME_LINE_SOURCE}
     知らせは execCommand の中で同期して立つので、呼び終えた時点で見分けられる
   */
   let rlPasteSeen = false;
-  let rlPasteWanted = false;
+  /** 頼んだときの選びと本文（rlPasteWhenSettled）。頼んでいなければ null */
+  let rlPasteWanted = null;
   if (rline && typeof document.execCommand === "function") {
     const nativeExecCommand = document.execCommand.bind(document);
     document.execCommand = function (command, showUi, value) {
+      /*
+        **Ctrl+C・Ctrl+X・Ctrl+A も、VS Code は同じ道で送ってくる。** この欄の選択はブラウザの選択では
+        ないので、知らせが立たないことがある。立たなければ、ここで写す・消す・選ぶ
+      */
+      if (rlOn && rlSession && document.activeElement === rline && !rlSession.isComposing()) {
+        if (command === "selectAll") return rlSession.key("selectAll");
+        if ((command === "copy" || command === "cut") && rlPicked() !== "") {
+          rlCopySeen = false;
+          const done = nativeExecCommand(command, showUi, value);
+          if (rlCopySeen) return done;
+          // 切り取りは、写せなかったら消さない道（menuCut）に任せる
+          if (command === "copy") menuCopy();
+          else menuCut();
+          return true;
+        }
+      }
       if (command !== "paste" || !rlOn || !rlSession || document.activeElement !== rline) {
         return nativeExecCommand(command, showUi, value);
       }
       rlPasteSeen = false;
       const result = nativeExecCommand(command, showUi, value);
       if (!rlPasteSeen && !rlSession.isComposing() && !refuseWhileReviewLocked()) {
-        rlPasteWanted = true;
+        rlPasteWanted = { at: rlRangeOf(rlSession.state()), before: rlSession.state().text };
         vscode.postMessage({ type: "clipboardRead" });
       }
       return result;
@@ -11832,8 +12038,9 @@ ${RIGHT_IME_LINE_SOURCE}
 
   /** 上で頼んだクリップボードの字を欄へ入れる。頼んでいなければ false（右クリックの貼り付けの分） */
   function rlTakeClipboardPaste(message) {
-    if (!rlPasteWanted) return false;
-    rlPasteWanted = false;
+    if (rlPasteWanted === null) return false;
+    const wanted = rlPasteWanted;
+    rlPasteWanted = null;
     if (!rlOn || !rlSession || refuseWhileReviewLocked()) return true;
     const text = message && typeof message.text === "string" ? message.text : "";
     if (!text) {
@@ -11841,7 +12048,7 @@ ${RIGHT_IME_LINE_SOURCE}
       return true;
     }
     // 頼んでから届くまでの間に変換を始めていたら、確定してから入れる
-    rlPasteWhenSettled(text.replace(/\\r\\n?/g, "\\n"));
+    rlPasteWhenSettled(text.replace(/\\r\\n?/g, "\\n"), wanted);
     return true;
   }
 

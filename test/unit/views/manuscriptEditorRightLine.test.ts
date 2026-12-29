@@ -112,6 +112,7 @@ function harness(options: { editContext: boolean; composeOn: boolean }): Harness
       // 押された字が欄の中か（作り物の字は、欄の外を名乗る印 outside が無ければ中とする）
       contains(node) { return !!node && node.outside !== true; },
       focus() { calls.push("rline.focus"); },
+      classList: { toggle() {} },
       scrollLeft: 0,
       scrollTop: 0,
     };

@@ -12,6 +12,8 @@
  *   const p = await open("前**太字**後", { note: true });   // note を省くとふつうの原稿の画面。script: true で脚本の画面。vertical: true で縦書き。editDelay: 300 で、打った字の返事を遅らせる。
  *                                                          titleFrom: 3 で頭書きの行の数。inFrame: true で、別の欄（#outside）のある頁の中の枠に開く（焦点を奪わないかを見る）。
  *                                                          scrollbars: true で、スクロールバーの帯を出す（ふだんは出ない）
+ *                                                          clipboard: true で、写す（execCommand の copy）を作り物に替える（HARNESS.clip に入る。HARNESS.clipFails = true で
+ *                                                          写せないふり）。**写す試験では必ず付ける**——付けないと、作者のクリップボードを書き換える
  *   await p.page.evaluate(() => window.composeSelect(3, 5)); // 本文の中の位置で選ぶ
  *   await p.ime("書く");                                     // 模した変換
  *   console.log(await p.doc());                              // 文書へ送られた本文
@@ -68,6 +70,16 @@ export async function open(text, opts = {}) {
   function say(m) { return new Promise((done) => setTimeout(() => { window.dispatchEvent(new MessageEvent("message", { data: m })); done(); }, 5)); }
   function update(seq) { say({ type: "update", text: HARNESS.doc, handledSeq: seq, noteLike: ${opts.note === true}, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: HARNESS.images, noteCover: "", noteTitle: { from: ${opts.titleFrom ?? 0}, hint: "" }, editorMode: false, initialAppearance: HARNESS.count++ === 0 ? { vertical: ${opts.vertical === true}, size: 16, compose: ${opts.compose !== false} } : undefined }); }
   window.HARNESS_SAY = say;
+  if (${opts.clipboard === true}) {
+    const nativeExec = document.execCommand.bind(document);
+    document.execCommand = (command, ui, value) => {
+      if (command !== "copy" && command !== "cut") return nativeExec(command, ui, value);
+      const box = document.activeElement;
+      if (HARNESS.clipFails || !box || box.tagName !== "TEXTAREA") return false;
+      HARNESS.clip = box.value.slice(box.selectionStart, box.selectionEnd);
+      return true;
+    };
+  }
   // 返事の本文を止めて（HARNESS.hold = true）、あとで1つにまとめて返す。本体は120ミリ秒ぶんをまとめて送る。
   // 画面が受けるまで待てる（裏の画面のタイマーは遅れることがあり、決め打ちで待つと先に次の字を打つ）
   window.HARNESS_UPDATE = (text, more) => { HARNESS.doc = text; return say({ type: "update", text, handledSeq: HARNESS.seq || 0, noteLike: false, notation: "curly", marks: "", terms: [], hasTerms: false, colors: {}, noteImages: {}, editorMode: false, ...more }); };
@@ -82,7 +94,7 @@ export async function open(text, opts = {}) {
   window.addEventListener("keydown", (e) => HARNESS.windowKeys.push((e.ctrlKey ? "C-" : "") + (e.shiftKey ? "S-" : "") + (e.altKey ? "A-" : "") + e.code));
   </script>`;
   html = html.replace("<script nonce=\"N\">", () => boot + "<script nonce=\"N\">");
-  html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
+  html = html.replace("vscode.postMessage({ type: \"ready\"", () => "window.composeOff = () => composeLeave(); window.composeRound = () => composeDomToNotation(compose); window.HARNESS_HASH = (t) => textHash(t); window.composeSelect = (a, b) => { composeInvalidate(); composeRestoreCaret({ start: a, end: b }); }; vscode.postMessage({ type: \"ready\"");
   let view = page;
   if (opts.inFrame) {
     await page.setContent("<input id=outside><iframe id=inside style='width:880px;height:800px'></iframe>");

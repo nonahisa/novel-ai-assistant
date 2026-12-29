@@ -97,12 +97,41 @@ function rlSnapOutOfRuns(runs, at, dir) {
 }
 
 /**
+ * 選んでいる範囲（start・end）。選んでいなければ start と end が同じ。
+ * 状態の anchor は選び始めた端（動かないほう）、selection はカーソルのある端
+ */
+function rlRangeOf(state) {
+  const anchor = typeof state.anchor === 'number' ? state.anchor : state.selection;
+  return { start: Math.min(anchor, state.selection), end: Math.max(anchor, state.selection) };
+}
+
+/** 押した字（at）のある語の範囲（ダブルクリック）。記号・空白の上なら、その続き */
+function rlWordAround(text, at) {
+  const line = rlParagraphAround(text, at);
+  if (line.start === line.end) return line;
+  const units = rlWordUnits(text.slice(line.start, line.end));
+  for (let k = 0; k < units.length; k++) {
+    if (at - line.start < units[k].end) return { start: line.start + units[k].start, end: line.start + units[k].end };
+  }
+  const last = units[units.length - 1];
+  return { start: line.start + last.start, end: line.end };
+}
+
+/** at のある段落の範囲（3回続けて押したとき。改行は含めない——消したときに前後の段落をつながない） */
+function rlParagraphAround(text, at) {
+  const newline = text.indexOf('\\n', at);
+  return { start: at === 0 ? 0 : text.lastIndexOf('\\n', at - 1) + 1, end: newline < 0 ? text.length : newline };
+}
+
+/**
  * このまとまりを1つの字として立ててよいか。
+ * - 選び始めた端が中にあるときも立てない（立てると、選んでいない字まで選んだように見える）
  * - カーソルが中にあるときは立てない（2字の間の字を消したあとなど。立てるとカーソルを描く所が無い）
  * - 線の付き方が途中で変わるときも立てない（確定した字の隣で変換中の字。どこまでが変換中か見えなくなる）
  */
 function rlCanCombine(state, run) {
   if (state.selection > run.start && state.selection < run.end) return false;
+  if (state.anchor > run.start && state.anchor < run.end) return false;
   const cls = rlLineClassAt(state, run.start);
   for (let i = run.start + 1; i < run.end; i++) if (rlLineClassAt(state, i) !== cls) return false;
   return true;
@@ -116,6 +145,7 @@ function rlCanCombine(state, run) {
  * memos は付箋の行の範囲（前から順。省けば無し）。中の字に rl-memo を、行の頭の字には色の丸を出す
  * rl-memo-head とタグの色のクラス（head）を付ける。
  * 三点リーダとダッシュには、書体を替える印（rl-mark）を付ける。
+ * 選んでいる範囲の字には rl-sel を付ける（ブラウザの選択は使わない。この欄の選択は EditContext のもの）。
  * 組んで書く面のルビ・傍点の組みは持ち込まない（地の文の字のまま並べる。テスト中の制限）
  *
  * **カーソルの印は、次の字と離れない入れ物（rl-stick）に入れる**（2026-12-26）。印だけを字の間に
@@ -133,6 +163,7 @@ function rlRenderHtml(state, runs, memos) {
   let m = 0;
   const notes = memos || [];
   const text = state.text;
+  const range = rlRangeOf(state);
   while (i <= text.length) {
     const here = i === state.selection;
     const next = text.charAt(i);
@@ -150,14 +181,16 @@ function rlRenderHtml(state, runs, memos) {
     const run = r < runs.length && runs[r].start === i && rlCanCombine(state, runs[r]) ? runs[r] : null;
     const n = run ? run.end - run.start : rlNextLength(text, i);
     const ch = text.slice(i, i + n);
+    const picked = i >= range.start && i < range.end;
     if (ch === '\\n') {
-      html += '<span data-i="' + i + '" data-n="1">\\n</span>';
+      html += '<span data-i="' + i + '" data-n="1"' + (picked ? ' class="rl-sel"' : '') + '>\\n</span>';
     } else {
       const line = rlLineClassAt(state, i);
       while (m < notes.length && notes[m].end <= i) m++;
       /* 1字ごとに通る所なので、配列を作らずに足す */
       let cls = line;
       if (run) cls += cls ? ' tcy' : 'tcy';
+      if (picked) cls += cls ? ' rl-sel' : 'rl-sel';
       if (ch === '…' || ch === '\\u2014' || ch === '\\u2015') cls += cls ? ' rl-mark' : 'rl-mark';
       if (m < notes.length && notes[m].start <= i) {
         cls += cls ? ' rl-memo' : 'rl-memo';
@@ -233,7 +266,7 @@ function rlTermClassMap(text, units) {
  * 打った直後は位置がずれていて、そのまま引くと別人の資料が開く。
  * 端は含めない（打つ面の termAtCaret・組んで書く面の composeTermForOffset と同じ扱い）。
  * 重なった用語は先に来たほうを返す（色の rlTermClassMap と同じ）。
- * **選択に重なる用語は見ない**：この欄はカーソル（1点）しか持たず、範囲の選択が無いため。
+ * **選択に重なる用語は見ない**：選んだ範囲の外の字を押したときに、押していない資料が開くため。
  * at が null（字でない所を押した）なら null——カーソルで引き直すと、押した点の近くへ寄せた
  * カーソルが隣の用語に掛かって、押していない資料が開く
  */
@@ -254,6 +287,9 @@ function rlTermAt(text, forText, spans, at) {
  */
 function rlKeyKind(event, vertical, isImeEnter, mac) {
   if (event.isComposing || event.keyCode === 229) return null;
+  /* 全部を選ぶ。VS Code の側からも execCommand("selectAll") で届くが、同じ所を選ぶだけ */
+  if ((mac ? event.metaKey && !event.ctrlKey : event.ctrlKey && !event.metaKey) && !event.altKey && !event.shiftKey &&
+    String(event.key).toLowerCase() === 'a') return 'selectAll';
   /*
     語ごと・段落ごと（2026-12-26）。Windows は Ctrl、Mac は Option と一緒。割り当ては左の面と同じで、
     縦書きは ↑↓ が語、←→ が隣の段落（折り返しは数えない）。**ほかの修飾が混ざれば受けない**
@@ -301,7 +337,7 @@ function rlKeyKind(event, vertical, isImeEnter, mac) {
 
 /** カーソルを動かすだけのキーか（校閲中でも通す） */
 function rlIsMoveKind(kind) {
-  return ['back', 'forward', 'nextLine', 'prevLine', 'nextPage', 'prevPage',
+  return ['selectAll', 'back', 'forward', 'nextLine', 'prevLine', 'nextPage', 'prevPage',
     'lineStart', 'lineEnd', 'textStart', 'textEnd',
     'wordBack', 'wordForward', 'prevParagraph', 'nextParagraph'].indexOf(kind) >= 0;
 }
@@ -535,6 +571,8 @@ function rlRevealDelta(caret, pane, margin) {
  * - isOwnEcho・forgetSent・setEditBase・current：打つ面と同じ関数・値
  * - defer(fn)：1周まわす（setTimeout 0）
  * - tellContext(start, end, text, selection)：ページが受け持った書き換えを EditContext へ伝える
+ * - tellSelection(start, end)：選んだ範囲を EditContext へ伝える（範囲のあるときだけ呼ぶ）。伝えると、
+ *   次に打った字・変換はその範囲と替わって届く（textupdate の updateRange）
  * - render()：描き直す
  * - tcyRuns(text)：縦中横にする字の並び（縦書きのときだけ。規則は core/tateChuYoko.ts の1つ）
  *
@@ -543,7 +581,8 @@ function rlRevealDelta(caret, pane, margin) {
  * あとのカーソルも動かさない
  */
 function rlCreateSession(initialText, hooks) {
-  let state = { text: initialText, selection: initialText.length, composing: false, formats: [] };
+  /* anchor は選び始めた端。selection（カーソル）と同じなら、選んでいない */
+  let state = { text: initialText, selection: initialText.length, anchor: initialText.length, composing: false, formats: [] };
   /* 変換中に外から届いた本文。確定してから片づける */
   let pending = null;
   /*
@@ -557,6 +596,17 @@ function rlCreateSession(initialText, hooks) {
   */
   let memo = null;
   let composedFrom = initialText;
+
+  /** 選んだ範囲を EditContext へ伝える。選んでいなければ、tellContext が伝えたカーソルのまま */
+  function tellRange() {
+    const range = rlRangeOf(state);
+    if (range.start !== range.end) hooks.tellSelection(range.start, range.end);
+  }
+
+  /** 本文が入れ替わったあとの選び始めた端。選んでいれば同じ字について行く */
+  function anchorAcross(before, text, at) {
+    return state.anchor === state.selection ? at : caretAcross(before, text, state.anchor);
+  }
 
   /** 確定した字を送ったあとに呼ぶ。次の変換がもう始まっていれば、それが終わるまで待つ */
   function runMemo(typed) {
@@ -622,9 +672,11 @@ function rlCreateSession(initialText, hooks) {
     const at = typeof undoCaret === 'number'
       ? rlClamp(undoCaret, 0, text.length)
       : caretAcross(before, text, state.selection);
-    state = { text: text, selection: at, composing: false, formats: [] };
+    const anchor = typeof undoCaret === 'number' ? at : anchorAcross(before, text, at);
+    state = { text: text, selection: at, anchor: anchor, composing: false, formats: [] };
     synced = text;
     hooks.tellContext(0, before.length, text, at);
+    tellRange();
     hooks.render();
     hooks.setEditBase(text);
     return 'applied';
@@ -634,6 +686,7 @@ function rlCreateSession(initialText, hooks) {
     state = {
       text: state.text.slice(0, start) + inserted + state.text.slice(end),
       selection: start + inserted.length,
+      anchor: start + inserted.length,
       composing: state.composing,
       formats: state.formats,
     };
@@ -652,6 +705,7 @@ function rlCreateSession(initialText, hooks) {
       state = {
         text: text,
         selection: rlClamp(u.selection, 0, text.length),
+        anchor: rlClamp(u.selection, 0, text.length),
         composing: state.composing,
         formats: state.formats,
       };
@@ -660,15 +714,15 @@ function rlCreateSession(initialText, hooks) {
       if (!state.composing) commitNow();
     },
     formatUpdate: function (formats) {
-      state = { text: state.text, selection: state.selection, composing: state.composing, formats: formats };
+      state = Object.assign({}, state, { formats: formats });
       hooks.render();
     },
     compositionStart: function () {
       composedFrom = state.text;
-      state = { text: state.text, selection: state.selection, composing: true, formats: [] };
+      state = Object.assign({}, state, { composing: true, formats: [] });
     },
     compositionEnd: function () {
-      state = { text: state.text, selection: state.selection, composing: false, formats: [] };
+      state = Object.assign({}, state, { composing: false, formats: [] });
       hooks.render();
       /* 確定ぶんの字が合図のあとに来ることがある。1周まわしてから送り、溜めた本文を片づける */
       hooks.defer(function () {
@@ -684,11 +738,24 @@ function rlCreateSession(initialText, hooks) {
     },
     /** 欄から焦点が外れた。待たせていたメモの追加はやめる（作者はもう、その行を打っていない） */
     dropMemo: function () { memo = null; },
-    /** ページが受け持つキー。受け持ったら true */
-    key: function (kind) {
+    /** ページが受け持つキー。受け持ったら true。extend なら（Shift と一緒）、選び始めた端を残して動かす */
+    key: function (kind, extend) {
       const at = state.selection;
       const text = state.text;
-      if (kind === 'newline') { replace(at, at, '\\n'); return true; }
+      const range = rlRangeOf(state);
+      const picked = range.start !== range.end;
+      if (kind === 'newline') { replace(range.start, range.end, '\\n'); return true; }
+      if (kind === 'selectAll') { this.select(0, text.length); return true; }
+      /* 選んでいれば、消すキーはどれも選んだ字だけを消す */
+      if (picked && ['backspace', 'delete', 'wordBackspace', 'wordDelete'].indexOf(kind) >= 0) {
+        replace(range.start, range.end, '');
+        return true;
+      }
+      /* 選んでいるときの ↑↓（1字ずつ）は、動かさずに範囲の端へ寄せて選びを解く（ほかの面と同じ） */
+      if (picked && !extend && (kind === 'back' || kind === 'forward')) {
+        this.moveCaret(kind === 'back' ? range.start : range.end, kind === 'back' ? -1 : 1);
+        return true;
+      }
       if (kind === 'backspace') {
         if (at > 0) replace(at - rlPrevLength(text, at), at, '');
         return true;
@@ -701,7 +768,7 @@ function rlCreateSession(initialText, hooks) {
         const to = kind === 'back'
           ? at - (at > 0 ? rlPrevLength(text, at) : 0)
           : at + (at < text.length ? rlNextLength(text, at) : 0);
-        this.moveCaret(to, kind === 'back' ? -1 : 1);
+        this.moveCaret(to, kind === 'back' ? -1 : 1, extend);
         return true;
       }
       if (kind === 'wordBackspace') {
@@ -717,25 +784,36 @@ function rlCreateSession(initialText, hooks) {
       }
       if (kind === 'wordBack' || kind === 'wordForward') {
         const back = kind === 'wordBack';
-        this.moveCaret(back ? rlWordBack(text, at) : rlWordForward(text, at), back ? -1 : 1);
+        this.moveCaret(back ? rlWordBack(text, at) : rlWordForward(text, at), back ? -1 : 1, extend);
         return true;
       }
       if (kind === 'prevParagraph' || kind === 'nextParagraph') {
-        this.moveCaret(rlParagraphStep(text, at, kind === 'nextParagraph' ? 1 : -1));
+        this.moveCaret(rlParagraphStep(text, at, kind === 'nextParagraph' ? 1 : -1), 0, extend);
         return true;
       }
       return false;
     },
-    /** 貼り付け（カーソルの位置へ字を入れる） */
+    /** 貼り付け（カーソルの位置へ字を入れる。選んでいれば、その字と替える） */
     insert: function (inserted) {
       if (!inserted) return;
-      replace(state.selection, state.selection, inserted);
+      const range = rlRangeOf(state);
+      replace(range.start, range.end, inserted);
     },
-    /** カーソルの移動。縦中横の中には止めない（dir は動いた向き。略すと近い側） */
-    moveCaret: function (to, dir) {
+    /** 範囲を選ぶ（head がカーソルのある端）。本文の外は端へ寄せる */
+    select: function (anchor, head) {
+      const from = rlSnapOutOfRuns(hooks.tcyRuns(state.text), rlClamp(anchor, 0, state.text.length), anchor <= head ? -1 : 1);
+      state = Object.assign({}, state, { anchor: from });
+      this.moveCaret(head, anchor <= head ? 1 : -1, true);
+    },
+    /**
+     * カーソルの移動。縦中横の中には止めない（dir は動いた向き。略すと近い側）。
+     * extend なら、選び始めた端を残して範囲を伸ばす。略すと選びを解く
+     */
+    moveCaret: function (to, dir, extend) {
       const at = rlSnapOutOfRuns(hooks.tcyRuns(state.text), rlClamp(to, 0, state.text.length), dir || 0);
-      state = { text: state.text, selection: at, composing: state.composing, formats: state.formats };
+      state = Object.assign({}, state, { selection: at, anchor: extend ? state.anchor : at });
       hooks.tellContext(at, at, '', at);
+      tellRange();
       hooks.render();
     },
     incoming: incoming,
@@ -750,9 +828,10 @@ function rlCreateSession(initialText, hooks) {
       if (state.text !== synced) return;
       const before = state.text;
       const at = caretAcross(before, text, state.selection);
-      state = { text: text, selection: at, composing: false, formats: [] };
+      state = { text: text, selection: at, anchor: anchorAcross(before, text, at), composing: false, formats: [] };
       synced = text;
       hooks.tellContext(0, before.length, text, at);
+      tellRange();
       hooks.render();
     },
   };
